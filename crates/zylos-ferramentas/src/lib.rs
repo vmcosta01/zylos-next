@@ -551,6 +551,9 @@ pub struct Contexto {
     pub declaracao: Option<String>,
     /// Modelo que está respondendo: vai no commit, para outro modelo revisar o que este escreveu.
     pub modelo: Option<String>,
+    /// A execução pode ler a memória do bot: ele tem `memoria.buscar` e a conversa não é
+    /// temporária. Quem leva fatos para fora ([`agentes_externos`]) confere antes.
+    pub le_memoria: bool,
 }
 
 /// Canal de progresso de uma chamada (texto curto por aviso).
@@ -901,11 +904,6 @@ impl Registro {
         for f in a2a::ferramentas(ambiente, Arc::new(|k: &str| std::env::var(k).ok())) {
             r.registrar_arc(f).expect("agentes A2A são válidos");
         }
-        for f in
-            agentes_externos::ferramentas(&agentes_externos::OpcoesAgentes::do_ambiente(ambiente))
-        {
-            r.registrar_arc(f).expect("agentes externos são válidos");
-        }
         for f in orquestradores::ferramentas(ambiente) {
             r.registrar_arc(f).expect("orquestradores são válidos");
         }
@@ -915,6 +913,12 @@ impl Registro {
         for f in skills::ferramentas(skills::raizes_do_ambiente(ambiente)) {
             r.registrar_arc(f).expect("skills é válida");
         }
+        // F39.70: os fatos do bot acompanham a tarefa que vai para um agente externo.
+        #[cfg_attr(
+            not(feature = "memoria"),
+            allow(unused_mut, reason = "sem a feature `memoria` não há de onde ler")
+        )]
+        let mut fatos: Option<Arc<dyn agentes_externos::envelope::FonteContexto>> = None;
         #[cfg(feature = "memoria")]
         {
             let pasta = ambiente("ZYLOS_MEMORIA_DIR")
@@ -925,6 +929,7 @@ impl Registro {
             let minimo = ambiente("ZYLOS_MEMORIA_SIMILARIDADE").and_then(|v| v.trim().parse().ok());
             match memoria::do_arquivo_com(&pasta, Some(emb.clone()), minimo) {
                 Ok(fs) => {
+                    fatos = memoria::FatosDoBot::das(&fs).map(|f| Arc::new(f) as _);
                     for f in fs {
                         r.registrar_arc(f).expect("memoria é válida");
                     }
@@ -948,6 +953,12 @@ impl Registro {
                 }
                 Err(e) => tracing::warn!(erro = %e, "documentos indisponíveis"),
             }
+        }
+        for f in agentes_externos::ferramentas_com_contexto(
+            &agentes_externos::OpcoesAgentes::do_ambiente(ambiente),
+            fatos,
+        ) {
+            r.registrar_arc(f).expect("agentes externos são válidos");
         }
         r
     }

@@ -15,6 +15,15 @@ pub struct ArgsDocumentos {
 
 #[derive(Subcommand)]
 enum AcaoDocumentos {
+    /// Põe no ar os documentos e skills que passam na conferência; o reprovado espera, e a
+    /// versão antiga dele continua no ar (F39.107 e F39.108)
+    Publicar {
+        /// A pasta com os `.md` e as skills
+        origem: PathBuf,
+        /// Onde publicar (padrão: `publicado`, na pasta do zylos)
+        #[arg(long)]
+        destino: Option<PathBuf>,
+    },
     /// Links relativos e entradas de CONTEXT.md quebrados; notas `status: stub` ficam de fora
     Links {
         /// A pasta a conferir (padrão: a atual)
@@ -89,6 +98,7 @@ pub fn rodar(args: ArgsDocumentos, json_saida: bool) -> Result<()> {
         AcaoDocumentos::Links { pasta } => {
             links(pasta.unwrap_or_else(|| PathBuf::from(".")), json_saida)
         }
+        AcaoDocumentos::Publicar { origem, destino } => publicar(&origem, destino, json_saida),
         AcaoDocumentos::Proibidos { lista, alvos } => conferir_proibidos(&lista, &alvos),
         AcaoDocumentos::Impressao { termo } => {
             // A conferência só olha sequências de até 6 palavras: impressão maior nunca acharia.
@@ -130,6 +140,48 @@ fn indice(pasta: &Path, so_conferir: bool) -> Result<()> {
         );
     }
     println!("índices em dia");
+    Ok(())
+}
+
+fn publicar(origem: &Path, destino: Option<PathBuf>, json_saida: bool) -> Result<()> {
+    use zylos_documentos::publicacao::{publicar, Resultado};
+    let casa = crate::mods::casa();
+    let destino = destino.unwrap_or_else(|| casa.join("publicado"));
+    let conferir = |md: &str| -> Vec<String> {
+        zylos_skills::escrita::lint(md)
+            .into_iter()
+            .filter(|a| a.bloqueia)
+            .map(|a| a.detalhe)
+            .collect()
+    };
+    let assinar = |pasta: &Path, versao: u64| -> Result<(), String> {
+        let chave = crate::mods::obter_ou_criar_chave(&casa).map_err(|e| format!("{e:#}"))?;
+        zylos_assinatura::assinar_pasta(pasta, "publicacao", versao, &chave)
+            .map(drop)
+            .map_err(|e| e.to_string())
+    };
+    let feito = publicar(origem, &destino, &conferir, &assinar, chrono::Utc::now())
+        .map_err(anyhow::Error::msg)?;
+    let (frase, estado) = match feito {
+        Resultado::NadaAPublicar(e) => (format!("nada a publicar (versão {} no ar)", e.versao), e),
+        Resultado::Publicada(e) => (format!("publicada a versão {}", e.versao), e),
+    };
+    if json_saida {
+        println!("{}", serde_json::to_string_pretty(&estado)?);
+        return Ok(());
+    }
+    println!("{frase}: {} item(ns) no ar", estado.publicados.len());
+    if !estado.aguardando.is_empty() {
+        println!("{} aguardando correção:", estado.aguardando.len());
+    }
+    for a in &estado.aguardando {
+        let no_ar = if a.segue_no_ar {
+            " (a versão antiga segue no ar)"
+        } else {
+            ""
+        };
+        println!("  {}{no_ar}: {}", a.item, a.motivos.join("; "));
+    }
     Ok(())
 }
 

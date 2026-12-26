@@ -230,3 +230,23 @@ Os itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real. Iss
 | 72.9 | "O que ele sabia em 12/03?": cada lembrança ganha `vale_de`/`valida_ate` e `anotada_em`/`invalidada_em`, com o texto da época | `crates/zylos-memory-system/src/tempo.rs` |
 | 75.9 | Escrita com "versão esperada": gravar memória, cartão ou página só se a versão lida ainda for a atual | `crates/zylos-empresa/src/versao.rs` |
 | 75.10 | Escrita atômica à prova de Windows: arquivo temporário com nome imprevisível e nova tentativa nos erros 32/33 do Windows | `crates/zylos-empresa/src/versao.rs` |
+
+## Complemento de 2026-12-26: memória duvidosa espera o seu sim
+
+Quando a evolução quer guardar uma memória sozinha, cada linha nova passa por um portão, sem modelo:
+
+1. Igual a uma que já existe na memória da mesma pessoa: é descartada.
+2. Parecida com uma que já existe (metade ou mais das palavras importantes em comum), como "prefere respostas curtas" e "prefere respostas longas": vai para a fila de propostas.
+3. Quem propõe disse ter menos de 85% de confiança: vai para a fila.
+4. O resto entra na hora, como antes.
+
+A linha boa não espera a duvidosa, e o arquivo não muda até o sim. Uma linha recusada, ou que ainda espera resposta, não é perguntada de novo, e recusar uma não cala as outras. O que a pessoa escreve no cockpit não passa pelo portão.
+
+| Sintoma | Causa provável | Conserto |
+| --- | --- | --- |
+| O bot "não aprendeu" algo dito na conversa | A linha se parece com outra e espera na fila | Abra as propostas da evolução e aprove ou recuse |
+| Proposta mostra "parecida com a linha vigente de ..." | As duas falam do mesmo assunto | Aprove e apague a antiga na memória, ou recuse |
+
+| Item | O que entrega | Onde está no código |
+| --- | --- | --- |
+| F39.7 | Portão de aceitação das memórias propostas sozinhas | `crates/zylos-evolucao/src/aceitacao.rs`, `crates/zylos-evolucao/src/evolucao.rs` |

@@ -75,7 +75,7 @@ fn palavras(texto: &str) -> BTreeSet<String> {
 }
 
 /// Palavras com 4 letras ou mais, fora as de negação.
-fn significativas(texto: &str) -> BTreeSet<String> {
+pub(crate) fn significativas(texto: &str) -> BTreeSet<String> {
     palavras(texto)
         .into_iter()
         .filter(|p| p.chars().count() >= 4 && !NEGACAO.contains(&p.as_str()))

@@ -166,6 +166,9 @@ impl ExecutorDocker {
             pids_limit: Some(self.imagens.max_processos),
             env_vars: [("HOME".to_string(), "/tmp".to_string())].into(),
             endurecido: true,
+            // `sleep` como processo 1 ignora o pedido de parar: com espera, cada execução
+            // pagava o prazo inteiro só para fechar (17.13).
+            stop_timeout_secs: 0,
             ..Default::default()
         };
         let sandbox = DockerSandbox::new(cfg).map_err(|e| ErroExecucao::Indisponivel {

@@ -12,6 +12,7 @@ path = "src/main.rs"
 [dependencies]
 zylos-posse = { workspace = true }
 zylos-documentos = { workspace = true }
+zylos-avaliacao = { workspace = true }
 zylos-grafo-codigo = { workspace = true }
 zylos-egress = { workspace = true }
 zylos-repo-armadilha = { workspace = true }
@@ -33,6 +34,7 @@ zylos-rag = { workspace = true }
 zylos-sandbox = { workspace = true }
 zylos-processos = { workspace = true }
 tokio-util = "0.7"
+sysinfo = { version = "0.37", default-features = false, features = ["system"] }
 rand = { workspace = true }
 zylos-evidence-ledger = { workspace = true }
 zylos-browser = { workspace = true }

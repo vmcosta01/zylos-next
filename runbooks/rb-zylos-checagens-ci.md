@@ -252,3 +252,39 @@ O código não oferece um comando para aprovar uma leitura nova sem mudar o cód
 | Item | O que entrega | Onde está no código |
 | --- | --- | --- |
 | 75.14 | Teste que varre o código: reprova leitura de variável de ambiente fora do ponto oficial; as antigas estão em `.github/leituras.txt`. | `xtask/src/leituras.rs` |
+
+## Complemento de 2026-12-26: documentação, telas e testes que rodaram mesmo
+
+### Como usar (passo a passo simples)
+1. Mudou uma tela da CLI? Rode `ZYLOS_GRAVAR_TELAS=1 cargo test -p zylos-cli --test telas` e leve a imagem e `goldens.lock` no mesmo pedido de mudança.
+2. Fechou ou quebrou uma área? Acerte `docs/estado.toml` e rode `cargo xtask estado`.
+3. Há novidade para contar? Escreva só em `docs/NOVIDADES.md` e rode `cargo xtask novidades`: o README e o guia de primeiro uso são preenchidos sozinhos.
+4. Tirou testes de propósito? Baixe o mínimo em `docs/testes-minimos.toml` no mesmo pedido e diga por quê.
+
+### Comandos, variáveis e falhas
+| Comando | O que faz |
+| --- | --- |
+| `cargo xtask estado` | Confere se cada área "estável" tem código e teste que existem e fase fechada no TRACKRECORD. |
+| `cargo xtask novidades [--conferir]` | Copia as novidades mais novas para os documentos marcados, ou só confere. |
+| `cargo xtask rodaram --log <ARQUIVO> [--sobras <PASTA>]` | Lê o log do `cargo test` e reprova suíte sumida, suíte que encolheu e lixo demais na pasta temporária. |
+| `cargo xtask piso-elf --alvo <servidor ou desktop> <BINÁRIOS>` | Confere a versão de glibc, GLIBCXX e GCC que o programa pede contra `deploy/piso-linux.toml`. |
+
+| Sintoma | Causa provável | Conserto |
+| --- | --- | --- |
+| `suíte X: não aparece no log` | A suíte foi apagada, renomeada ou perdida numa junção | Traga a suíte de volta ou atualize o nome em `docs/testes-minimos.toml` |
+| `pasta ... tem N sobras` | Um teste cria pasta temporária e não apaga | Use `tempfile::tempdir()` no teste que aparece na lista |
+| `piso-elf` reprova na release | A máquina que compila ficou mais nova que o piso prometido | Compile numa imagem mais antiga; só suba o piso se a decisão for deixar de atender aquele Linux |
+| Conflito de git em `goldens.lock` | Dois pedidos mudaram a mesma tela | Junte os dois, regrave as telas e confira a imagem |
+
+### Limites e riscos
+- O log diz quantos testes passaram, não se um teste pulou a si mesmo por falta de Docker.
+- O piso do Linux é o da máquina que gera a release; os números estão em `deploy/piso-linux.toml`.
+
+### Itens cobertos
+| Item | O que entrega | Onde está no código |
+| --- | --- | --- |
+| F39.36 | Novidade escrita num lugar aparece no README e no guia | `xtask/src/novidades.rs` |
+| F39.66 | A release reprova programa que não abriria no Linux prometido | `xtask/src/piso_elf.rs` |
+| F39.67 | A CI prova que as suítes rodaram e que não sobrou lixo | `xtask/src/rodaram.rs`, `xtask/src/temporarios.rs` |
+| F39.82 | Duas mudanças na mesma tela brigam no git, antes da CI | `apps/zylos-cli/tests/telas.rs`, `tests/telas/goldens.lock` |
+| F39.90 | A lista do que funciona é conferida contra o código | `xtask/src/estado_real.rs` |

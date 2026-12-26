@@ -2,140 +2,366 @@
 # daqui pelo teste `cargo test -p zylos-exemplos --test estado`
 # (ZYLOS_ATUALIZAR_DOCS=1 regrava). Mude o estado na mesma PR que muda a área.
 #
+# codigo: onde a área mora. provas: `arquivo::teste` que roda no CI e quebra se a área quebrar.
+# `cargo xtask estado` confere os dois e reclama da nota que envelheceu.
+#
 # estado: "estavel" (usado e testado de ponta a ponta), "beta" (funciona, com limites
 # escritos na nota), "experimental" (existe, mas incompleto ou casca), "adiado" (não existe).
-# fase: fase do docs/PLANO-100.md que leva a área ao próximo estado.
+# fase: fase (ou item) do docs/PLANO-100.md que leva a área ao próximo estado.
 
 [[area]]
 nome = "Laço do agente"
 estado = "estavel"
-nota = "Ferramentas, limites de passos/tempo/custo, aprovação, plano, subagentes, compactação, modelo reserva"
+nota = "Ferramentas, limites de passos, tempo e custo, aprovação, plano, subagentes, compactação e modelo reserva"
+codigo = [
+  "crates/zylos-agente/src/lib.rs",
+]
+provas = [
+  "crates/zylos-agente/tests/laco.rs::usa_calculadora_e_responde",
+  "crates/zylos-agente/tests/gasto.rs::com_aprovacao_de_x_para_em_x_e_pede_de_novo_dizendo_o_que_obteve",
+]
 
 [[area]]
 nome = "Execução durável"
 estado = "estavel"
 nota = "Checkpoint em SQLite a cada passo; testes de caos com kill -9 em 5 pontos sem efeito repetido"
+codigo = [
+  "crates/zylos-agente/src/duravel.rs",
+]
+provas = [
+  "apps/zylos-gateway/tests/caos.rs::caos_durante_a_ferramenta",
+  "apps/zylos-gateway/tests/reinicio_persiste.rs::bancos_sobrevivem_ao_reinicio",
+]
 
 [[area]]
 nome = "Ao vivo (AG-UI)"
-estado = "beta"
-nota = "SSE com todos os tipos de evento; nunca testado com o cliente CopilotKit oficial"
-fase = "F25"
+estado = "estavel"
+nota = "SSE com todos os tipos de evento, conferido com o cliente oficial do AG-UI"
+codigo = [
+  "apps/zylos-gateway/src/agui_api.rs",
+]
+provas = [
+  "apps/zylos-gateway/tests/agui_cliente.rs::cliente_oficial_pausa_aprova_e_continua",
+]
 
 [[area]]
 nome = "Ferramentas nativas"
 estado = "estavel"
 nota = "Arquivos, web, navegador, git/PR, memória, documentos, gráficos, Android"
+codigo = [
+  "crates/zylos-ferramentas/src/lib.rs",
+]
+provas = [
+  "crates/zylos-ferramentas/tests/mobile.rs::o_agente_ve_a_tela_e_toca",
+  "apps/zylos-gateway/tests/referencia_ferramentas.rs::a_referencia_das_ferramentas_esta_em_dia",
+]
 
 [[area]]
 nome = "Execução de código"
-estado = "beta"
-nota = "Só com Docker; sem Docker (Windows comum) não executa código"
-fase = "F17"
+estado = "estavel"
+nota = "Docker, Podman, WSL, sandbox nativo do sistema ou WASM: sem Docker também executa"
+codigo = [
+  "crates/zylos-sandbox/src/executor_nativo.rs",
+  "crates/zylos-sandbox/src/executor_wasm.rs",
+]
+provas = [
+  "crates/zylos-sandbox/tests/executores.rs::casos_comuns_em_todos_os_executores",
+]
 
 [[area]]
 nome = "MCP"
-estado = "beta"
-nota = "Cliente stdio e HTTP completo; servidor só por HTTP e só com ferramentas sem aprovação"
-fase = "F27"
+estado = "estavel"
+nota = "Cliente e servidor, por stdio e HTTP, com OAuth e aprovação de quem usa"
+codigo = [
+  "apps/zylos-gateway/src/mcp_servidor_api.rs",
+]
+provas = [
+  "apps/zylos-gateway/tests/mcp_servidor.rs::ferramenta_com_aprovacao_espera_a_caixa_e_grava_evidencia",
+  "apps/zylos-gateway/tests/oauth_mcp.rs::fluxo_completo_com_pkce_e_renovacao",
+]
 
 [[area]]
 nome = "Governança (egress e livro de evidências)"
-estado = "experimental"
-nota = "Os crates existem, mas o laço do agente não passa pelo egress e o livro fica em memória"
-fase = "F14"
+estado = "estavel"
+nota = "Toda chamada passa pelo egress e fica no livro de evidências, gravado em disco"
+codigo = [
+  "crates/zylos-agente/src/governanca.rs",
+  "apps/zylos-gateway/src/livro.rs",
+]
+provas = [
+  "apps/zylos-gateway/tests/mcp_servidor.rs::egress_bloqueia_segredo_sem_abrir_pedido",
+  "crates/zylos-egress/tests/proxy_saida.rs::negado_responde_403_com_a_versao",
+]
 
 [[area]]
 nome = "Aprovação"
-estado = "beta"
-nota = "Funciona no cockpit, na CLI e no Telegram; três tipos de pedido diferentes no código"
-fase = "F15"
+estado = "estavel"
+nota = "Uma caixa só para o cockpit, a CLI, o Telegram e o app de mesa"
+codigo = [
+  "apps/zylos-gateway/src/caixa_aprovacoes.rs",
+]
+provas = [
+  "apps/zylos-gateway/tests/coordenador.rs::cartao_vai_para_a_caixa_e_responder_la_ou_no_projeto_fecha_o_outro",
+  "crates/zylos-agente/tests/modos.rs::modo_manual_pergunta_ate_escrita_local",
+]
 
 [[area]]
 nome = "Vários usuários (tenants)"
-estado = "experimental"
-nota = "Login por JWT existe, mas execuções não são isoladas por tenant"
-fase = "F16"
+estado = "estavel"
+nota = "Execuções, memória, documentos e cofre separados por tenant; toda rota pede a identidade"
+codigo = [
+  "apps/zylos-gateway/src/identidade.rs",
+]
+provas = [
+  "apps/zylos-gateway/tests/rotas_com_identidade.rs::toda_rota_pede_a_identidade_ou_esta_na_lista",
+  "apps/zylos-gateway/tests/fluxos_api.rs::cada_tenant_tem_os_seus_fluxos",
+]
 
 [[area]]
 nome = "Rastro, custo e avaliação"
-estado = "beta"
-nota = "Spans GenAI, OTLP, custos, datasets e A/B; sem otimizador de prompt"
-fase = "F25"
+estado = "estavel"
+nota = "Spans GenAI, OTLP, custos, datasets, A/B e otimizador de prompt"
+codigo = [
+  "apps/zylos-gateway/src/rastro_api.rs",
+  "apps/zylos-gateway/src/otimizacoes_api.rs",
+]
+provas = [
+  "apps/zylos-gateway/tests/otimizacoes_api.rs::otimizador_acha_a_variacao_que_ganha_e_aplica",
+]
 
 [[area]]
 nome = "Rastreador de sites"
 estado = "beta"
-nota = "BFS/DFS, robots, sitemap, cache; sem login, sem XPath; benchmark em corpus sintético"
-fase = "F25"
+nota = "BFS/DFS, robots, sitemap, cache e área logada com senha do cofre; sites que bloqueiam robôs ainda falham"
+fase = "F69"
+codigo = [
+  "crates/zylos-rastreador/src/lib.rs",
+]
+provas = [
+  "apps/zylos-gateway/tests/crawl_perfis.rs::perfil_de_cookies_e_cofre_abrem_a_area_logada",
+  "apps/zylos-gateway/tests/crawl_api.rs::rastreia_por_api_e_mostra_progresso",
+]
 
 [[area]]
 nome = "Documentos (RAG)"
 estado = "beta"
-nota = "Busca híbrida; embeddings locais são por trigramas, não semânticos"
-fase = "F22"
+nota = "Busca híbrida com modelo semântico local e reordenador; lento em processador sem AVX-512"
+fase = "22.9"
+codigo = [
+  "crates/zylos-rag/src/lib.rs",
+]
+provas = [
+  "crates/zylos-rag/tests/busca.rs::acha_o_documento_certo_na_documentacao_do_repositorio",
+  "apps/zylos-gateway/tests/documentos_api.rs::indexa_busca_e_apaga",
+]
 
 [[area]]
 nome = "Fluxos visuais"
 estado = "estavel"
 nota = "Editor, versões, webhook, agenda, importação do langflow"
+codigo = [
+  "apps/zylos-gateway/src/fluxos_api.rs",
+]
+provas = [
+  "apps/zylos-gateway/tests/fluxos_api.rs::grava_versoes_executa_e_exporta",
+  "apps/zylos-gateway/tests/langflow_exemplos.rs::exemplos_do_langflow_rodam_sem_ajuste",
+]
 
 [[area]]
-nome = "Empresa de bots"
+nome = "Projetos e empresa de bots"
 estado = "beta"
-nota = "Organograma, metas, orçamento, 31 personas"
-fase = "F25"
+nota = "Coordenador, conversas por tarefa, organograma, metas, orçamento e 31 personas; telas novas ainda em teste de uso"
+fase = "F31"
+codigo = [
+  "crates/zylos-empresa/src/lib.rs",
+  "apps/zylos-gateway/src/projetos_api.rs",
+]
+provas = [
+  "apps/zylos-gateway/tests/coordenador.rs::pessoa_pede_coordenador_abre_conversa_e_responde_quando_ela_termina",
+  "apps/zylos-gateway/tests/empresa_cinco.rs::empresa_de_cinco_agentes_cumpre_a_meta_da_semana",
+]
 
 [[area]]
 nome = "Canais"
 estado = "beta"
-nota = "Telegram nativo; os demais só por webhook genérico"
+nota = "Telegram, Discord e WhatsApp nativos; os demais por webhook genérico"
 fase = "F25"
+codigo = [
+  "apps/zylos-gateway/src/canais_nativos.rs",
+]
+provas = [
+  "apps/zylos-gateway/tests/canais_nativos.rs::discord_responde_usando_ferramenta",
+  "apps/zylos-gateway/tests/canais_nativos.rs::whatsapp_verifica_e_responde_usando_ferramenta",
+]
 
 [[area]]
 nome = "SOAR"
-estado = "experimental"
-nota = "Condições não avaliadas, webhook descartado, painel com dados inventados"
-fase = "F21"
+estado = "estavel"
+nota = "Playbook é um fluxo com gatilho de incidente, com aprovação e egress"
+codigo = [
+  "apps/zylos-gateway/src/soar_api.rs",
+]
+provas = [
+  "apps/zylos-gateway/tests/soar_api.rs::soar_de_ponta_a_ponta",
+]
+
+[[area]]
+nome = "Evolução dos bots"
+estado = "beta"
+nota = "Aprende com as execuções, propõe mudanças e desfaz; medição com modelo real em andamento"
+fase = "F33"
+codigo = [
+  "crates/zylos-evolucao/src/lib.rs",
+]
+provas = [
+  "apps/zylos-gateway/tests/evolucao_api.rs::proposta_aprovada_e_rejeitada_pelas_rotas",
+]
+
+[[area]]
+nome = "PRs cuidados pelo zylos"
+estado = "beta"
+nota = "Fila em lotes, conflitos, CI e revisão por outro modelo; só junta com o sim de uma pessoa"
+fase = "F37"
+codigo = [
+  "crates/zylos-prs/src/lib.rs",
+]
+provas = [
+  "crates/zylos-prs/src/fila.rs::divisao_ao_meio_acha_o_culpado",
+  "crates/zylos-prs/src/estado.rs::sim_vale_so_para_o_commit_aprovado",
+]
+
+[[area]]
+nome = "Mods"
+estado = "beta"
+nota = "Pacotes wasm com permissão, tela em JSON desenhada pelo cockpit"
+fase = "F41"
+codigo = [
+  "crates/zylos-mods/src/lib.rs",
+]
+provas = [
+  "crates/zylos-mods/tests/gerente.rs::sem_aprovacao_carrega_zero_mods",
+]
+
+[[area]]
+nome = "Jurídico"
+estado = "beta"
+nota = "Prazos, citações, DJEN, peças e contratos em Word; parte espera conferência com casos reais"
+fase = "F66"
+codigo = [
+  "crates/zylos-juridico/src/lib.rs",
+]
+provas = [
+  "crates/zylos-juridico/src/ato.rs::cada_portao_bloqueia",
+]
+
+[[area]]
+nome = "Sala de reunião"
+estado = "beta"
+nota = "Vídeo, ata, legendas e cifra de ponta a ponta; falta uso com várias pessoas"
+fase = "F49"
+codigo = [
+  "apps/zylos-gateway/src/sala_api.rs",
+]
+provas = [
+  "apps/zylos-gateway/tests/sala_ws.rs::sala_cifrada_repassa_grupo_e_recusa_gravar",
+]
 
 [[area]]
 nome = "Cockpit web"
 estado = "beta"
-nota = "41 abas; algumas são casca (Skills, Personalidades, SOAR)"
-fase = "F23"
+nota = "Todas as abas ligadas ao gateway; layout de celular e telas de projeto em andamento"
+fase = "F31"
+codigo = [
+  "apps/zylos-cockpit/src/lib.rs",
+]
+provas = [
+  "apps/zylos-cockpit/src/i18n.rs::chaves_do_codigo_existem_nos_dois",
+]
 
 [[area]]
 nome = "App desktop"
-estado = "experimental"
-nota = "Protótipo separado do cockpit, sem bandeja nem atualização"
+estado = "beta"
+nota = "O mesmo cockpit com bandeja, notificações, atualização e controle do computador; instalador de macOS sem assinatura"
 fase = "F19"
+codigo = [
+  "apps/zylos-desktop/src-tauri/src/lib.rs",
+]
+provas = [
+  "apps/zylos-desktop/src-tauri/src/backup_gateway.rs::versao_nova_copia_e_falha_restaura",
+]
 
 [[area]]
 nome = "Daemon"
-estado = "experimental"
-nota = "Não supervisiona nada ainda"
+estado = "beta"
+nota = "Serviço do sistema que levanta o gateway quando ele cai; serviço do Windows em teste de uso"
 fase = "F20"
+codigo = [
+  "apps/zylos-daemon/src/supervisor.rs",
+]
+provas = [
+  "apps/zylos-daemon/src/supervisor.rs::kill_do_gateway_volta_sozinho",
+]
 
 [[area]]
 nome = "Imagem Docker"
-estado = "beta"
-nota = "Sobe a API; ainda não serve o cockpit"
-fase = "F18"
+estado = "estavel"
+nota = "Sobe a API e o cockpit na mesma porta, com os dados num volume"
+codigo = [
+  "Dockerfile",
+  "apps/zylos-gateway/src/cockpit_servido.rs",
+]
+provas = [
+  "apps/zylos-gateway/src/cockpit_servido.rs::serve_o_cockpit_com_cabecalhos_e_rotas_do_navegador",
+]
 
 [[area]]
 nome = "Provedores locais"
-estado = "beta"
-nota = "Ollama e LM Studio só em localhost e exigindo uma chave qualquer"
-fase = "F28"
+estado = "estavel"
+nota = "Ollama, LM Studio e outros achados sozinhos, sem chave"
+codigo = [
+  "crates/zylos-pensar/src/descoberta.rs",
+]
+provas = [
+  "crates/zylos-pensar/tests/provedor_falso.rs::descoberta_acha_servidor_local_e_da_rede",
+]
 
 [[area]]
 nome = "Agentes de código, ACP e A2A"
-estado = "adiado"
-nota = "Não existe delegação a Claude Code/Codex, nem ACP, nem A2A"
+estado = "beta"
+nota = "Delega para Claude Code e Codex, ACP nas duas direções e A2A; falta conferir com cada editor"
 fase = "F27"
+codigo = [
+  "crates/zylos-ferramentas/src/agentes_externos/mod.rs",
+  "crates/zylos-acp/src/lib.rs",
+  "crates/zylos-a2a/src/lib.rs",
+]
+provas = [
+  "crates/zylos-ferramentas/tests/agentes_externos.rs::claude_edita_na_copia_e_so_aplica_no_segundo_aceite",
+  "apps/zylos-cli/tests/acp_ida_e_volta.rs::zylos_abre_zylos_pelo_acp",
+  "apps/zylos-gateway/tests/a2a.rs::zylos_fala_a2a_com_zylos",
+]
+
+[[area]]
+nome = "Celular"
+estado = "experimental"
+nota = "Bots mexem num Android pela rede e aprovação pelo celular; o app próprio ainda não saiu"
+fase = "F29"
+codigo = [
+  "apps/zylos-gateway/src/celular/mod.rs",
+  "crates/zylos-mobile/src/lib.rs",
+]
+provas = [
+  "apps/zylos-gateway/tests/celular.rs::pareamento_pela_porta_do_celular_em_dois_passos",
+]
+
+[[area]]
+nome = "Motor local próprio"
+estado = "experimental"
+nota = "Medições e formato prontos; ainda não substitui um provedor"
+fase = "F68"
 
 [[area]]
 nome = "Testes de app iOS"
 estado = "adiado"
 nota = "Só Android"
-fase = "F25"
+fase = "29.G3"

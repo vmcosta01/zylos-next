@@ -58,6 +58,7 @@ mod mcp_login;
 mod mobile;
 mod mods;
 mod nfse;
+mod ninhada;
 mod peca;
 mod pergunta;
 mod politicas;

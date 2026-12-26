@@ -1629,6 +1629,10 @@ struct PedidoExecutar {
     /// tenta adivinhar o comando ou o fluxo que ele pede.
     #[serde(default)]
     texto_pronto: bool,
+    /// Veio de um subagente (marca `ZYLOS_NINHADA`): só atribuição no rastro e no custo,
+    /// não dá nem tira permissão.
+    #[serde(default)]
+    aninhada: bool,
 }
 
 /// Lê o modelo e o raciocínio pedidos no chat. Erro = mensagem para a pessoa.
@@ -1903,6 +1907,8 @@ pub(crate) struct DoCliente {
     pub(crate) estado: Option<Value>,
     /// Contexto da tela e estado compartilhado, para o fim do prompt de sistema.
     pub(crate) nota_sistema: Option<String>,
+    /// O pedido veio de um programa que um bot abriu (F39.71).
+    pub(crate) aninhada: bool,
 }
 
 /// O bot carregado e o agente pronto para uma execução.
@@ -3823,6 +3829,7 @@ pub(crate) async fn iniciar_ajustado(
     // F25.1i: `[programador] pre_commit` vira ganchos antes do `git.commit`.
     execucao.ganchos.extend(prog.ganchos_pre_commit());
     execucao.estado_cliente = pedido.cliente.estado;
+    execucao.aninhada = pedido.cliente.aninhada;
     execucao.tenant = pedido.quem.tenant;
     execucao.dono = pedido.quem.dono;
     execucao.pai_id = pedido.pai.map(|p| p.0);
@@ -4895,6 +4902,7 @@ async fn post_executar(
         sistema: None,
         cliente: DoCliente {
             nota_sistema: nota_entendido,
+            aninhada: pedido.aninhada,
             ..Default::default()
         },
         modo: pedido.modo,
