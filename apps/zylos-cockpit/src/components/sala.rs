@@ -222,6 +222,17 @@ pub enum Aviso {
         #[serde(default)]
         audio: Option<String>,
     },
+    /// F49.20: o agente se apresenta (nome e robô) ou muda de estado.
+    AgenteEstado {
+        /// Nome do agente, quando ele se apresenta.
+        #[serde(default)]
+        nome: Option<String>,
+        /// `{"forma", "cor"}`, quando ele se apresenta.
+        #[serde(default)]
+        robo: serde_json::Value,
+        /// Está preparando uma resposta.
+        pensando: bool,
+    },
     /// F49.11: alguém mostrou a tela ao agente.
     TelaComAgente {
         /// Nome de quem mostrou.
@@ -504,6 +515,9 @@ mod navegador {
     };
 
     use super::{AtaDaReuniao, Aviso, Fase, Gravacao};
+    use crate::components::robo::Estado;
+    use crate::components::sala_rosto::{acompanhar, RostoDoAgente};
+    use zylos_contrato::robo::Robo;
 
     thread_local! {
         /// F49.15: estou com o controle da tela do dono (o teclado vai para lá).
@@ -840,6 +854,13 @@ mod navegador {
         ata: RwSignal<Option<AtaDaReuniao>>,
         /// O agente do dono está ouvindo.
         escuta: RwSignal<bool>,
+        /// F49.19: nome do agente (vazio até ele se apresentar) e quanto a boca dele está aberta.
+        agente: RwSignal<String>,
+        boca: RwSignal<f32>,
+        /// F49.20: o robô do agente, e se ele pensa ou fala agora.
+        robo: RwSignal<Robo>,
+        pensando: RwSignal<bool>,
+        falando: RwSignal<bool>,
         /// Últimas falas transcritas: (quem, texto).
         falas: RwSignal<Vec<(String, String)>>,
         /// F49.12: preços do gateway (só o dono recebe).
@@ -940,8 +961,8 @@ mod navegador {
         });
     }
 
-    /// Toca a voz do agente (mp3 em base64) sem pôr nada na página.
-    fn tocar_mp3(base64: &str) {
+    /// Toca a voz do agente (mp3 em base64) e mexe a boca do rosto junto.
+    fn tocar_mp3(base64: String, boca: RwSignal<f32>, falando: RwSignal<bool>) {
         // Só letras de base64: nada de fechar o `data:` e mudar o tipo.
         if !base64
             .bytes()
@@ -960,12 +981,27 @@ mod navegador {
             return;
         };
         el.set_src(&format!("data:audio/mpeg;base64,{base64}"));
+        // F49.20: o fim de uma voz que já foi trocada por outra não conta; por isso começa em
+        // "não fala", para a voz nova que não tocar não herdar o estado da antiga.
+        falando.set(false);
+        let voz = el.clone();
+        let mudou = Closure::<dyn FnMut()>::new(move || {
+            if VOZ.with(|v| v.borrow().as_ref() == Some(&voz)) {
+                let _ = falando.try_set(!voz.paused() && !voz.ended());
+            }
+        })
+        .into_js_value();
+        let mudou = mudou.unchecked_ref::<js_sys::Function>();
+        el.set_onplaying(Some(mudou));
+        el.set_onpause(Some(mudou));
+        el.set_onended(Some(mudou));
         let _ = el.play();
         VOZ.with(|v| {
-            if let Some(antes) = v.borrow_mut().replace(el) {
+            if let Some(antes) = v.borrow_mut().replace(el.clone()) {
                 let _ = antes.pause();
             }
         });
+        acompanhar(el, base64, boca);
     }
 
     fn video(id: &str) -> Option<HtmlMediaElement> {
@@ -1167,6 +1203,19 @@ mod navegador {
             Aviso::Erro { mensagem } => tela.fase.set(Fase::Erro(mensagem)),
             Aviso::PedidoDeGravacao { por } => tela.pedido_gravacao.set(Some(por)),
             Aviso::Escuta { ligada } => tela.escuta.set(ligada),
+            Aviso::AgenteEstado {
+                nome,
+                robo,
+                pensando,
+            } => {
+                if let Some(nome) = nome {
+                    tela.agente.set(nome);
+                }
+                if let Some(robo) = crate::components::robo::ler(&robo) {
+                    tela.robo.set(robo);
+                }
+                tela.pensando.set(pensando);
+            }
             Aviso::AtaEmAndamento => tela.gerando_ata.set(true),
             Aviso::AtaFalhou => tela.gerando_ata.set(false),
             Aviso::Precos {
@@ -1226,8 +1275,9 @@ mod navegador {
             }
             Aviso::AgenteFala { nome, texto, audio } => {
                 if let Some(a) = audio {
-                    tocar_mp3(&a);
+                    tocar_mp3(a, tela.boca, tela.falando);
                 }
+                tela.agente.set(nome.clone());
                 tela.falas.update(|f| {
                     f.push((nome, texto));
                     let excesso = f.len().saturating_sub(MAX_FALAS);
@@ -1334,6 +1384,7 @@ mod navegador {
         tela.pedido_gravacao.set(None);
         tela.gravacao.set(Gravacao::Nenhuma);
         tela.escuta.set(false);
+        tela.pensando.set(false);
     }
 
     /// F78.10: tenta voltar com o passe até conseguir ou até o servidor não aceitar mais.
@@ -1439,6 +1490,11 @@ mod navegador {
             pedido_gravacao: RwSignal::new(None),
             alerta: RwSignal::new(None),
             escuta: RwSignal::new(false),
+            agente: RwSignal::new(String::new()),
+            robo: RwSignal::new(Robo::automatico("zylos")),
+            pensando: RwSignal::new(false),
+            falando: RwSignal::new(false),
+            boca: RwSignal::new(0.0),
             gerando_ata: RwSignal::new(false),
             ata: RwSignal::new(None),
             falas: RwSignal::new(Vec::new()),
@@ -1669,6 +1725,15 @@ mod navegador {
                             <figcaption>{pessoa.1.clone()}</figcaption>
                         </figure>
                     </For>
+                    <Show when=move || tela.escuta.get()>
+                        <RostoDoAgente
+                            nome=tela.agente
+                            robo=tela.robo
+                            estado=Signal::derive(move || Estado::de(tela.falando.get(), tela.pensando.get()))
+                            abertura=tela.boca
+                            largura=LARGURA_VIDEO
+                        />
+                    </Show>
                 </div>
             </div>
         }
@@ -1798,6 +1863,27 @@ mod tests {
         assert_eq!(junto, b);
         let a: Aviso = serde_json::from_str(r#"{"tipo":"tela_com_agente","quem":"Ana"}"#).unwrap();
         assert!(matches!(a, Aviso::TelaComAgente { quem } if quem == "Ana"));
+    }
+
+    #[test]
+    fn le_a_apresentacao_e_o_estado_do_agente() {
+        let a: Aviso = serde_json::from_str(
+            r#"{"tipo":"agente_estado","nome":"zylos","robo":{"forma":"gota","cor":"azul"},"pensando":false}"#,
+        )
+        .unwrap();
+        assert!(
+            matches!(a, Aviso::AgenteEstado { nome: Some(n), robo, pensando: false }
+                if n == "zylos" && crate::components::robo::ler(&robo).is_some())
+        );
+        let a: Aviso = serde_json::from_str(r#"{"tipo":"agente_estado","pensando":true}"#).unwrap();
+        assert!(matches!(
+            a,
+            Aviso::AgenteEstado {
+                nome: None,
+                pensando: true,
+                ..
+            }
+        ));
     }
 
     #[test]

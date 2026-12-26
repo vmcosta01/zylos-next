@@ -263,6 +263,7 @@ mod tests {
 
     fn b(n: &str) -> BotEntry {
         BotEntry {
+            robo: zylos_contrato::robo::Robo::automatico(n),
             name: n.into(),
             display_name: n.into(),
             provider: "p".into(),

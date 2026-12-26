@@ -15,7 +15,7 @@ use axum::{
     extract::{Path, State},
     http::{header, StatusCode},
     response::{IntoResponse, Response},
-    routing::{get, post},
+    routing::{get, post, put},
     Json, Router,
 };
 use serde::{Deserialize, Serialize};
@@ -188,6 +188,8 @@ struct BotComEstado {
     #[serde(flatten)]
     info: zylos_pensar::bots::InfoBot,
     estado: &'static str,
+    /// F49.20: forma e cor do robô dele.
+    robo: serde_json::Value,
 }
 
 #[derive(Debug, Deserialize)]
@@ -236,6 +238,8 @@ pub fn create_bots_router_with_precos(
         .route("/fleet/metrics", get(get_fleet_metrics))
         .route("/bots/:nome/perguntar", post(post_perguntar))
         .route("/bots/:nome/provar", post(post_provar))
+        // F49.20: a forma e a cor do robô do bot.
+        .route("/bots/:nome/robo", put(crate::robos::put_robo))
         .route("/provedores", get(get_provedores).post(post_provedor))
         .route("/provedores/descobrir", get(get_descobrir))
         .route("/provedores/padrao", get(get_padrao).put(put_padrao))
@@ -549,18 +553,28 @@ fn avisa_falha(st: &BotsState, nome: &str, e: &ErroPensar) {
 async fn get_bots(State(st): State<BotsState>, _quem: Identidade) -> Response {
     let pasta = st.cfg.pasta_bots.clone();
     // Lê o disco fora do executor async.
-    match tokio::task::spawn_blocking(move || zylos_pensar::bots::listar(&pasta)).await {
-        Ok(bots) => {
+    let lista = tokio::task::spawn_blocking(move || {
+        let bots = zylos_pensar::bots::listar(&pasta);
+        let robos = crate::robos::dos_bots(&pasta, &bots);
+        (bots, robos)
+    });
+    match lista.await {
+        Ok((bots, robos)) => {
             let ativos = st.ativos.lock().map(|m| m.clone()).unwrap_or_default();
             let bots: Vec<BotComEstado> = bots
                 .into_iter()
-                .map(|info| {
+                .zip(robos)
+                .map(|(info, robo)| {
                     let estado = if ativos.contains_key(&info.nome) {
                         "trabalhando"
                     } else {
                         "ocioso"
                     };
-                    BotComEstado { info, estado }
+                    BotComEstado {
+                        info,
+                        estado,
+                        robo: crate::robos::json(robo),
+                    }
                 })
                 .collect();
             Json(serde_json::json!({ "bots": bots })).into_response()
