@@ -159,7 +159,7 @@ fn dois_runners_sem_programa_compilam_uma_vez_so() {
 fn trava_de_um_job_que_morreu_nao_segura_a_fila() {
     let pc = Pc::novo();
     let trava = pc.em("perfil do usuário/cofre/compilando");
-    fs::create_dir_all(&trava).unwrap();
+    escrever(&trava, "");
     let antes = std::time::SystemTime::now() - std::time::Duration::from_secs(600);
     fs::File::open(&trava).unwrap().set_modified(antes).unwrap();
     pc.preparar("r1", "master", &[]);

@@ -82,7 +82,9 @@ guardar() {
 pegar_trava() {
   mkdir -p "$cofre" 2>/dev/null || true
   local avisou=nao
-  until mkdir "$trava" 2>/dev/null; do
+  # Arquivo criado pelo próprio bash (`set -C` só cria se não existir). `mkdir` não serve: o do
+  # Ubuntu 26.04 confere antes de criar, e dois ao mesmo tempo saem os dois com sucesso.
+  until (set -C; : > "$trava") 2>/dev/null; do
     [ -d "$cofre" ] || { echo "::error::sem pasta para guardar o programa do delegar"; exit 1; }
     if [ -n "$(find "$trava" -maxdepth 0 -mmin +5 2>/dev/null)" ]; then
       rm -rf "$trava" 2>/dev/null || true
@@ -93,7 +95,7 @@ pegar_trava() {
     sleep "${ZYLOS_DELEGAR_PAUSA_S:-20}"
   done
   # `$$` é o roteiro: se o job morreu sem limpar, a renovação para junto.
-  ( while sleep 60 && kill -0 $$ && [ -d "$trava" ]; do touch "$trava"; done ) >/dev/null 2>&1 &
+  ( while sleep 60 && kill -0 $$ && [ -f "$trava" ]; do touch "$trava"; done ) >/dev/null 2>&1 &
   local renova=$!
   trap 'kill '"$renova"' 2>/dev/null || true; rm -rf "$trava" 2>/dev/null || true' EXIT
 }
