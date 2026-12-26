@@ -21,6 +21,7 @@ zylos-egress = { workspace = true }
 zylos-prs = { workspace = true }
 zylos-grafo-codigo = { workspace = true }
 zylos-planilha = { workspace = true }
+zylos-gravacao = { workspace = true }
 zylos-assinatura = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

@@ -3,7 +3,6 @@
 # e apps/zylos-gateway/src/bots_api.rs) ficam livres. Regenerar com `cargo xtask leituras --gravar`.
 ambiente apps/zylos-cli/src/acp.rs
 ambiente apps/zylos-cli/src/aprovacoes.rs
-ambiente apps/zylos-cli/src/audiencia.rs
 ambiente apps/zylos-cli/src/autoinicio.rs
 pasta apps/zylos-cli/src/autoinicio.rs
 ambiente apps/zylos-cli/src/clonar.rs
@@ -198,6 +197,7 @@ ambiente crates/zylos-ferramentas/src/video.rs
 ambiente crates/zylos-ganchos/src/diagnostico.rs
 ambiente crates/zylos-ganchos/src/prova.rs
 pasta crates/zylos-ganchos/src/prova.rs
+ambiente crates/zylos-gravacao/src/midia.rs
 ambiente crates/zylos-integrations/src/db/mod.rs
 ambiente crates/zylos-integrations/src/lib.rs
 ambiente crates/zylos-juridico-ferramentas/src/djen.rs

@@ -3,7 +3,7 @@ name: Benchmark do agente de código (modelo real)
 # F25.1l: o modo programador conserta os 10 bugs semeados de docs/benchmarks/bugs-semeados com um
 # modelo de verdade da GhostCLI, no runner do PC do Victor (rótulo `zylos-noturno`; a chave da
 # GhostCLI só aceita IPs autorizados). Só roda à mão. Aceite do plano: 7 de 10, com a suíte
-# inteira passando e os arquivos de tests/ intactos. Precisa de Python 3.9+ no PC.
+# inteira passando e os arquivos de tests/ intactos; com `skill`, 8 de 10 com prova (F34.9). Precisa de Python 3.9+ no PC.
 # Segredo: ZYLOS_TESTE_GHOSTCLI_KEY (o mesmo do noturno). Sem ele, avisa e termina verde.
 
 on:
@@ -14,6 +14,9 @@ on:
         default: "claude-sonnet-5-5"
       bugs:
         description: "Ids dos bugs separados por espaço (vazio = os 10)"
+        default: ""
+      skill:
+        description: "Skill que o bot segue, ex.: metodo-corrigir-defeito (vazio = nenhuma)"
         default: ""
 
 permissions:
@@ -59,11 +62,14 @@ jobs:
         env:
           BUGS: ${{ inputs.bugs }}
           MODELO: ${{ inputs.modelo }}
+          ZYLOS_BUGS_SKILL: ${{ inputs.skill }}
         run: |
           cargo build -q -p zylos-e2e --example bench_bugs || cargo build -q -j 1 -p zylos-e2e --example bench_bugs
           # shellcheck disable=SC2086
           "$CARGO_TARGET_DIR/debug/examples/bench_bugs" ghostcli "$MODELO" $BUGS | tee resultado.json
-          if [ -z "$BUGS" ]; then grep -q '"aceite_7_de_10": true' resultado.json; fi
+          aceite=aceite_7_de_10
+          [ -n "$ZYLOS_BUGS_SKILL" ] && aceite=aceite_8_de_10_com_prova
+          if [ -z "$BUGS" ]; then grep -q "\"$aceite\": true" resultado.json; fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always() && steps.pronto.outputs.rodar == 'sim'
         with:

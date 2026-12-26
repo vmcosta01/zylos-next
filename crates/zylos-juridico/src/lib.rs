@@ -37,7 +37,7 @@
 pub mod acervo_ctresb;
 pub mod apoio;
 pub mod ato;
-pub mod audiencia;
+pub use zylos_gravacao::transcricao as audiencia;
 pub mod autos;
 pub mod banca;
 pub mod calendario;

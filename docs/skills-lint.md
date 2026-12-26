@@ -2,7 +2,7 @@
 
 Gerado pelo teste `crates/zylos-skills/tests/escrita_skills.rs`. Regras em `crates/zylos-skills/src/escrita.rs`.
 
-27 de 31 skills passam sem achados: acceptance-criteria-author, access-control-author, agents-rules-author, aiops-observability, app-flow-author, architecture-author, continuous-monitoring, coordenar-subagentes, dashboard-author, design-system-author, handoff-author, implementation-plan-author, isolated-audit, playbook-author, pop-author, pot-author, prd-author, professional-loop, project-memory-author, project-structure-author, review-prompts, soar-orchestration, sop-author, spec-author, staged-deploy-author, testing-checklist-author, web-moderna.
+37 de 41 skills passam sem achados: acceptance-criteria-author, access-control-author, agents-rules-author, aiops-observability, app-flow-author, architecture-author, continuous-monitoring, coordenar-subagentes, dashboard-author, design-system-author, handoff-author, implementation-plan-author, isolated-audit, metodo-abrir-pr, metodo-arena, metodo-bloco-provado, metodo-corrigir-defeito, metodo-entrevistar-desenho, metodo-interrogar, metodo-principios, metodo-raio-de-impacto, metodo-refatorar, metodo-registro-decisoes, playbook-author, pop-author, pot-author, prd-author, professional-loop, project-memory-author, project-structure-author, review-prompts, soar-orchestration, sop-author, spec-author, staged-deploy-author, testing-checklist-author, web-moderna.
 
 ## O que falta nas outras
 
