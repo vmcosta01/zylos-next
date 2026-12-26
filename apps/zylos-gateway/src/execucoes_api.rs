@@ -1437,7 +1437,7 @@ async fn abrir_na_caixa(
             tokio::spawn(async move {
                 let decisao = Decisao {
                     aprovar: true,
-                    motivo: Some("regra \"sempre permitir\" da caixa".into()),
+                    motivo: Some("já permitido na caixa (sempre ou nesta conversa)".into()),
                     quem: Some("regra da caixa".into()),
                     resposta: None,
                     valor_usd: None,
