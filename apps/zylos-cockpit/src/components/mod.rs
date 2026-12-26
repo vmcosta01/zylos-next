@@ -5,6 +5,7 @@ pub mod agent_card;
 pub mod agents_panel;
 pub mod anexos;
 pub mod app_artefato;
+pub mod aprendidos_painel;
 pub mod assistente_inicial;
 pub mod avaliacoes_panel;
 pub mod barra_status;

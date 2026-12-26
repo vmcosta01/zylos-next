@@ -14,7 +14,10 @@
 //!   `ZYLOS_CHROME`. Com janela: `ZYLOS_NAVEGADOR_JANELA=1`.
 
 mod codigo;
+mod explorar;
 mod furtivo;
+mod leve;
+mod observar;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -28,6 +31,8 @@ use tokio::sync::Mutex;
 use url::Url;
 use zylos_browser::cdp::{Aba, ErroCdp, Navegador, OpcoesNavegador};
 use zylos_pensar::conversa::Parte;
+
+pub use observar::{Observacao, PedidoNaPagina};
 
 use crate::furtivo::Uso;
 use crate::roteiro::{validar_acoes, AcaoPagina, CookieSimples, Roteiro};
@@ -94,6 +99,8 @@ pub struct Sessoes {
     /// Toda conexão do navegador passa por uma trava que confere e fixa o IP (F69.1).
     travado: bool,
     trava: Mutex<Option<TravaNavegador>>,
+    /// O motor leve (F34.24), se a pessoa ligou.
+    leve: Option<leve::Leve>,
 }
 
 /// O que [`Sessoes::foto_da_pagina`] traz.
@@ -142,10 +149,15 @@ const MAX_PERFIS: usize = 3;
 
 impl Sessoes {
     pub fn nova(opcoes: OpcoesNavegador, web: OpcoesWeb) -> Arc<Self> {
-        Self::montar(opcoes, web, false)
+        Self::montar(opcoes, web, false, None)
     }
 
-    fn montar(opcoes: OpcoesNavegador, web: OpcoesWeb, travado: bool) -> Arc<Self> {
+    fn montar(
+        opcoes: OpcoesNavegador,
+        web: OpcoesWeb,
+        travado: bool,
+        leve: Option<leve::Leve>,
+    ) -> Arc<Self> {
         let sessao = Arc::new(Sessoes {
             opcoes,
             web,
@@ -156,6 +168,7 @@ impl Sessoes {
             codigos: Mutex::default(),
             travado,
             trava: Mutex::default(),
+            leve,
         });
         if let Ok(mut guarda) = TODAS.lock() {
             guarda.push(Arc::downgrade(&sessao));
@@ -178,7 +191,8 @@ impl Sessoes {
         ambiente: &dyn Fn(&str) -> Option<String>,
         web: OpcoesWeb,
     ) -> Arc<Self> {
-        Self::montar(Self::opcoes_do_ambiente(ambiente), web, true)
+        let leve = leve::Leve::do_ambiente(ambiente);
+        Self::montar(Self::opcoes_do_ambiente(ambiente), web, true, leve)
     }
 
     fn opcoes_do_ambiente(ambiente: &dyn Fn(&str) -> Option<String>) -> OpcoesNavegador {
@@ -212,6 +226,9 @@ impl Sessoes {
         if ocioso() {
             if let Some(n) = nav.take() {
                 n.encerrar().await;
+            }
+            if let Some(leve) = &self.leve {
+                leve.fechar().await;
             }
         }
     }
@@ -344,6 +361,14 @@ impl Sessoes {
             if let Some(uso) = uso {
                 uso.registrar(&u, "navegador");
                 return furtivo::html_furtivo(&self.opcoes, &self.web, &uso.rodizio, &u).await;
+            }
+            if let Some(leve) = &self.leve {
+                match leve.html(self, &u).await {
+                    Ok(html) => return Ok(html),
+                    Err(motivo) => {
+                        tracing::info!(%motivo, "motor leve não serviu; abrindo o Chrome")
+                    }
+                }
             }
         }
         let aba = match &r.perfil {
@@ -1212,6 +1237,7 @@ pub fn ferramentas(sessoes: Arc<Sessoes>) -> Vec<Arc<dyn Ferramenta>> {
             Efeito::Leitura,
             Acao::Fechar,
         ),
+        explorar::ferramenta(sessoes.clone()),
     ]
 }
 

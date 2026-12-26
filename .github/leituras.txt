@@ -155,6 +155,8 @@ pasta crates/zylos-assimilator/src/original.rs
 ambiente crates/zylos-auth/src/tokens.rs
 ambiente crates/zylos-bancada/src/bin/zylos-bancada.rs
 ambiente crates/zylos-browser/src/cdp.rs
+ambiente crates/zylos-browser/src/leve.rs
+pasta crates/zylos-browser/src/leve.rs
 ambiente crates/zylos-cli-skill-gen/src/parser.rs
 pasta crates/zylos-cli-skill-gen/src/parser.rs
 ambiente crates/zylos-egress/src/ambiente_filho.rs

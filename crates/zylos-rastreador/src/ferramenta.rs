@@ -185,7 +185,12 @@ impl Ferramenta for ExtrairSite {
 /// Cada tenant e usuário só reencontra o que ele mesmo já leu.
 /// De quem é o que fica guardado entre execuções.
 pub(crate) fn dono_do_contexto(ctx: &Contexto) -> String {
-    json!([ctx.tenant, ctx.dono]).to_string()
+    dono_de(ctx.tenant.as_deref(), ctx.dono.as_deref())
+}
+
+/// A mesma chave de dono, para quem não está numa execução (as telas).
+pub fn dono_de(tenant: Option<&str>, dono: Option<&str>) -> String {
+    json!([tenant, dono]).to_string()
 }
 
 fn dono_das_impressoes(ctx: &Contexto) -> DonoDe {

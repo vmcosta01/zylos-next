@@ -16,6 +16,8 @@ use std::time::Duration;
 use futures::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use tokio::sync::{broadcast, mpsc, oneshot};
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::Message;
 
 use crate::conferir_digitado::{self, Conferencia};
@@ -289,6 +291,38 @@ impl Navegador {
         Ok(nav_parcial)
     }
 
+    /// Abre o motor leve (F34.24), com toda a rede dele passando por `proxy` (`http://IP:PORTA`).
+    pub async fn abrir_leve(
+        exe: &Path,
+        proxy: &str,
+        tempo_limite: Duration,
+    ) -> Resultado<Navegador> {
+        let pasta = std::env::temp_dir().join(format!("zylos-leve-{}", uuid::Uuid::new_v4()));
+        let aberto = async {
+            let p = crate::leve::abrir(exe, proxy, &pasta, tempo_limite).await?;
+            let mut pedido =
+                p.ws.as_str()
+                    .into_client_request()
+                    .map_err(|e| ErroCdp::NaoAbriu(e.to_string()))?;
+            let senha = HeaderValue::from_str(&format!("Bearer {}", p.senha))
+                .map_err(|e| ErroCdp::NaoAbriu(e.to_string()))?;
+            pedido.headers_mut().insert("Authorization", senha);
+            Ok((Self::ligar(pedido, tempo_limite).await?, p.filho))
+        }
+        .await;
+        match aberto {
+            Ok((conexao, filho)) => Ok(Navegador {
+                conexao,
+                processo: Some(filho),
+                perfil_temporario: Some(pasta),
+            }),
+            Err(e) => {
+                let _ = std::fs::remove_dir_all(&pasta);
+                Err(e)
+            }
+        }
+    }
+
     /// Pede para o navegador fechar e espera um pouco. Só derrubar o processo, como faz o
     /// `drop`, pode deixar filhos dele vivos no Windows.
     pub async fn encerrar(mut self) {
@@ -309,7 +343,10 @@ impl Navegador {
         })
     }
 
-    async fn ligar(ws: &str, tempo_limite: Duration) -> Resultado<Arc<Conexao>> {
+    async fn ligar(
+        ws: impl IntoClientRequest + Unpin,
+        tempo_limite: Duration,
+    ) -> Resultado<Arc<Conexao>> {
         let (sock, _) = tokio_tungstenite::connect_async(ws)
             .await
             .map_err(|e| ErroCdp::NaoAbriu(format!("websocket: {e}")))?;
