@@ -819,6 +819,7 @@ C22 runbooks/rb-zylos-chat.md
 79.8 runbooks/rb-zylos-desktop-app.md
 79.9 runbooks/rb-zylos-memoria-do-bot.md
 80.1 runbooks/rb-zylos-contexto.md, playbooks/pot-economia-de-contexto.md
+80.9 runbooks/rb-zylos-avaliacao-juizes.md
 81.1 runbooks/rb-zylos-motor-local.md
 81.2 runbooks/rb-zylos-bancada.md
 81.3 runbooks/rb-zylos-chat.md
