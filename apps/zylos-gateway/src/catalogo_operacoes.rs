@@ -252,6 +252,7 @@ pub async fn chamar(
     let cg = CtxGov {
         execucao_id: &amb.execucao_id,
         bot: amb.bot,
+        custo_execucao_usd: None,
     };
     let decisao = gov.antes(&chamada, perfil, &cg).await;
     if let Veredito::Bloquear { motivo } = &decisao.veredito {
@@ -263,6 +264,7 @@ pub async fn chamar(
             decisao: &decisao,
             injecao_suspeita: false,
             aprovacao: None,
+            detalhe: None,
         };
         let _ = gov.depois(&chamada, &feito, &cg).await;
         return Fim::Recusada(format!("bloqueado pelo egress: {motivo}"));
@@ -298,6 +300,7 @@ pub async fn chamar(
         decisao: &decisao,
         injecao_suspeita: false,
         aprovacao: aprovado_por.as_deref().map(|q| (1, Some(q))),
+        detalhe: None,
     };
     if let Some(Err(e)) = gov.depois(&chamada, &feito, &cg).await {
         tracing::warn!(erro = %e, operacao = nome, "evidência da operação não gravada");

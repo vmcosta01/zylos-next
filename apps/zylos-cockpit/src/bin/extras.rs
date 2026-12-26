@@ -49,7 +49,20 @@ fn panel_for(key: &str) -> AnyView {
         return view! { <zylos_cockpit::components::planilha_grade::PlanilhasDoProjeto projeto=projeto /> }
             .into_any();
     }
+    // 31.10 e 31.11: as outras abas do projeto aberto.
+    if let Some(projeto) = key.strip_prefix("biblioteca:") {
+        let projeto = projeto.to_string();
+        return view! { <zylos_cockpit::components::projeto_biblioteca::BibliotecaDoProjeto projeto=projeto /> }
+            .into_any();
+    }
+    if let Some(projeto) = key.strip_prefix("agendadas:") {
+        let projeto = projeto.to_string();
+        return view! { <zylos_cockpit::components::projeto_agendadas::AgendadasDoProjeto projeto=projeto /> }
+            .into_any();
+    }
     match key {
+        // 31.13: o formulário de projeto novo, montado pela aba Projetos.
+        "projeto-novo" => view! { <zylos_cockpit::components::projeto_novo::NovoProjeto /> }.into_any(),
         // F47.7 e F47.2: "Meu mês" e o mapa do que automatizar, montados pela aba Análises.
         // F47.9: artefato instalado como app, montado pelo `main` do cockpit.
         "app-artefato" => view! { <zylos_cockpit::components::app_artefato::AppArtefato /> }.into_any(),
@@ -258,6 +271,19 @@ fn panel_for(key: &str) -> AnyView {
         "tab-channels" => view! {
         <div class="tab-panel tab-panel-channels h-full">
         <ChannelPanel />
+        </div>
+        }
+        .into_any(),
+        // Primeira abertura no celular e a folha do PIN, montadas por `PartidaCelular`.
+        "celular-primeira" => {
+            view! { <zylos_cockpit::components::celular_primeira::PrimeiraTela /> }.into_any()
+        }
+        "celular-confirmar" => {
+            view! { <zylos_cockpit::components::celular_primeira::FolhaConfirmar /> }.into_any()
+        }
+        "celular-controle" => view! {
+        <div class="tab-panel tab-panel-celular">
+        <zylos_cockpit::components::celular_controle::CelularControle />
         </div>
         }
         .into_any(),

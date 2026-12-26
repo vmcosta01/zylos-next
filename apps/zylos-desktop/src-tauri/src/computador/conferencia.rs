@@ -139,6 +139,7 @@ mod testes {
             id,
             pid: 42,
             app: "notepad".into(),
+            programa: String::new(),
             titulo: "doc.txt".into(),
             x,
             y,

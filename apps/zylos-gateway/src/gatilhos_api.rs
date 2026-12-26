@@ -445,7 +445,7 @@ fn rodar(st: &ExecucoesState, ds: Vec<(PathBuf, Disparo)>) -> Vec<Value> {
         let _ = pasta;
         tokio::spawn(async move {
             let quem = dono_local();
-            let carga = json!({"tarefa": d.prompt});
+            let carga = json!({"tarefa": d.prompt, "sozinho": true});
             if let Err((m, _)) =
                 crate::orchestrate_api::rodar_agente(&st, &quem, &d.bot, &carga, 0).await
             {
@@ -536,6 +536,45 @@ fn sem_permissao() -> Response {
         Json(json!({"erro": "só quem administra a instalação vê os gatilhos"})),
     )
         .into_response()
+}
+
+/// Um gatilho com hora marcada ou periódico, para a agenda do projeto.
+pub(crate) struct Agendado {
+    pub id: String,
+    pub bot: String,
+    /// A próxima hora; `None` no batimento, que não tem hora exata.
+    pub quando: Option<chrono::DateTime<chrono::FixedOffset>>,
+    pub repete: String,
+}
+
+/// Os gatilhos ligados de horário e de batimento das `pastas`, entre as aprovadas da instalação.
+pub(crate) fn agendados(pastas: &[PathBuf]) -> Vec<Agendado> {
+    let real = |p: &PathBuf| std::fs::canonicalize(p).unwrap_or_else(|_| p.clone());
+    let pastas: Vec<PathBuf> = pastas.iter().map(real).collect();
+    let agora = chrono::Local::now().fixed_offset();
+    let g = estado();
+    g.recarregar(&crate::execucoes_api::aprovadas_do_ambiente());
+    let ps = g.projetos.lock().unwrap_or_else(|e| e.into_inner());
+    let mut saida = Vec::new();
+    for p in ps.iter().filter(|p| pastas.contains(&real(&p.pasta))) {
+        let Some(arq) = &p.arquivo else { continue };
+        for gatilho in arq.gatilhos.iter().filter(|g| g.ligado) {
+            let (quando, repete) = match &gatilho.quando {
+                gatilhos::Quando::Horario(cron) => {
+                    (gatilhos::proximo_horario(arq, gatilho, agora), cron.clone())
+                }
+                gatilhos::Quando::Batimento(n) => (None, format!("a cada {n} min")),
+                _ => continue,
+            };
+            saida.push(Agendado {
+                id: gatilho.id.clone(),
+                bot: gatilho.bot.clone(),
+                quando,
+                repete,
+            });
+        }
+    }
+    saida
 }
 
 async fn get_gatilhos(quem: Identidade) -> Response {

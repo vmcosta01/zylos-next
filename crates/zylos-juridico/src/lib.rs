@@ -11,6 +11,7 @@
 //! - [`audiencia`]: a transcrição de audiência com o whisper.cpp local (marca o que revisar).
 //! - [`caso`]: o caso como grafo (declarações, contradições, quem sabia de quê e desde quando).
 //! - [`autos`]: separa os autos do PJe e do eproc em peças e classifica as remissões internas.
+//! - [`mni`]: a consulta de processo do PJe pelo serviço oficial (o envelope e a leitura).
 //! - [`prova`]: prova da leitura (normalização, tokens críticos, recortes) e sinais de revisão
 //!   nos bytes do PDF.
 //! - A conferência de citações: dado um texto (peça, minuta, resposta de modelo),
@@ -62,6 +63,7 @@ pub mod impacto;
 pub mod importar;
 pub mod indice;
 pub mod indice_autos;
+pub mod mni;
 pub mod nfse;
 pub mod normas;
 pub mod normas_levantadas;
@@ -73,6 +75,8 @@ pub mod prescricao_regras;
 pub mod prosa;
 pub mod protocolo;
 pub mod prova;
+pub mod tabela_autos;
+pub mod tabela_html;
 pub mod tjes;
 pub mod vencidas;
 pub mod verificar;

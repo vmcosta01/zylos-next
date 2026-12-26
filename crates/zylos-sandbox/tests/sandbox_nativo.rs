@@ -530,6 +530,7 @@ async fn rede_so_pela_porta_do_proxy() {
             memoria_bytes: 256 * 1024 * 1024,
             rede: Some(zylos_sandbox::executor::RedeProxy {
                 porta: pp,
+                direta: false,
                 ambiente: vec![("HTTPS_PROXY".into(), format!("http://127.0.0.1:{pp}"))],
             }),
         })

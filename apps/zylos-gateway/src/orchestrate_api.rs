@@ -662,7 +662,17 @@ pub fn avaliar_condicao(p: &Value) -> Result<Value, String> {
     Ok(json!({ "resultado": resultado, "valor": valor }))
 }
 
+/// 80.7: ninguém acompanha uma execução de agenda, gatilho ou pulso; perguntar é parar.
+/// Não solta nada: o que pede aprovação continua esperando uma pessoa.
+const AVISO_SOZINHO: &str = "\n\n# Execução sem ninguém acompanhando\nEsta execução começou \
+     sozinha e ninguém está lendo agora. Não faça perguntas nem espere confirmação: decida com o \
+     que tem, vá até o fim e confira o resultado. Quando faltar uma informação, escolha a opção \
+     mais segura e conte na resposta o que supôs. O que pede aprovação continua pedindo: peça \
+     normalmente, não procure outro caminho e faça o resto que não depende dela. No fim, diga o \
+     que ficou pronto e o que ficou pendente.";
+
 /// Nó `agente`: uma execução do bot `action` com `payload.tarefa`.
+/// `payload.sozinho` avisa o bot de que ninguém acompanha (80.7).
 /// `profundidade_evento` vem do `Contexto` do fluxo; 0 para chamadas fora de gatilho por evento.
 pub(crate) async fn rodar_agente(
     motor: &ExecucoesState,
@@ -744,7 +754,10 @@ pub(crate) async fn rodar_agente(
         anexos: Vec::new(),
         quem: quem.clone(),
         sistema: None,
-        cliente: Default::default(),
+        cliente: crate::execucoes_api::DoCliente {
+            nota_sistema: (p["sozinho"] == true).then(|| AVISO_SOZINHO.to_string()),
+            ..Default::default()
+        },
         modo: None,
         escolha: Default::default(),
         fim: Default::default(),
@@ -916,6 +929,8 @@ pub struct Contexto {
     pub passo_a_passo: Option<Arc<tokio::sync::Semaphore>>,
     /// F60.11: quantos fluxos acima deste chamaram até aqui (0 = o fluxo de fora).
     pub profundidade_chamada: u32,
+    /// 80.7: começou por agenda, evento, webhook ou incidente, sem ninguém acompanhando.
+    pub sozinho: bool,
 }
 
 impl Contexto {
@@ -1367,6 +1382,10 @@ async fn rodar_no(
         // instalação e roda no local).
         "agente" => {
             let local = crate::identidade::Identidade::local();
+            let mut payload = payload;
+            if let Some(p) = payload.as_object_mut().filter(|_| ctx.sozinho) {
+                p.insert("sozinho".into(), json!(true));
+            }
             rodar_agente(
                 motor.ok_or_else(sem_motor)?,
                 ctx.quem.as_ref().unwrap_or(&local),
@@ -1518,6 +1537,22 @@ fn no_reusavel(motor: Option<&ExecucoesState>, n: &DagNode) -> bool {
         use zylos_ferramentas::Efeito;
         matches!(p.efeito, Efeito::Leitura | Efeito::Rede)
     })
+}
+
+/// O retrato do bot que roda o nó `agente`; os outros nós não têm executor próprio.
+async fn executor_do_no(
+    motor: Option<&ExecucoesState>,
+    tenant: &str,
+    n: &DagNode,
+) -> Result<Option<String>, String> {
+    match motor {
+        Some(m) if n.subsystem == "agente" => {
+            crate::execucoes_api::retrato_do_bot(m, tenant, &n.action)
+                .await
+                .map(Some)
+        }
+        _ => Ok(None),
+    }
 }
 
 /// Um nó pronto para rodar na onda.
@@ -1707,14 +1742,20 @@ async fn executar(
             }
             ctx.avisar(json!({"no": n.id, "estado": "rodando", "entrada": payload}));
             let estado = EstadoNo::novo(payload, deps);
-            let chave = (reuse && no_reusavel(motor, n)).then(|| {
+            let chave = if reuse && no_reusavel(motor, n) {
                 let pais: Vec<(&str, &Identidade)> = n
                     .depends_on
                     .iter()
                     .filter_map(|d| identidades.get(d).map(|k| (d.as_str(), k)))
                     .collect();
-                estado.identidade(n, &pais)
-            });
+                // Sem o retrato do bot não dá para saber se ele mudou: não reaproveita.
+                executor_do_no(motor, tenant, n)
+                    .await
+                    .ok()
+                    .map(|e| estado.identidade(n, e.as_deref(), &pais))
+            } else {
+                None
+            };
             preparados.push(Preparado {
                 indice: i,
                 estado,

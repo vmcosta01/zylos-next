@@ -658,7 +658,11 @@ async fn execucao_nova_da_mesma_conversa_recebe_o_resumo_da_anterior() {
         }
     };
     let primeira = executar_conversa(&app, "lembra", "Some a planilha de custos", "c-1").await;
-    assert!(primeira["recuperacao"].is_null(), "{primeira}");
+    // Ligada e sem nada a recuperar: fica o aviso, não "desligada".
+    assert_eq!(
+        primeira["recuperacao"]["situacao"], "sem_dados",
+        "{primeira}"
+    );
     let segunda = executar_conversa(&app, "lembra", "Continue", "c-1").await;
     assert_eq!(
         segunda["recuperacao"]["situacao"], "recuperado",
@@ -666,6 +670,26 @@ async fn execucao_nova_da_mesma_conversa_recebe_o_resumo_da_anterior() {
     );
     let texto = segunda["recuperacao"]["texto"].as_str().unwrap();
     assert!(texto.contains("Some a planilha de custos"), "{segunda}");
+    // O bloco diz que o trabalho anterior acabou e o que ele respondeu.
+    assert!(texto.contains("- situação: terminou"), "{segunda}");
+    let resposta = primeira["resposta"].as_str().unwrap();
+    assert!(
+        texto.contains(&format!("- resultado: {resposta}")),
+        "{segunda}"
+    );
+    // Mensagem refeita na tela: a execução que ela substitui não volta.
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/bots/lembra/executar",
+        Some(json!({"tarefa": "Continue", "conversa_id": "c-1", "refeita": true})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    let id = v["execucao_id"].as_str().unwrap();
+    let refeita = esperar(&app, id, |e| e == "concluida").await;
+    assert_eq!(refeita["conversa_id"], "c-1", "{refeita}");
+    assert_eq!(refeita["recuperacao"]["situacao"], "sem_dados", "{refeita}");
     let trecho = serde_json::to_string(texto).unwrap();
     let trecho = &trecho[1..trecho.len() - 1];
     assert!(
@@ -673,10 +697,63 @@ async fn execucao_nova_da_mesma_conversa_recebe_o_resumo_da_anterior() {
         "{segunda}"
     );
     let outra = executar_conversa(&app, "lembra", "Some a planilha de custos", "c-2").await;
-    assert!(outra["recuperacao"].is_null(), "{outra}");
+    assert_eq!(outra["recuperacao"]["situacao"], "sem_dados", "{outra}");
     let _ = executar_conversa(&app, "calc", "Quanto é 1+1?", "c-3").await;
     let segunda_calc = executar_conversa(&app, "calc", "Quanto é 2+2?", "c-3").await;
     assert!(segunda_calc["recuperacao"].is_null(), "{segunda_calc}");
+}
+
+/// F71.35 e F71.38: com `reuse`, o nó de um bot que mudou roda de novo.
+#[tokio::test]
+async fn reuse_nao_devolve_a_saida_de_um_bot_que_mudou() {
+    use zylos_gateway::orchestrate_api::{execute_dag_com_reuso, DagNode};
+    let d = pasta().await;
+    let st = estado(d.path());
+    let app = zylos_gateway::AppState {
+        event_bus: zylos_live_comm::EventBus::new(64, None),
+        skills_state: zylos_live_comm::skills_api::SkillsApiState {
+            registry: Arc::new(tokio::sync::RwLock::new(
+                zylos_skills::SkillRegistry::empty(d.path()),
+            )),
+            validator: Arc::new(zylos_skills::SkillValidator::default_schema().unwrap()),
+            eval_flywheel: Arc::new(tokio::sync::RwLock::new(zylos_skills::EvalFlywheel::empty())),
+        },
+        swarm: Arc::new(
+            zylos_swarm_orchestrator::SwarmOrchestrator::open(":memory:")
+                .await
+                .unwrap(),
+        ),
+        ready: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+    };
+    let nos: Vec<DagNode> = serde_json::from_value(json!([
+        {"id": "um", "subsystem": "agente", "action": "calc",
+         "payload": {"tarefa": "conta do teste de reuso"}},
+    ]))
+    .unwrap();
+    let reaproveitou = || async {
+        let r = execute_dag_com_reuso(&app, Some(&st), &nos, false, true).await;
+        assert_eq!(r.succeeded, 1, "{:?}", r.results);
+        r.results[0].reused
+    };
+    assert!(!reaproveitou().await);
+    assert!(reaproveitou().await, "nada mudou: vale a saída guardada");
+    let bot = d.path().join("bots/calc");
+    std::fs::write(bot.join("ALMA.md"), "Outra ALMA").unwrap();
+    assert!(!reaproveitou().await, "a ALMA mudou");
+    assert!(reaproveitou().await);
+    let toml = std::fs::read_to_string(bot.join("bot.toml")).unwrap();
+    std::fs::write(
+        bot.join("bot.toml"),
+        toml.replace("matematica.*", "matematica.calcular"),
+    )
+    .unwrap();
+    assert!(!reaproveitou().await, "as ferramentas mudaram");
+    std::fs::write(
+        bot.join("bot.toml"),
+        toml.replace("modelo = \"m\"", "modelo = \"m2\""),
+    )
+    .unwrap();
+    assert!(!reaproveitou().await, "o modelo mudou");
 }
 
 #[tokio::test]
@@ -1537,6 +1614,68 @@ fn pasta_fixa_so_dentro_das_aprovadas() {
     assert!(pasta_aprovada(&fora, &aprovadas).is_err());
     assert!(pasta_aprovada(&repo, &[]).is_err());
     assert!(pasta_aprovada(&d.path().join("nada"), &aprovadas).is_err());
+}
+
+/// A imagem anexada chega ao modelo como imagem; se o provedor a recusa, o modelo fica sabendo
+/// que não a vê, em vez de inventar (135, 136 e 139).
+#[tokio::test]
+async fn imagem_anexada_chega_ao_modelo_ou_ele_sabe_que_nao_ve() {
+    type Corpos = Arc<std::sync::Mutex<Vec<String>>>;
+    let corpos = Corpos::default();
+    let falso = Router::new()
+        .route(
+            "/v1/chat/completions",
+            post(|State(corpos): State<Corpos>, c: String| async move {
+                let tem_imagem = c.contains("image_url");
+                corpos.lock().unwrap().push(c);
+                if tem_imagem {
+                    let erro = json!({"error": {"message": "this model does not support image input"}});
+                    return (StatusCode::BAD_REQUEST, Json(erro));
+                }
+                let resposta = json!({
+                    "choices": [{"message": {"content": "Não consigo ver a imagem."}, "finish_reason": "stop"}],
+                    "usage": {"prompt_tokens": 10, "completion_tokens": 1}
+                });
+                (StatusCode::OK, Json(resposta))
+            }),
+        )
+        .with_state(corpos.clone());
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let end = l.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(l, falso).await.unwrap() });
+
+    let d = pasta().await;
+    std::fs::write(
+        d.path().join("provedores.toml"),
+        format!("[[provedor]]\nnome = \"falso\"\nlingua = \"openai_chat\"\nendereco = \"http://{end}/v1\"\nnome_chave = \"FALSA_KEY\"\nsuporta_ferramentas = true\n"),
+    )
+    .unwrap();
+    let arquivos = d.path().join("files");
+    std::fs::create_dir_all(arquivos.join("anexos")).unwrap();
+    std::fs::write(arquivos.join("anexos/foto.png"), b"\x89PNG\r\n\x1a\nresto").unwrap();
+    let st = estado(d.path()).com_arquivos(&arquivos);
+    let app = Router::new().nest("/api/v1", create_execucoes_router(st));
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/bots/mudo/executar",
+        Some(json!({
+            "tarefa": "o que há na foto?",
+            "anexos": [{"folder": "anexos", "name": "foto.png"}]
+        })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    let fim = esperar(&app, v["execucao_id"].as_str().unwrap(), |e| {
+        e == "concluida" || e == "falhou"
+    })
+    .await;
+    assert_eq!(fim["estado"], "concluida", "{fim}");
+    let corpos = corpos.lock().unwrap();
+    // "iVBORw0KGgpyZXN0bw==" é o PNG acima em base64.
+    assert!(corpos[0].contains("data:image/png;base64,iVBORw0KGgpyZXN0bw=="));
+    assert!(!corpos[1].contains("image_url"));
+    assert!(corpos[1].contains("você não consegue ver"), "{}", corpos[1]);
 }
 
 #[tokio::test]

@@ -20,6 +20,8 @@ Código: `crates/zylos-prs`. Comando: `zylos prs`.
    usam modelo. No gateway, o investigador é o do F34.5 (`ci_repair`): diz se é erro de
    código ou instabilidade, onde está (`arquivo:linha`) e o que fazer, sem modelo e sem custo.
    A CLI continua com o investigador básico.
+   PR de conserto do próprio zylos ainda precisa da **prova do teste** (85.7): o teste novo falha
+   sem o conserto e passa com ele. Prova que não rodou barra o PR, como a recusada.
 4. **Rascunho.** PR do zylos com CI verde sai do rascunho sozinho. PR do Victor em rascunho
    fica como está.
 5. **Sim ou regra.** O PR entra no lote se tem o sim do Victor **para o commit atual** (um commit
@@ -69,7 +71,8 @@ caminho com cofre, vault, aprovação, permissão, orçamento, limites, segredo 
   "tamanho_lote": 5,
   "max_testes": 24,
   "max_prs_por_autor": 3,
-  "teto_dia_usd": 2.0
+  "teto_dia_usd": 2.0,
+  "exigir_prova_do_teste": true
 }
 ```
 
@@ -196,7 +199,15 @@ escreveu (um teste planta um marcador na conversa e prova que ele não chega ao 
 ```
 
 - **Gravidade (50.1):** cada achado é bloqueador, maior ou detalhe; só detalhe aprova. Elogio ou
-  desculpa sem achado é descartado (50.10).
+  desculpa sem achado é descartado, e o elogio dentro de um achado sai do texto (50.10).
+- **Duas rodadas limpas (50.4):** o PR só entra depois de duas rodadas seguidas sem nada que
+  bloqueie. Se o teto do dia não cobrir a segunda, ela fica para quando houver saldo.
+- **Revisão cega (58.9):** o revisor recebe o título e o diff, nunca a defesa do autor. Uma escolha
+  que parece erro deve ser explicada num comentário do próprio código, que ele lê.
+- **Rascunho do próprio zylos (D.10):** o PR de uma melhoria que o zylos abriu (linha
+  `Melhoria: <id>` no corpo) só sai de rascunho com três revisões limpas do commit atual, de duas
+  famílias de modelo, ou com o seu sim. A terceira usa `"modelo_terceiro"`; sem ele, o rascunho
+  espera o sim.
 - **Cópias (50.7):** `"copias": 2` pede duas revisões independentes de cada papel e junta os
   achados (cada cópia custa uma revisão; o teto do dia precisa cobrir as duas, senão o papel é
   pulado sem gastar). Uma cópia que não revisou não deixa a outra aprovar sozinha.
@@ -227,6 +238,10 @@ escreveu (um teste planta um marcador na conversa e prova que ele não chega ao 
   pegá-lo é cancelado e rodado de novo uma vez; se a fila vencer outra vez, vira aviso
   ("não é teste reprovado, é falta de máquina") e nada entra. Muda com
   `"prazo_ci_fila_min"`; 0 desliga.
+- **Issues (57.15):** com `"cuidar_issues": true`, a cada commit novo do master a fila aponta a
+  issue repetida, avisa a que foi corrigida (`fix: #N`) e a fecha quando a correção sai numa
+  versão. Um comentário só, editado no lugar; se o dono falou depois, ela não mexe. Desligado por
+  padrão, porque fala e fecha em público.
 - **Trem vermelho (54.12):** com os nomes dos testes que falharam, uma nova tentativa só com
   eles; passou = instável (vai para `instaveis` no estado); falhou de novo = prefixos do lote
   apontam o culpado. Uma vez por dia o pior instável é avisado e, com 2 falhas ou mais, entra

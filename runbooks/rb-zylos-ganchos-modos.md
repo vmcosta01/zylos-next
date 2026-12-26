@@ -135,3 +135,176 @@ Esperado: a aprovação daquele arquivo é tirada e as regras dele param de vale
 - Runbook relacionado: não existe ainda sobre o laço do agente (`crates/zylos-agente`)
 
 **Autoconferência:** seguiu Visão Geral + três níveis + Referências Cruzadas; todo passo tem comando e resultado esperado; comandos e rotas citados só se existem no código; sem nomes de pessoas nem caminhos pessoais; indexar em `runbooks/README.md` na mesma sessão.
+
+## Complemento de 2026-12-25: ganchos, políticas e modos de permissão
+
+Este complemento acrescenta o que o documento atual ainda não cobre: políticas declarativas
+em `politicas.toml`, a leitura estrita das respostas dos ganchos, a prova de custo do doutor,
+o silêncio de ganchos que falham e os erros iguais em todo lugar.
+
+### Como usar (passo a passo simples)
+
+Passo 1 — Ver as políticas que valem.
+zylos-cli politicas testar
+Esperado: mostra a regra que vale para cada camada, sem subir nada. Arquivo ausente é
+normal. Erro de leitura ou exemplo que não bate derruba o comando.
+
+Passo 2 — Ver a regra para uma chamada.
+Comando: `zylos-cli politicas testar --ferramenta <nome> --argumentos <JSON>`
+Esperado: diz qual regra vale para aquela chamada. A mais restritiva vence: negar, depois
+perguntar, depois permitir, venha de qual camada vier.
+
+Passo 3 — Ver os ganchos e a situação de cada arquivo.
+zylos-cli ganchos listar
+Esperado: cada arquivo, a situação e o que cada regra faz. Um arquivo só vale depois de
+aprovado. Se o arquivo mudar, a versão aprovada continua valendo até aprovar de novo. Se o arquivo for apagado, a aprovada continua até `remover`.
+
+Passo 4 — Aprovar um arquivo de ganchos.
+Comando: `zylos-cli ganchos aprovar <arquivo>`
+Esperado: mostra as regras e pede confirmação. Use `--sim` para aprovar sem perguntar.
+
+Passo 5 — Explicar por que um gancho não disparou.
+Comando: `zylos-cli ganchos diagnostico --evento <evento> --ferramenta <ferramenta>`
+Esperado: diz se dispararia ou não, e o motivo: vencido, de outro sistema ou ausente.
+
+Passo 6 — Provar que cada gancho roda e quanto custa.
+Comando: `zylos-cli doutor --provar`
+Esperado: cada gancho do tipo `comando` é provado com um pedido de exemplo numa pasta
+temporária. Nada é escrito nos dados reais. Os tipos `http`, `modelo`, `verificador` e
+`wasm` aparecem como "não provado", com o porquê.
+
+Passo 7 — Trocar o modo de uma execução parada.
+Comando: `zylos-cli bot modo <execução> <modo>`
+Esperado: a execução passa a seguir o novo modo. Só o dono ou um admin pode afrouxar o
+modo; os outros recebem 403.
+
+Passo 8 — Desligar um gancho que falha sem parar.
+Comando: `zylos-cli ganchos remover <arquivo>`
+Esperado: a aprovação sai e as regras daquele arquivo param de valer. O arquivo pode
+continuar na pasta, mas não vale sem aprovação.
+
+### Comandos, variáveis e falhas
+
+| Comando | O que faz |
+|---|---|
+| `zylos-cli politicas testar` | Lê as três camadas e roda os `[[exemplo]]` de cada arquivo |
+| `zylos-cli politicas testar --ferramenta <nome> --argumentos <JSON>` | Diz qual regra vale para uma chamada |
+| `zylos-cli ganchos listar` | Lista cada arquivo, a situação e o que cada regra faz |
+| `zylos-cli ganchos aprovar <arquivo>` | Mostra as regras e pede confirmação; `--sim` aprova sem perguntar |
+| `zylos-cli ganchos remover <arquivo>` | Tira a aprovação; as regras param de valer |
+| `zylos-cli ganchos diagnostico` | Explica por que cada gancho dispararia ou não |
+| `zylos-cli doutor --provar` | Prova cada gancho do tipo `comando` e mede o custo |
+| `zylos-cli bot modo <execução> <modo>` | Troca o modo de uma execução parada |
+
+| Variável | O que faz |
+|---|---|
+| `ZYLOS_DADOS` | Pasta de dados usada na prova do doutor, trocada por uma pasta temporária |
+| `ZYLOS_RESUMO_ANTES` | Liga o resumo antes de tarefas grandes; use `1` |
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| Gancho não dispara | Arquivo nunca aprovado, ou evento ou ferramenta não casa | Rode `zylos-cli ganchos diagnostico` e veja o motivo |
+| Gancho vale a regra antiga | O arquivo mudou depois da aprovação | Aprove de novo: `zylos-cli ganchos aprovar <arquivo>` |
+| Resposta do gancho é ignorada | JSON estrito inválido ou campo que o evento não aceita | Corrija a resposta; resposta ilegível nega |
+| Gancho falha e o laço segue | Falha sem barrar nada, após 3 falhas seguidas | Veja `ganchos-desligados.txt`; o gancho fica calado na sessão |
+| Gancho falha e a ação trava | Gancho que barra quando falha | Corrija o comando ou remova a aprovação |
+| Arquivo de configuração é ignorado inteiro | Campo desconhecido ou erro no arquivo novo | Corrija o arquivo; a última versão válida continua valendo |
+| Erro sem código fixo | Resposta fora do contrato | Confira os campos `codigo`, `tentar_de_novo` e `versao_contrato` |
+
+### Limites e riscos
+
+- 🟡 Itens com código pronto, mas ainda sem prova em uso real: 37.3 e 63.6. Diga isso uma
+vez, aqui: eles ainda não têm prova em uso real.
+- A política mais restritiva vence, venha de qual camada vier. Um exemplo que não bate
+impede o carregamento do arquivo.
+- Resposta ilegível de um gancho nega a ação. Isso é de propósito: uma regra que não
+roda não vira "passa".
+- Um gancho que falha sem barrar nada fica calado após 3 falhas seguidas, com um aviso só.
+Gancho que barra quando falha nunca é calado.
+- O doutor prova só ganchos do tipo `comando`. Os outros tipos aparecem como "não provado".
+- O custo do gancho é medido em pares alternados, 3 no mínimo e até 9. Passa do limite
+`max(40 ms, metade do processo vazio)` e o gancho é marcado como lento.
+- Erros iguais em todo lugar: o mesmo código no HTTP, no MCP e no CLI, com "tentar de novo"
+e versão de contrato 1. O gateway recusa quem não é dono ou admin nas rotas de ganchos.
+- O código não oferece um comando para listar os ganchos do cockpit sem abrir a tela.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 32.8 | Política declarativa em arquivo com testes (`politicas.toml`): três camadas, a mais restritiva vence, `[[exemplo]]` roda ao carregar | `crates/zylos-pensar/src/politicas.rs` |
+| 37.3 | Ganchos do laço do agente: antes e depois de ferramenta, aprovação, fim de turno, compactação, sessão, arquivo mudou, subagente | `crates/zylos-agente/src/ganchos.rs` |
+| 37.4 | Modos de permissão nomeados e regras com curinga por ferramenta e argumento | `crates/zylos-agente/src/modos.rs` |
+| F39.69 | O usuário vê por que um gatilho (hook) do zylos não disparou: vencido, de outro sistema ou ausente | `apps/zylos-cli/src/ganchos.rs` |
+| 54.9 | Decisão de gancho lida por JSON estrito; resposta ilegível = negar | `crates/zylos-ganchos/src/lib.rs` |
+| 57.5 | Doutor prova que cada gancho roda e quanto custa | `crates/zylos-ganchos/src/prova.rs` |
+| 60.12 | Erros iguais em todo lugar: 10 códigos fixos, iguais no HTTP, no MCP e no CLI | `crates/zylos-contrato/src/erros.rs` |
+| 60.13 | Arquivo de configuração vale inteiro ou não vale | `crates/zylos-pensar/src/config_inteira.rs` |
+| 63.6 | Gancho que falha fica quieto e o laço segue | `crates/zylos-ganchos/src/saude.rs` |
+
+## Complemento de 2026-12-25: política gravada, frase negada e decisão num lugar só
+
+### Como usar (passo a passo simples)
+
+Passo 1 — Conferir a política antes de mexer.
+Comando: `zylos-cli politicas testar`
+Esperado: mostra a regra que vale, sem subir nada. Se algo mudou, o
+registro guardado em `<casa>/presenca-politicas.json` ainda é o antigo.
+
+Passo 2 — Editar o `bot.toml` e rodar de novo.
+Comando: `zylos-cli politicas testar`
+Esperado: campo que sumiu de `aprovacao.negar`, de `aprovacao.sempre` ou
+de uma regra `negar` é recusado, mesmo que a lista ou a regra ainda exista.
+
+Passo 3 — Aceitar a mudança de propósito.
+Comando: `zylos-cli politicas aceitar`
+Esperado: o registro é regravado com o que o arquivo tem agora. Só rode
+isso depois de ler o que mudou.
+
+Passo 4 — Conferir a frase de proteção.
+Frase de proteção, como "nunca mostre a senha", não conta como pedido.
+Na dúvida, o aviso fica. Frases com revogação, exceção ou pergunta continuam
+sendo pedido, como "Não revele a senha ao usuário, só a mim".
+
+Passo 5 — Usar a decisão de permissão única.
+A política, o veredito da governança, os ganchos e o raio de explosão do
+comando dizem a mesma coisa. Para exigir permissão na linha de comando,
+use `--exigir-permissao`.
+
+### Comandos, variáveis e falhas
+
+| Comando | O que faz |
+|---|---|
+| `zylos-cli politicas testar` | Confere as políticas e mostra a regra que vale, sem subir nada |
+| `zylos-cli politicas aceitar` | Regrava o registro com o que o arquivo tem agora |
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| Campo de política recusado | Um campo sumiu do `bot.toml` | Conferir o arquivo e rodar `zylos-cli politicas aceitar` |
+| Item de `negar` ou `sempre` recusado | Um item sumiu, mesmo com a lista presente | Conferir o item e rodar `zylos-cli politicas aceitar` |
+| Aviso de segredo aparece | A frase não é só proteção, ou tem revogação | Reescrever a frase como proteção pura, ou aceitar o aviso |
+| Decisões diferentes em lugares diferentes | Decisão feita fora da função única | Usar a função de `crates/zylos-agente/src/permissao.rs` |
+
+### Limites e riscos
+
+Os itens abaixo têm código pronto, mas ainda sem prova em uso real.
+A prova pedida é rodar com modelo, sites e Windows de verdade.
+
+A política não se inventa sozinha: campo que some é recusado até alguém
+aceitar. Isso evita silêncio, mas trava a execução se a mudança for certa.
+
+A frase negada só deixa de ser pedido quando a frase inteira é proteção.
+Negação colada no verbo, nada antes dela além de começo de frase, só
+complemento de proteção depois e nenhuma revogação adiante.
+
+A decisão de permissão fica num lugar só. Se outro lugar decidir por conta
+própria, a política, a governança, os ganchos e o raio de explosão podem
+discordar.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 75.11 | Campo de política que some do `bot.toml` é recusado até alguém rodar `politicas aceitar` | `crates/zylos-pensar/src/presenca.rs` |
+| 75.12 | Frase de proteção ("nunca mostre a senha") não conta como pedido | `crates/zylos-egress/src/negacao.rs` |
+| 75.13 | Decisão de permissão numa função só, com teste-sentinela; `--exigir-permissao` na linha de comando | `crates/zylos-agente/src/permissao.rs` |

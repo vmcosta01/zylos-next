@@ -33,7 +33,8 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`previa`](#previa) | 3 |
 | [`processo`](#processo) | 3 |
 | [`relogio`](#relogio) | 1 |
-| [`skills`](#skills) | 9 |
+| [`servico`](#servico) | 1 |
+| [`skills`](#skills) | 10 |
 | [`testes`](#testes) | 2 |
 | [`video`](#video) | 2 |
 | [`web`](#web) | 2 |
@@ -55,7 +56,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `arquivos.editar` | escrita local | `antigo`*, `caminho`*, `novo`*, `todas` | Troca um trecho exato de um arquivo por outro. O trecho precisa aparecer uma vez só, a não ser que todas = true. |
 | `arquivos.editar_varios` | escrita local | `edicoes`* | Várias edições em um ou mais arquivos, tudo ou nada: se uma falhar, nenhum arquivo muda. Cada edição troca um trecho exato ('antigo' por 'novo') ou cria o arquivo com 'conteudo'. |
 | `arquivos.escrever` | escrita local | `caminho`*, `conteudo`* | Cria ou substitui um arquivo de texto no espaço de trabalho (cria as pastas que faltarem). |
-| `arquivos.ler` | leitura | `caminho`*, `inicio_linha`, `intencao`, `max_linhas` | Lê um arquivo de texto do espaço de trabalho. Use inicio_linha e max_linhas para arquivos grandes. |
+| `arquivos.ler` | leitura | `caminho`*, `inicio_linha`, `intencao`, `max_linhas` | Lê um arquivo de texto do espaço de trabalho, ou mostra uma imagem (PNG, JPEG, GIF ou WebP). Use inicio_linha e max_linhas para arquivos grandes. |
 | `arquivos.listar` | leitura | `caminho`, `recursivo` | Lista arquivos e pastas do espaço de trabalho. |
 | `arquivos.procurar` | leitura | `caminho`, `padrao`*, `pular`, `regex` | Procura um texto (ou expressão regular) nos arquivos do espaço de trabalho e devolve caminho:linha: conteúdo. |
 
@@ -70,9 +71,9 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `codigo.delegar_codex` | escrita local, sai (egress), pede aprovação | `caminho`, `minutos`, `modelo`, `permissoes`, `retomar`, `tarefa`* | Entrega uma tarefa de código ao Codex CLI instalado nesta máquina e devolve a resposta dele. Com permissão de edição, ele trabalha numa cópia (git worktree) do repositório e o resultado traz o diff com um id; nada muda na pasta real até `codigo.aplicar_delegacao` com esse id. Use `so_leitura` para perguntas sobre o código. `retomar` continua a sessão de uma delegação anterior. |
 | `codigo.diagnosticos` | leitura | `caminho`*, `espera_s` | Obtém erros e avisos do servidor de linguagem para um arquivo. |
 | `codigo.empacotar_contexto` | leitura | `arquivos_recentes`, `caminho`, `orcamento_tokens`, `pergunta`* | Pacote de contexto de código que cabe num orçamento de tokens: os símbolos mais relevantes para a pergunta, com corpo inteiro, só assinatura ou só referência quando não cabem; cada omissão traz um marcador para arquivos.ler. |
-| `codigo.executar` | escrita local | `codigo`*, `intencao`, `linguagem`*, `rede`, `sessao`, `tempo_limite_s` | Executa código Python, JavaScript (Node) ou Bash isolado e sem rede. A pasta atual é o espaço de trabalho: leia e grave arquivos ali com caminhos relativos. Usa Docker ou Podman quando existem; senão o Python/Node instalados no computador dentro do sandbox do sistema (executor nativo, com pacotes como numpy); senão WebAssembly (Python só com a biblioteca padrão, JavaScript sem os módulos do Node, sem Bash). Devolve o executor usado, a saída, o código de saída e os arquivos criados. Com sessao, as variáveis (que dão para salvar) ficam entre chamadas da mesma sessão. Com rede=true, o código alcança só os hosts de `[http] hosts` do bot, por um proxy local: as chaves de `[http] segredos` aparecem no ambiente como marcadores e viram a chave real só a caminho desses hosts (sandbox nativo do Linux, macOS ou Windows). Mande um User-Agent próprio: alguns sites recusam o do urllib do Python. |
+| `codigo.executar` | escrita local | `codigo`*, `intencao`, `linguagem`*, `rede`, `servico`, `sessao`, `tempo_limite_s` | Executa código Python, JavaScript (Node) ou Bash isolado e sem rede. A pasta atual é o espaço de trabalho: leia e grave arquivos ali com caminhos relativos. Usa Docker ou Podman quando existem; senão o Python/Node instalados no computador dentro do sandbox do sistema (executor nativo, com pacotes como numpy); senão WebAssembly (Python só com a biblioteca padrão, JavaScript sem os módulos do Node, sem Bash). Devolve o executor usado, a saída, o código de saída e os arquivos criados. Tudo que o código abrir em segundo plano (nohup, &, Popen) morre quando a chamada termina: para um programa demorado, espere por ele na mesma chamada com tempo_limite_s maior. Com sessao, as variáveis (que dão para salvar) ficam entre chamadas da mesma sessão. Com rede=true, o código alcança só os hosts de `[http] hosts` do bot, por um proxy local: as chaves de `[http] segredos` aparecem no ambiente como marcadores e viram a chave real só a caminho desses hosts (sandbox nativo do Linux, macOS ou Windows). Mande um User-Agent próprio: alguns sites recusam o do urllib do Python. |
 | `codigo.executar_wasm` | escrita local | `argumentos`, `argv`, `funcao`, `modulo`*, `tempo_limite_s` | Roda um módulo WebAssembly (.wasm) do espaço de trabalho, isolado e sem rede. Sem `funcao`, roda como programa WASI (argv opcional; o espaço é /work). Com `funcao`, chama a função exportada com argumentos numéricos e devolve o retorno. |
-| `codigo.executar_wsl` | escrita externa, sai (egress) | `codigo`*, `intencao`, `linguagem`*, `rede`, `sessao`, `tempo_limite_s` | Executa Python, Node ou Bash na distro WSL do zylos (Windows), com pacotes nativos (pip/npm instalados na distro), sem rede e sem acesso aos discos do Windows além do espaço de trabalho (/work). Use quando codigo.executar não tiver o que precisa. Pede aprovação: o isolamento é mais fraco que o de um contêiner. |
+| `codigo.executar_wsl` | escrita externa, sai (egress) | `codigo`*, `intencao`, `linguagem`*, `rede`, `servico`, `sessao`, `tempo_limite_s` | Executa Python, Node ou Bash na distro WSL do zylos (Windows), com pacotes nativos (pip/npm instalados na distro), sem rede e sem acesso aos discos do Windows além do espaço de trabalho (/work). Use quando codigo.executar não tiver o que precisa. Pede aprovação: o isolamento é mais fraco que o de um contêiner. |
 | `codigo.impacto` | leitura | `caminho`, `desde`, `diff`, `limite`, `profundidade`, `simbolos` | Raio de impacto de uma mudança: quem chama o que mudou, direta ou indiretamente, com arquivo e linha. Passe uma fonte: 'simbolos' (nomes), 'diff' (texto de git diff) ou 'desde' (ref git, ex.: HEAD~1). |
 | `codigo.ligacoes` | leitura | `caminho`, `simbolo`*, `so_firmes` | Quem chama um símbolo e o que ele chama, com arquivo, linha e trecho de cada ligação. Aceita 'nome' ou 'Dono::nome'. Confiança alta/média é ligação firme; baixa é possível (nome repetido em vários lugares). |
 | `codigo.mapa` | leitura | `caminho`, `consulta`, `max` | Mapa do código: funções, tipos e classes de cada arquivo, com a linha. Use antes de ler arquivos para achar onde mexer. 'consulta' filtra pelo nome do símbolo. |
@@ -133,7 +134,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | --- | --- | --- | --- |
 | `github.abrir_pr` | escrita externa, sai (egress) | `base`, `caminho`, `corpo`, `rascunho`, `titulo`* | Abre um pull request do ramo atual no repositório do 'origin' (GitHub). Envie o ramo antes com git.enviar. |
 | `github.comentar_pr` | escrita externa, sai (egress) | `caminho`, `comentarios`, `corpo`*, `numero` | Publica uma revisão no pull request do ramo atual (ou no número dado): um resumo e, se quiser, comentários em linhas do diff. |
-| `github.gh` | escrita externa, sai (egress) | `args`*, `caminho` | Roda a CLI gh do GitHub só no repositório da tarefa (o origin da pasta): api repos/<dono>/<repo>/..., issue, pr, run, workflow, release, label, repo view. Outro repositório, caminho absoluto ou ../ são recusados. |
+| `github.gh` | escrita externa, sai (egress) | `args`*, `caminho` | Roda a CLI gh do GitHub só no repositório da tarefa (o origin da pasta): api repos/<dono>/<repo>/..., issue, pr, run, workflow, release, label, repo view. Outro repositório, caminho absoluto, ../ e pr merge são recusados. Opção curta separada do valor: -R dono/repo. |
 
 ## grafico
 
@@ -183,16 +184,16 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
 | `mobile.abrir` | escrita local | `aparelho`, `app`, `limpar`, `reiniciar`, `url` | Abre um app pelo pacote (com.exemplo.app) ou uma URL / deep link. |
-| `mobile.captura` | leitura | `aparelho` | Tira uma foto da tela do celular. |
+| `mobile.captura` | leitura | `aparelho`, `grade` | Tira uma foto da tela do celular. Com grade: true, ela vem dividida em células numeradas para tocar com mobile.tocar {celula}. |
 | `mobile.deslizar` | escrita local | `aparelho`, `direcao`* | Desliza o dedo: cima (a lista desce), baixo, esquerda ou direita. painel_rapido abre o painel de cima (Wi-Fi, rotação, lanterna, Não perturbe). |
 | `mobile.digitar` | escrita local, sai (egress) | `aparelho`, `elemento`, `enter`, `esperar_ver`, `id`, `limpar`, `texto`, `valor`*, `x`, `y` | Digita no campo em foco, ou toca antes no campo indicado (texto, id, elemento). Só ASCII. Para trocar o que já está escrito, use limpar: true. |
 | `mobile.dispositivos` | leitura | — | Lista os Android ligados (emulador ou USB). |
 | `mobile.explorar` | escrita local | `aparelho`, `evitar`, `max_acoes`, `max_telas`, `pacote` | Robô explorador sem modelo: percorre o app tocando em cada botão ainda não tocado e voltando, sem tocar no que parece perigoso (apagar, pagar, comprar, sair, enviar, ligar) nem em campos de texto. Devolve o mapa das telas; onde travar, mostra a tela para você decidir. |
-| `mobile.fluxo` | escrita local, sai (egress) | `aparelho`, `caminho`, `fluxo` | Roda um fluxo de teste em YAML (tocar, digitar, esperar, ver...) sem pensar entre os passos e devolve o relatório. |
+| `mobile.fluxo` | escrita local, sai (egress) | `aparelho`, `caminho`, `fluxo`, `passos` | Junta passos previsíveis (abrir, tocar, digitar, voltar) numa chamada só, sem o modelo no meio: roda sem pensar entre os passos, para no primeiro erro e mostra a tela onde parou. Use para o que já sabe o caminho; para o que depende do que aparece, use mobile.tela e mobile.tocar. |
 | `mobile.parear_wifi` | escrita externa, sai (egress) | `codigo`, `endereco`*, `endereco_pareamento` | Liga um celular de verdade por Wi-Fi (depuração por Wi-Fi do Android 11+): pareia com o código de 6 dígitos e conecta. Só rede local. |
 | `mobile.tecla` | escrita local | `aparelho`, `tecla`* | Aperta uma tecla do sistema: voltar, inicio, enter, apagar, tab, menu, recentes ou KEYCODE_*. |
 | `mobile.tela` | leitura | `aparelho`, `contendo` | Mostra a tela do celular: cada elemento com número, tipo, texto, id e centro. Use antes de tocar. |
-| `mobile.tocar` | escrita local | `aparelho`, `elemento`, `esperar`, `esperar_ver`, `id`, `texto`, `x`, `y` | Toca num elemento pelo texto, id, número (de mobile.tela) ou em x e y. |
+| `mobile.tocar` | escrita local | `aparelho`, `celula`, `elemento`, `esperar`, `esperar_ver`, `id`, `texto`, `x`, `y` | Toca num elemento pelo texto, id, número (de mobile.tela), em x e y ou numa célula da grade. |
 
 ## multimodal
 
@@ -200,12 +201,12 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | --- | --- | --- | --- |
 | `multimodal.edu_verificar` | leitura | `funcao`*, `pasta` | Verificações de projetos de vídeo educativo (HyperFrames) do Qwen-MM-Plugins: legendas, KaTeX, SVG, composições e cenas. Passe a pasta do projeto em `pasta`; devolve o código de saída e o relatório. |
 | `multimodal.edu_verificar_render` | leitura | `funcao`*, `pasta`* | Verificações de vídeo educativo (HyperFrames) do Qwen-MM-Plugins que abrem cada cena no Chrome sem janela e medem o resultado: conteúdo cortado pelo quadro 1920x1080, texto coberto por caixas, curvas desenhadas como segmentos retos, circuito com fio solto e linha/curva que some do vídeo renderizado (compara a cena no Chrome com quadros do output.mp4 tirados pelo ffmpeg). Sem Chrome, só a checagem estática do circuito roda. Devolve o código de saída e o relatório. |
-| `multimodal.legendas` | leitura | `funcao`* | Lê legendas SRT/VTT e intervalos de páginas como o Qwen-MM-Plugins. |
-| `multimodal.mhs` | leitura | `funcao`* | Protocolo MHS do Qwen-MM-Plugins: normaliza resumo e metadados de dispositivo, confere leitura e escrita, monta blocos de conteúdo e segmenta. |
+| `multimodal.legendas` | leitura | `funcao`* | Lê legendas SRT/VTT e intervalos de páginas como o Qwen-MM-Plugins. Além de `funcao`, passe os dados que ela pede (`?` = opcional): parse_srt(texto:string); parse_vtt(texto:string); parse_pages(pages:string, total:number). |
+| `multimodal.mhs` | leitura | `funcao`* | Protocolo MHS do Qwen-MM-Plugins: normaliza resumo e metadados de dispositivo, confere leitura e escrita, monta blocos de conteúdo e segmenta. Além de `funcao`, passe os dados que ela pede (`?` = opcional): normalize_device_summary(adapter:string, raw:array\|object); normalize_meta(id:string, raw:object); check_read(capability:string, id:string, meta:object); check_write(capability:string, confirm:boolean, id:string, meta:object, params:object); command_accepted(payload:object, where:string); format_number(valor?:number); to_content_blocks(raw:array, where:string); parse_adapter(index:number, raw:object); segment(valor:string). |
 | `multimodal.midia_info` | leitura | `caminho`*, `raw` | Rodando ffprobe para obter metadados de mídia, como o plugin media_info do Qwen-MM-Plugins. Passe o arquivo em `caminho`. |
-| `multimodal.nifti` | leitura | `caminho`, `funcao`* | Lê imagens médicas NIfTI (.nii, .nii.gz) da pasta da execução: metadados do cabeçalho, fatias em PNG e estatísticas de intensidade, como o plugin nifti do Qwen-MM-Plugins. Passe o arquivo em `caminho`. |
-| `multimodal.utilidades` | leitura | `funcao`* | Utilitários de imagem, tempo e grounding portados do Qwen-MM-Plugins: redimensionamento inteligente, coordenadas normalizadas, FPS dinâmico, timestamps e caixas de grounding. Argumentos com os mesmos nomes da função Python original. |
-| `multimodal.video_nota` | leitura | `funcao`* | Partes puras do omni-video2note do Qwen-MM-Plugins: escolhe os instantes de quadro a amostrar, compara quadros (hash, histograma, entropia) para descartar quase-duplicatas, limpa e normaliza a resposta JSON do modelo de vídeo, remove eventos repetidos e monta a nota final em Markdown. Argumentos com os mesmos nomes da função Python original. |
+| `multimodal.nifti` | leitura | `caminho`, `funcao`* | Lê imagens médicas NIfTI (.nii, .nii.gz) da pasta da execução: metadados do cabeçalho, fatias em PNG e estatísticas de intensidade, como o plugin nifti do Qwen-MM-Plugins. Passe o arquivo em `caminho`. Além de `funcao`, passe os dados que ela pede (`?` = opcional): render(limite_exato?:number, max_amostras?:number, opts?:object); resolve_slice_indices(axis_size:number, opts:object); sample_stride(shape:array); parse_volumes(total:number, volumes:string); resolve_intensity(estatisticas:object, opts:object, valores:array); intensity_text(config:object, slices:number, retornadas?:number); format_number(valor?:number). |
+| `multimodal.utilidades` | leitura | `funcao`* | Utilitários de imagem, tempo e grounding portados do Qwen-MM-Plugins: redimensionamento inteligente, coordenadas normalizadas, FPS dinâmico, timestamps e caixas de grounding. Argumentos com os mesmos nomes da função Python original. Além de `funcao`, passe os dados que ela pede (`?` = opcional): smart_resize(height:number, max_pixels:number, min_pixels:number, width:number, factor?:number); norm_to_pixel(bbox:array, img_h:number, img_w:number); budget_to_pixels(budget:string, tipo:string); compute_dynamic_fps(default_fps:number, duration:number, max_frames:number, min_frames:number, native_fps:number); parse_time(valor?:number\|string); format_timestamp(max_seconds:number, seconds:number); parse_grounding(img_h:number, img_w:number, texto:string). |
+| `multimodal.video_nota` | leitura | `funcao`* | Partes puras do omni-video2note do Qwen-MM-Plugins: escolhe os instantes de quadro a amostrar, compara quadros (hash, histograma, entropia) para descartar quase-duplicatas, limpa e normaliza a resposta JSON do modelo de vídeo, remove eventos repetidos e monta a nota final em Markdown. Argumentos com os mesmos nomes da função Python original. Além de `funcao`, passe os dados que ela pede (`?` = opcional): rate(value:boolean\|number\|string); bounded_time(duration:number, timestamp:number); uniform_anchor_times(count:number, duration:number); step_window(duration:number, end:number, start:number, padding?:number); sample_window_times(duration:number, end:number, limit:number, start:number, step:number); fine_sample_times(center:number, duration:number, limit:number, radius:number, step:number); candidate_times_r1(dense_step:number, duration:number, end:number, limit:number, padding:number, start:number); candidate_times_r2(center:number, duration:number, fine_step:number, limit:number, radius:number); hamming_distance(left:string, right:string); histogram_similarity(left:array, right:array\|object\|string); entropy(values:array); are_near_duplicates(left:object, right:object, hash_distance?:number, histogram_threshold?:number); has_cjk(text:string); section_labels(language:string); all_text(draft:object, extra?:string); plain_evidence(text:string); recover_json_object(text:string); json_payload(text:string); normalize_understanding(duration:number, language:string, raw:object); normalize_understanding_payload(raw:object\|string); normalize_schema_payload(raw:array\|number\|object\|string, schema:string); validar(raw:object, schema:string); build_document(duration:number, max_steps:number, raw:object, understanding:object); coerce_score(maximum:number, value:number\|string); clean_fact(value:string); unique_text(values:array); deduplicate_events(events:array). |
 
 ## navegador
 
@@ -272,6 +273,12 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | --- | --- | --- | --- |
 | `relogio.agora` | leitura | `deslocamento_horas` | Data e hora atuais. Use antes de responder qualquer coisa que dependa de hoje. |
 
+## servico
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `servico.iniciar` | escrita local, aprovação obrigatória | `codigo`*, `espera_s`, `linguagem`*, `manter`, `porta`*, `tempo_limite_s` | Sobe um servidor (uma API, um banco) em Python, Node ou Bash que continua de pé entre os passos. Escuta só em 127.0.0.1, na porta pedida, sem internet e com o isolamento de codigo.executar. Volta quando ele responde. Para usar, chame codigo.executar com `servico` igual ao id devolvido e conecte em 127.0.0.1:porta. Veja a saída com processo.ler e pare com processo.parar. Pede aprovação e morre no fim da execução; `manter` só quando a pessoa pediu para ele continuar. |
+
 ## skills
 
 | Ferramenta | Efeito | Argumentos | O que faz |
@@ -283,6 +290,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `skills.ler` | leitura | `nome`* | Lê as instruções completas de uma skill e a lista dos seus arquivos. |
 | `skills.listar` | leitura | `consulta` | Lista as skills disponíveis (procedimentos prontos), com nome e descrição. Filtre por palavras com consulta. |
 | `skills.melhorar` | escrita local | `arquivos`, `descricao`*, `instrucoes`*, `nome`*, `padroes` | Propõe nova versão de uma skill existente como rascunho, guardando a versão anterior. Exige aprovação via skills.publicar. |
+| `skills.plugin` | leitura | `entrada`, `nome` | Roda um plugin instalado pelo assimilador, isolado e sem rede. Sem `nome`, lista os instalados com exemplos de `entrada`. |
 | `skills.propor` | escrita local | `arquivos`, `descricao`*, `instrucoes`*, `nome`*, `padroes` | Cria um RASCUNHO de skill (não publica). O rascunho fica isolado por inquilino e só vira skill após skills.publicar com aprovação humana. |
 | `skills.publicar` | escrita local, aprovação obrigatória | `nome`* | Publica um rascunho criado por skills.propor/skills.melhorar, tornando-o visível em skills.listar. Aprovação humana obrigatória (não pode ser desligada por [aprovacao] nunca). |
 
@@ -305,6 +313,6 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
 | `web.buscar` | rede, sai (egress) | `consulta`*, `max_resultados` | Busca na web e devolve título, URL e trecho de cada resultado. Depois use web.ler nas URLs mais promissoras e cite as fontes. |
-| `web.ler` | rede, sai (egress) | `url`* | Baixa uma página da web e devolve o conteúdo principal em Markdown, com os links numerados no fim. Use para ler uma URL que você já tem. |
+| `web.ler` | rede, sai (egress) | `pagina_inicial`, `url`* | Baixa uma página da web e devolve o conteúdo principal em Markdown, com os links numerados no fim. Abre sozinha o navegador quando a página depende de JavaScript e lê PDF (com texto) e DOCX. Use para ler uma URL que você já tem. |
 
 `*` obrigatório.

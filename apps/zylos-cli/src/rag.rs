@@ -52,17 +52,33 @@ pub async fn rodar(args: ArgsRag, json_saida: bool) -> Result<()> {
             corte,
             ver,
         } => {
-            let mut receita = receita;
+            let mut receita = receita_pedida(corte.as_deref(), &amb)?;
+            if receita.corte.modelo && receita.decisor.is_none() {
+                eprintln!(
+                    "aviso: `modelo` foi ignorado; diga em ZYLOS_RAG_CORTE_BOT qual bot decide os cortes"
+                );
+            }
             // Aqui a conta de tokens é o assunto: sempre a mais exata que houver.
             receita.contador = zylos_rag::contador_do_ambiente(&amb);
-            if let Some(c) = corte {
-                receita.corte = Corte::ler(&c).map_err(anyhow::Error::msg)?;
-            }
             pedacos(&arquivo, &receita, &*emb, ver.as_deref(), json_saida).await
         }
         AcaoRag::Colecoes => colecoes(&abrir(receita)?, json_saida),
         AcaoRag::Reindexar { colecao } => reindexar(&abrir(receita)?, colecao, json_saida).await,
     }
+}
+
+/// A receita do ambiente com o corte pedido na linha de comando no lugar de `ZYLOS_RAG_CORTE`.
+/// Troca antes de montar a receita, porque o bot que decide os cortes só entra se ela pede `modelo`.
+fn receita_pedida(corte: Option<&str>, amb: &dyn Fn(&str) -> Option<String>) -> Result<Receita> {
+    if let Some(c) = corte {
+        Corte::ler(c).map_err(anyhow::Error::msg)?;
+    }
+    Ok(zylos_ferramentas::corte_por_bot::receita_do_ambiente(
+        &|n| match (n, corte) {
+            ("ZYLOS_RAG_CORTE", Some(c)) => Some(c.to_string()),
+            _ => amb(n),
+        },
+    ))
 }
 
 async fn pedacos(
@@ -172,6 +188,25 @@ async fn reindexar(i: &Indice, colecao: Option<String>, json_saida: bool) -> Res
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn corte_da_linha_de_comando_liga_o_bot() {
+        let amb = |n: &str| match n {
+            "ZYLOS_RAG_CORTE_BOT" => Some("leitor".to_string()),
+            "ZYLOS_RAG_CORTE" => Some("tokens:480".to_string()),
+            _ => None,
+        };
+        let r = receita_pedida(Some("tokens:270;modelo"), &amb).unwrap();
+        assert!(r.corte.modelo && r.decisor.is_some());
+        assert_eq!(r.corte.versao(), "tokens:270/0;modelo");
+        let sem_bot = receita_pedida(Some("tokens:270;modelo"), &|_| None).unwrap();
+        assert!(sem_bot.decisor.is_none());
+        assert_eq!(
+            receita_pedida(None, &amb).unwrap().corte.versao(),
+            "tokens:480/0"
+        );
+        assert!(receita_pedida(Some("bobagem"), &amb).is_err());
+    }
 
     #[tokio::test]
     async fn pagina_dos_pedacos() {

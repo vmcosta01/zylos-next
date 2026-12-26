@@ -148,3 +148,72 @@ Não existe plantão nem escalação para ninguém. Se um passo trava duas vezes
   - Código citado: `apps/zylos-gateway`, `apps/zylos-cli/src/doutor.rs`, `apps/zylos-cli/src/servico.rs`, `apps/zylos-cockpit/Trunk.toml`, `apps/zylos-cockpit/navegador/` (teste de navegador), `xtask`.
   - Workflows: `.github/workflows/ci.yml`, `.github/workflows/release.yml`, `.github/workflows/noturno.yml`, `.github/workflows/segredos.yml`.
   - Scripts: `scripts/verificar-gate.sh`, `scripts/zylos-start.sh`, `scripts/zylos-stop.sh`.
+
+## Complemento de 2026-12-25: versão, assinatura e instaladores
+
+### Como usar (passo a passo simples)
+
+1. Abra o app de desktop. Ele procura uma versão nova 30 segundos depois de abrir e a cada 6 horas.
+2. Se houver versão nova, o app baixa em segundo plano e avisa por notificação e na bandeja.
+7. Em Preferências, escolha "Reiniciar agora" para instalar a versão nova.
+4. Se não escolher, a versão nova entra sozinha quando o app fechar.
+5. No Windows, o instalador é por usuário e não pede administrador.
+6. No Windows, o instalador mostra o idioma do sistema, pt-BR ou inglês.
+7. No Windows, o instalador oferece atalho no menu Iniciar e opção de atalho na área de trabalho.
+8. No Linux, instale o pacote `.deb` e deixe o gerenciador de pacotes atualizar.
+9. No Linux, o atualizador dentro do app fica desligado.
+10. Em desenvolvimento, o atualizador também fica desligado.
+11. Para testar outro endereço de atualização, defina `ZYLOS_ATUALIZACAO_URL`.
+12. Para conferir o gateway, rode `zylos-cli servico estado`.
+13. Para conferir a saúde do gateway, rode `curl http://127.0.0.1:3000/api/v1/health`.
+
+### Comandos, variáveis e falhas
+
+| Comando ou variável | Para quê |
+|---|---|
+| `zylos-cli servico estado` | Mostra se o serviço está instalado e rodando, e como está o gateway |
+| `curl http://127.0.0.1:3000/api/v1/health` | Confere a saúde do gateway |
+| `ZYLOS_ATUALIZACAO_URL` | Troca o endereço de atualização e liga o atualizador mesmo em desenvolvimento ou no `.deb` |
+| `TAURI_SIGNING_PRIVATE_KEY` | Segredo da chave privada de assinatura dos pacotes |
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| O app não avisa versão nova | O atualizador está desligado | Confira se não está em desenvolvimento nem no `.deb` |
+| O app não avisa versão nova | O endereço de atualização está errado | Confira `ZYLOS_ATUALIZACAO_URL` |
+| O pacote não é aceito | A assinatura não bate com a chave pública | Não instale; confira o pacote e a chave pública no `tauri.conf.json` |
+| O gateway novo não sobe | A versão nova não ficou pronta | O backup volta para o lugar e o erro diz qual versão rodava antes |
+| O mesmo pedido roda duas vezes | O pedido não usou a mesma chave | Use a mesma `Idempotency-Key` no pedido repetido |
+| O pedido repetido é recusado com 422 | A mesma chave veio com outro corpo | Repita o pedido com o mesmo corpo |
+| O pedido repetido é recusado com 409 | O primeiro pedido ainda está rodando | Espere o primeiro terminar e repita |
+
+### Limites e riscos
+
+- O atualizador só roda no app de desktop instalado.
+- No Linux instalado pelo `.deb`, quem atualiza é o gerenciador de pacotes.
+- A chave pública fica no `tauri.conf.json`.
+- A chave privada fica no segredo `TAURI_SIGNING_PRIVATE_KEY`.
+- O plugin recusa qualquer pacote que não bata com a chave pública.
+- O canal estável lê o `latest.json` do último release.
+- O canal beta lê o `latest.json` do release fixo `canal-beta`.
+- O `release.yml` atualiza o `canal-beta` em toda tag.
+- Antes da primeira partida de uma versão nova, os bancos são copiados para `<dados>/backups/antes-de-<versão>-<unix>/`.
+- Só as 3 cópias mais novas ficam guardadas.
+- Se o gateway novo não sobe, a cópia volta para o lugar.
+- A versão do gateway fica em `<dados>/versao-do-gateway`.
+- O `upgradeCode` do instalador é `c388fbd8-...` e nunca deve trocar.
+- O instalador Windows usa `webviewInstallMode: embedBootstrapper`.
+- O instalador Windows ARM64 não tem MSI.
+- O `latest.json` ganha `windows-aarch64` quando o instalador ARM64 sai assinado.
+- O código não oferece um comando para isso: instalar o pacote `.deb` ou o instalador NSIS.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 19.E1 | Atualizador assinado: procura 30 s depois de abrir e a cada 6 h, baixa em segundo plano, avisa e instala com "Reiniciar agora" ou ao fechar o app | `atualizacao.rs` |
+| 19.E2 | Atualização segura do gateway: copia os bancos antes da primeira partida de uma versão nova e restaura se o gateway novo não subir | `backup_gateway.rs` |
+| 19.E5 | Metadados do pacote: `productName` Zylos, `identifier` dev.zylos.desktop, `upgradeCode` novo e ícones completos | `tauri.conf.json` |
+| 19.E6 | Instalador NSIS por usuário, pt-BR e inglês pelo idioma do sistema, atalho no menu Iniciar e opção de atalho na área de trabalho | `tauri.conf.json` |
+| 19.E7 | Sidecar e cockpit no pacote: o `beforeBuildCommand` compila o cockpit e o `release.yml` copia o `zylos-gateway` com o nome de sidecar de cada alvo | `release.yml` |
+| 19.E8 | Windows ARM64: runner `windows-11-arm`, compilação nativa e instalador NSIS ARM64 sem MSI | `release.yml` |
+| F39.106 | Tentar de novo o mesmo update não aplica duas vezes nem dá erro confuso | `mesma_chave_de_operacao_nao_cria_duas_execucoes` |

@@ -350,6 +350,8 @@ impl Atendente for PonteAgente {
             ));
         }
         let n = self.seq.fetch_add(1, Ordering::Relaxed) + 1;
+        let mut argumentos = argumentos;
+        self.registro.traduzir_argumentos(nome, &mut argumentos);
         let chamada = ChamadaFerramenta {
             id: format!("{}.{n}", self.pai),
             nome: nome.to_string(),
@@ -378,6 +380,7 @@ impl Atendente for PonteAgente {
         let ctx_gov = governanca::CtxGov {
             execucao_id: &self.execucao_id,
             bot: &self.bot,
+            custo_execucao_usd: None,
         };
         let decisao = self.governanca.antes(&chamada, perfil, &ctx_gov).await;
         let negar = match &decisao.veredito {

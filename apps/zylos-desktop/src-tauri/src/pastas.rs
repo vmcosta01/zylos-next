@@ -41,21 +41,46 @@ pub fn ambiente(lista: &[PastaLigada]) -> Vec<(String, String)> {
     }
 }
 
-/// Pasta de bots que o gateway embutido usa (`ZYLOS_BOTS_DIR`, senão `~/.zylos/bots`).
+/// A casa do zylos: `ZYLOS_DADOS` quando definida, senão `.zylos` na pasta do usuário. Mesma
+/// regra de `zylos_pensar::casa_zylos`, que a CLI e o gateway usam: vale o `USERPROFILE` do
+/// ambiente, que no Windows o `dirs::home_dir` não olha (163).
+pub fn casa() -> Option<PathBuf> {
+    casa_de(&|k| std::env::var_os(k), dirs::home_dir())
+}
+
+fn casa_de(
+    ambiente: &dyn Fn(&str) -> Option<std::ffi::OsString>,
+    usuario: Option<PathBuf>,
+) -> Option<PathBuf> {
+    let var = |k| {
+        ambiente(k)
+            .filter(|v| !v.to_string_lossy().trim().is_empty())
+            .map(PathBuf::from)
+    };
+    if let Some(dados) = var("ZYLOS_DADOS") {
+        return Some(dados);
+    }
+    var("USERPROFILE")
+        .or_else(|| var("HOME"))
+        .or(usuario)
+        .map(|u| u.join(".zylos"))
+}
+
+/// Pasta de bots que o gateway embutido usa (`ZYLOS_BOTS_DIR`, senão `bots` na [`casa`]).
 pub fn pasta_bots() -> Option<PathBuf> {
     std::env::var_os("ZYLOS_BOTS_DIR")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
-        .or_else(|| dirs::home_dir().map(|h| h.join(".zylos").join("bots")))
+        .or_else(|| casa().map(|c| c.join("bots")))
 }
 
 /// Fichas de provedor que o gateway embutido usa (`ZYLOS_PROVEDORES`, senão
-/// `~/.zylos/provedores.toml`).
+/// `provedores.toml` na [`casa`]).
 pub fn provedores() -> Option<PathBuf> {
     std::env::var_os("ZYLOS_PROVEDORES")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
-        .or_else(|| dirs::home_dir().map(|h| h.join(".zylos").join("provedores.toml")))
+        .or_else(|| casa().map(|c| c.join("provedores.toml")))
 }
 
 /// `ZYLOS_BOTS_DIR` e `ZYLOS_PROVEDORES` para o gateway embutido. Sem elas, ele procuraria os
@@ -195,6 +220,24 @@ pub fn desligar(lista: &mut Vec<PastaLigada>, bots: &Path, bot: &str) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 163: com a casa trocada, o app gravava na pasta verdadeira da pessoa.
+    #[test]
+    fn a_casa_escolhida_vale_para_o_app() {
+        let real = Some(PathBuf::from("/real"));
+        let com = |vars: &'static [(&str, &str)]| {
+            casa_de(
+                &move |k| vars.iter().find(|(n, _)| *n == k).map(|(_, v)| v.into()),
+                real.clone(),
+            )
+        };
+        assert_eq!(com(&[("ZYLOS_DADOS", "/teste")]), Some("/teste".into()));
+        assert_eq!(
+            com(&[("ZYLOS_DADOS", " "), ("USERPROFILE", "/outra")]),
+            Some(Path::new("/outra").join(".zylos"))
+        );
+        assert_eq!(com(&[]), Some(Path::new("/real").join(".zylos")));
+    }
 
     fn cena() -> (tempfile::TempDir, PathBuf, PathBuf) {
         let d = tempfile::tempdir().unwrap();

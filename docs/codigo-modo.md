@@ -72,7 +72,8 @@ classificar ou extrair dados em lote. Os modelos permitidos ficam no `bot.toml`:
 
 ```toml bot
 [modelos]
-ajudantes = ["ghostcli/zai-org/GLM-5.3-Flash", "ghostcli/deepseek-ai/DeepSeek-V4.1-Flash-1017"]
+# Os nomes mudam: veja os de hoje com `zylos-cli provedores modelos ghostcli`.
+ajudantes = ["ghostcli/claude-sonnet-5-5"]
 ```
 
 Com isso, o bot ganha a ferramenta `modelo.perguntar { prompt, sistema?, modelo? }`, que

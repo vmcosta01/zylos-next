@@ -20,12 +20,17 @@ use sha2::{Digest, Sha256};
 use tokio::sync::{broadcast, Mutex};
 use tokio_util::sync::CancellationToken;
 use url::Url;
+use zylos_ferramentas::documento_web;
+pub use zylos_ferramentas::furtivo::{self, Uso};
 use zylos_ferramentas::procedencia::Procedencia;
+pub use zylos_ferramentas::renderizar::Renderizador;
+use zylos_ferramentas::renderizar::{desafio_anti_robo, ERRO_DESAFIO};
 use zylos_ferramentas::roteiro::{AcaoPagina, CookieSimples, Roteiro};
-use zylos_ferramentas::web::{baixar, baixar_com_cookies, OpcoesWeb};
+use zylos_ferramentas::web::{baixar, baixar_para_ler, nome_do_arquivo, OpcoesWeb};
 
+use crate::adaptativo::{Impressoes, Troca};
 use crate::ajuste::{ajustado, cobertura, nota_link, palavras};
-use crate::ancoragem::{ancorar, desafio_anti_robo, ERRO_DESAFIO};
+use crate::ancoragem::ancorar;
 use crate::extrair::{
     analisar, conferir, mesmo_site, normalizar, por_seletores, Documento, EsquemaSeletores,
 };
@@ -290,33 +295,14 @@ pub struct ResultadoPagina {
     pub extraido: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub erro_extracao: Option<String>,
+    /// Seletores que não achavam mais nada e foram trocados pelo elemento parecido (69.4).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub trocas: Vec<Troca>,
     /// Nota de relevância (0 a 1), com o filtro ligado.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relevancia: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relevante: Option<bool>,
-}
-
-/// Abre uma página no navegador e devolve o HTML já desenhado.
-#[async_trait]
-pub trait Renderizador: Send + Sync {
-    async fn renderizar(&self, url: &str) -> Result<String, String>;
-    /// Procedência do que o navegador devolve.
-    fn procedencia(&self) -> Procedencia {
-        Procedencia::NavegadorLocal
-    }
-    /// Se o navegador é pago: só roda depois do caminho simples.
-    fn pago(&self) -> bool {
-        false
-    }
-    /// Abre com sessão (perfil ou cookies) e faz as ações antes de devolver o HTML.
-    async fn renderizar_roteiro(&self, url: &str, r: &Roteiro) -> Result<String, String> {
-        if r.vazio() {
-            self.renderizar(url).await
-        } else {
-            Err("este navegador não faz ações nem abre sessões".into())
-        }
-    }
 }
 
 /// Resolve o perfil e os cookies do cofre de uma [`Sessao`] para o rastreamento `id` (o
@@ -362,6 +348,9 @@ pub fn glob(padrao: &str) -> Result<regex::Regex, String> {
     regex::Regex::new(&r).map_err(|e| format!("glob {padrao:?}: {e}"))
 }
 
+/// De quem é o rastreamento `id` (as impressões de um dono não servem a outro).
+pub type DonoDe = Arc<dyn Fn(&str) -> String + Send + Sync>;
+
 struct Filtros {
     raiz: Url,
     mesmo_dominio: bool,
@@ -404,12 +393,12 @@ impl Filtros {
     }
 }
 
-/// Link para arquivo que não é página (imagem, pdf, zip...).
+/// Link para arquivo que não se lê (imagem, zip...). PDF e DOCX são lidos (F69.2).
 fn parece_arquivo(u: &Url) -> bool {
     let p = u.path().to_ascii_lowercase();
     [
-        ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".ico", ".pdf", ".zip", ".gz", ".tar",
-        ".mp4", ".mp3", ".webm", ".woff", ".woff2", ".ttf", ".css", ".js", ".exe", ".dmg",
+        ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".ico", ".zip", ".gz", ".tar", ".mp4",
+        ".mp3", ".webm", ".woff", ".woff2", ".ttf", ".css", ".js", ".exe", ".dmg",
     ]
     .iter()
     .any(|e| p.ends_with(e))
@@ -421,6 +410,48 @@ struct Cache {
     etag: Option<String>,
     modificado: Option<String>,
     html: String,
+    /// PDF ou DOCX já lido (aí `html` é vazio).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    documento: Option<Documento>,
+}
+
+/// O que [`Rastreador::buscar`] trouxe.
+struct Buscada {
+    status: u16,
+    html: String,
+    do_cache: bool,
+    renderizada: bool,
+    procedencia: Procedencia,
+    documento: Option<Documento>,
+    bytes: usize,
+}
+
+/// PDF ou DOCX baixado como [`Documento`]. Os avisos (escaneado, cortado) vão no texto.
+async fn ler_documento(
+    url: &Url,
+    corpo: Vec<u8>,
+    formato: documento_web::Formato,
+) -> Result<Documento, String> {
+    let d = documento_web::ler(corpo, formato, 1).await?;
+    let mut markdown = String::new();
+    for a in &d.avisos {
+        markdown.push_str(&format!("Aviso: {a}\n"));
+    }
+    if !markdown.is_empty() {
+        markdown.push('\n');
+    }
+    markdown.push_str(&d.texto);
+    Ok(Documento {
+        url: url.to_string(),
+        titulo: if d.titulo.is_empty() {
+            nome_do_arquivo(url)
+        } else {
+            d.titulo
+        },
+        markdown,
+        metadados: [("formato".to_string(), formato.nome().to_string())].into(),
+        ..Default::default()
+    })
 }
 
 fn escrever_atomico(p: &Path, v: &impl Serialize) -> Result<(), String> {
@@ -447,6 +478,7 @@ pub struct Rastreador {
     extrator: Option<Arc<dyn ExtratorLlm>>,
     credenciais: Option<Arc<dyn Credenciais>>,
     embutidor: Option<Arc<dyn Embutidor>>,
+    impressoes: Option<(Arc<Impressoes>, DonoDe)>,
     /// Próximo horário livre de cada domínio (limite por domínio).
     agenda: Arc<Mutex<HashMap<String, Instant>>>,
     robots: Arc<Mutex<HashMap<String, Option<Arc<texting_robots::Robot>>>>>,
@@ -461,6 +493,7 @@ impl Rastreador {
             extrator: None,
             credenciais: None,
             embutidor: None,
+            impressoes: None,
             agenda: Arc::default(),
             robots: Arc::default(),
         }
@@ -478,6 +511,12 @@ impl Rastreador {
 
     pub fn com_credenciais(mut self, c: Arc<dyn Credenciais>) -> Self {
         self.credenciais = Some(c);
+        self
+    }
+
+    /// Onde guardar as impressões dos elementos (69.4) e de quem é cada rastreamento.
+    pub fn com_impressoes(mut self, i: Arc<Impressoes>, dono: DonoDe) -> Self {
+        self.impressoes = Some((i, dono));
         self
     }
 
@@ -720,7 +759,7 @@ impl Rastreador {
         p: &Pedido,
         url: &Url,
         sessao: &SessaoPronta,
-    ) -> Result<(u16, String, bool, bool, Procedencia), String> {
+    ) -> Result<Buscada, String> {
         let host = url.host_str().unwrap_or("").to_string();
         let robot = if p.respeitar_robots {
             self.robot(url).await
@@ -751,7 +790,15 @@ impl Rastreador {
             if desafio_anti_robo(200, &html) {
                 return Err(ERRO_DESAFIO.to_string());
             }
-            return Ok((200, html, false, true, r.procedencia()));
+            return Ok(Buscada {
+                status: 200,
+                bytes: html.len(),
+                html,
+                do_cache: false,
+                renderizada: true,
+                procedencia: r.procedencia(),
+                documento: None,
+            });
         }
         let com_sessao = !sessao.cookies.is_empty();
         let cache_p = self.dir.join("cache").join(format!(
@@ -765,10 +812,9 @@ impl Rastreador {
                 .ok()
                 .and_then(|b| serde_json::from_slice(&b).ok())
         };
-        let pag = baixar_com_cookies(
+        let pag = baixar_para_ler(
             url.as_str(),
             &self.op,
-            MAX_HTML,
             cache.as_ref().and_then(|c| c.etag.as_deref()),
             cache.as_ref().and_then(|c| c.modificado.as_deref()),
             &sessao.cookies,
@@ -778,21 +824,36 @@ impl Rastreador {
         if pag.status == 304 {
             if let Some(c) = cache {
                 // 304: o site confirmou agora que a cópia ainda vale.
-                return Ok((200, c.html, true, false, Procedencia::Local));
+                return Ok(Buscada {
+                    status: 200,
+                    bytes: c.html.len(),
+                    html: c.html,
+                    do_cache: true,
+                    renderizada: false,
+                    procedencia: Procedencia::Local,
+                    documento: c.documento,
+                });
             }
         }
         if (pag.status >= 400 || pag.status < 300)
             && desafio_anti_robo(pag.status, &String::from_utf8_lossy(&pag.corpo))
         {
-            return Err(ERRO_DESAFIO.to_string());
+            return self.passar_desafio(&pag.url, com_sessao).await;
         }
         if pag.status >= 400 {
             return Err(format!("HTTP {}", pag.status));
         }
-        if !pag.tipo.is_empty() && !pag.tipo.contains("html") && !pag.tipo.contains("text") {
+        let bytes = pag.corpo.len();
+        let (html, documento) = if let Some(f) = documento_web::formato(&pag.corpo) {
+            (
+                String::new(),
+                Some(ler_documento(&pag.url, pag.corpo, f).await?),
+            )
+        } else if !pag.tipo.is_empty() && !pag.tipo.contains("html") && !pag.tipo.contains("text") {
             return Err(format!("não é página ({})", pag.tipo));
-        }
-        let html = String::from_utf8_lossy(&pag.corpo).into_owned();
+        } else {
+            (String::from_utf8_lossy(&pag.corpo).into_owned(), None)
+        };
         if !com_sessao && (pag.etag.is_some() || pag.modificado.is_some()) {
             let _ = std::fs::create_dir_all(self.dir.join("cache"));
             let _ = escrever_atomico(
@@ -802,10 +863,44 @@ impl Rastreador {
                     etag: pag.etag.clone(),
                     modificado: pag.modificado.clone(),
                     html: html.clone(),
+                    documento: documento.clone(),
                 },
             );
         }
-        Ok((pag.status, html, false, false, Procedencia::Local))
+        Ok(Buscada {
+            status: pag.status,
+            html,
+            do_cache: false,
+            renderizada: false,
+            procedencia: Procedencia::Local,
+            documento,
+            bytes,
+        })
+    }
+
+    /// Desafio anti-robô: só o navegador em modo furtivo, só em domínio que a pessoa ligou e
+    /// nunca com sessão (F69.3).
+    async fn passar_desafio(&self, url: &Url, com_sessao: bool) -> Result<Buscada, String> {
+        if Uso::para(self.op.casa_furtivo.as_deref(), url)?.is_none() {
+            return Err(format!("{ERRO_DESAFIO}{}", furtivo::dica(url)));
+        }
+        let r = match &self.renderizador {
+            Some(r) if !com_sessao && !r.pago() => r,
+            _ => return Err(ERRO_DESAFIO.to_string()),
+        };
+        let html = r.renderizar(url.as_str()).await?;
+        if desafio_anti_robo(200, &html) {
+            return Err(ERRO_DESAFIO.to_string());
+        }
+        Ok(Buscada {
+            status: 200,
+            bytes: html.len(),
+            html,
+            do_cache: false,
+            renderizada: true,
+            procedencia: r.procedencia(),
+            documento: None,
+        })
     }
 
     /// Perfil e cookies da sessão do pedido, resolvidos na hora (os do cofre nunca vão ao
@@ -1010,7 +1105,7 @@ impl Rastreador {
             .await;
             let mut novos: Vec<Item> = Vec::new();
             for (it, r) in lote.into_iter().zip(buscas) {
-                let (u, (status, mut html, do_cache, ja_renderizada, mut procedencia)) = match r {
+                let (u, buscada) = match r {
                     Ok(x) => x,
                     Err(erro) if erro == "cancelado" => {
                         // Volta para a fila: a retomada busca de novo.
@@ -1023,9 +1118,18 @@ impl Rastreador {
                         continue;
                     }
                 };
-                e.bytes += html.len() as u64;
-                let mut doc = analisar(&html, &u);
-                let mut renderizada = ja_renderizada;
+                let Buscada {
+                    status,
+                    mut html,
+                    do_cache,
+                    mut renderizada,
+                    mut procedencia,
+                    documento,
+                    bytes,
+                } = buscada;
+                e.bytes += bytes as u64;
+                let eh_documento = documento.is_some();
+                let mut doc = documento.unwrap_or_else(|| analisar(&html, &u));
                 if !renderizada && doc.precisa_js && pedido.renderizar_js {
                     if let Some(r) = &self.renderizador {
                         let roteiro = Roteiro {
@@ -1060,12 +1164,33 @@ impl Rastreador {
                 } else if relevante == Some(true) {
                     e.irrelevantes_seguidas = 0;
                 }
+                let mut trocas = Vec::new();
                 let (extraido, erro_extracao) = match &pedido.extracao {
                     None => (None, None),
-                    Some(Extracao::Seletores(es)) => match por_seletores(&html, &u, es) {
-                        Ok(v) => (Some(v), None),
-                        Err(x) => (None, Some(x)),
-                    },
+                    Some(Extracao::Seletores(_)) if eh_documento => {
+                        (None, Some("seletores não se aplicam a PDF nem DOCX".into()))
+                    }
+                    Some(Extracao::Seletores(es)) => {
+                        // Página de quem está logado não deixa impressão guardada.
+                        let adaptado = match &self.impressoes {
+                            Some((i, dono)) if es.adaptativo && pedido.sessao.is_none() => i
+                                .adaptar(&dono(&e.id), &u, &html, es)
+                                .inspect_err(|m| tracing::warn!(erro = %m, "impressões"))
+                                .ok(),
+                            _ => None,
+                        };
+                        let es = match &adaptado {
+                            Some((novo, t)) => {
+                                trocas.clone_from(t);
+                                novo
+                            }
+                            None => es,
+                        };
+                        match por_seletores(&html, &u, es) {
+                            Ok(v) => (Some(v), None),
+                            Err(x) => (None, Some(x)),
+                        }
+                    }
                     Some(Extracao::Llm {
                         esquema,
                         instrucao,
@@ -1128,6 +1253,7 @@ impl Rastreador {
                     ajustado: ajuste,
                     extraido,
                     erro_extracao,
+                    trocas,
                     relevancia: relevancia.map(|n| (n * 1000.0).round() / 1000.0),
                     relevante,
                 };
@@ -1147,6 +1273,7 @@ impl Rastreador {
                     "renderizada": renderizada,
                     "extraido": r.extraido.is_some(),
                     "relevante": r.relevante,
+                    "trocas": r.trocas,
                 }));
             }
             match pedido.modo {

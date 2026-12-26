@@ -3,6 +3,10 @@ resolver = "2"
 members = [
     "examples",
     "apps/zylos-cli",
+    "apps/zylos-celular/e2e",
+    "apps/zylos-celular/nucleo",
+    "apps/zylos-celular/plugin-acessibilidade",
+    "apps/zylos-celular/src-tauri",
     "apps/zylos-cockpit",
     "apps/zylos-cockpit/navegador",
     "apps/zylos-daemon",
@@ -27,6 +31,7 @@ members = [
     "crates/zylos-browser",
     "crates/zylos-browser-takeover",
     "crates/zylos-channels",
+    "crates/zylos-celular-canal",
     "crates/zylos-cli-skill-gen",
     "crates/zylos-computer-view",
     "crates/zylos-egress",
@@ -183,6 +188,7 @@ zylos-mcp-servidor = { path = "crates/zylos-mcp-servidor" }
 zylos-acp = { path = "crates/zylos-acp" }
 zylos-a2a = { path = "crates/zylos-a2a" }
 zylos-rastreador = { path = "crates/zylos-rastreador" }
+zylos-visual-qa = { path = "crates/zylos-visual-qa" }
 zylos-browser-persistent = { path = "crates/zylos-browser-persistent" }
 zylos-regressao = { path = "crates/zylos-regressao" }
 zylos-repo-armadilha = { path = "crates/zylos-repo-armadilha" }

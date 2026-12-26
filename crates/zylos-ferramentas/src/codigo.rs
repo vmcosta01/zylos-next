@@ -450,6 +450,7 @@ mod rede {
             ambiente.extend(marcadores);
             let rede = RedeProxy {
                 porta: proxy.endereco().port(),
+                direta: false,
                 ambiente,
             };
             Ok(Saida { proxy, ca, rede })
@@ -508,11 +509,34 @@ fn esquema_codigo() -> Value {
             "tempo_limite_s": {"type": "integer", "minimum": 1, "maximum": 300},
             "sessao": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"},
             "rede": {"type": "boolean"},
+            "servico": {"type": "string", "maxLength": 20, "description": "Id de um serviço aberto com servico.iniciar: o código conecta em 127.0.0.1, só na porta dele."},
             "intencao": {"type": "string", "maxLength": 500, "description": "Opcional: o que você procura na saída. Saída grande traz junto os trechos que mais casam."}
         },
         "required": ["linguagem", "codigo"],
         "additionalProperties": false
     })
+}
+
+/// O que destruiria a pasta pessoal, o sistema ou credenciais não roda nem com aprovação.
+pub(crate) fn recusar_catastrofico(
+    linguagem: Linguagem,
+    codigo: &str,
+    raiz: &Path,
+) -> Result<(), ErroFerramenta> {
+    let risco = zylos_risco_comando::avaliar_codigo(
+        linguagem.nome(),
+        codigo,
+        &zylos_risco_comando::ContextoRisco::do_ambiente(Some(raiz.to_path_buf()))
+            .com_pasta_extra("/work"),
+    );
+    if risco.nivel.negado_sempre() {
+        return Err(ErroFerramenta::Negada(format!(
+            "comando destruiria o que não tem volta (pasta pessoal, sistema ou credenciais) e \
+             não roda nem com aprovação:\n{}",
+            risco.explicacao().trim_end()
+        )));
+    }
+    Ok(())
 }
 
 impl Executar {
@@ -526,7 +550,9 @@ impl Executar {
              dentro do sandbox do sistema (executor nativo, com pacotes como numpy); senão \
              WebAssembly (Python só com a biblioteca padrão, JavaScript sem os módulos do \
              Node, sem Bash). Devolve o executor usado, a saída, \
-             o código de saída e os arquivos criados. Com sessao, as variáveis (que dão para \
+             o código de saída e os arquivos criados. Tudo que o código abrir em segundo \
+             plano (nohup, &, Popen) morre quando a chamada termina: para um programa demorado, \
+             espere por ele na mesma chamada com tempo_limite_s maior. Com sessao, as variáveis (que dão para \
              salvar) ficam entre chamadas da mesma sessão. Com rede=true, o código alcança só \
              os hosts de `[http] hosts` do bot, por um proxy local: as chaves de `[http] \
              segredos` aparecem no ambiente como marcadores e viram a chave real só a caminho \
@@ -552,6 +578,17 @@ impl Executar {
         )
         .com_tempo_limite(Duration::from_secs(op.tempo_maximo_s + 120));
         Self::com(perfil, op, escada)
+    }
+
+    fn nativo(&self) -> Result<Arc<dyn Executor>, ErroFerramenta> {
+        self.op
+            .executor("nativo")
+            .filter(|_| self.escada.nomes().contains(&"nativo"))
+            .ok_or_else(|| {
+                ErroFerramenta::Negada(
+                    "rede no código só pelo executor nativo, que esta ferramenta não usa".into(),
+                )
+            })
     }
 
     fn com(perfil: Perfil, op: OpcoesCodigo, escada: Escada) -> Self {
@@ -580,19 +617,7 @@ impl Ferramenta for Executar {
         let sessao = a["sessao"].as_str();
         // 34.1: piso que vale em todo caminho (laço do agente, servidor MCP, code mode). O
         // catastrófico nunca roda; o "confirmar" é decidido antes, pela governança do laço.
-        let risco = zylos_risco_comando::avaliar_codigo(
-            linguagem.nome(),
-            &codigo,
-            &zylos_risco_comando::ContextoRisco::do_ambiente(Some(raiz.clone()))
-                .com_pasta_extra("/work"),
-        );
-        if risco.nivel.negado_sempre() {
-            return Err(ErroFerramenta::Negada(format!(
-                "comando destruiria o que não tem volta (pasta pessoal, sistema ou credenciais) e \
-                 não roda nem com aprovação:\n{}",
-                risco.explicacao().trim_end()
-            )));
-        }
+        recusar_catastrofico(linguagem, &codigo, &raiz)?;
         let tempo = a
             .get("tempo_limite_s")
             .and_then(Value::as_u64)
@@ -613,20 +638,25 @@ impl Ferramenta for Executar {
             codigo = com_sessao(linguagem, &codigo, id)?;
         }
         // F56.12: com rede, só o executor nativo sabe prender a rede na porta do proxy.
-        let (executor, saida_rede) = if a["rede"].as_bool() == Some(true) {
-            let nativo = self
-                .op
-                .executor("nativo")
-                .filter(|_| self.escada.nomes().contains(&"nativo"))
-                .ok_or_else(|| {
-                    ErroFerramenta::Negada(
-                        "rede no código só pelo executor nativo, que esta ferramenta não usa"
-                            .into(),
-                    )
-                })?;
-            (nativo, Some(rede::Saida::preparar(ctx, &raiz).await?))
+        let com_rede = a["rede"].as_bool() == Some(true);
+        let servico = a["servico"].as_str();
+        if com_rede && servico.is_some() {
+            return Err(ErroFerramenta::ArgumentosInvalidos(
+                "use `rede` ou `servico`, não os dois".into(),
+            ));
+        }
+        let porta = servico
+            .map(|id| crate::servico::porta_do(ctx, id))
+            .transpose()?;
+        let executor = if com_rede || porta.is_some() {
+            self.nativo()?
         } else {
-            (executor, None)
+            executor
+        };
+        let saida_rede = if com_rede {
+            Some(rede::Saida::preparar(ctx, &raiz).await?)
+        } else {
+            None
         };
         let antes = retrato(&raiz);
         let pedido = PedidoExecucao {
@@ -635,12 +665,17 @@ impl Ferramenta for Executar {
             pasta_trabalho: raiz.clone(),
             tempo_limite: Duration::from_secs(tempo),
             memoria_bytes: self.op.memoria_bytes,
-            rede: saida_rede.as_ref().map(|s| s.rede.clone()),
+            rede: saida_rede
+                .as_ref()
+                .map(|s| s.rede.clone())
+                .or(porta.map(crate::servico::rede_do)),
         };
         // F65.2: código do bot conta no orçamento de processos pesados da máquina.
         let vaga = crate::fundo::vaga_pesada(format!("codigo.executar ({})", executor.nome()), ctx)
             .await?;
+        let inicio = std::time::Instant::now();
         let r = executor.executar(&pedido).await;
+        let decorrido = inicio.elapsed().as_secs();
         drop(vaga);
         let registros = match saida_rede {
             Some(s) => Some(s.encerrar().await),
@@ -659,17 +694,39 @@ impl Ferramenta for Executar {
         let depois = retrato(&raiz);
         let arts = artefatos(&antes, &depois, self.op.max_artefato_bytes);
         let resumo_rede = registros.as_deref().map(rede::resumo).unwrap_or_default();
-        Ok(saida_de(&r, &arts, &resumo_rede).com_dados(json!({
-            "rede": registros,
-            "executor": r.executor,
-            "codigo_saida": r.codigo_saida,
-            "linguagem": linguagem.nome(),
-            "artefatos": arts,
-            "mudou_arquivos": conteudo_mudou(&antes, &depois),
-            "morto": r.morto,
-            "falhou": falhou(&r),
-            "sessao": sessao,
-        })))
+        let dica = if r.morto && decorrido >= tempo {
+            dica_de_tempo(tempo, self.op.tempo_maximo_s)
+        } else {
+            String::new()
+        };
+        Ok(
+            saida_de(&r, &arts, &format!("{resumo_rede}{dica}")).com_dados(json!({
+                "rede": registros,
+                "executor": r.executor,
+                "codigo_saida": r.codigo_saida,
+                "linguagem": linguagem.nome(),
+                "artefatos": arts,
+                "mudou_arquivos": conteudo_mudou(&antes, &depois),
+                "morto": r.morto,
+                "falhou": falhou(&r),
+                "sessao": sessao,
+            })),
+        )
+    }
+}
+
+fn dica_de_tempo(tempo: u64, maximo: u64) -> String {
+    if tempo >= maximo {
+        format!(
+            "\nO tempo acabou, e {maximo} s é o máximo: divida o trabalho em partes que gravam \
+             o andamento num arquivo."
+        )
+    } else {
+        format!(
+            "\nO tempo acabou. Se precisar de mais, repita com tempo_limite_s maior (máximo \
+             {maximo}), sem segundo plano, que morre junto com a chamada; o que não couber, \
+             divida em partes que gravam o andamento num arquivo."
+        )
     }
 }
 
@@ -875,6 +932,7 @@ pub fn ferramentas(op: OpcoesCodigo) -> Vec<Arc<dyn Ferramenta>> {
         Arc::new(Executar::novo(op.clone())),
         Arc::new(ExecutarWasm::novo(op.clone())),
         Arc::new(TestesIsolados::novo(op.clone())),
+        Arc::new(crate::servico::Iniciar::novo(op.clone())),
     ];
     if cfg!(windows) && !op.executores.iter().any(|n| n == "wsl") {
         v.push(Arc::new(Executar::wsl(op)));
@@ -974,7 +1032,7 @@ impl Ferramenta for TestesIsolados {
             .map_err(erro_ferramenta)?;
         let passou = r.codigo_saida == 0 && !r.morto;
         let cabecalho = format!(
-            "{} no {} ({}) em {:.1} s, código {}.{}",
+            "{} no {} ({}) em {:.1} s, código {}.{}{}",
             if passou { "Passou" } else { "Falhou" },
             r.executor,
             cr.nome,
@@ -983,7 +1041,12 @@ impl Ferramenta for TestesIsolados {
             r.motivo_morte
                 .as_deref()
                 .map(|m| format!(" Cortado: {m}."))
-                .unwrap_or_default()
+                .unwrap_or_default(),
+            if r.morto && inicio.elapsed().as_secs() >= tempo {
+                dica_de_tempo(tempo, 1800)
+            } else {
+                String::new()
+            }
         );
         // Cada fluxo guarda o seu fim: avisos longos em stderr não escondem o teste que falhou.
         let com_cabecalho = |r: &ResultadoExecucao| {
@@ -1126,6 +1189,22 @@ impl crate::programa::Programas for ProgramasWasm {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dica_de_tempo_abaixo_do_maximo() {
+        assert_eq!(
+ dica_de_tempo(30, 1800),
+"\nO tempo acabou. Se precisar de mais, repita com tempo_limite_s maior (máximo 1800), sem segundo plano, que morre junto com a chamada; o que não couber, divida em partes que gravam o andamento num arquivo."
+);
+    }
+
+    #[test]
+    fn dica_de_tempo_no_maximo() {
+        assert_eq!(
+dica_de_tempo(1800, 1800),
+"\nO tempo acabou, e 1800 s é o máximo: divida o trabalho em partes que gravam o andamento num arquivo."
+ );
+    }
 
     fn op_wasm(d: &Path) -> OpcoesCodigo {
         let pasta = std::env::var_os("ZYLOS_RUNTIMES_DIR")

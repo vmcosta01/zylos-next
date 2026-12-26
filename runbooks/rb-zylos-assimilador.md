@@ -121,6 +121,7 @@ Entrada: o exemplo do passo 4 e o ambiente do original (por exemplo, `python3` c
 O que fazer: rode, por exemplo:
   `cargo run -p zylos-assimilator --example gravar_hermes_xlsx`
 O que esperar: uma linha `N casos, N de fuzz, N instáveis, fingerprint... → ...`. Casos instáveis (hora, número aleatório, ordem de dicionário) ficam de fora com aviso.
+Se pela rota do gateway vier `422` dizendo que todos os casos deram erro, nada foi guardado: confira `args` e se `arquivos` traz o script e o que ele importa. Cada arquivo roda na mesma subpasta que tem na skill (por exemplo, um conta.py dentro de scripts continua em scripts).
 Saída: `recording.json` e `heldout.json` na pasta da gravação.
 
 **Passo 6 — Fazer o porte.**
@@ -163,3 +164,119 @@ Saída: skill instalada, com a origem (repositório e licença) citada na docume
 - SOAR: não existe workflow SOAR específico do assimilador ainda; o índice fica em `docs/soar/SOAR_ARCHITECTURE.md`.
 - Índice: este runbook entra em `runbooks/README.md` e em `docs/INDICE.md` (`cargo xtask indice`; checagem de links por `cargo xtask links`, também rodada por `cargo test -p xtask`).
 - Manifesto: `docs/CONCEITOS-DESENVOLVIMENTO-IA.md` (famílias de documentos) e `AGENTS.md` (gatilhos).
+
+## Complemento de 2026-12-25: portar código de terceiros para Rust
+
+### Como usar (passo a passo simples)
+
+1. Escolha o código de fora e confira a licença. Sem licença clara, ou com licença GPL, não assimile.
+2. Coloque os arquivos numa pasta de skill. Nada é executado ainda.
+3. Peça ao agente para inspecionar a pasta. Ele lê sem executar, calcula o SHA-256 de cada arquivo e lista dependências e sinais de risco.
+4. Leia a lista e consente. O SHA-256 fica fixado em `origem.sha256`. Se o conteúdo mudar, consente de novo.
+5. Grave o comportamento do original com entradas dadas e entradas geradas. Chamadas de HTTP e e-mail vão para dublês locais.
+6. Faça o porte em Rust ou como plugin `wasm32-wasip2`. O porte só pode usar HTTP e e-mail pelos dublês. Ele não pode rodar processo nem ler a gravação.
+7. Rode o portão. Aprovado só com 100% dos casos batendo, sem processo e sem leitura da gravação.
+8. Rode o self-test. Ele planta 5 portes errados. Se algum passar, a gravação é fraca demais. Volte ao passo 5 e cubra mais casos.
+9. Se o portão aprovar, instale pela rota `POST /skills/:nome/assimilate/instalar` e confirme com `GET /skills/instaladas`.
+
+### Comandos, variáveis e falhas
+
+| O que | Comando | Esperado |
+|---|---|---|
+| Testes do assimilador | `cargo test -p zylos-assimilator` | todos passam |
+| Testes com porte WASM | `cargo test -p zylos-assimilator --features wasm` | todos passam |
+| Gravar um original | `cargo run -p zylos-assimilator --example gravar_hermes_xlsx` | uma linha com casos, fuzz, instáveis e fingerprint |
+| Portão contra plugin | `cargo run -p zylos-assimilator --features wasm --example portao_json -- GRAVACAO PLUGIN.wasm` | resumo de uma linha no stderr |
+| Conferir tabela de portes | `cargo xtask origem` | confere os `PORTE.toml` |
+| Conferir uma mudança da origem | `cargo xtask origem --diff ARQ` | diz que parte portada a mudança afeta |
+
+| Variável ou limite | Valor | O que significa |
+|---|---|---|
+`ZYLOS_SKILLS_DIR` | pasta de skills | pasta de skills (a gravação vai para `<ZYLOS_SKILLS_DIR>/assimilador/<nome>/`)
+| `MAX_ENTRADAS` | 200 | limite de entradas |
+| `MAX_FUZZ` | 200 | limite de casos de fuzz |
+| `MAX_WASM` | 16 * 1024 * 1024 | limite do plugin em bytes |
+| `MAX_ARQUIVO` | 2 * 1024 * 1024 | arquivo maior que isso não entra |
+`origem.sha256` | SHA-256 do conjunto | consentimento fixado; mudou o conteúdo, vale de novo
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| `entrada recusada: MAL-*` | dependência com aviso `MAL-*` no OSV | não assimilar; procurar alternativa |
+| `precisa de consentimento` de novo | conteúdo da pasta mudou | refazer a inspeção e consentir de novo |
+| portão recusa tudo, inclusive o oráculo | gravação fraca, sem caso de erro ou sem fuzz | melhorar a gravação |
+| casos instáveis demais | original usa hora, aleatório ou ordem de dicionário | isolar a parte determinística antes de gravar |
+| `PluginTrap` no diff | o plugin WASM fez uma armadilha | consertar o plugin, não a gravação |
+| porte roda processo ou lê a gravação | violação do `Ambiente` | tirar o processo e a leitura do porte |
+
+### Limites e riscos
+
+- O portão exige 100% dos casos gravados e dos casos de fuzz. Diferença aceitável vai para `known-diffs.jsonl` com motivo obrigatório.
+- Os casos de fuzz ficam escondidos de quem porta. Eles só saem no resumo por função.
+- O plugin WASM não tem pasta, rede nem processo. Só os efeitos `http` e `email` do WIT.
+- A entrada lê a pasta sem executar nada. Arquivos maiores que 2 MB não entram.
+- Dependência com aviso `MAL-*` no OSV bloqueia a entrada. Outros avisos não bloqueiam, mas vão para o cartão de aprovação.
+- Itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 34.4 | Portão diferencial do assimilador: gravar o comportamento do original, diff, fuzz e autoteste com portes errados | ✅ | `crates/zylos-assimilator/src/gate.rs`, `crates/zylos-assimilator/src/selftest.rs` |
+| 33.9 | Assimilador: entrada segura e gravação no sandbox: SHA-256 do pacote, consentimento preso ao conteúdo, dependência com aviso `MAL-*` no OSV bloqueia; `original` grava o comportamento com dublês de HTTP e SMTP | 🟡 | `crates/zylos-assimilator/tests/ponta_a_ponta.rs` |
+| 33.10 | Porte para plugin Rust/WASM (WIT) no `zylos-sandbox`: mundo WIT `zylos:skill/skill`; `PluginSkill` no wasmtime com combustível, 128 MB e WASI sem rede; `cargo xtask plugins` | 🟡 | `crates/zylos-assimilator/tests/plugin_wasm.rs` |
+| 33.11 | Testes diferenciais e self-test de portes errados: `zylos_assimilator::gate` e `selftest` comparam original e porte com fuzz escondido; recusa porte que roda processo ou lê a gravação; 5 portes errados plantados são recusados | 🟡 | `crates/zylos-assimilator/tests/hermes_lote1.rs`, `crates/zylos-assimilator/tests/hermes_lote2.rs`, `crates/zylos-assimilator/tests/qwen_mm_*.rs` |
+| 56.5 | Linha de base congelada antes de reescritas grandes: linha_base + teste real no PC | `crates/zylos-evolucao/src/linha_base.rs` |
+| 59.8 | Lógica de Windows testada no Linux: regras que dependem do sistema sem chamá-lo | `crates/zylos-egress/src/sistema.rs` |
+| 59.9 | Tabela de portes do assimilador: por plugin portado, cada arquivo da origem e o que foi feito com ele | `xtask/src/origem.rs` |
+
+## Complemento de 2026-12-25: licença, diferença e prova no assimilador
+
+Este complemento cobre só três pontos do assimilador: a regra de licença
+antes de copiar, o caminho `diff` e a força da prova. O resto do fluxo
+já está no documento atual.
+
+### Como usar (passo a passo simples)
+
+1. Antes de copiar qualquer trecho, leia o arquivo `LICENSE` do repositório
+   de origem. Se não houver licença clara, pare e não copie.
+Se a licença for MIT, Apache-2.0 ou BSD, pode copiar. Se for GPL ou sem
+licença, não copie: aprenda com a ideia e escreva o código do zero.
+3. Se for copiar, cite a origem no cabeçalho do arquivo: nome do
+   repositório, licença e data.
+4. Para conferir o `diff`, rode os testes do crate:
+`cargo test -p zylos-assimilator`
+5. Para provar o `diff` com modelo de verdade, rode os testes do crate
+com a chave do item ligada. O código não oferece um comando só para
+isso.
+6. Para a prova com a força certa, rode o portão do assimilador com
+modelo, sites e Windows de verdade. O código não oferece um comando
+só para isso.
+
+### Comandos, variáveis e falhas
+
+| O que | Comando |
+|---|---|
+| Testes do crate | `cargo test -p zylos-assimilator` |
+| Testes com o porte WASM | `cargo test -p zylos-assimilator --features wasm` |
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| O `diff` não roda com modelo de verdade | A prova foi feita só com modelo falso | Rode os testes do crate com a chave do item ligada |
+| A prova não cobre renomear ou mover arquivos | A comparação ainda não foi provada com modelo, sites e Windows de verdade | Rode o portão com modelo, sites e Windows de verdade |
+| A licença não está clara | O repositório não declara licença de conteúdo | Não copie; aprenda com a ideia e escreva do zero |
+
+### Limites e riscos
+
+- Os itens 🟡 têm código pronto, mas ainda sem prova em uso real.
+- O `diff` foi provado com modelo falso. Falta a prova com modelo real.
+- O livro de provas ainda não foi provado com sites e Windows de verdade.
+- O artigo 2605.06365 não declara licença de conteúdo.
+- Nenhum trecho de código, prompt ou texto foi copiado.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 71.12 | Regra de licença antes de copiar: beads e rlm são MIT, o artigo 2605.06365 não declara licença de conteúdo, e nenhum trecho de código, prompt ou texto foi copiado | `DECISIONS.md` (ADR-064) |
+| 71.42 | Checar o `diff` do assimilator: `comparar_so_executa_so_os_invalidados` no assimilador, provado com modelo falso | `crates/zylos-assimilator/src/diff.rs` |
+| 75.17 | Prova com a força certa no assimilador: livro de provas com a força exigida e comparação de arquivos que aguenta renomear e mover | `crates/zylos-assimilator/src/diff.rs` |

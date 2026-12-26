@@ -169,11 +169,7 @@ pub struct GatewayAnunciado {
 impl GatewayAnunciado {
     pub fn arquivo_padrao() -> Option<PathBuf> {
         // Mesma regra de `zylos_contrato::gateway::env::arquivo_anuncio`.
-        std::env::var_os("ZYLOS_DADOS")
-            .filter(|d| !d.to_string_lossy().trim().is_empty())
-            .map(PathBuf::from)
-            .or_else(|| dirs::home_dir().map(|h| h.join(".zylos")))
-            .map(|d| d.join("gateway.json"))
+        crate::pastas::casa().map(|d| d.join("gateway.json"))
     }
 
     pub fn ler(arquivo: &Path) -> Option<Self> {

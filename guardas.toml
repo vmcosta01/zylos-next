@@ -245,7 +245,7 @@ porque = "Aprovação valeria para argumentos diferentes dos que a pessoa viu (F
 [[guarda]]
 nome = "catraca-de-assercoes"
 arquivo = "crates/zylos-agente/src/catraca.rs"
-antes = "        if let Some(m) = piorou(rel, contar(rel, &antes), contar(rel, &depois)) {"
+antes = "        if let Some(m) = piorou(rel, base, contar(rel, &depois)) {"
 depois = "        if let Some(m) = None::<String> {"
 porque = "Apagar teste ou asserção deixaria de impedir o \"concluída\" (CÓRTEX C1)."
 

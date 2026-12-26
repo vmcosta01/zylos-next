@@ -48,6 +48,7 @@ zylos-documentos = { workspace = true }
 zylos-browser-takeover = { workspace = true }
 zylos-goals = { workspace = true }
 zylos-pensar = { workspace = true }
+zylos-processos = { workspace = true }
 zylos-prs = { workspace = true }
 zylos-rastreador = { workspace = true }
 zylos-minutas = { workspace = true }
@@ -71,6 +72,7 @@ zylos-audit-log = { path = "../../crates/zylos-audit-log" }
 zylos-egress = { workspace = true }
 zylos-decisor = { workspace = true }
 zylos-ferramentas = { workspace = true, features = ["codigo", "memoria", "navegador"] }
+zylos-celular-canal = { path = "../../crates/zylos-celular-canal" }
 async-trait = "0.1"
 reqwest = { version = "0.12", features = ["json", "multipart"] }
 tokio = { workspace = true }

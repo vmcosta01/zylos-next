@@ -190,6 +190,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
+name = "adobe-cmap-parser"
+version = "0.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ae8abfa9a4688de8fc9f42b3f013b6fffec18ed8a554f5f113577e0b9b3212a3"
+dependencies = [
+ "pom",
+]
+
+[[package]]
 name = "aead"
 version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -339,6 +348,24 @@ name = "ambient-authority"
 version = "0.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e9d4ee0d472d1cd2e28c97dfa124b3d8d992e10eb0a035f33f5d12e3a177ba3b"
+
+[[package]]
+name = "android-native-keyring-store"
+version = "2.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8e7549eeb03c580838eb31a569a6784b55e81411c04e33de4e2756369c04f8f9"
+dependencies = [
+ "base64 0.22.1",
+ "jni 0.21.1",
+ "keyring-core",
+ "log",
+ "ndk-context",
+ "regex",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tracing",
+]
 
 [[package]]
 name = "android_system_properties"
@@ -1900,6 +1927,12 @@ dependencies = [
  "uuid",
  "web-time",
 ]
+
+[[package]]
+name = "cff-parser"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c5810ca1a2b5870df2aab1c03e11c40c361ba51d6e3e361e56310f1cb3b4e087"
 
 [[package]]
 name = "cfg-expr"
@@ -4256,6 +4289,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5fdab65db9274e0168143841eb8f864a0a21f8b1b8d2ba6812bbe6024346e99e"
 
 [[package]]
+name = "ecb"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1a8bfa975b1aec2145850fcaa1c6fe269a16578c44705a532ae3edc92b8881c7"
+dependencies = [
+ "cipher 0.4.4",
+]
+
+[[package]]
 name = "ecdsa"
 version = "0.17.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4533,6 +4575,15 @@ name = "ethnum"
 version = "1.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "40404c3f5f511ec4da6fe866ddf6a717c309fdbb69fbbad7b0f3edab8f2e835f"
+
+[[package]]
+name = "euclid"
+version = "0.20.14"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2bb7ef65b3777a325d1eeefefab5b6d4959da54747e33bd6258e789640f307ad"
+dependencies = [
+ "num-traits",
+]
 
 [[package]]
 name = "euclid"
@@ -7034,6 +7085,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "keyring-core"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "281c851dbae0de36d405299dd463126df4826dc32665c1314e931696b8cdee77"
+dependencies = [
+ "log",
+]
+
+[[package]]
 name = "khronos-egl"
 version = "6.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7091,7 +7151,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ce9729cc38c18d86123ab736fd2e7151763ba226ac2490ec092d1dd148825e32"
 dependencies = [
  "arrayvec",
- "euclid",
+ "euclid 0.22.14",
  "smallvec",
 ]
 
@@ -8494,6 +8554,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "lopdf"
+version = "0.42.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "25aab26d99567469098e64a02f42679f8965c6401263eefa31d8f2dcc37a221c"
+dependencies = [
+ "aes 0.8.4",
+ "bitflags 2.13.2",
+ "cbc",
+ "ecb",
+ "encoding_rs",
+ "flate2",
+ "getrandom 0.4.3",
+ "indexmap 2.14.2",
+ "itoa",
+ "log",
+ "md-5 0.10.6",
+ "nom 8.0.0",
+ "rand 0.10.3",
+ "rangemap",
+ "sha2 0.10.9",
+ "stringprep",
+ "thiserror 2.0.21",
+ "ttf-parser",
+ "weezl",
+]
+
+[[package]]
 name = "lru-slab"
 version = "0.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9692,6 +9779,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "objc2-local-authentication"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e48e0b8b339e0d9d2ed4416b7f93f9d4daadff7d4dd797f89867cde11aeac607"
+dependencies = [
+ "block2 0.6.2",
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
+]
+
+[[package]]
 name = "objc2-metal"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -10372,6 +10470,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "df94ce210e5bc13cb6651479fa48d14f601d9858cfe0467f43ae157023b938d3"
 
 [[package]]
+name = "pdf-extract"
+version = "0.12.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e5c4820f5811e424ce037d08493ac87752ecc54339e0f1e40c3d17da93278861"
+dependencies = [
+ "adobe-cmap-parser",
+ "cff-parser",
+ "encoding_rs",
+ "euclid 0.20.14",
+ "log",
+ "lopdf",
+ "postscript",
+ "type1-encoding-parser",
+ "unicode-normalization",
+]
+
+[[package]]
 name = "pem"
 version = "3.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -10835,6 +10950,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "pom"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "60f6ce597ecdcc9a098e7fddacb1065093a3d66446fa16c675e7e71d1b5c28e6"
+
+[[package]]
 name = "portable-atomic"
 version = "1.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -10881,6 +11002,12 @@ dependencies = [
  "embedded-io 0.6.1",
  "serde",
 ]
+
+[[package]]
+name = "postscript"
+version = "0.14.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "78451badbdaebaf17f053fd9152b3ffb33b516104eacb45e7864aaa9c712f306"
 
 [[package]]
 name = "potential_utf"
@@ -14423,6 +14550,39 @@ dependencies = [
 ]
 
 [[package]]
+name = "tauri-plugin-barcode-scanner"
+version = "2.5.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b57ad7e6ed3e8927205dade785400d9829b8208f59cfe24324fcb324f61482b2"
+dependencies = [
+ "log",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-plugin",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "tauri-plugin-biometric"
+version = "2.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "021a1222e5f581f83a0f2a718a65b9ddf81223eeaec11a0e89c5234edf15bd4e"
+dependencies = [
+ "block2 0.6.2",
+ "log",
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
+ "objc2-local-authentication",
+ "serde",
+ "serde_json",
+ "serde_repr",
+ "tauri",
+ "tauri-plugin",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "tauri-plugin-deep-link"
 version = "2.6.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -14606,6 +14766,17 @@ dependencies = [
  "tauri",
  "tauri-plugin",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "tauri-plugin-zylos-celular"
+version = "1.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-plugin",
+ "zylos-celular-canal",
 ]
 
 [[package]]
@@ -15067,6 +15238,7 @@ checksum = "e464cf451ba96ebfc6f9b6542f17ee8b8956e33f1e40d9690624e59d7a7f8a4b"
 dependencies = [
  "bytes",
  "futures-core",
+ "futures-io",
  "futures-sink",
  "futures-util",
  "libc",
@@ -15722,6 +15894,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "86a801b3cea342a06d468c8710662aa29e5e05e4f5c0d62f00bbb7f2ad7941c2"
 dependencies = [
  "rand 0.10.3",
+]
+
+[[package]]
+name = "type1-encoding-parser"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fa10c302f5a53b7ad27fd42a3996e23d096ba39b5b8dd6d9e683a05b01bee749"
+dependencies = [
+ "pom",
 ]
 
 [[package]]
@@ -16950,6 +17131,12 @@ dependencies = [
  "windows 0.62.2",
  "windows-core 0.62.2",
 ]
+
+[[package]]
+name = "weezl"
+version = "0.1.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a28ac98ddc8b9274cb41bb4d9d4d5c425b6020c50c46f25559911905610b4a88"
 
 [[package]]
 name = "whoami"
@@ -18910,6 +19097,7 @@ dependencies = [
  "tokio",
  "zylos-agente",
  "zylos-egress",
+ "zylos-evolucao",
  "zylos-pensar",
  "zylos-prs",
 ]
@@ -18922,6 +19110,8 @@ dependencies = [
  "regex",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
+ "tokenizers",
  "tokio",
  "zylos-gabarito",
  "zylos-pensar",
@@ -18983,6 +19173,81 @@ dependencies = [
 ]
 
 [[package]]
+name = "zylos-celular-app"
+version = "1.0.0"
+dependencies = [
+ "android-native-keyring-store",
+ "async-trait",
+ "keyring-core",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-barcode-scanner",
+ "tauri-plugin-biometric",
+ "tauri-plugin-zylos-celular",
+ "tracing",
+ "tracing-subscriber",
+ "zylos-celular-canal",
+ "zylos-celular-nucleo",
+]
+
+[[package]]
+name = "zylos-celular-canal"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "zylos-celular-e2e"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "zylos-celular-canal",
+ "zylos-celular-nucleo",
+ "zylos-ferramentas",
+ "zylos-gateway",
+ "zylos-live-comm",
+ "zylos-skills",
+]
+
+[[package]]
+name = "zylos-celular-nucleo"
+version = "1.0.0"
+dependencies = [
+ "argon2",
+ "async-trait",
+ "axum 0.7.9",
+ "base64 0.22.1",
+ "bytes",
+ "futures-util",
+ "hex",
+ "hyper-util",
+ "rand 0.8.8",
+ "rcgen 0.13.2",
+ "reqwest 0.12.28",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "subtle",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-rustls",
+ "tokio-tungstenite",
+ "tokio-util",
+ "tracing",
+ "url",
+ "zylos-celular-canal",
+]
+
+[[package]]
 name = "zylos-channels"
 version = "1.0.0"
 dependencies = [
@@ -19038,6 +19303,7 @@ dependencies = [
  "zylos-minutas",
  "zylos-mods",
  "zylos-pensar",
+ "zylos-processos",
  "zylos-prs",
  "zylos-rag",
  "zylos-rastreador",
@@ -19146,6 +19412,7 @@ dependencies = [
  "windows-service",
  "windows-sys 0.59.0",
  "zylos-contrato",
+ "zylos-processos",
  "zylos-relogio",
  "zylos-terminais",
 ]
@@ -19174,6 +19441,7 @@ dependencies = [
  "image",
  "keyring",
  "libc",
+ "proptest",
  "rand 0.8.8",
  "reqwest 0.12.28",
  "serde",
@@ -19279,6 +19547,7 @@ dependencies = [
  "hyper-util",
  "libc",
  "pem",
+ "proptest",
  "rand 0.8.8",
  "rcgen 0.13.2",
  "regex",
@@ -19412,13 +19681,18 @@ dependencies = [
  "axum 0.7.9",
  "base64 0.22.1",
  "chrono",
+ "dom_query 0.22.0",
  "dom_smoothie",
+ "ed25519-dalek",
+ "flate2",
  "futures",
  "hex",
+ "hmac 0.12.1",
  "htmd",
  "image",
  "jsonschema",
  "ocrs",
+ "pdf-extract",
  "png",
  "quick-xml 0.41.0",
  "rand 0.8.8",
@@ -19447,6 +19721,7 @@ dependencies = [
  "zylos-acp",
  "zylos-assinatura",
  "zylos-browser",
+ "zylos-celular-canal",
  "zylos-egress",
  "zylos-grafo-codigo",
  "zylos-memory-system",
@@ -19462,6 +19737,7 @@ dependencies = [
  "zylos-skills",
  "zylos-tokens",
  "zylos-vlm-ocr",
+ "zylos-word",
 ]
 
 [[package]]
@@ -19563,6 +19839,7 @@ dependencies = [
  "zylos-browser",
  "zylos-browser-persistent",
  "zylos-browser-takeover",
+ "zylos-celular-canal",
  "zylos-channels",
  "zylos-cli-skill-gen",
  "zylos-computer-view",
@@ -19594,6 +19871,7 @@ dependencies = [
  "zylos-pensar",
  "zylos-personalities",
  "zylos-planilha",
+ "zylos-processos",
  "zylos-prs",
  "zylos-rag",
  "zylos-rastreador",
@@ -19714,6 +19992,7 @@ dependencies = [
  "chrono",
  "flate2",
  "hex",
+ "quick-xml 0.41.0",
  "regex",
  "ring",
  "rusqlite",
@@ -19730,17 +20009,21 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "async-trait",
+ "base64 0.22.1",
  "chrono",
  "clap",
  "reqwest 0.12.28",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tempfile",
+ "thiserror 2.0.21",
  "tokio",
  "zylos-egress",
  "zylos-ferramentas",
  "zylos-juridico",
  "zylos-pensar",
+ "zylos-planilha",
 ]
 
 [[package]]
@@ -19862,6 +20145,7 @@ dependencies = [
 name = "zylos-migracoes"
 version = "1.0.0"
 dependencies = [
+ "proptest",
  "rusqlite",
  "sqlx",
  "tempfile",
@@ -20078,9 +20362,12 @@ dependencies = [
  "axum 0.7.9",
  "chrono",
  "dom_query 0.22.0",
+ "encoding_rs",
  "futures",
+ "image",
  "jsonschema",
  "regex",
+ "rusqlite",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -20091,8 +20378,10 @@ dependencies = [
  "tokio-util",
  "tracing",
  "url",
+ "zylos-browser",
  "zylos-ferramentas",
  "zylos-pensar",
+ "zylos-visual-qa",
 ]
 
 [[package]]
@@ -20306,6 +20595,7 @@ dependencies = [
  "regex",
  "serde",
  "toml 0.8.23",
+ "zylos-acp",
 ]
 
 [[package]]

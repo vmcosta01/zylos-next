@@ -129,8 +129,8 @@ hoje em [arquivo/README.md](arquivo/README.md)):
   `zylos-router`, `zylos-soar`, `zylos-spaces`, `zylos-task-durability`, `zylos-templates`,
   `zylos-triage`. Também 7 módulos
   simulados sem uso de `zylos-browser` e `zylos-sandbox` (em `arquivo/modulos/`).
-- **Reservados**, ainda no workspace e sem dono, com tarefa que vai ligá-los (2): `zylos-mobile`
-  (25.3 e F29), `zylos-visual-qa` (F39.102).
+- **Reservados**, ainda no workspace e sem dono, com tarefa que vai ligá-lo (1): `zylos-mobile`
+  (25.3 e F29).
 - **Apagado** na F27.7: `zylos-hermes-adapter` (o perfil Hermes vive no servidor MCP do gateway,
   sobre o `zylos-mcp-servidor`).
 - `zylos-independent-verifier` tem dono: é o binário `zylos-verificar` (14.10).

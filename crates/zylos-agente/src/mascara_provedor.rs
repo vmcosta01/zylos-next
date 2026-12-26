@@ -115,10 +115,12 @@ fn mascarar_partes(m: &mut dyn Mascarador, partes: &[Parte]) -> Vec<Parte> {
                 texto,
                 assinatura,
                 cifrado,
+                origem,
             } => Parte::Raciocinio {
                 texto: m.texto(texto),
                 assinatura: assinatura.clone(),
                 cifrado: cifrado.clone(),
+                origem: origem.clone(),
             },
             outra => outra.clone(),
         })
@@ -190,10 +192,14 @@ impl Cerebro for CerebroMascarado {
         // recusa o envio se algum valor original reaparecer.
         let (sistema, mensagens) = {
             let mut a = self.anonimizador.lock().unwrap_or_else(|e| e.into_inner());
+            // No JSON a quebra de linha vira `\n`, e o "n" colado em "Autor:" esconderia o rótulo.
             let tudo = format!(
                 "{sistema}\n{}",
                 serde_json::to_string(&mensagens).unwrap_or_default()
-            );
+            )
+            .replace("\\n", "\n")
+            .replace("\\r", "\n")
+            .replace("\\t", "\t");
             if a.observar(&tudo) {
                 let s = a.mascarar(&sistema);
                 let ms: Vec<Mensagem> = mensagens
@@ -319,6 +325,7 @@ mod testes {
                     texto: format!("raciocinei sobre {marca}"),
                     assinatura: None,
                     cifrado: None,
+                    origem: None,
                 }],
                 chamadas: vec![],
                 motivo_parada: MotivoParada::Ferramenta,
@@ -485,6 +492,23 @@ mod testes {
         .await
         .unwrap();
         assert!(falso.visto.lock().unwrap()[1].contains("0000000-00.2026.8.99.0000"));
+    }
+
+    /// F85: na saída de uma ferramenta, cada parte vem no começo de uma linha.
+    #[tokio::test]
+    async fn partes_uma_por_linha_tambem_sao_escondidas() {
+        let falso = Arc::new(Gravador {
+            visto: Mutex::new(vec![]),
+        });
+        let c = CerebroMascarado::novo(falso.clone(), Segredos::novo());
+        let capa = "Processo em segredo de justiça.\nAutor: MARIA EXEMPLO\nAdvogado: Ana Fictícia (OAB XX12345)\nRéu: João Inventado\n\tParte: Rita Suposta\n";
+        c.pensar("", &[Mensagem::usuario(capa.to_string())], &[])
+            .await
+            .unwrap();
+        let visto = falso.visto.lock().unwrap()[0].clone();
+        for nome in ["MARIA", "Fictícia", "Inventado", "Suposta"] {
+            assert!(!visto.contains(nome), "{nome} chegou ao provedor: {visto}");
+        }
     }
 
     #[tokio::test]

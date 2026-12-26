@@ -76,7 +76,13 @@ tokio::task_local! {
     /// Para onde vão os avisos de espera do provedor durante um `pensar` (o laço do agente
     /// liga isto e transforma cada aviso em [`crate::tipos::EventoAgente::EsperandoProvedor`]).
     pub static AVISOS_ESPERA: tokio::sync::mpsc::UnboundedSender<AvisoEspera>;
+    /// Ligado pelo [`CerebroComReserva`] enquanto ainda há outro modelo para tentar.
+    static HA_RESERVA: ();
 }
+
+/// Quem tem reserva espera no máximo isto na fila de um provedor que está recusando pedidos
+/// de todo mundo. É o recuo da primeira recusa: um tropeço isolado não troca o modelo.
+const FILA_COM_RESERVA: Duration = Duration::from_secs(1);
 
 /// Um aviso de espera: quanto, até que horas e por quê.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -100,8 +106,12 @@ pub struct Capacidades {
     /// (endereço, modelo) que recusaram o nível de raciocínio com 400: dali em diante o pedido
     /// sai sem ele.
     sem_raciocinio: std::sync::Mutex<std::collections::HashSet<ParModelo>>,
+    /// (endereço, modelo) e se a devolução do raciocínio foi aceita: true = aceitou, false = recusou.
+    devolucao: std::sync::Mutex<std::collections::HashMap<ParModelo, bool>>,
     /// (endereço, modelo) que recusaram o modo rápido: dali em diante sai sem ele.
     sem_rapido: std::sync::Mutex<std::collections::HashSet<ParModelo>>,
+    /// (endereço, modelo) que recusaram imagem: dali em diante vai um aviso no lugar dela.
+    sem_visao: std::sync::Mutex<std::collections::HashSet<ParModelo>>,
     /// Sondagens de `suporta_ferramentas = "auto"`: a sondagem custa uma chamada e o modelo
     /// não muda de capacidade.
     sondagens: std::sync::Mutex<std::collections::HashMap<ParModelo, Sondagem>>,
@@ -168,6 +178,22 @@ impl Capacidades {
 
     fn recusou_raciocinio(&self, endereco: &str, modelo: &str) {
         trava(&self.sem_raciocinio).insert(par(endereco, modelo));
+    }
+
+    fn devolucao(&self, endereco: &str, modelo: &str) -> Option<bool> {
+        trava(&self.devolucao).get(&par(endereco, modelo)).copied()
+    }
+
+    fn guardar_devolucao(&self, endereco: &str, modelo: &str, aceitou: bool) {
+        trava(&self.devolucao).insert(par(endereco, modelo), aceitou);
+    }
+
+    fn aceita_imagem(&self, endereco: &str, modelo: &str) -> bool {
+        !trava(&self.sem_visao).contains(&par(endereco, modelo))
+    }
+
+    fn recusou_imagem(&self, endereco: &str, modelo: &str) {
+        trava(&self.sem_visao).insert(par(endereco, modelo));
     }
 
     fn aceita_rapido(&self, endereco: &str, modelo: &str) -> bool {
@@ -420,6 +446,16 @@ fn recusa_por_raciocinio(e: &ErroProvedor) -> bool {
     }
 }
 
+fn tem_imagem(mensagens: &[Mensagem]) -> bool {
+    use zylos_pensar::conversa::Parte;
+    mensagens.iter().any(|m| {
+        let (Mensagem::Usuario { partes }
+        | Mensagem::Assistente { partes, .. }
+        | Mensagem::ResultadoFerramenta { partes, .. }) = m;
+        partes.iter().any(|p| matches!(p, Parte::Imagem { .. }))
+    })
+}
+
 /// 400 que fala do campo do modo rápido (`speed`, `service_tier`).
 fn recusa_por_rapido(e: &ErroProvedor) -> bool {
     match e {
@@ -447,13 +483,32 @@ fn recusa_por_ferramentas(e: &ErroProvedor) -> bool {
     }
 }
 
-/// Imagens viram a palavra `[imagem]` (para modelo sem visão).
+/// O modelo sem visão que recebia só `[imagem]` inventava o que havia nela.
+const IMAGEM_NAO_VISTA: &str = "[imagem que você não consegue ver. Diga isso à pessoa e não \
+descreva o que não viu]";
+
+/// O provedor recusou o pedido por causa de uma imagem.
+fn recusa_por_imagem(e: &ErroProvedor) -> bool {
+    match e {
+        ErroProvedor::Recusou { status, trecho, .. }
+            if matches!(*status, 400 | 404 | 415 | 422) =>
+        {
+            let t = trecho.to_ascii_lowercase();
+            ["image", "vision", "multimodal"]
+                .iter()
+                .any(|k| t.contains(k))
+        }
+        _ => false,
+    }
+}
+
+/// Imagens viram [`IMAGEM_NAO_VISTA`] (para modelo sem visão).
 fn sem_imagens(mensagens: &[Mensagem]) -> Vec<Mensagem> {
     use zylos_pensar::conversa::Parte;
     let tirar = |ps: &[Parte]| -> Vec<Parte> {
         ps.iter()
             .map(|p| match p {
-                Parte::Imagem { .. } => Parte::texto("[imagem]"),
+                Parte::Imagem { .. } => Parte::texto(IMAGEM_NAO_VISTA),
                 outra => outra.clone(),
             })
             .collect()
@@ -643,15 +698,24 @@ impl CerebroProvedor {
             .raciocinio
             .filter(|_| cap.aceita_raciocinio(endereco, modelo));
         let mut rapido = self.rapido && cap.aceita_rapido(endereco, modelo);
+        let mut devolver = self.provedor.devolve_raciocinio == Some(true)
+            && cap.devolucao(endereco, modelo) != Some(false)
+            && zylos_pensar::conversa::tem_raciocinio_a_devolver(
+                mensagens,
+                &self.provedor.nome,
+                modelo,
+            );
+        let mut devolucao_recusada = false;
+        let mut mensagens = std::borrow::Cow::Borrowed(mensagens);
         loop {
             let indice = self.escolher_chave()?;
-            self.esperar_o_ritmo(sistema, mensagens, max_tokens).await;
+            self.esperar_o_ritmo(sistema, &mensagens, max_tokens).await;
             let pedido = PedidoConversa {
                 provedor: &self.provedor,
                 modelo: &self.modelo,
                 chave: &self.chaves[indice],
                 sistema,
-                mensagens,
+                mensagens: &mensagens,
                 ferramentas,
                 escolha: escolha.clone(),
                 max_tokens,
@@ -659,10 +723,21 @@ impl CerebroProvedor {
                 tempo_limite: self.tempo_limite,
                 raciocinio,
                 rapido,
+                devolver_raciocinio: devolver,
             };
+            let limite = HA_RESERVA.try_with(|()| FILA_COM_RESERVA).ok();
             let vaga = governo::Governo::global()
-                .entrar(&self.provedor.nome, tentativa > 0)
-                .await;
+                .entrar_ou_desistir(&self.provedor.nome, tentativa > 0, limite)
+                .await
+                .map_err(|falta| ErroProvedor::Recusou {
+                    status: 503,
+                    trecho: format!(
+                        "{} está recusando pedidos; não esperei a vez porque há modelo reserva",
+                        self.provedor.nome
+                    ),
+                    espera_s: Some(falta.as_secs().max(1)),
+                    repetir: Some(false),
+                })?;
             let resposta = conversar(&self.cliente, pedido).await;
             drop(vaga);
             // Com chaves reservas, o limite é da chave (rodízio) e não do provedor.
@@ -692,10 +767,37 @@ impl CerebroProvedor {
             match resposta {
                 Ok(r) => {
                     cap.limpar_sem_saldo(&self.provedor.nome);
+                    if devolver {
+                        cap.guardar_devolucao(endereco, modelo, true);
+                    }
+                    if devolucao_recusada {
+                        cap.guardar_devolucao(endereco, modelo, false);
+                    }
                     if self.chaves.len() > 1 {
                         rodizio::global().marcar_ok(self.impressoes[indice]);
                     }
                     return Ok(r);
+                }
+                // Modelo sem visão: lembra e refaz com um aviso no lugar da imagem.
+                Err(e)
+                    if self.provedor.suporta_visao != Some(true)
+                        && recusa_por_imagem(&e)
+                        && tem_imagem(&mensagens) =>
+                {
+                    tracing::warn!(modelo = %self.modelo, "o modelo recusou a imagem; seguindo sem ela");
+                    cap.recusou_imagem(endereco, modelo);
+                    mensagens = std::borrow::Cow::Owned(sem_imagens(&mensagens));
+                }
+                // Devolução do raciocínio recusada: refaz o mesmo pedido sem ela, sem contar tentativa.
+                Err(e)
+                    if devolver
+                        && (recusa_por_raciocinio(&e)
+                            || (cap.devolucao(endereco, modelo).is_none()
+                                && matches!(&e, ErroProvedor::Recusou { status,.. } if *status == 400 || *status == 422))) =>
+                {
+                    tracing::warn!(modelo = %self.modelo, "o provedor recusou a devolução do raciocínio; seguindo sem ela");
+                    devolver = false;
+                    devolucao_recusada = true;
                 }
                 // Modelo ou conta sem modo rápido: lembra e segue no normal.
                 Err(e) if rapido && recusa_por_rapido(&e) => {
@@ -1008,18 +1110,42 @@ impl CerebroProvedor {
         mensagens: &[Mensagem],
         ferramentas: &[DefinicaoFerramenta],
     ) -> Result<RespostaConversa, ErroProvedor> {
-        let limpas;
-        let mensagens = if self.provedor.suporta_visao == Some(false) {
-            if let Some(ref l) = self.legendas {
-                limpas = l.aplicar(mensagens).await;
-                &limpas[..]
-            } else {
-                limpas = sem_imagens(mensagens);
-                &limpas[..]
+        let enxerga = self
+            .provedor
+            .suporta_visao
+            .unwrap_or_else(|| capacidades().aceita_imagem(&self.provedor.endereco, &self.modelo));
+        if !enxerga {
+            let limpas = self.descrever_imagens(mensagens).await;
+            return self.pensar_com(sistema, &limpas, ferramentas).await;
+        }
+        let resposta = self.pensar_com(sistema, mensagens, ferramentas).await;
+        // Sem `suporta_visao` no cadastro, só a recusa conta que o modelo não lê imagens.
+        match &resposta {
+            Err(e)
+                if recusa_por_imagem(e) && crate::imagens_pedido::contar_imagens(mensagens) > 0 =>
+            {
+                tracing::warn!(modelo = %self.modelo, erro = ?e, "o provedor recusou a imagem; seguindo sem ela");
+                let limpas = self.descrever_imagens(mensagens).await;
+                self.pensar_com(sistema, &limpas, ferramentas).await
             }
-        } else {
-            mensagens
-        };
+            _ => resposta,
+        }
+    }
+
+    /// As mensagens para um modelo sem visão: com legenda, se houver quem legende.
+    async fn descrever_imagens(&self, mensagens: &[Mensagem]) -> Vec<Mensagem> {
+        match &self.legendas {
+            Some(l) => l.aplicar(mensagens).await,
+            None => sem_imagens(mensagens),
+        }
+    }
+
+    async fn pensar_com(
+        &self,
+        sistema: &str,
+        mensagens: &[Mensagem],
+        ferramentas: &[DefinicaoFerramenta],
+    ) -> Result<RespostaConversa, ErroProvedor> {
         if ferramentas.is_empty() {
             return self
                 .chamar(
@@ -1148,7 +1274,13 @@ impl Cerebro for CerebroComReserva {
         let mut i = self.atual.load(Ordering::Relaxed);
         loop {
             let c = &self.cerebros[i];
-            match c.pensar(sistema, mensagens, ferramentas).await {
+            let pensar = c.pensar(sistema, mensagens, ferramentas);
+            let resposta = if i + 1 < self.cerebros.len() {
+                HA_RESERVA.scope((), pensar).await
+            } else {
+                pensar.await
+            };
+            match resposta {
                 Ok(r) => return Ok(r),
                 Err(e) if vale_trocar(&e) && i + 1 < self.cerebros.len() => {
                     tracing::warn!(

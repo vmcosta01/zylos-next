@@ -240,7 +240,10 @@ pub async fn cliente_para(
         }
         c.encerrar();
     }
-    let cliente = ClienteLsp::iniciar(&servidor.comando, &servidor.args, &raiz)
+    // O pyright e o typescript-language-server do npm são `.cmd` no Windows (defeito 122).
+    let programa =
+        crate::agentes_externos::programa_padrao(&servidor.comando, &|k| std::env::var(k).ok());
+    let cliente = ClienteLsp::iniciar(&programa, &servidor.args, &raiz)
         .await
         .map_err(|e| {
             format!(

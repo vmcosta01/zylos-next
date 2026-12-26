@@ -11,6 +11,9 @@ zylos-pensar = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 regex = "1"
+sha2 = { workspace = true }
+# Conta as palavras da aula com o vocabulário do modelo (84.1); mesma versão e opções do zylos-rag.
+tokenizers = { version = "0.23", default-features = false, features = ["onig"] }
 tokio = { workspace = true }
 clap = { version = "4", features = ["derive"] }
 

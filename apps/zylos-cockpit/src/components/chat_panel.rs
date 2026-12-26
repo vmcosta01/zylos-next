@@ -231,12 +231,17 @@ pub(crate) async fn start_run(
     task: &str,
     anexos: &[super::anexos::Anexo],
 ) -> Result<String, String> {
-    start_run_com(bot_name, task, anexos, None, None, Vec::new(), false).await
+    start_run_com(bot_name, task, anexos, None, None, Vec::new(), false, None).await
 }
 
 /// Como [`start_run`], com o modelo e o raciocínio escolhidos no seletor (F37.23, F37.24),
-/// o modo de permissão do seletor de modo (F37.4), o histórico da conversa (F37.26) e o
-/// modo temporário.
+/// o modo de permissão do seletor de modo (F37.4), o histórico da conversa (F37.26), o
+/// modo temporário e o id da thread guardada, que vira a conversa da tela (com `true` quando
+/// a mensagem foi editada ou refeita).
+#[allow(
+    clippy::too_many_arguments,
+    reason = "cada escolha da caixa de mensagem vai no pedido"
+)]
 pub(crate) async fn start_run_com(
     bot_name: &str,
     task: &str,
@@ -245,6 +250,7 @@ pub(crate) async fn start_run_com(
     modo: Option<&str>,
     historico: Vec<serde_json::Value>,
     temporaria: bool,
+    conversa: Option<(&str, bool)>,
 ) -> Result<String, String> {
     let url = crate::gateway_http::api_url(&format!(
         "/api/v1/bots/{}/executar",
@@ -260,6 +266,12 @@ pub(crate) async fn start_run_com(
     }
     if temporaria {
         body["temporaria"] = serde_json::json!(true);
+    }
+    if let Some((t, refeita)) = conversa {
+        body["conversa_id"] = serde_json::json!(format!("tela:{t}"));
+        if refeita {
+            body["refeita"] = serde_json::json!(true);
+        }
     }
     let corpo = serde_json::to_string(&body).map_err(|e| e.to_string())?;
     let seq = SEQ_ENVIO.with(|c| c.get());
@@ -908,6 +920,7 @@ pub fn ChatPanel() -> impl IntoView {
             Acao::NovaConversa => crate::nativo::pedir_abertura("nova-conversa", ""),
             Acao::Buscar => crate::nativo::pedir_abertura("paleta", ""),
             Acao::Atalhos => crate::nativo::pedir_abertura("atalhos", ""),
+            Acao::Escrever => input_text.set(format!("/{} ", cmd.nome)),
         }
     };
 
@@ -985,6 +998,7 @@ pub fn ChatPanel() -> impl IntoView {
                 modo_fixo.as_deref(),
                 hist,
                 temporario,
+                tid.as_deref().map(|t| (t, manter.is_some())),
             )
             .await
             {
@@ -1108,6 +1122,7 @@ pub fn ChatPanel() -> impl IntoView {
                     None,
                     Vec::new(),
                     temporaria.get_untracked(),
+                    None,
                 )
                 .await
                 {
@@ -1805,7 +1820,7 @@ mod testes_bots {
     fn so_bots_sem_problema_viram_agentes() {
         let r: BotsResp = serde_json::from_str(
             r#"{"bots":[
-                {"nome":"vigia","provedor":"nvidia","modelo":"m","problema":null},
+                {"nome":"vigia","provedor":"anthropic","modelo":"m","problema":null},
                 {"nome":"sem-alma","provedor":null,"modelo":null,"problema":"falta o arquivo ALMA.md"}
             ]}"#,
         )
@@ -1813,7 +1828,7 @@ mod testes_bots {
         let l = bots_prontos(r);
         assert_eq!(l.len(), 1);
         assert_eq!(l[0].name, "vigia");
-        assert_eq!(l[0].provider, "nvidia");
+        assert_eq!(l[0].provider, "anthropic");
         assert!(!l[0].working, "gateway antigo (sem estado) = ocioso");
         assert_eq!(l[0].display_name, "vigia", "sem nome_exibicao: o da pasta");
     }
@@ -1822,7 +1837,7 @@ mod testes_bots {
     fn nome_de_exibicao_vem_do_gateway() {
         let r: BotsResp = serde_json::from_str(
             r#"{"bots":[
-                {"nome":"vigia","provedor":"nvidia","modelo":"m","problema":null,"nome_exibicao":"Vigia da Noite"}
+                {"nome":"vigia","provedor":"anthropic","modelo":"m","problema":null,"nome_exibicao":"Vigia da Noite"}
             ]}"#,
         )
         .unwrap();
@@ -1835,7 +1850,7 @@ mod testes_bots {
     fn estado_trabalhando_vira_working() {
         let r: BotsResp = serde_json::from_str(
             r#"{"bots":[
-                {"nome":"vigia","provedor":"nvidia","modelo":"m","problema":null,"estado":"trabalhando"},
+                {"nome":"vigia","provedor":"anthropic","modelo":"m","problema":null,"estado":"trabalhando"},
                 {"nome":"arq","provedor":"openai","modelo":"m","problema":null,"estado":"ocioso"}
             ]}"#,
         )

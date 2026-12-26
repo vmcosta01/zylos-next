@@ -17,6 +17,9 @@ pub struct Injetado {
     pub token: Option<String>,
     #[serde(default)]
     pub desktop: bool,
+    /// O app do celular (29.E3).
+    #[serde(default)]
+    pub celular: bool,
     pub versao: Option<String>,
 }
 
@@ -40,6 +43,11 @@ pub fn injetado() -> Option<Injetado> {
 /// `true` quando o cockpit roda dentro do app desktop.
 pub fn no_desktop() -> bool {
     injetado().is_some_and(|i| i.desktop)
+}
+
+/// `true` quando o cockpit roda dentro do app do celular.
+pub fn no_celular() -> bool {
+    injetado().is_some_and(|i| i.celular)
 }
 
 /// Chama um comando do desktop (`#[tauri::command]`) e lê a resposta como JSON.
@@ -158,19 +166,94 @@ pub fn pedir_abertura(destino: &str, id: &str) {
     #[cfg(target_arch = "wasm32")]
     {
         let detalhe = serde_json::json!({ "destino": destino, "execucao_id": id }).to_string();
-        let init = web_sys::CustomEventInit::new();
-        init.set_detail(&wasm_bindgen::JsValue::from_str(&detalhe));
-        if let (Some(w), Ok(ev)) = (
-            web_sys::window(),
-            web_sys::CustomEvent::new_with_event_init_dict(EVENTO_ABRIR, &init),
-        ) {
-            let _ = w.dispatch_event(&ev);
-        }
+        disparar(EVENTO_ABRIR, &detalhe);
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
         pedido_abrir().set(Some((destino.to_string(), id.to_string())));
     }
+}
+
+/// Devolve `true` se alguém atendeu, isto é, chamou `prevent_default`.
+fn disparar(evento: &str, detalhe: &str) -> bool {
+    let init = web_sys::CustomEventInit::new();
+    init.set_cancelable(true);
+    init.set_detail(&wasm_bindgen::JsValue::from_str(detalhe));
+    if let (Some(w), Ok(ev)) = (
+        web_sys::window(),
+        web_sys::CustomEvent::new_with_event_init_dict(evento, &init),
+    ) {
+        return w.dispatch_event(&ev) == Ok(false);
+    }
+    false
+}
+
+fn detalhe_do_evento(ev: &web_sys::Event) -> Option<String> {
+    use wasm_bindgen::JsCast;
+    ev.dyn_ref::<web_sys::CustomEvent>()?.detail().as_string()
+}
+
+const EVENTO_CONFIRMAR: &str = "zylos-confirmar";
+const EVENTO_CONFIRMADO: &str = "zylos-confirmado";
+
+/// 29.E2: pede o PIN ou a biometria a quem mostra a folha ([`atender_confirmacoes`]).
+/// Vai por eventos da janela porque a folha vive no `extras`, que é outro wasm. Sem ninguém
+/// para mostrar a folha em 5 s (o `extras` não carregou), a resposta é não.
+pub async fn pedir_confirmacao() -> bool {
+    use std::{cell::Cell, rc::Rc};
+    let id = uuid::Uuid::new_v4().to_string();
+    let resposta = Rc::new(Cell::new(None));
+    let ouvinte = window_event_listener_untyped(EVENTO_CONFIRMADO, {
+        let (id, resposta) = (id.clone(), resposta.clone());
+        move |ev| match detalhe_do_evento(&ev).as_deref().map(|d| d.split_once(' ')) {
+            Some(Some((de, certo))) if de == id => resposta.set(Some(certo == "sim")),
+            _ => {}
+        }
+    });
+    let mut atendido = false;
+    // A liberação do PIN dura pouco: não adianta esperar para sempre.
+    for vez in 0..3000 {
+        atendido = atendido || disparar(EVENTO_CONFIRMAR, &id);
+        if resposta.get().is_some() || (!atendido && vez >= 50) {
+            break;
+        }
+        gloo_timers::future::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    ouvinte.remove();
+    resposta.get().unwrap_or(false)
+}
+
+/// Responde aos [`pedir_confirmacao`] com o resultado de `confirmar`, enquanto o componente
+/// que chamou existir.
+pub fn atender_confirmacoes<F>(confirmar: impl Fn() -> F + 'static)
+where
+    F: std::future::Future<Output = bool> + 'static,
+{
+    let ouvinte = window_event_listener_untyped(EVENTO_CONFIRMAR, move |ev| {
+        let Some(id) = detalhe_do_evento(&ev) else {
+            return;
+        };
+        ev.prevent_default();
+        let resposta = confirmar();
+        leptos::task::spawn_local(async move {
+            let certo = if resposta.await { "sim" } else { "nao" };
+            disparar(EVENTO_CONFIRMADO, &format!("{id} {certo}"));
+        });
+    });
+    on_cleanup(move || ouvinte.remove());
+}
+
+const EVENTO_VINCULO: &str = "zylos-vinculo";
+
+/// Avisa o módulo principal de que o vínculo do celular pode ter mudado.
+pub fn avisar_vinculo() {
+    disparar(EVENTO_VINCULO, "");
+}
+
+/// Chama `ao_mudar` a cada [`avisar_vinculo`], enquanto o componente existir.
+pub fn ouvir_vinculo(ao_mudar: impl Fn() + 'static) {
+    let ouvinte = window_event_listener_untyped(EVENTO_VINCULO, move |_| ao_mudar());
+    on_cleanup(move || ouvinte.remove());
 }
 
 /// Lê o evento `zylos:abrir` (`{ destino, execucao_id }`), aceitando só destinos conhecidos.
@@ -193,6 +276,46 @@ pub fn ler_pedido(v: &serde_json::Value) -> PedidoAbrir {
 
 /// Assina o evento `zylos:abrir` do desktop (só dentro do app).
 fn ouvir_pedidos() {
+    ouvir_tauri("zylos:abrir", |v| {
+        if let Some(p) = ler_pedido(&v) {
+            pedido_abrir().set(Some(p));
+        }
+    });
+}
+
+/// O que pediram para abrir antes de a página ouvir eventos.
+async fn pegar_pedido() {
+    let r: Result<Option<serde_json::Value>, String> =
+        invocar("pedido_pendente", serde_json::json!({})).await;
+    if let Some(p) = r.ok().flatten().and_then(|v| ler_pedido(&v)) {
+        pedido_abrir().set(Some(p));
+    }
+}
+
+/// 35.12: texto vindo do "Compartilhar" ou do assistente do Android vira rascunho no chat.
+/// Nunca é enviado sozinho; o app entrega cada texto uma vez.
+async fn pegar_rascunho() {
+    let r: Result<serde_json::Value, String> =
+        invocar("rascunho_pegar", serde_json::json!({})).await;
+    if let Some(t) = r.ok().and_then(|v| v["texto"].as_str().map(str::to_string)) {
+        pedido_abrir().set(Some(("chat-texto".into(), t)));
+    }
+}
+
+/// No app do celular os eventos só dizem que há algo; o conteúdo vem do comando.
+pub fn ouvir_celular() {
+    fn ouvir<F: std::future::Future<Output = ()> + 'static>(evento: &str, pegar: fn() -> F) {
+        ouvir_tauri(evento, move |_| leptos::task::spawn_local(pegar()));
+        leptos::task::spawn_local(pegar());
+    }
+    ouvir("zylos:abrir", pegar_pedido);
+    ouvir("rascunho", pegar_rascunho);
+}
+
+/// Chama `ao_chegar` a cada evento do Tauri com esse nome, enquanto a página viver.
+fn ouvir_tauri(evento: &str, ao_chegar: impl Fn(serde_json::Value) + 'static) {
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = (evento, ao_chegar);
     #[cfg(target_arch = "wasm32")]
     {
         use wasm_bindgen::prelude::*;
@@ -210,12 +333,10 @@ fn ouvir_pedidos() {
                 .and_then(|s| s.as_string())
                 .unwrap_or_default();
             if let Ok(v) = serde_json::from_str::<serde_json::Value>(&txt) {
-                if let Some(p) = ler_pedido(&v) {
-                    pedido_abrir().set(Some(p));
-                }
+                ao_chegar(v);
             }
         });
-        let _ = listen.call2(&JsValue::NULL, &"zylos:abrir".into(), cb.as_ref());
+        let _ = listen.call2(&JsValue::NULL, &evento.into(), cb.as_ref());
         // Vive enquanto a página viver.
         cb.forget();
     }
@@ -277,14 +398,7 @@ pub fn PartidaDesktop(children: ChildrenFn) -> impl IntoView {
                     break;
                 }
                 // Link `zylos://` que abriu o app antes de o cockpit existir.
-                if let Ok(Some(v)) =
-                    invocar::<Option<serde_json::Value>>("pedido_pendente", serde_json::json!({}))
-                        .await
-                {
-                    if let Some(p) = ler_pedido(&v) {
-                        pedido_abrir().set(Some(p));
-                    }
-                }
+                pegar_pedido().await;
                 break;
             }
             gloo_timers::future::sleep(std::time::Duration::from_millis(400)).await;

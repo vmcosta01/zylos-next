@@ -297,7 +297,8 @@ fn preparar_links(app: &mut tauri::App) {
                 let (destino, id) = d.para_evento();
                 notificacoes::abrir_no_cockpit(&handle, destino, id);
             }
-            None => tracing::warn!("link recusado: {urls:?}"),
+            // Sem o texto: o link vem de fora e pode trazer segredo.
+            None => tracing::warn!("link recusado ({} recebido(s))", urls.len()),
         }
     });
 }

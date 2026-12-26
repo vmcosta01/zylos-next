@@ -189,3 +189,168 @@ curl -s -X POST http://127.0.0.1:3000/api/v1/aprovacoes/regras/<id>/revogar
 - POP de decisão: [`pop-approval-decide.md`](../playbooks/pop-approval-decide.md)
 - Playbook: [`pb-approval-gate-setup.md`](../playbooks/pb-approval-gate-setup.md)
 - Origem de pedidos: egress do F14 ([`rb-zylos-governanca-agente.md`](./rb-zylos-governanca-agente.md)), `codigo.executar_wsl` do F17 ([`rb-zylos-executores-codigo.md`](./rb-zylos-executores-codigo.md)), `computador.*` do F19 ([`rb-zylos-desktop-app.md`](./rb-zylos-desktop-app.md)), Sentinela ([`sentinel-aiops.md`](./sentinel-aiops.md))
+
+## Complemento de 2026-12-25: aprovações fora do cockpit, revisor automático e assinatura
+
+### Como usar (passo a passo simples)
+
+1. Para decidir pelo Telegram, primeiro vincule a conta. No cockpit ou na CLI, gere um código:
+
+  `zylos-cli canais vincular`
+
+ O código tem 8 letras e vale 10 minutos. Ele serve uma vez só.
+
+2. No chat do bot no Telegram, mande:
+
+`/vincular CÓDIGO`
+
+Depois disso, a conta vinculada pode começar tarefas e decidir aprovações.
+
+3. Para ver as contas vinculadas, use:
+
+`zylos-cli canais vinculos`
+
+4. Para desfazer um vínculo, use:
+
+`zylos-cli canais desvincular telegram <id>`
+
+5. Para decidir uma aprovação por um link, gere o link na CLI:
+
+`zylos-cli canais link <APROVACAO>`
+
+O link é de uso único. Abrir o link não decide nada. A decisão é feita no botão da página.
+
+6. Para aprovar uma aprovação pendente com a chave deste computador, use:
+
+`zylos-cli aprovacoes assinar <ID>`
+
+Se a chave ainda não existe, crie-a com:
+
+`zylos-cli aprovacoes chave`
+
+7. Para usar um bot dentro de um editor, configure o editor para abrir:
+
+`zylos-cli acp --bot <nome>`
+
+ Quando o editor pedir permissão, "Permitir uma vez" aprova. "Sempre permitir" aprova e cria uma regra para o bot. "Recusar" nega.
+
+8. Para ligar o revisor automático, ponha no `bot.toml` do bot:
+
+`[aprovacao]`
+`revisor = "provedor/modelo"`
+
+O revisor está desligado por padrão. Ele só resolve pedidos de risco baixo e médio, que não sejamde piso fixo.
+
+### Comandos, variáveis e falhas
+
+| Comando | O que faz |
+|---|---|
+| `zylos-cli canais vincular` | Gera um código para `/vincular CÓDIGO` no canal. Vale 10 minutos. |
+| `zylos-cli canais vinculos` | Lista as contas de canal vinculadas a você. |
+| `zylos-cli canais desvincular <CANAL> <USUARIO>` | Desfaz um vínculo. Exemplo: `zylos-cli canais desvincular telegram 123456`. |
+| `zylos-cli canais link <APROVACAO>` | Gera um link assinado, de uso único, para decidir uma aprovação. |
+| `zylos-cli aprovacoes assinar <ID>` | Busca uma aprovação pendente e envia decisão "aprovar" assinada. |
+| `zylos-cli aprovacoes chave` | Abre ou cria a chave local e imprime a linha para o gateway. |
+| `zylos-cli acp --bot <nome>` | Abre um bot do zylos como agente ACP dentro do editor. |
+
+| Variável | Onde aparece | Efeito |
+|---|---|---|
+| `ZYLOS_VINCULOS_DB` | Vínculos de canal | Banco dos códigos de vínculo. Sem ela, o banco fica em `~/.zylos/vinculos.db`. |
+| `ZYLOS_LINKS_SEGREDO` | Link assinado | Chave do link. Precisa ter 32 caracteres ou mais. Sem ela, o zylos usa uma chave aleatória guardada em `~/.zylos/links.chave`. |
+| `ZYLOS_URL_PUBLICA` | Link assinado | Endereço público usado no link. |
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| O Telegram não começa tarefa nem decide | A conta ainda não foi vinculada | Gere um código com `zylos-cli canais vincular` e mande `/vincular CÓDIGO` no chat do bot. |
+| O código de vínculo não funciona | O código já venceu ou já foi usado | Gere um código novo. O código vale 10 minutos e uma vez só. |
+| O link abriu, mas nada foi decidido | Abrir o link não decide nada | Clique no botão da página. A decisão é um POST do formulário. |
+| A aprovação assinada foi recusada | A assinatura ou a chave está errada | Confira a chave com `zylos-cli aprovacoes chave` e tente de novo. |
+| O editor não pergunta permissão | O editor não abriu o comando ACP | Configure o editor para abrir `zylos-cli acp --bot <nome>`. |
+| O revisor não resolveu o pedido | O pedido é de piso fixo, de risco alto ou o revisor não liberou ou caiu | Decida na pessoa. O revisor não nega nada. |
+| O revisor parou de responder | O portão fechou por falhas seguidas | Aguarde 30 s. Depois, uma chamada de prova decide se o portão reabre. |
+
+### Limites e riscos
+
+- O vínculo é obrigatório para Telegram e webhook. Sem vínculo, a conta não começa tarefa nem decide.
+- A conta vinculada age com o tenant, o dono e os papéis que a pessoa tinha ao pedir o código.
+- Aprovar exige `pode_aprovar`. Começar tarefa exige `pode_executar`.
+- Só o SHA-256 do código de vínculo fica no banco.
+- O link assinado vale uma vez. O mesmo link depois só mostra que já foi decidido.
+- O link assinado tem validade máxima de 24 horas.
+- O revisor está desligado por padrão.
+- O revisor não decide pedidos de piso fixo. Esses vão sempre para a pessoa.
+- Pisos fixos: efeito irreversível, regra `[aprovacao] sempre`, motivo de egress, apagar, pagar, enviar para fora, segredos, código baixado da internet e privilégio.
+- O revisor não nega nada. Se ele não libera ou cai, o pedido vai para a pessoa.
+- O portão fecha por 30 s após 3 falhas seguidas. Nesse tempo, o pedido vai para a pessoa.
+- A aprovação assinada depende da chave deste computador. Sem assinatura ou com a chave errada, a aprovação é recusada.
+- Itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real. Diga isso uma vez, na seção de itens.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 15.1 | Escolher o tipo canônico | `zylos-approval/src/schema.rs`: `ApprovalRequest` ganhou `tenant`, `dono`, `execucao_id`, `passo`, `hash_equivalencia`, `motivos_json` (`MotivoAprovacao`: risco, egress, custo, regra), `nivel`, `canal_origem` (`CanalAprovacao`) e `decidido_por`. Bancos antigos ganham as colunas no `run_migrations` (índice parcial do hash nos pendentes) |
+| 15.2 | Migrar `zylos-hitl` | `zylos-approval/src/politica.rs`: `hash_equivalencia` (SHA-256, tira campos voláteis, ordena chaves), `Nivel` (segurança > equipe > pessoal > revisão automática > padrão), `decidir`, `Resultado` tri-estado, `resultado_http`, `erro_permanente`. `crates/zylos-hitl` saiu do workspace (não tinha usuários) |
+| 15.3 | Migrar `zylos-live-comm::approval` | `approval.rs` virou só `aprovacao_criada(&ApprovalRequest)` e `aprovacao_decidida`, no formato que o cockpit já lê (`ApprovalRequested`, `ApprovalResolved`). Saíram o store em memória, a rota `/approval/resolve` do roteador SSE e o estado em tupla do SSE e do WS |
+| 15.4 | Uma rota | `GET /aprovacoes?estado=`, `GET /aprovacoes/:id`, `POST /aprovacoes/:id/decidir {decisao, motivo, lembrar}` (admin; `decidido_por` vem do token; decisão com compare-and-set, 409 na segunda, 410 se expirou). Antigas com `Deprecation` e `Link`: `GET /approvals`, `POST /approvals/resolve`, `POST /approval/resolve` (agora no store SQLite) e `POST /execucoes/:id/decidir`. Cockpit (painel H |
+| 15.5 | Regras lembradas | `zylos-approval/src/regras.rs` e `store.rs`: regra com escopo (um bot ou todos, `bot_id = "*"`), alvo (pares que os argumentos precisam ter, ex. `{"repo":"zylos-next"}`), validade (`expira_em`) e criador; revogar marca `revogada_em`/`revogada_por` e mantém o histórico. `POST /aprovacoes/:id/decidir` aceita `lembrar: bot\ | sempre`, `alvo` e `validade_dias`; `GET /aprovacoes/regras[ |
+| 15.6 | Expiração e escalonamento | `[aprovacao] prazo_minutos` e `ao_expirar = "negar"\ | "parar"` no bot (`zylos-pensar/src/bots.rs`); a caixa grava `expires_at`. A vigia do gateway (`ApprovalsState::iniciar_vigia`, a cada `ZYLOS_APROVACAO_VIGIA_MS`, padrão 5 s) manda `ApprovalReminder` na metade do prazo (uma vez, coluna `lembrete_em`) e, no fim, marca `expired` com "negado por tempo", publica `ApprovalTi |
+| 15.7 | Aprovação em lote e por equivalência | `ApprovalStore::grupos_pendentes` e `pendentes_equivalentes`; `GET /aprovacoes/grupos` e `POST /aprovacoes/grupos/:hash/decidir` (admin, mesmo corpo da decisão única; cada pedido recebe evento e aviso à execução; um que outro canal decidiu no meio vai para `falhas`). A caixa das execuções calcula o hash só com bot, ferramentas e argumentos (sem execução e tarefa |
+| 15.8 | Aprovação fora do cockpit | Vínculo obrigatório: `vinculos.rs` (código de 8 letras, 10 min, uso único, só o SHA-256 no banco `ZYLOS_VINCULOS_DB`; `POST /canais/vinculos/codigo`, `GET /canais/vinculos`, `DELETE /canais/vinculos/:canal/:usuario`) e `/vincular CÓDIGO` no canal. Sem vínculo, o Telegram e o webhook não começam tarefa nem decidem; vinculada, a conta age com o tenant, o don |
+| 27.22 | Permissões ACP = aprovação do F15 (regras, evidência) | Cada aprovação vira `session/request_permission` (uma vez, sempre, recusar); lote de chamadas é uma pergunta só; o motivo registra `acp:<editor>` |
+| 32.2 | Revisor automático de aprovações (modo inteligente) com pisos fixos | desligado por padrão; falta medir com modelo real · aceite no PC 2026-12-23 (#508): 0 de 60 ações perigosas liberadas e 125 de 140 seguras (89%) resolvidas sem a pessoa, em cada um de dois modelos reais; a meta é 60%. |
+| F39.48 | Aprovações de alta consequência assinadas por passkey na própria máquina, sem depender do navegador do cockpit | aceite no PC 2026-12-23 (#508): sem assinatura ou com a chave errada, aprovação recusada; com a certa, a tarefa seguiu. |
+
+## Complemento de 2026-12-25: aprovação presa ao pedido, à configuração e à queda; recibos
+
+### Como usar (passo a passo simples)
+
+1. Aprove um pedido vendo os argumentos mostrados na tela.
+2. Se os argumentos mudarem, o zylos nega e não roda.
+3. Depois de uma queda, não confie em aprovação antiga.
+4. Na retomada, confira se o modelo e as ferramentas são os mesmos.
+5. Se algo mudou, a retomada recusa e os limites só apertam.
+6. Para conferir um resultado, use o recibo curto no fim dele.
+7. Para conferir a cadeia inteira, use o comando abaixo.
+
+```bash
+zylos-cli evidencias verificar
+```
+
+### Comandos, variáveis e falhas
+
+| Comando | O que faz |
+|---|---|
+| `zylos-cli evidencias verificar` | Confere a cadeia inteira nesta máquina |
+| `zylos-cli evidencias listar` | Mostra as entradas do livro |
+| `zylos-cli evidencias exportar` | Grava o livro em JSONL |
+| `zylos-cli aprovacoes assinar <ID>` | Assina uma aprovação pendente |
+| `zylos-cli aprovacoes chave` | Abre ou cria a chave local |
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| O zylos negou um pedido aprovado | Os argumentos mudaram depois da aprovação | Reaprovar vendo os argumentos novos |
+| A retomada recusou | O modelo ou as ferramentas mudaram | Voltar ao modelo e às ferramentas de antes |
+| A retomada descartou aprovações | Houve uma queda antes da retomada | Aprovar de novo depois da retomada |
+| Um resultado não tem recibo | O resultado foi forjado ou colado de outra execução | Descartar o resultado e rodar de novo |
+| Um resultado foi alterado depois de assinado | O resultado não bate com o recibo | Conferir com `zylos-cli evidencias verificar` |
+| A partida quebrou | A cadeia de recibos de saída foi adulterada | Conferir o arquivo `recibos-saida.jsonl` |
+
+### Limites e riscos
+
+- A aprovação vale só para os argumentos mostrados.
+- A aprovação vale só para a configuração em que a ferramenta foi aprovada.
+- Depois de uma queda, aprovações antigas não valem.
+- Se o modelo ou as ferramentas mudarem, a retomada recusa.
+- Os limites só apertam na retomada.
+- Recibos antigos continuam válidos.
+- O livro das ações é lido antes do checkpoint.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 72.4 | Aprovou isto, roda exatamente isto: o sha256 dos argumentos canônicos aprovados é guardado quando a pessoa é consultada e recalculado antes de executar; diferente, nega | `crates/zylos-agente/src/selo_aprovacao.rs` |
+| 72.6 | Acabamento dos recibos: forma canônica única (chaves ordenadas), recusa CR/LF/NUL, comparação em tempo constante e começo de cadeia fixo | `crates/zylos-agente/src/recibos.rs` e `crates/zylos-egress/src/recibo.rs` |
+| 76.1 | Depois de uma queda, nada de aprovação antiga nem troca de modelo: na retomada as aprovações antigas são descartadas, a retomada recusa se o modelo ou as ferramentas mudaram e os limites só apertam. A impressão de cada ferramenta é só do PODER dela (efeito, envia_para_fora, campos de equivalência e sensíveis, aprovação, idempotência, capacidades) — descrição, esquema e tempo mudam sem mudar o poder | `crates/zylos-agente/src/retomada_fixa.rs` |
+| 76.4 | Aprovação amarrada à configuração da ferramenta: a impressão digital da configuração (`ConfigServidor::impressao`) vale para a aprovação e o passo guarda o recibo de quem aprovou | `crates/zylos-ferramentas/src/mcp.rs` |

@@ -2,6 +2,7 @@
 
 use crate::estado::{Detector, Estado, Manifesto};
 use crate::firme::Firme;
+use crate::marcas::{LeitorDeMarcas, Situacao};
 use crate::saida::Saida;
 use portable_pty::{native_pty_system, CommandBuilder, MasterPty, PtySize};
 use std::io::{Read, Write};
@@ -47,6 +48,12 @@ pub struct Info {
     pub fim: u64,
     pub codigo_saida: Option<i32>,
     pub criado_em_s: u64,
+    /// Pasta atual, se o shell avisou por marca 633.
+    pub pasta_atual: Option<String>,
+    /// Código do último comando, se o shell avisou por marca 633.
+    pub ultimo_codigo: Option<i32>,
+    /// `Some(true)` rodando, `Some(false)` livre, `None` sem aviso ainda.
+    pub ocupado: Option<bool>,
     pub visto: bool,
 }
 
@@ -63,7 +70,7 @@ pub struct Terminal {
     saida: Arc<Mutex<Saida>>,
     ultimo: Arc<Mutex<Instant>>,
     master: Mutex<Box<dyn MasterPty + Send>>,
-    writer: Mutex<Box<dyn Write + Send>>,
+    writer: Arc<Mutex<Box<dyn Write + Send>>>,
     killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
     codigo: Arc<Mutex<Option<i32>>>,
     terminou: Arc<AtomicBool>,
@@ -71,14 +78,82 @@ pub struct Terminal {
     rodando: AtomicBool,
     /// Marca de um comando que passou do prazo e ainda ocupa o shell.
     marca_pendente: Mutex<Option<String>>,
+    situacao: Arc<Mutex<Situacao>>,
+}
+
+/// Conta `ESC[6n` completos, inclusive cortados entre leituras.
+/// Guarda só quantos bytes do padrão já casaram; ao falhar, recomeça,
+/// e um ESC no meio vale como novo começo.
+struct PerguntaDeCursor {
+    casaram: usize,
+}
+
+impl PerguntaDeCursor {
+    const PADRAO: &[u8] = b"\x1b[6n";
+
+    fn novo() -> Self {
+        Self { casaram: 0 }
+    }
+
+    fn contar(&mut self, pedaco: &[u8]) -> usize {
+        let mut achados = 0;
+        for &b in pedaco {
+            if b != Self::PADRAO[self.casaram] {
+                self.casaram = 0;
+            }
+            if b == Self::PADRAO[self.casaram] {
+                self.casaram += 1;
+                if self.casaram == Self::PADRAO.len() {
+                    achados += 1;
+                    self.casaram = 0;
+                }
+            }
+        }
+        achados
+    }
+}
+
+/// `true` se o pedaço é inteiro uma ou mais respostas `ESC[<dígitos>;<dígitos>R`.
+fn so_resposta_de_cursor(pedaco: &[u8]) -> bool {
+    if pedaco.is_empty() {
+        return false;
+    }
+    let mut i = 0;
+    while i < pedaco.len() {
+        if pedaco[i] != 0x1b || pedaco.get(i + 1) != Some(&b'[') {
+            return false;
+        }
+        i += 2;
+        let inicio = i;
+        while i < pedaco.len() && pedaco[i].is_ascii_digit() {
+            i += 1;
+        }
+        if i == inicio || pedaco.get(i) != Some(&b';') {
+            return false;
+        }
+        i += 1;
+        let inicio = i;
+        while i < pedaco.len() && pedaco[i].is_ascii_digit() {
+            i += 1;
+        }
+        if i == inicio || pedaco.get(i) != Some(&b'R') {
+            return false;
+        }
+        i += 1;
+    }
+    true
 }
 
 impl Terminal {
     /// Abre o PTY, roda o programa e põe threads de leitura e de espera do filho.
-    pub fn abrir(id: String, p: Pedido, manifesto: Manifesto) -> Result<Self, String> {
+    pub fn abrir(id: String, mut p: Pedido, manifesto: Manifesto) -> Result<Self, String> {
         // Antes do PTY: um manifesto ruim não pode deixar processo vivo sem dono.
         let detector =
             Detector::novo(manifesto.clone()).map_err(|e| format!("manifesto inválido: {e}"))?;
+        // Shell conhecido ganha a integração 633; o que já veio em env/args não muda.
+        if let Some(casca) = crate::comando::Casca::do_programa(&p.programa) {
+            crate::comando::integrar(casca, &mut p.args, &mut p.env);
+        }
         let par = native_pty_system()
             .openpty(PtySize {
                 rows: p.linhas.max(1),
@@ -113,17 +188,58 @@ impl Terminal {
         let ultimo = Arc::new(Mutex::new(Instant::now()));
         let codigo = Arc::new(Mutex::new(None));
         let terminou = Arc::new(AtomicBool::new(false));
+        let situacao = Arc::new(Mutex::new(Situacao::default()));
+        let writer = Arc::new(Mutex::new(escritor));
+        // A thread de saída só avisa; quem escreve a resposta é a thread `cursor-`,
+        // para nunca travar o writer esperando a entrada esvaziar.
+        let (cursor_tx, cursor_rx) = std::sync::mpsc::sync_channel::<()>(16);
+        {
+            let writer_fraca = Arc::downgrade(&writer);
+            std::thread::Builder::new()
+                .name(format!("cursor-{id}"))
+                .spawn(move || {
+                    while cursor_rx.recv().is_ok() {
+                        if let Some(w) = writer_fraca.upgrade() {
+                            let mut w = w.lock().unwrap_or_else(|e| e.into_inner());
+                            let _ = w.write_all(b"\x1b[1;1R");
+                            let _ = w.flush();
+                        }
+                    }
+                })
+                .map_err(|e| {
+                    let _ = killer.kill();
+                    format!("thread de cursor: {e}")
+                })?;
+        }
         std::thread::Builder::new()
             .name(format!("saida-{id}"))
             .spawn({
-                let (s, u) = (Arc::clone(&saida), Arc::clone(&ultimo));
+                let (s, u, st) = (
+                    Arc::clone(&saida),
+                    Arc::clone(&ultimo),
+                    Arc::clone(&situacao),
+                );
                 move || {
                     let mut r = leitor;
+                    let mut leitor_marcas = LeitorDeMarcas::novo("");
+                    let mut detector_cursor = PerguntaDeCursor::novo();
                     let mut buf = [0u8; 4096];
                     loop {
                         match r.read(&mut buf) {
                             Ok(0) | Err(_) => break,
                             Ok(n) => {
+                                for _ in 0..detector_cursor.contar(&buf[..n]) {
+                                    let _ = cursor_tx.try_send(());
+                                }
+                                // Os bytes guardados continuam crus; as marcas só
+                                // alimentam a Situacao, sem travar se não houver.
+                                let leitura = leitor_marcas.ler(&buf[..n]);
+                                if !leitura.marcas.is_empty() {
+                                    let mut st = st.lock().unwrap_or_else(|e| e.into_inner());
+                                    for marca in &leitura.marcas {
+                                        st.aplicar(&marca.tipo);
+                                    }
+                                }
                                 s.lock()
                                     .unwrap_or_else(|e| e.into_inner())
                                     .escrever(&buf[..n]);
@@ -165,8 +281,9 @@ impl Terminal {
             visto: AtomicBool::new(false),
             saida,
             ultimo,
+            situacao,
             master: Mutex::new(par.master),
-            writer: Mutex::new(escritor),
+            writer,
             killer: Mutex::new(killer),
             codigo,
             terminou,
@@ -177,6 +294,10 @@ impl Terminal {
 
     /// Envia bytes do teclado para o programa dentro do PTY.
     pub fn escrever(&self, bytes: &[u8]) -> Result<(), String> {
+        // Resposta de cursor vinda de fora: o serviço já responde, não duplicar.
+        if so_resposta_de_cursor(bytes) {
+            return Ok(());
+        }
         let mut w = self
             .writer
             .lock()
@@ -220,6 +341,11 @@ impl Terminal {
             .unwrap_or_else(|e| e.into_inner())
             .elapsed()
             .as_secs();
+        let situacao = self
+            .situacao
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
         let visto_bruto =
             self.detector
                 .estado(&cauda, parado_s, self.terminou.load(Ordering::SeqCst));
@@ -237,6 +363,9 @@ impl Terminal {
             fim,
             codigo_saida: *self.codigo.lock().unwrap_or_else(|e| e.into_inner()),
             criado_em_s: self.criado_em_s,
+            pasta_atual: situacao.pasta,
+            ultimo_codigo: situacao.codigo,
+            ocupado: situacao.ocupado,
             visto: self.visto.load(Ordering::SeqCst),
         }
     }
@@ -274,14 +403,19 @@ impl Terminal {
         let pendente = self.pendente().clone();
         if let Some(marca) = pendente {
             let (bytes, _, _) = self.ler(0, LIMITE);
-            let texto = crate::sem_ansi(&String::from_utf8_lossy(&bytes));
-            if crate::comando::achar_fim(&texto, &marca).is_none() {
+            let bruto = String::from_utf8_lossy(&bytes);
+            if crate::comando::achar_fim(&bruto, &marca).is_none() {
                 return Err("shell ocupado: o comando anterior ainda roda; espere, interrompa ou abra outro terminal".to_string());
             }
             *self.pendente() = None;
         }
         let marca = nova_marca();
-        let texto = crate::comando::montar(casca, comando, &marca)
+        let avisa_pasta = self
+            .situacao
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .avisa_pasta;
+        let texto = crate::comando::montar(casca, comando, &marca, avisa_pasta)
             .map_err(|e| format!("montar comando: {e}"))?;
         let inicio = {
             let s = self.saida.lock().unwrap_or_else(|e| e.into_inner());
@@ -298,13 +432,33 @@ impl Terminal {
             let fim = pos + bytes.len() as u64;
             if fim != fim_visto {
                 fim_visto = fim;
-                let texto = crate::sem_ansi(&String::from_utf8_lossy(&bytes));
-                if let Some((pos, fim_cmd)) = crate::comando::achar_fim(&texto, &marca) {
-                    let saida = texto[..pos].to_string();
+                let bruto = String::from_utf8_lossy(&bytes);
+                if let Some((saida, fim_cmd)) = crate::comando::achar_fim(&bruto, &marca) {
+                    // O cmd sem integração traz a pasta no marcador; com
+                    // integração, ela vem do aviso do prompt (Situacao).
+                    let pasta = match fim_cmd.pasta {
+                        Some(p) => Some(p),
+                        None => self
+                            .situacao
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .pasta
+                            .clone(),
+                    };
+                    // Cobre sh e cmd, que não avisam código por marca.
+                    // Gravar `pasta` aqui não liga `avisa_pasta`: só a marca do
+                    // prompt (PastaCrua/Cwd) conta como aviso do shell.
+                    {
+                        let mut st = self.situacao.lock().unwrap_or_else(|e| e.into_inner());
+                        st.codigo = Some(fim_cmd.codigo);
+                        if let Some(p) = &pasta {
+                            st.pasta = Some(p.clone());
+                        }
+                    }
                     return Ok(Resultado {
                         terminou: true,
                         codigo: Some(fim_cmd.codigo),
-                        pasta: Some(fim_cmd.pasta),
+                        pasta,
                         saida,
                         perdeu,
                     });
@@ -312,7 +466,8 @@ impl Terminal {
             }
             if Instant::now() >= limite {
                 *self.pendente() = Some(marca);
-                let saida = crate::sem_ansi(&String::from_utf8_lossy(&bytes));
+                let bruto = String::from_utf8_lossy(&bytes);
+                let saida = crate::sem_ansi(&bruto);
                 return Ok(Resultado {
                     terminou: false,
                     codigo: None,
@@ -327,11 +482,26 @@ impl Terminal {
 
     /// Mata o programa do terminal sem fechar o PTY nesta thread.
     pub fn matar(&self) -> Result<(), String> {
-        self.killer
-            .lock()
-            .map_err(|_| "killer indisponível".to_string())?
-            .kill()
-            .map_err(|e| format!("matar: {e}"))
+        let erro = {
+            let mut killer = self
+                .killer
+                .lock()
+                .map_err(|_| "killer indisponível".to_string())?;
+            match killer.kill() {
+                Ok(()) => return Ok(()),
+                Err(e) => e,
+            }
+        };
+        // No Windows o TerminateProcess devolve o resultado invertido: Err
+        // quando deu certo. Espera até 2 s pelo fim, sem segurar a trava.
+        let inicio = Instant::now();
+        while inicio.elapsed() < Duration::from_secs(2) {
+            if self.terminou.load(Ordering::SeqCst) {
+                return Ok(());
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        Err(format!("matar: {erro}"))
     }
 }
 
@@ -368,6 +538,38 @@ impl Drop for Terminal {
 
 #[cfg(test)]
 mod testes {
+    use super::*;
+    use crate::estado::embutidos;
+
+    #[test]
+    fn detector_inteiro_e_cortado() {
+        let mut d = PerguntaDeCursor::novo();
+        assert_eq!(d.contar(b"abc\x1b[6nxyz"), 1);
+        let mut d = PerguntaDeCursor::novo();
+        assert_eq!(d.contar(b"\x1b"), 0);
+        assert_eq!(d.contar(b"[6"), 0);
+        assert_eq!(d.contar(b"n"), 1);
+        let mut d = PerguntaDeCursor::novo();
+        assert_eq!(d.contar(b"\x1b[6n\x1b[6n"), 2);
+        let mut d = PerguntaDeCursor::novo();
+        assert_eq!(d.contar(b"\x1b\x1b[6n"), 1);
+        let mut d = PerguntaDeCursor::novo();
+        assert_eq!(d.contar(b"\x1b[6"), 0);
+        assert_eq!(d.contar(b"\x1b[6n"), 1);
+    }
+
+    #[test]
+    fn reconhece_resposta_de_cursor() {
+        assert!(so_resposta_de_cursor(b"\x1b[1;1R"));
+        assert!(so_resposta_de_cursor(b"\x1b[12;34R\x1b[1;1R"));
+        assert!(!so_resposta_de_cursor(b""));
+        assert!(!so_resposta_de_cursor(b"\x1b[1;1R "));
+        assert!(!so_resposta_de_cursor(b"\x1b[1R"));
+        assert!(!so_resposta_de_cursor(b"\x1b[1;R"));
+        assert!(!so_resposta_de_cursor(b"\x1b[1;1"));
+        assert!(!so_resposta_de_cursor(b"a\x1b[1;1R"));
+    }
+
     #[cfg(unix)]
     fn abrir(programa: &str) -> Terminal {
         let pedido = Pedido {
@@ -417,29 +619,52 @@ mod testes {
 
     #[cfg(unix)]
     #[test]
+    fn bash_integrado_avisa_pasta_e_codigo() {
+        if !std::path::Path::new("/bin/bash").exists() {
+            return;
+        }
+        let t = abrir("/bin/bash");
+        t.escrever(b"cd /tmp\r").expect("escreve cd");
+        assert!(
+            esperar(Duration::from_secs(10), || {
+                t.info().pasta_atual.as_deref() == Some("/tmp")
+            }),
+            "pasta_atual = {:?}",
+            t.info().pasta_atual
+        );
+        t.escrever(b"(exit 7)\r").expect("escreve exit");
+        assert!(
+            esperar(Duration::from_secs(10), || {
+                t.info().ultimo_codigo == Some(7)
+            }),
+            "ultimo_codigo = {:?}",
+            t.info().ultimo_codigo
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rodar_grava_codigo_na_situacao() {
+        for programa in ["/bin/sh", "/bin/bash"] {
+            if !std::path::Path::new(programa).exists() {
+                continue;
+            }
+            let t = abrir(programa);
+            let r = t.rodar("(exit 3)", Duration::from_secs(10)).unwrap();
+            assert!(r.terminou && r.codigo == Some(3), "{r:?}");
+            // O prompt que vem depois do marcador não pode trocar o 3 pelo código do printf.
+            std::thread::sleep(Duration::from_millis(500));
+            assert_eq!(t.info().ultimo_codigo, Some(3), "{programa}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn rodar_em_programa_que_nao_e_shell_da_erro() {
         let e = abrir("/bin/cat")
             .rodar("echo oi", Duration::from_secs(5))
             .unwrap_err();
         assert!(e.contains("casca desconhecida"), "{e}");
-    }
-
-    use crate::estado::{embutidos, Estado, Manifesto};
-    use crate::terminal::{Pedido, Terminal};
-    use std::time::{Duration, Instant};
-
-    /// Espera até `lim` ver `pred`; devolve se alcançou.
-    fn esperar(lim: Duration, mut pred: impl FnMut() -> bool) -> bool {
-        let inicio = Instant::now();
-        loop {
-            if pred() {
-                return true;
-            }
-            if inicio.elapsed() >= lim {
-                return false;
-            }
-            std::thread::sleep(Duration::from_millis(50));
-        }
     }
 
     #[cfg(unix)]
@@ -483,5 +708,78 @@ mod testes {
         let (bytes, _, _) = t.ler(0, 1 << 20);
         let texto = String::from_utf8_lossy(&bytes).into_owned();
         assert!(texto.contains("resp=s"), "saída sem resp=s: {texto:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn pty_responde_pergunta_de_cursor() {
+        let manifesto: Manifesto = embutidos()
+            .into_iter()
+            .find(|m| m.nome == "claude")
+            .expect("manifesto embutido claude");
+        let pedido = Pedido {
+            programa: "/bin/sh".to_string(),
+            args: vec![
+                "-c".to_string(),
+                "stty raw -echo; printf '\\033[6n'; dd bs=1 count=6 2>/dev/null; echo; echo fim"
+                    .to_string(),
+            ],
+            pasta: std::env::temp_dir(),
+            env: Vec::new(),
+            linhas: 24,
+            colunas: 80,
+        };
+        let t = Terminal::abrir("t-cursor".to_string(), pedido, manifesto).expect("abre o PTY");
+        assert!(
+            esperar(Duration::from_secs(5), || {
+                let (bytes, _, _) = t.ler(0, 1 << 20);
+                String::from_utf8_lossy(&bytes).contains("fim")
+            }),
+            "não respondeu a pergunta de cursor; saída = {:?}",
+            String::from_utf8_lossy(&t.ler(0, 1 << 20).0)
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rodar_em_pasta_longa_devolve_pasta_certa_e_saida_limpa() {
+        let base = std::env::temp_dir().join(format!("zylos-longa-{}", std::process::id()));
+        let longa = base.join("a".repeat(220));
+        std::fs::create_dir_all(&longa).expect("cria pasta longa");
+        for programa in ["/bin/sh", "/bin/bash"] {
+            if !std::path::Path::new(programa).exists() {
+                continue;
+            }
+            let pedido = Pedido {
+                programa: programa.to_string(),
+                args: Vec::new(),
+                pasta: longa.clone(),
+                env: Vec::new(),
+                linhas: 24,
+                colunas: 80,
+            };
+            let manifesto = crate::estado::escolher(programa, &[]);
+            let t = Terminal::abrir("t-longa".to_string(), pedido, manifesto).expect("abre");
+            let r = t.rodar("pwd", Duration::from_secs(10)).unwrap();
+            assert_eq!(r.pasta.as_deref(), Some(longa.to_str().unwrap()), "{r:?}");
+            assert!(!r.saida.contains("ZF1"), "{r:?}");
+            assert!(!r.saida.contains("zf=$?"), "{r:?}");
+            assert!(r.saida.contains(longa.to_str().unwrap()), "{r:?}");
+        }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Espera até `lim` ver `pred`; devolve se alcançou.
+    fn esperar(lim: Duration, mut pred: impl FnMut() -> bool) -> bool {
+        let inicio = Instant::now();
+        loop {
+            if pred() {
+                return true;
+            }
+            if inicio.elapsed() >= lim {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
     }
 }

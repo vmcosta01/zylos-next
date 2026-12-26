@@ -13,6 +13,7 @@ pub mod a2a;
 pub mod acordar;
 pub mod agentes_externos;
 pub mod ambiente;
+pub mod argumentos;
 pub mod armazem;
 pub mod arquivos;
 pub mod auditoria_externa;
@@ -32,6 +33,7 @@ pub mod em_voo;
 pub mod embutidas;
 mod fora_do_laco;
 pub mod fundo;
+pub mod furtivo;
 pub mod gh;
 pub mod grafo;
 pub mod http;
@@ -40,6 +42,8 @@ pub mod lsp;
 pub mod orcamento_imagem;
 pub mod orquestradores;
 pub mod pastas_protegidas;
+#[cfg(feature = "codigo")]
+pub mod plugins_instalados;
 #[cfg(feature = "codigo")]
 pub mod plugins_wasm;
 pub mod procedencia;
@@ -50,11 +54,13 @@ pub use embutidas::{
     CONTROLE, DELEGAR, LOGIN, PEDIDOS, PERGUNTA, PLANO_APRESENTAR, PLANO_ATUALIZAR, PLANO_ESCREVER,
     SEGREDO,
 };
+pub mod documento_web;
 #[cfg(feature = "memoria")]
 pub mod documentos;
 pub mod interface;
 pub mod mcp;
 pub mod mcp_lancamento;
+pub mod mcp_laudo;
 pub mod mcp_oauth;
 pub mod mcp_projeto;
 pub mod mcp_skills;
@@ -81,13 +87,18 @@ pub mod programa;
 pub mod programa_api;
 pub mod programador;
 pub mod recorte_leitura;
+pub mod renderizar;
 pub mod repositorio;
 pub mod roteiro;
+#[cfg(feature = "codigo")]
+pub mod servico;
 pub mod skills;
 pub mod skills_importar;
 pub mod skills_lock;
 pub mod skills_varredura;
 pub mod trailer;
+#[cfg(feature = "navegador")]
+pub mod trava_navegador;
 pub mod web;
 
 use std::collections::BTreeMap;
@@ -241,6 +252,57 @@ pub struct Perfil {
     /// recebe a chamada ou o poder dela muda. `None` fora de servidor MCP.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub impressao_config: Option<String>,
+    /// O que só a pessoa pode declarar antes de a chamada rodar (ver [`DeclaracaoPessoa`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub declaracao: Option<DeclaracaoPessoa>,
+    /// `dados.evidencia` do resultado vai inteiro para o livro de evidências, junto dos
+    /// hashes da chamada. Só para ferramenta do zylos: o texto fica guardado para sempre.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub evidencia: bool,
+}
+
+/// Uma pergunta que o laço do agente faz à pessoa depois da aprovação e antes de rodar a
+/// chamada. O modelo não responde por ela: a resposta não é argumento, chega à ferramenta em
+/// [`Contexto::declaracao`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeclaracaoPessoa {
+    /// `{campo}` vira o valor desse argumento da chamada.
+    pub pergunta: String,
+    /// (valor entregue à ferramenta, texto do botão).
+    pub opcoes: Vec<(String, String)>,
+    /// O botão de quem não declara; a chamada não roda.
+    pub recusa: String,
+}
+
+impl DeclaracaoPessoa {
+    pub fn pergunta_de(&self, argumentos: &Value) -> String {
+        let mut t = self.pergunta.clone();
+        for (k, v) in argumentos.as_object().into_iter().flatten() {
+            if let Some(v) = v.as_str() {
+                t = t.replace(&format!("{{{k}}}"), v);
+            }
+        }
+        t
+    }
+
+    pub fn rotulos(&self) -> Vec<String> {
+        let mut r: Vec<String> = self.opcoes.iter().map(|(_, r)| r.clone()).collect();
+        r.push(self.recusa.clone());
+        r
+    }
+
+    /// O valor da opção escolhida, pelo texto do botão ou pelo número dela. Qualquer outra
+    /// resposta não declara nada.
+    pub fn valor(&self, resposta: &str) -> Option<&str> {
+        let r = resposta.trim();
+        self.opcoes
+            .iter()
+            .enumerate()
+            .find(|(i, (_, rotulo))| {
+                rotulo.to_lowercase() == r.to_lowercase() || (i + 1).to_string() == r
+            })
+            .map(|(_, (valor, _))| valor.as_str())
+    }
 }
 
 fn capacidades_vazias(c: &Capacidades) -> bool {
@@ -294,6 +356,8 @@ impl Perfil {
             custo_por_chamada_usd: None,
             idempotente: false,
             aprovacao_obrigatoria: false,
+            declaracao: None,
+            evidencia: false,
             capacidades: Capacidades::default(),
             impressao_config: None,
         }
@@ -355,6 +419,17 @@ impl Perfil {
     }
 
     /// Marca a aprovação como obrigatória: `[aprovacao] nunca` do bot é ignorado.
+    pub fn com_declaracao(mut self, d: DeclaracaoPessoa) -> Self {
+        self.declaracao = Some(d);
+        self
+    }
+
+    /// Ver [`Perfil::evidencia`].
+    pub fn com_evidencia(mut self) -> Self {
+        self.evidencia = true;
+        self
+    }
+
     pub fn com_aprovacao_obrigatoria(mut self, obriga: bool) -> Self {
         self.aprovacao_obrigatoria = obriga;
         self
@@ -466,6 +541,9 @@ pub struct Contexto {
     /// Armazém virtual de arquivos. Quando presente, as ferramentas `arquivos.*` usam
     /// esta camada em vez de tocar o disco direto. `None` = disco direto (padrão).
     pub armazem: Option<std::sync::Arc<dyn armazem::Armazem>>,
+    /// O que a pessoa declarou para esta chamada ([`Perfil::declaracao`]). Só o laço do
+    /// agente preenche; `None` = ninguém declarou.
+    pub declaracao: Option<String>,
 }
 
 /// Canal de progresso de uma chamada (texto curto por aviso).
@@ -621,7 +699,7 @@ pub enum ErroFerramenta {
     ArgumentosInvalidos(String),
     #[error("negada: {0}")]
     Negada(String),
-    #[error("tempo esgotado depois de {0:.1} s")]
+    #[error("tempo esgotado depois de {0:.1} s, o limite desta ferramenta; divida o trabalho em partes menores")]
     TempoEsgotado(f64),
     #[error("cancelada")]
     Cancelada,
@@ -800,6 +878,11 @@ impl Registro {
         for f in plugins_wasm::ferramentas() {
             r.registrar_arc(f).expect("plugins wasm são válidos");
         }
+        #[cfg(feature = "codigo")]
+        r.registrar(plugins_instalados::PluginsInstalados::novo(
+            skills::raizes_do_ambiente(ambiente),
+        ))
+        .expect("skills.plugin é válida");
         #[cfg(feature = "navegador")]
         for f in navegador::ferramentas(navegador::Sessoes::do_ambiente(ambiente)) {
             r.registrar_arc(f).expect("navegador é válida");
@@ -911,6 +994,14 @@ impl Registro {
         self.entradas.get(nome).map(|e| e.ferramenta.perfil())
     }
 
+    /// Traduz os nomes dos argumentos de quem recebe a chamada do modelo,
+    /// antes da checagem de risco e da aprovação. `chamar` não traduz.
+    pub fn traduzir_argumentos(&self, nome: &str, argumentos: &mut Value) {
+        if let Some(e) = self.entradas.get(nome) {
+            argumentos::traduzir(&e.ferramenta.perfil().esquema, argumentos);
+        }
+    }
+
     /// Veja [`Ferramenta::aprovacao_pelo_alvo`].
     pub async fn aprovacao_pelo_alvo(
         &self,
@@ -965,7 +1056,12 @@ impl Registro {
             .entradas
             .get(nome)
             .ok_or_else(|| ErroFerramenta::Desconhecida(nome.to_string()))?;
-        validar_chamada(nome, &e.validador, argumentos)
+        validar_chamada(
+            nome,
+            &e.validador,
+            &e.ferramenta.perfil().esquema,
+            argumentos,
+        )
     }
 
     /// Valida, executa com tempo-limite e respeita o cancelamento.
@@ -980,7 +1076,12 @@ impl Registro {
             .get(nome)
             .ok_or_else(|| ErroFerramenta::Desconhecida(nome.to_string()))?;
         booleanos_em_texto(&e.ferramenta.perfil().esquema, &mut argumentos);
-        validar_chamada(nome, &e.validador, &argumentos)?;
+        validar_chamada(
+            nome,
+            &e.validador,
+            &e.ferramenta.perfil().esquema,
+            &argumentos,
+        )?;
         if ctx.cancelar.is_cancelled() {
             return Err(ErroFerramenta::Cancelada);
         }
@@ -1107,27 +1208,26 @@ fn booleanos_em_texto(esquema: &Value, argumentos: &mut Value) {
 }
 
 /// Num servidor MCP, um arquivo por referência (F47.6) chega como texto: o esquema confere isso.
-fn validar_chamada(nome: &str, v: &JSONSchema, argumentos: &Value) -> Result<(), ErroFerramenta> {
+fn validar_chamada(
+    nome: &str,
+    v: &JSONSchema,
+    esquema: &Value,
+    argumentos: &Value,
+) -> Result<(), ErroFerramenta> {
     if nome.starts_with("mcp.") && mcp_skills::tem_referencia(argumentos) {
-        return validar_com(v, &mcp_skills::como_texto(argumentos));
+        return validar_com(v, esquema, &mcp_skills::como_texto(argumentos));
     }
-    validar_com(v, argumentos)
+    validar_com(v, esquema, argumentos)
 }
 
-fn validar_com(v: &JSONSchema, argumentos: &Value) -> Result<(), ErroFerramenta> {
+fn validar_com(v: &JSONSchema, esquema: &Value, argumentos: &Value) -> Result<(), ErroFerramenta> {
+    if let Some(mensagem) = argumentos::conflito(esquema, argumentos) {
+        return Err(ErroFerramenta::ArgumentosInvalidos(mensagem));
+    }
     if let Err(erros) = v.validate(argumentos) {
-        let msgs: Vec<String> = erros
-            .take(5)
-            .map(|e| {
-                let caminho = e.instance_path.to_string();
-                if caminho.is_empty() {
-                    e.to_string()
-                } else {
-                    format!("{caminho}: {e}")
-                }
-            })
-            .collect();
-        return Err(ErroFerramenta::ArgumentosInvalidos(msgs.join("; ")));
+        return Err(ErroFerramenta::ArgumentosInvalidos(argumentos::explicar(
+            esquema, erros,
+        )));
     }
     Ok(())
 }

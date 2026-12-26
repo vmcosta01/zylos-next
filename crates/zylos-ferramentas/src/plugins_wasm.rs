@@ -75,8 +75,21 @@ pub(crate) async fn chamar(
     entrada: Value,
     cancelar: &CancellationToken,
 ) -> Result<Value, ErroFerramenta> {
-    let plugin = pacote.plugin()?;
-    let texto = serde_json::to_string(&entrada)
+    rodar(pacote.nome, pacote.plugin()?, &entrada, cancelar)
+        .await?
+        .get("resultado")
+        .cloned()
+        .ok_or_else(|| ErroFerramenta::falhou("resposta do plugin sem resultado"))
+}
+
+/// Roda um plugin com a entrada dada e devolve o JSON que ele respondeu.
+pub(crate) async fn rodar(
+    nome: &str,
+    plugin: Arc<PluginSkill>,
+    entrada: &Value,
+    cancelar: &CancellationToken,
+) -> Result<Value, ErroFerramenta> {
+    let texto = serde_json::to_string(entrada)
         .map_err(|e| ErroFerramenta::falhou(format!("entrada não serializável: {e}")))?;
 
     let tarefa = spawn_blocking(move || plugin.chamar(&texto, Box::new(HostFechado)));
@@ -87,17 +100,11 @@ pub(crate) async fn chamar(
     };
 
     match resultado {
-        Err(e) => Err(ErroFerramenta::falhou(format!("{}: {e}", pacote.nome))),
+        Err(e) => Err(ErroFerramenta::falhou(format!("{nome}: {e}"))),
         Ok(Err((tipo, msg))) => Err(ErroFerramenta::falhou(format!("{tipo}: {msg}"))),
-        Ok(Ok(json)) => {
-            let valor: Value = serde_json::from_str(&json).map_err(|e| {
-                ErroFerramenta::falhou(format!("resposta do plugin não é JSON válido: {e}"))
-            })?;
-            valor
-                .get("resultado")
-                .cloned()
-                .ok_or_else(|| ErroFerramenta::falhou("resposta do plugin sem resultado"))
-        }
+        Ok(Ok(json)) => serde_json::from_str(&json).map_err(|e| {
+            ErroFerramenta::falhou(format!("resposta do plugin não é JSON válido: {e}"))
+        }),
     }
 }
 
@@ -205,6 +212,16 @@ const LIMITE_ARQUIVO_PASTA: u64 = 2 * 1024 * 1024; // 2 MiB por arquivo
 const LIMITE_TOTAL_PASTA: u64 = 20 * 1024 * 1024; // 20 MiB no total
 const LIMITE_QTD_ARQUIVOS: usize = 2000;
 
+/// O que cada função pede, uma por linha (`nome(campo:tipo, opcional?:tipo)`), tirado das
+/// gravações do código original. Função fora da lista só usa `caminho` ou `pasta`.
+const ENTRADAS: &str = include_str!("plugins_wasm_entradas.txt");
+
+fn entrada_de(funcao: &str) -> Option<&'static str> {
+    ENTRADAS
+        .lines()
+        .find(|l| l.strip_prefix(funcao).is_some_and(|r| r.starts_with('(')))
+}
+
 pub(crate) struct FerramentaPlugin {
     perfil: Perfil,
     funcoes: Vec<(&'static str, &'static Pacote)>,
@@ -239,6 +256,14 @@ impl FerramentaPlugin {
             "required": ["funcao"],
             "additionalProperties": true,
         });
+        let entradas: Vec<&str> = nomes.iter().filter_map(|n| entrada_de(n)).collect();
+        let mut descricao = descricao.to_string();
+        if !entradas.is_empty() {
+            descricao.push_str(&format!(
+                " Além de `funcao`, passe os dados que ela pede (`?` = opcional): {}.",
+                entradas.join("; ")
+            ));
+        }
         let mut perfil = Perfil::novo(nome, descricao, esquema, Efeito::Leitura);
         perfil.tempo_limite = Duration::from_secs(120);
         Self {

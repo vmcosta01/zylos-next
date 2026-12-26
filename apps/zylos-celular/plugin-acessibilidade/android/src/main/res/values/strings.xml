@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="zylos_servico_nome">Controle pelos bots do zylos</string>
+    <string name="zylos_servico_descricao">Deixa os bots que você permitiu no PC lerem a tela e tocarem nela. O zylos não toca nos apps proibidos, e o botão Parar fica na notificação e na aba Celular.</string>
+    <string name="zylos_teclado_nome">Teclado do zylos</string>
+    <string name="zylos_teclado_aviso">Teclado do zylos: os bots digitam por aqui.</string>
+    <string name="zylos_teclado_trocar">Trocar teclado</string>
+    <string name="zylos_botao_nome">Falar com o zylos</string>
+    <string name="zylos_canal_controle">Controle pelos bots</string>
+    <string name="zylos_canal_pedidos">Pedidos esperando você</string>
+    <string name="zylos_aviso_publico">Um bot espera uma resposta</string>
+    <string name="zylos_parar">Parar</string>
+</resources>

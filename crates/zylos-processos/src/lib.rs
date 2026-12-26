@@ -4,3 +4,5 @@
 //! precisar do `zylos-sandbox` inteiro.
 
 pub mod arvore;
+pub mod console;
+pub mod saida;

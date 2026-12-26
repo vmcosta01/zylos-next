@@ -63,6 +63,8 @@ use zylos_evolucao::lote_plateau::{EstadoLote, TAU_PADRAO};
 use zylos_evolucao::melhorias;
 use zylos_evolucao::minerador::{self, Mineracao};
 use zylos_evolucao::pesquisador::{Buscador, Pesquisador, ResultadoBusca, Rodada};
+use zylos_evolucao::regras_com_prova::Ocorrencia;
+use zylos_evolucao::regras_vigor;
 use zylos_evolucao::{
     Conversa, ErroEvolucao, LivroEmMemoria, LivroEvolucao, Motor, Nivel, Pastas, RegistroEvolucao,
     ResumoDiario, Revisor, TIPO_EVIDENCIA,
@@ -144,6 +146,86 @@ pub fn trecho_de_memoria(evo: &EvolucaoGateway, tenant: &str) -> Option<String> 
             None
         }
     }
+}
+
+/// 63.12: as regras com prova deste robô para o fim da mensagem de sistema, e as causas
+/// servidas. Só o tenant da instalação: as falhas gravadas são só dele.
+pub fn trecho_de_regras(
+    evo: &EvolucaoGateway,
+    tenant: &str,
+    bot: &str,
+) -> Option<(String, Vec<String>)> {
+    if tenant != zylos_agente::TENANT_LOCAL {
+        return None;
+    }
+    match regras_vigor::para_prompt(evo.evolucao(), tenant, bot, Utc::now()) {
+        Ok(t) => t,
+        Err(e) => {
+            tracing::warn!(erro = %e, "regras com prova ilegíveis");
+            None
+        }
+    }
+}
+
+/// 63.13: a execução recebeu estas regras.
+pub fn anotar_regras_servidas(evo: &EvolucaoGateway, execucao: &str, causas: Vec<String>) {
+    let estado = &evo.evolucao().pastas().estado;
+    if let Err(e) = regras_vigor::anotar_servida(estado, execucao, causas, Utc::now()) {
+        tracing::warn!(erro = %e, execucao, "regra servida não anotada");
+    }
+}
+
+/// 63.12: as falhas com prova de uma execução terminada (só do tenant da instalação).
+/// `pasta` é onde ela trabalhou; a leitura do disco sai da thread do tokio.
+pub async fn licoes_da(
+    e: &zylos_agente::tipos::Execucao,
+    pasta: Option<PathBuf>,
+) -> Vec<Ocorrencia> {
+    if e.tenant != zylos_agente::TENANT_LOCAL {
+        return Vec::new();
+    }
+    let e = e.clone();
+    tokio::task::spawn_blocking(move || zylos_evolucao::licoes::extrair(&e, pasta.as_deref()))
+        .await
+        .unwrap_or_default()
+}
+
+/// Grava as falhas e promove a regra a que se repetiu, sem segurar quem chamou. Com modelo e
+/// orçamento, pergunta antes o porquê (sem porquê, a falha é gravada mas não vira regra).
+pub fn registrar_licoes(
+    evo: Arc<EvolucaoGateway>,
+    cerebro: Option<Arc<dyn zylos_agente::Cerebro>>,
+    precos: Arc<crate::precos::Precos>,
+    mut licoes: Vec<Ocorrencia>,
+    e: &zylos_agente::tipos::Execucao,
+) {
+    if licoes.is_empty() {
+        return;
+    }
+    let Ok(h) = tokio::runtime::Handle::try_current() else {
+        return;
+    };
+    let conversa = conversa_da(e);
+    h.spawn(async move {
+        if let Some(cerebro) = cerebro {
+            let revisor = Revisor {
+                cerebro,
+                tarifa: Arc::new(move |p, m, e, s| precos.custo_usd(p, m, e, s)),
+            };
+            let contexto = conversa
+                .falas
+                .iter()
+                .map(|f| format!("[{}] {}", f.papel, f.texto))
+                .collect::<Vec<_>>()
+                .join("\n");
+            regras_vigor::explicar(&revisor, evo.evolucao(), &mut licoes, &contexto).await;
+        }
+        if let Err(x) =
+            regras_vigor::registrar(evo.evolucao(), &conversa.tenant, licoes, Utc::now()).await
+        {
+            tracing::warn!(erro = %x, execucao = %conversa.execucao_id, "falhas não gravadas");
+        }
+    });
 }
 
 /// Revisa uma execução terminada sem segurar quem chamou.
@@ -1445,6 +1527,49 @@ async fn saude(
     }
 }
 
+/// Põe as fotos do PR `ramo` num ramo só delas, para não engordarem o master, e devolve o nome e
+/// o link de cada uma.
+async fn publicar_fotos(
+    forja: &zylos_prs::forja::Github,
+    git: &zylos_prs::git::GitLocal,
+    ramo: &str,
+    prontas: &[(String, std::path::PathBuf)],
+) -> Result<Vec<(String, String)>, String> {
+    if prontas.is_empty() {
+        return Ok(vec![]);
+    }
+    let pasta = format!("docs/fotos-de-pr/{}", ramo.replace('/', "-"));
+    let mut fotos = vec![];
+    for (nome, arquivo) in prontas {
+        let dados = tokio::fs::read(arquivo)
+            .await
+            .map_err(|e| format!("ler a foto {nome}: {e}"))?;
+        fotos.push((format!("{pasta}/{nome}"), dados));
+    }
+    // O resumo das fotos no nome: foto trocada depois de uma tentativa que falhou vai de novo.
+    use sha2::Digest;
+    let mut resumo = sha2::Sha256::new();
+    for (nome, dados) in &fotos {
+        resumo.update(nome);
+        resumo.update(dados);
+    }
+    let resumo = hex::encode(resumo.finalize());
+    let (git, ramo_fotos) = (git.clone(), format!("{ramo}-fotos-{}", &resumo[..8]));
+    let sha = tokio::task::spawn_blocking(move || {
+        git.publicar_fotos(&ramo_fotos, &fotos, "fotos de antes e depois da tela")
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| format!("publicar as fotos do PR: {e}"))?;
+    Ok(prontas
+        .iter()
+        .map(|(nome, _)| {
+            let link = forja.link_do_arquivo(&sha, &format!("{pasta}/{nome}"));
+            (nome.clone(), link)
+        })
+        .collect())
+}
+
 /// Trilha D (D.7-D.10): põe no backlog os achados confirmados do caçador e abre no máximo um
 /// PR rascunho por chamada, se a fila de PRs estiver configurada e as travas deixarem.
 /// Devolve o número do PR aberto.
@@ -1497,9 +1622,22 @@ pub async fn abrir_melhoria(evo: &Arc<EvolucaoGateway>) -> Result<Option<u64>, S
         Some(i) => format!("{} — {}", m.descricao, i.o_que),
         None => m.descricao.clone(),
     };
-    let corpo = zylos_prs::olhar::gerar(&caminhos)
+    let tela: Vec<String> = caminhos
+        .iter()
+        .filter(|c| melhorias::e_tela(c))
+        .cloned()
+        .collect();
+    // Antes do ramo do código: sem as fotos, o PR de tela nem abre.
+    let fotos = publicar_fotos(
+        &forja,
+        &git,
+        &ramo,
+        &melhorias::capturas_prontas(&caminhos, &pasta_capturas),
+    )
+    .await?;
+    let corpo = zylos_prs::olhar::gerar_com_tela(&caminhos, &tela)
         + &zylos_prs::auditavel::gerar_para(&plano, &m.arquivos)
-        + &melhorias::corpo_do_pr(&m, isolada, &faltam);
+        + &melhorias::corpo_do_pr(&m, isolada, &faltam, &fotos);
     let git2 = git.clone();
     let ramo2 = ramo.clone();
     let arquivos = m.arquivos.clone();

@@ -15,6 +15,7 @@ apps/zylos-cli/src/http.rs  # Constrói cliente HTTP e lida com tokens locais, s
 apps/zylos-cli/src/login.rs  # Obtém token de autenticação no gateway local.
 apps/zylos-cli/src/mcp.rs  # Checa saúde e fala com servidores MCP configurados localmente ou via gateway.
 apps/zylos-cli/src/sessao.rs  # Exporta e importa threads de sessão via API do gateway local.
+crates/zylos-rastreador/src/clone_previa.rs  # F39.101: só escuta em 127.0.0.1 e entrega os arquivos do clone ao navegador deste computador; não envia nada para fora.
 apps/zylos-daemon/src/main.rs  # Daemon que escuta localmente e faz checagens internas de versão.
 apps/zylos-daemon/src/supervisor.rs  # Supervisiona processos locais e faz backup via socket interno.
 apps/zylos-gateway/src/bots_api.rs  # Define rotas locais da API para gerenciamento de bots.
@@ -24,6 +25,8 @@ apps/zylos-gateway/src/ferramentas_api.rs  # Rotas locais para listar e checar e
 apps/zylos-gateway/src/modelo_local_api.rs  # Interage com modelos de IA rodando na própria máquina.
 crates/zylos-assimilator/src/effects.rs  # Conecta via TCP a sinks internos de efeitos na própria infraestrutura.
 crates/zylos-browser/src/cdp.rs  # Comunica via WebSocket com o navegador local usando o protocolo CDP.
+crates/zylos-ferramentas/src/trava_navegador.rs  # F69.1: proxy em 127.0.0.1 entre o navegador deste computador e a página; só confere e fixa o IP de cada conexão e repassa os bytes do navegador, sem pôr dado nenhum.
+crates/zylos-ferramentas/src/furtivo.rs  # F69.3: só abre o túnel (CONNECT) até o proxy que a pessoa configurou; o pedido que passa por ele sai de web.rs, que grava o recibo antes, ou do navegador deste computador. Cada uso vai para furtivo-uso.jsonl.
 crates/zylos-ferramentas/src/computador.rs  # Envia ações para o servidor de controle do computador local.
 crates/zylos-ferramentas/src/mcp.rs  # Cliente para interagir com servidores MCP locais ou controlados pelo gateway.
 crates/zylos-ferramentas/src/previa.rs  # Gera prévias executando scripts e consultando URLs de desenvolvimento locais.
@@ -71,3 +74,4 @@ apps/zylos-gateway/src/sala_turn/tcp.rs  # F49.10: TURN por TCP/TLS no próprio 
 apps/zylos-gateway/src/terminais_api.rs  # F32.13: repassa /api/v1/terminais só ao daemon em 127.0.0.1; nada sai da máquina.
 crates/zylos-bancada/src/medicao.rs  # F68.1: bancada manda só as 36 tarefas sintéticas do corpus dourado ao modelo que está sendo medido (em geral llama-server local); nenhum dado da pessoa.
 crates/zylos-bancada/src/bin/zylos-bancada.rs  # F68.1: só monta o cliente HTTP da medição acima; nenhum dado da pessoa sai.
+crates/zylos-ferramentas/src/servico.rs  # F80.5: só abre e fecha uma conexão em 127.0.0.1 para saber se o serviço do bot subiu; não manda nada.

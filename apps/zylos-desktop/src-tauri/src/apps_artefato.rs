@@ -340,8 +340,10 @@ pub fn desinstalar_app_artefato<R: Runtime>(
     Ok(saiu)
 }
 
+/// Assíncrono porque cria janela: num comando síncrono, no Windows, isso trava a thread
+/// principal e o app inteiro para de responder (158).
 #[tauri::command]
-pub fn abrir_app_artefato<R: Runtime>(
+pub async fn abrir_app_artefato<R: Runtime>(
     app: AppHandle<R>,
     st: State<'_, AppState>,
     id: String,

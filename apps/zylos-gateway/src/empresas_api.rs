@@ -159,12 +159,13 @@ pub(crate) fn nao_achou(nome: &str) -> Erro {
 }
 
 /// Faz uma tarefa: confere orçamento e dependências, roda o bot do cargo e anota o
-/// resultado, o custo e a nova situação.
+/// resultado, o custo e a nova situação. `sozinho` = ninguém acompanha (80.7).
 pub async fn trabalhar(
     st: &ExecucoesState,
     quem: &Identidade,
     nome: &str,
     id: u64,
+    sozinho: bool,
 ) -> Result<Tarefa, Erro> {
     let em = &st.areas.empresas;
     let loja = em.do_tenant(&quem.tenant);
@@ -214,7 +215,7 @@ pub async fn trabalhar(
             .map_err(|m| erro(StatusCode::INTERNAL_SERVER_ERROR, "gravacao", m))?;
         (e, bot, pedido, resta)
     };
-    let mut p = json!({"tarefa": pedido});
+    let mut p = json!({"tarefa": pedido, "sozinho": sozinho});
     if let Some(r) = resta {
         p["limites"] = json!({"max_custo_usd": r});
     }
@@ -258,6 +259,7 @@ pub async fn pulso(
     quem: &Identidade,
     nome: &str,
     so_cargo: Option<&str>,
+    sozinho: bool,
 ) -> Result<Vec<Tarefa>, Erro> {
     let loja = st.areas.empresas.do_tenant(&quem.tenant);
     let e = loja.ler(nome).ok_or_else(|| nao_achou(nome))?;
@@ -268,8 +270,10 @@ pub async fn pulso(
         .filter(|c| so_cargo.is_none_or(|s| s == c.id))
         .filter_map(|c| q.proxima(&c.id))
         .collect();
-    let feitas =
-        futures_util::future::join_all(ids.iter().map(|id| trabalhar(st, quem, nome, *id))).await;
+    let feitas = futures_util::future::join_all(
+        ids.iter().map(|id| trabalhar(st, quem, nome, *id, sozinho)),
+    )
+    .await;
     Ok(feitas.into_iter().filter_map(Result::ok).collect())
 }
 
@@ -407,7 +411,7 @@ pub fn disparar_pulsos<T: chrono::Datelike + chrono::Timelike>(
                 let (st2, nome, cargo, quem) =
                     (st.clone(), e.nome.clone(), c.id.clone(), quem.clone());
                 tokio::spawn(async move {
-                    if let Err((_, _, m)) = pulso(&st2, &quem, &nome, Some(&cargo)).await {
+                    if let Err((_, _, m)) = pulso(&st2, &quem, &nome, Some(&cargo), true).await {
                         tracing::warn!(empresa = %nome, cargo = %cargo, erro = %m, "pulso falhou");
                     }
                 });
@@ -476,7 +480,7 @@ fn ler_empresa(corpo: Value) -> Result<Empresa, Box<Response>> {
     })
 }
 
-fn invalida(p: Vec<String>) -> Response {
+pub(crate) fn invalida(p: Vec<String>) -> Response {
     (
         StatusCode::UNPROCESSABLE_ENTITY,
         Json(json!({
@@ -506,7 +510,7 @@ async fn get_lista(State(st): State<ExecucoesState>, quem: Identidade) -> Respon
     Json(json!({"empresas": v})).into_response()
 }
 
-async fn gravar_empresa(
+pub(crate) async fn gravar_empresa(
     st: &ExecucoesState,
     quem: &Identidade,
     e: Empresa,
@@ -744,11 +748,11 @@ async fn post_trabalhar(
         let nome2 = nome.clone();
         let quem2 = quem.clone();
         tokio::spawn(async move {
-            let _ = trabalhar(&st2, &quem2, &nome2, id).await;
+            let _ = trabalhar(&st2, &quem2, &nome2, id, false).await;
         });
         return (StatusCode::ACCEPTED, Json(json!({"trabalhando": id}))).into_response();
     }
-    match trabalhar(&st, &quem, &nome, id).await {
+    match trabalhar(&st, &quem, &nome, id, false).await {
         Ok(t) => Json(json!(t)).into_response(),
         Err(e) => resposta_erro(e),
     }
@@ -828,7 +832,7 @@ async fn post_pulso(
     let p = corpo.map(|c| c.0).unwrap_or_default();
     let mut feitas: Vec<Tarefa> = Vec::new();
     for _ in 0..MAX_RODADAS {
-        match pulso(&st, &quem, &nome, p.cargo.as_deref()).await {
+        match pulso(&st, &quem, &nome, p.cargo.as_deref(), false).await {
             Ok(v) if v.is_empty() => break,
             Ok(v) => {
                 let parar = !p.ate_acabar || v.iter().all(|t| t.situacao != Situacao::Feita);

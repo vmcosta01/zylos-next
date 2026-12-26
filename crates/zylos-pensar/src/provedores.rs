@@ -102,7 +102,7 @@ pub struct Provedor {
     pub lingua: Lingua,
     /// Endereço base, já com `/v1` (sem barra no fim).
     pub endereco: String,
-    /// Nome da variável no arquivo de chaves do Hermes (ex.: `NVIDIA_API_KEY`).
+    /// Nome da variável no arquivo de chaves do Hermes (ex.: `GROQ_API_KEY`).
     /// `None` = provedor sem chave (servidor local): o pedido vai sem `Authorization`.
     #[serde(default)]
     pub nome_chave: Option<String>,
@@ -124,6 +124,10 @@ pub struct Provedor {
     /// em stream e remonta os pedaços (evita o corte de ~100 s de proxies como o Cloudflare).
     #[serde(default)]
     pub suporta_streaming: Option<bool>,
+    /// Devolve o raciocínio guardado ao provedor. Só com `true`: na medição da F80.8 o bot
+    /// acertou menos com ele ligado. Se o modelo recusar, o pedido é refeito sem ele.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub devolve_raciocinio: Option<bool>,
     /// Tamanho da janela de contexto em tokens. Quando dito, o laço compacta antes de passar
     /// dele (em vez do padrão de 100 mil).
     #[serde(default)]
@@ -166,6 +170,7 @@ impl Provedor {
             suporta_ferramentas: SuporteFerramentas::Auto,
             suporta_visao: None,
             suporta_streaming: None,
+            devolve_raciocinio: None,
             janela_contexto: None,
             max_saida: None,
             pedidos_por_minuto: None,
@@ -219,12 +224,6 @@ pub fn de_fabrica() -> Vec<Provedor> {
             Some("OPENAI_API_KEY"),
         )
         .nativo(),
-        Provedor::novo(
-            "nvidia",
-            Openai,
-            "https://integrate.api.nvidia.com/v1",
-            Some("NVIDIA_API_KEY"),
-        ),
         Provedor {
             max_saida: Some(32_000),
             ..Provedor::novo(
@@ -292,6 +291,20 @@ pub fn de_fabrica() -> Vec<Provedor> {
     ]
 }
 
+/// Provedores que já vieram de fábrica e saíram do zylos.
+const RETIRADOS: [&str; 1] = ["nvidia"];
+
+/// O endereço é da API de modelos da NVIDIA, que saiu do zylos.
+fn endereco_retirado(endereco: &str) -> bool {
+    reqwest::Url::parse(endereco)
+        .ok()
+        .and_then(|u| u.host_str().map(str::to_ascii_lowercase))
+        .is_some_and(|h| {
+            let h = h.trim_end_matches('.');
+            h == "nvidia.com" || h.ends_with(".nvidia.com")
+        })
+}
+
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct ArquivoExtra {
@@ -312,6 +325,12 @@ pub const PADRAO: &str = "padrao";
 /// `extra_toml` com mais uma ficha no fim, validado como um todo. Recusa se o arquivo já tem
 /// uma ficha com o mesmo nome (para trocar, edite o arquivo). Devolve o texto novo.
 pub fn com_ficha_nova(extra_toml: Option<&str>, ficha: &Provedor) -> Result<String, String> {
+    if endereco_retirado(&ficha.endereco) {
+        return Err(format!(
+            "ficha \"{}\": os modelos da NVIDIA saíram do zylos; use outro provedor",
+            ficha.nome
+        ));
+    }
     let atual = extra_toml.unwrap_or("");
     let existentes: ArquivoExtra =
         toml::from_str(atual).map_err(|e| format!("provedores.toml inválido: {}", e.message()))?;
@@ -345,6 +364,8 @@ pub struct Catalogo {
     provedores: Vec<Provedor>,
     padrao: Option<String>,
     janelas: BTreeMap<String, u32>,
+    /// Nomes que não valem mais: os [`RETIRADOS`] e as fichas do arquivo que apontam para eles.
+    retirados: Vec<String>,
 }
 
 /// `extra_toml` com o modelo padrão trocado (`None` tira), validado como um todo. Só a
@@ -366,6 +387,11 @@ pub fn com_padrao(extra_toml: Option<&str>, alvo: Option<&str>) -> Result<String
     let novo = doc.to_string();
     let cat = Catalogo::carregar(Some(&novo))?;
     if let Some(a) = alvo.map(str::trim).filter(|a| !a.is_empty()) {
+        if let Some(p) = cat.retirado(PADRAO) {
+            return Err(format!(
+                "modelo padrão \"{a}\": o provedor \"{p}\" saiu do zylos; escolha outro"
+            ));
+        }
         cat.resolver(PADRAO, None)
             .ok_or_else(|| format!("modelo padrão \"{a}\": o provedor não existe"))?;
     }
@@ -498,11 +524,13 @@ impl Catalogo {
     /// Fichas de fábrica + `extra_toml` (conteúdo de um `provedores.toml`, com tabelas
     /// `[[provedor]]`). Uma ficha do arquivo com o nome de uma de fábrica SUBSTITUI a de
     /// fábrica (ex.: um `ollama` em outro computador). Nome repetido dentro do arquivo,
-    /// nome/endereço/chave inválidos → erro.
+    /// nome/endereço/chave inválidos → erro. Ficha que aponta para um provedor retirado não é
+    /// carregada nem dá erro: só quem a usa recebe o aviso (ver [`Catalogo::retirado`]).
     pub fn carregar(extra_toml: Option<&str>) -> Result<Self, String> {
         let mut provedores = de_fabrica();
         let mut padrao = None;
         let mut janelas = BTreeMap::new();
+        let mut retirados: Vec<String> = RETIRADOS.map(String::from).to_vec();
         if let Some(txt) = extra_toml {
             let extra: ArquivoExtra = toml::from_str(txt)
                 .map_err(|e| format!("provedores.toml inválido: {}", e.message()))?;
@@ -520,6 +548,14 @@ impl Catalogo {
                 }
             }
             for p in extra.provedor {
+                retirados.retain(|n| *n != p.nome);
+                if endereco_retirado(&p.endereco) {
+                    // Sai também a de fábrica com este nome: o bot não pode ir, em silêncio,
+                    // para outro provedor.
+                    provedores.retain(|q| q.nome != p.nome);
+                    retirados.push(p.nome);
+                    continue;
+                }
                 match provedores.iter_mut().find(|q| q.nome == p.nome) {
                     Some(q) => *q = p,
                     None => provedores.push(p),
@@ -583,7 +619,21 @@ impl Catalogo {
             provedores,
             padrao,
             janelas,
+            retirados,
         })
+    }
+
+    /// O provedor de `nome` (com `"padrao"`, o do modelo padrão global), se ele saiu do zylos.
+    pub fn retirado(&self, nome: &str) -> Option<&str> {
+        let do_padrao = match nome {
+            PADRAO => Some(crate::bots::separar_alvo(self.padrao.as_deref()?)?.0),
+            _ => None,
+        };
+        let nome = do_padrao.as_deref().unwrap_or(nome);
+        self.retirados
+            .iter()
+            .find(|n| *n == nome)
+            .map(String::as_str)
     }
 
     pub fn achar(&self, nome: &str) -> Option<&Provedor> {
@@ -700,15 +750,11 @@ mod testes {
         let c = Catalogo::carregar(None).unwrap();
         assert_eq!(
             &c.nomes()[..5],
-            &["openai-api", "nvidia", "anthropic", "ollama", "lmstudio"]
+            &["openai-api", "anthropic", "ollama", "lmstudio", "vllm"]
         );
         assert_eq!(
             c.achar("openai-api").unwrap().endereco,
             "https://api.openai.com/v1"
-        );
-        assert_eq!(
-            c.achar("nvidia").unwrap().endereco,
-            "https://integrate.api.nvidia.com/v1"
         );
         assert_eq!(
             c.achar("anthropic").unwrap().endereco,
@@ -717,10 +763,6 @@ mod testes {
         assert_eq!(
             c.achar("anthropic").unwrap().lingua,
             Lingua::AnthropicMessages
-        );
-        assert_eq!(
-            c.achar("nvidia").unwrap().nome_chave.as_deref(),
-            Some("NVIDIA_API_KEY")
         );
         assert!(
             c.achar("openai").is_none(),
@@ -752,6 +794,78 @@ mod testes {
             assert!(p.endereco.starts_with("https://"), "{nuvem}");
             assert!(p.nome_chave.is_some(), "{nuvem} pede chave");
         }
+    }
+
+    const NVIDIA: &str = "https://integrate.api.nvidia.com/v1";
+
+    fn ficha_de(nome: &str, endereco: &str) -> String {
+        format!("[[provedor]]\nnome = \"{nome}\"\nlingua = \"openai_chat\"\nendereco = \"{endereco}\"\n")
+    }
+
+    #[test]
+    fn so_o_host_da_nvidia_e_retirado() {
+        for sim in [
+            NVIDIA,
+            "https://NVIDIA.com./v1",
+            "https://ai.api.nvidia.com",
+        ] {
+            assert!(endereco_retirado(sim), "{sim}");
+        }
+        for nao in [
+            "https://nvidia.com.exemplo.com/v1",
+            "https://minhanvidia.com/v1",
+            "https://exemplo.com/nvidia.com",
+            "http://localhost:8000/v1",
+            "claude",
+        ] {
+            assert!(!endereco_retirado(nao), "{nao}");
+        }
+    }
+
+    #[test]
+    fn nvidia_saiu_e_so_quem_a_usa_e_avisado() {
+        let c = Catalogo::carregar(None).unwrap();
+        assert!(c.achar("nvidia").is_none());
+        assert_eq!(c.retirado("nvidia"), Some("nvidia"));
+        assert_eq!(c.retirado("anthropic"), None);
+        assert_eq!(c.retirado(PADRAO), None, "sem padrão escolhido");
+
+        // Arquivo antigo: o padrão, uma ficha própria e uma que trocava a de fábrica.
+        let velho = format!(
+            "padrao = \"nvidia/a/b\"\n{}{}{}",
+            ficha_de("minha", NVIDIA),
+            ficha_de("groq", NVIDIA),
+            ficha_de("boa", "https://exemplo.com/v1"),
+        );
+        let c = Catalogo::carregar(Some(&velho)).unwrap();
+        assert!(c.achar("boa").is_some() && c.achar("anthropic").is_some());
+        for n in ["minha", "groq"] {
+            assert!(c.achar(n).is_none(), "{n}");
+            assert_eq!(c.retirado(n), Some(n));
+        }
+        assert_eq!(c.retirado(PADRAO), Some("nvidia"));
+        assert!(
+            com_padrao(Some(&velho), Some("anthropic/x")).is_ok(),
+            "dá para sair do padrão antigo"
+        );
+    }
+
+    #[test]
+    fn ficha_local_chamada_nvidia_vale() {
+        let c = Catalogo::carregar(Some(&ficha_de("nvidia", "http://localhost:8000/v1"))).unwrap();
+        assert!(c.achar("nvidia").is_some());
+        assert_eq!(c.retirado("nvidia"), None);
+    }
+
+    #[test]
+    fn nao_grava_ficha_nem_padrao_da_nvidia() {
+        let f = Provedor::novo("minha", Lingua::OpenaiChat, NVIDIA, None);
+        assert!(com_ficha_nova(None, &f)
+            .unwrap_err()
+            .contains("saíram do zylos"));
+        assert!(com_padrao(None, Some("nvidia/x"))
+            .unwrap_err()
+            .contains("saiu do zylos"));
     }
 
     #[test]
