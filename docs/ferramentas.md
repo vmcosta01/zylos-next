@@ -10,7 +10,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | --- | --- |
 | [`agente`](#agente) | 2 |
 | [`arquivos`](#arquivos) | 9 |
-| [`codigo`](#codigo) | 14 |
+| [`codigo`](#codigo) | 15 |
 | [`computador`](#computador) | 7 |
 | [`contexto`](#contexto) | 3 |
 | [`dados`](#dados) | 1 |
@@ -78,6 +78,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `codigo.ligacoes` | leitura | `caminho`, `simbolo`*, `so_firmes` | Quem chama um símbolo e o que ele chama, com arquivo, linha e trecho de cada ligação. Aceita 'nome' ou 'Dono::nome'. Confiança alta/média é ligação firme; baixa é possível (nome repetido em vários lugares). |
 | `codigo.mapa` | leitura | `caminho`, `consulta`, `max` | Mapa do código: funções, tipos e classes de cada arquivo, com a linha. Use antes de ler arquivos para achar onde mexer. 'consulta' filtra pelo nome do símbolo. |
 | `codigo.referencias` | leitura | `caminho`*, `coluna`*, `incluir_declaracao`, `linha`* | Encontra referências ao símbolo em uma posição do arquivo. |
+| `codigo.simbolo` | leitura | `caminho`, `limite`, `profundidade`, `simbolo`* | Onde um símbolo é definido e o que quebra se ele mudar, numa chamada só: definição, quem usa e quais testes cobrem. |
 
 ## computador
 
@@ -115,7 +116,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
-| `documentos.buscar` | leitura | `colecao`, `consulta`*, `limite` | Busca nos documentos indexados (por palavras e por significado) e devolve os trechos mais relevantes, com o documento e a seção de cada um. Sem `colecao`, busca em todas. |
+| `documentos.buscar` | leitura | `colecao`, `consulta`*, `enxugar`, `limite` | Busca nos documentos indexados (por palavras e por significado) e devolve os trechos mais relevantes, com o documento e a seção de cada um. Sem `colecao`, busca em todas. |
 | `documentos.importar` | escrita local | `caminho`*, `colecao` | Indexa um arquivo ou uma pasta do espaço de trabalho (Markdown, texto, HTML, DOCX, PDF) para buscar depois com documentos.buscar. |
 
 ## git
@@ -134,7 +135,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | --- | --- | --- | --- |
 | `github.abrir_pr` | escrita externa, sai (egress) | `base`, `caminho`, `corpo`, `rascunho`, `titulo`* | Abre um pull request do ramo atual no repositório do 'origin' (GitHub). Envie o ramo antes com git.enviar. |
 | `github.comentar_pr` | escrita externa, sai (egress) | `caminho`, `comentarios`, `corpo`*, `numero` | Publica uma revisão no pull request do ramo atual (ou no número dado): um resumo e, se quiser, comentários em linhas do diff. |
-| `github.gh` | escrita externa, sai (egress) | `args`*, `caminho` | Roda a CLI gh do GitHub só no repositório da tarefa (o origin da pasta): api repos/<dono>/<repo>/..., issue, pr, run, workflow, release, label, repo view. Outro repositório, caminho absoluto, ../ e pr merge são recusados. Opção curta separada do valor: -R dono/repo. |
+| `github.gh` | escrita externa, sai (egress) | `args`*, `caminho` | Roda a CLI gh do GitHub só no repositório da tarefa (o origin da pasta): api repos/<dono>/<repo>/..., issue, pr, run, workflow, release, label, repo view. Outro repositório, caminho absoluto, ../, pr merge e pr create (use github.abrir_pr) são recusados. Opção curta separada do valor: -R dono/repo. |
 
 ## grafico
 

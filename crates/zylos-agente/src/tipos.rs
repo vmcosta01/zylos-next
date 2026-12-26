@@ -3,6 +3,8 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+
+use crate::nao_duravel::NaoDuravel;
 use zylos_pensar::bots::{ModoEspaco, SecaoAprovacao, SecaoLimites};
 use zylos_pensar::conversa::{ChamadaFerramenta, Mensagem, UsoConversa};
 
@@ -748,9 +750,10 @@ pub struct Execucao {
     #[serde(default, skip_serializing_if = "LacoTestes::vazio")]
     pub laco_testes: LacoTestes,
     /// O diff que cada edição pendente faria (chave: `id` da chamada). O cartão de
-    /// aprovação mostra isto antes de qualquer arquivo mudar.
-    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub previas: std::collections::BTreeMap<String, String>,
+    /// aprovação mostra isto antes de qualquer arquivo mudar. Só vive na memória:
+    /// o gateway refaz ao religar uma execução que espera aprovação.
+    #[serde(skip)]
+    pub previas: NaoDuravel<std::collections::BTreeMap<String, String>>,
     /// Impressão do conteúdo dos alvos de cada chamada pendente de aprovação (CÓRTEX C2),
     /// por id da chamada.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]

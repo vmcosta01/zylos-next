@@ -80,6 +80,13 @@ impl Regras {
         self.dividir(texto, &ds)
     }
 
+    /// Frases de um parágrafo quebrado em linhas: a quebra de linha só termina a frase depois do
+    /// ponto.
+    pub(crate) fn frases_corridas<'a>(&self, texto: &'a str) -> Vec<&'a str> {
+        let fins = [". ", "! ", "? ", "… ", ".\n", "!\n", "?\n", "…\n", "\n\n"];
+        self.dividir(texto, &fins)
+    }
+
     /// Partes de até `max`, cortando no delimitador mais natural que resolver. Só um caractere
     /// sozinho pode medir mais que `max`.
     pub fn partir<'a>(&self, texto: &'a str, max: usize, medir: Medir) -> Vec<&'a str> {

@@ -13,6 +13,8 @@ pub struct SiteEvidencia {
     pub simbolo: String,
     pub distancia: usize,
     pub confianca: Confianca,
+    /// O uso está num teste.
+    pub de_teste: bool,
 }
 
 /// Raio de impacto de um conjunto de alvos.
@@ -26,7 +28,7 @@ pub struct RaioImpacto {
 }
 
 /// Nome de exibição do símbolo: `Dono::nome` se houver dono, senão nome.
-fn nome_exibicao(s: &SimboloNodo) -> String {
+pub(crate) fn nome_exibicao(s: &SimboloNodo) -> String {
     match &s.dono {
         Some(dono) => format!("{dono}::{}", s.nome),
         None => s.nome.clone(),
@@ -74,7 +76,12 @@ impl GrafoCodigo {
         self.raio_por_ids(&ids, profundidade, limite)
     }
 
-    fn raio_por_ids(&self, ids: &[usize], profundidade: usize, limite: usize) -> RaioImpacto {
+    pub(crate) fn raio_por_ids(
+        &self,
+        ids: &[usize],
+        profundidade: usize,
+        limite: usize,
+    ) -> RaioImpacto {
         // Índice reverso: quem aponta para cada símbolo (uma passada nas arestas).
         let mut entrando: HashMap<usize, Vec<&crate::ArestaEvidencia>> = HashMap::new();
         for a in &self.arestas {
@@ -96,6 +103,7 @@ impl GrafoCodigo {
                 fila.push_back((id, 0));
             }
         }
+        let testes = crate::simbolo::Testes::de(self);
         let mut sites: Vec<SiteEvidencia> = Vec::new();
         let mut truncado = false;
         'largura: while let Some((id, dist)) = fila.pop_front() {
@@ -122,6 +130,7 @@ impl GrafoCodigo {
                     simbolo: nome_exibicao(origem),
                     distancia: dist + 1,
                     confianca,
+                    de_teste: testes.contem(aresta.de),
                 });
                 if visitados.insert(aresta.de) {
                     fila.push_back((aresta.de, dist + 1));
@@ -142,7 +151,7 @@ impl GrafoCodigo {
 }
 
 /// O símbolo sintético de um arquivo: tipo `Modulo` com o próprio caminho como nome.
-fn eh_sintetico(s: &SimboloNodo) -> bool {
+pub(crate) fn eh_sintetico(s: &SimboloNodo) -> bool {
     s.tipo == TipoSimbolo::Modulo && s.nome == s.arquivo
 }
 

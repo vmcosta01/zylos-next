@@ -3,6 +3,10 @@
 //! Limite conhecido: só o último pedaço do caminho é protegido; as pastas do
 //! meio são conferidas por quem resolve o caminho.
 //!
+//! Limite conhecido (achado 201): um hard link não é atalho, é o mesmo arquivo com dois nomes, e
+//! passa. Quem planta um na pasta do bot já precisa escrever nela e enxergar o arquivo de fora.
+//! Recusar arquivo com mais de um nome quebraria pastas comuns: o pnpm e o cargo usam hard link.
+//!
 //! Ideia do future-agi/omega (Apache-2.0, commit c076780f), sem código copiado.
 
 use std::fs::{File, OpenOptions};
@@ -164,14 +168,21 @@ mod testes {
         assert_eq!(ler_sem_atalho(&p, 10).unwrap(), Vec::<u8>::new());
     }
 
-    #[cfg(unix)]
     #[test]
     fn atalho_recusado() {
         let d = tempfile::tempdir().unwrap();
         let destino = d.path().join("destino.txt");
         escrever(&destino, b"segredo");
         let link = d.path().join("atalho");
+        #[cfg(unix)]
         std::os::unix::fs::symlink(&destino, &link).unwrap();
+        #[cfg(windows)]
+        if let Err(e) = std::os::windows::fs::symlink_file(&destino, &link) {
+            // 1314: o Windows só deixa criar atalho de arquivo com privilégio (o do CI tem).
+            assert_eq!(e.raw_os_error(), Some(1314), "{e}");
+            eprintln!("sem privilégio para criar atalho; nada a conferir");
+            return;
+        }
         let e = ler_sem_atalho(&link, 100).unwrap_err();
         assert_eq!(e.kind(), io::ErrorKind::PermissionDenied);
     }
