@@ -117,15 +117,16 @@ pub fn sql_permissao(s: Servidor) -> &'static str {
                AND has_function_privilege(p.oid, 'EXECUTE') LIMIT 3)"
         }
         Servidor::Mysql => "SHOW GRANTS FOR CURRENT_USER",
+        // Os nomes do catálogo têm agrupamento próprio, que o UNION não mistura com o do banco.
         Servidor::SqlServer => {
             "SELECT CAST('conferido' AS nvarchar(300)) AS motivo \
              UNION ALL SELECT N'papel do servidor ' + r FROM (VALUES (N'sysadmin'), (N'serveradmin'), (N'dbcreator'), \
                (N'securityadmin'), (N'bulkadmin'), (N'setupadmin')) p(r) WHERE IS_SRVROLEMEMBER(r) = 1 \
              UNION ALL SELECT N'papel do banco ' + r FROM (VALUES (N'db_owner'), (N'db_datawriter'), (N'db_ddladmin'), \
                (N'db_securityadmin'), (N'db_accessadmin'), (N'db_backupoperator')) p(r) WHERE IS_ROLEMEMBER(r) = 1 \
-             UNION ALL SELECT N'permissão ' + permission_name FROM fn_my_permissions(NULL, 'DATABASE') \
+             UNION ALL SELECT N'permissão ' + permission_name COLLATE DATABASE_DEFAULT FROM fn_my_permissions(NULL, 'DATABASE') \
                WHERE permission_name NOT LIKE 'VIEW %' AND permission_name NOT IN ('CONNECT', 'SELECT', 'SHOWPLAN', 'REFERENCES', 'UNMASK') \
-             UNION ALL SELECT * FROM (SELECT TOP 3 N'pode gravar em ' + o.name AS motivo FROM sys.objects o \
+             UNION ALL SELECT * FROM (SELECT TOP 3 N'pode gravar em ' + o.name COLLATE DATABASE_DEFAULT AS motivo FROM sys.objects o \
                CROSS APPLY (SELECT QUOTENAME(SCHEMA_NAME(o.schema_id)) + N'.' + QUOTENAME(o.name) AS n) q \
                WHERE o.is_ms_shipped = 0 AND ((o.type IN ('U', 'V') AND (HAS_PERMS_BY_NAME(q.n, 'OBJECT', 'INSERT') = 1 \
                OR HAS_PERMS_BY_NAME(q.n, 'OBJECT', 'UPDATE') = 1 OR HAS_PERMS_BY_NAME(q.n, 'OBJECT', 'DELETE') = 1 \
@@ -247,13 +248,14 @@ pub fn sql_colunas(s: Servidor) -> &'static str {
                ON t.TABLE_SCHEMA = c.TABLE_SCHEMA AND t.TABLE_NAME = c.TABLE_NAME \
              WHERE c.TABLE_SCHEMA = DATABASE() ORDER BY c.TABLE_NAME, c.ORDINAL_POSITION"
         }
+        // Tudo em nvarchar: o cliente não lê varchar de agrupamento antigo, como o da página 850.
         Servidor::SqlServer => {
             "SELECT NULLIF(SCHEMA_NAME(o.schema_id), 'dbo') AS esquema, o.name AS tabela, \
-             CASE WHEN o.type <> 'U' THEN 'visao' WHEN HAS_PERMS_BY_NAME(QUOTENAME(SCHEMA_NAME(o.schema_id)) + '.' + QUOTENAME(o.name), \
-               'OBJECT', 'SELECT') = 1 THEN 'tabela' ELSE 'sem_leitura' END AS especie, \
-             c.name AS coluna, TYPE_NAME(c.system_type_id) AS tipo, CASE WHEN c.is_nullable = 1 THEN '1' ELSE '0' END AS anulavel, \
+             CASE WHEN o.type <> 'U' THEN N'visao' WHEN HAS_PERMS_BY_NAME(QUOTENAME(SCHEMA_NAME(o.schema_id)) + '.' + QUOTENAME(o.name), \
+               'OBJECT', 'SELECT') = 1 THEN N'tabela' ELSE N'sem_leitura' END AS especie, \
+             c.name AS coluna, TYPE_NAME(c.system_type_id) AS tipo, CASE WHEN c.is_nullable = 1 THEN N'1' ELSE N'0' END AS anulavel, \
              CAST((SELECT ic.key_ordinal FROM sys.indexes i JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id \
-               WHERE i.object_id = o.object_id AND i.is_primary_key = 1 AND ic.column_id = c.column_id) AS varchar(10)) AS chave \
+               WHERE i.object_id = o.object_id AND i.is_primary_key = 1 AND ic.column_id = c.column_id) AS nvarchar(10)) AS chave \
              FROM sys.objects o JOIN sys.columns c ON c.object_id = o.object_id \
              WHERE o.type IN ('U', 'V') AND o.is_ms_shipped = 0 ORDER BY SCHEMA_NAME(o.schema_id), o.name, c.column_id"
         }
