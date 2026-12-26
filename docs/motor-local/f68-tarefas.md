@@ -117,3 +117,14 @@ Os números são do Seppia e servem só como ponto de partida; cada um será med
 | 68.5 e 81.4 (planejador) | **Medir a máquina ao ligar:** velocidade da ligação com a placa, da RAM e do processador, e calcular a partir de quantos tokens compensa mandar o especialista para a placa. O Seppia limita o resultado entre 32 e 2.048 e usa 64 quando falta medição ou quando a RAM é lenta demais perto da ligação com a placa. Contar "RAM presa" como orçamento separado da RAM comum. | O plano já prevê escolher entre copiar e calcular. Isto troca um número fixo por um medido em cada computador. |
 
 Teste aprovado junto: menos núcleos no llama.cpp (-t 4, 5 e 6 contra -t 8; -tb só para a leitura), mediana de 3 rodadas; adotar só com ganho de 10% ou mais.
+
+## Regras para o 68.9 vindas do estudo do 3FS (26/12)
+
+Estudo fora do repositório (pasta 3fs dos arquivos do projeto). Só ideias.
+
+1. **Conferir antes de usar:** soma de conferência por bloco do estado salvo; se não bater, o motor relê o texto da conversa (a memória é descartável: usar estragada custa resposta errada).
+2. **Primeiro os dados, depois o índice:** gravar o bloco num lugar novo, forçar para o SSD e só então registrar no índice; a versão antiga vale até lá.
+3. **Separar o que cresce do que muda:** atenção (10 camadas, cresce, blocos de 128 tokens com nome tirado do texto anterior) separada do estado das 30 camadas recorrentes (vale só no ponto salvo). Fica por último: só vale se a medição mostrar que regravar tudo (731 MB em 25/12) atrapalha.
+4. **Descartar com critério:** sai primeiro o mais antigo sem uso; em empate, o fim da conversa antes do começo; quem está lendo segura o bloco; teto de espaço; conversa apagada some do SSD na hora.
+
+Prova: derrubar o programa em pontos aleatórios durante gravação, leitura e limpeza, muitas vezes; toda conversa que voltar passa na conferência, as outras são relidas.
