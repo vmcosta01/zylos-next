@@ -493,6 +493,14 @@ jobs:
           CHAVE="${CHAVE//[$'\r\n']/}"
           echo "::add-mask::$CHAVE"
           echo "${{ matrix.variavel_chave }}=$CHAVE" >> "$GITHUB_ENV"
+      # Fica guardado para os pedidos do dia seguinte não esperarem compilação (delegar.yml). Vem
+      # antes dos exemplos, que dividem com ele quase toda a compilação: em 26/12/2026 a noite foi
+      # cortada no meio deles.
+      - name: Guarda o programa do delegar
+        if: steps.pronto.outputs.rodar == 'sim' && github.ref == 'refs/heads/master'
+        continue-on-error: true
+        timeout-minutes: 60
+        run: scripts/delegar-programa.sh preparar --novo
       - name: Exemplos com o modelo real
         if: steps.pronto.outputs.rodar == 'sim'
         env:

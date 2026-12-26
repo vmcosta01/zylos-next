@@ -96,6 +96,10 @@ futures = { workspace = true }
 name = "medir_navegador"
 required-features = ["navegador"]
 
+[[example]]
+name = "medir_web_ler"
+required-features = ["navegador"]
+
 [[test]]
 name = "plugins_wasm"
 required-features = ["codigo"]

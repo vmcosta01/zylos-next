@@ -1774,6 +1774,16 @@ dica_de_tempo(1800, 1800),
         Some(String::from_utf8_lossy(&saida.stdout).into_owned())
     }
 
+    /// No Windows, `python3` pode ser só o atalho da Microsoft Store: abre, mas sai com erro.
+    fn python_instalado() -> Option<&'static str> {
+        ["python3", "python"].into_iter().find(|p| {
+            std::process::Command::new(p)
+                .arg("--version")
+                .output()
+                .is_ok_and(|s| s.status.success())
+        })
+    }
+
     #[test]
     fn sessao_recusa_id_invalido_e_bash() {
         for id in ["", "com espaço", "../fora", &"x".repeat(65)] {
@@ -1788,25 +1798,26 @@ dica_de_tempo(1800, 1800),
     fn sessao_python_guarda_variaveis_e_modulos() {
         let d = tempfile::tempdir().unwrap();
         let um = com_sessao(Linguagem::Python, "x = 41\nimport math as m", "s1").unwrap();
-        if rodar("python3", "-c", &um, d.path()).is_none() {
-            return; // sem python3 nesta máquina
-        }
+        let Some(python) = python_instalado() else {
+            return; // sem Python nesta máquina
+        };
+        rodar(python, "-c", &um, d.path()).unwrap();
         // Função e objeto de classe da célula não são guardados (não voltariam) e não quebram.
         let defs = "def f():\n    return 1\nclass C:\n    pass\nc = C()";
         let defs = com_sessao(Linguagem::Python, defs, "s1").unwrap();
-        rodar("python3", "-c", &defs, d.path()).unwrap();
+        rodar(python, "-c", &defs, d.path()).unwrap();
         let dois = com_sessao(
             Linguagem::Python,
             "print(x + 1, m.floor(2.5), 'ação')",
             "s1",
         )
         .unwrap();
-        let saida = rodar("python3", "-c", &dois, d.path()).unwrap();
+        let saida = rodar(python, "-c", &dois, d.path()).unwrap();
         assert_eq!(saida.trim(), "42 2 ação");
         // Outra sessão não enxerga as variáveis.
         let outra = com_sessao(Linguagem::Python, "print('x' in globals())", "s2").unwrap();
         assert_eq!(
-            rodar("python3", "-c", &outra, d.path()).unwrap().trim(),
+            rodar(python, "-c", &outra, d.path()).unwrap().trim(),
             "False"
         );
     }

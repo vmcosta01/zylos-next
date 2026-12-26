@@ -7590,3 +7590,9 @@ Ideias do Rito (matheusmongarde/rito, MIT), reescritas em Rust. Nenhum teste usa
 
 - ✅ Defeito 212: com réu preso, Lei Maria da Penha ou urgência, o prazo começa mesmo entre 20/12 e 06/01; só o vencimento espera o dia 07/01 (STJ, AREsp 3.291.669/SP, 6ª Turma, 06/10/2026). Antes o começo também esperava, e a data saía depois da certa.
 - Evidência: o caso do acórdão e o do defeito estão em `tests/intimacoes.rs`.
+
+### 2026-12-26 — Infra: pedidos do `delegar` sem compilação no PC (#586)
+
+- 🟡 O pedido usa o programa guardado, e a rodada da noite guarda o novo. Compilar tem limite próprio (3 h), separado dos 45 min do modelo, e só um runner compila por vez. Provado na nuvem com um `cargo` de mentira (`xtask/tests/delegar_programa.rs`, 5 testes; sem a trava, o dos dois runners falha). Falta o primeiro pedido no Windows, depois de entrar no master.
+- 🟡 209: o exemplo `medir_web_ler` declara o recurso `navegador`, e `cargo check -p zylos-ferramentas --examples` volta a passar sem recursos. Falta a próxima rodada da noite medir as mutações.
+- 🟡 210: o teste de sessão do Python usa o Python que abre, `python3` ou `python`. Com um atalho falso da loja no caminho, falhava antes e passa agora. Falta a próxima rodada da noite no PC.
