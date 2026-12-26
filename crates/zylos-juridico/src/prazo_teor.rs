@@ -2,7 +2,7 @@
 //! dúvida saem as duas contas, a mais cedo primeiro. É sempre estimativa.
 
 use crate::calendario::{Calendario, SemExpediente};
-use crate::djen::{self, Datas};
+use crate::djen::Datas;
 use crate::ordem_teor::{ordem, pode_ser_penal, regime, teor_penal, PrazoLegal, Regime};
 use crate::prazo_escrito::{achar, audiencias, frases, limpar, outro_comeco, Escrito, Unidade};
 use chrono::{Duration, NaiveDate};
@@ -179,8 +179,9 @@ fn contas_escritas(
 }
 
 /// No criminal, o prazo que não para até 20 de janeiro e vence antes das outras contas: réu
-/// preso, Lei Maria da Penha ou urgência (CPP, art. 798-A). O que venceria no recesso vai para
-/// o primeiro dia útil depois dele.
+/// preso, Lei Maria da Penha ou urgência (CPP, art. 798-A). Ele começa mesmo dentro do recesso;
+/// só o vencimento vai para o primeiro dia útil depois. Disponibilizado na véspera do recesso ou
+/// dentro dele, não se sabe se a publicação espera o expediente voltar: saem as duas contas.
 fn contas_sem_suspensao(
     escritos: &[Escrito],
     disponibilizacao: NaiveDate,
@@ -188,11 +189,31 @@ fn contas_sem_suspensao(
     contas: &[Conta],
 ) -> Vec<Conta> {
     let cal = cal.sem_suspensao();
-    let datas = djen::datas(disponibilizacao, &cal);
-    escritos
-        .iter()
-        .filter_map(|e| conta_escrita(e, &datas, &cal, true))
-        .filter(|c| !contas.iter().any(|o| o.vencimento == c.vencimento))
+    let publicacoes = [
+        cal.proximo_mesmo_no_recesso(disponibilizacao),
+        cal.proximo_expediente(disponibilizacao),
+    ];
+    let mut novas: Vec<Conta> = Vec::new();
+    for publicacao in publicacoes {
+        let datas = Datas {
+            disponibilizacao,
+            publicacao,
+            inicio_prazo: cal.proximo_mesmo_no_recesso(publicacao),
+        };
+        for c in escritos
+            .iter()
+            .filter_map(|e| conta_escrita(e, &datas, &cal, true))
+        {
+            let repetida = |o: &Conta| {
+                o.vencimento == c.vencimento && o.terceiro.is_some() == c.terceiro.is_some()
+            };
+            if !contas.iter().chain(&novas).any(repetida) {
+                novas.push(c);
+            }
+        }
+    }
+    novas
+        .into_iter()
         .map(|mut c| {
             c.como.push_str(
                 "; vale se houver réu preso, Lei Maria da Penha ou urgência (CPP, art. 798-A)",
@@ -297,7 +318,7 @@ pub fn calcular(o: &Origem<'_>, datas: &Datas, cal: &Calendario) -> Prazo {
         .any(|c| tem_recesso(cal, datas.disponibilizacao, c.vencimento))
     {
         avisos.push(if penal {
-            "a conta passa pelo recesso (20/12 a 20/01): com réu preso, Lei Maria da Penha ou urgência, o prazo corre e, se vencer até 06/01, vai para o primeiro dia útil seguinte; nos outros processos criminais ele fica parado e pode vencer depois da data acima (CPP, art. 798-A)"
+            "a conta passa pelo recesso (20/12 a 20/01): com réu preso, Lei Maria da Penha ou urgência, o prazo começa e corre mesmo nele e, se vencer até 06/01, vai para o primeiro dia útil seguinte; nos outros processos criminais ele fica parado e pode vencer depois da data acima (CPP, art. 798-A)"
         } else {
             "a conta pulou o recesso (20/12 a 20/01); em caso urgente o prazo pode correr nele (arts. 214 e 215 do CPC)"
         }.to_string());
