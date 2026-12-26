@@ -49,7 +49,7 @@ use axum::{
     extract::{Path as Caminho, Query, State},
     http::StatusCode,
     response::{IntoResponse, Response},
-    routing::{get, post},
+    routing::{delete, get, post},
     Json, Router,
 };
 use chrono::{DateTime, NaiveDate, Utc};
@@ -62,6 +62,7 @@ use zylos_evolucao::curador::Regras;
 use zylos_evolucao::lote_plateau::{EstadoLote, TAU_PADRAO};
 use zylos_evolucao::melhorias;
 use zylos_evolucao::minerador::{self, Mineracao};
+use zylos_evolucao::orcamento::Reserva;
 use zylos_evolucao::pesquisador::{Buscador, Pesquisador, ResultadoBusca, Rodada};
 use zylos_evolucao::regras_com_prova::Ocorrencia;
 use zylos_evolucao::regras_vigor;
@@ -562,6 +563,9 @@ fn preparo_auto(evo: &Arc<EvolucaoGateway>, agora: DateTime<Utc>) -> Option<Prep
         }
     };
     let (_, atual) = skill_e_texto(pastas, &escolha.skill)?;
+    // 36.8: o modo automático vem do mapa por domínio; o manual manda no próprio modo.
+    let mut alvo = escolha.alvo;
+    alvo.modo = zylos_evolucao::modos::modo_por_dominio(&ler_modos(pastas), &escolha.skill);
     // Marca antes de rodar: deu certo ou não, a skill descansa uma semana.
     if let Err(e) = estado.marcar(&escolha.skill, agora) {
         tracing::warn!(erro = %e, "estado do orquestrador não gravado; laço não roda");
@@ -575,12 +579,37 @@ fn preparo_auto(evo: &Arc<EvolucaoGateway>, agora: DateTime<Utc>) -> Option<Prep
         "orquestrador escolheu a skill a melhorar"
     );
     Some(Preparo {
-        alvo: escolha.alvo,
+        alvo,
         casos: escolha.casos,
         bot: escolha.bot,
         atual,
         marca: None,
     })
+}
+
+/// Mapa de modos por domínio (36.8): `evolucao/estado/modos.json`, `{"dominio":"sequencial"}`.
+/// Ausente = vazio; mal feito = aviso e vazio.
+fn ler_modos(
+    pastas: &zylos_evolucao::evolucao::Pastas,
+) -> std::collections::BTreeMap<String, zylos_evolucao::modos::ModoLaco> {
+    let caminho = pastas.estado.join("modos.json");
+    let texto = match std::fs::read_to_string(&caminho) {
+        Ok(texto) => texto,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return std::collections::BTreeMap::new();
+        }
+        Err(e) => {
+            tracing::warn!(erro = %e, caminho = %caminho.display(), "modos.json ilegível; usando vazio");
+            return std::collections::BTreeMap::new();
+        }
+    };
+    match serde_json::from_str(&texto) {
+        Ok(mapa) => mapa,
+        Err(e) => {
+            tracing::warn!(erro = %e, caminho = %caminho.display(), "modos.json mal feito; usando vazio");
+            std::collections::BTreeMap::new()
+        }
+    }
 }
 
 /// Interruptor da agregação de exemplos: `ZYLOS_EVOLUCAO_AGREGAR=1`.
@@ -602,6 +631,8 @@ fn semente_agregacao(skill: &str, agora: DateTime<Utc>) -> u64 {
 /// O curador da agregação: o cérebro do proponente, com o prompt de cada fase.
 struct CuradorCerebro {
     cerebro: Arc<dyn zylos_agente::Cerebro>,
+    /// Tokens somados das chamadas feitas.
+    tokens: std::sync::atomic::AtomicU64,
 }
 
 #[async_trait]
@@ -626,6 +657,12 @@ impl Curador for CuradorCerebro {
             )
             .await
             .map_err(|e| zylos_pensar::erro_do_provedor(e).to_string())?;
+        if let Some(u) = r.uso {
+            self.tokens.fetch_add(
+                u.entrada_total() + u.saida,
+                std::sync::atomic::Ordering::Relaxed,
+            );
+        }
         Ok(r.texto())
     }
 }
@@ -637,10 +674,17 @@ async fn agregar_exemplos(
     evo: &Arc<EvolucaoGateway>,
     alvo: &zylos_evolucao::proponente::Alvo,
     cerebro: &Arc<dyn zylos_agente::Cerebro>,
+    usd_por_milhao: f64,
 ) -> zylos_evolucao::proponente::Alvo {
     if !agregar_ligado() || alvo.exemplos.len() <= 3 {
         return alvo.clone();
     }
+    // Cada fase relê os textos: a conta por cima é três leituras e duas escritas do total.
+    let total: usize = alvo.exemplos.iter().map(|t| t.chars().count()).sum();
+    let estimativa = custo_tokens(tokens_de(total) * 5, usd_por_milhao);
+    let Some(reserva) = reservar(evo, estimativa, "agregação dos exemplos") else {
+        return alvo.clone();
+    };
     let pastas = evo.evolucao().pastas();
     let caminho = pastas.estado.join("lote_plateau.json");
     let mut estado = match EstadoLote::carregar(&caminho) {
@@ -654,6 +698,7 @@ async fn agregar_exemplos(
     let inicio = std::time::Instant::now();
     let curador = CuradorCerebro {
         cerebro: cerebro.clone(),
+        tokens: Default::default(),
     };
     let resultado = agregacao::agregar(
         &curador,
@@ -662,6 +707,14 @@ async fn agregar_exemplos(
         semente_agregacao(&alvo.skill, Utc::now()),
     )
     .await;
+    let tokens = curador.tokens.into_inner();
+    if tokens == 0 && resultado.is_err() {
+        cancelar(evo, reserva);
+    } else {
+        // Sem a conta do provedor, vale a estimativa.
+        let tokens = Some(tokens).filter(|t| *t > 0);
+        confirmar(evo, reserva, tokens, usd_por_milhao);
+    }
     let segundos = inicio.elapsed().as_secs_f64();
     let fatias_usadas = resultado.as_ref().map(|r| r.fatias).unwrap_or(0);
     if fatias_usadas > 0 {
@@ -697,6 +750,31 @@ async fn cerebro_local(
 
 fn env_bot(nome: &str) -> Option<String> {
     std::env::var(nome).ok().filter(|b| !b.trim().is_empty())
+}
+
+/// Cache de pedidos do laço, aberto uma vez. `None` se não abriu (segue sem cache).
+fn cache_pedidos() -> Option<Arc<zylos_agente::CachePedidos>> {
+    static CACHE: std::sync::OnceLock<Option<Arc<zylos_agente::CachePedidos>>> =
+        std::sync::OnceLock::new();
+    CACHE
+        .get_or_init(|| {
+            match zylos_agente::CachePedidos::abrir(
+                &crate::dados::caminho("cache_pedidos.db").to_string_lossy(),
+            ) {
+                Ok(cache) => {
+                    let podados = cache.podar(30);
+                    if podados > 0 {
+                        tracing::debug!(podados, "cache de pedidos: podado ao abrir");
+                    }
+                    Some(Arc::new(cache))
+                }
+                Err(e) => {
+                    tracing::warn!(erro = %e, "cache de pedidos não abriu; laço segue sem cache");
+                    None
+                }
+            }
+        })
+        .clone()
 }
 
 /// F36: com o zylos ocioso, roda um laço de melhoria de skill. Com `estado/heldout/alvo.json`
@@ -746,7 +824,20 @@ pub async fn laco_ocioso(
     let juiz_rubrica = match env_bot("ZYLOS_EVOLUCAO_JUIZ") {
         Some(b) => Some(cerebro_local(st, &b, "juiz").await?),
         None => None,
-    };
+    }
+    .map(|cerebro| {
+        if std::env::var("ZYLOS_CACHE_PEDIDOS").is_ok_and(|v| v.trim() == "0") {
+            return cerebro;
+        }
+        let Some(cache) = cache_pedidos() else {
+            return cerebro;
+        };
+        Arc::new(zylos_agente::CerebroComCache::novo(
+            cerebro,
+            cache,
+            "juiz-rubrica",
+        )) as Arc<dyn zylos_agente::Cerebro>
+    });
     let juiz_da_nota = juiz_rubrica.clone();
     // Manual: marca só com os modelos prontos (bot sem modelo tenta de novo na próxima volta)
     // e antes de rodar (um laço que cai não tenta de novo a cada 10 minutos).
@@ -787,7 +878,7 @@ pub async fn laco_ocioso(
             ..Default::default()
         },
     };
-    let alvo = agregar_exemplos(evo, &alvo, &proponente).await;
+    let alvo = agregar_exemplos(evo, &alvo, &proponente, usd_por_milhao).await;
     let prop = ProponenteModelo {
         cerebro: proponente,
         alvo: alvo.clone(),
@@ -827,7 +918,15 @@ pub async fn laco_ocioso(
             }
         }
         if let Some(cerebro) = juiz_da_nota {
-            notar_mudanca(evo, cerebro, &alvo.skill, &casos, &novo, agora).await;
+            notar_mudanca(
+                evo,
+                cerebro,
+                usd_por_milhao,
+                (&alvo.skill, &novo),
+                &casos,
+                agora,
+            )
+            .await;
         }
     }
     Some(rel)
@@ -886,13 +985,54 @@ pub async fn resumo_do_dia(evo: &Arc<EvolucaoGateway>, hoje: NaiveDate) -> Optio
 /// Quantas execuções terminadas o minerador olha de cada vez.
 pub const MINERAR_ULTIMAS: usize = 500;
 
+/// Tokens de um texto, pela regra de quatro caracteres por token.
+fn tokens_de(caracteres: usize) -> u64 {
+    (caracteres / 4) as u64
+}
+
+/// Custo em dólares de `tokens`, pelo preço por milhão.
+fn custo_tokens(tokens: u64, usd_por_milhao: f64) -> f64 {
+    tokens as f64 / 1_000_000.0 * usd_por_milhao
+}
+
+/// 71.30: reserva no teto do dia uma chamada feita fora do laço. `None`: não cabe hoje, ou a
+/// cota do provedor está no limite, e a chamada não deve sair.
+fn reservar(evo: &EvolucaoGateway, estimativa_usd: f64, para: &str) -> Option<Reserva> {
+    let evolucao = evo.evolucao();
+    evolucao
+        .orcamento()
+        .reservar_com_freio(
+            estimativa_usd,
+            zylos_evolucao::orcamento::hoje_local(),
+            &evolucao.freio_cota(),
+        )
+        .map_err(|e| tracing::warn!(erro = %e, para, "a chamada não coube no orçamento do dia"))
+        .ok()
+}
+
+/// Troca a reserva pelo gasto real; `None` (o provedor não informou) cobra a estimativa.
+fn confirmar(evo: &EvolucaoGateway, r: Reserva, tokens: Option<u64>, usd_por_milhao: f64) {
+    let custo = tokens.map_or(r.valor_usd, |t| custo_tokens(t, usd_por_milhao));
+    let hoje = zylos_evolucao::orcamento::hoje_local();
+    if let Err(e) = evo.evolucao().orcamento().confirmar(r, custo, hoje) {
+        tracing::warn!(erro = %e, "o gasto não entrou no orçamento do dia");
+    }
+}
+
+fn cancelar(evo: &EvolucaoGateway, r: Reserva) {
+    let hoje = zylos_evolucao::orcamento::hoje_local();
+    if let Err(e) = evo.evolucao().orcamento().cancelar(r, hoje) {
+        tracing::warn!(erro = %e, "a reserva não voltou para o orçamento do dia");
+    }
+}
+
 /// F71.25: dá nota ao texto novo da skill e guarda para o resumo do dia. Sem nota, só avisa.
 async fn notar_mudanca(
     evo: &Arc<EvolucaoGateway>,
     cerebro: Arc<dyn zylos_agente::Cerebro>,
-    skill: &str,
+    usd_por_milhao: f64,
+    (skill, texto): (&str, &str),
     casos: &[zylos_evolucao::proponente::CasoHeldout],
-    texto: &str,
     agora: DateTime<Utc>,
 ) {
     use zylos_evolucao::nota_mudanca;
@@ -901,9 +1041,26 @@ async fn notar_mudanca(
         .take(10)
         .map(|c| c.rubrica.clone().unwrap_or_else(|| c.pergunta.clone()))
         .collect();
-    let nota = nota_mudanca::JuizMudanca { cerebro }
+    let caracteres =
+        texto.chars().count() + falhas.iter().map(|f| f.chars().count()).sum::<usize>();
+    // 700: o pedido fixo do juiz e a resposta curta dele.
+    let estimativa = custo_tokens(tokens_de(caracteres) + 700, usd_por_milhao);
+    let Some(reserva) = reservar(evo, estimativa, "nota da mudança") else {
+        return;
+    };
+    let nota = match (nota_mudanca::JuizMudanca { cerebro })
         .julgar(skill, &falhas, texto, agora)
-        .await;
+        .await
+    {
+        Ok(j) => {
+            confirmar(evo, reserva, j.tokens, usd_por_milhao);
+            j.nota
+        }
+        Err(e) => {
+            cancelar(evo, reserva);
+            Err(e)
+        }
+    };
     let guardada = nota.and_then(|n| {
         nota_mudanca::guardar(&evo.evolucao().pastas().estado, &n).map_err(|e| e.to_string())
     });
@@ -1689,6 +1846,11 @@ struct PedidoFaltou {
     texto: String,
 }
 
+#[derive(Deserialize)]
+struct PedidoVeto {
+    texto: String,
+}
+
 /// 63.24: "faltou X". Só vira melhoria no roteiro depois de [`zylos_evolucao::faltou::N_PEDIDOS`]
 /// pedidos em pessoas ou dias diferentes; antes disso só conta.
 async fn faltou_rota(
@@ -1731,6 +1893,270 @@ async fn faltou_rota(
     }
 }
 
+/// Defeito 178: os vetos da conversa, dos mais novos para os mais velhos.
+async fn vetos_rota(State(st): State<Estado>, _quem: IdentidadeAdmin) -> Response {
+    let Some(evo) = st else {
+        return desligada();
+    };
+    match evo.evolucao().vetos() {
+        Ok(vs) => Json(json!({
+            "vetos": vs.iter().map(|v| json!({
+                "id": v.id,
+                "texto": v.texto,
+                "quem": v.quem,
+                "quando": v.quando,
+            })).collect::<Vec<_>>(),
+        }))
+        .into_response(),
+        Err(e) => erro(e),
+    }
+}
+
+/// Defeito 178: veta uma ideia na conversa. O texto é o assunto do veto, sem espaços nas
+/// pontas e de 1 a 500 caracteres.
+async fn vetar_rota(
+    State(st): State<Estado>,
+    quem: IdentidadeAdmin,
+    Json(p): Json<PedidoVeto>,
+) -> Response {
+    let Some(evo) = st else {
+        return desligada();
+    };
+    let texto = p.texto.trim();
+    if texto.is_empty() || texto.chars().count() > 500 {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error": "o veto precisa de um assunto de 1 a 500 caracteres"})),
+        )
+            .into_response();
+    }
+    let quem = format!("{}:{}", quem.0.tenant, quem.0.dono);
+    match evo.evolucao().vetar_ideia(texto, &quem) {
+        Ok(id) => (StatusCode::CREATED, Json(json!({"id": id}))).into_response(),
+        Err(e) => erro(e),
+    }
+}
+
+/// Defeito 178: desfaz um veto. 404 quando o id não existe.
+async fn retirar_veto_rota(
+    State(st): State<Estado>,
+    _quem: IdentidadeAdmin,
+    Caminho(id): Caminho<String>,
+) -> Response {
+    let Some(evo) = st else {
+        return desligada();
+    };
+    match evo.evolucao().retirar_veto(&id) {
+        Ok(()) => Json(json!({"ok": true})).into_response(),
+        Err(e) => erro(e),
+    }
+}
+
+/// O assunto do veto, quando a frase começa pelo pedido. `None` quando é conversa comum.
+fn assunto_do_veto(texto: &str) -> Option<&str> {
+    const PEDIDOS: &[&str] = &[
+        "não quero mais essa ideia de",
+        "nao quero mais essa ideia de",
+        "não proponha de novo",
+        "nao proponha de novo",
+        "descarte a ideia de",
+        "descarta a ideia de",
+        "/vetar",
+    ];
+    let t = texto.trim();
+    let resto = PEDIDOS.iter().find_map(|p| {
+        let (inicio, resto) = t.split_at_checked(p.len())?;
+        (inicio.to_lowercase() == *p && resto.starts_with(char::is_whitespace)).then_some(resto)
+    })?;
+    let assunto = resto.trim().trim_end_matches('.');
+    if assunto.chars().count() < 8 {
+        return None;
+    }
+    Some(assunto)
+}
+
+/// Guarda o veto dito na conversa. `None` quando a frase não é pedido de veto; senão o
+/// resultado de guardar o assunto.
+pub fn vetar_pela_conversa(
+    evo: &EvolucaoGateway,
+    texto: &str,
+    quem: &str,
+) -> Option<Result<String, String>> {
+    let assunto = assunto_do_veto(texto)?;
+    let guardado = evo.evolucao().vetar_ideia(assunto, quem);
+    Some(
+        guardado
+            .map(|_| assunto.to_string())
+            .map_err(|e| e.to_string()),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::Body;
+    use axum::http::Request;
+    use tower::ServiceExt;
+
+    fn app(st: Estado) -> Router {
+        router(st).layer(axum::middleware::from_fn(crate::identidade::modo_local))
+    }
+
+    fn estado_temporario() -> (Estado, tempfile::TempDir) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let livro = Arc::new(LivroEmMemoria::default());
+        let motor = EvolucaoGateway::abrir(dir.path(), Nivel::Sozinho, livro).expect("motor");
+        (Some(Arc::new(motor)), dir)
+    }
+
+    async fn corpo_json(resp: Response) -> serde_json::Value {
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .expect("corpo");
+        serde_json::from_slice(&bytes).expect("json")
+    }
+
+    #[tokio::test]
+    async fn vetos_cria_lista_e_retira() {
+        let (st, _dir) = estado_temporario();
+        let app = app(st);
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/evolucao/vetos")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"texto":"cache de sessão"}"#))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(resp.status(), StatusCode::CREATED);
+        let id = corpo_json(resp).await["id"]
+            .as_str()
+            .expect("id")
+            .to_string();
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/evolucao/vetos")
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(resp.status(), StatusCode::OK);
+        let lista = corpo_json(resp).await;
+        assert_eq!(lista["vetos"].as_array().map(Vec::len), Some(1));
+        assert_eq!(lista["vetos"][0]["texto"], "cache de sessão");
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("DELETE")
+                    .uri(format!("/evolucao/vetos/{id}"))
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(resp.status(), StatusCode::OK);
+        let resp = app
+            .oneshot(
+                Request::builder()
+                    .method("DELETE")
+                    .uri(format!("/evolucao/vetos/{id}"))
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn vetos_texto_vazio_e_400() {
+        let (st, _dir) = estado_temporario();
+        let resp = app(st)
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/evolucao/vetos")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"texto":"  "}"#))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[test]
+    fn assunto_do_veto_so_quando_comeca_pelo_pedido() {
+        assert_eq!(
+            assunto_do_veto("não quero mais essa ideia de cache de sessão"),
+            Some("cache de sessão")
+        );
+        assert_eq!(
+            assunto_do_veto("não proponha de novo cache de sessão"),
+            Some("cache de sessão")
+        );
+        assert_eq!(
+            assunto_do_veto("descarte a ideia de cache de sessão"),
+            Some("cache de sessão")
+        );
+        assert_eq!(
+            assunto_do_veto("/vetar cache de sessão"),
+            Some("cache de sessão")
+        );
+        // Maiúscula e ponto final não mudam o assunto.
+        assert_eq!(
+            assunto_do_veto("Não proponha de novo a troca do banco."),
+            Some("a troca do banco")
+        );
+        assert_eq!(
+            assunto_do_veto("NÃO PROPONHA DE NOVO a troca do banco."),
+            Some("a troca do banco")
+        );
+        // Assunto curto demais não vale.
+        assert_eq!(assunto_do_veto("não proponha de novo cache"), None);
+        // Pedido comum de trabalho não é veto.
+        assert_eq!(assunto_do_veto("revisa o código do PR 12"), None);
+        assert_eq!(assunto_do_veto("pode revisar o código do PR 12?"), None);
+        assert_eq!(assunto_do_veto("descarte o arquivo antigo"), None);
+        assert_eq!(assunto_do_veto("não quero mais essa ideia"), None);
+        assert_eq!(assunto_do_veto("não proponha de novo"), None);
+    }
+
+    #[test]
+    fn vetar_pela_conversa_guarda_e_devolve_o_assunto() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let evo = EvolucaoGateway::abrir(
+            dir.path(),
+            Nivel::Sozinho,
+            Arc::new(LivroEmMemoria::default()),
+        )
+        .expect("abrir evolução");
+        assert_eq!(
+            vetar_pela_conversa(&evo, "Não proponha de novo a troca do banco.", "ana"),
+            Some(Ok("a troca do banco".to_string()))
+        );
+        assert_eq!(
+            vetar_pela_conversa(&evo, "revisa o código do PR 12", "ana"),
+            None
+        );
+        let vetos = evo.evolucao().vetos().expect("vetos");
+        assert_eq!(vetos.len(), 1);
+        assert_eq!(
+            (vetos[0].texto.as_str(), vetos[0].quem.as_str()),
+            ("a troca do banco", "ana")
+        );
+    }
+}
+
 /// As rotas (estado próprio; vira `Router<()>` para o `.merge`).
 pub fn router(st: Estado) -> Router {
     Router::new()
@@ -1749,7 +2175,10 @@ pub fn router(st: Estado) -> Router {
         .route("/evolucao/faltou", post(faltou_rota))
         .route("/evolucao/lacos", get(lacos))
         .route("/evolucao/lote", get(lote))
+        .route("/evolucao/proveniencia", get(proveniencia))
         .route("/evolucao/lacos/:id/descartar", post(descartar_laco))
+        .route("/evolucao/vetos", get(vetos_rota).post(vetar_rota))
+        .route("/evolucao/vetos/:id", delete(retirar_veto_rota))
         .with_state(st)
 }
 
@@ -1765,6 +2194,27 @@ async fn lote(State(st): State<Estado>, _quem: IdentidadeAdmin) -> Response {
         }
         Err(e) => erro_interno(e),
     }
+}
+
+/// F71.30: proveniência das skills — cada skill ativa com os padrões que a motivaram.
+async fn proveniencia(State(st): State<Estado>, _quem: IdentidadeAdmin) -> Response {
+    if st.is_none() {
+        return desligada();
+    }
+    let raizes = zylos_ferramentas::skills::raizes_do_ambiente(&|k| std::env::var(k).ok());
+    // A mesma ordem do catálogo: skill repetida vale a da primeira pasta.
+    let mut skills = std::collections::BTreeMap::new();
+    for raiz in raizes {
+        let grafo = zylos_ferramentas::skills::grafo_de_proveniencia(&raiz);
+        for no in grafo.active_skills() {
+            let padroes = grafo.motivations(&no.skill_id).unwrap_or_default();
+            skills
+                .entry(no.skill_id.clone())
+                .or_insert_with(|| json!({ "skill": no.skill_id, "padroes": padroes }));
+        }
+    }
+    let skills: Vec<serde_json::Value> = skills.into_values().collect();
+    Json(json!({ "skills": skills })).into_response()
 }
 
 /// As skills que o agente chamou na execução: `(true, nome)` para `skills.ler`, `(false, nome)`
@@ -1983,5 +2433,144 @@ mod testes_cacador {
             vec!["crates/a", "crates/b", "crates/c"]
         );
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod testes_orcamento {
+    use super::*;
+    use std::collections::VecDeque;
+    use std::sync::Mutex;
+    use zylos_pensar::conversa::{DefinicaoFerramenta, MotivoParada, Parte, RespostaConversa};
+    use zylos_pensar::linguas::ErroProvedor;
+
+    fn hoje() -> NaiveDate {
+        zylos_evolucao::orcamento::hoje_local()
+    }
+
+    fn situacao(evo: &EvolucaoGateway) -> zylos_evolucao::orcamento::Situacao {
+        evo.evolucao()
+            .orcamento()
+            .situacao(hoje())
+            .expect("situação")
+    }
+
+    fn gateway_temporario() -> (EvolucaoGateway, tempfile::TempDir) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let evo = EvolucaoGateway::abrir(
+            dir.path(),
+            zylos_evolucao::Nivel::Sozinho,
+            Arc::new(zylos_evolucao::LivroEmMemoria::default()),
+        )
+        .expect("motor");
+        (evo, dir)
+    }
+
+    #[test]
+    fn reservar_e_confirmar_com_tokens_conhecidos() {
+        let (evo, _dir) = gateway_temporario();
+        let reserva = reservar(&evo, 0.1, "teste").expect("reserva");
+        confirmar(&evo, reserva, Some(1_000_000), 2.0);
+        let s = situacao(&evo);
+        assert_eq!(s.gasto_usd, 2.0);
+        assert_eq!(s.reservado_usd, 0.0);
+    }
+
+    #[test]
+    fn confirmar_sem_tokens_cobra_a_estimativa() {
+        let (evo, _dir) = gateway_temporario();
+        let reserva = reservar(&evo, 0.1, "teste").expect("reserva");
+        confirmar(&evo, reserva, None, 2.0);
+        let s = situacao(&evo);
+        assert_eq!(s.gasto_usd, 0.1);
+        assert_eq!(s.reservado_usd, 0.0);
+    }
+
+    #[test]
+    fn cancelar_zera_gasto_e_reserva() {
+        let (evo, _dir) = gateway_temporario();
+        let reserva = reservar(&evo, 0.1, "teste").expect("reserva");
+        cancelar(&evo, reserva);
+        let s = situacao(&evo);
+        assert_eq!(s.gasto_usd, 0.0);
+        assert_eq!(s.reservado_usd, 0.0);
+    }
+
+    #[test]
+    fn reservar_acima_do_teto_devolve_none() {
+        let (evo, _dir) = gateway_temporario();
+        assert!(reservar(&evo, 1_000_000.0, "teste").is_none());
+    }
+
+    struct CerebroFalso {
+        respostas: Mutex<VecDeque<Result<RespostaConversa, ErroProvedor>>>,
+    }
+
+    impl CerebroFalso {
+        fn novo(respostas: Vec<Result<RespostaConversa, ErroProvedor>>) -> Arc<Self> {
+            Arc::new(Self {
+                respostas: Mutex::new(respostas.into_iter().collect()),
+            })
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl zylos_agente::Cerebro for CerebroFalso {
+        fn provedor(&self) -> &str {
+            "falso"
+        }
+
+        fn modelo(&self) -> &str {
+            "falso"
+        }
+
+        async fn pensar(
+            &self,
+            _sistema: &str,
+            _mensagens: &[zylos_pensar::conversa::Mensagem],
+            _ferramentas: &[DefinicaoFerramenta],
+        ) -> Result<RespostaConversa, ErroProvedor> {
+            self.respostas
+                .lock()
+                .expect("fila")
+                .pop_front()
+                .expect("resposta")
+        }
+    }
+
+    fn resposta(texto: &str, tokens: u64) -> RespostaConversa {
+        RespostaConversa {
+            partes: vec![Parte::texto(texto.to_string())],
+            chamadas: vec![],
+            motivo_parada: MotivoParada::Fim,
+            uso: Some(zylos_pensar::conversa::UsoConversa {
+                entrada: tokens,
+                ..Default::default()
+            }),
+        }
+    }
+
+    #[tokio::test]
+    async fn notar_mudanca_com_json_invalido_cobra_os_tokens() {
+        let (evo, _dir) = gateway_temporario();
+        let evo = Arc::new(evo);
+        let cerebro = CerebroFalso::novo(vec![Ok(resposta("não é json", 1000))]);
+        notar_mudanca(&evo, cerebro, 2.0, ("skill", "texto"), &[], Utc::now()).await;
+        let s = situacao(&evo);
+        assert_eq!(s.gasto_usd, 0.002);
+        assert_eq!(s.reservado_usd, 0.0);
+    }
+
+    #[tokio::test]
+    async fn notar_mudanca_com_erro_nao_gasta() {
+        let (evo, _dir) = gateway_temporario();
+        let evo = Arc::new(evo);
+        let cerebro = CerebroFalso::novo(vec![Err(ErroProvedor::Rede {
+            motivo: "falhou".to_string(),
+        })]);
+        notar_mudanca(&evo, cerebro, 2.0, ("skill", "texto"), &[], Utc::now()).await;
+        let s = situacao(&evo);
+        assert_eq!(s.gasto_usd, 0.0);
+        assert_eq!(s.reservado_usd, 0.0);
     }
 }

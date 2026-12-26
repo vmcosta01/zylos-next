@@ -7,6 +7,8 @@ pub mod acordar_api;
 pub mod agentes_arquivo;
 pub mod agents_api;
 pub mod agui_api;
+pub mod ajustes;
+pub mod ajustes_api;
 pub mod analytics_api;
 pub mod api_auth;
 pub mod apis_api;

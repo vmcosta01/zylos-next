@@ -883,6 +883,14 @@ fn quem_falou(a: &Autor) -> String {
     }
 }
 
+/// F45.14: o que a pessoa combinou no questionário, ou nada se ela não respondeu.
+fn bloco_combinado(q: &crate::questionario::Questionario) -> String {
+    if q.respostas.is_empty() {
+        return String::new();
+    }
+    format!("\n\n{}", q.bloco_para_prompt().trim_end())
+}
+
 /// O pedido de uma volta do coordenador. Ele acorda por eventos (`motivos`: a pessoa
 /// escreveu, uma conversa mudou de estado, um cartão foi respondido) e recebe o que precisa
 /// para decidir sem perguntar de novo: instruções do projeto, memória, conversas e o fim do
@@ -893,6 +901,7 @@ pub fn pedido_do_coordenador(
     conversas: &[ConversaVista],
     chat: &[Mensagem],
     memoria: &str,
+    questionario: &crate::questionario::Questionario,
 ) -> String {
     let mut s = format!(
         "Você coordena o projeto {}. A pessoa conversa com você no chat do projeto.",
@@ -924,6 +933,11 @@ pub fn pedido_do_coordenador(
             "\n\nInstruções do projeto (valem sempre):\n{}",
             e.instrucoes.trim()
         ));
+    }
+    s.push_str(&bloco_combinado(questionario));
+    let pendencias = questionario.pendencias_para_prompt();
+    if !pendencias.is_empty() {
+        s.push_str(&format!("\n\n{}", pendencias.trim_end()));
     }
     let outros: Vec<_> = e.cargos.iter().filter(|c| c.chefe.is_some()).collect();
     if !outros.is_empty() {
@@ -1085,8 +1099,14 @@ pub fn linha_da_hora_utc(agora: DateTime<Utc>) -> String {
 }
 
 /// O pedido de uma conversa: o de trabalho da empresa mais as instruções do projeto.
-pub fn pedido_da_conversa(e: &crate::Empresa, q: &crate::Quadro, t: &Tarefa) -> String {
+pub fn pedido_da_conversa(
+    e: &crate::Empresa,
+    q: &crate::Quadro,
+    t: &Tarefa,
+    questionario: &crate::questionario::Questionario,
+) -> String {
     let mut s = crate::pedido_de_trabalho(e, q, t);
+    s.push_str(&bloco_combinado(questionario));
     s.push_str(&bloco_regras_de_trabalho(e));
     if !e.instrucoes.trim().is_empty() {
         s.push_str(&format!(
@@ -2811,11 +2831,11 @@ mod tests {
         };
         let e = crate::tests::redacao();
         let mut conversas = vec![vista(1, "Post antigo", EstadoConversa::Arquivada)];
-        let pedido = pedido_do_coordenador(&e, &[], &conversas, &[], "");
+        let pedido = pedido_do_coordenador(&e, &[], &conversas, &[], "", &Default::default());
         assert!(pedido.contains("Conversas: nenhuma ainda."));
 
         conversas.push(vista(2, "Post novo", EstadoConversa::Concluida));
-        let pedido = pedido_do_coordenador(&e, &[], &conversas, &[], "");
+        let pedido = pedido_do_coordenador(&e, &[], &conversas, &[], "", &Default::default());
         assert!(pedido.contains("#2 Post novo"));
         assert!(!pedido.contains("Post antigo"));
     }
@@ -3222,6 +3242,7 @@ mod tests {
             &conversas,
             &chat,
             "## estilo\nCurto.",
+            &Default::default(),
         );
         assert!(p.starts_with(&format!("Você coordena o projeto {}", e.nome)));
         assert!(p.contains("Responda em português."));
@@ -3238,9 +3259,36 @@ mod tests {
     }
 
     #[test]
+    fn questionario_vai_no_pedido_e_so_se_pergunta_uma_vez() {
+        let e = crate::tests::redacao();
+        let mut q = crate::questionario::Questionario::default();
+        q.responder("voz", "Formal e direta.").unwrap();
+        let p = pedido_do_coordenador(&e, &[], &[], &[], "", &q);
+        assert!(p.contains("Como os textos devem soar? Formal e direta."));
+        assert!(p.contains("numa mensagem só"));
+        assert!(p.contains("- pronto: "));
+        assert!(!p.contains("- voz: "), "resposta dada não se pergunta");
+
+        q.perguntado_em = Some("2026-12-25T12:00:00Z".into());
+        let p = pedido_do_coordenador(&e, &[], &[], &[], "", &q);
+        assert!(!p.contains("numa mensagem só"));
+        assert!(p.contains("não as repita"));
+
+        // A conversa recebe o combinado, nunca as perguntas.
+        let c = pedido_da_conversa(
+            &e,
+            &crate::Quadro::default(),
+            &tarefa(Situacao::Fazendo),
+            &q,
+        );
+        assert!(c.contains("Formal e direta."));
+        assert!(!c.contains("projeto.combinar"));
+    }
+
+    #[test]
     fn coordenador_conduz_a_entrevista_e_divide_o_lote() {
         let e = crate::tests::redacao();
-        let c = pedido_do_coordenador(&e, &[], &[], &[], "");
+        let c = pedido_do_coordenador(&e, &[], &[], &[], "", &Default::default());
         assert!(c.contains("projeto.dividir_lote"));
         assert!(c.contains("skills.da_entrevista"));
         let mut ultima = 0;
@@ -3257,8 +3305,8 @@ mod tests {
         e.instrucoes = "Sem emojis.".into();
         let q = crate::Quadro::default();
         let t = tarefa(Situacao::Fazendo);
-        let conversa = pedido_da_conversa(&e, &q, &t);
-        let coordenador = pedido_do_coordenador(&e, &[], &[], &[], "");
+        let conversa = pedido_da_conversa(&e, &q, &t, &Default::default());
+        let coordenador = pedido_do_coordenador(&e, &[], &[], &[], "", &Default::default());
         for p in [&conversa, &coordenador] {
             assert!(p.contains("Regras de trabalho:"));
             assert!(p.contains("leitura mais provável"));
@@ -3628,9 +3676,11 @@ mod tests {
         let mut e = crate::tests::redacao();
         let t = tarefa(Situacao::Fazendo);
         let q = Quadro::default();
-        assert!(!pedido_da_conversa(&e, &q, &t).contains("Instruções do projeto"));
+        assert!(
+            !pedido_da_conversa(&e, &q, &t, &Default::default()).contains("Instruções do projeto")
+        );
         e.instrucoes = "Sem emojis.".into();
-        let p = pedido_da_conversa(&e, &q, &t);
+        let p = pedido_da_conversa(&e, &q, &t, &Default::default());
         assert!(p.contains("Tarefa #1: Escrever o post"));
         assert!(p.ends_with("Instruções do projeto (valem sempre):\nSem emojis."));
     }

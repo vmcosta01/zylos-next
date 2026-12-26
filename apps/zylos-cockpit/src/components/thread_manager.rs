@@ -112,6 +112,7 @@ pub fn ThreadManager() -> impl IntoView {
             {move || action_error.get().map(|m| view! {
                 <div class="error-banner" role="alert"><p>{m}</p></div>
             })}
+            <super::importar_conversa::ImportarConversa ao_importar=Callback::new(move |()| load()) />
 
             {move || match data.get() {
                 None => view! { <div class="thread-loading">{crate::t!("Carregando threads...", "Loading threads...")}</div> }.into_any(),

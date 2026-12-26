@@ -35,6 +35,15 @@ struct PedidoNaTela {
     /// Pedidos com o mesmo hash são iguais e podem ser aprovados juntos (F15.7).
     #[serde(default)]
     hash_equivalencia: Option<String>,
+    /// Por que o pedido precisa de aprovação (motivos em texto simples).
+    #[serde(default)]
+    por_que: Vec<String>,
+    /// Canal de onde o pedido veio ("telegram", "cockpit", ...), se conhecido.
+    #[serde(default)]
+    canal_origem: Option<String>,
+    /// Escopo da liberação de sessão que o pedido aceita ("conversa" ou "tarefa"), se houver.
+    #[serde(default)]
+    nesta_execucao: Option<String>,
 }
 
 /// Junta os pedidos iguais (mesmo `hash_equivalencia`) mantendo a ordem em que o
@@ -364,6 +373,36 @@ fn ApprovalRules() -> impl IntoView {
     }
 }
 
+/// Rótulo e explicação do botão de liberação de sessão, conforme o escopo que o pedido
+/// aceita. `None` quando o pedido não aceita liberação de sessão.
+fn textos_nesta_execucao(
+    onde: Option<&str>,
+    bot: &str,
+    ferramenta: &str,
+) -> Option<(String, String)> {
+    match onde {
+        Some("conversa") => Some((
+            crate::t!("Permitir nesta conversa", "Allow in this conversation").to_string(),
+            crate::tf!(
+                "\"Permitir nesta conversa\": {bot} pode usar {ferramenta} sem perguntar de novo, só nesta conversa, por até 8 horas ou até o Zylos reiniciar.",
+                "\"Allow in this conversation\": {bot} can use {ferramenta} without asking again, only in this conversation, for up to 8 hours or until Zylos restarts.",
+                bot = bot,
+                ferramenta = ferramenta
+            ),
+        )),
+        Some("tarefa") => Some((
+            crate::t!("Permitir nesta tarefa", "Allow in this task").to_string(),
+            crate::tf!(
+                "\"Permitir nesta tarefa\": {bot} pode usar {ferramenta} sem perguntar de novo, só nesta tarefa, por até 8 horas ou até o Zylos reiniciar.",
+                "\"Allow in this task\": {bot} can use {ferramenta} without asking again, only in this task, for up to 8 hours or until Zylos restarts.",
+                bot = bot,
+                ferramenta = ferramenta
+            ),
+        )),
+        _ => None,
+    }
+}
+
 #[component]
 fn InlineApprovalCard(
     approval: PedidoNaTela,
@@ -404,9 +443,15 @@ fn InlineApprovalCard(
     let on_resolve_approve = on_resolve.clone();
     let on_resolve_reject = on_resolve.clone();
     let on_resolve_always = on_resolve.clone();
+    let on_resolve_session = on_resolve.clone();
     let risk = Risk::da_categoria(&approval.action_category);
     let (show_always_confirm, set_show_always_confirm) = signal(false);
     let always_scope = format!("{} · {}", approval.bot_id, approval.tool_name);
+    let nesta_execucao = textos_nesta_execucao(
+        approval.nesta_execucao.as_deref(),
+        &approval.bot_id,
+        &approval.tool_name,
+    );
 
     view! {
         <div class=card_class style=scale_style>
@@ -430,6 +475,28 @@ fn InlineApprovalCard(
                 </details>
                 <p class="approval-time" title={approval.created_at.clone()}>{crate::tf!("Criado: {}", "Created: {}", data_local(&approval.created_at))}</p>
             </div>
+
+            {move || {
+                if approval.por_que.is_empty() {
+                    return None;
+                }
+                Some(view! {
+                    <div class="approval-por-que">
+                        <p class="approval-por-que-titulo">{crate::t!("Por que estou perguntando:", "Why I'm asking:")}</p>
+                        <ul>
+                            {approval.por_que.iter().map(|m| view! { <li>{m.clone()}</li> }).collect::<Vec<_>>()}
+                        </ul>
+                    </div>
+                })
+            }}
+
+            {move || {
+                approval.canal_origem.as_ref().map(|canal| {
+                    view! {
+                        <p class="approval-canal">{crate::tf!("Pedido feito pelo {}", "Request made via {}", canal)}</p>
+                    }
+                })
+            }}
 
             {move || {
                 if show_reason_input.get() && state.get() == CardState::Pending {
@@ -531,7 +598,26 @@ fn InlineApprovalCard(
                                 }
                             });
                         };
+                        let id = id_clone.clone();
+                        let on_resolve = on_resolve_session.clone();
+                        let session_handler = move |_| {
+                            set_state.set(CardState::Resolving);
+                            let id = id.clone();
+                            let on_resolve = on_resolve.clone();
+                            spawn_local(async move {
+                                match resolve_approval(&id, "allow_session", None).await {
+                                    Ok(_) => {
+                                        on_resolve(id, "allow_session".to_string());
+                                    }
+                                    Err(e) => {
+                                        set_state.set(CardState::Error);
+                                        set_error_msg.set(Some(crate::ui_error::report("Falha ao resolver", &e)));
+                                    }
+                                }
+                            });
+                        };
                         let always_scope = always_scope.clone();
+                        let nesta_execucao = nesta_execucao.clone();
 
                         view! {
                             <>
@@ -543,6 +629,19 @@ fn InlineApprovalCard(
                                     <i class="ph ph-check" aria-hidden="true"></i>
                                     {crate::t!("Permitir uma vez", "Allow once")}
                                 </button>
+                                {if let Some((rotulo, _)) = nesta_execucao.clone() {
+                                    view! {
+                                        <button
+                                            class="cta-secondary approval-btn-session"
+                                            on:click=session_handler
+                                        >
+                                            <i class="ph ph-clock" aria-hidden="true"></i>
+                                            {rotulo}
+                                        </button>
+                                    }.into_any()
+                                } else {
+                                    ().into_any()
+                                }}
                                 <button
                                     class="cta-secondary approval-btn-always"
                                     aria-label={crate::t!("Sempre permitir ações como esta", "Always allow actions like this")}
@@ -553,6 +652,11 @@ fn InlineApprovalCard(
                                     <i class="ph ph-shield-check" aria-hidden="true"></i>
                                     {crate::t!("Sempre permitir", "Always allow")}
                                 </button>
+                                {if let Some((_, explicacao)) = nesta_execucao.clone() {
+                                    view! { <p class="approval-hint">{explicacao}</p> }.into_any()
+                                } else {
+                                    ().into_any()
+                                }}
                                 {move || if show_always_confirm.get() {
                                     let confirm = always_handler.clone();
                                     view! {
@@ -601,7 +705,9 @@ fn ApprovalReceiptCard(receipt: ApprovalReceipt) -> impl IntoView {
 
     let decision_text = match receipt.decision.as_str() {
         "allow_once" => crate::t!("Permitido uma vez", "Allowed once").to_string(),
-        "allow_session" => crate::t!("Aprovado (sessão)", "Approved (session)").to_string(),
+        "allow_session" => {
+            crate::t!("Permitido por até 8 horas", "Allowed for up to 8 hours").to_string()
+        }
         "allow_always" => crate::t!("Permitido sempre", "Always allowed").to_string(),
         "refuse" => crate::t!("Recusado", "Rejected").to_string(),
         "escalate" => crate::t!("Escalado", "Escalated").to_string(),
@@ -798,7 +904,9 @@ pub struct DecisionLine {
 fn decision_text(decision: &str) -> String {
     match decision {
         "allow_once" => crate::t!("permitiu uma vez", "allowed once").to_string(),
-        "allow_session" => crate::t!("permitiu na sessão", "allowed for the session").to_string(),
+        "allow_session" => {
+            crate::t!("permitiu por até 8 horas", "allowed for up to 8 hours").to_string()
+        }
         "allow_always" => crate::t!("permitiu sempre", "always allowed").to_string(),
         "refuse" => "recusou".to_string(),
         other => other.to_string(),
@@ -1280,8 +1388,30 @@ mod decision_tests {
     fn texto_da_decisao() {
         assert_eq!(decision_text("allow_once"), "permitiu uma vez");
         assert_eq!(decision_text("allow_always"), "permitiu sempre");
+        assert_eq!(decision_text("allow_session"), "permitiu por até 8 horas");
         assert_eq!(decision_text("refuse"), "recusou");
         assert_eq!(decision_text("outra"), "outra");
+    }
+
+    #[test]
+    fn textos_nesta_execucao_cobrem_os_escopos() {
+        let (rotulo, explicacao) =
+            textos_nesta_execucao(Some("conversa"), "bot-1", "email.enviar").unwrap();
+        assert_eq!(rotulo, "Permitir nesta conversa");
+        assert!(explicacao.contains("só nesta conversa, por até 8 horas"));
+        assert!(explicacao.contains("bot-1"));
+        assert!(explicacao.contains("email.enviar"));
+
+        let (rotulo, explicacao) =
+            textos_nesta_execucao(Some("tarefa"), "bot-1", "email.enviar").unwrap();
+        assert_eq!(rotulo, "Permitir nesta tarefa");
+        assert!(explicacao.contains("só nesta tarefa, por até 8 horas"));
+
+        assert_eq!(textos_nesta_execucao(None, "bot-1", "email.enviar"), None);
+        assert_eq!(
+            textos_nesta_execucao(Some("outro"), "bot-1", "email.enviar"),
+            None
+        );
     }
 
     #[test]

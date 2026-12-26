@@ -86,6 +86,9 @@ fn panel_for(key: &str) -> AnyView {
         // Modelo padrão das preferências, com a carta de despedida (F47.4): fora do módulo
         // principal pelo limite de 1 MB.
         "modelo-padrao" => view! { <zylos_cockpit::components::configuracao::ModeloPadrao /> }.into_any(),
+        // Ajustes automáticos e limites de uso das preferências (F45.13, F16).
+        "config-ajustes" => view! { <zylos_cockpit::components::ajustes_automaticos::AjustesAutomaticos /> }.into_any(),
+        "config-cotas" => view! { <zylos_cockpit::components::cotas_painel::PainelCotas /> }.into_any(),
         "config-mods" => view! { <zylos_cockpit::components::mods_painel::ConfigMods /> }.into_any(),
         // Busca na web e execução de código das preferências: fora do módulo principal pelo
         // limite de 1 MB (lotes 68 e 69).
@@ -148,6 +151,9 @@ fn panel_for(key: &str) -> AnyView {
         "tab-goals" => view! {
             <div class="tab-panel tab-panel-goals">
                 <GoalsPanel />
+                // F34.22 e F34.11: plano forte com execução barata, e o conselho de modelos.
+                <zylos_cockpit::components::plano_forte::PlanoForte />
+                <zylos_cockpit::components::conselho::Conselho />
             </div>
         }
         .into_any(),
@@ -296,6 +302,7 @@ fn panel_for(key: &str) -> AnyView {
         "tab-integrations" => view! {
         <div class="tab-panel tab-panel-integrations">
         <IntegrationsPanel />
+        <zylos_cockpit::components::composio_painel::PainelComposio />
         <ApisOpenApiPanel />
         </div>
         }

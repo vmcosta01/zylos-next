@@ -24,10 +24,12 @@ pub struct Questionario {
     /// Quando a última pergunta foi respondida (RFC 3339).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub respondido_em: Option<String>,
+    /// Quando o coordenador fez as perguntas no chat (RFC 3339): elas não se repetem.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub perguntado_em: Option<String>,
 }
 
 impl Questionario {
-    /// O questionário gravado na pasta do projeto, ou um vazio.
     /// O questionário gravado na pasta, ou um vazio se ainda não existe. Arquivo que não se lê
     /// é erro: tratá-lo como vazio faria a próxima gravação apagar as respostas.
     pub fn ler(pasta: &Path) -> Result<Questionario, String> {
@@ -70,6 +72,47 @@ impl Questionario {
 
     pub fn completo(&self) -> bool {
         self.proxima_pergunta().is_none()
+    }
+
+    /// Se o coordenador ainda precisa fazer as perguntas no chat.
+    pub fn a_perguntar(&self) -> bool {
+        self.perguntado_em.is_none() && !self.completo()
+    }
+
+    /// Se a resposta já cobre as perguntas pendentes: exige pelo menos
+    /// `min(pendentes, 3)` sinais de "?", onde pendentes é o número de
+    /// perguntas sem resposta. Falso quando `a_perguntar()` é falso.
+    pub fn foi_perguntado(&self, resposta: &str) -> bool {
+        if !self.a_perguntar() {
+            return false;
+        }
+        let pendentes = PERGUNTAS
+            .iter()
+            .filter(|(chave, _)| !self.respostas.contains_key(*chave))
+            .count();
+        let exigidas = pendentes.min(3);
+        resposta.chars().filter(|c| *c == '?').count() >= exigidas
+    }
+
+    /// O que falta responder, para o coordenador perguntar uma vez só e gravar o que vier.
+    pub fn pendencias_para_prompt(&self) -> String {
+        if self.completo() {
+            return String::new();
+        }
+        let mut bloco = String::from(if self.a_perguntar() {
+            "Questionário do projeto, ainda sem resposta. Faça estas perguntas à pessoa numa \
+             mensagem só, na próxima resposta sua, e siga trabalhando sem esperar. Grave cada \
+             resposta com projeto.combinar:\n"
+        } else {
+            "Questionário do projeto: você já fez estas perguntas, não as repita. Se a pessoa \
+             responder alguma, grave com projeto.combinar:\n"
+        });
+        for (chave, texto) in PERGUNTAS {
+            if !self.respostas.contains_key(chave) {
+                bloco.push_str(&format!("- {chave}: {texto}\n"));
+            }
+        }
+        bloco
     }
 
     /// As respostas num bloco curto para o coordenador do projeto.
@@ -200,6 +243,22 @@ mod testes {
         assert!(q.responder("outra", "x").is_err());
         assert!(q.responder("voz", "  ").is_err());
         Ok(())
+    }
+
+    #[test]
+    fn foi_perguntado_exige_sinais_de_interrogacao_suficientes() {
+        let d = tempfile::tempdir().unwrap();
+        let loja = crate::Loja::nova(d.path());
+        let mut q = loja.questionario("acme").unwrap();
+        assert!(!q.foi_perguntado(""));
+        assert!(!q.foi_perguntado("uma pergunta?"));
+        assert!(!q.foi_perguntado("duas perguntas??"));
+        assert!(q.foi_perguntado("tres perguntas???"));
+        assert!(q.foi_perguntado("tres perguntas??? e mais uma?"));
+        for (chave, _) in PERGUNTAS {
+            q.responder(chave, &format!("resposta de {chave}")).unwrap();
+        }
+        assert!(!q.foi_perguntado("???"));
     }
 
     #[test]

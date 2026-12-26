@@ -56,6 +56,8 @@ Comércio de alternativas rejeitado: não há login por senha no gateway (`/auth
 | `zylos-cli eval ...` | Datasets e experimentos A/B |
 | `zylos-cli rastros listar|ver|exportar` | Execuções e seus spans (OpenTelemetry) |
 | `zylos-cli evidencias verificar` | Confere a cadeia do livro de evidências nesta máquina |
+| `zylos-cli evidencias trocar-chave --sim` | Troca a chave do livro de evidências (a cadeia antiga continua conferível) |
+| `zylos-cli comparar-telas` | Compara duas imagens de tela |
 | `zylos-cli execucao ver <id>` / `listar` | Consulta direta ao banco local de execuções, sem gateway |
 | `zylos-cli contexto ler <chave> --execucao <id>` | A saída guardada `<<ccr:CHAVE>>`, inteira e em ordem |
 | `zylos-cli politicas testar [--bot X] [--projeto P] [--ferramenta N]` | Confere os `politicas.toml` (instalação, projeto, bot), roda os exemplos e diz qual regra vale para uma chamada |

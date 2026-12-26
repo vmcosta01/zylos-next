@@ -785,6 +785,16 @@ async fn get_descobrir(
         ..Default::default()
     };
     let achados = zylos_pensar::descoberta::descobrir(&op).await;
+    // Detectar chama programas do sistema (wmic, nvidia-smi): fora do executor assíncrono.
+    let maquina = tokio::task::spawn_blocking(|| {
+        let m = zylos_pensar::hardware::detectar();
+        zylos_pensar::hardware::texto(&m, &zylos_pensar::hardware::sugerir(&m))
+    })
+    .await
+    .unwrap_or_else(|e| {
+        tracing::warn!(erro = %e, "a detecção da máquina falhou");
+        String::new()
+    });
     let cadastrados: Vec<String> = zylos_pensar::listar_provedores(&st.cfg, &ambiente)
         .map(|l| l.into_iter().map(|p| p.endereco).collect())
         .unwrap_or_default();
@@ -801,7 +811,8 @@ async fn get_descobrir(
             v
         })
         .collect();
-    Json(serde_json::json!({ "rede": q.rede, "achados": lista })).into_response()
+    Json(serde_json::json!({ "rede": q.rede, "achados": lista, "maquina": maquina }))
+        .into_response()
 }
 
 /// `POST /api/v1/provedores` — grava uma ficha nova no `provedores.toml` (o corpo é a ficha:
