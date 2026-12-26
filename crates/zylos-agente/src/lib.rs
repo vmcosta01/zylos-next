@@ -3552,6 +3552,10 @@ impl Agente {
                 }
                 Some(Ok(Ok(mut r))) => {
                     nomes.devolver(&mut r.chamadas);
+                    for chamada in &mut r.chamadas {
+                        self.ferramentas
+                            .traduzir_argumentos(&chamada.nome, &mut chamada.argumentos);
+                    }
                     // Contexto que enche de novo mais adiante ganha outra compactação.
                     compactou_por_falha = false;
                     r

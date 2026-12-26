@@ -217,7 +217,9 @@ fn resumo_chamadas(e: &zylos_agente::Execucao) -> String {
         .join("\n")
 }
 
-/// Trata uma mensagem que chegou de um canal e devolve o que responder.
+/// Trata uma mensagem que chegou de um canal e devolve o que responder. A chave da conversa
+/// é `{canal}:{conversa}`: o webhook usa outra chave (ver `post_webhook`), para não
+/// herdar o estado de um canal nativo com o mesmo nome.
 pub async fn receber(
     st: &ExecucoesState,
     canal: &str,
@@ -226,26 +228,46 @@ pub async fn receber(
     quem: &str,
     msg: &str,
 ) -> Vec<Resposta> {
+    receber_com_chave(
+        st,
+        canal,
+        conversa,
+        bot,
+        quem,
+        msg,
+        &format!("{canal}:{conversa}"),
+    )
+    .await
+}
+
+async fn receber_com_chave(
+    st: &ExecucoesState,
+    canal: &str,
+    conversa: &str,
+    bot: &str,
+    quem: &str,
+    msg: &str,
+    chave: &str,
+) -> Vec<Resposta> {
     let msg = msg.trim();
     if msg.is_empty() {
         return Vec::new();
     }
-    let chave = format!("{canal}:{conversa}");
     // F37.19: `/orientar texto` chega à execução que ainda roda, sem cancelar nem esperar.
     if let Some(t) = msg
         .strip_prefix("/orientar")
         .filter(|r| r.starts_with(char::is_whitespace))
     {
         return vec![texto(
-            orientar_pelo_canal(st, &chave, canal, quem, t.trim()).await,
+            orientar_pelo_canal(st, chave, canal, quem, t.trim()).await,
         )];
     }
-    let numero = preemptar(st, &chave, quem, msg);
+    let numero = preemptar(st, chave, quem, msg);
     let trava = st
         .areas
         .canais
         .conversas
-        .entry(chave.clone())
+        .entry(chave.to_string())
         .or_default()
         .clone();
     let mut c = trava.lock().await;
@@ -362,7 +384,7 @@ pub async fn receber(
                 profundidade_evento: 0,
                 tarefa: msg.to_string(),
                 historico: c.historico.clone(),
-                conversa_id: Some(chave.clone()),
+                conversa_id: Some(chave.to_string()),
                 limites: Default::default(),
                 id: None,
                 pai: None,
@@ -402,14 +424,14 @@ pub async fn receber(
         st.areas
             .canais
             .rodando
-            .insert(chave.clone(), (id.clone(), quem.to_string()));
+            .insert(chave.to_string(), (id.clone(), quem.to_string()));
         // A execução ainda preparava quando a segunda mensagem chegou: se ela é da
         // mesma pessoa e tem número maior, esta se cancela pelo mesmo caminho.
         let ultima = st
             .areas
             .canais
             .chegadas
-            .get(&chave)
+            .get(chave)
             .map(|v| v.value().clone());
         if chegou_outra_depois(quem, numero, ultima.as_ref()) {
             cancelar_por_preempcao(st, &id);
@@ -422,7 +444,7 @@ pub async fn receber(
     st.areas
         .canais
         .rodando
-        .remove_if(&chave, |_, (id, _)| *id == e.id);
+        .remove_if(chave, |_, (id, _)| *id == e.id);
     if st.areas.canais.preemptadas.remove(&e.id).is_some() {
         // Uma mensagem nova tomou o lugar desta: quem responde é a nova.
         return Vec::new();
@@ -688,6 +710,28 @@ pub fn rotas() -> Router<ExecucoesState> {
     Router::new().route("/canais/webhook/:bot", post(post_webhook))
 }
 
+/// Chave da conversa do webhook: `webhook/{canal}/{bot}:{conversa}`, cada parte codificada.
+/// Assim o corpo não alcança a conversa de um canal nativo nem mistura bots (F34.15).
+fn chave_do_webhook(canal: &str, bot: &str, conversa: &str) -> String {
+    let parte = |t: &str| url::form_urlencoded::byte_serialize(t.as_bytes()).collect::<String>();
+    format!(
+        "webhook/{}/{}:{}",
+        parte(canal),
+        parte(bot),
+        parte(conversa)
+    )
+}
+
+/// Nome do canal que o webhook pode usar: o do corpo, para manter os vínculos já feitos. O
+/// de um canal nativo vira `webhook:telegram`, para não herdar o vínculo de outra pessoa.
+pub(crate) fn canal_do_webhook(canal: &str) -> String {
+    let nome = canal.trim().to_lowercase();
+    match nome.as_str() {
+        "telegram" | "discord" | "whatsapp" => format!("webhook:{nome}"),
+        _ => canal.to_string(),
+    }
+}
+
 async fn post_webhook(
     State(st): State<ExecucoesState>,
     _quem: IdentidadeAdmin,
@@ -726,7 +770,17 @@ async fn post_webhook(
     };
     let quem = v["quem"].as_str().unwrap_or(conversa);
     let canal = v["canal"].as_str().unwrap_or("webhook");
-    let r = receber(&st, canal, conversa, &bot, quem, msg).await;
+    if canal.chars().count() > 32 || conversa.chars().count() > 200 {
+        return problema_simples(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "pedido-invalido",
+            "Pedido inválido",
+            "canal até 32 caracteres e conversa até 200".into(),
+        );
+    }
+    let chave = chave_do_webhook(canal, &bot, conversa);
+    let canal = canal_do_webhook(canal);
+    let r = receber_com_chave(&st, &canal, conversa, &bot, quem, msg, &chave).await;
     Json(json!({"respostas": r})).into_response()
 }
 
@@ -1646,6 +1700,20 @@ async fn escolher_pelo_telegram(st: &ExecucoesState, numero: u64, opcao: usize) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn webhook_tem_chave_e_canal_proprios() {
+        assert_ne!(
+            chave_do_webhook("a/b", "c", "x"),
+            chave_do_webhook("a", "b/c", "x")
+        );
+        assert_ne!(
+            chave_do_webhook("webhook", "um", "x"),
+            chave_do_webhook("webhook", "dois", "x")
+        );
+        assert_eq!(canal_do_webhook(" Telegram "), "webhook:telegram");
+        assert_eq!(canal_do_webhook("intranet"), "intranet");
+    }
 
     #[test]
     fn assinatura_do_webhook_e_hmac_sha256() {

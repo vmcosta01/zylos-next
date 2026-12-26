@@ -1,0 +1,63 @@
+# Fuzz dos leitores que recebem texto de fora (F26.2). Fora do workspace: só o cargo-fuzz, com
+# o Rust nightly, compila isto. Uso: `cargo +nightly fuzz run egress`.
+[package]
+name = "zylos-fuzz"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+serde_json = "1"
+url = "2"
+zylos-egress = { path = "../crates/zylos-egress" }
+zylos-fluxos = { path = "../crates/zylos-fluxos" }
+zylos-pensar = { path = "../crates/zylos-pensar" }
+zylos-rastreador = { path = "../crates/zylos-rastreador" }
+
+[[bin]]
+name = "argumentos_ferramenta"
+path = "fuzz_targets/argumentos_ferramenta.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "egress"
+path = "fuzz_targets/egress.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "deep_link"
+path = "fuzz_targets/deep_link.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "condicao_soar"
+path = "fuzz_targets/condicao_soar.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "langflow"
+path = "fuzz_targets/langflow.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "rastreador"
+path = "fuzz_targets/rastreador.rs"
+test = false
+doc = false
+bench = false

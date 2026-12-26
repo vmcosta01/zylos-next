@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-pedido-pendente"
+description = "Enables the pedido_pendente command without any pre-configured scope."
+commands.allow = ["pedido_pendente"]
+
+[[permission]]
+identifier = "deny-pedido-pendente"
+description = "Denies the pedido_pendente command without any pre-configured scope."
+commands.deny = ["pedido_pendente"]

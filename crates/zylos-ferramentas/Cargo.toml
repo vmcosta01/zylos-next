@@ -8,6 +8,7 @@ description = "Ferramentas que o agente do zylos pode usar: contrato, perfil de 
 
 [dependencies]
 zylos-telas.workspace = true
+zylos-celular-canal = { path = "../zylos-celular-canal" }
 serde_urlencoded = { workspace = true }
 zylos-repo-armadilha = { workspace = true }
 zylos-skills = { workspace = true }
@@ -82,6 +83,8 @@ navegador = ["dep:zylos-browser"]
 ocr = ["dep:ocrs", "dep:rten"]
 
 [dev-dependencies]
+ed25519-dalek = "2"
+hmac = "0.12"
 tokio = { workspace = true }
 tempfile = { workspace = true }
 axum = { workspace = true }

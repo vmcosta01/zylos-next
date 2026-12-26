@@ -12,6 +12,7 @@ pub mod pdf;
 pub mod pje;
 pub mod processo;
 pub mod rede;
+pub mod tabela;
 
 use std::sync::Arc;
 
@@ -48,6 +49,7 @@ pub fn do_ambiente(ambiente: &dyn Fn(&str) -> Option<String>) -> Vec<Arc<dyn Fer
         Arc::new(contas::Estrategia),
         Arc::new(caso::Autos::novo(casa.clone())),
         Arc::new(caso::Caso),
+        Arc::new(tabela::TabelaAutos::nova()),
         Arc::new(rede::Processo::novo(ambiente("ZYLOS_DATAJUD_CHAVE"))),
         Arc::new(rede::Djen::novo(
             ambiente("ZYLOS_DJEN_OAB"),

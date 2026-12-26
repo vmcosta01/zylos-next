@@ -33,6 +33,7 @@ pub mod recursos;
 pub mod saida;
 pub mod sandboxes;
 pub mod segredos;
+pub mod servico;
 pub mod testes;
 pub mod wasm_sandbox;
 

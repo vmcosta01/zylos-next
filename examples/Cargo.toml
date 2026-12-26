@@ -158,3 +158,7 @@ path = "23_harness_minimo.rs"
 [[example]]
 name = "24_f52_ab"
 path = "24_f52_ab.rs"
+
+[[example]]
+name = "25_respostas_ferramentas"
+path = "25_respostas_ferramentas.rs"

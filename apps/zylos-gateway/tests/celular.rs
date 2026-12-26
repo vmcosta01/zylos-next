@@ -457,6 +457,47 @@ async fn aprovar_pelo_celular_grava_dono_e_aparelho() {
     assert_eq!(eu["papel"], "aprovador", "{eu}");
     assert_eq!(eu["pode"]["aprovar"], true, "{eu}");
     assert_eq!(eu["pode"]["executar"], false, "{eu}");
+    // Travado por PINs errados: a decisão é recusada e o pedido continua esperando.
+    let (st, v) = chamar(
+        &r.celular,
+        pedido(
+            Method::POST,
+            "/api/v1/celular/eu/travar",
+            Some(&token),
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    let (st, v) = chamar(&r.celular, decidir()).await;
+    assert_eq!(
+        (st, &v["erro"]),
+        (StatusCode::FORBIDDEN, &json!("travado")),
+        "{v}"
+    );
+    let (_, v) = chamar(
+        &r.celular,
+        pedido(
+            Method::GET,
+            &format!("/api/v1/aprovacoes/{pedido_id}"),
+            Some(&token),
+            None,
+        ),
+    )
+    .await;
+    let ainda = serde_json::to_string(&v).unwrap();
+    assert!(!ainda.contains("local:dono"), "decidiu travado: {ainda}");
+    let (st, v) = chamar_pc(
+        &r.principal,
+        pedido(
+            Method::POST,
+            &format!("/api/v1/hermes/desktop/relay/devices/{id}/destravar"),
+            None,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{v}");
     let (st, v) = chamar(
         &r.celular,
         pedido(
@@ -506,6 +547,57 @@ async fn aprovar_pelo_celular_grava_dono_e_aparelho() {
     )
     .await;
     assert!(serde_json::to_string(&v).unwrap().contains(&id));
+}
+
+/// SEGURANCA D1: um celular com defeito não ocupa o PC, e os outros seguem atendidos.
+#[tokio::test(flavor = "multi_thread")]
+async fn limite_por_aparelho() {
+    use zylos_gateway::celular::acesso::PEDIDOS_DO_APARELHO;
+    let r = roteadores().await;
+    let mut tokens = Vec::new();
+    for _ in 0..2 {
+        let (id, token, _) = parear(&r).await;
+        let confirmar = format!("/api/v1/hermes/desktop/relay/devices/{id}/confirmar");
+        let (st, v) = chamar_pc(&r.principal, pedido(Method::POST, &confirmar, None, None)).await;
+        assert_eq!(st, StatusCode::OK, "{v}");
+        tokens.push((id, token));
+    }
+    let agora = zylos_gateway::relay_api::agora();
+    for _ in 0..PEDIDOS_DO_APARELHO {
+        r.relay
+            .limite_aparelho
+            .permitir(tokens[0].0.clone(), PEDIDOS_DO_APARELHO, agora);
+    }
+    for ((_, token), esperado) in tokens
+        .iter()
+        .zip([StatusCode::TOO_MANY_REQUESTS, StatusCode::OK])
+    {
+        let eu = pedido(Method::GET, "/api/v1/celular/eu", Some(token), None);
+        assert_eq!(chamar(&r.celular, eu).await.0, esperado);
+    }
+}
+
+/// SEGURANCA E6: o painel avisa quando um aparelho conecta de endereço da internet.
+#[tokio::test(flavor = "multi_thread")]
+async fn aviso_origem_publica() {
+    let r = roteadores().await;
+    let (id, token, _) = parear(&r).await;
+    let confirmar = format!("/api/v1/hermes/desktop/relay/devices/{id}/confirmar");
+    chamar_pc(&r.principal, pedido(Method::POST, &confirmar, None, None)).await;
+    for (origem, avisa) in [(CELULAR, false), ("8.8.8.8:1", true), (CELULAR, true)] {
+        let mut eu = pedido(Method::GET, "/api/v1/celular/eu", Some(&token), None);
+        eu.extensions_mut()
+            .insert(ConnectInfo(origem.parse::<SocketAddr>().unwrap()));
+        assert_eq!(chamar(&r.celular, eu).await.0, StatusCode::OK);
+        let lista = pedido(
+            Method::GET,
+            "/api/v1/hermes/desktop/relay/devices",
+            None,
+            None,
+        );
+        let (_, v) = chamar_pc(&r.principal, lista).await;
+        assert_eq!(v["devices"][0]["origem_publica"], avisa, "{origem}: {v}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -680,6 +772,7 @@ async fn rota_fora_da_lista_da_403_varrendo_o_roteador() {
         "GET /aprovacoes",
         "GET /aprovacoes/:id",
         "GET /bots",
+        "GET /celular/canal",
         "GET /celular/eu",
         "GET /eventos/painel",
         "GET /execucoes",
@@ -691,6 +784,7 @@ async fn rota_fora_da_lista_da_403_varrendo_o_roteador() {
         "POST /aprovacoes/:id/decidir",
         "POST /bots/:nome/executar",
         "POST /bots/:nome/perguntar",
+        "POST /celular/eu/travar",
         "POST /celular/parear",
         "POST /execucoes/:id/cancelar",
         "POST /execucoes/:id/decidir",

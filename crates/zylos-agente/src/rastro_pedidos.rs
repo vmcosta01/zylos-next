@@ -202,6 +202,7 @@ mod testes {
                     texto: "penso".into(),
                     assinatura: Some("sig".into()),
                     cifrado: None,
+                    origem: None,
                 }],
                 chamadas: vec![ChamadaFerramenta {
                     id: "c0".into(),

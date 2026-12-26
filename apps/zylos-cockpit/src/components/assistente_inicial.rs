@@ -192,8 +192,8 @@ pub fn AssistenteInicial(ao_terminar: Callback<Option<(String, String)>>) -> imp
     let bot_criado = RwSignal::new(None::<String>);
     let erro = RwSignal::new(None::<String>);
 
-    // Primeira vez: abre sozinho se não há nenhum bot.
-    if !ja_feito() {
+    // Primeira vez: abre sozinho se não há nenhum bot. No celular, o PC é que se configura.
+    if !ja_feito() && !crate::nativo::no_celular() {
         leptos::task::spawn_local(async move {
             if let Ok(b) = super::chat_panel::fetch_bots().await {
                 if abre_sozinho(false, b.len()) {

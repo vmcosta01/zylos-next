@@ -25,10 +25,13 @@ case "$1 $2" in
   "devices ")
     if [ -f "$D/devices" ]; then printf 'List of devices attached\n'; cat "$D/devices"; else printf 'List of devices attached\nemulator-5554\tdevice\n'; fi ;;
   "exec-out uiautomator")
+    if [ -f "$D/sem-arvore" ]; then echo "ERROR: could not get idle state."; exit 0; fi
     cat "$D/tela-$(cat "$D/atual").xml"
     echo "UI hierchary dumped to: /dev/tty" ;;
   "exec-out screencap")
-    printf '\211PNG\r\n\032\nfalso' ;;
+    if [ -f "$D/captura.png" ]; then cat "$D/captura.png"; else printf '\211PNG\r\n\032\nfalso'; fi ;;
+  "shell dumpsys window | grep mCurrentFocus")
+    echo "  mCurrentFocus=Window{abc u0 com.exemplo.app/com.exemplo.app.$(cat "$D/atual")}" ;;
   "shell monkey")
     if [ -f "$D/sem-monkey" ]; then echo "  bash arg: -p"; echo "args: [-p, $4]"; echo "** No activities found to run, monkey aborted."; exit 252; fi
     echo login > "$D/atual" ;;
@@ -319,7 +322,7 @@ async fn wifi_pareia_e_celular_real_pede_aprovacao() {
         None
     );
 
-    // `cel:` (o app no celular) ainda não existe, mas já conta como real.
+    // `cel:` (o app no celular) só anda pelo gateway, e conta como real.
     let e = reg
         .chamar(
             "mobile.tocar",
@@ -328,7 +331,7 @@ async fn wifi_pareia_e_celular_real_pede_aprovacao() {
         )
         .await
         .unwrap_err();
-    assert!(e.to_string().contains("29.F"), "{e}");
+    assert!(e.to_string().contains("só funciona pelo gateway"), "{e}");
     assert!(alvo(
         "mobile.tocar",
         json!({"x": 1, "y": 1, "aparelho": "cel:abc"})
@@ -689,4 +692,128 @@ async fn tela_contendo_traz_o_valor_junto_do_rotulo() {
         .unwrap();
     let t = format!("{:?}", s.partes[0]);
     assert!(t.contains("valor: \\\"14\\\""), "{t}");
+}
+
+fn registro(d: &Path) -> (Registro, Contexto) {
+    let mut reg = Registro::novo();
+    for f in zylos_ferramentas::mobile::ferramentas(adb_falso(d)) {
+        reg.registrar_arc(f).unwrap();
+    }
+    let ctx = Contexto {
+        id_execucao: "t".into(),
+        cancelar: Cancelamento::new(),
+        pasta_trabalho: Some(d.join("espaco")),
+        ..Default::default()
+    };
+    (reg, ctx)
+}
+
+fn texto_de(s: &zylos_ferramentas::Saida) -> String {
+    match &s.partes[0] {
+        zylos_pensar::conversa::Parte::Texto { texto } => texto.clone(),
+        _ => String::new(),
+    }
+}
+
+fn tem_imagem(s: &zylos_ferramentas::Saida) -> bool {
+    s.partes
+        .iter()
+        .any(|p| matches!(p, zylos_pensar::conversa::Parte::Imagem { .. }))
+}
+
+fn captura_de_verdade(d: &Path) {
+    image::RgbImage::from_pixel(1080, 1920, image::Rgb([40, 90, 160]))
+        .save(d.join("captura.png"))
+        .unwrap();
+}
+
+/// 53.8 e 53.9: tela sem árvore útil vem com a grade, e a célula toca no centro dela.
+#[tokio::test]
+async fn tela_cega_vem_com_grade_e_a_celula_toca() {
+    let d = tempfile::tempdir().unwrap();
+    let (reg, ctx) = registro(d.path());
+    // Captura que não abre: a resposta continua só com o texto.
+    let s = reg.chamar("mobile.tela", json!({}), &ctx).await.unwrap();
+    assert!(!tem_imagem(&s));
+
+    captura_de_verdade(d.path());
+    let s = reg.chamar("mobile.tela", json!({}), &ctx).await.unwrap();
+    assert!(tem_imagem(&s));
+    assert!(texto_de(&s).contains("Grade de 6×11"), "{}", texto_de(&s));
+    let s = reg
+        .chamar("mobile.captura", json!({"grade": true}), &ctx)
+        .await
+        .unwrap();
+    assert!(tem_imagem(&s) && texto_de(&s).starts_with("Grade de 6×11"));
+
+    let s = reg
+        .chamar("mobile.tocar", json!({"celula": 7}), &ctx)
+        .await
+        .unwrap();
+    assert!(texto_de(&s).contains("pela grade"), "{}", texto_de(&s));
+    assert_eq!(s.dados.unwrap()["fonte"], "grade");
+    let log = std::fs::read_to_string(d.path().join("log")).unwrap();
+    assert!(log.contains("shell input tap 90 261"), "{log}");
+
+    for (args, motivo) in [
+        (json!({"celula": 67}), "de 1 a 66"),
+        (json!({"celula": 1, "texto": "Entrar"}), "só a celula"),
+    ] {
+        let e = reg.chamar("mobile.tocar", args, &ctx).await.unwrap_err();
+        assert!(e.to_string().contains(motivo), "{e}");
+    }
+
+    // Tela com árvore boa não gasta imagem.
+    std::fs::write(d.path().join("atual"), "login").unwrap();
+    let s = reg.chamar("mobile.tela", json!({}), &ctx).await.unwrap();
+    assert!(!tem_imagem(&s));
+}
+
+/// 53.3: a árvore que não saiu é trocada pela de instantes atrás, com aviso, só na mesma
+/// tela, dentro da validade e sem ação no meio.
+#[tokio::test]
+async fn arvore_que_falha_usa_a_de_instantes_atras() {
+    let d = tempfile::tempdir().unwrap();
+    let (reg, ctx) = registro(d.path());
+    let tela = |n: &str| std::fs::write(d.path().join("atual"), n).unwrap();
+    let falhar = || std::fs::write(d.path().join("sem-arvore"), "").unwrap();
+    let voltar = || std::fs::remove_file(d.path().join("sem-arvore")).unwrap();
+
+    tela("login");
+    reg.chamar("mobile.tela", json!({}), &ctx).await.unwrap();
+    falhar();
+    let s = reg.chamar("mobile.tela", json!({}), &ctx).await.unwrap();
+    let t = texto_de(&s);
+    assert!(t.starts_with("Atenção: árvore de "), "{t}");
+    assert!(t.contains("Entrar"), "{t}");
+
+    // Outra tela em foco: a árvore velha não vale.
+    voltar();
+    reg.chamar("mobile.tela", json!({}), &ctx).await.unwrap();
+    falhar();
+    tela("inicio");
+    reg.chamar("mobile.tela", json!({}), &ctx)
+        .await
+        .unwrap_err();
+
+    // Depois de um toque, também não.
+    voltar();
+    tela("login");
+    reg.chamar("mobile.tela", json!({}), &ctx).await.unwrap();
+    reg.chamar("mobile.tocar", json!({"x": 5, "y": 5}), &ctx)
+        .await
+        .unwrap();
+    falhar();
+    reg.chamar("mobile.tela", json!({}), &ctx)
+        .await
+        .unwrap_err();
+
+    // Vencida, também não.
+    voltar();
+    reg.chamar("mobile.tela", json!({}), &ctx).await.unwrap();
+    falhar();
+    tokio::time::sleep(std::time::Duration::from_millis(800)).await;
+    reg.chamar("mobile.tela", json!({}), &ctx)
+        .await
+        .unwrap_err();
 }

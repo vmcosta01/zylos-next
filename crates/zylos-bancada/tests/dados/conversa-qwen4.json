@@ -1,0 +1,457 @@
+[
+ {
+  "nome": "simples",
+  "mensagens": [
+   {
+    "role": "user",
+    "content": "Quanto é 2 + 2?"
+   },
+   {
+    "role": "assistant",
+    "content": " 4 \n"
+   }
+  ],
+  "ferramentas": [],
+  "esforco": "high",
+  "trechos": [
+   {
+    "texto": "<|im_start|>system\n",
+    "controle": true,
+    "treina": false
+   },
+   {
+    "texto": "Reasoning effort is set to high.",
+    "controle": false,
+    "treina": false
+   },
+   {
+    "texto": "<|im_end|>\n",
+    "controle": true,
+    "treina": false
+   },
+   {
+    "texto": "<|im_start|>user\n",
+    "controle": true,
+    "treina": false
+   },
+   {
+    "texto": "Quanto é 2 + 2?",
+    "controle": false,
+    "treina": false
+   },
+   {
+    "texto": "<|im_end|>\n",
+    "controle": true,
+    "treina": false
+   },
+   {
+    "texto": "<|im_start|>assistant\n",
+    "controle": true,
+    "treina": false
+   },
+   {
+    "texto": "<think>",
+    "controle": true,
+    "treina": false
+   },
+   {
+    "texto": "</think>",
+    "controle": true,
+    "treina": true
+   },
+   {
+    "texto": "4",
+    "controle": false,
+    "treina": true
+   },
+   {
+    "texto": "<|im_end|>",
+    "controle": true,
+    "treina": true
+   },
+   {
+    "texto": "\n",
+    "controle": true,
+    "treina": false
+   }
+  ]
+ },
+ {
+  "nome": "pensando",
+  "mensagens": [
+   {
+    "role": "system",
+    "content": "Seja breve."
+   },
+   {
+    "role": "user",
+    "content": "Oi <think>"
+   },
+   {
+    "role": "assistant",
+    "reasoning_content": "\ncumprimentar\n",
+    "content": "Olá!"
+   }
+  ],
+  "ferramentas": [],
+  "esforco": "low",
+  "trechos": [
+   {
+    "texto": "<|im_start|>system\n",
+    "controle": true,
+    "treina": false
+   },
+   {
+    "texto": "Reasoning effort is set to low.",
+    "controle": false,
+    "treina": false
+   },
+   {
+    "texto": "<|im_end|>\n",
+    "controle": true,
+    "treina": false
+   },
+   {
+    "texto": "<|im_start|>system\n",
+    "controle": true,
+    "treina": false
+   },
+   {
+    "texto": "Seja breve.",
+    "controle": false,
+    "treina": false
+   },
+   {
+    "texto": "<|im_end|>\n",
+    "controle": true,
+    "treina": false
+   },
+   {
+    "texto": "<|im_start|>user\n",
+    "controle": true,
+    "treina": false
+   },
+   {
+    "texto": "Oi <think>",
+    "controle": false,
+    "treina": false
+   },
+   {
+    "texto": "<|im_end|>\n",
+    "controle": true,
+    "treina": false
+   },
+   {
+    "texto": "<|im_start|>assistant\n",
+    "controle": true,
+    "treina": false
+   },
+   {
+    "texto": "<think>",
+    "controle": true,
+    "treina": false
+   },
+   {
+    "texto": "cumprimentar",
+    "controle": false,
+    "treina": true
+   },
+   {
+    "texto": "</think>",
+    "controle": true,
+    "treina": true
+   },
+   {
+    "texto": "Olá!",
+    "controle": false,
+    "treina": true
+   },
+   {
+    "texto": "<|im_end|>",
+    "controle": true,
+    "treina": true
+   },
+   {
+    "texto": "\n",
+    "controle": true,
+    "treina": false
+   }
+  ]
+ },
+ {
+  "nome": "sem_pensar",
+  "mensagens": [
+   {
+    "role": "user",
+    "content": "Oi"
+   },
+   {
+    "role": "assistant",
+    "content": "Olá!"
+   }
+  ],
+  "ferramentas": [],
+  "esforco": "off",
+  "trechos": [
+   {
+    "texto": "<|im_start|>system\n",
+    "controle": true,
+    "treina": false
+   },
+   {
+    "texto": "Reasoning effort is set to off.",
+    "controle": false,
+    "treina": false
+   },
+   {
+    "texto": "<|im_end|>\n",
+    "controle": true,
+    "treina": false
+   },
+   {
+    "texto": "<|im_start|>user\n",
+    "controle": true,
+    "treina": false
+   },
+   {
+    "texto": "Oi",
+    "controle": false,
+    "treina": false
+   },
+   {
+    "texto": "<|im_end|>\n",
+    "controle": true,
+    "treina": false
+   },
+   {
+    "texto": "<|im_start|>assistant\n",
+    "controle": true,
+    "treina": false
+   },
+   {
+    "texto": "<think>",
+    "controle": true,
+    "treina": false
+   },
+   {
+    "texto": "</think>",
+    "controle": true,
+    "treina": false
+   },
+   {
+    "texto": "Olá!",
+    "controle": false,
+    "treina": true
+   },
+   {
+    "texto": "<|im_end|>",
+    "controle": true,
+    "treina": true
+   },
+   {
+    "texto": "\n",
+    "controle": true,
+    "treina": false
+   }
+  ]
+ },
+ {
+  "nome": "ferramenta",
+  "mensagens": [
+   {
+    "role": "user",
+    "content": "Que horas são?"
+   },
+   {
+    "role": "assistant",
+    "content": null,
+    "tool_calls": [
+     {
+      "id": "a",
+      "type": "function",
+      "function": {
+       "name": "hora",
+       "arguments": "{\"fuso\": \"BRT\", \"opcoes\": {\"curto\": true, \"itens\": [1, 2.5, null, \"é\"]}}"
+      }
+     }
+    ]
+   },
+   {
+    "role": "tool",
+    "tool_call_id": "a",
+    "content": "14h"
+   },
+   {
+    "role": "assistant",
+    "content": "São 14h."
+   }
+  ],
+  "ferramentas": [
+   {
+    "type": "function",
+    "function": {
+     "description": "Diz a hora",
+     "name": "hora"
+    }
+   }
+  ],
+  "esforco": "xhigh",
+  "trechos": [
+   {
+    "texto": "<|im_start|>system\n",
+    "controle": true,
+    "treina": false
+   },
+   {
+    "texto": "Reasoning effort is set to xhigh.",
+    "controle": false,
+    "treina": false
+   },
+   {
+    "texto": "\n\n",
+    "controle": true,
+    "treina": false
+   },
+   {
+    "texto": "# Tools\n\nYou may call one or more functions to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>\n",
+    "controle": true,
+    "treina": false
+   },
+   {
+    "texto": "{\"type\": \"function\", \"function\": {\"description\": \"Diz a hora\", \"name\": \"hora\"}}",
+    "controle": false,
+    "treina": false
+   },
+   {
+    "texto": "\n",
+    "controle": true,
+    "treina": false
+   },
+   {
+    "texto": "</tools>\n\nIf you choose to call a function, use exactly this format:\n",
+    "controle": true,
+    "treina": false
+   },
+   {
+    "texto": "<tool_call>\n",
+    "controle": true,
+    "treina": false
+   },
+   {
+    "texto": "<function={function-name}>\n<parameter={parameter-name}>\n{parameter-value}\n</parameter>\n</function>\n",
+    "controle": false,
+    "treina": false
+   },
+   {
+    "texto": "</tool_call>",
+    "controle": true,
+    "treina": false
+   },
+   {
+    "texto": "<|im_end|>\n",
+    "controle": true,
+    "treina": false
+   },
+   {
+    "texto": "<|im_start|>user\n",
+    "controle": true,
+    "treina": false
+   },
+   {
+    "texto": "Que horas são?",
+    "controle": false,
+    "treina": false
+   },
+   {
+    "texto": "<|im_end|>\n",
+    "controle": true,
+    "treina": false
+   },
+   {
+    "texto": "<|im_start|>assistant\n",
+    "controle": true,
+    "treina": false
+   },
+   {
+    "texto": "<think>",
+    "controle": true,
+    "treina": false
+   },
+   {
+    "texto": "</think>",
+    "controle": true,
+    "treina": true
+   },
+   {
+    "texto": "<tool_call>\n",
+    "controle": true,
+    "treina": true
+   },
+   {
+    "texto": "<function=hora>\n<parameter=fuso>\nBRT\n</parameter>\n<parameter=opcoes>\n{\"curto\": true, \"itens\": [1, 2.5, null, \"é\"]}\n</parameter>\n</function>\n",
+    "controle": false,
+    "treina": true
+   },
+   {
+    "texto": "</tool_call>",
+    "controle": true,
+    "treina": true
+   },
+   {
+    "texto": "<|im_end|>",
+    "controle": true,
+    "treina": true
+   },
+   {
+    "texto": "\n",
+    "controle": true,
+    "treina": false
+   },
+   {
+    "texto": "<|im_start|>tool\n",
+    "controle": true,
+    "treina": false
+   },
+   {
+    "texto": "14h",
+    "controle": false,
+    "treina": false
+   },
+   {
+    "texto": "\n<|im_end|>\n",
+    "controle": true,
+    "treina": false
+   },
+   {
+    "texto": "<|im_start|>assistant\n",
+    "controle": true,
+    "treina": false
+   },
+   {
+    "texto": "<think>",
+    "controle": true,
+    "treina": false
+   },
+   {
+    "texto": "</think>",
+    "controle": true,
+    "treina": true
+   },
+   {
+    "texto": "São 14h.",
+    "controle": false,
+    "treina": true
+   },
+   {
+    "texto": "<|im_end|>",
+    "controle": true,
+    "treina": true
+   },
+   {
+    "texto": "\n",
+    "controle": true,
+    "treina": false
+   }
+  ]
+ }
+]

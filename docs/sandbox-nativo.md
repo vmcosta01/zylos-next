@@ -193,12 +193,27 @@ da política. Cada sistema prende a conexão de um jeito:
   `127.0.0.1` de dentro, que o AppContainer permite, e leva cada conexão pelo cano. As
   variáveis `HTTPS_PROXY` e afins já chegam com essa porta.
 
-Risco residual: no Linux, o código conecta em qualquer IP na mesma porta do proxy (o
-Landlock filtra por porta, não por IP). No Windows, o prelúdio é código da linguagem; se o
+Risco residual: no Linux, o Landlock filtra por porta, não por IP. O zylos confere a tabela de
+conexões do sistema a cada volta da espera (15 ms) e mata o código que tentar falar com outro
+computador, mas uma conexão muito curta pode passar antes do corte. No Windows, o prelúdio é código da linguagem; se o
 bot o desligar (`python -S`, apagar o `sitecustomize`), ele só perde a rede. A porta de
 dentro é escolhida pelo zylos um instante antes de o sandbox abrir: se outro programa a
 tomar nesse meio-tempo, o bot também só fica sem rede (de dentro do AppContainer ele não
 alcança o programa que tomou a porta).
+
+## Serviço que fica de pé (F80.5)
+
+`servico.iniciar` sobe um servidor (uma API, um banco) que continua rodando entre os passos.
+Sempre pede aprovação, só existe no executor nativo e tem os limites de tempo, memória e
+processos de qualquer código. Morre no fim da execução, salvo quando a aprovação trouxe
+`manter`. O serviço escuta em `127.0.0.1`, só na porta pedida, e não conecta em lugar nenhum;
+quem conecta nele é outro código da execução, por `codigo.executar` com `servico`.
+
+- **Linux**: o Landlock (ABI 4) libera só o `bind` na porta. O endereço ele não olha: o zylos
+  confere a cada 15 ms onde o serviço escuta e o mata se não for só `127.0.0.1`.
+- **macOS**: o Seatbelt libera escutar só em `localhost:PORTA`.
+- **Windows**: os códigos do zylos usam o mesmo AppContainer e se alcançam por `127.0.0.1`.
+  De fora dele ninguém alcança a porta, nem o navegador da pessoa.
 
 ## Teste de fumaça antes de usar
 
