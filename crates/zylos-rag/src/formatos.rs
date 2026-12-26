@@ -7,6 +7,7 @@
 //! [`MARCA_OCR`]. XLSX e PPTX são ZIP com XML e são lidos aqui mesmo, sem dependência nova.
 
 use std::io::Read;
+use std::path::PathBuf;
 
 use crate::descrever::Enxergar;
 use crate::marcar::Figura;
@@ -646,12 +647,10 @@ fn pdf(bytes: &[u8]) -> Result<Lido, String> {
 
 fn com_posicoes(bytes: &[u8], texto: &str) -> Result<(String, Vec<Figura>), String> {
     let pasta = Temporaria::nova("pdf")?;
-    let doc = pasta.0.join("doc.pdf");
-    std::fs::write(&doc, bytes).map_err(|e| e.to_string())?;
+    std::fs::write(pasta.0.join("doc.pdf"), bytes).map_err(|e| e.to_string())?;
     let ok = std::process::Command::new("pdftohtml")
-        .args(["-xml", "-enc", "UTF-8", "-q"])
-        .arg(&doc)
-        .arg(pasta.0.join("saida"))
+        .args(["-xml", "-enc", "UTF-8", "-q", "doc.pdf", "saida"])
+        .current_dir(&pasta.0)
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .status()
@@ -673,7 +672,7 @@ fn com_posicoes(bytes: &[u8], texto: &str) -> Result<(String, Vec<Figura>), Stri
 }
 
 /// Pasta de trabalho que se apaga sozinha.
-struct Temporaria(std::path::PathBuf);
+struct Temporaria(PathBuf);
 
 impl Temporaria {
     fn nova(para: &str) -> Result<Self, String> {
@@ -696,30 +695,58 @@ impl Drop for Temporaria {
 }
 
 fn pdftotext(bytes: &[u8]) -> Result<String, String> {
-    use std::io::Write;
-    let mut filho = std::process::Command::new("pdftotext")
-        .args(["-enc", "UTF-8", "-", "-"])
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .map_err(|_| {
-            "PDF: instale o poppler (comando pdftotext) para ler PDFs, ou mande o texto".to_string()
-        })?;
-    if let Some(mut entrada) = filho.stdin.take() {
-        let b = bytes.to_vec();
-        std::thread::spawn(move || {
-            let _ = entrada.write_all(&b);
-        });
+    pdftotext_de(bytes, &no_caminho("pdftotext"))
+}
+
+/// Todos os programas com esse nome no `PATH`, na ordem em que o sistema os acharia.
+fn no_caminho(nome: &str) -> Vec<PathBuf> {
+    let arquivo = format!("{nome}{}", std::env::consts::EXE_SUFFIX);
+    let pastas = std::env::var_os("PATH").unwrap_or_default();
+    let mut achados: Vec<PathBuf> = Vec::new();
+    for p in std::env::split_paths(&pastas).filter(|p| p.is_absolute()) {
+        let p = p.join(&arquivo);
+        if p.is_file() && !achados.contains(&p) {
+            achados.push(p);
+        }
     }
-    let saida = filho.wait_with_output().map_err(|e| format!("PDF: {e}"))?;
-    if !saida.status.success() {
-        return Err(format!(
-            "PDF: {}",
-            String::from_utf8_lossy(&saida.stderr).trim()
-        ));
+    achados
+}
+
+/// O texto pelo primeiro leitor que der conta. O Git para Windows traz um `pdftotext` que não é o
+/// do poppler e costuma vir antes no `PATH`: ele não aceita o PDF pela entrada padrão, e por isso
+/// a leitura e a escrita são em arquivo.
+fn pdftotext_de(bytes: &[u8], leitores: &[PathBuf]) -> Result<String, String> {
+    const INSTALE: &str = "instale o poppler (comando pdftotext) para ler PDFs, ou mande o texto";
+    if leitores.is_empty() {
+        return Err(format!("PDF: {INSTALE}"));
     }
-    Ok(String::from_utf8_lossy(&saida.stdout).into_owned())
+    let pasta = Temporaria::nova("pdf")?;
+    std::fs::write(pasta.0.join("doc.pdf"), bytes).map_err(|e| format!("PDF: {e}"))?;
+    let mut motivo = None;
+    for leitor in leitores {
+        // Nomes curtos, a partir da pasta: caminho com acento atrapalha leitores antigos.
+        let saida = std::process::Command::new(leitor)
+            .args(["-enc", "UTF-8", "doc.pdf", "saida.txt"])
+            .current_dir(&pasta.0)
+            .stdin(std::process::Stdio::null())
+            .output();
+        let Ok(saida) = saida else { continue };
+        if saida.status.success() {
+            if let Ok(texto) = std::fs::read(pasta.0.join("saida.txt")) {
+                return Ok(String::from_utf8_lossy(&texto).replace("\r\n", "\n"));
+            }
+        }
+        // Quem mostra o manual de uso não entendeu o pedido; quem reclama do PDF diz algo útil.
+        let erro = String::from_utf8_lossy(&saida.stderr);
+        let linha = erro.lines().map(str::trim).find(|l| !l.is_empty());
+        if let Some(l) = linha.filter(|_| motivo.is_none() && !erro.contains("Usage:")) {
+            motivo = Some(l.to_string());
+        }
+    }
+    Err(match motivo {
+        Some(m) => format!("PDF: não consegui ler o arquivo ({m})"),
+        None => format!("PDF: o pdftotext deste computador não serve para o zylos; {INSTALE}"),
+    })
 }
 
 /// Menos que isto de letras no PDF inteiro = PDF de imagem, que vai para o OCR.
@@ -945,6 +972,48 @@ mod tests {
             "## Slide 2\nDois fim\n\n## Slide 10\nDez & tal fim"
         );
         assert!(pptx(&zip_com("a.txt", b"x")).is_err());
+    }
+
+    /// Leitores de mentira (scripts): o que não serve passa a vez, e o erro cabe numa linha.
+    #[cfg(unix)]
+    #[cfg_attr(
+        miri,
+        ignore = "o Miri não abre processos; no CI normal este teste roda"
+    )]
+    #[test]
+    fn leitor_de_pdf_que_nao_serve_passa_a_vez() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let script = |nome: &str, corpo: &str| {
+            let p = d.path().join(nome);
+            std::fs::write(&p, format!("#!/bin/sh\n{corpo}\n")).unwrap();
+            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+            p
+        };
+        let manual = script(
+            "manual",
+            "echo 'pdftotext version 4.00' >&2; echo 'Usage: pdftotext [options]' >&2; exit 99",
+        );
+        let recusa = script("recusa", "echo; echo 'Incorrect password' >&2; exit 1");
+        let mudo = script("mudo", "exit 0");
+        let bom = script("bom", "cat \"$3\" > \"$4\"");
+        let sumiu = d.path().join("sumiu");
+
+        let ler = |leitores: &[&PathBuf]| {
+            let leitores: Vec<PathBuf> = leitores.iter().map(|p| p.to_path_buf()).collect();
+            pdftotext_de(b"o texto", &leitores)
+        };
+        assert_eq!(ler(&[&manual, &sumiu, &mudo, &bom]).unwrap(), "o texto");
+        let senha = ler(&[&manual, &recusa]).unwrap_err();
+        assert_eq!(
+            senha,
+            "PDF: não consegui ler o arquivo (Incorrect password)"
+        );
+        for leitores in [&[][..], &[&manual, &mudo][..]] {
+            let erro = ler(leitores).unwrap_err();
+            assert!(erro.contains("instale o poppler"), "{erro}");
+            assert!(!erro.contains("Usage") && !erro.contains('\n'), "{erro}");
+        }
     }
 
     /// OCR com programas de mentira (scripts): o texto sai marcado e na ordem das páginas.
