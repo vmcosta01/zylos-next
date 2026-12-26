@@ -2564,6 +2564,35 @@ impl Agente {
         self.seguir_do_checkpoint(e, cancelar, false).await;
     }
 
+    /// Depois de uma queda: descarta as aprovações, confere a configuração fixada e aperta
+    /// os limites. Devolve o motivo da recusa, se a configuração mudou.
+    pub fn conferir_depois_da_queda(&self, e: &mut Execucao) -> Result<(), String> {
+        // Aprovação antiga não vale: a queda anula a liberação.
+        let caidas = retomada_fixa::descartar_aprovacoes(e);
+        if caidas > 0 {
+            let i = e.novo_passo(
+                TipoPasso::Coordenacao,
+                json!({"texto": format!("{caidas} aprovação(ões) descartada(s) pela queda")}),
+            );
+            e.fechar_passo(i);
+        }
+        // Os limites apertam antes da conferência: mesmo recusada, a execução não
+        // volta com teto mais alto do que o do bot.
+        if let Some(do_bot) = &self.limites_do_bot {
+            retomada_fixa::apertar(&mut e.limites, do_bot);
+        }
+        let Some(fixada) = e.config_fixada.clone() else {
+            return Ok(());
+        };
+        let agora = retomada_fixa::ConfigFixada::de(&*self.cerebro, &self.ferramentas);
+        fixada.conferir(&agora).map_err(|motivo| {
+            format!(
+                "retomada recusada: {motivo}. Para continuar do ponto em que parou, \
+                 volte à configuração anterior ou bifurque a execução."
+            )
+        })
+    }
+
     async fn seguir_do_checkpoint(
         &self,
         e: &mut Execucao,
@@ -2571,29 +2600,11 @@ impl Agente {
         caiu: bool,
     ) {
         if caiu {
-            // Aprovação antiga não vale: a queda anula a liberação.
-            let caidas = retomada_fixa::descartar_aprovacoes(e);
-            if caidas > 0 {
-                let i = e.novo_passo(
-                    TipoPasso::Coordenacao,
-                    json!({"texto": format!("{caidas} aprovação(ões) descartada(s) pela queda")}),
-                );
-                e.fechar_passo(i);
-            }
-            if let Some(fixada) = e.config_fixada.clone() {
-                let agora = retomada_fixa::ConfigFixada::de(&*self.cerebro, &self.ferramentas);
-                if let Err(motivo) = fixada.conferir(&agora) {
-                    e.erro = Some(format!(
-                        "retomada recusada: {motivo}. Para continuar do ponto em que parou, \
-                         volte à configuração anterior ou bifurque a execução."
-                    ));
-                    self.terminar(e, EstadoExecucao::Falhou, MotivoFim::ErroProvedor)
-                        .await;
-                    return;
-                }
-            }
-            if let Some(do_bot) = &self.limites_do_bot {
-                retomada_fixa::apertar(&mut e.limites, do_bot);
+            if let Err(motivo) = self.conferir_depois_da_queda(e) {
+                e.erro = Some(motivo);
+                self.terminar(e, EstadoExecucao::Falhou, MotivoFim::ErroProvedor)
+                    .await;
+                return;
             }
         }
         // Caiu antes de começar: as instruções do começo ainda não entraram.

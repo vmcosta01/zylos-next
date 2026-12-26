@@ -35,9 +35,25 @@ pub struct Pacote {
     pub desconhecidos: Vec<String>,
 }
 
+/// Marcas de corte que o laço já usa: qualquer uma delas, o resultado é parcial.
+const MARCAS_CORTADAS: &[&str] = &[
+    "[resposta cortada:",
+    "[resposta cortada;",
+    "[cortado",
+    "[mostrando as linhas ",
+    "[mostrando até ",
+    "[saída cortada]",
+    "[página cortada]",
+    "[mapa cortado em ",
+];
+
 /// Reconhece um resultado cortado/paginado pelas marcas que o laço já usa.
 pub fn eh_parcial(texto: &str) -> bool {
-    texto.contains("[resposta cortada:") || texto.contains("[cortado")
+    if MARCAS_CORTADAS.iter().any(|m| texto.contains(m)) {
+        return true;
+    }
+    // "[a linha N foi cortada em": o número fica no meio da marca.
+    texto.contains("[a linha ") && texto.contains(" foi cortada em ")
 }
 
 /// Monta o pacote: dependências primeiro (na ordem pedida), com o limite maior; o resto, com
@@ -217,6 +233,15 @@ mod testes {
         let pacote = montar(&[peca("a", "ok".into())], &["fantasma".to_string()], 10_000);
         assert_eq!(pacote.desconhecidos, vec!["fantasma".to_string()]);
         assert!(pacote.texto.contains("fantasma"));
+    }
+
+    #[test]
+    fn toda_marca_de_corte_e_parcial() {
+        for marca in MARCAS_CORTADAS {
+            assert!(eh_parcial(&format!("começo\n{marca}")), "{marca}");
+        }
+        assert!(eh_parcial("x\n[a linha 3 foi cortada em 2000 caracteres]"));
+        assert!(!eh_parcial("a linha 3 está inteira [a linha 4 também]"));
     }
 
     #[test]
