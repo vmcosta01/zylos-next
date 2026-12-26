@@ -11,6 +11,9 @@ pub const IGNORADAS: &[&str] = &[
     "node_modules",
     ".worktrees",
     "dist",
+    // Dados locais de quem desenvolve (fora do git): sem isto, o índice gerado numa máquina
+    // aponta para um arquivo que só existe nela.
+    ".dados-dev",
     // Cópia de documentos usada como corpus da avaliação de RAG: os links dela apontam para
     // onde os originais moravam, e mudar o corpus muda o resultado da avaliação.
     "evals/rag/corpus",
@@ -334,5 +337,15 @@ mod testes {
         assert_eq!(secao("skills/prd-author/SKILL.md"), 12);
         assert_eq!(titulo("```\n# não\n```\n# Sim\n", "a.md"), "Sim");
         assert_eq!(secao("runbooks/pot-x.md"), 9);
+    }
+
+    #[test]
+    fn dados_locais_ficam_fora_do_catalogo() {
+        let raiz = tempfile::tempdir().unwrap();
+        let local = raiz.path().join(".dados-dev/conhecimento");
+        std::fs::create_dir_all(&local).unwrap();
+        std::fs::write(local.join("LEIA-ME.md"), "# Local\n").unwrap();
+        std::fs::write(raiz.path().join("README.md"), "# Raiz\n").unwrap();
+        assert_eq!(arquivos_md(raiz.path()), ["README.md"]);
     }
 }
