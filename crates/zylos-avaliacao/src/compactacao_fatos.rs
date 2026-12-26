@@ -73,6 +73,7 @@ pub struct Relato {
     prosa: Vec<Pergunta>,
     negacao: Vec<Pergunta>,
     mudanca: Vec<Pergunta>,
+    encontros: Vec<Pergunta>,
 }
 
 impl Relato {
@@ -84,6 +85,11 @@ impl Relato {
             Tipo::Negacao => &self.negacao,
             Tipo::Mudanca => &self.mudanca,
         }
+    }
+
+    /// As perguntas de todos os encontros, sem id: os que mudaram de cidade e os que não.
+    pub fn encontros(&self) -> (&[Pergunta], &[Pergunta]) {
+        self.encontros.split_at(MUDAM)
     }
 }
 
@@ -252,6 +258,7 @@ pub fn relato(semente: u64) -> Relato {
     let mut mudanca = sortear(&encontros[..MUDAM], 2, &mut estado);
     mudanca.extend(sortear(&encontros[MUDAM..], 1, &mut estado));
 
+    let todos = encontros.iter().map(|f| f.pergunta.clone()).collect();
     let mut parte1: Vec<String> = encontros.into_iter().map(|f| f.frase).collect();
     let mut parte2 = mudancas;
     for familia in [motivos, portadores, dias, negacoes] {
@@ -273,6 +280,7 @@ pub fn relato(semente: u64) -> Relato {
         prosa: numerar(prosa, &mut estado),
         negacao: numerar(negacao, &mut estado),
         mudanca: numerar(mudanca, &mut estado),
+        encontros: todos,
     }
 }
 
