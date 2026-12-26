@@ -417,7 +417,7 @@ impl Ponte {
             }
         }
         // F34.15a: "aprovar nesta execução" vale para a mesma ferramenta na mesma conversa.
-        let chave = Self::chave_sessao(e, chamadas, cat);
+        let chave = Self::chave_sessao(e, chamadas, cat).filter(|_| !escondido);
         if let Some(chave) = &chave {
             // Falhou ao gravar: segue pendente, como se não houvesse liberação.
             if self.liberacao_valida(chave, Instant::now())
@@ -651,8 +651,10 @@ impl Ponte {
     }
 
     /// A liberação que "aprovar nesta execução" criaria para este pedido. `None` quando ela
-    /// não pode existir: várias chamadas juntas, pedido tipado (gasto incluído), categoria que
-    /// não aceita regra ou ação sem volta, como apagar, que pergunta toda vez.
+    /// não pode existir: várias chamadas juntas, pedido que não é a aprovação comum (gasto,
+    /// mexer no computador), trava do livro de efeitos, chamada com aviso próprio (dado pessoal
+    /// achado, juiz de risco, gancho), categoria que não aceita regra ou ação sem volta, como
+    /// apagar, que pergunta toda vez.
     fn chave_sessao(
         e: &Execucao,
         chamadas: &[ChamadaFerramenta],
@@ -663,7 +665,12 @@ impl Ponte {
         };
         let sempre_pergunta = !Risco::da_categoria(categoria).permite_regra()
             || categoria == self::categoria(Efeito::Irreversivel);
-        if e.pedido.is_some() || sempre_pergunta {
+        let comum = e
+            .pedido
+            .as_ref()
+            .is_none_or(|p| p.tipo == zylos_agente::pedidos::TipoPedido::Aprovar);
+        let com_aviso = e.motivos_aprovacao.contains_key(&chamada.id);
+        if !comum || com_aviso || e.trava.is_some() || sempre_pergunta {
             return None;
         }
         Some(ChaveSessao {
@@ -925,8 +932,14 @@ mod tests {
     ) -> Aberto {
         let mut e = execucao();
         e.conversa_id = Some("conv-1".into());
-        mudar(&mut e);
         let chamadas: Vec<_> = nomes.iter().map(|n| chamada(n)).collect();
+        // Como no uso real: toda aprovação comum chega com o pedido preenchido (defeito 225).
+        e.pedido = Some(zylos_agente::pedidos::de_aprovacao(
+            &e.bot,
+            &chamadas.iter().collect::<Vec<_>>(),
+            &Default::default(),
+        ));
+        mudar(&mut e);
         p.abrir(&e, &chamadas, |n| {
             Some(if n == "recurso.apagar" {
                 Efeito::Irreversivel
@@ -999,6 +1012,49 @@ mod tests {
             let id = pendente(abrir_na_conversa(&p, |_| {}, &nomes[..1]).await);
             p.decidido_na_caixa(&id, ApprovalDecision::AllowOnce, None);
         }
+    }
+
+    #[tokio::test]
+    async fn liberacao_nao_passa_por_cima_de_aviso_trava_ou_valor_escondido() {
+        type Muda = fn(&mut Execucao);
+        let especiais: [Muda; 3] = [
+            |e| {
+                e.motivos_aprovacao
+                    .insert("c1".into(), vec!["achei um CPF".into()]);
+            },
+            |e| {
+                e.pedido = Some(zylos_agente::pedidos::PedidoHumano::novo(
+                    zylos_agente::pedidos::TipoPedido::AcessoComputador,
+                    "t",
+                    "d",
+                ))
+            },
+            |e| {
+                e.trava = Some(zylos_agente::Trava {
+                    chave: "k".into(),
+                    chamada: chamada("email.enviar"),
+                    fase: zylos_agente::FaseTrava::Reivindicacao,
+                    erro: "disco cheio".into(),
+                    resultado: None,
+                })
+            },
+        ];
+        let p = com_liberacao().await;
+        for muda in especiais {
+            let id = pendente(abrir_na_conversa(&p, muda, &["email.enviar"]).await);
+            assert!(!p.liberacoes_por_pedido.contains_key(&id));
+        }
+        let mut e = execucao();
+        e.conversa_id = Some("conv-1".into());
+        let mut c = chamada("email.enviar");
+        c.argumentos = json!({"senha": zylos_ferramentas::VALOR_ESCONDIDO});
+        let r = p.abrir(&e, &[c], |_| Some(Efeito::EscritaExterna)).await;
+        assert!(!p.liberacoes_por_pedido.contains_key(&pendente(r.unwrap())));
+        // A liberação da chamada comum continua valendo, e a de outra ferramenta pode nascer.
+        let r = abrir_na_conversa(&p, |_| {}, &["email.enviar"]).await;
+        assert!(matches!(r, Aberto::AprovadoPorRegra(_)), "{r:?}");
+        let id = pendente(abrir_na_conversa(&p, |_| {}, &["email.responder"]).await);
+        assert!(p.liberacoes_por_pedido.contains_key(&id));
     }
 
     #[tokio::test]
