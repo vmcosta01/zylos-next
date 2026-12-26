@@ -427,10 +427,9 @@ impl Celular {
         {
             return;
         }
-        let chave = match guardado.as_ref().and_then(|g| Chave::de_hex(&g.chave).ok()) {
-            Some(chave) => chave,
-            None => Chave::nova(),
-        };
+        let chave = guardado
+            .and_then(|g| Chave::de_hex(&g.chave).ok())
+            .unwrap_or_else(Chave::nova);
         match pareamento::registrar_fora(v, &chave.id()).await {
             Ok(destino) => {
                 v.definir_fora(Some(pareamento::Fora {

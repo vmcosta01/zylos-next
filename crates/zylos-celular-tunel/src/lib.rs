@@ -90,8 +90,8 @@ impl Chave {
 
     /// Lê uma chave de 64 hex minúsculos (32 bytes).
     pub fn de_hex(texto: &str) -> Result<Self, ErroTunel> {
-        let bytes = hex::decode(texto).map_err(|e| ErroTunel::Chave(e.to_string()))?;
-        let bytes: [u8; 32] = bytes
+        let bytes: [u8; 32] = hex::decode(texto)
+            .map_err(|e| ErroTunel::Chave(e.to_string()))?
             .try_into()
             .map_err(|_| ErroTunel::Chave("comprimento diferente de 32 bytes".to_string()))?;
         Ok(Self(SecretKey::from_bytes(&bytes)))
