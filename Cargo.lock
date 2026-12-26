@@ -20609,13 +20609,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "zylos-tokens"
-version = "1.0.0"
-dependencies = [
- "tokenizers",
-]
-
-[[package]]
 name = "zylos-terminal-bench"
 version = "1.0.0"
 dependencies = [
@@ -20632,6 +20625,13 @@ dependencies = [
  "zylos-ferramentas",
  "zylos-pensar",
  "zylos-sandbox",
+]
+
+[[package]]
+name = "zylos-tokens"
+version = "1.0.0"
+dependencies = [
+ "tokenizers",
 ]
 
 [[package]]
