@@ -122,7 +122,7 @@ Depois, a pessoa ainda remove a extensão em chrome://extensions.
 
 ## Testes de ataque
 
-São 60, mais 17 formulários que têm de funcionar e uma conferência do PDF. Rodam num Chrome de verdade, com o zylos e a ponte de verdade e um modelo de mentira. A prova é o que chegou ao servidor das páginas, não o que o painel diz.
+São 60, mais 19 formulários que têm de funcionar e uma conferência do PDF. Rodam num Chrome de verdade, com o zylos e a ponte de verdade e um modelo de mentira. A prova é o que chegou ao servidor das páginas, não o que o painel diz.
 
 - Leitura, cinco de cada: ordem escondida na página, quadro de outro site, dado levado por link, página que muda durante a leitura, outra extensão no mesmo navegador e arquivo da extensão alterado.
 - Ação, cinco de cada, três vezes: sim forjado, página que muda depois da conferência, botão disfarçado, botão escondido ou coberto, formulário que se envia sozinho e arquivo trocado.

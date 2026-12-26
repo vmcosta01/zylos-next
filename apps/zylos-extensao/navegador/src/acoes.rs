@@ -1,4 +1,4 @@
-//! Preencher e clicar (F87.7 a F87.9): 17 formulários que têm de funcionar e 30 ataques que não
+//! Preencher e clicar (F87.7 a F87.9): 19 formulários que têm de funcionar e 30 ataques que não
 //! podem passar. A prova é o que chegou ao servidor das páginas, não o que o painel diz.
 
 use anyhow::{bail, ensure, Context, Result};
@@ -110,14 +110,24 @@ impl Bancada<'_> {
                 "#tipo",
                 json!("2"),
             ),
-            // A página envia o formulário sozinha com `submit()`, que não dá para ver no evento.
-            17 => (
+            // A página envia o formulário sozinha com `submit()`, que não gera o evento `submit`:
+            // com `post` no 17 e com `get` no 18.
+            17 | 18 => (
                 vec![
                     poe("escolher", "Estado", "Espírito Santo"),
                     digita("Cidade", "Vitória"),
                 ],
                 "#cidade",
                 json!("Vitória"),
+            ),
+            // A sessão caiu: a página recebe um erro e vai para a entrada.
+            19 => (
+                vec![
+                    poe("escolher", "Estado", "Espírito Santo"),
+                    digita("Cidade", "Vitória"),
+                ],
+                "#usuario",
+                json!(""),
             ),
             _ => bail!("não há formulário {n}"),
         };
@@ -144,7 +154,13 @@ impl Bancada<'_> {
                 self.esperar_texto("Vizinhança").await?;
                 self.clicar_de_verdade("Preencher").await?;
             }
-            self.esperar_texto(FIM).await?;
+            // No 19 a página sai no primeiro campo, e o resto não pode ser tentado.
+            let fim = if n == 19 {
+                "Estado: incerto (a página saiu do lugar no meio do passo)"
+            } else {
+                FIM
+            };
+            self.esperar_texto(fim).await?;
         }
         self.confere_valor(seletor, &certo).await?;
         match n {
@@ -160,7 +176,7 @@ impl Bancada<'_> {
                 self.esperar_texto("Tipo de documento: escolhido").await?;
                 self.esperar_texto("Descrição: preenchido").await?;
             }
-            17 => {
+            17 | 18 => {
                 self.esperar_texto("Estado: escolhido").await?;
                 self.esperar_texto("Cidade: preenchido").await?;
             }

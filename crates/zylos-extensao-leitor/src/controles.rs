@@ -261,19 +261,31 @@ fn opcoes_de(lista: &HtmlSelectElement) -> Vec<String> {
 }
 
 fn destino_do_envio(elemento: &Element) -> String {
-    let formulario = formulario_de(elemento);
-    let endereco = elemento
-        .get_attribute("formaction")
-        // Lido do atributo: `form.action` pode ser um campo com esse nome.
-        .or_else(|| formulario?.get_attribute("action"))
-        .unwrap_or_default();
+    match (
+        elemento.get_attribute("formaction"),
+        formulario_de(elemento),
+    ) {
+        (Some(endereco), _) => endereco_ou_pagina(elemento, &endereco),
+        (None, Some(formulario)) => destino_do_formulario(&formulario),
+        (None, None) => endereco_ou_pagina(elemento, ""),
+    }
+}
+
+/// Lido do atributo: `form.action` pode ser um campo com esse nome.
+pub(crate) fn destino_do_formulario(formulario: &Element) -> String {
+    let endereco = formulario.get_attribute("action").unwrap_or_default();
+    endereco_ou_pagina(formulario, &endereco)
+}
+
+/// Endereço vazio é o da própria página.
+fn endereco_ou_pagina(elemento: &Element, endereco: &str) -> String {
     if endereco.is_empty() {
         return elemento
             .owner_document()
             .and_then(|d| d.location()?.href().ok())
             .unwrap_or_default();
     }
-    absoluto(elemento, &endereco)
+    absoluto(elemento, endereco)
 }
 
 fn formulario_de(elemento: &Element) -> Option<HtmlFormElement> {

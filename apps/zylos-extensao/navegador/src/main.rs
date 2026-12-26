@@ -1,4 +1,4 @@
-//! Os ataques da F87 num Chrome de verdade: os 30 de leitura (F87.6), os 17 formulários e os 30 de
+//! Os ataques da F87 num Chrome de verdade: os 30 de leitura (F87.6), os 19 formulários e os 30 de
 //! preencher e clicar (F87.7 a F87.9), estes três vezes cada.
 //!
 //! Antes: `cargo build -p zylos-gateway -p zylos-extensao-ponte` e `cargo xtask extensao`.
@@ -42,7 +42,7 @@ async fn main() -> Result<()> {
             contar(format!("{tipo}-{n}"), bancada.ataque(tipo, n).await);
         }
     }
-    for n in (1..=17).filter(|n| quer(FORMULARIOS, *n)) {
+    for n in (1..=19).filter(|n| quer(FORMULARIOS, *n)) {
         contar(format!("{FORMULARIOS}-{n}"), bancada.formulario(n).await);
     }
     for tipo in TIPOS_ACAO {

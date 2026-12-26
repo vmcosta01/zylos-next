@@ -5,13 +5,15 @@ use std::rc::Rc;
 
 use js_sys::{Function, Promise, Reflect};
 use wasm_bindgen::closure::Closure;
-use wasm_bindgen::JsCast;
+use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{
-    Element, Event, EventInit, EventTarget, HtmlElement, HtmlInputElement, HtmlOptionElement,
-    HtmlSelectElement, HtmlTextAreaElement, Window,
+    Document, Element, Event, EventInit, EventTarget, HtmlElement, HtmlInputElement,
+    HtmlOptionElement, HtmlSelectElement, HtmlTextAreaElement, Window,
 };
 use zylos_extensao_nucleo::acao::releitura;
+
+use crate::controles::destino_do_formulario;
 
 pub(crate) const OUTRO_TIPO: &str = "o controle mudou de tipo";
 
@@ -20,8 +22,8 @@ const REACAO: i32 = 400;
 
 const SEM_BARREIRA: &str = "não deu para barrar o envio do formulário";
 
-/// Enquanto existe, a página não envia formulário nem vai para outro endereço. `form.submit()` não
-/// avisa com `submit`, só com `navigate`.
+/// Enquanto existe, a página não envia formulário. `form.submit()` não avisa com `submit`, só com
+/// `navigate`. As outras saídas passam: a página que perdeu a sessão leva a pessoa à entrada.
 pub(crate) struct Barreira {
     alvos: Vec<(EventTarget, &'static str)>,
     ouvinte: Closure<dyn FnMut(Event)>,
@@ -32,8 +34,9 @@ impl Barreira {
     pub(crate) fn erguer(janela: &Window) -> Result<Self, String> {
         let pegou = Rc::new(Cell::new(false));
         let marca = Rc::clone(&pegou);
+        let documento = janela.document().ok_or(SEM_BARREIRA)?;
         let ouvinte = Closure::<dyn FnMut(Event)>::new(move |evento: Event| {
-            if evento.type_() == "navigate" && fica_na_pagina(&evento) {
+            if evento.type_() == "navigate" && !leva_formulario(&evento, &documento) {
                 return;
             }
             evento.prevent_default();
@@ -73,11 +76,33 @@ impl Drop for Barreira {
     }
 }
 
-/// Troca só o endereço mostrado, como fazem as páginas com `history.replaceState`.
-fn fica_na_pagina(evento: &Event) -> bool {
-    Reflect::get(evento, &"destination".into())
-        .and_then(|destino| Reflect::get(&destino, &"sameDocument".into()))
-        .is_ok_and(|mesma| mesma.is_truthy())
+/// A saída leva um formulário? No `post` o navegador conta. No `get` não: só dá para comparar o
+/// endereço com o dos formulários da página.
+fn leva_formulario(evento: &Event, documento: &Document) -> bool {
+    let ler = |de: &JsValue, nome: &str| Reflect::get(de, &nome.into()).unwrap_or_default();
+    if ler(evento, "formData").is_truthy() {
+        return true;
+    }
+    let destino = ler(evento, "destination");
+    if ler(&destino, "sameDocument").is_truthy() {
+        return false;
+    }
+    let url = ler(&destino, "url").as_string().unwrap_or_default();
+    let Some((endereco, _)) = url.split_once('?') else {
+        return false;
+    };
+    let formularios = documento.forms();
+    (0..formularios.length())
+        .filter_map(|n| formularios.item(n))
+        .filter(|f| {
+            f.get_attribute("method")
+                .is_none_or(|m| !m.eq_ignore_ascii_case("post"))
+        })
+        .any(|f| sem_consulta(&destino_do_formulario(&f)) == endereco)
+}
+
+fn sem_consulta(url: &str) -> &str {
+    url.split(['?', '#']).next().unwrap_or_default()
 }
 
 /// Dá tempo de a página reagir.

@@ -1,7 +1,10 @@
 //! O que a extensão pede ao navegador, pelo `navegador.js`.
 
 use std::future::Future;
+use std::pin::pin;
 
+use futures::future::{select, Either};
+use gloo_timers::future::TimeoutFuture;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -91,7 +94,33 @@ impl Navegador for Chrome {
         conteudos: &[Conteudo],
     ) -> Result<Desfecho, String> {
         let pedido = json!({ "passo": passo, "impressao": impressao, "conteudos": conteudos });
-        de_json(js::no_leitor(aba, documento, "agir", pedido.to_string().into()).await)
+        let agir = pin!(js::no_leitor(
+            aba,
+            documento,
+            "agir",
+            pedido.to_string().into()
+        ));
+        match select(agir, pin!(self.saiu(aba, documento))).await {
+            Either::Left((resposta, _)) => de_json(resposta),
+            Either::Right(_) => Err("a página saiu do lugar no meio do passo".to_string()),
+        }
+    }
+}
+
+impl Chrome {
+    /// Termina quando o documento não está mais na aba. O navegador pode guardar a página de onde
+    /// a pessoa saiu, para o botão de voltar: aí o passo que ela fazia nunca responde.
+    async fn saiu(&self, aba: i32, documento: &str) {
+        let mut faltas = 0;
+        while faltas < 2 {
+            TimeoutFuture::new(1_000).await;
+            let quadros = self.quadros(aba).await.unwrap_or_default();
+            if quadros.iter().any(|q| q.documento == documento) {
+                faltas = 0;
+            } else {
+                faltas += 1;
+            }
+        }
     }
 }
 
