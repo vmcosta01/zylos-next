@@ -1,0 +1,116 @@
+# Relatório Anual de Contas do Condomínio
+
+Este relatório apresenta o resumo das contas anuais do condomínio, com o objetivo de dar transparência aos moradores sobre receitas, despesas e saldos ao longo do exercício. O documento reúne informações de cobrança, arrecadação, manutenção e fundo de reserva, organizadas para facilitar a leitura em assembleia. Os valores apresentados referem-se ao período de doze meses e foram consolidados a partir dos registros da administração. A interpretação dos números deve considerar o contexto de cada rubrica, pois despesas de caráter extraordinário podem alterar o comportamento do resultado anual.
+
+# Receitas e Arrecadação
+
+A arrecadação do condomínio depende do pagamento regular das cotas pelos moradores e de receitas complementares, como multas, juros e aluguéis de áreas comuns. Atrasos no pagamento geram encargos que aumentam o valor devido, mas também podem indicar dificuldades financeiras de alguns moradores. A administração acompanha mensalmente o índice de inadimplência e adota medidas de cobrança amigável antes de recorrer a procedimentos formais. A seguir, o quadro resume as principais fontes de receita do período.
+
+[Tabela] Tabela 1: Fontes de receita do exercício.
+| Fonte de receita | Valor anual | Percentual | Observação |
+|---|---|---|---|
+| Taxa condominial | R$ 486.000,00 | 82,4% | Principal fonte |
+| Multas e juros | R$ 38.400,00 | 6,5% | Encargos de atraso |
+| Aluguel de salão | R$ 21.600,00 | 3,7% | Eventos e festas |
+| Outras receitas | R$ 43.800,00 | 7,4% | Diversas |
+
+A taxa condominial é calculada com base na fração ideal de cada unidade, conforme a convenção do condomínio. Moradores que pagam em dia ajudam a manter o equilíbrio do caixa e evitam a necessidade de empréstimos de curto prazo. Quando a inadimplência ultrapassa determinado patamar, a administração pode convocar assembleia extraordinária para discutir medidas de arrecadação. O controle rigoroso das receitas é fundamental para planejar as despesas do ano seguinte.
+
+# Despesas Operacionais
+
+As despesas operacionais incluem serviços contínuos, como limpeza, vigilância, manutenção de áreas comuns e consumo de energia. Essas despesas variam conforme a estação do ano e a ocupação das áreas comuns. A administração busca negociar contratos e revisar preços periodicamente, sempre com o objetivo de equilibrar qualidade do serviço e custo para os moradores. A seguir, o quadro resume as principais categorias de gasto do período.
+
+relatorio condominio
+
+Página 1Tabela 2: Categorias de despesa do exercício.
+
+Categoria de despesa
+
+Valor anual
+
+Percentual
+
+Observação
+
+Pessoal e vigilância
+
+R$ 198.000,00
+
+41,2%
+
+Equipe fixa
+
+Limpeza e
+
+[Tabela]
+| manutenção | R$ 96.500,00 | 20,1% | Serviços contínuos |
+|---|---|---|---|
+| Energia e água | R$ 54.300,00 | 11,3% | Áreas comuns |
+| Seguro e taxas | R$ 42.800,00 | 8,9% | Anuais |
+| Outras despesas | R$ 88.900,00 | 18,5% | Diversas |
+
+A despesa com pessoal costuma ser a maior parcela do orçamento, pois envolve salários, encargos e benefícios. A manutenção preventiva de elevadores, bombas e sistemas elétricos reduz o risco de paradas caras. Contratos de fornecimento devem ser revisados a cada ciclo, com atenção a reajustes e à qualidade do atendimento. Qualquer alteração relevante no orçamento deve ser comunicada aos moradores com antecedência, para permitir o planejamento das cotas.
+
+# Fundo de Reserva e Investimentos
+
+O fundo de reserva é formado por contribuições mensais destinadas a cobrir despesas extraordinárias, como reformas de fachada, troca de elevadores e reparos estruturais. A aplicação desses recursos segue regras de segurança e liquidez, para que o dinheiro esteja disponível quando necessário. A administração apresenta periodicamente o saldo do fundo e as aplicações realizadas, de forma a demonstrar a origem e a destinação dos valores. A seguir, o quadro resume a movimentação do fundo no período.
+
+[Tabela] Tabela 3: Movimentação do fundo de reserva.
+| Movimento do fundo | Valor | Data | Observação |
+|---|---|---|---|
+| Saldo inicial | R$ 120.000,00 | 01/01 | Abertura do exercício |
+| Contribuições | R$ 96.000,00 | Mensal | 12 parcelas |
+| Aplicações | R$ 18.500,00 | Trimestral | Rendimento obtido |
+| Retiradas | R$ 42.000,00 | Junho | Reparo de fachada |
+
+Saldo final
+
+R$ 192.500,00
+
+Fechamento do
+
+31/12
+
+exercício
+
+O saldo final do fundo deve ser suficiente para cobrir pelo menos uma despesa extraordinária de porte médio, sem comprometer o caixa operacional. Se o saldo cair abaixo do limite recomendado, a administração pode propor aumento temporário das contribuições. A transparência na apresentação dos saldos ajuda os moradores a acompanhar a saúde financeira do condomínio e a participar das decisões sobre reformas e investimentos.
+
+# Evolução da Inadimplência
+
+A inadimplência é um dos principais indicadores da saúde financeira do condomínio, pois afeta diretamente a capacidade de pagar fornecedores e de manter o fundo de reserva. A
+
+relatorio condominio
+
+Página 2administração acompanha a evolução mês a mês e adota medidas de cobrança progressivas, começando pelo contato amigável e avançando para notificações formais. A seguir, o gráfico mostra a evolução do índice de inadimplência ao longo dos meses do exercício.
+
+[Figura] Figura 1: Evolução da inadimplência no exercício.
+Texto lido na imagem: Inadimplência mensal; Janeiro; Fevereiro 9; Março; Abril; Maio H; Junho; Julho; Agosto o; Setembro 5; Outubro 4; Novembro 5; Dezembro 3
+
+A redução da inadimplência ao longo do ano reflete o trabalho de cobrança e a maior estabilidade financeira dos moradores. Meses com maior índice costumam coincidir com feriados prolongados ou com o período de férias, quando alguns moradores atrasam o pagamento. A administração deve manter o acompanhamento mesmo quando o índice cai, para evitar que novos atrasos se acumulem. A meta para o próximo exercício é manter o índice abaixo de cinco por cento em média.
+
+# Procedimento de Cobrança
+
+O procedimento de cobrança segue etapas claras, para que o morador saiba o que esperar em caso de atraso. A primeira etapa é o contato amigável, feito por telefone ou mensagem, com lembrete do vencimento. Se o atraso persistir, a administração envia notificação formal e aplica os encargos previstos na convenção. Somente após esgotadas as etapas anteriores é que se inicia o processo de cobrança judicial, com os custos incluídos na dívida.
+
+relatorio condominio
+
+Página 3[Figura] Figura 2: Etapas do procedimento de cobrança.
+Texto lido na imagem: Etapas do procedimento de cobrança; 1. Contato amigável ao morador; 2. Envio de notificação formal; 3. Aplicação de encargos previstos; 4. Início da cobrança judicial
+
+A cobrança judicial é o último recurso, pois envolve custos e prazos maiores. Por isso, a administração prioriza o diálogo e a renegociação de dívidas, sempre registrando acordos por escrito. Moradores que mantêm o pagamento em dia contribuem para a estabilidade do condomínio e para a redução dos encargos cobrados de todos. O procedimento deve ser aplicado de forma igual para todas as unidades, conforme a convenção.
+
+# Cálculo de Encargos e Correção Monetária
+
+Os encargos de atraso são calculados com base no valor da cota, no número de dias de atraso e nos índices de correção previstos na convenção. A correção monetária atualiza o valor da dívida para refletir a variação de preços ao longo do tempo, enquanto a multa e os juros compensam o atraso no pagamento. A seguir, a fórmula utilizada para o cálculo dos encargos totais de uma cota em atraso.
+
+E = V · (1 + i)^n + M
+
+Na fórmula acima, E representa o valor total dos encargos, V o valor original da cota, i a taxa de juros aplicada e n o número de períodos de atraso, com M indicando a multa. A aplicação da fórmula deve considerar os limites previstos na convenção e a data de vencimento da cota. Em caso de dúvida sobre o cálculo, o morador pode solicitar uma memória de cálculo à administração, que apresentará os valores utilizados e os índices aplicados.
+
+C = P · (1 + j)^t
+
+A segunda fórmula, apresentada acima, representa a correção monetária de um principal P ao longo de t períodos, com taxa j. Ela é usada para atualizar saldos de dívidas e valores de cotas quando há variação de preços. A taxa aplicada deve ser a mesma prevista na convenção, e o período de correção deve ser contado a partir da data de vencimento. A administração registra cada correção no extrato do morador, permitindo conferência individual.
+
+relatorio condominio
+
+Página 4

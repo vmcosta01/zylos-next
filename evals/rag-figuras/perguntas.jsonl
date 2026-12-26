@@ -1,0 +1,40 @@
+{"id": 1, "documento": "aluguel-comercial.docx", "modalidade": "tabela", "pergunta": "Em que dia do mês o inquilino tem que pagar o valor do ponto?", "trechos": ["Aluguel mensal", "Dia 10"]}
+{"id": 2, "documento": "aluguel-comercial.docx", "modalidade": "tabela", "pergunta": "A conta de luz do ponto é quitada por qual meio?", "trechos": ["Energia elétrica", "Boleto"]}
+{"id": 3, "documento": "aluguel-comercial.docx", "modalidade": "figura", "pergunta": "Quanto se gasta por mês, mais ou menos, com luz no ponto alugado?", "trechos": ["Energia", "180"]}
+{"id": 4, "documento": "aluguel-comercial.docx", "modalidade": "figura", "pergunta": "O que vem logo depois da vistoria feita pelos dois lados quando se entrega o ponto?", "trechos": ["Vistoria conjunta", "Relatório de vistoria"]}
+{"id": 5, "documento": "aluguel-comercial.docx", "modalidade": "equacao", "pergunta": "Que conta se faz para achar o aluguel reajustado?", "trechos": ["(1+i)^{n}"]}
+{"id": 6, "documento": "laudo-engenharia.docx", "modalidade": "tabela", "pergunta": "Por que o portão de entrada recebeu nota ruim?", "trechos": ["Dobradiças desgastadas"]}
+{"id": 7, "documento": "laudo-engenharia.docx", "modalidade": "tabela", "pergunta": "O que fazer com o revestimento de cerâmica que está em mau estado?", "trechos": ["Substituição de peças"]}
+{"id": 8, "documento": "laudo-engenharia.docx", "modalidade": "figura", "pergunta": "Que nota tiveram os elevadores no quadro de conservação dos sistemas?", "trechos": ["Elevadores", "55"]}
+{"id": 9, "documento": "laudo-engenharia.docx", "modalidade": "figura", "pergunta": "Em que andar do prédio apareceram mais manchas de umidade?", "trechos": ["1º pavimento", "5"]}
+{"id": 10, "documento": "laudo-engenharia.docx", "modalidade": "figura", "pergunta": "Qual é a última coisa que o técnico faz ao vistoriar um elevador?", "trechos": ["Registrar ocorrências no livro"]}
+{"id": 11, "documento": "manual-equipamento.docx", "modalidade": "tabela", "pergunta": "Quantos quilos pesa a bomba com a base?", "trechos": ["Massa do conjunto", "68"]}
+{"id": 12, "documento": "manual-equipamento.docx", "modalidade": "tabela", "pergunta": "De quanto em quanto tempo se troca o óleo da bomba?", "trechos": ["Troca do óleo", "A cada 6 meses"]}
+{"id": 13, "documento": "manual-equipamento.docx", "modalidade": "tabela", "pergunta": "Até que temperatura pode estar o líquido bombeado?", "trechos": ["Temperatura do líquido", "60"]}
+{"id": 14, "documento": "manual-equipamento.docx", "modalidade": "figura", "pergunta": "Que altura a bomba alcança com vazão entre 20 e 30 litros por minuto?", "trechos": ["20 a 30", "31"]}
+{"id": 15, "documento": "manual-equipamento.docx", "modalidade": "figura", "pergunta": "O que abrir antes de ligar o motor da bomba?", "trechos": ["Abrir válvula de sucção"]}
+{"id": 16, "documento": "manual-equipamento.docx", "modalidade": "equacao", "pergunta": "Como se calcula a potência hidráulica a partir da vazão e do rendimento?", "trechos": ["\\frac{", "\\eta"]}
+{"id": 17, "documento": "politica-viagens.docx", "modalidade": "tabela", "pergunta": "Até quanto a empresa paga por dia em refeições?", "trechos": ["Alimentação", "120"]}
+{"id": 18, "documento": "politica-viagens.docx", "modalidade": "tabela", "pergunta": "Com quantos dias de antecedência se pede uma viagem ao exterior?", "trechos": ["Internacional", "20 dias"]}
+{"id": 19, "documento": "politica-viagens.docx", "modalidade": "figura", "pergunta": "Que parte das viagens vai para o interior?", "trechos": ["Interior", "31"]}
+{"id": 20, "documento": "politica-viagens.docx", "modalidade": "equacao", "pergunta": "Qual é a fórmula do reembolso com a margem de ajuste?", "trechos": ["(1+m)"]}
+{"id": 21, "documento": "rescisao-trabalhista.pdf", "modalidade": "figura", "pergunta": "Quanto o empregado recebe de aviso prévio?", "trechos": ["Aviso prévio", "1500"]}
+{"id": 22, "documento": "rescisao-trabalhista.pdf", "modalidade": "figura", "pergunta": "O que o trabalhador faz antes de assinar o termo?", "trechos": ["Conferência pelo trabalhador"]}
+{"id": 23, "documento": "rescisao-trabalhista.pdf", "modalidade": "equacao", "pergunta": "Como se calcula a parcela proporcional aos meses trabalhados?", "trechos": ["D = S · m / 12"]}
+{"id": 24, "documento": "rescisao-trabalhista.pdf", "modalidade": "equacao", "pergunta": "Qual é a conta da multa sobre o saldo do FGTS?", "trechos": ["M = F · p / 100"]}
+{"id": 25, "documento": "acordo-parcelamento.pdf", "modalidade": "tabela", "pergunta": "Qual é o valor total da dívida parcelada?", "trechos": ["12.400,00"]}
+{"id": 26, "documento": "acordo-parcelamento.pdf", "modalidade": "tabela", "pergunta": "Quando vence a quinta parcela do acordo?", "trechos": ["5ª", "10/07/2026"]}
+{"id": 27, "documento": "acordo-parcelamento.pdf", "modalidade": "tabela", "pergunta": "Quanto se cobra de juros por mês quando a parcela atrasa?", "trechos": ["Juros de mora", "1% ao mês"]}
+{"id": 28, "documento": "acordo-parcelamento.pdf", "modalidade": "figura", "pergunta": "Com 20 dias de atraso, qual o percentual de encargos?", "trechos": ["20 dias", "22"]}
+{"id": 29, "documento": "acordo-parcelamento.pdf", "modalidade": "figura", "pergunta": "O que fazer depois de pagar a parcela do acordo?", "trechos": ["Guardar o comprovante"]}
+{"id": 30, "documento": "acordo-parcelamento.pdf", "modalidade": "equacao", "pergunta": "Como o valor de uma parcela é atualizado pelo índice de correção?", "trechos": ["V = P · (1 + j)^n"]}
+{"id": 31, "documento": "relatorio-condominio.pdf", "modalidade": "tabela", "pergunta": "Quanto o condomínio ganhou alugando o salão de festas?", "trechos": ["21.600,00"]}
+{"id": 32, "documento": "relatorio-condominio.pdf", "modalidade": "tabela", "pergunta": "Quanto foi gasto no ano com luz e água das áreas comuns?", "trechos": ["54.300,00"]}
+{"id": 33, "documento": "relatorio-condominio.pdf", "modalidade": "tabela", "pergunta": "Para que serviu o dinheiro retirado do fundo de reserva?", "trechos": ["Reparo de fachada"]}
+{"id": 34, "documento": "relatorio-condominio.pdf", "modalidade": "figura", "pergunta": "Em que mês os moradores mais deixaram de pagar?", "trechos": ["Maio", "13"]}
+{"id": 35, "documento": "relatorio-condominio.pdf", "modalidade": "figura", "pergunta": "O que o condomínio faz depois do contato amigável com quem deve?", "trechos": ["Envio de notificação formal"]}
+{"id": 36, "documento": "relatorio-condominio.pdf", "modalidade": "equacao", "pergunta": "Qual fórmula dá o total de encargos de uma cota em atraso?", "trechos": ["E = V · (1 + i)^n + M"]}
+{"id": 37, "documento": "estudo-energia-solar.pdf", "modalidade": "tabela", "pergunta": "Quanto custa o inversor do sistema solar?", "trechos": ["Inversor", "6.200"]}
+{"id": 38, "documento": "estudo-energia-solar.pdf", "modalidade": "tabela", "pergunta": "Quantos quilowatts-hora o prédio consumiu em março?", "trechos": ["Março", "820"]}
+{"id": 39, "documento": "estudo-energia-solar.pdf", "modalidade": "figura", "pergunta": "Qual foi a geração das placas em abril, pelo gráfico?", "trechos": ["Abril", "540"]}
+{"id": 40, "documento": "estudo-energia-solar.pdf", "modalidade": "figura", "pergunta": "Que etapa vem antes de colocar as placas no telhado?", "trechos": ["Compra dos equipamentos"]}
