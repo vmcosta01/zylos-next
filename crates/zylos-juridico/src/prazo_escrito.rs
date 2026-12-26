@@ -41,6 +41,11 @@ pub fn limpar(texto: &str) -> String {
     if let Some(re) = html() {
         s = re.replace_all(&s, " ").into_owned();
     }
+    // "Cite(m)-se", com ou sem espaço, é "cite-se".
+    static PLURAL: OnceLock<Option<Regex>> = OnceLock::new();
+    if let Some(re) = PLURAL.get_or_init(|| Regex::new(r"(?i)\s?\(\s?m\s?\)\s?-\s?se\b").ok()) {
+        s = re.replace_all(&s, "-se").into_owned();
+    }
     let mut out = String::with_capacity(s.len());
     let mut espaco = false;
     for c in sem_acento(&s).chars() {
@@ -331,6 +336,20 @@ fn data_de(cap: &Captures<'_>) -> Option<NaiveDate> {
 /// Quem recebeu a última ordem antes do prazo, se for ente público ou auxiliar do juízo. Na
 /// dúvida (a parte também aparece entre a ordem e o prazo), `None`: o prazo é tratado como seu.
 fn dirigido_a_terceiro(antes: &str) -> Option<String> {
+    entrega_do_laudo(antes).or_else(|| ordem_a_terceiro(antes))
+}
+/// "O perito entregará o laudo em 30 dias": prazo do perito, dito sem ordem. Entre a entrega e o
+/// número só cabem estas palavras; qualquer outra pode ser ordem para a parte falar do laudo.
+fn entrega_do_laudo(antes: &str) -> Option<String> {
+    static R: OnceLock<Option<Regex>> = OnceLock::new();
+    R.get_or_init(|| {
+        Regex::new(r"\b(?:perit[oa](?: judicial| nomead[oa])? (?:devera |tera de |ira )?(?:entreg|apresent|junt|conclu|elabor)[a-z]*|(?:entrega|apresentacao|juntada|conclusao) d[oe] laudo|laudo (?:pericial )?(?:sera |devera ser )(?:entregue|apresentado|juntado|concluido))(?: (?:aos autos|em juizo|o|seu|do|laudo|pericial|no|na))*,? *$").ok()
+    })
+    .as_ref()
+    .is_some_and(|r| r.is_match(antes))
+    .then(|| "perito".to_owned())
+}
+fn ordem_a_terceiro(antes: &str) -> Option<String> {
     static R: OnceLock<Option<(Regex, Regex, Regex)>> = OnceLock::new();
     let (ordem, ente, parte) = R
         .get_or_init(|| {
@@ -388,6 +407,16 @@ fn so_depois(antes: &str) -> bool {
     ]
     .iter()
     .any(|p| antes.starts_with(p) || antes.contains(&format!(" {p}")))
+        || se_vier_resposta(antes)
+}
+/// "Havendo interposição de recurso, intime-se": o ato de que o prazo depende é só uma hipótese.
+pub(crate) fn se_vier_resposta(f: &str) -> bool {
+    static R: OnceLock<Option<Regex>> = OnceLock::new();
+    R.get_or_init(|| {
+        Regex::new(r"\b(?:havendo|caso haja|caso seja|se houver|se for|sobrevindo|na hipotese de|em caso de|eventual)\b[^.;,]{0,40}\b(?:recursos?|apelacao|embargos|agravo|contestacao|impugnacao)\b").ok()
+    })
+    .as_ref()
+    .is_some_and(|r| r.is_match(f))
 }
 /// O quanto uma frase sem ordem parece contar o que houve.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -418,10 +447,21 @@ pub(crate) fn relato(f: &str) -> Relato {
         "decisao que determin",
         "transcorreu o prazo",
         "decorreu o prazo",
+        "deixou transcorrer",
+        "deixaram transcorrer",
+        "deixou decorrer",
+        "deixaram decorrer",
     ];
     const TALVEZ: &[&str] = &[
         "foi deferid",
         "foi concedid",
+        "foi dado",
+        "foi fixad",
+        "foi assinad",
+        "foi assinalad",
+        "despacho anterior",
+        "decisao anterior",
+        "afirma que",
         "deixou de ",
         "deixaram de ",
         "quedou",
