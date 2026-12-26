@@ -80,15 +80,16 @@ pub(crate) fn dados_da(e: &Execucao) -> Dados {
     }
 }
 
-/// Com o plano todo feito: não há o que retomar.
-const PLANO_FEITO: &str =
-    "terminou, com o plano todo feito; não recomece, siga só com o que for pedido agora";
+/// Plano sem item aberto. O pedido pode ter mais do que o bot pôs no plano.
+const PLANO_FEITO: &str = "terminou, sem nada pendente no plano; não recomece; se a pessoa pedir \
+    para continuar, faça só o que o pedido tinha fora do plano; senão, siga só com o que for \
+    pedido agora";
 
 /// Sem plano, o pedido anterior pode ter passos que a execução não fez: quem decide é o
 /// modelo, comparando o pedido com o resultado.
 const SEM_PLANO: &str = "a execução terminou e não havia plano; se a pessoa pedir para \
-    continuar, compare o pedido com o resultado, faça já o próximo passo que falta e não refaça \
-    o que está pronto";
+    continuar, compare o pedido com o resultado e faça já o que ainda falta, sem refazer o que \
+    está pronto; senão, siga só com o que for pedido agora";
 
 /// Como o trabalho anterior acabou, a partir do estado e de haver item aberto no plano.
 fn situacao_da(e: &Execucao, tem_item_aberto: bool) -> Option<String> {
@@ -201,7 +202,7 @@ mod tests {
     }
 
     #[test]
-    fn concluida_com_o_plano_feito_nao_manda_procurar_mais() {
+    fn concluida_com_o_plano_feito_diz_que_nada_ficou_pendente() {
         let mut e = execucao_com_plano();
         e.estado = EstadoExecucao::Concluida;
         for i in &mut e.plano {
