@@ -4101,8 +4101,20 @@ pub async fn restaurar(st: &ExecucoesState) -> usize {
             }
             Ok(m) => {
                 // Esperando aprovação ou resposta: fica parada até alguém decidir.
-                // A queda anula as aprovações antigas (76.1).
-                zylos_agente::retomada_fixa::descartar_aprovacoes(&mut e);
+                // A queda anula as aprovações antigas e confere a configuração (76.1).
+                if let Err(motivo) = m.agente.conferir_depois_da_queda(&mut e) {
+                    e.estado = EstadoExecucao::Falhou;
+                    e.erro = Some(motivo);
+                    if let Some(b) = &st.banco {
+                        let _ = b.salvar(&e);
+                    }
+                    let entrada = Arc::new(Entrada::nova(e, None, st.banco.clone(), g.eventos));
+                    st.guardar(entrada.id.clone(), entrada.clone());
+                    if let Some(r) = religada {
+                        crate::coordenador::seguir(r, entrada);
+                    }
+                    continue;
+                }
                 m.agente.refazer_previas(&mut e);
                 if let (Some(p), EstadoExecucao::AguardandoAprovacao | EstadoExecucao::Travada) =
                     (st.seguranca.caixa.clone(), e.estado)

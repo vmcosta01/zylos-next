@@ -236,9 +236,12 @@ impl ConfigServidor {
             "sempre_aprovar": self.sempre_aprovar,
             "confiar_idempotencia": self.confiar_idempotencia,
             "oauth_client_id": self.oauth_client_id,
+            "oauth_cliente_arquivo": self.oauth_cliente_arquivo,
             "oauth_escopos": self.oauth_escopos,
             "oauth_grupo": self.oauth_grupo,
             "oauth_extras": self.oauth_extras.keys().collect::<Vec<_>>(),
+            "exigir_identidade": self.exigir_identidade,
+            "codigos": self.codigos,
             "custo_por_chamada_usd": self.custo_por_chamada_usd,
             "custos": self.custos,
             "env": self.env.keys().collect::<Vec<_>>(),
@@ -2249,6 +2252,27 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(sem_grupo.nome_login(), "x");
+    }
+
+    #[test]
+    fn impressao_muda_com_identidade_codigos_e_arquivo_oauth() {
+        let base = ConfigServidor::default().impressao();
+        for cfg in [
+            ConfigServidor {
+                exigir_identidade: true,
+                ..Default::default()
+            },
+            ConfigServidor {
+                codigos: true,
+                ..Default::default()
+            },
+            ConfigServidor {
+                oauth_cliente_arquivo: Some("cliente.json".into()),
+                ..Default::default()
+            },
+        ] {
+            assert_ne!(cfg.impressao(), base);
+        }
     }
 
     #[test]

@@ -898,6 +898,30 @@ async fn execucao_sobrevive_a_reiniciar_o_gateway() {
     assert_eq!(v["resposta"], "Dá 403.");
 }
 
+/// 76.1: a execução que esperava aprovação não volta com outro modelo.
+#[tokio::test]
+async fn espera_de_aprovacao_com_outro_modelo_falha_ao_reiniciar() {
+    let d = pasta().await;
+    let app = Router::new().nest("/api/v1", create_execucoes_router(com_banco(d.path())));
+    let id = executar(&app, "cuidadoso", "conta").await;
+    esperar(&app, &id, |e| e == "aguardando_aprovacao").await;
+    drop(app);
+
+    let b = Banco::abrir(&d.path().join("execucoes.db")).unwrap();
+    let mut gravadas = b.carregar(10).unwrap();
+    let e = &mut gravadas[0].execucao;
+    e.config_fixada.as_mut().unwrap().modelo = "outro-modelo".into();
+    b.salvar(e).unwrap();
+    drop(b);
+
+    let st = com_banco(d.path());
+    restaurar(&st).await;
+    let app = Router::new().nest("/api/v1", create_execucoes_router(st));
+    let v = esperar(&app, &id, |e| e == "falhou").await;
+    let erro = v["erro"].as_str().unwrap();
+    assert!(erro.starts_with("retomada recusada"), "{erro}");
+}
+
 #[tokio::test]
 async fn bifurcar_de_um_passo() {
     let d = pasta().await;
