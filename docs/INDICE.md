@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-1192 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+1194 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -13,9 +13,9 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 | Operacionais | 207 | runbook 90, runbook YAML 7, playbook 25, playbook SOAR (fluxo) 4, POP 54, POT 13, SOAR 14 |
 | Memória do projeto | 71 | tarefas 1, decisões (ADR) 5, memória 2, changelog 1, handoff 62 |
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
-| Plano e prova | 80 | plano 8, trackrecord 8, testes 1, avaliação 11, benchmark 8, auditoria 44 |
+| Plano e prova | 81 | plano 8, trackrecord 8, testes 1, avaliação 11, benchmark 9, auditoria 44 |
 | Manifesto | 37 | manifesto 1, regras do agente 2, skill 34 |
-| Referência (fora das famílias) | 807 | guias, README de pacote, pesquisa, histórico |
+| Referência (fora das famílias) | 808 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -25,7 +25,7 @@ Obrigatórios da camada 5: todos presentes.
 - [Produto: o quê e por quê](#produto-o-quê-e-por-quê) (12)
 - [Arquitetura, estrutura e design](#arquitetura-estrutura-e-design) (10)
 - [Segurança e contratos](#segurança-e-contratos) (6)
-- [Testes, avaliação e benchmarks](#testes-avaliação-e-benchmarks) (14)
+- [Testes, avaliação e benchmarks](#testes-avaliação-e-benchmarks) (15)
 - [Planos, tarefas, memória e trackrecord](#planos-tarefas-memória-e-trackrecord) (18)
 - [Handoffs e auditorias](#handoffs-e-auditorias) (125)
 - [Operação: runbooks](#operação-runbooks) (95)
@@ -38,7 +38,7 @@ Obrigatórios da camada 5: todos presentes.
 - [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (404)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
 - [Histórico (arquivado)](#histórico-arquivado) (108)
-- [Outros documentos](#outros-documentos) (26)
+- [Outros documentos](#outros-documentos) (27)
 
 ## Manifesto e regras do agente
 
@@ -105,6 +105,7 @@ Checklist de testes, métricas de agentes e resultados medidos.
 - [Bugs semeados (F25.1l)](benchmarks/bugs-semeados/README.md) · `docs/benchmarks/bugs-semeados/README.md`
 - [Plano do teste duro de compactação (F57.7)](benchmarks/compactacao-dura/PLANO.md) · `docs/benchmarks/compactacao-dura/PLANO.md`
 - [Nota de economia com travas (F57.12)](benchmarks/nota-economia.md) · `docs/benchmarks/nota-economia.md`
+- [Texto enxugado (F39.27)](benchmarks/texto-enxugado.md) · `docs/benchmarks/texto-enxugado.md`
 - [36.8 — paralelo × sequencial (20 skills sintéticas)](benchmarks/zylos-evolucao/modos.md) · `docs/benchmarks/zylos-evolucao/modos.md`
 - [Benchmark Template — Zylos-Next](../evals/benchmarks/TEMPLATE.md) · `evals/benchmarks/TEMPLATE.md`
 - [LLM-as-Judge Template — Zylos-Next](../evals/judges/TEMPLATE.md) · `evals/judges/TEMPLATE.md`
@@ -1320,4 +1321,5 @@ Arquivos que ainda não têm seção própria.
 - [PLANO FINAL — O nosso Qwen4-35B-A3B em 4 bits](motor-local/plano-qwen4-conselho-2026-12-23.md) · `docs/motor-local/plano-qwen4-conselho-2026-12-23.md`
 - [Pós-incidentes](pos-incidentes/README.md) · `docs/pos-incidentes/README.md`
 - [Rodada do red-team — 2026-12-13 (F58.15)](redteam/rodada-2026-12-13.md) · `docs/redteam/rodada-2026-12-13.md`
+- [579.md](trackrecord.d/579.md) · `docs/trackrecord.d/579.md`
 - [Registros de trilha por PR](trackrecord.d/README.md) · `docs/trackrecord.d/README.md`

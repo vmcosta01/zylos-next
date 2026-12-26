@@ -28,7 +28,7 @@ pub struct Pesos {
 impl Default for Pesos {
     fn default() -> Self {
         Self {
-            trecho: 0.3,
+            trecho: 1.0,
             vizinha: 0.35,
             titulo: true,
         }
