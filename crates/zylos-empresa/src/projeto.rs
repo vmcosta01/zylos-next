@@ -1285,7 +1285,7 @@ pub const VERSAO_EXPORTACAO: u32 = 1;
 pub const MAX_ANEXO: u64 = 20 * 1024 * 1024;
 
 /// Um caminho relativo é válido se usa `/`, tem 1 a 4 segmentos de 1..=240 bytes
-/// ([`segmento_de_anexo_valido`]) e total de até 500 bytes (42.7).
+/// (ver `segmento_de_anexo_valido`) e total de até 500 bytes (42.7).
 pub fn caminho_de_anexo_valido(c: &str) -> bool {
     c.len() <= 500 && c.split('/').count() <= 4 && c.split('/').all(segmento_de_anexo_valido)
 }
