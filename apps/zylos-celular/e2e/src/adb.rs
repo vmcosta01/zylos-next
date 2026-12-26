@@ -72,6 +72,22 @@ pub async fn esperar<T>(
     }
 }
 
+/// Como `esperar`, para um ponto que se vai tocar: só vale com duas leituras iguais seguidas.
+/// Com o teclado fechando, a árvore da WebView ainda traz o lugar antigo, e o toque caía nos
+/// botões do Android.
+pub async fn esperar_parado(
+    o_que: &str,
+    prazo: Duration,
+    procurar: impl Fn(&[Elemento]) -> Option<(i32, i32)>,
+) -> Result<(i32, i32)> {
+    let antes = std::cell::Cell::new(None);
+    esperar(o_que, prazo, |t| {
+        let agora = procurar(t);
+        agora.filter(|_| antes.replace(agora) == agora)
+    })
+    .await
+}
+
 pub fn textos(t: &[Elemento]) -> String {
     let t: Vec<_> = t
         .iter()
@@ -89,7 +105,7 @@ pub async fn esperar_texto(texto: &str, prazo: Duration) -> Result<()> {
 }
 
 pub async fn tocar(texto: &str) -> Result<()> {
-    let onde = esperar(texto, PRAZO, |t| {
+    let onde = esperar_parado(texto, PRAZO, |t| {
         achar(t, &Alvo::Texto(texto.into())).map(Elemento::centro)
     })
     .await?;

@@ -309,6 +309,8 @@ pub fn filtrar<S: AsRef<str>>(valor: &Value, caminhos: &[S]) -> Value {
 fn aplicar(valor: &Value, no: &No) -> Value {
     match (no, valor) {
         (No::Folha, v) => v.clone(),
+        // Virar `{}` ou `[]` faria o app ler um valor que não existe.
+        (_, Value::Null) => Value::Null,
         (No::Objeto(filhos), Value::Object(o)) => {
             let mut saida = Map::new();
             for (k, n) in filhos {
@@ -355,6 +357,17 @@ mod tests {
             );
         }
         texto
+    }
+
+    #[test]
+    fn campo_vazio_continua_vazio() {
+        let eu = visao_remota(
+            &Method::GET,
+            "/api/v1/celular/eu",
+            json!({ "id": "a", "fora": null }),
+        );
+        assert_eq!(eu["fora"], Value::Null);
+        assert!(eu.as_object().is_some_and(|o| o.contains_key("fora")));
     }
 
     fn aprovacao() -> Value {
