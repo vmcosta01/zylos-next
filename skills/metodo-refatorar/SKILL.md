@@ -4,7 +4,7 @@ version: "1.0.0"
 author: zylos
 origem: caldoai — untangle-codebase e prune-tests (MIT; F34.9)
 license: MIT
-description: "Refatorar sem mudar comportamento: rede de segurança, passos pequenos, podar testes que não guardam comportamento."
+description: "Refatora: arruma a organização do código sem mudar o que ele faz, em passos pequenos e com testes, e poda teste que não guarda comportamento."
 metadata:
   zylos:
     tags: [metodo, refatoracao, testes, limpeza]

@@ -4,7 +4,7 @@ version: "1.0.0"
 author: zylos
 origem: mattpocock — grill-me e grilling (MIT; F34.9)
 license: MIT
-description: Entrevista a pessoa sobre um plano ou desenho antes de construir, até não sobrar decisão assumida em silêncio.
+description: "Faz à pessoa as perguntas que faltam decidir num plano ou desenho antes de construir, com uma resposta recomendada em cada uma."
 metadata:
   zylos:
     tags: [metodo, entrevista, desenho, decisoes]

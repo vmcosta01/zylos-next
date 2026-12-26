@@ -4,7 +4,7 @@ version: "1.0.0"
 author: zylos
 origem: pstack (MIT; F34.9)
 license: MIT
-description: Gera candidatos independentes para uma decisão cara de desfazer, escolhe uma base e enxerta o melhor dos perdedores.
+description: "Compara soluções separadas quando a decisão é cara de desfazer: gera candidatos independentes, escolhe a melhor como base e aproveita o bom das outras."
 metadata:
   zylos:
     tags: [metodo, arena, candidatos, enxerto, decisão]

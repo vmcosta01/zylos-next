@@ -4,7 +4,7 @@ version: "1.0.0"
 author: zylos
 origem: pstack — playbook bug-fix (MIT; F34.9)
 license: MIT
-description: "Corrige defeito com prova: reproduz, reduz, acha a causa por eliminação e entrega evidência das rodadas."
+description: "Corrige um defeito com prova: reproduz o erro, acha a causa por eliminação, conserta e mostra o teste falhando antes e passando depois."
 metadata:
   zylos:
     tags: [metodo, defeito, correcao, evidencia]

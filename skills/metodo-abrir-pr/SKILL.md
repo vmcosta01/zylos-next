@@ -4,7 +4,7 @@ version: "1.0.0"
 author: zylos
 origem: caldoai — untangle-codebase e prune-tests (MIT; F34.9)
 license: MIT
-description: "Preparar um PR conferível: uma ideia, diff relido, simplificação, revisão alheia e acompanhamento até entrar."
+description: "Prepara e abre um PR fácil de conferir ao terminar um bloco de trabalho: uma ideia, diff relido, revisão de outra pessoa e acompanhamento até entrar."
 metadata:
   zylos:
     tags: [metodo, pull-request, revisao, entrega]

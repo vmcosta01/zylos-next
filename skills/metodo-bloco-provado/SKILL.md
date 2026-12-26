@@ -4,7 +4,7 @@ version: "1.0.0"
 author: zylos
 origem: 100x — verificação formal por bloco (MIT; F34.9)
 license: MIT
-description: Verifica por bloco a parte do sistema em que errar custa caro, com propriedades falsificáveis e defeito plantado.
+description: "Prova que uma parte em que errar custa caro (prazo, dinheiro, permissão) está certa, com regras que podem falhar e um defeito plantado."
 metadata:
   zylos:
     tags: [metodo, verificacao, propriedades, bloco]

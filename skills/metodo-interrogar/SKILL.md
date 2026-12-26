@@ -4,7 +4,7 @@ version: "1.0.0"
 author: zylos
 origem: pstack (MIT; F34.9)
 license: MIT
-description: Revisão adversarial em que só sobrevive achado provado por execução contra o código real.
+description: "Revisão que tenta quebrar uma mudança: só vale o problema provado rodando algo contra o código real."
 metadata:
   zylos:
     tags: [metodo, revisão, adversarial, prova, execução]

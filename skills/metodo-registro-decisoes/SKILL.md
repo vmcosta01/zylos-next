@@ -4,7 +4,7 @@ version: "1.0.0"
 author: zylos
 origem: pstack — show-me-your-work (MIT; F34.9)
 license: MIT
-description: Registra decisões de um trabalho longo em TSV só de acréscimo, com evidência verificável e conferência final.
+description: "Anota cada decisão de um trabalho longo, com o motivo e a prova, num diário que só cresce e é conferido no fim."
 metadata:
   zylos:
     tags: [metodo, decisoes, diario, evidencia]

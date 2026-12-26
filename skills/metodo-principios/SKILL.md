@@ -4,7 +4,7 @@ version: "1.0.0"
 author: zylos
 origem: pstack — poteto-mode e playbooks (MIT; F34.9)
 license: MIT
-description: Porta de entrada do pacote de métodos. Roteia a situação para a skill certa e fixa os princípios que valem sempre.
+description: "Escolhe qual método de trabalho usar em cada situação e fixa os princípios que valem sempre."
 metadata:
   zylos:
     tags: [metodo, principios, roteador, qualidade]

@@ -33,3 +33,13 @@
 {"pedido": "exa semantic search about this topic", "certa": "web-research-exa"}
 {"pedido": "web scraping de uma página com firecrawl", "certa": "web-research-firecrawl"}
 {"pedido": "parallel AI search for sources", "certa": "web-research-parallel"}
+{"pedido": "terminei este bloco de trabalho; prepare e abra o PR para outra pessoa conferir", "certa": "metodo-abrir-pr"}
+{"pedido": "essa decisão é cara de voltar atrás: faça três soluções separadas e escolha a melhor", "certa": "metodo-arena"}
+{"pedido": "o cálculo de prazo não pode errar nunca; prove que essa parte está certa", "certa": "metodo-bloco-provado"}
+{"pedido": "o total da nota sai errado às vezes; ache a causa e conserte esse defeito", "certa": "metodo-corrigir-defeito"}
+{"pedido": "antes de construir essa tela, me faça as perguntas que faltam decidir no plano", "certa": "metodo-entrevistar-desenho"}
+{"pedido": "tente quebrar esta mudança e só me traga problema que você conseguiu provar rodando", "certa": "metodo-interrogar"}
+{"pedido": "qual método de trabalho eu devo usar para esta situação?", "certa": "metodo-principios"}
+{"pedido": "essa mudança é segura? o que mais ela pode afetar no sistema?", "certa": "metodo-raio-de-impacto"}
+{"pedido": "arrume a organização deste código sem mudar o que ele faz", "certa": "metodo-refatorar"}
+{"pedido": "vá anotando cada decisão deste trabalho longo, com o motivo e a prova", "certa": "metodo-registro-decisoes"}

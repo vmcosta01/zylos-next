@@ -4,7 +4,7 @@ version: "1.0.0"
 author: zylos
 origem: pstack — blast-radius (MIT; F34.9)
 license: MIT
-description: Antes de declarar uma mudança segura, acha o fato único de que ela depende e prova rodando código real.
+description: "Confere se uma mudança é segura e o que mais ela pode afetar no sistema, provando com código real o fato de que ela depende."
 metadata:
   zylos:
     tags: [metodo, impacto, seguranca, verificacao]
