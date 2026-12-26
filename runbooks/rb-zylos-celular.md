@@ -16,6 +16,7 @@ No PC há um serviço de "visão remota" que retransmite a tela do computador pa
 em `apps/zylos-gateway/src/celular/` (mod `acesso`, `porta`, `tls`, `visao`) e o app falando MCP é o
 crate `crates/zylos-mobile`. As mensagens que o PC e o app trocam pelo canal estão no crate
 `crates/zylos-celular-canal`; quando o app e o PC têm versões diferentes do protocolo (`VERSAO`), atualize os dois.
+O acesso de fora de casa usa o túnel do crate `crates/zylos-celular-tunel`, ligado pelo `fora.rs`.
 Para testes de interface no aparelho existe o subcomando `zylos mobile`.
 
 ## Nível Senior
@@ -118,6 +119,14 @@ Entrada: aparelho ativo com papel que permite mudanças. Fazer: abrir a sessão 
 no app; o que sai pela porta do celular passa pelo filtro de campos (`38.4`), e streams são
 reconferidos a cada 5 segundos.
 Saída esperada: ver a tela do PC no celular e interagir; imagens em base64 e dados cifrados não passam.
+
+**Passo 6b — Usar fora de casa.**
+Entrada: aparelho ativo, PC e celular na rede de casa. Fazer: ligar "Usar fora de casa" na aba do celular
+e abrir o app uma vez em casa, até ele mostrar "Pronto para usar fora de casa.".
+Saída esperada: com o Wi-Fi do celular desligado, o app mostra "Ligado ao PC pela internet.".
+Se não ligar, ler `erro_fora` em `GET /api/v1/hermes/desktop/relay/celular`. "Conexão recusada: chave não
+autorizada" no log do gateway quer dizer aparelho revogado ou que ainda não abriu o app em casa.
+Para parar só o acesso de fora, desligar a chave; a porta de casa continua.
 
 **Passo 7 — Testar a interface no aparelho (opcional, para o agente).**
 Entrada: `adb` instalado e `ZYLOS_ADB` apontando para ele. Fazer:
