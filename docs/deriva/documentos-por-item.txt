@@ -1010,3 +1010,14 @@ C13 runbooks/rb-zylos-egress.md
 79.15 runbooks/rb-zylos-mcp-cliente.md
 79.16 runbooks/rb-zylos-projetos.md
 79.17 runbooks/rb-zylos-projetos.md
+
+17.13 runbooks/rb-zylos-executores-codigo.md
+F39.7 runbooks/rb-zylos-memoria-do-bot.md
+F39.36 runbooks/rb-zylos-checagens-ci.md
+F39.66 runbooks/rb-zylos-checagens-ci.md
+F39.67 runbooks/rb-zylos-checagens-ci.md
+F39.70 runbooks/rb-zylos-agentes-externos.md
+F39.71 runbooks/rb-zylos-agentes-externos.md
+F39.82 runbooks/rb-zylos-checagens-ci.md
+F39.83 runbooks/zylos-cli.md
+F39.90 runbooks/rb-zylos-checagens-ci.md

@@ -180,3 +180,19 @@ Pare e peça ajuda se: o `zylos-cli doutor` não listar o agente; a aprovação 
 | F39.68 | Auditoria do que um agente externo fez | `crates/zylos-ferramentas/src/agentes_externos/mod.rs` |
 | 60.6 | Levar o zylos para outros agentes de código | `apps/zylos-cli/src/exportar.rs` |
 | 78.5 | AG-UI 1.0 | `crates/zylos-agente/src/agui_oficial.rs` |
+
+## Complemento de 2026-12-26: o agente externo recebe o contexto e aparece na conta certa
+
+- **Contexto.** Na primeira mensagem, o zylos põe antes da tarefa as regras da pasta (`ZYLOS.md`) e as memórias do bot que combinam com o pedido. Segredos são mascarados, o texto para em 12.000 letras e a busca desiste em 5 segundos sem travar a tarefa. Ao retomar uma sessão, nada é repetido. Bot sem acesso à memória, e conversa temporária, não mandam memória nenhuma.
+- **Conta.** O zylos marca o programa que abre com `ZYLOS_NINHADA`. Se esse programa chamar `zylos -p`, a execução nasce como subagente, e o painel de custos separa "pessoa" de "subagente". A marca só vale se apontar para um processo pai ainda vivo: variável herdada por acaso não conta. Ela não dá nem tira permissão.
+
+| Sintoma | Causa provável | Conserto |
+| --- | --- | --- |
+| O agente externo ignora uma regra da pasta | O `ZYLOS.md` não está na raiz da pasta da tarefa nem no caminho até ela | Crie o arquivo ali |
+| O agente externo não sabe o que o bot lembra | O bot não tem `memoria.buscar`, ou nada na memória combina com o pedido | Dê a ferramenta ao bot, ou escreva o fato no pedido |
+| Execução de subagente aparece como da pessoa | O programa foi aberto por fora do zylos | É o esperado |
+
+| Item | O que entrega | Onde está no código |
+| --- | --- | --- |
+| F39.70 | Memória e regras na conversa do agente externo | `crates/zylos-ferramentas/src/agentes_externos/envelope.rs` |
+| F39.71 | Gasto de subagente separado do da pessoa | `crates/zylos-processos/src/ninhada.rs`, `apps/zylos-gateway/src/rastro_api.rs` |

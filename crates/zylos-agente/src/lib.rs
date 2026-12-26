@@ -551,6 +551,7 @@ impl Execucao {
             catalogo_memoria: 0,
             recuperacao: None,
             programa_ligado: false,
+            aninhada: false,
         }
     }
 
@@ -3843,6 +3844,7 @@ impl Agente {
                     dono: Some(e.dono.clone()),
                     armazem: None,
                     declaracao: None,
+                    le_memoria: false,
                 };
                 let ganchos: Vec<_> = e
                     .ganchos
@@ -5036,6 +5038,7 @@ impl Agente {
             dono: Some(e.dono.clone()),
             armazem,
             declaracao: None,
+            le_memoria: self.ferramentas.perfil("memoria.buscar").is_some(),
         };
         // O plano muda aqui mesmo (é estado da execução); o resultado já fica pronto.
         let mut prontos: std::collections::HashMap<String, Result<Saida, ErroFerramenta>> =

@@ -197,3 +197,19 @@ Aprovar exige papel `admin`. `roles` aceitos: `admin`, `editor`, `viewer`, `serv
 | F39.53 | `zylos-cli stop` e atualização do daemon nunca sinalizam PID de processo alheio | `apps/zylos-cli/src/sem_tela.rs` |
 | F39.54 | Primeiro uso sem setup: cliente inicia o daemon sozinho e mostra o erro real do log de startup | `apps/zylos-cli/src/sem_tela.rs` |
 | 60.14 | Nada trava sem tela: perguntas sim/não não esperam resposta | `apps/zylos-cli/src/pergunta.rs` e `apps/zylos-cli/tests/sem_tela.rs` |
+
+## Complemento de 2026-12-26: a saída do modo sem tela é testada
+
+`apps/zylos-cli/tests/sem_tela_fluxo.rs` roda o binário de verdade contra um gateway falso e segura o fim da tarefa. Assim o teste vê o que sai antes e depois do fim.
+
+| Saída | Antes do fim | Depois do fim |
+|---|---|---|
+| `fluxo` | `inicio` e as mensagens, uma linha cada | só as mensagens novas e `fim` |
+| `json` | nada | um único JSON |
+| `texto` | nada | a resposta e uma quebra de linha |
+
+Os códigos de saída 0 a 5 e o aviso no erro também são conferidos. Quem lê a saída por programa pode contar com essa ordem.
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| F39.83 | Contrato da saída sem tela conferido antes e depois do fim do turno | `apps/zylos-cli/tests/sem_tela_fluxo.rs` |

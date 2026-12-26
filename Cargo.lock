@@ -20122,6 +20122,7 @@ name = "zylos-processos"
 version = "1.0.0"
 dependencies = [
  "libc",
+ "sysinfo",
  "tokio",
  "tracing",
  "windows-sys 0.59.0",

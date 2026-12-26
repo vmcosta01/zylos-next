@@ -98,6 +98,15 @@ pub fn corpo(o: &Opcoes, esquema: Option<Value>) -> Value {
     if let Some(e) = esquema {
         c["formato"] = e;
     }
+    let marca = std::env::var(zylos_processos::ninhada::VARIAVEL).ok();
+    com_origem(c, zylos_processos::ninhada::atual(marca.as_deref()))
+}
+
+/// Marca a origem no corpo: subagente só quando a marca aponta para um ancestral.
+fn com_origem(mut c: Value, sessao: zylos_processos::ninhada::Sessao) -> Value {
+    if sessao.aninhada() {
+        c["aninhada"] = json!(true);
+    }
     c
 }
 

@@ -156,6 +156,7 @@ impl ClienteAcp {
     ) -> Result<Self, ErroRpc> {
         let mut c = Command::new(&ficha.comando);
         crate::limpar_ambiente(&mut c, &ficha.herdar_env);
+        zylos_processos::ninhada::marcar(&mut c);
         c.args(&ficha.args)
             .envs(&ficha.env)
             .current_dir(ficha.pasta.as_deref().unwrap_or(pasta))
