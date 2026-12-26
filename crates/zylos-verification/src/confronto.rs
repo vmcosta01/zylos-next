@@ -1,0 +1,320 @@
+//! F89.5: frases de registros diferentes que respondem à mesma pergunta com valores diferentes.
+//!
+//! Aqui só se compara palavra e número, sem modelo. Por isso nada aqui diz que há contradição:
+//! aponta as frases, e quem lê (o bot ou a pessoa) decide se uma substituiu a outra.
+
+use std::collections::BTreeSet;
+use std::sync::LazyLock;
+
+use regex::Regex;
+
+use crate::citacao::numeros;
+
+/// Uma frase fica se cobrir pelo menos esta parte do que a melhor frase cobre da pergunta.
+const PERTO_DA_MELHOR: f64 = 0.5;
+/// Cobertura mínima da pergunta para uma frase valer a comparação.
+const MINIMO: f64 = 0.3;
+/// Pedido mais longo que isto não é uma pergunta sobre uma coisa só.
+const MAX_PALAVRAS: usize = 60;
+
+/// Palavras de toda pergunta, que não dizem do que ela trata. Sem acento e em minúsculas.
+const VAZIAS: &[&str] = &[
+    "ainda",
+    "algum",
+    "atual",
+    "atualmente",
+    "como",
+    "com",
+    "das",
+    "data",
+    "dele",
+    "dia",
+    "dos",
+    "ela",
+    "ele",
+    "era",
+    "essa",
+    "esse",
+    "esta",
+    "este",
+    "foi",
+    "hoje",
+    "isso",
+    "mais",
+    "nao",
+    "nas",
+    "nos",
+    "numero",
+    "onde",
+    "para",
+    "pela",
+    "pelo",
+    "por",
+    "qual",
+    "quais",
+    "quando",
+    "quanta",
+    "quantas",
+    "quanto",
+    "quantos",
+    "que",
+    "quem",
+    "ser",
+    "seu",
+    "sobre",
+    "sua",
+    "tem",
+    "uma",
+    "vale",
+    "valor",
+];
+
+/// Uma frase e a posição do trecho de onde ela saiu.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Frase<'a> {
+    pub trecho: usize,
+    pub texto: &'a str,
+    nota: f64,
+}
+
+fn sem_acento(c: char) -> char {
+    match c {
+        'á' | 'à' | 'â' | 'ã' | 'ä' => 'a',
+        'é' | 'è' | 'ê' | 'ë' => 'e',
+        'í' | 'ì' | 'î' | 'ï' => 'i',
+        'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o',
+        'ú' | 'ù' | 'û' | 'ü' => 'u',
+        'ç' => 'c',
+        c => c,
+    }
+}
+
+/// O começo de cada palavra que diz algo, para `desligado` e `desligamento` se encontrarem.
+fn palavras(t: &str) -> BTreeSet<String> {
+    t.to_lowercase()
+        .chars()
+        .map(sem_acento)
+        .collect::<String>()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|p| p.chars().count() > 2 && !VAZIAS.contains(p))
+        .map(|p| p.chars().take(5).collect())
+        .collect()
+}
+
+/// As frases do texto. O ponto de `R$ 3.218,40` e o de `art. 5` não terminam frase.
+fn frases(t: &str) -> impl Iterator<Item = &str> {
+    static FIM: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r#"\n+|[.!?]["”]?\s+(?:["“]?\p{Lu})"#).expect("regex fixa"));
+    let mut cortes = vec![0];
+    for m in FIM.find_iter(t) {
+        // A letra (e as aspas) que abre a frase seguinte fica nela.
+        let abre = m
+            .as_str()
+            .trim_end_matches(|c: char| c.is_uppercase() || "\"“".contains(c));
+        cortes.push(m.start() + abre.len());
+    }
+    cortes.push(t.len());
+    (1..cortes.len())
+        .map(move |i| t[cortes[i - 1]..cortes[i]].trim())
+        .filter(|f| f.chars().count() > 15)
+}
+
+/// As palavras da pergunta que aparecem nos trechos, com o peso de cada uma.
+fn pesos(pergunta: &str, trechos: &[&str]) -> Vec<(String, f64)> {
+    if pergunta.split_whitespace().count() > MAX_PALAVRAS {
+        return Vec::new();
+    }
+    let dos_trechos: Vec<_> = trechos.iter().map(|t| palavras(t)).collect();
+    // Palavra que está em todo trecho (o nome do cliente) pesa pouco.
+    palavras(pergunta)
+        .into_iter()
+        .filter_map(|p| {
+            let em = dos_trechos.iter().filter(|t| t.contains(&p)).count();
+            (em > 0).then(|| (p, 1.0 - em as f64 / (trechos.len() + 1) as f64))
+        })
+        .collect()
+}
+
+/// As frases que falam do que foi perguntado, na ordem dos trechos.
+fn candidatas<'a>(pesos: &[(String, f64)], trechos: &[&'a str]) -> Vec<Frase<'a>> {
+    let total: f64 = pesos.iter().map(|(_, x)| x).sum();
+    let mut achadas = Vec::new();
+    for (trecho, t) in trechos.iter().copied().enumerate() {
+        for texto in frases(t) {
+            let da_frase = palavras(texto);
+            let tem = pesos.iter().filter(|(p, _)| da_frase.contains(p));
+            let nota = tem.map(|(_, x)| x).sum::<f64>() / total;
+            // Sem palavra em comum o total é zero e a nota não é número.
+            if nota >= MINIMO {
+                achadas.push(Frase {
+                    trecho,
+                    texto,
+                    nota,
+                });
+            }
+        }
+    }
+    let melhor = achadas.iter().map(|f| f.nota).fold(0.0, f64::max);
+    achadas.retain(|f| f.nota >= PERTO_DA_MELHOR * melhor);
+    achadas
+}
+
+/// A melhor frase de cada trecho que fala do que foi perguntado, da mais próxima para a mais
+/// distante, no máximo `max`. Menos de duas não dá para comparar, e a lista vem vazia.
+pub fn lado_a_lado<'a>(pergunta: &str, trechos: &[&'a str], max: usize) -> Vec<Frase<'a>> {
+    let mut todas = candidatas(&pesos(pergunta, trechos), trechos);
+    todas.sort_by(|a, b| b.nota.total_cmp(&a.nota));
+    let mut melhores: Vec<Frase> = Vec::new();
+    for f in todas {
+        // Trechos vizinhos repetem o fim um do outro.
+        let repetida = |m: &Frase| m.trecho == f.trecho || m.texto.contains(f.texto);
+        if melhores.len() < max && !melhores.iter().any(repetida) {
+            melhores.push(f);
+        }
+    }
+    if melhores.len() < 2 {
+        melhores.clear();
+    }
+    melhores
+}
+
+/// Os valores do texto com o tipo de cada um: dinheiro, data, porcentagem ou a coisa contada.
+fn valores(t: &str) -> BTreeSet<(String, String)> {
+    static RE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(
+            r"(?i)R\$\s*(?<reais>\d+(?:[.,]\d+)*)|\b(?<data>\d{1,2}/\d{1,2}/\d{4})\b|(?<cento>\d+(?:[.,]\d+)?)\s*%|\b(?<n>\d+(?:[.,]\d+)*)\s+(?<coisa>\p{L}{4,})",
+        )
+        .expect("regex fixa")
+    });
+    let numero = |n: &str| numeros(n).into_iter().next().unwrap_or_default();
+    RE.captures_iter(t)
+        .filter_map(|c| {
+            let grupo = |g| c.name(g).map(|m| m.as_str());
+            if let Some(n) = grupo("reais") {
+                return Some(("R$".to_string(), numero(n)));
+            }
+            if let Some(d) = grupo("data") {
+                let partes: Vec<_> = d.split('/').map(|p| p.trim_start_matches('0')).collect();
+                return Some(("data".into(), partes.join("/")));
+            }
+            if let Some(n) = grupo("cento") {
+                return Some(("%".into(), numero(n)));
+            }
+            let coisa = palavras(grupo("coisa")?).into_iter().next()?;
+            Some((coisa, numero(grupo("n")?)))
+        })
+        .collect()
+}
+
+/// As frases de `trechos` que dão outro valor para o que a resposta diz, e que ela não mostra.
+/// `citado[i]` diz se a resposta cita o trecho `i`: só o que ela tirou de lá é comparado.
+pub fn outros_valores<'a>(
+    pergunta: &str,
+    resposta: &str,
+    trechos: &[&'a str],
+    citado: &[bool],
+) -> Vec<Frase<'a>> {
+    let ditos = valores(resposta);
+    if ditos.is_empty() {
+        return Vec::new();
+    }
+    let pesos = pesos(pergunta, trechos);
+    let frases: Vec<_> = candidatas(&pesos, trechos)
+        .into_iter()
+        .map(|f| (f, valores(f.texto), palavras(f.texto)))
+        .collect();
+    let usadas: Vec<_> = frases
+        .iter()
+        .filter(|(f, v, _)| citado.get(f.trecho) == Some(&true) && !v.is_disjoint(&ditos))
+        .collect();
+    let mut outras: Vec<Frase> = Vec::new();
+    for (f, v, p) in &frases {
+        let diverge = |(u, uv, up): &(Frase, BTreeSet<(String, String)>, BTreeSet<String>)| {
+            // Falam da mesma coisa: duas palavras em comum, ou uma que é o assunto da pergunta.
+            let assunto = |c: &String| pesos.iter().any(|(q, x)| q == c && *x >= 0.5);
+            u.trecho != f.trecho
+                && (up.intersection(p).count() >= 2 || up.intersection(p).any(assunto))
+                && uv
+                    .intersection(&ditos)
+                    .any(|(tipo, _)| v.iter().any(|(t, _)| t == tipo))
+        };
+        if v.is_disjoint(&ditos)
+            && usadas.iter().any(|u| diverge(u))
+            && !outras
+                .iter()
+                .any(|o| o.texto.contains(f.texto) || f.texto.contains(o.texto))
+        {
+            outras.push(*f);
+        }
+    }
+    outras
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    const PERGUNTA: &str = "Quantas horas extras por mês o motorista fazia?";
+    const PETICAO: &str = "Petição inicial do caso. O autor relata que fazia, em média, 41 horas por mês além do horário normal, sem o adicional.";
+    const EMPRESA: &str = "Conversa com a empresa. Ela afirmou que o motorista fazia 29 horas por mês além do horário normal.";
+    const OUTRA: &str = "A audiência foi marcada para 02/10/2026. O motorista leva 3 testemunhas.";
+
+    #[test]
+    fn frase_nao_acaba_no_ponto_do_numero() {
+        let f: Vec<_> = frases("Ele recebia R$ 3.218,40 por mês. \"Agora mudou\", disse ele.\nFim da conversa de hoje.").collect();
+        assert_eq!(
+            f,
+            [
+                "Ele recebia R$ 3.218,40 por mês.",
+                "\"Agora mudou\", disse ele.",
+                "Fim da conversa de hoje."
+            ]
+        );
+    }
+
+    #[test]
+    fn poe_lado_a_lado_so_o_que_responde_a_pergunta() {
+        let l = lado_a_lado(PERGUNTA, &[OUTRA, PETICAO, EMPRESA], 4);
+        let trechos: BTreeSet<_> = l.iter().map(|f| f.trecho).collect();
+        assert_eq!(trechos, BTreeSet::from([1, 2]), "{l:?}");
+        assert!(l.iter().all(|f| f.texto.contains("horas por mês")), "{l:?}");
+        assert!(lado_a_lado(PERGUNTA, &[OUTRA, PETICAO], 4).is_empty());
+        assert!(lado_a_lado("", &[PETICAO, EMPRESA], 4).is_empty());
+    }
+
+    #[test]
+    fn aponta_o_outro_valor_que_a_resposta_calou() {
+        let t = [PETICAO, EMPRESA, OUTRA];
+        let o = outros_valores(
+            PERGUNTA,
+            "Fazia 29 horas por mês.",
+            &t,
+            &[false, true, false],
+        );
+        assert_eq!(o.len(), 1, "{o:?}");
+        assert!(o[0].trecho == 0 && o[0].texto.contains("41 horas"), "{o:?}");
+        // Mostrou os dois, não citou de onde tirou, ou não deu valor nenhum: nada a apontar.
+        for (resposta, citado) in [
+            (
+                "São 41 horas na petição e 29 horas na conversa.",
+                [true, true, false],
+            ),
+            ("Fazia 29 horas por mês.", [false, false, true]),
+            ("Não achei.", [true, true, true]),
+        ] {
+            assert!(
+                outros_valores(PERGUNTA, resposta, &t, &citado).is_empty(),
+                "{resposta}"
+            );
+        }
+    }
+
+    #[test]
+    fn valor_igual_escrito_de_outro_jeito_nao_e_outro_valor() {
+        assert_eq!(
+            valores("R$ 1.500,00 em 05/02/2026"),
+            valores("R$ 1500 em 5/2/2026")
+        );
+        assert_ne!(valores("5% ao mês"), valores("5 parcelas"));
+    }
+}

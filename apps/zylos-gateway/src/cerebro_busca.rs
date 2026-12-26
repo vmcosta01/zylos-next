@@ -464,7 +464,8 @@ impl Ferramenta for Buscar {
             .escolher(a["cliente"].as_str(), pergunta)
             .map_err(ErroFerramenta::ArgumentosInvalidos)?;
         let r = busca::buscar(&lugares, pergunta, cliente.as_deref(), limite).await;
-        Ok(Saida::texto(r.em_texto(cliente.as_deref())).com_dados(r.dados(cliente.as_deref())))
+        Ok(Saida::texto(r.em_texto(pergunta, cliente.as_deref()))
+            .com_dados(r.dados(cliente.as_deref())))
     }
 }
 

@@ -6,6 +6,7 @@
 //!
 //! `ZYLOS_CEREBRO_BUSCA=unica` troca as duas buscas de antes pela única, com a conferência das
 //! origens (F89.5). Use outro arquivo de respostas: as duas medições não se misturam.
+//! `ZYLOS_CEREBRO_BASE=<pasta>` usa outra base com os mesmos arquivos.
 //!
 //! Sem número no nome de propósito: o noturno roda todos os numerados com modelo real, e as
 //! 120 perguntas não cabem no tempo dele.
@@ -53,7 +54,11 @@ impl Respondedor for Respostas {
 
 #[tokio::main]
 async fn main() -> Result<(), String> {
-    let base = Base::carregar(Path::new(env!("CARGO_MANIFEST_DIR")).join("../evals/cerebro"))?;
+    let pasta = std::env::var_os("ZYLOS_CEREBRO_BASE").map_or_else(
+        || Path::new(env!("CARGO_MANIFEST_DIR")).join("../evals/cerebro"),
+        PathBuf::from,
+    );
+    let base = Base::carregar(pasta)?;
     let fontes = base.fontes_prontas()?;
     let perguntas = base.perguntas_prontas()?;
     let embeddings = zylos_rag::do_ambiente(&|n| std::env::var(n).ok());
@@ -225,6 +230,8 @@ fn entender(texto: &str) -> Resposta {
                     .filter(|id| !id.is_empty())
                     .map(str::to_string),
             ),
+            // O aviso é da conferência, não do modelo: a nota é só do que o modelo respondeu.
+            None if linha.starts_with(zylos_agente::origens::AVISO_OUTRO) => {}
             None => corpo.push(linha),
         }
     }

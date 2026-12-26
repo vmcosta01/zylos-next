@@ -6,13 +6,17 @@
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
+use zylos_verification::confronto;
+
 use crate::busca::{Achado, Resultado};
 
 /// Letras de cada trecho na resposta da ferramenta.
 const TRECHO: usize = 1200;
+/// Frases postas lado a lado no fim da resposta da ferramenta.
+const MAX_LADO_A_LADO: usize = 4;
 
 /// A descrição de `cerebro.buscar`, que ensina o modelo a citar.
-pub const DESCRICAO: &str = "Busca de uma vez no caderno da pessoa, nos documentos, nas suas lembranças e na memória dos projetos, e devolve os melhores trechos com a origem, a data e uma marca (`[c-1a2b3c]`) de cada um. Use antes de dizer que não sabe algo do trabalho da pessoa. Na resposta, ponha a marca no fim de cada frase que saiu do trecho; nunca invente marca. Se dois trechos se contradizem, mostre os dois com as datas e as marcas, e diga qual é o mais recente. Se nenhum trecho responde, diga que não achou. Clientes não se misturam: informe `cliente` quando a pergunta for de um deles.";
+pub const DESCRICAO: &str = "Busca de uma vez no caderno da pessoa, nos documentos, nas suas lembranças e na memória dos projetos, e devolve os melhores trechos com a origem, a data e uma marca (`[c-1a2b3c]`) de cada um. Use antes de dizer que não sabe algo do trabalho da pessoa. Na resposta, ponha a marca no fim de cada frase que saiu do trecho; nunca invente marca. Se dois trechos se contradizem e nenhum diz que a coisa mudou, mostre os dois com as datas e as marcas e avise que não batem: a data mais recente não decide qual está certo. Se nenhum trecho responde, diga que não achou. Clientes não se misturam: informe `cliente` quando a pergunta for de um deles.";
 
 impl Achado {
     /// A mesma para o mesmo trecho em qualquer busca.
@@ -32,8 +36,9 @@ impl Achado {
 }
 
 impl Resultado {
-    /// O texto que o modelo lê.
-    pub fn em_texto(&self, cliente: Option<&str>) -> String {
+    /// O texto que o modelo lê. As frases que respondem à `pergunta` vão lado a lado no fim, para
+    /// uma contradição entre dois registros não passar despercebida.
+    pub fn em_texto(&self, pergunta: &str, cliente: Option<&str>) -> String {
         let mut t = match cliente {
             Some(c) => format!("Cliente: {c}\n\n"),
             None => String::new(),
@@ -62,6 +67,7 @@ impl Resultado {
                 a.mostrado()
             ));
         }
+        t.push_str(&self.lado_a_lado(pergunta));
         if !self.sem_resposta.is_empty() {
             t.push_str(&format!(
                 "Atenção: sem resposta de {}. A busca está incompleta; diga isso à pessoa.",
@@ -69,6 +75,28 @@ impl Resultado {
             ));
         }
         t.trim_end().to_string()
+    }
+
+    fn lado_a_lado(&self, pergunta: &str) -> String {
+        let trechos: Vec<String> = self.achados.iter().map(Achado::mostrado).collect();
+        let trechos: Vec<&str> = trechos.iter().map(String::as_str).collect();
+        let frases = confronto::lado_a_lado(pergunta, &trechos, MAX_LADO_A_LADO);
+        if frases.is_empty() {
+            return String::new();
+        }
+        let mut t = String::from(
+            "Confira antes de responder. Estas frases parecem falar do que foi perguntado:\n",
+        );
+        for f in frases {
+            let a = &self.achados[f.trecho];
+            let data = a
+                .data
+                .as_deref()
+                .map_or("sem data", |d| d.get(..10).unwrap_or(d));
+            t.push_str(&format!("- [{}] {data}: “{}”\n", a.marca(), f.texto));
+        }
+        t.push_str("Se duas dão respostas diferentes, veja se alguma diz que a coisa mudou (passou a ser, foi remarcada, nova). Se diz, vale a nova. Se nenhuma diz, os registros se contradizem, e a data mais recente não decide qual está certo: dê as duas respostas, cada uma com a data e a marca, e avise que não batem.\n\n");
+        t
     }
 
     /// O que vai para quem confere e para a tela. `marcas` avisa que a resposta tem de citar.
@@ -128,11 +156,40 @@ mod testes {
             sem_resposta: vec!["projetos".into()],
         };
         let marca = r.achados[0].marca();
-        let texto = r.em_texto(Some("Alfa"));
+        let texto = r.em_texto("qual o texto?", Some("Alfa"));
         assert_eq!(
             texto,
             format!("Cliente: Alfa\n\n[{marca}] caderno (2026-03-10, marcada como importante)\ntexto\n\nAtenção: sem resposta de projetos. A busca está incompleta; diga isso à pessoa.")
         );
         assert_eq!(r.dados(None)["fontes"][0]["marca"], marca);
+    }
+
+    #[test]
+    fn registros_sobre_a_mesma_coisa_vao_lado_a_lado() {
+        let r = Resultado {
+            achados: vec![
+                achado(
+                    "documentos",
+                    "a",
+                    "Laudo. A causa do defeito foi erro de fabricação.",
+                ),
+                achado(
+                    "caderno",
+                    "b",
+                    "Ligação. A causa do defeito foi a instalação elétrica.",
+                ),
+            ],
+            sem_resposta: vec![],
+        };
+        let t = r.em_texto("qual foi a causa do defeito?", None);
+        let fim = t.split_once("Confira antes de responder").unwrap().1;
+        for (a, frase) in r
+            .achados
+            .iter()
+            .zip(["erro de fabricação", "instalação elétrica"])
+        {
+            assert!(fim.contains(&a.marca()) && fim.contains(frase), "{fim}");
+        }
+        assert!(fim.contains("se contradizem"), "{fim}");
     }
 }

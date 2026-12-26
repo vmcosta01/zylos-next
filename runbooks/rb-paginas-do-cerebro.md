@@ -27,6 +27,7 @@ Pacote: `crates/zylos-cerebro`. Guarda as páginas em Markdown, numa pasta que a
 
 - Cada trecho de `cerebro.buscar` chega ao bot com uma marca (`[c-1a2b3c]`), e o bot põe a marca no fim da frase que saiu dele. Antes de entregar, o zylos confere: a marca veio de uma busca desta execução, e os números da frase estão no trecho, na data dele ou na pergunta.
 - Com problema, a resposta volta ao bot uma vez. Se voltar igual, sai sem a origem inventada e com um aviso.
+- Registros que se contradizem: a busca põe lado a lado, no fim, as frases que respondem à pergunta. Se a resposta der um valor e outro registro trouxer outro (dinheiro, data, porcentagem ou contagem), ela volta uma vez ao bot; se continuar igual, sai com o aviso "outro registro traz outro valor". O aviso também aparece quando o valor antigo foi substituído. Contradição sem número só aparece se o bot a notar.
 - A pessoa lê `[1]`, `[2]` e a lista "De onde veio" no fim, com título, lugar, data e o trecho. No chat, clicar no número ou no item abre o trecho.
 - Bot que também usou outra fonte (web, arquivos) não é cobrado por frase sem origem, só por origem ou número errado.
 - A conferência olha marcas e números. Uma frase sem número que distorce o trecho passa: por isso o trecho vai junto.

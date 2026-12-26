@@ -147,6 +147,6 @@ impl Ferramenta for Ferramental {
         for a in &mut r.achados {
             a.titulo.clone_from(&a.id);
         }
-        Ok(Saida::texto(r.em_texto(None)).com_dados(r.dados(None)))
+        Ok(Saida::texto(r.em_texto(pergunta, None)).com_dados(r.dados(None)))
     }
 }

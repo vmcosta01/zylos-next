@@ -14,6 +14,7 @@ use regex::{Captures, Regex};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use zylos_verification::citacao::numeros;
+use zylos_verification::confronto;
 
 /// O título da lista no fim da resposta; o cockpit reconhece a lista por ele.
 pub const TITULO: &str = "De onde veio:";
@@ -152,7 +153,20 @@ pub struct Problemas {
     pub numeros: Vec<String>,
     /// Buscou, a resposta saiu só dessa busca, e não cita nada nem diz que não achou.
     pub sem_origem: bool,
+    /// Outro registro dá outro valor para o que a resposta diz, e ela não o mostra.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub outros: Vec<Outro>,
 }
+
+/// Uma frase de outro registro, com a marca do trecho.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Outro {
+    pub marca: String,
+    pub frase: String,
+}
+
+/// O começo do aviso de que outro registro traz outro valor.
+pub const AVISO_OUTRO: &str = "⚠️ Aviso: outro registro traz outro valor";
 
 impl Problemas {
     fn nenhum(&self) -> bool {
@@ -202,7 +216,29 @@ pub fn conferir(o: &Origens, texto: &str, pergunta: &str, so_a_busca: bool) -> P
         fim = g.end();
     }
     p.sem_origem = so_a_busca && !citou && !NAO_ACHEI.is_match(texto);
+    p.outros = outros(o, texto, pergunta);
     p
+}
+
+/// O que os registros não citados dizem de diferente sobre a mesma pergunta.
+fn outros(o: &Origens, texto: &str, pergunta: &str) -> Vec<Outro> {
+    let citadas: BTreeSet<&str> = GRUPO
+        .find_iter(texto)
+        .flat_map(|g| marcas_de(g.as_str()))
+        .collect();
+    let citado: Vec<bool> = o
+        .trechos
+        .iter()
+        .map(|t| citadas.contains(t.marca.as_str()))
+        .collect();
+    let trechos: Vec<&str> = o.trechos.iter().map(|t| t.trecho.as_str()).collect();
+    confronto::outros_valores(pergunta, &sem_marcas(texto), &trechos, &citado)
+        .into_iter()
+        .map(|f| Outro {
+            marca: o.trechos[f.trecho].marca.clone(),
+            frase: linha(f.texto, MAX_LISTA),
+        })
+        .collect()
 }
 
 /// O que volta ao modelo, uma vez por execução.
@@ -226,6 +262,15 @@ pub fn nota(p: &Problemas, o: &Origens) -> String {
         } else {
             "- Ponha no fim de cada frase a marca do trecho de onde ela saiu, como veio na busca. Se os trechos não respondem à pergunta, diga que não achou.".into()
         });
+    }
+    for x in &p.outros {
+        let data = o
+            .achar(&x.marca)
+            .map_or("", |t| t.data.get(..10).unwrap_or(&t.data));
+        n.push(format!(
+            "- Outro trecho traz outro valor para o que parece ser a mesma coisa: [{}] {data}: “{}”. Se um dos dois diz que o valor foi substituído, fique com o novo. Se nenhum diz, mostre os dois, cada um com a data e a marca, e avise que os registros não batem.",
+            x.marca, x.frase
+        ));
     }
     n.push("Escreva a resposta inteira de novo, sem comentar esta correção.".into());
     n.join("\n")
@@ -311,6 +356,21 @@ pub fn entregar(o: &Origens, texto: &str, p: &Problemas) -> String {
     }
     for a in avisos {
         s.push_str(&format!("\n\n⚠️ Aviso: {a}."));
+    }
+    for x in &p.outros {
+        let onde = o.achar(&x.marca).map(|t| {
+            let partes = [linha(&t.titulo, 120), data_legivel(&t.data)];
+            partes
+                .into_iter()
+                .filter(|x| !x.is_empty())
+                .collect::<Vec<_>>()
+                .join(", ")
+        });
+        s.push_str(&format!(
+            "\n\n{AVISO_OUTRO}, confira qual vale: “{}” ({}).",
+            x.frase,
+            onde.unwrap_or_default()
+        ));
     }
     if !usadas.is_empty() {
         s.push_str(&format!("\n\n{TITULO}\n"));
@@ -477,5 +537,38 @@ mod testes {
         let mut o = Origens::default();
         o.guardar(&json!({"fontes": [{"documento": "a.pdf"}]}));
         assert!(o.vazio());
+    }
+
+    #[test]
+    fn registro_que_diverge_volta_ao_modelo_e_depois_vira_aviso() {
+        let pergunta = "de quanto é o reajuste do aluguel?";
+        let t = "O reajuste é de 7% [c-bbbbbb].";
+        let mut o = Origens::default();
+        o.guardar(&json!({"marcas": true, "fontes": [
+            {"marca": "c-aaaaaa", "colecao": "caderno", "documento": "Ligação", "data": "2026-03-10T12:00:00Z",
+             "trecho": "Falei com o dono. O reajuste do aluguel ficou em 5% neste ano."},
+            {"marca": "c-bbbbbb", "colecao": "documentos", "documento": "contrato.pdf", "data": "2025-01-02",
+             "trecho": "O reajuste anual do aluguel será de 7%."},
+        ]}));
+        let Decisao::Voltar(n, _) = decidir(&mut o, t, pergunta, true) else {
+            panic!("devia voltar")
+        };
+        assert!(
+            n.contains("[c-aaaaaa] 2026-03-10") && n.contains("5% neste ano"),
+            "{n}"
+        );
+        // Com os dois valores não há o que apontar.
+        let dois = "Não batem: 7% no contrato [c-bbbbbb] e 5% na ligação [c-aaaaaa].";
+        assert!(conferir(&o, dois, pergunta, true).nenhum());
+        let Decisao::Entregar(s, p) = decidir(&mut o, t, pergunta, true) else {
+            panic!("só volta uma vez")
+        };
+        assert_eq!(p.outros.len(), 1);
+        let (aviso, lista) = s.split_once(TITULO).unwrap();
+        assert!(
+            aviso.contains(AVISO_OUTRO) && aviso.contains("(Ligação, 10/03/2026)"),
+            "{s}"
+        );
+        assert!(!lista.contains("Ligação"), "{s}");
     }
 }

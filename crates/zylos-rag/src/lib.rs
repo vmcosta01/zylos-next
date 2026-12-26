@@ -501,9 +501,11 @@ fn partir(p: &str, max: usize) -> Vec<String> {
             .unwrap_or(resto.len());
         let janela = &resto[..corte_bytes];
         let fim = janela
-            .rfind(['.', '!', '?', '\n'])
-            .filter(|i| *i > corte_bytes / 3)
-            .map(|i| i + 1)
+            .rmatch_indices(['.', '!', '?', '\n'])
+            .map(|(i, _)| i + 1)
+            // O ponto de `R$ 1.480,00` ou do número do processo não termina frase.
+            .find(|f| janela[..*f].ends_with('\n') || resto[*f..].starts_with(char::is_whitespace))
+            .filter(|f| *f > corte_bytes / 3)
             .or_else(|| janela.rfind(' ').filter(|i| *i > 0))
             .unwrap_or(corte_bytes);
         out.push(resto[..fim].trim().to_string());
@@ -901,6 +903,18 @@ mod tests {
         assert!(cosseno(&a, &b) > 0.6, "{}", cosseno(&a, &b));
         assert!(cosseno(&a, &c) < 0.3, "{}", cosseno(&a, &c));
         assert!((cosseno(&a, &a) - 1.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn o_corte_nao_parte_numero() {
+        for n in ["1.480,00", "0001234-56.2026.8.08.0024"] {
+            // O limite cai em cada posição dentro do número.
+            for folga in 0..n.len() + 2 {
+                let t = format!("{}. Vale {n} desde então.", "a".repeat(80 - folga));
+                let ps = partir(&t, 90);
+                assert!(ps.iter().any(|p| p.contains(n)), "{ps:?}");
+            }
+        }
     }
 
     #[test]
