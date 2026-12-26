@@ -529,10 +529,20 @@ async fn main() {
     }
 }
 
+/// Põe as tarefas do mesmo app (vizinhas na lista deles) longe umas das outras: uma rodada
+/// interrompida ainda passa por quase todos os apps, e o placar parcial não pende para um só.
+fn espalhar(nomes: Vec<String>) -> Vec<String> {
+    const PASSO: usize = 7;
+    (0..PASSO)
+        .flat_map(|k| nomes.iter().skip(k).step_by(PASSO))
+        .cloned()
+        .collect()
+}
+
 async fn rodar(o: &Opcoes) -> Result<(), String> {
     let servidor = Servidor::novo(&o.url)?;
     servidor.saudavel().await?;
-    let mut nomes = servidor.nomes().await?;
+    let mut nomes = espalhar(servidor.nomes().await?);
     if let Some(limite) = o.limite {
         nomes.truncate(limite);
     }
@@ -867,6 +877,15 @@ mod testes {
         assert!(texto.contains("- custo: $0.3000"));
         assert!(texto.contains("`b` índice 0"));
         assert!(!texto.contains("`c` índice 0"));
+    }
+
+    #[test]
+    fn espalhar_mantem_todas_as_tarefas() {
+        let nomes: Vec<String> = (0..116).map(|n| format!("{n:03}")).collect();
+        let mut fora_de_ordem = espalhar(nomes.clone());
+        assert_eq!(fora_de_ordem[..3], ["000", "007", "014"]);
+        fora_de_ordem.sort();
+        assert_eq!(fora_de_ordem, nomes);
     }
 
     #[test]
