@@ -8,7 +8,7 @@
 //!   de tokens, com os símbolos mais relevantes para a pergunta (texto, importância no grafo e o que
 //!   mudou no git, F39.74).
 //!
-//! - `codigo.simbolo` (F39.47, no módulo `grafo_simbolo`): definição, usos e testes numa chamada.
+//! - `codigo.simbolo` (F39.47, em `grafo_simbolo`): definição, usos e testes numa chamada.
 //!
 //! Todas montam o grafo na hora (cerca de 2 s num repositório de 700 arquivos) numa
 //! thread separada, e não escrevem nada no repositório; o que foi lido fica guardado como
