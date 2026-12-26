@@ -580,7 +580,9 @@ mod testes {
         )
         .com_espacos(d.join("espacos"))
         .com_rastreios(d.join("rastreios"), true)
-        .com_cadernos(d.join("cerebro"));
+        .com_cadernos(d.join("cerebro"))
+        .com_documentos(d.join("documentos"))
+        .com_empresas(d.join("empresas"));
         let caderno = st.areas.cadernos.do_tenant(TENANT_LOCAL).unwrap();
         for cliente in ["Alfa", "Beta"] {
             let nova = Nova {

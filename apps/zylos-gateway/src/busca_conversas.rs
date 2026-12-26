@@ -4,6 +4,9 @@
 //! acento, com o projeto, a data e o caminho até a mensagem. O índice (SQLite FTS5) é derivado:
 //! a cada busca, só as fontes que mudaram são lidas de novo.
 //!
+//! `GET /api/v1/conversas/mapa?de=<endereço>` resume uma conversa longa em poucos trechos, sem
+//! modelo (F89.8b); o endereço é o que a tela usa para abrir a mensagem.
+//!
 //! Só entram na consulta as fontes que quem pede pode ver: os projetos do tenant e as threads
 //! dele (ou todas, com papel amplo). A busca é da pessoa; não há ferramenta de bot para ela,
 //! então a barreira entre projetos (35.6) continua valendo para os bots.
@@ -21,6 +24,7 @@ use axum::{
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use serde::{Deserialize, Serialize};
 use zylos_cerebro::busca::{Fala, Troca};
+use zylos_cerebro::mapa_conversa;
 use zylos_empresa::projeto::Autor;
 use zylos_empresa::Loja;
 
@@ -77,6 +81,37 @@ pub struct Achado {
     /// Só em [`BuscaConversas::buscar_pergunta`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub troca: Option<Troca>,
+}
+
+impl Achado {
+    /// O endereço que a tela abre: `projeto:<nome>/<conversa>/<mensagem>` ou
+    /// `sessao:<thread>/<hora em milissegundos>`.
+    pub fn endereco(&self) -> String {
+        let projeto = self.projeto.as_deref();
+        let thread = self.thread.as_deref().unwrap_or_default();
+        endereco(projeto, self.conversa, thread, &self.mensagem, &self.em)
+    }
+}
+
+fn endereco(
+    projeto: Option<&str>,
+    conversa: Option<u64>,
+    thread: &str,
+    mensagem: &str,
+    em: &str,
+) -> String {
+    match projeto {
+        Some(p) => {
+            let conversa = conversa.map(|c| c.to_string()).unwrap_or_default();
+            format!("projeto:{p}/{conversa}/{mensagem}")
+        }
+        None => {
+            let hora = chrono::DateTime::parse_from_rfc3339(em)
+                .map(|e| e.timestamp_millis())
+                .unwrap_or_default();
+            format!("sessao:{thread}/{hora}")
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -573,10 +608,103 @@ async fn get_buscar(
     }
 }
 
-/// Router de `/conversas/buscar` (montado dentro de `/api/v1`).
+/// Quantos trechos o mapa mostra.
+const NO_MAPA: usize = 10;
+
+/// Um ponto do mapa de uma conversa.
+#[derive(Debug, PartialEq, Serialize)]
+struct Ponto {
+    abrir: String,
+    papel: &'static str,
+    em: String,
+    trecho: String,
+}
+
+/// O mapa da conversa em que está a mensagem do endereço `de`. `None`: não existe, ou `quem` não
+/// pode ver.
+fn mapa(
+    loja: &Loja,
+    threads: &ThreadsStore,
+    quem: &Identidade,
+    de: &str,
+) -> Result<Option<Vec<Ponto>>, ErroBusca> {
+    let (projeto, conversa, thread) = match de.split_once(':') {
+        Some(("projeto", resto)) => {
+            let mut partes = resto.split('/');
+            let conversa = |c: &str| c.parse().ok();
+            (partes.next(), partes.next().and_then(conversa), "")
+        }
+        Some(("sessao", resto)) => (None, None, resto.split('/').next().unwrap_or_default()),
+        _ => return Ok(None),
+    };
+    let visivel = fontes_visiveis(loja, threads, quem)?
+        .iter()
+        .any(|f| match &f.origem {
+            Origem::Projeto(nome) => Some(nome.as_str()) == projeto,
+            Origem::Thread(id) => projeto.is_none() && id == thread,
+        });
+    if !visivel {
+        return Ok(None);
+    }
+    let mut linhas = match projeto {
+        Some(nome) => do_projeto(loja, nome),
+        None => da_thread(threads, quem, thread)?,
+    };
+    linhas.retain(|l| l.tarefa == conversa && l.papel != "sistema" && !l.texto.trim().is_empty());
+    let falas: Vec<mapa_conversa::Fala> = linhas
+        .iter()
+        .map(|l| mapa_conversa::Fala {
+            da_pessoa: l.papel == "pessoa",
+            texto: &l.texto,
+        })
+        .collect();
+    let pontos = mapa_conversa::mapa(&falas, NO_MAPA)
+        .into_iter()
+        .map(|(i, trecho)| {
+            let l = &linhas[i];
+            Ponto {
+                abrir: endereco(projeto, conversa, thread, &l.msg, &l.em),
+                papel: l.papel,
+                em: l.em.clone(),
+                trecho,
+            }
+        });
+    Ok(Some(pontos.collect()))
+}
+
+#[derive(Deserialize)]
+struct PedidoMapa {
+    de: String,
+}
+
+async fn get_mapa(
+    State(st): State<Estado>,
+    quem: Identidade,
+    Query(p): Query<PedidoMapa>,
+) -> Response {
+    let loja = st.execucoes.areas.empresas.do_tenant(&quem.tenant);
+    let pontos = tokio::task::spawn_blocking(move || mapa(&loja, &st.threads, &quem, &p.de))
+        .await
+        .unwrap_or_else(|e| Err(e.into()));
+    match pontos {
+        Ok(Some(pontos)) => Json(serde_json::json!({ "pontos": pontos })).into_response(),
+        Ok(None) => {
+            let corpo = serde_json::json!({"error": "não achei essa conversa"});
+            (StatusCode::NOT_FOUND, Json(corpo)).into_response()
+        }
+        Err(e) => {
+            tracing::error!("{e}");
+            let corpo = serde_json::json!({"error": "não consegui montar o mapa da conversa"});
+            (StatusCode::INTERNAL_SERVER_ERROR, Json(corpo)).into_response()
+        }
+    }
+}
+
+/// Router de `/conversas/buscar` e `/conversas/mapa` (montado dentro de `/api/v1`).
 pub fn router(execucoes: ExecucoesState, threads: ThreadsStore, busca: BuscaConversas) -> Router {
     Router::new()
         .route("/conversas/buscar", get(get_buscar))
+        .route("/conversas/mapa", get(get_mapa))
         .with_state(Estado {
             execucoes,
             threads,
@@ -727,6 +855,35 @@ bot = "dona"
             .add_message(&ana, &t.id, "assistant", &fim)
             .unwrap();
         assert_eq!(achar("índice").len(), 2);
+    }
+
+    #[test]
+    fn o_mapa_abre_cada_ponto_e_e_so_de_quem_ve_a_conversa() {
+        let c = cena();
+        let ana = operador("t1", "ana");
+        let t = c.threads.create(&ana, "aluguel", "bot").unwrap();
+        for (papel, texto) in [
+            ("system", "aviso"),
+            ("user", "Quanto sobe o aluguel?"),
+            ("assistant", "Sobe 5% em março."),
+        ] {
+            c.threads.add_message(&ana, &t.id, papel, texto).unwrap();
+        }
+        let de = |quem: &Identidade, de: &str| mapa(&c.loja, &c.threads, quem, de).unwrap();
+        let achado = &c
+            .busca
+            .buscar(&c.loja, &c.threads, &ana, "março", 5)
+            .unwrap()[0];
+        let pontos = de(&ana, &achado.endereco()).unwrap();
+        let trechos: Vec<&str> = pontos.iter().map(|p| p.trecho.as_str()).collect();
+        assert_eq!(trechos, ["Quanto sobe o aluguel?", "Sobe 5% em março."]);
+        assert_eq!(pontos[1].abrir, achado.endereco());
+
+        assert_eq!(de(&operador("t1", "rui"), &achado.endereco()), None);
+        assert_eq!(de(&operador("t2", "ana"), &achado.endereco()), None);
+        for torto in ["", "sessao:", "projeto:x", "outro:1/2", "projeto:x/1/2"] {
+            assert_eq!(de(&ana, torto), None, "{torto}");
+        }
     }
 
     #[test]

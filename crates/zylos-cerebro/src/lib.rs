@@ -11,6 +11,7 @@ pub mod corpo;
 pub mod escritor;
 pub mod esquecer;
 pub mod ligacoes;
+pub mod mapa_conversa;
 pub mod paginas;
 
 #[derive(Debug, thiserror::Error)]

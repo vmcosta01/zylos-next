@@ -203,6 +203,7 @@ fn achado(ed: Editor, a: &Value) -> impl IntoView {
         })
     };
     let nota = (lugar == "caderno").then(|| txt(&a["id"]));
+    let conversa = (lugar == "conversas").then(|| txt(&a["id"]));
     view! {
         <details class="source-item">
             <summary>{txt(&a["titulo"])} " " <span class="muted">{onde.join(" · ")}</span></summary>
@@ -211,10 +212,59 @@ fn achado(ed: Editor, a: &Value) -> impl IntoView {
             <blockquote class="source-excerpt">{txt(&a["trecho"])}</blockquote>
             {fala("resposta", crate::t!("A resposta", "The answer"))}
             {fala("seguinte", crate::t!("O que você disse depois", "What you said next"))}
+            {conversa.map(|endereco| view! { <AcoesDaConversa endereco /> })}
             {nota.map(|id| view! {
                 <button class="btn btn-sm" on:click=move |_| spawn_local(ed.abrir(id.clone()))>{crate::t!("Abrir a nota", "Open the note")}</button>
             })}
         </details>
+    }
+}
+
+fn abrir_conversa(endereco: &str) {
+    if let Some((destino, id)) = endereco.split_once(':') {
+        crate::nativo::pedir_abertura(destino, id);
+    }
+}
+
+/// Abrir a conversa na mensagem achada, e o mapa dela: poucos trechos, cada um abre no seu ponto.
+#[component]
+fn AcoesDaConversa(endereco: String) -> impl IntoView {
+    let pontos = RwSignal::new(None::<Result<Vec<Value>, String>>);
+    let caminho = format!("/api/v1/conversas/mapa?de={}", url(&endereco));
+    let ver_mapa = move |_| {
+        let caminho = caminho.clone();
+        spawn_local(async move {
+            let r = http::get_json_detalhado::<Value>(&caminho).await;
+            let _ = pontos.try_set(Some(r.map(|v| itens(&v["pontos"]))));
+        });
+    };
+    view! {
+        <div class="caderno-botoes">
+            <button class="btn btn-sm" on:click=move |_| abrir_conversa(&endereco)>{crate::t!("Abrir na conversa", "Open in the conversation")}</button>
+            <button class="btn btn-sm" data-teste="mapa-da-conversa" on:click=ver_mapa>{crate::t!("Mapa da conversa", "Conversation map")}</button>
+        </div>
+        {move || pontos.get().map(|r| match r {
+            Err(e) => view! { <p class="alert" role="status">{e}</p> }.into_any(),
+            Ok(lista) => view! {
+                <ol class="caderno-sai" data-teste="pontos-da-conversa">
+                    {lista.into_iter().map(|p| {
+                        let quem = if p["papel"] == "pessoa" {
+                            crate::t!("Você", "You")
+                        } else {
+                            crate::t!("Bot", "Bot")
+                        };
+                        let rotulo = format!("{quem} · {}", data_hora(&txt(&p["em"])));
+                        let abrir = txt(&p["abrir"]);
+                        view! {
+                            <li>
+                                <button class="btn btn-sm" on:click=move |_| abrir_conversa(&abrir)>{rotulo}</button>
+                                <blockquote class="source-excerpt">{txt(&p["trecho"])}</blockquote>
+                            </li>
+                        }
+                    }).collect_view()}
+                </ol>
+            }.into_any(),
+        })}
     }
 }
 

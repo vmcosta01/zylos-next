@@ -368,11 +368,7 @@ impl Lugar for Conversas {
             .into_iter()
             .map(|a| Achado {
                 lugar: self.nome().into(),
-                id: format!(
-                    "{}/{}",
-                    a.thread.or(a.projeto).unwrap_or_default(),
-                    a.mensagem
-                ),
+                id: a.endereco(),
                 titulo: a.titulo,
                 trecho: a.trecho,
                 data: Some(a.em),

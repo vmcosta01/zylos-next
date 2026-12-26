@@ -15,6 +15,7 @@ Pacote: `crates/zylos-cerebro`. Guarda as páginas em Markdown, numa pasta que a
 
 - O bot usa `cerebro.buscar`; a pessoa, `GET /api/v1/cerebro/buscar?q=...&cliente=...&limite=5`. As duas olham o caderno, os documentos, as lembranças e a memória dos projetos. Só a da pessoa olha as conversas.
 - Conversa achada vem com a troca em volta: a pergunta, a última resposta e o que a pessoa disse depois, cada uma cortada num limite. Se a mensagem, a pergunta ou a resposta cita outro cliente, a conversa não aparece; se só o que veio depois cita, some só essa parte.
+- "Mapa da conversa", num achado de conversa, mostra até 10 trechos bem diferentes, com o primeiro pedido e a última resposta; cada um abre a conversa naquele ponto. Não usa modelo. API: `GET /api/v1/conversas/mapa?de=<id do achado>`.
 - Para medir essa busca com perguntas públicas: `cargo run --release -p zylos-exemplos --example busca_conversas -- <pasta fora do repositório>` (baixa 85 MB na primeira vez).
 - Os trechos de todos os lugares são comparados pelas palavras da pergunta. No empate, vem antes a página fixada e depois a mais nova. As duas melhores páginas trazem junto as páginas que elas citam.
 - Clientes não se misturam. Com `cliente`, ou quando a pergunta cita um, entram as páginas dele e as gerais. Fora do caderno vale o nome: um trecho que cita outro cliente do caderno fica de fora. Cliente que não tem nenhuma página no caderno não é reconhecido: crie uma página para ele.
