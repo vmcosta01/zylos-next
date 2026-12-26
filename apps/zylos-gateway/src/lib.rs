@@ -103,6 +103,7 @@ pub mod operacoes;
 pub mod orchestrate_api;
 pub mod otimizacoes_api;
 mod padroes;
+pub mod painel_dia_api;
 pub mod password_masking;
 pub mod personalities_api;
 pub mod phase2_integration;

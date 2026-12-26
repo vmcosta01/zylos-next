@@ -47,8 +47,8 @@ pub fn api_url(path: &str) -> Result<String, String> {
     Ok(crate::gateway_config::join_url(&base, path))
 }
 
-/// Texto de erro com o `title` e o `detail` do problem+json do gateway, quando o corpo tem;
-/// senão `HTTP n`. Serve às telas que mostram o motivo à pessoa (assistente, preferências).
+/// Texto de erro com o `title` e o `detail` do problem+json do gateway, ou com o `error`, quando o
+/// corpo tem; senão `HTTP n`. Serve às telas que mostram o motivo à pessoa (assistente, preferências).
 pub fn texto_do_problema(status: u16, corpo: &str) -> String {
     let v: serde_json::Value = serde_json::from_str(corpo).unwrap_or_default();
     let titulo = v
@@ -63,7 +63,10 @@ pub fn texto_do_problema(status: u16, corpo: &str) -> String {
         (Some(t), Some(d)) => format!("{t}: {d}"),
         (Some(t), None) => t.to_string(),
         (None, Some(d)) => d.to_string(),
-        (None, None) => format!("HTTP {status}"),
+        (None, None) => match v.get("error").and_then(|t| t.as_str()) {
+            Some(e) if !e.is_empty() => e.to_string(),
+            _ => format!("HTTP {status}"),
+        },
     }
 }
 

@@ -1462,6 +1462,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .merge(crate::catalogo_operacoes::rotas())
         .merge(crate::cofre_tenant::rotas())
         .merge(crate::pje_api::rotas())
+        .merge(crate::painel_dia_api::rotas())
         .merge(crate::tokens_pessoais::rotas())
         .merge(crate::cotas::rotas())
         .merge(crate::presenca::rotas())

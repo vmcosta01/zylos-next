@@ -3,8 +3,14 @@
 
 use crate::calendario::{Calendario, SemExpediente};
 use crate::djen::{self, Datas};
-use crate::ordem_teor::{ordem, pode_ser_penal, regime, teor_penal, PrazoLegal, Regime};
-use crate::prazo_escrito::{achar, audiencias, frases, limpar, outro_comeco, Escrito, Unidade};
+use crate::ordem_teor::{
+    e_final, ordem, pode_ser_penal, regime, responde_recurso, se_vier_recurso, teor_penal,
+    PrazoLegal, Regime,
+};
+use crate::prazo_escrito::{
+    achar, audiencias, frases, limpar, outro_comeco, relato, tempos_de_prisao, Escrito, Relato,
+    Unidade,
+};
 use chrono::{Duration, NaiveDate};
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -24,6 +30,8 @@ pub struct Conta {
     pub escrito: bool,
     /// A quem o prazo foi dado, quando não é a parte.
     pub terceiro: Option<String>,
+    /// A frase inteira de onde o prazo saiu.
+    pub frase: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -34,7 +42,12 @@ pub struct Prazo {
     pub avisos: Vec<String>,
     /// Os dias que a conta pulou, com o motivo e a fonte.
     pub sem_prazo: Vec<String>,
+    /// O teor é de sentença ou acórdão.
+    pub final_: bool,
 }
+
+/// Começo do aviso sobre um prazo escrito que ficou fora da conta.
+pub(crate) const FORA: &str = "não contei";
 
 fn aviso_regime(r: Regime, houve_corridos: bool) -> Option<String> {
     let (nome, corridos) = match r {
@@ -100,12 +113,21 @@ fn conta_escrita(e: &Escrito, datas: &Datas, cal: &Calendario, corridos: bool) -
     };
     if let Some(t) = &e.terceiro {
         como.push_str(&format!(", dado a «{t}»"));
+    } else if let Some(p) = &e.parte {
+        como.push_str(&format!(", para «{p}»"));
+    }
+    if e.relato {
+        como.push_str("; a frase parece relatório: confira se a ordem é de agora");
+    }
+    if e.depois {
+        como.push_str("; só corre depois de outro ato, então a data certa pode ser mais tarde");
     }
     Some(Conta {
         vencimento,
         como,
         escrito: true,
         terceiro: e.terceiro.clone(),
+        frase: None,
     })
 }
 
@@ -127,6 +149,7 @@ fn conta_legal(p: &PrazoLegal, datas: &Datas, cal: &Calendario) -> Conta {
         como,
         escrito: false,
         terceiro: None,
+        frase: None,
     }
 }
 
@@ -159,6 +182,7 @@ fn avisos_audiencias(limpo: &str, datas: &Datas) -> Vec<String> {
 /// As contas de cada prazo escrito e se alguma saiu em dias corridos por causa do ramo.
 fn contas_escritas(
     escritos: &[Escrito],
+    fr: &[String],
     datas: &Datas,
     cal: &Calendario,
     reg: Regime,
@@ -169,7 +193,11 @@ fn contas_escritas(
     let mut mudou = false;
     for e in escritos {
         let muda = matches!(e.unidade, Unidade::DiasUteis) && !e.uteis;
-        contas.extend(conta_escrita(e, datas, cal, corridos));
+        let com_frase = |mut c: Conta| {
+            c.frase = fr.get(e.frase).cloned();
+            c
+        };
+        contas.extend(conta_escrita(e, datas, cal, corridos).map(com_frase));
         if muda && misto && !corridos {
             contas.extend(conta_escrita(e, datas, cal, true));
         }
@@ -237,14 +265,46 @@ pub fn calcular(o: &Origem<'_>, datas: &Datas, cal: &Calendario) -> Prazo {
     if limpo.trim().is_empty() {
         return Prazo::default();
     }
-    let fr = frases(&limpo);
+    let mut fr = frases(&limpo);
+    let mut esc = achar(&limpo);
+    // Relatório, lei explicada e, na sentença, resposta a recurso que talvez venha: nada disso
+    // manda alguém fazer algo agora. A frase fica vazia para não mudar o índice das outras, e
+    // sai um aviso sempre que ela traria prazo.
+    let final_ = e_final(&fr);
+    let mut fora = Vec::new();
+    for (i, f) in fr.iter_mut().enumerate() {
+        let resposta = final_ && responde_recurso(f);
+        let narra = match relato(f) {
+            Relato::Nao => false,
+            Relato::Talvez => !esc.iter().any(|e| e.frase == i),
+            Relato::Certo => true,
+        };
+        if narra || (resposta && se_vier_recurso(f)) {
+            let trazia_prazo = esc.iter().any(|e| e.frase == i)
+                || ordem(std::slice::from_ref(f), o.classe).peca.is_some();
+            if trazia_prazo {
+                let comeco: String = f.chars().take(200).collect();
+                fora.push(format!("{FORA} o prazo de «{comeco}»: parece relatório, lei citada ou resposta a recurso que ainda não há; confira no texto"));
+            }
+            f.clear();
+        } else if resposta {
+            // "Interposto recurso, intime-se o recorrido", já dentro da sentença.
+            esc.iter_mut()
+                .filter(|e| e.frase == i)
+                .for_each(|e| e.depois = true);
+        }
+    }
+    fora.extend(tempos_de_prisao(&limpo).iter().map(|f| {
+        let comeco: String = f.chars().take(200).collect();
+        format!("{FORA} o tempo de prisão de «{comeco}»; confira no texto")
+    }));
+    esc.retain(|e| fr.get(e.frase).is_some_and(|f| !f.is_empty()));
     let ord = ordem(&fr, o.classe);
-    let esc = achar(&limpo);
     let reg = regime(o.tribunal, o.orgao, o.classe);
     let pelo_orgao = pode_ser_penal(o.orgao, o.classe) && reg != Regime::Penal;
     let pelo_teor = matches!(reg, Regime::Comum | Regime::Juizado) && teor_penal(&limpo, o.classe);
     let misto = pelo_orgao || pelo_teor;
-    let (mut contas, corridos) = contas_escritas(&esc, datas, cal, reg, misto);
+    let (mut contas, corridos) = contas_escritas(&esc, &fr, datas, cal, reg, misto);
     if reg == Regime::Comum {
         let tem_escrito_na_frase = esc.iter().any(|e| Some(e.frase) == ord.frase);
         for p in &ord.legais {
@@ -266,6 +326,7 @@ pub fn calcular(o: &Origem<'_>, datas: &Datas, cal: &Calendario) -> Prazo {
         avisos.push("há mais de um prazo possível; o de cima é o mais cedo. Resolve lendo o inteiro teor: qual ato é seu e qual prazo o juiz fixou".to_string());
     }
     avisos.extend(aviso_terceiro(&unidas));
+    avisos.extend(fora);
     if esc.iter().any(|e| {
         fr.get(e.frase).is_some_and(|f| {
             f.split([' ', '(', ','])
@@ -310,5 +371,6 @@ pub fn calcular(o: &Origem<'_>, datas: &Datas, cal: &Calendario) -> Prazo {
         contas: unidas,
         avisos,
         sem_prazo: sem_prazo.unwrap_or_default(),
+        final_,
     }
 }
