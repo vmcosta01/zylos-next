@@ -1,0 +1,19 @@
+[package]
+name = "zylos-extensao-navegador"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Testes de ataque da extensão do navegador (F87.6): 30 ataques num Chrome de verdade, com o zylos e a ponte de verdade"
+
+[dependencies]
+anyhow = { workspace = true }
+axum = { workspace = true }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+serde_json = { workspace = true }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["full"] }
+zylos-browser = { path = "../../../crates/zylos-browser" }
+
+[lints]
+workspace = true

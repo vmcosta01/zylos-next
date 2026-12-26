@@ -1032,7 +1032,7 @@ jobs:
           # vinha 159 e o chromedriver 160, e a sessão não abria (2026-12-09).
           chrome-version: "159"
           install-chromedriver: true
-      - run: cargo build -p zylos-gateway -p zylos-cockpit-navegador
+      - run: cargo build -p zylos-gateway -p zylos-cockpit-navegador -p zylos-extensao-ponte -p zylos-extensao-navegador
       - name: axe-core (acessibilidade, F23.6), versão e hash fixos
         run: |
           curl -sSfL -o /tmp/axe.tgz https://registry.npmjs.org/axe-core/-/axe-core-4.10.2.tgz
@@ -1053,6 +1053,21 @@ jobs:
           name: cockpit-navegador
           path: target/navegador/
           retention-days: 7
+      - name: wasm-bindgen (mesma versão do Cargo.lock, hash fixo)
+        run: |
+          pacote=wasm-bindgen-0.2.130-x86_64-unknown-linux-musl
+          curl -fsSL -o "$RUNNER_TEMP/wb.tgz" "https://github.com/rustwasm/wasm-bindgen/releases/download/0.2.130/$pacote.tar.gz"
+          echo "9687f3bb551b9f66f37ed32a40d7913a00f7962db653054e56857bc306c3227f  $RUNNER_TEMP/wb.tgz" | sha256sum -c -
+          tar xzf "$RUNNER_TEMP/wb.tgz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/$pacote" >> "$GITHUB_PATH"
+          rustup target add wasm32-unknown-unknown
+      - name: Extensão do navegador, 30 ataques (F87.6)
+        env:
+          CHROME_BIN: ${{ steps.chrome.outputs.chrome-path }}
+        run: |
+          sudo apt-get install -y poppler-utils
+          cargo xtask extensao
+          ./target/debug/zylos-extensao-navegador
 
   telas:
     # F59.3: cada aba do cockpit (claro e escuro) comparada com a foto aprovada em

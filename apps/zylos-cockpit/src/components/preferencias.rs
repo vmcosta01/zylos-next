@@ -78,6 +78,7 @@ pub fn PainelPreferencias() -> impl IntoView {
             <Secao titulo="Busca na web"><super::extra_host::ExtraPorChave chave="config-busca" /></Secao>
             <Secao titulo="Execução de código"><super::extra_host::ExtraPorChave chave="config-executores" /></Secao>
             <Secao titulo="Regras automáticas (ganchos)"><super::extra_host::ExtraPorChave chave="config-ganchos" /></Secao>
+            <Secao titulo="Extensão do navegador"><super::extensao_painel::ExtensaoDoNavegador /></Secao>
             <Secao titulo="Mods"><super::extra_host::ExtraPorChave chave="config-mods" /></Secao>
             {desktop.then(|| view! { <PreferenciasDoDesktop /> })}
             {desktop.then(|| view! {

@@ -199,6 +199,21 @@ async fn main() -> anyhow::Result<()> {
     // dos bancos feito.
     let shutdown_token = zylos_gateway::encerramento::sinal();
 
+    // F87: porta da extensão do navegador, só nesta máquina. Falhar aqui não derruba o gateway: o
+    // painel da extensão mostra "desligado".
+    {
+        let parar = shutdown_token.clone();
+        tokio::spawn(async move {
+            use zylos_gateway::extensao::{instalacao::atualizar, porta::abrir};
+            if let Err(e) = atualizar(roteadores.extensao_estado.clone()).await {
+                warn!("a extensão do navegador ficou na versão anterior: {e}");
+            }
+            if let Err(e) = abrir(roteadores.extensao, roteadores.extensao_estado, parar).await {
+                warn!("porta da extensão do navegador fechada: {e}");
+            }
+        });
+    }
+
     // F29: porta do celular (desligada por padrão). Falhar aqui não derruba o gateway: o
     // desktop lê o motivo no log e mostra ("A porta 3918 está em uso por outro programa").
     if zylos_gateway::celular::porta::ligada() {

@@ -2613,7 +2613,7 @@ Pares que fazem a mesma entrega aparecem numa linha só, com os dois números. "
 
 **Regras de toda a fase.** Sem o modo de depuração, histórico, favoritos ou cookies entre as permissões. A extensão não aceita mensagem de página nem de outra extensão; pedido só nasce no painel. O sim exige clique verdadeiro no painel, vale para uma ação e cai se a página mudar. Pedem sim a cada vez, de fábrica: enviar, publicar, apagar, baixar, pagar e assinar. No PJe, assinar e enviar seguem o 86.8. Senha, número de cartão, código do autenticador e verificação de imagem ficam com a pessoa.
 
-**Ligação com a F86.** O 86.6 (preencher) e o 86.8 (assinar e enviar, com o sim da pessoa) passam a agir na aba que ela já abriu, com as peças do 87.7 e do 87.8, no lugar da janela própria; o PJe simulado do 86.7 serve às duas fases. No PJe verdadeiro, os dois só rodam depois da resposta do TJES.
+**Ligação com a F86.** O 86.6 (preencher) e o 86.8 (assinar e enviar, com o sim da pessoa) passam a agir na aba que ela já abriu, com as peças do 87.7 e do 87.8, no lugar da janela própria; o PJe simulado do 86.7 serve às duas fases. No PJe verdadeiro, os dois só rodam depois de passar em todos os testes do PJe simulado, e o primeiro envio real é uma petição que a pessoa escolher; o sim dela para cada petição continua obrigatório.
 
 **Fora da fase.** Firefox, celular e publicação na loja do Chrome.
 
