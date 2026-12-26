@@ -50,10 +50,10 @@
 
 ## 5. As ferramentas dos bots (F82.7)
 
-O crate `zylos-juridico-ferramentas` dá aos bots dez ferramentas, registradas pelo gateway:
+O crate `zylos-juridico-ferramentas` dá aos bots onze ferramentas, registradas pelo gateway:
 
 - **Sem rede:** `juridico.citacoes`, `juridico.prazo`, `juridico.prescricao`, `juridico.ficha`,
-  `juridico.estrategia`, `juridico.autos` e `juridico.caso`.
+  `juridico.estrategia`, `juridico.autos`, `juridico.tabela_autos` (seção 7) e `juridico.caso`.
 - **Com consulta a tribunais:** `juridico.processo` (DataJud), `juridico.djen` e
   `juridico.jurisprudencia` (TJES).
 
@@ -182,3 +182,43 @@ Precisa do `ffmpeg` e do `whisper-cli`. O texto sai com o tempo de cada fala.
 | 83.5 | Lista de regras vencidas. Frases que os modelos repetem e já não valem (quórum… | `zylos-cli citacoes` com a lista de regras vencidas (`crates/zylos-juridico/src/vencidas.rs`): 16 de 26 frases vencidas achadas e 1 alarme falso em 26 certas na primeira medição com frases novas; 52/52 e 50/50 depois do ajuste |
 | 83.6 | Fichas de contratos, sociedades e família. No formato das fichas da F82: contra… | Oito fichas em `crates/zylos-juridico/src/fichas/` (prestação de serviços, confidencialidade, contrato social, acordo de sócios, divórcio, partilha, guarda e pensão), sem citação inexistente no acervo; usadas por `zylos-cli peca ficha` e `zylos-cli peca conferir` |
 | 83.7 | Da proposta comercial ao contrato. Cada campo da proposta vai para a cláusula c… | Em `crates/zylos-minutas` (`contrato.montar`): proposta vira contrato; 15 respostas de modelo real, 12 lidas, nada inventado e lacunas visíveis |
+
+## 7. A tabela dos autos (85.3)
+
+A pessoa escreve as perguntas e diz quais PDFs; o bot monta uma tabela com uma pergunta por coluna e
+um documento por linha. Autos do PJe e do eproc viram uma linha por peça; qualquer outro PDF vira
+uma linha só. Cada resposta traz a página e o trecho literal.
+
+Como pedir: "monte uma tabela destes contratos com o valor, o prazo e se há multa por atraso". O bot
+usa `juridico.tabela_autos` com as ações `criar`, `ler`, `preencher` e `ver`. No espaço de trabalho
+ficam:
+
+- `tabelas/<nome>.html`: a página para abrir no navegador. Clicar numa resposta leva à página do
+  documento, com o trecho marcado.
+- `planilhas/<nome>.xlsx`: a mesma tabela e a aba "Provas", com o trecho de cada resposta. Tudo é
+  gravado como texto; para somar valores, converta a coluna.
+- `tabelas/<nome>.json`: o estado da tabela. Não edite.
+
+O que o programa garante, sem depender do modelo:
+
+- resposta só entra se o trecho existe na página citada, sem diferença de acento, caixa e espaços;
+- todo número da resposta tem de estar no trecho, escrito igual, e o trecho não pode cortar um número
+  no meio ("500,00" não vale onde está escrito "1.500,00");
+- as células são conferidas de novo cada vez que a página e a planilha são feitas;
+- "não consta" só entra depois que todas as páginas com texto do documento foram entregues ao bot.
+
+O que ele não garante: que o trecho responde mesmo à pergunta. Confira pelo link antes de usar numa
+peça.
+
+Quando algo parece errado:
+
+1. **"Não consta (págs. 3 sem texto, não lidas)".** A página 3 é imagem e ninguém a leu. Passe o PDF
+   por um OCR e crie outra tabela.
+2. **"A conferir".** O bot ainda não respondeu, ou a resposta foi recusada. Peça para continuar.
+3. **"O arquivo mudou desde que a tabela foi criada".** O PDF foi trocado, e as respostas valiam para
+   o anterior. Crie outra tabela, com outro nome.
+4. **"As págs. 1, 2 não são de nenhuma peça".** Em geral é o índice dos autos. Se for conteúdo que
+   importa, separe essas páginas num PDF à parte.
+5. **"Não achei o pdftotext".** Instale o poppler na máquina do zylos.
+6. **Erro que começa com "d1, pergunta 2: ...".** Alguém escreveu direto no `tabelas/<nome>.json`, e a
+   célula não passa na conferência. Crie outra tabela.

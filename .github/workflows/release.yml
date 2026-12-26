@@ -241,12 +241,44 @@ jobs:
             target/release/bundle/appimage/*.sig
             target/release/bundle/deb/*.deb
 
+  sbom:
+    # F26.6: a lista de componentes (SBOM, CycloneDX) de cada programa, para saber depressa se
+    # uma falha publicada em alguma biblioteca atinge esta versão.
+    name: Lista de componentes (SBOM)
+    if: github.event.inputs.somente_docker != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          ref: ${{ env.TAG }}
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - name: Gerar e conferir
+        run: |
+          cargo install cargo-cyclonedx --version 0.5.10 --locked
+          # Uma chamada gera o arquivo de todos os crates do workspace, ao lado de cada Cargo.toml.
+          cargo cyclonedx --format json --spec-version 1.5 --target all
+          mv apps/zylos-gateway/zylos-gateway.cdx.json "zylos-gateway-${TAG}.cdx.json"
+          mv apps/zylos-cli/zylos-cli.cdx.json "zylos-cli-${TAG}.cdx.json"
+          mv apps/zylos-desktop/src-tauri/zylos-desktop-app.cdx.json "zylos-desktop-${TAG}.cdx.json"
+          for f in zylos-*-"${TAG}".cdx.json; do
+            jq -e '.bomFormat == "CycloneDX" and (.components | length > 0)' "$f" > /dev/null \
+              || { echo "$f não é uma lista de componentes válida"; exit 1; }
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: sbom
+          path: zylos-*.cdx.json
+
   docker:
     name: Imagem Docker (GHCR)
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
+      # Atestado de origem (F26.6).
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -262,6 +294,7 @@ jobs:
         id: img
         run: echo "nome=ghcr.io/${GITHUB_REPOSITORY,,}/zylos-gateway" >> "$GITHUB_OUTPUT"
       - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        id: build
         env:
           DOCKER_BUILD_RECORD_UPLOAD: false
         with:
@@ -272,6 +305,11 @@ jobs:
             ${{ steps.img.outputs.nome }}:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.img.outputs.nome }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
 
   helm:
     name: Chart Helm
@@ -289,12 +327,73 @@ jobs:
           name: helm
           path: zylos-gateway-*.tgz
 
+  # APK do celular (29.G2). Só sai assinado: sem os segredos `ZYLOS_ANDROID_KEYSTORE` (o
+  # arquivo em base64) e `ZYLOS_ANDROID_KEYSTORE_SENHA`, o job avisa e não publica nada.
+  apk-celular:
+    name: APK do celular (arm64)
+    if: github.event.inputs.somente_docker != 'true'
+    runs-on: ubuntu-24.04
+    env:
+      TEM_CHAVE: ${{ secrets.ZYLOS_ANDROID_KEYSTORE != '' && secrets.ZYLOS_ANDROID_KEYSTORE_SENHA != '' }}
+    steps:
+      - name: Sem chave de assinatura
+        if: env.TEM_CHAVE != 'true'
+        run: echo "::warning::sem ZYLOS_ANDROID_KEYSTORE e ZYLOS_ANDROID_KEYSTORE_SENHA, o release sai sem o APK do celular"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: env.TEM_CHAVE == 'true'
+        with:
+          persist-credentials: false
+          ref: ${{ env.TAG }}
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        if: env.TEM_CHAVE == 'true'
+        with:
+          targets: wasm32-unknown-unknown,aarch64-linux-android
+      - name: Compilar
+        if: env.TEM_CHAVE == 'true'
+        working-directory: apps/zylos-celular/src-tauri
+        env:
+          CARGO_INCREMENTAL: 0
+        run: |
+          export NDK_HOME="$ANDROID_NDK_HOME"
+          cargo install trunk --version 0.22.2 --locked
+          cargo install tauri-cli --version 2.13.1 --locked
+          cargo tauri android init --ci --skip-targets-install
+          cargo tauri icon ../../zylos-desktop/src-tauri/icons/icon.png
+          cargo xtask celular-android
+          cargo tauri android build --ci --apk --target aarch64 --config "{\"version\":\"${TAG#v}\"}"
+      - name: Assinar e conferir
+        if: env.TEM_CHAVE == 'true'
+        env:
+          CHAVE: ${{ secrets.ZYLOS_ANDROID_KEYSTORE }}
+          SENHA: ${{ secrets.ZYLOS_ANDROID_KEYSTORE_SENHA }}
+        run: |
+          trap 'rm -f "$RUNNER_TEMP/chave.jks"' EXIT
+          (umask 077; printf '%s' "$CHAVE" | base64 -d > "$RUNNER_TEMP/chave.jks")
+          ferramentas=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          bruto=$(find apps/zylos-celular/src-tauri/gen/android/app/build/outputs/apk -name '*release*.apk' | head -1)
+          mkdir -p saida
+          final="saida/zylos-celular_${TAG#v}_arm64.apk"
+          "$ferramentas/zipalign" -P 16 -f 4 "$bruto" "$final"
+          "$ferramentas/apksigner" sign --ks "$RUNNER_TEMP/chave.jks" --ks-pass env:SENHA --key-pass env:SENHA "$final"
+          "$ferramentas/apksigner" verify --verbose "$final"
+          tamanho=$(stat -c%s "$final")
+          [ "$tamanho" -le $((30 * 1024 * 1024)) ] || { echo "o APK tem $tamanho bytes, acima de 30 MB"; exit 1; }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: env.TEM_CHAVE == 'true'
+        with:
+          name: apk-celular
+          path: saida/*.apk
+          if-no-files-found: error
+
   publicar:
     name: Publicar no release
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    needs: [binarios, instalador-windows, pacotes-linux, helm]
+      # Atestado de origem (F26.6).
+      id-token: write
+      attestations: write
+    needs: [binarios, instalador-windows, pacotes-linux, helm, apk-celular, sbom]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -318,6 +417,15 @@ jobs:
         with:
           name: helm
           path: pacotes/helm
+      # Por padrão e não por nome: sem a chave de assinatura este artefato não existe.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: apk-celula*
+          path: pacotes
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: sbom
+          path: pacotes/sbom
       - name: Notas
         run: |
           if [ -f "docs/release-notes/${TAG}.md" ]; then cp "docs/release-notes/${TAG}.md" notas.md; else echo "Zylos ${TAG}" > notas.md; fi
@@ -350,6 +458,11 @@ jobs:
           else
             echo "::warning::sem TAURI_SIGNING_PRIVATE_KEY: pacotes sem .sig e sem latest.json (sem atualização automática)"
           fi
+      # F26.6: atestado assinado pelo GitHub de que cada arquivo da lista saiu deste workflow.
+      # Quem baixou confere com `gh attestation verify ARQUIVO --repo vmcosta01/zylos-next`.
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: sair/SHA256SUMS.txt
       - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: ${{ env.TAG }}

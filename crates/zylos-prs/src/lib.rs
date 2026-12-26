@@ -57,6 +57,7 @@ pub mod modelo;
 pub mod olhar;
 pub mod pedido;
 pub mod portao;
+pub mod prova_do_teste;
 pub mod quem_pode;
 pub mod regras;
 pub mod releitura;

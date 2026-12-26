@@ -257,6 +257,10 @@ pub fn App() -> impl IntoView {
         }
     });
 
+    if crate::nativo::no_celular() {
+        crate::nativo::ouvir_celular();
+    }
+
     // Fetch health on mount
     Effect::new(move |_| {
         zylos_cockpit::contrato::carregar();
@@ -524,6 +528,11 @@ fn TabContent(tab: Tab) -> impl IntoView {
         }
         .into_any(),
         Tab::Channels => view! { <ExtraHost tab=Tab::Channels /> }.into_any(),
+        // No próprio celular, a aba mostra o controle dele, não a lista de aparelhos do PC.
+        Tab::PhoneRelay if crate::nativo::no_celular() => view! {
+            <crate::components::extra_host::ExtraPorChave chave="celular-controle" />
+        }
+        .into_any(),
         Tab::PhoneRelay => view! { <ExtraHost tab=Tab::PhoneRelay /> }.into_any(),
         Tab::Integrations => view! { <ExtraHost tab=Tab::Integrations /> }.into_any(),
         Tab::SwarmTopology => view! { <ExtraHost tab=Tab::SwarmTopology /> }.into_any(),

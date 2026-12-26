@@ -145,6 +145,7 @@ fn lista(metodo: &Method, caminho: &str) -> Option<(&'static str, &'static [&'st
     let get = metodo == Method::GET;
     let post = metodo == Method::POST;
     Some(match partes.as_slice() {
+        ["health"] if get => ("", &["status", "active_streams", "version"]),
         ["bots"] if get => ("bots[]", BOT),
         ["bots", _, "perguntar"] if post => (
             "",
@@ -355,6 +356,12 @@ mod tests {
 
     #[test]
     fn cada_rota_tira_segredos_e_mantem_o_que_o_app_mostra() {
+        // Sem estes três campos o app mostra "Conexão perdida" com o PC ligado.
+        let saude = json!({"status": "ok", "active_streams": 0, "version": "1"});
+        let mut inteira = saude.clone();
+        inteira["segredo_interno"] = json!("x");
+        assert_eq!(visao_remota(&Method::GET, "/api/v1/health", inteira), saude);
+
         let s = ver(
             Method::GET,
             "/api/v1/bots",

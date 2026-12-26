@@ -3467,6 +3467,7 @@ async fn raciocinio_parcial_nao_e_reenviado() {
         texto: "pensando...".into(),
         assinatura: None,
         cifrado: None,
+        origem: None,
     }];
     let c = Roteiro::com(vec![r1, texto("ok")]);
     let a = Agente::novo(c.clone(), Registro::com_embutidas());

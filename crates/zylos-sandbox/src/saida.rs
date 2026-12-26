@@ -1,13 +1,21 @@
 //! Saída de um programa com memória limitada (F80.1): guarda o começo e o fim.
 //!
 //! O erro costuma estar no fim. Até o teto a saída fica inteira; acima dele ficam 1/3 do
-//! começo e 2/3 do fim, com uma linha no meio dizendo quanto saiu.
+//! começo e 2/3 do fim, com uma linha no meio dizendo quanto saiu. Uma linha redesenhada
+//! com `\r` vale só pelo último quadro, antes do limite.
 
 use std::collections::VecDeque;
 use std::io::{ErrorKind, Read};
+use std::sync::Arc;
+
+/// Quem recebe cada linha, sem a quebra, enquanto o programa roda.
+pub type AoVivo = Arc<dyn Fn(&str) + Send + Sync>;
 
 /// Bytes guardados de stdout e de stderr, cada um.
 pub const MAX_GUARDADA: usize = 512 * 1024;
+
+/// Linha maior que isto vai para o texto em pedaços.
+const LINHA_MAX: usize = 8 * 1024;
 
 /// Recebe a saída em pedaços e nunca guarda mais que o teto.
 pub struct Coletor {
@@ -17,6 +25,12 @@ pub struct Coletor {
     fim: VecDeque<u8>,
     total: usize,
     linhas: usize,
+    /// A linha sendo escrita, ainda sem a quebra.
+    linha: Vec<u8>,
+    /// O quadro que um `\r` acabou de substituir; vale se o novo ficar em branco.
+    anterior: Vec<u8>,
+    /// O último byte foi `\r`: só o próximo diz se era fim de linha ou redesenho.
+    retorno: bool,
 }
 
 fn contar_linhas(b: &[u8]) -> usize {
@@ -37,16 +51,68 @@ impl Coletor {
             fim: VecDeque::new(),
             total: 0,
             linhas: 0,
+            linha: Vec::new(),
+            anterior: Vec::new(),
+            retorno: false,
         }
     }
 
-    pub fn empurrar(&mut self, pedaco: &[u8]) {
-        self.total += pedaco.len();
-        self.linhas += contar_linhas(pedaco);
-        let cabe = (self.max_comeco - self.comeco.len()).min(pedaco.len());
-        self.comeco.extend_from_slice(&pedaco[..cabe]);
-        let resto = &pedaco[cabe..];
-        // Do pedaço só interessa o que ainda pode ficar no fim.
+    pub fn empurrar(&mut self, mut pedaco: &[u8]) {
+        while let Some(&b) = pedaco.first() {
+            if b == b'\n' {
+                let quebra: &[u8] = if self.retorno { b"\r\n" } else { b"\n" };
+                self.despejar(quebra);
+                pedaco = &pedaco[1..];
+                continue;
+            }
+            if b == b'\r' {
+                self.retorno = true;
+                pedaco = &pedaco[1..];
+                continue;
+            }
+            if self.retorno {
+                self.redesenhar();
+            }
+            let n = pedaco
+                .iter()
+                .position(|c| matches!(c, b'\n' | b'\r'))
+                .unwrap_or(pedaco.len());
+            self.linha.extend_from_slice(&pedaco[..n]);
+            pedaco = &pedaco[n..];
+            if self.linha.len() >= LINHA_MAX {
+                self.anterior.clear();
+                let linha = std::mem::take(&mut self.linha);
+                self.despejar_bruto(&linha);
+            }
+        }
+    }
+
+    /// Texto depois de um `\r`: começa outro quadro da mesma linha.
+    fn redesenhar(&mut self) {
+        self.retorno = false;
+        let linha = std::mem::take(&mut self.linha);
+        if !linha.trim_ascii().is_empty() {
+            self.anterior = linha;
+        }
+    }
+
+    fn despejar(&mut self, quebra: &[u8]) {
+        self.retorno = false;
+        let anterior = std::mem::take(&mut self.anterior);
+        let mut linha = std::mem::take(&mut self.linha);
+        if linha.trim_ascii().is_empty() && !anterior.is_empty() {
+            linha = anterior;
+        }
+        linha.extend_from_slice(quebra);
+        self.despejar_bruto(&linha);
+    }
+
+    fn despejar_bruto(&mut self, bytes: &[u8]) {
+        self.total += bytes.len();
+        self.linhas += contar_linhas(bytes);
+        let cabe = (self.max_comeco - self.comeco.len()).min(bytes.len());
+        self.comeco.extend_from_slice(&bytes[..cabe]);
+        let resto = &bytes[cabe..];
         let resto = &resto[resto.len().saturating_sub(self.max_fim)..];
         let sobra = (self.fim.len() + resto.len()).saturating_sub(self.max_fim);
         self.fim.drain(..sobra);
@@ -54,6 +120,7 @@ impl Coletor {
     }
 
     pub fn texto(mut self) -> String {
+        self.despejar(b"");
         let fim: &[u8] = self.fim.make_contiguous();
         if self.comeco.len() + fim.len() == self.total {
             self.comeco.extend_from_slice(fim);
@@ -112,16 +179,37 @@ pub fn limitar(bytes: &[u8], max: usize) -> String {
 
 /// Lê até o fim guardando no máximo `max` bytes. Erro no meio da leitura não perde o que já
 /// veio.
-pub fn ler_ate_o_fim<R: Read>(mut r: R, max: usize) -> String {
+pub fn ler_ate_o_fim<R: Read>(r: R, max: usize) -> String {
+    ler_ate_o_fim_com(r, max, None)
+}
+
+/// Igual a [`ler_ate_o_fim`], entregando cada linha a `ao_vivo` assim que ela chega (F80.5).
+pub fn ler_ate_o_fim_com<R: Read>(mut r: R, max: usize, ao_vivo: Option<AoVivo>) -> String {
     let mut c = Coletor::novo(max);
     let mut buf = [0u8; 8192];
+    let mut linha: Vec<u8> = Vec::new();
     loop {
         match r.read(&mut buf) {
             Ok(0) => break,
-            Ok(n) => c.empurrar(&buf[..n]),
+            Ok(n) => {
+                c.empurrar(&buf[..n]);
+                let Some(avisar) = &ao_vivo else { continue };
+                for &b in &buf[..n] {
+                    if b != b'\n' {
+                        linha.push(b);
+                    }
+                    if b == b'\n' || linha.len() >= LINHA_MAX {
+                        avisar(&String::from_utf8_lossy(&linha));
+                        linha.clear();
+                    }
+                }
+            }
             Err(e) if e.kind() == ErrorKind::Interrupted => {}
             Err(_) => break,
         }
+    }
+    if let Some(avisar) = ao_vivo.filter(|_| !linha.is_empty()) {
+        avisar(&String::from_utf8_lossy(&linha));
     }
     c.texto()
 }
@@ -173,6 +261,46 @@ mod tests {
             ler_ate_o_fim(t.as_bytes(), 20_000),
             limitar(t.as_bytes(), 20_000)
         );
+    }
+
+    #[test]
+    fn barra_de_progresso_fica_so_o_ultimo_quadro() {
+        assert_eq!(limitar(b"10%\r20%\r100%\n", 100), "100%\n");
+        assert_eq!(limitar(b"100%\r \rpronto\n", 100), "pronto\n");
+        assert_eq!(limitar(b"100%\r \n", 100), "100%\n");
+        assert_eq!(limitar(b"10%\r20%", 100), "20%");
+        assert_eq!(limitar(b"a\r\nb\n", 100), "a\r\nb\n");
+        assert_eq!(limitar(b"a\rb\n", 100), "b\n");
+    }
+
+    #[test]
+    fn barra_de_progresso_em_pedacos_de_um_byte() {
+        let t = b"10%\r20%\r100%\n";
+        let mut c = Coletor::novo(100);
+        for b in t.iter().copied() {
+            c.empurrar(&[b]);
+        }
+        assert_eq!(c.texto(), "100%\n");
+        let mut c = Coletor::novo(100);
+        for b in b"100%\r  \rpronto\n".iter().copied() {
+            c.empurrar(&[b]);
+        }
+        assert_eq!(c.texto(), "pronto\n");
+        let mut c = Coletor::novo(100);
+        for b in b"a\r\nb\n".iter().copied() {
+            c.empurrar(&[b]);
+        }
+        assert_eq!(c.texto(), "a\r\nb\n");
+    }
+
+    #[test]
+    fn cem_mil_quadros_cabem_no_limite() {
+        let mut t = Vec::new();
+        for _ in 0..100_000 {
+            t.extend_from_slice(b"50%|#####     |\r");
+        }
+        t.extend_from_slice(b"FALHA\n");
+        assert_eq!(limitar(&t, 100), "FALHA\n");
     }
 
     #[test]
