@@ -31,6 +31,7 @@ execucoes_api::post_evento  # link assinado de eventos (37.19): a execução e o
 execucoes_api::get_ver  # link de visitante (F61.14): a execução e o tenant vêm da assinatura; só leitura, revogável
 extensao/mod::post_desinstalar  # F87: a camada so_quem_administra pede a identidade antes de chegar aqui
 extensao/mod::get_ligacao  # F87: a camada so_quem_administra pede a identidade antes de chegar aqui
+extensao/mod::get_registro  # F87: a camada so_quem_administra pede a identidade antes de chegar aqui
 extensao/mod::get_sites  # F87: a camada so_quem_administra pede a identidade antes de chegar aqui
 extensao/mod::post_desligar_extensao  # F87: a camada so_quem_administra pede a identidade antes de chegar aqui
 extensao/mod::post_liberar  # F87: a camada so_quem_administra pede a identidade antes de chegar aqui

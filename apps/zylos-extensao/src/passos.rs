@@ -73,6 +73,17 @@ impl Vista {
             || antes.marca != depois.marca
     }
 
+    /// O que se vê na página, sem o valor dos campos. Sem os algarismos, um relógio não conta como
+    /// reação.
+    fn a_vista(&self) -> (String, String, String) {
+        let texto = self.tela.texto.chars();
+        (
+            self.tela.url.clone(),
+            self.tela.impressao.clone(),
+            texto.filter(|c| !c.is_ascii_digit()).collect(),
+        )
+    }
+
     /// Em que quadro está o controle, e o selo dele lá dentro.
     pub fn onde<'a>(&'a self, selo: &'a str) -> Option<(&'a QuadroVisto, &'a str)> {
         let (numero, resto) = selo.split_once('.')?;
@@ -126,6 +137,8 @@ pub trait Maos {
     async fn gastar_sim(&self, sim: &str, vista: &Vista) -> Result<(), String>;
     async fn agir(&self, vista: &Vista, passo: &Passo) -> Result<Desfecho, String>;
     async fn esperar(&self, ms: u32);
+    /// Até quantos ms a página tem para mostrar o arquivo anexado. Depois do "Parar", zero.
+    fn paciencia(&self) -> f64;
     /// Relógio em ms.
     fn agora(&self) -> f64;
 }
@@ -235,10 +248,15 @@ pub async fn preencher(
             // O que já foi feito não pode sumir da lista.
             break;
         }
+        let anexo = matches!(passo, Passo::Anexar { .. });
+        let antes = if anexo { maos.olhar().await.ok() } else { None };
         let desfecho = maos
             .agir(&cartao.vista, passo)
             .await
             .unwrap_or_else(|motivo| Desfecho::Incerto { motivo });
+        if let (Some(antes), Desfecho::Feito { .. }) = (antes, &desfecho) {
+            assentar(maos, &antes).await;
+        }
         let anotado = maos
             .registrar(&cartao.vista, passo, true, Some(&desfecho))
             .await;
@@ -291,6 +309,27 @@ pub async fn clicar(maos: &impl Maos, cartao: &Cartao, com_sim: bool) -> Result<
         .registrar(&cartao.vista, passo, com_sim, Some(&desfecho))
         .await;
     Ok(feito(desfecho))
+}
+
+/// Espera a página mostrar o arquivo anexado e ficar parada por um segundo.
+async fn assentar(maos: &impl Maos, antes: &Vista) {
+    let comeco = maos.agora();
+    let mut ultima = antes.a_vista();
+    let (mut reagiu, mut iguais) = (false, 0);
+    while maos.agora() - comeco < maos.paciencia() && !(reagiu && iguais >= 2) {
+        maos.esperar(500).await;
+        let Ok(vista) = maos.olhar().await else {
+            iguais = 0;
+            continue;
+        };
+        let agora = vista.a_vista();
+        if agora == ultima {
+            iguais += 1;
+        } else {
+            (reagiu, iguais) = (true, 0);
+            ultima = agora;
+        }
+    }
 }
 
 /// Olha até duas vezes se a página reagiu ao clique.
@@ -460,6 +499,11 @@ mod testes {
         async fn esperar(&self, ms: u32) {
             let mut estado = self.estado.borrow_mut();
             estado.chamadas.push(format!("esperar:{ms}"));
+            estado.agora += f64::from(ms);
+        }
+
+        fn paciencia(&self) -> f64 {
+            4000.0
         }
 
         fn agora(&self) -> f64 {
@@ -682,6 +726,44 @@ mod testes {
                 "registrar:Enviar:0.1:true:feito".to_string(),
             ]
         );
+    }
+
+    #[test]
+    fn depois_de_anexar_espera_a_pagina_mostrar_e_parar() {
+        let com_texto = |texto: &str| {
+            let mut vista = cartao_preenche().vista;
+            vista.tela.texto = texto.to_string();
+            Ok(vista)
+        };
+        let voltas = |textos: &[&str]| {
+            let falso = Falso::novo();
+            let mut cartao = cartao_preenche();
+            cartao.passos.truncate(1);
+            cartao.passos[0] = Passo::Anexar {
+                selo: cartao.passos[0].selo().to_string(),
+                arquivos: Vec::new(),
+            };
+            {
+                let mut estado = falso.estado.borrow_mut();
+                estado.olhares = textos.iter().map(|t| com_texto(t)).collect();
+                let lido = "peticao.pdf".to_string();
+                estado.agir.push_back(Ok(Desfecho::Feito { lido }));
+            }
+            block_on(preencher(&falso, &cartao, &[true])).unwrap();
+            let chamadas = &falso.estado.borrow().chamadas;
+            chamadas.iter().filter(|c| *c == "esperar:500").count()
+        };
+        // O relógio da página não é reação; o nome do arquivo é.
+        let lenta = [
+            "10:00",
+            "10:01",
+            "10:02",
+            "peticao.pdf 10:03",
+            "peticao.pdf 10:04",
+        ];
+        assert_eq!(voltas(&[&lenta[..], &["peticao.pdf 10:05"; 9]].concat()), 5);
+        // Página que não mostra nada: só até o limite.
+        assert_eq!(voltas(&["10:00"; 20]), 8);
     }
 
     #[test]

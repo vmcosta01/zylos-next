@@ -49,7 +49,9 @@ export async function noLeitor(aba, documento, funcao, argumento) {
         return { erro: String(erro) };
       }
     },
-  });
+  }).catch(() => [{}]);
+  // Sem resultado, o documento foi embora antes de responder.
+  if (!result) throw "a página saiu do lugar no meio do passo";
   if (result.erro) throw result.erro;
   return result.resposta;
 }

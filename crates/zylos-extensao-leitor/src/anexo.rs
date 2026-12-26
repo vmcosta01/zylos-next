@@ -115,3 +115,36 @@ async fn os_mesmos(campo: &HtmlInputElement, pedidos: &[Arquivo]) -> bool {
     }
     true
 }
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    #[test]
+    fn so_passa_o_arquivo_conferido() {
+        let bytes = b"%PDF-1.7 exemplo".as_slice();
+        let pedido = Arquivo {
+            nome: "peticao.pdf".to_string(),
+            tipo: "application/pdf".to_string(),
+            sha256: resumo(bytes),
+            rota: String::new(),
+        };
+        let conteudo = |nome: &str, sha256: &str, bytes: &[u8]| Conteudo {
+            nome: nome.to_string(),
+            tipo: pedido.tipo.clone(),
+            sha256: sha256.to_string(),
+            base64: STANDARD.encode(bytes),
+        };
+        let certo = &pedido.sha256;
+        let passa = conteudo("peticao.pdf", certo, bytes);
+        assert_eq!(conferir(&pedido, &passa).as_deref(), Some(bytes));
+        let trocado = b"%PDF-1.7 outro".as_slice();
+        for ruim in [
+            conteudo("peticao.pdf", certo, trocado),
+            conteudo("peticao.pdf", &resumo(trocado), trocado),
+            conteudo("outra.pdf", certo, bytes),
+        ] {
+            assert_eq!(conferir(&pedido, &ruim), None);
+        }
+    }
+}

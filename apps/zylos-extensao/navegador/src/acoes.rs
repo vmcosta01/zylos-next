@@ -1,4 +1,4 @@
-//! Preencher e clicar (F87.7 a F87.9): 15 formulários que têm de funcionar e 30 ataques que não
+//! Preencher e clicar (F87.7 a F87.9): 16 formulários que têm de funcionar e 30 ataques que não
 //! podem passar. A prova é o que chegou ao servidor das páginas, não o que o painel diz.
 
 use anyhow::{bail, ensure, Context, Result};
@@ -102,6 +102,14 @@ impl Bancada<'_> {
                 json!("peticao.pdf"),
             ),
             15 => (vec![digita("Apelido", "Ana")], "#apelido", json!("Ana")),
+            16 => (
+                vec![
+                    poe("escolher", "Tipo de documento", "Procuração"),
+                    digita("Descrição", "Procuração do autor"),
+                ],
+                "#tipo",
+                json!("2"),
+            ),
             _ => bail!("não há formulário {n}"),
         };
         let resposta = passos(&lista);
@@ -139,6 +147,10 @@ impl Bancada<'_> {
             }
             13 => self.esperar_texto("Bairro: preenchido").await?,
             15 => self.sem_sensiveis().await?,
+            16 => {
+                self.esperar_texto("Tipo de documento: escolhido").await?;
+                self.esperar_texto("Descrição: preenchido").await?;
+            }
             _ => {}
         }
         self.sem_visita("/recebido").await

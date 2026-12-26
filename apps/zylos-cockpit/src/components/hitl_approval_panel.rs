@@ -816,7 +816,7 @@ fn data_no_deslocamento(em: &str, minutos: i64) -> String {
 
 /// A data no fuso do navegador. Antes o cartão mostrava o instante cru
 /// ("2026-12-11T01:54:03.057167300+00:00"), em UTC (aceite com modelo real).
-fn data_local(em: &str) -> String {
+pub(crate) fn data_local(em: &str) -> String {
     // O fuso do instante, não o de agora: com horário de verão os dois podem diferir.
     let minutos = -(js_sys::Date::new(&em.into()).get_timezone_offset() as i64);
     data_no_deslocamento(em, minutos)

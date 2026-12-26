@@ -283,6 +283,15 @@ impl<N: Navegador> Maos for NaAba<N> {
         gloo_timers::future::TimeoutFuture::new(ms).await;
     }
 
+    fn paciencia(&self) -> f64 {
+        match self.conducao {
+            _ if self.parado() => 0.0,
+            Conducao::Peticao { .. } => 60_000.0,
+            // Em página comum o anexo pode não aparecer em lugar nenhum.
+            Conducao::Modelo { .. } => 3_000.0,
+        }
+    }
+
     fn agora(&self) -> f64 {
         js_sys::Date::now()
     }

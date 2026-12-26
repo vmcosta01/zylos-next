@@ -6,17 +6,16 @@ use base64::Engine;
 use serde::Deserialize;
 use wasm_bindgen::JsCast;
 use web_sys::{
-    Document, Element, HtmlElement, HtmlInputElement, HtmlSelectElement, ScrollBehavior,
-    ScrollIntoViewOptions, ScrollLogicalPosition, ShadowRoot, Window,
+    Document, Element, HtmlElement, HtmlInputElement, ScrollBehavior, ScrollIntoViewOptions,
+    ScrollLogicalPosition, ShadowRoot, Window,
 };
 use zylos_extensao_nucleo::acao::{conferir_passo, Controle, Desfecho, Passo};
 
 use crate::anexo::{self, Conteudo};
-use crate::campos::{escolher, marcar, preencher, Barreira};
+use crate::campos::{self, esperar, Barreira, OUTRO_TIPO};
 use crate::{pdf, tela_de};
 
 const MUDOU: &str = "a página mudou; olhe de novo";
-const OUTRO_TIPO: &str = "o controle mudou de tipo";
 
 #[derive(Deserialize)]
 pub(crate) struct Pedido {
@@ -37,7 +36,7 @@ pub(crate) async fn agir(janela: &Window, documento: &Document, pedido: &Pedido)
         Err(motivo) => return Desfecho::NaoFeito { motivo },
     };
     let mut feito = match achar(janela, documento, pedido) {
-        Ok((elemento, controle)) => mexer(janela, &elemento, &controle, pedido).await,
+        Ok((elemento, controle)) => mexer(janela, documento, &elemento, &controle, pedido).await,
         Err(motivo) => Desfecho::NaoFeito { motivo },
     };
     if barreira.pegou() {
@@ -51,29 +50,56 @@ pub(crate) async fn agir(janela: &Window, documento: &Document, pedido: &Pedido)
 
 async fn mexer(
     janela: &Window,
+    documento: &Document,
     elemento: &Element,
     controle: &Controle,
     pedido: &Pedido,
 ) -> Desfecho {
-    let outro_tipo = || Err(OUTRO_TIPO.to_string());
-    let entrada = elemento.dyn_ref::<HtmlInputElement>();
-    desfecho(match &pedido.passo {
-        Passo::Preencher { valor, .. } => preencher(janela, elemento, valor).await,
-        Passo::Escolher { valor, .. } => match elemento.dyn_ref::<HtmlSelectElement>() {
-            Some(lista) => escolher(janela, lista, valor).await,
-            None => outro_tipo(),
-        },
-        Passo::Marcar { marcado, .. } => match entrada {
-            Some(caixa) => marcar(janela, caixa, *marcado).await,
-            None => outro_tipo(),
-        },
-        Passo::Anexar { arquivos, .. } => match entrada {
-            Some(campo) => return anexo::anexar(janela, campo, arquivos, &pedido.conteudos).await,
-            None => outro_tipo(),
-        },
-        Passo::Baixar { .. } => baixar(janela, &controle.destino).await,
-        Passo::Clicar { .. } => outro_tipo(),
-    })
+    let agora = || depois_de_reagir(janela, documento, elemento, &controle.selo);
+    let feito = async {
+        match &pedido.passo {
+            Passo::Preencher { valor, .. } => {
+                let certo = campos::preencher(elemento, valor)?;
+                campos::conferir_texto(&agora().await?, &certo)
+            }
+            Passo::Escolher { valor, .. } => {
+                campos::escolher(elemento, valor)?;
+                campos::conferir_escolha(&agora().await?, valor)
+            }
+            Passo::Marcar { marcado, .. } => {
+                campos::marcar(elemento, *marcado)?;
+                campos::conferir_marca(&agora().await?, *marcado)
+            }
+            Passo::Baixar { .. } => baixar(janela, &controle.destino).await,
+            Passo::Anexar { .. } | Passo::Clicar { .. } => Err(OUTRO_TIPO.to_string()),
+        }
+    };
+    match (&pedido.passo, elemento.dyn_ref::<HtmlInputElement>()) {
+        (Passo::Anexar { arquivos, .. }, Some(campo)) => {
+            anexo::anexar(janela, campo, arquivos, &pedido.conteudos).await
+        }
+        _ => desfecho(feito.await),
+    }
+}
+
+/// O controle depois de a página reagir. Há página que redesenha o campo a cada mudança: vale o
+/// novo, com o mesmo selo.
+async fn depois_de_reagir(
+    janela: &Window,
+    documento: &Document,
+    elemento: &Element,
+    selo: &str,
+) -> Result<Element, String> {
+    esperar(janela).await;
+    if elemento.is_connected() {
+        return Ok(elemento.clone());
+    }
+    let (tela, elementos) = tela_de(janela, documento);
+    let mut pares = elementos.into_iter().zip(tela.controles);
+    pares
+        .find(|(_, controle)| controle.selo == selo)
+        .map(|(novo, _)| novo)
+        .ok_or_else(|| "a página tirou o campo; confira".to_string())
 }
 
 fn desfecho(resultado: Result<String, String>) -> Desfecho {

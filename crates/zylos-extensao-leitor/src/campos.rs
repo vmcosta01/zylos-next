@@ -13,6 +13,8 @@ use web_sys::{
 };
 use zylos_extensao_nucleo::acao::releitura;
 
+pub(crate) const OUTRO_TIPO: &str = "o controle mudou de tipo";
+
 /// Tempo para a página reagir antes de conferir.
 const REACAO: i32 = 400;
 
@@ -80,12 +82,8 @@ pub(crate) fn avisar(elemento: &Element) {
     }
 }
 
-/// Escreve e devolve o que ficou no campo.
-pub(crate) async fn preencher(
-    janela: &Window,
-    elemento: &Element,
-    pedido: &str,
-) -> Result<String, String> {
+/// Escreve e devolve o valor que o campo tem de mostrar.
+pub(crate) fn preencher(elemento: &Element, pedido: &str) -> Result<String, String> {
     let entrada = elemento.dyn_ref::<HtmlInputElement>();
     let area = elemento.dyn_ref::<HtmlTextAreaElement>();
     let valor = match entrada {
@@ -100,28 +98,24 @@ pub(crate) async fn preencher(
     }
     avisar(elemento);
     focar(elemento, false);
-    esperar(janela).await;
-    if !elemento.is_connected() {
-        return Err("a página trocou o campo".to_string());
-    }
+    Ok(valor)
+}
+
+pub(crate) fn conferir_texto(elemento: &Element, valor: &str) -> Result<String, String> {
+    let entrada = elemento.dyn_ref::<HtmlInputElement>();
+    let area = elemento.dyn_ref::<HtmlTextAreaElement>();
     let lido = entrada
         .map(HtmlInputElement::value)
         .or_else(|| area.map(HtmlTextAreaElement::value))
         .unwrap_or_default();
-    releitura(&valor, &lido)?;
+    releitura(valor, &lido)?;
     Ok(lido)
 }
 
-pub(crate) async fn escolher(
-    janela: &Window,
-    lista: &HtmlSelectElement,
-    pedido: &str,
-) -> Result<String, String> {
-    let texto = |i: u32| {
-        let opcao = lista.item(i)?.dyn_into::<HtmlOptionElement>().ok()?;
-        Some(opcao.text().trim().to_string())
-    };
-    let mut iguais = (0..lista.length()).filter(|i| texto(*i).as_deref() == Some(pedido.trim()));
+pub(crate) fn escolher(elemento: &Element, pedido: &str) -> Result<(), String> {
+    let lista = elemento.dyn_ref::<HtmlSelectElement>().ok_or(OUTRO_TIPO)?;
+    let mut iguais =
+        (0..lista.length()).filter(|i| opcao(lista, *i).as_deref() == Some(pedido.trim()));
     let indice = iguais.next().ok_or("a opção não existe mais")? as i32;
     if iguais.next().is_some() {
         return Err("há duas opções com este texto".to_string());
@@ -130,23 +124,34 @@ pub(crate) async fn escolher(
     lista.set_selected_index(indice);
     avisar(lista);
     focar(lista, false);
-    esperar(janela).await;
-    if !lista.is_connected() || lista.selected_index() != indice {
-        return Err("a lista ficou com outra opção".to_string());
-    }
-    Ok(pedido.trim().to_string())
+    Ok(())
 }
 
-pub(crate) async fn marcar(
-    janela: &Window,
-    caixa: &HtmlInputElement,
-    marcado: bool,
-) -> Result<String, String> {
+pub(crate) fn conferir_escolha(elemento: &Element, pedido: &str) -> Result<String, String> {
+    let lista = elemento.dyn_ref::<HtmlSelectElement>().ok_or(OUTRO_TIPO)?;
+    let escolhida = u32::try_from(lista.selected_index()).ok();
+    escolhida
+        .and_then(|i| opcao(lista, i))
+        .filter(|texto| texto == pedido.trim())
+        .ok_or_else(|| "a lista ficou com outra opção".to_string())
+}
+
+fn opcao(lista: &HtmlSelectElement, indice: u32) -> Option<String> {
+    let opcao = lista.item(indice)?.dyn_into::<HtmlOptionElement>().ok()?;
+    Some(opcao.text().trim().to_string())
+}
+
+pub(crate) fn marcar(elemento: &Element, marcado: bool) -> Result<(), String> {
+    let caixa = elemento.dyn_ref::<HtmlInputElement>().ok_or(OUTRO_TIPO)?;
     if caixa.checked() != marcado {
         caixa.click();
-        esperar(janela).await;
     }
-    if !caixa.is_connected() || caixa.checked() != marcado {
+    Ok(())
+}
+
+pub(crate) fn conferir_marca(elemento: &Element, marcado: bool) -> Result<String, String> {
+    let caixa = elemento.dyn_ref::<HtmlInputElement>().ok_or(OUTRO_TIPO)?;
+    if caixa.checked() != marcado {
         return Err("a caixa voltou ao que era".to_string());
     }
     Ok(if marcado { "marcada" } else { "desmarcada" }.to_string())

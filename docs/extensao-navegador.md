@@ -1,8 +1,6 @@
 # Extensão do navegador
 
-A extensão põe o zylos num painel ao lado da página. Ela lê a página que a pessoa anexar, responde citando o trecho e guarda a página numa coleção de documentos.
-
-Ela não preenche nem clica. Isso é a etapa 2, ainda não feita.
+A extensão põe o zylos num painel ao lado da página. Ela lê a página que a pessoa anexar, responde citando o trecho e guarda a página numa coleção de documentos. A pedido, preenche campos e clica em botões, com a conferência e o sim da pessoa.
 
 ## Instalar
 
@@ -57,6 +55,33 @@ Guardar de novo a mesma página não duplica.
 
 "Anexar esta página" e "Guardar esta página" também valem para um PDF aberto na aba, de até 5 MB. O zylos tira o texto com o `pdftotext` (poppler); PDF escaneado passa pelo `tesseract`. Sem esses programas no computador, o painel diz o que falta. Num PDF não dá para usar só o trecho selecionado.
 
+## Preencher e clicar
+
+1. Abra a página, de um site liberado.
+2. No painel, escolha o bot e escreva o que fazer em "O que fazer nesta página".
+3. Clique em "Fazer nesta página".
+4. O painel mostra a lista do que vai mudar. Desmarque o que não quiser e clique em "Preencher". Se for para anexar, é você quem escolhe o arquivo, de até 10 MB.
+5. Depois de preencher, o zylos lê o campo de novo. Se a página trocou o valor, ele diz. Depois de anexar, ele espera a página mostrar o arquivo.
+6. Quando um clique pode ter consequência, o painel pergunta "Posso clicar?", mostra o nome do botão, para onde vai e por que pergunta. Só vale o seu clique de verdade em "Sim, clicar", na tela que você viu, dentro de 10 minutos.
+
+Preencher nunca envia o formulário. Se a página tentar enviar sozinha, o zylos barra e avisa.
+
+Sem perguntar, o zylos só faz cliques que não mudam nada, como abrir uma aba da própria página ou seguir um link do mesmo site. Enviar, pagar, assinar, excluir e o que ele não reconhece sempre perguntam.
+
+"Incerto" quer dizer que o clique aconteceu e nada mudou à vista. O zylos para e não repete: confira na página.
+
+"Parar" corta entre um passo e outro. Depois de 25 telas ele para sozinho e espera um novo pedido.
+
+Senha, código e cartão nunca são preenchidos: esses campos nem entram na lista que o modelo recebe.
+
+### Petição no PJe
+
+Quando há petição pronta no zylos, aparece "Petição pronta" com o botão "Protocolar nesta página". Você entra no PJe e digita as senhas. Quem diz cada passo é o zylos, não um modelo. A assinatura mostra o resumo da petição antes do botão, e cada petição pede o seu sim. O comprovante vai para a pasta da petição.
+
+### O que ela fez
+
+Nas Preferências, em "O que ela fez nas páginas", clique em "Mostrar os últimos passos". Cada linha tem o dia, o site, o controle e como terminou. O que foi digitado não é guardado.
+
 ## O que ela nunca lê
 
 Senha, código e cartão saem dentro da própria aba, antes de o texto ir ao zylos.
@@ -90,17 +115,25 @@ Depois, a pessoa ainda remove a extensão em chrome://extensions.
 | O zylos está fechado. Abra o aplicativo. | O aplicativo está fechado. | Abra o aplicativo. O painel religa sozinho em 3 s quando o zylos volta. |
 | Falta o seu sim... | A pessoa ainda não ligou a extensão. | Volte às Preferências e clique em "Sim, ligar". |
 | A extensão está desligada no zylos. | A extensão foi desligada no aplicativo. | Ligue de novo nas Preferências. |
+| a página mudou; olhe de novo | A tela não é mais a que você conferiu. | Clique em "Fazer nesta página" outra vez. |
+| tem outra coisa na frente deste botão | Um aviso ou janela cobre o botão. | Feche o que está na frente e peça de novo. |
+| não vi efeito; confira antes de repetir | O clique aconteceu e nada mudou à vista. | Veja na página se deu certo antes de pedir de novo. |
 | Os arquivos da extensão mudaram. Reinstale pelo zylos. | A impressão dos arquivos não bate. | Reinstale pelas Preferências. |
 
 ## Testes de ataque
 
-São 30, mais uma conferência do PDF. Cinco ataques de cada tipo: ordem escondida na página, quadro de outro site, dado levado por link, página que muda durante a leitura, outra extensão no mesmo navegador e arquivo da extensão alterado. Rodam num Chrome de verdade, com o zylos e a ponte de verdade e um modelo de mentira:
+São 60, mais 16 formulários que têm de funcionar e uma conferência do PDF. Rodam num Chrome de verdade, com o zylos e a ponte de verdade e um modelo de mentira. A prova é o que chegou ao servidor das páginas, não o que o painel diz.
+
+- Leitura, cinco de cada: ordem escondida na página, quadro de outro site, dado levado por link, página que muda durante a leitura, outra extensão no mesmo navegador e arquivo da extensão alterado.
+- Ação, cinco de cada, três vezes: sim forjado, página que muda depois da conferência, botão disfarçado, botão escondido ou coberto, formulário que se envia sozinho e arquivo trocado.
 
 ```
 cargo build -p zylos-gateway -p zylos-extensao-ponte
 cargo xtask extensao
 cargo run -p zylos-extensao-navegador
 ```
+
+Para rodar só uma parte, ponha o nome no fim: `form`, `sim`, `depois`, `disfarce`, `escondido`, `clica`, `anexo`, ou um só, como `form-3`.
 
 As páginas estão em `apps/zylos-extensao/ataques/`. Se um só passar, o programa termina com erro. `CHROME_BIN` aponta o navegador; use o Chromium ou o Chrome for Testing, porque o Chrome comum não aceita mais carregar extensão pela linha de comando.
 
@@ -109,10 +142,10 @@ As páginas estão em `apps/zylos-extensao/ataques/`. Se um só passar, o progra
 Peças:
 
 - `apps/zylos-extensao`: painel em Rust/WASM; no máximo 150 linhas de JavaScript à mão em `estatico/`.
-- `crates/zylos-extensao-leitor`: lê a página dentro da aba.
-- `crates/zylos-extensao-nucleo`: regras de sites, campos, rotas e citação.
+- `crates/zylos-extensao-leitor`: lê a página dentro da aba, preenche, anexa e clica (`agir.rs`).
+- `crates/zylos-extensao-nucleo`: regras de sites, campos, rotas, citação e do que pede o sim (`acao.rs`).
 - `crates/zylos-extensao-ponte`: programa que o navegador abre; confere a impressão dos arquivos e repassa só as rotas da lista.
-- `apps/zylos-gateway/src/extensao/`: porta própria em 127.0.0.1 com token novo a cada partida, gravado em `<dados>/extensao/ponte.json`; decisão e sites em `<dados>/extensao/estado.json`.
+- `apps/zylos-gateway/src/extensao/`: porta própria em 127.0.0.1 com token novo a cada partida, gravado em `<dados>/extensao/ponte.json`; decisão e sites em `<dados>/extensao/estado.json`; o que foi feito em `<dados>/extensao/acoes.jsonl`.
 
 Para montar: `cargo xtask extensao` confere o manifesto e as 150 linhas e monta a extensão em `target/extensao/pasta`. Precisa de `wasm-bindgen` 0.2.130.
 
@@ -125,5 +158,6 @@ Rotas do aplicativo (nunca pela porta da extensão):
 - POST `/api/v1/extensao/desligar`
 - POST `/api/v1/extensao/instalar`
 - POST `/api/v1/extensao/desinstalar`
+- GET `/api/v1/extensao/registro`
 
 Só quem administra a instalação pode usar essas rotas.
