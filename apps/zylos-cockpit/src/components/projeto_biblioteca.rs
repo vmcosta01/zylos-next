@@ -64,7 +64,7 @@ pub fn aviso_de_recusados(n: u64) -> Option<String> {
             )
             .to_string(),
         ),
-        n => Some(crate::tf!(
+        _ => Some(crate::tf!(
             "{} arquivos da pasta não aparecem por causa do nome. Renomeie sem sinais como : * ? e sem ponto ou espaço no fim.",
             "{} files in the folder are not shown because of their names. Rename them without signs like : * ? and without a dot or space at the end.",
             n

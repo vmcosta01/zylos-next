@@ -1188,9 +1188,8 @@ fn disposicao(nome: &str) -> String {
         .collect();
     let mut estendida = String::new();
     for b in nome.bytes() {
-        let c = b as char;
-        if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '~') {
-            estendida.push(c);
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            estendida.push(b as char);
         } else {
             estendida.push_str(&format!("%{b:02X}"));
         }
