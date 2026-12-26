@@ -66,6 +66,8 @@ pub fn App() -> impl IntoView {
     stream_ctx.connect(); // abre o SSE em /api/v1/events
     #[cfg(target_arch = "wasm32")]
     zylos_cockpit::presenca::ligar(); // F56.10: segura o Telegram enquanto há gente aqui
+    #[cfg(target_arch = "wasm32")]
+    zylos_cockpit::anotar::ligar(); // F89.12: manda o que foi anotado sem conexão
     let _spaces_ctx = crate::spaces::provide_spaces();
     let chat_ctx = provide_chat();
     let _assistente = crate::components::assistente_inicial::provide_assistente();
@@ -521,6 +523,7 @@ fn TabContent(tab: Tab) -> impl IntoView {
         }
         .into_any(),
         Tab::Tokens => view! { <ExtraHost tab=Tab::Tokens /> }.into_any(),
+        Tab::Caderno => view! { <ExtraHost tab=Tab::Caderno /> }.into_any(),
         Tab::Documentos => view! { <ExtraHost tab=Tab::Documentos /> }.into_any(),
         Tab::Chat => view! {
         <div class="tab-panel tab-panel-chat h-full">

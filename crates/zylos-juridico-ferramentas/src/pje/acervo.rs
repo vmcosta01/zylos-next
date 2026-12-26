@@ -36,6 +36,10 @@ pub struct Entrada {
 }
 
 impl Entrada {
+    fn tem(&self, id: &str) -> bool {
+        self.id == id || self.iguais.iter().any(|i| i == id)
+    }
+
     /// PDF que o pdftotext não leu.
     pub fn sem_paginas(&self) -> bool {
         self.paginado && self.paginas == 0
@@ -52,9 +56,7 @@ struct Indice {
 
 impl Indice {
     fn tem(&self, id: &str) -> bool {
-        self.entradas
-            .iter()
-            .any(|e| e.id == id || e.iguais.iter().any(|i| i == id))
+        self.entradas.iter().any(|e| e.tem(id))
     }
 }
 
@@ -86,6 +88,13 @@ pub struct Guardado {
     pub entradas: Vec<Entrada>,
     /// Quando o processo foi lido: a data de modificação de `processo.json`.
     pub lido_em: chrono::DateTime<chrono::Utc>,
+}
+
+impl Guardado {
+    /// A peça guardada com esse id, ou a que tem o mesmo conteúdo.
+    pub fn entrada(&self, id: &str) -> Option<&Entrada> {
+        self.entradas.iter().find(|e| e.tem(id))
+    }
 }
 
 fn pasta_do_grau(estado: &Estado, numero20: &str, grau: u8) -> PathBuf {
@@ -299,6 +308,18 @@ pub fn guardado(estado: &Estado, numero20: &str) -> Result<Vec<Guardado>> {
         }
     }
     Ok(v)
+}
+
+/// O texto de cada página da peça, e onde está o arquivo original.
+pub fn abrir(
+    estado: &Estado,
+    numero20: &str,
+    grau: u8,
+    e: &Entrada,
+) -> Result<(Vec<String>, PathBuf)> {
+    let pasta = pasta_do_grau(estado, numero20, grau);
+    let paginas = ler_json(&pasta.join(format!("{}.paginas.json", e.id)))?.unwrap_or_default();
+    Ok((paginas, pasta.join(&e.arquivo)))
 }
 
 pub fn achar(estado: &Estado, numero20: &str, g: &Guardado, trecho: &str) -> Result<Vec<Achado>> {

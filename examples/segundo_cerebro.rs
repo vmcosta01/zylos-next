@@ -4,12 +4,16 @@
 //! Com `ZYLOS_BOT=<bot>` quem responde é o modelo real. `ZYLOS_CEREBRO_RESPOSTAS=<arquivo>`
 //! guarda cada resposta assim que ela chega: rodar de novo só faz as perguntas que faltam.
 //!
+//! `ZYLOS_CEREBRO_BUSCA=unica` troca as duas buscas de antes pela única, com a conferência das
+//! origens (F89.5). Use outro arquivo de respostas: as duas medições não se misturam.
+//!
 //! Sem número no nome de propósito: o noturno roda todos os numerados com modelo real, e as
 //! 120 perguntas não cabem no tempo dele.
 
 use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use async_trait::async_trait;
 use serde_json::{json, Value};
@@ -22,6 +26,7 @@ use zylos_ferramentas::Registro;
 use zylos_regua_cerebro::base::Base;
 use zylos_regua_cerebro::hoje::{Memoria, NoIndice, BOT};
 use zylos_regua_cerebro::nota::{medir_resposta, Respondedor, Resposta};
+use zylos_regua_cerebro::unica::{Ferramental, Unica};
 
 const SISTEMA: &str = "Você ajuda um escritório de advocacia. Procure a resposta em \
 documentos.buscar e em memoria.buscar antes de responder, e use só o que elas trouxerem. \
@@ -29,6 +34,12 @@ Se duas fontes discordarem, mostre os dois valores e a origem de cada um. Se um 
 com o tempo, dê só o que vale hoje. Copie nomes, números e datas como estão na fonte. \
 Termine com uma linha só para as fontes: `Origens: a, b`, com o nome do documento ou o id da \
 lembrança. Se a resposta não estiver nas fontes, escreva só `Não achei`.";
+
+/// Com a busca única, a descrição da ferramenta já ensina a citar.
+const SISTEMA_UNICA: &str = "Você ajuda um escritório de advocacia. Procure a resposta em \
+cerebro.buscar antes de responder, e use só o que ela trouxer. Copie nomes, números e datas \
+como estão na fonte. Se um valor mudou com o tempo, dê só o que vale hoje. Se a resposta não \
+estiver nos trechos, escreva só `Não achei`.";
 
 /// As respostas já dadas, pelo texto da pergunta.
 struct Respostas(HashMap<String, Resposta>);
@@ -47,9 +58,10 @@ async fn main() -> Result<(), String> {
     let perguntas = base.perguntas_prontas()?;
     let embeddings = zylos_rag::do_ambiente(&|n| std::env::var(n).ok());
     println!("busca por significado: {}\n", embeddings.nome());
+    let so_a_unica = std::env::var("ZYLOS_CEREBRO_BUSCA").is_ok_and(|v| v == "unica");
     let documentos = NoIndice::documentos(embeddings.clone(), &fontes).await?;
-    let memoria = Memoria::nova(embeddings, &fontes).await?;
-    let agente = montar(&documentos, &memoria)?;
+    let memoria = Memoria::nova(embeddings.clone(), &fontes).await?;
+    let unica = Arc::new(Unica::nova(embeddings, &fontes).await?);
 
     let arquivo = std::env::var_os("ZYLOS_CEREBRO_RESPOSTAS").map(PathBuf::from);
     let mut guardadas = match &arquivo {
@@ -61,12 +73,17 @@ async fn main() -> Result<(), String> {
         if guardadas.contains_key(&p.pergunta) || (arquivo.is_some() && !modelo_real()) {
             continue;
         }
-        match responder(&agente, &p.pergunta).await {
-            Ok(texto) => {
+        let (agente, sistema) = if so_a_unica {
+            (montar_unica(&unica, &p.cliente)?, SISTEMA_UNICA)
+        } else {
+            (montar(&documentos, &memoria)?, SISTEMA)
+        };
+        match responder(&agente, sistema, &p.pergunta).await {
+            Ok((texto, buscas)) => {
                 let texto = memoria.com_fontes(&texto);
                 println!("{}/{} {}\n{texto}\n", i + 1, perguntas.len(), p.id);
                 if let Some(a) = &arquivo {
-                    guardar(a, &p.pergunta, &texto)?;
+                    guardar(a, &p.pergunta, &texto, &buscas)?;
                 }
                 guardadas.insert(p.pergunta.clone(), texto);
             }
@@ -78,7 +95,7 @@ async fn main() -> Result<(), String> {
         .filter(|p| !guardadas.contains_key(&p.pergunta))
         .count();
 
-    if !modelo_real() && arquivo.is_none() {
+    if !modelo_real() && arquivo.is_none() && !so_a_unica {
         assert!(guardadas.values().all(|r| r.contains("boleto")));
     }
 
@@ -133,13 +150,39 @@ fn montar(documentos: &NoIndice, memoria: &Memoria) -> Result<Agente, String> {
     Ok(agente(roteiro, registro))
 }
 
-async fn responder(agente: &Agente, pergunta: &str) -> Result<String, String> {
+/// O agente só com `cerebro.buscar`. O roteiro busca e copia o primeiro trecho com a marca.
+fn montar_unica(unica: &Arc<Unica>, cliente: &str) -> Result<Agente, String> {
+    let mut registro = Registro::novo();
+    registro
+        .registrar(Ferramental::novo(unica.clone(), cliente))
+        .map_err(|e| e.to_string())?;
+    let roteiro = CerebroRoteiro::novo(|msgs| {
+        if resultados(msgs) == 0 {
+            return Volta::Ferramenta {
+                nome: "cerebro.buscar".into(),
+                argumentos: json!({"pergunta": "dia em que vence o boleto da cota", "limite": 1}),
+            };
+        }
+        let achado = ultimo_resultado(msgs).unwrap_or_default();
+        let marca = achado.split_whitespace().next().unwrap_or_default();
+        let trecho = achado.split_once('\n').map_or("Não achei", |(_, t)| t);
+        Volta::Texto(format!("{trecho} {marca}"))
+    });
+    Ok(agente(roteiro, registro))
+}
+
+/// A resposta e o que cada busca devolveu ao modelo.
+async fn responder(
+    agente: &Agente,
+    sistema: &str,
+    pergunta: &str,
+) -> Result<(String, Vec<String>), String> {
     let e = agente
         .executar(
             PedidoExecucao {
                 espaco_modo: Default::default(),
                 bot: BOT.into(),
-                sistema: SISTEMA.into(),
+                sistema: sistema.into(),
                 tarefa: pergunta.into(),
                 historico: vec![],
                 limites: limites(),
@@ -149,16 +192,29 @@ async fn responder(agente: &Agente, pergunta: &str) -> Result<String, String> {
             CancellationToken::new(),
         )
         .await;
+    let buscas = e
+        .mensagens
+        .iter()
+        .filter_map(|m| ultimo_resultado(std::slice::from_ref(m)))
+        .collect();
     match e.resposta {
-        Some(r) if e.estado == EstadoExecucao::Concluida => Ok(r),
+        Some(r) if e.estado == EstadoExecucao::Concluida => Ok((r, buscas)),
         _ => Err(format!("{:?}: {}", e.estado, e.erro.unwrap_or_default())),
     }
 }
 
-/// Separa o texto da linha `Origens:`.
+/// Separa o texto da linha `Origens:` ou da lista que a conferência das origens escreve.
 fn entender(texto: &str) -> Resposta {
+    let (texto, lista) = texto
+        .split_once(zylos_agente::origens::TITULO)
+        .unwrap_or((texto, ""));
     let mut corpo = Vec::new();
-    let mut origens = Vec::new();
+    // `- [1] fonte · tipo · data: “trecho”`: na base da prova o título é o id da fonte.
+    let mut origens: Vec<String> = lista
+        .lines()
+        .filter_map(|l| l.strip_prefix("- [")?.split_once("] ")?.1.split_once(" · "))
+        .map(|(fonte, _)| fonte.to_string())
+        .collect();
     for linha in texto.lines() {
         let limpa = linha.replace(['*', '`'], "");
         match limpa.trim().strip_prefix("Origens:") {
@@ -183,7 +239,7 @@ fn entender(texto: &str) -> Resposta {
     }
 }
 
-/// Uma linha `{"pergunta", "resposta"}` por pergunta. Arquivo que ainda não existe é vazio.
+/// Uma linha `{"pergunta", "resposta", "buscas"}` por pergunta; as buscas são só para conferir. Arquivo que ainda não existe é vazio.
 fn ler(arquivo: &Path) -> Result<HashMap<String, String>, String> {
     let texto = match std::fs::read_to_string(arquivo) {
         Ok(t) => t,
@@ -202,11 +258,17 @@ fn ler(arquivo: &Path) -> Result<HashMap<String, String>, String> {
         .collect()
 }
 
-fn guardar(arquivo: &Path, pergunta: &str, resposta: &str) -> Result<(), String> {
+fn guardar(
+    arquivo: &Path,
+    pergunta: &str,
+    resposta: &str,
+    buscas: &[String],
+) -> Result<(), String> {
+    let linha = json!({"pergunta": pergunta, "resposta": resposta, "buscas": buscas});
     std::fs::OpenOptions::new()
         .create(true)
         .append(true)
         .open(arquivo)
-        .and_then(|mut f| writeln!(f, "{}", json!({"pergunta": pergunta, "resposta": resposta})))
+        .and_then(|mut f| writeln!(f, "{linha}"))
         .map_err(|e| format!("{}: {e}", arquivo.display()))
 }

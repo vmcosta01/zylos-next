@@ -306,7 +306,8 @@ O recibo de saída é gravado antes de cada envio. Se a máquina cair entre o re
 | 58.6 | Anéis de confiança entre crates checados no CI | `xtask/src/aneis.rs` |
 | 58.7 | Manifesto SHA-256 dos arquivos críticos | `xtask/src/manifesto.rs` |
 | 63.9 | Dado pessoal mascarado na ida e devolvido na volta | `crates/zylos-egress/src/mascara.rs` |
-| 63.10 | Número de processo só vai para modelo local | `crates/zylos-egress/src/processo.rs` |
+| 63.10 | Número de processo sem marca só vai para modelo local | `crates/zylos-egress/src/processo.rs` |
+| 89.6 | Número de processo vira marca antes do modelo de fora e volta na resposta | `crates/zylos-egress/src/anonimizar.rs` |
 | 65.8 | Relatório publicado sem segredo, nem por hash | `crates/zylos-egress/src/publicar.rs` |
 
 Itens 🟡 têm código pronto, mas ainda sem prova em uso real: 34.6, 32.9, F39.2, 54.1, 54.4.

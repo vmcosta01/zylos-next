@@ -1,9 +1,12 @@
 //! Anonimizar na origem o processo que corre em segredo (F66.11).
 //!
+//! O número de processo vira marca sempre (89.6): fora de segredo ele é público, mas diz ao
+//! provedor quem é o cliente. O resto desta camada só liga em segredo de justiça.
+//!
 //! A máscara da 35.7 ([`crate::mascara`]) já esconde segredos, CPF, CNPJ e cartão. Num processo
 //! em segredo de justiça isso não basta: o número do processo, os nomes das partes e o nome e a
-//! OAB do advogado também identificam as pessoas. Esta camada, ligada só quando o texto diz que
-//! o processo corre em segredo ([`crate::sigilo::em_segredo`]), troca esses valores por marcas
+//! OAB do advogado também identificam as pessoas. Quando o texto diz que
+//! o processo corre em segredo ([`crate::sigilo::em_segredo`]), eles também viram marcas
 //! (`[[PROCESSO_1]]`, `[[OAB_1]]`, `[[PARTE_1]]`) antes do provedor e desfaz na volta, só aqui.
 //!
 //! - Os nomes vêm da qualificação no próprio texto ("Autor: Fulano de Tal", "Advogado: ...") e
@@ -14,12 +17,12 @@
 //! - O registro ([`Anonimizador::registro`]) diz quantos valores de cada tipo saíram mascarados,
 //!   nunca os valores.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::OnceLock;
 
 use regex::Regex;
 
-use crate::sigilo;
+use crate::{processo, sigilo};
 
 fn re_oab() -> Option<&'static Regex> {
     static R: OnceLock<Option<Regex>> = OnceLock::new();
@@ -36,9 +39,10 @@ fn re_marca() -> Option<&'static Regex> {
     static R: OnceLock<Option<Regex>> = OnceLock::new();
     R.get_or_init(|| {
         Regex::new(concat!(
+            // Fora de `[[ ]]`, só em maiúsculas: `processo_1` e `lista[parte_1]` são código.
             r"(?i)\[\[\s*(?P<t1>PROCESSO|OAB|PARTE)_(?P<n1>\d+)\s*\]\]",
-            r"|\[\s*(?P<t2>PROCESSO|OAB|PARTE)_(?P<n2>\d+)\s*\]",
-            r"|\b(?P<t3>PROCESSO|OAB|PARTE)_(?P<n3>\d+)\b"
+            r"|\[\s*(?P<t2>(?-i:PROCESSO|OAB|PARTE))_(?P<n2>\d+)\s*\]",
+            r"|\b(?P<t3>(?-i:PROCESSO|OAB|PARTE))_(?P<n3>\d+)\b"
         ))
         .ok()
     })
@@ -73,6 +77,14 @@ pub fn nomes_das_partes(texto: &str) -> Vec<String> {
     v
 }
 
+/// A marca escrita do nosso jeito: `[ parte_01 ]` vira `[[PARTE_1]]`.
+fn canonica(c: &regex::Captures<'_>) -> Option<String> {
+    let tipo = c.name("t1").or(c.name("t2")).or(c.name("t3"))?;
+    let n = c.name("n1").or(c.name("n2")).or(c.name("n3"))?;
+    let n: u64 = n.as_str().parse().ok()?;
+    Some(format!("[[{}_{n}]]", tipo.as_str().to_uppercase()))
+}
+
 /// A camada de anonimização de uma execução.
 #[derive(Debug, Default)]
 pub struct Anonimizador {
@@ -81,6 +93,8 @@ pub struct Anonimizador {
     de_valor: HashMap<String, String>,
     de_marca: HashMap<String, String>,
     contadores: BTreeMap<&'static str, u32>,
+    /// Marcas que já estavam no texto da pessoa ("PROCESSO_1.pdf"): não são nossas.
+    alheias: HashSet<String>,
 }
 
 impl Anonimizador {
@@ -102,6 +116,13 @@ impl Anonimizador {
     /// Liga quando o texto diz que o processo corre em segredo (e fica ligado até o fim da
     /// execução), e aprende os nomes qualificados nele. Devolve se está ligado.
     pub fn observar(&mut self, texto: &str) -> bool {
+        if let Some(re) = re_marca() {
+            for c in re.captures_iter(texto) {
+                if let Some(marca) = canonica(&c).filter(|m| !self.de_marca.contains_key(m)) {
+                    self.alheias.insert(marca);
+                }
+            }
+        }
         if !self.ativo && sigilo::em_segredo(texto) {
             self.ativo = true;
         }
@@ -134,8 +155,13 @@ impl Anonimizador {
             return m.clone();
         }
         let n = self.contadores.entry(tipo).or_insert(0);
-        *n += 1;
-        let marca = format!("[[{tipo}_{n}]]");
+        let marca = loop {
+            *n += 1;
+            let marca = format!("[[{tipo}_{n}]]");
+            if !self.alheias.contains(&marca) {
+                break marca;
+            }
+        };
         self.de_valor.insert(chave, marca.clone());
         self.de_marca.insert(marca.clone(), valor.to_string());
         marca
@@ -145,8 +171,12 @@ impl Anonimizador {
     fn trechos(&self, texto: &str) -> Vec<(&'static str, usize, usize)> {
         let mut t: Vec<(&'static str, usize, usize)> = sigilo::numeros_cnj(texto)
             .into_iter()
+            .chain(processo::processos_cnj(texto))
             .map(|(i, f)| ("PROCESSO", i, f))
             .collect();
+        if !self.ativo {
+            return t;
+        }
         if let Some(re) = re_oab() {
             t.extend(re.find_iter(texto).map(|m| ("OAB", m.start(), m.end())));
         }
@@ -161,11 +191,8 @@ impl Anonimizador {
         t
     }
 
-    /// Troca número de processo, OAB e nomes das partes por marcas (só se ligado).
+    /// Troca o número de processo por uma marca e, se ligado, também OAB e nomes das partes.
     pub fn mascarar(&mut self, texto: &str) -> String {
-        if !self.ativo {
-            return texto.to_string();
-        }
         let mut t = self.trechos(texto);
         if t.is_empty() {
             return texto.to_string();
@@ -194,7 +221,7 @@ impl Anonimizador {
             Value::Array(a) => Value::Array(a.iter().map(|x| self.mascarar_json(x)).collect()),
             Value::Object(o) => Value::Object(
                 o.iter()
-                    .map(|(k, x)| (k.clone(), self.mascarar_json(x)))
+                    .map(|(k, x)| (self.mascarar(k), self.mascarar_json(x)))
                     .collect(),
             ),
             outro => outro.clone(),
@@ -213,27 +240,10 @@ impl Anonimizador {
             }
             return s;
         };
-        re.replace_all(texto, |caps: &regex::Captures| {
-            let tipo = caps
-                .name("t1")
-                .or_else(|| caps.name("t2"))
-                .or_else(|| caps.name("t3"));
-            let Some(tipo) = tipo else {
-                return caps[0].to_string();
-            };
-            let bruto = caps
-                .name("n1")
-                .or_else(|| caps.name("n2"))
-                .or_else(|| caps.name("n3"))
-                .map(|m| m.as_str())
-                .unwrap_or("");
-            let canonica = match bruto.parse::<u64>() {
-                Ok(n) => format!("[[{}_{}]]", tipo.as_str().to_uppercase(), n),
-                Err(_) => return caps[0].to_string(),
-            };
-            match self.de_marca.get(&canonica) {
+        re.replace_all(texto, |c: &regex::Captures| {
+            match canonica(c).and_then(|marca| self.de_marca.get(&marca)) {
                 Some(valor) => valor.clone(),
-                None => caps[0].to_string(),
+                None => c[0].to_string(),
             }
         })
         .into_owned()
@@ -247,7 +257,7 @@ impl Anonimizador {
             Value::Array(a) => Value::Array(a.iter().map(|x| self.desmascarar_json(x)).collect()),
             Value::Object(o) => Value::Object(
                 o.iter()
-                    .map(|(k, x)| (k.clone(), self.desmascarar_json(x)))
+                    .map(|(k, x)| (self.desmascarar(k), self.desmascarar_json(x)))
                     .collect(),
             ),
             outro => outro.clone(),
@@ -312,9 +322,10 @@ mod tests {
     fn so_liga_em_processo_que_corre_em_segredo() {
         let mut a = Anonimizador::default();
         assert!(!a.observar("Processo 0000000-00.2026.8.99.0000, contrato de compra."));
+        // Sem segredo, só o número vira marca; as partes seguem.
         assert_eq!(
-            a.mascarar("Processo 0000000-00.2026.8.99.0000"),
-            "Processo 0000000-00.2026.8.99.0000"
+            a.mascarar("Processo 0000000-00.2026.8.99.0000. Autora: Maria Exemplo da Silva"),
+            "Processo [[PROCESSO_1]]. Autora: Maria Exemplo da Silva"
         );
         assert!(a.observar(AUTOS));
         // Fica ligado até o fim da execução.
@@ -358,6 +369,34 @@ mod tests {
             sigilo::numeros_cnj("0000000-00.2026.8.99.0000 1111111-11.2026.8.99.1111").len(),
             2
         );
+    }
+
+    #[test]
+    fn marca_que_ja_era_do_texto_nao_e_trocada() {
+        let mut a = Anonimizador::default();
+        a.observar("abra PROCESSO_1.pdf do 0000000-00.2026.8.99.0000");
+        let s = a.mascarar("abra PROCESSO_1.pdf do 0000000-00.2026.8.99.0000");
+        assert_eq!(s, "abra PROCESSO_1.pdf do [[PROCESSO_2]]");
+        assert_eq!(
+            a.desmascarar("PROCESSO_1.pdf, x[processo_2] = [[PROCESSO_2]]"),
+            "PROCESSO_1.pdf, x[processo_2] = 0000000-00.2026.8.99.0000"
+        );
+        // A marca que nós demos continua valendo se voltar no texto.
+        a.observar("[[PROCESSO_2]]");
+        assert!(a.desmascarar("[[PROCESSO_2]]").starts_with("0000000"));
+    }
+
+    #[test]
+    fn numero_quebrado_na_linha_e_chave_de_json() {
+        let mut a = Anonimizador::default();
+        let t = "autos 0000000-00.\n2026.8.99.0000 fim";
+        let s = a.mascarar(t);
+        assert_eq!(s, "autos [[PROCESSO_1]] fim");
+        assert_eq!(a.desmascarar(&s), t);
+        let v = serde_json::json!({ "1111111-11.2026.8.99.1111": "ativo" });
+        let s = a.mascarar_json(&v);
+        assert_eq!(s, serde_json::json!({ "[[PROCESSO_2]]": "ativo" }));
+        assert_eq!(a.desmascarar_json(&s), v);
     }
 
     #[test]

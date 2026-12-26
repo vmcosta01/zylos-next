@@ -9,6 +9,7 @@ pub mod consulta_djen;
 pub mod contas;
 pub mod dia;
 pub mod djen;
+pub mod ficha;
 pub mod jurisprudencia;
 pub mod pdf;
 pub mod pje;

@@ -22,7 +22,7 @@ use zylos_pensar::bots::SecaoAprovacao;
 use zylos_pensar::conversa::{ChamadaFerramenta, Parte};
 
 use crate::governanca::{self, Governanca};
-use crate::{precisa_aprovacao, Execucao};
+use crate::{barreira_memoria, precisa_aprovacao, Execucao};
 use zylos_ferramentas::DELEGAR;
 
 /// Uma chamada feita de dentro do programa, guardada para virar passo filho.
@@ -203,6 +203,8 @@ pub(crate) struct PonteAgente {
     pub ctx: Contexto,
     pub execucao_id: String,
     pub bot: String,
+    /// A conversa da execução: a barreira de memória (F35.6) vale também no programa.
+    pub conversa_id: Option<String>,
     pub aprovacao: SecaoAprovacao,
     /// Id da chamada `programa.executar`; os filhos ganham `<pai>.<n>`.
     pub pai: String,
@@ -405,10 +407,10 @@ impl Atendente for PonteAgente {
             });
             return Err(m);
         }
-        let r = self
-            .registro
-            .chamar(nome, chamada.argumentos.clone(), &self.ctx)
-            .await;
+        let escopo = self.conversa_id.as_deref();
+        let argumentos = barreira_memoria::antes(nome, &chamada.argumentos, escopo);
+        let r = self.registro.chamar(nome, argumentos, &self.ctx).await;
+        let r = barreira_memoria::depois(nome, r, escopo);
         let duracao_s = t.elapsed().as_secs_f64();
         match r {
             Ok(s) => {

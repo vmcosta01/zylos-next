@@ -508,6 +508,82 @@ async fn jornadas(
         erros.push(format!("personalidades: {e}"));
     }
 
+    // Caderno (F89.3): escrever uma nota ligada a outra só pelo teclado; o texto chega ao
+    // gateway e a ligação aparece nos dois lados.
+    let caderno = async {
+        let http = reqwest::Client::new();
+        let base = format!("{gateway}/api/v1/cerebro/paginas");
+        http.post(&base)
+            .json(&json!({"titulo": "Reforma do teste"}))
+            .send()
+            .await?
+            .error_for_status()?;
+        abrir_aba(s, "tab-caderno").await?;
+        let botao = "[data-teste='caderno-nova']";
+        s.esperar(botao, Duration::from_secs(10))
+            .await?
+            .clicar()
+            .await?;
+        let texto = "[data-teste='caderno-texto']";
+        s.esperar(texto, Duration::from_secs(10))
+            .await?
+            .escrever("ver [[refor")
+            .await?;
+        s.esperar("[data-teste='caderno-sugestoes']", Duration::from_secs(5))
+            .await?;
+        s.tecla("\u{E007}").await?;
+        s.tecla("!").await?;
+        esperar_texto(s, "Cita: Reforma do teste", Duration::from_secs(10)).await?;
+        let v: Value = http
+            .get(format!("{base}?q=reforma"))
+            .send()
+            .await?
+            .json()
+            .await?;
+        if !v.to_string().contains("ver [[Reforma do teste]]!") {
+            bail!("a nota não chegou ao gateway: {v}");
+        }
+        // F89.8: o mapa mostra as duas ligadas, a busca acha a nota, e as vistas abrem.
+        s.esperar("[data-teste='vista-mapa']", Duration::from_secs(5))
+            .await?
+            .clicar()
+            .await?;
+        s.esperar(
+            "[data-teste='cerebro-mapa'] circle",
+            Duration::from_secs(10),
+        )
+        .await?;
+        s.esperar("[data-teste='vista-busca']", Duration::from_secs(5))
+            .await?
+            .clicar()
+            .await?;
+        s.esperar("[data-teste='cerebro-pergunta']", Duration::from_secs(5))
+            .await?
+            .escrever("reforma do teste\u{E007}")
+            .await?;
+        s.esperar(
+            "[data-teste='cerebro-achados'] details",
+            Duration::from_secs(20),
+        )
+        .await?;
+        s.esperar("[data-teste='vista-mudancas']", Duration::from_secs(5))
+            .await?
+            .clicar()
+            .await?;
+        s.esperar("[data-teste='cerebro-escrita']", Duration::from_secs(5))
+            .await?;
+        s.esperar("[data-teste='vista-notas']", Duration::from_secs(5))
+            .await?
+            .clicar()
+            .await?;
+        s.esperar("[data-teste='caderno-item']", Duration::from_secs(5))
+            .await?;
+        anyhow::Ok(())
+    };
+    if let Err(e) = caderno.await {
+        erros.push(format!("caderno: {e}"));
+    }
+
     // Página publicada (42.14): abrir o projeto mostra a lista, com o link.
     let publicada = async {
         let r = reqwest::Client::new()
@@ -861,6 +937,12 @@ async fn jornadas(
         esperar_texto(s, "Language", Duration::from_secs(10)).await?;
         abrir_aba(s, "tab-goals").await?;
         esperar_texto(s, "Create goal", Duration::from_secs(10)).await?;
+        abrir_aba(s, "tab-caderno").await?;
+        s.esperar("[data-teste='vista-mudancas']", Duration::from_secs(10))
+            .await?
+            .clicar()
+            .await?;
+        esperar_texto(s, "What changed this week", Duration::from_secs(10)).await?;
         trocar("pt-BR").await?;
         abrir_aba(s, "tab-goals").await?;
         esperar_texto(s, "Criar meta", Duration::from_secs(10)).await?;

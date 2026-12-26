@@ -1,0 +1,481 @@
+//! F89.5: a resposta que diz de onde veio.
+//!
+//! Cada trecho da busca única (`cerebro.buscar`) chega ao modelo com uma marca curta
+//! (`[c-1a2b3c]`), e o modelo põe a marca no fim da frase que saiu dele. Antes de entregar, aqui
+//! se confere o que dá para conferir sem outro modelo: a marca é de um trecho que a busca trouxe
+//! nesta execução, e todo número da frase está no trecho (ou na pergunta). Com problema, a
+//! resposta volta ao modelo uma vez; se voltar igual, sai sem a marca inventada e com um aviso.
+//! O texto entregue troca as marcas por `[1]`, `[2]` e termina com a lista das origens usadas.
+
+use std::collections::BTreeSet;
+use std::sync::LazyLock;
+
+use regex::{Captures, Regex};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use zylos_verification::citacao::numeros;
+
+/// O título da lista no fim da resposta; o cockpit reconhece a lista por ele.
+pub const TITULO: &str = "De onde veio:";
+/// Trechos guardados por execução: os mais antigos saem primeiro.
+const MAX_TRECHOS: usize = 100;
+/// Letras do trecho na lista entregue.
+const MAX_LISTA: usize = 300;
+
+/// Um trecho que a resposta pode citar.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Trecho {
+    pub marca: String,
+    #[serde(default)]
+    pub lugar: String,
+    #[serde(default)]
+    pub titulo: String,
+    #[serde(default)]
+    pub data: String,
+    #[serde(default)]
+    pub trecho: String,
+}
+
+/// O que a execução sabe das buscas que fez, guardado com ela.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Origens {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub trechos: Vec<Trecho>,
+    /// Quantas buscas com marca a execução fez, com ou sem resultado.
+    #[serde(default)]
+    pub buscas: u32,
+    /// A resposta já voltou ao modelo por causa das origens.
+    #[serde(default)]
+    pub voltou: bool,
+}
+
+impl Origens {
+    pub fn vazio(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Guarda os trechos dos `dados` de uma ferramenta que usa marcas (`"marcas": true`).
+    pub fn guardar(&mut self, dados: &Value) {
+        if dados["marcas"] != true {
+            return;
+        }
+        self.buscas += 1;
+        for f in dados["fontes"].as_array().into_iter().flatten() {
+            let s = |k: &str| f[k].as_str().unwrap_or_default().to_string();
+            let t = Trecho {
+                marca: s("marca"),
+                lugar: s("colecao"),
+                titulo: s("documento"),
+                data: s("data"),
+                trecho: s("trecho"),
+            };
+            if !t.marca.is_empty() && !self.trechos.iter().any(|x| x.marca == t.marca) {
+                self.trechos.push(t);
+            }
+        }
+        let sobra = self.trechos.len().saturating_sub(MAX_TRECHOS);
+        self.trechos.drain(..sobra);
+    }
+
+    fn achar(&self, marca: &str) -> Option<&Trecho> {
+        self.trechos.iter().find(|t| t.marca == marca)
+    }
+}
+
+/// Uma ou mais marcas seguidas: `[c-1a2b3c]`, `[c-1a2b3c, c-4d5e6f]`, `[c-1a2b3c] e [c-4d5e6f]`.
+static GRUPO: LazyLock<Regex> = LazyLock::new(|| {
+    let uma = r"\[\s*c-[^\]\s,;]{1,24}(?:\s*[,;]\s*c-[^\]\s,;]{1,24})*\s*\]";
+    Regex::new(&format!(r"{uma}(?:(?:\s*[,;]?\s*|\s+e\s+){uma})*")).expect("regex")
+});
+static MARCA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"c-[^\]\s,;]+").expect("regex"));
+static MIL: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)(\d+(?:,\d+)?)\s*(mil|milhão|milhões)\b").expect("regex"));
+static NAO_ACHEI: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)\bn[ãa]o\s+(?:\w+\s+)?(?:ach(?:ei|amos)|encontr(?:ei|amos|ad[oa]s?)|localiz(?:ei|amos)|const(?:a|am|ava)|h[áa]|existe|aparece|tenho)\b|\bnada\s+(?:sobre|encontrado|consta)\b|\bnenhum(?:a)?\s+(?:registro|anota[çc][ãa]o|informa[çc][ãa]o|men[çc][ãa]o)\b",
+    )
+    .expect("regex")
+});
+
+/// Os números do texto, com `5 mil` valendo 5000.
+fn valores(texto: &str) -> BTreeSet<String> {
+    let t = MIL.replace_all(texto, |c: &Captures| {
+        let vezes = if c[2].eq_ignore_ascii_case("mil") {
+            1_000.0
+        } else {
+            1_000_000.0
+        };
+        match c[1].replace(',', ".").parse::<f64>() {
+            Ok(n) => format!("{:.0}", n * vezes),
+            Err(_) => c[0].to_string(),
+        }
+    });
+    numeros(&t)
+}
+
+fn marcas_de(grupo: &str) -> Vec<&str> {
+    MARCA.find_iter(grupo).map(|m| m.as_str()).collect()
+}
+
+/// A última frase de `antes`, que é a que a marca logo depois sustenta.
+fn frase(antes: &str) -> &str {
+    let t = antes.trim_end_matches(|c: char| c.is_whitespace() || ".!?:;*_\"”".contains(c));
+    let corte = ["\n", ". ", "! ", "? "]
+        .iter()
+        .filter_map(|s| t.rfind(s).map(|i| i + s.len()))
+        .max()
+        .unwrap_or(0);
+    &t[corte..]
+}
+
+/// O fim da frase em que a marca caiu no meio: `ficou em 5% [c-1a2b3c] até 2030.`
+fn resto_da_frase<'a>(antes: &str, depois: &'a str) -> &'a str {
+    if antes.trim_end().ends_with(['.', '!', '?']) {
+        return "";
+    }
+    let fim = ["\n", ". ", "! ", "? "]
+        .iter()
+        .filter_map(|s| depois.find(s))
+        .min()
+        .unwrap_or(depois.len());
+    &depois[..fim]
+}
+
+/// O que a conferência achou.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Problemas {
+    /// Marcas que nenhuma busca desta execução trouxe.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub inventadas: Vec<String>,
+    /// Números da frase que não estão no trecho citado nem na pergunta.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub numeros: Vec<String>,
+    /// Buscou, a resposta saiu só dessa busca, e não cita nada nem diz que não achou.
+    pub sem_origem: bool,
+}
+
+impl Problemas {
+    fn nenhum(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// Confere a resposta. `so_a_busca`: a execução não usou outra fonte de informação.
+pub fn conferir(o: &Origens, texto: &str, pergunta: &str, so_a_busca: bool) -> Problemas {
+    let mut p = Problemas::default();
+    if o.buscas == 0 {
+        return p;
+    }
+    let da_pergunta = valores(pergunta);
+    let (mut fim, mut citou) = (0, false);
+    let mut grupos = GRUPO.find_iter(texto).peekable();
+    while let Some(g) = grupos.next() {
+        let mut aceitos = da_pergunta.clone();
+        let mut conhecidas = 0;
+        for m in marcas_de(g.as_str()) {
+            match o.achar(m) {
+                Some(t) => {
+                    conhecidas += 1;
+                    aceitos.extend(valores(&format!("{}\n{}\n{}", t.titulo, t.data, t.trecho)));
+                }
+                None if !p.inventadas.iter().any(|x| x == m) => p.inventadas.push(m.into()),
+                None => {}
+            }
+        }
+        if conhecidas > 0 {
+            citou = true;
+            let antes = &texto[fim..g.start()];
+            let mut ditos = valores(frase(antes));
+            let proxima = grupos.peek().map_or(texto.len(), |p| p.start());
+            let resto = resto_da_frase(antes, &texto[g.end()..proxima]);
+            // Se outra marca vem logo depois, é ela que sustenta esse pedaço.
+            let sobra = &texto[g.end() + resto.len()..proxima];
+            if grupos.peek().is_none() || sobra.contains(char::is_alphanumeric) {
+                ditos.extend(valores(resto));
+            }
+            for n in ditos {
+                if !aceitos.contains(&n) && !p.numeros.contains(&n) {
+                    p.numeros.push(n);
+                }
+            }
+        }
+        fim = g.end();
+    }
+    p.sem_origem = so_a_busca && !citou && !NAO_ACHEI.is_match(texto);
+    p
+}
+
+/// O que volta ao modelo, uma vez por execução.
+pub fn nota(p: &Problemas, o: &Origens) -> String {
+    let mut n = vec!["Antes de entregar, corrija de onde a resposta veio:".to_string()];
+    if !p.inventadas.is_empty() {
+        n.push(format!(
+            "- Estas marcas não vieram de nenhuma busca: {}. Use só as marcas que `cerebro.buscar` devolveu.",
+            p.inventadas.join(", ")
+        ));
+    }
+    if !p.numeros.is_empty() {
+        n.push(format!(
+            "- Estes números não estão no trecho citado na mesma frase: {}. Corrija o número, cite o trecho certo ou, se é conta sua, diga isso numa frase separada, sem marca.",
+            p.numeros.join("; ")
+        ));
+    }
+    if p.sem_origem {
+        n.push(if o.trechos.is_empty() {
+            "- A busca não trouxe nada. Diga que não achou nas anotações; se responder com conhecimento geral, avise que não veio delas.".into()
+        } else {
+            "- Ponha no fim de cada frase a marca do trecho de onde ela saiu, como veio na busca. Se os trechos não respondem à pergunta, diga que não achou.".into()
+        });
+    }
+    n.push("Escreva a resposta inteira de novo, sem comentar esta correção.".into());
+    n.join("\n")
+}
+
+/// Texto de uma linha, com no máximo `max` letras.
+fn linha(t: &str, max: usize) -> String {
+    let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
+    match t.char_indices().nth(max) {
+        Some((i, _)) => format!("{}…", t[..i].trim_end()),
+        None => t,
+    }
+}
+
+/// `2026-03-10T…` vira `10/03/2026`; o que não é data fica como veio.
+fn data_legivel(d: &str) -> String {
+    let dia = d.get(..10).unwrap_or(d);
+    match dia.split('-').collect::<Vec<_>>()[..] {
+        [a, m, d] => format!("{d}/{m}/{a}"),
+        _ => dia.to_string(),
+    }
+}
+
+/// Só tira as marcas (resposta em JSON, onde a lista não cabe).
+pub fn sem_marcas(texto: &str) -> String {
+    trocar(texto, |_| String::new())
+}
+
+/// Troca cada grupo de marcas; o que vira vazio leva junto o espaço de antes.
+fn trocar(texto: &str, mut por: impl FnMut(&str) -> String) -> String {
+    let mut s = String::with_capacity(texto.len());
+    let mut fim = 0;
+    for g in GRUPO.find_iter(texto) {
+        s.push_str(&texto[fim..g.start()]);
+        let novo = por(g.as_str());
+        if novo.is_empty() {
+            s.truncate(s.trim_end_matches(' ').len());
+        }
+        s.push_str(&novo);
+        fim = g.end();
+    }
+    s.push_str(&texto[fim..]);
+    s
+}
+
+/// O texto como a pessoa lê: `[1]` no lugar das marcas, sem as inventadas, com a lista das
+/// origens usadas e, quando algo não fechou, um aviso.
+pub fn entregar(o: &Origens, texto: &str, p: &Problemas) -> String {
+    let mut usadas: Vec<&Trecho> = Vec::new();
+    let mut s = trocar(texto, |g| {
+        let mut nums = Vec::new();
+        for t in marcas_de(g).into_iter().filter_map(|m| o.achar(m)) {
+            let n = match usadas.iter().position(|u| u.marca == t.marca) {
+                Some(i) => i + 1,
+                None => {
+                    usadas.push(t);
+                    usadas.len()
+                }
+            };
+            if !nums.contains(&n) {
+                nums.push(n);
+            }
+        }
+        nums.iter().map(|n| format!("[{n}]")).collect()
+    });
+    s.truncate(s.trim_end().len());
+    let mut avisos = Vec::new();
+    if !p.inventadas.is_empty() {
+        avisos.push("parte da resposta citava uma origem que não existe; tirei a citação".into());
+    }
+    if !p.numeros.is_empty() {
+        avisos.push(format!(
+            "confira {}: não aparece no trecho citado",
+            p.numeros.join("; ")
+        ));
+    }
+    if p.sem_origem {
+        avisos.push(if o.trechos.is_empty() {
+            "a busca nas suas anotações não trouxe nada; esta resposta não veio delas".into()
+        } else {
+            "a resposta não diz de qual anotação saiu; confira antes de usar".into()
+        });
+    }
+    for a in avisos {
+        s.push_str(&format!("\n\n⚠️ Aviso: {a}."));
+    }
+    if !usadas.is_empty() {
+        s.push_str(&format!("\n\n{TITULO}\n"));
+        for (i, t) in usadas.iter().enumerate() {
+            let onde = [
+                linha(&t.titulo, 120),
+                if t.lugar == t.titulo {
+                    String::new()
+                } else {
+                    linha(&t.lugar, 60)
+                },
+                data_legivel(&t.data),
+            ]
+            .into_iter()
+            .filter(|x| !x.is_empty())
+            .collect::<Vec<_>>()
+            .join(" · ");
+            s.push_str(&format!(
+                "\n- [{}] {}: “{}”",
+                i + 1,
+                onde.replace('“', "\""),
+                linha(&t.trecho, MAX_LISTA)
+            ));
+        }
+    }
+    s
+}
+
+/// O que fazer com a resposta final.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Decisao {
+    /// Entrega este texto; os problemas que sobraram vão para o registro da execução.
+    Entregar(String, Problemas),
+    Voltar(String, Problemas),
+}
+
+/// Confere e decide. A resposta volta ao modelo no máximo uma vez por execução.
+pub fn decidir(o: &mut Origens, texto: &str, pergunta: &str, so_a_busca: bool) -> Decisao {
+    let p = conferir(o, texto, pergunta, so_a_busca);
+    if !p.nenhum() && !o.voltou {
+        o.voltou = true;
+        return Decisao::Voltar(nota(&p, o), p);
+    }
+    Decisao::Entregar(entregar(o, texto, &p), p)
+}
+
+/// Ferramentas que não trazem informação de fora da memória da pessoa.
+pub fn so_memoria(nome: &str) -> bool {
+    nome.starts_with("cerebro.")
+        || nome.starts_with("memoria.")
+        || nome == "relogio.agora"
+        || nome == "matematica.calcular"
+        || nome == zylos_ferramentas::programa::PROGRAMA
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+    use serde_json::json;
+
+    fn origens() -> Origens {
+        let mut o = Origens::default();
+        o.guardar(&json!({"marcas": true, "fontes": [
+            {"marca": "c-aaaaaa", "colecao": "caderno", "documento": "Aluguel da Alfa",
+             "data": "2026-03-10T12:00:00Z", "trecho": "O reajuste ficou em 5% a partir de abril,\ncom aluguel de R$ 5.000,00."},
+            {"marca": "c-bbbbbb", "colecao": "documentos", "documento": "contrato.pdf",
+             "data": "2025-01-02", "trecho": "O reajuste anual será de 7%."},
+        ]}));
+        o
+    }
+
+    #[test]
+    fn resposta_certa_sai_com_numeros_e_lista_das_origens_usadas() {
+        let mut o = origens();
+        let t = "O reajuste ficou em 5% [c-aaaaaa]. O contrato previa 7% [c-bbbbbb], e o aluguel é R$ 5 mil. [c-aaaaaa]";
+        let Decisao::Entregar(s, p) = decidir(&mut o, t, "qual o reajuste?", true) else {
+            panic!("devia entregar")
+        };
+        assert!(p.nenhum(), "{p:?}");
+        assert!(s.starts_with("O reajuste ficou em 5% [1]. O contrato previa 7% [2], e o aluguel é R$ 5 mil. [1]\n\nDe onde veio:\n"), "{s}");
+        assert!(s.contains("- [1] Aluguel da Alfa · caderno · 10/03/2026: “O reajuste ficou em 5% a partir de abril, com aluguel"), "{s}");
+        assert!(
+            s.contains("- [2] contrato.pdf · documentos · 02/01/2025: “"),
+            "{s}"
+        );
+    }
+
+    #[test]
+    fn origem_inventada_volta_uma_vez_e_depois_sai_sem_ela() {
+        let mut o = origens();
+        let t = "A multa é de 2% [c-ffffff].";
+        let Decisao::Voltar(n, _) = decidir(&mut o, t, "", true) else {
+            panic!("devia voltar")
+        };
+        assert!(n.contains("c-ffffff"), "{n}");
+        let Decisao::Entregar(s, p) = decidir(&mut o, t, "", true) else {
+            panic!("só volta uma vez")
+        };
+        assert!(!s.contains("c-ffffff") && !s.contains(TITULO), "{s}");
+        assert!(s.starts_with("A multa é de 2%."), "{s}");
+        assert!(s.contains("origem que não existe"), "{s}");
+        assert_eq!(p.inventadas, ["c-ffffff"]);
+    }
+
+    #[test]
+    fn numero_fora_do_trecho_e_apontado_mas_o_da_pergunta_passa() {
+        let o = origens();
+        let p = conferir(
+            &o,
+            "O reajuste é de 9% [c-aaaaaa] em 2024 [c-bbbbbb].",
+            "e em 2024?",
+            true,
+        );
+        assert_eq!(p.numeros, ["9"]);
+        // Número depois da marca, na mesma frase, também conta; na frase seguinte, não.
+        let p = conferir(&o, "É de 5% [c-aaaaaa] até 2031. São 8 salas.", "", true);
+        assert_eq!(p.numeros, ["2031"]);
+        let p = conferir(&o, "É de 5%. [c-aaaaaa] São 8 salas.", "", true);
+        assert!(p.nenhum(), "{p:?}");
+        // As duas origens juntas valem para a mesma frase.
+        let p = conferir(&o, "Foi de 7% para 5% [c-aaaaaa] e [c-bbbbbb].", "", true);
+        assert!(p.nenhum(), "{p:?}");
+        // A data do trecho também sustenta a frase.
+        let p = conferir(&o, "Anotado em 10/03/2026 [c-aaaaaa].", "", true);
+        assert!(p.nenhum(), "{p:?}");
+    }
+
+    #[test]
+    fn sem_origem_so_incomoda_quando_a_busca_foi_a_unica_fonte() {
+        let o = origens();
+        assert!(conferir(&o, "O reajuste é de 5%.", "", true).sem_origem);
+        assert!(!conferir(&o, "O reajuste é de 5%.", "", false).sem_origem);
+        for t in [
+            "Não achei isso nas suas anotações.",
+            "Não há registro da multa.",
+            "Nenhuma anotação fala disso.",
+        ] {
+            assert!(conferir(&o, t, "", true).nenhum(), "{t}");
+        }
+        // Quem não buscou não é conferido.
+        assert!(conferir(&Origens::default(), "Olá [c-ffffff]", "", true).nenhum());
+    }
+
+    #[test]
+    fn busca_vazia_pede_o_nao_achei() {
+        let mut o = Origens::default();
+        o.guardar(&json!({"marcas": true, "fontes": []}));
+        let Decisao::Voltar(n, _) = decidir(&mut o, "A multa é de 10%.", "", true) else {
+            panic!("devia voltar")
+        };
+        assert!(n.contains("não trouxe nada"), "{n}");
+        let Decisao::Entregar(s, _) = decidir(&mut o, "A multa é de 10%.", "", true) else {
+            panic!("só volta uma vez")
+        };
+        assert!(s.contains("esta resposta não veio delas"), "{s}");
+    }
+
+    #[test]
+    fn json_fica_sem_marcas_e_ferramenta_sem_marcas_nao_conta() {
+        assert_eq!(
+            sem_marcas(r#"{"prazo":"15 dias [c-aaaaaa]"}"#),
+            r#"{"prazo":"15 dias"}"#
+        );
+        let mut o = Origens::default();
+        o.guardar(&json!({"fontes": [{"documento": "a.pdf"}]}));
+        assert!(o.vazio());
+    }
+}

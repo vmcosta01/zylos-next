@@ -597,6 +597,42 @@ mod testes {
         assert_eq!(v["backup"]["reason"], "verificacao_falhou", "{v}");
     }
 
+    /// F89.11: as páginas, os textos anteriores e o índice da busca voltam da cópia.
+    #[tokio::test]
+    async fn o_caderno_entra_na_copia_de_seguranca() {
+        use zylos_cerebro::cabecalho::Tipo;
+        use zylos_cerebro::cofre::{Autor, Cerebro, Nova};
+
+        let a = tempfile::tempdir().unwrap();
+        let cadernos = crate::caderno_api::Cadernos::novo(a.path().join("cerebro"));
+        let caderno = cadernos.do_tenant("local").unwrap();
+        let nova = Nova {
+            autor: Autor::Pessoa,
+            tipo: Tipo::Nota,
+            cliente: Some("Alfa"),
+            caderno: "",
+            titulo: "Prazo",
+            corpo: "um",
+        };
+        let id = caderno.criar(&nova).unwrap().id;
+        let pagina = caderno.gravar(&id, "dois", 1, Autor::Pessoa).unwrap();
+        cadernos
+            .busca("local")
+            .unwrap()
+            .atualizar_tudo()
+            .await
+            .unwrap();
+        let zip = a.path().join("backups/z.zip");
+        fazer(a.path(), &zip).unwrap();
+
+        let destino = a.path().join("voltou");
+        restaurar(&zip, &destino).unwrap();
+        assert!(destino.join("cerebro/.zylos/busca.db").is_file());
+        let voltou = Cerebro::abrir(&destino.join("cerebro")).unwrap();
+        assert_eq!(voltou.ler(&id).unwrap().corpo, pagina.corpo);
+        assert_eq!(voltou.versoes(&id).unwrap().len(), 2);
+    }
+
     #[test]
     fn backup_e_restauracao_entre_duas_pastas() {
         let a = tempfile::tempdir().unwrap();

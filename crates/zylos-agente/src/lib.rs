@@ -113,6 +113,7 @@ pub mod nao_duravel;
 pub mod objetivo;
 pub mod observacoes;
 pub mod origem_escolha;
+pub mod origens;
 pub mod otimizador;
 pub mod pacote_git;
 pub mod pacote_papel;
@@ -512,6 +513,7 @@ impl Execucao {
             ficha: 0,
             trava: None,
             citacoes: None,
+            origens: Default::default(),
             ganchos: Vec::new(),
             rodadas_ganchos: 0,
             regras_lidas: Vec::new(),
@@ -4112,6 +4114,36 @@ impl Agente {
                         }
                     }
                 }
+                // F89.5: o que saiu da busca única diz de onde veio, e a origem é conferida.
+                if !recusa && e.origens.buscas > 0 {
+                    if e.formato.is_some() {
+                        texto = origens::sem_marcas(&texto);
+                    } else {
+                        let so_a_busca = e
+                            .passos
+                            .iter()
+                            .filter(|p| p.tipo == TipoPasso::Ferramenta)
+                            .all(|p| p.detalhe["nome"].as_str().is_none_or(origens::so_memoria));
+                        let (volta, problemas) =
+                            match origens::decidir(&mut e.origens, &texto, &e.tarefa, so_a_busca) {
+                                origens::Decisao::Voltar(nota, p) => (Some(nota), p),
+                                origens::Decisao::Entregar(t, p) => {
+                                    texto = t;
+                                    (None, p)
+                                }
+                            };
+                        let i = e.novo_passo(
+                            TipoPasso::Verificacao,
+                            json!({"origens": problemas, "voltou": volta.is_some()}),
+                        );
+                        e.fechar_passo(i);
+                        if let Some(nota) = volta {
+                            self.descartar_texto(e, &texto, "origens").await;
+                            e.mensagens.push(Mensagem::usuario(nota));
+                            continue;
+                        }
+                    }
+                }
                 if let (false, false, Some(j)) = (recusa, e.limites.sem_juiz_objetivo, &self.juiz) {
                     // F32.3: o "terminei" só vale com evidência de ferramenta.
                     let ev = objetivo::evidencias(&e.mensagens, &self.ferramentas);
@@ -5585,6 +5617,9 @@ impl Agente {
                         .as_ref()
                         .map(|d| d["interface"].clone())
                         .filter(Value::is_object);
+                    if let Some(d) = s.dados.as_ref() {
+                        e.origens.guardar(d);
+                    }
                     fontes = s
                         .dados
                         .as_ref()
@@ -6371,6 +6406,7 @@ impl Agente {
             ctx: ctx.clone(),
             execucao_id: e.id.clone(),
             bot: e.bot.clone(),
+            conversa_id: e.conversa_id.clone(),
             aprovacao: e.aprovacao.clone(),
             pai: c.id.clone(),
             seq: Default::default(),
@@ -6455,6 +6491,9 @@ impl Agente {
         let (id, bot) = (e.id.clone(), e.bot.clone());
         for f in filhos {
             e.gasto.chamadas_ferramenta += 1;
+            if let Some(d) = f.dados.as_ref() {
+                e.origens.guardar(d);
+            }
             let barrada = matches!(f.decisao.veredito, governanca::Veredito::Bloquear { .. });
             let k = f
                 .dados

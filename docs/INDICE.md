@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-1211 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+1212 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -10,7 +10,7 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 
 | Família | Documentos | Tipos |
 |---|---|---|
-| Operacionais | 212 | runbook 94, runbook YAML 7, playbook 25, playbook SOAR (fluxo) 4, POP 55, POT 13, SOAR 14 |
+| Operacionais | 213 | runbook 95, runbook YAML 7, playbook 25, playbook SOAR (fluxo) 4, POP 55, POT 13, SOAR 14 |
 | Memória do projeto | 71 | tarefas 1, decisões (ADR) 5, memória 2, changelog 1, handoff 62 |
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
 | Plano e prova | 85 | plano 8, trackrecord 8, testes 1, avaliação 13, benchmark 9, auditoria 46 |
@@ -28,7 +28,7 @@ Obrigatórios da camada 5: todos presentes.
 - [Testes, avaliação e benchmarks](#testes-avaliação-e-benchmarks) (15)
 - [Planos, tarefas, memória e trackrecord](#planos-tarefas-memória-e-trackrecord) (18)
 - [Handoffs e auditorias](#handoffs-e-auditorias) (129)
-- [Operação: runbooks](#operação-runbooks) (99)
+- [Operação: runbooks](#operação-runbooks) (100)
 - [Operação: playbooks e SOPs](#operação-playbooks-e-sops) (26)
 - [Operação: POPs e POTs](#operação-pops-e-pots) (63)
 - [Operação: SOAR](#operação-soar) (13)
@@ -299,6 +299,7 @@ Procedimentos técnicos passo a passo para operar e recuperar o sistema.
 - [POP — WASM Build Troubleshoot (Procedimento Operacional Padrão)](../runbooks/pop-wasm-build-troubleshoot.md) · `runbooks/pop-wasm-build-troubleshoot.md`
 - [POP — WASM Source Maps Upload para Sentry](../runbooks/pop-wasm-source-maps.md) · `runbooks/pop-wasm-source-maps.md`
 - [RB-Accessibility-Audit — Auditoria de Acessibilidade (WCAG 2.1 AA) do Cockpit](../runbooks/rb-accessibility-audit.md) · `runbooks/rb-accessibility-audit.md`
+- [Runbook: páginas do segundo cérebro (F89.2 a F89.12)](../runbooks/rb-paginas-do-cerebro.md) · `runbooks/rb-paginas-do-cerebro.md`
 - [Runbook: prova do segundo cérebro (F89.1)](../runbooks/rb-segundo-cerebro.md) · `runbooks/rb-segundo-cerebro.md`
 - [RB-Sentinel-Threshold-Tuning — Runbook de Ajuste de Thresholds e Redução de Falsos Positivos](../runbooks/rb-sentinel-threshold-tuning.md) · `runbooks/rb-sentinel-threshold-tuning.md`
 - [RB-012: WebRTC Relay — Diagnóstico e Monitoramento](../runbooks/rb-webrtc-relay.md) · `runbooks/rb-webrtc-relay.md`

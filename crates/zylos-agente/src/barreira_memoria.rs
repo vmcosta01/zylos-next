@@ -8,6 +8,8 @@
 //!   (outro projeto, outro canal, ou notas do dono feitas no cockpit) fica **retido**: sai do
 //!   texto que vai ao modelo, que recebe só um aviso com os ids. Para usar, o modelo chama
 //!   `memoria.liberar`, que sempre pede aprovação de uma pessoa.
+//! - `cerebro.buscar` (F89.4) junta o caderno, os documentos e os projetos do dono: numa conversa
+//!   com escopo ela não responde.
 //! - Sem escopo (o dono no cockpit ou a conversa da tela), tudo passa: o dono tem
 //!   acesso a todos os projetos.
 //!
@@ -18,6 +20,7 @@ use zylos_ferramentas::{ErroFerramenta, Saida};
 
 pub const LEMBRAR: &str = "memoria.lembrar";
 pub const BUSCAR: &str = "memoria.buscar";
+pub const CEREBRO: &str = "cerebro.buscar";
 
 /// Prefixo da conversa da tela: a conversa da tela não é um escopo, é o dono.
 pub const PREFIXO_TELA: &str = "tela:";
@@ -91,6 +94,12 @@ pub fn depois(
     let Some(esc) = escopo_ativo(escopo) else {
         return resultado;
     };
+    if nome == CEREBRO {
+        return Err(ErroFerramenta::falhou(
+            "o caderno, os documentos e os projetos do dono não são consultados numa conversa de \
+             canal: quem está nela pode não ter acesso a eles",
+        ));
+    }
     if nome != BUSCAR {
         return resultado;
     }
@@ -195,6 +204,13 @@ mod testes {
         // A conversa da tela também vê tudo.
         let s = depois(BUSCAR, busca(itens), Some("tela:abc")).unwrap();
         assert_eq!(texto(&s), "bruto");
+    }
+
+    #[test]
+    fn num_canal_o_cerebro_do_dono_nao_responde() {
+        let r = || Ok(Saida::texto("a senha do portão é a de sempre"));
+        assert!(depois(CEREBRO, r(), Some("telegram:42")).is_err());
+        assert!(depois(CEREBRO, r(), None).is_ok());
     }
 
     #[test]

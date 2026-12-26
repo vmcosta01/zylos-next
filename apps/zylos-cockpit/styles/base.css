@@ -2167,6 +2167,7 @@ body {
 /* Fontes da resposta (F22.7) */
 .agent-sources { margin: .4rem 0; padding: .4rem .6rem; border-left: 3px solid var(--accent, #6b8afd); font-size: .9em; }
 .agent-sources ol { margin: .2rem 0 0; padding-left: 1.2rem; }
+.origens-lista { list-style: none; margin: .2rem 0 0; padding: 0; }
 .agent-sources summary { cursor: pointer; }
 .source-excerpt { margin: .3rem 0 .5rem; padding-left: .6rem; border-left: 2px solid var(--border, #ccc); white-space: pre-wrap; opacity: .85; }
 

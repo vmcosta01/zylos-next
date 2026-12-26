@@ -252,6 +252,43 @@ pub(crate) async fn start_run_com(
     temporaria: bool,
     conversa: Option<(&str, bool)>,
 ) -> Result<String, String> {
+    let extras = Extras {
+        historico,
+        temporaria,
+        conversa,
+        anotar: false,
+    };
+    match iniciar_tarefa(bot_name, task, anexos, escolha, modo, extras).await? {
+        Comecou::Execucao(id) => Ok(id),
+        Comecou::Pronta(_) => Err("resposta sem execucao_id".into()),
+    }
+}
+
+/// O que vai com a tarefa além do texto, do modelo e do modo.
+struct Extras<'a> {
+    historico: Vec<serde_json::Value>,
+    temporaria: bool,
+    /// A conversa guardada, e se a resposta é refeita (F71.1).
+    conversa: Option<(&'a str, bool)>,
+    /// O "anota isso" vai para o caderno, sem chamar modelo (F89.12).
+    anotar: bool,
+}
+
+/// Como o gateway recebeu o envio.
+enum Comecou {
+    Execucao(String),
+    /// Respondido na hora, sem execução: o "anota isso" (F89.12).
+    Pronta(String),
+}
+
+async fn iniciar_tarefa(
+    bot_name: &str,
+    task: &str,
+    anexos: &[super::anexos::Anexo],
+    escolha: Option<&super::seletor_modelo::EscolhaFixa>,
+    modo: Option<&str>,
+    extras: Extras<'_>,
+) -> Result<Comecou, String> {
     let url = crate::gateway_http::api_url(&format!(
         "/api/v1/bots/{}/executar",
         crate::auth::url_encode(bot_name)
@@ -261,13 +298,16 @@ pub(crate) async fn start_run_com(
         e.aplicar(&mut body);
     }
     super::seletor_modo::aplicar(modo, &mut body);
-    if !historico.is_empty() {
-        body["historico"] = serde_json::Value::Array(historico);
+    if !extras.historico.is_empty() {
+        body["historico"] = serde_json::Value::Array(extras.historico);
     }
-    if temporaria {
+    if extras.temporaria {
         body["temporaria"] = serde_json::json!(true);
     }
-    if let Some((t, refeita)) = conversa {
+    if extras.anotar {
+        body["anotar"] = serde_json::json!(true);
+    }
+    if let Some((t, refeita)) = extras.conversa {
         body["conversa_id"] = serde_json::json!(format!("tela:{t}"));
         if refeita {
             body["refeita"] = serde_json::json!(true);
@@ -311,9 +351,12 @@ pub(crate) async fn start_run_com(
         return Err(motivo_da_recusa(status, &text));
     }
     let json: serde_json::Value = resp.json().await.map_err(|e| format!("json parse: {e}"))?;
+    if let Some(resposta) = json["resposta"].as_str() {
+        return Ok(Comecou::Pronta(resposta.to_string()));
+    }
     json["execucao_id"]
         .as_str()
-        .map(str::to_string)
+        .map(|id| Comecou::Execucao(id.to_string()))
         .ok_or_else(|| "resposta sem execucao_id".into())
 }
 
@@ -989,20 +1032,40 @@ pub fn ChatPanel() -> impl IntoView {
             if salvar_usuario && !temporario {
                 persist(tid.as_deref(), "user", &user_texto, save_warning).await;
             }
-            let hist = historico.clone();
-            match start_run_com(
+            let extras = Extras {
+                historico: historico.clone(),
+                temporaria: temporario,
+                conversa: tid.as_deref().map(|t| (t, manter.is_some())),
+                anotar: matches!(alvo, Alvo::Nova) && !temporario,
+            };
+            let comecou = iniciar_tarefa(
                 &bot_name,
                 &tarefa,
                 &lista_anexos,
                 Some(&fixa),
                 modo_fixo.as_deref(),
-                hist,
-                temporario,
-                tid.as_deref().map(|t| (t, manter.is_some())),
+                extras,
             )
-            .await
-            {
-                Ok(run_id) => {
+            .await;
+            match comecou {
+                Ok(Comecou::Pronta(resposta)) => {
+                    persist(tid.as_deref(), "assistant", &resposta, save_warning).await;
+                    if ainda_atual() {
+                        messages.update(|m| {
+                            m.push(ChatMessage {
+                                role: MessageRole::Bot,
+                                content: resposta,
+                                timestamp_ms: now_ms(),
+                                model: None,
+                                raciocinio: None,
+                                versoes: Vec::new(),
+                                versao: 0,
+                            })
+                        });
+                        state.set(ChatState::Active);
+                    }
+                }
+                Ok(Comecou::Execucao(run_id)) => {
                     ultima_execucao.set(Some(run_id.clone()));
                     // F46.6: marca a execução em andamento, para religar o fluxo se o
                     // app fechar antes da resposta terminar.
@@ -1464,7 +1527,8 @@ pub fn ChatPanel() -> impl IntoView {
                                     <div class="chat2-msg chat2-sistema" id=ancora_dom>{content}</div>
                                 }.into_any(),
                                 MessageRole::Bot => {
-                                    let html = markdown_seguro(&content);
+                                    let (texto, origens) = super::origens_resposta::separar(&content);
+                                    let html = markdown_seguro(&super::origens_resposta::ligar(&texto, &origens, i));
                                     let ini = initials(&bot_display);
                                     let pensado = msg.raciocinio.clone();
                                     let modelo = msg.model.clone();
@@ -1495,7 +1559,8 @@ pub fn ChatPanel() -> impl IntoView {
                                                 })}
                                             </div>
                                             {pensado.map(|t| view! { <super::execucao_ao_vivo::RaciocinioDobrado texto=t /> })}
-                                            <div class="chat2-md" inner_html=html></div>
+                                            <div class="chat2-md" on:click=move |ev| super::origens_resposta::ao_clicar(&ev) inner_html=html></div>
+                                            <super::origens_resposta::OrigensDaResposta origens resposta=i />
                                             {(ultima && refazer.is_some()).then(|| view! {
                                                 <div class="message-actions">
                                                     <button

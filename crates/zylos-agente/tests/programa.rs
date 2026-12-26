@@ -258,6 +258,40 @@ async fn chamadas_do_programa_viram_passos_filhos() {
     assert_eq!(e.gasto.chamadas_ferramenta, 3);
 }
 
+struct Lembrancas(Perfil);
+
+#[async_trait]
+impl Ferramenta for Lembrancas {
+    fn perfil(&self) -> &Perfil {
+        &self.0
+    }
+    async fn executar(&self, _: Value, _: &Contexto) -> Result<Saida, ErroFerramenta> {
+        let itens = json!([{"id": "1", "texto": "o cofre fica na sala azul", "etiquetas": []}]);
+        Ok(Saida::texto("o cofre fica na sala azul").com_dados(json!({ "itens": itens })))
+    }
+}
+
+/// F35.6: num canal, a lembrança de fora dele fica retida também dentro do programa.
+#[tokio::test]
+async fn a_barreira_da_memoria_vale_no_programa() {
+    for (conversa, vaza) in [(Some("telegram:42"), false), (None, true)] {
+        let mut r = Registro::com_embutidas();
+        let esquema = json!({"type": "object"});
+        let perfil = Perfil::novo("memoria.buscar", "busca", esquema, Efeito::Leitura);
+        r.registrar_arc(Arc::new(Lembrancas(perfil))).unwrap();
+        let codigo = json!([{"nome": "memoria.buscar", "args": {}}]).to_string();
+        let falas = vec![programa("javascript", &codigo), texto("pronto")];
+        let a = Agente::novo(roteiro(falas), r).com_programas(Arc::new(ProgramasFalsos));
+        let pedido = PedidoExecucao {
+            conversa_id: conversa.map(str::to_string),
+            ..pedido()
+        };
+        let e = a.executar(pedido, CancellationToken::new()).await;
+        let (t, _) = resultado(&e, "p1");
+        assert_eq!(t.contains("sala azul"), vaza, "{conversa:?}: {t}");
+    }
+}
+
 /// Aceite de 23/12: três programas que só olhavam o ambiente fizeram o agente rodar testes,
 /// simplificação e poda. Programa só conta como mudança quando muda algum arquivo do projeto.
 #[tokio::test]

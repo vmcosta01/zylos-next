@@ -92,7 +92,7 @@ pub struct ThreadsStore {
 }
 
 const MAX_NAME: usize = 200;
-const MAX_CONTENT: usize = 64 * 1024;
+pub const MAX_CONTENT: usize = 64 * 1024;
 
 impl ThreadsStore {
     /// Abre (criando o diretório pai se preciso) e roda as migrações.
@@ -320,6 +320,65 @@ impl ThreadsStore {
         } else {
             Ok(())
         }
+    }
+
+    /// Troca o nome e o texto das conversas do tenant, menos as de `manter`, onde `troca` devolver
+    /// o novo. Devolve o id, o nome e quantos textos mudaram em cada uma; com `aplicar` falso, só
+    /// conta.
+    pub(crate) fn reescrever(
+        &self,
+        tenant: &str,
+        manter: &std::collections::HashSet<String>,
+        troca: &dyn Fn(&str) -> Option<String>,
+        aplicar: bool,
+    ) -> Result<Vec<(String, String, usize)>, ThreadsError> {
+        let mut conn = self.lock();
+        let tx = conn.transaction()?;
+        let conversas: Vec<(String, String)> = tx
+            .prepare("SELECT id, name FROM chat_threads WHERE tenant = ?1 ORDER BY position")?
+            .query_map([tenant], |l| Ok((l.get(0)?, l.get(1)?)))?
+            .collect::<Result<_, _>>()?;
+        let mut mudaram = Vec::new();
+        for (id, nome) in conversas {
+            if manter.contains(&id) {
+                continue;
+            }
+            let mut n = 0;
+            if let Some(novo) = troca(&nome) {
+                n += 1;
+                let novo = Some(novo.trim())
+                    .filter(|t| !t.is_empty())
+                    .unwrap_or("Conversa");
+                tx.execute(
+                    "UPDATE chat_threads SET name = ?2 WHERE id = ?1",
+                    [&id, novo],
+                )?;
+            }
+            let mensagens: Vec<(String, String)> = tx
+                .prepare_cached("SELECT id, content FROM chat_messages WHERE thread_id = ?1")?
+                .query_map([&id], |l| Ok((l.get(0)?, l.get(1)?)))?
+                .collect::<Result<_, _>>()?;
+            for (msg, texto) in mensagens {
+                if let Some(novo) = troca(&texto) {
+                    n += 1;
+                    let novo = Some(novo.trim())
+                        .filter(|t| !t.is_empty())
+                        .unwrap_or("(apagado a pedido)");
+                    tx.execute(
+                        "UPDATE chat_messages SET content = ?2 WHERE id = ?1",
+                        [&msg, novo],
+                    )?;
+                }
+            }
+            if n > 0 {
+                mudaram.push((id, nome, n));
+            }
+        }
+        // Sem o commit, a transação se desfaz sozinha.
+        if aplicar {
+            tx.commit()?;
+        }
+        Ok(mudaram)
     }
 
     /// Mensagens da thread em ordem cronológica.
@@ -811,6 +870,18 @@ mod tests {
     use axum::body::Body;
     use axum::http::Request;
     use tower::ServiceExt;
+
+    impl ThreadsStore {
+        /// Põe as mensagens da thread no passado.
+        pub(crate) fn envelhecer(&self, id: &str) {
+            self.lock()
+                .execute(
+                    "UPDATE chat_messages SET created_at = '2026-01-01T00:00:00+00:00' WHERE thread_id = ?1",
+                    [id],
+                )
+                .unwrap();
+        }
+    }
 
     fn app() -> Router {
         create_threads_router(ThreadsStore::open(":memory:").unwrap())

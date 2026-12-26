@@ -8,6 +8,7 @@ A prova é um escritório fictício: 42 textos de 6 clientes, 137 fatos e 120 pe
 - **acerto@5**: todas as origens da pergunta entre os 5 primeiros achados.
 - **mistura de cliente**: perguntas em que os 10 primeiros achados trazem texto de outro cliente. O alvo do 89.4 é zero.
 
+| busca | tipo | acerto@1 | acerto@5 | MRR@10 | mistura de cliente |
 |---|---|---|---|---|---|
 | tudo junto | conflito | 0.53 | 0.73 | 0.67 | 0.53 |
 | tudo junto | mudou | 0.13 | 0.87 | 0.43 | 0.67 |
@@ -27,11 +28,18 @@ A prova é um escritório fictício: 42 textos de 6 clientes, 137 fatos e 120 pe
 | lembranças | um_assunto | 0.03 | 0.06 | 0.04 | 0.83 |
 | lembranças | varios | 0.06 | 0.00 | 0.06 | 0.97 |
 | lembranças | geral | 0.03 | 0.02 | 0.03 | 0.90 |
+| busca única | conflito | 0.80 | 0.80 | 0.90 | 0.00 |
+| busca única | mudou | 0.47 | 1.00 | 0.67 | 0.00 |
+| busca única | sem_resposta | 0.00 | 0.00 | 0.00 | 0.00 |
+| busca única | um_assunto | 0.69 | 1.00 | 0.81 | 0.00 |
+| busca única | varios | 0.86 | 0.83 | 0.91 | 0.00 |
+| busca única | geral | 0.73 | 0.91 | 0.84 | 0.00 |
 
 O que a tabela diz:
+- "Busca única" é o `cerebro.buscar` (89.4) com um lugar por tipo de fonte e o cliente informado: 91% das origens entre os 5 primeiros, contra 19% do melhor lugar sozinho, e nenhum trecho de outro cliente. A nota é dada só às perguntas que têm resposta.
 - "Tudo junto" é uma linha de base, não algo que o zylos faça hoje: documentos e lembranças ficam em buscas separadas, e cada uma sozinha acha pouco.
 - Quando um valor mudou, o texto certo quase sempre está entre os 5 primeiros (0,87), mas raramente é o primeiro (0,13).
-- Nenhum lugar separa os clientes.
+- Os lugares de antes do 89.4 não separam os clientes.
 
 Fica de fora a busca de conversas, que mora no gateway e só atende a pessoa.
 

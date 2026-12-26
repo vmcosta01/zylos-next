@@ -166,3 +166,58 @@
 .atalhos-lista kbd, .atalhos-lista code { font-family: var(--font-family-mono); font-size: var(--text-xs); padding: 0.125rem 0.375rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--sunken); color: var(--ink); }
 .cmd-palette-backdrop.atalhos-fundo { align-items: center; padding: var(--space-4); }
 .atalhos-painel.cmd-palette-overlay { max-width: none; max-height: calc(100vh - 2rem); display: block; overflow-y: auto; }
+
+/* Caderno (F89.3): no celular aparece a lista ou a nota, nunca as duas. */
+.caderno .runs-list { gap: .5rem; align-content: start; }
+.caderno label.muted { display: flex; flex-direction: column; align-items: stretch; gap: .25rem; }
+.caderno label.muted .input { width: 100%; }
+.caderno-escrita { position: relative; }
+.caderno-escrita > .runs-list { position: absolute; bottom: 100%; left: 0; right: 0; z-index: 5; gap: 0; padding: .25rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
+.caderno .btn { margin-left: 0; }
+.caderno-botoes { display: flex; flex-wrap: wrap; gap: .5rem; }
+.caderno-botoes[hidden] { display: none; }
+.caderno textarea.caderno-texto { margin-top: .5rem; min-height: 50vh; resize: vertical; line-height: 1.6; }
+.caderno-campos { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin: .5rem 0; }
+.caderno-campos label { flex: 1 1 14rem; }
+.caderno .titulo-da-nota { width: 100%; font-size: 1.25rem; font-weight: 600; }
+.caderno-voltar { display: none; }
+.caderno-anotar { display: flex; flex-direction: column; align-items: start; gap: .5rem; }
+.caderno-anotar label.muted { width: 100%; }
+.caderno-anotar textarea { resize: vertical; }
+.caderno-anotar p { margin: 0; }
+.caderno-anotar p:empty { display: none; }
+.caderno-recados { list-style: none; margin: 0; padding: 0; }
+.caderno-recado { display: flex; flex-direction: column; gap: .25rem; padding: .5rem 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; white-space: pre-line; }
+.caderno .btn[aria-pressed="true"] { background: var(--sunken); border-color: var(--ink); font-weight: 600; }
+.caderno h3 { font-size: var(--text-base); margin: 1rem 0 .25rem; }
+.caderno-busca, .caderno-escrita-automatica { display: flex; flex-direction: column; gap: .5rem; align-items: start; }
+.caderno-busca label.muted, .caderno-escrita-automatica label.muted { width: 100%; }
+.caderno-mudanca { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; padding: .5rem 0; border-bottom: 1px solid var(--border); }
+.caderno-mudanca .btn:last-child { margin-left: auto; }
+.caderno-duvida { padding: .5rem 0; border-bottom: 1px solid var(--border); }
+.caderno-duvida p { margin: .5rem 0; overflow-wrap: anywhere; }
+.caderno details { margin: .5rem 0; }
+.caderno summary { cursor: pointer; }
+.caderno.com-mapa { grid-template-columns: 1fr; }
+.caderno.com-mapa .runs-detail > :not(.alert) { display: none; }
+.caderno.com-mapa .runs-detail { order: -1; }
+.caderno-fichas { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 0 .75rem .5rem; margin: .5rem 0; }
+.caderno-fichas h4 { margin: .75rem 0 .25rem; font-size: var(--text-base); }
+.caderno-fichas ul { padding-left: 1.25rem; }
+.caderno-fichas li, .caderno-ficha > summary { overflow-wrap: anywhere; }
+.caderno-ficha > summary { font-weight: 600; }
+.caderno-peca { margin: .5rem 0; padding: .5rem .75rem; max-height: 60vh; overflow: auto; background: var(--sunken); border-radius: var(--radius-sm); }
+.caderno-sai { list-style: none; padding: 0; margin: .5rem 0; }
+.caderno-sai p, .caderno-ficou { margin: .25rem 0; overflow-wrap: anywhere; }
+.caderno-mapa-quadro { overflow: auto; max-height: 70vh; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
+.caderno-mapa-quadro svg { display: block; margin: 0 auto; max-width: none; }
+.caderno-mapa-ligacoes { stroke: var(--border-strong); stroke-width: 1; fill: none; opacity: .6; }
+.caderno-mapa-quadro circle { cursor: pointer; }
+.caderno-mapa-quadro circle:hover { stroke: var(--ink); stroke-width: 3; }
+.caderno-mapa-quadro text { font-size: 14px; fill: var(--ink); paint-order: stroke; stroke: var(--surface); stroke-width: 3; pointer-events: none; }
+.caderno-mapa-cor { display: inline-block; width: .75rem; height: .75rem; border-radius: 50%; margin-right: .5rem; }
+.caderno-mapa li, .caderno form li { padding: .25rem 0; }
+@media (max-width: 720px) {
+  .caderno-voltar { display: inline-flex; }
+  .caderno.com-nota:not(.com-mapa) .runs-list, .caderno:not(.com-nota) .runs-detail > :not(.alert) { display: none; }
+}

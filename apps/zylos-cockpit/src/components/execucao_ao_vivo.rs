@@ -304,7 +304,11 @@ impl AoVivo {
                                     .iter()
                                     .all(|k| g[*k] == f[*k])
                             };
-                            if f.is_object() && !self.fontes.iter().any(mesma) {
+                            // Trecho com marca (F89.5) já vem na lista da resposta, se foi usado.
+                            if f.is_object()
+                                && f["marca"].is_null()
+                                && !self.fontes.iter().any(mesma)
+                            {
                                 self.fontes.push(f.clone());
                             }
                         }
@@ -853,7 +857,7 @@ pub fn PainelAoVivo(estado: RwSignal<Option<AoVivo>>) -> impl IntoView {
                 </div>
                 {(!e.raciocinio.is_empty()).then(|| view! { <RaciocinioDobrado texto=e.raciocinio.clone() /> })}
                 {e.espera.clone().map(|t| view! { <p class="status-card" role="status"><i class="ph ph-clock-counter-clockwise" aria-hidden="true"></i> " " {t}</p> })}
-                {(!e.texto.is_empty()).then(|| view! { <div class="message agent"><div class="message-bubble">{e.texto.clone()}</div></div> })}
+                {(!e.texto.is_empty()).then(|| view! { <div class="message agent"><div class="message-bubble">{super::origens_resposta::sem_marcas(&e.texto)}</div></div> })}
                 {fontes}
                 {plano}
                 {subagentes}

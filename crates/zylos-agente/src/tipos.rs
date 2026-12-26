@@ -778,6 +778,9 @@ pub struct Execucao {
     /// A última conferência das citações e quantas vezes o relatório voltou ao modelo.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub citacoes: Option<crate::pesquisa::Conferencia>,
+    /// Os trechos que a busca única trouxe e a resposta pode citar (F89.5).
+    #[serde(default, skip_serializing_if = "crate::origens::Origens::vazio")]
+    pub origens: crate::origens::Origens,
     /// `[[ganchos]]` do bot (F25.1h): ações antes/depois de ferramenta e ao concluir.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ganchos: Vec<zylos_pensar::bots::Gancho>,

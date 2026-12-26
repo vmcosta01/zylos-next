@@ -67,6 +67,10 @@ pub trait Embeddings: Send + Sync {
     fn limiar(&self) -> f32 {
         0.45
     }
+    /// Se o texto sai desta máquina para virar vetor.
+    fn de_fora(&self) -> bool {
+        false
+    }
 }
 
 /// Palavras em minúsculas, sem acento, com 2 letras ou mais; plural simples cai.
@@ -232,6 +236,10 @@ impl Embeddings for Remoto {
         self.modelo.clone()
     }
 
+    fn de_fora(&self) -> bool {
+        true
+    }
+
     async fn vetores(&self, textos: &[String]) -> Result<Vec<Vec<f32>>, String> {
         let mut out = Vec::with_capacity(textos.len());
         for lote in textos.chunks(self.lote.max(1)) {
@@ -348,6 +356,12 @@ pub fn do_ambiente(ambiente: &dyn Fn(&str) -> Option<String>) -> Arc<dyn Embeddi
     #[cfg(not(feature = "local"))]
     let _ = escolha;
     Arc::new(Hash::default())
+}
+
+/// Como [`do_ambiente`], mas sempre nesta máquina: para o que não pode ir a um serviço de fora
+/// nem como vetor (o caderno, F89.6).
+pub fn desta_maquina(ambiente: &dyn Fn(&str) -> Option<String>) -> Arc<dyn Embeddings> {
+    do_ambiente(&|nome| ambiente(nome).filter(|_| nome != "ZYLOS_EMBEDDINGS_URL"))
 }
 
 /// O contador de tokens do modelo de busca do ambiente (F74.1): o tokenizador do modelo quando

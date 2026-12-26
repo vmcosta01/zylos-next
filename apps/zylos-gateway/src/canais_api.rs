@@ -379,6 +379,19 @@ async fn receber_com_chave(
                     eu.dono
                 ))];
             }
+            // F89.12: "anota isso" vai para o caderno, sem gastar o modelo.
+            if let Some(p) = crate::cerebro_anotar::pedido(msg) {
+                let resposta = crate::cerebro_anotar::responder(
+                    &st.areas.cadernos,
+                    &eu.tenant,
+                    uuid::Uuid::new_v4().to_string(),
+                    canal,
+                    p,
+                    crate::cerebro_anotar::ultima(&c.historico),
+                )
+                .await;
+                return vec![texto(resposta)];
+            }
             let inicio = Inicio {
                 vaga: crate::cotas::Vaga::Pessoa,
                 profundidade_evento: 0,
@@ -1127,6 +1140,40 @@ fn ligar_entregador(tg: Telegram) {
     });
 }
 
+/// "Anota aí: ..." no Telegram (F89.12): o chat e a resposta. `None`: não é um recado completo, e
+/// a mensagem segue o caminho de sempre.
+async fn anotar_do_telegram(
+    st: &ExecucoesState,
+    tg: &Telegram,
+    u: &Value,
+) -> Option<(i64, String)> {
+    let m = &u["message"];
+    let chat = m["chat"]["id"].as_i64()?;
+    if tg.chats.as_ref().is_some_and(|ok| !ok.contains(&chat)) {
+        return None;
+    }
+    let pedido = crate::cerebro_anotar::pedido(m["text"].as_str()?)?;
+    // "Anota isso" respondendo a uma mensagem: é ela.
+    let citada = m["reply_to_message"]["text"].as_str().map(str::to_string);
+    if pedido.texto.is_none() && citada.is_none() {
+        return None;
+    }
+    let (v, quem) = (st.seguranca.vinculos.clone(), m["from"]["id"].to_string());
+    let eu = tokio::task::spawn_blocking(move || v.de("telegram", &quem))
+        .await
+        .ok()??
+        .identidade();
+    if !eu.pode_executar() {
+        return None;
+    }
+    let chave = format!("telegram:{}:{}", tg.bot, u["update_id"]);
+    let cadernos = &st.areas.cadernos;
+    let resposta =
+        crate::cerebro_anotar::responder(cadernos, &eu.tenant, chave, "telegram", pedido, citada)
+            .await;
+    Some((chat, resposta))
+}
+
 /// Liga o Telegram por long polling. Roda até o processo acabar. O primeiro Telegram
 /// ligado também recebe os cartões dos projetos (F31 31.5).
 pub fn telegram(st: ExecucoesState, tg: Telegram) -> tokio::task::JoinHandle<()> {
@@ -1160,10 +1207,20 @@ pub fn telegram(st: ExecucoesState, tg: Telegram) -> tokio::task::JoinHandle<()>
                 tokio::time::sleep(Duration::from_secs(2)).await;
             }
             for u in lista {
+                // Antes de marcar como lida: depois de uma queda aqui, o Telegram manda de novo, e
+                // a chave não deixa anotar duas vezes.
+                let anotado = anotar_do_telegram(&st, &tg, &u).await;
                 let proximo = offset.max(u["update_id"].as_i64().unwrap_or(0) + 1);
                 if proximo != offset {
                     offset = proximo;
                     gravar_offset(&arquivo, offset);
+                }
+                if let Some((chat, texto)) = anotado {
+                    let (tg, cli) = (tg.clone(), cli.clone());
+                    tokio::spawn(async move {
+                        enviar(&cli, &tg, chat, &Resposta::Texto { texto }).await;
+                    });
+                    continue;
                 }
                 let mut pr_botao = None;
                 let mut cartao = None;

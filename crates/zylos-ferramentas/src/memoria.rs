@@ -8,8 +8,9 @@
 //! `multilingual-e5-small` quando ele está instalado (F22), com o limiar de similaridade
 //! do próprio modelo.
 
-use std::collections::BTreeSet;
-use std::sync::Arc;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use async_trait::async_trait;
 use serde_json::{json, Value};
@@ -35,7 +36,7 @@ fn colecao(dono: &str) -> String {
 
 /// Dono da memória: o bot; fora do tenant local, `t:<tenant>/<bot>` (F16: dois tenants que
 /// rodam o mesmo bot não leem as notas um do outro). O tenant local segue como antes.
-fn dono(ctx: &Contexto) -> String {
+pub fn dono(ctx: &Contexto) -> String {
     let bot = ctx.bot.clone().unwrap_or_else(|| "geral".to_string());
     match ctx.tenant.as_deref() {
         None | Some("local") => bot,
@@ -555,6 +556,36 @@ impl Ferramenta for Buscar {
     }
 }
 
+/// Tira a lembrança do grafo e do índice, e marca os resumos feitos dela para serem refeitos
+/// (F61.5). Devolve o id desses resumos.
+pub async fn esquecer(
+    grafo: &ContextGraph,
+    indice: Option<&Indice>,
+    no: &ContextNode,
+) -> Result<Vec<String>, ErroFerramenta> {
+    let id = no.id.as_str();
+    grafo.remove_node(no.id).await.map_err(falha)?;
+    if let Some(i) = indice {
+        i.remover(&colecao(&no.owner_id), &id).map_err(falha)?;
+    }
+    let outros = grafo
+        .query(ContextQuery {
+            scope: Some(MemoryScope::Agent),
+            owner_id: Some(no.owner_id.clone()),
+            ..Default::default()
+        })
+        .await
+        .map_err(falha)?;
+    let mut resumos = Vec::new();
+    for mut r in outros {
+        if origem::marcar_desatualizado(&mut r.content, &id) {
+            resumos.push(r.id.as_str().to_string());
+            grafo.update_node(r).await.map_err(falha)?;
+        }
+    }
+    Ok(resumos)
+}
+
 struct Esquecer {
     perfil: Perfil,
     grafo: Arc<ContextGraph>,
@@ -576,27 +607,8 @@ impl Ferramenta for Esquecer {
         // Só apaga memória do próprio bot.
         match no {
             Some(n) if n.scope == MemoryScope::Agent && n.owner_id == dono(ctx) => {
-                self.grafo.remove_node(id).await.map_err(falha)?;
-                if let Some(v) = &self.vetores {
-                    let _ = v.indice.remover(&colecao(&dono(ctx)), id_txt);
-                }
-                // F61.5: resumo feito desta lembrança fica marcado para ser refeito sem ela.
-                let outros = self
-                    .grafo
-                    .query(ContextQuery {
-                        scope: Some(MemoryScope::Agent),
-                        owner_id: Some(dono(ctx)),
-                        ..Default::default()
-                    })
-                    .await
-                    .map_err(falha)?;
-                let mut resumos = Vec::new();
-                for mut r in outros {
-                    if origem::marcar_desatualizado(&mut r.content, id_txt) {
-                        resumos.push(r.id.as_str());
-                        self.grafo.update_node(r).await.map_err(falha)?;
-                    }
-                }
+                let indice = self.vetores.as_ref().map(|v| v.indice.as_ref());
+                let resumos = esquecer(&self.grafo, indice, &n).await?;
                 if resumos.is_empty() {
                     return Ok(Saida::texto("Esquecido."));
                 }
@@ -746,27 +758,56 @@ pub fn ferramentas_com(
     ]
 }
 
+/// O arquivo do índice de vetores, na pasta da memória.
+pub const VETORES: &str = "vetores.db";
+
+/// Onde os bots guardam as lembranças: `ZYLOS_MEMORIA_DIR`, senão `<pasta de dados>/memoria`.
+pub fn pasta_do_ambiente(ambiente: &dyn Fn(&str) -> Option<String>) -> PathBuf {
+    ambiente("ZYLOS_MEMORIA_DIR")
+        .filter(|v| !v.trim().is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| zylos_pensar::casa_zylos(ambiente).join("memoria"))
+}
+
+/// O grafo de `pasta`, o mesmo para todos neste processo: ele fica inteiro na memória, e outra
+/// cópia não veria o que os bots lembram e esquecem.
+pub fn grafo_da_pasta(pasta: &Path) -> Result<Arc<ContextGraph>, String> {
+    static ABERTOS: Mutex<BTreeMap<PathBuf, Weak<ContextGraph>>> = Mutex::new(BTreeMap::new());
+    std::fs::create_dir_all(pasta).map_err(|e| e.to_string())?;
+    let arquivo = pasta
+        .canonicalize()
+        .map_err(|e| e.to_string())?
+        .join("memoria.db");
+    let mut abertos = ABERTOS.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(g) = abertos.get(&arquivo).and_then(Weak::upgrade) {
+        return Ok(g);
+    }
+    let g = Arc::new(ContextGraph::open(&arquivo).map_err(|e| e.to_string())?);
+    abertos.insert(arquivo, Arc::downgrade(&g));
+    Ok(g)
+}
+
 /// Abre (ou cria) `memoria.db` e `vetores.db` em `pasta` e devolve as ferramentas.
 /// `emb` escolhe os embeddings (veja `zylos_rag::do_ambiente`); `None` = só palavras.
 pub fn do_arquivo_com(
-    pasta: &std::path::Path,
+    pasta: &Path,
     emb: Option<Arc<dyn zylos_rag::Embeddings>>,
     minimo: Option<f32>,
 ) -> Result<Vec<Arc<dyn Ferramenta>>, String> {
     std::fs::create_dir_all(pasta).map_err(|e| e.to_string())?;
-    let g = ContextGraph::open(pasta.join("memoria.db")).map_err(|e| e.to_string())?;
+    let g = grafo_da_pasta(pasta)?;
     let vetores = match emb {
         Some(e) => {
             // Cada modelo tem a sua escala de similaridade (veja `Embeddings::limiar`).
             let minimo = minimo.unwrap_or_else(|| e.limiar());
             Some(Vetores {
-                indice: Arc::new(Indice::abrir(&pasta.join("vetores.db"), e)?),
+                indice: Arc::new(Indice::abrir(&pasta.join(VETORES), e)?),
                 minimo,
             })
         }
         None => None,
     };
-    Ok(ferramentas_com(Arc::new(g), vetores))
+    Ok(ferramentas_com(g, vetores))
 }
 
 /// Como [`do_arquivo_com`] com os embeddings locais.

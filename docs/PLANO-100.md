@@ -2636,6 +2636,15 @@ Pares que fazem a mesma entrega aparecem numa linha só, com os dois números. "
 | 89.11 | **Esquecer de verdade e levar embora.** "Esqueça o cliente X" mostra o que vai sair, apaga página, versões, índice e lembranças, tira as frases sobre ele das outras páginas e avisa o que não alcança (o arquivo original da pessoa e cópias de segurança antigas). Exportar tudo numa pasta comum. Entra na cópia de segurança. Aceite: depois de esquecer, uma varredura nos bancos não acha o nome plantado; exportar e importar dá páginas iguais. | P1 | 4 |
 | 89.12 | **Anotar de qualquer lugar.** "Anota isso" no chat, por voz ou Telegram ou pelo app do celular é gravado antes de qualquer processamento na caixa de entrada do cérebro e, dali, para a página certa. Aceite: 20 recados caem na página certa ou ficam na caixa com a dúvida; nenhum se perde com o gateway reiniciado no meio; 5 notas feitas no celular sem conexão chegam ao PC quando ela volta, uma vez cada. | P1 | 4 |
 
+Em 2026-12-26 o Victor incluiu quatro melhorias tiradas do estudo do `huggingface/funes` (Apache-2.0; só as ideias, nenhum código), até 11 dias:
+
+| # | Tarefa | Dias |
+|---|---|---|
+| 89.1b | **Medir a busca de conversas** com as 36 perguntas públicas em português do `huggingface/recall-eval`; as conversas são baixadas na hora e ficam fora do repositório. Aceite: a nota de antes e a de depois em `evals/cerebro/RESULTADO.md`. | 2 |
+| 89.4b | **A troca em volta do trecho.** Cada conversa achada traz a pergunta, a resposta final e a mensagem seguinte, com limite de tamanho. A separação por cliente vale para a troca toda, e bot continua sem ler conversa (35.6). Aceite: a nota sobe em relação à 89.1b, com alvo de 32 em 36, e nenhum dos 120 casos piora. | 2 |
+| 89.4c | **Conversas pelo sentido**, com reordenação, pelos modelos locais. O texto fica pesquisável na hora; o sentido é calculado depois. Só entra se a 89.4b não chegar a 32 em 36. Mesmo aceite. | 4 |
+| 89.8b | **Mapa de uma conversa longa**, sem modelo: poucos trechos bem diferentes entre si, sempre com o pedido inicial e a última resposta; cada um abre a conversa naquele ponto. Aceite: 1.000 mensagens em até 2 s no PC do dono, sem trecho repetido. | 3 |
+
 **Ordem.** Começa depois do lote 71 (PR #555), que leva a F72. 89.1; depois 89.2 e 89.6; 89.3; 89.4; 89.5, que fecha a primeira entrega útil (os seis P0, 33 dias). Em seguida 89.7 e 89.8; 89.9 e 89.11; 89.12, que no celular usa o app da F29. O 89.10 espera o 85.3 e o 85.6.
 
 **Absorve.** 34.20 (no 89.1 e no 89.7) e F39.64 (no 89.4). Quem fizer a F89 fecha essas duas linhas também.

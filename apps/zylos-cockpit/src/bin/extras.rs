@@ -91,6 +91,8 @@ fn panel_for(key: &str) -> AnyView {
         // limite de 1 MB (lotes 68 e 69).
         "config-busca" => view! { <zylos_cockpit::components::configuracao::ConfigBusca /> }.into_any(),
         "config-executores" => view! { <zylos_cockpit::components::configuracao::ConfigExecutores /> }.into_any(),
+        // Seções que só existem no desktop, fora do módulo principal pelo mesmo limite.
+        "config-desktop" => view! { <zylos_cockpit::components::preferencias::PreferenciasDoDesktop /> }.into_any(),
         // Fora do módulo principal pelo limite de 1 MB (lote 48).
         "config-ganchos" => view! { <zylos_cockpit::components::ganchos_painel::ConfigGanchos /> }.into_any(),
         // F85.6: prazos, publicações novas e processos parados.
@@ -124,6 +126,18 @@ fn panel_for(key: &str) -> AnyView {
                 <zylos_cockpit::components::tokens_panel::PainelTokens />
                 // F52: economia líquida e fatos aprendidos por bot.
                 <zylos_cockpit::components::f52_painel::PainelF52 />
+            </div>
+        }
+        .into_any(),
+        "tab-caderno" if zylos_cockpit::nativo::no_celular() => view! {
+            <div class="tab-panel tab-panel-caderno">
+                <zylos_cockpit::components::caderno_panel::CadernoNoCelular />
+            </div>
+        }
+        .into_any(),
+        "tab-caderno" => view! {
+            <div class="tab-panel tab-panel-caderno">
+                <zylos_cockpit::components::caderno_panel::PainelCaderno />
             </div>
         }
         .into_any(),

@@ -20,6 +20,9 @@ pub struct Injetado {
     /// O app do celular (29.E3).
     #[serde(default)]
     pub celular: bool,
+    /// O PC pareado com o celular ([`marcar_pc`]).
+    #[serde(default)]
+    pub pc: Option<String>,
     pub versao: Option<String>,
 }
 
@@ -48,6 +51,20 @@ pub fn no_desktop() -> bool {
 /// `true` quando o cockpit roda dentro do app do celular.
 pub fn no_celular() -> bool {
     injetado().is_some_and(|i| i.celular)
+}
+
+/// Guarda em `window.__ZYLOS__` com qual PC o celular está pareado: os módulos principal e
+/// extras leem do mesmo lugar.
+pub fn marcar_pc(pc: Option<&str>) {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(w) = web_sys::window() {
+        if let Ok(v) = js_sys::Reflect::get(&w, &"__ZYLOS__".into()) {
+            let pc = pc.map_or(wasm_bindgen::JsValue::NULL, Into::into);
+            let _ = js_sys::Reflect::set(&v, &"pc".into(), &pc);
+        }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = pc;
 }
 
 /// Chama um comando do desktop (`#[tauri::command]`) e lê a resposta como JSON.

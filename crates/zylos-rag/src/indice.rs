@@ -979,6 +979,23 @@ impl Indice {
         Ok(n > 0)
     }
 
+    /// Reescreve o arquivo sem o que já foi apagado. Nas tabelas de busca, a palavra e o nome da
+    /// coleção apagados só somem quando elas são refeitas.
+    pub fn enxugar(&self) -> Result<(), String> {
+        let mut db = self.db();
+        for t in tabelas_vetores(&db)? {
+            db.execute_batch(&format!("DROP TABLE {t}")).map_err(erro)?;
+        }
+        // Numa versão anterior, a migração refaz as duas tabelas a partir dos pedaços.
+        db.execute("UPDATE meta SET valor = '1' WHERE chave = 'versao'", [])
+            .map_err(erro)?;
+        migrar(&mut db)?;
+        db.execute_batch("INSERT INTO pedacos_fts(pedacos_fts) VALUES ('optimize'); VACUUM")
+            .map_err(erro)?;
+        db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+            .map_err(erro)
+    }
+
     pub fn apagar_colecao(&self, colecao: &str) -> Result<bool, String> {
         let mut db = self.db();
         let tx = db.transaction().map_err(erro)?;
@@ -1162,6 +1179,20 @@ impl Indice {
             },
         )
         .await
+    }
+
+    /// Como [`Indice::buscar`], mas nem a pergunta sai desta máquina: com vetores feitos por um
+    /// serviço de fora, acha só pelas palavras (F89.6).
+    pub async fn buscar_nesta_maquina(
+        &self,
+        colecao: &str,
+        consulta: &str,
+        limite: usize,
+    ) -> Result<Vec<Achado>, String> {
+        if self.emb.de_fora() {
+            return self.fundir(colecao, consulta, &[], limite, &OpcoesBusca::default());
+        }
+        self.buscar(colecao, consulta, limite).await
     }
 
     /// A busca híbrida com todos os ajustes.
