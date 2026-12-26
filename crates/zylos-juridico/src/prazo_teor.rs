@@ -4,12 +4,12 @@
 use crate::calendario::{Calendario, SemExpediente};
 use crate::djen::{self, Datas};
 use crate::ordem_teor::{
-    e_final, ordem, pode_ser_penal, regime, responde_recurso, se_vier_recurso, teor_penal,
-    PrazoLegal, Regime,
+    e_final, manda_citar, ordem, pode_ser_penal, regime, responde_recurso, se_vier_recurso,
+    teor_penal, PrazoLegal, Regime,
 };
 use crate::prazo_escrito::{
-    achar, audiencias, frases, limpar, outro_comeco, relato, tempos_de_prisao, Escrito, Relato,
-    Unidade,
+    achar, audiencias, frases, limpar, outro_comeco, relato, se_vier_resposta, tempos_de_prisao,
+    Escrito, Relato, Unidade,
 };
 use chrono::{Duration, NaiveDate};
 
@@ -48,6 +48,11 @@ pub struct Prazo {
 
 /// Começo do aviso sobre um prazo escrito que ficou fora da conta.
 pub(crate) const FORA: &str = "não contei";
+
+const SO_DEPOIS: &str = "; só corre depois de outro ato, então a data certa pode ser mais tarde";
+
+/// Aviso de que o prazo da citação é do citado.
+pub(crate) const DO_CITADO: &str = "o teor manda citar alguém: o prazo dessa ordem é de quem vai ser citado; se você é do lado do autor, ele não corre para você";
 
 fn aviso_regime(r: Regime, houve_corridos: bool) -> Option<String> {
     let (nome, corridos) = match r {
@@ -120,7 +125,7 @@ fn conta_escrita(e: &Escrito, datas: &Datas, cal: &Calendario, corridos: bool) -
         como.push_str("; a frase parece relatório: confira se a ordem é de agora");
     }
     if e.depois {
-        como.push_str("; só corre depois de outro ato, então a data certa pode ser mais tarde");
+        como.push_str(SO_DEPOIS);
     }
     Some(Conta {
         vencimento,
@@ -317,12 +322,20 @@ pub fn calcular(o: &Origem<'_>, datas: &Datas, cal: &Calendario) -> Prazo {
     let misto = pelo_orgao || pelo_teor;
     let (mut contas, corridos) = contas_escritas(&esc, &fr, datas, cal, reg, misto);
     if reg == Regime::Comum {
+        let na_hipotese = ord
+            .frase
+            .and_then(|i| fr.get(i))
+            .is_some_and(|f| se_vier_resposta(f));
         let tem_escrito_na_frase = esc.iter().any(|e| Some(e.frase) == ord.frase);
         for p in &ord.legais {
             if p.residual && tem_escrito_na_frase {
                 continue;
             }
-            contas.push(conta_legal(p, datas, cal));
+            let mut conta = conta_legal(p, datas, cal);
+            if na_hipotese && Some(p.peca) == ord.peca {
+                conta.como.push_str(SO_DEPOIS);
+            }
+            contas.push(conta);
         }
     }
     let penal = misto || reg == Regime::Penal;
@@ -338,13 +351,8 @@ pub fn calcular(o: &Origem<'_>, datas: &Datas, cal: &Calendario) -> Prazo {
     }
     avisos.extend(aviso_terceiro(&unidas));
     avisos.extend(fora);
-    if esc.iter().any(|e| {
-        fr.get(e.frase).is_some_and(|f| {
-            f.split([' ', '(', ','])
-                .any(|p| matches!(p, "cite-se" | "citem-se"))
-        })
-    }) {
-        avisos.push("o teor manda citar alguém: o prazo escrito nessa ordem é de quem vai ser citado; se você é do lado do autor, ele não corre para você".to_string());
+    if !unidas.is_empty() && fr.iter().any(|f| manda_citar(f)) {
+        avisos.push(DO_CITADO.to_string());
     }
     if let Some(n) = ord.nota {
         avisos.push(n.to_string());

@@ -223,6 +223,63 @@ pub(crate) fn e_final(fr: &[String]) -> bool {
     decisao(fr).is_some_and(|(o, final_)| final_ && !o.legais.is_empty())
 }
 
+/// A frase manda citar alguém ou é a própria citação.
+pub(crate) fn manda_citar(f: &str) -> bool {
+    palavra(f, &["cite", "citem", "citar", "cito"])
+        || tem(
+            f,
+            &[
+                "fica citad",
+                "ficam citad",
+                "citacao do",
+                "citacao da ",
+                "citacao das ",
+            ],
+        )
+}
+
+/// Julga o caso, como sentença.
+fn sentencia(f: &str) -> bool {
+    (palavra(f, &["julgo"]) && tem(f, &["procedente", "extint"]))
+        || tem(
+            f,
+            &[
+                "extingo o",
+                "declaro extint",
+                "resolvo o merito",
+                "homologo por sentenca",
+            ],
+        )
+}
+
+/// Só o acórdão tem isto depois da sentença que ele relata.
+fn julga_recurso(f: &str) -> bool {
+    palavra(f, &["voto", "acordam", "decidem"])
+        || tem(
+            f,
+            &[
+                "nego provimento",
+                "dou provimento",
+                "dou parcial provimento",
+                "negar provimento",
+                "dar provimento",
+                "dar parcial provimento",
+                "negar-lhe provimento",
+                "dar-lhe provimento",
+                "manter a sentenca",
+                "mantida a sentenca",
+                "reformar a sentenca",
+                "reformada a sentenca",
+            ],
+        )
+}
+
+/// Decide pedido de urgência.
+fn decide_urgencia(f: &str) -> bool {
+    palavra(f, &["indefiro", "defiro", "concedo", "nego", "revogo"])
+        && tem(f, &["tutela", "liminar"])
+}
+
 /// A frase trata de responder a um recurso.
 pub(crate) fn responde_recurso(f: &str) -> bool {
     contrarrazoes(f)
@@ -541,9 +598,26 @@ fn decisao(fr: &[String]) -> Option<(Ordem, bool)> {
         frase: Some(frase),
         nota: None,
     };
+    // Sentença, decisão de urgência e ordem de citar copiam ementas ("ACÓRDÃO DO TRIBUNAL", "por
+    // unanimidade"). Se a ordem vem depois, o acórdão é o copiado; no próprio, o relato vem antes.
+    let copiado = |i: usize| {
+        let cabecalho = i == 0 && fr.first().is_some_and(|f| f.starts_with("acordao"));
+        let depois = fr.get(i..).unwrap_or_default();
+        let sentenca = depois
+            .iter()
+            .rposition(|f| sentencia(f))
+            .is_some_and(|j| !depois.iter().skip(j).any(|f| julga_recurso(f)));
+        !cabecalho
+            && (sentenca
+                || depois
+                    .iter()
+                    .any(|f| decide_urgencia(f) || palavra(f, &["cite", "citem"])))
+    };
     let base = if let Some(i) = acha(fr, |f| {
         f.starts_with("acordao") || tem(f, &["acordam", "por unanimidade", "por maioria"])
-    }) {
+    })
+    .filter(|i| !copiado(*i))
+    {
         Some((
             recursos(
                 "recurso contra acórdão",
@@ -556,18 +630,7 @@ fn decisao(fr: &[String]) -> Option<(Ordem, bool)> {
             ),
             true,
         ))
-    } else if let Some(i) = acha(fr, |f| {
-        (palavra(f, &["julgo"]) && tem(f, &["procedente", "extint"]))
-            || tem(
-                f,
-                &[
-                    "extingo o",
-                    "declaro extint",
-                    "resolvo o merito",
-                    "homologo por sentenca",
-                ],
-            )
-    }) {
+    } else if let Some(i) = acha(fr, sentencia) {
         Some((
             recursos(
                 "recurso contra a sentença",
@@ -578,11 +641,24 @@ fn decisao(fr: &[String]) -> Option<(Ordem, bool)> {
         ))
     } else {
         acha(fr, |f| {
-(palavra(f, &["indefiro", "defiro", "concedo", "nego", "revogo"]) && tem(f, &["tutela", "liminar"]))
+            decide_urgencia(f)
 // Só negar ou revogar a gratuidade admite agravo (art. 1.015, V).
 || (palavra(f, &["indefiro", "nego", "revogo"]) && tem(f, &["gratuidade", "justica gratuita"]))
-})
-.map(|i| (recursos("recurso contra a decisão", legal("agravo de instrumento", 15, "arts. 1.015 e 1.003, § 5º, do CPC"), i), false))
+        })
+        .map(|i| {
+            (
+                recursos(
+                    "recurso contra a decisão",
+                    legal(
+                        "agravo de instrumento",
+                        15,
+                        "arts. 1.015 e 1.003, § 5º, do CPC",
+                    ),
+                    i,
+                ),
+                false,
+            )
+        })
     };
     let Some(i) = acha(fr, julga_embargos) else {
         return base;

@@ -367,7 +367,7 @@ async fn prazo_conferido_e_aberto_nao_sai_do_arquivo_por_idade() {
 }
 
 #[tokio::test]
-async fn publicacao_antiga_so_entra_com_prazo_pela_frente() {
+async fn publicacao_antiga_sem_prazo_nao_entra() {
     let casa = tempfile::tempdir().unwrap();
     let antiga = |id, texto: &str| {
         let mut p = publicacao(id);
@@ -387,4 +387,28 @@ async fn publicacao_antiga_so_entra_com_prazo_pela_frente() {
     let c = config();
     let oab = format!("{} {}", c.uf, c.oab);
     assert_eq!(p.sugeridos[0].item.oab.as_deref(), Some(oab.as_str()));
+}
+
+#[tokio::test]
+async fn instalacao_nova_mostra_prazo_vencido_ha_pouco() {
+    let casa = tempfile::tempdir().unwrap();
+    let ha = |id, dias, texto: &str| {
+        let mut p = publicacao(id);
+        let data = Local::now().date_naive() - chrono::Duration::days(dias);
+        p["data_disponibilizacao"] = json!(data.to_string());
+        p["texto"] = json!(texto);
+        p
+    };
+    let itens = [
+        ha(1, 31, "Manifeste-se o autor em 15 (quinze) dias corridos."),
+        ha(2, 74, "Manifeste-se o autor em 5 (cinco) dias corridos."),
+    ];
+    let dia = com_publicacoes(casa.path(), &itens).await;
+    let p = dia.painel(agora(), Some(&config())).unwrap();
+    assert!(p.sugeridos.is_empty());
+    assert_eq!(p.vencidos.len(), 1);
+    assert!(p.vencidos[0]
+        .motivo
+        .contains("confira se o ato já foi cumprido"));
+    assert!(!p.nada_a_fazer);
 }

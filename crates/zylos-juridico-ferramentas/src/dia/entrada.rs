@@ -13,7 +13,8 @@ use zylos_juridico::painel_dia::Origem;
 use super::guarda::Dados;
 use super::{ProcessoGuardado, Registro};
 
-/// O que é mais velho que isto só entra se ainda há prazo ou audiência pela frente.
+/// O que é mais velho que isto só entra se há prazo ou audiência pela frente, ou prazo vencido há
+/// no máximo estes dias: a instalação nova precisa mostrar o que pode ter se perdido.
 const DIAS_RECENTES: i64 = 30;
 const TEXTO_MAX: usize = 200_000;
 
@@ -109,14 +110,15 @@ fn mesmo_ato(a: &Registro, b: &Registro) -> bool {
         && (&a.processo, a.data, &a.titulo, &a.texto) == (&b.processo, b.data, &b.titulo, &b.texto)
 }
 
-/// Recente, ou com prazo ou audiência ainda por vir: 15 dias úteis atravessam o recesso inteiro.
+/// Recente, com prazo vencido há pouco, ou com prazo ou audiência ainda por vir: 15 dias úteis atravessam o recesso inteiro.
 fn interessa(r: &Registro, hoje: NaiveDate, calendario: &Calendario) -> bool {
     if (hoje - r.data).num_days() <= DIAS_RECENTES {
         return true;
     }
     let s = r.sugestao(calendario);
     let mut prazos = s.contas.iter().filter(|c| c.terceiro.is_none());
-    prazos.any(|c| c.vencimento >= hoje) || s.audiencias.iter().any(|a| a.data >= hoje)
+    prazos.any(|c| (hoje - c.vencimento).num_days() <= DIAS_RECENTES)
+        || s.audiencias.iter().any(|a| a.data >= hoje)
 }
 
 pub(super) fn formatado(numero: &str) -> String {

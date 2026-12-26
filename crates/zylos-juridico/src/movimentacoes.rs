@@ -9,7 +9,7 @@ use crate::hashes::sha256_hex;
 use crate::normas::sem_acento;
 use crate::ordem_teor::{regime, Regime};
 use crate::prazo_escrito;
-use crate::prazo_teor::{calcular, Conta, Origem, FORA};
+use crate::prazo_teor::{calcular, Conta, Origem, DO_CITADO, FORA};
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 
@@ -604,7 +604,12 @@ fn embargos_declaracao_julgados(nome: &str) -> bool {
 
 /// O teor que julga embargos de declaração, sem confundir com os à execução ou de terceiro.
 fn julga_embargos_declaracao(teor: &str) -> bool {
-    const JULGA: [&str; 6] = [
+    const JULGA: &[&str] = &[
+        "conheco",
+        "rejeitados",
+        "acolhidos",
+        "desprovidos",
+        "providos",
         "acolho",
         "rejeito",
         "nego",
@@ -614,7 +619,10 @@ fn julga_embargos_declaracao(teor: &str) -> bool {
     ];
     let n = sem_acento(teor);
     n.split(['.', ';']).any(|frase| {
-        frase.contains("embargos de declaracao") && JULGA.iter().any(|v| tem_palavra(frase, v))
+        ["embargos de declaracao", "embargos declaratorios"]
+            .iter()
+            .any(|p| frase.contains(p))
+            && JULGA.iter().any(|v| tem_palavra(frase, v))
     })
 }
 
@@ -790,6 +798,9 @@ pub fn sugerir(m: &Movimentacao<'_>, data: NaiveDate, cal: &Calendario) -> Suges
     }
     ordenar(&mut contas);
     if !contas.is_empty() {
+        if tem_teor && tipo == Tipo::Citacao {
+            sem_repetir(&mut avisos, DO_CITADO);
+        }
         sem_sugestao = None;
         let primeiro = "é sugestão, não prazo conferido: leia o ato e confira a data no PJe";
         if avisos.first().map(|a| a.as_str()) != Some(primeiro) {

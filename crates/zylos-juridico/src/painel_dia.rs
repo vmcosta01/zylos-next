@@ -10,6 +10,8 @@ const DIAS_CONCLUIDO_RECENTE: i64 = 7;
 const HORAS_LEITURA_CRITICA: i64 = 24;
 const HORAS_LEITURA_DIAS: i64 = 48;
 const DIAS_VENCE_MEDIA: i64 = 3;
+/// O que já chegou vencido há mais que isto vai para um grupo próprio, abaixo dos prazos abertos.
+const DIAS_CHEGOU_VENCIDO: i64 = 7;
 const DIAS_PARADO: i64 = 30;
 const DIAS_PARADO_MEDIA: i64 = 90;
 
@@ -107,6 +109,9 @@ pub struct Painel {
     pub hoje: NaiveDate,
     pub conferidos: Vec<Linha>,
     pub sugeridos: Vec<Linha>,
+    /// Sugestões que já chegaram vencidas, a mais recente primeiro.
+    #[serde(default)]
+    pub vencidos: Vec<Linha>,
     pub chegou: Vec<Linha>,
     pub parados: Vec<Parado>,
     pub concluidos: Vec<Linha>,
@@ -305,6 +310,14 @@ fn linha_sugerida(item: Item, hoje: NaiveDate, proximo_util: NaiveDate) -> Optio
     })
 }
 
+/// A sugestão já estava vencida quando entrou no painel, e não é de poucos dias.
+fn chegou_vencida(linha: &Linha, agora: DateTime<FixedOffset>) -> bool {
+    let chegou = linha.item.chegou_em.with_timezone(agora.offset());
+    linha.data.is_some_and(|data| {
+        data < chegou.date_naive() && (agora.date_naive() - data).num_days() > DIAS_CHEGOU_VENCIDO
+    })
+}
+
 fn linha_conferida(
     item: Item,
     vencimento: NaiveDate,
@@ -403,6 +416,7 @@ pub fn montar(
     let hoje = agora.date_naive();
     let mut conferidos: Vec<Linha> = Vec::new();
     let mut sugeridos: Vec<Linha> = Vec::new();
+    let mut vencidos: Vec<Linha> = Vec::new();
     let mut chegou: Vec<Linha> = Vec::new();
     let mut concluidos: Vec<Linha> = Vec::new();
     let mut processos_abertos: Vec<String> = Vec::new();
@@ -432,7 +446,14 @@ pub fn montar(
             continue;
         }
         if let Some(linha) = linha_sugerida(item.clone(), hoje, proximo_util) {
-            sugeridos.push(linha);
+            if chegou_vencida(&linha, agora) {
+                vencidos.push(Linha {
+                    urgencia: Urgencia::Media,
+                    ..linha
+                });
+            } else {
+                sugeridos.push(linha);
+            }
             continue;
         }
         if !item.visto {
@@ -447,12 +468,14 @@ pub fn montar(
     for linha in &sugeridos {
         processos_abertos.push(linha.item.processo.clone());
     }
-    for linha in &chegou {
+    for linha in vencidos.iter().chain(&chegou) {
         processos_abertos.push(linha.item.processo.clone());
     }
 
     ordenar_linhas(&mut conferidos);
     ordenar_linhas(&mut sugeridos);
+    ordenar_linhas(&mut vencidos);
+    vencidos.reverse();
     ordenar_chegou(&mut chegou);
     ordenar_concluidos(&mut concluidos);
 
@@ -486,6 +509,7 @@ pub fn montar(
         && fontes_vistas.iter().all(|fonte| fonte.respondeu)
         && conferidos.is_empty()
         && sugeridos.is_empty()
+        && vencidos.is_empty()
         && chegou.is_empty()
         && parados.is_empty();
 
@@ -493,6 +517,7 @@ pub fn montar(
         hoje,
         conferidos,
         sugeridos,
+        vencidos,
         chegou,
         parados,
         concluidos,

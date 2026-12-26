@@ -54,9 +54,9 @@ Os prazos e as datas são sempre estimativas. O calendário forense não conhece
 
 ### 2.8. Usar o painel do dia
 1. No cockpit, abra a área Trabalho e clique em "Painel do dia".
-2. Na primeira vez, preencha o número da OAB e a UF em "OAB consultada no Diário" e clique em "Guardar".
+2. Na primeira vez, preencha o número da OAB e a UF em "OAB consultada no Diário" e clique em "Guardar". A primeira consulta traz também o prazo que venceu há até 30 dias, para você ver se o ato foi cumprido; o que venceu antes disso não aparece.
 3. Clique em "Atualizar agora". A consulta roda sozinha e a tela se atualiza.
-4. Leia de cima para baixo: prazos conferidos, prazos sugeridos, o que chegou e os processos parados. Cada linha diz por que está naquela posição.
+4. Leia de cima para baixo: prazos conferidos, prazos sugeridos, os que já chegaram vencidos há mais de 7 dias, o que chegou e os processos parados. Cada linha diz por que está naquela posição.
 5. Prazo com o selo "Sugestão, confira" ainda não vale. Leia o ato, acerte a data em "Vence em" se for preciso e clique em "Conferi, gravar este prazo". Só então ele passa para os conferidos.
 6. Olhe "Fontes consultadas". Se uma fonte aparece como "não consultada", a lista pode estar incompleta. "Nada a fazer" só aparece quando todas responderam no dia.
 7. Para guardar a prova da publicação, clique em "Guardar a certidão". O PDF guardado nunca é trocado. O tribunal gera o PDF na hora do pedido: o SHA-256 prova que o arquivo guardado não mudou, não que outro PDF do mesmo ato sai igual.
