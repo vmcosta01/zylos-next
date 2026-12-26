@@ -215,6 +215,28 @@ pub async fn post_json<B: Serialize, T: DeserializeOwned>(
     Ok(post_json_http(path, body).await?)
 }
 
+/// `POST path` com um arquivo cru no corpo → JSON; o erro traz o motivo que o gateway deu.
+pub async fn enviar_bytes<T: DeserializeOwned>(
+    path: &str,
+    bytes: js_sys::Uint8Array,
+) -> Result<T, String> {
+    let resp = crate::auth::authed(Request::post(&api_url(path)?))
+        .header("Content-Type", "application/octet-stream")
+        .body(bytes)
+        .map_err(|e| format!("{e:?}"))?
+        .send()
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    if !resp.ok() {
+        let status = resp.status();
+        return Err(texto_do_problema(
+            status,
+            &resp.text().await.unwrap_or_default(),
+        ));
+    }
+    Ok(ler(resp).await?)
+}
+
 /// `PUT path` com corpo JSON → JSON.
 pub async fn put_json<B: Serialize, T: DeserializeOwned>(
     path: &str,

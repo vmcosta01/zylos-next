@@ -116,6 +116,7 @@ pub mod presenca;
 pub mod projeto_agenda;
 mod projeto_novo;
 pub mod projetos_api;
+pub mod protocolos_api;
 pub mod prs_api;
 pub mod prs_investigador;
 pub mod quadros_api;
@@ -893,6 +894,7 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
                 .merge(skills_registry)
                 .merge(federation)
                 .merge(files)
+                .merge(protocolos_api::rotas())
                 .merge(agents_api::create_agents_router(state.swarm.clone()))
                 .merge(subagents_api::create_subagents_router(state.swarm.clone()))
                 .merge(conversas)

@@ -46,6 +46,7 @@ pub enum Tab {
     Activity,
     Execucoes,
     Avaliacoes,
+    Peticoes,
     Rastreios,
     Fluxos,
     Grafos,
@@ -68,7 +69,7 @@ struct InfoAba {
 }
 
 #[rustfmt::skip]
-const INFO: [InfoAba; 46] = [
+const INFO: [InfoAba; 47] = [
     InfoAba { tab: Tab::Agents, css: "tab-agents", chave: "tab.agents", nome: ("Agentes", "Agents"), descricao: ("Agentes", "Agents") },
     InfoAba { tab: Tab::Tasks, css: "tab-tasks", chave: "tab.tasks", nome: ("Tarefas", "Tasks"), descricao: ("Tarefas", "Tasks") },
     InfoAba { tab: Tab::Memory, css: "tab-memory", chave: "tab.memory", nome: ("Memória", "Memory"), descricao: ("Memória", "Memory") },
@@ -108,6 +109,7 @@ const INFO: [InfoAba; 46] = [
     InfoAba { tab: Tab::Activity, css: "tab-activity", chave: "tab.activity", nome: ("Activity", "Activity"), descricao: ("Atividade", "Activity") },
     InfoAba { tab: Tab::Execucoes, css: "tab-execucoes", chave: "tab.execucoes", nome: ("Execuções", "Agent runs"), descricao: ("Execuções do agente", "Agent runs") },
     InfoAba { tab: Tab::Avaliacoes, css: "tab-avaliacoes", chave: "tab.avaliacoes", nome: ("Avaliações", "Evaluations"), descricao: ("Avaliações (datasets e experimentos)", "Evaluations (datasets and experiments)") },
+    InfoAba { tab: Tab::Peticoes, css: "tab-peticoes", chave: "tab.peticoes", nome: ("Protocolos", "Court filings"), descricao: ("Petições para o PJe: arquivos, conferência, roteiro e recibo", "Petitions for PJe: files, checks, copy script and receipt") },
     InfoAba { tab: Tab::Rastreios, css: "tab-rastreios", chave: "tab.rastreios", nome: ("Rastreamentos", "Crawls"), descricao: ("Rastreamento de sites (crawler)", "Website crawling (crawler)") },
     InfoAba { tab: Tab::Fluxos, css: "tab-fluxos", chave: "tab.fluxos", nome: ("Fluxos", "Flows"), descricao: ("Editor visual de fluxos", "Visual flow editor") },
     InfoAba { tab: Tab::Grafos, css: "tab-grafos", chave: "tab.grafos", nome: ("Grafos", "Graphs"), descricao: ("Grafos com time-travel (voltar a um passo, editar e seguir)", "Graphs with time travel (go back to a step, edit and continue)") },
@@ -119,8 +121,8 @@ const INFO: [InfoAba; 46] = [
 
 impl Tab {
     /// Todas as abas, na ordem exibida na barra de navegação (a do `enum` e de `INFO`).
-    pub const ALL: [Tab; 46] = {
-        let mut todas = [Tab::Agents; 46];
+    pub const ALL: [Tab; 47] = {
+        let mut todas = [Tab::Agents; 47];
         let mut i = 0;
         while i < todas.len() {
             todas[i] = INFO[i].tab;
@@ -252,6 +254,7 @@ impl Area {
             Area::Conhecimento => &[
                 Tab::Documentos,
                 Tab::Memory,
+                Tab::Peticoes,
                 Tab::Rastreios,
                 Tab::Files,
                 Tab::Skills,

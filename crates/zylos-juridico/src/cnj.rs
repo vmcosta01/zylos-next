@@ -67,6 +67,26 @@ pub fn ler(texto: &str) -> Option<Numero> {
     })
 }
 
+/// Os números de processo de um texto, na ordem em que aparecem. Aceita o número quebrado entre
+/// linhas, colado a "Processo:" e, se o dígito confere, escrito sem pontuação.
+pub fn no_texto(texto: &str) -> Vec<Numero> {
+    static R: std::sync::OnceLock<Option<regex::Regex>> = std::sync::OnceLock::new();
+    let re = R.get_or_init(|| {
+        regex::Regex::new(
+            r"\b\d{7}\s?-\s?\d{2}\s?\.\s?\d{4}\s?\.\s?\d\s?\.\s?\d{2}\s?\.\s?\d{4}\b|\b\d{20}\b",
+        )
+        .ok()
+    });
+    let Some(re) = re else { return Vec::new() };
+    re.find_iter(texto)
+        .filter_map(|m| {
+            let junto: String = m.as_str().chars().filter(|c| !c.is_whitespace()).collect();
+            let numero = ler(&junto)?;
+            (junto.contains('-') || numero.valido()).then_some(numero)
+        })
+        .collect()
+}
+
 impl Numero {
     /// O dígito verificador confere?
     pub fn valido(&self) -> bool {

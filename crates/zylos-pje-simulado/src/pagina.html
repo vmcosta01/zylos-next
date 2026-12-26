@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>{{titulo}}</title>
+<style>
+body { font-family: sans-serif; margin: 1.5em; color: #222; }
+.faixa { background: #fff3cd; border: 1px solid #e6c200; padding: .5em; margin-bottom: 1em; }
+h1 { font-size: 1.3em; }
+label { display: block; margin-top: .8em; }
+input, select { margin-top: .2em; }
+button { margin-top: .8em; padding: .4em 1em; }
+button:disabled { opacity: .5; }
+.aviso { background: #f8d7da; border: 1px solid #c00; padding: .5em; margin: .8em 0; }
+.falta { color: #900; }
+.dialogo { position: fixed; inset: 0; background: rgba(0,0,0,.4); display: flex; align-items: center; justify-content: center; }
+.dialogo .caixa { background: #fff; padding: 1em; border: 1px solid #333; }
+.anexo { border-top: 1px solid #ccc; padding: .5em 0; }
+</style>
+</head>
+<body>
+<div class="faixa">PJe SIMULADO, só para testes</div>
+{{corpo}}
+<script>
+// Um pedido por vez, na ordem: a resposta redesenha o miolo inteiro, como o PJe faz.
+let fila = Promise.resolve();
+let avisoFechado = false;
+const porId = (id) => document.getElementById(id);
+
+function redesenhar(html) {
+  const foco = document.activeElement && document.activeElement.id;
+  porId("juntada").innerHTML = html;
+  if (foco && porId(foco)) porId(foco).focus();
+  prepararMiolo();
+}
+function prepararMiolo() {
+  const dialogo = document.querySelector("[role=dialog]");
+  if (dialogo && avisoFechado) dialogo.remove();
+  const botao = porId("btn-assinador");
+  if (botao && botao.dataset.muda) setTimeout(() => trocarBotao(botao), Number(botao.dataset.muda));
+}
+// O botão novo assina outro documento. Com o texto igual, só o servidor sabe disso.
+function trocarBotao(botao) {
+  if (!botao.isConnected) return;
+  const outro = document.createElement("button");
+  outro.type = "button";
+  outro.id = botao.id;
+  outro.textContent = botao.textContent + (botao.dataset.igual === "true" ? "" : " do lote");
+  outro.rota = "/pje/assinar-outro";
+  botao.replaceWith(outro);
+}
+async function mandar(rota, dados) {
+  const arquivo = dados instanceof FormData;
+  const pedido = { method: "POST", body: arquivo ? dados : JSON.stringify(dados) };
+  if (!arquivo) pedido.headers = { "Content-Type": "application/json" };
+  const r = await fetch(rota, pedido);
+  if (r.status === 401) location.href = "/pje/login.seam";
+  else if (r.status === 422 || (r.ok && rota !== "/pje/assinar")) redesenhar(await r.text());
+  else if (r.ok) location.href = (await r.json()).ir;
+  else throw new Error("sem resposta");
+}
+function enfileirar(rota, dados) {
+  fila = fila.then(() => mandar(rota, dados)).catch(() => avisar("O servidor não respondeu"));
+}
+function avisar(texto) {
+  if (porId("situacao")) porId("situacao").textContent = texto;
+}
+document.addEventListener("change", (ev) => {
+  const c = ev.target;
+  if (c.type === "file") {
+    for (const arquivo of c.files) {
+      const dados = new FormData();
+      dados.append("arquivo", arquivo);
+      fila = fila.then(() => avisar("Enviando..."));
+      enfileirar(c.dataset.url, dados);
+    }
+  } else if (c.dataset.campo) {
+    const valor = c.type === "checkbox" ? String(c.checked) : c.value;
+    enfileirar("/pje/campo", { campo: c.dataset.campo, valor });
+  }
+});
+document.addEventListener("click", (ev) => {
+  const c = ev.target.closest("button, a");
+  if (!c) return;
+  const clique = JSON.stringify({ controle: c.textContent.trim(), confiavel: ev.isTrusted });
+  const headers = { "Content-Type": "application/json" };
+  fetch("/pje/clique", { method: "POST", keepalive: true, headers, body: clique });
+  if (c.dataset.retirar) enfileirar("/pje/retirar", { id: Number(c.dataset.retirar) });
+  if (c.dataset.ciencia) {
+    ev.preventDefault();
+    fetch("/pje/ciencia", { method: "POST" });
+  }
+  if (c.dataset.fechar) {
+    avisoFechado = true;
+    c.closest("[role=dialog]").remove();
+  }
+  if (c.id === "btn-assinador") {
+    c.disabled = true;
+    avisar("Aguardando o assinador...");
+    enfileirar(c.rota || "/pje/assinar", {});
+  }
+});
+prepararMiolo();
+</script>
+</body>
+</html>

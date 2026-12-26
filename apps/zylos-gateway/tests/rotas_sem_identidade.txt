@@ -83,3 +83,19 @@ zylos-modelo-falso/lib::rota_models  # F39 E: servidor de modelo falso só para 
 zylos-modelo-falso/lib::rota_sleep  # F39 E: servidor de modelo falso só para testes (imita a API OpenAI e o dormir/acordar do llama-server); não faz parte do gateway
 zylos-modelo-falso/lib::rota_wake_up  # F39 E: servidor de modelo falso só para testes (imita a API OpenAI e o dormir/acordar do llama-server); não faz parte do gateway
 sala_api::sinal  # F49.4: WebSocket público da sala; quem entra se identifica pelo convite (256 bits, uso limitado) na primeira mensagem, e só o dono aprova
+zylos-pje-simulado/rotas::anexo  # F86.7: PJe de mentira só para testes, em 127.0.0.1; não faz parte do gateway
+zylos-pje-simulado/rotas::assinar  # F86.7: PJe de mentira só para testes, em 127.0.0.1; não faz parte do gateway
+zylos-pje-simulado/rotas::assinar_outro  # F86.7: PJe de mentira só para testes, em 127.0.0.1; não faz parte do gateway
+zylos-pje-simulado/rotas::autos  # F86.7: PJe de mentira só para testes, em 127.0.0.1; não faz parte do gateway
+zylos-pje-simulado/rotas::campo  # F86.7: PJe de mentira só para testes, em 127.0.0.1; não faz parte do gateway
+zylos-pje-simulado/rotas::ciencia  # F86.7: PJe de mentira só para testes, em 127.0.0.1; não faz parte do gateway
+zylos-pje-simulado/rotas::clique  # F86.7: PJe de mentira só para testes, em 127.0.0.1; não faz parte do gateway
+zylos-pje-simulado/rotas::comprovante  # F86.7: PJe de mentira só para testes, em 127.0.0.1; não faz parte do gateway
+zylos-pje-simulado/rotas::entrar  # F86.7: PJe de mentira só para testes, em 127.0.0.1; não faz parte do gateway
+zylos-pje-simulado/rotas::juntada  # F86.7: PJe de mentira só para testes, em 127.0.0.1; não faz parte do gateway
+zylos-pje-simulado/rotas::login  # F86.7: PJe de mentira só para testes, em 127.0.0.1; não faz parte do gateway
+zylos-pje-simulado/rotas::painel  # F86.7: PJe de mentira só para testes, em 127.0.0.1; não faz parte do gateway
+zylos-pje-simulado/rotas::principal  # F86.7: PJe de mentira só para testes, em 127.0.0.1; não faz parte do gateway
+zylos-pje-simulado/rotas::processo  # F86.7: PJe de mentira só para testes, em 127.0.0.1; não faz parte do gateway
+zylos-pje-simulado/rotas::recibo_pdf  # F86.7: PJe de mentira só para testes, em 127.0.0.1; não faz parte do gateway
+zylos-pje-simulado/rotas::retirar  # F86.7: PJe de mentira só para testes, em 127.0.0.1; não faz parte do gateway
