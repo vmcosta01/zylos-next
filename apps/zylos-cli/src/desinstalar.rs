@@ -265,6 +265,9 @@ pub struct Plano {
     pub apagar_pasta: Option<PathBuf>,
     /// Por que a pasta de dados fica.
     pub pasta_mantida: Option<String>,
+    /// Com `--sem-copia`, a pasta é apagada de verdade; sem ele, é renomeada para
+    /// `<pasta>.apagada-<AAAAMMDD-HHMMSS>`.
+    pub sem_copia: bool,
 }
 
 fn comando_do_zylos(cmd: &str) -> bool {
@@ -284,6 +287,7 @@ pub fn planejar(
     pasta_atual: &Path,
     dados: &Path,
     apagar_dados: bool,
+    sem_copia: bool,
 ) -> Plano {
     let entradas_mcp = configs(ambiente, pasta_atual)
         .into_iter()
@@ -311,6 +315,7 @@ pub fn planejar(
         entradas_mcp,
         apagar_pasta,
         pasta_mantida,
+        sem_copia,
     }
 }
 
@@ -327,11 +332,34 @@ fn formatar_plano(p: &Plano) -> String {
         ));
     }
     match (&p.apagar_pasta, &p.pasta_mantida) {
-        (Some(pasta), _) => s.push_str(&format!("  apagar {}\n", pasta.display())),
+        (Some(pasta), _) if p.sem_copia => {
+            s.push_str(&format!("  apagar {} de vez, sem cópia\n", pasta.display()));
+        }
+        (Some(pasta), _) => s.push_str(&format!(
+            "  guardar {} em {}.apagada-<AAAAMMDD-HHMMSS> (pode apagar à mão depois)\n",
+            pasta.display(),
+            pasta.display()
+        )),
         (None, Some(motivo)) => s.push_str(&format!("  a pasta de dados fica: {motivo}\n")),
         (None, None) => {}
     }
     s
+}
+
+/// Tira a pasta de dados: renomeia para o irmão `<pasta>.apagada-<AAAAMMDD-HHMMSS>` e
+/// devolve o novo caminho, ou apaga de verdade se `sem_copia`.
+fn tirar_pasta(pasta: &Path, sem_copia: bool) -> std::io::Result<Option<PathBuf>> {
+    if sem_copia {
+        std::fs::remove_dir_all(pasta)?;
+        return Ok(None);
+    }
+    let guardada = PathBuf::from(format!(
+        "{}.apagada-{}",
+        pasta.display(),
+        chrono::Utc::now().format("%Y%m%d-%H%M%S")
+    ));
+    std::fs::rename(pasta, &guardada)?;
+    Ok(Some(guardada))
 }
 
 /// Espera até `prazo` o anúncio do gateway sumir (o daemon apaga ao sair).
@@ -346,11 +374,11 @@ fn esperar_sumir(anuncio: &Path, prazo: Duration) -> bool {
     true
 }
 
-pub async fn desinstalar(sim: bool, apagar_dados: bool, json: bool) -> Result<()> {
+pub async fn desinstalar(sim: bool, apagar_dados: bool, sem_copia: bool, json: bool) -> Result<()> {
     let ambiente = |k: &str| std::env::var(k).ok();
     let pasta_atual = std::env::current_dir()?;
     let dados = zylos_pensar::casa_zylos(&ambiente);
-    let plano = planejar(&ambiente, &pasta_atual, &dados, apagar_dados);
+    let plano = planejar(&ambiente, &pasta_atual, &dados, apagar_dados, sem_copia);
     if json {
         println!("{}", serde_json::to_string_pretty(&plano)?);
     } else {
@@ -409,8 +437,13 @@ pub async fn desinstalar(sim: bool, apagar_dados: bool, json: bool) -> Result<()
     if let Some(pasta) = &plano.apagar_pasta {
         // Confere de novo: entre o plano e agora a pasta pode ter mudado.
         pasta_e_do_zylos(pasta, &ambiente).map_err(anyhow::Error::msg)?;
-        std::fs::remove_dir_all(pasta)?;
-        println!("apagada {}", pasta.display());
+        match tirar_pasta(pasta, plano.sem_copia)? {
+            Some(guardada) => println!(
+                "pasta guardada em {} (pode apagar à mão)",
+                guardada.display()
+            ),
+            None => println!("apagada {}", pasta.display()),
+        }
     }
     print!(
         "{}",
@@ -537,7 +570,7 @@ mod testes {
         let dados = tmp.path().join(".zylos");
         fs::create_dir_all(&dados).unwrap();
         fs::write(dados.join(SENTINELA_PASTA), "").unwrap();
-        let p = planejar(&casa(&tmp), tmp.path(), &dados, true);
+        let p = planejar(&casa(&tmp), tmp.path(), &dados, true, false);
         assert_eq!(p.entradas_mcp.len(), 1);
         assert_eq!(p.entradas_mcp[0].0, "cursor");
         assert_eq!(p.entradas_mcp[0].2, ["zylos", "zylos-b1"]);
@@ -548,11 +581,24 @@ mod testes {
             "ZYLOS_DADOS" => Some(dados.display().to_string()),
             _ => None,
         };
-        let p = planejar(&var, tmp.path(), &dados, true);
+        let p = planejar(&var, tmp.path(), &dados, true, false);
         assert!(p.apagar_pasta.is_none());
         assert!(p.pasta_mantida.unwrap().contains("ZYLOS_DADOS"));
-        let p = planejar(&casa(&tmp), tmp.path(), &dados, false);
+        let p = planejar(&casa(&tmp), tmp.path(), &dados, false, false);
         assert!(p.pasta_mantida.unwrap().contains("--apagar-dados"));
+    }
+
+    #[test]
+    fn a_pasta_de_dados_e_guardada_ao_lado_salvo_com_sem_copia() {
+        let tmp = TempDir::new().unwrap();
+        let dados = tmp.path().join(".zylos");
+        fs::create_dir_all(&dados).unwrap();
+        fs::write(dados.join("a.db"), "dados").unwrap();
+        let guardada = tirar_pasta(&dados, false).unwrap().unwrap();
+        assert!(!dados.exists());
+        assert_eq!(fs::read_to_string(guardada.join("a.db")).unwrap(), "dados");
+        assert_eq!(tirar_pasta(&guardada, true).unwrap(), None);
+        assert!(!guardada.exists());
     }
 
     #[test]

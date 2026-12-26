@@ -19,6 +19,7 @@ input-injection = ["dep:enigo"]
 
 [dependencies]
 zylos-telas = { workspace = true }
+zylos-posse = { workspace = true }
 zylos-contrato = { workspace = true }
 zylos-relogio = { workspace = true, features = ["tokio"] }
 zylos-migracoes = { workspace = true, features = ["sqlx"] }
@@ -53,6 +54,7 @@ zylos-processos = { workspace = true }
 zylos-prs = { workspace = true }
 zylos-rastreador = { workspace = true }
 zylos-minutas = { workspace = true }
+zylos-ponte = { workspace = true }
 zylos-juridico-ferramentas = { workspace = true }
 zylos-browser-persistent = { workspace = true }
 zylos-rag = { workspace = true }

@@ -1463,6 +1463,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .merge(crate::telas_api::rotas())
         .merge(crate::cofre_tenant::rotas())
         .merge(crate::pje_api::rotas())
+        .merge(crate::painel_dia_api::rotas())
         .merge(crate::tokens_pessoais::rotas())
         .merge(crate::cotas::rotas())
         .merge(crate::presenca::rotas())
@@ -2639,10 +2640,12 @@ async fn montar(
         simplificar: enc.simplificar,
         podar_testes: enc.podar_testes,
     });
-    // F38.10: com ZYLOS_RESUMO_ANTES=1, tarefa grande começa no modo plano e só muda algo
-    // depois de a pessoa aprovar um resumo simples ("teste rápido" passa, com registro).
-    if std::env::var("ZYLOS_RESUMO_ANTES").as_deref() == Ok("1") {
-        agente = agente.com_porte(zylos_agente::porte::Config::default());
+    // F38.10: tarefa grande começa no modo plano e só muda algo depois de a pessoa aprovar um
+    // resumo simples ("teste rápido" passa, com registro). De fábrica vale para bot que
+    // programa; ZYLOS_RESUMO_ANTES=1 vale para todos e ZYLOS_RESUMO_ANTES=0 desliga.
+    let resumo = std::env::var("ZYLOS_RESUMO_ANTES").ok();
+    if let Some(cfg) = zylos_agente::porte::do_ambiente(resumo.as_deref()) {
+        agente = agente.com_porte(cfg);
     }
     // F40.4: observações antigas em começo+fim (`[contexto]`).
     agente = agente
@@ -4169,6 +4172,7 @@ pub async fn restaurar(st: &ExecucoesState) -> usize {
                 // Esperando aprovação ou resposta: fica parada até alguém decidir.
                 // A queda anula as aprovações antigas (76.1).
                 zylos_agente::retomada_fixa::descartar_aprovacoes(&mut e);
+                m.agente.refazer_previas(&mut e);
                 if let (Some(p), EstadoExecucao::AguardandoAprovacao | EstadoExecucao::Travada) =
                     (st.seguranca.caixa.clone(), e.estado)
                 {
@@ -4960,6 +4964,18 @@ fn publica(e: &Execucao) -> Value {
     if let Some(o) = v.as_object_mut() {
         o.remove("sistema");
         o.remove("ultima_assinatura");
+        // F39.105: as prévias só existem na memória; saem daqui, sem os valores de senha.
+        if !e.previas.is_empty() {
+            let previas: serde_json::Map<String, Value> = e
+                .previas
+                .iter()
+                .map(|(id, diff)| {
+                    let diff = zylos_agente::valores_secretos::trocar(diff, &e.valores_secretos);
+                    (id.clone(), Value::String(diff))
+                })
+                .collect();
+            o.insert("previas".into(), Value::Object(previas));
+        }
         // F37.7: quanto da entrada veio do cache de prompt.
         if let (Some(t), Some(g)) = (e.gasto.taxa_cache(), o.get_mut("gasto")) {
             g["taxa_cache"] = json!(t);
@@ -4978,7 +4994,8 @@ fn publica(e: &Execucao) -> Value {
             }
         }
     }
-    v
+    // A pessoa vê o dado, não a etiqueta que o esconde do provedor (F73.6).
+    zylos_egress::pessoal::revelar_json(&v)
 }
 
 fn resumo(e: &Execucao) -> Value {

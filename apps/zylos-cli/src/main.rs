@@ -61,6 +61,7 @@ mod nfse;
 mod peca;
 mod pergunta;
 mod politicas;
+mod ponte;
 mod portao;
 mod prescricao;
 mod problema;
@@ -335,6 +336,9 @@ enum Commands {
         /// Apaga também a pasta de dados (nunca a apontada por ZYLOS_DADOS)
         #[arg(long)]
         apagar_dados: bool,
+        /// Apaga a pasta de dados de verdade, sem guardar uma cópia renomeada
+        #[arg(long)]
+        sem_copia: bool,
     },
     /// Saídas guardadas das execuções (`<<ccr:CHAVE>>`), inteiras e em ordem
     Contexto {
@@ -366,6 +370,8 @@ enum Commands {
     },
     /// Confere as citações de lei de um texto contra o acervo local (sem rede, sem modelo)
     Citacoes(citacoes::ArgsCitacoes),
+    /// Pontes para programas sem API: autorizar, achar os dados, provar, ler e gravar
+    Ponte(ponte::ArgsPonte),
     /// Lê, compara, revisa e monta contratos em Word (.docx), sem rede e sem modelo
     Contrato(contrato::ArgsContrato),
     /// Acompanha um processo pelo DataJud: movimentações novas e alertas
@@ -761,6 +767,7 @@ async fn principal() -> Result<()> {
     match command {
         Commands::Servico { action } => servico::rodar(&action)?,
         Commands::Status => cmd_status(&client, &gateway_url).await?,
+        Commands::Ponte(a) => ponte::rodar(a, &gateway_url).await?,
         Commands::Portao(a) => portao::rodar(a, &gateway_url, cli.format == "json").await?,
         Commands::Decisor(a) => decisor::rodar(a, cli.format == "json")?,
         Commands::Contrato(a) => contrato::rodar(a)?,
@@ -1036,9 +1043,11 @@ async fn principal() -> Result<()> {
             )
             .await?
         }
-        Commands::Desinstalar { sim, apagar_dados } => {
-            desinstalar::desinstalar(sim, apagar_dados, cli.format == "json").await?
-        }
+        Commands::Desinstalar {
+            sim,
+            apagar_dados,
+            sem_copia,
+        } => desinstalar::desinstalar(sim, apagar_dados, sem_copia, cli.format == "json").await?,
         Commands::Contexto { acao } => contexto::rodar(&gateway_url, acao).await?,
         Commands::Problema {
             comando,

@@ -65,8 +65,8 @@ fn hoje() -> NaiveDate {
 
 /// Abre o livro do `tenant` dentro da `casa` do zylos. O comando do dono usa o mesmo.
 pub fn livro(casa: &Path, tenant: &str) -> Result<Livro, ErroHonorarios> {
-    let pasta = crate::pje::estado::nome_da_pasta(tenant);
-    Livro::abrir(&casa.join("honorarios").join(pasta).join("honorarios.db"))
+    let pasta = crate::pje::estado::pasta_do_tenant(casa, "honorarios", tenant);
+    Livro::abrir(&pasta.join("honorarios.db"))
 }
 
 async fn rodar(

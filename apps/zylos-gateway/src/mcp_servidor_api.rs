@@ -78,6 +78,11 @@ const SESSOES_POR_DONO: usize = 32;
 #[derive(Default)]
 pub struct SessoesMcp(dashmap::DashMap<String, (Arc<Sessao>, String, Instant)>);
 
+/// Quem está do outro lado do MCP é outro modelo: dado de pessoa não sai (F73.6).
+fn texto_para_fora(texto: &str) -> Conteudo {
+    Conteudo::Texto(zylos_egress::pessoal::esconder(texto))
+}
+
 impl SessoesMcp {
     fn pegar(&self, id: &str, dono: &str) -> Option<Arc<Sessao>> {
         let mut e = self.0.get_mut(id)?;
@@ -382,7 +387,7 @@ impl Zylos {
                 conteudo: partes
                     .into_iter()
                     .filter_map(|p| match p {
-                        Parte::Texto { texto } => Some(Conteudo::Texto(texto)),
+                        Parte::Texto { texto } => Some(texto_para_fora(&texto)),
                         Parte::Imagem { mime, base64 } => Some(Conteudo::Imagem { mime, base64 }),
                         // Raciocínio do modelo não sai pelo MCP.
                         Parte::Raciocinio { .. } | Parte::Bloco { .. } => None,
@@ -927,7 +932,7 @@ impl Zylos {
             conteudo: partes
                 .into_iter()
                 .filter_map(|p| match p {
-                    Parte::Texto { texto } => Some(Conteudo::Texto(texto)),
+                    Parte::Texto { texto } => Some(texto_para_fora(&texto)),
                     Parte::Imagem { mime, base64 } => Some(Conteudo::Imagem { mime, base64 }),
                     // Raciocínio do modelo não sai pelo MCP.
                     Parte::Raciocinio { .. } | Parte::Bloco { .. } => None,

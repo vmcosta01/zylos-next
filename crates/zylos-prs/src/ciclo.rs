@@ -4,6 +4,7 @@
 
 pub use crate::aviso::Aviso;
 use crate::ci::{self, Acao};
+use crate::conformidade;
 use crate::estado::{Estado, MergeFeito, Pedido};
 use crate::fila::{self, Bancada};
 use crate::forja::{ErroForja, Forja};
@@ -74,6 +75,20 @@ pub trait Repositorio: Bancada {
             motivo: "este repositório não sabe rodar a prova".into(),
         }
     }
+    /// O arquivo existe no commit? Erro = não deu para olhar.
+    fn existe_no_commit(&self, sha: &str, caminho: &str) -> Result<bool, ErroGit> {
+        Ok(self.ler_no_commit(sha, caminho).is_some())
+    }
+    /// Mensagens dos commits do PR, para saber se um bot o escreveu, e com que modelo.
+    fn mensagens(&self, pr: &Pr) -> Result<String, ErroGit> {
+        let _ = pr;
+        Ok(String::new())
+    }
+    /// Chaves, caminhos pessoais e afins nos commits do PR, já mascarados; vazio = limpo.
+    fn vazamentos(&self, pr: &Pr) -> Result<String, ErroGit> {
+        let _ = pr;
+        Ok(String::new())
+    }
 }
 
 impl Repositorio for GitLocal {
@@ -113,6 +128,15 @@ impl Repositorio for GitLocal {
     }
     fn provar_teste(&self, pr: &Pr) -> Prova {
         GitLocal::provar_teste(self, pr)
+    }
+    fn existe_no_commit(&self, sha: &str, caminho: &str) -> Result<bool, ErroGit> {
+        GitLocal::existe_no_commit(self, sha, caminho)
+    }
+    fn mensagens(&self, pr: &Pr) -> Result<String, ErroGit> {
+        GitLocal::mensagens(self, pr)
+    }
+    fn vazamentos(&self, pr: &Pr) -> Result<String, ErroGit> {
+        GitLocal::vazamentos(self, pr)
     }
 }
 
@@ -276,6 +300,15 @@ impl Config {
         let mut v = self.logins_victor.clone();
         v.push(self.login_zylos.clone());
         v
+    }
+
+    /// PR aberto por um bot do zylos. Quando o zylos usa o login da pessoa, valem o ramo e a
+    /// marca que o programa deixa nos commits do bot.
+    fn de_bot(&self, pr: &Pr, mensagens: &str) -> bool {
+        let e_login = |l: &String| l.eq_ignore_ascii_case(&pr.autor);
+        let pelo_login = e_login(&self.login_zylos)
+            && (!self.logins_victor.iter().any(e_login) || pr.ramo.starts_with("zylos/"));
+        pelo_login || conformidade::escrito_por_bot(mensagens)
     }
 
     /// De onde veio o PR, pelo autor e pelo nome do ramo.
@@ -704,6 +737,118 @@ async fn rascunho_pode_sair(
     revisao::pode_sair_de_rascunho(rev, &pedido, estado, cfg.teto_dia_usd, &dia(agora), agora).await
 }
 
+/// A revisão de um PR pelos dois modelos, com a prova no PR e os avisos à pessoa.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "portas e estado do ciclo, usados num só lugar"
+)]
+async fn revisar_pr(
+    forja: &dyn Forja,
+    repo: &dyn Repositorio,
+    avisos: &dyn Avisos,
+    rev: &dyn revisao::Revisor,
+    estado: &mut Estado,
+    cfg: &Config,
+    pr: &Pr,
+    arquivos: &[crate::modelo::ArquivoMudado],
+    agora: &str,
+    r: &mut Relatorio,
+) -> revisao::DecisaoRevisao {
+    let (pedido, sintaxe) = pedido_de_revisao(repo, estado, pr, arquivos);
+    let hoje = dia(agora);
+    let (mut decisao, mut reg) =
+        revisao::revisar(Some(rev), &pedido, estado, cfg.teto_dia_usd, &hoje, agora).await;
+    crate::sintaxe::juntar(&mut decisao, &mut reg, sintaxe);
+    // F56.6: a prova da revisão fica no PR, para o check de CI conferir.
+    if estado.avisar_uma_vez(format!("{}:{}:marcador", pr.numero, pr.sha)) {
+        let caminhos: Vec<String> = arquivos.iter().map(|a| a.caminho.clone()).collect();
+        let texto = crate::marcador::renderizar(&crate::marcador::de_registro(&reg, &caminhos));
+        if let Err(e) = forja.comentar(pr.numero, &texto).await {
+            tracing::warn!("#{}: marcador de revisão não foi comentado: {e}", pr.numero);
+        }
+    }
+    // F50.3/50.4: o laço da revisão ou uma contestação pede o Victor.
+    if let Some(pergunta) = &reg.pergunta {
+        if estado.avisar_uma_vez(format!("{}:{}:laco", pr.numero, pr.sha)) {
+            let txt = format!(
+                "A revisão do PR #{} \"{}\" precisa de você: {pergunta}.",
+                pr.numero, pr.titulo
+            );
+            avisos.avisar(&Aviso::texto(txt.clone())).await;
+            r.avisos.push(txt);
+        }
+    }
+    if let Some(txt) = revisao::aviso_pulo(&reg, cfg.teto_dia_usd) {
+        let chave_pulo = format!("{}:{}:pulo", pr.numero, pr.sha);
+        if estado.avisar_uma_vez(chave_pulo) {
+            avisos.avisar(&Aviso::texto(txt.clone())).await;
+            r.avisos.push(txt);
+            r.revisoes_puladas.push(pr.numero);
+        }
+    }
+    decisao
+}
+
+/// O que o PR do bot não pode ter ou esqueceu, em texto para o comentário. `segue_documento`: o
+/// repositório tem o documento de conceitos.
+async fn falta_ao_bot(
+    forja: &dyn Forja,
+    repo: &dyn Repositorio,
+    cfg: &Config,
+    pr: &Pr,
+    segue_documento: bool,
+) -> Result<Option<String>, String> {
+    let vazou = repo
+        .vazamentos(pr)
+        .map_err(|e| format!("não conferi se há segredo nos commits: {e}"))?;
+    if !vazou.is_empty() {
+        return Ok(Some(format!(
+            "há chave, caminho pessoal, e-mail ou id interno nos commits:\n{vazou}"
+        )));
+    }
+    if !segue_documento {
+        return Ok(None);
+    }
+    let arquivos = forja
+        .arquivos(pr.numero)
+        .await
+        .map_err(|e| format!("não consegui ler o diff ({e})"))?;
+    let so_carimbo = arquivos
+        .iter()
+        .all(|a| crate::carimbo::arquivo_de_carimbo(&a.caminho, &cfg.arquivos_carimbo));
+    if so_carimbo {
+        return Ok(None);
+    }
+    let corpo = forja
+        .corpo(pr.numero)
+        .await
+        .map_err(|e| format!("não li a descrição ({e})"))?
+        .unwrap_or_default();
+    let faltas = conformidade::faltas(&corpo, &arquivos);
+    Ok((!faltas.is_empty()).then(|| faltas.join("; ")))
+}
+
+/// O revisor configurado que também escreveu o PR, se houver.
+fn quem_se_revisaria(rev: &dyn revisao::Revisor, escreveram: &[String]) -> Option<String> {
+    [revisao::Papel::Autor, revisao::Papel::Auditor]
+        .into_iter()
+        .map(|papel| rev.modelo(papel))
+        .find(|m| escreveram.iter().any(|e| conformidade::mesmo_modelo(e, m)))
+}
+
+/// Soma motivos à decisão: com algum motivo, nenhuma regra deixa entrar sem o sim.
+fn com_motivos(decisao: Decisao, novos: Vec<String>) -> Decisao {
+    if novos.is_empty() {
+        return decisao;
+    }
+    let mut motivos = match decisao {
+        Decisao::PedirSim { motivos } => motivos,
+        Decisao::PorRegra { .. } => Vec::new(),
+    };
+    motivos.extend(novos);
+    Decisao::PedirSim { motivos }
+}
+
 /// F57.15: uma volta pelas issues por commit do principal e por dia.
 async fn cuidar_das_issues(
     forja: &dyn Forja,
@@ -791,6 +936,13 @@ async fn rodar_dentro(
     }
 
     let autores = cfg.autores();
+    // Lido do principal, não do PR: um bot não desliga as regras apagando o documento.
+    let tem_documento = match &master_sha {
+        Some(sha) => repo
+            .existe_no_commit(sha, conformidade::DOCUMENTO)
+            .map_err(|e| e.to_string()),
+        None => Err("não li o ramo principal".into()),
+    };
     let mut candidatos: Vec<Pr> = vec![];
     // PRs que pediram sim nesta rodada: os outros saem de `estado.pedidos`.
     let mut pedindo: BTreeSet<u64> = BTreeSet::new();
@@ -967,6 +1119,45 @@ async fn rodar_dentro(
                 continue;
             }
         }
+        // Sem saber quem escreveu ou que regras valem, o PR espera a próxima rodada.
+        let lido = repo
+            .mensagens(pr)
+            .map_err(|e| e.to_string())
+            .and_then(|m| Ok((m, tem_documento.clone()?)));
+        let (mensagens, tem_documento) = match lido {
+            Ok(l) => l,
+            Err(e) => {
+                r.erros
+                    .push(format!("#{}: não conferi as regras: {e}", pr.numero));
+                com_erro.insert(pr.numero, pr.sha.clone());
+                continue;
+            }
+        };
+        let de_bot = cfg.de_bot(pr, &mensagens);
+        let escreveram = conformidade::modelos_dos_commits(&mensagens);
+        let segue_documento = tem_documento && de_bot && !estado.reversoes.contains(&pr.numero);
+        if de_bot {
+            let falta = match falta_ao_bot(forja, &*repo, cfg, pr, segue_documento).await {
+                Ok(f) => f,
+                Err(e) => {
+                    r.erros.push(format!("#{}: {e}", pr.numero));
+                    com_erro.insert(pr.numero, pr.sha.clone());
+                    continue;
+                }
+            };
+            if let Some(falta) = falta {
+                if estado.avisar_uma_vez(format!("{}:{}:regras", pr.numero, pr.sha)) && !cfg.simular
+                {
+                    let texto = format!("Este PR não entra na fila: {falta}");
+                    let _ =
+                        crate::conversa::falar(forja, pr.numero, &cfg.logins_victor, &texto).await;
+                }
+                r.fora_da_fila.push((pr.numero, falta));
+                continue;
+            }
+        }
+        // As regras dos bots vêm antes da prova do teste: são baratas e barram segredo e falta de
+        // registro sem compilar nada; a prova compila o projeto duas vezes.
         if let Some(motivo) = falta_a_prova_do_teste(forja, &*repo, estado, cfg, pr, agora).await {
             r.ci_vermelho.push((pr.numero, motivo));
             continue;
@@ -1022,8 +1213,15 @@ async fn rodar_dentro(
             ));
             continue;
         }
-        // Pode entrar sem perguntar?
-        if estado.tem_sim(pr.numero, &pr.sha) {
+        // Pode entrar sem perguntar? O sim dado antes de a pessoa saber se outro modelo revisou o
+        // PR do bot espera a revisão.
+        let tem_sim = estado.tem_sim(pr.numero, &pr.sha);
+        let ja_soube = ["sim", "bloqueado"].iter().any(|t| {
+            estado
+                .avisados
+                .contains(&format!("{}:{}:{t}", pr.numero, pr.sha))
+        });
+        if tem_sim && (!segue_documento || ja_soube) {
             candidatos.push(pr.clone());
             continue;
         }
@@ -1049,8 +1247,8 @@ async fn rodar_dentro(
         let mexe_em_spec = arquivos
             .iter()
             .any(|a| crate::eco::e_spec_ou_skill(&a.caminho));
-        if matches!(decisao, Decisao::PorRegra { .. })
-            && matches!(origem, Origem::Bot(_) | Origem::TrilhaD)
+        if (segue_documento || matches!(decisao, Decisao::PorRegra { .. }))
+            && de_bot
             && (mexe_em_spec || arquivos.iter().any(|a| a.caminho.ends_with(".rs")))
         {
             let diff = repo
@@ -1082,83 +1280,64 @@ async fn rodar_dentro(
                 motivos
                     .extend(crate::eco::fontes(&corpo, &mudados).map(|m| format!("(F58.11) {m}")));
             }
-            if !motivos.is_empty() {
-                decisao = Decisao::PedirSim { motivos };
+            decisao = com_motivos(decisao, motivos);
+        }
+        if segue_documento {
+            let mut motivos = conformidade::motivos_para_o_sim(&arquivos);
+            if escreveram.is_empty() {
+                motivos.push("os commits não dizem que modelo escreveu o PR, então não sei se outro o revisou".into());
             }
+            decisao = com_motivos(decisao, motivos);
+        }
+        let por_regra = matches!(decisao, Decisao::PorRegra { .. });
+        let revisado =
+            match revisor_codigo {
+                Some(rev) if por_regra || segue_documento => {
+                    match quem_se_revisaria(rev, &escreveram) {
+                    Some(m) => Some(revisao::DecisaoRevisao::Bloqueado {
+                        motivos: vec![format!(
+                            "o modelo que revisaria ({m}) é o mesmo que escreveu o PR; configure outro em `revisao_codigo`"
+                        )],
+                    }),
+                    None => Some(
+                        revisar_pr(
+                            forja, &*repo, avisos, rev, estado, cfg, pr, &arquivos, agora, &mut r,
+                        )
+                        .await,
+                    ),
+                }
+                }
+                _ => None,
+            };
+        if let Some(revisao::DecisaoRevisao::Bloqueado { motivos }) = revisado {
+            estado.sims.remove(&pr.numero);
+            let chave_bloq = format!("{}:{}:bloqueado", pr.numero, pr.sha);
+            if estado.avisar_uma_vez(chave_bloq) {
+                let texto = format!(
+                    "O PR #{} \"{}\" foi bloqueado na revisão dupla: {}.",
+                    pr.numero,
+                    pr.titulo,
+                    motivos.join("; ")
+                );
+                avisos
+                    .avisar(&Aviso::sim(texto.clone(), pr.numero, pr.sha.clone()))
+                    .await;
+                r.avisos.push(texto);
+            }
+            r.bloqueados_na_revisao.push(pr.numero);
+            continue;
+        }
+        if segue_documento && revisado.is_none() {
+            let motivo = "nenhum outro modelo revisou este PR, porque a revisão de código não está configurada (`revisao_codigo`)";
+            decisao = com_motivos(decisao, vec![motivo.into()]);
+            // O sim de antes não sabia disto: vale o que vier depois deste pedido.
+            estado.sims.remove(&pr.numero);
+        } else if tem_sim {
+            candidatos.push(pr.clone());
+            continue;
         }
         match decisao {
-            Decisao::PorRegra { .. } => {
-                if let Some(rev) = revisor_codigo {
-                    let (pedido, sintaxe) = pedido_de_revisao(&*repo, estado, pr, &arquivos);
-                    let hoje = dia(agora);
-                    let (mut decisao, mut reg) = revisao::revisar(
-                        Some(rev),
-                        &pedido,
-                        estado,
-                        cfg.teto_dia_usd,
-                        &hoje,
-                        agora,
-                    )
-                    .await;
-                    crate::sintaxe::juntar(&mut decisao, &mut reg, sintaxe);
-                    // F56.6: a prova da revisão fica no PR, para o check de CI conferir.
-                    if estado.avisar_uma_vez(format!("{}:{}:marcador", pr.numero, pr.sha)) {
-                        let caminhos: Vec<String> =
-                            arquivos.iter().map(|a| a.caminho.clone()).collect();
-                        let texto = crate::marcador::renderizar(&crate::marcador::de_registro(
-                            &reg, &caminhos,
-                        ));
-                        if let Err(e) = forja.comentar(pr.numero, &texto).await {
-                            tracing::warn!(
-                                "#{}: marcador de revisão não foi comentado: {e}",
-                                pr.numero
-                            );
-                        }
-                    }
-                    // F50.3/50.4: o laço da revisão ou uma contestação pede o Victor.
-                    if let Some(pergunta) = &reg.pergunta {
-                        if estado.avisar_uma_vez(format!("{}:{}:laco", pr.numero, pr.sha)) {
-                            let txt = format!(
-                                "A revisão do PR #{} \"{}\" precisa de você: {pergunta}.",
-                                pr.numero, pr.titulo
-                            );
-                            avisos.avisar(&Aviso::texto(txt.clone())).await;
-                            r.avisos.push(txt);
-                        }
-                    }
-                    if let Some(txt) = revisao::aviso_pulo(&reg, cfg.teto_dia_usd) {
-                        let chave_pulo = format!("{}:{}:pulo", pr.numero, pr.sha);
-                        if estado.avisar_uma_vez(chave_pulo) {
-                            avisos.avisar(&Aviso::texto(txt.clone())).await;
-                            r.avisos.push(txt);
-                            r.revisoes_puladas.push(pr.numero);
-                        }
-                    }
-                    match decisao {
-                        revisao::DecisaoRevisao::Liberado => {
-                            candidatos.push(pr.clone());
-                        }
-                        revisao::DecisaoRevisao::Bloqueado { motivos } => {
-                            let chave_bloq = format!("{}:{}:bloqueado", pr.numero, pr.sha);
-                            if estado.avisar_uma_vez(chave_bloq) {
-                                let texto = format!(
-                                    "O PR #{} \"{}\" foi bloqueado na revisão dupla: {}.",
-                                    pr.numero,
-                                    pr.titulo,
-                                    motivos.join("; ")
-                                );
-                                avisos
-                                    .avisar(&Aviso::sim(texto.clone(), pr.numero, pr.sha.clone()))
-                                    .await;
-                                r.avisos.push(texto);
-                            }
-                            r.bloqueados_na_revisao.push(pr.numero);
-                        }
-                    }
-                } else {
-                    candidatos.push(pr.clone());
-                }
-            }
+            Decisao::PorRegra { .. } => candidatos.push(pr.clone()),
             Decisao::PedirSim { motivos } => {
                 estado.pedidos.insert(
                     pr.numero,
@@ -1987,6 +2166,7 @@ async fn conferir_master(
                         {
                             Ok(n) => {
                                 r.reversoes.extend(grupo.iter().map(|(m, _)| (*m, n)));
+                                estado.reversoes.insert(n);
                                 conferir(&mut estado.merges);
                             }
                             Err(e) => r.erros.push(format!("não abri a reversão de {nomes}: {e}")),
@@ -2255,7 +2435,7 @@ mod testes_trem {
     use super::*;
     use crate::estado::Sim;
     use crate::forja::ErroForja;
-    use crate::modelo::{ArquivoMudado, Check};
+    use crate::modelo::{ArquivoMudado, Check, StatusArquivo};
     use std::collections::HashMap;
     use std::sync::Mutex;
 
@@ -2687,6 +2867,183 @@ mod testes_trem {
             let parecer = revisao::Parecer::de_leitura(papel, self.modelo(papel), leitura);
             (parecer, 0.0)
         }
+    }
+
+    /// Repositório que tem o documento de conceitos: commits escritos por `modelo`, e `vazou` é o
+    /// que a conferência de segredos acha.
+    struct RepoComRegras {
+        modelo: &'static str,
+        vazou: &'static str,
+    }
+    impl Bancada for RepoComRegras {
+        fn testar(&mut self, _p: &[Pr], _l: &[Pr]) -> fila::ResultadoTeste {
+            fila::ResultadoTeste::Verde
+        }
+    }
+    impl Repositorio for RepoComRegras {
+        fn atualizar_ramo(&self, _pr: &Pr) -> Result<Atualizacao, ErroGit> {
+            Ok(Atualizacao::JaEstava)
+        }
+        fn reverter(&self, _m: &[(u64, String)]) -> Result<String, ErroGit> {
+            Ok(String::new())
+        }
+        fn trechos_conflito(&self, _pr: &Pr) -> Result<String, ErroGit> {
+            Ok(String::new())
+        }
+        fn contexto_revisao(&self, _pr: &Pr) -> Option<(String, String, String)> {
+            Some(("b".into(), "mb".into(), "+x\n".into()))
+        }
+        fn ler_no_commit(&self, _sha: &str, caminho: &str) -> Option<String> {
+            (caminho == conformidade::DOCUMENTO).then(|| "regras".into())
+        }
+        fn mensagens(&self, _pr: &Pr) -> Result<String, ErroGit> {
+            Ok(format!("muda x\n\nExecucao: 1\nModelo: {}\n", self.modelo))
+        }
+        fn vazamentos(&self, _pr: &Pr) -> Result<String, ErroGit> {
+            Ok(self.vazou.into())
+        }
+    }
+
+    const LIMPO: RepoComRegras = RepoComRegras {
+        modelo: "deepseek-ai/DeepSeek-V4.1",
+        vazou: "",
+    };
+
+    /// PR de bot em ordem: bloco "o que olhar" no corpo e registro no diff.
+    fn forja_de_bot() -> ForjaFalsa {
+        let mut f = base();
+        f.prs[0].autor = "zylos-bot".into();
+        f.corpo = crate::olhar::gerar(&[]);
+        f.arquivos = vec![
+            ArquivoMudado {
+                caminho: "docs/trackrecord.d/1.md".into(),
+                adicionadas: 1,
+                removidas: 0,
+                status: StatusArquivo::Adicionado,
+            },
+            ArquivoMudado {
+                caminho: "src/a.rs".into(),
+                adicionadas: 1,
+                removidas: 0,
+                status: StatusArquivo::Modificado,
+            },
+        ];
+        f
+    }
+
+    async fn rodada_com_regras(
+        f: &ForjaFalsa,
+        mut repo: RepoComRegras,
+        rev: Option<&dyn revisao::Revisor>,
+        estado: &mut Estado,
+    ) -> Relatorio {
+        let mut cfg = config();
+        cfg.regras = vec![RegraAutoMerge {
+            nome: "tudo".into(),
+            caminhos: vec!["**".into()],
+            max_linhas: None,
+            origens: vec![],
+            aprovada_em: "2026-12-01".into(),
+        }];
+        let amb = Ambiente {
+            forja: f,
+            repo: &mut repo,
+            avisos: &AvisosFalsos::default(),
+            investigador: &InvestigadorBasico,
+            revisor: &SemRevisor,
+            revisao: rev,
+        };
+        rodar(amb, estado, &cfg, "2026-12-13T03:00:00Z").await
+    }
+
+    #[tokio::test]
+    async fn pr_de_bot_com_segredo_ou_sem_registro_fica_fora_mesmo_com_o_sim() {
+        let revisores = TresRevisores { terceiro: None };
+        let com_chave = RepoComRegras {
+            vazou: "a.md:1 segredo ghp_***",
+            ..LIMPO
+        };
+        let r = rodada_com_regras(
+            &forja_de_bot(),
+            com_chave,
+            Some(&revisores),
+            &mut com_sim("p1"),
+        )
+        .await;
+        assert!(r.mesclados.is_empty());
+        assert!(r.fora_da_fila[0].1.contains("a.md:1 segredo"), "{r:?}");
+
+        let mut sem_registro = forja_de_bot();
+        sem_registro.arquivos.remove(0);
+        let r = rodada_com_regras(&sem_registro, LIMPO, Some(&revisores), &mut com_sim("p1")).await;
+        assert!(r.mesclados.is_empty());
+        assert!(r.fora_da_fila[0].1.contains("docs/trackrecord.d/"), "{r:?}");
+
+        // Com o login da pessoa e outro nome de ramo, a marca nos commits diz que é de bot.
+        sem_registro.prs[0].autor = "dono".into();
+        let r = rodada_com_regras(&sem_registro, LIMPO, Some(&revisores), &mut com_sim("p1")).await;
+        assert!(r.fora_da_fila[0].1.contains("docs/trackrecord.d/"), "{r:?}");
+    }
+
+    #[tokio::test]
+    async fn pr_de_bot_so_entra_revisado_por_outro_modelo() {
+        let revisores = TresRevisores { terceiro: None };
+        let r = rodada_com_regras(
+            &forja_de_bot(),
+            LIMPO,
+            Some(&revisores),
+            &mut Estado::default(),
+        )
+        .await;
+        assert_eq!(r.mesclados, [1], "{r:?}");
+
+        // O modelo que escreveu não revisa o próprio trabalho.
+        let mesmo = RepoComRegras {
+            modelo: "claude-opus-5-6[1m]",
+            ..LIMPO
+        };
+        let r = rodada_com_regras(
+            &forja_de_bot(),
+            mesmo,
+            Some(&revisores),
+            &mut Estado::default(),
+        )
+        .await;
+        assert_eq!(r.bloqueados_na_revisao, [1], "{r:?}");
+
+        // Sem saber quem escreveu, a revisão limpa não basta.
+        let anonimo = RepoComRegras {
+            modelo: "",
+            ..LIMPO
+        };
+        let r = rodada_com_regras(
+            &forja_de_bot(),
+            anonimo,
+            Some(&revisores),
+            &mut Estado::default(),
+        )
+        .await;
+        assert!(
+            r.esperando_sim[0].1[0].contains("que modelo escreveu"),
+            "{r:?}"
+        );
+    }
+
+    /// Sem revisor configurado nada entra por regra, e o sim dado antes de a pessoa saber disso
+    /// não vale; o que ela dá depois do pedido vale.
+    #[tokio::test]
+    async fn sem_revisor_o_sim_so_vale_depois_de_a_pessoa_saber() {
+        let mut estado = com_sim("p1");
+        let r = rodada_com_regras(&forja_de_bot(), LIMPO, None, &mut estado).await;
+        assert!(r.mesclados.is_empty());
+        assert!(
+            r.esperando_sim[0].1[0].contains("nenhum outro modelo revisou"),
+            "{r:?}"
+        );
+
+        estado.sims = com_sim("p1").sims;
+        let r = rodada_com_regras(&forja_de_bot(), LIMPO, None, &mut estado).await;
+        assert_eq!(r.mesclados, [1], "{r:?}");
     }
 
     /// D.10 (defeito 106): o rascunho de melhoria do zylos espera três revisões limpas ou o sim.

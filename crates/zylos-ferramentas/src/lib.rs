@@ -37,6 +37,7 @@ pub mod furtivo;
 pub mod gh;
 pub mod grafo;
 mod grafo_simbolo;
+mod guarda_envio;
 pub mod http;
 pub mod idempotencia;
 pub mod lsp;
@@ -546,6 +547,8 @@ pub struct Contexto {
     /// O que a pessoa declarou para esta chamada ([`Perfil::declaracao`]). Só o laço do
     /// agente preenche; `None` = ninguém declarou.
     pub declaracao: Option<String>,
+    /// Modelo que está respondendo: vai no commit, para outro modelo revisar o que este escreveu.
+    pub modelo: Option<String>,
 }
 
 /// Canal de progresso de uma chamada (texto curto por aviso).

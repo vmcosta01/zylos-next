@@ -9,14 +9,21 @@ use std::path::Path;
 pub struct Fato {
     pub tipo: String,
     pub conteudo: serde_json::Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub certeza: Option<crate::certeza::Certeza>,
 }
 
 /// "fato:" + sha256 hex do JCS de {"tipo":..,"conteudo":..}. Mesmo fato em outra ordem de chaves = mesmo digest.
 pub fn digest(f: &Fato) -> String {
-    let valor = serde_json::json!({
+    let mut valor = serde_json::json!({
         "tipo": f.tipo,
         "conteudo": f.conteudo,
     });
+    // Só entra quando existe: digests antigos (sem certeza) não mudam.
+    if let Some(c) = &f.certeza {
+        valor["certeza"] = serde_json::to_value(c).unwrap_or(serde_json::Value::Null);
+    }
+
     use sha2::{Digest, Sha256};
     let canonico = crate::canonico::jcs(&valor);
     format!("fato:{}", hex::encode(Sha256::digest(canonico.as_bytes())))
@@ -166,17 +173,22 @@ mod tests {
         let f1 = Fato {
             tipo: "saida".to_string(),
             conteudo: serde_json::json!({"b": 2, "a": 1}),
+            certeza: None,
         };
         let f2 = Fato {
             tipo: "saida".to_string(),
             conteudo: serde_json::json!({"a": 1, "b": 2}),
+            certeza: None,
         };
+
         assert_eq!(digest(&f1), digest(&f2));
 
         let f3 = Fato {
             tipo: "saida".to_string(),
             conteudo: serde_json::json!({"a": 999}),
+            certeza: None,
         };
+
         assert_ne!(digest(&f1), digest(&f3));
     }
 
@@ -200,7 +212,9 @@ mod tests {
         let f = Fato {
             tipo: "teste".to_string(),
             conteudo: serde_json::json!(1),
+            certeza: None,
         };
+
         let d = digest(&f);
         let texto_correto = format!("erro [fato:{}]", d.trim_start_matches("fato:"));
         let problemas = conferir(&texto_correto, &[], false);
@@ -247,6 +261,43 @@ mod tests {
         let p = std::env::join_paths(vec![&tmp]).unwrap();
         assert!(identificar("prog", &p, &tmp).is_err());
         std::fs::remove_dir_all(&tmp).unwrap();
+    }
+
+    #[test]
+    fn digest_sem_certeza_e_igual_ao_calculo_antigo() {
+        let f = Fato {
+            tipo: "saida".to_string(),
+            conteudo: serde_json::json!({"a": 1}),
+            certeza: None,
+        };
+        let valor = serde_json::json!({
+            "tipo": f.tipo,
+            "conteudo": f.conteudo,
+        });
+        let esperado = format!(
+            "fato:{}",
+            hex::encode(Sha256::digest(crate::canonico::jcs(&valor).as_bytes()))
+        );
+        assert_eq!(digest(&f), esperado);
+    }
+
+    #[test]
+    fn digest_com_certeza_muda_e_diferencia() {
+        let base = Fato {
+            tipo: "saida".to_string(),
+            conteudo: serde_json::json!({"a": 1}),
+            certeza: None,
+        };
+        let com = Fato {
+            certeza: Some(crate::certeza::Certeza {
+                confianca: crate::certeza::Confianca::Observado,
+                autoridade: crate::certeza::Autoridade::ObservacaoAoVivo,
+                limitacoes: vec![],
+                cobertura: crate::certeza::Cobertura::Completa,
+            }),
+            ..base.clone()
+        };
+        assert_ne!(digest(&base), digest(&com));
     }
 
     #[test]

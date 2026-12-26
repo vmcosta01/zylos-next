@@ -14,6 +14,7 @@ use crate::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 
 /// Um comando aceito: (comando, subcomando, opções com valor, opções sem valor). `-R` e
 /// `--repo` valem em todos. O que não está aqui é recusado: `issue transfer`, `pr merge`,
+/// `pr create` (é da `github.abrir_pr`, que confere as regras do repositório),
 /// `pr checkout`, projetos (são do dono, não do repositório) e tudo o que abre o navegador.
 type Aceito = (&'static str, &'static str, &'static str, &'static str);
 
@@ -27,7 +28,6 @@ const ACEITOS: &[Aceito] = &[
     ("issue", "edit", EDITAR, ""),
     ("pr", "list", LISTA, "--draft -d"),
     ("pr", "view", "--json --jq -q", "--comments -c"),
-    ("pr", "create", "--title -t --body -b --body-file -F --base -B --head -H --label -l --assignee -a --milestone -m --reviewer -r", "--draft -d --fill -f"),
     ("pr", "comment", "--body -b --body-file -F", "--edit-last"),
     ("pr", "diff", "--color", "--name-only --patch"),
     ("pr", "checks", "--json --jq -q", "--required"),
@@ -74,8 +74,8 @@ impl Gh {
                 "github.gh",
                 "Roda a CLI gh do GitHub só no repositório da tarefa (o origin da pasta): api \
                  repos/<dono>/<repo>/..., issue, pr, run, workflow, release, label, repo view. \
-                 Outro repositório, caminho absoluto, ../ e pr merge são recusados. Opção curta \
-                 separada do valor: -R dono/repo.",
+                 Outro repositório, caminho absoluto, ../, pr merge e pr create (use \
+                 github.abrir_pr) são recusados. Opção curta separada do valor: -R dono/repo.",
                 json!({
                     "type": "object",
                     "properties": {
@@ -201,6 +201,9 @@ pub(crate) fn conferir_args(args: &[String], dono: &str, repo: &str) -> Result<(
     };
     if comando == "api" {
         conferir_caminho_api(segundo, &alvo)?;
+        if escreve_na_api(args) {
+            conferir_escrita_api(segundo, &alvo)?;
+        }
     }
     let mut resto = args.iter().skip(2).map(String::as_str);
     let mut posicao = 0;
@@ -333,6 +336,47 @@ fn conferir_caminho_api(caminho: &str, alvo: &str) -> Result<(), ErroFerramenta>
     Ok(())
 }
 
+/// Como o gh decide: vale o método pedido; sem ele, campo vira POST.
+fn escreve_na_api(args: &[String]) -> bool {
+    let valor_de = |i: usize, nome: &str| match args[i].strip_prefix(nome) {
+        Some("") => args.get(i + 1).map(String::as_str),
+        Some(resto) => resto.strip_prefix('='),
+        None => None,
+    };
+    let mut metodos =
+        (0..args.len()).filter_map(|i| valor_de(i, "--method").or_else(|| valor_de(i, "-X")));
+    match metodos.next_back() {
+        Some(m) => !["GET", "HEAD"].iter().any(|l| m.eq_ignore_ascii_case(l)),
+        None => args.iter().any(|a| {
+            let nome = a.split('=').next().unwrap_or("");
+            ["-f", "-F", "--field", "--raw-field"].contains(&nome)
+        }),
+    }
+}
+
+/// Pela api só se escreve em conversa e etiqueta. Gravar arquivo, mover ramo e abrir pull request
+/// por aqui passaria por fora de `git.enviar` e `github.abrir_pr`, que conferem as regras.
+fn conferir_escrita_api(caminho: &str, alvo: &str) -> Result<(), ErroFerramenta> {
+    let c = caminho.strip_prefix('/').unwrap_or(caminho).to_lowercase();
+    let c = c.split('?').next().unwrap_or("");
+    let rota = c
+        .strip_prefix(&format!("repos/{}", alvo.to_lowercase()))
+        .unwrap_or("");
+    let conversa = ["/issues", "/labels", "/milestones"].iter().any(|p| {
+        rota.strip_prefix(p)
+            .is_some_and(|r| r.is_empty() || r.starts_with('/'))
+    });
+    let em_pr_aberto = rota.len() > "/pulls/".len() && rota.starts_with("/pulls/")
+        || rota.starts_with("/actions/runs/");
+    if conversa || em_pr_aberto {
+        return Ok(());
+    }
+    Err(recusa(format!(
+        "a api não grava em {caminho:?}: use git.enviar para enviar e github.abrir_pr para abrir \
+         pull request"
+    )))
+}
+
 /// Caminho absoluto, `~`, drive do Windows ou `../`, também como valor de `campo=` e como
 /// arquivo que o gh lê (`@arquivo`).
 fn fora_da_pasta(arg: &str) -> bool {
@@ -368,6 +412,21 @@ mod testes {
             &["repo", "view"],
             &["release", "upload", "v1", "dist/zylos.zip"],
             &["api", "repos/dono/repo/issues", "-F", "body=@notas.md"],
+            &[
+                "api",
+                "repos/dono/repo/contents/a.md",
+                "-X",
+                "GET",
+                "-f",
+                "ref=x",
+            ],
+            &[
+                "api",
+                "repos/dono/repo/pulls/5",
+                "--method=PATCH",
+                "-f",
+                "title=x",
+            ],
             &[
                 "api",
                 "repos/dono/repo/issues",
@@ -425,7 +484,16 @@ mod testes {
             &["pr", "view", "http://github.com/outro/repo/pull/5"],
             &["pr", "view", "https://github.com/dono/repo-2/pull/5"],
             &["pr", "view", "outro:ramo"],
-            &["pr", "create", "--head", "outro:ramo"],
+            &["pr", "create", "--title", "x"],
+            &["api", "repos/dono/repo/pulls", "-f", "head=x"],
+            &["api", "repos/dono/repo/pulls/", "-f", "head=x"],
+            &["api", "repos/dono/repo/contents/a.md", "-X", "PUT"],
+            &[
+                "api",
+                "repos/dono/repo/git/refs/heads/main",
+                "--method=PATCH",
+            ],
+            &["api", "repos/dono/repo/labelsx", "-X", "POST"],
             &["pr", "view", "5", "--", "-R"],
             &["pr", "merge", "5"],
             &["pr", "view", "5", "--jq", "env.GH_TOKEN"],

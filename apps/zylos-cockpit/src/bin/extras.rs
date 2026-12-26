@@ -97,6 +97,13 @@ fn panel_for(key: &str) -> AnyView {
         "config-desktop" => view! { <zylos_cockpit::components::preferencias::PreferenciasDoDesktop /> }.into_any(),
         // Fora do módulo principal pelo limite de 1 MB (lote 48).
         "config-ganchos" => view! { <zylos_cockpit::components::ganchos_painel::ConfigGanchos /> }.into_any(),
+        // F85.6: prazos, publicações novas e processos parados.
+        "tab-painel-dia" => view! {
+            <div class="tab-panel tab-panel-dia">
+                <zylos_cockpit::components::painel_dia::PainelDia />
+            </div>
+        }
+        .into_any(),
         "tab-tasks" => view! {
             <div class="tab-panel tab-panel-tasks">
                 <TasksDag />

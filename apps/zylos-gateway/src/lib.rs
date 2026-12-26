@@ -103,6 +103,7 @@ pub mod operacoes;
 pub mod orchestrate_api;
 pub mod otimizacoes_api;
 mod padroes;
+pub mod painel_dia_api;
 pub mod password_masking;
 pub mod personalities_api;
 pub mod phase2_integration;
@@ -110,6 +111,7 @@ pub mod pje_api;
 pub mod planilhas_api;
 pub mod planos_api;
 pub mod podar_testes;
+pub mod pontes;
 pub mod porta_github;
 pub mod precos;
 pub mod presenca;
@@ -159,6 +161,7 @@ pub mod threads_api;
 pub mod token_processo;
 pub mod tokens_pessoais;
 pub mod trajetorias_api;
+pub mod tus_api;
 pub mod vinculos;
 pub mod visitante_api;
 pub mod webrtc_relay;
@@ -402,6 +405,7 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
         federation_api::create_federation_router(federation_api::FederationState::do_ambiente());
     // Arquivos do cockpit: pasta `ZYLOS_FILES_DIR` (padrão `data/files`).
     let files = files_api::create_files_router(files_api::FilesState::do_ambiente());
+    let tus = tus_api::create_tus_router(files_api::FilesState::do_ambiente());
     // F16: `/events`, `/ws` e o catálogo de skills do zylos-live-comm, com as travas.
     let sse = rotas_do_barramento(state.event_bus.clone(), state.skills_state.clone());
     let orchestrate = orchestrate_api::create_orchestrate_router().with_state(state.clone());
@@ -454,6 +458,16 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
     for f in zylos_juridico_ferramentas::do_ambiente(&bots_api::ambiente) {
         if let Err(e) = registro.registrar_arc(f) {
             tracing::warn!(erro = %e, "ferramenta jurídica recusada");
+        }
+    }
+    // F73: pontes para programas sem API.
+    for f in pontes::ferramentas(
+        &zylos_pensar::casa_zylos(&bots_api::ambiente),
+        bots_api::ambiente("ZYLOS_COFRE_SENHA"),
+        handles.evidence.clone(),
+    ) {
+        if let Err(e) = registro.registrar_arc(f) {
+            tracing::warn!(erro = %e, "ferramenta de ponte recusada");
         }
     }
     for f in ferramentas_integracoes::do_ambiente(&bots_api::ambiente) {
@@ -894,6 +908,7 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
                 .merge(skills_registry)
                 .merge(federation)
                 .merge(files)
+                .merge(tus)
                 .merge(agents_api::create_agents_router(state.swarm.clone()))
                 .merge(subagents_api::create_subagents_router(state.swarm.clone()))
                 .merge(conversas)

@@ -181,6 +181,18 @@ async fn detalhada(_quem: crate::identidade::Identidade, State(st): State<Estado
             None => EstadoComponente::Desconhecido,
         },
     ));
+    // cérebro (F39.20): o módulo que caiu fica degradado; os outros seguem.
+    let quedas = zylos_agente::degradacao::quedas();
+    if quedas.is_empty() {
+        componentes.push(Componente::novo("cerebro", EstadoComponente::Ok));
+    }
+    for q in quedas {
+        componentes.push(Componente::com_detalhe(
+            format!("cerebro:{}", q.modulo),
+            EstadoComponente::Degradado,
+            q.motivo,
+        ));
+    }
     // backup: conforme verificacoes (marcador recente e verificado = ok).
     let backup = verificacoes
         .get(crate::backup::VERIFICACAO_BACKUP)

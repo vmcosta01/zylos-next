@@ -5,7 +5,6 @@
 //! `estado/falhas/<skill>.jsonl`. Fica só na máquina; nunca vai para o repositório.
 
 use std::fs;
-use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
@@ -109,12 +108,9 @@ impl RegistroFalhas {
         let mut falhas = self.ler(skill)?;
         if falhas.len() < MAX_FALHAS {
             let linha = serde_json::to_string(f).map_err(|e| ErroEvolucao::json(&caminho, e))?;
-            let mut arq = fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(&caminho)
-                .map_err(|e| ErroEvolucao::io(&caminho, e))?;
-            return writeln!(arq, "{linha}").map_err(|e| ErroEvolucao::io(&caminho, e));
+            return zylos_egress::jsonl::anexar_linhas(&caminho, &[linha])
+                .map(|_| ())
+                .map_err(|e| ErroEvolucao::io(&caminho, std::io::Error::other(e)));
         }
         falhas.push(f.clone());
         let sobra = falhas.len() - MAX_FALHAS;
