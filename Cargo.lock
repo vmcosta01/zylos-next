@@ -20177,6 +20177,7 @@ dependencies = [
  "tracing",
  "url",
  "zylos-celular-canal",
+ "zylos-celular-tunel",
 ]
 
 [[package]]
@@ -20785,6 +20786,8 @@ dependencies = [
  "zylos-browser-persistent",
  "zylos-browser-takeover",
  "zylos-celular-canal",
+ "zylos-celular-nucleo",
+ "zylos-celular-tunel",
  "zylos-channels",
  "zylos-cli-skill-gen",
  "zylos-computer-view",

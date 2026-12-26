@@ -16,11 +16,12 @@ use crate::canal::{manter_canal, Executor};
 use crate::cofre::{self, Cofre};
 use crate::espera::Espera;
 use crate::notificar::{vigiar, Avisador};
-use crate::pareamento::{self, Convite, EstadoSituacao, Situacao, Vinculo};
+use crate::pareamento::{self, Convite, EstadoSituacao, ForaDoPc, Situacao, Vinculo};
 use crate::pin::{Conferencia, Liberacao, Pin};
 use crate::proxy::{self, EstadoProxy, Proxy};
 use crate::travas::{Proibido, Travas};
 use crate::ErroNucleo;
+use zylos_celular_tunel::Chave;
 
 const MAX_RASCUNHO: usize = 20_000;
 const VALIDADE_CONVITE: Duration = Duration::from_secs(600);
@@ -89,6 +90,8 @@ pub struct EstadoControle {
     pub teclado: &'static str,
     pub nome_pc: String,
     pub proibidos: Vec<Proibido>,
+    /// `desligado`, `pronto` ou `em_uso`: o acesso pela internet (32.12).
+    pub fora: &'static str,
 }
 
 struct Ligacao {
@@ -120,6 +123,8 @@ pub struct Celular {
     interno: Mutex<Interno>,
     /// `Pin` é criado a cada uso; esta trava é a que vale entre duas conferências.
     pin: Mutex<()>,
+    /// `perguntar` pode rodar em duas tarefas: só uma mexe no `fora` por vez.
+    fora: tokio::sync::Mutex<()>,
     avisando_trava: AtomicBool,
 }
 
@@ -155,6 +160,7 @@ impl Celular {
             no_proxy: Arc::new(tokio::sync::RwLock::new(vinculo)),
             interno: Mutex::new(interno),
             pin: Mutex::new(()),
+            fora: tokio::sync::Mutex::new(()),
             avisando_trava: AtomicBool::new(false),
         }))
     }
@@ -264,6 +270,7 @@ impl Celular {
                 pode_executar: false,
                 travado: false,
                 controle_permitido: false,
+                fora: None,
             };
             i.ligacao = Some(nova_ligacao(Arc::new(vinculo), Some(situacao)));
             i.qr = None;
@@ -363,7 +370,7 @@ impl Celular {
     async fn perguntar(&self) -> Option<bool> {
         let v = self.vinculo()?;
         let pedido_em = Instant::now();
-        let s = match pareamento::situacao(&v).await {
+        let mut s = match pareamento::situacao(&v).await {
             Ok(s) => s,
             Err(ErroNucleo::Desconectado) => {
                 if let Err(erro) = self.esquecer(&v).await {
@@ -377,13 +384,15 @@ impl Celular {
             }
         };
         let ativo = s.estado == EstadoSituacao::Ativo;
-        let mut i = abrir_trava(&self.interno);
-        let depois_da_trava = i.trava_avisada.is_none_or(|t| pedido_em > t);
-        let l = i.ligacao.as_mut().filter(|l| Arc::ptr_eq(&l.vinculo, &v))?;
-        l.perguntado = Some(Instant::now());
+        let fora_do_pc = s.fora.take();
         let travado = s.travado;
-        l.situacao = Some(s);
-        drop(i);
+        let depois_da_trava = {
+            let mut i = abrir_trava(&self.interno);
+            let l = i.ligacao.as_mut().filter(|l| Arc::ptr_eq(&l.vinculo, &v))?;
+            l.perguntado = Some(Instant::now());
+            l.situacao = Some(s);
+            i.trava_avisada.is_none_or(|t| pedido_em > t)
+        };
         if !travado && depois_da_trava {
             let _um_por_vez = abrir_trava(&self.pin);
             match Pin::novo(self.cofre.as_ref()).destravar() {
@@ -391,7 +400,64 @@ impl Celular {
                 Err(erro) => tracing::error!(%erro, "não destravou o PIN"),
             }
         }
+        if ativo {
+            self.acertar_fora(&v, fora_do_pc).await;
+        }
         Some(ativo)
+    }
+
+    /// Deixa o acesso pela internet igual ao que o PC oferece; a chave só se registra em casa.
+    async fn acertar_fora(&self, v: &Arc<Vinculo>, do_pc: Option<ForaDoPc>) {
+        let _um_por_vez = self.fora.lock().await;
+        if v.pelo_tunel() {
+            return;
+        }
+        let guardado = v.fora();
+        let Some(do_pc) = do_pc else {
+            if guardado.is_some() {
+                v.definir_fora(None).await;
+                self.guardar_vinculo(v);
+            }
+            return;
+        };
+        if do_pc.registrada
+            && guardado
+                .as_ref()
+                .is_some_and(|g| g.destino == do_pc.destino)
+        {
+            return;
+        }
+        let chave = match guardado.as_ref().and_then(|g| Chave::de_hex(&g.chave).ok()) {
+            Some(chave) => chave,
+            None => Chave::nova(),
+        };
+        match pareamento::registrar_fora(v, &chave.id()).await {
+            Ok(destino) => {
+                v.definir_fora(Some(pareamento::Fora {
+                    chave: chave.para_hex(),
+                    destino,
+                }))
+                .await;
+                self.guardar_vinculo(v);
+            }
+            Err(erro) => tracing::debug!(%erro, "fora de casa: tenta na próxima pergunta"),
+        }
+    }
+
+    /// Grava o vínculo atual no cofre; um vínculo já esquecido não volta.
+    fn guardar_vinculo(&self, v: &Arc<Vinculo>) {
+        let Ok(texto) = serde_json::to_string(&**v) else {
+            return;
+        };
+        let i = abrir_trava(&self.interno);
+        if i.ligacao
+            .as_ref()
+            .is_some_and(|l| Arc::ptr_eq(&l.vinculo, v))
+        {
+            if let Err(erro) = self.cofre.guardar(cofre::VINCULO, &texto) {
+                tracing::error!(%erro, "não guardou o vínculo com o fora de casa");
+            }
+        }
     }
 
     fn acompanhar_atual(self: &Arc<Self>) {
@@ -520,6 +586,11 @@ impl Celular {
         let teclado = self.aparelho.teclado().await;
         let i = abrir_trava(&self.interno);
         let l = i.ligacao.as_ref();
+        let fora = match l {
+            Some(l) if l.vinculo.pelo_tunel() => "em_uso",
+            Some(l) if l.vinculo.fora().is_some() => "pronto",
+            _ => "desligado",
+        };
         Ok(EstadoControle {
             no_pc: l
                 .and_then(|l| l.situacao.as_ref())
@@ -530,6 +601,7 @@ impl Celular {
             teclado,
             nome_pc: l.map(|l| l.vinculo.nome_pc.clone()).unwrap_or_default(),
             proibidos: self.travas.lista(),
+            fora,
         })
     }
 
@@ -627,6 +699,7 @@ mod testes {
     use axum::{Json, Router};
     use serde_json::{json, Value};
     use zylos_celular_canal::Acao;
+    use zylos_celular_tunel::Destino;
 
     #[derive(Default)]
     struct Falso {
@@ -893,6 +966,73 @@ mod testes {
         assert!(e.parado && !e.ligado);
         assert_eq!(*abrir_trava(&falso.primeiro_plano), [true, false]);
         assert!(c.controle_ligar(true).await.unwrap().ligado, "retomar");
+    }
+
+    /// O PC ligou o acesso pela internet: o app registra a chave uma vez e guarda; desligou,
+    /// o app esquece; recusou, o pareamento fica como estava.
+    #[tokio::test]
+    async fn fora_de_casa_segue_o_que_o_pc_oferece() {
+        let destino = Destino {
+            id: Chave::nova().id(),
+            pontes: vec!["https://ponte.exemplo".into()],
+        };
+        let eu_pc: Eu = Arc::new(Mutex::new(Some(eu("ativo", false))));
+        let registros = Arc::new(Mutex::new(Vec::<String>::new()));
+        let recusar = Arc::new(AtomicBool::new(true));
+        let (ler, anotar, negar) = (eu_pc.clone(), registros.clone(), recusar.clone());
+        let oferta = destino.clone();
+        let app = Router::new()
+            .route(
+                "/api/v1/celular/eu",
+                get(move || async move { Json(abrir_trava(&ler).clone()) }),
+            )
+            .route(
+                "/api/v1/celular/eu/fora",
+                post(move |Json(c): Json<Value>| async move {
+                    if negar.load(Ordering::SeqCst) {
+                        return Err(StatusCode::CONFLICT);
+                    }
+                    abrir_trava(&anotar).push(c["chave"].as_str().unwrap().into());
+                    Ok(Json(oferta))
+                }),
+            );
+        let (endereco, impressao) = pc_tls(app).await;
+        let cofre: Arc<dyn Cofre> = Arc::new(CofreMemoria::default());
+        let v = Vinculo::de_teste(endereco, impressao);
+        cofre
+            .guardar(cofre::VINCULO, &serde_json::to_string(&v).unwrap())
+            .unwrap();
+        let (c, _) = abrir(Arc::clone(&cofre));
+        let no_cofre = || {
+            let texto = cofre.ler(cofre::VINCULO).unwrap().unwrap();
+            serde_json::from_str::<Vinculo>(&texto).unwrap().fora()
+        };
+        let oferecer = |registrada: bool| {
+            let mut e = eu("ativo", false);
+            e["fora"] = json!({
+                "id": destino.id, "pontes": destino.pontes, "registrada": registrada
+            });
+            *abrir_trava(&eu_pc) = Some(e);
+        };
+
+        oferecer(false);
+        assert_eq!(c.perguntar().await, Some(true));
+        assert_eq!(no_cofre(), None);
+
+        recusar.store(false, Ordering::SeqCst);
+        assert_eq!(c.perguntar().await, Some(true));
+        oferecer(true);
+        assert_eq!(c.perguntar().await, Some(true));
+        let guardado = no_cofre().unwrap();
+        assert_eq!(guardado.destino, destino);
+        let chave = Chave::de_hex(&guardado.chave).unwrap().id();
+        assert_eq!(*abrir_trava(&registros), [chave]);
+        assert_eq!(c.controle_estado().await.unwrap().fora, "pronto");
+
+        *abrir_trava(&eu_pc) = Some(eu("ativo", false));
+        assert_eq!(c.perguntar().await, Some(true));
+        assert_eq!(no_cofre(), None);
+        assert_eq!(c.controle_estado().await.unwrap().fora, "desligado");
     }
 
     #[test]

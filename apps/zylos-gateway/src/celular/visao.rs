@@ -177,8 +177,22 @@ fn lista(metodo: &Method, caminho: &str) -> Option<(&'static str, &'static [&'st
         ["threads", _, "messages"] if post => ("", MENSAGEM_THREAD),
         ["celular", "eu"] if get => (
             "",
-            &["id", "nome", "estado", "conferencia", "papel", "pode"],
+            // O app trava o PIN e mostra o controle por estes campos: faltando aqui, ele lê `false`.
+            &[
+                "id",
+                "nome",
+                "estado",
+                "conferencia",
+                "papel",
+                "pode",
+                "travado",
+                "controle_permitido",
+                "fora.id",
+                "fora.pontes",
+                "fora.registrada",
+            ],
         ),
+        ["celular", "eu", "fora"] if post => ("", &["id", "pontes"]),
         ["celular", "parear"] if post => (
             "",
             &[
@@ -484,9 +498,22 @@ mod tests {
             Method::GET,
             "/api/v1/celular/eu",
             json!({"id": "dev-1", "nome": "Pixel", "estado": "ativo", "papel": "leitor",
-                "pode": {"aprovar": false}, "segredo_interno": "x"}),
+                "pode": {"aprovar": false}, "travado": true, "controle_permitido": true,
+                "fora": {"id": "aa", "pontes": ["https://p"], "registrada": true,
+                    "segredo_interno": "x"},
+                "segredo_interno": "x"}),
         );
         assert!(s.contains("\"pode\":{\"aprovar\":false}"), "{s}");
+        assert!(s.contains("\"travado\":true"), "{s}");
+        assert!(s.contains("\"controle_permitido\":true"), "{s}");
+        assert!(s.contains("\"registrada\":true"), "{s}");
+
+        let s = ver(
+            Method::POST,
+            "/api/v1/celular/eu/fora",
+            json!({"id": "aa", "pontes": ["https://p"], "segredo_interno": "x"}),
+        );
+        assert!(s.contains("\"pontes\":[\"https://p\"]"), "{s}");
 
         let s = ver(
             Method::POST,

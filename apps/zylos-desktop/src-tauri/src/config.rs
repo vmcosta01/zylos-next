@@ -54,6 +54,9 @@ pub struct ConfigDesktop {
     /// "Permitir acesso do celular" (F29): liga a porta do celular no gateway embutido
     /// (`ZYLOS_CELULAR=1`, porta 3918). Desligado de fábrica.
     pub celular: bool,
+    /// "Usar fora de casa" (32.12): liga o túnel QUIC do celular (`ZYLOS_CELULAR_FORA=1`).
+    /// Só vale com `celular` ligado. Desligado de fábrica.
+    pub celular_fora: bool,
 }
 
 /// Canal das atualizações: o estável recebe só as versões finais; o beta recebe também as
@@ -82,6 +85,7 @@ impl Default for ConfigDesktop {
             canal_atualizacao: CanalAtualizacao::Estavel,
             controle_computador: Default::default(),
             celular: false,
+            celular_fora: false,
         }
     }
 }
@@ -224,6 +228,7 @@ mod tests {
                 prazo_min: 15,
             },
             celular: true,
+            celular_fora: true,
         };
         cfg.salvar(&arq).unwrap();
         assert_eq!(ConfigDesktop::carregar(&arq), cfg);
@@ -240,6 +245,8 @@ mod tests {
         let c = ConfigDesktop::carregar(&arq);
         assert_eq!(c.porta, Some(4000));
         assert!(c.fechar_esconde);
+        // Configuração antiga (sem o campo) continua lendo, desligada.
+        assert!(!c.celular_fora);
     }
 
     #[test]

@@ -73,6 +73,7 @@ zylos-egress = { workspace = true }
 zylos-decisor = { workspace = true }
 zylos-ferramentas = { workspace = true, features = ["codigo", "memoria", "navegador"] }
 zylos-celular-canal = { path = "../../crates/zylos-celular-canal" }
+zylos-celular-tunel = { path = "../../crates/zylos-celular-tunel" }
 async-trait = "0.1"
 reqwest = { version = "0.12", features = ["json", "multipart"] }
 tokio = { workspace = true }
@@ -127,6 +128,8 @@ tokio = { workspace = true, features = ["test-util"] }
 tempfile = { workspace = true }
 tokio-tungstenite = "0.24"
 zylos-modelo-falso = { path = "../../crates/zylos-modelo-falso" }
+zylos-celular-nucleo = { path = "../zylos-celular/nucleo" }
+zylos-celular-tunel = { path = "../../crates/zylos-celular-tunel", features = ["teste"] }
 
 [lints]
 workspace = true

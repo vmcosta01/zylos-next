@@ -274,10 +274,11 @@ impl Interno {
                 .send()
         };
         let mut r = mandar(&via).await;
-        if r.is_err() {
+        if let Err(e) = &r {
             self.esquecer();
-            // O PC pode ter trocado de IP. Só o GET se repete: um POST pode ter chegado.
-            if metodo == Method::GET && da_memoria {
+            // O PC pode ter trocado de IP, ou o celular de rede. O GET se repete; um POST, só se
+            // a ligação nem abriu, porque senão ele pode ter chegado.
+            if da_memoria && (metodo == Method::GET || e.is_connect()) {
                 via = self.via(&vinculo).await?.0;
                 r = mandar(&via).await;
             }

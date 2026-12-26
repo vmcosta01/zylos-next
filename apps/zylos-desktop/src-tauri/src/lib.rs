@@ -127,6 +127,9 @@ pub fn ambiente_do_gateway(cfg: &ConfigDesktop) -> Vec<(String, String)> {
     }
     if cfg.celular {
         vars.push(("ZYLOS_CELULAR".to_string(), "1".to_string()));
+        if cfg.celular_fora {
+            vars.push(("ZYLOS_CELULAR_FORA".to_string(), "1".to_string()));
+        }
     }
     vars
 }
@@ -522,6 +525,7 @@ pub fn run() {
             comandos::status,
             comandos::reiniciar_gateway,
             comandos::definir_celular,
+            comandos::definir_celular_fora,
             comandos::aprovar_pr,
             comandos::abrir_pasta_logs,
             comandos::abrir_pasta_dados,
@@ -638,5 +642,23 @@ mod tests {
         // Configuração antiga (sem o campo) continua lendo, desligada.
         let velha: ConfigDesktop = serde_json::from_str(r#"{"porta": 3917}"#).unwrap();
         assert!(!velha.celular);
+    }
+
+    #[test]
+    fn fora_de_casa_so_vale_com_celular_ligado() {
+        let tem_fora = |c: &ConfigDesktop| {
+            ambiente_do_gateway(c)
+                .iter()
+                .any(|(k, v)| k == "ZYLOS_CELULAR_FORA" && v == "1")
+        };
+        let mut cfg = ConfigDesktop::default();
+        assert!(!tem_fora(&cfg), "desligada de fábrica");
+        cfg.celular_fora = true;
+        assert!(!tem_fora(&cfg), "só vale com celular ligado");
+        cfg.celular = true;
+        assert!(tem_fora(&cfg));
+        // Configuração antiga (sem o campo) continua lendo, desligada.
+        let velha: ConfigDesktop = serde_json::from_str(r#"{"porta": 3917}"#).unwrap();
+        assert!(!velha.celular_fora);
     }
 }

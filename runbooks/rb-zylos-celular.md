@@ -27,6 +27,7 @@ Decisões de arquitetura que explicam o desenho:
 | Porta separada (3918) | Segundo listener com o mesmo roteador e trava própria (`acesso::so_celular`) | O celular não precisa alcançar rotas de administração; a lista fechada evita vazar provedores, chaves, cofre e aprovação |
 | Certificado próprio com pinning | O app fixa o SHA-256 do certificado que veio no QR (`tls.rs`) | Sem autoridade certificadora; um impostor com outro certificado é recusado |
 | Pareamento só em rede privada | `origem_privada` aceita RFC 1918, Tailscale (100.64/10), link-local, ULA e loopback, com limite de 5 pedidos por minuto por origem (`PEDIDOS_POR_MINUTO`) | O código de pareamento é o segredo; só quem já está na rede da pessoa pode tentar |
+| Túnel para fora de casa (`fora.rs`) | `iroh` leva os mesmos bytes TLS; só entra chave registrada em casa por aparelho ativo | Sem porta aberta no roteador e sem servidor que leia o conteúdo |
 | Visão remota fechada (`visao.rs`) | Cada rota tem a lista do que pode sair; o resto devolve `{}` | Campo novo do estado interno não vaza por acidente |
 | Reconferência de token a cada 5 s em streams | `acesso::RECONFERIR_A_CADA` | Aparelho revogado perde a conexão viva em até 5 segundos |
 
@@ -44,6 +45,8 @@ Variáveis de ambiente (todas opcionais, exceto `ZYLOS_CELULAR` para ligar a por
 | `ZYLOS_CELULAR_ENDERECOS` | Lista de endereços que entram no QR, separada por vírgula | IP da LAN e do Tailscale |
 | `ZYLOS_CELULAR_DIR` | Pasta do certificado e da chave | `~/.zylos/celular` |
 | `ZYLOS_ADB` / `ZYLOS_ADB_SERIAL` | Caminho do `adb` e serial do aparelho para os testes de fluxo | detectado |
+| `ZYLOS_CELULAR_FORA` | Liga o acesso pela internet (`1`); só vale com `ZYLOS_CELULAR` | desligado |
+| `ZYLOS_CELULAR_PONTES` | Pontes próprias do túnel, separadas por vírgula; lista errada desliga o túnel | pontes públicas do `iroh` |
 | `ZYLOS_CELULAR_MAX_APARELHOS` | Limite de aparelhos pareados | ver código |
 
 Rotas relevantes (porta do celular, TLS):
@@ -53,6 +56,7 @@ Rotas relevantes (porta do celular, TLS):
 | `/api/v1/celular/parear` | `POST` | Única rota sem token: consome o código do QR |
 | `/api/v1/celular/eu` | `GET` | Estado do próprio aparelho (pendente ou ativo) |
 | `/api/v1/celular/eu` | `DELETE` | O aparelho se desparea sozinho |
+| `/api/v1/celular/eu/fora` | `POST` | O aparelho registra a chave do túnel; só pela rede privada |
 | `/api/v1/celular/canal` | `GET` (WebSocket) | Canal por onde o PC pede ações ao app; cada ação só sai com o controle permitido no PC |
 
 Checklist de operação:
@@ -70,6 +74,7 @@ Problemas comuns:
 | App recusa o certificado | PC trocou de identidade ou QR velho | Gerar QR novo no desktop |
 | Pareamento recusado | Fora da rede privada ou passou do limite de 5 pedidos/minuto | Entrar na mesma rede e esperar um minuto |
 | Porta do celular fechou para o aparelho | 10 erros de código acumulados | Reiniciar o gateway para reabrir |
+| Fora de casa o app não acha o PC | "Usar fora de casa" desligado, app nunca aberto em casa depois de ligar, ponte fora do ar ou aparelho revogado | Ver `erro_fora` em `GET /hermes/desktop/relay/celular`; ligar a chave e abrir o app em casa |
 | Pareou e não vê nada | Papel do aparelho só permite leitura | Pedir confirmação no PC ou usar papel com mais permissão |
 
 ## Nível Júnior — passo a passo
@@ -136,7 +141,7 @@ Para desligar tudo, desligar "Permitir acesso do celular" no desktop (a porta pa
 
 ## Referências Cruzadas
 
-- Código: `apps/zylos-gateway/src/celular/` (`acesso.rs`, `porta.rs`, `tls.rs`, `visao.rs`),
+- Código: `apps/zylos-gateway/src/celular/` (`acesso.rs`, `porta.rs`, `fora.rs`, `tls.rs`, `visao.rs`),
 `crates/zylos-mobile/src/mcp_server.rs`, `apps/zylos-cli/src/mobile.rs`.
 - Desenho e ameaças: `docs/f29-celular/ARQUITETURA.md`, `docs/f29-celular/SEGURANCA.md`.
 - Runbook pai (estratégia): `runbooks/README.md`. Playbook pai e workflow SOAR: não existe ainda.

@@ -784,6 +784,7 @@ async fn rota_fora_da_lista_da_403_varrendo_o_roteador() {
         "POST /aprovacoes/:id/decidir",
         "POST /bots/:nome/executar",
         "POST /bots/:nome/perguntar",
+        "POST /celular/eu/fora",
         "POST /celular/eu/travar",
         "POST /celular/parear",
         "POST /execucoes/:id/cancelar",
