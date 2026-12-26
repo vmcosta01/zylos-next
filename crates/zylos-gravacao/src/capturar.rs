@@ -61,19 +61,15 @@ fn ler_microfones(stderr: &str) -> Vec<String> {
 }
 
 /// Argumentos do ffmpeg por sistema ("windows", "linux"; outro = Erro::Falta).
-fn argumentos(
-    sistema: &str,
-    tela: &str,
-    microfone: Option<&str>,
-    saida: &Path,
-) -> Result<Vec<OsString>, Erro> {
+fn argumentos(sistema: &str, microfone: Option<&str>, saida: &Path) -> Result<Vec<OsString>, Erro> {
     let (tela, fonte_da_voz) = match sistema {
         "windows" => (
             ["gdigrab", "desktop"],
             microfone.map(|nome| ("dshow", format!("audio={nome}"))),
         ),
         "linux" => (
-            ["x11grab", tela],
+            // Sem nome, o ffmpeg usa a tela do DISPLAY.
+            ["x11grab", ""],
             microfone.map(|nome| ("pulse", nome.to_string())),
         ),
         outro => return Err(Erro::Falta(format!("ainda não gravo a tela no {outro}"))),
@@ -104,11 +100,9 @@ pub fn gravar(o: &Opcoes, parar: &dyn Fn() -> bool) -> Result<usize, Erro> {
             saida.display()
         )));
     }
-    let tela = std::env::var("DISPLAY").unwrap_or_else(|_| ":0.0".to_string());
     let mut cmd = Command::new(&o.ffmpeg);
     cmd.args(argumentos(
         std::env::consts::OS,
-        &tela,
         o.microfone.as_deref(),
         &saida,
     )?)
@@ -286,7 +280,6 @@ mod testes {
     fn argumentos_windows_com_microfone() {
         let args = argumentos(
             "windows",
-            ":0.0",
             Some("Microfone (USB)"),
             Path::new("gravacao.mkv"),
         )
@@ -298,7 +291,7 @@ mod testes {
 
     #[test]
     fn argumentos_windows_sem_microfone() {
-        let args = argumentos("windows", ":0.0", None, Path::new("gravacao.mkv")).unwrap();
+        let args = argumentos("windows", None, Path::new("gravacao.mkv")).unwrap();
         assert!(!args.contains(&OsString::from("dshow")));
     }
 
@@ -330,7 +323,7 @@ mod testes {
 
     #[test]
     fn argumentos_sistema_desconhecido() {
-        let erro = argumentos("macos", ":0.0", None, Path::new("gravacao.mkv")).unwrap_err();
+        let erro = argumentos("macos", None, Path::new("gravacao.mkv")).unwrap_err();
         assert!(matches!(erro, Erro::Falta(_)));
     }
 
