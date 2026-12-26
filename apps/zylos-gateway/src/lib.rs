@@ -997,6 +997,15 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
                     // F39.77: o cockpit manda a chave de operação em todo envio do chat;
                     // sem ela aqui, o preflight do app desktop (outra origem) barra o fetch.
                     HeaderName::from_static(operacoes::CABECALHO_CHAVE),
+                    // 34.17: o envio que continua de onde parou.
+                    HeaderName::from_static("tus-resumable"),
+                    HeaderName::from_static("upload-offset"),
+                    HeaderName::from_static("upload-length"),
+                    HeaderName::from_static("upload-metadata"),
+                ])
+                .expose_headers([
+                    axum::http::header::LOCATION,
+                    HeaderName::from_static("upload-offset"),
                 ]);
             if let Ok(origins_env) = std::env::var("ZYLOS_CORS_ORIGINS") {
                 let origins: Vec<_> = origins_env

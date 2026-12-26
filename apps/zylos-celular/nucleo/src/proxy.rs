@@ -29,16 +29,23 @@ const ORIGENS: [&str; 3] = [
     "https://tauri.localhost",
     "tauri://localhost",
 ];
-const VAO: [HeaderName; 4] = [
+const VAO: [HeaderName; 8] = [
     header::CONTENT_TYPE,
     header::ACCEPT,
     HeaderName::from_static("last-event-id"),
     header::ACCEPT_LANGUAGE,
+    // 34.17: envio retomável (TUS).
+    HeaderName::from_static("tus-resumable"),
+    HeaderName::from_static("upload-offset"),
+    HeaderName::from_static("upload-length"),
+    HeaderName::from_static("upload-metadata"),
 ];
-const VOLTAM: [HeaderName; 3] = [
+const VOLTAM: [HeaderName; 5] = [
     header::CONTENT_TYPE,
     header::RETRY_AFTER,
     header::CACHE_CONTROL,
+    header::LOCATION,
+    HeaderName::from_static("upload-offset"),
 ];
 /// Rotas que só o lado Rust do app usa.
 const SO_DO_RUST: [&str; 3] = [
@@ -130,6 +137,10 @@ async fn atender(State(i): State<Arc<Interno>>, req: Request) -> Response {
     h.insert(header::VARY, HeaderValue::from_static("Origin"));
     if let Some(o) = origem.filter(|_| permitida) {
         h.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, o);
+        h.insert(
+            header::ACCESS_CONTROL_EXPOSE_HEADERS,
+            HeaderValue::from_static("location, upload-offset"),
+        );
     }
     resp
 }
@@ -150,11 +161,12 @@ fn preflight() -> Response {
         [
             (
                 header::ACCESS_CONTROL_ALLOW_METHODS,
-                "GET, POST, PUT, DELETE",
+                "GET, HEAD, POST, PUT, PATCH, DELETE",
             ),
             (
                 header::ACCESS_CONTROL_ALLOW_HEADERS,
-                "authorization, content-type, accept, last-event-id",
+                "authorization, content-type, accept, last-event-id, \
+                 tus-resumable, upload-offset, upload-length, upload-metadata",
             ),
             (header::ACCESS_CONTROL_MAX_AGE, "600"),
         ],
@@ -403,7 +415,11 @@ mod testes {
                         p.headers,
                         String::from_utf8_lossy(&b)
                     ));
-                    ([(header::SET_COOKIE, "a=b")], "ok")
+                    let volta = [
+                        (header::SET_COOKIE, "a=b"),
+                        (HeaderName::from_static("upload-offset"), "7"),
+                    ];
+                    (volta, "ok")
                 }
             }
         };
@@ -580,6 +596,29 @@ mod testes {
         assert_eq!(c.avisos.load(SeqCst), 1);
         *c.vinculo.write().await = None;
         assert_eq!(status(c.pedir(Method::GET, "/api/v1/bots")).await, 409);
+    }
+
+    #[tokio::test]
+    async fn envio_retomavel_passa_nos_dois_sentidos() {
+        let c = cena().await;
+        let r = c
+            .pedir(Method::PATCH, "/api/v1/files/tus/abc")
+            .header("origin", ORIGENS[0])
+            .header("tus-resumable", "1.0.0")
+            .header("upload-offset", "42")
+            .body("pedaço")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.headers()["upload-offset"], "7");
+        assert_eq!(
+            r.headers()["access-control-expose-headers"],
+            "location, upload-offset"
+        );
+        let v = c.chegadas();
+        assert!(v[0].starts_with("PATCH /api/v1/files/tus/abc "), "{v:?}");
+        assert!(v[0].contains(r#""tus-resumable": "1.0.0""#), "{v:?}");
+        assert!(v[0].contains(r#""upload-offset": "42""#) && v[0].ends_with(" pedaço"));
     }
 
     /// PC que atende a sondagem e derruba a conexão de qualquer outro pedido.

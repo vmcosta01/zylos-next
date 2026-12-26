@@ -104,6 +104,11 @@ pub fn rota_do_celular(metodo: &Method, caminho: &str) -> bool {
         ["aprovacoes", a] => get && id(a) && *a != "regras" && *a != "grupos" && *a != "tratadas",
         ["aprovacoes", a, "decidir"] => post && id(a) && *a != "grupos",
         ["celular", "eu"] => get || metodo == Method::DELETE,
+        // Só o envio retomável: ler, listar ou apagar arquivos do PC fica de fora.
+        ["files", "tus"] => post,
+        ["files", "tus", e] => {
+            id(e) && [Method::PATCH, Method::HEAD, Method::DELETE].contains(metodo)
+        }
         ["celular", "eu", "fora"] => post,
         ["celular", "eu", "travar"] => post,
         ["celular", "parear"] => post,
@@ -510,6 +515,10 @@ mod tests {
             (&d, "/api/v1/celular/eu"),
             (&g, "/api/v1/celular/canal"),
             (&p, "/api/v1/celular/parear"),
+            (&p, "/api/v1/files/tus"),
+            (&Method::PATCH, "/api/v1/files/tus/e1"),
+            (&Method::HEAD, "/api/v1/files/tus/e1"),
+            (&d, "/api/v1/files/tus/e1"),
         ] {
             assert!(rota_do_celular(m, c), "{m} {c} devia passar");
         }
@@ -537,6 +546,12 @@ mod tests {
             (&g, "/api/v1/bots/calc/perguntar"),
             (&p, "/api/v1/bots//executar"),
             (&g, "/api/v1/celular/parear"),
+            (&g, "/api/v1/files"),
+            (&p, "/api/v1/files"),
+            (&d, "/api/v1/files"),
+            (&g, "/api/v1/files/content"),
+            (&Method::PATCH, "/api/v1/files/tus"),
+            (&p, "/api/v1/files/tus/e1"),
         ] {
             assert!(!rota_do_celular(m, c), "{m} {c} devia dar 403");
         }
