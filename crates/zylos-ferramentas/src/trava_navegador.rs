@@ -66,6 +66,11 @@ impl TravaNavegador {
         Ok(TravaNavegador { endereco, tarefa })
     }
 
+    /// O endereço do proxy, para outro programa passar por ele.
+    pub(crate) fn proxy(&self) -> String {
+        format!("http://{}", self.endereco)
+    }
+
     /// Opções para o Chromium passar tudo por aqui, até o loopback.
     pub fn argumentos(&self) -> Vec<String> {
         vec![

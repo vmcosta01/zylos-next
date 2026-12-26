@@ -83,6 +83,7 @@ pub mod mobile;
 pub mod navegador;
 pub mod openapi;
 pub mod patch;
+pub mod pedido_web;
 pub mod planilha;
 pub mod pontos;
 pub mod previa;
