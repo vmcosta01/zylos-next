@@ -44,6 +44,28 @@ antes de expor o gateway.
 5. **MCP**: o servidor MCP do Zylos exige `ZYLOS_MCP_TOKEN`. Servidores MCP de terceiros
    entram com efeito `escrita externa` até você classificar cada ferramenta.
 
+## Antes de confiar num conector (MCP)
+
+`zylos-cli mcp verificar NOME` conecta, lista as ferramentas e mostra um laudo: nome repetido,
+descrição que tenta dar ordens ao modelo, formato de entrada inválido, ferramenta sem descrição.
+Nenhuma ferramenta do conector é usada. Com erro no laudo, não use o conector antes de entender o
+motivo. O laudo não prova que o conector é honesto, e um conector que roda na sua máquina é um
+programa: ele começa a rodar já na inspeção, então confira a origem dele antes.
+
+No `zylos-cli mcp login NOME`, a página que abre no navegador pede o código de 6 caracteres que
+aparece no terminal. Se a página abrir sem você ter começado um login, feche-a.
+
+## Conferir um programa baixado
+
+A partir da próxima versão publicada, cada arquivo tem uma prova de que saiu do repositório oficial:
+`gh attestation verify ARQUIVO --repo vmcosta01/zylos-next`. Os arquivos `*.cdx.json` listam os
+componentes usados. O instalador do Windows não tem assinatura de código, por isso o Windows avisa.
+
+## O que "aprovar nesta execução" libera
+
+A mesma ferramenta, na mesma conversa, por até 8 horas ou até o Zylos reiniciar. Ação de risco alto
+ou que não pode ser desfeita continua perguntando sempre. Recusar um pedido desfaz a liberação.
+
 ## O que revisar em cada bot
 
 | Pergunta | Onde |

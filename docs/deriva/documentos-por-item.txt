@@ -1010,3 +1010,47 @@ C13 runbooks/rb-zylos-egress.md
 79.15 runbooks/rb-zylos-mcp-cliente.md
 79.16 runbooks/rb-zylos-projetos.md
 79.17 runbooks/rb-zylos-projetos.md
+84.1 runbooks/rb-zylos-bancada.md
+84.2 runbooks/rb-zylos-bancada.md
+84.3 runbooks/rb-zylos-bancada.md
+85.1 runbooks/rb-zylos-pje.md
+85.2 runbooks/rb-zylos-pje.md
+85.3 runbooks/rb-zylos-juridico.md
+85.7 runbooks/rb-zylos-prs.md
+26.1 pendente # explicado em SECURITY.md e docs/seguranca.md, que ainda não citam o número do item (#548)
+26.2 pendente # explicado em SECURITY.md e docs/seguranca.md, que ainda não citam o número do item (#548)
+26.3 pendente # explicado em SECURITY.md e docs/seguranca.md, que ainda não citam o número do item (#548)
+26.4 pendente # explicado em SECURITY.md e docs/seguranca.md, que ainda não citam o número do item (#548)
+26.6 pendente # explicado em SECURITY.md e docs/seguranca.md, que ainda não citam o número do item (#548)
+34.15 pendente # explicado em SECURITY.md e docs/seguranca.md, que ainda não citam o número do item (#548)
+35.12 pendente # explicado em docs/celular.md, que ainda não cita o número do item (#537)
+F39.35 pendente # explicado em SECURITY.md e docs/seguranca.md, que ainda não citam o número do item (#548)
+F39.55 pendente # explicado em SECURITY.md e docs/seguranca.md, que ainda não citam o número do item (#548)
+F39.60 pendente # explicado em SECURITY.md e docs/seguranca.md, que ainda não citam o número do item (#548)
+F39.97 pendente # explicado em SECURITY.md e docs/seguranca.md, que ainda não citam o número do item (#548)
+29.E1 pendente # explicado em docs/celular.md, que ainda não cita o número do item (#537)
+29.E2 pendente # explicado em docs/celular.md, que ainda não cita o número do item (#537)
+29.E3 pendente # explicado em docs/celular.md, que ainda não cita o número do item (#537)
+29.E4 pendente # explicado em docs/celular.md, que ainda não cita o número do item (#537)
+29.F1 pendente # explicado em docs/celular.md, que ainda não cita o número do item (#537)
+29.F2 pendente # explicado em docs/celular.md, que ainda não cita o número do item (#537)
+29.F3 pendente # explicado em docs/celular.md, que ainda não cita o número do item (#537)
+29.F4 pendente # explicado em docs/celular.md, que ainda não cita o número do item (#537)
+29.G1 pendente # explicado em docs/celular.md, que ainda não cita o número do item (#537)
+29.G2 pendente # explicado em docs/celular.md, que ainda não cita o número do item (#537)
+29.G4 pendente # explicado em docs/celular.md, que ainda não cita o número do item (#537)
+53.1 pendente # explicado em docs/celular.md, que ainda não cita o número do item (#537)
+53.3 pendente # explicado em docs/celular.md, que ainda não cita o número do item (#537)
+53.4 pendente # explicado em docs/celular.md, que ainda não cita o número do item (#537)
+53.8 pendente # explicado em docs/celular.md, que ainda não cita o número do item (#537)
+53.9 pendente # explicado em docs/celular.md, que ainda não cita o número do item (#537)
+53.14 pendente # explicado em docs/celular.md, que ainda não cita o número do item (#537)
+53.15 pendente # explicado em docs/celular.md, que ainda não cita o número do item (#537)
+80.2 pendente # o runbook das respostas das ferramentas ainda não foi escrito (#511)
+80.3 pendente # o runbook das respostas das ferramentas ainda não foi escrito (#511)
+80.4 pendente # o runbook das respostas das ferramentas ainda não foi escrito (#511)
+80.5 pendente # o runbook das respostas das ferramentas ainda não foi escrito (#511)
+80.6 pendente # o runbook das respostas das ferramentas ainda não foi escrito (#511)
+80.7 pendente # o runbook das respostas das ferramentas ainda não foi escrito (#511)
+80.8 pendente # o runbook das respostas das ferramentas ainda não foi escrito (#511)
+80.10 pendente # o runbook das respostas das ferramentas ainda não foi escrito (#511)

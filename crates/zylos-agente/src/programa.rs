@@ -350,6 +350,8 @@ impl Atendente for PonteAgente {
             ));
         }
         let n = self.seq.fetch_add(1, Ordering::Relaxed) + 1;
+        let mut argumentos = argumentos;
+        self.registro.traduzir_argumentos(nome, &mut argumentos);
         let chamada = ChamadaFerramenta {
             id: format!("{}.{n}", self.pai),
             nome: nome.to_string(),

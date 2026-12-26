@@ -174,9 +174,9 @@ pub fn texto_do_experimento(x: &Value) -> String {
     ));
     for l in x["resumo"].as_array().into_iter().flatten() {
         s.push_str(&format!(
-            "{:<16} {:>5.0}% {:>13} {:>8.1}s {:>7}\n",
+            "{:<16} {:>6} {:>13} {:>8.1}s {:>7}\n",
             l["rotulo"].as_str().unwrap_or_default(),
-            l["nota_media"].as_f64().unwrap_or(0.0) * 100.0,
+            nota_ou_traco(&l["nota_media"], |n| format!("{n:.0}%")),
             usd(&l["custo_usd"]),
             l["segundos_medio"].as_f64().unwrap_or(0.0),
             l["falhas"].as_u64().unwrap_or(0),
@@ -517,15 +517,21 @@ fn campos_csv(linha: &str) -> Vec<String> {
     v
 }
 
+/// A nota de 0 a 100, ou "—" quando nada foi medido.
+fn nota_ou_traco(nota: &Value, formato: impl Fn(f64) -> String) -> String {
+    nota.as_f64()
+        .map_or_else(|| "—".to_string(), |n| formato(n * 100.0))
+}
+
 /// Dois experimentos lado a lado.
 pub fn texto_da_comparacao(a: &Value, b: &Value) -> String {
     let mut s = String::new();
     for (rot, x) in [("A", a), ("B", b)] {
         for l in x["resumo"].as_array().into_iter().flatten() {
             s.push_str(&format!(
-                "{rot} {:<20} nota {:>5.1}  {}  {:>6.2}s  falhas {}\n",
+                "{rot} {:<20} nota {:>5}  {}  {:>6.2}s  falhas {}\n",
                 l["rotulo"].as_str().unwrap_or_default(),
-                100.0 * l["nota_media"].as_f64().unwrap_or(0.0),
+                nota_ou_traco(&l["nota_media"], |n| format!("{n:.1}")),
                 usd(&l["custo_usd"]),
                 l["segundos_medio"].as_f64().unwrap_or(0.0),
                 l["falhas"],

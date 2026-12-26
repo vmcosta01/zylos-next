@@ -17,7 +17,7 @@ use async_trait::async_trait;
 use serde_json::{json, Value};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite};
 use tokio::process::{Child, Command};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{mpsc, watch, Mutex as MutexTokio};
 
 use zylos_processos::arvore::{self, Arvore};
 
@@ -46,7 +46,12 @@ pub trait Anfitriao: Send + Sync + 'static {
     }
 }
 
-struct Ponte(Arc<dyn Anfitriao>);
+struct Ponte {
+    anfitriao: Arc<dyn Anfitriao>,
+    /// Serializa só as permissões: um pedido por vez, em ordem de chegada.
+    /// Os outros métodos não passam por ela.
+    trava_permissao: MutexTokio<()>,
+}
 
 #[async_trait]
 impl Tratador for Ponte {
@@ -55,7 +60,13 @@ impl Tratador for Ponte {
             "session/request_permission" => {
                 let opcoes = p["options"].as_array().cloned().unwrap_or_default();
                 let sessao = p["sessionId"].as_str().unwrap_or("");
-                let escolha = self.0.permissao(sessao, &p["toolCall"], &opcoes).await;
+                // A trava é justa: quem chegou primeiro decide primeiro. Se a sessão
+                // for cancelada, a espera é abandonada e o pedido cai no "cancelled".
+                let _trava = self.trava_permissao.lock().await;
+                let escolha = self
+                    .anfitriao
+                    .permissao(sessao, &p["toolCall"], &opcoes)
+                    .await;
                 Ok(match escolha {
                     Some(id) if opcoes.iter().any(|o| o["optionId"] == id.as_str()) => {
                         json!({"outcome": {"outcome": "selected", "optionId": id}})
@@ -63,16 +74,16 @@ impl Tratador for Ponte {
                     _ => json!({"outcome": {"outcome": "cancelled"}}),
                 })
             }
-            "fs/read_text_file" => self.0.ler_arquivo(&p).await,
-            "fs/write_text_file" => self.0.escrever_arquivo(&p).await,
-            m if m.starts_with("terminal/") => self.0.terminal(m, &p).await,
+            "fs/read_text_file" => self.anfitriao.ler_arquivo(&p).await,
+            "fs/write_text_file" => self.anfitriao.escrever_arquivo(&p).await,
+            m if m.starts_with("terminal/") => self.anfitriao.terminal(m, &p).await,
             _ => Err(ErroRpc::metodo_desconhecido(metodo)),
         }
     }
 
     async fn notificacao(&self, _c: &Conexao, metodo: &str, p: Value) {
         if metodo == "session/update" {
-            self.0
+            self.anfitriao
                 .atualizacao(p["sessionId"].as_str().unwrap_or(""), &p["update"]);
         }
     }
@@ -123,7 +134,14 @@ impl ClienteAcp {
         E: AsyncWrite + Unpin + Send + 'static,
     {
         let capacidades = anfitriao.capacidades();
-        let (conexao, _leitura) = Conexao::iniciar(leitor, escritor, Arc::new(Ponte(anfitriao)));
+        let (conexao, _leitura) = Conexao::iniciar(
+            leitor,
+            escritor,
+            Arc::new(Ponte {
+                anfitriao,
+                trava_permissao: MutexTokio::new(()),
+            }),
+        );
         let info = conexao
             .pedir(
                 "initialize",
@@ -676,6 +694,7 @@ impl Anfitriao for AnfitriaoPasta {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::AtomicUsize;
 
     /// Defeito 97: fechar mata também o que o agente abriu.
     #[cfg(target_os = "linux")]
@@ -730,5 +749,71 @@ mod tests {
         assert!(cortar_inicio(&mut s, 4));
         assert!(s.ends_with('b'));
         assert!(s.len() <= 5);
+    }
+
+    /// Segura cada permissão até ganhar uma vaga e anota quantas ficaram abertas juntas.
+    struct AnfitriaoContador {
+        abertas: AtomicUsize,
+        maximo: AtomicUsize,
+        vagas: tokio::sync::Semaphore,
+    }
+
+    #[async_trait]
+    impl Anfitriao for AnfitriaoContador {
+        fn capacidades(&self) -> Value {
+            json!({})
+        }
+
+        fn atualizacao(&self, _sessao: &str, _update: &Value) {}
+
+        async fn permissao(&self, _: &str, _: &Value, _: &[Value]) -> Option<String> {
+            let juntas = self.abertas.fetch_add(1, Ordering::SeqCst) + 1;
+            self.maximo.fetch_max(juntas, Ordering::SeqCst);
+            self.vagas.acquire().await.ok()?.forget();
+            self.abertas.fetch_sub(1, Ordering::SeqCst);
+            Some("a".into())
+        }
+
+        async fn ler_arquivo(&self, _p: &Value) -> Result<Value, ErroRpc> {
+            Ok(json!({"content": "ok"}))
+        }
+    }
+
+    #[tokio::test]
+    async fn uma_permissao_por_vez_e_o_arquivo_responde() {
+        let anfitriao = Arc::new(AnfitriaoContador {
+            abertas: AtomicUsize::new(0),
+            maximo: AtomicUsize::new(0),
+            vagas: tokio::sync::Semaphore::new(0),
+        });
+        let ponte = Arc::new(Ponte {
+            anfitriao: anfitriao.clone(),
+            trava_permissao: MutexTokio::new(()),
+        });
+        // Outro lado sem uso: a ponte só precisa de uma conexão para o contrato.
+        let (perto, _longe) = tokio::io::duplex(64);
+        let (leitor, escritor) = tokio::io::split(perto);
+        let (conexao, _leitura) = Conexao::iniciar(leitor, escritor, ponte.clone());
+        let pedido = json!({"sessionId": "s", "toolCall": {}, "options": [{"optionId": "a"}]});
+        let permissoes = async {
+            let um = || ponte.pedido(&conexao, "session/request_permission", pedido.clone());
+            <[_; 3]>::from(tokio::join!(um(), um(), um()))
+        };
+        let resto = async {
+            while anfitriao.abertas.load(Ordering::SeqCst) == 0 {
+                tokio::task::yield_now().await;
+            }
+            let lido = ponte
+                .pedido(&conexao, "fs/read_text_file", json!({}))
+                .await
+                .unwrap();
+            assert_eq!(lido["content"], "ok");
+            anfitriao.vagas.add_permits(3);
+        };
+        let (respostas, ()) = tokio::join!(permissoes, resto);
+        for r in respostas {
+            assert_eq!(r.unwrap()["outcome"]["optionId"], "a");
+        }
+        assert_eq!(anfitriao.maximo.load(Ordering::SeqCst), 1);
     }
 }

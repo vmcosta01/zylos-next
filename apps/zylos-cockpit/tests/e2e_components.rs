@@ -63,6 +63,12 @@ fn test_paired_device_serialization_roundtrip() {
         last_seen: 1_700_000_060,
         estado: "pendente".to_string(),
         conferencia: Some("4821".to_string()),
+        online: false,
+        controle_ligado: false,
+        controle_permitido: true,
+        travado: false,
+        origem_publica: false,
+        papel: "aprovador".to_string(),
     };
     let json = serde_json::to_string(&dev).unwrap();
     let deserialized: PairedDevice = serde_json::from_str(&json).unwrap();

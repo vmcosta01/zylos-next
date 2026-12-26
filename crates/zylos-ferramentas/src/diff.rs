@@ -3,6 +3,8 @@
 
 /// Linhas de contexto em volta de cada mudança.
 const CONTEXTO: usize = 3;
+/// Máximo de caracteres de diff que o modelo vê depois de editar um arquivo.
+pub const MAX_NO_MODELO: usize = 3_000;
 /// Acima disto (linhas antes × linhas depois) o diff vira "troca o arquivo inteiro".
 const MAX_CELULAS: usize = 4_000_000;
 
@@ -160,6 +162,33 @@ pub fn contar(diff: &str) -> (usize, usize) {
         })
 }
 
+/// Põe os diffs depois do resumo, para o modelo conferir a mudança sem reler o arquivo.
+/// Mostra até [`MAX_NO_MODELO`] caracteres, em linhas inteiras quando dá, e avisa se cortou.
+pub fn anexar(resumo: String, diffs: &[String]) -> String {
+    let corpo = diffs
+        .iter()
+        .map(|d| d.trim_end_matches('\n'))
+        .filter(|d| !d.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n");
+    if corpo.is_empty() {
+        return resumo;
+    }
+    let Some((limite, _)) = corpo.char_indices().nth(MAX_NO_MODELO) else {
+        return format!("{resumo}\nO que mudou:\n{corpo}");
+    };
+    let mostrado = &corpo[..limite];
+    let mostrado = mostrado
+        .rfind('\n')
+        .map_or(mostrado, |fim| &mostrado[..fim]);
+    format!(
+        "{resumo}\nO que mudou:\n{mostrado}\n[trecho cortado: mostrei {} de {} caracteres; \
+         leia o arquivo para ver o resto]",
+        mostrado.chars().count(),
+        corpo.chars().count()
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -174,6 +203,33 @@ mod tests {
             "--- a/x.py\n+++ b/x.py\n@@ -2,7 +2,7 @@\n b\n c\n d\n-e\n+E\n f\n g\n h\n"
         );
         assert_eq!(contar(&d), (1, 1));
+    }
+
+    #[test]
+    fn anexar_sem_diff_devolve_resumo() {
+        assert_eq!(
+            anexar("Editei x: 1 troca(s).".into(), &[]),
+            "Editei x: 1 troca(s)."
+        );
+        assert_eq!(
+            anexar("Editei x: 1 troca(s).".into(), &["".into()]),
+            "Editei x: 1 troca(s)."
+        );
+    }
+
+    #[test]
+    fn anexar_corta_em_caracteres_com_acento() {
+        let diff = "á".repeat(MAX_NO_MODELO + 10);
+        let saida = anexar("Editei x: 1 troca(s).".into(), &[diff]);
+        assert!(saida.contains("O que mudou:\n"), "{saida}");
+        assert!(
+            saida.contains(&format!(
+ "[trecho cortado: mostrei {MAX_NO_MODELO} de {} caracteres; leia o arquivo para ver o resto]",
+ MAX_NO_MODELO + 10
+ )),
+            "{saida}"
+        );
+        assert_eq!(saida.chars().filter(|c| *c == 'á').count(), MAX_NO_MODELO);
     }
 
     #[test]

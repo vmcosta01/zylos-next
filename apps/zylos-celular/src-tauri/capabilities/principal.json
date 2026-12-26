@@ -1,0 +1,27 @@
+{
+  "$schema": "https://schema.tauri.app/config/2/capability",
+  "identifier": "principal",
+  "description": "A única janela do app: ouvir eventos e os comandos do cockpit no celular. Nada de fs, shell, http ou opener.",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-vinculo-estado",
+    "allow-convite-ler",
+    "allow-convite-sondar",
+    "allow-parear",
+    "allow-pin-criar",
+    "allow-pin-conferir",
+    "allow-biometria",
+    "allow-desparear",
+    "allow-controle-estado",
+    "allow-controle-ligar",
+    "allow-controle-parar",
+    "allow-proibidos-mudar",
+    "allow-abrir-ajustes",
+    "allow-rascunho-pegar",
+    "allow-pedido-pendente"
+  ]
+}

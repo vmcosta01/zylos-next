@@ -32,6 +32,7 @@ use serde_json::{json, Value};
 use tokio::process::Command;
 
 pub mod explorar;
+pub mod grade;
 pub mod localizar;
 #[cfg(feature = "ocr")]
 pub mod ocr;
@@ -42,6 +43,8 @@ use zylos_pensar::conversa::Parte;
 
 pub mod gravar;
 pub mod relatorio;
+pub mod remoto;
+pub mod retrato;
 pub mod roteiro;
 pub mod visual;
 
@@ -431,6 +434,20 @@ pub struct Dispositivo {
     pub ocr: Option<zylos_vlm_ocr::VlmOcrClient>,
     /// Quem lê o texto da captura quando o alvo não está na árvore (29.D2).
     pub leitor: Option<Leitor>,
+    /// Celulares pelo app Zylos (`cel:<id>`), quando roda dentro do gateway (29.F1).
+    pub celulares: Option<Ponte>,
+    /// A última árvore boa, dividida entre os clones (53.3).
+    pub ultimo: Arc<retrato::UltimoRetrato>,
+}
+
+/// Quem alcança os celulares ligados pelo app.
+#[derive(Clone)]
+pub struct Ponte(pub Arc<dyn remoto::Celulares>);
+
+impl std::fmt::Debug for Ponte {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Ponte")
+    }
 }
 
 /// Um leitor de texto (OCR) compartilhado pelo [`Dispositivo`].
@@ -455,6 +472,8 @@ impl Default for Dispositivo {
             intervalo: Duration::from_millis(400),
             ocr: None,
             leitor: None,
+            celulares: None,
+            ultimo: Arc::default(),
         }
     }
 }
@@ -473,7 +492,10 @@ fn pacote_valido(p: &str) -> bool {
 
 impl Dispositivo {
     pub fn do_ambiente(ambiente: &dyn Fn(&str) -> Option<String>) -> Self {
-        let mut d = Dispositivo::default();
+        let mut d = Dispositivo {
+            celulares: remoto::instalados().map(Ponte),
+            ..Default::default()
+        };
         if let Some(a) = ambiente("ZYLOS_ADB").filter(|v| !v.trim().is_empty()) {
             d.adb = PathBuf::from(a.trim());
         }
@@ -558,8 +580,20 @@ impl Dispositivo {
     async fn shell(&self, args: &[&str], c: &Cancelamento) -> Result<String, ErroFerramenta> {
         let mut v = vec!["shell"];
         v.extend_from_slice(args);
+        // Toque, tecla ou app aberto mudam a tela: o retrato guardado não serve mais.
+        if matches!(args.first(), Some(&("input" | "am" | "monkey" | "cmd"))) {
+            self.ultimo.esquecer();
+        }
         let o = self.rodar(&v, c).await?;
         Ok(String::from_utf8_lossy(&o).into_owned())
+    }
+
+    /// A janela em foco; não saber não é erro.
+    async fn foco(&self, c: &Cancelamento) -> Option<String> {
+        self.shell(&["dumpsys window | grep mCurrentFocus"], c)
+            .await
+            .ok()
+            .and_then(|s| retrato::foco_do_dumpsys(&s))
     }
 
     /// Aparelhos ligados: (serial, estado).
@@ -688,6 +722,14 @@ pub trait Aparelho: Send + Sync {
 
     /// A tela atual.
     async fn tela(&self, c: &Cancelamento) -> Result<Vec<Elemento>, ErroFerramenta>;
+    /// A tela para mostrar ao modelo: pode ser a de instantes atrás, e aí vem com o aviso.
+    /// Quem vai agir usa [`tela`](Aparelho::tela).
+    async fn retrato(
+        &self,
+        c: &Cancelamento,
+    ) -> Result<(Vec<Elemento>, Option<String>), ErroFerramenta> {
+        Ok((self.tela(c).await?, None))
+    }
     async fn tocar_em(&self, x: i32, y: i32, c: &Cancelamento) -> Result<(), ErroFerramenta>;
     async fn digitar(&self, texto: &str, c: &Cancelamento) -> Result<(), ErroFerramenta>;
     /// `codigo` é o número do keyevent (veja [`codigo_tecla`]).
@@ -1130,6 +1172,44 @@ impl Aparelho for Dispositivo {
         Ok(ler_tela(&xml))
     }
 
+    async fn retrato(
+        &self,
+        c: &Cancelamento,
+    ) -> Result<(Vec<Elemento>, Option<String>), ErroFerramenta> {
+        let serial = Aparelho::nome(self);
+        let anterior = self.ultimo.valido(&serial);
+        let lida = match &anterior {
+            // Largar a leitura derruba o `adb` dela (`kill_on_drop` em `rodar`).
+            Some(r) => tokio::time::timeout(r.resta(), self.tela(c)).await.ok(),
+            None => Some(self.tela(c).await),
+        };
+        match lida {
+            Some(Err(e)) if !e_sem_arvore(&e) => return Err(e),
+            Some(Err(e)) if anterior.is_none() => return Err(e),
+            Some(Ok(t)) => {
+                let lido = Instant::now();
+                let foco = self.foco(c).await;
+                self.ultimo.guardar(&serial, foco.as_deref(), &t, lido);
+                return Ok((t, None));
+            }
+            _ => {}
+        }
+        if let Some(r) = anterior {
+            if r.mesma_tela(self.foco(c).await.as_deref()) {
+                let aviso = format!(
+                    "árvore de {} ms atrás (o Android não entregou a de agora)",
+                    r.idade().as_millis()
+                );
+                return Ok((r.elementos, Some(aviso)));
+            }
+        }
+        // A tela já é outra: sem substituto, vale esperar a leitura inteira.
+        match lida {
+            Some(r) => r.map(|t| (t, None)),
+            None => self.tela(c).await.map(|t| (t, None)),
+        }
+    }
+
     async fn tocar_em(&self, x: i32, y: i32, c: &Cancelamento) -> Result<(), ErroFerramenta> {
         self.shell(&["input", "tap", &x.to_string(), &y.to_string()], c)
             .await
@@ -1379,6 +1459,8 @@ pub enum Passo {
     Digitar {
         texto: String,
         em: Option<Alvo>,
+        limpar: bool,
+        enter: bool,
     },
     Tecla(String),
     Esperar {
@@ -1425,10 +1507,24 @@ impl Passo {
             Passo::Parar(a) => format!("parar {}", a.as_deref().unwrap_or("o app")),
             Passo::Limpar(a) => format!("limpar {}", a.as_deref().unwrap_or("o app")),
             Passo::Tocar(a) => format!("tocar {}", a.descrever()),
-            Passo::Digitar { texto, em } => match em {
-                Some(a) => format!("digitar {texto:?} em {}", a.descrever()),
-                None => format!("digitar {texto:?}"),
-            },
+            Passo::Digitar {
+                texto,
+                em,
+                limpar,
+                enter,
+            } => {
+                let mut s = match em {
+                    Some(a) => format!("digitar {texto:?} em {}", a.descrever()),
+                    None => format!("digitar {texto:?}"),
+                };
+                if *limpar {
+                    s.push_str(" (limpando antes)");
+                }
+                if *enter {
+                    s.push_str(" (enter)");
+                }
+                s
+            }
             Passo::Tecla(t) => format!("tecla {t}"),
             Passo::Esperar { alvo, .. } => format!("esperar {}", alvo.descrever()),
             Passo::Ver { alvo, .. } => format!("ver {}", alvo.descrever()),
@@ -1501,22 +1597,31 @@ fn passo_de(v: &Value, n: usize) -> Result<Passo, String> {
         "parar" => Passo::Parar(texto_opcional(&val)?),
         "limpar" => Passo::Limpar(texto_opcional(&val)?),
         "tocar" => Passo::Tocar(alvo_de(&val, n, chave)?),
-        "digitar" => match &val {
-            Value::String(s) => Passo::Digitar {
-                texto: s.clone(),
-                em: None,
-            },
-            Value::Object(m) => {
-                let texto = m
-                    .get("texto")
-                    .and_then(Value::as_str)
-                    .ok_or_else(|| format!("passo {n} (digitar): falta `texto`"))?
-                    .to_string();
-                let em = m.get("em").map(|e| alvo_de(e, n, chave)).transpose()?;
-                Passo::Digitar { texto, em }
-            }
-            _ => return Err(format!("passo {n} (digitar): espera um texto")),
-        },
+ "digitar" => match &val {
+ Value::String(s) => Passo::Digitar {
+ texto: s.clone(),
+  em: None,
+ limpar: false,
+ enter: false,
+ },
+ Value::Object(m) => {
+ let texto = m
+ .get("texto")
+.and_then(Value::as_str)
+.ok_or_else(|| format!("passo {n} (digitar): falta `texto`"))?
+.to_string();
+ let em = m.get("em").map(|e| alvo_de(e, n, chave)).transpose()?;
+  let limpar = m.get("limpar").and_then(Value::as_bool).unwrap_or(false);
+ let enter = m.get("enter").and_then(Value::as_bool).unwrap_or(false);
+ Passo::Digitar {
+ texto,
+  em,
+  limpar,
+ enter,
+ }
+  }
+ _ => return Err(format!("passo {n} (digitar): espera um texto")),
+ },
         "tecla" => match &val {
             Value::String(s) if codigo_tecla(s).is_some() => Passo::Tecla(s.clone()),
             _ => {
@@ -1636,8 +1741,12 @@ impl Fluxo {
     pub fn de_yaml(texto: &str) -> Result<Fluxo, String> {
         let v: serde_yaml::Value =
             serde_yaml::from_str(texto).map_err(|e| format!("YAML inválido: {e}"))?;
-        let v = yaml_para_json(v);
-        let (nome, app, passos) = match &v {
+        Fluxo::de_valor(&yaml_para_json(v))
+    }
+
+    /// O mesmo que [`Fluxo::de_yaml`], já em JSON.
+    fn de_valor(v: &Value) -> Result<Fluxo, String> {
+        let (nome, app, passos) = match v {
             Value::Array(_) => (None, None, v.clone()),
             Value::Object(m) => (
                 m.get("nome").and_then(Value::as_str).map(String::from),
@@ -1902,12 +2011,25 @@ async fn rodar_passo_simples(
             let (x, y) = d.ponto_de(alvo, ESPERA_PADRAO, c).await?;
             d.tocar_em(x, y, c).await
         }
-        Passo::Digitar { texto, em } => {
+        Passo::Digitar {
+            texto,
+            em,
+            limpar,
+            enter,
+        } => {
             if let Some(alvo) = em {
                 let (x, y) = d.ponto_de(alvo, ESPERA_PADRAO, c).await?;
                 d.tocar_em(x, y, c).await?;
             }
-            d.digitar(texto, c).await
+            if *limpar {
+                d.limpar_campo(c).await?;
+            }
+            d.digitar(texto, c).await?;
+            if *enter {
+                d.tecla(TECLA_ENTER, c).await
+            } else {
+                Ok(())
+            }
         }
         Passo::Tecla(t) => {
             let cod = codigo_tecla(t)
@@ -1992,6 +2114,13 @@ pub async fn rodar_fluxo(
             Err(e) => (None, Some(roteiro::sem_conteudo_da_tela(&e.to_string()))),
         };
         let passou = erro.is_none();
+        // Passo que age: espera a tela assentar antes do próximo, para o próximo
+        // passo não ler a tela do meio da transição. Sem árvore, segue sem erro.
+        if passou && i + 1 < fluxo.passos.len() && age(p) && !espera_propria(&fluxo.passos[i + 1]) {
+            if let Ok(primeira) = d.tela(c).await {
+                let _ = assentar(d, primeira, c).await;
+            }
+        }
         passos.push(ResultadoPasso {
             numero: i + 1,
             passo: p.descrever(),
@@ -2023,6 +2152,60 @@ pub async fn rodar_fluxo(
         passos,
         capturas,
     }
+}
+
+/// `KEYCODE_ENTER`.
+const TECLA_ENTER: &str = "66";
+
+/// Passo que muda a tela: depois dele, o próximo pode ler uma tela em transição.
+fn age(p: &Passo) -> bool {
+    matches!(
+        p,
+        Passo::Abrir(_)
+            | Passo::Tocar(_)
+            | Passo::Digitar { .. }
+            | Passo::Tecla(_)
+            | Passo::Deslizar(_)
+    )
+}
+
+/// Passo que já espera por conta própria: não adianta assentar antes dele.
+fn espera_propria(p: &Passo) -> bool {
+    matches!(
+        p,
+        Passo::Pausa(_) | Passo::Esperar { .. } | Passo::Ver { .. } | Passo::NaoVer { .. }
+    )
+}
+
+/// As linhas da tela, uma por elemento relevante, até `limite`. Com `filtro` (já normalizado),
+/// só os elementos que casam, cada um com o valor ao lado.
+fn linhas_da_tela(tela: &[Elemento], filtro: Option<&str>, limite: usize) -> Vec<String> {
+    let casa = |e: &Elemento, f: &str| {
+        normal(&e.texto).contains(f)
+            || normal(&e.descricao).contains(f)
+            || normal(&e.id).contains(f)
+    };
+    // 53.7: com filtro, o valor junto do rótulo ("Versão do Android" → "14"), para
+    // responder pela árvore em vez de ler a imagem. Candidatos: o que não casa o filtro.
+    let candidatos: Vec<([i32; 4], &str)> = filtro
+        .map(|f| {
+            tela.iter()
+                .filter(|o| o.visivel() && !o.texto.is_empty() && !casa(o, f))
+                .map(|o| (o.limites, o.texto.as_str()))
+                .collect()
+        })
+        .unwrap_or_default();
+    tela.iter()
+        .filter(|e| e.relevante())
+        .filter(|e| filtro.is_none_or(|f| casa(e, f)))
+        .take(limite)
+        .map(
+            |e| match valor_junto(e.limites, candidatos.iter().copied()) {
+                Some(v) => format!("{} → valor: {v:?}", e.linha()),
+                None => e.linha(),
+            },
+        )
+        .collect()
 }
 
 // ---------------------------------------------------------------------------------------
@@ -2105,29 +2288,62 @@ impl Ferramenta for Dispositivos {
         &self.perfil
     }
     async fn executar(&self, _a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
-        let v = self.d.dispositivos(&ctx.cancelar).await?;
-        if v.is_empty() {
+        let apps = match &self.d.celulares {
+            Some(Ponte(c)) => c.ligados(ctx.tenant.as_deref()),
+            None => Vec::new(),
+        };
+        let (v, aviso) = match self.d.dispositivos(&ctx.cancelar).await {
+            Ok(v) => (v, None),
+            Err(ErroFerramenta::Cancelada) => return Err(ErroFerramenta::Cancelada),
+            // Sem adb ainda dá para usar o celular pelo app.
+            Err(e) if !apps.is_empty() => (Vec::new(), Some(e.to_string())),
+            Err(e) => return Err(e),
+        };
+        if v.is_empty() && apps.is_empty() {
             return Ok(Saida::texto(
                 "Nenhum aparelho ligado. Abra um emulador ou ligue o celular com depuração USB.",
             ));
         }
-        let mut t = v
+        let mut linhas: Vec<String> = v
             .iter()
             .map(|(s, e)| format!("{s} ({e}, {})", conexao_de(s)))
-            .collect::<Vec<_>>()
-            .join("\n");
-        if v.iter().any(|(s, _)| conexao_de(s) == "wifi") {
-            t.push_str("\nAtenção: aparelho por Wi-Fi é um celular de verdade; cada ação nele pede aprovação.");
+            .collect();
+        linhas.extend(apps.iter().map(|l| {
+            let falta = match (l.permitido, l.controle) {
+                (false, _) => ", os bots não foram liberados no PC",
+                (true, false) => ", controle desligado no celular",
+                (true, true) => "",
+            };
+            format!("cel:{} (app, {}{falta})", l.id, l.nome)
+        }));
+        if !apps.is_empty() || v.iter().any(|(s, _)| conexao_de(s) == "wifi") {
+            linhas.push("Atenção: aparelho por Wi-Fi ou pelo app é um celular de verdade; cada ação nele pede aprovação.".into());
         }
-        Ok(Saida::texto(t).com_dados(json!(v
+        if let Some(a) = aviso {
+            linhas.push(format!("Pelo adb não deu para listar: {a}"));
+        }
+        let mut dados: Vec<Value> = v
             .iter()
-            .map(|(s, e)| json!({
-                "serial": s,
-                "estado": e,
-                "conexao": conexao_de(s),
-                "real": aparelho_real(s),
-            }))
-            .collect::<Vec<_>>())))
+            .map(|(s, e)| {
+                json!({
+                    "serial": s,
+                    "estado": e,
+                    "conexao": conexao_de(s),
+                    "real": aparelho_real(s),
+                })
+            })
+            .collect();
+        dados.extend(apps.iter().map(|l| {
+            json!({
+                "serial": format!("cel:{}", l.id),
+                "estado": "device",
+                "conexao": "app",
+                "real": true,
+                "controle": l.controle,
+                "permitido": l.permitido,
+            })
+        }));
+        Ok(Saida::texto(linhas.join("\n")).com_dados(json!(dados)))
     }
 }
 
@@ -2137,59 +2353,89 @@ impl Ferramenta for Tela {
         &self.perfil
     }
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
-        let ap = escolher(&self.d, &a, false, &ctx.cancelar).await?;
+        let ap = escolher(&self.d, &a, false, ctx).await?;
         let filtro = a
             .get("contendo")
             .and_then(Value::as_str)
             .map(normal)
             .filter(|s| !s.is_empty());
-        let tela = match ap.tela(&ctx.cancelar).await {
+        let c = &ctx.cancelar;
+        let (tela, aviso) = match ap.retrato(c).await {
             Ok(t) => t,
             Err(ErroFerramenta::Cancelada) => return Err(ErroFerramenta::Cancelada),
             // Sem árvore (tela que não para de animar): com leitor, o texto vem da captura.
-            Err(e) => match ler_captura_ou_motivo(ap.as_ref(), &ctx.cancelar).await? {
+            // Sem leitor, ou sem texto nenhum, vai a imagem com a grade.
+            Err(e) => match ler_captura_ou_motivo(ap.as_ref(), c).await? {
                 Ok(linhas) => {
-                    return Ok(Saida::texto(tela_por_ocr(&e, &linhas, filtro.as_deref())))
+                    let t = tela_por_ocr(&e, &linhas, filtro.as_deref());
+                    let imagem = if linhas.is_empty() {
+                        imagem_com_grade(ap.as_ref(), &t, c).await?.ok()
+                    } else {
+                        None
+                    };
+                    return Ok(imagem.unwrap_or_else(|| Saida::texto(t)));
                 }
                 // Diz por que o OCR não ajudou: sem isso, leitor desligado parece tela ruim.
-                Err(motivo) => return Err(ErroFerramenta::falhou(format!("{e} ({motivo})"))),
+                Err(motivo) => {
+                    let m = format!("{e} ({motivo})");
+                    return imagem_com_grade(ap.as_ref(), &m, c)
+                        .await?
+                        .map_err(|_| ErroFerramenta::falhou(m));
+                }
             },
         };
-        let casa = |e: &Elemento, f: &str| {
-            normal(&e.texto).contains(f)
-                || normal(&e.descricao).contains(f)
-                || normal(&e.id).contains(f)
-        };
-        // 53.7: com filtro, o valor junto do rótulo ("Versão do Android" → "14"), para
-        // responder pela árvore em vez de ler a imagem. Candidatos: o que não casa o filtro.
-        let candidatos: Vec<([i32; 4], &str)> = filtro
-            .as_deref()
-            .map(|f| {
-                tela.iter()
-                    .filter(|o| o.visivel() && !o.texto.is_empty() && !casa(o, f))
-                    .map(|o| (o.limites, o.texto.as_str()))
-                    .collect()
-            })
+        let aviso = aviso
+            .map(|a| format!("Atenção: {a}.\n"))
             .unwrap_or_default();
-        let linhas: Vec<String> = tela
-            .iter()
-            .filter(|e| e.relevante())
-            .filter(|e| filtro.as_deref().is_none_or(|f| casa(e, f)))
-            .take(300)
-            .map(|e| {
-                let mut l = e.linha();
-                if let Some(v) = valor_junto(e.limites, candidatos.iter().copied()) {
-                    l.push_str(&format!(" → valor: {v:?}"));
-                }
-                l
-            })
-            .collect();
+        let linhas = linhas_da_tela(&tela, filtro.as_deref(), 300);
         let t = if linhas.is_empty() {
             "A tela não tem elementos com texto (talvez esteja carregando).".to_string()
         } else {
             linhas.join("\n")
         };
+        let t = format!("{aviso}{t}");
+        if filtro.is_none() && grade::cega(&tela) {
+            let m = format!("{t}\nA árvore não mostra o conteúdo desta tela.");
+            if let Ok(s) = imagem_com_grade(ap.as_ref(), &m, c).await? {
+                return Ok(s);
+            }
+        }
         Ok(Saida::texto(t))
+    }
+}
+
+/// O texto e a captura com a grade numerada. `Ok(Err)` = não deu para ter a imagem.
+async fn imagem_com_grade(
+    ap: &dyn Aparelho,
+    texto: &str,
+    c: &Cancelamento,
+) -> Result<Result<Saida, String>, ErroFerramenta> {
+    let png = match ap.captura(c).await {
+        Ok(p) => p,
+        Err(ErroFerramenta::Cancelada) => return Err(ErroFerramenta::Cancelada),
+        Err(e) => return Ok(Err(e.to_string())),
+    };
+    let desenho = tokio::task::spawn_blocking(move || grade::desenhar(&png)).await;
+    Ok(desenho
+        .map_err(|e| e.to_string())
+        .and_then(|r| r)
+        .map(|(png, g)| {
+            let mut s = Saida::texto(
+                format!(
+                    "{texto}\nGrade de {}×{}: toque com mobile.tocar {{\"celula\": N}}.",
+                    g.colunas, g.linhas
+                )
+                .trim_start(),
+            );
+            s.partes.push(parte_png(&png));
+            s
+        }))
+}
+
+fn parte_png(png: &[u8]) -> Parte {
+    Parte::Imagem {
+        mime: "image/png".into(),
+        base64: base64::engine::general_purpose::STANDARD.encode(png),
     }
 }
 
@@ -2262,7 +2508,7 @@ fn tela_por_ocr(
 }
 
 /// O aparelho do pedido: o argumento `aparelho` (serial do adb) ou o padrão do ambiente.
-/// `cel:<id>` é o app Zylos no celular, que chega na 29.F.
+/// `cel:<id>` é o app Zylos no celular (29.F).
 ///
 /// Sem serial no pedido nem no ambiente, o aparelho fica fixo no único ligado (o `adb` não
 /// troca de alvo no meio de um fluxo). Para uma ação (`acao`), esse único só vale se for
@@ -2273,13 +2519,13 @@ async fn escolher(
     d: &Arc<Dispositivo>,
     a: &Value,
     acao: bool,
-    c: &Cancelamento,
+    ctx: &Contexto,
 ) -> Result<Arc<dyn Aparelho>, ErroFerramenta> {
     match a.get("aparelho").and_then(Value::as_str).map(str::trim) {
         None | Some("") if d.serial.is_some() => Ok(d.clone()),
         None | Some("") => {
             let ligados: Vec<String> = d
-                .dispositivos(c)
+                .dispositivos(&ctx.cancelar)
                 .await?
                 .into_iter()
                 .filter(|(_, e)| e == "device")
@@ -2303,9 +2549,7 @@ async fn escolher(
                 ))),
             }
         }
-        Some(s) if s.starts_with("cel:") => Err(ErroFerramenta::falhou(
-            "controle pelo app Zylos no celular ainda não chegou (29.F); use o serial do adb",
-        )),
+        Some(s) if s.starts_with("cel:") => Ok(Arc::new(pelo_app(d, &s[4..], ctx)?)),
         Some(s) if serial_valido(s) => Ok(Arc::new(Dispositivo {
             serial: Some(s.to_string()),
             ..(**d).clone()
@@ -2314,6 +2558,50 @@ async fn escolher(
             "{s:?} não é um serial do adb (veja mobile.dispositivos)"
         ))),
     }
+}
+
+/// O celular ligado pelo app, se for do tenant e a pessoa deixou os bots usarem (29.F1).
+fn pelo_app(
+    d: &Dispositivo,
+    id: &str,
+    ctx: &Contexto,
+) -> Result<remoto::AparelhoRemoto, ErroFerramenta> {
+    let id_valido =
+        (1..=64).contains(&id.len()) && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+    if !id_valido {
+        return Err(ErroFerramenta::ArgumentosInvalidos(format!(
+            "cel:{id:?} não é um celular (veja mobile.dispositivos)"
+        )));
+    }
+    let Some(Ponte(celulares)) = &d.celulares else {
+        return Err(falha("o app Zylos no celular só funciona pelo gateway"));
+    };
+    let ligados = celulares.ligados(ctx.tenant.as_deref());
+    let Some(cel) = ligados.iter().find(|l| l.id == id) else {
+        let nomes: Vec<String> = ligados
+            .iter()
+            .map(|l| format!("cel:{} ({})", l.id, l.nome))
+            .collect();
+        return Err(falha(if nomes.is_empty() {
+            format!(
+                "cel:{id} não está ligado, nem outro celular pelo app. Abra o app Zylos no celular"
+            )
+        } else {
+            format!("cel:{id} não está ligado. Ligados: {}", nomes.join(", "))
+        }));
+    };
+    if !cel.permitido {
+        return Err(falha(format!(
+            "cel:{id} ({}) não liberou os bots: no PC, em Celular, ligue \"Bots podem usar este celular\"",
+            cel.nome
+        )));
+    }
+    Ok(remoto::AparelhoRemoto::novo(
+        celulares.clone(),
+        ctx.tenant.clone(),
+        id.to_string(),
+        d.leitor.as_ref().map(|l| l.0.clone()),
+    ))
 }
 
 /// Serial do adb: `emulator-5554`, `R58M123ABC`, `192.168.0.7:5555`, `adb-XYZ._adb-tls-connect._tcp`.
@@ -2363,6 +2651,33 @@ async fn exigencia_do_alvo(d: &Arc<Dispositivo>, a: &Value, c: &Cancelamento) ->
     })
 }
 
+/// O centro da célula `n` da grade, com a captura de agora (`tamanho` não gira com a tela).
+async fn alvo_da_celula(
+    ap: &dyn Aparelho,
+    n: &Value,
+    a: &Value,
+    c: &Cancelamento,
+) -> Result<(Alvo, Vec<u8>), ErroFerramenta> {
+    if ["texto", "id", "elemento", "x", "y"]
+        .iter()
+        .any(|k| a.get(k).is_some())
+    {
+        return Err(ErroFerramenta::ArgumentosInvalidos(
+            "diga só a celula, sem outro alvo".into(),
+        ));
+    }
+    let png = ap.captura(c).await?;
+    let g = grade::Grade::do_png(&png).map_err(falha)?;
+    let ponto = n
+        .as_u64()
+        .and_then(|n| u32::try_from(n).ok())
+        .and_then(|n| g.centro(n))
+        .ok_or_else(|| {
+            ErroFerramenta::ArgumentosInvalidos(format!("celula vai de 1 a {}", g.total()))
+        })?;
+    Ok((Alvo::Ponto(ponto.0, ponto.1), png))
+}
+
 fn alvo_obrigatorio(a: &Value) -> Result<Alvo, ErroFerramenta> {
     Alvo::de_json(a).ok_or_else(|| {
         ErroFerramenta::ArgumentosInvalidos("diga texto, id, elemento ou x e y".into())
@@ -2380,7 +2695,7 @@ impl Ferramenta for Explorar {
         exigencia_do_alvo(&self.d, a, c).await
     }
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
-        let ap = escolher(&self.d, &a, true, &ctx.cancelar).await?;
+        let ap = escolher(&self.d, &a, true, ctx).await?;
         let c = &ctx.cancelar;
         if let Some(p) = a
             .get("pacote")
@@ -2452,13 +2767,21 @@ impl Ferramenta for Tocar {
         exigencia_do_alvo(&self.d, a, c).await
     }
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
-        let ap = escolher(&self.d, &a, true, &ctx.cancelar).await?;
-        let alvo = alvo_obrigatorio(&a)?;
+        let ap = escolher(&self.d, &a, true, ctx).await?;
         let espera = duracao(
             a.get("esperar").and_then(Value::as_f64),
             Duration::from_secs(3),
         );
         let c = &ctx.cancelar;
+        let celula = match a.get("celula") {
+            Some(n) => Some(alvo_da_celula(ap.as_ref(), n, &a, c).await?),
+            None => None,
+        };
+        let (alvo, png_da_grade) = match celula {
+            Some((alvo, png)) => (alvo, Some(png)),
+            None => (alvo_obrigatorio(&a)?, None),
+        };
+        let pela_grade = png_da_grade.is_some();
         let chave = format!("{} {}", ap.nome(), alvo.descrever());
         if self.repetido_inutil(&chave) {
             return Err(falha(format!(
@@ -2469,8 +2792,10 @@ impl Ferramenta for Tocar {
             )));
         }
         let (loc, antes) = ap.localizar_alvo(&alvo, espera, c).await?;
-        // Sem árvore (ou alvo achado pelo OCR), a conferência compara as capturas.
-        let png_antes = if loc.fonte == localizar::Fonte::Ocr || antes.is_empty() {
+        // Sem árvore que sirva (ou alvo achado pelo OCR), a conferência compara as capturas.
+        let png_antes = if pela_grade {
+            png_da_grade
+        } else if loc.fonte == localizar::Fonte::Ocr || grade::cega(&antes) {
             Some(ap.captura(c).await?)
         } else {
             None
@@ -2481,9 +2806,16 @@ impl Ferramenta for Tocar {
         let feito = format!(
             "Toquei em {} ({x},{y}) pela {}.",
             alvo.descrever(),
-            nome_fonte(loc.fonte)
+            if pela_grade {
+                "grade"
+            } else {
+                nome_fonte(loc.fonte)
+            }
         );
-        let dados = json!({"ponto": [x, y], "fonte": loc.fonte, "achado": loc.achado});
+        let mut dados = json!({"ponto": [x, y], "fonte": loc.fonte, "achado": loc.achado});
+        if pela_grade {
+            dados["fonte"] = json!("grade");
+        }
         let v = verificar_depois(
             ap.as_ref(),
             &antes,
@@ -2518,7 +2850,7 @@ impl Ferramenta for Digitar {
         exigencia_do_alvo(&self.d, a, c).await
     }
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
-        let ap = escolher(&self.d, &a, true, &ctx.cancelar).await?;
+        let ap = escolher(&self.d, &a, true, ctx).await?;
         let texto = a["valor"].as_str().unwrap_or_default();
         let c = &ctx.cancelar;
         let mut dados = json!({});
@@ -2571,7 +2903,7 @@ impl Ferramenta for Deslizar {
         exigencia_do_alvo(&self.d, a, c).await
     }
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
-        let ap = escolher(&self.d, &a, true, &ctx.cancelar).await?;
+        let ap = escolher(&self.d, &a, true, ctx).await?;
         let d = a["direcao"].as_str().unwrap_or("cima");
         ap.deslizar_para(d, &ctx.cancelar).await?;
         Ok(Saida::texto(format!("Deslizei para {d}.")))
@@ -2587,7 +2919,7 @@ impl Ferramenta for Tecla {
         exigencia_do_alvo(&self.d, a, c).await
     }
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
-        let ap = escolher(&self.d, &a, true, &ctx.cancelar).await?;
+        let ap = escolher(&self.d, &a, true, ctx).await?;
         let t = a["tecla"].as_str().unwrap_or_default();
         let cod = codigo_tecla(t).ok_or_else(|| {
             ErroFerramenta::ArgumentosInvalidos(format!(
@@ -2608,7 +2940,7 @@ impl Ferramenta for Abrir {
         exigencia_do_alvo(&self.d, a, c).await
     }
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
-        let ap = escolher(&self.d, &a, true, &ctx.cancelar).await?;
+        let ap = escolher(&self.d, &a, true, ctx).await?;
         let c = &ctx.cancelar;
         if let Some(u) = a.get("url").and_then(Value::as_str) {
             ap.abrir_url(u, c).await?;
@@ -2633,13 +2965,15 @@ impl Ferramenta for Captura {
         &self.perfil
     }
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
-        let ap = escolher(&self.d, &a, false, &ctx.cancelar).await?;
+        let ap = escolher(&self.d, &a, false, ctx).await?;
+        if a.get("grade").and_then(Value::as_bool) == Some(true) {
+            return imagem_com_grade(ap.as_ref(), "", &ctx.cancelar)
+                .await?
+                .map_err(falha);
+        }
         let png = ap.captura(&ctx.cancelar).await?;
         Ok(Saida {
-            partes: vec![Parte::Imagem {
-                mime: "image/png".into(),
-                base64: base64::engine::general_purpose::STANDARD.encode(png),
-            }],
+            partes: vec![parte_png(&png)],
             dados: None,
             completa: None,
         })
@@ -2655,26 +2989,23 @@ impl Ferramenta for RodarFluxo {
         exigencia_do_alvo(&self.d, a, c).await
     }
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
-        let ap = escolher(&self.d, &a, true, &ctx.cancelar).await?;
-        let (texto, base) = match (
-            a.get("fluxo").and_then(Value::as_str),
-            a.get("caminho").and_then(Value::as_str),
-        ) {
-            (Some(t), _) => (t.to_string(), None),
-            (None, Some(c)) => {
-                let r = raiz(ctx)?;
-                let p = resolver(&r, c)?;
+        let ap = escolher(&self.d, &a, true, ctx).await?;
+        let texto_de = |k: &str| a.get(k).and_then(Value::as_str);
+        let (fluxo, base) = match (texto_de("fluxo"), texto_de("caminho"), a.get("passos")) {
+            (Some(t), None, None) => (Fluxo::de_yaml(t), None),
+            (None, Some(c), None) => {
+                let p = resolver(&raiz(ctx)?, c)?;
                 let t = std::fs::read_to_string(&p)
                     .map_err(|e| ErroFerramenta::falhou(format!("não li {c}: {e}")))?;
-                (t, p.parent().map(Path::to_path_buf))
+                (Fluxo::de_yaml(&t), p.parent().map(Path::to_path_buf))
             }
-            _ => {
-                return Err(ErroFerramenta::ArgumentosInvalidos(
-                    "diga o fluxo (YAML) ou o caminho do arquivo".into(),
-                ))
-            }
+            (None, None, Some(passos)) => (Fluxo::de_valor(passos), None),
+            _ => (
+                Err("diga um só de: fluxo (YAML), caminho do arquivo ou passos".into()),
+                None,
+            ),
         };
-        let mut fluxo = Fluxo::de_yaml(&texto).map_err(ErroFerramenta::ArgumentosInvalidos)?;
+        let mut fluxo = fluxo.map_err(ErroFerramenta::ArgumentosInvalidos)?;
         fluxo.pasta = base.clone();
         let saida = match base {
             Some(b) => Some(b.join("capturas")),
@@ -2694,7 +3025,17 @@ impl Ferramenta for RodarFluxo {
         if let Some(rel) = rel {
             r.capturas = r.capturas.iter().map(|c| format!("{rel}/{c}")).collect();
         }
-        Ok(Saida::texto(r.texto()).com_dados(json!(r)))
+        // A tela em que parou, no fim do texto: o modelo não gasta outra chamada
+        // olhando. Sem árvore, segue sem a tela (o relatório já diz o motivo).
+        let mut texto = r.texto();
+        if let Ok((tela, _)) = ap.retrato(&ctx.cancelar).await {
+            let linhas = linhas_da_tela(&tela, None, 60);
+            if !linhas.is_empty() {
+                texto.push_str("\n\nTela onde parou:\n");
+                texto.push_str(&linhas.join("\n"));
+            }
+        }
+        Ok(Saida::texto(texto).com_dados(json!(r)))
     }
 }
 
@@ -2729,11 +3070,14 @@ pub fn ferramentas(d: Dispositivo) -> Vec<Arc<dyn Ferramenta>> {
             if let Some(props) = esq.get_mut("properties").and_then(Value::as_object_mut) {
                 props.insert(
                     "aparelho".into(),
-                    json!({"type": "string", "maxLength": 120, "description": "serial do adb (de mobile.dispositivos); sem ele, o aparelho padrão"}),
+                    json!({"type": "string", "maxLength": 120, "description": "serial do adb ou cel:<id>, de mobile.dispositivos; sem ele, o aparelho padrão"}),
                 );
             }
         }
-        Perfil::novo(nome, desc, esq, ef).com_tempo_limite(Duration::from_secs(60))
+        // SEGURANCA S6: o que a tela mostra foi escrito por outros (mensagens, páginas).
+        Perfil::novo(nome, desc, esq, ef)
+            .com_conteudo_externo()
+            .com_tempo_limite(Duration::from_secs(60))
     };
     let vazio = json!({"type": "object", "properties": {}, "additionalProperties": false});
     vec![
@@ -2753,8 +3097,9 @@ pub fn ferramentas(d: Dispositivo) -> Vec<Arc<dyn Ferramenta>> {
         Arc::new(Tocar {
             perfil: p(
                 "mobile.tocar",
-                "Toca num elemento pelo texto, id, número (de mobile.tela) ou em x e y.",
+                "Toca num elemento pelo texto, id, número (de mobile.tela), em x e y ou numa célula da grade.",
                 esquema(json!({
+                    "celula": {"type": "integer", "minimum": 1, "description": "número da célula na imagem com grade (sozinho, sem outro alvo)"},
                     "esperar": {"type": "number", "minimum": 0, "maximum": 60, "description": "segundos esperando o elemento aparecer (padrão 3)"},
                     "esperar_ver": {"description": "o que deve aparecer depois da ação; a verificação diz se apareceu (texto, ou {texto|id|elemento})", "type": ["string", "object"]}
                 }), &[]),
@@ -2812,17 +3157,23 @@ pub fn ferramentas(d: Dispositivo) -> Vec<Arc<dyn Ferramenta>> {
             d: d.clone(),
         }),
         Arc::new(Captura {
-            perfil: p("mobile.captura", "Tira uma foto da tela do celular.", vazio, Efeito::Leitura),
+            perfil: p(
+                "mobile.captura",
+                "Tira uma foto da tela do celular. Com grade: true, ela vem dividida em células numeradas para tocar com mobile.tocar {celula}.",
+                json!({"type": "object", "properties": {"grade": {"type": "boolean", "description": "desenha as células numeradas"}}, "additionalProperties": false}),
+                Efeito::Leitura,
+            ),
             d: d.clone(),
         }),
         Arc::new(RodarFluxo {
             perfil: p(
-                "mobile.fluxo",
-                "Roda um fluxo de teste em YAML (tocar, digitar, esperar, ver...) sem pensar entre os passos e devolve o relatório.",
-                json!({"type": "object", "properties": {
-                    "fluxo": {"type": "string", "maxLength": 50000, "description": "o YAML do fluxo"},
-                    "caminho": {"type": "string", "maxLength": 500, "description": "ou o arquivo do fluxo no espaço de trabalho"}
-                }, "additionalProperties": false}),
+  "mobile.fluxo",
+   "Junta passos previsíveis (abrir, tocar, digitar, voltar) numa chamada só, sem o modelo no meio: roda sem pensar entre os passos, para no primeiro erro e mostra a tela onde parou. Use para o que já sabe o caminho; para o que depende do que aparece, use mobile.tela e mobile.tocar.",
+ json!({"type": "object", "properties": {
+ "fluxo": {"type": "string", "maxLength": 50000, "description": "o YAML do fluxo"},
+ "caminho": {"type": "string", "maxLength": 500, "description": "ou o arquivo do fluxo no espaço de trabalho"},
+  "passos": {"type": "array", "minItems": 1, "maxItems": 30, "items": {"type": "object"}, "description": "ou a lista de passos, um objeto por passo, com as mesmas chaves do YAML (ex.: {\"tocar\": \"Entrar\"})"}
+ }, "additionalProperties": false}),
                 Efeito::EscritaLocal,
             )
             .com_envio_para_fora(true)
@@ -2864,6 +3215,14 @@ pub fn ferramentas(d: Dispositivo) -> Vec<Arc<dyn Ferramenta>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tela_vai_como_conteudo_externo() {
+        for f in ferramentas(Dispositivo::novo("adb")) {
+            let p = f.perfil();
+            assert!(p.capacidades.conteudo_externo, "{}", p.nome);
+        }
+    }
 
     /// Aparelho falso que devolve uma tela por leitura e repete a última.
     struct Sequencia(std::sync::Mutex<Vec<Vec<Elemento>>>);
@@ -3046,7 +3405,9 @@ mod tests {
             f.passos[2],
             Passo::Digitar {
                 texto: "ana@exemplo.com".into(),
-                em: Some(Alvo::Texto("E-mail".into()))
+                em: Some(Alvo::Texto("E-mail".into())),
+                limpar: false,
+                enter: false,
             }
         );
         assert_eq!(

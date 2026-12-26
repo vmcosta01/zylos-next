@@ -468,6 +468,7 @@ mod tests {
     const IGUAIS: &[&str] = &[
         "exemplo.com.br",
         "Zylos",
+        "com.exemplo.app",
         "https://exemplo.com/openapi.json",
         "X-API-Key",
         "LOJA_KEY",

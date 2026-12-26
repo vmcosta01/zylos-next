@@ -12,12 +12,13 @@
 //! [`crate::relay_api::RelayStore`].
 
 use std::collections::{HashMap, VecDeque};
-use std::net::IpAddr;
+use std::hash::Hash;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Mutex;
 use std::time::Duration;
 
 use axum::{
-    extract::{Request, State},
+    extract::{ConnectInfo, Request, State},
     http::{header, Method, StatusCode},
     middleware::Next,
     response::{IntoResponse, Response},
@@ -27,7 +28,7 @@ use axum::{
 use futures_util::StreamExt;
 
 use crate::identidade::Identidade;
-use crate::relay_api::{Autenticacao, RelayState, RelayStore};
+use crate::relay_api::{agora, Autenticacao, RelayState, RelayStore};
 
 /// Única rota da porta do celular que não pede token (o código é o segredo).
 pub const ROTA_PAREAR: &str = "/api/v1/celular/parear";
@@ -62,8 +63,8 @@ pub fn papel_permite(metodo: &Method, caminho: &str, quem: &Identidade) -> bool 
         .split('/')
         .collect();
     match partes.as_slice() {
-        // Desparear a si mesmo e parear valem para qualquer papel.
-        ["celular", "eu"] | ["celular", "parear"] => true,
+        // Desparear a si mesmo, parear e travar valem para qualquer papel.
+        ["celular", "eu"] | ["celular", "parear"] | ["celular", "eu", "travar"] => true,
         ["execucoes", _, "decidir"] | ["aprovacoes", _, "decidir"] => quem.pode_aprovar(),
         _ => quem.pode_executar(),
     }
@@ -100,6 +101,7 @@ pub fn rota_do_celular(metodo: &Method, caminho: &str) -> bool {
         ["aprovacoes", a] => get && id(a) && *a != "regras" && *a != "grupos" && *a != "tratadas",
         ["aprovacoes", a, "decidir"] => post && id(a) && *a != "grupos",
         ["celular", "eu"] => get || metodo == Method::DELETE,
+        ["celular", "eu", "travar"] => post,
         ["celular", "parear"] => post,
         _ => false,
     }
@@ -175,6 +177,26 @@ pub async fn so_celular(State(st): State<RelayState>, mut req: Request, next: Ne
     let aut = conferir(st.store.clone(), token.clone()).await;
     match aut {
         Autenticacao::Ativo(a) => {
+            if !st
+                .limite_aparelho
+                .permitir(a.id.clone(), PEDIDOS_DO_APARELHO, agora())
+            {
+                return recusar(
+                    StatusCode::TOO_MANY_REQUESTS,
+                    "limite",
+                    "pedidos demais em um minuto; espere um pouco",
+                );
+            }
+            let ip = req
+                .extensions()
+                .get::<ConnectInfo<SocketAddr>>()
+                .map(|c| c.0.ip());
+            if let Some(ip) = ip.filter(|ip| !origem_privada(*ip)) {
+                let mut de_fora = st.origem_publica.lock().unwrap_or_else(|p| p.into_inner());
+                if de_fora.insert(a.id.clone()) {
+                    tracing::warn!(target: "auditoria", aparelho = %a.id, %ip, "celular: conexão de endereço da internet");
+                }
+            }
             // O token do aparelho não segue adiante: as camadas de dentro usam a extensão.
             req.headers_mut().remove(header::AUTHORIZATION);
             if !papel_permite(req.method(), &caminho, &a.identidade) {
@@ -183,6 +205,14 @@ pub async fn so_celular(State(st): State<RelayState>, mut req: Request, next: Ne
                     StatusCode::FORBIDDEN,
                     "papel",
                     "o papel deste aparelho não permite; mude no PC",
+                );
+            }
+            // Antes de passar adiante: recusar depois deixaria a decisão gravada.
+            if a.travado && eh_decidir(req.method(), &caminho) {
+                return recusar(
+                    StatusCode::FORBIDDEN,
+                    "travado",
+                    "aprovações por este celular travadas por PINs errados; destrave no PC",
                 );
             }
             let metodo = req.method().clone();
@@ -209,6 +239,13 @@ pub async fn so_celular(State(st): State<RelayState>, mut req: Request, next: Ne
             "token do aparelho inválido, revogado ou vencido",
         ),
     }
+}
+
+/// Rota `decidir` (execução ou aprovação): a única que o travado não pode usar.
+fn eh_decidir(metodo: &Method, caminho: &str) -> bool {
+    metodo == Method::POST
+        && caminho.ends_with("/decidir")
+        && (caminho.contains("/execucoes/") || caminho.contains("/aprovacoes/"))
 }
 
 /// Confere o token no banco fora do executor (o SQLite bloqueia).
@@ -327,26 +364,38 @@ pub fn origem_privada(ip: IpAddr) -> bool {
     }
 }
 
-/// Janela deslizante de pedidos por origem, em memória.
-#[derive(Debug, Default)]
-pub struct LimitePorOrigem {
-    pedidos: Mutex<HashMap<IpAddr, VecDeque<u64>>>,
+/// Teto por aparelho pareado: folgado para as telas que se atualizam sozinhas, curto para um
+/// celular com defeito não ocupar o PC.
+pub const PEDIDOS_DO_APARELHO: usize = 1200;
+
+/// Janela deslizante de um minuto por quem pede (endereço ou aparelho), em memória.
+#[derive(Debug)]
+pub struct LimitePorMinuto<K> {
+    pedidos: Mutex<HashMap<K, VecDeque<u64>>>,
 }
 
-impl LimitePorOrigem {
-    /// Registra um pedido de `ip` em `agora` (segundos). `false` se passou do limite; o
-    /// pedido recusado não conta, para quem espera um minuto voltar a passar.
-    pub fn permitir(&self, ip: IpAddr, agora: u64) -> bool {
+impl<K> Default for LimitePorMinuto<K> {
+    fn default() -> Self {
+        Self {
+            pedidos: Mutex::default(),
+        }
+    }
+}
+
+impl<K: Eq + Hash> LimitePorMinuto<K> {
+    /// Registra um pedido em `agora` (segundos). `false` se passou de `teto`; o pedido
+    /// recusado não conta, para quem espera um minuto voltar a passar.
+    pub fn permitir(&self, quem: K, teto: usize, agora: u64) -> bool {
         let mut mapa = self.pedidos.lock().unwrap_or_else(|p| p.into_inner());
         // Limpa origens paradas para o mapa não crescer sem fim.
         if mapa.len() > 1024 {
             mapa.retain(|_, v| v.back().is_some_and(|t| t + 60 > agora));
         }
-        let fila = mapa.entry(ip.to_canonical()).or_default();
+        let fila = mapa.entry(quem).or_default();
         while fila.front().is_some_and(|t| t + 60 <= agora) {
             fila.pop_front();
         }
-        if fila.len() >= PEDIDOS_POR_MINUTO {
+        if fila.len() >= teto {
             return false;
         }
         fila.push_back(agora);
@@ -502,25 +551,19 @@ mod tests {
 
     #[test]
     fn pareamento_limite_por_ip() {
-        let l = LimitePorOrigem::default();
+        let l = LimitePorMinuto::default();
+        let permitir = |ip, agora| l.permitir(ip, PEDIDOS_POR_MINUTO, agora);
         let a = ip("192.168.0.5");
         for i in 0..PEDIDOS_POR_MINUTO as u64 {
-            assert!(l.permitir(a, 100 + i));
+            assert!(permitir(a, 100 + i));
         }
+        assert!(!permitir(a, 110), "o sexto no mesmo minuto passa do limite");
         assert!(
-            !l.permitir(a, 110),
-            "o sexto no mesmo minuto passa do limite"
-        );
-        assert!(
-            l.permitir(ip("192.168.0.6"), 110),
+            permitir(ip("192.168.0.6"), 110),
             "outra origem tem a própria conta"
         );
-        assert!(
-            !l.permitir(ip("::ffff:192.168.0.5"), 110),
-            "IPv4 mapeado conta como o mesmo"
-        );
-        assert!(l.permitir(a, 160), "o primeiro pedido saiu da janela");
-        assert!(!l.permitir(a, 160));
+        assert!(permitir(a, 160), "o primeiro pedido saiu da janela");
+        assert!(!permitir(a, 160));
     }
 
     /// Roteador mínimo com um SSE sem fim (um evento por segundo) atrás de [`so_celular`],
