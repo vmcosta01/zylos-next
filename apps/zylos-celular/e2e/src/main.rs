@@ -237,7 +237,7 @@ impl Pc {
             .store
             .definir_controle(&self.tenant, &self.id, true)
             .map_err(no_banco)?;
-        let aba = adb::esperar("a aba Celular", LENTO, aba_celular).await?;
+        let aba = adb::esperar_parado("a aba Celular", LENTO, aba_celular).await?;
         adb::tocar_em(aba).await?;
         adb::tocar("Ligar o controle").await?;
         // O serviço de acessibilidade e o teclado entram logo abaixo, sem reler a tela; o `ime` só aceita o nome curto.

@@ -74,7 +74,7 @@ pub fn impressao_digital(cert_der: &[u8]) -> String {
     hex::encode(Sha256::digest(cert_der))
 }
 
-fn gravar_privado(caminho: &Path, dados: &[u8]) -> std::io::Result<()> {
+pub(super) fn gravar_privado(caminho: &Path, dados: &[u8]) -> std::io::Result<()> {
     let tmp = caminho.with_extension("tmp");
     #[cfg(unix)]
     {

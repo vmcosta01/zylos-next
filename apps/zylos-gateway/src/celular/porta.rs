@@ -24,12 +24,18 @@ const PRAZO_TLS: Duration = Duration::from_secs(10);
 
 /// `true` com `ZYLOS_CELULAR` = `1`/`true`/`sim`/`ligado`.
 pub fn ligada() -> bool {
+    chave_ligada("ZYLOS_CELULAR")
+}
+
+/// Variável de ambiente da porta do celular; vazia se não existe.
+pub(super) fn ambiente(nome: &str) -> String {
+    std::env::var(nome).unwrap_or_default()
+}
+
+/// Lê uma chave de ambiente como liga/desliga (`1`/`true`/`sim`/`ligado`).
+pub(super) fn chave_ligada(nome: &str) -> bool {
     matches!(
-        std::env::var("ZYLOS_CELULAR")
-            .unwrap_or_default()
-            .trim()
-            .to_ascii_lowercase()
-            .as_str(),
+        ambiente(nome).trim().to_ascii_lowercase().as_str(),
         "1" | "true" | "sim" | "ligado"
     )
 }
@@ -59,7 +65,6 @@ pub async fn servir(
     app: Router,
     parar: CancellationToken,
 ) {
-    let aceitador = tokio_rustls::TlsAcceptor::from(tls);
     loop {
         let (tcp, quem) = tokio::select! {
             _ = parar.cancelled() => break,
@@ -73,36 +78,50 @@ pub async fn servir(
             },
         };
         let _ = tcp.set_nodelay(true);
-        let (aceitador, app) = (aceitador.clone(), app.clone());
-        tokio::spawn(async move {
-            let tls = match tokio::time::timeout(PRAZO_TLS, aceitador.accept(tcp)).await {
-                Ok(Ok(s)) => s,
-                Ok(Err(e)) => {
-                    tracing::debug!(%quem, erro = %e, "celular: aperto de mão TLS falhou");
-                    return;
-                }
-                Err(_) => return,
-            };
-            let servico = hyper::service::service_fn(
-                move |mut req: hyper::Request<hyper::body::Incoming>| {
-                    req.extensions_mut().insert(ConnectInfo(quem));
-                    let app = app.clone();
-                    async move {
-                        Ok::<_, Infallible>(
-                            app.oneshot(req.map(Body::new))
-                                .await
-                                .unwrap_or_else(|e| match e {}),
-                        )
-                    }
-                },
-            );
-            if let Err(e) = hyper::server::conn::http1::Builder::new()
-                .serve_connection(TokioIo::new(tls), servico)
-                .with_upgrades()
-                .await
-            {
-                tracing::debug!(%quem, erro = %e, "celular: conexão terminou com erro");
+        tokio::spawn(atender(tcp, tls.clone(), app.clone(), quem, None));
+    }
+}
+
+/// Atende uma conexão TLS já aceita (ou a aceitar) com `app`, com prazo de aperto de mão
+/// e upgrades. `tunel` marca a conexão como vinda do túnel QUIC (extensão `PeloTunel`).
+pub(super) async fn atender<
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
+>(
+    io: S,
+    tls: Arc<rustls::ServerConfig>,
+    app: Router,
+    quem: SocketAddr,
+    tunel: Option<super::fora::PeloTunel>,
+) {
+    let aceitador = tokio_rustls::TlsAcceptor::from(tls);
+    let tls = match tokio::time::timeout(PRAZO_TLS, aceitador.accept(io)).await {
+        Ok(Ok(s)) => s,
+        Ok(Err(e)) => {
+            tracing::debug!(%quem, erro = %e, "celular: aperto de mão TLS falhou");
+            return;
+        }
+        Err(_) => return,
+    };
+    let servico =
+        hyper::service::service_fn(move |mut req: hyper::Request<hyper::body::Incoming>| {
+            req.extensions_mut().insert(ConnectInfo(quem));
+            if let Some(t) = &tunel {
+                req.extensions_mut().insert(t.clone());
+            }
+            let app = app.clone();
+            async move {
+                Ok::<_, Infallible>(
+                    app.oneshot(req.map(Body::new))
+                        .await
+                        .unwrap_or_else(|e| match e {}),
+                )
             }
         });
+    if let Err(e) = hyper::server::conn::http1::Builder::new()
+        .serve_connection(TokioIo::new(tls), servico)
+        .with_upgrades()
+        .await
+    {
+        tracing::debug!(%quem, erro = %e, "celular: conexão terminou com erro");
     }
 }

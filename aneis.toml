@@ -23,6 +23,7 @@ proc_macros = [
     "jiff-static",
     "multiversion_no_op",
     "openssl-macros",
+    "postcard-derive",
     "pulley-macros",
     "ref-cast-impl",
     "rustversion",

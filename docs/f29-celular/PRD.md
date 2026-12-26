@@ -49,7 +49,7 @@ Não é alvo nesta versão: equipes, vários usuários por celular, lojas de app
 5. **Bots no celular pelo próprio app (sem PC no meio):** o app executa as ações `mobile.*` pedidas pelo gateway, por um serviço de acessibilidade em Kotlin.
 6. **Governança do controle do celular:** desligado por padrão nos dois lados (bot e celular), aprovação por ação num aparelho real, botão **Parar** sempre visível, lista de apps proibidos, tudo no livro de evidências.
 7. **Localização melhor na tela (ideias do Artemis):** árvore de acessibilidade + OCR + visão, coordenada só como último recurso; verificação depois de cada ação; modos rápido e cuidadoso.
-8. **Fora de casa:** funciona por Tailscale (o QR já leva o endereço Tailscale quando existe). Sem servidor nosso na nuvem.
+8. **Fora de casa:** funciona por Tailscale (o QR já leva o endereço Tailscale quando existe) ou pela chave "Usar fora de casa" (32.12, ADR-F29-13). Sem servidor nosso na nuvem.
 9. **iPhone (reduzido):** conversar, acompanhar e aprovar **com o app aberto**; sem notificação em segundo plano (exigiria APNs) e sem controle (a Apple não permite). Só build de simulador no CI; instalação em aparelho depende da conta Apple (pendência externa 19.D5).
 
 ## 5. Definition of Done (fase)
@@ -71,7 +71,7 @@ O F29 só fecha com **todos** estes itens auditados (build, testes e execução 
 
 ## 6. Out of Scope (F29)
 
-- **Firebase/FCM e qualquer servidor nosso na nuvem.** Notificação só com o app pareado e o serviço em primeiro plano. Fora de casa = Tailscale (ou VPN do Victor).
+- **Firebase/FCM e qualquer servidor nosso na nuvem.** Notificação só com o app pareado e o serviço em primeiro plano. Fora de casa = Tailscale, VPN do Victor ou a chave "Usar fora de casa" (ADR-F29-13).
 - **Controlar o iPhone.** A Apple não permite. iPhone fica só com conversar e aprovar.
 - **Ver/controlar a tela do PC pelo celular** (computer-view no celular). Possível depois sobre o `webrtc_relay.rs`; não entra agora.
 - **Publicar nas lojas** (Play Store/App Store). APK assinado no release do GitHub; iOS sem instalação até a conta Apple.

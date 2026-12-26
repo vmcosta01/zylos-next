@@ -357,3 +357,30 @@ async fn tus_queda_ao_publicar_termina_so_com_o_mesmo_conteudo() {
         assert_eq!(parte.exists(), !termina, "{nome}");
     }
 }
+
+#[tokio::test]
+async fn tus_limita_envios_sem_terminar() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = app(dir.path());
+    let mut ultimo = String::new();
+    for i in 0..100 {
+        ultimo = criar_upload(&app, 1, &format!("a{i}.txt"), None).await;
+    }
+    let meta = format!("filename {}", cabecalho_b64("demais.txt"));
+    let pedido = [
+        ("Tus-Resumable", "1.0.0"),
+        ("Upload-Length", "1"),
+        ("Upload-Metadata", &*meta),
+    ];
+    let uri = "/api/v1/files/tus";
+    let (st, _, _) = chamar(&app, Method::POST, uri, &pedido, Vec::new()).await;
+    assert_eq!(st, StatusCode::TOO_MANY_REQUESTS);
+
+    // Terminar um abre a vaga.
+    assert_eq!(
+        enviar(&app, &ultimo, 0, b"x").await.0,
+        StatusCode::NO_CONTENT
+    );
+    let (st, _, _) = chamar(&app, Method::POST, uri, &pedido, Vec::new()).await;
+    assert_eq!(st, StatusCode::CREATED);
+}

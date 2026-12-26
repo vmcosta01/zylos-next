@@ -63,8 +63,11 @@ pub fn papel_permite(metodo: &Method, caminho: &str, quem: &Identidade) -> bool 
         .split('/')
         .collect();
     match partes.as_slice() {
-        // Desparear a si mesmo, parear e travar valem para qualquer papel.
-        ["celular", "eu"] | ["celular", "parear"] | ["celular", "eu", "travar"] => true,
+        // Desparear a si mesmo, parear, travar e registrar a chave do túnel valem para qualquer papel.
+        ["celular", "eu"]
+        | ["celular", "parear"]
+        | ["celular", "eu", "travar"]
+        | ["celular", "eu", "fora"] => true,
         ["execucoes", _, "decidir"] | ["aprovacoes", _, "decidir"] => quem.pode_aprovar(),
         _ => quem.pode_executar(),
     }
@@ -101,6 +104,12 @@ pub fn rota_do_celular(metodo: &Method, caminho: &str) -> bool {
         ["aprovacoes", a] => get && id(a) && *a != "regras" && *a != "grupos" && *a != "tratadas",
         ["aprovacoes", a, "decidir"] => post && id(a) && *a != "grupos",
         ["celular", "eu"] => get || metodo == Method::DELETE,
+        // Só o envio retomável: ler, listar ou apagar arquivos do PC fica de fora.
+        ["files", "tus"] => post,
+        ["files", "tus", e] => {
+            id(e) && [Method::PATCH, Method::HEAD, Method::DELETE].contains(metodo)
+        }
+        ["celular", "eu", "fora"] => post,
         ["celular", "eu", "travar"] => post,
         ["celular", "parear"] => post,
         _ => false,
@@ -165,6 +174,9 @@ pub async fn so_celular(State(st): State<RelayState>, mut req: Request, next: Ne
     }
     req.extensions_mut().insert(PelaPortaDoCelular);
     if caminho == ROTA_PAREAR {
+        if req.extensions().get::<super::fora::PeloTunel>().is_some() {
+            return recusar(StatusCode::FORBIDDEN, "rede", "pareie na mesma rede do PC");
+        }
         return next.run(req).await;
     }
     let Some(token) = token_do_aparelho(&req) else {
@@ -187,14 +199,29 @@ pub async fn so_celular(State(st): State<RelayState>, mut req: Request, next: Ne
                     "pedidos demais em um minuto; espere um pouco",
                 );
             }
-            let ip = req
-                .extensions()
-                .get::<ConnectInfo<SocketAddr>>()
-                .map(|c| c.0.ip());
-            if let Some(ip) = ip.filter(|ip| !origem_privada(*ip)) {
-                let mut de_fora = st.origem_publica.lock().unwrap_or_else(|p| p.into_inner());
-                if de_fora.insert(a.id.clone()) {
-                    tracing::warn!(target: "auditoria", aparelho = %a.id, %ip, "celular: conexão de endereço da internet");
+            let tunel = req.extensions().get::<super::fora::PeloTunel>().cloned();
+            if let Some(t) = &tunel {
+                // 403, e não 401: o app entende 401 como aparelho revogado e apaga o pareamento.
+                if t.aparelho != a.id {
+                    tracing::warn!(target: "auditoria", aparelho = %a.id, tunel = %t.aparelho, "celular: token de outro aparelho no túnel");
+                    return recusar(
+                        StatusCode::FORBIDDEN,
+                        "aparelho",
+                        "token só vale no túnel do próprio aparelho",
+                    );
+                }
+            }
+            // Pelo túnel a porta não está exposta: não marca origem pública nem avisa.
+            if tunel.is_none() {
+                let ip = req
+                    .extensions()
+                    .get::<ConnectInfo<SocketAddr>>()
+                    .map(|c| c.0.ip());
+                if let Some(ip) = ip.filter(|ip| !origem_privada(*ip)) {
+                    let mut de_fora = st.origem_publica.lock().unwrap_or_else(|p| p.into_inner());
+                    if de_fora.insert(a.id.clone()) {
+                        tracing::warn!(target: "auditoria", aparelho = %a.id, %ip, "celular: conexão de endereço da internet");
+                    }
                 }
             }
             // O token do aparelho não segue adiante: as camadas de dentro usam a extensão.
@@ -224,6 +251,13 @@ pub async fn so_celular(State(st): State<RelayState>, mut req: Request, next: Ne
         Autenticacao::Pendente { id, conferencia }
             if caminho == ROTA_EU && req.method() == Method::GET =>
         {
+            if req.extensions().get::<super::fora::PeloTunel>().is_some() {
+                return recusar(
+                    StatusCode::FORBIDDEN,
+                    "aparelho",
+                    "pendente não entra pelo túnel",
+                );
+            }
             req.extensions_mut()
                 .insert(AparelhoPendente { id, conferencia });
             next.run(req).await
@@ -481,6 +515,10 @@ mod tests {
             (&d, "/api/v1/celular/eu"),
             (&g, "/api/v1/celular/canal"),
             (&p, "/api/v1/celular/parear"),
+            (&p, "/api/v1/files/tus"),
+            (&Method::PATCH, "/api/v1/files/tus/e1"),
+            (&Method::HEAD, "/api/v1/files/tus/e1"),
+            (&d, "/api/v1/files/tus/e1"),
         ] {
             assert!(rota_do_celular(m, c), "{m} {c} devia passar");
         }
@@ -508,6 +546,12 @@ mod tests {
             (&g, "/api/v1/bots/calc/perguntar"),
             (&p, "/api/v1/bots//executar"),
             (&g, "/api/v1/celular/parear"),
+            (&g, "/api/v1/files"),
+            (&p, "/api/v1/files"),
+            (&d, "/api/v1/files"),
+            (&g, "/api/v1/files/content"),
+            (&Method::PATCH, "/api/v1/files/tus"),
+            (&p, "/api/v1/files/tus/e1"),
         ] {
             assert!(!rota_do_celular(m, c), "{m} {c} devia dar 403");
         }

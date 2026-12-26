@@ -21,7 +21,7 @@ Estados: **C** carregando · **V** vazio · **E** erro · **S** sucesso · **Va*
 |---|---|---|
 | Boas-vindas | "Ler QR do PC" (pede câmera) ou "Digitar código" | E câmera negada: "Sem câmera, digite o código" |
 | Lendo QR | Câmera | Va: QR que não é do zylos ("Esse QR não é de um PC com zylos") |
-| Conectando | Tenta cada endereço do QR | C: "Procurando o PC… (2 de 3)" · E: nenhum respondeu ("Celular e PC estão na mesma rede? Fora de casa, use o Tailscale") · E: certificado diferente ("O PC respondeu com outra identidade. Gere um QR novo") |
+| Conectando | Tenta cada endereço do QR | C: "Procurando o PC… (2 de 3)" · E: nenhum respondeu ("Celular e PC estão na mesma rede? Fora de casa, use o Tailscale"; com "Usar fora de casa" ligado e o app pronto, segue pela internet) · E: certificado diferente ("O PC respondeu com outra identidade. Gere um QR novo") |
 | Digitar código | Campo de 8 letras ou números (com ou sem hífen, maiúsculas ou não; 0/O e 1/I aceitos e normalizados) | Va: formato · E: "Código errado ou vencido" · E 429: "Muitas tentativas. Espere 5 minutos" |
 | Confirme no PC | Mostra o número de conferência e espera o desktop | C: "Confirme no PC: 4821" · E: recusado no PC ("O PC recusou o pareamento") · E: venceu (2 min) |
 | Criar PIN do zylos | 6 dígitos, duas vezes; oferece ligar a biometria | Va: PINs diferentes, sequência óbvia (123456, 000000) recusada · S |

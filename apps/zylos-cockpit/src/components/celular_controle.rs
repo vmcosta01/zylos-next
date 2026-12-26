@@ -24,6 +24,9 @@ pub struct EstadoControle {
     pub nome_pc: String,
     #[serde(default)]
     pub proibidos: Vec<Proibido>,
+    /// "desligado", "pronto" ou "em_uso": o acesso pela internet (32.12).
+    #[serde(default)]
+    pub fora: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -41,6 +44,21 @@ pub enum Situacao {
     Parado,
     Falta,
     Pronto,
+}
+
+/// Frase do acesso fora de casa, quando o PC já tem o túnel pronto ou em uso.
+pub fn frase_fora(estado: &str) -> Option<&'static str> {
+    match estado {
+        "pronto" => Some(crate::t!(
+            "Pronto para usar fora de casa.",
+            "Ready to use away from home."
+        )),
+        "em_uso" => Some(crate::t!(
+            "Ligado ao PC pela internet.",
+            "Connected to the PC over the internet."
+        )),
+        _ => None,
+    }
 }
 
 impl EstadoControle {
@@ -194,6 +212,7 @@ fn Controle(e: EstadoControle, mudar: Comando, pedir: Comando) -> impl IntoView 
 
     view! {
         <p class="cel-situacao" role="status">{frase}</p>
+        {frase_fora(&e.fora).map(|f| view! { <p role="status">{f}</p> })}
         {match situacao {
             Situacao::Parado => view! {
                 <button class="btn btn-primary cel-grande" on:click=move |_| ligar(true)>
@@ -362,6 +381,20 @@ mod tests {
         assert_eq!(e.situacao(), Situacao::Desligado);
         e.parado = true;
         assert_eq!(e.situacao(), Situacao::Parado);
+    }
+
+    #[test]
+    fn frase_fora_so_para_pronto_e_em_uso() {
+        assert_eq!(frase_fora("pronto"), Some("Pronto para usar fora de casa."));
+        assert_eq!(frase_fora("em_uso"), Some("Ligado ao PC pela internet."));
+        assert_eq!(frase_fora("desligado"), None);
+        assert_eq!(frase_fora(""), None);
+        // Estado antigo (sem o campo) continua lendo, desligado.
+        let e = estado(json!({
+            "no_pc": true, "ligado": true, "parado": false, "servico": true, "teclado": "atual"
+        }));
+        assert_eq!(e.fora, "");
+        assert_eq!(frase_fora(&e.fora), None);
     }
 
     #[test]

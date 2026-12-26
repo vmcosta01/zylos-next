@@ -1,7 +1,8 @@
 //! Anexos soltos no chat e na pergunta rápida (F19.B7).
 //!
-//! Soltar arquivos na janela envia cada um para `POST /api/v1/files` na pasta `anexos` (até o
-//! limite que o gateway manda no contrato, com aviso para o que passar) e mostra uma etiqueta por arquivo acima do campo.
+//! Soltar arquivos na janela, ou escolher pelo clipe, envia cada um para a pasta `anexos` por
+//! [`super::envio_retomavel`] (até o limite que o gateway manda no contrato, com aviso para o
+//! que passar) e mostra uma etiqueta por arquivo acima do campo.
 //! Ao mandar a mensagem, a lista vai junto em `executar` (`anexos`), e o gateway copia os
 //! arquivos para `anexos/` no espaço da execução. Funciona igual no navegador e no desktop
 //! (no desktop o arrastar nativo do Tauri fica desligado para o soltar chegar à página).
@@ -352,6 +353,9 @@ pub struct Anexos {
     pub pasta: RwSignal<Option<PastaSolta>>,
     /// Indexando: (feitos, total).
     pub indexando: RwSignal<Option<(usize, usize)>>,
+    /// Quanto do arquivo já chegou (0 a 1). Só vale com um envio aberto: com vários, eles se
+    /// misturam aqui, e a tela mostra só quantos são.
+    pub andamento: RwSignal<f64>,
     #[cfg(target_arch = "wasm32")]
     arquivos_pasta: StoredValue<Vec<(String, web_sys::File)>, leptos::prelude::LocalStorage>,
 }
@@ -365,6 +369,7 @@ impl Anexos {
             por_cima: RwSignal::new(false),
             pasta: RwSignal::new(None),
             indexando: RwSignal::new(None),
+            andamento: RwSignal::new(0.0),
             #[cfg(target_arch = "wasm32")]
             arquivos_pasta: StoredValue::new_local(Vec::new()),
         }
@@ -480,10 +485,11 @@ impl Anexos {
             fila += 1;
             me.enviando.update(|n| *n += 1);
             leptos::task::spawn_local(async move {
-                match enviar(f, nome.clone()).await {
+                match enviar(f, nome.clone(), |p| me.andamento.set(p)).await {
                     Ok(a) => me.lista.update(|l| l.push(a)),
                     Err(e) => me.avisos.update(|v| v.push(format!("{nome}: {e}"))),
                 }
+                me.andamento.set(0.0);
                 me.enviando.update(|n| *n = n.saturating_sub(1));
             });
         }
@@ -705,37 +711,43 @@ impl Default for Anexos {
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn enviar(f: web_sys::File, original: String) -> Result<Anexo, String> {
+async fn enviar(
+    f: web_sys::File,
+    original: String,
+    andamento: impl Fn(f64),
+) -> Result<Anexo, String> {
     let name = nome_seguro(&original, js_sys::Date::now() as u64);
-    let enc = |t: &str| String::from(js_sys::encode_uri_component(t));
-    let url = crate::gateway_http::api_url(&format!(
-        "/api/v1/files?folder={}&name={}",
-        enc(PASTA),
-        enc(&name)
-    ))?;
-    let resp = crate::auth::authed(gloo_net::http::Request::post(&url))
-        .body(f)
-        .map_err(|e| crate::tf!("não deu para enviar: {e}", "could not send: {e}"))?
-        .send()
-        .await
-        .map_err(|e| {
-            crate::tf!(
-                "sem conexão com o gateway: {e}",
-                "no connection to the gateway: {e}"
-            )
-        })?;
-    match resp.status() {
-        201 => Ok(Anexo::arquivo(name, original)),
-        413 => Err(crate::contrato::passa_do_limite_do_anexo()),
-        401 | 403 => Err(crate::t!(
-            "sem permissão: entre de novo no cockpit",
-            "no permission: sign in to the cockpit again"
-        )
-        .into()),
-        s => Err(crate::tf!(
-            "o gateway recusou (erro {s})",
-            "the gateway refused (error {s})"
-        )),
+    let name = super::envio_retomavel::enviar(&f, PASTA, name, andamento).await?;
+    Ok(Anexo::arquivo(name, original))
+}
+
+/// Escolher arquivos: no celular não dá para arrastar.
+#[component]
+pub fn BotaoAnexar(estado: Anexos) -> impl IntoView {
+    let campo = NodeRef::<leptos::html::Input>::new();
+    let escolheu = move |_| {
+        #[cfg(target_arch = "wasm32")]
+        if let Some(c) = campo.get_untracked() {
+            let arquivos = c
+                .files()
+                .map(|l| (0..l.length()).filter_map(|i| l.get(i)).collect::<Vec<_>>())
+                .unwrap_or_default();
+            // Limpa para o mesmo arquivo poder ser escolhido de novo.
+            c.set_value("");
+            let avisos =
+                estado.anexar_arquivos(arquivos.into_iter().map(|f| (f.name(), f)).collect());
+            estado.avisos.update(|v| v.extend(avisos));
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        let _ = estado;
+    };
+    view! {
+        <input type="file" multiple node_ref=campo style="display:none" data-teste="anexar" on:change=escolheu />
+        <button type="button" class="btn btn-sm" title=crate::t!("Anexar arquivos", "Attach files")
+            aria-label=crate::t!("Anexar arquivos", "Attach files")
+            on:click=move |_| if let Some(c) = campo.get_untracked() { c.click(); }>
+            <i class="ph ph-paperclip" aria-hidden="true"></i>
+        </button>
     }
 }
 
@@ -780,9 +792,19 @@ pub fn ListaAnexos(estado: Anexos) -> impl IntoView {
             {move || estado.indexando.get().map(|(feitos, total)| view! {
                 <span style="font-size:12px;color:var(--ink-2)" data-teste="indexando">{crate::tf!("indexando {feitos} de {total}…", "indexing {feitos} of {total}…")}</span>
             })}
-            {move || (estado.enviando.get() > 0).then(|| view! {
-                <span style="font-size:12px;color:var(--ink-2)">{crate::tf!("enviando {}…", "uploading {}…", estado.enviando.get())}</span>
-            })}
+            {move || {
+                let enviando = estado.enviando.get();
+                let parte = estado.andamento.get();
+                (enviando > 0).then(|| view! {
+                    <span style="font-size:12px;color:var(--ink-2)" data-teste="enviando">{
+                        if enviando == 1 && parte > 0.0 {
+                            crate::tf!("enviando… {:.0}%", "uploading… {:.0}%", parte * 100.0)
+                        } else {
+                            crate::tf!("enviando {}…", "uploading {}…", enviando)
+                        }
+                    }</span>
+                })
+            }}
             {move || estado.avisos.get().into_iter().map(|a| view! {
                 <span class="aviso-anexo" role="status" style="font-size:12px;color:var(--err)">{a}</span>
             }).collect_view()}

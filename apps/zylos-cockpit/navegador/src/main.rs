@@ -549,6 +549,53 @@ async fn jornadas(
         erros.push(format!("página publicada: {e}"));
     }
 
+    // Anexo com a rede caindo no meio (34.17): continua do pedaço que faltou.
+    let anexo = async {
+        abrir_aba(s, "tab-chat").await?;
+        s.esperar("[data-teste=anexar]", Duration::from_secs(10))
+            .await?;
+        s.script(
+            "const original = window.fetch;
+             window.__pedacos = [];
+             window.fetch = (p, o) => {
+                 if (p.method !== 'PATCH') return original(p, o);
+                 window.__pedacos.push(p.headers.get('Upload-Offset'));
+                 return window.__pedacos.length === 2
+                     ? Promise.reject(new TypeError('rede caiu')) : original(p, o);
+             };
+             const d = new DataTransfer();
+             d.items.add(new File([new Uint8Array(2621440).fill(97)], 'queda.txt'));
+             const c = document.querySelector('[data-teste=anexar]');
+             c.files = d.files;
+             c.dispatchEvent(new Event('change', { bubbles: true }));",
+            vec![],
+        )
+        .await?;
+        s.esperar("[data-teste=anexo]", Duration::from_secs(30))
+            .await?;
+        let pedacos = s.script("return window.__pedacos;", vec![]).await?;
+        if pedacos != json!(["0", "1048576", "1048576", "2097152"]) {
+            bail!("não continuou de onde parou: {pedacos}");
+        }
+        let v: Value = reqwest::get(format!("{gateway}/api/v1/files"))
+            .await?
+            .json()
+            .await?;
+        let inteiro = v["files"].as_array().is_some_and(|l| {
+            l.iter().any(|a| {
+                a["name"].as_str().is_some_and(|n| n.contains("queda"))
+                    && a["size_bytes"] == 2621440
+            })
+        });
+        if !inteiro {
+            bail!("o arquivo não chegou inteiro: {v}");
+        }
+        anyhow::Ok(())
+    };
+    if let Err(e) = anexo.await {
+        erros.push(format!("anexo com queda: {e}"));
+    }
+
     // Aprovação só pelo teclado (F23.6): Tab até "Permitir uma vez" e Enter.
     let teclado = async {
         let r = reqwest::Client::new()
