@@ -47,6 +47,7 @@ pub mod projeto_novo;
 pub mod projetos_panel;
 mod protocolos_aberto;
 mod protocolos_arquivo;
+pub mod protocolos_aviso;
 mod protocolos_dados;
 pub mod protocolos_panel;
 pub mod prs_sim;

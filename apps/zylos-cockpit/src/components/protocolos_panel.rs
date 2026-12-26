@@ -47,6 +47,7 @@ impl Estado {
                         .filter_map(|item| serde_json::from_value(item).ok())
                         .collect();
                     self.lista.set(ok);
+                    super::protocolos_aviso::avisar_que_mudou();
                 }
                 Err(e) => self.erro.set(Some(e)),
             }

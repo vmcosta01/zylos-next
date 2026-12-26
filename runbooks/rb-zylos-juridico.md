@@ -247,6 +247,7 @@ Quando algo parece errado:
 5. **O recibo não foi lido** (imagem, ou de outro processo). O protocolo continua "Não confirmado".
    Abra o processo no PJe: se a petição está lá, use "Está lá" e escreva o que viu; se não está,
    "Protocolar de novo". Nunca reenvie sem olhar, para não protocolar duas vezes.
+   Até você escolher, um aviso com o processo e o prazo fica no alto de todas as abas.
 
 ### PJe simulado (86.7)
 

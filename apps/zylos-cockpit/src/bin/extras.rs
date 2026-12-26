@@ -132,6 +132,10 @@ fn panel_for(key: &str) -> AnyView {
             </div>
         }
         .into_any(),
+        // Montado pelo app principal, em qualquer aba, enquanto houver petição sem confirmação.
+        "aviso-peticoes" => {
+            view! { <zylos_cockpit::components::protocolos_aviso::AvisoNaoConfirmado /> }.into_any()
+        }
         "tab-peticoes" => view! {
             <div class="tab-panel tab-panel-peticoes">
                 <zylos_cockpit::components::protocolos_panel::PainelProtocolos />

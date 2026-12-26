@@ -292,6 +292,7 @@ pub fn App() -> impl IntoView {
                 </aside>
 
                 <main id="main-content" class="shell-main" role="main" tabindex="0">
+                    <crate::components::protocolos_aviso::HospedeDoAviso active_tab=active_tab />
                     {move || match &*state.read() {
                         DashboardState::Loading => view! {
                             <div class="skeleton-grid">
