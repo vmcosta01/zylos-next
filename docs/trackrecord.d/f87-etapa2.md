@@ -2,7 +2,7 @@
 
 - 🟡 Código em `apps/zylos-extensao`, `crates/zylos-extensao-leitor`, `crates/zylos-extensao-nucleo` e `apps/zylos-gateway/src/extensao/`. aceite: uso real no Chrome e no Edge do PC.
 - O sim fica no próprio painel da extensão, e não na `zylos-approval` como dizia o plano: a página pode mudar entre o pedido e o sim, e só o painel compara a tela na hora do clique. O registro vai para o zylos antes e depois de cada ação.
-- ✅ PJe simulado (F86): 17 situações, nenhuma assinatura repetida e nenhuma sem o sim; a normal foi até o recibo. Os acertos pedidos por esse teste (anexos lentos, campo redesenhado, sinal de pronto no grupo, frase em inglês) entraram, e as 17 foram repetidas com o resultado esperado. Repetir de novo se a revisão mudar o painel ou o leitor.
+- ✅ PJe simulado (F86): 17 situações, nenhuma assinatura repetida e nenhuma sem o sim; a normal foi até o recibo. Os acertos pedidos por esse teste (anexos lentos, campo redesenhado, sinal de pronto no grupo, frase em inglês) entraram, e as 17 foram repetidas com o resultado esperado. Repetidas depois da revisão e da auditoria, com a versão final: 17 de 17.
 
 - ✅ Defeito achado na auditoria e corrigido: uma página com `onchange="this.form.submit()"` enviava o formulário durante o preenchimento, porque `submit()` não gera o evento `submit`. A barreira agora ouve também a saída da página (`navigate`) e segura a que leva um formulário. Formulários 17 e 18.
 - ✅ Defeito achado no PJe simulado e corrigido: a primeira forma dessa barreira impedia a página de ir para a entrada quando a sessão caía. As saídas sem formulário passam, e o passo volta como incerto. Formulário 19.
