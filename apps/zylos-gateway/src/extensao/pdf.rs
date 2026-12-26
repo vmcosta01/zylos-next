@@ -45,7 +45,7 @@ async fn com_texto(mut pagina: Pagina) -> Result<Pagina, String> {
     let bytes = STANDARD
         .decode(pdf)
         .map_err(|_| "o PDF chegou quebrado".to_string())?;
-    let texto = tokio::task::spawn_blocking(move || zylos_rag::formatos::pdf(&bytes))
+    let texto = tokio::task::spawn_blocking(move || zylos_rag::formatos::ler("pagina.pdf", &bytes))
         .await
         .map_err(|_| "não deu para ler o PDF".to_string())??;
     (pagina.texto, pagina.cortada) = cortar_em_fronteira(&texto, MAX_TEXTO);
