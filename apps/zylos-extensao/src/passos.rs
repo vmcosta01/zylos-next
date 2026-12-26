@@ -88,10 +88,7 @@ impl Vista {
 
     /// O nome do arquivo está escrito na página?
     fn mostra(&self, nome: &str) -> bool {
-        let grupos = self.tela.controles.iter().map(|c| &c.grupo);
-        std::iter::once(&self.tela.texto)
-            .chain(grupos)
-            .any(|texto| texto.contains(nome))
+        self.tela.texto.contains(nome) || self.tela.controles.iter().any(|c| c.grupo.contains(nome))
     }
 
     /// Em que quadro está o controle, e o selo dele lá dentro.

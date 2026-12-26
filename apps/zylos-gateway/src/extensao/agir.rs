@@ -76,12 +76,12 @@ pub(super) fn conferir(tela: &Tela, feitos: &[String], liberados: &[Site]) -> Re
             "cada item de feitos tem no máximo {MAX_FEITO} caracteres"
         ));
     }
-    match sites::avaliar(&tela.url, liberados) {
-        Veredito::Liberado => Ok(()),
-        _ => match sites::host_da_url(&tela.url) {
-            Some(host) => Err(format!("{host} não está liberado no zylos")),
-            None => Err("tela sem endereço válido".to_string()),
-        },
+    if let Veredito::Liberado = sites::avaliar(&tela.url, liberados) {
+        return Ok(());
+    }
+    match sites::host_da_url(&tela.url) {
+        Some(host) => Err(format!("{host} não está liberado no zylos")),
+        None => Err("tela sem endereço válido".to_string()),
     }
 }
 

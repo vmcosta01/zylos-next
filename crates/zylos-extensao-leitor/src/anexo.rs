@@ -37,13 +37,11 @@ pub(crate) async fn anexar(
     }
     let mut prontos = Vec::new();
     for (pedido, conteudo) in pedidos.iter().zip(conteudos) {
-        match conferir(pedido, conteudo) {
-            Some(bytes) => prontos.push(bytes),
-            None => {
-                let nome = &pedido.nome;
-                return nao(&format!("o arquivo {nome} não é o que foi conferido"));
-            }
-        }
+        let Some(bytes) = conferir(pedido, conteudo) else {
+            let nome = &pedido.nome;
+            return nao(&format!("o arquivo {nome} não é o que foi conferido"));
+        };
+        prontos.push(bytes);
     }
     if por(campo, pedidos, &prontos).is_err() {
         return nao("o navegador não deixou pôr o arquivo");

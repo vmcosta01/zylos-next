@@ -178,12 +178,12 @@ impl<N: Navegador> Maos for NaAba<N> {
     }
 
     async fn propor(&self, vista: &Vista, antes: &[Feito]) -> Result<Proposta, String> {
-        match (&self.conducao, self.rota_da_peticao()) {
-            (Conducao::Modelo { bot, pedido }, _) => {
+        match &self.conducao {
+            Conducao::Modelo { bot, pedido } => {
                 self.propor_do_modelo(bot, pedido, vista, antes).await
             }
-            (_, rota) => {
-                let rota = rota.unwrap_or_default();
+            Conducao::Peticao { .. } => {
+                let rota = self.rota_da_peticao().unwrap_or_default();
                 self.propor_da_peticao(&rota, vista, antes).await
             }
         }

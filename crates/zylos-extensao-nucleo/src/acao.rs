@@ -329,17 +329,7 @@ fn tipo_do(bruto: &ControleBruto) -> Option<TipoControle> {
     let etiqueta = bruto.etiqueta.to_ascii_lowercase();
     let papel = bruto.papel.to_ascii_lowercase();
     match etiqueta.as_str() {
-        "input" => {
-            let tipo = bruto.tipo.to_ascii_lowercase();
-            match tipo.as_str() {
-                "hidden" => None,
-                "checkbox" => Some(TipoControle::Caixa),
-                "radio" => Some(TipoControle::Opcao),
-                "file" => Some(TipoControle::Arquivo),
-                "submit" | "button" | "image" | "reset" => Some(TipoControle::Botao),
-                _ => Some(TipoControle::Texto),
-            }
-        }
+        "input" => tipo_de_input(bruto),
         "textarea" => Some(TipoControle::Area),
         "select" => Some(TipoControle::Lista),
         "button" | "summary" => Some(TipoControle::Botao),
@@ -359,6 +349,17 @@ fn tipo_do(bruto: &ControleBruto) -> Option<TipoControle> {
     }
 }
 
+fn tipo_de_input(bruto: &ControleBruto) -> Option<TipoControle> {
+    match bruto.tipo.to_ascii_lowercase().as_str() {
+        "hidden" => None,
+        "checkbox" => Some(TipoControle::Caixa),
+        "radio" => Some(TipoControle::Opcao),
+        "file" => Some(TipoControle::Arquivo),
+        "submit" | "button" | "image" | "reset" => Some(TipoControle::Botao),
+        _ => Some(TipoControle::Texto),
+    }
+}
+
 fn pede_sim_para(
     bruto: &ControleBruto,
     tipo: TipoControle,
@@ -366,45 +367,49 @@ fn pede_sim_para(
     host_pagina: Option<&str>,
 ) -> Option<String> {
     match tipo {
-        TipoControle::Botao => {
-            if bruto.envia {
-                return Some(match host_da_url(&bruto.destino) {
-                    Some(host) => format!("envia o formulário para {host}"),
-                    None => "envia o formulário".to_string(),
-                });
-            }
-            if let Some(motivo) = risco(rotulo) {
-                return Some(motivo);
-            }
-            let etiqueta = bruto.etiqueta.to_ascii_lowercase();
-            let papel = bruto.papel.to_ascii_lowercase();
-            if etiqueta == "summary" || papel == "tab" || bruto.expande {
-                return None;
-            }
-            Some("não sei o que este botão faz".to_string())
-        }
-        TipoControle::Link => {
-            let esquema = esquema(&bruto.destino);
-            if esquema != "http" && esquema != "https" {
-                return Some("não é um link comum".to_string());
-            }
-            if bruto.baixa {
-                return Some("baixa um arquivo".to_string());
-            }
-            let Some(host) = host_da_url(&bruto.destino) else {
-                return Some("não é um link comum".to_string());
-            };
-            if Some(host.as_str()) != host_pagina {
-                return Some(format!("vai para outro site: {host}"));
-            }
-            let caminho = caminho_e_query(&bruto.destino);
-            if tem_extensao_baixa(&caminho) {
-                return Some("baixa um arquivo".to_string());
-            }
-            risco(rotulo).or_else(|| risco(&caminho))
-        }
+        TipoControle::Botao => pede_sim_botao(bruto, rotulo),
+        TipoControle::Link => pede_sim_link(bruto, rotulo, host_pagina),
         _ => None,
     }
+}
+
+fn pede_sim_botao(bruto: &ControleBruto, rotulo: &str) -> Option<String> {
+    if bruto.envia {
+        return Some(match host_da_url(&bruto.destino) {
+            Some(host) => format!("envia o formulário para {host}"),
+            None => "envia o formulário".to_string(),
+        });
+    }
+    if let Some(motivo) = risco(rotulo) {
+        return Some(motivo);
+    }
+    let etiqueta = bruto.etiqueta.to_ascii_lowercase();
+    let papel = bruto.papel.to_ascii_lowercase();
+    if etiqueta == "summary" || papel == "tab" || bruto.expande {
+        return None;
+    }
+    Some("não sei o que este botão faz".to_string())
+}
+
+fn pede_sim_link(bruto: &ControleBruto, rotulo: &str, host_pagina: Option<&str>) -> Option<String> {
+    let esquema = esquema(&bruto.destino);
+    if esquema != "http" && esquema != "https" {
+        return Some("não é um link comum".to_string());
+    }
+    if bruto.baixa {
+        return Some("baixa um arquivo".to_string());
+    }
+    let Some(host) = host_da_url(&bruto.destino) else {
+        return Some("não é um link comum".to_string());
+    };
+    if Some(host.as_str()) != host_pagina {
+        return Some(format!("vai para outro site: {host}"));
+    }
+    let caminho = caminho_e_query(&bruto.destino);
+    if tem_extensao_baixa(&caminho) {
+        return Some("baixa um arquivo".to_string());
+    }
+    risco(rotulo).or_else(|| risco(&caminho))
 }
 
 fn resumo_selo(bruto: &ControleBruto, tipo: TipoControle, rotulo: &str) -> String {
