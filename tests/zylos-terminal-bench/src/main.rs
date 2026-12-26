@@ -1,22 +1,28 @@
-//! Amostra do Terminal-Bench 2.1 (F80.9): zylos e Claude Code, mesmo modelo, mesmas tarefas.
+//! Amostra do Terminal-Bench 2.1 (F80.9): zylos, Claude Code, `oraculo` e `vazio`, mesmo modelo,
+//! mesmas tarefas.
 //!
 //! Sem `ZYLOS_TB_TAREFAS` (a pasta `tasks` de harbor-framework/terminal-bench-2-1) não faz nada.
 //! Com ela, sobe o contêiner de cada tarefa de `ZYLOS_TB_LISTA` (ids com vírgula), põe o agente
 //! dentro, e só depois copia e roda o teste da tarefa: o agente não vê o teste nem a solução.
-//! `ZYLOS_TB_BINARIO` é este mesmo programa compilado para `x86_64-unknown-linux-musl`,
-//! `ZYLOS_TB_MODELO` é o modelo na GhostCLI, `ZYLOS_TB_VEZES` as repetições (2),
-//! `ZYLOS_TB_AGENTES` quem roda (`zylos,claude`) e `ZYLOS_TB_SAIDA` a pasta dos resultados
-//! (`target/terminal-bench`). A chave (`GHOSTCLI_API_KEY`) não entra no contêiner.
+//! `oraculo` copia a pasta `solution` para `/solution` e roda `bash /solution/solve.sh`;
+//! `vazio` não faz nada. Os dois servem de conferência da bancada: `oraculo` tem de acertar tudo,
+//! `vazio` tem de errar tudo. `ZYLOS_TB_BINARIO` é este mesmo programa compilado para
+//! `x86_64-unknown-linux-musl`, `ZYLOS_TB_MODELO` é o modelo na GhostCLI, `ZYLOS_TB_VEZES` as
+//! repetições (2), `ZYLOS_TB_AGENTES` quem roda (`zylos,claude`) e `ZYLOS_TB_SAIDA` a pasta dos
+//! resultados (`target/terminal-bench`). A chave (`GHOSTCLI_API_KEY`) não entra no contêiner.
 //! `ZYLOS_TB_DESTINO` troca o endereço da GhostCLI, para experimentar com um modelo de mentira.
+//! `ZYLOS_TB_MINUTOS` (opcional) é o teto da rodada: um par que no pior caso passaria dele não
+//! começa. `resultados.jsonl` é lido no começo: o que já tem nota não roda de novo.
 //!
 //! Amostra pequena: serve de indicação, não de posição na tabela oficial. Não publica nada.
 
-use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
+use tokio::task::JoinSet;
 
 #[cfg(unix)]
 mod dentro;
@@ -25,6 +31,9 @@ mod repasse;
 use repasse::Repasse;
 
 const PREPARO: Duration = Duration::from_secs(900);
+/// Preparo que se conta no pior caso de uma tarefa, com as imagens já baixadas.
+const FOLGA: Duration = Duration::from_secs(300);
+const AGENTES: [&str; 4] = ["zylos", "claude", "oraculo", "vazio"];
 const INSTALAR_CLAUDE: &str = "set -e; command -v curl >/dev/null || \
 { apt-get update && apt-get install -y curl ca-certificates; }; \
 curl -fsSL https://claude.ai/install.sh | bash; ~/.local/bin/claude --version";
@@ -156,6 +165,9 @@ impl Medicao {
     ) -> Result<Nota, String> {
         let origem = self.tarefas.join(tarefa);
         let ficha = Ficha::ler(&origem)?;
+        // Uma tentativa anterior pode ter deixado a pasta ou o contêiner: começa do zero.
+        let _ = std::fs::remove_dir_all(pasta);
+        let _ = docker(&["rm", "-f", nome], PREPARO).await;
         self.preparar(&origem, pasta).map_err(|e| e.to_string())?;
         let recursos = ["--cpus", &ficha.cpus, "--memory", &ficha.memoria];
         let mut subir = vec!["run", "-d", "--name", nome];
@@ -171,7 +183,14 @@ impl Medicao {
         let endereco = self.endereco();
         let segundos = ficha.segundos.to_string();
         let mut ambiente = Vec::new();
-        let comando = if agente == "zylos" {
+        let comando = if agente == "oraculo" {
+            // A solução só entra agora, depois do preparo: o agente não a vê antes.
+            let de = origem.join("solution").display().to_string();
+            docker(&["cp", &de, &format!("{nome}:/solution")], PREPARO).await?;
+            "bash /solution/solve.sh > /saida/oraculo.log 2>&1"
+        } else if agente == "vazio" {
+            "true"
+        } else if agente == "zylos" {
             let destino = format!("{nome}:/usr/local/bin/zylos-tb");
             docker(&["cp", &self.binario, &destino], PREPARO).await?;
             ambiente.extend([
@@ -248,10 +267,37 @@ impl Medicao {
     }
 }
 
+/// As linhas de rodadas anteriores que já têm nota. O resto (erro da medição, linha cortada) roda
+/// de novo.
+fn com_nota(texto: &str) -> Vec<Value> {
+    texto
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .filter(|v| v["certo"].is_boolean())
+        .collect()
+}
+
+fn nota(feitas: &[Value], tarefa: &str, agente: &str, vez: u32, modelo: &str) -> Option<bool> {
+    feitas
+        .iter()
+        .find(|v| {
+            v["tarefa"] == tarefa
+                && v["agente"] == agente
+                && v["vez"] == vez
+                && v["modelo"] == modelo
+        })
+        .and_then(|v| v["certo"].as_bool())
+}
+
+/// Se uma tarefa ainda cabe na rodada, contando o pior caso dela.
+fn cabe(passou: Duration, ficha: &Ficha, teto: Option<Duration>) -> bool {
+    let pior = Duration::from_secs(ficha.segundos + ficha.segundos_teste) + FOLGA;
+    teto.is_none_or(|teto| passou + pior <= teto)
+}
+
 async fn medir(m: &Medicao, tarefa: &str, agente: &str, vez: u32) -> Value {
     let nome = format!("zylos-tb-{tarefa}-{agente}-{vez}");
     let pasta = m.saida.join(&nome);
-    let falhas = m.repasse.falhas();
     let r = m.rodar(tarefa, agente, &nome, &pasta).await;
     let _ = docker(&["rm", "-f", &nome], PREPARO).await;
     let (nota, erro) = match r {
@@ -266,7 +312,6 @@ async fn medir(m: &Medicao, tarefa: &str, agente: &str, vez: u32) -> Value {
         "certo": nota.certo,
         "segundos": nota.segundos,
         "estourou": nota.estourou,
-        "falhas_do_modelo": m.repasse.falhas() - falhas,
         "erro": erro,
     })
 }
@@ -278,8 +323,9 @@ async fn main() {
         dentro::rodar().await;
         return;
     }
-    let tarefas = variavel("ZYLOS_TB_TAREFAS", "");
-    if tarefas.is_empty() {
+    let inicio = Instant::now();
+    let pasta_tarefas = variavel("ZYLOS_TB_TAREFAS", "");
+    if pasta_tarefas.is_empty() {
         println!("sem ZYLOS_TB_TAREFAS: nada a medir");
         return;
     }
@@ -288,41 +334,120 @@ async fn main() {
         v => v,
     };
     let quais = obrigatoria("ZYLOS_TB_LISTA");
-    let agentes = variavel("ZYLOS_TB_AGENTES", "zylos,claude");
+    let quem = variavel("ZYLOS_TB_AGENTES", "zylos,claude");
+    let (tarefas, agentes) = (lista(&quais), lista(&quem));
+    if let Some(a) = agentes.iter().find(|a| !AGENTES.contains(a)) {
+        panic!("agente desconhecido: {a} (vale {})", AGENTES.join(", "));
+    }
+    // `oraculo` e `vazio` conferem a bancada sem gastar modelo.
+    let se = |precisa: bool, nome: &str| match precisa {
+        true => obrigatoria(nome),
+        false => String::new(),
+    };
+    let com_zylos = agentes.contains(&"zylos");
+    let com_modelo = com_zylos || agentes.contains(&"claude");
     let vezes: u32 = variavel("ZYLOS_TB_VEZES", "2").parse().expect("vezes");
-    let m = Medicao {
-        tarefas: tarefas.into(),
-        binario: obrigatoria("ZYLOS_TB_BINARIO"),
-        modelo: obrigatoria("ZYLOS_TB_MODELO"),
+    let teto = match variavel("ZYLOS_TB_MINUTOS", "").as_str() {
+        "" => None,
+        m => Some(Duration::from_secs(
+            60 * m.parse::<u64>().expect("ZYLOS_TB_MINUTOS é um número"),
+        )),
+    };
+    let m = Arc::new(Medicao {
+        tarefas: pasta_tarefas.into(),
+        binario: se(com_zylos, "ZYLOS_TB_BINARIO"),
+        modelo: se(com_modelo, "ZYLOS_TB_MODELO"),
         saida: variavel("ZYLOS_TB_SAIDA", "target/terminal-bench").into(),
         repasse: repasse::abrir(
-            obrigatoria("GHOSTCLI_API_KEY"),
+            se(com_modelo, "GHOSTCLI_API_KEY"),
             variavel("ZYLOS_TB_DESTINO", "https://ghostcli.cloud"),
         )
         .await,
-    };
+    });
     std::fs::create_dir_all(&m.saida).expect("pasta da saída");
+    let resultados = m.saida.join("resultados.jsonl");
+    let mut feitas = com_nota(&std::fs::read_to_string(&resultados).unwrap_or_default());
     let mut arquivo = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
-        .open(m.saida.join("resultados.jsonl"))
+        .open(&resultados)
         .expect("abrir os resultados");
-    let mut conta: BTreeMap<&str, (u32, u32)> = BTreeMap::new();
+    let mut adiadas = 0;
     for vez in 1..=vezes {
-        for tarefa in lista(&quais) {
-            for agente in lista(&agentes) {
-                let linha = medir(&m, tarefa, agente, vez).await;
+        for tarefa in &tarefas {
+            let mut faltam = agentes.clone();
+            faltam.retain(|a| nota(&feitas, tarefa, a, vez, &m.modelo).is_none());
+            if faltam.is_empty() {
+                continue;
+            }
+            let ficha = Ficha::ler(&m.tarefas.join(tarefa));
+            if ficha.is_ok_and(|f| !cabe(inicio.elapsed(), &f, teto)) {
+                adiadas += 1;
+                continue;
+            }
+            // Ao mesmo tempo: os dois pegam o serviço do modelo nas mesmas condições.
+            let falhas = m.repasse.falhas();
+            let mut par = JoinSet::new();
+            for agente in faltam {
+                let (m, tarefa, agente) = (m.clone(), tarefa.to_string(), agente.to_string());
+                par.spawn(async move { medir(&m, &tarefa, &agente, vez).await });
+            }
+            let mut linhas = par.join_all().await;
+            let falhas = m.repasse.falhas() - falhas;
+            for linha in &mut linhas {
+                // O contador é um só: vale para o par.
+                linha["falhas_do_modelo"] = json!(falhas);
                 println!("{linha}");
                 writeln!(arquivo, "{linha}").expect("gravar o resultado");
-                let c = conta.entry(agente).or_default();
-                if let Some(certo) = linha["certo"].as_bool() {
-                    c.1 += 1;
-                    c.0 += u32::from(certo);
-                }
             }
+            feitas.extend(linhas.into_iter().filter(|v| v["certo"].is_boolean()));
         }
     }
-    for (agente, (certos, validos)) in &conta {
-        println!("{agente}: {certos} de {validos} certos");
+    for agente in &agentes {
+        let notas: Vec<bool> = tarefas
+            .iter()
+            .flat_map(|t| (1..=vezes).map(move |vez| (t, vez)))
+            .filter_map(|(t, vez)| nota(&feitas, t, agente, vez, &m.modelo))
+            .collect();
+        let certos = notas.iter().filter(|n| **n).count();
+        println!("{agente}: {certos} de {} certos", notas.len());
+    }
+    if adiadas > 0 {
+        println!("{adiadas} ficaram para outra rodada, por falta de tempo");
+    }
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    #[test]
+    fn retomada_so_pula_o_que_ja_tem_nota_do_mesmo_modelo() {
+        let linha = |agente: &str, certo: Value| json!({"tarefa": "t", "agente": agente, "vez": 1, "modelo": "m", "certo": certo});
+        let texto = format!(
+            "{}\n{}\n{{\"tarefa\": \"t\", \"age\n",
+            linha("zylos", json!(false)),
+            linha("claude", Value::Null)
+        );
+        let feitas = com_nota(&texto);
+        assert_eq!(nota(&feitas, "t", "zylos", 1, "m"), Some(false));
+        assert_eq!(nota(&feitas, "t", "claude", 1, "m"), None);
+        assert_eq!(nota(&feitas, "t", "zylos", 2, "m"), None);
+        assert_eq!(nota(&feitas, "t", "zylos", 1, "outro"), None);
+    }
+
+    #[test]
+    fn tarefa_que_passaria_da_hora_nao_comeca() {
+        let ficha = Ficha {
+            imagem: String::new(),
+            segundos: 900,
+            segundos_teste: 600,
+            cpus: String::new(),
+            memoria: String::new(),
+        };
+        let minutos = |n: u64| Duration::from_secs(60 * n);
+        assert!(cabe(minutos(500), &ficha, None));
+        assert!(cabe(minutos(30), &ficha, Some(minutos(60))));
+        assert!(!cabe(minutos(31), &ficha, Some(minutos(60))));
     }
 }
