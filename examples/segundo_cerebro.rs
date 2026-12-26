@@ -57,7 +57,8 @@ async fn main() -> Result<(), String> {
         None => HashMap::new(),
     };
     for (i, p) in perguntas.iter().enumerate() {
-        if guardadas.contains_key(&p.pergunta) {
+        // Sem modelo, um arquivo de respostas só se corrige: o roteiro não completa o que falta.
+        if guardadas.contains_key(&p.pergunta) || (arquivo.is_some() && !modelo_real()) {
             continue;
         }
         match responder(&agente, &p.pergunta).await {
@@ -77,7 +78,7 @@ async fn main() -> Result<(), String> {
         .filter(|p| !guardadas.contains_key(&p.pergunta))
         .count();
 
-    if !modelo_real() {
+    if !modelo_real() && arquivo.is_none() {
         assert!(guardadas.values().all(|r| r.contains("boleto")));
     }
 
@@ -172,7 +173,9 @@ fn entender(texto: &str) -> Resposta {
         }
     }
     let texto = corpo.join("\n").trim().to_string();
-    let nao_achei = texto.trim_matches(['*', '`', '.', ' ']).to_lowercase() == "não achei";
+    // Quem diz "Não achei" costuma completar com o que faltou nas linhas seguintes.
+    let primeira = texto.lines().next().unwrap_or_default();
+    let nao_achei = primeira.trim_matches(['*', '`', '.', ' ']).to_lowercase() == "não achei";
     Resposta {
         texto,
         origens,

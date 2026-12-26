@@ -33,4 +33,23 @@ O que a tabela diz:
 - Quando um valor mudou, o texto certo quase sempre está entre os 5 primeiros (0,87), mas raramente é o primeiro (0,13).
 - Nenhum lugar separa os clientes.
 
-Fica de fora a busca de conversas, que mora no gateway e só atende a pessoa. A nota das respostas, com modelo de verdade, entra aqui antes do 89.2.
+Fica de fora a busca de conversas, que mora no gateway e só atende a pessoa.
+
+## As respostas de hoje, com modelo de verdade
+
+Medido no PC em 26/12/2026: `claude-sonnet-5-5` pela GhostCLI, com `documentos.buscar` e `memoria.buscar`, busca por significado `multilingual-e5-large-q8` e até 300 s por pergunta. Das 120, 112 foram respondidas; as 8 que passaram do tempo contam como erro.
+
+| tipo | texto certo | origem certa | origem inventada | conflito mostrado | "não achei" certo | "não achei" errado |
+|---|---|---|---|---|---|---|
+| conflito | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.60 |
+| mudou | 0.33 | 0.40 | 0.13 | 0.00 | 0.00 | 0.20 |
+| sem_resposta | 0.00 | 0.00 | 0.20 | 0.00 | 1.00 | 0.00 |
+| um_assunto | 0.49 | 0.49 | 0.00 | 0.00 | 0.00 | 0.31 |
+| varios | 0.09 | 0.09 | 0.00 | 0.00 | 0.00 | 0.14 |
+| geral | 0.25 | 0.26 | 0.05 | 0.00 | 1.00 | 0.28 |
+
+O que a tabela diz:
+- A nota é baixa porque as duas buscas só alcançam documentos e lembranças: 17 das 42 fontes. Só 28 das 100 perguntas que têm resposta cabem inteiras nessas 17, então 0,26 de origem certa é quase o máximo de hoje. Todas as 17 foram citadas pelo menos uma vez.
+- Nenhum conflito foi mostrado, porque em nenhum deles os dois lados estão nas 17.
+- Quando a resposta não existe, o modelo sempre disse "Não achei". Toda origem inventada, aqui, é fonte de outro cliente: as buscas não separam os clientes.
+- "Não achei" vale quando é a primeira linha inteira. Na primeira leitura das respostas, "Não achei" seguido de "Faltou: ..." não contava; a regra mudou antes de medir a 89.5 e vale para as duas.
