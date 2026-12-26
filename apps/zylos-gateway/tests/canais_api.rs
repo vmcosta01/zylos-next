@@ -13,7 +13,7 @@ use axum::{Json, Router};
 use serde_json::{json, Value};
 use tower::ServiceExt;
 use zylos_ferramentas::Registro;
-use zylos_gateway::canais_api::{telegram, Telegram};
+use zylos_gateway::canais_api::{receber, telegram, Telegram};
 use zylos_gateway::execucoes_api::{create_execucoes_router, ExecucoesState};
 use zylos_gateway::precos::Precos;
 use zylos_pensar::Config;
@@ -421,6 +421,57 @@ async fn webhook_com_aprovacao_por_mensagem() {
     assert_eq!(v["respostas"][0]["tipo"], "aprovacao", "{v}");
     let (_, v) = pedir(&app, uri, seg, json!({"conversa": "c1", "texto": "não"})).await;
     assert_eq!(v["respostas"][0]["tipo"], "texto", "{v}");
+}
+
+/// F34.15: o webhook que se diz `telegram` não alcança a conversa (nem a aprovação) do
+/// Telegram de verdade, nem herda o vínculo dela.
+#[tokio::test]
+async fn webhook_nao_se_passa_pelo_telegram() {
+    std::env::set_var("ZYLOS_CANAIS_SEGREDO", "segredo-de-teste-123");
+    let end = subir_modelo().await;
+    let d = tempfile::tempdir().unwrap();
+    let st = estado(d.path(), &end);
+    let vincular = format!("/vincular {}", codigo(&st));
+    let app = Router::new()
+        .nest("/api/v1", create_execucoes_router(st.clone()))
+        .layer(axum::middleware::from_fn(
+            zylos_gateway::identidade::modo_local,
+        ));
+    let no_telegram = |texto: String| {
+        let st = st.clone();
+        async move { receber(&st, "telegram", "c1", "cuidadoso", "7", &texto).await }
+    };
+    no_telegram(vincular).await;
+    let r = json!(no_telegram("faça a conta".into()).await);
+    assert_eq!(r[0]["tipo"], "aprovacao", "{r}");
+
+    let uri = "/api/v1/canais/webhook/cuidadoso";
+    let seg = "segredo-de-teste-123";
+    let (_, v) = pedir(
+        &app,
+        uri,
+        seg,
+        json!({"canal": "telegram", "conversa": "c1", "quem": "7", "texto": "sim"}),
+    )
+    .await;
+    assert!(
+        v["respostas"][0]["texto"]
+            .as_str()
+            .unwrap()
+            .contains("/vincular"),
+        "{v}"
+    );
+    let r = json!(no_telegram("sim".into()).await);
+    assert_eq!(r[0]["texto"], "Dá 403.", "a aprovação continuava à espera");
+
+    let (s, _) = pedir(
+        &app,
+        uri,
+        seg,
+        json!({"canal": "x".repeat(33), "conversa": "c1", "texto": "oi"}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
 }
 
 /// F31 31.5: o cartão de um projeto chega ao Telegram com um botão por opção, e tocar

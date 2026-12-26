@@ -1,10 +1,16 @@
 //! Comando de linha da bancada: medir, resumir, comparar e planejar.
 
 use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
-use zylos_bancada::corpus::ler_corpus;
+use zylos_bancada::aula;
+use zylos_bancada::boletim::{Boletim, Versao, LIMITE_DE_QUEDA};
+use zylos_bancada::conversa_qwen4::Trecho;
+use zylos_bancada::corpus::{ler_corpus, Tarefa};
+use zylos_bancada::margem::{julgar_ganho, medir_margem, Margem};
 use zylos_bancada::medicao::{Alvo, Medida};
+use zylos_bancada::prova::{corrigir, impressao_do_corpus, Condicoes, Correcao};
 use zylos_bancada::relatorio::resumir;
 
 #[derive(Parser)]
@@ -41,6 +47,103 @@ enum Comando {
         #[arg(long, default_value_t = 16.0)]
         bits_kv: f64,
     },
+    /// Confere os exemplos de treino e recusa o lote ruim (84.1)
+    ConferirAula {
+        /// Exemplos em JSONL: messages, text ou prompt/chosen/rejected
+        #[arg(long)]
+        aulas: PathBuf,
+        /// Corpus da prova: nenhuma pergunta dele pode estar na aula
+        #[arg(long)]
+        prova: PathBuf,
+        /// tokenizer.json do modelo
+        #[arg(long)]
+        tokenizador: PathBuf,
+        /// Tamanho máximo de um exemplo no treino
+        #[arg(long)]
+        limite_tokens: usize,
+    },
+    /// Compara uma versão com a melhor nota de cada matéria e a registra se passar (84.2)
+    Boletim {
+        #[arg(long)]
+        arquivo: PathBuf,
+        #[arg(long)]
+        rotulo: String,
+        #[arg(long)]
+        medidas: PathBuf,
+        #[arg(long, default_value_t = LIMITE_DE_QUEDA)]
+        limite: f64,
+        #[command(flatten)]
+        condicoes: ArgsCondicoes,
+    },
+    /// Mede quanto a nota varia repetindo a prova no mesmo modelo (84.3)
+    Margem {
+        /// Um arquivo por repetição, cada um medido com outra --semente
+        #[arg(long = "repeticao", required = true)]
+        repeticoes: Vec<PathBuf>,
+        #[arg(long)]
+        saida: PathBuf,
+        #[command(flatten)]
+        condicoes: ArgsCondicoes,
+    },
+    /// Diz se o ganho de uma versão é maior que a margem de erro (84.3)
+    Ganho {
+        #[arg(long)]
+        margem: PathBuf,
+        #[arg(long)]
+        medidas: PathBuf,
+        #[command(flatten)]
+        condicoes: ArgsCondicoes,
+    },
+}
+
+/// Como o modelo foi carregado na medição; notas de condições diferentes não se comparam.
+#[derive(clap::Args)]
+struct ArgsCondicoes {
+    #[arg(long)]
+    corpus: PathBuf,
+    /// Precisão das contas, por exemplo bf16
+    #[arg(long)]
+    precisao: String,
+    /// Compressão dos pesos, por exemplo Q4_K_M ou nenhuma
+    #[arg(long)]
+    compressao: String,
+    /// Modo de pensar: off, low, high ou xhigh
+    #[arg(long)]
+    pensar: String,
+}
+
+impl ArgsCondicoes {
+    fn ler_corpus(&self) -> Result<Vec<Tarefa>, String> {
+        ler_corpus(&ler_arquivo(&self.corpus)?)
+    }
+
+    fn montar(&self, corpus: &[Tarefa], temperatura: f64) -> Result<Condicoes, String> {
+        Ok(Condicoes {
+            precisao: self.precisao.clone(),
+            compressao: self.compressao.clone(),
+            pensar: self.pensar.clone(),
+            temperatura,
+            prova: impressao_do_corpus(corpus)?,
+        })
+    }
+
+    /// Nota de um arquivo de medidas e as condições em que ela foi tirada.
+    fn corrigir(&self, medidas: &Path) -> Result<(Correcao, Condicoes), String> {
+        let corpus = self.ler_corpus()?;
+        let correcao = corrigir_arquivo(medidas, &corpus)?;
+        let condicoes = self.montar(&corpus, correcao.temperatura)?;
+        Ok((correcao, condicoes))
+    }
+}
+
+fn ler_arquivo(caminho: &Path) -> Result<String, String> {
+    std::fs::read_to_string(caminho)
+        .map_err(|e| format!("não li o arquivo {}: {e}", caminho.display()))
+}
+
+fn corrigir_arquivo(medidas: &Path, corpus: &[Tarefa]) -> Result<Correcao, String> {
+    corrigir(&ler_medidas(&ler_arquivo(medidas)?)?, corpus)
+        .map_err(|e| format!("{}: {e}", medidas.display()))
 }
 
 /// Converte texto JSONL (uma Medida por linha) em lista.
@@ -94,6 +197,12 @@ struct ArgsMedir {
     rodadas: u32,
     #[arg(long, default_value_t = 1)]
     aquecimento: u32,
+    /// 0 repete sempre a mesma resposta; para a margem de erro, use a temperatura de verdade
+    #[arg(long, default_value_t = 0.0)]
+    temperatura: f64,
+    /// Troque a cada repetição da prova
+    #[arg(long, default_value_t = 7)]
+    semente: u64,
     #[arg(long)]
     categorias: Option<String>,
     #[arg(long)]
@@ -144,6 +253,8 @@ async fn cmd_medir(args: &ArgsMedir) -> Result<(), String> {
         endereco: args.endereco.clone(),
         modelo: args.modelo.clone(),
         chave,
+        temperatura: args.temperatura,
+        semente: args.semente,
     };
     let cliente = zylos_pensar::reqwest::Client::builder()
         .timeout(Duration::from_secs(1800))
@@ -198,25 +309,132 @@ async fn cmd_medir(args: &ArgsMedir) -> Result<(), String> {
     println!("{}", resumir(&medidas).em_markdown());
     Ok(())
 }
-/// Ponto de entrada da bancada: escolhe o subcomando e sai com código 1 em erro.
+/// Ponto de entrada: sai com 0 quando deu certo ou foi aceito, 2 quando a conferência recusou
+/// ou não deu para medir, e 1 em erro.
 #[tokio::main]
-async fn main() {
-    let cli = Cli::parse();
-    let resultado = match cli.comando {
-        Comando::Medir(m) => cmd_medir(&m).await,
-        Comando::Resumir { entrada } => cmd_resumir(&entrada),
-        Comando::Comparar { a, b } => cmd_comparar(&a, &b),
+async fn main() -> ExitCode {
+    match rodar(Cli::parse().comando).await {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::from(2),
+        Err(mensagem) => {
+            eprintln!("erro: {mensagem}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+async fn rodar(comando: Comando) -> Result<bool, String> {
+    match comando {
+        Comando::Medir(m) => cmd_medir(&m).await.map(|()| true),
+        Comando::Resumir { entrada } => cmd_resumir(&entrada).map(|()| true),
+        Comando::Comparar { a, b } => cmd_comparar(&a, &b).map(|()| true),
         Comando::Planejar {
             modelo_json,
             maquina_json,
             contexto,
             bits_kv,
-        } => cmd_planejar(&modelo_json, &maquina_json, contexto, bits_kv),
-    };
-    if let Err(mensagem) = resultado {
-        eprintln!("erro: {mensagem}");
-        std::process::exit(1);
+        } => cmd_planejar(&modelo_json, &maquina_json, contexto, bits_kv).map(|()| true),
+        Comando::ConferirAula {
+            aulas,
+            prova,
+            tokenizador,
+            limite_tokens,
+        } => cmd_conferir_aula(&aulas, &prova, &tokenizador, limite_tokens),
+        Comando::Boletim {
+            arquivo,
+            rotulo,
+            medidas,
+            limite,
+            condicoes,
+        } => cmd_boletim(&arquivo, rotulo, &medidas, limite, &condicoes),
+        Comando::Margem {
+            repeticoes,
+            saida,
+            condicoes,
+        } => cmd_margem(&repeticoes, &saida, &condicoes),
+        Comando::Ganho {
+            margem,
+            medidas,
+            condicoes,
+        } => cmd_ganho(&margem, &medidas, &condicoes),
     }
+}
+
+fn cmd_conferir_aula(
+    aulas: &Path,
+    prova: &Path,
+    tokenizador: &Path,
+    limite_tokens: usize,
+) -> Result<bool, String> {
+    let aulas = aula::ler_aulas(&ler_arquivo(aulas)?)?;
+    let perguntas: Vec<String> = ler_corpus(&ler_arquivo(prova)?)?
+        .into_iter()
+        .map(|t| t.pedido)
+        .collect();
+    let controle = tokenizers::Tokenizer::from_file(tokenizador)
+        .map_err(|e| format!("não li o tokenizador {}: {e}", tokenizador.display()))?;
+    // no texto das pessoas, `<think>` escrito à mão é texto comum e não marca de controle
+    let mut dados = controle.clone();
+    dados.set_encode_special_tokens(true);
+    let contar = |trecho: &Trecho| {
+        let tokenizador = if trecho.controle { &controle } else { &dados };
+        tokenizador
+            .encode(trecho.texto.as_str(), false)
+            .map(|codificado| codificado.get_ids().len())
+            .map_err(|e| format!("não contei os tokens: {e}"))
+    };
+    let laudo = aula::conferir(&aulas, &perguntas, limite_tokens, &contar)?;
+    println!("{}", laudo.em_markdown());
+    Ok(laudo.aprovado())
+}
+
+fn cmd_boletim(
+    arquivo: &Path,
+    rotulo: String,
+    medidas: &Path,
+    limite: f64,
+    condicoes: &ArgsCondicoes,
+) -> Result<bool, String> {
+    let (correcao, condicoes) = condicoes.corrigir(medidas)?;
+    let mut boletim = Boletim::abrir(arquivo)?;
+    let versao = Versao {
+        rotulo,
+        condicoes,
+        notas: correcao.notas,
+    };
+    let parecer = boletim.registrar(versao, limite)?;
+    if parecer.aprovado() {
+        boletim.gravar(arquivo)?;
+    }
+    println!("{}", parecer.em_markdown());
+    Ok(parecer.aprovado())
+}
+
+fn cmd_margem(
+    repeticoes: &[PathBuf],
+    saida: &Path,
+    condicoes: &ArgsCondicoes,
+) -> Result<bool, String> {
+    let corpus = condicoes.ler_corpus()?;
+    let correcoes = repeticoes
+        .iter()
+        .map(|caminho| corrigir_arquivo(caminho, &corpus))
+        .collect::<Result<Vec<_>, _>>()?;
+    let temperatura = correcoes.first().map_or(0.0, |c| c.temperatura);
+    let margem = medir_margem(&correcoes, &condicoes.montar(&corpus, temperatura)?)?;
+    let texto = serde_json::to_string_pretty(&margem).map_err(|e| e.to_string())?;
+    std::fs::write(saida, &texto).map_err(|e| format!("não gravei {}: {e}", saida.display()))?;
+    println!("{}", margem.em_markdown());
+    Ok(matches!(margem, Margem::Medida(_)))
+}
+
+fn cmd_ganho(margem: &Path, medidas: &Path, condicoes: &ArgsCondicoes) -> Result<bool, String> {
+    let margem: Margem = serde_json::from_str(&ler_arquivo(margem)?)
+        .map_err(|e| format!("margem inválida em {}: {e}", margem.display()))?;
+    let (correcao, condicoes) = condicoes.corrigir(medidas)?;
+    let ganho = julgar_ganho(&margem, &correcao.notas, &condicoes)?;
+    println!("{}", ganho.em_markdown());
+    Ok(ganho.aceito())
 }
 
 fn cmd_resumir(entrada: &Path) -> Result<(), String> {

@@ -63,7 +63,13 @@ fn main() {
                 }
             });
         } else {
-            mount_to_body(|| view! { <nativo::PartidaDesktop><App/></nativo::PartidaDesktop> });
+            mount_to_body(|| {
+                view! {
+                    <nativo::PartidaDesktop>
+                        <components::celular_primeira::PartidaCelular><App/></components::celular_primeira::PartidaCelular>
+                    </nativo::PartidaDesktop>
+                }
+            });
         }
     }
 }

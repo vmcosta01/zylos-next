@@ -98,7 +98,7 @@ const INFO: [InfoAba; 46] = [
     InfoAba { tab: Tab::Federation, css: "tab-federation", chave: "tab.federation", nome: ("Federação", "Federation"), descricao: ("Federação", "Federation") },
     InfoAba { tab: Tab::Chat, css: "tab-chat", chave: "tab.chat", nome: ("Chat", "Chat"), descricao: ("Chat", "Chat") },
     InfoAba { tab: Tab::Channels, css: "tab-channels", chave: "tab.channels", nome: ("Canais", "Channels"), descricao: ("Canais", "Channels") },
-    InfoAba { tab: Tab::PhoneRelay, css: "tab-phone-relay", chave: "tab.phone_relay", nome: ("Phone Relay", "Phone Relay"), descricao: ("Celular (VNC)", "Phone relay (VNC)") },
+    InfoAba { tab: Tab::PhoneRelay, css: "tab-phone-relay", chave: "tab.phone_relay", nome: ("Celular", "Phone"), descricao: ("Parear o celular e aprovar por ele", "Pair your phone and approve from it") },
     InfoAba { tab: Tab::Integrations, css: "tab-integrations", chave: "tab.integrations", nome: ("Integrações", "Integrations"), descricao: ("Integrações", "Integrations") },
     InfoAba { tab: Tab::SwarmTopology, css: "tab-swarm-topology", chave: "tab.swarm_topology", nome: ("Topologia Swarm", "Swarm Topology"), descricao: ("Topologia do Swarm", "Swarm topology") },
     InfoAba { tab: Tab::SkillEditor, css: "tab-skill-editor", chave: "tab.skill_editor", nome: ("Editor de Skills", "Skill Editor"), descricao: ("Editor de Skills", "Skill editor") },
@@ -320,12 +320,32 @@ impl Tab {
             .collect()
     }
 
+    /// O que a porta do celular atende (29.E3, `rota_do_celular` no gateway): no app do
+    /// celular, as outras telas só mostrariam erro.
+    pub fn no_celular(self) -> bool {
+        matches!(
+            self,
+            Tab::Chat
+                | Tab::Threads
+                | Tab::Inbox
+                | Tab::Activity
+                | Tab::Execucoes
+                | Tab::HitlApproval
+                | Tab::PhoneRelay
+        )
+    }
+
+    /// Dá para abrir esta tela onde o cockpit está rodando?
+    pub fn cabe_aqui(self) -> bool {
+        !crate::nativo::no_celular() || self.no_celular()
+    }
+
     /// Abas visíveis de uma área, conforme o modo avançado.
     pub fn visiveis(area: Area, avancado: bool) -> Vec<Tab> {
         area.tabs()
             .iter()
             .copied()
-            .filter(|t| avancado || !t.experimental())
+            .filter(|t| (avancado || !t.experimental()) && t.cabe_aqui())
             .collect()
     }
 }

@@ -13,6 +13,7 @@ pub mod a2a;
 pub mod acordar;
 pub mod agentes_externos;
 pub mod ambiente;
+pub mod argumentos;
 pub mod armazem;
 pub mod arquivos;
 pub mod auditoria_externa;
@@ -59,6 +60,7 @@ pub mod documentos;
 pub mod interface;
 pub mod mcp;
 pub mod mcp_lancamento;
+pub mod mcp_laudo;
 pub mod mcp_oauth;
 pub mod mcp_projeto;
 pub mod mcp_skills;
@@ -88,6 +90,8 @@ pub mod recorte_leitura;
 pub mod renderizar;
 pub mod repositorio;
 pub mod roteiro;
+#[cfg(feature = "codigo")]
+pub mod servico;
 pub mod skills;
 pub mod skills_importar;
 pub mod skills_lock;
@@ -695,7 +699,7 @@ pub enum ErroFerramenta {
     ArgumentosInvalidos(String),
     #[error("negada: {0}")]
     Negada(String),
-    #[error("tempo esgotado depois de {0:.1} s")]
+    #[error("tempo esgotado depois de {0:.1} s, o limite desta ferramenta; divida o trabalho em partes menores")]
     TempoEsgotado(f64),
     #[error("cancelada")]
     Cancelada,
@@ -990,6 +994,14 @@ impl Registro {
         self.entradas.get(nome).map(|e| e.ferramenta.perfil())
     }
 
+    /// Traduz os nomes dos argumentos de quem recebe a chamada do modelo,
+    /// antes da checagem de risco e da aprovação. `chamar` não traduz.
+    pub fn traduzir_argumentos(&self, nome: &str, argumentos: &mut Value) {
+        if let Some(e) = self.entradas.get(nome) {
+            argumentos::traduzir(&e.ferramenta.perfil().esquema, argumentos);
+        }
+    }
+
     /// Veja [`Ferramenta::aprovacao_pelo_alvo`].
     pub async fn aprovacao_pelo_alvo(
         &self,
@@ -1044,7 +1056,12 @@ impl Registro {
             .entradas
             .get(nome)
             .ok_or_else(|| ErroFerramenta::Desconhecida(nome.to_string()))?;
-        validar_chamada(nome, &e.validador, argumentos)
+        validar_chamada(
+            nome,
+            &e.validador,
+            &e.ferramenta.perfil().esquema,
+            argumentos,
+        )
     }
 
     /// Valida, executa com tempo-limite e respeita o cancelamento.
@@ -1059,7 +1076,12 @@ impl Registro {
             .get(nome)
             .ok_or_else(|| ErroFerramenta::Desconhecida(nome.to_string()))?;
         booleanos_em_texto(&e.ferramenta.perfil().esquema, &mut argumentos);
-        validar_chamada(nome, &e.validador, &argumentos)?;
+        validar_chamada(
+            nome,
+            &e.validador,
+            &e.ferramenta.perfil().esquema,
+            &argumentos,
+        )?;
         if ctx.cancelar.is_cancelled() {
             return Err(ErroFerramenta::Cancelada);
         }
@@ -1186,27 +1208,26 @@ fn booleanos_em_texto(esquema: &Value, argumentos: &mut Value) {
 }
 
 /// Num servidor MCP, um arquivo por referência (F47.6) chega como texto: o esquema confere isso.
-fn validar_chamada(nome: &str, v: &JSONSchema, argumentos: &Value) -> Result<(), ErroFerramenta> {
+fn validar_chamada(
+    nome: &str,
+    v: &JSONSchema,
+    esquema: &Value,
+    argumentos: &Value,
+) -> Result<(), ErroFerramenta> {
     if nome.starts_with("mcp.") && mcp_skills::tem_referencia(argumentos) {
-        return validar_com(v, &mcp_skills::como_texto(argumentos));
+        return validar_com(v, esquema, &mcp_skills::como_texto(argumentos));
     }
-    validar_com(v, argumentos)
+    validar_com(v, esquema, argumentos)
 }
 
-fn validar_com(v: &JSONSchema, argumentos: &Value) -> Result<(), ErroFerramenta> {
+fn validar_com(v: &JSONSchema, esquema: &Value, argumentos: &Value) -> Result<(), ErroFerramenta> {
+    if let Some(mensagem) = argumentos::conflito(esquema, argumentos) {
+        return Err(ErroFerramenta::ArgumentosInvalidos(mensagem));
+    }
     if let Err(erros) = v.validate(argumentos) {
-        let msgs: Vec<String> = erros
-            .take(5)
-            .map(|e| {
-                let caminho = e.instance_path.to_string();
-                if caminho.is_empty() {
-                    e.to_string()
-                } else {
-                    format!("{caminho}: {e}")
-                }
-            })
-            .collect();
-        return Err(ErroFerramenta::ArgumentosInvalidos(msgs.join("; ")));
+        return Err(ErroFerramenta::ArgumentosInvalidos(argumentos::explicar(
+            esquema, erros,
+        )));
     }
     Ok(())
 }

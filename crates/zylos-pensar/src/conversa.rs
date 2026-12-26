@@ -23,6 +23,15 @@ use crate::linguas::{
 use crate::provedores::{Lingua, Provedor};
 use crate::raciocinio::{jeito_anthropic, separar_think, JeitoAnthropic};
 
+/// Quem escreveu um raciocínio e em qual campo do JSON ele veio. Só volta para o mesmo
+/// provedor e modelo.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OrigemRaciocinio {
+    pub provedor: String,
+    pub modelo: String,
+    pub campo: String,
+}
+
 /// Um pedaço de conteúdo.
 ///
 /// Sem `Eq`: a variante [`Parte::Bloco`] guarda um `serde_json::Value`, e `Value` não
@@ -46,6 +55,8 @@ pub enum Parte {
         assinatura: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cifrado: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        origem: Option<OrigemRaciocinio>,
     },
     /// Bloco da resposta que o zylos não conhece (tipo novo da API, ferramenta do
     /// servidor etc.). Volta ao provedor Anthropic com o mesmo conteúdo (a ordem das chaves pode mudar, o que a API ignora); não é texto
@@ -203,6 +214,8 @@ pub struct PedidoConversa<'a> {
     pub tempo_limite: Duration,
     /// Quanto o modelo pensa (F37.24). `None` = padrão do provedor.
     pub raciocinio: Option<crate::raciocinio::NivelRaciocinio>,
+    /// Devolve o raciocínio guardado de volta ao provedor, no campo em que veio.
+    pub devolver_raciocinio: bool,
     /// Modo rápido ou de prioridade (F37.25), quando o provedor oferece ([`aceita_rapido`]).
     /// Custa mais por token.
     pub rapido: bool,
@@ -322,6 +335,32 @@ fn soltar_imagens(msgs: &mut Vec<Value>, pendentes: &mut Vec<Value>) {
     }
 }
 
+fn campo_raciocinio<'a>(
+    partes: &'a [Parte],
+    provedor: &str,
+    modelo: &str,
+) -> Option<(&'a str, &'a str)> {
+    partes.iter().find_map(|parte| match parte {
+        Parte::Raciocinio {
+            texto,
+            origem: Some(o),
+            ..
+        } if o.provedor == provedor
+            && o.modelo == modelo
+            && matches!(o.campo.as_str(), "reasoning_content" | "reasoning") =>
+        {
+            Some((o.campo.as_str(), texto.as_str()))
+        }
+        _ => None,
+    })
+}
+pub fn tem_raciocinio_a_devolver(mensagens: &[Mensagem], provedor: &str, modelo: &str) -> bool {
+    mensagens.iter().any(|m| match m {
+        Mensagem::Assistente { partes, .. } => campo_raciocinio(partes, provedor, modelo).is_some(),
+        _ => false,
+    })
+}
+
 fn corpo_openai(p: &PedidoConversa<'_>) -> Value {
     let mut msgs = Vec::new();
     if !p.sistema.trim().is_empty() {
@@ -348,6 +387,13 @@ fn corpo_openai(p: &PedidoConversa<'_>) -> Value {
                     a["content"] = json!(t);
                 } else if chamadas.is_empty() {
                     a["content"] = Value::Null;
+                }
+                if p.devolver_raciocinio {
+                    if let Some((campo, texto)) =
+                        campo_raciocinio(partes, &p.provedor.nome, p.modelo)
+                    {
+                        a[campo] = json!(texto);
+                    }
                 }
                 if !chamadas.is_empty() {
                     a["tool_calls"] = Value::Array(
@@ -653,14 +699,32 @@ pub fn extrair_conversa(lingua: Lingua, v: &Value) -> Result<RespostaConversa, E
             // e Ollama: `reasoning`) ou entre <think> no começo do texto.
             let campo = msg["reasoning_content"]
                 .as_str()
-                .or_else(|| msg["reasoning"].as_str())
-                .filter(|r| !r.trim().is_empty());
+                .filter(|r| !r.trim().is_empty())
+                .map(|r| ("reasoning_content", r.to_string()))
+                .or_else(|| {
+                    msg["reasoning"]
+                        .as_str()
+                        .filter(|r| !r.trim().is_empty())
+                        .map(|r| ("reasoning", r.to_string()))
+                });
             let (think, texto) = separar_think(msg["content"].as_str().unwrap_or(""));
-            if let Some(r) = campo.map(str::to_string).or(think) {
+            if let Some((nome_campo, r)) = campo {
                 partes.push(Parte::Raciocinio {
                     texto: r,
                     assinatura: None,
                     cifrado: None,
+                    origem: Some(OrigemRaciocinio {
+                        provedor: String::new(),
+                        modelo: String::new(),
+                        campo: nome_campo.into(),
+                    }),
+                });
+            } else if let Some(r) = think {
+                partes.push(Parte::Raciocinio {
+                    texto: r,
+                    assinatura: None,
+                    cifrado: None,
+                    origem: None,
                 });
             }
             if !texto.is_empty() {
@@ -750,11 +814,13 @@ pub fn extrair_conversa(lingua: Lingua, v: &Value) -> Result<RespostaConversa, E
                         texto: b["thinking"].as_str().unwrap_or("").to_string(),
                         assinatura: b["signature"].as_str().map(str::to_string),
                         cifrado: None,
+                        origem: None,
                     }),
                     Some("redacted_thinking") => partes.push(Parte::Raciocinio {
                         texto: String::new(),
                         assinatura: None,
                         cifrado: b["data"].as_str().map(str::to_string),
+                        origem: None,
                     }),
                     // Tipo que o zylos não conhece (tipo novo da API, ferramenta do
                     // servidor etc.): fica guardado como veio, para voltar igual ao
@@ -880,7 +946,21 @@ pub async fn conversar(
         }
         Err(_) => return Err(estranha("a resposta do provedor não é JSON")),
     };
-    extrair_conversa(p.provedor.lingua, &v)
+    let mut resposta = extrair_conversa(p.provedor.lingua, &v)?;
+    carimbar_origem(&mut resposta, &p.provedor.nome, p.modelo);
+    Ok(resposta)
+}
+fn carimbar_origem(resposta: &mut RespostaConversa, provedor: &str, modelo: &str) {
+    for parte in &mut resposta.partes {
+        if let Parte::Raciocinio {
+            origem: Some(origem),
+            ..
+        } = parte
+        {
+            origem.provedor = provedor.into();
+            origem.modelo = modelo.into();
+        }
+    }
 }
 
 #[cfg(test)]
@@ -938,6 +1018,7 @@ mod tests {
             tempo_limite: Duration::from_secs(5),
             raciocinio: None,
             rapido: false,
+            devolver_raciocinio: false,
         }
     }
 
@@ -1344,16 +1425,19 @@ mod tests {
                         texto: "penso".into(),
                         assinatura: Some("sig".into()),
                         cifrado: None,
+                        origem: None,
                     },
                     Parte::Raciocinio {
                         texto: String::new(),
                         assinatura: None,
                         cifrado: Some("dado".into()),
+                        origem: None,
                     },
                     Parte::Raciocinio {
                         texto: "sem assinatura".into(),
                         assinatura: None,
                         cifrado: None,
+                        origem: None,
                     },
                     Parte::texto("olá"),
                 ],
@@ -1437,6 +1521,7 @@ mod tests {
                     texto: "x".into(),
                     assinatura: None,
                     cifrado: None,
+                    origem: None,
                 }],
                 chamadas: vec![],
             },

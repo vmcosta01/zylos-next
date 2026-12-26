@@ -5,12 +5,14 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::time::Duration;
 
 use anyhow::{anyhow, bail, Result};
 use clap::Subcommand;
 use zylos_ferramentas::mcp::{
     caminho_do_ambiente, ArquivoMcp, ConfigServidor, PRESET_GOOGLE, PRESET_ZWORD,
 };
+use zylos_ferramentas::mcp_laudo::{inspecionar, Laudo, Nivel};
 use zylos_ferramentas::mcp_oauth::{self, OpcoesLogin};
 
 #[derive(Subcommand, Debug, Clone)]
@@ -36,6 +38,17 @@ pub enum McpAcao {
     },
     /// Lista os servidores MCP do mcp.toml e se há login guardado
     Listar,
+    /// Verifica um servidor MCP do mcp.toml: só lê a lista e chama
+    /// um nome inexistente; nunca usa as ferramentas dele. Funciona mesmo com `ligado = false`.
+    Verificar {
+        nome: String,
+        /// Segundos de espera pelo servidor (1 a 600)
+        #[arg(long, default_value_t = 60)]
+        prazo: u64,
+        /// Imprime o laudo em JSON
+        #[arg(long)]
+        json: bool,
+    },
     /// Acrescenta ao mcp.toml um conjunto pronto de servidores (google, zword)
     Preset {
         nome: String,
@@ -59,6 +72,7 @@ pub async fn rodar(acao: McpAcao) -> Result<()> {
             arquivo,
         } => crate::mcp_inscrever::inscrever(cliente, bot.as_deref(), desfazer, arquivo),
         McpAcao::Listar => listar(),
+        McpAcao::Verificar { nome, prazo, json } => verificar(&nome, prazo, json).await,
         McpAcao::Preset {
             nome,
             cliente,
@@ -147,14 +161,65 @@ pub async fn login(nome: &str) -> Result<()> {
     let url = primeiro.url.as_deref().unwrap_or_default();
     let opcoes = opcoes_do_grupo(&grupo)?;
     let login = primeiro.nome_login();
-    mcp_oauth::entrar(login, url, &opcoes, abrir_navegador)
-        .await
-        .map_err(|e| anyhow!(e))?;
+    mcp_oauth::entrar(login, url, &opcoes, abrir_navegador, |codigo| {
+        eprintln!("Código de confirmação: {codigo}");
+        eprintln!("Ele será pedido na página depois do login.");
+    })
+    .await
+    .map_err(|e| anyhow!(e))?;
     eprintln!(
         "Login feito em {login} ({} servidor(es) usam este login). Recarregue os servidores MCP do gateway para usar.",
         grupo.len()
     );
     Ok(())
+}
+
+async fn verificar(nome: &str, prazo: u64, json: bool) -> Result<()> {
+    if !(1..=600).contains(&prazo) {
+        bail!("o prazo deve ser de 1 a 600 segundos (recebido: {prazo})");
+    }
+    let servidor = servidores()?
+        .into_iter()
+        .find(|s| s.nome == nome)
+        .ok_or_else(|| {
+            anyhow!(
+                "não há servidor MCP {nome:?} em {}",
+                caminho_mcp().display()
+            )
+        })?;
+    let laudo = inspecionar(&servidor, Duration::from_secs(prazo)).await;
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&laudo).map_err(|e| anyhow!(e))?
+        );
+    } else {
+        print!("{}", texto_do_laudo(&laudo));
+    }
+    if !laudo.aprovado() {
+        bail!("o servidor MCP {nome:?} não passou na verificação");
+    }
+    Ok(())
+}
+
+/// Laudo em linguagem simples: uma linha por achado, `erro:` ou `aviso:`.
+fn texto_do_laudo(laudo: &Laudo) -> String {
+    let mut linhas = vec![format!(
+        "servidor {}: {} ferramenta(s)",
+        laudo.servidor, laudo.ferramentas
+    )];
+    for achado in &laudo.achados {
+        let rotulo = match achado.nivel {
+            Nivel::Erro => "erro",
+            Nivel::Aviso => "aviso",
+        };
+        let onde = match &achado.ferramenta {
+            Some(f) => format!(" [{f}]"),
+            None => String::new(),
+        };
+        linhas.push(format!("{rotulo}:{onde} {}", achado.problema));
+    }
+    linhas.join("\n") + "\n"
 }
 
 pub fn logout(nome: &str) -> Result<()> {
@@ -296,6 +361,42 @@ mod tests {
 
     fn preset() -> ArquivoMcp {
         ArquivoMcp::de_toml(PRESET_GOOGLE).unwrap()
+    }
+
+    #[test]
+    fn texto_do_laudo_lista_erro_e_aviso() {
+        let laudo = Laudo {
+            servidor: "google".into(),
+            ferramentas: 3,
+            achados: vec![
+                zylos_ferramentas::mcp_laudo::Achado {
+                    nivel: Nivel::Erro,
+                    ferramenta: Some("ler".into()),
+                    problema: "falhou ao listar".into(),
+                },
+                zylos_ferramentas::mcp_laudo::Achado {
+                    nivel: Nivel::Aviso,
+                    ferramenta: None,
+                    problema: "sem login guardado".into(),
+                },
+            ],
+        };
+        assert_eq!(
+            texto_do_laudo(&laudo),
+            "servidor google: 3 ferramenta(s)\n\
+             erro: [ler] falhou ao listar\n\
+             aviso: sem login guardado\n"
+        );
+    }
+
+    #[test]
+    fn texto_do_laudo_sem_achados_so_resumo() {
+        let laudo = Laudo {
+            servidor: "local".into(),
+            ferramentas: 0,
+            achados: vec![],
+        };
+        assert_eq!(texto_do_laudo(&laudo), "servidor local: 0 ferramenta(s)\n");
     }
 
     #[test]

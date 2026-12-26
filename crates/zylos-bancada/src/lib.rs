@@ -13,14 +13,25 @@
 //!   (ideias do openset-llm, MIT).
 //! - [`planejador`]: "cabe / não cabe" antes de baixar um modelo (fórmulas do llmfit, MIT).
 //! - [`relatorio`]: junta as medidas num resumo e compara duas rodadas.
+//!
+//! Aprender sem se enganar (F84):
+//!
+//! - [`aula`] e [`conversa_qwen4`]: recusa exemplos de treino ruins antes de gastar horas (84.1).
+//! - [`boletim`]: compara com a melhor nota que o modelo já teve em cada matéria (84.2).
+//! - [`prova`] e [`margem`]: nota por matéria e quanto dela é sorte (84.3).
 
 #![forbid(unsafe_code)]
 
 pub mod alarme;
+pub mod aula;
+pub mod boletim;
 pub mod conversa_limpa;
+pub mod conversa_qwen4;
 pub mod corpus;
 pub mod estatistica;
 pub mod leitura;
+pub mod margem;
 pub mod medicao;
 pub mod planejador;
+pub mod prova;
 pub mod relatorio;

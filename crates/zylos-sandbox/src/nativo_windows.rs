@@ -59,7 +59,7 @@ use windows_sys::Win32::System::Threading::{
     PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, STARTF_USESTDHANDLES, STARTUPINFOEXW,
 };
 
-use crate::saida::{Coletor, MAX_GUARDADA};
+use crate::saida::{ler_ate_o_fim_com, AoVivo, MAX_GUARDADA};
 
 use super::{Lancamento, SaidaBruta, MAX_PROCESSOS};
 
@@ -435,26 +435,29 @@ pub fn bloco_ambiente(v: &[(OsString, OsString)]) -> Vec<u16> {
     b
 }
 
-/// Lê um pipe até o fim numa thread, guardando até [`MAX_GUARDADA`].
-fn ler_em_thread(h: Handle) -> std::thread::JoinHandle<String> {
-    let bruto = h.0 as usize;
-    std::mem::forget(h);
-    std::thread::spawn(move || {
-        let h = Handle(bruto as HANDLE);
-        let mut coletor = Coletor::novo(MAX_GUARDADA);
-        let mut buf = [0u8; 8192];
-        loop {
-            let mut n: u32 = 0;
-            let ok =
-                // SAFETY: O handle `h.0` pertence ao pipe herdável e `buf` tem 8192 bytes, que é o tamanho passado como terceiro argumento.
-                unsafe { ReadFile(h.0, buf.as_mut_ptr(), buf.len() as u32, &mut n, null_mut()) };
-            if ok == 0 || n == 0 {
-                break;
-            }
-            coletor.empurrar(&buf[..n as usize]);
+/// Ponta de leitura de um pipe, lida como arquivo comum.
+struct LeitorPipe(Handle);
+
+// SAFETY: o handle do pipe tem um dono só, que o leva inteiro para a thread de leitura.
+unsafe impl Send for LeitorPipe {}
+
+impl std::io::Read for LeitorPipe {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let mut n: u32 = 0;
+        let max = u32::try_from(buf.len()).unwrap_or(u32::MAX);
+        // SAFETY: o handle é a ponta de leitura do pipe, aberta enquanto `self` vive, e `max` não passa do tamanho de `buf`.
+        let ok = unsafe { ReadFile(self.0 .0, buf.as_mut_ptr(), max, &mut n, null_mut()) };
+        if ok == 0 {
+            return Err(std::io::Error::last_os_error());
         }
-        coletor.texto()
-    })
+        Ok(n as usize)
+    }
+}
+
+/// Lê um pipe até o fim numa thread, guardando até [`MAX_GUARDADA`].
+fn ler_em_thread(h: Handle, ao_vivo: Option<AoVivo>) -> std::thread::JoinHandle<String> {
+    let leitor = LeitorPipe(h);
+    std::thread::spawn(move || ler_ate_o_fim_com(leitor, MAX_GUARDADA, ao_vivo))
 }
 
 fn pipe_herdavel() -> Result<(Handle, Handle), String> {
@@ -774,13 +777,19 @@ pub(crate) fn rodar(l: &Lancamento) -> Result<SaidaBruta, String> {
     drop(saida_w);
     drop(erros_w);
     drop(entrada);
-    let le_saida = ler_em_thread(saida_r);
-    let le_erros = ler_em_thread(erros_r);
+    let ao_vivo = l.servico.as_ref().map(|s| s.ao_vivo.clone());
+    let le_saida = ler_em_thread(saida_r, ao_vivo.clone());
+    let le_erros = ler_em_thread(erros_r, ao_vivo);
 
     let fim = std::time::Instant::now() + l.tempo_limite;
     let mut morto_tempo = false;
     let mut morto_pelo_zylos = false;
+    let mut parado: Option<String>;
     loop {
+        parado = l.servico.as_ref().and_then(|s| s.parou());
+        if parado.is_some() {
+            break;
+        }
         // SAFETY: O handle do processo principal é válido e ainda não foi fechado.
         if unsafe { WaitForSingleObject(processo.0, 45) } != WAIT_TIMEOUT {
             break;
@@ -823,19 +832,23 @@ pub(crate) fn rodar(l: &Lancamento) -> Result<SaidaBruta, String> {
     drop(job);
     let saida = le_saida.join().unwrap_or_default();
     let erros = le_erros.join().unwrap_or_default();
-    let codigo = if morto_tempo || morto_pelo_zylos {
+    let codigo = if morto_tempo || morto_pelo_zylos || parado.is_some() {
         137
     } else {
         i64::from(codigo as i32)
     };
     let morto_memoria = morto_pelo_zylos
-        || (!morto_tempo && codigo != 0 && pico.saturating_add(4 * 1024 * 1024) >= l.memoria_bytes);
+        || (!morto_tempo
+            && parado.is_none()
+            && codigo != 0
+            && pico.saturating_add(4 * 1024 * 1024) >= l.memoria_bytes);
     Ok(SaidaBruta {
         codigo,
         saida,
         erros,
         morto_tempo,
         morto_memoria,
+        parado,
     })
 }
 

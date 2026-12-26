@@ -121,11 +121,12 @@ pub fn TranslucentHeader(
             <div class="header-right">
                 <span class="version-badge">{move || version.get()}</span>
                 <ThemeToggle />
-                <AuthHeaderButton />
+                // No celular, sair é desparear, na aba Celular.
+                {(!crate::nativo::no_celular()).then(|| view! { <AuthHeaderButton /> })}
             </div>
         </header>
         // O tablist só pode ter abas como filhos (ARIA): o botão "Áreas" fica fora dele.
-        <nav class="bottom-tabs" aria-label={crate::t!("Navegação principal (celular)", "Main navigation (phone)")}>
+        <nav class="bottom-tabs" class:com-celular=crate::nativo::no_celular() aria-label={crate::t!("Navegação principal (celular)", "Main navigation (phone)")}>
             <div class="bottom-tabs-list" role="tablist" aria-label={crate::t!("Abas principais", "Main tabs")}>
                 <PrimaryTabs active_tab=active_tab set_active_tab=set_active_tab pending=pending nao_lidas=nao_lidas />
             </div>
@@ -151,16 +152,23 @@ fn PrimaryTabs(
     /// F61.3: resultados não lidos, no selo da Activity.
     nao_lidas: ReadSignal<usize>,
 ) -> impl IntoView {
-    const ABAS: [(Tab, &str); 3] = [
+    const TODAS: [(Tab, &str); 4] = [
         (Tab::Chat, "chats-circle"),
         (Tab::Inbox, "tray"),
         (Tab::Activity, "pulse"),
+        (Tab::PhoneRelay, "device-mobile"),
     ];
+    // 29.E3: no app do celular, o controle do aparelho fica a um toque.
+    let abas = if crate::nativo::no_celular() {
+        &TODAS[..]
+    } else {
+        &TODAS[..3]
+    };
     // F56.17: só a aba atual entra no Tab (a primeira, se a tela aberta não é uma destas);
     // as setas, Home e End trocam de aba e levam o foco junto.
     let atual = move || {
         let a = active_tab.get();
-        ABAS.iter().position(|(t, _)| *t == a).unwrap_or(0)
+        abas.iter().position(|(t, _)| *t == a).unwrap_or(0)
     };
     let teclas = move |ev: leptos::ev::KeyboardEvent| {
         use wasm_bindgen::JsCast;
@@ -168,12 +176,12 @@ fn PrimaryTabs(
             &ev.key(),
             crate::teclado::Eixo::Horizontal,
             atual(),
-            ABAS.len(),
+            abas.len(),
         ) else {
             return;
         };
         ev.prevent_default();
-        set_active_tab.set(ABAS[n].0);
+        set_active_tab.set(abas[n].0);
         let irma = ev
             .current_target()
             .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
@@ -188,7 +196,8 @@ fn PrimaryTabs(
             let _ = b.focus();
         }
     };
-    ABAS.into_iter()
+    abas.iter()
+        .copied()
         .enumerate()
         .map(|(i, (tab, icon))| {
             view! {

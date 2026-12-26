@@ -843,6 +843,13 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
     sala_guarda::ligar(salas.clone());
     let abas_que_faltam = rotas_abas::Faltam::default();
     let relay = relay_api::RelayState::from_env();
+    // As `mobile.*` alcançam os celulares pareados pelos canais abertos aqui.
+    zylos_ferramentas::mobile::remoto::instalar(Arc::new(
+        crate::celular::aparelhos::PonteCelular {
+            canais: relay.canais.clone(),
+            store: relay.store.clone(),
+        },
+    ));
     let rotas = Router::new()
         .merge(root_health)
         .merge(oauth)

@@ -44,5 +44,10 @@
 **Decisão:** antes de cada aprovação, biometria forte (classe 3) ou o PIN próprio do zylos (6 dígitos, hash Argon2); o PIN de desbloqueio do Android não vale. 5 PINs errados travam as aprovações pelo celular até confirmar no PC. Token vence com 30 dias sem uso (só `last_seen` muda).
 **Por quê (revisão A, achado 21):** quem sabe o PIN de desbloqueio do celular não deve conseguir aprovar; e falha do sensor não pode travar o Victor.
 
+## ADR-F29-12 · Teste no emulador do GitHub e botão do painel rápido em Kotlin (2026-12-24, Victor)
+**Decisão:** o GitHub testa o app num Android simulado e gera o instalador (`celular.yml` e `release.yml`); e o painel rápido do Android ganha um botão do zylos (`Botao.kt`, um `TileService`), que só abre a conversa. O Kotlin permitido passa a ser uma lista fechada de cinco arquivos, conferida pelo teste `so_kotlin_permitido`: `Plugin.kt`, `ServicoAcessibilidade.kt`, `ServicoPrimeiroPlano.kt`, `Teclado.kt` e `Botao.kt`.
+**Por quê:** o Android só aceita serviço de acessibilidade, teclado, serviço em primeiro plano e botão do painel em classe Java ou Kotlin. O emulador acha defeitos antes do celular de verdade, que fica para o fim do projeto.
+**Limite:** o Kotlin lê, executa, avisa e afasta a tela das barras do Android; travas, PIN, rede e qualquer decisão ficam no Rust. O botão não aprova nem liga o controle.
+
 ## Nota de processo (não é arquitetura)
 Revisões de juiz, rascunhos e leitura em massa do F29 vão primeiro para modelos da API GhostCLI (pedido do Victor em 2026-12-01, para poupar tokens da Anthropic). A chave fica no PC do Victor e nunca é impressa. Só vão documentos e código do repositório e telas sintéticas do emulador.

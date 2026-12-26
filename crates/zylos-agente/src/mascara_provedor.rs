@@ -115,10 +115,12 @@ fn mascarar_partes(m: &mut dyn Mascarador, partes: &[Parte]) -> Vec<Parte> {
                 texto,
                 assinatura,
                 cifrado,
+                origem,
             } => Parte::Raciocinio {
                 texto: m.texto(texto),
                 assinatura: assinatura.clone(),
                 cifrado: cifrado.clone(),
+                origem: origem.clone(),
             },
             outra => outra.clone(),
         })
@@ -323,6 +325,7 @@ mod testes {
                     texto: format!("raciocinei sobre {marca}"),
                     assinatura: None,
                     cifrado: None,
+                    origem: None,
                 }],
                 chamadas: vec![],
                 motivo_parada: MotivoParada::Ferramenta,
