@@ -8,9 +8,11 @@ trechos é do documento certo e contém tudo o que a pergunta pede.
 | --- | --- | --- |
 | antes (texto corrido, sem figuras nem equações) | hash, sem modelo | 16 de 40 |
 | agora | hash, sem modelo | 25 de 40 |
+| agora | `multilingual-e5-large` e `jina-reranker-v2` (padrão) | **35 de 40** |
 
-Com o modelo local (`multilingual-e5-large` e `jina-reranker-v2`), a meta é 32 de 40 (80%). O
-número sai no log do job `rag-modelo` do CI, na linha que começa por `[figuras]`.
+A meta com os modelos é 32 de 40 (80%). A linha dos modelos saiu do job `rag-modelo` do CI em
+2026-12-26 (linha `[figuras]` do log); na mesma rodada, o banco de 200 perguntas de texto seguiu em
+88,0% no top 5.
 
 Três perguntas de gráfico (3, 9 e 34) não têm como acertar só com a leitura local: o `tesseract`
 não leu os números das barras. As perguntas ficaram no banco, contando como erro.
