@@ -1,0 +1,21 @@
+[package]
+name = "zylos-regua-cerebro"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Prova do segundo cérebro (F89.1): escritório fictício, 120 perguntas com origem conhecida e as notas de busca e de resposta."
+
+[dependencies]
+async-trait = "0.1"
+serde = { workspace = true }
+serde_json = { workspace = true }
+tempfile = "3"
+zylos-ferramentas = { workspace = true, features = ["memoria"] }
+zylos-rag = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt"] }
+
+[lints]
+workspace = true

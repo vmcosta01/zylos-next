@@ -1,11 +1,10 @@
 //! Busca no DJEN por nome de parte ou empresa, com finalidade declarada.
 //! F66.4 — toda consulta é registrada em buscas-por-nome.jsonl.
 use anyhow::Context;
-use chrono::NaiveDate;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use zylos_juridico::djen;
-use zylos_juridico::djen_parte::{self, RespostaParte, TipoAlvo};
+use zylos_juridico::djen_parte::{self, ItemParte, TipoAlvo};
 
 #[derive(Clone, Copy, clap::ValueEnum)]
 pub enum TipoCli {
@@ -67,64 +66,6 @@ fn gravar_registro(pasta: &Path, linha: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Uma página da consulta por nome (com recibo de saída: o nome vai para fora).
-async fn pagina(
-    cliente: &reqwest::Client,
-    nome: &str,
-    tribunal: Option<&str>,
-    inicio: NaiveDate,
-    fim: NaiveDate,
-    n: u32,
-) -> anyhow::Result<RespostaParte> {
-    let mut consulta: Vec<(&str, String)> = Vec::new();
-    consulta.push(("nomeParte", nome.to_string()));
-    if let Some(t) = tribunal {
-        consulta.push(("siglaTribunal", t.to_string()));
-    }
-    consulta.push((
-        "dataDisponibilizacaoInicio",
-        inicio.format("%Y-%m-%d").to_string(),
-    ));
-    consulta.push((
-        "dataDisponibilizacaoFim",
-        fim.format("%Y-%m-%d").to_string(),
-    ));
-    consulta.push(("pagina", n.to_string()));
-    consulta.push(("itensPorPagina", djen::ITENS_POR_PAGINA.to_string()));
-    {
-        use zylos_egress::recibo::{self, Consentimento, Destino, TipoDestino};
-        recibo::registrar(
-            &Destino::de_url(TipoDestino::Conector, djen::URL_API),
-            nome.as_bytes(),
-            Consentimento::Aprovacao {
-                id: "zylos djen-parte".into(),
-            },
-        )
-        .map_err(|b| anyhow::anyhow!("saída bloqueada antes do envio: {b:?}"))?;
-    }
-    for tentativa in 0..2 {
-        let r = cliente
-            .get(djen::URL_API)
-            .query(&consulta)
-            .header(reqwest::header::ACCEPT, "application/json")
-            .send()
-            .await
-            .context("sem resposta da API do DJEN")?;
-        if r.status() == reqwest::StatusCode::TOO_MANY_REQUESTS && tentativa == 0 {
-            tokio::time::sleep(std::time::Duration::from_secs(60)).await;
-            continue;
-        }
-        if !r.status().is_success() {
-            anyhow::bail!("a API do DJEN respondeu {}", r.status());
-        }
-        return r
-            .json()
-            .await
-            .context("a resposta do DJEN não veio no formato esperado");
-    }
-    anyhow::bail!("a API do DJEN recusou por excesso de consultas duas vezes")
-}
-
 /// Roda a busca e devolve o código de saída (0 ok, 1 erro).
 pub async fn rodar(a: ArgsDjenParte, json: bool) -> anyhow::Result<i32> {
     let tipo = TipoAlvo::from(a.tipo);
@@ -145,31 +86,23 @@ pub async fn rodar(a: ArgsDjenParte, json: bool) -> anyhow::Result<i32> {
     let dias = i64::from(a.dias.clamp(1, 365));
     let fim = chrono::Utc::now().date_naive();
     let inicio = fim - chrono::Duration::days(dias);
-    let cliente = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(60))
-        .user_agent("zylos-djen")
-        .build()?;
-    let mut itens = Vec::new();
-    let mut cortado = false;
-    for n in 1..=20u32 {
-        match pagina(&cliente, &a.nome, a.tribunal.as_deref(), inicio, fim, n).await {
-            Ok(p) => {
-                let cheio = p.items.len() as u32 >= djen::ITENS_POR_PAGINA;
-                itens.extend(p.items);
-                if !cheio {
-                    break;
-                }
-                cortado = n == 20;
-            }
-            Err(e) => {
-                eprintln!("erro de consulta (não é 'sem resultados'): {e:#}");
-                return Ok(1);
-            }
+    let mut filtro: Vec<(&str, String)> = Vec::new();
+    filtro.push(("nomeParte", a.nome.clone()));
+    if let Some(t) = &a.tribunal {
+        filtro.push(("siglaTribunal", t.clone()));
+    }
+    let itens = match zylos_juridico_ferramentas::consulta_djen::Api::oficial()?
+        .periodo(&filtro, inicio, fim, "zylos djen-parte", |i: &ItemParte| {
+            djen::chave(&i.comunicacao)
+        })
+        .await
+    {
+        Ok(itens) => itens,
+        Err(e) => {
+            eprintln!("erro de consulta (não é 'sem resultados'): {e:#}");
+            return Ok(1);
         }
-    }
-    if cortado {
-        eprintln!("aviso: resultado cortado em 20 páginas");
-    }
+    };
     let ag = djen_parte::agrupar(&itens, &a.nome, tipo);
     let reg = djen_parte::registro(
         &quem,

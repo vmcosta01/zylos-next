@@ -228,3 +228,92 @@ async fn corrige_bug_semeado_testa_e_abre_pr() {
     assert_eq!(p[0]["base"], "main");
     assert!(resultados[7].0.contains("pull/7"), "{:?}", resultados[7]);
 }
+
+/// Regras de envio na ferramenta real: sem teste verde, para o ramo principal ou com chave no
+/// commit, nada chega ao remoto.
+#[tokio::test]
+async fn envio_que_fura_as_regras_e_recusado() {
+    if !tem("git") || !tem("make") {
+        eprintln!("sem git ou make: pulando");
+        return;
+    }
+    let d = tempfile::tempdir().unwrap();
+    let remoto = d.path().join("ana/app.git");
+    std::fs::create_dir_all(&remoto).unwrap();
+    sh(&remoto, &["init", "-q", "--bare"]);
+    let repo = d.path().join("app");
+    std::fs::create_dir_all(&repo).unwrap();
+    std::fs::write(repo.join("Makefile"), "test:\n\ttrue\n").unwrap();
+    sh(&repo, &["init", "-q"]);
+    sh(&repo, &["add", "-A"]);
+    sh(&repo, &["commit", "-q", "-m", "inicio"]);
+    sh(
+        &repo,
+        &["remote", "add", "origin", remoto.to_str().unwrap()],
+    );
+    sh(&repo, &["push", "-q", "-u", "origin", "main"]);
+
+    let mut r = Registro::com_nativas();
+    let sem_token = OpcoesGithub {
+        qualquer_servidor: true,
+        ..Default::default()
+    };
+    for f in zylos_ferramentas::programador::todas()
+        .into_iter()
+        .chain(repositorio::locais())
+        .chain(repositorio::remotas(sem_token))
+    {
+        r.registrar_arc(f).unwrap();
+    }
+    // Montada em pedaços para o próprio teste não parecer um vazamento.
+    let chave = format!("ghp_{}", "aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bC1dE3fG5");
+    let roteiro = Roteiro(Mutex::new(VecDeque::from([
+        chama(
+            "arquivos.escrever",
+            json!({"caminho": "nota.md", "conteudo": chave}),
+        ),
+        chama("git.commit", json!({"mensagem": "nota"})),
+        chama("git.enviar", json!({})),
+        chama("testes.rodar", json!({})),
+        chama("git.enviar", json!({"remoto": "origin"})),
+        chama("git.ramo", json!({"nome": "zylos/nota"})),
+        chama("git.enviar", json!({"caminho": "."})),
+    ])));
+    let agente = Agente::novo(Arc::new(roteiro), r).com_pasta_fixa(repo.clone());
+    let pedido = PedidoExecucao {
+        bot: "programador".into(),
+        sistema: "Você programa.".into(),
+        tarefa: "Anote e envie.".into(),
+        historico: vec![],
+        limites: Limites::default(),
+        aprovacao: SecaoAprovacao {
+            sempre: vec![],
+            nunca: vec!["testes.rodar".into(), "git.enviar".into()],
+            ..Default::default()
+        },
+        conversa_id: None,
+        espaco_modo: Default::default(),
+    };
+    let e = agente.executar(pedido, CancellationToken::new()).await;
+    let recusas: Vec<String> = e
+        .mensagens
+        .iter()
+        .filter_map(|m| match m {
+            Mensagem::ResultadoFerramenta {
+                partes, erro: true, ..
+            } => Some(format!("{partes:?}")),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(recusas.len(), 3, "{recusas:#?}");
+    assert!(recusas[0].contains("ainda não foram compilados e testados"));
+    assert!(recusas[1].contains("ramo principal (main)"));
+    assert!(recusas[2].contains("há chave") && !recusas[2].contains(&chave));
+
+    let o = std::process::Command::new("git")
+        .current_dir(&remoto)
+        .args(["log", "--all", "--format=%s"])
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&o.stdout).trim(), "inicio");
+}

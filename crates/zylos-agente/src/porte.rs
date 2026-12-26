@@ -6,7 +6,8 @@
 //! `plano.apresentar` (fluxo que já existe no 37.4). A exceção é a tarefa que diz
 //! "teste rápido": segue direto, e o motivo fica num passo do rastro.
 //!
-//! Desligada por padrão no agente; o gateway liga com `ZYLOS_RESUMO_ANTES=1`.
+//! Desligada por padrão no agente; o gateway liga por padrão para bot que programa.
+//! `ZYLOS_RESUMO_ANTES=1` vale para todos os bots; `ZYLOS_RESUMO_ANTES=0` desliga.
 
 use std::collections::BTreeSet;
 
@@ -20,6 +21,8 @@ pub struct Config {
     pub limite_itens: usize,
     /// Arquivos distintos citados.
     pub limite_arquivos: usize,
+    /// Vale só para bot que programa (mexe em arquivos e tem `testes.rodar`).
+    pub so_quem_programa: bool,
 }
 
 impl Default for Config {
@@ -28,6 +31,7 @@ impl Default for Config {
             limite_caracteres: 1200,
             limite_itens: 5,
             limite_arquivos: 6,
+            so_quem_programa: false,
         }
     }
 }
@@ -136,6 +140,19 @@ pub fn teste_rapido(tarefa: &str) -> bool {
     })
 }
 
+/// Lê `ZYLOS_RESUMO_ANTES`: `0` desliga; `1` liga para todos os bots; ausente ou outro valor
+/// liga só para bot que programa (valor errado não desliga).
+pub fn do_ambiente(valor: Option<&str>) -> Option<Config> {
+    match valor.map(str::trim) {
+        Some("0") => None,
+        Some("1") => Some(Config::default()),
+        _ => Some(Config {
+            so_quem_programa: true,
+            ..Config::default()
+        }),
+    }
+}
+
 /// O que fazer no começo da tarefa.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Decisao {
@@ -204,6 +221,17 @@ mod testes {
         assert_eq!(medir("veja https://x.com/a/b.md e 3.5").arquivos, 0);
         assert_eq!(medir("e/ou isto, www.site.com/x").arquivos, 0);
         assert_eq!(medir("README.MD main.RS").arquivos, 2);
+    }
+
+    #[test]
+    fn do_ambiente_so_desliga_com_zero() {
+        assert_eq!(do_ambiente(Some("0")), None);
+        assert_eq!(do_ambiente(Some(" 0 ")), None);
+        assert_eq!(do_ambiente(Some("1")), Some(Config::default()));
+        for valor in [None, Some("sim"), Some("")] {
+            let cfg = do_ambiente(valor).expect("deve ligar");
+            assert!(cfg.so_quem_programa, "valor {valor:?}");
+        }
     }
 
     #[test]
