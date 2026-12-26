@@ -18,7 +18,9 @@ compactação, dobras ou a F52. Rode também antes de ligar um item novo.
 `cargo run -p zylos-agente --example descricoes_curtas`
 3. Meça a busca em saídas grandes, sem modelo:
 `cargo run -p zylos-exemplos --example 20_busca_contexto`
-4. Meça a compactação dura, sem modelo:
+4. Meça a compactação dura, sem modelo (códigos, prosa, negação, mudança e erro sem aviso; para
+medir a 44.5 ou a 44.6, ponha `ZYLOS_ESTADO_COMPACTO` ou `ZYLOS_LEMBRANCA` em
+`ZYLOS_COMPACTACAO_CHAVES`, uma por vez):
 `cargo run -p zylos-exemplos --example 21_compactacao_dura`
 5. Meça as dobras, sem modelo:
 `cargo run -p zylos-exemplos --example 19_dobras_turnos`
