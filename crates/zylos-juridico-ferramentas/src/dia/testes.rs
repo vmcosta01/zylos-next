@@ -405,8 +405,9 @@ async fn instalacao_nova_mostra_prazo_vencido_ha_pouco() {
     ];
     let dia = com_publicacoes(casa.path(), &itens).await;
     let p = dia.painel(agora(), Some(&config())).unwrap();
-    assert_eq!(p.sugeridos.len(), 1);
-    assert!(p.sugeridos[0]
+    assert!(p.sugeridos.is_empty());
+    assert_eq!(p.vencidos.len(), 1);
+    assert!(p.vencidos[0]
         .motivo
         .contains("confira se o ato já foi cumprido"));
     assert!(!p.nada_a_fazer);

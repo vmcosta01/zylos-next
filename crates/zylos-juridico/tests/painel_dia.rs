@@ -343,3 +343,32 @@ fn parados_ordenados_e_limite() {
     assert_eq!(painel.parados[1].processo.processo, "processo-a");
     assert_eq!(painel.parados[1].urgencia, Urgencia::Baixa);
 }
+
+#[test]
+fn o_que_ja_chegou_vencido_fica_depois_dos_abertos() {
+    let item = |id: &str, vence: NaiveDate, chegou: NaiveDate| {
+        let mut i = item_base(id, id, Tipo::Despacho);
+        i.sugestao = sugestao_com_conta(Tipo::Despacho, vence);
+        i.chegou_em = utc(chegou, 8, 0);
+        i
+    };
+    let dia = |d| data_ano_mes_dia(2026, 3, d);
+    let itens = vec![
+        item("velho", data_ano_mes_dia(2026, 2, 20), HOJE),
+        item("menos-velho", dia(5), HOJE),
+        item("ha-pouco", dia(6), HOJE),
+        item("venceu-aqui", dia(3), dia(1)),
+        item("aberto", dia(20), HOJE),
+    ];
+    let p = montar(agora(), PROXIMO_UTIL, itens, vec![], vec![]);
+    let ids = |l: &[zylos_juridico::painel_dia::Linha]| -> Vec<String> {
+        l.iter().map(|l| l.item.id.clone()).collect()
+    };
+    assert_eq!(ids(&p.sugeridos), ["venceu-aqui", "ha-pouco", "aberto"]);
+    assert_eq!(ids(&p.vencidos), ["menos-velho", "velho"]);
+    assert!(p.vencidos.iter().all(|l| l.urgencia == Urgencia::Media));
+    assert_eq!(
+        p.vencidos[0].motivo,
+        "a data sugerida passou há 8 dias: confira se o ato já foi cumprido"
+    );
+}

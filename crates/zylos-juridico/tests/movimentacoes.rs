@@ -216,6 +216,8 @@ fn prazo_de_outro_ou_de_outro_ato_sai_com_ressalva() {
         ("Intimação", "Cite(m)-se e intime(m)-se para resposta em 10 dias.", true, &["2026-03-23"], CITADO, FORA),
         ("Intimação", "CITE (m)-se o réu para contestar em 15 dias.", false, &["2026-03-30"], CITADO, FORA),
         ("Citação", "Responda em 15 dias.", false, &["2026-03-30"], CITADO, FORA),
+        ("Sentença", "Nesse sentido: a jurisprudência. ACÓRDÃO DO TRIBUNAL DE ORIGEM MANTIDO por unanimidade. Agravo a que se nega provimento. Ante o exposto, JULGO PROCEDENTE o pedido.", false, &["2026-03-16", "2026-03-30"], "apelação", "recurso especial"),
+        ("Intimação", "Ementa de exemplo. ACÓRDÃO. Decidem, por unanimidade, manter a sentença. Relatório: o juiz disse \"julgo procedente o pedido\". Voto: nego provimento ao recurso.", false, &["2026-03-16", "2026-03-30"], "recurso especial", "apelação, "),
     ];
     let mut erros = Vec::new();
     for (nome, teor, juizado, vence, diz, nao_diz) in casos {
