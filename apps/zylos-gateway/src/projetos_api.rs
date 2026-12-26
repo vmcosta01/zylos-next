@@ -1084,8 +1084,8 @@ async fn get_biblioteca(
     let chat = loja.chat(&nome, None);
     let origens = zylos_empresa::projeto::origem_dos_arquivos(&chat);
     let quadro = loja.quadro(&nome);
-    let arquivos: Vec<Value> = loja
-        .biblioteca(&nome)
+    let (biblioteca, recusados) = loja.biblioteca_e_recusados(&nome);
+    let arquivos: Vec<Value> = biblioteca
         .into_iter()
         .map(|a| {
             let origem = origens.get(a.caminho.as_str()).map(|o| {
@@ -1106,6 +1106,7 @@ async fn get_biblioteca(
     let fuso = loja.ler(&nome).and_then(|e| e.fuso);
     ok(json!({
         "arquivos": arquivos,
+        "recusados": recusados,
         "deslocamento_min":
             zylos_empresa::projeto::deslocamento_min(fuso.as_deref(), chrono::Utc::now()),
     }))
@@ -1155,10 +1156,7 @@ async fn get_arquivo_biblioteca(
         return nao_ha();
     };
     let nome_arquivo = caminho.rsplit('/').next().unwrap_or("anexo");
-    let disposition = format!(
-        "inline; filename=\"{}\"",
-        nome_arquivo.replace(['"', '\\', '\r', '\n'], "_")
-    );
+    let disposition = disposicao(nome_arquivo);
     (
         [
             (
@@ -1174,6 +1172,30 @@ async fn get_arquivo_biblioteca(
         bytes,
     )
         .into_response()
+}
+
+/// Cabeçalho Content-Disposition só ASCII, com a forma estendida RFC 5987.
+fn disposicao(nome: &str) -> String {
+    let simples: String = nome
+        .chars()
+        .map(|c| {
+            if matches!(c, ' '..='~') && !matches!(c, '"' | '\\') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let mut estendida = String::new();
+    for b in nome.bytes() {
+        let c = b as char;
+        if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '~') {
+            estendida.push(c);
+        } else {
+            estendida.push_str(&format!("%{b:02X}"));
+        }
+    }
+    format!("inline; filename=\"{simples}\"; filename*=UTF-8''{estendida}")
 }
 
 #[derive(Deserialize)]

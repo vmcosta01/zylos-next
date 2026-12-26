@@ -1,7 +1,7 @@
 # POP — Criar um projeto e achar arquivos, agendadas e conversas arquivadas (Procedimento Operacional Padrão)
 
-**Versão:** 1.0
-**Data:** 2026-12-25
+**Versão:** 1.1
+**Data:** 2026-12-26
 **Itens do plano:** 31.10 (biblioteca), 31.11 (agendadas), 31.12 (arquivadas), 31.13 (projeto novo)
 **Referência:** [`docs/empresa.md`](../docs/empresa.md)
 **Público:** quem usa o zylos sem programar, e o próprio agente zylos executando o procedimento
@@ -27,6 +27,8 @@ que vai rodar sozinho e tirar da vista as conversas que já acabaram.
 
 **Resultado esperado:** o formulário fecha e o projeto aparece aberto, pronto para conversar.
 **Se falhar:** a mensagem em vermelho diz o que corrigir. Nada é criado enquanto houver erro.
+Se o aviso for que falta escolher o modelo, clique em **Escolher o modelo**: sem ele o projeto é
+criado, mas ninguém trabalha.
 
 ### Passo 2: Achar um arquivo (31.10)
 1. Com o projeto aberto, clique em **Biblioteca**.
@@ -34,8 +36,9 @@ que vai rodar sozinho e tirar da vista as conversas que já acabaram.
 3. Clique no nome para baixar, ou em **De onde veio** para abrir a conversa que o entregou.
 
 **Resultado esperado:** o arquivo mais novo aparece primeiro.
-**Se falhar:** um arquivo sem origem foi posto na pasta sem passar por uma conversa. Um arquivo
-que não aparece pode ter espaço ou acento no nome: a biblioteca só aceita nomes simples.
+**Se falhar:** um arquivo sem origem foi posto na pasta sem passar por uma conversa. Espaço e
+acento no nome são aceitos. Se um arquivo ficar de fora por causa do nome, a tela diz quantos:
+renomeie sem sinais como `: * ?` e sem ponto ou espaço no fim.
 
 ### Passo 3: Ver o que está agendado (31.11)
 1. Clique em **Agendadas**. A lista vai do que acontece primeiro ao último.
@@ -50,7 +53,8 @@ foram criados. Os gatilhos só aparecem para quem administra a instalação.
 1. Abra a conversa e clique em **Arquivar**. O botão só aparece quando ela já parou.
 2. Para rever as arquivadas, marque **Arquivadas** acima da lista de conversas.
 
-**Resultado esperado:** a conversa sai da lista, sem perder mensagens nem arquivos.
+**Resultado esperado:** a conversa sai da lista, sem perder mensagens nem arquivos. O coordenador
+também deixa de vê-la, a não ser que você peça as arquivadas.
 
 ## Validação Pós-Execução
 - [ ] O projeto novo aparece na lista de Projetos.

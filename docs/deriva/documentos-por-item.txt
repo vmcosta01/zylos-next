@@ -221,10 +221,10 @@
 31.7 runbooks/rb-zylos-projetos.md, runbooks/zylos-cockpit.md, playbooks/pop-projeto-acompanhar.md
 31.8 runbooks/rb-zylos-projetos.md, runbooks/rb-zylos-desktop-app.md
 31.9 runbooks/rb-zylos-projetos.md, runbooks/rb-zylos-cacador-noturno.md
-31.10 pendente # documento pronto em playbooks/pop-projeto-tela.md; citar aqui quando o item entrar no TRACKRECORD
-31.11 pendente # documento pronto em playbooks/pop-projeto-tela.md; citar aqui quando o item entrar no TRACKRECORD
-31.12 pendente # documento pronto em playbooks/pop-projeto-tela.md; citar aqui quando o item entrar no TRACKRECORD
-31.13 pendente # documento pronto em playbooks/pop-projeto-tela.md; citar aqui quando o item entrar no TRACKRECORD
+31.10 playbooks/pop-projeto-tela.md
+31.11 playbooks/pop-projeto-tela.md
+31.12 playbooks/pop-projeto-tela.md
+31.13 playbooks/pop-projeto-tela.md
 34.1 runbooks/rb-zylos-risco-e-vazamento.md
 34.2 runbooks/rb-zylos-avaliacao-juizes.md
 34.3 runbooks/rb-zylos-agentes-externos.md, runbooks/rb-zylos-projetos.md

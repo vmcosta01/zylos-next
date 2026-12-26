@@ -94,3 +94,30 @@ async fn pedido_errado_nao_cria_nada() {
     let (_, v) = pedir(&app, Method::GET, "/api/v1/projetos", None).await;
     assert_eq!(v, json!({"projetos": []}));
 }
+
+#[tokio::test]
+async fn sem_modelo_padrao_o_chat_diz_o_que_falta() {
+    // Defeito 223: só "HTTP 422" não diz a quem não programa o que fazer.
+    let (_d, app) = montar();
+    let corpo = json!({"titulo": "Site", "objetivo": "Vender"});
+    let (s, v) = pedir(&app, Method::POST, "/api/v1/projetos", Some(corpo)).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let uri = "/api/v1/projetos/site/chat";
+    let (s, v) = pedir(&app, Method::POST, uri, Some(json!({"texto": "oi"}))).await;
+    assert!(s.is_success(), "{v}");
+    let mut chat = String::new();
+    for _ in 0..200 {
+        chat = pedir(&app, Method::GET, uri, None).await.1.to_string();
+        if chat.contains("O coordenador não começou") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(
+        chat.contains(
+            "O coordenador não começou: falta escolher o modelo de IA que os bots usam. \
+             Abra Preferências, escolha um em Modelo padrão e tente de novo."
+        ),
+        "{chat}"
+    );
+}

@@ -118,6 +118,37 @@ async fn biblioteca_diz_de_que_conversa_veio_o_arquivo() {
     assert!(arquivos[1]["origem"].is_null());
 }
 
+#[tokio::test]
+async fn biblioteca_mostra_e_baixa_nome_com_espaco_e_acento() {
+    let (d, app) = montar();
+    criar(&app).await;
+    let loja = Loja::nova(d.path().join("empresas"));
+    loja.guardar_na_biblioteca("site", "Petição João.txt", b"conteudo")
+        .unwrap();
+    let (s, v) = pedir(&app, Method::GET, "/api/v1/projetos/site/biblioteca", None).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(v["recusados"], json!(0));
+    let arquivos = v["arquivos"].as_array().unwrap();
+    assert_eq!(arquivos.len(), 1);
+    assert_eq!(arquivos[0]["caminho"], "Petição João.txt");
+    let b = Request::builder()
+        .uri("/api/v1/projetos/site/biblioteca/Peti%C3%A7%C3%A3o%20Jo%C3%A3o.txt");
+    let r = app
+        .clone()
+        .oneshot(b.body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    assert_eq!(
+        r.headers()
+            .get(axum::http::header::CONTENT_DISPOSITION)
+            .unwrap()
+            .to_str()
+            .unwrap(),
+        "inline; filename=\"Peti__o Jo_o.txt\"; filename*=UTF-8''Peti%C3%A7%C3%A3o%20Jo%C3%A3o.txt"
+    );
+}
+
 fn cartao(tarefa: u64, sem_volta: bool) -> Value {
     json!({
         "pergunta": "Trocar a biblioteca de login?",

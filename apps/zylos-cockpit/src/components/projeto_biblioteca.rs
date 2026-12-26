@@ -53,6 +53,25 @@ pub fn tamanho_legivel(bytes: u64) -> String {
     texto
 }
 
+/// O que dizer dos arquivos que estão na pasta do projeto e não entram na lista.
+pub fn aviso_de_recusados(n: u64) -> Option<String> {
+    match n {
+        0 => None,
+        1 => Some(
+            crate::t!(
+                "1 arquivo da pasta não aparece por causa do nome. Renomeie sem sinais como : * ? e sem ponto ou espaço no fim.",
+                "1 file in the folder is not shown because of its name. Rename it without signs like : * ? and without a dot or space at the end."
+            )
+            .to_string(),
+        ),
+        n => Some(crate::tf!(
+            "{} arquivos da pasta não aparecem por causa do nome. Renomeie sem sinais como : * ? e sem ponto ou espaço no fim.",
+            "{} files in the folder are not shown because of their names. Rename them without signs like : * ? and without a dot or space at the end.",
+            n
+        )),
+    }
+}
+
 /// O que abrir em `projeto` para chegar à mensagem que trouxe o arquivo.
 pub fn destino_da_origem(projeto: &str, origem: &Value) -> String {
     let numero = |campo: &str| {
@@ -78,6 +97,7 @@ pub fn BibliotecaDoProjeto(projeto: String) -> impl IntoView {
     let projeto = StoredValue::new(projeto);
     let base = move || format!("/api/v1/projetos/{}", url_encode(&projeto.get_value()));
     let arquivos = RwSignal::new(None::<Vec<Value>>);
+    let recusados = RwSignal::new(0_u64);
     let paginas = RwSignal::new(Vec::<Value>::new());
     let deslocamento = RwSignal::new(0_i64);
     let filtro = RwSignal::new(String::new());
@@ -91,6 +111,7 @@ pub fn BibliotecaDoProjeto(projeto: String) -> impl IntoView {
             match get_json::<Value>(&format!("{base}/biblioteca")).await {
                 Ok(v) => {
                     deslocamento.set(v["deslocamento_min"].as_i64().unwrap_or(0));
+                    recusados.set(v["recusados"].as_u64().unwrap_or(0));
                     arquivos.set(Some(v["arquivos"].as_array().cloned().unwrap_or_default()));
                 }
                 Err(e) => falha.set(Some(user_message(&e))),
@@ -211,6 +232,7 @@ pub fn BibliotecaDoProjeto(projeto: String) -> impl IntoView {
             </div>
             {move || falha.get().map(|f| view! { <p class="error-banner" role="status">{f}</p> })}
             {tabela}
+            {move || aviso_de_recusados(recusados.get()).map(|a| view! { <p class="muted" role="status">{a}</p> })}
             {lista_de_paginas}
         </section>
     }
@@ -220,6 +242,19 @@ pub fn BibliotecaDoProjeto(projeto: String) -> impl IntoView {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn aviso_de_recusados_singular_e_plural() {
+        assert_eq!(aviso_de_recusados(0), None);
+        assert_eq!(
+            aviso_de_recusados(1),
+            Some("1 arquivo da pasta não aparece por causa do nome. Renomeie sem sinais como : * ? e sem ponto ou espaço no fim.".to_string())
+        );
+        assert_eq!(
+            aviso_de_recusados(3),
+            Some("3 arquivos da pasta não aparecem por causa do nome. Renomeie sem sinais como : * ? e sem ponto ou espaço no fim.".to_string())
+        );
+    }
 
     #[test]
     fn tamanhos() {
