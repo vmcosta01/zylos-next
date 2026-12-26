@@ -71,7 +71,7 @@ guardar() {
     return
   fi
   rm -rf "$exato" 2>/dev/null || true
-  mv "$novo" "$exato" 2>/dev/null || { echo "::warning::não consegui guardar o programa do delegar"; return; }
+  mv -T "$novo" "$exato" 2>/dev/null || { echo "::warning::não consegui guardar o programa do delegar"; return; }
   # Fica também o anterior: um pedido de outro runner pode estar usando.
   guardados | tail -n +3 | while read -r pasta; do rm -rf "$pasta" 2>/dev/null || true; done
   echo "programa do delegar guardado"
@@ -92,7 +92,8 @@ pegar_trava() {
     avisou=sim
     sleep "${ZYLOS_DELEGAR_PAUSA_S:-20}"
   done
-  ( for _ in $(seq 240); do sleep 60; [ -d "$trava" ] && touch "$trava"; done ) >/dev/null 2>&1 &
+  # `$$` é o roteiro: se o job morreu sem limpar, a renovação para junto.
+  ( while sleep 60 && kill -0 $$ && [ -d "$trava" ]; do touch "$trava"; done ) >/dev/null 2>&1 &
   local renova=$!
   trap 'kill '"$renova"' 2>/dev/null || true; rm -rf "$trava" 2>/dev/null || true' EXIT
 }

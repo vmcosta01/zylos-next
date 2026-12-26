@@ -76,6 +76,7 @@ jobs:
     # Cada etapa tem o seu limite: 45 min para o modelo (passo "Delegar") e 3 h para compilar
     # (passo "Programa"), que só acontece quando o PC não tem nenhum programa guardado. Até
     # 25/12/2026 os dois dividiam 45 min, e uma recompilação lenta cortou quatro pedidos no meio.
+    # O do job é a soma dos dois, com folga para os outros passos.
     timeout-minutes: 240
     # Nada de pedidos aqui: o GitHub imprime este bloco no cabeçalho de cada passo.
     env:

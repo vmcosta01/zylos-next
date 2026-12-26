@@ -89,7 +89,7 @@ impl Pc {
     fn preparar(&self, runner: &str, ramo: &str, args: &[&str]) {
         let args = [&["preparar"], args].concat();
         let log = self.rodar(runner, ramo, &args);
-        assert!(!log.contains("perfil do usuário"), "{log}");
+        assert!(!log.contains(self.pasta.path().to_str().unwrap()), "{log}");
     }
 
     fn achar(&self, runner: &str, ramo: &str) -> PathBuf {
