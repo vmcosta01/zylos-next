@@ -290,7 +290,7 @@ impl<'a> Relevancia<'a> {
         v
     }
 
-    /// Os símbolos mais relevantes, tirados dos [`ARQUIVOS_LIDOS`] melhores arquivos: a nota do
+    /// Os símbolos mais relevantes, tirados dos `ARQUIVOS_LIDOS` (15) melhores arquivos: a nota do
     /// arquivo, reforçada pelo que o próprio símbolo diz da pergunta (o nome vale em dobro,
     /// porque também está no texto).
     pub fn simbolos(&self, pergunta: &str, p: &Pesos, limite: usize) -> Vec<SimboloRanqueado> {
