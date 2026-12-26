@@ -1,0 +1,57 @@
+# android_world — ponte de avaliação
+
+Roda as 116 tarefas do [android_world](https://github.com/google-research/android_world)
+(Apache-2.0) com o agente do zylos e grava uma linha JSONL por tarefa.
+
+## Como rodar
+
+```sh
+cargo run -p zylos-ferramentas --example android_world -- --url http://127.0.0.1:5000 --saida resultados.jsonl
+```
+
+Opções: `--limite N` (só os primeiros N nomes), `--indices N` (índices
+`0..N` de cada tarefa; padrão 1, só o 0), `--prazo-segundos N` (padrão 600),
+`--binario` (padrão `zylos`), `--bot` (o bot que cumpre as tarefas), `--aparelho` (texto do aparelho no prompt).
+A URL só pode ser loopback: o servidor fala com o emulador local.
+
+O servidor deles é HTTP: `GET /health`, `POST /reset?go_home=true`,
+`GET /suite/task_list?max_index=-1`, `GET /suite/task_length?task_type=X`,
+`POST /task/initialize?task_type=X&task_idx=N`, `GET /task/goal?task_type&task_idx`,
+`GET /task/score?task_type&task_idx`, `POST /task/tear_down?task_type&task_idx`.
+
+## Formato do JSONL
+
+Uma linha por tarefa, gravada na hora (retomar pula o que já tem linha com
+estado `ok` ou `falhou` e repete a `invalida`):
+
+```json
+{"tarefa":"...","indice":0,"nota":1.0,"segundos":12.3,"custo_usd":0.25,"estado":"ok"}
+```
+
+- `nota`: número ou `null` (sem nota = inválida).
+- `estado`: `"ok"` (nota >= 1), `"falhou"` (nota < 1) ou `"invalida"`
+ (a preparação ou o agente quebrou, e não houve nota). Prazo estourado não é inválida: a nota sai do
+ jeito que o aparelho ficou.
+- `custo_usd`: `null` quando o modelo não tem preço conhecido ou o prazo estourou.
+- `erro`: presente quando algo falhou.
+
+O resumo em Markdown vai para stdout: total, taxa de acerto sobre as
+válidas, inválidas à parte, custo total e a lista das que falharam.
+
+## Formas das respostas
+
+As FORMAS das respostas ainda não foram conferidas com o servidor real.
+A leitura fica isolada em três funções puras e testadas no exemplo:
+`nomes_de`, `objetivo_de` e `nota_de`. Elas aceitam mais de uma forma
+(lista de textos, lista de objetos com `task_type`, objeto com um campo
+de lista; texto ou objeto com `goal`; número ou objeto com `score`) e
+forma desconhecida é erro claro. Se o servidor real divergir, muda só
+essas três funções.
+
+## Emulador
+
+Baixar o emulador deles (vários GB) só com a autorização do dono do PC.
+
+## Licença
+
+O android_world é Apache-2.0. Este exemplo é do zylos-next.

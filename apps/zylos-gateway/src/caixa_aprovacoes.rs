@@ -6,12 +6,14 @@
 //! fecha o pedido na caixa. Regra "sempre permitir" do mesmo bot e ferramenta aprova sozinha.
 
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use dashmap::DashMap;
 use serde_json::json;
 use tokio::sync::mpsc;
 use zylos_agente::Execucao;
 use zylos_approval::{ApprovalDecision, ApprovalStore, CreateApprovalRequest};
+use zylos_contrato::aprovacoes::Risco;
 use zylos_ferramentas::Efeito;
 use zylos_pensar::conversa::ChamadaFerramenta;
 
@@ -53,9 +55,31 @@ pub struct Ponte {
     /// O pedido já aparece na caixa antes de ser ligado à execução; sem isto, decidir pela
     /// execução nessa janela deixava o pedido aberto para sempre.
     em_curso: Mutex<std::collections::HashMap<String, Option<DecisaoCedo>>>,
+    /// pedido na caixa → chave de liberação de sessão que uma aprovação criaria.
+    liberacoes_por_pedido: DashMap<String, ChaveSessao>,
+    /// Liberações "aprovar nesta execução" (F34.15a): chave → quando vence. Só em memória:
+    /// reiniciar apaga.
+    liberacoes_sessao: Mutex<std::collections::HashMap<ChaveSessao, Instant>>,
     cartoes_tx: mpsc::UnboundedSender<CartaoDaCaixa>,
     cartoes_rx: Mutex<Option<mpsc::UnboundedReceiver<CartaoDaCaixa>>>,
 }
+
+/// Chave de uma liberação "aprovar nesta execução" (F34.15a). A sessão é a conversa
+/// da execução, ou o id da execução quando não há conversa. Vale só para o mesmo
+/// tenant, dono, bot, ferramenta e categoria.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct ChaveSessao {
+    tenant: String,
+    sessao: String,
+    dono: String,
+    bot: String,
+    ferramenta: String,
+    categoria: String,
+}
+
+/// Quanto dura uma liberação de sessão e quantas cabem na memória.
+const VALIDADE_LIBERACAO: Duration = Duration::from_secs(8 * 60 * 60);
+const MAX_LIBERACOES: usize = 1000;
 
 /// O nome de ferramenta dos pedidos que são cartões de projeto (F31 31.5).
 pub const FERRAMENTA_CARTAO: &str = "projeto.cartao";
@@ -141,6 +165,8 @@ impl Ponte {
             ao_expirar: DashMap::new(),
             avulsos: DashMap::new(),
             em_curso: Mutex::new(Default::default()),
+            liberacoes_sessao: Mutex::new(Default::default()),
+            liberacoes_por_pedido: DashMap::new(),
             cartoes_tx,
             cartoes_rx: Mutex::new(Some(cartoes_rx)),
         })
@@ -429,6 +455,23 @@ impl Ponte {
                 }
             }
         }
+        // F34.15a: "aprovar nesta execução" vale para a mesma ferramenta na mesma conversa.
+        let chave = Self::chave_sessao(e, chamadas, cat);
+        if let Some(chave) = &chave {
+            // Falhou ao gravar: segue pendente, como se não houvesse liberação.
+            if self.liberacao_valida(chave, Instant::now())
+                && store
+                    .decide(
+                        &id,
+                        ApprovalDecision::AllowOnce,
+                        Some("aprovado antes para esta sessão".into()),
+                    )
+                    .await
+                    .is_ok()
+            {
+                return Ok(Aberto::AprovadoPorRegra(id));
+            }
+        }
         // Liga o pedido à execução sob a mesma trava de `decidido_na_execucao`: ou a
         // decisão acha o pedido ligado, ou deixa o recado em `em_curso` e fechamos aqui.
         let cedo = {
@@ -442,10 +485,14 @@ impl Ponte {
                     // Um pedido antigo da mesma execução (não deveria haver) sai da frente.
                     if let Some((_, velho)) = self.por_execucao.remove(&e.id) {
                         self.pedidos.remove(&velho);
+                        self.liberacoes_por_pedido.remove(&velho);
                     }
                     self.ao_expirar.insert(id.clone(), e.aprovacao.ao_expirar);
                     self.pedidos.insert(id.clone(), e.id.clone());
                     self.por_execucao.insert(e.id.clone(), id.clone());
+                    if let Some(chave) = chave {
+                        self.liberacoes_por_pedido.insert(id.clone(), chave);
+                    }
                     None
                 }
             }
@@ -561,6 +608,18 @@ impl Ponte {
         };
         self.por_execucao.remove(&execucao_id);
         self.ao_expirar.remove(pedido);
+        // F34.15a: AllowSession cria a liberação; recusar apaga a da mesma chave.
+        if let Some((_, chave)) = self.liberacoes_por_pedido.remove(pedido) {
+            match decisao {
+                ApprovalDecision::AllowSession => self.criar_liberacao(chave, Instant::now()),
+                ApprovalDecision::Refuse => {
+                    if let Ok(mut g) = self.liberacoes_sessao.lock() {
+                        g.remove(&chave);
+                    }
+                }
+                _ => {}
+            }
+        }
         let _ = self.tx.send(DecisaoDaCaixa {
             execucao_id,
             aprovar: decisao != ApprovalDecision::Refuse,
@@ -581,6 +640,7 @@ impl Ponte {
         }
         let (_, execucao_id) = self.pedidos.remove(pedido)?;
         self.por_execucao.remove(&execucao_id);
+        self.liberacoes_por_pedido.remove(pedido);
         let politica = self
             .ao_expirar
             .remove(pedido)
@@ -618,6 +678,7 @@ impl Ponte {
             }
         };
         self.pedidos.remove(&pedido);
+        self.liberacoes_por_pedido.remove(&pedido);
         let d = if aprovar {
             ApprovalDecision::AllowOnce
         } else {
@@ -625,6 +686,72 @@ impl Ponte {
         };
         if let Err(err) = self.store.decide(&pedido, d, motivo).await {
             tracing::debug!(erro = %err, pedido, "pedido da caixa já estava fechado");
+        }
+    }
+
+    /// A liberação que "aprovar nesta execução" criaria para este pedido. `None` quando ela
+    /// não pode existir: várias chamadas juntas, pedido tipado (gasto incluído), categoria que
+    /// não aceita regra ou ação sem volta, como apagar, que pergunta toda vez.
+    fn chave_sessao(
+        e: &Execucao,
+        chamadas: &[ChamadaFerramenta],
+        categoria: &str,
+    ) -> Option<ChaveSessao> {
+        let [chamada] = chamadas else {
+            return None;
+        };
+        let sempre_pergunta = !Risco::da_categoria(categoria).permite_regra()
+            || categoria == self::categoria(Efeito::Irreversivel);
+        if e.pedido.is_some() || sempre_pergunta {
+            return None;
+        }
+        Some(ChaveSessao {
+            tenant: e.tenant.clone(),
+            // Conversa vazia não pode juntar execuções diferentes.
+            sessao: e
+                .conversa_id
+                .clone()
+                .filter(|c| !c.is_empty())
+                .unwrap_or_else(|| e.id.clone()),
+            dono: e.dono.clone(),
+            bot: e.bot.clone(),
+            ferramenta: chamada.nome.clone(),
+            categoria: categoria.to_string(),
+        })
+    }
+
+    /// Se a liberação vale agora, devolve `true` e a mantém; senão, apaga e
+    /// devolve `false`.
+    fn liberacao_valida(&self, chave: &ChaveSessao, agora: Instant) -> bool {
+        let Ok(mut g) = self.liberacoes_sessao.lock() else {
+            return false;
+        };
+        if g.get(chave).is_some_and(|&expira| expira > agora) {
+            return true;
+        }
+        g.remove(chave);
+        false
+    }
+
+    /// Guarda a liberação. Ao encher, tira as vencidas e depois a mais antiga.
+    fn criar_liberacao(&self, chave: ChaveSessao, agora: Instant) {
+        let Ok(mut g) = self.liberacoes_sessao.lock() else {
+            return;
+        };
+        g.insert(chave, agora + VALIDADE_LIBERACAO);
+        if g.len() <= MAX_LIBERACOES {
+            return;
+        }
+        g.retain(|_, expira| *expira > agora);
+        while g.len() > MAX_LIBERACOES {
+            let mais_antiga = g
+                .iter()
+                .min_by_key(|(_, expira)| **expira)
+                .map(|(k, _)| k.clone());
+            let Some(mais_antiga) = mais_antiga else {
+                break;
+            };
+            g.remove(&mais_antiga);
         }
     }
 }
@@ -906,6 +1033,124 @@ mod tests {
         p.expirou(&id);
         let d = rx.recv().await.unwrap();
         assert!(!d.aprovar && !d.parar);
+    }
+
+    /// Abre um pedido na conversa `conv-1`, com os ajustes de `mudar`.
+    async fn abrir_na_conversa(
+        p: &Ponte,
+        mudar: impl FnOnce(&mut Execucao),
+        nomes: &[&str],
+    ) -> Aberto {
+        let mut e = execucao();
+        e.conversa_id = Some("conv-1".into());
+        mudar(&mut e);
+        let chamadas: Vec<_> = nomes.iter().map(|n| chamada(n)).collect();
+        p.abrir(&e, &chamadas, |n| {
+            Some(if n == "recurso.apagar" {
+                Efeito::Irreversivel
+            } else {
+                Efeito::EscritaExterna
+            })
+        })
+        .await
+        .unwrap()
+    }
+
+    fn pendente(a: Aberto) -> String {
+        match a {
+            Aberto::Pendente(id) => id,
+            outro => panic!("devia ficar pendente: {outro:?}"),
+        }
+    }
+
+    /// Uma caixa em que `email.enviar` já foi aprovado para a conversa `conv-1`.
+    async fn com_liberacao() -> Arc<Ponte> {
+        let p = Ponte::nova(store().await);
+        let id = pendente(abrir_na_conversa(&p, |_| {}, &["email.enviar"]).await);
+        p.decidido_na_caixa(&id, ApprovalDecision::AllowSession, None);
+        p
+    }
+
+    #[tokio::test]
+    async fn aprovar_na_sessao_vale_so_para_a_mesma_chave() {
+        let p = com_liberacao().await;
+        let r = abrir_na_conversa(&p, |e| e.id = "ex-2".into(), &["email.enviar"]).await;
+        assert!(matches!(r, Aberto::AprovadoPorRegra(_)), "{r:?}");
+
+        type Muda = fn(&mut Execucao);
+        let outros: [Muda; 4] = [
+            |e| e.conversa_id = Some("conv-2".into()),
+            |e| e.bot = "outro".into(),
+            |e| e.dono = "outra-pessoa".into(),
+            |e| e.tenant = "outro-tenant".into(),
+        ];
+        for muda in outros {
+            pendente(abrir_na_conversa(&p, muda, &["email.enviar"]).await);
+        }
+        pendente(abrir_na_conversa(&p, |_| {}, &["email.apagar"]).await);
+        pendente(abrir_na_conversa(&p, |_| {}, &["email.enviar", "email.enviar"]).await);
+    }
+
+    #[tokio::test]
+    async fn o_que_nao_cria_liberacao() {
+        let p = Ponte::nova(store().await);
+        let gasto: fn(&mut Execucao) = |e| {
+            e.pedido = Some(zylos_agente::pedidos::PedidoHumano::novo(
+                zylos_agente::pedidos::TipoPedido::Gasto,
+                "gasto",
+                "d",
+            ))
+        };
+        let nada: fn(&mut Execucao) = |_| {};
+        for (muda, nomes, decisao) in [
+            (gasto, vec!["email.enviar"], ApprovalDecision::AllowSession),
+            (
+                nada,
+                vec!["email.enviar"; 2],
+                ApprovalDecision::AllowSession,
+            ),
+            (nada, vec!["recurso.apagar"], ApprovalDecision::AllowSession),
+            (nada, vec!["email.enviar"], ApprovalDecision::AllowOnce),
+        ] {
+            let id = pendente(abrir_na_conversa(&p, muda, &nomes).await);
+            p.decidido_na_caixa(&id, decisao, None);
+            let id = pendente(abrir_na_conversa(&p, |_| {}, &nomes[..1]).await);
+            p.decidido_na_caixa(&id, ApprovalDecision::AllowOnce, None);
+        }
+    }
+
+    #[tokio::test]
+    async fn recusar_apaga_a_liberacao() {
+        let p = Ponte::nova(store().await);
+        let um = pendente(abrir_na_conversa(&p, |_| {}, &["email.enviar"]).await);
+        let dois =
+            pendente(abrir_na_conversa(&p, |e| e.id = "ex-2".into(), &["email.enviar"]).await);
+        p.decidido_na_caixa(&um, ApprovalDecision::AllowSession, None);
+        p.decidido_na_caixa(&dois, ApprovalDecision::Refuse, None);
+        pendente(abrir_na_conversa(&p, |_| {}, &["email.enviar"]).await);
+    }
+
+    #[tokio::test]
+    async fn liberacao_vence_e_a_lista_tem_limite() {
+        let p = Ponte::nova(store().await);
+        let chave = |n: usize| ChaveSessao {
+            tenant: "t".into(),
+            sessao: format!("conv-{n}"),
+            dono: "d".into(),
+            bot: "calc".into(),
+            ferramenta: "email.enviar".into(),
+            categoria: "send_message".into(),
+        };
+        let agora = Instant::now();
+        p.criar_liberacao(chave(0), agora);
+        assert!(p.liberacao_valida(&chave(0), agora));
+        assert!(!p.liberacao_valida(&chave(0), agora + VALIDADE_LIBERACAO));
+
+        for n in 0..=MAX_LIBERACOES {
+            p.criar_liberacao(chave(n), agora + Duration::from_millis(n as u64));
+        }
+        assert!(!p.liberacao_valida(&chave(0), agora), "a mais antiga saiu");
+        assert!(p.liberacao_valida(&chave(MAX_LIBERACOES), agora));
     }
 
     #[tokio::test]

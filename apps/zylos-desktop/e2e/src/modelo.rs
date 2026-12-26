@@ -448,6 +448,12 @@ mod tests {
             nome(responder(&passo("computador__focar_janela", "Foquei"))),
             "computador__digitar"
         );
+        let mut com_imagem = passo("computador__focar_janela", "Foquei");
+        com_imagem["messages"].as_array_mut().unwrap().push(json!({"role": "user", "content": [
+            {"type": "text", "text": "[imagens dos resultados das ferramentas acima, na ordem em que aparecem]"},
+            {"type": "image_url", "image_url": {"url": "data:image/png;base64,aa"}}
+        ]}));
+        assert_eq!(nome(responder(&com_imagem)), "computador__digitar");
         assert_eq!(
             nome(responder(&passo("computador__digitar", "Digitei"))),
             "computador__capturar_tela"

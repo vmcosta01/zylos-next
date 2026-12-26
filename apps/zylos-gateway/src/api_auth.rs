@@ -599,6 +599,8 @@ mod tests {
                 dono: dono.into(),
                 papeis: papeis.to_vec(),
             },
+            travado: false,
+            controle_permitido: false,
         }
     }
 

@@ -570,4 +570,57 @@ mod testes {
         assert!(depois.contains("// meu comentário") && depois.contains("\"meu\""));
         assert!(entradas_zylos(Cliente::Cursor, &depois).unwrap().is_empty());
     }
+
+    // F39.55: a desinstalação tira só a entrada do zylos, em todo cliente.
+    // Cada caso: arquivo com comentário (onde o formato aceita), outro servidor
+    // MCP e uma preferência da pessoa; inscreve o zylos, desinstala e confere
+    // que só a entrada do zylos sumiu.
+    #[test]
+    fn desinstalar_tira_so_o_zylos_em_todos_os_clientes() {
+        // (cliente, chave onde ficam os servidores)
+        let casos = [
+            (Cliente::ClaudeCode, "mcpServers"),
+            (Cliente::ClaudeDesktop, "mcpServers"),
+            (Cliente::Cursor, "mcpServers"),
+            (Cliente::Vscode, "servers"),
+            (Cliente::Zed, "context_servers"),
+        ];
+        for (cliente, raiz) in casos {
+            let tmp = TempDir::new().unwrap();
+            let cfg = tmp.path().join("config.json");
+            let original = format!(
+                "{{\n  // minha preferência\n  \"tema\": \"meu-valor\",\n  \"{raiz}\": {{\n    \"meu-servidor\": {{\"command\": \"meu-bin\"}}\n  }}\n}}\n"
+            );
+            fs::write(&cfg, &original).unwrap();
+
+            crate::mcp_inscrever::inscrever(cliente, None, false, Some(cfg.clone())).unwrap();
+            let inscrito = fs::read_to_string(&cfg).unwrap();
+            assert!(inscrito.contains("\"zylos\""), "{cliente:?}: {inscrito}");
+
+            crate::mcp_inscrever::inscrever(cliente, None, true, Some(cfg.clone())).unwrap();
+            let depois = fs::read_to_string(&cfg).unwrap();
+            assert!(!depois.contains("\"zylos\""), "{cliente:?}: {depois}");
+            assert!(depois.contains("\"meu-servidor\""), "{cliente:?}: {depois}");
+            assert!(depois.contains("\"meu-valor\""), "{cliente:?}: {depois}");
+            assert!(
+                depois.contains("// minha preferência"),
+                "{cliente:?}: {depois}"
+            );
+            assert!(
+                entradas_zylos(cliente, &depois).unwrap().is_empty(),
+                "{cliente:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn desinstalar_sem_zylos_deixa_o_arquivo_byte_a_byte() {
+        // F39.55: arquivo que nunca teve o zylos não muda nem um byte.
+        let tmp = TempDir::new().unwrap();
+        let cfg = tmp.path().join("mcp.json");
+        let original = "{\n // meu comentário\n \"mcpServers\": {\n \"meu\": {\"command\": \"y\"}\n },\n \"tema\": \"meu-valor\"\n}\n";
+        fs::write(&cfg, original).unwrap();
+        crate::mcp_inscrever::inscrever(Cliente::Cursor, None, true, Some(cfg.clone())).unwrap();
+        assert_eq!(fs::read(&cfg).unwrap(), original.as_bytes());
+    }
 }

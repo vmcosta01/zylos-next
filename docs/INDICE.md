@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-1193 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+1206 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -10,12 +10,12 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 
 | Família | Documentos | Tipos |
 |---|---|---|
-| Operacionais | 209 | runbook 91, runbook YAML 7, playbook 25, playbook SOAR (fluxo) 4, POP 55, POT 13, SOAR 14 |
+| Operacionais | 210 | runbook 91, runbook YAML 7, playbook 25, playbook SOAR (fluxo) 4, POP 56, POT 13, SOAR 14 |
 | Memória do projeto | 71 | tarefas 1, decisões (ADR) 5, memória 2, changelog 1, handoff 62 |
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
-| Plano e prova | 79 | plano 8, trackrecord 8, testes 1, avaliação 10, benchmark 8, auditoria 44 |
+| Plano e prova | 82 | plano 8, trackrecord 8, testes 1, avaliação 11, benchmark 8, auditoria 46 |
 | Manifesto | 37 | manifesto 1, regras do agente 2, skill 34 |
-| Referência (fora das famílias) | 807 | guias, README de pacote, pesquisa, histórico |
+| Referência (fora das famílias) | 816 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -27,18 +27,18 @@ Obrigatórios da camada 5: todos presentes.
 - [Segurança e contratos](#segurança-e-contratos) (6)
 - [Testes, avaliação e benchmarks](#testes-avaliação-e-benchmarks) (14)
 - [Planos, tarefas, memória e trackrecord](#planos-tarefas-memória-e-trackrecord) (18)
-- [Handoffs e auditorias](#handoffs-e-auditorias) (124)
+- [Handoffs e auditorias](#handoffs-e-auditorias) (127)
 - [Operação: runbooks](#operação-runbooks) (96)
 - [Operação: playbooks e SOPs](#operação-playbooks-e-sops) (26)
-- [Operação: POPs e POTs](#operação-pops-e-pots) (63)
+- [Operação: POPs e POTs](#operação-pops-e-pots) (64)
 - [Operação: SOAR](#operação-soar) (13)
-- [Guias por tema](#guias-por-tema) (40)
+- [Guias por tema](#guias-por-tema) (41)
 - [Skills documentais](#skills-documentais) (34)
 - [Crates, apps e exemplos](#crates-apps-e-exemplos) (164)
-- [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (404)
+- [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (409)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
 - [Histórico (arquivado)](#histórico-arquivado) (108)
-- [Outros documentos](#outros-documentos) (26)
+- [Outros documentos](#outros-documentos) (29)
 
 ## Manifesto e regras do agente
 
@@ -129,7 +129,7 @@ O plano em vigor (fases F1 a F32), o board de tarefas e o histórico de entregas
 - [Plano Detalhado de Correção de Gaps — Zylos-Next v6](PLANO_CORRECAO_GAPS_FINAL.md) · `docs/PLANO_CORRECAO_GAPS_FINAL.md`
 - [Zylos-Next Retrospective (50 Weeks)](RETROSPECTIVE.md) · `docs/RETROSPECTIVE.md`
 - [Zylos-Next Roadmap v2.0 (Next 12 Months)](ROADMAP-v2.md) · `docs/ROADMAP-v2.md`
-- [TRACKRECORD — Plano zylos 100% (F13 a F83)](TRACKRECORD.md) · `docs/TRACKRECORD.md`
+- [TRACKRECORD — Plano zylos 100% (F13 a F89)](TRACKRECORD.md) · `docs/TRACKRECORD.md`
 - [Track Record — Fase 10 (Evolução do Cockpit v2)](TRACKRECORD_FASE10.md) · `docs/TRACKRECORD_FASE10.md`
 - [TRACKRECORD_FASE11.md](TRACKRECORD_FASE11.md) · `docs/TRACKRECORD_FASE11.md`
 - [Track Record — Fase 9 (Cockpit v2)](TRACKRECORD_FASE9.md) · `docs/TRACKRECORD_FASE9.md`
@@ -219,6 +219,8 @@ Handoff de cada fase e as auditorias (juiz diferente do gerador).
 - [Auditoria F23 "Cockpit sem casca", segunda auditoria independente (v2)](../evals/audits/f23-audit-v2.md) · `evals/audits/f23-audit-v2.md`
 - [Auditoria F23 "Cockpit sem casca" (juiz independente)](../evals/audits/f23-audit.md) · `evals/audits/f23-audit.md`
 - [Auditoria isolada da F28 "Provedores e integrações"](../evals/audits/f28-audit.md) · `evals/audits/f28-audit.md`
+- [Segunda conferência da F29 etapas E a G](../evals/audits/f29-audit-v2.md) · `evals/audits/f29-audit-v2.md`
+- [Auditoria da F29 etapas E a G (app do celular)](../evals/audits/f29-audit.md) · `evals/audits/f29-audit.md`
 - [Auditoria isolada da F36 "Laço de melhoria"](../evals/audits/f36-audit.md) · `evals/audits/f36-audit.md`
 - [Auditoria Adversarial v2 — Fases 0 e 1 (Zylos-Next)](../evals/audits/fase0-fase1-audit-v2.md) · `evals/audits/fase0-fase1-audit-v2.md`
 - [Auditoria Adversarial v3 — Zylos-Next Fases 0 e 1 (GLM-5.3-Flash)](../evals/audits/fase0-fase1-audit-v3-glm.md) · `evals/audits/fase0-fase1-audit-v3-glm.md`
@@ -247,6 +249,7 @@ Handoff de cada fase e as auditorias (juiz diferente do gerador).
 - [Competitive Analysis: Zylos-Next vs. State-of-the-Art Agent Ecosystems](../evals/competitive-analysis-copilotkit-openmaus.md) · `evals/competitive-analysis-copilotkit-openmaus.md`
 - [Zylos-Next Competitive Analysis & Gap Report](../evals/competitive-analysis-report.md) · `evals/competitive-analysis-report.md`
 - [Exemplos do langflow](../evals/langflow/README.md) · `evals/langflow/README.md`
+- [android_world — ponte de avaliação](../evals/mobile/android_world/README.md) · `evals/mobile/android_world/README.md`
 - [Comparação com o Artemis (29.D4)](../evals/mobile/artemis-resultado.md) · `evals/mobile/artemis-resultado.md`
 - [Tarefas no emulador (29.D4)](../evals/mobile/tarefas-resultado.md) · `evals/mobile/tarefas-resultado.md`
 - [Auditoria Externa Comparativa — Zylos-Next v6.0 vs Ecossistema Open Source](../reports/EXTERNAL_AUDIT_2026-11-11.md) · `reports/EXTERNAL_AUDIT_2026-11-11.md`
@@ -400,6 +403,7 @@ Respostas estratégicas a incidentes e procedimentos operacionais padrão.
 
 POP (Procedimento Operacional Padrão) por componente e POT (Procedimento Operacional Técnico) de tuning e benchmark.
 
+- [POP — Ajustes automáticos do zylos (Procedimento Operacional Padrão)](../playbooks/pop-ajustes-automaticos.md) · `playbooks/pop-ajustes-automaticos.md`
 - [POP-ANALYTICS-002: Exportar Analytics (CSV e PDF)](../playbooks/pop-analytics-export.md) · `playbooks/pop-analytics-export.md`
 - [POP — Construir Filtros de Analytics (Procedimento Operacional Padrão)](../playbooks/pop-analytics-filter-builder.md) · `playbooks/pop-analytics-filter-builder.md`
 - [POP — Política de Retenção de Analytics (Procedimento Operacional Padrão)](../playbooks/pop-analytics-retention-policy.md) · `playbooks/pop-analytics-retention-policy.md`
@@ -492,6 +496,7 @@ Documentação de referência de cada área do produto.
 - [Agentes de código e ACP no zylos](acp.md) · `docs/acp.md`
 - [O agente do zylos](agente.md) · `docs/agente.md`
 - [Canais: o bot responde fora do cockpit](canais.md) · `docs/canais.md`
+- [App do celular (Android)](celular.md) · `docs/celular.md`
 - [Inventário das abas do cockpit](cockpit-abas.md) · `docs/cockpit-abas.md`
 - [Code mode: o bot escreve um programa em vez de chamar ferramenta por ferramenta](codigo-modo.md) · `docs/codigo-modo.md`
 - [Coordenação de agentes e sessões longas (F34.3 e F34.19)](coordenacao-e-sessao-longa.md) · `docs/coordenacao-e-sessao-longa.md`
@@ -983,6 +988,7 @@ Engenharia reversa e comparação com os concorrentes.
 - [Relatório: elephant-goldfish-model (EGM) × zylos-next (2026-12-10)](reverse-engineering/elephant-goldfish-model-2026-12-10.md) · `docs/reverse-engineering/elephant-goldfish-model-2026-12-10.md`
 - [elephant-goldfish-model (EGM): relatório factual de engenharia reversa (lente de repositório)](reverse-engineering/elephant-goldfish-model-report.md) · `docs/reverse-engineering/elephant-goldfish-model-report.md`
 - [Encaixe 25.1n: hallmark, smithtune, raven, rerun e os demais](reverse-engineering/encaixe-25-1n-2026-12-02.md) · `docs/reverse-engineering/encaixe-25-1n-2026-12-02.md`
+- [Extensão do zylos no navegador (2026-12-25)](reverse-engineering/extensao-navegador-2026-12-25.md) · `docs/reverse-engineering/extensao-navegador-2026-12-25.md`
 - [Produtos fechados: notas da pesquisa web (2026-12-01)](reverse-engineering/fechados-web-2026-12-01.md) · `docs/reverse-engineering/fechados-web-2026-12-01.md`
 - [Concorrentes fechados — notas da web (rodada de 2026-12-02)](reverse-engineering/fechados-web-2026-12-02.md) · `docs/reverse-engineering/fechados-web-2026-12-02.md`
 - [Fichas dos concorrentes — rodada do espectro de 2026-12-01](reverse-engineering/fichas-concorrentes-2026-12-01.md) · `docs/reverse-engineering/fichas-concorrentes-2026-12-01.md`
@@ -1009,6 +1015,7 @@ Engenharia reversa e comparação com os concorrentes.
 - [Engenharia Reversa: LangGraph](reverse-engineering/langgraph-report.md) · `docs/reverse-engineering/langgraph-report.md`
 - [Lições Extraídas de Engenharia Reversa — Consolidação Completa (31 Relatórios)](reverse-engineering/licoes-consolidadas-31-relatorios.md) · `docs/reverse-engineering/licoes-consolidadas-31-relatorios.md`
 - [Engenharia Reversa: LangSmith Agent Lifecycle Workshop](reverse-engineering/lifecycle-workshop-report.md) · `docs/reverse-engineering/lifecycle-workshop-report.md`
+- [10 links de 25/12/2026: o que serve para o zylos (virou a F85)](reverse-engineering/links-10-2026-12-25.md) · `docs/reverse-engineering/links-10-2026-12-25.md`
 - [Análise dos 46 links (22/12/2026, virou a F78)](reverse-engineering/links-46-2026-12-22.md) · `docs/reverse-engineering/links-46-2026-12-22.md`
 - [7 links novos para o zylos (10/12/2026)](reverse-engineering/links-skills-2026-12-10.md) · `docs/reverse-engineering/links-skills-2026-12-10.md`
 - [LiteRT (Google): o que serve para o zylos (23/12/2026, virou a F81)](reverse-engineering/litert-2026-12-23.md) · `docs/reverse-engineering/litert-2026-12-23.md`
@@ -1053,6 +1060,7 @@ Engenharia reversa e comparação com os concorrentes.
 - [Papers e artigos de 2026-12-04: o que o zylos deve implementar](reverse-engineering/papers-2026-12-04.md) · `docs/reverse-engineering/papers-2026-12-04.md`
 - [picoclaw: relatório factual de engenharia reversa (lente de repositório)](reverse-engineering/picoclaw-report.md) · `docs/reverse-engineering/picoclaw-report.md`
 - [ponytail: relatório factual de engenharia reversa](reverse-engineering/ponytail-report.md) · `docs/reverse-engineering/ponytail-report.md`
+- [Protocolo de petições no PJe do TJES: o que as regras permitem (25/12/2026, virou a F86)](reverse-engineering/protocolo-pje-2026-12-25.md) · `docs/reverse-engineering/protocolo-pje-2026-12-25.md`
 - [Como fazer o nosso próprio Qwen4-35B-A3B em 4 bits (e o motor para ele) — 19/12/2026](reverse-engineering/qwen4-proprio-2026-12-19.md) · `docs/reverse-engineering/qwen4-proprio-2026-12-19.md`
 - [Relatório de engenharia reversa por leitura: HKUDS/RAG-Anything](reverse-engineering/rag-anything-report.md) · `docs/reverse-engineering/rag-anything-report.md`
 - [codex.md](reverse-engineering/rascunhos-ghost/codex.md) · `docs/reverse-engineering/rascunhos-ghost/codex.md`
@@ -1129,10 +1137,12 @@ Engenharia reversa e comparação com os concorrentes.
 - [Relatório de engenharia reversa por leitura: gelenmedya/rustyfiles](reverse-engineering/rustyfiles-report.md) · `docs/reverse-engineering/rustyfiles-report.md`
 - [Relatório de engenharia reversa por leitura: deeplethe/sandstorm](reverse-engineering/sandstorm-report.md) · `docs/reverse-engineering/sandstorm-report.md`
 - [Relatório de engenharia reversa por leitura: tomascupr/sandstorm](reverse-engineering/sandstorm-tomascupr-report.md) · `docs/reverse-engineering/sandstorm-tomascupr-report.md`
+- [Segundo cérebro: o que o zylos já guarda e o que falta (25/12/2026, virou a F89)](reverse-engineering/segundo-cerebro-2026-12-25.md) · `docs/reverse-engineering/segundo-cerebro-2026-12-25.md`
 - [Skill-Juridico-BR: o que serve para o zylos (23/12/2026, virou a F83)](reverse-engineering/skill-juridico-br-2026-12-23.md) · `docs/reverse-engineering/skill-juridico-br-2026-12-23.md`
 - [Relatório de engenharia reversa por leitura: yusufkaraaslan/Skill_Seekers](reverse-engineering/skill-seekers-report.md) · `docs/reverse-engineering/skill-seekers-report.md`
 - [Relatório de engenharia reversa por leitura: slimtoolkit/slim](reverse-engineering/slim-report.md) · `docs/reverse-engineering/slim-report.md`
 - [Engenharia Reversa: langchain-ai/smithtune](reverse-engineering/smithtune-report.md) · `docs/reverse-engineering/smithtune-report.md`
+- [Soup: o que serve para o nosso Qwen4 (24/12/2026, virou a F84)](reverse-engineering/soup-2026-12-24.md) · `docs/reverse-engineering/soup-2026-12-24.md`
 - [Análise do github/spec-kit para o zylos (2026-12-14)](reverse-engineering/spec-kit-2026-12-14.md) · `docs/reverse-engineering/spec-kit-2026-12-14.md`
 - [Relatório de engenharia reversa por leitura: strands-agents/harness-sdk](reverse-engineering/strands-harness-sdk-report.md) · `docs/reverse-engineering/strands-harness-sdk-report.md`
 - [Relatório de engenharia reversa por leitura: agent-substrate/substrate](reverse-engineering/substrate-report.md) · `docs/reverse-engineering/substrate-report.md`
@@ -1296,6 +1306,7 @@ Documentos de fases antigas, mantidos para consulta.
 
 Arquivos que ainda não têm seção própria.
 
+- [Conhecimento do zylos](../.dados-dev/conhecimento/LEIA-ME.md) · `.dados-dev/conhecimento/LEIA-ME.md`
 - [O que o CÓRTEX tem que o zylos-next deveria ter](../analises/cortex-2026-12-01.md) · `analises/cortex-2026-12-01.md`
 - [Como o CÓRTEX auditava e orquestrava, e o que levar para o zylos](../analises/cortex-auditoria-orquestracao-2026-12-02.md) · `analises/cortex-auditoria-orquestracao-2026-12-02.md`
 - [APP_FLOW — F29 Celular](f29-celular/APP_FLOW.md) · `docs/f29-celular/APP_FLOW.md`
@@ -1310,6 +1321,7 @@ Arquivos que ainda não têm seção própria.
 - [Segurança — F29 Celular (camada zero)](f29-celular/SEGURANCA.md) · `docs/f29-celular/SEGURANCA.md`
 - [F29 etapa D: lista de tarefas pequenas](f29-celular/TAREFAS-D.md) · `docs/f29-celular/TAREFAS-D.md`
 - [F29 29.D4: lista de tarefas pequenas](f29-celular/TAREFAS-D4.md) · `docs/f29-celular/TAREFAS-D4.md`
+- [F29 etapas E, F e G, F53 (resto) e 35.12: tarefas pequenas e contratos](f29-celular/TAREFAS-EFG.md) · `docs/f29-celular/TAREFAS-EFG.md`
 - [TESTES — F29 Celular](f29-celular/TESTES.md) · `docs/f29-celular/TESTES.md`
 - [Como conferir o livro de evidências sem o zylos (F39.32)](formatos/evidencias-verificacao.md) · `docs/formatos/evidencias-verificacao.md`
 - [Manual de comportamentos do zylos](manual-zylos/README.md) · `docs/manual-zylos/README.md`
@@ -1321,4 +1333,5 @@ Arquivos que ainda não têm seção própria.
 - [PLANO FINAL — O nosso Qwen4-35B-A3B em 4 bits](motor-local/plano-qwen4-conselho-2026-12-23.md) · `docs/motor-local/plano-qwen4-conselho-2026-12-23.md`
 - [Pós-incidentes](pos-incidentes/README.md) · `docs/pos-incidentes/README.md`
 - [Rodada do red-team — 2026-12-13 (F58.15)](redteam/rodada-2026-12-13.md) · `docs/redteam/rodada-2026-12-13.md`
+- [576.md](trackrecord.d/576.md) · `docs/trackrecord.d/576.md`
 - [Registros de trilha por PR](trackrecord.d/README.md) · `docs/trackrecord.d/README.md`

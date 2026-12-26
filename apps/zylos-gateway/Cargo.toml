@@ -72,6 +72,7 @@ zylos-audit-log = { path = "../../crates/zylos-audit-log" }
 zylos-egress = { workspace = true }
 zylos-decisor = { workspace = true }
 zylos-ferramentas = { workspace = true, features = ["codigo", "memoria", "navegador"] }
+zylos-celular-canal = { path = "../../crates/zylos-celular-canal" }
 async-trait = "0.1"
 reqwest = { version = "0.12", features = ["json", "multipart"] }
 tokio = { workspace = true }

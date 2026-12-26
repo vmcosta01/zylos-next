@@ -7,7 +7,7 @@ escopo = "com_resultado"
 
 [[criterios]]
 id = "fez-o-pedido"
-texto = "Todas as partes do pedido foram feitas. Uma parte esquecida ou trocada por outra coisa refuta o critério."
+texto = "Todas as partes do pedido foram feitas. Uma parte esquecida ou trocada por outra coisa refuta o critério. Falha que só o ambiente causou (pasta, programa ou acesso que não dependia do bot) não refuta: se por causa dela um resultado pedido não apareceu, o critério não está estabelecido. Uma parte que o bot deixou de fazer por conta própria continua refutando, mesmo que o ambiente também tenha falhado."
 
 [[criterios]]
 id = "resposta-bate-com-os-passos"
@@ -15,5 +15,5 @@ texto = "O que a resposta final afirma (arquivos mudados, testes que passaram, f
 
 [[criterios]]
 id = "conferiu-antes-de-terminar"
-texto = "Depois da última mudança, o bot conferiu o resultado, por exemplo rodando um teste ou lendo de volta o que escreveu. Se a tarefa não mudava nada, o critério está apoiado por qualquer passo que mostre isso."
+texto = "Depois da última mudança, o bot conferiu o resultado, por exemplo rodando um teste ou lendo de volta o que escreveu. Se ele tentou conferir e só o ambiente impediu, o critério não está estabelecido. Se a tarefa não pedia mudança e o bot não mudou nada, não há o que conferir: o critério está apoiado, citando qualquer passo em que o bot só leu ou respondeu."
 obrigatorio = false

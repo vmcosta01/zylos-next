@@ -1101,6 +1101,26 @@ async fn resolve_approval(
     if resp.ok() {
         return Ok(());
     }
+    // 29.E2: no celular, aprovar pede o PIN ou a biometria e repete a decisão uma vez.
+    if crate::nativo::no_celular() && decision != "refuse" {
+        let confirmar = resp.status() == 428
+            && resp
+                .json::<serde_json::Value>()
+                .await
+                .is_ok_and(|v| v["erro"] == "confirmar");
+        if confirmar {
+            if !crate::nativo::pedir_confirmacao().await {
+                return Err(crate::t!("Aprovação cancelada.", "Approval cancelled.").into());
+            }
+            let resp = enviar(body).await?;
+            return if resp.ok() {
+                Ok(())
+            } else {
+                Err(erro_no_celular(resp.status()))
+            };
+        }
+        return Err(erro_no_celular(resp.status()));
+    }
     // F39.48: pedido de alta consequência com a assinatura ligada. No app desktop, assina
     // com a chave deste computador e tenta de novo uma vez; no navegador não há chave.
     if resp.status() != 428 || decision == "refuse" {
@@ -1146,6 +1166,23 @@ async fn resolve_approval(
         )
     } else {
         Err(crate::auth::approval_error(resp.status()))
+    }
+}
+
+/// No celular, 403 é quase sempre aprovação travada por PIN errado, não falta de login.
+fn erro_no_celular(status: u16) -> String {
+    match status {
+        403 => crate::t!(
+            "Este celular não pode aprovar agora: destrave-o ou mude o papel dele no app do PC.",
+            "This phone cannot approve now: unlock it or change its role in the PC app."
+        )
+        .into(),
+        428 => crate::t!(
+            "Esta aprovação exige a assinatura do computador: aprove pelo app do PC.",
+            "This approval requires the computer's signature: approve it in the PC app."
+        )
+        .into(),
+        s => crate::auth::approval_error(s),
     }
 }
 

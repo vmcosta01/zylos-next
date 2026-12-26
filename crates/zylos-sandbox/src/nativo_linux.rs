@@ -17,7 +17,8 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use crate::saida::{ler_ate_o_fim, MAX_GUARDADA};
+use crate::saida::{ler_ate_o_fim_com, AoVivo, MAX_GUARDADA};
+use crate::servico;
 
 use super::{Lancamento, SaidaBruta, MAX_ARQUIVO_BYTES, MAX_PROCESSOS};
 
@@ -237,12 +238,17 @@ fn criar_ruleset(abi: u32, l: &Lancamento) -> Result<OwnedFd, String> {
         }
     }
     // F56.12: rede só pela porta do proxy de saída (connect; bind continua fechado).
-    if let Some(porta) = l.porta_proxy {
+    // F80.5: um serviço só escuta na porta dele e não conecta em lugar nenhum.
+    let porta = match &l.servico {
+        Some(s) => Some((s.porta, NET_BIND_TCP)),
+        None => l.porta_proxy.map(|p| (p, NET_CONNECT_TCP)),
+    };
+    if let Some((porta, acesso)) = porta {
         if abi < 4 {
-            return Err("rede pelo proxy precisa do Landlock ABI 4 (kernel 6.7+)".into());
+            return Err("rede em uma porta só precisa do Landlock ABI 4 (kernel 6.7+)".into());
         }
         let regra = NetPortAttr {
-            allowed_access: NET_CONNECT_TCP,
+            allowed_access: acesso,
             port: u64::from(porta),
         };
         // SAFETY: o fd do ruleset é válido neste escopo; `&regra` aponta para a pilha, com o
@@ -387,6 +393,16 @@ fn chmod_por_caminho() -> Vec<libc::c_long> {
     v
 }
 
+/// O que o programa pode fazer na rede.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Rede {
+    Fechada,
+    /// F56.12: conectar na porta do proxy de saída ou de um serviço da execução.
+    Conectar,
+    /// F80.5: escutar na porta do serviço.
+    Ouvir,
+}
+
 /// Filtro pronto, com os lugares onde o pid do filho entra.
 pub(crate) struct Filtro {
     pub prog: Vec<libc::sock_filter>,
@@ -400,9 +416,8 @@ fn ins(code: u16, jt: u8, jf: u8, k: u32) -> libc::sock_filter {
 
 /// Monta o filtro. Sem a ABI 6 do Landlock (sinais isolados), `kill`, `tkill`, `tgkill` e
 /// `rt_*sigqueueinfo` só valem para o próprio processo e o próprio grupo.
-/// Com `rede` (F56.12, proxy de saída), `socket` vale só para TCP em IPv4/IPv6; o Landlock
-/// limita o `connect` à porta do proxy.
-pub(crate) fn montar_filtro(isolar_sinais: bool, rede: bool) -> Filtro {
+/// Com rede, `socket` vale só para TCP em IPv4/IPv6; o Landlock limita a porta.
+pub(crate) fn montar_filtro(isolar_sinais: bool, rede: Rede) -> Filtro {
     let mut p = Vec::new();
     let mut lugares = Vec::new();
     let errno = RET_ERRNO | libc::EPERM as u32;
@@ -417,20 +432,39 @@ pub(crate) fn montar_filtro(isolar_sinais: bool, rede: bool) -> Filtro {
         p.push(ins(BPF_JGE_K, 0, 1, 0x4000_0000));
         p.push(ins(BPF_RET_K, 0, 0, RET_KILL_PROCESS));
     }
-    if rede {
-        // socket(domínio, tipo): AF_INET/AF_INET6 e SOCK_STREAM (sem contar CLOEXEC/NONBLOCK).
-        p.push(ins(BPF_JEQ_K, 0, 9, libc::SYS_socket as u32));
+    if rede != Rede::Fechada {
+        // socket(domínio, tipo, protocolo): AF_INET/AF_INET6, SOCK_STREAM (sem contar
+        // CLOEXEC/NONBLOCK) e TCP comum: o Landlock não olha a porta de MPTCP nem de SCTP.
+        p.push(ins(BPF_JEQ_K, 0, 12, libc::SYS_socket as u32));
         p.push(ins(BPF_LD_W_ABS, 0, 0, off_arg(0)));
         p.push(ins(BPF_JEQ_K, 1, 0, libc::AF_INET as u32));
-        p.push(ins(BPF_JEQ_K, 0, 4, libc::AF_INET6 as u32));
+        p.push(ins(BPF_JEQ_K, 0, 7, libc::AF_INET6 as u32));
         p.push(ins(BPF_LD_W_ABS, 0, 0, off_arg(1)));
         p.push(ins(BPF_ALU_AND_K, 0, 0, 0xF));
-        p.push(ins(BPF_JEQ_K, 0, 1, libc::SOCK_STREAM as u32));
+        p.push(ins(BPF_JEQ_K, 0, 4, libc::SOCK_STREAM as u32));
+        p.push(ins(BPF_LD_W_ABS, 0, 0, off_arg(2)));
+        p.push(ins(BPF_JEQ_K, 1, 0, 0));
+        p.push(ins(BPF_JEQ_K, 0, 1, libc::IPPROTO_TCP as u32));
         p.push(ins(BPF_RET_K, 0, 0, RET_ALLOW));
         p.push(ins(BPF_RET_K, 0, 0, errno));
         p.push(ins(BPF_LD_W_ABS, 0, 0, OFF_NR));
+        // MSG_FASTOPEN conecta sem passar pelo `connect` que o Landlock confere.
+        for (nr, flags) in [
+            (libc::SYS_sendto, 3),
+            (libc::SYS_sendmsg, 2),
+            (libc::SYS_sendmmsg, 3),
+        ] {
+            p.push(ins(BPF_JEQ_K, 0, 4, nr as u32));
+            p.push(ins(BPF_LD_W_ABS, 0, 0, off_arg(flags)));
+            p.push(ins(BPF_JSET_K, 0, 1, libc::MSG_FASTOPEN as u32));
+            p.push(ins(BPF_RET_K, 0, 0, errno));
+            p.push(ins(BPF_LD_W_ABS, 0, 0, OFF_NR));
+        }
+    }
+    if rede == Rede::Conectar {
         // `listen` num socket sem `bind` pega uma porta sozinho (o Landlock só olha `bind`
-        // e `connect`): seria um servidor aberto para fora.
+        // e `connect`): seria um servidor aberto para fora. No serviço, que precisa do
+        // `listen`, quem confere é `servico::porta_indevida`.
         p.push(ins(BPF_JEQ_K, 0, 1, libc::SYS_listen as u32));
         p.push(ins(BPF_RET_K, 0, 0, errno));
     }
@@ -538,8 +572,11 @@ pub fn disponivel() -> Result<(), (String, String)> {
     }
 }
 
-fn ler_em_thread<R: Read + Send + 'static>(r: R) -> std::thread::JoinHandle<String> {
-    std::thread::spawn(move || ler_ate_o_fim(r, MAX_GUARDADA))
+fn ler_em_thread<R: Read + Send + 'static>(
+    r: R,
+    ao_vivo: Option<AoVivo>,
+) -> std::thread::JoinHandle<String> {
+    std::thread::spawn(move || ler_ate_o_fim_com(r, MAX_GUARDADA, ao_vivo))
 }
 
 /// O processo `pid` já saiu? (sem colher: o pid e o grupo continuam reservados até o
@@ -627,7 +664,12 @@ pub(crate) fn rodar(l: &Lancamento) -> Result<SaidaBruta, String> {
     }
     let ruleset = criar_ruleset(abi, l)?;
     let ruleset_fd = ruleset.as_raw_fd();
-    let mut filtro = montar_filtro(abi >= 6, l.porta_proxy.is_some());
+    let rede = match (&l.servico, l.porta_proxy) {
+        (Some(_), _) => Rede::Ouvir,
+        (None, Some(_)) => Rede::Conectar,
+        (None, None) => Rede::Fechada,
+    };
+    let mut filtro = montar_filtro(abi >= 6, rede);
     let memoria = l.memoria_bytes.saturating_add(l.reserva_virtual_bytes);
     // O RLIMIT_NPROC conta todos os processos do usuário: o teto é o que ele já tem mais a
     // folga do zylos (contém fork bomb sem travar quem já tem muitos processos abertos).
@@ -703,12 +745,14 @@ pub(crate) fn rodar(l: &Lancamento) -> Result<SaidaBruta, String> {
         .map_err(|e| format!("lançar {}: {e}", l.programa.display()))?;
     drop(ruleset);
     let pid = filho.id() as i32;
-    let le_saida = ler_em_thread(filho.stdout.take().ok_or("sem stdout")?);
-    let le_erros = ler_em_thread(filho.stderr.take().ok_or("sem stderr")?);
+    let ao_vivo = l.servico.as_ref().map(|s| s.ao_vivo.clone());
+    let le_saida = ler_em_thread(filho.stdout.take().ok_or("sem stdout")?, ao_vivo.clone());
+    let le_erros = ler_em_thread(filho.stderr.take().ok_or("sem stderr")?, ao_vivo);
 
     let fim = Instant::now() + l.tempo_limite;
     let mut morto_tempo = false;
     let mut morto_memoria = false;
+    let mut parado = None;
     let mut volta = 0u32;
     while !saiu_sem_colher(pid) {
         if Instant::now() >= fim {
@@ -719,6 +763,17 @@ pub(crate) fn rodar(l: &Lancamento) -> Result<SaidaBruta, String> {
         // o zylos soma o RSS do grupo inteiro (o filtro impede sair do grupo).
         if volta.is_multiple_of(3) && memoria_do_grupo(pid) > l.memoria_bytes {
             morto_memoria = true;
+            break;
+        }
+        parado = match &l.servico {
+            Some(s) => s
+                .parou()
+                .or_else(|| servico::porta_indevida(pid, s.porta, true)),
+            None => l
+                .porta_proxy
+                .and_then(|p| servico::porta_indevida(pid, p, false)),
+        };
+        if parado.is_some() {
             break;
         }
         volta = volta.wrapping_add(1);
@@ -736,7 +791,7 @@ pub(crate) fn rodar(l: &Lancamento) -> Result<SaidaBruta, String> {
         _ => (-1, None),
     };
     Ok(SaidaBruta {
-        codigo: if morto_tempo || morto_memoria {
+        codigo: if morto_tempo || morto_memoria || parado.is_some() {
             137
         } else {
             codigo
@@ -746,7 +801,9 @@ pub(crate) fn rodar(l: &Lancamento) -> Result<SaidaBruta, String> {
         morto_tempo,
         // SIGKILL sem ter sido o zylos no tempo limite = corte de memória (do zylos ou do
         // OOM killer).
-        morto_memoria: morto_memoria || (!morto_tempo && sinal == Some(libc::SIGKILL)),
+        morto_memoria: morto_memoria
+            || (!morto_tempo && parado.is_none() && sinal == Some(libc::SIGKILL)),
+        parado,
     })
 }
 
@@ -756,7 +813,7 @@ mod tests {
 
     #[test]
     fn filtro_comeca_conferindo_a_arquitetura_e_termina_permitindo() {
-        let f = montar_filtro(false, false);
+        let f = montar_filtro(false, Rede::Fechada);
         assert_eq!(f.prog[0].k, OFF_ARCH);
         assert_eq!(f.prog[1].k, ARCH);
         assert_eq!(f.prog[2].k, RET_KILL_PROCESS);
@@ -764,13 +821,16 @@ mod tests {
         // prlimit64/sched_*: 5; kill: 2 lugares (pid e -pid); tkill/tgkill/sigqueue: 4.
         assert_eq!(f.lugares_pid.len(), 11);
         assert!(f.prog.len() < 4096);
-        let f6 = montar_filtro(true, false);
+        let f6 = montar_filtro(true, Rede::Fechada);
         assert_eq!(f6.lugares_pid.len(), 5);
     }
 
     #[test]
     fn saltos_do_filtro_ficam_dentro_do_programa() {
-        for f in [montar_filtro(false, false), montar_filtro(true, false)] {
+        for f in [Rede::Fechada, Rede::Conectar, Rede::Ouvir]
+            .into_iter()
+            .flat_map(|r| [montar_filtro(false, r), montar_filtro(true, r)])
+        {
             for (i, x) in f.prog.iter().enumerate() {
                 if x.code & 0x07 == 0x05 {
                     assert!(i + 1 + (x.jt as usize) < f.prog.len(), "jt em {i}");

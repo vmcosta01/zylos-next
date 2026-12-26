@@ -11,6 +11,7 @@
 #![forbid(unsafe_code)]
 
 pub mod cliente;
+pub mod enderecos;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};

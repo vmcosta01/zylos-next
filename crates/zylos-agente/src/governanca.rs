@@ -104,7 +104,10 @@ pub fn leitura_da_chamada(
 }
 
 fn codigo_por_nome_e_args(nome: &str, a: &serde_json::Value) -> Option<(String, String)> {
-    if nome.starts_with("codigo.executar") || nome.starts_with("sandbox.") {
+    if nome.starts_with("codigo.executar")
+        || nome.starts_with("sandbox.")
+        || nome == "servico.iniciar"
+    {
         if let Some(c) = a.get("codigo").and_then(|v| v.as_str()) {
             let l = a
                 .get("linguagem")

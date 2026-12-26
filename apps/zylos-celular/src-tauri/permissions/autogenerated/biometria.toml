@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-biometria"
+description = "Enables the biometria command without any pre-configured scope."
+commands.allow = ["biometria"]
+
+[[permission]]
+identifier = "deny-biometria"
+description = "Denies the biometria command without any pre-configured scope."
+commands.deny = ["biometria"]

@@ -110,8 +110,6 @@ async fn consultar_no_espaco(
     sql: &str,
     max: usize,
 ) -> Result<Resultado, ErroFerramenta> {
-    let recusa =
-        |e: String| ErroFerramenta::ArgumentosInvalidos(format!("só consultas de leitura: {e}"));
     {
         let raiz = crate::arquivos::raiz(ctx)?;
         let caminho = crate::arquivos::resolver(&raiz, arquivo)?;
@@ -124,7 +122,7 @@ async fn consultar_no_espaco(
         tokio::task::spawn_blocking(move || consultar_arquivo(&caminho, &sql2, max))
             .await
             .map_err(|e| ErroFerramenta::falhou(format!("a consulta parou: {e}")))?
-            .map_err(recusa)
+            .map_err(ErroFerramenta::ArgumentosInvalidos)
     }
 }
 
@@ -382,7 +380,13 @@ fn consultar_arquivo(caminho: &PathBuf, sql: &str, max: usize) -> Result<Resulta
             interromper.interrupt();
         }
     });
-    let r = rodar(&conn, sql, max);
+    let r = rodar(&conn, sql, max).map_err(|e| {
+        if matches!(ext.as_str(), "csv" | "tsv") && e.contains("no such table") {
+            format!("{e}. A tabela do arquivo se chama `dados`")
+        } else {
+            e
+        }
+    });
     let _ = fim.send(());
     let _ = vigia.join();
     r.map_err(|e| {
@@ -443,7 +447,8 @@ fn valor_texto(v: ValueRef<'_>) -> String {
     }
 }
 
-/// CSV/TSV numa tabela `dados` em memória; número vira número, o resto texto.
+/// CSV/TSV numa tabela `dados` em memória, que também atende pelo nome do arquivo sem a extensão
+/// (`vendas.csv` → `vendas`); número vira número, o resto texto.
 fn carregar_csv(caminho: &Path, sep: Option<char>) -> Result<Connection, String> {
     let tamanho = std::fs::metadata(caminho)
         .map_err(|e| format!("não leu: {e}"))?
@@ -485,6 +490,14 @@ fn carregar_csv(caminho: &Path, sep: Option<char>) -> Result<Connection, String>
         }
     }
     tx.commit().map_err(|e| e.to_string())?;
+    if let Some(nome) = caminho.file_stem().and_then(|n| n.to_str()) {
+        // O SQLite recusa nome reservado ou igual a `dados`; aí fica só `dados`.
+        let nome = nome.replace('"', "\"\"");
+        let _ = conn.execute(
+            &format!("CREATE VIEW \"{nome}\" AS SELECT * FROM dados"),
+            [],
+        );
+    }
     Ok(conn)
 }
 
@@ -727,6 +740,48 @@ mod tests {
         assert!(painel.contains("<svg"), "{painel}");
         assert!(painel.contains("select mes"));
         assert!(!painel.contains("<script"));
+    }
+
+    /// O modelo costuma chamar a tabela pelo nome do arquivo (F80.8): as duas formas valem.
+    #[tokio::test]
+    async fn csv_atende_pelo_nome_do_arquivo() {
+        let dir = tempfile::tempdir().unwrap();
+        for nome in [
+            "vendas.csv",
+            "vendas 2026-a.csv",
+            "Dados.csv",
+            "sqlite_x.csv",
+        ] {
+            std::fs::write(
+                dir.path().join(nome),
+                "regiao,valor\nSul,10\nSul,5\nNorte,7\n",
+            )
+            .unwrap();
+        }
+        let soma = |arquivo: &str, tabela: &str| {
+            let sql = format!("SELECT SUM(valor) FROM {tabela} WHERE regiao = 'Sul'");
+            let pedido = json!({"arquivo": arquivo, "pergunta": "x", "sql": sql});
+            let contexto = ctx(&dir);
+            async move { Perguntar::novo().executar(pedido, &contexto).await }
+        };
+        let casos = [
+            ("vendas.csv", "vendas"),
+            ("vendas.csv", "dados"),
+            ("vendas 2026-a.csv", "\"vendas 2026-a\""),
+            ("Dados.csv", "dados"),
+            ("sqlite_x.csv", "dados"),
+        ];
+        for (arquivo, tabela) in casos {
+            let s = soma(arquivo, tabela).await.unwrap();
+            assert_eq!(
+                s.dados.unwrap()["linhas"],
+                json!([["15"]]),
+                "{arquivo} {tabela}"
+            );
+        }
+        let e = soma("vendas.csv", "compras").await.unwrap_err().to_string();
+        assert!(e.contains("se chama `dados`"), "{e}");
+        assert!(!e.contains("só consultas de leitura"), "{e}");
     }
 
     #[tokio::test]
