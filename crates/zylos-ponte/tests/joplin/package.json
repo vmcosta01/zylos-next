@@ -1,0 +1,8 @@
+{
+  "name": "piloto-joplin",
+  "private": true,
+  "description": "Programa de teste do piloto das pontes (F73.14), com as versões presas.",
+  "dependencies": {
+    "joplin": "3.7.1"
+  }
+}
