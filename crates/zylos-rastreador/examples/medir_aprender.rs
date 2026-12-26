@@ -10,7 +10,7 @@ use std::time::Instant;
 use serde_json::{json, Value};
 use zylos_ferramentas::navegador::Sessoes;
 use zylos_ferramentas::roteiro::{AcaoPagina, Roteiro};
-use zylos_ferramentas::web::OpcoesWeb;
+use zylos_ferramentas::web::{esquecer_robots, OpcoesWeb};
 use zylos_ferramentas::Contexto;
 use zylos_rastreador::aprender::{Argumentos, Receita};
 use zylos_rastreador::ferramenta_aprender::ferramentas;
@@ -48,6 +48,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             Err(e) => r["erro"] = json!(e.to_string()),
         }
         if r["erro"].is_null() {
+            // Como na primeira consulta do dia: sem as regras do site já em mãos.
+            esquecer_robots();
             let t = Instant::now();
             let lido = consultar
                 .executar(json!({"nome": s["nome"], "argumentos": s["nova"]}), &ctx)
@@ -57,6 +59,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 Ok(x) => r["consulta"] = x.dados.unwrap_or_default(),
                 Err(e) => r["erro"] = json!(e.to_string()),
             }
+            let t = Instant::now();
+            let _ = consultar
+                .executar(json!({"nome": s["nome"], "argumentos": s["nova"]}), &ctx)
+                .await;
+            r["seguinte_segundos"] = json!(t.elapsed().as_secs_f64());
             let receita = Receita {
                 url: s["url"].as_str().unwrap_or_default().into(),
                 acoes: serde_json::from_value::<Vec<AcaoPagina>>(
@@ -88,7 +95,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let fracao = sem_navegador.len() as f64 / itens.len().max(1) as f64;
     let vezes = if rapido > 0.0 { lento / rapido } else { 0.0 };
     let resumo = json!({"sites": itens.len(), "sem_navegador": sem_navegador.len(),
-        "consulta_mediana_s": rapido, "navegador_mediana_s": lento, "vezes_mais_rapido": vezes,
+        "consulta_mediana_s": rapido, "seguinte_mediana_s": tempos("seguinte_segundos"), "navegador_mediana_s": lento, "vezes_mais_rapido": vezes,
         "passou": fracao >= 0.7 && vezes >= 5.0});
     println!("{resumo}");
     std::fs::write(

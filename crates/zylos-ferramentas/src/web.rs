@@ -5,10 +5,11 @@
 //! metadados de nuvem (proteção contra SSRF), inclusive depois de cada redirecionamento, e
 //! fixa o IP resolvido na conexão (sem troca de DNS no meio). Respeita `robots.txt`.
 
+use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use reqwest::header::{self, HeaderMap, HeaderName, HeaderValue};
@@ -376,19 +377,54 @@ fn sem_url(e: reqwest::Error) -> ErroFerramenta {
     falhou(e.without_url().to_string())
 }
 
+/// Por quanto tempo as regras de um site valem sem baixar de novo (a RFC 9309 aceita até 24 h).
+const VALIDADE_ROBOTS: Duration = Duration::from_secs(3600);
+const MAX_ROBOTS: usize = 200;
+
+/// O `robots.txt` de cada site já lido; `None` quando o site não tem um.
+type Robots = HashMap<String, (Instant, Option<Arc<Vec<u8>>>)>;
+static ROBOTS: LazyLock<Mutex<Robots>> = LazyLock::new(Mutex::default);
+
+fn robots_guardados() -> std::sync::MutexGuard<'static, Robots> {
+    ROBOTS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Faz a próxima leitura baixar os `robots.txt` de novo.
+pub fn esquecer_robots() {
+    robots_guardados().clear();
+}
+
 pub async fn robots_permite(url: &Url, op: &OpcoesWeb) -> bool {
     let Ok(robots) = url.join("/robots.txt") else {
         return true;
     };
-    match baixar(robots.as_str(), op, 512 * 1024).await {
-        Ok(p) if p.status == 200 => {
-            match texting_robots::Robot::new(&op.agente_usuario, &p.corpo) {
-                Ok(r) => r.allowed(url.as_str()),
-                Err(_) => true,
+    let guardado = robots_guardados()
+        .get(robots.as_str())
+        .filter(|(quando, _)| quando.elapsed() < VALIDADE_ROBOTS)
+        .map(|(_, regras)| regras.clone());
+    let regras = match guardado {
+        Some(r) => r,
+        None => {
+            // Falha passageira não vira regra: a próxima leitura tenta de novo.
+            let Ok(p) = baixar(robots.as_str(), op, 512 * 1024).await else {
+                return true;
+            };
+            let regras = (p.status == 200).then(|| Arc::new(p.corpo));
+            if p.status < 500 && p.status != 429 {
+                let mut todos = robots_guardados();
+                if todos.len() >= MAX_ROBOTS {
+                    todos.clear();
+                }
+                todos.insert(robots.to_string(), (Instant::now(), regras.clone()));
             }
+            regras
         }
-        _ => true,
-    }
+    };
+    let Some(regras) = regras else {
+        return true;
+    };
+    texting_robots::Robot::new(&op.agente_usuario, &regras)
+        .map_or(true, |r| r.allowed(url.as_str()))
 }
 
 /// HTML → (título, Markdown do conteúdo principal com links numerados).
@@ -1217,6 +1253,40 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(e, ErroFerramenta::Negada(_)), "{e:?}");
+    }
+
+    #[tokio::test]
+    async fn robots_e_baixado_uma_vez_e_falha_nao_fica() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let vezes = Arc::new(AtomicUsize::new(0));
+        let v = vezes.clone();
+        // A primeira resposta é um erro do servidor; depois vêm as regras.
+        let end = subir(Router::new().route(
+            "/robots.txt",
+            get(move || async move {
+                if v.fetch_add(1, Ordering::SeqCst) == 0 {
+                    return (axum::http::StatusCode::SERVICE_UNAVAILABLE, "");
+                }
+                (
+                    axum::http::StatusCode::OK,
+                    "User-agent: *\nDisallow: /proibido",
+                )
+            }),
+        ))
+        .await;
+        let op = OpcoesWeb {
+            permitir_privados: true,
+            ..Default::default()
+        };
+        let permite = |c: &str| {
+            let (u, op) = (Url::parse(&format!("{end}{c}")).unwrap(), op.clone());
+            async move { robots_permite(&u, &op).await }
+        };
+        assert!(permite("/proibido").await);
+        assert!(!permite("/proibido").await);
+        assert!(!permite("/proibido/x").await);
+        assert!(permite("/livre").await);
+        assert_eq!(vezes.load(Ordering::SeqCst), 2);
     }
 
     #[tokio::test]

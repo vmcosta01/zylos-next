@@ -190,6 +190,34 @@ fn corpo_do_pedido(r: &Requisicao) -> Option<String> {
     }
 }
 
+/// Por que nenhuma chamada da página pôde ser repetida: as de dados que ela fez, sem o que vem
+/// depois do `?`.
+fn sem_chamada(o: &Observacao) -> String {
+    let mut vistas: Vec<String> = Vec::new();
+    for t in &o.trocas {
+        let Ok(u) = Url::parse(&t.url) else { continue };
+        let v = format!(
+            "{} {}{} ({})",
+            t.metodo,
+            u.host_str().unwrap_or_default(),
+            u.path().chars().take(80).collect::<String>(),
+            t.status
+        );
+        if !vistas.contains(&v) {
+            vistas.push(v);
+        }
+    }
+    let total = vistas.len();
+    vistas.truncate(8);
+    if total == 0 {
+        return "a página não pediu dados depois de abrir".into();
+    }
+    format!(
+        "nenhuma das {total} chamadas da página serve para repetir: {}",
+        vistas.join(", ")
+    )
+}
+
 impl Nucleo {
     async fn conferir_robots(&self, url: &str) -> Result<(), ErroFerramenta> {
         let u = Url::parse(url).map_err(invalido)?;
@@ -257,7 +285,7 @@ impl Nucleo {
         receita: Receita,
         exemplos: [Argumentos; 2],
         ctx: &Contexto,
-    ) -> Result<Aprendida, ErroFerramenta> {
+    ) -> Result<(Aprendida, Vec<String>), ErroFerramenta> {
         let mut vistas: Vec<Observacao> = Vec::new();
         let mut paginas: Vec<String> = Vec::new();
         for (i, ex) in exemplos.iter().enumerate() {
@@ -291,6 +319,10 @@ impl Nucleo {
             conserto_falhou: None,
         };
         let achadas = candidatas(nome, a, b, &aprendida.exemplos);
+        let mut motivos = Vec::new();
+        if !achadas.iter().any(|c| c.tipo == TipoResposta::Json) {
+            motivos.push(sem_chamada(b));
+        }
         for nivel in [Nivel::Http, Nivel::FetchNaPagina] {
             for c in &achadas {
                 let lida = self
@@ -298,7 +330,11 @@ impl Nucleo {
                     .await
                     .and_then(|r| fiel(c.tipo, &r, &c.resposta_a, &c.resposta_b));
                 if let Err(motivo) = lida {
-                    tracing::debug!(site = %c.operacao.site, ?nivel, %motivo, "repetição não serviu");
+                    let o_que = match c.tipo {
+                        TipoResposta::Json => "chamada de dados",
+                        TipoResposta::Html => "página",
+                    };
+                    motivos.push(format!("{o_que}, {}: {motivo}", como(nivel)));
                     continue;
                 }
                 // Repetiu certo, então o que mudava sozinho entre os exemplos não faz falta.
@@ -310,13 +346,13 @@ impl Nucleo {
                 if c.tipo == TipoResposta::Json {
                     aprendida.modelo = modelo(&c.resposta_a, &c.resposta_b);
                 }
-                return Ok(aprendida);
+                return Ok((aprendida, Vec::new()));
             }
         }
         fiel(TipoResposta::Html, &b.html, &a.html, &b.html).map_err(|_| {
             invalido("os dois exemplos deram a mesma resposta; escolha valores que mudem o que a página mostra")
         })?;
-        Ok(aprendida)
+        Ok((aprendida, motivos))
     }
 
     /// Tenta aprender de novo um site que mudou. Só troca a versão guardada por outra que
@@ -342,7 +378,7 @@ impl Nucleo {
         )
         .await;
         let mut nova = match feito {
-            Ok(Ok(n)) if n.operacao.is_some() => n,
+            Ok(Ok((n, _))) if n.operacao.is_some() => n,
             _ => Aprendida {
                 conserto_falhou: Some(Utc::now().to_rfc3339()),
                 ..velha.clone()
@@ -397,7 +433,7 @@ impl Ferramenta for Aprender {
         conferir_exemplos(&receita, &p.exemplos).map_err(invalido)?;
         let dono = dono_do_contexto(ctx);
         let n = &self.nucleo;
-        let mut nova = n
+        let (mut nova, motivos) = n
             .descobrir(&p.nome, &p.descricao, receita, p.exemplos, ctx)
             .await?;
         let antiga = n.guardadas.ler(&dono, &p.nome).and_then(|v| v.operacao);
@@ -411,8 +447,16 @@ impl Ferramenta for Aprender {
             .operacao
             .as_ref()
             .map_or(Nivel::Navegador, |o| o.nivel_minimo);
+        let porque = if motivos.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "\nSem um caminho mais rápido porque: {}.",
+                motivos.join("; ")
+            )
+        };
         Ok(Saida::texto(format!(
-            "Aprendi \"{}\": {}. Repeti sozinho e deu o mesmo resultado ({}). Use web.consultar com nome \"{}\" e os argumentos: {}.",
+            "Aprendi \"{}\": {}. Repeti sozinho e deu o mesmo resultado ({}). Use web.consultar com nome \"{}\" e os argumentos: {}.{porque}",
             p.nome,
             nova.descricao,
             como(nivel),
@@ -424,6 +468,7 @@ impl Ferramenta for Aprender {
             "nivel": nivel,
             "parametros": nova.receita.nomes(),
             "versao": nova.operacao.map(|o| o.versao),
+            "motivos": motivos,
         })))
     }
 }
@@ -456,7 +501,22 @@ impl Ferramenta for Consultar {
         })?;
         conferir_argumentos(&ap.receita, &p.argumentos).map_err(invalido)?;
         let (url, acoes) = ap.receita.preencher(&p.argumentos).map_err(invalido)?;
-        n.conferir_robots(&url).await?;
+        // As regras do site da página e as do site da chamada, quando é outro, vêm juntas.
+        let da_chamada = async {
+            let direta = ap
+                .operacao
+                .as_ref()
+                .filter(|o| o.nivel_minimo == Nivel::Http);
+            let pedido = direta.and_then(|o| montar(o, &p.argumentos).ok());
+            let alvo = pedido.and_then(|r| Url::parse(&r.url).ok());
+            if let Some(u) =
+                alvo.filter(|u| Url::parse(&url).is_ok_and(|p| p.origin() != u.origin()))
+            {
+                robots_permite(&u, &n.op).await;
+            }
+        };
+        let (pagina, ()) = tokio::join!(n.conferir_robots(&url), da_chamada);
+        pagina?;
 
         let mut tentativas: Vec<String> = Vec::new();
         let mut achada = None;
@@ -600,6 +660,27 @@ mod testes {
             corpo: v.to_string(),
             url: "https://loja.com/busca".into(),
         }
+    }
+
+    #[test]
+    fn o_motivo_diz_as_chamadas_sem_o_que_foi_buscado() {
+        let t = |url: &str| zylos_browser::conector::Troca {
+            url: url.into(),
+            metodo: "GET".into(),
+            cabecalhos: Vec::new(),
+            corpo: None,
+            tipo_recurso: "Fetch".into(),
+            tipo_conteudo: "application/json".into(),
+            status: 200,
+            resposta: None,
+        };
+        let mut o = Observacao::default();
+        assert!(sem_chamada(&o).contains("não pediu dados"));
+        o.trocas = vec![t("https://x.com/api?q=segredo"), t("https://x.com/api?q=b")];
+        assert_eq!(
+            sem_chamada(&o),
+            "nenhuma das 1 chamadas da página serve para repetir: GET x.com/api (200)"
+        );
     }
 
     #[test]
