@@ -94,6 +94,21 @@ Abra `http://127.0.0.1:8080`. A aba **Execuções** mostra o pensamento, as ferr
 pedidos de aprovação e os gráficos ao vivo, e o rastro e o custo de cada execução. Os rastros
 já abertos continuam legíveis sem rede (o cockpit é um PWA).
 
+## O que chegou há pouco
+
+<!-- novidades:inicio (gerado de docs/NOVIDADES.md) -->
+- **2026-12-23** Contratos em Word: ler marcas de revisão, comparar duas versões e devolver o arquivo com as alterações marcadas (`zylos contrato`).
+- **2026-12-23** Prazo judicial lido da intimação e conferência da peça antes de protocolar.
+- **2026-12-22** [Code mode](codigo-modo.md) visível desde a primeira volta em bots com muitas ferramentas.
+- **2026-12-19** [Sala de reunião](sala-de-reuniao.md) própria, com ata, legendas e cifra de ponta a ponta.
+- **2026-12-15** [Google Workspace](google-workspace.md) pelos servidores MCP oficiais, com um login só e aprovação para tudo que escreve.
+- **2026-12-07** [Mods](mods.md): pacotes pequenos em wasm que mudam o comportamento e a tela, com permissão pedida uma a uma.
+- **2026-12-06** [Agentes externos](acp.md): um bot delega para Claude Code, Codex e outros, e os editores usam o zylos pelo ACP; entre máquinas, [A2A](a2a.md).
+- **2026-12-04** O zylos cuida dos próprios PRs: [fila em lotes](fila-de-prs.md), conflitos e CI, e só junta com o sim de uma pessoa.
+- **2026-12-03** O daemon vira serviço do sistema, liga com o computador e levanta o gateway quando ele cai.
+- **2026-12-02** Resposta a incidentes (SOAR): o playbook é um fluxo com gatilho de incidente.
+<!-- novidades:fim -->
+
 ## Próximos passos
 
 - Aprovação humana e limites: [agente.md](agente.md).

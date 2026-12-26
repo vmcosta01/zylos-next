@@ -677,6 +677,10 @@ pub struct Execucao {
     /// Uma bifurcação herda isto e não as põe de novo.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub instrucoes_iniciais: bool,
+    /// Veio de um subagente (marca `ZYLOS_NINHADA`): só atribuição no rastro e no custo,
+    /// não dá nem tira permissão.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub aninhada: bool,
     /// F37.2: as que entraram junto de um resultado de ferramenta (subpasta, regra por
     /// caminho). Somem daqui quando a compactação apaga esses resultados, e voltam no próximo
     /// toque.

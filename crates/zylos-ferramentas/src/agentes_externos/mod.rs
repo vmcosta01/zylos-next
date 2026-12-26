@@ -22,6 +22,7 @@
 pub mod acp;
 pub mod claude;
 pub mod codex;
+pub mod envelope;
 pub mod fotografia;
 
 use std::path::{Path, PathBuf};
@@ -316,15 +317,31 @@ impl OpcoesAgentes {
 
 /// As ferramentas `codigo.delegar_*` e `codigo.aplicar_delegacao`.
 pub fn ferramentas(op: &OpcoesAgentes) -> Vec<Arc<dyn Ferramenta>> {
+    ferramentas_com_contexto(op, None)
+}
+
+/// Como `ferramentas`, mas com uma fonte de contexto para injetar na
+/// primeira delegação de cada sessão.
+pub fn ferramentas_com_contexto(
+    op: &OpcoesAgentes,
+    fonte: Option<Arc<dyn envelope::FonteContexto>>,
+) -> Vec<Arc<dyn Ferramenta>> {
     let mut v: Vec<Arc<dyn Ferramenta>> = op
         .agentes()
         .into_iter()
-        .map(|a| Arc::new(DelegarCodigo::novo(a, op.pasta_delegacoes.clone())) as _)
+        .map(|a| {
+            let mut d = DelegarCodigo::novo(a, op.pasta_delegacoes.clone());
+            if let Some(f) = &fonte {
+                d = d.com_contexto(f.clone());
+            }
+            Arc::new(d) as Arc<dyn Ferramenta>
+        })
         .collect();
-    v.push(Arc::new(DelegarCodigo::acp(
-        op.agentes_acp(),
-        op.pasta_delegacoes.clone(),
-    )));
+    let mut acp = DelegarCodigo::acp(op.agentes_acp(), op.pasta_delegacoes.clone());
+    if let Some(f) = &fonte {
+        acp = acp.com_contexto(f.clone());
+    }
+    v.push(Arc::new(acp));
     v.push(Arc::new(AplicarDelegacao::novo(
         op.pasta_delegacoes.clone(),
     )));
@@ -367,6 +384,7 @@ pub(crate) async fn rodar_jsonl(
         .stderr(Stdio::piped())
         .kill_on_drop(true);
     zylos_processos::arvore::preparar(&mut cmd);
+    zylos_processos::ninhada::marcar(&mut cmd);
     let mut filho = cmd
         .spawn()
         .map_err(|e| format!("não deu para iniciar o agente: {e}"))?;
@@ -580,6 +598,7 @@ pub struct DelegarCodigo {
     agentes: Vec<Arc<dyn AgenteExterno>>,
     multiplo: bool,
     pasta_delegacoes: PathBuf,
+    contexto: Option<Arc<dyn envelope::FonteContexto>>,
     perfil: Perfil,
 }
 
@@ -608,6 +627,13 @@ impl DelegarCodigo {
         d
     }
 
+    /// Liga uma fonte de contexto: na primeira delegação da sessão, o
+    /// `ZYLOS.md` da pasta e os fatos do bot vão junto com a tarefa.
+    pub fn com_contexto(mut self, f: Arc<dyn envelope::FonteContexto>) -> Self {
+        self.contexto = Some(f);
+        self
+    }
+
     pub fn novo(agente: Arc<dyn AgenteExterno>, pasta_delegacoes: PathBuf) -> Self {
         let nome = format!("codigo.delegar_{}", agente.nome());
         let titulo = format!("ao {} instalado nesta máquina", agente.titulo());
@@ -625,7 +651,8 @@ impl DelegarCodigo {
              Com permissão de edição, ele trabalha numa cópia (git worktree) do repositório e o \
              resultado traz o diff com um id; nada muda na pasta real até \
              `codigo.aplicar_delegacao` com esse id. Use `so_leitura` para perguntas sobre o \
-             código. `retomar` continua a sessão de uma delegação anterior.",
+             código. `retomar` continua a sessão de uma delegação anterior. \
+             O ZYLOS.md da pasta e os fatos do bot vão junto com a tarefa.",
             titulo
         );
         let perfil = Perfil::novo(
@@ -661,6 +688,7 @@ impl DelegarCodigo {
             agentes,
             multiplo: false,
             pasta_delegacoes,
+            contexto: None,
             perfil,
         }
     }
@@ -782,13 +810,35 @@ impl Ferramenta for DelegarCodigo {
             pasta.clone()
         };
 
+        let retomar = opcao(&a, "retomar")?;
+        // Uma vez por sessão: só na primeira delegação, sem `retomar`.
+        let mut contexto_injetado = 0;
+        let mut tarefa = tarefa;
+        if retomar.is_none() {
+            let mut partes: Vec<String> = Vec::new();
+            // Da pasta verdadeira: a cópia de trabalho fica fora do espaço do bot.
+            let instrucoes = envelope::instrucoes_da_pasta(&raiz, &pasta);
+            if !instrucoes.trim().is_empty() {
+                partes.push(instrucoes);
+            }
+            if let Some(fonte) = &self.contexto {
+                if let Some(fatos) = envelope::buscar_contexto(fonte.as_ref(), &tarefa, ctx).await {
+                    partes.push(fatos);
+                }
+            }
+            if !partes.is_empty() {
+                let contexto = envelope::preparar(&partes.join("\n\n"));
+                contexto_injetado = contexto.chars().count();
+                tarefa = envelope::juntar(&contexto, &tarefa);
+            }
+        }
         let pedido = PedidoAgente {
             tarefa,
             pasta: pasta_agente,
             permissoes,
             orcamento_tempo: Duration::from_secs(minutos * 60),
             modelo: opcao(&a, "modelo")?,
-            retomar: opcao(&a, "retomar")?,
+            retomar,
         };
         // 63.1: fotografia antes e depois para provar se o agente mexeu ou não na pasta.
         let pasta_foto = pedido.pasta.clone();
@@ -850,6 +900,7 @@ impl Ferramenta for DelegarCodigo {
             "passos_cortados": res.passos_cortados,
             "permissoes": permissoes,
             "nada_tocado": nada_tocado,
+            "contexto_injetado": contexto_injetado,
         });
         if !permissoes.edita() && !mexidos.is_empty() {
             dados["mexeu_em_so_leitura"] = json!(mexidos.iter().take(50).collect::<Vec<_>>());

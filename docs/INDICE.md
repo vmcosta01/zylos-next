@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-1193 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+1195 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -15,7 +15,7 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
 | Plano e prova | 79 | plano 8, trackrecord 8, testes 1, avaliação 10, benchmark 8, auditoria 44 |
 | Manifesto | 37 | manifesto 1, regras do agente 2, skill 34 |
-| Referência (fora das famílias) | 807 | guias, README de pacote, pesquisa, histórico |
+| Referência (fora das famílias) | 809 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -32,13 +32,13 @@ Obrigatórios da camada 5: todos presentes.
 - [Operação: playbooks e SOPs](#operação-playbooks-e-sops) (26)
 - [Operação: POPs e POTs](#operação-pops-e-pots) (63)
 - [Operação: SOAR](#operação-soar) (13)
-- [Guias por tema](#guias-por-tema) (40)
+- [Guias por tema](#guias-por-tema) (41)
 - [Skills documentais](#skills-documentais) (34)
 - [Crates, apps e exemplos](#crates-apps-e-exemplos) (164)
 - [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (404)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
 - [Histórico (arquivado)](#histórico-arquivado) (108)
-- [Outros documentos](#outros-documentos) (26)
+- [Outros documentos](#outros-documentos) (27)
 
 ## Manifesto e regras do agente
 
@@ -487,6 +487,7 @@ Orquestração de resposta a incidentes: arquitetura, fluxos e runbooks em YAML.
 Documentação de referência de cada área do produto.
 
 - [Deployment Guide](DEPLOYMENT.md) · `docs/DEPLOYMENT.md`
+- [Novidades](NOVIDADES.md) · `docs/NOVIDADES.md`
 - [Roteiro: teste supervisionado da entrada remota (enigo)](ROTEIRO-TESTE-ENIGO.md) · `docs/ROTEIRO-TESTE-ENIGO.md`
 - [A2A no zylos (Agent2Agent 1.0)](a2a.md) · `docs/a2a.md`
 - [Agentes de código e ACP no zylos](acp.md) · `docs/acp.md`
@@ -1321,4 +1322,5 @@ Arquivos que ainda não têm seção própria.
 - [PLANO FINAL — O nosso Qwen4-35B-A3B em 4 bits](motor-local/plano-qwen4-conselho-2026-12-23.md) · `docs/motor-local/plano-qwen4-conselho-2026-12-23.md`
 - [Pós-incidentes](pos-incidentes/README.md) · `docs/pos-incidentes/README.md`
 - [Rodada do red-team — 2026-12-13 (F58.15)](redteam/rodada-2026-12-13.md) · `docs/redteam/rodada-2026-12-13.md`
+- [587.md](trackrecord.d/587.md) · `docs/trackrecord.d/587.md`
 - [Registros de trilha por PR](trackrecord.d/README.md) · `docs/trackrecord.d/README.md`

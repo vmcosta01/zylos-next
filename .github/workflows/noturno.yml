@@ -532,6 +532,8 @@ jobs:
               18_economia_contexto) limite=600; export ZYLOS_ECONOMIA_REPETICOES=1 ;;
               19_dobras_turnos) limite=600; export ZYLOS_DOBRAS_TAREFAS=4 ;;
               21_compactacao_dura) limite=900; export ZYLOS_COMPACTACAO_TAREFAS=3 ;;
+              # Três braços por tarefa, até 240 s cada.
+              26_coordenador_tres_bracos) limite=2400; export ZYLOS_BRACOS_TAREFAS=3 ;;
             esac
             # Roda o binário já compilado: `cargo run` podia recompilar em paralelo e
             # cair de novo no erro das rlib (aconteceu no run 46554690461).

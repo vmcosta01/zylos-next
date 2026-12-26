@@ -345,3 +345,41 @@ O código não oferece um comando para isso.
 | 70.10 | Controles negativos: o caso minerado leva até duas execuções parecidas que deram certo | `crates/zylos-evolucao/tests/minerador.rs` |
 | 70.11 | Lista de tipos de falha: 20 códigos com lado (modelo, harness, avaliador), contados do primeiro passo sem recuperação | `crates/zylos-agente/src/julgamento/tipos_falha.rs` |
 | 70.12 | Julgamento guardado: cache por sha256(rubrica + modelo + conteúdo da execução); "insuficiente" não é guardado | `crates/zylos-agente/src/julgamento/guarda.rs` e `POST /api/v1/julgamentos` |
+
+## Complemento de 2026-12-26: curva da nota e coordenador comparado
+
+**Curva por commit.** Mostra em que commit a nota de um trabalho longo subiu ou caiu. O comando roda numa cópia limpa de cada commit, sem as variáveis da sua sessão, e precisa escrever uma linha `nota: 0.83`:
+
+```bash
+zylos-cli eval curva --de COMMIT_INICIAL --final 0.83 -- python medir.py
+```
+
+Se o último ponto não der o resultado informado em `--final`, depois de duas novas tentativas, a curva sai como não verificada e o comando termina com erro: não confie nela.
+
+**Terminal-Bench 2.1.** O exemplo `terminal_bench` roda 15 tarefas públicas, sorteadas por regra fixa, cada uma num contêiner Docker, e confere com os testes oficiais. Falha da bancada (Docker, download, verificador sem nota) não conta como erro do agente e roda de novo na próxima vez; o que já foi medido é aproveitado. Antes de confiar numa nota, confira a bancada: com a solução oficial tem de acertar todas, sem fazer nada tem de errar todas. O conteúdo das tarefas não pode ir para o repositório, log ou conversa.
+
+```bash
+ZYLOS_TB_MODO=oraculo cargo run -p zylos-exemplos --example terminal_bench
+ZYLOS_TB_MODO=vazio cargo run -p zylos-exemplos --example terminal_bench
+ZYLOS_BOT=meu-bot cargo run -p zylos-exemplos --example terminal_bench
+```
+
+São 15 tarefas de 89: o intervalo impresso é largo, e a nota serve de indicação, não de posição na tabela.
+
+**Coordenador em três braços.** O exemplo `26_coordenador_tres_bracos` faz as mesmas tarefas com coordenador e dois cargos, com um agente só, e com um agente que confere o próprio trabalho, com os mesmos tetos de custo, passos e tempo. "A amostra não separa os braços" quer dizer que a diferença pode ser sorte. Roda na noite com 3 tarefas; à mão, com as 10:
+
+```bash
+ZYLOS_BOT=meu-bot cargo run -p zylos-exemplos --example 26_coordenador_tres_bracos
+```
+
+| Sintoma | Causa provável | Conserto |
+| --- | --- | --- |
+| "não escreveu uma linha `nota:`" | O comando medido imprime a nota de outro jeito | Use `--prefixo` com o começo da linha certa |
+| O comando funciona no terminal e falha na curva | Dependia de variável ou de arquivo fora do git | Passe o que falta no próprio comando |
+| Braço "parou no teto" | O bot não terminou em 240 s, 30 passos ou no teto de custo | Suba `ZYLOS_BRACOS_USD` ou use um modelo mais rápido |
+
+| Item | O que entrega | Onde está no código |
+| --- | --- | --- |
+| 80.9 | Amostra do Terminal-Bench 2.1 | `examples/terminal_bench.rs` |
+| F39.86 | O ganho do coordenador comparado com um agente só | `examples/26_coordenador_tres_bracos.rs` |
+| F39.87 | Curva da nota por commit | `crates/zylos-avaliacao/src/curva.rs`, `apps/zylos-cli/src/avaliar.rs` |

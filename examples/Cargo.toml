@@ -81,6 +81,7 @@ path = "11_codigo_modo.rs"
 workspace = true
 
 [dev-dependencies]
+chrono = { workspace = true }
 toml = "0.8"
 
 [[example]]
@@ -110,6 +111,11 @@ path = "13_revisor_de_aprovacoes.rs"
 [[example]]
 name = "14_coordenador_de_projeto"
 path = "14_coordenador_de_projeto.rs"
+
+[[example]]
+name = "26_coordenador_tres_bracos"
+path = "26_coordenador_tres_bracos.rs"
+test = true
 
 [[example]]
 name = "15_ablacoes"
@@ -158,3 +164,8 @@ path = "23_harness_minimo.rs"
 [[example]]
 name = "24_f52_ab"
 path = "24_f52_ab.rs"
+
+[[example]]
+name = "terminal_bench"
+path = "terminal_bench.rs"
+test = true

@@ -1,0 +1,99 @@
+# Quantos testes cada suíte tem de passar na CI (F39.67). `cargo xtask rodaram` lê o log do
+# `cargo test` e reprova suíte que sumiu ou encolheu: teste desligado, pulado inteiro ou perdido
+# numa junção deixa de parecer verde. Os números são perto de 90% do que passou no master em
+# 25/12/2026; ao tirar testes de propósito, baixe o mínimo no mesmo PR e diga por quê.
+
+# Arquivos e pastas que os testes podem deixar na pasta temporária da rodada.
+max_sobras = 200
+
+[[suite]]
+nome = "zylos_agente"
+minimo = 914
+
+[[suite]]
+nome = "laco"
+minimo = 150
+
+[[suite]]
+nome = "zylos_gateway"
+minimo = 620
+
+[[suite]]
+nome = "execucoes_api"
+minimo = 60
+
+[[suite]]
+nome = "zylos_ferramentas"
+minimo = 493
+
+[[suite]]
+nome = "agentes_externos"
+minimo = 11
+
+[[suite]]
+nome = "zylos_evolucao"
+minimo = 395
+
+[[suite]]
+nome = "zylos_prs"
+minimo = 354
+
+[[suite]]
+nome = "zylos_juridico"
+minimo = 266
+
+[[suite]]
+nome = "zylos_pensar"
+minimo = 258
+
+[[suite]]
+nome = "zylos_memory_system"
+minimo = 160
+
+[[suite]]
+nome = "zylos_risco_comando"
+minimo = 152
+
+[[suite]]
+nome = "zylos_egress"
+minimo = 131
+
+[[suite]]
+nome = "zylos_agent_shield"
+minimo = 111
+
+[[suite]]
+nome = "zylos_approval"
+minimo = 46
+
+[[suite]]
+nome = "zylos_auth"
+minimo = 40
+
+[[suite]]
+nome = "zylos_sandbox"
+minimo = 82
+
+[[suite]]
+nome = "sandbox_nativo"
+minimo = 12
+
+[[suite]]
+nome = "cofre_chave_testada"
+minimo = 2
+
+[[suite]]
+nome = "mcp_servidor"
+minimo = 9
+
+[[suite]]
+nome = "caos"
+minimo = 10
+
+[[suite]]
+nome = "telas"
+minimo = 9
+
+[[suite]]
+nome = "xtask"
+minimo = 106
