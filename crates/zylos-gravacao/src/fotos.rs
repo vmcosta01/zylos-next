@@ -11,6 +11,12 @@ use crate::Erro;
 pub const MAX_FOTOS: usize = 60;
 const ESPACO_MS: u64 = 1500;
 
+fn longe_de_todos(candidato: u64, escolhidos: &[u64]) -> bool {
+    escolhidos
+        .iter()
+        .all(|escolhido| candidato.abs_diff(*escolhido) >= ESPACO_MS)
+}
+
 /// Escolhe os momentos das fotos: um candidato por clique, 200 ms
 /// antes do clique, e um no começo de cada trecho de fala não vazio.
 /// Os cliques têm preferência: primeiro escolhe os cliques, pulando o
@@ -29,10 +35,7 @@ pub fn momentos(trechos: &[Trecho], marcas: &[Marca]) -> Vec<u64> {
     cliques.sort_unstable();
     let mut escolhidos: Vec<u64> = Vec::new();
     for candidato in cliques {
-        if escolhidos
-            .iter()
-            .all(|escolhido| candidato.abs_diff(*escolhido) >= ESPACO_MS)
-        {
+        if longe_de_todos(candidato, &escolhidos) {
             escolhidos.push(candidato);
         }
     }
@@ -43,10 +46,7 @@ pub fn momentos(trechos: &[Trecho], marcas: &[Marca]) -> Vec<u64> {
         .collect();
     falas.sort_unstable();
     for candidato in falas {
-        if escolhidos
-            .iter()
-            .all(|escolhido| candidato.abs_diff(*escolhido) >= ESPACO_MS)
-        {
+        if longe_de_todos(candidato, &escolhidos) {
             escolhidos.push(candidato);
         }
     }

@@ -37,7 +37,7 @@ pub fn gravar(arquivo: &Path, marcas: &[Marca]) -> Result<(), Erro> {
     for marca in marcas {
         let linha = serde_json::to_string(marca)
             .map_err(|e| Erro::Formato(format!("{}: {}", arquivo.display(), e)))?;
-        writeln!(saida, "{}", linha).map_err(Erro::arquivo(arquivo))?;
+        writeln!(saida, "{linha}").map_err(Erro::arquivo(arquivo))?;
     }
     Ok(())
 }

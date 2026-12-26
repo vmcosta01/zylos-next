@@ -83,22 +83,23 @@ pub fn processar(
 }
 
 fn achar_entrada(entrada: &Path) -> Result<(PathBuf, Vec<Marca>), Erro> {
-    if entrada.is_dir() {
-        let video = entrada.join("gravacao.mkv");
-        if !video.exists() {
-            return Err(Erro::Formato(format!(
-                "{} não tem gravacao.mkv",
-                entrada.display()
-            )));
-        }
-        let marcas_arquivo = match entrada.join("marcas.jsonl") {
-            caminho if caminho.exists() => marcas::ler(&caminho)?,
-            _ => Vec::new(),
-        };
-        Ok((video, marcas_arquivo))
-    } else {
-        Ok((entrada.to_path_buf(), Vec::new()))
+    if !entrada.is_dir() {
+        return Ok((entrada.to_path_buf(), Vec::new()));
     }
+    let video = entrada.join("gravacao.mkv");
+    if !video.exists() {
+        return Err(Erro::Formato(format!(
+            "{} não tem gravacao.mkv",
+            entrada.display()
+        )));
+    }
+    let marcas_arquivo = entrada.join("marcas.jsonl");
+    let marcas = if marcas_arquivo.exists() {
+        marcas::ler(&marcas_arquivo)?
+    } else {
+        Vec::new()
+    };
+    Ok((video, marcas))
 }
 
 /// O roteiro aponta a foto pelo caminho relativo a ele, para a pasta poder mudar de lugar.

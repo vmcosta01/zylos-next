@@ -46,24 +46,18 @@ pub fn microfones(ffmpeg: &Path) -> Result<Vec<String>, Erro> {
 
 /// Lê o stderr do ffmpeg: linhas que contêm `(audio)` com o nome entre as primeiras aspas duplas; ignora "Alternative name".
 fn ler_microfones(stderr: &str) -> Vec<String> {
-    let mut nomes = Vec::new();
-    for linha in stderr.lines() {
-        if !linha.contains("(audio)") || linha.contains("Alternative name") {
-            continue;
-        }
-        let Some(abrir) = linha.find('"') else {
-            continue;
-        };
-        let resto = &linha[abrir + 1..];
-        let Some(fechar) = resto.find('"') else {
-            continue;
-        };
-        let nome = &resto[..fechar];
-        if !nome.is_empty() {
-            nomes.push(nome.to_string());
-        }
-    }
-    nomes
+    stderr
+        .lines()
+        .filter(|linha| linha.contains("(audio)") && !linha.contains("Alternative name"))
+        .filter_map(|linha| {
+            linha
+                .split('"')
+                .nth(1)
+                .filter(|_| linha.matches('"').count() >= 2)
+        })
+        .filter(|nome| !nome.is_empty())
+        .map(str::to_string)
+        .collect()
 }
 
 /// Argumentos do ffmpeg por sistema ("windows", "linux"; outro = Erro::Falta).
