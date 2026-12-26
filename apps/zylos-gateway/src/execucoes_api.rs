@@ -4639,7 +4639,7 @@ pub(crate) async fn post_executar(
     State(st): State<ExecucoesState>,
     quem: Identidade,
     Path(nome): Path<String>,
-    Json(mut pedido): Json<PedidoExecutar>,
+    Json(pedido): Json<PedidoExecutar>,
 ) -> Response {
     if !quem.pode_executar() {
         return sem_permissao("executar bots");
@@ -4844,8 +4844,6 @@ pub(crate) async fn post_executar(
     if !pedido.dados_de_fora.is_empty() {
         tarefa.push_str(&pedido.dados_de_fora);
         negar.push("*".to_string());
-        // Sem ferramenta não há o que comprovar: o juiz recusaria toda resposta que cita algo feito.
-        pedido.limites.sem_juiz_objetivo = true;
     }
     let inicio = Inicio {
         vaga: crate::cotas::Vaga::Pessoa,
