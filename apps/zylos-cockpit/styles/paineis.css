@@ -166,3 +166,16 @@
 .atalhos-lista kbd, .atalhos-lista code { font-family: var(--font-family-mono); font-size: var(--text-xs); padding: 0.125rem 0.375rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--sunken); color: var(--ink); }
 .cmd-palette-backdrop.atalhos-fundo { align-items: center; padding: var(--space-4); }
 .atalhos-painel.cmd-palette-overlay { max-width: none; max-height: calc(100vh - 2rem); display: block; overflow-y: auto; }
+
+/* ── F49.19: rosto do agente na sala de reunião ── */
+.sala-rosto { margin: 0; }
+.sala-rosto svg { display: block; width: 100%; border-radius: 12px; }
+.sala-rosto-fundo { fill: var(--sunken); }
+.sala-rosto-cabeca { fill: var(--surface); stroke: var(--border-strong); stroke-width: 2; }
+.sala-rosto-antena { fill: none; stroke: var(--border-strong); stroke-width: 3; stroke-linecap: round; }
+.sala-rosto-luz { fill: var(--signal); }
+.sala-rosto-bochecha { fill: var(--signal-bg); }
+.sala-rosto-boca { fill: var(--ink); stroke: var(--ink); stroke-width: 3; stroke-linejoin: round; }
+.sala-rosto-olhos { fill: var(--ink); transform-origin: 100px 74px; animation: sala-rosto-pisca 4.5s infinite; }
+@keyframes sala-rosto-pisca { 0%, 95%, 100% { transform: scaleY(1); } 97.5% { transform: scaleY(0.1); } }
+@media (prefers-reduced-motion: reduce) { .sala-rosto-olhos { animation: none; } }

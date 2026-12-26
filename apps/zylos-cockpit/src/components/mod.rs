@@ -53,6 +53,7 @@ pub mod resposta_pendente;
 pub(crate) mod rolagem_chat;
 pub mod sala;
 pub mod sala_cifra;
+pub mod sala_rosto;
 pub mod spaces_rail;
 pub mod terminais;
 pub mod tokens_panel;
