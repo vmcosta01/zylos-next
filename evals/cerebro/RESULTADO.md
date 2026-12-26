@@ -83,3 +83,15 @@ O que mudou depois desta medida, ainda sem nova medida completa:
 - `cerebro.buscar` põe lado a lado, no fim, as frases que respondem à pergunta. Num ensaio curto de uma chamada só, com os trechos já buscados, o mesmo modelo mostrou os dois lados em 5 de 8 conflitos e acertou 5 de 5 valores que mudaram.
 - A conferência da resposta (`zylos_agente::origens`) compara os valores em número. Se outro registro traz outro valor, a resposta volta uma vez ao modelo; se continuar igual, sai com um aviso. Aplicada às 120 respostas acima, ela aponta 7 dos 15 conflitos, 7 dos 15 valores que mudaram (o antigo) e nenhuma das outras 90. Essa nota não conta o aviso como acerto do modelo.
 - O corte de textos longos não parte mais um número no ponto (`R$ 1.` e `480,00`). Na busca só por palavras, "tudo junto" foi de 0,83 para 0,85 em acerto@5; a busca única ficou em 0,91.
+
+## A busca de conversas (89.1b e 89.4b)
+
+Medido no CI em 26/12/2026 com as 36 perguntas públicas em português do `huggingface/recall-eval`, sobre 153 conversas (38.476 mensagens). Para repetir: `cargo run -p zylos-exemplos --example busca_conversas -- <pasta>`. Conta quantas perguntas têm a mensagem certa entre os 8 primeiros achados.
+
+| o que se mostra | nos 8 primeiros | nos 5 primeiros | no primeiro | MRR |
+|---|---|---|---|---|
+| só a mensagem (antes) | 20 de 36 | 18 | 9 | 0,359 |
+| a troca em volta (89.4b) | 27 de 36 | 24 | 16 | 0,547 |
+| a troca, na ordem da lista única | 27 de 36 | 25 | 16 | 0,557 |
+
+A troca subiu 7 perguntas, mas não chegou às 32 do aceite: por isso a 89.4c (busca pelo sentido, com reordenação) entra. Pela tabela dos autores, só por palavras se acha 28.

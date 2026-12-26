@@ -245,7 +245,7 @@ fn texto_de(m: &Value) -> String {
     texto
 }
 
-/// Grava os achados no formato do `score.py` e devolve a nota em uma linha.
+/// Grava os achados no formato do `score.py` e devolve a nota, com as perguntas que ficaram de fora.
 fn dar_nota(
     perguntas: &[Pergunta],
     achados: Vec<Vec<Achado>>,
@@ -255,6 +255,7 @@ fn dar_nota(
     let mut posicoes = Vec::new();
     let mut tamanhos = Vec::new();
     let mut linhas = String::new();
+    let mut perdidas = Vec::new();
     for (p, mut lista) in perguntas.iter().zip(achados) {
         lista.truncate(PRIMEIROS);
         let mostradas: Vec<Vec<&Mensagem>> = lista
@@ -275,7 +276,10 @@ fn dar_nota(
             })
             .sum();
         let certa = |m: &&Mensagem| p.gold.contains(m);
-        posicoes.extend(mostradas.iter().position(|m| m.iter().any(certa)));
+        match mostradas.iter().position(|m| m.iter().any(certa)) {
+            Some(i) => posicoes.push(i),
+            None => perdidas.push(p.id.as_str()),
+        }
         tamanhos.push(letras);
         let linha = json!({"id": p.id, "hits": mostradas, "chars": letras});
         linhas.push_str(&format!("{linha}\n"));
@@ -286,12 +290,13 @@ fn dar_nota(
     let mrr: f64 = posicoes.iter().map(|p| 1.0 / (*p as f64 + 1.0)).sum();
     Ok(format!(
         "{} de {} entre os {PRIMEIROS} primeiros; {} no primeiro; {} nos 5 primeiros; MRR {:.3}; \
-         {} letras no meio da lista",
+         {} letras no meio da lista\n  fora dos {PRIMEIROS}: {}",
         posicoes.len(),
         perguntas.len(),
         ate(1),
         ate(5),
         mrr / perguntas.len() as f64,
         tamanhos[tamanhos.len() / 2],
+        perdidas.join(", "),
     ))
 }
