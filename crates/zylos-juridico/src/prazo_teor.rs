@@ -2,7 +2,7 @@
 //! dúvida saem as duas contas, a mais cedo primeiro. É sempre estimativa.
 
 use crate::calendario::{Calendario, SemExpediente};
-use crate::djen::Datas;
+use crate::djen::{self, Datas};
 use crate::ordem_teor::{ordem, pode_ser_penal, regime, teor_penal, PrazoLegal, Regime};
 use crate::prazo_escrito::{achar, audiencias, frases, limpar, outro_comeco, Escrito, Unidade};
 use chrono::{Duration, NaiveDate};
@@ -180,8 +180,7 @@ fn contas_escritas(
 
 /// No criminal, o prazo que não para até 20 de janeiro e vence antes das outras contas: réu
 /// preso, Lei Maria da Penha ou urgência (CPP, art. 798-A). Ele começa mesmo dentro do recesso;
-/// só o vencimento vai para o primeiro dia útil depois. Disponibilizado na véspera do recesso ou
-/// dentro dele, não se sabe se a publicação espera o expediente voltar: saem as duas contas.
+/// só o vencimento vai para o primeiro dia útil depois.
 fn contas_sem_suspensao(
     escritos: &[Escrito],
     disponibilizacao: NaiveDate,
@@ -189,17 +188,8 @@ fn contas_sem_suspensao(
     contas: &[Conta],
 ) -> Vec<Conta> {
     let cal = cal.sem_suspensao();
-    let publicacoes = [
-        cal.proximo_mesmo_no_recesso(disponibilizacao),
-        cal.proximo_expediente(disponibilizacao),
-    ];
     let mut novas: Vec<Conta> = Vec::new();
-    for publicacao in publicacoes {
-        let datas = Datas {
-            disponibilizacao,
-            publicacao,
-            inicio_prazo: cal.proximo_mesmo_no_recesso(publicacao),
-        };
+    for datas in djen::datas_sem_suspensao(disponibilizacao, &cal) {
         for c in escritos
             .iter()
             .filter_map(|e| conta_escrita(e, &datas, &cal, true))
