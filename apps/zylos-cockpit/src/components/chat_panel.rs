@@ -1472,7 +1472,7 @@ pub fn ChatPanel() -> impl IntoView {
                                     let msg_user = msgs[..i].iter().rposition(|m| m.role == MessageRole::User);
                                     let refazer = msg_user.map(|j| (msgs[j].content.clone(), super::versoes::historico_ate(&msgs, j)));
                                     let manter_i = super::versoes::guardadas_antes(&msgs, i);
-                                    let ultima = !loading && i + 1 == total;
+                                    let ultima = !loading && super::versoes::ultima_da_conversa(&msgs, i);
                                     view! {
                                         <div class="chat2-msg chat2-agente" id=ancora_dom>
                                             <div class="chat2-autor">

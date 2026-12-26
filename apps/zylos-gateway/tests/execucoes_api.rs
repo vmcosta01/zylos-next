@@ -671,7 +671,10 @@ async fn execucao_nova_da_mesma_conversa_recebe_o_resumo_da_anterior() {
     let texto = segunda["recuperacao"]["texto"].as_str().unwrap();
     assert!(texto.contains("Some a planilha de custos"), "{segunda}");
     // O bloco diz que o trabalho anterior acabou e o que ele respondeu.
-    assert!(texto.contains("- situação: terminou"), "{segunda}");
+    assert!(
+        texto.contains("- situação: a execução terminou e não havia plano"),
+        "{segunda}"
+    );
     let resposta = primeira["resposta"].as_str().unwrap();
     assert!(
         texto.contains(&format!("- resultado: {resposta}")),

@@ -80,19 +80,30 @@ pub(crate) fn dados_da(e: &Execucao) -> Dados {
     }
 }
 
+/// Plano sem item aberto. O pedido pode ter mais do que o bot pôs no plano.
+const PLANO_FEITO: &str = "terminou, sem nada pendente no plano; não recomece; se a pessoa pedir \
+    para continuar, faça só o que o pedido tinha fora do plano; senão, siga só com o que for \
+    pedido agora";
+
+/// Sem plano, o pedido anterior pode ter passos que a execução não fez: quem decide é o
+/// modelo, comparando o pedido com o resultado.
+const SEM_PLANO: &str = "a execução terminou e não havia plano; se a pessoa pedir para \
+    continuar, compare o pedido com o resultado e faça já o que ainda falta, sem refazer o que \
+    está pronto; senão, siga só com o que for pedido agora";
+
 /// Como o trabalho anterior acabou, a partir do estado e de haver item aberto no plano.
 fn situacao_da(e: &Execucao, tem_item_aberto: bool) -> Option<String> {
-    match e.estado {
-        EstadoExecucao::Concluida => Some(if tem_item_aberto {
-            "a execução terminou, mas o plano ficou com itens abertos".into()
-        } else {
-            "terminou, sem nada pendente no plano; não recomece, siga só com o que for pedido agora"
-                .into()
-        }),
-        EstadoExecucao::Falhou => Some("parou por erro antes de terminar".into()),
-        EstadoExecucao::Cancelada => Some("foi cancelada antes de terminar".into()),
-        _ => None,
-    }
+    let situacao = match e.estado {
+        EstadoExecucao::Concluida if tem_item_aberto => {
+            "a execução terminou, mas o plano ficou com itens abertos"
+        }
+        EstadoExecucao::Concluida if e.plano.is_empty() => SEM_PLANO,
+        EstadoExecucao::Concluida => PLANO_FEITO,
+        EstadoExecucao::Falhou => "parou por erro antes de terminar",
+        EstadoExecucao::Cancelada => "foi cancelada antes de terminar",
+        _ => return None,
+    };
+    Some(situacao.into())
 }
 
 /// O primeiro item ainda não feito do plano (em andamento ganha do pendente) e os
@@ -186,9 +197,20 @@ mod tests {
         e.estado = EstadoExecucao::Concluida;
         e.resposta = Some("login reescrito".into());
         let d = dados_da(&e);
-        assert_eq!( d.situacao.as_deref(), Some("terminou, sem nada pendente no plano; não recomece, siga só com o que for pedido agora") );
+        assert_eq!(d.situacao.as_deref(), Some(SEM_PLANO));
         assert_eq!(d.resultado.as_deref(), Some("login reescrito"));
     }
+
+    #[test]
+    fn concluida_com_o_plano_feito_diz_que_nada_ficou_pendente() {
+        let mut e = execucao_com_plano();
+        e.estado = EstadoExecucao::Concluida;
+        for i in &mut e.plano {
+            i.estado = "feito".into();
+        }
+        assert_eq!(dados_da(&e).situacao.as_deref(), Some(PLANO_FEITO));
+    }
+
     #[test]
     fn concluida_com_plano_aberto_diz_que_ficou_aberto() {
         let mut e = execucao_com_plano();

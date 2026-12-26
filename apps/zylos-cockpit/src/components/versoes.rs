@@ -17,6 +17,26 @@ pub struct Versao {
     pub raciocinio: Option<String>,
 }
 
+/// Comando que a própria tela responde (`/estado`, `/ajuda`, `/modelo`): a resposta é uma
+/// mensagem System. Não vai ao bot nem fica guardado na thread.
+fn comando_da_tela(msgs: &[ChatMessage], i: usize) -> bool {
+    msgs[i].role == MessageRole::User
+        && msgs[i].content.trim_start().starts_with('/')
+        && msgs
+            .get(i + 1)
+            .is_some_and(|m| m.role == MessageRole::System)
+}
+
+/// A mensagem `i` faz parte da conversa com o bot (as da tela ficam de fora).
+fn da_conversa(msgs: &[ChatMessage], i: usize) -> bool {
+    msgs[i].role != MessageRole::System && !comando_da_tela(msgs, i)
+}
+
+/// Depois da mensagem `i` só há mensagens da tela: ela ainda pode ser refeita.
+pub fn ultima_da_conversa(msgs: &[ChatMessage], i: usize) -> bool {
+    (i + 1..msgs.len()).all(|j| !da_conversa(msgs, j))
+}
+
 /// Monta o histórico (User/Bot anteriores, sem System) até o índice `ate`
 /// (exclusivo), na versão ativa de cada resposta. Formato esperado pelo gateway:
 /// `{"papel": "usuario"|"assistente", "texto": "..."}`.
@@ -30,7 +50,10 @@ pub fn historico_ate(msgs: &[ChatMessage], ate: usize) -> Vec<serde_json::Value>
     let mut total = 0;
     let mut recentes: Vec<(&str, String)> = msgs
         .iter()
+        .enumerate()
         .take(ate)
+        .filter(|(i, _)| da_conversa(msgs, *i))
+        .map(|(_, m)| m)
         .rev()
         .filter_map(|m| match m.role {
             MessageRole::User => Some((PAPEL_USUARIO, m)),
@@ -57,11 +80,10 @@ pub fn historico_ate(msgs: &[ChatMessage], ate: usize) -> Vec<serde_json::Value>
 }
 
 /// Quantas mensagens User/Bot vêm antes de `ate`: é o `manter` do corte
-/// da thread no gateway (System não conta).
+/// da thread no gateway (System e comando da tela não contam).
 pub fn guardadas_antes(msgs: &[ChatMessage], ate: usize) -> usize {
-    msgs.iter()
-        .take(ate.min(msgs.len()))
-        .filter(|m| matches!(m.role, MessageRole::User | MessageRole::Bot))
+    (0..ate.min(msgs.len()))
+        .filter(|&i| da_conversa(msgs, i))
         .count()
 }
 
@@ -132,6 +154,32 @@ mod tests {
         let mut m = msg(MessageRole::Bot, content);
         m.model = model.map(|s| s.to_string());
         m
+    }
+
+    #[test]
+    fn comando_da_tela_nao_entra_na_conversa() {
+        let msgs = vec![
+            msg(MessageRole::User, "conta"),
+            bot("37", None),
+            msg(MessageRole::User, "/estado"),
+            msg(MessageRole::System, "terminou"),
+        ];
+        assert!(ultima_da_conversa(&msgs, 1));
+        assert_eq!(guardadas_antes(&msgs, msgs.len()), 2);
+        assert_eq!(historico_ate(&msgs, msgs.len()).len(), 2);
+    }
+
+    #[test]
+    fn comando_que_vai_ao_bot_entra_na_conversa() {
+        let msgs = vec![
+            msg(MessageRole::User, "conta"),
+            bot("37", None),
+            msg(MessageRole::User, "/resumir tudo"),
+            bot("resumo", None),
+        ];
+        assert!(!ultima_da_conversa(&msgs, 1));
+        assert!(ultima_da_conversa(&msgs, 3));
+        assert_eq!(guardadas_antes(&msgs, msgs.len()), 4);
     }
 
     #[test]
