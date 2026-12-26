@@ -231,7 +231,7 @@ fn AlcanceDoBot(
             </small>
             {move || confirmando.get().then(|| view! {
                 <div role="alert" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-                    <span>{crate::t!("Ligar para este bot?", "Turn it on for this bot?")}</span>
+                    <span>{crate::t!("Cada foto da tela vai para o modelo de IA com tudo o que estiver à vista, inclusive nomes de pastas. Ligar para este bot?", "Each screenshot goes to the AI model with everything in view, including folder names. Turn it on for this bot?")}</span>
                     <button class="btn btn-sm" data-teste=format!("inteiro-ligar-{}", bot.get_value()) on:click=ligar>
                         {crate::t!("Ligar mesmo assim", "Turn on anyway")}
                     </button>
