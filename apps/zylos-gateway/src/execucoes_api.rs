@@ -3720,8 +3720,12 @@ pub(crate) async fn iniciar_ajustado(
             sistema.push_str(&t);
         }
     }
-    // 65.18: o jeito direto vale para quem fala com a pessoa, não para subagente.
-    if crate::ajustes::ler_ou_padrao().resposta_direta && pedido.pai.is_none() {
+    // 65.18: o jeito direto vale para quem fala com a pessoa, não para subagente (nem para o
+    // zylos chamado de dentro de um agente externo, marcado com `ZYLOS_NINHADA`).
+    if crate::ajustes::ler_ou_padrao().resposta_direta
+        && pedido.pai.is_none()
+        && !pedido.cliente.aninhada
+    {
         sistema.push_str("\n\n## Jeito de responder\n");
         sistema.push_str(zylos_agente::modo_direto::INSTRUCAO);
     }
