@@ -28,11 +28,11 @@ Não use para mudança puramente cosmética sem tocar comportamento, formato ou 
 ## Passos
 
 1. Leia o diff (`git.diff`). Descreva o que a mudança faz em uma frase.
-2. Ache o fato único de que a segurança depende. Se não houver um, divida a mudança.
+2. Ache o fato único de que a segurança depende. Se forem vários, divida a mudança; se ela não se divide, prove cada um.
 3. Comece por `codigo.impacto` e `codigo.ligacoes` para mapear quem chama e quem é chamado. Depois procure onde a busca de texto para: JSON, coluna, rede, configuração, consumidor externo.
 4. Prove o fato rodando código (`codigo.executar` ou `testes.rodar`) que chama o código real, não uma cópia. Se o degrau 4 falhar, suba para o 5.
 5. Liste riscos com lugar, chance e custo. Liste o que foi descartado e por quê.
-6. Entregue: o que faz, o fato único (provado ou NÃO provado), riscos, descartados, o que fazer antes de juntar.
+6. Entregue: o que faz, o fato único (provado ou NÃO provado), riscos, descartados, o que fazer antes de juntar. Com o fato NÃO provado, a mudança não está segura: diga isso primeiro.
 
 ## Autoconferência
 

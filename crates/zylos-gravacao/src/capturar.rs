@@ -130,6 +130,8 @@ pub fn gravar(o: &Opcoes, parar: &dyn Fn() -> bool) -> Result<usize, Erro> {
         }
         acabou = filho
             .try_wait()
+            // Sem isto o ffmpeg seguiria gravando a tela sozinho.
+            .inspect_err(|_| drop(filho.kill()))
             .map_err(|e| falha("ffmpeg", e.to_string()))?;
         thread::sleep(OLHADA);
     }

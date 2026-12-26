@@ -20,13 +20,13 @@ Use antes de construir um plano, desenho ou mudança que ainda não foi decidido
 - Fato se descobre, nunca se pergunta. Decisão se pergunta, nunca se assume.
 - Pergunte só decisões que já podem ser tomadas e são independentes entre si.
 - No máximo 5 perguntas por rodada, numeradas.
-- Cada pergunta tem resposta recomendada, escrita para que "sim" aceite a recomendação.
+- Cada pergunta tem resposta recomendada, escrita para que "sim" aceite a recomendação. Um "sim" sozinho aceita todas as da rodada.
 - Não construa antes do sim final.
 
 ## Procedimento
 
 1. Monte a árvore de decisões. Cada decisão ramifica em decisões que dependem dela.
-2. Descubra os fatos antes de perguntar. Use `arquivos.ler`, `codigo.ligacoes` e `codigo.impacto` para buscar em arquivos e código. Se a busca for longa, abra uma filha com `agente.delegar` e deixe a busca em andamento sem substituir nenhuma pergunta.
+2. Descubra os fatos antes de perguntar. Use `arquivos.ler`, `codigo.ligacoes` e `codigo.impacto` para buscar em arquivos e código. Se a busca for longa, abra uma filha com `agente.delegar` e espere a resposta antes de perguntar o que depende dela.
 3. Liste a fronteira: decisões cujos pré-requisitos já foram resolvidos e que são independentes entre si.
 4. Pergunte toda a fronteira de uma vez, numerada, no máximo 5 por rodada. Formato:
 
@@ -36,7 +36,7 @@ Use antes de construir um plano, desenho ou mudança que ainda não foi decidido
 5. Escreva cada pergunta em linguagem simples. Diga o que muda para a pessoa em cada opção. Não use termo técnico sem explicar.
 6. Com as respostas, resolva a rodada e monte a próxima fronteira. Repita até a fronteira ficar vazia.
 7. Quando não houver decisão aberta, resuma o entendimento em poucas linhas e peça o sim.
-8. Só construa depois do sim. Se a pessoa corrigir o resumo, volte ao passo 3 com a correção.
+8. Só construa depois do sim. Se a pessoa corrigir o resumo, volte ao passo 2 com a correção.
 
 ## Quando não dá certo
 

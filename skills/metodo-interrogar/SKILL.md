@@ -36,7 +36,7 @@ Se a intenção não couber em poucas frases, divida a mudança e revise uma par
 
 ## 2. Mandar adversários
 
-Abra uma conversa nova para cada adversário, com a intenção e o diff.
+Abra uma conversa nova para cada adversário (`agente.delegar`), só com a intenção e o diff.
 Dê a cada um uma pasta própria com a mudança aplicada, incluindo alterações ainda não confirmadas.
 Ordene cada adversário a tentar quebrar a mudança, não a confirmar.
 Se um adversário falhar, siga com os restantes e registre a queda.

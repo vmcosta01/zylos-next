@@ -30,7 +30,7 @@ Não use para tarefa de uma ação só, nem para registrar cada comando executad
 ## Passos
 
 1. Abra `.zylos/decisoes/<tarefa>.tsv`. Se não existir, crie com o cabeçalho `ts	fase	decisao	porque	evidencia	resultado`, separado por TAB. `ts` em ISO 8601 UTC.
-2. Ao decidir algo questionável, acrescente uma linha no fim do arquivo (com `>>` em `codigo.executar`; nunca reescreva o arquivo inteiro).
+2. Ao decidir algo questionável, acrescente uma linha no fim do arquivo (com `printf '%s\t…\n' … >>` em `codigo.executar`, cada célula entre aspas simples; nunca reescreva o arquivo inteiro).
 3. Preencha `porque` em palavras simples, não com jargão. Preencha `evidencia` com o ponteiro que prova a decisão.
 4. Se a decisão mudar, acrescente linha nova citando a anterior em `evidencia`. Não apague nem altere a linha antiga.
 5. No fim do trabalho, confira o diário contra o que de fato foi feito (`git.diff` e `arquivos.ler`).

@@ -31,7 +31,7 @@ Não use para trabalho que ainda não passou nos testes, nem para empilhar vári
 3. Procure no diff: sobra, segredo, caminho pessoal, mudança que ninguém pediu.
 4. Remova o que achou. Rode os testes de novo.
 5. Simplifique só o que acabou de mudar (`/simplificar`). Não reescreva o projeto todo.
-6. Se o diff cresceu além de uma ideia, divida em dois PRs.
+6. Se o diff cresceu além de uma ideia, divida em dois PRs e repita os passos 1 a 5 em cada um.
 
 ## Revisão
 

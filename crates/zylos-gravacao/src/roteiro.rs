@@ -65,6 +65,10 @@ fn relogio(ms: u64) -> String {
     format!("{:02}:{:02}", ms / 60_000, (ms % 60_000) / 1000)
 }
 
+fn em_uma_linha(texto: &str) -> String {
+    texto.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 /// Linha Markdown de uma marca; `passo` é o número usado no texto da foto.
 fn linha_marca(marca: &Marca, passo: usize) -> String {
     match marca {
@@ -75,8 +79,7 @@ fn linha_marca(marca: &Marca, passo: usize) -> String {
             ..
         } => {
             // O alvo é o título de uma janela: numa linha só, para não virar outro passo.
-            let alvo = alvo.split_whitespace().collect::<Vec<_>>().join(" ");
-            format!("- Clique em ({x}, {y}) em «{alvo}»")
+            format!("- Clique em ({x}, {y}) em «{}»", em_uma_linha(alvo))
         }
         Marca::Clique { x, y, .. } => format!("- Clique em ({x}, {y})"),
         Marca::Tecla { texto, .. } => format!("- Digita `{texto}`"),
@@ -87,7 +90,7 @@ fn linha_marca(marca: &Marca, passo: usize) -> String {
 
 /// Roteiro em Markdown: um passo por trecho de fala, com as marcas do seu intervalo.
 pub fn roteiro(titulo: &str, trechos: &[Trecho], marcas: &[Marca]) -> String {
-    let mut saida = format!("# {titulo}\n\n");
+    let mut saida = format!("# {}\n\n", em_uma_linha(titulo));
     let mut passos: Vec<&Trecho> = trechos
         .iter()
         .filter(|t| !t.texto.trim().is_empty())

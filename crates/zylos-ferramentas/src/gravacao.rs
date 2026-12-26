@@ -84,6 +84,7 @@ impl Ferramenta for GravacaoRoteiro {
             arquivos::resolver(&raiz, &format!("{caminho}/marcas.jsonl"))?;
         }
         arquivos::resolver(&raiz, &format!("{saida}/fotos"))?;
+        arquivos::resolver(&raiz, &format!("{saida}/roteiro.md"))?;
 
         // Se a execução for abandonada, o guarda cancela e o ffmpeg ou o whisper morre junto.
         let cancelar = ctx.cancelar.child_token();

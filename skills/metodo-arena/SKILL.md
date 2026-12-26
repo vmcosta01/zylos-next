@@ -47,7 +47,8 @@ Se um candidato falhar ou não entregar, siga com os restantes e registre a qued
 Escolha um juiz que não escreveu nenhum candidato.
 O juiz nota cada candidato critério a critério, contra a rubrica, sem nota única por sensação.
 Se o juiz e você concordam na base, a escolha está confirmada.
-Se divergem, revise a rubrica: ou há viés, ou a rubrica é ambígua. Ajuste a rubrica e julgue de novo.
+Se divergem, revise a rubrica: ou há viés, ou a rubrica é ambígua. Ajuste a rubrica e julgue mais uma vez.
+Se ainda divergirem, siga com a base mais fácil de estender e registre a divergência.
 Prefira como base a solução que um mantenedor futuro estende sem quebrar as invariantes.
 
 ## 4. Enxertar

@@ -29,14 +29,14 @@ Não use para corrigir defeito, para mudar requisito ou para adicionar recurso. 
 
 1. Rode os testes do trecho que será mexido (`testes.rodar`). Anote o resultado.
 2. Se não há teste, escreva um teste do comportamento atual antes de tocar no código.
-3. Se o teste novo falha no código atual, pare. O comportamento atual não está claro.
-4. Guarde o diff inicial (`git.diff`). Ele é o ponto de volta.
+3. Se o teste novo falha no código atual, ele descreve o comportamento errado: corrija o teste até passar. Se não conseguir dizer qual é o comportamento atual, pare e pergunte.
+4. Faça um commit do estado verde no seu ramo. Ele é o ponto de volta.
 
 ## Passos pequenos
 
 1. Faça uma mudança de forma por vez.
 2. Rode os testes afetados (`testes.rodar`). Só avance com tudo verde.
-3. Se um teste quebrar, desfça o passo e divida em dois menores.
+3. Se um teste quebrar, desfaça o passo e divida em dois menores.
 4. Antes de mexer em um trecho, veja o que depende dele (`codigo.impacto`).
 
 ## Os três tipos de erro
