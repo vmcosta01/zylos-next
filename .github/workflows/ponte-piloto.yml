@@ -76,8 +76,8 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           choco install fossil -y --no-progress
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          New-Item -ItemType Directory "$env:RUNNER_TEMP\joplin" | Out-Null
-          npm install --prefix "$env:RUNNER_TEMP\joplin" --no-audit --no-fund joplin@3.7.1
+          Copy-Item -Recurse crates\zylos-ponte\tests\joplin "$env:RUNNER_TEMP\joplin"
+          npm ci --prefix "$env:RUNNER_TEMP\joplin" --no-audit --no-fund
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Conexão guardada por um programa inventado, no ramo de 32 bits
         run: |
