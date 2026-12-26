@@ -131,6 +131,21 @@ pub struct Datas {
     pub inicio_prazo: NaiveDate,
 }
 
+/// As datas do prazo que corre no recesso (CPP, art. 798-A, I a III). Disponibilizada na véspera
+/// do recesso ou dentro dele, não se sabe se a publicação espera o expediente voltar: a primeira
+/// conta diz que não, a segunda diz que sim.
+pub fn datas_sem_suspensao(disponibilizacao: NaiveDate, cal: &Calendario) -> [Datas; 2] {
+    [
+        cal.proximo_mesmo_no_recesso(disponibilizacao),
+        cal.proximo_expediente(disponibilizacao),
+    ]
+    .map(|publicacao| Datas {
+        disponibilizacao,
+        publicacao,
+        inicio_prazo: cal.proximo_mesmo_no_recesso(publicacao),
+    })
+}
+
 /// As datas estimadas a partir da disponibilização.
 pub fn datas(disponibilizacao: NaiveDate, cal: &Calendario) -> Datas {
     let publicacao = cal.proximo_expediente(disponibilizacao);
