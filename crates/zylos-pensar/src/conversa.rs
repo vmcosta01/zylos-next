@@ -860,6 +860,10 @@ pub fn extrair_conversa(lingua: Lingua, v: &Value) -> Result<RespostaConversa, E
     }
 }
 
+/// Quantas vezes o prazo normal vale para uma resposta em stream: 10 min com os 2 de fábrica,
+/// como nos SDKs oficiais.
+const FATOR_STREAM: u32 = 5;
+
 /// Uma volta da conversa com o provedor.
 pub async fn conversar(
     cliente: &reqwest::Client,
@@ -874,6 +878,13 @@ pub async fn conversar(
         corpo["stream"] = json!(true);
         corpo["stream_options"] = json!({"include_usage": true});
     }
+    // O prazo cobre a resposta inteira. Em stream o servidor segue mandando enquanto escreve, e
+    // cortar em 2 min perdia resposta longa ou de serviço lento (F80.9).
+    let tempo_limite = if em_stream {
+        p.tempo_limite * FATOR_STREAM
+    } else {
+        p.tempo_limite
+    };
     let cliente = cliente_da_ficha(cliente, p.provedor).await?;
     // F54.3: o recibo de saída é gravado antes de o pedido sair; sem recibo, não sai.
     let bytes = serde_json::to_vec(&corpo).map_err(|e| estranha(e.to_string()))?;
@@ -898,7 +909,7 @@ pub async fn conversar(
             url: &url,
             cab,
             corpo: Some(bytes),
-            tempo_limite: p.tempo_limite,
+            tempo_limite,
             consentimento,
         },
         |trecho| ErroProvedor::Recusou {
@@ -907,7 +918,7 @@ pub async fn conversar(
             espera_s: None,
             repetir: None,
         },
-        |e| erro_de_rede_com(e, p.chave, p.tempo_limite),
+        |e| erro_de_rede_com(e, p.chave, tempo_limite),
     )
     .await?;
     let status = resp.status();
@@ -918,7 +929,7 @@ pub async fn conversar(
     let texto = match crate::corpo::ler_resposta(&mut resp, status.is_success()).await {
         Ok(t) => t,
         Err(crate::corpo::Falha::Rede(e)) => {
-            return Err(erro_de_rede_com(e, p.chave, p.tempo_limite))
+            return Err(erro_de_rede_com(e, p.chave, tempo_limite))
         }
         Err(crate::corpo::Falha::Grande(mb)) => return Err(crate::corpo::grande_demais(mb)),
     };
@@ -1020,6 +1031,39 @@ mod tests {
             rapido: false,
             devolver_raciocinio: false,
         }
+    }
+
+    /// Um provedor que leva `demora` para acabar de responder.
+    async fn provedor_lento(demora: Duration) -> String {
+        let app = axum::Router::new().fallback(move || async move {
+            tokio::time::sleep(demora).await;
+            json!({"choices": [{"message": {"content": "oi"}, "finish_reason": "stop"}]})
+                .to_string()
+        });
+        let ouvinte = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endereco = ouvinte.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(ouvinte, app).await.unwrap() });
+        format!("http://{endereco}/v1")
+    }
+
+    #[tokio::test]
+    async fn stream_tem_prazo_maior_que_o_pedido_comum() {
+        let mut p = prov(Lingua::OpenaiChat);
+        p.endereco = provedor_lento(Duration::from_millis(600)).await;
+        let (c, m) = (tests_segredo("k"), conversa());
+        let cliente = reqwest::Client::new();
+        let mut pedir = pedido(&p, &c, &m, &[]);
+        pedir.tempo_limite = Duration::from_millis(300);
+        let sem_stream = conversar(&cliente, pedir).await;
+        assert!(
+            matches!(sem_stream, Err(ErroProvedor::TempoEsgotado { .. })),
+            "{sem_stream:?}"
+        );
+        p.suporta_streaming = Some(true);
+        let mut pedir = pedido(&p, &c, &m, &[]);
+        pedir.tempo_limite = Duration::from_millis(300);
+        let r = conversar(&cliente, pedir).await.unwrap();
+        assert_eq!(r.texto(), "oi");
     }
 
     #[test]

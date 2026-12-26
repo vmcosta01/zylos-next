@@ -143,7 +143,8 @@ impl Medicao {
             pasta.join("saida/provedores.toml"),
             format!(
                 "[[provedor]]\nnome = \"repasse\"\nlingua = \"openai_chat\"\nendereco = \"{}/v1\"\n\
-                 rede_interna = true\nsuporta_ferramentas = true\nsuporta_streaming = true\n",
+                 rede_interna = true\nsuporta_ferramentas = true\nsuporta_streaming = true\n\
+                 max_saida = 32000\n",
                 self.endereco()
             ),
         )
