@@ -6706,6 +6706,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "integer-encoding"
+version = "3.0.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8bb03732005da905c88227371639bf1ad885cc712789c011c31c5fb3ab3ccf02"
+
+[[package]]
 name = "interpolator"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -10410,6 +10416,15 @@ checksum = "8c04f5d74368e4d0dfe06c45c8627c81bd7c317d52762d118fb9b3076f6420fd"
 
 [[package]]
 name = "ordered-float"
+version = "3.9.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f1e1c390732d15f1d48471625cd92d154e66db2c56645e29a9cd26f4699f72dc"
+dependencies = [
+ "num-traits",
+]
+
+[[package]]
+name = "ordered-float"
 version = "4.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7bb71e1b3fa6ca1c61f383464aaf2bb0e2f8e772a1f01d486832464de363b951"
@@ -10584,6 +10599,28 @@ dependencies = [
  "redox_syscall",
  "smallvec",
  "windows-link 0.2.1",
+]
+
+[[package]]
+name = "parquet"
+version = "58.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "22a6d70bbb0492cb52202f786ef0435d763dbaa577d7658db929321cec7930b3"
+dependencies = [
+ "ahash",
+ "bytes",
+ "chrono",
+ "half",
+ "hashbrown 0.17.1",
+ "num-bigint",
+ "num-integer",
+ "num-traits",
+ "paste",
+ "seq-macro",
+ "snap",
+ "thrift",
+ "twox-hash",
+ "zstd 0.13.5",
 ]
 
 [[package]]
@@ -13829,6 +13866,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "snap"
+version = "1.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "199905e6153d6405f9728fe44daace35f8f837bbf830bb6e85fbd5828709a886"
+
+[[package]]
 name = "socket2"
 version = "0.6.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -15320,6 +15363,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1ad99c4c6d32803332c548b1af0540b357b3f5fc0be8f6c6bfe8b2e6ae784070"
 dependencies = [
  "cfg-if",
+]
+
+[[package]]
+name = "thrift"
+version = "0.23.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1f650151e44bb59950b3adf32de0064813d1148f34f4884b7f5b539f29596859"
+dependencies = [
+ "byteorder",
+ "integer-encoding",
+ "ordered-float 3.9.2",
+ "uuid",
 ]
 
 [[package]]
@@ -19624,6 +19679,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "zylos-cerebro"
+version = "1.0.0"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "futures",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "serde_yaml",
+ "sha2 0.10.9",
+ "strsim 0.10.0",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "uuid",
+ "zylos-migracoes",
+ "zylos-rag",
+ "zylos-verification",
+]
+
+[[package]]
 name = "zylos-channels"
 version = "1.0.0"
 dependencies = [
@@ -20016,6 +20094,7 @@ dependencies = [
  "async-trait",
  "axum 0.7.9",
  "base64 0.22.1",
+ "parquet",
  "reqwest 0.12.28",
  "serde",
  "serde_json",
@@ -20028,7 +20107,9 @@ dependencies = [
  "zylos-agente",
  "zylos-avaliacao",
  "zylos-browser",
+ "zylos-cerebro",
  "zylos-egress",
+ "zylos-empresa",
  "zylos-evolucao",
  "zylos-ferramentas",
  "zylos-fluxos",
@@ -20220,6 +20301,7 @@ dependencies = [
  "zylos-browser-persistent",
  "zylos-browser-takeover",
  "zylos-celular-canal",
+ "zylos-cerebro",
  "zylos-channels",
  "zylos-cli-skill-gen",
  "zylos-computer-view",
@@ -20238,6 +20320,7 @@ dependencies = [
  "zylos-grafo",
  "zylos-grafo-codigo",
  "zylos-integrations",
+ "zylos-juridico",
  "zylos-juridico-ferramentas",
  "zylos-live-comm",
  "zylos-mcp-servidor",
@@ -20864,6 +20947,8 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+ "zylos-agente",
+ "zylos-cerebro",
  "zylos-ferramentas",
  "zylos-rag",
 ]

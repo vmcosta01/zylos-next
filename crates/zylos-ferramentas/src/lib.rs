@@ -911,10 +911,7 @@ impl Registro {
         }
         #[cfg(feature = "memoria")]
         {
-            let pasta = ambiente("ZYLOS_MEMORIA_DIR")
-                .filter(|v| !v.trim().is_empty())
-                .map(PathBuf::from)
-                .unwrap_or_else(|| zylos_pensar::casa_zylos(ambiente).join("memoria"));
+            let pasta = memoria::pasta_do_ambiente(ambiente);
             let emb = zylos_rag::do_ambiente(ambiente);
             let minimo = ambiente("ZYLOS_MEMORIA_SIMILARIDADE").and_then(|v| v.trim().parse().ok());
             match memoria::do_arquivo_com(&pasta, Some(emb.clone()), minimo) {

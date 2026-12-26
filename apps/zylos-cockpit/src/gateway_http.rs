@@ -99,15 +99,8 @@ fn corpo_json<B: Serialize>(body: &B) -> Result<Option<String>, ErroHttp> {
         .map_err(|e| ErroHttp::sem_status(e.to_string()))
 }
 
-/// Envia o pedido (com o token) e confere o status. Não é genérico de propósito: as
-/// variantes por tipo só acrescentam a leitura do JSON ([`ler`]), o que mantém o wasm pequeno.
-/// `detalhado` põe no texto do erro o motivo que o gateway deu ([`texto_do_problema`]).
-async fn enviar(
-    metodo: Metodo,
-    path: &str,
-    corpo: Option<String>,
-    detalhado: bool,
-) -> Result<Response, ErroHttp> {
+/// Envia o pedido, com o token.
+async fn mandar(metodo: Metodo, path: &str, corpo: Option<String>) -> Result<Response, ErroHttp> {
     let url = url_http(path)?;
     let req: RequestBuilder = match metodo {
         Metodo::Get => Request::get(&url),
@@ -117,7 +110,7 @@ async fn enviar(
         Metodo::Delete => Request::delete(&url),
     };
     let req = crate::auth::authed(req);
-    let resp = match corpo {
+    match corpo {
         Some(c) => {
             req.header("Content-Type", "application/json")
                 .body(c)
@@ -127,7 +120,19 @@ async fn enviar(
         }
         None => req.send().await,
     }
-    .map_err(rede)?;
+    .map_err(rede)
+}
+
+/// Envia o pedido (com o token) e confere o status. Não é genérico de propósito: as
+/// variantes por tipo só acrescentam a leitura do JSON ([`ler`]), o que mantém o wasm pequeno.
+/// `detalhado` põe no texto do erro o motivo que o gateway deu ([`texto_do_problema`]).
+async fn enviar(
+    metodo: Metodo,
+    path: &str,
+    corpo: Option<String>,
+    detalhado: bool,
+) -> Result<Response, ErroHttp> {
+    let resp = mandar(metodo, path, corpo).await?;
     if !resp.ok() {
         let status = resp.status();
         let texto = if detalhado {
@@ -205,6 +210,22 @@ pub async fn put_json_detalhado<B: Serialize, T: DeserializeOwned>(
     Ok(ler(enviar(Metodo::Put, path, corpo_json(body)?, true).await?).await?)
 }
 
+/// `PUT path`; o 409 não é erro, é a segunda resposta possível, e vem em `Err`.
+pub async fn put_json_ou_conflito<B: Serialize, T: DeserializeOwned>(
+    path: &str,
+    body: &B,
+) -> Result<Result<T, T>, ErroHttp> {
+    let resp = mandar(Metodo::Put, path, corpo_json(body)?).await?;
+    match resp.status() {
+        409 => Ok(Err(resp.json().await.map_err(rede)?)),
+        200..=299 => ler(resp).await.map(Ok),
+        status => Err(ErroHttp {
+            status: Some(status),
+            texto: texto_do_problema(status, &resp.text().await.unwrap_or_default()),
+        }),
+    }
+}
+
 /// `GET path` → JSON.
 pub async fn get_json<T: DeserializeOwned>(path: &str) -> Result<T, String> {
     Ok(get_json_http(path).await?)
@@ -216,6 +237,24 @@ pub async fn post_json<B: Serialize, T: DeserializeOwned>(
     body: &B,
 ) -> Result<T, String> {
     Ok(post_json_http(path, body).await?)
+}
+
+/// `POST path` com o arquivo no corpo → JSON, com o motivo no erro.
+pub async fn post_arquivo<T: DeserializeOwned>(
+    path: &str,
+    arquivo: &web_sys::File,
+) -> Result<T, String> {
+    let resp = crate::auth::authed(Request::post(&url_http(path)?))
+        .body(arquivo.clone())
+        .map_err(rede)?
+        .send()
+        .await
+        .map_err(rede)?;
+    if !resp.ok() {
+        let texto = resp.text().await.unwrap_or_default();
+        return Err(texto_do_problema(resp.status(), &texto));
+    }
+    Ok(ler(resp).await?)
 }
 
 /// `PUT path` com corpo JSON → JSON.

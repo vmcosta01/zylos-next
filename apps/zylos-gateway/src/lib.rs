@@ -20,11 +20,20 @@ pub mod axiom_logging;
 pub mod backup;
 pub mod bots_api;
 pub mod busca_conversas;
+pub mod caderno_api;
+pub mod caderno_importar;
 pub mod caixa_aprovacoes;
 pub mod canais_api;
 pub mod canais_nativos;
 pub mod catalogo_operacoes;
 pub mod celular;
+pub(crate) mod cerebro_anotar;
+pub(crate) mod cerebro_arrumar;
+pub(crate) mod cerebro_busca;
+pub mod cerebro_escrita;
+pub mod cerebro_esquecer;
+pub mod cerebro_ficha;
+pub mod cerebro_levar;
 pub mod channels_api;
 pub mod ci_api;
 pub mod ci_repair;
@@ -254,13 +263,6 @@ fn arquivo_do_banco(url: &str) -> &str {
     caminho.split('?').next().unwrap_or(caminho)
 }
 
-/// Abre o grafo de memória a partir da URL de `ZYLOS_MEMORY_DB` (ou do padrão da pasta de dados).
-fn abrir_grafo_de_memoria(
-    url: &str,
-) -> zylos_memory_system::Result<zylos_memory_system::ContextGraph> {
-    zylos_memory_system::ContextGraph::open(arquivo_do_banco(url))
-}
-
 /// Span de cada requisição HTTP para o log: método e CAMINHO, nunca a query string. Nos WebSockets o
 /// navegador manda o JWT em `?access_token=`, e o span padrão do `tower-http` gravaria a URL inteira.
 pub fn span_sem_query<B>(req: &axum::http::Request<B>) -> tracing::Span {
@@ -369,7 +371,7 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
             .await
         })
     });
-    let spaces = spaces_api::create_spaces_router(spaces_store);
+    let spaces = spaces_api::create_spaces_router(spaces_store.clone());
     // Falhas de agentes: o gravador assina o barramento e guarda o que virou toast (`ZYLOS_FAILURES_DB`).
     let failures_store = tokio::task::block_in_place(|| {
         tokio::runtime::Handle::current().block_on(async {
@@ -488,10 +490,9 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
     // usamos `block_in_place` para não segurar o worker; em current_thread (testes padrão do
     // `#[tokio::test]`) `block_in_place` entra em pânico, então abrimos direto.
     let memoria_grafo = {
-        let path = crate::dados::sqlite_ou("ZYLOS_MEMORY_DB", "memoria.db");
-        criar_pasta_do_banco(&path);
-        let abrir = || match abrir_grafo_de_memoria(&path) {
-            Ok(g) => Some(Arc::new(g)),
+        let pasta = zylos_ferramentas::memoria::pasta_do_ambiente(&bots_api::ambiente);
+        let abrir = || match zylos_ferramentas::memoria::grafo_da_pasta(&pasta) {
+            Ok(g) => Some(g),
             Err(e) => {
                 tracing::warn!(
                     erro = %e,
@@ -635,11 +636,34 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
     );
     let threads = threads_api::ThreadsStore::from_env().expect("threads store");
     // F79.9: a busca da pessoa em todas as conversas dela.
-    let conversas = busca_conversas::router(
-        estado_execucoes.clone(),
-        threads.clone(),
-        busca_conversas::BuscaConversas::from_env().expect("índice das conversas"),
-    );
+    let busca = busca_conversas::BuscaConversas::from_env().expect("índice das conversas");
+    let conversas =
+        busca_conversas::router(estado_execucoes.clone(), threads.clone(), busca.clone()).merge(
+            cerebro_busca::router(estado_execucoes.clone(), threads.clone(), busca.clone()),
+        );
+    let conversas = conversas.merge(cerebro_ficha::rotas(cerebro_ficha::Fichario {
+        execucoes: estado_execucoes.clone(),
+        threads: threads.clone(),
+        busca: busca.clone(),
+        casa: zylos_pensar::casa_zylos(&bots_api::ambiente),
+        ambiente: std::sync::Arc::new(bots_api::ambiente),
+    }));
+    let conversas = conversas.merge(cerebro_esquecer::rotas(cerebro_esquecer::Esquecedor {
+        st: estado_execucoes.clone(),
+        threads: threads.clone(),
+        busca,
+        dados: zylos_pensar::casa_zylos(&bots_api::ambiente),
+        memoria: zylos_ferramentas::memoria::pasta_do_ambiente(&bots_api::ambiente),
+    }));
+    // F89.7: as páginas que se escrevem, quando a pessoa liga.
+    let escrita = cerebro_escrita::Escrita::novo(estado_execucoes.clone(), threads.clone());
+    tokio::spawn(cerebro_escrita::manter(escrita.clone()));
+    let conversas = conversas.merge(cerebro_escrita::rotas(escrita));
+    let importar_espacos = caderno_importar::rotas(caderno_importar::Importacao {
+        notas: handles.memory.clone(),
+        espacos: spaces_store,
+        cadernos: estado_execucoes.areas.cadernos.clone(),
+    });
     let execucoes = execucoes_api::create_execucoes_router(estado_execucoes);
 
     // Dedicated API routers with Send+Sync handles
@@ -886,6 +910,7 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
                 .merge(a2a)
                 .merge(goals)
                 .merge(memory)
+                .merge(importar_espacos)
                 .merge(personalities)
                 .merge(sentinel)
                 .merge(sentinel_runtime_routes)
@@ -1057,50 +1082,11 @@ mod testes_de_log {
         }
     }
 
-    /// Regressão: `block_in_place` entra em pânico em runtime `current_thread` (padrão do
-    /// `#[tokio::test]`). A abertura do grafo de memória agora verifica o runtime flavor e
-    /// abre de forma síncrona direta nesse caso; este teste garante que essa parte não panica.
-    #[tokio::test]
-    async fn abertura_do_grafo_de_memoria_nao_panica_em_runtime_current_thread() {
-        let path = super::dados::sqlite_ou("ZYLOS_MEMORY_DB", "memoria_test_ct.db");
-        super::criar_pasta_do_banco(&path);
-        // Replica a lógica de `build_router`: em current_thread abre direto, senão
-        // `block_in_place`. Se a guarda for removida, este teste falha com panic.
-        let resultado = if tokio::runtime::Handle::current().runtime_flavor()
-            == tokio::runtime::RuntimeFlavor::CurrentThread
-        {
-            super::abrir_grafo_de_memoria(&path)
-        } else {
-            tokio::task::block_in_place(|| super::abrir_grafo_de_memoria(&path))
-        };
-        // O grafo pode falhar por disco/permissão, mas NÃO deve panicar.
-        let _ = resultado;
-        // Limpa o banco de teste.
-        let _ = std::fs::remove_file(path.trim_start_matches("sqlite:"));
-    }
-
-    /// Regressão: o grafo recebia a URL `sqlite:<arquivo>` do sqlx e o rusqlite tomava o
-    /// prefixo como parte do nome; no Windows (`sqlite:E:/...`) não abria nunca.
     #[test]
-    fn o_grafo_de_memoria_abre_a_partir_da_url_sqlite() {
-        let pasta = tempfile::tempdir().expect("pasta temporária");
-        let arquivo = pasta.path().join("memoria.db");
-        for url in [
-            format!("sqlite:{}", arquivo.display()),
-            format!("sqlite://{}?mode=rwc", arquivo.display()),
-        ] {
-            // No Linux o rusqlite abriria um arquivo chamado `sqlite:...`: o nome tem de bater.
-            assert_eq!(super::arquivo_do_banco(&url), arquivo.display().to_string());
-            assert!(
-                super::abrir_grafo_de_memoria(&url).is_ok(),
-                "o grafo devia abrir com {url}"
-            );
+    fn a_url_sqlite_vira_o_caminho_do_arquivo() {
+        for url in ["sqlite:/d/memoria.db", "sqlite:///d/memoria.db?mode=rwc"] {
+            assert_eq!(super::arquivo_do_banco(url), "/d/memoria.db");
         }
-        assert!(
-            arquivo.is_file(),
-            "o banco devia estar em {}",
-            arquivo.display()
-        );
         assert_eq!(super::arquivo_do_banco("data/x.db"), "data/x.db");
     }
 

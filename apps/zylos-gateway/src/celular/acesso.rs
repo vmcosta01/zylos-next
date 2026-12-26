@@ -100,6 +100,8 @@ pub fn rota_do_celular(metodo: &Method, caminho: &str) -> bool {
         ["aprovacoes"] => get,
         ["aprovacoes", a] => get && id(a) && *a != "regras" && *a != "grupos" && *a != "tratadas",
         ["aprovacoes", a, "decidir"] => post && id(a) && *a != "grupos",
+        // Só anotar: ler e mudar o caderno continua no PC.
+        ["cerebro", "anotar"] => post,
         ["celular", "eu"] => get || metodo == Method::DELETE,
         ["celular", "eu", "travar"] => post,
         ["celular", "parear"] => post,
@@ -481,6 +483,7 @@ mod tests {
             (&d, "/api/v1/celular/eu"),
             (&g, "/api/v1/celular/canal"),
             (&p, "/api/v1/celular/parear"),
+            (&p, "/api/v1/cerebro/anotar"),
         ] {
             assert!(rota_do_celular(m, c), "{m} {c} devia passar");
         }
@@ -508,6 +511,9 @@ mod tests {
             (&g, "/api/v1/bots/calc/perguntar"),
             (&p, "/api/v1/bots//executar"),
             (&g, "/api/v1/celular/parear"),
+            (&g, "/api/v1/cerebro/paginas"),
+            (&g, "/api/v1/cerebro/caixa"),
+            (&p, "/api/v1/cerebro/esquecer"),
         ] {
             assert!(!rota_do_celular(m, c), "{m} {c} devia dar 403");
         }

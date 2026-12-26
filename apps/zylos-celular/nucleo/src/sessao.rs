@@ -54,6 +54,9 @@ pub struct EstadoVinculo {
     pub conferencia: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub nome_pc: Option<String>,
+    /// A impressão do PC inteira: a mesma se o aparelho for pareado de novo com ele.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pc: Option<String>,
     pub travado: bool,
 }
 
@@ -194,6 +197,7 @@ impl Celular {
                 fase: Fase::SemPar,
                 conferencia: None,
                 nome_pc: None,
+                pc: None,
                 travado: false,
             });
         };
@@ -209,6 +213,7 @@ impl Celular {
             },
             conferencia,
             nome_pc: Some(l.vinculo.nome_pc.clone()).filter(|n| !n.is_empty()),
+            pc: Some(l.vinculo.impressao.clone()),
             travado: pin_travado || l.situacao.as_ref().is_some_and(|s| s.travado),
         })
     }
@@ -784,7 +789,9 @@ mod testes {
         ate(&c, |e| e.fase == Fase::SemPin).await;
         c.pin_criar("294751").unwrap();
         assert!(c.pin_criar("294752").is_err(), "não troca o PIN por aqui");
-        assert_eq!(c.vinculo_estado().await.unwrap().fase, Fase::Pronto);
+        let e = c.vinculo_estado().await.unwrap();
+        assert_eq!(e.fase, Fase::Pronto);
+        assert!(e.pc.is_some_and(|p| !p.is_empty()));
         let e = c.controle_ligar(true).await.unwrap();
         assert!(e.ligado && e.no_pc && !e.parado);
 

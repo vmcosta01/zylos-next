@@ -1,0 +1,32 @@
+[package]
+name = "zylos-cerebro"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "F89.2: páginas do segundo cérebro em Markdown, com ligações, versões e separação por cliente."
+
+[dependencies]
+async-trait = "0.1"
+chrono = { workspace = true }
+futures = { workspace = true }
+rusqlite = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+serde_yaml = "0.9"
+sha2 = { workspace = true }
+strsim = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["rt", "sync", "time"] }
+tracing = { workspace = true }
+uuid = { workspace = true }
+zylos-migracoes = { workspace = true }
+zylos-rag = { workspace = true }
+zylos-verification = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt"] }
+
+[lints]
+workspace = true

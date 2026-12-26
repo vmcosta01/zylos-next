@@ -78,7 +78,7 @@ struct Item {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-struct Linha {
+pub(super) struct Linha {
     urgencia: Urgencia,
     motivo: String,
     data: Option<String>,
@@ -138,7 +138,7 @@ struct Resposta {
 
 /// Em que bloco da tela o item está: decide os botões e o que aparece da sugestão.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Bloco {
+pub(super) enum Bloco {
     Conferido,
     Sugerido,
     Chegou,
@@ -227,7 +227,7 @@ fn caminho_item(id: &str) -> String {
 
 /// O que as linhas usam para mandar uma ação e recarregar a tela.
 #[derive(Clone, Copy)]
-struct Tela {
+pub(super) struct Tela {
     dados: RwSignal<Option<Resposta>>,
     falha: RwSignal<Option<String>>,
     ocupado: RwSignal<bool>,
@@ -425,7 +425,7 @@ fn bloco(titulo: &'static str, linhas: Vec<Linha>, bloco: Bloco, tela: Tela) -> 
 fn lista(linhas: Vec<Linha>, bloco: Bloco, tela: Tela) -> impl IntoView {
     view! {
         <ul class="painel-dia__lista">
-            {linhas.into_iter().map(|l| linha(l, bloco, tela)).collect_view()}
+            {linhas.into_iter().map(|l| linha(l, bloco, Some(tela))).collect_view()}
         </ul>
     }
 }
@@ -445,7 +445,8 @@ fn pessoa(por: &str) -> &str {
     por.rsplit_once(':').map_or(por, |(_, nome)| nome)
 }
 
-fn linha(l: Linha, bloco: Bloco, tela: Tela) -> impl IntoView {
+/// `tela`: por onde os botões agem; `None` mostra o item só para ler.
+pub(super) fn linha(l: Linha, bloco: Bloco, tela: Option<Tela>) -> impl IntoView {
     let item = l.item;
     let origem = match item.origem.as_str() {
         "pje" => "PJe",
@@ -528,7 +529,7 @@ fn linha(l: Linha, bloco: Bloco, tela: Tela) -> impl IntoView {
                         </p>
                     }
                 })}
-            {botoes(item, bloco, tela)}
+            {tela.map(|t| botoes(item, bloco, t))}
         </li>
     }
 }

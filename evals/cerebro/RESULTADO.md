@@ -8,6 +8,7 @@ A prova é um escritório fictício: 42 textos de 6 clientes, 137 fatos e 120 pe
 - **acerto@5**: todas as origens da pergunta entre os 5 primeiros achados.
 - **mistura de cliente**: perguntas em que os 10 primeiros achados trazem texto de outro cliente. O alvo do 89.4 é zero.
 
+| busca | tipo | acerto@1 | acerto@5 | MRR@10 | mistura de cliente |
 |---|---|---|---|---|---|
 | tudo junto | conflito | 0.53 | 0.73 | 0.67 | 0.53 |
 | tudo junto | mudou | 0.13 | 0.87 | 0.43 | 0.67 |
@@ -27,11 +28,18 @@ A prova é um escritório fictício: 42 textos de 6 clientes, 137 fatos e 120 pe
 | lembranças | um_assunto | 0.03 | 0.06 | 0.04 | 0.83 |
 | lembranças | varios | 0.06 | 0.00 | 0.06 | 0.97 |
 | lembranças | geral | 0.03 | 0.02 | 0.03 | 0.90 |
+| busca única | conflito | 0.80 | 0.80 | 0.90 | 0.00 |
+| busca única | mudou | 0.47 | 1.00 | 0.67 | 0.00 |
+| busca única | sem_resposta | 0.00 | 0.00 | 0.00 | 0.00 |
+| busca única | um_assunto | 0.69 | 1.00 | 0.81 | 0.00 |
+| busca única | varios | 0.86 | 0.83 | 0.91 | 0.00 |
+| busca única | geral | 0.73 | 0.91 | 0.84 | 0.00 |
 
 O que a tabela diz:
+- "Busca única" é o `cerebro.buscar` (89.4) com um lugar por tipo de fonte e o cliente informado: 91% das origens entre os 5 primeiros, contra 19% do melhor lugar sozinho, e nenhum trecho de outro cliente. A nota é dada só às perguntas que têm resposta.
 - "Tudo junto" é uma linha de base, não algo que o zylos faça hoje: documentos e lembranças ficam em buscas separadas, e cada uma sozinha acha pouco.
 - Quando um valor mudou, o texto certo quase sempre está entre os 5 primeiros (0,87), mas raramente é o primeiro (0,13).
-- Nenhum lugar separa os clientes.
+- Os lugares de antes do 89.4 não separam os clientes.
 
 Fica de fora a busca de conversas, que mora no gateway e só atende a pessoa.
 
@@ -53,3 +61,37 @@ O que a tabela diz:
 - Nenhum conflito foi mostrado, porque em nenhum deles os dois lados estão nas 17.
 - Quando a resposta não existe, o modelo sempre disse "Não achei". Toda origem inventada, aqui, é fonte de outro cliente: as buscas não separam os clientes.
 - "Não achei" vale quando é a primeira linha inteira. Na primeira leitura das respostas, "Não achei" seguido de "Faltou: ..." não contava; a regra mudou antes de medir a 89.5 e vale para as duas.
+
+## As respostas com a busca única e a origem conferida (89.5)
+
+Medido no PC em 26/12/2026 com o mesmo modelo, a mesma busca por significado e o mesmo limite de 300 s; muda só a ferramenta, que passa a ser o `cerebro.buscar`. As 120 perguntas foram respondidas: 7 passaram do tempo na primeira vez e saíram na segunda.
+
+| tipo | texto certo | origem certa | origem inventada | conflito mostrado | "não achei" certo | "não achei" errado |
+|---|---|---|---|---|---|---|
+| conflito | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 |
+| mudou | 0.93 | 1.00 | 0.00 | 0.00 | 0.00 | 0.00 |
+| sem_resposta | 0.00 | 0.00 | 0.00 | 0.00 | 1.00 | 0.00 |
+| um_assunto | 0.97 | 1.00 | 0.00 | 0.00 | 0.00 | 0.00 |
+| varios | 0.86 | 0.94 | 0.00 | 0.00 | 0.00 | 0.00 |
+| geral | 0.78 | 0.83 | 0.00 | 0.00 | 1.00 | 0.00 |
+
+O que a tabela diz:
+- Texto certo foi de 0,25 para 0,78 e origem certa de 0,26 para 0,83. Nenhuma origem foi inventada, e o modelo não disse "Não achei" quando a resposta existia.
+- **Nenhum dos 15 conflitos foi mostrado.** A busca trouxe os dois lados em todos; o modelo ficou com o registro mais recente e não avisou do outro. A instrução da prova ("se um valor mudou com o tempo, dê só o que vale hoje") puxa para isso, e a descrição da ferramenta, que mandava mostrar os dois, não bastou.
+
+O que mudou depois desta medida, ainda sem nova medida completa:
+- `cerebro.buscar` põe lado a lado, no fim, as frases que respondem à pergunta. Num ensaio curto de uma chamada só, com os trechos já buscados, o mesmo modelo mostrou os dois lados em 5 de 8 conflitos e acertou 5 de 5 valores que mudaram.
+- A conferência da resposta (`zylos_agente::origens`) compara os valores em número. Se outro registro traz outro valor, a resposta volta uma vez ao modelo; se continuar igual, sai com um aviso. Aplicada às 120 respostas acima, ela aponta 7 dos 15 conflitos, 7 dos 15 valores que mudaram (o antigo) e nenhuma das outras 90. Essa nota não conta o aviso como acerto do modelo.
+- O corte de textos longos não parte mais um número no ponto (`R$ 1.` e `480,00`). Na busca só por palavras, "tudo junto" foi de 0,83 para 0,85 em acerto@5; a busca única ficou em 0,91.
+
+## A busca de conversas (89.1b e 89.4b)
+
+Medido no CI em 26/12/2026 com as 36 perguntas públicas em português do `huggingface/recall-eval`, sobre 153 conversas (38.476 mensagens). Para repetir: `cargo run -p zylos-exemplos --example busca_conversas -- <pasta>`. Conta quantas perguntas têm a mensagem certa entre os 8 primeiros achados.
+
+| o que se mostra | nos 8 primeiros | nos 5 primeiros | no primeiro | MRR |
+|---|---|---|---|---|
+| só a mensagem (antes) | 20 de 36 | 18 | 9 | 0,359 |
+| a troca em volta (89.4b) | 27 de 36 | 24 | 16 | 0,547 |
+| a troca, na ordem da lista única | 27 de 36 | 25 | 16 | 0,557 |
+
+A troca subiu 7 perguntas, mas não chegou às 32 do aceite: por isso a 89.4c (busca pelo sentido, com reordenação) entra. Pela tabela dos autores, só por palavras se acha 28.

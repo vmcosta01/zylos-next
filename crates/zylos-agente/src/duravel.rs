@@ -180,6 +180,12 @@ impl Banco {
         })
     }
 
+    /// Onde o banco está gravado.
+    pub fn arquivo(&self) -> Option<std::path::PathBuf> {
+        let c = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        c.path().filter(|p| !p.is_empty()).map(Into::into)
+    }
+
     pub fn em_memoria() -> Result<Banco, ErroBanco> {
         let c = Connection::open_in_memory()?;
         c.execute_batch(ESQUEMA)?;
@@ -445,6 +451,58 @@ impl Banco {
         }
         v.reverse();
         Ok(v)
+    }
+
+    /// Troca o texto guardado das execuções terminadas do tenant, onde `troca` devolver o novo.
+    /// Devolve quantas mudaram; com `aplicar` falso, só conta.
+    pub fn reescrever(
+        &self,
+        tenant: &str,
+        troca: &dyn Fn(&str) -> Option<String>,
+        aplicar: bool,
+    ) -> Result<usize, ErroBanco> {
+        let c = self.conn();
+        let tx = c.unchecked_transaction()?;
+        let ids: Vec<String> = tx
+            .prepare(
+                "SELECT id FROM execucoes
+                 WHERE tenant = ?1 AND estado IN ('concluida','falhou','cancelada')",
+            )?
+            .query_map([tenant], |l| l.get(0))?
+            .collect::<Result<_, _>>()?;
+        let mut mudaram = 0;
+        for id in ids {
+            let mut mudou = false;
+            for (tabela, chave, coluna) in [
+                ("execucoes", "id", "corpo_json"),
+                ("checkpoints", "execucao_id", "corpo_json"),
+                ("eventos", "execucao_id", "corpo_json"),
+                ("efeitos", "execucao_id", "resultado_json"),
+            ] {
+                let textos: Vec<(i64, String)> = tx
+                    .prepare_cached(&format!(
+                        "SELECT rowid, {coluna} FROM {tabela}
+                         WHERE {chave} = ?1 AND {coluna} IS NOT NULL"
+                    ))?
+                    .query_map([&id], |l| Ok((l.get(0)?, l.get(1)?)))?
+                    .collect::<Result<_, _>>()?;
+                for (n, texto) in textos {
+                    if let Some(novo) = troca(&texto) {
+                        mudou = true;
+                        tx.execute(
+                            &format!("UPDATE {tabela} SET {coluna} = ?2 WHERE rowid = ?1"),
+                            params![n, novo],
+                        )?;
+                    }
+                }
+            }
+            mudaram += usize::from(mudou);
+        }
+        // Sem o commit, a transação se desfaz sozinha.
+        if aplicar {
+            tx.commit()?;
+        }
+        Ok(mudaram)
     }
 
     /// O checkpoint de uma execução depois de `passo` passos (o mais próximo abaixo, se não

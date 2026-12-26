@@ -30,12 +30,12 @@ use zylos_juridico_ferramentas::dia::{Acao, Config, Dia};
 
 use crate::identidade::Identidade;
 
-type Ambiente = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+pub(crate) type Ambiente = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 
 #[derive(Clone)]
-struct Base {
-    casa: PathBuf,
-    ambiente: Ambiente,
+pub(crate) struct Base {
+    pub casa: PathBuf,
+    pub ambiente: Ambiente,
 }
 
 pub fn rotas<S: Clone + Send + Sync + 'static>() -> Router<S> {
@@ -102,7 +102,7 @@ async fn no_disco<T: Send + 'static>(
 
 /// A OAB do tenant ou, só para quem administra a instalação, a do ambiente. O `bool` diz se veio
 /// do ambiente.
-fn config_em_uso(
+pub(crate) fn config_em_uso(
     dia: &Dia,
     quem: &Identidade,
     base: &Base,

@@ -175,6 +175,7 @@ fn lista(metodo: &Method, caminho: &str) -> Option<(&'static str, &'static [&'st
         ["threads"] | ["threads", _] => ("", THREAD),
         ["threads", _, "messages"] if get => ("messages[]", MENSAGEM_THREAD),
         ["threads", _, "messages"] if post => ("", MENSAGEM_THREAD),
+        ["cerebro", "anotar"] if post => ("", &["frase"]),
         ["celular", "eu"] if get => (
             "",
             &["id", "nome", "estado", "conferencia", "papel", "pode"],

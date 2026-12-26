@@ -30,6 +30,7 @@ members = [
     "crates/zylos-bancada",
     "crates/zylos-browser",
     "crates/zylos-browser-takeover",
+    "crates/zylos-cerebro",
     "crates/zylos-channels",
     "crates/zylos-celular-canal",
     "crates/zylos-cli-skill-gen",
@@ -176,6 +177,7 @@ zylos-panel = { path = "crates/zylos-panel" }
 zylos-processos = { path = "crates/zylos-processos" }
 zylos-sandbox = { path = "crates/zylos-sandbox" }
 zylos-skills = { path = "crates/zylos-skills" }
+zylos-cerebro = { path = "crates/zylos-cerebro" }
 zylos-documentos = { path = "crates/zylos-documentos" }
 
 zylos-goals = { path = "crates/zylos-goals" }

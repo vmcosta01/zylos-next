@@ -125,6 +125,12 @@ pub const COMANDOS: &[Comando] = &[
         Acao::Tela(Tab::Memory),
     ),
     c(
+        "caderno",
+        "Abre as suas notas",
+        "Opens your notes",
+        Acao::Tela(Tab::Caderno),
+    ),
+    c(
         "documentos",
         "Abre os documentos",
         "Opens documents",

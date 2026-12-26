@@ -46,6 +46,7 @@ zylos-swarm-orchestrator = { workspace = true }
 zylos-evidence-ledger = { workspace = true }
 # F33 trilha C: índice do manifesto, deriva e documento certo para o incidente.
 zylos-documentos = { workspace = true }
+zylos-cerebro = { workspace = true }
 zylos-browser-takeover = { workspace = true }
 zylos-goals = { workspace = true }
 zylos-pensar = { workspace = true }
@@ -124,6 +125,7 @@ opus-decoder = "0.1.1"
 base64 = "0.22"
 
 [dev-dependencies]
+zylos-juridico = { workspace = true }
 zylos-browser = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
 tempfile = { workspace = true }
