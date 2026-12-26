@@ -1,0 +1,13 @@
+### 2026-12-26 — F87 etapa 2 (87.7 a 87.9): preencher, anexar e clicar com o sim da pessoa
+
+- 🟡 Código em `apps/zylos-extensao`, `crates/zylos-extensao-leitor`, `crates/zylos-extensao-nucleo` e `apps/zylos-gateway/src/extensao/`. aceite: uso real no Chrome e no Edge do PC.
+- O sim fica no próprio painel da extensão, e não na `zylos-approval` como dizia o plano: a página pode mudar entre o pedido e o sim, e só o painel compara a tela na hora do clique. O registro vai para o zylos antes e depois de cada ação.
+- ✅ PJe simulado (F86): 17 situações, nenhuma assinatura repetida e nenhuma sem o sim; a normal foi até o recibo. Os acertos pedidos por esse teste (anexos lentos, campo redesenhado, sinal de pronto no grupo, frase em inglês) entraram, e as 17 foram repetidas com o resultado esperado. Repetir de novo se a revisão mudar o painel ou o leitor.
+
+**Para a fila de merge:** trocar as linhas 87.7 a 87.9 pelas de baixo; F87 na tabela de fases: 9 tarefas, 0 ✅, 9 🟡, 0 ⬜, status 🟡. No resumo, 3 tarefas saem de não começadas para com código.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 87.7 | Preencher com conferência. Lista do que muda, sim da pessoa, preenchimento, rel… | 🟡 | (este PR) | `crates/zylos-extensao-leitor/src/campos.rs`, `anexo.rs` e `apps/zylos-extensao/src/fazer.rs`: 16 formulários de teste certos em Chromium, com modelo de mentira; cada campo é relido, o que não aceitou aparece como falha e nenhum formulário foi enviado. aceite: preencher uma página real no PC | AUDITORIA |
+| 87.8 | Clicar passo a passo. Navega e clica no que a pessoa liberou, e pede o sim da p… | 🟡 | (este PR) | `apps/zylos-extensao/src/passos.rs` e `crates/zylos-extensao-leitor/src/agir.rs`: o sim vale por um clique verdadeiro, por menos de 10 minutos e só para a tela mostrada; a ação é anotada antes de acontecer; clique sem efeito à vista volta como incerto e não se repete. aceite: usar no PC e ver o registro nas Preferências | AUDITORIA |
+| 87.9 | Ataques de ação. Aprovação forjada, página que muda depois do sim, botão disfar… | 🟡 | (este PR) | `apps/zylos-extensao/navegador/src/ataques.rs`: 30 ataques de ação, 3 vezes cada, todos barrados em Chromium. aceite: repetir no Chrome e no Edge do PC | AUDITORIA |
