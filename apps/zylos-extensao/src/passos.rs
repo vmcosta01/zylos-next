@@ -1,7 +1,9 @@
 //! Preencher e clicar: a ordem em que as coisas acontecem. Nada é feito sem estar anotado antes,
 //! um clique incerto não se repete, e o que a pessoa aceitou só vale para a tela que ela viu.
 
-use zylos_extensao_nucleo::acao::{conferir_passo, Controle, Desfecho, Passo, Proposta, Tela};
+use zylos_extensao_nucleo::acao::{
+    conferir_passo, Arquivo, Controle, Desfecho, Passo, Proposta, Tela,
+};
 
 /// O que a extensão viu na aba. Os selos levam na frente o número do quadro: `0.` é o topo.
 #[derive(Clone, Debug, PartialEq)]
@@ -82,6 +84,14 @@ impl Vista {
             self.tela.impressao.clone(),
             texto.filter(|c| !c.is_ascii_digit()).collect(),
         )
+    }
+
+    /// O nome do arquivo está escrito na página?
+    fn mostra(&self, nome: &str) -> bool {
+        let grupos = self.tela.controles.iter().map(|c| &c.grupo);
+        std::iter::once(&self.tela.texto)
+            .chain(grupos)
+            .any(|texto| texto.contains(nome))
     }
 
     /// Em que quadro está o controle, e o selo dele lá dentro.
@@ -248,14 +258,21 @@ pub async fn preencher(
             // O que já foi feito não pode sumir da lista.
             break;
         }
-        let anexo = matches!(passo, Passo::Anexar { .. });
-        let antes = if anexo { maos.olhar().await.ok() } else { None };
+        let arquivos = match passo {
+            Passo::Anexar { arquivos, .. } => arquivos.as_slice(),
+            _ => &[],
+        };
+        let antes = if arquivos.is_empty() {
+            None
+        } else {
+            maos.olhar().await.ok()
+        };
         let desfecho = maos
             .agir(&cartao.vista, passo)
             .await
             .unwrap_or_else(|motivo| Desfecho::Incerto { motivo });
         if let (Some(antes), Desfecho::Feito { .. }) = (antes, &desfecho) {
-            assentar(maos, &antes).await;
+            assentar(maos, &antes, arquivos).await;
         }
         let anotado = maos
             .registrar(&cartao.vista, passo, true, Some(&desfecho))
@@ -311,17 +328,19 @@ pub async fn clicar(maos: &impl Maos, cartao: &Cartao, com_sim: bool) -> Result<
     Ok(feito(desfecho))
 }
 
-/// Espera a página mostrar o arquivo anexado e ficar parada por um segundo.
-async fn assentar(maos: &impl Maos, antes: &Vista) {
+/// Espera a página mostrar o nome de cada arquivo anexado e ficar parada por um segundo. Há página
+/// que recebe um arquivo de cada vez.
+async fn assentar(maos: &impl Maos, antes: &Vista, arquivos: &[Arquivo]) {
     let comeco = maos.agora();
     let mut ultima = antes.a_vista();
-    let (mut reagiu, mut iguais) = (false, 0);
-    while maos.agora() - comeco < maos.paciencia() && !(reagiu && iguais >= 2) {
+    let (mut reagiu, mut mostrou, mut iguais) = (false, false, 0);
+    while maos.agora() - comeco < maos.paciencia() && !(reagiu && mostrou && iguais >= 2) {
         maos.esperar(500).await;
         let Ok(vista) = maos.olhar().await else {
             iguais = 0;
             continue;
         };
+        mostrou = arquivos.iter().all(|a| vista.mostra(&a.nome));
         let agora = vista.a_vista();
         if agora == ultima {
             iguais += 1;
@@ -728,6 +747,15 @@ mod testes {
         );
     }
 
+    fn arquivo(nome: &str) -> Arquivo {
+        Arquivo {
+            nome: nome.to_string(),
+            tipo: "application/pdf".to_string(),
+            sha256: String::new(),
+            rota: String::new(),
+        }
+    }
+
     #[test]
     fn depois_de_anexar_espera_a_pagina_mostrar_e_parar() {
         let com_texto = |texto: &str| {
@@ -741,7 +769,7 @@ mod testes {
             cartao.passos.truncate(1);
             cartao.passos[0] = Passo::Anexar {
                 selo: cartao.passos[0].selo().to_string(),
-                arquivos: Vec::new(),
+                arquivos: ["peticao.pdf", "guia.pdf"].map(arquivo).to_vec(),
             };
             {
                 let mut estado = falso.estado.borrow_mut();
@@ -753,15 +781,17 @@ mod testes {
             let chamadas = &falso.estado.borrow().chamadas;
             chamadas.iter().filter(|c| *c == "esperar:500").count()
         };
-        // O relógio da página não é reação; o nome do arquivo é.
+        // O relógio da página não é reação. O primeiro arquivo sozinho, mesmo com a página parada,
+        // não basta.
         let lenta = [
             "10:00",
             "10:01",
-            "10:02",
+            "peticao.pdf 10:02",
             "peticao.pdf 10:03",
             "peticao.pdf 10:04",
         ];
-        assert_eq!(voltas(&[&lenta[..], &["peticao.pdf 10:05"; 9]].concat()), 5);
+        let os_dois = ["peticao.pdf guia.pdf 10:05"; 9];
+        assert_eq!(voltas(&[&lenta[..], &os_dois].concat()), 7);
         // Página que não mostra nada: só até o limite.
         assert_eq!(voltas(&["10:00"; 20]), 8);
     }

@@ -414,7 +414,11 @@ fn resumo_selo(bruto: &ControleBruto, tipo: TipoControle, rotulo: &str) -> Strin
         rotulo.to_string(),
         bruto.nome.clone(),
         bruto.id.clone(),
-        bruto.grupo.clone(),
+        // O sinal de pronto que a página põe no fim do grupo não faz dele outro campo.
+        bruto
+            .grupo
+            .trim_end_matches(|c: char| c.is_whitespace() || matches!(c, '✓' | '✔' | '\u{fe0f}'))
+            .to_string(),
         bruto.destino.clone(),
         bruto.envia.to_string(),
         bruto.baixa.to_string(),
@@ -932,6 +936,12 @@ mod testes {
             "https://exemplo.com/b",
         )]);
         assert_ne!(um.impressao, outro.impressao);
+        let no_grupo = |grupo: &str| {
+            let grupo = grupo.to_string();
+            tela_com(vec![ControleBruto { grupo, ..botao() }]).impressao
+        };
+        assert_eq!(no_grupo("guia.pdf"), no_grupo("guia.pdf ✓"));
+        assert_ne!(no_grupo("guia.pdf"), no_grupo("mandato.pdf"));
     }
 
     #[test]
