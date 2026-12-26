@@ -173,18 +173,6 @@ html, body { background: var(--paper); }
 .lat-ferramentas:hover, .lat .sidebar-group-header:hover { color: var(--ink); background: none; }
 .lat .sidebar-group-header { padding-left: var(--space-3); margin-top: var(--space-2); }
 
-.lat .rail-item .avatar {
-  display: inline-grid;
-  place-items: center;
-  width: 1.375rem;
-  height: 1.375rem;
-  flex-shrink: 0;
-  border-radius: var(--radius-full);
-  background: var(--lateral-ativo);
-  color: var(--ink-2);
-  font-size: 0.5625rem;
-  font-weight: 700;
-}
 .lat .rail-item .item-label { flex: 1; overflow: hidden; text-overflow: ellipsis; }
 .lat .rail-item .meta { font-size: var(--text-xs); color: var(--ink-3); }
 .lat .rail-item .meta-working { color: var(--ok); }

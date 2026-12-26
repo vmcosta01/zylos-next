@@ -14,6 +14,7 @@
 use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
 use wasm_bindgen_futures::spawn_local;
+use zylos_contrato::robo::Robo;
 
 /// Uma mensagem individual no chat.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -77,14 +78,15 @@ pub enum ChatState {
 }
 
 /// Entrada de bot disponível na sidebar.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct BotEntry {
     pub name: String,
     pub display_name: String,
     pub provider: String,
     /// O bot está respondendo uma pergunta agora (`estado = "trabalhando"` no gateway).
-    #[serde(default)]
     pub working: bool,
+    /// F49.20: o robô dele.
+    pub robo: Robo,
 }
 
 /// Resposta de `GET /api/v1/bots`.
@@ -104,6 +106,9 @@ struct BotInfo {
     /// `trabalhando` ou `ocioso`; ausente em gateway antigo (vira ocioso).
     #[serde(default)]
     estado: Option<String>,
+    /// F49.20: `{"forma", "cor"}`; ausente em gateway antigo (vira o automático do nome).
+    #[serde(default)]
+    robo: serde_json::Value,
 }
 
 /// Bots que podem responder: os com `problema` (sem ALMA.md, sem provedor...) ficam de fora.
@@ -113,6 +118,7 @@ fn bots_prontos(r: BotsResp) -> Vec<BotEntry> {
         .filter(|b| b.problema.is_none())
         .filter_map(|b| {
             Some(BotEntry {
+                robo: super::robo::ler(&b.robo).unwrap_or_else(|| Robo::automatico(&b.nome)),
                 display_name: b.nome_exibicao.unwrap_or_else(|| b.nome.clone()),
                 name: b.nome,
                 provider: b.provedor?,
@@ -153,6 +159,14 @@ pub fn provide_chat() -> ChatCtx {
         bots_error: RwSignal::new(None),
     };
     provide_context(ctx);
+    // F49.20: a tela de escolha gravou outro robô; relê a lista para trocar na hora.
+    let _troca = window_event_listener_untyped(super::robo::EVENTO_TROCA, move |_| {
+        spawn_local(async move {
+            if let Ok(list) = fetch_bots().await {
+                ctx.bots.set(list);
+            }
+        });
+    });
     spawn_local(async move {
         match fetch_bots().await {
             Ok(list) => ctx.bots.set(list),
@@ -186,11 +200,6 @@ const BOTS_POLL_SECS: u64 = 30;
 /// Contexto do chat, se o app o criou.
 pub fn use_chat() -> Option<ChatCtx> {
     use_context::<ChatCtx>()
-}
-
-/// Iniciais para o avatar (até duas letras, maiúsculas).
-pub fn initials(name: &str) -> String {
-    name.chars().take(2).collect::<String>().to_uppercase()
 }
 
 fn now_ms() -> u64 {
@@ -1386,10 +1395,11 @@ pub fn ChatPanel() -> impl IntoView {
                     })}
                     {move || {
                         let msgs = messages.get();
-                        let bot_display = selected_bot
+                        let (bot_display, robo) = selected_bot
                             .get()
-                            .and_then(|n| bots.get().iter().find(|b| b.name == n).map(|b| b.display_name.clone()))
-                            .unwrap_or_else(|| MessageRole::Bot.label().to_string());
+                            .and_then(|n| bots.get().into_iter().find(|b| b.name == n))
+                            .map(|b| (b.display_name, Some(b.robo)))
+                            .unwrap_or_else(|| (MessageRole::Bot.label().to_string(), None));
                         let loading = matches!(state.get(), ChatState::Loading);
                         let editando_agora = editando.get();
                         let total = msgs.len();
@@ -1465,7 +1475,6 @@ pub fn ChatPanel() -> impl IntoView {
                                 }.into_any(),
                                 MessageRole::Bot => {
                                     let html = markdown_seguro(&content);
-                                    let ini = initials(&bot_display);
                                     let pensado = msg.raciocinio.clone();
                                     let modelo = msg.model.clone();
                                     let rotulo = super::versoes::rotulo_versao(msg);
@@ -1476,7 +1485,7 @@ pub fn ChatPanel() -> impl IntoView {
                                     view! {
                                         <div class="chat2-msg chat2-agente" id=ancora_dom>
                                             <div class="chat2-autor">
-                                                <span class="chat2-avatar">{ini}</span>{bot_display.clone()}
+                                                {robo.map(|robo| view! { <super::robo::DesenhoDoRobo robo=robo tamanho=28 /> })}{bot_display.clone()}
                                                 {modelo.map(|m| view! { <span class="message-model">{m}</span> })}
                                                 {rotulo.map(|rotulo| view! {
                                                     <span class="versao-nav">

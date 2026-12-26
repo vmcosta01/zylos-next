@@ -50,6 +50,8 @@ pub mod quadros;
 pub mod rastreios_panel;
 pub mod rastro_visual;
 pub mod resposta_pendente;
+pub mod robo;
+pub mod robos_painel;
 pub(crate) mod rolagem_chat;
 pub mod sala;
 pub mod sala_cifra;

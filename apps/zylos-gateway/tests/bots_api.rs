@@ -180,6 +180,45 @@ async fn lista_bots_sem_alma() {
     );
 }
 
+/// F49.20: cada bot da lista tem um robô só dele, que o dono troca e pode devolver.
+#[tokio::test]
+async fn cada_bot_tem_um_robo_que_pode_ser_trocado() {
+    let (_d, app) = roteador().await;
+    let robos = || async {
+        let (_, v) = pegar(&app, "/api/v1/bots").await;
+        let l = v["bots"].as_array().unwrap().clone();
+        l.into_iter().map(|b| b["robo"].clone()).collect::<Vec<_>>()
+    };
+    let antes = robos().await;
+    let unicos: std::collections::HashSet<_> = antes.iter().map(Value::to_string).collect();
+    assert_eq!(unicos.len(), antes.len(), "{antes:?}");
+
+    let meu = json!({ "forma": "gota", "cor": "azul" });
+    let url = "/api/v1/bots/vigia/robo";
+    let (st, v) = trocar(&app, url, meu.clone()).await;
+    assert_eq!((st, &v["robo"]), (StatusCode::OK, &meu));
+    assert_eq!(robos().await.last(), Some(&meu));
+
+    for (url, corpo, espera) in [
+        (
+            url,
+            json!({ "forma": "gota" }),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        (
+            url,
+            json!({ "forma": "dragao", "cor": "azul" }),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        ("/api/v1/bots/nao-existe/robo", meu, StatusCode::NOT_FOUND),
+    ] {
+        assert_eq!(trocar(&app, url, corpo).await.0, espera, "{url}");
+    }
+
+    assert_eq!(trocar(&app, url, json!({})).await.0, StatusCode::OK);
+    assert_eq!(robos().await, antes);
+}
+
 #[tokio::test]
 async fn estado_do_bot_acompanha_a_pergunta_em_andamento() {
     let (_d, app) = roteador().await;

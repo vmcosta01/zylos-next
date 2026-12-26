@@ -127,6 +127,7 @@ pub mod relay_api;
 pub mod remote_input;
 pub mod resumo_manha;
 pub mod revisao;
+pub mod robos;
 pub mod rotas_abas;
 pub mod sala_agenda;
 /// F49.4: sala de reunião (criar sala, convites, WebSocket de sinalização).

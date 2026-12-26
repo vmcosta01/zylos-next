@@ -301,3 +301,39 @@ async fn sala_cifrada_repassa_grupo_e_recusa_gravar() {
         );
     }
 }
+
+/// F49.20: com o agente ligado, todos recebem o robô dele, inclusive quem entra depois.
+#[tokio::test]
+async fn o_agente_se_apresenta_a_quem_ja_esta_e_a_quem_chega() {
+    let api = SalasApi::default();
+    let app = app(&api);
+    let ouvinte = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let porta = ouvinte.local_addr().unwrap().port();
+    let servico = app
+        .clone()
+        .into_make_service_with_connect_info::<std::net::SocketAddr>();
+    tokio::spawn(async move { axum::serve(ouvinte, servico).await });
+
+    let sala = post(&app, "/api/v1/salas").await;
+    let id_sala = sala["sala"].as_str().unwrap();
+    let convite = post(&app, &format!("/api/v1/salas/{id_sala}/convites")).await;
+    let mut dono = entrar(porta, &sala["link_dono"], "Dono").await;
+    assert_eq!(receber(&mut dono).await["tipo"], "aprovado");
+
+    mandar(&mut dono, json!({ "tipo": "escuta", "ligada": true })).await;
+    let ligada = json!({ "tipo": "escuta", "ligada": true });
+    assert_eq!(receber(&mut dono).await, ligada);
+    let agente = receber(&mut dono).await;
+    assert_eq!(agente["tipo"], "agente_estado", "{agente}");
+    assert_eq!(agente["pensando"], false);
+    let id = |campo: &str| agente["robo"][campo].as_str().unwrap();
+    assert!(zylos_contrato::robo::Robo::novo(id("forma"), id("cor")).is_some());
+
+    let mut cliente = entrar(porta, &convite["link"], "Cliente").await;
+    assert_eq!(receber(&mut cliente).await["tipo"], "espera");
+    let id_cliente = receber(&mut dono).await["id"].clone();
+    mandar(&mut dono, json!({ "tipo": "aprovar", "id": id_cliente })).await;
+    assert_eq!(receber(&mut cliente).await["tipo"], "aprovado");
+    assert_eq!(receber(&mut cliente).await, ligada);
+    assert_eq!(receber(&mut cliente).await, agente);
+}

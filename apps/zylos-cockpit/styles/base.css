@@ -1864,12 +1864,6 @@ body {
 @media (hover: hover) and (pointer: fine) {
   .rail-item:hover, .spaces-item:hover { background: var(--color-bg-secondary); color: var(--color-text-primary); }
 }
-.avatar {
-  width: 28px; height: 28px; flex: none; border-radius: var(--radius-full);
-  display: grid; place-items: center;
-  background: var(--color-bg-secondary); color: var(--color-text-primary);
-  font-size: 13px; font-weight: 600; box-shadow: 0 0 0 1px var(--outline-image);
-}
 .collapsible-sidebar .sidebar-item { border-radius: var(--radius-md); min-height: 36px; }
 .collapsible-sidebar .sidebar-item.active { background: var(--color-bg-secondary); color: var(--color-text-primary); font-weight: 560; box-shadow: 0 0 0 1px var(--color-border-default); }
 @media (hover: hover) and (pointer: fine) {

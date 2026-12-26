@@ -169,13 +169,25 @@
 
 /* ── F49.19: rosto do agente na sala de reunião ── */
 .sala-rosto { margin: 0; }
-.sala-rosto svg { display: block; width: 100%; border-radius: 12px; }
-.sala-rosto-fundo { fill: var(--sunken); }
-.sala-rosto-cabeca { fill: var(--surface); stroke: var(--border-strong); stroke-width: 2; }
-.sala-rosto-antena { fill: none; stroke: var(--border-strong); stroke-width: 3; stroke-linecap: round; }
-.sala-rosto-luz { fill: var(--signal); }
-.sala-rosto-bochecha { fill: var(--signal-bg); }
-.sala-rosto-boca { fill: var(--ink); stroke: var(--ink); stroke-width: 3; stroke-linejoin: round; }
-.sala-rosto-olhos { fill: var(--ink); transform-origin: 100px 74px; animation: sala-rosto-pisca 4.5s infinite; }
-@keyframes sala-rosto-pisca { 0%, 95%, 100% { transform: scaleY(1); } 97.5% { transform: scaleY(0.1); } }
-@media (prefers-reduced-motion: reduce) { .sala-rosto-olhos { animation: none; } }
+.sala-rosto svg { display: block; width: 100%; border-radius: 12px; background: var(--sunken); }
+.sala-rosto-boca { stroke: currentColor; stroke-width: 3; stroke-linejoin: round; }
+.sala-rosto .robo-olhos { transform-box: fill-box; transform-origin: center; animation: robo-pisca 4.5s infinite; }
+.sala-rosto.robo-pensando .robo-olhos { animation: robo-pensa 2.4s ease-in-out infinite; }
+.robo-luz { fill: var(--ok); }
+.robo-pensando .robo-luz { fill: var(--ink-3); }
+.robo-falando .robo-luz { fill: var(--signal); }
+@keyframes robo-pisca { 0%, 95%, 100% { transform: scaleY(1); } 97.5% { transform: scaleY(0.1); } }
+@keyframes robo-pensa { 0%, 100% { transform: translate(-1.6px, -1px); } 50% { transform: translate(1.6px, -1px); } }
+@media (prefers-reduced-motion: reduce) { .sala-rosto .robo-olhos, .sala-rosto.robo-pensando .robo-olhos { animation: none; } }
+
+/* F49.20: o robô de cada bot e a tela para trocá-lo. */
+.robo { flex: none; display: block; }
+.robo svg { display: block; overflow: visible; }
+.robos-painel, .robos-fila { display: flex; gap: var(--space-3); }
+.robos-painel { flex-direction: column; align-items: flex-start; }
+.robos-fila { flex-wrap: wrap; gap: var(--space-2); }
+.robos-fila button { display: grid; place-items: center; gap: var(--space-2); min-width: 44px; min-height: 44px; padding: var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); color: var(--ink); font: inherit; font-size: var(--text-sm); cursor: pointer; }
+.robos-fila button[aria-pressed="true"] { border-color: var(--signal); box-shadow: 0 0 0 1px var(--signal); }
+.robos-fila button:disabled { cursor: progress; }
+.robos-bot span { max-width: 9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.robos-cor span { width: 24px; height: 24px; border-radius: var(--radius-full); box-shadow: inset 0 0 0 1px var(--border-strong); }
