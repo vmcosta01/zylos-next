@@ -94,7 +94,7 @@ ao_expirar = "negar"           # "negar" (padrão: o agente recebe a recusa e se
 | Rota | Uso |
 |---|---|
 | `GET /aprovacoes?estado=pendente&limite=100` | `estado`: `pendente` (padrão), `aprovada`, `negada`, `expirada`, `todas`; `limite` 1–500. Valor inválido → 400 |
-| `GET /aprovacoes/:id` | Um pedido (404 se não existe). Inclui `por_que` (risco, regra que pediu e custo) e o canal de onde veio |
+| `GET /aprovacoes/:id` | Um pedido (404 se não existe). Inclui `por_que` (risco, regra que pediu e custo), o canal de onde veio e, se aceita "aprovar nesta execução", `nesta_execucao` (`conversa` ou `tarefa`) |
 | `POST /aprovacoes/:id/decidir` | Corpo abaixo. 409 já decidido, 410 expirado, 400 corpo inválido |
 | `GET /aprovacoes/grupos` | Pendentes agrupados por `hash_equivalencia` |
 | `POST /aprovacoes/grupos/:hash/decidir` | Mesmo corpo; resposta `{hash_equivalencia, status, decididos, falhas}`; 404 se o grupo não tem pendentes |
@@ -108,7 +108,7 @@ Corpo de decisão:
 ```
 
 - `decisao`: `aprovar` ou `negar`.
-- `lembrar`: `nunca` (só este pedido, padrão), `execucao` (até o fim da execução), `bot` (regra para este bot), `sempre` (regra para todos os bots).
+- `lembrar`: `nunca` (só este pedido, padrão), `execucao` (a mesma ferramenta na mesma conversa, por até 8 horas ou até o Zylos reiniciar; só se o pedido traz o campo `nesta_execucao`, senão vale uma vez; item 34.15), `bot` (regra para este bot), `sempre` (regra para todos os bots).
 - `alvo` (objeto) e `validade_dias` só valem com `lembrar: bot|sempre`. `alvo` que não é objeto → 400.
 
 **Rotas antigas (respondem com `Deprecation`/`Link`):** `GET /approvals`, `POST /approvals/resolve`, `POST /approval/resolve`, `GET /approvals/rules`, `GET /approvals/handled`, `POST /approvals/rules/revoke`, `POST /execucoes/:id/decidir`, `POST /sentinel/remediations/:id/approve|reject`.

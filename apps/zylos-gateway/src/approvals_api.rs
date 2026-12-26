@@ -847,12 +847,21 @@ struct FiltroAprovacoes {
     limite: Option<i64>,
 }
 
-/// O pedido como a tela e a linha de comando o leem: os campos do banco e o `por_que` em
-/// linguagem simples (defeito 176).
-fn com_por_que(p: ApprovalRequest) -> serde_json::Value {
+/// O pedido como a tela e a linha de comando o leem: os campos do banco, o `por_que` em
+/// linguagem simples (defeito 176) e, quando a ponte sabe, `nesta_execucao` com o escopo
+/// da liberação de sessão que o pedido aceita ("conversa" ou "tarefa").
+fn com_por_que(
+    p: ApprovalRequest,
+    ponte: Option<&crate::caixa_aprovacoes::Ponte>,
+) -> serde_json::Value {
     let por_que = p.por_que();
     let mut v = serde_json::json!(p);
     v["por_que"] = serde_json::json!(por_que);
+    if let Some(ponte) = ponte {
+        if let Some(onde) = ponte.nesta_execucao(&p.id) {
+            v["nesta_execucao"] = serde_json::json!(onde);
+        }
+    }
     v
 }
 
@@ -878,7 +887,8 @@ async fn listar_aprovacoes(
         .await
     {
         Ok(itens) => {
-            let itens: Vec<_> = itens.into_iter().map(com_por_que).collect();
+            let ponte = state.ponte.as_deref();
+            let itens: Vec<_> = itens.into_iter().map(|p| com_por_que(p, ponte)).collect();
             Json(serde_json::json!({ "aprovacoes": itens })).into_response()
         }
         Err(e) => {
@@ -897,7 +907,7 @@ async fn obter_aprovacao(
     let state = state.do_tenant(&identidade.tenant);
 
     match state.store.get(&id).await {
-        Ok(p) => Json(com_por_que(p)).into_response(),
+        Ok(p) => Json(com_por_que(p, state.ponte.as_deref())).into_response(),
         Err(zylos_approval::ApprovalError::NotFound(_)) => {
             axum::http::StatusCode::NOT_FOUND.into_response()
         }

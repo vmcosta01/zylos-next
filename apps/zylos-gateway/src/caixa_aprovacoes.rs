@@ -689,6 +689,19 @@ impl Ponte {
         }
     }
 
+    /// Onde vale a liberação que este pedido pendente criaria: `"conversa"` quando há
+    /// conversa, `"tarefa"` quando a liberação vale só na execução ligada ao pedido.
+    /// `None` quando o pedido não aceita liberação de sessão.
+    pub fn nesta_execucao(&self, pedido: &str) -> Option<&'static str> {
+        let chave = self.liberacoes_por_pedido.get(pedido)?;
+        let execucao = self.pedidos.get(pedido)?;
+        Some(if *execucao == chave.sessao {
+            "tarefa"
+        } else {
+            "conversa"
+        })
+    }
+
     /// A liberação que "aprovar nesta execução" criaria para este pedido. `None` quando ela
     /// não pode existir: várias chamadas juntas, pedido tipado (gasto incluído), categoria que
     /// não aceita regra ou ação sem volta, como apagar, que pergunta toda vez.
@@ -1113,10 +1126,36 @@ mod tests {
             (nada, vec!["email.enviar"], ApprovalDecision::AllowOnce),
         ] {
             let id = pendente(abrir_na_conversa(&p, muda, &nomes).await);
+            // A tela só oferece o botão onde a liberação pode existir.
+            if decisao == ApprovalDecision::AllowSession {
+                assert_eq!(p.nesta_execucao(&id), None, "{nomes:?}");
+            }
             p.decidido_na_caixa(&id, decisao, None);
             let id = pendente(abrir_na_conversa(&p, |_| {}, &nomes[..1]).await);
             p.decidido_na_caixa(&id, ApprovalDecision::AllowOnce, None);
         }
+    }
+
+    #[tokio::test]
+    async fn nesta_execucao_diz_onde_vale() {
+        let p = Ponte::nova(store().await);
+        let id = pendente(abrir_na_conversa(&p, |_| {}, &["email.enviar"]).await);
+        assert_eq!(p.nesta_execucao(&id), Some("conversa"));
+        p.decidido_na_caixa(&id, ApprovalDecision::AllowOnce, None);
+        assert_eq!(p.nesta_execucao(&id), None);
+
+        let mut e = execucao();
+        e.conversa_id = None;
+        let id = pendente(
+            p.abrir(&e, &[chamada("email.enviar")], |_| {
+                Some(Efeito::EscritaExterna)
+            })
+            .await
+            .unwrap(),
+        );
+        assert_eq!(p.nesta_execucao(&id), Some("tarefa"));
+        p.decidido_na_caixa(&id, ApprovalDecision::AllowOnce, None);
+        assert_eq!(p.nesta_execucao(&id), None);
     }
 
     #[tokio::test]
