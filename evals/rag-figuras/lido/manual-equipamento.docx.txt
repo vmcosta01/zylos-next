@@ -1,0 +1,67 @@
+# Manual de Operação da Bomba Centrífuga Industrial
+
+Este manual apresenta as orientações gerais para a instalação, a partida e a manutenção de uma bomba centrífuga industrial de uso contínuo. O equipamento foi projetado para transferir líquidos limpos em sistemas de abastecimento, irrigação e processos industriais de pequeno e médio porte. A leitura completa deste documento é recomendada antes da primeira partida, pois ela reúne cuidados de segurança, verificações de rotina e procedimentos de ajuste que evitam falhas frequentes. As informações aqui reunidas valem para o modelo descrito neste manual e para as condições de operação previstas pelo fabricante.
+
+# Instalação e Ligação Elétrica
+
+A instalação deve ser feita em local plano, ventilado e protegido contra intempéries, com base firme e nivelada para reduzir vibrações durante o funcionamento. Antes de ligar o equipamento, confirme a tensão da rede elétrica, a seção dos cabos e a presença de proteção contra sobrecarga. A ligação deve seguir o esquema indicado na placa de identificação e ser executada por profissional habilitado. Após a ligação, verifique o sentido de rotação com o motor desacoplado e corrija, se necessário, a ordem das fases.
+
+[Tabela] Tabela 1: Parâmetros elétricos e mecânicos do equipamento.
+Parâmetro | Valor | Unidade | Observação
+Tensão de alimentação | 380 | V | Trifásica
+Frequência | 60 | Hz | Padrão nacional
+Potência nominal | 5,5 | kW | Motor de indução
+Corrente nominal | 11,2 | A | Em regime
+Rotação nominal | 2.850 | rpm | A 60 Hz
+Massa do conjunto | 68 | kg | Com base
+
+A partida deve ser feita somente após a verificação de que a válvula de sucção está aberta e de que o reservatório de alimentação possui nível suficiente. Em caso de ruído anormal, vibração excessiva ou aquecimento da carcaça, desligue o equipamento e consulte a seção de manutenção. O uso de disjuntor adequado e de partida suave prolonga a vida útil do motor e reduz o esforço sobre as conexões hidráulicas.
+
+# Curva de Desempenho Hidráulico
+
+O desempenho de uma bomba centrífuga depende da vazão solicitada pelo sistema e da altura manométrica disponível. Quando a vazão aumenta, a altura que o equipamento consegue desenvolver tende a diminuir, e o consumo de energia também se altera. Por isso, a escolha do ponto de operação deve considerar a curva de desempenho do modelo e as condições reais da instalação, como comprimento de tubulação, número de curvas e desnível entre reservatórios. A operação fora do ponto recomendado pode gerar cavitação, superaquecimento e desgaste prematuro das vedações.
+
+[Figura] Figura 1: Curva de desempenho do equipamento.
+Texto lido na imagem: Altura manométrica por faixa de vazão (mca); 0a 10 L/min 42; 10 a 20 L/min 38; 20 a 30 L/min 31; 30 a 40 L/min 24; 40 a 50 L/min 17
+
+Para selecionar corretamente o ponto de operação, compare a curva do equipamento com a curva do sistema hidráulico, que representa as perdas de carga da instalação. O ponto de interseção entre as duas curvas indica a vazão e a altura reais de trabalho. Se o sistema exigir vazão maior do que a disponível na curva, considere trocar o modelo ou revisar o diâmetro das tubulações. Registre as leituras de pressão e de corrente no caderno de operação para acompanhar o comportamento do equipamento ao longo do tempo.
+
+# Procedimento de Partida e Parada
+
+O procedimento de partida e parada deve ser executado sempre na mesma ordem, para evitar golpes de aríete, entrada de ar na voluta e danos ao selo mecânico. Antes de ligar, abra lentamente a válvula de sucção e deixe o líquido preencher a bomba. Durante a partida, observe a pressão de recalque e a corrente do motor nos primeiros minutos. Ao desligar, feche primeiro a válvula de recalque e depois a de sucção, seguindo a sequência descrita abaixo.
+
+[Figura] Figura 2: Sequência de partida do equipamento.
+Texto lido na imagem: Sequência de partida da bomba; 1. Verificar nível do reservatório; 2. Abrir válvula de sucção; 3. Ligar o motor e observar a pressão; 4. Abrir válvula de recalque gradualmente; 5. Registrar leituras no caderno de operação
+
+Em instalações com partida frequente, limite o número de partidas por hora para não sobrecarregar o motor. Se o equipamento for ficar parado por mais de uma semana, escorra a água da carcaça e proteja as extremidades das tubulações contra poeira e umidade. A manutenção preventiva, feita em intervalos regulares, reduz paradas inesperadas e mantém o desempenho próximo ao previsto na curva de operação.
+
+# Manutenção Preventiva
+
+A manutenção preventiva reúne verificações simples que podem ser feitas pelo operador, como inspeção visual de vazamentos, limpeza da área ao redor do equipamento e conferência do nível de óleo da caixa de rolamentos. Tarefas mais complexas, como a troca do selo mecânico ou o alinhamento do acoplamento, devem ser executadas por técnico especializado. Guarde sempre os componentes originais e os filtros recomendados pelo fabricante, pois peças inadequadas podem alterar o desempenho e comprometer a garantia.
+
+[Tabela] Tabela 2: Cronograma de manutenção preventiva.
+Item de manutenção | Intervalo | Ação recomendada | Responsável
+Inspeção visual | Semanal | Verificar vazamentos e ruídos | Operador
+Limpeza da área | Mensal | Remover poeira e resíduos | Operador
+Troca do óleo | A cada 6 meses | Drenar e repor com óleo adequado | Técnico
+Alinhamento do acoplamento | Anual | Medir e corrigir o desalinhamento | Especialista
+Teste de desempenho | Anual | Comparar com a curva de referência | Especialista
+
+Mantenha um registro escrito de cada intervenção, com data, responsável e observação sobre o estado do equipamento. Esse histórico ajuda a identificar padrões de falha e a planejar substituições antes que o problema se torne crítico. Se surgir qualquer ruído novo ou mudança no som de funcionamento, anote a descrição e informe a equipe de manutenção, pois pequenos sinais costumam anteceder falhas maiores.
+
+# Especificações de Garantia e Limites de Operação
+
+A garantia cobre defeitos de fabricação e de componentes, desde que o equipamento seja instalado e operado conforme as instruções deste manual. Danos causados por falta de manutenção, uso de peças não originais ou operação fora dos limites indicados não estão cobertos. Antes de solicitar atendimento, reúna as informações de instalação, o histórico de manutenções e as leituras de pressão e corrente registradas no caderno de operação. O atendimento é feito por rede de assistência autorizada, com prazo de resposta conforme a região.
+
+[Tabela] Tabela 3: Limites de operação do equipamento.
+Limite de operação | Mínimo | Máximo | Unidade
+Temperatura do líquido | 4 | 60 | °C
+Pressão de sucção | 0,2 | 2,5 | bar
+Vazão máxima | 50 | L/min | —
+Altura manométrica máxima | 42 | mca | —
+
+Respeitar os limites de operação é essencial para a durabilidade do equipamento. Operar com temperatura acima do máximo pode deformar as vedações e reduzir a eficiência da bomba. Já a pressão de sucção abaixo do mínimo favorece a cavitação, que produz ruído e vibração. Em caso de dúvida sobre a aplicação, consulte o responsável técnico antes de ligar o equipamento em regime permanente.
+
+[Equação] $$P = \frac{\rho \cdot g \cdot H \cdot Q}{\eta }$$
+
+A equação acima relaciona a potência hidráulica necessária ao fluido, à gravidade, à altura manométrica e à vazão, considerando o rendimento do conjunto. Ela serve como referência para estimar o consumo e verificar se o motor instalado atende às condições do sistema. Use sempre valores coerentes de unidade e consulte a tabela de especificações para os parâmetros do seu modelo. Cálculos fora da faixa de operação devem ser revisados antes da partida.

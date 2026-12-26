@@ -22,6 +22,7 @@
 pub mod acp;
 pub mod claude;
 pub mod codex;
+pub mod envelope;
 pub mod fotografia;
 mod sessoes;
 
@@ -318,15 +319,31 @@ impl OpcoesAgentes {
 
 /// As ferramentas `codigo.delegar_*` e `codigo.aplicar_delegacao`.
 pub fn ferramentas(op: &OpcoesAgentes) -> Vec<Arc<dyn Ferramenta>> {
+    ferramentas_com_contexto(op, None)
+}
+
+/// Como `ferramentas`, mas com uma fonte de contexto para injetar na
+/// primeira delegação de cada sessão.
+pub fn ferramentas_com_contexto(
+    op: &OpcoesAgentes,
+    fonte: Option<Arc<dyn envelope::FonteContexto>>,
+) -> Vec<Arc<dyn Ferramenta>> {
     let mut v: Vec<Arc<dyn Ferramenta>> = op
         .agentes()
         .into_iter()
-        .map(|a| Arc::new(DelegarCodigo::novo(a, op.pasta_delegacoes.clone())) as _)
+        .map(|a| {
+            let mut d = DelegarCodigo::novo(a, op.pasta_delegacoes.clone());
+            if let Some(f) = &fonte {
+                d = d.com_contexto(f.clone());
+            }
+            Arc::new(d) as Arc<dyn Ferramenta>
+        })
         .collect();
-    v.push(Arc::new(DelegarCodigo::acp(
-        op.agentes_acp(),
-        op.pasta_delegacoes.clone(),
-    )));
+    let mut acp = DelegarCodigo::acp(op.agentes_acp(), op.pasta_delegacoes.clone());
+    if let Some(f) = &fonte {
+        acp = acp.com_contexto(f.clone());
+    }
+    v.push(Arc::new(acp));
     v.push(Arc::new(AplicarDelegacao::novo(
         op.pasta_delegacoes.clone(),
     )));
@@ -369,6 +386,7 @@ pub(crate) async fn rodar_jsonl(
         .stderr(Stdio::piped())
         .kill_on_drop(true);
     zylos_processos::arvore::preparar(&mut cmd);
+    zylos_processos::ninhada::marcar(&mut cmd);
     let mut filho = cmd
         .spawn()
         .map_err(|e| format!("não deu para iniciar o agente: {e}"))?;
@@ -546,7 +564,14 @@ impl Drop for Arvore {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status();
-        let _ = std::fs::remove_dir_all(&self.caminho);
+        // O agente (ou o git) cancelado pode levar um instante para morrer, e no Windows a
+        // pasta em uso não sai: insiste por até 2 s.
+        for _ in 0..40 {
+            if std::fs::remove_dir_all(&self.caminho).is_ok() || !self.caminho.exists() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
         let _ = std::process::Command::new("git")
             .current_dir(&self.repo)
             .args(["worktree", "prune"])
@@ -588,6 +613,7 @@ pub struct DelegarCodigo {
     agentes: Vec<Arc<dyn AgenteExterno>>,
     multiplo: bool,
     pasta_delegacoes: PathBuf,
+    contexto: Option<Arc<dyn envelope::FonteContexto>>,
     perfil: Perfil,
 }
 
@@ -616,6 +642,13 @@ impl DelegarCodigo {
         d
     }
 
+    /// Liga uma fonte de contexto: na primeira delegação da sessão, o
+    /// `ZYLOS.md` da pasta e os fatos do bot vão junto com a tarefa.
+    pub fn com_contexto(mut self, f: Arc<dyn envelope::FonteContexto>) -> Self {
+        self.contexto = Some(f);
+        self
+    }
+
     pub fn novo(agente: Arc<dyn AgenteExterno>, pasta_delegacoes: PathBuf) -> Self {
         let nome = format!("codigo.delegar_{}", agente.nome());
         let titulo = format!("ao {} instalado nesta máquina", agente.titulo());
@@ -633,7 +666,8 @@ impl DelegarCodigo {
              Com permissão de edição, ele trabalha numa cópia (git worktree) do repositório e o \
              resultado traz o diff com um id; nada muda na pasta real até \
              `codigo.aplicar_delegacao` com esse id. Use `so_leitura` para perguntas sobre o \
-             código. `retomar` continua a sessão de uma delegação anterior.",
+             código. `retomar` continua a sessão de uma delegação anterior. \
+             O ZYLOS.md da pasta e os fatos do bot vão junto com a tarefa.",
             titulo
         );
         let perfil = Perfil::novo(
@@ -669,6 +703,7 @@ impl DelegarCodigo {
             agentes,
             multiplo: false,
             pasta_delegacoes,
+            contexto: None,
             perfil,
         }
     }
@@ -730,6 +765,21 @@ impl Ferramenta for DelegarCodigo {
         } else {
             self.agentes[0].clone()
         };
+        let resolvedor = crate::retomada::Resolvedor::padrao();
+        let (retomar, tarefa) = match (opcao(&a, "retomar")?, resolvedor.extrair(&tarefa)) {
+            (Some(s), _) => (Some(s), tarefa),
+            (None, Some(t)) if t.motor == agente.nome() => {
+                (Some(t.sessao), resolvedor.limpar_pedido(&tarefa))
+            }
+            (None, Some(t)) => {
+                return Err(ErroFerramenta::ArgumentosInvalidos(format!(
+                    "a sessão é de {} e o agente pedido foi {}",
+                    t.motor,
+                    agente.nome()
+                )))
+            }
+            (None, None) => (None, tarefa),
+        };
         let disp = agente.disponivel().await;
         if !disp.instalado {
             return Err(ErroFerramenta::falhou(format!(
@@ -768,13 +818,7 @@ impl Ferramenta for DelegarCodigo {
             })?;
             let caminho = dir.join("arvore");
             let caminho_txt = caminho.to_string_lossy().into_owned();
-            git_ou_erro(
-                &repo,
-                &raiz,
-                &["worktree", "add", "--detach", &caminho_txt, "HEAD"],
-                ctx,
-            )
-            .await?;
+            // Antes do `worktree add`: cancelar no meio dele deixava a cópia pela metade no disco.
             let guarda = Arvore {
                 repo: repo.clone(),
                 raiz: raiz.clone(),
@@ -782,6 +826,13 @@ impl Ferramenta for DelegarCodigo {
                 dir: dir.clone(),
                 id: id.clone(),
             };
+            git_ou_erro(
+                &repo,
+                &raiz,
+                &["worktree", "add", "--detach", &caminho_txt, "HEAD"],
+                ctx,
+            )
+            .await?;
             let dentro = pasta.strip_prefix(&repo).unwrap_or(Path::new(""));
             let rel_repo = repo
                 .strip_prefix(&raiz)
@@ -795,13 +846,35 @@ impl Ferramenta for DelegarCodigo {
             pasta.clone()
         };
 
+        // `retomar` já veio acima: do argumento ou da resposta a uma tarefa antiga (F39.37).
+        // Uma vez por sessão: só na primeira delegação, sem `retomar`.
+        let mut contexto_injetado = 0;
+        let mut tarefa = tarefa;
+        if retomar.is_none() {
+            let mut partes: Vec<String> = Vec::new();
+            // Da pasta verdadeira: a cópia de trabalho fica fora do espaço do bot.
+            let instrucoes = envelope::instrucoes_da_pasta(&raiz, &pasta);
+            if !instrucoes.trim().is_empty() {
+                partes.push(instrucoes);
+            }
+            if let Some(fonte) = &self.contexto {
+                if let Some(fatos) = envelope::buscar_contexto(fonte.as_ref(), &tarefa, ctx).await {
+                    partes.push(fatos);
+                }
+            }
+            if !partes.is_empty() {
+                let contexto = envelope::preparar(&partes.join("\n\n"));
+                contexto_injetado = contexto.chars().count();
+                tarefa = envelope::juntar(&contexto, &tarefa);
+            }
+        }
         let pedido = PedidoAgente {
             tarefa,
             pasta: pasta_agente,
             permissoes,
             orcamento_tempo: Duration::from_secs(minutos * 60),
             modelo: opcao(&a, "modelo")?,
-            retomar: opcao(&a, "retomar")?,
+            retomar,
         };
         // F39.38: a guarda vale até o fim da chamada.
         let _sessao_retomada = match &pedido.retomar {
@@ -882,6 +955,7 @@ impl Ferramenta for DelegarCodigo {
             "passos_cortados": res.passos_cortados,
             "permissoes": permissoes,
             "nada_tocado": nada_tocado,
+            "contexto_injetado": contexto_injetado,
         });
         if !permissoes.edita() && !mexidos.is_empty() {
             dados["mexeu_em_so_leitura"] = json!(mexidos.iter().take(50).collect::<Vec<_>>());
@@ -905,6 +979,12 @@ impl Ferramenta for DelegarCodigo {
             texto.push_str(&format!(
                 "\n\nSessão: {s} (use em `retomar` para continuar)."
             ));
+            if let Some(linha) = resolvedor.formatar(&crate::retomada::TokenRetomada {
+                motor: agente.nome().to_string(),
+                sessao: s.clone(),
+            }) {
+                dados["linha_retomada"] = json!(linha);
+            }
         }
 
         if let Some((guarda, dir, rel_repo)) = arvore {
@@ -966,6 +1046,9 @@ impl Ferramenta for DelegarCodigo {
                 // O diff inteiro fica no arquivo; no rastro vai até um limite.
                 dados["diff"] = json!(cortar(&diff, MAX_DIFF_DADOS));
             }
+        }
+        if let Some(linha) = dados["linha_retomada"].as_str() {
+            texto = crate::retomada::com_linha_de_retomada(&texto, linha);
         }
         Ok(Saida::texto(texto).com_dados(dados))
     }

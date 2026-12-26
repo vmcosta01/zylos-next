@@ -32,6 +32,8 @@ struct AprovacaoResposta {
     status: String,
     action_category: String,
     summary: String,
+    #[serde(default)]
+    por_que: Vec<String>,
 }
 
 pub async fn rodar(cli: &reqwest::Client, base: &str, acao: AprovacoesAcao) -> Result<()> {
@@ -68,6 +70,9 @@ pub async fn rodar(cli: &reqwest::Client, base: &str, acao: AprovacoesAcao) -> R
 
             println!("Resumo: {}", aprovacao.summary);
             println!("Categoria: {}", aprovacao.action_category);
+            if !aprovacao.por_que.is_empty() {
+                println!("Por quê: {}", aprovacao.por_que.join("; "));
+            }
 
             let caminho = caminho_chave_padrao(|k| std::env::var(k).ok())
                 .context("não foi possível determinar o diretório home (HOME ou USERPROFILE)")?;

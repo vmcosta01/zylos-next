@@ -593,7 +593,8 @@ mod testes {
     fn dentro_rejeita_link_para_fora() {
         let (_d, pasta) = pasta_temp();
         let a = conferir(pedido_valido(pasta.clone()), "x", agora()).unwrap();
-        let fora = std::env::temp_dir().join("fora-zylos.txt");
+        let fora_dir = tempfile::tempdir().unwrap();
+        let fora = fora_dir.path().join("fora-zylos.txt");
         fs::write(&fora, "x").unwrap();
         let link = pasta.join("link");
         std::os::unix::fs::symlink(&fora, &link).unwrap();

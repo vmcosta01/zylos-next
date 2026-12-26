@@ -1,0 +1,13 @@
+# arquivo | quantidade | motivo
+# Só diminui: teste novo usa `tempfile::tempdir()`.
+apps/zylos-cli/src/main.rs | 2 | cada teste tem o seu nome; trocar por tempfile
+apps/zylos-daemon/src/desfecho.rs | 1 | nome de arquivo que não existe, nada é gravado
+crates/zylos-auth/src/revocation_store.rs | 1 | trocar por tempfile
+crates/zylos-ferramentas/src/lsp/ferramentas.rs | 1 | só monta o caminho, nada é gravado
+crates/zylos-mobile/src/mcp_server.rs | 3 | pasta de anexos do programa e dois testes; trocar os testes por tempfile
+crates/zylos-pensar/src/politicas.rs | 1 | nome de arquivo que não existe, nada é gravado
+crates/zylos-sandbox/src/pesados.rs | 1 | vagas divididas entre processos: o nome precisa ser o mesmo
+crates/zylos-skills/src/export.rs | 4 | cada teste tem o seu nome; trocar por tempfile
+crates/zylos-skills/src/glossary.rs | 1 | trocar por tempfile
+crates/zylos-skills/src/registry.rs | 3 | cada teste tem o seu nome; trocar por tempfile
+crates/zylos-terminais/src/estado.rs | 1 | nome de pasta que não existe, nada é gravado

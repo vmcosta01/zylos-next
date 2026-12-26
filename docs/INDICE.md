@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-1211 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+1229 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -10,12 +10,12 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 
 | Família | Documentos | Tipos |
 |---|---|---|
-| Operacionais | 212 | runbook 94, runbook YAML 7, playbook 25, playbook SOAR (fluxo) 4, POP 55, POT 13, SOAR 14 |
+| Operacionais | 216 | runbook 96, runbook YAML 7, playbook 26, playbook SOAR (fluxo) 4, POP 56, POT 13, SOAR 14 |
 | Memória do projeto | 71 | tarefas 1, decisões (ADR) 5, memória 2, changelog 1, handoff 62 |
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
-| Plano e prova | 85 | plano 8, trackrecord 8, testes 1, avaliação 13, benchmark 9, auditoria 46 |
-| Manifesto | 37 | manifesto 1, regras do agente 2, skill 34 |
-| Referência (fora das famílias) | 816 | guias, README de pacote, pesquisa, histórico |
+| Plano e prova | 86 | plano 8, trackrecord 8, testes 1, avaliação 14, benchmark 9, auditoria 46 |
+| Manifesto | 47 | manifesto 1, regras do agente 2, skill 44 |
+| Referência (fora das famílias) | 819 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -27,14 +27,14 @@ Obrigatórios da camada 5: todos presentes.
 - [Segurança e contratos](#segurança-e-contratos) (6)
 - [Testes, avaliação e benchmarks](#testes-avaliação-e-benchmarks) (15)
 - [Planos, tarefas, memória e trackrecord](#planos-tarefas-memória-e-trackrecord) (18)
-- [Handoffs e auditorias](#handoffs-e-auditorias) (129)
-- [Operação: runbooks](#operação-runbooks) (99)
-- [Operação: playbooks e SOPs](#operação-playbooks-e-sops) (26)
-- [Operação: POPs e POTs](#operação-pops-e-pots) (63)
+- [Handoffs e auditorias](#handoffs-e-auditorias) (130)
+- [Operação: runbooks](#operação-runbooks) (101)
+- [Operação: playbooks e SOPs](#operação-playbooks-e-sops) (27)
+- [Operação: POPs e POTs](#operação-pops-e-pots) (64)
 - [Operação: SOAR](#operação-soar) (13)
-- [Guias por tema](#guias-por-tema) (41)
-- [Skills documentais](#skills-documentais) (34)
-- [Crates, apps e exemplos](#crates-apps-e-exemplos) (166)
+- [Guias por tema](#guias-por-tema) (43)
+- [Skills documentais](#skills-documentais) (44)
+- [Crates, apps e exemplos](#crates-apps-e-exemplos) (167)
 - [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (409)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
 - [Histórico (arquivado)](#histórico-arquivado) (108)
@@ -103,7 +103,7 @@ Checklist de testes, métricas de agentes e resultados medidos.
 - [Benchmark Release Profiles — ADR-011](BENCHMARK_RELEASE_PROFILES.md) · `docs/BENCHMARK_RELEASE_PROFILES.md`
 - [Benchmarks](benchmarks/README.md) · `docs/benchmarks/README.md`
 - [Bugs semeados (F25.1l)](benchmarks/bugs-semeados/README.md) · `docs/benchmarks/bugs-semeados/README.md`
-- [Plano do teste duro de compactação (F57.7)](benchmarks/compactacao-dura/PLANO.md) · `docs/benchmarks/compactacao-dura/PLANO.md`
+- [Plano do teste duro de compactação (F57.7), segunda versão](benchmarks/compactacao-dura/PLANO.md) · `docs/benchmarks/compactacao-dura/PLANO.md`
 - [Nota de economia com travas (F57.12)](benchmarks/nota-economia.md) · `docs/benchmarks/nota-economia.md`
 - [Texto enxugado (F39.27)](benchmarks/texto-enxugado.md) · `docs/benchmarks/texto-enxugado.md`
 - [36.8 — paralelo × sequencial (20 skills sintéticas)](benchmarks/zylos-evolucao/modos.md) · `docs/benchmarks/zylos-evolucao/modos.md`
@@ -255,6 +255,7 @@ Handoff de cada fase e as auditorias (juiz diferente do gerador).
 - [android_world — ponte de avaliação](../evals/mobile/android_world/README.md) · `evals/mobile/android_world/README.md`
 - [Comparação com o Artemis (29.D4)](../evals/mobile/artemis-resultado.md) · `evals/mobile/artemis-resultado.md`
 - [Tarefas no emulador (29.D4)](../evals/mobile/tarefas-resultado.md) · `evals/mobile/tarefas-resultado.md`
+- [Avaliação da busca em figuras, tabelas e equações (34.7)](../evals/rag-figuras/RESULTADO.md) · `evals/rag-figuras/RESULTADO.md`
 - [Auditoria Externa Comparativa — Zylos-Next v6.0 vs Ecossistema Open Source](../reports/EXTERNAL_AUDIT_2026-11-11.md) · `reports/EXTERNAL_AUDIT_2026-11-11.md`
 - [Relatório de Auditoria de Compliance — IMPLEMENTATION_PLAN_FASE8.md](../reports/FASE8_COMPLIANCE_AUDIT.md) · `reports/FASE8_COMPLIANCE_AUDIT.md`
 - [11.11.1 — OWASP Top 10 (revisão estática do gateway)](../reports/fase11-security/11.11.1-owasp-top10.md) · `reports/fase11-security/11.11.1-owasp-top10.md`
@@ -327,11 +328,12 @@ Procedimentos técnicos passo a passo para operar e recuperar o sistema.
 - [RB-zylos-egress: Runbook Operacional](../runbooks/rb-zylos-egress.md) · `runbooks/rb-zylos-egress.md`
 - [Runbook: Autoaprendizado e Evolução do zylos](../runbooks/rb-zylos-evolucao.md) · `runbooks/rb-zylos-evolucao.md`
 - [RB-zylos-executores-codigo: Execução de Código sem Docker (F17)](../runbooks/rb-zylos-executores-codigo.md) · `runbooks/rb-zylos-executores-codigo.md`
+- [Runbook: Extensão do zylos no Chrome e no Edge](../runbooks/rb-zylos-extensao.md) · `runbooks/rb-zylos-extensao.md`
 - [Runbook: fluxos, gatilhos, rotinas, etapas com contrato, execução em leque (zylos)](../runbooks/rb-zylos-fluxos.md) · `runbooks/rb-zylos-fluxos.md`
 - [Runbook: Ganchos do laço do agente e modos de permissão](../runbooks/rb-zylos-ganchos-modos.md) · `runbooks/rb-zylos-ganchos-modos.md`
 - [RB-zylos-governanca-agente: Governança no Laço do Agente (F14)](../runbooks/rb-zylos-governanca-agente.md) · `runbooks/rb-zylos-governanca-agente.md`
 - [Runbook: HTTP, OpenAPI, Composio, Google Workspace, bancos, canais (Telegram, Discord, WhatsApp), adaptadores (zylos)](../runbooks/rb-zylos-integracoes.md) · `runbooks/rb-zylos-integracoes.md`
-- [RB-zylos-juridico: rotinas jurídicas (F64, F66 e F82)](../runbooks/rb-zylos-juridico.md) · `runbooks/rb-zylos-juridico.md`
+- [RB-zylos-juridico: rotinas jurídicas (F64, F66, F82 e F86)](../runbooks/rb-zylos-juridico.md) · `runbooks/rb-zylos-juridico.md`
 - [Runbook: mapa de código, LSP, revisão de código, modo programador, code mode (zylos)](../runbooks/rb-zylos-mapa-codigo.md) · `runbooks/rb-zylos-mapa-codigo.md`
 - [Runbook: usar servidores MCP de terceiros (zylos)](../runbooks/rb-zylos-mcp-cliente.md) · `runbooks/rb-zylos-mcp-cliente.md`
 - [Runbook: memória, fatos, perfil, notas, sincronização (zylos)](../runbooks/rb-zylos-memoria-do-bot.md) · `runbooks/rb-zylos-memoria-do-bot.md`
@@ -352,6 +354,7 @@ Procedimentos técnicos passo a passo para operar e recuperar o sistema.
 - [Runbook — o zylos cuidando dos próprios PRs (fila de merge)](../runbooks/rb-zylos-prs.md) · `runbooks/rb-zylos-prs.md`
 - [Runbook: raspagem, rastreio, pesquisa na web, pesquisa profunda (zylos)](../runbooks/rb-zylos-rastreador.md) · `runbooks/rb-zylos-rastreador.md`
 - [RB-zylos-relogio-vigia: Vigia de travamento e testes com semente (F62.1 e F62.4)](../runbooks/rb-zylos-relogio-vigia.md) · `runbooks/rb-zylos-relogio-vigia.md`
+- [Runbook: respostas que as ferramentas devolvem ao bot (zylos)](../runbooks/rb-zylos-respostas-ferramentas.md) · `runbooks/rb-zylos-respostas-ferramentas.md`
 - [Runbook: checkpoints, voltar atrás, retomar depois de queda, entrega sem duplicar, laço do agente que trava ou promete e não faz (zylos)](../runbooks/rb-zylos-retomada.md) · `runbooks/rb-zylos-retomada.md`
 - [Runbook: risco de comandos, repositório hostil, segredos, recibos de saída, injeção (zylos)](../runbooks/rb-zylos-risco-e-vazamento.md) · `runbooks/rb-zylos-risco-e-vazamento.md`
 - [Runbook: sala de reunião própria, cifragem, visitantes (zylos)](../runbooks/rb-zylos-sala-reuniao.md) · `runbooks/rb-zylos-sala-reuniao.md`
@@ -394,6 +397,7 @@ Respostas estratégicas a incidentes e procedimentos operacionais padrão.
 - [PB-E2E-Test-Setup — Testes E2E do Cockpit no Navegador (Headless)](../playbooks/pb-e2e-test-setup.md) · `playbooks/pb-e2e-test-setup.md`
 - [PB-002: Gerenciamento de Regras de Egress](../playbooks/pb-egress-rules-management.md) · `playbooks/pb-egress-rules-management.md`
 - [Playbook: escolher modelo, quanto gastar e quando parar](../playbooks/pb-escolher-modelo.md) · `playbooks/pb-escolher-modelo.md`
+- [Playbook: extensão do navegador fez ou mostrou algo estranho](../playbooks/pb-extensao-comprometida.md) · `playbooks/pb-extensao-comprometida.md`
 - [Playbook: o que entra no lote, quando congelar](../playbooks/pb-fila-de-merge.md) · `playbooks/pb-fila-de-merge.md`
 - [Playbook: Resposta a Incidente de Segurança — Zylos-Next](../playbooks/pb-incidente-seguranca.md) · `playbooks/pb-incidente-seguranca.md`
 - [PB-Sentinel-Rules-Authoring — Guia de Criação de Regras de Alerta YAML](../playbooks/pb-sentinel-rules-authoring.md) · `playbooks/pb-sentinel-rules-authoring.md`
@@ -409,6 +413,7 @@ Respostas estratégicas a incidentes e procedimentos operacionais padrão.
 
 POP (Procedimento Operacional Padrão) por componente e POT (Procedimento Operacional Técnico) de tuning e benchmark.
 
+- [POP — Ajustes automáticos do zylos (Procedimento Operacional Padrão)](../playbooks/pop-ajustes-automaticos.md) · `playbooks/pop-ajustes-automaticos.md`
 - [POP-ANALYTICS-002: Exportar Analytics (CSV e PDF)](../playbooks/pop-analytics-export.md) · `playbooks/pop-analytics-export.md`
 - [POP — Construir Filtros de Analytics (Procedimento Operacional Padrão)](../playbooks/pop-analytics-filter-builder.md) · `playbooks/pop-analytics-filter-builder.md`
 - [POP — Política de Retenção de Analytics (Procedimento Operacional Padrão)](../playbooks/pop-analytics-retention-policy.md) · `playbooks/pop-analytics-retention-policy.md`
@@ -496,6 +501,7 @@ Orquestração de resposta a incidentes: arquitetura, fluxos e runbooks em YAML.
 Documentação de referência de cada área do produto.
 
 - [Deployment Guide](DEPLOYMENT.md) · `docs/DEPLOYMENT.md`
+- [Novidades](NOVIDADES.md) · `docs/NOVIDADES.md`
 - [Roteiro: teste supervisionado da entrada remota (enigo)](ROTEIRO-TESTE-ENIGO.md) · `docs/ROTEIRO-TESTE-ENIGO.md`
 - [A2A no zylos (Agent2Agent 1.0)](a2a.md) · `docs/a2a.md`
 - [Agentes de código e ACP no zylos](acp.md) · `docs/acp.md`
@@ -510,6 +516,7 @@ Documentação de referência de cada área do produto.
 - [Empresa de agentes (F9)](empresa.md) · `docs/empresa.md`
 - [Erros iguais em todo lugar (F60.12)](erros.md) · `docs/erros.md`
 - [Execução de código (com e sem Docker)](execucao-codigo.md) · `docs/execucao-codigo.md`
+- [Extensão do navegador](extensao-navegador.md) · `docs/extensao-navegador.md`
 - [F39 grupo A: economia de contexto e tokens](f39-grupo-a.md) · `docs/f39-grupo-a.md`
 - [F39: os 7 itens urgentes (P0)](f39-urgentes.md) · `docs/f39-urgentes.md`
 - [Notas de leitura do portão e do laço (71.27)](f71-notas-do-portao.md) · `docs/f71-notas-do-portao.md`
@@ -557,6 +564,16 @@ As skills que os bots carregam antes de escrever cada tipo de documento.
 - [Handoff Author Skill](../skills/handoff-author/SKILL.md) · `skills/handoff-author/SKILL.md`
 - [Implementation Plan Author Skill](../skills/implementation-plan-author/SKILL.md) · `skills/implementation-plan-author/SKILL.md`
 - [Isolated Audit Skill](../skills/isolated-audit/SKILL.md) · `skills/isolated-audit/SKILL.md`
+- [Método abrir PR](../skills/metodo-abrir-pr/SKILL.md) · `skills/metodo-abrir-pr/SKILL.md`
+- [Método Arena](../skills/metodo-arena/SKILL.md) · `skills/metodo-arena/SKILL.md`
+- [Bloco provado](../skills/metodo-bloco-provado/SKILL.md) · `skills/metodo-bloco-provado/SKILL.md`
+- [Método — Corrigir Defeito](../skills/metodo-corrigir-defeito/SKILL.md) · `skills/metodo-corrigir-defeito/SKILL.md`
+- [Entrevistar desenho](../skills/metodo-entrevistar-desenho/SKILL.md) · `skills/metodo-entrevistar-desenho/SKILL.md`
+- [Método Interrogar](../skills/metodo-interrogar/SKILL.md) · `skills/metodo-interrogar/SKILL.md`
+- [Método — Princípios e Roteador](../skills/metodo-principios/SKILL.md) · `skills/metodo-principios/SKILL.md`
+- [Raio de impacto](../skills/metodo-raio-de-impacto/SKILL.md) · `skills/metodo-raio-de-impacto/SKILL.md`
+- [Método refatorar](../skills/metodo-refatorar/SKILL.md) · `skills/metodo-refatorar/SKILL.md`
+- [Registro de decisões](../skills/metodo-registro-decisoes/SKILL.md) · `skills/metodo-registro-decisoes/SKILL.md`
 - [Mordida Protocol Skill](../skills/mordida-protocol/SKILL.md) · `skills/mordida-protocol/SKILL.md`
 - [Playbook Author Skill](../skills/playbook-author/SKILL.md) · `skills/playbook-author/SKILL.md`
 - [POP Author Skill](../skills/pop-author/SKILL.md) · `skills/pop-author/SKILL.md`
@@ -656,6 +673,7 @@ README de cada pacote do workspace.
 - [zylos-evolucao](../crates/zylos-evolucao/README.md) · `crates/zylos-evolucao/README.md`
 - [NOTICE.md](../crates/zylos-ferramentas/src/edu_render/NOTICE.md) · `crates/zylos-ferramentas/src/edu_render/NOTICE.md`
 - [zylos-goals](../crates/zylos-goals/README.md) · `crates/zylos-goals/README.md`
+- [zylos-gravacao](../crates/zylos-gravacao/README.md) · `crates/zylos-gravacao/README.md`
 - [zylos-independent-verifier](../crates/zylos-independent-verifier/README.md) · `crates/zylos-independent-verifier/README.md`
 - [zylos-integrations](../crates/zylos-integrations/README.md) · `crates/zylos-integrations/README.md`
 - [zylos-juridico](../crates/zylos-juridico/README.md) · `crates/zylos-juridico/README.md`

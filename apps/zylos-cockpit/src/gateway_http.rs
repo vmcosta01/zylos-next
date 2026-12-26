@@ -55,10 +55,11 @@ pub fn texto_do_problema(status: u16, corpo: &str) -> String {
         .get("title")
         .and_then(|t| t.as_str())
         .filter(|t| !t.is_empty());
-    let detalhe = v
-        .get("detail")
-        .and_then(|t| t.as_str())
-        .filter(|t| !t.is_empty());
+    // Rotas antigas respondem `error` ou `erro` em vez do problem+json.
+    let detalhe = ["detail", "erro", "error"]
+        .into_iter()
+        .filter_map(|k| v.get(k).and_then(|t| t.as_str()))
+        .find(|t| !t.is_empty());
     match (titulo, detalhe) {
         (Some(t), Some(d)) => format!("{t}: {d}"),
         (Some(t), None) => t.to_string(),
@@ -81,7 +82,8 @@ fn url_http(path: &str) -> Result<String, ErroHttp> {
 }
 
 fn rede(e: gloo_net::Error) -> ErroHttp {
-    ErroHttp::sem_status(format!("{e:?}"))
+    // O detalhe técnico vai para o console; a tela mostra a frase clara.
+    ErroHttp::sem_status(crate::ui_error::report("gateway", &format!("{e:?}")))
 }
 
 #[derive(Clone, Copy)]
@@ -216,6 +218,28 @@ pub async fn post_json<B: Serialize, T: DeserializeOwned>(
     body: &B,
 ) -> Result<T, String> {
     Ok(post_json_http(path, body).await?)
+}
+
+/// `POST path` com um arquivo cru no corpo → JSON; o erro traz o motivo que o gateway deu.
+pub async fn enviar_bytes<T: DeserializeOwned>(
+    path: &str,
+    bytes: js_sys::Uint8Array,
+) -> Result<T, String> {
+    let resp = crate::auth::authed(Request::post(&api_url(path)?))
+        .header("Content-Type", "application/octet-stream")
+        .body(bytes)
+        .map_err(|e| format!("{e:?}"))?
+        .send()
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    if !resp.ok() {
+        let status = resp.status();
+        return Err(texto_do_problema(
+            status,
+            &resp.text().await.unwrap_or_default(),
+        ));
+    }
+    Ok(ler(resp).await?)
 }
 
 /// `PUT path` com corpo JSON → JSON.

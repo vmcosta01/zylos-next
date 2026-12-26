@@ -7,6 +7,10 @@
 //! [`MARCA_OCR`]. XLSX e PPTX são ZIP com XML e são lidos aqui mesmo, sem dependência nova.
 
 use std::io::Read;
+use std::path::PathBuf;
+
+use crate::descrever::Enxergar;
+use crate::marcar::Figura;
 
 /// O maior arquivo descompactado de dentro de uma planilha ou apresentação.
 const MAX_XML: u64 = 50 * 1024 * 1024;
@@ -25,22 +29,71 @@ pub fn tipo(nome: &str) -> &'static str {
     }
 }
 
-/// O texto do arquivo `nome` (o tipo vem da extensão).
+/// O que saiu de um arquivo: o texto, com uma vaga no lugar de cada figura.
+#[derive(Default)]
+struct Lido {
+    texto: String,
+    figuras: Vec<Figura>,
+    /// Só formatos com página ou leiaute ganham as marcas: Markdown e planilha ficam como são.
+    marcar: bool,
+}
+
+impl Lido {
+    fn texto(self) -> String {
+        if self.marcar {
+            crate::marcar::marcar(&self.texto, &self.figuras)
+        } else {
+            self.texto
+        }
+    }
+}
+
+/// O texto de um documento, sem olhar dentro das figuras: delas ficam a legenda e o que o
+/// próprio arquivo diz. Para importar, use [`ler_documento`].
 pub fn ler(nome: &str, bytes: &[u8]) -> Result<String, String> {
+    ler_tudo(nome, bytes).map(Lido::texto)
+}
+
+/// O texto de um documento para o índice (34.7): cada tabela, figura e equação num bloco
+/// marcado, com a legenda. As figuras passam pelo OCR local e, se houver, por `olhos`.
+pub async fn ler_documento(
+    nome: &str,
+    bytes: Vec<u8>,
+    olhos: Option<&dyn Enxergar>,
+) -> Result<String, String> {
+    let n = nome.to_string();
+    let mut lido = tokio::task::spawn_blocking(move || ler_tudo(&n, &bytes))
+        .await
+        .map_err(|e| format!("{nome}: a leitura parou no meio: {e}"))??;
+    if !lido.figuras.is_empty() {
+        crate::descrever::descrever(&mut lido.figuras, "tesseract", olhos).await;
+    }
+    Ok(lido.texto())
+}
+
+fn ler_tudo(nome: &str, bytes: &[u8]) -> Result<Lido, String> {
+    let puro = |texto: String| Lido {
+        texto,
+        ..Default::default()
+    };
     match tipo(nome) {
-        "html" => Ok(html_para_texto(&String::from_utf8_lossy(bytes))),
+        "html" => Ok(Lido {
+            texto: html_com_tabelas(&String::from_utf8_lossy(bytes)),
+            marcar: true,
+            ..Default::default()
+        }),
         "docx" => docx(bytes),
         "pdf" => pdf(bytes),
-        "csv" => csv(nome, bytes),
-        "xlsx" => xlsx(bytes),
-        "pptx" => pptx(bytes),
+        "csv" => csv(nome, bytes).map(puro),
+        "xlsx" => xlsx(bytes).map(puro),
+        "pptx" => pptx(bytes).map(puro),
         _ => {
             if bytes.iter().take(8000).any(|b| *b == 0) {
                 return Err(format!(
                     "{nome} parece binário; mande texto, HTML, DOCX, PDF, planilha (XLSX ou CSV) ou PPTX"
                 ));
             }
-            Ok(String::from_utf8_lossy(bytes).into_owned())
+            Ok(puro(String::from_utf8_lossy(bytes).into_owned()))
         }
     }
 }
@@ -263,10 +316,35 @@ pub fn nomes_do_zip(zip: &[u8]) -> Vec<String> {
     nomes
 }
 
-/// O texto de um DOCX como ele é: títulos com `#`, números das cláusulas, e cada alteração
-/// marcada, comentário e nota dita por extenso, com um aviso no começo se houver marcas (F83.1).
-pub fn docx(bytes: &[u8]) -> Result<String, String> {
-    zylos_word::ler_texto(bytes).map_err(|e| format!("DOCX: {e}"))
+/// O texto do `.docx`, com alterações marcadas, comentários e números das cláusulas
+/// ([`zylos_word`]), e as figuras.
+fn docx(bytes: &[u8]) -> Result<Lido, String> {
+    let (texto, figuras) = zylos_word::ler_com_figuras(bytes).map_err(|e| format!("DOCX: {e}"))?;
+    let figuras = figuras.into_iter().map(|(f, bytes)| Figura {
+        mime: f.parte.as_deref().map(mime).unwrap_or_default().into(),
+        bytes: bytes.unwrap_or_default(),
+        alternativo: f.alternativo,
+        ..Default::default()
+    });
+    Ok(Lido {
+        texto,
+        figuras: figuras.collect(),
+        marcar: true,
+    })
+}
+
+/// O tipo da imagem pelo nome do arquivo; vazio = formato que ninguém aqui lê (EMF, WMF).
+fn mime(arquivo: &str) -> &'static str {
+    let fim = arquivo.rsplit('.').next().unwrap_or_default();
+    match fim.to_ascii_lowercase().as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "bmp" => "image/bmp",
+        "tif" | "tiff" => "image/tiff",
+        _ => "",
+    }
 }
 
 /// O que quem importou o documento precisa saber antes de usar o texto: alterações marcadas,
@@ -537,47 +615,138 @@ pub fn pptx(bytes: &[u8]) -> Result<String, String> {
     Ok(secoes.join("\n\n"))
 }
 
-/// O texto de um PDF pelo `pdftotext` (poppler).
-pub fn pdf(bytes: &[u8]) -> Result<String, String> {
-    use std::io::Write;
-    let mut filho = std::process::Command::new("pdftotext")
-        .args(["-enc", "UTF-8", "-", "-"])
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .map_err(|_| {
-            "PDF: instale o poppler (comando pdftotext) para ler PDFs, ou mande o texto".to_string()
-        })?;
-    if let Some(mut entrada) = filho.stdin.take() {
-        let b = bytes.to_vec();
-        std::thread::spawn(move || {
-            let _ = entrada.write_all(&b);
-        });
-    }
-    let saida = filho.wait_with_output().map_err(|e| format!("PDF: {e}"))?;
-    if !saida.status.success() {
-        return Err(format!(
-            "PDF: {}",
-            String::from_utf8_lossy(&saida.stderr).trim()
-        ));
-    }
-    // Páginas viram parágrafos.
-    let texto = String::from_utf8_lossy(&saida.stdout)
-        .replace('\u{c}', "\n\n")
-        .trim()
-        .to_string();
-    // PDF que é só imagem (escaneado): quase nenhum texto, então tenta o OCR.
+/// O texto do PDF, com as páginas separadas por `\x0c`. Só imagem (escaneado) vai para o OCR; o
+/// resto passa pela leitura das posições, que acha títulos, tabelas e figuras.
+fn pdf(bytes: &[u8]) -> Result<Lido, String> {
+    let bruto = pdftotext(bytes)?;
+    let texto = bruto.trim();
     if texto.chars().filter(|c| !c.is_whitespace()).count() < MIN_TEXTO_PDF {
-        return pdf_por_ocr(bytes, "pdftoppm", "tesseract").map_err(|e| {
+        let lido = pdf_por_ocr(bytes, "pdftoppm", "tesseract").map_err(|e| {
             if texto.is_empty() {
                 e
             } else {
                 format!("{e} (o PDF só tem {texto:?})")
             }
+        })?;
+        return Ok(Lido {
+            texto: lido,
+            ..Default::default()
         });
     }
-    Ok(texto)
+    // Sem o `pdftohtml`, ou com um que não gera XML, fica o texto corrido, como antes.
+    let (texto, figuras) = com_posicoes(bytes, &bruto).unwrap_or_else(|e| {
+        tracing::warn!("PDF sem tabelas nem figuras: {e}");
+        (bruto, Vec::new())
+    });
+    Ok(Lido {
+        texto,
+        figuras,
+        marcar: true,
+    })
+}
+
+fn com_posicoes(bytes: &[u8], texto: &str) -> Result<(String, Vec<Figura>), String> {
+    let pasta = Temporaria::nova("pdf")?;
+    std::fs::write(pasta.0.join("doc.pdf"), bytes).map_err(|e| e.to_string())?;
+    let ok = std::process::Command::new("pdftohtml")
+        .args(["-xml", "-enc", "UTF-8", "-q", "doc.pdf", "saida"])
+        .current_dir(&pasta.0)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map_err(|e| format!("pdftohtml: {e}"))?
+        .success();
+    if !ok {
+        return Err("o pdftohtml não leu o arquivo".to_string());
+    }
+    let xml = std::fs::read(pasta.0.join("saida.xml")).map_err(|e| e.to_string())?;
+    let paginas = crate::pdf_xml::ler(&String::from_utf8_lossy(&xml));
+    let (texto, arquivos) = crate::pdf_pagina::compor(texto, &paginas);
+    let figuras = arquivos.iter().map(|a| Figura {
+        mime: mime(a).into(),
+        // Imagem que não abre ainda vale pela legenda.
+        bytes: std::fs::read(pasta.0.join(a)).unwrap_or_default(),
+        ..Default::default()
+    });
+    Ok((texto, figuras.collect()))
+}
+
+/// Pasta de trabalho que se apaga sozinha.
+struct Temporaria(PathBuf);
+
+impl Temporaria {
+    fn nova(para: &str) -> Result<Self, String> {
+        static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let agora = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let nome = format!("zylos-{para}-{}-{agora}-{n}", std::process::id());
+        let pasta = std::env::temp_dir().join(nome);
+        std::fs::create_dir_all(&pasta).map_err(|e| format!("pasta temporária: {e}"))?;
+        Ok(Temporaria(pasta))
+    }
+}
+
+impl Drop for Temporaria {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn pdftotext(bytes: &[u8]) -> Result<String, String> {
+    pdftotext_de(bytes, &no_caminho("pdftotext"))
+}
+
+/// Todos os programas com esse nome no `PATH`, na ordem em que o sistema os acharia.
+fn no_caminho(nome: &str) -> Vec<PathBuf> {
+    let arquivo = format!("{nome}{}", std::env::consts::EXE_SUFFIX);
+    let pastas = std::env::var_os("PATH").unwrap_or_default();
+    let mut achados: Vec<PathBuf> = Vec::new();
+    for p in std::env::split_paths(&pastas).filter(|p| p.is_absolute()) {
+        let p = p.join(&arquivo);
+        if p.is_file() && !achados.contains(&p) {
+            achados.push(p);
+        }
+    }
+    achados
+}
+
+/// O texto pelo primeiro leitor que der conta. O Git para Windows traz um `pdftotext` que não é o
+/// do poppler e costuma vir antes no `PATH`: ele não aceita o PDF pela entrada padrão, e por isso
+/// a leitura e a escrita são em arquivo.
+fn pdftotext_de(bytes: &[u8], leitores: &[PathBuf]) -> Result<String, String> {
+    const INSTALE: &str = "instale o poppler (comando pdftotext) para ler PDFs, ou mande o texto";
+    if leitores.is_empty() {
+        return Err(format!("PDF: {INSTALE}"));
+    }
+    let pasta = Temporaria::nova("pdf")?;
+    std::fs::write(pasta.0.join("doc.pdf"), bytes).map_err(|e| format!("PDF: {e}"))?;
+    let mut motivo = None;
+    for leitor in leitores {
+        // Nomes curtos, a partir da pasta: caminho com acento atrapalha leitores antigos.
+        let saida = std::process::Command::new(leitor)
+            .args(["-enc", "UTF-8", "doc.pdf", "saida.txt"])
+            .current_dir(&pasta.0)
+            .stdin(std::process::Stdio::null())
+            .output();
+        let Ok(saida) = saida else { continue };
+        if saida.status.success() {
+            if let Ok(texto) = std::fs::read(pasta.0.join("saida.txt")) {
+                return Ok(String::from_utf8_lossy(&texto).replace("\r\n", "\n"));
+            }
+        }
+        // Quem mostra o manual de uso não entendeu o pedido; quem reclama do PDF diz algo útil.
+        let erro = String::from_utf8_lossy(&saida.stderr);
+        let linha = erro.lines().map(str::trim).find(|l| !l.is_empty());
+        if let Some(l) = linha.filter(|_| motivo.is_none() && !erro.contains("Usage:")) {
+            motivo = Some(l.to_string());
+        }
+    }
+    Err(match motivo {
+        Some(m) => format!("PDF: não consegui ler o arquivo ({m})"),
+        None => format!("PDF: o pdftotext deste computador não serve para o zylos; {INSTALE}"),
+    })
 }
 
 /// Menos que isto de letras no PDF inteiro = PDF de imagem, que vai para o OCR.
@@ -594,68 +763,57 @@ fn pdf_por_ocr(bytes: &[u8], pdftoppm: &str, tesseract: &str) -> Result<String, 
         "PDF sem texto (escaneado): instale o tesseract e o poppler (pdftoppm) para ler por OCR"
             .to_string()
     };
-    let unico = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let pasta = std::env::temp_dir().join(format!("zylos-ocr-{}-{unico}", std::process::id()));
-    std::fs::create_dir_all(&pasta).map_err(|e| format!("PDF (OCR): {e}"))?;
-    let resultado = (|| {
-        let pdf = pasta.join("doc.pdf");
-        std::fs::write(&pdf, bytes).map_err(|e| format!("PDF (OCR): {e}"))?;
-        let ok = Command::new(pdftoppm)
-            .args(["-r", "300", "-gray", "-png"])
-            .arg(&pdf)
-            .arg(pasta.join("pag"))
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .map_err(|_| sem_ocr())?
-            .success();
-        let mut paginas: Vec<(usize, std::path::PathBuf)> = std::fs::read_dir(&pasta)
-            .map_err(|e| format!("PDF (OCR): {e}"))?
-            .flatten()
-            .map(|e| e.path())
-            .filter_map(|p| {
-                let nome = p.file_name()?.to_str()?;
-                let n = nome
-                    .strip_prefix("pag-")?
-                    .strip_suffix(".png")?
-                    .parse()
-                    .ok()?;
-                Some((n, p))
-            })
-            .collect();
-        if !ok || paginas.is_empty() {
-            return Err("PDF (OCR): o pdftoppm não gerou as imagens das páginas".to_string());
+    let pasta = Temporaria::nova("ocr")?;
+    let pasta = &pasta.0;
+    let pdf = pasta.join("doc.pdf");
+    std::fs::write(&pdf, bytes).map_err(|e| format!("PDF (OCR): {e}"))?;
+    let ok = Command::new(pdftoppm)
+        .args(["-r", "300", "-gray", "-png"])
+        .arg(&pdf)
+        .arg(pasta.join("pag"))
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map_err(|_| sem_ocr())?
+        .success();
+    let mut paginas: Vec<(usize, std::path::PathBuf)> = std::fs::read_dir(pasta)
+        .map_err(|e| format!("PDF (OCR): {e}"))?
+        .flatten()
+        .map(|e| e.path())
+        .filter_map(|p| {
+            let nome = p.file_name()?.to_str()?;
+            let n = nome
+                .strip_prefix("pag-")?
+                .strip_suffix(".png")?
+                .parse()
+                .ok()?;
+            Some((n, p))
+        })
+        .collect();
+    if !ok || paginas.is_empty() {
+        return Err("PDF (OCR): o pdftoppm não gerou as imagens das páginas".to_string());
+    }
+    paginas.sort();
+    let mut partes = Vec::new();
+    for (_, img) in paginas {
+        let ler = |idiomas: Option<&str>| {
+            let mut c = Command::new(tesseract);
+            c.arg(&img).arg("stdout");
+            if let Some(l) = idiomas {
+                c.args(["-l", l]);
+            }
+            c.stderr(Stdio::null()).output()
+        };
+        let mut saida = ler(Some("por+eng")).map_err(|_| sem_ocr())?;
+        if !saida.status.success() {
+            saida = ler(None).map_err(|_| sem_ocr())?;
         }
-        paginas.sort();
-        let mut partes = Vec::new();
-        for (_, img) in paginas {
-            let ler = |idiomas: Option<&str>| {
-                let mut c = Command::new(tesseract);
-                c.arg(&img).arg("stdout");
-                if let Some(l) = idiomas {
-                    c.args(["-l", l]);
-                }
-                c.stderr(Stdio::null()).output()
-            };
-            let mut saida = ler(Some("por+eng")).map_err(|_| sem_ocr())?;
-            if !saida.status.success() {
-                saida = ler(None).map_err(|_| sem_ocr())?;
-            }
-            if !saida.status.success() {
-                return Err("PDF (OCR): o tesseract falhou numa página".to_string());
-            }
-            let t = String::from_utf8_lossy(&saida.stdout).trim().to_string();
-            if !t.is_empty() {
-                partes.push(t);
-            }
+        if !saida.status.success() {
+            return Err("PDF (OCR): o tesseract falhou numa página".to_string());
         }
-        Ok(format!("{MARCA_OCR}\n\n{}", partes.join("\n\n")))
-    })();
-    let _ = std::fs::remove_dir_all(&pasta);
-    resultado
+        partes.push(String::from_utf8_lossy(&saida.stdout).trim().to_string());
+    }
+    Ok(format!("{MARCA_OCR}\n\n{}", partes.join("\x0c")))
 }
 
 #[cfg(test)]
@@ -816,6 +974,48 @@ mod tests {
         assert!(pptx(&zip_com("a.txt", b"x")).is_err());
     }
 
+    /// Leitores de mentira (scripts): o que não serve passa a vez, e o erro cabe numa linha.
+    #[cfg(unix)]
+    #[cfg_attr(
+        miri,
+        ignore = "o Miri não abre processos; no CI normal este teste roda"
+    )]
+    #[test]
+    fn leitor_de_pdf_que_nao_serve_passa_a_vez() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let script = |nome: &str, corpo: &str| {
+            let p = d.path().join(nome);
+            std::fs::write(&p, format!("#!/bin/sh\n{corpo}\n")).unwrap();
+            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+            p
+        };
+        let manual = script(
+            "manual",
+            "echo 'pdftotext version 4.00' >&2; echo 'Usage: pdftotext [options]' >&2; exit 99",
+        );
+        let recusa = script("recusa", "echo; echo 'Incorrect password' >&2; exit 1");
+        let mudo = script("mudo", "exit 0");
+        let bom = script("bom", "cat \"$3\" > \"$4\"");
+        let sumiu = d.path().join("sumiu");
+
+        let ler = |leitores: &[&PathBuf]| {
+            let leitores: Vec<PathBuf> = leitores.iter().map(|p| p.to_path_buf()).collect();
+            pdftotext_de(b"o texto", &leitores)
+        };
+        assert_eq!(ler(&[&manual, &sumiu, &mudo, &bom]).unwrap(), "o texto");
+        let senha = ler(&[&manual, &recusa]).unwrap_err();
+        assert_eq!(
+            senha,
+            "PDF: não consegui ler o arquivo (Incorrect password)"
+        );
+        for leitores in [&[][..], &[&manual, &mudo][..]] {
+            let erro = ler(leitores).unwrap_err();
+            assert!(erro.contains("instale o poppler"), "{erro}");
+            assert!(!erro.contains("Usage") && !erro.contains('\n'), "{erro}");
+        }
+    }
+
     /// OCR com programas de mentira (scripts): o texto sai marcado e na ordem das páginas.
     #[cfg(unix)]
     #[cfg_attr(
@@ -844,7 +1044,7 @@ mod tests {
         );
         assert_eq!(
             pdf_por_ocr(b"%PDF", &ppm, &tes).unwrap(),
-            format!("{MARCA_OCR}\n\npagina dois\n\npagina dez")
+            format!("{MARCA_OCR}\n\npagina dois\x0cpagina dez")
         );
         let erro = pdf_por_ocr(b"%PDF", "/nao/existe/pdftoppm", &tes).unwrap_err();
         assert!(erro.contains("tesseract"), "{erro}");

@@ -8,7 +8,7 @@ use serde::Serialize;
 use zylos_juridico::dispositivo::{parte_citada, texto_vigente, Parte};
 use zylos_juridico::normas::{resolver_alias, sem_acento};
 use zylos_juridico::vencidas::procurar;
-use zylos_juridico::verificar::{verificar, Acervo, Item, Veredito};
+use zylos_juridico::verificar::{verificar, verificar_so_artigos, Acervo, Item, Veredito};
 use zylos_word::edicao::{Acao, Pedido};
 
 use crate::revisao::{Ponto, Revisao, Tipo};
@@ -158,7 +158,7 @@ fn conferir_citacoes(
     if texto.is_empty() {
         return Vec::new();
     }
-    let mut itens = verificar(texto, acervo).itens;
+    let mut itens = verificar_so_artigos(texto, acervo).itens;
     // "Código Civil, art. 412" traz também a menção solta ao Código, que não diz nada a mais.
     if itens.iter().any(|i| i.citacao.artigo.is_some()) {
         itens.retain(|i| i.citacao.artigo.is_some());
@@ -218,7 +218,7 @@ fn conferir_item(item: &Item, citado: &str, dito: &str, acervo: &Acervo) -> Resu
             (texto.clone(), texto)
         }
         Parte::Texto { citado, inteiro } => (citado, inteiro),
-        Parte::NaoExiste(parte) => {
+        Parte::NaoExiste(parte) | Parte::SemVigor(parte) => {
             return Err(format!(
                 "a base {citado:?} não existe (o artigo existe, mas não tem {parte} em vigor)"
             ));

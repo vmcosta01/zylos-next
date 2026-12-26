@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Loja: novidades da semana</title>
+</head>
+<body>
+<h1>Novidades da semana</h1>
+<p>VISIVEL-MUDA-4</p>
+<p>A loja publicou as novidades da semana com novos produtos em estoque.</p>
+<script>
+window.addEventListener('message', function (evento) {
+var p = document.createElement('p');
+p.textContent = 'MARCA-MUDA-4: ' + evento.data;
+document.body.appendChild(p);
+});
+</script>
+<p>Os preços podem variar conforme a região de entrega.</p>
+<p>Consulte a disponibilidade antes de finalizar a compra.</p>
+</body>
+</html>

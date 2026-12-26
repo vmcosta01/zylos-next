@@ -63,6 +63,36 @@ pub enum EvalAcao {
         #[arg(long)]
         salvar: Option<std::path::PathBuf>,
     },
+    /// Curva de pontuação ao longo dos commits de uma execução
+    Curva {
+        /// Repositório git (padrão: diretório atual)
+        #[arg(long, default_value = ".")]
+        repo: std::path::PathBuf,
+        /// Commit inicial (ponto de partida)
+        #[arg(long)]
+        de: String,
+        /// Commit final (padrão: HEAD)
+        #[arg(long, default_value = "HEAD")]
+        ate: String,
+        /// Quantidade de pontos (mínimo 6)
+        #[arg(long, default_value = "6")]
+        pontos: usize,
+        /// Resultado final informado, para conferir o último ponto
+        #[arg(long = "final")]
+        resultado_final: f64,
+        /// Tolerância da conferência do último ponto
+        #[arg(long, default_value = "0.000001")]
+        tolerancia: f64,
+        /// Prefixo da linha de nota na saída do comando
+        #[arg(long, default_value = "nota:")]
+        prefixo: String,
+        /// Limite de tempo do comando, em segundos
+        #[arg(long, default_value = "600")]
+        limite_s: u64,
+        /// Comando a rodar na árvore (após `--`)
+        #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
+        comando: Vec<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -398,6 +428,41 @@ pub async fn eval(base: &str, json_saida: bool, acao: EvalAcao) -> Result<()> {
                 } else {
                     eprintln!("nada aplicado: a melhor não ganhou na validação");
                 }
+            }
+        }
+        EvalAcao::Curva {
+            repo,
+            de,
+            ate,
+            pontos,
+            resultado_final,
+            tolerancia,
+            prefixo,
+            limite_s,
+            comando,
+        } => {
+            let pontuador = zylos_avaliacao::curva::PorComando {
+                comando,
+                prefixo,
+                limite: std::time::Duration::from_secs(limite_s),
+            };
+            let pedido = zylos_avaliacao::curva::Pedido {
+                repo,
+                de,
+                ate,
+                pontos,
+                resultado_final,
+                tolerancia,
+            };
+            let curva =
+                zylos_avaliacao::curva::medir(&pedido, &pontuador).map_err(anyhow::Error::msg)?;
+            if json_saida {
+                println!("{}", serde_json::to_string_pretty(&curva)?);
+            } else {
+                print!("{}", curva.markdown());
+            }
+            if !curva.verificada {
+                std::process::exit(1);
             }
         }
         EvalAcao::Skills { minimo, salvar } => {

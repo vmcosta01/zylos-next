@@ -1,0 +1,90 @@
+# 1. Objeto e Identificação do Imóvel
+
+Este documento trata do arrendamento de um imóvel comercial localizado em uma zona de comércio de bairro, destinado ao funcionamento de um pequeno estabelecimento de serviços. O imóvel é composto por uma sala térrea com acesso direto à calçada, um depósito interno e um banheiro de uso exclusivo. A identificação completa do bem, com endereço, metragem e características físicas, consta no anexo descritivo que acompanha este instrumento, sem que o corpo principal do texto repita esses dados.
+
+[Tabela] Tabela 1: Composição do imóvel locado
+Item | Descrição | Quantidade | Medida | Observação
+Sala principal | Ambiente de atendimento | 1 | — | Uso comercial
+Depósito interno | Armazenamento de estoque | 1 | — | Acesso interno
+Banheiro | Uso exclusivo do locatário | 1 | — | —
+Ponto de água | Ligação de água fria | 1 | — | —
+Ponto de energia | Ligação elétrica | 1 | — | —
+
+A entrega do imóvel deverá ocorrer em perfeito estado de conservação, com as instalações em funcionamento e sem pendências de limpeza. O locatário declara ter visitado o local antes da assinatura e conhecer todas as condições existentes, assumindo a responsabilidade pela manutenção ordinária durante o período do contrato. Qualquer benfeitoria feita sem autorização prévia escrita não gera direito de indenização ao final do prazo.
+
+# 2. Prazo e Renovação
+
+O prazo de vigência deste contrato é fixado em período determinado, contado a partir da data de entrega das chaves. A renovação, quando houver, depende de acordo expresso entre as partes, formalizado por escrito antes do término do prazo inicial. Não há renovação automática prevista neste instrumento, de modo que o silêncio das partes ao fim do prazo não prorroga a locação por si só.
+
+[Tabela] Tabela 2: Cronograma de vigência e renovação
+Etapa | Prazo | Responsável | Observação
+Entrega das chaves | — | Locador | —
+Início do prazo | — | — | Data da entrega
+Fim do prazo inicial | — | — | —
+Aviso de renovação | — | Locatário | Antes do término
+Assinatura do aditivo | — | Ambas as partes | —
+
+Caso o locatário permaneça no imóvel após o término do prazo sem acordo escrito, a permanência será considerada tolerada, sujeita às condições deste contrato até a formalização de novo instrumento. O locador poderá requerer a desocupação mediante aviso prévio, observadas as regras gerais aplicáveis às locações comerciais de prazo determinado.
+
+# 3. Valores e Formas de Pagamento
+
+Os valores devidos pelo locatário ao longo do contrato são detalhados em anexo, com discriminação de aluguel, encargos e demais despesas. O pagamento deverá ser feito até o dia fixado no contrato, preferencialmente por meio eletrônico, com envio do comprovante ao locador. Atrasos no pagamento geram encargos previstos neste instrumento, calculados sobre o valor devido, conforme as regras de correção e multa estabelecidas nas cláusulas seguintes.
+
+[Tabela] Tabela 3: Resumo das parcelas mensais
+Parcela | Vencimento | Forma de pagamento | Observação
+Aluguel mensal | Dia 10 | Transferência | —
+Taxa de condomínio | Dia 10 | Transferência | —
+Energia elétrica | Conforme fatura | Boleto | —
+Água | Conforme fatura | Boleto | —
+Internet | Conforme fatura | Boleto | —
+
+O locatário é responsável pelo pagamento das contas de consumo referentes ao imóvel durante o período da locação, salvo disposição expressa em contrário no anexo. Em caso de inadimplência, o locador poderá cobrar os valores atualizados, acrescidos dos encargos previstos, sem prejuízo de outras medidas previstas neste contrato.
+
+# 4. Correção Monetária e Encargos
+
+Os valores do aluguel serão corrigidos periodicamente, conforme índice de referência adotado neste contrato. A correção incide sobre o valor base vigente, respeitando o limite anual previsto em lei para locações comerciais. O cálculo detalhado da atualização monetária e dos encargos por atraso é apresentado em seção própria, com a fórmula utilizada para a apuração dos valores devidos.
+
+[Equação] $$V = P \cdot (1 + i)^{n}$$
+
+A correção monetária é aplicada uma vez ao ano, na data prevista no contrato, utilizando o índice acumulado no período. Se o índice apresentar variação negativa, o valor do aluguel permanece inalterado, não havendo redução automática. O locador deverá informar o novo valor ao locatário, acompanhado do cálculo correspondente.
+
+# 5. Multa por Atraso e Rescisão
+
+O atraso no pagamento do aluguel ou de qualquer encargo gera multa e juros, calculados sobre o valor devido, conforme as regras deste instrumento. A rescisão antecipada por qualquer das partes depende de aviso prévio e do pagamento de multa proporcional ao período restante do contrato, observadas as condições previstas no anexo de valores.
+
+[Tabela] Tabela 4: Regras de atraso e rescisão
+Situação | Condição | Efeito | Observação
+Atraso de 1 a 10 dias | — | Multa e juros | —
+Atraso superior a 10 dias | — | Multa e juros | —
+Rescisão pelo locador | — | Multa proporcional | —
+Rescisão pelo locatário | — | Multa proporcional | —
+Inadimplência reiterada | — | Rescisão | —
+
+A multa por rescisão antecipada é calculada sobre o valor do aluguel vigente, proporcionalmente ao tempo que falta para o término do contrato. O pagamento da multa não dispensa o locatário de quitar os valores já vencidos e as despesas de manutenção do imóvel.
+
+# 6. Manutenção e Responsabilidades
+
+O locatário é responsável pela manutenção ordinária do imóvel, incluindo pequenos reparos, limpeza e conservação de instalações internas. O locador responde por reparos estruturais e por defeitos que não sejam decorrentes do uso normal. As responsabilidades de cada parte estão discriminadas no anexo, com a indicação de quem deve providenciar cada tipo de serviço.
+
+[Figura] Figura 1: Custos mensais estimados do imóvel
+Texto lido na imagem: Custos mensais estimados do imóvel (R$); Aluguel; Condomínio; Energia; Água E; Internet 120
+
+A manutenção preventiva deve ser realizada pelo locatário, que deverá comunicar ao locador qualquer avaria relevante assim que identificada. Reparos urgentes, como vazamentos, deverão ser comunicados imediatamente, para evitar danos maiores ao imóvel e a terceiros.
+
+# 7. Garantia e Devolução
+
+A garantia do contrato é prestada na forma prevista no anexo, com valor equivalente a determinado número de meses de aluguel. Ao final do contrato, o locatário deverá devolver o imóvel limpo, desocupado e em condições equivalentes às da entrega, ressalvados os desgastes naturais decorrentes do uso normal.
+
+[Figura] Figura 2: Fluxo de devolução do imóvel
+Texto lido na imagem: Fluxo de devolução do imóvel; 1. Aviso de término; 2. Vistoria conjunta; 3. Relatório de vistoria; 4. Devolução das chaves; 5. Baixa da garantia
+
+A vistoria de devolução será realizada com a presença de ambas as partes, com registro fotográfico das condições do imóvel. Se houver divergência sobre o estado do imóvel, as partes poderão solicitar avaliação técnica, cujos custos serão arcados conforme o resultado da avaliação.
+
+# 8. Disposições Finais
+
+Este contrato é regido pela legislação brasileira aplicável às locações comerciais. As partes elegem foro para dirimir eventuais dúvidas sobre a interpretação deste instrumento. Qualquer alteração deverá ser formalizada por escrito, com assinatura de ambas as partes, e não produzirá efeitos retroativos.
+
+[Figura] Figura 3: Distribuição de responsabilidades por tipo de reparo
+Texto lido na imagem: Distribuição de responsabilidades por tipo de reparo (responsável pelo lc; Pintura interna; Troca de lâmpadas; Reparo estrutural o; Limpeza de calhas; Substituição de fechadura
+
+As notificações entre as partes deverão ser feitas por escrito, preferencialmente por meio eletrônico, com confirmação de recebimento. A falta de resposta dentro do prazo estipulado não implica concordância com o conteúdo da notificação, salvo disposição expressa em contrário.

@@ -66,6 +66,10 @@ componentes usados. O instalador do Windows não tem assinatura de código, por 
 A mesma ferramenta, na mesma conversa, por até 8 horas ou até o Zylos reiniciar. Ação de risco alto
 ou que não pode ser desfeita continua perguntando sempre. Recusar um pedido desfaz a liberação.
 
+Na tela, o botão é "Permitir nesta conversa" (ou "Permitir nesta tarefa", quando o pedido não veio
+de uma conversa). Ele só aparece no pedido que aceita: some em risco alto, gasto, ação sem volta e
+pedido com várias ações juntas (F34.15).
+
 ## O que revisar em cada bot
 
 | Pergunta | Onde |

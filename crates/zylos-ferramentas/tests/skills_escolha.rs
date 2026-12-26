@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use zylos_ferramentas::skills::{descobrir, exemplos_de_escolha, para_escolha};
 use zylos_skills::escolha::{medir, parecidas, LIMITE_PARECIDAS};
 
-const PISO_PRIMEIRA: usize = 34;
-const PISO_ENTRE_CINCO: usize = 35;
+const PISO_PRIMEIRA: usize = 44;
+const PISO_ENTRE_CINCO: usize = 45;
 
 #[test]
 fn cada_pedido_acha_a_skill_certa() {

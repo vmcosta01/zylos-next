@@ -66,12 +66,16 @@ pub async fn exigir_token_processo(
     let Some(esperado) = st.0.as_deref() else {
         return next.run(req).await;
     };
-    // A porta do celular tem a própria camada (`so_celular`, token do aparelho).
+    // As portas do celular e da extensão têm a própria camada (`so_celular`, `so_extensao`).
     if req.method() == Method::OPTIONS
         || livre(req.uri().path())
         || req
             .extensions()
             .get::<crate::celular::acesso::PelaPortaDoCelular>()
+            .is_some()
+        || req
+            .extensions()
+            .get::<crate::extensao::acesso::PelaPortaDaExtensao>()
             .is_some()
     {
         return next.run(req).await;

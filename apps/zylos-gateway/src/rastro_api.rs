@@ -212,12 +212,22 @@ fn tabela(m: BTreeMap<String, Soma>, chave: &str, por_custo: bool) -> Vec<Value>
         .collect()
 }
 
+/// F39.71: o trabalho que um agente pediu não entra na conta da pessoa.
+fn quem_pediu(e: &Execucao) -> &'static str {
+    if e.aninhada || e.pai_id.is_some() {
+        "subagente"
+    } else {
+        "pessoa"
+    }
+}
+
 /// Soma o gasto das execuções criadas desde `desde` (puro, para testar).
 pub fn custos(execucoes: &[Execucao], desde: DateTime<Utc>) -> Value {
     let mut por_bot: BTreeMap<String, Soma> = BTreeMap::new();
     let mut por_dia: BTreeMap<String, Soma> = BTreeMap::new();
     let mut por_modelo: BTreeMap<String, Soma> = BTreeMap::new();
     let mut por_ferramenta: BTreeMap<String, Soma> = BTreeMap::new();
+    let mut por_quem: BTreeMap<String, Soma> = BTreeMap::new();
     let mut total = Soma::default();
     // F40.13: falsas conclusões (disse que terminou sem verificar), no total e por bot.
     let mut conclusoes = zylos_agente::conclusao::Placar::default();
@@ -232,6 +242,7 @@ pub fn custos(execucoes: &[Execucao], desde: DateTime<Utc>) -> Value {
         for s in [
             &mut total,
             por_bot.entry(e.bot.clone()).or_default(),
+            por_quem.entry(quem_pediu(e).to_string()).or_default(),
             por_dia
                 .entry(e.criada_em.format("%Y-%m-%d").to_string())
                 .or_default(),
@@ -291,6 +302,7 @@ pub fn custos(execucoes: &[Execucao], desde: DateTime<Utc>) -> Value {
         "tokens_entrada": total.entrada,
         "tokens_saida": total.saida,
         "por_bot": tabela(por_bot, "bot", true),
+        "por_quem": tabela(por_quem, "quem", true),
         "por_dia": tabela(por_dia, "dia", false),
         "por_modelo": tabela(por_modelo, "modelo", true),
         "por_ferramenta": tabela(por_ferramenta, "ferramenta", false),
@@ -508,6 +520,31 @@ mod tests {
         assert_eq!(v["por_bot"][0]["bot"], "b");
         assert_eq!(v["por_bot"][1]["execucoes"], 2);
         assert_eq!(v["por_dia"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn o_gasto_do_subagente_sai_da_conta_da_pessoa() {
+        let agora = Utc::now();
+        let mut filha = exec("a", 0.5, agora);
+        filha.pai_id = Some("p".into());
+        let mut aninhada = exec("a", 0.25, agora);
+        aninhada.aninhada = true;
+        let v = custos(
+            &[exec("a", 1.0, agora), filha, aninhada],
+            agora - Duration::days(7),
+        );
+        let quem: Vec<_> = v["por_quem"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|l| {
+                (
+                    l["quem"].as_str().unwrap(),
+                    l["custo_usd"].as_f64().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(quem, [("pessoa", 1.0), ("subagente", 0.75)]);
     }
 
     #[test]

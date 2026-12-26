@@ -14,21 +14,28 @@ mod deriva;
 mod docs;
 mod documentos_por_item;
 mod dubles;
+mod estado_real;
+mod extensao;
 mod guardas;
 mod icones;
 mod imagem_diff;
 mod leituras;
 mod manifesto;
+mod novidades;
 mod olhar;
 mod orcamento;
 mod origem;
+mod piso_elf;
 mod plugins;
 mod proibidos;
 mod provas;
 mod quarentena;
+mod rodaram;
 mod simulados;
 mod skills;
 mod telas_mobile;
+#[cfg(test)]
+mod temporarios;
 mod trackrecord;
 mod trava_tela;
 mod travas;
@@ -76,6 +83,10 @@ cargo xtask <comando>
       com docs/orcamentos.toml, acrescenta ao TSV e falha se passou do limite.
   orcamento --antes PASTA --depois PASTA [--rodadas N] [--rapido]
       Compara duas versões (F62.8): rodadas alternadas, diferença contra o ruído da máquina.
+
+  extensao [--saida PASTA]
+      Confere e monta a extensão do navegador (F87) em target/extensao/pasta, pronta para
+      instalar. Precisa do wasm-bindgen-cli na versão do Cargo.lock.
 
   plugins [--conferir]
       Compila os plugins de skill de exemplo (crates/zylos-sandbox/plugins/*) para
@@ -126,6 +137,17 @@ cargo xtask <comando>
       cada trecho do catálogo existe; com --rodar, aplica cada mutação, roda os testes do crate e
       lista as guardas mortas (mutação que nenhum teste pegou).
 
+  piso-elf --alvo NOME [--piso ARQ] BINARIO...
+      O programa de Linux não exige glibc, libstdc++ nem libgcc mais novas que o piso
+      declarado em `deploy/piso-linux.toml`.
+  rodaram --log ARQ [--minimos ARQ] [--sobras PASTA]
+      O log dos testes prova que as suítes de `docs/testes-minimos.toml` rodaram de verdade
+      e, com --sobras, que a rodada não deixou lixo na pasta temporária.
+  estado
+      `docs/estado.toml` aponta código e provas que existem, e nenhuma área diz faltar o
+      que o TRACKRECORD já dá por pronto.
+  novidades [--conferir]
+      Copia as entradas mais novas de `docs/NOVIDADES.md` para o README e o guia inicial.
   simulados [--abertas ARQ]
       Todo `// SIMULADO:` em apps/*/src e crates/*/src cita a issue (#N) que tira a simulação
       (CÓRTEX C9). Com --abertas (um número por linha, do noturno), a issue tem de estar aberta.
@@ -212,6 +234,7 @@ fn main() -> Result<()> {
         "migrar-skills" => skills::rodar(args),
         "icones" => icones::rodar(args),
         "wasm-peso" => wasm_peso::rodar(args),
+        "piso-elf" => piso_elf::rodar(args),
         "plugins" => plugins::rodar(args),
         "links" => docs::rodar_links(args),
         "indice" => docs::rodar_indice(args),
@@ -230,8 +253,12 @@ fn main() -> Result<()> {
         "origem" => origem::rodar(args),
         "provas" => provas::rodar(args),
         "manifesto" => manifesto::rodar(args),
+        "extensao" => extensao::rodar(args),
         "guardas" => guardas::rodar(args),
+        "rodaram" => rodaram::rodar(args),
         "simulados" => simulados::rodar(args),
+        "estado" => estado_real::rodar(args),
+        "novidades" => novidades::rodar(args),
         "telas-mobile" => telas_mobile::rodar(args),
         "trava-tela" => trava_tela::rodar(args),
         "capturas" => tokio::runtime::Runtime::new()

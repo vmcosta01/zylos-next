@@ -1,0 +1,23 @@
+[package]
+name = "zylos-extensao-ponte"
+version = "0.1.0"
+edition = "2021"
+description = "Programa que liga a extensão do navegador ao zylos (native messaging)."
+license.workspace = true
+
+[dependencies]
+tokio = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+reqwest = { version = "0.12", default-features = false, features = ["stream"] }
+futures-util = "0.3"
+zylos-extensao-nucleo = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"
+axum = { workspace = true }
+
+[lints]
+workspace = true

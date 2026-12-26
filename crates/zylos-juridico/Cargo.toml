@@ -15,6 +15,7 @@ sha2 = { workspace = true }
 hex = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
+zylos-gravacao = { workspace = true }
 # NFS-e (F66.16): assinatura RSA, base64 e gzip do envio.
 ring = "0.17"
 base64 = "0.22"

@@ -35,8 +35,8 @@ Sem `nome_chave`, o pedido vai **sem** `Authorization`. A gambiarra antiga `OLLA
 
 ## Outro computador da rede (`rede_interna`)
 
-`http://` só vale para esta máquina. Para um Ollama em `http://192.168.0.10:11434/v1`, a ficha
-precisa dizer `rede_interna = true`:
+`http://` e `https://` para IP privado ou nome interno também precisam de `rede_interna = true`.
+Para um Ollama em `http://192.168.0.10:11434/v1`, a ficha precisa dizer `rede_interna = true`:
 
 ```toml provedores
 [[provedor]]
@@ -54,8 +54,10 @@ modelo_padrao = "llama3.2"
   recusado, e a conexão fica presa ao IP conferido (sem troca de DNS no meio).
 - Para a rede interna o zylos não usa proxy.
 - **Aviso:** o tráfego vai sem criptografia na sua rede. A lista de provedores (`GET
-  /api/v1/provedores`, `zylos-cli provedores listar`) mostra esse aviso. Com `https://` o
-  opt-in não é preciso.
+  /api/v1/provedores`, `zylos-cli provedores listar`) mostra esse aviso.
+- Com `https://` para IP privado ou nome interno, a marca `rede_interna = true` também é
+  obrigatória: sem ela, o zylos recusa a ficha e diz isso no erro. Sem a marca, o zylos não
+  confere para que IP o nome apontava.
 
 ## Achar e cadastrar sozinho
 

@@ -366,7 +366,8 @@ pub async fn perguntar(c: &Client, texto: &str) -> Result<()> {
     )
     .await
     .map_err(|e| anyhow!("escrever no chat: {e}"))?;
-    let enviar = esperar(c, ".chat-send-btn", Duration::from_secs(5)).await?;
+    // Desligado enquanto os bots e a conversa guardada carregam: clicar antes não manda nada.
+    let enviar = esperar(c, ".chat-send-btn:not([disabled])", Duration::from_secs(30)).await?;
     if let Err(e) = enviar.click().await {
         // Um aviso (toast) amarelo pode estar por cima do botão — no CI o Sentinela
         // acusa latência alta. Diz qual era e clica pela página, como uma pessoa

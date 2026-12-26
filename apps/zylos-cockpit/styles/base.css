@@ -463,6 +463,12 @@ body {
   align-items: flex-start;
 }
 
+/* Aviso de petição sem confirmação: na própria aba, o botão que leva a ela não serve. */
+/* O recuo de cima tira o aviso de baixo do "Online" e do "Login", que flutuam no canto. */
+.aviso-peticoes { margin: 64px var(--space-4) var(--space-4); }
+.aviso-peticoes ul { margin: 0; padding-left: var(--space-5); }
+.aviso-peticoes.na-aba .cta-retry { display: none; }
+
 /* ── Status Indicators ── */
 .status-dot {
   width: 8px;

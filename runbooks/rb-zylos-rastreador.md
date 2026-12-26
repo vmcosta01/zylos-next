@@ -50,6 +50,9 @@ Para pesquisar algo na web, pergunte ao bot. Ele usa `web.buscar` e `web.ler`. S
 | `navegador.tecla` | Pressiona uma tecla. |
 | `navegador.captura` | Tira uma captura da página. |
 | `navegador.fechar` | Fecha a aba. |
+| `navegador.explorar` | Percorre um site pelos links e devolve o manual das telas. |
+| `web.aprender` | Aprende, com dois exemplos, a consultar um site sem API. Pede aprovação. |
+| `web.consultar` | Repete uma consulta aprendida com outros valores. |
 
 O navegador abre um Chrome, Edge ou Chromium sem janela na primeira chamada e reaproveita a mesma instância. Cada execução tem a sua aba. Use quando `web.ler` não basta: página que depende de JavaScript, login ou formulário.
 
@@ -62,6 +65,7 @@ Endereços internos são bloqueados (proteção contra SSRF), como em `web.ler`,
 | `ZYLOS_NAVEGADOR_PERFIL` | Perfil persistente (logins guardados). |
 | `ZYLOS_CHROME` | Executável do Chrome, Edge ou Chromium. |
 | `ZYLOS_NAVEGADOR_JANELA=1` | Abre o navegador com janela. |
+| `ZYLOS_NAVEGADOR_LEVE` | Caminho do Obscura, ou `1` para achar no `PATH`: motor leve na leitura de páginas (desligado por padrão). |
 | `ZYLOS_RASTREIOS_DIR` | Onde ficam os rastreamentos (padrão `~/.zylos/rastreios`). |
 | `ZYLOS_RASTREIOS_POR_TENANT` | Rastreamentos separados por tenant. |
 | `ZYLOS_RASTREIO_BOT` | Bot usado no rastreamento. |
@@ -165,9 +169,9 @@ O rastreador tem três modos: `bfs` (padrão), `dfs` e `melhor`. O modo `melhor`
 
 O filtro de relevância usa BM25 e embeddings do F22. A extração estruturada usa CSS ou XPath e nenhum LLM. O XPath é reconhecido quando o seletor começa com `/`, `./` ou `(` ou quando o campo tem `"xpath"`. Com `"base": "//div[@class='produto']"`, os campos relativos são lidos em cada item.
 
-As operações de leitura aprendidas (`crates/zylos-rastreador/src/operacoes.rs`) comparam duas execuções e extraem slots Param/Cookie/Nonce. A escada é HTTP → fetch na página → navegador. O reparo só vale com replay bom. A injeção é por janelas sobrepostas, com classificador de injeção por pedaços sobrepostos.
+As operações de leitura aprendidas (`crates/zylos-rastreador/src/operacoes.rs`) comparam duas execuções e extraem slots Param/Cookie/Nonce. A escada é HTTP → fetch na página → navegador. O reparo só vale com replay bom. `web.aprender` e `web.consultar` (`ferramenta_aprender.rs`) usam essa escada em sites reais. A injeção é por janelas sobrepostas, com classificador de injeção por pedaços sobrepostos.
 
-A página como árvore de acessibilidade (`crates/zylos-browser/src/snapshot.rs`) usa refs `@eN` duráveis entre snapshots. O `navegador.retrato` e o `ref` em clicar/digitar usam essas refs. Falta: as 20 tarefas de navegador medindo tokens e o motor leve.
+A página como árvore de acessibilidade (`crates/zylos-browser/src/snapshot.rs`) usa refs `@eN` duráveis entre snapshots. O `navegador.retrato` e o `ref` em clicar/digitar usam essas refs. O `navegador.explorar` monta o manual de um site, e o motor leve é opcional (`ZYLOS_NAVEGADOR_LEVE`).
 
 O pesquisador proativo grava em `wiki/pesquisa/<tópico>.md` (camada 2). O executor não lê a wiki; quem propõe lê. O marcador com nonce novo a cada chamada protege contra fechamento forjado na página. O recuo exponencial vai até 4 h e desiste depois de 5 tentativas. A pauta tem no máximo 50 itens.
 

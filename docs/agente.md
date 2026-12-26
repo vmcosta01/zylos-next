@@ -1090,7 +1090,7 @@ O DAG declarativo roda no mesmo motor das execuções. Tipos de nó novos:
 
 ## Registro tipado do projeto (F40.6)
 
-Num projeto, o coordenador e as conversas têm `projeto.registrar {tipo, texto, refs?}` e `projeto.buscar_registro {padrao?, tipo?, limite?}`. O tipo é `observado` (o que viu), `fato` (verificado, com a prova), `falha` (caminho que não funciona) ou `alegacao` (não verificado); `refs` cita entradas anteriores pelo número. O autor é sempre quem chamou (a conversa ou o coordenador), nunca escolhido pelo modelo. O registro fica em `registro.jsonl` na pasta do projeto e só cresce: nada é apagado nem reescrito, e o número de cada entrada é a linha dela. A busca funciona como grep: alternativas separadas por `|`, sem diferença de maiúsculas e acento. Cada conversa nova já começa com as 10 falhas mais recentes, para não gastar orçamento num caminho que outra conversa já descartou.
+Num projeto, o coordenador e as conversas têm `projeto.registrar {tipo, texto, refs?}` e `projeto.buscar_registro {padrao?, tipo?, limite?}`. O tipo é `observado` (o que viu), `fato` (verificado, com a prova), `falha` (caminho que não funciona) ou `alegacao` (não verificado); `refs` cita entradas anteriores pelo número. O autor é sempre quem chamou (a conversa ou o coordenador), nunca escolhido pelo modelo. O registro fica em `registro.jsonl` na pasta do projeto e só cresce: nada é apagado nem reescrito, e o número de cada entrada é a linha dela. A busca funciona como grep: alternativas separadas por `|`, sem diferença de maiúsculas e acento. Cada conversa nova já começa com as 10 falhas mais recentes, para não gastar orçamento num caminho que outra conversa já descartou. O coordenador recebe o que já foi combinado com a pessoa no questionário do projeto e o que falta perguntar; ele guarda a resposta com a ferramenta `projeto.combinar` (só o coordenador tem).
 
 ## Modo programador
 
@@ -1263,7 +1263,9 @@ O benchmark `docs/benchmarks/bugs-semeados` tem 10 bugs num pacote Python com te
 `unittest`. `cargo run -p zylos-e2e --example bench_bugs -- ghostcli <modelo>` conserta cada um
 numa cópia com o modo programador, aprova as edições conferindo a prévia e verifica que o teste
 do bug e a suíte inteira passam e que nada em `tests/` mudou. O workflow "Benchmark do agente de
-código" roda isso no runner do PC. A delegação para Claude Code ou Codex é do F27B.
+código" roda isso no runner do PC. Com `ZYLOS_BUGS_SKILL=metodo-corrigir-defeito` (campo `skill` do
+workflow), o bot segue aquela skill e o resultado conta também os consertos com prova: o bot viu o
+teste falhar antes de editar e passar depois (34.9, aceite de 8 em 10). A delegação para Claude Code ou Codex é do F27B.
 ## Manual de comportamentos (F40.8)
 
 [`docs/manual-zylos/README.md`](manual-zylos/README.md) liga cada comportamento do laço (aprovação, juiz de risco, ganchos, contexto, retomada...) aos pontos do código e aos campos da execução que ele lê e escreve. O catálogo é escrito à mão em `docs/manual-zylos/comportamentos.toml`; o resto sai do grafo de chamadas (`zylos-grafo-codigo`). Depois de mexer no laço, regenere com `cargo run -p zylos-grafo-codigo --example manual_do_zylos`; o teste `manual_zylos` falha se uma âncora do catálogo sumir do código.

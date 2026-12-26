@@ -221,10 +221,10 @@
 31.7 runbooks/rb-zylos-projetos.md, runbooks/zylos-cockpit.md, playbooks/pop-projeto-acompanhar.md
 31.8 runbooks/rb-zylos-projetos.md, runbooks/rb-zylos-desktop-app.md
 31.9 runbooks/rb-zylos-projetos.md, runbooks/rb-zylos-cacador-noturno.md
-31.10 pendente # documento pronto em playbooks/pop-projeto-tela.md; citar aqui quando o item entrar no TRACKRECORD
-31.11 pendente # documento pronto em playbooks/pop-projeto-tela.md; citar aqui quando o item entrar no TRACKRECORD
-31.12 pendente # documento pronto em playbooks/pop-projeto-tela.md; citar aqui quando o item entrar no TRACKRECORD
-31.13 pendente # documento pronto em playbooks/pop-projeto-tela.md; citar aqui quando o item entrar no TRACKRECORD
+31.10 playbooks/pop-projeto-tela.md
+31.11 playbooks/pop-projeto-tela.md
+31.12 playbooks/pop-projeto-tela.md
+31.13 playbooks/pop-projeto-tela.md
 34.1 runbooks/rb-zylos-risco-e-vazamento.md
 34.2 runbooks/rb-zylos-avaliacao-juizes.md
 34.3 runbooks/rb-zylos-agentes-externos.md, runbooks/rb-zylos-projetos.md
@@ -819,6 +819,7 @@ C22 runbooks/rb-zylos-chat.md
 79.8 runbooks/rb-zylos-desktop-app.md
 79.9 runbooks/rb-zylos-memoria-do-bot.md
 80.1 runbooks/rb-zylos-contexto.md, playbooks/pot-economia-de-contexto.md
+80.9 runbooks/rb-zylos-avaliacao-juizes.md
 81.1 runbooks/rb-zylos-motor-local.md
 81.2 runbooks/rb-zylos-bancada.md
 81.3 runbooks/rb-zylos-chat.md
@@ -947,18 +948,18 @@ C13 runbooks/rb-zylos-egress.md
 76.8 runbooks/rb-zylos-contexto.md
 76.9 runbooks/rb-zylos-terminais.md
 76.10 runbooks/rb-zylos-controle-computador.md
-73.1 pendente # código no PR #538; o documento sai no pedido seguinte
-73.2 pendente # código no PR #538; o documento sai no pedido seguinte
-73.3 pendente # código no PR #538; o documento sai no pedido seguinte
-73.4 pendente # código no PR #538; o documento sai no pedido seguinte
-73.5 pendente # código no PR #538; o documento sai no pedido seguinte
-73.6 pendente # código no PR #538; o documento sai no pedido seguinte
-73.7 pendente # código no PR #538; o documento sai no pedido seguinte
-73.8 pendente # código no PR #538; o documento sai no pedido seguinte
-73.9 pendente # código no PR #538; o documento sai no pedido seguinte
-73.11 pendente # código no PR #538; o documento sai no pedido seguinte
-73.12 pendente # código no PR #538; o documento sai no pedido seguinte
-73.13 pendente # código no PR #538; o documento sai no pedido seguinte
+73.1 runbooks/rb-zylos-ponte.md
+73.2 runbooks/rb-zylos-ponte.md
+73.3 runbooks/rb-zylos-ponte.md
+73.4 runbooks/rb-zylos-ponte.md
+73.5 runbooks/rb-zylos-ponte.md
+73.6 runbooks/rb-zylos-ponte.md
+73.7 runbooks/rb-zylos-ponte.md
+73.8 runbooks/rb-zylos-ponte.md
+73.9 runbooks/rb-zylos-ponte.md
+73.11 runbooks/rb-zylos-ponte.md
+73.12 runbooks/rb-zylos-ponte.md
+73.13 runbooks/rb-zylos-ponte.md
 72.1 runbooks/rb-zylos-retomada.md
 72.2 runbooks/rb-zylos-retomada.md
 72.3 runbooks/rb-zylos-risco-e-vazamento.md
@@ -1017,43 +1018,49 @@ C13 runbooks/rb-zylos-egress.md
 85.2 runbooks/rb-zylos-pje.md
 85.3 runbooks/rb-zylos-juridico.md
 85.7 runbooks/rb-zylos-prs.md
-26.1 pendente # explicado em SECURITY.md e docs/seguranca.md, que ainda não citam o número do item (#548)
-26.2 pendente # explicado em SECURITY.md e docs/seguranca.md, que ainda não citam o número do item (#548)
-26.3 pendente # explicado em SECURITY.md e docs/seguranca.md, que ainda não citam o número do item (#548)
-26.4 pendente # explicado em SECURITY.md e docs/seguranca.md, que ainda não citam o número do item (#548)
-26.6 pendente # explicado em SECURITY.md e docs/seguranca.md, que ainda não citam o número do item (#548)
-34.15 pendente # explicado em SECURITY.md e docs/seguranca.md, que ainda não citam o número do item (#548)
-35.12 pendente # explicado em docs/celular.md, que ainda não cita o número do item (#537)
-F39.35 pendente # explicado em SECURITY.md e docs/seguranca.md, que ainda não citam o número do item (#548)
-F39.55 pendente # explicado em SECURITY.md e docs/seguranca.md, que ainda não citam o número do item (#548)
-F39.60 pendente # explicado em SECURITY.md e docs/seguranca.md, que ainda não citam o número do item (#548)
-F39.97 pendente # explicado em SECURITY.md e docs/seguranca.md, que ainda não citam o número do item (#548)
-29.E1 pendente # explicado em docs/celular.md, que ainda não cita o número do item (#537)
-29.E2 pendente # explicado em docs/celular.md, que ainda não cita o número do item (#537)
-29.E3 pendente # explicado em docs/celular.md, que ainda não cita o número do item (#537)
-29.E4 pendente # explicado em docs/celular.md, que ainda não cita o número do item (#537)
-29.F1 pendente # explicado em docs/celular.md, que ainda não cita o número do item (#537)
-29.F2 pendente # explicado em docs/celular.md, que ainda não cita o número do item (#537)
-29.F3 pendente # explicado em docs/celular.md, que ainda não cita o número do item (#537)
-29.F4 pendente # explicado em docs/celular.md, que ainda não cita o número do item (#537)
-29.G1 pendente # explicado em docs/celular.md, que ainda não cita o número do item (#537)
-29.G2 pendente # explicado em docs/celular.md, que ainda não cita o número do item (#537)
-29.G4 pendente # explicado em docs/celular.md, que ainda não cita o número do item (#537)
-53.1 pendente # explicado em docs/celular.md, que ainda não cita o número do item (#537)
-53.3 pendente # explicado em docs/celular.md, que ainda não cita o número do item (#537)
-53.4 pendente # explicado em docs/celular.md, que ainda não cita o número do item (#537)
-53.8 pendente # explicado em docs/celular.md, que ainda não cita o número do item (#537)
-53.9 pendente # explicado em docs/celular.md, que ainda não cita o número do item (#537)
-53.14 pendente # explicado em docs/celular.md, que ainda não cita o número do item (#537)
-53.15 pendente # explicado em docs/celular.md, que ainda não cita o número do item (#537)
-80.2 pendente # o runbook das respostas das ferramentas ainda não foi escrito (#511)
-80.3 pendente # o runbook das respostas das ferramentas ainda não foi escrito (#511)
-80.4 pendente # o runbook das respostas das ferramentas ainda não foi escrito (#511)
-80.5 pendente # o runbook das respostas das ferramentas ainda não foi escrito (#511)
-80.6 pendente # o runbook das respostas das ferramentas ainda não foi escrito (#511)
-80.7 pendente # o runbook das respostas das ferramentas ainda não foi escrito (#511)
-80.8 pendente # o runbook das respostas das ferramentas ainda não foi escrito (#511)
-80.10 pendente # o runbook das respostas das ferramentas ainda não foi escrito (#511)
+86.1 runbooks/rb-zylos-juridico.md
+86.2 runbooks/rb-zylos-juridico.md
+86.3 runbooks/rb-zylos-juridico.md
+86.4 runbooks/rb-zylos-juridico.md
+86.5 runbooks/rb-zylos-juridico.md
+86.7 runbooks/rb-zylos-juridico.md
+26.1 runbooks/rb-zylos-risco-e-vazamento.md
+26.2 runbooks/rb-zylos-checagens-ci.md
+26.3 runbooks/rb-zylos-checagens-ci.md
+26.4 runbooks/rb-zylos-risco-e-vazamento.md
+26.6 runbooks/rb-zylos-checagens-ci.md
+34.15 runbooks/rb-zylos-aprovacao-unica.md
+35.12 runbooks/rb-zylos-celular.md
+F39.35 runbooks/rb-zylos-mcp-cliente.md
+F39.55 runbooks/rb-zylos-agentes-externos.md
+F39.60 runbooks/rb-zylos-mcp-cliente.md
+F39.97 runbooks/rb-zylos-mcp-cliente.md
+29.E1 runbooks/rb-zylos-celular.md
+29.E2 runbooks/rb-zylos-celular.md
+29.E3 runbooks/rb-zylos-celular.md
+29.E4 runbooks/rb-zylos-celular.md
+29.F1 runbooks/rb-zylos-celular.md
+29.F2 runbooks/rb-zylos-celular.md
+29.F3 runbooks/rb-zylos-celular.md
+29.F4 runbooks/rb-zylos-celular.md
+29.G1 runbooks/rb-zylos-celular.md
+29.G2 runbooks/rb-zylos-celular.md
+29.G4 runbooks/rb-zylos-celular.md
+53.1 runbooks/rb-zylos-celular.md
+53.3 runbooks/rb-zylos-celular.md
+53.4 runbooks/rb-zylos-celular.md
+53.8 runbooks/rb-zylos-celular.md
+53.9 runbooks/rb-zylos-celular.md
+53.14 runbooks/rb-zylos-celular.md
+53.15 runbooks/rb-zylos-celular.md
+80.2 runbooks/rb-zylos-respostas-ferramentas.md
+80.3 runbooks/rb-zylos-respostas-ferramentas.md
+80.4 runbooks/rb-zylos-respostas-ferramentas.md
+80.5 runbooks/rb-zylos-respostas-ferramentas.md
+80.6 runbooks/rb-zylos-respostas-ferramentas.md
+80.7 runbooks/rb-zylos-respostas-ferramentas.md
+80.8 runbooks/rb-zylos-respostas-ferramentas.md
+80.10 runbooks/rb-zylos-respostas-ferramentas.md
 F39.15 runbooks/rb-zylos-nao-perder-trabalho.md
 F39.20 runbooks/rb-zylos-nao-perder-trabalho.md
 F39.31 runbooks/rb-zylos-nao-perder-trabalho.md
@@ -1073,3 +1080,24 @@ F39.74 runbooks/rb-zylos-mapa-codigo.md
 85.5 runbooks/rb-zylos-prazos-e-processos.md
 85.6 runbooks/rb-zylos-prazos-e-processos.md
 89.1 runbooks/rb-segundo-cerebro.md
+
+17.13 runbooks/rb-zylos-executores-codigo.md
+F39.7 runbooks/rb-zylos-memoria-do-bot.md
+F39.36 runbooks/rb-zylos-checagens-ci.md
+F39.66 runbooks/rb-zylos-checagens-ci.md
+F39.67 runbooks/rb-zylos-checagens-ci.md
+F39.70 runbooks/rb-zylos-agentes-externos.md
+F39.71 runbooks/rb-zylos-agentes-externos.md
+F39.82 runbooks/rb-zylos-checagens-ci.md
+F39.83 runbooks/zylos-cli.md
+F39.86 runbooks/rb-zylos-avaliacao-juizes.md
+F39.87 runbooks/rb-zylos-avaliacao-juizes.md
+F39.90 runbooks/rb-zylos-checagens-ci.md
+F39.107 runbooks/rb-zylos-documentos.md
+F39.108 runbooks/rb-zylos-documentos.md
+87.1 runbooks/rb-zylos-extensao.md
+87.2 runbooks/rb-zylos-extensao.md
+87.3 runbooks/rb-zylos-extensao.md
+87.4 runbooks/rb-zylos-extensao.md
+87.5 runbooks/rb-zylos-extensao.md
+87.6 runbooks/rb-zylos-extensao.md

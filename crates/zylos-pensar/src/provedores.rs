@@ -491,11 +491,17 @@ fn host_desta_maquina(endereco: &str) -> bool {
 /// nome interno) quando a ficha diz `rede_interna = true`.
 fn conferir_endereco(s: &str, rede_interna: bool) -> Result<(), String> {
     if let Some(resto) = s.strip_prefix("https://") {
-        return if resto.is_empty() {
-            Err("endereço https:// sem host".into())
-        } else {
-            Ok(())
-        };
+        if resto.is_empty() {
+            return Err("endereço https:// sem host".into());
+        }
+        let url = reqwest::Url::parse(s).map_err(|e| format!("endereço inválido: {e}"))?;
+        if !url.username().is_empty() || url.password().is_some() {
+            return Err("o endereço não pode levar usuário ou senha; use nome_chave".into());
+        }
+        if host_interno(&url) && !rede_interna && !host_desta_maquina(s) {
+            return Err("https:// para outro computador da rede só com rede_interna = true na ficha (o nome é resolvido e conferido)".into());
+        }
+        return Ok(());
     }
     if !s.starts_with("http://") {
         return Err("endereço precisa começar com https:// (ou http:// para esta máquina ou para a rede interna)".into());
@@ -684,9 +690,19 @@ impl Catalogo {
     }
 }
 
+/// O host do endereço é um IP ou um nome da rede interna.
+fn host_interno(url: &reqwest::Url) -> bool {
+    match url.host() {
+        Some(url::Host::Ipv4(v)) => ip_interno(IpAddr::V4(v)),
+        Some(url::Host::Ipv6(v)) => ip_interno(IpAddr::V6(v)),
+        Some(url::Host::Domain(d)) => nome_interno(d),
+        None => false,
+    }
+}
+
 /// O cliente HTTP para falar com `p`.
 ///
-/// Para uma ficha `rede_interna` com `http://` e NOME (não IP), resolve o nome agora, confere
+/// Para uma ficha `rede_interna` com NOME interno (não IP), resolve o nome agora, confere
 /// que TODOS os IPs são da rede interna e prende a conexão nesses IPs (evita o nome que
 /// resolve para fora e a troca de DNS entre a conferência e a conexão). Para a rede interna o
 /// cliente vai sem proxy: um proxy corporativo não alcança a casa e veria a conversa.
@@ -700,10 +716,14 @@ async fn cliente_para_com(
     p: &Provedor,
     redirecionar: fn() -> reqwest::redirect::Policy,
 ) -> Result<reqwest::Client, String> {
-    if !p.rede_interna || !p.endereco.starts_with("http://") || host_desta_maquina(&p.endereco) {
+    if !p.rede_interna || p.lingua.e_agente() || host_desta_maquina(&p.endereco) {
         return Ok(base.clone());
     }
     let url = reqwest::Url::parse(&p.endereco).map_err(|e| format!("endereço inválido: {e}"))?;
+    // A marca numa ficha https:// de fora não muda nada: segue o cliente comum.
+    if url.scheme() == "https" && !host_interno(&url) {
+        return Ok(base.clone());
+    }
     let porta = url.port_or_known_default().unwrap_or(80);
     let construtor = reqwest::Client::builder()
         .no_proxy()
@@ -962,8 +982,19 @@ mod testes {
                 "{fora} não é rede interna"
             );
         }
-        // https para a rede interna dispensa o opt-in (já vai criptografado).
-        assert!(Catalogo::carregar(Some(&ficha("https://192.168.0.10/v1", ""))).is_ok());
+        // O https também pede o opt-in: sem ele, o IP do nome interno não seria conferido.
+        for end in ["https://192.168.0.10/v1", "https://nas.local/v1"] {
+            let e = Catalogo::carregar(Some(&ficha(end, ""))).unwrap_err();
+            assert!(e.contains("rede_interna = true"), "{end}: {e}");
+            assert!(Catalogo::carregar(Some(&ficha(end, "rede_interna = true\n"))).is_ok());
+        }
+        for livre in ["https://api.openai.com/v1", "https://localhost:8443/v1"] {
+            assert!(
+                Catalogo::carregar(Some(&ficha(livre, ""))).is_ok(),
+                "{livre}"
+            );
+        }
+        assert!(Catalogo::carregar(Some(&ficha("https://a:b@exemplo.com/v1", ""))).is_err());
     }
 
     #[test]

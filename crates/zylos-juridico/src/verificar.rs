@@ -9,17 +9,25 @@
 //! completa, então perde o direito de acusar: acervo abaixo do piso, norma abaixo da linha de
 //! base, edição datada (constituição estadual, lei orgânica), artigo na faixa da norma que esta
 //! substituiu, e súmula (as compilações são parciais). Nesses casos o veredito é ⚠️.
+//!
+//! O parágrafo, o inciso e a alínea da citação também são conferidos: ✅ só sai quando a parte
+//! citada foi achada no texto do artigo.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
+use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 
+use crate::dispositivo::{
+    ano_da_redacao, artigos_colados, maior_paragrafo, mesmo_texto, parte_citada, rotulo_do_artigo,
+    Parte,
+};
 use crate::extrair::{extrair_citacoes, mencoes_nao_classificadas, primeiros, Citacao, Tipo};
 use crate::normas::{
-    antecessora, eh_edicao_datada, normalizar_artigo, numero_do_artigo, resolver_alias,
-    variantes_milhar,
+    antecessora, eh_edicao_datada, mesmo_ano, nomes_por_extenso, normalizar_artigo,
+    numero_da_norma, numero_do_artigo, resolver_alias, sem_a_cauda, separar_ano, variantes_milhar,
 };
 
 /// Abaixo disto o acervo está ausente ou vazio: nada vira 🔴.
@@ -66,6 +74,13 @@ pub struct Acervo {
     meta: HashMap<String, MetaNorma>,
     /// Referências de trecho: (id, chave) → referência.
     refs: HashMap<(String, String), Referencia>,
+    /// (tipo, número) → (id, ano), do nome que o acervo dá à norma.
+    numeros: HashMap<(&'static str, String), (String, Option<u32>)>,
+    /// Nome por extenso → id, ou `None` quando duas normas têm o mesmo nome.
+    nomes: HashMap<String, Option<String>>,
+    /// id → artigos que aparecem colados em outro registro, com texto diferente do próprio ou sem
+    /// registro próprio: não se sabe qual redação vale. Procurados na primeira citação da norma.
+    colados: HashMap<String, OnceLock<HashSet<String>>>,
 }
 
 #[derive(Deserialize)]
@@ -73,6 +88,8 @@ struct LinhaJsonl {
     artigo: serde_json::Value,
     // Dispositivo sem texto (`null`) conta como ausente.
     texto: Option<String>,
+    #[serde(default)]
+    nome: Option<String>,
     #[serde(default)]
     revogada: bool,
     #[serde(default)]
@@ -91,6 +108,36 @@ struct LinhaJsonl {
 struct LinhaDeBase {
     #[serde(default)]
     normas: HashMap<String, usize>,
+}
+
+/// O número que o texto traz no rótulo, quando não é o da chave: "Art. 17-O." gravado como "17".
+fn rotulo_trocado(chave: &str, texto: &str) -> Option<String> {
+    let chave = normalizar_artigo(chave).replace('.', "");
+    let (numero, letra) = chave.split_once('-').unwrap_or((&chave, ""));
+    let de_artigo = !numero.is_empty()
+        && numero.chars().all(|c| c.is_ascii_digit())
+        && letra.chars().all(|c| c.is_ascii_uppercase());
+    let rotulo = de_artigo.then(|| rotulo_do_artigo(texto)).flatten()?;
+    (rotulo != chave).then_some(rotulo)
+}
+
+/// Os artigos colados em outro registro que deixam dúvida sobre a redação que vale. Não deixa o que
+/// é igual ao do registro próprio, nem o que é mais antigo que ele.
+fn colados_em_duvida(norma: &HashMap<String, String>) -> HashSet<String> {
+    let em_duvida = |numero: &str, colado: &str| {
+        let chaves = variantes_milhar(numero);
+        let Some((chave, proprio)) = chaves.iter().find_map(|v| norma.get_key_value(v)) else {
+            return true;
+        };
+        rotulo_trocado(chave, proprio).is_some()
+            || !(mesmo_texto(proprio, colado) || ano_da_redacao(proprio) > ano_da_redacao(colado))
+    };
+    norma
+        .values()
+        .flat_map(|t| artigos_colados(t))
+        .filter(|(numero, colado)| em_duvida(numero, colado))
+        .map(|(numero, _)| numero)
+        .collect()
 }
 
 fn chave_do_acervo(artigo: &serde_json::Value) -> String {
@@ -153,6 +200,7 @@ impl Acervo {
     fn absorver(&mut self, arquivo: &Path, id: &str, nome: &str) -> Result<(), ErroAcervo> {
         let texto = fs::read_to_string(arquivo)?;
         let mut invalidas = Vec::new();
+        let mut nome_da_norma = None;
         let mapa = self.normas.entry(id.to_string()).or_default();
         let id = id.to_string();
         for (i, ln) in texto.lines().enumerate() {
@@ -164,6 +212,7 @@ impl Acervo {
                     let LinhaJsonl {
                         artigo,
                         texto: t,
+                        nome,
                         revogada,
                         versao_texto,
                         fonte,
@@ -171,10 +220,28 @@ impl Acervo {
                         linhas,
                         sha256,
                     } = linha;
-                    let chave = chave_do_acervo(&artigo);
-                    if let Some(t) = t {
-                        mapa.insert(chave.clone(), t);
+                    nome_da_norma = nome_da_norma.or(nome);
+                    let mut chave = chave_do_acervo(&artigo);
+                    let texto = t.unwrap_or_default();
+                    match (rotulo_trocado(&chave, &texto), mapa.get(&chave)) {
+                        // O 17-O gravado como "17" não toma o lugar do 17 de verdade.
+                        (Some(rotulo), Some(_)) if mapa.contains_key(&rotulo) => continue,
+                        (Some(rotulo), Some(_)) => chave = rotulo,
+                        // Nem fica nele quando o 17 vem depois.
+                        (None, Some(antes)) => {
+                            let livre = rotulo_trocado(&chave, antes)
+                                .filter(|rotulo| !mapa.contains_key(rotulo));
+                            let referencia = self.refs.remove(&(id.clone(), chave.clone()));
+                            if let (Some(rotulo), Some(antes)) = (livre, mapa.remove(&chave)) {
+                                mapa.insert(rotulo.clone(), antes);
+                                if let Some(r) = referencia {
+                                    self.refs.insert((id.clone(), rotulo), r);
+                                }
+                            }
+                        }
+                        (_, None) => {}
                     }
+                    mapa.insert(chave.clone(), texto);
                     // A primeira linha que traz os campos guarda a meta da norma.
                     if !self.meta.contains_key(&id)
                         && (revogada || versao_texto.is_some() || fonte.is_some())
@@ -207,7 +274,11 @@ impl Acervo {
                 Err(_) => invalidas.push((nome.to_string(), i + 1)),
             }
         }
+        self.colados.insert(id.clone(), OnceLock::new());
         self.linhas_invalidas.extend(invalidas);
+        if let Some(nome) = nome_da_norma {
+            self.registrar_nome(&id, &nome);
+        }
         Ok(())
     }
 
@@ -234,29 +305,53 @@ impl Acervo {
         Some(texto)
     }
 
-    /// Lei sem apelido na tabela, achada pelo número: "Lei 13.966/2019" é a norma `lei-13966`.
-    fn id_pelo_numero(&self, nome: &str) -> Option<String> {
-        let nome = nome.trim().to_lowercase();
-        let depois = nome.strip_prefix("lei")?;
-        let (entre, resto) = depois.split_at(depois.find(|c: char| c.is_ascii_digit())?);
-        // Só a lei federal: "Decreto-Lei" e "Lei Estadual" têm numeração própria.
-        let tipo = match entre
-            .trim()
-            .trim_end_matches(['º', '°', '.', 'o'])
-            .trim_end_matches('n')
-            .trim()
-        {
-            "" | "federal" => "lei",
-            "complementar" | "complementar federal" => "lc",
-            _ => return None,
-        };
-        let numero: String = resto
-            .chars()
-            .take_while(|c| c.is_ascii_digit() || *c == '.')
-            .filter(char::is_ascii_digit)
-            .collect();
-        let id = format!("{tipo}-{numero}");
+    /// A norma citada, pelo apelido da tabela, pelo número ou pelo nome que o acervo dá a ela.
+    fn id_da_norma(&self, citada: &str) -> Option<String> {
+        let (nome, _) = separar_ano(citada);
+        resolver_alias(nome)
+            .or_else(|| self.id_pelo_numero(citada))
+            .or_else(|| self.id_pelo_nome(nome))
+    }
+
+    /// "Lei 13.966/2019" é a norma `lei-13966`, ou a que tem "(13.966/2019)" no nome.
+    fn id_pelo_numero(&self, citada: &str) -> Option<String> {
+        let citada = numero_da_norma(citada)?;
+        let com_nome = self.numeros.get(&(citada.tipo, citada.numero.clone()));
+        if let Some((id, ano)) = com_nome {
+            // O número de decreto se repete, e o estado também tem os seus: sem o ano, não serve.
+            return match (citada.ano, ano) {
+                (Some(citado), Some(ano)) => mesmo_ano(citado, *ano),
+                _ => citada.tipo != "dec",
+            }
+            .then(|| id.clone());
+        }
+        let id = format!("{}-{}", citada.tipo, citada.numero);
         self.normas.contains_key(&id).then_some(id)
+    }
+
+    fn id_pelo_nome(&self, nome: &str) -> Option<String> {
+        let candidatos = sem_a_cauda(nome);
+        candidatos.iter().find_map(|n| self.nomes.get(n)?.clone())
+    }
+
+    /// Guarda o número e o nome da norma: "Lei do Cheque (7.357/1985)".
+    fn registrar_nome(&mut self, id: &str, nome: &str) {
+        let numero = nome.split_once('(').and_then(|(_, n)| numero_da_norma(n));
+        if let Some(n) = numero.filter(|n| n.ano.is_some()) {
+            let chave = (n.tipo, n.numero);
+            self.numeros.entry(chave).or_insert((id.to_string(), n.ano));
+        }
+        for nome in nomes_por_extenso(nome) {
+            // Nome de duas normas não diz qual delas é.
+            self.nomes
+                .entry(nome)
+                .and_modify(|dono| {
+                    if dono.as_deref() != Some(id) {
+                        *dono = None;
+                    }
+                })
+                .or_insert(Some(id.to_string()));
+        }
     }
 
     /// Acervo montado na memória (testes, ou um acervo vindo de outro lugar).
@@ -317,9 +412,9 @@ impl Acervo {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "veredito", rename_all = "snake_case")]
 pub enum Veredito {
-    /// O dispositivo está no acervo. Não atesta que a frase ao redor diz o que ele diz.
+    /// O dispositivo está no acervo, até a parte citada. Não atesta que a frase ao redor diz o que ele diz.
     Confirmada { trecho: String },
-    /// A norma está completa no acervo e o artigo não existe nela.
+    /// A norma está completa no acervo e o artigo, ou a parte citada dele, não existe nela.
     Inexistente { motivo: String },
     /// Não dá para afirmar nem negar: conferir na fonte.
     ForaDoCorpus { motivo: String },
@@ -421,11 +516,26 @@ fn veredito_do_artigo(
     acervo: &Acervo,
     abaixo: &[(String, usize, usize)],
     ano_fatos: Option<i32>,
+    com_partes: bool,
 ) -> (Option<String>, Veredito) {
     let bruto = c.norma.as_deref().unwrap_or_default();
-    let Some(id) = resolver_alias(bruto).or_else(|| acervo.id_pelo_numero(bruto)) else {
+    let Some(id) = acervo.id_da_norma(bruto) else {
         return (None, fora(format!("norma não reconhecida: \"{bruto}\"")));
     };
+    // "Código Civil de 1916" e "CPC/73": o acervo só tem a norma que veio depois.
+    let ano = separar_ano(bruto).1;
+    if let Some(antiga) = antecessora(&id).filter(|a| {
+        let da_antiga = a.trim_end_matches(')').rsplit('/').next();
+        let da_antiga = da_antiga.and_then(|a| a.parse().ok());
+        ano.zip(da_antiga).is_some_and(|(a, b)| mesmo_ano(a, b))
+    }) {
+        return (
+            Some(id),
+            fora(format!(
+                "a citação é de {antiga}, que o acervo não guarda; conferir na fonte"
+            )),
+        );
+    }
     let Some(mapa) = acervo.normas.get(&id) else {
         return (
             Some(id.clone()),
@@ -433,18 +543,42 @@ fn veredito_do_artigo(
         );
     };
     let chave = normalizar_artigo(c.artigo.as_deref().unwrap_or_default());
+    let colados = acervo.colados.get(&id);
+    let colados = colados.map(|c| c.get_or_init(|| colados_em_duvida(mapa)));
+    if colados.is_some_and(|c| c.contains(&chave.replace('.', ""))) {
+        let motivo = format!(
+            "o acervo traz o art. {chave} de {id} junto do texto de outro artigo, e não dá para \
+             saber qual redação vale; conferir na fonte"
+        );
+        return (Some(id), fora(motivo));
+    }
     if let Some(t) = variantes_milhar(&chave).iter().find_map(|v| mapa.get(v)) {
+        if let Some(rotulo) = rotulo_trocado(&chave, t) {
+            let motivo = format!(
+                "o acervo guarda o texto do art. {rotulo} de {id} no lugar do art. {chave}; \
+                 conferir na fonte"
+            );
+            return (Some(id), fora(motivo));
+        }
         if let Some(motivo) = ano_fatos.and_then(|a| crate::vigencia::fora_da_vigencia(t, a)) {
             return (Some(id), Veredito::ForaDaVigencia { motivo });
         }
-        return (
-            Some(id),
-            Veredito::Confirmada {
-                trecho: primeiros(t, 220),
-            },
-        );
+        let parte = com_partes.then(|| veredito_da_parte(c, &id, t, acervo));
+        let veredito = parte.flatten().unwrap_or_else(|| Veredito::Confirmada {
+            trecho: primeiros(t, 220),
+        });
+        return (Some(id), veredito);
     }
-    let motivo = if eh_edicao_datada(&id) {
+    let sem_milhar = chave.replace('.', "");
+    let sob_outro_numero = mapa
+        .iter()
+        .find(|(k, t)| rotulo_trocado(k, t).is_some_and(|r| r == sem_milhar));
+    let motivo = if let Some((outra, _)) = sob_outro_numero {
+        Some(format!(
+            "o acervo guarda o texto do art. {chave} de {id} no lugar do art. {outra}; conferir \
+             na fonte"
+        ))
+    } else if eh_edicao_datada(&id) {
         Some(format!(
             "art. {chave} não consta na edição coletada de {id} (edição datada: pode ser emenda \
              recente ou trecho fora do PDF); conferir na fonte"
@@ -484,12 +618,7 @@ fn veredito_do_artigo(
             Some(m) if m.revogada => fora(format!(
                 "a norma {id} está marcada como revogada no acervo; conferir na fonte"
             )),
-            Some(m)
-                if m.versao_texto.as_deref().is_some_and(|v| {
-                    let l = v.to_lowercase();
-                    !l.contains("vigente") && !l.contains("compilad")
-                }) =>
-            {
+            Some(m) if !texto_compilado(m) => {
                 let v = m.versao_texto.as_deref().unwrap_or_default();
                 fora(format!(
                     "o acervo guarda a redação \"{v}\" de {id}, não o texto compilado vigente; \
@@ -504,13 +633,90 @@ fn veredito_do_artigo(
     (Some(id), veredito)
 }
 
+/// O veredito do parágrafo, do inciso e da alínea citados, quando o artigo existe.
+fn veredito_da_parte(c: &Citacao, id: &str, artigo: &str, acervo: &Acervo) -> Option<Veredito> {
+    let citado = c.dispositivo.as_deref()?;
+    let numero = c.artigo.as_deref().unwrap_or_default();
+    let parte = match parte_citada(citado, "", artigo) {
+        Parte::Artigo => return None,
+        Parte::Texto { citado, .. } => {
+            return Some(Veredito::Confirmada {
+                trecho: primeiros(&citado, 220),
+            });
+        }
+        Parte::NaoLida => {
+            return Some(fora(format!(
+                "o art. {numero} existe em {id}, mas não deu para ter certeza da parte citada \
+                 (\"{citado}\"); conferir na fonte"
+            )));
+        }
+        Parte::SemVigor(parte) if parte == "texto" => {
+            return Some(fora(format!(
+                "o art. {numero} de {id} está revogado, vetado ou com a vigência encerrada; conferir na fonte"
+            )));
+        }
+        Parte::SemVigor(parte) => {
+            return Some(fora(format!(
+                "no art. {numero} de {id}, {parte} está revogado, vetado ou com a vigência encerrada; conferir na fonte"
+            )));
+        }
+        Parte::NaoExiste(parte) => parte,
+    };
+    let falta = format!("o art. {numero} existe em {id}, mas não tem {parte}");
+    let mapa = acervo.normas.get(id)?;
+    let meta = acervo.meta(id);
+    let duvida = if ambigua(citado) {
+        Some("a letra solta pode não ser uma alínea".to_string())
+    } else if eh_edicao_datada(id) {
+        Some("a edição coletada pode não ter emenda recente".to_string())
+    } else if meta.is_some_and(|m| m.revogada || !texto_compilado(m)) {
+        Some("o acervo não guarda o texto vigente desta norma".to_string())
+    } else {
+        // Citação antiga: o § 4º do art. 20 era do CPC de 1973. Um § 99 nenhum dos dois tem.
+        antecessora(id)
+            .filter(|_| {
+                let maior = mapa.values().filter_map(|t| maior_paragrafo(t)).max();
+                maior_paragrafo(citado).is_none_or(|p| Some(p) <= maior)
+            })
+            .map(|antiga| format!("pode ser de {antiga}, que esta norma substituiu"))
+    };
+    Some(match duvida {
+        Some(motivo) => fora(format!("{falta}; {motivo}; conferir na fonte")),
+        None => Veredito::Inexistente { motivo: falta },
+    })
+}
+
+/// "art. 5º, e, ainda, da CF": a vogal solta entre vírgulas pode ser só uma palavra da frase, e o
+/// "x" pode ser o inciso X.
+fn ambigua(citado: &str) -> bool {
+    citado
+        .split(',')
+        .any(|p| matches!(p.trim(), "a" | "e" | "o" | "i" | "v" | "x" | "l" | "c"))
+}
+
+fn texto_compilado(meta: &MetaNorma) -> bool {
+    meta.versao_texto.as_deref().is_none_or(|v| {
+        let v = v.to_lowercase();
+        v.contains("vigente") || v.contains("compilad")
+    })
+}
+
 /// Confere todas as citações do texto contra o acervo.
 pub fn verificar(texto: &str, acervo: &Acervo) -> Relatorio {
     verificar_na_data(texto, acervo, None)
 }
 
+/// Como [`verificar`], mas para no artigo: para quem confere a parte citada por conta própria.
+pub fn verificar_so_artigos(texto: &str, acervo: &Acervo) -> Relatorio {
+    conferir(texto, acervo, None, false)
+}
+
 /// Como [`verificar`], e com o ano dos fatos marca ⏳ a redação posterior a ele.
 pub fn verificar_na_data(texto: &str, acervo: &Acervo, ano_fatos: Option<i32>) -> Relatorio {
+    conferir(texto, acervo, ano_fatos, true)
+}
+
+fn conferir(texto: &str, acervo: &Acervo, ano_fatos: Option<i32>, com_partes: bool) -> Relatorio {
     let abaixo = acervo.abaixo_da_base();
     let citacoes = extrair_citacoes(texto);
     let nao_classificadas = mencoes_nao_classificadas(texto, &citacoes);
@@ -530,7 +736,8 @@ pub fn verificar_na_data(texto: &str, acervo: &Acervo, ano_fatos: Option<i32>) -
                     (None, referencia, veredito)
                 }
                 Tipo::Artigo => {
-                    let (norma_id, veredito) = veredito_do_artigo(&c, acervo, &abaixo, ano_fatos);
+                    let (norma_id, veredito) =
+                        veredito_do_artigo(&c, acervo, &abaixo, ano_fatos, com_partes);
                     let chave = normalizar_artigo(c.artigo.as_deref().unwrap_or_default());
                     let referencia = norma_id.as_deref().and_then(|id| {
                         variantes_milhar(&chave)
@@ -758,6 +965,52 @@ mod tests {
     }
 
     #[test]
+    fn a_parte_citada_precisa_existir_no_artigo() {
+        let a = Acervo::de_memoria(vec![
+            ("cdc", vec![
+                ("6", "Art. 6º São direitos básicos: I - a vida; II - a educação; X - (Vetado);"),
+                ("12", "Art. 12. O fabricante responde. § 1º O produto é defeituoso. § 2º (Revogado)."),
+                ("49", "Art. 49. O consumidor pode desistir. Parágrafo único. Os valores serão devolvidos."),
+            ]),
+            ("codigo-processo-civil", vec![("20", "Art. 20. É admissível a ação declaratória."),
+                ("85", "Art. 85. A sentença condenará. § 1º São devidos honorários. § 20. Aplica-se o disposto."),
+            ]),
+        ]);
+        let classe_de = |t: &str| classe(&verificar(t, &a).itens[0]);
+        for (texto, esperado) in [
+            ("art. 49, parágrafo único, do CDC", "confirmada"),
+            ("parágrafo único do art. 49 do CDC", "confirmada"),
+            ("CDC, art. 6º, II", "confirmada"),
+            ("art. 6º do CDC", "confirmada"),
+            ("art. 12, § 9º, do CDC", "inexistente"),
+            ("§ 9º do art. 12 do CDC", "inexistente"),
+            ("CDC, art. 12, § 9º", "inexistente"),
+            ("art. 6º, XC, do CDC", "inexistente"),
+            ("art. 6º, X, do CDC", "fora"),
+            ("art. 12, § 2º, do CDC", "fora"),
+            ("art. 12, e, ainda, do CDC", "fora"),
+            ("art. 6º, x, do CDC", "fora"),
+            ("CDC, art. 6º, xi.", "fora"),
+            ("art. 85, § 99, do CPC", "inexistente"),
+            ("art. 20, § 4º, do CPC", "fora"),
+        ] {
+            assert_eq!(classe_de(texto), esperado, "{texto}");
+        }
+        let r = verificar("CDC, art. 49, parágrafo único", &a);
+        let Veredito::Confirmada { trecho } = &r.itens[0].veredito else {
+            panic!("{:?}", r.itens);
+        };
+        assert!(
+            trecho.contains("devolvidos") && !trecho.contains("desistir"),
+            "{trecho}"
+        );
+        assert_eq!(
+            verificar_so_artigos("CDC, art. 12, § 9º", &a).confirmadas,
+            1
+        );
+    }
+
+    #[test]
     fn na_faixa_da_antecessora_nao_acusa() {
         // Teto do acervo de teste = 120; 130 está dentro de 120 × 1,2.
         assert!(matches!(
@@ -843,6 +1096,97 @@ mod tests {
     }
 
     #[test]
+    fn artigo_colado_em_outro_registro() -> Result<(), Box<dyn std::error::Error>> {
+        // Lei 8.212/1991: o registro 21 guarda a redação antiga, e a vigente está no 20.
+        let linhas = [
+            ("20", "Art. 20. A contribuição do empregado é esta. § 1º Os valores serão reajustados. Art. 21. A alíquota do contribuinte individual é de vinte por cento. § 3º O segurado complementa. Art. 22. A empresa paga. Art. 23. A receita é a bruta."),
+            ("21", "Art. 21. A alíquota dos segurados empresários é de vinte por cento."),
+            ("22", "Art. 22.  A empresa paga."),
+            ("23", "Art. 23. A receita é a líquida. (Redação dada pela Lei nº 1, de 2026)"),
+        ];
+        let linhas = linhas
+            .into_iter()
+            .map(|(a, t)| (a.to_string(), t))
+            .chain((100..220).map(|n| (n.to_string(), "x")))
+            .map(|(a, t)| format!("{{\"artigo\":\"{a}\",\"texto\":\"{t}\"}}\n"));
+        let dir = tempfile::tempdir()?;
+        fs::create_dir_all(dir.path().join("jsonl"))?;
+        fs::write(
+            dir.path().join("jsonl/lei-8212.jsonl"),
+            linhas.collect::<String>(),
+        )?;
+        let acervo = Acervo::carregar(dir.path())?;
+        let de = |citacao: &str| {
+            let texto = format!("{citacao} da Lei 8.212/1991.");
+            verificar(&texto, &acervo).itens.remove(0).veredito
+        };
+        assert!(matches!(de("art. 21"), Veredito::ForaDoCorpus { .. }));
+        assert!(matches!(
+            de("art. 21, § 3º,"),
+            Veredito::ForaDoCorpus { .. }
+        ));
+        assert!(matches!(de("art. 20, § 1º,"), Veredito::Confirmada { .. }));
+        // Colado com o mesmo texto do próprio registro: não há dúvida.
+        assert!(matches!(de("art. 22"), Veredito::Confirmada { .. }));
+        // O próprio registro tem a redação mais nova.
+        assert!(matches!(de("art. 23"), Veredito::Confirmada { .. }));
+        Ok(())
+    }
+
+    #[test]
+    fn artigo_gravado_sob_outro_numero() -> Result<(), Box<dyn std::error::Error>> {
+        let linha = |artigo: &str, texto: &str, n: usize| {
+            format!(
+                "{{\"artigo\":\"{artigo}\",\"texto\":\"{texto}\",\"caminho\":\"a.md\",\"linhas\":[{n},{n}],\"sha256\":\"ab\"}}\n"
+            )
+        };
+        let com_letra = linha(
+            "17",
+            "Art. 17-O. Os proprietários pagarão a taxa. § 1º A taxa é anual.",
+            2,
+        );
+        let sem_letra = linha("17", "Art. 17. Fica instituído o cadastro: I - técnico.", 1);
+        let resto: String = (100..220).map(|n| linha(&n.to_string(), "x", n)).collect();
+        let vereditos = |linhas: &str| -> Result<Vec<Item>, Box<dyn std::error::Error>> {
+            let dir = tempfile::tempdir()?;
+            fs::create_dir_all(dir.path().join("jsonl"))?;
+            fs::write(
+                dir.path().join("jsonl/lei-6938.jsonl"),
+                format!("{linhas}{resto}"),
+            )?;
+            let acervo = Acervo::carregar(dir.path())?;
+            let texto = "art. 17, I, da Lei 6.938/1981; art. 17-O, § 1º, da Lei 6.938/1981; art. 17, § 1º, da Lei 6.938/1981; art. 18 da Lei 6.938/1981.";
+            Ok(verificar(texto, &acervo).itens)
+        };
+        // Só o 17-O, no lugar do 17: nem confirma nem nega nenhum dos dois.
+        let itens = vereditos(&com_letra)?;
+        assert_eq!(itens.len(), 4);
+        for item in &itens[..3] {
+            assert!(
+                matches!(item.veredito, Veredito::ForaDoCorpus { .. }),
+                "{item:?}"
+            );
+        }
+        assert!(matches!(itens[3].veredito, Veredito::Inexistente { .. }));
+        // Com os dois sob o mesmo número, em qualquer ordem, cada um fica no seu lugar.
+        for linhas in [
+            format!("{sem_letra}{com_letra}"),
+            format!("{com_letra}{sem_letra}"),
+        ] {
+            let itens = vereditos(&linhas)?;
+            for (item, linha) in itens.iter().zip([1, 2]) {
+                assert!(
+                    matches!(item.veredito, Veredito::Confirmada { .. }),
+                    "{item:?}"
+                );
+                assert_eq!(item.referencia.as_ref().map(|r| r.linhas.0), Some(linha));
+            }
+            assert!(matches!(itens[2].veredito, Veredito::Inexistente { .. }));
+        }
+        Ok(())
+    }
+
+    #[test]
     fn carrega_da_pasta_e_conta_linha_invalida() -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let civel = dir.path().join("jsonl").join("civel");
@@ -874,6 +1218,90 @@ mod tests {
         assert_eq!(a.linhas_invalidas(), [("cdc.jsonl".to_string(), 2)]);
         assert_eq!(verificar("", &a).linhas_invalidas, 1);
         Ok(())
+    }
+
+    #[test]
+    fn norma_e_achada_pelo_numero_e_pelo_nome_que_o_acervo_guarda() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("jsonl")).unwrap();
+        for (id, nome) in [
+            ("cheque", "Lei do Cheque (7.357/1985)"),
+            (
+                "contravencoes",
+                "Lei de Contravenções Penais (DL 3.688/1941)",
+            ),
+            (
+                "dec-3048",
+                "Regulamento da Previdência (Decreto 3.048/1999)",
+            ),
+            ("mp-2200", "ICP-Brasil (MP 2.200-2/2001)"),
+            (
+                "lc-64",
+                "Inelegibilidades / Ficha Limpa (LC 64/1990, c/ LC 135)",
+            ),
+            ("ec-103", "Reforma da Previdência (EC 103/2019)"),
+            (
+                "codigo-comercial",
+                "Código Comercial (Lei 556/1850, parte viva)",
+            ),
+            ("codigo-civil", "Código Civil (10.406/2002)"),
+        ] {
+            let linha = serde_json::json!({"norma": id, "nome": nome, "artigo": "1", "texto": "x"});
+            fs::write(
+                dir.path().join(format!("jsonl/{id}.jsonl")),
+                linha.to_string(),
+            )
+            .unwrap();
+        }
+        let a = Acervo::carregar(dir.path()).unwrap();
+        for (texto, id) in [
+            ("art. 1º da Lei nº 7.357/1985", Some("cheque")),
+            (
+                "art. 1º da Lei 7.357, de 2 de setembro de 1985",
+                Some("cheque"),
+            ),
+            (
+                "art. 1º da Lei do Cheque e a jurisprudência",
+                Some("cheque"),
+            ),
+            ("Lei 7.357/85, art. 1º", Some("cheque")),
+            ("Decreto-Lei nº 3.688/1941, art. 1º", Some("contravencoes")),
+            ("art. 1º do DL 3.688/41", Some("contravencoes")),
+            (
+                "art. 1º da Lei de Contravenções Penais",
+                Some("contravencoes"),
+            ),
+            (
+                "Decreto nº 3.048, de 6 de maio de 1999, art. 1º",
+                Some("dec-3048"),
+            ),
+            (
+                "art. 1º do Regulamento da Previdência Social",
+                Some("dec-3048"),
+            ),
+            (
+                "art. 1º da Medida Provisória nº 2.200-2/2001",
+                Some("mp-2200"),
+            ),
+            ("art. 1º da LC 64/1990", Some("lc-64")),
+            (
+                "art. 1º da Emenda Constitucional nº 103/2019",
+                Some("ec-103"),
+            ),
+            ("art. 1º do Código Comercial", Some("codigo-comercial")),
+            ("art. 1º do Código Civil de 2002", Some("codigo-civil")),
+            // Outra norma com o mesmo número.
+            ("art. 1º do Decreto 3.048", None),
+            ("art. 1º do Decreto 3.048/2010", None),
+            ("art. 1º da Lei 3.688/1941", None),
+            ("art. 1º da LC 135/2010", None),
+        ] {
+            let r = verificar(texto, &a);
+            assert_eq!(r.itens[0].norma_id.as_deref(), id, "{texto}");
+        }
+        for texto in ["art. 1º do Código Civil de 1916", "CC/16, art. 1º"] {
+            assert_eq!(classe(&verificar(texto, &a).itens[0]), "fora", "{texto}");
+        }
     }
 
     #[test]

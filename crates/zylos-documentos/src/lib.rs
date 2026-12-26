@@ -28,6 +28,7 @@ pub mod metodo;
 pub mod pecas;
 pub mod portao;
 pub mod proibidos;
+pub mod publicacao;
 pub mod reorganizar;
 pub mod runbook;
 

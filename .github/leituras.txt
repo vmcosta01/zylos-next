@@ -3,7 +3,6 @@
 # e apps/zylos-gateway/src/bots_api.rs) ficam livres. Regenerar com `cargo xtask leituras --gravar`.
 ambiente apps/zylos-cli/src/acp.rs
 ambiente apps/zylos-cli/src/aprovacoes.rs
-ambiente apps/zylos-cli/src/audiencia.rs
 ambiente apps/zylos-cli/src/autoinicio.rs
 pasta apps/zylos-cli/src/autoinicio.rs
 ambiente apps/zylos-cli/src/clonar.rs
@@ -67,6 +66,8 @@ ambiente apps/zylos-desktop/src-tauri/src/lib.rs
 ambiente apps/zylos-desktop/src-tauri/src/pastas.rs
 pasta apps/zylos-desktop/src-tauri/src/pastas.rs
 pasta apps/zylos-desktop/src-tauri/src/segredos.rs
+ambiente apps/zylos-extensao/navegador/src/ambiente.rs
+pasta apps/zylos-extensao/navegador/src/ambiente.rs
 ambiente apps/zylos-gateway/src/a2a_api.rs
 ambiente apps/zylos-gateway/src/analytics_api.rs
 ambiente apps/zylos-gateway/src/api_auth.rs
@@ -156,8 +157,11 @@ pasta crates/zylos-approval/src/assinatura_local.rs
 ambiente crates/zylos-assimilator/src/original.rs
 pasta crates/zylos-assimilator/src/original.rs
 ambiente crates/zylos-auth/src/tokens.rs
+ambiente crates/zylos-avaliacao/src/curva.rs
 ambiente crates/zylos-bancada/src/bin/zylos-bancada.rs
 ambiente crates/zylos-browser/src/cdp.rs
+ambiente crates/zylos-browser/src/leve.rs
+pasta crates/zylos-browser/src/leve.rs
 ambiente crates/zylos-cli-skill-gen/src/parser.rs
 pasta crates/zylos-cli-skill-gen/src/parser.rs
 ambiente crates/zylos-egress/src/ambiente_filho.rs
@@ -170,6 +174,10 @@ ambiente crates/zylos-evolucao/src/anti_sorte.rs
 ambiente crates/zylos-evolucao/src/experimento/bots.rs
 pasta crates/zylos-evolucao/src/isolamento.rs
 ambiente crates/zylos-evolucao/src/portao.rs
+ambiente crates/zylos-extensao-ponte/src/instalar.rs
+pasta crates/zylos-extensao-ponte/src/instalar.rs
+ambiente crates/zylos-extensao-ponte/src/repasse.rs
+pasta crates/zylos-extensao-ponte/src/repasse.rs
 ambiente crates/zylos-ferramentas/src/acordar.rs
 ambiente crates/zylos-ferramentas/src/agentes_externos/claude.rs
 ambiente crates/zylos-ferramentas/src/agentes_externos/codex.rs
@@ -203,6 +211,7 @@ ambiente crates/zylos-ferramentas/src/video.rs
 ambiente crates/zylos-ganchos/src/diagnostico.rs
 ambiente crates/zylos-ganchos/src/prova.rs
 pasta crates/zylos-ganchos/src/prova.rs
+ambiente crates/zylos-gravacao/src/midia.rs
 ambiente crates/zylos-integrations/src/db/mod.rs
 ambiente crates/zylos-integrations/src/lib.rs
 ambiente crates/zylos-juridico-ferramentas/src/djen.rs
@@ -211,6 +220,8 @@ ambiente crates/zylos-juridico-ferramentas/src/jurisprudencia.rs
 pasta crates/zylos-juridico-ferramentas/src/jurisprudencia.rs
 ambiente crates/zylos-juridico-ferramentas/src/processo.rs
 pasta crates/zylos-juridico-ferramentas/src/processo.rs
+ambiente crates/zylos-juridico-ferramentas/src/protocolo/guarda.rs
+ambiente crates/zylos-juridico-ferramentas/src/protocolo/word.rs
 ambiente crates/zylos-live-comm/src/auth.rs
 ambiente crates/zylos-mcp-servidor/src/lib.rs
 ambiente crates/zylos-medicao/src/portao.rs
@@ -228,6 +239,7 @@ pasta crates/zylos-prs/src/git.rs
 ambiente crates/zylos-prs/src/vazamento.rs
 ambiente crates/zylos-rag/src/embeddings_onnx.rs
 pasta crates/zylos-rag/src/embeddings_onnx.rs
+ambiente crates/zylos-rag/src/formatos.rs
 ambiente crates/zylos-relogio/src/semente.rs
 ambiente crates/zylos-risco-comando/src/lib.rs
 pasta crates/zylos-risco-comando/src/lib.rs
