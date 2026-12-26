@@ -730,6 +730,21 @@ impl Ferramenta for DelegarCodigo {
         } else {
             self.agentes[0].clone()
         };
+        let resolvedor = crate::retomada::Resolvedor::padrao();
+        let (retomar, tarefa) = match (opcao(&a, "retomar")?, resolvedor.extrair(&tarefa)) {
+            (Some(s), _) => (Some(s), tarefa),
+            (None, Some(t)) if t.motor == agente.nome() => {
+                (Some(t.sessao), resolvedor.limpar_pedido(&tarefa))
+            }
+            (None, Some(t)) => {
+                return Err(ErroFerramenta::ArgumentosInvalidos(format!(
+                    "a sessão é de {} e o agente pedido foi {}",
+                    t.motor,
+                    agente.nome()
+                )))
+            }
+            (None, None) => (None, tarefa),
+        };
         let disp = agente.disponivel().await;
         if !disp.instalado {
             return Err(ErroFerramenta::falhou(format!(
@@ -801,7 +816,7 @@ impl Ferramenta for DelegarCodigo {
             permissoes,
             orcamento_tempo: Duration::from_secs(minutos * 60),
             modelo: opcao(&a, "modelo")?,
-            retomar: opcao(&a, "retomar")?,
+            retomar,
         };
         // F39.38: a guarda vale até o fim da chamada.
         let _sessao_retomada = match &pedido.retomar {
@@ -905,6 +920,12 @@ impl Ferramenta for DelegarCodigo {
             texto.push_str(&format!(
                 "\n\nSessão: {s} (use em `retomar` para continuar)."
             ));
+            if let Some(linha) = resolvedor.formatar(&crate::retomada::TokenRetomada {
+                motor: agente.nome().to_string(),
+                sessao: s.clone(),
+            }) {
+                dados["linha_retomada"] = json!(linha);
+            }
         }
 
         if let Some((guarda, dir, rel_repo)) = arvore {
@@ -966,6 +987,9 @@ impl Ferramenta for DelegarCodigo {
                 // O diff inteiro fica no arquivo; no rastro vai até um limite.
                 dados["diff"] = json!(cortar(&diff, MAX_DIFF_DADOS));
             }
+        }
+        if let Some(linha) = dados["linha_retomada"].as_str() {
+            texto = crate::retomada::com_linha_de_retomada(&texto, linha);
         }
         Ok(Saida::texto(texto).com_dados(dados))
     }

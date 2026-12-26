@@ -19711,6 +19711,7 @@ dependencies = [
  "zylos-sandbox",
  "zylos-skills",
  "zylos-vault",
+ "zylos-visual-qa",
  "zylos-word",
 ]
 

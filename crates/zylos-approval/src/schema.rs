@@ -143,6 +143,24 @@ pub enum MotivoAprovacao {
     Regra { regra: String },
 }
 
+impl MotivoAprovacao {
+    /// Texto em português simples do motivo.
+    pub fn texto(&self) -> String {
+        match self {
+            Self::Risco { nivel } => match nivel {
+                4 => "apaga ou não dá para desfazer",
+                3 => "manda algo para fora",
+                2 => "lê dado sensível",
+                _ => "mexe algo nesta máquina ou usa a rede",
+            }
+            .to_string(),
+            Self::Egress { detalhe } => format!("dados sensíveis sairiam: {detalhe}"),
+            Self::Custo { usd } => format!("pode custar até US$ {usd:.2}"),
+            Self::Regra { regra } => regra.clone(),
+        }
+    }
+}
+
 /// De onde o pedido foi aberto ou decidido.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -282,6 +300,11 @@ impl ApprovalRequest {
     pub fn canal_origem_enum(&self) -> Option<CanalAprovacao> {
         self.canal_origem.as_deref().and_then(CanalAprovacao::parse)
     }
+
+    /// Motivos em linguagem simples, um por linha.
+    pub fn por_que(&self) -> Vec<String> {
+        self.motivos().iter().map(MotivoAprovacao::texto).collect()
+    }
 }
 
 /// Regra de approval persistente (allow-always)
@@ -354,6 +377,97 @@ pub struct CreateApprovalRequest {
     pub nivel: Option<String>,
     #[serde(default)]
     pub canal_origem: Option<CanalAprovacao>,
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    #[test]
+    fn texto_por_variante() {
+        assert_eq!(
+            MotivoAprovacao::Risco { nivel: 4 }.texto(),
+            "apaga ou não dá para desfazer"
+        );
+        assert_eq!(
+            MotivoAprovacao::Risco { nivel: 3 }.texto(),
+            "manda algo para fora"
+        );
+        assert_eq!(
+            MotivoAprovacao::Risco { nivel: 2 }.texto(),
+            "lê dado sensível"
+        );
+        assert_eq!(
+            MotivoAprovacao::Risco { nivel: 1 }.texto(),
+            "mexe algo nesta máquina ou usa a rede"
+        );
+        assert_eq!(
+            MotivoAprovacao::Risco { nivel: 9 }.texto(),
+            "mexe algo nesta máquina ou usa a rede"
+        );
+        assert_eq!(
+            MotivoAprovacao::Egress {
+                detalhe: "e-mail do dono".into()
+            }
+            .texto(),
+            "dados sensíveis sairiam: e-mail do dono"
+        );
+        assert_eq!(
+            MotivoAprovacao::Custo { usd: 0.4 }.texto(),
+            "pode custar até US$ 0.40"
+        );
+        assert_eq!(
+            MotivoAprovacao::Regra {
+                regra: "só para o dono".into()
+            }
+            .texto(),
+            "só para o dono"
+        );
+    }
+
+    #[test]
+    fn por_que_lista_os_motivos() {
+        let mut pedido = ApprovalRequest {
+            id: String::new(),
+            bot_id: String::new(),
+            tool_name: String::new(),
+            action_category: String::new(),
+            summary: String::new(),
+            arguments_json: String::new(),
+            status: String::new(),
+            decision: None,
+            refuse_reason: None,
+            created_at: String::new(),
+            decided_at: None,
+            expires_at: None,
+            receipt_json: None,
+            tenant: None,
+            dono: None,
+            execucao_id: None,
+            passo: None,
+            hash_equivalencia: None,
+            motivos_json: Some(
+                serde_json::to_string(&[
+                    MotivoAprovacao::Risco { nivel: 3 },
+                    MotivoAprovacao::Custo { usd: 1.5 },
+                ])
+                .unwrap(),
+            ),
+            nivel: None,
+            canal_origem: None,
+            decidido_por: None,
+            lembrete_em: None,
+        };
+        assert_eq!(
+            pedido.por_que(),
+            vec![
+                "manda algo para fora".to_string(),
+                "pode custar até US$ 1.50".to_string(),
+            ]
+        );
+        pedido.motivos_json = None;
+        assert!(pedido.por_que().is_empty());
+    }
 }
 
 #[cfg(test)]

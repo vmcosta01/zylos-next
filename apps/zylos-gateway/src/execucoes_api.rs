@@ -1465,6 +1465,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .merge(crate::painel_dia_api::rotas())
         .merge(crate::tokens_pessoais::rotas())
         .merge(crate::cotas::rotas())
+        .merge(crate::ajustes_api::rotas())
         .merge(crate::presenca::rotas())
         .merge(crate::auditoria::rotas())
         .merge(crate::vinculos::rotas())
@@ -2121,6 +2122,7 @@ pub(crate) struct Ajustes {
 async fn montar(
     st: &ExecucoesState,
     tenant: &str,
+    dono: &str,
     nome: &str,
     profundidade: u32,
     ajustes: Ajustes,
@@ -2428,7 +2430,8 @@ async fn montar(
         &pronto.bot.agente.egress,
         segredos.clone(),
     )
-    .com_tenant(tenant);
+    .com_tenant(tenant)
+    .com_dono(dono);
     if let Some(l) = &st.seguranca.livro {
         governanca = governanca.com_livro(l.clone());
     }
@@ -3624,6 +3627,7 @@ pub(crate) async fn iniciar_ajustado(
     let mut m = montar(
         st,
         &pedido.quem.tenant,
+        &pedido.quem.dono,
         nome,
         profundidade,
         ajustes,
@@ -3703,6 +3707,11 @@ pub(crate) async fn iniciar_ajustado(
         if let Some(t) = crate::evolucao_api::trecho_de_memoria(evo, &pedido.quem.tenant) {
             sistema.push_str(&t);
         }
+    }
+    // 65.18: o jeito direto vale para quem fala com a pessoa, não para subagente.
+    if crate::ajustes::ler_ou_padrao().resposta_direta && pedido.pai.is_none() {
+        sistema.push_str("\n\n## Jeito de responder\n");
+        sistema.push_str(zylos_agente::modo_direto::INSTRUCAO);
     }
     // 63.12: as falhas que este bot já repetiu, com prova, entram como regra.
     let regras_servidas = st
@@ -4082,6 +4091,7 @@ pub async fn restaurar(st: &ExecucoesState) -> usize {
         match montar(
             st,
             &e.tenant.clone(),
+            &e.dono.clone(),
             &e.bot.clone(),
             prof,
             ajustes,
@@ -4550,6 +4560,7 @@ pub(crate) async fn bifurcar_com(
     let m = montar(
         st,
         &base.tenant,
+        &quem.dono,
         &base.bot,
         prof,
         ajustes,
@@ -4744,9 +4755,41 @@ async fn post_executar(
         }
         tracing::warn!(bot = %nome, "{}", d.aviso);
     }
+    // Defeito 178: "não proponha de novo X" guarda a ideia como recusada. Vem antes dos
+    // comandos: a frase não pede nenhum.
+    let nota_veto = match &st.memoria.evolucao {
+        Some(evo) if quem.administra_a_instalacao() && !pedido.texto_pronto => {
+            let (evo, t) = (evo.clone(), tarefa.clone());
+            let autor = format!("{}:{}", quem.tenant, quem.dono);
+            tokio::task::spawn_blocking(move || {
+                crate::evolucao_api::vetar_pela_conversa(&evo, &t, &autor)
+            })
+            .await
+            .ok()
+            .flatten()
+        }
+        _ => None,
+    };
+    let vetou = nota_veto.is_some();
+    let tarefa = match nota_veto {
+        None => tarefa,
+        Some(Ok(assunto)) => format!(
+            "{tarefa}\n\n(Nota do zylos: a ideia \"{assunto}\" foi guardada como recusada e não \
+             será proposta de novo. Diga isso à pessoa em uma frase; ela pode desfazer na tela \
+             Evolução.)"
+        ),
+        Some(Err(e)) => {
+            tracing::warn!(erro = %e, "a ideia recusada não foi guardada");
+            format!(
+                "{tarefa}\n\n(Nota do zylos: não deu para guardar a recusa desta ideia. Diga isso \
+                 à pessoa em uma frase.)"
+            )
+        }
+    };
     // F64.0: pedido sem a barra ("revisa o código do PR 12") ganha o comando que ele pede, e a
     // expansão abaixo roda como se a pessoa tivesse digitado `/revisao ...`.
-    let tarefa = if pedido.texto_pronto
+    let tarefa = if vetou
+        || pedido.texto_pronto
         || tarefa.trim_start().starts_with('/')
         || crate::intencao::desligado()
     {

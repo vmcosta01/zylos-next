@@ -77,6 +77,7 @@ mod sessao;
 mod skills;
 mod spec;
 mod sustenta;
+mod telas;
 mod versao;
 
 use anyhow::{Context, Result};
@@ -377,6 +378,8 @@ enum Commands {
     Processo(processo::ArgsProcesso),
     /// Busca decisões do TJES com o inteiro teor, por palavra, processo ou período
     Jurisprudencia(jurisprudencia::ArgsJurisprudencia),
+    /// Compara uma foto de tela com a referência, zona por zona
+    CompararTelas(telas::ArgsCompararTelas),
     /// Provas de comportamento jurídico (exige/proíbe) sobre respostas de um modelo
     ProvasJuridicas(provas_juridicas::ArgsProvasJuridicas),
     /// Mede respostas de um modelo em processos fictícios com gabarito
@@ -625,6 +628,7 @@ fn precisa_gateway(c: &Commands) -> bool {
  | Commands::Processo(_)
             | Commands::Jurisprudencia(_)
             | Commands::ProvasJuridicas(_)
+            | Commands::CompararTelas(_)
             | Commands::BancaJuridica(_)
             | Commands::Prescricao(_)
             | Commands::Sustenta(_)
@@ -774,6 +778,7 @@ async fn principal() -> Result<()> {
             std::process::exit(sustenta::rodar(a, cli.format == "json").await?)
         }
         Commands::BancaJuridica(a) => banca_juridica::rodar(a)?,
+        Commands::CompararTelas(a) => std::process::exit(telas::rodar(a)?),
         Commands::ProvasJuridicas(a) => {
             std::process::exit(provas_juridicas::rodar(a, cli.format == "json")?)
         }
@@ -1168,6 +1173,9 @@ async fn cmd_descobrir(base: &str, rede: bool, adicionar: bool) -> Result<()> {
         }
     };
     println!("{}", texto_dos_achados(&v));
+    if let Some(maquina) = v["maquina"].as_str().filter(|m| !m.trim().is_empty()) {
+        println!("\n{maquina}");
+    }
     if !adicionar {
         return Ok(());
     }

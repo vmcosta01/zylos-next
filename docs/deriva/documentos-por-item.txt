@@ -1022,7 +1022,7 @@ C13 runbooks/rb-zylos-egress.md
 26.3 pendente # explicado em SECURITY.md e docs/seguranca.md, que ainda não citam o número do item (#548)
 26.4 pendente # explicado em SECURITY.md e docs/seguranca.md, que ainda não citam o número do item (#548)
 26.6 pendente # explicado em SECURITY.md e docs/seguranca.md, que ainda não citam o número do item (#548)
-34.15 pendente # explicado em SECURITY.md e docs/seguranca.md, que ainda não citam o número do item (#548)
+34.15 runbooks/rb-zylos-aprovacao-unica.md
 35.12 pendente # explicado em docs/celular.md, que ainda não cita o número do item (#537)
 F39.35 pendente # explicado em SECURITY.md e docs/seguranca.md, que ainda não citam o número do item (#548)
 F39.55 pendente # explicado em SECURITY.md e docs/seguranca.md, que ainda não citam o número do item (#548)

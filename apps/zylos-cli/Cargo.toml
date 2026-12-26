@@ -51,6 +51,7 @@ zylos-migracoes = { workspace = true }
 zylos-approval = { path = "../../crates/zylos-approval" }
 zylos-acp = { workspace = true }
 zylos-juridico = { workspace = true }
+zylos-visual-qa = { path = "../../crates/zylos-visual-qa" }
 zylos-juridico-ferramentas = { workspace = true }
 async-trait = "0.1"
 tracing = { workspace = true }
