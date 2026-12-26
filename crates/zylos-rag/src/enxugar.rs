@@ -13,6 +13,28 @@ pub enum Juiz<'a> {
     Vetores(&'a dyn Embeddings),
 }
 
+/// Quanto vale cada sinal além da nota do juiz, que vai de 0 a 1. Escolhidos por
+/// `enxugar_contra_o_texto_inteiro` em metade das perguntas e conferidos na outra metade.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Pesos {
+    /// Vir do primeiro trecho achado; o segundo ganha metade, o terceiro um terço.
+    pub trecho: f32,
+    /// Fração da nota que passa para a frase vizinha: a resposta às vezes continua nela.
+    pub vizinha: f32,
+    /// O juiz lê a frase junto com o título dela.
+    pub titulo: bool,
+}
+
+impl Default for Pesos {
+    fn default() -> Self {
+        Self {
+            trecho: 1.0,
+            vizinha: 0.35,
+            titulo: true,
+        }
+    }
+}
+
 /// Os trechos enxugados, na ordem em que vieram.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Enxugado {
@@ -116,13 +138,14 @@ fn dividir<'a>(trecho: usize, texto: &'a str, regras: &Regras, out: &mut Vec<Uni
     }
 }
 
-/// Guarda as frases que mais respondem à consulta, até `fracao` do tamanho total. A melhor
+/// Os `trechos` vêm do mais ao menos relevante. Guarda as frases que mais respondem à consulta, até `fracao` do tamanho total. A melhor
 /// sempre fica, mesmo se sozinha passar disso.
 pub async fn enxugar(
     consulta: &str,
     trechos: &[String],
     fracao: f64,
     juiz: Juiz<'_>,
+    pesos: Pesos,
 ) -> Result<Enxugado, String> {
     let antes: usize = trechos.iter().map(|t| t.chars().count()).sum();
     if fracao >= 1.0 {
@@ -137,7 +160,11 @@ pub async fn enxugar(
     for (i, t) in trechos.iter().enumerate() {
         dividir(i, t, regras, &mut unidades);
     }
-    let notas = com_vizinhas(&unidades, &notas(consulta, &unidades, juiz).await?);
+    let notas = com_vizinhas(
+        &unidades,
+        &notas(consulta, &unidades, juiz, pesos).await?,
+        pesos.vizinha,
+    );
 
     let mut ordem: Vec<usize> = (0..unidades.len()).collect();
     ordem.sort_by(|&a, &b| notas[b].total_cmp(&notas[a]));
@@ -188,13 +215,21 @@ pub async fn enxugar(
 }
 
 /// A nota do juiz, de 0 a 1 entre a pior e a melhor frase, mais até 0,3 pelas palavras da
-/// consulta que aparecem nela (nome próprio e número, que o juiz às vezes não vê).
+/// consulta que aparecem nela (nome próprio e número, que o juiz às vezes não vê), mais o peso
+/// do trecho de onde ela veio.
 async fn notas(
     consulta: &str,
     unidades: &[Unidade<'_>],
     juiz: Juiz<'_>,
+    pesos: Pesos,
 ) -> Result<Vec<f32>, String> {
-    let textos: Vec<String> = unidades.iter().map(|u| u.texto.to_string()).collect();
+    let textos: Vec<String> = unidades
+        .iter()
+        .map(|u| match u.acima.filter(|_| pesos.titulo) {
+            Some(i) => format!("{}{}", unidades[i].texto, u.texto),
+            None => u.texto.to_string(),
+        })
+        .collect();
     let brutas = match juiz {
         Juiz::Reordenador(r) => r.notas(consulta, &textos).await?,
         Juiz::Vetores(e) => {
@@ -217,24 +252,26 @@ async fn notas(
     let pedidas = crate::palavras(consulta);
     Ok(brutas
         .iter()
-        .zip(&textos)
-        .map(|(n, t)| {
-            let tem = crate::palavras(t);
+        .zip(unidades)
+        .map(|(n, u)| {
+            let tem = crate::palavras(u.texto);
             let achadas = pedidas.iter().filter(|p| tem.contains(p)).count();
-            (n - menor) / faixa + 0.3 * achadas as f32 / pedidas.len().max(1) as f32
+            (n - menor) / faixa
+                + 0.3 * achadas as f32 / pedidas.len().max(1) as f32
+                + pesos.trecho / (u.trecho + 1) as f32
         })
         .collect())
 }
 
 /// A vizinha de uma frase muito boa sobe um pouco: a resposta às vezes continua na seguinte.
-fn com_vizinhas(unidades: &[Unidade<'_>], notas: &[f32]) -> Vec<f32> {
+fn com_vizinhas(unidades: &[Unidade<'_>], notas: &[f32], peso: f32) -> Vec<f32> {
     let vizinha = |i: usize, j: Option<usize>| {
         j.filter(|&j| {
             unidades
                 .get(j)
                 .is_some_and(|u| u.trecho == unidades[i].trecho)
         })
-        .map_or(0.0, |j| 0.35 * notas[j])
+        .map_or(0.0, |j| peso * notas[j])
     };
     (0..notas.len())
         .map(|i| {
@@ -287,6 +324,7 @@ mod testes {
             &trechos,
             0.5,
             Juiz::Reordenador(&Falso),
+            Pesos::default(),
         )
         .await;
         let r = r.expect("enxugar");
@@ -302,7 +340,14 @@ mod testes {
             "Primeira frase sobre o tema. Segunda frase sobre o tema. Terceira frase sobre o tema."
                 .to_string(),
         ];
-        let r = enxugar("tema", &trechos, 0.5, Juiz::Reordenador(&Falso)).await;
+        let r = enxugar(
+            "tema",
+            &trechos,
+            0.5,
+            Juiz::Reordenador(&Falso),
+            Pesos::default(),
+        )
+        .await;
         let r = r.expect("enxugar");
         for pedaco in r.textos[0].split(" […] ") {
             assert!(
@@ -320,7 +365,14 @@ mod testes {
     #[tokio::test]
     async fn fracao_um_devolve_igual_sem_chamar_o_juiz() {
         let trechos = vec!["Texto qualquer.".to_string()];
-        let r = enxugar("consulta", &trechos, 1.0, Juiz::Reordenador(&Falha)).await;
+        let r = enxugar(
+            "consulta",
+            &trechos,
+            1.0,
+            Juiz::Reordenador(&Falha),
+            Pesos::default(),
+        )
+        .await;
         let r = r.expect("enxugar");
         assert_eq!(r.textos, trechos);
         assert_eq!(r.fator(), 1.0);
@@ -333,9 +385,15 @@ mod testes {
             "# Prazos\n\n| ato | dias |\n|---|---|\n| recurso | 15 |\n| resposta | 10 |\n\nUma frase longa\nque segue na outra linha.\n".to_string(),
             "A resposta vem\nem duas linhas. O resto não importa aqui, é só para encher o trecho.\n".to_string(),
         ];
-        let r = enxugar("resposta", &trechos, 0.45, Juiz::Reordenador(&Falso))
-            .await
-            .unwrap();
+        let r = enxugar(
+            "resposta",
+            &trechos,
+            0.45,
+            Juiz::Reordenador(&Falso),
+            Pesos::default(),
+        )
+        .await
+        .unwrap();
         assert_eq!(
             r.textos,
             [

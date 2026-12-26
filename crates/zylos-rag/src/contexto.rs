@@ -1,7 +1,7 @@
 //! O texto que o modelo recebe de uma busca nos documentos. Fica aqui, e não na ferramenta,
 //! para a avaliação medir exatamente o que é enviado (F39.26).
 
-use crate::enxugar::{enxugar, Juiz};
+use crate::enxugar::{enxugar, Juiz, Pesos};
 use crate::Achado;
 
 /// Tamanho máximo do texto enviado, em bytes.
@@ -74,7 +74,7 @@ pub async fn para_o_modelo(
 ) -> Enviado {
     let textos: Vec<String> = achados.iter().map(|x| x.texto.clone()).collect();
     if let Some(f) = fracao {
-        match enxugar(consulta, &textos, f, juiz).await {
+        match enxugar(consulta, &textos, f, juiz, Pesos::default()).await {
             Ok(e) => {
                 return Enviado {
                     fator: Some(e.fator()),

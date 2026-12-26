@@ -27,6 +27,7 @@ use std::time::Instant;
 use serde_json::{json, Value};
 use zylos_rag::contexto;
 use zylos_rag::corte::{Corte, Receita};
+use zylos_rag::enxugar::{enxugar, Pesos};
 use zylos_rag::{Achado, Embeddings, Hash, Indice, OpcoesBusca, Reordenar, Variante};
 use zylos_tokens::fidelidade::palavras;
 
@@ -502,16 +503,17 @@ async fn variantes_contra_a_busca_simples() {
     }
 }
 
-/// F39.27: quanto da resposta sobrevive quando o contexto é enxugado, para cada fração de
-/// `ZYLOS_ENXUGAR`. É medição, não portão: roda à mão (`-- --ignored`) e grava
-/// `target/avaliacao-enxugar.md`.
+/// F39.27: quanto da resposta sobrevive quando o contexto é enxugado, com 5 e com 10 trechos.
+/// Os pesos saem das perguntas pares e a tabela, das ímpares. É medição, não portão: roda à mão
+/// (`-- --ignored`) e grava `target/avaliacao-enxugar.md`.
 #[tokio::test]
 #[ignore = "medição à mão: precisa do modelo local"]
 async fn enxugar_contra_o_texto_inteiro() {
-    /// Somas de um modo: evidência inteira, 90% dela e tokens enviados.
-    #[derive(Default, Clone)]
-    struct Soma(usize, usize, usize);
+    const LIMITES: [usize; 2] = [5, 10];
+    const FRACOES: [f64; 5] = [1.0, 0.6, 0.5, 0.45, 0.35];
 
+    /// Evidências inteiras e tokens enviados, para cada limite e fração.
+    type Somas = [[(usize, usize); FRACOES.len()]; LIMITES.len()];
     let amb = |k: &str| std::env::var(k).ok();
     let mut ind = Indice::em_memoria(zylos_rag::do_ambiente(&amb)).unwrap();
     if let Some(r) = zylos_rag::reordenador_do_ambiente(&amb) {
@@ -525,45 +527,68 @@ async fn enxugar_contra_o_texto_inteiro() {
             .await
             .unwrap();
     }
-    let pedidas = amb("ZYLOS_ENXUGAR").unwrap_or_else(|| "0.6,0.5,0.45,0.35".into());
-    let modos: Vec<Option<f64>> = std::iter::once(None)
-        .chain(pedidas.split(',').map(|f| Some(f.parse().unwrap())))
-        .collect();
-    let mut somas = vec![Soma::default(); modos.len()];
-    // Só a primeira fração paga as notas das frases; as outras usam as guardadas.
-    let mut ms = 0f64;
-    for (n, q) in perguntas().iter().enumerate() {
-        let r = ind.buscar("eval", &q.pergunta, 5).await.unwrap();
-        for (fracao, soma) in modos.iter().zip(&mut somas) {
-            let t = Instant::now();
-            let max = contexto::MAX_ENVIADO;
-            let e = contexto::para_o_modelo(&q.pergunta, &r, max, *fracao, ind.juiz()).await;
-            ms += t.elapsed().as_secs_f64() * 1000.0;
-            assert_eq!(e.fator.is_some(), fracao.is_some(), "enxugar falhou");
-            let (inteira, parte) = chegou(&q.trecho, &e.texto);
-            soma.0 += usize::from(inteira);
-            soma.1 += usize::from(parte >= 0.9);
-            soma.2 += zylos_tokens::estimar(&e.texto);
+    let mut pesos = Vec::new();
+    for titulo in [false, true] {
+        for trecho in [0.0, 0.3, 0.6, 1.0] {
+            for vizinha in [0.35, 0.6] {
+                pesos.push(Pesos {
+                    trecho,
+                    vizinha,
+                    titulo,
+                });
+            }
         }
-        if (n + 1) % 50 != 0 {
-            continue;
+    }
+    // [perguntas pares, ímpares], por peso.
+    let mut somas = [
+        vec![Somas::default(); pesos.len()],
+        vec![Somas::default(); pesos.len()],
+    ];
+    let perguntas = perguntas();
+    for (n, q) in perguntas.iter().enumerate() {
+        for (l, limite) in LIMITES.iter().enumerate() {
+            let r = ind.buscar("eval", &q.pergunta, *limite).await.unwrap();
+            let textos: Vec<String> = r.iter().map(|a| a.texto.clone()).collect();
+            for (p, soma) in pesos.iter().zip(&mut somas[n % 2]) {
+                for (fracao, (inteiras, tokens)) in FRACOES.iter().zip(&mut soma[l]) {
+                    let e = enxugar(&q.pergunta, &textos, *fracao, ind.juiz(), *p)
+                        .await
+                        .unwrap();
+                    let t = contexto::montar(&r, &e.textos, contexto::MAX_ENVIADO).texto;
+                    *inteiras += usize::from(chegou(&q.trecho, &t).0);
+                    *tokens += zylos_tokens::estimar(&t);
+                }
+            }
         }
-        // Regrava a cada 50: o processo pode ser cortado no meio.
-        let feitas = (n + 1) as f64;
-        let mut md = format!("{feitas} perguntas; enxugar em todas as frações custou {:.0} ms por pergunta.\n\n| Texto enviado | evidência inteira | 90% dela | tokens (média) | quantas vezes menor |\n|---|---|---|---|---|\n", ms / feitas);
-        for (fracao, s) in modos.iter().zip(&somas) {
+    }
+    // Ganha o peso que mais guarda a evidência nas perguntas pares, somando os casos enxugados.
+    let acertos = |s: &Somas| s.iter().flatten().map(|(i, _)| i).sum::<usize>();
+    let melhor = (0..pesos.len())
+        .rev()
+        .max_by_key(|&p| acertos(&somas[0][p]))
+        .unwrap();
+    let mut md = String::new();
+    for (p, peso) in pesos.iter().enumerate() {
+        let (a, b) = (acertos(&somas[0][p]), acertos(&somas[1][p]));
+        md.push_str(&format!("{peso:?}: {a} nas pares, {b} nas ímpares\n"));
+    }
+    md.push_str(&format!(
+        "\nPesos: {:?}\n\n| Trechos | Tamanho pedido | evidência inteira | tokens (média) | quantas vezes menor |\n|---|---|---|---|---|\n",
+        pesos[melhor]
+    ));
+    let metade = (perguntas.len() / 2) as f64;
+    for (limite, linha) in LIMITES.iter().zip(&somas[1][melhor]) {
+        for (fracao, (inteiras, tokens)) in FRACOES.iter().zip(linha) {
             md.push_str(&format!(
-                "| {} | {:.1}% | {:.1}% | {:.0} | {:.2} |\n",
-                fracao.map_or("inteiro".into(), |f| format!("enxugado a {f}")),
-                s.0 as f64 * 100.0 / feitas,
-                s.1 as f64 * 100.0 / feitas,
-                s.2 as f64 / feitas,
-                somas[0].2 as f64 / s.2 as f64,
+                "| {limite} | {fracao} | {:.1}% | {:.0} | {:.2} |\n",
+                *inteiras as f64 * 100.0 / metade,
+                *tokens as f64 / metade,
+                linha[0].1 as f64 / (*tokens).max(1) as f64,
             ));
         }
-        eprintln!("{md}");
-        std::fs::write(raiz().join("target/avaliacao-enxugar.md"), md).unwrap();
     }
+    eprintln!("{md}");
+    std::fs::write(raiz().join("target/avaliacao-enxugar.md"), md).unwrap();
 }
 
 #[cfg(feature = "local")]
