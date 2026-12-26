@@ -1119,10 +1119,6 @@ async fn rodar_dentro(
                 continue;
             }
         }
-        if let Some(motivo) = falta_a_prova_do_teste(forja, &*repo, estado, cfg, pr, agora).await {
-            r.ci_vermelho.push((pr.numero, motivo));
-            continue;
-        }
         // Sem saber quem escreveu ou que regras valem, o PR espera a próxima rodada.
         let lido = repo
             .mensagens(pr)
@@ -1159,6 +1155,12 @@ async fn rodar_dentro(
                 r.fora_da_fila.push((pr.numero, falta));
                 continue;
             }
+        }
+        // As regras dos bots vêm antes da prova do teste: são baratas e barram segredo e falta de
+        // registro sem compilar nada; a prova compila o projeto duas vezes.
+        if let Some(motivo) = falta_a_prova_do_teste(forja, &*repo, estado, cfg, pr, agora).await {
+            r.ci_vermelho.push((pr.numero, motivo));
+            continue;
         }
         // CI verde (ou herdado pela regra da árvore).
         estado.verdes.insert(pr.numero, pr.sha.clone());
