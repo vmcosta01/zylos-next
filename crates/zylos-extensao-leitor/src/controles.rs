@@ -254,6 +254,8 @@ fn opcoes_de(lista: &HtmlSelectElement) -> Vec<String> {
     let opcoes = lista.options();
     (0..opcoes.length())
         .filter_map(|i| opcoes.item(i)?.dyn_into::<HtmlOptionElement>().ok())
+        // Opção apagada a pessoa também não consegue escolher.
+        .filter(|o| !o.matches(":disabled").unwrap_or(true))
         .map(|o| o.text())
         .collect()
 }

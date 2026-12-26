@@ -465,6 +465,7 @@ impl Tela {
         self.anexos.set(Vec::new());
         self.abas.set(Vec::new());
         self.sites.set(Vec::new());
+        self.peticoes.set(Vec::new());
         spawn_local(async move {
             if let Err(erro) = largar_permissoes().await {
                 self.avisar(erro);

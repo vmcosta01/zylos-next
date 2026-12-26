@@ -114,6 +114,10 @@ pub(crate) fn conferir_texto(elemento: &Element, valor: &str) -> Result<String, 
 
 pub(crate) fn escolher(elemento: &Element, pedido: &str) -> Result<(), String> {
     let lista = elemento.dyn_ref::<HtmlSelectElement>().ok_or(OUTRO_TIPO)?;
+    if lista.multiple() {
+        // Pôr uma opção tiraria as outras que a pessoa já marcou.
+        return Err("esta lista aceita várias opções; escolha você".to_string());
+    }
     let mut iguais =
         (0..lista.length()).filter(|i| opcao(lista, *i).as_deref() == Some(pedido.trim()));
     let indice = iguais.next().ok_or("a opção não existe mais")? as i32;
@@ -138,7 +142,8 @@ pub(crate) fn conferir_escolha(elemento: &Element, pedido: &str) -> Result<Strin
 
 fn opcao(lista: &HtmlSelectElement, indice: u32) -> Option<String> {
     let opcao = lista.item(indice)?.dyn_into::<HtmlOptionElement>().ok()?;
-    Some(opcao.text().trim().to_string())
+    let apagada = opcao.matches(":disabled").unwrap_or(true);
+    (!apagada).then(|| opcao.text().trim().to_string())
 }
 
 pub(crate) fn marcar(elemento: &Element, marcado: bool) -> Result<(), String> {
