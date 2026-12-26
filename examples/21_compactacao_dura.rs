@@ -31,7 +31,7 @@ use zylos_avaliacao::compactacao_dura::{
 };
 use zylos_avaliacao::compactacao_fatos::{corrigir, relato, Nota, Pergunta, Tipo};
 use zylos_avaliacao::compactacao_mudanca::{self as mudanca, Medida, Resultado};
-use zylos_avaliacao::receita_ab::{ordem, RegistroInicio};
+use zylos_avaliacao::receita_ab::{hash_programa, ordem, RegistroInicio};
 use zylos_exemplos::{agente, cerebro, modelo_real, CerebroRoteiro, Volta};
 use zylos_ferramentas::{
     Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Registro as Reg, Saida,
@@ -368,14 +368,14 @@ async fn esperar_provedor(tentativa: usize) {
 }
 
 /// As medidas já gravadas na saída. Linha partida por uma queda é ignorada (a execução se
-/// repete); linha de outro plano, de outras chaves ou de outro modelo é erro.
+/// repete); linha de outro plano, de outras chaves, de outro modelo ou de outro programa é erro.
 fn retomar(texto: &str, cabecalho: &Value) -> Result<Vec<Medida>, String> {
     let mut medidas = Vec::new();
     for (n, linha) in texto.lines().enumerate() {
         let Ok(v) = serde_json::from_str::<Value>(linha) else {
             continue;
         };
-        for campo in ["plano", "chaves", "modelo"] {
+        for campo in ["plano", "chaves", "modelo", "programa"] {
             if v[campo] != cabecalho[campo] {
                 return Err(format!(
                     "linha {}: {campo} é {}, e esta medição usa {}",
@@ -398,6 +398,7 @@ async fn medir_mudanca(saida: &str) {
         "plano": hash_plano(PLANO_MUDANCA),
         "chaves": chaves(),
         "modelo": cerebro(CerebroRoteiro::novo(roteiro)).modelo(),
+        "programa": hash_programa().expect("ler o executável"),
     });
     println!("plano {}", hash_plano(PLANO_MUDANCA));
     let texto = match std::fs::read_to_string(saida) {

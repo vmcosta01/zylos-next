@@ -22,12 +22,14 @@ errar mais fatos que mudaram? Cada mudança é uma medição própria, com arqui
 - 80 tarefas novas, sementes 101 a 180 (as sementes 1 a 12 já foram usadas na régua geral).
 - Cada tarefa tem 12 encontros: 8 mudam de cidade na parte 2 e 4 não mudam. Todos são
   perguntados, em 2 grupos de 6 (4 que mudaram e 2 que não), cada grupo numa execução própria,
-  com compactação própria. A ordem das perguntas gira com a tarefa e o grupo.
+  com compactação própria; os 2 grupos de uma ponta partem da mesma leitura. A ordem das
+  perguntas gira com a tarefa e o grupo.
 - São 960 perguntas por ponta em cada mudança: 160 leituras e 320 execuções de pergunta.
 - Com 4,5% de erro nas duas pontas (perto do que se viu em 26/12) e 0,1 de correlação entre as
   respostas da mesma execução, uma simulação deu: mudança igual sai "não piora" em 82% das
   vezes e "piora" em 5%; mudança que erra 3 pontos a mais sai "piora" em 73% e "não piora" em
-  5%; 5 pontos a mais, "piora" em 97%.
+  5%; 5 pontos a mais, "piora" em 97%. Se as respostas forem mais parecidas entre si, sai mais
+  "inconclusivo"; a decisão continua certa, porque a conta é por tarefa.
 
 ## Como roda
 
@@ -38,8 +40,8 @@ errar mais fatos que mudaram? Cada mudança é uma medição própria, com arqui
    semente 57, com o registro de início conferido antes de cada uma. As chaves são do processo:
    uma medição por processo; as três podem rodar ao mesmo tempo.
 3. Cada execução vai para o disco na hora. Rodar de novo com a mesma saída continua de onde
-   parou e só faz o que falta. A saída com outro plano, outras chaves ou outro modelo é recusada.
-   A versão do programa é a mesma do começo ao fim.
+   parou e só faz o que falta. A saída com outro plano, outras chaves, outro modelo ou outro
+   programa (sha256 do executável) é recusada: guarda-se uma cópia do executável até o fim.
 4. O placar só aparece quando as duas pontas têm as 80 tarefas completas. Ninguém olha antes.
 
 ## O que não vale como medida
