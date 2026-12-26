@@ -1018,6 +1018,12 @@ C13 runbooks/rb-zylos-egress.md
 85.2 runbooks/rb-zylos-pje.md
 85.3 runbooks/rb-zylos-juridico.md
 85.7 runbooks/rb-zylos-prs.md
+86.1 runbooks/rb-zylos-juridico.md
+86.2 runbooks/rb-zylos-juridico.md
+86.3 runbooks/rb-zylos-juridico.md
+86.4 runbooks/rb-zylos-juridico.md
+86.5 runbooks/rb-zylos-juridico.md
+86.7 runbooks/rb-zylos-juridico.md
 26.1 pendente # explicado em SECURITY.md e docs/seguranca.md, que ainda não citam o número do item (#548)
 26.2 pendente # explicado em SECURITY.md e docs/seguranca.md, que ainda não citam o número do item (#548)
 26.3 pendente # explicado em SECURITY.md e docs/seguranca.md, que ainda não citam o número do item (#548)

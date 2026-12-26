@@ -249,6 +249,17 @@ Quando algo parece errado:
    "Protocolar de novo". Nunca reenvie sem olhar, para não protocolar duas vezes.
    Até você escolher, um aviso com o processo e o prazo fica no alto de todas as abas.
 
+### Itens da F86 cobertos aqui
+
+| Item | O que é | Onde |
+|---|---|---|
+| 86.1 | Pasta do protocolo: mudar ou apagar um arquivo pronto derruba o "conferido" | aba Protocolos, `protocolo/guarda.rs` |
+| 86.2 | Arquivos no formato do tribunal, divididos e comparados página a página | `protocolo/pdf_tribunal.rs`, `protocolo/word.rs` |
+| 86.3 | Conferência final (outro cliente, procuração, guia, anexo que falta) | `conferencia_pje.rs` |
+| 86.4 | Roteiro do protocolo, com botão de copiar por campo | `roteiro_pje.rs` |
+| 86.5 | Recibo e prova: sem recibo legível, fica "Não confirmado" | `recibo_pje.rs`, aviso no alto das abas |
+| 86.7 | PJe simulado, abaixo | `crates/zylos-pje-simulado` |
+
 ### PJe simulado (86.7)
 
 É um PJe de mentira, só no próprio computador, para provar o preenchimento, a assinatura e o envio
