@@ -1737,7 +1737,7 @@ Pares que fazem a mesma entrega aparecem numa linha só, com os dois números. "
 
 **Ordem.** 48.1 → 48.3 → 48.2; 48.4 e 48.5 quando couber; 48.6 depois de F19/F23 e 32.5 estáveis.
 
-## F49. Sala de reunião própria do zylos, no lugar do Google Meet (aprovada pelo Victor em 2026-12-10, 18 itens)
+## F49. Sala de reunião própria do zylos, no lugar do Google Meet (aprovada pelo Victor em 2026-12-10, 19 itens com o 49.19)
 
 **Objetivo.** Reuniões dentro do zylos com pessoas, clientes (pelo navegador, sem instalar nada) e os agentes do dono como participantes que ouvem, transcrevem, fazem ata e tarefas, e operam a tela só com permissão. Tudo em Rust: SFU com `str0m` no gateway, TURN em Rust, agenda com fuso. Ideias tiradas do CrossDesk (GPL-3.0), minirtc e crossdesk-server (LGPL-3.0): só ideias, sala limpa, nenhum código copiado. Análise em `docs/reverse-engineering/crossdesk-sala-reuniao-2026-12-10.md`.
 
@@ -1761,6 +1761,7 @@ Pares que fazem a mesma entrega aparecem numa linha só, com os dois números. "
 | 49.16 | Celular: app Android (F29) entra nas salas; iPhone pelo navegador | P2 | 20 | Android com áudio em segundo plano; iPhone participa pelo navegador |
 | 49.17 | App próprio para iPhone com áudio em segundo plano | P2 | 120 | Minimizar no iPhone não corta o áudio |
 | 49.18 | Criptografia ponta a ponta em grupo (MLS) | P2 | 240 | Revisão criptográfica independente confirma que o servidor não obtém as chaves |
+| 49.19 | Rosto 2D do agente na sala: a boca segue o volume da voz (pedido pelo Victor em 2026-12-26) | P2 | 3 | Com a voz real, o rosto aparece ao ligar o agente, a boca acompanha a fala e fecha no silêncio |
 
 **Ordem.** 49.1 → 49.2 → 49.3 → 49.4 → 49.5 → 49.6 → 49.7 → 49.8 (Fase 1, ~90 dias); depois 49.9 a 49.16; 49.17 e 49.18 por último.
 

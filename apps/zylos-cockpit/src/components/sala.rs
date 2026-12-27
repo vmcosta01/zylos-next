@@ -504,6 +504,7 @@ mod navegador {
     };
 
     use super::{AtaDaReuniao, Aviso, Fase, Gravacao};
+    use crate::components::sala_rosto::{acompanhar, RostoDoAgente};
 
     thread_local! {
         /// F49.15: estou com o controle da tela do dono (o teclado vai para lá).
@@ -840,6 +841,9 @@ mod navegador {
         ata: RwSignal<Option<AtaDaReuniao>>,
         /// O agente do dono está ouvindo.
         escuta: RwSignal<bool>,
+        /// F49.19: nome do agente (vazio até ele falar) e quanto a boca dele está aberta.
+        agente: RwSignal<String>,
+        boca: RwSignal<f32>,
         /// Últimas falas transcritas: (quem, texto).
         falas: RwSignal<Vec<(String, String)>>,
         /// F49.12: preços do gateway (só o dono recebe).
@@ -940,8 +944,8 @@ mod navegador {
         });
     }
 
-    /// Toca a voz do agente (mp3 em base64) sem pôr nada na página.
-    fn tocar_mp3(base64: &str) {
+    /// Toca a voz do agente (mp3 em base64) e mexe a boca do rosto junto.
+    fn tocar_mp3(base64: String, boca: RwSignal<f32>) {
         // Só letras de base64: nada de fechar o `data:` e mudar o tipo.
         if !base64
             .bytes()
@@ -962,10 +966,11 @@ mod navegador {
         el.set_src(&format!("data:audio/mpeg;base64,{base64}"));
         let _ = el.play();
         VOZ.with(|v| {
-            if let Some(antes) = v.borrow_mut().replace(el) {
+            if let Some(antes) = v.borrow_mut().replace(el.clone()) {
                 let _ = antes.pause();
             }
         });
+        acompanhar(el, base64, boca);
     }
 
     fn video(id: &str) -> Option<HtmlMediaElement> {
@@ -1226,8 +1231,9 @@ mod navegador {
             }
             Aviso::AgenteFala { nome, texto, audio } => {
                 if let Some(a) = audio {
-                    tocar_mp3(&a);
+                    tocar_mp3(a, tela.boca);
                 }
+                tela.agente.set(nome.clone());
                 tela.falas.update(|f| {
                     f.push((nome, texto));
                     let excesso = f.len().saturating_sub(MAX_FALAS);
@@ -1439,6 +1445,8 @@ mod navegador {
             pedido_gravacao: RwSignal::new(None),
             alerta: RwSignal::new(None),
             escuta: RwSignal::new(false),
+            agente: RwSignal::new(String::new()),
+            boca: RwSignal::new(0.0),
             gerando_ata: RwSignal::new(false),
             ata: RwSignal::new(None),
             falas: RwSignal::new(Vec::new()),
@@ -1669,6 +1677,9 @@ mod navegador {
                             <figcaption>{pessoa.1.clone()}</figcaption>
                         </figure>
                     </For>
+                    <Show when=move || tela.escuta.get()>
+                        <RostoDoAgente nome=tela.agente abertura=tela.boca largura=LARGURA_VIDEO/>
+                    </Show>
                 </div>
             </div>
         }
