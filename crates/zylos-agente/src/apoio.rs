@@ -36,11 +36,9 @@ impl ModeloDeApoio for Apoio {
             Ok(r) => {
                 let uso = r.uso.unwrap_or_default();
                 let preco = self.precificador.as_ref();
-                gasto.somar(Gasto {
-                    uso,
-                    custo_usd: preco
-                        .and_then(|p| p.custo_usd(cerebro.provedor(), cerebro.modelo(), &uso)),
-                });
+                let custo_usd =
+                    preco.and_then(|p| p.custo_usd(cerebro.provedor(), cerebro.modelo(), &uso));
+                gasto.somar(Gasto { uso, custo_usd });
                 Some(r.texto)
             }
             Err(e) => {
