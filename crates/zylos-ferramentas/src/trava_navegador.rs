@@ -395,6 +395,7 @@ mod testes {
                 .args(["--headless=new", "--no-sandbox", "--disable-gpu"])
                 .args(["--virtual-time-budget=3000", "--dump-dom"])
                 .arg(format!("--user-data-dir={}", perfil.path().display()))
+                .env("TMPDIR", perfil.path())
                 .args(t.argumentos())
                 .arg(pagina)
                 .kill_on_drop(true)
