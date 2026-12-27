@@ -7,8 +7,8 @@
 //! - `GET    /files/content?folder=F&name=N`  baixa (sempre como anexo, nunca renderizado)
 //! - `DELETE /files?folder=F&name=N`      apaga
 //!
-//! Segurança: nomes de pasta/arquivo só aceitam letras, dígitos, `.`, `_`, `-` e espaço, sem
-//! começar por ponto (nada de `..`, barras ou caminho); links simbólicos não são listados nem
+//! Segurança: nomes de pasta/arquivo aceitam espaço e acento, mas não começam por ponto nem têm
+//! barra (nada de `..` ou caminho), caractere que o Windows não grava ou que não se vê; links simbólicos não são listados nem
 //! lidos; a criação é atômica (`create_new`), então nunca sobrescreve; o download vai com
 //! `Content-Disposition: attachment`, `nosniff` e tipo de conteúdo de uma lista curta (HTML e
 //! desconhecidos viram `application/octet-stream`).
@@ -79,14 +79,12 @@ pub struct FileInfo {
     pub bot_id: Option<String>,
 }
 
-/// Nome seguro de pasta ou arquivo (ver doc do módulo).
+/// Nome seguro de pasta ou arquivo (ver doc do módulo): a regra da biblioteca dos projetos,
+/// sem barra.
 pub fn nome_valido(n: &str) -> bool {
-    !n.is_empty()
-        && n.chars().count() <= MAX_NAME
-        && !n.starts_with('.')
-        && !n.ends_with(' ')
-        && n.chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | ' '))
+    n.chars().count() <= MAX_NAME
+        && !n.contains('/')
+        && zylos_empresa::projeto::caminho_de_anexo_valido(n)
 }
 
 /// Tipo de conteúdo a partir da extensão. Só tipos que o navegador mostra sem executar nada;
@@ -373,7 +371,7 @@ async fn get_content(
                 ),
                 (
                     header::CONTENT_DISPOSITION,
-                    format!("attachment; filename=\"{}\"", alvo.name),
+                    crate::projetos_api::disposicao("attachment", &alvo.name),
                 ),
                 (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
             ],
@@ -442,11 +440,20 @@ mod tests {
 
     #[test]
     fn nomes_validos_e_invalidos() {
-        for ok in ["a.txt", "relatorio final.pdf", "x_1-2", "docs"] {
+        for ok in ["a.txt", "relatorio final.pdf", "x_1-2", "docs", "ação.bin"] {
             assert!(nome_valido(ok), "{ok}");
         }
         for ruim in [
-            "", ".env", "..", "a/b", "a\\b", "C:", "a\u{0}b", "fim ", "é.txt",
+            "",
+            ".env",
+            "..",
+            "a/b",
+            "a\\b",
+            "C:",
+            "a\u{0}b",
+            "fim ",
+            "a\u{202e}fdp.exe",
+            "nul.txt",
         ] {
             assert!(!nome_valido(ruim), "{ruim:?}");
         }

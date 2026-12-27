@@ -337,4 +337,14 @@ mod testes {
         assert_eq!(titulo("```\n# não\n```\n# Sim\n", "a.md"), "Sim");
         assert_eq!(secao("runbooks/pot-x.md"), 9);
     }
+
+    #[test]
+    fn dados_locais_ficam_fora_do_catalogo() {
+        let raiz = tempfile::tempdir().unwrap();
+        let local = raiz.path().join(".dados-dev/conhecimento");
+        std::fs::create_dir_all(&local).unwrap();
+        std::fs::write(local.join("LEIA-ME.md"), "# Local\n").unwrap();
+        std::fs::write(raiz.path().join("README.md"), "# Raiz\n").unwrap();
+        assert_eq!(arquivos_md(raiz.path()), ["README.md"]);
+    }
 }

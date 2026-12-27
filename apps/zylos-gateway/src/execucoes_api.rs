@@ -4143,6 +4143,8 @@ pub async fn restaurar(st: &ExecucoesState) -> usize {
                     continue;
                 }
                 m.agente.refazer_previas(&mut e);
+                let mut eventos = g.eventos;
+                devolver_previas(&mut eventos, &e, &m.segredos);
                 if let (Some(p), EstadoExecucao::AguardandoAprovacao | EstadoExecucao::Travada) =
                     (st.seguranca.caixa.clone(), e.estado)
                 {
@@ -4156,7 +4158,7 @@ pub async fn restaurar(st: &ExecucoesState) -> usize {
                     }
                 }
                 let entrada = Arc::new(
-                    Entrada::nova(e, Some(m.agente.clone()), st.banco.clone(), g.eventos)
+                    Entrada::nova(e, Some(m.agente.clone()), st.banco.clone(), eventos)
                         .com_segredos(m.segredos.clone()),
                 );
                 if let Ok(mut v) = m.vaga.lock() {
@@ -4965,6 +4967,27 @@ pub(crate) async fn post_executar(
             (StatusCode::ACCEPTED, Json(corpo)).into_response()
         }
         Err(r) => *r,
+    }
+}
+
+/// Depois de um reinício: põe as prévias refeitas no último pedido de aprovação, porque o banco
+/// não as guarda e a tela lê o diff do evento.
+fn devolver_previas(
+    eventos: &mut [Value],
+    e: &Execucao,
+    segredos: &zylos_egress::varredura::Segredos,
+) {
+    if e.previas.is_empty() {
+        return;
+    }
+    let pedido = eventos
+        .iter_mut()
+        .rev()
+        .find(|ev| ev["name"] == zylos_agente::agui::APROVACAO_PENDENTE);
+    if let Some(valor) = pedido.and_then(|ev| ev.get_mut("value")?.as_object_mut()) {
+        let mut previas = json!(*e.previas);
+        zylos_egress::redator_fluxo::esconder_json(&mut previas, segredos);
+        valor.insert("previas".into(), previas);
     }
 }
 

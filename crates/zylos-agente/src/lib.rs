@@ -5504,6 +5504,9 @@ impl Agente {
                         while let Ok(texto) = rx.try_recv() {
                             self.avisar(&progresso(texto), foto_ref).await;
                         }
+                        if c.nome == barreira_memoria::LEMBRAR {
+                            degradacao::gravou_na_memoria(&r);
+                        }
                         barreira_memoria::depois(&c.nome, r, escopo)
                     }
                 };
@@ -6958,6 +6961,20 @@ impl Agente {
         e.fechar_passo(i);
     }
 
+    /// Uma gravação na memória, com o resultado anotado para o doutor.
+    async fn lembrar(
+        &self,
+        args: Value,
+        ctx: &Contexto,
+    ) -> Result<zylos_ferramentas::Saida, ErroFerramenta> {
+        let r = self
+            .ferramentas
+            .chamar(barreira_memoria::LEMBRAR, args, ctx)
+            .await;
+        degradacao::gravou_na_memoria(&r);
+        r
+    }
+
     /// F57.10: ao terminar, grava na memória o que a pessoa decidiu neste turno.
     async fn guardar_decisoes(&self, e: &Execucao) {
         const LEMBRAR: &str = barreira_memoria::LEMBRAR;
@@ -6980,7 +6997,7 @@ impl Agente {
                 }),
                 e.conversa_id.as_deref(),
             );
-            if let Err(err) = self.ferramentas.chamar(LEMBRAR, args, &ctx).await {
+            if let Err(err) = self.lembrar(args, &ctx).await {
                 tracing::warn!(erro = %err, "não gravou a decisão");
             }
         }
@@ -7001,7 +7018,7 @@ impl Agente {
             e.conversa_id.as_deref(),
         );
         let ctx = Self::contexto_memoria(e);
-        if let Err(err) = self.ferramentas.chamar(LEMBRAR, args, &ctx).await {
+        if let Err(err) = self.lembrar(args, &ctx).await {
             tracing::warn!(erro = %err, "não gravou a nota de experiência");
         }
     }
@@ -7055,7 +7072,7 @@ impl Agente {
                     &json!({ "texto": nota, "etiquetas": ["contexto"], "origem": "fonte" }),
                     e.conversa_id.as_deref(),
                 );
-                if let Err(err) = self.ferramentas.chamar(LEMBRAR, args, &ctx).await {
+                if let Err(err) = self.lembrar(args, &ctx).await {
                     tracing::warn!(erro = %err, "não gravou na memória antes de podar");
                     tudo = false;
                 }
