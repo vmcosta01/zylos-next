@@ -37,8 +37,9 @@ const AGENTES: [&str; 4] = ["zylos", "claude", "oraculo", "vazio"];
 const INSTALAR_CLAUDE: &str = "set -e; command -v curl >/dev/null || \
 { apt-get update && apt-get install -y curl ca-certificates; }; \
 curl -fsSL https://claude.ai/install.sh | bash; ~/.local/bin/claude --version";
-const RODAR_CLAUDE: &str = "~/.local/bin/claude -p \"$(cat /tarefa/instruction.md)\" \
---dangerously-skip-permissions --output-format json > /saida/claude.json 2> /saida/claude.erro";
+// A tarefa entra pela entrada padrão: como argumento, texto que começa com traço vira opção.
+const RODAR_CLAUDE: &str = "~/.local/bin/claude -p --dangerously-skip-permissions \
+--output-format json < /tarefa/instruction.md > /saida/claude.json 2> /saida/claude.erro";
 
 fn variavel(nome: &str, padrao: &str) -> String {
     std::env::var(nome)
