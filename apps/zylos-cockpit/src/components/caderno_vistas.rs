@@ -187,7 +187,7 @@ pub fn BuscaEmTudo(ed: Editor, cliente: RwSignal<String>) -> impl IntoView {
                         <p class="alert">{crate::tf!("Não deu para procurar em: {}.", "Could not search: {}.", mudos.join(", "))}</p>
                     })}
                     {(!faltam.is_empty() && !lista.is_empty()).then(|| view! {
-                        <p class="muted">{crate::tf!("Nenhum trecho fala de {}.", "No excerpt mentions {}.", faltam.join(", "))}</p>
+                        <p class="muted">{crate::tf!("Nenhum trecho tem as palavras de {}.", "No excerpt has the words of {}.", faltam.join(", "))}</p>
                     })}
                     {lista.into_iter().map(|a| achado(ed, &a)).collect_view()}
                 }

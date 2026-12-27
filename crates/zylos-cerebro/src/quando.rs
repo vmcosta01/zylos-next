@@ -87,14 +87,13 @@ fn palavras(texto: &str) -> Vec<Palavra> {
 }
 
 fn numero(palavra: &str) -> Option<u32> {
-    let por_extenso = match palavra {
-        "uma" => Some(0),
-        "duas" => Some(1),
-        p => NUMEROS.iter().position(|n| *n == p),
-    };
-    match por_extenso {
-        Some(i) => Some(i as u32 + 1),
-        None => palavra.parse().ok().filter(|n| *n <= MAX_QUANTOS),
+    match palavra {
+        "uma" => Some(1),
+        "duas" => Some(2),
+        p => match NUMEROS.iter().position(|n| *n == p) {
+            Some(i) => Some(i as u32 + 1),
+            None => p.parse().ok().filter(|n| *n <= MAX_QUANTOS),
+        },
     }
 }
 
