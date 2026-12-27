@@ -14,7 +14,9 @@ pub mod lote;
 pub mod manual;
 pub mod partes;
 pub mod ranking;
+pub mod relevancia;
 pub mod reversa;
+pub mod simbolo;
 pub use impacto::*;
 
 use serde::Serialize;
@@ -261,12 +263,21 @@ fn mais_interno_entre(simbolos: &[SimboloNodo], ids: &[usize], linha: usize) -> 
 impl GrafoCodigo {
     /// Constrói o grafo andando pelo repositório em `raiz`.
     pub fn construir(raiz: &Path, opcoes: &OpcoesGrafo) -> Result<Self, ErroGrafo> {
+        Self::construir_com_textos(raiz, opcoes).map(|(g, _)| g)
+    }
+
+    /// Como [`Self::construir`], e devolve também o texto de cada arquivo lido, para quem
+    /// busca no texto não ler o disco outra vez.
+    pub fn construir_com_textos(
+        raiz: &Path,
+        opcoes: &OpcoesGrafo,
+    ) -> Result<(Self, Vec<(String, String)>), ErroGrafo> {
         let mut textos: Vec<(String, String)> = Vec::new();
         let mut pulados: Vec<(String, String)> = Vec::new();
         Self::andar(raiz, raiz, opcoes, &mut textos, &mut pulados)?;
         let mut grafo = Self::de_textos(&textos);
         grafo.arquivos_pulados.extend(pulados);
-        Ok(grafo)
+        Ok((grafo, textos))
     }
 
     /// Caminhada recursiva e ordenada, pulando ignoradas e links simbólicos.

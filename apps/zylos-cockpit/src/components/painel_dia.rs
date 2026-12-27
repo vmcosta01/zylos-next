@@ -1,0 +1,864 @@
+//! Painel do dia do advogado (F85.6): prazos conferidos, prazos sugeridos, o que chegou e os
+//! processos parados, na ordem que o gateway manda. Prazo sugerido fica em bloco próprio, com o
+//! selo "sugestão, confira", e só vira conferido quando a pessoa grava a data.
+
+use leptos::prelude::*;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use crate::auth::url_encode;
+use crate::gateway_http::{
+    baixar, get_json_detalhado, post_json_detalhado, put_json_detalhado, texto_do_problema,
+};
+use crate::ui_error::user_message;
+
+const CAMINHO: &str = "/api/v1/painel-dia";
+const ESPERA_ATUALIZACAO: std::time::Duration = std::time::Duration::from_secs(5);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Urgencia {
+    Critica,
+    Alta,
+    Media,
+    Baixa,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+struct Conferido {
+    vencimento: String,
+    por: String,
+    em: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+struct Conta {
+    vencimento: String,
+    como: String,
+    base: String,
+    terceiro: Option<String>,
+    #[serde(default)]
+    frase: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+struct Audiencia {
+    data: String,
+    hora: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+struct Sugestao {
+    contas: Vec<Conta>,
+    audiencias: Vec<Audiencia>,
+    sem_sugestao: Option<String>,
+    calendario: String,
+    sem_prazo: Vec<String>,
+    avisos: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+struct Item {
+    id: String,
+    origem: String,
+    processo: String,
+    tribunal: String,
+    orgao: String,
+    titulo: String,
+    link: Option<String>,
+    data: String,
+    cancelada: bool,
+    sugestao: Sugestao,
+    conferido: Option<Conferido>,
+    tem_certidao: bool,
+    pode_certidao: bool,
+    #[serde(default)]
+    oab: Option<String>,
+    teor: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+struct Linha {
+    urgencia: Urgencia,
+    motivo: String,
+    data: Option<String>,
+    item: Item,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+struct ProcessoVisto {
+    processo: String,
+    tribunal: String,
+    ultima: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+struct Parado {
+    urgencia: Urgencia,
+    motivo: String,
+    processo: ProcessoVisto,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+struct Fonte {
+    nome: String,
+    respondeu: bool,
+    situacao: String,
+    ultima_boa: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+struct Painel {
+    hoje: String,
+    conferidos: Vec<Linha>,
+    sugeridos: Vec<Linha>,
+    #[serde(default)]
+    vencidos: Vec<Linha>,
+    chegou: Vec<Linha>,
+    parados: Vec<Parado>,
+    concluidos: Vec<Linha>,
+    fontes: Vec<Fonte>,
+    nada_a_fazer: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct Config {
+    oab: String,
+    uf: String,
+    sufixos: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+struct Resposta {
+    painel: Painel,
+    atualizando: bool,
+    config: Option<Config>,
+    oab_da_instalacao: bool,
+}
+
+/// Em que bloco da tela o item está: decide os botões e o que aparece da sugestão.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Bloco {
+    Conferido,
+    Sugerido,
+    Chegou,
+    Concluido,
+}
+
+fn texto_urgencia(urgencia: Urgencia) -> &'static str {
+    match urgencia {
+        Urgencia::Critica => crate::t!("Crítica", "Critical"),
+        Urgencia::Alta => crate::t!("Alta", "High"),
+        Urgencia::Media => crate::t!("Média", "Medium"),
+        Urgencia::Baixa => crate::t!("Baixa", "Low"),
+    }
+}
+
+fn classe_urgencia(urgencia: Urgencia) -> &'static str {
+    match urgencia {
+        Urgencia::Critica => "painel-dia__urgencia painel-dia__urgencia--critica",
+        Urgencia::Alta => "painel-dia__urgencia painel-dia__urgencia--alta",
+        Urgencia::Media | Urgencia::Baixa => "painel-dia__urgencia",
+    }
+}
+
+/// `2026-03-10` para `10/03/2026`; o que não é data volta como veio.
+fn dia(data: &str) -> String {
+    match data.split('-').collect::<Vec<_>>()[..] {
+        [a, m, d] if a.len() == 4 && m.len() == 2 && d.len() == 2 => format!("{d}/{m}/{a}"),
+        _ => data.to_string(),
+    }
+}
+
+/// O instante (UTC) no fuso do navegador, com dia e hora; fora do navegador, em UTC.
+fn dia_e_hora(iso: &str) -> String {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let d = js_sys::Date::new(&wasm_bindgen::JsValue::from_str(iso));
+        if !d.get_time().is_nan() {
+            return format!(
+                "{:02}/{:02}/{} {:02}:{:02}",
+                d.get_date(),
+                d.get_month() + 1,
+                d.get_full_year(),
+                d.get_hours(),
+                d.get_minutes()
+            );
+        }
+    }
+    match (iso.get(..10), iso.get(11..16)) {
+        (Some(data), Some(hora)) => format!("{} {hora}", dia(data)),
+        _ => iso.to_string(),
+    }
+}
+
+/// A data que já vem no campo de conferir: a do primeiro prazo sugerido para o advogado.
+fn data_sugerida(sugestao: &Sugestao) -> String {
+    sugestao
+        .contas
+        .iter()
+        .find(|c| c.terceiro.is_none())
+        .map(|c| c.vencimento.clone())
+        .unwrap_or_default()
+}
+
+/// O aviso de tela vazia. Só diz "nada a fazer" quando o gateway diz que toda fonte respondeu.
+fn frase_vazio(p: &Painel) -> Option<&'static str> {
+    if p.nada_a_fazer {
+        return Some(crate::t!(
+            "Nada a fazer hoje. Todas as fontes responderam.",
+            "Nothing to do today. All sources responded."
+        ));
+    }
+    let vazio = p.conferidos.is_empty()
+        && p.sugeridos.is_empty()
+        && p.vencidos.is_empty()
+        && p.chegou.is_empty()
+        && p.parados.is_empty();
+    vazio.then_some(crate::t!(
+        "A lista está vazia, mas nem todas as fontes responderam hoje. Não dá para dizer que não há nada a fazer.",
+        "The list is empty, but not all sources responded today. It may be incomplete."
+    ))
+}
+
+fn caminho_item(id: &str) -> String {
+    format!("{CAMINHO}/itens/{}", url_encode(id))
+}
+
+/// O que as linhas usam para mandar uma ação e recarregar a tela.
+#[derive(Clone, Copy)]
+struct Tela {
+    dados: RwSignal<Option<Resposta>>,
+    falha: RwSignal<Option<String>>,
+    ocupado: RwSignal<bool>,
+}
+
+impl Tela {
+    async fn ler(self) {
+        match get_json_detalhado::<Resposta>(CAMINHO).await {
+            // Igual ao que já está: não redesenha, para não apagar uma data sendo digitada.
+            // `None`: a pessoa já saiu da tela.
+            Ok(nova) => {
+                let mudou = |d: &Option<Resposta>| d.as_ref() != Some(&nova);
+                if self.dados.try_with_untracked(mudou) == Some(true) {
+                    self.dados.set(Some(nova));
+                }
+            }
+            Err(e) => self.falha.set(Some(user_message(&e))),
+        }
+    }
+
+    /// Faz `pedido` e relê o painel. Uma ação de cada vez.
+    fn fazer(self, pedido: impl std::future::Future<Output = Result<(), String>> + 'static) {
+        if self.ocupado.get_untracked() {
+            return;
+        }
+        self.ocupado.set(true);
+        self.falha.set(None);
+        wasm_bindgen_futures::spawn_local(async move {
+            match pedido.await {
+                Ok(()) => self.ler().await,
+                Err(e) => self.falha.set(Some(user_message(&e))),
+            }
+            self.ocupado.set(false);
+        });
+    }
+
+    fn mandar(self, caminho: String, corpo: Value) {
+        self.fazer(async move {
+            post_json_detalhado::<_, Value>(&caminho, &corpo)
+                .await
+                .map(|_| ())
+        });
+    }
+}
+
+#[component]
+pub fn PainelDia() -> impl IntoView {
+    let tela = Tela {
+        dados: RwSignal::new(None),
+        falha: RwSignal::new(None),
+        ocupado: RwSignal::new(false),
+    };
+    let atualizando = Memo::new(move |_| {
+        tela.dados
+            .with(|d| d.as_ref().is_some_and(|d| d.atualizando))
+    });
+    wasm_bindgen_futures::spawn_local(tela.ler());
+
+    Effect::new(move |_| {
+        if !atualizando.get() {
+            return;
+        }
+        let reler = move || wasm_bindgen_futures::spawn_local(tela.ler());
+        if let Ok(relogio) = set_interval_with_handle(reler, ESPERA_ATUALIZACAO) {
+            on_cleanup(move || relogio.clear());
+        }
+    });
+
+    view! {
+        <section class="painel-dia">
+            <header class="painel-dia__cabecalho">
+                <div>
+                    <h2>{crate::t!("Painel do dia", "Today's panel")}</h2>
+                    <p class="painel-dia__apoio">
+                        {move || tela.dados.with(|d| d.as_ref().map(|d| dia(&d.painel.hoje)))}
+                    </p>
+                </div>
+                <button
+                    class="btn btn-sm btn-primary"
+                    type="button"
+                    disabled=move || tela.ocupado.get() || atualizando.get()
+                    on:click=move |_| tela.mandar(format!("{CAMINHO}/atualizar"), json!({}))
+                >
+                    {move || {
+                        if atualizando.get() {
+                            crate::t!("Consultando o Diário...", "Checking the Gazette...")
+                        } else {
+                            crate::t!("Atualizar agora", "Update now")
+                        }
+                    }}
+                </button>
+            </header>
+            {move || {
+                tela.falha
+                    .get()
+                    .map(|f| view! { <p class="error-banner" role="alert">{f}</p> })
+            }}
+            {move || tela.dados.get().map(|d| corpo(d, tela))}
+        </section>
+    }
+}
+
+fn corpo(d: Resposta, tela: Tela) -> impl IntoView {
+    let p = d.painel;
+    let vazio = frase_vazio(&p);
+    let sem_oab = d.config.is_none();
+    view! {
+        <section class="painel-dia__secao">
+            <h3>{crate::t!("Fontes consultadas", "Sources checked")}</h3>
+            <ul class="painel-dia__fontes">{p.fontes.into_iter().map(fonte).collect_view()}</ul>
+        </section>
+        {vazio.map(|t| view! { <p class="painel-dia__vazio" role="status">{t}</p> })}
+        {bloco(
+            crate::t!("Prazos conferidos", "Checked deadlines"),
+            p.conferidos,
+            Bloco::Conferido,
+            tela,
+        )}
+        {bloco(
+            crate::t!(
+                "Prazos sugeridos, ainda não conferidos",
+                "Suggested deadlines, not checked yet"
+            ),
+            p.sugeridos,
+            Bloco::Sugerido,
+            tela,
+        )}
+        {bloco(
+            crate::t!(
+                "Já vencidos quando chegaram, para conferir se o ato foi cumprido",
+                "Already past due on arrival: check whether they were handled"
+            ),
+            p.vencidos,
+            Bloco::Sugerido,
+            tela,
+        )}
+        {bloco(crate::t!("Chegou", "Arrived"), p.chegou, Bloco::Chegou, tela)}
+        {(!p.parados.is_empty())
+            .then(|| {
+                view! {
+                    <section class="painel-dia__secao">
+                        <h3>{crate::t!("Processos parados", "Stalled cases")}</h3>
+                        <ul class="painel-dia__lista">
+                            {p.parados.into_iter().map(|x| parado(x, tela)).collect_view()}
+                        </ul>
+                    </section>
+                }
+            })}
+        {(!p.concluidos.is_empty())
+            .then(|| {
+                view! {
+                    <details class="painel-dia__secao">
+                        <summary>{crate::t!("Concluídos", "Completed")}</summary>
+                        {lista(p.concluidos, Bloco::Concluido, tela)}
+                    </details>
+                }
+            })}
+        <details class="painel-dia__secao" open=sem_oab>
+            <summary>{crate::t!("OAB consultada no Diário", "Bar number to search")}</summary>
+            <Configuracao config=d.config da_instalacao=d.oab_da_instalacao tela=tela />
+        </details>
+    }
+}
+
+fn fonte(f: Fonte) -> impl IntoView {
+    let ultima = match &f.ultima_boa {
+        Some(u) => crate::tf!(
+            "última consulta boa: {quando}",
+            "last good check: {quando}",
+            quando = dia_e_hora(u)
+        ),
+        None => crate::t!("nenhuma consulta boa ainda", "no good check yet").to_string(),
+    };
+    view! {
+        <li class="painel-dia__fonte" class:painel-dia__fonte--aviso=!f.respondeu>
+            <strong>{f.nome}</strong>
+            <span>{f.situacao}</span>
+            <span class="painel-dia__apoio">{ultima}</span>
+        </li>
+    }
+}
+
+fn bloco(titulo: &'static str, linhas: Vec<Linha>, bloco: Bloco, tela: Tela) -> impl IntoView {
+    (!linhas.is_empty()).then(|| {
+        let sugerido = bloco == Bloco::Sugerido;
+        view! {
+            <section class="painel-dia__secao" class:painel-dia__secao--sugeridos=sugerido>
+                <h3>{titulo}</h3>
+                {lista(linhas, bloco, tela)}
+            </section>
+        }
+    })
+}
+
+fn lista(linhas: Vec<Linha>, bloco: Bloco, tela: Tela) -> impl IntoView {
+    view! {
+        <ul class="painel-dia__lista">
+            {linhas.into_iter().map(|l| linha(l, bloco, tela)).collect_view()}
+        </ul>
+    }
+}
+
+fn topo(urgencia: Urgencia, motivo: String) -> impl IntoView {
+    view! {
+        <p>
+            <span class=classe_urgencia(urgencia)>{texto_urgencia(urgencia)}</span>
+            " "
+            {motivo}
+        </p>
+    }
+}
+
+/// O gateway grava "origem:nome" ("local:dono"); a pessoa só precisa do nome.
+fn pessoa(por: &str) -> &str {
+    por.rsplit_once(':').map_or(por, |(_, nome)| nome)
+}
+
+fn linha(l: Linha, bloco: Bloco, tela: Tela) -> impl IntoView {
+    let item = l.item;
+    let origem = match item.origem.as_str() {
+        "pje" => "PJe",
+        _ => crate::t!("Diário", "Gazette"),
+    };
+    let lugar = [
+        item.tribunal.clone(),
+        item.orgao.clone(),
+        origem.to_string(),
+        item.oab
+            .as_ref()
+            .map(|o| format!("OAB {o}"))
+            .unwrap_or_default(),
+    ]
+    .into_iter()
+    .filter(|t| !t.is_empty())
+    .collect::<Vec<_>>()
+    .join(" · ");
+    let vencimento = (bloco == Bloco::Conferido).then_some(l.data).flatten();
+    let conferido = item.conferido.as_ref().map(|c| {
+        crate::tf!(
+            "Prazo de {data}, conferido por {por} em {em}",
+            "Deadline {data}, checked by {por} on {em}",
+            data = dia(&c.vencimento),
+            por = pessoa(&c.por),
+            em = dia_e_hora(&c.em)
+        )
+    });
+    let publicada = crate::tf!("de {data}", "from {data}", data = dia(&item.data));
+    let link = item.link.clone().filter(|l| l.starts_with("https://"));
+    let mostra_sugestao = matches!(bloco, Bloco::Sugerido | Bloco::Chegou);
+    view! {
+        <li class="painel-dia__item">
+            {(bloco == Bloco::Sugerido)
+                .then(|| {
+                    view! {
+                        <p class="painel-dia__selo">
+                            {crate::t!("Sugestão, confira", "Suggestion, check it")}
+                        </p>
+                    }
+                })}
+            {vencimento.map(|v| view! { <p class="painel-dia__vencimento">{dia(&v)}</p> })}
+            {topo(l.urgencia, l.motivo)}
+            <p>
+                <strong>{item.titulo.clone()}</strong>
+                " "
+                {publicada}
+            </p>
+            <p>{item.processo.clone()}</p>
+            <p class="painel-dia__apoio">{lugar}</p>
+            {item
+                .cancelada
+                .then(|| {
+                    view! {
+                        <p class="painel-dia__alerta">
+                            {crate::t!("Cancelada pelo tribunal", "Cancelled by the court")}
+                        </p>
+                    }
+                })}
+            {conferido.map(|c| view! { <p>{c}</p> })}
+            {mostra_sugestao.then(|| sugestao(item.sugestao.clone()))}
+            {item
+                .teor
+                .clone()
+                .map(|t| {
+                    view! {
+                        <details>
+                            <summary>{crate::t!("Texto publicado", "Published text")}</summary>
+                            <p class="painel-dia__teor">{t}</p>
+                        </details>
+                    }
+                })}
+            {link
+                .map(|l| {
+                    view! {
+                        <p>
+                            <a href=l target="_blank" rel="noopener noreferrer">
+                                {crate::t!("Abrir no tribunal", "Open at the court")}
+                            </a>
+                        </p>
+                    }
+                })}
+            {botoes(item, bloco, tela)}
+        </li>
+    }
+}
+
+fn sugestao(s: Sugestao) -> impl IntoView {
+    let mostra_calendario = !s.contas.is_empty() && !s.calendario.is_empty();
+    let contas = s
+        .contas
+        .into_iter()
+        .map(|c| {
+            // A conta pelo tipo já traz o artigo no texto.
+            let base = (!c.como.contains(&c.base)).then(|| format!(" ({})", c.base));
+            let de_quem = c.terceiro.map(|t| {
+                crate::tf!(
+                    "prazo de outra pessoa: {t}",
+                    "someone else's deadline: {t}",
+                    t = t
+                )
+            });
+            view! {
+                <li>
+                    <strong>{dia(&c.vencimento)}</strong>
+                    " "
+                    {c.como}
+                    {base}
+                    {de_quem.map(|t| view! { <span class="painel-dia__apoio">" " {t}</span> })}
+                    {c
+                        .frase
+                        .map(|f| {
+                            view! {
+                                <p class="painel-dia__apoio">
+                                    {crate::t!("No texto: ", "In the text: ")} "«" {f} "»"
+                                </p>
+                            }
+                        })}
+                </li>
+            }
+        })
+        .collect_view();
+    let audiencias = s
+        .audiencias
+        .into_iter()
+        .map(|a| {
+            let quando = match a.hora {
+                Some(hora) => format!("{} {hora}", dia(&a.data)),
+                None => dia(&a.data),
+            };
+            view! { <li>{crate::t!("Audiência: ", "Hearing: ")} <strong>{quando}</strong></li> }
+        })
+        .collect_view();
+    let avisos = s
+        .avisos
+        .into_iter()
+        .map(|a| view! { <li>{a}</li> })
+        .collect_view();
+    view! {
+        <ul class="painel-dia__contas">{audiencias} {contas}</ul>
+        {s.sem_sugestao
+            .map(|m| view! { <p>{crate::t!("Sem sugestão: ", "No suggestion: ")} {m}</p> })}
+        <ul class="painel-dia__avisos">{avisos}</ul>
+        {mostra_calendario
+            .then(|| {
+                view! {
+                    <p class="painel-dia__apoio">
+                        {crate::t!("Calendário usado: ", "Calendar used: ")} {s.calendario}
+                    </p>
+                }
+            })}
+        {(!s.sem_prazo.is_empty())
+            .then(|| {
+                let dias = s.sem_prazo.into_iter().map(|d| view! { <li>{d}</li> }).collect_view();
+                view! {
+                    <details>
+                        <summary>
+                            {crate::t!("Dias que não contaram", "Days that did not count")}
+                        </summary>
+                        <ul>{dias}</ul>
+                    </details>
+                }
+            })}
+    }
+}
+
+fn botoes(item: Item, bloco: Bloco, tela: Tela) -> impl IntoView {
+    let caminho = caminho_item(&item.id);
+    let acao = |rotulo: &'static str, nome: &'static str| {
+        let caminho = caminho.clone();
+        view! {
+            <button
+                class="btn btn-sm"
+                type="button"
+                disabled=tela.ocupado
+                on:click=move |_| tela.mandar(caminho.clone(), json!({ "acao": nome }))
+            >
+                {rotulo}
+            </button>
+        }
+        .into_any()
+    };
+    let concluir = || acao(crate::t!("Concluir", "Complete"), "concluir");
+    let da_vez = match bloco {
+        Bloco::Conferido => vec![
+            concluir(),
+            acao(
+                crate::t!("Desfazer a conferência", "Undo the check"),
+                "desfazer",
+            ),
+        ],
+        Bloco::Sugerido => vec![concluir()],
+        Bloco::Chegou => vec![acao(
+            crate::t!("Marcar como vista", "Mark as seen"),
+            "visto",
+        )],
+        Bloco::Concluido => vec![acao(crate::t!("Reabrir", "Reopen"), "reabrir")],
+    };
+    let certidao = item.pode_certidao.then(|| {
+        let caminho = format!("{caminho}/certidao");
+        let guardada = item.tem_certidao;
+        let rotulo = if guardada {
+            crate::t!("Baixar a certidão", "Download the certificate")
+        } else {
+            crate::t!("Guardar a certidão", "Save the certificate")
+        };
+        let clicar = move |_| {
+            let caminho = caminho.clone();
+            if guardada {
+                tela.fazer(async move {
+                    let acao = crate::t!("baixar a certidão", "download the certificate");
+                    baixar(&caminho, "certidao-djen.pdf", acao, texto_do_problema).await
+                });
+            } else {
+                tela.mandar(caminho, json!({}));
+            }
+        };
+        view! {
+            <button class="btn btn-sm" type="button" disabled=tela.ocupado on:click=clicar>
+                {rotulo}
+            </button>
+        }
+    });
+    let conferir = (matches!(bloco, Bloco::Sugerido | Bloco::Chegou) && !item.cancelada).then(|| {
+        let data = RwSignal::new(data_sugerida(&item.sugestao));
+        let caminho = caminho.clone();
+        view! {
+            <label class="painel-dia__data">
+                {crate::t!("Vence em", "Due on")}
+                <input
+                    class="input"
+                    type="date"
+                    prop:value=data
+                    on:input=move |ev| data.set(event_target_value(&ev))
+                />
+            </label>
+            <button
+                class="btn btn-sm btn-primary"
+                type="button"
+                disabled=move || tela.ocupado.get() || data.with(String::is_empty)
+                on:click=move |_| {
+                    let corpo = json!({ "acao": "conferir", "vencimento": data.get_untracked() });
+                    tela.mandar(caminho.clone(), corpo)
+                }
+            >
+                {crate::t!("Conferi, gravar este prazo", "I checked it, save this deadline")}
+            </button>
+        }
+    });
+    view! { <div class="painel-dia__acoes">{conferir} {da_vez} {certidao}</div> }
+}
+
+fn parado(x: Parado, tela: Tela) -> impl IntoView {
+    let p = x.processo;
+    let numero = p.processo.clone();
+    let ultima = crate::tf!(
+        "{tribunal} · última movimentação em {data}",
+        "{tribunal} · last update on {data}",
+        tribunal = p.tribunal,
+        data = dia(&p.ultima)
+    );
+    let ignorar = move |_| {
+        let corpo = json!({ "processo": numero, "ignorar": true });
+        tela.mandar(format!("{CAMINHO}/processos/ignorar"), corpo);
+    };
+    view! {
+        <li class="painel-dia__item">
+            {topo(x.urgencia, x.motivo)}
+            <p>{p.processo}</p>
+            <p class="painel-dia__apoio">{ultima}</p>
+            <div class="painel-dia__acoes">
+                <button class="btn btn-sm" type="button" disabled=tela.ocupado on:click=ignorar>
+                    {crate::t!("Não avisar deste processo", "Stop warning about this case")}
+                </button>
+            </div>
+        </li>
+    }
+}
+
+#[component]
+fn Configuracao(config: Option<Config>, da_instalacao: bool, tela: Tela) -> impl IntoView {
+    let (oab, uf, sufixos) = config
+        .map(|c| (c.oab, c.uf, c.sufixos.join(", ")))
+        .unwrap_or_default();
+    let oab = RwSignal::new(oab);
+    let uf = RwSignal::new(uf);
+    let sufixos = RwSignal::new(sufixos);
+    let campo = |rotulo: &'static str, valor: RwSignal<String>| {
+        view! {
+            <label class="painel-dia__data">
+                {rotulo}
+                <input
+                    class="input"
+                    type="text"
+                    prop:value=valor
+                    on:input=move |ev| valor.set(event_target_value(&ev))
+                />
+            </label>
+        }
+    };
+    let gravar = move |_| {
+        let nova = Config {
+            oab: oab.get_untracked(),
+            uf: uf.get_untracked(),
+            sufixos: sufixos
+                .get_untracked()
+                .split(',')
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect(),
+        };
+        tela.fazer(async move {
+            put_json_detalhado::<_, Value>(&format!("{CAMINHO}/config"), &nova)
+                .await
+                .map(|_| ())
+        });
+    };
+    view! {
+        {da_instalacao
+            .then(|| {
+                view! {
+                    <p class="painel-dia__apoio">
+                        {crate::t!(
+                            "Hoje vale a OAB configurada na instalação. O que você gravar aqui passa a valer no lugar dela.",
+                            "The installation's bar number is in use. What you save here replaces it."
+                        )}
+                    </p>
+                }
+            })}
+        <div class="painel-dia__acoes">
+            {campo(crate::t!("Número da OAB", "Bar number"), oab)}
+            {campo(crate::t!("UF", "State"), uf)}
+            {campo(
+                crate::t!("Letras depois do número (se houver)", "Letters after the number (if any)"),
+                sufixos,
+            )}
+            <button
+                class="btn btn-sm btn-primary"
+                type="button"
+                disabled=tela.ocupado
+                on:click=gravar
+            >
+                {crate::t!("Guardar", "Save")}
+            </button>
+        </div>
+    }
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    fn painel(nada_a_fazer: bool) -> Painel {
+        Painel {
+            hoje: "2026-03-10".into(),
+            conferidos: vec![],
+            sugeridos: vec![],
+            vencidos: vec![],
+            chegou: vec![],
+            parados: vec![],
+            concluidos: vec![],
+            fontes: vec![],
+            nada_a_fazer,
+        }
+    }
+
+    #[test]
+    fn datas_em_dia_mes_e_ano() {
+        assert_eq!(dia("2026-03-10"), "10/03/2026");
+        assert_eq!(dia("sem data"), "sem data");
+        assert_eq!(dia_e_hora("2026-03-10T14:30:00Z"), "10/03/2026 14:30");
+    }
+
+    #[test]
+    fn campo_de_conferir_ignora_prazo_de_terceiro() {
+        let conta = |vencimento: &str, terceiro: Option<&str>| Conta {
+            vencimento: vencimento.into(),
+            como: "5 dias úteis".into(),
+            base: "CPC, art. 1.023".into(),
+            terceiro: terceiro.map(Into::into),
+            frase: None,
+        };
+        let mut s = Sugestao {
+            contas: vec![
+                conta("2026-03-10", Some("perito")),
+                conta("2026-03-12", None),
+            ],
+            audiencias: vec![],
+            sem_sugestao: None,
+            calendario: String::new(),
+            sem_prazo: vec![],
+            avisos: vec![],
+        };
+        assert_eq!(data_sugerida(&s), "2026-03-12");
+        s.contas.pop();
+        assert_eq!(data_sugerida(&s), "");
+    }
+
+    #[test]
+    fn nada_a_fazer_so_com_todas_as_fontes() {
+        let texto = |p: &Painel| frase_vazio(p).unwrap_or_default();
+        assert!(texto(&painel(true)).starts_with("Nada a fazer"));
+        assert!(texto(&painel(false)).contains("nem todas as fontes responderam"));
+        let mut p = painel(false);
+        p.parados.push(Parado {
+            urgencia: Urgencia::Baixa,
+            motivo: "sem movimentação".into(),
+            processo: ProcessoVisto {
+                processo: "exemplo".into(),
+                tribunal: "TJES".into(),
+                ultima: "2026-01-10".into(),
+            },
+        });
+        assert_eq!(frase_vazio(&p), None);
+    }
+}

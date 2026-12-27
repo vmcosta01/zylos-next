@@ -291,3 +291,6 @@ Risco: o pacote não diz o nome do comando de terminal para `mcp.github`. É fer
 | 56.17 | Testes de teclado/acessibilidade por padrão (setas, tab, digitar para buscar) n… | `apps/zylos-cockpit/src/teclado.rs` |
 | 63.20 | Varredura reversa do grafo de código | `zylos-grafo-codigo::reversa` (sumiu / mudou de nome); `Retrato` guardado por pasta; `codigo.ligacoes` avisa |
 | 65.16 | Grafo de código não esquece função por engano. Na atualização, símbolo só sai se… | 🟡 `crates/zylos-grafo-codigo/src/lib.rs` (`atualizar`): símbolo só sai quando some do texto; texto cortado mantém a versão antiga |
+| F39.47 | `codigo.simbolo`: definição, usos e testes de um símbolo numa chamada, sem LSP ligado | 🟡 `crates/zylos-grafo-codigo/src/simbolo.rs` |
+| F39.63 | Mapa do código na memória: chama, depende de e teste de, presos ao commit, com resumo no começo da conversa | 🟡 `crates/zylos-fatos/src/codigo.rs` e `crates/zylos-ferramentas/src/mapa_codigo.rs` |
+| F39.74 | Busca de código por relevância (o que importa e o que mudou), medida no noturno | 🟡 `crates/zylos-grafo-codigo/src/relevancia.rs` |

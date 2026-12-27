@@ -551,6 +551,15 @@ impl Indice {
         })
     }
 
+    /// Quem dá nota às frases quando o contexto é enxugado: o reordenador, se há um ligado, ou
+    /// os vetores do índice.
+    pub fn juiz(&self) -> crate::enxugar::Juiz<'_> {
+        match &self.reordenador {
+            Some(r) => crate::enxugar::Juiz::Reordenador(r.as_ref()),
+            None => crate::enxugar::Juiz::Vetores(self.emb.as_ref()),
+        }
+    }
+
     /// Liga um reordenador (cross-encoder) para os primeiros candidatos de cada busca.
     pub fn com_reordenador(mut self, r: Arc<dyn Reordenar>) -> Self {
         self.reordenador = Some(r);

@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use serde::{Deserialize, Serialize};
+use zylos_posse::dono;
 use zylos_repo_armadilha::diff::{auditar, ler_diff_tree, ler_ls_tree, resumo, Politica};
 
 /// Onde os clones ficam, a partir da raiz do repositório.
@@ -169,21 +170,26 @@ pub fn criar_com_escopo(raiz: &Path, nome: &str, escopo: Vec<String>) -> Result<
         return Err(format!("a pasta do subagente {nome} já existe"));
     }
     std::fs::create_dir_all(raiz.join(PASTA)).map_err(|e| e.to_string())?;
+    dono::marcar(&pasta, "subagente", &format!("zylos/{nome}")).map_err(|e| e.to_string())?;
     let p = pasta.to_string_lossy().to_string();
-    git(
-        &raiz,
-        &["init", "-q", &format!("--template={}", sem_ganchos()), &p],
-    )?;
     // Busca só o HEAD do pai; o clone fica sem remoto (não sabe onde o pai está).
     let origem = raiz.to_string_lossy().to_string();
     let preparar = || -> Result<(String, String), String> {
+        git(
+            &raiz,
+            &["init", "-q", &format!("--template={}", sem_ganchos()), &p],
+        )?;
         git(&pasta, &["fetch", "-q", "--no-tags", &origem, "HEAD"])?;
         let base = git(&pasta, &["rev-parse", "FETCH_HEAD"])?;
         let branch = format!("zylos/{nome}");
         git(&pasta, &["checkout", "-q", "-b", &branch, &base])?;
         Ok((base, branch))
     };
-    let (base, branch) = preparar().inspect_err(|_| remover_pasta(&pasta))?;
+    let (base, branch) = preparar().inspect_err(|_| {
+        if let Err(e) = dono::apagar(&pasta, "subagente", &format!("zylos/{nome}")) {
+            tracing::warn!("não deu para apagar a pasta do subagente {nome}: {e}");
+        }
+    })?;
     Ok(Worktree {
         pasta: p,
         branch,
@@ -191,6 +197,14 @@ pub fn criar_com_escopo(raiz: &Path, nome: &str, escopo: Vec<String>) -> Result<
         escopo,
         verificar: None,
     })
+}
+
+/// Apaga a cópia de trabalho do subagente; pasta sem a marca dele fica, com um aviso.
+fn apagar_do_subagente(w: &Worktree) {
+    let pasta = Path::new(&w.pasta);
+    if let Err(e) = dono::apagar(pasta, "subagente", &w.branch) {
+        tracing::warn!("não deu para apagar a pasta do subagente {}: {e}", w.branch);
+    }
 }
 
 /// Põe `/.zylos/worktrees/` no `info/exclude` do repositório (uma vez).
@@ -358,7 +372,7 @@ pub fn fechar_com_juiz(
     });
     remover_pasta(&temp);
     if !buscou? {
-        remover_pasta(pasta);
+        apagar_do_subagente(w);
         return Ok(Fechamento::SemMudanca);
     }
     let ramo = format!("refs/heads/{}", w.branch);
@@ -380,7 +394,7 @@ pub fn fechar_com_juiz(
         .and_then(|j| git(raiz, &["update-ref", &ramo, &refq, ""]).map(|_| j));
     let _ = git(raiz, &["update-ref", "-d", &refq]);
     let (juizo, decisores) = entrou?;
-    remover_pasta(pasta);
+    apagar_do_subagente(w);
     let resumo = git(raiz, &["diff", "--shortstat", &w.base, &w.branch])?;
     Ok(Fechamento::Mudou {
         commits: 1,

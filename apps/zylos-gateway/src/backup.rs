@@ -206,6 +206,40 @@ pub fn manifesto(arquivo: &Path) -> Result<Manifesto, String> {
     serde_json::from_str(&s).map_err(|e| format!("manifesto inválido: {e}"))
 }
 
+fn com_conteudo(pasta: &Path) -> bool {
+    std::fs::read_dir(pasta).is_ok_and(|mut d| d.next().is_some())
+}
+
+/// Para onde a pasta atual vai quando um backup toma o lugar dela.
+fn nome_do_anterior(pasta: &Path) -> PathBuf {
+    PathBuf::from(format!(
+        "{}.antes-{}",
+        pasta.display(),
+        chrono::Utc::now().format("%Y%m%d-%H%M%S")
+    ))
+}
+
+/// Põe `nova` no lugar de `pasta` e devolve onde a anterior ficou. Se a segunda renomeação
+/// falhar, a anterior volta (F39.51).
+fn trocar_pasta(nova: &Path, pasta: &Path) -> Result<Option<PathBuf>, String> {
+    let mut troca = zylos_posse::troca::Troca::nova();
+    let antes = if com_conteudo(pasta) {
+        let a = nome_do_anterior(pasta);
+        troca
+            .mover(pasta, &a)
+            .map_err(|e| format!("guardar a pasta atual: {e}"))?;
+        Some(a)
+    } else {
+        let _ = std::fs::remove_dir(pasta);
+        None
+    };
+    troca
+        .mover(nova, pasta)
+        .map_err(|e| format!("pôr a pasta restaurada no lugar: {e}"))?;
+    troca.concluir();
+    Ok(antes)
+}
+
 /// Restaura `arquivo` em `pasta`. A pasta atual (se existir e não estiver vazia) vai para
 /// `<pasta>.antes-<data>`; devolve esse caminho.
 pub fn restaurar(arquivo: &Path, pasta: &Path) -> Result<(Manifesto, Option<PathBuf>), String> {
@@ -249,24 +283,9 @@ pub fn restaurar(arquivo: &Path, pasta: &Path) -> Result<(Manifesto, Option<Path
         let mut w = std::fs::File::create(&alvo).map_err(|e| e.to_string())?;
         std::io::copy(&mut e, &mut w).map_err(|e| e.to_string())?;
     }
-    let antes = if pasta.exists()
-        && std::fs::read_dir(pasta)
-            .map(|mut d| d.next().is_some())
-            .unwrap_or(false)
-    {
-        let a = PathBuf::from(format!(
-            "{}.antes-{}",
-            pasta.display(),
-            chrono::Utc::now().format("%Y%m%d-%H%M%S")
-        ));
-        std::fs::rename(pasta, &a).map_err(|e| format!("guardar a pasta atual: {e}"))?;
-        Some(a)
-    } else {
-        let _ = std::fs::remove_dir(pasta);
-        None
-    };
-    let nova = nova.keep();
-    std::fs::rename(&nova, pasta).map_err(|e| format!("pôr a pasta restaurada no lugar: {e}"))?;
+    let antes = trocar_pasta(nova.path(), pasta)?;
+    // A pasta saiu de onde estava: não há mais nada temporário para apagar.
+    let _ = nova.keep();
     Ok((m, antes))
 }
 
@@ -407,6 +426,56 @@ pub async fn manter_agendado(cancelar: tokio_util::sync::CancellationToken) {
     }
 }
 
+/// Há um gateway respondendo na porta anunciada em `gateway.json`?
+fn gateway_no_ar(pasta: &Path) -> bool {
+    let porta = std::fs::read_to_string(pasta.join("gateway.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .and_then(|v| v["porta"].as_u64())
+        .and_then(|p| u16::try_from(p).ok());
+    porta.is_some_and(|p| {
+        std::net::TcpStream::connect_timeout(
+            &std::net::SocketAddr::from(([127, 0, 0, 1], p)),
+            std::time::Duration::from_millis(500),
+        )
+        .is_ok()
+    })
+}
+
+/// `dados restaurar`: sem `sim`, só conta o que faria (F39.51).
+fn restaurar_comando(pasta: &Path, arquivo: &Path, sim: bool) -> Result<String, String> {
+    if !sim {
+        let m = manifesto(arquivo)?;
+        let anterior = if com_conteudo(pasta) {
+            format!(
+                "\n  a pasta atual ficaria em {}",
+                nome_do_anterior(pasta).display()
+            )
+        } else {
+            String::new()
+        };
+        return Err(format!(
+            "restauraria {} com o backup de {} (versão {}){anterior}\n\
+             nada foi mudado; rode de novo com --sim",
+            pasta.display(),
+            m.criado_em,
+            m.versao_zylos
+        ));
+    }
+    if gateway_no_ar(pasta) {
+        return Err("o gateway está no ar; feche o zylos antes de restaurar".into());
+    }
+    let (m, antes) = restaurar(arquivo, pasta)?;
+    let antes = antes
+        .map(|a| format!("; a pasta anterior ficou em {}", a.display()))
+        .unwrap_or_default();
+    Ok(format!(
+        "restaurado em {} (backup da versão {}){antes}",
+        pasta.display(),
+        m.versao_zylos
+    ))
+}
+
 /// F18.4: `zylos-gateway dados backup [saida.zip]` e `zylos-gateway dados restaurar <arquivo.zip>`.
 /// Devolve `None` se os argumentos não são deste comando (o gateway sobe normal), ou o código
 /// de saída. Restaurar pede o gateway parado: a pasta antiga vira `<pasta>.antes-<data>`.
@@ -429,18 +498,14 @@ pub fn linha_de_comando(args: &[String]) -> Option<i32> {
                 )
             })
         }
-        (Some("restaurar"), Some(arq)) => restaurar(Path::new(arq), &pasta).map(|(m, antes)| {
-            let antes = antes
-                .map(|a| format!("; a pasta anterior ficou em {}", a.display()))
-                .unwrap_or_default();
-            format!(
-                "restaurado em {} (backup da versão {}){antes}",
-                pasta.display(),
-                m.versao_zylos
-            )
-        }),
+        (Some("restaurar"), Some(arq)) => restaurar_comando(
+            &pasta,
+            Path::new(arq),
+            args.get(3).map(String::as_str) == Some("--sim"),
+        ),
         _ => Err(
-            "uso: zylos-gateway dados backup [saida.zip] | dados restaurar <arquivo.zip>".into(),
+            "uso: zylos-gateway dados backup [saida.zip] | dados restaurar <arquivo.zip> --sim"
+                .into(),
         ),
     };
     Some(match r {
@@ -458,6 +523,39 @@ pub fn linha_de_comando(args: &[String]) -> Option<i32> {
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    #[test]
+    fn troca_que_falha_devolve_a_pasta_anterior() {
+        let mae = tempfile::tempdir().unwrap();
+        let pasta = mae.path().join(".zylos");
+        std::fs::create_dir_all(&pasta).unwrap();
+        std::fs::write(pasta.join("marcador"), "original").unwrap();
+        assert!(trocar_pasta(&mae.path().join("nao-existe"), &pasta).is_err());
+        assert_eq!(
+            std::fs::read_to_string(pasta.join("marcador")).unwrap(),
+            "original"
+        );
+    }
+
+    #[test]
+    fn restaurar_sem_sim_nao_muda_nada() {
+        let mae = tempfile::tempdir().unwrap();
+        let (origem, pasta) = (mae.path().join("origem"), mae.path().join("atual"));
+        for p in [&origem, &pasta] {
+            std::fs::create_dir_all(p).unwrap();
+        }
+        pasta_com_dados(&origem);
+        std::fs::write(pasta.join("marcador"), "original").unwrap();
+        let zip = mae.path().join("b.zip");
+        fazer(&origem, &zip).unwrap();
+        let recusa = restaurar_comando(&pasta, &zip, false).unwrap_err();
+        assert!(recusa.contains("rode de novo com --sim"), "{recusa}");
+        assert_eq!(
+            std::fs::read_to_string(pasta.join("marcador")).unwrap(),
+            "original"
+        );
+        assert!(!pasta.join("metas.db").exists());
+    }
 
     fn pasta_com_dados(d: &Path) {
         let c = rusqlite::Connection::open(d.join("metas.db")).unwrap();

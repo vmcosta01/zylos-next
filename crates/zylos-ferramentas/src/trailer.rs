@@ -33,6 +33,24 @@ pub fn com_trailer_execucao(mensagem: &str, id_execucao: &str) -> String {
     }
 }
 
+/// Anexa `Modelo: <modelo>`: quem escreveu o commit, para o revisor ser outro. Só o programa
+/// diz isso: uma linha `Modelo:` que já venha na mensagem sai.
+pub fn com_modelo(mensagem: &str, modelo: Option<&str>) -> String {
+    let limpa: Vec<&str> = mensagem
+        .lines()
+        .filter(|l| {
+            !l.split_once(':')
+                .is_some_and(|(chave, _)| chave.trim().eq_ignore_ascii_case("Modelo"))
+        })
+        .collect();
+    let limpa = limpa.join("\n");
+    match modelo.map(str::trim).filter(|m| !m.is_empty()) {
+        Some(m) if eh_bloco_trailer(&limpa) => format!("{limpa}\nModelo: {m}"),
+        Some(m) => format!("{limpa}\n\nModelo: {m}"),
+        None => limpa,
+    }
+}
+
 fn eh_linha_trailer(linha: &str) -> bool {
     let algum = linha.split_once(':');
     let Some((chave, _valor)) = algum else {
@@ -57,7 +75,17 @@ fn eh_bloco_trailer(mensagem: &str) -> bool {
 
 #[cfg(test)]
 mod testes {
-    use super::com_trailer_execucao;
+    use super::{com_modelo, com_trailer_execucao};
+
+    #[test]
+    fn modelo_do_programa_troca_o_que_o_bot_escreveu() {
+        let mensagem = "Corpo\n\nModelo: outro\nExecucao: z9";
+        assert_eq!(
+            com_modelo(mensagem, Some("m/um")),
+            "Corpo\n\nExecucao: z9\nModelo: m/um"
+        );
+        assert_eq!(com_modelo("Corpo", None), "Corpo");
+    }
 
     #[test]
     fn id_vazio_devolve_mensagem_inalterada() {

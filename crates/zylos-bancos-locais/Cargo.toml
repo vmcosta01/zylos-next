@@ -1,0 +1,30 @@
+[package]
+name = "zylos-bancos-locais"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Leitores só de leitura dos bancos que programas fechados deixam no disco ou num servidor local (F73.7 a F73.9)."
+
+[dependencies]
+chrono = { workspace = true }
+encoding_rs = "0.8"
+hex = { workspace = true }
+rsfbclient = { version = "0.31", default-features = false, features = ["pure_rust"] }
+rusqlite = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+tempfile = { workspace = true }
+# Só Postgres e MySQL, com TLS em Rust puro (a mesma escolha de `dados.perguntar`).
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "postgres", "mysql", "tls-rustls-ring-webpki"] }
+thiserror = { workspace = true }
+# TLS do sistema: o `rustls` do tiberius liga um segundo provedor de criptografia no zylos inteiro.
+tiberius = { version = "0.13", default-features = false, features = ["tds73", "native-tls", "chrono"] }
+tokio = { workspace = true }
+tokio-util = { version = "0.7", features = ["compat"] }
+percent-encoding = "2"
+url = "2"
+
+[lints]
+workspace = true

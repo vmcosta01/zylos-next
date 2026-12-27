@@ -5,6 +5,8 @@
 //! - [`Aproximado`]: a queda para quem não tem o modelo, por caracteres e com razão medida.
 //! - [`estimar`]: o orçamento dos modelos de conversa, cujo tokenizador o zylos não tem.
 
+pub mod fidelidade;
+
 /// Caracteres por token do multilingual-e5 em português, medido no corpus da avaliação da
 /// busca (`evals/rag/corpus`): 2,98 (de 2,67 a 3,66 por documento; prosa jurídica dá 3,8).
 /// Conferido pelo teste `razao_do_aproximado`, em `zylos-rag`.

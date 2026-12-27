@@ -441,6 +441,7 @@ fn TabContent(tab: Tab) -> impl IntoView {
         }
         .into_any(),
         Tab::Tasks => view! { <ExtraHost tab=Tab::Tasks /> }.into_any(),
+        Tab::PainelDia => view! { <ExtraHost tab=Tab::PainelDia /> }.into_any(),
         Tab::Memory => view! { <SpaceScopedHost tab=Tab::Memory /> }.into_any(),
         Tab::Goals => view! { <ExtraHost tab=Tab::Goals /> }.into_any(),
         Tab::Personalities => view! { <ExtraHost tab=Tab::Personalities /> }.into_any(),

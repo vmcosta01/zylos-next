@@ -34,7 +34,7 @@ pub enum ErroGrafo {
 
 type Resultado<T> = std::result::Result<T, ErroGrafo>;
 
-fn fmt_data(d: &DateTime<Utc>) -> String {
+pub(crate) fn fmt_data(d: &DateTime<Utc>) -> String {
     d.format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string()
 }
 

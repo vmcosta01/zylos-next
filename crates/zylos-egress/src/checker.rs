@@ -308,7 +308,7 @@ pub(crate) fn luhn_check(number: &str) -> bool {
 }
 
 /// Validação de dígitos verificadores do CPF
-pub(crate) fn validate_cpf(cpf: &str) -> bool {
+pub fn validate_cpf(cpf: &str) -> bool {
     let digits: Vec<u32> = cpf.chars().filter_map(|c| c.to_digit(10)).collect();
     if digits.len() != 11 {
         return false;
@@ -336,7 +336,7 @@ pub(crate) fn validate_cpf(cpf: &str) -> bool {
 }
 
 /// Validação básica de CNPJ (formato + dígitos não repetidos)
-pub(crate) fn validate_cnpj(cnpj: &str) -> bool {
+pub fn validate_cnpj(cnpj: &str) -> bool {
     let digits: Vec<u32> = cnpj.chars().filter_map(|c| c.to_digit(10)).collect();
     if digits.len() != 14 {
         return false;

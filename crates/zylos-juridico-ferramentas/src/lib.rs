@@ -4,7 +4,10 @@
 
 pub mod calendario_tjes;
 pub mod caso;
+pub mod certidao_djen;
+pub mod consulta_djen;
 pub mod contas;
+pub mod dia;
 pub mod djen;
 pub mod jurisprudencia;
 pub mod pdf;

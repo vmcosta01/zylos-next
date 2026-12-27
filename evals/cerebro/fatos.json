@@ -1,0 +1,687 @@
+{
+ "prado_trab_empresa": {
+  "valor": "Transportes Vento Largo Ltda.",
+  "desde": "2026-02-03",
+  "ate": ""
+ },
+ "prado_trab_admissao": {
+  "valor": "17/05/2019",
+  "desde": "2026-02-03",
+  "ate": ""
+ },
+ "prado_trab_caminhao": {
+  "valor": "baú branco de placa QXZ0J00",
+  "desde": "2026-02-03",
+  "ate": ""
+ },
+ "prado_trab_advogada": {
+  "valor": "Dra. Ivone Sarmento",
+  "desde": "2026-02-20",
+  "ate": ""
+ },
+ "prado_trab_vara": {
+  "valor": "7ª Vara do Trabalho de Pedra Funda",
+  "desde": "2026-02-20",
+  "ate": ""
+ },
+ "prado_trab_testemunha": {
+  "valor": "Gerson Milhomem",
+  "desde": "2026-03-11",
+  "ate": ""
+ },
+ "prado_trab_rota": {
+  "valor": "Pedra Funda a Serra do Caju",
+  "desde": "2026-03-11",
+  "ate": ""
+ },
+ "prado_trab_melhor_horario": {
+  "valor": "depois das 19h30",
+  "desde": "2026-04-02",
+  "ate": ""
+ },
+ "prado_trab_remedio": {
+  "valor": "colírio de uso contínuo",
+  "desde": "2026-04-02",
+  "ate": ""
+ },
+ "prado_trab_perito": {
+  "valor": "Anselmo Quadros",
+  "desde": "2026-05-18",
+  "ate": ""
+ },
+ "prado_trab_ordem_provas": {
+  "valor": "primeiro os diários de bordo",
+  "desde": "2026-05-18",
+  "ate": ""
+ },
+ "prado_trab_juiza": {
+  "valor": "Teodora Lins Falcão",
+  "desde": "2026-07-09",
+  "ate": ""
+ },
+ "prado_trab_preposto": {
+  "valor": "Wagner Pestana",
+  "desde": "2026-08-21",
+  "ate": ""
+ },
+ "prado_trab_salario_v1": {
+  "valor": "R$ 3.218,40",
+  "desde": "2026-02-03",
+  "ate": "2026-07-09"
+ },
+ "prado_trab_salario_v2": {
+  "valor": "R$ 3.764,90",
+  "desde": "2026-07-09",
+  "ate": ""
+ },
+ "prado_trab_audiencia_v1": {
+  "valor": "14/08/2026",
+  "desde": "2026-02-20",
+  "ate": "2026-08-21"
+ },
+ "prado_trab_audiencia_v2": {
+  "valor": "02/10/2026",
+  "desde": "2026-08-21",
+  "ate": ""
+ },
+ "prado_trab_telefone_v1": {
+  "valor": "(00) 0000-4417",
+  "desde": "2026-03-11",
+  "ate": "2026-07-09"
+ },
+ "prado_trab_telefone_v2": {
+  "valor": "(00) 0000-9152",
+  "desde": "2026-07-09",
+  "ate": ""
+ },
+ "prado_trab_horas_extras_a": {
+  "valor": "41 horas por mês",
+  "desde": "2026-02-20",
+  "ate": ""
+ },
+ "prado_trab_horas_extras_b": {
+  "valor": "29 horas por mês",
+  "desde": "2026-08-21",
+  "ate": ""
+ },
+ "prado_trab_demissao_a": {
+  "valor": "28/11/2025",
+  "desde": "2026-02-03",
+  "ate": ""
+ },
+ "prado_trab_demissao_b": {
+  "valor": "05/12/2025",
+  "desde": "2026-03-11",
+  "ate": ""
+ },
+ "prado_trab_proposta_acordo_a": {
+  "valor": "R$ 38.650,00",
+  "desde": "2026-07-09",
+  "ate": ""
+ },
+ "prado_trab_proposta_acordo_b": {
+  "valor": "R$ 31.275,00",
+  "desde": "2026-08-21",
+  "ate": ""
+ },
+ "prado_loc_inquilina": {
+  "valor": "Ateliê Fio de Prumo",
+  "desde": "2026-01-12",
+  "ate": ""
+ },
+ "prado_loc_caucao": {
+  "valor": "R$ 7.935,00",
+  "desde": "2026-01-12",
+  "ate": ""
+ },
+ "prado_loc_fiador": {
+  "valor": "Osvaldo Trancoso",
+  "desde": "2026-01-12",
+  "ate": ""
+ },
+ "prado_loc_area": {
+  "valor": "63 metros quadrados",
+  "desde": "2026-02-25",
+  "ate": ""
+ },
+ "prado_loc_defeito": {
+  "valor": "infiltração na parede dos fundos",
+  "desde": "2026-02-25",
+  "ate": ""
+ },
+ "prado_loc_zelador": {
+  "valor": "seu Raimundo Bicalho",
+  "desde": "2026-02-25",
+  "ate": ""
+ },
+ "prado_loc_chave_reserva": {
+  "valor": "na portaria, com a etiqueta verde",
+  "desde": "2026-03-30",
+  "ate": ""
+ },
+ "prado_loc_corretora": {
+  "valor": "Imobiliária Pé de Serra",
+  "desde": "2026-03-30",
+  "ate": ""
+ },
+ "prado_loc_preferencia": {
+  "valor": "receber cópia impressa de tudo",
+  "desde": "2026-04-16",
+  "ate": ""
+ },
+ "prado_loc_viagem": {
+  "valor": "15/11/2026",
+  "desde": "2026-04-16",
+  "ate": ""
+ },
+ "prado_loc_prazo_notificacao": {
+  "valor": "15 dias corridos",
+  "desde": "2026-06-08",
+  "ate": ""
+ },
+ "prado_loc_cartorio": {
+  "valor": "2º Ofício de Lagoa Mansa",
+  "desde": "2026-07-14",
+  "ate": ""
+ },
+ "prado_loc_oficial": {
+  "valor": "Cleonice Bravo",
+  "desde": "2026-09-01",
+  "ate": ""
+ },
+ "prado_loc_aluguel_v1": {
+  "valor": "R$ 2.645,00",
+  "desde": "2026-01-12",
+  "ate": "2026-06-08"
+ },
+ "prado_loc_aluguel_v2": {
+  "valor": "R$ 2.918,35",
+  "desde": "2026-06-08",
+  "ate": ""
+ },
+ "prado_loc_vencimento_v1": {
+  "valor": "todo dia 5",
+  "desde": "2026-01-12",
+  "ate": "2026-06-08"
+ },
+ "prado_loc_vencimento_v2": {
+  "valor": "todo dia 12",
+  "desde": "2026-06-08",
+  "ate": ""
+ },
+ "prado_loc_administrador_v1": {
+  "valor": "Heitor Salgueiro",
+  "desde": "2026-03-30",
+  "ate": "2026-09-01"
+ },
+ "prado_loc_administrador_v2": {
+  "valor": "Nair Fontoura",
+  "desde": "2026-09-01",
+  "ate": ""
+ },
+ "prado_loc_divida_a": {
+  "valor": "R$ 13.225,00",
+  "desde": "2026-07-14",
+  "ate": ""
+ },
+ "prado_loc_divida_b": {
+  "valor": "R$ 11.780,60",
+  "desde": "2026-09-01",
+  "ate": ""
+ },
+ "prado_loc_fim_contrato_a": {
+  "valor": "11/01/2028",
+  "desde": "2026-01-12",
+  "ate": ""
+ },
+ "prado_loc_fim_contrato_b": {
+  "valor": "11/07/2028",
+  "desde": "2026-07-14",
+  "ate": ""
+ },
+ "prado_loc_reforma_a": {
+  "valor": "R$ 4.390,00",
+  "desde": "2026-02-25",
+  "ate": ""
+ },
+ "prado_loc_reforma_b": {
+  "valor": "R$ 5.105,00",
+  "desde": "2026-03-30",
+  "ate": ""
+ },
+ "padaria_aurora_fornecedor": {
+  "valor": "Fornos Boa Brasa",
+  "desde": "2026-01-20",
+  "ate": ""
+ },
+ "padaria_aurora_modelo": {
+  "valor": "TR-840 de lastro duplo",
+  "desde": "2026-01-20",
+  "ate": ""
+ },
+ "padaria_aurora_garantia": {
+  "valor": "18 meses",
+  "desde": "2026-01-20",
+  "ate": ""
+ },
+ "padaria_aurora_dona": {
+  "valor": "Marlene Açucena",
+  "desde": "2026-02-11",
+  "ate": ""
+ },
+ "padaria_aurora_funcionarios": {
+  "valor": "11 pessoas",
+  "desde": "2026-02-11",
+  "ate": ""
+ },
+ "padaria_aurora_vendedor": {
+  "valor": "Everaldo Pinheirinho",
+  "desde": "2026-03-05",
+  "ate": ""
+ },
+ "padaria_aurora_peca": {
+  "valor": "resistência do lastro inferior",
+  "desde": "2026-03-05",
+  "ate": ""
+ },
+ "padaria_aurora_folga": {
+  "valor": "quarta-feira",
+  "desde": "2026-04-09",
+  "ate": ""
+ },
+ "padaria_aurora_contador": {
+  "valor": "Silvério Machado",
+  "desde": "2026-04-09",
+  "ate": ""
+ },
+ "padaria_aurora_tecnico": {
+  "valor": "Norberto Vilela",
+  "desde": "2026-05-27",
+  "ate": ""
+ },
+ "padaria_aurora_temperatura": {
+  "valor": "40 graus abaixo do marcado",
+  "desde": "2026-05-27",
+  "ate": ""
+ },
+ "padaria_aurora_socio_novo": {
+  "valor": "Tadeu Camargo",
+  "desde": "2026-06-30",
+  "ate": ""
+ },
+ "padaria_aurora_protocolo": {
+  "valor": "PA-7731",
+  "desde": "2026-08-13",
+  "ate": ""
+ },
+ "padaria_aurora_preco_fornos_v1": {
+  "valor": "R$ 84.317,00",
+  "desde": "2026-01-20",
+  "ate": "2026-03-05"
+ },
+ "padaria_aurora_preco_fornos_v2": {
+  "valor": "R$ 79.460,00",
+  "desde": "2026-03-05",
+  "ate": ""
+ },
+ "padaria_aurora_entrega_v1": {
+  "valor": "10/02/2026",
+  "desde": "2026-01-20",
+  "ate": "2026-03-05"
+ },
+ "padaria_aurora_entrega_v2": {
+  "valor": "24/03/2026",
+  "desde": "2026-03-05",
+  "ate": ""
+ },
+ "padaria_aurora_parte_socia_v1": {
+  "valor": "35%",
+  "desde": "2026-02-11",
+  "ate": "2026-06-30"
+ },
+ "padaria_aurora_parte_socia_v2": {
+  "valor": "22%",
+  "desde": "2026-06-30",
+  "ate": ""
+ },
+ "padaria_aurora_prejuizo_a": {
+  "valor": "R$ 16.840,00",
+  "desde": "2026-02-11",
+  "ate": ""
+ },
+ "padaria_aurora_prejuizo_b": {
+  "valor": "R$ 12.390,00",
+  "desde": "2026-08-13",
+  "ate": ""
+ },
+ "padaria_aurora_causa_defeito_a": {
+  "valor": "erro de fabricação",
+  "desde": "2026-05-27",
+  "ate": ""
+ },
+ "padaria_aurora_causa_defeito_b": {
+  "valor": "instalação elétrica errada",
+  "desde": "2026-03-05",
+  "ate": ""
+ },
+ "padaria_aurora_capital_a": {
+  "valor": "R$ 120.500,00",
+  "desde": "2026-06-30",
+  "ate": ""
+ },
+ "padaria_aurora_capital_b": {
+  "valor": "R$ 102.500,00",
+  "desde": "2026-02-11",
+  "ate": ""
+ },
+ "lucia_tavora_casamento": {
+  "valor": "23/09/2011",
+  "desde": "2026-01-28",
+  "ate": ""
+ },
+ "lucia_tavora_profissao": {
+  "valor": "professora de geografia",
+  "desde": "2026-01-28",
+  "ate": ""
+ },
+ "lucia_tavora_ex_marido": {
+  "valor": "Breno Alcântara",
+  "desde": "2026-01-28",
+  "ate": ""
+ },
+ "lucia_tavora_regime": {
+  "valor": "comunhão parcial de bens",
+  "desde": "2026-02-17",
+  "ate": ""
+ },
+ "lucia_tavora_visitas": {
+  "valor": "sábados alternados",
+  "desde": "2026-02-17",
+  "ate": ""
+ },
+ "lucia_tavora_filho": {
+  "valor": "Caetano",
+  "desde": "2026-03-24",
+  "ate": ""
+ },
+ "lucia_tavora_escola": {
+  "valor": "Colégio Morro Azul",
+  "desde": "2026-03-24",
+  "ate": ""
+ },
+ "lucia_tavora_forma_contato": {
+  "valor": "só por mensagem, nunca por ligação",
+  "desde": "2026-04-28",
+  "ate": ""
+ },
+ "lucia_tavora_aniversario": {
+  "valor": "06/06",
+  "desde": "2026-04-28",
+  "ate": ""
+ },
+ "lucia_tavora_avaliadora": {
+  "valor": "Janete Prudente",
+  "desde": "2026-06-02",
+  "ate": ""
+ },
+ "lucia_tavora_bairro": {
+  "valor": "Alto do Ipê",
+  "desde": "2026-06-02",
+  "ate": ""
+ },
+ "lucia_tavora_mediadora": {
+  "valor": "Celina Barroso",
+  "desde": "2026-07-07",
+  "ate": ""
+ },
+ "lucia_tavora_conta_partilha": {
+  "valor": "poupança conjunta",
+  "desde": "2026-09-15",
+  "ate": ""
+ },
+ "lucia_tavora_pensao_v1": {
+  "valor": "R$ 1.480,00",
+  "desde": "2026-02-17",
+  "ate": "2026-09-15"
+ },
+ "lucia_tavora_pensao_v2": {
+  "valor": "R$ 1.865,00",
+  "desde": "2026-09-15",
+  "ate": ""
+ },
+ "lucia_tavora_endereco_v1": {
+  "valor": "Rua das Cotovias, 318",
+  "desde": "2026-01-28",
+  "ate": "2026-07-07"
+ },
+ "lucia_tavora_endereco_v2": {
+  "valor": "Travessa do Moinho, 45",
+  "desde": "2026-07-07",
+  "ate": ""
+ },
+ "lucia_tavora_valor_casa_a": {
+  "valor": "R$ 412.700,00",
+  "desde": "2026-06-02",
+  "ate": ""
+ },
+ "lucia_tavora_valor_casa_b": {
+  "valor": "R$ 368.900,00",
+  "desde": "2026-03-24",
+  "ate": ""
+ },
+ "lucia_tavora_saida_de_casa_a": {
+  "valor": "19/10/2025",
+  "desde": "2026-01-28",
+  "ate": ""
+ },
+ "lucia_tavora_saida_de_casa_b": {
+  "valor": "02/11/2025",
+  "desde": "2026-09-15",
+  "ate": ""
+ },
+ "metal_rio_banco": {
+  "valor": "Banco Três Colinas",
+  "desde": "2026-01-15",
+  "ate": ""
+ },
+ "metal_rio_parcelas": {
+  "valor": "48 parcelas",
+  "desde": "2026-01-15",
+  "ate": ""
+ },
+ "metal_rio_bem_garantia": {
+  "valor": "prensa hidráulica de 200 toneladas",
+  "desde": "2026-01-15",
+  "ate": ""
+ },
+ "metal_rio_diretor": {
+  "valor": "Fausto Brandão",
+  "desde": "2026-02-19",
+  "ate": ""
+ },
+ "metal_rio_maior_cliente": {
+  "valor": "Vagões Estrela do Norte",
+  "desde": "2026-02-19",
+  "ate": ""
+ },
+ "metal_rio_gerente_banco": {
+  "valor": "Lorena Pacífico",
+  "desde": "2026-03-26",
+  "ate": ""
+ },
+ "metal_rio_agencia": {
+  "valor": "agência Cais Velho",
+  "desde": "2026-03-26",
+  "ate": ""
+ },
+ "metal_rio_sala_reuniao": {
+  "valor": "sala do segundo andar",
+  "desde": "2026-04-23",
+  "ate": ""
+ },
+ "metal_rio_assinatura": {
+  "valor": "sempre com dois diretores",
+  "desde": "2026-04-23",
+  "ate": ""
+ },
+ "metal_rio_consultoria": {
+  "valor": "Prumo Certo Consultoria",
+  "desde": "2026-06-11",
+  "ate": ""
+ },
+ "metal_rio_meta_corte": {
+  "valor": "R$ 27.300,00 por mês",
+  "desde": "2026-06-11",
+  "ate": ""
+ },
+ "metal_rio_carencia": {
+  "valor": "90 dias",
+  "desde": "2026-07-22",
+  "ate": ""
+ },
+ "metal_rio_leiloeiro": {
+  "valor": "Abelardo Queiroga",
+  "desde": "2026-09-08",
+  "ate": ""
+ },
+ "metal_rio_juros_v1": {
+  "valor": "2,15% ao mês",
+  "desde": "2026-01-15",
+  "ate": "2026-07-22"
+ },
+ "metal_rio_juros_v2": {
+  "valor": "1,48% ao mês",
+  "desde": "2026-07-22",
+  "ate": ""
+ },
+ "metal_rio_parcela_v1": {
+  "valor": "R$ 18.942,00",
+  "desde": "2026-01-15",
+  "ate": "2026-07-22"
+ },
+ "metal_rio_parcela_v2": {
+  "valor": "R$ 14.207,00",
+  "desde": "2026-07-22",
+  "ate": ""
+ },
+ "metal_rio_saldo_devedor_a": {
+  "valor": "R$ 611.480,00",
+  "desde": "2026-09-08",
+  "ate": ""
+ },
+ "metal_rio_saldo_devedor_b": {
+  "valor": "R$ 574.215,00",
+  "desde": "2026-03-26",
+  "ate": ""
+ },
+ "metal_rio_atraso_a": {
+  "valor": "4 parcelas",
+  "desde": "2026-02-19",
+  "ate": ""
+ },
+ "metal_rio_atraso_b": {
+  "valor": "6 parcelas",
+  "desde": "2026-03-26",
+  "ate": ""
+ },
+ "condominio_ipe_presentes": {
+  "valor": "37 moradores",
+  "desde": "2026-01-22",
+  "ate": ""
+ },
+ "condominio_ipe_construtora": {
+  "valor": "Andaime Alto Engenharia",
+  "desde": "2026-01-22",
+  "ate": ""
+ },
+ "condominio_ipe_porteiro": {
+  "valor": "Benedito Lira",
+  "desde": "2026-02-26",
+  "ate": ""
+ },
+ "condominio_ipe_rachadura": {
+  "valor": "na coluna do bloco B",
+  "desde": "2026-02-26",
+  "ate": ""
+ },
+ "condominio_ipe_engenheira": {
+  "valor": "Rosana Pilar",
+  "desde": "2026-03-19",
+  "ate": ""
+ },
+ "condominio_ipe_cor": {
+  "valor": "areia clara",
+  "desde": "2026-03-19",
+  "ate": ""
+ },
+ "condominio_ipe_dia_boleto": {
+  "valor": "dia 8",
+  "desde": "2026-04-14",
+  "ate": ""
+ },
+ "condominio_ipe_local_avisos": {
+  "valor": "mural do salão de festas",
+  "desde": "2026-04-14",
+  "ate": ""
+ },
+ "condominio_ipe_seguro": {
+  "valor": "apólice da Seguradora Mirante",
+  "desde": "2026-05-21",
+  "ate": ""
+ },
+ "condominio_ipe_etapas": {
+  "valor": "5 etapas",
+  "desde": "2026-05-21",
+  "ate": ""
+ },
+ "condominio_ipe_conselheiro": {
+  "valor": "Hélio Nogueira",
+  "desde": "2026-07-16",
+  "ate": ""
+ },
+ "condominio_ipe_apartamento_devedor": {
+  "valor": "apartamento 704",
+  "desde": "2026-09-10",
+  "ate": ""
+ },
+ "condominio_ipe_sindica_v1": {
+  "valor": "Marlene Duarte",
+  "desde": "2026-01-22",
+  "ate": "2026-07-16"
+ },
+ "condominio_ipe_sindica_v2": {
+  "valor": "Soraia Benevides",
+  "desde": "2026-07-16",
+  "ate": ""
+ },
+ "condominio_ipe_cota_v1": {
+  "valor": "R$ 786,00",
+  "desde": "2026-01-22",
+  "ate": "2026-07-16"
+ },
+ "condominio_ipe_cota_v2": {
+  "valor": "R$ 843,50",
+  "desde": "2026-07-16",
+  "ate": ""
+ },
+ "condominio_ipe_custo_obra_a": {
+  "valor": "R$ 284.390,00",
+  "desde": "2026-05-21",
+  "ate": ""
+ },
+ "condominio_ipe_custo_obra_b": {
+  "valor": "R$ 301.720,00",
+  "desde": "2026-03-19",
+  "ate": ""
+ },
+ "condominio_ipe_divida_cotas_a": {
+  "valor": "R$ 9.432,00",
+  "desde": "2026-09-10",
+  "ate": ""
+ },
+ "condominio_ipe_divida_cotas_b": {
+  "valor": "R$ 8.646,00",
+  "desde": "2026-07-16",
+  "ate": ""
+ }
+}

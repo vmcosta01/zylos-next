@@ -24,6 +24,7 @@ pub mod conselho_formato;
 pub mod duplicado;
 pub mod enxame;
 pub mod estagnacao;
+pub mod indice_chat;
 pub mod ordens;
 pub mod papeis;
 pub mod pendencias;

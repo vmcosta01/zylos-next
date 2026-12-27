@@ -53,6 +53,20 @@ pub struct Comunicacao {
     pub nome_classe: Option<String>,
     #[serde(default, rename = "tipoDocumento")]
     pub tipo_documento: Option<String>,
+    /// O código que abre a certidão oficial desta publicação.
+    #[serde(default)]
+    pub hash: Option<String>,
+    #[serde(default)]
+    pub ativo: Option<bool>,
+    #[serde(default)]
+    pub data_cancelamento: Option<String>,
+}
+
+impl Comunicacao {
+    /// O tribunal cancelou a publicação.
+    pub fn cancelada(&self) -> bool {
+        self.ativo == Some(false) || campo(&self.data_cancelamento).is_some()
+    }
 }
 
 /// O corpo da resposta de `GET /api/v1/comunicacao`.
@@ -141,7 +155,7 @@ pub fn datas(disponibilizacao: NaiveDate, cal: &Calendario) -> Datas {
     }
 }
 
-fn data_iso(s: &str) -> Option<NaiveDate> {
+pub fn data_iso(s: &str) -> Option<NaiveDate> {
     NaiveDate::parse_from_str(s.trim().get(..10)?, "%Y-%m-%d").ok()
 }
 
@@ -369,6 +383,7 @@ mod tests {
             link: Some("https://exemplo.invalid/teor/42".into()),
             nome_classe: Some("Procedimento Comum Cível".into()),
             tipo_documento: Some("Despacho".into()),
+            ..Default::default()
         }
     }
 

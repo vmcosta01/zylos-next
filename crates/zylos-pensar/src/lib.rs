@@ -19,6 +19,7 @@ pub mod donos;
 pub mod escrita_segura;
 pub mod espera;
 pub mod falhas;
+pub mod ficha_modelo;
 pub mod governo;
 pub mod hardware;
 pub mod limites;

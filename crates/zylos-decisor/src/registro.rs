@@ -6,7 +6,7 @@
 //! de treino unindo caso e desfecho pelo id.
 
 use std::fs::{self, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -81,14 +81,34 @@ impl Gravador for GravadorJsonl {
     }
 }
 
+/// Acrescenta uma linha ao fim do arquivo, isolando uma linha final cortada por queda.
+fn anexar(caminho: &Path, linha: &str) -> io::Result<()> {
+    let mut arquivo = OpenOptions::new()
+        .create(true)
+        .read(true)
+        .append(true)
+        .open(caminho)?;
+    let mut dados = String::new();
+    if arquivo.metadata()?.len() > 0 {
+        arquivo.seek(SeekFrom::End(-1))?;
+        let mut ultimo = [0u8];
+        arquivo.read_exact(&mut ultimo)?;
+        if ultimo != *b"\n" {
+            dados.push('\n');
+        }
+    }
+    dados.push_str(linha);
+    dados.push('\n');
+    arquivo.write_all(dados.as_bytes())?;
+    arquivo.sync_data()
+}
+
 impl GravadorJsonl {
     /// Acrescenta uma linha ao arquivo do dia atual, criando a pasta
     /// e o arquivo se preciso.
     fn escrever(&self, linha: &str, segundos: u64) -> io::Result<()> {
         fs::create_dir_all(&self.pasta)?;
-        let caminho = self.caminho_dia(segundos);
-        let mut arquivo = OpenOptions::new().create(true).append(true).open(caminho)?;
-        writeln!(arquivo, "{linha}")
+        anexar(&self.caminho_dia(segundos), linha)
     }
 }
 
@@ -116,9 +136,10 @@ pub fn anotar_desfecho(
     .to_string();
     let _trava = TRAVA.lock().unwrap_or_else(|e| e.into_inner());
     fs::create_dir_all(pasta)?;
-    let caminho = pasta.join(format!("decisor-{}.jsonl", dia_utc(segundos)));
-    let mut arquivo = OpenOptions::new().create(true).append(true).open(caminho)?;
-    writeln!(arquivo, "{linha}")
+    anexar(
+        &pasta.join(format!("decisor-{}.jsonl", dia_utc(segundos))),
+        &linha,
+    )
 }
 
 /// Um exemplo de treino: um caso com desfecho conhecido.

@@ -49,7 +49,7 @@ O que se espera ver: a primeira consulta devolve um número maior que zero (os c
 
 ### Cenário A: DB Corrompido
 Restaure o backup mais recente, com o gateway (e o daemon) parados:
-- Comando: `zylos-gateway dados restaurar <arquivo.zip>` (o arquivo vem de `~/.zylos/backups/`)
+- Comando: `zylos-gateway dados restaurar <arquivo.zip> --sim` (o arquivo vem de `~/.zylos/backups/`)
 - Esperado: o manifesto do backup é conferido, a pasta atual vai para `<pasta>.antes-<data>` e o backup é extraído. Depois suba o gateway com `scripts/zylos-start.sh`.
 
 ### Cenário B: Tabelas Vazias
@@ -59,7 +59,7 @@ O `ChannelsStore` roda migrations e o `seed_defaults()` (idempotente) quando o g
 
 ### Cenário C: Perda de Mensagens
 Mensagens não voltam sem backup. Restaure o backup mais recente:
-- Comando: `zylos-gateway dados restaurar <arquivo.zip>` (com o gateway parado)
+- Comando: `zylos-gateway dados restaurar <arquivo.zip> --sim` (com o gateway parado)
 - Verifique a integridade depois (seção Detection) e suba o gateway.
 
 ### Cenário D: Arquivo Ausente

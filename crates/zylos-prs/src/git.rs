@@ -13,6 +13,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
+use zylos_posse::dono;
 use zylos_repo_armadilha::diff::{auditar, ler_diff_tree, ler_ls_tree, resumo, Politica};
 
 /// Erro de git ou do comando de teste.
@@ -103,10 +104,17 @@ pub fn ambiente_do_teste(
 
 /// Apaga a pasta pessoal da fila (se existir) e a recria vazia. Só mexe nessa pasta.
 fn preparar_casa(casa: &Path) -> std::io::Result<()> {
-    if casa.exists() {
-        std::fs::remove_dir_all(casa)?;
+    if let Some(guardado) =
+        dono::abrir_espaco(casa, "fila-casa", "fila-casa").map_err(std::io::Error::other)?
+    {
+        tracing::warn!(
+            "a pasta {} não era nossa; guardada em {}",
+            casa.display(),
+            guardado.display()
+        );
     }
-    std::fs::create_dir_all(casa)
+    std::fs::create_dir_all(casa)?;
+    dono::marcar(casa, "fila-casa", "fila-casa").map_err(std::io::Error::other)
 }
 
 /// Configuração do clone da fila.
@@ -393,7 +401,18 @@ impl GitLocal {
             return Err(erro);
         }
         let wt = self.pasta_trabalho();
-        let _ = std::fs::remove_dir_all(&wt);
+        if let Some(guardado) = dono::abrir_espaco(&wt, "fila", "fila").map_err(|e| {
+            ErroGit::Io(
+                format!("não deu para abrir o espaço de {}", wt.display()),
+                std::io::Error::other(e),
+            )
+        })? {
+            tracing::warn!(
+                "a worktree {} não era nossa; guardada em {}",
+                wt.display(),
+                guardado.display()
+            );
+        }
         let _ = self.git(&["worktree", "prune"]);
         self.preparar_uma_vez(em)
     }
@@ -411,6 +430,13 @@ impl GitLocal {
         self.wt(&["reset", "--quiet", "--hard", em])?;
         // Sem -x: arquivos ignorados (target/) ficam, para o build ser incremental.
         self.wt(&["clean", "-fdq"])?;
+        // Também a worktree feita antes de existir a marca.
+        dono::marcar(&wt, "fila", "fila").map_err(|e| {
+            ErroGit::Io(
+                format!("não deu para marcar {}", wt.display()),
+                std::io::Error::other(e),
+            )
+        })?;
         Ok(())
     }
 
@@ -951,6 +977,50 @@ impl GitLocal {
             diff
         };
         Ok((base, mb, diff))
+    }
+
+    /// O arquivo existe no commit? Diferente de [`Self::ler_no_commit`], não confunde "não
+    /// existe" com "não consegui olhar".
+    pub fn existe_no_commit(&self, sha: &str, caminho: &str) -> Result<bool, ErroGit> {
+        let olhar = || self.git(&["ls-tree", "--name-only", sha, "--", caminho]);
+        let saida = olhar().or_else(|_| self.buscar().and_then(|_| olhar()))?;
+        Ok(!saida.trim().is_empty())
+    }
+
+    /// Mensagens dos commits que só o PR tem.
+    pub fn mensagens(&self, pr: &Pr) -> Result<String, ErroGit> {
+        let intervalo = format!("{}..{}", self.base_do_pr(pr)?, pr.sha);
+        self.git(&["log", "--format=%B", &intervalo])
+    }
+
+    /// Chave, caminho pessoal, e-mail ou id interno nos commits do PR (F54.2), já mascarados.
+    pub fn vazamentos(&self, pr: &Pr) -> Result<String, ErroGit> {
+        let base = self.base_do_pr(pr)?;
+        let ramo = &pr.ramo;
+        let veredito = crate::vazamento::verificar_push(
+            &self.repo,
+            &self.remoto,
+            &self.principal,
+            &format!("{ramo} {} {ramo} {base}", pr.sha),
+            crate::vazamento::visibilidade(&self.repo),
+        )
+        .map_err(|saida| ErroGit::Falhou {
+            args: "vazamentos".into(),
+            saida,
+        })?;
+        Ok(if veredito.barra() {
+            veredito.relatorio()
+        } else {
+            String::new()
+        })
+    }
+
+    /// Onde o PR saiu do principal: daí em diante os commits são só dele.
+    fn base_do_pr(&self, pr: &Pr) -> Result<String, ErroGit> {
+        self.buscar()?;
+        let principal = self.ref_remota(&self.principal);
+        let base = self.git(&["merge-base", &principal, &pr.sha])?;
+        Ok(base.trim().to_string())
     }
 
     pub fn trechos_conflito(&self, pr: &Pr) -> Result<String, ErroGit> {

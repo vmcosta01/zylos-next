@@ -232,8 +232,12 @@ Desde o F25.2 o laço manda ao modelo menos do que o registro conhece, sem perde
   volta, então rastro, aprovação e evidência usam sempre o nome interno.
 - **Carregamento preguiçoso**: com mais de 16 ferramentas, o modelo vê as essenciais
   (`plano`, `agente`, `humano`, `matematica`, `projeto`, `programa`) e `ferramentas.abrir`, que lista as outras
-  categorias e as abre quando ele pede. As categorias abertas ficam na execução e valem nas
-  retomadas.
+  categorias e as abre quando ele pede: por categoria, por nome de ferramenta ou procurando uma
+  palavra. Cada servidor MCP é uma categoria (`mcp.github`), e a que passa de 12 ferramentas só
+  abre por nome. O que foi aberto fica na execução e vale nas retomadas. Com 255 ferramentas, a
+  primeira volta leva menos de 1.000 tokens de ferramentas (34.21, com teste).
+- **Skills por nome**: quando a lista de skills não cabe, a descrição encurta para a primeira
+  frase e depois some, antes de a skill sumir.
 - **Resultados antigos menores**: resultado de ferramenta com mais de 2.000 caracteres que já
   ficou duas voltas para trás vira começo e fim com um aviso.
 - **Prefixo estável**: as ferramentas vão sempre na mesma ordem e `tool_choice: auto` (o
@@ -241,6 +245,21 @@ Desde o F25.2 o laço manda ao modelo menos do que o registro conhece, sem perde
 
 `ZYLOS_ECONOMIA_TOKENS=0` desliga tudo isso (para comparar ou diagnosticar). Benchmark em
 `docs/benchmarks/README.md`: 223 tokens por tarefa contra 226 do LangGraph (eram 350).
+
+## Mapa do código na memória (F39.47, F39.63, F39.74)
+
+Num projeto com repositório git, o zylos guarda quem chama, de quem depende e quem testa cada
+símbolo, preso ao commit (`<casa do zylos>/grafo/`, um banco por repositório). O bot começa a
+conversa com um resumo disso e com as ligações dos nomes que a mensagem cita, sem nenhuma
+ferramenta de código ligada. Quando o commit muda, o mapa é refeito em segundo plano, e a ligação
+de um arquivo alterado deixa de valer na hora. `ZYLOS_MAPA_CODIGO=0` desliga.
+
+- `codigo.simbolo`: onde o símbolo é definido, quem o usa, o que quebra se mudar e que testes o
+  cobrem, numa chamada só e sem servidor de linguagem.
+- `codigo.contexto`: escolhe os trechos pelo texto, pelo nome, pela importância do arquivo no
+  grafo e pelo que mudou há pouco no git.
+
+A medida está em [evals/codigo](../evals/codigo/README.md) e roda toda noite.
 
 ## Escrever uma ferramenta
 

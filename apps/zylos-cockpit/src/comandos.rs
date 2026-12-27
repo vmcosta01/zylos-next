@@ -101,6 +101,12 @@ pub const COMANDOS: &[Comando] = &[
         Acao::Tela(Tab::Execucoes),
     ),
     c(
+        "dia",
+        "Abre o painel do dia",
+        "Opens today's panel",
+        Acao::Tela(Tab::PainelDia),
+    ),
+    c(
         "tarefas",
         "Abre as tarefas",
         "Opens tasks",

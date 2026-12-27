@@ -53,6 +53,7 @@ pub enum Tab {
     Documentos,
     Tokens,
     Preferencias,
+    PainelDia,
 }
 
 /// Tudo o que identifica e nomeia uma aba, num lugar só (desembaraço C3): a classe CSS (que
@@ -68,7 +69,7 @@ struct InfoAba {
 }
 
 #[rustfmt::skip]
-const INFO: [InfoAba; 46] = [
+const INFO: [InfoAba; 47] = [
     InfoAba { tab: Tab::Agents, css: "tab-agents", chave: "tab.agents", nome: ("Agentes", "Agents"), descricao: ("Agentes", "Agents") },
     InfoAba { tab: Tab::Tasks, css: "tab-tasks", chave: "tab.tasks", nome: ("Tarefas", "Tasks"), descricao: ("Tarefas", "Tasks") },
     InfoAba { tab: Tab::Memory, css: "tab-memory", chave: "tab.memory", nome: ("Memória", "Memory"), descricao: ("Memória", "Memory") },
@@ -115,12 +116,13 @@ const INFO: [InfoAba; 46] = [
     InfoAba { tab: Tab::Documentos, css: "tab-documentos", chave: "tab.documentos", nome: ("Documentos", "Documents"), descricao: ("Documentos e busca por significado (RAG)", "Documents and search by meaning (RAG)") },
     InfoAba { tab: Tab::Tokens, css: "tab-tokens", chave: "tab.tokens", nome: ("Tokens e cofre", "Tokens and vault"), descricao: ("Tokens pessoais e cofre do tenant", "Personal tokens and tenant vault") },
     InfoAba { tab: Tab::Preferencias, css: "tab-preferencias", chave: "tab.preferencias", nome: ("Preferências", "Preferences"), descricao: ("Provedores, chaves, busca, atalho, notificações e assistente inicial", "Providers, keys, search, shortcut, notifications and setup wizard") },
+    InfoAba { tab: Tab::PainelDia, css: "tab-painel-dia", chave: "tab.painel_dia", nome: ("Painel do dia", "Today"), descricao: ("Prazos, publicações novas e processos parados", "Deadlines, new notices and stalled cases") },
 ];
 
 impl Tab {
     /// Todas as abas, na ordem exibida na barra de navegação (a do `enum` e de `INFO`).
-    pub const ALL: [Tab; 46] = {
-        let mut todas = [Tab::Agents; 46];
+    pub const ALL: [Tab; 47] = {
+        let mut todas = [Tab::Agents; 47];
         let mut i = 0;
         while i < todas.len() {
             todas[i] = INFO[i].tab;
@@ -238,6 +240,7 @@ impl Area {
                 Tab::Avatars,
             ],
             Area::Trabalho => &[
+                Tab::PainelDia,
                 Tab::Execucoes,
                 Tab::HitlApproval,
                 Tab::Fluxos,

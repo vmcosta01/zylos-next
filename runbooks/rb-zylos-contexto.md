@@ -140,7 +140,7 @@ Itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real. A poda
 | C5 | Só as 3 últimas imagens da conversa vão ao modelo | `crates/zylos-agente/src/imagens_pedido.rs` |
 | F39.17 | Estimador de relevância escolhe quais resultados antigos saem primeiro do contexto | `crates/zylos-agente/src/estimador.rs` |
 | F39.18 | O texto compactado fica guardado inteiro; dá para recuperar uma faixa ou buscar nele | `crates/zylos-agente/src/arquivo_contexto.rs` e `crates/zylos-agente/src/busca_contexto.rs` |
-| F39.24 | Mede quanto do conteúdo original sobreviveu ao resumo | `crates/zylos-agente/src/fidelidade.rs` |
+| F39.24 | Mede quanto do conteúdo original sobreviveu ao resumo | `crates/zylos-tokens/src/fidelidade.rs` |
 | F39.25 | Resumo que perdeu demais ganha uma segunda tentativa mais literal; se inventar, é recusado | `crates/zylos-agente/src/lib.rs` |
 | 25.2 | Eficiência de tokens: tokens por tarefa ≤ LangGraph | `crates/zylos-agente/src/economia.rs` |
 | 35.8 | Contexto em 3 camadas: poda de resultados, gravar na memória e só então compactar | PR merged no master |
@@ -149,6 +149,9 @@ Itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real. A poda
 | F39.21 | Saídas grandes sem perda | `crates/zylos-agente/src/ccr.rs` |
 | F39.22 | A compressão para de "engolir" erros reais e não perde o item importante em listas grandes | `crates/zylos-agente/tests/ccr_adversarial.rs` |
 | F39.41 | Respostas longas não estouram a janela: o resultado gigante vira resumo/memória, a conversa segue sem travar | `crates/zylos-agente/src/retencao.rs` |
+| 34.21 | Índice de ferramentas e skills só pelo nome; o esquema vem quando o bot abre a ferramenta (255 ferramentas cabem em menos de 1.000 tokens) | `crates/zylos-agente/src/economia.rs` e `crates/zylos-ferramentas/src/skills.rs` |
+| F39.26 | A avaliação do RAG mede também quanto da evidência chega ao modelo depois do corte | `crates/zylos-rag/tests/avaliacao.rs` |
+| F39.27 | Texto enxugado, opcional e desligado de fábrica: o modelo pequeno local escolhe as frases que respondem (medição em `docs/benchmarks/texto-enxugado.md`) | `crates/zylos-rag/src/enxugar.rs` |
 | 44.1 | `contexto.buscar`: depósitos do CCR, textos podados e páginas lidas | `crates/zylos-agente/src/busca_contexto.rs` |
 | 44.2 | Trecho literal pela intenção: saída > 16 KB mostra também 1-3 blocos inteiros | `crates/zylos-agente/src/trechos.rs` |
 | 44.3 | Fatiamento por estrutura: pedaços ≤ 4 KB, Markdown não cruza título | `crates/zylos-agente/src/trechos.rs` |

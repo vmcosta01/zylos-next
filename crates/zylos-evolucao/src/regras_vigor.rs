@@ -14,7 +14,6 @@
 //! ou rejeitou, e a que foi aposentada, não voltam sozinhas.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -142,12 +141,9 @@ fn acrescentar<T: Serialize + DeserializeOwned + ComData>(
     if let Some(p) = caminho.parent() {
         std::fs::create_dir_all(p).map_err(|e| ErroEvolucao::io(p, e))?;
     }
-    std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(caminho)
-        .and_then(|mut a| a.write_all(novas_linhas.as_bytes()))
-        .map_err(|e| ErroEvolucao::io(caminho, e))?;
+    let linhas: Vec<String> = novas_linhas.lines().map(str::to_string).collect();
+    zylos_egress::jsonl::anexar_linhas(caminho, &linhas)
+        .map_err(|e| ErroEvolucao::io(caminho, std::io::Error::other(e)))?;
     let texto = std::fs::read_to_string(caminho).map_err(|e| ErroEvolucao::io(caminho, e))?;
     if texto.lines().count() <= LIMITE_LINHAS {
         return Ok(());

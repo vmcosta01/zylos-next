@@ -7,6 +7,7 @@ license.workspace = true
 description = "Contador de tokens comum do zylos (F74.1): o tokenizador real do modelo de busca, quando há, e a queda explícita e medida para caracteres."
 
 [dependencies]
+serde = { workspace = true }
 tokenizers = { version = "0.23", default-features = false, features = ["onig"], optional = true }
 
 [features]

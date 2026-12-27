@@ -1,0 +1,33 @@
+[package]
+name = "zylos-ponte"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Ponte para programas sem API: autorização, onde o dado mora, mapa com provas e operações geradas do mapa (F73)."
+
+[dependencies]
+zylos-bancos-locais = { workspace = true }
+zylos-egress = { workspace = true }
+zylos-evidence-ledger = { workspace = true }
+zylos-ferramentas = { workspace = true }
+async-trait = "0.1"
+chrono = { workspace = true }
+encoding_rs = "0.8"
+hex = { workspace = true }
+regex = "1"
+rusqlite = { workspace = true, features = ["backup"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+tempfile = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+uuid = { workspace = true }
+walkdir = "2.5"
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.56"
+
+[lints]
+workspace = true

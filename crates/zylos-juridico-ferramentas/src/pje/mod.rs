@@ -2,6 +2,8 @@
 //! abre intimação, não protocola, e o sigiloso só sai com a liberação que a pessoa registrou.
 
 use std::path::{Path, PathBuf};
+
+use chrono::{DateTime, Utc};
 use std::sync::OnceLock;
 use std::time::Duration;
 
@@ -19,7 +21,7 @@ use estado::{conferir_numero, numero20, Estado};
 mod acervo;
 mod cliente;
 pub mod estado;
-mod html;
+pub(crate) mod html;
 
 const TEXTO_MAX: usize = 12_000;
 const MOVIMENTOS_MOSTRADOS: usize = 30;
@@ -127,6 +129,33 @@ impl Ferramenta for Pje {
             .map(Saida::texto)
             .map_err(|e| ErroFerramenta::falhou(format!("{e:#}")))
     }
+}
+
+/// Um processo lido, com o grau e quando foi lido.
+pub(crate) struct Lido {
+    pub processo: Processo,
+    pub grau: u8,
+    pub lido_em: DateTime<Utc>,
+}
+
+/// Os processos lidos do tenant, sem os que têm algum grau sigiloso e não estão liberados.
+pub(crate) fn lidos(casa: &Path, tenant: &str) -> Result<Vec<Lido>> {
+    let estado = Estado::novo(casa, tenant);
+    let mut v = Vec::new();
+    for numero20 in estado.processos()? {
+        let guardados = acervo::guardado(&estado, &numero20)?;
+        if guardados.iter().any(|g| g.processo.sigiloso()) && !estado.liberado(&numero20)? {
+            continue;
+        }
+        for g in guardados {
+            v.push(Lido {
+                processo: g.processo,
+                grau: g.grau,
+                lido_em: g.lido_em,
+            });
+        }
+    }
+    Ok(v)
 }
 
 /// O texto do processo guardado, para `juridico.autos` com `processo` (sem rede).
