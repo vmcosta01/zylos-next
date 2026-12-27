@@ -56,7 +56,7 @@ pub mod video;
 pub use embutidas::{
     interna, pedido_humano, CONTEXTO_BUSCAR, CONTEXTO_RECUPERAR, CONTEXTO_RECUPERAR_FAIXA,
     CONTROLE, DELEGAR, LOGIN, PEDIDOS, PERGUNTA, PLANO_APRESENTAR, PLANO_ATUALIZAR, PLANO_ESCREVER,
-    SEGREDO,
+    PLANO_TAREFA, SEGREDO,
 };
 pub mod documento_web;
 #[cfg(feature = "memoria")]
@@ -91,6 +91,8 @@ pub mod previa;
 pub mod programa;
 pub mod programa_api;
 pub mod programador;
+pub mod tarefa;
+pub use zylos_prs::conformidade::mesmo_modelo;
 pub mod recorte_leitura;
 pub mod renderizar;
 pub mod repositorio;
@@ -554,6 +556,8 @@ pub struct Contexto {
     /// A execução pode ler a memória do bot: ele tem `memoria.buscar` e a conversa não é
     /// temporária. Quem leva fatos para fora ([`agentes_externos`]) confere antes.
     pub le_memoria: bool,
+    /// A tarefa que o laço está fazendo; `None` = as regras de tarefa não valem.
+    pub tarefa: Option<std::sync::Arc<tarefa::Tarefa>>,
 }
 
 /// Canal de progresso de uma chamada (texto curto por aviso).

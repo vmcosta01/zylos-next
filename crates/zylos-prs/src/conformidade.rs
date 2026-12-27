@@ -6,7 +6,9 @@ use crate::modelo::{ArquivoMudado, StatusArquivo};
 
 pub const DOCUMENTO: &str = "docs/CONCEITOS-DESENVOLVIMENTO-IA.md";
 
-const PASTA_REGISTRO: &str = "docs/trackrecord.d/";
+pub const PASTA_REGISTRO: &str = "docs/trackrecord.d/";
+
+const TRACKRECORD_BASE: &str = "docs/deriva/trackrecord-base.txt";
 
 /// Extensões de código que não é Rust.
 const FORA_DO_RUST: &[&str] = &[
@@ -42,7 +44,7 @@ fn e_registro(a: &ArquivoMudado) -> bool {
 
 /// Motivos que pedem o sim da pessoa mesmo quando uma regra deixaria entrar.
 pub fn motivos_para_o_sim(arquivos: &[ArquivoMudado]) -> Vec<String> {
-    arquivos
+    let mut motivos: Vec<String> = arquivos
         .iter()
         .filter(|a| e_codigo_novo_fora_do_rust(a))
         .map(|a| {
@@ -51,7 +53,18 @@ pub fn motivos_para_o_sim(arquivos: &[ArquivoMudado]) -> Vec<String> {
                 a.caminho
             )
         })
-        .collect()
+        .collect();
+    if arquivos
+        .iter()
+        .any(|a| a.caminho == TRACKRECORD_BASE && a.adicionadas > 0)
+    {
+        motivos.push(
+            "acrescenta exceção à regra que só fecha fase com auditoria \
+             (`docs/deriva/trackrecord-base.txt`)"
+                .into(),
+        );
+    }
+    motivos
 }
 
 fn e_novo(a: &ArquivoMudado) -> bool {
@@ -70,29 +83,68 @@ fn e_codigo_novo_fora_do_rust(a: &ArquivoMudado) -> bool {
 
 /// Algum commit saiu de uma execução de bot? O programa põe a linha `Execucao: <id>` em todos.
 pub fn escrito_por_bot(mensagens: &str) -> bool {
-    mensagens
-        .lines()
-        .filter_map(|l| l.split_once(':'))
-        .any(|(chave, id)| chave.eq_ignore_ascii_case("Execucao") && !id.trim().is_empty())
+    !valores_do_trailer(mensagens, "Execucao").is_empty()
 }
 
 /// Os modelos que escreveram o PR, lidos da linha `Modelo: <id>` das mensagens de commit (posta
 /// pelo programa, não pelo bot). Sem repetição, na ordem em que aparecem.
 pub fn modelos_dos_commits(mensagens: &str) -> Vec<String> {
-    let mut modelos: Vec<String> = Vec::new();
+    valores_do_trailer(mensagens, "Modelo")
+}
+
+/// As execuções que escreveram o PR, lidas da linha `Execucao: <id>` das mensagens de commit.
+/// Sem repetição, na ordem em que aparecem.
+pub fn execucoes_dos_commits(mensagens: &str) -> Vec<String> {
+    valores_do_trailer(mensagens, "Execucao")
+}
+
+fn valores_do_trailer(mensagens: &str, chave: &str) -> Vec<String> {
+    let mut valores: Vec<String> = Vec::new();
     for linha in mensagens.lines() {
-        let Some((chave, valor)) = linha.split_once(':') else {
+        let Some((k, valor)) = linha.split_once(':') else {
             continue;
         };
         let valor = valor.trim();
-        if chave.eq_ignore_ascii_case("Modelo")
-            && !valor.is_empty()
-            && !modelos.iter().any(|m| m == valor)
+        if k.eq_ignore_ascii_case(chave) && !valor.is_empty() && !valores.iter().any(|v| v == valor)
         {
-            modelos.push(valor.to_string());
+            valores.push(valor.to_string());
         }
     }
-    modelos
+    valores
+}
+
+const PEDE_SIM: &str = "<!-- zylos:pede-sim ";
+
+/// A marca que o programa posta no corpo do PR para cada motivo que pede o sim da pessoa.
+/// Uma linha por motivo, sem quebras de linha nem caracteres que quebram o comentário.
+pub fn marcar_pede_sim(motivos: &[String]) -> String {
+    motivos
+        .iter()
+        .map(|m| {
+            let sem_marcas = m.replace(['<', '>'], " ").replace("--", " ");
+            let limpo: Vec<&str> = sem_marcas.split_whitespace().collect();
+            format!("{PEDE_SIM}{} -->", limpo.join(" "))
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Lê de volta os motivos marcados no corpo do PR, na ordem em que aparecem.
+pub fn pede_sim_do_corpo(corpo: &str) -> Vec<String> {
+    let mut motivos: Vec<String> = Vec::new();
+    for linha in corpo.lines() {
+        let Some((_, resto)) = linha.split_once(PEDE_SIM) else {
+            continue;
+        };
+        let Some((motivo, _)) = resto.split_once(" -->") else {
+            continue;
+        };
+        let motivo = motivo.trim();
+        if !motivo.is_empty() && !motivos.iter().any(|m| m == motivo) {
+            motivos.push(motivo.to_string());
+        }
+    }
+    motivos
 }
 
 /// É o mesmo modelo? Compara sem o provedor antes da última `/`, sem o sufixo entre colchetes
@@ -118,6 +170,87 @@ mod testes {
             removidas: 0,
             status,
         }
+    }
+
+    #[test]
+    fn trackrecord_base_com_adicionadas_pede_sim() {
+        let arquivos = [arquivo(
+            "docs/deriva/trackrecord-base.txt",
+            StatusArquivo::Modificado,
+        )];
+        let mut a = arquivos[0].clone();
+        a.adicionadas = 1;
+        let motivos = motivos_para_o_sim(&[a]);
+        assert_eq!(
+            motivos,
+            vec![
+"acrescenta exceção à regra que só fecha fase com auditoria (`docs/deriva/trackrecord-base.txt`)"
+.to_string()
+]
+        );
+    }
+
+    #[test]
+    fn trackrecord_base_so_tirando_linhas_nao_pede_sim() {
+        let mut a = arquivo(
+            "docs/deriva/trackrecord-base.txt",
+            StatusArquivo::Modificado,
+        );
+        a.adicionadas = 0;
+        a.removidas = 3;
+        assert!(motivos_para_o_sim(&[a]).is_empty());
+    }
+
+    #[test]
+    fn trackrecord_base_com_outro_caminho_nao_pede_sim() {
+        let mut a = arquivo("docs/deriva/outro.txt", StatusArquivo::Modificado);
+        a.adicionadas = 1;
+        assert!(motivos_para_o_sim(&[a]).is_empty());
+    }
+
+    #[test]
+    fn execucoes_dos_commits_sem_repeticao_e_na_ordem() {
+        let mensagens = "Execucao: e1\nExecucao: e2\nExecucao: e1\nExecucao: \nModelo: m1";
+        assert_eq!(
+            execucoes_dos_commits(mensagens),
+            vec!["e1".to_string(), "e2".to_string()]
+        );
+    }
+
+    #[test]
+    fn execucoes_dos_commits_sem_trailer_e_vazio() {
+        assert!(execucoes_dos_commits("sem trailer\n").is_empty());
+    }
+
+    #[test]
+    fn escrito_por_bot_usa_o_trailer_de_execucao() {
+        assert!(escrito_por_bot("Execucao: e1"));
+        assert!(!escrito_por_bot("Modelo: m1"));
+        assert!(!escrito_por_bot("Execucao: "));
+    }
+
+    #[test]
+    fn marcar_e_ler_pede_sim_ida_e_volta() {
+        let marcados = marcar_pede_sim(&["motivo um".into(), "com <tag> e -- traço".into()]);
+        assert_eq!(
+            pede_sim_do_corpo(&marcados),
+            vec!["motivo um".to_string(), "com tag e traço".to_string()]
+        );
+    }
+
+    #[test]
+    fn marcar_pede_sim_tira_quebras_de_linha() {
+        let marcados = marcar_pede_sim(&["linha um\nlinha dois".into()]);
+        assert!(!marcados.contains('\n'));
+        assert_eq!(
+            pede_sim_do_corpo(&marcados),
+            vec!["linha um linha dois".to_string()]
+        );
+    }
+
+    #[test]
+    fn pede_sim_do_corpo_sem_marca_e_vazio() {
+        assert!(pede_sim_do_corpo("corpo comum\n<!-- outro -->").is_empty());
     }
 
     #[test]

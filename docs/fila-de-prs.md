@@ -55,6 +55,10 @@ login do zylos, ou com a linha `Execucao:` que o programa põe nos commits dos b
 | Revisão por outro modelo | a fila revisa todo PR de bot, também o que precisa do sim. Se um revisor é o modelo que escreveu (linha `Modelo:` do commit), o PR é bloqueado. Sem `revisao_codigo` configurado, nada entra por regra, e o pedido do sim diz que ninguém revisou |
 | Código novo em Rust | a fila pede o sim e diz o motivo |
 | Resumo aprovado antes de tarefa grande | o bot que programa começa no modo plano e não muda nada até a pessoa aprovar (`ZYLOS_RESUMO_ANTES=0` desliga, `1` vale para todos os bots; "teste rápido" na tarefa passa direto) |
+| Plano escrito em toda tarefa de programação | o bot que programa não grava arquivo antes de `plano.tarefa` (o que muda, os arquivos e como provar), que outro modelo confere; arquivo fora do plano é recusado ao gravar e ao abrir o PR. Na terceira recusa do outro modelo quem decide é a pessoa. Sem outro modelo configurado o plano vale, e a fila pede o sim (`ZYLOS_REGRAS_TAREFA=0` desliga esta e as duas linhas seguintes no bot) |
+| Simplificação antes do PR | `github.abrir_pr` recusa enquanto o `simplificador-codigo` não rodar depois da última mudança. Só documento não precisa; bot que não pode chamar o simplificador abre, e a fila pede o sim |
+| Uma conversa nova por tarefa | depois de abrir um PR, a mesma conversa não cria outro ramo nem abre outro PR (continuar o mesmo pode). A fila pede o sim quando a mesma `Execucao:` aparece em dois PRs. Subagente não abre PR |
+| Fase só fecha com auditoria | o CI recusa (`cargo xtask trackrecord`); PR de bot que acrescenta exceção em `docs/deriva/trackrecord-base.txt` pede o sim |
 | Saber que modelo escreveu | sem a linha `Modelo:` nos commits, a fila pede o sim e diz o motivo |
 
 O sim dado antes de a pessoa saber que não houve revisão, ou que ela bloqueou, não vale; o que vem
