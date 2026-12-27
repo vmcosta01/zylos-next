@@ -246,6 +246,7 @@ Antes de qualquer byte deixar a máquina, um recibo é gravado de forma durável
 ### 4.6. Máscara
 
 A máscara troca segredos, chaves de API, CPF, CNPJ, cartão ou IBAN por marcas como `[[CPF_1]]`. O mesmo valor ganha sempre a mesma marca durante a execução. Na volta, a máscara troca as marcas pelos valores de verdade, só aqui na máquina. O provedor nunca vê o valor.
+O CNPJ com letras, emitido desde 31/07/2026, também é mascarado (91.2), com ou sem pontuação, quando os dois dígitos finais conferem pela regra da Receita. Cortado no fim do texto, só a forma pontuada em maiúsculas é reconhecida.
 
 A tabela marca → valor vive só na memória do processo e nunca é serializada.
 

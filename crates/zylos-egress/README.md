@@ -36,7 +36,7 @@ Inspirado em: OpenDuet (`egress.ts`), AnyModelBot (password masking), Rerun (app
 | Email RFC 5322 simplificado | email | 0.95 | Não | — |
 | Telefone BR (+55, DDD, 9 dígitos) | phone | 0.85 | Não | Mínimo 10 dígitos |
 | CPF (XXX.XXX.XXX-XX) | brazilian_tax_id | 0.99 | Não | Dígitos verificadores mod-11 |
-| CNPJ (XX.XXX.XXX/XXXX-XX) | brazilian_tax_id | 0.99 | Não | Dígitos verificadores mod-11 |
+| CNPJ (XX.XXX.XXX/XXXX-XX), numérico ou com letras | brazilian_tax_id | 0.99 | Não | Dígitos verificadores mod-11 |
 | Cartão de crédito (13-16 dígitos) | credit_card | 0.98 | **Sim** | Algoritmo Luhn |
 | API key/secret/token/password | secret | 0.95 | **Sim** | Regex multi-pattern |
 | GitHub PAT (ghp_*) | secret | 0.95 | **Sim** | Prefix match |
