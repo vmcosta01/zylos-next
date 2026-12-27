@@ -13,6 +13,8 @@ use std::collections::HashMap;
 #[derive(Debug, Clone, Copy)]
 pub struct Pesos {
     pub texto: f64,
+    /// O resumo do arquivo em linguagem comum (F92.1); sem resumo, vale zero.
+    pub resumo: f64,
     pub simbolo: f64,
     pub caminho: f64,
     pub importancia: f64,
@@ -25,6 +27,7 @@ impl Default for Pesos {
     fn default() -> Self {
         Self {
             texto: 1.0,
+            resumo: 1.5,
             simbolo: 0.5,
             caminho: 0.3,
             importancia: 0.15,
@@ -39,6 +42,7 @@ impl Default for Pesos {
 pub struct SinaisDoArquivo {
     pub arquivo: String,
     pub texto: f64,
+    pub resumo: f64,
     pub simbolo: f64,
     pub caminho: f64,
     pub importancia: f64,
@@ -49,7 +53,10 @@ pub struct SinaisDoArquivo {
 impl SinaisDoArquivo {
     /// Importância e mudança multiplicam: sozinhas não respondem à pergunta.
     pub fn nota(&self, p: &Pesos) -> f64 {
-        let base = p.texto * self.texto + p.simbolo * self.simbolo + p.caminho * self.caminho;
+        let base = p.texto * self.texto
+            + p.resumo * self.resumo
+            + p.simbolo * self.simbolo
+            + p.caminho * self.caminho;
         let reforco = 1.0 + p.importancia * self.importancia + p.mudanca * self.mudanca;
         base * reforco * if self.de_teste { p.teste } else { 1.0 }
     }
@@ -57,6 +64,7 @@ impl SinaisDoArquivo {
     fn motivos(&self) -> Vec<&'static str> {
         [
             ("texto", self.texto > 0.3),
+            ("resumo", self.resumo > 0.3),
             ("nome", self.simbolo > 0.3),
             ("caminho", self.caminho > 0.2),
             ("central", self.importancia > 0.5),
@@ -78,6 +86,8 @@ pub struct ArquivoRanqueado {
 
 const K1: f64 = 1.2;
 const B: f64 = 0.75;
+/// Quanto pesa, ao lado da palavra da pessoa, a palavra que um modelo acrescentou (F92.1).
+const PALAVRA_A_MAIS: f64 = 0.35;
 /// Uma mudança cai para 37% da força a cada 14 dias (em segundos).
 const DESBOTA: f64 = 14.0 * 24.0 * 60.0 * 60.0;
 
@@ -137,6 +147,88 @@ fn radicais(texto: &str) -> Vec<String> {
     saida
 }
 
+/// O que se procura: a pergunta da pessoa e, se houver, palavras que um modelo acrescentou
+/// (sinônimos, termos técnicos). As acrescentadas só contam no texto e nos resumos.
+#[derive(Debug, Clone, Copy)]
+pub struct Procura<'q> {
+    pub pergunta: &'q str,
+    pub palavras: &'q str,
+}
+
+impl<'q> From<&'q str> for Procura<'q> {
+    fn from(pergunta: &'q str) -> Self {
+        Self {
+            pergunta,
+            palavras: "",
+        }
+    }
+}
+
+/// Contagem dos radicais procurados num conjunto de textos, um por arquivo.
+struct Contagens {
+    /// Por arquivo: quantas vezes cada radical aparece e quantos radicais há ao todo.
+    por_arquivo: Vec<(Vec<u32>, usize)>,
+    media: f64,
+}
+
+impl Contagens {
+    fn de<'t>(textos: impl Iterator<Item = &'t str>, procurados: &HashMap<String, usize>) -> Self {
+        let por_arquivo: Vec<(Vec<u32>, usize)> = textos
+            .map(|texto| {
+                let mut vezes = vec![0u32; procurados.len()];
+                let mut total = 0;
+                cada_radical(texto, |r| {
+                    total += 1;
+                    if let Some(v) = procurados.get(r).and_then(|&i| vezes.get_mut(i)) {
+                        *v += 1;
+                    }
+                });
+                (vezes, total)
+            })
+            .collect();
+        let palavras: usize = por_arquivo.iter().map(|(_, total)| total).sum();
+        Self {
+            media: (palavras as f64 / por_arquivo.len().max(1) as f64).max(1.0),
+            por_arquivo,
+        }
+    }
+
+    fn vezes(contagem: &(Vec<u32>, usize), radical: usize) -> f64 {
+        f64::from(contagem.0.get(radical).copied().unwrap_or(0))
+    }
+
+    /// O radical raro diz mais que o comum.
+    fn raridade(&self, radical: usize) -> f64 {
+        let n = self.por_arquivo.len() as f64;
+        let em = |c: &&(Vec<u32>, usize)| Self::vezes(c, radical) > 0.0;
+        let df = self.por_arquivo.iter().filter(em).count() as f64;
+        (1.0 + (n - df + 0.5) / (df + 0.5)).ln()
+    }
+
+    /// BM25 de cada arquivo, de 0 a 1 (o melhor vale 1).
+    fn notas(&self, radicais: &[(usize, f64)]) -> Vec<f64> {
+        let pesados: Vec<(usize, f64)> = radicais
+            .iter()
+            .map(|&(r, peso)| (r, peso * self.raridade(r)))
+            .collect();
+        let mut notas: Vec<f64> = self
+            .por_arquivo
+            .iter()
+            .map(|c| {
+                let tamanho = K1 * (1.0 - B + B * c.1 as f64 / self.media);
+                let nota = pesados.iter().map(|&(r, peso)| {
+                    let vezes = Self::vezes(c, r);
+                    peso * vezes * (K1 + 1.0) / (vezes + tamanho)
+                });
+                nota.sum()
+            })
+            .collect();
+        let maior = notas.iter().copied().fold(f64::MIN_POSITIVE, f64::max);
+        notas.iter_mut().for_each(|n| *n /= maior);
+        notas
+    }
+}
+
 /// Tudo o que não muda de uma pergunta para outra: as contagens do texto, a importância de
 /// cada arquivo no grafo e o que mudou há pouco.
 pub struct Relevancia<'a> {
@@ -145,9 +237,8 @@ pub struct Relevancia<'a> {
     mudancas: &'a HashMap<String, f64>,
     /// Posição de cada radical nas contagens.
     radicais: HashMap<String, usize>,
-    /// Por arquivo: quantas vezes cada radical aparece e quantos radicais há ao todo.
-    contagens: Vec<(Vec<u32>, usize)>,
-    media: f64,
+    texto: Contagens,
+    resumo: Option<Contagens>,
     importancia: Vec<f64>,
     simbolos: HashMap<&'a str, Vec<usize>>,
 }
@@ -165,22 +256,6 @@ impl<'a> Relevancia<'a> {
             let novo = procurados.len();
             procurados.entry(r).or_insert(novo);
         }
-        let contagens: Vec<(Vec<u32>, usize)> = textos
-            .iter()
-            .map(|(_, texto)| {
-                let mut vezes = vec![0u32; procurados.len()];
-                let mut total = 0;
-                cada_radical(texto, |r| {
-                    total += 1;
-                    if let Some(v) = procurados.get(r).and_then(|&i| vezes.get_mut(i)) {
-                        *v += 1;
-                    }
-                });
-                (vezes, total)
-            })
-            .collect();
-        let palavras: usize = contagens.iter().map(|(_, total)| total).sum();
-
         let mut simbolos: HashMap<&str, Vec<usize>> = HashMap::new();
         for s in g.simbolos.iter().filter(|s| !eh_sintetico(s)) {
             simbolos.entry(&s.arquivo).or_default().push(s.id);
@@ -198,66 +273,74 @@ impl<'a> Relevancia<'a> {
             g,
             textos,
             mudancas,
-            media: (palavras as f64 / textos.len().max(1) as f64).max(1.0),
+            texto: Contagens::de(textos.iter().map(|(_, t)| t.as_str()), &procurados),
+            resumo: None,
             radicais: procurados,
-            contagens,
             importancia,
             simbolos,
         }
     }
 
+    /// Procura também nos resumos dos arquivos (caminho → resumo em linguagem comum, F92.1).
+    pub fn com_resumos(mut self, resumos: &HashMap<String, String>) -> Self {
+        let textos = self.textos.iter();
+        let textos = textos.map(|(a, _)| resumos.get(a).map_or("", String::as_str));
+        self.resumo = (!resumos.is_empty()).then(|| Contagens::de(textos, &self.radicais));
+        self
+    }
+
     /// Radicais da pergunta com o peso de cada um: o raro no projeto diz mais que o comum.
     fn pesados(&self, pergunta: &str) -> Vec<(String, f64)> {
-        let n = self.contagens.len() as f64;
+        let raridade = |r: &String| {
+            self.radicais
+                .get(r)
+                .map_or(0.0, |&i| self.texto.raridade(i))
+        };
         radicais(pergunta)
             .into_iter()
             .map(|r| {
-                let em = self.contagens.iter().filter(|c| self.vezes(c, &r) > 0.0);
-                let df = em.count() as f64;
-                let idf = (1.0 + (n - df + 0.5) / (df + 0.5)).ln();
-                (r, idf)
+                let peso = raridade(&r);
+                (r, peso)
             })
             .collect()
     }
 
-    fn vezes(&self, contagem: &(Vec<u32>, usize), radical: &str) -> f64 {
-        let i = self.radicais.get(radical);
-        let v = i.and_then(|&i| contagem.0.get(i)).copied();
-        f64::from(v.unwrap_or(0))
-    }
-
-    fn bm25(&self, contagem: &(Vec<u32>, usize), pesados: &[(String, f64)]) -> f64 {
-        let tamanho = K1 * (1.0 - B + B * contagem.1 as f64 / self.media);
-        pesados
-            .iter()
-            .map(|(r, idf)| {
-                let vezes = self.vezes(contagem, r);
-                idf * vezes * (K1 + 1.0) / (vezes + tamanho)
-            })
-            .sum()
+    /// Posição e peso de cada radical procurado: 1 na pergunta, menos nas palavras a mais.
+    fn procurados(&self, q: Procura) -> Vec<(usize, f64)> {
+        let mut v: Vec<(usize, f64)> = Vec::new();
+        for (texto, peso) in [(q.pergunta, 1.0), (q.palavras, PALAVRA_A_MAIS)] {
+            for i in radicais(texto).iter().filter_map(|r| self.radicais.get(r)) {
+                if !v.iter().any(|(j, _)| j == i) {
+                    v.push((*i, peso));
+                }
+            }
+        }
+        v
     }
 
     /// Os sinais de cada arquivo que responde a alguma parte da pergunta.
-    pub fn sinais(&self, pergunta: &str) -> Vec<SinaisDoArquivo> {
-        let pesados = self.pesados(pergunta);
-        let notas: Vec<f64> = self
-            .contagens
-            .iter()
-            .map(|c| self.bm25(c, &pesados))
-            .collect();
-        let maior = notas.iter().copied().fold(f64::MIN_POSITIVE, f64::max);
+    pub fn sinais<'q>(&self, q: impl Into<Procura<'q>>) -> Vec<SinaisDoArquivo> {
+        let q = q.into();
+        let pesados = self.pesados(q.pergunta);
+        let procurados = self.procurados(q);
+        let texto = self.texto.notas(&procurados);
+        let resumo = match &self.resumo {
+            Some(c) => c.notas(&procurados),
+            None => vec![0.0; texto.len()],
+        };
         self.textos
             .iter()
-            .zip(&notas)
+            .zip(texto.into_iter().zip(resumo))
             .zip(&self.importancia)
-            .map(|(((arquivo, _), nota), importancia)| {
+            .map(|(((arquivo, _), (texto, resumo)), importancia)| {
                 let ids = self.simbolos.get(arquivo.as_str());
                 let nomes = ids
                     .into_iter()
                     .flatten()
                     .filter_map(|&i| self.g.simbolos.get(i));
                 SinaisDoArquivo {
-                    texto: nota / maior,
+                    texto,
+                    resumo,
                     simbolo: nomes.map(|s| fracao(&s.nome, &pesados)).fold(0.0, f64::max),
                     caminho: fracao(arquivo, &pesados),
                     importancia: *importancia,
@@ -266,14 +349,19 @@ impl<'a> Relevancia<'a> {
                     arquivo: arquivo.clone(),
                 }
             })
-            .filter(|s| s.texto + s.simbolo + s.caminho > 0.0)
+            .filter(|s| s.texto + s.resumo + s.simbolo + s.caminho > 0.0)
             .collect()
     }
 
     /// Os arquivos mais relevantes, da maior nota para a menor.
-    pub fn arquivos(&self, pergunta: &str, p: &Pesos, limite: usize) -> Vec<ArquivoRanqueado> {
+    pub fn arquivos<'q>(
+        &self,
+        q: impl Into<Procura<'q>>,
+        p: &Pesos,
+        limite: usize,
+    ) -> Vec<ArquivoRanqueado> {
         let mut v: Vec<ArquivoRanqueado> = self
-            .sinais(pergunta)
+            .sinais(q)
             .into_iter()
             .map(|s| ArquivoRanqueado {
                 nota: s.nota(p),
