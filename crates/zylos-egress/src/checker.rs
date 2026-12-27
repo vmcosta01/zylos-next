@@ -18,8 +18,9 @@ static PHONE_BR_PATTERN: LazyLock<Regex> =
 static CPF_PATTERN: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\d{3}\.\d{3}\.\d{3}-\d{2}").unwrap());
 
-static CNPJ_PATTERN: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}").unwrap());
+static CNPJ_PATTERN: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"[0-9A-Za-z]{2}\.[0-9A-Za-z]{3}\.[0-9A-Za-z]{3}/[0-9A-Za-z]{4}-\d{2}").unwrap()
+});
 
 static CREDIT_CARD_PATTERN: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\b(?:\d[ -]*?){13,16}\b").unwrap());
@@ -335,36 +336,29 @@ pub fn validate_cpf(cpf: &str) -> bool {
     digits[9] == calc_digit(9) && digits[10] == calc_digit(10)
 }
 
-/// Validação básica de CNPJ (formato + dígitos não repetidos)
+/// CNPJ com os dígitos verificadores certos, numérico ou com letras (Receita, desde 31/07/2026).
+/// As 12 primeiras posições valem o código ASCII menos 48; as duas últimas são sempre números.
+/// Fonte: gov.br/receitafederal, documentos técnicos do CNPJ, `manual-dv-cnpj.pdf`.
 pub fn validate_cnpj(cnpj: &str) -> bool {
-    let digits: Vec<u32> = cnpj.chars().filter_map(|c| c.to_digit(10)).collect();
-    if digits.len() != 14 {
+    let v: Vec<u32> = cnpj
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| u32::from(c.to_ascii_uppercase()) - 48)
+        .collect();
+    if v.len() != 14 || v[12] > 9 || v[13] > 9 || v.iter().all(|&d| d == v[0]) {
         return false;
     }
-    // Rejeitar CNPJs com todos os dígitos iguais
-    if digits.iter().all(|&d| d == digits[0]) {
-        return false;
-    }
-    // Validação completa dos dígitos verificadores do CNPJ
-    let weights_1: [u32; 12] = [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
-    let sum1: u32 = digits[..12]
-        .iter()
-        .zip(weights_1.iter())
-        .map(|(&d, &w)| d * w)
-        .sum();
-    let rem1 = sum1 % 11;
-    let d1 = if rem1 < 2 { 0 } else { 11 - rem1 };
-
-    let weights_2: [u32; 13] = [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
-    let sum2: u32 = digits[..13]
-        .iter()
-        .zip(weights_2.iter())
-        .map(|(&d, &w)| d * w)
-        .sum();
-    let rem2 = sum2 % 11;
-    let d2 = if rem2 < 2 { 0 } else { 11 - rem2 };
-
-    digits[12] == d1 && digits[13] == d2
+    const PESOS: [u32; 13] = [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+    let digito = |base: &[u32]| {
+        let pesos = &PESOS[PESOS.len() - base.len()..];
+        let resto = base.iter().zip(pesos).map(|(d, p)| d * p).sum::<u32>() % 11;
+        if resto < 2 {
+            0
+        } else {
+            11 - resto
+        }
+    };
+    v[12] == digito(&v[..12]) && v[13] == digito(&v[..13])
 }
 
 #[cfg(test)]
@@ -609,11 +603,29 @@ mod tests {
     #[test]
     fn test_validate_cnpj_valid() {
         assert!(validate_cnpj("11.222.333/0001-81"));
+        // Exemplo oficial da Receita: letras nas 12 primeiras posições.
+        assert!(validate_cnpj("12.ABC.345/01DE-35"));
+        assert!(validate_cnpj("12.abc.345/01de-35"));
+        assert!(validate_cnpj("12ABC34501DE35"));
     }
 
     #[test]
     fn test_validate_cnpj_invalid() {
         assert!(!validate_cnpj("11.111.111/1111-11"));
         assert!(!validate_cnpj("00.000.000/0000-00"));
+        // Dígito verificador errado.
+        assert!(!validate_cnpj("12.ABC.345/01DE-36"));
+        // Letra no lugar do dígito final.
+        assert!(!validate_cnpj("12.ABC.345/01DE-3A"));
+    }
+
+    #[test]
+    fn test_detect_cnpj_com_letras() {
+        let achados = EgressChecker::new()
+            .check("empresa 12.ABC.345/01DE-35")
+            .findings;
+        assert_eq!(achados.len(), 1);
+        assert_eq!(achados[0].rule_name, "cnpj_builtin");
+        assert_eq!(achados[0].matched_text, "12.ABC.345/01DE-35");
     }
 }
