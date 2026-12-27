@@ -19,11 +19,23 @@ struct ResumoManha {
     hora: String,
 }
 
+/// Resumo antes de tarefa grande.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum ResumoAntes {
+    #[default]
+    QuemPrograma,
+    Todos,
+    Nunca,
+}
+
 /// O corpo do PUT, e o que o GET traz dentro de `ajustes`.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 struct Ajustes {
     copia: Copia,
     resumo_manha: ResumoManha,
+    #[serde(default)]
+    resumo_antes: ResumoAntes,
     #[serde(default)]
     resposta_direta: bool,
 }
@@ -34,6 +46,8 @@ struct Ajustes {
 struct TravadoPor {
     copia: Option<String>,
     resumo_manha: Option<String>,
+    #[serde(default)]
+    resumo_antes: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -53,6 +67,7 @@ fn montar_envio(
     manter: &str,
     ligado: bool,
     hora: &str,
+    resumo_antes: ResumoAntes,
     resposta_direta: bool,
 ) -> Result<Ajustes, String> {
     let numero = |t: &str| {
@@ -74,6 +89,7 @@ fn montar_envio(
             ligado,
             hora: hora.trim().to_string(),
         },
+        resumo_antes,
         resposta_direta,
     })
 }
@@ -97,6 +113,7 @@ pub fn AjustesAutomaticos() -> impl IntoView {
     let copia_manter = RwSignal::new(String::new());
     let resumo_ligado = RwSignal::new(false);
     let resumo_hora = RwSignal::new(String::new());
+    let resumo_antes = RwSignal::new(ResumoAntes::default());
     let resposta_direta = RwSignal::new(false);
     let travado = RwSignal::new(TravadoPor::default());
     let ultima = RwSignal::new(None::<String>);
@@ -112,6 +129,7 @@ pub fn AjustesAutomaticos() -> impl IntoView {
         copia_manter.try_set(r.ajustes.copia.manter.to_string());
         resumo_ligado.try_set(r.ajustes.resumo_manha.ligado);
         resumo_hora.try_set(r.ajustes.resumo_manha.hora);
+        resumo_antes.try_set(r.ajustes.resumo_antes);
         resposta_direta.try_set(r.ajustes.resposta_direta);
         travado.try_set(r.travado_por);
         ultima.try_set(r.ultima_copia);
@@ -136,6 +154,7 @@ pub fn AjustesAutomaticos() -> impl IntoView {
             &copia_manter.get_untracked(),
             resumo_ligado.get_untracked(),
             &resumo_hora.get_untracked(),
+            resumo_antes.get_untracked(),
             resposta_direta.get_untracked(),
         ) {
             Ok(e) => e,
@@ -226,6 +245,32 @@ pub fn AjustesAutomaticos() -> impl IntoView {
                             disabled=move || travado.with(|t| t.resumo_manha.is_some())
                             on:input=move |ev| resumo_hora.set(event_target_value(&ev)) />
                     </label>
+                    <h3>{crate::t!("Resumo antes de tarefa grande", "Summary before a big task")}</h3>
+                    <p class="muted">{crate::t!(
+                        "Antes de começar uma tarefa grande, o bot mostra um resumo simples do que vai mudar e só começa depois do seu sim.",
+                        "Before starting a big task, the bot shows a simple summary of what will change and only starts after your yes."
+                    )}</p>
+                    {move || travado.get().resumo_antes.map(|nome| view! {
+                        <p class="muted" data-teste="resumo-antes-travado">
+                            {crate::t!("Definido por uma variável do sistema neste computador (", "Set by a system variable on this computer (")}
+                            {nome}
+                            {")"}
+                        </p>
+                    })}
+                    <label>
+                        {crate::t!("Resumo antes de tarefa grande", "Summary before a big task")}
+                        <select class="input" data-teste="resumo-antes"
+                            disabled=move || travado.with(|t| t.resumo_antes.is_some())
+                            on:change=move |ev| resumo_antes.set(match event_target_value(&ev).as_str() {
+                                "todos" => ResumoAntes::Todos,
+                                "nunca" => ResumoAntes::Nunca,
+                                _ => ResumoAntes::QuemPrograma,
+                            })>
+                            <option value="quem_programa" selected=move || resumo_antes.get() == ResumoAntes::QuemPrograma>{crate::t!("Só nos bots que programam (recomendado)", "Only on bots that program (recommended)")}</option>
+                            <option value="todos" selected=move || resumo_antes.get() == ResumoAntes::Todos>{crate::t!("Em todos os bots", "On all bots")}</option>
+                            <option value="nunca" selected=move || resumo_antes.get() == ResumoAntes::Nunca>{crate::t!("Nunca", "Never")}</option>
+                        </select>
+                    </label>
                     <h3>{crate::t!("Respostas diretas", "Direct replies")}</h3>
                     <p class="muted">{crate::t!(
                         "O zylos começa pela resposta, sem saudação nem despedida.",
@@ -257,12 +302,13 @@ mod testes {
 
     #[test]
     fn envio_tem_o_formato_do_gateway() {
-        let e = montar_envio(true, " 12 ", "3", true, "07:30", true).unwrap();
+        let e = montar_envio(true, " 12 ", "3", true, "07:30", ResumoAntes::Todos, true).unwrap();
         assert_eq!(
             serde_json::to_value(e).unwrap(),
             serde_json::json!({
                 "copia": {"ligada": true, "horas": 12, "manter": 3},
                 "resumo_manha": {"ligado": true, "hora": "07:30"},
+                "resumo_antes": "todos",
                 "resposta_direta": true,
             })
         );
@@ -270,8 +316,19 @@ mod testes {
 
     #[test]
     fn numero_ruim_avisa_em_vez_de_virar_o_padrao() {
-        assert!(montar_envio(true, "", "7", false, "08:00", false).is_err());
-        assert!(montar_envio(true, "24", "abc", false, "08:00", false).is_err());
+        assert!(
+            montar_envio(true, "", "7", false, "08:00", ResumoAntes::default(), false).is_err()
+        );
+        assert!(montar_envio(
+            true,
+            "24",
+            "abc",
+            false,
+            "08:00",
+            ResumoAntes::default(),
+            false
+        )
+        .is_err());
     }
 
     #[test]
@@ -286,7 +343,28 @@ mod testes {
         }))
         .unwrap();
         assert!(!r.ajustes.resposta_direta);
+        assert_eq!(r.ajustes.resumo_antes, ResumoAntes::QuemPrograma);
         assert_eq!(r.ajustes.copia.manter, 7);
         assert!(r.travado_por.copia.is_some() && r.travado_por.resumo_manha.is_none());
+        assert!(r.travado_por.resumo_antes.is_none());
+    }
+
+    #[test]
+    fn le_resumo_antes_e_travado() {
+        let r: Resposta = serde_json::from_value(serde_json::json!({
+            "ajustes": {
+                "copia": {"ligada": true, "horas": 24, "manter": 7},
+                "resumo_manha": {"ligado": false, "hora": "08:00"},
+                "resumo_antes": "nunca",
+            },
+            "travado_por": {"copia": null, "resumo_manha": null, "resumo_antes": "ZYLOS_RESUMO_ANTES"},
+            "ultima_copia": null,
+        }))
+        .unwrap();
+        assert_eq!(r.ajustes.resumo_antes, ResumoAntes::Nunca);
+        assert_eq!(
+            r.travado_por.resumo_antes.as_deref(),
+            Some("ZYLOS_RESUMO_ANTES")
+        );
     }
 }

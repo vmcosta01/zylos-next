@@ -54,7 +54,7 @@ login do zylos, ou com a linha `Execucao:` que o programa põe nos commits dos b
 | Registro novo em `docs/trackrecord.d/` | `github.abrir_pr` recusa; a fila deixa o PR fora |
 | Revisão por outro modelo | a fila revisa todo PR de bot, também o que precisa do sim. Se um revisor é o modelo que escreveu (linha `Modelo:` do commit), o PR é bloqueado. Sem `revisao_codigo` configurado, nada entra por regra, e o pedido do sim diz que ninguém revisou |
 | Código novo em Rust | a fila pede o sim e diz o motivo |
-| Resumo aprovado antes de tarefa grande | o bot que programa começa no modo plano e não muda nada até a pessoa aprovar (`ZYLOS_RESUMO_ANTES=0` desliga, `1` vale para todos os bots; "teste rápido" na tarefa passa direto) |
+| Resumo aprovado antes de tarefa grande | o bot que programa começa no modo plano e não muda nada até a pessoa aprovar (em Preferências > Ajustes automáticos dá para valer em todos os bots ou desligar; `ZYLOS_RESUMO_ANTES`, com `1` ou `0`, manda por cima da tela; "teste rápido" na tarefa passa direto) |
 | Plano escrito em toda tarefa de programação | o bot que programa não grava arquivo antes de `plano.tarefa` (o que muda, os arquivos e como provar), que outro modelo confere; arquivo fora do plano é recusado ao gravar e ao abrir o PR. Na terceira recusa do outro modelo quem decide é a pessoa. Sem outro modelo configurado o plano vale, e a fila pede o sim (`ZYLOS_REGRAS_TAREFA=0` desliga esta e as duas linhas seguintes no bot) |
 | Simplificação antes do PR | `github.abrir_pr` recusa enquanto o `simplificador-codigo` não rodar depois da última mudança. Só documento não precisa; bot que não pode chamar o simplificador abre, e a fila pede o sim |
 | Uma conversa nova por tarefa | depois de abrir um PR, a mesma conversa não cria outro ramo nem abre outro PR (continuar o mesmo pode). A fila pede o sim quando a mesma `Execucao:` aparece em dois PRs. Subagente não abre PR |
@@ -114,8 +114,26 @@ o acesso, e as ferramentas dos agentes não o veem. Sem ela, vale `ZYLOS_GITHUB_
 | `zylos prs rodar` | Uma rodada de verdade. Com `--jornadas`, repete depois a jornada (48.6) dos PRs prontos que ainda não têm prova no commit atual. |
 | `zylos prs sim <n>` | Dá o sim para o PR no commit atual dele. |
 | `zylos prs nao <n>` | Retira o sim. |
+| `zylos prs conceder <prefixo>... --horas <n>` | Permite publicar só em ramos com esses prefixos, por 1 a 720 horas (padrão 24). |
+| `zylos prs concessoes` | Mostra as permissões e se cada uma está valendo, vencida ou revogada. `--desligar` volta a publicar sem prazo. |
+| `zylos prs revogar <id>` | Tira a permissão na hora. |
 | `zylos prs estado` | Sims, merges conferidos e gasto do dia. |
 | `zylos prs jornada <n>` | Repete na sandbox os passos da jornada descritos no PR e comenta a prova (48.6); sai 2 se um passo falha. `--sem-comentar` só grava e mostra; `--tempo` limita cada passo (padrão 600 s). |
+
+## Permissão de publicar com prazo (46.9)
+
+De fábrica a fila publica os ramos dela sem prazo. O primeiro `zylos prs conceder zylos/ --horas 24`
+liga a exigência (`<pasta de dados>/prs/concessoes.json`), e daí em diante:
+
+- criar ramo, atualizar o ramo de um PR com o master e abrir a reversão só acontecem em ramo com
+  um dos prefixos e dentro do prazo. As reversões usam `zylos/reverte-...`: sem permissão para
+  `zylos/`, a fila não abre a reversão quando o master fica vermelho;
+- o merge de vários PRs num envio só fica desligado, e cada PR aprovado entra um a um pelo GitHub.
+  O merge em si segue dependendo do sim ou da regra, não desta permissão;
+- arquivo estragado barra os envios, em vez de liberar.
+
+Depois de `revogar`, ou quando o prazo vence, a exigência continua ligada. Para voltar ao jeito de
+fábrica, use `zylos prs concessoes --desligar`.
 
 ## Jornada do PR (48.6)
 

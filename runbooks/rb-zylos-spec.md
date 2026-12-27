@@ -102,8 +102,8 @@ Pare e peça ajuda se:
 
 | Variável | Para que serve |
 |---|---|
-| `ZYLOS_RESUMO_ANTES=1` | Liga o resumo antes de código em tarefas grandes no gateway |
-O código não oferece um comando para isso: ligar o resumo é feito pelo gateway com `ZYLOS_RESUMO_ANTES=1`.
+| `ZYLOS_RESUMO_ANTES` | Manda por cima da tela: `1` exige o resumo em todos os bots, `0` desliga |
+Sem a variável, vale o que está em Preferências > Ajustes automáticos; de fábrica, só os bots que programam.
 
 ### 3.3. Rotas
 
@@ -134,7 +134,7 @@ O código não oferece um comando para isso: ligar o resumo é feito pelo gatewa
 
 | Sintoma | Causa provável | Conserto |
 |---|---|---|
-| Tarefa grande começa sem resumo | `ZYLOS_RESUMO_ANTES` não está ligado | Ligue com `ZYLOS_RESUMO_ANTES=1` no gateway |
+| Tarefa grande começa sem resumo | O bot não programa, ou o ajuste está em "Nunca" | Em Preferências > Ajustes automáticos, escolha "Em todos os bots" |
 | `zylos-cli spec analisar <NOME>` sai com código 2 | Achado crítico entre spec, tarefas e regras | Corrija o achado crítico e rode de novo |
 | Checklist não limpa | Requisito sem obrigação, sem medida, sem caso de erro ou ambíguo | Corrija o texto do requisito e rode de novo |
 | Texto mudou depois da aprovação | A especificação foi editada após aprovar | Corrija o texto e aprove de novo |
