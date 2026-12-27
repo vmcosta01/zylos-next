@@ -1315,7 +1315,12 @@ fn segmento_de_anexo_valido(s: &str) -> bool {
     let porta = base
         .strip_prefix("COM")
         .or_else(|| base.strip_prefix("LPT"))
-        .is_some_and(|n| matches!(n.as_bytes(), [b'1'..=b'9']));
+        .is_some_and(|n| {
+            let mut algarismos = n.chars();
+            // O Windows também reserva as portas com 1, 2 e 3 sobrescritos.
+            matches!(algarismos.next(), Some('1'..='9' | '¹' | '²' | '³'))
+                && algarismos.next().is_none()
+        });
     !porta && !matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL")
 }
 
@@ -3494,6 +3499,8 @@ mod tests {
         }
         for ruim in [
             "nul.txt",
+            "com¹.txt",
+            "LPT³",
             "Con.txt",
             "NUL",
             "com1",
