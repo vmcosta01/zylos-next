@@ -52,7 +52,14 @@ Licença MIT
 As linguagens novas e o caminho entre funções em `crates/zylos-grafo-codigo`
 (`ling_classes.rs` e `caminho.rs`) seguem ideias do spannercg, reescritas em Rust.
 
-Texto da licença MIT, que vale para os dois projetos acima:
+SuperBot (https://github.com/davidondrej/superbot)
+Copyright (c) 2026 David Ondrej
+Licença MIT
+
+As 12 formas de robô em `apps/zylos-cockpit/src/components/robo.rs` e as cores em
+`crates/zylos-contrato/src/robo.rs` vêm de `web/app.js` do SuperBot, passadas para Rust.
+
+Texto da licença MIT, que vale para os três projetos acima:
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

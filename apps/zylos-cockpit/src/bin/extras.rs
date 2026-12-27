@@ -95,6 +95,8 @@ fn panel_for(key: &str) -> AnyView {
         // Preferências só do app de mesa, montadas pelas Preferências do módulo principal.
         "config-desktop" => view! { <zylos_cockpit::components::preferencias::PreferenciasDoDesktop /> }.into_any(),
         "config-cotas" => view! { <zylos_cockpit::components::cotas_painel::PainelCotas /> }.into_any(),
+        // F49.20: escolher a forma e a cor do robô de cada bot.
+        "config-robos" => view! { <zylos_cockpit::components::robos_painel::RobosDosBots /> }.into_any(),
         "config-mods" => view! { <zylos_cockpit::components::mods_painel::ConfigMods /> }.into_any(),
         // Busca na web e execução de código das preferências: fora do módulo principal pelo
         // limite de 1 MB (lotes 68 e 69).

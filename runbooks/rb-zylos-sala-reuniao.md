@@ -126,7 +126,8 @@ O agente que ouve usa áudio de 16 kHz.
 Falas são cortadas por energia: fim após 700 ms de silêncio, máximo de 15 s.
 Só o dono liga e desliga o agente. Todos na chamada veem quando ele está ouvindo.
 
-Com o agente ligado, o rosto dele aparece ao lado dos vídeos.
+Com o agente ligado, o robô do bot que responde (`ZYLOS_SALA_AGENTE_BOT`) aparece ao lado dos vídeos, com o nome e o estado: ouvindo, pensando ou falando.
+A forma e a cor dele se trocam em Preferências, "Robôs dos bots"; ficam em `robo.json`, na pasta do bot. Sem o arquivo, vale o robô automático do nome.
 Cada navegador desenha o rosto e move a boca pelo volume da voz que está tocando.
 O rosto não manda nem guarda nada.
 Se o áudio não puder ser medido, a voz toca igual e a boca fica fechada.
@@ -176,9 +177,10 @@ Também entram transcrição por minuto, GPU por hora, gravação por GB por mê
 | 49.16 | Sala pelo celular: navegador do Android e do iPhone | `apps/zylos-cockpit/src/components/sala.rs` |
 | 49.18 | Sala cifrada de ponta a ponta: o servidor repassa sem conseguir ver nem ouvir | `crates/zylos-sala-cripto/src/sframe.rs`, `crates/zylos-sala-cripto/src/grupo.rs`, `apps/zylos-gateway/src/sala_api.rs`, `apps/zylos-cockpit/src/components/sala_cifra.rs` |
 | 49.19 | Rosto do agente, com a boca no ritmo da voz | `apps/zylos-cockpit/src/components/sala_rosto.rs`, `apps/zylos-cockpit/src/components/sala.rs` |
+| 49.20 | Um robô para cada bot, com forma e cor que se troca | `crates/zylos-contrato/src/robo.rs`, `apps/zylos-gateway/src/robos.rs`, `apps/zylos-cockpit/src/components/robo.rs`, `apps/zylos-cockpit/src/components/robos_painel.rs` |
 | 61.14 | Link de visitante: mostrar uma execução a alguém sem conta, só leitura, que expira | `apps/zylos-gateway/src/execucoes_api.rs` |
 | 78.10 | Laboratório de internet ruim: sala de reunião e celular testados em redes simuladas | `crates/zylos-live-comm/src/salas.rs`, `apps/zylos-cockpit/src/components/sala.rs`, `tests/zylos-rede-ruim` |
 
 Itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real.
-Os itens 🟡 são 49.6, 49.7, 49.8, 49.9, 49.10, 49.11, 49.12, 49.13, 49.14, 49.15, 49.16, 49.18 e 49.19.
+Os itens 🟡 são 49.6, 49.7, 49.8, 49.9, 49.10, 49.11, 49.12, 49.13, 49.14, 49.15, 49.16, 49.18, 49.19 e 49.20.
 Os itens ✅ são 49.1, 49.3, 49.4, 49.5, 61.14 e 78.10.

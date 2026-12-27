@@ -322,7 +322,7 @@ fn AgentsRail(set_active_tab: WriteSignal<Tab>) -> impl IntoView {
                                         set_active_tab.set(Tab::Chat);
                                     }
                                 >
-                                    <span class="avatar" aria-hidden="true">{super::chat_panel::initials(&bot.display_name)}</span>
+                                    <super::robo::DesenhoDoRobo robo=bot.robo tamanho=24 />
                                     <span class="item-label">{bot.display_name.clone()}</span>
                                     <span class="meta" class:meta-working=working>
                                         {

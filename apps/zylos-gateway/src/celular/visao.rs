@@ -136,6 +136,8 @@ const BOT: &[&str] = &[
     "modelo",
     "problema",
     "estado",
+    "robo.forma",
+    "robo.cor",
 ];
 
 /// A lista de campos de uma rota do celular, com prefixo para listas dentro do corpo.
@@ -366,10 +368,12 @@ mod tests {
             Method::GET,
             "/api/v1/bots",
             json!({"bots": [{"nome": "b1", "nome_exibicao": "Bot", "provedor": "x",
-                "modelo": "m", "problema": null, "estado": "ocioso", "segredo_interno": "x"}],
+                "modelo": "m", "problema": null, "estado": "ocioso",
+                "robo": {"forma": "gota", "cor": "azul", "segredo_interno": "x"}, "segredo_interno": "x"}],
                 "segredo_interno": "x"}),
         );
         assert!(s.contains("\"nome_exibicao\":\"Bot\""), "{s}");
+        assert!(s.contains("\"forma\":\"gota\""), "{s}");
 
         let s = ver(
             Method::POST,

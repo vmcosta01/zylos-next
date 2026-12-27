@@ -1,6 +1,6 @@
 //! F49.19: o rosto do agente na sala de reunião.
 //!
-//! Desenho 2D de um robô, feito em cada navegador. A boca abre conforme o volume da voz
+//! O robô do bot (ver `robo.rs`), desenhado em cada navegador. A boca abre conforme o volume da voz
 //! que a página já toca: uma cópia do mp3 é decodificada, o volume é medido em janelas de
 //! 20 ms e, durante a fala, a posição do `<audio>` diz qual janela mostrar. O `<audio>` em
 //! si não é tocado por aqui: se a decodificação falhar, a voz sai igual e a boca fica parada.
@@ -88,7 +88,10 @@ mod navegador {
     use wasm_bindgen_futures::JsFuture;
     use web_sys::{AudioBuffer, HtmlMediaElement, OfflineAudioContext};
 
+    use zylos_contrato::robo::Robo;
+
     use super::{boca, suavizar, volume_em, volumes};
+    use crate::components::robo::{Estado, RoboQueFala};
 
     /// Espera entre dois desenhos da boca (cerca de 30 por segundo).
     const QUADRO_MS: u32 = 33;
@@ -160,10 +163,13 @@ mod navegador {
         Ok(volumes(&audio.get_channel_data(0)?, audio.sample_rate()))
     }
 
-    /// O rosto com o nome do agente embaixo, no mesmo formato dos vídeos das pessoas.
+    /// O robô do agente com o nome e o que ele está fazendo, no mesmo formato dos vídeos das
+    /// pessoas.
     #[component]
     pub fn RostoDoAgente(
         nome: RwSignal<String>,
+        robo: RwSignal<Robo>,
+        #[prop(into)] estado: Signal<Estado>,
         abertura: RwSignal<f32>,
         largura: &'static str,
     ) -> impl IntoView {
@@ -176,21 +182,12 @@ mod navegador {
             }
         };
         view! {
-            <figure class="sala-rosto" style:width=largura>
-                <svg viewBox="0 0 200 150" aria-hidden="true">
-                    <rect width="200" height="150" class="sala-rosto-fundo"/>
-                    <path d="M100 34 V20" class="sala-rosto-antena"/>
-                    <circle cx="100" cy="16" r="6" class="sala-rosto-luz"/>
-                    <rect x="44" y="34" width="112" height="98" rx="34" class="sala-rosto-cabeca"/>
-                    <g class="sala-rosto-olhos">
-                        <ellipse cx="78" cy="74" rx="8" ry="11"/>
-                        <ellipse cx="122" cy="74" rx="8" ry="11"/>
-                    </g>
-                    <ellipse cx="62" cy="95" rx="8" ry="5" class="sala-rosto-bochecha"/>
-                    <ellipse cx="138" cy="95" rx="8" ry="5" class="sala-rosto-bochecha"/>
-                    <path d=move || boca(abertura.get()) class="sala-rosto-boca"/>
+            <figure class=move || format!("sala-rosto {}", estado.get().classe()) style:width=largura>
+                <svg viewBox="-12 -3 72 54" aria-hidden="true">
+                    {move || view! { <RoboQueFala robo=robo.get() boca=Signal::derive(move || boca(abertura.get())) /> }}
+                    <circle cx="53" cy="4" r="2.5" class="robo-luz"/>
                 </svg>
-                <figcaption>{legenda}</figcaption>
+                <figcaption>{legenda}" · "{move || estado.get().rotulo()}</figcaption>
             </figure>
         }
     }
