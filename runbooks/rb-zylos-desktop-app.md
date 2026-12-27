@@ -124,10 +124,12 @@ Variáveis que o desktop **passa** ao gateway embutido: `ZYLOS_LISTEN`, `ZYLOS_E
 
 ### 3.4 Controle do computador (19.G1–G3) em resumo
 
-- Ferramentas: `computador.listar_janelas`, `focar_janela`, `capturar_tela`, `clicar`, `digitar`, `tecla`. Só existem quando o gateway recebe `ZYLOS_COMPUTADOR_URL` (só `http://127.0.0.1`) e `ZYLOS_COMPUTADOR_TOKEN` (≥ 16 caracteres) — o desktop só passa com o controle ligado.
-- Todas pedem aprovação por padrão. Cada ação gera um print em `<dados>/computador/<execução>/` que vai para o rastro.
+- Ferramentas de tela: `computador.listar_janelas`, `ler_elementos`, `focar_janela`, `capturar_tela`, `clicar`, `rolar`, `arrastar`, `digitar`, `tecla`, `copiar`, `colar`, `abrir_programa`, `abrir_site` (F88). Ferramentas de arquivo: `pastas_liberadas`, `listar_pasta`, `procurar_arquivo`, `ler_arquivo`, `trazer_arquivo`, `escrever_arquivo`, `editar_arquivo`, `mover_arquivo`, `apagar_arquivo`. A lista com os argumentos está em [`docs/ferramentas.md`](../docs/ferramentas.md). Só existem quando o gateway recebe `ZYLOS_COMPUTADOR_URL` (só `http://127.0.0.1`) e `ZYLOS_COMPUTADOR_TOKEN` (≥ 16 caracteres) — o desktop só passa com o controle ligado.
+- Todas pedem aprovação por padrão. Mouse, teclado e tela: um sim vale para a mesma ferramenta até o fim da execução. Programa e leitura de arquivo: um sim por nome ou caminho. Site, criar, editar, mover e apagar: um sim por chamada; apagar pede sempre, mesmo que o `bot.toml` dispense. Cada ação de tela gera um print em `<dados>/computador/<execução>/` que vai para o rastro.
 - Modo assistido: barra "o agente está controlando o computador" sempre na frente enquanto houve ação nos últimos 20 s; **`Esc` global ou botão "Parar"** param todas as sessões, recusam as próximas ações daquela execução e cancelam a execução no gateway (`POST /api/v1/execucoes/:id/cancelar`).
 - Regras: `apps_por_bot` (bot sem lista não usa o computador), `titulos_bloqueados` (padrão: senhas, gerenciadores de senha, bancos, Pix), nunca digitar em campo de senha nem em tela de login/2FA, nunca as janelas do Zylos.
+- Pastas do PC (F88): em Preferências, "Liberar pasta" por bot, só leitura ou com escrita. Pastas do Windows, credenciais e arquivos com nome de senha ficam fora mesmo dentro de uma pasta liberada. Nada é sobrescrito; apagar vai para a Lixeira.
+- "Computador inteiro" (F88), por bot e desligado de fábrica: vale qualquer programa e as pastas do disco, menos o que está bloqueado acima. Terminais, ferramentas de administração e gerenciadores de senha só entram com o nome escrito na lista do bot. Nesse modo o bot não digita nem cola no Explorador de Arquivos, porque a barra de endereço dele roda comandos.
 
 ### 3.5 Troubleshooting
 
