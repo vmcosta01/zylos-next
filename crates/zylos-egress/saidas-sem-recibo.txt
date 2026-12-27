@@ -10,6 +10,7 @@ apps/zylos-cli/src/aprovacoes.rs  # Consulta e decide aprovações no servidor l
 apps/zylos-cli/src/autoinicio.rs  # Checa endpoint local para verificar se o serviço já subiu.
 apps/zylos-cli/src/avaliar.rs  # Ferramenta de avaliação que envia dados ao coletor local do zylos.
 apps/zylos-cli/src/canais.rs  # Gerencia vínculos de canais via API do gateway local.
+apps/zylos-cli/src/correcoes.rs  # Só baixa do gateway do zylos a lista das correções do chat (84.8) e grava em arquivo local; não envia dado.
 apps/zylos-cli/src/executar.rs  # Dispara execuções e responde tarefas no servidor local.
 apps/zylos-cli/src/http.rs  # Constrói cliente HTTP e lida com tokens locais, sem envio externo direto.
 apps/zylos-cli/src/login.rs  # Obtém token de autenticação no gateway local.

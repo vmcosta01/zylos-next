@@ -2878,13 +2878,11 @@ mod tests {
         };
         let e = crate::tests::redacao();
         let mut conversas = vec![vista(1, "Post antigo", EstadoConversa::Arquivada)];
-        let pedido =
-            pedido_do_coordenador(&e, &[], &conversas, &[], &[], "", &Default::default());
+        let pedido = pedido_do_coordenador(&e, &[], &conversas, &[], &[], "", &Default::default());
         assert!(pedido.contains("Conversas: nenhuma ainda."));
 
         conversas.push(vista(2, "Post novo", EstadoConversa::Concluida));
-        let pedido =
-            pedido_do_coordenador(&e, &[], &conversas, &[], &[], "", &Default::default());
+        let pedido = pedido_do_coordenador(&e, &[], &conversas, &[], &[], "", &Default::default());
         assert!(pedido.contains("#2 Post novo"));
         assert!(!pedido.contains("Post antigo"));
     }
@@ -3356,8 +3354,7 @@ mod tests {
         let q = crate::Quadro::default();
         let t = tarefa(Situacao::Fazendo);
         let conversa = pedido_da_conversa(&e, &q, &t, &Default::default());
-        let coordenador =
-            pedido_do_coordenador(&e, &[], &[], &[], &[], "", &Default::default());
+        let coordenador = pedido_do_coordenador(&e, &[], &[], &[], &[], "", &Default::default());
         for p in [&conversa, &coordenador] {
             assert!(p.contains("Regras de trabalho:"));
             assert!(p.contains("leitura mais provável"));
