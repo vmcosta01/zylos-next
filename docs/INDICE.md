@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-1211 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+1212 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -15,7 +15,7 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
 | Plano e prova | 85 | plano 8, trackrecord 8, testes 1, avaliação 13, benchmark 9, auditoria 46 |
 | Manifesto | 37 | manifesto 1, regras do agente 2, skill 34 |
-| Referência (fora das famílias) | 816 | guias, README de pacote, pesquisa, histórico |
+| Referência (fora das famílias) | 817 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -35,7 +35,7 @@ Obrigatórios da camada 5: todos presentes.
 - [Guias por tema](#guias-por-tema) (41)
 - [Skills documentais](#skills-documentais) (34)
 - [Crates, apps e exemplos](#crates-apps-e-exemplos) (166)
-- [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (409)
+- [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (410)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
 - [Histórico (arquivado)](#histórico-arquivado) (108)
 - [Outros documentos](#outros-documentos) (27)
@@ -1091,6 +1091,7 @@ Engenharia reversa e comparação com os concorrentes.
 - [Firecrawl x Browser Use x Scrapling (x agent-browser da Vercel) — pelo código, 2026-12-17](reverse-engineering/raspagem-firecrawl-scrapling-2026-12-17.md) · `docs/reverse-engineering/raspagem-firecrawl-scrapling-2026-12-17.md`
 - [Raven: relatório factual de engenharia reversa (lente de repositório)](reverse-engineering/raven-report.md) · `docs/reverse-engineering/raven-report.md`
 - [Relatório por leitura: rerun-build/rerun (rodada de 2026-12-02)](reverse-engineering/rerun-build-report.md) · `docs/reverse-engineering/rerun-build-report.md`
+- [Rito, segunda leitura (27/12/2026): o que ainda faltava (virou a F91)](reverse-engineering/rito-2026-12-27.md) · `docs/reverse-engineering/rito-2026-12-27.md`
 - [Rodada de análise de 2026-12-03: comparação com o zylos e proposta F38](reverse-engineering/rodada-2026-12-03.md) · `docs/reverse-engineering/rodada-2026-12-03.md`
 - [Rodada de 15/12/2026: 26 links, 24 repositórios lidos pelo código](reverse-engineering/rodada-26-repos-2026-12-15.md) · `docs/reverse-engineering/rodada-26-repos-2026-12-15.md`
 - [Ideias de 35 links para o zylos (proposta F65, 2026-12-16)](reverse-engineering/rodada-35-links-2026-12-16.md) · `docs/reverse-engineering/rodada-35-links-2026-12-16.md`
