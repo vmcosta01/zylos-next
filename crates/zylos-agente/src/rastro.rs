@@ -315,6 +315,45 @@ pub fn otlp_json(e: &Execucao, servico: &str) -> Value {
     })
 }
 
+/// Máscara só do que sai: CPF, CNPJ, cartão, e-mail, telefone e segredos viram marcas
+/// (`[[CPF_1]]` etc.) em todo `stringValue` e em todo nome de span, em qualquer
+/// profundidade. Ids de trace/span, nomes de ferramenta e números ficam intactos.
+fn mascarar_para_fora(corpo: Value) -> Value {
+    let mut mascara = zylos_egress::mascara::Mascara::com_tipos(
+        zylos_egress::varredura::Segredos::novo(),
+        [
+            zylos_egress::varredura::Tipo::Segredo,
+            zylos_egress::varredura::Tipo::ChaveApi,
+            zylos_egress::varredura::Tipo::Cpf,
+            zylos_egress::varredura::Tipo::Cnpj,
+            zylos_egress::varredura::Tipo::Cartao,
+            zylos_egress::varredura::Tipo::Email,
+            zylos_egress::varredura::Tipo::Telefone,
+            zylos_egress::varredura::Tipo::Iban,
+            zylos_egress::varredura::Tipo::Senha,
+        ],
+    );
+    fn andar(v: &Value, m: &mut zylos_egress::mascara::Mascara) -> Value {
+        match v {
+            Value::Object(o) => {
+                let mut novo = serde_json::Map::with_capacity(o.len());
+                for (k, filho) in o {
+                    let filho = match k.as_str() {
+                        "traceId" | "spanId" | "parentSpanId" => filho.clone(),
+                        _ => andar(filho, m),
+                    };
+                    novo.insert(k.clone(), filho);
+                }
+                Value::Object(novo)
+            }
+            Value::Array(a) => Value::Array(a.iter().map(|x| andar(x, m)).collect()),
+            Value::String(s) => Value::String(m.mascarar(s)),
+            outro => outro.clone(),
+        }
+    }
+    andar(&corpo, &mut mascara)
+}
+
 /// Manda o rastro para um coletor OTLP/HTTP quando a execução termina.
 pub struct ExportadorOtlp {
     cliente: reqwest::Client,
@@ -387,8 +426,8 @@ impl ExportadorOtlp {
     }
 
     pub async fn enviar(&self, e: &Execucao) -> Result<(), String> {
-        let corpo =
-            serde_json::to_vec(&otlp_json(e, &self.servico)).map_err(|err| err.to_string())?;
+        let corpo = serde_json::to_vec(&mascarar_para_fora(otlp_json(e, &self.servico)))
+            .map_err(|err| err.to_string())?;
         let destino = zylos_egress::recibo::Destino::de_url(
             zylos_egress::recibo::TipoDestino::Telemetria,
             &self.url,
@@ -866,6 +905,56 @@ mod tests {
             .find(|a| a["key"] == "gen_ai.usage.input_tokens")
             .unwrap();
         assert_eq!(tok["value"]["intValue"], "100");
+    }
+
+    #[test]
+    fn mascarar_para_fora_tira_dados_pessoais_e_mantem_ids() {
+        let corpo = json!({
+            "resourceSpans": [{
+                "resource": { "attributes": [
+                    { "key": "service.name", "value": { "stringValue": "zylos-teste" } },
+                ]},
+                "scopeSpans": [{
+                    "scope": { "name": "zylos-agente" },
+                    "spans": [{
+                        "traceId": "4bf92f3577b34da6a3ce4e6f2e0c07d",
+                        "spanId": "b9c6f0d1e2a34567",
+                        "parentSpanId": "00f067aa0ba902b7",
+                        "name": "cliente 529.982.247-25",
+                        "kind": 1,
+                        "startTimeUnixNano": "1700000000000000000",
+                        "endTimeUnixNano": "1700000001000000000",
+                        "attributes": [
+                            { "key": "cliente.cpf", "value": { "stringValue": "529.982.247-25" } },
+                            { "key": "cliente.cartao", "value": { "stringValue": "4539 1488 0343 6467" } },
+                            { "key": "cliente.email", "value": { "stringValue": "maria@exemplo.com" } },
+                            { "key": "chave", "value": { "stringValue": "sk-ant-0123456789abcdef0123456789" } },
+                            { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "100" } },
+                            { "key": "lista", "value": { "arrayValue": { "values": [
+                                { "stringValue": "529.982.247-25" },
+                            ] } } },
+                        ],
+                    }],
+                }],
+            }],
+        });
+        let saida = mascarar_para_fora(corpo);
+        let texto = saida.to_string();
+        assert!(!texto.contains("529.982.247-25"), "{texto}");
+        assert!(!texto.contains("4539 1488 0343 6467"), "{texto}");
+        assert!(!texto.contains("maria@exemplo.com"), "{texto}");
+        assert!(
+            !texto.contains("sk-ant-0123456789abcdef0123456789"),
+            "{texto}"
+        );
+        let span = &saida["resourceSpans"][0]["scopeSpans"][0]["spans"][0];
+        assert_eq!(span["traceId"], "4bf92f3577b34da6a3ce4e6f2e0c07d");
+        assert_eq!(span["spanId"], "b9c6f0d1e2a34567");
+        assert_eq!(span["parentSpanId"], "00f067aa0ba902b7");
+        assert_eq!(span["startTimeUnixNano"], "1700000000000000000");
+        assert_eq!(span["endTimeUnixNano"], "1700000001000000000");
+        assert_eq!(span["attributes"][4]["value"]["intValue"], "100");
+        assert!(span["name"].as_str().unwrap().contains("[[CPF_"));
     }
 
     #[test]

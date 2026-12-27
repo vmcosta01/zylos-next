@@ -2,6 +2,7 @@
 //! a autonomia, grava no conhecimento, registra no livro de evidências (F14) ou guarda como
 //! proposta para a pessoa aprovar.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -9,10 +10,12 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+use crate::aceitacao::{avaliar, impressao, Candidato, Veredito, Vigente};
 use crate::arquivo::{gravar_json, ler_json};
 use crate::autonomia::{Acao, Decisao, Politica};
-use crate::conhecimento::{Commit, Conhecimento, Mudanca, Origem};
+use crate::conhecimento::{Commit, Conhecimento, Conteudo, Escrita, Mudanca, Origem};
 use crate::erro::{ErroEvolucao, Resultado};
+use crate::memoria::texto_da_linha;
 use crate::orcamento::{OrcamentoDiario, TETO_PADRAO_USD};
 use crate::vetos::{assinatura, parecida, Veto};
 
@@ -68,6 +71,11 @@ impl Pastas {
     /// Checkpoints dos laços de melhoria em andamento (36.9).
     pub fn lacos(&self) -> PathBuf {
         self.estado.join("laco")
+    }
+
+    /// Manifesto da superfície editável (36.7): `evolucao/estado/superficie.toml`.
+    pub fn superficie(&self) -> PathBuf {
+        self.estado.join("superficie.toml")
     }
 }
 
@@ -127,6 +135,9 @@ pub struct Proposta {
     pub decidida_por: Option<String>,
     #[serde(default)]
     pub commit: Option<String>,
+    /// Veio do portão de aceitação (F39.7): a recusa vale só para as linhas dela.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub do_portao: bool,
 }
 
 /// O que aconteceu com um pedido.
@@ -244,9 +255,21 @@ impl Evolucao {
     /// Pede uma mudança. Antes de qualquer decisão da política, uma proposta automática
     /// consulta os vetos: recusas de propostas e vetos feitos na conversa (38.7, parte H).
     /// Mudança com origem `Pessoa` nunca é barrada: a pessoa manda.
-    pub async fn propor(&self, acao: Acao, mut mudanca: Mudanca) -> Resultado<Desfecho> {
+    pub async fn propor(&self, acao: Acao, mudanca: Mudanca) -> Resultado<Desfecho> {
+        self.propor_com_confianca(acao, mudanca, None).await
+    }
+
+    /// O mesmo que [`Evolucao::propor`], dizendo a confiança (0 a 1) de quem propõe. Só pesa nas
+    /// linhas de memória que passam pelo portão de aceitação (F39.7).
+    pub async fn propor_com_confianca(
+        &self,
+        acao: Acao,
+        mut mudanca: Mudanca,
+        confianca: Option<f64>,
+    ) -> Resultado<Desfecho> {
         mudanca.acao = Some(acao.nome().to_string());
-        if matches!(mudanca.origem, Origem::Automatica { .. }) {
+        let automatica = matches!(mudanca.origem, Origem::Automatica { .. });
+        if automatica {
             if let Some(motivo) = self.vetada_por(&mudanca)? {
                 tracing::info!(acao = acao.nome(), %motivo, "evolução repropôs ideia vetada");
                 return Ok(Desfecho::Recusada { motivo });
@@ -257,21 +280,193 @@ impl Evolucao {
                 tracing::info!(acao = acao.nome(), %motivo, "evolução recusou");
                 Ok(Desfecho::Recusada { motivo })
             }
-            Decisao::PedirAprovacao => {
-                let p = Proposta {
-                    id: uuid::Uuid::new_v4().to_string(),
-                    criada_em: Utc::now(),
-                    acao,
-                    mudanca,
-                    estado: EstadoProposta::Pendente,
-                    decidida_por: None,
-                    commit: None,
+            Decisao::PedirAprovacao => self.guardar_pendente(acao, mudanca, false),
+            Decisao::Aplicar if automatica => {
+                let triagem = self.triar(mudanca, confianca)?;
+                let pendente = match triagem.revisar {
+                    Some(m) => Some(self.guardar_pendente(acao, m, true)?),
+                    None => None,
                 };
-                self.salvar_proposta(&p)?;
-                Ok(Desfecho::Pendente { proposta: p.id })
+                match (triagem.aplicar, pendente) {
+                    (Some(m), _) => self.aplicar(&m).await,
+                    (None, Some(d)) => Ok(d),
+                    (None, None) => Ok(Desfecho::SemMudanca),
+                }
             }
             Decisao::Aplicar => self.aplicar(&mudanca).await,
         }
+    }
+
+    fn guardar_pendente(
+        &self,
+        acao: Acao,
+        mudanca: Mudanca,
+        do_portao: bool,
+    ) -> Resultado<Desfecho> {
+        let p = Proposta {
+            id: uuid::Uuid::new_v4().to_string(),
+            criada_em: Utc::now(),
+            acao,
+            mudanca,
+            estado: EstadoProposta::Pendente,
+            decidida_por: None,
+            commit: None,
+            do_portao,
+        };
+        self.salvar_proposta(&p)?;
+        Ok(Desfecho::Pendente { proposta: p.id })
+    }
+
+    /// Portão de aceitação (F39.7): separa o que entra sozinho do que espera a pessoa. Só olha as
+    /// linhas de lista que uma escrita acrescenta em `memoria/**/*.md`; o resto passa direto.
+    fn triar(&self, m: Mudanca, confianca: Option<f64>) -> Resultado<Triagem> {
+        let (mut aplicar, mut revisar) = (Vec::new(), Vec::new());
+        let mut motivos: Vec<String> = Vec::new();
+        for e in &m.escritas {
+            if !e_memoria(&e.caminho) {
+                aplicar.push(e.clone());
+                continue;
+            }
+            let atual = self.conhecimento.ler(&e.caminho)?.unwrap_or_default();
+            // `resto`: o que a escrita põe depois do texto atual; `None` quando ela o reescreve.
+            let (final_, resto) = match &e.conteudo {
+                Conteudo::Texto { texto } => (texto.as_str(), texto.strip_prefix(atual.as_str())),
+                Conteudo::Acrescentar { texto } => (texto.as_str(), Some(texto.as_str())),
+                _ => {
+                    aplicar.push(e.clone());
+                    continue;
+                }
+            };
+            let atuais = linhas_lista(&atual);
+            let finais = linhas_lista(final_);
+            let novas: Vec<&str> = finais
+                .iter()
+                .copied()
+                .filter(|l| !atuais.contains(l))
+                .collect();
+            if novas.is_empty() {
+                aplicar.push(e.clone());
+                continue;
+            }
+            // Linha que a reescrita tirou não conta: trocá-la por uma parecida é atualização.
+            let mantidas = atuais
+                .iter()
+                .copied()
+                .filter(|l| resto.is_some() || finais.contains(l));
+            let vigentes = self.vigentes(&e.caminho, mantidas)?;
+            let decididas = self.linhas_do_portao(&e.caminho)?;
+            let (mut duvidosas, mut repetidas) = (Vec::new(), Vec::new());
+            for linha in &novas {
+                let texto = texto_da_linha(linha);
+                if decididas.contains(&impressao(texto)) {
+                    repetidas.push(*linha);
+                    continue;
+                }
+                match avaliar(&Candidato { texto, confianca }, &vigentes) {
+                    Veredito::Aceitar => {}
+                    Veredito::Repetida { .. } => repetidas.push(*linha),
+                    Veredito::Revisar { motivo, .. } => {
+                        motivos.push(motivo);
+                        duvidosas.push(*linha);
+                    }
+                }
+            }
+            // As linhas do texto, menos as de `fora`.
+            let sem = |texto: &str, fora: &[&[&str]]| -> String {
+                texto
+                    .split_inclusive('\n')
+                    .filter(|l| !fora.iter().any(|f| f.contains(&l.trim())))
+                    .collect()
+            };
+            match resto {
+                _ if duvidosas.is_empty() && repetidas.is_empty() => aplicar.push(e.clone()),
+                Some(resto) => {
+                    if duvidosas.len() + repetidas.len() < novas.len() {
+                        let bom = sem(resto, &[&duvidosas, &repetidas]);
+                        aplicar.push(Escrita::acrescentar(&e.caminho, bom));
+                    }
+                    if !duvidosas.is_empty() {
+                        revisar.push(Escrita::acrescentar(
+                            &e.caminho,
+                            duvidosas.join("\n") + "\n",
+                        ));
+                    }
+                }
+                // Reescrita não se parte em duas: com dúvida, espera inteira. A linha já recusada
+                // ou repetida sai dela.
+                None => {
+                    let texto = sem(final_, &[&repetidas]);
+                    let destino = if duvidosas.is_empty() {
+                        &mut aplicar
+                    } else {
+                        &mut revisar
+                    };
+                    if texto != atual {
+                        destino.push(Escrita::texto(&e.caminho, texto));
+                    }
+                }
+            }
+        }
+        motivos.sort();
+        motivos.dedup();
+        let com = |escritas: Vec<Escrita>, motivo: String| {
+            (!escritas.is_empty()).then(|| Mudanca {
+                motivo,
+                escritas,
+                ..m.clone()
+            })
+        };
+        Ok(Triagem {
+            revisar: com(revisar, format!("{} ({})", m.motivo, motivos.join("; "))),
+            aplicar: com(aplicar, m.motivo.clone()),
+        })
+    }
+
+    /// Linhas vigentes para comparar com `caminho`: as mantidas nele e as dos outros `.md` da
+    /// mesma pasta. A pasta é a do tenant: a memória de um nunca aparece no motivo de outro.
+    fn vigentes<'a>(
+        &self,
+        caminho: &str,
+        mantidas: impl Iterator<Item = &'a str>,
+    ) -> Resultado<Vec<Vigente>> {
+        let vigente = |id: &str, linha: &str| Vigente {
+            id: id.to_string(),
+            texto: texto_da_linha(linha).to_string(),
+        };
+        let mut saida: Vec<Vigente> = mantidas.map(|l| vigente(caminho, l)).collect();
+        let pasta = pasta_de(caminho);
+        for outro in self.conhecimento.listar(pasta)? {
+            if outro == caminho || !e_memoria(&outro) || pasta_de(&outro) != pasta {
+                continue;
+            }
+            let texto = self.conhecimento.ler(&outro)?.unwrap_or_default();
+            saida.extend(linhas_lista(&texto).into_iter().map(|l| vigente(&outro, l)));
+        }
+        Ok(saida)
+    }
+
+    /// Impressões das linhas que o portão já mandou para a pessoa neste caminho e que esperam
+    /// resposta ou foram recusadas: não voltam a perguntar.
+    fn linhas_do_portao(&self, caminho: &str) -> Resultado<BTreeSet<String>> {
+        let atual = self.conhecimento.ler(caminho)?.unwrap_or_default();
+        let atuais = linhas_lista(&atual);
+        let mut saida = BTreeSet::new();
+        for p in self.propostas()? {
+            if !p.do_portao || p.estado == EstadoProposta::Aprovada {
+                continue;
+            }
+            for e in p.mudanca.escritas.iter().filter(|e| e.caminho == caminho) {
+                if let Conteudo::Texto { texto } | Conteudo::Acrescentar { texto } = &e.conteudo {
+                    saida.extend(
+                        linhas_lista(texto)
+                            .into_iter()
+                            .filter(|l| !atuais.contains(l))
+                            .map(|l| impressao(texto_da_linha(l))),
+                    );
+                }
+            }
+        }
+        Ok(saida)
     }
 
     /// Aprova uma proposta pendente: aplica com origem `Aprovada`.
@@ -447,7 +642,8 @@ impl Evolucao {
         let regra = Origem::automatica(crate::regras_vigor::COMPONENTE);
         // Recusas de propostas.
         for p in self.propostas()? {
-            if p.estado != EstadoProposta::Rejeitada {
+            // O portão recusa linha a linha: uma memória recusada não cala as outras do arquivo.
+            if p.estado != EstadoProposta::Rejeitada || p.do_portao {
                 continue;
             }
             let mesma_forma = p.mudanca.acao == m.acao && caminhos(&p.mudanca) == caminhos(m);
@@ -464,6 +660,30 @@ impl Evolucao {
         }
         Ok(None)
     }
+}
+
+/// O que o portão separou de uma mudança.
+struct Triagem {
+    aplicar: Option<Mudanca>,
+    revisar: Option<Mudanca>,
+}
+
+/// Lista de memórias em texto (as regras, em `.json`, têm a sua própria prova).
+fn e_memoria(caminho: &str) -> bool {
+    caminho.starts_with("memoria/") && caminho.ends_with(".md")
+}
+
+fn pasta_de(caminho: &str) -> &str {
+    caminho.rsplit_once('/').map_or("", |(pasta, _)| pasta)
+}
+
+/// As linhas de lista (`- ...`) de um texto.
+fn linhas_lista(texto: &str) -> Vec<&str> {
+    texto
+        .lines()
+        .map(str::trim)
+        .filter(|l| l.starts_with("- "))
+        .collect()
 }
 
 /// Os caminhos das escritas de uma mudança.

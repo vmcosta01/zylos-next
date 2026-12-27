@@ -1,0 +1,86 @@
+# 1. Introdução ao estudo
+
+Este estudo avalia a viabilidade de instalação de painéis solares em um edifício comercial de médio porte, com base em dados de consumo elétrico, tarifas de energia e custos de equipamentos. O objetivo é comparar o investimento inicial com a economia esperada ao longo da vida útil do sistema, considerando a geração de energia e a redução da conta de luz. O estudo não substitui o projeto elétrico detalhado, que deve ser elaborado por profissional habilitado.
+
+A análise considera o consumo médio mensal, a área disponível no telhado e a orientação solar do imóvel. Os valores utilizados são estimativas de mercado, sem compromisso de fornecedor, e servem apenas para orientar a decisão de investimento. A viabilidade depende também de fatores climáticos e da legislação local de compensação de energia.
+
+[Tabela] Tabela 1: Custos estimados do sistema fotovoltaico.
+| Item | Valor estimado | Unidade |
+|---|---|---|
+| Painéis solares | 28.500 | R$ |
+| Inversor | 6.200 | R$ |
+| Estrutura de fixação | 4.800 | R$ |
+| Instalação | 3.500 | R$ |
+| Manutenção anual | 1.200 | R$ |
+
+Os custos de instalação incluem painéis, inversor, estrutura e mão de obra. A manutenção anual cobre limpeza dos painéis e inspeções periódicas, sem peças de reposição. O valor total de investimento deve ser somado ao custo de financiamento, quando houver, para obter o custo efetivo do projeto.
+
+O consumo médio mensal do edifício é de 8.400 quilowatts-hora, com picos em dias de maior ocupação. A tarifa de energia considerada é de 0,85 reais por quilowatt-hora, sem impostos adicionais. A geração estimada do sistema é de 6.000 quilowatts-hora por mês, o que cobre parte significativa do consumo.
+
+[Tabela] Tabela 2: Geração e consumo estimados por mês.
+| Mês | Geração estimada (kWh) | Consumo (kWh) |
+|---|---|---|
+| Janeiro | 520 | 780 |
+| Fevereiro | 480 | 760 |
+| Março | 610 | 820 |
+| Abril | 540 | 800 |
+| Maio | 470 | 790 |
+| Junho | 430 | 810 |
+
+A geração varia ao longo do ano conforme a radiação solar, sendo maior nos meses de verão e menor no inverno. O consumo permanece relativamente estável, com pequenas variações conforme a ocupação do edifício. A diferença entre geração e consumo define o saldo a compensar na rede elétrica.
+
+estudo energia solar
+
+Página 1A economia mensal é calculada pela diferença entre o consumo e a geração, multiplicada pela tarifa. Meses com geração superior ao consumo geram crédito de energia, que pode ser usado nos meses seguintes. A compensação segue as regras da distribuidora local e deve ser conferida na fatura.
+
+[Figura] Figura 1: Geração mensal estimada do sistema.
+Texto lido na imagem: Geração mensal estimada (kWh); Janeiro 520; Fevereiro 480; Março 610; Abril 540; Maio 470; Junho 430
+
+A figura mostra a variação da geração ao longo dos meses analisados. Março apresenta o maior valor, enquanto junho apresenta o menor. A sazonalidade deve ser considerada no planejamento financeiro, pois afeta o saldo de créditos ao longo do ano.
+
+O payback do investimento é o tempo necessário para que a economia acumulada iguale o valor investido. Esse cálculo depende da tarifa, da geração média e do custo total do sistema. O estudo estima o retorno em cerca de cinco anos, com economia crescente após o pagamento do investimento inicial.
+
+E = P · H · η
+
+A energia gerada pelo sistema é calculada a partir da potência instalada, das horas de sol pleno e do rendimento dos painéis. A fórmula abaixo resume esse cálculo, usando os valores médios adotados no estudo. O rendimento representa a eficiência dos painéis e da instalação, e deve ser ajustado conforme a orientação do telhado.
+
+O cálculo da energia gerada não considera perdas por sombreamento ou sujeira, que podem reduzir a eficiência em até dez por cento. A limpeza periódica dos painéis ajuda a manter o rendimento próximo ao estimado. O monitoramento remoto permite acompanhar a geração e identificar falhas com rapidez.
+
+estudo energia solar
+
+Página 2[Figura] Figura 2: Etapas da instalação do sistema fotovoltaico.
+Texto lido na imagem: Fluxo de instalação do sistema; 1. Levantamento do telhado; 2. Dimensionamento do sistema; 3. Compra dos equipamentos; 4. Instalação dos painéis; 5. Ligação à rede elétrica; 6. Monitoramento contínuo
+
+A instalação começa com o levantamento do telhado, que verifica área disponível, inclinação e sombreamento. O dimensionamento define a potência necessária com base no consumo histórico. A compra dos equipamentos segue a lista de materiais aprovada, e a instalação é feita por equipe especializada.
+
+Após a instalação, o sistema é ligado à rede elétrica e passa por testes de funcionamento. O monitoramento contínuo registra a geração diária e alerta sobre quedas de desempenho. A manutenção preventiva é agendada anualmente, conforme o plano de operação.
+
+[Tabela] Tabela 3: Cenários de economia anual.
+| Cenário | Tarifa (R$/kWh) | Geração média (kWh) | Economia anual (R$) |
+|---|---|---|---|
+| Conservador | 0,75 | 5.400 | 4.050 |
+| Moderado | 0,85 | 6.000 | 5.100 |
+| Otimista | 0,95 | 6.600 | 6.270 |
+
+Os cenários mostram como a economia varia conforme a tarifa e a geração média. O cenário moderado é o mais provável, com base nos dados atuais. O cenário conservador serve para avaliar o risco de tarifas menores ou geração reduzida.
+
+A decisão de investir deve considerar o custo de oportunidade do capital e a vida útil dos painéis, estimada em vinte e cinco anos. Mesmo após o payback, a economia continua, gerando retorno positivo ao longo da vida útil. O estudo recomenda a instalação, desde que o financiamento não comprometa o fluxo de caixa.
+
+estudo energia solar
+
+Página 3S = C · (1 + i)^n
+
+O valor futuro do investimento é calculado com juros compostos, usando o capital inicial, a taxa de juros e o número de períodos. A fórmula abaixo mostra o cálculo do montante acumulado ao final do prazo. Esse valor pode ser comparado com a economia acumulada para avaliar o retorno do projeto.
+
+A taxa de juros adotada é de doze por cento ao ano, correspondente ao custo de oportunidade do capital. O número de períodos deve ser expresso em anos, conforme a convenção do estudo. O resultado indica o valor que o capital renderia se aplicado em outra alternativa de investimento.
+
+[Figura] Figura 3: Economia acumulada ao longo dos anos.
+Texto lido na imagem: Economia acumulada por ano (R$); Ano 1 L 5.1; Ano 2 10.2; Ano 3 15.3; Ano 4 20.4; Ano 5 25.5
+
+A economia acumulada cresce de forma linear, pois a geração mensal é considerada constante ao longo do ano. O gráfico ajuda a visualizar o momento em que o investimento é recuperado. Após o quinto ano, o retorno líquido é positivo e continua aumentando.
+
+O estudo conclui que o sistema é viável economicamente, com payback estimado em cinco anos e economia anual crescente. A recomendação é prosseguir com o projeto, mantendo a revisão dos custos e da geração antes da compra dos equipamentos. A análise deve ser atualizada anualmente, com base nos dados reais de consumo e geração.
+
+estudo energia solar
+
+Página 4

@@ -48,6 +48,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod aceitacao;
 pub mod agregacao;
 pub mod amostra_rastros;
 pub mod anti_sorte;

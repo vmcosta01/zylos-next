@@ -5,4 +5,5 @@
 
 pub mod arvore;
 pub mod console;
+pub mod ninhada;
 pub mod saida;

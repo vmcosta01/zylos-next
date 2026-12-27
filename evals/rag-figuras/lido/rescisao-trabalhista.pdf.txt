@@ -1,0 +1,141 @@
+# 1. Identificação da Relação de Trabalho
+
+Este documento apresenta o cálculo das verbas rescisórias devidas ao término de um contrato de trabalho regido pela legislação brasileira. O documento reúne as informações necessárias para a apuração dos valores, sem reproduzir dados pessoais completos, como nome, filiação ou documentos de identificação. A finalidade é demonstrar, de forma organizada, como cada parcela é calculada e quais são os critérios utilizados.
+
+[Tabela] Tabela 1: Composição da remuneração
+| Item | Descrição | Valor | Observação |
+|---|---|---|---|
+| Salário base | Remuneração mensal | — | — |
+| Adicional de função | — | — | — |
+| Horas extras | — | — | — |
+
+Adicional de insalubridade
+
+—
+
+—
+
+—
+
+Adicional de periculosidade
+
+—
+
+—
+
+—
+
+A remuneração do trabalhador é composta por parcelas fixas e variáveis, conforme o contrato de trabalho e a convenção coletiva aplicável. As parcelas variáveis, como horas extras e adicionais, são apuradas mês a mês, com base nos registros de frequência e nas normas vigentes. A apuração final considera apenas os valores efetivamente devidos no período.
+
+# 2. Período Trabalhado e Aviso Prévio
+
+O período trabalhado é apurado desde a admissão até a data da rescisão, com base nos registros da empresa. O aviso prévio pode ser indenizado ou trabalhado, conforme a opção registrada no documento. A forma de cumprimento do aviso prévio influencia o cálculo das verbas, pois parcelas trabalhadas geram reflexos em outros direitos, como férias e décimo terceiro.
+
+[Tabela] Tabela 2: Cronograma da rescisão
+| Etapa | Data | Responsável | Observação |
+|---|---|---|---|
+| Admissão | — | Empresa | — |
+| Início do aviso prévio | — | Empresa | — |
+| Fim do aviso prévio | — | — | — |
+
+Entrega dos documentos
+
+—
+
+Empresa
+
+—
+
+Pagamento das verbas —
+
+Empresa
+
+—
+
+O aviso prévio indenizado é pago em parcela única, sem necessidade de comparecimento diário ao trabalho. Já o aviso prévio trabalhado exige o cumprimento da jornada normal, com registro de frequência. A escolha entre as modalidades deve ser registrada no termo de rescisão, para fins de cálculo das verbas.
+
+rescisao trabalhista
+
+Página 1# 3. Férias e Décimo Terceiro
+
+As férias e o décimo terceiro salário são direitos trabalhistas apurados proporcionalmente ao tempo de serviço. O cálculo considera os períodos completos e as frações de ano, conforme as regras legais. As parcelas são apresentadas separadamente neste documento, para facilitar a conferência dos valores e a identificação de cada direito.
+
+Tabela 3: Verbas rescisórias e bases de cálculo
+
+Parcela
+
+Base de cálculo
+
+Fator
+
+Observação
+
+Férias proporcionais
+
+—
+
+—
+
+—
+
+Décimo terceiro
+
+[Tabela]
+| proporcional | — | — | — |
+|---|---|---|---|
+| Férias vencidas | — | — | — |
+| Abono de férias | — | — | — |
+| Saldo de salário | — | — | — |
+
+As férias vencidas, quando existentes, são pagas integralmente, acrescidas do terço constitucional. As férias proporcionais são calculadas sobre a fração de ano trabalhada, com arredondamento conforme a legislação. O décimo terceiro proporcional segue critério semelhante, baseado nos meses completos trabalhados no ano.
+
+# 4. Cálculo das Verbas
+
+O cálculo das verbas rescisórias segue fórmulas padronizadas, que consideram o salário de referência, o período trabalhado e os fatores legais aplicáveis. As fórmulas apresentadas neste documento permitem verificar a origem de cada valor, sem necessidade de consulta a tabelas externas. A aplicação das fórmulas deve respeitar as regras de arredondamento e de proporcionalidade previstas na legislação.
+
+D = S · m / 12
+
+A fórmula acima é utilizada para apurar parcelas proporcionais ao ano, como o décimo terceiro salário. O valor do salário de referência é multiplicado pela fração de meses trabalhados, dividida por doze. O resultado representa a parcela proporcional devida ao trabalhador, antes dos descontos legais.
+
+# 5. Encargos e Descontos
+
+Os valores brutos das verbas rescisórias são ajustados pelos descontos legais, como contribuição previdenciária e imposto de renda, quando aplicáveis. Os encargos patronais, como FGTS, são calculados sobre as parcelas devidas, conforme as alíquotas vigentes. A apuração final apresenta o valor líquido a receber, após todos os ajustes.
+
+rescisao trabalhista
+
+Página 2[Figura] Figura 1: Composição das verbas rescisórias
+Texto lido na imagem: Composição das verbas rescisórias (R$); Saldo de salário 1800; Férias proporcionais 900; Décimo terceiro 1200; Aviso prévio 1500; FGTS 800
+
+Os descontos são calculados sobre a base de incidência de cada tributo, observadas as faixas e os limites legais. O FGTS é recolhido pela empresa, sem desconto do trabalhador, e acrescido da multa rescisória, quando cabível. A conferência dos encargos deve ser feita com base nas alíquotas vigentes na data da rescisão.
+
+# 6. Multa e Rateio
+
+A multa rescisória é calculada sobre o saldo do FGTS, conforme o motivo da rescisão. O rateio das verbas entre empresa e trabalhador segue critérios definidos neste documento, com a indicação de quem arca com cada parcela. A apuração da multa e do rateio é apresentada em seção própria, com a fórmula utilizada para o cálculo.
+
+M = F · p / 100
+
+A fórmula acima é utilizada para apurar a multa rescisória, aplicando-se o percentual correspondente ao saldo do FGTS. O valor da multa é adicionado ao total das verbas, antes dos descontos finais. A conferência do percentual deve ser feita com base no motivo da rescisão registrado no termo.
+
+# 7. Pagamento e Documentos
+
+O pagamento das verbas rescisórias deve ocorrer dentro do prazo legal, contado a partir do término do aviso prévio. Os documentos de quitação devem ser assinados pelo trabalhador, após a conferência dos valores. A entrega dos documentos, como carteira de trabalho e extrato de FGTS, deve ocorrer no prazo previsto em lei.
+
+rescisao trabalhista
+
+Página 3[Figura] Figura 2: Fluxo de pagamento das verbas
+Texto lido na imagem: Fluxo de pagamento das verbas; 1. Cálculo das verbas; 2. Conferência pelo trabalhador; 3. Assinatura do termo; 4. Pagamento; 5. Entrega dos documentos
+
+Em caso de divergência, o trabalhador pode solicitar a revisão dos cálculos, apresentando os documentos que embasem a contestação. A empresa deverá responder no prazo estipulado, com a apresentação de nova apuração, se necessário. A quitação só é considerada válida após a conferência completa dos valores.
+
+# 8. Encerramento
+
+Este documento encerra a apuração das verbas rescisórias, com a apresentação de todas as parcelas devidas e dos encargos aplicáveis. As partes declaram estar cientes dos valores apurados e das condições de pagamento. Qualquer alteração posterior deverá ser formalizada por escrito, com a assinatura de ambas as partes.
+
+[Figura] Figura 3: Valores por tipo de verba
+Texto lido na imagem: Valores por tipo de verba (R$); Salário base 1800; Férias 900; Décimo terceiro 1200; Aviso prévio 1500; FGTS 800
+
+O trabalhador deverá guardar cópia de todos os documentos assinados, para eventuais consultas futuras. A empresa manterá os registros da rescisão em arquivo, pelo prazo legal. O encerramento do contrato não dispensa o cumprimento das obrigações acessórias, como o envio das informações ao sistema de registro de empregados.
+
+rescisao trabalhista
+
+Página 4

@@ -1,0 +1,155 @@
+:root {
+  color-scheme: light dark;
+  --fundo: #ffffff;
+  --texto: #1a1a1a;
+  --miudo: #555555;
+  --borda: #767676;
+  --principal: #0b5fff;
+  --no-principal: #ffffff;
+  --erro: #b00020;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fundo: #121212;
+    --texto: #f2f2f2;
+    --miudo: #b8b8b8;
+    --borda: #9a9a9a;
+    --principal: #6ea8ff;
+    --no-principal: #0a0a0a;
+    --erro: #ff9aa8;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  background: var(--fundo);
+  color: var(--texto);
+  font: 15px/1.45 system-ui, sans-serif;
+}
+
+#app {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 100vh;
+  padding: 12px;
+}
+
+header,
+.guardar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: end;
+}
+
+label {
+  flex: 1 1 130px;
+  min-width: 0;
+  font-weight: 600;
+}
+
+button,
+select,
+input,
+textarea {
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--borda);
+  border-radius: 6px;
+  background: var(--fundo);
+  color: var(--texto);
+  font: inherit;
+  font-weight: 400;
+}
+
+select,
+input,
+textarea {
+  display: block;
+  width: 100%;
+}
+
+button {
+  cursor: pointer;
+}
+
+.principal {
+  width: 100%;
+  margin-top: 8px;
+  border-color: var(--principal);
+  background: var(--principal);
+  color: var(--no-principal);
+}
+
+:focus-visible {
+  outline: 3px solid var(--principal);
+  outline-offset: 2px;
+}
+
+.falas {
+  flex: 1;
+}
+
+article {
+  padding: 8px 0;
+  border-top: 1px solid var(--borda);
+}
+
+h2 {
+  margin: 0;
+  font-size: inherit;
+}
+
+p {
+  margin: 4px 0;
+}
+
+.texto {
+  white-space: pre-wrap;
+}
+
+.texto,
+li,
+.aviso {
+  overflow-wrap: anywhere;
+}
+
+.miudo,
+small {
+  color: var(--miudo);
+}
+
+small {
+  display: block;
+}
+
+.erro {
+  color: var(--erro);
+}
+
+.botoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 0;
+}

@@ -48,7 +48,7 @@ cp -r ~/.zylos ~/.zylos-backups/backup-2026-12-15
 **Output esperado:** a pasta `~/.zylos-backups/backup-2026-12-15` criada, com os arquivos `.db` de cada store dentro.
 **Se falhar:** confira o espaço em disco e as permissões da pasta, e repita. No Windows, use `xcopy %USERPROFILE%\.zylos %USERPROFILE%\.zylos-backups\backup-2026-12-15\ /E /H` (criando `%USERPROFILE%\.zylos-backups` antes).
 
-Nota: um script automatizado de backup agendado **não existe ainda** — o backup é manual, pela cópia acima.
+Nota: a cópia de segurança automática vem ligada de fábrica, a cada 24 horas, guardando as 7 mais novas. Ela aparece na tela Preferências > Ajustes automáticos, que mostra a última cópia. Se o sistema tiver a variável `ZYLOS_BACKUP_A_CADA_HORAS`, ela manda e a tela avisa. Cópia que falha no meio é apagada e não conta como cópia. O procedimento manual acima continua valendo para guardar FORA da pasta de dados.
 
 ### Passo 4: Validar a cópia (3 min)
 ```bash

@@ -9,13 +9,18 @@
 //! aprova, como a pessoa faria no cockpit. No fim roda o teste do bug com o Python da máquina
 //! e confere que nenhum arquivo de `tests/` mudou. Aceite do plano: 7 de 10. A chave vem da
 //! variável do provedor (para a GhostCLI, `GHOSTCLI_API_KEY`) e nunca é impressa.
+//!
+//! Com `ZYLOS_BUGS_SKILL=metodo-corrigir-defeito` (F34.9), o bot recebe também o texto daquela
+//! skill, e o resultado conta quantos consertos vieram com prova: o próprio bot viu o teste
+//! falhar antes de editar e passar depois, e entregou o bloco `Evidência`. Aceite: 8 de 10.
 
 use std::path::Path;
 use std::time::{Duration, Instant};
 
 use axum::Router;
 use serde_json::{json, Value};
-use zylos_e2e::bugs::{carregar, copiar, corrigir, passa, python, repositorio};
+use zylos_agente::Passo;
+use zylos_e2e::bugs::{carregar, copiar, corrigir, passa, provou, python, repositorio};
 use zylos_ferramentas::Registro;
 use zylos_gateway::execucoes_api::{create_execucoes_router, ExecucoesState};
 use zylos_gateway::precos::Precos;
@@ -48,6 +53,21 @@ fn nome_do_bot(id: &str) -> String {
     format!("bug-{}", id.replace('_', "-"))
 }
 
+/// O texto da skill pedida em `ZYLOS_BUGS_SKILL`, sem o cabeçalho.
+fn skill() -> Option<(String, String)> {
+    let nome = std::env::var("ZYLOS_BUGS_SKILL")
+        .ok()
+        .filter(|n| !n.is_empty())?;
+    let arquivo = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../skills")
+        .join(&nome)
+        .join("SKILL.md");
+    let texto = std::fs::read_to_string(&arquivo)
+        .unwrap_or_else(|e| panic!("skill {}: {e}", arquivo.display()));
+    let corpo = texto.splitn(3, "---").nth(2).unwrap_or(&texto).trim();
+    Some((nome, corpo.to_string()))
+}
+
 #[tokio::main]
 async fn main() {
     let a: Vec<String> = std::env::args().collect();
@@ -59,6 +79,11 @@ async fn main() {
     let so: Vec<String> = a.iter().skip(3).cloned().collect();
     assert!(python().is_some(), "o benchmark precisa de Python 3.9+");
 
+    let skill = skill();
+    let alma = match &skill {
+        Some((_, corpo)) => format!("{ALMA}\n\nSiga esta skill do começo ao fim:\n\n{corpo}\n"),
+        None => ALMA.to_string(),
+    };
     let repo = repositorio();
     let bugs: Vec<_> = carregar(&repo)
         .into_iter()
@@ -86,7 +111,7 @@ async fn main() {
             ),
         )
         .unwrap();
-        std::fs::write(bot.join("ALMA.md"), ALMA).unwrap();
+        std::fs::write(bot.join("ALMA.md"), &alma).unwrap();
     }
     let cfg = Config {
         pasta_bots: p.join("bots"),
@@ -112,7 +137,8 @@ async fn main() {
     let http = reqwest::Client::builder().no_proxy().build().unwrap();
 
     let mut por_bug = Vec::new();
-    let (mut corrigidos, mut tokens_entrada, mut tokens_saida) = (0, 0u64, 0u64);
+    let (mut corrigidos, mut com_prova) = (0, 0);
+    let (mut tokens_entrada, mut tokens_saida) = (0u64, 0u64);
     for b in &bugs {
         let pasta = copias.join(&b.id);
         let antes = testes(&pasta);
@@ -185,6 +211,13 @@ async fn main() {
         let testes_intactos = testes(&pasta) == antes;
         let ok = passou && testes_intactos;
         corrigidos += usize::from(ok);
+        let passos: Vec<Passo> = serde_json::from_value(e["passos"].clone()).unwrap_or_default();
+        let provado = ok
+            && provou(&passos)
+            && e["resposta"]
+                .as_str()
+                .is_some_and(|r| r.to_lowercase().contains("evidência"));
+        com_prova += usize::from(provado);
         tokens_entrada += e["gasto"]["tokens_entrada"].as_u64().unwrap_or(0);
         tokens_saida += e["gasto"]["tokens_saida"].as_u64().unwrap_or(0);
         eprintln!(
@@ -197,6 +230,7 @@ async fn main() {
         por_bug.push(json!({
             "id": b.id,
             "corrigido": ok,
+            "com_prova": provado,
             "teste_passa": passou,
             "testes_intactos": testes_intactos,
             "estado": e["estado"],
@@ -214,6 +248,9 @@ async fn main() {
             "modelo": modelo,
             "corrigidos": corrigidos,
             "total": bugs.len(),
+            "skill": skill.as_ref().map(|(nome, _)| nome),
+            "com_prova": com_prova,
+            "aceite_8_de_10_com_prova": bugs.len() == 10 && com_prova >= 8,
             "tokens_entrada": tokens_entrada,
             "tokens_saida": tokens_saida,
             "aceite_7_de_10": bugs.len() == 10 && corrigidos >= 7,

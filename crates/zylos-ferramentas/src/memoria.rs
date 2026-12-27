@@ -614,6 +614,8 @@ impl Ferramenta for Esquecer {
 
 /// Nome da ferramenta que libera lembranças retidas pela barreira entre escopos (F35.6).
 pub const LIBERAR: &str = "memoria.liberar";
+/// Nome da busca nos fatos guardados.
+pub const BUSCAR: &str = "memoria.buscar";
 
 struct Liberar {
     perfil: Perfil,
@@ -694,7 +696,7 @@ pub fn ferramentas_com(
         }),
         Arc::new(Buscar {
             perfil: Perfil::novo(
-                "memoria.buscar",
+                BUSCAR,
 "Procura nos fatos guardados com memoria.lembrar, por palavras e por significado. Consulta vazia lista os mais recentes. Fatos sem uso há muito tempo ficam arquivados e só voltam com `incluir_arquivadas`. `em` (AAAA-MM-DD) responde o que estava guardado naquele dia, com o texto que valia.",
                 json!({
                     "type": "object",
@@ -744,6 +746,41 @@ pub fn ferramentas_com(
             grafo,
         }),
     ]
+}
+
+/// Os fatos do bot que combinam com a tarefa, para o agente externo que vai fazê-la
+/// (F39.70). Usa a própria `memoria.buscar`: mesmo dono, mesma máscara, mesmo ranking.
+pub struct FatosDoBot(Arc<dyn Ferramenta>);
+
+impl FatosDoBot {
+    pub fn das(ferramentas: &[Arc<dyn Ferramenta>]) -> Option<Self> {
+        ferramentas
+            .iter()
+            .find(|f| f.perfil().nome == BUSCAR)
+            .map(|f| Self(f.clone()))
+    }
+}
+
+#[async_trait]
+impl crate::agentes_externos::envelope::FonteContexto for FatosDoBot {
+    async fn contexto(&self, tarefa: &str, ctx: &Contexto) -> Option<String> {
+        if !ctx.le_memoria {
+            return None;
+        }
+        let s = self
+            .0
+            .executar(json!({ "consulta": tarefa, "limite": 8 }), ctx)
+            .await
+            .inspect_err(|e| tracing::warn!(erro = %e, "memória fora do pedido ao agente externo"))
+            .ok()?;
+        let fatos: Vec<String> = s.dados.as_ref()?["itens"]
+            .as_array()?
+            .iter()
+            .filter_map(|i| i["texto"].as_str())
+            .map(|t| format!("- {t}"))
+            .collect();
+        (!fatos.is_empty()).then(|| fatos.join("\n"))
+    }
 }
 
 /// Abre (ou cria) `memoria.db` e `vetores.db` em `pasta` e devolve as ferramentas.
