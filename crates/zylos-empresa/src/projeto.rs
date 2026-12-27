@@ -18,6 +18,8 @@ use std::sync::Mutex;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+use zylos_licoes::Papel;
+
 use crate::versao::{self, ErroEscrita, Esperada};
 use crate::{agora, gravar, Loja, Situacao, Tarefa};
 
@@ -929,6 +931,12 @@ pub fn pedido_do_coordenador(
     );
     s.push_str(&bloco_entrevista());
     s.push_str(&bloco_regras_de_trabalho(e));
+    let pedido_da_pessoa = chat
+        .iter()
+        .rev()
+        .find(|m| matches!(m.autor, Autor::Pessoa { .. }))
+        .map_or("", |m| m.texto.as_str());
+    s.push_str(&bloco_de_licoes(Papel::Coordena, pedido_da_pessoa));
     if !e.instrucoes.trim().is_empty() {
         s.push_str(&format!(
             "\n\nInstruções do projeto (valem sempre):\n{}",
@@ -1096,6 +1104,11 @@ fn bloco_regras_de_trabalho(e: &crate::Empresa) -> String {
     s
 }
 
+/// 90.3: as lições da construção que servem para esta tarefa; vazio quando nenhuma serve.
+fn bloco_de_licoes(papel: Papel, tarefa: &str) -> String {
+    zylos_licoes::bloco(papel, tarefa, &[]).map_or_else(String::new, |b| format!("\n\n{b}"))
+}
+
 /// Sem fuso no projeto, a hora em UTC: sem ela o coordenador não sabia que horas eram,
 /// marcava `projeto.acordar_em` "daqui a 2 minutos" para 13 h depois e não respondia "que
 /// horas são" (aceite com modelo real).
@@ -1117,6 +1130,8 @@ pub fn pedido_da_conversa(
     let mut s = crate::pedido_de_trabalho(e, q, t);
     s.push_str(&bloco_combinado(questionario));
     s.push_str(&bloco_regras_de_trabalho(e));
+    let tarefa = format!("{}\n{}", t.titulo, t.descricao);
+    s.push_str(&bloco_de_licoes(Papel::Programa, &tarefa));
     if !e.instrucoes.trim().is_empty() {
         s.push_str(&format!(
             "\n\nInstruções do projeto (valem sempre):\n{}",

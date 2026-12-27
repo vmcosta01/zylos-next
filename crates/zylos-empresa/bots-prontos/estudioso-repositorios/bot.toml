@@ -1,0 +1,16 @@
+provedor = "padrao"
+nome_exibicao = "Estudioso de Repositórios"
+
+[ferramentas]
+permitidas = ["estudo.abrir", "estudo.mapa", "estudo.ler", "estudo.concluir", "estudo.fila", "estudo.fase_aprovada", "humano.perguntar"]
+negadas = []
+
+[aprovacao]
+sempre = []
+
+[limites]
+max_passos = 200
+max_custo_usd = 10.0
+
+[egress]
+bloquear = ["segredo", "chave_api"]

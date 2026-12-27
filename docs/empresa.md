@@ -181,6 +181,7 @@ estado, o fim do chat e o que aconteceu. Só ele tem estas ferramentas:
 | `projeto.concluir` | Marca a conversa como concluída |
 | `projeto.renomear_conversa` | Troca o título quando o objetivo da conversa mudou |
 | `projeto.ajustar_conversa` | Troca o modelo (do mesmo provedor do bot) ou o esforço de uma conversa; vale na próxima execução dela |
+| `projeto.propor_licao` | Propõe uma lição da construção para o caderno (90.3); só entra se você aprovar na tela da Evolução |
 | `projeto.propor_memoria` | Propõe o texto novo de um assunto da memória num cartão com a diferença; só muda se você aplicar |
 | `projeto.perfil` | Grava fatos fixos seus (fuso, idioma, linguagem, editor, formato de resposta) no perfil do projeto, com a execução de origem; valor com cara de senha é recusado |
 | `projeto.aparelhos` | Lista os Android ligados (USB ou adb por Wi-Fi); o serial vai em `projeto.abrir_conversa {aparelho}` |

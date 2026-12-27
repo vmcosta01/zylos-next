@@ -18675,6 +18675,7 @@ dependencies = [
  "fontcull",
  "fontcull-skrifa",
  "image",
+ "proc-macro2",
  "regex",
  "reqwest 0.12.28",
  "rustc-demangle",
@@ -18682,6 +18683,7 @@ dependencies = [
  "serde_json",
  "serde_yaml",
  "sha2 0.10.9",
+ "syn 2.0.119",
  "sysinfo",
  "tempfile",
  "tokio",
@@ -19995,8 +19997,21 @@ dependencies = [
  "toml_edit 0.22.27",
  "zylos-egress",
  "zylos-fluxos",
+ "zylos-licoes",
  "zylos-pensar",
  "zylos-skills",
+]
+
+[[package]]
+name = "zylos-estudos"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "hex",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
 ]
 
 [[package]]
@@ -20039,6 +20054,7 @@ dependencies = [
  "zylos-decisor",
  "zylos-egress",
  "zylos-ferramentas",
+ "zylos-licoes",
  "zylos-memory-system",
  "zylos-panel",
  "zylos-pensar",
@@ -20206,6 +20222,7 @@ dependencies = [
  "zylos-browser",
  "zylos-celular-canal",
  "zylos-egress",
+ "zylos-estudos",
  "zylos-fatos",
  "zylos-grafo-codigo",
  "zylos-gravacao",
@@ -20348,6 +20365,7 @@ dependencies = [
  "zylos-integrations",
  "zylos-juridico",
  "zylos-juridico-ferramentas",
+ "zylos-licoes",
  "zylos-live-comm",
  "zylos-mcp-servidor",
  "zylos-memory-sync",
@@ -20531,6 +20549,18 @@ dependencies = [
  "zylos-juridico",
  "zylos-pensar",
  "zylos-planilha",
+]
+
+[[package]]
+name = "zylos-licoes"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
+ "toml 0.8.23",
+ "tracing",
+ "zylos-egress",
 ]
 
 [[package]]
@@ -20882,6 +20912,7 @@ dependencies = [
  "zylos-decisor",
  "zylos-documentos",
  "zylos-egress",
+ "zylos-licoes",
  "zylos-panel",
  "zylos-posse",
  "zylos-provado",
