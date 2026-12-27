@@ -7,6 +7,7 @@ Commands:
   login             Guarda um token pessoal (lido da entrada padrão) em ~/.zylos/cli.toml
   logout            Apaga o token guardado pelo login
   sessao            Sessões portáteis: listar, renomear, exportar, importar e link zylos://
+  correcoes         Avaliações e correções feitas no chat: exportar para ensinar o nosso modelo
   canais            Telegram e links de aprovação: vincular a conta do canal a você
   aprovacoes        Aprovações assinadas com a chave deste computador (F39.48)
   agent             Manage agents

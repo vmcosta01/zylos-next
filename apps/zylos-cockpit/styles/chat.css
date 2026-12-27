@@ -359,3 +359,16 @@
 /* F62.6: cada mensagem guarda a própria margem, para a altura medida bater com o espaço
    que ela ocupa quando sai da tela. */
 .chat2-item { display: flow-root; }
+
+/* 84.8: 👍, 👎 e Corrigir. A resposta já avaliada mantém os botões à vista. */
+.chat2-resposta-acoes { display: flex; flex-wrap: wrap; column-gap: var(--space-1); }
+.chat2-resposta-acoes > .refazer { order: 1; }
+.chat2-resposta-acoes > :not(.message-actions) { order: 2; flex-basis: 100%; }
+.chat2 .message-actions.avaliada,
+.chat2-correcao .message-actions { opacity: 1; }
+.chat2 .message-actions .btn[aria-pressed="true"] { background: var(--sunken); box-shadow: inset 0 0 0 1px var(--border); }
+.chat2-correcao { display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-2); font-size: var(--text-sm); color: var(--ink-2); }
+.chat2-correcao .message-actions { justify-content: flex-end; }
+.correcao-item { padding: var(--space-2) 0; border-bottom: 1px solid var(--border); }
+.correcao-item summary { cursor: pointer; overflow-wrap: anywhere; }
+.correcao-texto { white-space: pre-wrap; overflow-wrap: anywhere; }
