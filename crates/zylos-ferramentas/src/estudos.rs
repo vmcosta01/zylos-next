@@ -20,7 +20,7 @@ use zylos_estudos::{
 };
 
 use crate::skills::validar_inquilino;
-use crate::skills_importar::{abrir_fonte, teto_do_clone};
+use crate::skills_importar::abrir_fonte;
 use crate::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 
 /// Caracteres de código por leitura. Fica abaixo do corte que o laço do agente faz nas respostas
@@ -59,10 +59,11 @@ struct FerramentaDeEstudo {
     perfil: Perfil,
     acao: Acao,
     casa: PathBuf,
+    teto_do_clone: u64,
 }
 
-/// As ferramentas de estudo, com os dados em `<casa>/estudos`.
-pub fn ferramentas(casa: &Path) -> Vec<Arc<dyn Ferramenta>> {
+/// As ferramentas de estudo, com os dados em `<casa>/estudos`. `teto_do_clone` é em bytes.
+pub fn ferramentas(casa: &Path, teto_do_clone: u64) -> Vec<Arc<dyn Ferramenta>> {
     let id = json!({"type": "string", "pattern": "^[a-z0-9][a-z0-9.-]{0,79}$", "description": "Nome curto do estudo, como dono-projeto."});
     let texto = |max: u32| json!({"type": "string", "minLength": 1, "maxLength": max});
     let assunto = json!({"enum": Assunto::todos()});
@@ -86,6 +87,7 @@ pub fn ferramentas(casa: &Path) -> Vec<Arc<dyn Ferramenta>> {
             perfil,
             acao,
             casa: casa.to_path_buf(),
+            teto_do_clone,
         }) as Arc<dyn Ferramenta>
     };
     vec![
@@ -169,8 +171,9 @@ impl Ferramenta for FerramentaDeEstudo {
         }
         let base = self.casa.join("estudos").join(tenant);
         let acao = self.acao;
+        let teto = self.teto_do_clone;
         tokio::task::spawn_blocking(move || match acao {
-            Acao::Abrir => abrir(&base, argumentos(a)?),
+            Acao::Abrir => abrir(&base, argumentos(a)?, teto),
             Acao::Mapa => mostrar_mapa(&base, &argumentos(a)?),
             Acao::Ler => ler(&base, &argumentos(a)?),
             Acao::Concluir => concluir(&base, argumentos(a)?),
@@ -226,11 +229,11 @@ struct PedidoAbrir {
     fonte: String,
 }
 
-fn abrir(base: &Path, p: PedidoAbrir) -> Res<String> {
+fn abrir(base: &Path, p: PedidoAbrir, teto_do_clone: u64) -> Res<String> {
     if let Some(a) = ja_aberto(base, &p)? {
         return Ok(apresentar(&p.id, &a));
     }
-    let clone = abrir_fonte(&p.fonte, false, teto_do_clone(&|k| std::env::var(k).ok()))?;
+    let clone = abrir_fonte(&p.fonte, false, teto_do_clone)?;
     preparar(base, &p, &clone.pasta).map(|a| apresentar(&p.id, &a))
 }
 
@@ -654,7 +657,7 @@ mod testes {
     }
 
     async fn chamar(casa: &tempfile::TempDir, nome: &str, a: Value) -> Result<String, String> {
-        let todas = ferramentas(casa.path());
+        let todas = ferramentas(casa.path(), 0);
         let f = todas.iter().find(|f| f.perfil().nome == nome).unwrap();
         let saida = f.executar(a, &Contexto::default()).await;
         saida
@@ -737,7 +740,7 @@ mod testes {
             tenant: Some("Outra_Casa".into()),
             ..Contexto::default()
         };
-        let todas = ferramentas(casa.path());
+        let todas = ferramentas(casa.path(), 0);
         let mapa = todas
             .iter()
             .find(|f| f.perfil().nome == "estudo.mapa")

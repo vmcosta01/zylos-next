@@ -902,7 +902,10 @@ impl Registro {
             r.registrar_arc(f).expect("agentes externos são válidos");
         }
         // 90.4: estudo de repositório que conta o que foi lido.
-        for f in estudos::ferramentas(&zylos_pensar::casa_zylos(ambiente)) {
+        for f in estudos::ferramentas(
+            &zylos_pensar::casa_zylos(ambiente),
+            skills_importar::teto_do_clone(ambiente),
+        ) {
             r.registrar_arc(f).expect("estudos são válidos");
         }
         for f in orquestradores::ferramentas(ambiente) {
