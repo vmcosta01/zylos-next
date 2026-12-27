@@ -62,7 +62,7 @@ const DA_BIBLIOTECA_PADRAO: &[&str] = &[
 /// Tudo o que o repositório diz sobre tipos.
 #[derive(Default)]
 pub(crate) struct Tipos<'a> {
-    /// Nome → arquivos que definem um tipo com ele.
+    /// Nome → arquivos que definem um tipo com ele; o arquivo que define dois aparece duas vezes.
     definidos: HashMap<&'a str, Vec<&'a str>>,
     campos: Partes<'a>,
     retornos: Partes<'a>,
@@ -82,9 +82,6 @@ impl<'a> Tipos<'a> {
             if define && s.dono.is_none() {
                 t.definidos.entry(&s.nome).or_default().push(&s.arquivo);
             }
-        }
-        for arquivos in t.definidos.values_mut() {
-            arquivos.dedup();
         }
         for (arquivo, tipagem) in tipagens {
             for (partes, lista) in [
