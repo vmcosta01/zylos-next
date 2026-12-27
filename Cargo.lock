@@ -20278,6 +20278,7 @@ dependencies = [
  "hmac 0.12.1",
  "hyper",
  "hyper-util",
+ "lopdf",
  "opus-decoder",
  "qrcode",
  "rand 0.8.8",
@@ -20501,6 +20502,7 @@ dependencies = [
  "sha2 0.10.9",
  "tempfile",
  "thiserror 2.0.21",
+ "zylos-extensao-nucleo",
  "zylos-gravacao",
 ]
 
