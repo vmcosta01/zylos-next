@@ -450,6 +450,7 @@ async fn get_buscar(
         "cliente": cliente,
         "achados": r.achados,
         "sem_resposta": r.sem_resposta,
+        "partes": r.partes,
     }))
     .into_response()
 }

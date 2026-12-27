@@ -13,8 +13,12 @@ use std::time::Duration;
 use async_trait::async_trait;
 use zylos_rag::raizes;
 
+use crate::partes::assunto;
+
 /// Quantos trechos cada lugar manda para a comparação.
 pub const POR_LUGAR: usize = 10;
+/// O máximo de trechos de uma pergunta de várias partes, salvo se quem pergunta quer mais.
+const MAX_COM_PARTES: usize = 20;
 /// Um lugar parado não segura a resposta dos outros.
 const PRAZO: Duration = Duration::from_secs(20);
 /// O `k` da soma por posição.
@@ -90,15 +94,74 @@ pub struct Resultado {
     pub achados: Vec<Achado>,
     /// Lugares que não responderam: a resposta está incompleta, e quem lê precisa saber.
     pub sem_resposta: Vec<String>,
+    /// As partes da pergunta, quando ela tem mais de uma.
+    pub partes: Vec<Parte>,
 }
 
-/// Pergunta a todos os lugares ao mesmo tempo e devolve os `limite` melhores trechos.
+/// Uma parte da pergunta (F89.16).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct Parte {
+    pub texto: String,
+    /// Algum trecho entregue tem uma palavra do assunto dela.
+    pub achada: bool,
+}
+
+/// Pergunta a todos os lugares ao mesmo tempo e devolve os `limite` melhores trechos. Pergunta
+/// de várias partes tem `limite` trechos por parte, e o melhor de cada parte sempre entra.
 pub async fn buscar(
     lugares: &[Arc<dyn Lugar>],
     pergunta: &str,
     cliente: Option<&str>,
     limite: usize,
 ) -> Resultado {
+    let partes = crate::partes::partes(pergunta);
+    let buscas = partes.iter().copied().chain([pergunta]);
+    let feitas = buscas.map(|p| uma_busca(lugares, p, cliente));
+    let feitas = futures::future::join_all(feitas).await;
+    let mut r = Resultado::default();
+    let mut listas = Vec::new();
+    for (achados, sem_resposta) in feitas {
+        listas.push(achados);
+        for nome in sem_resposta {
+            if !r.sem_resposta.contains(&nome) {
+                r.sem_resposta.push(nome);
+            }
+        }
+    }
+    r.achados = listas.pop().unwrap_or_default();
+    // Cada parte precisa do espaço que uma pergunta sozinha teria.
+    let limite = (limite * partes.len()).min(MAX_COM_PARTES).max(limite);
+    // O melhor de cada parte tem vaga garantida, no fim.
+    let mut novos: Vec<Achado> = Vec::new();
+    for a in listas.into_iter().filter_map(|l| l.into_iter().next()) {
+        let vagas = limite.saturating_sub(novos.len());
+        if !r.achados.iter().take(vagas).chain(&novos).any(|x| *x == a) {
+            novos.push(a);
+        }
+    }
+    r.achados.truncate(limite.saturating_sub(novos.len()));
+    r.achados.extend(novos);
+    r.achados.truncate(limite);
+    let textos = r
+        .achados
+        .iter()
+        .map(|a| format!("{} {}", a.titulo, a.trecho));
+    let achadas: HashSet<String> = textos.flat_map(|t| raizes(&t)).collect();
+    r.partes = (partes.iter())
+        .map(|p| Parte {
+            texto: (*p).to_string(),
+            achada: assunto(p).iter().any(|r| achadas.contains(r)),
+        })
+        .collect();
+    r
+}
+
+/// Os achados de todos os lugares, do melhor para o pior, e os lugares que não responderam.
+async fn uma_busca(
+    lugares: &[Arc<dyn Lugar>],
+    pergunta: &str,
+    cliente: Option<&str>,
+) -> (Vec<Achado>, Vec<String>) {
     let pedidos = lugares.iter().map(|l| async move {
         let r = tokio::time::timeout(PRAZO, l.buscar(pergunta, cliente, POR_LUGAR)).await;
         (
@@ -117,12 +180,7 @@ pub async fn buscar(
             }
         }
     }
-    let mut achados = juntar(pergunta, listas);
-    achados.truncate(limite);
-    Resultado {
-        achados,
-        sem_resposta,
-    }
+    (juntar(pergunta, listas), sem_resposta)
 }
 
 /// As listas dos lugares numa só, do melhor para o pior.

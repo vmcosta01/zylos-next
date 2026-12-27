@@ -96,6 +96,27 @@ O que mudou depois desta medida, ainda sem nova medida completa:
 
 Com a correção, 3 das 8 respostas certas sobre valores que mudaram vieram com um aviso à toa. A regra acima nasceu daí: medido de novo com ela, no mesmo dia, deu 8 de 8, 8 de 8, nenhum aviso à toa e nenhuma origem inventada.
 
+## O segundo modelo que confere o sentido (89.13)
+
+`sentido.json` foi fechado antes do código: 40 fatos e 20 respostas curtas inventados, cada um com uma versão certa e uma errada, embaralhados. Medido em 27/12/2026 com `claude-sonnet-5-5`, 20 por pedido:
+
+| lista | errados barrados | certos recusados |
+|---|---|---|
+| fatos | 40 de 40 | 1 de 40 |
+| respostas curtas | 20 de 20 | 0 de 20 |
+
+Uma primeira medida não valeu: certo e errado vinham alternados, e o modelo podia adivinhar pela ordem. Os casos são curtos e de uma pessoa só; texto comprido pode ser mais difícil.
+
+## O cliente pelo número (89.15)
+
+`donos.json`, sem modelo: dos 20 documentos sem o nome do cliente, 17 foram para o cliente certo, 3 ficaram em dúvida e nenhum foi para o errado. As armadilhas e as 7 perguntas saíram todas certas.
+
+## A pergunta de várias partes (89.16)
+
+Nas 35 perguntas de vários assuntos, com 5 trechos por parte e a busca só por palavras, chegam todos os trechos que respondem em 35, contra 29 antes. Parte do ganho é por virem mais trechos: com 8 para a pergunta inteira eram 34. As outras 85 perguntas não são divididas, então nada muda nelas.
+
+Ensaio em 27/12/2026 com `claude-sonnet-5-5`, numa chamada só, com os trechos já buscados: 32 das 35 respostas trazem todos os valores escritos como na fonte, contra 27 antes. Contando também a resposta certa com outras palavras, são 34 contra 33. O aceite (de 0,86 para 0,94) depende da prova completa no PC.
+
 ## A busca de conversas (89.1b e 89.4b)
 
 Medido no CI em 26/12/2026 com as 36 perguntas públicas em português do `huggingface/recall-eval`, sobre 153 conversas (38.476 mensagens). Para repetir: `cargo run -p zylos-exemplos --example busca_conversas -- <pasta>`. Conta quantas perguntas têm a mensagem certa entre os 8 primeiros achados.

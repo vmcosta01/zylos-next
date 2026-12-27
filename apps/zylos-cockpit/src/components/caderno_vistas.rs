@@ -172,6 +172,11 @@ pub fn BuscaEmTudo(ed: Editor, cliente: RwSignal<String>) -> impl IntoView {
             {move || achados.get().map(|v| {
                 let lista = itens(&v["achados"]);
                 let mudos: Vec<String> = itens(&v["sem_resposta"]).iter().map(|l| nome_do_lugar(&txt(l))).collect();
+                let faltam: Vec<String> = itens(&v["partes"])
+                    .iter()
+                    .filter(|p| p["achada"] == false)
+                    .map(|p| format!("“{}”", txt(&p["texto"])))
+                    .collect();
                 view! {
                     <p class="muted" role="status">{match lista.len() {
                         0 => crate::t!("Nada encontrado.", "Nothing found.").to_string(),
@@ -180,6 +185,9 @@ pub fn BuscaEmTudo(ed: Editor, cliente: RwSignal<String>) -> impl IntoView {
                     }}</p>
                     {(!mudos.is_empty()).then(|| view! {
                         <p class="alert">{crate::tf!("Não deu para procurar em: {}.", "Could not search: {}.", mudos.join(", "))}</p>
+                    })}
+                    {(!faltam.is_empty() && !lista.is_empty()).then(|| view! {
+                        <p class="muted">{crate::tf!("Nenhum trecho fala de {}.", "No excerpt mentions {}.", faltam.join(", "))}</p>
                     })}
                     {lista.into_iter().map(|a| achado(ed, &a)).collect_view()}
                 }

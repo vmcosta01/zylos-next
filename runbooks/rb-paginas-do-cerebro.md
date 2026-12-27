@@ -1,4 +1,4 @@
-# Runbook: páginas do segundo cérebro (F89.2 a F89.12)
+# Runbook: páginas do segundo cérebro (F89.2 a F89.16)
 
 Itens do plano: 89.2 e 89.3 (páginas, ligações e caderno), 89.4, 89.5, 89.6 (clientes separados e sigilo), 89.7, 89.8, 89.9, 89.10, 89.11 e 89.12.
 
@@ -22,7 +22,8 @@ Pacote: `crates/zylos-cerebro`. Guarda as páginas em Markdown, numa pasta que a
 - "Mapa da conversa", num achado de conversa, mostra até 10 trechos bem diferentes, com o primeiro pedido e a última resposta; cada um abre a conversa naquele ponto. Não usa modelo. API: `GET /api/v1/conversas/mapa?de=<id do achado>`.
 - Para medir essa busca com perguntas públicas: `cargo run --release -p zylos-exemplos --example busca_conversas -- <pasta fora do repositório>` (baixa 85 MB na primeira vez).
 - Os trechos de todos os lugares são comparados pelas palavras da pergunta. No empate, vem antes a página fixada e depois a mais nova. As duas melhores páginas trazem junto as páginas que elas citam.
-- Clientes não se misturam. Com `cliente`, ou quando a pergunta cita um, entram as páginas dele e as gerais. Fora do caderno vale o nome: um trecho que cita outro cliente do caderno fica de fora. Cliente que não tem nenhuma página no caderno não é reconhecido: crie uma página para ele.
+- Pergunta com várias partes ("quem assinou e quando vence?") é buscada parte por parte, com 5 trechos para cada uma. O bot e a tela dizem qual parte não apareceu em trecho nenhum. A divisão é pelas palavras, sem modelo; na dúvida, a pergunta vai inteira.
+- Clientes não se misturam. Com `cliente`, ou quando a pergunta cita um, entram as páginas dele e as gerais. Fora do caderno vale o nome, ou o número de processo, CPF, CNPJ ou e-mail que está nas páginas dele ao lado do nome: um trecho que cita outro cliente do caderno fica de fora. Cliente que não tem nenhuma página no caderno não é reconhecido: crie uma página para ele.
 - O índice das páginas é `.zylos/busca.db`, dentro da pasta da conta, sempre com o modelo de busca desta máquina. Pode apagar com o gateway parado: ele se refaz.
 - Com `ZYLOS_EMBEDDINGS_URL`, os documentos entram nesta busca só pelas palavras, para a pergunta não sair da máquina.
 - Num canal, como o Telegram, `cerebro.buscar` não responde. `ZYLOS_BARREIRA_MEMORIA=0` desliga essa trava junto com a das lembranças.
@@ -34,17 +35,17 @@ Pacote: `crates/zylos-cerebro`. Guarda as páginas em Markdown, numa pasta que a
 - Registros que se contradizem: a busca põe lado a lado, no fim, as frases que respondem à pergunta. Se a resposta der um valor e outro registro trouxer outro (dinheiro, data, porcentagem ou contagem), ela volta uma vez ao bot; se continuar igual, sai com o aviso "outro registro traz outro valor". O aviso também aparece quando o valor antigo foi substituído. Contradição sem número só aparece se o bot a notar.
 - A pessoa lê `[1]`, `[2]` e a lista "De onde veio" no fim, com título, lugar, data e o trecho. No chat, clicar no número ou no item abre o trecho.
 - Bot que também usou outra fonte (web, arquivos) não é cobrado por frase sem origem, só por origem ou número errado.
-- A conferência olha marcas e números. Uma frase sem número que distorce o trecho passa: por isso o trecho vai junto.
+- A frase que não é cópia do trecho passa por um segundo modelo, que diz se ela conta o mesmo que o trecho, exagera ou diz outra coisa. É o modelo de `[modelos] juiz` do bot; sem ele, o de `resumo`; sem os dois, o mesmo modelo, num pedido à parte. Reprovada, a resposta volta uma vez; repetida, sai com o aviso "confira no trecho citado". Se esse modelo não responde, a resposta sai sem essa conferência, e o passo `sentido` da execução guarda o motivo.
 - O registro da execução guarda o que a conferência achou, no passo `origens`.
 
 ## Páginas que se escrevem (F89.7)
 
 - Nasce desligada. Para ligar: `PUT /api/v1/cerebro/escrita` com `{"ligada": true, "bot": "<bot>", "teto_usd": 0.5}`. O texto das fontes vai para o modelo desse bot, com nomes e documentos mascarados se o modelo for de fora.
 - A cada 15 minutos, o bot lê o que é novo ou mudou: as notas da pessoa, os documentos e as conversas paradas há meia hora. Da conversa, só o que a pessoa escreveu. `POST /api/v1/cerebro/escrita/rodar` lê na hora.
-- Cada fato entra com data, origem e o trecho que o prova. Sem trecho igual na fonte, ou com número que não está nele, o fato é recusado. Também é recusado o que perdeu ou ganhou um "não", um "só" ou um "se" em relação à frase da fonte. Isso compara palavras: quem deve a quem não é conferido, e um fato bom escrito de outro jeito pode ser recusado. `GET /api/v1/cerebro/paginas/<id>/provas` mostra os trechos.
+- Cada fato entra com data, origem e o trecho que o prova. Sem trecho igual na fonte, ou com número que não está nele, o fato é recusado. Também é recusado o que perdeu ou ganhou um "não", um "só" ou um "se" em relação à frase da fonte. Isso compara palavras, e um fato bom escrito de outro jeito pode ser recusado. O que passa e não é cópia da fonte ainda vai a um segundo modelo, que confere quem deve a quem, as condições e o que era só proposta: sem o "confirma" dele, o fato não entra. É o "Bot que confere" da tela (`conferente` no `PUT`); vazio, é o mesmo bot, num pedido à parte. O gasto dele entra no mesmo teto. Se ele não responde, o texto espera na fila e nada é escrito. `GET /api/v1/cerebro/paginas/<id>/provas` mostra os trechos.
 - "Assinado no ano passado" entra como "assinado no ano passado (= 2025)": a conta, sem modelo, parte do dia em que a linha foi escrita. Na conversa é o dia da mensagem; na nota, o da primeira versão com aquela linha; no documento, só a data que ele traz ("Vitória, 15 de março de 2023", sozinha na linha). Sem esse dia, com outra data no trecho, ou com expressão vaga ("há um tempo"), nada é calculado. Prazo processual e dias úteis ficam como estão. Texto antigo colado numa nota conta do dia em que foi colado: confira.
 - Fato que diz até quando vale ("vale até 30/06/2026") chega ao bot e à tela com "já não vale" depois desse dia. Conta vencida não entra nisso: ela continua devida. Frase com "prorrogado" ou "renovado" fica sem aviso.
-- Fonte que cita dois clientes do caderno fica de fora. A que não cita nenhum vai para `geral/`.
+- Fonte que cita dois clientes do caderno fica de fora. A que não cita nenhum vai para `geral/`. Sem o nome, vale o número de processo, CPF, CNPJ ou e-mail do cliente. Quando o número está na página dele mas pode ser de outra pessoa, a fonte espera em "De qual cliente é?", na aba Caderno (`GET` e `POST /api/v1/cerebro/donos`).
 - O texto da pessoa nunca é reescrito: o zylos só acrescenta fatos, e não repõe o que ela apagou ou corrigiu.
 - O teto é por dia, na hora da máquina. Modelo sem preço na tabela conta 5 centavos de dólar por leitura. O que não coube fica na fila para o dia seguinte.
 - `GET /api/v1/cerebro/mudancas?dias=7` lista o que o zylos escreveu, e `POST /api/v1/cerebro/mudancas/<n>/desfazer` tira.
@@ -144,6 +145,7 @@ Pacote: `crates/zylos-cerebro`. Guarda as páginas em Markdown, numa pasta que a
 - `cargo test -p zylos-gateway --lib cerebro_escrita`: de onde as páginas automáticas leem, e as rotas.
 - `cargo test -p zylos-regua-cerebro --test busca_unica -- --nocapture`: a nota da busca única nas 120 perguntas, e a conferência das origens nelas.
 - `cargo test -p zylos-agente origens`: a conferência das origens.
+- `cargo run -p zylos-verification --example sentido -- pedidos <pasta>`: os pedidos da prova do segundo modelo, com 60 frases certas e 60 erradas. Com as respostas na pasta, `-- contas <pasta>` dá a nota.
 - `ZYLOS_CEREBRO_BUSCA=unica ZYLOS_BOT=<bot> ZYLOS_CEREBRO_RESPOSTAS=<arquivo> cargo run -p zylos-exemplos --example segundo_cerebro`: as 120 perguntas com modelo de verdade.
 - `cargo test -p zylos-gateway --lib cerebro_busca`: todos os lugares ligados, um cliente por vez.
 - `zylos-cockpit-navegador`: a jornada "caderno" escreve uma nota ligada a outra pelo teclado e abre a busca, o mapa e o que mudou.
