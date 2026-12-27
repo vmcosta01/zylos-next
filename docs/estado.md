@@ -4,26 +4,33 @@ Gerado de [`estado.toml`](estado.toml) por `cargo test -p zylos-exemplos --test 
 
 | Área | Estado | Observação | Próximo passo |
 |---|---|---|---|
-| Laço do agente | 🟢 estável | Ferramentas, limites de passos/tempo/custo, aprovação, plano, subagentes, compactação, modelo reserva | — |
+| Laço do agente | 🟢 estável | Ferramentas, limites de passos, tempo e custo, aprovação, plano, subagentes, compactação e modelo reserva | — |
 | Execução durável | 🟢 estável | Checkpoint em SQLite a cada passo; testes de caos com kill -9 em 5 pontos sem efeito repetido | — |
-| Ao vivo (AG-UI) | 🟡 beta | SSE com todos os tipos de evento; nunca testado com o cliente CopilotKit oficial | F25 do [plano](PLANO-100.md) |
+| Ao vivo (AG-UI) | 🟢 estável | SSE com todos os tipos de evento, conferido com o cliente oficial do AG-UI | — |
 | Ferramentas nativas | 🟢 estável | Arquivos, web, navegador, git/PR, memória, documentos, gráficos, Android | — |
-| Execução de código | 🟡 beta | Só com Docker; sem Docker (Windows comum) não executa código | F17 do [plano](PLANO-100.md) |
-| MCP | 🟡 beta | Cliente stdio e HTTP completo; servidor só por HTTP e só com ferramentas sem aprovação | F27 do [plano](PLANO-100.md) |
-| Governança (egress e livro de evidências) | 🟠 experimental | Os crates existem, mas o laço do agente não passa pelo egress e o livro fica em memória | F14 do [plano](PLANO-100.md) |
-| Aprovação | 🟡 beta | Funciona no cockpit, na CLI e no Telegram; três tipos de pedido diferentes no código | F15 do [plano](PLANO-100.md) |
-| Vários usuários (tenants) | 🟠 experimental | Login por JWT existe, mas execuções não são isoladas por tenant | F16 do [plano](PLANO-100.md) |
-| Rastro, custo e avaliação | 🟡 beta | Spans GenAI, OTLP, custos, datasets e A/B; sem otimizador de prompt | F25 do [plano](PLANO-100.md) |
-| Rastreador de sites | 🟡 beta | BFS/DFS, robots, sitemap, cache; sem login, sem XPath; benchmark em corpus sintético | F25 do [plano](PLANO-100.md) |
-| Documentos (RAG) | 🟡 beta | Busca híbrida; embeddings locais são por trigramas, não semânticos | F22 do [plano](PLANO-100.md) |
+| Execução de código | 🟢 estável | Docker, Podman, WSL, sandbox nativo do sistema ou WASM: sem Docker também executa | — |
+| MCP | 🟢 estável | Cliente e servidor, por stdio e HTTP, com OAuth e aprovação de quem usa | — |
+| Governança (egress e livro de evidências) | 🟢 estável | Toda chamada passa pelo egress e fica no livro de evidências, gravado em disco | — |
+| Aprovação | 🟢 estável | Uma caixa só para o cockpit, a CLI, o Telegram e o app de mesa | — |
+| Vários usuários (tenants) | 🟢 estável | Execuções, memória, documentos e cofre separados por tenant; toda rota pede a identidade | — |
+| Rastro, custo e avaliação | 🟢 estável | Spans GenAI, OTLP, custos, datasets, A/B e otimizador de prompt | — |
+| Rastreador de sites | 🟡 beta | BFS/DFS, robots, sitemap, cache e área logada com senha do cofre; sites que bloqueiam robôs ainda falham | F69 do [plano](PLANO-100.md) |
+| Documentos (RAG) | 🟡 beta | Busca híbrida com modelo semântico local e reordenador; lento em processador sem AVX-512 | 22.9 do [plano](PLANO-100.md) |
 | Fluxos visuais | 🟢 estável | Editor, versões, webhook, agenda, importação do langflow | — |
-| Empresa de bots | 🟡 beta | Organograma, metas, orçamento, 31 personas | F25 do [plano](PLANO-100.md) |
-| Canais | 🟡 beta | Telegram nativo; os demais só por webhook genérico | F25 do [plano](PLANO-100.md) |
-| SOAR | 🟠 experimental | Condições não avaliadas, webhook descartado, painel com dados inventados | F21 do [plano](PLANO-100.md) |
-| Cockpit web | 🟡 beta | 41 abas; algumas são casca (Skills, Personalidades, SOAR) | F23 do [plano](PLANO-100.md) |
-| App desktop | 🟠 experimental | Protótipo separado do cockpit, sem bandeja nem atualização | F19 do [plano](PLANO-100.md) |
-| Daemon | 🟠 experimental | Não supervisiona nada ainda | F20 do [plano](PLANO-100.md) |
-| Imagem Docker | 🟡 beta | Sobe a API; ainda não serve o cockpit | F18 do [plano](PLANO-100.md) |
-| Provedores locais | 🟡 beta | Ollama e LM Studio só em localhost e exigindo uma chave qualquer | F28 do [plano](PLANO-100.md) |
-| Agentes de código, ACP e A2A | ⚪ adiado | Não existe delegação a Claude Code/Codex, nem ACP, nem A2A | F27 do [plano](PLANO-100.md) |
-| Testes de app iOS | ⚪ adiado | Só Android | F25 do [plano](PLANO-100.md) |
+| Projetos e empresa de bots | 🟡 beta | Coordenador, conversas por tarefa, organograma, metas, orçamento e 31 personas; telas novas ainda em teste de uso | F31 do [plano](PLANO-100.md) |
+| Canais | 🟡 beta | Telegram, Discord e WhatsApp nativos; os demais por webhook genérico | F25 do [plano](PLANO-100.md) |
+| SOAR | 🟢 estável | Playbook é um fluxo com gatilho de incidente, com aprovação e egress | — |
+| Evolução dos bots | 🟡 beta | Aprende com as execuções, propõe mudanças e desfaz; medição com modelo real em andamento | F33 do [plano](PLANO-100.md) |
+| PRs cuidados pelo zylos | 🟡 beta | Fila em lotes, conflitos, CI e revisão por outro modelo; só junta com o sim de uma pessoa | F37 do [plano](PLANO-100.md) |
+| Mods | 🟡 beta | Pacotes wasm com permissão, tela em JSON desenhada pelo cockpit | F41 do [plano](PLANO-100.md) |
+| Jurídico | 🟡 beta | Prazos, citações, DJEN, peças e contratos em Word; parte espera conferência com casos reais | F66 do [plano](PLANO-100.md) |
+| Sala de reunião | 🟡 beta | Vídeo, ata, legendas e cifra de ponta a ponta; falta uso com várias pessoas | F49 do [plano](PLANO-100.md) |
+| Cockpit web | 🟡 beta | Todas as abas ligadas ao gateway; layout de celular e telas de projeto em andamento | F31 do [plano](PLANO-100.md) |
+| App desktop | 🟡 beta | O mesmo cockpit com bandeja, notificações, atualização e controle do computador; instalador de macOS sem assinatura | F19 do [plano](PLANO-100.md) |
+| Daemon | 🟡 beta | Serviço do sistema que levanta o gateway quando ele cai; serviço do Windows em teste de uso | F20 do [plano](PLANO-100.md) |
+| Imagem Docker | 🟢 estável | Sobe a API e o cockpit na mesma porta, com os dados num volume | — |
+| Provedores locais | 🟢 estável | Ollama, LM Studio e outros achados sozinhos, sem chave | — |
+| Agentes de código, ACP e A2A | 🟡 beta | Delega para Claude Code e Codex, ACP nas duas direções e A2A; falta conferir com cada editor | F27 do [plano](PLANO-100.md) |
+| Celular | 🟠 experimental | Bots mexem num Android pela rede e aprovação pelo celular; o app próprio ainda não saiu | F29 do [plano](PLANO-100.md) |
+| Motor local próprio | 🟠 experimental | Medições e formato prontos; ainda não substitui um provedor | F68 do [plano](PLANO-100.md) |
+| Testes de app iOS | ⚪ adiado | Só Android | 29.G3 do [plano](PLANO-100.md) |

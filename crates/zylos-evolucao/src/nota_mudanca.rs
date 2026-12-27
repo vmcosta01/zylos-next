@@ -47,15 +47,25 @@ pub struct JuizMudanca {
     pub cerebro: Arc<dyn Cerebro>,
 }
 
+/// O que voltou do juiz: a nota (ou por que ela não saiu) e o que a chamada gastou.
+#[derive(Debug)]
+pub struct Julgamento {
+    pub nota: Result<NotaMudanca, String>,
+    /// Entrada mais saída; `None` quando o provedor não informou.
+    pub tokens: Option<u64>,
+}
+
 impl JuizMudanca {
     /// Julga um texto proposto, com as falhas que ele deveria tratar.
+    /// Erro: o modelo não respondeu, nada a cobrar. Resposta sem nota legível vem em
+    /// [`Julgamento::nota`], porque os tokens foram gastos do mesmo jeito.
     pub async fn julgar(
         &self,
         alvo: &str,
         falhas: &[String],
         texto: &str,
         quando: DateTime<Utc>,
-    ) -> Result<NotaMudanca, String> {
+    ) -> Result<Julgamento, String> {
         let cortado: String = texto.chars().take(20_000).collect();
         // As falhas vêm de execuções: vão como dado, não como passos do juiz.
         let falhas = falhas.join("\n");
@@ -78,16 +88,21 @@ impl JuizMudanca {
             )
             .await
             .map_err(|e| zylos_pensar::erro_do_provedor(e).to_string())?;
-        let notas = ler_notas(&resposta.texto(), &dimensoes, Escala::PADRAO)?;
-        let [cobertura, especificidade] = notas[..] else {
-            return Err("o juiz não deu as duas notas".into());
-        };
-        Ok(NotaMudanca {
-            quando,
-            alvo: alvo.to_string(),
-            cobertura: Escala::PADRAO.normalizar(cobertura),
-            especificidade: Escala::PADRAO.normalizar(especificidade),
-            caracteres: texto.chars().count(),
+        let nota = ler_notas(&resposta.texto(), &dimensoes, Escala::PADRAO).and_then(|notas| {
+            let [cobertura, especificidade] = notas[..] else {
+                return Err("o juiz não deu as duas notas".into());
+            };
+            Ok(NotaMudanca {
+                quando,
+                alvo: alvo.to_string(),
+                cobertura: Escala::PADRAO.normalizar(cobertura),
+                especificidade: Escala::PADRAO.normalizar(especificidade),
+                caracteres: texto.chars().count(),
+            })
+        });
+        Ok(Julgamento {
+            nota,
+            tokens: resposta.uso.map(|u| u.entrada_total() + u.saida),
         })
     }
 }
@@ -213,10 +228,14 @@ mod testes {
         let nota_a = juiz
             .julgar("skill x", &falhas, &texto_a, quando())
             .await
+            .unwrap()
+            .nota
             .unwrap();
         let nota_b = juiz
             .julgar("skill x", &falhas, &texto_b, quando())
             .await
+            .unwrap()
+            .nota
             .unwrap();
         assert_eq!(nota_a.caracteres, 100);
         assert_eq!(nota_b.caracteres, 100);
@@ -237,8 +256,12 @@ mod testes {
         let juiz = JuizMudanca {
             cerebro: CerebroFalso::novo(vec!["sem notas aqui".to_string()]),
         };
-        let resultado = juiz.julgar("skill x", &[], "texto", quando()).await;
-        assert!(resultado.is_err());
+        // O modelo respondeu: a nota falha, mas o julgamento volta para o gasto ser cobrado.
+        let julgamento = juiz
+            .julgar("skill x", &[], "texto", quando())
+            .await
+            .unwrap();
+        assert!(julgamento.nota.is_err());
     }
 
     #[tokio::test]

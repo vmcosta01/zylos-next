@@ -8,6 +8,8 @@ description = "Rastreador de sites do zylos: BFS, DFS e por relevância, Markdow
 
 [dependencies]
 zylos-ferramentas = { workspace = true, features = ["navegador"] }
+zylos-browser = { workspace = true }
+zylos-egress = { workspace = true }
 zylos-visual-qa = { workspace = true }
 zylos-pensar = { workspace = true }
 serde = { workspace = true }
@@ -16,6 +18,7 @@ tokio = { workspace = true }
 tokio-util = "0.7"
 async-trait = "0.1"
 url = "2"
+percent-encoding = "2"
 regex = "1"
 dom_query = "0.22"
 rusqlite = { workspace = true }
@@ -31,7 +34,6 @@ futures = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
-zylos-browser = { workspace = true }
 image = { version = "0.25", default-features = false, features = ["png"] }
 
 [lints]

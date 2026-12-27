@@ -290,11 +290,12 @@ async fn post_documento(
     if let Some(r) = nome_ruim(&[&col, &d.nome]) {
         return r;
     }
-    let texto = match zylos_rag::formatos::ler(&d.nome, &bytes) {
+    let i = indice!(st, quem);
+    let olhos = i.receita().olhos.as_deref();
+    let texto = match zylos_rag::formatos::ler_documento(&d.nome, bytes, olhos).await {
         Ok(t) => t,
         Err(e) => return invalido(e),
     };
-    let i = indice!(st, quem);
     let origem = d.origem.as_deref().unwrap_or("api");
     match i.adicionar(&col, &d.nome, origem, &texto).await {
         Ok(info) => {
@@ -365,6 +366,7 @@ async fn get_pedacos(
             "posicao": p.posicao,
             "secao": p.secao,
             "pagina": p.pagina,
+            "modalidade": p.modalidade,
             "texto": p.texto,
             "contexto": p.contexto,
             "tokens": contador.contar(&p.texto),

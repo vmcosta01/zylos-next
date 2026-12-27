@@ -1,0 +1,21 @@
+# 20 tarefas de navegador (aceite da 34.24): endereço | texto que a pessoa precisa achar para agir.
+https://books.toscrape.com/ | Travel
+https://books.toscrape.com/catalogue/category/books/mystery_3/index.html | next
+https://quotes.toscrape.com/ | Login
+https://quotes.toscrape.com/js/ | Next
+https://quotes.toscrape.com/login | Username
+https://www.scrapethissite.com/pages/forms/ | Search
+https://www.scrapethissite.com/pages/ajax-javascript/ | 2015
+https://webscraper.io/test-sites/e-commerce/allinone | Computers
+https://webscraper.io/test-sites/e-commerce/ajax | Computers
+https://pt.wikipedia.org/wiki/Vitória_(Espírito_Santo) | Pesquisa
+https://news.ycombinator.com/ | login
+https://hn.algolia.com/?q=rust | Search
+https://docs.rs/serde/latest/serde/ | Deserialize
+https://doc.rust-lang.org/book/ | Next chapter
+https://developer.mozilla.org/pt-BR/docs/Web/HTML | HTML
+https://www.gutenberg.org/ | Search
+https://openlibrary.org/search?q=machado+de+assis | Search
+https://www.gov.br/pt-br | Buscar
+https://www.camara.leg.br/ | Buscar
+https://www.rfc-editor.org/ | Search

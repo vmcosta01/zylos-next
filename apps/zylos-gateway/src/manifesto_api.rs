@@ -8,7 +8,10 @@
 //!   combinam com um incidente (primeiro passo do ciclo de correção, 33.15). O SOAR usa a mesma
 //!   busca e anexa as sugestões a cada incidente (`documentos` no incidente).
 //!
-//! A pasta é a do repositório: `ZYLOS_MANIFESTO_DIR`, ou a pasta atual quando ela tem
+//! - `GET /api/v1/manifesto/publicacao`: a versão no ar e os itens que esperam correção
+//!   (F39.107 e F39.108), da pasta `publicado` da casa do zylos.
+//!
+//! Nas outras rotas, a pasta é a do repositório: `ZYLOS_MANIFESTO_DIR`, ou a pasta atual quando ela tem
 //! `docs/CONCEITOS-DESENVOLVIMENTO-IA.md`. Sem pasta, as rotas respondem 404 dizendo isso.
 
 use std::path::PathBuf;
@@ -132,9 +135,25 @@ async fn post_sugerir(_quem: Identidade, Json(p): Json<PedidoSugerir>) -> Respon
     Json(json!({ "sugestoes": v })).into_response()
 }
 
+async fn get_publicacao(_quem: Identidade) -> Response {
+    let pasta = zylos_pensar::casa_zylos(&crate::bots_api::ambiente).join("publicado");
+    match zylos_documentos::publicacao::estado(&pasta) {
+        Ok(e) => Json(e.unwrap_or_default()).into_response(),
+        Err(motivo) => {
+            tracing::warn!(%motivo, "estado da publicação ilegível");
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({"erro": "não consegui ler o estado da publicação"})),
+            )
+                .into_response()
+        }
+    }
+}
+
 pub fn rotas() -> Router<ExecucoesState> {
     Router::new()
         .route("/manifesto/documentos", get(get_documentos))
         .route("/manifesto/deriva", get(get_deriva))
         .route("/manifesto/sugerir", post(post_sugerir))
+        .route("/manifesto/publicacao", get(get_publicacao))
 }

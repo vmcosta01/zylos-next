@@ -292,6 +292,7 @@ pub fn App() -> impl IntoView {
                 </aside>
 
                 <main id="main-content" class="shell-main" role="main" tabindex="0">
+                    <crate::components::protocolos_aviso::HospedeDoAviso active_tab=active_tab />
                     {move || match &*state.read() {
                         DashboardState::Loading => view! {
                             <div class="skeleton-grid">
@@ -497,6 +498,7 @@ fn TabContent(tab: Tab) -> impl IntoView {
         }
         .into_any(),
         Tab::Avaliacoes => view! { <ExtraHost tab=Tab::Avaliacoes /> }.into_any(),
+        Tab::Peticoes => view! { <ExtraHost tab=Tab::Peticoes /> }.into_any(),
         Tab::Rastreios => view! { <ExtraHost tab=Tab::Rastreios /> }.into_any(),
         Tab::Fluxos => view! { <ExtraHost tab=Tab::Fluxos /> }.into_any(),
         Tab::Grafos => view! { <ExtraHost tab=Tab::Grafos /> }.into_any(),

@@ -114,6 +114,9 @@ pub fn PainelEvolucao() -> impl IntoView {
     let historico = RwSignal::new(Vec::<Value>::new());
     let aviso = RwSignal::new(None::<String>);
 
+    let vetos = RwSignal::new(Vec::<Value>::new());
+    let novo_veto = RwSignal::new(String::new());
+
     let carregar = move || {
         wasm_bindgen_futures::spawn_local(async move {
             match crate::gateway_http::get_json::<Value>("/api/v1/evolucao/resumo").await {
@@ -133,6 +136,9 @@ pub fn PainelEvolucao() -> impl IntoView {
             {
                 historico.set(v["commits"].as_array().cloned().unwrap_or_default());
             }
+            if let Ok(v) = crate::gateway_http::get_json::<Value>("/api/v1/evolucao/vetos").await {
+                vetos.set(v["vetos"].as_array().cloned().unwrap_or_default());
+            }
         });
     };
     carregar();
@@ -147,6 +153,39 @@ pub fn PainelEvolucao() -> impl IntoView {
             match crate::gateway_http::post_json::<Value, Value>(&caminho, &json!({})).await {
                 Ok(_) => aviso.set(None),
                 Err(e) => aviso.set(Some(crate::ui_error::report("proposta", &e))),
+            }
+            carregar();
+        });
+    };
+
+    let retirar_veto = move |id: String| {
+        wasm_bindgen_futures::spawn_local(async move {
+            let caminho = format!("/api/v1/evolucao/vetos/{}", crate::auth::url_encode(&id));
+            match crate::gateway_http::delete_json::<Value, Value>(&caminho, &json!({})).await {
+                Ok(_) => aviso.set(None),
+                Err(e) => aviso.set(Some(crate::ui_error::report("veto", &e))),
+            }
+            carregar();
+        });
+    };
+
+    let recusar_ideia = move |_| {
+        let texto = novo_veto.get_untracked().trim().to_string();
+        if texto.is_empty() {
+            return;
+        }
+        wasm_bindgen_futures::spawn_local(async move {
+            let resultado = crate::gateway_http::post_json::<Value, Value>(
+                "/api/v1/evolucao/vetos",
+                &json!({"texto": texto}),
+            )
+            .await;
+            match resultado {
+                Ok(_) => {
+                    novo_veto.set(String::new());
+                    aviso.set(None);
+                }
+                Err(e) => aviso.set(Some(crate::ui_error::report("veto", &e))),
             }
             carregar();
         });
@@ -223,6 +262,34 @@ pub fn PainelEvolucao() -> impl IntoView {
                         }.into_any()
                     }
                 }}
+
+                <div class="runs-head"><h2>{crate::t!("Ideias recusadas", "Rejected ideas")}</h2></div>
+                {move || {
+                    let lista = vetos.get();
+                    if lista.is_empty() {
+                        return view! { <p class="muted">{crate::t!("Nenhuma ideia recusada.", "No rejected ideas.")}</p> }.into_any();
+                    }
+                    lista.into_iter().map(|v| {
+                        let id = txt(&v["id"]);
+                        view! {
+                            <div class="run-item">
+                                <strong>{txt(&v["texto"])}</strong>
+                                <span class="muted">{format!("{} · {}", txt(&v["quem"]), txt(&v["quando"]))}</span>
+                                <button class="btn btn-sm" on:click=move |_| retirar_veto(id.clone())>
+                                    {crate::t!("Pode propor de novo", "Can propose again")}
+                                </button>
+                            </div>
+                        }
+                    }).collect_view().into_any()
+                }}
+                <div class="timeline-row">
+                    <input type="text" placeholder={crate::t!("Descreva a ideia que não quer mais", "Describe the idea you no longer want")}
+                        prop:value=move || novo_veto.get()
+                        on:input=move |ev| novo_veto.set(event_target_value(&ev)) />
+                    <button class="btn btn-sm btn-primary" on:click=recusar_ideia>
+                        {crate::t!("Recusar uma ideia", "Reject an idea")}
+                    </button>
+                </div>
 
                 <div class="runs-head"><h2>{crate::t!("Esperando sua aprovação", "Waiting for your approval")}</h2></div>
                 {move || {

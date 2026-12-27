@@ -16,6 +16,7 @@
 pub mod adaptativo;
 pub mod ajuste;
 pub mod ancoragem;
+pub mod aprender;
 pub mod catalogo;
 pub mod clonar;
 pub mod clone_cache;
@@ -25,13 +26,14 @@ pub mod clone_pasta;
 pub mod clone_previa;
 pub mod extrair;
 pub mod ferramenta;
+pub mod ferramenta_aprender;
 pub mod ferramenta_clonar;
 pub mod operacoes;
 pub mod rastrear;
 
 pub use catalogo::{escolher, ler, ErroCatalogo, Escolhido, Extrator};
 pub use extrair::{analisar, Documento, EsquemaSeletores};
-pub use ferramenta::{ExtrairSite, Rastrear};
+pub use ferramenta::{dono_de, ExtrairSite, Rastrear};
 pub use ferramenta_clonar::Clonar;
 pub use rastrear::{
     Credenciais, Embutidor, Estado, Extracao, ExtratorLlm, FiltroRelevancia, Modo, Orcamento,

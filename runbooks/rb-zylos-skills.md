@@ -16,6 +16,18 @@ Skills nascem de vários caminhos: entrevista de tarefa, rotina gravada no naveg
 3. Leia o rascunho. Ajuste o texto se precisar.
 4. Publique só depois de revisar. O código não oferece um comando para isso; use `skills.publicar` no chat, que pede aprovação.
 
+### Criar uma skill gravando a tela
+
+1. Rode `zylos-cli ensinar gravar <PASTA>` e faça a tarefa explicando em voz alta.
+2. Rode `zylos-cli ensinar roteiro <PASTA>` e leia o roteiro.
+3. Peça ao bot uma skill a partir dele. O passo a passo completo está em `rb-zylos-integracoes.md`.
+
+### Usar o método de trabalho num bot de código
+
+1. Dê ao bot acesso às skills `metodo-*`. A porta de entrada é `metodo-principios`: ela diz qual usar.
+2. Para um defeito, o bot segue `metodo-corrigir-defeito`: reproduz duas vezes, conserta a causa e entrega o bloco `Evidência`.
+3. Para medir, rode `bench_bugs` com `ZYLOS_BUGS_SKILL=metodo-corrigir-defeito`. A meta é 8 de 10 com prova.
+
 ### Criar uma skill a partir de uma CLI
 
 1. No cockpit, abra o assistente "Importar CLI" do assimilador.
@@ -190,7 +202,7 @@ Só o nome e a descrição de cada skill entram na mensagem de sistema; o corpo 
 |---|---|---|
 | 30.8 | Programa vira skill: `programa.salvar` pede aprovação e grava `SKILL.md` + `programa.js`/`.py`; `programa.executar {skill, entrada}` | `crates/zylos-ferramentas/src/skills.rs` |
 | 34.8 | Skill gerada a partir do `--help` de uma CLI instalada, verificada por execução | `crates/zylos-cli-skill-gen/src/lib.rs` |
-| 34.9 | Pacote de método de engenharia como skills; parte no ciclo de correção | `crates/zylos-documentos/src/metodo.rs` |
+| 34.9 | Pacote de método de engenharia: 10 skills `metodo-*`, com `metodo-principios` como porta de entrada; livro de decisões no ciclo de correção | `skills/metodo-*`, `crates/zylos-documentos/src/metodo.rs`; prova: `bench_bugs` com `ZYLOS_BUGS_SKILL` |
 | 32.6 | Aprendizado em segundo plano e curador de memória e skills | `crates/zylos-evolucao/src/curador.rs` |
 | 35.4 | Assinatura Ed25519 de plugins, skills e do piso de segurança, com anti-replay | `crates/zylos-assinatura/src/lib.rs` |
 | 35.9 | Rotina por demonstração: gravar o fluxo no navegador e virar skill | `crates/zylos-browser/src/gravador.rs` |

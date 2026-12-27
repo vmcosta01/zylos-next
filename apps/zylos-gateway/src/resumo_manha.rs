@@ -237,16 +237,25 @@ fn devido(agora: DateTime<FixedOffset>, hora: NaiveTime, ultimo: Option<NaiveDat
         && atraso < chrono::Duration::hours(6)
 }
 
-/// A hora de `ZYLOS_RESUMO_MANHA`; ausente, vazia ou inválida desliga.
+/// A hora do resumo da manhã: a variável presente e não vazia manda; senão, o ajuste
+/// ligado dá a hora. Ausente, vazia ou inválida desliga.
 fn hora_configurada() -> Option<NaiveTime> {
-    let v = crate::bots_api::ambiente("ZYLOS_RESUMO_MANHA")?;
-    let v = v.trim();
-    let hora = NaiveTime::parse_from_str(v, "%H:%M").ok();
-    if hora.is_none() && !v.is_empty() {
-        static AVISO: std::sync::Once = std::sync::Once::new();
-        AVISO.call_once(|| tracing::warn!("ZYLOS_RESUMO_MANHA={v}: use HH:MM"));
+    if let Some(v) = crate::bots_api::ambiente("ZYLOS_RESUMO_MANHA") {
+        let v = v.trim();
+        if !v.is_empty() {
+            let hora = NaiveTime::parse_from_str(v, "%H:%M").ok();
+            if hora.is_none() {
+                static AVISO: std::sync::Once = std::sync::Once::new();
+                AVISO.call_once(|| tracing::warn!("ZYLOS_RESUMO_MANHA={v}: use HH:MM"));
+            }
+            return hora;
+        }
     }
-    hora
+    let ajustes = crate::ajustes::ler_ou_padrao();
+    if !ajustes.resumo_manha.ligado {
+        return None;
+    }
+    NaiveTime::parse_from_str(&ajustes.resumo_manha.hora, "%H:%M").ok()
 }
 
 /// Chamado a cada 20 s: manda o resumo do dia uma vez, sem segurar quem chama.

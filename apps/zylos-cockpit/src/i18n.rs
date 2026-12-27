@@ -484,6 +484,8 @@ mod tests {
         "A1:C10",
         "Alice",
         "BRAVE_API_KEY",
+        "COMPOSIO_API_KEY",
+        "github",
         "CSV",
         "ESC",
         "English",

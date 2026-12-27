@@ -1,5 +1,4 @@
-//! Política de aprovação: hash de equivalência, níveis de decisão e o resultado
-//! tri-estado de uma ação já executada.
+//! Política de aprovação: hash de equivalência e níveis de decisão.
 //!
 //! Veio do antigo `zylos-hitl` (F15.2) e substitui também o `approval_hash` do
 //! `zylos-task-durability` (F15.9): só existe um hash de equivalência no zylos.
@@ -130,70 +129,6 @@ impl fmt::Display for Nivel {
     }
 }
 
-/// O que um nível de política diz sobre um pedido.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Veredito {
-    Aprovar,
-    Negar(String),
-    /// Leva para uma pessoa decidir.
-    Perguntar,
-}
-
-/// Um nível de política: devolve `None` para deixar o próximo nível decidir.
-pub trait RegraDeNivel: Send + Sync {
-    fn nivel(&self) -> Nivel;
-    fn avaliar(&self, pedido: &crate::ApprovalRequest) -> Option<Veredito>;
-}
-
-/// Passa o pedido pelos níveis em ordem de prioridade; o primeiro que decidir vence.
-/// Sem decisão, o pedido vai para uma pessoa no nível [`Nivel::Padrao`].
-pub fn decidir(
-    pedido: &crate::ApprovalRequest,
-    regras: &[Box<dyn RegraDeNivel>],
-) -> (Veredito, Nivel) {
-    let mut ordenadas: Vec<&Box<dyn RegraDeNivel>> = regras.iter().collect();
-    ordenadas.sort_by_key(|r| r.nivel());
-    for r in ordenadas {
-        if let Some(v) = r.avaliar(pedido) {
-            return (v, r.nivel());
-        }
-    }
-    (Veredito::Perguntar, Nivel::Padrao)
-}
-
-/// Resultado de uma ação depois de executada. "Desconhecido" existe porque um
-/// timeout ou um 5xx não diz se o efeito aconteceu: não dá para repetir às cegas.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Resultado {
-    Sucesso,
-    Falha,
-    Desconhecido,
-}
-
-/// Resultado de uma resposta HTTP: 2xx sucesso, 4xx falha, o resto desconhecido.
-pub fn resultado_http(status: u16) -> Resultado {
-    match status {
-        200..=299 => Resultado::Sucesso,
-        400..=499 => Resultado::Falha,
-        _ => Resultado::Desconhecido,
-    }
-}
-
-/// Erros estruturais (esquema inválido, ferramenta inexistente) não adianta repetir.
-pub fn erro_permanente(erro: &str) -> bool {
-    let e = erro.to_lowercase();
-    [
-        "schema_validation",
-        "catalogue_entry_unknown",
-        "tool_not_found",
-        "headless_tool_suspension",
-        "invalid_schema",
-    ]
-    .iter()
-    .any(|p| e.contains(p))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -232,60 +167,5 @@ mod tests {
             hash_do_pedido("b", "t", "c", "{ \"a\": 1 }")
         );
         assert_eq!(hash_do_pedido("b", "t", "c", "texto").len(), 64);
-    }
-
-    struct Fixa(Nivel, Option<Veredito>);
-    impl RegraDeNivel for Fixa {
-        fn nivel(&self) -> Nivel {
-            self.0
-        }
-        fn avaliar(&self, _: &crate::ApprovalRequest) -> Option<Veredito> {
-            self.1.clone()
-        }
-    }
-
-    fn pedido() -> crate::ApprovalRequest {
-        serde_json::from_value(json!({
-            "id": "1", "bot_id": "b", "tool_name": "t", "action_category": "low_risk",
-            "summary": "s", "arguments_json": "{}", "status": "pending", "decision": null,
-            "refuse_reason": null, "created_at": "x", "decided_at": null, "expires_at": null,
-            "receipt_json": null, "tenant": null, "dono": null, "execucao_id": null,
-            "passo": null, "hash_equivalencia": null, "motivos_json": null, "nivel": null,
-            "canal_origem": null
-        }))
-        .unwrap()
-    }
-
-    #[test]
-    fn seguranca_vence_regra_pessoal_mesmo_fora_de_ordem() {
-        let regras: Vec<Box<dyn RegraDeNivel>> = vec![
-            Box::new(Fixa(Nivel::RegraPessoal, Some(Veredito::Aprovar))),
-            Box::new(Fixa(
-                Nivel::Seguranca,
-                Some(Veredito::Negar("limite".into())),
-            )),
-        ];
-        assert_eq!(
-            decidir(&pedido(), &regras),
-            (Veredito::Negar("limite".into()), Nivel::Seguranca)
-        );
-    }
-
-    #[test]
-    fn sem_regra_vai_para_uma_pessoa() {
-        let regras: Vec<Box<dyn RegraDeNivel>> = vec![Box::new(Fixa(Nivel::RegraEquipe, None))];
-        assert_eq!(
-            decidir(&pedido(), &regras),
-            (Veredito::Perguntar, Nivel::Padrao)
-        );
-    }
-
-    #[test]
-    fn resultado_tri_estado() {
-        assert_eq!(resultado_http(201), Resultado::Sucesso);
-        assert_eq!(resultado_http(404), Resultado::Falha);
-        assert_eq!(resultado_http(503), Resultado::Desconhecido);
-        assert!(erro_permanente("Schema_Validation failed"));
-        assert!(!erro_permanente("timeout"));
     }
 }

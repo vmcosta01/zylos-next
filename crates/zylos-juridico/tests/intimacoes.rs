@@ -119,6 +119,20 @@ fn recesso_e_suspensao_de_fim_de_ano() -> Result<(), Box<dyn std::error::Error>>
         vence("2027-01-11", cinco, penal)?,
         ["2027-01-18", "2027-01-25"]
     );
+    // STJ, AREsp 3.291.669/SP (réu preso): começa em 22/12/2025, dentro do recesso, e os 15 dias
+    // acabam em 05/01, com vencimento em 07/01/2026.
+    assert_eq!(
+        vence("2025-12-18", quinze, penal)?
+            .first()
+            .map(String::as_str),
+        Some("2026-01-07")
+    );
+    // Disponibilizado em 18/12, a publicação pode ser em 21/12 ou só em 07/01: saem as duas.
+    let dez = "Manifeste-se a defesa no prazo de 10 (dez) dias.";
+    assert_eq!(
+        vence("2026-12-18", dez, penal)?,
+        ["2027-01-07", "2027-01-18", "2027-02-01"]
+    );
     // Longe do recesso, nada muda.
     assert_eq!(vence("2026-03-06", cinco, penal)?.len(), 1);
     Ok(())
@@ -151,7 +165,7 @@ fn achados_da_rodada_real() -> Result<(), Box<dyn std::error::Error>> {
     let preso =
         "Intime-se a defesa do réu preso para resposta à acusação no prazo de 10 (dez) dias.";
     let (contas, _, avisos) = ler("2026-12-17", preso, "OUTROS")?;
-    assert_eq!(contas.first(), Some(&seu("2027-01-18")), "{contas:?}");
+    assert_eq!(contas.first(), Some(&seu("2027-01-07")), "{contas:?}");
     assert!(contas.contains(&seu("2027-02-03")), "{contas:?}");
     assert!(avisos.contains("o teor fala em processo criminal"));
     // Classe civil continua só com a conta civil.

@@ -72,7 +72,7 @@ O subcomando `Evidencias` existe nas variantes clap do `zylos-cli`. Veja as opç
 zylos evidencias -h
 ```
 
-Esperado: a ajuda lista as subopções disponíveis. Confirme na saída do `-h` do seu build, pois este runbook não fixa as bandeiras uma a uma. **Não existe comando de CLI para verificar o JSONL exportado nem para rodar a rotação de chave.**
+Esperado: a ajuda lista as subopções disponíveis. Confirme na saída do `-h` do seu build, pois este runbook não fixa as bandeiras uma a uma. `zylos-cli evidencias trocar-chave --sim` troca a chave do livro de evidências (a cadeia antiga continua conferível). **Não existe comando de CLI para verificar o JSONL exportado.**
 
 ### Ferramentas de apoio no repositório
 

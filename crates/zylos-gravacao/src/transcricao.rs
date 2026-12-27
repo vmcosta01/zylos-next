@@ -1,6 +1,7 @@
-//! Transcrição de audiência (F64.7): a lógica em volta do whisper.cpp, que roda **só no
-//! processador e só nesta máquina**. Áudio de audiência pode estar em segredo de justiça; por
-//! isso não existe aqui caminho para serviço de transcrição na nuvem.
+//! Transcrição de fala (F64.7, audiência; F65.17, gravação de tela): a lógica em volta do
+//! whisper.cpp, que roda **só no processador e só nesta máquina**. Áudio de audiência pode estar
+//! em segredo de justiça, e a gravação de tela mostra o que estiver aberto; por isso não existe
+//! aqui caminho para serviço de transcrição na nuvem.
 //!
 //! - lê a saída completa do `whisper-cli` (`-ojf`): segmentos com tempo e a probabilidade de
 //!   cada token;
@@ -10,6 +11,7 @@
 //! - escreve o texto com o tempo de cada fala (`[mm:ss]`).
 
 use serde::{Deserialize, Serialize};
+use unicode_normalization::UnicodeNormalization;
 
 /// Abaixo disto (média de ln p dos tokens) o segmento é duvidoso.
 pub const LIMIAR_LOGPROB: f64 = -0.9;
@@ -102,9 +104,9 @@ pub fn ler_whisper(json: &str) -> Result<Vec<Segmento>, serde_json::Error> {
 /// O mesmo texto, sem contar acento, caixa, espaço e pontuação.
 fn igual(a: &str, b: &str) -> bool {
     let so_letras = |s: &str| -> String {
-        crate::normas::sem_acento(s)
-            .chars()
+        s.nfd()
             .filter(|c| c.is_alphanumeric())
+            .flat_map(char::to_lowercase)
             .collect()
     };
     so_letras(a) == so_letras(b)

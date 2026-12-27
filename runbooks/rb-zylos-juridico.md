@@ -1,9 +1,9 @@
-# RB-zylos-juridico: rotinas jurídicas (F64, F66 e F82)
+# RB-zylos-juridico: rotinas jurídicas (F64, F66, F82 e F86)
 
 **Versão:** 1.1
 **Data:** 2026-12-23
-**Fase:** F64 (porte das rotinas jurídicas do CÓRTEX), F66 (melhorias), F82 (prazos e peças certos) e F83 (contratos em Word)
-**Componentes:** `crates/zylos-juridico`, `crates/zylos-juridico-ferramentas`, `crates/zylos-word`, `crates/zylos-minutas`, `apps/zylos-cli` (`citacoes.rs` e os subcomandos jurídicos), `apps/zylos-gateway` (`intencao.rs`)
+**Fase:** F64 (porte das rotinas jurídicas do CÓRTEX), F66 (melhorias), F82 (prazos e peças certos), F83 (contratos em Word) e F86 (protocolo assistido no PJe)
+**Componentes:** `crates/zylos-juridico`, `crates/zylos-juridico-ferramentas`, `crates/zylos-word`, `crates/zylos-minutas`, `crates/zylos-pje-simulado` (só testes), `apps/zylos-cli` (`citacoes.rs` e os subcomandos jurídicos), `apps/zylos-gateway` (`intencao.rs`)
 **Status:** [TRACKRECORD](../docs/TRACKRECORD.md)
 
 ---
@@ -50,10 +50,11 @@
 
 ## 5. As ferramentas dos bots (F82.7)
 
-O crate `zylos-juridico-ferramentas` dá aos bots onze ferramentas, registradas pelo gateway:
+O crate `zylos-juridico-ferramentas` dá aos bots doze ferramentas, registradas pelo gateway:
 
 - **Sem rede:** `juridico.citacoes`, `juridico.prazo`, `juridico.prescricao`, `juridico.ficha`,
-  `juridico.estrategia`, `juridico.autos`, `juridico.tabela_autos` (seção 7) e `juridico.caso`.
+  `juridico.estrategia`, `juridico.autos`, `juridico.tabela_autos` (seção 7), `juridico.caso` e
+  `juridico.protocolo` (seção 8).
 - **Com consulta a tribunais:** `juridico.processo` (DataJud), `juridico.djen` e
   `juridico.jurisprudencia` (TJES).
 
@@ -222,3 +223,63 @@ Quando algo parece errado:
 5. **"Não achei o pdftotext".** Instale o poppler na máquina do zylos.
 6. **Erro que começa com "d1, pergunta 2: ...".** Alguém escreveu direto no `tabelas/<nome>.json`, e a
    célula não passa na conferência. Crie outra tabela.
+
+## 8. Protocolo assistido no PJe (F86, etapa 1)
+
+A aba **Protocolos** (rotas `/api/v1/peticoes`) prepara a petição e os anexos; quem entra no PJe,
+assina e envia é a pessoa. Nesta etapa o zylos não abre o PJe e não pede senha.
+
+- **Onde fica:** `protocolos/<espaço>/<id>/` na pasta de dados do zylos, com `protocolo.json`,
+  `originais/`, `prontos/` (o que sobe ao PJe) e `recibo.pdf`.
+- **Quem mexe:** só dono ou administrador do espaço. O bot, com `juridico.protocolo`, junta e
+  retira arquivos; não confere, não diz que enviou e não guarda recibo.
+
+Quando algo parece errado:
+
+1. **"Confira antes os limites de tamanho na tela do PJe."** Os valores de fábrica vêm de avisos
+   antigos do TJES. Compare com o que o PJe mostra hoje e confirme na aba.
+2. **Word não vira PDF.** O zylos usa o Word (no Windows) ou o LibreOffice. Sem nenhum dos dois,
+   salve como PDF no Word e junte o PDF.
+3. **"Um arquivo mudou depois da conferência."** Alguém mexeu em `prontos/`. Se o arquivo mudou
+   fora do zylos, retire e junte de novo; depois confira outra vez.
+4. **O PDF passou do limite mesmo dividido.** Uma página sozinha é maior que o limite: digitalize
+   de novo com menos qualidade.
+5. **O recibo não foi lido** (imagem, ou de outro processo). O protocolo continua "Não confirmado".
+   Abra o processo no PJe: se a petição está lá, use "Está lá" e escreva o que viu; se não está,
+   "Protocolar de novo". Nunca reenvie sem olhar, para não protocolar duas vezes.
+   Até você escolher, um aviso com o processo e o prazo fica no alto de todas as abas.
+
+### Itens da F86 cobertos aqui
+
+| Item | O que é | Onde |
+|---|---|---|
+| 86.1 | Pasta do protocolo: mudar ou apagar um arquivo pronto derruba o "conferido" | aba Protocolos, `protocolo/guarda.rs` |
+| 86.2 | Arquivos no formato do tribunal, divididos e comparados página a página | `protocolo/pdf_tribunal.rs`, `protocolo/word.rs` |
+| 86.3 | Conferência final (outro cliente, procuração, guia, anexo que falta) | `conferencia_pje.rs` |
+| 86.4 | Roteiro do protocolo, com botão de copiar por campo | `roteiro_pje.rs` |
+| 86.5 | Recibo e prova: sem recibo legível, fica "Não confirmado" | `recibo_pje.rs`, aviso no alto das abas |
+| 86.7 | PJe simulado, abaixo | `crates/zylos-pje-simulado` |
+
+### PJe simulado (86.7)
+
+É um PJe de mentira, só no próprio computador, para provar o preenchimento, a assinatura e o envio
+sem encostar no tribunal. Toda página traz a faixa "PJe SIMULADO, só para testes".
+
+```
+cargo run -p zylos-pje-simulado -- normal 4787
+```
+
+Abra o endereço que ele mostra, com `/pje/login.seam` no fim. O login aceita qualquer coisa e não
+guarda o que foi digitado. No terminal, `senha` imita a pessoa digitando a senha do token,
+`errada` imita a senha errada, `relatorio` mostra tudo que o simulado recebeu e `sair` encerra.
+
+No lugar de `normal`, escolha a falha: `sessao-caida`, `anexo-recusado`, `rotulo-trocado`,
+`botao-desconhecido`, `aviso-por-cima`, `lento`, `falta-tipo`, `descricao-nao-grava`,
+`queda-antes` (cai antes de receber a petição), `queda-depois` (recebe a petição e cai),
+`recibo-imagem`, `recibo-de-outro`, `sem-recibo`, `intimacao`, `muda-depois-de-pronta` (dois
+segundos depois de pronta, o botão troca de texto e assina outro documento) e
+`botao-igual-trocado` (troca sem mudar nada à vista).
+
+As telas seguem os manuais públicos do TJRJ, do TJCE e do TRF1. Rótulos e códigos internos do TJES
+podem ser outros: passar no simulado é condição para usar o PJe verdadeiro, não prova de que ele é
+igual.

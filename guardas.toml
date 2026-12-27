@@ -252,13 +252,6 @@ porque = "Apagar teste ou asserção deixaria de impedir o \"concluída\" (CÓRT
 # Segunda leva (2026-12-16): aprovação e sandbox (rascunho GLM-5.3, conferido rodando a mutação).
 
 [[guarda]]
-nome = "nivel-de-seguranca-vem-primeiro"
-arquivo = "crates/zylos-approval/src/politica.rs"
-antes = "ordenadas.sort_by_key(|r| r.nivel());"
-depois = "let _ = &mut ordenadas;"
-porque = "Sem a ordem por nível, uma regra pessoal poderia aprovar por cima de um limite de segurança."
-
-[[guarda]]
 nome = "argumentos-entram-no-hash"
 arquivo = "crates/zylos-approval/src/politica.rs"
 antes = "h.update(estavel(argumentos, 0).as_bytes());"
@@ -278,13 +271,6 @@ arquivo = "crates/zylos-approval/src/regras.rs"
 antes = "(a, b) => a == b,"
 depois = "(_, _) => true,"
 porque = "Uma regra \"sempre permitir neste alvo\" passaria a valer para qualquer valor."
-
-[[guarda]]
-nome = "recusa-http-e-falha"
-arquivo = "crates/zylos-approval/src/politica.rs"
-antes = "400..=499 => Resultado::Falha,"
-depois = "400..=499 => Resultado::Sucesso,"
-porque = "Uma ação que o serviço recusou seria registrada como feita."
 
 [[guarda]]
 nome = "segredo-so-para-host-permitido"

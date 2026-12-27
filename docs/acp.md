@@ -139,6 +139,8 @@ Limites que continuam (confira antes de usar com dados sensíveis):
 
 **Como subagente:** `agente.delegar` com `destino = "acp:claude"` (ou `acp:codex`, `acp:gemini`, `acp:hermes`, `acp:antigravity`, ou outra ficha) vira uma chamada de `codigo.delegar_acp` só leitura. O bot precisa ter `codigo.delegar_acp` entre as ferramentas permitidas.
 
+A resposta de uma delegação termina com a linha de retomada (por exemplo `codex resume ID`). Responder a essa mensagem no Telegram, ou colar a linha no pedido, continua a mesma sessão; linha de um agente num pedido para outro é recusada com a explicação.
+
 Para ver o que está instalado e como ligar cada agente, use `zylos-cli doutor`.
 
 ### Fichas ACP: `~/.zylos/agentes_acp.toml`

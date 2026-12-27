@@ -135,6 +135,7 @@ mod tests {
             texto: texto.into(),
             pagina: Some(2),
             contexto: contexto.into(),
+            ..Default::default()
         };
         let ps = [
             p(0, "início & fim da frase", ""),

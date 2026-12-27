@@ -70,6 +70,10 @@ Depois de liberada, a ferramenta ainda pergunta de novo quando o que vai sair do
 ou senha, e chave de API é bloqueada. Essa checagem só vale para o que sai: com a gravação de
 arquivos liberada, um arquivo local com CPF é gravado sem nova pergunta.
 
+Na tela, o botão é "Permitir nesta conversa" (ou "Permitir nesta tarefa", quando o pedido não veio
+de uma conversa). Ele só aparece no pedido que aceita: some em risco alto, gasto, ação sem volta e
+pedido com várias ações juntas (F34.15).
+
 ## O que revisar em cada bot
 
 | Pergunta | Onde |

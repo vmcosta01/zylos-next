@@ -4,10 +4,13 @@
 
 use std::path::Path;
 use std::process::Command;
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{json, Value};
-use zylos_ferramentas::agentes_externos::{ferramentas, OpcoesAgentes};
+use zylos_ferramentas::agentes_externos::{
+    envelope::FonteContexto, ferramentas, ferramentas_com_contexto, OpcoesAgentes,
+};
 use zylos_ferramentas::{Contexto, ErroFerramenta, Registro};
 
 fn texto(p: &zylos_pensar::conversa::Parte) -> String {
@@ -85,6 +88,18 @@ fn cena(com_git: bool) -> Cena {
     }
 }
 
+/// `CLAUDE_FALSO_ARGS` é do processo inteiro: quem a usa segura esta trava até ler o arquivo.
+static ARGS_DO_FALSO: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+struct FonteFixa;
+
+#[async_trait::async_trait]
+impl FonteContexto for FonteFixa {
+    async fn contexto(&self, _tarefa: &str, _ctx: &Contexto) -> Option<String> {
+        Some("fato do bot: o projeto usa Rust 2021".into())
+    }
+}
+
 fn ctx(c: &Cena) -> Contexto {
     Contexto {
         id_execucao: "exec-1".into(),
@@ -95,7 +110,66 @@ fn ctx(c: &Cena) -> Contexto {
 }
 
 #[tokio::test]
+async fn zylos_md_da_raiz_chega_ao_agente_e_retomar_nao_injeta() {
+    let _trava = ARGS_DO_FALSO.lock().await;
+    let c = cena(true);
+    std::env::set_var("CLAUDE_FALSO_ARGS", &c.args);
+    std::fs::write(
+        c.espaco.join("ZYLOS.md"),
+        "regra da raiz: nunca apague o repo\n",
+    )
+    .unwrap();
+    let mut reg = Registro::novo();
+    for f in ferramentas_com_contexto(
+        &OpcoesAgentes::do_ambiente(&|k| match k {
+            "ZYLOS_CLAUDE_BIN" | "ZYLOS_CODEX_BIN" => Some(FALSO.into()),
+            "ZYLOS_DELEGACOES_DIR" => Some(c.delegacoes.to_string_lossy().into()),
+            _ => None,
+        }),
+        Some(Arc::new(FonteFixa)),
+    ) {
+        reg.registrar_arc(f).unwrap();
+    }
+    let s = reg
+        .chamar(
+            "codigo.delegar_claude",
+            json!({"tarefa": "edite o projeto", "caminho": "repo"}),
+            &ctx(&c),
+        )
+        .await
+        .unwrap();
+    let d = s.dados.unwrap();
+    assert!(d["contexto_injetado"].as_u64().unwrap_or(0) > 0);
+    // Outros testes rodam o falso ao mesmo tempo: acha a linha desta chamada.
+    let texto = std::fs::read_to_string(&c.args)
+        .unwrap()
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Vec<String>>(l).ok())
+        .map(|a| a.join(" "))
+        .find(|t| t.contains("edite o projeto"))
+        .expect("a chamada deste teste");
+    assert!(
+        texto.contains("regra da raiz"),
+        "ZYLOS.md não chegou: {texto}"
+    );
+    assert!(texto.contains("fato do bot"), "fonte não chegou: {texto}");
+    assert!(texto.contains("<contexto_do_zylos>"));
+    // Com `retomar`, a sessão já tem o contexto: não injeta de novo.
+    let sessao = d["sessao"].as_str().unwrap_or("").to_string();
+    let s2 = reg
+        .chamar(
+            "codigo.delegar_claude",
+            json!({"tarefa": "continue", "caminho": "repo", "retomar": sessao, "permissoes": "so_leitura"}),
+            &ctx(&c),
+        )
+        .await
+        .unwrap();
+    assert_eq!(s2.dados.unwrap()["contexto_injetado"].as_u64(), Some(0));
+}
+
+#[tokio::test]
 async fn claude_edita_na_copia_e_so_aplica_no_segundo_aceite() {
+    let _trava = ARGS_DO_FALSO.lock().await;
     let c = cena(true);
     std::env::set_var("CLAUDE_FALSO_ARGS", &c.args);
     let s = c
@@ -194,6 +268,38 @@ async fn codex_so_leitura_roda_na_pasta_sem_diff() {
     assert!(d.get("mexeu_em_so_leitura").is_none());
 }
 
+#[tokio::test]
+async fn so_leitura_recusa_linha_de_outra_marca() {
+    let c = cena(false);
+    let e = c
+        .reg
+        .chamar(
+            "codigo.delegar_codex",
+            json!({"tarefa": "claude --resume abcdef12", "caminho": "repo", "permissoes": "so_leitura"}),
+            &ctx(&c),
+        )
+        .await
+        .unwrap_err();
+    let e = e.to_string();
+    assert!(e.contains("claude") && e.contains("codex"), "{e}");
+}
+
+#[tokio::test]
+async fn delegar_normal_traz_linha_retomada() {
+    let c = cena(false);
+    let s = c
+        .reg
+        .chamar(
+            "codigo.delegar_codex",
+            json!({"tarefa": "leia o README", "caminho": "repo", "permissoes": "so_leitura"}),
+            &ctx(&c),
+        )
+        .await
+        .unwrap();
+    let d = s.dados.unwrap();
+    assert_eq!(d["linha_retomada"], "`codex resume th-falso`");
+}
+
 /// 63.1: com permissão de editar, "terminei" sem mudar nenhum arquivo é entrega recusada.
 #[tokio::test]
 async fn sucesso_sem_mudar_nada_e_recusado() {
@@ -282,6 +388,35 @@ async fn cancelamento_mata_o_agente_e_apaga_a_copia() {
         })
         .unwrap_or_default();
     assert!(sobras.is_empty());
+}
+
+/// O cancelamento pode cair no meio do `git worktree add`, antes de o agente começar.
+#[tokio::test]
+async fn cancelar_durante_a_copia_nao_deixa_sobra() {
+    let c = cena(true);
+    for ms in (2..=60).step_by(4) {
+        let cx = ctx(&c);
+        let cancelar = cx.cancelar.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(ms)).await;
+            cancelar.cancel();
+        });
+        let r = c
+            .reg
+            .chamar(
+                "codigo.delegar_claude",
+                json!({"tarefa": "durma e edite", "caminho": "repo"}),
+                &cx,
+            )
+            .await;
+        assert!(r.is_err(), "{ms} ms");
+        let sobrou = std::fs::read_dir(&c.delegacoes)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .any(|e| e.path().join("arvore").exists());
+        assert!(!sobrou, "sobrou cópia ao cancelar em {ms} ms");
+    }
 }
 
 #[tokio::test]

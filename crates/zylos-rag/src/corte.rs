@@ -14,6 +14,7 @@ use std::sync::Arc;
 
 use zylos_tokens::{Aproximado, Contador};
 
+use crate::descrever::Enxergar;
 use crate::indice::{SOBREPOSICAO, TAMANHO};
 use crate::por_modelo::Decidir;
 use crate::regras::{partir_linhas, Medir, Regras};
@@ -210,6 +211,8 @@ pub struct Receita {
     pub regras: Regras,
     /// Quem responde quando o corte tem `modelo` (F74.9). Sem ele, `modelo` não muda nada.
     pub decisor: Option<Arc<dyn Decidir>>,
+    /// Quem descreve as figuras na importação (34.7). Não muda o corte.
+    pub olhos: Option<Arc<dyn Enxergar>>,
 }
 
 impl From<Corte> for Receita {
@@ -219,6 +222,7 @@ impl From<Corte> for Receita {
             contador: Arc::new(Aproximado),
             regras: Regras::padrao().clone(),
             decisor: None,
+            olhos: None,
         }
     }
 }
@@ -271,6 +275,10 @@ impl Receita {
         emb: &dyn Embeddings,
     ) -> Result<Vec<Pedaco>, String> {
         let (c, contador) = (&self.corte, &*self.contador);
+        if let Some(s) = crate::modal::separar(texto) {
+            let prosa = Box::pin(self.cortar(nome, &s.prosa, emb)).await?;
+            return Ok(s.juntar(prosa, c.tamanho, &|t| c.medir(t, contador)));
+        }
         if !c.semantico && !c.modelo {
             return Ok(cortar(nome, texto, c, contador, &self.regras));
         }
@@ -489,7 +497,7 @@ fn agrupar(itens: &[Item], c: &Corte, medir: Medir) -> Vec<Pedaco> {
             secao: itens[i].secao.clone(),
             texto,
             pagina: itens[i].pagina,
-            contexto: String::new(),
+            ..Default::default()
         });
         de = fim;
         if fim < itens.len() && junto(i, fim) && !itens[fim].inteiro && !itens[fim].quebra {
