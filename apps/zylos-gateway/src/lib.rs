@@ -33,6 +33,7 @@ pub mod celular;
 pub(crate) mod cerebro_anotar;
 pub(crate) mod cerebro_arrumar;
 pub(crate) mod cerebro_busca;
+pub(crate) mod cerebro_clientes;
 pub mod cerebro_escrita;
 pub mod cerebro_esquecer;
 pub mod cerebro_ficha;

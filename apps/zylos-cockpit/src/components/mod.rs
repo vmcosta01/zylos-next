@@ -13,6 +13,7 @@ pub mod avaliar_resposta;
 pub mod barra_status;
 pub mod caderno_caixa;
 pub mod caderno_dados;
+pub mod caderno_donos;
 pub mod caderno_ficha;
 pub mod caderno_mapa;
 pub mod caderno_panel;

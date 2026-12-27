@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::spawn_local;
 
+use super::caderno_donos::DeQuemE;
 use super::caderno_mapa::{arranjar, LADO};
 use super::caderno_panel::{data_hora, itens, txt, url, Editor, BASE};
 use super::caderno_saude::{frase_do_conserto, RevisaoDeSaude};
@@ -333,6 +334,7 @@ pub fn Mudancas(ed: Editor) -> impl IntoView {
                 }).collect_view().into_any()
             })}
         </div>
+        <DeQuemE ed />
         <RevisaoDeSaude ed ao_mudar=Callback::new(move |()| carregar()) />
         <PaginasAutomaticas ed ao_escrever=Callback::new(move |()| carregar()) />
     }

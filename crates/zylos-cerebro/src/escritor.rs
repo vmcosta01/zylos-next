@@ -5,6 +5,7 @@
 //! trecho. O fato vira uma linha a mais em `## Fatos`: o resto da página fica byte a byte igual.
 //! O que a pessoa mudou ou apagou não volta, o gasto do dia tem teto, e cada escrita se desfaz.
 
+pub mod donos;
 mod esquecer;
 mod ressalva;
 pub mod saude;
@@ -28,6 +29,7 @@ use crate::{quando, Erro};
 const MIGRACOES: &[&str] = &[
     include_str!("../migracoes/escritor_001.sql"),
     include_str!("../migracoes/escritor_002_saude.sql"),
+    include_str!("../migracoes/escritor_003_donos.sql"),
 ];
 /// Depois disso a fonte sai da fila com o erro guardado.
 const MAX_TENTATIVAS: i64 = 3;
