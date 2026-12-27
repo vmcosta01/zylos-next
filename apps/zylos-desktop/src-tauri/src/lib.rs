@@ -164,6 +164,18 @@ fn ouvir_avisos(app: AppHandle, gateway: Arc<GatewayControle>) {
                     mostrar_principal(&app);
                     tracing::error!("gateway não subiu: {msg}");
                 }
+                Aviso::SemSinal(msg) => {
+                    bandeja::dica(&app, "Zylos: sem resposta");
+                    let _ = app
+                        .notification()
+                        .builder()
+                        .title("Zylos parou de responder")
+                        .body(msg)
+                        .show();
+                }
+                Aviso::SinalVoltou => {
+                    bandeja::dica(&app, "Zylos: pronto");
+                }
             }
         }
     });
