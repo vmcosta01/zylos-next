@@ -100,6 +100,7 @@ O pacote não diz como ligar cada parte na tela. Por isso, este documento usa s�
 | `codigo.ligacoes` | Quem chama um símbolo e o que ele chama, com arquivo, linha, trecho e confiança |
 | `codigo.impacto` | Raio de impacto de uma mudança, a partir de nomes de símbolos, de um diff ou de uma ref git |
 | `codigo.empacotar_contexto` | Pacote de contexto de código que cabe num orçamento de tokens |
+| `codigo.resumir` | Resume em uma linha cada arquivo ainda sem resumo, com o modelo barato do bot. Tem custo |
 | `codigo.diagnosticos` | Erros e avisos de um arquivo |
 | `codigo.definicao` | Onde um símbolo foi definido |
 | `codigo.referencias` | Quem usa um símbolo |
@@ -131,6 +132,7 @@ O pacote não diz como ligar cada parte na tela. Por isso, este documento usa s�
 
 | Variável | Para que serve |
 |---|---|
+| `ZYLOS_BUSCA_SENTIDO` | `0` desliga a busca pelo sentido da pergunta e volta à busca por palavras |
 | `ZYLOS_LSP` | `desligado` desliga tudo do LSP |
 | `ZYLOS_LSP_APOS_EDITAR` | `desligado` desliga só a lista depois de gravar |
 | `ZYLOS_LSP_ESPERA_EDICAO_S` | Padrão 20. Quanto a gravação espera pelos erros |
@@ -177,6 +179,9 @@ O pacote não diz como ligar cada parte na tela. Por isso, este documento usa s�
 | O diff não aparece no cockpit | A edição não passou por `arquivos.escrever` ou `arquivos.editar` | Use uma dessas ferramentas |
 | A regra da subpasta não foi lida | O agente ainda não mexeu num arquivo da subpasta | Peça uma edição num arquivo da subpasta |
 | O mapa de código não mostra uma ligação | O símbolo não existe no código lido | Confira o nome do símbolo |
+| A busca de código avisa que só casou palavras | Muitos arquivos ainda sem resumo | Peça ao bot para usar `codigo.resumir`. O primeiro resumo de um projeto grande custa alguns dólares |
+| A busca nunca usa o sentido da pergunta | O bot não tem `resumo` em `[modelos]`, ou `ZYLOS_BUSCA_SENTIDO=0` | Defina o modelo barato em `[modelos] resumo` |
+| Uma ligação saiu com confiança baixa | O nome se repete e o código não diz o tipo de quem recebe a chamada | Abra o trecho e confira. Um tipo escrito no `let` ou no parâmetro resolve |
 | O raio de impacto não achou um arquivo | O diff não inclui a função mudada | Use o nome do símbolo ou uma ref git |
 | A revisão não verifica achados | O nível é `baixo` | Use `/revisao alto` ou maior |
 | O PR não entra no master | Falta o sim ou o diff mudou depois do sim | Rode `zylos-cli prs sim <NUMERO>` de novo |
@@ -214,6 +219,10 @@ O `arquivos.editar_varios` também é tudo ou nada. O pacote não diz o formato 
 A varredura reversa do grafo parte do índice e confere se cada arquivo indexado ainda existe. Os que sumiram são comparados com os arquivos novos pelo conjunto de símbolos, para dizer "provavelmente virou X". Só acusa: nunca apaga nem reescreve o índice.
 
 A atualização incremental do grafo só tira um símbolo quando ele some do texto. Texto cortado mantém a versão antiga. O pacote diz que isso evita esquecer função por engano.
+
+A busca do `codigo.empacotar_contexto` também procura pelo sentido da pergunta quando o bot tem um modelo barato em `[modelos] resumo`. O modelo acrescenta palavras à pergunta, a busca olha também os resumos, e o modelo escolhe 5 dos 20 primeiros arquivos. Se ele falhar ou citar um arquivo fora da lista, vale a ordem da busca. Os resumos ficam na pasta `grafo` da pasta de dados, em `<projeto>-resumos.json`, e só o arquivo que muda é resumido de novo. O texto do arquivo sai pela mesma proteção das outras chamadas ao modelo. Medidas e custo em `evals/codigo/README.md`.
+
+Em Rust, uma chamada como `x.abrir()` liga ao método do tipo de `x` quando o código o deixa claro: parâmetro, campo, `let` com tipo ou construtor. Quando o tipo não está claro e o nome se repete, a ligação sai com confiança baixa, que quer dizer possível.
 
 O `codigo.empacotar_contexto` monta um pacote que cabe num orçamento de tokens. Quando não cabe tudo, degrada em níveis: corpo inteiro, só assinatura, só referência. Cada omissão leva um marcador que `arquivos.ler` resolve com caminho, `inicio_linha` e `max_linhas`.
 
@@ -263,6 +272,8 @@ Risco: o pacote não diz o nome do comando de terminal para `mcp.github`. É fer
 |---|---|---|
 | F39.72 | Escolhe os símbolos mais relevantes para a pergunta, com arquivo e linha | `crates/zylos-grafo-codigo/src/ranking.rs` |
 | F39.75 | Mapa de ligações do código: quem chama, impacto e pacote de contexto | `crates/zylos-ferramentas/src/grafo.rs` |
+| F92.1 | Acha o código pelo sentido da pergunta | `crates/zylos-ferramentas/src/busca_sentido.rs`, `crates/zylos-grafo-codigo/src/sentido.rs` e `crates/zylos-agente/src/apoio.rs` |
+| F92.5 | Quem usa cada método, sem confundir nomes iguais | `crates/zylos-grafo-codigo/src/tipos.rs`, `ling_rust.rs` e `resolver.rs` |
 | 25.1i | ecc: AGENTS.md/CLAUDE.md lidos pelo agente de código, hooks pré-commit, skills de código; 10 tarefas | `crates/zylos-agente/src/regras.rs` e `[programador] regras` (raiz no prompt de sistema, subpasta junto do resultado, `regras_lidas`), `[programador] pre_commit` (ganchos antes do `git.commit` com `codigo.executar`; gancho falha também por `codigo_saida` ≠ 0), skills do repositório em `skills.*` |
 | 25.1l | grok-build: diff revisável, testes no sandbox, laço testa-corrige, delegação; 7 de 10 bugs semeados | `crates/zylos-ferramentas/src/diff.rs` (diff unificado por maior subsequência comum, 3 linhas de contexto), `dados.diff` e `arquivos::previa` em `arquivos.escrever/editar`, `testes.rodar_isolado` em `codigo.rs` (testes no contêiner sem rede, sem aprovação), `unittest` quando falta `pytest` |
 | 25.1n | hallmark, raven e demais: reler README e encaixar | READMEs relidos e encaixe em `docs/reverse-engineering/encaixe-25-1n-2026-12-02.md`. Hallmark: `zylos_ferramentas::design` (`design.conferir`, piso/reflexo/acabamento, `ignorar` com motivo só fora do piso, `passou` para gancho). Smithtune: `zylos_agente::trajetorias` (execuções boas viram exemplos de chat com ferramentas, divisão por hash com semente) |

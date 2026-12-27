@@ -122,10 +122,10 @@ impl<'a> Tipos<'a> {
                     return self.dono(tipo, onde);
                 }
                 // `Default` e `From` devolvem sempre o próprio tipo; nos de fora, `new` também.
-                let devolve_o_proprio = match dono {
-                    _ if matches!(funcao.as_str(), "default" | "from") => true,
-                    Dono::DeFora { .. } => matches!(funcao.as_str(), "new" | "with_capacity"),
-                    Dono::DoRepositorio { .. } => false,
+                let devolve_o_proprio = match funcao.as_str() {
+                    "default" | "from" => true,
+                    "new" | "with_capacity" => matches!(dono, Dono::DeFora { .. }),
+                    _ => false,
                 };
                 devolve_o_proprio.then_some(dono)
             }
@@ -142,9 +142,10 @@ impl<'a> Tipos<'a> {
         let importado = self.importados.get(arquivo).and_then(|i| i.get(primeiro));
         // `use a::b;` e depois `b::T`: o caminho começa pelo do `use`.
         let inicio = importado.map_or(primeiro, String::as_str);
-        let nome = match resto.is_empty() {
-            true => inicio.rsplit("::").next()?,
-            false => resto.rsplit("::").next()?,
+        let nome = if resto.is_empty() {
+            inicio.rsplit("::").next()?
+        } else {
+            resto.rsplit("::").next()?
         };
         let definidos = self.definidos.get(nome).map_or(&[][..], Vec::as_slice);
         let aqui = definidos.contains(&arquivo);
@@ -156,11 +157,12 @@ impl<'a> Tipos<'a> {
             nome: definidos.is_empty().then_some(nome),
         };
         if importado.is_none() && resto.is_empty() {
-            let no_crate = definidos
-                .iter()
-                .filter(|a| crate_de(a) == crate_de(arquivo));
             if aqui {
-                return (no_crate.count() == 1).then(|| do_repositorio(arquivo));
+                let no_crate = definidos
+                    .iter()
+                    .filter(|a| crate_de(a) == crate_de(arquivo))
+                    .count();
+                return (no_crate == 1).then(|| do_repositorio(arquivo));
             }
             return match definidos {
                 [] => DA_BIBLIOTECA_PADRAO.contains(&nome).then_some(de_fora),
@@ -182,14 +184,10 @@ impl<'a> Tipos<'a> {
             "crate" | "self" | "super" => crate_de(arquivo),
             _ => self.crates.get(raiz).copied()?,
         };
-        let no_crate: Vec<&str> = definidos
-            .iter()
-            .copied()
-            .filter(|a| crate_de(a) == pasta)
-            .collect();
+        let mut no_crate = definidos.iter().filter(|a| crate_de(a) == pasta);
         // Dois tipos iguais no mesmo crate: os métodos de um se confundiriam com os do outro.
-        match no_crate[..] {
-            [um] => Some(do_repositorio(um)),
+        match (no_crate.next(), no_crate.next()) {
+            (Some(um), None) => Some(do_repositorio(um)),
             _ => None,
         }
     }

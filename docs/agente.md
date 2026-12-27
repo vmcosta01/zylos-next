@@ -1109,6 +1109,10 @@ Para o agente de código ir do bug ao pull request:
 - `codigo.mapa`: funções, tipos e classes de cada arquivo, com a linha (Rust, Python,
   JavaScript/TypeScript, Go, Java/Kotlin/C# e Ruby). Ignora `target`, `node_modules`, `.git`
   e afins; `consulta` filtra pelo nome. O agente acha onde mexer sem ler o repositório todo.
+- `codigo.empacotar_contexto`: os trechos que respondem a uma pergunta sobre o código. Com um modelo
+  barato em `[modelos] resumo`, a busca entende o sentido da pergunta (F92.1): lê um resumo de uma
+  linha por arquivo e escolhe 5 entre os 20 primeiros. `codigo.resumir` escreve os resumos que
+  faltam. `ZYLOS_BUSCA_SENTIDO=0` desliga.
 - `arquivos.editar_varios`: várias trocas em vários arquivos numa chamada, tudo ou nada.
   Se uma edição não casar, nenhum arquivo muda e o erro diz qual edição falhou.
 - `git.ramo`: cria ou troca de ramo.

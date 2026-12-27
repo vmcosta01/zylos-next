@@ -206,7 +206,10 @@ impl Contexto<'_> {
                 let variante = nome
                     .child_by_field_name("path")
                     .is_some_and(|p| comeca_maiusculo(ultimo(&self.txt(p))));
-                (!variante).then(|| self.tipo_escrito(nome)).flatten()
+                if variante {
+                    return None;
+                }
+                self.tipo_escrito(nome)
             }
             "call_expression" => self.tipo_da_chamada(n),
             _ => None,
@@ -215,12 +218,12 @@ impl Contexto<'_> {
 
     fn tipo_da_chamada(&self, n: Node) -> Option<TipoEscrito> {
         let f = n.child_by_field_name("function")?;
-        let nome = f.child_by_field_name("name").map(|x| self.txt(x));
         if f.kind() == "field_expression" {
             let clona = self.txt(f.child_by_field_name("field")?) == "clone";
             return clona.then(|| self.tipo_do_valor(f.child_by_field_name("value")?))?;
         }
-        let (nome, tipo) = (nome?, self.txt(f.child_by_field_name("path")?));
+        let nome = self.txt(f.child_by_field_name("name")?);
+        let tipo = self.txt(f.child_by_field_name("path")?);
         if comeca_maiusculo(&nome) || !comeca_maiusculo(ultimo(&tipo)) || tipo.contains('<') {
             return None;
         }
@@ -554,9 +557,10 @@ impl Contexto<'_> {
             return campo.then(|| TipoEscrito::Campo(Box::new(de), self.txt(*ultima)));
         }
         let comeco = !antes.last().is_some_and(|p| self.txt(*p) == "::");
-        (comeco && matches!(ultima.kind(), "identifier" | "self"))
-            .then(|| self.tipo_do_valor(*ultima))
-            .flatten()
+        if comeco && matches!(ultima.kind(), "identifier" | "self") {
+            return self.tipo_do_valor(*ultima);
+        }
+        None
     }
 
     fn filhos(&mut self, n: Node, dono: Option<&str>) {
