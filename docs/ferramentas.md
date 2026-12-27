@@ -10,7 +10,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | --- | --- |
 | [`agente`](#agente) | 2 |
 | [`arquivos`](#arquivos) | 9 |
-| [`codigo`](#codigo) | 15 |
+| [`codigo`](#codigo) | 16 |
 | [`computador`](#computador) | 7 |
 | [`contexto`](#contexto) | 3 |
 | [`dados`](#dados) | 1 |
@@ -78,6 +78,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `codigo.ligacoes` | leitura | `caminho`, `simbolo`*, `so_firmes` | Quem chama um símbolo e o que ele chama, com arquivo, linha e trecho de cada ligação. Aceita 'nome' ou 'Dono::nome'. Confiança alta/média é ligação firme; baixa é possível (nome repetido em vários lugares). |
 | `codigo.mapa` | leitura | `caminho`, `consulta`, `max` | Mapa do código: funções, tipos e classes de cada arquivo, com a linha. Use antes de ler arquivos para achar onde mexer. 'consulta' filtra pelo nome do símbolo. |
 | `codigo.referencias` | leitura | `caminho`*, `coluna`*, `incluir_declaracao`, `linha`* | Encontra referências ao símbolo em uma posição do arquivo. |
+| `codigo.resumir` | leitura | `caminho`, `max_pedidos` | Prepara a busca de código pelo sentido da pergunta: o modelo barato do bot escreve uma linha sobre cada arquivo novo ou mudado, guardada fora do repositório. Tem custo. Faz uma parte por chamada e diz quantos faltam. |
 | `codigo.simbolo` | leitura | `caminho`, `limite`, `profundidade`, `simbolo`* | Onde um símbolo é definido e o que quebra se ele mudar, numa chamada só: definição, quem usa e quais testes cobrem. |
 
 ## computador

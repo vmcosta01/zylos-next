@@ -17,6 +17,7 @@ pub mod argumentos;
 pub mod armazem;
 pub mod arquivos;
 pub mod auditoria_externa;
+pub mod busca_sentido;
 #[cfg(feature = "codigo")]
 pub mod codigo;
 pub mod computador;
@@ -549,6 +550,9 @@ pub struct Contexto {
     pub declaracao: Option<String>,
     /// Modelo que está respondendo: vai no commit, para outro modelo revisar o que este escreveu.
     pub modelo: Option<String>,
+    /// Modelo barato que uma ferramenta pode consultar (F92.1). Só o laço do agente preenche,
+    /// quando o bot tem um.
+    pub apoio: Option<std::sync::Arc<dyn busca_sentido::ModeloDeApoio>>,
 }
 
 /// Canal de progresso de uma chamada (texto curto por aviso).
@@ -575,6 +579,7 @@ impl std::fmt::Debug for Contexto {
             .field("dono", &self.dono)
             .field("progresso", &self.progresso.as_ref().map(|_| "<Progresso>"))
             .field("armazem", &self.armazem.as_ref().map(|_| "<dyn Armazem>"))
+            .field("apoio", &self.apoio.as_ref().map(|_| "<ModeloDeApoio>"))
             .finish()
     }
 }

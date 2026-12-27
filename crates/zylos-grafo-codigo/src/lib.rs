@@ -16,6 +16,7 @@ pub mod partes;
 pub mod ranking;
 pub mod relevancia;
 pub mod reversa;
+pub mod sentido;
 pub mod simbolo;
 pub use impacto::*;
 

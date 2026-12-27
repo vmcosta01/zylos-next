@@ -20,6 +20,18 @@ pub struct Candidato {
     pub nota: f64,
 }
 
+impl From<crate::ranking::SimboloRanqueado> for Candidato {
+    fn from(s: crate::ranking::SimboloRanqueado) -> Self {
+        Self {
+            nome: s.nome,
+            arquivo: s.arquivo,
+            linha: s.linha,
+            linha_fim: s.linha_fim,
+            nota: s.nota,
+        }
+    }
+}
+
 pub trait Fonte {
     fn linhas(&self, arquivo: &str) -> Option<Vec<String>>;
 }

@@ -155,6 +155,13 @@ pub struct Procura<'q> {
     pub palavras: &'q str,
 }
 
+impl<'q> Procura<'q> {
+    /// Cada texto procurado e quanto pesa uma palavra dele.
+    fn partes(self) -> [(&'q str, f64); 2] {
+        [(self.pergunta, 1.0), (self.palavras, PALAVRA_A_MAIS)]
+    }
+}
+
 impl<'q> From<&'q str> for Procura<'q> {
     fn from(pergunta: &'q str) -> Self {
         Self {
@@ -289,26 +296,24 @@ impl<'a> Relevancia<'a> {
         self
     }
 
-    /// Radicais da pergunta com o peso de cada um: o raro no projeto diz mais que o comum.
-    fn pesados(&self, pergunta: &str) -> Vec<(String, f64)> {
-        let raridade = |r: &String| {
-            self.radicais
-                .get(r)
-                .map_or(0.0, |&i| self.texto.raridade(i))
-        };
-        radicais(pergunta)
-            .into_iter()
-            .map(|r| {
-                let peso = raridade(&r);
-                (r, peso)
-            })
-            .collect()
+    /// Radicais procurados com o peso de cada um: o raro no projeto diz mais que o comum.
+    fn pesados(&self, q: Procura) -> Vec<(String, f64)> {
+        let mut v: Vec<(String, f64)> = Vec::new();
+        for (texto, peso) in q.partes() {
+            for r in radicais(texto) {
+                let raridade = self.radicais.get(&r).map(|&i| self.texto.raridade(i));
+                if !v.iter().any(|(outro, _)| *outro == r) {
+                    v.push((r, peso * raridade.unwrap_or(0.0)));
+                }
+            }
+        }
+        v
     }
 
     /// Posição e peso de cada radical procurado: 1 na pergunta, menos nas palavras a mais.
     fn procurados(&self, q: Procura) -> Vec<(usize, f64)> {
         let mut v: Vec<(usize, f64)> = Vec::new();
-        for (texto, peso) in [(q.pergunta, 1.0), (q.palavras, PALAVRA_A_MAIS)] {
+        for (texto, peso) in q.partes() {
             for i in radicais(texto).iter().filter_map(|r| self.radicais.get(r)) {
                 if !v.iter().any(|(j, _)| j == i) {
                     v.push((*i, peso));
@@ -321,7 +326,7 @@ impl<'a> Relevancia<'a> {
     /// Os sinais de cada arquivo que responde a alguma parte da pergunta.
     pub fn sinais<'q>(&self, q: impl Into<Procura<'q>>) -> Vec<SinaisDoArquivo> {
         let q = q.into();
-        let pesados = self.pesados(q.pergunta);
+        let pesados = self.pesados(q.pergunta.into());
         let procurados = self.procurados(q);
         let texto = self.texto.notas(&procurados);
         let resumo = match &self.resumo {
@@ -378,30 +383,40 @@ impl<'a> Relevancia<'a> {
         v
     }
 
-    /// Os símbolos mais relevantes, tirados dos `ARQUIVOS_LIDOS` melhores arquivos: a nota do
-    /// arquivo, reforçada pelo que o próprio símbolo diz da pergunta (o nome vale em dobro,
-    /// porque também está no texto).
+    /// Os símbolos mais relevantes, tirados dos `ARQUIVOS_LIDOS` melhores arquivos.
     pub fn simbolos(&self, pergunta: &str, p: &Pesos, limite: usize) -> Vec<SimboloRanqueado> {
-        let pesados = self.pesados(pergunta);
-        let mut v = Vec::new();
-        for a in self.arquivos(pergunta, p, ARQUIVOS_LIDOS) {
-            let texto = self.textos.iter().find(|(nome, _)| *nome == a.arquivo);
-            let linhas: Vec<&str> = texto.map(|(_, t)| t.lines().collect()).unwrap_or_default();
-            let ids = self.simbolos.get(a.arquivo.as_str());
-            for s in ids
-                .into_iter()
-                .flatten()
-                .filter_map(|&i| self.g.simbolos.get(i))
-            {
-                if s.tipo == TipoSimbolo::Modulo {
-                    continue;
-                }
+        let arquivos = self.arquivos(pergunta, p, ARQUIVOS_LIDOS);
+        let simbolos = arquivos.iter().flat_map(|a| self.simbolos_de(a, pergunta));
+        let mut v: Vec<SimboloRanqueado> = simbolos.collect();
+        por_nota(&mut v);
+        v.truncate(limite);
+        v
+    }
+
+    /// Os símbolos de um arquivo, do mais para o menos relevante: a nota do arquivo, reforçada
+    /// pelo que o próprio símbolo diz da pergunta (o nome vale em dobro, porque também está no
+    /// texto).
+    pub fn simbolos_de<'q>(
+        &self,
+        a: &ArquivoRanqueado,
+        q: impl Into<Procura<'q>>,
+    ) -> Vec<SimboloRanqueado> {
+        let pesados = self.pesados(q.into());
+        let texto = self.textos.iter().find(|(nome, _)| *nome == a.arquivo);
+        let linhas: Vec<&str> = texto.map(|(_, t)| t.lines().collect()).unwrap_or_default();
+        let ids = self.simbolos.get(a.arquivo.as_str());
+        let mut v: Vec<SimboloRanqueado> = ids
+            .into_iter()
+            .flatten()
+            .filter_map(|&i| self.g.simbolos.get(i))
+            .filter(|s| s.tipo != TipoSimbolo::Modulo)
+            .map(|s| {
                 let corpo = linhas
                     .get(s.linha.saturating_sub(1)..s.linha_fim.min(linhas.len()))
                     .unwrap_or_default()
                     .join("\n");
                 let f = (fracao(&corpo, &pesados) + fracao(&s.nome, &pesados)).min(1.0);
-                v.push(SimboloRanqueado {
+                SimboloRanqueado {
                     id: s.id,
                     nome: nome_exibicao(s),
                     arquivo: s.arquivo.clone(),
@@ -409,17 +424,21 @@ impl<'a> Relevancia<'a> {
                     linha_fim: s.linha_fim,
                     nota: a.nota * (0.4 + 0.6 * f),
                     motivos: a.motivos.clone(),
-                });
-            }
-        }
-        v.sort_by(|a, b| {
-            b.nota
-                .total_cmp(&a.nota)
-                .then_with(|| (&a.arquivo, a.linha).cmp(&(&b.arquivo, b.linha)))
-        });
-        v.truncate(limite);
+                }
+            })
+            .collect();
+        por_nota(&mut v);
         v
     }
+}
+
+/// Da maior nota para a menor; no empate, na ordem do arquivo.
+fn por_nota(v: &mut [SimboloRanqueado]) {
+    v.sort_by(|a, b| {
+        b.nota
+            .total_cmp(&a.nota)
+            .then_with(|| (&a.arquivo, a.linha).cmp(&(&b.arquivo, b.linha)))
+    });
 }
 
 /// Arquivos de onde saem os símbolos.
