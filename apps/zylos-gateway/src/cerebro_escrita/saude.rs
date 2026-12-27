@@ -44,7 +44,7 @@ impl Originais for DoGateway<'_> {
             }
             "conversa" if self.tenant == TENANT_LOCAL => {
                 match do_que_a_pessoa_disse(&self.e.threads, resto) {
-                    Ok((texto, _)) => Some(texto),
+                    Ok(dela) => Some(juntas(&dela)),
                     Err(crate::threads_api::ThreadsError::NotFound) => None,
                     Err(e) => return Err(Erro::Invalido(format!("conversas: {e:?}"))),
                 }

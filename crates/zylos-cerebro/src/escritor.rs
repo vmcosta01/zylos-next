@@ -14,6 +14,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use async_trait::async_trait;
+use chrono::NaiveDate;
 use rusqlite::{params, Connection, OptionalExtension as _};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
@@ -22,7 +23,7 @@ use zylos_verification::citacao::{conferir, Origem};
 use crate::cabecalho::{separar, Tipo};
 use crate::cofre::{dobrar, Autor, Cerebro, Nova, Pagina};
 use crate::corpo::{Corpo, Fato};
-use crate::Erro;
+use crate::{quando, Erro};
 
 const MIGRACOES: &[&str] = &[
     include_str!("../migracoes/escritor_001.sql"),
@@ -47,6 +48,23 @@ pub struct Fonte {
     pub data: String,
     pub cliente: Option<String>,
     pub texto: String,
+    /// As linhas com "ontem", "ano passado" e afins, e o dia em que cada uma foi escrita, se dá
+    /// para saber.
+    #[serde(default)]
+    pub escrito_em: Vec<(String, Option<NaiveDate>)>,
+}
+
+impl Fonte {
+    /// O dia em que `trecho` foi escrito, quando é o mesmo em todas as linhas dele que dependem
+    /// disso.
+    fn dia_do_trecho(&self, trecho: &str) -> Option<NaiveDate> {
+        let mut dias = self.escrito_em.iter().filter_map(|(linha, dia)| {
+            let linha = numa_linha(linha);
+            (linha.contains(trecho) || trecho.contains(&linha)).then_some(*dia)
+        });
+        let primeiro = dias.next()?;
+        primeiro.filter(|_| dias.all(|d| d == primeiro))
+    }
 }
 
 /// Um fato que o modelo leu na fonte.
@@ -161,7 +179,7 @@ impl Escritor {
 
     /// Põe a fonte na fila. `false`: este texto já foi lido ou já está esperando.
     pub fn enfileirar(&self, fonte: &Fonte) -> Result<bool, Erro> {
-        if chrono::NaiveDate::parse_from_str(&fonte.data, "%Y-%m-%d").is_err() {
+        if NaiveDate::parse_from_str(&fonte.data, "%Y-%m-%d").is_err() {
             return Err(Erro::Invalido(format!("data da fonte: {}", fonte.data)));
         }
         let dados = em_json(fonte)?;
@@ -657,10 +675,13 @@ fn provada(p: Proposta, fonte: &Fonte) -> Option<Proposta> {
         && numa_linha(&fonte.texto).contains(&trecho)
         && conferir(&fato, &trecho, Origem::Extraido).is_ok()
         && ressalva::mantidas(&fato, &trecho, &fonte.texto);
-    ok.then_some(Proposta {
+    ok.then(|| Proposta {
         pagina,
         tipo: p.tipo,
-        fato,
+        fato: match fonte.dia_do_trecho(&trecho) {
+            Some(dia) => quando::anotar(&fato, &trecho, dia),
+            None => fato,
+        },
         trecho,
     })
 }
@@ -777,6 +798,7 @@ mod testes {
             data: "2026-01-01".into(),
             cliente: None,
             texto: "O cliente não aceitou o acordo de 5000 reais.".into(),
+            escrito_em: vec![],
         };
         let com = |fato: &str| Proposta {
             pagina: "Acordo".into(),
@@ -786,6 +808,41 @@ mod testes {
         };
         assert!(provada(com("O cliente aceitou o acordo de 5000 reais"), &fonte).is_none());
         assert!(provada(com("O cliente não aceitou o acordo de 5000 reais"), &fonte).is_some());
+    }
+
+    #[test]
+    fn a_data_conta_do_dia_da_linha_e_nao_do_da_fonte() {
+        let dia = |d: &str| Some(d.parse().unwrap());
+        let mut fonte = Fonte {
+            id: "conversa/a".into(),
+            titulo: "A".into(),
+            data: "2026-06-01".into(),
+            cliente: None,
+            texto: "A Lúcia pagou ontem.\n\nO Rui pagou ontem.".into(),
+            escrito_em: vec![
+                ("A Lúcia pagou ontem.".into(), dia("2026-03-15")),
+                ("O Rui pagou ontem.".into(), None),
+            ],
+        };
+        let fato = |fonte: &Fonte, trecho: &str| {
+            let p = Proposta {
+                pagina: "Pagamentos".into(),
+                tipo: Tipo::Assunto,
+                fato: trecho.into(),
+                trecho: trecho.into(),
+            };
+            provada(p, fonte).unwrap().fato
+        };
+        let lucia = "A Lúcia pagou ontem";
+        assert_eq!(fato(&fonte, lucia), format!("{lucia} (= 14/03/2026)"));
+        // Sem saber quando a linha foi escrita, não há conta.
+        assert_eq!(fato(&fonte, "O Rui pagou ontem"), "O Rui pagou ontem");
+        // Nem quando as linhas do trecho são de dias diferentes.
+        let os_dois = "A Lúcia pagou ontem. O Rui pagou ontem.";
+        for do_rui in [None, dia("2026-06-01")] {
+            fonte.escrito_em[1].1 = do_rui;
+            assert_eq!(fato(&fonte, os_dois), os_dois);
+        }
     }
 
     #[test]

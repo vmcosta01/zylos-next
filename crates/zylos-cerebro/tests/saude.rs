@@ -115,6 +115,7 @@ impl Cena {
             data: "2026-05-01".into(),
             cliente: Some("Alfa".into()),
             texto: texto.into(),
+            escrito_em: vec![],
         };
         self.escritor.enfileirar(&fonte).unwrap();
         self.escritor

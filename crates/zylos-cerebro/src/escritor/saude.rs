@@ -870,52 +870,12 @@ fn prazo_vencido(fato: &Fato, hoje: NaiveDate) -> Option<NaiveDate> {
             .iter()
             .any(|x| p == *x || (x.len() > 3 && p.starts_with(x)))
     });
-    let ultimo = dias(&fato.texto).into_iter().max().filter(|_| tem_prazo)?;
+    let ultimo = crate::quando::dias(&fato.texto)
+        .into_iter()
+        .max()
+        .filter(|_| tem_prazo)?;
     // Só o que era futuro quando foi anotado: "trabalhou lá até 2020" não vence.
     (anotado <= ultimo && ultimo < hoje).then_some(ultimo)
-}
-
-/// As datas do texto: `12/03/2026`, `2026-03-12` e `12 de março de 2026`.
-fn dias(texto: &str) -> Vec<NaiveDate> {
-    const MESES: [&str; 12] = [
-        "janeiro",
-        "fevereiro",
-        "marco",
-        "abril",
-        "maio",
-        "junho",
-        "julho",
-        "agosto",
-        "setembro",
-        "outubro",
-        "novembro",
-        "dezembro",
-    ];
-    let dobrado = dobrar(texto);
-    let partes: Vec<&str> = dobrado
-        .split_whitespace()
-        .map(|p| p.trim_matches(|c: char| !c.is_alphanumeric()))
-        .collect();
-    let mut achados: Vec<NaiveDate> = partes
-        .iter()
-        .filter_map(|p| {
-            let formas = ["%d/%m/%Y", "%Y-%m-%d"];
-            formas
-                .iter()
-                .find_map(|f| NaiveDate::parse_from_str(p, f).ok())
-        })
-        .filter(|d| chrono::Datelike::year(d) > 1900)
-        .collect();
-    for p in partes.windows(5) {
-        if let [dia, "de", mes, "de", ano] = p {
-            let mes = MESES.iter().position(|m| m == mes).map(|m| m as u32 + 1);
-            let dia = dia.trim_end_matches(['o', 'º']).parse().ok();
-            if let (Some(dia), Some(mes), Ok(ano)) = (dia, mes, ano.parse()) {
-                achados.extend(NaiveDate::from_ymd_opt(ano, mes, dia));
-            }
-        }
-    }
-    achados
 }
 
 /// O pedido ao modelo.

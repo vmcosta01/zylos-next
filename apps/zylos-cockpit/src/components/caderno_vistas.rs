@@ -696,6 +696,9 @@ pub fn Fatos(ed: Editor) -> impl IntoView {
                                         <input type="checkbox" prop:checked=move || marcados.with(|m| m.contains_key(&i))
                                             on:change=move |ev| marcados.update(|m| if event_target_checked(&ev) { m.insert(i, ()); } else { m.remove(&i); }) />
                                         " " {txt(&f["fato"])} " " <span class="muted">{data_hora(&txt(&f["data"]))}</span>
+                                        {f["terminou"].as_str().map(|d| view! {
+                                            " " <span class="muted">{crate::tf!("Já não vale: terminou em {}", "No longer valid: ended on {}", data_hora(d))}</span>
+                                        })}
                                     </label>
                                     {match f["trecho"].as_str() {
                                         Some(t) => view! {

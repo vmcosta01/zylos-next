@@ -111,6 +111,7 @@ async fn nenhum_arquivo_fica_com_o_nome() {
         data: "2026-05-01".into(),
         cliente: None,
         texto: "O Zebulon paga dia cinco.\nA luz vence dia dez.".into(),
+        escrito_em: vec![],
     };
     escritor.enfileirar(&fonte).unwrap();
     assert_eq!(

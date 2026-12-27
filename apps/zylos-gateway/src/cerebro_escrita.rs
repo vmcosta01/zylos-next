@@ -31,20 +31,21 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use zylos_agente::TENANT_LOCAL;
 use zylos_cerebro::cabecalho::Tipo;
 use zylos_cerebro::corpo::Corpo;
 use zylos_cerebro::escritor::{self, Escritor, Falha, Fonte, Rascunho, Redator, Rodada};
-use zylos_cerebro::Erro;
+use zylos_cerebro::{quando, Erro};
 use zylos_ferramentas::memoria::mascarar_texto;
 
 use crate::caderno_api::{do_cerebro, invalido, sem_permissao};
 use crate::cerebro_busca::Clientes;
 use crate::execucoes_api::{problema_simples, ExecucoesState};
 use crate::identidade::Identidade;
-use crate::threads_api::ThreadsStore;
+use crate::threads_api::{MessageView, ThreadsStore};
 
 const A_CADA: Duration = Duration::from_secs(15 * 60);
 /// Conversa em andamento espera: o combinado ainda pode mudar.
@@ -172,14 +173,19 @@ impl Escrita {
                 .filter(|p| p.tipo == Tipo::Nota && p.cliente.as_deref() == cliente);
             for p in desta {
                 let id = format!("nota/{}", p.id);
-                em_partes(
-                    &mut fontes,
-                    &id,
-                    &p.titulo,
-                    &p.mudou_em,
-                    p.cliente,
-                    &p.corpo,
-                );
+                let versoes = cerebro.versoes(&p.id)?;
+                // A linha é do dia da primeira versão que a tem.
+                let escrita = |linha: &str| {
+                    let v = versoes.iter().find(|v| v.texto.contains(linha))?;
+                    dia_local(&v.quando)
+                };
+                let texto = Texto {
+                    titulo: &p.titulo,
+                    quando: &p.mudou_em,
+                    corpo: &p.corpo,
+                    escrita: &escrita,
+                };
+                em_partes(&mut fontes, &id, p.cliente, &texto);
             }
         }
         let clientes = Clientes::novo(nomes);
@@ -206,7 +212,15 @@ impl Escrita {
                 let titulo = format!("{} › {}", c.nome, d.nome);
                 if let Some(cliente) = de_quem(clientes, &titulo, &texto) {
                     let id = format!("documento/{}/{}", c.nome, d.nome);
-                    em_partes(fontes, &id, &titulo, &d.criado_em, cliente, &texto);
+                    // `criado_em` é quando ele entrou no zylos: só vale a data que ele traz.
+                    let dele = quando::data_do_documento(&texto);
+                    let texto = Texto {
+                        titulo: &titulo,
+                        quando: &d.criado_em,
+                        corpo: &texto,
+                        escrita: &|_| dele,
+                    };
+                    em_partes(fontes, &id, cliente, &texto);
                 }
             }
         }
@@ -230,12 +244,27 @@ impl Escrita {
             if !parada {
                 continue;
             }
-            let (texto, Some(ultima)) = do_que_a_pessoa_disse(&self.threads, &t.id)? else {
+            let dela = do_que_a_pessoa_disse(&self.threads, &t.id)?;
+            let Some(ultima) = dela.last() else {
                 continue;
             };
-            if let Some(cliente) = de_quem(clientes, &t.name, &texto) {
+            let corpo = juntas(&dela);
+            if let Some(cliente) = de_quem(clientes, &t.name, &corpo) {
                 let id = format!("conversa/{}", t.id);
-                em_partes(fontes, &id, &t.name, &ultima, cliente, &texto);
+                // A mesma linha dita em dois dias fica sem dia.
+                let escrita = |linha: &str| {
+                    let com_ela = dela.iter().filter(|m| m.content.contains(linha));
+                    let mut dias = com_ela.map(|m| dia_local(&m.created_at));
+                    let primeiro = dias.next()?;
+                    primeiro.filter(|_| dias.all(|d| d == primeiro))
+                };
+                let texto = Texto {
+                    titulo: &t.name,
+                    quando: &ultima.created_at,
+                    corpo: &corpo,
+                    escrita: &escrita,
+                };
+                em_partes(fontes, &id, cliente, &texto);
             }
         }
         Ok(())
@@ -252,16 +281,19 @@ pub(crate) fn texto_do_documento(
     Ok(textos.join("\n"))
 }
 
-/// O texto dela numa conversa, e quando foi a última mensagem.
+/// As mensagens dela numa conversa.
 fn do_que_a_pessoa_disse(
     threads: &ThreadsStore,
     id: &str,
-) -> Result<(String, Option<String>), crate::threads_api::ThreadsError> {
+) -> Result<Vec<MessageView>, crate::threads_api::ThreadsError> {
     let mut dela = threads.messages(&Identidade::local(), id)?;
     dela.retain(|m| m.role == "user");
-    let ultima = dela.last().map(|m| m.created_at.clone());
-    let textos: Vec<String> = dela.into_iter().map(|m| m.content).collect();
-    Ok((textos.join("\n\n"), ultima))
+    Ok(dela)
+}
+
+fn juntas(mensagens: &[MessageView]) -> String {
+    let textos: Vec<&str> = mensagens.iter().map(|m| m.content.as_str()).collect();
+    textos.join("\n\n")
 }
 
 /// O cliente de um texto. `None`: cita mais de um, e não dá para saber de quem é cada parte.
@@ -274,16 +306,25 @@ fn de_quem(clientes: &Clientes, titulo: &str, texto: &str) -> Option<Option<Stri
     }
 }
 
+struct Texto<'a> {
+    titulo: &'a str,
+    /// RFC 3339.
+    quando: &'a str,
+    corpo: &'a str,
+    /// O dia em que uma linha do corpo foi escrita, se dá para saber.
+    escrita: &'a dyn Fn(&str) -> Option<NaiveDate>,
+}
+
+/// O dia de um instante RFC 3339 no relógio desta máquina: "ontem", dito às 22h, não é o ontem de
+/// Londres.
+fn dia_local(quando: &str) -> Option<NaiveDate> {
+    let instante = chrono::DateTime::parse_from_rfc3339(quando).ok()?;
+    Some(instante.with_timezone(&chrono::Local).date_naive())
+}
+
 /// Uma fonte por parte de até [`PARTE`] letras, cortada em fim de linha. Segredo sai mascarado.
-fn em_partes(
-    fontes: &mut Vec<Fonte>,
-    id: &str,
-    titulo: &str,
-    quando: &str,
-    cliente: Option<String>,
-    texto: &str,
-) {
-    let texto = mascarar_texto(texto);
+fn em_partes(fontes: &mut Vec<Fonte>, id: &str, cliente: Option<String>, t: &Texto) {
+    let texto = mascarar_texto(t.corpo);
     if texto.trim().chars().count() < MINIMO {
         return;
     }
@@ -310,15 +351,23 @@ fn em_partes(
             resto = sobra;
         }
     }
-    let data = quando.get(..10).unwrap_or(quando);
+    let data = t.quando.get(..10).unwrap_or(t.quando);
+    let escrito_em = |parte: &str| {
+        let linhas = parte.lines().map(str::trim);
+        linhas
+            .filter(|l| quando::depende_do_dia(l))
+            .map(|l| (l.to_string(), (t.escrita)(l)))
+            .collect()
+    };
     fontes.extend(partes.into_iter().enumerate().map(|(i, texto)| Fonte {
         id: match i {
             0 => id.to_string(),
             _ => format!("{id}#{}", i + 1),
         },
-        titulo: titulo.to_string(),
+        titulo: t.titulo.to_string(),
         data: data.to_string(),
         cliente: cliente.clone(),
+        escrito_em: escrito_em(&texto),
         texto,
     }));
 }
@@ -512,6 +561,7 @@ async fn get_provas(
 ) -> Result<Json<Value>, Response> {
     e.com(&quem.tenant, move |eu, t, escritor| {
         let pagina = eu.st.areas.cadernos.do_tenant(t)?.ler(&id)?;
+        let hoje = chrono::Local::now().date_naive();
         let mut provas = Vec::new();
         for f in Corpo::ler(&pagina.corpo).fatos {
             // Sem trecho: a pessoa escreveu ou mudou o fato.
@@ -521,6 +571,7 @@ async fn get_provas(
                 "fato": f.texto,
                 "origem": f.origem,
                 "trecho": trecho,
+                "terminou": quando::terminou(&f.texto, hoje),
             }));
         }
         Ok(Json(json!({ "versao": pagina.versao, "provas": provas })))
@@ -655,11 +706,52 @@ mod testes {
         assert!(!fontes[0].texto.contains("900"), "{}", fontes[0].texto);
     }
 
+    #[tokio::test]
+    async fn a_linha_que_depende_do_dia_leva_o_dia_dela() {
+        let d = tempfile::tempdir().unwrap();
+        let e = cena(d.path()).await;
+        let hoje = Some(chrono::Local::now().date_naive());
+        let cerebro = e.st.areas.cadernos.do_tenant(TENANT_LOCAL).unwrap();
+        let corpo = "A Lúcia pagou ontem a segunda parcela do acordo.\nO acordo tem dez parcelas.";
+        let nova = zylos_cerebro::cofre::Nova {
+            autor: zylos_cerebro::cofre::Autor::Pessoa,
+            tipo: Tipo::Nota,
+            cliente: None,
+            caderno: "",
+            titulo: "Acordo",
+            corpo,
+        };
+        cerebro.criar(&nova).unwrap();
+        let documentos = e.st.areas.documentos.indice(TENANT_LOCAL).unwrap();
+        for (nome, fim) in [("carta", "Vitória, 15 de março de 2023."), ("sem-data", "")] {
+            let texto = format!("O contrato foi assinado no ano passado pelas partes.\n{fim}");
+            let guardar = documentos.adicionar("geral", nome, nome, &texto);
+            guardar.await.unwrap();
+        }
+        let fontes = e.colher(TENANT_LOCAL).unwrap();
+        let dias = |titulo: &str| {
+            let f = fontes.iter().find(|f| f.titulo == titulo).unwrap();
+            f.escrito_em.iter().map(|(_, d)| *d).collect::<Vec<_>>()
+        };
+        assert_eq!(dias("Acordo"), [hoje]);
+        assert_eq!(
+            dias("geral › carta"),
+            [NaiveDate::from_ymd_opt(2023, 3, 15)]
+        );
+        assert_eq!(dias("geral › sem-data"), [None]);
+    }
+
     #[test]
     fn texto_grande_vai_em_partes_sem_perder_letra() {
         let mut fontes = Vec::new();
         let texto = format!("{}\n{}", "é".repeat(PARTE + 10), "linha\n".repeat(3000));
-        em_partes(&mut fontes, "x", "t", "2026-01-02T03:04:05Z", None, &texto);
+        let t = Texto {
+            titulo: "t",
+            quando: "2026-01-02T03:04:05Z",
+            corpo: &texto,
+            escrita: &|_| None,
+        };
+        em_partes(&mut fontes, "x", None, &t);
         assert!(fontes.len() > 2);
         assert!(fontes.iter().all(|f| f.texto.chars().count() <= PARTE));
         assert_eq!(
