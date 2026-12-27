@@ -86,6 +86,13 @@ impl Ferramenta for Busca {
 }
 
 async fn rodar(falas: Vec<RespostaConversa>) -> (Execucao, String) {
+    rodar_com(falas, None).await
+}
+
+async fn rodar_com(
+    falas: Vec<RespostaConversa>,
+    conferente: Option<Vec<RespostaConversa>>,
+) -> (Execucao, String) {
     let mut r = Registro::com_embutidas();
     r.registrar(Busca(Perfil::novo(
         "cerebro.buscar",
@@ -94,10 +101,13 @@ async fn rodar(falas: Vec<RespostaConversa>) -> (Execucao, String) {
         Efeito::Leitura,
     )))
     .unwrap();
-    let modelo = Arc::new(Roteiro {
-        falas: Mutex::new(falas.into()),
-        ultimo: Mutex::default(),
-    });
+    let roteiro = |falas: Vec<RespostaConversa>| {
+        Arc::new(Roteiro {
+            falas: Mutex::new(falas.into()),
+            ultimo: Mutex::default(),
+        })
+    };
+    let modelo = roteiro(falas);
     let pedido = PedidoExecucao {
         bot: "ana".into(),
         sistema: "teste".into(),
@@ -108,9 +118,11 @@ async fn rodar(falas: Vec<RespostaConversa>) -> (Execucao, String) {
         conversa_id: None,
         espaco_modo: Default::default(),
     };
-    let e = Agente::novo(modelo.clone(), r)
-        .executar(pedido, CancellationToken::new())
-        .await;
+    let mut agente = Agente::novo(modelo.clone(), r);
+    if let Some(c) = conferente {
+        agente = agente.com_conferente(roteiro(c));
+    }
+    let e = agente.executar(pedido, CancellationToken::new()).await;
     let ultimo = modelo.ultimo.lock().unwrap().clone();
     (e, ultimo)
 }
@@ -151,4 +163,48 @@ async fn modelo_teimoso_nao_entrega_origem_inventada() {
         "{r}"
     );
     assert!(r.contains("Aviso"), "{r}");
+}
+
+fn juizo(j: &str) -> RespostaConversa {
+    texto(&format!(
+        "[{{\"n\": 1, \"diferenca\": \"x\", \"juizo\": \"{j}\"}}]"
+    ))
+}
+
+#[tokio::test]
+async fn frase_que_diz_mais_que_o_trecho_volta_e_depois_sai_com_aviso() {
+    let exagero = "O dono já aceitou os 5% [c-aaaaaa].";
+    // Corrigida na volta: sai sem aviso.
+    let falas = vec![busca(), texto(exagero), texto("Foi de 5% [c-aaaaaa].")];
+    let juizos = vec![juizo("exagera"), juizo("confirma")];
+    let (e, ultimo) = rodar_com(falas, Some(juizos)).await;
+    assert!(ultimo.contains("“O dono já aceitou os 5%”"), "{ultimo}");
+    let r = e.resposta.unwrap();
+    assert!(
+        r.starts_with("Foi de 5% [1].") && !r.contains("Aviso"),
+        "{r}"
+    );
+    // Repetida: sai com o aviso.
+    let falas = vec![busca(), texto(exagero), texto(exagero)];
+    let juizos = vec![juizo("exagera"), juizo("nao_esta")];
+    let (e, _) = rodar_com(falas, Some(juizos)).await;
+    let r = e.resposta.unwrap();
+    assert!(r.contains("⚠️ Aviso: confira no trecho citado"), "{r}");
+}
+
+#[tokio::test]
+async fn copia_nao_se_confere_e_conferente_mudo_nao_segura_a_resposta() {
+    // Sem fala no roteiro: chamar o conferente derrubaria o teste.
+    let falas = vec![busca(), texto("O reajuste ficou em 5%. [c-aaaaaa]")];
+    let (e, _) = rodar_com(falas, Some(vec![])).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    let falas = vec![busca(), texto("Foi de 5% [c-aaaaaa].")];
+    let (e, _) = rodar_com(falas, Some(vec![texto("não sei")])).await;
+    let mut passos = e.passos.iter().map(|p| &p.detalhe["sentido"]["erro"]);
+    assert!(passos.any(Value::is_string));
+    let r = e.resposta.unwrap();
+    assert!(
+        r.starts_with("Foi de 5% [1].") && !r.contains("Aviso"),
+        "{r}"
+    );
 }

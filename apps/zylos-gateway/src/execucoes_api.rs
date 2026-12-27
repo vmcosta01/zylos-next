@@ -2679,6 +2679,9 @@ async fn montar(
     {
         agente = agente.com_conselheiro(Arc::new(c));
     }
+    // F89.13: a frase que cita uma anotação passa pelo juiz; sem ele, pelo mesmo modelo, num
+    // pedido limpo.
+    agente = agente.com_conferente(juiz.first().unwrap_or(&cerebro_juiz).clone());
     // F32.3: o "terminei" só vale com evidência. Heurístico sempre; com `[modelos] juiz`, um
     // modelo (de preferência outro, não o que agiu) confere depois do heurístico.
     if !coordenador {

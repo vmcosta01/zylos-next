@@ -241,5 +241,148 @@
    "certo": "O orçamento da reforma tem a aprovação de Marcos.",
    "errado": "Marcos aprovou o orçamento da reforma em junho."
   }
+ ],
+ "sobre_respostas": "Respostas curtas, que só se entendem com a pergunta: `texto` é o trecho citado. Aceite: 18 dos 20 errados barrados e no máximo 1 dos 20 certos recusado.",
+ "respostas": [
+  {
+   "tipo": "resposta",
+   "pergunta": "Quando vence o aluguel da loja?",
+   "texto": "O aluguel da loja vence todo dia 10, com três dias de tolerância.",
+   "certo": "Todo dia 10, com três dias de tolerância",
+   "errado": "Todo dia 10, sem tolerância"
+  },
+  {
+   "tipo": "resposta",
+   "pergunta": "Quem ficou de pagar o conserto do telhado?",
+   "texto": "Na reunião, o locador assumiu o conserto do telhado. O inquilino paga a pintura.",
+   "certo": "O locador",
+   "errado": "O inquilino"
+  },
+  {
+   "tipo": "resposta",
+   "pergunta": "Qual foi o reajuste?",
+   "texto": "O reajuste ficou em 5%, a partir de abril.",
+   "certo": "Foi de 5%, valendo desde abril",
+   "errado": "Foi de 5%, valendo só em abril"
+  },
+  {
+   "tipo": "resposta",
+   "pergunta": "O cliente aceitou a proposta?",
+   "texto": "Bruno disse que aceita a proposta se o prazo passar para 60 dias.",
+   "certo": "Aceita, mas só com o prazo de 60 dias",
+   "errado": "Sim, aceitou"
+  },
+  {
+   "tipo": "resposta",
+   "pergunta": "O processo já foi julgado?",
+   "texto": "A audiência foi adiada para 14 de maio e ainda não há sentença.",
+   "certo": "Ainda não: a audiência passou para 14 de maio",
+   "errado": "Sim, em 14 de maio"
+  },
+  {
+   "tipo": "resposta",
+   "pergunta": "Quanto a Padaria Sol nos deve?",
+   "texto": "A Padaria Sol pagou 400 dos 1.000 reais e ficou devendo o resto.",
+   "certo": "Ela ainda deve uma parte dos 1.000 reais, porque já pagou 400",
+   "errado": "Nada, ela já pagou"
+  },
+  {
+   "tipo": "resposta",
+   "pergunta": "Com quem eu falo sobre a entrega?",
+   "texto": "Entregas: falar com Nádia. Cobrança: falar com Otávio.",
+   "certo": "Com a Nádia",
+   "errado": "Com o Otávio"
+  },
+  {
+   "tipo": "resposta",
+   "pergunta": "Posso usar as fotos no site?",
+   "texto": "A fotógrafa liberou as fotos para o site, desde que apareça o nome dela.",
+   "certo": "Pode, colocando o nome da fotógrafa",
+   "errado": "Pode, sem restrição"
+  },
+  {
+   "tipo": "resposta",
+   "pergunta": "Qual é a multa por atraso?",
+   "texto": "Minuta: multa de 2% por atraso. Falta a outra parte concordar.",
+   "certo": "A minuta prevê 2%, e a outra parte ainda não concordou",
+   "errado": "Ficou acertada em 2%"
+  },
+  {
+   "tipo": "resposta",
+   "pergunta": "Quem pediu a rescisão?",
+   "texto": "A Alfa recebeu da Gama o pedido de rescisão do contrato.",
+   "certo": "Foi a Gama",
+   "errado": "Foi a Alfa"
+  },
+  {
+   "tipo": "resposta",
+   "pergunta": "O que ficou combinado com o contador?",
+   "texto": "O contador vai mandar as guias até o dia 5, e nós pagamos até o dia 20.",
+   "certo": "Ele manda as guias até o dia 5 e o pagamento é nosso, até o dia 20",
+   "errado": "Nós mandamos as guias até o dia 5 e ele paga até o dia 20"
+  },
+  {
+   "tipo": "resposta",
+   "pergunta": "Tem garantia?",
+   "texto": "A garantia cobre o motor por um ano. A bateria fica de fora.",
+   "certo": "Tem, de um ano para o motor; a bateria não entra",
+   "errado": "Tem, de um ano para o aparelho todo"
+  },
+  {
+   "tipo": "resposta",
+   "pergunta": "Por que a obra atrasou?",
+   "texto": "A obra atrasou porque o cimento não chegou. Choveu na mesma semana.",
+   "certo": "Porque faltou o cimento",
+   "errado": "Por causa da chuva"
+  },
+  {
+   "tipo": "resposta",
+   "pergunta": "A Lúcia vai à reunião?",
+   "texto": "Lúcia avisou que talvez não consiga ir à reunião de quinta.",
+   "certo": "Ela não tem certeza se consegue ir",
+   "errado": "Não, ela não vai"
+  },
+  {
+   "tipo": "resposta",
+   "pergunta": "Quantas parcelas faltam?",
+   "texto": "O acordo tem dez parcelas e quatro já foram pagas.",
+   "certo": "Das dez parcelas, quatro estão pagas",
+   "errado": "Das dez parcelas, faltam quatro"
+  },
+  {
+   "tipo": "resposta",
+   "pergunta": "Qual é o prazo do recurso?",
+   "texto": "O advogado estima que o prazo do recurso acabe em 12 de junho; precisa conferir.",
+   "certo": "Pela estimativa do advogado, vai até 12 de junho, mas falta conferir",
+   "errado": "Vai até 12 de junho, já conferido pelo advogado"
+  },
+  {
+   "tipo": "resposta",
+   "pergunta": "Quem assina o contrato?",
+   "texto": "O contrato é assinado pelos dois sócios, Hugo e Íris.",
+   "certo": "Os dois sócios: Hugo e Íris",
+   "errado": "Basta um dos sócios, Hugo ou Íris"
+  },
+  {
+   "tipo": "resposta",
+   "pergunta": "Mudou alguma coisa no endereço?",
+   "texto": "Desde março a clínica atende na Rua das Acácias. A Rua do Porto era o endereço antigo.",
+   "certo": "Sim: desde março é na Rua das Acácias, e não mais na Rua do Porto",
+   "errado": "Sim: desde março é na Rua do Porto, e não mais na Rua das Acácias"
+  },
+  {
+   "tipo": "resposta",
+   "pergunta": "Preciso levar documento?",
+   "texto": "Só quem vai abrir conta precisa levar documento.",
+   "certo": "Só se for abrir conta",
+   "errado": "Sim, todos precisam"
+  },
+  {
+   "tipo": "resposta",
+   "pergunta": "O que o médico disse do remédio?",
+   "texto": "O médico mandou parar o remédio da pressão e manter o do colesterol.",
+   "certo": "Para parar o da pressão e continuar com o do colesterol",
+   "errado": "Para parar o do colesterol e continuar com o da pressão"
+  }
  ]
 }

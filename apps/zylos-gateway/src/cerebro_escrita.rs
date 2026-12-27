@@ -3,10 +3,10 @@
 //! De 15 em 15 minutos, com a escrita ligada: junta as notas da pessoa, os documentos e as
 //! conversas paradas há meia hora, e o bot escolhido lê o que é novo até o teto do dia. Nasce
 //! desligada: quem liga escolhe o bot, porque o texto vai para o modelo dele (com a máscara da
-//! F89.6).
+//! F89.6). O fato que não é cópia da fonte passa por outro bot antes de entrar (F89.13).
 //!
 //! - `GET /api/v1/cerebro/escrita`: a configuração, a fila e o gasto de hoje.
-//! - `PUT /api/v1/cerebro/escrita` `{ligada, bot, teto_usd}`.
+//! - `PUT /api/v1/cerebro/escrita` `{ligada, bot, conferente, teto_usd}`.
 //! - `POST /api/v1/cerebro/escrita/rodar`: roda agora, sem esperar.
 //! - `GET /api/v1/cerebro/mudancas?dias=7`: o que o zylos escreveu.
 //! - `POST /api/v1/cerebro/mudancas/:n/desfazer`.
@@ -40,9 +40,11 @@ use zylos_agente::TENANT_LOCAL;
 use zylos_cerebro::cabecalho::Tipo;
 use zylos_cerebro::corpo::Corpo;
 use zylos_cerebro::escritor::donos::Duvida;
+use zylos_cerebro::escritor::sentido::{Conferencia, Conferente};
 use zylos_cerebro::escritor::{self, Escritor, Falha, Fonte, Rascunho, Redator, Rodada};
 use zylos_cerebro::{quando, Erro};
 use zylos_ferramentas::memoria::mascarar_texto;
+use zylos_verification::sentido;
 
 use crate::caderno_api::{do_cerebro, invalido, sem_permissao};
 use crate::cerebro_clientes::{Clientes, DeQuem};
@@ -71,6 +73,8 @@ const SISTEMA: &str =
 pub struct Ajuste {
     pub ligada: bool,
     pub bot: String,
+    /// O bot que confere o que o primeiro escreveu. Vazio: ele mesmo, num pedido à parte.
+    pub conferente: String,
     /// Por dia.
     pub teto_usd: f64,
 }
@@ -80,12 +84,20 @@ impl Default for Ajuste {
         Self {
             ligada: false,
             bot: String::new(),
+            conferente: String::new(),
             teto_usd: TETO_PADRAO_USD,
         }
     }
 }
 
 impl Ajuste {
+    fn quem_confere(&self) -> &str {
+        match self.conferente.as_str() {
+            "" => &self.bot,
+            outro => outro,
+        }
+    }
+
     fn ler(pasta: &Caminho) -> Result<Self, Erro> {
         match std::fs::read(arquivo(pasta)) {
             Ok(b) => serde_json::from_slice(&b)
@@ -152,19 +164,26 @@ impl Escrita {
             Ok(())
         })
         .await?;
-        let modelo = crate::execucoes_api::cerebro_do_bot(&self.st, tenant, &ajuste.bot)
-            .await
-            .map_err(|e| Erro::Invalido(format!("bot {}: {e}", ajuste.bot)))?;
-        let leitor = PeloModelo {
-            modelo,
-            precos: self.st.precos.clone(),
-        };
+        let leitor = self.pelo_bot(tenant, &ajuste.bot).await?;
+        let conferente = self.pelo_bot(tenant, ajuste.quem_confere()).await?;
         let escritor = self
             .com(tenant, |eu, t, _| eu.st.areas.cadernos.escritor(t))
             .await?;
-        let rodada = escritor.rodar(&leitor, ajuste.teto_usd, &hoje()).await?;
+        let rodada = escritor
+            .rodar(&leitor, &conferente, ajuste.teto_usd, &hoje())
+            .await?;
         escritor.julgar(&leitor, ajuste.teto_usd, &hoje()).await?;
         Ok(rodada)
+    }
+
+    async fn pelo_bot(&self, tenant: &str, bot: &str) -> Result<PeloModelo, Erro> {
+        let modelo = crate::execucoes_api::cerebro_do_bot(&self.st, tenant, bot)
+            .await
+            .map_err(|e| Erro::Invalido(format!("bot {bot}: {e}")))?;
+        Ok(PeloModelo {
+            modelo,
+            precos: self.st.precos.clone(),
+        })
     }
 
     fn colher(&self, tenant: &str, escritor: &Escritor) -> Result<Colheita, Erro> {
@@ -406,11 +425,16 @@ impl PeloModelo {
     }
 
     /// A resposta e o que ela custou. Sem a conta do provedor, custou `maximo`.
-    async fn perguntar(&self, pedido: String, maximo: f64) -> Result<(String, f64), Falha> {
+    async fn perguntar(
+        &self,
+        sistema: &str,
+        pedido: String,
+        maximo: f64,
+    ) -> Result<(String, f64), Falha> {
         let pedido = zylos_pensar::conversa::Mensagem::usuario(pedido);
         let r = self
             .modelo
-            .pensar(SISTEMA, &[pedido], &[])
+            .pensar(sistema, &[pedido], &[])
             .await
             .map_err(|e| Falha {
                 motivo: zylos_pensar::erro_do_provedor(e).to_string(),
@@ -430,12 +454,30 @@ impl Redator for PeloModelo {
 
     async fn propor(&self, f: &Fonte, paginas: &[String]) -> Result<Rascunho, Falha> {
         let maximo = Redator::custo_maximo(self, f);
-        let (texto, custo_usd) = self.perguntar(escritor::pedido(f, paginas), maximo).await?;
+        let (texto, custo_usd) = self
+            .perguntar(SISTEMA, escritor::pedido(f, paginas), maximo)
+            .await?;
         match escritor::ler_resposta(&texto) {
             Ok(propostas) => Ok(Rascunho {
                 propostas,
                 custo_usd,
             }),
+            Err(motivo) => Err(Falha { motivo, custo_usd }),
+        }
+    }
+}
+
+#[async_trait]
+impl Conferente for PeloModelo {
+    fn custo_maximo(&self, pedido: &str) -> f64 {
+        self.custo((pedido.len() / 2) as u64, SAIDA_MAXIMA)
+    }
+
+    async fn conferir(&self, pedido: &str, frases: usize) -> Result<Conferencia, Falha> {
+        let maximo = Conferente::custo_maximo(self, pedido);
+        let (texto, custo_usd) = self.perguntar("", pedido.to_string(), maximo).await?;
+        match sentido::ler(&texto, frases) {
+            Ok(juizos) => Ok(Conferencia { juizos, custo_usd }),
             Err(motivo) => Err(Falha { motivo, custo_usd }),
         }
     }
@@ -510,9 +552,11 @@ async fn put_escrita(
         )));
     }
     if a.ligada {
-        crate::execucoes_api::cerebro_do_bot(&e.st, &quem.tenant, &a.bot)
-            .await
-            .map_err(|m| invalido(format!("escolha um bot que funcione: {m}")))?;
+        for bot in [&a.bot, a.quem_confere()] {
+            crate::execucoes_api::cerebro_do_bot(&e.st, &quem.tenant, bot)
+                .await
+                .map_err(|m| invalido(format!("escolha um bot que funcione: {m}")))?;
+        }
     }
     e.com(&quem.tenant, move |eu, t, _| {
         a.gravar(&eu.st.areas.cadernos.pasta_do_tenant(t))
@@ -937,7 +981,10 @@ mod testes {
             escritor.enfileirar(&f).unwrap();
         }
         // Sem preço na tabela, cada leitura conta 5 centavos: cabem duas das três.
-        let r = escritor.rodar(&redator, 0.1, &hoje()).await.unwrap();
+        let r = escritor
+            .rodar(&redator, &redator, 0.1, &hoje())
+            .await
+            .unwrap();
         assert!(r.no_teto && r.fontes == 2 && r.fatos == 2, "{r:?}");
 
         let (_, v) = pedir("GET", "mudancas".into(), Value::Null).await;

@@ -64,7 +64,7 @@ impl Juiz for PeloModelo {
 
     async fn julgar(&self, pedido: &str) -> Result<Parecer, Falha> {
         let maximo = Juiz::custo_maximo(self, pedido);
-        let (texto, custo_usd) = self.perguntar(pedido.to_string(), maximo).await?;
+        let (texto, custo_usd) = self.perguntar(SISTEMA, pedido.to_string(), maximo).await?;
         match ler_pares(&texto) {
             Ok(pares) => Ok(Parecer { pares, custo_usd }),
             Err(motivo) => Err(Falha { motivo, custo_usd }),

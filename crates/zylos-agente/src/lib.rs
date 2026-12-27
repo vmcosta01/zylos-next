@@ -680,6 +680,7 @@ pub struct Agente {
     profundidade: u32,
     /// Modelo barato que resume os resultados antigos na compactação (`[modelos] resumo`).
     resumidor: Option<Arc<dyn Cerebro>>,
+    conferente: Option<Arc<dyn Cerebro>>,
     /// F61.6: modelo mais barato para o fim do orçamento (ver [`modelo_economico`]).
     economico: Option<Arc<dyn Cerebro>>,
     /// F65.10: segunda checagem de injeção no conteúdo de fora que as regras deixaram passar.
@@ -796,11 +797,56 @@ impl Agente {
         self
     }
 
+    /// F89.13: confere se a resposta que cita um trecho diz o que ele diz.
+    pub fn com_conferente(mut self, c: Arc<dyn Cerebro>) -> Self {
+        self.conferente = Some(c);
+        self
+    }
+
     /// F61.6: perto do teto de gasto (`limites.max_custo_usd`), as chamadas passam a este
     /// modelo mais barato em vez de o agente gastar o resto do orçamento no principal.
     pub fn com_cerebro_economico(mut self, c: Arc<dyn Cerebro>) -> Self {
         self.economico = Some(c);
         self
+    }
+
+    /// F89.5 e F89.13: o que há de errado com as origens da resposta. O segundo modelo só é
+    /// chamado quando ela não vai voltar ao primeiro por outro motivo.
+    async fn conferir_origens(
+        &self,
+        e: &mut Execucao,
+        texto: &str,
+        so_a_busca: bool,
+        cancelar: &CancellationToken,
+    ) -> origens::Problemas {
+        let mut p = origens::conferir(&e.origens, texto, &e.tarefa, so_a_busca);
+        let Some(c) = &self.conferente else { return p };
+        if !p.nenhum() && !e.origens.voltou {
+            return p;
+        }
+        let conferencia = origens::conferir_sentido(c.as_ref(), &e.origens, texto, &e.tarefa);
+        let feita = tokio::select! {
+            () = cancelar.cancelled() => None,
+            feita = conferencia => feita,
+        };
+        let Some(feita) = feita else { return p };
+        if let Some(u) = &feita.uso {
+            e.gasto.somar_uso(u);
+            let precos = self.precificador.as_deref();
+            if let Some(custo) = precos.and_then(|p| p.custo_usd(c.provedor(), c.modelo(), u)) {
+                e.gasto.somar_custo(custo);
+            }
+        }
+        let i = e.novo_passo(
+            TipoPasso::Verificacao,
+            json!({"sentido": {
+                "modelo": c.modelo(), "frases": feita.frases,
+                "reprovadas": feita.reprovadas.len(), "erro": feita.erro,
+            }}),
+        );
+        e.fechar_passo(i);
+        p.sentido = feita.reprovadas;
+        p
     }
 
     /// O modelo das chamadas desta execução: o econômico depois da troca (F61.6).
@@ -884,6 +930,7 @@ impl Agente {
             delegador: None,
             profundidade: 0,
             resumidor: None,
+            conferente: None,
             economico: None,
             classificador_injecao: None,
             governanca: Arc::new(governanca::GovernancaEgress::default()),
@@ -4280,8 +4327,13 @@ impl Agente {
                             .iter()
                             .filter(|p| p.tipo == TipoPasso::Ferramenta)
                             .all(|p| p.detalhe["nome"].as_str().is_none_or(origens::so_memoria));
+                        let achados = self.conferir_origens(e, &texto, so_a_busca, cancelar).await;
+                        if cancelar.is_cancelled() {
+                            // O topo do laço encerra.
+                            continue;
+                        }
                         let (volta, problemas) =
-                            match origens::decidir(&mut e.origens, &texto, &e.tarefa, so_a_busca) {
+                            match origens::decidir(&mut e.origens, &texto, achados) {
                                 origens::Decisao::Voltar(nota, p) => (Some(nota), p),
                                 origens::Decisao::Entregar(t, p) => {
                                     texto = t;

@@ -20,6 +20,7 @@ pub mod judge;
 pub mod proof;
 pub mod rsi;
 pub mod screenshot_verification;
+pub mod sentido;
 pub mod tot_reasoning;
 
 pub use goal_contract::{
