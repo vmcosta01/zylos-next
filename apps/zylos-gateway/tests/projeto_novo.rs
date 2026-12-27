@@ -108,7 +108,7 @@ async fn sem_modelo_padrao_o_chat_diz_o_que_falta() {
     let mut chat = String::new();
     for _ in 0..200 {
         chat = pedir(&app, Method::GET, uri, None).await.1.to_string();
-        if chat.contains("O coordenador não começou") {
+        if chat.contains("Pedido não atendido") {
             break;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
@@ -118,6 +118,13 @@ async fn sem_modelo_padrao_o_chat_diz_o_que_falta() {
             "O coordenador não começou: falta escolher o modelo de IA que os bots usam. \
              Abra Preferências, escolha um em Modelo padrão e tente de novo."
         ),
+        "{chat}"
+    );
+    // O pedido é tentado três vezes; a pessoa lê o motivo uma vez só e o fim.
+    assert!(chat.contains("Pedido não atendido"), "{chat}");
+    assert_eq!(
+        chat.matches("O coordenador não começou").count(),
+        1,
         "{chat}"
     );
 }

@@ -276,6 +276,19 @@ impl Projeto {
             cartao,
         )
     }
+
+    /// Diz no chat por que a volta falhou. Cada pedido volta para a fila até
+    /// [`TENTATIVAS_DA_TRIAGEM`] vezes; se a última mensagem já é este aviso, não repete.
+    fn avisar_falha(&self, texto: &str) {
+        let repetido = self
+            .loja()
+            .chat(&self.nome, Some(None))
+            .last()
+            .is_some_and(|m| m.autor == Autor::Sistema && m.texto == texto);
+        if !repetido {
+            let _ = self.postar(Autor::Sistema, texto, None, None);
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -685,7 +698,7 @@ async fn uma_volta(p: &Arc<Projeto>, motivos: &[String]) -> Result<(), String> {
         Ok(r) => r,
         Err(m) => {
             let m = format!("O coordenador não trabalhou: {m}");
-            let _ = p.postar(Autor::Sistema, &m, None, None);
+            p.avisar_falha(&m);
             return Err(m);
         }
     };
@@ -737,7 +750,7 @@ async fn uma_volta(p: &Arc<Projeto>, motivos: &[String]) -> Result<(), String> {
                 "O coordenador não começou: {}.",
                 por_que_nao_comecou(*r, &chefe.bot).await
             );
-            let _ = p.postar(Autor::Sistema, &m, None, None);
+            p.avisar_falha(&m);
             return Err(m);
         }
     };
@@ -767,7 +780,7 @@ async fn uma_volta(p: &Arc<Projeto>, motivos: &[String]) -> Result<(), String> {
             tirar_recebi(p).await;
             let motivo = fim.erro.clone().unwrap_or_else(|| format!("{estado:?}"));
             let m = format!("O coordenador não terminou: {motivo}");
-            let _ = p.postar(Autor::Sistema, &m, None, None);
+            p.avisar_falha(&m);
             Err(m)
         }
     }
