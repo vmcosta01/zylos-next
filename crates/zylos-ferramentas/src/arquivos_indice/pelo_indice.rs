@@ -330,4 +330,49 @@ mod testes {
     fn sem_administrador_acompanha_as_mudancas() {
         acompanha_as_mudancas(false);
     }
+
+    /// Mostra só contagens e tempos: os nomes dos arquivos não saem daqui.
+    #[test]
+    #[ignore = "medida numa pasta de verdade: diga qual em ZYLOS_MEDIR_PASTA"]
+    fn medir_numa_pasta_de_verdade() {
+        let base = PathBuf::from(std::env::var_os("ZYLOS_MEDIR_PASTA").unwrap());
+        for administrador in [false, true] {
+            let buscar = |texto: &str| {
+                let procura = Procura::nova(texto).unwrap();
+                let comeco = Instant::now();
+                let busca = achar(
+                    &base,
+                    &procura,
+                    200,
+                    &|| false,
+                    Montar::SeFaltar,
+                    administrador,
+                )
+                .unwrap()
+                .expect("sem índice nesta pasta");
+                (comeco.elapsed(), busca)
+            };
+            let (primeira, mut busca) = buscar("?");
+            while !busca.completa {
+                (_, busca) = buscar("?");
+            }
+            let todos = buscar("?*").1.total;
+            println!("tentar administrador {administrador}: {todos} itens, primeira {primeira:?}");
+            let mut tempos = Vec::new();
+            for _ in 0..40 {
+                for texto in [
+                    "a",
+                    "*.txt",
+                    "relatorio",
+                    "nada disso existe",
+                    "copia final",
+                ] {
+                    tempos.push(buscar(texto).0);
+                }
+            }
+            tempos.sort_unstable();
+            println!("  200 buscas: p50 {:?}, p95 {:?}", tempos[100], tempos[190]);
+            travar(&GUARDADOS).take();
+        }
+    }
 }
