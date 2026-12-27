@@ -743,7 +743,7 @@ pub fn BotaoAnexar(estado: Anexos) -> impl IntoView {
     };
     view! {
         <input type="file" multiple node_ref=campo style="display:none" data-teste="anexar" on:change=escolheu />
-        <button type="button" class="btn btn-sm" title=crate::t!("Anexar arquivos", "Attach files")
+        <button type="button" class="chat-ditado-btn" title=crate::t!("Anexar arquivos", "Attach files")
             aria-label=crate::t!("Anexar arquivos", "Attach files")
             on:click=move |_| if let Some(c) = campo.get_untracked() { c.click(); }>
             <i class="ph ph-paperclip" aria-hidden="true"></i>
