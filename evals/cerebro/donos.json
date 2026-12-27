@@ -1,0 +1,234 @@
+{
+ "sobre": "F89.15: lista fechada antes do código. Tudo é inventado. `documentos`: 20 que não dizem o nome do cliente; pelo menos 16 vão para `de`, o resto fica em dúvida e nenhum vai para outro. `armadilhas` e `perguntas` têm resposta exata: um cliente, `duvida` ou `geral` (de cliente nenhum).",
+ "caderno": [
+  {
+   "cliente": "Alfa Engenharia",
+   "tipo": "Cliente",
+   "titulo": "Cadastro",
+   "corpo": "CNPJ: 60.494.304/0001-84\nE-mail: financeiro@alfaeng.example\n\nResponsável pela obra: o engenheiro da casa."
+  },
+  {
+   "cliente": "Alfa Engenharia",
+   "tipo": "Nota",
+   "titulo": "Ação de cobrança",
+   "corpo": "Processo 1276538-76.2025.8.08.0024, 3ª Vara Cível.\nRéu: Sérgio Prado, CPF 204.597.452-98, sergio.prado@correio.example.\nO juiz citou o precedente do processo 9747827-62.2025.8.08.0024."
+  },
+  {
+   "cliente": "Alfa Engenharia",
+   "tipo": "Nota",
+   "titulo": "Mandado de segurança",
+   "corpo": "Número: 51716992920258080024. Esperando a liminar."
+  },
+  {
+   "cliente": "Beatriz Moura",
+   "tipo": "Cliente",
+   "titulo": "Ficha",
+   "corpo": "A cliente Beatriz Moura, CPF 058.737.901-40, prefere falar por bia.moura@correio.example"
+  },
+  {
+   "cliente": "Beatriz Moura",
+   "tipo": "Nota",
+   "titulo": "Divórcio",
+   "corpo": "Autos 6258274-23.2025.8.08.0024. O marido é o réu.\nTestemunha: Joana Reis, CPF 159.850.664-10."
+  },
+  {
+   "cliente": "Beatriz Moura",
+   "tipo": "Nota",
+   "titulo": "Empréstimo",
+   "corpo": "O banco, CNPJ 99.621.145/0001-77, propôs acordo. Processo 8127100-51.2025.8.08.0024."
+  },
+  {
+   "cliente": "Carlos Nogueira",
+   "tipo": "Nota",
+   "titulo": "Contato",
+   "corpo": "Carlos Nogueira\nCPF: 256.166.738-38\nE-mail: carlos@nogueira.example"
+  },
+  {
+   "cliente": "Carlos Nogueira",
+   "tipo": "Nota",
+   "titulo": "Indenização",
+   "corpo": "Carlos Nogueira x Rui Lemos (CPF 972.904.566-61). Processo nº 0877860-02.2025.8.08.0024.\nO banco de CNPJ 99.621.145/0001-77 também é réu."
+  },
+  {
+   "cliente": "Padaria Delta",
+   "tipo": "Nota",
+   "titulo": "Execução fiscal",
+   "corpo": "Executada: Padaria Delta Ltda, CNPJ 76.442.331/0001-43. Processo 4025163-66.2025.8.08.0024."
+  },
+  {
+   "cliente": null,
+   "tipo": "Nota",
+   "titulo": "Escritório",
+   "corpo": "Nosso e-mail é contato@escritorio.example."
+  },
+  {
+   "cliente": "Alfa Engenharia",
+   "tipo": "Nota",
+   "titulo": "Assinatura",
+   "corpo": "Petição enviada de contato@escritorio.example."
+  }
+ ],
+ "lidos": [
+  {
+   "processo": "8510979-77.2025.8.08.0024",
+   "partes": [
+    "PADARIA DELTA",
+    "Município de Vitória"
+   ]
+  }
+ ],
+ "documentos": [
+  {
+   "de": "Alfa Engenharia",
+   "texto": "Intimação. Autos nº 1276538-76.2025.8.08.0024. Fica a parte autora intimada a recolher as custas em 5 dias."
+  },
+  {
+   "de": "Alfa Engenharia",
+   "texto": "Certidão: no processo 12765387620258080024 decorreu o prazo sem contestação."
+  },
+  {
+   "de": "Alfa Engenharia",
+   "texto": "Despacho. Processo\n5171699-29.2025.8.08.0024\nVista ao Ministério Público."
+  },
+  {
+   "de": "Alfa Engenharia",
+   "texto": "Nota fiscal. Tomador: CNPJ 60494304000184. Serviço de terraplenagem, R$ 18.400,00."
+  },
+  {
+   "de": "Alfa Engenharia",
+   "texto": "De: FINANCEIRO@ALFAENG.EXAMPLE\nAssunto: boleto\nSegue o comprovante da segunda parcela."
+  },
+  {
+   "de": "Beatriz Moura",
+   "texto": "Ata de audiência, autos 6258274-23.2025.8.08.0024. As partes não chegaram a acordo sobre a guarda."
+  },
+  {
+   "de": "Beatriz Moura",
+   "texto": "Declaração de imposto de renda. CPF do declarante: 05873790140. Rendimentos: R$ 84.000,00."
+  },
+  {
+   "de": "Beatriz Moura",
+   "texto": "Mensagem de <bia.moura@correio.example>: pode marcar a reunião para quinta, às 15h?"
+  },
+  {
+   "de": "Beatriz Moura",
+   "texto": "Contestação do banco no processo 8127100-51.2025.8.08.0024. O réu, CNPJ 99.621.145/0001-77, nega a cobrança em dobro."
+  },
+  {
+   "de": "Carlos Nogueira",
+   "texto": "Laudo médico. Paciente inscrito no CPF 256.166.738-38. Fratura no punho direito."
+  },
+  {
+   "de": "Carlos Nogueira",
+   "texto": "Responder para carlos@nogueira.example até sexta: ele quer saber o valor da perícia."
+  },
+  {
+   "de": "Carlos Nogueira",
+   "texto": "Sentença. Processo: 0877860-02.2025.8.08.0024. Julgo procedente o pedido e condeno o réu a pagar R$ 30.000,00."
+  },
+  {
+   "de": "Carlos Nogueira",
+   "texto": "Recurso no processo 0877860-02.2025.8.08.0024. O recorrente cita o precedente do processo 9747827-62.2025.8.08.0024."
+  },
+  {
+   "de": "Padaria Delta",
+   "texto": "Certidão de dívida ativa. Devedor: CNPJ 76.442.331/0001-43. Valor: R$ 52.310,77."
+  },
+  {
+   "de": "Padaria Delta",
+   "texto": "Penhora on-line cumprida nos autos 4025163-66.2025.8.08.0024."
+  },
+  {
+   "de": "Padaria Delta",
+   "texto": "Alvará de funcionamento do estabelecimento de CNPJ 76442331000143, válido até 31/12/2026."
+  },
+  {
+   "de": "Padaria Delta",
+   "texto": "Edital. Processo 8510979-77.2025.8.08.0024. O Município pede a renovação da licença."
+  },
+  {
+   "de": "Alfa Engenharia",
+   "texto": "Procuração do devedor, CPF 204.597.452-98, para o advogado dele."
+  },
+  {
+   "de": "Beatriz Moura",
+   "texto": "Proposta de acordo do banco de CNPJ 99.621.145/0001-77: 40% de desconto à vista."
+  },
+  {
+   "de": "Carlos Nogueira",
+   "texto": "Comprovante de residência do titular do CPF 972.904.566-61."
+  }
+ ],
+ "armadilhas": [
+  {
+   "resposta": "duvida",
+   "porque": "A testemunha não é a cliente",
+   "texto": "Rol de testemunhas: CPF 159.850.664-10."
+  },
+  {
+   "resposta": "geral",
+   "porque": "O e-mail do escritório não é de cliente nenhum",
+   "texto": "Modelo de contrato. Dúvidas: contato@escritorio.example."
+  },
+  {
+   "resposta": "geral",
+   "porque": "Precedente citado não é processo do cliente",
+   "texto": "Jurisprudência: processo 9747827-62.2025.8.08.0024, dano moral por negativação."
+  },
+  {
+   "resposta": "geral",
+   "porque": "Número que ninguém tem",
+   "texto": "Processo 9880838-90.2025.8.08.0024, CPF 861.978.033-64, outro@correio.example."
+  },
+  {
+   "resposta": "geral",
+   "porque": "CPF com dígito errado não é CPF",
+   "texto": "CPF 058.737.901-41."
+  },
+  {
+   "resposta": "duvida",
+   "porque": "O nome de uma e o processo de outro",
+   "texto": "Beatriz Moura será ouvida no processo 0877860-02.2025.8.08.0024."
+  },
+  {
+   "resposta": "duvida",
+   "porque": "Dois processos de clientes diferentes",
+   "texto": "Pauta do dia: 1276538-76.2025.8.08.0024 e 4025163-66.2025.8.08.0024."
+  },
+  {
+   "resposta": "Beatriz Moura",
+   "porque": "O nome com o próprio CPF",
+   "texto": "Beatriz Moura, CPF 058.737.901-40, declara que mora em Vitória."
+  }
+ ],
+ "perguntas": [
+  {
+   "pergunta": "quando é a audiência do processo 6258274-23.2025.8.08.0024?",
+   "resposta": "Beatriz Moura"
+  },
+  {
+   "pergunta": "o que falta no 51716992920258080024",
+   "resposta": "Alfa Engenharia"
+  },
+  {
+   "pergunta": "o que combinei com carlos@nogueira.example?",
+   "resposta": "Carlos Nogueira"
+  },
+  {
+   "pergunta": "dívidas do CNPJ 76.442.331/0001-43",
+   "resposta": "Padaria Delta"
+  },
+  {
+   "pergunta": "o que sabemos do CPF 204.597.452-98?",
+   "resposta": "duvida"
+  },
+  {
+   "pergunta": "acordos com o CNPJ 99.621.145/0001-77",
+   "resposta": "duvida"
+  },
+  {
+   "pergunta": "qual o e-mail do escritório, contato@escritorio.example?",
+   "resposta": "geral"
+  }
+ ]
+}
