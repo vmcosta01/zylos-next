@@ -115,6 +115,26 @@ fn tipo_valido(s: &str) -> Option<TipoMemoria> {
     }
 }
 
+/// Só o texto da memória numa linha de lista: sem `- `, tipo, data e recibo.
+pub(crate) fn texto_da_linha(linha: &str) -> &str {
+    let l = linha.strip_prefix("- ").unwrap_or(linha);
+    let l = match l.strip_prefix('[').and_then(|r| r.split_once("] ")) {
+        Some((_, resto)) => resto,
+        None => l,
+    };
+    let l = separar_recibo(l).0;
+    match l.rsplit_once(" (") {
+        Some((texto, data))
+            if data
+                .strip_suffix(')')
+                .is_some_and(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").is_ok()) =>
+        {
+            texto
+        }
+        _ => l,
+    }
+}
+
 /// Extrai `(tipo_sem_acento_ou_none, texto_normalizado)` de uma linha `- [...]`.
 fn parse_linha(linha: &str) -> Option<(Option<TipoMemoria>, String)> {
     let sem_prefixo = linha.strip_prefix("- ")?;

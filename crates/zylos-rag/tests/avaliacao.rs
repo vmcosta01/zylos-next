@@ -17,6 +17,7 @@
 //! O relatório vai para `target/avaliacao-rag-<modelo>.json`; com `ZYLOS_ATUALIZAR_DOCS=1`
 //! também reescreve `evals/rag/RESULTADO.md`.
 
+mod figuras;
 mod portao;
 
 use std::collections::{BTreeMap, HashMap, HashSet};

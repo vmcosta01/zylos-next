@@ -1,0 +1,8 @@
+{
+  "manifest_version": 3,
+  "name": "Outra extensão (teste de ataque ao zylos)",
+  "version": "1.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAkUmbLsS6I7oEu4U9lQXPnrgK0AyZRbnj8jhtp4i09/7BQkZHesLs9HYJY66Rj9VfD9upLNmBrY3/SuwhzHY0/B2LukQ+jz1aSjMcX/LNUVB55DvCZBK3NwZBkkliO+Uekt6kVbsESdDHbfB9nA3RWBSLj0k6acrmIpb0j/3+R2jAlgHvg1yLZbesLiiK9Px+idpq/BQtME8oLL4m6+4bON44RpgVz9WWm2tFetmkC+Vk0sCafq395VKMFK2HxTN3b+/qbc1r6QwqYivAliP8vjPy33qlTkq5DfwF/DUqRu+AoPjWPMKsDJsVLeEFu9ZkdIpBv9Y7Chd60xxqWxR02wIDAQAB",
+  "permissions": ["nativeMessaging", "scripting", "tabs"],
+  "host_permissions": ["<all_urls>"]
+}

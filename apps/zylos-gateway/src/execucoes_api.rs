@@ -1437,7 +1437,7 @@ async fn abrir_na_caixa(
             tokio::spawn(async move {
                 let decisao = Decisao {
                     aprovar: true,
-                    motivo: Some("regra \"sempre permitir\" da caixa".into()),
+                    motivo: Some("já permitido na caixa (sempre ou nesta conversa)".into()),
                     quem: Some("regra da caixa".into()),
                     resposta: None,
                     valor_usd: None,
@@ -1465,6 +1465,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .merge(crate::painel_dia_api::rotas())
         .merge(crate::tokens_pessoais::rotas())
         .merge(crate::cotas::rotas())
+        .merge(crate::ajustes_api::rotas())
         .merge(crate::presenca::rotas())
         .merge(crate::auditoria::rotas())
         .merge(crate::vinculos::rotas())
@@ -1567,26 +1568,26 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
 /// Um turno anterior da conversa do chat (F37.26).
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct TurnoHistorico {
+pub(crate) struct TurnoHistorico {
     papel: String,
     texto: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct PedidoExecutar {
+pub(crate) struct PedidoExecutar {
     /// Mensagens anteriores da conversa do chat (F37.26), da mais antiga para a mais nova.
     #[serde(default)]
-    historico: Vec<TurnoHistorico>,
+    pub(crate) historico: Vec<TurnoHistorico>,
     /// Conversa temporária (F37.26): sem memória do tenant e sem as ferramentas de memória.
     #[serde(default)]
     temporaria: bool,
     /// Mensagem editada ou refeita: não recupera a execução que ela substitui (F71.1).
     #[serde(default)]
     refeita: bool,
-    tarefa: String,
+    pub(crate) tarefa: String,
     #[serde(default)]
-    conversa_id: Option<String>,
+    pub(crate) conversa_id: Option<String>,
     #[serde(default)]
     limites: LimitesPedidos,
     /// Arquivos enviados antes por `POST /files` (o cockpit manda o que foi solto no chat).
@@ -1601,7 +1602,7 @@ struct PedidoExecutar {
     /// Outro modelo só para esta mensagem (F37.23): `"provedor/modelo"` ou `"provedor"`.
     /// Vazio = o do bot.
     #[serde(default)]
-    modelo: Option<String>,
+    pub(crate) modelo: Option<String>,
     /// Nível de raciocínio (F37.24): `baixo`, `medio`, `alto`, `muito_alto` ou `maximo`.
     #[serde(default)]
     raciocinio: Option<String>,
@@ -1628,6 +1629,15 @@ struct PedidoExecutar {
     /// tenta adivinhar o comando ou o fluxo que ele pede.
     #[serde(default)]
     texto_pronto: bool,
+    /// Veio de um subagente (marca `ZYLOS_NINHADA`): só atribuição no rastro e no custo,
+    /// não dá nem tira permissão.
+    #[serde(default)]
+    aninhada: bool,
+    /// Texto de fora, já cercado (F87: páginas da extensão). Só o gateway preenche. Entra
+    /// depois de todas as expansões, para nunca escolher um comando no lugar da pessoa, e tira
+    /// todas as ferramentas da execução.
+    #[serde(skip)]
+    pub(crate) dados_de_fora: String,
 }
 
 /// Lê o modelo e o raciocínio pedidos no chat. Erro = mensagem para a pessoa.
@@ -1658,6 +1668,7 @@ pub(crate) fn escolha_do_pedido(
         raciocinio,
         rapido,
         temporaria: false,
+        texto_de_fora: false,
         conselheiro: None,
     })
 }
@@ -1902,6 +1913,8 @@ pub(crate) struct DoCliente {
     pub(crate) estado: Option<Value>,
     /// Contexto da tela e estado compartilhado, para o fim do prompt de sistema.
     pub(crate) nota_sistema: Option<String>,
+    /// O pedido veio de um programa que um bot abriu (F39.71).
+    pub(crate) aninhada: bool,
 }
 
 /// O bot carregado e o agente pronto para uma execução.
@@ -2121,6 +2134,7 @@ pub(crate) struct Ajustes {
 async fn montar(
     st: &ExecucoesState,
     tenant: &str,
+    dono: &str,
     nome: &str,
     profundidade: u32,
     ajustes: Ajustes,
@@ -2428,7 +2442,8 @@ async fn montar(
         &pronto.bot.agente.egress,
         segredos.clone(),
     )
-    .com_tenant(tenant);
+    .com_tenant(tenant)
+    .com_dono(dono);
     if let Some(l) = &st.seguranca.livro {
         governanca = governanca.com_livro(l.clone());
     }
@@ -2903,8 +2918,8 @@ async fn revisar_se_terminou(
     let Some(evo) = st.memoria.evolucao.clone() else {
         return;
     };
-    // F37.26: conversa temporária não ensina nada à evolução.
-    if fim.escolha.temporaria {
+    // F37.26: conversa temporária não ensina nada à evolução. F87: página da internet também não.
+    if fim.escolha.temporaria || fim.escolha.texto_de_fora {
         return;
     }
     // Cancelada também: o rastro bruto de toda conversa terminada fica gravado.
@@ -3624,6 +3639,7 @@ pub(crate) async fn iniciar_ajustado(
     let mut m = montar(
         st,
         &pedido.quem.tenant,
+        &pedido.quem.dono,
         nome,
         profundidade,
         ajustes,
@@ -3703,6 +3719,15 @@ pub(crate) async fn iniciar_ajustado(
         if let Some(t) = crate::evolucao_api::trecho_de_memoria(evo, &pedido.quem.tenant) {
             sistema.push_str(&t);
         }
+    }
+    // 65.18: o jeito direto vale para quem fala com a pessoa, não para subagente (nem para o
+    // zylos chamado de dentro de um agente externo, marcado com `ZYLOS_NINHADA`).
+    if crate::ajustes::ler_ou_padrao().resposta_direta
+        && pedido.pai.is_none()
+        && !pedido.cliente.aninhada
+    {
+        sistema.push_str("\n\n## Jeito de responder\n");
+        sistema.push_str(zylos_agente::modo_direto::INSTRUCAO);
     }
     // 63.12: as falhas que este bot já repetiu, com prova, entram como regra.
     let regras_servidas = st
@@ -3814,6 +3839,7 @@ pub(crate) async fn iniciar_ajustado(
     // F25.1i: `[programador] pre_commit` vira ganchos antes do `git.commit`.
     execucao.ganchos.extend(prog.ganchos_pre_commit());
     execucao.estado_cliente = pedido.cliente.estado;
+    execucao.aninhada = pedido.cliente.aninhada;
     execucao.tenant = pedido.quem.tenant;
     execucao.dono = pedido.quem.dono;
     execucao.pai_id = pedido.pai.map(|p| p.0);
@@ -4082,6 +4108,7 @@ pub async fn restaurar(st: &ExecucoesState) -> usize {
         match montar(
             st,
             &e.tenant.clone(),
+            &e.dono.clone(),
             &e.bot.clone(),
             prof,
             ajustes,
@@ -4550,6 +4577,7 @@ pub(crate) async fn bifurcar_com(
     let m = montar(
         st,
         &base.tenant,
+        &quem.dono,
         &base.bot,
         prof,
         ajustes,
@@ -4633,7 +4661,7 @@ fn colecoes_citadas(
     Ok(citadas)
 }
 
-async fn post_executar(
+pub(crate) async fn post_executar(
     State(st): State<ExecucoesState>,
     quem: Identidade,
     Path(nome): Path<String>,
@@ -4684,6 +4712,7 @@ async fn post_executar(
     ) {
         Ok(e) => zylos_agente::EscolhaModelo {
             temporaria: pedido.temporaria,
+            texto_de_fora: !pedido.dados_de_fora.is_empty(),
             ..e
         },
         Err(motivo) => {
@@ -4744,9 +4773,41 @@ async fn post_executar(
         }
         tracing::warn!(bot = %nome, "{}", d.aviso);
     }
+    // Defeito 178: "não proponha de novo X" guarda a ideia como recusada. Vem antes dos
+    // comandos: a frase não pede nenhum.
+    let nota_veto = match &st.memoria.evolucao {
+        Some(evo) if quem.administra_a_instalacao() && !pedido.texto_pronto => {
+            let (evo, t) = (evo.clone(), tarefa.clone());
+            let autor = format!("{}:{}", quem.tenant, quem.dono);
+            tokio::task::spawn_blocking(move || {
+                crate::evolucao_api::vetar_pela_conversa(&evo, &t, &autor)
+            })
+            .await
+            .ok()
+            .flatten()
+        }
+        _ => None,
+    };
+    let vetou = nota_veto.is_some();
+    let tarefa = match nota_veto {
+        None => tarefa,
+        Some(Ok(assunto)) => format!(
+            "{tarefa}\n\n(Nota do zylos: a ideia \"{assunto}\" foi guardada como recusada e não \
+             será proposta de novo. Diga isso à pessoa em uma frase; ela pode desfazer na tela \
+             Evolução.)"
+        ),
+        Some(Err(e)) => {
+            tracing::warn!(erro = %e, "a ideia recusada não foi guardada");
+            format!(
+                "{tarefa}\n\n(Nota do zylos: não deu para guardar a recusa desta ideia. Diga isso \
+                 à pessoa em uma frase.)"
+            )
+        }
+    };
     // F64.0: pedido sem a barra ("revisa o código do PR 12") ganha o comando que ele pede, e a
     // expansão abaixo roda como se a pessoa tivesse digitado `/revisao ...`.
-    let tarefa = if pedido.texto_pronto
+    let tarefa = if vetou
+        || pedido.texto_pronto
         || tarefa.trim_start().starts_with('/')
         || crate::intencao::desligado()
     {
@@ -4837,6 +4898,11 @@ async fn post_executar(
             Err(r) => return *r,
         }
     }
+    let mut negar = interruptores.negar();
+    if !pedido.dados_de_fora.is_empty() {
+        tarefa.push_str(&pedido.dados_de_fora);
+        negar.push("*".to_string());
+    }
     let inicio = Inicio {
         vaga: crate::cotas::Vaga::Pessoa,
         profundidade_evento: 0,
@@ -4852,6 +4918,7 @@ async fn post_executar(
         sistema: None,
         cliente: DoCliente {
             nota_sistema: nota_entendido,
+            aninhada: pedido.aninhada,
             ..Default::default()
         },
         modo: pedido.modo,
@@ -4861,7 +4928,7 @@ async fn post_executar(
             objetivo: pedido.objetivo,
             entrega: pedido.entrega,
             papel: None,
-            negar: interruptores.negar(),
+            negar,
             worktree: None,
             material: Vec::new(),
             refeita: pedido.refeita,

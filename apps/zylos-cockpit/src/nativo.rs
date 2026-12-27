@@ -175,7 +175,7 @@ pub fn pedir_abertura(destino: &str, id: &str) {
 }
 
 /// Devolve `true` se alguém atendeu, isto é, chamou `prevent_default`.
-fn disparar(evento: &str, detalhe: &str) -> bool {
+pub(crate) fn disparar(evento: &str, detalhe: &str) -> bool {
     let init = web_sys::CustomEventInit::new();
     init.set_cancelable(true);
     init.set_detail(&wasm_bindgen::JsValue::from_str(detalhe));

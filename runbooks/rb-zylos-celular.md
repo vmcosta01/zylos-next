@@ -247,3 +247,101 @@ O aparelho revogado perde as conexões abertas em até 5 segundos.
 | 78.10 | Laboratório de internet ruim com sala e celular | `crates/zylos-live-comm/src/salas.rs`, `apps/zylos-cockpit/src/components/sala.rs`, `tests/zylos-rede-ruim` |
 
 Os itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real.
+
+## Complemento de 2026-12-26: app do celular Android e telas que os bots enxergam mal
+
+### Como usar (passo a passo simples)
+
+1. Ligar a porta do celular no PC: a chave "Permitir acesso do celular" no desktop (equivalente a `ZYLOS_CELULAR=1`).
+O app só fala com o PC quando a porta está ligada.
+
+2. Parear o celular. No PC, gerar o QR e ler com o app do zylos ou digitar o código.
+Conferir o número de conferência com o PC. Criar o PIN de 6 dígitos no app.
+O token fica guardado no cofre do Android.
+
+3. Abrir a aba Celular no app. Ela mostra o que falta para os bots usarem
+o aparelho, parar e retomar, o teclado do zylos, os apps proibidos
+e desparear.
+
+4. Deixar o controle desligado até aprovar. O controle começa desligado.
+Ligar só quando quiser que os bots usem o celular: ligar "Bots podem usar este celular" no PC
+e, no app, ligar o serviço e o teclado do zylos e tocar em "Ligar o controle".
+
+5. Usar o celular como assistente padrão, alvo de compartilhamento e
+botão do painel rápido. Isso é o que o item 35.12 entrega.
+
+6. Quando um bot pedir aprovação, abrir o app. O aviso de aprovação
+chega no celular. Confirmar com PIN ou biometria.
+
+7. Se a tela for difícil de ler, o bot usa a grade numerada sobre a
+captura. O bot toca pelo número da célula, não por chute de pixel.
+
+8. Para parar tudo, tocar em Parar. O Parar não pede PIN.
+Cinco PINs errados travam as aprovações.
+
+### Comandos, variáveis e falhas
+
+O código não oferece um comando de terminal para parear, aprovar ou parar.
+O uso é pela tela do app e pela aba Celular.
+
+| Item | O que faz |
+|---|---|
+| Pareamento por QR ou digitando | Liga o celular ao PC |
+| Número de conferência | Confere se é o PC certo |
+| PIN | Libera a confirmação de aprovação |
+| Biometria | Libera a confirmação de aprovação |
+| Parar | Para o controle sem pedir PIN |
+| Desparear | Tira o vínculo do celular |
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| App não abre nada | Porta do celular desligada | Ligar a porta no PC |
+| App recusa o certificado | PC trocou de identidade ou QR velho | Gerar QR novo no PC |
+| Pareamento recusado | Fora da rede privada ou limite de pedidos | Entrar na mesma rede e esperar |
+| Aviso de aprovação não chega | Serviço em primeiro plano desligado | Ligar o serviço em primeiro plano |
+| Bot não vê a tela | Árvore de acessibilidade cega | Usar a grade numerada sobre a captura |
+| Bot digita errado | Teclado comum do celular | Usar o teclado próprio do zylos |
+| Aprovações travadas | Cinco PINs errados | Desbloquear pelo PC |
+| Bot diz que fez sem ter feito | Falha de leitura da tela | Conferir a tela final antes de aceitar |
+
+### Limites e riscos
+
+- Os itens deste complemento têm código pronto, mas ainda sem prova em uso real.
+O teste guardado para o fim do projeto é um celular de verdade, do pareamento
+à revogação.
+- O proxy local só escuta em `127.0.0.1` e só repassa `/api/v1/`.
+O token do aparelho nunca chega à WebView.
+- O aviso de aprovação mostra só o nome do bot e o id da execução.
+Nunca mostra resumo nem pergunta.
+- O controle do celular começa desligado. Apps proibidos ficam fora do alcance.
+- A última árvore válida vale por menos de 750 ms, no mesmo app e na mesma tela.
+Ela é marcada como de antes, não como atual.
+- A árvore cega vira captura com grade numerada. O bot toca pelo número.
+- O fluxo YAML pelo app foi testado num Android 14 simulado.
+- O APK só sai no release com a chave de assinatura nos segredos.
+- A ponte com as 116 tarefas do android_world espera baixar o emulador deles
+no PC, com autorização.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 29.E1 | App Tauri v2 Android com proxy local e TLS fixado | `apps/zylos-celular` |
+| 29.E2 | Pareamento no app, token no keystore | `apps/zylos-celular/nucleo/src/pareamento.rs` e `apps/zylos-celular/nucleo/src/cofre.rs` |
+| 29.E3 | Cockpit com layout de celular | `apps/zylos-cockpit/src/components/celular_*.rs` |
+| 29.E4 | Notificação de aprovação + serviço em primeiro plano | `apps/zylos-celular/nucleo/src/notificar.rs` e `ServicoPrimeiroPlano.kt` |
+| 29.F1 | Canal WS de ações e `AparelhoRemoto` | `crates/zylos-celular-canal` e `apps/zylos-gateway/src/celular/` |
+| 29.F2 | Plugin Kotlin de acessibilidade + ponte Rust | `apps/zylos-celular/plugin-acessibilidade/` |
+| 29.F3 | Travas no celular: chave local, apps proibidos, Parar | `apps/zylos-celular` |
+| 29.F4 | Fluxo YAML de exemplo pelo app | `apps/zylos-celular/e2e` e `.github/workflows/celular.yml` |
+| 29.G1 | E2E completo no emulador (aprovar pelo celular) | `apps/zylos-celular/e2e` e `.github/workflows/celular.yml` |
+| 29.G2 | APK no release | `.github/workflows/release.yml` |
+| 29.G4 | Docs do usuário, runbook, POPs, handoff | `docs/celular.md` e `docs/mobile.md` |
+| 35.12 | Integração Android: assistente padrão, alvo de compartilhamento e tile | `apps/zylos-celular` |
+| 53.1 | Serviço de acessibilidade mínimo (Kotlin) que entrega a árvore sem `uiautomator` | `apps/zylos-celular/plugin-acessibilidade/` |
+| 53.3 | Cache da última árvore válida (menos de 750 ms, mesmo app e tela), marcado como de antes | `crates/zylos-ferramentas/src/mobile/retrato.rs` |
+| 53.4 | Teclado próprio (IME, Kotlin mínimo) que limpa e digita (com acentos) e confere | `apps/zylos-celular/plugin-acessibilidade` |
+| 53.8 | Grade numerada sobre a captura quando não há árvore nem OCR útil | `crates/zylos-ferramentas/src/mobile/grade.rs` |
+| 53.9 | Detectar árvore "cega" (só contêineres sem texto) e mandar captura anotada | `crates/zylos-ferramentas/src/mobile/grade.rs` |
+| 53.14 | Rodar as 116 tarefas do android_world contra o zylos, pontuadas pelos avaliadores | `crates/zylos-ferramentas/examples/android_world.rs` |
+| 53.15 | Ações em lote com espera interna (no `mobile.fluxo`), sem o modelo entre passos | `crates/zylos-ferramentas/src/mobile` |

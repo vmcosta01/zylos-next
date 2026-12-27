@@ -177,6 +177,7 @@ pub fn PainelRastreios() -> impl IntoView {
                     <button class="btn btn-primary" on:click=comecar>{crate::t!("Rastrear", "Crawl")}</button>
                 </div>
                 <super::furtivo_painel::PainelFurtivo />
+                <super::aprendidos_painel::PainelAprendidos />
                 {move || aberto.get().map(|x| {
                     let id = txt(&x["id"]);
                     let id2 = id.clone();

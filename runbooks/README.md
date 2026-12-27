@@ -80,6 +80,7 @@ Cada item do plano aponta o documento dele em [`docs/deriva/documentos-por-item.
 | [`rb-zylos-rastreador.md`](./rb-zylos-rastreador.md) | raspagem, rastreio, pesquisa na web, pesquisa profunda |
 | [`rb-zylos-mapa-codigo.md`](./rb-zylos-mapa-codigo.md) | mapa de código, LSP, revisão de código, modo programador, code mode |
 | [`rb-zylos-mods.md`](./rb-zylos-mods.md) | mods do zylos |
+| [`rb-zylos-respostas-ferramentas.md`](./rb-zylos-respostas-ferramentas.md) | o que as ferramentas devolvem ao bot: diferença depois de editar, serviço ligado, tempo esgotado, imagens |
 | [`rb-zylos-skills.md`](./rb-zylos-skills.md) | skills: criar, instalar, quarentena, assinatura, varredura |
 | [`rb-zylos-contratos-word.md`](./rb-zylos-contratos-word.md) | contratos em Word, minutas, comparação |
 | [`rb-zylos-prazos-e-processos.md`](./rb-zylos-prazos-e-processos.md) | prazos, DJEN, processos, autos, sigilo, prescrição |

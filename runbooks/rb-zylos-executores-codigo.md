@@ -242,3 +242,32 @@ Quem encerra o que um comando, um agente externo ou um servidor abriu é `crates
 | F40.12 | Limites descritos ao agente e ferramenta `ambiente.relatar_fragilidade` | `crates/zylos-agente/src/limites_ambiente.rs` e `crates/zylos-ferramentas/src/ambiente.rs` |
 | 58.1 | Higiene estática antes de executar código de PR ou subagente | `crates/zylos-repo-armadilha/src/diff.rs` |
 | 78.7 | Conferir o que foi digitado no navegador e esconder valores de senha | `crates/zylos-browser/src/conferir_digitado.rs` e `crates/zylos-agente/src/valores_secretos.rs` |
+
+## Complemento de 2026-12-26: quanto custa abrir a caixa isolada (17.13)
+
+Medido com `cargo bench -p zylos-sandbox --bench sandbox` numa máquina Linux de 4 núcleos. "Abrir" é tudo o que não é o programa rodando: criar, conferir a contenção, fechar e apagar.
+
+| Executor | Abrir, por execução | Parte do total num programa de 0,2 s |
+| --- | --- | --- |
+| nativo | 0,04 s (Python), 0,07 s (JavaScript) | 22% (Python) |
+| WASM | 0,06 s (Python), 0,002 s (JavaScript) | 3% (Python) e 1,5% (JavaScript); o programa em si roda mais devagar |
+| Docker | 0,47 s | 67% (Python) |
+
+Antes desta medição cada execução no Docker esperava o prazo de 10 s do `docker stop`, duas vezes (a conferência e o programa), porque o processo principal do contêiner ignora o pedido de parar. O executor agora fecha na hora.
+
+O Docker e o nativo passam do limite de 20% que o plano fixou para criar a caixa aquecida por conversa. Ela ainda não existe: falta medir no computador de uso, com o executor que ele escolhe.
+
+| Variável do medidor | Papel |
+| --- | --- |
+| `ZYLOS_TESTE_EXECUTORES=nativo,docker` | Mede só estes |
+| `ZYLOS_BENCH_RODADAS=5` | Quantas vezes repete cada caso (padrão 10) |
+| `ZYLOS_BENCH_JSON=<ARQUIVO>` | Grava os números para comparar depois |
+
+| Sintoma | Causa provável | Conserto |
+| --- | --- | --- |
+| Cada execução no Docker leva 20 s ou mais | Versão anterior a este conserto | Atualize o zylos |
+| O caso "conversa" em JavaScript no WASM aparece com erro | O motor JavaScript do WASM não tem `require` | É esperado; use o caso Python |
+
+| Item | O que entrega | Onde está no código |
+| --- | --- | --- |
+| 17.13 | Medição da abertura e o fechamento na hora no Docker | `crates/zylos-sandbox/benches/sandbox.rs`, `crates/zylos-sandbox/src/executor_conteiner.rs` |

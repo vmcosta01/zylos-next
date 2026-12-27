@@ -24,6 +24,9 @@ pub const PAPEIS_INTERATIVOS: &[&str] = &[
     "treeitem",
 ];
 
+/// Os que mostram um texto que pode ser outro, diferente do nome (`aria-label`).
+const PAPEIS_COM_TEXTO: &[&str] = &["button", "link", "menuitem", "tab"];
+
 /// Papéis de conteúdo estrutural ou semântico.
 pub const PAPEIS_DE_CONTEUDO: &[&str] = &[
     "heading",
@@ -257,6 +260,11 @@ pub fn montar(arvore: &Value, refs: &mut Refs, op: &Opcoes) -> String {
 
             let papel_str = papel.as_deref().unwrap_or("unknown");
             let mut partes = vec![format!("{}- {} {}", indentacao(nivel), papel_str, nome_fmt)];
+            if op.so_interativos && PAPEIS_COM_TEXTO.contains(&papel_str) {
+                if let Some(t) = texto_fora_do_nome(&filhos, &indice, nome.as_deref()) {
+                    partes.push(format!("texto \"{}\"", formatar_nome(&t, op.max_nome)));
+                }
+            }
             if let Some(rt) = ref_tag {
                 partes.push(rt);
             }
@@ -332,6 +340,42 @@ pub fn montar(arvore: &Value, refs: &mut Refs, op: &Opcoes) -> String {
     }
 
     saida
+}
+
+/// O texto que se vê dentro de um link ou botão, quando o nome dele não o diz.
+fn texto_fora_do_nome(
+    filhos: &[&Value],
+    indice: &HashMap<&str, &Value>,
+    nome: Option<&str>,
+) -> Option<String> {
+    let mut textos: Vec<String> = Vec::new();
+    let mut vistos: HashSet<&str> = HashSet::new();
+    let mut pilha: Vec<&Value> = filhos.iter().rev().copied().collect();
+    while let Some(no) = pilha.pop() {
+        let id = no.get("nodeId").and_then(Value::as_str).unwrap_or_default();
+        let papel = extrair_papel(no).unwrap_or_default();
+        // O que há dentro de outro botão ou link sai na linha dele.
+        if !vistos.insert(id) || PAPEIS_INTERATIVOS.contains(&papel.as_str()) {
+            continue;
+        }
+        if papel == "StaticText" {
+            textos.extend(extrair_nome(no));
+            continue;
+        }
+        let ids = no.get("childIds").and_then(Value::as_array);
+        let abaixo = ids.into_iter().flatten().filter_map(Value::as_str);
+        pilha.extend(abaixo.rev().filter_map(|c| indice.get(c).copied()));
+    }
+    let texto = textos.join(" ");
+    // Só letras e números: espaço, seta e ícone não fazem um texto ser outro.
+    let so_letras = |t: &str| -> String {
+        t.chars()
+            .filter(|c| c.is_alphanumeric())
+            .flat_map(char::to_lowercase)
+            .collect()
+    };
+    let visto = so_letras(&texto);
+    (!visto.is_empty() && !so_letras(nome.unwrap_or_default()).contains(&visto)).then_some(texto)
 }
 
 fn extrair_papel(no: &Value) -> Option<String> {
@@ -623,6 +667,38 @@ mod tests {
         // Novo botão recebe a próxima ref.
         assert_eq!(refs.no_da_ref("@e6"), Some(200));
         assert!(t2.contains("[ref=e6]"));
+    }
+
+    #[test]
+    fn retrato_curto_mostra_o_texto_que_o_nome_esconde() {
+        let no = |id: &str, papel: &str, nome: &str, filhos: &[&str]| {
+            json!({"nodeId": id, "ignored": papel == "none", "role": {"value": papel},
+                "name": {"value": nome}, "childIds": filhos, "backendDOMNodeId": 1})
+        };
+        let arvore = json!({"nodes": [
+            no("1", "RootWebArea", "", &["2", "5", "7"]),
+            no("2", "link", "Navigation category", &["3"]),
+            no("3", "none", "", &["4"]),
+            no("4", "StaticText", " Computers ", &[]),
+            no("5", "link", "Carrinho com 2 itens", &["6"]),
+            no("6", "StaticText", "CARRINHO \u{203a}", &[]),
+            no("7", "button", "Fechar", &["8"]),
+            no("8", "StaticText", "\u{00d7}", &[]),
+        ]});
+        let op = Opcoes {
+            so_interativos: true,
+            ..Default::default()
+        };
+        let curto = montar(&arvore, &mut Refs::default(), &op);
+        let linhas: Vec<&str> = curto.lines().map(str::trim).collect();
+        assert_eq!(
+            linhas,
+            [
+                r#"- link "Navigation category" texto "Computers" [ref=e1]"#,
+                r#"- link "Carrinho com 2 itens" [ref=e1]"#,
+                r#"- button "Fechar" [ref=e1]"#,
+            ]
+        );
     }
 
     #[test]

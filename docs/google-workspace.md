@@ -94,7 +94,8 @@ Tarefas (apaga a tarefa):
 - delete_task
 
 ## 8. Resumo da manhã e código de verificação
-**Resumo da manhã.** Com `ZYLOS_RESUMO_MANHA=08:00` no ambiente do gateway, sai todo dia, nesse horário do computador, um resumo com a agenda do dia, os e-mails que pedem resposta e o que os bots fizeram à noite.
+**Resumo da manhã.** A tela Preferências > Ajustes automáticos liga o resumo da manhã e define a hora. Se o sistema tiver a variável `ZYLOS_RESUMO_MANHA`, ela manda sobre a tela.
+Ele sai todo dia, na hora escolhida, com a agenda do dia, os e-mails que pedem resposta e o que os bots fizeram à noite.
 Ele usa os servidores `agenda` e `gmail` e só lê. Fonte fora do ar aparece como "não consegui ler".
 `GET /api/v1/resumo-da-manha` mostra o de agora sem enviar.
 

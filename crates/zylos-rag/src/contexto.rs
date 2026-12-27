@@ -96,6 +96,9 @@ pub fn onde(x: &Achado) -> String {
     if let Some(p) = x.pagina {
         s.push_str(&format!(" · p. {p}"));
     }
+    if let Some(m) = x.modalidade.rotulo() {
+        s.push_str(&format!(" · {m}"));
+    }
     s
 }
 
@@ -120,6 +123,7 @@ mod testes {
             secao: String::new(),
             posicao: 0,
             pagina: None,
+            modalidade: Default::default(),
             texto: texto.to_string(),
             nota: 1.0,
             por_palavras: None,

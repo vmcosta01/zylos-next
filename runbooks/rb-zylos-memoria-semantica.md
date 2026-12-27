@@ -200,7 +200,6 @@ curl -s -X POST http://127.0.0.1:3000/api/v1/documentos/colecoes/<colecao>/busca
 - O reordenador `jina-reranker-v2-base-multilingual` é CC-BY-NC-4.0 (uso não comercial).
 - Pedaços de 800 caracteres com 120 de sobreposição, por título, parágrafo e página.
 - A avaliação de 200 perguntas falha abaixo de 85% no top 5.
-- O código não oferece um comando para isso: ligar o multimodal.
 
 ### Itens cobertos
 
@@ -215,7 +214,7 @@ curl -s -X POST http://127.0.0.1:3000/api/v1/documentos/colecoes/<colecao>/busca
 | 22.7 | Citações no chat | `crates/zylos-ferramentas/src/documentos.rs` |
 | 22.8 | Reindexação incremental: hash por pedaço | `crates/zylos-rag/src/indice.rs` |
 | 22.9 | Modelo local rápido em CPU sem AVX-512 | `crates/zylos-rag/examples/perfil_modelo.rs` |
-| 34.7 | RAG multimodal: figuras, tabelas e equações ligadas à seção | `zylos-rag/src/multimodal.rs` |
+| 34.7 | RAG multimodal: figuras, tabelas e equações ligadas à seção | `crates/zylos-rag/src/marcar.rs`, `modal.rs` |
 | F39.65 | Menos falha intermitente na instalação/local do RAG local (ONNX) | `crates/zylos-rag/src/cache_modelos.rs` |
 | 47.5 | Ler mais formatos em Rust no `zylos-rag/src/formatos.rs`: XLSX e CSV (calamine)… | `crates/zylos-rag/src/formatos.rs` |
 | 47.8 | Perguntar aos dados: ferramenta `dados.perguntar` sobre SQLite, Postgres e CSV … | `crates/zylos-ferramentas/src/dados.rs` |

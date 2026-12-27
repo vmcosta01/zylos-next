@@ -161,6 +161,42 @@ Na tela **Rastreamentos**, o bloco "Sites que bloqueiam robôs" faz o mesmo (`GE
 
 **Decisão sobre imitar a assinatura de rede do Chrome (`wreq`)**: ficou o plano B, `reqwest` com cabeçalhos coerentes. O `wreq` atual exige Rust 1.98, acima da versão mínima do projeto (1.95), e traz o BoringSSL em C. Site que olha a assinatura TLS ainda recusa a busca HTTP; aí entra o navegador.
 
+## Aprender a consultar um site sem API (F34.6)
+
+O bot ensina a consulta uma vez, com dois exemplos, e depois a repete do jeito mais barato que funcionar.
+
+1. `web.aprender` recebe o endereço (e, se preciso, o que digitar e clicar) com `{{parametro}}` no lugar do que muda, e dois exemplos com valores diferentes. Pede aprovação.
+2. O zylos faz a consulta duas vezes no navegador, olha o que a página pediu à rede e descobre a chamada que traz os dados e onde entra cada parâmetro.
+3. Antes de guardar, repete a chamada sozinho e compara com o que o navegador mostrou. Tenta sem navegador, depois de dentro da página; se nada repete direito, guarda só os passos no navegador.
+4. `web.consultar` usa o que foi aprendido com outros valores. Sem `nome`, lista o que já sabe. `caminho` (por exemplo `/itens/0/preco`) traz só uma parte.
+
+```json
+{"nome": "loja_busca", "descricao": "preços na loja", "url": "https://loja.exemplo/busca?q={{termo}}",
+ "exemplos": [{"termo": "caneta"}, {"termo": "caderno"}]}
+```
+
+- **Só leitura**: ação que paga, apaga ou mexe com senha é recusada, e um site que grava alguma coisa com o que foi digitado não é aprendido.
+- **Sem login**: a consulta não usa o perfil da pessoa e os cookies não são guardados. O `robots.txt` do site vale.
+- **Se o site mudar**: a consulta sai pelo navegador e o zylos tenta aprender de novo; a versão antiga só é trocada por outra que repetiu direito.
+- **Texto do site é dado**: um trecho que tenta dar ordens ao bot vem com aviso.
+
+Fica em `~/.zylos/sites-aprendidos`, separado por pessoa. Na tela **Rastreamentos**, o bloco "Sites que o zylos aprendeu a consultar" mostra a lista e o botão **Esquecer** (`GET /api/v1/crawl/aprendidos` e `DELETE /api/v1/crawl/aprendidos/:nome`). O bloco só aparece quando há algum.
+
+Medição em 20 sites: `cargo run --release -p zylos-rastreador --example medir_aprender -- evals/rastreador/sites-aprender-20.json saida.json`.
+
+## Manual de um site ou sistema web (F34.24)
+
+`navegador.explorar` abre até 20 telas do mesmo site (8 por padrão) e devolve um manual: as partes, os campos e os botões de cada tela e para onde ela leva. Só abre links, e pula os que parecem sair, apagar, comprar ou baixar.
+
+## Motor leve, opcional (F34.24)
+
+Para ler página com JavaScript sem abrir o Chrome, o zylos pode usar o [Obscura](https://github.com/h4ckf0r0day/obscura) (Apache-2.0). Ele não vem junto: instale o programa e defina `ZYLOS_NAVEGADOR_LEVE` com o caminho dele, ou `1` se ele está no `PATH`.
+
+- Só entra na leitura sem login e sem ações. Página vazia, desafio anti-robô ou erro: o Chrome abre, como antes.
+- A rede dele passa pela mesma trava que barra endereço interno, e a porta de controle tem senha nova a cada vez.
+
+Medição das 20 tarefas: `cargo run --release -p zylos-ferramentas --features navegador --example medir_navegador -- evals/rastreador/tarefas-navegador-20.txt saida.json`.
+
 ## Quando algo dá errado
 
 | Sinal | O que fazer |
@@ -171,6 +207,9 @@ Na tela **Rastreamentos**, o bloco "Sites que bloqueiam robôs" faz o mesmo (`GE
 | "sem navegador nesta instalação" ou Chrome não encontrado | Instale o Chrome ou aponte `ZYLOS_CHROME` para o executável. |
 | Aviso de PDF sem texto | É imagem digitalizada: baixe o arquivo e use a leitura com OCR do acervo. |
 | "a variável X, do proxy deste domínio, não existe" | Crie a variável de ambiente ou ligue o domínio de novo sem `--proxy`. |
+| "só leitura é aprendida" | O site grava algo com o que foi digitado. Use `navegador.*`, com a pessoa acompanhando. |
+| "os dois exemplos deram a mesma resposta" | Dê dois exemplos que mudem o que a página mostra. |
+| `web.consultar` diz "abrindo o navegador" toda vez | O site não aceita a chamada repetida fora da página. Funciona, só é mais lento. |
 | Aviso de seletor trocado | O site mudou. Confira o valor e atualize o seletor. |
 
 ## Benchmark com páginas reais

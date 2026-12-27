@@ -68,6 +68,13 @@ impl CapturaRede {
         Ok(CapturaRede { estado, tarefa })
     }
 
+    /// Formulários enviados pela página até aqui (a navegação com POST, que [`Self::parar`]
+    /// não devolve).
+    pub fn envios(&self) -> Vec<Troca> {
+        let estado = self.estado.lock().unwrap_or_else(|e| e.into_inner());
+        envios_de(&estado.eventos)
+    }
+
     /// Para a captura, busca os corpos faltantes e devolve as trocas finalizadas.
     pub async fn parar(self, aba: &Aba) -> Vec<Troca> {
         self.tarefa.abort();
@@ -156,6 +163,16 @@ fn processar_evento(estado: &Arc<Mutex<EstadoCaptura>>, metodo: &str, params: &V
         return;
     }
     guarda.eventos.push((metodo.to_string(), params.clone()));
+}
+
+/// Um evento por vez: o redirecionamento depois do envio reusa o mesmo id e o encobriria.
+fn envios_de(eventos: &[(String, Value)]) -> Vec<Troca> {
+    eventos
+        .iter()
+        .flat_map(|e| montar_trocas(std::slice::from_ref(e)))
+        .map(|p| p.troca)
+        .filter(|t| t.tipo_recurso == "Document" && t.metodo != "GET")
+        .collect()
 }
 
 /// Junta eventos já recebidos em trocas, sem navegador.

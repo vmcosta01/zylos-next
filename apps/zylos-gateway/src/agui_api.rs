@@ -584,6 +584,7 @@ async fn rodar(st: ExecucoesState, quem: Identidade, bot: String, e: EntradaRun)
                 ferramentas: ferramentas_cliente,
                 estado: estado_cliente,
                 nota_sistema,
+                aninhada: false,
             },
             modo: None,
             escolha,

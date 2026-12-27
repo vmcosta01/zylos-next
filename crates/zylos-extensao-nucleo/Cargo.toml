@@ -1,0 +1,13 @@
+[package]
+name = "zylos-extensao-nucleo"
+version = "0.1.0"
+edition = "2021"
+license.workspace = true
+description = "Regras puras da extensão do zylos para Chrome e Edge."
+
+[dependencies]
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+
+[lints]
+workspace = true

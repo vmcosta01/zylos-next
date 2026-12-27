@@ -1,0 +1,27 @@
+[package]
+name = "zylos-pje-simulado"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "PJe de mentira para testes (F86.7): imita as telas de juntar petição, falha de propósito e registra tudo o que recebeu."
+
+[dependencies]
+anyhow = { workspace = true }
+axum = { workspace = true, features = ["multipart"] }
+chrono = { workspace = true }
+hex = { workspace = true }
+lopdf = "0.42.0"
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+
+[dev-dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["json", "multipart"] }
+zylos-juridico = { workspace = true }
+
+[lints]
+workspace = true

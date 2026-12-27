@@ -1,5 +1,6 @@
 //! Lê o Word como ele é: alterações marcadas, comentários, notas e números (F83.1).
 
+use crate::figura::{self, Figura};
 use crate::numeracao::{Contador, Numeracao};
 use crate::pacote::Pacote;
 use crate::xml::Elemento;
@@ -50,6 +51,21 @@ pub struct Documento {
 
 /// Lê o documento inteiro a partir do pacote.
 pub fn ler(p: &Pacote) -> Result<Documento, String> {
+    ler_corpo(p, None).map(|(d, _)| d)
+}
+
+/// O documento com uma vaga no texto para cada figura, e as figuras na ordem das vagas (34.7).
+pub fn ler_com_figuras(p: &Pacote) -> Result<(Documento, Vec<Figura>), String> {
+    let relacoes = p.xml("word/_rels/document.xml.rels")?;
+    let figuras = Figuras {
+        pacote: p,
+        relacoes: figura::relacoes(relacoes.as_ref().map(|x| &x.raiz)),
+        achadas: Vec::new(),
+    };
+    ler_corpo(p, Some(figuras))
+}
+
+fn ler_corpo(p: &Pacote, figuras: Option<Figuras<'_>>) -> Result<(Documento, Vec<Figura>), String> {
     let doc = p
         .xml("word/document.xml")?
         .ok_or("falta word/document.xml")?;
@@ -74,11 +90,30 @@ pub fn ler(p: &Pacote) -> Result<Documento, String> {
         notas: textos(p, "word/footnotes.xml")?,
         finais: textos(p, "word/endnotes.xml")?,
         vistas: 0,
+        figuras,
     };
     let mut documento = Documento::default();
     leitor.blocos(corpo, &Marca::default(), &mut documento.blocos);
     documento.formatacao = mudancas_de_formatacao(corpo);
-    Ok(documento)
+    let achadas = leitor.figuras.map(|f| f.achadas).unwrap_or_default();
+    Ok((documento, achadas))
+}
+
+/// As figuras achadas até agora, quando quem lê quer saber delas.
+struct Figuras<'a> {
+    pacote: &'a Pacote,
+    relacoes: HashMap<String, String>,
+    achadas: Vec<Figura>,
+}
+
+impl Figuras<'_> {
+    /// A vaga da figura no texto; `None` quando o desenho não é figura (forma, caixa de texto).
+    fn vaga(&mut self, desenho: &Elemento) -> Option<String> {
+        let parte = |c: &str| self.pacote.xml(c).ok().flatten().map(|x| x.raiz);
+        let f = figura::ler(desenho, &self.relacoes, &parte)?;
+        self.achadas.push(f);
+        Some(format!("\u{FFFC}{}\u{FFFC}", self.achadas.len() - 1))
+    }
 }
 
 /// Estado da leitura do documento.
@@ -90,6 +125,7 @@ struct Leitor<'a> {
     notas: HashMap<String, (Autoria, String)>,
     finais: HashMap<String, (Autoria, String)>,
     vistas: usize,
+    figuras: Option<Figuras<'a>>,
 }
 
 impl Leitor<'_> {
@@ -192,6 +228,8 @@ impl Leitor<'_> {
                 | "w:fldSimple" | "w:dir" | "w:bdo" => {
                     self.conteudo(filho, marca, pedacos);
                 }
+                "m:oMath" => adicionar(pedacos, em_linha(filho), marca),
+                "m:oMathPara" => adicionar(pedacos, em_destaque(filho), marca),
                 "mc:AlternateContent" => {
                     if let Some(neto) = escolha(filho) {
                         self.conteudo(neto, marca, pedacos);
@@ -218,10 +256,15 @@ impl Leitor<'_> {
                 }
                 "w:footnoteReference" => self.nota(por_id(&self.notas, filho), pedacos),
                 "w:endnoteReference" => self.nota(por_id(&self.finais, filho), pedacos),
-                "mc:AlternateContent" => {
-                    if let Some(texto) = escolha(filho).and_then(caixa_de_texto) {
-                        adicionar(pedacos, texto, &m);
-                    }
+                "mc:AlternateContent" | "w:drawing" | "w:pict" | "w:object" => {
+                    let desenho = match filho.nome.as_str() {
+                        "mc:AlternateContent" => escolha(filho),
+                        _ => Some(filho),
+                    };
+                    let vaga = desenho.and_then(|d| self.figuras.as_mut()?.vaga(d));
+                    let texto = desenho.and_then(caixa_de_texto);
+                    adicionar(pedacos, texto.unwrap_or_default(), &m);
+                    adicionar(pedacos, vaga.unwrap_or_default(), &m);
                 }
                 _ => adicionar(pedacos, texto_simples(filho), &m),
             }
@@ -237,6 +280,24 @@ impl Leitor<'_> {
             });
         }
     }
+}
+
+/// Equação no meio da frase, entre `$`. Antes ela sumia do texto, sem aviso.
+fn em_linha(e: &Elemento) -> String {
+    cercada(e, "$")
+}
+
+/// Equação em destaque, num parágrafo só dela.
+fn em_destaque(e: &Elemento) -> String {
+    cercada(e, "$$")
+}
+
+fn cercada(e: &Elemento, cerca: &str) -> String {
+    let latex = crate::equacao::latex(e);
+    if latex.trim().is_empty() {
+        return String::new();
+    }
+    format!("{cerca}{}{cerca}", latex.trim())
 }
 
 /// O texto de um item de dentro do w:r; vazio se não é texto.
