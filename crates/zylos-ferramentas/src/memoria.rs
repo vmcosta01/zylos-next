@@ -795,7 +795,6 @@ impl crate::agentes_externos::envelope::FonteContexto for FatosDoBot {
             .collect();
         (!fatos.is_empty()).then(|| fatos.join("\n"))
     }
-    }
 }
 
 /// O arquivo do índice de vetores, na pasta da memória.

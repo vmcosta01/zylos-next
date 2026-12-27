@@ -3312,14 +3312,14 @@ mod tests {
         let e = crate::tests::redacao();
         let mut q = crate::questionario::Questionario::default();
         q.responder("voz", "Formal e direta.").unwrap();
-        let p = pedido_do_coordenador(&e, &[], &[], &[], "", &q);
+        let p = pedido_do_coordenador(&e, &[], &[], &[], &[], "", &q);
         assert!(p.contains("Como os textos devem soar? Formal e direta."));
         assert!(p.contains("numa mensagem só"));
         assert!(p.contains("- pronto: "));
         assert!(!p.contains("- voz: "), "resposta dada não se pergunta");
 
         q.perguntado_em = Some("2026-12-25T12:00:00Z".into());
-        let p = pedido_do_coordenador(&e, &[], &[], &[], "", &q);
+        let p = pedido_do_coordenador(&e, &[], &[], &[], &[], "", &q);
         assert!(!p.contains("numa mensagem só"));
         assert!(p.contains("não as repita"));
 
@@ -3635,11 +3635,11 @@ mod tests {
             ultimo_erro: String::new(),
             criado_em: "2026-01-01T00:00:00Z".into(),
         }];
-        let p = pedido_do_coordenador(&e, &[], &[], &marcados, &[], "");
+        let p = pedido_do_coordenador(&e, &[], &[], &marcados, &[], "", &Default::default());
         assert!(p.contains(
             "\n\nRetornos que você já marcou (não marque de novo o mesmo):\n- #7 em 2026-01-02T03:04:05Z: revisar o post"
         ));
-        let sem = pedido_do_coordenador(&e, &[], &[], &[], &[], "");
+        let sem = pedido_do_coordenador(&e, &[], &[], &[], &[], "", &Default::default());
         assert!(!sem.contains("Retornos que você já marcou"));
     }
 
