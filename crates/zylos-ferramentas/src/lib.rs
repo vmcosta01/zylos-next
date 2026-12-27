@@ -554,6 +554,9 @@ pub struct Contexto {
     /// A execução pode ler a memória do bot: ele tem `memoria.buscar` e a conversa não é
     /// temporária. Quem leva fatos para fora ([`agentes_externos`]) confere antes.
     pub le_memoria: bool,
+    /// Conversa a que a execução pertence; `None` em execução avulsa ou conversa temporária.
+    /// O ambiente do código (34.23) é por conversa.
+    pub conversa: Option<String>,
 }
 
 /// Canal de progresso de uma chamada (texto curto por aviso).

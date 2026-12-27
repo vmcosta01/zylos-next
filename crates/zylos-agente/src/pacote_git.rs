@@ -67,7 +67,8 @@ pub fn exportar(repo: &Path, base: &str, cabeca: &str, destino: &Path) -> Result
     }
     let destino_str = destino.to_string_lossy().replace('\\', "/");
     // `git bundle` só leva refs: uma ref temporária aponta para a cabeça durante a exportação.
-    let temp = format!("{REF_EXPORTAR}/{}", &c[..c.len().min(12)]);
+    // O nome é único: duas exportações da mesma cabeça não apagam a ref uma da outra.
+    let temp = format!("{REF_EXPORTAR}/{}", uuid::Uuid::new_v4().simple());
     git(repo, &["update-ref", &temp, &c])?;
     let criado = git(
         repo,
@@ -90,18 +91,15 @@ pub fn exportar(repo: &Path, base: &str, cabeca: &str, destino: &Path) -> Result
     Ok(pacote)
 }
 
-/// Importa o bundle `pacote` no `repo`, avançando `ramo` sem checkout. Antes de qualquer
-/// mudança de ref, confere o SHA-256 do arquivo, o marcador, o bundle e o avanço rápido.
-pub fn importar(
+/// Confere o pacote e busca a cabeça dele para a ref `destino`, apagando a ref se algo falhar.
+/// Devolve o marcador conferido. Com `base_esperada`, a base do marcador tem de ser igual a ela.
+pub(crate) fn buscar(
     repo: &Path,
     pacote: &Path,
     sha256_esperado: &str,
-    ramo: &str,
-) -> Result<String, ErroPacote> {
-    // 0. O nome do ramo é um nome de ramo de verdade (vai para refs/heads/ e para o merge).
-    if ramo.starts_with('-') || git(repo, &["check-ref-format", "--branch", ramo]).is_err() {
-        return Err(ErroPacote::Git(format!("nome de ramo inválido: `{ramo}`")));
-    }
+    base_esperada: Option<&str>,
+    destino: &str,
+) -> Result<Pacote, ErroPacote> {
     // 1. O arquivo que chegou é o mesmo que foi exportado.
     let sha = sha_do_arquivo(pacote).map_err(ErroPacote::BundleInvalido)?;
     if sha != sha256_esperado {
@@ -114,6 +112,11 @@ pub fn importar(
         .map_err(|e| ErroPacote::BundleInvalido(format!("marcador quebrado: {e}")))?;
     if m.sha256 != sha {
         return Err(ErroPacote::MarcadorDiferente);
+    }
+    if let Some(base) = base_esperada {
+        if m.base != base {
+            return Err(ErroPacote::MarcadorDiferente);
+        }
     }
     // 3. O bundle é válido para este repositório (pré-requisitos presentes) e a cabeça do
     // marcador é uma das que ele contém.
@@ -131,25 +134,24 @@ pub fn importar(
             ErroPacote::MarcadorDiferente
         });
     };
-    // 4. Busca para uma ref temporária; o git do `worktree` já liga `transfer.fsckObjects`.
-    let temp = format!("refs/zylos/pacote/{}", nome_seguro(ramo));
-    let _ = git(repo, &["update-ref", "-d", &temp]);
-    git(
+    // 4. Busca para a ref `destino`; o git do `worktree` já liga `transfer.fsckObjects`.
+    let _ = git(repo, &["update-ref", "-d", destino]);
+    let resultado = git(
         repo,
         &[
             "fetch",
             "-q",
+            "--no-tags",
             &pacote_str,
-            &format!("{ref_no_pacote}:{temp}"),
+            &format!("{ref_no_pacote}:{destino}"),
         ],
     )
-    .map_err(ErroPacote::Git)?;
-    // A ref temporária some em qualquer saída daqui em diante.
-    let resultado = (|| {
+    .map_err(ErroPacote::Git)
+    .and_then(|_| {
         // 5. O que chegou resolve exatamente a cabeça do marcador.
         let chegou = git(
             repo,
-            &["rev-parse", "--verify", &format!("{temp}^{{commit}}")],
+            &["rev-parse", "--verify", &format!("{destino}^{{commit}}")],
         )
         .map_err(ErroPacote::Git)?;
         if chegou != m.cabeca {
@@ -159,6 +161,32 @@ pub fn importar(
         if git(repo, &["merge-base", "--is-ancestor", &m.base, &chegou]).is_err() {
             return Err(ErroPacote::MarcadorDiferente);
         }
+        Ok(())
+    });
+    if resultado.is_err() {
+        let _ = git(repo, &["update-ref", "-d", destino]);
+    }
+    resultado?;
+    Ok(m)
+}
+
+/// Importa o bundle `pacote` no `repo`, avançando `ramo` sem checkout. Antes de qualquer
+/// mudança de ref, confere o SHA-256 do arquivo, o marcador, o bundle e o avanço rápido.
+pub fn importar(
+    repo: &Path,
+    pacote: &Path,
+    sha256_esperado: &str,
+    ramo: &str,
+) -> Result<String, ErroPacote> {
+    // 0. O nome do ramo é um nome de ramo de verdade (vai para refs/heads/ e para o merge).
+    if ramo.starts_with('-') || git(repo, &["check-ref-format", "--branch", ramo]).is_err() {
+        return Err(ErroPacote::Git(format!("nome de ramo inválido: `{ramo}`")));
+    }
+    zylos_repo_armadilha::exigir_seguro(repo).map_err(ErroPacote::Git)?;
+    // Passos 1 a 6: o pacote conferido fica numa ref temporária, que some em qualquer saída.
+    let temp = format!("refs/zylos/pacote/{}", nome_seguro(ramo));
+    let m = buscar(repo, pacote, sha256_esperado, None, &temp)?;
+    let resultado = (|| {
         // 7. O ramo local atual é a base ou ancestral da cabeça: só avanço rápido.
         let antigo = git(
             repo,
@@ -291,6 +319,20 @@ mod testes {
         ));
         // Nada mudou: o ramo continua divergente e a ref temporária sumiu.
         assert_eq!(git_t(c.path(), &["for-each-ref", "refs/zylos/pacote"]), "");
+    }
+
+    #[test]
+    fn buscar_com_base_esperada_diferente_recusa_e_apaga_a_ref() {
+        let (d, base, cabeca) = repo();
+        let fora = tempfile::tempdir().unwrap();
+        let p = fora.path().join("p.bundle");
+        let pacote = exportar(d.path(), &base, &cabeca, &p).unwrap();
+        let destino = "refs/zylos/pacote/teste";
+        assert!(matches!(
+            buscar(d.path(), &p, &pacote.sha256, Some(&cabeca), destino).unwrap_err(),
+            ErroPacote::MarcadorDiferente
+        ));
+        assert_eq!(git_t(d.path(), &["for-each-ref", destino]), "");
     }
 
     #[test]

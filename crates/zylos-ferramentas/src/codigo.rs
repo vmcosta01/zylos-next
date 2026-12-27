@@ -57,6 +57,8 @@ pub struct OpcoesCodigo {
     /// Tamanho máximo de um artefato devolvido na lista (o arquivo fica no espaço de qualquer
     /// jeito; acima disto ele só aparece marcado como grande).
     pub max_artefato_bytes: u64,
+    /// Ambientes por conversa (34.23); `None` = cada execução roda do zero.
+    pub ambientes: Option<Arc<zylos_sandbox::ambientes::Ambientes>>,
 }
 
 impl Default for OpcoesCodigo {
@@ -74,6 +76,7 @@ impl Default for OpcoesCodigo {
             atraso_preparo: std::time::Duration::from_secs(60),
             casa,
             max_artefato_bytes: 50 * 1024 * 1024,
+            ambientes: None,
         }
     }
 }
@@ -133,6 +136,7 @@ impl OpcoesCodigo {
         );
         o.wasm.url_python = var("ZYLOS_RUNTIME_PYTHON_URL");
         o.wasm.url_quickjs = var("ZYLOS_RUNTIME_JS_URL");
+        o.ambientes = zylos_sandbox::ambientes::Ambientes::ligados();
         if let Some(v) = var("ZYLOS_RUNTIMES_ATRASO_S") {
             match v.trim().parse::<u64>() {
                 Ok(s) => o.atraso_preparo = std::time::Duration::from_secs(s),
@@ -149,6 +153,7 @@ impl OpcoesCodigo {
         Some(match nome {
             "docker" => Arc::new(ExecutorDocker {
                 imagens: self.imagens.clone(),
+                ambientes: self.ambientes.clone(),
             }),
             "podman" => Arc::new(ExecutorPodman {
                 imagens: self.imagens.clone(),
@@ -553,7 +558,8 @@ impl Executar {
              o código de saída e os arquivos criados. Tudo que o código abrir em segundo \
              plano (nohup, &, Popen) morre quando a chamada termina: para um programa demorado, \
              espere por ele na mesma chamada com tempo_limite_s maior. Com sessao, as variáveis (que dão para \
-             salvar) ficam entre chamadas da mesma sessão. Com rede=true, o código alcança só \
+             salvar) ficam entre chamadas da mesma sessão. No executor docker, o que for gravado \
+             em ~ (a pasta pessoal) fica para as próximas respostas desta conversa. Com rede=true, o código alcança só \
              os hosts de `[http] hosts` do bot, por um proxy local: as chaves de `[http] \
              segredos` aparecem no ambiente como marcadores e viram a chave real só a caminho \
              desses hosts (sandbox nativo do Linux, macOS ou Windows). Mande um User-Agent próprio: alguns sites recusam o do urllib do Python.",
@@ -674,7 +680,10 @@ impl Ferramenta for Executar {
         let vaga = crate::fundo::vaga_pesada(format!("codigo.executar ({})", executor.nome()), ctx)
             .await?;
         let inicio = std::time::Instant::now();
-        let r = executor.executar(&pedido).await;
+        let r = match chave_da_conversa(ctx) {
+            Some(chave) => executor.executar_na_conversa(&pedido, &chave).await,
+            None => executor.executar(&pedido).await,
+        };
         let decorrido = inicio.elapsed().as_secs();
         drop(vaga);
         let registros = match saida_rede {
@@ -730,8 +739,22 @@ fn dica_de_tempo(tempo: u64, maximo: u64) -> String {
     }
 }
 
+/// Chave do ambiente por conversa (34.23): JSON da tupla (tenant, dono, bot, conversa), para
+/// nenhum texto se confundir com outro. `None` sem conversa.
+fn chave_da_conversa(ctx: &Contexto) -> Option<String> {
+    let conversa = ctx.conversa.as_deref()?;
+    serde_json::to_string(&(
+        ctx.tenant.as_deref().unwrap_or(""),
+        ctx.dono.as_deref().unwrap_or(""),
+        ctx.bot.as_deref().unwrap_or(""),
+        conversa,
+    ))
+    .ok()
+}
+
 /// F56.16 (ideia do agent-infra/sandbox): embrulha o código para guardar as variáveis entre
-/// chamadas da mesma sessão em `.zylos/sessoes-codigo/` (fica fora dos artefatos). Vale em
+/// chamadas da mesma sessão em `sessoes-codigo/`, dentro da pasta pessoal da conversa
+/// (`ZYLOS_CASA`) ou, sem ela, do `.zylos/` do espaço de trabalho (fica fora dos artefatos). Vale em
 /// qualquer executor, porque o espaço de trabalho persiste: Python guarda com pickle (módulos
 /// são reimportados; funções e o que não dá para salvar ficam de fora), JavaScript com JSON
 /// (só no Node; sem `require`, roda sem sessão e avisa).
@@ -751,7 +774,7 @@ fn com_sessao(linguagem: Linguagem, codigo: &str, sessao: &str) -> Result<String
     match linguagem {
         Linguagem::Python => Ok(format!(
             r#"import os as _zo, pickle as _zp, importlib as _zi, types as _zt
-_zc = ".zylos/sessoes-codigo/{sessao}.pkl"
+_zc = _zo.environ.get("ZYLOS_CASA", ".zylos") + "/sessoes-codigo/{sessao}.pkl"
 if _zo.path.exists(_zc):
     try:
         with open(_zc, "rb") as _zf:
@@ -781,7 +804,7 @@ finally:
         except Exception:
             pass
     _zd["__zylos_modulos__"] = _zm
-    _zo.makedirs(".zylos/sessoes-codigo", exist_ok=True)
+    _zo.makedirs(_zo.environ.get("ZYLOS_CASA", ".zylos") + "/sessoes-codigo", exist_ok=True)
     with open(_zc, "wb") as _zf:
         _zp.dump(_zd, _zf)
 "#
@@ -792,7 +815,7 @@ finally:
   (0, eval)({literal});
 }} else {{
   const _zfs = require("fs");
-  const _zc = ".zylos/sessoes-codigo/{sessao}.json";
+  const _zc = (process.env.ZYLOS_CASA || ".zylos") + "/sessoes-codigo/{sessao}.json";
   if (_zfs.existsSync(_zc)) Object.assign(globalThis, JSON.parse(_zfs.readFileSync(_zc, "utf8")));
   const _zantes = new Set(Object.keys(globalThis));
   const _zsalvas = new Set(_zfs.existsSync(_zc) ? Object.keys(JSON.parse(_zfs.readFileSync(_zc, "utf8"))) : []);
@@ -804,7 +827,7 @@ finally:
       if (_zantes.has(k) && !_zsalvas.has(k)) continue;
       try {{ JSON.stringify(globalThis[k]); _zd[k] = globalThis[k]; }} catch (e) {{}}
     }}
-    _zfs.mkdirSync(".zylos/sessoes-codigo", {{ recursive: true }});
+    _zfs.mkdirSync((process.env.ZYLOS_CASA || ".zylos") + "/sessoes-codigo", {{ recursive: true }});
     _zfs.writeFileSync(_zc, JSON.stringify(_zd));
   }}
 }}
@@ -1782,6 +1805,26 @@ dica_de_tempo(1800, 1800),
                 .output()
                 .is_ok_and(|s| s.status.success())
         })
+    }
+
+    #[test]
+    fn chave_da_conversa_none_sem_conversa_e_distinta_por_tenant_dono_e_bot() {
+        let mut ctx = Contexto::default();
+        assert_eq!(chave_da_conversa(&ctx), None);
+        ctx.conversa = Some("c1".to_string());
+        ctx.tenant = Some("t1".to_string());
+        ctx.dono = Some("d1".to_string());
+        ctx.bot = Some("b1".to_string());
+        let base = chave_da_conversa(&ctx).unwrap();
+        for (campo, valor) in [("tenant", "t2"), ("dono", "d2"), ("bot", "b2")] {
+            let mut outra = ctx.clone();
+            match campo {
+                "tenant" => outra.tenant = Some(valor.to_string()),
+                "dono" => outra.dono = Some(valor.to_string()),
+                _ => outra.bot = Some(valor.to_string()),
+            }
+            assert_ne!(chave_da_conversa(&outra).unwrap(), base, "{campo}");
+        }
     }
 
     #[test]

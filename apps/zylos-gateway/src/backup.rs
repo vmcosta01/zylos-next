@@ -29,6 +29,8 @@ const PASTAS_FORA: &[&str] = &[
     "backups",
     "logs",
     "tmp",
+    // Pasta pessoal do código dos bots (34.23): pode ser refeita e pode ser grande.
+    "ambientes",
     // F20.6: binários novos que o zylos-daemon vai instalar (centenas de MB, se baixam de novo).
     "atualizacao",
     // Arquivo que o zylos-daemon segura travado: no Windows nem dá para ler.

@@ -375,6 +375,7 @@ async fn main() -> anyhow::Result<()> {
     })
     .await?;
 
+    zylos_gateway::ambientes::encerrar().await;
     tokio::task::spawn_blocking(zylos_gateway::encerramento::checkpoint_da_pasta_de_dados)
         .await
         .ok();

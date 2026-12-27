@@ -59,6 +59,7 @@ mod mobile;
 mod mods;
 mod nfse;
 mod ninhada;
+mod pacote;
 mod peca;
 mod pergunta;
 mod politicas;
@@ -293,6 +294,11 @@ enum Commands {
     Prs {
         #[command(subcommand)]
         action: prs::PrsAcao,
+    },
+    /// Levar commits de um repositório a outro num pacote conferido (46.8): exportar, importar
+    Pacote {
+        #[command(subcommand)]
+        action: pacote::PacoteAcao,
     },
     /// Rastros das execuções do agente
     Rastros {
@@ -1010,6 +1016,7 @@ async fn principal() -> Result<()> {
             evolucao::evolucao(&gateway_url, cli.format == "json", action).await?
         }
         Commands::Prs { action } => prs::rodar(action, cli.format == "json").await?,
+        Commands::Pacote { action } => pacote::rodar(action, cli.format == "json")?,
         Commands::Spec { action } => spec::rodar(action, cli.format == "json")?,
         Commands::Exportar(args) => exportar::rodar(args, cli.format == "json")?,
         Commands::Resumo { meses } => {

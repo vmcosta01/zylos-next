@@ -3886,6 +3886,7 @@ impl Agente {
                     declaracao: None,
                     modelo: None,
                     le_memoria: false,
+                    conversa: e.conversa_id.clone(),
                 };
                 let ganchos: Vec<_> = e
                     .ganchos
@@ -5112,6 +5113,7 @@ impl Agente {
             declaracao: None,
             modelo: Some(self.cerebro_da(e).modelo().to_string()),
             le_memoria: self.ferramentas.perfil("memoria.buscar").is_some(),
+            conversa: e.conversa_id.clone(),
         };
         // O plano muda aqui mesmo (é estado da execução); o resultado já fica pronto.
         let mut prontos: std::collections::HashMap<String, Result<Saida, ErroFerramenta>> =
