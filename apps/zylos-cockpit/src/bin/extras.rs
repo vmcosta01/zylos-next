@@ -142,6 +142,18 @@ fn panel_for(key: &str) -> AnyView {
             </div>
         }
         .into_any(),
+        "tab-caderno" if zylos_cockpit::nativo::no_celular() => view! {
+            <div class="tab-panel tab-panel-caderno">
+                <zylos_cockpit::components::caderno_panel::CadernoNoCelular />
+            </div>
+        }
+        .into_any(),
+        "tab-caderno" => view! {
+            <div class="tab-panel tab-panel-caderno">
+                <zylos_cockpit::components::caderno_panel::PainelCaderno />
+            </div>
+        }
+        .into_any(),
         "tab-documentos" => view! {
             <div class="tab-panel tab-panel-documentos">
                 <zylos_cockpit::components::documentos_panel::PainelDocumentos />

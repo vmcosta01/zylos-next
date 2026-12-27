@@ -1,0 +1,2 @@
+id=tiago-moura-1;tipo=documento;cliente=tiago-moura;data=2026-01-20
+Registro da colisão de barcos no canal do estuário, feito pelo pescador Tiago Moura, atingido por uma embarcação de pesca industrial. O conserto do casco e da hélice foi estimado em {{tiago_moura_c1a}} pela oficina do porto. O relatório seguiu para o seguro marítimo.

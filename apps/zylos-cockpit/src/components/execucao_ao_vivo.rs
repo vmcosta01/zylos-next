@@ -304,7 +304,11 @@ impl AoVivo {
                                     .iter()
                                     .all(|k| g[*k] == f[*k])
                             };
-                            if f.is_object() && !self.fontes.iter().any(mesma) {
+                            // Trecho com marca (F89.5) já vem na lista da resposta, se foi usado.
+                            if f.is_object()
+                                && f["marca"].is_null()
+                                && !self.fontes.iter().any(mesma)
+                            {
                                 self.fontes.push(f.clone());
                             }
                         }
@@ -866,7 +870,7 @@ pub fn PainelAoVivo(
                 {(!e.raciocinio.is_empty()).then(|| view! { <RaciocinioDobrado texto=e.raciocinio.clone() /> })}
                 {e.espera.clone().map(|t| view! { <p class="status-card" role="status"><i class="ph ph-clock-counter-clockwise" aria-hidden="true"></i> " " {t}</p> })}
                 {(!e.texto.is_empty()).then(|| {
-                    let texto = e.texto.clone();
+                    let texto = super::origens_resposta::sem_marcas(&e.texto);
                     let corpo = match telas {
                         Some(l) => super::telas_do_chat::partes_da_resposta(&texto, false, &l.get_untracked(), |t| t.to_string().into_any()),
                         None => texto.into_any(),

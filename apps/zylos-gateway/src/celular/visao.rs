@@ -177,6 +177,7 @@ fn lista(metodo: &Method, caminho: &str) -> Option<(&'static str, &'static [&'st
         ["threads"] | ["threads", _] => ("", THREAD),
         ["threads", _, "messages"] if get => ("messages[]", MENSAGEM_THREAD),
         ["threads", _, "messages"] if post => ("", MENSAGEM_THREAD),
+        ["cerebro", "anotar"] if post => ("", &["frase"]),
         ["celular", "eu"] if get => (
             "",
             // O app trava o PIN e mostra o controle por estes campos: faltando aqui, ele lê `false`.

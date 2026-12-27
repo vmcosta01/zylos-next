@@ -1,0 +1,2 @@
+id=tiago-moura-4;tipo=conversa;cliente=tiago-moura;data=2026-04-09
+O técnico do seguro informou a Tiago Moura que a lista de material danificado mudou depois da nova contagem. O número que vale agora é {{tiago_moura_m1n}} de pesca danificadas, porque apareceram rasgos que ninguém tinha visto antes. O cálculo da indenização será feito com essa lista.

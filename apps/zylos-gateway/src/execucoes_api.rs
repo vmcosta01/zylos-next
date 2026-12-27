@@ -483,6 +483,8 @@ pub struct Areas {
     pub empresas: Arc<crate::empresas_api::Empresas>,
     /// Documentos indexados para RAG (F10).
     pub documentos: Arc<crate::documentos_api::Documentos>,
+    /// As páginas do segundo cérebro, onde a pessoa anota (F89.3).
+    pub cadernos: Arc<crate::caderno_api::Cadernos>,
     /// Conversas dos canais (Telegram, webhook) (F11).
     pub canais: Arc<crate::canais_api::Canais>,
     /// API pública de sandbox (F25.1f).
@@ -633,6 +635,7 @@ impl ExecucoesState {
                 )),
                 empresas: crate::empresas_api::padrao(),
                 documentos,
+                cadernos: crate::caderno_api::padrao(),
                 canais: Arc::new(crate::canais_api::Canais::com_nativos(
                     crate::canais_nativos::Nativos::do_ambiente(),
                 )),
@@ -792,6 +795,12 @@ impl ExecucoesState {
     /// Outra pasta de empresas (testes).
     pub fn com_empresas(mut self, raiz: impl Into<std::path::PathBuf>) -> Self {
         self.areas.empresas = Arc::new(crate::empresas_api::Empresas::nova(raiz));
+        self
+    }
+
+    /// Outra pasta de páginas do segundo cérebro (testes).
+    pub fn com_cadernos(mut self, raiz: impl Into<std::path::PathBuf>) -> Self {
+        self.areas.cadernos = Arc::new(crate::caderno_api::Cadernos::novo(raiz));
         self
     }
 
@@ -1486,6 +1495,10 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .merge(crate::projeto_agenda::rotas())
         .merge(crate::planilhas_api::rotas())
         .merge(crate::documentos_api::rotas())
+        .merge(crate::caderno_api::rotas())
+        .merge(crate::cerebro_anotar::rotas())
+        .merge(crate::cerebro_levar::rotas())
+        .merge(crate::cerebro_arrumar::rotas())
         .merge(crate::manifesto_api::rotas())
         .merge(crate::correcao_api::rotas())
         .merge(crate::canais_api::rotas())
@@ -1639,6 +1652,10 @@ pub(crate) struct PedidoExecutar {
     /// todas as ferramentas da execução.
     #[serde(skip)]
     pub(crate) dados_de_fora: String,
+    /// Quem mandou é uma pessoa no chat: "anota isso" (F89.12) vai para o caderno, sem modelo, e
+    /// volta `{"resposta": "..."}` no lugar da execução.
+    #[serde(default)]
+    anotar: bool,
 }
 
 /// Lê o modelo e o raciocínio pedidos no chat. Erro = mensagem para a pessoa.
@@ -2385,6 +2402,7 @@ async fn montar(
     // F37.26: conversa temporária não lê nem grava a memória.
     if escolha.temporaria {
         ferramentas.remover_prefixo("memoria.");
+        ferramentas.remover_prefixo("cerebro.");
     }
     // A pasta dada por quem chama (a cópia git da conversa, que o próprio zylos criou) vale
     // mais que a do bot.
@@ -3236,6 +3254,9 @@ pub(crate) fn ferramentas_do_tenant(
     cofre: &crate::cofre_tenant::Valores,
 ) -> Registro {
     let mut r = integracoes_do_tenant(base, tenant, cofre);
+    if let Err(e) = r.registrar_arc(crate::cerebro_busca::ferramenta(st)) {
+        tracing::warn!(erro = %e, "busca do cérebro ignorada");
+    }
     if tenant == zylos_agente::TENANT_LOCAL {
         return r;
     }
@@ -3462,10 +3483,7 @@ pub(crate) fn cerebros_do_bot(
     let juizes: Vec<_> = alvos_juiz.into_iter().filter_map(um).collect();
     // F35.7: segredos do operador e valores do cofre (e chaves, CPF, cartão...) nunca vão ao
     // provedor; o modelo vê marcas como [[SEGREDO_1]] e a resposta volta com os valores aqui.
-    let mut segredos = (*st.seguranca.segredos).clone();
-    for v in cofre.values() {
-        segredos.acrescentar(v);
-    }
+    let segredos = segredos_do_bot(st, cofre);
     let envolver = |c: Arc<dyn zylos_agente::Cerebro>| {
         zylos_agente::mascara_provedor::CerebroMascarado::envolver(c, segredos.clone())
     };
@@ -3476,6 +3494,30 @@ pub(crate) fn cerebros_do_bot(
         resumidor.map(envolver),
         juizes.into_iter().map(&envolver).collect(),
         revisor.map(envolver),
+    )
+}
+
+/// O que a máscara (F35.7) nunca deixa ir a um provedor: segredos do operador e do cofre.
+fn segredos_do_bot(
+    st: &ExecucoesState,
+    cofre: &crate::cofre_tenant::Valores,
+) -> zylos_egress::varredura::Segredos {
+    let mut segredos = (*st.seguranca.segredos).clone();
+    for v in cofre.values() {
+        segredos.acrescentar(v);
+    }
+    segredos
+}
+
+/// Um modelo deste bot, com a máscara (F35.7 e 89.6).
+fn cerebro_mascarado(
+    st: &ExecucoesState,
+    p: &zylos_pensar::BotPronto,
+    cofre: &crate::cofre_tenant::Valores,
+) -> Arc<dyn zylos_agente::Cerebro> {
+    zylos_agente::mascara_provedor::CerebroMascarado::envolver(
+        CerebroProvedor::novo(st.cliente.clone(), p).em_arc(),
+        segredos_do_bot(st, cofre),
     )
 }
 
@@ -3497,7 +3539,7 @@ fn ajudantes_do_bot(
             match zylos_pensar::preparar_alvo_com_cofre(&st.cfg, amb, &do_cofre, pronto, alvo) {
                 Ok(p) => Some(zylos_agente::ajudantes::Ajudante {
                     alvo: alvo.trim().to_string(),
-                    cerebro: CerebroProvedor::novo(st.cliente.clone(), &p).em_arc(),
+                    cerebro: cerebro_mascarado(st, &p, cofre),
                 }),
                 Err(e) => {
                     tracing::warn!(bot = %pronto.bot.nome, alvo, erro = %e, "ajudante de [modelos] ignorado");
@@ -3546,12 +3588,9 @@ fn economico_do_bot(
         Some(alvo) if !alvo.is_empty() => preparar(alvo).or_else(da_reserva)?,
         _ => da_reserva()?,
     };
-    let mut segredos = (*st.seguranca.segredos).clone();
-    for v in cofre.values() {
-        segredos.acrescentar(v);
-    }
     Some(zylos_agente::mascara_provedor::CerebroMascarado::envolver(
-        escolhido, segredos,
+        escolhido,
+        segredos_do_bot(st, cofre),
     ))
 }
 
@@ -3582,7 +3621,7 @@ fn conselheiro_do_bot(
     match zylos_pensar::preparar_alvo_com_cofre(&st.cfg, amb, &do_cofre, pronto, alvo) {
         Ok(p) => Some(zylos_agente::conselheiro::Conselheiro::novo(
             alvo,
-            CerebroProvedor::novo(st.cliente.clone(), &p).em_arc(),
+            cerebro_mascarado(st, &p, cofre),
             modelos
                 .conselheiro_max
                 .unwrap_or(zylos_agente::conselheiro::MAX_CONSULTAS_PADRAO),
@@ -4817,6 +4856,20 @@ pub(crate) async fn post_executar(
             )
         }
     };
+    if pedido.anotar && !pedido.texto_pronto && anexos.is_empty() {
+        if let Some(p) = crate::cerebro_anotar::pedido(&pedido.tarefa) {
+            let resposta = crate::cerebro_anotar::responder(
+                &st.areas.cadernos,
+                &quem.tenant,
+                uuid::Uuid::new_v4().to_string(),
+                "chat",
+                p,
+                crate::cerebro_anotar::ultima(&historico),
+            )
+            .await;
+            return Json(json!({ "resposta": resposta })).into_response();
+        }
+    }
     let mut escolha = match escolha_do_pedido(
         pedido.modelo.as_deref(),
         pedido.raciocinio.as_deref(),
@@ -6233,9 +6286,9 @@ mod tests {
         let conta = |r: &Registro, p: &str| r.nomes().filter(|n| n.starts_with(p)).count();
         assert!(conta(&base, "computador.") > 0 && conta(&base, "mobile.") > 0);
         let vazio: crate::cofre_tenant::Valores = Default::default();
-        // O local segue com tudo, inclusive o próprio índice.
+        // O local segue com tudo, inclusive o próprio índice, e ganha a busca do cérebro.
         let local = ferramentas_do_tenant(&st, &base, zylos_agente::TENANT_LOCAL, &vazio);
-        assert_eq!(local.nomes().count(), base.nomes().count());
+        assert_eq!(local.nomes().count(), base.nomes().count() + 1);
         // Outro tenant: sem tela, celular, navegador e MCP; documentos trocados pelos dele.
         let acme = ferramentas_do_tenant(&st, &base, "acme", &vazio);
         for p in FERRAMENTAS_DA_MAQUINA {
