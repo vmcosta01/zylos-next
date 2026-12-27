@@ -80,8 +80,7 @@ impl Gasto {
 
 /// O modelo de apoio, se a busca pelo sentido está ligada (`ZYLOS_BUSCA_SENTIDO=0` desliga).
 fn apoio(ctx: &Contexto) -> Option<Arc<dyn ModeloDeApoio>> {
-    let ligada = std::env::var("ZYLOS_BUSCA_SENTIDO").as_deref() != Ok("0");
-    ctx.apoio.clone().filter(|_| ligada)
+    (ctx.apoio.clone()).filter(|_| crate::mapa_codigo::busca_sentido_ligada())
 }
 
 /// Os resumos guardados e o recorte de cada arquivo lido.

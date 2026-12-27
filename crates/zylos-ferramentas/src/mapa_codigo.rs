@@ -27,6 +27,11 @@ pub fn ligado() -> bool {
     std::env::var("ZYLOS_MAPA_CODIGO").as_deref() != Ok("0")
 }
 
+/// A busca pelo sentido está ligada? (`ZYLOS_BUSCA_SENTIDO=0` desliga.)
+pub(crate) fn busca_sentido_ligada() -> bool {
+    std::env::var("ZYLOS_BUSCA_SENTIDO").as_deref() != Ok("0")
+}
+
 /// Onde fica o git da pasta: o que é só desta cópia de trabalho (`HEAD`) e o que é do
 /// repositório todo.
 struct Git {
