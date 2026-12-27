@@ -959,6 +959,7 @@ C13 runbooks/rb-zylos-egress.md
 73.11 pendente # código no PR #538; o documento sai no pedido seguinte
 73.12 pendente # código no PR #538; o documento sai no pedido seguinte
 73.13 pendente # código no PR #538; o documento sai no pedido seguinte
+73.14 - # piloto que prova a fase; como repetir está em crates/zylos-ponte/README.md
 72.1 runbooks/rb-zylos-retomada.md
 72.2 runbooks/rb-zylos-retomada.md
 72.3 runbooks/rb-zylos-risco-e-vazamento.md
