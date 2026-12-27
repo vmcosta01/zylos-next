@@ -1766,6 +1766,7 @@ pub fn ChatPanel() -> impl IntoView {
                                     }}
                                 </select>
                             </label>
+                            <super::anexos::BotaoAnexar estado=anexos />
                             <super::ditado::Ditado
                                 texto=input_text
                                 desligado=Signal::derive(move || matches!(state.get(), ChatState::Loading))

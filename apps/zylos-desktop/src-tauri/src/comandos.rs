@@ -145,6 +145,7 @@ pub fn salvar_config_desktop(
     nova.searxng_url = atual.searxng_url.clone();
     nova.controle_computador = atual.controle_computador.clone();
     nova.celular = atual.celular;
+    nova.celular_fora = atual.celular_fora;
     // Token omitido na tela = manter o que já estava.
     if let (Some(n), Some(a)) = (nova.gateway_remoto.as_mut(), atual.gateway_remoto.as_ref()) {
         if n.token.is_none() && n.url == a.url {
@@ -243,6 +244,18 @@ pub fn definir_celular(ligar: bool, state: State<'_, AppState>) -> Result<(), St
         return Ok(());
     }
     cfg.celular = ligar;
+    aplicar_ao_gateway(&state, cfg)
+}
+
+/// Liga ou desliga "Usar fora de casa" (32.12) e reinicia o gateway embutido com o túnel
+/// QUIC aberto ou fechado. Só vale com "Permitir acesso do celular" ligado.
+#[tauri::command]
+pub fn definir_celular_fora(ligar: bool, state: State<'_, AppState>) -> Result<(), String> {
+    let mut cfg = state.config();
+    if cfg.celular_fora == ligar {
+        return Ok(());
+    }
+    cfg.celular_fora = ligar;
     aplicar_ao_gateway(&state, cfg)
 }
 
