@@ -32,7 +32,7 @@ pub fn DeQuemE(ed: Editor) -> impl IntoView {
         spawn_local(async move {
             let corpo = json!({ "fonte": fonte, "cliente": cliente });
             let r = http::post_json_detalhado::<_, Value>(&url, &corpo).await;
-            if ocupado.try_set(false).is_none() {
+            if ocupado.try_set(false).is_some() {
                 return;
             }
             if let Err(e) = r {
