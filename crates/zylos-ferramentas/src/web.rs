@@ -398,6 +398,7 @@ fn robots_guardados() -> std::sync::MutexGuard<'static, Robots> {
     ROBOTS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+// peça solta: usada pelo exemplo `medir_aprender` do zylos-rastreador, entre uma medida e outra
 /// Faz a próxima leitura baixar os `robots.txt` de novo.
 pub fn esquecer_robots() {
     robots_guardados().clear();

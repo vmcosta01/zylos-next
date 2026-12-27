@@ -36,6 +36,7 @@ pub fn hash_plano(plano: &str) -> String {
     format!("{:x}", Sha256::digest(plano.replace('\r', "").as_bytes()))
 }
 
+// peça solta: usada pelo exemplo `21_compactacao_dura`, que roda a medição
 /// Hash (sha256 hex) do executável que está rodando, para não misturar versões numa medição.
 pub fn hash_programa() -> std::io::Result<String> {
     let bytes = std::fs::read(std::env::current_exe()?)?;

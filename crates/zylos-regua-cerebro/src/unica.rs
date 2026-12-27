@@ -57,6 +57,7 @@ impl Lugar for UmTipo {
 pub struct Unica(pub Vec<Arc<dyn Lugar>>);
 
 impl Unica {
+    // peça solta: usada pelo exemplo `segundo_cerebro` e pelo teste da busca única
     pub async fn nova(embeddings: Arc<dyn Embeddings>, fontes: &[Fonte]) -> Result<Self, String> {
         let indice = Arc::new(Indice::em_memoria(embeddings)?);
         let datas = Arc::new(

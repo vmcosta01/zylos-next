@@ -680,6 +680,7 @@ pub struct FilaAvisos {
 }
 
 impl FilaAvisos {
+    // peça solta: chamada pelo coordenador do gateway (`coordenador.rs`); a trava não acha a chamada pelo nome do método
     /// Chegou um aviso. Com a pessoa presente ele sai na hora (`Some`); fora, espera, e
     /// substitui o aviso da mesma conversa que ainda não saiu num resumo (43.12).
     pub fn chegou(&mut self, a: Aviso, fora: bool) -> Option<Aviso> {

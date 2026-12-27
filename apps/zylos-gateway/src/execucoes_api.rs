@@ -798,6 +798,7 @@ impl ExecucoesState {
         self
     }
 
+    // peça solta: só os testes do gateway trocam a pasta das páginas
     /// Outra pasta de páginas do segundo cérebro (testes).
     pub fn com_cadernos(mut self, raiz: impl Into<std::path::PathBuf>) -> Self {
         self.areas.cadernos = Arc::new(crate::caderno_api::Cadernos::novo(raiz));

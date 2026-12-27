@@ -179,6 +179,7 @@ pub fn arquivos(semente: u64, registros: &[Registro], relato: &Relato) -> [Strin
     ]
 }
 
+// peça solta: usada pelo exemplo `21_compactacao_dura`, que roda a medição
 /// As perguntas de um tipo na tarefa: três códigos ou as do relato.
 pub fn perguntas_de(
     semente: u64,

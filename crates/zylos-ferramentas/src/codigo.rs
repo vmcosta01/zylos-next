@@ -564,6 +564,7 @@ impl Executar {
         Self::com(perfil, op, escada)
     }
 
+    // peça solta: usada pela bancada do Terminal-Bench (`tests/zylos-terminal-bench`)
     /// `codigo.executar` num executor que quem chama escolhe, sem a escada do computador: o
     /// contêiner de uma tarefa do Terminal-Bench já é o isolamento (F80.9).
     pub fn com_executor(op: OpcoesCodigo, executor: Arc<dyn Executor>) -> Self {

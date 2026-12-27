@@ -92,8 +92,6 @@ fn panel_for(key: &str) -> AnyView {
         "config-ajustes" => view! { <zylos_cockpit::components::ajustes_automaticos::AjustesAutomaticos /> }.into_any(),
         // F87: a seção da extensão nas Preferências (fora do módulo principal pelo limite de 1 MB).
         "config-extensao" => view! { <zylos_cockpit::components::extensao_painel::ExtensaoDoNavegador /> }.into_any(),
-        // Preferências só do app de mesa, montadas pelas Preferências do módulo principal.
-        "config-desktop" => view! { <zylos_cockpit::components::preferencias::PreferenciasDoDesktop /> }.into_any(),
         "config-cotas" => view! { <zylos_cockpit::components::cotas_painel::PainelCotas /> }.into_any(),
         // F49.20: escolher a forma e a cor do robô de cada bot.
         "config-robos" => view! { <zylos_cockpit::components::robos_painel::RobosDosBots /> }.into_any(),
