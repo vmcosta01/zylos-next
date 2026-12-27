@@ -66,6 +66,18 @@
    "tipo": "Nota",
    "titulo": "Assinatura",
    "corpo": "Petição enviada de contato@escritorio.example."
+  },
+  {
+   "cliente": "Carlos Nogueira",
+   "tipo": "Nota",
+   "titulo": "Reunião",
+   "corpo": "Carlos Nogueira, recado@escritorio.example"
+  },
+  {
+   "cliente": null,
+   "tipo": "Nota",
+   "titulo": "Recepção",
+   "corpo": "Os recados chegam em recado@escritorio.example."
   }
  ],
  "lidos": [
@@ -199,6 +211,11 @@
    "resposta": "Beatriz Moura",
    "porque": "O nome com o próprio CPF",
    "texto": "Beatriz Moura, CPF 058.737.901-40, declara que mora em Vitória."
+  },
+  {
+   "resposta": "duvida",
+   "porque": "O e-mail está na página de um e numa nota geral",
+   "texto": "Enviado para recado@escritorio.example na segunda."
   }
  ],
  "perguntas": [

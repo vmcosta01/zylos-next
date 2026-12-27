@@ -374,7 +374,7 @@ impl Clientes {
                 Some(d) => {
                     let todos: BTreeSet<&str> =
                         d.certos.union(&d.talvez).map(String::as_str).collect();
-                    let um_so = todos.len() == 1 && !d.certos.is_empty();
+                    let um_so = todos.len() == 1 && !d.certos.is_empty() && !d.de_todos;
                     if um_so { &mut certos } else { &mut talvez }.extend(todos);
                 }
                 None => {
