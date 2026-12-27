@@ -532,7 +532,13 @@ mod testes {
             "{\n  \"mcpServers\": {\n    \"meu\": {\"command\": \"y\"},\n    \"zylos\": {\"command\": \"/bin/zylos-cli\"}, /* fim */\n  }, /* outro */\n}\n",
         )
         .unwrap();
-        let p = planejar(&casa(&tmp), tmp.path(), &tmp.path().join("nada"), false);
+        let p = planejar(
+            &casa(&tmp),
+            tmp.path(),
+            &tmp.path().join("nada"),
+            false,
+            false,
+        );
         assert!(p.nao_lidas.is_empty(), "{p:?}");
         assert_eq!(p.entradas_mcp[0].2, ["zylos"]);
         crate::mcp_inscrever::inscrever(Cliente::Cursor, None, true, Some(cfg.clone())).unwrap();
@@ -551,7 +557,13 @@ mod testes {
         fs::create_dir_all(cfg.parent().unwrap()).unwrap();
         let plano = |texto: &[u8]| {
             fs::write(&cfg, texto).unwrap();
-            planejar(&casa(&tmp), tmp.path(), &tmp.path().join("nada"), false)
+            planejar(
+                &casa(&tmp),
+                tmp.path(),
+                &tmp.path().join("nada"),
+                false,
+                false,
+            )
         };
         let p = plano(b"{\"mcpServers\": {\"zylos\": ");
         assert_eq!(p.nao_lidas.len(), 1, "{p:?}");
