@@ -168,6 +168,7 @@ impl MapaCodigo {
     pub fn atualizar(
         &mut self,
         commit: &str,
+        leitor: &str,
         arquivos: &[ArquivoLido],
         ligacoes: &[Ligacao],
         quando: DateTime<Utc>,
@@ -281,6 +282,11 @@ impl MapaCodigo {
              ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor",
             params![commit],
         )?;
+        tx.execute(
+            "INSERT INTO mapa_info (chave, valor) VALUES ('leitor', ?1)
+             ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor",
+            params![leitor],
+        )?;
 
         // Ligações fechadas há mais de 30 dias saem do banco.
         let limite = fmt_data(&(quando - chrono::Duration::days(30)));
@@ -298,10 +304,19 @@ impl MapaCodigo {
     }
 
     pub fn commit(&self) -> Resultado<Option<String>> {
+        self.valor_da_chave("commit")
+    }
+
+    /// Leitor guardado na última atualização, se houver.
+    pub fn leitor(&self) -> Resultado<Option<String>> {
+        self.valor_da_chave("leitor")
+    }
+
+    fn valor_da_chave(&self, chave: &str) -> Resultado<Option<String>> {
         let mut stmt = self
             .conn
-            .prepare("SELECT valor FROM mapa_info WHERE chave='commit'")?;
-        let mut rows = stmt.query([])?;
+            .prepare("SELECT valor FROM mapa_info WHERE chave=?1")?;
+        let mut rows = stmt.query([chave])?;
         match rows.next()? {
             Some(r) => Ok(Some(r.get::<_, String>(0)?)),
             None => Ok(None),
@@ -509,7 +524,8 @@ mod testes {
             ),
         ];
         let arquivos = vec![arq("src/a.rs", b"a"), arq("src/b.rs", b"b")];
-        m.atualizar("c1", &arquivos, &ligacoes, t(1_000)).unwrap();
+        m.atualizar("c1", "l1", &arquivos, &ligacoes, t(1_000))
+            .unwrap();
 
         let v = m.vizinhanca("mod::foo", 10).unwrap();
         assert_eq!(v.len(), 3);
@@ -537,12 +553,12 @@ mod testes {
         );
         let arquivos = vec![arq("src/a.rs", b"a")];
         let mud = m
-            .atualizar("c1", &arquivos, std::slice::from_ref(&l), t(1_000))
+            .atualizar("c1", "l1", &arquivos, std::slice::from_ref(&l), t(1_000))
             .unwrap();
         assert_eq!(mud.novas, 1);
         assert_eq!(m.commit().unwrap(), Some("c1".to_string()));
 
-        let mud = m.atualizar("c2", &arquivos, &[], t(2_000)).unwrap();
+        let mud = m.atualizar("c2", "l1", &arquivos, &[], t(2_000)).unwrap();
         assert_eq!(mud.expiradas, 1);
         assert_eq!(m.commit().unwrap(), Some("c2".to_string()));
         assert!(m.vizinhanca("mod::foo", 10).unwrap().is_empty());
@@ -565,7 +581,7 @@ mod testes {
             "mod::bar",
             "src/b.rs",
         );
-        m.atualizar("c1", &arquivos, &[l1], t(1_000)).unwrap();
+        m.atualizar("c1", "l1", &arquivos, &[l1], t(1_000)).unwrap();
 
         let l2 = lig(
             TipoLigacao::Chama,
@@ -575,7 +591,7 @@ mod testes {
             "mod::bar",
             "src/b.rs",
         );
-        let mud = m.atualizar("c2", &arquivos, &[l2], t(2_000)).unwrap();
+        let mud = m.atualizar("c2", "l1", &arquivos, &[l2], t(2_000)).unwrap();
         assert_eq!(mud.novas, 0);
         assert_eq!(mud.expiradas, 0);
         assert_eq!(mud.iguais, 1);
@@ -589,7 +605,7 @@ mod testes {
     fn arquivo_alterado_aparece_em_mudados() {
         let mut m = MapaCodigo::em_memoria().unwrap();
         let arquivos = vec![arq("src/a.rs", b"conteudo antigo")];
-        m.atualizar("c1", &arquivos, &[], t(1_000)).unwrap();
+        m.atualizar("c1", "l1", &arquivos, &[], t(1_000)).unwrap();
 
         let ler = |caminho: &str| -> Option<Vec<u8>> {
             match caminho {

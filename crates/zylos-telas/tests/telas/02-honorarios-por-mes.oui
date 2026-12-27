@@ -1,0 +1,5 @@
+root = Tela([totais, grafico], "Honorários do semestre")
+totais = Linha([Numero("Faturado", "R$ 48.200,00"), Numero("Recebido", "R$ 39.750,00"), Numero("Em atraso", "R$ 3.100,00", "2 faturas")])
+grafico = Grafico("barra", ["jul", "ago", "set", "out", "nov", "dez"], [faturado, recebido], "Por mês")
+faturado = Serie("Faturado", [7200, 8100, 6900, 9000, 8400, 8600])
+recebido = Serie("Recebido", [7200, 7600, 6900, 7900, 6150, 4000])

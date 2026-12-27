@@ -78,11 +78,15 @@ pub fn App() -> impl IntoView {
     let aba = Memo::new(move |_| active_tab.get());
     let palette_open = RwSignal::new(false);
     let atalhos_open = RwSignal::new(false);
-    // Celular: a lateral abre por cima da tela pelo botão "Menu" da barra de baixo.
-    let menu_celular = RwSignal::new(false);
+    // Celular: a lateral é um popover do navegador, que o botão "Menu" da barra de baixo abre
+    // (`popovertarget`). Escolher uma tela o fecha.
+    let lateral = NodeRef::<leptos::html::Aside>::new();
     Effect::new(move |_| {
-        let _ = active_tab.get();
-        menu_celular.set(false);
+        active_tab.track();
+        if let Some(l) = lateral.get() {
+            // Falha só em navegador sem popover, onde não há o que fechar.
+            let _ = l.hide_popover();
+        }
     });
 
     // Derive gateway status from stream connection state
@@ -281,13 +285,10 @@ pub fn App() -> impl IntoView {
                 active_tab=active_tab
                 set_active_tab=set_active_tab
                 open_palette=palette_open.write_only()
-                menu_celular=menu_celular
             />
 
             <div class="shell-body">
-                <div class="menu-fundo" class:aberto=move || menu_celular.get()
-                    on:click=move |_| menu_celular.set(false)></div>
-                <aside class="shell-sidebar-wrapper" class:aberta=move || menu_celular.get()>
+                <aside id="lateral" class="shell-sidebar-wrapper" popover="auto" node_ref=lateral>
                     <CollapsibleSidebar active_tab=active_tab set_active_tab=set_active_tab />
                 </aside>
 
