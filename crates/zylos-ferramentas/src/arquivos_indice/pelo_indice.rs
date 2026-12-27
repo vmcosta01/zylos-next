@@ -251,7 +251,7 @@ fn por_em_dia(
             return Ok(Situacao::Refazer);
         };
         if proxima <= estado.posicao {
-            break;
+            return Ok(Situacao::Refazer);
         }
         for registro in &registros {
             if aplicar(&mut estado.indice, registro, guardado.pasta) == Situacao::Refazer {

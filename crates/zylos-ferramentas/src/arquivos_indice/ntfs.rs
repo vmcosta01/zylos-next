@@ -347,6 +347,20 @@ mod testes {
     }
 
     #[test]
+    fn a_lista_marca_o_link_para_outra_pasta() {
+        let destino = tempfile::tempdir().unwrap();
+        let pasta = tempfile::tempdir().unwrap();
+        let link = pasta.path().join("atalho");
+        if let Err(erro) = std::os::windows::fs::symlink_dir(destino.path(), link) {
+            eprintln!("pulado: esta pessoa não pode criar links ({erro})");
+            return;
+        }
+        let itens = listar_com_id(pasta.path()).unwrap();
+        assert_eq!(itens.len(), 1);
+        assert!(itens[0].pasta && itens[0].link);
+    }
+
+    #[test]
     fn a_tabela_de_arquivos_traz_o_que_existe() {
         let pasta = tempfile::tempdir().unwrap();
         std::fs::write(pasta.path().join("na tabela.txt"), "").unwrap();
