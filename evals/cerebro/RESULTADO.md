@@ -82,7 +82,19 @@ O que a tabela diz:
 O que mudou depois desta medida, ainda sem nova medida completa:
 - `cerebro.buscar` põe lado a lado, no fim, as frases que respondem à pergunta. Num ensaio curto de uma chamada só, com os trechos já buscados, o mesmo modelo mostrou os dois lados em 5 de 8 conflitos e acertou 5 de 5 valores que mudaram.
 - A conferência da resposta (`zylos_agente::origens`) compara os valores em número. Se outro registro traz outro valor, a resposta volta uma vez ao modelo; se continuar igual, sai com um aviso. Aplicada às 120 respostas acima, ela aponta 7 dos 15 conflitos, 7 dos 15 valores que mudaram (o antigo) e nenhuma das outras 90. Essa nota não conta o aviso como acerto do modelo.
+- O aviso sai fora quando o registro citado é mais novo e diz que o valor mudou ("mudou", "agora", "passou a", "remarcada para"). Nas mesmas 120 respostas, os 7 avisos sobre valores que mudaram somem e os 7 dos conflitos ficam. A lista de palavras é curta: mudança dita de outro jeito ainda gera aviso.
 - O corte de textos longos não parte mais um número no ponto (`R$ 1.` e `480,00`). Na busca só por palavras, "tudo junto" foi de 0,83 para 0,85 em acerto@5; a busca única ficou em 0,91.
+
+## Base nova de conflitos (27/12/2026)
+
+`evals/cerebro-conflitos` tem 16 perguntas fictícias que não serviram para ajustar o código: 8 de registros que se contradizem e 8 de valores que mudaram. Mesmo modelo, no PC do dono:
+
+| programa | conflito mostrado | valor que mudou, certo | origem inventada |
+|---|---|---|---|
+| antes da correção | 0 de 8 | 8 de 8 | 0 |
+| com a correção | 8 de 8 | 8 de 8 | 0 |
+
+Com a correção, 3 das 8 respostas certas sobre valores que mudaram vieram com um aviso à toa. A regra acima nasceu daí: nas respostas já gravadas, os 3 somem. Falta medir de novo com ela.
 
 ## A busca de conversas (89.1b e 89.4b)
 

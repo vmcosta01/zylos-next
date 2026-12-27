@@ -206,12 +206,40 @@ fn valores(t: &str) -> BTreeSet<(String, String)> {
         .collect()
 }
 
+/// A frase diz que a coisa mudou. "Valor atualizado" sozinho não diz: pode ser só a conta do mês.
+fn diz_que_mudou(frase: &str) -> bool {
+    static MUDOU: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(
+            r"\b(?:mud(?:ou|aram)|(?:alter|atualiz|remarc|adi|reajust|corrig|substitu|revis)[ai]d[oa]s? (?:para|por)|pass(?:a|ou|am|aram) (?:a|para)|agora|nov[oa]s? (?:valor|data|prazo|horario|percentual)|daqui para a frente)\b",
+        )
+        .expect("regex fixa")
+    });
+    let frase: String = frase.to_lowercase().chars().map(sem_acento).collect();
+    MUDOU.find_iter(&frase).any(|m| {
+        !["nao ", "nao foi "]
+            .iter()
+            .any(|n| frase[..m.start()].ends_with(n))
+    })
+}
+
+/// Dia `AAAA-MM-DD` do começo da data, se ela começa assim.
+fn dia(data: &str) -> Option<&str> {
+    let dia = data.get(..10)?;
+    let certo = |(i, c): (usize, char)| match i {
+        4 | 7 => c == '-',
+        _ => c.is_ascii_digit(),
+    };
+    dia.char_indices().all(certo).then_some(dia)
+}
+
 /// As frases de `trechos` que dão outro valor para o que a resposta diz, e que ela não mostra.
 /// `citado[i]` diz se a resposta cita o trecho `i`: só o que ela tirou de lá é comparado.
+/// `datas[i]` é a data dele: o valor antigo que o registro citado diz ter mudado não é apontado.
 pub fn outros_valores<'a>(
     pergunta: &str,
     resposta: &str,
     trechos: &[&'a str],
+    datas: &[&str],
     citado: &[bool],
 ) -> Vec<Frase<'a>> {
     let ditos = valores(resposta);
@@ -227,6 +255,13 @@ pub fn outros_valores<'a>(
         .iter()
         .filter(|(f, v, _)| citado.get(f.trecho) == Some(&true) && !v.is_disjoint(&ditos))
         .collect();
+    let data = |f: &Frase| datas.get(f.trecho).and_then(|d| dia(d));
+    let substituiu = |nova: &Frase, velha: &Frase| {
+        diz_que_mudou(nova.texto)
+            && data(nova)
+                .zip(data(velha))
+                .is_some_and(|(nova, velha)| velha < nova)
+    };
     let mut outras: Vec<Frase> = Vec::new();
     for (f, v, p) in &frases {
         let diverge = |(u, uv, up): &(Frase, BTreeSet<(String, String)>, BTreeSet<String>)| {
@@ -240,6 +275,7 @@ pub fn outros_valores<'a>(
         };
         if v.is_disjoint(&ditos)
             && usadas.iter().any(|u| diverge(u))
+            && !usadas.iter().any(|u| diverge(u) && substituiu(&u.0, f))
             && !outras
                 .iter()
                 .any(|o| o.texto.contains(f.texto) || f.texto.contains(o.texto))
@@ -289,6 +325,7 @@ mod testes {
             PERGUNTA,
             "Fazia 29 horas por mês.",
             &t,
+            &[],
             &[false, true, false],
         );
         assert_eq!(o.len(), 1, "{o:?}");
@@ -303,10 +340,39 @@ mod testes {
             ("Não achei.", [true, true, true]),
         ] {
             assert!(
-                outros_valores(PERGUNTA, resposta, &t, &citado).is_empty(),
+                outros_valores(PERGUNTA, resposta, &t, &[], &citado).is_empty(),
                 "{resposta}"
             );
         }
+    }
+
+    #[test]
+    fn valor_que_o_registro_citado_diz_ter_mudado_nao_e_apontado() {
+        let pergunta = "Qual é o valor atual da reforma do telhado?";
+        let antes = "O orçamento da reforma do telhado foi estimado em R$ 48.000,00.";
+        let mudou =
+            "O valor da reforma do telhado mudou depois da cotação e agora vale R$ 72.500,00.";
+        let seco = "O orçamento da reforma do telhado é de R$ 72.500,00.";
+        let apontadas = |novo: &str, datas: [&str; 2], resposta: &str, citado: [bool; 2]| {
+            outros_valores(pergunta, resposta, &[antes, novo], &datas, &citado).len()
+        };
+        let em_ordem = ["2026-03-10", "2026-04-18T09:00:00Z"];
+        let nova = "Custa R$ 72.500,00.";
+        assert_eq!(apontadas(mudou, em_ordem, nova, [false, true]), 0);
+        // Quem deu o valor antigo ainda precisa saber que ele mudou.
+        let velha = "Custa R$ 48.000,00.";
+        assert_eq!(apontadas(mudou, em_ordem, velha, [true, false]), 1);
+        // Ninguém disse que mudou, o outro registro é mais novo ou do mesmo dia, ou falta a data.
+        assert_eq!(apontadas(seco, em_ordem, nova, [false, true]), 1);
+        assert_eq!(
+            apontadas(mudou, ["2026-04-18", "2026-04-18"], nova, [false, true]),
+            1
+        );
+        assert_eq!(apontadas(mudou, ["", "2026-04-18"], nova, [false, true]), 1);
+        assert!(!diz_que_mudou("O valor não mudou: são R$ 10,00."));
+        assert!(!diz_que_mudou(
+            "O valor atualizado da dívida é de R$ 10,00."
+        ));
     }
 
     #[test]

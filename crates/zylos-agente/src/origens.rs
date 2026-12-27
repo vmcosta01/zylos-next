@@ -232,7 +232,8 @@ fn outros(o: &Origens, texto: &str, pergunta: &str) -> Vec<Outro> {
         .map(|t| citadas.contains(t.marca.as_str()))
         .collect();
     let trechos: Vec<&str> = o.trechos.iter().map(|t| t.trecho.as_str()).collect();
-    confronto::outros_valores(pergunta, &sem_marcas(texto), &trechos, &citado)
+    let datas: Vec<&str> = o.trechos.iter().map(|t| t.data.as_str()).collect();
+    confronto::outros_valores(pergunta, &sem_marcas(texto), &trechos, &datas, &citado)
         .into_iter()
         .map(|f| Outro {
             marca: o.trechos[f.trecho].marca.clone(),
