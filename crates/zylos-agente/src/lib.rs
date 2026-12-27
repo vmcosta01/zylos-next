@@ -3586,6 +3586,8 @@ impl Agente {
                 Some(Ok(Ok(mut r))) => {
                     nomes.devolver(&mut r.chamadas);
                     for chamada in &mut r.chamadas {
+                        // Antes de ir para a conversa, a aprovação e o banco (defeito 231).
+                        zylos_pensar::falhas::conter_chave_interna(&mut chamada.argumentos);
                         self.ferramentas
                             .traduzir_argumentos(&chamada.nome, &mut chamada.argumentos);
                     }

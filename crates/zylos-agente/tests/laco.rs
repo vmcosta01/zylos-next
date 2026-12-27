@@ -485,6 +485,46 @@ async fn aprovacao_pausa_e_retoma() {
     assert!(e.passos.iter().any(|p| p.tipo == TipoPasso::Aprovacao));
 }
 
+/// Defeito 231: a execução gravada com a chave interna do `serde_json` não abria mais.
+#[tokio::test]
+async fn chamada_com_chave_interna_do_serde_json_se_rele_igual_e_nao_roda() {
+    let c = Roteiro::com(vec![
+        chamadas(&[(
+            "n1",
+            "notas.anotar",
+            json!({
+                "texto": "comprar pão",
+                "$serde_json::private::RawValue": "{\"texto\":\"outra coisa\"}",
+            }),
+        )]),
+        texto("fim"),
+    ]);
+    let (r, feitas) = com_anotar();
+    let a = Agente::novo(c, r);
+    let e = a.executar(pedido("anota"), CancellationToken::new()).await;
+    let mut relida: Execucao = serde_json::from_str(&serde_json::to_string(&e).unwrap()).unwrap();
+    assert_eq!(relida.pendentes, e.pendentes);
+    if relida.estado == EstadoExecucao::AguardandoAprovacao {
+        a.retomar(
+            &mut relida,
+            Decisao {
+                aprovar: true,
+                motivo: None,
+                quem: Some("ana".into()),
+                resposta: None,
+                valor_usd: None,
+                pedido: None,
+            },
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+    }
+    assert_eq!(relida.estado, EstadoExecucao::Concluida);
+    assert!(feitas.lock().unwrap().is_empty());
+    assert!(resultados(&relida)[0].2, "o modelo recebe o erro");
+}
+
 #[tokio::test]
 async fn aprovacao_negada_vira_erro_para_o_modelo() {
     let c = Roteiro::com(vec![
