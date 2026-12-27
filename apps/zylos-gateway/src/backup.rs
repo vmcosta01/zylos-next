@@ -219,6 +219,20 @@ fn nome_do_anterior(pasta: &Path) -> PathBuf {
     ))
 }
 
+/// No Windows, renomear uma pasta com arquivo aberto dá 5 (acesso negado) ou 32 (violação de
+/// compartilhamento), e o texto do sistema não diz o que fazer.
+fn motivo_da_troca(windows: bool, e: &std::io::Error) -> String {
+    let em_uso = windows && matches!(e.raw_os_error(), Some(5 | 32));
+    if em_uso {
+        format!(
+            "a pasta de dados está em uso: feche o zylos e os programas que usam essa pasta e \
+             tente de novo. Nada foi mudado ({e})"
+        )
+    } else {
+        format!("guardar a pasta atual: {e}")
+    }
+}
+
 /// Põe `nova` no lugar de `pasta` e devolve onde a anterior ficou. Se a segunda renomeação
 /// falhar, a anterior volta (F39.51).
 fn trocar_pasta(nova: &Path, pasta: &Path) -> Result<Option<PathBuf>, String> {
@@ -227,7 +241,7 @@ fn trocar_pasta(nova: &Path, pasta: &Path) -> Result<Option<PathBuf>, String> {
         let a = nome_do_anterior(pasta);
         troca
             .mover(pasta, &a)
-            .map_err(|e| format!("guardar a pasta atual: {e}"))?;
+            .map_err(|e| motivo_da_troca(cfg!(windows), &e))?;
         Some(a)
     } else {
         let _ = std::fs::remove_dir(pasta);
@@ -555,6 +569,20 @@ mod testes {
             "original"
         );
         assert!(!pasta.join("metas.db").exists());
+    }
+
+    #[test]
+    fn pasta_em_uso_diz_para_fechar_o_zylos() {
+        let erro = std::io::Error::from_raw_os_error;
+        for codigo in [5, 32] {
+            let m = motivo_da_troca(true, &erro(codigo));
+            assert!(
+                m.contains("feche o zylos") && m.contains("tente de novo"),
+                "{m}"
+            );
+        }
+        assert!(!motivo_da_troca(true, &erro(2)).contains("feche o zylos"));
+        assert!(!motivo_da_troca(false, &erro(5)).contains("feche o zylos"));
     }
 
     fn pasta_com_dados(d: &Path) {

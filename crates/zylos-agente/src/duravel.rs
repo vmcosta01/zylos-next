@@ -102,14 +102,41 @@ CREATE TABLE IF NOT EXISTS eventos (
 
 /// Versão do esquema. A 2 (fase F16) põe `tenant` e `dono` em cada execução.
 /// A 3 (72.5) põe a `ficha` de posse: só quem tem a ficha atual grava.
-const VERSAO: i64 = 3;
+/// A 4 (F39.105) tira do disco as prévias de aprovação que versões antigas gravaram.
+const VERSAO: i64 = 4;
+
+/// O evento de aprovação pendente sem as prévias, que mostram o arquivo da pessoa: elas só
+/// vivem na memória, e quem religa a execução as refaz. `None`: nada a tirar.
+fn sem_previas(evento: &Value) -> Option<Value> {
+    if evento["name"] != crate::agui::APROVACAO_PENDENTE {
+        return None;
+    }
+    evento.pointer("/value/previas")?;
+    let mut limpo = evento.clone();
+    limpo.get_mut("value")?.as_object_mut()?.remove("previas");
+    Some(limpo)
+}
+
+/// As prévias que versões antigas gravaram, nas três tabelas que já as guardaram.
+const TIRAR_PREVIAS: &str = "
+UPDATE eventos SET corpo_json = json_remove(corpo_json, '$.value.previas')
+ WHERE CASE WHEN corpo_json LIKE '%zylos.aprovacao_pendente%' AND json_valid(corpo_json)
+            THEN json_type(corpo_json, '$.value.previas') IS NOT NULL ELSE 0 END;
+UPDATE execucoes SET corpo_json = json_remove(corpo_json, '$.previas')
+ WHERE CASE WHEN corpo_json LIKE '%\"previas\"%' AND json_valid(corpo_json)
+            THEN json_type(corpo_json, '$.previas') IS NOT NULL ELSE 0 END;
+UPDATE checkpoints SET corpo_json = json_remove(corpo_json, '$.previas')
+ WHERE CASE WHEN corpo_json LIKE '%\"previas\"%' AND json_valid(corpo_json)
+            THEN json_type(corpo_json, '$.previas') IS NOT NULL ELSE 0 END;
+";
 
 /// Leva um banco de qualquer versão anterior até [`VERSAO`]. Bancos antigos ficam com tudo
-/// no tenant `local` e no dono `local:dono`, que é quem usa o modo local sem login.
-fn migrar(c: &Connection) -> Result<(), rusqlite::Error> {
+/// no tenant `local` e no dono `local:dono`, que é quem usa o modo local sem login. Devolve
+/// se tirou algo do banco, e aí o `-wal` também precisa ser limpo.
+fn migrar(c: &Connection) -> Result<bool, rusqlite::Error> {
     let versao: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     if versao >= VERSAO {
-        return Ok(());
+        return Ok(false);
     }
     let tem = |coluna: &str| -> Result<bool, rusqlite::Error> {
         c.query_row(
@@ -131,11 +158,15 @@ fn migrar(c: &Connection) -> Result<(), rusqlite::Error> {
     if !tem("ficha")? {
         tx.execute_batch("ALTER TABLE execucoes ADD COLUMN ficha INTEGER NOT NULL DEFAULT 0;")?;
     }
+    let antes = tx.total_changes();
+    tx.execute_batch(TIRAR_PREVIAS)?;
+    let tirou = tx.total_changes() > antes;
     tx.execute_batch(&format!(
         "CREATE INDEX IF NOT EXISTS execucoes_tenant ON execucoes(tenant, criada_em);
          PRAGMA user_version = {VERSAO};"
     ))?;
-    tx.commit()
+    tx.commit()?;
+    Ok(tirou)
 }
 
 /// Uma execução gravada e os eventos dela.
@@ -173,11 +204,15 @@ impl Banco {
              PRAGMA secure_delete=ON;",
         )?;
         c.execute_batch(ESQUEMA)?;
-        migrar(&c)?;
-        Ok(Banco {
+        let tirou = migrar(&c)?;
+        let banco = Banco {
             conn: Mutex::new(c),
             rastros: AtomicBool::new(false),
-        })
+        };
+        if tirou {
+            banco.apagar_rastros();
+        }
+        Ok(banco)
     }
 
     pub fn em_memoria() -> Result<Banco, ErroBanco> {
@@ -382,14 +417,16 @@ impl Banco {
         Ok(n > 0)
     }
 
-    /// Grava eventos AG-UI, cada um com a sua posição (0 = primeiro).
+    /// Grava eventos AG-UI, cada um com a sua posição (0 = primeiro). As prévias de aprovação
+    /// ficam de fora (F39.105): é a única porta dos eventos para o disco.
     pub fn salvar_eventos(&self, id: &str, eventos: &[(usize, Value)]) -> Result<(), ErroBanco> {
         let c = self.conn();
         let tx = c.unchecked_transaction()?;
         for (i, ev) in eventos {
+            let corpo = sem_previas(ev).as_ref().unwrap_or(ev).to_string();
             tx.execute(
                 "INSERT OR REPLACE INTO eventos (execucao_id, seq, corpo_json) VALUES (?1, ?2, ?3)",
-                params![id, *i as i64, ev.to_string()],
+                params![id, *i as i64, corpo],
             )?;
         }
         tx.commit()?;
@@ -1034,6 +1071,57 @@ mod tests {
             Banco::abrir(&caminho).unwrap().carregar(10).unwrap().len(),
             1
         );
+    }
+
+    #[test]
+    fn previas_gravadas_por_versao_antiga_saem_do_arquivo() {
+        const LINHA: &str = "linha-so-do-arquivo-antigo";
+        let d = tempfile::tempdir().unwrap();
+        let caminho = d.path().join("execucoes.db");
+        let e = execucao();
+        let evento = json!({
+            "type": "CUSTOM", "name": crate::agui::APROVACAO_PENDENTE,
+            "value": {"execucaoId": e.id, "previas": {"c1": LINHA}},
+        });
+        {
+            let b = Banco::abrir(&caminho).unwrap();
+            b.salvar(&e).unwrap();
+            // Como a versão 3 gravava.
+            let c = b.conn();
+            c.execute(
+                "INSERT INTO eventos VALUES (?1, 0, ?2), (?1, 1, 'não é json: zylos.aprovacao_pendente')",
+                params![e.id, evento.to_string()],
+            )
+            .unwrap();
+            for tabela in ["execucoes", "checkpoints"] {
+                c.execute(
+                    &format!("UPDATE {tabela} SET corpo_json = json_set(corpo_json, '$.previas', json_object('c1', ?1))"),
+                    params![LINHA],
+                )
+                .unwrap();
+            }
+            c.execute_batch("PRAGMA user_version = 3;").unwrap();
+        }
+        let b = Banco::abrir(&caminho).unwrap();
+        for arquivo in std::fs::read_dir(d.path()).unwrap().flatten() {
+            let bytes = std::fs::read(arquivo.path()).unwrap();
+            assert!(
+                !bytes.windows(LINHA.len()).any(|w| w == LINHA.as_bytes()),
+                "{:?}",
+                arquivo.file_name()
+            );
+        }
+        // O resto do evento e a execução continuam lá.
+        let c = b.conn();
+        let corpo: String = c
+            .query_row("SELECT corpo_json FROM eventos WHERE seq = 0", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        let corpo: Value = serde_json::from_str(&corpo).unwrap();
+        assert_eq!(corpo["value"]["execucaoId"], e.id.as_str());
+        drop(c);
+        assert!(b.checkpoint(&e.id, 0).is_ok());
     }
 
     #[test]

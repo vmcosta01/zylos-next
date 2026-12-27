@@ -1186,7 +1186,7 @@ async fn get_arquivo_biblioteca(
         return nao_ha();
     };
     let nome_arquivo = caminho.rsplit('/').next().unwrap_or("anexo");
-    let disposition = disposicao(nome_arquivo);
+    let disposition = disposicao("inline", nome_arquivo);
     (
         [
             (
@@ -1204,8 +1204,9 @@ async fn get_arquivo_biblioteca(
         .into_response()
 }
 
-/// Cabeçalho Content-Disposition só ASCII, com a forma estendida RFC 5987.
-fn disposicao(nome: &str) -> String {
+/// Cabeçalho Content-Disposition só ASCII, com a forma estendida RFC 5987. `modo` é `inline` ou
+/// `attachment`.
+pub(crate) fn disposicao(modo: &str, nome: &str) -> String {
     let simples: String = nome
         .chars()
         .map(|c| {
@@ -1224,7 +1225,7 @@ fn disposicao(nome: &str) -> String {
             estendida.push_str(&format!("%{b:02X}"));
         }
     }
-    format!("inline; filename=\"{simples}\"; filename*=UTF-8''{estendida}")
+    format!("{modo}; filename=\"{simples}\"; filename*=UTF-8''{estendida}")
 }
 
 #[derive(Deserialize)]

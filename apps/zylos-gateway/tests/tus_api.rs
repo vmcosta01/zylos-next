@@ -357,3 +357,16 @@ async fn tus_queda_ao_publicar_termina_so_com_o_mesmo_conteudo() {
         assert_eq!(parte.exists(), !termina, "{nome}");
     }
 }
+
+#[tokio::test]
+async fn tus_nome_com_acento() {
+    let tmp = tempfile::tempdir().unwrap();
+    let app = app(tmp.path());
+    let id = criar_upload(&app, 5, "ação.bin", None).await;
+    let (st, _) = enviar(&app, &id, 0, b"12345").await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    assert_eq!(
+        std::fs::read(tmp.path().join("ação.bin")).unwrap(),
+        b"12345"
+    );
+}

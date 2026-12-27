@@ -269,7 +269,9 @@ impl Ferramenta for Lembrar {
                 existentes
                     .iter()
                     .find(|n| n.id.as_str() == id_txt)
-                    .ok_or_else(|| ErroFerramenta::falhou(format!("não há memória {id_txt}")))?,
+                    .ok_or_else(|| {
+                        ErroFerramenta::ArgumentosInvalidos(format!("não há memória {id_txt}"))
+                    })?,
             ),
             None => existentes
                 .iter()
