@@ -261,7 +261,10 @@ fn ajustar_pesos() {
     let so_textos: Vec<&str> = qs.iter().map(|(q, _)| q.as_str()).collect();
     let mudancas = HashMap::new();
     let r = Relevancia::nova(g, textos, &mudancas, &so_textos);
-    let sinais: Vec<_> = qs.iter().map(|(q, certos)| (r.sinais(q.as_str()), certos)).collect();
+    let sinais: Vec<_> = qs
+        .iter()
+        .map(|(q, certos)| (r.sinais(q.as_str()), certos))
+        .collect();
     let medir = |p: &Pesos| {
         let posicoes: Vec<Option<usize>> = sinais
             .iter()
