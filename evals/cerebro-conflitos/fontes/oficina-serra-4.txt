@@ -1,0 +1,2 @@
+id=oficina-serra-4;tipo=conversa;cliente=oficina-serra;data=2026-04-20
+Em conversa registrada por Juliana Prado, o fornecedor da Oficina Serra Verde informou que revisou o orçamento de reparo e que o valor mudou. A partir de agora, o valor a ser cobrado é {{oficina_serra_m1n}}, após o desconto concedido pela troca de algumas unidades por peças novas. A equipe deve aguardar a nova nota fiscal.

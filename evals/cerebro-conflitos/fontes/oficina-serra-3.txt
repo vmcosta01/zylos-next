@@ -1,0 +1,2 @@
+id=oficina-serra-3;tipo=documento;cliente=oficina-serra;data=2026-03-05
+Orçamento de reparo da Oficina Serra Verde, assinado por Rafael Lima, detalha os custos para corrigir as peças danificadas. O valor total estimado para a substituição das unidades defeituosas é de {{oficina_serra_m1v}} e inclui mão de obra, frete e peças de reposição. O prazo previsto para conclusão é de trinta dias úteis.
