@@ -26,20 +26,15 @@
 29.D3 amarelo-sem-local-ou-aceite
 30.10 amarelo-sem-local-ou-aceite
 31.2 amarelo-sem-local-ou-aceite
-31.7 amarelo-sem-local-ou-aceite
 31.8 amarelo-sem-local-ou-aceite
 32.1 verde-sem-evidencia
 32.4 verde-sem-evidencia
 32.6 amarelo-sem-local-ou-aceite
 33.17 amarelo-sem-local-ou-aceite
 34.10 amarelo-sem-local-ou-aceite
-34.12 amarelo-sem-local-ou-aceite
-34.13 amarelo-sem-local-ou-aceite
 34.2 verde-sem-evidencia
 34.23 amarelo-sem-local-ou-aceite
 34.3 amarelo-sem-local-ou-aceite
-34.5 amarelo-sem-local-ou-aceite
-35.10 amarelo-sem-local-ou-aceite
 35.11 amarelo-sem-local-ou-aceite
 35.5 amarelo-sem-local-ou-aceite
 35.8 amarelo-sem-local-ou-aceite
@@ -65,7 +60,6 @@ F39.109 amarelo-sem-local-ou-aceite
 F39.2 amarelo-sem-local-ou-aceite
 F39.28 + F39.30 amarelo-sem-local-ou-aceite
 F39.29 amarelo-sem-local-ou-aceite
-F39.34 amarelo-sem-local-ou-aceite
 F39.39 + F39.40 amarelo-sem-local-ou-aceite
 F39.54 amarelo-sem-local-ou-aceite
 F39.58 + F39.59 amarelo-sem-local-ou-aceite

@@ -1,5 +1,7 @@
 # Runbook: páginas do segundo cérebro (F89.2 a F89.12)
 
+Itens do plano: 89.2 e 89.3 (páginas, ligações e caderno), 89.4, 89.5, 89.6 (clientes separados e sigilo), 89.7, 89.8, 89.9, 89.10, 89.11 e 89.12.
+
 Pacote: `crates/zylos-cerebro`. Guarda as páginas em Markdown, numa pasta que abre no Obsidian. Uma pasta por cliente; o que não é de cliente nenhum fica em `geral/`. A pasta manda: mover o arquivo muda o cliente dono.
 
 ## Onde fica cada coisa

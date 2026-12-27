@@ -255,6 +255,7 @@
 32.9 runbooks/rb-zylos-risco-e-vazamento.md
 32.10 runbooks/rb-zylos-agentes-externos.md, runbooks/rb-zylos-projetos.md
 32.11 runbooks/rb-zylos-chat.md
+32.12 runbooks/rb-zylos-celular.md
 32.13 runbooks/rb-zylos-terminais.md
 32.16 runbooks/rb-zylos-modelos-e-gasto.md, playbooks/pb-escolher-modelo.md
 35.1 runbooks/rb-zylos-risco-e-vazamento.md
@@ -537,8 +538,8 @@ F40.13 runbooks/rb-zylos-chat.md
 49.15 runbooks/rb-zylos-sala-reuniao.md
 49.16 runbooks/rb-zylos-sala-reuniao.md
 49.18 runbooks/rb-zylos-sala-reuniao.md
-49.19 pendente # item novo deste PR; ao entrar no TRACKRECORD, trocar por runbooks/rb-zylos-sala-reuniao.md
-49.20 pendente # item novo deste PR; ao entrar no TRACKRECORD, trocar por runbooks/rb-zylos-sala-reuniao.md
+49.19 runbooks/rb-zylos-sala-reuniao.md
+49.20 runbooks/rb-zylos-sala-reuniao.md
 50.1 runbooks/rb-zylos-prs.md
 50.2 runbooks/rb-zylos-prs.md
 50.3 runbooks/rb-zylos-prs.md
@@ -1020,6 +1021,10 @@ C13 runbooks/rb-zylos-egress.md
 84.1 runbooks/rb-zylos-bancada.md
 84.2 runbooks/rb-zylos-bancada.md
 84.3 runbooks/rb-zylos-bancada.md
+84.4 runbooks/rb-zylos-bancada.md
+84.5 runbooks/rb-zylos-bancada.md
+84.6 runbooks/rb-zylos-bancada.md
+84.8 runbooks/rb-zylos-bancada.md
 85.1 runbooks/rb-zylos-pje.md
 85.2 runbooks/rb-zylos-pje.md
 85.3 runbooks/rb-zylos-juridico.md
@@ -1086,6 +1091,17 @@ F39.74 runbooks/rb-zylos-mapa-codigo.md
 85.5 runbooks/rb-zylos-prazos-e-processos.md
 85.6 runbooks/rb-zylos-prazos-e-processos.md
 89.1 runbooks/rb-segundo-cerebro.md
+89.2 runbooks/rb-paginas-do-cerebro.md
+89.3 runbooks/rb-paginas-do-cerebro.md
+89.4 runbooks/rb-paginas-do-cerebro.md
+89.5 runbooks/rb-paginas-do-cerebro.md
+89.6 runbooks/rb-paginas-do-cerebro.md
+89.7 runbooks/rb-paginas-do-cerebro.md
+89.8 runbooks/rb-paginas-do-cerebro.md
+89.9 runbooks/rb-paginas-do-cerebro.md
+89.10 runbooks/rb-paginas-do-cerebro.md
+89.11 runbooks/rb-paginas-do-cerebro.md
+89.12 runbooks/rb-paginas-do-cerebro.md
 
 17.13 runbooks/rb-zylos-executores-codigo.md
 F39.7 runbooks/rb-zylos-memoria-do-bot.md
@@ -1107,3 +1123,15 @@ F39.108 runbooks/rb-zylos-documentos.md
 87.4 runbooks/rb-zylos-extensao.md
 87.5 runbooks/rb-zylos-extensao.md
 87.6 runbooks/rb-zylos-extensao.md
+90.1 runbooks/rb-zylos-checagens-ci.md
+90.3 runbooks/rb-zylos-licoes.md
+90.4 runbooks/rb-zylos-estudos.md
+91.1 runbooks/rb-zylos-prazos-e-processos.md
+91.2 runbooks/rb-zylos-risco-e-vazamento.md
+88.1 runbooks/rb-zylos-desktop-app.md
+88.2 runbooks/rb-zylos-desktop-app.md
+88.3 runbooks/rb-zylos-desktop-app.md
+88.4 runbooks/rb-zylos-desktop-app.md
+88.5 runbooks/rb-zylos-desktop-app.md
+88.6 runbooks/rb-zylos-desktop-app.md
+88.7 runbooks/rb-zylos-desktop-app.md

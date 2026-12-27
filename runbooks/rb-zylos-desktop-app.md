@@ -130,6 +130,7 @@ Variáveis que o desktop **passa** ao gateway embutido: `ZYLOS_LISTEN`, `ZYLOS_E
 - Regras: `apps_por_bot` (bot sem lista não usa o computador), `titulos_bloqueados` (padrão: senhas, gerenciadores de senha, bancos, Pix), nunca digitar em campo de senha nem em tela de login/2FA, nunca as janelas do Zylos.
 - Pastas do PC (F88): em Preferências, "Liberar pasta" por bot, só leitura ou com escrita. Pastas do Windows, credenciais e arquivos com nome de senha ficam fora mesmo dentro de uma pasta liberada. Nada é sobrescrito; apagar vai para a Lixeira.
 - "Computador inteiro" (F88), por bot e desligado de fábrica: vale qualquer programa e as pastas do disco, menos o que está bloqueado acima. Terminais, ferramentas de administração e gerenciadores de senha só entram com o nome escrito na lista do bot. Nesse modo o bot não digita nem cola no Explorador de Arquivos, porque a barra de endereço dele roda comandos.
+- Itens do plano explicados nesta seção (F88): 88.1 (rolar e arrastar), 88.2 (abrir programa e site), 88.3 (copiar e colar), 88.4 (as ferramentas para os bots, com aprovação por tipo de ação), 88.5 (várias pastas do PC), 88.6 (mover e mandar para a Lixeira) e 88.7 (modo computador inteiro).
 
 ### 3.5 Troubleshooting
 

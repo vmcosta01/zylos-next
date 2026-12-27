@@ -71,6 +71,8 @@ target/release/zylos-bancada boletim --arquivo boletim.json --rotulo v2 --medida
 
 ## Correções viram aula, com uma parte guardada (84.4)
 
+As correções vêm dos botões 👍, 👎 e "Corrigir" embaixo das respostas do bot no chat (84.8); "Não usar para ensinar" tira a conversa inteira, e a lista na aba Evolução apaga uma correção. Detalhes da tela em `docs/agente.md`.
+
 `respostas.jsonl` tem uma linha por resposta do modelo: `id`, `conversa`, `mensagens` (até a pergunta), `resposta` e, quando houver, `corrigida`, `gostou`, `nao_aprender` e `reescritas` (a mesma pergunta com outras palavras).
 
 ```bash

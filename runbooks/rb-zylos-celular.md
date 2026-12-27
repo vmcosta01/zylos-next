@@ -16,7 +16,7 @@ No PC há um serviço de "visão remota" que retransmite a tela do computador pa
 em `apps/zylos-gateway/src/celular/` (mod `acesso`, `porta`, `tls`, `visao`) e o app falando MCP é o
 crate `crates/zylos-mobile`. As mensagens que o PC e o app trocam pelo canal estão no crate
 `crates/zylos-celular-canal`; quando o app e o PC têm versões diferentes do protocolo (`VERSAO`), atualize os dois.
-O acesso de fora de casa usa o túnel do crate `crates/zylos-celular-tunel`, ligado pelo `fora.rs`.
+O acesso de fora de casa usa o túnel do crate `crates/zylos-celular-tunel`, ligado pelo `fora.rs` (item 32.12 do plano).
 Para testes de interface no aparelho existe o subcomando `zylos mobile`.
 
 ## Nível Senior
