@@ -11,9 +11,11 @@
 #[cfg(feature = "local")]
 pub mod cache_modelos;
 pub mod codigo;
+pub mod contexto;
 pub mod corte;
 #[cfg(feature = "local")]
 pub mod embeddings_onnx;
+pub mod enxugar;
 pub mod formatos;
 mod indice;
 pub mod multimodal;

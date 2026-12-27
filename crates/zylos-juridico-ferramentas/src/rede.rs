@@ -150,6 +150,7 @@ Efeito::Rede,
             janela_minima: janela,
             estado: Some(estado),
             feriados: None,
+            certidoes: false,
         })
         .await;
         entregar(r)

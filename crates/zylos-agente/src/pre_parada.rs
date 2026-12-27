@@ -350,6 +350,31 @@ pub fn falta_para_objetivo(estado: &Estado, tem_testes: bool) -> Option<&'static
     }
 }
 
+/// Ferramentas que levam o código para fora do computador.
+const PUBLICAM: &[&str] = &["git.enviar", "github.abrir_pr"];
+
+/// Recusa de publicar código sem teste verde depois da última mudança. `muda_antes`: a mesma leva
+/// de chamadas grava arquivo antes desta. `None` = pode seguir.
+pub fn recusa_de_publicar(
+    nome: &str,
+    estado: &Estado,
+    tem_testes: bool,
+    muda_antes: bool,
+) -> Option<String> {
+    if !PUBLICAM.contains(&nome) || !tem_testes {
+        return None;
+    }
+    let motivo = if muda_antes {
+        "esta mesma leva ainda muda arquivos"
+    } else {
+        falta_para_objetivo(estado, tem_testes)?
+    };
+    Some(format!(
+        "Não executada: {motivo}. Rode `testes.rodar`, corrija o que falhar, faça o commit e só \
+         então chame {nome}."
+    ))
+}
+
 /// Sobra orçamento para o arremate? Ele delega e roda os testes de novo: com metade de algum
 /// teto já gasta, a tarefa pronta poderia falhar por causa dele.
 pub fn ha_folga(gasto: &crate::Gasto, limites: &crate::Limites) -> bool {

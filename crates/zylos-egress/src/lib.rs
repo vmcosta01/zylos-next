@@ -46,6 +46,7 @@ pub mod jsonl;
 pub mod mascara;
 pub mod mitm;
 pub mod negacao;
+pub mod pessoal;
 pub mod processo;
 pub mod programa_fixo;
 pub mod proxy_saida;

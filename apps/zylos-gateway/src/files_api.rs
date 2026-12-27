@@ -62,6 +62,10 @@ impl FilesState {
     pub fn do_ambiente() -> Self {
         Self::new(crate::dados::caminho_ou("ZYLOS_FILES_DIR", "arquivos"))
     }
+
+    pub(crate) fn raiz(&self) -> &Path {
+        &self.dir
+    }
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -104,7 +108,7 @@ pub fn mime_por_extensao(nome: &str) -> &'static str {
     }
 }
 
-fn caminho(dir: &Path, folder: &str, name: &str) -> Option<PathBuf> {
+pub(crate) fn caminho(dir: &Path, folder: &str, name: &str) -> Option<PathBuf> {
     if !nome_valido(name) {
         return None;
     }
@@ -166,7 +170,7 @@ impl FilesState {
     }
 }
 
-fn problema(status: StatusCode, titulo: &str) -> Response {
+pub(crate) fn problema(status: StatusCode, titulo: &str) -> Response {
     (status, Json(serde_json::json!({ "error": titulo }))).into_response()
 }
 
@@ -249,7 +253,7 @@ fn listar(dir: &Path) -> Vec<FileInfo> {
 const COTA: &str = "cota-de-espaco";
 
 /// Teto de bytes por tenant (`ZYLOS_ARQUIVOS_MAX_MB_POR_TENANT`, padrão 1024 MB).
-fn teto_do_tenant() -> u64 {
+pub(crate) fn teto_do_tenant() -> u64 {
     std::env::var("ZYLOS_ARQUIVOS_MAX_MB_POR_TENANT")
         .ok()
         .and_then(|v| v.trim().parse::<u64>().ok())
@@ -259,7 +263,7 @@ fn teto_do_tenant() -> u64 {
 }
 
 /// Bytes guardados na pasta do tenant (sem a `.tenants/` dos outros, que fica dentro da do local).
-fn bytes_na_pasta(dir: &Path) -> u64 {
+pub(crate) fn bytes_na_pasta(dir: &Path) -> u64 {
     let Ok(ler) = std::fs::read_dir(dir) else {
         return 0;
     };
@@ -305,7 +309,7 @@ async fn post_file(
     let r = tokio::task::spawn_blocking(move || -> std::io::Result<()> {
         use std::io::Write;
         // Cota de espaço por tenant (F16, auditoria): sem ela um tenant enche o disco de todos.
-        if bytes_na_pasta(&raiz) + body.len() as u64 > teto {
+        if crate::tus_api::ocupado(&raiz) + body.len() as u64 > teto {
             return Err(std::io::Error::other(COTA));
         }
         if let Some(pai) = destino.parent() {

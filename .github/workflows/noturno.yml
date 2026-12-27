@@ -71,6 +71,12 @@ jobs:
         run: |
           cargo run -q -p xtask -- deriva --relatorio deriva.md --json deriva.json || echo "::warning::deriva nova (a catraca do CI também pega)"
           cat deriva.md >> "$GITHUB_STEP_SUMMARY"
+      # F39.47 e F39.74: a busca no código do próprio zylos contra a busca por palavras.
+      - name: Busca no código
+        if: always()
+        run: |
+          cargo test --release -q -p zylos-grafo-codigo --test busca_codigo
+          { echo "### Busca no código"; cat target/busca-codigo-*.json; } >> "$GITHUB_STEP_SUMMARY"
       - name: Simulações com issue aberta (CÓRTEX C9)
         env:
           GH_TOKEN: ${{ github.token }}

@@ -1,0 +1,4 @@
+{"servidor": "k-e2-kvq8-ncpumoe36-E-8000", "cenario": "E", "conversa": "agente-1", "pergunta": 1, "contexto_tokens": 8000, "tokens_relidos": 8985, "tokens_cache": 0, "ttft_ms": 108621.72200000001, "total_ms": 133720.15300000002, "erro": null}
+{"servidor": "k-e2-kvq8-ncpumoe36-E-8000", "cenario": "E", "conversa": "agente-2", "pergunta": 1, "contexto_tokens": 8000, "tokens_relidos": 8985, "tokens_cache": 0, "ttft_ms": 117692.70629999999, "total_ms": 133315.6391, "erro": null}
+{"servidor": "k-e2-kvq8-ncpumoe36-E-8000", "cenario": "E", "conversa": "agente-1", "pergunta": 2, "contexto_tokens": 8000, "tokens_relidos": 29, "tokens_cache": 9160, "ttft_ms": 2328.1249000000003, "total_ms": 8544.9626, "erro": null}
+{"servidor": "k-e2-kvq8-ncpumoe36-E-8000", "cenario": "E", "conversa": "agente-2", "pergunta": 2, "contexto_tokens": 8000, "tokens_relidos": 29, "tokens_cache": 9148, "ttft_ms": 2331.2186, "total_ms": 7340.018, "erro": null}

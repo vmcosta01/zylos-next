@@ -37,7 +37,7 @@ Status: ✅ coberto por teste ou job citado · 🟡 parcial · ❌ **lacuna**.
 | `check` | `cargo check --workspace --all-targets --exclude zylos-desktop-app` | Compila |
 | `fmt` · `clippy` | `cargo fmt --all -- --check` · `cargo clippy … -- -D warnings` | Estilo e lint |
 | `test` | `cargo test --workspace --all-features --exclude zylos-desktop-app` | Suíte inteira no Linux (inclui os testes puros do cockpit) |
-| `test-windows` | `cargo test --no-fail-fast -p zylos-pensar -p zylos-agente -p zylos-ferramentas -p zylos-sandbox -p zylos-gateway -p zylos-cli -p zylos-daemon` | Windows (F13.1) |
+| `test-windows` | `cargo test --no-fail-fast -p zylos-pensar -p zylos-agente -p zylos-ferramentas -p zylos-sandbox -p zylos-gateway -p zylos-cli -p zylos-daemon -p zylos-ponte -p zylos-bancos-locais` | Windows (F13.1) |
 | `test-docker` | `ZYLOS_EXIGIR_DOCKER=1 cargo test -p zylos-sandbox --lib docker_sandbox` e `-p zylos-ferramentas --all-features --lib codigo`, e a prova de falha sem Docker | Docker de verdade (F13.3) |
 | `caos` | `cargo test -p zylos-gateway --test caos` | `kill -9` (F13.8) |
 | `examples` | Roda `examples/0*.rs` | Caminho feliz (F13.4) |

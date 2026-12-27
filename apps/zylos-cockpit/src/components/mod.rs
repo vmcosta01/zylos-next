@@ -34,6 +34,7 @@ pub mod linha_do_tempo;
 pub mod logs_do_app;
 pub mod medidas_ganchos;
 pub mod meu_mes;
+pub mod painel_dia;
 pub mod pergunta_rapida;
 pub mod perguntas_mcp;
 pub mod pje_cartao;

@@ -1,0 +1,414 @@
+use super::*;
+use serde_json::{json, Value};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use zylos_juridico::cnj::digito;
+
+const TEOR: &str = "Manifeste-se o autor no prazo de 15 (quinze) dias.";
+
+fn agora() -> DateTime<FixedOffset> {
+    Local::now().fixed_offset()
+}
+
+fn config() -> Config {
+    Config {
+        oab: "123456".into(),
+        uf: "ES".into(),
+        sufixos: Vec::new(),
+    }
+}
+
+/// Uma publicação de hoje, de um processo fictício com dígito válido.
+fn publicacao(id: u32) -> Value {
+    let (sequencial, origem) = (format!("{id:07}"), "0001");
+    let dv = digito(&sequencial, "2026", 8, "08", origem).unwrap();
+    json!({
+        "id": id,
+        "hash": format!("codigo{id}"),
+        "data_disponibilizacao": Local::now().date_naive().to_string(),
+        "siglaTribunal": "TJSP",
+        "tipoComunicacao": "Intimação",
+        "tipoDocumento": "Despacho",
+        "nomeOrgao": "1ª Vara Cível de Exemplo",
+        "nomeClasse": "Procedimento Comum Cível",
+        "texto": TEOR,
+        "numero_processo": format!("{sequencial}{dv}2026808{origem}"),
+    })
+}
+
+fn corpo(itens: &[Value]) -> (u16, String) {
+    let v = json!({ "count": itens.len(), "items": itens });
+    (200, v.to_string())
+}
+
+/// Responde cada pedido com o próximo da lista; a lista acabou, 500.
+async fn servidor(respostas: Vec<(u16, String)>) -> Api {
+    let ouvinte = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/comunicacao", ouvinte.local_addr().unwrap());
+    tokio::spawn(async move {
+        let mut respostas = respostas.into_iter();
+        while let Ok((mut fluxo, _)) = ouvinte.accept().await {
+            let mut pedido = Vec::new();
+            while !pedido.ends_with(b"\r\n\r\n") {
+                match fluxo.read_u8().await {
+                    Ok(b) => pedido.push(b),
+                    Err(_) => break,
+                }
+            }
+            let (status, corpo) = respostas.next().unwrap_or((500, String::new()));
+            let texto = format!(
+                "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{corpo}",
+                corpo.len()
+            );
+            fluxo.write_all(texto.as_bytes()).await.unwrap();
+        }
+    });
+    Api::simulada(&url, 2).unwrap()
+}
+
+/// O painel do tenant "a" já com as publicações dadas.
+async fn com_publicacoes(casa: &Path, itens: &[Value]) -> Dia {
+    let dia = Dia::novo(casa, "a");
+    let api = servidor(vec![corpo(itens)]).await;
+    assert!(dia.atualizar(&api, Some(config())).await.unwrap());
+    dia
+}
+
+fn log(dia: &Dia) -> Vec<Value> {
+    std::fs::read_to_string(dia.pasta.join("acoes.log.jsonl"))
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect()
+}
+
+fn data(texto: &str) -> NaiveDate {
+    texto.parse().unwrap()
+}
+
+#[tokio::test]
+async fn a_mesma_publicacao_nao_entra_duas_vezes_nem_apaga_o_que_a_pessoa_fez() {
+    let casa = tempfile::tempdir().unwrap();
+    let dia = com_publicacoes(casa.path(), &[publicacao(1)]).await;
+    let id = dia.painel(agora(), Some(&config())).unwrap().sugeridos[0]
+        .item
+        .id
+        .clone();
+    let vencimento = data("2030-01-10");
+    assert!(dia.agir(&id, Acao::Conferir { vencimento }, "ana").unwrap());
+    let api = servidor(vec![corpo(&[publicacao(1)])]).await;
+    dia.atualizar(&api, Some(config())).await.unwrap();
+    let dados = guarda::ler(&dia.pasta).unwrap();
+    assert_eq!(dados.registros.len(), 1);
+    assert_eq!(
+        dados.registros[0].conferido.as_ref().unwrap().vencimento,
+        vencimento
+    );
+    assert!(dados.registros[0].visto);
+}
+
+#[tokio::test]
+async fn falha_do_diario_guarda_a_hora_da_ultima_boa() {
+    let casa = tempfile::tempdir().unwrap();
+    let dia = com_publicacoes(casa.path(), &[]).await;
+    let p = dia.painel(agora(), Some(&config())).unwrap();
+    assert!(p.nada_a_fazer);
+    let boa = p.fontes[0].ultima_boa;
+    assert!(boa.is_some());
+    let api = servidor(Vec::new()).await;
+    dia.atualizar(&api, Some(config())).await.unwrap();
+    let p = dia.painel(agora(), Some(&config())).unwrap();
+    assert!(!p.nada_a_fazer);
+    assert!(!p.fontes[0].respondeu);
+    assert_eq!(p.fontes[0].ultima_boa, boa);
+    assert!(p.fontes[0].situacao.starts_with("não consultada: "));
+}
+
+#[tokio::test]
+async fn trocar_a_oab_nao_herda_a_consulta_da_outra() {
+    let casa = tempfile::tempdir().unwrap();
+    let dia = com_publicacoes(casa.path(), &[]).await;
+    let nova = Config {
+        oab: "654321".into(),
+        ..config()
+    };
+    let p = dia.painel(agora(), Some(&nova)).unwrap();
+    assert!(!p.nada_a_fazer);
+    assert_eq!(p.fontes[0].ultima_boa, None);
+    assert!(dia.painel(agora(), Some(&config())).unwrap().nada_a_fazer);
+}
+
+#[test]
+fn sem_oab_nao_diz_que_nao_ha_nada() {
+    let casa = tempfile::tempdir().unwrap();
+    let p = Dia::novo(casa.path(), "a").painel(agora(), None).unwrap();
+    assert_eq!(p.fontes.len(), 1);
+    assert_eq!(p.fontes[0].situacao, "não configurada");
+    assert!(!p.nada_a_fazer);
+}
+
+#[tokio::test]
+async fn so_a_pessoa_passa_de_sugerido_para_conferido_e_fica_registrado() {
+    let casa = tempfile::tempdir().unwrap();
+    let dia = com_publicacoes(casa.path(), &[publicacao(1)]).await;
+    let p = dia.painel(agora(), Some(&config())).unwrap();
+    assert!(p.conferidos.is_empty());
+    assert!(p.sugeridos[0].item.sugestao.contas[0].base.contains("218"));
+    let id = p.sugeridos[0].item.id.clone();
+    let vencimento = data("2030-01-10");
+    let passos = [
+        (Acao::Conferir { vencimento }, [1, 0, 0]),
+        (Acao::Desfazer, [0, 1, 0]),
+        (Acao::Concluir, [0, 0, 1]),
+        (Acao::Reabrir, [0, 1, 0]),
+    ];
+    for (acao, esperado) in passos {
+        assert!(dia.agir(&id, acao, "ana").unwrap());
+        let p = dia.painel(agora(), Some(&config())).unwrap();
+        let veio = [p.conferidos.len(), p.sugeridos.len(), p.concluidos.len()];
+        assert_eq!(veio, esperado, "{acao:?}");
+    }
+    let log = log(&dia);
+    let acoes: Vec<&str> = log.iter().map(|l| l["acao"].as_str().unwrap()).collect();
+    assert_eq!(acoes, ["conferir", "desfazer", "concluir", "reabrir"]);
+    assert_eq!(log[0]["quem"], "ana");
+    assert_eq!(log[0]["vencimento"], "2030-01-10");
+    assert!(!dia.agir("não existe", Acao::Visto, "ana").unwrap());
+}
+
+#[test]
+fn config_errada_e_recusada_e_a_certa_volta_limpa() {
+    let casa = tempfile::tempdir().unwrap();
+    let dia = Dia::novo(casa.path(), "a");
+    for (oab, uf) in [("", "ES"), ("12A", "ES"), ("123456789", "ES"), ("123", "E")] {
+        let c = Config {
+            oab: oab.into(),
+            uf: uf.into(),
+            sufixos: Vec::new(),
+        };
+        assert!(dia.gravar_config(&c).is_err(), "{oab} {uf}");
+    }
+    assert_eq!(dia.config().unwrap(), None);
+    let c = Config {
+        oab: " 123 ".into(),
+        uf: "es".into(),
+        sufixos: vec![" A ".into(), " ".into()],
+    };
+    let limpa = dia.gravar_config(&c).unwrap();
+    assert_eq!((limpa.oab.as_str(), limpa.uf.as_str()), ("123", "ES"));
+    assert_eq!(limpa.sufixos, ["A"]);
+    assert_eq!(dia.config().unwrap(), Some(limpa));
+}
+
+#[tokio::test]
+async fn uma_atualizacao_por_vez() {
+    let casa = tempfile::tempdir().unwrap();
+    let dia = Dia::novo(casa.path(), "a");
+    estado::criar_pasta(&dia.pasta).unwrap();
+    let trava = guarda::abrir_trava(&dia.pasta.join("atualizacao.lock")).unwrap();
+    trava.lock().unwrap();
+    let api = servidor(Vec::new()).await;
+    assert!(dia.atualizando());
+    assert!(!dia.atualizar(&api, Some(config())).await.unwrap());
+    drop(trava);
+    assert!(!dia.atualizando());
+    assert!(dia.atualizar(&api, None).await.unwrap());
+}
+
+#[tokio::test]
+async fn um_tenant_nao_ve_o_outro() {
+    let casa = tempfile::tempdir().unwrap();
+    com_publicacoes(casa.path(), &[publicacao(1)]).await;
+    let p = Dia::novo(casa.path(), "b")
+        .painel(agora(), Some(&config()))
+        .unwrap();
+    assert!(p.sugeridos.is_empty() && p.chegou.is_empty());
+}
+
+#[tokio::test]
+async fn publicacao_cancelada_perde_a_sugestao_e_avisa() {
+    let casa = tempfile::tempdir().unwrap();
+    let dia = com_publicacoes(casa.path(), &[publicacao(1)]).await;
+    let mut cancelada = publicacao(1);
+    cancelada["ativo"] = json!(false);
+    let api = servidor(vec![corpo(&[cancelada])]).await;
+    dia.atualizar(&api, Some(config())).await.unwrap();
+    let p = dia.painel(agora(), Some(&config())).unwrap();
+    assert!(p.sugeridos.is_empty());
+    assert_eq!(p.chegou[0].motivo, "o tribunal cancelou esta publicação");
+    assert!(p.chegou[0].item.sugestao.contas.is_empty());
+}
+
+#[tokio::test]
+async fn acoes_ao_mesmo_tempo_nao_se_perdem() {
+    let casa = tempfile::tempdir().unwrap();
+    let itens: Vec<Value> = (1..=8).map(publicacao).collect();
+    let dia = com_publicacoes(casa.path(), &itens).await;
+    let ids: Vec<String> = guarda::ler(&dia.pasta)
+        .unwrap()
+        .registros
+        .into_iter()
+        .map(|r| r.id)
+        .collect();
+    assert_eq!(ids.len(), 8);
+    std::thread::scope(|s| {
+        for id in &ids {
+            s.spawn(|| dia.agir(id, Acao::Visto, "ana").unwrap());
+        }
+    });
+    let dados = guarda::ler(&dia.pasta).unwrap();
+    assert!(dados.registros.iter().all(|r| r.visto));
+    assert_eq!(log(&dia).len(), 8);
+}
+
+#[tokio::test]
+async fn certidao_guardada_uma_vez_sai_do_disco() {
+    let casa = tempfile::tempdir().unwrap();
+    let dia = com_publicacoes(casa.path(), &[publicacao(1)]).await;
+    let id = dia.painel(agora(), Some(&config())).unwrap().sugeridos[0]
+        .item
+        .id
+        .clone();
+    assert_eq!(dia.certidao(&id).unwrap(), None);
+    let api = servidor(vec![(200, "%PDF-1.4 exemplo".into())]).await;
+    let primeira = dia.guardar_certidao(&api, &id).await.unwrap().unwrap();
+    let segunda = dia.guardar_certidao(&api, &id).await.unwrap().unwrap();
+    assert_eq!(primeira, segunda);
+    let pdf = std::fs::read(dia.certidao(&id).unwrap().unwrap()).unwrap();
+    assert_eq!(pdf, b"%PDF-1.4 exemplo");
+    assert!(
+        dia.painel(agora(), Some(&config())).unwrap().sugeridos[0]
+            .item
+            .tem_certidao
+    );
+    assert!(dia
+        .guardar_certidao(&api, "não existe")
+        .await
+        .unwrap()
+        .is_none());
+}
+
+#[test]
+fn pje_velho_so_conta_para_parado_e_a_baixa_tira_da_lista() {
+    let casa = tempfile::tempdir().unwrap();
+    let dia = Dia::novo(casa.path(), "a");
+    let hoje = Local::now().date_naive();
+    let ha = |dias| (hoje - chrono::Duration::days(dias)).to_string();
+    let lido = |id: u32, movimentos: Value| {
+        let processo = json!({
+            "numero": publicacao(id)["numero_processo"],
+            "partes": [],
+            "documentos": [],
+            "movimentos": movimentos,
+        });
+        Lido {
+            processo: serde_json::from_value(processo).unwrap(),
+            grau: 1,
+            lido_em: Utc::now(),
+        }
+    };
+    let mov = |dias, nome: &str| json!({"data": ha(dias), "codigo": null, "descricao": nome});
+    let lidos = [
+        lido(1, json!([mov(60, "Conclusos para decisão")])),
+        lido(2, json!([mov(70, "Arquivado Definitivamente")])),
+        lido(
+            3,
+            json!([
+                mov(3, "Julgado procedente o pedido"),
+                mov(50, "Juntada de certidão")
+            ]),
+        ),
+    ];
+    for _ in 0..2 {
+        guarda::mudar(&dia.pasta, |d| {
+            entrada::incorporar_pje(d, &lidos, Utc::now(), hoje, &dia.calendario());
+            Ok(())
+        })
+        .unwrap();
+    }
+    let p = dia.painel(agora(), Some(&config())).unwrap();
+    assert_eq!(p.parados.len(), 1);
+    assert_eq!(p.parados[0].motivo, "sem movimentação conhecida há 60 dias");
+    assert_eq!(p.sugeridos.len(), 1);
+    assert_eq!(p.sugeridos[0].item.titulo, "Julgado procedente o pedido");
+    let processo = p.parados[0].processo.processo.clone();
+    assert!(dia.ignorar(&processo, true, "ana").unwrap());
+    assert!(dia
+        .painel(agora(), Some(&config()))
+        .unwrap()
+        .parados
+        .is_empty());
+}
+
+#[tokio::test]
+async fn prazo_conferido_e_aberto_nao_sai_do_arquivo_por_idade() {
+    let casa = tempfile::tempdir().unwrap();
+    let dia = com_publicacoes(casa.path(), &[publicacao(1), publicacao(2)]).await;
+    let velho = Local::now().date_naive() - chrono::Duration::days(200);
+    guarda::mudar(&dia.pasta, |dados| {
+        for r in &mut dados.registros {
+            r.data = velho;
+        }
+        Ok(())
+    })
+    .unwrap();
+    let ids: Vec<String> = guarda::ler(&dia.pasta)
+        .unwrap()
+        .registros
+        .into_iter()
+        .map(|r| r.id)
+        .collect();
+    let vencimento = data("2030-01-10");
+    dia.agir(&ids[0], Acao::Conferir { vencimento }, "ana")
+        .unwrap();
+    dia.agir(&ids[1], Acao::Visto, "ana").unwrap();
+    let ficaram = guarda::ler(&dia.pasta).unwrap().registros;
+    assert_eq!(ficaram.len(), 1);
+    assert_eq!(ficaram[0].id, ids[0]);
+}
+
+#[tokio::test]
+async fn publicacao_antiga_sem_prazo_nao_entra() {
+    let casa = tempfile::tempdir().unwrap();
+    let antiga = |id, texto: &str| {
+        let mut p = publicacao(id);
+        let data = Local::now().date_naive() - chrono::Duration::days(40);
+        p["data_disponibilizacao"] = json!(data.to_string());
+        p["texto"] = json!(texto);
+        p
+    };
+    let itens = [
+        antiga(1, "Manifeste-se o autor no prazo de 60 (sessenta) dias."),
+        antiga(2, "Ciência às partes."),
+    ];
+    let dia = com_publicacoes(casa.path(), &itens).await;
+    let p = dia.painel(agora(), Some(&config())).unwrap();
+    assert_eq!(p.sugeridos.len(), 1);
+    assert!(p.chegou.is_empty());
+    let c = config();
+    let oab = format!("{} {}", c.uf, c.oab);
+    assert_eq!(p.sugeridos[0].item.oab.as_deref(), Some(oab.as_str()));
+}
+
+#[tokio::test]
+async fn instalacao_nova_mostra_prazo_vencido_ha_pouco() {
+    let casa = tempfile::tempdir().unwrap();
+    let ha = |id, dias, texto: &str| {
+        let mut p = publicacao(id);
+        let data = Local::now().date_naive() - chrono::Duration::days(dias);
+        p["data_disponibilizacao"] = json!(data.to_string());
+        p["texto"] = json!(texto);
+        p
+    };
+    let itens = [
+        ha(1, 31, "Manifeste-se o autor em 15 (quinze) dias corridos."),
+        ha(2, 74, "Manifeste-se o autor em 5 (cinco) dias corridos."),
+    ];
+    let dia = com_publicacoes(casa.path(), &itens).await;
+    let p = dia.painel(agora(), Some(&config())).unwrap();
+    assert!(p.sugeridos.is_empty());
+    assert_eq!(p.vencidos.len(), 1);
+    assert!(p.vencidos[0]
+        .motivo
+        .contains("confira se o ato já foi cumprido"));
+    assert!(!p.nada_a_fazer);
+}

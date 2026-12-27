@@ -31,16 +31,19 @@ pub struct Reproducao {
 /// Rodadas exigidas de cada lado.
 pub const RODADAS: usize = 2;
 
-/// O PR é um conserto? Ramo `fix/`/`conserto/` ou título que começa com `fix`/`conserto`/`corrige`.
+/// O PR é um conserto? Ramo `fix/`/`conserto/` ou título que começa com `fix`, `consert…` ou
+/// `corrig…`/`correç…` (conserto, consertar, corrige, correção).
 pub fn e_conserto(pr: &Pr) -> bool {
     let ramo = pr.ramo.to_lowercase();
     let titulo = pr.titulo.trim().to_lowercase();
     ["fix/", "conserto/", "zylos/fix-", "zylos/conserto-"]
         .iter()
         .any(|p| ramo.starts_with(p))
-        || ["fix:", "fix(", "fix ", "conserto", "corrige", "corrigir"]
-            .iter()
-            .any(|p| titulo.starts_with(p))
+        || [
+            "fix:", "fix(", "fix ", "consert", "corrig", "correç", "correc",
+        ]
+        .iter()
+        .any(|p| titulo.starts_with(p))
 }
 
 /// Onde o PR grava a reprodução.

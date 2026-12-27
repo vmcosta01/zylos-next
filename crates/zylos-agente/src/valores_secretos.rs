@@ -166,7 +166,7 @@ pub fn na_execucao(e: &mut Execucao) {
         em(&mut e.trava, &s);
         em(&mut e.plano, &s);
         em(&mut e.motivos_aprovacao, &s);
-        em(&mut e.previas, &s);
+        em(&mut *e.previas, &s);
         em(&mut e.aviso_circulo, &s);
         em(&mut e.ultima_assinatura, &s);
         em(&mut e.aprovadas, &s);

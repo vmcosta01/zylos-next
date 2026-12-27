@@ -110,6 +110,7 @@ As peças centrais:
 | `zylos-pensar` | Conversa, bots (`[aprovacao]`, `[egress]`), fichas de provedores, línguas `openai_chat`/`anthropic_messages`, descoberta de provedores locais |
 | `zylos-ferramentas` | Registro de ferramentas com `Perfil` (efeito, se envia dados para fora); `codigo.*`, `computador.*`, web, navegador, memória, documentos, MCP |
 | `zylos-egress` | Varredura de segredos/chaves/dados pessoais nos argumentos; detector de injeção no resultado (`injecao.rs`, limiar de pontos) |
+| `zylos-ponte` | Pontes para programas sem API (F73): autorização, mapa com provas, contrato, consulta e gravação só pelo caminho observado; lê os bancos por `zylos-bancos-locais` |
 | `zylos-evidence-ledger` | Livro append-only, entradas Ed25519 encadeadas por hash, raiz Merkle, persistência SQLite |
 | `zylos-approval` | Tipo canônico de aprovação (ADR-014): store SQLite, `politica` (hash de equivalência, níveis, tri-estado), `regras` |
 | `zylos-sandbox` | Trait `Executor`; `executor_conteiner` (Docker/Podman), `executor_wasm` (wasmtime 36, Python 3.12 WASI e QuickJS), `executor_wsl` |

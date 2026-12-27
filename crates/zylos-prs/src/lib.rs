@@ -11,6 +11,7 @@
 //! - [`git`]: clone dedicado e worktree da fila; nunca força push.
 //! - [`forja`]: GitHub (REST) atrás de um trait.
 //! - [`ciclo`]: a rodada completa que o daemon chama.
+//! - [`conformidade`]: o PR do bot segue as regras do documento de conceitos, conferido sem modelo.
 //! - [`eco`]: PR de bot que afrouxa teste pede o sim (F58.11).
 //! - [`revisao`], [`revisor_codigo`] e [`achados`]: revisão de código por dois modelos, às
 //!   cegas, com achados por gravidade e evidência; não revisado nunca libera (F58.9/58.13).
@@ -39,6 +40,7 @@ pub mod ci_parado;
 pub mod ciclo;
 pub mod concessao;
 pub mod conflitos;
+pub mod conformidade;
 pub mod conversa;
 pub mod eco;
 pub mod estado;

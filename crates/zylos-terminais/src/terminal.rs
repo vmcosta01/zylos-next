@@ -1,5 +1,6 @@
 //! Um PTY vivo: o programa roda dentro, a saída fica guardada e o estado vem do manifesto.
 
+use crate::comando::Casca;
 use crate::estado::{Detector, Estado, Manifesto};
 use crate::firme::Firme;
 use crate::marcas::{LeitorDeMarcas, Situacao};
@@ -151,7 +152,7 @@ impl Terminal {
         let detector =
             Detector::novo(manifesto.clone()).map_err(|e| format!("manifesto inválido: {e}"))?;
         // Shell conhecido ganha a integração 633; o que já veio em env/args não muda.
-        if let Some(casca) = crate::comando::Casca::do_programa(&p.programa) {
+        if let Some(casca) = Casca::do_programa(&p.programa) {
             crate::comando::integrar(casca, &mut p.args, &mut p.env);
         }
         let par = native_pty_system()
@@ -387,7 +388,7 @@ impl Terminal {
 
     /// Roda um comando e espera o marcador de fim; não mata o shell ao vencer o prazo.
     pub fn rodar(&self, comando: &str, prazo: Duration) -> Result<Resultado, String> {
-        let casca = crate::comando::Casca::do_programa(&self.programa)
+        let casca = Casca::do_programa(&self.programa)
             .ok_or_else(|| format!("casca desconhecida: {}", self.programa))?;
         if self.terminou.load(Ordering::SeqCst) {
             return Err("programa já terminou".to_string());
@@ -434,27 +435,17 @@ impl Terminal {
                 fim_visto = fim;
                 let bruto = String::from_utf8_lossy(&bytes);
                 if let Some((saida, fim_cmd)) = crate::comando::achar_fim(&bruto, &marca) {
-                    // O cmd sem integração traz a pasta no marcador; com
-                    // integração, ela vem do aviso do prompt (Situacao).
-                    let pasta = match fim_cmd.pasta {
-                        Some(p) => Some(p),
-                        None => self
-                            .situacao
-                            .lock()
-                            .unwrap_or_else(|e| e.into_inner())
-                            .pasta
-                            .clone(),
-                    };
                     // Cobre sh e cmd, que não avisam código por marca.
-                    // Gravar `pasta` aqui não liga `avisa_pasta`: só a marca do
+                    // Gravar a pasta aqui não liga `avisa_pasta`: só a marca do
                     // prompt (PastaCrua/Cwd) conta como aviso do shell.
-                    {
-                        let mut st = self.situacao.lock().unwrap_or_else(|e| e.into_inner());
-                        st.codigo = Some(fim_cmd.codigo);
-                        if let Some(p) = &pasta {
-                            st.pasta = Some(p.clone());
-                        }
+                    let mut st = self.situacao.lock().unwrap_or_else(|e| e.into_inner());
+                    st.codigo = Some(fim_cmd.codigo);
+                    // O cmd sem integração traz a pasta no marcador; com
+                    // integração, ela já veio do aviso do prompt.
+                    if let Some(p) = fim_cmd.pasta {
+                        st.pasta = pasta_confiavel(casca, p);
                     }
+                    let pasta = st.pasta.clone();
                     return Ok(Resultado {
                         terminou: true,
                         codigo: Some(fim_cmd.codigo),
@@ -536,10 +527,34 @@ impl Drop for Terminal {
     }
 }
 
+/// No cmd a pasta é lida do texto da tela, e o Windows às vezes repete uma letra de um
+/// caminho comprido: pasta que não existe vale como não informada. Os outros shells a
+/// mandam em hexadecimal, que não estraga.
+fn pasta_confiavel(casca: Casca, pasta: String) -> Option<String> {
+    (casca != Casca::Cmd || std::path::Path::new(&pasta).is_dir()).then_some(pasta)
+}
+
 #[cfg(test)]
 mod testes {
     use super::*;
     use crate::estado::embutidos;
+
+    #[test]
+    fn cmd_so_guarda_pasta_que_existe() {
+        let raiz = std::env::temp_dir();
+        let certa = raiz.to_str().unwrap().to_string();
+        let errada = raiz.join("testee-184").to_str().unwrap().to_string();
+        assert_eq!(pasta_confiavel(Casca::Cmd, certa.clone()), Some(certa));
+        assert_eq!(pasta_confiavel(Casca::Cmd, errada.clone()), None);
+        assert_eq!(
+            pasta_confiavel(Casca::Bash, errada.clone()),
+            Some(errada.clone())
+        );
+        assert_eq!(
+            pasta_confiavel(Casca::PowerShell, errada.clone()),
+            Some(errada)
+        );
+    }
 
     #[test]
     fn detector_inteiro_e_cortado() {

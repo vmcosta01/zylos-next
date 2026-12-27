@@ -2,7 +2,6 @@
 //! JSON por checkpoint em `<pasta>/<thread>.jsonl` (sobrevive a reinício).
 
 use std::collections::HashMap;
-use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
@@ -88,15 +87,10 @@ impl GuardiaoEmPasta {
 impl Guardiao for GuardiaoEmPasta {
     fn guardar(&self, c: &Checkpoint) -> Result<(), String> {
         let _t = self.trava.lock().unwrap_or_else(|e| e.into_inner());
-        let mut f = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(self.arquivo(&c.thread))
-            .map_err(|e| e.to_string())?;
-        let mut linha = serde_json::to_string(c).map_err(|e| e.to_string())?;
-        linha.push('\n');
-        f.write_all(linha.as_bytes()).map_err(|e| e.to_string())?;
-        f.sync_data().map_err(|e| e.to_string())
+        let linha = serde_json::to_string(c).map_err(|e| e.to_string())?;
+        zylos_egress::jsonl::anexar_linhas(&self.arquivo(&c.thread), &[linha])
+            .map(|_| ())
+            .map_err(|e| e.to_string())
     }
 
     fn listar(&self, thread: &str) -> Vec<Checkpoint> {

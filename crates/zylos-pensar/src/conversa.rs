@@ -362,6 +362,10 @@ pub fn tem_raciocinio_a_devolver(mensagens: &[Mensagem], provedor: &str, modelo:
 }
 
 fn corpo_openai(p: &PedidoConversa<'_>) -> Value {
+    let ficha = crate::ficha_modelo::do_provedor(p.provedor, p.modelo);
+    // A DeepSeek recusa (400) o pedido com ferramentas em que o raciocínio não volta.
+    let devolver_raciocinio =
+        !p.ferramentas.is_empty() && ficha.is_some_and(|f| f.devolver_raciocinio);
     let mut msgs = Vec::new();
     if !p.sistema.trim().is_empty() {
         msgs.push(json!({"role": "system", "content": p.sistema}));
@@ -411,6 +415,26 @@ fn corpo_openai(p: &PedidoConversa<'_>) -> Value {
                             })
                             .collect(),
                     );
+                }
+                if devolver_raciocinio && a.get("reasoning_content").is_none() {
+                    // Só o raciocínio deste provedor e modelo (ou sem origem gravada): o de
+                    // outro modelo, depois de uma troca, não volta (origem do #511).
+                    let raciocinio: Vec<&str> = partes
+                        .iter()
+                        .filter_map(|parte| match parte {
+                            Parte::Raciocinio { texto, origem, .. }
+                                if origem.as_ref().is_none_or(|o| {
+                                    o.provedor == p.provedor.nome && o.modelo == p.modelo
+                                }) =>
+                            {
+                                Some(texto.as_str())
+                            }
+                            _ => None,
+                        })
+                        .collect();
+                    if !raciocinio.is_empty() {
+                        a["reasoning_content"] = json!(raciocinio.join("\n"));
+                    }
                 }
                 msgs.push(a);
             }
@@ -465,7 +489,10 @@ fn corpo_openai(p: &PedidoConversa<'_>) -> Value {
         }
     }
     if let Some(m) = p.max_tokens {
-        corpo["max_tokens"] = json!(m);
+        let (campo, teto) = ficha.map_or(("max_tokens", m), |f| {
+            (f.campo_saida.nome(), f.saida_maxima)
+        });
+        corpo[campo] = json!(m.min(teto));
     }
     match p.raciocinio {
         // Os modelos de raciocínio da OpenAI recusam temperatura: com nível, ela sai.
@@ -627,6 +654,12 @@ fn corpo_anthropic(p: &PedidoConversa<'_>) -> Value {
                 corpo["max_tokens"] = json!(pedido.max(orcamento + MAX_TOKENS_ANTHROPIC));
             }
         },
+    }
+    if let (Some(f), Some(m)) = (
+        crate::ficha_modelo::do_provedor(p.provedor, p.modelo),
+        corpo["max_tokens"].as_u64(),
+    ) {
+        corpo["max_tokens"] = json!(m.min(u64::from(f.saida_maxima)));
     }
     if p.rapido && aceita_rapido(&p.provedor.nome, p.modelo) {
         corpo["speed"] = json!("fast");
@@ -1020,6 +1053,72 @@ mod tests {
             rapido: false,
             devolver_raciocinio: false,
         }
+    }
+
+    /// F39.15: sem rede, o pedido já sai com o campo, o teto e o raciocínio que o modelo exige.
+    #[test]
+    fn o_corpo_segue_a_ficha_do_modelo() {
+        let chave = tests_segredo("k");
+        let msgs = vec![
+            Mensagem::usuario("oi"),
+            Mensagem::Assistente {
+                partes: vec![Parte::Raciocinio {
+                    texto: "pensei".into(),
+                    assinatura: None,
+                    cifrado: None,
+                    origem: None,
+                }],
+                chamadas: vec![],
+            },
+        ];
+        let corpo = |host: &str, modelo: &str, f: &[DefinicaoFerramenta]| {
+            let p = Provedor::novo("p", Lingua::OpenaiChat, &format!("https://{host}/v1"), None);
+            corpo_openai(&PedidoConversa {
+                modelo,
+                max_tokens: Some(500_000),
+                ..pedido(&p, &chave, &msgs, f)
+            })
+        };
+        let openai = corpo("api.openai.com", "gpt-5.4", &ferramentas());
+        assert_eq!(openai["max_completion_tokens"], 128_000);
+        assert!(openai.get("max_tokens").is_none());
+        let deepseek = corpo("api.deepseek.com", "deepseek-flash", &ferramentas());
+        assert_eq!(deepseek["max_tokens"], 384_000);
+        assert_eq!(deepseek["messages"][2]["reasoning_content"], "pensei");
+        let sem_ferramentas = corpo("api.deepseek.com", "deepseek-flash", &[]);
+        assert!(!sem_ferramentas.to_string().contains("reasoning_content"));
+        let desconhecido = corpo("exemplo.invalid", "m", &ferramentas());
+        assert_eq!(desconhecido["max_tokens"], 500_000);
+    }
+
+    /// Junção do lote 75: o raciocínio gravado de outro modelo (troca no meio da conversa)
+    /// não volta pela ficha da DeepSeek.
+    #[test]
+    fn raciocinio_de_outro_modelo_nao_volta_pela_ficha() {
+        let chave = tests_segredo("k");
+        let msgs = vec![
+            Mensagem::usuario("oi"),
+            Mensagem::Assistente {
+                partes: vec![Parte::Raciocinio {
+                    texto: "pensei em outro".into(),
+                    assinatura: None,
+                    cifrado: None,
+                    origem: Some(OrigemRaciocinio {
+                        provedor: "outro".into(),
+                        modelo: "outro-modelo".into(),
+                        campo: "reasoning_content".into(),
+                    }),
+                }],
+                chamadas: vec![],
+            },
+        ];
+        let f = ferramentas();
+        let p = Provedor::novo("p", Lingua::OpenaiChat, "https://api.deepseek.com/v1", None);
+        let corpo = corpo_openai(&PedidoConversa {
+            modelo: "deepseek-flash",
+            ..pedido(&p, &chave, &msgs, &f)
+        });
+        assert!(!corpo.to_string().contains("pensei em outro"), "{corpo}");
     }
 
     #[test]

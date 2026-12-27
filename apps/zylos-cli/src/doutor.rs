@@ -233,6 +233,27 @@ fn formatar_bancos(v: &Value) -> String {
 }
 
 /// F57.4: o que sobrou de instalações do zylos (só lê).
+fn cerebro() -> Vec<zylos_agente::degradacao::Queda> {
+    let ambiente = |n: &str| std::env::var(n).ok();
+    let pasta = zylos_pensar::casa_zylos(&ambiente);
+    zylos_agente::degradacao::gravadas(&pasta)
+}
+
+fn formatar_cerebro(quedas: &[zylos_agente::degradacao::Queda]) -> String {
+    if quedas.is_empty() {
+        return "cérebro: tudo no ar\n".to_string();
+    }
+    quedas
+        .iter()
+        .map(|q| {
+            format!(
+                "cérebro: {} caiu ({}) desde {} ({} vez(es))\n",
+                q.modulo, q.motivo, q.desde, q.vezes
+            )
+        })
+        .collect()
+}
+
 fn restos() -> Vec<crate::desinstalar::Resto> {
     let ambiente = |k: &str| std::env::var(k).ok();
     crate::desinstalar::restos(
@@ -410,6 +431,7 @@ pub async fn doutor(
         mapa.insert("saude_bancos".into(), bancos(curar));
         mapa.insert("controle_computador".into(), controle_computador());
         mapa.insert("ganchos".into(), ganchos().await);
+        mapa.insert("cerebro".into(), serde_json::to_value(cerebro())?);
         mapa.insert("restos".into(), serde_json::to_value(restos())?);
         mapa.insert(
             "versao".into(),
@@ -428,6 +450,7 @@ pub async fn doutor(
         print!("{}", formatar_bancos(&bancos(curar)));
         print!("{}", formatar_controle(&controle_computador()));
         print!("{}", formatar_ganchos(&ganchos().await));
+        print!("{}", formatar_cerebro(&cerebro()));
         print!("{}", crate::desinstalar::formatar_restos(&restos()));
         print!(
             "{}",

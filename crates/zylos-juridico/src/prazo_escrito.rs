@@ -24,6 +24,12 @@ pub struct Escrito {
     pub uteis: bool,
     /// A quem o prazo foi dado, quando é ente público ou auxiliar do juízo, e não a parte.
     pub terceiro: Option<String>,
+    /// A parte a quem a ordem foi dada, como está no teor ("executado").
+    pub parte: Option<String>,
+    /// "Após, intime-se o credor em 5 dias": só corre depois de outro ato.
+    pub depois: bool,
+    /// A frase parece relatório: conta, com ressalva.
+    pub relato: bool,
 }
 static HTML: OnceLock<Option<Regex>> = OnceLock::new();
 fn html() -> Option<&'static Regex> {
@@ -34,6 +40,11 @@ pub fn limpar(texto: &str) -> String {
     let mut s = texto.replace("&nbsp;", " ");
     if let Some(re) = html() {
         s = re.replace_all(&s, " ").into_owned();
+    }
+    // "Cite(m)-se", com ou sem espaço, é "cite-se".
+    static PLURAL: OnceLock<Option<Regex>> = OnceLock::new();
+    if let Some(re) = PLURAL.get_or_init(|| Regex::new(r"(?i)\s?\(\s?m\s?\)\s?-\s?se\b").ok()) {
+        s = re.replace_all(&s, "-se").into_owned();
     }
     let mut out = String::with_capacity(s.len());
     let mut espaco = false;
@@ -84,7 +95,7 @@ fn guardar(out: &mut Vec<String>, frase: &str) {
     }
     match out.last_mut() {
         Some(u) if f.starts_with("prazo") => {
-            u.push(' ');
+            u.push_str(". ");
             u.push_str(f);
         }
         _ => out.push(f.to_owned()),
@@ -175,6 +186,63 @@ fn prazo_do_edital(antes: &str) -> bool {
             .any(|p| meio.contains(p))
         })
 }
+/// "Prisão civil do executado pelo prazo de 30 dias": entre a prisão e o número só há palavras de
+/// duração. Qualquer outra palavra ("sob pena de prisão, deve quitar em 3 dias") pode ser ordem.
+fn tempo_de_prisao(antes: &str) -> bool {
+    const DURACAO: &[&str] = &[
+        "civil",
+        "do",
+        "da",
+        "de",
+        "o",
+        "a",
+        "e",
+        "em",
+        "por",
+        "pelo",
+        "pela",
+        "no",
+        "prazo",
+        "periodo",
+        "tempo",
+        "regime",
+        "fechado",
+        "semiaberto",
+        "aberto",
+        "inicial",
+        "executado",
+        "devedor",
+        "alimentante",
+        "reu",
+        "requerido",
+        "maximo",
+        "minimo",
+        "total",
+        "simples",
+    ];
+    ["prisao", "detencao", "reclusao"]
+        .iter()
+        .filter_map(|p| antes.rsplit_once(p))
+        .any(|(_, meio)| {
+            meio.split(|c: char| !c.is_alphanumeric())
+                .filter(|p| !p.is_empty())
+                .all(|p| DURACAO.contains(&p))
+        })
+}
+/// Os tempos de prisão do teor, que não viram prazo, para avisar que ficaram de fora.
+pub(crate) fn tempos_de_prisao(limpo: &str) -> Vec<String> {
+    let Some(prazo) = regex_prazo() else {
+        return Vec::new();
+    };
+    frases(limpo)
+        .into_iter()
+        .filter(|f| {
+            prazo
+                .find_iter(f)
+                .any(|m| tempo_de_prisao(f.get(..m.start()).unwrap_or_default()))
+        })
+        .collect()
+}
 /// O que vem antes mostra que não é prazo para a parte (suspensão, edital, multa, pena).
 fn outro_assunto(antes: &str) -> bool {
     let perto = fim_de(antes, 60);
@@ -182,7 +250,8 @@ fn outro_assunto(antes: &str) -> bool {
         .iter()
         .any(|p| perto.contains(p))
         || prazo_do_edital(antes)
-        || ["multa ", "limitada ", "limitado ", "prisao ", "detencao "]
+        || tempo_de_prisao(antes)
+        || ["multa ", "limitada ", "limitado "]
             .iter()
             .any(|p| antes.ends_with(p))
 }
@@ -232,18 +301,25 @@ pub fn achar(limpo: &str) -> Vec<Escrito> {
                     frase: i,
                     uteis: modo == " uteis",
                     terceiro: dirigido_a_terceiro(antes),
+                    parte: parte_da_ordem(antes),
+                    depois: so_depois(antes),
+                    relato: relato(frase) == Relato::Talvez,
                 });
             }
         }
         for cap in data.captures_iter(frase) {
             if let (Some(d), Some(m)) = (data_de(&cap), cap.get(0)) {
+                let antes = frase.get(..m.start()).unwrap_or_default();
                 por(Escrito {
                     quantidade: 0,
                     unidade: Unidade::Ate(d),
                     trecho: m.as_str().trim().to_owned(),
                     frase: i,
                     uteis: false,
-                    terceiro: dirigido_a_terceiro(frase.get(..m.start()).unwrap_or_default()),
+                    terceiro: dirigido_a_terceiro(antes),
+                    parte: parte_da_ordem(antes),
+                    depois: false,
+                    relato: relato(frase) == Relato::Talvez,
                 });
             }
         }
@@ -260,6 +336,20 @@ fn data_de(cap: &Captures<'_>) -> Option<NaiveDate> {
 /// Quem recebeu a última ordem antes do prazo, se for ente público ou auxiliar do juízo. Na
 /// dúvida (a parte também aparece entre a ordem e o prazo), `None`: o prazo é tratado como seu.
 fn dirigido_a_terceiro(antes: &str) -> Option<String> {
+    entrega_do_laudo(antes).or_else(|| ordem_a_terceiro(antes))
+}
+/// "O perito entregará o laudo em 30 dias": prazo do perito, dito sem ordem. Entre a entrega e o
+/// número só cabem estas palavras; qualquer outra pode ser ordem para a parte falar do laudo.
+fn entrega_do_laudo(antes: &str) -> Option<String> {
+    static R: OnceLock<Option<Regex>> = OnceLock::new();
+    R.get_or_init(|| {
+        Regex::new(r"\b(?:perit[oa](?: judicial| nomead[oa])? (?:devera |tera de |ira )?(?:entreg|apresent|junt|conclu|elabor)[a-z]*|(?:entrega|apresentacao|juntada|conclusao) d[oe] laudo|laudo (?:pericial )?(?:sera |devera ser )(?:entregue|apresentado|juntado|concluido))(?: (?:aos autos|em juizo|o|seu|do|laudo|pericial|no|na))*,? *$").ok()
+    })
+    .as_ref()
+    .is_some_and(|r| r.is_match(antes))
+    .then(|| "perito".to_owned())
+}
+fn ordem_a_terceiro(antes: &str) -> Option<String> {
     static R: OnceLock<Option<(Regex, Regex, Regex)>> = OnceLock::new();
     let (ordem, ente, parte) = R
         .get_or_init(|| {
@@ -283,6 +373,191 @@ fn dirigido_a_terceiro(antes: &str) -> Option<String> {
     let cap = ente.captures(resto)?;
     let depois = resto.get(cap.get(0)?.end()..)?;
     (!parte.is_match(depois)).then(|| cap.get(1).map(|m| m.as_str().to_owned()))?
+}
+/// A primeira parte citada depois da última ordem que vem antes do prazo.
+pub(crate) fn parte_da_ordem(antes: &str) -> Option<String> {
+    static R: OnceLock<Option<(Regex, Regex)>> = OnceLock::new();
+    let (ordem, parte) = R
+        .get_or_init(|| {
+            Some((
+                Regex::new(r"\b(?:intim(?:e|em|ar|o|ad[oa]s?)|cit(?:e|em|ar|ad[oa]s?)|manifestem?|digam?|pague|comprove|apresentem?|cumpra|notifique|determino)\b").ok()?,
+                Regex::new(r"\b(ambas as partes|as partes|autor(?:a|es)?|reus?|re|requer(?:entes?|id[oa]s?)|exequentes?|executad[oa]s?|credor(?:a|es)?|devedor(?:a|es)?|demandad[oa]s?|impetrantes?|impetrad[oa]s?|embargantes?|embargad[oa]s?|apelantes?|apelad[oa]s?|agravantes?|agravad[oa]s?|recorrentes?|recorrid[oa]s?|inventariante)\b").ok()?,
+            ))
+        })
+        .as_ref()?;
+    let fim = ordem.find_iter(antes).last().map(|m| m.end())?;
+    let cap = parte.captures(antes.get(fim..)?)?;
+    cap.get(1).map(|m| m.as_str().to_owned())
+}
+/// A ordem só vale depois de outro ato ("após,", "decorrido o prazo,", "em seguida").
+fn so_depois(antes: &str) -> bool {
+    [
+        "apos, ",
+        "apos o ",
+        "apos a ",
+        "decorrido",
+        "em seguida",
+        "na sequencia",
+        "findo ",
+        "com a resposta",
+        "com o deposito",
+        "efetuado o",
+        "nao havendo",
+        "nao efetuado",
+    ]
+    .iter()
+    .any(|p| antes.starts_with(p) || antes.contains(&format!(" {p}")))
+        || se_vier_resposta(antes)
+}
+/// "Havendo interposição de recurso, intime-se": o ato de que o prazo depende é só uma hipótese.
+pub(crate) fn se_vier_resposta(f: &str) -> bool {
+    static R: OnceLock<Option<Regex>> = OnceLock::new();
+    R.get_or_init(|| {
+        Regex::new(r"\b(?:havendo|caso haja|caso seja|se houver|se for|sobrevindo|na hipotese de|em caso de|eventual)\b[^.;,]{0,40}\b(?:recursos?|apelacao|embargos|agravo|contestacao|impugnacao)\b").ok()
+    })
+    .as_ref()
+    .is_some_and(|r| r.is_match(f))
+}
+/// O quanto uma frase sem ordem parece contar o que houve.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Relato {
+    Nao,
+    /// Um prazo escrito nela ainda pode ser de agora: conta, com ressalva.
+    Talvez,
+    /// Lei em tese ou passado claro: não conta.
+    Certo,
+}
+/// Se a frase conta o que houve ou explica a lei, sem mandar nada agora.
+pub(crate) fn relato(f: &str) -> Relato {
+    const CERTO: &[&str] = &[
+        " preve ",
+        " preveem ",
+        " dispoe ",
+        " dispoem ",
+        " estabelece ",
+        " estabelecem ",
+        "a teor do art",
+        "segundo o art",
+        "consoante o art",
+        "foi determinad",
+        "foi proferid",
+        "despacho determinando",
+        "decisao determinando",
+        "despacho que determin",
+        "decisao que determin",
+        "transcorreu o prazo",
+        "decorreu o prazo",
+        "deixou transcorrer",
+        "deixaram transcorrer",
+        "deixou decorrer",
+        "deixaram decorrer",
+    ];
+    const TALVEZ: &[&str] = &[
+        "foi deferid",
+        "foi concedid",
+        "foi dado",
+        "foi fixad",
+        "foi assinad",
+        "foi assinalad",
+        "despacho anterior",
+        "decisao anterior",
+        "afirma que",
+        "deixou de ",
+        "deixaram de ",
+        "quedou",
+        "transcorreu",
+        "decorreu",
+        "alega que",
+        "sustenta que",
+        "aduz que",
+        "requereu",
+        "narra que",
+    ];
+    let lei = ["art. ", "artigo "]
+        .iter()
+        .any(|p| f.starts_with(p) || f.starts_with(&format!("o {p}")));
+    // "Foi intimado para juntar em 7 dias e deixou de fazê-lo": a intimação é antiga.
+    let descumprida = ["foi intimad", "foram intimad"].iter().any(|p| {
+        f.split_once(p).is_some_and(|(_, depois)| {
+            ["deixou de ", "deixaram de ", "quedou"]
+                .iter()
+                .any(|q| depois.contains(q))
+        })
+    });
+    if manda(f) {
+        Relato::Nao
+    } else if lei || descumprida || CERTO.iter().any(|p| f.contains(p)) {
+        Relato::Certo
+    } else if TALVEZ.iter().any(|p| f.contains(p)) {
+        Relato::Talvez
+    } else {
+        Relato::Nao
+    }
+}
+/// Verbo de ordem no presente, que o relatório e a citação da lei não usam.
+fn manda(f: &str) -> bool {
+    const ORDEM: &[&str] = &[
+        // A frase que começa com "prazo" foi juntada à anterior por [`guardar`].
+        ". prazo",
+        "especifique",
+        "concede ",
+        "traga",
+        "deposite",
+        "indique",
+        "devera",
+        "deverao",
+        "devendo",
+        "deve ",
+        "intime-se",
+        "intimem-se",
+        "intimo ",
+        "cite-se",
+        "citem-se",
+        "manifeste",
+        "diga ",
+        "digam ",
+        "concedo",
+        "defiro",
+        "indefiro",
+        "determino",
+        "fixo ",
+        "assino ",
+        "assinalo",
+        "faculto",
+        "fica intimad",
+        "ficam intimad",
+        "fica a parte",
+        "ficam as partes",
+        "fica citad",
+        "cumpra-se",
+        "comprove ",
+        "apresente",
+        "junte ",
+        "juntem ",
+        "emende",
+        "promova",
+        "recolha",
+        "providencie",
+        "esclareca",
+        "requeira",
+        "notifique",
+        "oficie",
+        "pague ",
+        "proceda",
+        "regularize",
+        "informe",
+        "julgo ",
+        "de-se vista",
+        "vista a",
+        "vista ao",
+        "intimacao d",
+    ];
+    // "Decorrido o prazo, ao exequente para requerer em 5 dias": ordem sem verbo.
+    static R: OnceLock<Option<Regex>> = OnceLock::new();
+    let sem_verbo = R.get_or_init(|| {
+        Regex::new(r"\b(?:ao|aos|a|as) (?:parte |partes)?(?:autor|re\b|reu|requer|exequente|executad|credor|devedor|embarg|apel|agrav|recorr|inventariante)?[a-z]* ?para\b").ok()
+    });
+    ORDEM.iter().any(|p| f.contains(p)) || sem_verbo.as_ref().is_some_and(|r| r.is_match(f))
 }
 /// Uma audiência que o teor marca.
 #[derive(Debug, Clone, PartialEq, Eq)]

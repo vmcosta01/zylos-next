@@ -16,6 +16,7 @@ zylos-rag = { workspace = true }
 zylos-fluxos = { workspace = true }
 zylos-evolucao = { workspace = true }
 zylos-avaliacao = { path = "../crates/zylos-avaliacao" }
+zylos-regua-cerebro = { path = "../crates/zylos-regua-cerebro" }
 serde = { workspace = true }
 zylos-gateway = { path = "../apps/zylos-gateway" }
 tokio = { workspace = true, features = ["full"] }
@@ -162,3 +163,7 @@ path = "24_f52_ab.rs"
 [[example]]
 name = "25_respostas_ferramentas"
 path = "25_respostas_ferramentas.rs"
+
+[[example]]
+name = "segundo_cerebro"
+path = "segundo_cerebro.rs"

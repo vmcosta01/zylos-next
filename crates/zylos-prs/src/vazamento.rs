@@ -45,6 +45,11 @@ pub struct Veredito {
 }
 
 impl Veredito {
+    /// Não pode sair: algo impróprio num repositório público, ou uma chave em qualquer um.
+    pub fn barra(&self) -> bool {
+        self.recusar || self.achados.iter().any(|a| a.tipo == Tipo::Segredo)
+    }
+
     pub fn relatorio(&self) -> String {
         let mut out = String::new();
         for a in &self.achados {

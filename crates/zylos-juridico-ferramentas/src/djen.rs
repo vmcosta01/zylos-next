@@ -14,17 +14,14 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result};
 use chrono::{Local, NaiveDate};
 use clap::Args;
 
-use crate::{calendario_tjes, Resultado};
+use crate::{calendario_tjes, certidao_djen, consulta_djen, Resultado};
 use zylos_juridico::calendario::Calendario;
-use zylos_juridico::djen::{self, Comunicacao, Estado, Resposta};
+use zylos_juridico::djen::{self, Comunicacao, Estado};
 
-/// Teto de páginas por variante de OAB (100 itens cada): corta laço infinito se a API mentir
-/// no `count`.
-const MAX_PAGINAS: u32 = 50;
 /// Um lock mais velho que isto é de uma consulta que morreu.
 const LOCK_VELHO: Duration = Duration::from_secs(15 * 60);
 
@@ -50,6 +47,9 @@ pub struct ArgsDjen {
     /// prazo estimado
     #[arg(long, env = "ZYLOS_DJEN_FERIADOS")]
     pub feriados: Option<PathBuf>,
+    /// Guardar também a certidão em PDF de cada comunicação nova
+    #[arg(long)]
+    pub certidoes: bool,
 }
 
 pub(crate) fn pasta_padrao() -> Result<PathBuf> {
@@ -122,81 +122,18 @@ impl Drop for Lock {
     }
 }
 
-async fn pagina(
-    cliente: &reqwest::Client,
-    oab: &str,
-    uf: &str,
-    inicio: NaiveDate,
-    fim: NaiveDate,
-    n: u32,
-) -> Result<Resposta> {
-    let consulta = [
-        ("numeroOab", oab.to_string()),
-        ("ufOab", uf.to_string()),
-        (
-            "dataDisponibilizacaoInicio",
-            inicio.format("%Y-%m-%d").to_string(),
-        ),
-        (
-            "dataDisponibilizacaoFim",
-            fim.format("%Y-%m-%d").to_string(),
-        ),
-        ("pagina", n.to_string()),
-        ("itensPorPagina", djen::ITENS_POR_PAGINA.to_string()),
-    ];
-    // Leva o número da OAB para fora: recibo antes de enviar. A pessoa pediu esta
-    // consulta pelo próprio comando `zylos djen`.
-    {
-        use zylos_egress::recibo::{self, Consentimento, Destino, TipoDestino};
-        let dados = serde_json::to_vec(&consulta).unwrap_or_default();
-        recibo::registrar(
-            &Destino::de_url(TipoDestino::Conector, djen::URL_API),
-            &dados,
-            Consentimento::Aprovacao {
-                id: "zylos djen consulta".into(),
-            },
-        )
-        .map_err(|b| anyhow::anyhow!("saída bloqueada antes do envio: {b:?}"))?;
-    }
-    for tentativa in 0..2 {
-        let r = cliente
-            .get(djen::URL_API)
-            .query(&consulta)
-            .header("Accept", "application/json")
-            .send()
-            .await
-            .context("sem resposta da API do DJEN")?;
-        // Limite de consultas por IP: a API pede um minuto de espera.
-        if r.status() == reqwest::StatusCode::TOO_MANY_REQUESTS && tentativa == 0 {
-            tokio::time::sleep(Duration::from_secs(60)).await;
-            continue;
-        }
-        if !r.status().is_success() {
-            bail!("a API do DJEN respondeu {}", r.status());
-        }
-        return r
-            .json()
-            .await
-            .context("a resposta do DJEN não veio no formato esperado");
-    }
-    bail!("a API do DJEN recusou por excesso de consultas duas vezes")
-}
-
 /// Todas as comunicações do período, de todas as variantes da OAB.
-async fn consultar(
-    a: &ArgsDjen,
+pub(crate) async fn consultar(
+    api: &consulta_djen::Api,
+    sufixos: &[String],
     oab: &str,
     uf: &str,
     inicio: NaiveDate,
     fim: NaiveDate,
 ) -> Result<Vec<Comunicacao>> {
-    let cliente = reqwest::Client::builder()
-        .timeout(Duration::from_secs(60))
-        .user_agent("zylos-djen")
-        .build()?;
     let mut variantes = vec![oab.to_string()];
     variantes.extend(
-        a.sufixos
+        sufixos
             .iter()
             .map(|s| s.trim().trim_start_matches('-'))
             .filter(|s| !s.is_empty())
@@ -204,27 +141,11 @@ async fn consultar(
     );
     let mut todas = Vec::new();
     for v in &variantes {
-        let mut lidos = 0u64;
-        for n in 1..=MAX_PAGINAS {
-            let r = pagina(&cliente, v, uf, inicio, fim, n).await?;
-            let veio = r.items.len();
-            lidos += veio as u64;
-            todas.extend(r.items);
-            // Só para na página incompleta: o `count` da API não decide sozinho (se vier a menor,
-            // pararia antes do fim e o resto nunca seria avisado).
-            if veio < djen::ITENS_POR_PAGINA as usize {
-                if lidos < r.count {
-                    bail!(
-                        "a API disse {} comunicações para {v} e entregou {lidos}",
-                        r.count
-                    );
-                }
-                break;
-            }
-            if n == MAX_PAGINAS {
-                bail!("mais de {MAX_PAGINAS} páginas para {v}: parei para não ler pela metade");
-            }
-        }
+        let filtro = [("numeroOab", v.clone()), ("ufOab", uf.to_string())];
+        let mut itens: Vec<Comunicacao> = api
+            .periodo(&filtro, inicio, fim, "zylos djen consulta", djen::chave)
+            .await?;
+        todas.append(&mut itens);
     }
     Ok(todas)
 }
@@ -281,7 +202,8 @@ pub async fn varrer(a: ArgsDjen) -> Result<Resultado> {
     } else {
         let janela = djen::janela_efetiva(a.janela_minima, hoje, ler_ultima_ok(&pasta));
         let inicio = hoje - chrono::Duration::days(i64::from(janela));
-        match consultar(&a, &oab, &uf, inicio, hoje).await {
+        let api = consulta_djen::Api::oficial()?;
+        match consultar(&api, &a.sufixos, &oab, &uf, inicio, hoje).await {
             Ok(v) => {
                 todas = v;
                 Estado::SemNovas
@@ -327,6 +249,19 @@ pub async fn varrer(a: ArgsDjen) -> Result<Resultado> {
         .with_context(|| format!("abrindo {}", arquivo.display()))?;
     writeln!(f, "{texto}").with_context(|| format!("gravando {}", arquivo.display()))?;
     f.sync_all()?;
+    drop(f);
+    let mut avisos = Vec::new();
+    if a.certidoes && matches!(estado, Estado::SemNovas | Estado::Novas(_)) {
+        let api = consulta_djen::Api::oficial()?;
+        for c in &novas {
+            if let Err(e) = certidao_djen::guardar(&api, &pasta.join("certidoes"), c).await {
+                avisos.push(format!("certidão de {}: {e:#}", djen::chave(c)));
+            }
+        }
+    }
+    if !avisos.is_empty() {
+        texto.push_str(&format!("\n**Avisos:**\n\n- {}\n", avisos.join("\n- ")));
+    }
     // Só agora, com o relatório no disco, as novas viram lidas.
     if matches!(estado, Estado::SemNovas | Estado::Novas(_)) {
         let mut todas_lidas = lidas;
@@ -341,7 +276,7 @@ pub async fn varrer(a: ArgsDjen) -> Result<Resultado> {
         gravar_atomico(&pasta.join("ultima-ok.json"), &serde_json::to_vec(&ok)?)?;
     }
     Ok(Resultado::novo(
-        format!("{texto}(relatório em {})\n", arquivo.display()),
+        format!("{texto}\n(relatório em {})\n", arquivo.display()),
         estado.codigo_saida(),
     ))
 }
@@ -393,6 +328,7 @@ mod tests {
             janela_minima: 2,
             estado: Some(dir.path().to_path_buf()),
             feriados: None,
+            certidoes: false,
         };
         assert_eq!(varrer(a).await?.codigo, 1);
         let rel = fs::read_dir(dir.path())?.flatten().find(|e| {

@@ -244,3 +244,56 @@ fn prazo_so_de_outro_nao_sai_como_seu() -> Result<(), Box<dyn std::error::Error>
     assert!(!md.contains("Vencimento estimado"), "{md}");
     Ok(())
 }
+
+/// Prazo que a leitura mais seletiva não pode esconder: texto e vencimentos que têm de aparecer.
+#[test]
+fn relato_na_mesma_frase_nao_esconde_a_ordem() -> Result<(), Box<dyn std::error::Error>> {
+    let cal = Calendario::default();
+    let ds = datas("2026-03-06".parse()?, &cal);
+    for (texto, vence) in [
+        ("Tendo em vista a apelação interposta contra a sentença que julgou procedente o pedido, intime-se o apelado para apresentar contrarrazões no prazo de 15 dias.", "2026-03-30"),
+        ("Interposta apelação da sentença que julgou procedente o pedido, intime-se a parte autora para contrarrazões.", "2026-03-30"),
+        ("A sentença julgou procedente o pedido. Opostos embargos de declaração, intime-se o embargado para se manifestar em 5 dias.", "2026-03-16"),
+        ("A parte autora deixou de recolher as custas, devendo fazê-lo no prazo de 5 dias.", "2026-03-16"),
+        ("Deverá o autor, que requereu a perícia, depositar os honorários no prazo de 10 dias.", "2026-03-23"),
+        ("Defiro o prazo de 5 dias que o autor requereu.", "2026-03-16"),
+        ("O executado deixou de pagar o débito, devendo depositar o valor em 3 dias, sob pena de prisão.", "2026-03-12"),
+        ("Art. 523 do CPC: deverá o devedor pagar o débito em 15 dias.", "2026-03-30"),
+        ("Sob pena de prisão civil, o executado deve quitar o débito em 3 dias.", "2026-03-12"),
+        ("Decreto a prisão do executado, que poderá ser revogada se quitar o débito em 3 dias.", "2026-03-12"),
+        ("Tendo em vista que o réu deixou de contestar, especifique o autor as provas em 5 dias.", "2026-03-16"),
+        ("O juízo concede ao autor, que requereu dilação, o prazo de 10 dias.", "2026-03-23"),
+        ("O autor sustenta que pagou. Prazo de 5 dias para comprovação.", "2026-03-16"),
+        ("Foi proferida decisão sobre a perícia. Prazo de 5 dias para manifestação.", "2026-03-16"),
+        ("O autor alega que não foi ouvido, com vista por 10 dias.", "2026-03-23"),
+        ("Julgo procedente o pedido. Interposta apelação, intime-se o apelado para contrarrazões em 15 dias.", "2026-03-30"),
+    ] {
+        let o = Origem {
+            texto,
+            tribunal: "TJES",
+            orgao: "Vara Cível",
+            classe: "Procedimento Comum Cível",
+        };
+        let p = calcular(&o, &ds, &cal);
+        let tem = p.contas.iter().any(|c| c.vencimento.to_string() == vence);
+        assert!(tem, "{texto}: {:?}", p.contas);
+    }
+    // O que fica fora sempre avisa, com ou sem prazo escrito.
+    for texto in [
+        "O autor requereu que o réu se manifestasse sobre o laudo.",
+        "Decreto a prisão civil do executado pelo prazo de 30 (trinta) dias, em regime fechado.",
+        "Foi proferido despacho determinando a juntada em 7 dias.",
+    ] {
+        let o = Origem {
+            texto,
+            tribunal: "TJES",
+            orgao: "Vara Cível",
+            classe: "Procedimento Comum Cível",
+        };
+        let p = calcular(&o, &ds, &cal);
+        assert!(p.contas.is_empty(), "{texto}: {:?}", p.contas);
+        let avisa = p.avisos.iter().any(|a| a.starts_with("não contei"));
+        assert!(avisa, "{texto}: {:?}", p.avisos);
+    }
+    Ok(())
+}

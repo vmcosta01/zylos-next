@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use serde_json::{json, Value};
+use zylos_rag::contexto::{self, FRACAO_PADRAO};
 use zylos_rag::Indice;
 
 use crate::fora_do_laco::{conferir, fora_do_laco};
@@ -13,7 +14,6 @@ use crate::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 /// Coleção quando o agente não diz qual.
 pub const COLECAO_PADRAO: &str = "documentos";
 const MAX_ARQUIVO: u64 = 30 * 1024 * 1024;
-const MAX_RESPOSTA: usize = 8000;
 
 fn colecao_de(a: &Value) -> String {
     a.get("colecao")
@@ -220,15 +220,19 @@ impl Ferramenta for Buscar {
         }
         let (cols_dos_achados, achados): (Vec<String>, Vec<zylos_rag::Achado>) =
             com_colecao.into_iter().unzip();
-        let mut t = String::new();
-        for (i, x) in achados.iter().enumerate() {
-            let onde = onde(x);
-            let bloco = format!("[{}] {onde}\n{}\n\n", i + 1, x.texto);
-            if t.len() + bloco.len() > MAX_RESPOSTA {
-                break;
-            }
-            t.push_str(&bloco);
-        }
+        let fracao = match a.get("enxugar").and_then(Value::as_bool) {
+            Some(false) => None,
+            Some(true) => Some(contexto::fracao_do_ambiente(&ambiente).unwrap_or(FRACAO_PADRAO)),
+            None => contexto::fracao_do_ambiente(&ambiente),
+        };
+        let enviado = contexto::para_o_modelo(
+            consulta,
+            &achados,
+            contexto::MAX_ENVIADO,
+            fracao,
+            self.indice.juiz(),
+        )
+        .await;
         // As fontes vão para o chat citar (F22.7); o trecho vai curto, o modelo já leu tudo.
         let fontes: Vec<Value> = achados
             .iter()
@@ -243,24 +247,19 @@ impl Ferramenta for Buscar {
                 })
             })
             .collect();
-        Ok(Saida::texto(t.trim_end().to_string())
-            .com_dados(json!({"colecao": col, "itens": achados, "fontes": fontes})))
+        let mut dados = json!({"colecao": col, "itens": achados, "fontes": fontes});
+        if let Some(f) = enviado.fator {
+            dados["ficou"] = json!(f);
+        }
+        Ok(Saida::texto(enviado.texto).com_dados(dados))
     }
 }
 
 /// Quantos caracteres do trecho a citação mostra.
 const TRECHO_FONTE: usize = 600;
 
-/// `manual.pdf › Garantia · p. 3`.
-fn onde(x: &zylos_rag::Achado) -> String {
-    let mut s = x.documento.clone();
-    if !x.secao.is_empty() {
-        s.push_str(&format!(" › {}", x.secao));
-    }
-    if let Some(p) = x.pagina {
-        s.push_str(&format!(" · p. {p}"));
-    }
-    s
+fn ambiente(nome: &str) -> Option<String> {
+    std::env::var(nome).ok()
 }
 
 fn curto(t: &str, max: usize) -> String {
@@ -302,7 +301,8 @@ pub fn ferramentas(indice: Arc<Indice>) -> Vec<Arc<dyn Ferramenta>> {
                     "properties": {
                         "consulta": {"type": "string", "minLength": 1, "maxLength": 1000},
                         "colecao": {"type": "string", "maxLength": 100},
-                        "limite": {"type": "integer", "minimum": 1, "maximum": 20}
+                        "limite": {"type": "integer", "minimum": 1, "maximum": 20},
+                        "enxugar": {"type": "boolean", "description": "Só as frases que respondem à consulta, em vez do trecho inteiro. Padrão: não."}
                     },
                     "required": ["consulta"],
                     "additionalProperties": false
@@ -373,6 +373,29 @@ mod tests {
             .executar(json!({"caminho": "../fora"}), &ctx)
             .await
             .is_err());
+    }
+
+    /// F39.27: a pedido, só a frase que responde vai ao modelo; a citação guarda o trecho todo.
+    #[tokio::test]
+    async fn enxugar_encolhe_o_texto_e_guarda_o_trecho_inteiro() {
+        let ind = Arc::new(Indice::em_memoria(Arc::new(zylos_rag::Hash::default())).unwrap());
+        let resposta = "Cada pessoa tem 30 dias de férias por ano.";
+        let resto = "O refeitório abre cedo. A portaria fica no térreo. O estacionamento é pago. As salas têm projetor.";
+        ind.adicionar("c", "manual.md", "", &format!("{resto} {resposta} {resto}"))
+            .await
+            .unwrap();
+        let s = ferramentas(ind)[1]
+            .executar(
+                json!({"consulta": "quantos dias de férias por ano", "enxugar": true}),
+                &Contexto::default(),
+            )
+            .await
+            .unwrap();
+        let dados = s.dados.as_ref().unwrap();
+        assert!(format!("{:?}", s.partes).contains(resposta), "{s:?}");
+        assert!(dados["ficou"].as_f64().unwrap() < 0.6, "{dados}");
+        let inteiro = dados["itens"][0]["texto"].as_str().unwrap();
+        assert!(inteiro.contains("projetor") && inteiro.contains("refeitório"));
     }
 
     /// Embeddings lentos que contam quantos trechos viraram vetor.

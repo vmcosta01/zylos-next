@@ -23,6 +23,7 @@ pub mod acp;
 pub mod claude;
 pub mod codex;
 pub mod fotografia;
+mod sessoes;
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -37,6 +38,7 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 use tokio::process::Command;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
+use zylos_posse::dono;
 
 use crate::arquivos::{raiz, resolver};
 use crate::programador::{git, repositorio, rodar};
@@ -522,10 +524,16 @@ struct Arvore {
     repo: PathBuf,
     raiz: PathBuf,
     caminho: PathBuf,
+    dir: PathBuf,
+    id: String,
 }
 
 impl Drop for Arvore {
     fn drop(&mut self) {
+        if let Err(e) = dono::conferir(&self.dir, "delegacao", &self.id) {
+            tracing::warn!("não apago a árvore de {}: {e}", self.id);
+            return;
+        }
         let sem_hooks = self.raiz.join(".zylos").join("sem-hooks");
         let _ = std::process::Command::new("git")
             .current_dir(&self.repo)
@@ -738,7 +746,7 @@ impl Ferramenta for DelegarCodigo {
         let id = novo_id(agente.nome());
         let mut arvore: Option<(Arvore, PathBuf, String)> = None;
         let pasta_agente = if permissoes.edita() {
-            let repo = repositorio(&pasta, &raiz, ctx).await.ok_or_else(|| {
+            let repo = repositorio(&pasta, &raiz, ctx).await?.ok_or_else(|| {
                 ErroFerramenta::falhou(
                     "para editar, a pasta precisa estar num repositório git (é assim que o diff \
                      é mostrado antes de mudar a pasta real); use permissoes = so_leitura para \
@@ -755,6 +763,9 @@ impl Ferramenta for DelegarCodigo {
             std::fs::create_dir_all(&dir).map_err(|e| {
                 ErroFerramenta::falhou(format!("não deu para criar {}: {e}", dir.display()))
             })?;
+            dono::marcar(&dir, "delegacao", &id).map_err(|e| {
+                ErroFerramenta::falhou(format!("não deu para marcar {}: {e}", dir.display()))
+            })?;
             let caminho = dir.join("arvore");
             let caminho_txt = caminho.to_string_lossy().into_owned();
             git_ou_erro(
@@ -768,6 +779,8 @@ impl Ferramenta for DelegarCodigo {
                 repo: repo.clone(),
                 raiz: raiz.clone(),
                 caminho: caminho.clone(),
+                dir: dir.clone(),
+                id: id.clone(),
             };
             let dentro = pasta.strip_prefix(&repo).unwrap_or(Path::new(""));
             let rel_repo = repo
@@ -790,6 +803,17 @@ impl Ferramenta for DelegarCodigo {
             modelo: opcao(&a, "modelo")?,
             retomar: opcao(&a, "retomar")?,
         };
+        // F39.38: a guarda vale até o fim da chamada.
+        let _sessao_retomada = match &pedido.retomar {
+            Some(s) => Some(sessoes::ocupar(agente.nome(), s).ok_or_else(|| {
+                ErroFerramenta::falhou(format!(
+                    "a sessão {s} do {} já está sendo usada por outra conversa; espere ela \
+                     terminar ou comece uma sessão nova (sem `retomar`)",
+                    agente.titulo()
+                ))
+            })?),
+            None => None,
+        };
         // 63.1: fotografia antes e depois para provar se o agente mexeu ou não na pasta.
         let pasta_foto = pedido.pasta.clone();
         let antes = tokio::task::spawn_blocking(move || {
@@ -808,7 +832,15 @@ impl Ferramenta for DelegarCodigo {
             ..Default::default()
         };
         let registro = tokio::spawn(async move {
+            // Numa sessão nova o id só aparece aqui. Na retomada ela já é desta chamada.
+            let mut _sessao_nova = None;
             while let Some(ev) = rx.recv().await {
+                if let EventoAgente::Inicio {
+                    sessao: Some(s), ..
+                } = &ev
+                {
+                    _sessao_nova = _sessao_nova.or_else(|| sessoes::ocupar(&nome_agente, s));
+                }
                 if let EventoAgente::Ferramenta { nome, .. } = &ev {
                     tracing::info!(agente = %nome_agente, execucao = %execucao, ferramenta = %nome, "agente externo");
                     progresso.avisar(format!("{nome_agente}: {nome}"));
@@ -895,7 +927,9 @@ impl Ferramenta for DelegarCodigo {
             drop(guarda);
             let arquivos: Vec<String> = nomes.lines().map(str::to_string).collect();
             if diff.trim().is_empty() {
-                let _ = std::fs::remove_dir_all(&dir);
+                if let Err(e) = dono::apagar(&dir, "delegacao", &id) {
+                    tracing::warn!("a pasta da delegação {id} ficou: {e}");
+                }
                 // 63.1: terminou "com sucesso" sem mudar nada numa tarefa que podia editar.
                 if res.erro.is_none() {
                     return Err(ErroFerramenta::falhou(format!(

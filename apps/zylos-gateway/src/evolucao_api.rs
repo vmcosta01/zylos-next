@@ -1640,7 +1640,8 @@ pub async fn abrir_melhoria(evo: &Arc<EvolucaoGateway>) -> Result<Option<u64>, S
         + &melhorias::corpo_do_pr(&m, isolada, &faltam, &fotos);
     let git2 = git.clone();
     let ramo2 = ramo.clone();
-    let arquivos = m.arquivos.clone();
+    let mut arquivos = m.arquivos.clone();
+    arquivos.push(registro_da_melhoria(&m, &ramo));
     let titulo2 = titulo.clone();
     // Se uma tentativa anterior publicou o ramo e o PR não abriu, reaproveita o ramo.
     tokio::task::spawn_blocking(move || {
@@ -1660,6 +1661,20 @@ pub async fn abrir_melhoria(evo: &Arc<EvolucaoGateway>) -> Result<Option<u64>, S
     b.gravar(p)?;
     crate::canais_api::avisar(&format!("Trilha D: abri o PR rascunho #{n}: {titulo}")).await;
     Ok(Some(n))
+}
+
+/// O registro em `docs/trackrecord.d/` que a fila pede de todo PR de bot. Leva o nome do ramo,
+/// porque o PR ainda não tem número.
+fn registro_da_melhoria(m: &melhorias::Melhoria, ramo: &str) -> (String, String) {
+    let texto = format!(
+        "### {} — trilha D: {}\n\n- 🟡 {} Escrito pelo próprio zylos (melhoria `{}`); falta a revisão de outros modelos e o sim.\n",
+        Utc::now().format("%Y-%m-%d"),
+        m.titulo,
+        m.descricao,
+        m.id
+    );
+    let nome = ramo.replace('/', "-");
+    (format!("docs/trackrecord.d/{nome}.md"), texto)
 }
 
 /// Lista o backlog de melhorias da trilha D.
