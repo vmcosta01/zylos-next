@@ -1,0 +1,138 @@
+{
+ "sobre": "F89.16: lista fechada antes do código, com perguntas inventadas. `partes` vazia: a pergunta vai inteira. Aceite: as 24 certas; dividir à toa custa mais do que não dividir.",
+ "perguntas": [
+  {
+   "pergunta": "Quando vence o aluguel e quanto é a multa por atraso?",
+   "partes": [
+    "Quando vence o aluguel",
+    "quanto é a multa por atraso"
+   ]
+  },
+  {
+   "pergunta": "Quem assinou a procuração e em que cartório ela foi registrada?",
+   "partes": [
+    "Quem assinou a procuração",
+    "em que cartório ela foi registrada"
+   ]
+  },
+  {
+   "pergunta": "Qual é o telefone da Nádia? E quando ela volta de férias?",
+   "partes": [
+    "Qual é o telefone da Nádia",
+    "quando ela volta de férias"
+   ]
+  },
+  {
+   "pergunta": "Quanto custou a impressora, onde ela foi comprada e quem fez a instalação?",
+   "partes": [
+    "Quanto custou a impressora",
+    "onde ela foi comprada",
+    "quem fez a instalação"
+   ]
+  },
+  {
+   "pergunta": "Para a reunião de quinta, quem confirmou presença e qual sala foi reservada?",
+   "partes": [
+    "Para a reunião de quinta, quem confirmou presença",
+    "qual sala foi reservada"
+   ]
+  },
+  {
+   "pergunta": "O que o perito concluiu e por que o laudo atrasou?",
+   "partes": [
+    "O que o perito concluiu",
+    "por que o laudo atrasou"
+   ]
+  },
+  {
+   "pergunta": "Com quem o Otávio falou sobre a entrega, e de quanto foi o frete?",
+   "partes": [
+    "Com quem o Otávio falou sobre a entrega",
+    "de quanto foi o frete"
+   ]
+  },
+  {
+   "pergunta": "Como a cliente prefere pagar e quantas parcelas ela pediu?",
+   "partes": [
+    "Como a cliente prefere pagar",
+    "quantas parcelas ela pediu"
+   ]
+  },
+  {
+   "pergunta": "Me diga qual é a senha do portão e quem tem a chave reserva.",
+   "partes": [
+    "Me diga qual é a senha do portão",
+    "quem tem a chave reserva"
+   ]
+  },
+  {
+   "pergunta": "Quais documentos faltam; quando acaba o prazo?",
+   "partes": [
+    "Quais documentos faltam",
+    "quando acaba o prazo"
+   ]
+  },
+  {
+   "pergunta": "Desde quando a clínica está fechada e até quando vai a reforma?",
+   "partes": [
+    "Desde quando a clínica está fechada",
+    "até quando vai a reforma"
+   ]
+  },
+  {
+   "pergunta": "Quem é o fornecedor do café? Qual o preço do quilo?",
+   "partes": [
+    "Quem é o fornecedor do café",
+    "Qual o preço do quilo"
+   ]
+  },
+  {
+   "pergunta": "O que Rui e Ana combinaram sobre a obra?",
+   "partes": []
+  },
+  {
+   "pergunta": "Quando e onde foi a última reunião?",
+   "partes": []
+  },
+  {
+   "pergunta": "Qual é o valor e o prazo do contrato da Gama?",
+   "partes": []
+  },
+  {
+   "pergunta": "Quem disse que o prazo mudou e que a multa caiu?",
+   "partes": []
+  },
+  {
+   "pergunta": "Qual é o nome da empresa que faz a limpeza e a segurança?",
+   "partes": []
+  },
+  {
+   "pergunta": "Quem é a pessoa com quem a Lúcia mora?",
+   "partes": []
+  },
+  {
+   "pergunta": "Como ficou a divisão entre o pai, a mãe e o tio?",
+   "partes": []
+  },
+  {
+   "pergunta": "reajuste do aluguel da loja",
+   "partes": []
+  },
+  {
+   "pergunta": "Qual foi o acordo?",
+   "partes": []
+  },
+  {
+   "pergunta": "Quem paga o frete, o vendedor ou o comprador?",
+   "partes": []
+  },
+  {
+   "pergunta": "Onde fica o arquivo com a planilha e as fotos?",
+   "partes": []
+  },
+  {
+   "pergunta": "Quando o cliente explicou como o acidente aconteceu?",
+   "partes": []
+  }
+ ]
+}
