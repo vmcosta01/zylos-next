@@ -9645,7 +9645,7 @@ dependencies = [
  "httparse",
  "memchr",
  "mime",
- "spin",
+ "spin 0.9.9",
  "version_check",
 ]
 
@@ -21171,7 +21171,7 @@ version = "1.0.0"
 dependencies = [
  "console_error_panic_hook",
  "futures",
- "gloo-timers",
+ "gloo-timers 0.3.0",
  "js-sys",
  "leptos",
  "serde",
