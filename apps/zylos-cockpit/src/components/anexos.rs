@@ -1,7 +1,7 @@
 //! Anexos soltos no chat e na pergunta rápida (F19.B7).
 //!
 //! Soltar arquivos na janela, ou escolher pelo clipe, envia cada um para a pasta `anexos` por
-//! [`super::envio_retomavel`] (até o limite que o gateway manda no contrato, com aviso para o
+//! `envio_retomavel.rs` (até o limite que o gateway manda no contrato, com aviso para o
 //! que passar) e mostra uma etiqueta por arquivo acima do campo.
 //! Ao mandar a mensagem, a lista vai junto em `executar` (`anexos`), e o gateway copia os
 //! arquivos para `anexos/` no espaço da execução. Funciona igual no navegador e no desktop
