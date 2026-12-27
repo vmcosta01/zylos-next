@@ -28,6 +28,7 @@ mod provas;
 mod quarentena;
 mod simulados;
 mod skills;
+mod soltas;
 mod telas_mobile;
 mod trackrecord;
 mod trava_tela;
@@ -161,6 +162,12 @@ cargo xtask <comando>
       leituras de ambiente e de pasta pessoal contra .github/leituras.txt (75.14). Com
       --gravar, reescreve a lista com o que há hoje.
 
+  soltas [--base] [--desde REF]
+      Trava de peça que ninguém usa (F90, 90.1): função ou constante pública que só aparece na
+      própria definição, em teste ou em exemplo reprova. As antigas ficam em
+      docs/deriva/pecas-soltas.txt, que só encolhe: --base tira as resolvidas e --desde reprova
+      linha que não estava em REF. De propósito: `// peça solta: motivo` acima dela.
+
   origem [--diff ARQ]
       Tabelas de porte do assimilador (F59.9): confere os PORTE.toml dos plugins e mostra o
       resumo; com o `git diff` do projeto de origem, diz que parte portada cada mudança afeta.
@@ -227,6 +234,7 @@ fn main() -> Result<()> {
         "proibidos" => proibidos::rodar(args),
         "travas" => travas::rodar(args),
         "leituras" => leituras::rodar(args),
+        "soltas" => soltas::rodar(args),
         "origem" => origem::rodar(args),
         "provas" => provas::rodar(args),
         "manifesto" => manifesto::rodar(args),

@@ -72,6 +72,7 @@ zylos-evolucao = { workspace = true }
 zylos-vault = { workspace = true }
 zylos-audit-log = { path = "../../crates/zylos-audit-log" }
 zylos-egress = { workspace = true }
+zylos-licoes = { workspace = true }
 zylos-decisor = { workspace = true }
 zylos-ferramentas = { workspace = true, features = ["codigo", "memoria", "navegador"] }
 zylos-celular-canal = { path = "../../crates/zylos-celular-canal" }

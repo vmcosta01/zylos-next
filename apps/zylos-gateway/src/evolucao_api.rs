@@ -128,6 +128,7 @@ pub fn do_ambiente(
     match abrir(&casa, nivel, livro) {
         Ok(e) => {
             tracing::info!(nivel = ?nivel, pasta = %casa.join("conhecimento").display(), "evolução ligada");
+            zylos_evolucao::caderno::recarregar(e.evolucao());
             Some(Arc::new(e))
         }
         Err(e) => {
@@ -1344,7 +1345,10 @@ async fn aprovar(
         return desligada();
     };
     match evo.evolucao().aprovar(&id, &quem.dono).await {
-        Ok(d) => Json(json!({"desfecho": d})).into_response(),
+        Ok(d) => {
+            zylos_evolucao::caderno::recarregar(evo.evolucao());
+            Json(json!({"desfecho": d})).into_response()
+        }
         Err(e) => erro(e),
     }
 }
@@ -1392,7 +1396,10 @@ async fn desfazer(
         }
     };
     match r {
-        Ok(v) => Json(json!({"desfeitos": v})).into_response(),
+        Ok(v) => {
+            zylos_evolucao::caderno::recarregar(evo.evolucao());
+            Json(json!({"desfeitos": v})).into_response()
+        }
         Err(e) => erro(e),
     }
 }

@@ -16,6 +16,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`dados`](#dados) | 1 |
 | [`design`](#design) | 1 |
 | [`documentos`](#documentos) | 2 |
+| [`estudo`](#estudo) | 6 |
 | [`git`](#git) | 5 |
 | [`github`](#github) | 3 |
 | [`grafico`](#grafico) | 1 |
@@ -118,6 +119,17 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | --- | --- | --- | --- |
 | `documentos.buscar` | leitura | `colecao`, `consulta`*, `enxugar`, `limite` | Busca nos documentos indexados (por palavras e por significado) e devolve os trechos mais relevantes, com o documento e a seção de cada um. Sem `colecao`, busca em todas. |
 | `documentos.importar` | escrita local | `caminho`*, `colecao` | Indexa um arquivo ou uma pasta do espaço de trabalho (Markdown, texto, HTML, DOCX, PDF) para buscar depois com documentos.buscar. |
+
+## estudo
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `estudo.abrir` | rede, sai (egress) | `fonte`*, `id`* | Começa o estudo de um repositório público: baixa o código para uma pasta isolada, sem executar nada, e mostra as partes e as fases conhecidas do plano. |
+| `estudo.concluir` | escrita local | `assunto`*, `decisao`*, `id`*, `motivo`*, `trechos`* | Fecha um estudo com a decisão, o motivo e os trechos que a provam. O programa confere os trechos e diz se é "analisado" ou "triagem". |
+| `estudo.fase_aprovada` | escrita local, aprovação obrigatória | `assunto`*, `id`*, `titulo`* | Anota uma fase do plano que a pessoa aprovou e devolve à fila os descartados do mesmo assunto que foram julgados sem ela. |
+| `estudo.fila` | leitura | — | Repositórios descartados que voltaram para reestudo porque uma fase nova do mesmo assunto foi aprovada. |
+| `estudo.ler` | escrita local | `arquivo`*, `id`*, `linha` | Lê um arquivo de um estudo aberto, a partir de uma linha. O programa anota o que foi lido. |
+| `estudo.mapa` | leitura | `id`*, `parte` | Quanto já foi lido de cada parte de um estudo aberto; com `parte`, os arquivos dela. |
 
 ## git
 

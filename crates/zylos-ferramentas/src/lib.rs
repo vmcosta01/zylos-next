@@ -31,6 +31,7 @@ mod diagrama;
 pub mod diff;
 pub mod em_voo;
 pub mod embutidas;
+pub mod estudos;
 mod fora_do_laco;
 pub mod fundo;
 pub mod furtivo;
@@ -899,6 +900,10 @@ impl Registro {
             agentes_externos::ferramentas(&agentes_externos::OpcoesAgentes::do_ambiente(ambiente))
         {
             r.registrar_arc(f).expect("agentes externos são válidos");
+        }
+        // 90.4: estudo de repositório que conta o que foi lido.
+        for f in estudos::ferramentas(&zylos_pensar::casa_zylos(ambiente)) {
+            r.registrar_arc(f).expect("estudos são válidos");
         }
         for f in orquestradores::ferramentas(ambiente) {
             r.registrar_arc(f).expect("orquestradores são válidos");

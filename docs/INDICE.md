@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-1212 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+1215 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -10,12 +10,12 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 
 | Família | Documentos | Tipos |
 |---|---|---|
-| Operacionais | 212 | runbook 94, runbook YAML 7, playbook 25, playbook SOAR (fluxo) 4, POP 55, POT 13, SOAR 14 |
+| Operacionais | 214 | runbook 96, runbook YAML 7, playbook 25, playbook SOAR (fluxo) 4, POP 55, POT 13, SOAR 14 |
 | Memória do projeto | 71 | tarefas 1, decisões (ADR) 5, memória 2, changelog 1, handoff 62 |
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
 | Plano e prova | 85 | plano 8, trackrecord 8, testes 1, avaliação 13, benchmark 9, auditoria 46 |
 | Manifesto | 37 | manifesto 1, regras do agente 2, skill 34 |
-| Referência (fora das famílias) | 817 | guias, README de pacote, pesquisa, histórico |
+| Referência (fora das famílias) | 818 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -28,13 +28,13 @@ Obrigatórios da camada 5: todos presentes.
 - [Testes, avaliação e benchmarks](#testes-avaliação-e-benchmarks) (15)
 - [Planos, tarefas, memória e trackrecord](#planos-tarefas-memória-e-trackrecord) (18)
 - [Handoffs e auditorias](#handoffs-e-auditorias) (129)
-- [Operação: runbooks](#operação-runbooks) (99)
+- [Operação: runbooks](#operação-runbooks) (101)
 - [Operação: playbooks e SOPs](#operação-playbooks-e-sops) (26)
 - [Operação: POPs e POTs](#operação-pops-e-pots) (63)
 - [Operação: SOAR](#operação-soar) (13)
 - [Guias por tema](#guias-por-tema) (41)
 - [Skills documentais](#skills-documentais) (34)
-- [Crates, apps e exemplos](#crates-apps-e-exemplos) (166)
+- [Crates, apps e exemplos](#crates-apps-e-exemplos) (167)
 - [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (409)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
 - [Histórico (arquivado)](#histórico-arquivado) (108)
@@ -325,6 +325,7 @@ Procedimentos técnicos passo a passo para operar e recuperar o sistema.
 - [RB-zylos-desktop-app: App Desktop Tauri v2 (F19)](../runbooks/rb-zylos-desktop-app.md) · `runbooks/rb-zylos-desktop-app.md`
 - [Runbook: documentos do manifesto, deriva e correção (F33 trilha C)](../runbooks/rb-zylos-documentos.md) · `runbooks/rb-zylos-documentos.md`
 - [RB-zylos-egress: Runbook Operacional](../runbooks/rb-zylos-egress.md) · `runbooks/rb-zylos-egress.md`
+- [RB: estudo de repositório que diz quanto leu (`zylos-estudos`, 90.4)](../runbooks/rb-zylos-estudos.md) · `runbooks/rb-zylos-estudos.md`
 - [Runbook: Autoaprendizado e Evolução do zylos](../runbooks/rb-zylos-evolucao.md) · `runbooks/rb-zylos-evolucao.md`
 - [RB-zylos-executores-codigo: Execução de Código sem Docker (F17)](../runbooks/rb-zylos-executores-codigo.md) · `runbooks/rb-zylos-executores-codigo.md`
 - [Runbook: fluxos, gatilhos, rotinas, etapas com contrato, execução em leque (zylos)](../runbooks/rb-zylos-fluxos.md) · `runbooks/rb-zylos-fluxos.md`
@@ -332,6 +333,7 @@ Procedimentos técnicos passo a passo para operar e recuperar o sistema.
 - [RB-zylos-governanca-agente: Governança no Laço do Agente (F14)](../runbooks/rb-zylos-governanca-agente.md) · `runbooks/rb-zylos-governanca-agente.md`
 - [Runbook: HTTP, OpenAPI, Composio, Google Workspace, bancos, canais (Telegram, Discord, WhatsApp), adaptadores (zylos)](../runbooks/rb-zylos-integracoes.md) · `runbooks/rb-zylos-integracoes.md`
 - [RB-zylos-juridico: rotinas jurídicas (F64, F66 e F82)](../runbooks/rb-zylos-juridico.md) · `runbooks/rb-zylos-juridico.md`
+- [RB: caderno de lições da construção (`zylos-licoes`, 90.3)](../runbooks/rb-zylos-licoes.md) · `runbooks/rb-zylos-licoes.md`
 - [Runbook: mapa de código, LSP, revisão de código, modo programador, code mode (zylos)](../runbooks/rb-zylos-mapa-codigo.md) · `runbooks/rb-zylos-mapa-codigo.md`
 - [Runbook: usar servidores MCP de terceiros (zylos)](../runbooks/rb-zylos-mcp-cliente.md) · `runbooks/rb-zylos-mcp-cliente.md`
 - [Runbook: memória, fatos, perfil, notas, sincronização (zylos)](../runbooks/rb-zylos-memoria-do-bot.md) · `runbooks/rb-zylos-memoria-do-bot.md`
@@ -633,6 +635,7 @@ README de cada pacote do workspace.
 - [Entrevistador de Marca](../crates/zylos-empresa/bots-prontos/entrevistador-marca/ALMA.md) · `crates/zylos-empresa/bots-prontos/entrevistador-marca/ALMA.md`
 - [Escritor de Artigos](../crates/zylos-empresa/bots-prontos/escritor-artigos/ALMA.md) · `crates/zylos-empresa/bots-prontos/escritor-artigos/ALMA.md`
 - [Estrategista de Campanha Multicanal](../crates/zylos-empresa/bots-prontos/estrategista-campanha-multicanal/ALMA.md) · `crates/zylos-empresa/bots-prontos/estrategista-campanha-multicanal/ALMA.md`
+- [Estudioso de Repositórios](../crates/zylos-empresa/bots-prontos/estudioso-repositorios/ALMA.md) · `crates/zylos-empresa/bots-prontos/estudioso-repositorios/ALMA.md`
 - [Gerente de Operações](../crates/zylos-empresa/bots-prontos/gerente-operacoes/ALMA.md) · `crates/zylos-empresa/bots-prontos/gerente-operacoes/ALMA.md`
 - [Gerente de Produto](../crates/zylos-empresa/bots-prontos/gerente-produto/ALMA.md) · `crates/zylos-empresa/bots-prontos/gerente-produto/ALMA.md`
 - [Humanizador de Texto](../crates/zylos-empresa/bots-prontos/humanizador-texto/ALMA.md) · `crates/zylos-empresa/bots-prontos/humanizador-texto/ALMA.md`

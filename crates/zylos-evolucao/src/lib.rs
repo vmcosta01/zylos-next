@@ -54,6 +54,7 @@ pub mod anti_sorte;
 mod arquivo;
 pub mod autonomia;
 pub mod cacador;
+pub mod caderno;
 pub mod casos_auto;
 pub mod conhecimento;
 pub mod contabilidade;

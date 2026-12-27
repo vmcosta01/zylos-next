@@ -2856,6 +2856,7 @@ enum Acao {
     AcompanharPr,
     AjustarConversa,
     ProporMemoria,
+    ProporLicao,
     Perfil,
     Aparelhos,
     Conectores,
@@ -3450,6 +3451,33 @@ pub(crate) fn ferramentas(p: &Arc<Projeto>) -> Vec<Arc<dyn Ferramenta>> {
                     "esforco": esforco_arg()
                 },
                 "required": ["conversa"],
+                "additionalProperties": false
+            }),
+            Efeito::EscritaLocal,
+        ),
+        (
+            Acao::ProporLicao,
+            "projeto.propor_licao",
+            "Propõe à pessoa uma lição da construção (o que deu errado, a causa e como evitar) para o caderno que o coordenador, quem programa e quem revisa recebem. Use quando um erro se repetiu ou custou caro. Só entra depois que a pessoa aprova na tela da Evolução. Nada de segredo nem dado pessoal.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "id": {"type": "string", "minLength": 1, "maxLength": 60, "pattern": "^[a-z0-9-]+$"},
+                    "aconteceu": {"type": "string", "minLength": 1, "maxLength": 200},
+                    "causa": {"type": "string", "minLength": 1, "maxLength": 200},
+                    "evitar": {"type": "string", "minLength": 1, "maxLength": 240, "description": "Começa por um verbo: Medir, Conferir..."},
+                    "para": {
+                        "type": "array", "minItems": 1, "maxItems": 3,
+                        "items": {"type": "string", "enum": ["coordena", "programa", "revisa"]}
+                    },
+                    "sinais": {
+                        "type": "array", "minItems": 1, "maxItems": 10,
+                        "items": {"type": "string", "minLength": 1, "maxLength": 60},
+                        "description": "Palavras, expressões ou caminhos que aparecem na tarefa em que a lição serve."
+                    },
+                    "origem": {"type": "string", "minLength": 1, "maxLength": 80, "description": "PR, conversa ou defeito de onde veio."}
+                },
+                "required": ["id", "aconteceu", "causa", "evitar", "para", "sinais", "origem"],
                 "additionalProperties": false
             }),
             Efeito::EscritaLocal,
@@ -4428,6 +4456,33 @@ impl FerramentaProjeto {
                 Ok(Saida::texto(format!("Feito: {}", feita.linha())))
             }
             Acao::Perfil | Acao::Aparelhos => unreachable!("tratada em executar"),
+            Acao::ProporLicao => {
+                // O conhecimento é um só por instalação: só o dono dela propõe.
+                let da_instalacao = p.quem.tenant == zylos_agente::TENANT_LOCAL;
+                let evo =
+                    p.st.memoria
+                        .evolucao
+                        .as_ref()
+                        .filter(|_| da_instalacao)
+                        .ok_or_else(|| {
+                            ErroFerramenta::falhou("a evolução está desligada para este projeto")
+                        })?;
+                let licao: zylos_licoes::Licao = serde_json::from_value(a.clone())
+                    .map_err(|e| ErroFerramenta::ArgumentosInvalidos(e.to_string()))?;
+                let origem = zylos_evolucao::Origem::automatica("coordenador");
+                match zylos_evolucao::caderno::propor(evo.evolucao(), &licao, origem)
+                    .await
+                    .map_err(|e| ErroFerramenta::falhou(e.to_string()))?
+                {
+                    zylos_evolucao::Desfecho::Recusada { motivo } => {
+                        Err(ErroFerramenta::ArgumentosInvalidos(motivo))
+                    }
+                    zylos_evolucao::Desfecho::Pendente { .. } => Ok(Saida::texto(
+                        "Lição proposta. Ela só vale depois que a pessoa aprovar na tela da Evolução.",
+                    )),
+                    outro => Err(ErroFerramenta::falhou(format!("desfecho inesperado: {outro:?}"))),
+                }
+            }
             Acao::ProporMemoria => {
                 let assunto = texto_arg(&a, "assunto").trim();
                 let conteudo = texto_arg(&a, "conteudo");

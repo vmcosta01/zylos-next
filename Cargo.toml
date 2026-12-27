@@ -35,6 +35,8 @@ members = [
     "crates/zylos-cli-skill-gen",
     "crates/zylos-computer-view",
     "crates/zylos-egress",
+    "crates/zylos-licoes",
+    "crates/zylos-estudos",
     "crates/zylos-empresa",
     "crates/zylos-evidence-ledger",
     "crates/zylos-documentos",
@@ -216,6 +218,8 @@ zylos-juridico-ferramentas = { path = "crates/zylos-juridico-ferramentas" }
 zylos-agente = { path = "crates/zylos-agente" }
 zylos-vault = { path = "crates/zylos-vault" }
 zylos-egress = { path = "crates/zylos-egress" }
+zylos-licoes = { path = "crates/zylos-licoes" }
+zylos-estudos = { path = "crates/zylos-estudos" }
 zylos-assinatura = { path = "crates/zylos-assinatura" }
 zylos-search-mcp = { path = "crates/zylos-search-mcp" }
 async-stream = "0.3"

@@ -20,6 +20,7 @@ zylos-processos = { workspace = true }
 zylos-a2a = { workspace = true }
 uuid = { workspace = true }
 zylos-egress = { workspace = true }
+zylos-estudos = { workspace = true }
 zylos-prs = { workspace = true }
 zylos-fatos = { workspace = true }
 zylos-grafo-codigo = { workspace = true }

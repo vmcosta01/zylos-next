@@ -37,6 +37,8 @@ Comandos e variáveis relevantes (todos existem no código):
 | `cargo xtask deriva` | catraca de deriva |
 | `cargo xtask deriva --base` | regrava `docs/deriva/base.txt` |
 | `cargo xtask deriva --relatorio ARQ --json ARQ` | grava relatório em markdown e JSON |
+| `cargo xtask soltas` | acusa função ou constante pública que o programa não usa (F90, 90.1) |
+| `cargo xtask soltas --base` | tira de `docs/deriva/pecas-soltas.txt` o que foi resolvido; nunca acrescenta |
 | `cargo test -p xtask` | roda links e deriva como teste |
 
 Checklist de triagem quando o CI fica vermelho:
@@ -114,7 +116,19 @@ Cada problema vermelho e o que fazer, passo a passo. Entrada: o CI falhou. Saíd
 - **Espera ver**: `catraca ok: nenhuma deriva nova`.
 - Gate: antes de rodar `--base`, tentar resolver corrigindo o documento; a base aceita apenas deriva conhecida e explicada.
 
-### 7. Rodar tudo de uma vez, localmente
+### 7. `cargo xtask soltas` vermelho
+
+A mensagem diz arquivo, linha e nome da peça pública que só aparece na própria definição, em teste ou em `examples/`.
+
+1. Se a peça devia funcionar, ligue: chame-a no programa.
+2. Se sobrou, apague.
+3. Se é de propósito, escreva na linha acima dela `// peça solta: motivo`.
+4. "Linha nova" em `docs/deriva/pecas-soltas.txt`: tire a linha e faça um dos três passos acima. A lista só encolhe.
+5. Aviso de linha que já não é solta: rode `cargo xtask soltas --base` e envie a lista menor.
+
+A checagem não resolve tipos. Na dúvida, o nome conta como usado: uma peça solta pode passar se outra, de mesmo nome, for chamada como método. Função usada só por outra peça solta também passa, e aparece quando a primeira sai.
+
+### 8. Rodar tudo de uma vez, localmente
 
 1. Entrada: mudanças prontas no PC. Comando: `cargo test -p xtask`.
 2. Saída esperada: todos os testes passam (links e deriva são dois deles).
@@ -187,6 +201,7 @@ Cada problema vermelho e o que fazer, passo a passo. Entrada: o CI falhou. Saíd
 
 | Item | O que entrega | Onde está no código |
 | --- | --- | --- |
+| 90.1 | Trava de peça que ninguém usa | `xtask/src/soltas.rs` |
 | C7 | Coberto pelo catálogo de guardas do repositório | `xtask/src/guardas.rs` |
 | C8 | Três guardas novas no catálogo, conferidas a cada mudança | `xtask/src/guardas.rs` |
 | F39.28 | Servidor de modelo falso: os testes do gateway rodam sem GPU e em qualquer máquina | `crates/zylos-modelo-falso/src/lib.rs` |

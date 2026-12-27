@@ -199,6 +199,8 @@ jobs:
         run: cargo xtask simulados
       - name: Linhas novas sem termo proibido (F45.7)
         run: cargo xtask proibidos --base FETCH_HEAD
+      - name: Nenhuma peça nova que o programa não usa (F90, 90.1)
+        run: cargo xtask soltas --desde FETCH_HEAD
 
   fluxos:
     # F62.3: os workflows passam por actionlint (erros de sintaxe e expressões) e zizmor
