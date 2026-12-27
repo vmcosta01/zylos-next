@@ -564,6 +564,14 @@ impl Executar {
         Self::com(perfil, op, escada)
     }
 
+    /// `codigo.executar` num executor que quem chama escolhe, sem a escada do computador: o
+    /// contêiner de uma tarefa do Terminal-Bench já é o isolamento (F80.9).
+    pub fn com_executor(op: OpcoesCodigo, executor: Arc<dyn Executor>) -> Self {
+        let mut f = Self::novo(op);
+        f.escada = Escada::nova(vec![executor]);
+        f
+    }
+
     /// `codigo.executar_wsl`: só a distro WSL, com aprovação humana por padrão.
     pub fn wsl(op: OpcoesCodigo) -> Self {
         let escada = Escada::nova(op.executor("wsl").into_iter().collect());
