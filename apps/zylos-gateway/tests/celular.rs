@@ -769,6 +769,7 @@ async fn rota_fora_da_lista_da_403_varrendo_o_roteador() {
     passaram.sort();
     let esperado = [
         "DELETE /celular/eu",
+        "DELETE /files/tus/:id",
         "GET /aprovacoes",
         "GET /aprovacoes/:id",
         "GET /bots",
@@ -781,6 +782,7 @@ async fn rota_fora_da_lista_da_403_varrendo_o_roteador() {
         "GET /threads",
         "GET /threads/:id",
         "GET /threads/:id/messages",
+        "PATCH /files/tus/:id",
         "POST /aprovacoes/:id/decidir",
         "POST /bots/:nome/executar",
         "POST /bots/:nome/perguntar",
@@ -790,6 +792,7 @@ async fn rota_fora_da_lista_da_403_varrendo_o_roteador() {
         "POST /execucoes/:id/cancelar",
         "POST /execucoes/:id/decidir",
         "POST /execucoes/:id/responder",
+        "POST /files/tus",
         "POST /threads",
         "POST /threads/:id",
         "POST /threads/:id/messages",
