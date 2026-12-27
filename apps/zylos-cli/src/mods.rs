@@ -357,7 +357,7 @@ fn adicionar_chave_publica(casa: &Path, chave: &Chave) -> Result<bool> {
     Ok(true)
 }
 
-fn obter_ou_criar_chave(casa: &Path) -> Result<Chave> {
+pub(crate) fn obter_ou_criar_chave(casa: &Path) -> Result<Chave> {
     if let Some(chave) = ler_chave_privada(casa)? {
         return Ok(chave);
     }

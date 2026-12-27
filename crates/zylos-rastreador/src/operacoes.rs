@@ -110,7 +110,13 @@ pub fn diff_execucoes(a: &Execucao, b: &Execucao) -> Vec<Slot> {
             let va = pa.get(i).copied().unwrap_or("");
             let vb = pb.get(i).copied().unwrap_or("");
             if va != vb {
-                if let Some(nome) = encontrar_arg_match(va, vb, args_a, args_b) {
+                // No caminho o valor vem com `%C3%A3`; o argumento, com a letra.
+                let claro = |s: &str| {
+                    percent_encoding::percent_decode_str(s)
+                        .decode_utf8_lossy()
+                        .into_owned()
+                };
+                if let Some(nome) = encontrar_arg_match(&claro(va), &claro(vb), args_a, args_b) {
                     slots.push(Slot {
                         caminho: format!("url.path.{}", i),
                         valor: ValorSlot::Param { nome },
@@ -567,7 +573,13 @@ fn aplicar_slot(
     } else if let Some(resto) = caminho.strip_prefix("url.path.") {
         let idx: usize = resto.parse().map_err(|_| "índice de path inválido")?;
         let str_val = valor_para_string(valor);
-        let encoded = url::form_urlencoded::byte_serialize(str_val.as_bytes()).collect::<String>();
+        if matches!(str_val.as_str(), "." | "..") {
+            return Err(format!("{str_val} não vale num endereço"));
+        }
+        // Num caminho, `+` é um mais, não um espaço.
+        let encoded = url::form_urlencoded::byte_serialize(str_val.as_bytes())
+            .collect::<String>()
+            .replace('+', "%20");
         let mut url = Url::parse(&req.url).map_err(|e| e.to_string())?;
         let mut segmentos: Vec<String> = url
             .path_segments()
@@ -839,5 +851,35 @@ mod testes {
         assert!(sem.is_empty() || sem.iter().all(|j| j.pontos < 10));
         assert!(!com.is_empty());
         assert!(com.iter().any(|j| j.pontos >= 10));
+    }
+
+    #[test]
+    fn caminho_com_acento_e_espaco() {
+        let ex = |v: &str, url: &str| Execucao {
+            argumentos: serde_json::json!({"cidade": v})
+                .as_object()
+                .unwrap()
+                .clone(),
+            requisicao: Requisicao {
+                metodo: "GET".into(),
+                url: url.into(),
+                cabecalhos: vec![],
+                corpo: None,
+            },
+        };
+        let op = aprender(
+            "c",
+            &ex("Vitória", "https://x.com/c/Vit%C3%B3ria"),
+            &ex("Serra", "https://x.com/c/Serra"),
+        )
+        .unwrap();
+        let novo = serde_json::json!({"cidade": "Vila Velha/ES"});
+        let r = montar(&op, novo.as_object().unwrap()).unwrap();
+        assert_eq!(r.url, "https://x.com/c/Vila%20Velha%2FES");
+        assert!(montar(
+            &op,
+            serde_json::json!({"cidade": ".."}).as_object().unwrap()
+        )
+        .is_err());
     }
 }

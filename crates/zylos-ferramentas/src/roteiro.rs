@@ -384,7 +384,8 @@ pub fn das_chamadas_navegador<'a>(
                     acoes.push(AcaoPagina::Tecla { tecla: t });
                 }
             }
-            "navegador.ler" | "navegador.retrato" | "navegador.captura" | "navegador.fechar" => {}
+            "navegador.ler" | "navegador.retrato" | "navegador.captura" | "navegador.fechar"
+            | "navegador.explorar" => {}
             outra if outra.starts_with("navegador.") => avisos.push(format!(
                 "chamada {n}: {outra} não vira ação do roteiro; confira se a tarefa precisava dela"
             )),

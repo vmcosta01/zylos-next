@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use serde::Deserialize;
+use zylos_agente::Passo;
 
 /// Um bug: o teste que falha e a correção conhecida.
 #[derive(Debug, Clone, Deserialize)]
@@ -77,6 +78,34 @@ pub fn corrigir(pasta: &Path, b: &Bug) {
     std::fs::write(&p, t.replacen(&b.antigo, &b.novo, 1)).unwrap();
 }
 
+/// O agente provou o conserto (F34.9)? Vale quando ele mesmo rodou os testes e viu falhar antes da
+/// primeira edição, e rodou de novo e viu passar depois da última.
+pub fn provou(passos: &[Passo]) -> bool {
+    let chamadas: Vec<_> = passos
+        .iter()
+        .filter_map(Passo::ferramenta)
+        .filter(|f| !f.erro || f.passou.is_some())
+        .collect();
+    let edita = |nome: &str| {
+        matches!(
+            nome,
+            "arquivos.escrever"
+                | "arquivos.editar"
+                | "arquivos.editar_varios"
+                | "arquivos.aplicar"
+                | "arquivos.aplicar_patch"
+        )
+    };
+    let (Some(primeira), Some(ultima)) = (
+        chamadas.iter().position(|f| edita(&f.nome)),
+        chamadas.iter().rposition(|f| edita(&f.nome)),
+    ) else {
+        return false;
+    };
+    chamadas[..primeira].iter().any(|f| f.passou == Some(false))
+        && chamadas[ultima..].iter().any(|f| f.passou == Some(true))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -112,5 +141,36 @@ mod tests {
         for b in &bugs {
             assert_eq!(passa(d.path(), &b.teste), Some(true), "{}", b.id);
         }
+    }
+
+    fn passo(nome: &str, passou: Option<bool>) -> Passo {
+        let mut detalhe = serde_json::json!({"nome": nome});
+        if let Some(p) = passou {
+            detalhe["passou"] = p.into();
+        }
+        serde_json::from_value(serde_json::json!({
+            "numero": 1,
+            "tipo": "ferramenta",
+            "inicio": "2026-01-01T00:00:00Z",
+            "fim": null,
+            "detalhe": detalhe,
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn prova_e_ver_falhar_antes_e_passar_depois() {
+        let falha = || passo("testes.rodar", Some(false));
+        let passa = || passo("testes.rodar", Some(true));
+        let edita = || passo("arquivos.editar", None);
+        assert!(provou(&[falha(), edita(), passa()]));
+        assert!(provou(&[falha(), edita(), falha(), edita(), passa()]));
+        assert!(!provou(&[edita(), passa()]), "não viu falhar");
+        assert!(!provou(&[falha(), edita()]), "não rodou depois");
+        assert!(
+            !provou(&[falha(), edita(), passa(), edita()]),
+            "mexeu depois"
+        );
+        assert!(!provou(&[falha(), passa()]), "não consertou nada");
     }
 }

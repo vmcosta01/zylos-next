@@ -152,3 +152,23 @@ Ele usa o índice das 5 famílias, o auditor de deriva e o ciclo de correção.
 | 66.5 | Acervo de leis a partir do ctresb/leis | `crates/zylos-juridico/src/acervo_ctresb.rs` |
 | 82.6 | Nenhuma norma do caso esquecida | `crates/zylos-juridico/src/normas_levantadas.rs` |
 | 82.9 | Documento novo sem refazer tudo | `crates/zylos-juridico/src/impacto.rs` |
+
+## Complemento de 2026-12-26: publicar só o que passou na conferência
+
+`zylos-cli documentos publicar PASTA` põe no ar os `.md` e as skills de uma pasta. Cada publicação é uma pasta nova e assinada em `publicado/versoes/N`, e `atual.json` diz qual vale; as cinco últimas ficam guardadas.
+
+1. Documento vazio, link para algo que não vai ao ar e skill recusada pelo lint ficam em "aguardando", com o motivo.
+2. Se o reprovado já estava no ar, o texto antigo continua lá até o novo passar.
+3. Publicar de novo sem mudança não cria versão.
+4. O cockpit, em Documentos, mostra a versão no ar e quem aguarda (`GET /api/v1/manifesto/publicacao`).
+
+| Sintoma | Causa provável | Conserto |
+| --- | --- | --- |
+| "aponta para o que não está publicado" | O destino do link foi reprovado, sumiu ou fica fora da pasta | Corrija o destino primeiro; quem aponta para ele é liberado junto |
+| "nada a publicar", mas você mudou um arquivo | O arquivo mudado foi reprovado | Veja a lista de aguardando no mesmo comando |
+| Skill em espera por "link simbólico" | Atalho dentro da skill, que poderia levar arquivo de fora | Troque o atalho por uma cópia |
+
+| Item | O que entrega | Onde está no código |
+| --- | --- | --- |
+| F39.107 | Publicar por diferença, sem versão repetida | `crates/zylos-documentos/src/publicacao.rs`, `apps/zylos-cli/src/documentos.rs` |
+| F39.108 | Reprovado não derruba o que está no ar, e a tela mostra quem espera | `crates/zylos-documentos/src/publicacao.rs`, `apps/zylos-gateway/src/manifesto_api.rs`, `apps/zylos-cockpit/src/components/documentos_panel.rs` |

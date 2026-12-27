@@ -31,6 +31,11 @@ pub enum EvidenciasAcao {
         #[arg(long, default_value = "evidencias.jsonl")]
         saida: PathBuf,
     },
+    /// Troca a chave de assinatura do livro (só com --sim)
+    TrocarChave {
+        #[arg(long)]
+        sim: bool,
+    },
 }
 
 fn url(base: &str, caminho: &str) -> String {
@@ -54,6 +59,21 @@ async fn texto(base: &str, caminho: &str) -> Result<String> {
 
 async fn json(base: &str, caminho: &str) -> Result<Value> {
     Ok(serde_json::from_str(&texto(base, caminho).await?)?)
+}
+
+async fn json_post(base: &str, caminho: &str) -> Result<Value> {
+    let r = crate::http::cliente(std::time::Duration::from_secs(120))?
+        .post(url(base, caminho))
+        .send()
+        .await
+        .context("não deu para falar com o gateway")?;
+    let ok = r.status().is_success();
+    let t = r.text().await.context("resposta do gateway ilegível")?;
+    if !ok {
+        let v: Value = serde_json::from_str(&t).unwrap_or(Value::Null);
+        bail!("{}", v["error"].as_str().unwrap_or(&t).trim());
+    }
+    Ok(serde_json::from_str(&t)?)
 }
 
 /// Uma linha por entrada.
@@ -162,6 +182,23 @@ pub async fn evidencias(base: &str, json_saida: bool, acao: EvidenciasAcao) -> R
             }
             if !ruins.is_empty() {
                 std::process::exit(1);
+            }
+        }
+        EvidenciasAcao::TrocarChave { sim } => {
+            if !sim {
+                println!(
+                    "Trocar a chave do livro de evidências gera uma nova chave de assinatura e grava uma entrada de rotação no livro. A chave antiga continua valendo para as entradas já assinadas. Use --sim para confirmar."
+                );
+                return Ok(());
+            }
+            let v = json_post(base, "evidence/rotacionar").await?;
+            if json_saida {
+                println!("{}", serde_json::to_string_pretty(&v)?);
+            } else {
+                let chave = v["chave_publica"].as_str().unwrap_or_default();
+                println!(
+                    "chave nova: {chave}\nGuarde essa chave em um lugar seguro: ela é a chave pública atual do livro."
+                );
             }
         }
         EvidenciasAcao::Exportar { saida } => {

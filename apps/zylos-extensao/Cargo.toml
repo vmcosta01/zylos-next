@@ -1,0 +1,25 @@
+[package]
+name = "zylos-extensao"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Painel do zylos ao lado da página, no Chrome e no Edge (F87)."
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+zylos-extensao-nucleo = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+leptos = { version = "0.7", features = ["csr"] }
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+gloo-timers = { version = "0.3", features = ["futures"] }
+futures = { workspace = true }
+console_error_panic_hook = "0.1"
+
+[lints]
+workspace = true

@@ -33,6 +33,10 @@ regexes = [
   '''^biometria/''',
   # Nome de pacote no Cargo.lock ("libcrux-secrets", da cifra da sala), não um valor
   '''^libcrux-[a-z0-9-]+$''',
+  # Chaves públicas que fixam o ID da extensão do navegador e o da extensão de teste (F87); a parte
+  # privada não existe no repositório
+  '''^MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAkUmbLsS6I7oEu4U9lQXPnrgK0AyZRbnj8jhtp4i09/7BQkZHesLs9HYJY66Rj9VfD9upLNmBrY3/SuwhzHY0/B2LukQ[+]jz1aSjMcX/LNUVB55DvCZBK3NwZBkkliO[+]Uekt6kVbsESdDHbfB9nA3RWBSLj0k6acrmIpb0j/3[+]R2jAlgHvg1yLZbesLiiK9Px[+]idpq/BQtME8oLL4m6[+]4bON44RpgVz9WWm2tFetmkC[+]Vk0sCafq395VKMFK2HxTN3b[+]/qbc1r6QwqYivAliP8vjPy33qlTkq5DfwF/DUqRu[+]AoPjWPMKsDJsVLeEFu9ZkdIpBv9Y7Chd60xxqWxR02wIDAQAB$''',
+  '''^MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAhD0Li4kNKgH8ZEeAzBujoeX9XB7UF7XV9ddTJnAHCvSUVU9g[+]UEel9rpEdf64umjhrUgPDbv0TKFrTAE5q8LPL6LNcmlg9cLuaVSSxp8ukCWM41F74sjsFQfoomKegJz[+]UZG4kNrMOX7DI5VPezHVaabLv3ybmE7sCws6dtSRRTgBKrMP[+]vUdgrVn4/bkpahPUuC7L9MH1dMBVyLpWUfAwvfev2WrOlkJnxIu6DWYkWJBy7pPy[+]uELkrQ9jfKvXvsBQPIzwLXmLlGD5qVzY9JXM8tUgQx4uAcg3C5ribcUDDcMRDE[+]DvxmOGIxLt69nFQOsqbiHwxKVgU6EXd6BOVwIDAQAB$''',
 ]
 
 [[allowlists]]

@@ -363,3 +363,35 @@ MCP, ganchos, LSP e programador.
 | 72.11 | Abrir arquivo sem cair em atalho trocado, com teto e conferência de identidade | `crates/zylos-egress/src/abrir_seguro.rs` |
 | 72.12 | Variáveis perigosas barradas ao iniciar programas filhos | `crates/zylos-egress/src/ambiente_filho.rs` |
 | 72.13 | Programas externos conferidos por caminho e sha256 antes de cada chamada | `crates/zylos-egress/src/programa_fixo.rs` |
+
+## Complemento de 2026-12-26: modelo de ameaças e revisão de segurança dirigida
+
+### Como usar (passo a passo simples)
+
+1. Leia `SECURITY.md` e `docs/seguranca.md` antes de mudar uma defesa.
+2. Confira o código citado nos dois documentos. Se o código mudou, o documento também muda.
+3. Antes de abrir um repositório de terceiros, siga a seção 2.1 do runbook.
+4. Antes de enviar um push, siga a seção 2.2 do runbook.
+5. Quando o agente pedir aprovação, siga a seção 2.3 do runbook.
+6. Quando o resultado vier embrulhado, siga a seção 2.4 do runbook.
+7. Quando um número de processo for recusado, siga a seção 2.5 do runbook.
+
+### O que fazer se algo falhar
+
+Se um bot criar arquivo fora da pasta dele, ou se um endereço completo aparecer no registro, isso é defeito.
+Pare o bot, guarde o número da execução e siga "Reportar uma falha", no fim de `docs/seguranca.md`.
+
+### Limites e riscos
+
+- O navegador confere só o endereço final.
+- O item 26.4 está 🟡: revisão dirigida de 7 áreas feita, mas ainda sem prova em uso real.
+- O aceite do 26.4 é a junção quebrada recusada no Windows real.
+- O item 26.1 foi conferido com o código na base 06304b3d.
+- As três falhas de isolamento anotadas em 01/12 já estavam fechadas no código.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 26.1 | Modelo de ameaças atualizado | `SECURITY.md` e `docs/seguranca.md` |
+| 26.4 | Revisão de segurança dirigida | `crates/zylos-ferramentas/src/arquivos.rs`, `crates/zylos-agent-shield/src/network_egress.rs` e `apps/zylos-desktop/src-tauri/src/lib.rs` |

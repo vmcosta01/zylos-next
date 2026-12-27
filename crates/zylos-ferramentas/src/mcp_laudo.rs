@@ -72,6 +72,14 @@ fn motivo_seguro(e: &impl std::fmt::Display) -> String {
     limpo.chars().take(300).collect()
 }
 
+/// Nome no formato que a especificação do MCP recomenda.
+fn nome_no_padrao(nome: &str) -> bool {
+    nome.len() <= 128
+        && nome
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
+}
+
 /// Análise pura da lista de ferramentas: sem rede, sem estado.
 pub fn analisar(ferramentas: &[Value]) -> Vec<Achado> {
     let mut achados = Vec::new();
@@ -88,6 +96,12 @@ pub fn analisar(ferramentas: &[Value]) -> Vec<Achado> {
                 *vezes += 1;
                 if *vezes == 2 {
                     achados.push(erro(rotulo.clone(), "nome duplicado"));
+                }
+                if *vezes == 1 && !nome_no_padrao(n) {
+                    achados.push(aviso(
+                        rotulo.clone(),
+                        "nome fora do padrão do MCP (até 128 letras sem acento, números, _, - e .)",
+                    ));
                 }
             }
             None => achados.push(erro(None, "ferramenta sem name de texto")),
@@ -291,6 +305,18 @@ mod testes {
         assert_eq!(achados[0].ferramenta.as_deref(), Some("eco"));
         assert_eq!(achados[1].nivel, Nivel::Aviso);
         assert_eq!(achados[1].ferramenta.as_deref(), Some("eco"));
+    }
+
+    #[test]
+    fn analisar_avisa_nome_fora_do_padrao() {
+        // Defeito 215: nome com espaço passava sem aviso.
+        for ruim in ["ler arquivo", "ação", "a,b", &"a".repeat(129)] {
+            let achados = analisar(&[ferramenta(ruim, "eco")]);
+            assert_eq!(achados.len(), 1, "{ruim}");
+            assert_eq!(achados[0].nivel, Nivel::Aviso);
+            assert!(achados[0].problema.contains("nome fora do padrão"));
+        }
+        assert!(analisar(&[ferramenta("admin.ler_arquivo-v2", "eco")]).is_empty());
     }
 
     #[test]

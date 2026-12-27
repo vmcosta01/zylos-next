@@ -1145,6 +1145,7 @@ dependencies = [
  "matchit 0.7.3",
  "memchr",
  "mime",
+ "multer",
  "percent-encoding",
  "pin-project-lite",
  "rustversion",
@@ -8707,20 +8708,24 @@ dependencies = [
  "aes 0.8.4",
  "bitflags 2.13.2",
  "cbc",
+ "chrono",
  "ecb",
  "encoding_rs",
  "flate2",
  "getrandom 0.4.3",
  "indexmap 2.14.2",
  "itoa",
+ "jiff",
  "log",
  "md-5 0.10.6",
  "nom 8.0.0",
  "rand 0.10.3",
  "rangemap",
+ "rayon",
  "sha2 0.10.9",
  "stringprep",
  "thiserror 2.0.21",
+ "time",
  "ttf-parser",
  "weezl",
 ]
@@ -9182,6 +9187,23 @@ dependencies = [
  "serde",
  "thiserror 2.0.21",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "multer"
+version = "3.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "83e87776546dc87511aa5ee218730c92b666d7264ab6ed41f9d215af9cd5224b"
+dependencies = [
+ "bytes",
+ "encoding_rs",
+ "futures-util",
+ "http 1.5.0",
+ "httparse",
+ "memchr",
+ "mime",
+ "spin",
+ "version_check",
 ]
 
 [[package]]
@@ -18660,6 +18682,7 @@ dependencies = [
  "woff2-patched",
  "zylos-browser",
  "zylos-documentos",
+ "zylos-extensao-nucleo",
  "zylos-prs",
  "zylos-skills",
 ]
@@ -19447,6 +19470,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "zylos-agente",
@@ -19653,6 +19677,7 @@ dependencies = [
  "serde_json",
  "serde_yaml",
  "sha2 0.10.9",
+ "sysinfo",
  "tempfile",
  "tokio",
  "tokio-util",
@@ -19663,6 +19688,7 @@ dependencies = [
  "zylos-agente",
  "zylos-approval",
  "zylos-assinatura",
+ "zylos-avaliacao",
  "zylos-browser",
  "zylos-contrato",
  "zylos-decisor",
@@ -19673,6 +19699,7 @@ dependencies = [
  "zylos-ferramentas",
  "zylos-ganchos",
  "zylos-grafo-codigo",
+ "zylos-gravacao",
  "zylos-juridico",
  "zylos-juridico-ferramentas",
  "zylos-migracoes",
@@ -19689,6 +19716,7 @@ dependencies = [
  "zylos-sandbox",
  "zylos-skills",
  "zylos-vault",
+ "zylos-visual-qa",
  "zylos-word",
 ]
 
@@ -20016,6 +20044,7 @@ dependencies = [
  "async-trait",
  "axum 0.7.9",
  "base64 0.22.1",
+ "chrono",
  "reqwest 0.12.28",
  "serde",
  "serde_json",
@@ -20037,6 +20066,72 @@ dependencies = [
  "zylos-rag",
  "zylos-regua-cerebro",
  "zylos-sandbox",
+]
+
+[[package]]
+name = "zylos-extensao"
+version = "1.0.0"
+dependencies = [
+ "console_error_panic_hook",
+ "futures",
+ "gloo-timers",
+ "js-sys",
+ "leptos",
+ "serde",
+ "serde_json",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "zylos-extensao-nucleo",
+]
+
+[[package]]
+name = "zylos-extensao-leitor"
+version = "1.0.0"
+dependencies = [
+ "base64 0.22.1",
+ "js-sys",
+ "serde_json",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+ "zylos-extensao-nucleo",
+]
+
+[[package]]
+name = "zylos-extensao-navegador"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum 0.7.9",
+ "reqwest 0.12.28",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "zylos-browser",
+]
+
+[[package]]
+name = "zylos-extensao-nucleo"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "zylos-extensao-ponte"
+version = "0.1.0"
+dependencies = [
+ "axum 0.7.9",
+ "futures-util",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "zylos-extensao-nucleo",
 ]
 
 [[package]]
@@ -20103,6 +20198,7 @@ dependencies = [
  "zylos-egress",
  "zylos-fatos",
  "zylos-grafo-codigo",
+ "zylos-gravacao",
  "zylos-memory-system",
  "zylos-pensar",
  "zylos-planilha",
@@ -20230,6 +20326,8 @@ dependencies = [
  "zylos-empresa",
  "zylos-evidence-ledger",
  "zylos-evolucao",
+ "zylos-extensao-nucleo",
+ "zylos-extensao-ponte",
  "zylos-fatos",
  "zylos-ferramentas",
  "zylos-fluxos",
@@ -20238,6 +20336,7 @@ dependencies = [
  "zylos-grafo",
  "zylos-grafo-codigo",
  "zylos-integrations",
+ "zylos-juridico",
  "zylos-juridico-ferramentas",
  "zylos-live-comm",
  "zylos-mcp-servidor",
@@ -20322,6 +20421,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "zylos-gravacao"
+version = "1.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "unicode-normalization",
+ "windows-sys 0.59.0",
+]
+
+[[package]]
 name = "zylos-independent-verifier"
 version = "1.0.0"
 dependencies = [
@@ -20384,6 +20495,7 @@ dependencies = [
  "sha2 0.10.9",
  "tempfile",
  "thiserror 2.0.21",
+ "zylos-gravacao",
 ]
 
 [[package]]
@@ -20395,6 +20507,8 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "clap",
+ "image",
+ "lopdf",
  "reqwest 0.12.28",
  "serde",
  "serde_json",
@@ -20658,6 +20772,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "zylos-pje-simulado"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "axum 0.7.9",
+ "chrono",
+ "hex",
+ "lopdf",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
+ "tokio",
+ "zylos-juridico",
+]
+
+[[package]]
 name = "zylos-planilha"
 version = "1.0.0"
 dependencies = [
@@ -20786,6 +20918,7 @@ dependencies = [
  "futures",
  "image",
  "jsonschema",
+ "percent-encoding",
  "regex",
  "rusqlite",
  "serde",
@@ -20799,6 +20932,7 @@ dependencies = [
  "tracing",
  "url",
  "zylos-browser",
+ "zylos-egress",
  "zylos-ferramentas",
  "zylos-pensar",
  "zylos-visual-qa",

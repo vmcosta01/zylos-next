@@ -45,16 +45,9 @@ Por isso a etapa 2 espera a etapa 1 da F87, para não construir a mesma coisa du
 
 **Alternativa para a etapa 2.** O TJES também recebe petição em processo em andamento pelo portal Jus.br, desde o aviso de 07/01/2025. O manual do portal descreve anexos e rascunho numa tela só. O 86.6 começa comparando as duas telas e escolhe uma.
 
-## Consulta ao TJES, a enviar pelo advogado
+## Quando usar no PJe verdadeiro
 
-> Sou advogado e uso um programa próprio, no meu computador, para organizar petições. Consulto:
->
-> 1. É permitido que o programa preencha a tela de juntada do PJe (tipo, descrição e anexos) na sessão que eu mesmo abri, com meu certificado e meu código?
-> 2. É permitido que, depois de eu conferir e confirmar cada petição, o mesmo programa acione a assinatura e o envio nessa sessão, com a senha do certificado digitada por mim?
-> 3. A operação entregarManifestacaoProcessual do MNI está disponível para advogados? Com qual cadastro e credencial?
-> 4. Qual é o limite atual de tamanho por arquivo e qual ato o define?
-
-A página do TJES sobre acesso automatizado não traz contato, então falta descobrir o canal certo. A etapa 1 não espera por isso.
+O 86.6 e o 86.8 só vão ao PJe verdadeiro depois de passar em todos os testes do PJe simulado. O primeiro envio real é uma petição que o dono escolher, e nada é enviado sem o sim dele para aquela petição. Decisão do Victor em 25/12/2026.
 
 ## Fontes
 

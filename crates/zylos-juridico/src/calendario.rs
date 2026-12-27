@@ -151,6 +151,12 @@ impl Calendario {
         if (mes == 12 && dia >= 20) || (mes == 1 && dia <= 6) {
             return Some(SemExpediente::Recesso);
         }
+        self.feriado(d)
+    }
+
+    /// Se o dia é feriado, do tribunal, nacional ou informado.
+    fn feriado(&self, d: NaiveDate) -> Option<SemExpediente> {
+        let (dia, mes) = (d.day(), d.month());
         // Antes do feriado nacional: aqui vem o ato que o justifica.
         if self
             .dias
@@ -184,6 +190,14 @@ impl Calendario {
     /// O primeiro dia com expediente depois de `d`, quando a publicação já vale.
     pub fn proximo_expediente(&self, d: NaiveDate) -> NaiveDate {
         Self::proximo(d, |p| self.fechado(p).is_none())
+    }
+
+    /// O primeiro dia de semana depois de `d` que não é feriado, mesmo dentro do recesso: com réu
+    /// preso o prazo começa nele (STJ, AREsp 3.291.669/SP: início em 22/12, vencimento em 07/01).
+    pub fn proximo_mesmo_no_recesso(&self, d: NaiveDate) -> NaiveDate {
+        Self::proximo(d, |p| {
+            !matches!(p.weekday(), Weekday::Sat | Weekday::Sun) && self.feriado(p).is_none()
+        })
     }
 
     fn proximo(d: NaiveDate, serve: impl Fn(NaiveDate) -> bool) -> NaiveDate {

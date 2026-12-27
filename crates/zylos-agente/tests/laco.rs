@@ -2506,6 +2506,23 @@ async fn terminei_sem_evidencia_volta_ao_modelo_e_ele_corrige() {
     )));
 }
 
+/// F87: a página conta o que outros fizeram; a execução dela não tem ferramenta que comprove. A
+/// retomada devolve os limites do bot, com juiz, e mesmo assim a marca vale.
+#[tokio::test]
+async fn texto_de_fora_nao_passa_pelo_juiz_nem_depois_da_retomada() {
+    let a = Agente::novo(
+        Roteiro::com(vec![texto("Criei o arquivo README.md.")]),
+        Registro::com_embutidas(),
+    )
+    .com_juiz_objetivo(Arc::new(objetivo::JuizHeuristico))
+    .com_limites_do_bot(Limites::default());
+    let mut e = Execucao::nova(pedido("resuma a página"));
+    e.escolha.texto_de_fora = true;
+    a.recuperar(&mut e, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    assert_eq!(e.rejeicoes_objetivo, 0);
+}
+
 #[tokio::test]
 async fn terminei_falso_insistente_falha_com_sem_evidencia() {
     let c = Roteiro::com(vec![

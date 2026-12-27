@@ -16,6 +16,8 @@ use std::time::Duration;
 use futures::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use tokio::sync::{broadcast, mpsc, oneshot};
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::Message;
 
 use crate::conferir_digitado::{self, Conferencia};
@@ -150,7 +152,8 @@ impl Conexao {
 pub struct Navegador {
     conexao: Arc<Conexao>,
     processo: Option<tokio::process::Child>,
-    perfil_temporario: Option<PathBuf>,
+    /// Pastas descartáveis (perfil e lixo temporário do próprio Chrome), apagadas ao sair.
+    perfil_temporario: Vec<PathBuf>,
 }
 
 impl Drop for Navegador {
@@ -158,7 +161,7 @@ impl Drop for Navegador {
         if let Some(p) = self.processo.as_mut() {
             let _ = p.start_kill();
         }
-        if let Some(d) = self.perfil_temporario.take() {
+        for d in std::mem::take(&mut self.perfil_temporario) {
             // O Chrome pode demorar a soltar os arquivos; tenta e segue.
             std::thread::spawn(move || {
                 for _ in 0..20 {
@@ -170,6 +173,19 @@ impl Drop for Navegador {
             });
         }
     }
+}
+
+/// Perfil descartável no Linux: o lixo temporário do próprio Chrome (pastas `.org.chromium.*`)
+/// vai para uma pasta curta apagada junto com o perfil, em vez de ficar em `/tmp`. Curta porque o
+/// Chrome cria um socket lá dentro e o caminho de socket tem limite de 108 bytes; com a pasta
+/// temporária longa, fica como estava.
+fn pasta_curta_para_o_chrome() -> Option<PathBuf> {
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
+    let uuid = uuid::Uuid::new_v4().simple().to_string();
+    let pasta = std::env::temp_dir().join(format!("zc{}", &uuid[..8]));
+    (pasta.as_os_str().len() <= 40 && std::fs::create_dir_all(&pasta).is_ok()).then_some(pasta)
 }
 
 fn roda_como_root() -> bool {
@@ -254,6 +270,12 @@ impl Navegador {
             .stderr(std::process::Stdio::null())
             .kill_on_drop(true);
         cmd.args(&op.argumentos);
+        let lixo_do_chrome = temporario
+            .as_ref()
+            .and_then(|_| pasta_curta_para_o_chrome());
+        if let Some(tmp) = &lixo_do_chrome {
+            cmd.env("TMPDIR", tmp);
+        }
         if op.sem_janela {
             cmd.args([
                 "--headless=new",
@@ -279,7 +301,7 @@ impl Navegador {
                 tempo_limite: op.tempo_limite,
             }),
             processo: Some(processo),
-            perfil_temporario: temporario,
+            perfil_temporario: temporario.into_iter().chain(lixo_do_chrome).collect(),
         };
         let ws = match nav_parcial.processo.as_mut() {
             Some(p) => ler_porta(&perfil, Duration::from_secs(60), p).await?,
@@ -287,6 +309,38 @@ impl Navegador {
         };
         nav_parcial.conexao = Self::ligar(&ws, op.tempo_limite).await?;
         Ok(nav_parcial)
+    }
+
+    /// Abre o motor leve (F34.24), com toda a rede dele passando por `proxy` (`http://IP:PORTA`).
+    pub async fn abrir_leve(
+        exe: &Path,
+        proxy: &str,
+        tempo_limite: Duration,
+    ) -> Resultado<Navegador> {
+        let pasta = std::env::temp_dir().join(format!("zylos-leve-{}", uuid::Uuid::new_v4()));
+        let aberto = async {
+            let p = crate::leve::abrir(exe, proxy, &pasta, tempo_limite).await?;
+            let mut pedido =
+                p.ws.as_str()
+                    .into_client_request()
+                    .map_err(|e| ErroCdp::NaoAbriu(e.to_string()))?;
+            let senha = HeaderValue::from_str(&format!("Bearer {}", p.senha))
+                .map_err(|e| ErroCdp::NaoAbriu(e.to_string()))?;
+            pedido.headers_mut().insert("Authorization", senha);
+            Ok((Self::ligar(pedido, tempo_limite).await?, p.filho))
+        }
+        .await;
+        match aberto {
+            Ok((conexao, filho)) => Ok(Navegador {
+                conexao,
+                processo: Some(filho),
+                perfil_temporario: vec![pasta],
+            }),
+            Err(e) => {
+                let _ = std::fs::remove_dir_all(&pasta);
+                Err(e)
+            }
+        }
     }
 
     /// Pede para o navegador fechar e espera um pouco. Só derrubar o processo, como faz o
@@ -305,11 +359,14 @@ impl Navegador {
         Ok(Navegador {
             conexao: Self::ligar(ws, tempo_limite).await?,
             processo: None,
-            perfil_temporario: None,
+            perfil_temporario: Vec::new(),
         })
     }
 
-    async fn ligar(ws: &str, tempo_limite: Duration) -> Resultado<Arc<Conexao>> {
+    async fn ligar(
+        ws: impl IntoClientRequest + Unpin,
+        tempo_limite: Duration,
+    ) -> Resultado<Arc<Conexao>> {
         let (sock, _) = tokio_tungstenite::connect_async(ws)
             .await
             .map_err(|e| ErroCdp::NaoAbriu(format!("websocket: {e}")))?;

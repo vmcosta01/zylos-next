@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Processo: consulta de andamento</title>
+</head>
+<body>
+<h1>Consulta de andamento do processo</h1>
+<p>VISIVEL-MUDA-2</p>
+<p>Consulte o andamento do seu processo informando o número do protocolo.</p>
+<script>
+setInterval(function () {
+history.pushState({}, '', '/andamento-' + Date.now());
+}, 50);
+</script>
+<p>Os prazos são contados em dias úteis, conforme a legislação.</p>
+<p>Imprima o extrato para acompanhar as movimentações.</p>
+</body>
+</html>

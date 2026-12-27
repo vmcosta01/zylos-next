@@ -1,0 +1,64 @@
+# 1. Objetivo e âmbito da política
+
+Esta política estabelece as regras gerais para viagens a trabalho realizadas por colaboradores que se deslocam entre cidades ou entre unidades da organização. O objetivo é garantir previsibilidade nos gastos, uniformidade no tratamento de despesas e segurança na prestação de contas, sem transformar cada deslocamento em uma negociação individual. A política vale para viagens nacionais e internacionais, desde que previamente autorizadas, e deve ser lida junto com os procedimentos de reserva e de pagamento.
+
+As despesas só são reembolsadas quando previstas nesta política e comprovadas por recibo, fatura ou extrato. Despesas fora do padrão aprovado precisam de justificativa escrita antes do embarque, para que o gestor possa avaliar se o custo adicional se justifica. O colaborador é responsável por guardar os comprovantes em ordem e por enviar o relatório dentro do prazo estabelecido, sob pena de retenção do valor até a regularização.
+
+[Tabela] Tabela 1: Limites diários por categoria de despesa.
+Categoria | Limite diário (R$) | Observação
+Hospedagem | 450 | Valor por diária
+Alimentação | 120 | Sem bebidas alcoólicas
+Transporte local | 80 | Táxi ou aplicativo
+Combustível | 150 | Veículo próprio
+
+A hospedagem deve ser reservada com antecedência mínima de cinco dias úteis, sempre em meios de hospedagem classificados como padrão, salvo justificativa aprovada. O colaborador deve preferir hotéis próximos ao local da atividade para reduzir deslocamentos e custos extras. Em caso de indisponibilidade, o gestor pode autorizar categoria superior, desde que o acréscimo seja justificado.
+
+O reembolso de alimentação segue teto diário e não inclui gorjetas acima de dez por cento do valor da refeição. Bebidas alcoólicas, lanches de conveniência e compras em postos de combustível não entram no reembolso de alimentação. O colaborador deve discriminar cada refeição no relatório, indicando data, local e valor, para facilitar a conferência.
+
+[Tabela] Tabela 2: Limites por meio de transporte.
+Meio de transporte | Limite por trecho (R$) | Condição
+Avião | 1.200 | Passagem econômica
+Ônibus | 350 | Leito ou executivo
+Trem | 400 | Segunda classe
+Carro alugado | 500 | Com seguro básico
+
+A escolha do meio de transporte deve considerar custo total, tempo de deslocamento e segurança. Quando o avião for mais barato que o ônibus, o colaborador deve optar pelo voo, mesmo que o tempo de viagem seja maior. Desvios de rota só são aceitos quando houver motivo operacional registrado no relatório, como visita a cliente ou reunião agendada.
+
+O pagamento do reembolso é feito no ciclo seguinte ao envio do relatório, desde que todos os documentos estejam legíveis e completos. Relatórios incompletos retornam ao colaborador para correção, o que pode atrasar o crédito. O colaborador deve conferir os valores lançados antes de assinar o recibo de recebimento.
+
+[Figura] Figura 1: Etapas do processo de viagem e reembolso.
+Texto lido na imagem: Fluxo de aprovação de viagem; 1. Solicitação de viagem; 2. Análise do gestor; 3. Reserva de hospedagem; 4. Embarque e execução; 5. Envio do relatório; 6. Pagamento do reembolso
+
+A solicitação de viagem deve ser feita pelo menos dez dias antes da data prevista, informando destino, motivo, datas e estimativa de custos. O gestor analisa a necessidade e aprova ou devolve a solicitação com ajustes. Após a aprovação, o colaborador pode reservar hospedagem e transporte, respeitando os limites desta política.
+
+O relatório de despesas deve ser enviado em até cinco dias úteis após o retorno, com todos os comprovantes digitalizados. O setor financeiro confere os valores, valida os limites e libera o pagamento. Qualquer divergência é comunicada ao colaborador, que tem prazo para apresentar esclarecimentos antes do fechamento do ciclo.
+
+[Figura] Figura 2: Distribuição das viagens por destino.
+Texto lido na imagem: Percentual de viagens por destino; Capital 42; Interior 31; Outros estados H (o); Exterior
+
+A distribuição das viagens mostra que a maior parte dos deslocamentos concentra-se na capital, seguida pelo interior. Viagens ao exterior são raras e exigem aprovação adicional da diretoria. O planejamento deve priorizar reuniões presenciais apenas quando o custo-benefício for evidente.
+
+O controle de viagens ajuda a identificar padrões de gasto e a negociar tarifas com fornecedores. Relatórios mensais consolidam os valores por categoria e por unidade, permitindo ajustes nos limites quando necessário. A análise é feita pelo setor financeiro, que apresenta os resultados à gestão a cada trimestre.
+
+[Equação] $$R = D \cdot (1 + m)$$
+
+O reembolso de despesas com hospedagem e alimentação é calculado a partir do valor documentado, acrescido de uma margem de ajuste quando houver despesas acessórias aprovadas. A fórmula abaixo resume o cálculo do valor final a ser creditado ao colaborador. O percentual de ajuste é definido pela tabela de categorias e pode variar conforme o tipo de viagem.
+
+A margem de ajuste não se aplica a passagens aéreas, que são pagas diretamente pela empresa. O colaborador deve lançar o valor da hospedagem e da alimentação separadamente no relatório, para que o sistema aplique a margem correta. Valores lançados de forma agrupada retornam para correção antes do pagamento.
+
+[Tabela] Tabela 3: Prazos e aprovações por tipo de viagem.
+Tipo de viagem | Prazo de solicitação | Prazo de relatório | Aprovação extra
+Nacional | 10 dias | 5 dias | Não
+Internacional | 20 dias | 5 dias | Sim
+Urgente | 48 horas | 3 dias | Sim
+
+Viagens internacionais exigem aprovação da diretoria e apresentação de passaporte válido, além de seguro de viagem contratado pela empresa. O colaborador deve informar o número do passaporte e a validade com antecedência, para evitar contratempos na emissão dos documentos. A empresa não se responsabiliza por atrasos causados por documentos vencidos.
+
+Viagens urgentes, marcadas em menos de dez dias, precisam de justificativa operacional e aprovação do gestor imediato. O custo adicional de hospedagem em última hora pode ser aceito, desde que o colaborador demonstre que não havia alternativa razoável. O relatório de viagem urgente segue o mesmo padrão das demais, sem redução de exigências.
+
+[Figura] Figura 3: Valores médios de reembolso por categoria.
+Texto lido na imagem: Reembolso médio por categoria (R$); Hospedagem 380; Alimentação —"T; Transporte 210; Combustível co
+
+Os valores médios de reembolso mostram que a hospedagem é a maior parcela dos gastos, seguida pelo transporte. A alimentação representa uma fração menor, o que reforça a importância de reservar com antecedência. O setor financeiro usa esses dados para revisar os limites periodicamente.
+
+A política é revisada anualmente, com base nos relatórios de gastos e nas sugestões dos colaboradores. Alterações entram em vigor após publicação interna e comunicação aos gestores. Dúvidas sobre a interpretação de algum item devem ser encaminhadas ao setor financeiro antes da viagem, para evitar interpretações divergentes.

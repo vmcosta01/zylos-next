@@ -378,6 +378,8 @@ pub struct GovernancaEgress {
     livro: Option<Arc<dyn Livro>>,
     /// Tenant da execução, gravado em cada [`RegistroChamada`] (o SOAR abre o incidente nele).
     tenant: Option<String>,
+    /// Dono da execução, gravado em cada [`RegistroChamada`].
+    dono: Option<String>,
 }
 
 impl Default for GovernancaEgress {
@@ -402,12 +404,19 @@ impl GovernancaEgress {
             segredos,
             livro: None,
             tenant: None,
+            dono: None,
         }
     }
 
     /// O tenant da execução, para os registros do livro.
     pub fn com_tenant(mut self, tenant: &str) -> Self {
         self.tenant = Some(tenant.to_string());
+        self
+    }
+
+    /// O dono da execução, para os registros do livro.
+    pub fn com_dono(mut self, dono: &str) -> Self {
+        self.dono = Some(dono.to_string());
         self
     }
 
@@ -537,7 +546,7 @@ impl Governanca for GovernancaEgress {
             aprovacao_passo: feito.aprovacao.map(|(p, _)| p),
             aprovado_por: feito.aprovacao.and_then(|(_, q)| q.map(str::to_string)),
             tenant: self.tenant.clone(),
-            dono: None,
+            dono: self.dono.clone(),
             instante: chrono::Utc::now(),
             segredos: if feito
                 .decisao
