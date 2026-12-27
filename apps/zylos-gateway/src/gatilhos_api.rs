@@ -320,7 +320,7 @@ impl Gatilhos {
         saem
     }
 
-    /// Marca o disparo de um gatilho (o aviso MCP não passa por [`filtrar`]).
+    /// Marca o disparo de um gatilho (o aviso MCP não passa por [`Self::filtrar`]).
     fn anotar(&self, pasta: &Caminho, d: &Disparo, agora: Instant) {
         if let Ok(mut u) = self.ultimos.lock() {
             u.insert(
