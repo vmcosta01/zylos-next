@@ -7,7 +7,8 @@
 //! - [`embutidas`]: ferramentas que não dependem de nada externo (`relogio.agora`,
 //!   `matematica.calcular`).
 
-#![forbid(unsafe_code)]
+// Só `arquivos_indice::ntfs`, que fala com o Windows, abre exceção.
+#![deny(unsafe_code)]
 
 pub mod a2a;
 pub mod acordar;
@@ -16,6 +17,7 @@ pub mod ambiente;
 pub mod argumentos;
 pub mod armazem;
 pub mod arquivos;
+mod arquivos_indice;
 pub mod auditoria_externa;
 #[cfg(feature = "codigo")]
 pub mod codigo;

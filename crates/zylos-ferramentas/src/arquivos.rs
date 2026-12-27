@@ -9,6 +9,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use serde_json::{json, Value};
 
+use crate::arquivos_indice::{self, ordenar, Achado, Busca, ErroBusca, Procura};
 use crate::fora_do_laco::{conferir, fora_do_laco};
 use crate::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 
@@ -234,12 +235,17 @@ macro_rules! ferramenta {
 ferramenta!(
     Listar,
     "arquivos.listar",
-    "Lista arquivos e pastas do espaço de trabalho.",
+    "Lista arquivos e pastas do espaço de trabalho. Com \"nome\", acha pelo nome em \"caminho\" e \
+     em todas as pastas dela, na hora mesmo numa pasta enorme.",
     json!({
         "type": "object",
         "properties": {
             "caminho": {"type": "string", "description": "Pasta relativa ao espaço. Padrão: raiz."},
-            "recursivo": {"type": "boolean"}
+            "recursivo": {"type": "boolean"},
+            "nome": {
+                "type": "string", "minLength": 1, "maxLength": 200,
+                "description": "Pedaços do nome, em qualquer ordem, sem diferença de maiúsculas e acentos, ou um curinga como *.pdf."
+            }
         },
         "additionalProperties": false
     }),
@@ -252,6 +258,9 @@ impl Ferramenta for Listar {
         &self.perfil
     }
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
+        if let Some(nome) = a.get("nome").and_then(Value::as_str) {
+            return achar_pelo_nome(caminho_arg(&a), nome, ctx).await;
+        }
         let recursivo = a.get("recursivo").and_then(Value::as_bool).unwrap_or(false);
         let pasta = caminho_arg(&a);
         if let Some(arm) = &ctx.armazem {
@@ -342,6 +351,95 @@ impl Ferramenta for Listar {
         };
         Ok(Saida::texto(texto).com_dados(json!({ "itens": itens })))
     }
+}
+
+/// 34.16: `arquivos.listar` com `nome`.
+async fn achar_pelo_nome(pasta: &str, nome: &str, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
+    let procura = Procura::nova(nome).ok_or_else(|| {
+        ErroFerramenta::ArgumentosInvalidos("diga em \"nome\" um pedaço do nome".into())
+    })?;
+    let armazem = ctx.armazem.clone();
+    let raiz = if armazem.is_some() {
+        None
+    } else {
+        Some(raiz(ctx)?)
+    };
+    let pasta = pasta.to_string();
+    let busca = fora_do_laco(&ctx.cancelar, move |cancelar| {
+        if let Some(arm) = armazem {
+            return achar_no_armazem(arm.as_ref(), &pasta, &procura);
+        }
+        let raiz = raiz.ok_or_else(|| ErroFerramenta::falhou("sem espaço de trabalho"))?;
+        let base = resolver(&raiz, &pasta)?;
+        let mut busca =
+            arquivos_indice::achar(&base, &procura, MAX_ACHADOS, &|| cancelar.is_cancelled())
+                .map_err(|e| match e {
+                    ErroBusca::Cancelada => ErroFerramenta::Cancelada,
+                    outro => ErroFerramenta::falhou(outro.to_string()),
+                })?;
+        for a in &mut busca.achados {
+            a.caminho = relativo_a(&raiz, &base.join(&a.caminho));
+        }
+        Ok(busca)
+    })
+    .await?;
+    let mut linhas: Vec<String> = busca
+        .achados
+        .iter()
+        .map(|a| match a.pasta {
+            true => format!("{}/", a.caminho),
+            false => a.caminho.clone(),
+        })
+        .collect();
+    if linhas.is_empty() {
+        linhas.push(format!("nada com o nome {nome:?}"));
+    }
+    if busca.total > busca.achados.len() {
+        linhas.push(format!(
+            "[AMOSTRA: {} de {}; diga mais do nome ou uma pasta em \"caminho\"]",
+            busca.achados.len(),
+            busca.total
+        ));
+    }
+    if !busca.completa {
+        linhas.push(
+            "[INCOMPLETO: a pasta é grande e ainda falta ler uma parte. Repita daqui a pouco ou \
+             diga uma pasta mais funda em \"caminho\"]"
+                .into(),
+        );
+    }
+    let itens: Vec<Value> = busca
+        .achados
+        .iter()
+        .map(|a| json!({"caminho": a.caminho, "tipo": if a.pasta { "pasta" } else { "arquivo" }}))
+        .collect();
+    Ok(Saida::texto(linhas.join("\n"))
+        .com_dados(json!({"itens": itens, "total": busca.total, "completa": busca.completa})))
+}
+
+/// O rascunho em memória não está no disco: a busca olha a lista do armazém.
+fn achar_no_armazem(
+    arm: &dyn crate::armazem::Armazem,
+    pasta: &str,
+    procura: &Procura,
+) -> Result<Busca, ErroFerramenta> {
+    let mut achados: Vec<Achado> = arm
+        .listar(pasta, true)?
+        .into_iter()
+        .filter(|e| procura.casa(e.caminho.rsplit('/').next().unwrap_or(&e.caminho)))
+        .map(|e| Achado {
+            pasta: e.tipo == crate::armazem::TipoEntrada::Pasta,
+            caminho: e.caminho,
+        })
+        .collect();
+    ordenar(&mut achados, procura);
+    let total = achados.len();
+    achados.truncate(MAX_ACHADOS);
+    Ok(Busca {
+        achados,
+        total,
+        completa: true,
+    })
 }
 
 ferramenta!(
@@ -902,6 +1000,58 @@ mod tests {
             r.registrar_arc(f).unwrap();
         }
         r
+    }
+
+    /// 34.16: pelo nome, em todas as pastas, no disco e no rascunho em memória.
+    #[tokio::test]
+    async fn listar_com_nome_acha_nas_subpastas() {
+        for sobreposto in [false, true] {
+            let d = tempfile::tempdir().unwrap();
+            let c = if sobreposto {
+                ctx_sobreposicao(&d)
+            } else {
+                ctx(&d)
+            };
+            let r = reg();
+            for caminho in [
+                "casos/2026/Petição inicial.txt",
+                "casos/recurso.txt",
+                "peticao.md",
+            ] {
+                r.chamar(
+                    "arquivos.escrever",
+                    json!({"caminho": caminho, "conteudo": "x"}),
+                    &c,
+                )
+                .await
+                .unwrap();
+            }
+            let achar = |args: Value| {
+                let (r, c) = (&r, &c);
+                async move {
+                    let s = r.chamar("arquivos.listar", args, c).await.unwrap();
+                    let itens = s.dados.unwrap()["itens"].clone();
+                    itens
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|i| i["caminho"].as_str().unwrap().to_string())
+                        .collect::<Vec<_>>()
+                }
+            };
+            assert_eq!(
+                achar(json!({"nome": "peticao"})).await,
+                ["peticao.md", "casos/2026/Petição inicial.txt"]
+            );
+            assert_eq!(
+                achar(json!({"nome": "*.txt", "caminho": "casos"})).await,
+                ["casos/recurso.txt", "casos/2026/Petição inicial.txt"]
+            );
+            let vazio = r
+                .chamar("arquivos.listar", json!({"nome": " * "}), &c)
+                .await;
+            assert!(vazio.is_err());
+        }
     }
 
     #[tokio::test]
