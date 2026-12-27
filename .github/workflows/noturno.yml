@@ -19,7 +19,9 @@ on:
   schedule:
     # 19h23 de Brasília. O GitHub atrasa a agenda: de 17 a 23/12/2026 ela saiu de 5 a 8 horas
     # depois da hora marcada. Marcada para as 3h, começava de manhã, com o Victor no PC.
-    # Os jobs do PC só trabalham se começarem entre 23h e 7h (passo "É de madrugada?").
+    # Os jobs do PC só trabalham se começarem entre 23h e 7h (passo "É de madrugada?"). Quando
+    # a agenda sai antes disso (em 26/12 foi às 22h43), o job `esperar` segura o PC até as 23h.
+    # Job do PC que começa fora da hora fica vermelho, com "não testado" no resumo.
     - cron: "23 22 * * *"
   workflow_dispatch:
     inputs:
@@ -43,6 +45,25 @@ env:
   ZYLOS_TETO_CUSTO_USD: "0.60"
 
 jobs:
+  esperar:
+    # Runner do GitHub, sem código nem segredos: só segura os jobs do PC até as 23h.
+    name: Esperar a madrugada
+    if: github.repository == 'vmcosta01/zylos-next' && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions: {}
+    # Das 19h às 23h são 240 min.
+    timeout-minutes: 250
+    steps:
+      - name: Espera até as 23h de Brasília
+        run: |
+          agora=$(( ($(date -u +%s) - 3 * 3600) % 86400 ))
+          if [ "$agora" -ge $((19 * 3600)) ] && [ "$agora" -lt $((23 * 3600)) ]; then
+            # Um minuto a mais: o relógio do PC pode estar um pouco atrasado.
+            falta=$((23 * 3600 - agora + 60))
+            echo "Faltam $((falta / 60)) min para as 23h de Brasília."
+            sleep "$falta"
+          fi
+
   deriva:
     # F33 (33.16): auditor noturno de deriva entre documento e código. Não usa chave nem o PC:
     # roda num runner do GitHub, grava o relatório no resumo do job e como artefato. A catraca
@@ -232,7 +253,9 @@ jobs:
     # com o Python e o Node que ele usa. Roda toda noite junto e à mão com alvo=sandbox-nativo.
     # Sem segredos: nenhuma chave entra neste job.
     name: Sandbox nativo (PC do Victor)
-    if: github.repository == 'vmcosta01/zylos-next' && github.event_name != 'pull_request' && github.event_name != 'pull_request_target' && inputs.alvo != 'evolucao-skills' && inputs.alvo != 'anneal'
+    needs: [esperar]
+    # `!cancelled()`: à mão, o `esperar` é pulado e este job roda assim mesmo.
+    if: ${{ !cancelled() && github.repository == 'vmcosta01/zylos-next' && github.event_name != 'pull_request' && github.event_name != 'pull_request_target' && inputs.alvo != 'evolucao-skills' && inputs.alvo != 'anneal' }}
     runs-on: [self-hosted, Windows, zylos-noturno]
     # Com -j 1 e o target frio a compilação passa de 60 min (24/12/2026: estourou no 4º bloco;
     # os 3 primeiros passaram).
@@ -256,8 +279,10 @@ jobs:
         run: |
           $hora = [DateTime]::UtcNow.AddHours(-3).Hour
           if ($env:EVENTO -eq 'schedule' -and $hora -ge 7 -and $hora -lt 23) {
-            Write-Output "::warning::Fora da madrugada (${hora}h em Brasilia): pulado para poupar o PC."
+            Write-Output "::error::Nao testado: comecou as ${hora}h de Brasilia, fora da madrugada (23h as 7h)."
+            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Value "**Nao testado** ($env:GITHUB_JOB): comecou as ${hora}h de Brasilia, fora da madrugada."
             Add-Content -Path $env:GITHUB_OUTPUT -Value 'rodar=nao'
+            exit 1
           } else {
             Add-Content -Path $env:GITHUB_OUTPUT -Value 'rodar=sim'
           }
@@ -320,8 +345,10 @@ jobs:
         run: |
           $hora = [DateTime]::UtcNow.AddHours(-3).Hour
           if ($env:EVENTO -eq 'schedule' -and $hora -ge 7 -and $hora -lt 23) {
-            Write-Output "::warning::Fora da madrugada (${hora}h em Brasilia): pulado para poupar o PC."
+            Write-Output "::error::Nao testado: comecou as ${hora}h de Brasilia, fora da madrugada (23h as 7h)."
+            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Value "**Nao testado** ($env:GITHUB_JOB): comecou as ${hora}h de Brasilia, fora da madrugada."
             Add-Content -Path $env:GITHUB_OUTPUT -Value 'rodar=nao'
+            exit 1
           } else {
             Add-Content -Path $env:GITHUB_OUTPUT -Value 'rodar=sim'
           }
@@ -363,8 +390,8 @@ jobs:
 
   ao-vivo:
     # Um job do PC por vez (needs + max-parallel: 1): o outro executor fica livre para o `delegar`.
-    # Em série, os modelos que começarem depois das 7h de Brasília são pulados pelo passo
-    # "Tem chave e modelo, e é de madrugada?".
+    # Em série, os modelos que começarem depois das 7h de Brasília não rodam e ficam
+    # vermelhos, com "não testado" (passo "Tem chave e modelo, e é de madrugada?").
     name: Ao vivo (${{ matrix.provedor }} ${{ matrix.modelo }}${{ matrix.texto && ' por texto' || '' }})
     needs: [sandbox-nativo]
     if: ${{ !cancelled() && (github.repository == 'vmcosta01/zylos-next' && github.event_name != 'pull_request' && github.event_name != 'pull_request_target' && inputs.alvo != 'sandbox-nativo' && inputs.alvo != 'evolucao-skills' && inputs.alvo != 'anneal') }}
@@ -425,8 +452,10 @@ jobs:
             echo "::warning::${{ matrix.provedor }}: sem segredo ou sem variável de modelo; teste ao vivo pulado."
             echo "rodar=nao" >> "$GITHUB_OUTPUT"
           elif [ "$EVENTO" = schedule ] && [ "$hora" -ge 7 ] && [ "$hora" -lt 23 ]; then
-            echo "::warning::começou às ${hora}h de Brasília, fora da madrugada: pulado para não pesar no PC."
+            echo "::error::Não testado: começou às ${hora}h de Brasília, fora da madrugada (23h às 7h)."
+            echo "**Não testado** ($MODELO${{ matrix.texto && ' por texto' || '' }}): começou às ${hora}h de Brasília, fora da madrugada." >> "$GITHUB_STEP_SUMMARY"
             echo "rodar=nao" >> "$GITHUB_OUTPUT"
+            exit 1
           else
             echo "rodar=sim" >> "$GITHUB_OUTPUT"
           fi
@@ -536,7 +565,8 @@ jobs:
           motivo="rodada completa (${{ github.event_name }})"
           if [ "${{ github.event_name }}" = schedule ] && [ "$(date -u +%u)" != 7 ]; then
             motivo="rodada completa (sem base)"
-            # Noite com job pulado pela hora também termina verde: só vale como base a que
+            # Noite sem a chave também termina verde (até 26/12/2026, a pulada pela hora
+            # também): só vale como base a que
             # guardou o resultado de todos os modelos.
             base=""
             while read -r noite sha; do
