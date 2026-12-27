@@ -341,7 +341,11 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
             .with_aprovacoes(approval_sqlite_store.clone()),
     );
     // Pausas do agente aparecem na caixa de aprovações (e decidir lá destrava a execução).
-    let ponte_aprovacoes = caixa_aprovacoes::Ponte::nova(approval_sqlite_store.clone());
+    let avisos_aprovacoes = caixa_aprovacoes::Avisos::novo(state.event_bus.clone());
+    let ponte_aprovacoes = caixa_aprovacoes::Ponte::com_avisos(
+        approval_sqlite_store.clone(),
+        avisos_aprovacoes.clone(),
+    );
     let approval_sqlite_store_skills = approval_sqlite_store.clone();
     // F18.8: saúde detalhada (só quem administra a instalação).
     let saude_detalhada = saude::rotas(approval_sqlite_store.clone());
@@ -407,7 +411,9 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
     // Registro de contratos de skills: pasta `ZYLOS_SKILLS_DIR` (padrão `data/skills`).
     // F33: o assimilador pede aprovação na mesma caixa para instalar plugins portados.
     let skills_registry = skills_api::create_skills_router(
-        skills_api::SkillsState::do_ambiente().com_aprovacoes(approval_sqlite_store_skills),
+        skills_api::SkillsState::do_ambiente()
+            .com_aprovacoes(approval_sqlite_store_skills)
+            .com_avisos(avisos_aprovacoes),
     );
     // Federação: nós de `ZYLOS_FEDERATION_PEERS`, sondados pelo health de cada um.
     let federation =
