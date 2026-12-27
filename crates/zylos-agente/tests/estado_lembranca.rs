@@ -60,7 +60,8 @@ fn texto(m: &Mensagem) -> String {
 
 #[tokio::test]
 async fn compactacao_traz_estado_e_lembranca() {
-    std::env::set_var("ZYLOS_ESTADO_COMPACTO", "1");
+    // O estado (F44.5) vem ligado de fábrica; só a lembrança (F44.6) precisa da chave.
+    std::env::remove_var("ZYLOS_ESTADO_COMPACTO");
     std::env::set_var("ZYLOS_LEMBRANCA", "1");
     std::env::set_var("ZYLOS_DOBRAS", "0");
     std::env::set_var("ZYLOS_GRAFO_TRABALHO", "0");

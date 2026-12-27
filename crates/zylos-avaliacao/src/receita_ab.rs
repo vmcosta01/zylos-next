@@ -36,6 +36,12 @@ pub fn hash_plano(plano: &str) -> String {
     format!("{:x}", Sha256::digest(plano.replace('\r', "").as_bytes()))
 }
 
+/// Hash (sha256 hex) do executável que está rodando, para não misturar versões numa medição.
+pub fn hash_programa() -> std::io::Result<String> {
+    let bytes = std::fs::read(std::env::current_exe()?)?;
+    Ok(format!("{:x}", Sha256::digest(bytes)))
+}
+
 /// Gerador pequeno e estável (splitmix64): a mesma semente dá a mesma ordem em qualquer
 /// máquina e versão.
 fn proximo(estado: &mut u64) -> u64 {
