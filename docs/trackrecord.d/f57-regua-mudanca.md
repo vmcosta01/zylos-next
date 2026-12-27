@@ -24,4 +24,6 @@
     sozinha, com tudo salvo, quando o provedor falha em 3 execuções seguidas. Falha do provedor
     não conta como erro do modelo.
   - Os dados da régua geral não mudaram (teste com o hash dos textos das 12 tarefas).
-  - Nenhuma chave mudou de fábrica neste registro.
+- ✅ 44.5: ligada de fábrica, porque cumpriu os dois aceites; `ZYLOS_ESTADO_COMPACTO=0` desliga.
+  A medição não provou ganho nas respostas; o ganho visto foi não reler arquivo já editado.
+- 🟡 44.6: continua desligada de fábrica (`ZYLOS_LEMBRANCA=1` liga).

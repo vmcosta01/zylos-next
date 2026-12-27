@@ -81,8 +81,8 @@ provedor muda.
 - O CCR guarda a saída inteira no depósito. A visão compacta não é a saída.
 - A poda de ferramentas é ligada por padrão. Com `ZYLOS_F52_PODA=sombra` ela
 só anuncia. Com `ZYLOS_F52_PODA=0` ela desliga.
-- O estado de 2 KB e a lembrança estão desligados por padrão. Ligue com
-`ZYLOS_ESTADO_COMPACTO=1` e `ZYLOS_LEMBRANCA=1`.
+- O estado de 2 KB está ligado por padrão. Com `ZYLOS_ESTADO_COMPACTO=0` ele
+desliga. A lembrança está desligada por padrão. Ligue com `ZYLOS_LEMBRANCA=1`.
 - A compactação ociosa age acima de 50% do limite, após 5 minutos sem chamada.
 `ZYLOS_COMPACTAR_OCIOSO_MIN` muda os minutos. `0` desliga.
 - O código não oferece um comando para medir economia sem rodar um exemplo.

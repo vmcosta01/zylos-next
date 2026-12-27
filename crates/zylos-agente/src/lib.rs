@@ -7227,7 +7227,7 @@ impl Agente {
             tirar_raciocinio(e);
             // F56.4: o grafo de trabalho atravessa a compactação inteiro.
             dobras::renovar_nota_do_grafo(e);
-            // F44.5: estado de 2 KB sem modelo (desligado por padrão até o 57.7 no PC).
+            // F44.5: estado de 2 KB sem modelo (`ZYLOS_ESTADO_COMPACTO=0` desliga).
             estado_compacto::renovar(e);
             let depois_bytes = trocados
                 .iter()

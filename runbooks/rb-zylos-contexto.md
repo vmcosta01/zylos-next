@@ -53,7 +53,7 @@ Saída grande de ferramenta não some. O texto inteiro vai para um depósito e o
 | --- | --- |
 | `ZYLOS_COMPACTAR_OCIOSO_MIN` | Muda os minutos da compactação ociosa. Padrão 5. `0` desliga. |
 | `ZYLOS_MINIFICAR` | Minificação do que vai ao modelo: desligado, leve (padrão), medio ou alto. |
-| `ZYLOS_ESTADO_COMPACTO` | Liga o estado de 2 KB depois da compactação. `1` liga. Desligado por padrão. |
+| `ZYLOS_ESTADO_COMPACTO` | Estado de 2 KB depois da compactação. Ligado por padrão. `0` desliga. |
 | `ZYLOS_LEMBRANCA` | Liga a lembrança empurrada depois da compactação. `1` liga. Desligado por padrão. |
 | `ZYLOS_LEMBRANCA_PERCENTIL` | Calibra o percentil da nota RRF para a lembrança entrar. Padrão 75. |
 | `ZYLOS_RETENCAO` | Política de retenção de resultado por ferramenta. |
@@ -107,7 +107,7 @@ Saída grande de ferramenta não some. O texto inteiro vai para um depósito e o
 | Uma ferramenta sumiu da lista | Poda por uso real: 5 execuções seguidas sem uso | Chame a ferramenta podada. O laço volta a mandar todas |
 | O erro real sumiu da visão compacta | A saída tinha mais da metade das linhas de erro | A visão não compacta quando mais da metade é erro |
 | A lembrança não aparece depois da compactação | `ZYLOS_LEMBRANCA` desligado por padrão | Ligue com `ZYLOS_LEMBRANCA=1` |
-| O estado de 2 KB não aparece | `ZYLOS_ESTADO_COMPACTO` desligado por padrão | Ligue com `ZYLOS_ESTADO_COMPACTO=1` |
+| O estado de 2 KB não aparece | `ZYLOS_ESTADO_COMPACTO=0` definido no ambiente | Apague a variável e abra o zylos de novo |
 | A saída guardada não é achada | A chave expirou: 30 min sem uso ou 4 h no máximo | Peça a ferramenta de novo |
 | O contexto passa de 50% sem compactar | A compactação ociosa espera 5 minutos sem chamada | Aguarde ou rode `/compactar` |
 
