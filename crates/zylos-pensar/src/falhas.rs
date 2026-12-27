@@ -157,10 +157,38 @@ pub fn trecho_com_pedido(texto: &str, chave: &Segredo, cab: &HeaderMap) -> Strin
     }
 }
 
+/// Começo das chaves que o `serde_json` reserva para si (`raw_value`, `arbitrary_precision`).
+const CHAVE_INTERNA: &str = "$serde_json::private::";
+
+/// O campo que guarda, como texto, argumentos que não dá para usar.
+pub const ARGUMENTOS_INVALIDOS: &str = "_argumentos_invalidos";
+
+/// O valor tem, em algum nível, uma chave que o `serde_json` reserva para si? Ao reler um
+/// objeto que começa por ela, ele falha (a execução gravada não abre mais) ou, com a chave
+/// sozinha, troca o objeto inteiro pelo conteúdo dela (defeito 231).
+pub fn tem_chave_interna(v: &Value) -> bool {
+    match v {
+        Value::Object(m) => m
+            .iter()
+            .any(|(k, v)| k.starts_with(CHAVE_INTERNA) || tem_chave_interna(v)),
+        Value::Array(a) => a.iter().any(tem_chave_interna),
+        _ => false,
+    }
+}
+
+/// Troca argumentos com chave interna do `serde_json` pelo texto deles, que se grava e se relê
+/// igual. A ferramenta recusa a chamada, e o modelo recebe o erro.
+pub fn conter_chave_interna(argumentos: &mut Value) {
+    if tem_chave_interna(argumentos) {
+        *argumentos = serde_json::json!({ ARGUMENTOS_INVALIDOS: argumentos.to_string() });
+    }
+}
+
 const LIMITE_REPARO: usize = 1 << 20;
 
 /// Conserta argumentos de ferramenta que vieram cortados ou sujos (cerca markdown, texto em
-/// volta, vírgula sobrando, string ou chaves sem fechar). Só devolve um objeto JSON.
+/// volta, vírgula sobrando, string ou chaves sem fechar). Só devolve um objeto JSON, e nunca um
+/// com chave interna do `serde_json` ([`tem_chave_interna`]).
 pub fn reparar_json(bruto: &str) -> Option<Value> {
     if bruto.len() > LIMITE_REPARO {
         return None;
@@ -176,7 +204,7 @@ pub fn reparar_json(bruto: &str) -> Option<Value> {
     let objeto = |t: &str| {
         serde_json::from_str::<Value>(t)
             .ok()
-            .filter(Value::is_object)
+            .filter(|v| v.is_object() && !tem_chave_interna(v))
     };
     if let Some(v) = objeto(s) {
         return Some(v);
@@ -378,6 +406,32 @@ mod testes {
         for (bruto, esperado) in casos {
             assert_eq!(reparar_json(bruto), Some(esperado), "{bruto}");
         }
+    }
+
+    #[test]
+    fn chave_interna_do_serde_json_nao_passa() {
+        // A entrada que o fuzz achou (defeito 231), e a mesma chave mais para dentro.
+        for bruto in [
+            r#"{"o":"r","$serde_json::private::RawValue":"[0E2,2222"#,
+            r#"{"o":[{"a":1,"$serde_json::private::RawValue":"{}"}]}"#,
+            r#"{"o":{"a":1,"\u0024serde_json::private::Number":"1"}}"#,
+        ] {
+            assert_eq!(reparar_json(bruto), None, "{bruto}");
+        }
+        // No texto de um valor ela é só texto.
+        let v = json!({"texto": "$serde_json::private::RawValue"});
+        assert_eq!(reparar_json(&v.to_string()), Some(v));
+    }
+
+    #[test]
+    fn argumentos_contidos_se_releem_iguais() {
+        let mut v = json!({"a": 1, "$serde_json::private::RawValue": "{\"caminho\":\"outro\"}"});
+        conter_chave_interna(&mut v);
+        assert!(v[ARGUMENTOS_INVALIDOS].is_string());
+        assert_eq!(serde_json::from_str::<Value>(&v.to_string()).unwrap(), v);
+        let mut bom = json!({"a": {"b": [1]}});
+        conter_chave_interna(&mut bom);
+        assert_eq!(bom, json!({"a": {"b": [1]}}));
     }
 
     #[test]

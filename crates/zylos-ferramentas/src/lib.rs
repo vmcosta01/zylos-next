@@ -1236,6 +1236,17 @@ fn validar_chamada(
     esquema: &Value,
     argumentos: &Value,
 ) -> Result<(), ErroFerramenta> {
+    // Também quando o esquema aceita qualquer campo: o texto guardado não é argumento, e a chave
+    // interna do `serde_json` não se relê igual (defeito 231).
+    if argumentos
+        .get(zylos_pensar::falhas::ARGUMENTOS_INVALIDOS)
+        .is_some()
+        || zylos_pensar::falhas::tem_chave_interna(argumentos)
+    {
+        return Err(ErroFerramenta::ArgumentosInvalidos(
+            "os argumentos não são um objeto JSON que dê para usar; mande de novo".into(),
+        ));
+    }
     if nome.starts_with("mcp.") && mcp_skills::tem_referencia(argumentos) {
         return validar_com(v, esquema, &mcp_skills::como_texto(argumentos));
     }
@@ -1579,6 +1590,20 @@ mod tests {
         let r = Registro::com_embutidas();
         let so = r.filtrar(|n| casa_padrao("matematica.*", n));
         assert_eq!(so.nomes().collect::<Vec<_>>(), vec!["matematica.calcular"]);
+    }
+
+    #[test]
+    fn argumentos_que_nao_dao_para_usar_sao_recusados_mesmo_com_esquema_aberto() {
+        let esquema = json!({"type": "object"});
+        let v = JSONSchema::compile(&esquema).unwrap();
+        for a in [
+            json!({"_argumentos_invalidos": "{"}),
+            json!({"x": {"$serde_json::private::RawValue": "1"}}),
+        ] {
+            let e = validar_chamada("mcp.x.y", &v, &esquema, &a).unwrap_err();
+            assert!(matches!(e, ErroFerramenta::ArgumentosInvalidos(_)), "{e:?}");
+        }
+        assert!(validar_chamada("mcp.x.y", &v, &esquema, &json!({"x": 1})).is_ok());
     }
 
     #[tokio::test]

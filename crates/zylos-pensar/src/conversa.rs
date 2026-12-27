@@ -779,8 +779,9 @@ pub fn extrair_conversa(lingua: Lingua, v: &Value) -> Result<RespostaConversa, E
                         // F39.13: JSON quebrado (cerca markdown, vírgula sobrando, corte no meio)
                         // é consertado; o que não tem conserto vai como está e o agente devolve
                         // o erro ao modelo.
-                        crate::falhas::reparar_json(bruto)
-                            .unwrap_or_else(|| json!({"_argumentos_invalidos": bruto}))
+                        crate::falhas::reparar_json(bruto).unwrap_or_else(
+                            || json!({ crate::falhas::ARGUMENTOS_INVALIDOS: bruto }),
+                        )
                     };
                     chamadas.push(ChamadaFerramenta {
                         id: id.to_string(),
