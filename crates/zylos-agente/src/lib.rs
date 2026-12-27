@@ -998,10 +998,7 @@ impl Agente {
             return None;
         };
         let caminho = c.argumentos["caminho"].as_str()?;
-        let chave = format!(
-            "{caminho}|{}|{}",
-            c.argumentos["inicio_linha"], c.argumentos["max_linhas"]
-        );
+        let chave = leituras::chave(&c.argumentos)?;
         let passo = e.passos.len() as u32;
         let nota = e.leituras.conferir(&chave, caminho, texto, passo)?;
         let ainda_visivel = e.mensagens.iter().any(|m| match m {
@@ -1010,7 +1007,13 @@ impl Agente {
                 .any(|p| matches!(p, Parte::Texto { texto: t } if t == texto)),
             _ => false,
         });
-        ainda_visivel.then_some(nota)
+        if ainda_visivel {
+            return Some(nota);
+        }
+        // Encurtada na conversa, a leitura volta inteira, e a cópia velha só ocuparia espaço (147).
+        e.leituras.releu(&chave, passo);
+        trocar_copias_velhas(e, &chave, caminho, texto);
+        None
     }
 
     /// Os caminhos que a chamada grava (C2).
@@ -3545,7 +3548,14 @@ impl Agente {
                     .filter(|p| p.tipo == TipoPasso::Ferramenta)
                     .filter_map(|p| p.detalhe["nome"].as_str().map(String::from))
                     .collect();
-                if f52_poda::chamou_podada(&e.ferramentas_podadas, &chamadas) {
+                // A que ele abriu com `ferramentas.abrir` já voltou, sozinha.
+                let fechadas: Vec<String> = e
+                    .ferramentas_podadas
+                    .iter()
+                    .filter(|n| !economia::aberta_a_pedido(n, &e.categorias_abertas))
+                    .cloned()
+                    .collect();
+                if f52_poda::chamou_podada(&fechadas, &chamadas) {
                     e.ferramentas_podadas.clear();
                     let a = f52_sombra::Anuncio {
                         item: "52.3",
@@ -3556,17 +3566,15 @@ impl Agente {
                     e.fechar_passo(i);
                 }
             }
-            let podadas = &e.ferramentas_podadas;
-            let ofertadas: Vec<_> = todas
-                .iter()
-                .filter(|d| !podadas.contains(&d.nome))
-                .cloned()
-                .collect();
             economia::abrir_contexto_se_arquivado(
                 &mut e.categorias_abertas,
                 !e.arquivo_contexto.vazio(),
             );
-            let mut definicoes = economia::definicoes_da_volta(&ofertadas, &e.categorias_abertas);
+            let mut definicoes = economia::definicoes_da_volta(
+                &todas,
+                &e.categorias_abertas,
+                &e.ferramentas_podadas,
+            );
             let nomes = economia::NomesCurtos::aplicar_entre(&mut definicoes, &todas);
             // F25.1j: as do cliente AG-UI e a do estado compartilhado, sempre visíveis.
             definicoes.extend(cliente::definicoes(e));
@@ -7078,7 +7086,8 @@ impl Agente {
 
     /// F52.3: no início, as ferramentas sem uso no bot. Em sombra (`ZYLOS_F52_PODA=sombra`)
     /// só anuncia quantas sairiam e quantos tokens por volta isso pouparia; ligada, tira da
-    /// lista desta execução (voltam todas se o modelo chamar uma delas).
+    /// lista desta execução. O modelo vê os nomes em `ferramentas.abrir` e abre a que precisar
+    /// (voltam todas se ele chamar uma sem abrir).
     async fn podar_ferramentas(&self, e: &mut Execucao) {
         let Some(pasta) = &self.fatos_projeto else {
             return;
@@ -7129,15 +7138,15 @@ impl Agente {
         // categorias abertas); `ABRIR` não conta.
         let existentes: Vec<_> = self.ferramentas.definicoes();
         let nomes: Vec<String> = existentes.iter().map(|d| d.nome.clone()).collect();
-        let todas: Vec<_> = existentes
-            .into_iter()
-            .filter(|d| !e.ferramentas_podadas.contains(&d.nome))
-            .collect();
-        let ofertadas: Vec<String> = economia::definicoes_da_volta(&todas, &e.categorias_abertas)
-            .into_iter()
-            .map(|d| d.nome)
-            .filter(|n| n != economia::ABRIR)
-            .collect();
+        let ofertadas: Vec<String> = economia::definicoes_da_volta(
+            &existentes,
+            &e.categorias_abertas,
+            &e.ferramentas_podadas,
+        )
+        .into_iter()
+        .map(|d| d.nome)
+        .filter(|n| n != economia::ABRIR)
+        .collect();
         let p = f52_armazem::aprender_e_guardar(pasta, e, &ofertadas, &nomes).await;
         if p.anuncios.is_empty() {
             return;
@@ -7570,17 +7579,22 @@ fn bytes_de_texto(m: &Mensagem) -> usize {
     }
 }
 
-/// F39.19: compactar agora compensa a reescrita do cache de prompt? Sem chamadas com cache
-/// ainda, ou com `ZYLOS_BREAK_EVEN=0`, sempre compensa. Mexer num resultado antigo perde quase
-/// todo o prefixo cacheado; a economia é o que sai, em cada um dos passos que ainda restam.
+/// F39.19: compactar agora compensa a reescrita do cache de prompt? Mexer num resultado antigo
+/// perde quase todo o prefixo cacheado; a economia é o que sai.
 fn compactar_compensa(e: &Execucao, alvo: usize) -> bool {
+    let atual = tokens_estimados(e);
+    reescrever_compensa(e, atual, atual.saturating_sub(alvo))
+}
+
+/// Perder `perdidos` tokens de prefixo cacheado para poupar `poupados` em cada um dos passos que
+/// ainda restam compensa? Sem chamadas com cache ainda, ou com `ZYLOS_BREAK_EVEN=0`, sempre.
+fn reescrever_compensa(e: &Execucao, perdidos: usize, poupados: usize) -> bool {
     let desligado = std::env::var("ZYLOS_BREAK_EVEN")
         .map(|v| v == "0" || v.eq_ignore_ascii_case("desligado"))
         .unwrap_or(false);
     if desligado || e.cache_prompt.cache_lido_total == 0 {
         return true;
     }
-    let atual = tokens_estimados(e);
     // Mesmo contador que o laço usa contra `max_passos`.
     let restantes = e
         .limites
@@ -7588,12 +7602,65 @@ fn compactar_compensa(e: &Execucao, alvo: usize) -> bool {
         .saturating_sub(e.gasto.chamadas_modelo)
         .max(1);
     cache_prefixo::vale_reescrever(
-        atual as u64,
-        atual.saturating_sub(alvo) as u64,
+        perdidos as u64,
+        poupados as u64,
         restantes as u64,
         &cache_prefixo::ANTHROPIC_PADRAO,
     )
     .0
+}
+
+/// Troca por uma linha o que sobrou, já encurtado, das leituras anteriores de `chave` com este
+/// mesmo começo. Com cache de prompt, só quando a economia paga reescrever a conversa dali em
+/// diante.
+fn trocar_copias_velhas(e: &mut Execucao, chave: &str, caminho: &str, texto: &str) {
+    // Menos que o começo que toda poda mantém.
+    const COMECO: usize = 500;
+    let comeco: String = texto.chars().take(COMECO).collect();
+    let nota = format!("[relido] {caminho} não mudou; a leitura inteira está mais abaixo.");
+    let ids: Vec<&str> = e
+        .mensagens
+        .iter()
+        .filter_map(|m| match m {
+            Mensagem::Assistente { chamadas, .. } => Some(chamadas),
+            _ => None,
+        })
+        .flatten()
+        .filter(|c| {
+            c.nome == "arquivos.ler" && leituras::chave(&c.argumentos).as_deref() == Some(chave)
+        })
+        .map(|c| c.id.as_str())
+        .collect();
+    let velhas: Vec<(usize, usize)> = e
+        .mensagens
+        .iter()
+        .enumerate()
+        .filter_map(|(i, m)| match m {
+            Mensagem::ResultadoFerramenta {
+                id_chamada, partes, ..
+            } if ids.contains(&id_chamada.as_str()) => match partes.first() {
+                Some(Parte::Texto { texto: t }) if t.starts_with(&comeco) => {
+                    Some((i, t.len().saturating_sub(nota.len())))
+                }
+                _ => None,
+            },
+            _ => None,
+        })
+        .filter(|(_, poupa)| *poupa > 0)
+        .collect();
+    let Some(&(primeira, _)) = velhas.first() else {
+        return;
+    };
+    let poupados: usize = velhas.iter().map(|(_, poupa)| poupa).sum();
+    let dali: usize = e.mensagens[primeira..].iter().map(bytes_de_texto).sum();
+    if !reescrever_compensa(e, dali / 4, poupados / 4) {
+        return;
+    }
+    for (i, _) in velhas {
+        if let Mensagem::ResultadoFerramenta { partes, .. } = &mut e.mensagens[i] {
+            partes[0] = Parte::texto(nota.clone());
+        }
+    }
 }
 
 /// Depois de mexer no histórico, o raciocínio assinado não vale mais: a Anthropic recusa

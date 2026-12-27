@@ -64,7 +64,7 @@ impl Veredito {
 enum Resultado {
     Verde,
     Vermelho(String),
-    NaoCompilou,
+    NaoCompilou(String),
 }
 
 pub fn rodar(mut args: Vec<String>) -> Result<()> {
@@ -112,8 +112,16 @@ pub fn rodar(mut args: Vec<String>) -> Result<()> {
     crates.sort();
     crates.dedup();
     for c in &crates {
-        if !matches!(testar(&raiz, c)?, Resultado::Verde) {
-            bail!("os testes de {c} já falham sem mutação: conserte antes de medir as guardas");
+        match testar(&raiz, c)? {
+            Resultado::Verde => {}
+            Resultado::Vermelho(saida) => {
+                eprintln!("{}", falhas(&saida));
+                bail!("os testes de {c} já falham sem mutação: conserte antes de medir as guardas");
+            }
+            Resultado::NaoCompilou(erro) => {
+                eprintln!("{erro}");
+                bail!("{c} não compila sem mutação: conserte antes de medir as guardas");
+            }
         }
     }
     let mut resultados = Vec::new();
@@ -260,12 +268,36 @@ fn testar(raiz: &Path, pacote: &str) -> Result<Resultado> {
     if saida.status.success() {
         return Ok(Resultado::Verde);
     }
-    let erro = String::from_utf8_lossy(&saida.stderr);
+    let erro = String::from_utf8_lossy(&saida.stderr).into_owned();
     Ok(if erro.contains("could not compile") {
-        Resultado::NaoCompilou
+        Resultado::NaoCompilou(erro)
     } else {
-        Resultado::Vermelho(String::from_utf8_lossy(&saida.stdout).into_owned())
+        // O motivo de um binário que caiu (sinal, memória) só sai no stderr.
+        let fim: Vec<&str> = erro.lines().rev().take(20).collect();
+        let mut texto = String::from_utf8_lossy(&saida.stdout).into_owned();
+        for l in fim.iter().rev() {
+            texto.push_str(l);
+            texto.push('\n');
+        }
+        Resultado::Vermelho(texto)
     })
+}
+
+/// As linhas que dizem o que falhou: os testes vermelhos e tudo depois do primeiro `failures:`.
+/// Sem nenhuma (o binário caiu no meio), o fim da saída.
+fn falhas(saida: &str) -> String {
+    let linhas: Vec<&str> = saida.lines().collect();
+    let corte = linhas
+        .iter()
+        .position(|l| l.trim() == "failures:")
+        .unwrap_or(linhas.len().saturating_sub(40));
+    linhas
+        .iter()
+        .enumerate()
+        .filter(|(i, l)| *i >= corte || l.trim_end().ends_with("... FAILED"))
+        .map(|(_, l)| *l)
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// O teste `nome` aparece como vermelho na saída do libtest (`test a::b::nome ... FAILED`)?
@@ -392,7 +424,7 @@ fn mutar_e_testar(raiz: &Path, g: &Guarda) -> Result<Veredito> {
             _ => Veredito::Pega,
         },
         Resultado::Verde => Veredito::Morta,
-        Resultado::NaoCompilou => Veredito::Invalida,
+        Resultado::NaoCompilou(_) => Veredito::Invalida,
     })
 }
 
@@ -445,6 +477,16 @@ mod testes {
             teste: None,
             redundante: None,
         }
+    }
+
+    #[test]
+    fn falhas_mostra_o_nome_do_teste_vermelho() {
+        let saida = "running 2 tests\ntest a::boa ... ok\ntest a::ruim ... FAILED\n\n\
+                     failures:\n\n---- a::ruim stdout ----\npanicked: motivo\n";
+        let f = falhas(saida);
+        assert!(f.contains("test a::ruim ... FAILED"), "{f}");
+        assert!(f.contains("panicked: motivo"), "{f}");
+        assert!(!f.contains("a::boa"), "{f}");
     }
 
     #[test]

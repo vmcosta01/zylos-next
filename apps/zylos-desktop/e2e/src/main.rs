@@ -327,7 +327,8 @@ async fn primeira_vez(
         if !processos::vivo(app_pid) || !gateways.iter().all(|p| processos::vivo(*p)) {
             bail!("fechar a janela derrubou o app ou o gateway");
         }
-        "X escondeu a janela; app e gateway vivos"
+        reabrir_depois_de_fechar_por_fora(app, app_pid, pastas).await?;
+        "X escondeu a janela; app e gateway vivos; depois de um pedido de fechar vindo de fora, abrir de novo trouxe a janela"
     } else {
         "X da janela não conferido (só no Windows)"
     };
@@ -343,6 +344,42 @@ async fn primeira_vez(
     Ok(format!(
         "assistente com o provedor falso, \"Dá 42.\" com matematica.calcular, aprovação pelo cartão, {bandeja}, sair sem gateway sobrando"
     ))
+}
+
+/// Defeito 211: um `taskkill` sem `/F` pede para fechar todas as janelas do app, também as
+/// internas. O app continua vivo, e abri-lo de novo (o atalho do menu Iniciar) traz a janela.
+async fn reabrir_depois_de_fechar_por_fora(app: &Path, pid: u32, pastas: &Pastas) -> Result<()> {
+    let saida = tokio::process::Command::new("taskkill")
+        .args(["/PID", &pid.to_string()])
+        .output()
+        .await
+        .context("taskkill não rodou")?;
+    if !saida.status.success() {
+        bail!(
+            "taskkill recusou: {}",
+            String::from_utf8_lossy(&saida.stderr)
+        );
+    }
+    // O pedido vai para a fila de cada janela: dá tempo de ele ser atendido.
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    if !processos::vivo(pid) {
+        bail!("o pedido de fechar vindo de fora derrubou o app");
+    }
+    let mut segunda = tokio::process::Command::new(app)
+        .envs(pastas.ambiente(&[]))
+        .kill_on_drop(true)
+        .spawn()
+        .context("abrir o app de novo")?;
+    tokio::time::timeout(Duration::from_secs(30), segunda.wait())
+        .await
+        .context("a segunda abertura não terminou")??;
+    esperar_ate(
+        "abrir de novo não trouxe a janela depois de um pedido de fechar vindo de fora",
+        Duration::from_secs(10),
+        Duration::from_millis(100),
+        || janela::visivel(pid) == Some(true),
+    )
+    .await
 }
 
 /// `[aprovacao] sempre = ["matematica.*"]` no `bot.toml`, mantendo o resto.

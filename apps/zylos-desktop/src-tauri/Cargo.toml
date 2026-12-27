@@ -54,6 +54,8 @@ libc = "0.2"
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = [
   "Win32_Foundation",
+  # Só pelos testes de `janelas_internas`: `WNDCLASSW` fica atrás deste recurso.
+  "Win32_Graphics_Gdi",
   "Win32_Security",
   "Win32_Storage_FileSystem",
   "Win32_Storage_Packaging_Appx",

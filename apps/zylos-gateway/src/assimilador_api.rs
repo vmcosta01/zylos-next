@@ -641,8 +641,12 @@ async fn post_porte(
                 dono: Some(quem.0.dono.clone()),
                 ..Default::default()
             };
-            match store.do_tenant(&quem.0.tenant).create(pedido).await {
-                Ok(id) => corpo["aprovacao_id"] = json!(id),
+            let store = store.do_tenant(&quem.0.tenant);
+            match store.create(pedido).await {
+                Ok(id) => {
+                    st.avisos().criado(&store, &id).await;
+                    corpo["aprovacao_id"] = json!(id);
+                }
                 Err(e) => corpo["aprovacao_erro"] = json!(e.to_string()),
             }
         }

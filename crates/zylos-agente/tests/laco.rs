@@ -5806,6 +5806,52 @@ async fn releitura_sem_mudanca_devolve_ja_lido() {
     assert!(total * 10 <= resultados[0].len() * 12, "{total}");
 }
 
+/// 147: com outra chamada no meio, a cópia antiga é encurtada e a releitura volta inteira. A
+/// conversa fica com uma cópia só, e cinco leituras custam até 1,2 vez uma.
+#[tokio::test]
+async fn releitura_depois_de_encurtar_deixa_uma_copia_so() {
+    let d = tempfile::tempdir().unwrap();
+    let raiz = d.path().canonicalize().unwrap();
+    std::fs::write(raiz.join("a.txt"), "linha do arquivo a\n".repeat(160)).unwrap();
+    std::fs::write(raiz.join("b.txt"), "outro\n").unwrap();
+    let ler = |id: &str, arq: &str| chamadas(&[(id, "arquivos.ler", json!({"caminho": arq}))]);
+    let mut roteiro: Vec<_> = (1..=5)
+        .flat_map(|i| {
+            [
+                ler(&format!("a{i}"), "a.txt"),
+                chamadas(&[(
+                    format!("b{i}").as_str(),
+                    "arquivos.ler",
+                    json!({"caminho": "b.txt", "inicio_linha": 1, "max_linhas": i}),
+                )]),
+            ]
+        })
+        .collect();
+    roteiro.push(texto("pronto"));
+    let a = Agente::novo(Roteiro::com(roteiro), Registro::com_nativas()).com_pasta_fixa(raiz);
+    let mut p = pedido("leia a.txt");
+    p.aprovacao.nunca = vec!["arquivos.ler".into()];
+    let e = a.executar(p, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    let de_a: Vec<usize> = e
+        .mensagens
+        .iter()
+        .filter_map(|m| match m {
+            Mensagem::ResultadoFerramenta {
+                id_chamada, partes, ..
+            } if id_chamada.starts_with('a') => match &partes[0] {
+                Parte::Texto { texto } => Some(texto.len()),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect();
+    assert_eq!(de_a.len(), 5);
+    let inteira = *de_a.iter().max().unwrap();
+    assert!(inteira >= 3_000, "{de_a:?}");
+    assert!(de_a.iter().sum::<usize>() * 10 <= inteira * 12, "{de_a:?}");
+}
+
 /// CÓRTEX C1: trocar uma asserção por `assert!(true)` num arquivo editado impede concluir.
 #[tokio::test]
 async fn catraca_de_assercoes_impede_concluir_com_teste_enfraquecido() {

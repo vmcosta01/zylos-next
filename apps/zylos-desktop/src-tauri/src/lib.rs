@@ -26,6 +26,8 @@ pub mod eventos;
 pub mod gateway;
 pub mod importar;
 pub mod inicio;
+#[cfg(windows)]
+pub mod janelas_internas;
 pub mod logs;
 pub mod menu_app;
 pub mod mover;
@@ -483,6 +485,13 @@ pub fn run() {
 
             preparar_links(app);
             bandeja::criar(app.handle())?;
+            // Depois da bandeja e do atalho: as janelas internas já existem (defeito 211).
+            #[cfg(windows)]
+            for classe in
+                janelas_internas::proteger(&janelas_internas::classes(&app.config().identifier))
+            {
+                tracing::warn!("janela interna sem proteção contra fechar por fora: {classe}");
+            }
             ouvir_avisos(app.handle().clone(), controle);
             ouvir_painel(app.handle().clone(), ouvinte, http, url, token);
             let atualizador = atualizacao::Atualizador::novo();
