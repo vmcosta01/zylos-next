@@ -29,13 +29,15 @@ const PASTA_PADRAO: &str = "docs/explicacao";
 const PAGINAS_POR_CHAMADA: u64 = 5;
 /// Páginas pedidas juntas: cada grupo é gravado antes do seguinte.
 const POR_GRUPO: usize = 5;
+/// Com menos frases que isto, a página não explica nada.
+const MINIMO_DE_FRASES: usize = 2;
 
 /// O que há no lugar da página de uma parte.
 enum Estado {
     Falta,
     /// Feita pelo zylos; com os arquivos citados que mudaram.
     Feita(Pagina, Vec<String>),
-    /// Existe e não é do zylos, ou perdeu o guia do fim: ninguém mexe.
+    /// Existe e não se lê, não é do zylos ou perdeu o guia do fim: ninguém mexe.
     Alheia,
 }
 
@@ -87,10 +89,12 @@ impl<'a> Livro<'a> {
     }
 
     fn estado(&self, nome: &str) -> Estado {
-        let Ok(texto) = std::fs::read_to_string(self.pasta.join(nome)) else {
-            return Estado::Falta;
+        let lida = match std::fs::read_to_string(self.pasta.join(nome)) {
+            Ok(texto) => Pagina::ler(&texto),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Estado::Falta,
+            Err(_) => None,
         };
-        match Pagina::ler(&texto) {
+        match lida {
             Some(p) => {
                 let mudados = p.mudados(|a| self.textos.get(a).copied());
                 let mudados = mudados.into_iter().map(String::from).collect();
@@ -186,14 +190,18 @@ impl<'a> Livro<'a> {
             };
             let aprovadas = ler_conferencia(&voto.unwrap_or_default(), afirmacoes.len());
             let todas = afirmacoes.len();
-            let boas: Vec<Afirmacao> = afirmacoes
+            let mut boas: Vec<Afirmacao> = afirmacoes
                 .into_iter()
                 .zip(aprovadas)
                 .filter_map(|(a, sim)| sim.then_some(a))
                 .collect();
-            // Página sem a frase de abertura ou sem o que a parte faz não explica nada.
-            let tem = |s: Secao| boas.iter().any(|a| a.secao == s);
-            if !tem(Secao::Resumo) || !tem(Secao::OQueFaz) {
+            // Abertura reprovada: a primeira frase do que a parte faz abre a página.
+            if !boas.iter().any(|a| a.secao == Secao::Resumo) {
+                if let Some(a) = boas.iter_mut().find(|a| a.secao == Secao::OQueFaz) {
+                    a.secao = Secao::Resumo;
+                }
+            }
+            if boas.len() < MINIMO_DE_FRASES || boas.iter().all(|a| a.secao != Secao::Resumo) {
                 feito.sem_resposta.push(parte.nome.clone());
                 continue;
             }

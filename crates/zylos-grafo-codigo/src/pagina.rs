@@ -40,8 +40,12 @@ impl Pagina {
     /// `None` quando o arquivo não é uma página do zylos, ou perdeu o guia.
     pub fn ler(texto: &str) -> Option<Self> {
         let (corpo, resto) = texto.rsplit_once(ABRE_GUIA)?;
-        let guia = serde_json::from_str(resto.trim_end().strip_suffix(FECHA_GUIA.trim_start())?);
-        let mut corpo: Vec<String> = corpo.lines().map(|l| l.trim_end().to_string()).collect();
+        let (guia, depois) = resto.split_once(FECHA_GUIA)?;
+        let guia = serde_json::from_str(guia);
+        // O que a pessoa escreveu depois do guia também é página.
+        let mut corpo: Vec<String> = (corpo.lines().chain(depois.lines()))
+            .map(|l| l.trim_end().to_string())
+            .collect();
         if let Some(aviso) = corpo.iter().position(|l| l.starts_with(AVISO)) {
             // Com a linha em branco que veio junto.
             corpo.drain(aviso.saturating_sub(1)..=aviso);
@@ -299,8 +303,7 @@ pub fn pagina_da_parte<'t>(
         if let Some(t) = titulo {
             corpo.extend([t.to_string(), String::new()]);
         }
-        let quantas = if titulo.is_none() { 1 } else { usize::MAX };
-        for a in desta.take(quantas) {
+        for a in desta {
             let marca = if titulo.is_none() { "" } else { "- " };
             corpo.push(format!("{marca}{} {}", a.frase, onde.citacao(&a.lugar)));
             citados.push(&a.lugar);
@@ -399,7 +402,8 @@ mod testes {
                 "\n## Por onde",
                 "\nNota minha -- com traços.\nSegunda linha.\n\n## Por onde",
                 1,
-            );
+            )
+            + "Escrito no fim do arquivo.\n";
         for volta in 0..3 {
             let antiga = Pagina::ler(&texto).unwrap();
             assert_eq!(antiga.tiradas(), [errada]);
@@ -412,6 +416,12 @@ mod testes {
             texto = antiga.refeita(pagina(&[&teima, &vizinha])).em_texto(&[]);
             assert!(!texto.contains("- Ao fechar, o cofre apaga"), "{texto}");
             assert!(texto.contains(&vizinha));
+            assert_eq!(
+                texto
+                    .matches("\n\nEscrito no fim do arquivo.\n\n<!--")
+                    .count(),
+                1
+            );
             assert_eq!(texto.matches("vai para o disco").count(), 1, "{texto}");
             assert_eq!(texto.matches("\n## ").count(), 2, "{texto}");
             assert!(texto.contains("Nota minha -- com traços.\nSegunda linha.\n\n## Por"));

@@ -41,6 +41,18 @@ pub enum Secao {
     PorOndeLer,
 }
 
+impl Secao {
+    /// Frases da seção, no pedido e na página.
+    fn maximo(self) -> usize {
+        match self {
+            Self::Resumo => 1,
+            Self::OQueFaz => 6,
+            Self::ComoFunciona => 10,
+            Self::PorOndeLer => 5,
+        }
+    }
+}
+
 /// Uma frase sobre o código e a linha que a sustenta.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Afirmacao {
@@ -219,9 +231,11 @@ pub fn pedido_pagina(
          começar a ler, do mais fácil ao mais fundo (2 a 5 linhas).\n\
          - frase: uma afirmação completa, que se entende sozinha, sem `|`. Explique o termo \
          técnico na primeira vez.\n\
-         - N:LINHA: o número do arquivo e a linha que provam a frase.\n\
+         - N:LINHA: o número do arquivo e a linha que provam a frase: o comentário que diz isso ou \
+         a função que faz isso. Linha de `mod`, `use` ou `import` só tem nome e não prova nada.\n\
          - trecho: um pedaço dessa mesma linha, copiado igual, com 12 letras ou mais.\n\
-         Só afirme o que as linhas citadas mostram. Na dúvida, deixe de fora.",
+         Quem confere só vê o código em volta da linha citada: afirme o que dá para ver ali, e \
+         cite um lugar diferente em cada frase. Na dúvida, deixe de fora. No máximo 21 linhas.",
         nome = parte.nome,
     );
     (pedido, numerados)
@@ -242,9 +256,10 @@ fn trecho_numerado(arquivo: &str, texto: &str, g: &GrafoCodigo) -> String {
             .is_some_and(|l| l.trim_start().starts_with("pub ") || l.starts_with("export "));
         (!publica, s.linha)
     });
+    // O módulo de testes no fim; `#[cfg(test)]` em cima de um `use` não corta o arquivo.
     let testes = linhas
-        .iter()
-        .position(|l| l.starts_with("#[cfg(test)]"))
+        .windows(2)
+        .position(|l| l[0] == "#[cfg(test)]" && l[1].starts_with("mod ") && l[1].ends_with('{'))
         .unwrap_or(linhas.len());
     let mut mostrar: BTreeSet<usize> = (0..testes.min(LINHAS_DO_TOPO)).collect();
     for s in simbolos {
@@ -288,10 +303,17 @@ pub fn ler_pagina(
     textos: &HashMap<&str, &str>,
 ) -> Vec<Afirmacao> {
     let mut vistas = HashSet::new();
+    let mut quantas = BTreeMap::new();
     resposta
         .lines()
         .filter_map(|l| ler_afirmacao(l, numerados, textos))
         .filter(|a| vistas.insert(a.frase.to_lowercase()))
+        .filter(|a| {
+            // Modelo em repetição não vira página sem fim.
+            let vaga = quantas.entry(a.secao).or_insert(0usize);
+            *vaga += 1;
+            *vaga <= a.secao.maximo()
+        })
         .collect()
 }
 
@@ -344,7 +366,7 @@ fn achar_trecho(texto: &str, dita: usize, trecho: &str) -> Option<usize> {
     let mut achadas: Vec<usize> = texto
         .lines()
         .enumerate()
-        .filter(|(_, l)| junto(l).contains(&trecho))
+        .filter(|(_, l)| !so_nomeia(l) && junto(l).contains(&trecho))
         .map(|(i, _)| i + 1)
         .collect();
     achadas.sort_by_key(|l| l.abs_diff(dita));
@@ -353,6 +375,14 @@ fn achar_trecho(texto: &str, dita: usize, trecho: &str) -> Option<usize> {
         [unica] => Some(unica),
         _ => None,
     }
+}
+
+/// Declarar ou importar um módulo diz o nome dele, não o que ele faz.
+fn so_nomeia(linha: &str) -> bool {
+    let linha = linha.trim_start().trim_start_matches("pub ");
+    ["mod ", "use ", "import ", "from "]
+        .iter()
+        .any(|c| linha.starts_with(c))
 }
 
 pub const SISTEMA_CONFERIR: &str = "Você confere afirmações sobre código contra o próprio código. \
