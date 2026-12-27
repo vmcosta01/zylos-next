@@ -19,7 +19,7 @@ use acervo::Novidades;
 use cliente::{Credencial, Endereco};
 use estado::{conferir_numero, numero20, Estado};
 
-mod acervo;
+pub(crate) mod acervo;
 mod cliente;
 pub mod estado;
 pub(crate) mod html;

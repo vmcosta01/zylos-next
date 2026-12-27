@@ -40,6 +40,7 @@ pub mod apoio;
 pub mod ato;
 pub use zylos_gravacao::transcricao as audiencia;
 pub mod autos;
+pub mod aviso_cliente;
 pub mod banca;
 pub mod calendario;
 pub mod calendario_tribunal;

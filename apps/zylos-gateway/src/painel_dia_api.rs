@@ -6,6 +6,8 @@
 //! - `PUT /api/v1/painel-dia/config` `{ "oab", "uf", "sufixos" }`.
 //! - `POST /api/v1/painel-dia/itens/:id` `{ "acao": "visto|conferir|desfazer|concluir|reabrir" }`.
 //! - `POST` e `GET /api/v1/painel-dia/itens/:id/certidao`: guarda e baixa o PDF.
+//! - `POST /api/v1/painel-dia/itens/:id/aviso` `{ "bot" }`: o rascunho de aviso ao cliente. A
+//!   pessoa revisa e copia; não há rota que envie.
 //! - `POST /api/v1/painel-dia/processos/ignorar` `{ "processo", "ignorar" }`.
 
 #![allow(
@@ -17,7 +19,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::{
-    extract::Path,
+    extract::{Path, State},
     http::{header, StatusCode},
     response::{IntoResponse, Response},
     routing::{get, post, put},
@@ -25,9 +27,14 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::json;
+use zylos_agente::Cerebro;
+use zylos_juridico::aviso_cliente::INSTRUCAO;
+use zylos_juridico::painel_dia::Aviso;
 use zylos_juridico_ferramentas::consulta_djen::Api;
-use zylos_juridico_ferramentas::dia::{Acao, Config, Dia};
+use zylos_juridico_ferramentas::dia::{Acao, Config, Dia, Pedido, Preparo};
+use zylos_pensar::conversa::Mensagem;
 
+use crate::execucoes_api::{cerebro_do_bot, ExecucoesState};
 use crate::identidade::Identidade;
 
 pub(crate) type Ambiente = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
@@ -36,6 +43,16 @@ pub(crate) type Ambiente = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 pub(crate) struct Base {
     pub casa: PathBuf,
     pub ambiente: Ambiente,
+}
+
+/// À parte das outras: acha o modelo do bot no estado do gateway.
+pub fn rotas_do_aviso() -> Router<ExecucoesState> {
+    Router::new()
+        .route("/painel-dia/itens/:id/aviso", post(avisar))
+        .layer(Extension(Base {
+            casa: zylos_pensar::casa_zylos(&crate::bots_api::ambiente),
+            ambiente: Arc::new(crate::bots_api::ambiente),
+        }))
 }
 
 pub fn rotas<S: Clone + Send + Sync + 'static>() -> Router<S> {
@@ -228,6 +245,78 @@ async fn baixar_certidao(
         (header::CACHE_CONTROL, "no-store"),
     ];
     Ok((cabecalhos, pdf).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct QuemEscreve {
+    bot: String,
+}
+
+async fn avisar(
+    quem: Identidade,
+    State(st): State<ExecucoesState>,
+    Extension(base): Extension<Base>,
+    Path(id): Path<String>,
+    Json(QuemEscreve { bot }): Json<QuemEscreve>,
+) -> Result<Json<Aviso>, Response> {
+    let dia = dia_de(&quem, &base)?;
+    let d = dia.clone();
+    let hoje = chrono::Local::now().date_naive();
+    let pedido = match no_disco(move || d.preparar_aviso(&id, hoje)).await? {
+        Preparo::SemItem => return Err(feito_ou_404(false)),
+        Preparo::Recusado(motivo) => return Err(erro(StatusCode::UNPROCESSABLE_ENTITY, motivo)),
+        Preparo::Pronto(aviso) => return Ok(Json(aviso)),
+        Preparo::Escrever(pedido) => pedido,
+    };
+    let cerebro = cerebro_do_bot(&st, &quem.tenant, &bot).await.map_err(|e| {
+        erro(
+            StatusCode::BAD_REQUEST,
+            format!("o bot {bot} não carregou: {e}"),
+        )
+    })?;
+    escrever(&dia, pedido, &*cerebro, &quem.dono)
+        .await
+        .map(Json)
+}
+
+/// Pede o rascunho ao modelo; recusado, pede mais uma vez dizendo por quê.
+async fn escrever(
+    dia: &Dia,
+    mut pedido: Pedido,
+    cerebro: &dyn Cerebro,
+    quem: &str,
+) -> Result<Aviso, Response> {
+    let mut mensagem = pedido.mensagem.clone();
+    let mut problemas = Vec::new();
+    for _ in 0..2 {
+        let resposta = cerebro
+            .pensar(INSTRUCAO, &[Mensagem::usuario(&mensagem)], &[])
+            .await
+            .map_err(|e| {
+                let e = zylos_pensar::erro_do_provedor(e);
+                erro(StatusCode::BAD_GATEWAY, e.to_string())
+            })?;
+        match dia
+            .guardar_aviso(&pedido, &resposta.texto(), quem)
+            .map_err(falha)?
+        {
+            Ok(aviso) => return Ok(aviso),
+            Err(p) => problemas = p,
+        }
+        let motivos = pedido.mascarar(&problemas.join("\n- "));
+        mensagem = format!(
+            "{}\n\nO rascunho anterior foi recusado por isto, não repita:\n- {motivos}",
+            pedido.mensagem
+        );
+    }
+    Err(erro(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        format!(
+            "o rascunho foi recusado duas vezes: {}",
+            problemas.join("; ")
+        ),
+    ))
 }
 
 #[derive(Deserialize)]
@@ -464,5 +553,99 @@ mod testes {
         let (_, valor) = ver("outro").await;
         assert_eq!(valor["config"], Value::Null);
         assert_eq!(valor["oab_da_instalacao"], false);
+    }
+
+    /// Um painel com uma sentença de hoje, e o pedido de aviso dela.
+    fn com_sentenca(casa: &Caminho) -> (Dia, Pedido) {
+        let hoje = chrono::Local::now().date_naive();
+        let registro = json!([{
+            "id": "s1", "origem": "djen", "processo": "PROCESSO-1", "tribunal": "TJES",
+            "orgao": "1ª Vara Cível", "classe": "PROCEDIMENTO COMUM CÍVEL",
+            "titulo": "Sentença", "nome": "Sentença",
+            "texto": "JULGO PROCEDENTE o pedido e condeno a ré a pagar R$ 1.234,56.",
+            "link": null, "data": hoje, "hash": null, "id_djen": 1, "cancelada": false,
+            "chegou_em": chrono::Utc::now(), "visto": false, "conferido": null,
+            "concluido_em": null,
+        }]);
+        let pasta = casa.join("painel-dia/acme");
+        std::fs::create_dir_all(&pasta).unwrap();
+        std::fs::write(pasta.join("registros.json"), registro.to_string()).unwrap();
+        let dia = Dia::novo(casa, "acme");
+        let Preparo::Escrever(pedido) = dia.preparar_aviso("s1", hoje).unwrap() else {
+            panic!("não quis escrever o aviso");
+        };
+        (dia, pedido)
+    }
+
+    /// Devolve as respostas dadas, uma por chamada, e guarda o que recebeu.
+    struct Escritor {
+        respostas: std::sync::Mutex<Vec<&'static str>>,
+        recebidas: std::sync::Mutex<Vec<String>>,
+    }
+
+    impl Escritor {
+        fn novo(respostas: &[&'static str]) -> Self {
+            Self {
+                respostas: std::sync::Mutex::new(respostas.iter().rev().copied().collect()),
+                recebidas: std::sync::Mutex::default(),
+            }
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl Cerebro for Escritor {
+        fn provedor(&self) -> &str {
+            "teste"
+        }
+        fn modelo(&self) -> &str {
+            "teste"
+        }
+        async fn pensar(
+            &self,
+            _sistema: &str,
+            mensagens: &[Mensagem],
+            ferramentas: &[zylos_pensar::conversa::DefinicaoFerramenta],
+        ) -> Result<zylos_pensar::conversa::RespostaConversa, zylos_pensar::linguas::ErroProvedor>
+        {
+            assert!(ferramentas.is_empty(), "quem escreve o aviso não age");
+            let recebida = serde_json::to_string(mensagens).unwrap();
+            self.recebidas.lock().unwrap().push(recebida);
+            let texto = self.respostas.lock().unwrap().pop().unwrap();
+            Ok(zylos_pensar::conversa::RespostaConversa {
+                partes: vec![zylos_pensar::conversa::Parte::texto(texto)],
+                chamadas: vec![],
+                motivo_parada: zylos_pensar::conversa::MotivoParada::Fim,
+                uso: None,
+            })
+        }
+    }
+
+    const FIEL: &str = "Saiu a sentença: a outra parte deve pagar R$ 1.234,56.";
+    const INVENTADO: &str = "Saiu a sentença: a outra parte deve pagar R$ 9.999,99.";
+
+    #[tokio::test]
+    async fn aviso_recusado_volta_ao_modelo_com_o_motivo() {
+        let (_pasta, casa) = casa_temporaria();
+        let (dia, pedido) = com_sentenca(&casa);
+        let escritor = Escritor::novo(&[INVENTADO, FIEL]);
+        let aviso = escrever(&dia, pedido, &escritor, "ana").await.unwrap();
+        assert_eq!((aviso.texto.as_str(), aviso.por.as_str()), (FIEL, "ana"));
+        let recebidas = escritor.recebidas.into_inner().unwrap();
+        assert!(!recebidas[0].contains("recusado"));
+        assert!(recebidas[1].contains("9.999,99"), "{}", recebidas[1]);
+    }
+
+    #[tokio::test]
+    async fn aviso_recusado_duas_vezes_nao_aparece_nem_fica_guardado() {
+        let (_pasta, casa) = casa_temporaria();
+        let (dia, pedido) = com_sentenca(&casa);
+        let escritor = Escritor::novo(&[INVENTADO, INVENTADO]);
+        let resposta = escrever(&dia, pedido, &escritor, "ana").await.unwrap_err();
+        assert_eq!(resposta.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let hoje = chrono::Local::now().date_naive();
+        assert!(matches!(
+            dia.preparar_aviso("s1", hoje).unwrap(),
+            Preparo::Escrever(_)
+        ));
     }
 }

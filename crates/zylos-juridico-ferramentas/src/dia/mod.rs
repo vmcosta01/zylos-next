@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::consulta_djen::Api;
 use crate::pje::{self, estado, Lido};
 use crate::{calendario_tjes, certidao_djen, djen};
+use zylos_juridico::aviso_cliente;
 use zylos_juridico::calendario::Calendario;
 use zylos_juridico::djen::Comunicacao;
 use zylos_juridico::movimentacoes::{self, Movimentacao, Sugestao};
@@ -21,6 +22,9 @@ use crate::certidao_djen::Certidao;
 
 use guarda::Dados;
 
+pub use aviso::{Pedido, Preparo};
+
+mod aviso;
 mod entrada;
 mod guarda;
 mod processos;
@@ -295,10 +299,19 @@ impl Dia {
         }
         let calendario = self.calendario();
         let lista_municipais = calendario_tjes::municipais(&self.pasta);
+        let avisos = aviso::ler(&self.pasta)?;
         let mut itens: Vec<Item> = dados
             .registros
             .iter()
-            .map(|r| self.item(r, &calendario, &lista_municipais))
+            .map(|r| {
+                self.item(
+                    r,
+                    &calendario,
+                    &lista_municipais,
+                    &avisos,
+                    agora.date_naive(),
+                )
+            })
             .collect();
         republicacao::ligar(&dados.registros, &mut itens);
         let mut fontes = vec![Fonte {
@@ -325,6 +338,8 @@ impl Dia {
         r: &Registro,
         calendario: &Calendario,
         lista_municipais: &calendario_tjes::ListaMunicipal,
+        avisos: &aviso::Avisos,
+        hoje: NaiveDate,
     ) -> Item {
         let mut sugestao = r.sugestao(calendario);
         if r.tribunal.eq_ignore_ascii_case("TJES") && !sugestao.contas.is_empty() {
@@ -365,6 +380,9 @@ impl Dia {
             chegou_em: r.chegou_em,
             visto: r.visto,
             cancelada: r.cancelada,
+            pode_aviso: !r.cancelada
+                && aviso_cliente::pode_avisar(sugestao.tipo)
+                && (hoje - r.data).num_days() <= aviso_cliente::RECENTE_DIAS,
             sugestao,
             conferido: r.conferido.clone(),
             concluido_em: r.concluido_em,
@@ -384,6 +402,7 @@ impl Dia {
                 .texto
                 .as_deref()
                 .map(|t| pje::html::texto(t).chars().take(TEOR_MAX).collect()),
+            aviso: aviso::do_item(avisos, r).cloned(),
         }
     }
 

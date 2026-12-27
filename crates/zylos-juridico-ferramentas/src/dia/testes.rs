@@ -683,3 +683,139 @@ async fn instalacao_nova_mostra_prazo_vencido_ha_pouco() {
         .contains("confira se o ato já foi cumprido"));
     assert!(!p.nada_a_fazer);
 }
+
+const SENTENCA: &str =
+    "Autor: Fulano Exemplo da Silva. Ante o exposto, JULGO PROCEDENTE o pedido e \
+condeno a ré a pagar R$ 1.234,56.";
+const FIEL: &str =
+    "Olá, [nome do cliente]. Saiu a sentença do seu processo: o juiz mandou a outra \
+parte pagar R$ 1.234,56.";
+
+fn sentenca(id: u32) -> Value {
+    let mut p = publicacao(id);
+    p["tipoDocumento"] = json!("Sentença");
+    p["texto"] = json!(SENTENCA);
+    p
+}
+
+fn hoje() -> NaiveDate {
+    Local::now().date_naive()
+}
+
+/// O id do único item do painel e o que `preparar_aviso` diz dele.
+async fn preparo_de(casa: &Path, item: Value) -> (Dia, String, Preparo) {
+    let dia = com_publicacoes(casa, &[item]).await;
+    let id = guarda::ler(&dia.pasta).unwrap().registros[0].id.clone();
+    let preparo = dia.preparar_aviso(&id, hoje()).unwrap();
+    (dia, id, preparo)
+}
+
+fn pedido(preparo: Preparo) -> Pedido {
+    match preparo {
+        Preparo::Escrever(p) => p,
+        Preparo::Recusado(m) => panic!("recusou: {m}"),
+        Preparo::Pronto(_) => panic!("já havia rascunho"),
+        Preparo::SemItem => panic!("não achou o item"),
+    }
+}
+
+fn motivo(preparo: Preparo) -> String {
+    match preparo {
+        Preparo::Recusado(m) => m,
+        _ => panic!("não recusou"),
+    }
+}
+
+#[tokio::test]
+async fn o_aviso_vai_ao_modelo_sem_nome_nem_processo() {
+    let casa = tempfile::tempdir().unwrap();
+    let mut item = sentenca(1);
+    let processo = item["numero_processo"].as_str().unwrap().to_string();
+    let formatado = zylos_juridico::cnj::ler(&processo).unwrap().formatado();
+    item["texto"] = json!(format!("Processo {formatado}. {SENTENCA}"));
+    let (_, _, preparo) = preparo_de(casa.path(), item).await;
+    let mensagem = pedido(preparo).mensagem;
+    assert!(!mensagem.contains("Fulano"), "{mensagem}");
+    assert!(!mensagem.contains(&formatado), "{mensagem}");
+    assert!(mensagem.contains("R$ 1.234,56"), "{mensagem}");
+}
+
+#[tokio::test]
+async fn o_aviso_conferido_fica_guardado_e_nao_se_escreve_outro() {
+    let casa = tempfile::tempdir().unwrap();
+    let (dia, id, preparo) = preparo_de(casa.path(), sentenca(1)).await;
+    let pedido = pedido(preparo);
+
+    let inventado = FIEL.replace("1.234,56", "1.243,56");
+    let problemas = dia.guardar_aviso(&pedido, &inventado, "ana").unwrap();
+    assert!(problemas.unwrap_err()[0].contains("1.243,56"));
+    assert!(abertos(&dia)[&id].aviso.is_none());
+
+    let guardado = dia.guardar_aviso(&pedido, FIEL, "ana").unwrap().unwrap();
+    assert_eq!(guardado.texto, FIEL);
+    assert_eq!(abertos(&dia)[&id].aviso, Some(guardado.clone()));
+    // O segundo pedido, feito antes de o primeiro ficar pronto, não troca o rascunho.
+    let outro = FIEL.replace("Saiu", "Já saiu");
+    let depois = dia.guardar_aviso(&pedido, &outro, "bia").unwrap().unwrap();
+    assert_eq!(depois, guardado);
+    let Preparo::Pronto(pronto) = dia.preparar_aviso(&id, hoje()).unwrap() else {
+        panic!("quis escrever de novo");
+    };
+    assert_eq!(pronto, guardado);
+}
+
+#[tokio::test]
+async fn a_republicacao_mostra_o_mesmo_aviso_e_outra_sentenca_nao() {
+    let casa = tempfile::tempdir().unwrap();
+    let ontem = (hoje() - chrono::Duration::days(1)).to_string();
+    let primeira = sentenca(1);
+    let com_mesmo_processo = |id: u32, data: &str, texto: &str| {
+        let mut p = sentenca(id);
+        p["numero_processo"] = primeira["numero_processo"].clone();
+        p["data_disponibilizacao"] = json!(data);
+        p["texto"] = json!(texto);
+        p
+    };
+    let republicada = com_mesmo_processo(2, &ontem, SENTENCA);
+    let outra = com_mesmo_processo(3, &hoje().to_string(), "JULGO EXTINTO o processo.");
+    let dia = com_publicacoes(casa.path(), &[primeira.clone(), republicada, outra]).await;
+    let registros = guarda::ler(&dia.pasta).unwrap().registros;
+    let id = |n: u64| {
+        registros
+            .iter()
+            .find(|r| r.id_djen == Some(n))
+            .unwrap()
+            .id
+            .clone()
+    };
+    let p = pedido(dia.preparar_aviso(&id(1), hoje()).unwrap());
+    let aviso = dia.guardar_aviso(&p, FIEL, "ana").unwrap().unwrap();
+    assert!(matches!(
+        dia.preparar_aviso(&id(2), hoje()).unwrap(),
+        Preparo::Pronto(a) if a == aviso
+    ));
+    assert!(matches!(
+        dia.preparar_aviso(&id(3), hoje()).unwrap(),
+        Preparo::Escrever(_)
+    ));
+}
+
+#[tokio::test]
+async fn sigiloso_rotina_e_antigo_nao_ganham_aviso() {
+    let casa = tempfile::tempdir().unwrap();
+    let mut sigiloso = sentenca(1);
+    sigiloso["texto"] = json!(format!("SEGREDO DE JUSTIÇA. {SENTENCA}"));
+    let (_, _, preparo) = preparo_de(&casa.path().join("a"), sigiloso).await;
+    assert!(motivo(preparo).contains("segredo"));
+
+    let (dia, id, preparo) = preparo_de(&casa.path().join("b"), publicacao(1)).await;
+    assert!(motivo(preparo).contains("rotina"));
+    assert!(!abertos(&dia)[&id].pode_aviso);
+
+    let mut antiga = sentenca(1);
+    let data = hoje() - chrono::Duration::days(aviso_cliente::RECENTE_DIAS + 1);
+    antiga["data_disponibilizacao"] = json!(data.to_string());
+    let (dia, id, preparo) = preparo_de(&casa.path().join("c"), antiga).await;
+    assert!(motivo(preparo).contains("mais de"));
+    assert!(!abertos(&dia)[&id].pode_aviso);
+}

@@ -29,6 +29,16 @@ pub struct Conferido {
     pub em: DateTime<Utc>,
 }
 
+/// Rascunho de aviso ao cliente, já conferido com os fatos. A pessoa revisa e copia: o zylos não envia.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Aviso {
+    /// Do andamento que ele conta: outro item do mesmo ato mostra este mesmo rascunho.
+    pub data: NaiveDate,
+    pub texto: String,
+    pub por: String,
+    pub em: DateTime<Utc>,
+}
+
 /// Um processo acompanhado que ainda não foi consultado pelo número.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NaoConsultado {
@@ -79,6 +89,10 @@ pub struct Item {
     /// Por quais consultas a publicação veio: "OAB ES 12345", "número do processo".
     #[serde(default)]
     pub vias: Vec<String>,
+    #[serde(default)]
+    pub aviso: Option<Aviso>,
+    #[serde(default)]
+    pub pode_aviso: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -147,6 +161,8 @@ pub struct Painel {
     #[serde(default)]
     pub nao_consultados: Vec<NaoConsultado>,
     pub nada_a_fazer: bool,
+    /// Até quantos dias um andamento é recente para virar aviso.
+    pub aviso_dias: i64,
 }
 
 fn formatar_data(data: NaiveDate) -> String {
@@ -554,5 +570,6 @@ pub fn montar(
         fontes: fontes_vistas,
         nada_a_fazer,
         nao_consultados: Vec::new(),
+        aviso_dias: crate::aviso_cliente::RECENTE_DIAS,
     }
 }

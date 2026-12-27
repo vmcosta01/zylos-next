@@ -66,6 +66,8 @@ Os prazos e as datas são sempre estimativas. O calendário forense não conhece
 10. Se aparecer que o mesmo texto saiu em outro dia, leia as duas datas. O prazo pode ter sido reaberto, mas o zylos não decide isso. Na dúvida, cumpra a data mais cedo. Conferir ou concluir uma publicação não mexe na outra.
 11. Se aparecer "Data mais segura", há um ponto facultativo no caminho. A data principal pula esse dia; a mais segura conta o dia como útil. Na dúvida, cumpra a mais segura.
 12. Se aparecer aviso da lista de feriados municipais do TJES, confira na página do tribunal. Essa lista mistura feriado, bloqueio de pauta e férias, por isso não entra na conta.
+13. Citação, audiência, decisão, sentença, acórdão, trânsito em julgado e baixa de até 15 dias têm "Escrever rascunho para o cliente". Escolha o bot, porque o modelo dele é que escreve, e clique.
+14. Abra "Rascunho de aviso ao cliente", leia com o ato do lado, troque `[nome do cliente]` pelo nome e clique em "Copiar". O zylos não envia nada. O que você mudar na caixa não fica guardado.
 
 ## 3. Nível Pleno: comandos, variáveis e falhas
 ### 3.1. Comandos
@@ -114,7 +116,8 @@ Os prazos e as datas são sempre estimativas. O calendário forense não conhece
 | `guarda.json` | Arquivo de prazo de guarda |
 | `GET /api/v1/painel-dia` | O painel do dia, só para dono e admin |
 | `POST /api/v1/painel-dia/atualizar` | Consulta o DJEN e relê o PJe já lido, em segundo plano |
-| `~/.zylos/painel-dia/<cliente>` | Itens, processos, fontes, certidões e o registro de quem conferiu (`acoes.log.jsonl`) |
+| `POST /api/v1/painel-dia/itens/<id>/aviso` | Escreve o rascunho de aviso ao cliente com o modelo do bot dado em `{ "bot" }`; se já existe, devolve o mesmo |
+| `~/.zylos/painel-dia/<cliente>` | Itens, processos, fontes, certidões, rascunhos de aviso (`avisos.json`) e o registro de quem conferiu (`acoes.log.jsonl`) |
 
 ### 3.4. Falhas e consertos
 | Sintoma | Causa provável | Conserto |
@@ -131,6 +134,8 @@ Os prazos e as datas são sempre estimativas. O calendário forense não conhece
 | "o dia ... tem mais publicações do que a API entrega" | Um único dia passou do teto da API; período maior já é dividido sozinho | Consulte por processo ou no site do DJEN. Nada foi dado como lido. |
 | Certidão: "não confere com o registro" | O PDF guardado foi alterado depois | Não use o arquivo. Tire o PDF da pasta de certidões e guarde de novo. |
 | Painel: "não consultada" | A fonte falhou, demorou ou ainda não foi consultada hoje | Clique em "Atualizar agora". A tela mostra a hora da última consulta boa. |
+| Aviso: "o rascunho foi recusado duas vezes" | O modelo escreveu número, data, valor ou promessa que não está nos dados do processo | Leia o motivo. Tente com o bot de outro modelo ou escreva à mão. |
+| Aviso: o botão não aparece | Andamento de rotina, cancelado ou com mais de 15 dias | É de propósito. Escreva à mão, se for o caso. |
 | Aviso de sigilo antes de sair | O texto tem número CNJ ou menção a segredo | Confira o texto antes de enviar. |
 
 ## 4. Nível Sênior: decisões, limites e riscos
@@ -147,6 +152,9 @@ A prova da leitura exige duas leituras iguais depois de normalizadas. Igualdade,
 A contradição no caso é mecânica: mesma chave, sobre a mesma coisa, valores diferentes. Na dúvida, o aviso aparece.
 O número CNJ tem dígito verificador módulo 97. O tribunal vem do segmento e do código do tribunal.
 O DataJud marca processo com sigilo quando `nivelSigilo` é maior que zero. O relatório fica na máquina.
+O aviso ao cliente não existe para processo sigiloso: nível de sigilo no PJe, as palavras "segredo de justiça" ou "sigilo", e classe ou vara de família. Liberar a leitura do processo para o bot não libera o aviso.
+O modelo recebe os dados do ato sem nome, OAB e número de processo. O que volta é comparado com esses dados: todo número, data, hora e valor tem de estar lá, e promessa de resultado reprova. A conferência não entende o sentido: um rascunho pode trocar quem ganhou sem errar número. Por isso a leitura da pessoa é obrigatória.
+O mesmo ato no Diário e no PJe, ou republicado, mostra o mesmo rascunho. O PJe não traz o texto, então duas decisões do mesmo processo em menos de 5 dias podem ser tomadas pela mesma: a tela diz de que dia é o andamento contado. Se não for o certo, escreva à mão.
 A prescrição é conta do programa, nunca de um modelo. Ela é estimativa para o advogado conferir.
 A guarda apaga só com `--sim` e deixa um registro mínimo que prova a exclusão.
 
@@ -178,6 +186,6 @@ A guarda apaga só com `--sim` e deixa um registro mínimo que prova a exclusão
 | 91.3 | Diário consultado também pelo número de cada processo do painel, com pausa e espera no HTTP 429 | `dia/processos.rs` e `consulta_djen.rs` em `zylos-juridico-ferramentas` |
 | 91.4 | Aviso de republicação: o mesmo texto em outro dia, com as duas contas | `dia/republicacao.rs` em `zylos-juridico-ferramentas` |
 | 91.5 | Data mais segura no ponto facultativo e aviso dos feriados municipais do TJES | `prazo_teor.rs` e `feriados_municipais.rs` em `zylos-juridico`, `calendario_tjes.rs` em `zylos-juridico-ferramentas` |
+| 91.7 | Rascunho de aviso ao cliente em linguagem simples, conferido com os dados do ato e sem envio | `aviso_cliente.rs` em `zylos-juridico`, `dia/aviso.rs` em `zylos-juridico-ferramentas` e `painel_dia_api.rs` no gateway |
 
 Os itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real.
-Os itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real: 64.2, 64.3, 64.4, 64.5, 66.1, 66.2, 66.3, 66.7, 66.11, 66.12, 66.13, 66.14, 78.2, 85.4, 85.5, 85.6, 91.3, 91.4 e 91.5.

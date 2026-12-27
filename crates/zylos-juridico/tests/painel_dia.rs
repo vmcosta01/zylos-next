@@ -73,6 +73,8 @@ fn item_base(id: &str, processo: &str, tipo: Tipo) -> Item {
         teor: None,
         republicacoes: Vec::new(),
         vias: Vec::new(),
+        aviso: None,
+        pode_aviso: false,
     }
 }
 

@@ -98,6 +98,13 @@ pub struct Anonimizador {
 }
 
 impl Anonimizador {
+    /// Ligado desde o começo, para o texto que sai mesmo sem falar em segredo.
+    pub fn sempre() -> Self {
+        let mut a = Self::novo();
+        a.ativo = true;
+        a
+    }
+
     /// Desligado até ver um processo em segredo; já conhece os nomes de `ZYLOS_SIGILO_NOMES`.
     pub fn novo() -> Self {
         let nomes = std::env::var("ZYLOS_SIGILO_NOMES")

@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::auth::url_encode;
+use crate::components::protocolos_arquivo::copiar;
 use crate::gateway_http::{
     baixar, get_json_detalhado, post_json_detalhado, put_json_detalhado, texto_do_problema,
 };
@@ -95,6 +96,28 @@ struct Item {
     vias: Vec<String>,
     #[serde(default)]
     republicacoes: Vec<Republicacao>,
+    #[serde(default)]
+    aviso: Option<Aviso>,
+    #[serde(default)]
+    pode_aviso: bool,
+}
+
+#[derive(Deserialize)]
+struct Bots {
+    bots: Vec<Bot>,
+}
+
+#[derive(Deserialize)]
+struct Bot {
+    nome: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+struct Aviso {
+    data: String,
+    texto: String,
+    por: String,
+    em: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -147,6 +170,8 @@ struct Painel {
     fontes: Vec<Fonte>,
     #[serde(default)]
     nao_consultados: Vec<NaoConsultado>,
+    #[serde(default)]
+    aviso_dias: i64,
     nada_a_fazer: bool,
 }
 
@@ -260,6 +285,7 @@ pub(super) struct Tela {
     dados: RwSignal<Option<Resposta>>,
     falha: RwSignal<Option<String>>,
     ocupado: RwSignal<bool>,
+    bots: RwSignal<Vec<String>>,
 }
 
 impl Tela {
@@ -308,7 +334,19 @@ pub fn PainelDia() -> impl IntoView {
         dados: RwSignal::new(None),
         falha: RwSignal::new(None),
         ocupado: RwSignal::new(false),
+        bots: RwSignal::new(Vec::new()),
     };
+    wasm_bindgen_futures::spawn_local(async move {
+        match get_json_detalhado::<Bots>("/api/v1/bots").await {
+            Ok(r) => {
+                let nomes = r.bots.into_iter().map(|b| b.nome).collect();
+                let _ = tela.bots.try_set(nomes);
+            }
+            Err(e) => {
+                let _ = tela.falha.try_set(Some(user_message(&e)));
+            }
+        }
+    });
     let atualizando = Memo::new(move |_| {
         tela.dados
             .with(|d| d.as_ref().is_some_and(|d| d.atualizando))
@@ -648,9 +686,94 @@ pub(super) fn linha(l: Linha, bloco: Bloco, tela: Option<Tela>) -> impl IntoView
                         </p>
                     }
                 })}
+            {tela.map(|t| aviso_ao_cliente(&item, t))}
             {tela.map(|t| botoes(item, bloco, t))}
         </li>
     }
+}
+
+fn aviso_ao_cliente(item: &Item, tela: Tela) -> impl IntoView {
+    let dias = tela
+        .dados
+        .with_untracked(|d| d.as_ref().map_or(0, |d| d.painel.aviso_dias));
+    if let Some(aviso) = &item.aviso {
+        let origem = crate::tf!(
+            "Sobre o andamento de {data}. Escrito a pedido de {quem}, {quando}.",
+            "About the movement of {data}. Written at the request of {quem}, {quando}.",
+            data = dia(&aviso.data),
+            quem = aviso.por.clone(),
+            quando = dia_e_hora(&aviso.em)
+        );
+        let texto = RwSignal::new(aviso.texto.clone());
+        return view! {
+            <details>
+                <summary>{crate::t!("Rascunho de aviso ao cliente", "Draft notice to the client")}</summary>
+                <textarea
+                    class="input painel-dia__aviso"
+                    aria-label=crate::t!("Texto do aviso", "Notice text")
+                    prop:value=move || texto.get()
+                    on:input=move |ev| texto.set(event_target_value(&ev))
+                ></textarea>
+                <button
+                    class="btn btn-sm"
+                    type="button"
+                    on:click=move |_| copiar(&texto.get_untracked())
+                >
+                    {crate::t!("Copiar", "Copy")}
+                </button>
+                <p class="painel-dia__apoio">{origem}</p>
+                <p class="painel-dia__apoio">
+                    {crate::t!(
+                        "Confira antes de mandar: o zylos não envia, e o que você mudar aqui não fica guardado. Troque [nome do cliente] pelo nome.",
+                        "Check before sending: zylos does not send it, and changes you make here are not saved. Replace [nome do cliente] with the name."
+                    )}
+                </p>
+            </details>
+        }
+        .into_any();
+    }
+    if !item.pode_aviso {
+        return ().into_any();
+    }
+    let item_id = item.id.clone();
+    let bot = RwSignal::new(String::new());
+    view! {
+        <div class="painel-dia__acoes">
+            <select
+                class="input"
+                aria-label=crate::t!("Bot que escreve o rascunho", "Bot that writes the draft")
+                prop:value=move || bot.get()
+                on:change=move |ev| bot.set(event_target_value(&ev))
+            >
+                <option value="">{crate::t!("Escolha o bot", "Choose the bot")}</option>
+                {move || tela.bots.get().into_iter().map(|nome| {
+                    let valor = nome.clone();
+                    view! { <option value=valor>{nome}</option> }
+                }).collect::<Vec<_>>()}
+            </select>
+            <button
+                class="btn btn-sm"
+                type="button"
+                disabled=move || tela.ocupado.get() || bot.get().is_empty()
+                on:click=move |_| {
+                    tela.mandar(
+                        format!("{}/aviso", caminho_item(&item_id)),
+                        json!({ "bot": bot.get_untracked() }),
+                    );
+                }
+            >
+                {crate::t!("Escrever rascunho para o cliente", "Write a draft for the client")}
+            </button>
+            <span class="painel-dia__apoio">
+                {crate::tf!(
+                    "Só para andamentos de até {dias} dias.",
+                    "Only for movements up to {dias} days old.",
+                    dias = dias
+                )}
+            </span>
+        </div>
+    }
+    .into_any()
 }
 
 fn sugestao(s: Sugestao) -> impl IntoView {
@@ -941,6 +1064,7 @@ mod testes {
             concluidos: vec![],
             fontes: vec![],
             nao_consultados: vec![],
+            aviso_dias: 15,
             nada_a_fazer,
         }
     }
@@ -971,6 +1095,8 @@ mod testes {
             teor: None,
             vias,
             republicacoes,
+            aviso: None,
+            pode_aviso: false,
         }
     }
 
