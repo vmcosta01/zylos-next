@@ -2587,9 +2587,12 @@ async fn montar(
         podar_testes: enc.podar_testes,
     });
     // F38.10: tarefa grande começa no modo plano e só muda algo depois de a pessoa aprovar um
-    // resumo simples ("teste rápido" passa, com registro). De fábrica vale para bot que
-    // programa; ZYLOS_RESUMO_ANTES=1 vale para todos e ZYLOS_RESUMO_ANTES=0 desliga.
-    let resumo = std::env::var("ZYLOS_RESUMO_ANTES").ok();
+    // resumo simples ("teste rápido" passa, com registro). A variável do sistema, quando não
+    // está vazia, manda; senão vale o ajuste da tela (padrão: só bot que programa).
+    let resumo = crate::ajustes::resumo_antes_efetivo(
+        std::env::var("ZYLOS_RESUMO_ANTES").ok(),
+        crate::ajustes::ler_ou_padrao().resumo_antes,
+    );
     if let Some(cfg) = zylos_agente::porte::do_ambiente(resumo.as_deref()) {
         agente = agente.com_porte(cfg);
     }
