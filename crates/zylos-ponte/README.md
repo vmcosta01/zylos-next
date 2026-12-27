@@ -38,4 +38,10 @@ está provado), `UNKNOWNS.md` (o que não se sabe) e os arquivos de estado.
 
 - Gravação por comando SQL só em SQLite; nos outros bancos, pela pasta de importação do programa.
 - Uma foto de tela feita pelo bot não passa pela troca de nomes: confira a tela por texto.
-- SQL Server foi escrito sem um servidor de verdade para testar. Access (`.mdb`) ainda não é lido.
+- Access (`.mdb`) ainda não é lido.
+
+## Provas com programas de verdade
+
+`.github/workflows/ponte-piloto.yml` faz, com dados inventados, uma ponte inteira para o Fossil
+(chamados) e outra para o Joplin (notas) num Windows descartável, lê o registro desse Windows e lê um
+SQL Server com três agrupamentos. O teste do piloto é `tests/piloto.rs`.
