@@ -3406,7 +3406,14 @@ impl Agente {
                     .filter(|p| p.tipo == TipoPasso::Ferramenta)
                     .filter_map(|p| p.detalhe["nome"].as_str().map(String::from))
                     .collect();
-                if f52_poda::chamou_podada(&e.ferramentas_podadas, &chamadas) {
+                // A que ele abriu com `ferramentas.abrir` já voltou, sozinha.
+                let fechadas: Vec<String> = e
+                    .ferramentas_podadas
+                    .iter()
+                    .filter(|n| !economia::aberta_a_pedido(n, &e.categorias_abertas))
+                    .cloned()
+                    .collect();
+                if f52_poda::chamou_podada(&fechadas, &chamadas) {
                     e.ferramentas_podadas.clear();
                     let a = f52_sombra::Anuncio {
                         item: "52.3",
@@ -3417,17 +3424,15 @@ impl Agente {
                     e.fechar_passo(i);
                 }
             }
-            let podadas = &e.ferramentas_podadas;
-            let ofertadas: Vec<_> = todas
-                .iter()
-                .filter(|d| !podadas.contains(&d.nome))
-                .cloned()
-                .collect();
             economia::abrir_contexto_se_arquivado(
                 &mut e.categorias_abertas,
                 !e.arquivo_contexto.vazio(),
             );
-            let mut definicoes = economia::definicoes_da_volta(&ofertadas, &e.categorias_abertas);
+            let mut definicoes = economia::definicoes_da_volta(
+                &todas,
+                &e.categorias_abertas,
+                &e.ferramentas_podadas,
+            );
             let nomes = economia::NomesCurtos::aplicar_entre(&mut definicoes, &todas);
             // F25.1j: as do cliente AG-UI e a do estado compartilhado, sempre visíveis.
             definicoes.extend(cliente::definicoes(e));
@@ -6875,7 +6880,8 @@ impl Agente {
 
     /// F52.3: no início, as ferramentas sem uso no bot. Em sombra (`ZYLOS_F52_PODA=sombra`)
     /// só anuncia quantas sairiam e quantos tokens por volta isso pouparia; ligada, tira da
-    /// lista desta execução (voltam todas se o modelo chamar uma delas).
+    /// lista desta execução. O modelo vê os nomes em `ferramentas.abrir` e abre a que precisar
+    /// (voltam todas se ele chamar uma sem abrir).
     async fn podar_ferramentas(&self, e: &mut Execucao) {
         let Some(pasta) = &self.fatos_projeto else {
             return;
@@ -6926,15 +6932,15 @@ impl Agente {
         // categorias abertas); `ABRIR` não conta.
         let existentes: Vec<_> = self.ferramentas.definicoes();
         let nomes: Vec<String> = existentes.iter().map(|d| d.nome.clone()).collect();
-        let todas: Vec<_> = existentes
-            .into_iter()
-            .filter(|d| !e.ferramentas_podadas.contains(&d.nome))
-            .collect();
-        let ofertadas: Vec<String> = economia::definicoes_da_volta(&todas, &e.categorias_abertas)
-            .into_iter()
-            .map(|d| d.nome)
-            .filter(|n| n != economia::ABRIR)
-            .collect();
+        let ofertadas: Vec<String> = economia::definicoes_da_volta(
+            &existentes,
+            &e.categorias_abertas,
+            &e.ferramentas_podadas,
+        )
+        .into_iter()
+        .map(|d| d.nome)
+        .filter(|n| n != economia::ABRIR)
+        .collect();
         let p = f52_armazem::aprender_e_guardar(pasta, e, &ofertadas, &nomes).await;
         if p.anuncios.is_empty() {
             return;
