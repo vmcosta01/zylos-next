@@ -8,10 +8,12 @@ mod resolver;
 
 pub mod atualizar;
 pub mod empacotar;
+pub mod explicacao;
 pub mod impacto;
 pub mod impacto_docs;
 pub mod lote;
 pub mod manual;
+pub mod pagina;
 pub mod partes;
 pub mod ranking;
 pub mod relevancia;

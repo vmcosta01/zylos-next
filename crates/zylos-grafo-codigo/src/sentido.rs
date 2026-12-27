@@ -33,7 +33,7 @@ pub struct Resumos {
     por_recorte: BTreeMap<String, Resumo>,
 }
 
-fn impressao(recorte: &str) -> String {
+pub(crate) fn impressao(recorte: &str) -> String {
     format!("{:016x}", fnv1a(recorte.as_bytes()))
 }
 

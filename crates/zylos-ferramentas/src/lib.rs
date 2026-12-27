@@ -32,6 +32,7 @@ mod diagrama;
 pub mod diff;
 pub mod em_voo;
 pub mod embutidas;
+pub mod explicar;
 mod fora_do_laco;
 pub mod fundo;
 pub mod furtivo;

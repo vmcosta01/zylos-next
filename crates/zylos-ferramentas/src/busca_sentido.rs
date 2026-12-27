@@ -184,6 +184,15 @@ fn gravar(banco: &Path, novos: Resumos) -> Resumos {
     todos
 }
 
+/// Os resumos já guardados de um projeto, por arquivo; sem pedir nenhum novo.
+pub(crate) async fn resumos_guardados(
+    pasta: &Path,
+    lido: &Arc<Lido>,
+) -> Result<HashMap<String, String>, ErroFerramenta> {
+    let banco = crate::mapa_codigo::arquivo_da_casa(&crate::grafo::casa(), pasta, "-resumos.json");
+    Ok(Acervo::abrir(banco, lido.clone()).await?.textos())
+}
+
 async fn em_outra_linha<T: Send + 'static>(
     f: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T, ErroFerramenta> {

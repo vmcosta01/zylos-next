@@ -5565,6 +5565,7 @@ impl Agente {
                         || c.nome == conselheiro::PERGUNTAR
                         || c.nome == achar_na_tela::ACHAR
                         || c.nome == zylos_ferramentas::busca_sentido::RESUMIR
+                        || c.nome == zylos_ferramentas::explicar::EXPLICAR
                         || c.nome == zylos_ferramentas::busca_sentido::EMPACOTAR;
                     if filho {
                         lidas_filha = k.fontes_lidas;

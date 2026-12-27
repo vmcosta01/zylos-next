@@ -593,8 +593,8 @@ async fn o_que_mudou(pasta: &Path, raiz: &Path, ctx: &Contexto) -> HashMap<Strin
     mudou
 }
 
-/// `codigo.ligacoes`, `codigo.impacto`, `codigo.empacotar_contexto`, `codigo.simbolo` e
-/// `codigo.resumir`.
+/// `codigo.ligacoes`, `codigo.impacto`, `codigo.empacotar_contexto`, `codigo.simbolo`,
+/// `codigo.resumir` e `codigo.explicar`.
 pub fn ferramentas() -> Vec<Arc<dyn Ferramenta>> {
     vec![
         Arc::new(Ligacoes::default()),
@@ -602,6 +602,7 @@ pub fn ferramentas() -> Vec<Arc<dyn Ferramenta>> {
         Arc::new(EmpacotarContexto::default()),
         Arc::new(crate::grafo_simbolo::Simbolo::default()),
         Arc::new(busca_sentido::Resumir::default()),
+        Arc::new(crate::explicar::Explicar::default()),
     ]
 }
 

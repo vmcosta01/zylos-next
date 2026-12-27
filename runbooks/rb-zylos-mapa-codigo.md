@@ -101,6 +101,7 @@ O pacote não diz como ligar cada parte na tela. Por isso, este documento usa s�
 | `codigo.impacto` | Raio de impacto de uma mudança, a partir de nomes de símbolos, de um diff ou de uma ref git |
 | `codigo.empacotar_contexto` | Pacote de contexto de código que cabe num orçamento de tokens |
 | `codigo.resumir` | Resume em uma linha cada arquivo ainda sem resumo, com o modelo barato do bot. Tem custo |
+| `codigo.explicar` | Páginas que explicam o projeto, uma por parte, e a visita guiada. Tem custo |
 | `codigo.diagnosticos` | Erros e avisos de um arquivo |
 | `codigo.definicao` | Onde um símbolo foi definido |
 | `codigo.referencias` | Quem usa um símbolo |
@@ -181,6 +182,9 @@ O pacote não diz como ligar cada parte na tela. Por isso, este documento usa s�
 | O mapa de código não mostra uma ligação | O símbolo não existe no código lido | Confira o nome do símbolo |
 | A busca de código avisa que só casou palavras | Muitos arquivos ainda sem resumo | Peça ao bot para usar `codigo.resumir`. O primeiro resumo de um projeto grande custa alguns dólares |
 | A busca nunca usa o sentido da pergunta | O bot não tem `resumo` em `[modelos]`, ou `ZYLOS_BUSCA_SENTIDO=0` | Defina o modelo barato em `[modelos] resumo` |
+| Uma página da explicação avisa que o código mudou | Um arquivo que ela cita mudou depois dela | Peça `codigo.explicar`: só as páginas velhas são refeitas, e as suas correções ficam |
+| `codigo.explicar` diz que não mexeu numa página | O arquivo é da pessoa, ou perdeu o comentário `zylos:guia` do fim | Renomeie o arquivo e rode de novo |
+| `codigo.explicar` diz que o modelo não explicou com prova | As frases vieram sem trecho que exista no código, ou foram reprovadas | Rode de novo ou troque o modelo de `[modelos] resumo` |
 | Uma ligação saiu com confiança baixa | O nome se repete e o código não diz o tipo de quem recebe a chamada | Abra o trecho e confira. Um tipo escrito no `let` ou no parâmetro resolve |
 | O raio de impacto não achou um arquivo | O diff não inclui a função mudada | Use o nome do símbolo ou uma ref git |
 | A revisão não verifica achados | O nível é `baixo` | Use `/revisao alto` ou maior |
@@ -273,6 +277,7 @@ Risco: o pacote não diz o nome do comando de terminal para `mcp.github`. É fer
 | F39.72 | Escolhe os símbolos mais relevantes para a pergunta, com arquivo e linha | `crates/zylos-grafo-codigo/src/ranking.rs` |
 | F39.75 | Mapa de ligações do código: quem chama, impacto e pacote de contexto | `crates/zylos-ferramentas/src/grafo.rs` |
 | F92.1 | Acha o código pelo sentido da pergunta | `crates/zylos-ferramentas/src/busca_sentido.rs`, `crates/zylos-grafo-codigo/src/sentido.rs` e `crates/zylos-agente/src/apoio.rs` |
+| F92.4 | Explicação do projeto em páginas, com visita guiada | `crates/zylos-ferramentas/src/explicar.rs`, `crates/zylos-grafo-codigo/src/explicacao.rs` e `pagina.rs` |
 | F92.5 | Quem usa cada método, sem confundir nomes iguais | `crates/zylos-grafo-codigo/src/tipos.rs`, `ling_rust.rs` e `resolver.rs` |
 | 25.1i | ecc: AGENTS.md/CLAUDE.md lidos pelo agente de código, hooks pré-commit, skills de código; 10 tarefas | `crates/zylos-agente/src/regras.rs` e `[programador] regras` (raiz no prompt de sistema, subpasta junto do resultado, `regras_lidas`), `[programador] pre_commit` (ganchos antes do `git.commit` com `codigo.executar`; gancho falha também por `codigo_saida` ≠ 0), skills do repositório em `skills.*` |
 | 25.1l | grok-build: diff revisável, testes no sandbox, laço testa-corrige, delegação; 7 de 10 bugs semeados | `crates/zylos-ferramentas/src/diff.rs` (diff unificado por maior subsequência comum, 3 linhas de contexto), `dados.diff` e `arquivos::previa` em `arquivos.escrever/editar`, `testes.rodar_isolado` em `codigo.rs` (testes no contêiner sem rede, sem aprovação), `unittest` quando falta `pytest` |
