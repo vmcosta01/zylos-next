@@ -1114,7 +1114,7 @@ Para o agente de código ir do bug ao pull request:
   linha por arquivo e escolhe 5 entre os 20 primeiros. `codigo.resumir` escreve os resumos que
   faltam. `ZYLOS_BUSCA_SENTIDO=0` desliga.
 - `codigo.explicar` (F92.4): páginas em Markdown que explicam o projeto a quem não programa, uma por
-  parte, e a `visita-guiada.md` com a ordem de leitura. Ficam em `docs/explicacao`, ou na pasta de
+  parte, e a `visita-guiada.md` com a ordem de leitura. Ficam em `docs/`, na pasta `explicacao`, ou em
   `destino`. Cada frase cita arquivo e linha: a que não traz um trecho que existe mesmo ali é
   jogada fora, e um segundo pedido ao modelo confere se o código sustenta a frase. Quando um
   arquivo citado muda, a página ganha um aviso, e só ela é refeita. O que a pessoa escrever ou
