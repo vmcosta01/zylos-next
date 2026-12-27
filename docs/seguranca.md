@@ -66,6 +66,10 @@ componentes usados. O instalador do Windows não tem assinatura de código, por 
 A mesma ferramenta, na mesma conversa, por até 8 horas ou até o Zylos reiniciar. Ação de risco alto
 ou que não pode ser desfeita continua perguntando sempre. Recusar um pedido desfaz a liberação.
 
+Depois de liberada, a ferramenta ainda pergunta de novo quando o que vai sair do computador leva CPF
+ou senha, e chave de API é bloqueada. Essa checagem só vale para o que sai: com a gravação de
+arquivos liberada, um arquivo local com CPF é gravado sem nova pergunta.
+
 ## O que revisar em cada bot
 
 | Pergunta | Onde |
