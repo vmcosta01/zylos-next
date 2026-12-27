@@ -389,6 +389,124 @@ async fn publicacao_antiga_sem_prazo_nao_entra() {
     assert_eq!(p.sugeridos[0].item.oab.as_deref(), Some(oab.as_str()));
 }
 
+/// A publicação 1 outra vez no Diário, com outro id, `dias` atrás.
+fn outra_vez(id: u32, dias: i64) -> Value {
+    let mut p = publicacao(1);
+    p["id"] = json!(id);
+    p["hash"] = json!(format!("codigo{id}"));
+    let data = Local::now().date_naive() - chrono::Duration::days(dias);
+    p["data_disponibilizacao"] = json!(data.to_string());
+    p
+}
+
+/// Os itens com prazo ou sem leitura, por id.
+fn abertos(dia: &Dia) -> std::collections::BTreeMap<String, Item> {
+    let p = dia.painel(agora(), Some(&config())).unwrap();
+    let linhas = p.sugeridos.into_iter().chain(p.chegou);
+    linhas.map(|l| (l.item.id.clone(), l.item)).collect()
+}
+
+#[tokio::test]
+async fn o_mesmo_texto_em_outro_dia_liga_as_duas_com_os_dois_prazos() {
+    let casa = tempfile::tempdir().unwrap();
+    let mut antiga = outra_vez(2, 7);
+    antiga["texto"] = json!("<p>MANIFESTE-SE   o autor no<br>prazo de 15 (quinze) dias.</p>");
+    let dia = com_publicacoes(casa.path(), &[publicacao(1), antiga]).await;
+    let itens = abertos(&dia);
+    assert_eq!(itens.len(), 2);
+    for (id, outro) in [("id:1", "id:2"), ("id:2", "id:1")] {
+        let [r] = &itens[id].republicacoes[..] else {
+            panic!("esperava uma republicação em {id}");
+        };
+        assert_eq!((r.id.as_str(), r.data), (outro, itens[outro].data));
+        assert_eq!(
+            r.vencimento,
+            Some(itens[outro].sugestao.contas[0].vencimento)
+        );
+    }
+    assert!(itens["id:2"].data < itens["id:1"].data);
+}
+
+#[tokio::test]
+async fn outro_texto_ou_outro_processo_nao_liga() {
+    let casa = tempfile::tempdir().unwrap();
+    let mut outro_texto = outra_vez(2, 7);
+    outro_texto["texto"] = json!("Manifeste-se o autor no prazo de 10 (dez) dias.");
+    let mut outro_processo = outra_vez(3, 7);
+    outro_processo["numero_processo"] = publicacao(3)["numero_processo"].clone();
+    let dia = com_publicacoes(casa.path(), &[publicacao(1), outro_texto, outro_processo]).await;
+    let itens = abertos(&dia);
+    assert_eq!(itens.len(), 3);
+    assert!(itens.values().all(|i| i.republicacoes.is_empty()));
+}
+
+#[tokio::test]
+async fn copias_do_mesmo_dia_continuam_uma_linha() {
+    let casa = tempfile::tempdir().unwrap();
+    let dia = com_publicacoes(casa.path(), &[publicacao(1), outra_vez(2, 0)]).await;
+    let itens = abertos(&dia);
+    assert_eq!(itens.len(), 1);
+    assert!(itens["id:1"].republicacoes.is_empty());
+}
+
+#[tokio::test]
+async fn concluir_uma_republicacao_nao_conclui_a_outra() {
+    let casa = tempfile::tempdir().unwrap();
+    let dia = com_publicacoes(casa.path(), &[publicacao(1), outra_vez(2, 7)]).await;
+    assert!(dia.agir("id:1", Acao::Concluir, "ana").unwrap());
+    let itens = abertos(&dia);
+    assert_eq!(itens.len(), 1);
+    assert_eq!(itens["id:2"].republicacoes[0].id, "id:1");
+}
+
+#[tokio::test]
+async fn republicacao_cancelada_aparece_sem_vencimento() {
+    let casa = tempfile::tempdir().unwrap();
+    let mut cancelada = outra_vez(2, 7);
+    cancelada["ativo"] = json!(false);
+    let dia = com_publicacoes(casa.path(), &[publicacao(1), cancelada]).await;
+    let r = &abertos(&dia)["id:1"].republicacoes[0];
+    assert_eq!(
+        (r.id.as_str(), r.cancelada, r.vencimento),
+        ("id:2", true, None)
+    );
+}
+
+#[tokio::test]
+async fn aviso_municipal_nao_muda_o_vencimento() {
+    let casa = tempfile::tempdir().unwrap();
+    let dia = com_publicacoes(casa.path(), &[publicacao(1)]).await;
+    // Vira do TJES só no disco: a consulta iria buscar o calendário na rede.
+    guarda::mudar(&dia.pasta, |dados| {
+        dados.registros[0].tribunal = "TJES".into();
+        dados.registros[0].orgao = "1ª Vara Cível de Vila Velha".into();
+        Ok(())
+    })
+    .unwrap();
+    let sugestao = || {
+        let p = dia.painel(agora(), Some(&config())).unwrap();
+        p.sugeridos[0].item.sugestao.clone()
+    };
+    let sem = sugestao();
+    assert!(sem.avisos.iter().any(|a| a.contains("não consultada")));
+    let vencimento = sem.contas[0].vencimento;
+    let lista = calendario_tjes::ListaMunicipal {
+        lida_em: Some(Utc::now()),
+        erro: None,
+        itens: vec![zylos_juridico::feriados_municipais::Municipal {
+            comarca: "VILA VELHA".into(),
+            inicio: vencimento,
+            fim: vencimento,
+            motivo: "Festa de exemplo".into(),
+        }],
+    };
+    estado::gravar_json(&dia.pasta.join("municipais-tjes.json"), &lista).unwrap();
+    let com = sugestao();
+    assert_eq!(com.contas, sem.contas);
+    assert!(com.avisos.iter().any(|a| a.contains("Festa de exemplo")));
+    assert!(!com.avisos.iter().any(|a| a.contains("não consultada")));
+}
+
 #[tokio::test]
 async fn instalacao_nova_mostra_prazo_vencido_ha_pouco() {
     let casa = tempfile::tempdir().unwrap();

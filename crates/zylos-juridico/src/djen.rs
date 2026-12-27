@@ -194,6 +194,13 @@ fn linhas_do_prazo(p: &Prazo) -> String {
                 c.vencimento.format("%d/%m/%Y"),
                 c.como
             ));
+            if let Some(m) = &c.mais_cedo {
+                s.push_str(&format!(
+                    "  - **Data mais segura:** {}, se o ponto facultativo contar como dia útil ({})\n",
+                    m.vencimento.format("%d/%m/%Y"),
+                    m.dias.join("; ")
+                ));
+            }
         }
     }
     if !p.sem_prazo.is_empty() {
@@ -269,7 +276,31 @@ pub fn prazo_do_teor(
 ) -> (String, Option<&'static str>) {
     let cal = cal.do_tribunal(origem.tribunal, origem.orgao);
     let ds = datas(disponibilizacao, &cal);
-    let prazo = calcular(origem, &ds, &cal);
+    let mut prazo = calcular(origem, &ds, &cal);
+    if let Some(maior) = prazo.contas.iter().map(|c| c.vencimento).max() {
+        let dias = cal.facultativos(disponibilizacao, maior);
+        if !dias.is_empty() {
+            let cal_util = cal.com_facultativo_util();
+            let ds_util = datas(disponibilizacao, &cal_util);
+            let outras = calcular(origem, &ds_util, &cal_util);
+            let outras: Vec<(&str, bool, NaiveDate)> = outras
+                .contas
+                .iter()
+                .map(|c| (c.como.as_str(), c.terceiro.is_some(), c.vencimento))
+                .collect();
+            for conta in &mut prazo.contas {
+                let ate = conta.vencimento;
+                let dias_conta = cal.facultativos(disponibilizacao, ate);
+                conta.mais_cedo = crate::prazo_teor::mais_cedo(
+                    &conta.como,
+                    conta.terceiro.is_some(),
+                    conta.vencimento,
+                    outras.iter().copied(),
+                    &dias_conta,
+                );
+            }
+        }
+    }
     let md = format!(
         "- **Disponibilizada em:** {}\n- **Publicação (estimada):** {}\n\
 - **Início do prazo (estimado):** {}\n{}\

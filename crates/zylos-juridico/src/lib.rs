@@ -56,6 +56,7 @@ pub mod djen_parte;
 pub mod estrategia;
 pub mod exner;
 pub mod extrair;
+pub mod feriados_municipais;
 pub mod feriados_tjes;
 pub mod fichas;
 pub mod frentes;

@@ -21,11 +21,14 @@ const TEXTO_MAX: usize = 200_000;
 pub(super) fn incorporar_djen(
     dados: &mut Dados,
     comunicacoes: &[Comunicacao],
-    oab: &str,
+    oab: Option<&str>,
     agora: DateTime<Utc>,
     hoje: NaiveDate,
     calendario: &Calendario,
 ) {
+    let via = oab
+        .map(|o| format!("OAB {o}"))
+        .unwrap_or_else(|| "número do processo".to_string());
     for c in comunicacoes {
         let id = zylos_juridico::djen::chave(c);
         let data = c
@@ -70,7 +73,12 @@ pub(super) fn incorporar_djen(
             .map(|t| t.chars().take(TEXTO_MAX).collect::<String>());
         if let Some(registro) = dados.registros.iter_mut().find(|r| r.id == id) {
             registro.cancelada = registro.cancelada || c.cancelada();
-            registro.oab = Some(oab.to_string());
+            if let Some(oab) = oab {
+                registro.oab = Some(oab.to_string());
+            }
+            if !registro.vias.contains(&via) {
+                registro.vias.push(via.clone());
+            }
         } else {
             let registro = Registro {
                 id,
@@ -91,14 +99,28 @@ pub(super) fn incorporar_djen(
                 visto: false,
                 conferido: None,
                 concluido_em: None,
-                oab: Some(oab.to_string()),
+                oab: oab.map(str::to_string),
+                vias: vec![via.clone()],
             };
-            let repetido = dados.registros.iter().any(|r| mesmo_ato(r, &registro));
-            if !repetido && interessa(&registro, hoje, calendario) {
+            if let Some(existente) = dados.registros.iter_mut().find(|r| mesmo_ato(r, &registro)) {
+                if !existente.vias.contains(&via) {
+                    existente.vias.push(via.clone());
+                }
+            } else if interessa(&registro, hoje, calendario) {
                 dados.registros.push(registro);
             }
         }
     }
+}
+
+/// O texto sem marcação, sem nenhum espaço e em minúsculas: a marcação muda onde os espaços
+/// caem, e a mesma publicação pode vir com espaços diferentes.
+pub(super) fn texto_comparavel(texto: &str) -> String {
+    crate::pje::html::texto(texto)
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .flat_map(char::to_lowercase)
+        .collect()
 }
 
 /// O tribunal publica o mesmo ato uma vez por advogado: uma linha basta. A cancelada não conta,
@@ -141,6 +163,8 @@ fn marcar_processo(
             ultima: data,
             baixado,
             ignorado: false,
+            djen_ultima_boa: None,
+            djen_erro: None,
         });
     if data > p.ultima {
         p.ultima = data;
@@ -200,6 +224,7 @@ pub(super) fn incorporar_pje(
                 conferido: None,
                 concluido_em: None,
                 oab: None,
+                vias: Vec::new(),
             };
             if interessa(&registro, hoje, calendario) {
                 dados.registros.push(registro);

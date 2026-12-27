@@ -23,6 +23,8 @@ use guarda::Dados;
 
 mod entrada;
 mod guarda;
+mod processos;
+mod republicacao;
 
 const TEMPO_DA_CONSULTA: Duration = Duration::from_secs(600);
 /// Até onde a consulta volta: cabe um prazo de 15 dias úteis que atravessa o recesso.
@@ -71,6 +73,9 @@ pub struct Registro {
     /// A OAB da consulta que trouxe a publicação, como "ES 12345".
     #[serde(default)]
     pub oab: Option<String>,
+    /// Por quais consultas a publicação veio: "OAB ES 12345", "número do processo".
+    #[serde(default)]
+    pub vias: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -79,6 +84,10 @@ pub struct ProcessoGuardado {
     pub ultima: NaiveDate,
     pub baixado: bool,
     pub ignorado: bool,
+    #[serde(default)]
+    pub djen_ultima_boa: Option<DateTime<Utc>>,
+    #[serde(default)]
+    pub djen_erro: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -207,29 +216,32 @@ impl Dia {
         if trava.try_lock().is_err() {
             return Ok(false);
         }
+        let hoje = Local::now().date_naive();
+        let mut do_tjes = false;
         if let Some(config) = config {
-            self.atualizar_djen(api, &config).await?;
+            do_tjes = self.atualizar_djen(api, &config).await?;
         }
         // O erro de leitura não se perde: `painel` lê de novo e o mostra na fonte.
         if let Ok(lidos) = pje::lidos(&self.casa, &self.tenant) {
             let calendario = self.calendario();
-            let hoje = Local::now().date_naive();
             guarda::mudar(&self.pasta, |dados| {
                 entrada::incorporar_pje(dados, &lidos, Utc::now(), hoje, &calendario);
                 Ok(())
             })?;
         }
+        // Por último: a OAB e o PJe trazem processos novos para acompanhar.
+        do_tjes |= self.atualizar_processos(api).await?;
+        if do_tjes {
+            calendario_tjes::renovar(&self.pasta, hoje).await;
+            calendario_tjes::renovar_municipais(&self.pasta).await?;
+        }
         Ok(true)
     }
 
-    async fn atualizar_djen(&self, api: &Api, c: &Config) -> Result<()> {
+    async fn atualizar_djen(&self, api: &Api, c: &Config) -> Result<bool> {
         let hoje = Local::now().date_naive();
         let ultima_boa = guarda::ler(&self.pasta)?.fontes.da_oab(c).djen_ultima_boa;
-        let desde_a_boa = ultima_boa.map(|d| hoje - d.with_timezone(&Local).date_naive());
-        let janela = desde_a_boa.map_or(JANELA_MAXIMA, |d| {
-            (d.num_days() + 1).clamp(2, JANELA_MAXIMA)
-        });
-        let inicio = hoje - chrono::Duration::days(janela);
+        let inicio = janela(hoje, ultima_boa);
         let consulta = djen::consultar(api, &c.sufixos, &c.oab, &c.uf, inicio, hoje);
         let comunicacoes = match tokio::time::timeout(TEMPO_DA_CONSULTA, consulta).await {
             Ok(Ok(v)) => v,
@@ -239,7 +251,14 @@ impl Dia {
         let calendario = self.calendario();
         guarda::mudar(&self.pasta, |dados| {
             let agora = Utc::now();
-            entrada::incorporar_djen(dados, &comunicacoes, &c.rotulo(), agora, hoje, &calendario);
+            entrada::incorporar_djen(
+                dados,
+                &comunicacoes,
+                Some(&c.rotulo()),
+                agora,
+                hoje,
+                &calendario,
+            );
             dados.fontes = FontesGuardadas {
                 djen_config: Some(c.clone()),
                 djen_ultima_boa: Some(agora),
@@ -247,23 +266,16 @@ impl Dia {
             };
             Ok(())
         })?;
-        let do_tjes = |c: &Comunicacao| {
-            c.sigla_tribunal
-                .as_deref()
-                .is_some_and(|s| s.trim().eq_ignore_ascii_case("TJES"))
-        };
-        if comunicacoes.iter().any(do_tjes) {
-            calendario_tjes::renovar(&self.pasta, hoje).await;
-        }
-        Ok(())
+        Ok(tem_do_tjes(&comunicacoes))
     }
 
-    fn djen_falhou(&self, c: &Config, erro: String) -> Result<()> {
+    fn djen_falhou(&self, c: &Config, erro: String) -> Result<bool> {
         guarda::mudar(&self.pasta, |dados| {
             dados.fontes = std::mem::take(&mut dados.fontes).da_oab(c);
             dados.fontes.djen_erro = Some(erro);
             Ok(())
-        })
+        })?;
+        Ok(false)
     }
 
     fn calendario(&self) -> Calendario {
@@ -282,31 +294,55 @@ impl Dia {
             dados.fontes = dados.fontes.da_oab(c);
         }
         let calendario = self.calendario();
-        let itens = dados
+        let lista_municipais = calendario_tjes::municipais(&self.pasta);
+        let mut itens: Vec<Item> = dados
             .registros
             .iter()
-            .map(|r| self.item(r, &calendario))
+            .map(|r| self.item(r, &calendario, &lista_municipais))
             .collect();
+        republicacao::ligar(&dados.registros, &mut itens);
         let mut fontes = vec![Fonte {
             nome: "DJEN".to_string(),
             configurada: config.is_some(),
             ultima_boa: dados.fontes.djen_ultima_boa,
             erro: dados.fontes.djen_erro.clone(),
         }];
+        let mut nao_consultados: Vec<painel_dia::NaoConsultado> = Vec::new();
+        if let Some((fonte, nao)) = processos::fonte(&dados.processos) {
+            fontes.push(fonte);
+            nao_consultados = nao;
+        }
         fontes.extend(fonte_pje(pje::lidos(&self.casa, &self.tenant), &dados));
         let processos = vistos(dados);
         let proximo_util = calendario.proximo_util(agora.date_naive());
-        Ok(painel_dia::montar(
-            agora,
-            proximo_util,
-            itens,
-            processos,
-            fontes,
-        ))
+        let mut painel = painel_dia::montar(agora, proximo_util, itens, processos, fontes);
+        painel.nao_consultados = nao_consultados;
+        Ok(painel)
     }
 
-    fn item(&self, r: &Registro, calendario: &Calendario) -> Item {
+    fn item(
+        &self,
+        r: &Registro,
+        calendario: &Calendario,
+        lista_municipais: &calendario_tjes::ListaMunicipal,
+    ) -> Item {
         let mut sugestao = r.sugestao(calendario);
+        if r.tribunal.eq_ignore_ascii_case("TJES") && !sugestao.contas.is_empty() {
+            let fim = sugestao
+                .contas
+                .iter()
+                .map(|c| c.vencimento)
+                .max()
+                .unwrap_or(r.data);
+            let cal = calendario.do_tribunal(&r.tribunal, &r.orgao);
+            sugestao.avisos.extend(calendario_tjes::avisos_municipais(
+                lista_municipais,
+                &r.orgao,
+                r.data,
+                fim,
+                &cal,
+            ));
+        }
         if r.cancelada {
             sugestao.contas.clear();
             sugestao.audiencias.clear();
@@ -335,6 +371,15 @@ impl Dia {
             tem_certidao,
             pode_certidao: r.hash.is_some(),
             oab: r.oab.clone(),
+            republicacoes: Vec::new(),
+            vias: if r.vias.is_empty() {
+                r.oab
+                    .as_ref()
+                    .map(|oab| vec![format!("OAB {oab}")])
+                    .unwrap_or_default()
+            } else {
+                r.vias.clone()
+            },
             teor: r
                 .texto
                 .as_deref()
@@ -452,6 +497,22 @@ fn vistos(dados: Dados) -> Vec<ProcessoVisto> {
             ignorado: p.ignorado,
         })
         .collect()
+}
+
+/// De quando consultar: desde a última consulta boa, com um dia de folga.
+fn janela(hoje: NaiveDate, ultima_boa: Option<DateTime<Utc>>) -> NaiveDate {
+    let dias = ultima_boa.map_or(JANELA_MAXIMA, |d| {
+        let desde = hoje - d.with_timezone(&Local).date_naive();
+        (desde.num_days() + 1).clamp(2, JANELA_MAXIMA)
+    });
+    hoje - chrono::Duration::days(dias)
+}
+
+fn tem_do_tjes(comunicacoes: &[Comunicacao]) -> bool {
+    let sigla = |c: &Comunicacao| c.sigla_tribunal.as_deref().map(|s| s.trim().to_uppercase());
+    comunicacoes
+        .iter()
+        .any(|c| sigla(c).as_deref() == Some("TJES"))
 }
 
 /// O PJe só é fonte quando já se leu algum processo. Vale a leitura mais antiga entre os que

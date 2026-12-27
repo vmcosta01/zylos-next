@@ -39,6 +39,14 @@ struct Conta {
     terceiro: Option<String>,
     #[serde(default)]
     frase: Option<String>,
+    #[serde(default)]
+    mais_cedo: Option<MaisCedo>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+struct MaisCedo {
+    vencimento: String,
+    dias: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -55,6 +63,14 @@ struct Sugestao {
     calendario: String,
     sem_prazo: Vec<String>,
     avisos: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+struct Republicacao {
+    data: String,
+    vencimento: Option<String>,
+    conferido: Option<String>,
+    cancelada: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -75,6 +91,10 @@ struct Item {
     #[serde(default)]
     oab: Option<String>,
     teor: Option<String>,
+    #[serde(default)]
+    vias: Vec<String>,
+    #[serde(default)]
+    republicacoes: Vec<Republicacao>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -108,6 +128,13 @@ struct Fonte {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+struct NaoConsultado {
+    processo: String,
+    motivo: String,
+    ultima_boa: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 struct Painel {
     hoje: String,
     conferidos: Vec<Linha>,
@@ -118,6 +145,8 @@ struct Painel {
     parados: Vec<Parado>,
     concluidos: Vec<Linha>,
     fontes: Vec<Fonte>,
+    #[serde(default)]
+    nao_consultados: Vec<NaoConsultado>,
     nada_a_fazer: bool,
 }
 
@@ -338,6 +367,7 @@ fn corpo(d: Resposta, tela: Tela) -> impl IntoView {
         <section class="painel-dia__secao">
             <h3>{crate::t!("Fontes consultadas", "Sources checked")}</h3>
             <ul class="painel-dia__fontes">{p.fontes.into_iter().map(fonte).collect_view()}</ul>
+            {nao_consultados(p.nao_consultados)}
         </section>
         {vazio.map(|t| view! { <p class="painel-dia__vazio" role="status">{t}</p> })}
         {bloco(
@@ -392,15 +422,54 @@ fn corpo(d: Resposta, tela: Tela) -> impl IntoView {
     }
 }
 
-fn fonte(f: Fonte) -> impl IntoView {
-    let ultima = match &f.ultima_boa {
+fn ultima_consulta(ultima_boa: Option<&str>) -> String {
+    match ultima_boa {
         Some(u) => crate::tf!(
             "última consulta boa: {quando}",
             "last good check: {quando}",
             quando = dia_e_hora(u)
         ),
         None => crate::t!("nenhuma consulta boa ainda", "no good check yet").to_string(),
-    };
+    }
+}
+
+/// Os processos que não foram consultados: ficam à vista, para ninguém ler como "sem novidade".
+fn nao_consultados(processos: Vec<NaoConsultado>) -> impl IntoView {
+    (!processos.is_empty()).then(|| {
+        let titulo = crate::tf!(
+            "Processos não consultados pelo número: {n}",
+            "Cases not checked by number: {n}",
+            n = processos.len()
+        );
+        let linhas = processos
+            .into_iter()
+            .map(|p| {
+                let motivo = crate::tf!(
+                    "não consultado: {motivo}",
+                    "not checked: {motivo}",
+                    motivo = p.motivo
+                );
+                let ultima = ultima_consulta(p.ultima_boa.as_deref());
+                view! {
+                    <li class="painel-dia__fonte painel-dia__fonte--aviso">
+                        <strong>{p.processo}</strong>
+                        <span>{motivo}</span>
+                        <span class="painel-dia__apoio">{ultima}</span>
+                    </li>
+                }
+            })
+            .collect_view();
+        view! {
+            <details open>
+                <summary>{titulo}</summary>
+                <ul class="painel-dia__fontes">{linhas}</ul>
+            </details>
+        }
+    })
+}
+
+fn fonte(f: Fonte) -> impl IntoView {
+    let ultima = ultima_consulta(f.ultima_boa.as_deref());
     view! {
         <li class="painel-dia__fonte" class:painel-dia__fonte--aviso=!f.respondeu>
             <strong>{f.nome}</strong>
@@ -445,6 +514,42 @@ fn pessoa(por: &str) -> &str {
     por.rsplit_once(':').map_or(por, |(_, nome)| nome)
 }
 
+/// Por quais consultas a publicação veio; a versão antiga do gateway só manda a OAB.
+fn achada_por(item: &Item) -> String {
+    if item.vias.is_empty() {
+        let oab = item.oab.as_ref().map(|o| format!("OAB {o}"));
+        return oab.unwrap_or_default();
+    }
+    let vias = item.vias.join(crate::t!(" e ", " and "));
+    crate::tf!("achada por: {vias}", "found by: {vias}", vias = vias)
+}
+
+/// O outro dia em que o mesmo texto saiu, com o prazo que ele tem.
+fn republicacao_texto(r: &Republicacao) -> String {
+    let prazo = match (&r.conferido, &r.vencimento) {
+        _ if r.cancelada => {
+            crate::t!("cancelada pelo tribunal", "cancelled by the court").to_string()
+        }
+        (Some(c), _) => crate::tf!(
+            "vence em {data}, prazo conferido",
+            "due on {data}, deadline checked",
+            data = dia(c)
+        ),
+        (None, Some(v)) => crate::tf!(
+            "pode vencer em {data}",
+            "may be due on {data}",
+            data = dia(v)
+        ),
+        (None, None) => crate::t!("sem prazo sugerido", "no suggested deadline").to_string(),
+    };
+    crate::tf!(
+        "publicada em {data}: {prazo}",
+        "published on {data}: {prazo}",
+        data = dia(&r.data),
+        prazo = prazo
+    )
+}
+
 /// `tela`: por onde os botões agem; `None` mostra o item só para ler.
 pub(super) fn linha(l: Linha, bloco: Bloco, tela: Option<Tela>) -> impl IntoView {
     let item = l.item;
@@ -456,10 +561,7 @@ pub(super) fn linha(l: Linha, bloco: Bloco, tela: Option<Tela>) -> impl IntoView
         item.tribunal.clone(),
         item.orgao.clone(),
         origem.to_string(),
-        item.oab
-            .as_ref()
-            .map(|o| format!("OAB {o}"))
-            .unwrap_or_default(),
+        achada_por(&item),
     ]
     .into_iter()
     .filter(|t| !t.is_empty())
@@ -504,6 +606,23 @@ pub(super) fn linha(l: Linha, bloco: Bloco, tela: Option<Tela>) -> impl IntoView
                         <p class="painel-dia__alerta">
                             {crate::t!("Cancelada pelo tribunal", "Cancelled by the court")}
                         </p>
+                    }
+                })}
+            {(!item.republicacoes.is_empty())
+                .then(|| {
+                    let linhas = item
+                        .republicacoes
+                        .iter()
+                        .map(|r| view! { <li>{republicacao_texto(r)}</li> })
+                        .collect_view();
+                    view! {
+                        <p class="painel-dia__alerta">
+                            {crate::t!(
+                                "O mesmo texto saiu também em outro dia: o prazo pode ter reaberto. Confira qual vale.",
+                                "The same text also appeared on another day: the deadline may have reopened. Check which one applies."
+                            )}
+                        </p>
+                        <ul>{linhas}</ul>
                     }
                 })}
             {conferido.map(|c| view! { <p>{c}</p> })}
@@ -565,6 +684,18 @@ fn sugestao(s: Sugestao) -> impl IntoView {
                                 </p>
                             }
                         })}
+                    {c.mais_cedo.map(|m| {
+                        view! {
+                            <p class="painel-dia__apoio">
+                                {crate::tf!(
+                                    "Data mais segura: {data}, se o ponto facultativo contar como dia útil ({dias})",
+                                    "Safer date: {data}, if the optional holiday counts as a business day ({dias})",
+                                    data = dia(&m.vencimento),
+                                    dias = m.dias.join(", ")
+                                )}
+                            </p>
+                        }
+                    })}
                 </li>
             }
         })
@@ -809,8 +940,82 @@ mod testes {
             parados: vec![],
             concluidos: vec![],
             fontes: vec![],
+            nao_consultados: vec![],
             nada_a_fazer,
         }
+    }
+
+    fn item(vias: Vec<String>, republicacoes: Vec<Republicacao>) -> Item {
+        Item {
+            id: "1".into(),
+            origem: "pje".into(),
+            processo: "exemplo".into(),
+            tribunal: "TJES".into(),
+            orgao: "1ª Vara".into(),
+            titulo: "Despacho".into(),
+            link: None,
+            data: "2026-03-10".into(),
+            cancelada: false,
+            sugestao: Sugestao {
+                contas: vec![],
+                audiencias: vec![],
+                sem_sugestao: None,
+                calendario: String::new(),
+                sem_prazo: vec![],
+                avisos: vec![],
+            },
+            conferido: None,
+            tem_certidao: false,
+            pode_certidao: false,
+            oab: Some("ES 12345".into()),
+            teor: None,
+            vias,
+            republicacoes,
+        }
+    }
+
+    #[test]
+    fn achada_por_junta_vias_com_e() {
+        let i = item(
+            vec!["OAB ES 12345".into(), "número do processo".into()],
+            vec![],
+        );
+        assert_eq!(
+            achada_por(&i),
+            "achada por: OAB ES 12345 e número do processo"
+        );
+        let i = item(vec![], vec![]);
+        assert_eq!(achada_por(&i), "OAB ES 12345");
+    }
+
+    #[test]
+    fn republicacao_texto_cobre_os_quatro_casos() {
+        let r = |data: &str, vencimento: Option<&str>, conferido: Option<&str>, cancelada: bool| {
+            Republicacao {
+                data: data.into(),
+                vencimento: vencimento.map(Into::into),
+                conferido: conferido.map(Into::into),
+                cancelada,
+            }
+        };
+        let texto = |v, c, x| republicacao_texto(&r("2026-03-10", v, c, x));
+        let (vence, conferido) = (Some("2026-03-31"), Some("2026-04-01"));
+        assert_eq!(
+            texto(vence, None, false),
+            "publicada em 10/03/2026: pode vencer em 31/03/2026"
+        );
+        assert_eq!(
+            texto(vence, conferido, false),
+            "publicada em 10/03/2026: vence em 01/04/2026, prazo conferido"
+        );
+        assert_eq!(
+            texto(None, conferido, true),
+            "publicada em 10/03/2026: cancelada pelo tribunal"
+        );
+        assert_eq!(
+            texto(None, None, false),
+            "publicada em 10/03/2026: sem prazo sugerido"
+        );
     }
 
     #[test]
@@ -828,6 +1033,7 @@ mod testes {
             base: "CPC, art. 1.023".into(),
             terceiro: terceiro.map(Into::into),
             frase: None,
+            mais_cedo: None,
         };
         let mut s = Sugestao {
             contas: vec![
