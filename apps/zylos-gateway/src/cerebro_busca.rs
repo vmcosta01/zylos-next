@@ -354,12 +354,16 @@ impl Lugar for Conversas {
         let (loja, threads) = (self.loja.clone(), self.threads.clone());
         let (busca, quem) = (self.busca.clone(), self.quem.clone());
         let pergunta = pergunta.to_string();
+        let vetor = busca.vetor_da_pergunta(&pergunta).await;
         let achadas = tokio::task::spawn_blocking(move || {
-            busca.buscar_pergunta(&loja, &threads, &quem, &pergunta, limite * FOLGA)
+            let (vetor, limite) = (vetor.as_deref(), limite * FOLGA);
+            busca.buscar_pergunta(&loja, &threads, &quem, &pergunta, vetor, limite)
         })
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())?;
+        // Depois da consulta, que é quem indexa as conversas novas.
+        self.busca.por_vetores_em_dia();
         let deste_cliente = achadas
             .into_iter()
             .filter_map(|mut a| self.clientes.conversa_cabe(&mut a, cliente).then_some(a))

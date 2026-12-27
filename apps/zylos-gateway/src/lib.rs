@@ -661,7 +661,9 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
     );
     let threads = threads_api::ThreadsStore::from_env().expect("threads store");
     // F79.9: a busca da pessoa em todas as conversas dela.
-    let busca = busca_conversas::BuscaConversas::from_env().expect("índice das conversas");
+    let busca = busca_conversas::BuscaConversas::from_env()
+        .expect("índice das conversas")
+        .com_sentido(zylos_rag::desta_maquina(&bots_api::ambiente));
     let conversas =
         busca_conversas::router(estado_execucoes.clone(), threads.clone(), busca.clone()).merge(
             cerebro_busca::router(estado_execucoes.clone(), threads.clone(), busca.clone()),

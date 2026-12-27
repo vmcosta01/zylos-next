@@ -107,3 +107,16 @@ Medido no CI em 26/12/2026 com as 36 perguntas públicas em português do `huggi
 | a troca, na ordem da lista única | 27 de 36 | 25 | 16 | 0,557 |
 
 A troca subiu 7 perguntas, mas não chegou às 32 do aceite: por isso a 89.4c (busca pelo sentido, com reordenação) entra. Pela tabela dos autores, só por palavras se acha 28.
+
+### Pelo sentido (89.4c)
+
+Medido no CI em 27/12/2026, com as mesmas perguntas. O vetor é do pedido com a resposta final (`multilingual-e5-large`, 1.242 trocas em 601 s no processador do CI), e a lista das palavras e a do sentido se somam pela posição.
+
+| como procura | nos 8 primeiros | MRR | espera a mais por pergunta |
+|---|---|---|---|
+| palavras, reordenadas por um segundo modelo | 32 de 36 | 0,796 | 5,7 s |
+| só o sentido | 31 de 36 | 0,729 | o vetor da pergunta |
+| **palavras e sentido (escolhida)** | **33 de 36** | 0,716 | o vetor da pergunta |
+| palavras e sentido, reordenados | 35 de 36 | 0,810 | 5,7 s |
+
+A reordenação acha mais duas e ficou de fora pela espera. Esses números são da lista de conversas, antes de ela se juntar aos outros lugares na lista única.
