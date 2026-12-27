@@ -129,7 +129,8 @@ fn mesmo_ato(a: &Registro, b: &Registro) -> bool {
     let vale = |r: &Registro| !r.cancelada && r.texto.as_deref().is_some_and(|t| !t.is_empty());
     vale(a)
         && vale(b)
-        && (&a.processo, a.data, &a.titulo, &a.texto) == (&b.processo, b.data, &b.titulo, &b.texto)
+        && (&a.processo, a.data, &a.titulo) == (&b.processo, b.data, &b.titulo)
+        && a.texto.as_deref().map(texto_comparavel) == b.texto.as_deref().map(texto_comparavel)
 }
 
 /// Recente, com prazo vencido há pouco, ou com prazo ou audiência ainda por vir: 15 dias úteis atravessam o recesso inteiro.

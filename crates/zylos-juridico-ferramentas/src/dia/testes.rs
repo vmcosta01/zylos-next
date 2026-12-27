@@ -40,12 +40,29 @@ fn corpo(itens: &[Value]) -> (u16, String) {
     (200, v.to_string())
 }
 
+/// A resposta do Diário com esses itens, para `servidor_que`.
+fn ok(itens: &[Value]) -> (u16, &'static str, String) {
+    let (status, texto) = corpo(itens);
+    (status, "", texto)
+}
+
 /// Responde cada pedido com o próximo da lista; a lista acabou, 500.
 async fn servidor(respostas: Vec<(u16, String)>) -> Api {
+    let mut respostas = respostas.into_iter();
+    servidor_que(move |_| {
+        let (status, corpo) = respostas.next().unwrap_or((500, String::new()));
+        (status, "", corpo)
+    })
+    .await
+}
+
+/// Responde conforme a primeira linha do pedido: status, cabeçalhos a mais (com `\r\n`) e corpo.
+async fn servidor_que(
+    mut responder: impl FnMut(&str) -> (u16, &'static str, String) + Send + 'static,
+) -> Api {
     let ouvinte = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/comunicacao", ouvinte.local_addr().unwrap());
     tokio::spawn(async move {
-        let mut respostas = respostas.into_iter();
         while let Ok((mut fluxo, _)) = ouvinte.accept().await {
             let mut pedido = Vec::new();
             while !pedido.ends_with(b"\r\n\r\n") {
@@ -54,9 +71,10 @@ async fn servidor(respostas: Vec<(u16, String)>) -> Api {
                     Err(_) => break,
                 }
             }
-            let (status, corpo) = respostas.next().unwrap_or((500, String::new()));
+            let pedido = String::from_utf8_lossy(&pedido);
+            let (status, cabecalhos, corpo) = responder(pedido.lines().next().unwrap_or(""));
             let texto = format!(
-                "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{corpo}",
+                "HTTP/1.1 {status} X\r\n{cabecalhos}Content-Length: {}\r\nConnection: close\r\n\r\n{corpo}",
                 corpo.len()
             );
             fluxo.write_all(texto.as_bytes()).await.unwrap();
@@ -443,7 +461,10 @@ async fn outro_texto_ou_outro_processo_nao_liga() {
 #[tokio::test]
 async fn copias_do_mesmo_dia_continuam_uma_linha() {
     let casa = tempfile::tempdir().unwrap();
-    let dia = com_publicacoes(casa.path(), &[publicacao(1), outra_vez(2, 0)]).await;
+    let mut copia = outra_vez(2, 0);
+    let texto = copia["texto"].as_str().unwrap().replacen(' ', "<br> ", 1);
+    copia["texto"] = json!(texto);
+    let dia = com_publicacoes(casa.path(), &[publicacao(1), copia]).await;
     let itens = abertos(&dia);
     assert_eq!(itens.len(), 1);
     assert!(itens["id:1"].republicacoes.is_empty());
@@ -469,6 +490,138 @@ async fn republicacao_cancelada_aparece_sem_vencimento() {
     assert_eq!(
         (r.id.as_str(), r.cancelada, r.vencimento),
         ("id:2", true, None)
+    );
+}
+
+#[tokio::test]
+async fn publicacao_por_numero_do_processo_tem_via_propria() {
+    let casa = tempfile::tempdir().unwrap();
+    let dia = Dia::novo(casa.path(), "a");
+    let api = servidor_que(|pedido| {
+        if pedido.contains("numeroOab") {
+            ok(&[publicacao(1)])
+        } else {
+            let mut outra = outra_vez(2, 0);
+            outra["texto"] = json!("Manifeste-se o autor no prazo de 10 (dez) dias.");
+            ok(&[publicacao(1), outra])
+        }
+    })
+    .await;
+    assert!(dia.atualizar(&api, Some(config())).await.unwrap());
+    let itens = abertos(&dia);
+    assert_eq!(itens.len(), 2);
+    assert_eq!(itens["id:1"].vias, ["OAB ES 123456", "número do processo"]);
+    assert_eq!(itens["id:2"].vias, ["número do processo"]);
+}
+
+#[tokio::test]
+async fn processo_com_consulta_falhada_aparece_como_nao_consultado() {
+    let casa = tempfile::tempdir().unwrap();
+    let dia = Dia::novo(casa.path(), "a");
+    let api = servidor_que(|pedido| {
+        if pedido.contains("numeroOab") {
+            ok(&[publicacao(1), publicacao(2)])
+        } else if pedido.contains(publicacao(2)["numero_processo"].as_str().unwrap()) {
+            (500, "", String::new())
+        } else {
+            ok(&[])
+        }
+    })
+    .await;
+    assert!(dia.atualizar(&api, Some(config())).await.unwrap());
+    let painel = dia.painel(agora(), Some(&config())).unwrap();
+    assert_eq!(painel.nao_consultados.len(), 1);
+    let [nao] = &painel.nao_consultados[..] else {
+        panic!("esperava um não consultado");
+    };
+    let numero: String = nao.processo.chars().filter(char::is_ascii_digit).collect();
+    assert_eq!(numero, publicacao(2)["numero_processo"]);
+    assert!(nao.motivo.contains("500"));
+    assert_eq!(nao.ultima_boa, None);
+    let fonte = painel
+        .fontes
+        .iter()
+        .find(|f| f.nome == "DJEN por processo")
+        .unwrap();
+    assert!(!fonte.respondeu);
+    assert!(!painel.nada_a_fazer);
+    let api = servidor_que(|_| ok(&[])).await;
+    assert!(dia.atualizar(&api, Some(config())).await.unwrap());
+    assert!(dia
+        .painel(agora(), Some(&config()))
+        .unwrap()
+        .nao_consultados
+        .is_empty());
+}
+
+#[tokio::test]
+async fn limite_429_com_retry_after_espera_e_tenta_de_novo() {
+    let casa = tempfile::tempdir().unwrap();
+    let dia = Dia::novo(casa.path(), "a");
+    let tentativas = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let tentativas2 = std::sync::Arc::clone(&tentativas);
+    let api = servidor_que(move |pedido| {
+        if pedido.contains("numeroOab") {
+            ok(&[publicacao(1)])
+        } else if tentativas2.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+            (429, "Retry-After: 1\r\n", String::new())
+        } else {
+            ok(&[])
+        }
+    })
+    .await;
+    let comeco = std::time::Instant::now();
+    assert!(dia.atualizar(&api, Some(config())).await.unwrap());
+    assert!(comeco.elapsed() >= std::time::Duration::from_secs(1));
+    assert!(dia
+        .painel(agora(), Some(&config()))
+        .unwrap()
+        .nao_consultados
+        .is_empty());
+}
+
+#[tokio::test]
+async fn limite_429_com_retry_after_grande_nao_espera_e_marca_os_dois() {
+    let casa = tempfile::tempdir().unwrap();
+    let dia = Dia::novo(casa.path(), "a");
+    let pedidos = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let pedidos2 = std::sync::Arc::clone(&pedidos);
+    let api = servidor_que(move |pedido| {
+        if pedido.contains("numeroOab") {
+            ok(&[publicacao(1), publicacao(2)])
+        } else {
+            pedidos2.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            (429, "Retry-After: 900\r\n", String::new())
+        }
+    })
+    .await;
+    assert!(dia.atualizar(&api, Some(config())).await.unwrap());
+    let painel = dia.painel(agora(), Some(&config())).unwrap();
+    assert_eq!(painel.nao_consultados.len(), 2);
+    for nao in &painel.nao_consultados {
+        assert!(nao.motivo.contains("429"));
+        assert!(nao.motivo.contains("900"));
+    }
+    assert_eq!(pedidos.load(std::sync::atomic::Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn conferir_sobrevive_a_publicacao_pelo_numero() {
+    let casa = tempfile::tempdir().unwrap();
+    let dia = Dia::novo(casa.path(), "a");
+    let api = servidor_que(|_| ok(&[publicacao(1)])).await;
+    assert!(dia.atualizar(&api, Some(config())).await.unwrap());
+    let vencimento = abertos(&dia)["id:1"].sugestao.contas[0].vencimento;
+    assert!(dia
+        .agir("id:1", Acao::Conferir { vencimento }, "ana")
+        .unwrap());
+    assert!(dia.atualizar(&api, Some(config())).await.unwrap());
+    let p = dia.painel(agora(), Some(&config())).unwrap();
+    let item = &p.conferidos[0].item;
+    assert_eq!(item.vias.len(), 2);
+    assert_eq!(
+        item.conferido.as_ref().map(|c| c.vencimento),
+        Some(vencimento)
     );
 }
 

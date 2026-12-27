@@ -61,6 +61,11 @@ Os prazos e as datas são sempre estimativas. O calendário forense não conhece
 5. Prazo com o selo "Sugestão, confira" ainda não vale. Leia o ato, acerte a data em "Vence em" se for preciso e clique em "Conferi, gravar este prazo". Só então ele passa para os conferidos.
 6. Olhe "Fontes consultadas". Se uma fonte aparece como "não consultada", a lista pode estar incompleta. "Nada a fazer" só aparece quando todas responderam no dia.
 7. Para guardar a prova da publicação, clique em "Guardar a certidão". O PDF guardado nunca é trocado. O tribunal gera o PDF na hora do pedido: o SHA-256 prova que o arquivo guardado não mudou, não que outro PDF do mesmo ato sai igual.
+8. Leia "achada por" em cada publicação. O zylos consulta o Diário pela OAB e também pelo número de cada processo que aparece no painel. Assim ele acha a publicação que saiu sem a sua OAB.
+9. Se aparecer "Processos não consultados pelo número", o zylos não sabe se há novidade neles. Leia o motivo e clique em "Atualizar agora" mais tarde.
+10. Se aparecer que o mesmo texto saiu em outro dia, leia as duas datas. O prazo pode ter sido reaberto, mas o zylos não decide isso. Na dúvida, cumpra a data mais cedo. Conferir ou concluir uma publicação não mexe na outra.
+11. Se aparecer "Data mais segura", há um ponto facultativo no caminho. A data principal pula esse dia; a mais segura conta o dia como útil. Na dúvida, cumpra a mais segura.
+12. Se aparecer aviso da lista de feriados municipais do TJES, confira na página do tribunal. Essa lista mistura feriado, bloqueio de pauta e férias, por isso não entra na conta.
 
 ## 3. Nível Pleno: comandos, variáveis e falhas
 ### 3.1. Comandos
@@ -170,6 +175,9 @@ A guarda apaga só com `--sim` e deixa um registro mínimo que prova a exclusão
 | 85.5 | Tipo e prazo sugerido de cada movimentação, com artigo, calendário e aviso de conferir | `zylos_juridico::movimentacoes` |
 | 85.6 | Painel do dia: conferidos, sugeridos, chegou e parados, com o motivo de cada posição | `zylos_juridico::painel_dia`, `dia/` em `zylos-juridico-ferramentas` e `painel_dia_api.rs` no gateway |
 | 91.1 | Resposta incompleta do DataJud vira "consulta-incompleta", nunca "não encontrado" nem "sem novidades" | `crates/zylos-juridico/src/datajud.rs` e `crates/zylos-juridico-ferramentas/src/processo.rs` |
+| 91.3 | Diário consultado também pelo número de cada processo do painel, com pausa e espera no HTTP 429 | `dia/processos.rs` e `consulta_djen.rs` em `zylos-juridico-ferramentas` |
+| 91.4 | Aviso de republicação: o mesmo texto em outro dia, com as duas contas | `dia/republicacao.rs` em `zylos-juridico-ferramentas` |
+| 91.5 | Data mais segura no ponto facultativo e aviso dos feriados municipais do TJES | `prazo_teor.rs` e `feriados_municipais.rs` em `zylos-juridico`, `calendario_tjes.rs` em `zylos-juridico-ferramentas` |
 
 Os itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real.
-Os itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real: 64.2, 64.3, 64.4, 64.5, 66.1, 66.2, 66.3, 66.7, 66.11, 66.12, 66.13, 66.14, 78.2, 85.4, 85.5 e 85.6.
+Os itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real: 64.2, 64.3, 64.4, 64.5, 66.1, 66.2, 66.3, 66.7, 66.11, 66.12, 66.13, 66.14, 78.2, 85.4, 85.5, 85.6, 91.3, 91.4 e 91.5.
