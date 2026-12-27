@@ -4542,12 +4542,16 @@ impl Agente {
         }
     }
 
-    /// O diff de cada edição de arquivo pendente, sem gravar nada (F25.1l).
+    /// O diff de cada edição de arquivo pendente, sem gravar nada (F25.1l). Na conversa de um
+    /// editor de código não há prévia: os arquivos estão lá, e o diff daqui sairia errado.
     fn previas(
         &self,
         e: &Execucao,
         chamadas: &[ChamadaFerramenta],
     ) -> std::collections::BTreeMap<String, String> {
+        if e.escolha.editor.as_ref().is_some_and(|p| p.arquivos) {
+            return Default::default();
+        }
         let ctx = Contexto {
             id_execucao: e.id.clone(),
             pasta_trabalho: self.pasta_da(e),

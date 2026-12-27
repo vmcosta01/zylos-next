@@ -29,6 +29,7 @@ pub mod design;
 pub mod diagnosticos;
 mod diagrama;
 pub mod diff;
+pub mod editor;
 pub mod em_voo;
 pub mod embutidas;
 mod fora_do_laco;

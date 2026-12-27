@@ -92,10 +92,29 @@ Todos abrem um comando com argumentos e ambiente, que aqui é `zylos-cli` com `a
 
 No agent-shell, o processo começa com o ambiente mínimo. Passe `ZYLOS_GATEWAY_URL` e `ZYLOS_TOKEN` pelas variáveis do agente ou com `:inherit-env t`.
 
+### Arquivos, terminal e servidores MCP do editor
+
+Quando o editor empresta os arquivos dele (lê **e** grava), o bot trabalha na pasta aberta no editor, e não no espaço dele no gateway:
+
+| O que o bot usa | Onde acontece |
+| --- | --- |
+| `arquivos.ler` | no texto aberto no editor, mesmo sem salvar; o que o editor não lê vem do disco |
+| `arquivos.escrever` e `arquivos.editar` | no editor, que mostra a mudança |
+| `arquivos.listar` e `arquivos.procurar` | na pasta do editor, só no que já foi salvo |
+| `codigo.executar` | no terminal do editor, à vista da pessoa, se o editor tiver terminal |
+| `mcp.editor_<servidor>.<ferramenta>` | nos servidores MCP que a pessoa ligou no editor (stdio e HTTP; SSE não) |
+
+As regras do zylos continuam valendo, e antes de qualquer coisa chegar ao editor:
+- **Aprovação.** Gravar, editar, rodar comando e usar servidor MCP pedem aprovação. O comando roda na máquina da pessoa, sem isolamento, com a rede e as permissões dela.
+- **Egress e rastro.** Comandos e servidores MCP contam como saída da máquina, e tudo fica na execução.
+- **Só o que o bot já pode.** Um bot sem `arquivos.escrever` não ganha a do editor. As ferramentas MCP do editor entram mesmo fora das permitidas, porque quem as ligou foi a pessoa; para barrar, use `negadas = ["mcp.editor_*"]`.
+- **Sem troca escondida.** As ferramentas que agiriam na pasta do gateway (`git.*`, `testes.*`, `planilha.*` e outras) somem dessa conversa, a não ser que o bot já trabalhe na mesma pasta, na mesma máquina. Git, compilação e testes passam pelo terminal.
+- **Editor fechado.** Se o editor some, a chamada falha com a explicação e nada é feito na pasta do gateway no lugar dele. Cada pedido vai ao editor no máximo uma vez.
+
+Como funciona: ao abrir a sessão, o `zylos-cli acp` conecta os servidores MCP, anuncia ao gateway o que o editor oferece (`PUT /api/v1/editor/pontes/<id>`) e busca os pedidos das ferramentas por HTTP. A ponte é de quem a abriu: outra pessoa do mesmo gateway não a vê. Com um gateway antigo, sem essa rota, a conversa segue como antes, com as ferramentas do gateway.
+
 ### O que ainda falta
 
-- **Arquivos e terminal do editor.** O editor oferece seus próprios arquivos e terminal (`fs/*` e `terminal/*`), mas as ferramentas do zylos ainda rodam no espaço do bot, no gateway.
-- **Servidores MCP.** Os servidores MCP que o editor manda na sessão são ignorados, com aviso.
 - **Editores reais.** Falta o teste manual com Zed, JetBrains, Neovim e Emacs reais no PC de uso.
 
 ## 2. Bots usando agentes de código
