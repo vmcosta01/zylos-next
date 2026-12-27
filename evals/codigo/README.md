@@ -44,3 +44,27 @@ ZYLOS_MEDIDA_SENTIDO=<pasta> cargo test --release -p zylos-grafo-codigo --test b
 `crates/zylos-grafo-codigo/tests/nomes_repetidos/` tem 20 chamadas a métodos que existem com o mesmo
 nome em mais de um tipo, escritas antes do código. As 20 saem certas. As que não deixam claro o tipo
 de quem recebe a chamada saem como possíveis.
+
+## Explicação do projeto em páginas (F92.4)
+
+Medido em 27/12/2026 em 5 páginas do próprio zylos (casca do app do
+celular, ligação com o Android, cockpit, gateway e ferramentas), escritas pelo
+`claude-sonnet-5-5`. O `claude-opus-5-6` julgou, sem saber quantas eram falsas, 30 frases sorteadas
+das páginas misturadas com 10 erradas plantadas:
+
+| Medida | Resultado | Meta |
+|---|---|---|
+| Erradas plantadas que o juiz pegou | 9 de 10 | 9 |
+| Frases reais que ele apontou como erradas | 1 de 30 | no máximo 1 |
+| Citações que existem no código | todas | todas |
+
+A frase real apontada diz que os comandos do celular "são a ponte entre a tela e o núcleo"; eles
+também traduzem os erros. Cada página gasta uns 24 mil tokens de entrada e mil de saída, uns
+US$ 0,08 a US$ 3 e US$ 15 por milhão; o zylos inteiro, com 119 partes, sairia por uns US$ 10.
+
+```
+ZYLOS_MEDIDA_EXPLICACAO=<pasta> cargo test --release -p zylos-ferramentas --lib medir_no_proprio -- --ignored --nocapture
+```
+
+A pasta recebe os pedidos (`<impressão>.json`) e lê as respostas (`<impressão>.md`); rode de novo
+até as páginas saírem.
