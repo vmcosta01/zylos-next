@@ -37,7 +37,7 @@ Pacote: `crates/zylos-cerebro`. Guarda as páginas em Markdown, numa pasta que a
 
 - Nasce desligada. Para ligar: `PUT /api/v1/cerebro/escrita` com `{"ligada": true, "bot": "<bot>", "teto_usd": 0.5}`. O texto das fontes vai para o modelo desse bot, com nomes e documentos mascarados se o modelo for de fora.
 - A cada 15 minutos, o bot lê o que é novo ou mudou: as notas da pessoa, os documentos e as conversas paradas há meia hora. Da conversa, só o que a pessoa escreveu. `POST /api/v1/cerebro/escrita/rodar` lê na hora.
-- Cada fato entra com data, origem e o trecho que o prova. Sem trecho igual na fonte, ou com número que não está nele, o fato é recusado. `GET /api/v1/cerebro/paginas/<id>/provas` mostra os trechos.
+- Cada fato entra com data, origem e o trecho que o prova. Sem trecho igual na fonte, ou com número que não está nele, o fato é recusado. Também é recusado o que perdeu ou ganhou um "não", um "só" ou um "se" em relação à frase da fonte. Isso compara palavras: quem deve a quem não é conferido, e um fato bom escrito de outro jeito pode ser recusado. `GET /api/v1/cerebro/paginas/<id>/provas` mostra os trechos.
 - Fonte que cita dois clientes do caderno fica de fora. A que não cita nenhum vai para `geral/`.
 - O texto da pessoa nunca é reescrito: o zylos só acrescenta fatos, e não repõe o que ela apagou ou corrigiu.
 - O teto é por dia, na hora da máquina. Modelo sem preço na tabela conta 5 centavos de dólar por leitura. O que não coube fica na fila para o dia seguinte.

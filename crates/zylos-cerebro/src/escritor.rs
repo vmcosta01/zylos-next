@@ -6,6 +6,7 @@
 //! O que a pessoa mudou ou apagou não volta, o gasto do dia tem teto, e cada escrita se desfaz.
 
 mod esquecer;
+mod ressalva;
 pub mod saude;
 
 use std::collections::{HashMap, HashSet};
@@ -654,7 +655,8 @@ fn provada(p: Proposta, fonte: &Fonte) -> Option<Proposta> {
         && cabe(&fato, MAX_FATO)
         && trecho.chars().count() >= MIN_TRECHO
         && numa_linha(&fonte.texto).contains(&trecho)
-        && conferir(&fato, &trecho, Origem::Extraido).is_ok();
+        && conferir(&fato, &trecho, Origem::Extraido).is_ok()
+        && ressalva::mantidas(&fato, &trecho, &fonte.texto);
     ok.then_some(Proposta {
         pagina,
         tipo: p.tipo,
@@ -703,6 +705,7 @@ pub fn pedido(fonte: &Fonte, paginas: &[String]) -> String {
          Regras:\n\
          - `trecho` é copiado letra por letra do texto e traz todos os números e nomes do fato.\n\
          - `fato` usa as palavras do trecho, sem somar nem supor nada.\n\
+         - O `fato` guarda o \"não\", o \"só\", o \"se\" e o \"salvo\" da frase de onde saiu.\n\
          - Um fato por item. Sem fato que valha, responda [].\n\
          - Use o nome de uma página que já existe quando o assunto for o mesmo.\n\n\
          Páginas que já existem:\n{paginas}\n\n\
@@ -764,6 +767,25 @@ mod testes {
             crate::corpo::inserir(&mut corpo, &fato("2026-02-01"));
             assert_eq!(corpo, depois, "de {antes:?}");
         }
+    }
+
+    #[test]
+    fn fato_que_perdeu_o_nao_da_fonte_nao_tem_prova() {
+        let fonte = Fonte {
+            id: "nota/a".into(),
+            titulo: "A".into(),
+            data: "2026-01-01".into(),
+            cliente: None,
+            texto: "O cliente não aceitou o acordo de 5000 reais.".into(),
+        };
+        let com = |fato: &str| Proposta {
+            pagina: "Acordo".into(),
+            tipo: Tipo::Assunto,
+            fato: fato.into(),
+            trecho: fonte.texto.clone(),
+        };
+        assert!(provada(com("O cliente aceitou o acordo de 5000 reais"), &fonte).is_none());
+        assert!(provada(com("O cliente não aceitou o acordo de 5000 reais"), &fonte).is_some());
     }
 
     #[test]

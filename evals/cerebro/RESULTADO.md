@@ -94,7 +94,7 @@ O que mudou depois desta medida, ainda sem nova medida completa:
 | antes da correção | 0 de 8 | 8 de 8 | 0 |
 | com a correção | 8 de 8 | 8 de 8 | 0 |
 
-Com a correção, 3 das 8 respostas certas sobre valores que mudaram vieram com um aviso à toa. A regra acima nasceu daí: nas respostas já gravadas, os 3 somem. Falta medir de novo com ela.
+Com a correção, 3 das 8 respostas certas sobre valores que mudaram vieram com um aviso à toa. A regra acima nasceu daí: medido de novo com ela, no mesmo dia, deu 8 de 8, 8 de 8, nenhum aviso à toa e nenhuma origem inventada.
 
 ## A busca de conversas (89.1b e 89.4b)
 
