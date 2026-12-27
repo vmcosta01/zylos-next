@@ -2,8 +2,10 @@
 //! (`ZYLOS_PASTAS_APROVADAS`) diz que bot roda, com que pedido, quando algo acontece.
 //!
 //! - arquivo mudou: o sistema avisa ([`zylos_fluxos::vigia`], F59.6) e o lote é colhido a cada
-//!   [`INTERVALO`]; se o sistema não deixar vigiar, volta à varredura das datas de modificação,
-//!   com um aviso em `problemas` (aparece no cockpit);
+//!   [`BATIDA`] (1 s), para o disparo sair em menos de 2 s; reler os `gatilhos.toml` e a
+//!   varredura completa (sem vigia, ou para criar a vigia) seguem a cada [`INTERVALO`] (5 s);
+//!   se o sistema não deixar vigiar, volta à varredura das datas de modificação, com um aviso
+//!   em `problemas` (aparece no cockpit);
 //! - horário: cron de 5 campos, uma vez por minuto;
 //! - bot terminou: as execuções do tenant local avisam ao terminar ([`ParaGatilhos`]);
 //! - processo terminou ou escreveu um texto (F78.13): os comandos em segundo plano do tenant
@@ -11,20 +13,23 @@
 //! - um servidor do `mcp.toml` mandou uma notificação (F79.15, [`ouvir_avisos`]): repetido
 //!   ignorado e limite por minuto do próprio gatilho;
 //! - `POST /api/v1/gatilhos/webhook/:id/:segredo`: o corpo vira `{corpo}`;
-//! - `POST /api/v1/gatilhos/github/:segredo`: evento do GitHub (cabeçalho `X-GitHub-Event`).
+//! - `POST /api/v1/gatilhos/github`: evento do GitHub (cabeçalho `X-GitHub-Event`), com a
+//!   assinatura `X-Hub-Signature-256` conferida com o segredo próprio do GitHub.
 //!
-//! O segredo fica fora do repositório, em `<dados>/gatilhos/segredo` (criado na primeira vez),
-//! e aparece em `GET /api/v1/gatilhos`. Tudo que vem de fora entra no pedido embrulhado em
-//! `<dado>` ([`zylos_fluxos::gatilhos::embrulhar`]), para não virar instrução.
+//! Os segredos ficam fora do repositório, em `<dados>/gatilhos/segredo` (webhooks) e
+//! `<dados>/gatilhos/segredo-github` (GitHub), criados na primeira vez, e aparecem em
+//! `GET /api/v1/gatilhos`. Tudo que vem de fora entra no pedido embrulhado em `<dado>`
+//! ([`zylos_fluxos::gatilhos::embrulhar`]), para não virar instrução.
 //!
 //! Cada gatilho dispara no máximo uma vez a cada [`PAUSA_MINIMA`]: uma rajada de gravações
 //! vira um disparo só, e uma corrente de bots que se chamam não vira laço sem fim.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path as Caminho, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
+use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -35,15 +40,20 @@ use zylos_agente::tipos::{EventoAgente, Execucao};
 use zylos_ferramentas::fundo;
 use zylos_ferramentas::mcp::{ouvir_avisos, AvisoMcp};
 use zylos_fluxos::gatilhos::{self, ArquivoGatilhos, Disparo, Evento};
+use zylos_fluxos::gatilhos_editar;
 use zylos_fluxos::vigia::{Mudanca, Vigia};
 
 use crate::execucoes_api::ExecucoesState;
 use crate::identidade::{Identidade, Papel};
 
-/// De quanto em quanto tempo a pasta é olhada.
+/// De quanto em quanto tempo os `gatilhos.toml` são relidos e a pasta sem vigia é varrida.
 pub const INTERVALO: Duration = Duration::from_secs(5);
+/// De quanto em quanto tempo os avisos da vigia são colhidos (disparo em menos de 2 s).
+pub const BATIDA: Duration = Duration::from_secs(1);
 /// Um gatilho não dispara de novo antes disto.
 pub const PAUSA_MINIMA: Duration = Duration::from_secs(30);
+/// Quantas entregas do GitHub são lembradas para não disparar duas vezes.
+const MAX_ENTREGAS: usize = 1000;
 /// F79.15: o mesmo aviso de um servidor MCP não dispara de novo antes disto.
 const REPETIDO: Duration = Duration::from_secs(2 * 60);
 /// Mais arquivos que isto numa pasta: a varredura para (projeto enorme não trava o gateway).
@@ -77,12 +87,16 @@ impl Projeto {
     }
 
     /// Arquivos que mudaram: pelos avisos do sistema, ou pela varredura se a vigia não pôde
-    /// começar. A primeira vez só prepara (a vigia, ou as datas).
-    fn mudancas(&mut self) -> Vec<String> {
+    /// começar. A primeira vez só prepara (a vigia, ou as datas). Com `varrer` falso, só os
+    /// avisos da vigia saem (a varredura completa espera o [`INTERVALO`]).
+    fn mudancas(&mut self, varrer: bool) -> Vec<String> {
         if self.vigia.as_ref().is_some_and(|v| !v.viva()) {
             self.vigia = None;
         }
         if self.vigia.is_none() && self.pasta.is_dir() {
+            if !varrer {
+                return Vec::new();
+            }
             match Vigia::nova(&self.pasta, &IGNORAR) {
                 Ok(v) => {
                     self.vigia = Some(v);
@@ -117,6 +131,9 @@ impl Projeto {
                 .map(|(c, _)| c)
                 .collect();
         }
+        if !varrer {
+            return Vec::new();
+        }
         let novas = datas_da_pasta(&self.pasta);
         let mut mudou = Vec::new();
         if !self.datas.is_empty() {
@@ -142,13 +159,17 @@ struct AvisoVisto {
 #[derive(Default)]
 pub struct Gatilhos {
     projetos: Mutex<Vec<Projeto>>,
-    ultimos: Mutex<HashMap<String, Instant>>,
+    /// Quando cada gatilho disparou (a pausa mínima e o `"ultimo"` da tela).
+    ultimos: Mutex<HashMap<String, (Instant, SystemTime)>>,
     minuto: Mutex<String>,
     segredo: Mutex<Option<String>>,
+    segredo_github: Mutex<Option<String>>,
     /// F78.13: os pares processo e gatilho que já acordaram alguém pelo texto escrito.
     ja_escreveu: Mutex<HashSet<(String, String)>>,
     /// F79.15: os avisos de servidores MCP que dispararam há pouco.
     mcp_vistos: Mutex<Vec<AvisoVisto>>,
+    /// As últimas entregas do GitHub (em memória, as 1000 mais recentes).
+    entregas: Mutex<VecDeque<String>>,
 }
 
 static CANAL: OnceLock<tokio::sync::mpsc::UnboundedSender<(String, String)>> = OnceLock::new();
@@ -188,10 +209,20 @@ impl Gatilhos {
 
     /// O segredo dos webhooks (criado na primeira vez).
     pub fn segredo(&self) -> Option<String> {
-        let mut s = self.segredo.lock().ok()?;
+        self.segredo_de(&self.segredo, "segredo")
+    }
+
+    /// O segredo do GitHub (criado na primeira vez, próprio dos webhooks).
+    pub fn segredo_github(&self) -> Option<String> {
+        self.segredo_de(&self.segredo_github, "segredo-github")
+    }
+
+    /// Lê ou cria o segredo em `<dados>/gatilhos/<nome>` (40 caracteres alfanuméricos).
+    fn segredo_de(&self, caixa: &Mutex<Option<String>>, nome: &str) -> Option<String> {
+        let mut s = caixa.lock().ok()?;
         if s.is_none() {
             let pasta = Self::pasta_dados();
-            let arq = pasta.join("segredo");
+            let arq = pasta.join(nome);
             let lido = std::fs::read_to_string(&arq)
                 .ok()
                 .map(|t| t.trim().to_string())
@@ -279,14 +310,61 @@ impl Gatilhos {
         for (pasta, d) in ds {
             let chave = format!("{}#{}", pasta.display(), d.gatilho);
             if u.get(&chave)
-                .is_some_and(|t| agora.duration_since(*t) < PAUSA_MINIMA)
+                .is_some_and(|(t, _)| agora.duration_since(*t) < PAUSA_MINIMA)
             {
                 continue;
             }
-            u.insert(chave, agora);
+            u.insert(chave, (agora, SystemTime::now()));
             saem.push((pasta, d));
         }
         saem
+    }
+
+    /// Marca o disparo de um gatilho (o aviso MCP não passa por [`filtrar`]).
+    fn anotar(&self, pasta: &Caminho, d: &Disparo, agora: Instant) {
+        if let Ok(mut u) = self.ultimos.lock() {
+            u.insert(
+                format!("{}#{}", pasta.display(), d.gatilho),
+                (agora, SystemTime::now()),
+            );
+        }
+    }
+
+    /// O GitHub reenvia a mesma entrega quando acha que falhou: ela dispara uma vez só.
+    fn entrega_repetida(&self, id: &str) -> bool {
+        if id.is_empty() {
+            return false;
+        }
+        let mut vistas = self.entregas.lock().unwrap_or_else(|e| e.into_inner());
+        if vistas.iter().any(|v| v == id) {
+            return true;
+        }
+        if vistas.len() >= MAX_ENTREGAS {
+            vistas.pop_front();
+        }
+        vistas.push_back(id.to_string());
+        false
+    }
+
+    /// O gatilho como a tela mostra: a configuração, a próxima hora e a última vez.
+    fn gatilho_na_tela(
+        &self,
+        pasta: &Caminho,
+        a: &ArquivoGatilhos,
+        x: &gatilhos::Gatilho,
+    ) -> Value {
+        let mut v = json!(x);
+        let agora = chrono::Local::now().fixed_offset();
+        v["proxima"] = json!(gatilhos::proximo_horario(a, x, agora).map(|t| t.to_rfc3339()));
+        let chave = format!("{}#{}", pasta.display(), x.id);
+        let ultimo = self
+            .ultimos
+            .lock()
+            .ok()
+            .and_then(|u| u.get(&chave).map(|(_, t)| *t));
+        v["ultimo"] =
+            json!(ultimo.map(|t| chrono::DateTime::<chrono::Local>::from(t).to_rfc3339()));
+        v
     }
 
     /// F78.13: os disparos do que um comando em segundo plano fez. O texto combinado acorda
@@ -364,14 +442,48 @@ impl Gatilhos {
                 return false;
             }
             vistos.push(novo);
+            self.anotar(pasta, d, agora);
             true
         });
         ds
     }
 
+    /// Relê os gatilhos (se `varrer`) e colhe os arquivos que mudaram, fora do laço assíncrono.
+    async fn olhar_pastas(self: Arc<Self>, varrer: bool) -> Vec<String> {
+        tokio::task::spawn_blocking(move || {
+            if varrer {
+                self.recarregar(&crate::execucoes_api::aprovadas_do_ambiente());
+            }
+            self.mudancas(varrer)
+        })
+        .await
+        .unwrap_or_default()
+    }
+
+    /// Os disparos de uma batida: os arquivos que mudaram e, uma vez por minuto, o relógio.
+    fn da_batida(
+        &self,
+        mudou: &[String],
+        agora: chrono::DateTime<chrono::FixedOffset>,
+    ) -> Vec<(PathBuf, Disparo)> {
+        let mut ds: Vec<_> = mudou
+            .iter()
+            .flat_map(|c| self.casar(&Evento::ArquivoMudou { caminho: c }))
+            .collect();
+        let minuto = agora.format("%Y%m%d%H%M").to_string();
+        let novo_minuto = self
+            .minuto
+            .lock()
+            .is_ok_and(|mut visto| std::mem::replace(&mut *visto, minuto.clone()) != minuto);
+        if novo_minuto {
+            ds.extend(self.casar(&Evento::Minuto(agora)));
+        }
+        ds
+    }
+
     /// Arquivos que mudaram desde a última colheita, em todas as pastas que têm gatilho de
-    /// arquivo (a primeira só prepara).
-    fn mudancas(&self) -> Vec<String> {
+    /// arquivo (a primeira só prepara). Com `varrer` falso, só os avisos da vigia saem.
+    fn mudancas(&self, varrer: bool) -> Vec<String> {
         let Ok(mut ps) = self.projetos.lock() else {
             return Vec::new();
         };
@@ -383,13 +495,15 @@ impl Gatilhos {
                     .any(|g| matches!(g.quando, gatilhos::Quando::Arquivo(_)))
             });
             if !olha_arquivo {
-                p.datas.clear();
-                p.vigia = None;
-                p.aviso_vigia = None;
-                p.ja_vigiou = false;
+                if varrer {
+                    p.datas.clear();
+                    p.vigia = None;
+                    p.aviso_vigia = None;
+                    p.ja_vigiou = false;
+                }
                 continue;
             }
-            mudou.extend(p.mudancas());
+            mudou.extend(p.mudancas(varrer));
         }
         mudou
     }
@@ -476,58 +590,41 @@ pub fn ligar(st: ExecucoesState) {
     ouvir_avisos(tx_mcp);
     let g = estado().clone();
     tokio::spawn(async move {
-        let mut t = tokio::time::interval(INTERVALO);
+        let mut batida = tokio::time::interval(BATIDA);
+        let mut proxima_varredura = Instant::now();
         loop {
-            tokio::select! {
-                           _ = t.tick() => {
-                               let pastas = crate::execucoes_api::aprovadas_do_ambiente();
-                               let g2 = g.clone();
-                               let mudou = tokio::task::spawn_blocking(move || {
-                                   g2.recarregar(&pastas);
-                                   g2.mudancas()
-                               })
-                               .await
-                               .unwrap_or_default();
-                               let mut ds = Vec::new();
-                               for c in &mudou {
-                                   ds.extend(g.casar(&Evento::ArquivoMudou { caminho: c }));
-                               }
-                               let agora = chrono::Local::now().fixed_offset();
-                               let m = agora.format("%Y%m%d%H%M").to_string();
-                               let novo_minuto = g.minuto.lock().map(|mut x| {
-                                   let n = *x != m;
-                                   *x = m;
-                                   n
-                               }).unwrap_or(false);
-                               if novo_minuto {
-                                   ds.extend(g.casar(&Evento::Minuto(agora)));
-                               }
-                               let ds = g.filtrar(ds, Instant::now());
-                               rodar(&st, ds);
-                           }
-                           Some(aviso) = processos.recv() => {
-                               let ds = g.filtrar(g.do_processo(&aviso), Instant::now());
-                               rodar(&st, ds);
-                           }
-            Some((bot, resultado)) = rx.recv() => {
-            let ds = g.casar(&Evento::BotTerminou { bot: &bot, resultado: &resultado });
-            let ds = g.filtrar(ds, Instant::now());
+            let ds = tokio::select! {
+                _ = batida.tick() => {
+                    let varrer = Instant::now() >= proxima_varredura;
+                    if varrer {
+                        proxima_varredura = Instant::now() + INTERVALO;
+                    }
+                    let mudou = g.clone().olhar_pastas(varrer).await;
+                    let ds = g.da_batida(&mudou, chrono::Local::now().fixed_offset());
+                    g.filtrar(ds, Instant::now())
+                }
+                Some(aviso) = processos.recv() => {
+                    g.filtrar(g.do_processo(&aviso), Instant::now())
+                }
+                Some((bot, resultado)) = rx.recv() => {
+                    let ev = Evento::BotTerminou { bot: &bot, resultado: &resultado };
+                    g.filtrar(g.casar(&ev), Instant::now())
+                }
+                Some(aviso) = avisos_mcp.recv() => g.do_mcp(&aviso, Instant::now()),
+            };
             rodar(&st, ds);
-            }
-              Some(aviso) = avisos_mcp.recv() => {
-             let ds = g.do_mcp(&aviso, Instant::now());
-            rodar(&st, ds);
-              }
-                       }
         }
     });
 }
 
 pub fn router() -> Router<ExecucoesState> {
     Router::new()
-        .route("/gatilhos", get(get_gatilhos))
+        .route(
+            "/gatilhos",
+            get(get_gatilhos).put(put_gatilho).delete(del_gatilho),
+        )
         .route("/gatilhos/webhook/:id/:segredo", post(post_webhook))
-        .route("/gatilhos/github/:segredo", post(post_github))
+        .route("/gatilhos/github", post(post_github))
 }
 
 fn sem_permissao() -> Response {
@@ -584,12 +681,16 @@ async fn get_gatilhos(quem: Identidade) -> Response {
     let g = estado();
     g.recarregar(&crate::execucoes_api::aprovadas_do_ambiente());
     let segredo = g.segredo().unwrap_or_default();
+    let segredo_github = g.segredo_github().unwrap_or_default();
     let ps = g.projetos.lock().map(|ps| {
         ps.iter()
             .map(|p| {
                 json!({
                     "pasta": p.pasta.display().to_string(),
-                    "gatilhos": p.arquivo.as_ref().map(|a| &a.gatilhos),
+                    "versao": ler_arquivo(&p.pasta).map(|t| versao(&t)).unwrap_or_default(),
+                    "gatilhos": p.arquivo.as_ref().map(|a| {
+                        a.gatilhos.iter().map(|x| g.gatilho_na_tela(&p.pasta, a, x)).collect::<Vec<_>>()
+                    }),
                     "problemas": p.todos_os_problemas(),
                 })
             })
@@ -598,15 +699,129 @@ async fn get_gatilhos(quem: Identidade) -> Response {
     Json(json!({
         "projetos": ps.unwrap_or_default(),
         "webhook": format!("/api/v1/gatilhos/webhook/<id>/{segredo}"),
-        "github": format!("/api/v1/gatilhos/github/{segredo}"),
+        "github": {
+            "caminho": "/api/v1/gatilhos/github",
+            "segredo": segredo_github,
+        },
     }))
     .into_response()
+}
+
+/// O texto do `gatilhos.toml` da pasta (vazio se o arquivo não existe).
+fn ler_arquivo(pasta: &Caminho) -> std::io::Result<String> {
+    match std::fs::read_to_string(pasta.join(gatilhos::CAMINHO)) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        r => r,
+    }
+}
+
+/// O que identifica o texto que a tela leu: o sha256, ou vazio sem arquivo.
+fn versao(texto: &str) -> String {
+    use sha2::{Digest, Sha256};
+    if texto.is_empty() {
+        return String::new();
+    }
+    hex::encode(Sha256::digest(texto.as_bytes()))
 }
 
 fn confere(segredo: &str) -> bool {
     estado()
         .segredo()
         .is_some_and(|s| gatilhos::segredo_confere(&s, segredo))
+}
+
+#[derive(serde::Deserialize)]
+struct PedidoSalvar {
+    pasta: String,
+    versao: String,
+    /// O id que o gatilho tinha; ausente = gatilho novo.
+    antigo: Option<String>,
+    gatilho: gatilhos::Gatilho,
+}
+
+#[derive(serde::Deserialize)]
+struct PedidoApagar {
+    pasta: String,
+    versao: String,
+    id: String,
+}
+
+type ErroEdicao = (StatusCode, String);
+
+/// Edita o `gatilhos.toml` de uma pasta aprovada, se ele ainda for o que a tela leu, e devolve
+/// a versão nova.
+fn editar_arquivo(
+    g: &Gatilhos,
+    pasta: &str,
+    lida: &str,
+    mudar: impl FnOnce(&str) -> Result<String, Vec<String>>,
+) -> Result<String, ErroEdicao> {
+    let interno = |e: String| (StatusCode::INTERNAL_SERVER_ERROR, e);
+    let pasta = crate::execucoes_api::aprovadas_do_ambiente()
+        .into_iter()
+        .find(|p| p.display().to_string() == pasta)
+        .ok_or((
+            StatusCode::NOT_FOUND,
+            "a pasta não está entre as aprovadas".to_string(),
+        ))?;
+    let mut projetos = g.projetos.lock().unwrap_or_else(|e| e.into_inner());
+    let texto = ler_arquivo(&pasta).map_err(|e| interno(e.to_string()))?;
+    if versao(&texto) != lida {
+        return Err((
+            StatusCode::CONFLICT,
+            "o arquivo mudou desde que a tela abriu; confira e salve de novo".into(),
+        ));
+    }
+    let novo = mudar(&texto).map_err(|p| (StatusCode::UNPROCESSABLE_ENTITY, p.join("; ")))?;
+    let arq = pasta.join(gatilhos::CAMINHO);
+    if let Some(pai) = arq.parent() {
+        std::fs::create_dir_all(pai).map_err(|e| interno(e.to_string()))?;
+    }
+    zylos_pensar::escrita_segura::gravar_atomico(&arq, novo.as_bytes(), 3)
+        .map_err(|e| interno(e.to_string()))?;
+    // A data sozinha não basta: duas gravações podem cair no mesmo instante do relógio.
+    if let Some(p) = projetos.iter_mut().find(|p| p.pasta == pasta) {
+        p.lido_em = None;
+    }
+    Ok(versao(&novo))
+}
+
+/// Roda a edição fora do laço do servidor e monta a resposta. `detail` é o que a tela mostra.
+async fn responder_edicao(
+    quem: Identidade,
+    editar: impl FnOnce(&Gatilhos) -> Result<String, ErroEdicao> + Send + 'static,
+) -> Response {
+    if !quem.administra_a_instalacao() {
+        return sem_permissao();
+    }
+    let g = estado().clone();
+    let r = tokio::task::spawn_blocking(move || editar(&g))
+        .await
+        .unwrap_or_else(|e| Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string())));
+    match r {
+        Ok(versao) => Json(json!({ "versao": versao })).into_response(),
+        Err((status, erro)) => {
+            (status, Json(json!({ "erro": erro, "detail": erro }))).into_response()
+        }
+    }
+}
+
+async fn put_gatilho(quem: Identidade, Json(p): Json<PedidoSalvar>) -> Response {
+    responder_edicao(quem, move |g| {
+        editar_arquivo(g, &p.pasta, &p.versao, |t| {
+            gatilhos_editar::salvar(t, p.antigo.as_deref(), &p.gatilho)
+        })
+    })
+    .await
+}
+
+async fn del_gatilho(quem: Identidade, Json(p): Json<PedidoApagar>) -> Response {
+    responder_edicao(quem, move |g| {
+        editar_arquivo(g, &p.pasta, &p.versao, |t| {
+            gatilhos_editar::apagar(t, &p.id)
+        })
+    })
+    .await
 }
 
 async fn post_webhook(
@@ -631,14 +846,19 @@ async fn post_webhook(
     (StatusCode::ACCEPTED, Json(json!({"disparos": v}))).into_response()
 }
 
-async fn post_github(
-    State(st): State<ExecucoesState>,
-    Path(segredo): Path<String>,
-    cab: HeaderMap,
-    Json(carga): Json<Value>,
-) -> Response {
-    if !confere(&segredo) {
-        return StatusCode::NOT_FOUND.into_response();
+async fn post_github(State(st): State<ExecucoesState>, cab: HeaderMap, corpo: Bytes) -> Response {
+    let g = estado();
+    let assinado = cab
+        .get("x-hub-signature-256")
+        .and_then(|v| v.to_str().ok())
+        .zip(g.segredo_github())
+        .is_some_and(|(a, segredo)| crate::soar_api::assinatura_confere(&segredo, &corpo, a));
+    if !assinado {
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({"erro": "assinatura do GitHub ausente ou errada"})),
+        )
+            .into_response();
     }
     let evento = cab
         .get("x-github-event")
@@ -652,8 +872,24 @@ async fn post_github(
         )
             .into_response();
     }
+    if evento == "ping" {
+        return Json(json!({ "ok": true })).into_response();
+    }
+    let Ok(carga) = serde_json::from_slice::<Value>(&corpo) else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"erro": "JSON inválido: escolha Content type application/json no webhook do GitHub"})),
+        )
+            .into_response();
+    };
+    let entrega = cab
+        .get("x-github-delivery")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default();
+    if g.entrega_repetida(entrega) {
+        return Json(json!({ "disparos": [], "repetido": true })).into_response();
+    }
     let acao = carga["action"].as_str().map(str::to_string);
-    let g = estado();
     g.recarregar(&crate::execucoes_api::aprovadas_do_ambiente());
     let ds = g.casar(&Evento::Github {
         evento: &evento,
@@ -687,6 +923,30 @@ mod tests {
         assert_eq!(g.filtrar(vec![d(), d()], t).len(), 1);
         assert!(g.filtrar(vec![d()], t + Duration::from_secs(5)).is_empty());
         assert_eq!(g.filtrar(vec![d()], t + PAUSA_MINIMA).len(), 1);
+    }
+
+    /// O "de tempos em tempos" sai uma vez no minuto certo e fica quieto nos outros.
+    #[test]
+    fn batimento_dispara_no_minuto_certo() {
+        let t = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(t.path().join(".zylos")).unwrap();
+        std::fs::write(
+            t.path().join(gatilhos::CAMINHO),
+            "[[gatilho]]\nid = \"ronda\"\nquando = { batimento = 30 }\nbot = \"b\"\nprompt = \"Olhe tudo\"\n",
+        )
+        .unwrap();
+        let g = Gatilhos::default();
+        g.recarregar(&[t.path().to_path_buf()]);
+        let as_ = |hora: &str| {
+            let quando = format!("2026-12-26T{hora}-03:00");
+            let quando = chrono::DateTime::parse_from_rfc3339(&quando).unwrap();
+            g.da_batida(&[], quando).len()
+        };
+        assert_eq!(as_("10:29:59"), 0);
+        assert_eq!(as_("10:30:00"), 1);
+        assert_eq!(as_("10:30:01"), 0);
+        assert_eq!(as_("10:31:00"), 0);
+        assert_eq!(as_("11:00:00"), 1);
     }
 
     /// F79.15: o mesmo aviso acorda uma vez só; avisos diferentes respeitam o limite por minuto.
@@ -770,7 +1030,7 @@ mod tests {
         std::fs::write(raiz.join("src/a.rs"), "fn a() {}").unwrap();
         let g = Gatilhos::default();
         g.recarregar(std::slice::from_ref(&raiz));
-        assert!(g.mudancas().is_empty(), "a primeira varredura só anota");
+        assert!(g.mudancas(true).is_empty(), "a primeira varredura só anota");
         // Data diferente sem depender do relógio do sistema de arquivos.
         let f = std::fs::File::options()
             .write(true)
@@ -792,11 +1052,11 @@ mod tests {
         let fim = Instant::now() + Duration::from_secs(5);
         while Instant::now() < fim {
             std::thread::sleep(Duration::from_millis(150));
-            let m = g.mudancas();
+            let m = g.mudancas(true);
             if !m.is_empty() {
                 std::thread::sleep(Duration::from_millis(300));
                 let mut m = m;
-                m.extend(g.mudancas());
+                m.extend(g.mudancas(true));
                 m.sort();
                 m.dedup();
                 return m;
@@ -817,7 +1077,7 @@ mod tests {
         .unwrap();
         let g = Gatilhos::default();
         g.recarregar(std::slice::from_ref(&raiz));
-        assert!(g.mudancas().is_empty(), "a primeira vez só prepara");
+        assert!(g.mudancas(true).is_empty(), "a primeira vez só prepara");
         (t, raiz, g)
     }
 
@@ -843,12 +1103,12 @@ mod tests {
         let (_t, raiz, g) = projeto_com_gatilho_rs();
         let gatilho = std::fs::read(raiz.join(gatilhos::CAMINHO)).unwrap();
         std::fs::remove_dir_all(&raiz).unwrap();
-        assert!(g.mudancas().is_empty());
+        assert!(g.mudancas(true).is_empty());
         std::fs::create_dir_all(raiz.join(".zylos")).unwrap();
         std::fs::create_dir_all(raiz.join("src")).unwrap();
         std::fs::write(raiz.join(gatilhos::CAMINHO), gatilho).unwrap();
         std::fs::write(raiz.join("src/a.rs"), "fn a() {}").unwrap();
-        let m = g.mudancas();
+        let m = g.mudancas(true);
         assert!(
             m.contains(&"src/a.rs".to_string()),
             "o que veio junto com a pasta conta: {m:?}"
