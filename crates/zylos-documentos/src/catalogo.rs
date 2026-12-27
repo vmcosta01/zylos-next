@@ -11,6 +11,8 @@ pub const IGNORADAS: &[&str] = &[
     "node_modules",
     ".worktrees",
     "dist",
+    // Dados que o zylos grava ao rodar daqui (fora do git): não são documentos do repositório.
+    ".dados-dev",
     // Cópia de documentos usada como corpus da avaliação de RAG: os links dela apontam para
     // onde os originais moravam, e mudar o corpus muda o resultado da avaliação.
     "evals/rag/corpus",

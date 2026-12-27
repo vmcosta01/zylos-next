@@ -2443,6 +2443,30 @@ async fn recuperar_efeito_que_pedia_aprovacao_nao_pula_a_pessoa() {
     assert!(envios.lock().unwrap().is_empty(), "enviou sem aprovação");
 }
 
+/// 76.1: quem esperava uma pessoa na queda também não segue com outro modelo, e o limite
+/// aperta mesmo quando a configuração é recusada.
+#[tokio::test]
+async fn queda_com_outra_configuracao_recusa_e_aperta_os_limites() {
+    let (r, _) = com_enviar(false);
+    let limites = Limites {
+        max_passos: 2,
+        ..Default::default()
+    };
+    let a = Agente::novo(Roteiro::com(vec![]), r.clone()).com_limites_do_bot(limites);
+    let mut e = caiu_no_envio();
+    let mut fixada = zylos_agente::retomada_fixa::ConfigFixada::de(&*Roteiro::com(vec![]), &r);
+    e.config_fixada = Some(fixada.clone());
+    assert_eq!(a.conferir_depois_da_queda(&mut e), Ok(()));
+    assert!(e.aprovadas.is_empty());
+
+    let mut e = caiu_no_envio();
+    fixada.modelo = "outro".into();
+    e.config_fixada = Some(fixada);
+    let motivo = a.conferir_depois_da_queda(&mut e).unwrap_err();
+    assert!(motivo.starts_with("retomada recusada"), "{motivo}");
+    assert_eq!(e.limites.max_passos, 2);
+}
+
 /// Escrita local não passa pelo livro: continua pedindo confirmação depois da queda.
 #[tokio::test]
 async fn recuperar_escrita_local_continua_pedindo_confirmacao() {
