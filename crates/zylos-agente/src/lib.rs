@@ -156,6 +156,7 @@ pub mod valores_secretos;
 pub mod verificador;
 pub mod worktree;
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -2968,6 +2969,51 @@ impl Agente {
         Ok(())
     }
 
+    /// O que cada ferramenta usada nesta execução acrescenta à resposta final
+    /// ([`zylos_ferramentas::Ferramenta::ao_concluir`]).
+    async fn acrescimos_das_ferramentas(
+        &self,
+        e: &mut Execucao,
+        texto: &str,
+        cancelar: &CancellationToken,
+    ) -> String {
+        let mut rastros: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+        for p in &e.passos {
+            // Chamada de dentro de um programa entrega o texto ao programa, não ao modelo.
+            if let Some(f) = p.ferramenta().filter(|f| !f.erro && f.pai.is_null()) {
+                if let Some(r) = p.detalhe.get("rastro").filter(|r| !r.is_null()) {
+                    rastros.entry(f.nome).or_default().push(r.clone());
+                }
+            }
+        }
+        let mut saida = String::new();
+        if rastros.is_empty() {
+            return saida;
+        }
+        let ctx = Contexto {
+            id_execucao: e.id.clone(),
+            cancelar: cancelar.clone(),
+            pasta_trabalho: self.pasta_da(e),
+            bot: Some(e.bot.clone()),
+            tenant: Some(e.tenant.clone()),
+            dono: Some(e.dono.clone()),
+            ..Default::default()
+        };
+        for (nome, r) in rastros {
+            let Some(t) = self.ferramentas.ao_concluir(&nome, texto, &r, &ctx).await else {
+                continue;
+            };
+            let i = e.novo_passo(
+                TipoPasso::Verificacao,
+                json!({"acrescimo": nome, "caracteres": t.chars().count()}),
+            );
+            e.fechar_passo(i);
+            saida.push_str("\n\n");
+            saida.push_str(t.trim_end());
+        }
+        saida
+    }
+
     /// A resposta mostrada foi recusada e volta ao modelo: a tela apaga o que já mostrou
     /// (F39.6), para a pessoa nunca ver como resposta o que não foi aceito.
     async fn descartar_texto(&self, e: &mut Execucao, texto: &str, motivo: &str) {
@@ -4307,6 +4353,11 @@ impl Agente {
                             }
                         }
                     }
+                }
+                // F92.2: o que as ferramentas usadas acrescentam por conta própria. Resposta em
+                // formato pedido fica como o esquema quer.
+                if !recusa && e.formato.is_none() {
+                    texto.push_str(&self.acrescimos_das_ferramentas(e, &texto, cancelar).await);
                 }
                 e.resposta = Some(texto);
                 let motivo = if recusa {
@@ -5717,6 +5768,7 @@ impl Agente {
             // com o marcador; o corte antigo só sobra para quando não dá para compactar.
             // F39.41: a política da ferramenta decide compactar, cortar ou manter inteiro;
             // o teto duro vale sempre.
+            let inteiras = extra_rastro.as_ref().map(|_| partes.clone());
             let max = e.limites.max_caracteres_resultado;
             let mut pol = self.retencao.para(&c.nome, max);
             let tem_deposito = self
@@ -5781,6 +5833,12 @@ impl Agente {
             } else {
                 let deposito = tem_deposito.then_some(&*self.deposito_ccr);
                 compactou.extend(cortar_partes(&mut partes, corte_de(pol, max), deposito));
+            }
+            // F92.2: quem confere o que o modelo leu precisa saber que ele não recebeu tudo.
+            if inteiras.is_some_and(|i| i != partes) {
+                if let Some(Value::Object(r)) = extra_rastro.as_mut() {
+                    r.insert("cortada".into(), json!(true));
+                }
             }
             // 57.8: a saída fica guardada enquanto esta execução viver.
             self.deposito_ccr.segurar(&e.id, &compactou);

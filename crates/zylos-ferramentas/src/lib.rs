@@ -766,6 +766,18 @@ pub trait Ferramenta: Send + Sync {
     async fn valor_secreto(&self, _execucao: &str, _argumentos: &Value) -> Option<String> {
         None
     }
+
+    /// O que esta ferramenta acrescenta à resposta final, conferido por código e não pelo modelo
+    /// (F92.2: as peças dos autos que ficaram sem leitura). `rastros` são os `dados["rastro"]`
+    /// das chamadas dela que deram certo nesta execução, em ordem.
+    async fn ao_concluir(
+        &self,
+        _resposta: &str,
+        _rastros: &[Value],
+        _ctx: &Contexto,
+    ) -> Option<String> {
+        None
+    }
 }
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -1029,6 +1041,23 @@ impl Registro {
     ) -> Option<String> {
         let f = self.entradas.get(nome)?.ferramenta.clone();
         f.valor_secreto(execucao, argumentos).await
+    }
+
+    /// Veja [`Ferramenta::ao_concluir`]. Quem demora demais fica sem acréscimo.
+    pub async fn ao_concluir(
+        &self,
+        nome: &str,
+        resposta: &str,
+        rastros: &[Value],
+        ctx: &Contexto,
+    ) -> Option<String> {
+        let f = self.entradas.get(nome)?.ferramenta.clone();
+        let limite = std::time::Duration::from_secs(120);
+        let acrescimo = tokio::time::timeout(limite, f.ao_concluir(resposta, rastros, ctx)).await;
+        if acrescimo.is_err() {
+            tracing::warn!(ferramenta = nome, "o acréscimo da resposta passou do tempo");
+        }
+        acrescimo.ok().flatten()
     }
 
     /// Só as ferramentas que `permite` aceita.

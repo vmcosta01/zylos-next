@@ -11,6 +11,9 @@ use zylos_ferramentas::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Sa
 use zylos_juridico::autos::{pecas, remissoes, Confianca};
 use zylos_juridico::caso::{Caso as Grafo, Lote};
 use zylos_juridico::indice_autos::achar;
+
+use crate::leitura::{self, Acao, Fonte};
+
 // campo obrigatório por ação; erro diz qual falta
 fn texto<'a>(a: &'a Value, campo: &str) -> Result<&'a str, ErroFerramenta> {
     match a.get(campo) {
@@ -40,13 +43,25 @@ impl Ferramenta for Autos {
         P.get_or_init(|| {
  Perfil::novo(
 "juridico.autos",
- "Lê os autos: um PDF do espaço de trabalho (arquivo) ou um processo já lido do PJe (processo). Lista as peças, ou acha um trecho por texto e diz a página.",
+ "Lê os autos: um PDF do espaço de trabalho (arquivo) ou um processo já lido do PJe (processo). Lista as peças, acha um trecho por texto e diz a página (achar), entrega o texto de uma peça (peca) ou monta a ordem de leitura (roteiro). Para analisar o processo, leia cada peça até a última parte e cite o que usar entre aspas, com o id da peça; o programa confere e mostra à pessoa as que ficaram sem leitura.",
  json!({
  "type": "object",
  "properties": {
  "arquivo": {"type": "string", "description": "caminho relativo do PDF no espaço de trabalho"},
  "processo": {"type": "string", "description": "número do CNJ de um processo já lido pelo juridico.pje; use no lugar de arquivo"},
-  "achar": {"type": "string", "description": "trecho a procurar; omitido, lista as peças"}
+  "achar": {"type": "string", "description": "trecho a procurar; sem achar, peca nem roteiro, lista as peças"},
+  "peca": {"type": "string", "description": "id da peça a ler, como na lista"},
+  "parte": {"type": "integer", "minimum": 1, "description": "com peca: a parte do texto (padrão: 1)"},
+  "roteiro": {"type": "array", "description": "monta a ordem de leitura; vazio usa o tipo e a data das peças", "items": {
+   "type": "object",
+   "properties": {
+    "peca": {"type": "string"},
+    "motivo": {"type": "string", "description": "por que ler esta peça, numa frase"},
+    "pagina": {"type": "integer", "description": "a página por onde começar"}
+   },
+   "required": ["peca"],
+   "additionalProperties": false
+  }}
  },
  "additionalProperties": false
 }),
@@ -56,88 +71,136 @@ impl Ferramenta for Autos {
  })
     }
     async fn executar(&self, argumentos: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
-        if argumentos.get("processo").is_some_and(|p| !p.is_null()) {
+        let tem = |campo: &str| argumentos.get(campo).is_some_and(|v| !v.is_null());
+        if ["achar", "peca", "roteiro"]
+            .into_iter()
+            .filter(|c| tem(c))
+            .count()
+            > 1
+        {
+            return Err(ErroFerramenta::ArgumentosInvalidos(
+                "informe só um: achar, peca ou roteiro".into(),
+            ));
+        }
+        let fonte = if tem("processo") {
             let numero = texto(&argumentos, "processo")?;
             if argumentos.get("arquivo").is_some() {
                 return Err(ErroFerramenta::ArgumentosInvalidos(
                     "informe só um: arquivo ou processo".into(),
                 ));
             }
-            let casa = self.casa.clone();
-            let tenant = crate::pje::tenant(ctx);
-            let numero = numero.to_string();
-            let trecho = match argumentos.get("achar") {
-                None | Some(Value::Null) => None,
-                Some(_) => Some(texto(&argumentos, "achar")?.to_string()),
-            };
-            let saida = tokio::task::spawn_blocking(move || {
-                crate::pje::autos(&casa, &tenant, &numero, trecho.as_deref())
-            })
-            .await
-            .map_err(erro)?;
-            return saida
-                .map(Saida::texto)
-                .map_err(|e| ErroFerramenta::falhou(format!("{e:#}")));
+            // Escrito igual, para o mesmo processo contar uma vez.
+            let numero = crate::pje::estado::conferir_numero(numero)
+                .map_err(|e| ErroFerramenta::ArgumentosInvalidos(e.to_string()))?;
+            Fonte::Processo(numero.formatado())
+        } else {
+            Fonte::Arquivo(texto(&argumentos, "arquivo")?.to_string())
+        };
+        if tem("peca") {
+            let parte = argumentos["parte"].as_u64().unwrap_or(1);
+            let parte = usize::try_from(parte).unwrap_or(usize::MAX);
+            return leitura::ler(&self.casa, ctx, fonte, texto(&argumentos, "peca")?, parte).await;
         }
-        let arquivo = texto(&argumentos, "arquivo")?;
-        let r = raiz(ctx)?;
-        let caminho = resolver(&r, arquivo)?;
-        let paginas = tokio::task::spawn_blocking(move || crate::pdf::paginas(&caminho))
-            .await
-            .map_err(|e| ErroFerramenta::falhou(format!("falha ao ler o PDF: {e}")))?;
-        let paginas = paginas.map_err(erro)?;
-        let (sistema, pecas) = pecas(&paginas);
-        let em_branco = paginas.iter().filter(|p| p.trim().is_empty()).count();
-        let mut saida = String::new();
-        if paginas.is_empty() || em_branco > 0 {
-            saida.push_str(&format!(
+        if tem("roteiro") {
+            let sugestoes = serde_json::from_value(argumentos["roteiro"].clone())
+                .map_err(|e| ErroFerramenta::ArgumentosInvalidos(format!("roteiro: {e}")))?;
+            return leitura::roteiro(&self.casa, ctx, fonte, sugestoes).await;
+        }
+        let trecho = if tem("achar") {
+            Some(texto(&argumentos, "achar")?.trim()).filter(|t| !t.is_empty())
+        } else {
+            None
+        };
+        let acao = trecho.map_or(Acao::Listar, |_| Acao::Achar);
+        let saida = match &fonte {
+            Fonte::Processo(numero) => {
+                let (casa, tenant) = (self.casa.clone(), crate::pje::tenant(ctx));
+                let (numero, trecho) = (numero.clone(), trecho.map(str::to_string));
+                tokio::task::spawn_blocking(move || {
+                    crate::pje::autos(&casa, &tenant, &numero, trecho.as_deref())
+                })
+                .await
+                .map_err(erro)?
+                .map_err(|e| ErroFerramenta::falhou(format!("{e:#}")))?
+            }
+            Fonte::Arquivo(arquivo) => do_pdf(ctx, arquivo, trecho).await?,
+        };
+        Ok(leitura::saida(&fonte, acao, saida))
+    }
+
+    async fn ao_concluir(
+        &self,
+        resposta: &str,
+        rastros: &[Value],
+        ctx: &Contexto,
+    ) -> Option<String> {
+        leitura::ao_concluir(&self.casa, ctx, resposta, rastros).await
+    }
+}
+
+/// A lista de peças do PDF ou os lugares onde o trecho aparece.
+async fn do_pdf(
+    ctx: &Contexto,
+    arquivo: &str,
+    trecho: Option<&str>,
+) -> Result<String, ErroFerramenta> {
+    let r = raiz(ctx)?;
+    let caminho = resolver(&r, arquivo)?;
+    let paginas = tokio::task::spawn_blocking(move || crate::pdf::paginas(&caminho))
+        .await
+        .map_err(|e| ErroFerramenta::falhou(format!("falha ao ler o PDF: {e}")))?;
+    let paginas = paginas.map_err(erro)?;
+    let (sistema, pecas) = pecas(&paginas);
+    let em_branco = paginas.iter().filter(|p| p.trim().is_empty()).count();
+    let mut saida = String::new();
+    if paginas.is_empty() || em_branco > 0 {
+        saida.push_str(&format!(
                 "ATENÇÃO: {em_branco} de {} página(s) sem texto (imagem ou digitalização); o que está nelas não foi lido.\n",
                 paginas.len()
             ));
-        }
-        match argumentos.get("achar") {
-            Some(Value::String(termo)) if !termo.trim().is_empty() => {
-                let achados = achar(&pecas, &paginas, termo);
-                if achados.is_empty() {
-                    saida.push_str("trecho não encontrado nos autos");
-                } else {
-                    for l in &achados {
-                        saida.push_str(&format!(
-                            "página {}, linha {}, peça {}: {}\n",
-                            l.pagina, l.linha, l.peca, l.texto
-                        ));
-                    }
-                }
-            }
-            _ => {
-                saida.push_str(&format!(
-                    "Autos: {:?}, {} páginas, {} peças\n",
-                    sistema,
-                    paginas.len(),
-                    pecas.len()
-                ));
-                for p in &pecas {
+    }
+    match trecho {
+        Some(termo) => {
+            let achados = achar(&pecas, &paginas, termo);
+            if achados.is_empty() {
+                saida.push_str("trecho não encontrado nos autos");
+            } else {
+                for l in &achados {
                     saida.push_str(&format!(
-                        "{} páginas {}-{}: {} {}\n",
-                        p.id,
-                        p.pagina_inicio,
-                        p.pagina_fim,
-                        p.tipo,
-                        p.titulo.as_deref().unwrap_or("")
+                        "página {}, linha {}, peça {}: {}\n",
+                        l.pagina, l.linha, l.peca, l.texto
                     ));
                 }
-                for r in remissoes(&pecas, &paginas) {
-                    if r.confianca == Confianca::Quebrada {
-                        saida.push_str(&format!(
-                            "remissão quebrada: {} citada em {} (confianca quebrada)\n",
-                            r.citado, r.origem
-                        ));
-                    }
+            }
+        }
+        None => {
+            saida.push_str(&format!(
+                "Autos: {:?}, {} páginas, {} peças\n",
+                sistema,
+                paginas.len(),
+                pecas.len()
+            ));
+            for p in &pecas {
+                saida.push_str(&format!(
+                    "{} páginas {}-{}: {} {}\n",
+                    p.id,
+                    p.pagina_inicio,
+                    p.pagina_fim,
+                    p.tipo,
+                    p.titulo.as_deref().unwrap_or("")
+                ));
+            }
+            for r in remissoes(&pecas, &paginas) {
+                if r.confianca == Confianca::Quebrada {
+                    saida.push_str(&format!(
+                        "remissão quebrada: {} citada em {} (confianca quebrada)\n",
+                        r.citado, r.origem
+                    ));
                 }
             }
         }
-        Ok(Saida::texto(saida))
     }
+    Ok(saida)
 }
 /// `juridico.caso`.
 pub struct Caso;

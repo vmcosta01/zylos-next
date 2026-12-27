@@ -11,6 +11,8 @@
 //! - [`audiencia`]: a transcrição de audiência com o whisper.cpp local (marca o que revisar).
 //! - [`caso`]: o caso como grafo (declarações, contradições, quem sabia de quê e desde quando).
 //! - [`autos`]: separa os autos do PJe e do eproc em peças e classifica as remissões internas.
+//! - [`cobertura`] e [`roteiro_leitura`]: que peças a resposta usou, leu ou deixou de ler, e a
+//!   ordem de leitura dos autos.
 //! - [`mni`]: a consulta de processo do PJe pelo serviço oficial (o envelope e a leitura).
 //! - [`prova`]: prova da leitura (normalização, tokens críticos, recortes) e sinais de revisão
 //!   nos bytes do PDF.
@@ -44,6 +46,7 @@ pub mod calendario;
 pub mod calendario_tribunal;
 pub mod caso;
 pub mod cnj;
+pub mod cobertura;
 pub mod comportamento;
 pub mod contraditorio;
 pub mod datajud;
@@ -77,6 +80,7 @@ pub mod prescricao_regras;
 pub mod prosa;
 pub mod protocolo;
 pub mod prova;
+pub mod roteiro_leitura;
 pub mod tabela_autos;
 pub mod tabela_html;
 pub mod tjes;

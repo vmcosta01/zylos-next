@@ -222,3 +222,35 @@ Quando algo parece errado:
 5. **"Não achei o pdftotext".** Instale o poppler na máquina do zylos.
 6. **Erro que começa com "d1, pergunta 2: ...".** Alguém escreveu direto no `tabelas/<nome>.json`, e a
    célula não passa na conferência. Crie outra tabela.
+
+## 8. Nenhuma peça esquecida e a ordem de leitura (92.2 e 92.3)
+
+Quando o bot analisa os autos com `juridico.autos`, a resposta termina com a **conferência das
+peças**: quantas foram citadas, quais foram lidas sem nada a aproveitar e quais não foram lidas, com
+o motivo. Quem faz a conta é o programa; o que o modelo diz ter lido não entra nela.
+
+- **Citada:** a resposta traz entre aspas um trecho, de três palavras ou mais, que existe na peça.
+  Trecho que está em mais de uma peça só conta para a que a resposta indica ao lado dele.
+- **Lida, sem nada a aproveitar:** o texto inteiro foi entregue ao bot, e nada dele foi citado.
+- **Não lida:** o resto. Entram aqui a peça em imagem, a que consta do índice e não está no PDF, a que
+  o PJe lista e não foi baixada, a que não foi aberta e a lida só em parte.
+
+Para pedir a ordem de leitura: "por onde começo a ler este processo?". O bot usa `juridico.autos` com
+`roteiro`. A ordem vem do tipo e da data: a inicial, as peças principais pela data, as de apoio e, no
+fim, as sem data. O modelo escreve o motivo e pode sugerir trocas; peça ou página que não existe, peça
+sem data para a frente e mudança na ordem entre inicial, defesa e decisões são recusadas.
+
+O que a conferência não garante: que a peça lida foi bem entendida, nem que o trecho citado prova o
+que a resposta afirma.
+
+Quando algo parece errado:
+
+1. **"Não foi aberta" numa peça que o bot leu ontem.** A conta vale para cada resposta. Peça a análise
+   de novo.
+2. **"Só procurei trechos nos autos".** Foi uma pergunta pontual, respondida pela busca. Para a
+   conferência completa, peça a análise do processo.
+3. **"Páginas sem peça identificada".** O PDF tem páginas sem o rodapé do PJe. Confira o que são.
+4. **"Arquivo inteiro: não reconheci PJe nem eproc".** O PDF não tem as marcas desses sistemas, e a
+   conferência trata tudo como uma peça só.
+5. **Resposta em formato pedido (JSON) ou leitura delegada a outro bot.** A conferência não é
+   acrescentada à resposta final.
