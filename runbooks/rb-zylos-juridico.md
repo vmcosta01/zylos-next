@@ -224,10 +224,11 @@ Quando algo parece errado:
 6. **Erro que começa com "d1, pergunta 2: ...".** Alguém escreveu direto no `tabelas/<nome>.json`, e a
    célula não passa na conferência. Crie outra tabela.
 
-## 8. Protocolo assistido no PJe (F86, etapa 1)
+## 8. Protocolo assistido no PJe (F86)
 
-A aba **Protocolos** (rotas `/api/v1/peticoes`) prepara a petição e os anexos; quem entra no PJe,
-assina e envia é a pessoa. Nesta etapa o zylos não abre o PJe e não pede senha.
+A aba **Protocolos** (rotas `/api/v1/peticoes`) prepara a petição e os anexos. A partir daí
+há dois caminhos: a pessoa protocola seguindo o roteiro, ou usa "Protocolar nesta página" na
+extensão do navegador (ver abaixo). Nos dois, quem entra no PJe e digita as senhas é a pessoa.
 
 - **Onde fica:** `protocolos/<espaço>/<id>/` na pasta de dados do zylos, com `protocolo.json`,
   `originais/`, `prontos/` (o que sobe ao PJe) e `recibo.pdf`.
@@ -249,6 +250,37 @@ Quando algo parece errado:
    "Protocolar de novo". Nunca reenvie sem olhar, para não protocolar duas vezes.
    Até você escolher, um aviso com o processo e o prazo fica no alto de todas as abas.
 
+### Preencher e assinar pela extensão (86.6 e 86.8)
+
+1. Confira a petição na aba Protocolos. A extensão só mostra as conferidas e as
+   "Não confirmado", estas para buscar o comprovante.
+2. Entre no PJe, abra a tela de juntar documentos do processo e abra o painel da extensão.
+3. Em "Petição pronta", escolha a petição e clique em "Protocolar nesta página". O painel mostra o
+   que vai preencher; "Preencher" põe tipo, descrição e arquivos, e relê cada campo.
+4. Com tudo no lugar, o painel mostra processo, parte, arquivos e prazo e pergunta "Posso clicar?".
+   "Sim, clicar" vale uma vez, por 10 minutos, só para aquela petição e aquela tela.
+5. Digite a senha do token quando o PJe pedir. O zylos baixa o comprovante e guarda na pasta.
+
+O zylos para e não clica em mais nada quando:
+
+- **"esta não é a tela de juntar documentos que o zylos conhece: há ..."** O PJe mostra um campo ou
+  botão fora da lista de `crates/zylos-juridico/src/tela_pje.rs`, ou há um aviso por cima. Feche o
+  aviso; se for mudança do PJe, protocole pelo roteiro e registre o nome do campo como defeito.
+- **"o PJe não aceitou ..."** O arquivo não entrou. Veja a mensagem do PJe (tamanho, tipo). O painel
+  lista o que já está lá e o que falta.
+- **"o PJe não oferece o tipo ..."** Corrija o tipo do arquivo na aba Protocolos e confira de novo.
+- **"a página saiu do lugar no meio do passo"** A sessão caiu. Entre de novo e recomece: o que já
+  está no PJe não é posto outra vez.
+- **"este sim não vale mais", "o sim venceu" ou "a tela do PJe mudou depois da conferência"** Nada
+  foi clicado. Comece de novo para receber outra pergunta.
+- **"Não dá para confirmar o envio."** O clique aconteceu e o PJe não mostrou o comprovante. O zylos
+  não tenta outra vez: abra o processo, veja se a petição está lá e marque na aba Protocolos.
+
+Limite conhecido: se o PJe trocar o botão de assinar por outro idêntico, o zylos só percebe depois
+do clique e deixa a petição como "Não confirmado".
+
+No PJe verdadeiro, use só com todas as situações do PJe simulado certas, na versão instalada.
+
 ### Itens da F86 cobertos aqui
 
 | Item | O que é | Onde |
@@ -258,7 +290,9 @@ Quando algo parece errado:
 | 86.3 | Conferência final (outro cliente, procuração, guia, anexo que falta) | `conferencia_pje.rs` |
 | 86.4 | Roteiro do protocolo, com botão de copiar por campo | `roteiro_pje.rs` |
 | 86.5 | Recibo e prova: sem recibo legível, fica "Não confirmado" | `recibo_pje.rs`, aviso no alto das abas |
+| 86.6 | Preenchimento pela extensão, na aba que a pessoa abriu | `tela_pje.rs`, `apps/zylos-gateway/src/protocolos_api/pje.rs` |
 | 86.7 | PJe simulado, abaixo | `crates/zylos-pje-simulado` |
+| 86.8 | O sim que vale uma vez, por 10 minutos, para uma petição | `apps/zylos-gateway/src/protocolos_api/pje.rs` |
 
 ### PJe simulado (86.7)
 

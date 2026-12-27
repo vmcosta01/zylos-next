@@ -127,6 +127,7 @@ opus-decoder = "0.1.1"
 base64 = "0.22"
 
 [dev-dependencies]
+lopdf = "0.42.0"
 zylos-browser = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
 tempfile = { workspace = true }
