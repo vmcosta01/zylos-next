@@ -758,3 +758,66 @@ async fn chamar_outro_fluxo_encaixes_e_avisos() {
     assert_eq!(v["valido"], true, "{v}");
     assert!(v["avisos"].to_string().contains("!(entrada.x == 1)"), "{v}");
 }
+
+/// Defeito 238: cancelar um fluxo parado num passo humano deixava o pedido aberto na caixa.
+#[tokio::test]
+async fn cancelar_no_passo_humano_fecha_o_pedido() {
+    let d = tempfile::tempdir().unwrap();
+    let store = zylos_approval::ApprovalStore::connect("sqlite::memory:")
+        .await
+        .unwrap();
+    store.run_migrations().await.unwrap();
+    let store = std::sync::Arc::new(store);
+    let ponte = zylos_gateway::caixa_aprovacoes::Ponte::nova(store.clone());
+    let app = app(estado(d.path()).com_caixa(ponte));
+    let fluxo = json!({
+        "id": "publicar", "nome": "Publicar",
+        "nos": [
+            {"id": "inicio", "tipo": "entrada"},
+            {"id": "aprovar", "tipo": "humano", "config": {"mensagem": "Publicar?"}},
+            {"id": "fim", "tipo": "saida", "config": {"valor": "ok"}}
+        ],
+        "arestas": [{"de": "inicio", "para": "aprovar"}, {"de": "aprovar", "para": "fim"}]
+    });
+    let (s, v) = pedir(&app, Method::POST, "/api/v1/fluxos", Some(fluxo)).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let (_, r) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/fluxos/publicar/executar",
+        Some(json!({})),
+    )
+    .await;
+    let eid = r["execucao_id"].as_str().unwrap().to_string();
+
+    let mut pedido = None;
+    for _ in 0..100 {
+        pedido = store.list_pending().await.unwrap().pop();
+        if pedido.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    }
+    let id = pedido.expect("o fluxo não abriu o pedido").id;
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/fluxos/publicar/execucoes/{eid}/cancelar"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED);
+    let mut p = store.get(&id).await.unwrap();
+    for _ in 0..100 {
+        if p.status != "pending" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        p = store.get(&id).await.unwrap();
+    }
+    assert_eq!(p.status, "refused");
+    assert_eq!(
+        p.refuse_reason.as_deref(),
+        Some("o fluxo parou antes da resposta")
+    );
+}

@@ -1023,11 +1023,13 @@ async fn rodar_humano(
         })
         .await
         .map_err(|e| e.to_string())?;
+    let espera_do_pedido = crate::caixa_aprovacoes::EsperaDoPedido::nova(ponte, &store, &id);
     ponte.avisos.criado(&store, &id).await;
     let ate = std::time::Instant::now() + Duration::from_secs(espera);
     loop {
         let r = store.get(&id).await.map_err(|e| e.to_string())?;
         if r.status != "pending" {
+            espera_do_pedido.terminou();
             let aprovado = r.decision.as_deref().is_some_and(|d| d != "refuse");
             if !aprovado {
                 return Err(format!(
@@ -1040,6 +1042,8 @@ async fn rodar_humano(
             return Ok(json!({"aprovado": true, "pedido_id": id, "decisao": r.decision}));
         }
         if std::time::Instant::now() >= ate {
+            // O vigia da caixa marca o pedido como vencido.
+            espera_do_pedido.terminou();
             return Err(format!("ninguém decidiu o pedido {id} a tempo"));
         }
         tokio::time::sleep(Duration::from_millis(500)).await;

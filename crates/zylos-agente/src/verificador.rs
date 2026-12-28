@@ -17,7 +17,7 @@ use async_trait::async_trait;
 use tokio_util::sync::CancellationToken;
 use zylos_ferramentas::Efeito;
 
-use crate::objetivo::{ler_veredito, Evidencia, Veredito};
+use crate::objetivo::{cobra_mordida, ler_veredito, Evidencia, Veredito};
 use crate::subagentes::{Delegador, PedidoDelegacao, MAX_PROFUNDIDADE};
 use crate::{EstadoExecucao, Execucao, LimitesPedidos};
 
@@ -169,7 +169,10 @@ impl VerificadorFinal for VerificadorSubagente {
         };
         let fim = self.delegador.esperar(&id, cancelar.clone()).await;
         let v = (fim.estado == EstadoExecucao::Concluida)
-            .then(|| fim.resposta.as_deref().and_then(ler_veredito))
+            .then(|| {
+                let cobra = cobra_mordida(&e.tarefa, resposta, evidencias);
+                ler_veredito(fim.resposta.as_deref()?, cobra)
+            })
             .flatten();
         if v.is_none() {
             tracing::warn!(
