@@ -267,13 +267,9 @@ impl Ferramenta for Montar {
         let conferidos = proposta::conferir(texto(&a, "proposta"), &campos);
         let saida = a["saida"].as_str().unwrap_or("minuta.docx");
         so_docx(saida)?;
-        let bytes = zylos_word::novo::de_texto(&montar::minuta(&conferidos))
-            .map_err(ErroFerramenta::falhou)?;
+        let (bytes, relatorio) = montar::em_word(&conferidos).map_err(ErroFerramenta::falhou)?;
         gravar(ctx, saida, &bytes)?;
-        Ok(Saida::texto(format!(
-            "Gravei {saida}.\n\n{}",
-            montar::relatorio(&conferidos)
-        )))
+        Ok(Saida::texto(format!("Gravei {saida}.\n\n{relatorio}")))
     }
 }
 
