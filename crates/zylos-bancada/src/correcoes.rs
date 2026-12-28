@@ -728,8 +728,11 @@ mod testes {
         let jsonl = aulas_em_jsonl(&plano, &respostas).unwrap();
         let aulas = aula::ler_aulas(&jsonl).unwrap();
         assert_eq!(aulas.len(), 1);
-        assert!(
-            jsonl.contains(r#""content":"correcao","role":"assistant""#),
+        // A ordem das chaves muda conforme o serde_json do workspace preserva a ordem ou não.
+        let linha: serde_json::Value = serde_json::from_str(jsonl.lines().next().unwrap()).unwrap();
+        assert_eq!(
+            linha["messages"][1],
+            json!({"role": "assistant", "content": "correcao"}),
             "{jsonl}"
         );
     }
