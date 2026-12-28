@@ -8,9 +8,12 @@
 #![deny(unsafe_code)]
 
 pub mod armario;
+pub mod atencao;
 pub mod cache;
+pub mod fusao_ple;
 pub mod gdn;
 pub mod gguf;
+pub mod hiperconexoes;
 pub mod linear;
 pub mod moe;
 pub mod passada;
