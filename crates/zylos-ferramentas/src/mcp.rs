@@ -1,5 +1,9 @@
 //! Cliente MCP: as ferramentas de qualquer servidor MCP viram `mcp.<servidor>.<ferramenta>`.
 //!
+//! Servidor aberto por `npx`/`uvx` passa por `mcp_pacote::preparar` antes de subir: pacote com
+//! aviso `MAL-*` no OSV não sobe, e a versão fica fixada até a pessoa aceitar outra
+//! (`zylos-cli mcp pacotes`).
+//!
 //! Transportes: stdio (processo filho, JSON-RPC por linha) e HTTP "streamable" (POST com
 //! resposta JSON ou SSE, sessão por `Mcp-Session-Id`). Implementação própria e enxuta porque
 //! o SDK oficial (`rmcp`) exige Rust mais novo que o MSRV do workspace.
@@ -823,6 +827,26 @@ fn erro(m: impl Into<String>) -> ErroFerramenta {
     ErroFerramenta::passageiro(m)
 }
 
+/// Servidor aberto por `npx`/`uvx`: confere o pacote no OSV e fixa a versão aceita nos
+/// argumentos (32.9). Qualquer outro comando volta igual, sem tocar na rede.
+async fn com_pacote_conferido(
+    cfg: &ConfigServidor,
+    comando: &str,
+) -> Result<ConfigServidor, ErroFerramenta> {
+    use crate::mcp_pacote::{identificar, preparar, Lancador};
+    let mut cfg = cfg.clone();
+    if identificar(comando, &cfg.args) == Lancador::Nenhum {
+        return Ok(cfg);
+    }
+    let ambiente = |k: &str| std::env::var(k).ok();
+    let osv = crate::osv::Osv::do_ambiente(&ambiente).map_err(erro)?;
+    let casa = zylos_pensar::casa_zylos(&ambiente);
+    cfg.args = preparar(&cfg.nome, comando, &cfg.args, &casa, &osv)
+        .await
+        .map_err(erro)?;
+    Ok(cfg)
+}
+
 /// O programa de um servidor MCP local. Recebe só o ambiente básico do sistema e o que o `env`
 /// da configuração declara: as chaves do zylos não passam.
 fn comando_do_servidor(
@@ -850,6 +874,7 @@ impl ClienteMcp {
         // F76.7: id do lançamento deste processo filho; só stdio usa.
         let lancamento_id = crate::mcp_lancamento::novo_id();
         let transporte = if let Some(cmd) = &cfg.comando {
+            let cfg = &com_pacote_conferido(cfg, cmd).await?;
             let programa = match cfg.sha256_comando.clone() {
                 Some(h) => {
                     let (nome, c) = (cfg.nome.clone(), cmd.clone());
