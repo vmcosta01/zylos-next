@@ -152,8 +152,15 @@ mod testes {
              exec sleep 60\n",
             pasta.path().display()
         );
-        std::fs::write(&exe, roteiro).unwrap();
-        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // Quem grava o programa é o `cp`: aberto aqui para escrita, outro teste que abrisse um
+        // processo no mesmo instante o herdaria, e o Linux recusaria rodá-lo ("Text file busy").
+        let molde = pasta.path().join("molde");
+        std::fs::write(&molde, roteiro).unwrap();
+        std::fs::set_permissions(&molde, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let copia = std::process::Command::new("cp")
+            .args([&molde, &exe])
+            .status();
+        assert!(copia.unwrap().success());
         let opcoes = OpcoesNavegador {
             executavel: Some(pasta.path().join("sem-chrome")),
             ..Default::default()
