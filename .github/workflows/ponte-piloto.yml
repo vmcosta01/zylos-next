@@ -1,0 +1,107 @@
+name: Pontes com programas de verdade (F73)
+
+# F73.2, 73.9 e 73.14: as pontes contra programas, registro do Windows e SQL Server de verdade,
+# em máquinas descartáveis do GitHub e só com dados inventados.
+
+on:
+  workflow_dispatch: {}
+  pull_request:
+    paths:
+      - "crates/zylos-ponte/**"
+      - "crates/zylos-bancos-locais/**"
+      - ".github/workflows/ponte-piloto.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ponte-piloto-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  RUSTFLAGS: "--cap-lints warn"
+
+jobs:
+  sqlserver:
+    name: SQL Server de verdade
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - name: Compilar
+        run: cargo test -p zylos-bancos-locais --no-run
+      - name: Ler com três agrupamentos, um deles da página 850
+        run: |
+          set -euo pipefail
+          # Senhas desta execução; o "Aa1x" só cumpre a regra de força do SQL Server.
+          dono="Aa1x$(openssl rand -hex 12)"; leitor="Aa1x$(openssl rand -hex 12)"; escritor="Aa1x$(openssl rand -hex 12)"
+          printf '::add-mask::%s\n' "$dono" "$leitor" "$escritor"
+          docker run -d --name mssql -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_SA_PASSWORD="$dono" \
+            -p 127.0.0.1:51433:1433 mcr.microsoft.com/mssql/server:2022-latest
+          sql() { docker exec -i -e SQLCMDPASSWORD="$dono" mssql /opt/mssql-tools18/bin/sqlcmd -C -b -I -f 65001 -S localhost -U sa "$@"; }
+          for i in $(seq 60); do
+            sql -Q "SELECT 1" >/dev/null 2>&1 && break
+            [ "$i" -lt 60 ] || { docker logs mssql | tail -30; exit 1; }
+            sleep 2
+          done
+          export ZYLOS_TESTE_PONTE_MSSQL="sqlserver://leitor:$leitor@127.0.0.1:51433/teste"
+          export ZYLOS_TESTE_PONTE_MSSQL_ESCRITA="sqlserver://escritor:$escritor@127.0.0.1:51433/teste"
+          for agrupamento in Latin1_General_CI_AI Latin1_General_100_BIN2 SQL_Latin1_General_CP850_CI_AS; do
+            echo "== $agrupamento"
+            sql -v AGRUPAMENTO="$agrupamento" SENHA_LEITOR="$leitor" SENHA_ESCRITOR="$escritor" \
+              < crates/zylos-bancos-locais/tests/dados/sqlserver.sql
+            cargo test -q -p zylos-bancos-locais sqlserver_de_verdade -- --ignored
+          done
+
+  programas:
+    name: Registro e dois programas (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - name: Instalar Firebird, Fossil e Joplin
+        run: |
+          choco install firebird -y --no-progress
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          choco install fossil -y --no-progress
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item -Recurse crates\zylos-ponte\tests\joplin "$env:RUNNER_TEMP\joplin"
+          npm ci --prefix "$env:RUNNER_TEMP\joplin" --no-audit --no-fund
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Conexão guardada por um programa inventado, no ramo de 32 bits
+        run: |
+          $chave = "HKLM:\SOFTWARE\WOW6432Node\Fabrica Inventada\Loja Facil"
+          New-Item -Force $chave | Out-Null
+          New-ItemProperty $chave -Name Conexao -Value "Driver=Firebird;Server=localhost;Database=loja;Uid=leitor;Pwd=segredo" | Out-Null
+          foreach ($r in "SOFTWARE", "SOFTWARE\WOW6432Node") {
+            foreach ($c in "Firebird Project\Firebird Server\Instances", "PostgreSQL\Installations", "Microsoft\Microsoft SQL Server\Instance Names\SQL") {
+              "$r\$c : $(Test-Path "HKLM:\$r\$c")"
+            }
+          }
+      - name: Compilar
+        run: cargo test -p zylos-ponte --test piloto --no-run
+      - name: Rodar o piloto
+        run: |
+          $env:ZYLOS_PILOTO_REGISTRO = "Firebird,Postgres"
+          $env:ZYLOS_PILOTO_FOSSIL = (Get-ChildItem "$env:ChocolateyInstall\lib\fossil" -Recurse -Filter fossil.exe | Select-Object -First 1).FullName
+          $env:ZYLOS_PILOTO_NODE = (Get-Command node).Source
+          $env:ZYLOS_PILOTO_JOPLIN = "$env:RUNNER_TEMP\joplin\node_modules\joplin"
+          $env:ZYLOS_PILOTO_SAIDA = "$env:RUNNER_TEMP\piloto"
+          cargo test -p zylos-ponte --test piloto -- --ignored --nocapture --test-threads=1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: ponte-piloto
+          path: ${{ runner.temp }}/piloto
+          if-no-files-found: ignore
