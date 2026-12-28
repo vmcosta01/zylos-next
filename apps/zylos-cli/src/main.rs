@@ -34,6 +34,7 @@ mod contexto;
 mod contrato;
 mod correcoes;
 mod decisor;
+mod decisor_exemplos;
 mod desinstalar;
 mod djen_parte;
 mod documentos;

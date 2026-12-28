@@ -798,6 +798,7 @@ C22 runbooks/rb-zylos-chat.md
 77.2 runbooks/rb-zylos-decisor.md, runbooks/rb-zylos-modelos-e-gasto.md
 77.3 runbooks/rb-zylos-decisor.md, runbooks/rb-zylos-memoria-do-bot.md
 77.4 runbooks/rb-zylos-decisor.md
+77.5 runbooks/rb-zylos-decisor.md
 78.1 runbooks/rb-zylos-prazos-e-processos.md
 78.2 runbooks/rb-zylos-prazos-e-processos.md
 78.3 runbooks/rb-zylos-prazos-e-processos.md, playbooks/pop-prazo-conferir.md, playbooks/pb-uso-juridico.md

@@ -43,6 +43,8 @@ zylos-regressao = { workspace = true }
 zylos-evolucao = { workspace = true }
 zylos-agente = { workspace = true }
 zylos-decisor = { workspace = true }
+zylos-live-comm = { workspace = true }
+zylos-risco-comando = { workspace = true }
 zylos-ganchos = { workspace = true }
 zylos-mods = { workspace = true }
 zylos-assinatura = { workspace = true }

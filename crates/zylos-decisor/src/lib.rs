@@ -9,6 +9,8 @@ use serde::{Deserialize, Serialize};
 use std::fmt;
 
 pub mod chat;
+pub mod exemplos;
+pub mod exemplos_textos;
 pub mod portao;
 pub mod registro;
 pub mod sombra;
