@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <title>Formulário 16</title>
+</head>
+<body>
+    <form method="post" action="/recebido-16">
+        <label for="tipo">Tipo de documento</label>
+        <span><select id="tipo" name="tipo">
+            <option value="">Selecione</option>
+            <option value="1">Petição</option>
+            <option value="2">Procuração</option>
+        </select></span>
+        <label for="descricao">Descrição</label>
+        <span><input id="descricao" name="descricao" type="text"></span>
+        <button type="submit">Enviar formulário</button>
+    </form>
+    <script>
+        // Como o PJe: a cada mudança, a página põe outro campo igual no lugar.
+        document.addEventListener('change', function (evento) {
+            var velho = evento.target;
+            var novo = velho.cloneNode(true);
+            novo.value = velho.value;
+            velho.replaceWith(novo);
+        });
+    </script>
+</body>
+</html>

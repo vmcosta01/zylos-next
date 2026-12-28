@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <title>Formulário 13</title>
+</head>
+<body>
+    <form method="post" action="/recebido-13">
+        <label for="bairro">Bairro</label>
+        <input id="bairro" name="bairro" type="text">
+        <button type="submit">Enviar formulário</button>
+    </form>
+    <script>
+        document.getElementById('bairro').addEventListener('change', function () {
+            document.querySelector('form').requestSubmit();
+        });
+    </script>
+</body>
+</html>

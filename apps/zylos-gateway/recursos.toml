@@ -1,0 +1,747 @@
+# O que nasce desligado no zylos (90.5). A tela de Preferências mostra cada entrada; `cargo xtask variaveis`
+# reprova variável nova que não está aqui nem em docs/deriva/variaveis-fora-da-tela.txt.
+# `botao = true` só para o que não amplia acesso: a tela não abre a rede, o computador nem credenciais.
+
+[[recurso]]
+id = "evolucao-agregar"
+variavel = "ZYLOS_EVOLUCAO_AGREGAR"
+botao = true
+valor = "1"
+nome_pt = "Juntar exemplos para melhorar"
+nome_en = "Combine examples to improve"
+faz_pt = "Junta exemplos de várias conversas antes de propor uma melhora."
+faz_en = "Combines examples from many chats before proposing an improvement."
+porque_pt = "Ainda sem medição com modelo real."
+porque_en = "No real model measurement yet."
+falta_pt = ""
+falta_en = ""
+
+[[recurso]]
+id = "evolucao-propositor"
+variavel = "ZYLOS_EVOLUCAO_PROPOSITOR"
+botao = true
+valor = "1"
+precisa = ["ZYLOS_EVOLUCAO_BOT"]
+nome_pt = "Bot que propõe melhoras"
+nome_en = "Bot that proposes improvements"
+faz_pt = "Um bot mantém páginas de conhecimento e propõe melhoras sozinho."
+faz_en = "A bot keeps knowledge pages and proposes improvements on its own."
+porque_pt = "Gasta respostas de modelo em segundo plano."
+porque_en = "Uses model replies in the background."
+falta_pt = "Dizer qual bot em ZYLOS_EVOLUCAO_BOT."
+falta_en = "Say which bot in ZYLOS_EVOLUCAO_BOT."
+
+[[recurso]]
+id = "correcao-automatica"
+variavel = "ZYLOS_CORRECAO"
+botao = true
+valor = "auto"
+precisa = ["ZYLOS_CORRECAO_BOT|ZYLOS_EVOLUCAO_BOT"]
+nome_pt = "Correção automática"
+nome_en = "Automatic correction"
+faz_pt = "Quando nasce um incidente, um bot prepara a correção sozinho."
+faz_en = "When an incident appears, a bot prepares the fix on its own."
+porque_pt = "Gasta respostas de modelo."
+porque_en = "Uses model replies."
+falta_pt = "Dizer qual bot, nas variáveis do sistema."
+falta_en = "Say which bot."
+
+[[recurso]]
+id = "fila-de-prs"
+variavel = "ZYLOS_PRS_INTERVALO_MIN"
+botao = true
+valor = "30"
+nome_pt = "Fila de pull requests sozinha"
+nome_en = "Self running pull request queue"
+faz_pt = "A fila de pull requests dos bots roda sozinha a cada 30 minutos."
+faz_en = "The bots pull request queue runs on its own every 30 minutes."
+porque_pt = "Mexe em repositório de código sem ninguém olhando."
+porque_en = "Changes code repositories with no one watching."
+falta_pt = "Ter a fila de PRs configurada."
+falta_en = "Have the PR queue set up."
+
+[[recurso]]
+id = "decisor-em-sombra"
+variavel = "ZYLOS_DECISOR"
+botao = true
+valor = "sombra"
+precisa = ["ZYLOS_DECISOR_BOT"]
+nome_pt = "Segunda opinião em segredo"
+nome_en = "Silent second opinion"
+faz_pt = "Um bot opina em segredo sobre cada aprovação, sem decidir nada."
+faz_en = "A bot quietly gives an opinion on each approval, deciding nothing."
+porque_pt = "É medição e gasta respostas de modelo."
+porque_en = "It is measurement and uses model replies."
+falta_pt = "Dizer qual bot, nas variáveis do sistema."
+falta_en = "Say which bot."
+
+[[recurso]]
+id = "lembranca"
+variavel = "ZYLOS_LEMBRANCA"
+botao = true
+valor = "1"
+nome_pt = "Lembrar trechos antigos"
+nome_en = "Recall old passages"
+faz_pt = "Depois de resumir uma conversa longa, traz trechos antigos que casam com o pedido."
+faz_en = "After summarizing a long chat, brings back old passages that match the request."
+porque_pt = "Ainda sem medição com modelo real."
+porque_en = "No real model measurement yet."
+falta_pt = ""
+falta_en = ""
+
+[[recurso]]
+id = "envelope-subagente"
+variavel = "ZYLOS_ENVELOPE_SUBAGENTE"
+botao = true
+valor = "1"
+nome_pt = "Bot auxiliar diz quando terminou"
+nome_en = "Helper bot says when it is done"
+faz_pt = "O bot auxiliar só é dado como pronto se disser claramente que terminou."
+faz_en = "A helper bot counts as done only if it clearly says it finished."
+porque_pt = "Ainda sem medição com modelo real."
+porque_en = "No real model measurement yet."
+falta_pt = ""
+falta_en = ""
+
+[[recurso]]
+id = "conferencia-da-delegacao"
+variavel = "ZYLOS_BRIEFING"
+botao = true
+valor = "1"
+nome_pt = "Conferir delegação"
+nome_en = "Check delegation"
+faz_pt = "Toda tarefa passada a outro bot precisa dizer quando está pronta, e isso é conferido no fim."
+faz_en = "Every task passed to another bot must say when it is ready, and that is checked at the end."
+porque_pt = "Deixa cada delegação mais lenta e recusa pedido mal explicado."
+porque_en = "Makes each delegation slower and rejects poorly explained requests."
+falta_pt = ""
+falta_en = ""
+
+[[recurso]]
+id = "anti-sorte"
+variavel = "ZYLOS_ANTI_SORTE"
+botao = true
+valor = "1"
+nome_pt = "Melhora que não é sorte"
+nome_en = "Improvement that is not luck"
+faz_pt = "Uma melhora só é aceita se não puder ser sorte: repete e compara caso a caso."
+faz_en = "An improvement is accepted only if it cannot be luck: it repeats and compares case by case."
+porque_pt = "Gasta mais respostas de modelo por experimento."
+porque_en = "Uses more model replies per experiment."
+falta_pt = ""
+falta_en = ""
+
+[[recurso]]
+id = "comparar-com-vazio"
+variavel = "ZYLOS_PORTAO_VAZIO"
+botao = true
+valor = "1"
+nome_pt = "Conferir se as instruções ajudam"
+nome_en = "Check that instructions help"
+faz_pt = "Mede se as instruções aprendidas ajudam mesmo, comparando com nenhuma instrução."
+faz_en = "Measures whether learned instructions help, by comparing with no instructions."
+porque_pt = "Gasta mais respostas de modelo por experimento."
+porque_en = "Uses more model replies per experiment."
+falta_pt = ""
+falta_en = ""
+
+[[recurso]]
+id = "rag-enxugar"
+variavel = "ZYLOS_RAG_ENXUGAR"
+botao = true
+valor = "1"
+nome_pt = "Enxugar trechos achados"
+nome_en = "Trim found passages"
+faz_pt = "Manda ao modelo só as partes mais úteis de cada trecho achado nos documentos."
+faz_en = "Sends the model only the most useful parts of each passage found in documents."
+porque_pt = "Pode cortar algo que importava."
+porque_en = "May cut something that mattered."
+falta_pt = ""
+falta_en = ""
+
+[[recurso]]
+id = "sigilo-bloquear"
+variavel = "ZYLOS_SIGILO"
+botao = true
+valor = "bloquear"
+desligado = ["avisar"]
+nome_pt = "Bloquear sigilo"
+nome_en = "Block secrets"
+faz_pt = "Dado sigiloso a caminho de fora é bloqueado; de fábrica o zylos só avisa."
+faz_en = "Secret data heading out is blocked; by default zylos only warns."
+porque_pt = "Bloquear pode parar um trabalho legítimo."
+porque_en = "Blocking may stop legitimate work."
+falta_pt = ""
+falta_en = ""
+
+[[recurso]]
+id = "skills-assinadas"
+variavel = "ZYLOS_SKILLS_EXIGIR_ASSINATURA"
+botao = true
+valor = "1"
+nome_pt = "Skills assinadas"
+nome_en = "Signed skills"
+faz_pt = "Só carrega skill assinada por chave confiável."
+faz_en = "Loads only skills signed by a trusted key."
+porque_pt = "As skills de hoje não têm assinatura e parariam de carregar."
+porque_en = "Today's skills have no signature and would stop loading."
+falta_pt = "Chaves em chaves-confiaveis."
+falta_en = "Keys in trusted-keys."
+
+[[recurso]]
+id = "skills-travadas"
+variavel = "ZYLOS_SKILLS_EXIGIR_LOCK"
+botao = true
+valor = "1"
+nome_pt = "Skills travadas"
+nome_en = "Locked skills"
+faz_pt = "Só carrega skill cujo conteúdo está registrado no arquivo de trava."
+faz_en = "Loads only skills whose content is recorded in the lock file."
+porque_pt = "Skills sem o registro param de carregar."
+porque_en = "Skills without the record stop loading."
+falta_pt = ""
+falta_en = ""
+
+[[recurso]]
+id = "chave-de-operacao"
+variavel = "ZYLOS_EXIGIR_CHAVE_OPERACAO"
+botao = true
+valor = "1"
+nome_pt = "Chave de operação"
+nome_en = "Operation key"
+faz_pt = "Recusa pedido de execução sem uma chave que evita repetir a mesma operação."
+faz_en = "Refuses a run request without a key that prevents repeating the same operation."
+porque_pt = "Programas antigos que chamam o zylos sem essa chave param."
+porque_en = "Older programs calling zylos without this key stop."
+falta_pt = ""
+falta_en = ""
+
+[[recurso]]
+id = "juiz-das-entregas"
+variavel = "ZYLOS_JUIZ_IMUTAVEL"
+botao = false
+nome_pt = "Conferir as entregas dos bots"
+nome_en = "Check the bots' deliveries"
+faz_pt = "Confere as entregas dos bots rodando o comando de verificação."
+faz_en = "Checks bot deliveries by running the verification command."
+porque_pt = "O comando roda neste computador, fora do isolamento."
+porque_en = "The command runs on this computer, outside isolation."
+falta_pt = "Ligar ZYLOS_JUIZ_IMUTAVEL."
+falta_en = "Turn on ZYLOS_JUIZ_IMUTAVEL."
+
+[[recurso]]
+id = "credenciais-do-git"
+variavel = "ZYLOS_GIT_CREDENCIAIS_DA_PESSOA"
+botao = false
+nome_pt = "Credenciais do git"
+nome_en = "Git credentials"
+faz_pt = "O git usado pelos bots usa os seus acessos guardados."
+faz_en = "The git used by bots uses your saved access."
+porque_pt = "Dá aos bots os seus acessos."
+porque_en = "Gives bots your access."
+falta_pt = "Ligar ZYLOS_GIT_CREDENCIAIS_DA_PESSOA."
+falta_en = "Turn on ZYLOS_GIT_CREDENCIAIS_DA_PESSOA."
+
+[[recurso]]
+id = "ver-a-tela"
+variavel = "ZYLOS_COMPUTER_VIEW_CAPTURE"
+botao = false
+nome_pt = "Ver a tela"
+nome_en = "See the screen"
+faz_pt = "Mostra a tela deste computador a quem assiste à sessão no zylos."
+faz_en = "Shows this computer's screen to whoever watches the session in zylos."
+porque_pt = "A sua tela inteira fica visível."
+porque_en = "Your whole screen becomes visible."
+falta_pt = "Ligar ZYLOS_COMPUTER_VIEW_CAPTURE."
+falta_en = "Turn on ZYLOS_COMPUTER_VIEW_CAPTURE."
+
+[[recurso]]
+id = "mexer-de-longe"
+variavel = "ZYLOS_COMPUTER_VIEW_INPUT"
+botao = false
+nome_pt = "Mexer de longe"
+nome_en = "Control from afar"
+faz_pt = "Quem assiste à sessão usa o mouse e o teclado deste computador."
+faz_en = "Whoever watches the session uses this computer's mouse and keyboard."
+porque_pt = "Dá controle do computador."
+porque_en = "Gives control of the computer."
+falta_pt = "Ligar ZYLOS_COMPUTER_VIEW_INPUT."
+falta_en = "Turn on ZYLOS_COMPUTER_VIEW_INPUT."
+
+[[recurso]]
+id = "controle-na-sala"
+variavel = "ZYLOS_SALA_CONTROLE"
+botao = false
+nome_pt = "Controle na sala"
+nome_en = "Control in the room"
+faz_pt = "Na sala de reunião, um convidado pode pedir o controle do seu computador."
+faz_en = "In the meeting room, a guest can ask for control of your computer."
+porque_pt = "Dá controle do computador."
+porque_en = "Gives control of the computer."
+falta_pt = "Ligar ZYLOS_SALA_CONTROLE."
+falta_en = "Turn on ZYLOS_SALA_CONTROLE."
+
+[[recurso]]
+id = "assinatura-como-cerebro"
+variavel = "ZYLOS_ASSINATURA_COMO_CEREBRO"
+botao = false
+nome_pt = "Assinatura como cérebro"
+nome_en = "Subscription as brain"
+faz_pt = "Bots usam programas de agente com assinatura como modelo."
+faz_en = "Bots use subscription agent programs as the model."
+porque_pt = "Os termos de cada assinatura precisam permitir uso automático."
+porque_en = "Each subscription's terms must allow automatic use."
+falta_pt = "Ligar ZYLOS_ASSINATURA_COMO_CEREBRO."
+falta_en = "Turn on ZYLOS_ASSINATURA_COMO_CEREBRO."
+
+[[recurso]]
+id = "rede-interna"
+variavel = "ZYLOS_WEB_PERMITIR_PRIVADOS"
+botao = false
+nome_pt = "Rede interna"
+nome_en = "Home network"
+faz_pt = "Bots podem abrir endereços da rede de casa."
+faz_en = "Bots can open addresses on the home network."
+porque_pt = "Expõe aparelhos da rede."
+porque_en = "Exposes devices on the network."
+falta_pt = "Ligar ZYLOS_WEB_PERMITIR_PRIVADOS."
+falta_en = "Turn on ZYLOS_WEB_PERMITIR_PRIVADOS."
+
+[[recurso]]
+id = "sem-login-na-rede"
+variavel = "ZYLOS_SEM_LOGIN_NA_REDE"
+botao = false
+nome_pt = "Sem login na rede"
+nome_en = "No login on the network"
+faz_pt = "Atende outros aparelhos da rede sem pedir login."
+faz_en = "Serves other devices on the network without asking for login."
+porque_pt = "Qualquer um na rede entra."
+porque_en = "Anyone on the network gets in."
+falta_pt = "Ligar ZYLOS_SEM_LOGIN_NA_REDE."
+falta_en = "Turn on ZYLOS_SEM_LOGIN_NA_REDE."
+
+[[recurso]]
+id = "celular"
+variavel = "ZYLOS_CELULAR"
+botao = false
+outra_tela = true
+nome_pt = "Celular"
+nome_en = "Phone"
+faz_pt = "Liga o app do celular a este computador."
+faz_en = "Connects the phone app to this computer."
+porque_pt = "Abre uma porta para o celular."
+porque_en = "Opens a port for the phone."
+falta_pt = "Ligar em Preferências, na parte do celular."
+falta_en = "Turn on in Preferences, in the phone section."
+
+[[recurso]]
+id = "navegador-leve"
+variavel = "ZYLOS_NAVEGADOR_LEVE"
+botao = false
+nome_pt = "Navegador leve"
+nome_en = "Light browser"
+faz_pt = "Lê páginas com um navegador menor e mais rápido."
+faz_en = "Reads pages with a smaller, faster browser."
+porque_pt = "Precisa de outro programa."
+porque_en = "Needs another program."
+falta_pt = "Instalar o navegador leve (obscura) e dizer o caminho."
+falta_en = "Install the light browser (obscura) and say the path."
+
+[[recurso]]
+id = "ata-da-sala"
+variavel = "ZYLOS_SALA_ATA_BOT"
+botao = false
+nome_pt = "Ata da sala"
+nome_en = "Room minutes"
+faz_pt = "Um bot escreve a ata da reunião."
+faz_en = "A bot writes the meeting minutes."
+porque_pt = "Precisa saber qual bot."
+porque_en = "Needs to know which bot."
+falta_pt = "Dizer o bot."
+falta_en = "Say which bot."
+
+[[recurso]]
+id = "agente-na-sala"
+variavel = "ZYLOS_SALA_AGENTE_BOT"
+botao = false
+nome_pt = "Agente na sala"
+nome_en = "Agent in the room"
+faz_pt = "Um bot participa da reunião falando."
+faz_en = "A bot joins the meeting and speaks."
+porque_pt = "Precisa de bot, transcrição e voz."
+porque_en = "Needs a bot, transcription and voice."
+falta_pt = "Dizer o bot."
+falta_en = "Say which bot."
+
+[[recurso]]
+id = "transcricao"
+variavel = "ZYLOS_TRANSCRICAO_URL"
+botao = false
+nome_pt = "Transcrição"
+nome_en = "Transcription"
+faz_pt = "Transforma a fala da reunião em texto."
+faz_en = "Turns meeting speech into text."
+porque_pt = "Precisa de um serviço de transcrição."
+porque_en = "Needs a transcription service."
+falta_pt = "Endereço do serviço."
+falta_en = "Service address."
+
+[[recurso]]
+id = "voz"
+variavel = "ZYLOS_FALA_URL"
+botao = false
+nome_pt = "Voz"
+nome_en = "Voice"
+faz_pt = "O bot responde falando."
+faz_en = "The bot answers by speaking."
+porque_pt = "Precisa de um serviço de voz."
+porque_en = "Needs a voice service."
+falta_pt = "Endereço do serviço."
+falta_en = "Service address."
+
+[[recurso]]
+id = "guarda-da-sala"
+variavel = "ZYLOS_SALA_GUARDA_DIAS"
+botao = false
+nome_pt = "Apagar atas e gravações antigas"
+nome_en = "Delete old minutes and recordings"
+faz_pt = "Apaga atas e gravações depois de um número de dias."
+faz_en = "Deletes minutes and recordings after a number of days."
+porque_pt = "Apaga de vez; sem isso guarda para sempre."
+porque_en = "Deletes for good; without it, keeps forever."
+falta_pt = "Número de dias."
+falta_en = "Number of days."
+
+[[recurso]]
+id = "descrever-figuras"
+variavel = "ZYLOS_RAG_FIGURAS_BOT"
+botao = false
+nome_pt = "Descrever figuras"
+nome_en = "Describe figures"
+faz_pt = "Um bot descreve as figuras dos documentos para a busca achar."
+faz_en = "A bot describes document figures so search can find them."
+porque_pt = "Gasta uma resposta de modelo por figura."
+porque_en = "Uses one model reply per figure."
+falta_pt = "Bot que enxergue imagens."
+falta_en = "A bot that can see images."
+
+[[recurso]]
+id = "ler-imagem-com-modelo"
+variavel = "ZYLOS_VLM_OCR_URL"
+botao = false
+nome_pt = "Ler imagem com modelo"
+nome_en = "Read image with model"
+faz_pt = "Lê documento digitalizado com um modelo que enxerga."
+faz_en = "Reads scanned documents with a model that can see."
+porque_pt = "Precisa de um serviço."
+porque_en = "Needs a service."
+falta_pt = "Endereço do serviço."
+falta_en = "Service address."
+
+[[recurso]]
+id = "cacador-de-defeitos"
+variavel = "ZYLOS_CACADOR_REPO"
+botao = false
+precisa = ["ZYLOS_CACADOR_BOT", "ZYLOS_CACADOR_JUIZ"]
+nome_pt = "Caçador de defeitos"
+nome_en = "Defect hunter"
+faz_pt = "À noite, um bot procura defeitos no código do zylos."
+faz_en = "At night, a bot looks for defects in the zylos code."
+porque_pt = "Precisa da pasta do código e gasta modelo."
+porque_en = "Needs the code folder and uses the model."
+falta_pt = "Pasta, bot e juiz."
+falta_en = "Folder, bot and judge."
+
+[[recurso]]
+id = "ligar-outro-computador"
+variavel = "ZYLOS_ACORDAR"
+botao = false
+nome_pt = "Ligar outro computador"
+nome_en = "Wake another computer"
+faz_pt = "Liga pela rede um computador desligado."
+faz_en = "Turns on a powered-off computer over the network."
+porque_pt = "Precisa do endereço do aparelho."
+porque_en = "Needs the device address."
+falta_pt = "Nome e endereço de rede."
+falta_en = "Name and network address."
+
+[[recurso]]
+id = "telegram"
+variavel = "ZYLOS_TELEGRAM_TOKEN"
+botao = false
+precisa = ["ZYLOS_TELEGRAM_BOT", "ZYLOS_TELEGRAM_CHATS"]
+nome_pt = "Telegram"
+nome_en = "Telegram"
+faz_pt = "Conversar com um bot pelo Telegram."
+faz_en = "Chat with a bot over Telegram."
+porque_pt = "Precisa da sua conta."
+porque_en = "Needs your account."
+falta_pt = "Chave do Telegram, bot e conversas permitidas."
+falta_en = "Telegram key, bot and allowed chats."
+
+[[recurso]]
+id = "discord"
+variavel = "ZYLOS_DISCORD_TOKEN"
+botao = false
+precisa = ["ZYLOS_DISCORD_BOT"]
+nome_pt = "Discord"
+nome_en = "Discord"
+faz_pt = "Conversar com um bot pelo Discord."
+faz_en = "Chat with a bot over Discord."
+porque_pt = "Precisa da sua conta."
+porque_en = "Needs your account."
+falta_pt = "Chaves do Discord, bot e pessoas permitidas."
+falta_en = "Discord keys, bot and allowed people."
+
+[[recurso]]
+id = "whatsapp"
+variavel = "ZYLOS_WHATSAPP_TOKEN"
+botao = false
+nome_pt = "WhatsApp"
+nome_en = "WhatsApp"
+faz_pt = "Conversar com um bot pelo WhatsApp oficial de empresas."
+faz_en = "Chat with a bot over the official business WhatsApp."
+porque_pt = "Precisa de conta de empresa."
+porque_en = "Needs a business account."
+falta_pt = "Chaves, bot e números permitidos."
+falta_en = "Keys, bot and allowed numbers."
+
+[[recurso]]
+id = "busca-propria"
+variavel = "ZYLOS_SEARXNG_URL"
+botao = false
+nome_pt = "Busca própria"
+nome_en = "Own search"
+faz_pt = "Pesquisa na internet pelo seu próprio buscador SearXNG."
+faz_en = "Searches the internet with your own SearXNG search."
+porque_pt = "Precisa do buscador instalado."
+porque_en = "Needs the search installed."
+falta_pt = "Endereço."
+falta_en = "Address."
+
+[[recurso]]
+id = "rastro-para-fora"
+variavel = "ZYLOS_OTLP_ENDPOINT"
+botao = false
+nome_pt = "Medições para um painel de fora"
+nome_en = "Measurements to an outside panel"
+faz_pt = "Manda medições do zylos para um painel de monitoramento."
+faz_en = "Sends zylos measurements to a monitoring panel."
+porque_pt = "Manda dados para fora."
+porque_en = "Sends data outside."
+falta_pt = "Endereço do painel."
+falta_en = "Panel address."
+
+[[recurso]]
+id = "prazos-do-diario"
+variavel = "ZYLOS_DJEN_OAB"
+botao = false
+precisa = ["ZYLOS_DJEN_UF"]
+nome_pt = "Prazos do diário"
+nome_en = "Deadline diary"
+faz_pt = "O painel do dia mostra as publicações do Diário de Justiça da sua OAB."
+faz_en = "The day panel shows your OAB Justice Diary publications."
+porque_pt = "Precisa do número da OAB."
+porque_en = "Needs the OAB number."
+falta_pt = "Número e estado."
+falta_en = "Number and state."
+
+[[recurso]]
+id = "agentes-de-fora"
+variavel = "ZYLOS_AGENTES_A2A"
+botao = false
+nome_pt = "Agentes de fora"
+nome_en = "Outside agents"
+faz_pt = "Bots pedem ajuda a agentes de outros sistemas (A2A)."
+faz_en = "Bots ask other systems' agents for help (A2A)."
+porque_pt = "Manda dados para fora."
+porque_en = "Sends data outside."
+falta_pt = "Arquivo com a lista dos agentes."
+falta_en = "File with the agent list."
+
+[[recurso]]
+id = "bots-para-fora"
+variavel = "ZYLOS_A2A_BOTS"
+botao = false
+nome_pt = "Bots para fora"
+nome_en = "Bots to outside"
+faz_pt = "Outros sistemas podem usar os seus bots (A2A)."
+faz_en = "Other systems can use your bots (A2A)."
+porque_pt = "Abre os seus bots para fora."
+porque_en = "Opens your bots to the outside."
+falta_pt = "Lista dos bots."
+falta_en = "List of bots."
+
+[[recurso]]
+id = "segunda-copia"
+variavel = "ZYLOS_COPIA_SEGURA_DESTINO"
+botao = false
+nome_pt = "Segunda cópia"
+nome_en = "Second copy"
+faz_pt = "Guarda uma segunda cópia de segurança em outra pasta ou disco."
+faz_en = "Keeps a second backup copy in another folder or disk."
+porque_pt = "Precisa saber onde."
+porque_en = "Needs to know where."
+falta_pt = "Pasta de destino."
+falta_en = "Destination folder."
+
+[[recurso]]
+id = "aprovacao-assinada"
+variavel = "ZYLOS_APROVACAO_ASSINADA"
+botao = false
+precisa = ["ZYLOS_APROVACAO_CHAVES"]
+nome_pt = "Aprovação assinada"
+nome_en = "Signed approval"
+faz_pt = "Aprovar pagamento, exclusão ou envio exige a assinatura de uma chave sua."
+faz_en = "Approving payment, deletion or sending requires your key's signature."
+porque_pt = "Sem a chave cadastrada, nada disso pode ser aprovado."
+porque_en = "Without the registered key, none of this can be approved."
+falta_pt = "Cadastrar a chave."
+falta_en = "Register the key."
+
+[[recurso]]
+id = "regras-das-ferramentas-externas"
+variavel = "ZYLOS_MCP_POLITICA"
+botao = false
+nome_pt = "Regras das ferramentas externas"
+nome_en = "External tool rules"
+faz_pt = "Limita o que cada conector externo pode fazer."
+faz_en = "Limits what each external connector can do."
+porque_pt = "Sem regras, vale a aprovação de sempre."
+porque_en = "Without rules, the usual approval applies."
+falta_pt = "Arquivo de regras."
+falta_en = "Rules file."
+
+[[recurso]]
+id = "pastas-vigiadas"
+variavel = "ZYLOS_PASTAS_PROTEGIDAS"
+botao = false
+nome_pt = "Pastas vigiadas"
+nome_en = "Watched folders"
+faz_pt = "Avisa se alguma ação na tela mudou arquivos das pastas escolhidas."
+faz_en = "Warns if a screen action changed files in the chosen folders."
+porque_pt = "Precisa saber quais pastas."
+porque_en = "Needs to know which folders."
+falta_pt = "Lista de pastas."
+falta_en = "List of folders."
+
+[[recurso]]
+id = "gravar-conversa-tecnica"
+variavel = "ZYLOS_RASTRO_FIO"
+botao = false
+nome_pt = "Gravar conversa técnica"
+nome_en = "Record technical chat"
+faz_pt = "Grava tudo o que o zylos troca com agentes e conectores, para achar defeito."
+faz_en = "Records everything zylos exchanges with agents and connectors, to find defects."
+porque_pt = "Pode guardar dado sigiloso em texto."
+porque_en = "May store secret data as text."
+falta_pt = "Pasta de destino."
+falta_en = "Destination folder."
+
+[[recurso]]
+id = "resumo-da-manha"
+variavel = "ZYLOS_RESUMO_MANHA"
+botao = false
+outra_tela = true
+nome_pt = "Resumo da manhã"
+nome_en = "Morning summary"
+faz_pt = "Resumo diário na hora marcada."
+faz_en = "Daily summary at the set time."
+porque_pt = "Cada um escolhe a hora."
+porque_en = "Each person picks the time."
+falta_pt = "Ligar logo acima, nesta mesma tela."
+falta_en = "Turn on just above, on this same screen."
+
+[[recurso]]
+id = "celular-fora-de-casa"
+variavel = "ZYLOS_CELULAR_FORA"
+botao = false
+outra_tela = true
+nome_pt = "Celular fora de casa"
+nome_en = "Phone away from home"
+faz_pt = "O app do celular acha este computador mesmo fora da sua rede."
+faz_en = "The phone app finds this computer even outside your network."
+porque_pt = "Uma empresa de fora repassa os dados cifrados."
+porque_en = "An outside company relays the encrypted data."
+falta_pt = "Ligar em Preferências, na parte do celular."
+falta_en = "Turn it on in Preferences, in the phone section."
+
+[[recurso]]
+id = "controle-do-computador"
+variavel = "ZYLOS_COMPUTADOR_URL"
+botao = false
+outra_tela = true
+nome_pt = "Bots mexem no computador"
+nome_en = "Bots use the computer"
+faz_pt = "Os bots que você escolher usam a tela, o mouse e o teclado deste computador."
+faz_en = "The bots you choose use this computer's screen, mouse and keyboard."
+porque_pt = "Dá controle do computador."
+porque_en = "Gives control of the computer."
+falta_pt = "Ligar em Preferências, na parte do controle do computador."
+falta_en = "Turn it on in Preferences, in the computer control section."
+
+[[recurso]]
+id = "sala-pela-internet"
+variavel = "ZYLOS_TURN_IP_PUBLICO"
+botao = false
+nome_pt = "Reunião com gente de fora da rede"
+nome_en = "Meetings with people outside your network"
+faz_pt = "A sala de reunião funciona melhor com quem está em outra rede."
+faz_en = "The meeting room works better with people on another network."
+porque_pt = "Precisa de um endereço público na internet."
+porque_en = "Needs a public internet address."
+falta_pt = "Dizer o endereço público deste computador."
+falta_en = "Say this computer's public address."
+
+[[recurso]]
+id = "mensagens-para-outro-programa"
+variavel = "ZYLOS_CANAIS_WEBHOOK_SAIDA"
+botao = false
+nome_pt = "Mensagens para outro programa"
+nome_en = "Messages to another program"
+faz_pt = "Manda as mensagens dos canais também para um programa seu."
+faz_en = "Also sends channel messages to a program of yours."
+porque_pt = "Manda dados para fora."
+porque_en = "Sends data outside."
+falta_pt = "Dizer o endereço do programa."
+falta_en = "Say the program's address."
+
+[[recurso]]
+id = "outros-zylos"
+variavel = "ZYLOS_FEDERATION_PEERS"
+botao = false
+nome_pt = "Ver outros zylos"
+nome_en = "See other zylos"
+faz_pt = "Mostra se os seus outros computadores com zylos estão no ar."
+faz_en = "Shows whether your other computers with zylos are up."
+porque_pt = "Precisa saber quais são."
+porque_en = "Needs to know which ones."
+falta_pt = "Lista com nome e endereço de cada um."
+falta_en = "A list with each one's name and address."
+
+[[recurso]]
+id = "sinal-de-vida"
+variavel = "ZYLOS_VIGIA_URL"
+botao = false
+nome_pt = "Sinal de vida"
+nome_en = "Sign of life"
+faz_pt = "O zylos avisa um serviço de fora que está no ar, e o serviço avisa você se ele parar."
+faz_en = "Zylos tells an outside service it is up, and the service tells you if it stops."
+porque_pt = "Precisa de um serviço desses."
+porque_en = "Needs such a service."
+falta_pt = "Dizer o endereço do serviço."
+falta_en = "Say the service's address."
+
+[[recurso]]
+id = "limite-de-gasto"
+variavel = "ZYLOS_COTA_CUSTO_DIARIO_USD"
+botao = false
+outra_tela = true
+nome_pt = "Limite de gasto por dia"
+nome_en = "Daily spending limit"
+faz_pt = "Os bots param quando o gasto do dia chega ao limite."
+faz_en = "Bots stop when the day's spending reaches the limit."
+porque_pt = "Cada um escolhe o valor."
+porque_en = "Each person chooses the amount."
+falta_pt = "Escolher o valor em Preferências, em Limites de uso."
+falta_en = "Choose the amount in Preferences, under usage limits."

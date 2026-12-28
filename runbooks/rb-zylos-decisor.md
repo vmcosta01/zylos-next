@@ -1,4 +1,4 @@
-# Runbook: decisor em sombra (`crates/zylos-decisor`, F77.1-77.4)
+# Runbook: decisor em sombra (`crates/zylos-decisor`, F77.1-77.5)
 
 ## Para que serve
 
@@ -14,11 +14,18 @@ Um modelo pequeno ("decisor") observa seis pontos de decisão do zylos (roteador
 
 - `zylos decisor portao`: placar por ponto (acerto, Brier, calibração) e veredito (poucos dados, manter, trocar, só opinião).
 - `zylos decisor exportar`: grava treino, validação, manifesto e descartes para treinar o próximo decisor.
+- `zylos-cli decisor exemplos criar --pasta P --pares 20 --modelos m1,m2`: pedidos para inventar situações em pares.
+- `zylos-cli decisor exemplos rotular --pasta P --professores p1,p2,p3`: lê `P/respostas/criar-*.md` e grava os pedidos de nota.
+- `zylos-cli decisor exemplos juntar --pasta P --saida S`: junta as notas e grava treino, validação, manifesto, descartadas e medidas.
+
+As respostas dos modelos vão para `P/respostas/`, com o mesmo nome do pedido. Detalhes em `docs/decisor.md` (77.5).
 
 ## Problemas comuns
 
 - **Nenhum arquivo aparece.** Confira `ZYLOS_DECISOR=sombra` e se o bot do decisor existe; sem cérebro o gateway segue sem a sombra.
 - **Muitos casos com `erro`.** O modelo demorou mais de 60 s ou respondeu fora do formato. A sombra atende até 8 casos ao mesmo tempo e descarta o excesso quando a fila de 256 enche, sem atrasar o caminho principal.
+- **`exemplos juntar` avisa que faltam respostas.** O caso com menos de dois professores sai. Refaça o pedido que falta e rode `juntar` de novo; ele relê tudo.
+- **Muitos descartes `fora_do_pretendido`.** O modelo que inventou e os professores entendem o critério de modo diferente: leia `descartadas.json` e ajuste `criterio` em `exemplos_textos.rs`.
 - **O portão diz "poucos dados".** Faltam desfechos anotados: são precisos ao menos 200 casos com desfecho por ponto.
 - **Pontos de segurança.** Juiz, injeção e risco de comando nunca passam a ser decididos só pelo decisor: o veredito máximo ali é "só opinião".
 
@@ -71,3 +78,4 @@ Um modelo pequeno ("decisor") observa seis pontos de decisão do zylos (roteador
 | 77.2 | Primeiro decisor sem custo pela GhostCLI: Claude Opus 5.6 responde com as probabilidades. | `crates/zylos-decisor/src/chat.rs` e `apps/zylos-gateway/src/decisor_sombra.rs` |
 | 77.3 | Guarda cada decisão real e o que aconteceu depois como dado de treino, anonimizado. | `crates/zylos-decisor/src/registro.rs` |
 | 77.4 | Portão de avaliação: compara o decisor com as regras de hoje em acerto e calibração. | `crates/zylos-decisor/src/portao.rs` e `crates/zylos-evolucao/src/decisor.rs` |
+| 77.5 | Exemplos inventados em pares contrafactuais, com alvos suaves dados por três modelos. | `crates/zylos-decisor/src/exemplos.rs` e `apps/zylos-cli/src/decisor_exemplos.rs` |

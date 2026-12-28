@@ -300,7 +300,7 @@ Registre com `Registro::registrar`. O nome precisa ter só letras minúsculas, n
 
 ## Espaço de trabalho
 
-Cada execução ganha uma pasta própria em `~/.zylos/espacos/<id>` (ou `ZYLOS_ESPACOS_DIR`); com login, as execuções de outro tenant ficam em `~/.zylos/espacos/.tenants/<tenant>/<id>`. As ferramentas `arquivos.listar`, `arquivos.ler`, `arquivos.escrever`, `arquivos.editar` (troca de trecho exato) e `arquivos.procurar` só enxergam essa pasta: caminho absoluto, `..`, nome reservado do Windows (`CON`, `NUL`...) e link simbólico para fora são recusados.
+Cada execução ganha uma pasta própria em `~/.zylos/espacos/<id>` (ou `ZYLOS_ESPACOS_DIR`); com login, as execuções de outro tenant ficam em `~/.zylos/espacos/.tenants/<tenant>/<id>`. As ferramentas `arquivos.listar`, `arquivos.ler`, `arquivos.escrever`, `arquivos.editar` (troca de trecho exato) e `arquivos.procurar` só enxergam essa pasta: caminho absoluto, `..`, nome reservado do Windows (`CON`, `NUL`...) e link simbólico para fora são recusados. Com `nome`, `arquivos.listar` acha pelo nome em todas as pastas: numa pasta grande do Windows, ela monta um índice dos nomes na memória (pela tabela de arquivos do NTFS quando há direito de administrador; sem ele, andando uma vez pela pasta) e o mantém em dia pelo diário de mudanças do disco. O índice não vai para o disco e some depois de 10 minutos sem uso.
 
 Quando o bot grava ou edita um `.svg`, o zylos confere o desenho (F78.14) e devolve junto do resultado o que ficou ruim: texto que não cabe na caixa ou sai do desenho, letra menor que 10 px na tela, caixas ou textos um sobre o outro, seta que não chega a nenhuma caixa e ponta de seta que não existe. A largura das letras é estimada; elemento girado ou com traçado desconhecido aparece como "não conferi".
 
@@ -877,7 +877,8 @@ Cada passo `ferramenta` que deu erro guarda o começo do erro (`erro_texto`). Co
   em lote; `horario` continua sendo o cron de hora exata.
 - **Código com estado:** `codigo.executar` com `"sessao": "analise"` guarda as variáveis entre
   chamadas da mesma sessão (Python com pickle, módulos reimportados; JavaScript no Node com
-  JSON) em `.zylos/sessoes-codigo/`. Funções e classes definidas na célula não são guardadas.
+  JSON) em `sessoes-codigo/`: na pasta pessoal da conversa quando o executor é o Docker
+  (`docs/execucao-codigo.md`), senão no `.zylos/` do espaço de trabalho. Funções e classes definidas na célula não são guardadas.
 
 ## Execução durável
 

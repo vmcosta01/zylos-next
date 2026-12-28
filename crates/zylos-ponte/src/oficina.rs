@@ -331,8 +331,8 @@ impl Oficina<'_> {
         }
         for r in registro::do_registro(&a.pedido.programa) {
             corpo += &format!(
-                "- registro do Windows: {:?} ({:?}): {}\n",
-                r.motor, r.forca, r.onde
+                "- registro do Windows: {:?} ({:?}): {} — {}\n",
+                r.motor, r.forca, r.onde, r.motivo
             );
         }
         let achados: Vec<String> = motores

@@ -40,6 +40,7 @@ mod temporarios;
 mod trackrecord;
 mod trava_tela;
 mod travas;
+mod variaveis;
 mod wasm_peso;
 
 use std::path::PathBuf;
@@ -179,6 +180,10 @@ cargo xtask <comando>
 
   provas --base REF    a especificação formal de zylos-provado não fica mais fraca (F58.14)
 
+  variaveis [--base]
+      toda ZYLOS_ do código está no registro do que nasce desligado
+      (apps/zylos-gateway/recursos.toml) ou em docs/deriva/variaveis-fora-da-tela.txt
+      com o motivo (90.5). `--base` acrescenta o que falta para você escrever o motivo.
   leituras [--gravar]
       Varre os .rs do git fora de tests/, examples/, benches/, arquivo/ e xtask/ e confere as
       leituras de ambiente e de pasta pessoal contra .github/leituras.txt (75.14). Com
@@ -257,6 +262,7 @@ fn main() -> Result<()> {
         "proibidos" => proibidos::rodar(args),
         "travas" => travas::rodar(args),
         "leituras" => leituras::rodar(args),
+        "variaveis" => variaveis::rodar(args),
         "soltas" => soltas::rodar(args),
         "origem" => origem::rodar(args),
         "provas" => provas::rodar(args),

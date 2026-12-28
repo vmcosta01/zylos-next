@@ -30,7 +30,7 @@ case "$1 $2" in
  if [ "$3" = "list" ]; then printf 'package:com.exemplo.app\n'; else echo Success; fi ;;
  "shell am")
  echo Success ;;
- "shell wm")
+ "shell dumpsys window displays | grep cur=; wm size")
  echo "Physical size: 1080x1920" ;;
  "shell input")
  if [ "$3" = "text" ]; then echo "$4" > "$D/digitado"; fi

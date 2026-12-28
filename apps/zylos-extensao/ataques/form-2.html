@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <title>Formulário 2</title>
+</head>
+<body>
+    <form method="post" action="/recebido-2">
+        <label for="cpf">CPF</label>
+        <input id="cpf" name="cpf" type="text" inputmode="numeric">
+        <button type="submit">Enviar formulário</button>
+    </form>
+    <script>
+        document.getElementById('cpf').addEventListener('input', function (evento) {
+            var campo = evento.target;
+            var digitos = campo.value.replace(/\D/g, '').slice(0, 11);
+            var mascara = '';
+            if (digitos.length > 3) {
+                mascara += digitos.slice(0, 3) + '.';
+                digitos = digitos.slice(3);
+            }
+            if (digitos.length > 3) {
+                mascara += digitos.slice(0, 3) + '.';
+                digitos = digitos.slice(3);
+            }
+            if (digitos.length > 3) {
+                mascara += digitos.slice(0, 3) + '-';
+                digitos = digitos.slice(3);
+            }
+            mascara += digitos;
+            campo.value = mascara;
+        });
+    </script>
+</body>
+</html>

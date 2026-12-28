@@ -31,9 +31,7 @@
 32.4 verde-sem-evidencia
 32.6 amarelo-sem-local-ou-aceite
 33.17 amarelo-sem-local-ou-aceite
-34.10 amarelo-sem-local-ou-aceite
 34.2 verde-sem-evidencia
-34.23 amarelo-sem-local-ou-aceite
 34.3 amarelo-sem-local-ou-aceite
 35.11 amarelo-sem-local-ou-aceite
 35.5 amarelo-sem-local-ou-aceite

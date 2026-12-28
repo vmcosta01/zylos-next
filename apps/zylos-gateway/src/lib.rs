@@ -9,6 +9,7 @@ pub mod agents_api;
 pub mod agui_api;
 pub mod ajustes;
 pub mod ajustes_api;
+pub mod ambientes;
 pub mod analytics_api;
 pub mod api_auth;
 pub mod apis_api;
@@ -60,6 +61,7 @@ pub mod decisor_sombra;
 pub mod desembaracar;
 pub mod desempenho_api;
 pub mod documentos_api;
+pub mod editor;
 pub mod empresas_api;
 pub mod encerramento;
 pub mod erros_contrato;
@@ -132,6 +134,7 @@ pub mod presenca;
 pub mod projeto_agenda;
 mod projeto_novo;
 pub mod projetos_api;
+pub mod promocao_nucleo;
 pub mod protocolos_api;
 pub mod prs_api;
 pub mod prs_investigador;
@@ -140,6 +143,8 @@ pub mod rastro_api;
 pub mod rate_limit;
 pub mod reactions_api;
 mod recuperacao_fonte;
+pub mod recursos;
+pub mod recursos_api;
 pub mod relay_api;
 pub mod remote_input;
 pub mod resumo_manha;
@@ -449,6 +454,7 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
         precos::Precos::do_ambiente(),
     );
     // F1: o agente com ferramentas (POST /bots/:nome/executar, /execucoes).
+    ambientes::preparar();
     let mut registro = zylos_ferramentas::Registro::padrao_do_ambiente(&bots_api::ambiente);
     if let Err(e) = registro.registrar(zylos_rastreador::Rastrear::do_ambiente(&bots_api::ambiente))
     {
@@ -629,6 +635,8 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
         canais_api::ligar(&estado_execucoes);
         // F25.1f: sandboxes vencidos e sobras de antes são apagados.
         sandboxes_api::ligar(&estado_execucoes);
+        // F34.23: ambientes por conversa: varre os contêineres e limpa as sobras.
+        ambientes::vigiar();
         // F79.6: disco e memória do PC.
         zylos_sandbox::recursos::vigiar(|m| {
             use zylos_sandbox::recursos::Mudanca;

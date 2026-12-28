@@ -115,6 +115,7 @@ pub mod observacoes;
 pub mod origem_escolha;
 pub mod origens;
 pub mod otimizador;
+pub mod paciencia;
 pub mod pacote_git;
 pub mod pacote_papel;
 pub mod pedidos;
@@ -158,6 +159,7 @@ pub mod valores_secretos;
 pub mod verificador;
 pub mod worktree;
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -460,6 +462,14 @@ impl Execucao {
     pub fn nova(p: PedidoExecucao) -> Self {
         let agora = Utc::now();
         let mut mensagens = p.historico;
+        // O histórico pode vir de fora (AG-UI), sem passar pelo laço, e é gravado igual.
+        for m in &mut mensagens {
+            if let Mensagem::Assistente { chamadas, .. } = m {
+                for c in chamadas {
+                    zylos_pensar::falhas::conter_chave_interna(&mut c.argumentos);
+                }
+            }
+        }
         mensagens.push(Mensagem::usuario(p.tarefa.clone()));
         Execucao {
             id: uuid::Uuid::new_v4().to_string(),
@@ -482,6 +492,7 @@ impl Execucao {
             gasto: Gasto::default(),
             criada_em: agora,
             atualizada_em: agora,
+            esperando_provedor_ate: None,
             ultima_assinatura: None,
             repeticoes: 0,
             circulo: Default::default(),
@@ -491,6 +502,7 @@ impl Execucao {
             declaracao: None,
             declaracoes: Default::default(),
             valores_secretos: Vec::new(),
+            orientacoes_recebidas: Vec::new(),
             origem: None,
             pai_id: None,
             worktree: None,
@@ -655,6 +667,24 @@ impl Execucao {
     }
 }
 
+/// O que já se esperou pelo provedor nesta chamada ao modelo (34.10).
+#[derive(Default)]
+struct EsperaProvedor {
+    vez: u32,
+    dormiu: Duration,
+    /// Já acordou antes da hora porque outra execução conseguiu resposta.
+    adiantou: bool,
+    /// Motivo e hora do último aviso.
+    avisada: Option<(&'static str, chrono::DateTime<Utc>)>,
+}
+
+/// O que fazer depois de [`Agente::esperar_provedor`].
+enum Volta {
+    Tentar,
+    Desistir,
+    Cancelada,
+}
+
 /// As regras de tarefa ligadas: quem confere o plano, se há outro modelo.
 struct RegrasTarefa {
     conferente: Option<Arc<dyn Cerebro>>,
@@ -705,6 +735,8 @@ pub struct Agente {
     /// Orientações que chegaram com a execução rodando (F32 32.11), numa fila por execução
     /// (F39.12). Entram como mensagem da pessoa antes da próxima chamada ao modelo.
     orientacoes: fila::FilaOrientacoes,
+    /// Quanto esperar por um provedor fora do ar (34.10); `None` = falha na hora.
+    paciencia: Option<paciencia::Paciencia>,
     /// Quantas orientações entram por passo (F39.12).
     modo_fila: fila::ModoFila,
     /// Compactações pedidas por `/compactar` (F37.6), por id de execução, com o foco.
@@ -896,6 +928,7 @@ impl Agente {
             contaminacoes: Default::default(),
             coordenacao: None,
             orientacoes: Default::default(),
+            paciencia: None,
             modo_fila: Default::default(),
             limites_do_bot: None,
             compactacoes: Default::default(),
@@ -1338,6 +1371,12 @@ impl Agente {
         self.orientacoes.empurrar(id, &texto.into())
     }
 
+    /// Espera o provedor voltar em vez de falhar na hora (34.10).
+    pub fn com_paciencia(mut self, p: Option<paciencia::Paciencia>) -> Self {
+        self.paciencia = p;
+        self
+    }
+
     /// Quantas orientações entram por passo (F39.12; padrão: uma por vez, na ordem).
     pub fn com_modo_fila(mut self, m: fila::ModoFila) -> Self {
         self.modo_fila = m;
@@ -1435,6 +1474,8 @@ impl Agente {
             Some(Mensagem::Usuario { partes }) => partes.push(Parte::texto(texto)),
             _ => e.mensagens.push(Mensagem::usuario(texto)),
         }
+        e.orientacoes_recebidas
+            .extend(novas.iter().map(|o| o.chave.clone()));
         let quantas = novas.len();
         let entrada = zylos_ganchos::Entrada {
             orientacoes: novas.into_iter().map(|o| o.texto).collect(),
@@ -1826,6 +1867,17 @@ impl Agente {
     pub fn com_avaliador_condicao(mut self, a: Arc<dyn condicao::AvaliadorCondicao>) -> Self {
         self.avaliador_condicao = Some(a);
         self
+    }
+
+    /// Guarda em disco as orientações que esperam a vez (34.10).
+    pub fn com_deposito_da_fila(mut self, d: Arc<dyn fila::DepositoFila>) -> Self {
+        self.orientacoes = fila::FilaOrientacoes::default().com_deposito(d);
+        self
+    }
+
+    /// Devolve à fila as orientações que o disco guardou antes de uma queda.
+    pub fn repor_orientacoes(&self, id: &str, itens: Vec<fila::ItemFila>) {
+        self.orientacoes.repor(id, itens);
     }
 
     /// Liga o livro de efeitos (F32.4). O gateway passa o SQLite das execuções
@@ -3114,6 +3166,51 @@ impl Agente {
         Ok(())
     }
 
+    /// O que cada ferramenta usada nesta execução acrescenta à resposta final
+    /// ([`zylos_ferramentas::Ferramenta::ao_concluir`]).
+    async fn acrescimos_das_ferramentas(
+        &self,
+        e: &mut Execucao,
+        texto: &str,
+        cancelar: &CancellationToken,
+    ) -> String {
+        let mut rastros: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+        for p in &e.passos {
+            // Chamada de dentro de um programa entrega o texto ao programa, não ao modelo.
+            if let Some(f) = p.ferramenta().filter(|f| !f.erro && f.pai.is_null()) {
+                if let Some(r) = p.detalhe.get("rastro").filter(|r| !r.is_null()) {
+                    rastros.entry(f.nome).or_default().push(r.clone());
+                }
+            }
+        }
+        let mut saida = String::new();
+        if rastros.is_empty() {
+            return saida;
+        }
+        let ctx = Contexto {
+            id_execucao: e.id.clone(),
+            cancelar: cancelar.clone(),
+            pasta_trabalho: self.pasta_da(e),
+            bot: Some(e.bot.clone()),
+            tenant: Some(e.tenant.clone()),
+            dono: Some(e.dono.clone()),
+            ..Default::default()
+        };
+        for (nome, r) in rastros {
+            let Some(t) = self.ferramentas.ao_concluir(&nome, texto, &r, &ctx).await else {
+                continue;
+            };
+            let i = e.novo_passo(
+                TipoPasso::Verificacao,
+                json!({"acrescimo": nome, "caracteres": t.chars().count()}),
+            );
+            e.fechar_passo(i);
+            saida.push_str("\n\n");
+            saida.push_str(t.trim_end());
+        }
+        saida
+    }
+
     /// A resposta mostrada foi recusada e volta ao modelo: a tela apaga o que já mostrou
     /// (F39.6), para a pessoa nunca ver como resposta o que não foi aceito.
     async fn descartar_texto(&self, e: &mut Execucao, texto: &str, motivo: &str) {
@@ -3131,6 +3228,71 @@ impl Agente {
     async fn avisar(&self, ev: &EventoAgente, e: &Execucao) {
         for o in &self.observadores {
             o.evento(ev, e).await;
+        }
+    }
+
+    /// 34.10: o provedor caiu; dorme até a próxima tentativa, ou até outra execução conseguir
+    /// resposta dele, com um aviso só por espera.
+    async fn esperar_provedor(
+        &self,
+        e: &Execucao,
+        erro: &zylos_pensar::linguas::ErroProvedor,
+        cerebro: &dyn Cerebro,
+        certos: u64,
+        espera: &mut EsperaProvedor,
+        cancelar: &CancellationToken,
+    ) -> Volta {
+        use zylos_pensar::governo::{sorteio, Governo};
+        let proxima = self
+            .paciencia
+            .and_then(|p| p.proxima(erro, cerebro.local(), espera.dormiu, espera.vez));
+        let Some(p) = proxima else {
+            return Volta::Desistir;
+        };
+        espera.vez += 1;
+        let ate = Utc::now() + p.limite;
+        // Meio minuto de folga: a mesma hora calculada de novo não é notícia.
+        let folga = chrono::Duration::seconds(30);
+        let novidade = espera
+            .avisada
+            .is_none_or(|(motivo, dita)| motivo != p.motivo || ate > dita + folga);
+        if novidade {
+            espera.avisada = Some((p.motivo, ate));
+            // Só quem mostra e quem grava precisa da marca: a próxima gravação já sai sem ela.
+            let mut marcada = e.clone();
+            marcada.atualizada_em = Utc::now();
+            marcada.esperando_provedor_ate = Some(ate);
+            let ev = EventoAgente::EsperandoProvedor {
+                segundos: p.limite.as_secs().max(1),
+                ate: zylos_pensar::espera::quando_volta(p.limite, chrono::Local::now()),
+                motivo: p.motivo.into(),
+                desde: None,
+            };
+            self.avisar(&ev, &marcada).await;
+        }
+        // Uma vez só: se nem assim ela conseguiu, a recusa é dela, e vale a espera inteira.
+        let adiantar = !espera.adiantou && p.motivo != "limite_de_taxa";
+        let inicio = Instant::now();
+        let dormir = async {
+            tokio::select! {
+                _ = tokio::time::sleep(p.quanto) => {}
+                _ = Governo::global().esperar_certo(cerebro.provedor(), certos), if adiantar => {
+                    espera.adiantou = true;
+                    // Todas acordam juntas: até 1 s de sorteio para não saírem no mesmo instante.
+                    tokio::time::sleep(Duration::from_secs_f64(sorteio())).await;
+                }
+            }
+        };
+        let cancelou = tokio::select! {
+            biased;
+            _ = cancelar.cancelled() => true,
+            _ = dormir => false,
+        };
+        espera.dormiu += inicio.elapsed();
+        if cancelou {
+            Volta::Cancelada
+        } else {
+            Volta::Tentar
         }
     }
 
@@ -3617,7 +3779,6 @@ impl Agente {
             self.emitir(&EventoAgente::PassoIniciado { numero }, e)
                 .await;
 
-            let restante = Duration::from_secs_f64((max - e.gasto.segundos_ativos).max(0.0));
             // CÓRTEX C5: só as últimas imagens vão como imagem; as antigas viram nota.
             let historico = nomes.no_historico(&e.mensagens);
             let historico = if imagens_pedido::contar_imagens(&historico)
@@ -3652,14 +3813,24 @@ impl Agente {
             let imp_sis = cache_prefixo::impressao_sistema(sis_uso);
             let imp_msgs: Vec<String> = msgs_uso.iter().map(cache_prefixo::impressao).collect();
             let cerebro_volta = self.cerebro_da(e);
-            // F34.10: avisos de "esperando o provedor até HH:MM" saem durante o pensar.
-            let resposta = {
+            // F34.10: avisos de "esperando o provedor até HH:MM" saem durante o pensar. Provedor
+            // fora do ar não derruba a execução: ela espera e refaz a mesma chamada.
+            let mut espera = EsperaProvedor::default();
+            let comecou = Instant::now();
+            let resposta = loop {
+                let ativos = e.gasto.ativos_desde(base, inicio) - espera.dormiu.as_secs_f64();
+                let restante = Duration::from_secs_f64((max - ativos).max(0.0));
+                let certos =
+                    zylos_pensar::governo::Governo::global().certos(cerebro_volta.provedor());
                 let (tx_espera, mut rx_espera) = tokio::sync::mpsc::unbounded_channel();
                 let pensar = tokio::time::timeout(
                     restante,
                     cerebro::AVISOS_ESPERA.scope(
                         tx_espera,
-                        cerebro_volta.pensar(sis_uso, msgs_uso, &definicoes_volta),
+                        cerebro::ESPERAS_DO_LACO.scope(
+                            self.paciencia.map(|_| espera.vez),
+                            cerebro_volta.pensar(sis_uso, msgs_uso, &definicoes_volta),
+                        ),
                     ),
                 );
                 tokio::pin!(pensar);
@@ -3668,6 +3839,10 @@ impl Agente {
                         biased;
                         _ = cancelar.cancelled() => break None,
                         Some(a) = rx_espera.recv() => {
+                            // Já avisou nesta espera: só a falta de saldo é notícia nova.
+                            if espera.avisada.is_some() && a.motivo != "sem_saldo" {
+                                continue;
+                            }
                             let ev = EventoAgente::EsperandoProvedor {
                                 segundos: a.segundos,
                                 ate: a.ate,
@@ -3679,9 +3854,23 @@ impl Agente {
                         r = &mut pensar => break Some(r),
                     }
                 };
-                resposta
+                let Some(Ok(Err(erro))) = &resposta else {
+                    break resposta;
+                };
+                match self
+                    .esperar_provedor(e, erro, &*cerebro_volta, certos, &mut espera, cancelar)
+                    .await
+                {
+                    // A tentativa recusada também foi tempo do provedor, não da execução.
+                    Volta::Tentar => espera.dormiu = comecou.elapsed(),
+                    Volta::Desistir => break resposta,
+                    Volta::Cancelada => break None,
+                }
             };
             drop(sistema);
+            // A marca pode vir do banco, de antes de uma queda.
+            e.esperando_provedor_ate = None;
+            e.gasto.segundos_esperando_provedor += espera.dormiu.as_secs_f64();
             e.fechar_passo(i);
             e.ultima_chamada_modelo = Some(chrono::Utc::now());
             e.gasto.segundos_ativos = e.gasto.ativos_desde(base, inicio);
@@ -4039,6 +4228,7 @@ impl Agente {
                     declaracao: None,
                     modelo: None,
                     le_memoria: false,
+                    conversa: e.conversa_id.clone(),
                     tarefa: None,
                 };
                 let ganchos: Vec<_> = e
@@ -4499,6 +4689,11 @@ impl Agente {
                         }
                     }
                 }
+                // F92.2: o que as ferramentas usadas acrescentam por conta própria. Resposta em
+                // formato pedido fica como o esquema quer.
+                if !recusa && e.formato.is_none() {
+                    texto.push_str(&self.acrescimos_das_ferramentas(e, &texto, cancelar).await);
+                }
                 e.resposta = Some(texto);
                 let motivo = if recusa {
                     MotivoFim::Recusa
@@ -4728,12 +4923,16 @@ impl Agente {
         }
     }
 
-    /// O diff de cada edição de arquivo pendente, sem gravar nada (F25.1l).
+    /// O diff de cada edição de arquivo pendente, sem gravar nada (F25.1l). Na conversa de um
+    /// editor de código não há prévia: os arquivos estão lá, e o diff daqui sairia errado.
     fn previas(
         &self,
         e: &Execucao,
         chamadas: &[ChamadaFerramenta],
     ) -> std::collections::BTreeMap<String, String> {
+        if e.escolha.editor.as_ref().is_some_and(|p| p.arquivos) {
+            return Default::default();
+        }
         let ctx = Contexto {
             id_execucao: e.id.clone(),
             pasta_trabalho: self.pasta_da(e),
@@ -5313,6 +5512,7 @@ impl Agente {
             declaracao: None,
             modelo: Some(self.cerebro_da(e).modelo().to_string()),
             le_memoria: self.ferramentas.perfil("memoria.buscar").is_some(),
+            conversa: e.conversa_id.clone(),
             tarefa: self.tarefa_da(e).map(Arc::new),
         };
         // O plano muda aqui mesmo (é estado da execução); o resultado já fica pronto.
@@ -5933,6 +6133,7 @@ impl Agente {
             // com o marcador; o corte antigo só sobra para quando não dá para compactar.
             // F39.41: a política da ferramenta decide compactar, cortar ou manter inteiro;
             // o teto duro vale sempre.
+            let inteiras = extra_rastro.as_ref().map(|_| partes.clone());
             let max = e.limites.max_caracteres_resultado;
             let mut pol = self.retencao.para(&c.nome, max);
             let tem_deposito = self
@@ -5997,6 +6198,12 @@ impl Agente {
             } else {
                 let deposito = tem_deposito.then_some(&*self.deposito_ccr);
                 compactou.extend(cortar_partes(&mut partes, corte_de(pol, max), deposito));
+            }
+            // F92.2: quem confere o que o modelo leu precisa saber que ele não recebeu tudo.
+            if inteiras.is_some_and(|i| i != partes) {
+                if let Some(Value::Object(r)) = extra_rastro.as_mut() {
+                    r.insert("cortada".into(), json!(true));
+                }
             }
             // 57.8: a saída fica guardada enquanto esta execução viver.
             self.deposito_ccr.segurar(&e.id, &compactou);
