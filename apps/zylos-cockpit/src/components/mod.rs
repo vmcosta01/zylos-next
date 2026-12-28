@@ -8,6 +8,7 @@ pub mod anexos;
 pub mod app_artefato;
 pub mod aprendidos_painel;
 pub mod assistente_inicial;
+pub mod autos_mapa;
 pub mod avaliacoes_panel;
 pub mod avaliar_resposta;
 pub mod barra_status;

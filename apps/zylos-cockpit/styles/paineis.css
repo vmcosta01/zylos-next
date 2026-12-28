@@ -252,6 +252,9 @@ dialog.janela.assistente { width: min(760px, calc(100% - 32px)); overflow: hidde
 .caderno-mapa-quadro circle { cursor: pointer; }
 .caderno-mapa-quadro circle:hover { stroke: var(--ink); stroke-width: 3; }
 .caderno-mapa-quadro text { font-size: 14px; fill: var(--ink); paint-order: stroke; stroke: var(--surface); stroke-width: 3; pointer-events: none; }
+.autos-mapa-linhas { vector-effect: non-scaling-stroke; }
+.autos-mapa-contradiz { stroke: var(--err); stroke-width: 2; fill: none; }
+.caderno-mapa-quadro circle.aberto { stroke: var(--ink); stroke-width: 4; }
 .caderno-mapa-cor { display: inline-block; width: .75rem; height: .75rem; border-radius: 50%; margin-right: .5rem; }
 .caderno-mapa li, .caderno form li { padding: .25rem 0; }
 @media (max-width: 720px) {

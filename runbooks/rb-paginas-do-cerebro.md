@@ -97,11 +97,13 @@ Pacote: `crates/zylos-cerebro`. Guarda as páginas em Markdown, numa pasta que a
 - **A fase** é a que o movimento mais novo prova; o movimento e a data aparecem ao lado. Confira no PJe antes de usar.
 - **Segredo de justiça**: sem a liberação na aba Tokens e cofre, a ficha não mostra partes, fase nem peças.
 - **Na página do cliente** entram os processos das páginas dele e os que têm parte com o mesmo nome. Estes levam o aviso "Achado pelo nome da parte", porque pode ser outra pessoa. São no máximo 20 fichas; o resto vem só com o número.
-- Rotas: `GET /api/v1/cerebro/processos`, `GET /api/v1/cerebro/ficha` e `GET /api/v1/cerebro/ficha/peca`, só para o dono e administradores.
+- **Mapa dos autos** (92.6): o botão no fim da ficha liga peças, pessoas e fatos do caso. Tocar num ponto abre a página de onde ele saiu, conferida pelo programa: é a página em que o trecho citado está, e não a que o bot anotou. Fato sem trecho nos autos fica fora do desenho, na lista "Fora do mapa". Ao aumentar, aparecem mais nomes. Nenhum modelo participa. Processo em segredo de justiça só abre com a liberação.
+- Rotas: `GET /api/v1/cerebro/processos`, `GET /api/v1/cerebro/ficha`, `GET /api/v1/cerebro/ficha/mapa` e `GET /api/v1/cerebro/ficha/peca`, só para o dono e administradores.
 
 ## Problemas
 
 - **A ficha diz "Ler o processo no PJe"**: ele só é conhecido pelo Diário. Peça a leitura a um bot.
+- **O mapa só tem peças**: nenhum bot montou o caso deste processo com `juridico.caso`, ou o caso não cita o número dele.
 - **A ficha está atrasada**: ela mostra a data da última leitura no PJe e avisa quando chegou movimentação depois.
 
 - **Uma anotação diz "Só neste aparelho"**: o zylos ainda não respondeu. Não limpe os dados do navegador antes disso. Ela só vai pela mesma conta que a escreveu.
