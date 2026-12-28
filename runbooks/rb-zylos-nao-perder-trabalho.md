@@ -7,7 +7,7 @@ Nove proteções contra perder arquivo, conversa ou resposta quando algo cai no 
 | Item | O que protege | Onde está |
 | --- | --- | --- |
 | F39.15 | O primeiro pedido a um modelo já respeita os limites dele, sem consultar a rede. | `crates/zylos-pensar/src/ficha_modelo.rs` |
-| F39.20 | Uma parte do "cérebro" que falha sai sozinha; a conversa segue sem ela. A busca (`memoria`) e a gravação na memória (`gravacao_memoria`) aparecem separadas. | `crates/zylos-agente/src/degradacao.rs` |
+| F39.20 | Uma parte do "cérebro" que falha sai sozinha; a conversa segue sem ela. A busca (`memoria`) e a gravação na memória (`gravacao_memoria`) aparecem separadas. Com o modelo de busca lento, a lembrança é gravada na hora e só o vetor termina depois; a busca por significado que passa de 8 s segue só com as palavras. | `crates/zylos-agente/src/degradacao.rs` |
 | F39.31 | Uma pasta de trabalho só é apagada por quem a criou. | `crates/zylos-posse/src/dono.rs` |
 | F39.38 | Duas tarefas ao mesmo tempo não continuam a mesma sessão do Claude Code ou do Codex. | `crates/zylos-ferramentas/src/agentes_externos/sessoes.rs` |
 | F39.42 | Uma queda no meio da gravação não estraga as linhas seguintes do histórico. | `crates/zylos-egress/src/jsonl.rs` |
