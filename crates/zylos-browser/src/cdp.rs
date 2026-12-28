@@ -483,6 +483,15 @@ impl Navegador {
         Ok(v["cookies"].as_array().cloned().unwrap_or_default())
     }
 
+    /// Troca todos os cookies do perfil por estes, no formato do CDP.
+    pub async fn trocar_cookies(&self, cookies: Vec<Value>) -> Resultado<()> {
+        let c = &self.conexao;
+        c.comando(None, "Storage.clearCookies", json!({})).await?;
+        c.comando(None, "Storage.setCookies", json!({"cookies": cookies}))
+            .await?;
+        Ok(())
+    }
+
     async fn aba_em(&self, contexto: Option<String>) -> Resultado<Aba> {
         let c = &self.conexao;
         let mut pedido = json!({"url": "about:blank"});

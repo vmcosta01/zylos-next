@@ -3,7 +3,8 @@
 //!
 //! Cada login é uma pasta própria, por (tenant, bot, site): apagar o login é apagar a pasta, e
 //! nada de um site se mistura com outro. O Chrome não deixa outro programa ler os logins do
-//! perfil da pessoa, por isso o bot tem o perfil dele. Nenhum valor de cookie passa por aqui.
+//! perfil da pessoa, por isso o bot tem o perfil dele. A pessoa também pode mandar pela extensão
+//! a cópia do login de um site ([`Logins::receber`]); o valor dos cookies nunca vai para log.
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -11,11 +12,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use tokio::sync::Mutex;
 use url::Url;
 use zylos_browser::cdp::{Aba, ErroCdp, Navegador, OpcoesNavegador};
 use zylos_browser::janela::{manter_login, Janela};
+use zylos_extensao_nucleo::cookies::{do_site, Cookie};
 use zylos_extensao_nucleo::sites::{avaliar, normalizar, Site, Veredito};
 
 use super::falha;
@@ -204,16 +207,7 @@ impl Logins {
                 "a janela deste login já está aberta",
             ));
         }
-        self.conferir_que_existe(l)?;
-        let op = OpcoesNavegador {
-            executavel: self.executavel.clone(),
-            perfil: Some(perfil.clone()),
-            ..Default::default()
-        };
-        // Navegador sem esta opção (o Edge, por exemplo) ainda serve para site que lembra a pessoa.
-        if let Err(e) = manter_login(&op).await {
-            tracing::warn!(site = %l.site, "o login pode não durar depois de fechar: {e}");
-        }
+        self.preparar(l).await?;
         let mut janela = Janela::abrir(
             self.executavel.clone(),
             &perfil,
@@ -231,6 +225,50 @@ impl Logins {
         }
         em_uso.insert(perfil, Dono::Janela(janela));
         Ok(())
+    }
+
+    /// Recebe a cópia do login que a pessoa mandou do navegador dela, no lugar do que o bot tinha.
+    /// Confere aqui de novo o que é do site.
+    pub async fn receber(&self, l: &Login, cookies: Vec<Cookie>) -> Result<(), ErroFerramenta> {
+        let agora = chrono::Utc::now().timestamp() as f64;
+        let cookies =
+            do_site(&l.site, cookies, agora).map_err(ErroFerramenta::ArgumentosInvalidos)?;
+        let perfil = self.perfil(l);
+        let mut em_uso = EM_USO.lock().await;
+        if !tirar_o_bot(&mut em_uso, &perfil).await {
+            return Err(ErroFerramenta::falhou(
+                "feche a janela deste login antes de copiar",
+            ));
+        }
+        let op = self.preparar(l).await?;
+        let navegador = Navegador::abrir(&op).await.map_err(falha)?;
+        let r = navegador
+            .trocar_cookies(cookies.iter().map(para_o_cdp).collect())
+            .await;
+        navegador.encerrar().await;
+        // Os cookies antigos saem antes de os novos entrarem.
+        r.map_err(|e| {
+            ErroFerramenta::falhou(format!(
+                "a cópia do login de {} não entrou, e o bot pode ter ficado sem o login antigo; \
+                 copie de novo ou abra a janela para entrar ({e})",
+                l.site
+            ))
+        })
+    }
+
+    /// Com a trava na mão e a pasta livre: deixa o perfil pronto para guardar um login.
+    async fn preparar(&self, l: &Login) -> Result<OpcoesNavegador, ErroFerramenta> {
+        self.conferir_que_existe(l)?;
+        let op = OpcoesNavegador {
+            executavel: self.executavel.clone(),
+            perfil: Some(self.perfil(l)),
+            ..Default::default()
+        };
+        // Navegador sem esta opção (o Edge, por exemplo) ainda serve para site que lembra a pessoa.
+        if let Err(e) = manter_login(&op).await {
+            tracing::warn!(site = %l.site, "o login pode não durar depois de fechar: {e}");
+        }
+        Ok(op)
     }
 
     /// Com a trava na mão: quem achou o login um instante antes não recria a pasta apagada.
@@ -314,6 +352,36 @@ impl Logins {
         em_uso.insert(perfil, Dono::Bot { navegador, abas });
         Ok((aba, uso))
     }
+}
+
+fn para_o_cdp(c: &Cookie) -> Value {
+    let esquema = if c.secure { "https" } else { "http" };
+    let host = c.domain.trim_start_matches('.');
+    let mut v = json!({
+        "name": c.name,
+        "value": c.value,
+        "url": format!("{esquema}://{host}{}", c.path),
+        "path": c.path,
+        "secure": c.secure,
+        "httpOnly": c.http_only,
+    });
+    // Sem `domain`, o cookie vale só no host exato.
+    if !c.host_only {
+        v["domain"] = json!(c.domain);
+    }
+    let mesmo_site = match c.same_site.as_str() {
+        "strict" => Some("Strict"),
+        "lax" => Some("Lax"),
+        "no_restriction" => Some("None"),
+        _ => None,
+    };
+    if let Some(m) = mesmo_site {
+        v["sameSite"] = json!(m);
+    }
+    if let Some(fim) = c.expiration_date {
+        v["expires"] = json!(fim);
+    }
+    v
 }
 
 /// Deixa a pasta livre, fechando o navegador do bot. `false` se a janela da pessoa está aberta.
@@ -528,6 +596,66 @@ mod tests {
         })
         .await
         .unwrap();
+    }
+
+    /// A cópia mandada pela extensão entra no login do bot, sem o que é de outro site.
+    #[tokio::test]
+    async fn copia_do_login_entra_e_dura() {
+        if zylos_browser::cdp::achar_executavel().is_none() {
+            eprintln!("sem navegador; pulando");
+            return;
+        }
+        let _um = crate::navegador::UM_CHROME.lock().await;
+        let porta = site_falso().await;
+        let dir = tempfile::tempdir().unwrap();
+        let g = Logins::novo(dir.path().into(), None);
+        let l = g.gravar("local", "vendas", "127.0.0.1").unwrap();
+        let cookie = |name: &str, value: &str, domain: &str, fim: Option<f64>| Cookie {
+            name: name.into(),
+            value: value.into(),
+            domain: domain.into(),
+            path: "/".into(),
+            host_only: true,
+            secure: false,
+            http_only: true,
+            same_site: "unspecified".into(),
+            expiration_date: fim,
+        };
+        let copia = |sessao: &str| {
+            vec![
+                cookie("sessao", sessao, "127.0.0.1", None),
+                cookie("lembrar", "falsa2", "127.0.0.1", Some(4e9)),
+                cookie("alheio", "falsa3", "outro.net", None),
+            ]
+        };
+        let so_alheio = copia("x").split_off(2);
+        assert!(g.receber(&l, so_alheio).await.is_err());
+
+        // A segunda cópia fica no lugar da primeira.
+        g.receber(&l, copia("vencida")).await.unwrap();
+        g.receber(&l, copia("falsa1")).await.unwrap();
+        for _ in 0..2 {
+            let (aba, uso) = g.abrir_aba(&l, Default::default()).await.unwrap();
+            aba.navegar(&format!("http://127.0.0.1:{porta}/"))
+                .await
+                .unwrap();
+            let texto = aba.avaliar("document.body.innerText").await.unwrap();
+            assert!(texto.to_string().contains("Olá, Maria"), "{texto}");
+            {
+                let em_uso = EM_USO.lock().await;
+                let Some(Dono::Bot { navegador, .. }) = em_uso.get(&g.perfil(&l)) else {
+                    panic!("sem navegador");
+                };
+                let guardados = navegador.cookies().await.unwrap();
+                assert_eq!(guardados.len(), 2, "{guardados:?}");
+                let teto = chrono::Utc::now().timestamp() as f64 + 31.0 * 86400.0;
+                assert!(guardados.iter().all(|c| c["expires"].as_f64() < Some(teto)));
+            }
+            aba.fechar().await.unwrap();
+            soltar(&uso).await;
+        }
+        g.apagar(&l).await.unwrap();
+        assert!(g.receber(&l, copia("falsa1")).await.is_err());
     }
 
     /// O caminho inteiro num Chrome de verdade, com um site e um login de mentira.

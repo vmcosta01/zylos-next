@@ -56,13 +56,21 @@ export async function noLeitor(aba, documento, funcao, argumento) {
   return result.resposta;
 }
 
-export function pedirPermissao(origins) {
-  return chrome.permissions.request({ origins });
+export function pedirPermissao(permissions, origins) {
+  return chrome.permissions.request({ permissions, origins });
+}
+
+export async function largarPermissao(permissions, origins) {
+  await chrome.permissions.remove({ permissions, origins });
 }
 
 export async function largarPermissoes() {
   const { origins } = await chrome.permissions.getAll();
-  if (origins.length > 0) await chrome.permissions.remove({ origins });
+  await largarPermissao(["cookies"], origins);
+}
+
+export async function cookies(domain) {
+  return JSON.stringify(await chrome.cookies.getAll({ domain }));
 }
 
 export function versao() {

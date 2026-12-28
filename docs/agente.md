@@ -617,12 +617,13 @@ Quando `web.ler` não basta (página que depende de JavaScript, login, formulár
 
 Em Preferências, "Logins dos bots", a pessoa escolhe o bot e o site. Abre uma janela do Chrome só daquele login; ela entra no site com a própria senha e fecha a janela. Daí em diante `navegador.abrir` nesse site já abre com o login.
 
-- **De quem é.** Cada login é uma pasta própria, `<dados>/navegador-bots/<id>/`, por (tenant, bot, site). Só aquele bot usa, só naquele site e nos subdomínios dele. Nada é lido do Chrome da pessoa: ele cifra os próprios logins e outro programa não os abre.
+- **De quem é.** Cada login é uma pasta própria, `<dados>/navegador-bots/<id>/`, por (tenant, bot, site). Só aquele bot usa, só naquele site e nos subdomínios dele. O zylos não lê os arquivos do Chrome da pessoa: ele cifra os próprios logins e outro programa não os abre.
+- **Copiar em vez de entrar.** "Copiar do meu navegador" deixa um pedido de 10 minutos; a pessoa confirma em "Copiar login" no painel da extensão, que pede a permissão ao navegador, manda só os cookies daquele site e devolve a permissão. O login copiado dura no máximo 30 dias.
 - **Não sai do site.** Se a página for para outro endereço, a ação é negada e a página fecha. Se o site pedir para entrar de novo, a pessoa abre a janela outra vez ("Entrar de novo").
 - **O que pede aprovação.** Ler e abrir link comum corre solto. Clicar em botão, em link com ação própria ou para a mesma página, digitar e apertar Enter pedem o sim da pessoa. O zylos não enxerga ação que o JavaScript do site prendeu a um link comum.
 - **Um de cada vez.** Com a janela da pessoa aberta, o bot espera; se ela abrir a janela no meio do trabalho, a página do bot fecha.
 - **Ficam de fora** os bancos, cofres de senha e páginas de login da lista em `crates/zylos-extensao-nucleo/src/sites.rs`, e todo `.jus.br`, que tem caminho próprio no zylos.
-- **Rotas**, só para quem administra a instalação: `GET` e `POST /api/v1/navegador/logins` (`{bot, site}`), `DELETE /api/v1/navegador/logins/:id`. Nenhuma devolve cookie.
+- **Rotas**, só para quem administra a instalação: `GET` e `POST /api/v1/navegador/logins` (`{bot, site}`), `DELETE /api/v1/navegador/logins/:id`, `POST /api/v1/navegador/logins/copia` (`{bot, site}`), `GET` e `POST /api/v1/extensao/logins` (o pedido e a entrega, pela porta da extensão). Nenhuma devolve cookie.
 - **Limites.** A janela abre no computador onde o zylos roda, que precisa ter tela: rodando como serviço, ela não aparece. No Edge, um login que só vale até fechar o navegador pode não durar. A cópia de segurança do zylos não leva os logins: depois de restaurar, a pessoa entra de novo em cada site.
 
 ## Ao vivo (AG-UI)

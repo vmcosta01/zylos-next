@@ -8,6 +8,7 @@
 mod acoes;
 mod ambiente;
 mod ataques;
+mod login;
 
 use acoes::TIPOS_ACAO;
 use ambiente::Ambiente;
@@ -28,6 +29,8 @@ async fn main() -> Result<()> {
     if so_um.is_none() {
         bancada.pdf().await?;
         println!("PDF lido e guardado uma vez só");
+        bancada.login().await?;
+        println!("login copiado só do site pedido, sem deixar o valor em outro lugar");
     }
     let mut falhas = 0;
     let mut contar = |nome: String, resultado: Result<()>| match resultado {
