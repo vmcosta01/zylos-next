@@ -614,4 +614,79 @@ mod testes {
             b.logits.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
         );
     }
+
+    /// Geração greedy: lê o `prompt` e escreve `n` palavras (argmax, sem sorteio).
+    fn responder(
+        m: &ModeloMotor,
+        e: &mut EstadoMotor,
+        prompt: &[usize],
+        n: usize,
+        ple: &[f32],
+    ) -> Vec<usize> {
+        let mut pos = 0;
+        let mut ultimo = Vec::new();
+        for &t in prompt {
+            ultimo = passo(m, e, t, pos, Some(ple)).expect("passo").logits;
+            pos += 1;
+        }
+        let mut saida = Vec::new();
+        for _ in 0..n {
+            let t = ultimo
+                .iter()
+                .enumerate()
+                .fold((0, f32::MIN), |a, (i, &v)| if v > a.1 { (i, v) } else { a })
+                .0;
+            saida.push(t);
+            ultimo = passo(m, e, t, pos, Some(ple)).expect("passo").logits;
+            pos += 1;
+        }
+        saida
+    }
+
+    /// 81.3 no motor de verdade: pergunta, conversa intrusa, mesma pergunta → mesma
+    /// resposta; e cada sobra plantada (GDN, KV ou PLE sem zerar) é pega.
+    #[test]
+    fn conversa_limpa_e_sobra_plantada() {
+        let mut g = miniatura_teste();
+        quantizar(&mut g);
+        let m = do_gabarito(&g);
+        let ple = ple_emb_fixo();
+        let pergunta = [3usize, 17, 5, 40];
+        let intrusa = [9usize, 9, 21, 2, 33, 7];
+        let mut e = EstadoMotor::novo(&m);
+        let primeira = responder(&m, &mut e, &pergunta, 6, &ple);
+        e.zerar();
+        let _ = responder(&m, &mut e, &intrusa, 6, &ple);
+        e.zerar();
+        let terceira = responder(&m, &mut e, &pergunta, 6, &ple);
+        assert_eq!(primeira, terceira, "sobrou estado da conversa intrusa");
+
+        // Sobras plantadas: zera tudo menos uma parte.
+        for parte in ["gdn", "kv", "ple"] {
+            let mut e = EstadoMotor::novo(&m);
+            let _ = responder(&m, &mut e, &intrusa, 6, &ple);
+            if parte != "gdn" {
+                e.gdn.iter_mut().flatten().for_each(|x| x.zerar());
+            }
+            if parte != "kv" {
+                e.kv.iter_mut().flatten().for_each(|x| x.limpar());
+            }
+            if parte != "ple" {
+                e.ple.iter_mut().flatten().for_each(|x| x.zerar());
+            }
+            let mut limpo = EstadoMotor::novo(&m);
+            let mut ultimo_sujo = Vec::new();
+            let mut ultimo_limpo = Vec::new();
+            for (pos, &t) in pergunta.iter().enumerate() {
+                ultimo_sujo = passo(&m, &mut e, t, pos, Some(&ple)).expect("passo").logits;
+                ultimo_limpo = passo(&m, &mut limpo, t, pos, Some(&ple))
+                    .expect("passo")
+                    .logits;
+            }
+            assert_ne!(
+                ultimo_sujo, ultimo_limpo,
+                "sobra de {parte} passou despercebida"
+            );
+        }
+    }
 }
