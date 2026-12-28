@@ -1303,7 +1303,12 @@ async fn rodar_dentro(
             decisao = com_motivos(decisao, motivos);
         }
         if segue_documento {
-            let mut motivos = conformidade::motivos_para_o_sim(&arquivos);
+            let diff = if crate::excecoes::mudou(&arquivos) {
+                repo.contexto_revisao(pr).map(|(_, _, diff)| diff)
+            } else {
+                None
+            };
+            let mut motivos = conformidade::motivos_para_o_sim(&arquivos, diff.as_deref());
             if escreveram.is_empty() {
                 motivos.push("os commits não dizem que modelo escreveu o PR, então não sei se outro o revisou".into());
             }

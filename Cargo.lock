@@ -21861,6 +21861,7 @@ dependencies = [
  "wasmtime",
  "wit-component",
  "zylos-assinatura",
+ "zylos-egress",
  "zylos-ganchos",
  "zylos-tokens",
 ]

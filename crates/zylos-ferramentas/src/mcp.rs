@@ -80,6 +80,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{mpsc::UnboundedSender, oneshot, Mutex};
+use zylos_egress::recibo;
 
 use crate::{Contexto, Efeito, ErroFerramenta, Ferramenta, Parte, Perfil, Saida};
 
@@ -1250,6 +1251,12 @@ impl ClienteMcp {
         if let Some(r) = rastro {
             r.saiu(&msg.to_string());
         }
+        let destino = recibo::Destino::de_url(recibo::TipoDestino::Conector, url);
+        let consentimento = recibo::Consentimento::Configuracao {
+            chave: format!("mcp:{}", self.nome),
+        };
+        recibo::registrar(&destino, msg.to_string().as_bytes(), consentimento)
+            .map_err(|b| erro(format!("saída bloqueada antes do envio: {b:?}")))?;
         let mut req = cliente
             .post(url)
             .header("Accept", "application/json, text/event-stream")
