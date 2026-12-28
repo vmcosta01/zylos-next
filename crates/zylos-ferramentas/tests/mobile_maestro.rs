@@ -34,7 +34,7 @@ case "$1 $2" in
     cat "$D/tela-$(cat "$E/atual" 2>/dev/null || echo nada).png" ;;
   "shell monkey")
     echo login > "$E/atual" ;;
-  "shell wm")
+  "shell dumpsys window displays | grep cur=; wm size")
     echo "Physical size: 1080x1920" ;;
   "shell dumpsys")
     if [ "$3" = "window" ]; then echo "  mFrame=[0,1200][1080,1920]"; else echo "mInputShown=true"; fi ;;

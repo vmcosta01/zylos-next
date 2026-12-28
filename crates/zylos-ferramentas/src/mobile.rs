@@ -710,6 +710,11 @@ fn fim_do_deslize(
     (x, y): (i32, i32),
     direcao: &str,
 ) -> Result<(i32, i32), ErroFerramenta> {
+    if !(0..w).contains(&x) || !(0..h).contains(&y) {
+        return Err(ErroFerramenta::ArgumentosInvalidos(format!(
+            "o ponto ({x}, {y}) está fora da tela, que tem {w} por {h}"
+        )));
+    }
     let (para, percurso, lado) = match direcao {
         "cima" | "up" => {
             let fim = (y - h * 4 / 10).max(h / 20);
@@ -1322,7 +1327,18 @@ impl Aparelho for Dispositivo {
 
     /// Largura e altura da tela.
     async fn tamanho(&self, c: &Cancelamento) -> Result<(i32, i32), ErroFerramenta> {
-        let o = self.shell(&["wm", "size"], c).await?;
+        // `wm size` dá sempre o tamanho em pé; o `cur=` da primeira tela acompanha a rotação.
+        let o = self
+            .shell(&["dumpsys window displays | grep cur=; wm size"], c)
+            .await?;
+        static ATUAL: OnceLock<Regex> = OnceLock::new();
+        let atual = ATUAL.get_or_init(|| Regex::new(r"\bcur=(\d+)x(\d+)").unwrap());
+        if let Some(v) = atual
+            .captures(&o)
+            .and_then(|m| Some((m[1].parse().ok()?, m[2].parse().ok()?)))
+        {
+            return Ok(v);
+        }
         static RE: OnceLock<Regex> = OnceLock::new();
         let re = RE.get_or_init(|| Regex::new(r"(Physical|Override) size:\s*(\d+)x(\d+)").unwrap());
         let mut tam = None;
@@ -2844,13 +2860,17 @@ impl Ferramenta for Tocar {
         };
         let pela_grade = png_da_grade.is_some();
         let segurar = a.get("segurar").and_then(Value::as_bool).unwrap_or(false);
-        let gesto = if segurar { "segurar" } else { "tocar" };
+        let (gesto, outro) = if segurar {
+            ("segurar", "tocar")
+        } else {
+            ("tocar", "segurar")
+        };
         let chave = format!("{} {gesto} {}", ap.nome(), alvo.descrever());
         if self.repetido_inutil(&chave) {
             return Err(falha(format!(
                 "já tentei {gesto} em {} duas vezes sem a tela mudar; repetir não vai adiantar. \
                  Veja a tela (mobile.tela ou mobile.captura) e tente outro caminho: outro \
-                 elemento, segurar, deslizar, voltar ou o painel rápido.",
+                 elemento, {outro}, deslizar, voltar ou o painel rápido.",
                 alvo.descrever()
             )));
         }
