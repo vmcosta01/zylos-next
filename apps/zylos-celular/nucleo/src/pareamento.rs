@@ -1,14 +1,25 @@
 use std::net::{IpAddr, SocketAddr};
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use futures_util::future::BoxFuture;
+use futures_util::stream::{FuturesUnordered, StreamExt};
 use serde::{Deserialize, Serialize};
+use zylos_celular_tunel::{Chave, Destino, Saida};
 
 use crate::tls;
 use crate::ErroNucleo;
 
 /// Prazo de cada pedido curto ao PC.
 const PRAZO: Duration = Duration::from_secs(10);
+/// Prazo para um endereço da rede de casa responder.
+const PRAZO_CASA: Duration = Duration::from_secs(4);
+/// Prazo do túnel, que ainda acha a ponte e o PC.
+const PRAZO_TUNEL: Duration = Duration::from_secs(12);
+/// Quanto a rede de casa sai na frente do túnel.
+const VANTAGEM_DE_CASA: Duration = Duration::from_millis(1500);
+/// O mesmo, quando a última resposta veio pelo túnel.
+const VANTAGEM_NA_RUA: Duration = Duration::from_millis(300);
 pub const PORTA_PADRAO: u16 = 3918;
 pub const MAX_BYTES_CONVITE: usize = 2000;
 pub const MAX_ENDERECOS: usize = 8;
@@ -24,6 +35,29 @@ pub struct Convite {
     pub nome_pc: String,
 }
 
+/// Por onde o PC respondeu.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Caminho {
+    Casa(SocketAddr),
+    Tunel,
+}
+
+/// O acesso pela internet (32.12): a chave deste celular no túnel e onde achar o PC.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+pub struct Fora {
+    pub chave: String,
+    pub destino: Destino,
+}
+
+impl std::fmt::Debug for Fora {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Fora")
+            .field("chave", &"***")
+            .field("destino", &self.destino)
+            .finish()
+    }
+}
+
 /// Vínculo guardado no cofre. O `Debug` esconde o token.
 #[derive(Serialize, Deserialize)]
 pub struct Vinculo {
@@ -32,9 +66,15 @@ pub struct Vinculo {
     pub impressao: String,
     pub enderecos: Vec<SocketAddr>,
     pub nome_pc: String,
-    /// Último endereço que respondeu bem; só memória, não vai para o cofre.
+    /// Vínculo gravado antes do 32.12 não tem o campo.
+    #[serde(default)]
+    fora: Mutex<Option<Fora>>,
+    /// Último caminho que respondeu bem; só memória, não vai para o cofre.
     #[serde(skip)]
-    ultimo_bom: Mutex<Option<SocketAddr>>,
+    ultimo_bom: Mutex<Option<Caminho>>,
+    /// Túnel aberto; soltar fecha.
+    #[serde(skip)]
+    saida: tokio::sync::Mutex<Option<Saida>>,
 }
 
 impl std::fmt::Debug for Vinculo {
@@ -45,6 +85,7 @@ impl std::fmt::Debug for Vinculo {
             .field("impressao", &self.impressao)
             .field("enderecos", &self.enderecos)
             .field("nome_pc", &self.nome_pc)
+            .field("fora", &self.fora().is_some())
             .finish()
     }
 }
@@ -60,12 +101,27 @@ pub struct Situacao {
     pub pode_executar: bool,
     pub travado: bool,
     pub controle_permitido: bool,
+    /// O PC aceita este celular pela internet; `None` com a chave desligada lá.
+    pub fora: Option<ForaDoPc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct ForaDoPc {
+    #[serde(flatten)]
+    pub destino: Destino,
+    /// O PC já tem uma chave deste celular.
+    pub registrada: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EstadoSituacao {
     Pendente { conferencia: String },
     Ativo,
+}
+
+/// Aqui dentro só há atribuições: um pânico com a trava na mão não deixa nada pela metade.
+fn abrir_trava<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Normaliza o código igual ao `normalize_code` do gateway: só ASCII alfanumérico,
@@ -338,7 +394,7 @@ async fn tentar_parear(
     nome: &str,
     plataforma: &str,
 ) -> Result<(Vinculo, String), ErroNucleo> {
-    let cliente = tls::cliente(&c.impressao)?;
+    let cliente = tls::cliente(&c.impressao, PRAZO_CASA)?;
     let url = format!("https://{addr}/api/v1/celular/parear");
     let corpo = CorpoParear {
         code: &c.codigo,
@@ -361,7 +417,9 @@ async fn tentar_parear(
             impressao: c.impressao.clone(),
             enderecos: c.enderecos.clone(),
             nome_pc: c.nome_pc.clone(),
-            ultimo_bom: Mutex::new(None),
+            fora: Mutex::default(),
+            ultimo_bom: Mutex::default(),
+            saida: Default::default(),
         };
         return Ok((vinculo, r.conferencia));
     }
@@ -401,59 +459,109 @@ impl Vinculo {
             impressao,
             enderecos: vec![endereco],
             nome_pc: "PC".into(),
-            ultimo_bom: Mutex::new(None),
+            fora: Mutex::default(),
+            ultimo_bom: Mutex::default(),
+            saida: Default::default(),
         }
     }
 
-    /// Primeiro endereço que responde `GET /celular/eu` com o token em 4 s (a rota
-    /// que atende também o aparelho ainda pendente).
-    /// Lembra o último bom em memória e tenta ele primeiro.
+    pub fn fora(&self) -> Option<Fora> {
+        abrir_trava(&self.fora).clone()
+    }
+
+    /// Troca o acesso pela internet e fecha o túnel que estiver aberto.
+    pub async fn definir_fora(&self, fora: Option<Fora>) {
+        *abrir_trava(&self.fora) = fora;
+        *self.saida.lock().await = None;
+        abrir_trava(&self.ultimo_bom).take_if(|c| *c == Caminho::Tunel);
+    }
+
+    /// O PC respondeu pela internet na última vez.
+    pub fn pelo_tunel(&self) -> bool {
+        *abrir_trava(&self.ultimo_bom) == Some(Caminho::Tunel)
+    }
+
+    /// Primeiro caminho que responde `GET /celular/eu` com o token (a rota que atende também
+    /// o aparelho ainda pendente): os endereços de casa todos juntos e, pouco depois, o túnel.
     pub async fn alcancar(&self) -> Result<(reqwest::Client, String), ErroNucleo> {
-        let mut ordem: Vec<SocketAddr> = Vec::with_capacity(self.enderecos.len());
-        let ultimo = self.ultimo_bom.lock().ok().and_then(|g| *g);
-        ordem.extend(ultimo.filter(|u| self.enderecos.contains(u)));
-        for a in &self.enderecos {
-            if !ordem.contains(a) {
-                ordem.push(*a);
-            }
+        let mut tentativas: FuturesUnordered<BoxFuture<'_, Result<_, ErroNucleo>>> =
+            FuturesUnordered::new();
+        let em_casa = tls::cliente(&self.impressao, PRAZO_CASA)?;
+        for &addr in &self.enderecos {
+            let cliente = em_casa.clone();
+            tentativas.push(Box::pin(async move {
+                let base = self.tentar(&cliente, addr, PRAZO_CASA).await?;
+                Ok((Caminho::Casa(addr), cliente, base))
+            }));
         }
-        let mut ultimo_erro: Option<ErroNucleo> = None;
-        for addr in ordem {
-            let cliente = match tls::cliente(&self.impressao) {
-                Ok(c) => c,
-                Err(e) => return Err(e),
+        if let Some(fora) = self.fora() {
+            let espera = if self.pelo_tunel() {
+                VANTAGEM_NA_RUA
+            } else {
+                VANTAGEM_DE_CASA
             };
-            let url = format!("https://{addr}/api/v1/celular/eu");
-            let resultado = tokio::time::timeout(
-                Duration::from_secs(4),
-                cliente.get(&url).bearer_auth(&self.token).send(),
-            )
-            .await;
-            match resultado {
-                Ok(Ok(resp)) if resp.status().is_success() => {
-                    if let Ok(mut guarda) = self.ultimo_bom.lock() {
-                        *guarda = Some(addr);
-                    }
-                    return Ok((cliente, format!("https://{addr}")));
-                }
-                Ok(Ok(resp)) if resp.status().as_u16() == 401 => {
-                    return Err(ErroNucleo::Desconectado)
-                }
-                Ok(Ok(resp)) => {
-                    ultimo_erro = Some(ErroNucleo::ForaDoAlcance(format!(
-                        "status {}",
-                        resp.status().as_u16()
-                    )));
-                }
-                Ok(Err(e)) => ultimo_erro = Some(tls::traduzir(e)),
-                Err(_) => {
-                    ultimo_erro = Some(ErroNucleo::ForaDoAlcance("tempo esgotado".to_string()))
-                }
+            let cliente = tls::cliente(&self.impressao, PRAZO_TUNEL)?;
+            tentativas.push(Box::pin(async move {
+                tokio::time::sleep(espera).await;
+                let addr = self.abrir_saida(fora).await?;
+                let base = self.tentar(&cliente, addr, PRAZO_TUNEL).await?;
+                Ok((Caminho::Tunel, cliente, base))
+            }));
+        }
+        let mut erro = ErroNucleo::ForaDoAlcance("nenhum endereço respondeu".to_string());
+        let achado = loop {
+            match tentativas.next().await {
+                Some(Ok(achado)) => break Some(achado),
+                Some(Err(ErroNucleo::Desconectado)) => return Err(ErroNucleo::Desconectado),
+                Some(Err(e)) => erro = e,
+                None => break None,
+            }
+        };
+        drop(tentativas);
+        *abrir_trava(&self.ultimo_bom) = achado.as_ref().map(|(caminho, ..)| *caminho);
+        let (caminho, cliente, base) = achado.ok_or(erro)?;
+        if caminho != Caminho::Tunel {
+            // De volta em casa: o túnel aberto só gastaria bateria.
+            if let Ok(mut saida) = self.saida.try_lock() {
+                *saida = None;
             }
         }
-        Err(ultimo_erro.unwrap_or(ErroNucleo::ForaDoAlcance(
-            "nenhum endereço respondeu".to_string(),
-        )))
+        Ok((cliente, base))
+    }
+
+    async fn abrir_saida(&self, fora: Fora) -> Result<SocketAddr, ErroNucleo> {
+        let mut saida = self.saida.lock().await;
+        if let Some(aberta) = &*saida {
+            return Ok(aberta.endereco());
+        }
+        let sem_tunel = |e| ErroNucleo::ForaDoAlcance(format!("túnel: {e}"));
+        let chave = Chave::de_hex(&fora.chave).map_err(sem_tunel)?;
+        let nova = Saida::abrir(chave, fora.destino).await.map_err(sem_tunel)?;
+        let endereco = nova.endereco();
+        *saida = Some(nova);
+        Ok(endereco)
+    }
+
+    /// `GET /celular/eu` em `addr`; devolve a base que respondeu.
+    async fn tentar(
+        &self,
+        cliente: &reqwest::Client,
+        addr: SocketAddr,
+        prazo: Duration,
+    ) -> Result<String, ErroNucleo> {
+        let base = format!("https://{addr}");
+        let resp = cliente
+            .get(format!("{base}/api/v1/celular/eu"))
+            .bearer_auth(&self.token)
+            .timeout(prazo)
+            .send()
+            .await
+            .map_err(tls::traduzir)?;
+        match resp.status().as_u16() {
+            200..=299 => Ok(base),
+            401 => Err(ErroNucleo::Desconectado),
+            s => Err(ErroNucleo::ForaDoAlcance(format!("status {s}"))),
+        }
     }
 }
 
@@ -474,6 +582,8 @@ struct RespostaEu {
     travado: Option<bool>,
     #[serde(default)]
     controle_permitido: Option<bool>,
+    #[serde(default)]
+    fora: Option<serde_json::Value>,
 }
 
 #[derive(Deserialize)]
@@ -528,7 +638,41 @@ pub async fn situacao(v: &Vinculo) -> Result<Situacao, ErroNucleo> {
         pode_executar: r.pode.as_ref().map(|p| p.executar).unwrap_or(false),
         travado: r.travado.unwrap_or(false),
         controle_permitido: r.controle_permitido.unwrap_or(false),
+        fora: r.fora.and_then(ler_fora),
     })
+}
+
+/// O que o PC oferece para fora de casa. Oferta estragada não derruba o resto da resposta.
+fn ler_fora(valor: serde_json::Value) -> Option<ForaDoPc> {
+    let lido = serde_json::from_value::<ForaDoPc>(valor)
+        .map_err(|e| e.to_string())
+        .and_then(|f| f.destino.validar().map(|()| f).map_err(|e| e.to_string()));
+    lido.inspect_err(|erro| tracing::warn!(%erro, "acesso fora de casa inválido na resposta do PC"))
+        .ok()
+}
+
+/// `POST /api/v1/celular/eu/fora`: o PC passa a aceitar esta chave do túnel. Só vale em casa.
+pub async fn registrar_fora(v: &Vinculo, chave_publica: &str) -> Result<Destino, ErroNucleo> {
+    let (cliente, base) = v.alcancar().await?;
+    let resp = cliente
+        .post(format!("{base}/api/v1/celular/eu/fora"))
+        .bearer_auth(&v.token)
+        .json(&serde_json::json!({ "chave": chave_publica }))
+        .timeout(PRAZO)
+        .send()
+        .await
+        .map_err(tls::traduzir)?;
+    if !resp.status().is_success() {
+        return Err(ErroNucleo::Recusado(format!(
+            "status {}",
+            resp.status().as_u16()
+        )));
+    }
+    let destino: Destino = resp.json().await.map_err(tls::traduzir)?;
+    destino
+        .validar()
+        .map_err(|e| ErroNucleo::Recusado(e.to_string()))?;
+    Ok(destino)
 }
 
 /// `DELETE /api/v1/celular/eu`; `Desconectado` conta como feito.
@@ -673,7 +817,9 @@ mod testes {
             impressao: "a".repeat(64),
             enderecos: vec![SocketAddr::from(([192, 168, 0, 10], 3918))],
             nome_pc: "PC".to_string(),
-            ultimo_bom: Mutex::new(None),
+            fora: Mutex::default(),
+            ultimo_bom: Mutex::default(),
+            saida: Default::default(),
         };
         assert!(!format!("{v:?}").contains("segredo-super-secreto"));
     }
@@ -806,7 +952,9 @@ mod testes {
             impressao,
             enderecos: vec![addr],
             nome_pc: "PC".to_string(),
-            ultimo_bom: Mutex::new(None),
+            fora: Mutex::default(),
+            ultimo_bom: Mutex::default(),
+            saida: Default::default(),
         };
         let s = situacao(&v).await.unwrap();
         assert_eq!(
@@ -835,7 +983,9 @@ mod testes {
             impressao,
             enderecos: vec![addr],
             nome_pc: "PC".to_string(),
-            ultimo_bom: Mutex::new(None),
+            fora: Mutex::default(),
+            ultimo_bom: Mutex::default(),
+            saida: Default::default(),
         };
         desparear(&v).await.unwrap();
     }
@@ -864,9 +1014,65 @@ mod testes {
             impressao,
             enderecos: vec![addr],
             nome_pc: "PC".into(),
-            ultimo_bom: Mutex::new(None),
+            fora: Mutex::default(),
+            ultimo_bom: Mutex::default(),
+            saida: Default::default(),
         };
         assert!(matches!(situacao(&v).await, Err(ErroNucleo::Desconectado)));
         desparear(&v).await.unwrap();
+    }
+
+    fn destino() -> Destino {
+        Destino {
+            id: Chave::nova().id(),
+            pontes: vec!["https://ponte.exemplo".into()],
+        }
+    }
+
+    #[test]
+    fn vinculo_antigo_le_e_com_fora_vai_e_volta() {
+        let addr = SocketAddr::from(([192, 168, 0, 10], 3918));
+        let v = Vinculo::de_teste(addr, "a".repeat(64));
+        let mut antigo = serde_json::to_value(&v).unwrap();
+        antigo.as_object_mut().unwrap().remove("fora");
+        assert_eq!(
+            serde_json::from_value::<Vinculo>(antigo).unwrap().fora(),
+            None
+        );
+
+        let fora = Fora {
+            chave: Chave::nova().para_hex(),
+            destino: destino(),
+        };
+        *abrir_trava(&v.fora) = Some(fora.clone());
+        let volta: Vinculo = serde_json::from_str(&serde_json::to_string(&v).unwrap()).unwrap();
+        assert_eq!(volta.fora(), Some(fora.clone()));
+        assert!(!format!("{v:?} {fora:?}").contains(&fora.chave));
+    }
+
+    #[tokio::test]
+    async fn endereco_morto_nao_segura_o_vivo() {
+        let app = Router::new().route("/api/v1/celular/eu", get(|| async { "ok" }));
+        let (addr, impressao) = crate::teste::pc_tls(app).await;
+        let mut v = Vinculo::de_teste(addr, impressao);
+        v.enderecos.insert(0, SocketAddr::from(([192, 0, 2, 1], 9)));
+        let achado = tokio::time::timeout(Duration::from_secs(3), v.alcancar()).await;
+        assert_eq!(achado.unwrap().unwrap().1, format!("https://{addr}"));
+        assert!(!v.pelo_tunel());
+    }
+
+    #[test]
+    fn oferta_do_pc_valida_e_estragada() {
+        let d = destino();
+        let boa = serde_json::json!({ "id": d.id, "pontes": d.pontes, "registrada": true });
+        let lida = ler_fora(boa).unwrap();
+        assert_eq!((lida.destino, lida.registrada), (d, true));
+        for ruim in [
+            serde_json::json!({ "id": "curto", "pontes": ["https://p.exemplo"], "registrada": true }),
+            serde_json::json!({ "registrada": true }),
+            serde_json::json!("x"),
+        ] {
+            assert_eq!(ler_fora(ruim), None);
+        }
     }
 }

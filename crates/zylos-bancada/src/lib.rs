@@ -19,19 +19,30 @@
 //! - [`aula`] e [`conversa_qwen4`]: recusa exemplos de treino ruins antes de gastar horas (84.1).
 //! - [`boletim`]: compara com a melhor nota que o modelo já teve em cada matéria (84.2).
 //! - [`prova`] e [`margem`]: nota por matéria e quanto dela é sorte (84.3).
+//! - [`correcoes`] e [`aprendizado`]: correções viram aula, com uma parte guardada para prova,
+//!   e quem só decorou é reprovado (84.4).
+//! - [`segredo`]: recusa a versão que decora frases do treino (84.5).
+//! - [`freio`] e [`troca`]: espera depois de um treino que falha, e troca de versão que se
+//!   conserta sozinha depois de uma queda (84.6).
 
 #![forbid(unsafe_code)]
 
 pub mod alarme;
+pub mod aprendizado;
+mod arquivo;
 pub mod aula;
 pub mod boletim;
 pub mod conversa_limpa;
 pub mod conversa_qwen4;
 pub mod corpus;
+pub mod correcoes;
 pub mod estatistica;
+pub mod freio;
 pub mod leitura;
 pub mod margem;
 pub mod medicao;
 pub mod planejador;
 pub mod prova;
 pub mod relatorio;
+pub mod segredo;
+pub mod troca;

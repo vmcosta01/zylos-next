@@ -677,6 +677,7 @@ impl Ferramenta for Ramo {
         if existe {
             git_ok(&pasta, &raiz, &["switch", "-q", nome], ctx).await?;
         } else {
+            crate::guarda_envio::recusar_outra_tarefa(&pasta, &raiz, nome, ctx).await?;
             git_ok(&pasta, &raiz, &["switch", "-q", "-c", nome], ctx).await?;
         }
         Ok(Saida::texto(format!(
@@ -967,6 +968,7 @@ impl Ferramenta for AbrirPr {
         }
         let titulo = a["titulo"].as_str().unwrap_or("").trim();
         let texto = a.get("corpo").and_then(Value::as_str).unwrap_or("");
+        crate::guarda_envio::recusar_outra_tarefa(&pasta, &raiz, &ramo, ctx).await?;
         let conforme =
             crate::guarda_envio::corpo_conforme(&pasta, &raiz, &base, titulo, texto, ctx).await?;
         // Onde o documento de conceitos vale, quem tira do rascunho é a fila, depois da revisão.
@@ -1000,6 +1002,9 @@ impl Ferramenta for AbrirPr {
             ));
         }
         let link = v["html_url"].as_str().unwrap_or("").to_string();
+        if conforme.is_some() {
+            crate::guarda_envio::marcar_ramo_da_tarefa(&pasta, &raiz, &ramo, ctx).await;
+        }
         let como = if rascunho { " como rascunho" } else { "" };
         Ok(Saida::texto(format!(
             "Abri o pull request #{}{como} ({ramo} → {base}): {link}",

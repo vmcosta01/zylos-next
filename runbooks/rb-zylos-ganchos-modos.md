@@ -199,7 +199,7 @@ continuar na pasta, mas não vale sem aprovação.
 | Variável | O que faz |
 |---|---|
 | `ZYLOS_DADOS` | Pasta de dados usada na prova do doutor, trocada por uma pasta temporária |
-| `ZYLOS_RESUMO_ANTES` | Liga o resumo antes de tarefas grandes; use `1` |
+| `ZYLOS_RESUMO_ANTES` | Resumo antes de tarefa grande: `1` em todos os bots, `0` desliga. Sem ela vale o ajuste da tela Preferências |
 
 | Sintoma | Causa provável | Conserto |
 |---|---|---|

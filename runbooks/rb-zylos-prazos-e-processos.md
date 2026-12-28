@@ -25,6 +25,7 @@ Os prazos e as datas são sempre estimativas. O calendário forense não conhece
 3. Leia as movimentações novas e os alertas.
 4. Se o processo tiver sigilo, o relatório fica na máquina. Não envie o relatório para fora.
 5. Se aparecer erro de consulta, não conclua que não há novidades.
+6. Se aparecer "consulta-incompleta", rode de novo mais tarde. O DataJud respondeu pela metade, e o que faltou pode ser justamente o processo ou a movimentação nova.
 
 ### 2.4. Ler os autos de um PDF
 1. Rode `zylos-cli autos <ARQUIVO>`.
@@ -115,6 +116,7 @@ Os prazos e as datas são sempre estimativas. O calendário forense não conhece
 |---|---|---|
 | Erro de consulta no DJEN | A consulta não terminou | Não conclua "sem novas". Rode de novo. |
 | Nada aparece no DJEN | A janela de busca ainda não cresceu | Rode de novo depois de alguns dias. |
+| `consulta-incompleta` no processo | Parte dos servidores do DataJud falhou (`_shards.failed`) ou o tempo acabou (`timed_out`), mesmo com HTTP 200 | Rode de novo mais tarde. Nada foi marcado como visto. |
 | Relatório do processo não aparece | A movimentação ainda não foi vista | Rode `zylos-cli processo <NUMERO>` de novo. |
 | Processo com sigilo aparece fora da máquina | O relatório saiu sem checar o sigilo | Mantenha o relatório na máquina. |
 | Prazo diferente do esperado | O juiz escreveu outro prazo no teor | Confira o prazo escrito no teor primeiro. |
@@ -167,6 +169,7 @@ A guarda apaga só com `--sim` e deixa um registro mínimo que prova a exclusão
 | 85.4 | Certidão do DJEN em PDF com SHA-256, nunca trocada; período acima do teto dividido em partes | `consulta_djen.rs` e `certidao_djen.rs` em `zylos-juridico-ferramentas` |
 | 85.5 | Tipo e prazo sugerido de cada movimentação, com artigo, calendário e aviso de conferir | `zylos_juridico::movimentacoes` |
 | 85.6 | Painel do dia: conferidos, sugeridos, chegou e parados, com o motivo de cada posição | `zylos_juridico::painel_dia`, `dia/` em `zylos-juridico-ferramentas` e `painel_dia_api.rs` no gateway |
+| 91.1 | Resposta incompleta do DataJud vira "consulta-incompleta", nunca "não encontrado" nem "sem novidades" | `crates/zylos-juridico/src/datajud.rs` e `crates/zylos-juridico-ferramentas/src/processo.rs` |
 
 Os itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real.
 Os itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real: 64.2, 64.3, 64.4, 64.5, 66.1, 66.2, 66.3, 66.7, 66.11, 66.12, 66.13, 66.14, 78.2, 85.4, 85.5 e 85.6.

@@ -1,0 +1,7 @@
+root = Tela([resumo, tabela], "Prazos da semana")
+resumo = Linha([Numero("Abertos", 6), Numero("Vencem hoje", 1), Numero("Fatais", 3)])
+tabela = Tabela([ato, cliente, vence, situacao])
+ato = Coluna("Ato", ["Contestação", "Réplica", "Embargos", "Apelação", "Contrarrazões", "Manifestação"])
+cliente = Coluna("Cliente", ["Padaria Sol", "Ana Prado", "Loja Norte", "Beto Lima", "Oficina Vale", "Clara Nunes"])
+vence = Coluna("Vence", ["11/01", "12/01", "12/01", "13/01", "14/01", "15/01"])
+situacao = Coluna("Situação", ["em revisão", "a fazer", "a fazer", "em revisão", "a fazer", "pronta"])

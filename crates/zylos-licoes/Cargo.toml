@@ -1,0 +1,18 @@
+[package]
+name = "zylos-licoes"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Caderno de lições da construção: o que deu errado, a causa e como evitar, só para a tarefa a que interessa"
+
+[dependencies]
+zylos-egress = { workspace = true }
+anyhow = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+toml = "0.8"
+tracing = { workspace = true }
+
+[lints]
+workspace = true

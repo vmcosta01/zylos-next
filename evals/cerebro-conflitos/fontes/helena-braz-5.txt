@@ -1,0 +1,2 @@
+id=helena-braz-5;tipo=documento;cliente=helena-braz;data=2026-05-15
+Petição inicial do inventário de Helena Braz, redigida por Roberto Dias. O pai dela faleceu em {{helena_braz_c2a}}, em casa, e deixou dois filhos maiores. O texto pede a nomeação de Helena como inventariante e a pesquisa de contas em nome do falecido.

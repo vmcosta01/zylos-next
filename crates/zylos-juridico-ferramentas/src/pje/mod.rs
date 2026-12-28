@@ -14,6 +14,7 @@ use zylos_ferramentas::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Sa
 use zylos_juridico::cnj;
 use zylos_juridico::mni::Processo;
 
+pub(crate) use acervo::Guardado;
 use acervo::Novidades;
 use cliente::{Credencial, Endereco};
 use estado::{conferir_numero, numero20, Estado};
@@ -136,6 +137,56 @@ pub(crate) struct Lido {
     pub processo: Processo,
     pub grau: u8,
     pub lido_em: DateTime<Utc>,
+}
+
+/// O que está guardado do processo; vazio se nunca foi lido, `None` se algum grau é sigiloso e a
+/// pessoa não liberou.
+pub(crate) fn guardados(
+    casa: &Path,
+    tenant: &str,
+    numero: &cnj::Numero,
+) -> Result<Option<Vec<Guardado>>> {
+    let estado = Estado::novo(casa, tenant);
+    let n20 = numero20(numero);
+    let guardados = acervo::guardado(&estado, &n20)?;
+    let fechado = guardados.iter().any(|g| g.processo.sigiloso()) && !estado.liberado(&n20)?;
+    Ok((!fechado).then_some(guardados))
+}
+
+/// Uma peça guardada, para a pessoa ler ou baixar.
+pub struct PecaAberta {
+    pub descricao: Option<String>,
+    pub data: Option<String>,
+    pub paginas: Vec<String>,
+    /// Só o PDF tem página de verdade.
+    pub paginado: bool,
+    pub arquivo: PathBuf,
+}
+
+/// `None`: a peça não está guardada, ou o processo está em segredo de justiça sem liberação.
+pub fn peca(
+    casa: &Path,
+    tenant: &str,
+    numero: &cnj::Numero,
+    grau: u8,
+    id: &str,
+) -> Result<Option<PecaAberta>> {
+    let guardados = guardados(casa, tenant, numero)?.unwrap_or_default();
+    let Some(g) = guardados.iter().find(|g| g.grau == grau) else {
+        return Ok(None);
+    };
+    let Some(e) = g.entrada(id) else {
+        return Ok(None);
+    };
+    let estado = Estado::novo(casa, tenant);
+    let (paginas, arquivo) = acervo::abrir(&estado, &numero20(numero), grau, e)?;
+    Ok(Some(PecaAberta {
+        descricao: e.descricao.clone(),
+        data: e.data.clone(),
+        paginas,
+        paginado: e.paginado,
+        arquivo,
+    }))
 }
 
 /// Os processos lidos do tenant, sem os que têm algum grau sigiloso e não estão liberados.

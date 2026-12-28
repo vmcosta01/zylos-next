@@ -30,8 +30,8 @@ pub struct ArgsProcesso {
     pub estado: Option<PathBuf>,
 }
 
-async fn consultar(indice: &str, chave: &str, numero_20: &str) -> Result<String> {
-    let url = format!("{}/{indice}/_search", datajud::URL_BASE);
+async fn consultar(url_base: &str, indice: &str, chave: &str, numero_20: &str) -> Result<String> {
+    let url = format!("{url_base}/{indice}/_search");
     let corpo_pedido = datajud::consulta(numero_20);
     // Leva o número do processo para fora: recibo antes de enviar. A pessoa pediu esta
     // consulta pelo próprio comando `zylos processo`.
@@ -67,6 +67,10 @@ async fn consultar(indice: &str, chave: &str, numero_20: &str) -> Result<String>
 
 /// Consulta, grava o relatório e devolve o que mostrar.
 pub async fn acompanhar(a: ArgsProcesso) -> Result<Resultado> {
+    acompanhar_em(a, datajud::URL_BASE).await
+}
+
+async fn acompanhar_em(a: ArgsProcesso, url_base: &str) -> Result<Resultado> {
     let pasta = match &a.estado {
         Some(p) => p.clone(),
         None => PathBuf::from(
@@ -107,14 +111,19 @@ pub async fn acompanhar(a: ArgsProcesso) -> Result<Resultado> {
             Some(indice) => {
                 let numero_20: String =
                     n.formatado().chars().filter(char::is_ascii_digit).collect();
-                match consultar(&indice, chave, &numero_20).await.and_then(|c| {
-                    datajud::ler_resposta(&c)
-                        .context("a resposta do DataJud não veio no formato esperado")
-                }) {
-                    Ok(v) if v.is_empty() => Estado::NaoEncontrado,
-                    Ok(v) => {
-                        ps = v;
-                        Estado::SemNovidades
+                match consultar(url_base, &indice, chave, &numero_20)
+                    .await
+                    .and_then(|c| {
+                        datajud::ler_resposta(&c)
+                            .context("a resposta do DataJud não veio no formato esperado")
+                    }) {
+                    Ok(l) => {
+                        ps = l.processos;
+                        match l.incompleta {
+                            Some(motivo) => Estado::ConsultaIncompleta(motivo),
+                            None if ps.is_empty() => Estado::NaoEncontrado,
+                            None => Estado::SemNovidades,
+                        }
                     }
                     Err(e) => Estado::ErroConsulta(format!("{e:#}")),
                 }
@@ -167,6 +176,132 @@ mod tests {
         assert_eq!(acompanhar(a("0000832-35.2018.4.01.3202")).await?.codigo, 1);
         let rel = std::fs::read_to_string(dir.path().join("0000832-35.2018.4.01.3202.md"))?;
         assert!(rel.contains("chave-ausente") && rel.contains("datajud-wiki"));
+        Ok(())
+    }
+
+    /// Servidor local que responde o mesmo corpo a qualquer pedido.
+    async fn servidor(corpo: &'static str) -> Result<String> {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let addr = listener.local_addr()?;
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut sock, _)) = listener.accept().await else {
+                    return;
+                };
+                tokio::spawn(async move {
+                    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+                    let mut buf = Vec::new();
+                    let mut chunk = [0u8; 4096];
+                    loop {
+                        let n = match sock.read(&mut chunk).await {
+                            Ok(0) | Err(_) => break,
+                            Ok(n) => n,
+                        };
+                        buf.extend_from_slice(&chunk[..n]);
+                        let cab = match buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                            Some(p) => p + 4,
+                            None => continue,
+                        };
+                        let cabecalho = String::from_utf8_lossy(&buf[..cab]).to_string();
+                        let mut len = 0usize;
+                        for linha in cabecalho.lines() {
+                            if let Some(v) = linha
+                                .split_once(':')
+                                .filter(|(k, _)| k.eq_ignore_ascii_case("content-length"))
+                                .and_then(|(_, v)| v.trim().parse::<usize>().ok())
+                            {
+                                len = v;
+                            }
+                        }
+                        if buf.len() >= cab + len {
+                            break;
+                        }
+                    }
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+                        corpo.len(),
+                        corpo
+                    );
+                    let _ = sock.write_all(resp.as_bytes()).await;
+                    let _ = sock.flush().await;
+                });
+            }
+        });
+        Ok(format!("http://{addr}"))
+    }
+
+    #[tokio::test]
+    async fn resposta_incompleta_nao_grava_vistas() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let arq_vistas = dir.path().join("0000832-35.2018.4.01.3202.vistas.json");
+        let antes = br#"["2026-02-01T10:00:00.000Z|1|Guardada"]"#;
+        std::fs::write(&arq_vistas, antes)?;
+        let pedido = || ArgsProcesso {
+            numero: "0000832-35.2018.4.01.3202".into(),
+            chave: Some("chave-teste".into()),
+            alertas: vec![],
+            estado: Some(dir.path().to_path_buf()),
+        };
+        let casos = [
+            (
+                "vazio+shards",
+                r#"{"_shards": {"failed": 6, "total": 10}, "hits": {"hits": []}}"#,
+            ),
+            (
+                "vazio+timed_out",
+                r#"{"timed_out": true, "hits": {"hits": []}}"#,
+            ),
+            (
+                "com registro+shards",
+                r#"{"_shards": {"failed": 1, "total": 10}, "hits": {"hits": [{"_source": {"movimentos": [
+                    {"codigo": 26, "nome": "Distribuição", "dataHora": "2026-03-01T10:00:00.000Z"}
+                ]}}]}}"#,
+            ),
+            (
+                "com registro+timed_out",
+                r#"{"timed_out": true, "hits": {"hits": [{"_source": {"movimentos": [
+                    {"codigo": 26, "nome": "Distribuição", "dataHora": "2026-03-01T10:00:00.000Z"}
+                ]}}]}}"#,
+            ),
+        ];
+        for (nome, corpo) in casos {
+            let base = servidor(corpo).await?;
+            let r = acompanhar_em(pedido(), &base).await?;
+            assert_eq!(r.codigo, 1, "{nome}");
+            assert!(
+                r.texto.contains("consulta-incompleta"),
+                "{nome}: {}",
+                r.texto
+            );
+            assert!(!r.texto.contains("nao-encontrado"), "{nome}");
+            assert!(!r.texto.contains("sem-novidades"), "{nome}");
+            assert_eq!(
+                r.texto.contains("Distribuição"),
+                corpo.contains("Distribuição"),
+                "{nome}"
+            );
+            assert_eq!(
+                std::fs::read(&arq_vistas)?,
+                antes,
+                "{nome}: arquivo de vistas mudou"
+            );
+        }
+        for (rotulo, corpo) in [
+            (
+                "nao-encontrado",
+                r#"{"timed_out": false, "_shards": {"failed": 0, "total": 10}, "hits": {"hits": []}}"#,
+            ),
+            // O que veio pela metade antes ainda é novidade quando a resposta vem inteira.
+            (
+                "novidades",
+                r#"{"timed_out": false, "_shards": {"failed": 0, "total": 10}, "hits": {"hits": [{"_source": {"movimentos": [
+                    {"codigo": 26, "nome": "Distribuição", "dataHora": "2026-03-01T10:00:00.000Z"}
+                ]}}]}}"#,
+            ),
+        ] {
+            let r = acompanhar_em(pedido(), &servidor(corpo).await?).await?;
+            assert!(r.texto.contains(rotulo), "{}", r.texto);
+        }
         Ok(())
     }
 }

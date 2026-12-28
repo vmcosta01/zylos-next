@@ -1,0 +1,2 @@
+id=oficina-serra-8;tipo=conversa;cliente=oficina-serra;data=2026-08-30
+Em conversa registrada por Beatriz Melo, a transportadora informou que o horário das entregas semanais da Oficina Serra Verde mudou. O horário que vale daqui para a frente é {{oficina_serra_m2n}}, por causa do fechamento de uma via na rota. O dia da semana e o portão continuam os mesmos.

@@ -1,0 +1,2 @@
+id=escola-farol-7;tipo=documento;cliente=escola-farol;data=2026-07-14
+Relatório de danos da Escola Farol do Saber, feito pela coordenação pedagógica. A umidade estragou {{escola_farol_c2a}} de material escolar guardadas no depósito central. A lista foi anexada ao processo para apoiar o pedido de indenização, com fotos das prateleiras e das paredes manchadas.

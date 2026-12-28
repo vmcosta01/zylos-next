@@ -1,0 +1,2 @@
+id=escola-farol-2;tipo=nota;cliente=escola-farol;data=2026-02-03
+Nota da coordenadora Denise Falcão sobre a goteira na Escola Farol do Saber. A chuva de janeiro molhou {{escola_farol_c1b}}, e as turmas da manhã foram levadas para a biblioteca. Os pais receberam um aviso por escrito, e a equipe de manutenção colocou baldes e lonas até o conserto.

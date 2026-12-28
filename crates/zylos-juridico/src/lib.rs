@@ -14,6 +14,7 @@
 //! - [`cobertura`] e [`roteiro_leitura`]: que peças a resposta usou, leu ou deixou de ler, e a
 //!   ordem de leitura dos autos.
 //! - [`mni`]: a consulta de processo do PJe pelo serviço oficial (o envelope e a leitura).
+//! - [`honorarios`]: contratos de honorários, horas, faturas e pagamentos, em centavos.
 //! - [`prova`]: prova da leitura (normalização, tokens críticos, recortes) e sinais de revisão
 //!   nos bytes do PDF.
 //! - A conferência de citações: dado um texto (peça, minuta, resposta de modelo),
@@ -63,6 +64,7 @@ pub mod fichas;
 pub mod frentes;
 pub mod guarda;
 pub mod hashes;
+pub mod honorarios;
 pub mod impacto;
 pub mod importar;
 pub mod indice;

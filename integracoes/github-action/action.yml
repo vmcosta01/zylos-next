@@ -1,0 +1,92 @@
+name: zylos no GitHub
+description: Responde a @zylos em issues e PRs, explica o CI vermelho e, se você deixar, envia a correção.
+
+inputs:
+  provedor:
+    description: "Quem fornece o modelo: anthropic, openai, openrouter, groq, mistral, gemini, together ou proprio (com a entrada endereco)"
+    required: true
+  endereco:
+    description: "Só com provedor: proprio, o endereço de uma API compatível com a da OpenAI, como https://exemplo.com/v1"
+    default: ""
+  chave:
+    description: A chave de API do provedor (use um segredo do repositório)
+    required: true
+  modelo:
+    description: O nome do modelo, como o provedor o chama
+    required: true
+  bot:
+    description: O nome de uma pasta dentro de pasta-bots; vazio usa o bot que vem com a Action
+    default: ""
+  pasta-bots:
+    description: A pasta do repositório onde ficam os seus bots do zylos (só com a entrada bot)
+    default: ""
+  gatilho:
+    description: A palavra que chama o zylos num comentário
+    default: "@zylos"
+  corrigir:
+    description: "sim deixa o zylos mudar arquivos e enviar a correção; nao é só para responder"
+    default: "nao"
+  max-usd:
+    description: Teto de gasto por pedido, em dólar
+    default: "1"
+  max-passos:
+    description: Teto de passos do bot por pedido
+    default: "40"
+  max-segundos:
+    description: Teto de tempo por pedido, em segundos
+    default: "900"
+  versao:
+    description: A versão do zylos (uma tag, como v1.2.0); vazio usa a mais nova
+    default: ""
+  binarios:
+    description: Uma pasta com zylos-gateway e zylos-cli já prontos, no lugar de baixar
+    default: ""
+  token:
+    description: O token do GitHub que comenta e envia a correção
+    default: ${{ github.token }}
+
+outputs:
+  resultado:
+    description: ignorado, respondido, corrigido, diagnosticado ou falhou
+    value: ${{ steps.atender.outputs.resultado }}
+  resposta:
+    description: O texto publicado no comentário
+    value: ${{ steps.atender.outputs.resposta }}
+  commit:
+    description: O commit da correção, quando houve
+    value: ${{ steps.atender.outputs.commit }}
+  gasto_usd:
+    description: Quanto o pedido gastou, em dólar
+    value: ${{ steps.atender.outputs.gasto_usd }}
+  json:
+    description: Os quatro campos acima num objeto JSON
+    value: ${{ steps.atender.outputs.json }}
+
+# As entradas chegam aos scripts só por variável de ambiente: texto dentro de `run` viraria comando.
+runs:
+  using: composite
+  steps:
+    - name: Instalar o zylos
+      shell: bash
+      env:
+        VERSAO: ${{ inputs.versao }}
+        BINARIOS: ${{ inputs.binarios }}
+        TOKEN: ${{ inputs.token }}
+      run: bash "$GITHUB_ACTION_PATH/instalar.sh"
+    - name: Atender
+      id: atender
+      shell: bash
+      env:
+        PROVEDOR: ${{ inputs.provedor }}
+        ENDERECO: ${{ inputs.endereco }}
+        CHAVE: ${{ inputs.chave }}
+        MODELO: ${{ inputs.modelo }}
+        BOT: ${{ inputs.bot }}
+        PASTA_BOTS: ${{ inputs.pasta-bots }}
+        GATILHO: ${{ inputs.gatilho }}
+        CORRIGIR: ${{ inputs.corrigir }}
+        MAX_USD: ${{ inputs.max-usd }}
+        MAX_PASSOS: ${{ inputs.max-passos }}
+        MAX_SEGUNDOS: ${{ inputs.max-segundos }}
+        TOKEN: ${{ inputs.token }}
+      run: bash "$GITHUB_ACTION_PATH/atender.sh"

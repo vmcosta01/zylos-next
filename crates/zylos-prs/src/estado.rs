@@ -131,6 +131,9 @@ pub struct Estado {
     /// Reversões que a própria fila abriu: não trazem registro, para o master voltar logo ao verde.
     #[serde(default)]
     pub reversoes: BTreeSet<u64>,
+    /// Execução → o primeiro PR que ela fez.
+    #[serde(default)]
+    pub execucoes: BTreeMap<String, u64>,
 }
 
 impl Estado {
@@ -161,6 +164,19 @@ impl Estado {
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
         std::fs::write(&tmp, t)?;
         std::fs::rename(tmp, caminho)
+    }
+
+    /// Registra a execução no primeiro PR que ela fez. Devolve o PR anterior quando a execução
+    /// já tinha outro PR; `None` na primeira vez ou quando é o mesmo PR.
+    pub fn outro_pr_da_execucao(&mut self, execucao: &str, pr: u64) -> Option<u64> {
+        match self.execucoes.get(execucao) {
+            Some(&anterior) if anterior != pr => Some(anterior),
+            Some(_) => None,
+            None => {
+                self.execucoes.insert(execucao.to_string(), pr);
+                None
+            }
+        }
     }
 
     /// Registra o sim do Victor para o commit atual do PR.

@@ -15,7 +15,7 @@
 //!
 //! Ideia de rokartur/rscode (Apache-2.0), sem código copiado.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -40,12 +40,17 @@ pub enum Mudanca {
 pub struct Juntador {
     inicio: Option<Instant>,
     mudancas: BTreeMap<PathBuf, Mudanca>,
+    /// O que nasceu neste lote, mesmo que saia como "alterado" (apagado e criado de novo).
+    criados: BTreeSet<PathBuf>,
 }
 
 impl Juntador {
     /// Anota um aviso. A janela começa no primeiro aviso de um lote.
     pub fn anotar(&mut self, caminho: PathBuf, m: Mudanca, agora: Instant) {
         self.inicio.get_or_insert(agora);
+        if m == Mudanca::Criado {
+            self.criados.insert(caminho.clone());
+        }
         let antes = self.mudancas.get(&caminho).copied();
         match (antes, m) {
             (Some(Mudanca::Criado), Mudanca::Apagado) => {
@@ -68,6 +73,7 @@ impl Juntador {
             _ => return Vec::new(),
         }
         self.inicio = None;
+        self.criados.clear();
         let lote = std::mem::take(&mut self.mudancas);
         let apagados: Vec<PathBuf> = lote
             .iter()
@@ -165,8 +171,8 @@ impl Vigia {
 
     /// O lote fechado, como caminhos relativos com `/`, sem pastas e sem os ignorados.
     pub fn colher(&self, agora: Instant) -> Vec<(String, Mudanca)> {
-        let lote = match self.fila.lock() {
-            Ok(mut f) => f.juntador.colher(agora),
+        let (criados, lote) = match self.fila.lock() {
+            Ok(mut f) => (f.juntador.criados.clone(), f.juntador.colher(agora)),
             Err(_) => return Vec::new(),
         };
         let mut saem = Vec::new();
@@ -178,7 +184,9 @@ impl Vigia {
                 continue;
             }
             if m != Mudanca::Apagado && caminho.is_dir() {
-                if !rel.contains('/') {
+                // Pasta já vigiada que só mudou (no Windows, a data dela muda quando um arquivo
+                // de dentro é criado ou apagado) não é pasta nova.
+                if !rel.contains('/') && criados.contains(&caminho) {
                     if let Ok(mut o) = self.observador.lock() {
                         let _ = o.watch(&caminho, RecursiveMode::Recursive);
                     }
@@ -394,6 +402,24 @@ mod tests {
             "{lote:?}"
         );
         assert!(lote.iter().all(|(c, _)| !c.contains("target")), "{lote:?}");
+    }
+
+    /// No Windows, mexer num arquivo muda também a data da pasta dele, e a raiz avisa.
+    #[test]
+    fn pasta_conhecida_que_so_mudou_nao_solta_os_arquivos_de_dentro() {
+        let t = tempfile::tempdir().unwrap();
+        let notas = t.path().join("notas");
+        std::fs::create_dir_all(&notas).unwrap();
+        std::fs::write(notas.join("a.md"), "x").unwrap();
+        let v = Vigia::nova(t.path(), &[]).unwrap();
+        let antes = std::fs::metadata(&notas).unwrap().permissions();
+        let mut so_leitura = antes.clone();
+        so_leitura.set_readonly(true);
+        std::fs::set_permissions(&notas, so_leitura).unwrap();
+        std::fs::set_permissions(&notas, antes).unwrap();
+        std::thread::sleep(JANELA * 4);
+        let lote = v.colher(Instant::now() + JANELA);
+        assert!(lote.is_empty(), "{lote:?}");
     }
 
     #[test]
