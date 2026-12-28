@@ -45,7 +45,7 @@ pub fn FilaRastro() -> impl IntoView {
         {move || match dados.get() {
             None => view! { <p class="muted" aria-busy="true">{crate::t!("Lendo...", "Loading...")}</p> }.into_any(),
             Some(resultado) => match situacao(&resultado) {
-                Situacao::SemExportador => view! {}.into_any(),
+                Situacao::SemExportador => ().into_any(),
                 Situacao::Erro(e) => view! { <p class="erro" role="alert">{e}</p> }.into_any(),
                 Situacao::ComFila(fila) => {
                     let na_fila = crate::tf!("{} de {}", "{} of {}", fila.na_fila, fila.capacidade);
