@@ -132,10 +132,10 @@ fn aberto(ed: Editor, processo: &str, m: Value) -> impl IntoView {
     let ligacoes: Vec<(usize, usize, bool)> = itens(&m["ligacoes"])
         .iter()
         .filter_map(|l| {
-            let ponta = |campo: &str| Some(l[campo].as_u64()? as usize);
-            Some((ponta("de")?, ponta("para")?, l["laco"] == "contradiz"))
+            let de = l["de"].as_u64()? as usize;
+            let para = l["para"].as_u64()? as usize;
+            (de.max(para) < pontos.len()).then_some((de, para, l["laco"] == "contradiz"))
         })
-        .filter(|(a, b, _)| *a.max(b) < pontos.len())
         .collect();
     let resumo = crate::tf!(
         "Mapa com {} pontos e {} ligações. As listas embaixo têm os mesmos pontos.",
@@ -301,7 +301,7 @@ fn desenho(
             .collect()
     };
     let mut graus = vec![0_usize; pontos.len()];
-    for (a, b) in pares {
+    for &(a, b) in &pares {
         graus[a] += 1;
         graus[b] += 1;
     }
@@ -316,9 +316,9 @@ fn desenho(
     let circulos = pontos
         .iter()
         .zip(&onde)
-        .zip(raios.clone())
+        .zip(&raios)
         .enumerate()
-        .map(|(i, ((p, (x, y)), raio))| {
+        .map(|(i, ((p, (x, y)), &raio))| {
             view! {
                 <circle data-ponto=i.to_string() cx=format!("{x:.1}") cy=format!("{y:.1}") r=move || format!("{:.1}", raio / zoom.get().sqrt()) fill=cor(&txt(&p["tipo"]))
                     class:aberto=move || pagina.with(|a| a.as_ref().is_some_and(|a| a.ponto == i))>

@@ -129,11 +129,10 @@ pub fn montar(pecas: &[PecaAutos], casos: &[Ligacoes], limite: usize) -> Mapa {
     }
     let mut sem_texto = 0;
     for i in 0..pecas.len() {
-        match autos.primeira(i) {
-            Some(pagina) => {
-                m.peca(i, pagina);
-            }
-            None => sem_texto += 1,
+        if let Some(pagina) = autos.primeira(i) {
+            m.peca(i, pagina);
+        } else {
+            sem_texto += 1;
         }
     }
     sem_origem.sort();
@@ -186,9 +185,9 @@ impl Montagem<'_> {
     /// A peça abre na primeira página que tem o que ler.
     fn peca(&mut self, i: usize, pagina: usize) -> usize {
         let p = &self.autos.pecas[i];
-        let nome = p.titulo.clone().unwrap_or(p.id.clone());
+        let nome = p.titulo.clone().unwrap_or_else(|| p.id.clone());
         let pagina = self.autos.primeira(i).unwrap_or(pagina);
-        let data = p.data.as_ref().map(|d| d.get(..10).unwrap_or(d).into());
+        let data = p.data.as_ref().map(|d| d.get(..10).unwrap_or(d).to_owned());
         self.ponto(Tipo::Peca, &p.id, nome, data, Origem { peca: i, pagina })
     }
 
@@ -234,8 +233,8 @@ impl<'a> Autos<'a> {
 
     /// Onde o trecho está. Sem saber de que peça o bot fala, só vale o trecho que existe numa só.
     fn achar(&self, c: &Citado) -> Option<Origem> {
-        let palavras = c.trecho.split_whitespace();
-        if palavras
+        if c.trecho
+            .split_whitespace()
             .filter(|p| p.chars().any(char::is_alphanumeric))
             .count()
             < PALAVRAS_MINIMAS
@@ -260,8 +259,9 @@ impl<'a> Autos<'a> {
             .filter(|n| !n.is_empty())
             .collect();
         let mut achadas = (0..self.pecas.len()).filter(|&i| {
-            let mut ids = self.pecas[i].ids();
-            ids.any(|id| id.rsplit('-').next().is_some_and(|n| numeros.contains(&n)))
+            self.pecas[i]
+                .ids()
+                .any(|id| id.rsplit('-').next().is_some_and(|n| numeros.contains(&n)))
         });
         achadas.next().filter(|_| achadas.next().is_none())
     }
