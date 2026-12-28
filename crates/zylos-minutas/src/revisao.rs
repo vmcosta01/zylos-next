@@ -3,6 +3,9 @@
 
 use serde::{Deserialize, Serialize};
 use zylos_word::edicao::Acao;
+
+use crate::clausulas::Parecer;
+
 /// O que há de errado com a cláusula. Sem tipo, ou com um desconhecido, o ponto segue como problema.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -67,6 +70,8 @@ pub struct Revisao {
     /// Por que este lado, quando ninguém disse qual.
     pub premissa: String,
     pub resumo: String,
+    /// Um por cláusula: é como se confere que nenhuma ficou sem leitura.
+    pub clausulas: Vec<Parecer>,
     pub pontos: Vec<Ponto>,
 }
 impl Risco {
@@ -92,6 +97,11 @@ Confira também o que a lei limita e passa despercebido:
 - escritura, registro, averbação, publicação ou aviso a credores que o negócio exige;
 - prazo, garantia ou indenização abaixo do mínimo da lei daquele contrato.
 
+Dê primeiro o parecer de CADA cláusula numerada do corpo do contrato, em ordem, uma linha por cláusula (se a 3 tem 3.1 e 3.2, são a 3.1 e a 3.2, e também a 3 quando ela traz mais que o título). A que ficar sem parecer conta como não lida:
+- clausula: o número;
+- efeito: favorece, contra ou neutra, para o lado;
+- nota: até doze palavras; em contra que não virou ponto, por que não vale um ponto.
+
 Para cada problema, monte um ponto:
 - clausula: o número da cláusula;
 - trecho: cópia LITERAL do MENOR pedaço do contrato que precisa mudar (algumas palavras, não a cláusula inteira), que aparece uma vez só, dentro de um único parágrafo, sem o número da cláusula;
@@ -104,13 +114,13 @@ Para cada problema, monte um ponto:
 - sugestao: em trocar, o texto que entra no lugar do trecho, e só dele; em incluir, a cláusula nova, sem número, que entra depois do parágrafo do trecho; em excluir (sai o parágrafo inteiro) e em comentar (não há redação a propor), vazia;
 - alternativa: segunda redação, mais fácil de a outra parte aceitar, que ainda protege o lado.
 
-Não aponte a cláusula que favorece o lado. Ponto de tipo negociar, só se valer a pena, e no máximo dois. Não invente fato, valor nem nome: o que falta vira \"[PREENCHER: o quê]\". Junte num ponto só o que tem a mesma correção. Só o que vale negociar: três pontos bons valem mais que oito de enchimento. Risco alto primeiro, no máximo 8 pontos, cada campo o mais curto que der.
+Não aponte a cláusula que favorece o lado. Ponto de tipo negociar, só se valer a pena, e no máximo dois. Não invente fato, valor nem nome: o que falta vira \"[PREENCHER: o quê]\". Junte num ponto só o que tem a mesma correção. Só o que vale negociar: três pontos bons valem mais que oito de enchimento. Risco alto primeiro, no máximo 8 pontos (os pareceres não contam), cada campo o mais curto que der.
 ";
 
 const SEM_LADO: &str = "Ninguém disse o lado. Escolha o mais provável de quem pediu (em geral quem recebeu o contrato pronto e, na dúvida, a parte com mais obrigações), escreva a escolha e o porquê em premissa e siga, sem perguntar.";
 
 const FORMA: &str = r#"Responda SÓ um objeto JSON com esta forma:
-{"lado":"...","premissa":"...","resumo":"...","pontos":[{"clausula":"3.1","trecho":"...","tipo":"abusiva","risco":"alto","problema":"...","base":"...","base_diz":"...","acao":"trocar","sugestao":"...","alternativa":"..."}]}"#;
+{"lado":"...","premissa":"...","resumo":"...","clausulas":[{"clausula":"1.1","efeito":"neutra","nota":"..."}],"pontos":[{"clausula":"3.1","trecho":"...","tipo":"abusiva","risco":"alto","problema":"...","base":"...","base_diz":"...","acao":"trocar","sugestao":"...","alternativa":"..."}]}"#;
 
 /// O lado defendido, como vai na instrução.
 pub fn lado_do_pedido(lado: Option<&str>) -> String {
