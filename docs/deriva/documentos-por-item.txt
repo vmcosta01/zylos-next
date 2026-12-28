@@ -238,6 +238,7 @@
 34.11 runbooks/rb-zylos-modelos-e-gasto.md, playbooks/pb-escolher-modelo.md
 34.12 runbooks/rb-zylos-fluxos.md, playbooks/pop-fluxo-falhou.md
 34.13 runbooks/rb-zylos-motor-local.md, playbooks/pot-motor-local-medir.md
+34.16 runbooks/rb-zylos-respostas-ferramentas.md
 34.17b runbooks/rb-zylos-motor-local.md, playbooks/pot-motor-local-medir.md
 34.18 runbooks/rb-zylos-cacador-noturno.md, playbooks/pot-juizes-calibrar.md
 34.19 runbooks/rb-zylos-retomada.md
