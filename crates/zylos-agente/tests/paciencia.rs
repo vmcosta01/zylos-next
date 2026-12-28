@@ -135,6 +135,16 @@ struct Cena {
 impl Cena {
     /// Agente com o provedor recusando tudo com `status`. `total` = paciência; `None` = sem ela.
     async fn nova(nome: &str, status: u16, total: Option<Duration>) -> Cena {
+        let paciencia = total.map(|sobrecarga| Paciencia {
+            sobrecarga,
+            cota: Duration::from_secs(60),
+            primeira: Duration::from_millis(50),
+            teto: Duration::from_millis(200),
+        });
+        Cena::com(nome, status, paciencia).await
+    }
+
+    async fn com(nome: &str, status: u16, paciencia: Option<Paciencia>) -> Cena {
         let provedor_falso = Estado::default();
         provedor_falso.fora.store(true, Ordering::SeqCst);
         provedor_falso.status.store(status, Ordering::SeqCst);
@@ -149,12 +159,7 @@ impl Cena {
         let avisos = Arc::new(Avisos::default());
         let agente = Agente::novo(Arc::new(c), Registro::com_embutidas())
             .com_observador(avisos.clone())
-            .com_paciencia(total.map(|sobrecarga| Paciencia {
-                sobrecarga,
-                cota: Duration::from_secs(60),
-                primeira: Duration::from_millis(50),
-                teto: Duration::from_millis(200),
-            }));
+            .com_paciencia(paciencia);
         Cena {
             provedor: provedor_falso,
             avisos,
@@ -189,7 +194,7 @@ impl Cena {
 const FOLGADA: Option<Duration> = Some(Duration::from_secs(20));
 
 #[tokio::test]
-async fn quatro_paradas_pelo_mesmo_provedor_voltam_juntas() {
+async fn a_espera_nao_conta_no_limite_de_tempo() {
     let c = Cena::nova("p34-1", 529, FOLGADA).await;
     let livre = CancellationToken::new();
     // Limite de 1 s de trabalho e mais de 3 s de provedor fora: a espera não conta.
@@ -204,6 +209,39 @@ async fn quatro_paradas_pelo_mesmo_provedor_voltam_juntas() {
         assert_eq!(e.esperando_provedor_ate, None);
     }
     assert_eq!(c.avisos(), 4, "um aviso por execução");
+}
+
+#[tokio::test]
+async fn uma_resposta_boa_acorda_as_paradas_pelo_mesmo_provedor() {
+    let minuto = Duration::from_secs(60);
+    let c = Cena::com(
+        "p34-8",
+        529,
+        Some(Paciencia {
+            sobrecarga: minuto * 10,
+            cota: minuto * 10,
+            primeira: minuto,
+            teto: minuto,
+        }),
+    )
+    .await;
+    let livre = CancellationToken::new();
+    let tarefas: Vec<_> = (0..3).map(|_| c.lancar(60, &livre).1).collect();
+    let prazo = Instant::now() + Duration::from_secs(10);
+    while c.avisos() < 3 {
+        assert!(Instant::now() < prazo, "as três deviam estar esperando");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    c.voltar();
+    // Outra execução conseguiu resposta: sem isso, cada uma dormiria o minuto inteiro.
+    Governo::global().anotar("p34-8", Desfecho::Certo, Instant::now(), 0.0);
+    for t in tarefas {
+        let e = tokio::time::timeout(Duration::from_secs(10), t)
+            .await
+            .expect("acordou antes da hora")
+            .unwrap();
+        assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    }
 }
 
 #[tokio::test]
