@@ -32,7 +32,6 @@ zylos-agent-shield NetworkEgressFilter::update_config
 zylos-agent-shield OutputSanitizer::active_rule_names
 zylos-agent-shield OutputSanitizer::builtin
 zylos-agent-shield OutputSanitizer::contains_secrets
-zylos-agent-shield OutputSanitizer::rule_count
 zylos-agent-shield OutputSanitizer::sanitize
 zylos-agent-shield create_limiter
 zylos-agente Agente::com_circuitos
@@ -179,7 +178,6 @@ zylos-empresa Loja::saida_do_no
 zylos-empresa excesso
 zylos-evidence-ledger EvidenceLedger::verify_full_chain
 zylos-evidence-ledger do_payload
-zylos-evidence-ledger identificar
 zylos-evidence-ledger no_payload
 zylos-evolucao Laco::mudanca_de_auditoria
 zylos-evolucao MAX_RASTROS
@@ -481,7 +479,6 @@ zylos-personalities GuardrailEnforcer::add_rule
 zylos-personalities GuardrailEnforcer::evaluate_sync
 zylos-personalities GuardrailEnforcer::recent_decisions
 zylos-personalities GuardrailEnforcer::remove_rule
-zylos-personalities GuardrailEnforcer::rule_count
 zylos-personalities GuardrailEnforcer::rule_count_sync
 zylos-personalities GuardrailEnforcer::with_defaults
 zylos-personalities GuardrailRule::disabled
@@ -505,7 +502,6 @@ zylos-personalities RoutineDefinition::with_version
 zylos-plugin-qwen-mm-edu Dist::tamanho
 zylos-plugin-qwen-mm-video2note visual_query
 zylos-ponte Diff::tabelas_tocadas
-zylos-ponte Pseudonimos::desfazer
 zylos-ponte mensagens_hl7
 zylos-prs pode_abrir
 zylos-prs precisa_do_victor
@@ -530,7 +526,6 @@ zylos-regua-cerebro medir_resposta
 zylos-relogio Gerador::chance
 zylos-relogio para_cada
 zylos-risco-comando ProtectedPaths::sistema_por_dentro
-zylos-sandbox Cofre::vazamentos
 zylos-sandbox DockerSandbox::cpu_limit
 zylos-sandbox DockerSandbox::memory_limit
 zylos-sandbox DockerSandbox::network_mode

@@ -42,7 +42,7 @@ Quando parar e pedir ajuda: se o bot não pedir aprovação para subir um servi�
 | `arquivos.editar_varios` | Edita vários arquivos |
 | `arquivos.escrever` | Escreve um arquivo e mostra o diff ao modelo |
 | `arquivos.aplicar` | Aplica mudanças e mostra o diff ao modelo |
-| `arquivos.listar` | Lista arquivos |
+| `arquivos.listar` | Lista arquivos; com `nome`, acha pelo nome em todas as pastas (34.16) |
 | `arquivos.procurar` | Procura em arquivos |
 | `servico.iniciar` | Sobe um servidor que continua de pé entre os passos da execução |
 | `processo.listar` | Mostra processos em segundo plano, incluindo o serviço |
@@ -80,11 +80,14 @@ Quando parar e pedir ajuda: se o bot não pedir aprovação para subir um servi�
 | O aviso de tempo esgotado não diz como pedir mais | O corte por tempo não trouxe a orientação | Confira se o programa demorado foi rodado com `codigo.executar` e se o aviso veio do corte por tempo; se não vier, anote o aviso e mostre para quem cuida do sistema |
 | O bot não sabe que ninguém acompanha | A execução não avisou o bot | Confira se a execução é de agenda, evento, webhook, incidente ou pulso |
 | O bot não recebe a imagem | O modelo não enxerga ou a imagem não foi entregue | Se o modelo não enxerga, ele recebe um aviso no lugar da imagem |
+| A busca por nome diz `[INCOMPLETO]` | A pasta é enorme e o índice dos nomes ainda está sendo montado, ou o disco não é NTFS | Repita daqui a pouco, ou diga em `caminho` uma pasta mais funda |
 | O raciocínio anterior não volta | O item está desligado de fábrica | Ligue com `devolve_raciocinio = true` no `provedores.toml` e reinicie o zylos, pois o campo é lido ao iniciar |
 
 ## 4. Nível Sênior: decisões, limites e riscos
 
 O raciocínio anterior volta só ao mesmo provedor e modelo que o escreveu, no formato da OpenAI. Se o serviço recusar, o pedido é refeito sem ele e isso fica lembrado. O item vem desligado de fábrica porque a medição da 80.8 apontou este item como culpado de uma piora. Para ligar, use `devolve_raciocinio = true` no `provedores.toml`; o campo é lido ao iniciar, e sem o campo o raciocínio não volta.
+
+A busca por nome (34.16) anda pela pasta; no Windows, se passar de 400 ms, monta um índice só de nomes na memória, que some depois de 10 minutos sem uso. Com direito de administrador ele vem da tabela de arquivos do NTFS; sem, de uma passada pela pasta. O zylos não pede elevação, e a resposta só traz o que está na pasta de trabalho do bot. A medida é o teste `medir_numa_pasta_de_verdade`, que só mostra contagens e tempos.
 
 Editar, aplicar mudanças e mexer no repositório mostram o diff ao modelo, com limite de tamanho. Arquivo novo não repete o conteúdo.
 

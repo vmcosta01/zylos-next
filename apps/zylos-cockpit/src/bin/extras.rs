@@ -90,6 +90,7 @@ fn panel_for(key: &str) -> AnyView {
         "modelo-padrao" => view! { <zylos_cockpit::components::configuracao::ModeloPadrao /> }.into_any(),
         // Ajustes automáticos e limites de uso das preferências (F45.13, F16).
         "config-ajustes" => view! { <zylos_cockpit::components::ajustes_automaticos::AjustesAutomaticos /> }.into_any(),
+        "config-recursos" => view! { <zylos_cockpit::components::recursos_desligados::RecursosDesligados /> }.into_any(),
         // F87: a seção da extensão nas Preferências (fora do módulo principal pelo limite de 1 MB).
         "config-extensao" => view! { <zylos_cockpit::components::extensao_painel::ExtensaoDoNavegador /> }.into_any(),
         "config-cotas" => view! { <zylos_cockpit::components::cotas_painel::PainelCotas /> }.into_any(),

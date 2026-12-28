@@ -86,10 +86,7 @@ const COMANDOS: [(&str, Fluxo); 4] = [
 /// que "revise e rode" comece pela revisão. Regra terminada em `=` exige a palavra inteira
 /// ("rode" não pode casar "rodeio"); as outras são prefixos.
 const REGRAS_PALAVRA: [(Fluxo, &[&str]); 4] = [
-    (
-        Fluxo::Revisao,
-        &["revis", "confira", "conferir", "confere", "audit"],
-    ),
+    (Fluxo::Revisao, &["revis", "audit"]),
     (
         Fluxo::Execucao,
         &[
@@ -108,6 +105,39 @@ const REGRAS_PALAVRA: [(Fluxo, &[&str]); 4] = [
         &["rascunh", "escrev", "redij", "redig", "planej"],
     ),
     (Fluxo::Ideia, &["ideia", "pens", "brainstorm"]),
+];
+
+/// "Confira" também é só olhar ("confira no relógio que dia é hoje"): pede revisão apenas
+/// quando a mensagem cita algo escrito.
+const CONFERIR: [&str; 3] = ["confira", "conferir", "confere"];
+
+const ALGO_ESCRITO: [&str; 26] = [
+    "código",
+    "codigo",
+    "códigos",
+    "codigos",
+    "pr",
+    "prs",
+    "diff",
+    "commit",
+    "commits",
+    "mudança",
+    "mudanças",
+    "mudanca",
+    "mudancas",
+    "texto",
+    "textos",
+    "documento",
+    "documentos",
+    "contrato",
+    "contratos",
+    "petição",
+    "peticao",
+    "petições",
+    "peticoes",
+    "minuta",
+    "relatório",
+    "relatorio",
 ];
 
 /// Palavras que negam a seguinte: "não execute" não pede execução.
@@ -181,11 +211,15 @@ pub fn rotear(p: &Pedido) -> Rota {
         .filter(|w| !w.is_empty())
         .collect();
     let negada = |i: usize| i > 0 && NEGACOES.contains(&palavras[i - 1]);
+    let cita_escrito = palavras.iter().any(|w| ALGO_ESCRITO.contains(w));
+    let confere = |fluxo: Fluxo, w: &str| {
+        fluxo == Fluxo::Revisao && cita_escrito && CONFERIR.iter().any(|r| casa(w, r))
+    };
     for (fluxo, regras) in REGRAS_PALAVRA {
         let achada = palavras
             .iter()
             .enumerate()
-            .find(|(i, w)| !negada(*i) && regras.iter().any(|r| casa(w, r)));
+            .find(|(i, w)| !negada(*i) && (regras.iter().any(|r| casa(w, r)) || confere(fluxo, w)));
         if let Some((_, palavra)) = achada {
             return Rota {
                 fluxo,
@@ -313,6 +347,27 @@ mod testes {
         let r = so_mensagem("peço a execução disso");
         assert_eq!(r.fluxo, Fluxo::Execucao);
         assert!(r.precisa_confirmar);
+    }
+
+    #[test]
+    fn conferir_so_e_revisao_de_algo_escrito() {
+        for t in [
+            "Confira no relógio que dia é hoje",
+            "pode conferir se o site está no ar?",
+            "confere a previsão do tempo",
+        ] {
+            assert_eq!(so_mensagem(t).origem, Origem::Padrao, "{t}");
+        }
+        for t in [
+            "confira o código do login",
+            "pode conferir este contrato?",
+            "confere as mudanças do PR",
+        ] {
+            assert_eq!(so_mensagem(t).fluxo, Fluxo::Revisao, "{t}");
+        }
+        // Sem o que revisar, as outras palavras continuam valendo.
+        let r = so_mensagem("rode o comando e confira a saída");
+        assert_eq!(r.fluxo, Fluxo::Execucao);
     }
 
     #[test]

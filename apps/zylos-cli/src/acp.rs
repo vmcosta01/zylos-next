@@ -15,6 +15,8 @@
 //!   vence.
 //! - Modos: "perguntar" recusa tudo o que pede aprovação; "editar" pergunta ao editor;
 //!   "autônomo" aprova sozinho o que o bot pedir (escolha explícita da pessoa no editor).
+//! - Os arquivos, o terminal e os servidores MCP do editor viram ferramentas do bot pela ponte
+//!   de [`crate::acp_editor`] (27.23 e 27.24).
 //! - `session/cancel` cancela a execução no gateway.
 //! - O histórico de cada sessão fica em `~/.zylos/acp/sessoes/<id>.json`: as próximas
 //!   perguntas levam a conversa até ali, e `session/load` reabre a sessão no editor.
@@ -34,6 +36,8 @@ use tokio_util::sync::CancellationToken;
 use zylos_acp::agente::{servir, Motor, Permissao, Sessao};
 use zylos_acp::MotivoFim;
 
+use crate::acp_editor::Ponte;
+
 /// Mais caracteres da conversa anterior levados em cada pergunta.
 const MAX_HISTORICO: usize = 12_000;
 
@@ -50,6 +54,8 @@ struct EstadoSessao {
     historico: Historico,
     /// Execução parada numa pergunta do bot: a próxima fala da pessoa é a resposta.
     aguardando_resposta: Option<String>,
+    /// O editor emprestando arquivos, terminal e servidores MCP às ferramentas do bot.
+    ponte: Option<Ponte>,
 }
 
 pub struct MotorGateway {
@@ -343,13 +349,11 @@ impl Motor for MotorGateway {
         true
     }
 
+    fn mcp_http(&self) -> bool {
+        true
+    }
+
     async fn nova_sessao(&self, s: &Sessao, mcp: Vec<Value>) -> Result<(), String> {
-        if !mcp.is_empty() {
-            tracing::warn!(
-                n = mcp.len(),
-                "servidores MCP do editor ignorados: no modo cliente do gateway as ferramentas são as do bot"
-            );
-        }
         // Confere o gateway e o bot antes de abrir a sessão.
         let bots = self.pedir(self.http.get(url(&self.base, "bots"))).await?;
         let existe = bots["bots"]
@@ -361,6 +365,7 @@ impl Motor for MotorGateway {
         if !existe && !bots.is_null() {
             return Err(format!("o bot {} não existe neste gateway", self.bot));
         }
+        let ponte = Ponte::abrir(self.http.clone(), &self.base, s.clone(), &mcp).await;
         if let Ok(mut m) = self.sessoes.lock() {
             m.insert(
                 s.id.clone(),
@@ -371,13 +376,14 @@ impl Motor for MotorGateway {
                         turnos: vec![],
                     },
                     aguardando_resposta: None,
+                    ponte,
                 },
             );
         }
         Ok(())
     }
 
-    async fn carregar_sessao(&self, s: &Sessao, _mcp: Vec<Value>) -> Result<(), String> {
+    async fn carregar_sessao(&self, s: &Sessao, mcp: Vec<Value>) -> Result<(), String> {
         let arq = self.arquivo(&s.id).ok_or("id de sessão inválido")?;
         let h: Historico = serde_json::from_slice(
             &std::fs::read(&arq).map_err(|_| format!("sessão {} não encontrada", s.id))?,
@@ -387,12 +393,14 @@ impl Motor for MotorGateway {
             s.fala_do_usuario(p);
             s.texto(r);
         }
+        let ponte = Ponte::abrir(self.http.clone(), &self.base, s.clone(), &mcp).await;
         if let Ok(mut m) = self.sessoes.lock() {
             m.insert(
                 s.id.clone(),
                 EstadoSessao {
                     historico: h,
                     aguardando_resposta: None,
+                    ponte,
                 },
             );
         }
@@ -406,10 +414,14 @@ impl Motor for MotorGateway {
         cancelar: CancellationToken,
     ) -> Result<MotivoFim, String> {
         let fala = zylos_acp::texto_dos_blocos(&blocos);
-        let (historico, aguardando) = {
+        let (historico, aguardando, ponte) = {
             let mut m = self.sessoes.lock().map_err(|_| "trava")?;
             let e = m.entry(s.id.clone()).or_default();
-            (e.historico.clone(), e.aguardando_resposta.take())
+            (
+                e.historico.clone(),
+                e.aguardando_resposta.take(),
+                e.ponte.as_ref().map(|p| p.id().to_string()),
+            )
         };
         let exec_id = match aguardando {
             Some(id) => {
@@ -422,11 +434,16 @@ impl Motor for MotorGateway {
                 id
             }
             None => {
+                let mut corpo =
+                    json!({"tarefa": self.tarefa(&historico, &s.cwd, &fala), "conversa_id": s.id});
+                if let Some(id) = ponte {
+                    corpo["editor"] = json!(id);
+                }
                 let v = self
                     .pedir(
                         self.http
                             .post(url(&self.base, &format!("bots/{}/executar", self.bot)))
-                            .json(&json!({"tarefa": self.tarefa(&historico, &s.cwd, &fala), "conversa_id": s.id})),
+                            .json(&corpo),
                     )
                     .await?;
                 v["execucao_id"]

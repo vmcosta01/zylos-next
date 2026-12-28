@@ -13,9 +13,9 @@ use zylos_extensao_nucleo::pagina::{Bruto, Campo, Papel, MAX_TEXTO};
 use crate::visivel::{valor, Visao};
 
 /// Nós visitados antes de parar.
-const MAX_NOS: usize = 200_000;
+pub(crate) const MAX_NOS: usize = 200_000;
 
-const PULADOS: &[&str] = &[
+pub(crate) const PULADOS: &[&str] = &[
     "script", "style", "noscript", "template", "iframe", "object", "embed", "head", "canvas",
     "audio", "video",
 ];
@@ -213,7 +213,7 @@ impl Percurso<'_> {
 
 /// Os filhos na ordem em que aparecem: sombra aberta no lugar dos filhos, e o conteúdo que foi
 /// encaixado num `slot`.
-fn filhos(elemento: &Element) -> Vec<Node> {
+pub(crate) fn filhos(elemento: &Element) -> Vec<Node> {
     if let Some(sombra) = elemento.shadow_root() {
         return lista(&sombra.child_nodes());
     }
@@ -231,7 +231,7 @@ fn filhos(elemento: &Element) -> Vec<Node> {
     lista(&elemento.child_nodes())
 }
 
-fn lista(nos: &NodeList) -> Vec<Node> {
+pub(crate) fn lista(nos: &NodeList) -> Vec<Node> {
     (0..nos.length()).filter_map(|i| nos.item(i)).collect()
 }
 
@@ -299,7 +299,7 @@ fn campo(janela: &Window, elemento: &Element, visao: Visao) -> Option<Bruto> {
     })
 }
 
-fn escolhidos(lista: &HtmlSelectElement) -> String {
+pub(crate) fn escolhidos(lista: &HtmlSelectElement) -> String {
     let opcoes = lista.selected_options();
     (0..opcoes.length())
         .filter_map(|i| opcoes.item(i)?.dyn_into::<HtmlOptionElement>().ok())
@@ -309,11 +309,11 @@ fn escolhidos(lista: &HtmlSelectElement) -> String {
 }
 
 /// O rótulo que a pessoa vê, senão o que o campo diz de si.
-fn rotulo(elemento: &Element, rotulos: Option<NodeList>) -> String {
+pub(crate) fn rotulo(elemento: &Element, rotulos: Option<NodeList>) -> String {
     let dos_rotulos = rotulos.as_ref().map(lista).unwrap_or_default();
     let texto = dos_rotulos
         .iter()
-        .filter_map(Node::text_content)
+        .map(texto_do_rotulo)
         .collect::<Vec<_>>()
         .join(" ");
     let atributos = ["aria-label", "placeholder", "title", "name"];
@@ -322,6 +322,20 @@ fn rotulo(elemento: &Element, rotulos: Option<NodeList>) -> String {
         .map(|t| espacos_simples(&t))
         .find(|t| !t.is_empty())
         .unwrap_or_default()
+}
+
+/// O texto do rótulo, sem o que é dos controles dentro dele, como as opções de uma lista.
+fn texto_do_rotulo(no: &Node) -> String {
+    if no.node_type() == Node::TEXT_NODE {
+        return no.text_content().unwrap_or_default();
+    }
+    let de_controle = ["select", "textarea", "button", "script", "style"];
+    let elemento = no.dyn_ref::<Element>();
+    if elemento.is_some_and(|e| de_controle.contains(&e.local_name().as_str())) {
+        return String::new();
+    }
+    let filhos = lista(&no.child_nodes());
+    filhos.iter().map(texto_do_rotulo).collect()
 }
 
 /// Espaços juntos viram um só; quebra de linha fica.

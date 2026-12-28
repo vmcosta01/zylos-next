@@ -440,16 +440,29 @@ pub async fn robots_permite(url: &Url, op: &OpcoesWeb) -> bool {
 /// HTML → (título, Markdown do conteúdo principal com links numerados).
 pub fn html_para_markdown(html: &str, url: &str) -> (String, String) {
     let (titulo, conteudo) =
-        match dom_smoothie::Readability::new(html, Some(url), None).and_then(|mut r| r.parse()) {
-            Ok(a) if !a.text_content.trim().is_empty() => (a.title, a.content.to_string()),
-            _ => (String::new(), html.to_string()),
-        };
+        conteudo_principal(html, url).unwrap_or_else(|| (String::new(), html.to_string()));
     let md = htmd::HtmlToMarkdown::builder()
         .skip_tags(vec!["script", "style", "noscript", "iframe", "svg", "form"])
         .build()
         .convert(ficha_sem_cabecalho(&conteudo))
         .unwrap_or_default();
     (titulo.trim().to_string(), numerar_links(&md))
+}
+
+/// (título, HTML) da parte principal da página; `None` quando não dá para separar.
+fn conteudo_principal(html: &str, url: &str) -> Option<(String, String)> {
+    // A página vem de fora: um `unwrap` da biblioteca perde só a separação, não a execução.
+    std::panic::catch_unwind(|| {
+        let mut r = dom_smoothie::Readability::new(html, Some(url), None).ok()?;
+        // Página de quadros (`frameset`) não tem `body`, e a biblioteca conta com ele (defeito 237).
+        if !r.doc.select_single("body").exists() {
+            return None;
+        }
+        let a = r.parse().ok()?;
+        (!a.text_content.trim().is_empty()).then(|| (a.title, a.content.to_string()))
+    })
+    .ok()
+    .flatten()
 }
 
 /// Numa tabela de ficha (`<tr><th>Código</th><td>X1</td></tr>`), o conversor toma a primeira
@@ -936,6 +949,20 @@ mod tests {
         </article><footer>rodapé</footer></body></html>"#;
 
     /// 145: a ficha do produto perdia a primeira linha, e o código saía nulo na extração.
+    #[test]
+    fn pagina_de_quadros_sem_body_nao_derruba() {
+        let ler = |h: &str| html_para_markdown(h, "https://antigo.example/");
+        // A entrada que o fuzz achou (defeito 237) e páginas de quadros comuns.
+        ler("<htm;</script><frameset/p></body>crmptml>");
+        ler("<html><frameset></frameset></html>");
+        let (titulo, md) = ler(
+            r#"<html><head><title>Loja</title></head><frameset cols="20%,80%">
+            <frame src="menu.html"><frame src="centro.html"></frameset></html>"#,
+        );
+        assert_eq!(titulo, "");
+        assert!(md.contains("Loja"), "volta ao HTML bruto: {md}");
+    }
+
     #[test]
     fn tabela_de_ficha_mantem_todas_as_celulas() {
         let html = "<html><body><main><h1>Caneca</h1><table>\

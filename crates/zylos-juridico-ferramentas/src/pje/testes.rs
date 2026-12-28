@@ -308,3 +308,157 @@ async fn numero_e_grau_errados_sao_recusados() {
         assert!(matches!(r, Err(ErroFerramenta::ArgumentosInvalidos(_))));
     }
 }
+
+/// F92.2 e F92.3: o que o tribunal lista e o bot não leu aparece no fim da resposta, venha o
+/// motivo de onde vier; o que foi entregue sai do rastro, não do que o modelo diz.
+#[tokio::test]
+async fn pecas_nao_lidas_e_roteiro_acompanham_a_resposta() {
+    let inicial = pdf(&["o autor pede a rescisao do contrato"]);
+    let defesa = pdf(&["a re nega o atraso na entrega"]);
+    let imagem = pdf(&[""]);
+    let lista: String = [
+        ("1002", "Contestação"),
+        ("1001", "Petição inicial"),
+        ("1003", "Laudo"),
+        ("1004", "Intimação eletrônica"),
+        ("1005", "Cópia da inicial"),
+    ]
+    .map(|(id, nome)| doc(id, nome, None))
+    .concat();
+    let b = bancada(vec![
+        resposta(PUBLICO, &lista),
+        resposta(PUBLICO, &doc("1002", "Contestação", Some(&defesa))),
+        resposta(PUBLICO, &doc("1001", "Petição inicial", Some(&inicial))),
+        resposta(PUBLICO, &doc("1003", "Laudo", Some(&imagem))),
+        resposta(PUBLICO, &doc("1005", "Cópia da inicial", Some(&inicial))),
+    ])
+    .await;
+    b.ler().await.unwrap();
+    let autos = crate::caso::Autos::novo(b.casa.path().into());
+    let chamar = |a: Value| {
+        let mut a = a;
+        a["processo"] = json!(NUMERO);
+        autos.executar(a, &b.ctx)
+    };
+    let rastro = |s: &Saida| s.dados.as_ref().unwrap()["rastro"].clone();
+    let texto = |s: &Saida| match s.partes.as_slice() {
+        [zylos_pensar::conversa::Parte::Texto { texto, .. }] => texto.clone(),
+        outra => panic!("{outra:?}"),
+    };
+
+    let lida = chamar(json!({"peca": "1g-1002"})).await.unwrap();
+    assert!(
+        texto(&lida).contains("a re nega o atraso"),
+        "{}",
+        texto(&lida)
+    );
+    let erro = chamar(json!({"peca": "1g-1003"})).await.unwrap_err();
+    assert!(erro.to_string().contains("sem texto legível"), "{erro}");
+    for parte in [json!(0), json!(-1), json!("dois")] {
+        let erro = chamar(json!({"peca": "1g-1002", "parte": parte})).await;
+        assert!(matches!(erro, Err(ErroFerramenta::ArgumentosInvalidos(_))));
+    }
+    let erro = chamar(json!({"peca": "1g-1002", "parte": 2})).await;
+    assert!(erro.unwrap_err().to_string().contains("tem 1 parte"));
+    let erro = chamar(json!({"peca": "9"})).await.unwrap_err();
+    assert!(erro.to_string().contains("1g-1001"), "{erro}");
+    assert!(chamar(json!({"peca": "1g-1002", "achar": "x"}))
+        .await
+        .is_err());
+
+    let resposta = "Li tudo. \"o autor pede a rescisao\" (1g-1001).";
+    let fim = autos
+        .ao_concluir(resposta, &[rastro(&lida)], &b.ctx)
+        .await
+        .unwrap();
+    assert!(
+        fim.contains(
+            "4 ao todo, 1 citada(s) na resposta, 1 lida(s) sem nada a aproveitar, 2 não lida(s)"
+        ),
+        "{fim}"
+    );
+    assert!(
+        fim.contains("1g-1003 (Laudo)") && fim.contains("sem texto legível"),
+        "{fim}"
+    );
+    assert!(
+        fim.contains("1g-1004 (Intimação eletrônica): não baixada: pode ser intimação"),
+        "{fim}"
+    );
+
+    // A saída que o laço encurtou não vale como leitura.
+    let mut cortada = rastro(&lida);
+    cortada["cortada"] = json!(true);
+    let fim = autos.ao_concluir("", &[cortada], &b.ctx).await.unwrap();
+    assert!(
+        fim.contains("1g-1002 (Contestação), pág. 1: não foi aberta"),
+        "{fim}"
+    );
+
+    // Listar não é analisar; procurar rende só uma linha.
+    let lista = chamar(json!({})).await.unwrap();
+    assert_eq!(autos.ao_concluir("", &[rastro(&lista)], &b.ctx).await, None);
+    let achou = chamar(json!({"achar": "atraso"})).await.unwrap();
+    let fim = autos
+        .ao_concluir("", &[rastro(&achou)], &b.ctx)
+        .await
+        .unwrap();
+    assert!(
+        fim.contains("Só procurei trechos") && fim.contains("4 de 4"),
+        "{fim}"
+    );
+
+    let r = chamar(json!({"roteiro": [{"peca": "1g-1002", "motivo": "a versão da ré", "pagina": 1}, {"peca": "inventada"}]}))
+        .await
+        .unwrap();
+    assert!(
+        texto(&r).contains("RECUSADO: não há peça inventada"),
+        "{}",
+        texto(&r)
+    );
+    let fim = autos
+        .ao_concluir("", &[rastro(&lida), rastro(&r)], &b.ctx)
+        .await
+        .unwrap();
+    let onde = |t: &str| fim.find(t).unwrap_or_else(|| panic!("{t}: {fim}"));
+    assert!(onde("(1g-1001") < onde("(1g-1002"), "{fim}");
+    assert!(fim.contains("a versão da ré\n"), "{fim}");
+    assert!(fim.contains("(1g-1004, 05/03/2026)"), "{fim}");
+}
+
+/// A capa vai junto do texto da peça sigilosa, para a máscara aprender os nomes.
+#[tokio::test]
+async fn peca_de_processo_sigiloso_leva_a_capa_e_respeita_a_revogacao() {
+    let b = bancada(vec![
+        resposta(SIGILOSO, &doc("1001", "Petição inicial", None)),
+        resposta(
+            SIGILOSO,
+            &doc(
+                "1001",
+                "Petição inicial",
+                Some(&pdf(&["fulana pede alimentos"])),
+            ),
+        ),
+    ])
+    .await;
+    b.estado()
+        .liberar(NUMERO, "ana", "causa do cliente")
+        .unwrap();
+    b.ler().await.unwrap();
+    let autos = crate::caso::Autos::novo(b.casa.path().into());
+    let a = json!({"processo": NUMERO, "peca": "1g-1001"});
+    let s = autos.executar(a.clone(), &b.ctx).await.unwrap();
+    let t = format!("{:?}", s.partes);
+    assert!(
+        t.contains("Processo em segredo de justiça.") && t.contains("Autor: FULANA DE EXEMPLO"),
+        "{t}"
+    );
+    b.estado().revogar(NUMERO, "ana").unwrap();
+    assert!(autos.executar(a, &b.ctx).await.is_err());
+    let rastro = s.dados.unwrap()["rastro"].clone();
+    let fim = autos.ao_concluir("", &[rastro], &b.ctx).await.unwrap();
+    assert!(
+        fim.contains("Não consegui conferir") && !fim.contains("1g-1001"),
+        "{fim}"
+    );
+}

@@ -856,6 +856,10 @@ pub fn extrair_conversa(lingua: Lingua, v: &Value) -> Result<RespostaConversa, E
                         cifrado: b["data"].as_str().map(str::to_string),
                         origem: None,
                     }),
+                    // Com chave interna do `serde_json`, o bloco gravado não se releria.
+                    Some(tipo) if crate::falhas::tem_chave_interna(b) => {
+                        tracing::warn!(tipo, "bloco da Anthropic com chave reservada descartado");
+                    }
                     // Tipo que o zylos não conhece (tipo novo da API, ferramenta do
                     // servidor etc.): fica guardado como veio, para voltar igual ao
                     // provedor. Não é texto da resposta.
@@ -1562,6 +1566,21 @@ mod tests {
             !s.contains("server_tool_use") && !s.contains("web_search"),
             "{s}"
         );
+    }
+
+    /// Um bloco com chave interna do `serde_json` deixaria a execução gravada sem releitura.
+    #[test]
+    fn bloco_desconhecido_com_chave_interna_fica_de_fora() {
+        let a = json!({
+            "content": [
+                {"type": "server_tool_use", "id": "s1", "name": "web_search",
+                 "input": {"q": "x", "$serde_json::private::RawValue": "{}"}},
+                {"type": "text", "text": "achei"}
+            ],
+            "stop_reason": "end_turn"
+        });
+        let r = extrair_conversa(Lingua::AnthropicMessages, &a).unwrap();
+        assert_eq!(r.partes, vec![Parte::texto("achei")]);
     }
 
     /// O raciocínio da Anthropic volta com a assinatura (exigido no meio do uso de

@@ -11,6 +11,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::time::Duration;
 
 use async_trait::async_trait;
 use serde_json::{json, Value};
@@ -29,6 +30,14 @@ const MAX_TEXTO: usize = 4000;
 /// Fração do caminho entre o limiar e a melhor similaridade abaixo da qual um achado por
 /// significado fica de fora.
 const CORTE_RELATIVO: f32 = 0.7;
+
+/// Quanto `memoria.lembrar` espera pelo vetor. O fato já está gravado: passado isto, o vetor
+/// termina por trás, porque o modelo local pode levar dezenas de segundos.
+const ESPERA_VETOR: Duration = Duration::from_secs(2);
+
+/// Quanto `memoria.buscar` espera pela busca por significado antes de seguir só com as
+/// palavras. Menor que o prazo que o agente dá à busca automática (10 s).
+const ESPERA_SIGNIFICADO: Duration = Duration::from_secs(8);
 
 fn colecao(dono: &str) -> String {
     format!("memoria:{dono}")
@@ -133,6 +142,63 @@ pub struct Vetores {
     pub minimo: f32,
 }
 
+impl Vetores {
+    /// Calcula o vetor da lembrança já gravada, sem segurar quem gravou além de
+    /// [`ESPERA_VETOR`].
+    async fn indexar(&self, grafo: &Arc<ContextGraph>, id: NodeId, colecao: String) {
+        let tarefa = indexar_atual(grafo.clone(), self.indice.clone(), id, colecao);
+        let tarefa = tokio::spawn(async move {
+            if let Err(e) = tarefa.await {
+                tracing::warn!(erro = %e, "memória sem vetor");
+            }
+        });
+        if tokio::time::timeout(ESPERA_VETOR, tarefa).await.is_err() {
+            tracing::info!("o vetor da memória continua sendo calculado");
+        }
+    }
+
+    /// Busca por significado, em até [`ESPERA_SIGNIFICADO`].
+    async fn buscar(
+        &self,
+        colecao: &str,
+        consulta: &str,
+    ) -> Result<Vec<zylos_rag::Achado>, String> {
+        let busca = self
+            .indice
+            .buscar_com_minimo(colecao, consulta, 20, self.minimo);
+        tokio::time::timeout(ESPERA_SIGNIFICADO, busca)
+            .await
+            .unwrap_or_else(|_| Err("não respondeu no prazo".to_string()))
+    }
+}
+
+/// Põe no índice o texto que a lembrança tem agora. Enquanto o vetor é calculado ela pode mudar
+/// ou ser esquecida, então confere de novo depois: texto esquecido não fica no índice.
+async fn indexar_atual(
+    grafo: Arc<ContextGraph>,
+    indice: Arc<Indice>,
+    id: NodeId,
+    colecao: String,
+) -> Result<(), String> {
+    let nome = id.as_str();
+    let mut feito: Option<String> = None;
+    loop {
+        let Some(no) = grafo.get_node(id).await.map_err(|e| e.to_string())? else {
+            indice.remover(&colecao, &nome)?;
+            return Ok(());
+        };
+        let texto = texto_de(&no).to_string();
+        if feito.as_ref() == Some(&texto) {
+            return Ok(());
+        }
+        // Texto que já tem vetor não é calculado de novo.
+        indice
+            .adicionar_sem_titulo(&colecao, &nome, "memoria", &texto)
+            .await?;
+        feito = Some(texto);
+    }
+}
+
 struct Lembrar {
     perfil: Perfil,
     grafo: Arc<ContextGraph>,
@@ -234,6 +300,10 @@ impl Ferramenta for Lembrar {
             }
             let provas = forca::provas(&n.content);
             self.grafo.update_node(n.clone()).await.map_err(falha)?;
+            // O texto pode ter crescido, ou o vetor não ter ficado pronto da outra vez.
+            if let Some(v) = &self.vetores {
+                v.indexar(&self.grafo, n.id, colecao(&dono)).await;
+            }
             return Ok(Saida::texto(format!(
                 "Já estava guardado (id {}); contei mais uma prova ({provas} ao todo).{aviso}",
                 n.id
@@ -297,15 +367,7 @@ impl Ferramenta for Lembrar {
             n.tags = no.tags;
             self.grafo.update_node(n.clone()).await.map_err(falha)?;
             if let Some(v) = &self.vetores {
-                let col = colecao(&dono);
-                let _ = v.indice.remover(&col, &n.id.as_str());
-                if let Err(e) = v
-                    .indice
-                    .adicionar_sem_titulo(&col, &n.id.as_str(), "memoria", &texto)
-                    .await
-                {
-                    tracing::warn!(erro = %e, "memória sem vetor");
-                }
+                v.indexar(&self.grafo, n.id, colecao(&dono)).await;
             }
             return Ok(Saida::texto(format!(
                 "Atualizado (id {}): antes \"{antes}\", agora \"{texto}\". A versão antiga ficou no histórico.{aviso}",
@@ -315,13 +377,7 @@ impl Ferramenta for Lembrar {
         }
         let id = self.grafo.add_node(no).await.map_err(falha)?;
         if let Some(v) = &self.vetores {
-            if let Err(e) = v
-                .indice
-                .adicionar_sem_titulo(&colecao(&dono), &id.as_str(), "memoria", &texto)
-                .await
-            {
-                tracing::warn!(erro = %e, "memória sem vetor");
-            }
+            v.indexar(&self.grafo, id, colecao(&dono)).await;
         }
         Ok(Saida::texto(format!("Guardado (id {id}).{aviso}"))
             .com_dados(json!({"id": id.as_str(), "novo": true, "removidos": removidos})))
@@ -453,11 +509,7 @@ impl Ferramenta for Buscar {
         let texto_consulta = a["consulta"].as_str().unwrap_or_default();
         let mut lista_vetor: Vec<usize> = Vec::new();
         if let (Some(v), false) = (&self.vetores, texto_consulta.trim().is_empty()) {
-            match v
-                .indice
-                .buscar_com_minimo(&colecao(&dono(ctx)), texto_consulta, 20, v.minimo)
-                .await
-            {
+            match v.buscar(&colecao(&dono(ctx)), texto_consulta).await {
                 Ok(achados) => {
                     // Além do limiar, só entra o que fica perto do melhor achado: com o
                     // e5, textos sem relação passam do limiar por pouco (F22.5).
@@ -1546,5 +1598,62 @@ mod tests {
         // A palavra só existe na versão nova: naquele dia ele não sabia.
         assert!(texto(&busca("segunda", "2026-03-12")).contains("não havia nada"));
         assert!(texto(&busca("", "2026-02-01")).contains("não havia nada"));
+    }
+
+    /// Um modelo que leva um minuto por texto.
+    struct Lento;
+
+    #[async_trait]
+    impl zylos_rag::Embeddings for Lento {
+        fn nome(&self) -> String {
+            "lento".into()
+        }
+        async fn vetores(&self, textos: &[String]) -> Result<Vec<Vec<f32>>, String> {
+            tokio::time::sleep(Duration::from_secs(60)).await;
+            Ok(textos.iter().map(|_| vec![1.0, 0.0]).collect())
+        }
+    }
+
+    /// Defeito 228: com o modelo lento, gravar e buscar respondem no prazo, o vetor chega
+    /// depois, e o que foi esquecido no meio do cálculo não volta ao índice.
+    #[tokio::test(start_paused = true)]
+    async fn modelo_lento_nao_segura_a_memoria() {
+        let d = tempfile::tempdir().unwrap();
+        let grafo = Arc::new(ContextGraph::open(d.path().join("memoria.db")).unwrap());
+        let indice = Arc::new(Indice::abrir(&d.path().join(VETORES), Arc::new(Lento)).unwrap());
+        let vetores = Vetores {
+            indice: indice.clone(),
+            minimo: 0.5,
+        };
+        let fs = ferramentas_com(grafo, Some(vetores));
+        let ctx = Contexto::default();
+        let col = colecao(&dono(&ctx));
+        let inicio = tokio::time::Instant::now();
+        let mut ids = Vec::new();
+        for t in ["O deploy é na sexta à noite", "A cor preferida é verde"] {
+            let s = fs[0].executar(json!({"texto": t}), &ctx).await.unwrap();
+            ids.push(s.dados.unwrap()["id"].as_str().unwrap().to_string());
+        }
+        assert!(inicio.elapsed() < Duration::from_secs(5));
+        assert!(indice.documentos(&col).unwrap().is_empty());
+
+        let achou = fs[1].executar(json!({"consulta": "deploy"}), &ctx).await;
+        assert!(texto(&achou.unwrap()).contains("sexta"));
+        assert!(inicio.elapsed() < Duration::from_secs(15));
+
+        fs[2].executar(json!({"id": ids[1]}), &ctx).await.unwrap();
+        let nomes = || -> Vec<String> {
+            let docs = indice.documentos(&col).unwrap();
+            docs.into_iter().map(|x| x.nome).collect()
+        };
+        tokio::time::sleep(Duration::from_secs(600)).await;
+        assert_eq!(nomes(), [ids[0].clone()]);
+
+        // Lembrança que ficou sem vetor ganha um quando o fato é repetido.
+        indice.remover(&col, &ids[0]).unwrap();
+        let repetido = json!({"texto": "O deploy é na sexta à noite"});
+        fs[0].executar(repetido, &ctx).await.unwrap();
+        tokio::time::sleep(Duration::from_secs(600)).await;
+        assert_eq!(nomes(), [ids[0].clone()]);
     }
 }

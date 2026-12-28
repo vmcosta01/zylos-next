@@ -44,6 +44,8 @@ pub enum AcaoDecisor {
         #[arg(long, default_value = "zylos")]
         semente: String,
     },
+    /// Cria, rotula e junta exemplos inventados para treinar o decisor (F77.5).
+    Exemplos(crate::decisor_exemplos::ArgsExemplos),
 }
 
 /// Pasta padrão dos registros do decisor: `~/.zylos/decisor`.
@@ -65,6 +67,7 @@ pub fn rodar(a: ArgsDecisor, json: bool) -> Result<()> {
             fracao_validacao,
             semente,
         } => exportar(pasta, saida, fracao_validacao, semente),
+        AcaoDecisor::Exemplos(a) => crate::decisor_exemplos::rodar(a, json),
     }
 }
 

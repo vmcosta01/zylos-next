@@ -56,6 +56,8 @@ Rode `ZYLOS_SEED=<n> ITERATIONS=1 cargo test -p <pacote> <teste>`.
 Sem essa variável, nada sai desta máquina.
 5. Para mudar o intervalo do sinal, defina `ZYLOS_VIGIA_SEGUNDOS`.
 O padrão é 300; só vale com `ZYLOS_VIGIA_URL`.
+6. O aviso na tela já vem ligado: se o gateway passa dois ciclos sem responder, aparece
+uma caixa "Zylos parou de responder". Para desligar, defina `ZYLOS_AVISO_PARADA=0` no serviço.
 
 ### Comandos, variáveis e falhas
 
@@ -66,6 +68,8 @@ O padrão é 300; só vale com `ZYLOS_VIGIA_URL`.
 | Semente de teste | `ZYLOS_SEED` | Repete o mesmo caso de sorteio |
 | Vigia externo | `ZYLOS_VIGIA_URL` | Endereço que recebe o sinal de vida |
 | Intervalo do sinal | `ZYLOS_VIGIA_SEGUNDOS` | Padrão 300; só vale com `ZYLOS_VIGIA_URL` |
+| Aviso na tela | `ZYLOS_AVISO_PARADA` | `0` desliga; qualquer outro valor deixa ligado |
+| Episódio aberto | `<dados>/sentinela-gateway.json` | Quando e por que avisou; some depois de 30 respostas seguidas (5 min) |
 
 | Sintoma | Causa provável | Conserto |
 |---|---|---|
@@ -74,6 +78,7 @@ O padrão é 300; só vale com `ZYLOS_VIGIA_URL`.
 | Teste falha sempre do mesmo jeito | Semente não foi fixada | Rode com `ZYLOS_SEED=<n> ITERATIONS=1` |
 | Nenhum sinal sai para fora | `ZYLOS_VIGIA_URL` não está definida | Defina a variável com um endereço real |
 | Sinal para de chegar | Gateway sem saúde recente | Confira o gateway; o sinal só sai com gateway saudável |
+| O gateway parou e nada apareceu na tela | O sistema recusou o aviso, ou o episódio já tinha sido avisado | Procure `sentinela:` no log do daemon; veja `sentinela-gateway.json` |
 | Falha ao enviar o sinal | Erro de rede ou endereço | Só vai para o log; nada para nem reinicia |
 
 ### Limites e riscos
@@ -93,3 +98,4 @@ O padrão é 300; só vale com `ZYLOS_VIGIA_URL`.
 | 62.1 | Testes que falham sempre do mesmo jeito: relógio de teste controlado e número-se… | `crates/zylos-relogio` (`RelogioFalso`, `semente::para_cada`); `fila_sorteada_bate_com_a_semente` |
 | 62.4 | Vigia de travamento do gateway e do daemon: mede quanto tempo o laço principal f… | `zylos_relogio::vigia` no gateway (`/health/detalhada` campo `vigia`) e no daemon; 13 testes do crate |
 | 63.15 | Vigia do vigia, opcional | `apps/zylos-daemon/src/vigia.rs`: `ZYLOS_VIGIA_URL`, sinal só com gateway rodando e saúde recente; sem configuração nada sai |
+| C17 | Aviso de prioridade alta quando o gateway fica 2 ciclos sem batimento | `apps/zylos-daemon/src/sentinela.rs`, `apps/zylos-daemon/src/aviso_sistema.rs`; no app, `ouvir_sinal` em `apps/zylos-desktop/src-tauri/src/gateway.rs` |

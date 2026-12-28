@@ -354,6 +354,7 @@ impl Sessoes {
     /// URL pedida e a final passam pela mesma proteção contra endereços internos.
     pub async fn html_com_roteiro(&self, url: &str, r: &Roteiro) -> Result<String, ErroFerramenta> {
         let u = self.checar_url(url).await?;
+        let mut motivo_leve = None;
         // Nunca com login (perfil ou cookies) nem com ações na página.
         if r.vazio() {
             let uso =
@@ -366,14 +367,18 @@ impl Sessoes {
                 match leve.html(self, &u).await {
                     Ok(html) => return Ok(html),
                     Err(motivo) => {
-                        tracing::info!(%motivo, "motor leve não serviu; abrindo o Chrome")
+                        tracing::info!(%motivo, "motor leve não serviu; abrindo o Chrome");
+                        motivo_leve = Some(motivo);
                     }
                 }
             }
         }
         let aba = match &r.perfil {
             Some(p) => self.do_perfil(p).await?.nova_aba().await.map_err(falha)?,
-            None => self.aba_isolada().await?,
+            None => self.aba_isolada().await.map_err(|e| match &motivo_leve {
+                Some(m) => ErroFerramenta::falhou(format!("{e} (antes, o motor leve: {m})")),
+                None => e,
+            })?,
         };
         let resultado = async {
             aba.definir_cookies(cookies_cdp(&r.cookies, &u))

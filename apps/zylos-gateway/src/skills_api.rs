@@ -413,16 +413,18 @@ struct PedidoImportar {
 }
 
 /// Faz a prévia da skill achada em `pasta` e, se o pedido traz a impressão, instala em `raiz`.
-/// Puro de rede: a rota já abriu (clonou) a fonte.
+/// Puro de rede: a rota já abriu (clonou) a fonte, e `conferir` é a consulta ao OSV (32.9).
 fn previa_ou_instalar(
     pasta: &Path,
     pedido: &PedidoImportar,
     raiz: &Path,
     hosts: &[String],
+    conferir: impl FnOnce(&mut zylos_ferramentas::skills_importar::Previa),
 ) -> Result<serde_json::Value, String> {
     use zylos_ferramentas::skills_importar as imp;
     let origem = imp::achar(pasta, pedido.nome.as_deref())?;
-    let p = imp::previa(&origem, raiz, hosts)?;
+    let mut p = imp::previa(&origem, raiz, hosts)?;
+    conferir(&mut p);
     let corpo = serde_json::json!({
         "nome": p.nome,
         "descricao": p.descricao,
@@ -472,7 +474,13 @@ async fn post_importar(_quem: IdentidadeAdmin, Json(pedido): Json<PedidoImportar
             .cloned()
             .ok_or_else(|| "nenhuma pasta de skills configurada".to_string())?;
         let hosts = zylos_ferramentas::skills::hosts_aceitos(&ambiente);
-        previa_ou_instalar(&fonte.pasta, &pedido, &raiz, &hosts)
+        let osv = zylos_ferramentas::osv::Osv::do_ambiente(&ambiente)?;
+        let rt = tokio::runtime::Handle::current();
+        previa_ou_instalar(&fonte.pasta, &pedido, &raiz, &hosts, |p| {
+            rt.block_on(zylos_ferramentas::skills_importar::conferir_dependencias(
+                p, &osv,
+            ))
+        })
     })
     .await;
     match r {
@@ -578,15 +586,19 @@ mod tests {
             impressao: None,
             aceitar_copyleft: false,
         };
-        let v = previa_ou_instalar(fonte.path(), &pedido, raiz.path(), &[]).unwrap();
+        let v = previa_ou_instalar(fonte.path(), &pedido, raiz.path(), &[], |_| ()).unwrap();
         assert_eq!(v["nome"], "resumir");
         assert_eq!(v["licenca"], "MIT");
         assert_eq!(v["bloqueada"], false);
         assert!(!raiz.path().join("resumir").exists(), "prévia não grava");
         pedido.impressao = Some("sha256:outra".into());
-        assert!(previa_ou_instalar(fonte.path(), &pedido, raiz.path(), &[]).is_err());
+        assert!(previa_ou_instalar(fonte.path(), &pedido, raiz.path(), &[], |_| ()).is_err());
         pedido.impressao = v["impressao"].as_str().map(String::from);
-        let v = previa_ou_instalar(fonte.path(), &pedido, raiz.path(), &[]).unwrap();
+        let malicioso = |p: &mut zylos_ferramentas::skills_importar::Previa| {
+            p.osv.bloqueada = true;
+        };
+        assert!(previa_ou_instalar(fonte.path(), &pedido, raiz.path(), &[], malicioso).is_err());
+        let v = previa_ou_instalar(fonte.path(), &pedido, raiz.path(), &[], |_| ()).unwrap();
         assert_eq!(v["instalada"], true);
         assert!(raiz.path().join("resumir/zylos-origem.json").is_file());
     }
