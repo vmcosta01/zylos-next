@@ -304,7 +304,7 @@ Procedimentos técnicos passo a passo para operar e recuperar o sistema.
 - [POP — WASM Build Troubleshoot (Procedimento Operacional Padrão)](../runbooks/pop-wasm-build-troubleshoot.md) · `runbooks/pop-wasm-build-troubleshoot.md`
 - [POP — WASM Source Maps Upload para Sentry](../runbooks/pop-wasm-source-maps.md) · `runbooks/pop-wasm-source-maps.md`
 - [RB-Accessibility-Audit — Auditoria de Acessibilidade (WCAG 2.1 AA) do Cockpit](../runbooks/rb-accessibility-audit.md) · `runbooks/rb-accessibility-audit.md`
-- [Runbook: páginas do segundo cérebro (F89.2 a F89.16)](../runbooks/rb-paginas-do-cerebro.md) · `runbooks/rb-paginas-do-cerebro.md`
+- [Runbook: páginas do segundo cérebro (F89.2 a F89.15)](../runbooks/rb-paginas-do-cerebro.md) · `runbooks/rb-paginas-do-cerebro.md`
 - [Runbook: prova do segundo cérebro (F89.1)](../runbooks/rb-segundo-cerebro.md) · `runbooks/rb-segundo-cerebro.md`
 - [RB-Sentinel-Threshold-Tuning — Runbook de Ajuste de Thresholds e Redução de Falsos Positivos](../runbooks/rb-sentinel-threshold-tuning.md) · `runbooks/rb-sentinel-threshold-tuning.md`
 - [RB-012: WebRTC Relay — Diagnóstico e Monitoramento](../runbooks/rb-webrtc-relay.md) · `runbooks/rb-webrtc-relay.md`
