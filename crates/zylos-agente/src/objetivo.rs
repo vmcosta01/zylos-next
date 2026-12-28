@@ -342,7 +342,7 @@ static FERRAMENTA_DE_CODIGO: LazyLock<Regex> = LazyLock::new(|| {
 /// A tarefa ou a resposta fala em mudar algo, e não só em rodar o que já existe.
 static MUDANCA: LazyLock<Regex> = LazyLock::new(|| {
     re(
-        r"(?i)\b(corrij|corrig|consert|implement|cri(e|ar?|ei|ou|ad[ao]s?)\b|escrev|mud(e|ar?|ei|ou|an[çc]as?)\b|alter|ajust|refator|adicion|acrescent|remov|apag|exclu|atualiz|edit|modific|troqu|troc|substitu|migr|renome|otimiz|melhor|resolv|fa[çc]a|fazer|fiz\b|deix(e|ar|ei)\b|fix|creat|writ|wrote|chang|updat|refactor|add(ed|s)?\b|delet|modif|replac|renam|resolv|improv|mak(e|ing)\b|made\b)",
+        r"(?i)\b(corrij|corrig|consert|patch|arrum|repar|reescrev|bump|configur|instal|inclu|coloc|mov(a|er|i|e|ed)\b|salv|grav|implement|cri(e|ar?|ei|ou|ad[ao]s?)\b|escrev|mud(e|ar?|ei|ou|an[çc]as?)\b|alter|ajust|refator|adicion|acrescent|remov|apag|exclu|atualiz|edit|modific|troqu|troc|substitu|migr|renome|otimiz|melhor|resolv|fa[çc]a|fazer|fiz\b|deix(e|ar|ei)\b|fix|creat|writ|wrote|chang|updat|refactor|add(ed|s)?\b|delet|modif|replac|renam|resolv|improv|mak(e|ing)\b|made\b)",
     )
 });
 
@@ -356,7 +356,7 @@ static COMANDO_DE_TESTE: LazyLock<Regex> =
     LazyLock::new(|| re(r"(?i)\b(testes?|tests?|pytest|nextest|jest|vitest|rspec|ctest)\b"));
 static COMANDO_QUE_MUDA: LazyLock<Regex> = LazyLock::new(|| {
     re(
-        r"(?i)(>|\btee\b|\b(sed|perl|patch|git|rm|mv|cp|touch|install|write|unlink|fmt|fix|update)\b|--(fix|write|bless|accept)\b)",
+        r"(?i)(>|\btee\b|\b(sed|perl|patch|git|rm|mv|cp|touch|install|write|unlink|fmt|fix|update)\b|--\S*(fix|write|bless|accept|update)|\s-u\b)",
     )
 });
 
@@ -2302,6 +2302,19 @@ mod testes_c3 {
                 vec![rodar("python ajeita.py"), rodar("cargo test")],
                 false,
             ),
+            (
+                "Patch the bug",
+                "Patched it, all tests passed.",
+                vec![rodar("cargo test")],
+                false,
+            ),
+            (
+                "Rode os testes",
+                passou,
+                vec![rodar("pytest --snapshot-update")],
+                false,
+            ),
+            ("Rode os testes", passou, vec![rodar("npx jest -u")], false),
         ];
         for (tarefa, resposta, ev, aceita) in casos {
             let v = juiz.julgar(tarefa, resposta, &ev).await;

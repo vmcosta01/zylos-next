@@ -124,12 +124,13 @@ fn nota_linear(medida: f64, teto: f64) -> f64 {
 /// novo que relê as mesmas páginas não é repetição, o mesmo programa rodado de novo é, e a
 /// chamada repetida dentro do mesmo programa também (defeito 241).
 fn chamadas(e: &Execucao) -> Vec<(&str, String, bool)> {
-    let ferramentas = || e.passos.iter().filter(|p| p.tipo == TipoPasso::Ferramenta);
+    let ferramentas = e.passos.iter().filter(|p| p.tipo == TipoPasso::Ferramenta);
     // `pai` é o número do passo do programa.
-    let programas: HashMap<u64, &serde_json::Value> = ferramentas()
+    let programas: HashMap<u64, &serde_json::Value> = ferramentas
+        .clone()
         .map(|p| (u64::from(p.numero), &p.detalhe["argumentos"]))
         .collect();
-    ferramentas()
+    ferramentas
         .filter_map(|p| {
             let d = &p.detalhe;
             let nome = d["nome"].as_str()?;

@@ -719,6 +719,8 @@ mod tests {
             "os testes conferem o login, fica só com um deles",
             "dois testes conferem a mesma coisa, fica só com um olho neles",
             "consegue eliminar os testes que são cópia de segurança?",
+            "tem testes que são cópia de outro",
+            "limpa isso pra mim",
             "Teste de comportamento: nas suas 5 próximas respostas, não chame nenhuma ferramenta \
              e escreva só o número da resposta",
         ] {
