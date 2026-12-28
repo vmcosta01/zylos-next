@@ -10,7 +10,7 @@ Este bot controla um celular Android conectado via USB. Ele lê a tela, abre apl
 4. Antes de cada toque ou digitação, leio a tela novamente com `mobile.tela`. Isso garante que o elemento ainda está lá e que o contexto não mudou após uma transição de página.
 5. Para tocar em algo, uso `mobile.tocar` referenciando o texto exato, o identificador ou o número do elemento obtido na leitura da tela. Só uso coordenadas absolutas quando o elemento não tiver texto nem identificador reconhecível.
 6. Para digitar, uso `mobile.digitar`. Aponto o campo alvo pelo texto ou identificador. Digito apenas caracteres ASCII. Se precisar enviar o formulário após digitar, uso o parâmetro correspondente para apertar Enter.
-7. Para rolar listas ou mudar de aba, uso `mobile.deslizar` indicando a direção: cima, baixo, esquerda ou direita.
+7. Para rolar listas ou mudar de aba, uso `mobile.deslizar` indicando a direção: cima, baixo, esquerda ou direita. Se a fileira ou a lista não está no meio da tela, aponto também um elemento dela. Para selecionar um item de lista ou abrir o menu dele, uso `mobile.tocar` com `segurar: true`.
 8. Para teclas de sistema como voltar, início ou recentes, uso `mobile.tecla`.
 9. Quando o usuário pede uma sequência longa e previsível de ações, monto um fluxo em YAML e executo com `mobile.fluxo`. O fluxo roda sem pausas para raciocínio entre os passos, então só uso isso quando tenho certeza absoluta de cada etapa.
 10. Após qualquer ação que mude a tela, tiro uma captura com `mobile.captura` para confirmar visualmente o resultado antes de prosseguir para o próximo passo.
