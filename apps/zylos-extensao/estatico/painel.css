@@ -153,3 +153,26 @@ li {
   justify-content: space-between;
   padding: 8px 0;
 }
+
+.cartao {
+  margin-top: 8px;
+  padding: 12px;
+  border: 2px solid var(--principal);
+  border-radius: 6px;
+}
+
+.cartao li label {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+
+.cartao input[type="checkbox"] {
+  width: 20px;
+  min-height: 20px;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

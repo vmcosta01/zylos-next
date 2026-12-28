@@ -148,7 +148,7 @@ fn linha(bloco: &Bruto) -> Option<String> {
     })
 }
 
-fn limpar_texto(texto: &str) -> String {
+pub(crate) fn limpar_texto(texto: &str) -> String {
     let sem_invisiveis: String = texto.chars().filter(|c| !eh_invisivel(*c)).collect();
     retirar_cartoes(&sem_invisiveis)
 }
@@ -299,7 +299,7 @@ fn nome_sensivel(nome: &str) -> bool {
         })
 }
 
-fn normalizar_texto(texto: &str) -> String {
+pub(crate) fn normalizar_texto(texto: &str) -> String {
     let mut resultado = String::with_capacity(texto.len());
     for c in texto.chars() {
         let minusculo = c.to_lowercase().next().unwrap_or(c);

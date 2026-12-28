@@ -340,6 +340,58 @@ static FERRAMENTA_DE_CODIGO: LazyLock<Regex> = LazyLock::new(|| {
     )
 });
 
+/// A tarefa ou a resposta fala em mudar algo, e não só em rodar o que já existe.
+static MUDANCA: LazyLock<Regex> = LazyLock::new(|| {
+    re(
+        r"(?i)\b(corrij|corrig|consert|patch|arrum|repar|reescrev|bump|configur|instal|inclu|coloc|mov(a|er|i|e|ed)\b|salv|grav|implement|cri(e|ar?|ei|ou|ad[ao]s?)\b|escrev|mud(e|ar?|ei|ou|an[çc]as?)\b|alter|ajust|refator|adicion|acrescent|remov|apag|exclu|atualiz|edit|modific|troqu|troc|substitu|migr|renome|otimiz|melhor|resolv|fa[çc]a|fazer|fiz\b|deix(e|ar|ei)\b|fix|creat|writ|wrote|chang|updat|refactor|add(ed|s)?\b|delet|modif|replac|renam|resolv|improv|mak(e|ing)\b|made\b)",
+    )
+});
+
+/// Fala de testes, com qualquer palavra.
+static FALA_DE_TESTE: LazyLock<Regex> = LazyLock::new(|| {
+    re(r"(?i)(test|su[ií]te|verde|green|pass(a|e|ed|ing|ou)|\bci\b|\bpipeline\b)")
+});
+
+/// Comando que só roda testes, e o que nele pode mudar arquivos.
+static COMANDO_DE_TESTE: LazyLock<Regex> =
+    LazyLock::new(|| re(r"(?i)\b(testes?|tests?|pytest|nextest|jest|vitest|rspec|ctest)\b"));
+static COMANDO_QUE_MUDA: LazyLock<Regex> = LazyLock::new(|| {
+    re(
+        r"(?i)(>|\btee\b|\b(sed|perl|patch|git|rm|mv|cp|touch|install|write|unlink|fmt|fix|update)\b|--\S*(fix|write|bless|accept|update)|\s-u\b)",
+    )
+});
+
+/// A resposta fala de testes, ou algum teste rodou.
+fn envolve_testes(resposta: &str, ev: &[Evidencia]) -> bool {
+    FALA_DE_TESTE.is_match(resposta)
+        || ev
+            .iter()
+            .any(|e| FALA_DE_TESTE.is_match(&format!("{} {}", e.ferramenta, e.argumentos)))
+}
+
+/// Pedido que era só rodar os testes: nada mudou, então não há mudança que eles exercitem
+/// (defeito 239). Só isenta quando tudo concorda: a tarefa, a resposta e cada chamada feita.
+fn so_rodou_testes(tarefa: &str, resposta: &str, ev: &[Evidencia]) -> bool {
+    !MUDANCA.is_match(tarefa)
+        && !MUDANCA.is_match(resposta)
+        && ev.iter().all(|e| {
+            if e_codigo(e) {
+                let args = e.argumentos.to_string();
+                let teste = COMANDO_DE_TESTE.is_match(&args)
+                    || COMANDO_DE_TESTE.is_match(&e.ferramenta.replace(['.', '_'], " "));
+                teste && !COMANDO_QUE_MUDA.is_match(&args)
+            } else {
+                !e_escrita(e) && e.efeito.is_some()
+            }
+        })
+}
+
+/// A suíte verde precisa mostrar a mordida? Quem marca `suite_verde` é o modelo, às vezes numa
+/// resposta que nem fala de testes.
+pub(crate) fn cobra_mordida(tarefa: &str, resposta: &str, ev: &[Evidencia]) -> bool {
+    envolve_testes(resposta, ev) && !so_rodou_testes(tarefa, resposta, ev)
+}
+
 /// A resposta cita a ferramenta pelo nome ("executei o linter" e `ci.lint`)?
 fn citada(e: &Evidencia, resposta: &str) -> bool {
     let r = resposta.to_lowercase();
@@ -618,8 +670,9 @@ Responda só com JSON: {\"comprovado\": true|false, \"motivo\": \"uma frase\", \
 \"mordida\": uma frase citando a evidência de que algum teste exercita a mudança (falhou antes ou cobre a linha mudada), ou \"\" se não houver.";
 
 /// Lê o JSON do juiz (aceita cerca de código em volta). CÓRTEX C15: "comprovado" ainda reprova
-/// com racionalização no lugar de prova ou com suíte verde sem mordida.
-pub fn ler_veredito(texto: &str) -> Option<Veredito> {
+/// com racionalização no lugar de prova ou com suíte verde sem mordida. `cobra_mordida` é falso
+/// quando não houve mudança que os testes precisassem exercitar.
+pub fn ler_veredito(texto: &str, cobra_mordida: bool) -> Option<Veredito> {
     let i = texto.find('{')?;
     let j = texto.rfind('}')?;
     let v: serde_json::Value = serde_json::from_str(texto.get(i..=j)?).ok()?;
@@ -660,7 +713,7 @@ pub fn ler_veredito(texto: &str) -> Option<Veredito> {
     // Regra 2: suíte verde sem mordida. Campo ausente = false (juiz antigo).
     let suite_verde = v["suite_verde"].as_bool().unwrap_or(false);
     let mordida = v["mordida"].as_str().unwrap_or("").trim();
-    if suite_verde && mordida.is_empty() {
+    if cobra_mordida && suite_verde && mordida.is_empty() {
         return Some(Veredito::SemEvidencia {
             motivo:
                 "suíte verde sem mordida: nenhuma evidência de que os testes exercitam a mudança"
@@ -742,6 +795,8 @@ impl JuizObjetivo for JuizModelo {
         let pedido =
             json!({"tarefa": tarefa, "resposta_final": resposta, "evidencias": ev}).to_string();
 
+        let cobra = cobra_mordida(tarefa, resposta, ev);
+
         // Percorre a cadeia na ordem: principal primeiro, reservas depois.
         let mut tentativas_total: u32 = 0;
         for cerebro in &self.cerebros {
@@ -761,7 +816,7 @@ impl JuizObjetivo for JuizModelo {
                             continue;
                         }
                         // Veredito legível encerra a cadeia imediatamente, sem reserva.
-                        if let Some(v) = ler_veredito(&texto) {
+                        if let Some(v) = ler_veredito(&texto, cobra) {
                             return (v, false);
                         }
                         tracing::warn!(juiz = %rotulo, tentativa = tentativa, motivo = "veredito ilegível", "juiz de objetivo não devolveu veredito legível");
@@ -1967,15 +2022,18 @@ mod testes {
 
     #[test]
     fn veredito_do_modelo_e_lido() {
-        let v = ler_veredito("```json\n{\"comprovado\": false, \"motivo\": \"nada rodou\"}\n```")
-            .unwrap();
+        let v = ler_veredito(
+            "```json\n{\"comprovado\": false, \"motivo\": \"nada rodou\"}\n```",
+            true,
+        )
+        .unwrap();
         assert_eq!(
             v,
             Veredito::SemEvidencia {
                 motivo: "nada rodou".into()
             }
         );
-        assert!(ler_veredito("não sei").is_none());
+        assert!(ler_veredito("não sei", true).is_none());
     }
 
     #[test]
@@ -2053,16 +2111,16 @@ mod testes {
 mod testes_c15 {
     use super::*;
     fn foi_comprovado(texto: &str) -> bool {
-        matches!(ler_veredito(texto), Some(Veredito::Comprovado { .. }))
+        matches!(ler_veredito(texto, true), Some(Veredito::Comprovado { .. }))
     }
     fn evidencias_do_comprovado(texto: &str) -> Vec<String> {
-        match ler_veredito(texto) {
+        match ler_veredito(texto, true) {
             Some(Veredito::Comprovado { evidencias, .. }) => evidencias,
             _ => Vec::new(),
         }
     }
     fn motivo_da_reprovacao(texto: &str) -> String {
-        match ler_veredito(texto) {
+        match ler_veredito(texto, true) {
             Some(Veredito::SemEvidencia { motivo }) => motivo,
             _ => String::new(),
         }
@@ -2157,6 +2215,120 @@ mod testes_c3 {
 
     const TAREFA: &str = "Qual é a capital da França?";
     const RESPOSTA: &str = "A capital da França é Paris.";
+
+    /// Defeito 239: o juiz disse "comprovado" com `suite_verde` e sem mordida. Só recusa quando
+    /// houve mudança para os testes exercitarem.
+    #[tokio::test]
+    async fn mordida_so_e_cobrada_quando_houve_mudanca() {
+        let juiz = JuizModelo::novo(fixo(
+            r#"{"comprovado": true, "motivo": "ok", "suite_verde": true, "mordida": ""}"#,
+        ));
+        let rodar = |cmd: &str| {
+            evd(
+                "t",
+                "codigo.executar",
+                Efeito::EscritaLocal,
+                false,
+                "test result: ok. 12 passed; 0 failed",
+                json!({"comando": cmd}),
+            )
+        };
+        let escrever = || {
+            evd(
+                "e",
+                "arquivos.escrever",
+                Efeito::EscritaLocal,
+                false,
+                "gravado",
+                json!({"caminho": "src/lib.rs"}),
+            )
+        };
+        let passou = "Rodei os testes e todos passaram.";
+        let casos = [
+            ("Rode os testes", passou, vec![rodar("cargo test")], true),
+            (
+                "Run the tests",
+                "I ran the tests and all tests passed.",
+                vec![rodar("npm test")],
+                true,
+            ),
+            // Nem fala de testes: o modelo marcou `suite_verde` à toa.
+            (
+                "Qual a capital da França?",
+                "A capital da França é Paris.",
+                vec![],
+                true,
+            ),
+            // Sem a palavra "teste" na resposta, mas eles rodaram depois de uma mudança.
+            (
+                "Corrija o bug",
+                "Pronto, 12 de 12.",
+                vec![escrever(), rodar("cargo test")],
+                false,
+            ),
+            // Mudança pedida, contada ou feita: continua cobrando.
+            (
+                "Corrija o bug e rode os testes",
+                passou,
+                vec![rodar("cargo test")],
+                false,
+            ),
+            (
+                "Faça os testes passarem",
+                passou,
+                vec![rodar("cargo test")],
+                false,
+            ),
+            (
+                "Rode os testes",
+                "Corrigi a soma e os testes passaram.",
+                vec![escrever(), rodar("cargo test")],
+                false,
+            ),
+            (
+                "Rode os testes",
+                passou,
+                vec![escrever(), rodar("cargo test")],
+                false,
+            ),
+            (
+                "Rode os testes",
+                passou,
+                vec![rodar("sed -i s/a/b/ src/lib.rs && cargo test")],
+                false,
+            ),
+            (
+                "Rode os testes",
+                passou,
+                vec![rodar("python ajeita.py"), rodar("cargo test")],
+                false,
+            ),
+            (
+                "Patch the bug",
+                "Patched it, all tests passed.",
+                vec![rodar("cargo test")],
+                false,
+            ),
+            (
+                "Rode os testes",
+                passou,
+                vec![rodar("pytest --snapshot-update")],
+                false,
+            ),
+            ("Rode os testes", passou, vec![rodar("npx jest -u")], false),
+        ];
+        for (tarefa, resposta, ev, aceita) in casos {
+            let v = juiz.julgar(tarefa, resposta, &ev).await;
+            assert_eq!(
+                v.comprovado(),
+                aceita,
+                "{tarefa} / {resposta} / {ev:?}: {v:?}"
+            );
+            if !aceita {
+                assert!(v.motivo().starts_with("suíte verde sem mordida"), "{v:?}");
+            }
+        }
+    }
 
     #[tokio::test]
     async fn vazio_tenta_3_vezes_e_desce_para_a_reserva() {

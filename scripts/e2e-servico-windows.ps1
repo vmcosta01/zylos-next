@@ -54,6 +54,26 @@ try {
   Write-Host "   voltou com o pid $($g2.pid)"
   & $daemon estado
 
+  Write-Host "3b. gateway congelado: a sentinela percebe em dois ciclos (C17)"
+  Add-Type -Namespace Zylos -Name Nt -MemberDefinition @"
+[DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr h);
+[DllImport("ntdll.dll")] public static extern int NtResumeProcess(IntPtr h);
+"@
+  $congelado = Get-Process -Id $g2.pid
+  if ([Zylos.Nt]::NtSuspendProcess($congelado.Handle) -ne 0) { throw "não congelei o gateway" }
+  $viu = Esperar 90 { $null -ne (Get-ChildItem C:\Users -Directory -Filter "$conta*" |
+      ForEach-Object { Join-Path $_.FullName ".zylos\sentinela-gateway.json" } |
+      Where-Object { Test-Path $_ }) }
+  [Zylos.Nt]::NtResumeProcess($congelado.Handle) | Out-Null
+  if (-not $viu) { throw "a sentinela não percebeu o gateway congelado" }
+  # A caixa na tela depende da sessão aberta no runner: o log diz se apareceu.
+  Get-ChildItem C:\Users -Directory -Filter "$conta*" | ForEach-Object {
+    Get-ChildItem (Join-Path $_.FullName ".zylos\logs") -Filter "daemon*" -ErrorAction SilentlyContinue |
+      Select-String "sentinela" | ForEach-Object { Write-Host "   $($_.Line)" }
+  }
+  if (-not (Esperar 60 { $a = Anuncio; try { (Invoke-WebRequest "http://127.0.0.1:$($a.porta)/api/v1/health" -UseBasicParsing -TimeoutSec 5).StatusCode -eq 200 } catch { $false } })) { throw "o gateway não voltou a responder" }
+  $g2 = Anuncio
+
   Write-Host "4. parar o serviço: o gateway sai e o gateway.json some"
   & $daemon parar
   if (-not (Esperar 60 { (Get-Service zylos).Status -eq "Stopped" })) { throw "o serviço não parou" }

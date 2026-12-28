@@ -26,6 +26,7 @@ fn rapidas() -> Opcoes {
         prazo_encerrar: Duration::from_secs(3),
         zera_quedas_apos: Duration::from_secs(60),
         intervalo_externo: Duration::from_millis(200),
+        intervalo_sinal: Duration::from_millis(200),
         versao_gateway: "1.0.0".into(),
     }
 }
@@ -96,6 +97,7 @@ fn limpar_env() {
         "FALSO_ATRASO_RESPOSTA_MS",
         "FALSO_ROTA_ENCERRAR",
         "FALSO_IGNORA_SINAL",
+        "FALSO_CALA_COM_ARQUIVO",
     ] {
         std::env::remove_var(v);
     }
@@ -348,6 +350,77 @@ async fn gateway_externo_so_e_vigiado_nunca_encerrado() {
     ate(&longe, Fase::Falhou, Duration::from_secs(5)).await;
     assert!(longe.situacao().mensagem.unwrap().contains("não responde"));
     longe.encerrar().await;
+}
+
+/// Próximo aviso dentro do prazo.
+async fn proximo(rx: &mut tokio::sync::broadcast::Receiver<Aviso>) -> Aviso {
+    tokio::time::timeout(Duration::from_secs(10), rx.recv())
+        .await
+        .expect("devia avisar")
+        .unwrap()
+}
+
+/// C17: o processo vive, mas não responde: um aviso só, sem matar nem reiniciar.
+#[tokio::test]
+async fn embutido_que_cala_avisa_uma_vez_e_avisa_quando_volta() {
+    let _g = EM_SERIE.lock().await;
+    limpar_env();
+    let c = cena();
+    let calado = c.caminhos.dados.join("calado");
+    std::env::set_var("FALSO_CALA_COM_ARQUIVO", &calado);
+    let g = GatewayControle::iniciar(embutido(&c, falso()), rapidas(), cliente_http());
+    ate(&g, Fase::Pronto, Duration::from_secs(10)).await;
+    let pid = g.situacao().pid;
+    let mut avisos = g.assinar_avisos();
+
+    std::fs::write(&calado, "").unwrap();
+    assert!(matches!(proximo(&mut avisos).await, Aviso::SemSinal(_)));
+    assert!(g.situacao().mensagem.is_some());
+    // Mais umas cinco checagens caladas: nada de aviso repetido.
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(avisos.try_recv().is_err());
+
+    std::fs::remove_file(&calado).unwrap();
+    assert_eq!(proximo(&mut avisos).await, Aviso::SinalVoltou);
+    assert_eq!(g.situacao().mensagem, None);
+    assert_eq!(g.situacao().pid, pid);
+    g.encerrar().await;
+    limpar_env();
+}
+
+/// C17: o serviço que o app só acompanha também avisa uma vez, e volta sozinho.
+#[tokio::test]
+async fn externo_que_cala_avisa_uma_vez_e_volta_a_ficar_pronto() {
+    let _g = EM_SERIE.lock().await;
+    limpar_env();
+    let c = cena();
+    let calado = c.caminhos.dados.join("calado");
+    std::env::set_var("FALSO_CALA_COM_ARQUIVO", &calado);
+    let mut op = rapidas();
+    op.intervalo_sinal = Duration::from_secs(60);
+    let dono = GatewayControle::iniciar(embutido(&c, falso()), op, cliente_http());
+    ate(&dono, Fase::Pronto, Duration::from_secs(10)).await;
+    let externo = GatewayControle::iniciar(
+        Origem::Externo {
+            url: format!("http://127.0.0.1:{}", c.porta),
+        },
+        rapidas(),
+        cliente_http(),
+    );
+    ate(&externo, Fase::Pronto, Duration::from_secs(5)).await;
+    let mut avisos = externo.assinar_avisos();
+
+    std::fs::write(&calado, "").unwrap();
+    assert!(matches!(proximo(&mut avisos).await, Aviso::SemSinal(_)));
+    assert_eq!(externo.situacao().fase, Fase::Falhou);
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(avisos.try_recv().is_err());
+
+    std::fs::remove_file(&calado).unwrap();
+    assert_eq!(proximo(&mut avisos).await, Aviso::Pronto);
+    externo.encerrar().await;
+    dono.encerrar().await;
+    limpar_env();
 }
 
 /// F19.A2: 20 `status` ao mesmo tempo com o gateway levando 2 s para responder terminam

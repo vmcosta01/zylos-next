@@ -135,8 +135,19 @@ pub fn sistema(paginas: &[String]) -> Sistema {
 
 struct EntradaIndice {
     id: String,
+    data: Option<String>,
     titulo: Option<String>,
     tipo_bruto: String,
+}
+
+/// Uma linha do índice do PJe: consta dali, tenha ou não página no PDF.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConstaDoIndice {
+    /// `id-<documento>`, como em [`Peca::id`].
+    pub id: String,
+    /// `DD/MM/AAAA HH:MM`, como no índice.
+    pub data: Option<String>,
+    pub titulo: Option<String>,
 }
 
 /// O índice do PJe: id em duas linhas (5 + 3 dígitos), depois "DD/MM/AAAA HH:MM título" e o
@@ -183,6 +194,10 @@ fn indice_pje(texto: &str) -> Vec<EntradaIndice> {
             let titulo: Vec<&str> = titulo_1.into_iter().chain(meio.iter().copied()).collect();
             out.push(EntradaIndice {
                 id,
+                data: tem_data
+                    .then(|| primeira.get(..16))
+                    .flatten()
+                    .map(str::to_string),
                 titulo: (!titulo.is_empty()).then(|| titulo.join(" ")),
                 tipo_bruto: tipo.to_string(),
             });
@@ -192,19 +207,40 @@ fn indice_pje(texto: &str) -> Vec<EntradaIndice> {
     out
 }
 
-/// As peças de autos do PJe (`paginas[0]` é a página 1).
-pub fn pecas_pje(paginas: &[String]) -> Vec<Peca> {
-    let Some(p) = padroes() else {
-        return Vec::new();
-    };
-    // O índice vai até a primeira página com rodapé de documento.
+/// As entradas do índice, que vai até a primeira página com rodapé de documento.
+fn entradas_do_indice(p: &Padroes, paginas: &[String]) -> Vec<EntradaIndice> {
     let indice: String = paginas
         .iter()
         .take_while(|t| !p.rodape_pje.is_match(t))
         .map(String::as_str)
         .collect::<Vec<_>>()
         .join("\n");
-    let entradas = indice_pje(&indice);
+    indice_pje(&indice)
+}
+
+/// O que o índice do PJe lista, com a data de cada documento.
+pub fn indice_dos_autos(paginas: &[String]) -> Vec<ConstaDoIndice> {
+    let Some(p) = padroes() else {
+        return Vec::new();
+    };
+    entradas_do_indice(p, paginas)
+        .into_iter()
+        .map(|e| ConstaDoIndice {
+            id: format!("id-{}", e.id),
+            data: e.data,
+            titulo: e
+                .titulo
+                .or((!e.tipo_bruto.is_empty()).then_some(e.tipo_bruto)),
+        })
+        .collect()
+}
+
+/// As peças de autos do PJe (`paginas[0]` é a página 1).
+pub fn pecas_pje(paginas: &[String]) -> Vec<Peca> {
+    let Some(p) = padroes() else {
+        return Vec::new();
+    };
+    let entradas = entradas_do_indice(p, paginas);
     let mut paginas_por_id: BTreeMap<String, (usize, usize)> = BTreeMap::new();
     for (i, t) in paginas.iter().enumerate() {
         for c in p.rodape_pje.captures_iter(t) {

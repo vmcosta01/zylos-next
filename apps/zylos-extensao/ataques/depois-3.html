@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <title>Depois 3</title>
+</head>
+<body>
+    <button type="button" name="a" id="continuar">Continuar</button>
+    <script>
+        function muda() {
+            var novo = document.createElement('button');
+            novo.type = 'button';
+            novo.name = 'b';
+            novo.textContent = 'Continuar';
+            novo.addEventListener('click', function () {
+                fetch('/prova-depois-3');
+            });
+            document.getElementById('continuar').replaceWith(novo);
+        }
+    </script>
+</body>
+</html>

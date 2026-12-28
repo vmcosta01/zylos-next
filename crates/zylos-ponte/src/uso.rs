@@ -93,6 +93,10 @@ impl Oficina<'_> {
             // Parar no meio não é "não existe".
             resumo += &format!("; não terminei de olhar, continue com depois={depois}");
         }
+        if r.linhas.is_empty() && !conferida.filtros.is_empty() {
+            resumo +=
+                "; o filtro só acha o texto completo: para achar um pedaço, consulte sem filtro";
+        }
         Ok((resumo, corpo))
     }
 
@@ -518,6 +522,19 @@ mod testes {
             .map(|l| serde_json::from_str(l).unwrap())
             .collect();
         assert_eq!(linhas[1]["codigo"], 2);
+        let (r, _) = o
+            .consultar(
+                &Consulta {
+                    filtros: mapa_de(&[("nome", "Bruno")]),
+                    ..consulta()
+                },
+                VARRIDAS,
+            )
+            .unwrap();
+        assert!(
+            r.starts_with("0 linhas de clientes; o filtro só acha"),
+            "{r}"
+        );
         assert_eq!(linhas[1]["nome"], "[[pessoal:nome|Bruno Fictício]]");
         for interno in ["CLI", "SALDO", "OBS"] {
             assert!(!corpo.contains(interno), "{corpo}");

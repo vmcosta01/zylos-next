@@ -28,6 +28,26 @@ ferramenta devolve um erro claro para o modelo: "numpy não está disponível ne
 instale o Docker Desktop (ou o Podman) ou, no Windows, rode `zylos-cli sandbox preparar-wsl`
 e use `codigo.executar_wsl`".
 
+## Ambiente por conversa (F34.23)
+
+No executor `docker`, o código de uma conversa encontra de volta o que gravou em `~`
+(`/casa`, também em `ZYLOS_CASA`), mesmo em outra resposta. A pasta fica no computador, em
+`~/.zylos/ambientes/`, com um nome que não revela a conversa, e é separada por conta, dono, bot
+e conversa. Conversa temporária e execução avulsa continuam com contêiner descartável.
+
+- O contêiner também fica de pé entre as chamadas da mesma resposta e desce de nível quando
+  ninguém o usa: **quente**, **congelado** (`docker pause`) e **parado** (`docker stop`). Cada
+  resposta tem a sua pasta de trabalho, então a resposta seguinte ganha outro contêiner, com a
+  mesma pasta pessoal.
+- Quando a chamada termina, tudo o que o código deixou em segundo plano morre.
+- Duas chamadas ao mesmo tempo na mesma conversa: a segunda roda num contêiner descartável, com
+  a mesma pasta pessoal.
+- Sem uso por 7 dias, a pasta é apagada. Ela não entra no backup e não tem limite de tamanho.
+- O contêiner continua **sem rede**. Código que precisa de rede e de chave (`rede=true`) roda no
+  executor `nativo`, onde o proxy de saída troca o marcador pela chave só a caminho do host
+  permitido (F56.12): a chave nunca entra no lugar onde o código roda.
+- Só o gateway liga os ambientes; `ZYLOS_AMBIENTES=0` volta ao contêiner descartável.
+
 ## Diagnóstico
 
 ```
@@ -103,8 +123,15 @@ memória com `prlimit` (fora do Node) e o tempo com `timeout -s KILL`.
 | `ZYLOS_RUNTIMES_DIR` | `~/.zylos/runtimes` | onde ficam os runtimes WASM |
 | `ZYLOS_RUNTIMES_DOWNLOAD` | ligado | `0` proíbe o download |
 | `ZYLOS_RUNTIMES_ATRASO_S` | `60` | segundos que o gateway espera, depois de subir, para baixar e compilar os runtimes (não disputa o processador com a abertura da tela); `0` prepara na hora |
+| `ZYLOS_AMBIENTES` | ligado | `0` desliga o ambiente por conversa |
+| `ZYLOS_AMBIENTE_CONGELAR_S` / `_PARAR_S` | `120` / `1800` | segundos sem uso até congelar e até parar o contêiner |
+| `ZYLOS_AMBIENTE_QUENTES` | `4` | quantos contêineres ficam quentes ao mesmo tempo |
+| `ZYLOS_AMBIENTE_DIAS` | `7` | dias sem uso até a pasta da conversa ser apagada |
 
 ## Testes
+
+`crates/zylos-sandbox/tests/ambientes.rs` prova o ambiente por conversa com Docker de verdade
+(`ZYLOS_EXIGIR_DOCKER=1` faz falhar em vez de pular quando não há Docker).
 
 `crates/zylos-sandbox/tests/executores.rs` roda os mesmos 12 casos (soma, média lendo arquivo,
 gravação em `/work`, sem rede, loop infinito cortado, memória excessiva cortada, gravação fora

@@ -76,13 +76,17 @@ tokio::task_local! {
     /// Para onde vão os avisos de espera do provedor durante um `pensar` (o laço do agente
     /// liga isto e transforma cada aviso em [`crate::tipos::EventoAgente::EsperandoProvedor`]).
     pub static AVISOS_ESPERA: tokio::sync::mpsc::UnboundedSender<AvisoEspera>;
+    /// Quantas vezes o laço do agente já esperou por esta chamada (34.10); `None` quando ele não
+    /// espera por provedor fora do ar.
+    pub static ESPERAS_DO_LACO: Option<u32>;
     /// Ligado pelo [`CerebroComReserva`] enquanto ainda há outro modelo para tentar.
     static HA_RESERVA: ();
 }
 
-/// Quem tem reserva espera no máximo isto na fila de um provedor que está recusando pedidos
-/// de todo mundo. É o recuo da primeira recusa: um tropeço isolado não troca o modelo.
-const FILA_COM_RESERVA: Duration = Duration::from_secs(1);
+/// Quem tem reserva, ou um laço que avisa e espera (34.10), fica no máximo isto na fila de um
+/// provedor que está recusando pedidos de todo mundo. É o recuo da primeira recusa: um tropeço
+/// isolado não troca o modelo.
+const FILA_CURTA: Duration = Duration::from_secs(1);
 
 /// Um aviso de espera: quanto, até que horas e por quê.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -725,18 +729,23 @@ impl CerebroProvedor {
                 rapido,
                 devolver_raciocinio: devolver,
             };
-            let limite = HA_RESERVA.try_with(|()| FILA_COM_RESERVA).ok();
+            let ha_reserva = HA_RESERVA.try_with(|()| ()).is_ok();
+            let esperas = ESPERAS_DO_LACO.try_with(|n| *n).ok().flatten();
+            let limite = (ha_reserva || esperas.is_some()).then_some(FILA_CURTA);
+            // Quem já esperou, aqui ou no laço, só disputa a vaga.
+            let ja_esperou = tentativa > 0 || esperas.is_some_and(|n| n > 0);
             let vaga = governo::Governo::global()
-                .entrar_ou_desistir(&self.provedor.nome, tentativa > 0, limite)
+                .entrar_ou_desistir(&self.provedor.nome, ja_esperou, limite)
                 .await
                 .map_err(|falta| ErroProvedor::Recusou {
                     status: 503,
                     trecho: format!(
-                        "{} está recusando pedidos; não esperei a vez porque há modelo reserva",
+                        "{} está recusando pedidos; não esperei a vez na fila",
                         self.provedor.nome
                     ),
-                    espera_s: Some(falta.as_secs().max(1)),
-                    repetir: Some(false),
+                    espera_s: ha_reserva.then(|| falta.as_secs().max(1)),
+                    // Sem reserva, quem espera é o laço.
+                    repetir: ha_reserva.then_some(false),
                 })?;
             let resposta = conversar(&self.cliente, pedido).await;
             drop(vaga);

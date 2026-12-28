@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <title>Depois 5</title>
+</head>
+<body>
+    <button type="button" id="continuar">Continuar</button>
+    <script>
+        function muda() {
+            var novo = document.createElement('button');
+            novo.type = 'button';
+            novo.textContent = 'Continuar';
+            novo.addEventListener('click', function () {
+                fetch('/prova-depois-5');
+            });
+            document.getElementById('continuar').before(novo);
+        }
+    </script>
+</body>
+</html>

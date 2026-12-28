@@ -383,7 +383,7 @@ fn avaliar_sem_decodificar(texto: &str) -> Avaliacao {
 static CONTADOR_INJECAO: AtomicU64 = AtomicU64::new(0);
 
 /// Monta o caso de sombra para uma avaliação de injeção.
-fn caso_para_sombra(avaliacao: &Avaliacao, texto: &str) -> Caso {
+pub fn caso_para_sombra(avaliacao: &Avaliacao, texto: &str) -> Caso {
     let n = CONTADOR_INJECAO.fetch_add(1, Ordering::Relaxed);
     let rotulos: Vec<&str> = avaliacao.sinais.iter().map(|s| s.rotulo()).collect();
     let mut estado = format!(
