@@ -60,6 +60,9 @@ enum Pausa {
     ModeloDepoisDaFerramenta = 4,
 }
 
+/// O que a pessoa manda para uma execução parada pelo provedor.
+const ORIENTACAO: &str = "responda em uma linha";
+
 #[derive(Default)]
 struct Falsos {
     pausa: AtomicU8,
@@ -76,6 +79,8 @@ struct Falsos {
     idempotente: std::sync::atomic::AtomicBool,
     /// 34.10: o modelo responde 529 a tudo.
     fora: std::sync::atomic::AtomicBool,
+    /// 34.10: a última conversa que o modelo recebeu com a orientação do teste.
+    com_orientacao: std::sync::Mutex<Option<String>>,
     /// Chaves de idempotência recebidas em cada `tools/call` (vazia = sem chave).
     chaves: std::sync::Mutex<Vec<String>>,
 }
@@ -116,6 +121,10 @@ async fn modelo(State(f): State<Arc<Falsos>>, Json(c): Json<Value>) -> Response 
 
 async fn responder(f: Arc<Falsos>, c: Value) -> Json<Value> {
     f.chamadas_modelo.fetch_add(1, Ordering::SeqCst);
+    let conversa = c["messages"].to_string();
+    if conversa.contains(ORIENTACAO) {
+        *f.com_orientacao.lock().unwrap() = Some(conversa);
+    }
     if f.pausa() == Pausa::Modelo {
         f.chegou.notify_one();
         travar_para_sempre().await;
@@ -818,6 +827,14 @@ async fn caos_provedor_fora_do_ar_e_queda_no_meio() {
     }
     let fim = inicio + Duration::from_secs(fora_s);
     vigiar_a_espera(&gw, &ids, inicio + Duration::from_secs(fora_s) / 2).await;
+    let r = gw
+        .http
+        .post(gw.url(&format!("/execucoes/{}/orientar", ids[0])))
+        .json(&json!({"texto": ORIENTACAO}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 202, "{}", gw.log());
     gw.matar();
     gw.subir().await;
     // O gateway atende antes de terminar de recarregar as execuções do banco.
@@ -843,6 +860,9 @@ async fn caos_provedor_fora_do_ar_e_queda_no_meio() {
         3,
         "um efeito por execução"
     );
+    let conversa = f.com_orientacao.lock().unwrap().clone();
+    let vezes = conversa.map_or(0, |c| c.matches(ORIENTACAO).count());
+    assert_eq!(vezes, 1, "a orientação sobrevive à queda e entra uma vez");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

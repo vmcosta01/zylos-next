@@ -493,6 +493,7 @@ impl Execucao {
             declaracao: None,
             declaracoes: Default::default(),
             valores_secretos: Vec::new(),
+            orientacoes_recebidas: Vec::new(),
             origem: None,
             pai_id: None,
             worktree: None,
@@ -1464,6 +1465,8 @@ impl Agente {
             Some(Mensagem::Usuario { partes }) => partes.push(Parte::texto(texto)),
             _ => e.mensagens.push(Mensagem::usuario(texto)),
         }
+        e.orientacoes_recebidas
+            .extend(novas.iter().map(|o| o.chave.clone()));
         let quantas = novas.len();
         let entrada = zylos_ganchos::Entrada {
             orientacoes: novas.into_iter().map(|o| o.texto).collect(),
@@ -1855,6 +1858,17 @@ impl Agente {
     pub fn com_avaliador_condicao(mut self, a: Arc<dyn condicao::AvaliadorCondicao>) -> Self {
         self.avaliador_condicao = Some(a);
         self
+    }
+
+    /// Guarda em disco as orientações que esperam a vez (34.10).
+    pub fn com_deposito_da_fila(mut self, d: Arc<dyn fila::DepositoFila>) -> Self {
+        self.orientacoes = fila::FilaOrientacoes::default().com_deposito(d);
+        self
+    }
+
+    /// Devolve à fila as orientações que o disco guardou antes de uma queda.
+    pub fn repor_orientacoes(&self, id: &str, itens: Vec<fila::ItemFila>) {
+        self.orientacoes.repor(id, itens);
     }
 
     /// Liga o livro de efeitos (F32.4). O gateway passa o SQLite das execuções

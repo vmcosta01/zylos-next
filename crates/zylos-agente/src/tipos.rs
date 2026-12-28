@@ -720,6 +720,10 @@ pub struct Execucao {
     /// para esconder o valor em tudo o que se grava (ver `crate::valores_secretos`).
     #[serde(skip)]
     pub valores_secretos: Vec<String>,
+    /// Orientações que já entraram na conversa (34.10): quem grava a execução apaga a linha
+    /// delas na mesma transação.
+    #[serde(skip)]
+    pub orientacoes_recebidas: Vec<String>,
     /// Preenchido quando a execução foi bifurcada de outra.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origem: Option<Origem>,

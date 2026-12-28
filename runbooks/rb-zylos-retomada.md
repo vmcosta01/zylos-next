@@ -124,7 +124,7 @@ O banco SQLite usa modo WAL e guarda cada execução inteira, um checkpoint por 
 
 Quando as repetições do cérebro acabam, a execução continua `rodando`, com `esperando_provedor_ate` preenchido, e refaz a mesma chamada depois de 5, 10, 20 e 30 s, até a paciência acabar. A pessoa recebe um aviso por espera. Esse tempo fica em `gasto.segundos_esperando_provedor` e não conta no limite de tempo. A primeira resposta boa de qualquer execução acorda as outras paradas pelo mesmo provedor. Depois de um reinício, a paciência recomeça do zero e o aviso pode sair de novo.
 
-Limite conhecido: uma orientação mandada para um bot ocupado fica só na memória até entrar no próximo passo. Se o gateway cair antes disso, ela se perde e precisa ser mandada de novo.
+Uma orientação mandada para um bot ocupado também espera em disco (tabela `orientacoes` de `execucoes.db`): se o gateway cair antes de ela entrar na conversa, volta para a fila com a execução. Se o disco recusar a gravação, o log avisa "orientação só na memória", e aí uma queda a perde.
 
 ### Entrega e verificação
 
