@@ -46,6 +46,13 @@ pub enum ErroFoto {
         /// Mínimo exigido.
         minimo: u64,
     },
+    /// A foto sozinha passa do teto de bytes da pasta.
+    MaiorQueTeto {
+        /// Tamanho da foto.
+        bytes: u64,
+        /// Teto da pasta.
+        teto: u64,
+    },
     /// Erro de entrada e saída.
     Io(io::Error),
 }
@@ -61,6 +68,9 @@ impl fmt::Display for ErroFoto {
                     f,
                     "pouco espaço livre: {livre} bytes livres, mínimo de {minimo}"
                 )
+            }
+            ErroFoto::MaiorQueTeto { bytes, teto } => {
+                write!(f, "foto de {bytes} bytes passa do teto de {teto}")
             }
             ErroFoto::Io(e) => write!(f, "erro de entrada e saída: {e}"),
         }
@@ -147,6 +157,28 @@ fn sha256_hex(dados: &[u8]) -> String {
     hex_de(&Sha256::digest(dados))
 }
 
+/// Nome gerado por `guardar`: `<hex>-<número>.foto`, sem separadores de pasta.
+fn nome_valido(nome: &str) -> bool {
+    let Some(base) = nome.strip_suffix(".foto") else {
+        return false;
+    };
+    let Some((hex, num)) = base.split_once('-') else {
+        return false;
+    };
+    !hex.is_empty()
+        && !num.is_empty()
+        && hex.bytes().all(|b| b.is_ascii_hexdigit())
+        && num.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// Apaga um arquivo; `true` se saiu do disco (ou já não existia).
+fn remover_arquivo(caminho: &Path) -> bool {
+    match fs::remove_file(caminho) {
+        Ok(()) => true,
+        Err(e) => e.kind() == io::ErrorKind::NotFound,
+    }
+}
+
 fn gravar_atomico(caminho: &Path, dados: &[u8]) -> Result<(), ErroFoto> {
     let mut tmp = caminho.as_os_str().to_os_string();
     tmp.push(".tmp");
@@ -161,14 +193,34 @@ fn gravar_atomico(caminho: &Path, dados: &[u8]) -> Result<(), ErroFoto> {
 }
 
 /// Serializa o estado e os tokens em bytes de foto, little-endian.
-pub fn fotografar(chave: &ChaveFoto, tokens: &[u32], e: &EstadoMotor) -> Vec<u8> {
+///
+/// Recusa estado incoerente (listas de camadas de tamanhos diferentes, ou GDN e KV na
+/// mesma camada) e conversa com mais de `u32::MAX` tokens.
+pub fn fotografar(chave: &ChaveFoto, tokens: &[u32], e: &EstadoMotor) -> Result<Vec<u8>, ErroFoto> {
+    if e.kv.len() != e.gdn.len() || e.ple.len() != e.gdn.len() {
+        return Err(ErroFoto::Formato(
+            "listas de camadas com tamanhos diferentes".to_string(),
+        ));
+    }
+    if e.gdn
+        .iter()
+        .zip(&e.kv)
+        .any(|(g, k)| g.is_some() && k.is_some())
+    {
+        return Err(ErroFoto::Formato(
+            "camada com GDN e KV ao mesmo tempo".to_string(),
+        ));
+    }
+    let qtd_tokens = u32::try_from(tokens.len())
+        .map_err(|_| ErroFoto::Formato("tokens demais para a foto".to_string()))?;
     let mut saida: Vec<u8> = Vec::new();
     saida.extend_from_slice(b"ZFOT");
     saida.extend_from_slice(&1u32.to_le_bytes());
-    let chave_json = serde_json::to_vec(chave).unwrap_or_default();
+    let chave_json =
+        serde_json::to_vec(chave).map_err(|e| ErroFoto::Formato(format!("chave inválida: {e}")))?;
     saida.extend_from_slice(&(chave_json.len() as u32).to_le_bytes());
     saida.extend_from_slice(&chave_json);
-    saida.extend_from_slice(&(tokens.len() as u32).to_le_bytes());
+    saida.extend_from_slice(&qtd_tokens.to_le_bytes());
     for t in tokens {
         saida.extend_from_slice(&t.to_le_bytes());
     }
@@ -226,7 +278,7 @@ pub fn fotografar(chave: &ChaveFoto, tokens: &[u32], e: &EstadoMotor) -> Vec<u8>
             saida.extend_from_slice(&soma);
         }
     }
-    saida
+    Ok(saida)
 }
 
 /// Restaura estado e tokens de uma foto, conferindo cabeçalho, chave, somas e molde.
@@ -287,7 +339,8 @@ pub fn restaurar(
                         "tipo de camada diferente do molde".to_string(),
                     ));
                 }
-                let tam = r.u64()? as usize;
+                let tam = usize::try_from(r.u64()?)
+                    .map_err(|_| ErroFoto::Formato("bloco grande demais".to_string()))?;
                 let conteudo = r.tomar(tam)?;
                 let soma = r.tomar(32)?;
                 if Sha256::digest(conteudo).as_slice() != soma {
@@ -323,7 +376,8 @@ pub fn restaurar(
                         "tipo de camada diferente do molde".to_string(),
                     ));
                 }
-                let tam = r.u64()? as usize;
+                let tam = usize::try_from(r.u64()?)
+                    .map_err(|_| ErroFoto::Formato("bloco grande demais".to_string()))?;
                 let conteudo = r.tomar(tam)?;
                 let soma = r.tomar(32)?;
                 if Sha256::digest(conteudo).as_slice() != soma {
@@ -357,7 +411,8 @@ pub fn restaurar(
                     "PLE esperado, outro tipo veio".to_string(),
                 ));
             }
-            let tam = r.u64()? as usize;
+            let tam = usize::try_from(r.u64()?)
+                .map_err(|_| ErroFoto::Formato("bloco grande demais".to_string()))?;
             let conteudo = r.tomar(tam)?;
             let soma = r.tomar(32)?;
             if Sha256::digest(conteudo).as_slice() != soma {
@@ -435,11 +490,18 @@ impl ArquivoFotos {
         self.pasta.join("indice.json")
     }
 
+    /// Lê o índice, descartando entradas cujo nome de arquivo não é um que nós
+    /// mesmos geramos (hexadecimal, hífen, número, `.foto`): um índice adulterado
+    /// não pode apontar para fora da pasta.
     fn ler_indice(&self) -> Vec<EntradaIndice> {
         let Ok(dados) = fs::read(self.caminho_indice()) else {
             return Vec::new();
         };
-        serde_json::from_slice(&dados).unwrap_or_default()
+        let entradas: Vec<EntradaIndice> = serde_json::from_slice(&dados).unwrap_or_default();
+        entradas
+            .into_iter()
+            .filter(|e| nome_valido(&e.arquivo))
+            .collect()
     }
 
     fn gravar_indice(&self, entradas: &[EntradaIndice]) -> Result<(), ErroFoto> {
@@ -461,8 +523,19 @@ impl ArquivoFotos {
                 minimo: self.minimo_livre,
             });
         }
+        if foto.len() as u64 > self.teto_bytes {
+            return Err(ErroFoto::MaiorQueTeto {
+                bytes: foto.len() as u64,
+                teto: self.teto_bytes,
+            });
+        }
         let mut entradas = self.ler_indice();
-        let sequencia = entradas.iter().map(|e| e.sequencia).max().unwrap_or(0) + 1;
+        let sequencia = entradas
+            .iter()
+            .map(|e| e.sequencia)
+            .max()
+            .unwrap_or(0)
+            .saturating_add(1);
         let chave_json = serde_json::to_vec(chave)
             .map_err(|e| ErroFoto::Formato(format!("chave inválida: {e}")))?;
         let nome = format!("{}-{sequencia}.foto", sha256_hex(&chave_json));
@@ -520,9 +593,10 @@ impl ArquivoFotos {
         remover.dedup();
         let mut restantes: Vec<EntradaIndice> = Vec::new();
         for (i, e) in entradas.into_iter().enumerate() {
-            if remover.contains(&i) {
-                let _ = fs::remove_file(self.pasta.join(&e.arquivo));
-            } else {
+            // Se o arquivo não sair do disco, a entrada fica no índice para não
+            // virar órfão fora da conta do teto.
+            let saiu = remover.contains(&i) && remover_arquivo(&self.pasta.join(&e.arquivo));
+            if !saiu {
                 restantes.push(e);
             }
         }
@@ -554,8 +628,7 @@ impl ArquivoFotos {
         let mut restantes: Vec<EntradaIndice> = Vec::new();
         let mut removidas = 0usize;
         for e in entradas {
-            if e.chave.conversa == conversa {
-                let _ = fs::remove_file(self.pasta.join(&e.arquivo));
+            if e.chave.conversa == conversa && remover_arquivo(&self.pasta.join(&e.arquivo)) {
                 removidas += 1;
             } else {
                 restantes.push(e);
@@ -645,7 +718,7 @@ mod testes {
         let chave = chave();
         let estado = estado_teste();
         let tokens = vec![10u32, 20, 30, 40];
-        let foto = fotografar(&chave, &tokens, &estado);
+        let foto = fotografar(&chave, &tokens, &estado).unwrap();
         let (restaurado, tokens_r) = restaurar(&chave, &foto, &estado).unwrap();
         assert_eq!(tokens_r, tokens);
         let g0 = restaurado.gdn[0].as_ref().unwrap();
@@ -668,7 +741,7 @@ mod testes {
     fn chave_diferente_em_cada_campo() {
         let chave = chave();
         let estado = estado_teste();
-        let foto = fotografar(&chave, &[1, 2], &estado);
+        let foto = fotografar(&chave, &[1, 2], &estado).unwrap();
         let mut outra = chave.clone();
         outra.conversa = "outra".to_string();
         assert!(matches!(
@@ -705,7 +778,7 @@ mod testes {
     fn byte_trocado_no_meio_de_um_bloco_da_estragada() {
         let chave = chave();
         let estado = estado_teste();
-        let mut foto = fotografar(&chave, &[1, 2, 3], &estado);
+        let mut foto = fotografar(&chave, &[1, 2, 3], &estado).unwrap();
         // Dentro do conteúdo do último bloco (o PLE), antes dos 32 bytes da soma.
         let dentro = foto.len() - 40;
         foto[dentro] ^= 0xFF;
@@ -719,7 +792,7 @@ mod testes {
     fn bytes_cortados_e_lixo_nunca_panicam() {
         let chave = chave();
         let estado = estado_teste();
-        let foto = fotografar(&chave, &[1, 2, 3], &estado);
+        let foto = fotografar(&chave, &[1, 2, 3], &estado).unwrap();
         for corte in [
             0usize, 1, 2, 3, 4, 5, 8, 12, 20, 30, 40, 50, 60, 80, 100, 150, 200, 300, 400, 500,
         ] {
@@ -740,7 +813,7 @@ mod testes {
     fn molde_com_forma_diferente_da_formato() {
         let chave = chave();
         let estado = estado_teste();
-        let foto = fotografar(&chave, &[1], &estado);
+        let foto = fotografar(&chave, &[1], &estado).unwrap();
         let mut molde = estado_teste();
         molde.gdn[0] = None;
         assert!(matches!(
@@ -767,7 +840,7 @@ mod testes {
         let arq = ArquivoFotos::abrir(&pasta, 1_000_000).unwrap();
         let chave = chave();
         let estado = estado_teste();
-        let foto = fotografar(&chave, &[1], &estado);
+        let foto = fotografar(&chave, &[1], &estado).unwrap();
         let erro = arq
             .guardar(&chave, &foto, 4 * 1024 * 1024 * 1024 - 1)
             .unwrap_err();
@@ -784,7 +857,7 @@ mod testes {
         let estado = estado_teste();
         let mut fotos = Vec::new();
         for i in 0..5u32 {
-            let foto = fotografar(&chave, &[i], &estado);
+            let foto = fotografar(&chave, &[i], &estado).unwrap();
             arq.guardar(&chave, &foto, 8 * 1024 * 1024 * 1024).unwrap();
             fotos.push(foto);
         }
@@ -804,13 +877,13 @@ mod testes {
         let pasta = pasta_unica();
         let estado = estado_teste();
         // Cabem duas fotos e meia: das 4 conversas, ficam as 2 mais novas.
-        let tamanho = fotografar(&chave(), &[0], &estado).len() as u64;
+        let tamanho = fotografar(&chave(), &[0], &estado).unwrap().len() as u64;
         let arq = ArquivoFotos::abrir(&pasta, tamanho * 5 / 2).unwrap();
         let mut chaves = Vec::new();
         for i in 0..4 {
             let mut c = chave();
             c.conversa = format!("conversa-{i}");
-            let foto = fotografar(&c, &[i], &estado);
+            let foto = fotografar(&c, &[i], &estado).unwrap();
             arq.guardar(&c, &foto, 8 * 1024 * 1024 * 1024).unwrap();
             chaves.push(c);
         }
@@ -830,12 +903,24 @@ mod testes {
         c1.conversa = "alvo".to_string();
         let mut c2 = chave();
         c2.conversa = "outra".to_string();
-        arq.guardar(&c1, &fotografar(&c1, &[1], &estado), 8 * 1024 * 1024 * 1024)
-            .unwrap();
-        arq.guardar(&c1, &fotografar(&c1, &[2], &estado), 8 * 1024 * 1024 * 1024)
-            .unwrap();
-        arq.guardar(&c2, &fotografar(&c2, &[3], &estado), 8 * 1024 * 1024 * 1024)
-            .unwrap();
+        arq.guardar(
+            &c1,
+            &fotografar(&c1, &[1], &estado).unwrap(),
+            8 * 1024 * 1024 * 1024,
+        )
+        .unwrap();
+        arq.guardar(
+            &c1,
+            &fotografar(&c1, &[2], &estado).unwrap(),
+            8 * 1024 * 1024 * 1024,
+        )
+        .unwrap();
+        arq.guardar(
+            &c2,
+            &fotografar(&c2, &[3], &estado).unwrap(),
+            8 * 1024 * 1024 * 1024,
+        )
+        .unwrap();
         assert_eq!(arq.apagar_conversa("alvo").unwrap(), 2);
         assert_eq!(arq.ultima(&c1).unwrap(), None);
         assert!(arq.ultima(&c2).unwrap().is_some());
@@ -850,7 +935,7 @@ mod testes {
         let estado = estado_teste();
         arq.guardar(
             &chave,
-            &fotografar(&chave, &[1], &estado),
+            &fotografar(&chave, &[1], &estado).unwrap(),
             8 * 1024 * 1024 * 1024,
         )
         .unwrap();
@@ -868,11 +953,64 @@ mod testes {
         fs::write(pasta.join("sobrou.tmp"), b"incompleto").unwrap();
         arq.guardar(
             &chave,
-            &fotografar(&chave, &[1], &estado),
+            &fotografar(&chave, &[1], &estado).unwrap(),
             8 * 1024 * 1024 * 1024,
         )
         .unwrap();
         assert!(arq.ultima(&chave).unwrap().is_some());
         let _ = fs::remove_dir_all(&pasta);
+    }
+
+    #[test]
+    fn indice_adulterado_nao_apaga_fora_da_pasta() {
+        let pasta = pasta_unica();
+        let arq = ArquivoFotos::abrir(&pasta, 1_000_000).unwrap();
+        let estado = estado_teste();
+        let c = chave();
+        arq.guardar(
+            &c,
+            &fotografar(&c, &[1], &estado).unwrap(),
+            8 * 1024 * 1024 * 1024,
+        )
+        .unwrap();
+        // Arquivo "vizinho" fora da pasta de fotos, que o índice adulterado aponta.
+        let vizinho = pasta.with_extension("vizinho");
+        fs::write(&vizinho, b"nao apagar").unwrap();
+        let indice = pasta.join("indice.json");
+        let mut v: serde_json::Value = serde_json::from_slice(&fs::read(&indice).unwrap()).unwrap();
+        v[0]["arquivo"] = serde_json::Value::String(format!(
+            "../{}",
+            vizinho.file_name().unwrap().to_string_lossy()
+        ));
+        let adulterado = serde_json::to_vec(&v).unwrap();
+        fs::write(&indice, adulterado).unwrap();
+        arq.apagar_conversa(&c.conversa).unwrap();
+        assert!(vizinho.exists());
+        assert_eq!(arq.ultima(&c).unwrap(), None);
+        let _ = fs::remove_file(&vizinho);
+        let _ = fs::remove_dir_all(&pasta);
+    }
+
+    #[test]
+    fn foto_maior_que_o_teto_e_recusada() {
+        let pasta = pasta_unica();
+        let arq = ArquivoFotos::abrir(&pasta, 10).unwrap();
+        let c = chave();
+        let foto = fotografar(&c, &[1], &estado_teste()).unwrap();
+        assert!(matches!(
+            arq.guardar(&c, &foto, 8 * 1024 * 1024 * 1024),
+            Err(ErroFoto::MaiorQueTeto { .. })
+        ));
+        let _ = fs::remove_dir_all(&pasta);
+    }
+
+    #[test]
+    fn estado_incoerente_nao_e_fotografado() {
+        let mut e = estado_teste();
+        e.kv.pop();
+        assert!(matches!(
+            fotografar(&chave(), &[1], &e),
+            Err(ErroFoto::Formato(_))
+        ));
     }
 }

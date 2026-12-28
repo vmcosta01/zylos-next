@@ -603,7 +603,7 @@ mod testes {
         for (pos, &t) in tokens.iter().enumerate() {
             passo(&m, &mut direto, t as usize, pos, Some(&ple)).expect("passo");
         }
-        let foto = fotografar(&chave, &tokens, &direto);
+        let foto = fotografar(&chave, &tokens, &direto).expect("foto");
         let (mut voltou, lidos) =
             restaurar(&chave, &foto, &EstadoMotor::novo(&m)).expect("restaurar");
         assert_eq!(lidos, tokens);
