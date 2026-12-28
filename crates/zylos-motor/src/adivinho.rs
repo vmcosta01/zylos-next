@@ -63,6 +63,11 @@ pub enum ErroAdivinho {
         /// Número de especialistas configurado.
         especialistas: usize,
     },
+    /// A camada já foi aprendida neste token (chame `proximo_token` antes).
+    CamadaRepetida {
+        /// Camada repetida.
+        camada: usize,
+    },
 }
 
 impl fmt::Display for ErroAdivinho {
@@ -79,6 +84,9 @@ impl fmt::Display for ErroAdivinho {
                 f,
                 "especialista {especialista} fora da faixa (0..{especialistas})"
             ),
+            Self::CamadaRepetida { camada } => {
+                write!(f, "camada {camada} já aprendida neste token")
+            }
         }
     }
 }
@@ -91,11 +99,15 @@ pub struct Adivinho {
     /// Tabela (A): `transicoes[l][e_anterior]` é o mapa esparso de
     /// `(e_seguinte, contagem)`, limitado a `teto_vizinhos` entradas.
     transicoes: Vec<Vec<Vec<(u16, u32)>>>,
-    /// Totais por linha da tabela (A): soma das contagens guardadas.
+    /// Totais por linha da tabela (A): todas as transições vistas da linha,
+    /// inclusive as que saíram da linha pelo teto (a nota é uma frequência real).
     totais: Vec<Vec<u32>>,
     /// Tabela (B): `repeticoes[l][e]` conta quantas vezes `e` escolhido no
     /// token anterior voltou no token atual.
     repeticoes: Vec<Vec<u32>>,
+    /// Denominador da (B): quantas vezes `e` estava no token anterior quando a
+    /// camada do token atual foi aprendida.
+    vistos_antes: Vec<Vec<u32>>,
     /// Escolhas do token atual, por camada.
     atual: Vec<Vec<usize>>,
     /// Escolhas do token anterior, por camada.
@@ -144,6 +156,7 @@ impl Adivinho {
             transicoes: vec![vec![Vec::new(); c.especialistas]; c.camadas],
             totais: vec![vec![0; c.especialistas]; c.camadas],
             repeticoes: vec![vec![0; c.especialistas]; c.camadas],
+            vistos_antes: vec![vec![0; c.especialistas]; c.camadas],
             atual: vec![Vec::new(); c.camadas],
             anterior: vec![Vec::new(); c.camadas],
             acertos: vec![0; c.camadas],
@@ -185,6 +198,9 @@ impl Adivinho {
         for &e in escolhidos {
             self.validar_especialista(e)?;
         }
+        if !self.atual[camada].is_empty() {
+            return Err(ErroAdivinho::CamadaRepetida { camada });
+        }
         // Tabela (A): transição da camada anterior do mesmo token.
         if camada > 0 {
             let anteriores = self.atual[camada - 1].clone();
@@ -195,9 +211,10 @@ impl Adivinho {
             }
         }
         // Tabela (B): repetição da mesma camada no token anterior.
-        for &e in escolhidos {
-            if self.anterior[camada].contains(&e) {
-                self.repeticoes[camada][e] += 1;
+        for &e in &self.anterior[camada] {
+            self.vistos_antes[camada][e] = self.vistos_antes[camada][e].saturating_add(1);
+            if escolhidos.contains(&e) {
+                self.repeticoes[camada][e] = self.repeticoes[camada][e].saturating_add(1);
             }
         }
         self.atual[camada] = escolhidos.to_vec();
@@ -247,22 +264,14 @@ impl Adivinho {
         }
     }
 
-    /// Taxa de repetição da camada: fração de vezes em que um especialista
-    /// escolhido no token anterior voltou no token atual.
-    ///
-    /// Calculada como `repeticoes[l][e]` dividido pelo número de vezes
-    /// que `e` apareceu como escolha do token anterior. Como a contagem
-    /// por especialista é acumulada sem denominador próprio, usa-se a
-    /// taxa global da camada: total de repetições dividido pelo total de
-    /// escolhas do token anterior já vistas. Para o uso em `prever`, a
-    /// taxa por especialista é `repeticoes[l][e]` normalizado pelo
-    /// máximo da camada, o que preserva a ordem entre especialistas.
+    /// Taxa de repetição de `e` na camada: das vezes em que `e` estava na escolha
+    /// do token anterior, a fração em que voltou no token seguinte.
     fn taxa_repeticao(&self, camada: usize, e: usize) -> f32 {
-        let maximo = self.repeticoes[camada].iter().copied().max().unwrap_or(0);
-        if maximo == 0 {
+        let vistos = self.vistos_antes[camada][e];
+        if vistos == 0 {
             return 0.0;
         }
-        self.repeticoes[camada][e] as f32 / maximo as f32
+        self.repeticoes[camada][e] as f32 / vistos as f32
     }
 
     /// Prevê os especialistas da camada `camada` do token atual.
@@ -276,8 +285,8 @@ impl Adivinho {
     /// (início), devolve vazio.
     pub fn prever(&self, camada: usize, quantos: usize) -> Result<Vec<usize>, ErroAdivinho> {
         self.validar_camada(camada)?;
-        // Notas montadas direto das linhas da tabela: custo k × teto_vizinhos,
-        // não especialistas × k × teto.
+        // Notas montadas direto das linhas da tabela (k × teto_vizinhos somas);
+        // o vetor de notas custa `especialistas` floats por chamada.
         let mut nota = vec![0.0f32; self.config.especialistas];
         if camada > 0 {
             for &e_anterior in &self.atual[camada - 1] {
@@ -311,14 +320,13 @@ impl Adivinho {
         if camada >= self.config.camadas {
             return;
         }
-        let mut acertos = 0u64;
-        for &p in previstos {
-            if escolhidos.contains(&p) {
-                acertos += 1;
-            }
-        }
+        // Repetidos em `previstos` contam uma vez só (acerto nunca passa de 1).
+        let mut unicos: Vec<usize> = previstos.to_vec();
+        unicos.sort_unstable();
+        unicos.dedup();
+        let acertos = unicos.iter().filter(|p| escolhidos.contains(p)).count() as u64;
         self.acertos[camada] += acertos;
-        self.pedidos[camada] += previstos.len() as u64;
+        self.pedidos[camada] += unicos.len() as u64;
     }
 
     /// Taxa de acerto da camada, ou `None` sem dados.
@@ -543,5 +551,57 @@ mod testes {
         a.aprender(0, &[4]).unwrap();
         let previstos = a.prever(1, 1).unwrap();
         assert_eq!(previstos, vec![5]);
+    }
+
+    #[test]
+    fn camada_aprendida_duas_vezes_no_mesmo_token_da_erro() {
+        let mut a = Adivinho::novo(ConfigAdivinho {
+            camadas: 2,
+            especialistas: 8,
+            k: 2,
+            teto_vizinhos: 4,
+            peso_repeticao: 1.0,
+        })
+        .unwrap();
+        a.aprender(0, &[1, 2]).unwrap();
+        assert_eq!(
+            a.aprender(0, &[1, 2]),
+            Err(ErroAdivinho::CamadaRepetida { camada: 0 })
+        );
+        a.proximo_token();
+        assert!(a.aprender(0, &[1, 2]).is_ok());
+    }
+
+    #[test]
+    fn repetidos_na_previsao_contam_uma_vez() {
+        let mut a = Adivinho::novo(ConfigAdivinho {
+            camadas: 1,
+            especialistas: 8,
+            k: 2,
+            teto_vizinhos: 4,
+            peso_repeticao: 1.0,
+        })
+        .unwrap();
+        a.conferir(0, &[3, 3, 3], &[3, 4]);
+        assert_eq!(a.acerto(0), Some(1.0));
+    }
+
+    #[test]
+    fn taxa_de_repeticao_e_fracao_real() {
+        let mut a = Adivinho::novo(ConfigAdivinho {
+            camadas: 1,
+            especialistas: 8,
+            k: 1,
+            teto_vizinhos: 4,
+            peso_repeticao: 1.0,
+        })
+        .unwrap();
+        // O 5 volta em 1 de 2 vezes; o 6 volta sempre.
+        for escolha in [5usize, 5, 6, 6, 6] {
+            a.aprender(0, &[escolha]).unwrap();
+            a.proximo_token();
+        }
+        assert!((a.taxa_repeticao(0, 5) - 0.5).abs() < 1e-6);
+        assert!((a.taxa_repeticao(0, 6) - 1.0).abs() < 1e-6);
     }
 }
