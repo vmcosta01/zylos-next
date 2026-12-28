@@ -15,6 +15,7 @@
 #![deny(clippy::undocumented_unsafe_blocks)]
 
 pub mod acordado;
+pub mod ambientes;
 pub use zylos_processos::arvore;
 pub mod canario;
 pub mod cliente;

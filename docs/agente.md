@@ -877,7 +877,8 @@ Cada passo `ferramenta` que deu erro guarda o começo do erro (`erro_texto`). Co
   em lote; `horario` continua sendo o cron de hora exata.
 - **Código com estado:** `codigo.executar` com `"sessao": "analise"` guarda as variáveis entre
   chamadas da mesma sessão (Python com pickle, módulos reimportados; JavaScript no Node com
-  JSON) em `.zylos/sessoes-codigo/`. Funções e classes definidas na célula não são guardadas.
+  JSON) em `sessoes-codigo/`: na pasta pessoal da conversa quando o executor é o Docker
+  (`docs/execucao-codigo.md`), senão no `.zylos/` do espaço de trabalho. Funções e classes definidas na célula não são guardadas.
 
 ## Execução durável
 

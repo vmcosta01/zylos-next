@@ -4047,6 +4047,7 @@ impl Agente {
                     declaracao: None,
                     modelo: None,
                     le_memoria: false,
+                    conversa: e.conversa_id.clone(),
                     tarefa: None,
                 };
                 let ganchos: Vec<_> = e
@@ -5321,6 +5322,7 @@ impl Agente {
             declaracao: None,
             modelo: Some(self.cerebro_da(e).modelo().to_string()),
             le_memoria: self.ferramentas.perfil("memoria.buscar").is_some(),
+            conversa: e.conversa_id.clone(),
             tarefa: self.tarefa_da(e).map(Arc::new),
         };
         // O plano muda aqui mesmo (é estado da execução); o resultado já fica pronto.

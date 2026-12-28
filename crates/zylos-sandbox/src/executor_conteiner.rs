@@ -5,12 +5,17 @@
 //! do sistema fora do alcance, tempo-limite com `KILL` e contêiner destruído no fim, mesmo
 //! se a chamada for cancelada.
 
+use std::collections::HashMap;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
 
-use crate::docker_sandbox::{DockerConfig, DockerSandbox, NetworkMode, VolumeMount};
+use crate::ambientes::{Alugado, Ambientes};
+use crate::docker_sandbox::{
+    DockerConfig, DockerError, DockerSandbox, ExecResult, NetworkMode, VolumeMount,
+};
 use crate::executor::{
     achar_no_path, caminho_simples, gravar_codigo, id_curto, Capacidades, Disponibilidade,
     ErroExecucao, Executor, Isolamento, Linguagem, PedidoExecucao, ResultadoExecucao,
@@ -94,6 +99,8 @@ fn morte(codigo: i64, tempo: u64) -> (bool, Option<String>) {
 #[derive(Debug, Clone, Default)]
 pub struct ExecutorDocker {
     pub imagens: Imagens,
+    /// 34.23: o ambiente de cada conversa; `None` = contêiner descartável sempre.
+    pub ambientes: Option<Arc<Ambientes>>,
 }
 
 #[async_trait]
@@ -137,67 +144,154 @@ impl Executor for ExecutorDocker {
 
     async fn executar(&self, p: &PedidoExecucao) -> Result<ResultadoExecucao, ErroExecucao> {
         crate::executor::recusar_rede(p, "docker")?;
-        provar_no_conteiner(p, |q| async move { self.rodar_pedido(&q).await }).await?;
-        self.rodar_pedido(p).await
+        self.rodar_descartavel(p, None).await
+    }
+
+    async fn executar_na_conversa(
+        &self,
+        p: &PedidoExecucao,
+        conversa: &str,
+    ) -> Result<ResultadoExecucao, ErroExecucao> {
+        let Some(ambientes) = &self.ambientes else {
+            return self.executar(p).await;
+        };
+        crate::executor::recusar_rede(p, "docker")?;
+        let casa = ambientes.casa(conversa).map_err(|e| {
+            ErroExecucao::Falha(format!("a pasta do ambiente da conversa não abriu: {e}"))
+        })?;
+        let alugado = ambientes
+            .alugar(conversa, self.config(p, Some(&casa)))
+            .await
+            .map_err(|e| ErroExecucao::Falha(format!("falha no contêiner: {e}")))?;
+        let Some(alugado) = alugado else {
+            // Outra chamada desta conversa está no contêiner: roda ao lado, com a mesma casa.
+            return self.rodar_descartavel(p, Some(&casa)).await;
+        };
+        // Numa tarefa própria: se a chamada for cancelada, o contêiner é devolvido mesmo assim.
+        let (executor, pedido) = (self.clone(), p.clone());
+        let tarefa = tokio::spawn(async move {
+            let r = executor.rodar_no_alugado(&alugado, &pedido).await;
+            alugado.devolver().await;
+            r
+        });
+        tarefa
+            .await
+            .map_err(|e| ErroExecucao::Falha(e.to_string()))?
     }
 }
 
 impl ExecutorDocker {
-    async fn rodar_pedido(&self, p: &PedidoExecucao) -> Result<ResultadoExecucao, ErroExecucao> {
-        crate::executor::recusar_rede(p, "docker")?;
-        let (imagem, interpretador) = self.imagens.para(p.linguagem);
-        let tempo = p.tempo_limite.as_secs().max(1);
-        let id = id_curto();
-        let arquivo = gravar_codigo(p, &id)?;
-        let cfg = DockerConfig {
+    fn config(&self, p: &PedidoExecucao, casa: Option<&Path>) -> DockerConfig {
+        let (imagem, _) = self.imagens.para(p.linguagem);
+        let mut env_vars = HashMap::from([("HOME".to_string(), "/tmp".to_string())]);
+        let montar = |host: &Path, em: &str| VolumeMount {
+            host: caminho_simples(host),
+            container: em.into(),
+            read_only: false,
+        };
+        let mut volumes = vec![montar(&p.pasta_trabalho, "/work")];
+        if let Some(casa) = casa {
+            volumes.push(montar(casa, "/casa"));
+            env_vars.insert("HOME".into(), "/casa".into());
+            env_vars.insert("ZYLOS_CASA".into(), "/casa".into());
+        }
+        DockerConfig {
             image: imagem.to_string(),
             cpu_limit: self.imagens.cpus,
             memory_limit: p.memoria_bytes,
             network_mode: NetworkMode::None,
             auto_remove: false,
-            volumes: vec![VolumeMount {
-                host: caminho_simples(&p.pasta_trabalho),
-                container: "/work".into(),
-                read_only: false,
-            }],
+            volumes,
             command: Some(vec!["sleep".into(), "infinity".into()]),
             working_dir: Some("/work".into()),
             user: usuario_do(&p.pasta_trabalho),
             pids_limit: Some(self.imagens.max_processos),
-            env_vars: [("HOME".to_string(), "/tmp".to_string())].into(),
+            env_vars,
             endurecido: true,
             // `sleep` como processo 1 ignora o pedido de parar: com espera, cada execução
             // pagava o prazo inteiro só para fechar (17.13).
             stop_timeout_secs: 0,
             ..Default::default()
+        }
+    }
+
+    /// Canário e código, cada um num contêiner que nasce e morre com ele.
+    async fn rodar_descartavel(
+        &self,
+        p: &PedidoExecucao,
+        casa: Option<&Path>,
+    ) -> Result<ResultadoExecucao, ErroExecucao> {
+        let rodar = |q: PedidoExecucao| async move {
+            let sandbox = DockerSandbox::new(self.config(&q, casa)).map_err(|e| {
+                ErroExecucao::Indisponivel {
+                    executor: "docker".into(),
+                    detalhe: e.to_string(),
+                }
+            })?;
+            self.rodar_por(&q, |comando| async move {
+                // Numa tarefa própria: se a chamada for cancelada, o contêiner é destruído
+                // mesmo assim.
+                let tarefa = tokio::spawn(async move {
+                    let r = async {
+                        sandbox.start().await?;
+                        sandbox.exec(&["sh", "-c", &comando]).await
+                    }
+                    .await;
+                    let _ = sandbox.destroy().await;
+                    r
+                });
+                tarefa
+                    .await
+                    .map_err(|e| DockerError::ExecutionFailed(e.to_string()))?
+            })
+            .await
         };
-        let sandbox = DockerSandbox::new(cfg).map_err(|e| ErroExecucao::Indisponivel {
-            executor: "docker".into(),
-            detalhe: e.to_string(),
-        })?;
-        let comando = format!(
+        provar_no_conteiner(p, rodar).await?;
+        rodar(p.clone()).await
+    }
+
+    /// Canário e código no contêiner da conversa.
+    async fn rodar_no_alugado(
+        &self,
+        alugado: &Alugado,
+        p: &PedidoExecucao,
+    ) -> Result<ResultadoExecucao, ErroExecucao> {
+        let rodar = |q: PedidoExecucao| async move {
+            self.rodar_por(&q, |comando| async move {
+                alugado.exec(&["sh", "-c", &comando]).await
+            })
+            .await
+        };
+        provar_no_conteiner(p, rodar).await?;
+        rodar(p.clone()).await
+    }
+
+    /// Grava o código, roda o comando por `exec` e recolhe a saída dos arquivos.
+    async fn rodar_por<F, Fut>(
+        &self,
+        p: &PedidoExecucao,
+        exec: F,
+    ) -> Result<ResultadoExecucao, ErroExecucao>
+    where
+        F: FnOnce(String) -> Fut,
+        Fut: std::future::Future<Output = Result<ExecResult, DockerError>>,
+    {
+        let (_, interpretador) = self.imagens.para(p.linguagem);
+        let tempo = p.tempo_limite.as_secs().max(1);
+        let id = id_curto();
+        let arquivo = gravar_codigo(p, &id)?;
+        let r = exec(format!(
             "timeout -s KILL {tempo} {interpretador} /work/{arquivo} \
              > /work/.zylos/out-{id} 2> /work/.zylos/err-{id}"
-        );
-        // Numa tarefa própria: se a chamada for cancelada, o contêiner é destruído mesmo assim.
-        let tarefa = tokio::spawn(async move {
-            let r = async {
-                sandbox.start().await?;
-                sandbox.exec(&["sh", "-c", &comando]).await
-            }
-            .await;
-            let _ = sandbox.destroy().await;
-            r
-        });
-        let r = tarefa
-            .await
-            .map_err(|e| ErroExecucao::Falha(e.to_string()))?
-            .map_err(|e| ErroExecucao::Falha(format!("falha no contêiner: {e}")))?;
+        ))
+        .await;
         let int = p.pasta_trabalho.join(".zylos");
         let saida = ler_e_apagar(&int.join(format!("out-{id}")));
         let erros = ler_e_apagar(&int.join(format!("err-{id}")));
         let _ = std::fs::remove_file(p.pasta_trabalho.join(&arquivo));
-        let codigo = r.exit_code;
+        let codigo = r
+            .map_err(|e| ErroExecucao::Falha(format!("falha no contêiner: {e}")))?
+            .exit_code;
         let (morto, motivo_morte) = morte(codigo, tempo);
         Ok(ResultadoExecucao {
             executor: "docker".into(),
