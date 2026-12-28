@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-1252 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+1253 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -15,7 +15,7 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
 | Plano e prova | 89 | plano 8, trackrecord 8, testes 1, avaliação 14, benchmark 10, auditoria 48 |
 | Manifesto | 47 | manifesto 1, regras do agente 2, skill 44 |
-| Referência (fora das famílias) | 834 | guias, README de pacote, pesquisa, histórico |
+| Referência (fora das famílias) | 835 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -38,7 +38,7 @@ Obrigatórios da camada 5: todos presentes.
 - [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (411)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
 - [Histórico (arquivado)](#histórico-arquivado) (108)
-- [Outros documentos](#outros-documentos) (29)
+- [Outros documentos](#outros-documentos) (30)
 
 ## Manifesto e regras do agente
 
@@ -326,7 +326,7 @@ Procedimentos técnicos passo a passo para operar e recuperar o sistema.
 - [Runbook: janela de contexto, compactação, retenção de saída de ferramentas, busca em saídas antigas, economia de tokens (zylos)](../runbooks/rb-zylos-contexto.md) · `runbooks/rb-zylos-contexto.md`
 - [Runbook: contratos em Word, minutas, comparação (zylos)](../runbooks/rb-zylos-contratos-word.md) · `runbooks/rb-zylos-contratos-word.md`
 - [Runbook: controle do mouse, teclado e tela do PC (zylos)](../runbooks/rb-zylos-controle-computador.md) · `runbooks/rb-zylos-controle-computador.md`
-- [Runbook: decisor em sombra (`crates/zylos-decisor`, F77.1-77.5)](../runbooks/rb-zylos-decisor.md) · `runbooks/rb-zylos-decisor.md`
+- [Runbook: decisor em sombra (`crates/zylos-decisor`, F77.1-77.5, 77.7, 77.10 e 77.11)](../runbooks/rb-zylos-decisor.md) · `runbooks/rb-zylos-decisor.md`
 - [Runbook: delegar trabalho a modelos da GhostCLI](../runbooks/rb-zylos-delegar-ghostcli.md) · `runbooks/rb-zylos-delegar-ghostcli.md`
 - [RB-zylos-desktop-app: App Desktop Tauri v2 (F19)](../runbooks/rb-zylos-desktop-app.md) · `runbooks/rb-zylos-desktop-app.md`
 - [Runbook: documentos do manifesto, deriva e correção (F33 trilha C)](../runbooks/rb-zylos-documentos.md) · `runbooks/rb-zylos-documentos.md`
@@ -1380,4 +1380,5 @@ Arquivos que ainda não têm seção própria.
 - [Pós-incidentes](pos-incidentes/README.md) · `docs/pos-incidentes/README.md`
 - [Rodada do red-team — 2026-12-13 (F58.15)](redteam/rodada-2026-12-13.md) · `docs/redteam/rodada-2026-12-13.md`
 - [Registros de trilha por PR](trackrecord.d/README.md) · `docs/trackrecord.d/README.md`
+- [decisor-f77.md](trackrecord.d/decisor-f77.md) · `docs/trackrecord.d/decisor-f77.md`
 - [ALMA.md](../integracoes/github-action/ALMA.md) · `integracoes/github-action/ALMA.md`

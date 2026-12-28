@@ -92,6 +92,7 @@ ZYLOS_DAEMON_BIN programa que o zylos chama
 ZYLOS_DAEMON_CONFIG pasta ou arquivo que o zylos usa
 ZYLOS_DAEMON_PORTA_ESTADO pasta ou arquivo que o zylos usa
 ZYLOS_DATAJUD_CHAVE segredo ou chave de outro recurso
+ZYLOS_DECISOR_ATUAL o próprio zylos passa ao programa de treino do decisor; a pessoa não define
 ZYLOS_DELEGACOES_DIR pasta ou arquivo que o zylos usa
 ZYLOS_DESKTOP_DADOS pasta ou arquivo que o zylos usa
 ZYLOS_DESKTOP_GATEWAY_URL endereço ou porta
