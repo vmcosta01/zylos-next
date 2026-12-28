@@ -327,7 +327,7 @@ fn sem_permissao() -> Response {
     )
 }
 
-async fn anunciar(
+async fn receber_anuncio(
     State(pontes): State<Pontes>,
     Extension(quem): Extension<Identidade>,
     Path(ponte): Path<String>,
@@ -432,7 +432,10 @@ async fn desligar(
 /// As rotas que o `zylos-cli acp` usa.
 pub fn rotas<S: Clone + Send + Sync + 'static>(pontes: Pontes) -> Router<S> {
     Router::new()
-        .route("/editor/pontes/:ponte", put(anunciar).delete(desligar))
+        .route(
+            "/editor/pontes/:ponte",
+            put(receber_anuncio).delete(desligar),
+        )
         .route("/editor/pontes/:ponte/pedidos", get(buscar))
         .route("/editor/pontes/:ponte/respostas", post(responder))
         .layer(DefaultBodyLimit::max(16 * 1024 * 1024))
