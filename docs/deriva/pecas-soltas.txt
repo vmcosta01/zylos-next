@@ -404,7 +404,6 @@ zylos-memory-system CompressionPipeline::extract_facts
 zylos-memory-system CompressionPipeline::link_entities
 zylos-memory-system CompressionPipeline::schedule_gc
 zylos-memory-system CompressionPipeline::score_decay
-zylos-memory-system ContextGraph::lapides
 zylos-memory-system ContextGraph::shortest_path
 zylos-memory-system ContextNode::with_embedding
 zylos-memory-system ContextQuery::with_embedding
@@ -508,7 +507,6 @@ zylos-plugin-qwen-mm-video2note visual_query
 zylos-ponte Diff::tabelas_tocadas
 zylos-ponte Pseudonimos::desfazer
 zylos-ponte mensagens_hl7
-zylos-prs Concessoes::conceder
 zylos-prs pode_abrir
 zylos-prs precisa_do_victor
 zylos-prs varrer_json
