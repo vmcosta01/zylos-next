@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-1251 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+1252 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -35,10 +35,10 @@ Obrigatórios da camada 5: todos presentes.
 - [Guias por tema](#guias-por-tema) (44)
 - [Skills documentais](#skills-documentais) (44)
 - [Crates, apps e exemplos](#crates-apps-e-exemplos) (177)
-- [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (410)
+- [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (411)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
 - [Histórico (arquivado)](#histórico-arquivado) (108)
-- [Outros documentos](#outros-documentos) (30)
+- [Outros documentos](#outros-documentos) (29)
 
 ## Manifesto e regras do agente
 
@@ -131,7 +131,7 @@ O plano em vigor (fases F1 a F32), o board de tarefas e o histórico de entregas
 - [Plano Detalhado de Correção de Gaps — Zylos-Next v6](PLANO_CORRECAO_GAPS_FINAL.md) · `docs/PLANO_CORRECAO_GAPS_FINAL.md`
 - [Zylos-Next Retrospective (50 Weeks)](RETROSPECTIVE.md) · `docs/RETROSPECTIVE.md`
 - [Zylos-Next Roadmap v2.0 (Next 12 Months)](ROADMAP-v2.md) · `docs/ROADMAP-v2.md`
-- [TRACKRECORD — Plano zylos 100% (F13 a F91)](TRACKRECORD.md) · `docs/TRACKRECORD.md`
+- [TRACKRECORD — Plano zylos 100% (F13 a F92)](TRACKRECORD.md) · `docs/TRACKRECORD.md`
 - [Track Record — Fase 10 (Evolução do Cockpit v2)](TRACKRECORD_FASE10.md) · `docs/TRACKRECORD_FASE10.md`
 - [TRACKRECORD_FASE11.md](TRACKRECORD_FASE11.md) · `docs/TRACKRECORD_FASE11.md`
 - [Track Record — Fase 9 (Cockpit v2)](TRACKRECORD_FASE9.md) · `docs/TRACKRECORD_FASE9.md`
@@ -326,7 +326,7 @@ Procedimentos técnicos passo a passo para operar e recuperar o sistema.
 - [Runbook: janela de contexto, compactação, retenção de saída de ferramentas, busca em saídas antigas, economia de tokens (zylos)](../runbooks/rb-zylos-contexto.md) · `runbooks/rb-zylos-contexto.md`
 - [Runbook: contratos em Word, minutas, comparação (zylos)](../runbooks/rb-zylos-contratos-word.md) · `runbooks/rb-zylos-contratos-word.md`
 - [Runbook: controle do mouse, teclado e tela do PC (zylos)](../runbooks/rb-zylos-controle-computador.md) · `runbooks/rb-zylos-controle-computador.md`
-- [Runbook: decisor em sombra (`crates/zylos-decisor`, F77.1-77.4)](../runbooks/rb-zylos-decisor.md) · `runbooks/rb-zylos-decisor.md`
+- [Runbook: decisor em sombra (`crates/zylos-decisor`, F77.1-77.5)](../runbooks/rb-zylos-decisor.md) · `runbooks/rb-zylos-decisor.md`
 - [Runbook: delegar trabalho a modelos da GhostCLI](../runbooks/rb-zylos-delegar-ghostcli.md) · `runbooks/rb-zylos-delegar-ghostcli.md`
 - [RB-zylos-desktop-app: App Desktop Tauri v2 (F19)](../runbooks/rb-zylos-desktop-app.md) · `runbooks/rb-zylos-desktop-app.md`
 - [Runbook: documentos do manifesto, deriva e correção (F33 trilha C)](../runbooks/rb-zylos-documentos.md) · `runbooks/rb-zylos-documentos.md`
@@ -1008,6 +1008,7 @@ Engenharia reversa e comparação com os concorrentes.
 - [O que o Claude Code faz e o zylos ainda não faz (2026-12-03)](reverse-engineering/claude-code-paridade-2026-12-03.md) · `docs/reverse-engineering/claude-code-paridade-2026-12-03.md`
 - [Relatório de engenharia reversa por leitura: nyldn/claude-octopus](reverse-engineering/claude-octopus-report.md) · `docs/reverse-engineering/claude-octopus-report.md`
 - [Relatório de engenharia reversa por leitura: HKUDS/CLI-Anything](reverse-engineering/cli-anything-report.md) · `docs/reverse-engineering/cli-anything-report.md`
+- [Projetos de codebase relidos no código (27/12/2026): virou a F92](reverse-engineering/codebase-2026-12-27.md) · `docs/reverse-engineering/codebase-2026-12-27.md`
 - [codegraph: relatório factual de engenharia reversa](reverse-engineering/codegraph-report.md) · `docs/reverse-engineering/codegraph-report.md`
 - [CodeRabbit — análise para o zylos (2026-12-10)](reverse-engineering/coderabbit-2026-12-10.md) · `docs/reverse-engineering/coderabbit-2026-12-10.md`
 - [CodeWiki: relatório factual de engenharia reversa](reverse-engineering/codewiki-report.md) · `docs/reverse-engineering/codewiki-report.md`
@@ -1378,6 +1379,5 @@ Arquivos que ainda não têm seção própria.
 - [PLANO FINAL — O nosso Qwen4-35B-A3B em 4 bits](motor-local/plano-qwen4-conselho-2026-12-23.md) · `docs/motor-local/plano-qwen4-conselho-2026-12-23.md`
 - [Pós-incidentes](pos-incidentes/README.md) · `docs/pos-incidentes/README.md`
 - [Rodada do red-team — 2026-12-13 (F58.15)](redteam/rodada-2026-12-13.md) · `docs/redteam/rodada-2026-12-13.md`
-- [621.md](trackrecord.d/621.md) · `docs/trackrecord.d/621.md`
 - [Registros de trilha por PR](trackrecord.d/README.md) · `docs/trackrecord.d/README.md`
 - [ALMA.md](../integracoes/github-action/ALMA.md) · `integracoes/github-action/ALMA.md`

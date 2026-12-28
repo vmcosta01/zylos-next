@@ -41,3 +41,5 @@ As duas pedem o administrador da instalação. A mudança fica na auditoria como
 3. Clique em **Ligar**. Aparece "Vai ligar quando o zylos reabrir."
 4. Feche e abra o zylos. O item passa para **Já ligados**.
 5. Para voltar atrás, clique em **Desligar** e reabra.
+
+Item do plano coberto aqui: 90.5 (tela do que está desligado).

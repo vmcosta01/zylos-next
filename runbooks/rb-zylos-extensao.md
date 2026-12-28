@@ -143,3 +143,6 @@ Tirar: nas Preferências, "Tirar do computador" apaga os arquivos e o registro d
 | 87.4 | Perguntar e comparar páginas, com citação igual à página | `crates/zylos-extensao-nucleo/src/citacao.rs` |
 | 87.5 | Guardar página, trecho ou PDF na coleção, com origem e data | `apps/zylos-gateway/src/extensao/guardar.rs` |
 | 87.6 | Ataques de leitura barrados e manual | `apps/zylos-extensao/navegador/src/ataques.rs`, `docs/extensao-navegador.md` |
+| 87.7 | Preencher com conferência: lista do que muda, sim da pessoa e cada campo relido | `crates/zylos-extensao-leitor/src/campos.rs`, `anexo.rs`, `apps/zylos-extensao/src/fazer.rs` |
+| 87.8 | Clicar passo a passo, com o sim por clique e a ação anotada antes | `apps/zylos-extensao/src/passos.rs`, `crates/zylos-extensao-leitor/src/agir.rs` |
+| 87.9 | Ataques de ação barrados: aprovação forjada, página que muda depois do sim, botão disfarçado | `apps/zylos-extensao/navegador/src/ataques.rs` |

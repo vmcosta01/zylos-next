@@ -178,7 +178,6 @@ zylos-empresa Loja::saida_do_no
 zylos-empresa excesso
 zylos-evidence-ledger EvidenceLedger::verify_full_chain
 zylos-evidence-ledger do_payload
-zylos-evidence-ledger identificar
 zylos-evidence-ledger no_payload
 zylos-evolucao Laco::mudanca_de_auditoria
 zylos-evolucao MAX_RASTROS
@@ -528,7 +527,6 @@ zylos-regua-cerebro medir_resposta
 zylos-relogio Gerador::chance
 zylos-relogio para_cada
 zylos-risco-comando ProtectedPaths::sistema_por_dentro
-zylos-sandbox Cofre::vazamentos
 zylos-sandbox DockerSandbox::cpu_limit
 zylos-sandbox DockerSandbox::memory_limit
 zylos-sandbox DockerSandbox::network_mode
