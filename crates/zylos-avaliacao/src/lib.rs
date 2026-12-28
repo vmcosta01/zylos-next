@@ -4,7 +4,7 @@
 #![forbid(unsafe_code)]
 
 use sha2::{Digest, Sha256};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use zylos_agente::{Execucao, TipoPasso};
 
@@ -119,6 +119,29 @@ fn nota_linear(medida: f64, teto: f64) -> f64 {
     }
 }
 
+/// A assinatura de cada chamada de ferramenta, em ordem, e se ela deu erro; passo sem nome é
+/// pulado. Chamada feita por dentro de um programa (`pai`) leva junto o texto dele: um programa
+/// novo que relê as mesmas páginas não é repetição, o mesmo programa rodado de novo é, e a
+/// chamada repetida dentro do mesmo programa também (defeito 241).
+fn chamadas(e: &Execucao) -> Vec<(&str, String, bool)> {
+    let ferramentas = || e.passos.iter().filter(|p| p.tipo == TipoPasso::Ferramenta);
+    // `pai` é o número do passo do programa.
+    let programas: HashMap<u64, &serde_json::Value> = ferramentas()
+        .map(|p| (u64::from(p.numero), &p.detalhe["argumentos"]))
+        .collect();
+    ferramentas()
+        .filter_map(|p| {
+            let d = &p.detalhe;
+            let nome = d["nome"].as_str()?;
+            let mut sig = assinatura(nome, &d["argumentos"]);
+            if let Some(programa) = d["pai"].as_u64().and_then(|pai| programas.get(&pai)) {
+                sig = assinatura(&sig, programa);
+            }
+            Some((nome, sig, d["erro"].as_bool().unwrap_or(false)))
+        })
+        .collect()
+}
+
 /// Trabalho repetido: mesma ferramenta com os mesmos argumentos várias vezes.
 pub struct TrabalhoRepetido {
     pub max_repeticoes: u32,
@@ -184,19 +207,7 @@ impl Avaliador for TrabalhoRepetido {
         let mut vistas: HashSet<String> = HashSet::new();
         let mut maior_repeticao: u32 = 0;
         let mut exemplo = String::new();
-        for p in &e.passos {
-            if p.tipo != TipoPasso::Ferramenta {
-                continue;
-            }
-            let Some(nome) = p.detalhe.get("nome").and_then(|v| v.as_str()) else {
-                continue;
-            };
-            let args = p
-                .detalhe
-                .get("argumentos")
-                .cloned()
-                .unwrap_or(serde_json::Value::Null);
-            let sig = assinatura(nome, &args);
+        for (nome, sig, _) in chamadas(e) {
             if !vistas.insert(sig) {
                 maior_repeticao += 1;
                 if exemplo.is_empty() {
@@ -248,25 +259,7 @@ impl Avaliador for SemProgresso {
         let mut vistas: HashSet<String> = HashSet::new();
         let mut seq_atual: usize = 0;
         let mut maior_seq: usize = 0;
-        for p in &e.passos {
-            if p.tipo != TipoPasso::Ferramenta {
-                continue;
-            }
-            // Passo sem nome é pulado, como no TrabalhoRepetido.
-            let Some(nome) = p.detalhe.get("nome").and_then(|v| v.as_str()) else {
-                continue;
-            };
-            let args = p
-                .detalhe
-                .get("argumentos")
-                .cloned()
-                .unwrap_or(serde_json::Value::Null);
-            let sig = assinatura(nome, &args);
-            let erro = p
-                .detalhe
-                .get("erro")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(false);
+        for (_, sig, erro) in chamadas(e) {
             let novo = !erro && vistas.insert(sig);
             if novo {
                 seq_atual = 0;
