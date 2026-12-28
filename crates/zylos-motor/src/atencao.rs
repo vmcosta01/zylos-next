@@ -352,17 +352,22 @@ pub fn passo(
         None => None,
     };
 
+    // Índices conferidos antes de gravar k e v (o cache vai ter posicoes + 1).
+    if let Some(&fora) = escolhidas.iter().flatten().find(|&&i| i > cache.posicoes) {
+        if let Some(pi) = &p.indexador {
+            cache.indexador.cortar(cache.posicoes, pi.kpool);
+        }
+        return Err(ErroPassada::Tamanho {
+            esperado: cache.posicoes + 1,
+            recebido: fora,
+        });
+    }
+
     // 4. Guarda k e v no cache (k já com RoPE, como na referência).
     cache.k.extend_from_slice(&k);
     cache.v.extend_from_slice(&v);
     cache.posicoes += 1;
     let escolhidas: Vec<usize> = escolhidas.unwrap_or_else(|| (0..cache.posicoes).collect());
-    if escolhidas.iter().any(|&i| i >= cache.posicoes) {
-        return Err(ErroPassada::Tamanho {
-            esperado: cache.posicoes,
-            recebido: escolhidas.len(),
-        });
-    }
 
     // 5. Atenção causal com GQA sobre as posições escolhidas.
     let group_size = n_heads / n_kv;

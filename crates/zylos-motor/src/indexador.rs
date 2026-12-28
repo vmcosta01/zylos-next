@@ -183,6 +183,13 @@ pub fn guardar_chave(
         });
     }
     let kr = p.k_proj.matvec(x)?;
+    // Chave do tamanho certo antes de gravar: o cache nunca fica pela metade.
+    if p.dim_cabeca == 0 || kr.len() != p.dim_cabeca {
+        return Err(ErroPassada::Tamanho {
+            esperado: p.dim_cabeca,
+            recebido: kr.len(),
+        });
+    }
     cache.chaves.extend_from_slice(&kr);
     cache.posicoes.push(posicao);
     while cache.posicoes.len() >= (cache.blocos.len() / p.dim_cabeca + 1) * p.kpool {
