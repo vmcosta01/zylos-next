@@ -1,0 +1,162 @@
+{
+ "oficina_serra_c1a": {
+  "valor": "14 peças",
+  "desde": "2026-01-15",
+  "ate": ""
+ },
+ "oficina_serra_c1b": {
+  "valor": "9 peças",
+  "desde": "2026-02-10",
+  "ate": ""
+ },
+ "oficina_serra_m1v": {
+  "valor": "R$ 8.400,00",
+  "desde": "2026-03-05",
+  "ate": "2026-04-20"
+ },
+ "oficina_serra_m1n": {
+  "valor": "R$ 6.900,00",
+  "desde": "2026-04-20",
+  "ate": ""
+ },
+ "oficina_serra_c2a": {
+  "valor": "14h30",
+  "desde": "2026-05-12",
+  "ate": ""
+ },
+ "oficina_serra_c2b": {
+  "valor": "15h45",
+  "desde": "2026-06-18",
+  "ate": ""
+ },
+ "oficina_serra_m2v": {
+  "valor": "16h00",
+  "desde": "2026-07-22",
+  "ate": "2026-08-30"
+ },
+ "oficina_serra_m2n": {
+  "valor": "17h15",
+  "desde": "2026-08-30",
+  "ate": ""
+ },
+ "helena_braz_c1a": {
+  "valor": "42 hectares",
+  "desde": "2026-01-20",
+  "ate": ""
+ },
+ "helena_braz_c1b": {
+  "valor": "38 hectares",
+  "desde": "2026-02-14",
+  "ate": ""
+ },
+ "helena_braz_m1v": {
+  "valor": "12%",
+  "desde": "2026-03-10",
+  "ate": "2026-04-25"
+ },
+ "helena_braz_m1n": {
+  "valor": "8%",
+  "desde": "2026-04-25",
+  "ate": ""
+ },
+ "helena_braz_c2a": {
+  "valor": "03/11/2024",
+  "desde": "2026-05-15",
+  "ate": ""
+ },
+ "helena_braz_c2b": {
+  "valor": "12/12/2024",
+  "desde": "2026-06-20",
+  "ate": ""
+ },
+ "helena_braz_m2v": {
+  "valor": "Paulo Sardinha",
+  "desde": "2026-07-10",
+  "ate": "2026-08-15"
+ },
+ "helena_braz_m2n": {
+  "valor": "Vicente Goulart",
+  "desde": "2026-08-15",
+  "ate": ""
+ },
+ "escola_farol_c1a": {
+  "valor": "3 salas",
+  "desde": "2026-01-12",
+  "ate": ""
+ },
+ "escola_farol_c1b": {
+  "valor": "5 salas",
+  "desde": "2026-02-03",
+  "ate": ""
+ },
+ "escola_farol_m1v": {
+  "valor": "R$ 48.000,00",
+  "desde": "2026-03-10",
+  "ate": "2026-04-18"
+ },
+ "escola_farol_m1n": {
+  "valor": "R$ 72.500,00",
+  "desde": "2026-04-18",
+  "ate": ""
+ },
+ "escola_farol_m2v": {
+  "valor": "15/06/2026",
+  "desde": "2026-05-22",
+  "ate": "2026-06-05"
+ },
+ "escola_farol_m2n": {
+  "valor": "22/06/2026",
+  "desde": "2026-06-05",
+  "ate": ""
+ },
+ "escola_farol_c2a": {
+  "valor": "12 caixas",
+  "desde": "2026-07-14",
+  "ate": ""
+ },
+ "escola_farol_c2b": {
+  "valor": "19 caixas",
+  "desde": "2026-08-02",
+  "ate": ""
+ },
+ "tiago_moura_c1a": {
+  "valor": "R$ 8.500,00",
+  "desde": "2026-01-20",
+  "ate": ""
+ },
+ "tiago_moura_c1b": {
+  "valor": "R$ 11.200,00",
+  "desde": "2026-02-15",
+  "ate": ""
+ },
+ "tiago_moura_m1v": {
+  "valor": "3 redes",
+  "desde": "2026-03-05",
+  "ate": "2026-04-09"
+ },
+ "tiago_moura_m1n": {
+  "valor": "5 redes",
+  "desde": "2026-04-09",
+  "ate": ""
+ },
+ "tiago_moura_m2v": {
+  "valor": "14h30",
+  "desde": "2026-05-11",
+  "ate": "2026-06-18"
+ },
+ "tiago_moura_m2n": {
+  "valor": "16h10",
+  "desde": "2026-06-18",
+  "ate": ""
+ },
+ "tiago_moura_c2a": {
+  "valor": "2 tripulantes",
+  "desde": "2026-07-25",
+  "ate": ""
+ },
+ "tiago_moura_c2b": {
+  "valor": "4 tripulantes",
+  "desde": "2026-08-10",
+  "ate": ""
+ }
+}

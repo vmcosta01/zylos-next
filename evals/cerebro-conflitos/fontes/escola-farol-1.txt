@@ -1,0 +1,2 @@
+id=escola-farol-1;tipo=documento;cliente=escola-farol;data=2026-01-12
+Registro de ocorrência da Escola Farol do Saber sobre a goteira no telhado da ala norte. Segundo o zelador, a chuva de janeiro molhou {{escola_farol_c1a}} e parte do corredor. A diretoria pediu orçamento para a reforma do telhado e aguarda a vistoria técnica antes de decidir o cronograma das obras.

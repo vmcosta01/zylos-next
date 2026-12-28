@@ -111,6 +111,7 @@ const NOTAS_DO_LACO: &[&str] = &[
     crate::pre_parada::NOTA_ARREMATE,
     crate::reforcos::NOTA_PROMESSA,
     "[aviso do zylos]",
+    "[zylos] Você parece estar repetindo:",
 ];
 
 /// O texto é uma nota do próprio laço, e não uma fala da pessoa?

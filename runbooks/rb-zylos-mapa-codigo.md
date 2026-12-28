@@ -97,7 +97,7 @@ O pacote não diz como ligar cada parte na tela. Por isso, este documento usa s�
 | Ferramenta | Para que serve |
 |---|---|
 | `codigo.mapa` | Mapa de símbolos (funções, tipos, classes) com arquivo e linha |
-| `codigo.ligacoes` | Quem chama um símbolo e o que ele chama, com arquivo, linha, trecho e confiança |
+| `codigo.ligacoes` | Quem chama um símbolo e o que ele chama, com arquivo, linha, trecho e confiança. Com `ate`, mostra o caminho de chamadas de uma função até outra (85.10) |
 | `codigo.impacto` | Raio de impacto de uma mudança, a partir de nomes de símbolos, de um diff ou de uma ref git |
 | `codigo.empacotar_contexto` | Pacote de contexto de código que cabe num orçamento de tokens |
 | `codigo.diagnosticos` | Erros e avisos de um arquivo |
@@ -177,6 +177,7 @@ O pacote não diz como ligar cada parte na tela. Por isso, este documento usa s�
 | O diff não aparece no cockpit | A edição não passou por `arquivos.escrever` ou `arquivos.editar` | Use uma dessas ferramentas |
 | A regra da subpasta não foi lida | O agente ainda não mexeu num arquivo da subpasta | Peça uma edição num arquivo da subpasta |
 | O mapa de código não mostra uma ligação | O símbolo não existe no código lido | Confira o nome do símbolo |
+| Não aparece caminho entre duas funções | Uma chama a outra por reflexão, injeção ou configuração, que o texto do código não mostra | Peça `codigo.ligacoes` de cada uma e siga pela ligação que faltar |
 | O raio de impacto não achou um arquivo | O diff não inclui a função mudada | Use o nome do símbolo ou uma ref git |
 | A revisão não verifica achados | O nível é `baixo` | Use `/revisao alto` ou maior |
 | O PR não entra no master | Falta o sim ou o diff mudou depois do sim | Rode `zylos-cli prs sim <NUMERO>` de novo |
@@ -185,7 +186,9 @@ O pacote não diz como ligar cada parte na tela. Por isso, este documento usa s�
 
 ## 4. Nível Sênior: decisões, limites e riscos
 
-O mapa de código usa árvore sintática (tree-sitter) para Rust, Python, TypeScript/TSX, JavaScript e Go. Cada ligação traz arquivo, linha, trecho e confiança. O pacote diz que a cobertura contra o rust-analyzer ficou entre 96,8% e 100% das referências em 12 sorteios de 30 funções. Ligações firmes são as que o código marca como certas.
+O mapa de código usa árvore sintática (tree-sitter) para Rust, Python, TypeScript/TSX, JavaScript, Go, Java, C#, Kotlin e PHP. Cada ligação traz arquivo, linha, trecho e confiança. O pacote diz que a cobertura contra o rust-analyzer ficou entre 96,8% e 100% das referências em 12 sorteios de 30 funções. Ligações firmes são as que o código marca como certas.
+
+O caminho entre duas funções é o mais curto só com ligações firmes. Se não houver, ele usa também as possíveis, e cada passo diz a sua confiança. O mapa guardado leva a marca do leitor que o fez: quando uma versão nova do zylos lê o código de outro jeito, o mapa é refeito sozinho.
 
 O raio de impacto parte de nomes de símbolos, de um diff ou de uma ref git (`desde`). Ele lista quem é afetado, com a distância em chamadas. O pacote diz que, em 11 commits antigos que mudaram a assinatura de uma função usada em outro arquivo, o raio achou 11 de 11 arquivos afetados, com a meta de 90%.
 
@@ -294,3 +297,4 @@ Risco: o pacote não diz o nome do comando de terminal para `mcp.github`. É fer
 | F39.47 | `codigo.simbolo`: definição, usos e testes de um símbolo numa chamada, sem LSP ligado | 🟡 `crates/zylos-grafo-codigo/src/simbolo.rs` |
 | F39.63 | Mapa do código na memória: chama, depende de e teste de, presos ao commit, com resumo no começo da conversa | 🟡 `crates/zylos-fatos/src/codigo.rs` e `crates/zylos-ferramentas/src/mapa_codigo.rs` |
 | F39.74 | Busca de código por relevância (o que importa e o que mudou), medida no noturno | 🟡 `crates/zylos-grafo-codigo/src/relevancia.rs` |
+| 85.10 | Mapa do código com Java, C#, Kotlin e PHP, caminho entre duas funções e índice refeito quando o leitor muda | `crates/zylos-grafo-codigo/src/ling_classes.rs`, `crates/zylos-grafo-codigo/src/caminho.rs` e `versao_do_leitor`; ideia do spannercg (MIT) |

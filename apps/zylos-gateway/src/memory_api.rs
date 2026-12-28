@@ -126,6 +126,23 @@ fn to_view(e: MemoryEntry) -> EntryView {
     }
 }
 
+/// Todas as notas dos Espaços do tenant, sem o limite da listagem.
+pub(crate) async fn notas_dos_espacos(
+    h: &MemoryHandle,
+    tenant: &str,
+) -> Result<Vec<EntryView>, zylos_memory_sync::MemorySyncError> {
+    let query = MemoryQuery {
+        namespace_prefix: Some(namespace_do_space(tenant, "")),
+        ..Default::default()
+    };
+    Ok(h.store
+        .query(&query)
+        .await?
+        .into_iter()
+        .map(to_view)
+        .collect())
+}
+
 #[derive(Debug, Deserialize)]
 pub struct SpaceQuery {
     #[serde(default)]

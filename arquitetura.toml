@@ -12,10 +12,12 @@ nao_pode = ["apps/", "tests/", "examples/", "xtask/"]
 [[regra]]
 nome = "base-sem-dependencias-internas"
 motivo = "a base (rede, contrato, migrações, risco de comando, assinatura) é usada por todos; se depender de outro crate do zylos vira ciclo ou arrasta o sistema inteiro (as armadilhas de repositório ficam fora: a F58.1 usa o detector de caracteres invisíveis do egress)"
-de = ["zylos-egress", "zylos-contrato", "zylos-migracoes", "zylos-risco-comando", "zylos-assinatura", "zylos-decisor"]
+de = ["zylos-egress", "zylos-contrato", "zylos-migracoes", "zylos-risco-comando", "zylos-assinatura", "zylos-decisor", "zylos-telas"]
 nao_pode = ["crates/", "apps/"]
 # F77: o decisor em sombra também é base (não depende de nenhum crate do zylos); o egress e o
 # risco de comando só chamam `sombra::observar`, que não faz nada enquanto ninguém liga.
+# F85.8: o leitor de telas ao vivo entra aqui porque o cockpit o usa (última regra); assim ele
+# não pode passar a arrastar outro crate do zylos para o navegador.
 exceto = ["zylos-decisor"]
 
 [[regra]]
@@ -37,4 +39,6 @@ de = ["zylos-cockpit"]
 nao_pode = ["crates/"]
 # zylos-sala-cripto: cifra de ponta a ponta da sala (F49.18); tem de rodar no navegador para o
 # servidor nunca ver a chave. É pura (sem rede, disco nem gateway) e compila para WASM.
-exceto = ["zylos-contrato", "zylos-sala-cripto"]
+# zylos-telas: leitor da linguagem das telas ao vivo (F85.8); a tela se monta no navegador
+# enquanto o texto chega. É puro (sem rede, disco nem gateway) e compila para WASM.
+exceto = ["zylos-contrato", "zylos-sala-cripto", "zylos-telas"]

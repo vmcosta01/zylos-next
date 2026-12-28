@@ -148,6 +148,12 @@ consertar, contestar, escalar ou recusar. Exemplo:
 `zylos-cli prs triar <PR> <ID> <DECISAO> --motivo "o trecho citado não existe no arquivo"`
 Espera-se: a resposta registrada. Contestação aceita vira lição e o achado não volta igual.
 
+5. Se quiser que a fila só publique em certos ramos e por um tempo (46.9):
+`zylos-cli prs conceder zylos/ --horas 24`
+Espera-se: o id da permissão e até quando vale. `zylos-cli prs concessoes` mostra a situação,
+`zylos-cli prs revogar <ID>` fecha na hora e `zylos-cli prs concessoes --desligar` volta ao jeito
+de fábrica. Os detalhes estão em `docs/fila-de-prs.md`.
+
 5. Rejeite um achado aberto que não vale. Exemplo:
 `zylos-cli prs rejeitar --motivo "não é um problema real" <PR> <ID>`
 Espera-se: o achado rejeitado vira lição e não volta igual.

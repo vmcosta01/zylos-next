@@ -1,0 +1,2 @@
+id=escola-farol-8;tipo=nota;cliente=escola-farol;data=2026-08-02
+Nota do almoxarife Otávio Reis para o processo da Escola Farol do Saber. A umidade estragou {{escola_farol_c2b}} de material escolar do depósito central, entre cadernos, tintas e papel colorido. Ele guardou as etiquetas das caixas e pode mostrar as notas de compra do ano passado.

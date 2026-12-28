@@ -226,25 +226,52 @@ pub fn ligada() -> bool {
     })
 }
 
+/// Definição de [`ABRIR`] quando só as podadas (F52.3) estão fechadas: diz o nome de cada uma,
+/// senão o modelo não sabe que elas existem e responde como se tivesse feito (defeito 234).
+fn definicao_abrir_podadas(podadas: &[&str]) -> DefinicaoFerramenta {
+    DefinicaoFerramenta {
+        descricao: format!(
+            "Abre ferramentas que você tem, mas que estão fechadas por falta de uso: {}. Se a \
+             tarefa precisa de uma delas, abra antes pelo nome, em `ferramentas`; sem abrir e \
+             chamar, nada é feito.",
+            podadas.join(", ")
+        ),
+        ..definicao_abrir(&BTreeMap::new())
+    }
+}
+
 /// O que o modelo vê nesta volta: definições compactas, e no modo preguiçoso só as
-/// categorias abertas mais [`ABRIR`].
+/// categorias abertas mais [`ABRIR`]. As `podadas` (F52.3) ficam fechadas até o modelo abrir.
 pub fn definicoes_da_volta(
     todas: &[DefinicaoFerramenta],
     abertas: &[String],
+    podadas: &[String],
 ) -> Vec<DefinicaoFerramenta> {
-    if !ligada() {
-        return todas.to_vec();
+    let podada = |nome: &String| podadas.contains(nome);
+    // Conta sem as podadas, abertas ou não: abrir uma não pode ligar o modo preguiçoso no meio.
+    let preguicoso =
+        ligada() && todas.iter().filter(|d| !podada(&d.nome)).count() > LIMITE_PREGUICOSO;
+    let (visiveis, fechadas): (Vec<_>, Vec<_>) = todas.iter().partition(|d| {
+        if podada(&d.nome) {
+            aberta_a_pedido(&d.nome, abertas)
+        } else {
+            !preguicoso || esta_aberta(&d.nome, abertas)
+        }
+    });
+    let mut out: Vec<DefinicaoFerramenta> = if ligada() {
+        visiveis.into_iter().map(compactar).collect()
+    } else {
+        visiveis.into_iter().cloned().collect()
+    };
+    if fechadas.is_empty() {
+        return out;
     }
-    if todas.len() <= LIMITE_PREGUICOSO {
-        return todas.iter().map(compactar).collect();
-    }
-    let (visiveis, fechadas): (Vec<_>, Vec<_>) =
-        todas.iter().partition(|d| esta_aberta(&d.nome, abertas));
-    let mut out: Vec<DefinicaoFerramenta> = visiveis.into_iter().map(compactar).collect();
-    let fechadas = categorias(fechadas);
-    if !fechadas.is_empty() {
-        out.push(definicao_abrir(&fechadas));
-    }
+    out.push(if preguicoso || fechadas.len() > LIMITE_PREGUICOSO {
+        definicao_abrir(&categorias(fechadas))
+    } else {
+        let nomes: Vec<&str> = fechadas.iter().map(|d| d.nome.as_str()).collect();
+        definicao_abrir_podadas(&nomes)
+    });
     out
 }
 
@@ -258,14 +285,18 @@ pub fn abrir_contexto_se_arquivado(abertas: &mut Vec<String>, arquivado: bool) {
     }
 }
 
-/// A ferramenta está aberta? Vale a categoria (`web`, `mcp.github`), o nome inteiro ou
-/// `mcp`, que abre todos os servidores (é como as execuções antigas guardavam).
+/// A ferramenta está aberta?
 fn esta_aberta(nome: &str, abertas: &[String]) -> bool {
+    (SEMPRE.contains(&categoria(nome)) && !RARAS.contains(&nome)) || aberta_a_pedido(nome, abertas)
+}
+
+/// O modelo abriu a ferramenta? Vale a categoria (`web`, `mcp.github`), o nome inteiro ou
+/// `mcp`, que abre todos os servidores (é como as execuções antigas guardavam).
+pub fn aberta_a_pedido(nome: &str, abertas: &[String]) -> bool {
     let c = categoria(nome);
-    (SEMPRE.contains(&c) && !RARAS.contains(&nome))
-        || abertas
-            .iter()
-            .any(|a| a == c || a == nome || (a == "mcp" && c.starts_with("mcp.")))
+    abertas
+        .iter()
+        .any(|a| a == c || a == nome || (a == "mcp" && c.starts_with("mcp.")))
 }
 
 /// Executa [`ABRIR`]: soma as categorias pedidas às abertas e diz o que abriu.
@@ -618,9 +649,45 @@ mod tests {
     #[test]
     fn poucas_ferramentas_vao_todas() {
         let defs: Vec<_> = (0..5).map(|i| def(&format!("c{i}.f"))).collect();
-        let v = definicoes_da_volta(&defs, &[]);
+        let v = definicoes_da_volta(&defs, &[], &[]);
         assert_eq!(v.len(), 5);
         assert!(v.iter().all(|d| d.nome != ABRIR));
+    }
+
+    /// Defeito 234: a podada sai da lista, mas o modelo fica sabendo dela e a traz de volta.
+    #[test]
+    fn podada_e_anunciada_pelo_nome_e_abre() {
+        let mut defs: Vec<_> = (0..16).map(|i| def(&format!("c{i:02}.f"))).collect();
+        defs.push(def("git.ver"));
+        let podadas = vec!["git.ver".to_string()];
+        let v = definicoes_da_volta(&defs, &[], &podadas);
+        assert_eq!(v.len(), 17); // 16 + abrir
+        assert_eq!(v[16].nome, ABRIR);
+        assert!(v[16].descricao.contains("git.ver"), "{}", v[16].descricao);
+        let mut abertas = vec![];
+        abrir(&defs, &mut abertas, &json!({"ferramentas": ["git.ver"]})).unwrap();
+        // Continuam todas à vista: a 17ª, aberta a pedido, não liga o modo preguiçoso.
+        let v = definicoes_da_volta(&defs, &abertas, &podadas);
+        assert_eq!(v.len(), 17);
+        assert!(v.iter().any(|d| d.nome == "git.ver"));
+        assert!(v.iter().all(|d| d.nome != ABRIR));
+    }
+
+    #[test]
+    fn podada_no_modo_preguicoso_fica_no_indice() {
+        let mut defs: Vec<_> = (0..20).map(|i| def(&format!("web.f{i:02}"))).collect();
+        defs.push(def("programa.rodar"));
+        defs.push(def("git.ver"));
+        let podadas = vec!["git.ver".to_string(), "programa.rodar".to_string()];
+        let v = definicoes_da_volta(&defs, &[], &podadas);
+        assert_eq!(v.len(), 1);
+        assert!(
+            v[0].descricao.contains("git, programa, web"),
+            "{}",
+            v[0].descricao
+        );
+        let v = definicoes_da_volta(&defs, &["git".to_string()], &podadas);
+        assert_eq!(v[0].nome, "git.ver");
     }
 
     #[test]
@@ -628,7 +695,7 @@ mod tests {
         let mut defs: Vec<_> = (0..20).map(|i| def(&format!("web.f{i:02}"))).collect();
         defs.push(def("plano.escrever"));
         defs.push(def("arquivos.ler"));
-        let v = definicoes_da_volta(&defs, &[]);
+        let v = definicoes_da_volta(&defs, &[], &[]);
         let nomes: Vec<_> = v.iter().map(|d| d.nome.as_str()).collect();
         assert_eq!(nomes, vec!["plano.escrever", ABRIR]);
         assert!(v[1].descricao.contains("web (20)"));
@@ -638,7 +705,7 @@ mod tests {
         assert!(abertas.is_empty());
         let r = abrir(&defs, &mut abertas, &json!({"ferramentas": ["web.f00"]})).unwrap();
         assert!(r.contains("web.f00"));
-        let v = definicoes_da_volta(&defs, &abertas);
+        let v = definicoes_da_volta(&defs, &abertas, &[]);
         assert_eq!(v.len(), 3); // plano + web.f00 + abrir (web fechada, com 19 faltando)
         assert!(v[2].descricao.contains("web (19)"));
         assert!(abrir(&defs, &mut abertas, &json!({"categorias": ["nada"]})).is_err());
@@ -653,7 +720,7 @@ mod tests {
             }
         }
         defs.push(def("plano.escrever"));
-        let v = definicoes_da_volta(&defs, &[]);
+        let v = definicoes_da_volta(&defs, &[], &[]);
         let json = serde_json::to_string(&v).unwrap();
         assert!(zylos_tokens::estimar(&json) < 1_000);
         let mut abertas = vec![];
@@ -664,11 +731,11 @@ mod tests {
         )
         .unwrap();
         assert!(r.contains("mcp.github.f07"));
-        let v = definicoes_da_volta(&defs, &abertas);
+        let v = definicoes_da_volta(&defs, &abertas, &[]);
         assert_eq!(v.len(), 3); // plano + a ferramenta + abrir
         assert_eq!(v[0].nome, "mcp.github.f07");
         let abertas = vec!["mcp".to_string()];
-        let v = definicoes_da_volta(&defs, &abertas);
+        let v = definicoes_da_volta(&defs, &abertas, &[]);
         assert_eq!(v.len(), 256); // plano + 255 mcp
     }
 
@@ -680,7 +747,7 @@ mod tests {
             let servidor = ["github", "slack", "jira", "figma", "notion"][i % 5];
             defs.push(def(&format!("mcp.{servidor}.f{i:03}")));
         }
-        let v = definicoes_da_volta(&defs, &[]);
+        let v = definicoes_da_volta(&defs, &[], &[]);
         let tokens = zylos_tokens::estimar(&serde_json::to_string(&v).unwrap());
         assert!(tokens < 1_000, "{tokens} tokens");
         assert!(v.last().unwrap().descricao.contains("humano.pedir_login"));

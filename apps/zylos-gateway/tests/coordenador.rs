@@ -136,6 +136,16 @@ async fn subir_falso() -> String {
                         ]}),
                     );
                 }
+                if primeiro.contains("escreveu no chat: Guarde a lição") {
+                    return chamada(
+                        "projeto__propor_licao",
+                        json!({"id": "cola-seca", "aconteceu": "A peça soltou.", "causa": "A cola não secou.", "evitar": "Esperar a cola secar.", "para": ["coordena"], "sinais": ["colagem"], "origem": "teste"}),
+                    );
+                }
+                if primeiro.contains("escreveu no chat: Refaça a colagem") {
+                    let sabe = primeiro.contains("Esperar a cola secar.");
+                    return resposta(if sabe { "Conheço a lição." } else { "Sem lição." });
+                }
                 if primeiro.contains("escreveu no chat: Qual minha linguagem") {
                     let sabe = primeiro.contains("## Perfil")
                         && primeiro.contains("preferencias/linguagem: Python");
@@ -1987,6 +1997,71 @@ async fn perfil_gravado_pelo_coordenador_volta_no_pedido_seguinte() {
     )
     .await;
     esperar_no_chat(&app, "principal", "Você programa em Python.").await;
+}
+
+/// 90.3: o coordenador propõe uma lição, ela só chega ao pedido depois que a pessoa aprova.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn licao_proposta_so_vale_depois_do_sim() {
+    let (d, _, _) = montar_tudo(false).await;
+    let evo = zylos_gateway::evolucao_api::abrir(
+        &d.path().join("casa"),
+        zylos_evolucao::Nivel::Sozinho,
+        None,
+    )
+    .unwrap();
+    let evo = std::sync::Arc::new(evo);
+    let st = estado_em(d.path(), false).com_evolucao(Some(evo.clone()));
+    let rotas = zylos_gateway::evolucao_api::router(Some(evo)).layer(axum::Extension(st.clone()));
+    let app = Router::new()
+        .nest("/api/v1", create_execucoes_router(st).merge(rotas))
+        .layer(axum::middleware::from_fn(
+            zylos_gateway::identidade::modo_local,
+        ));
+    criar(&app).await;
+    escrever(&app, "Refaça a colagem").await;
+    esperar_no_chat(&app, "principal", "Sem lição.").await;
+    escrever(&app, "Guarde a lição").await;
+    let proposta = esperar_proposta(&app).await;
+    // Pendente ainda não vale.
+    escrever(&app, "Refaça a colagem do pé").await;
+    esperar_vezes_no_chat(&app, "Sem lição.", 2).await;
+
+    let (status, v) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/evolucao/propostas/{proposta}/aprovar"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    escrever(&app, "Refaça a colagem da mesa").await;
+    esperar_no_chat(&app, "principal", "Conheço a lição.").await;
+}
+
+/// Espera `texto` aparecer `n` vezes no chat principal.
+async fn esperar_vezes_no_chat(app: &Router, texto: &str, n: usize) {
+    let ate = Instant::now() + Duration::from_secs(20);
+    loop {
+        let falas = esperar_no_chat(app, "principal", texto).await;
+        if falas.iter().filter(|m| m.contains(texto)).count() == n {
+            return;
+        }
+        assert!(Instant::now() < ate, "{falas:?}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+async fn esperar_proposta(app: &Router) -> String {
+    let ate = Instant::now() + Duration::from_secs(20);
+    loop {
+        let (_, v) = pedir(app, Method::GET, "/api/v1/evolucao/propostas", None).await;
+        if let Some(id) = v["propostas"][0]["id"].as_str() {
+            assert_eq!(v["propostas"][0]["acao"], "licao_construcao", "{v}");
+            return id.to_string();
+        }
+        assert!(Instant::now() < ate, "nenhuma proposta: {v}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
 }
 
 /// Espera nenhuma conversa do projeto estar trabalhando e devolve o projeto.
