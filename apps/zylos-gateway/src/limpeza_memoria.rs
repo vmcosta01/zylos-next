@@ -32,9 +32,7 @@ const JANELA: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// A limpeza automática está ligada, salvo `ZYLOS_LIMPEZA_MEMORIA=0`.
 pub fn ligada() -> bool {
-    std::env::var("ZYLOS_LIMPEZA_MEMORIA")
-        .map(|v| v != "0")
-        .unwrap_or(true)
+    crate::bots_api::ambiente("ZYLOS_LIMPEZA_MEMORIA").is_none_or(|v| v.trim() != "0")
 }
 
 /// Se ligada, inicia o laço que limpa a memória quando a última limpeza boa
