@@ -2,6 +2,8 @@
 //! conforme a casca), onde a pessoa está e a altura de cada mensagem desenhada. A conta fica
 //! em [`crate::lista_virtual`].
 
+use leptos::prelude::*;
+use wasm_bindgen::prelude::Closure;
 use wasm_bindgen::JsCast;
 use web_sys::{Element, HtmlElement};
 
@@ -114,4 +116,21 @@ pub(crate) fn medidas(coluna: &Element) -> Vec<(usize, f64)> {
             Some((i, el.get_bounding_client_rect().height()))
         })
         .collect()
+}
+
+/// Chama `f` a cada rolagem do elemento. O `on:scroll` do Leptos solta a função ao fechar a tela
+/// sem tirar o ouvinte, e a rolagem que já estava na fila do navegador dava erro.
+pub fn ao_rolar(alvo: NodeRef<leptos::html::Div>, f: impl Fn() + 'static) {
+    let guardado = StoredValue::new_local(None);
+    alvo.on_load(move |el| {
+        let ouvinte = Closure::<dyn FnMut()>::new(f);
+        let _ = el.add_event_listener_with_callback("scroll", ouvinte.as_ref().unchecked_ref());
+        guardado.set_value(Some((el, ouvinte)));
+    });
+    on_cleanup(move || {
+        if let Some((el, ouvinte)) = guardado.try_update_value(Option::take).flatten() {
+            let ouvinte = ouvinte.as_ref().unchecked_ref();
+            let _ = el.remove_event_listener_with_callback("scroll", ouvinte);
+        }
+    });
 }

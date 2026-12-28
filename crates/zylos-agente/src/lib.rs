@@ -168,7 +168,7 @@ use serde_json::{json, Value};
 use thiserror::Error;
 use tokio_util::sync::CancellationToken;
 use zylos_egress::cerca;
-use zylos_ferramentas::{Contexto, Efeito, ErroFerramenta, Perfil, Registro, Saida};
+use zylos_ferramentas::{interface, Contexto, Efeito, ErroFerramenta, Perfil, Registro, Saida};
 pub use zylos_pensar::bots::ModoPermissao;
 use zylos_pensar::bots::{
     casa_padrao, casa_regra, casa_regra_restritiva, regra_cita, ModoEspaco, SecaoAprovacao,
@@ -5757,6 +5757,7 @@ impl Agente {
             let mut comando_falhou = None;
             let mut falha_comando = None;
             let mut detalhe_livro = None;
+            let mut campos_na_tela = None;
             let (mut partes, mut erro) = match r {
                 Ok(s) => {
                     let k = s.comuns();
@@ -5836,6 +5837,14 @@ impl Agente {
                     // F40.9: qual versão da skill a execução usou.
                     if c.nome.starts_with("skills.") {
                         skill_usada = k.skill.map(|(nome, versao)| SkillUsada { nome, versao });
+                    }
+                    if !erro
+                        && c.nome != interface::TELA
+                        && perfil_c.is_some_and(|p| p.efeito.so_le())
+                        && monta_tela(&e.mensagens)
+                    {
+                        campos_na_tela =
+                            Some(interface::campos_na_tela(&s.partes, s.dados.as_ref()));
                     }
                     completa = s.completa;
                     (s.partes, erro)
@@ -6085,6 +6094,8 @@ impl Agente {
             for n in notas {
                 partes.push(Parte::texto(n));
             }
+            // F85.8: os nomes vêm da resposta, então entram antes da cerca de conteúdo externo.
+            partes.extend(campos_na_tela.map(Parte::texto));
             // F14.7: resultado com cara de injeção vai embrulhado e com aviso.
             // F32.1: resultado de rede e de servidor MCP é conteúdo de terceiros, inclusive a
             // mensagem de erro (um cabeçalho ou corpo de resposta pode vir dentro dela).
@@ -8041,6 +8052,19 @@ fn ultimo_pedido(e: &Execucao) -> String {
             _ => None,
         })
         .unwrap_or_else(|| e.tarefa.clone())
+}
+
+/// O agente leu o guia das telas ao vivo, ou já escreveu uma nesta conversa.
+fn monta_tela(mensagens: &[Mensagem]) -> bool {
+    mensagens.iter().any(|m| match m {
+        Mensagem::Assistente { partes, chamadas } => {
+            chamadas.iter().any(|c| c.nome == interface::TELA)
+                || partes
+                    .iter()
+                    .any(|p| matches!(p, Parte::Texto { texto } if texto.contains("```openui")))
+        }
+        _ => false,
+    })
 }
 
 fn texto_de(partes: &[Parte]) -> String {

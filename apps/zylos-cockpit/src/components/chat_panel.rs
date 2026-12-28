@@ -861,10 +861,15 @@ pub fn ChatPanel() -> impl IntoView {
     let alturas = StoredValue::new(crate::lista_virtual::Alturas::nova(ALTURA_ESTIMADA));
     let rolagem_da_lista = StoredValue::new(crate::lista_virtual::Rolagem::nova());
     let ancora = StoredValue::new(None::<crate::lista_virtual::Ancora>);
+    // O quadro pedido ao navegador pode chegar com a conversa já fechada: ler um sinal que não
+    // existe mais derrubaria o programa.
+    let caixas = move || {
+        let rol = scroll_ref.try_get_untracked()??;
+        Some((rol, coluna_ref.try_get_untracked()??))
+    };
     // Onde a pessoa está e quais mensagens desenhar; não mexe na rolagem.
     let olhar = move || {
-        let (Some(rol), Some(col)) = (scroll_ref.get_untracked(), coluna_ref.get_untracked())
-        else {
+        let Some((rol, col)) = caixas() else {
             return;
         };
         let Some(origem) = col.query_selector(".chat2-lista-topo").ok().flatten() else {
@@ -887,8 +892,7 @@ pub fn ChatPanel() -> impl IntoView {
     };
     // Depois de o DOM mudar: mede, segue o fim ou devolve a âncora ao lugar, e olha de novo.
     let ajustar = move || {
-        let (Some(rol), Some(col)) = (scroll_ref.get_untracked(), coluna_ref.get_untracked())
-        else {
+        let Some((rol, col)) = caixas() else {
             return;
         };
         let Some(origem) = col.query_selector(".chat2-lista-topo").ok().flatten() else {
@@ -919,8 +923,7 @@ pub fn ChatPanel() -> impl IntoView {
         request_animation_frame(ajustar);
     };
     let ao_rolar = move || {
-        let (Some(rol), Some(col)) = (scroll_ref.get_untracked(), coluna_ref.get_untracked())
-        else {
+        let Some((rol, col)) = caixas() else {
             return;
         };
         let Some(origem) = col.query_selector(".chat2-lista-topo").ok().flatten() else {
@@ -931,7 +934,8 @@ pub fn ChatPanel() -> impl IntoView {
         rolagem_da_lista.update_value(|r| r.evento(rolagem, caixa.no_fim()));
         olhar();
     };
-    let _rolar_pagina = window_event_listener(leptos::ev::scroll, move |_| ao_rolar());
+    super::rolagem_chat::ao_rolar(scroll_ref, ao_rolar);
+    let rolar_pagina = window_event_listener(leptos::ev::scroll, move |_| ao_rolar());
     let mensagens_antes = StoredValue::new(0usize);
     Effect::new(move |_| {
         // Mensagem nova da pessoa volta a seguir o fim (ela acabou de mandar).
@@ -1463,7 +1467,10 @@ pub fn ChatPanel() -> impl IntoView {
         }),
         window_event_listener(leptos::ev::drop, move |ev| anexos.soltou(&ev)),
     ];
-    on_cleanup(move || arrastos.into_iter().for_each(|h| h.remove()));
+    on_cleanup(move || {
+        rolar_pagina.remove();
+        arrastos.into_iter().for_each(|h| h.remove());
+    });
 
     view! {
         <div class="chat2" class:chat2-vazio=conversa_vazia>
@@ -1483,7 +1490,7 @@ pub fn ChatPanel() -> impl IntoView {
                 <super::avaliar_resposta::NaoUsarParaEnsinar avaliacoes=avaliacoes />
             </div>
 
-            <div node_ref=scroll_ref class="chat-messages chat2-rolagem" on:scroll=move |_| ao_rolar()>
+            <div node_ref=scroll_ref class="chat-messages chat2-rolagem">
                 <div node_ref=coluna_ref class="chat2-coluna">
                     {move || temporaria.get().then(|| view! {
                         <div class="chat2-aviso temporaria-aviso" role="status">
