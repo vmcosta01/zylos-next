@@ -955,11 +955,12 @@ mod tests {
         // A entrada que o fuzz achou (defeito 237) e páginas de quadros comuns.
         ler("<htm;</script><frameset/p></body>crmptml>");
         ler("<html><frameset></frameset></html>");
-        let (titulo, _) = ler(
+        let (titulo, md) = ler(
             r#"<html><head><title>Loja</title></head><frameset cols="20%,80%">
             <frame src="menu.html"><frame src="centro.html"></frameset></html>"#,
         );
         assert_eq!(titulo, "");
+        assert!(md.contains("Loja"), "volta ao HTML bruto: {md}");
     }
 
     #[test]
