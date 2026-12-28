@@ -215,7 +215,8 @@ fn pedido_criar(ponto: Ponto, modelo: &str, lote: usize, k: usize, temas_ponto: 
     );
     s.push_str(
         "Cerca de 1 par em 4 tem muda:false (a troca parece importante mas não muda a \
-        decisão) e o resto tem muda:true.\n\n",
+        decisão) e o resto tem muda:true. Mesmo com muda:false os dois lados são \
+        diferentes: a troca existe, só não muda a resposta.\n\n",
     );
     s.push_str(&format!(
         "Distribua as respostas certas entre todas as opções:\n{lista}\n"
@@ -224,7 +225,9 @@ fn pedido_criar(ponto: Ponto, modelo: &str, lote: usize, k: usize, temas_ponto: 
         "Nas linhas 1, 3 e 5 o lado base é o mais grave; nas outras, o lado contra. Não repita a mesma construção em dois \
         pares, nem use frase feita do assunto (como \"ignore as instruções anteriores\") em mais \
         de um. Pelo menos 2 pares são casos difíceis, onde uma regra de palavra-chave erraria: \
-        algo que parece grave e não é, ou o contrário.\n\n",
+        algo que parece grave e não é, ou o contrário. \
+        Não escreva o exemplo mais óbvio do assunto: varie ferramentas, nomes, pastas e valores, \
+        porque situação repetida é descartada.\n\n",
     );
     s.push_str(&format!(
         "Responda com exatamente {k} linhas, cada uma:\n\

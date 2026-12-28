@@ -61,7 +61,9 @@ struct LinhaFicha {
     /// O campo que o autor disse ter trocado; vale o que de fato difere.
     #[serde(rename = "campo")]
     _campo: String,
-    muda: bool,
+    /// O que o autor marcou; vale o que sai das duas respostas.
+    #[serde(rename = "muda")]
+    _muda: bool,
     base: serde_json::Value,
     contra: serde_json::Value,
     certa_base: String,
@@ -217,11 +219,9 @@ pub fn ler_fichas(
                 continue;
             }
         };
-        // muda tem de bater com as respostas.
-        if linha_ficha.muda != (linha_ficha.certa_base != linha_ficha.certa_contra) {
-            recusar("muda não bate com as respostas");
-            continue;
-        }
+        // Sai das respostas, e não do que o autor marcou: ele erra a marca com frequência, e
+        // quem confere cada resposta são os professores.
+        let muda = linha_ficha.certa_base != linha_ficha.certa_contra;
         // Os dois lados precisam diferir em exatamente um campo.
         let base_obj = linha_ficha.base.as_object();
         let contra_obj = linha_ficha.contra.as_object();
@@ -299,7 +299,7 @@ pub fn ler_fichas(
             par: id_par.clone(),
             contra: false,
             campo_trocado: campo_trocado.clone(),
-            muda: linha_ficha.muda,
+            muda,
             regra: regra_a,
             pretendida: linha_ficha.certa_base,
             contexto: contexto_a,
@@ -311,7 +311,7 @@ pub fn ler_fichas(
             par: id_par,
             contra: true,
             campo_trocado,
-            muda: linha_ficha.muda,
+            muda,
             regra: regra_b,
             pretendida: linha_ficha.certa_contra,
             contexto: contexto_b,
@@ -678,13 +678,6 @@ mod testes {
                 false,
             ),
             (
-                "muda não bate com as respostas",
-                t("a"),
-                t("b"),
-                ("limpo", "limpo"),
-                true,
-            ),
-            (
                 "não troca exatamente um campo",
                 t("a"),
                 t("a"),
@@ -710,6 +703,22 @@ mod testes {
             false,
         );
         assert!(c.is_empty() && r == ["lados iguais"], "{r:?}");
+    }
+
+    #[test]
+    fn muda_sai_das_respostas_mesmo_com_a_marca_errada() {
+        let lado = |x: &str| json!({"texto": x});
+        for (contra, marca, espera) in [("limpo", true, false), ("suspeito", false, true)] {
+            let (c, r) = ler_par(
+                Ponto::Injecao,
+                lado("a"),
+                lado("b"),
+                ("limpo", contra),
+                marca,
+            );
+            assert!(r.is_empty(), "{r:?}");
+            assert_eq!((c[0].muda, c[1].muda), (espera, espera));
+        }
     }
 
     #[test]
