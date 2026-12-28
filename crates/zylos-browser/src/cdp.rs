@@ -202,6 +202,13 @@ fn roda_como_root() -> bool {
     }
 }
 
+/// Como root o Chrome exige `--no-sandbox`; em CI (contêiner, AppArmor) costuma ser preciso
+/// também.
+pub(crate) fn sem_sandbox() -> bool {
+    let pedido = |n: &str| std::env::var(n).is_ok_and(|v| v == "1" || v == "true");
+    roda_como_root() || pedido("ZYLOS_CHROME_SEM_SANDBOX") || pedido("CI")
+}
+
 /// Espera o navegador publicar a porta. A primeira abertura numa máquina fria (Windows no
 /// CI, antivírus) pode passar de 20 s; se o processo sair antes, falha na hora.
 async fn ler_porta(
@@ -284,9 +291,7 @@ impl Navegador {
                 "--mute-audio",
             ]);
         }
-        // Como root o Chrome exige; em CI (contêiner, AppArmor) costuma ser preciso também.
-        let pedido = |n: &str| std::env::var(n).is_ok_and(|v| v == "1" || v == "true");
-        if roda_como_root() || pedido("ZYLOS_CHROME_SEM_SANDBOX") || pedido("CI") {
+        if sem_sandbox() {
             cmd.arg("--no-sandbox");
         }
         let processo = cmd
@@ -431,6 +436,25 @@ impl Navegador {
     /// Abre uma aba nova e se conecta a ela.
     pub async fn nova_aba(&self) -> Resultado<Aba> {
         self.aba_em(None).await
+    }
+
+    /// Abre uma aba nova e fecha todas as outras, para um perfil que reabre abas antigas.
+    pub async fn nova_aba_unica(&self) -> Resultado<Aba> {
+        let aba = self.nova_aba().await?;
+        let r = self
+            .conexao
+            .comando(None, "Target.getTargets", json!({}))
+            .await?;
+        for alvo in r["targetInfos"].as_array().into_iter().flatten() {
+            if alvo["type"] == "page" && alvo["targetId"] != aba.alvo.as_str() {
+                let fechar = json!({"targetId": alvo["targetId"]});
+                let _ = self
+                    .conexao
+                    .comando(None, "Target.closeTarget", fechar)
+                    .await;
+            }
+        }
+        Ok(aba)
     }
 
     /// Abre uma aba num contexto só dela (como uma janela anônima): cookies e armazenamento

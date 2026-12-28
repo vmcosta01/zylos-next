@@ -10,6 +10,9 @@
 //! - `digitar` é escrita externa e pede aprovação (equivalência pelo seletor).
 //! - `clicar` e `tecla` contam como rede: podem enviar formulário já preenchido, mas o
 //!   preenchimento já passou por aprovação.
+//! - Login que a pessoa deu ao bot (F32.14, [`logins`]): o site abre no navegador só daquele
+//!   login, e a página não sai do site escolhido. Clicar em algo que não é link e apertar Enter
+//!   pedem aprovação ali.
 //! - Perfil persistente (logins guardados): `ZYLOS_NAVEGADOR_PERFIL`. Executável:
 //!   `ZYLOS_CHROME`. Com janela: `ZYLOS_NAVEGADOR_JANELA=1`.
 
@@ -17,6 +20,7 @@ mod codigo;
 mod explorar;
 mod furtivo;
 mod leve;
+pub mod logins;
 mod observar;
 
 use std::collections::HashMap;
@@ -76,6 +80,7 @@ pub async fn encerrar_todos() {
             nav.encerrar().await;
         }
     }
+    logins::encerrar_robos().await;
 }
 
 /// Testes com navegador de verdade, um por vez: vários abrindo juntos numa máquina fria (CI do
@@ -83,12 +88,36 @@ pub async fn encerrar_todos() {
 #[cfg(test)]
 pub(crate) static UM_CHROME: Mutex<()> = Mutex::const_new(());
 
+/// A página aberta de uma execução.
+struct AbaAberta {
+    aba: Arc<Aba>,
+    usada: Instant,
+    /// Aberta com um login que a pessoa deu ao bot.
+    login: Option<(logins::Login, logins::Uso)>,
+}
+
+impl AbaAberta {
+    async fn fechar(self) {
+        if let Some((_, uso)) = &self.login {
+            // O navegador do login já fechou: pedir algo a ele só esperaria o tempo-limite.
+            if !logins::vale(uso).await {
+                return;
+            }
+        }
+        // Ignora erro de fechamento: a aba já pode ter sido encerrada.
+        let _ = self.aba.fechar().await;
+        if let Some((_, uso)) = &self.login {
+            logins::soltar(uso).await;
+        }
+    }
+}
+
 /// O navegador compartilhado e as abas por execução.
 pub struct Sessoes {
     opcoes: OpcoesNavegador,
     web: OpcoesWeb,
     navegador: Mutex<Option<Navegador>>,
-    abas: Mutex<HashMap<String, (Arc<Aba>, Instant)>>,
+    abas: Mutex<HashMap<String, AbaAberta>>,
     /// Um navegador por pasta de perfil (login guardado), aberto quando preciso.
     perfis: Mutex<HashMap<PathBuf, Arc<Navegador>>>,
     /// Refs `@eN` do último retrato de cada execução (F34.24): duráveis entre retratos.
@@ -101,6 +130,8 @@ pub struct Sessoes {
     trava: Mutex<Option<TravaNavegador>>,
     /// O motor leve (F34.24), se a pessoa ligou.
     leve: Option<leve::Leve>,
+    /// Os logins que a pessoa deu aos bots (F32.14).
+    logins: Option<logins::Logins>,
 }
 
 /// O que [`Sessoes::foto_da_pagina`] traz.
@@ -149,7 +180,7 @@ const MAX_PERFIS: usize = 3;
 
 impl Sessoes {
     pub fn nova(opcoes: OpcoesNavegador, web: OpcoesWeb) -> Arc<Self> {
-        Self::montar(opcoes, web, false, None)
+        Self::montar(opcoes, web, false, None, None)
     }
 
     fn montar(
@@ -157,6 +188,7 @@ impl Sessoes {
         web: OpcoesWeb,
         travado: bool,
         leve: Option<leve::Leve>,
+        logins: Option<logins::Logins>,
     ) -> Arc<Self> {
         let sessao = Arc::new(Sessoes {
             opcoes,
@@ -169,6 +201,7 @@ impl Sessoes {
             travado,
             trava: Mutex::default(),
             leve,
+            logins,
         });
         if let Ok(mut guarda) = TODAS.lock() {
             guarda.push(Arc::downgrade(&sessao));
@@ -178,6 +211,20 @@ impl Sessoes {
 
     pub fn do_ambiente(ambiente: &dyn Fn(&str) -> Option<String>) -> Arc<Self> {
         Self::do_ambiente_com(ambiente, OpcoesWeb::do_ambiente(ambiente))
+    }
+
+    /// Como [`Self::do_ambiente`], com os logins que a pessoa deu aos bots: é o navegador das
+    /// ferramentas deles.
+    pub fn dos_bots(ambiente: &dyn Fn(&str) -> Option<String>) -> Arc<Self> {
+        let web = OpcoesWeb::do_ambiente(ambiente);
+        let logins = logins::Logins::do_ambiente(ambiente);
+        Self::montar(
+            Self::opcoes_do_ambiente(ambiente),
+            web,
+            false,
+            None,
+            Some(logins),
+        )
     }
 
     /// Navegador do ambiente com outras regras de rede (por exemplo, rede local liberada).
@@ -192,7 +239,7 @@ impl Sessoes {
         web: OpcoesWeb,
     ) -> Arc<Self> {
         let leve = leve::Leve::do_ambiente(ambiente);
-        Self::montar(Self::opcoes_do_ambiente(ambiente), web, true, leve)
+        Self::montar(Self::opcoes_do_ambiente(ambiente), web, true, leve, None)
     }
 
     fn opcoes_do_ambiente(ambiente: &dyn Fn(&str) -> Option<String>) -> OpcoesNavegador {
@@ -234,50 +281,121 @@ impl Sessoes {
     }
 
     async fn aba(&self, id: &str) -> Result<Arc<Aba>, ErroFerramenta> {
+        self.aba_com(id, None).await
+    }
+
+    /// A aba da execução, no navegador compartilhado ou no do login pedido. Trocar de um para o
+    /// outro fecha a página de antes.
+    async fn aba_com(
+        &self,
+        id: &str,
+        login: Option<logins::Login>,
+    ) -> Result<Arc<Aba>, ErroFerramenta> {
         let mut abas = self.abas.lock().await;
-        if let Some((a, uso)) = abas.get_mut(id) {
-            *uso = Instant::now();
-            return Ok(a.clone());
-        }
-        let mut nav = self.navegador.lock().await;
-        // Navegador que caiu (ou foi fechado) é aberto de novo.
-        let vivo = match nav.as_ref() {
-            Some(n) => n.versao().await.is_ok(),
-            None => false,
-        };
-        if !vivo {
-            abas.clear();
-            *nav = Some(self.abrir(self.opcoes.clone()).await?);
-        }
-        let n = nav.as_ref().expect("acabou de abrir");
-        if abas.len() >= MAX_ABAS {
-            if let Some(velha) = abas
-                .iter()
-                .min_by_key(|(_, (_, uso))| *uso)
-                .map(|(k, _)| k.clone())
-            {
-                if let Some((a, _)) = abas.remove(&velha) {
-                    let _ = a.fechar().await;
+        if let Some(a) = abas.get_mut(id) {
+            let serve = match (&a.login, &login) {
+                (None, None) => true,
+                (Some((atual, uso)), Some(l)) => {
+                    atual == l && logins::vale(uso).await && a.aba.url().await.is_ok()
                 }
+                _ => false,
+            };
+            if serve {
+                a.usada = Instant::now();
+                return Ok(a.aba.clone());
             }
         }
-        let a = Arc::new(n.nova_aba().await.map_err(falha)?);
-        abas.insert(id.to_string(), (a.clone(), Instant::now()));
-        Ok(a)
+        if let Some(a) = abas.remove(id) {
+            a.fechar().await;
+            self.refs.lock().await.remove(id);
+        }
+        if abas.len() >= MAX_ABAS {
+            let velha = abas.iter().min_by_key(|(_, a)| a.usada);
+            if let Some(a) = velha.map(|(k, _)| k.clone()).and_then(|k| abas.remove(&k)) {
+                a.fechar().await;
+            }
+        }
+        let (aba, login) = match login.zip(self.logins.as_ref()) {
+            Some((l, logins)) => {
+                let (aba, uso) = logins.abrir_aba(&l, self.opcoes.clone()).await?;
+                (aba, Some((l, uso)))
+            }
+            None => {
+                let mut nav = self.navegador.lock().await;
+                // Navegador que caiu (ou foi fechado) é aberto de novo.
+                let vivo = match nav.as_ref() {
+                    Some(n) => n.versao().await.is_ok(),
+                    None => false,
+                };
+                if !vivo {
+                    abas.retain(|_, a| a.login.is_some());
+                    *nav = Some(self.abrir(self.opcoes.clone()).await?);
+                }
+                let n = nav.as_ref().expect("acabou de abrir");
+                (n.nova_aba().await.map_err(falha)?, None)
+            }
+        };
+        let aba = Arc::new(aba);
+        let aberta = AbaAberta {
+            aba: aba.clone(),
+            usada: Instant::now(),
+            login,
+        };
+        abas.insert(id.to_string(), aberta);
+        Ok(aba)
     }
 
     async fn aba_existente(&self, id: &str) -> Result<Arc<Aba>, ErroFerramenta> {
-        self.abas
+        let aba = self
+            .abas
             .lock()
             .await
             .get_mut(id)
-            .map(|(a, uso)| {
-                *uso = Instant::now();
-                a.clone()
+            .map(|a| {
+                a.usada = Instant::now();
+                a.aba.clone()
             })
             .ok_or_else(|| {
                 ErroFerramenta::falhou("nenhuma página aberta; use navegador.abrir antes")
-            })
+            })?;
+        self.conferir_login(id).await?;
+        Ok(aba)
+    }
+
+    /// O site do login em que a página da execução está aberta, se for o caso.
+    async fn site_do_login(&self, id: &str) -> Option<String> {
+        let abas = self.abas.lock().await;
+        abas.get(id)?.login.as_ref().map(|(l, _)| l.site.clone())
+    }
+
+    /// Página aberta com login não sai do site escolhido, e para quando a pessoa pega o login de
+    /// volta.
+    async fn conferir_login(&self, id: &str) -> Result<(), ErroFerramenta> {
+        let (aba, (login, uso)) = match self.abas.lock().await.get(id) {
+            Some(AbaAberta {
+                aba,
+                login: Some(l),
+                ..
+            }) => (aba.clone(), l.clone()),
+            _ => return Ok(()),
+        };
+        let site = &login.site;
+        if !logins::vale(&uso).await {
+            return Err(ErroFerramenta::falhou(format!(
+                "a pessoa abriu ou apagou o login de {site}, e esta página fechou; use \
+                 navegador.abrir de novo quando ela terminar"
+            )));
+        }
+        let url = aba.url().await.map_err(falha)?;
+        let fora = Url::parse(&url).is_ok_and(|u| u.has_host() && !login.cobre(&u));
+        if fora {
+            let _ = aba.navegar("about:blank").await;
+            return Err(ErroFerramenta::Negada(format!(
+                "este login só vale em {site}, e a página saiu dele. Se o site pediu para entrar \
+                 de novo, peça à pessoa para abrir a janela de login em Preferências"
+            )));
+        }
+        Ok(())
     }
 
     async fn checar_url(&self, texto: &str) -> Result<Url, ErroFerramenta> {
@@ -881,21 +999,49 @@ const RISCO_JS: &str = r#"(el, modo) => {
   return null;
 }"#;
 
+/// O elemento é só um link comum para outra página? Link com botão dentro, com ação própria ou
+/// para a mesma página (`#`) costuma agir em vez de abrir.
+const SO_LINK_JS: &str = r#"(el) => {
+  const a = el && el.closest && el.closest('a[href]');
+  const age = 'button,input,select,textarea,label,[role=button],[onclick]';
+  const sem_ancora = (u) => u.split('#')[0];
+  return !!a && /^https?:$/.test(a.protocol) && sem_ancora(a.href) !== sem_ancora(location.href)
+    && !el.closest(age) && !a.querySelector(age);
+}"#;
+
 impl Sessoes {
     /// Por que esta ação na página pede confirmação (F65.14), olhando o elemento de verdade.
     /// `None` também quando não dá para olhar: a própria ação vai falhar e dizer por quê.
     async fn risco_do_alvo(&self, id: &str, acao: Acao, a: &Value) -> Option<String> {
+        let v = self.olhar_alvo(id, acao, a, RISCO_JS).await?;
+        v.as_str()
+            .map(|m| format!("a página pede confirmação: {m}"))
+    }
+
+    /// Com o login da pessoa aberto (F32.14), só abrir link corre solto: o resto age em nome
+    /// dela. Na dúvida, pede.
+    async fn risco_no_login(&self, id: &str, acao: Acao, a: &Value) -> Option<String> {
+        let site = self.site_do_login(id).await?;
+        let o_que = match acao {
+            Acao::Clicar if self.olhar_alvo(id, acao, a, SO_LINK_JS).await == Some(json!(true)) => {
+                return None
+            }
+            Acao::Clicar => "clicar",
+            Acao::Tecla if aperta_enter(a) => "apertar Enter",
+            _ => return None,
+        };
+        Some(format!(
+            "{o_que} em {site}, com o login que você deu ao bot"
+        ))
+    }
+
+    /// O valor de `funcao(elemento, modo)`, avaliada no elemento desta ação.
+    async fn olhar_alvo(&self, id: &str, acao: Acao, a: &Value, funcao: &str) -> Option<Value> {
         let aba = self.aba_existente(id).await.ok()?;
         let modo = match acao {
             Acao::Clicar => "clicar",
             Acao::Digitar => "digitar",
-            Acao::Tecla
-                if a["tecla"]
-                    .as_str()
-                    .is_some_and(|t| t.trim().eq_ignore_ascii_case("enter")) =>
-            {
-                "enter"
-            }
+            Acao::Tecla if aperta_enter(a) => "enter",
             _ => return None,
         };
         let js = |v: &str| serde_json::to_string(v).unwrap_or_else(|_| "\"\"".into());
@@ -921,7 +1067,7 @@ impl Sessoes {
                     "Runtime.callFunctionOn",
                     json!({
                         "objectId": objeto,
-                        "functionDeclaration": format!("function() {{ return ({RISCO_JS})(this, {}); }}", js(modo)),
+                        "functionDeclaration": format!("function() {{ return ({funcao})(this, {}); }}", js(modo)),
                         "returnByValue": true
                     }),
                 )
@@ -949,13 +1095,18 @@ impl Sessoes {
                     txt = txt.map(js).unwrap_or_else(|| "null".into()),
                 )
             };
-            aba.avaliar(&format!("({RISCO_JS})({achar}, {})", js(modo)))
+            aba.avaliar(&format!("({funcao})({achar}, {})", js(modo)))
                 .await
                 .ok()?
         };
-        v.as_str()
-            .map(|m| format!("a página pede confirmação: {m}"))
+        Some(v)
     }
+}
+
+fn aperta_enter(a: &Value) -> bool {
+    a["tecla"]
+        .as_str()
+        .is_some_and(|t| t.trim().eq_ignore_ascii_case("enter"))
 }
 
 fn alvo(a: &Value) -> (Option<&str>, Option<&str>) {
@@ -982,7 +1133,10 @@ impl Ferramenta for FerramentaNavegador {
         } else {
             execucao
         };
-        self.sessoes.risco_do_alvo(id, self.acao, a).await
+        match self.sessoes.risco_do_alvo(id, self.acao, a).await {
+            Some(motivo) => Some(motivo),
+            None => self.sessoes.risco_no_login(id, self.acao, a).await,
+        }
     }
 
     async fn valor_secreto(&self, execucao: &str, a: &Value) -> Option<String> {
@@ -1006,7 +1160,11 @@ impl Ferramenta for FerramentaNavegador {
         } else {
             ctx.id_execucao.as_str()
         };
-        let r = self.agir(id, a, ctx).await;
+        let mut r = self.agir(id, a, ctx).await;
+        // De novo no fim: a página pode ter saído do site do login durante a ação.
+        if r.is_ok() {
+            r = s.conferir_login(id).await.and(r);
+        }
         s.sem_codigos(id, r).await
     }
 }
@@ -1017,7 +1175,10 @@ impl FerramentaNavegador {
         match self.acao {
             Acao::Abrir => {
                 let u = s.checar_url(a["url"].as_str().unwrap_or_default()).await?;
-                let aba = s.aba(id).await?;
+                let login = s.logins.as_ref().zip(ctx.bot.as_deref());
+                let tenant = ctx.tenant.as_deref().unwrap_or("local");
+                let login = login.and_then(|(l, bot)| l.para(tenant, bot, &u));
+                let aba = s.aba_com(id, login).await?;
                 aba.navegar(u.as_str()).await.map_err(falha)?;
                 s.ler(&aba).await
             }
@@ -1095,8 +1256,9 @@ impl FerramentaNavegador {
             }
             Acao::PreencherCodigo => s.preencher_codigo(id, &a, ctx).await,
             Acao::Fechar => {
-                if let Some((aba, _)) = s.abas.lock().await.remove(id) {
-                    let _ = aba.fechar().await;
+                let aberta = s.abas.lock().await.remove(id);
+                if let Some(a) = aberta {
+                    a.fechar().await;
                 }
                 s.refs.lock().await.remove(id);
                 s.codigos.lock().await.remove(id);
@@ -1144,7 +1306,7 @@ pub fn ferramentas(sessoes: Arc<Sessoes>) -> Vec<Arc<dyn Ferramenta>> {
     vec![
         f(
             "navegador.abrir",
-            "Abre a URL num navegador de verdade (executa JavaScript) e devolve o texto da página em Markdown. Prefira web.ler para páginas simples.",
+            "Abre a URL num navegador de verdade (executa JavaScript) e devolve o texto da página em Markdown. Prefira web.ler para páginas simples. Se a pessoa deu ao bot o login do site, a página já abre com ele.",
             json!({
                 "type": "object",
                 "properties": {"url": {"type": "string", "minLength": 1, "maxLength": 4000}},
@@ -1254,8 +1416,8 @@ impl Sessoes {
         let guarda = self.abas.lock().await;
         let mut lista: Vec<(String, u64)> = guarda
             .iter()
-            .map(|(id, (_, ultimo))| {
-                let secs = agora.saturating_duration_since(*ultimo).as_secs();
+            .map(|(id, a)| {
+                let secs = agora.saturating_duration_since(a.usada).as_secs();
                 (id.clone(), secs)
             })
             .collect();
@@ -1270,9 +1432,8 @@ impl Sessoes {
             let mut guarda = self.abas.lock().await;
             guarda.remove(id)
         };
-        if let Some((aba, _)) = opt {
-            // Ignora erro de fechamento: a aba já pode ter sido encerrada.
-            let _ = aba.fechar().await;
+        if let Some(a) = opt {
+            a.fechar().await;
             true
         } else {
             false

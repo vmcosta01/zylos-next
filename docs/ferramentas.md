@@ -248,7 +248,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
-| `navegador.abrir` | rede, sai (egress) | `url`* | Abre a URL num navegador de verdade (executa JavaScript) e devolve o texto da página em Markdown. Prefira web.ler para páginas simples. |
+| `navegador.abrir` | rede, sai (egress) | `url`* | Abre a URL num navegador de verdade (executa JavaScript) e devolve o texto da página em Markdown. Prefira web.ler para páginas simples. Se a pessoa deu ao bot o login do site, a página já abre com ele. |
 | `navegador.captura` | leitura | — | Tira uma captura de tela da página aberta. |
 | `navegador.clicar` | rede, sai (egress) | `ref`, `seletor`, `texto_visivel` | Clica num elemento da página aberta, pela ref @eN do retrato, por seletor CSS ou pelo texto visível. |
 | `navegador.digitar` | escrita externa, sai (egress) | `enter`, `limpar`, `ref`, `seletor`, `texto`*, `texto_visivel` | Digita num campo da página aberta. Pede aprovação. enter=true aperta Enter no fim. |

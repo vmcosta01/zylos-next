@@ -84,6 +84,7 @@ pub fn PainelPreferencias() -> impl IntoView {
             <Secao titulo="O que vem desligado"><super::extra_host::ExtraPorChave chave="config-recursos" /></Secao>
             <Secao titulo="Limites de uso"><super::extra_host::ExtraPorChave chave="config-cotas" /></Secao>
             <Secao titulo="Extensão do navegador"><super::extra_host::ExtraPorChave chave="config-extensao" /></Secao>
+            <Secao titulo="Logins dos bots"><super::extra_host::ExtraPorChave chave="config-logins" /></Secao>
             <Secao titulo="Gatilhos"><super::extra_host::ExtraPorChave chave="config-gatilhos" /></Secao>
             <Secao titulo="Memória e velocidade"><super::extra_host::ExtraPorChave chave="config-desempenho" /></Secao>
             <Secao titulo="Mods"><super::extra_host::ExtraPorChave chave="config-mods" /></Secao>
