@@ -354,6 +354,10 @@ async fn pecas_nao_lidas_e_roteiro_acompanham_a_resposta() {
     );
     let erro = chamar(json!({"peca": "1g-1003"})).await.unwrap_err();
     assert!(erro.to_string().contains("sem texto legível"), "{erro}");
+    for parte in [json!(0), json!(-1), json!("dois")] {
+        let erro = chamar(json!({"peca": "1g-1002", "parte": parte})).await;
+        assert!(matches!(erro, Err(ErroFerramenta::ArgumentosInvalidos(_))));
+    }
     let erro = chamar(json!({"peca": "1g-1002", "parte": 2})).await;
     assert!(erro.unwrap_err().to_string().contains("tem 1 parte"));
     let erro = chamar(json!({"peca": "9"})).await.unwrap_err();

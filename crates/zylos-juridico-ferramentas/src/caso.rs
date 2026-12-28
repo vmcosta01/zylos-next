@@ -97,8 +97,17 @@ impl Ferramenta for Autos {
             Fonte::Arquivo(texto(&argumentos, "arquivo")?.to_string())
         };
         if tem("peca") {
-            let parte = argumentos["parte"].as_u64().unwrap_or(1);
-            let parte = usize::try_from(parte).unwrap_or(usize::MAX);
+            let parte = match &argumentos["parte"] {
+                Value::Null => 1,
+                n => n
+                    .as_u64()
+                    .and_then(|n| usize::try_from(n).ok())
+                    .ok_or_else(|| {
+                        ErroFerramenta::ArgumentosInvalidos(
+                            "parte é um número inteiro, a partir de 1".into(),
+                        )
+                    })?,
+            };
             return leitura::ler(&self.casa, ctx, fonte, texto(&argumentos, "peca")?, parte).await;
         }
         if tem("roteiro") {

@@ -43,6 +43,11 @@ fn trecho_transcrito_so_conta_para_a_peca_apontada() {
     );
     assert_eq!(usou(format!("\"{frase}\"")), [false, false]);
     assert_eq!(usou(format!("> {frase}\n> (id-11111111)")), [true, false]);
+    // A peça dita no parágrafo de cima do bloco.
+    assert_eq!(
+        usou(format!("Na contestação (id-22222222):\n\n> {frase}")),
+        [false, true]
+    );
 }
 
 #[test]

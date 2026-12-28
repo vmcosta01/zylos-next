@@ -79,21 +79,22 @@ impl PecaAutos {
 
     /// "id-123 (Contestação), págs. 4 a 9".
     pub fn nome(&self) -> String {
-        let titulo = self
-            .titulo
-            .as_deref()
-            .map_or(String::new(), |t| format!(" ({t})"));
-        let paginas = match (self.paginado && !self.paginas.is_empty(), self.pagina_fim()) {
-            (false, _) => String::new(),
-            (true, fim) if fim == self.pagina_inicio => format!(", pág. {fim}"),
-            (true, fim) => format!(", págs. {} a {fim}", self.pagina_inicio),
-        };
-        let iguais = if self.iguais.is_empty() {
-            String::new()
-        } else {
-            format!(", igual a {}", self.iguais.join(", "))
-        };
-        format!("{}{titulo}{paginas}{iguais}", self.id)
+        let mut nome = self.id.clone();
+        if let Some(titulo) = &self.titulo {
+            nome.push_str(&format!(" ({titulo})"));
+        }
+        if self.paginado && !self.paginas.is_empty() {
+            let (inicio, fim) = (self.pagina_inicio, self.pagina_fim());
+            if fim == inicio {
+                nome.push_str(&format!(", pág. {fim}"));
+            } else {
+                nome.push_str(&format!(", págs. {inicio} a {fim}"));
+            }
+        }
+        if !self.iguais.is_empty() {
+            nome.push_str(&format!(", igual a {}", self.iguais.join(", ")));
+        }
+        nome
     }
 }
 
@@ -492,6 +493,7 @@ fn citacoes(resposta: &str) -> Vec<Citacao> {
         }
     };
     let resposta = resposta.replace("\r\n", "\n");
+    let mut anterior = "";
     for paragrafo in resposta.split("\n\n") {
         let bloco: Vec<&str> = paragrafo
             .lines()
@@ -505,11 +507,13 @@ fn citacoes(resposta: &str) -> Vec<Citacao> {
                 .collect();
             let fora = fora.join("\n");
             let inteiro = bloco.join("\n");
-            guardar(&inteiro, "", &fora);
+            // "Na contestação (id-2):" costuma vir no parágrafo de cima.
+            guardar(&inteiro, anterior, &fora);
             for l in &bloco {
-                guardar(l, "", &format!("{inteiro}\n{fora}"));
+                guardar(l, anterior, &format!("{inteiro}\n{fora}"));
             }
         }
+        anterior = paragrafo;
         let mut inicio = 0;
         while let Some(i) = paragrafo[inicio..].find(['"', '“', '«']) {
             let abre = inicio + i;

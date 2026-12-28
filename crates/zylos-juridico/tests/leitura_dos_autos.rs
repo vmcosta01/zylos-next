@@ -160,3 +160,50 @@ fn inicial_defesa_e_decisoes_na_ordem_e_sem_data_no_fim() {
         }
     }
 }
+
+#[derive(Deserialize)]
+struct Esperada {
+    caso: String,
+    ordem: Vec<String>,
+}
+
+/// A ordem esperada foi escrita por outro modelo (`claude-gpt-6.3-astra`), que recebeu só tipo e
+/// data das peças, embaralhadas, sem ver o código nem a ordem do zylos. A inicial, a defesa e as
+/// decisões têm de bater em todos os casos. Na ordem inteira há três divergências conhecidas: em
+/// `execucao` e `inventario`, duas peças de apoio têm a mesma data e o zylos segue a ordem dos
+/// autos; em `plano_saude`, o outro modelo pôs a contestação antes do agravo, que é uma semana
+/// mais antigo.
+#[test]
+fn a_ordem_bate_com_a_que_outro_modelo_escreveu() {
+    let esperadas: Vec<Esperada> = include_str!("dados/autos-ordem-esperada.jsonl")
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(esperadas.len(), 10);
+    let mut diferentes = Vec::new();
+    for (c, e) in casos().iter().zip(&esperadas) {
+        assert_eq!(c.caso, e.caso);
+        let ps = pecas(c);
+        let ordem: Vec<String> = ordem_de_base(&ps)
+            .into_iter()
+            .map(|i| ps[i].id.clone())
+            .collect();
+        let historia = |ids: &[String]| -> Vec<String> {
+            ids.iter()
+                .filter(|id| {
+                    let p = ps.iter().find(|p| p.id == **id).unwrap();
+                    matches!(
+                        papel(p.titulo.as_deref().unwrap()),
+                        Papel::Inicial | Papel::Defesa | Papel::Decisao
+                    )
+                })
+                .cloned()
+                .collect()
+        };
+        assert_eq!(historia(&ordem), historia(&e.ordem), "{}", c.caso);
+        if ordem != e.ordem {
+            diferentes.push(e.caso.as_str());
+        }
+    }
+    assert_eq!(diferentes, ["execucao", "inventario", "plano_saude"]);
+}

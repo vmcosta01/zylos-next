@@ -106,6 +106,7 @@ pub fn papel(titulo: &str) -> Papel {
             "resposta a acusacao",
             "resposta do reu",
             "impugnacao ao cumprimento",
+            "impugnacao as primeiras declaracoes",
             "excecao de pre",
         ])
         || primeira == "defesa"
@@ -120,7 +121,13 @@ pub fn papel(titulo: &str) -> Papel {
     }
     if comeca(&["laudo", "pericia", "depoimento", "oitiva"])
         || palavras.contains(&"ata")
-        || tem(&["termo de audiencia"])
+        || tem(&[
+            "termo de audiencia",
+            "estudo social",
+            "estudo psicossocial",
+            "primeiras declaracoes",
+            "ultimas declaracoes",
+        ])
     {
         return Papel::Prova;
     }
@@ -135,7 +142,7 @@ fn papel_da(p: &PecaAutos) -> Papel {
 /// fim, as sem data. Devolve posições da lista.
 pub fn ordem_de_base(pecas: &[PecaAutos]) -> Vec<usize> {
     let mut v: Vec<usize> = (0..pecas.len()).collect();
-    v.sort_by_key(|&i| {
+    v.sort_by_cached_key(|&i| {
         let p = &pecas[i];
         let papel = papel_da(p);
         let grupo = match (&p.data, papel) {
@@ -240,11 +247,8 @@ fn trocar(
             }
         })
         .collect();
-    let sem_data = |i: &&usize| pecas[**i].data.is_none();
-    let no_fim = ordem
-        .iter()
-        .skip_while(|i| !sem_data(i))
-        .all(|i| sem_data(&i));
+    let sem_data = |i: &usize| pecas[*i].data.is_none();
+    let no_fim = ordem.iter().skip_while(|i| !sem_data(i)).all(sem_data);
     if !no_fim {
         recusas.push("peça sem data fica no fim; valeu a ordem de base".into());
         return base.to_vec();
