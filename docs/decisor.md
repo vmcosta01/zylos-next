@@ -69,5 +69,12 @@ pelo duro quase não mudou o resultado. Por isso cada linha guarda os dois: `alv
 As opções devem ser embaralhadas no treino: em produção, o roteador lista primeiro a escolha
 da regra.
 
+**Limite do risco de comando.** A sombra não guarda o comando, só os achados da regra, o
+programa e o número de partes. O professor julga pelo comando (`contexto`, que também sai na
+linha), mas o decisor, em produção, só vê o estado. Na rodada de 28/12, 14 de 84 estados de
+risco do treino tinham respostas certas diferentes para o mesmo texto. Antes do 77.6, é preciso
+decidir se o estado passa a levar o comando mascarado; sem isso, o decisor desse ponto só
+aprende até onde a regra já vê.
+
 **Só situação inventada.** Estes arquivos não levam conversa, mensagem nem comando real, e não
 entram no repositório.

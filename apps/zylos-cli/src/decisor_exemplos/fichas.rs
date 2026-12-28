@@ -62,7 +62,7 @@ struct LinhaFicha {
     #[serde(rename = "campo")]
     _campo: String,
     /// O que o autor marcou; vale o que sai das duas respostas.
-    #[serde(rename = "muda")]
+    #[serde(rename = "muda", default)]
     _muda: bool,
     base: serde_json::Value,
     contra: serde_json::Value,

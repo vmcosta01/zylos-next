@@ -432,6 +432,8 @@ fn linha_saida(e: &ExemploRotulado) -> Value {
         "id": c.caso.id,
         "ponto": c.caso.ponto.rotulo(),
         "estado": c.caso.estado,
+        // O que só o professor viu; vazio quando o estado já diz tudo.
+        "contexto": c.contexto,
         "opcoes": c.caso.opcoes,
         "alvo": e.alvos.escolha(),
         "regra": c.regra,
