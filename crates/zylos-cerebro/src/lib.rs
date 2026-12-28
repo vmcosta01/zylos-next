@@ -13,7 +13,6 @@ pub mod esquecer;
 pub mod ligacoes;
 pub mod mapa_conversa;
 pub mod paginas;
-pub mod partes;
 pub mod quando;
 
 #[derive(Debug, thiserror::Error)]

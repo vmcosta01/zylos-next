@@ -6,7 +6,7 @@ use std::sync::Arc;
 use zylos_agente::origens::{self, Decisao, Origens};
 use zylos_cerebro::busca;
 use zylos_rag::Hash;
-use zylos_regua_cerebro::base::{Base, Fonte, Pergunta, TipoPergunta};
+use zylos_regua_cerebro::base::{Base, Fonte, Pergunta};
 use zylos_regua_cerebro::nota::medir_busca;
 use zylos_regua_cerebro::unica::Unica;
 
@@ -19,12 +19,12 @@ fn base() -> (Vec<Fonte>, Vec<Pergunta>) {
     )
 }
 
+/// O aceite do 89.4. `--nocapture` mostra as linhas de `evals/cerebro/RESULTADO.md`.
 fn decidir(o: &mut Origens, texto: &str, pergunta: &str) -> Decisao {
     let p = origens::conferir(o, texto, pergunta, true);
     origens::decidir(o, texto, p)
 }
 
-/// O aceite do 89.4. `--nocapture` mostra as linhas de `evals/cerebro/RESULTADO.md`.
 #[tokio::test]
 async fn acerta_a_origem_em_85_por_cento_sem_misturar_cliente() {
     let (fontes, perguntas) = base();
@@ -88,35 +88,6 @@ async fn conferencia_aceita_a_copia_fiel_e_nunca_deixa_sair_origem_inventada() {
             let numero = format!("O valor é 987.654,32 [{}].", a.marca());
             let c = origens::conferir(&o, &numero, &p.pergunta, true);
             assert_eq!(c.numeros, ["987654,32"]);
-        }
-    }
-}
-
-/// F89.16: com 5 trechos por parte, chega o trecho de cada assunto (sem dividir, em 29 das 35), e
-/// a pergunta de um assunto só não é dividida.
-#[tokio::test]
-async fn pergunta_de_varios_assuntos_recebe_o_trecho_de_cada_um() {
-    let (fontes, perguntas) = base();
-    let unica = Unica::nova(Arc::new(Hash::default()), &fontes)
-        .await
-        .unwrap();
-    let junto = |t: &str| t.split_whitespace().collect::<Vec<_>>().join(" ");
-    for p in &perguntas {
-        let r = busca::buscar(&unica.0, &p.pergunta, Some(&p.cliente), 5).await;
-        if p.tipo != TipoPergunta::Varios {
-            assert!(
-                r.partes.is_empty() && r.achados.len() <= 5,
-                "{}",
-                p.pergunta
-            );
-            continue;
-        }
-        for o in &p.origens {
-            let veio = r
-                .achados
-                .iter()
-                .any(|a| a.id == o.fonte && junto(&a.trecho).contains(&junto(&o.trecho)));
-            assert!(veio, "{}: {}", p.id, o.trecho);
         }
     }
 }

@@ -139,11 +139,18 @@ Nas 120 respostas acima, que não serviram para ajustar nada aqui, 40 levantam s
 
 `donos.json`, sem modelo: dos 20 documentos sem o nome do cliente, 17 foram para o cliente certo, 3 ficaram em dúvida e nenhum foi para o errado. As armadilhas e as 7 perguntas saíram todas certas.
 
-## A pergunta de várias partes (89.16)
+## A pergunta de várias partes (89.16): ficou de fora
 
-Nas 35 perguntas de vários assuntos, com 5 trechos por parte e a busca só por palavras, chegam todos os trechos que respondem em 35, contra 29 antes. Parte do ganho é por virem mais trechos: com 8 para a pergunta inteira eram 34. As outras 85 perguntas não são divididas, então nada muda nelas.
+A ideia era dividir a pergunta ("quem assinou e quando vence?") e buscar cada parte. Só com a busca por palavras parecia ajudar: chegavam todos os trechos que respondem em 35 das 35 perguntas de vários assuntos, contra 29. Com a busca por significado, a que o zylos usa, eles já chegam em 35 sem dividir.
 
-Ensaio em 27/12/2026 com `claude-sonnet-5-5`, numa chamada só, com os trechos já buscados: 32 das 35 respostas trazem todos os valores escritos como na fonte, contra 27 antes. Contando também a resposta certa com outras palavras, são 34 contra 33. O aceite (de 0,86 para 0,94) depende da prova completa no PC.
+Medido no PC em 28/12/2026 com `claude-sonnet-5-5`, uma rodada de cada lado, mesmo programa:
+
+| | texto certo | origem certa | letras lidas por pergunta |
+|---|---|---|---|
+| pergunta inteira | 32 de 35 (0,91) | 34 de 35 | 6,7 mil |
+| dividida em partes | 33 de 35 (0,94) | 34 de 35 | 8,9 mil |
+
+A única diferença é a forma de uma resposta, então o ganho não é da divisão, e ela custa um terço a mais de texto. Pelo combinado (só fica se a medida melhorar), o código saiu.
 
 ## A busca de conversas (89.1b e 89.4b)
 

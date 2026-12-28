@@ -68,7 +68,6 @@ impl Resultado {
             ));
         }
         t.push_str(&self.lado_a_lado(pergunta));
-        t.push_str(&self.por_parte());
         if !self.sem_resposta.is_empty() {
             t.push_str(&format!(
                 "Atenção: sem resposta de {}. A busca está incompleta; diga isso à pessoa.",
@@ -76,23 +75,6 @@ impl Resultado {
             ));
         }
         t.trim_end().to_string()
-    }
-
-    fn por_parte(&self) -> String {
-        if self.partes.is_empty() {
-            return String::new();
-        }
-        let mut t = String::from("A pergunta tem mais de uma parte. Responda a cada uma:\n");
-        for (i, p) in self.partes.iter().enumerate() {
-            let aviso = if p.achada {
-                ""
-            } else {
-                " (nenhum trecho fala disto com estas palavras)"
-            };
-            t.push_str(&format!("{}. {}{aviso}\n", i + 1, p.texto));
-        }
-        t.push_str("Se nenhum trecho responde a uma delas, responda às outras e diga qual não foi achada.\n\n");
-        t
     }
 
     fn lado_a_lado(&self, pergunta: &str) -> String {
@@ -136,7 +118,6 @@ impl Resultado {
             "cliente": cliente,
             "itens": self.achados,
             "sem_resposta": self.sem_resposta,
-            "partes": self.partes,
             "fontes": fontes,
             "marcas": true,
         })
@@ -173,7 +154,6 @@ mod testes {
         let r = Resultado {
             achados: vec![achado("caderno", "x", "texto")],
             sem_resposta: vec!["projetos".into()],
-            ..Default::default()
         };
         let marca = r.achados[0].marca();
         let texto = r.em_texto("qual o texto?", Some("Alfa"));
@@ -199,7 +179,7 @@ mod testes {
                     "Ligação. A causa do defeito foi a instalação elétrica.",
                 ),
             ],
-            ..Default::default()
+            sem_resposta: vec![],
         };
         let t = r.em_texto("qual foi a causa do defeito?", None);
         let fim = t.split_once("Confira antes de responder").unwrap().1;

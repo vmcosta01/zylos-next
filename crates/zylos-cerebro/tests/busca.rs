@@ -174,32 +174,3 @@ async fn a_regua_e_uma_so_e_o_empate_vai_para_o_marcado_e_o_mais_novo() {
     let ids: Vec<&str> = r.achados.iter().map(|a| a.id.as_str()).collect();
     assert_eq!(ids, ["marcado", "novo", "velho"]);
 }
-
-#[tokio::test]
-async fn cada_parte_da_pergunta_tem_a_sua_vaga_e_a_que_falta_e_dita() {
-    let d = tempfile::tempdir().unwrap();
-    let (c, lugares) = caderno(d.path());
-    for i in 0..4 {
-        let corpo = format!("O aluguel da loja {i} vence dia {i}. Aluguel da loja em dia.");
-        nota(&c, None, &format!("Loja {i}"), &corpo);
-    }
-    nota(&c, None, "Obra", "O eletricista é Rui Salles.");
-    let pergunta = "Quando vence o aluguel da loja e quem é o eletricista?";
-    let r = buscar(&lugares, pergunta, None, 1).await;
-    assert_eq!(r.achados.len(), 2, "{r:?}");
-    assert!(titulos(&r).contains(&"Obra"), "{r:?}");
-    assert!(r.partes.iter().all(|p| p.achada), "{r:?}");
-
-    let pergunta = "Quem é o eletricista e qual foi o orçamento da pintura?";
-    let r = buscar(&lugares, pergunta, None, 5).await;
-    let achadas: Vec<bool> = r.partes.iter().map(|p| p.achada).collect();
-    assert_eq!(achadas, [true, false]);
-    let texto = r.em_texto(pergunta, None);
-    assert!(
-        texto.contains("2. qual foi o orçamento da pintura (nenhum trecho"),
-        "{texto}"
-    );
-    // Uma pergunta só não ganha a lista de partes.
-    let r = buscar(&lugares, "quem é o eletricista?", None, 5).await;
-    assert!(r.partes.is_empty() && !r.em_texto("x", None).contains("parte"));
-}
