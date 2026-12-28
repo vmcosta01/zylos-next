@@ -11,6 +11,7 @@ zylos-celular-canal = { path = "../zylos-celular-canal" }
 zylos-posse = { workspace = true }
 serde_urlencoded = { workspace = true }
 zylos-repo-armadilha = { workspace = true }
+zylos-assimilator = { path = "../zylos-assimilator" }
 zylos-skills = { workspace = true }
 sha2 = { workspace = true }
 hex = { workspace = true }

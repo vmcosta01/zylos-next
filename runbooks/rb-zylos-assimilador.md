@@ -77,6 +77,8 @@ Imprime as diferenças em JSON (uma por linha) e no stderr o resumo de uma linha
 | `/skills/:nome/assimilate` | POST | inicia o fluxo de assimilação da skill |
 | `/skills/:nome/assimilate/porte` | POST | envia/roda o porte contra a gravação |
 | `/skills/:nome/assimilate/instalar` | POST | instala a skill assimilada e aprovada |
+| `/skills/:nome/assimilate/promover` | POST | prepara a promoção ao núcleo: recebe o código-fonte do porte, roda o portão e pede aprovação |
+| `/skills/:nome/assimilate/promover/abrir` | POST | com o pedido aprovado, abre o PR em rascunho |
 | `/skills/instaladas` | GET | lista as skills instaladas |
 
 **Arquivos na pasta da skill depois do fluxo:**

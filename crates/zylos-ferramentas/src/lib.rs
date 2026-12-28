@@ -49,6 +49,8 @@ pub mod pastas_protegidas;
 #[cfg(feature = "codigo")]
 pub mod plugins_instalados;
 #[cfg(feature = "codigo")]
+pub mod plugins_promovidos;
+#[cfg(feature = "codigo")]
 pub mod plugins_wasm;
 pub mod procedencia;
 pub mod retomada;
@@ -66,6 +68,7 @@ pub mod mcp;
 pub mod mcp_lancamento;
 pub mod mcp_laudo;
 pub mod mcp_oauth;
+pub mod mcp_pacote;
 pub mod mcp_projeto;
 pub mod mcp_skills;
 #[cfg(feature = "memoria")]
@@ -83,6 +86,7 @@ pub mod mobile;
 #[cfg(feature = "navegador")]
 pub mod navegador;
 pub mod openapi;
+pub mod osv;
 pub mod patch;
 pub mod pedido_web;
 pub mod planilha;

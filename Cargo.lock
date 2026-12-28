@@ -19403,6 +19403,7 @@ dependencies = [
  "sha2 0.10.9",
  "tempfile",
  "thiserror 2.0.21",
+ "toml 0.8.23",
  "zylos-repo-armadilha",
  "zylos-sandbox",
 ]
@@ -20192,6 +20193,7 @@ dependencies = [
  "walkdir",
  "zylos-a2a",
  "zylos-acp",
+ "zylos-assimilator",
  "zylos-assinatura",
  "zylos-browser",
  "zylos-celular-canal",

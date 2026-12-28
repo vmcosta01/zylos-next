@@ -38,6 +38,17 @@ pub enum McpAcao {
     },
     /// Lista os servidores MCP do mcp.toml e se há login guardado
     Listar,
+    /// Mostra a versão aceita de cada servidor aberto por npx/uvx e a que o registro entrega hoje
+    Pacotes {
+        /// Só este servidor
+        nome: Option<String>,
+        /// Passa a usar a versão de hoje para os pacotes mostrados
+        #[arg(long)]
+        aceitar: bool,
+        /// Aceita sem perguntar
+        #[arg(long)]
+        sim: bool,
+    },
     /// Verifica um servidor MCP do mcp.toml: só lê a lista e chama
     /// um nome inexistente; nunca usa as ferramentas dele. Funciona mesmo com `ligado = false`.
     Verificar {
@@ -72,6 +83,7 @@ pub async fn rodar(acao: McpAcao) -> Result<()> {
             arquivo,
         } => crate::mcp_inscrever::inscrever(cliente, bot.as_deref(), desfazer, arquivo),
         McpAcao::Listar => listar(),
+        McpAcao::Pacotes { nome, aceitar, sim } => pacotes(nome.as_deref(), aceitar, sim).await,
         McpAcao::Verificar { nome, prazo, json } => verificar(&nome, prazo, json).await,
         McpAcao::Preset {
             nome,
@@ -83,6 +95,79 @@ pub async fn rodar(acao: McpAcao) -> Result<()> {
 
 fn caminho_mcp() -> std::path::PathBuf {
     caminho_do_ambiente(&|k| std::env::var(k).ok())
+}
+
+async fn pacotes(nome: Option<&str>, aceitar: bool, sim: bool) -> Result<()> {
+    use zylos_ferramentas::mcp_pacote::{self, Lancador};
+    if aceitar && nome.is_none() {
+        bail!("--aceitar precisa de um servidor: `zylos-cli mcp pacotes <servidor> --aceitar`");
+    }
+    let ambiente = |k: &str| std::env::var(k).ok();
+    let osv = zylos_ferramentas::osv::Osv::do_ambiente(&ambiente).map_err(|e| anyhow!(e))?;
+    let casa = zylos_pensar::casa_zylos(&ambiente);
+    let mut achou = false;
+    for cfg in servidores()? {
+        let Some(comando) = cfg.comando.as_deref() else {
+            continue;
+        };
+        if nome.is_some_and(|n| n != cfg.nome) {
+            continue;
+        }
+        match mcp_pacote::identificar(comando, &cfg.args) {
+            Lancador::Nenhum => continue,
+            Lancador::ForaDoRegistro(motivo) => {
+                achou = true;
+                println!("{}: não dá para conferir ({motivo})", cfg.nome);
+                continue;
+            }
+            Lancador::Pacotes(_) => achou = true,
+        }
+        let situacao = mcp_pacote::situacao(&cfg.nome, comando, &cfg.args, &casa, &osv)
+            .await
+            .map_err(|e| anyhow!(e))?;
+        let mut novas = BTreeMap::new();
+        for s in situacao {
+            let aceita = s.aceita.as_deref().unwrap_or("nenhuma ainda");
+            let hoje = match &s.atual {
+                Ok(v) => v.clone(),
+                Err(e) => format!("não consegui ver ({e})"),
+            };
+            print!(
+                "{}: {} | aceita: {aceita} | hoje: {hoje}",
+                cfg.nome, s.pacote
+            );
+            if s.maliciosos.is_empty() {
+                println!();
+            } else {
+                println!(" | MALICIOSO: {}", s.maliciosos.join(", "));
+            }
+            if let Ok(v) = s.atual {
+                if s.aceita.as_ref() != Some(&v) {
+                    novas.insert(s.pacote, v);
+                }
+            }
+        }
+        if !aceitar {
+            continue;
+        }
+        if novas.is_empty() {
+            println!("nada a mudar");
+        } else if sim
+            || crate::pergunta::confirmar(
+                "Aceitar as versões de hoje? [s/N] ",
+                "use --sim para aceitar sem perguntar",
+            )?
+        {
+            mcp_pacote::aceitar(&cfg.nome, comando, &cfg.args, &casa, &osv, &novas)
+                .await
+                .map_err(|e| anyhow!(e))?;
+            println!("aceito; vale na próxima vez que o servidor abrir");
+        }
+    }
+    if !achou {
+        println!("nenhum servidor aberto por npx ou uvx");
+    }
+    Ok(())
 }
 
 fn servidores() -> Result<Vec<ConfigServidor>> {

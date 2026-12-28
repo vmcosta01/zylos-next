@@ -19,6 +19,8 @@
 //!   aprovado, copia o candidato (conferindo o SHA) para `<pasta de skills>/plugins/<nome>/`,
 //!   com `plugin.json` e `PROMOCAO.md` (rascunho do PR que traria o código ao núcleo). O
 //!   plugin nunca entra no núcleo sozinho.
+//! - `POST /skills/:nome/assimilate/promover` e `.../promover/abrir`: promoção ao núcleo por
+//!   PR rascunho (ver `promocao_nucleo`).
 
 use std::path::{Path, PathBuf};
 
@@ -57,7 +59,7 @@ const MAX_ENTRADAS: usize = 200;
 const MAX_FUZZ: usize = 200;
 const MAX_WASM: usize = 16 * 1024 * 1024;
 
-fn problema(status: StatusCode, corpo: Value) -> Response {
+pub(crate) fn problema(status: StatusCode, corpo: Value) -> Response {
     (status, Json(corpo)).into_response()
 }
 
@@ -143,7 +145,7 @@ fn fuzz_padrao() -> usize {
     32
 }
 
-fn pasta_do_assimilador(st: &SkillsState, nome: &str) -> PathBuf {
+pub(crate) fn pasta_do_assimilador(st: &SkillsState, nome: &str) -> PathBuf {
     st.dir().join("assimilador").join(nome)
 }
 
@@ -500,7 +502,7 @@ pub fn instalar(
     Ok(destino)
 }
 
-fn raizes() -> Vec<PathBuf> {
+pub(crate) fn raizes() -> Vec<PathBuf> {
     zylos_ferramentas::skills::raizes_do_ambiente(&|k| std::env::var(k).ok())
 }
 
@@ -517,6 +519,13 @@ async fn post_from_cli(_quem: IdentidadeAdmin, Json(p): Json<PedidoCli>) -> Resp
             json!({"error": e.to_string()}),
         ),
     }
+}
+
+/// As dependências que a skill declara, conferidas no OSV. Chamar dentro de `spawn_blocking`.
+fn conferir_dependencias(pasta: &Path) -> Result<entrada::Decisao, String> {
+    let deps = entrada::dependencias_da_pasta(pasta).map_err(|e| e.to_string())?;
+    let osv = zylos_ferramentas::osv::Osv::do_ambiente(&|k| std::env::var(k).ok())?;
+    Ok(tokio::runtime::Handle::current().block_on(osv.conferir(&deps)))
 }
 
 async fn post_assimilate(
@@ -542,7 +551,22 @@ async fn post_assimilate(
                 json!({"error": "skill não instalada"}),
             );
         };
-        gravar(&skill.pasta, &dados, &nome, &p)
+        // 32.9: gravar roda o código da skill; pacote malicioso declarado por ela barra antes.
+        let osv = match conferir_dependencias(&skill.pasta) {
+            Ok(d) if d.bloqueada => {
+                return (
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    json!({"error": d.linhas().join("; "), "osv": d}),
+                )
+            }
+            Ok(d) => d,
+            Err(e) => return (StatusCode::UNPROCESSABLE_ENTITY, json!({"error": e})),
+        };
+        let (status, mut corpo) = gravar(&skill.pasta, &dados, &nome, &p);
+        if corpo["entrada"].is_object() {
+            corpo["entrada"]["osv"] = json!(osv);
+        }
+        (status, corpo)
     })
     .await;
     match r {
@@ -920,6 +944,7 @@ pub fn rotas() -> Router<SkillsState> {
             "/skills/:nome/assimilate/provas",
             axum::routing::get(get_provas).post(post_provas),
         )
+        .merge(crate::promocao_nucleo::rotas())
 }
 
 #[cfg(test)]
@@ -1027,6 +1052,36 @@ mod testes {
         assert_eq!(lista["plugins"][0]["nome"], "divisao");
         let r = rodar(json!({"nome": "divisao", "entrada": {"a": 10, "b": 3}})).unwrap();
         assert_eq!(r.dados.unwrap(), json!({"quociente": 3, "resto": 1}));
+        // Promoção ao núcleo: o mesmo porte, com o código-fonte, vira um pacote conferido.
+        let fontes = |cargo: &dyn Fn(String) -> String| {
+            let base = raiz.join("crates/zylos-sandbox/plugins/divisao");
+            ["Cargo.toml", "Cargo.lock", "src/lib.rs"]
+                .map(|c| {
+                    let conteudo = std::fs::read_to_string(base.join(c)).unwrap();
+                    crate::promocao_nucleo::Fonte {
+                        caminho: c.into(),
+                        conteudo: if c == "Cargo.toml" {
+                            cargo(conteudo)
+                        } else {
+                            conteudo
+                        },
+                    }
+                })
+                .into()
+        };
+        let preparar = |f| {
+            crate::promocao_nucleo::preparar(
+                dados.path(),
+                &[skills.path().to_path_buf()],
+                "divisao",
+                f,
+            )
+        };
+        let pacote = preparar(fontes(&|c| c)).unwrap();
+        assert_eq!(pacote.plugin_sha256, sha);
+        assert_eq!(pacote.dependencias, ["serde_json", "wit-bindgen"]);
+        let e = preparar(fontes(&|c| format!("# fulano@empresa.com.br\n{c}"))).unwrap_err();
+        assert!(e.contains("não pode ir para o repositório"), "{e}");
         // Arquivo trocado depois da aprovação não roda.
         std::fs::write(pasta.join("plugin.wasm"), b"outro").unwrap();
         assert!(rodar(json!({"nome": "divisao", "entrada": {}})).is_err());
