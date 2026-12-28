@@ -72,6 +72,35 @@ impl MatrizQ4k {
         }
         Ok(saida)
     }
+
+    /// Multiplica a matriz por vários vetores, lendo cada linha de pesos uma vez só.
+    ///
+    /// O resultado de cada vetor é idêntico, bit a bit, ao de `matvec` com aquele vetor:
+    /// muda só a ordem de leitura (linha por linha, todos os vetores juntos), o que poupa
+    /// leitura de memória quando vários tokens passam pela mesma camada.
+    pub fn matmat(&self, xs: &[&[f32]]) -> Result<Vec<Vec<f32>>, ErroPassada> {
+        let mut ativs = Vec::with_capacity(xs.len());
+        for x in xs {
+            if x.len() != self.colunas {
+                return Err(ErroPassada::Tamanho {
+                    esperado: self.colunas,
+                    recebido: x.len(),
+                });
+            }
+            ativs.push(crate::quant::quantizar_q8k(x)?);
+        }
+        let tamanho_linha = (self.colunas / 256) * 144;
+        let mut saidas: Vec<Vec<f32>> = (0..xs.len())
+            .map(|_| Vec::with_capacity(self.linhas))
+            .collect();
+        for linha in 0..self.linhas {
+            let pesos = &self.bytes[linha * tamanho_linha..(linha + 1) * tamanho_linha];
+            for (saida, ativ) in saidas.iter_mut().zip(&ativs) {
+                saida.push(crate::produto::produto_q4k_q8k(pesos, ativ)?);
+            }
+        }
+        Ok(saidas)
+    }
 }
 
 #[derive(Debug)]

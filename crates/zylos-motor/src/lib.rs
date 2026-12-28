@@ -19,6 +19,7 @@ pub mod gguf;
 pub mod hiperconexoes;
 pub mod indexador;
 pub mod linear;
+pub mod lote;
 pub mod moe;
 pub mod passada;
 pub mod placa;

@@ -8,16 +8,15 @@
 //! - [`gerar_com_mtp`]: o rascunho vem da camada MTP que o Qwen4 traz
 //!   (`blk.40`, seção 4.9 da especificação do loopy).
 //!
-//! A conferência aqui é palavra a palavra: o tronco só lê palavras já
-//! aceitas, então o estado dele nunca precisa voltar atrás. O cache próprio
-//! da camada MTP é cortado de volta quando o rascunho erra e refeito com os
-//! fluxos verdadeiros do tronco. Conferir várias palavras numa passada só
-//! (o ganho de velocidade na placa) fica para quando houver passada em lote;
-//! a regra de aceitar é a mesma ([`crate::rascunho::aceitar`]).
+//! A conferência lê a palavra certa e o rascunho numa passada só do tronco
+//! ([`crate::lote`]); as palavras recusadas são desfeitas (o GDN refaz só as
+//! aceitas, a atenção corta o cache). O cache próprio da camada MTP é cortado
+//! de volta quando o rascunho erra e refeito com os fluxos verdadeiros do tronco.
 
 use crate::atencao::CacheKvMotor;
 use crate::hiperconexoes::{self, PesosHcMotor};
 use crate::linear::Linear;
+use crate::lote;
 use crate::passada::ErroPassada;
 use crate::rascunho::{BuscaNgrama, Regulador};
 use crate::tronco::{self, CamadaMotor, EstadoMotor, MisturaMotor, ModeloMotor};
@@ -199,7 +198,7 @@ pub struct Contas {
     pub propostas: usize,
     /// Palavras rascunhadas que o tronco confirmou.
     pub aceitas: usize,
-    /// Passadas do tronco (prompt incluído).
+    /// Passadas do tronco (prompt incluído); cada conferência em lote conta uma.
     pub passadas_tronco: usize,
     /// Passos da camada MTP.
     pub passos_mtp: usize,
@@ -254,10 +253,13 @@ pub fn gerar_simples(
     Ok(saida)
 }
 
-/// Confere `rascunho` depois da palavra certa `certa`: dá `certa` ao tronco e
-/// aceita as palavras do rascunho enquanto batem com o maior logit. Devolve as
-/// palavras dadas ao tronco (com `certa`), os fluxos de cada uma e os logits
-/// do fim.
+/// Confere `rascunho` depois da palavra certa `certa`, numa passada só do tronco.
+///
+/// A passada em lote ([`crate::lote::passo_lote`]) lê `certa` e as palavras do
+/// rascunho que ainda cabem; aceitam-se as do rascunho enquanto batem com o maior
+/// logit da posição anterior, e [`crate::lote::aceitar`] deixa o estado como se só
+/// as palavras lidas e aceitas tivessem passado. Devolve as palavras dadas ao tronco
+/// (com `certa`), os fluxos de cada uma e os logits do fim.
 #[allow(clippy::too_many_arguments, reason = "estado da geração vem em partes")]
 fn conferir(
     m: &ModeloMotor,
@@ -269,32 +271,34 @@ fn conferir(
     restam: usize,
     contas: &mut Contas,
 ) -> Result<Conferencia, ErroPassada> {
-    let mut dadas = vec![certa];
-    let mut fluxos = Vec::new();
-    let s = tronco::passo(m, e, certa, *pos, ple)?;
-    contas.passadas_tronco += 1;
-    *pos += 1;
-    let mut ultimo = s.logits;
-    fluxos.push(s.h_nextn);
     // Só contam as propostas que ainda cabiam na resposta.
     contas.propostas += rascunho.len().min(restam);
-    for &d in rascunho {
-        // `restam` conta as palavras que ainda cabem depois de `certa`; a
-        // última aceita não precisa passar pelo tronco se a resposta acaba nela.
-        if dadas.len() > restam || maior(&ultimo) != d {
-            break;
+    // `restam` conta as palavras que ainda cabem depois de `certa`; a última
+    // aceita não precisa passar pelo tronco se a resposta acaba nela.
+    let lidas_no_maximo = restam.max(1);
+    let mut lote = Vec::with_capacity(lidas_no_maximo);
+    lote.push(certa);
+    lote.extend(rascunho.iter().take(lidas_no_maximo - 1));
+    let embs = vec![ple; lote.len()];
+    let (saidas, desfazer) = lote::passo_lote(m, e, &lote, *pos, &embs)?;
+    contas.passadas_tronco += 1;
+    let mut aceitas = 0usize;
+    for (i, &d) in rascunho.iter().enumerate().take(restam) {
+        match saidas.get(i) {
+            Some(s) if maior(&s.logits) == d => aceitas += 1,
+            _ => break,
         }
-        contas.aceitas += 1;
-        dadas.push(d);
-        if dadas.len() > restam {
-            break;
-        }
-        let s = tronco::passo(m, e, d, *pos, ple)?;
-        contas.passadas_tronco += 1;
-        *pos += 1;
-        ultimo = s.logits;
-        fluxos.push(s.h_nextn);
     }
+    contas.aceitas += aceitas;
+    let lidas = (1 + aceitas).min(lidas_no_maximo);
+    lote::aceitar(m, e, desfazer, lidas)?;
+    *pos += lidas;
+    let mut dadas = vec![certa];
+    dadas.extend_from_slice(&rascunho[..aceitas]);
+    let mut saidas = saidas;
+    saidas.truncate(lidas);
+    let ultimo = saidas.last().map(|s| s.logits.clone()).unwrap_or_default();
+    let fluxos = saidas.into_iter().map(|s| s.h_nextn).collect();
     Ok((dadas, fluxos, ultimo))
 }
 
@@ -480,10 +484,8 @@ mod testes {
                     gerar_com_mtp(&m, &p, &mut e, &mut em, prompt, 9, Some(&ple), k).unwrap();
                 assert_eq!(texto, referencia, "k = {k}, prompt {prompt:?}");
                 assert!(contas.aceitas <= contas.propostas);
-                // Cada palavra aceita poupa uma passada do tronco.
-                // Cada palavra aceita é dada ao tronco sem passada extra só quando
-                // fecha a resposta; nas outras, a passada conta igual: o tronco lê
-                // prompt + (n - 1) palavras no total.
+                // Uma passada por conferência: com rascunho, menos passadas que
+                // palavras; o tronco lê prompt + (n - 1) palavras no total.
                 assert!(contas.passadas_tronco < prompt.len() + 9, "k = {k}");
             }
         }

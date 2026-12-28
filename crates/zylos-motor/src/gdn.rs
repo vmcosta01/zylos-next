@@ -154,16 +154,25 @@ fn rms_norm(x: &[f32], w: &[f32], eps: f32) -> Vec<f32> {
         .collect()
 }
 
-/// Executa um token do Gated DeltaNet, carregando o estado.
-pub fn passo(
-    p: &PesosGdnMotor,
-    estado: &mut EstadoGdnMotor,
-    x: &[f32],
-) -> Result<Vec<f32>, ErroPassada> {
-    let hk = p.hk;
-    let hv = p.hv;
-    let dk = p.dk;
-    let dv = p.dv;
+/// Projeções de um token no Gated DeltaNet: tudo o que lê os pesos grandes antes da recorrência.
+///
+/// Guardar estas entradas permite refazer a recorrência depois (no aceite de um rascunho
+/// conferido em lote) sem ler os pesos de novo.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EntradaGdn {
+    /// Saída de `w_qkv`, antes da convolução.
+    pub qkv: Vec<f32>,
+    /// Saída de `w_z` (porta da saída).
+    pub z: Vec<f32>,
+    /// Saída de `w_a` (passo do decaimento).
+    pub a: Vec<f32>,
+    /// Saída de `w_b` (força da escrita).
+    pub b: Vec<f32>,
+}
+
+/// Confere os tamanhos dos pesos e do estado; devolve o número de canais da convolução.
+fn conferir_tamanhos(p: &PesosGdnMotor, estado: &EstadoGdnMotor) -> Result<usize, ErroPassada> {
+    let (hk, hv, dk, dv) = (p.hk, p.hv, p.dk, p.dv);
     if hk == 0 || !hv.is_multiple_of(hk) {
         return Err(ErroPassada::Tamanho {
             esperado: hk,
@@ -207,10 +216,13 @@ pub fn passo(
             recebido: p.w_norm.len(),
         });
     }
-    let qkv = p.w_qkv.matvec(x)?;
-    let z = p.w_z.matvec(x)?;
-    let a = p.w_a.matvec(x)?;
-    let b = p.w_b.matvec(x)?;
+    Ok(canais)
+}
+
+/// Confere os tamanhos de uma entrada já projetada.
+fn conferir_entrada(p: &PesosGdnMotor, canais: usize, ent: &EntradaGdn) -> Result<(), ErroPassada> {
+    let (hv, dv) = (p.hv, p.dv);
+    let (qkv, z, a, b) = (&ent.qkv, &ent.z, &ent.a, &ent.b);
     if qkv.len() != canais {
         return Err(ErroPassada::Tamanho {
             esperado: canais,
@@ -236,6 +248,31 @@ pub fn passo(
         });
     }
 
+    Ok(())
+}
+
+/// Calcula as projeções de um token (lê `w_qkv`, `w_z`, `w_a` e `w_b`).
+pub fn projetar(p: &PesosGdnMotor, x: &[f32]) -> Result<EntradaGdn, ErroPassada> {
+    Ok(EntradaGdn {
+        qkv: p.w_qkv.matvec(x)?,
+        z: p.w_z.matvec(x)?,
+        a: p.w_a.matvec(x)?,
+        b: p.w_b.matvec(x)?,
+    })
+}
+
+/// Aplica a convolução e a recorrência de um token já projetado, carregando o estado.
+///
+/// Devolve o vetor normalizado e com a porta aplicada, antes de `w_out`. Não lê pesos grandes.
+pub fn recorrer(
+    p: &PesosGdnMotor,
+    estado: &mut EstadoGdnMotor,
+    ent: &EntradaGdn,
+) -> Result<Vec<f32>, ErroPassada> {
+    let canais = conferir_tamanhos(p, estado)?;
+    conferir_entrada(p, canais, ent)?;
+    let (hk, hv, dk, dv) = (p.hk, p.hv, p.dk, p.dv);
+    let (qkv, z, a, b) = (&ent.qkv, &ent.z, &ent.a, &ent.b);
     let mut conv_out = vec![0.0f32; canais];
     for c in 0..canais {
         let mut acc = 0.0f32;
@@ -246,7 +283,7 @@ pub fn passo(
         conv_out[c] = silu(acc);
     }
     estado.conv.copy_within(canais..3 * canais, 0);
-    estado.conv[2 * canais..3 * canais].copy_from_slice(&qkv);
+    estado.conv[2 * canais..3 * canais].copy_from_slice(qkv);
 
     let mut q = vec![0.0f32; hk * dk];
     let mut k = vec![0.0f32; hk * dk];
@@ -311,6 +348,18 @@ pub fn passo(
             norm[h * dv + j] = o[j] * sigmoid(z[h * dv + j]);
         }
     }
+    Ok(norm)
+}
+
+/// Executa um token do Gated DeltaNet, carregando o estado.
+pub fn passo(
+    p: &PesosGdnMotor,
+    estado: &mut EstadoGdnMotor,
+    x: &[f32],
+) -> Result<Vec<f32>, ErroPassada> {
+    conferir_tamanhos(p, estado)?;
+    let ent = projetar(p, x)?;
+    let norm = recorrer(p, estado, &ent)?;
     p.w_out.matvec(&norm)
 }
 

@@ -94,11 +94,74 @@ impl Linear {
             Self::Q4k(m) => m.matvec(x),
         }
     }
+
+    /// Multiplica a matriz por vários vetores, lendo cada linha de pesos uma vez só.
+    ///
+    /// Cada resultado é idêntico, bit a bit, ao de `matvec` com o mesmo vetor.
+    pub fn matmat(&self, xs: &[&[f32]]) -> Result<Vec<Vec<f32>>, ErroPassada> {
+        for x in xs {
+            if x.len() != self.colunas() {
+                return Err(ErroPassada::Tamanho {
+                    esperado: self.colunas(),
+                    recebido: x.len(),
+                });
+            }
+        }
+        match self {
+            Self::F32 {
+                linhas,
+                colunas,
+                pesos,
+            } => {
+                let mut saidas: Vec<Vec<f32>> =
+                    (0..xs.len()).map(|_| Vec::with_capacity(*linhas)).collect();
+                for linha in 0..*linhas {
+                    let fila = &pesos[linha * colunas..(linha + 1) * colunas];
+                    for (saida, x) in saidas.iter_mut().zip(xs) {
+                        let mut acc = 0.0f32;
+                        for (&w, &xj) in fila.iter().zip(x.iter()) {
+                            acc += w * xj;
+                        }
+                        saida.push(acc);
+                    }
+                }
+                Ok(saidas)
+            }
+            Self::Q4k(m) => m.matmat(xs),
+        }
+    }
 }
 
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    #[test]
+    fn matmat_igual_a_matvec_bit_a_bit_em_f32_e_q4k() {
+        let mut semente = 7u64;
+        let (linhas, colunas) = (5, 512);
+        let pesos: Vec<f32> = (0..linhas * colunas).map(|_| lcg(&mut semente)).collect();
+        let xs: Vec<Vec<f32>> = (0..4)
+            .map(|_| (0..colunas).map(|_| lcg(&mut semente)).collect())
+            .collect();
+        let refs: Vec<&[f32]> = xs.iter().map(|x| x.as_slice()).collect();
+        for l in [
+            Linear::f32(&pesos, linhas, colunas).unwrap(),
+            Linear::quantizando(&pesos, linhas, colunas).unwrap(),
+        ] {
+            let lote = l.matmat(&refs).unwrap();
+            assert_eq!(lote.len(), 4);
+            for (x, y) in xs.iter().zip(&lote) {
+                let um = l.matvec(x).unwrap();
+                let bits_um: Vec<u32> = um.iter().map(|v| v.to_bits()).collect();
+                let bits_lote: Vec<u32> = y.iter().map(|v| v.to_bits()).collect();
+                assert_eq!(bits_um, bits_lote);
+            }
+            assert!(l.matmat(&[]).unwrap().is_empty());
+            let curto = vec![0.0f32; colunas - 1];
+            assert!(l.matmat(&[&xs[0], &curto]).is_err());
+        }
+    }
 
     /// LCG determinístico para os testes.
     fn lcg(estado: &mut u64) -> f32 {

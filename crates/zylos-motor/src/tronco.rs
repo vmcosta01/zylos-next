@@ -723,7 +723,7 @@ pub(crate) mod testes {
 
     /// Camada de atenção da miniatura com indexador QSA (top_k 2, kpool 1: fica
     /// esparsa a partir da 4ª palavra).
-    fn com_qsa(m: &mut ModeloMotor) {
+    pub(crate) fn com_qsa(m: &mut ModeloMotor) {
         use crate::indexador::PesosIndexadorMotor;
         let mut x: u64 = 0x0a5a_cafe;
         let mut vetor = |n: usize| -> Vec<f32> {
