@@ -89,7 +89,7 @@ pub enum Preparo {
     SemItem,
     Recusado(String),
     Pronto(Aviso),
-    Escrever(Pedido),
+    Escrever(Box<Pedido>),
 }
 
 impl Dia {
@@ -128,13 +128,13 @@ impl Dia {
         for parte in do_pje.iter().flat_map(|g| &g.processo.partes) {
             mascara.com_nome(&parte.nome);
         }
-        Ok(Preparo::Escrever(Pedido {
+        Ok(Preparo::Escrever(Box::new(Pedido {
             mensagem: format!("<fatos>\n{}\n</fatos>", mascara.mascarar(&fatos)),
             id: r.id,
             data: r.data,
             fatos,
             mascara,
-        }))
+        })))
     }
 
     /// `Err`: por que o rascunho foi recusado. O recusado não fica guardado.

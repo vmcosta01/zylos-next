@@ -7,11 +7,4 @@
 - Rascunho do GPT-6.3 Astra pela GhostCLI, acertado por Claude Opus 5.6. Passe de simplificação do GPT-6.3 Astra: nada a mudar. Revisão do Opus 5.5 e do Fable 5.2: 30 apontamentos conferidos no código. Um procedia e foi consertado: cópias do mesmo dia com marcação diferente viravam duas linhas. Os outros não procedem ou são decisão registrada acima.
 - 91.7: rascunho do GPT-6.3 Astra e do Sonnet 5.5, acertado por Claude Opus 5.6. Passe de simplificação do Sonnet 5.5: uma mudança aplicada. Revisão do Opus 5.5 e do Fable 5.2: 48 apontamentos conferidos no código. Três procediam e foram consertados: "tramita em segredo" não barrava, "vai ser indenizado" passava e o botão usava outro relógio na virada do dia. Os outros não procedem ou são limite escrito no runbook.
 
-**Para a fila de merge:** depois que as linhas da F91 (#615) entrarem na tabela, 91.3, 91.4, 91.5 e 91.7 vão a 🟡 e `docs/deriva/documentos-por-item.txt` ganha:
-
-```
-91.3 runbooks/rb-zylos-prazos-e-processos.md
-91.4 runbooks/rb-zylos-prazos-e-processos.md
-91.5 runbooks/rb-zylos-prazos-e-processos.md
-91.7 runbooks/rb-zylos-prazos-e-processos.md
-```
+**Para a fila de merge:** na tabela da F91, 91.3 a 91.7 vão a 🟡. As linhas de `docs/deriva/documentos-por-item.txt` já estão neste PR.

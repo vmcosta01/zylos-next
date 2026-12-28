@@ -508,7 +508,6 @@ zylos-plugin-qwen-mm-video2note visual_query
 zylos-ponte Diff::tabelas_tocadas
 zylos-ponte Pseudonimos::desfazer
 zylos-ponte mensagens_hl7
-zylos-prs Concessoes::conceder
 zylos-prs pode_abrir
 zylos-prs precisa_do_victor
 zylos-prs varrer_json

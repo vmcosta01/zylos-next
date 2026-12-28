@@ -275,7 +275,7 @@ async fn avisar(
             format!("o bot {bot} não carregou: {e}"),
         )
     })?;
-    escrever(&dia, pedido, &*cerebro, &quem.dono)
+    escrever(&dia, *pedido, &*cerebro, &quem.dono)
         .await
         .map(Json)
 }
@@ -574,7 +574,7 @@ mod testes {
         let Preparo::Escrever(pedido) = dia.preparar_aviso("s1", hoje).unwrap() else {
             panic!("não quis escrever o aviso");
         };
-        (dia, pedido)
+        (dia, *pedido)
     }
 
     /// Devolve as respostas dadas, uma por chamada, e guarda o que recebeu.

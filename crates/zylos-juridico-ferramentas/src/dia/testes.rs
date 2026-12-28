@@ -712,7 +712,7 @@ async fn preparo_de(casa: &Path, item: Value) -> (Dia, String, Preparo) {
 
 fn pedido(preparo: Preparo) -> Pedido {
     match preparo {
-        Preparo::Escrever(p) => p,
+        Preparo::Escrever(p) => *p,
         Preparo::Recusado(m) => panic!("recusou: {m}"),
         Preparo::Pronto(_) => panic!("já havia rascunho"),
         Preparo::SemItem => panic!("não achou o item"),
