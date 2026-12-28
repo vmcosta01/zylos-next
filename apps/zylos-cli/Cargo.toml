@@ -61,12 +61,12 @@ zylos-visual-qa = { path = "../../crates/zylos-visual-qa" }
 zylos-gravacao = { workspace = true }
 zylos-juridico-ferramentas = { workspace = true }
 async-trait = "0.1"
+regex = "1"
 tracing = { workspace = true }
 serde = { workspace = true }
 
 [dev-dependencies]
 rusqlite = { workspace = true }
-regex = "1"
 sha2 = { workspace = true }
 axum = { workspace = true }
 tempfile = { workspace = true }

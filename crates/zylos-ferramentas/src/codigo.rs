@@ -523,13 +523,13 @@ fn esquema_codigo() -> Value {
 }
 
 /// O que destruiria a pasta pessoal, o sistema ou credenciais não roda nem com aprovação.
-pub(crate) fn recusar_catastrofico(
-    linguagem: Linguagem,
+pub fn recusar_catastrofico(
+    linguagem: &str,
     codigo: &str,
     raiz: &Path,
 ) -> Result<(), ErroFerramenta> {
     let risco = zylos_risco_comando::avaliar_codigo(
-        linguagem.nome(),
+        linguagem,
         codigo,
         &zylos_risco_comando::ContextoRisco::do_ambiente(Some(raiz.to_path_buf()))
             .com_pasta_extra("/work"),
@@ -632,7 +632,7 @@ impl Ferramenta for Executar {
         let sessao = a["sessao"].as_str();
         // 34.1: piso que vale em todo caminho (laço do agente, servidor MCP, code mode). O
         // catastrófico nunca roda; o "confirmar" é decidido antes, pela governança do laço.
-        recusar_catastrofico(linguagem, &codigo, &raiz)?;
+        recusar_catastrofico(linguagem.nome(), &codigo, &raiz)?;
         let tempo = a
             .get("tempo_limite_s")
             .and_then(Value::as_u64)

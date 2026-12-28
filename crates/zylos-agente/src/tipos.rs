@@ -928,6 +928,25 @@ pub struct EscolhaModelo {
     /// Conselheiro só desta execução (`/conselheiro <modelo>`, F47.10); vazio = o do bot.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conselheiro: Option<String>,
+    /// A conversa vem de um editor de código que empresta os arquivos e o terminal (27.23).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub editor: Option<PonteEditor>,
+}
+
+/// O editor de código ligado à conversa. Fica na execução para as ferramentas continuarem a agir
+/// nele, e não na pasta do gateway, depois de um reinício.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PonteEditor {
+    /// Id da ponte que o `zylos-cli acp` anunciou.
+    pub ponte: String,
+    pub arquivos: bool,
+    pub terminal: bool,
+    /// Sistema da máquina do editor (`std::env::consts::OS`).
+    pub sistema: String,
+    /// Pasta aberta no editor.
+    pub pasta: String,
+    /// O editor roda na máquina do gateway: `pasta` é uma pasta que o gateway também vê.
+    pub mesma_maquina: bool,
 }
 
 impl EscolhaModelo {
@@ -938,6 +957,7 @@ impl EscolhaModelo {
             && !self.temporaria
             && !self.texto_de_fora
             && self.conselheiro.is_none()
+            && self.editor.is_none()
     }
 }
 

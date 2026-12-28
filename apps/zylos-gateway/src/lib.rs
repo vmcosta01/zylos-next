@@ -61,6 +61,7 @@ pub mod decisor_sombra;
 pub mod desembaracar;
 pub mod desempenho_api;
 pub mod documentos_api;
+pub mod editor;
 pub mod empresas_api;
 pub mod encerramento;
 pub mod erros_contrato;

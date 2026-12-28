@@ -18,6 +18,7 @@
 #![forbid(unsafe_code)]
 
 mod acp;
+mod acp_editor;
 mod aprovacoes;
 mod ato;
 mod audiencia;
