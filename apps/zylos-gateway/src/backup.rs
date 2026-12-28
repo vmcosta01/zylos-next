@@ -652,13 +652,13 @@ mod testes {
         let agora = chrono::Utc::now();
         // Sem backup ainda: sem prova, alerta.
         let v = crate::saude::verificacoes(a.path(), agora);
-        assert_eq!(v["backup"]["reason"], "marcador_ausente", "{v}");
+        assert_eq!(v["backup"].reason, "marcador_ausente", "{v:?}");
         fazer_e_marcar(a.path(), &a.path().join("backups/z.zip")).unwrap();
         let v = crate::saude::verificacoes(a.path(), agora + chrono::Duration::minutes(1));
-        assert_eq!(v["backup"]["reason"], "verificou", "{v}");
+        assert_eq!(v["backup"].reason, "verificou", "{v:?}");
         let velho = agora + chrono::Duration::days(crate::saude::BACKUP_IDADE_MAXIMA_DIAS + 1);
         let v = crate::saude::verificacoes(a.path(), velho);
-        assert_eq!(v["backup"]["reason"], "verificacao_parou", "{v}");
+        assert_eq!(v["backup"].reason, "verificacao_parou", "{v:?}");
         // Backup que falha deixa marcador de falha.
         // Destino dentro de um arquivo comum: falha em qualquer sistema (no Windows,
         // `/proc/...` vira `C:\proc\...` e pode ser criado).
@@ -666,7 +666,7 @@ mod testes {
         std::fs::write(&arquivo, b"x").unwrap();
         assert!(fazer_e_marcar(a.path(), &arquivo.join("z.zip")).is_err());
         let v = crate::saude::verificacoes(a.path(), agora + chrono::Duration::minutes(2));
-        assert_eq!(v["backup"]["reason"], "verificacao_falhou", "{v}");
+        assert_eq!(v["backup"].reason, "verificacao_falhou", "{v:?}");
     }
 
     /// F89.11: as páginas, os textos anteriores e o índice da busca voltam da cópia.

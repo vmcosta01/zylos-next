@@ -29,8 +29,6 @@ use crate::types::{ContextNode, ContextQuery, MemoryScope};
 pub struct MemoryAgentConfig {
     /// How often the consolidation cycle runs.
     pub consolidation_interval: Duration,
-    /// Half-life in days used by the temporal decay function.
-    pub decay_half_life_days: f64,
     /// Maximum number of concurrent sub-tasks inside a cycle.
     pub max_concurrent_tasks: usize,
     /// Minimum confidence score required to auto-resolve a contradiction.
@@ -41,11 +39,21 @@ impl Default for MemoryAgentConfig {
     fn default() -> Self {
         Self {
             consolidation_interval: Duration::from_secs(300), // 5 min
-            decay_half_life_days: 30.0,
             max_concurrent_tasks: 4,
             min_confidence_for_auto_resolve: 0.85,
         }
     }
+}
+
+/// Força mínima para uma lembrança continuar viva. Sem uso, a força cai
+/// abaixo dela em uns 200 dias (meia-vida de 30 dias em `forca.rs`).
+pub const LIMIAR_APAGAR: f64 = 0.01;
+
+/// O que a limpeza automática fez.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Limpeza {
+    pub esquecidas: usize,
+    pub repetidas: usize,
 }
 
 // ---------------------------------------------------------------------------
@@ -167,37 +175,40 @@ impl MemoryAgent {
                 .send(AgentEvent::ContradictionsFound(contradictions));
         }
 
-        // 2. Apply temporal decay
-        let decayed = self.apply_decay(self.config.decay_half_life_days).await?;
-        if decayed > 0 {
-            let _ = self.event_tx.send(AgentEvent::MemoriesDecayed(decayed));
+        // 2. Limpeza automática: decaimento, repetidas e lápides vencidas
+        let limpeza = self.limpar().await?;
+        if limpeza.esquecidas > 0 {
+            let _ = self
+                .event_tx
+                .send(AgentEvent::MemoriesDecayed(limpeza.esquecidas));
         }
+        let _ = self.event_tx.send(AgentEvent::ReconciliationComplete);
 
-        // 3. Reconcile memories per scope
-        let mut merged_total: usize = 0;
+        Ok(ConsolidationReport {
+            contradictions_found: contradictions,
+            memories_decayed: limpeza.esquecidas,
+            memories_merged: limpeza.repetidas,
+            duration_ms: start.elapsed().as_millis() as u64,
+        })
+    }
+
+    /// Limpeza automática: enterra as lembranças fracas, as repetidas dos
+    /// quatro escopos e as lápides vencidas. Propaga o primeiro erro.
+    pub async fn limpar(&self) -> Result<Limpeza> {
+        let esquecidas = self.apply_decay(Utc::now()).await?;
+        let mut repetidas: usize = 0;
         for scope in [
             MemoryScope::Global,
             MemoryScope::Team,
             MemoryScope::Agent,
             MemoryScope::Task,
         ] {
-            match self.reconcile_memories(scope).await {
-                Ok(n) => merged_total += n,
-                Err(e) => {
-                    warn!(scope = %scope, error = %e, "Reconciliation failed for scope");
-                }
-            }
+            repetidas += self.reconcile_memories(scope).await?;
         }
-        if let Err(e) = self.graph.limpar_lapides(Utc::now()).await {
-            warn!(error = %e, "Falha ao limpar lápides vencidas");
-        }
-        let _ = self.event_tx.send(AgentEvent::ReconciliationComplete);
-
-        Ok(ConsolidationReport {
-            contradictions_found: contradictions,
-            memories_decayed: decayed,
-            memories_merged: merged_total,
-            duration_ms: start.elapsed().as_millis() as u64,
+        self.graph.limpar_lapides(Utc::now()).await?;
+        Ok(Limpeza {
+            esquecidas,
+            repetidas,
         })
     }
 
@@ -287,23 +298,15 @@ impl MemoryAgent {
     // Temporal decay
     // -----------------------------------------------------------------------
 
-    /// Apply exponential decay to node weights based on age.
-    ///
-    /// Nodes whose effective relevance drops below 0.01 are removed from the
-    /// graph. Returns the number of nodes decayed (removed).
-    pub async fn apply_decay(&self, half_life_days: f64) -> Result<usize> {
-        if half_life_days <= 0.0 {
-            return Ok(0);
-        }
-
+    /// Enterra as lembranças cuja força caiu abaixo de [`LIMIAR_APAGAR`].
+    /// A força leva em conta o uso: uma lembrança antiga mas usada
+    /// recentemente continua viva. Devolve quantas foram enterradas.
+    pub async fn apply_decay(&self, agora: DateTime<Utc>) -> Result<usize> {
         let nodes = self
             .graph
             .query(ContextQuery::new().with_limit(10_000))
             .await?;
 
-        let now = Utc::now();
-        let lambda = std::f64::consts::LN_2 / half_life_days;
-        let threshold = 0.01_f64;
         let mut removed: usize = 0;
 
         for node in &nodes {
@@ -312,15 +315,11 @@ impl MemoryAgent {
                 continue;
             }
 
-            let created: DateTime<Utc> = match DateTime::parse_from_rfc3339(&node.created_at) {
-                Ok(dt) => dt.with_timezone(&Utc),
-                Err(_) => continue,
-            };
+            if DateTime::parse_from_rfc3339(&node.created_at).is_err() {
+                continue;
+            }
 
-            let age_days = (now - created).num_seconds().max(0) as f64 / 86_400.0;
-            let relevance = (-lambda * age_days).exp();
-
-            if relevance < threshold {
+            if crate::forca::forca(&node.content, &node.created_at, agora) < LIMIAR_APAGAR {
                 match self.graph.enterrar(node.id, "sem uso há muito tempo").await {
                     Ok(true) => removed += 1,
                     Ok(false) => {}
@@ -331,7 +330,7 @@ impl MemoryAgent {
             }
         }
 
-        debug!(removed, half_life_days, "Temporal decay applied");
+        debug!(removed, "Temporal decay applied");
         Ok(removed)
     }
 
@@ -341,9 +340,10 @@ impl MemoryAgent {
 
     /// Reconcile duplicate/near-duplicate memories within a given scope.
     ///
-    /// Nodes with identical `content_hash` are merged: the oldest copy is kept
-    /// and newer duplicates are removed, preserving edges by re-pointing them
-    /// before deletion. Returns the number of nodes merged (removed).
+    /// Agrupa por dono, `content_hash` e etiquetas ordenadas: o mesmo texto
+    /// de donos diferentes, ou com etiquetas diferentes, não é juntado.
+    /// No grupo fica a de maior força (empate: a mais antiga) e as outras
+    /// são enterradas como "repetida". Devolve quantas foram enterradas.
     pub async fn reconcile_memories(&self, scope: MemoryScope) -> Result<usize> {
         let nodes = self
             .graph
@@ -351,26 +351,35 @@ impl MemoryAgent {
             .await?;
 
         use std::collections::HashMap;
-        let mut by_hash: HashMap<String, Vec<ContextNode>> = HashMap::new();
+        let mut grupos: HashMap<(String, String, Vec<String>), Vec<ContextNode>> = HashMap::new();
         for node in nodes {
-            by_hash
-                .entry(node.content_hash.clone())
+            let mut etiquetas = node.tags.clone();
+            etiquetas.sort();
+            grupos
+                .entry((node.owner_id.clone(), node.content_hash.clone(), etiquetas))
                 .or_default()
                 .push(node);
         }
 
         let mut merged: usize = 0;
+        let agora = Utc::now();
 
-        for (_hash, mut group) in by_hash {
-            if group.len() < 2 {
+        for (_chave, mut grupo) in grupos {
+            if grupo.len() < 2 {
                 continue;
             }
 
-            // Sort by creation time ascending — keep the oldest
-            group.sort_by(|a, b| a.created_at.cmp(&b.created_at));
+            // Fica a de maior força; empate, a mais antiga.
+            grupo.sort_by(|a, b| {
+                let fa = crate::forca::forca(&a.content, &a.created_at, agora);
+                let fb = crate::forca::forca(&b.content, &b.created_at, agora);
+                fb.partial_cmp(&fa)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+                    .then_with(|| a.created_at.cmp(&b.created_at))
+            });
 
-            // Remove all but the first (oldest) entry
-            for duplicate in group.iter().skip(1) {
+            // Remove all but the first (strongest, then oldest) entry
+            for duplicate in grupo.iter().skip(1) {
                 match self.graph.enterrar(duplicate.id, "repetida").await {
                     Ok(true) => merged += 1,
                     Ok(false) => {}
@@ -406,7 +415,6 @@ mod tests {
     fn test_config() -> MemoryAgentConfig {
         MemoryAgentConfig {
             consolidation_interval: Duration::from_millis(100),
-            decay_half_life_days: 30.0,
             max_concurrent_tasks: 2,
             min_confidence_for_auto_resolve: 0.85,
         }
@@ -510,12 +518,105 @@ mod tests {
         graph.add_node(fresh).await.unwrap();
 
         let agent = MemoryAgent::new(graph.clone(), test_config());
-        // Use a very short half-life so the old node gets pruned
-        let removed = agent.apply_decay(0.001).await.unwrap();
+        let removed = agent.apply_decay(Utc::now()).await.unwrap();
 
-        assert!(removed >= 1, "Expected at least 1 decayed node");
+        assert_eq!(removed, 1, "Expected exactly 1 decayed node");
         let stats = graph.stats().await;
         assert_eq!(stats.node_count, 1, "Only the fresh node should remain");
+    }
+
+    #[tokio::test]
+    async fn test_apply_decay_keeps_recently_used_node() {
+        let graph = Arc::new(ContextGraph::in_memory().unwrap());
+
+        // Old but used recently: the clock restarts on use, so it survives.
+        let mut usado = ContextNode::new(
+            serde_json::json!({"text": "usado"}),
+            MemoryScope::Global,
+            "global",
+        );
+        usado.created_at = "2016-01-01T00:00:00+00:00".to_string();
+        let mut conteudo = usado.content.clone();
+        crate::forca::usar(&mut conteudo, Utc::now());
+        usado.content = conteudo;
+        graph.add_node(usado).await.unwrap();
+
+        // Old and unused: buried.
+        let mut sem_uso = ContextNode::new(
+            serde_json::json!({"text": "sem uso"}),
+            MemoryScope::Global,
+            "global",
+        );
+        sem_uso.created_at = "2016-01-01T00:00:00+00:00".to_string();
+        graph.add_node(sem_uso).await.unwrap();
+
+        let agent = MemoryAgent::new(graph.clone(), test_config());
+        let removed = agent.apply_decay(Utc::now()).await.unwrap();
+
+        assert_eq!(removed, 1, "Only the unused node should be buried");
+        let stats = graph.stats().await;
+        assert_eq!(stats.node_count, 1);
+    }
+
+    #[tokio::test]
+    async fn test_reconcile_keeps_strongest_and_separates_owners() {
+        let graph = Arc::new(ContextGraph::in_memory().unwrap());
+
+        // Same text, different owners: not joined.
+        let a = ContextNode::new(
+            serde_json::json!({"text": "mesmo"}),
+            MemoryScope::Agent,
+            "agent-1",
+        );
+        let b = ContextNode::new(
+            serde_json::json!({"text": "mesmo"}),
+            MemoryScope::Agent,
+            "agent-2",
+        );
+        graph.add_node(a).await.unwrap();
+        graph.add_node(b).await.unwrap();
+
+        // Same text and owner, different tags: not joined.
+        let c = ContextNode::new(
+            serde_json::json!({"text": "etiquetas"}),
+            MemoryScope::Agent,
+            "agent-1",
+        )
+        .with_tags(vec!["uma".to_string()]);
+        let d = ContextNode::new(
+            serde_json::json!({"text": "etiquetas"}),
+            MemoryScope::Agent,
+            "agent-1",
+        )
+        .with_tags(vec!["outra".to_string()]);
+        graph.add_node(c).await.unwrap();
+        graph.add_node(d).await.unwrap();
+
+        // Same text, owner and tags: the stronger one (used recently) stays.
+        let mut fraca = ContextNode::new(
+            serde_json::json!({"text": "repetida"}),
+            MemoryScope::Agent,
+            "agent-1",
+        );
+        fraca.created_at = "2016-01-01T00:00:00+00:00".to_string();
+        let mut forte = ContextNode::new(
+            serde_json::json!({"text": "repetida"}),
+            MemoryScope::Agent,
+            "agent-1",
+        );
+        forte.created_at = "2016-01-01T00:00:00+00:00".to_string();
+        let mut conteudo = forte.content.clone();
+        crate::forca::usar(&mut conteudo, Utc::now());
+        forte.content = conteudo;
+        graph.add_node(fraca).await.unwrap();
+        graph.add_node(forte).await.unwrap();
+
+        let agent = MemoryAgent::new(graph.clone(), test_config());
+        let merged = agent.reconcile_memories(MemoryScope::Agent).await.unwrap();
+
+        assert_eq!(merged, 1, "Only the weaker duplicate should be buried");
+        let stats = graph.stats().await;
+        assert_eq!(stats.node_count, 5);
     }
 
     #[tokio::test]

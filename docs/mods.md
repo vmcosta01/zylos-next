@@ -193,6 +193,15 @@ tipo = "comunitaria"                  # só para descobrir
 - Campo desconhecido, nome de fonte inválido ou repetido recusam o arquivo
   inteiro. Uma fonte que falha vira aviso e as outras seguem.
 
+## Atualizar e desinstalar sem perder o que você mudou (60.5)
+
+- Cada arquivo instalado do catálogo fica anotado em `<casa>/.zylos/arquivos.json`, com o
+  SHA-256 de quando chegou.
+- `mods instalar` de um mod que já existe para se você mudou algum arquivo dele, e lista quais.
+  `--trocar-editados` troca mesmo assim, e a sua mudança se perde.
+- `zylos-cli mods desinstalar <nome>` tira só o que continua como foi instalado, revoga a
+  aprovação e diz o que ficou.
+
 ## Site vira mod (F56.1)
 
 Os conectores de API que `zylos rotina gravar` achou e que você verificou e aprovou

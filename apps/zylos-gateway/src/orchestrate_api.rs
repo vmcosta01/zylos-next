@@ -807,6 +807,13 @@ pub(crate) async fn rodar_agente(
         saida["aviso_teto"] =
             json!({"usados": etapa.contexto.tokens_estimados, "teto": etapa.contrato.teto_tokens});
     }
+    let lista = crate::dados::caminho("proibidos.txt");
+    if let (EstadoExecucao::Concluida, Some(resposta)) = (e.estado, e.resposta.as_deref()) {
+        if let Err(erro) = crate::proibidos::conferir_saidas(&lista, &[("a resposta", resposta)]) {
+            saida["resposta"] = Value::Null;
+            return Err((erro, saida));
+        }
+    }
     let resposta_da_etapa = etapa.as_ref().zip(e.resposta.as_deref());
     if let (EstadoExecucao::Concluida, Some((etapa, resposta))) = (e.estado, resposta_da_etapa) {
         match gravar_saida(etapa, saida_antes, resposta) {
@@ -815,7 +822,12 @@ pub(crate) async fn rodar_agente(
                 tracing::warn!(saida = %rel, "saída mantida: editada à mão");
                 saida["saida_mantida"] = json!(rel);
             }
-            Ok(Gravacao::Nada) => {}
+            Ok(Gravacao::Nada) => {
+                if let Err(erro) = conferir_arquivo_do_agente(etapa, &lista) {
+                    saida["resposta"] = Value::Null;
+                    return Err((erro, saida));
+                }
+            }
             Err(erro) => return Err((erro, saida)),
         }
     }
@@ -831,6 +843,23 @@ pub(crate) async fn rodar_agente(
             saida,
         )),
     }
+}
+
+/// 45.7: o agente gravou a saída ele mesmo: confere o arquivo, que fica no disco.
+fn conferir_arquivo_do_agente(etapa: &Etapa, lista: &Path) -> Result<(), String> {
+    let Some(saida) = caminho_da_saida(etapa) else {
+        return Ok(());
+    };
+    let (caminho, rel) = saida?;
+    let bytes = match std::fs::read(&caminho) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(format!("não consegui conferir {rel}: {e}")),
+    };
+    // Com perda: texto em outra codificação também é conferido.
+    let texto = String::from_utf8_lossy(&bytes);
+    crate::proibidos::conferir_saidas(lista, &[(&rel, &texto)])
+        .map_err(|erro| format!("{erro}; o arquivo continua na pasta da etapa"))
 }
 
 /// Nó `ferramenta`: chamada direta, só para ferramenta que não pede aprovação.

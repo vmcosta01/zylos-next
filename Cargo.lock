@@ -20382,6 +20382,7 @@ dependencies = [
  "zylos-pensar",
  "zylos-posse",
  "zylos-provado",
+ "zylos-relogio",
  "zylos-repo-armadilha",
  "zylos-risco-comando",
  "zylos-sandbox",

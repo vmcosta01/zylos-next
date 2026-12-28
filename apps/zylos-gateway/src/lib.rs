@@ -95,6 +95,7 @@ pub mod integrations_api;
 pub mod intencao;
 pub mod interruptores;
 pub mod julgamento_api;
+pub mod limpeza_memoria;
 pub mod linhagem_nos;
 pub mod link_assinado;
 pub mod livro;
@@ -129,6 +130,7 @@ pub mod pontes;
 pub mod porta_github;
 pub mod precos;
 pub mod presenca;
+mod proibidos;
 pub mod projeto_agenda;
 mod projeto_novo;
 pub mod projetos_api;
@@ -540,6 +542,11 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
         .com_evolucao(evolucao.clone())
         // Toda execução (rotas, agendas, gatilhos) publica TaskCompleted no barramento ao fim.
         .com_event_bus(state.event_bus.clone());
+    // 72.7: a limpeza diária da memória e as rotas que devolvem o que ela apagou.
+    let limpeza_memoria = memoria_grafo.clone().map(|grafo| {
+        limpeza_memoria::ligar(grafo.clone());
+        limpeza_memoria::rotas(grafo)
+    });
     let estado_execucoes = match memoria_grafo {
         Some(grafo) => estado_execucoes.com_memoria_prompt(grafo, handles.personalities.clone()),
         None => estado_execucoes,
@@ -680,6 +687,7 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
         dados: zylos_pensar::casa_zylos(&bots_api::ambiente),
         memoria: zylos_ferramentas::memoria::pasta_do_ambiente(&bots_api::ambiente),
     }));
+    let conversas = conversas.merge(limpeza_memoria.unwrap_or_default());
     // F89.7: as páginas que se escrevem, quando a pessoa liga.
     let escrita = cerebro_escrita::Escrita::novo(estado_execucoes.clone(), threads.clone());
     tokio::spawn(cerebro_escrita::manter(escrita.clone()));

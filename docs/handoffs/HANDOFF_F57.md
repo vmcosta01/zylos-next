@@ -33,18 +33,18 @@ Achado principal: no teste do próprio context-mode, depois de compactar, o acer
 
 ## 3. Blockers Conhecidos
 
-- 57.10 (🟡): código pronto e ligado ao estado da 44.5; falta prova em uso real — aceite: ligar à memória.
+- 57.10 (🟡): código pronto, ligado ao estado da 44.5 e à memória; falta prova em uso real.
 - 57.11 (🟡): travas de cache prontas; falta comparar com o master (ver log PR #278).
-- 57.15 (🟡): `falar` pronto com testes; falta prova em uso real — aceite: a porta do GitHub (F43) usar `falar` e fechar issue só com a correção numa versão.
+- 57.15 (🟡): `falar` pronto com testes; e a porta do GitHub (F43) troca o "Recebi" pelo resultado no mesmo comentário; falta prova numa issue real.
 - 57.16 (🟡): seleção por diff pronta em `.github/workflows/noturno.yml`; falta prova em uso real — aceite: uma noite de semana e um domingo rodados.
 - 57.13: o registro traz "falta rodada real" no log do PR #278, mas o aceite no PC de 2026-12-18 (#438) já registra a rodada real completa (12 válidas cada ponta, 36/36 nas duas e decisão calculada); o item está marcado ✅ no registro.
 - 57.3 e 57.4: aceites registrados no PC em 2026-12-18 (#438) e no Windows real, respectivamente; não há pendência de prova no registro.
 
 ## 4. Próximo Passo Esperado
 
-1. Rodar o aceite de 57.10: ligar a decisão reconhecida pela forma à memória e confirmar em uso real.
+1. Rodar o aceite de 57.10: confirmar em uso real que a decisão da pessoa vai para a memória.
 2. Comparar o cache de 57.11 com o master e registrar o resultado, para fechar a prova em uso real.
-3. Fazer a porta do GitHub (F43) usar `falar` e fechar issue só com a correção numa versão, fechando o aceite de 57.15.
+3. Fazer um pedido real numa issue e ver o "Recebi" virar o resultado, fechando o aceite de 57.15.
 4. Deixar rodar uma noite de semana e um domingo do noturno com seleção por diff, fechando o aceite de 57.16.
 5. Com 57.10, 57.11, 57.15 e 57.16 provados, marcar os quatro como ✅ no registro e atualizar a contagem da situação.
 

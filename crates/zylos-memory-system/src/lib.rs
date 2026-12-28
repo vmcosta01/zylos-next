@@ -38,6 +38,7 @@ pub mod write_gate;
 pub use context_graph::{ContextGraph, GraphStats};
 pub use contradiction::{Contradiction, ContradictionDetector, ContradictionType, Resolution};
 pub use error::{MemoryError, Result};
+pub use lapides::{Lapide, Restauro};
 pub use memory_agent::{AgentEvent, ConsolidationReport, MemoryAgent, MemoryAgentConfig};
 pub use memory_kind::{
     route_backend, BackendTarget, Completeness, CompressionPipeline, DecayScore, EntityLink,

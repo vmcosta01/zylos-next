@@ -125,14 +125,19 @@ impl ContextGraph {
         Ok(true)
     }
 
-    /// As lembranças guardadas deste dono e escopo, as mais novas primeiro, sem as vencidas.
-    pub async fn lapides(&self, scope: MemoryScope, owner_id: &str) -> Result<Vec<Lapide>> {
+    /// As lembranças guardadas do escopo cujos donos `aceita` escolher,
+    /// as mais novas primeiro, sem as vencidas.
+    pub async fn lapides_dos_donos(
+        &self,
+        scope: MemoryScope,
+        aceita: impl Fn(&str) -> bool,
+    ) -> Result<Vec<Lapide>> {
         let agora = fmt_data(Utc::now());
         let conn = self.conn.lock().await;
         let mut stmt = conn.prepare(
-"SELECT id, scope, owner_id, motivo, apagada_em, expira_em, length(no_json) FROM lapides WHERE scope =?1 AND owner_id =?2 AND expira_em >?3 ORDER BY apagada_em DESC",
+"SELECT id, scope, owner_id, motivo, apagada_em, expira_em, length(no_json) FROM lapides WHERE scope =?1 AND expira_em >?2 ORDER BY apagada_em DESC",
 )?;
-        let rows = stmt.query_map(params![scope.to_string(), owner_id, agora], |row| {
+        let rows = stmt.query_map(params![scope.to_string(), agora], |row| {
             Ok(Lapide {
                 id: row.get(0)?,
                 scope: row
@@ -146,8 +151,16 @@ impl ContextGraph {
                 tamanho: row.get(6)?,
             })
         })?;
-        let out: Vec<Lapide> = rows.collect::<rusqlite::Result<Vec<_>>>()?;
-        Ok(out)
+        let lidas: Vec<Lapide> = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(lidas
+            .into_iter()
+            .filter(|lapide| aceita(&lapide.owner_id))
+            .collect())
+    }
+
+    /// As lembranças guardadas deste dono e escopo, as mais novas primeiro, sem as vencidas.
+    pub async fn lapides(&self, scope: MemoryScope, owner_id: &str) -> Result<Vec<Lapide>> {
+        self.lapides_dos_donos(scope, |dono| dono == owner_id).await
     }
 
     /// Traz de volta uma lembrança guardada, com o mesmo id e as arestas cujas duas pontas
@@ -179,7 +192,9 @@ impl ContextGraph {
             let Some((no_json, arestas_json)) = guardada else {
                 return Ok(Restauro::NaoHa);
             };
-            let no: ContextNode = serde_json::from_str(&no_json)?;
+            let mut no: ContextNode = serde_json::from_str(&no_json)?;
+            // Trazer de volta conta como uso: sem isto, a próxima limpeza a apagaria de novo.
+            crate::forca::usar(&mut no.content, Utc::now());
             let guardadas: Vec<ContextEdge> = serde_json::from_str(&arestas_json)?;
             tx.execute(
                 "INSERT INTO context_nodes (id, content, scope, owner_id, content_hash,
@@ -290,10 +305,15 @@ mod tests {
             .unwrap();
         assert_eq!(r, Restauro::Voltou);
         let depois = g.get_node(a).await.unwrap().unwrap();
-        assert_eq!(
-            serde_json::to_value(&antes).unwrap(),
-            serde_json::to_value(&depois).unwrap()
-        );
+        assert!(crate::forca::forca(&depois.content, &depois.created_at, Utc::now()) > 1.0);
+        let sem_forca = |no: &ContextNode| {
+            let mut v = serde_json::to_value(no).unwrap();
+            if let Some(c) = v["content"].as_object_mut() {
+                c.remove(crate::forca::CAMPO_FORCA);
+            }
+            v
+        };
+        assert_eq!(sem_forca(&antes), sem_forca(&depois));
         assert_eq!(g.graph.read().await.edge_count(), 1);
         assert!(g
             .lapides(MemoryScope::Agent, "ana")
