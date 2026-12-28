@@ -460,6 +460,14 @@ impl Execucao {
     pub fn nova(p: PedidoExecucao) -> Self {
         let agora = Utc::now();
         let mut mensagens = p.historico;
+        // O histórico pode vir de fora (AG-UI), sem passar pelo laço, e é gravado igual.
+        for m in &mut mensagens {
+            if let Mensagem::Assistente { chamadas, .. } = m {
+                for c in chamadas {
+                    zylos_pensar::falhas::conter_chave_interna(&mut c.argumentos);
+                }
+            }
+        }
         mensagens.push(Mensagem::usuario(p.tarefa.clone()));
         Execucao {
             id: uuid::Uuid::new_v4().to_string(),
