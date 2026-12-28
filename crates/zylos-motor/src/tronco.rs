@@ -149,7 +149,7 @@ pub fn passo(
         // 4.3 Fusão PLE (só nas camadas com ple).
         if let Some(p) = &camada.ple {
             let pe = ple_emb.ok_or(ErroPassada::Tamanho {
-                esperado: p.dim,
+                esperado: p.dim_chave,
                 recebido: 0,
             })?;
             let estado =

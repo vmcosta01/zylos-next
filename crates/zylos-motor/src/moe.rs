@@ -94,7 +94,7 @@ impl CamadaMoeQ4k {
         portao: Vec<f32>,
         dim: usize,
     ) -> Result<Self, ErroPassada> {
-        if especialistas.is_empty() {
+        if especialistas.is_empty() || dim == 0 {
             return Err(ErroPassada::Tamanho {
                 esperado: 1,
                 recebido: 0,
@@ -133,8 +133,15 @@ impl CamadaMoeQ4k {
     ///
     /// Devolve os pares `(índice, peso)` na ordem de `p` decrescente,
     /// com empates resolvidos pelo menor índice. Os pesos são
-    /// `p_i / max(soma dos p escolhidos, 2^-14)`.
-    pub fn escolher(&self, x: &[f32]) -> Vec<(usize, f32)> {
+    /// `p_i / max(soma dos p escolhidos, 2^-14)`. `x` de tamanho diferente de `dim`
+    /// dá erro.
+    pub fn escolher(&self, x: &[f32]) -> Result<Vec<(usize, f32)>, ErroPassada> {
+        if x.len() != self.dim {
+            return Err(ErroPassada::Tamanho {
+                esperado: self.dim,
+                recebido: x.len(),
+            });
+        }
         let n = self.especialistas.len();
         let mut logits = Vec::with_capacity(n);
         for i in 0..n {
@@ -156,10 +163,10 @@ impl CamadaMoeQ4k {
         let escolhidos = &ordem[..self.k];
         let soma_escolhidos: f32 = escolhidos.iter().map(|&i| probs[i]).sum();
         let denominador = soma_escolhidos.max(2f32.powi(-14));
-        escolhidos
+        Ok(escolhidos
             .iter()
             .map(|&i| (i, probs[i] / denominador))
-            .collect()
+            .collect())
     }
 
     /// Avalia a camada em `x` (de tamanho `dim`).
@@ -175,7 +182,7 @@ impl CamadaMoeQ4k {
             });
         }
         let mut saida = vec![0.0f32; self.dim];
-        for (indice, peso) in self.escolher(x) {
+        for (indice, peso) in self.escolher(x)? {
             let parcial = self.especialistas[indice].aplicar(x)?;
             for (s, &v) in saida.iter_mut().zip(parcial.iter()) {
                 *s += peso * v;
@@ -336,7 +343,12 @@ mod testes {
         for _ in 0..5 {
             let x: Vec<f32> = (0..DIM).map(|_| lcg.proximo() / 4.0).collect();
             let esperado = escolher_gabarito(&gabarito, &x);
-            let obtido: Vec<usize> = motor.escolher(&x).iter().map(|&(i, _)| i).collect();
+            let obtido: Vec<usize> = motor
+                .escolher(&x)
+                .unwrap()
+                .iter()
+                .map(|&(i, _)| i)
+                .collect();
             assert_eq!(obtido, esperado);
             let esperado_saida = gabarito.aplicar(&x);
             let obtido_saida = motor.aplicar(&x).unwrap();
@@ -357,6 +369,7 @@ mod testes {
         assert_eq!(
             motor
                 .escolher(&x)
+                .unwrap()
                 .iter()
                 .map(|&(i, _)| i)
                 .collect::<Vec<_>>(),
