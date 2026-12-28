@@ -338,6 +338,16 @@ pub async fn exigir_auth(State(st): State<ApiAuth>, mut req: Request, next: Next
     }
     let campo_autoria = rota_admin(req.method(), &path);
 
+    // F87: pela porta da extensão, `so_extensao` já conferiu o token e pôs a identidade de quem
+    // aceitou a ligação. A lista de rotas dela não tem nenhuma de decidir.
+    if req
+        .extensions()
+        .get::<crate::extensao::acesso::PelaPortaDaExtensao>()
+        .is_some()
+    {
+        return next.run(req).await;
+    }
+
     // F29: pela porta do celular, `so_celular` já conferiu o token do aparelho. Quem fala é o
     // aparelho, com a identidade de quem o pareou, nos dois modos (com e sem segredo).
     if req

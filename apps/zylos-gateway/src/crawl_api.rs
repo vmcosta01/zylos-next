@@ -300,6 +300,7 @@ pub fn rotas() -> Router<ExecucoesState> {
     Router::new()
         .merge(crate::crawl_perfis::rotas())
         .merge(crate::furtivo_api::rotas())
+        .merge(crate::aprendidos_api::rotas())
         .route("/crawl", post(post_crawl).get(get_lista))
         .route("/crawl/:id", get(get_crawl))
         .route("/crawl/:id/eventos", get(get_eventos))

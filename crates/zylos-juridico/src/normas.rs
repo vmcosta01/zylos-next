@@ -2,6 +2,10 @@
 //! para o id da norma no acervo (`codigo-civil`, `cdc`), e as regras que tiram de uma norma o
 //! direito de acusar artigo inexistente (edição datada, norma que substituiu outra).
 
+use std::sync::LazyLock;
+
+use regex::Regex;
+
 /// Apelido (minúsculo, sem acento) → id da norma no acervo.
 ///
 /// O id é o nome do arquivo `.jsonl` no acervo. Apelido que falta aqui vira ⚠️, nunca 🔴.
@@ -335,6 +339,81 @@ pub fn resolver_alias(bruto: &str) -> Option<String> {
         cand = cabeca;
     }
     None
+}
+
+/// O tipo, o número sem pontos e o ano de uma norma ("Decreto-Lei nº 3.688, de 3 de outubro de 1941").
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Numero {
+    pub tipo: &'static str,
+    pub numero: String,
+    pub ano: Option<u32>,
+}
+
+/// Lê o número da norma no começo do nome citado.
+pub(crate) fn numero_da_norma(nome: &str) -> Option<Numero> {
+    static NUMERO: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        Regex::new(concat!(
+            r"^(?:(?P<lc>lei complementar|lc)|(?P<dl>decreto-lei|dl)|(?P<dec>decreto|dec\.)",
+            r"|(?P<mp>medida provisoria|mp)|(?P<ec>emenda constitucional|ec)|(?P<lei>lei)|)",
+            r"(?:\s+federal)?\s*(?:n?[.ºo°]{0,2}\s*)?(?P<numero>\d[\d.]*(?:-\d+)?)",
+            r"(?:/(?P<ano>\d{2,4})\b|.*?\bde\s+(?P<por_extenso>\d{4})\b)?",
+        ))
+        .ok()
+    });
+    let nome = sem_acento(nome.trim());
+    let c = NUMERO.as_ref()?.captures(&nome)?;
+    let tipo = ["lc", "dl", "dec", "mp", "ec"]
+        .into_iter()
+        .find(|t| c.name(t).is_some())
+        .unwrap_or("lei");
+    let ano = c.name("ano").or(c.name("por_extenso"));
+    Some(Numero {
+        tipo,
+        numero: c["numero"].replace('.', ""),
+        ano: ano.and_then(|a| a.as_str().parse().ok()),
+    })
+}
+
+/// "1990" e "90" são o mesmo ano.
+pub(crate) fn mesmo_ano(a: u32, b: u32) -> bool {
+    a == b || (a.min(b) < 100 && a % 100 == b % 100)
+}
+
+/// "Código Civil de 1916", "CPC/73" e "Lei nº 8.078, de 11 de setembro de 1990": o nome e o ano.
+pub(crate) fn separar_ano(nome: &str) -> (&str, Option<u32>) {
+    static ANO: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        Regex::new(r"(?:/(\d{2,4})|(?:,?\s+de\s+\d{1,2}[ºo°]?\s+de\s+\p{L}+)?\s+de\s+(\d{4}))$")
+            .ok()
+    });
+    let nome = nome.trim();
+    let Some(c) = ANO.as_ref().and_then(|r| r.captures(nome)) else {
+        return (nome, None);
+    };
+    let ano = c.get(1).or(c.get(2)).and_then(|a| a.as_str().parse().ok());
+    (&nome[..c.get(0).map_or(nome.len(), |m| m.start())], ano)
+}
+
+/// Os nomes por extenso que o acervo dá à norma: "Inelegibilidades / Ficha Limpa (LC 64/1990)".
+pub(crate) fn nomes_por_extenso(nome: &str) -> Vec<String> {
+    let nome = sem_acento(nome.split('(').next().unwrap_or_default());
+    let nomes = nome.split(" / ").map(str::trim).filter(|n| !n.is_empty());
+    nomes.map(str::to_string).collect()
+}
+
+/// O nome e as versões sem as últimas palavras, da maior para a menor, sem passar por cima de um
+/// qualificador: "lei do cheque e a sumula" chega em "lei do cheque".
+pub(crate) fn sem_a_cauda(nome: &str) -> Vec<String> {
+    let nome = sem_acento(nome);
+    let palavras: Vec<&str> = nome.split_whitespace().collect();
+    let podadas = palavras
+        .iter()
+        .rev()
+        .take_while(|p| !QUALIFICADORES.contains(p));
+    let minimo = palavras.len().saturating_sub(podadas.count()).max(1);
+    (minimo..=palavras.len())
+        .rev()
+        .map(|n| palavras[..n].join(" "))
+        .collect()
 }
 
 /// O artigo como chave do acervo: maiúsculo, sem espaços e sem o ordinal ("5º", "5o" → "5").

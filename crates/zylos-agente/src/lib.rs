@@ -554,6 +554,7 @@ impl Execucao {
             catalogo_memoria: 0,
             recuperacao: None,
             programa_ligado: false,
+            aninhada: false,
         }
     }
 
@@ -3884,6 +3885,7 @@ impl Agente {
                     armazem: None,
                     declaracao: None,
                     modelo: None,
+                    le_memoria: false,
                 };
                 let ganchos: Vec<_> = e
                     .ganchos
@@ -4112,7 +4114,10 @@ impl Agente {
                         }
                     }
                 }
-                if let (false, false, Some(j)) = (recusa, e.limites.sem_juiz_objetivo, &self.juiz) {
+                // F87: com texto de fora não há ferramenta, então não há o que comprovar. Vale pela
+                // marca da execução, que sobrevive à retomada (os limites voltam aos do bot).
+                let sem_juiz = e.limites.sem_juiz_objetivo || e.escolha.texto_de_fora;
+                if let (false, false, Some(j)) = (recusa, sem_juiz, &self.juiz) {
                     // F32.3: o "terminei" só vale com evidência de ferramenta.
                     let ev = objetivo::evidencias(&e.mensagens, &self.ferramentas);
                     // F39.89: juiz doente não é chamado, e o rastro mostra que o portão estava
@@ -5106,6 +5111,7 @@ impl Agente {
             armazem,
             declaracao: None,
             modelo: Some(self.cerebro_da(e).modelo().to_string()),
+            le_memoria: self.ferramentas.perfil("memoria.buscar").is_some(),
         };
         // O plano muda aqui mesmo (é estado da execução); o resultado já fica pronto.
         let mut prontos: std::collections::HashMap<String, Result<Saida, ErroFerramenta>> =

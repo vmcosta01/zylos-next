@@ -1,0 +1,82 @@
+# 1. Identificação do imóvel
+
+Este documento apresenta a vistoria técnica de um edifício residencial de uso coletivo, realizada para registrar o estado geral das áreas comuns e das unidades. A inspeção abrangeu fachadas, circulação vertical, cobertura, instalações hidráulicas e elétricas, além de elementos estruturais visíveis. O objetivo é reunir observações objetivas que sirvam de base para futuras decisões de manutenção, reparo e conservação. As informações foram coletadas em visita de campo, com registro fotográfico e conferência de documentos internos do condomínio.
+
+A vistoria não substitui projeto estrutural nem ensaio laboratorial. Ela descreve o que foi observado no momento da visita e indica prioridades de atenção. Quando um item apresentou desgaste, foi classificado conforme critérios de urgência definidos pela equipe técnica. O relatório mantém linguagem simples, sem jargões desnecessários, para que moradores e administradores compreendam as recomendações apresentadas ao final do documento.
+
+[Tabela] Tabela 1: Síntese das condições observadas na vistoria.
+Item | Estado | Prioridade | Observação
+Fachada principal | Regular | Média | Limpeza programada
+Cobertura | Bom | Baixa | Sem infiltrações aparentes
+Elevador social | Regular | Alta | Revisão de cabos recomendada
+Escada de emergência | Bom | Baixa | Sinalização completa
+Caixas d'água | Regular | Média | Limpeza semestral pendente
+Portão de entrada | Ruim | Alta | Dobradiças desgastadas
+Interfone | Bom | Baixa | Funcionando normalmente
+
+# 2. Estrutura e fachada
+
+A estrutura do edifício foi avaliada por inspeção visual das áreas acessíveis, sem abertura de paredes ou remoção de revestimentos. Foram observados sinais de umidade em trechos da fachada e desgaste de pintura em algumas elevações. A equipe não identificou fissuras profundas que comprometam a estabilidade, mas recomenda monitoramento periódico das áreas com manchas de umidade. A manutenção preventiva da fachada deve priorizar limpeza, impermeabilização e pintura em ciclos regulares.
+
+Os elementos de concreto aparente foram conferidos quanto a desplacamentos, corrosão de armaduras e presença de vegetação. Em geral, o comportamento observado é compatível com a idade do edifício e com o histórico de manutenções anteriores. Recomenda-se que qualquer nova fissura seja registrada com foto e data, para comparação futura. A conservação da fachada também envolve a limpeza de calhas e ralos, que evita acúmulo de água e reduz o risco de infiltrações.
+
+[Tabela] Tabela 2: Condições dos elementos estruturais e de fachada.
+Elemento | Condição | Grau de dano | Ação sugerida
+Pilares de concreto | Bom | Leve | Monitorar
+Vigas de cobertura | Regular | Moderado | Reforço de pintura
+Paredes de alvenaria | Regular | Leve | Reparo de reboco
+Revestimento cerâmico | Ruim | Moderado | Substituição de peças
+Calhas e ralos | Regular | Leve | Limpeza trimestral
+Janelas de alumínio | Bom | Leve | Lubrificação de fechos
+
+# 3. Instalações hidráulicas
+
+As instalações hidráulicas foram avaliadas por observação de vazamentos, pressão de água e estado das caixas de armazenamento. A equipe verificou registros, válvulas e trechos expostos de tubulação. Não foram encontrados vazamentos ativos de grande volume, mas há pontos de gotejamento que merecem atenção. A manutenção de bombas e filtros deve seguir calendário fixo, com registro de cada intervenção realizada.
+
+A qualidade da água e a potabilidade dependem também da limpeza das caixas e da manutenção dos reservatórios. O relatório recomenda inspeção visual mensal e limpeza programada, conforme normas de higiene. Qualquer alteração de cor, odor ou turbidez deve ser comunicada imediatamente à administração. A conservação das instalações reduz desperdício e evita danos a pisos e paredes das áreas comuns.
+
+[Figura] Figura 1: Indicadores de conservação por sistema do edifício.
+Texto lido na imagem: Grau de conservação por sistema (pontos de O a 100); Estrutura 72; Fachada 58; Hidráulica 64; Elétrica 81; Elevadores 55; Cobertura 77
+
+# 4. Instalações elétricas
+
+A avaliação elétrica concentrou-se em quadros de distribuição, fiação aparente e iluminação das áreas comuns. Foram conferidos disjuntores, tomadas e luminárias de circulação, além do estado dos cabos expostos. A equipe observou que alguns pontos de iluminação apresentam lâmpadas queimadas e que a sinalização de emergência precisa de teste. Recomenda-se revisão completa do quadro principal e troca de componentes desgastados, com registro fotográfico antes e depois.
+
+A segurança elétrica depende de manutenção regular, uso de equipamentos certificados e atenção a sobrecargas. O relatório sugere que a administração mantenha lista de profissionais habilitados e realize inspeções semestrais. Em caso de cheiro de queimado, faíscas ou aquecimento de caixas, a área deve ser isolada e a equipe técnica chamada imediatamente. A prevenção é mais econômica do que a correção de falhas avançadas.
+
+[Tabela] Tabela 3: Estado dos circuitos elétricos das áreas comuns.
+Circuito | Estado | Prioridade | Observação
+Iluminação do hall | Regular | Média | Lâmpadas queimadas
+Quadro principal | Bom | Baixa | Revisão semestral
+Tomadas do subsolo | Regular | Média | Contato frouxo
+Sinalização de emergência | Ruim | Alta | Teste pendente
+Interfone | Bom | Baixa | Funcionando
+Aterramento | Regular | Média | Medição recomendada
+
+# 5. Elevadores e acessibilidade
+
+Os elevadores foram avaliados quanto a funcionamento, segurança e conforto de uso. A equipe testou portas, botões e alarmes, além de verificar o registro de manutenções. A acessibilidade do edifício foi observada em rampas, corrimãos e largura de portas, com atenção a obstáculos no caminho de cadeirantes. O relatório indica melhorias pontuais de sinalização e de piso tátil em trechos de circulação.
+
+A manutenção de elevadores exige contrato regular com empresa especializada e inspeções periódicas. O livro de ocorrências deve ser atualizado a cada intervenção, com descrição do problema e da solução adotada. A acessibilidade também envolve respeito às normas de altura de corrimãos e de espaço livre de circulação. Melhorias simples, como a troca de pisos escorregadios, reduzem acidentes e aumentam a segurança de todos os usuários.
+
+[Figura] Figura 2: Sequência adotada na vistoria dos elevadores.
+Texto lido na imagem: Rotina de vistoria de elevador; 1. Checar registro de manutenções; 2. Testar portas e botões; 3. Verificar alarmes e iluminação; 4. Registrar ocorrências no livro
+
+[Equação] $$S = \frac{A \cdot B}{C}$$
+
+# 6. Cobertura e impermeabilização
+
+A cobertura foi inspecionada quanto a telhas, impermeabilização, ralos e presença de infiltrações. A equipe observou manchas de umidade em tetos de áreas comuns e desgaste de manta em trechos expostos. A limpeza de calhas e a verificação de juntas de dilatação fazem parte da rotina recomendada. O relatório sugere cronograma de inspeção antes das chuvas intensas, com registro de fotos para acompanhar a evolução dos problemas.
+
+A impermeabilização protege a estrutura contra água e reduz custos de reparo. Quando há infiltração, a causa deve ser localizada antes de aplicar qualquer produto, pois tratar apenas o sintoma não resolve o problema. A manutenção de telhados inclui limpeza de entulho, troca de telhas quebradas e verificação de parafusos. A equipe recomenda que a administração reserve verba anual para conservação da cobertura.
+
+[Figura] Figura 3: Distribuição de manchas de umidade por pavimento.
+Texto lido na imagem: Manchas de umidade por pavimento (manchas registradas); Térreo; 1º pavimento; 2º pavimento; 3º pavimento; 4º pavimento L
+
+# 7. Recomendações finais
+
+As recomendações finais priorizam ações de segurança, manutenção preventiva e conservação das áreas comuns. A administração deve elaborar plano de manutenção com prazos, responsáveis e custos estimados. O controle de gastos deve ser transparente, com relatórios periódicos apresentados aos moradores. A participação de todos ajuda a identificar problemas cedo e a evitar reparos emergenciais mais caros.
+
+O documento conclui que o edifício apresenta condições gerais aceitáveis, com pontos que exigem atenção imediata e outros que podem aguardar ciclo de manutenção. A próxima vistoria deve ser agendada para o mesmo período do ano, permitindo comparação direta dos indicadores. Com disciplina de registro e manutenção regular, é possível prolongar a vida útil do imóvel e manter o conforto de quem nele vive.
+
+[Equação] $$M = C \cdot (1 + i)^{n}$$

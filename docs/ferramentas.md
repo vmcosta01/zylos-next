@@ -19,6 +19,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`git`](#git) | 5 |
 | [`github`](#github) | 3 |
 | [`grafico`](#grafico) | 1 |
+| [`gravacao`](#gravacao) | 1 |
 | [`http`](#http) | 2 |
 | [`humano`](#humano) | 4 |
 | [`interface`](#interface) | 1 |
@@ -26,7 +27,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`memoria`](#memoria) | 4 |
 | [`mobile`](#mobile) | 11 |
 | [`multimodal`](#multimodal) | 8 |
-| [`navegador`](#navegador) | 9 |
+| [`navegador`](#navegador) | 10 |
 | [`orquestrador`](#orquestrador) | 4 |
 | [`planilha`](#planilha) | 7 |
 | [`plano`](#plano) | 3 |
@@ -66,9 +67,9 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | --- | --- | --- | --- |
 | `codigo.aplicar_delegacao` | escrita local, pede aprovação | `id`* | Aplica na pasta real o diff de uma delegação a um agente externo (`codigo.delegar_*`), pelo id que ela devolveu. É o segundo aceite: confira o diff antes. Falha sem mudar nada se a pasta mudou e o diff não encaixa. |
 | `codigo.definicao` | leitura | `caminho`*, `coluna`*, `linha`* | Vai à definição do símbolo em uma posição do arquivo. |
-| `codigo.delegar_acp` | escrita local, sai (egress), pede aprovação | `agente`*, `caminho`, `minutos`, `modelo`, `permissoes`, `retomar`, `tarefa`* | Entrega uma tarefa de código a um agente de código pelo ACP (Agent Client Protocol; disponíveis: claude, codex, gemini, hermes, antigravity; outros em ~/.zylos/agentes_acp.toml; os pedidos de permissão dele seguem as `permissoes` aprovadas nesta chamada) e devolve a resposta dele. Com permissão de edição, ele trabalha numa cópia (git worktree) do repositório e o resultado traz o diff com um id; nada muda na pasta real até `codigo.aplicar_delegacao` com esse id. Use `so_leitura` para perguntas sobre o código. `retomar` continua a sessão de uma delegação anterior. |
-| `codigo.delegar_claude` | escrita local, sai (egress), pede aprovação | `caminho`, `minutos`, `modelo`, `permissoes`, `retomar`, `tarefa`* | Entrega uma tarefa de código ao Claude Code instalado nesta máquina e devolve a resposta dele. Com permissão de edição, ele trabalha numa cópia (git worktree) do repositório e o resultado traz o diff com um id; nada muda na pasta real até `codigo.aplicar_delegacao` com esse id. Use `so_leitura` para perguntas sobre o código. `retomar` continua a sessão de uma delegação anterior. |
-| `codigo.delegar_codex` | escrita local, sai (egress), pede aprovação | `caminho`, `minutos`, `modelo`, `permissoes`, `retomar`, `tarefa`* | Entrega uma tarefa de código ao Codex CLI instalado nesta máquina e devolve a resposta dele. Com permissão de edição, ele trabalha numa cópia (git worktree) do repositório e o resultado traz o diff com um id; nada muda na pasta real até `codigo.aplicar_delegacao` com esse id. Use `so_leitura` para perguntas sobre o código. `retomar` continua a sessão de uma delegação anterior. |
+| `codigo.delegar_acp` | escrita local, sai (egress), pede aprovação | `agente`*, `caminho`, `minutos`, `modelo`, `permissoes`, `retomar`, `tarefa`* | Entrega uma tarefa de código a um agente de código pelo ACP (Agent Client Protocol; disponíveis: claude, codex, gemini, hermes, antigravity; outros em ~/.zylos/agentes_acp.toml; os pedidos de permissão dele seguem as `permissoes` aprovadas nesta chamada) e devolve a resposta dele. Com permissão de edição, ele trabalha numa cópia (git worktree) do repositório e o resultado traz o diff com um id; nada muda na pasta real até `codigo.aplicar_delegacao` com esse id. Use `so_leitura` para perguntas sobre o código. `retomar` continua a sessão de uma delegação anterior. O ZYLOS.md da pasta e os fatos do bot vão junto com a tarefa. |
+| `codigo.delegar_claude` | escrita local, sai (egress), pede aprovação | `caminho`, `minutos`, `modelo`, `permissoes`, `retomar`, `tarefa`* | Entrega uma tarefa de código ao Claude Code instalado nesta máquina e devolve a resposta dele. Com permissão de edição, ele trabalha numa cópia (git worktree) do repositório e o resultado traz o diff com um id; nada muda na pasta real até `codigo.aplicar_delegacao` com esse id. Use `so_leitura` para perguntas sobre o código. `retomar` continua a sessão de uma delegação anterior. O ZYLOS.md da pasta e os fatos do bot vão junto com a tarefa. |
+| `codigo.delegar_codex` | escrita local, sai (egress), pede aprovação | `caminho`, `minutos`, `modelo`, `permissoes`, `retomar`, `tarefa`* | Entrega uma tarefa de código ao Codex CLI instalado nesta máquina e devolve a resposta dele. Com permissão de edição, ele trabalha numa cópia (git worktree) do repositório e o resultado traz o diff com um id; nada muda na pasta real até `codigo.aplicar_delegacao` com esse id. Use `so_leitura` para perguntas sobre o código. `retomar` continua a sessão de uma delegação anterior. O ZYLOS.md da pasta e os fatos do bot vão junto com a tarefa. |
 | `codigo.diagnosticos` | leitura | `caminho`*, `espera_s` | Obtém erros e avisos do servidor de linguagem para um arquivo. |
 | `codigo.empacotar_contexto` | leitura | `arquivos_recentes`, `caminho`, `orcamento_tokens`, `pergunta`* | Pacote de contexto de código que cabe num orçamento de tokens: os símbolos mais relevantes para a pergunta, com corpo inteiro, só assinatura ou só referência quando não cabem; cada omissão traz um marcador para arquivos.ler. |
 | `codigo.executar` | escrita local | `codigo`*, `intencao`, `linguagem`*, `rede`, `servico`, `sessao`, `tempo_limite_s` | Executa código Python, JavaScript (Node) ou Bash isolado e sem rede. A pasta atual é o espaço de trabalho: leia e grave arquivos ali com caminhos relativos. Usa Docker ou Podman quando existem; senão o Python/Node instalados no computador dentro do sandbox do sistema (executor nativo, com pacotes como numpy); senão WebAssembly (Python só com a biblioteca padrão, JavaScript sem os módulos do Node, sem Bash). Devolve o executor usado, a saída, o código de saída e os arquivos criados. Tudo que o código abrir em segundo plano (nohup, &, Popen) morre quando a chamada termina: para um programa demorado, espere por ele na mesma chamada com tempo_limite_s maior. Com sessao, as variáveis (que dão para salvar) ficam entre chamadas da mesma sessão. Com rede=true, o código alcança só os hosts de `[http] hosts` do bot, por um proxy local: as chaves de `[http] segredos` aparecem no ambiente como marcadores e viram a chave real só a caminho desses hosts (sandbox nativo do Linux, macOS ou Windows). Mande um User-Agent próprio: alguns sites recusam o do urllib do Python. |
@@ -142,6 +143,12 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
 | `grafico.criar` | leitura | `arquivo`, `csv`, `dados`, `serie`, `tipo`*, `titulo`, `x`*, `y`* | Cria um gráfico (barra, linha, area, dispersao ou pizza) que aparece no chat. Os dados vêm de 'dados' (lista de objetos), 'csv' (texto) ou 'arquivo' (CSV ou JSON do espaço de trabalho). 'x' e 'y' são nomes de coluna; 'y' deve ser numérica. |
+
+## gravacao
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `gravacao.roteiro` | escrita local | `caminho`*, `saida`*, `titulo`* | Transforma a gravação de uma tarefa (pasta do `ensinar gravar`, vídeo ou áudio) num roteiro em Markdown com o que a pessoa disse, onde clicou e fotos da tela. É o primeiro passo para escrever uma skill a partir de uma gravação. Tudo é processado nesta máquina. |
 
 ## http
 
@@ -217,6 +224,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `navegador.captura` | leitura | — | Tira uma captura de tela da página aberta. |
 | `navegador.clicar` | rede, sai (egress) | `ref`, `seletor`, `texto_visivel` | Clica num elemento da página aberta, pela ref @eN do retrato, por seletor CSS ou pelo texto visível. |
 | `navegador.digitar` | escrita externa, sai (egress) | `enter`, `limpar`, `ref`, `seletor`, `texto`*, `texto_visivel` | Digita num campo da página aberta. Pede aprovação. enter=true aperta Enter no fim. |
+| `navegador.explorar` | rede, sai (egress) | `max_telas`, `url`* | Percorre um site ou sistema web e devolve o manual dele: as telas, os campos e botões de cada uma e para onde levam. Só abre links do mesmo site; não clica em botão nem preenche nada. Use antes de trabalhar num sistema desconhecido. |
 | `navegador.fechar` | leitura | — | Fecha a página aberta desta execução. |
 | `navegador.ler` | rede, sai (egress) | — | Lê de novo a página aberta (depois de clicar ou digitar). |
 | `navegador.preencher_codigo` | rede, sai (egress) | `ref`, `seletor`, `texto_visivel` | Preenche um campo com o código de verificação que o site acabou de mandar por e-mail. Procura no e-mail autorizado e pergunta à pessoa antes; você não vê o código. Use no lugar de ler o código no e-mail. |

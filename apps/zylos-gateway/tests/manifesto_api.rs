@@ -166,3 +166,36 @@ async fn corrigir_pede_incidente_e_teto_da_evolucao() {
     assert_eq!(s, StatusCode::CONFLICT, "{v}");
     assert!(v["erro"].as_str().unwrap().contains("teto diário"), "{v}");
 }
+
+/// F39.107 e F39.108: sem publicação a rota responde vazio; depois mostra quem espera e por quê.
+#[tokio::test]
+async fn publicacao_mostra_a_versao_e_quem_aguarda() {
+    let d = tempfile::tempdir().unwrap();
+    std::env::set_var("ZYLOS_DADOS", d.path());
+    let app = app(d.path());
+    let rota = "/api/v1/manifesto/publicacao";
+    let vazio = json!({"versao": 0, "publicados": [], "aguardando": []});
+    assert_eq!(
+        pedir(&app, Method::GET, rota, None).await,
+        (StatusCode::OK, vazio)
+    );
+
+    let origem = d.path().join("origem");
+    std::fs::create_dir_all(&origem).unwrap();
+    std::fs::write(origem.join("boa.md"), "ok").unwrap();
+    std::fs::write(origem.join("vazia.md"), "").unwrap();
+    zylos_documentos::publicacao::publicar(
+        &origem,
+        &d.path().join("publicado"),
+        &|_| Vec::new(),
+        &|_, _| Ok(()),
+        chrono::Utc::now(),
+    )
+    .unwrap();
+    let (_, v) = pedir(&app, Method::GET, rota, None).await;
+    assert_eq!(
+        (&v["versao"], &v["publicados"][0]["item"]),
+        (&json!(1), &json!("boa.md"))
+    );
+    assert_eq!(v["aguardando"][0]["motivos"], json!(["está vazio"]));
+}

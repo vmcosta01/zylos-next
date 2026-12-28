@@ -585,6 +585,9 @@ pub fn ChatPanel() -> impl IntoView {
     let lateral = RwSignal::new(None::<(String, Option<String>)>);
     // F37.22: resumo ao voltar (respostas novas, começo da última, desde quando).
     let ao_voltar = RwSignal::new(None::<(usize, String, u64)>);
+    // Conversa guardada ainda chegando: mandar agora faria a lista carregada cobrir a pergunta, e
+    // a resposta iria para outra conversa. O texto fica no campo até ela chegar.
+    let carregando = RwSignal::new(false);
     // A conversa (Space, bot) que está carregada em tela: só ela é marcada como vista.
     let carregada = RwSignal::new(None::<(String, String)>);
     let lateral_vivo = RwSignal::new(None::<super::execucao_ao_vivo::AoVivo>);
@@ -651,12 +654,16 @@ pub fn ChatPanel() -> impl IntoView {
         save_warning.set(false);
         ao_voltar.set(None);
         carregada.set(None);
+        carregando.set(bot.is_some());
         let Some(bot) = bot else { return };
+        let era_temporaria = temporaria.get_untracked();
         spawn_local(async move {
             let loaded = load_conversation(&space, &bot).await;
-            // Descarta o resultado se a seleção mudou enquanto carregava.
+            // Descarta o resultado se a seleção mudou enquanto carregava, ou se a pessoa ligou a
+            // conversa temporária: a guardada não pode aparecer nela.
             let ainda_atual = selected_bot.get_untracked().as_deref() == Some(bot.as_str())
-                && active_space() == space;
+                && active_space() == space
+                && temporaria.get_untracked() == era_temporaria;
             if !ainda_atual {
                 return;
             }
@@ -725,6 +732,7 @@ pub fn ChatPanel() -> impl IntoView {
                     let _ = crate::ui_error::report("conversa", &e);
                 }
             }
+            carregando.set(false);
             state.set(ChatState::Active);
         });
     });
@@ -735,6 +743,7 @@ pub fn ChatPanel() -> impl IntoView {
         live.set(None);
         error_msg.set(None);
         temporaria.set(true);
+        carregando.set(false);
         messages.set(Vec::new());
         thread_id.set(None);
         save_warning.set(false);
@@ -751,10 +760,12 @@ pub fn ChatPanel() -> impl IntoView {
         thread_id.set(None);
         save_warning.set(false);
         let Some(bot) = bot else { return };
+        carregando.set(true);
         spawn_local(async move {
             let loaded = load_conversation(&space, &bot).await;
             let ainda_atual = selected_bot.get_untracked().as_deref() == Some(bot.as_str())
-                && active_space() == space;
+                && active_space() == space
+                && !temporaria.get_untracked();
             if !ainda_atual {
                 return;
             }
@@ -768,6 +779,7 @@ pub fn ChatPanel() -> impl IntoView {
                     let _ = crate::ui_error::report("conversa", &e);
                 }
             }
+            carregando.set(false);
             state.set(ChatState::Active);
         });
     };
@@ -1090,7 +1102,11 @@ pub fn ChatPanel() -> impl IntoView {
             return;
         }
         let bot = selected_bot.get_untracked();
-        if text.trim().is_empty() || bot.is_none() || anexos.ocupado_agora() {
+        if text.trim().is_empty()
+            || bot.is_none()
+            || carregando.get_untracked()
+            || anexos.ocupado_agora()
+        {
             return;
         }
         let bot_name = bot.unwrap();
@@ -1706,7 +1722,7 @@ pub fn ChatPanel() -> impl IntoView {
                                 aria-label={crate::t!("Enviar", "Send")}
                                 title={crate::t!("Enviar (Enter)", "Send (Enter)")}
                                 on:click=move |_| handle_send()
-                                disabled={move || selected_bot.get().is_none() || matches!(state.get(), ChatState::Loading) || anexos.ocupado() || input_text.get().trim().is_empty()}
+                                disabled={move || selected_bot.get().is_none() || carregando.get() || matches!(state.get(), ChatState::Loading) || anexos.ocupado() || input_text.get().trim().is_empty()}
                             ><i class="ph ph-arrow-up" aria-hidden="true"></i></button>
                         </div>
                     </div>

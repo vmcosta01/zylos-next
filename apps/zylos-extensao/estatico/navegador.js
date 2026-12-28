@@ -1,0 +1,67 @@
+// Só repassa chamadas do navegador; toda decisão está em Rust.
+
+export function ligar(aoReceber, aoCair) {
+  const porta = chrome.runtime.connectNative("com.zylos.ponte");
+  porta.onMessage.addListener((mensagem) => aoReceber(JSON.stringify(mensagem)));
+  porta.onDisconnect.addListener(() => aoCair(chrome.runtime.lastError?.message ?? ""));
+  return porta;
+}
+
+export function enviar(porta, texto) {
+  porta.postMessage(JSON.parse(texto));
+}
+
+export async function abas() {
+  const abas = await chrome.tabs.query({ currentWindow: true });
+  // Sem permissão para a aba, o navegador não mostra título nem endereço.
+  return JSON.stringify(
+    abas.map(({ id, title, url, active }) => ({ id, titulo: title ?? "", url: url ?? "", ativa: active })),
+  );
+}
+
+export async function quadros(aba) {
+  const resultados = await chrome.scripting.executeScript({
+    target: { tabId: aba, allFrames: true },
+    func: () => ({ url: location.href, filhos: window.length }),
+  });
+  return JSON.stringify(
+    resultados.map((r) => ({ documento: r.documentId, topo: r.frameId === 0, ...r.result })),
+  );
+}
+
+export async function ler(aba, documento, trecho) {
+  // O arquivo não é exposto às páginas: os bytes vão como argumento.
+  const resposta = await fetch(chrome.runtime.getURL("leitor_bg.wasm"));
+  const bytes = new Uint8Array(await resposta.arrayBuffer());
+  const base64 = btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(""));
+  const target = { tabId: aba, documentIds: [documento] };
+  await chrome.scripting.executeScript({ target, files: ["leitor.js"] });
+  const [{ result }] = await chrome.scripting.executeScript({
+    target,
+    args: [base64, trecho],
+    func: async (base64, trecho) => {
+      try {
+        const module_or_path = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+        await wasm_bindgen({ module_or_path });
+        return { pagina: await wasm_bindgen.ler(trecho) };
+      } catch (erro) {
+        return { erro: String(erro) };
+      }
+    },
+  });
+  if (result.erro) throw result.erro;
+  return result.pagina;
+}
+
+export function pedirPermissao(origins) {
+  return chrome.permissions.request({ origins });
+}
+
+export async function largarPermissoes() {
+  const { origins } = await chrome.permissions.getAll();
+  if (origins.length > 0) await chrome.permissions.remove({ origins });
+}
+
+export function versao() {
+  return chrome.runtime.getManifest().version;
+}

@@ -425,6 +425,17 @@ pub fn texto_reuso(c: &Value) -> Option<String> {
     ))
 }
 
+/// F39.71: quanto do gasto foi trabalho que um agente pediu a outro (`por_quem`).
+pub fn texto_subagentes(c: &Value) -> Option<String> {
+    let s = c.as_array()?.iter().find(|q| q["quem"] == "subagente")?;
+    let usd = s["custo_usd"].as_f64().unwrap_or(0.0);
+    let n = s["execucoes"].as_u64()?;
+    Some(crate::tf!(
+        "Subagentes: US$ {usd:.4} em {n} execuções",
+        "Subagents: US$ {usd:.4} in {n} runs"
+    ))
+}
+
 /// F40.12: brechas relatadas pelo agente e ações barradas pela governança (`ambiente`).
 pub fn texto_ambiente(c: &Value) -> Option<String> {
     let r = c["relatos"].as_u64().unwrap_or(0);
@@ -587,6 +598,7 @@ pub fn PainelExecucoes() -> impl IntoView {
                             <strong>{format!("US$ {:.4}", c["total_usd"].as_f64().unwrap_or(0.0))}</strong>
                             <span class="muted">{crate::tf!(" em 7 dias, {} execuções", " in 7 days, {} runs", c["execucoes"])}</span>
                             <ul class="muted">{bots}</ul>
+                            {linha_f40(texto_subagentes(&c["por_quem"]), "run-subagents")}
                             {conclusoes(&c["conclusoes"])}
                             {vitorias(&c["vitorias"])}
                             {linha_f40(texto_skills(&c["skills"]), "run-skills-worse")}
@@ -827,6 +839,11 @@ mod tests {
 
         let vazio = json!({"execucoes": 0, "reusaram": 0, "taxa_pct": null});
         assert!(texto_reuso(&json!({"com_catalogo": vazio, "sem_catalogo": vazio})).is_none());
+        let so_pessoa = json!([{"quem": "pessoa", "execucoes": 3, "custo_usd": 1.0}]);
+        assert!(texto_subagentes(&so_pessoa).is_none());
+        let com_filho = json!([{"quem": "subagente", "execucoes": 2, "custo_usd": 0.5}]);
+        let t = texto_subagentes(&com_filho).unwrap();
+        assert!(t.contains("0.5000") && t.contains('2'), "{t}");
         let r = json!({"com_catalogo": {"execucoes": 10, "reusaram": 8, "taxa_pct": 80.0},
                        "sem_catalogo": {"execucoes": 5, "reusaram": 1, "taxa_pct": 20.0}});
         let t = texto_reuso(&r).unwrap();

@@ -17,6 +17,11 @@ ignore = [
     # chrono-tz sem mantenedor e sem versão nova; dá o fuso dos agendamentos (zylos-fluxos,
     # zylos-live-comm). Não é falha de segurança. Trocar por jiff (registrado no TRACKRECORD).
     { id = "RUSTSEC-2026-0555", reason = "sem mantenedor, não é vulnerabilidade; trocar por jiff" },
+    # zbus (D-Bus do Linux): uma mensagem com campo de cabeçalho desconhecido faz o programa parar
+    # de ler a conexão (travamento, sem vazar dado). A correção só existe a partir da 6.9; aqui o
+    # 4.4 vem preso pelo keyring/secret-service, o 5.19 pelos plugins do Tauri e o 6.x pelo xcap.
+    # Aceito pelo Victor em 27/12/2026 até 31/01/2027: rever nessa data e subir o zbus quando as peças saírem.
+    { id = "RUSTSEC-2026-0724", reason = "zbus preso por keyring, Tauri e xcap; aceito até 31/01/2027, rever" },
     # libcrux preso pelo openmls_libcrux_crypto 0.4 (a correção só existe no openmls 0.10, ainda rc).
     # São travamentos, não vazamento: a sala usa a suíte X25519/Ed25519 (não a chave híbrida
     # pós-quântica) e sorteia 32 bytes por vez (não múltiplos de 64 KB). Sai quando o 0.10 sair.

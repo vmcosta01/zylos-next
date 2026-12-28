@@ -6,11 +6,11 @@
 //! (`ZYLOS_WHISPER` aponta outro executável) com um modelo ggml (`--modelo`). Com
 //! `--saida-whisper <json>` processa uma saída `-ojf` já pronta, sem rodar nada.
 
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::path::PathBuf;
 
 use anyhow::{bail, Context, Result};
 use clap::Args;
+use zylos_gravacao::midia::Programas;
 use zylos_juridico::audiencia;
 
 #[derive(Args)]
@@ -28,70 +28,10 @@ pub struct ArgsAudiencia {
     pub saida: Option<PathBuf>,
 }
 
-fn rodar_cmd(c: &mut Command, nome: &str) -> Result<()> {
-    let out = c
-        .output()
-        .with_context(|| format!("não achei o {nome}: instale ou aponte o executável"))?;
-    if !out.status.success() {
-        bail!(
-            "o {nome} falhou: {}",
-            String::from_utf8_lossy(&out.stderr)
-                .lines()
-                .last()
-                .unwrap_or("")
-        );
-    }
-    Ok(())
-}
-
-fn transcrever(arquivo: &Path, modelo: &Path, pasta: &Path) -> Result<String> {
-    let wav = pasta.join("audio.wav");
-    rodar_cmd(
-        Command::new("ffmpeg")
-            .args(["-y", "-loglevel", "error", "-i"])
-            .arg(arquivo)
-            .args(["-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le"])
-            .arg(&wav),
-        "ffmpeg",
-    )?;
-    let whisper = std::env::var("ZYLOS_WHISPER").unwrap_or_else(|_| "whisper-cli".into());
-    let base = pasta.join("saida");
-    // -ng: sem placa de vídeo, sempre.
-    rodar_cmd(
-        Command::new(&whisper)
-            .arg("-m")
-            .arg(modelo)
-            .args(["-l", "pt", "-ng", "-ojf", "-np", "-f"])
-            .arg(&wav)
-            .arg("-of")
-            .arg(&base),
-        "whisper-cli",
-    )?;
-    std::fs::read_to_string(base.with_extension("json")).context("o whisper-cli não gravou o JSON")
-}
-
 pub fn rodar(a: ArgsAudiencia) -> Result<()> {
     let json = match &a.saida_whisper {
         Some(p) => std::fs::read_to_string(p).with_context(|| format!("lendo {}", p.display()))?,
-        None => {
-            let modelo = a
-                .modelo
-                .as_deref()
-                .context("diga o modelo ggml do whisper.cpp com --modelo")?;
-            let pasta = std::env::temp_dir().join(format!(
-                "zylos-audiencia-{}-{}",
-                std::process::id(),
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map(|d| d.as_nanos())
-                    .unwrap_or(0)
-            ));
-            std::fs::create_dir_all(&pasta).context("criando pasta temporária")?;
-            let r = transcrever(&a.arquivo, modelo, &pasta);
-            // O WAV da audiência não fica para trás, nem quando falha.
-            let _ = std::fs::remove_dir_all(&pasta);
-            r?
-        }
+        None => Programas::do_ambiente(a.modelo)?.whisper_json(&a.arquivo, &|| false)?,
     };
     let segs = audiencia::juntar_repeticoes(
         audiencia::ler_whisper(&json).context("a saída do whisper não é o JSON esperado")?,
