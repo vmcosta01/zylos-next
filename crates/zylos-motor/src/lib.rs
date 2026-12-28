@@ -3,12 +3,14 @@
 //! `docs/motor-local/f81-fase3-tarefas.md`).
 //! - [`gguf`]: leitor de GGUF v3 por posição no arquivo, sem carregar os tensores.
 //! - [`armario`]: arquivo de especialistas com manifesto, SHA-256 e gravação segura (68.4 + 81.8).
+//! - [`passada`]: matrizes em Q4_K e a passada em 4 bits conferida contra o gabarito (tarefa 7).
 
 #![deny(unsafe_code)]
 
 pub mod armario;
 pub mod cache;
 pub mod gguf;
+pub mod passada;
 pub mod placa;
 pub mod produto;
 pub mod quant;

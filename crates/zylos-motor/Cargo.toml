@@ -11,5 +11,8 @@ sha2 = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 
+[dev-dependencies]
+zylos-gabarito = { path = "../zylos-gabarito" }
+
 [lints]
 workspace = true

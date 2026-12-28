@@ -128,3 +128,13 @@ Estudo fora do repositório (pasta 3fs dos arquivos do projeto). Só ideias.
 4. **Descartar com critério:** sai primeiro o mais antigo sem uso; em empate, o fim da conversa antes do começo; quem está lendo segura o bloco; teto de espaço; conversa apagada some do SSD na hora.
 
 Prova: derrubar o programa em pontos aleatórios durante gravação, leitura e limpeza, muitas vezes; toda conversa que voltar passa na conferência, as outras são relidas.
+
+## Notas do estudo do LittleBit (outra frente, 28/12; só ideias, código de uso não comercial)
+
+- 68.3: mais um sinal a favor de girar os pesos antes de comprimir; em 1 bit, girar ao acaso já dá a maior parte
+  do ganho.
+- 81.6: antes de investir em 2 bits, medir nos pesos reais se poucas direções concentram a informação dos
+  especialistas, cada um sozinho e os 256 juntos por camada. É conta só na CPU, sobre os arquivos do Qwen4 original.
+  Fica para quando o PC voltar a ficar livre para testes.
+- Se houver esse padrão, comparar no mesmo tamanho: 3 bits com rotação, 2 bits com rotação e 2 a 3 bits com base
+  dividida (ideia do BitsMoE, arXiv 2606.00079). A base dividida custaria cerca de 1 GB sempre na memória.

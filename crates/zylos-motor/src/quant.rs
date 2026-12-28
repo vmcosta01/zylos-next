@@ -641,3 +641,181 @@ mod testes {
         assert_eq!(b.qs[255], -127);
     }
 }
+/// Quantiza `x` em blocos Q4_K (referência escalar, sem busca de escala; inverso de
+/// [`desquantizar`] com `TipoQuant::Q4K`). `x.len()` deve ser múltiplo de 256.
+pub fn quantizar_q4k(x: &[f32]) -> Result<Vec<u8>, ErroQuant> {
+    if !x.len().is_multiple_of(256) {
+        return Err(ErroQuant::NaoMultiplo {
+            tamanho: x.len(),
+            bloco: 256,
+        });
+    }
+    let mut saida = Vec::with_capacity(x.len() / 256 * 144);
+    for bloco in x.as_chunks::<256>().0 {
+        let mut esc = [0.0f32; 8];
+        let mut mn = [0.0f32; 8];
+        for j in 0..8 {
+            let sub = &bloco[j * 32..(j + 1) * 32];
+            let mut menor = f32::INFINITY;
+            let mut maior = f32::NEG_INFINITY;
+            for &v in sub {
+                let v = if v.is_finite() { v } else { 0.0 };
+                if v < menor {
+                    menor = v;
+                }
+                if v > maior {
+                    maior = v;
+                }
+            }
+            // Como no llama.cpp (make_qkx2_quants): mínimo nunca acima de 0, para que
+            // `m` caiba em 6 bits sem sinal.
+            let m = if menor < 0.0 { menor } else { 0.0 };
+            mn[j] = m;
+            esc[j] = if maior > m { (maior - m) / 15.0 } else { 0.0 };
+        }
+        let mut maior_esc = 0.0f32;
+        let mut maior_neg_mn = 0.0f32;
+        for j in 0..8 {
+            if esc[j] > maior_esc {
+                maior_esc = esc[j];
+            }
+            if -mn[j] > maior_neg_mn {
+                maior_neg_mn = -mn[j];
+            }
+        }
+        // d e dmin voltam de f16 antes de calcular os inteiros, como o leitor os verá.
+        let d = f16_para_f32(f32_para_f16(maior_esc / 63.0));
+        let dmin = f16_para_f32(f32_para_f16(maior_neg_mn / 63.0));
+        let mut sc = [0u8; 8];
+        let mut m = [0u8; 8];
+        for j in 0..8 {
+            if d != 0.0 {
+                sc[j] = (esc[j] / d).round().clamp(0.0, 63.0) as u8;
+            }
+            if dmin != 0.0 {
+                m[j] = (-mn[j] / dmin).round().clamp(0.0, 63.0) as u8;
+            }
+        }
+        let mut scales = [0u8; 12];
+        for j in 0..8 {
+            if j < 4 {
+                scales[j] = (scales[j] & 0xC0) | (sc[j] & 63);
+                scales[j + 4] = (scales[j + 4] & 0xC0) | (m[j] & 63);
+            } else {
+                scales[j + 4] = (scales[j + 4] & 0xF0) | (sc[j] & 0xF);
+                scales[j + 4] = (scales[j + 4] & 0x0F) | ((m[j] & 0xF) << 4);
+                scales[j - 4] = (scales[j - 4] & 0x3F) | ((sc[j] >> 4) << 6);
+                scales[j] = (scales[j] & 0x3F) | ((m[j] >> 4) << 6);
+            }
+        }
+        let mut qs = [0u8; 128];
+        for j in 0..8 {
+            let passo = d * sc[j] as f32;
+            let desloc = dmin * m[j] as f32;
+            for l in 0..32 {
+                let v = if passo != 0.0 {
+                    let x = bloco[j * 32 + l];
+                    let x = if x.is_finite() { x } else { 0.0 };
+                    ((x + desloc) / passo).round().clamp(0.0, 15.0) as u8
+                } else {
+                    0
+                };
+                // Os sub-blocos 2k e 2k+1 dividem os bytes qs[k*32..k*32+32]:
+                // nibble baixo para o par, alto para o ímpar.
+                let byte = (j / 2) * 32 + l;
+                if j % 2 == 0 {
+                    qs[byte] |= v;
+                } else {
+                    qs[byte] |= v << 4;
+                }
+            }
+        }
+        saida.extend_from_slice(&f32_para_f16(d).to_le_bytes());
+        saida.extend_from_slice(&f32_para_f16(dmin).to_le_bytes());
+        saida.extend_from_slice(&scales);
+        saida.extend_from_slice(&qs);
+    }
+    Ok(saida)
+}
+
+#[cfg(test)]
+mod testes_q4k {
+    use super::*;
+
+    fn lcg(semente: &mut u32) -> f32 {
+        *semente = semente.wrapping_mul(1664525).wrapping_add(1013904223);
+        ((*semente >> 8) as f32 / 16777216.0) * 2.0 - 1.0
+    }
+
+    #[test]
+    fn ida_e_volta_uniforme() {
+        let mut semente = 12345u32;
+        let x: Vec<f32> = (0..256).map(|_| lcg(&mut semente)).collect();
+        let bytes = quantizar_q4k(&x).unwrap();
+        let mut saida = vec![0.0f32; 256];
+        desquantizar(TipoQuant::Q4K, &bytes, &mut saida).unwrap();
+        let mut menor = f32::INFINITY;
+        let mut maior = f32::NEG_INFINITY;
+        for &v in &x {
+            if v < menor {
+                menor = v;
+            }
+            if v > maior {
+                maior = v;
+            }
+        }
+        let tolerancia = (maior - menor) / 15.0 * 1.1 + 1e-3;
+        for (a, b) in x.iter().zip(saida.iter()) {
+            assert!((a - b).abs() <= tolerancia, "a={a} b={b}");
+        }
+    }
+
+    #[test]
+    fn bloco_zero() {
+        let x = vec![0.0f32; 256];
+        let bytes = quantizar_q4k(&x).unwrap();
+        let mut saida = vec![0.0f32; 256];
+        desquantizar(TipoQuant::Q4K, &bytes, &mut saida).unwrap();
+        assert!(saida.iter().all(|&v| v == 0.0));
+    }
+
+    #[test]
+    fn bloco_constante_positivo() {
+        let x = vec![2.5f32; 256];
+        let bytes = quantizar_q4k(&x).unwrap();
+        let mut saida = vec![0.0f32; 256];
+        desquantizar(TipoQuant::Q4K, &bytes, &mut saida).unwrap();
+        assert!(saida.iter().all(|&v| (v - 2.5).abs() < 1e-3));
+    }
+
+    #[test]
+    fn tamanho_nao_multiplo() {
+        let x = vec![0.0f32; 100];
+        assert!(matches!(
+            quantizar_q4k(&x),
+            Err(ErroQuant::NaoMultiplo {
+                tamanho: 100,
+                bloco: 256
+            })
+        ));
+    }
+
+    #[test]
+    fn empacotamento_bits_altos() {
+        let mut x = vec![0.0f32; 256];
+        for i in 0..32 {
+            x[4 * 32 + i] = if i % 2 == 0 { -1.0 } else { 1.0 };
+        }
+        let bytes = quantizar_q4k(&x).unwrap();
+        let mut saida = vec![0.0f32; 256];
+        desquantizar(TipoQuant::Q4K, &bytes, &mut saida).unwrap();
+        for i in 0..32 {
+            assert!(
+                (saida[4 * 32 + i] - x[4 * 32 + i]).abs() < 0.1,
+                "i={i} obtido={} esperado={}",
+                saida[4 * 32 + i],
+                x[4 * 32 + i]
+            );
+        }
+    }
+}
