@@ -22,6 +22,7 @@ pub mod rsi;
 pub mod screenshot_verification;
 pub mod sentido;
 pub mod tot_reasoning;
+pub mod valor;
 
 pub use goal_contract::{
     ArtifactSpec, ContractError, ContractId, ContractVersion, Criterion, EvidenceCapsule, Expr,

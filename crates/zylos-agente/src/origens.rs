@@ -5,7 +5,8 @@
 //! se confere o que dá para conferir sem outro modelo: a marca é de um trecho que a busca trouxe
 //! nesta execução, e todo número da frase está no trecho (ou na pergunta). Com problema, a
 //! resposta volta ao modelo uma vez; se voltar igual, sai sem a marca inventada e com um aviso.
-//! O que não é cópia do trecho ainda passa por um segundo modelo ([`conferir_sentido`], F89.13).
+//! O que não é cópia do trecho ainda passa por um segundo modelo ([`conferir_sentido`], F89.13), e
+//! é ele quem diz se outro registro dá outro valor para a mesma coisa ([`conferir_valores`]).
 //! O texto entregue troca as marcas por `[1]`, `[2]` e termina com a lista das origens usadas.
 
 use std::collections::BTreeSet;
@@ -18,6 +19,7 @@ use zylos_pensar::conversa::{Mensagem, UsoConversa};
 use zylos_verification::citacao::numeros;
 use zylos_verification::confronto;
 use zylos_verification::sentido::{self, Juizo, Par};
+use zylos_verification::valor::{self, Caso, Registro};
 
 use crate::Cerebro;
 
@@ -29,6 +31,10 @@ const MAX_TRECHOS: usize = 100;
 const MAX_LISTA: usize = 300;
 /// Letras da pergunta que vão ao segundo modelo.
 const MAX_PERGUNTA: usize = 400;
+/// Letras da resposta que vão ao segundo modelo com cada valor suspeito.
+const MAX_RESPOSTA: usize = 3000;
+/// Valores suspeitos perguntados por resposta.
+const MAX_SUSPEITAS: usize = 8;
 
 /// Um trecho que a resposta pode citar.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -278,14 +284,43 @@ fn a_conferir(o: &Origens, texto: &str, pergunta: &str) -> Vec<Par> {
     pares
 }
 
-/// O que o segundo modelo disse das frases que citam um trecho.
-#[derive(Debug, Default)]
-pub struct Conferencia {
-    pub frases: usize,
-    pub reprovadas: Vec<String>,
+/// O que o segundo modelo disse do que lhe foi perguntado.
+#[derive(Debug)]
+pub struct Conferencia<T> {
+    pub perguntados: usize,
+    pub reprovados: Vec<T>,
     /// Sem resposta que preste, a resposta sai sem esta conferência.
     pub erro: Option<String>,
     pub uso: Option<UsoConversa>,
+}
+
+/// Faz o `pedido` sobre os `itens` e fica com os que `ler` reprova (`true`).
+async fn perguntar<T>(
+    cerebro: &dyn Cerebro,
+    pedido: String,
+    itens: Vec<T>,
+    ler: impl Fn(&str, usize) -> Result<Vec<bool>, String>,
+) -> Conferencia<T> {
+    let mut c = Conferencia {
+        perguntados: itens.len(),
+        reprovados: Vec::new(),
+        erro: None,
+        uso: None,
+    };
+    match cerebro.pensar("", &[Mensagem::usuario(pedido)], &[]).await {
+        Ok(r) => {
+            match ler(&r.texto(), itens.len()) {
+                Ok(reprova) => {
+                    let juntos = itens.into_iter().zip(reprova);
+                    c.reprovados = juntos.filter(|(_, r)| *r).map(|(t, _)| t).collect();
+                }
+                Err(e) => c.erro = Some(e),
+            }
+            c.uso = r.uso;
+        }
+        Err(e) => c.erro = Some(zylos_pensar::erro_do_provedor(e).to_string()),
+    }
+    c
 }
 
 /// Pergunta ao `cerebro` se cada frase diz o que o trecho dela diz. `None`: nada a perguntar.
@@ -294,44 +329,86 @@ pub async fn conferir_sentido(
     o: &Origens,
     texto: &str,
     pergunta: &str,
-) -> Option<Conferencia> {
+) -> Option<Conferencia<String>> {
     let pares = a_conferir(o, texto, pergunta);
     if pares.is_empty() {
         return None;
     }
     let pedido = sentido::pedido(&pares);
-    let mut c = Conferencia {
-        frases: pares.len(),
-        ..Default::default()
+    let ditos = pares.iter().map(|p| linha(&p.dito, MAX_LISTA)).collect();
+    let ler = |r: &str, n| {
+        let juizos = sentido::ler(r, n)?;
+        Ok(juizos.iter().map(|j| *j != Juizo::Confirma).collect())
     };
-    match cerebro.pensar("", &[Mensagem::usuario(pedido)], &[]).await {
-        Ok(r) => {
-            match sentido::ler(&r.texto(), pares.len()) {
-                Ok(juizos) => {
-                    let reprovadas = pares.into_iter().zip(juizos);
-                    let reprovadas = reprovadas.filter(|(_, j)| *j != Juizo::Confirma);
-                    c.reprovadas = reprovadas.map(|(p, _)| linha(&p.dito, MAX_LISTA)).collect();
-                }
-                Err(e) => c.erro = Some(e),
-            }
-            c.uso = r.uso;
-        }
-        Err(e) => c.erro = Some(zylos_pensar::erro_do_provedor(e).to_string()),
+    Some(perguntar(cerebro, pedido, ditos, ler).await)
+}
+
+/// Pergunta ao `cerebro` se os valores que os outros registros trazem são da mesma coisa que a
+/// resposta disse. As palavras só levantam a suspeita. `None`: nada a perguntar.
+pub async fn conferir_valores(
+    cerebro: &dyn Cerebro,
+    o: &Origens,
+    texto: &str,
+    pergunta: &str,
+    ja_achados: &[Outro],
+) -> Option<Conferencia<Outro>> {
+    let resposta = sem_marcas(texto);
+    let trechos: Vec<&str> = o.trechos.iter().map(|t| t.trecho.as_str()).collect();
+    let citado = citados(o, texto);
+    let mut suspeitas = confronto::suspeitas(pergunta, &resposta, &trechos, &citado, MAX_SUSPEITAS);
+    suspeitas.retain(|s| {
+        !ja_achados
+            .iter()
+            .any(|x| x.marca == o.trechos[s.outro].marca)
+    });
+    if suspeitas.is_empty() {
+        return None;
     }
-    Some(c)
+    let registro = |i: usize| {
+        let t = &o.trechos[i];
+        Registro {
+            titulo: t.titulo.clone(),
+            data: t.data.get(..10).unwrap_or(&t.data).to_string(),
+            texto: t.trecho.clone(),
+        }
+    };
+    let casos: Vec<Caso> = suspeitas
+        .iter()
+        .map(|s| Caso {
+            pergunta: linha(pergunta, MAX_PERGUNTA),
+            resposta: linha(&resposta, MAX_RESPOSTA),
+            citado: registro(s.citado),
+            outro: registro(s.outro),
+            frase: s.frase.to_string(),
+        })
+        .collect();
+    let outros = suspeitas
+        .iter()
+        .map(|s| Outro {
+            marca: o.trechos[s.outro].marca.clone(),
+            frase: linha(s.frase, MAX_LISTA),
+        })
+        .collect();
+    let ler = |r: &str, n| {
+        let juizos = valor::ler(r, n)?;
+        Ok(casos.iter().zip(juizos).map(|(c, j)| c.avisar(j)).collect())
+    };
+    Some(perguntar(cerebro, valor::pedido(&casos), outros, ler).await)
+}
+
+/// Para cada trecho guardado, se a resposta o cita.
+fn citados(o: &Origens, texto: &str) -> Vec<bool> {
+    let marcas: BTreeSet<&str> = GRUPO
+        .find_iter(texto)
+        .flat_map(|g| marcas_de(g.as_str()))
+        .collect();
+    let trechos = o.trechos.iter();
+    trechos.map(|t| marcas.contains(t.marca.as_str())).collect()
 }
 
 /// O que os registros não citados dizem de diferente sobre a mesma pergunta.
 fn outros(o: &Origens, texto: &str, pergunta: &str) -> Vec<Outro> {
-    let citadas: BTreeSet<&str> = GRUPO
-        .find_iter(texto)
-        .flat_map(|g| marcas_de(g.as_str()))
-        .collect();
-    let citado: Vec<bool> = o
-        .trechos
-        .iter()
-        .map(|t| citadas.contains(t.marca.as_str()))
-        .collect();
+    let citado = citados(o, texto);
     let trechos: Vec<&str> = o.trechos.iter().map(|t| t.trecho.as_str()).collect();
     let datas: Vec<&str> = o.trechos.iter().map(|t| t.data.as_str()).collect();
     confronto::outros_valores(pergunta, &sem_marcas(texto), &trechos, &datas, &citado)

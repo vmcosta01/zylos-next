@@ -824,12 +824,36 @@ impl Agente {
         if !p.nenhum() && !e.origens.voltou {
             return p;
         }
-        let conferencia = origens::conferir_sentido(c.as_ref(), &e.origens, texto, &e.tarefa);
-        let feita = tokio::select! {
-            () = cancelar.cancelled() => None,
-            feita = conferencia => feita,
+        let (c, o) = (c.as_ref(), &e.origens);
+        let conferencias = async {
+            tokio::join!(
+                origens::conferir_sentido(c, o, texto, &e.tarefa),
+                origens::conferir_valores(c, o, texto, &e.tarefa, &p.outros),
+            )
         };
-        let Some(feita) = feita else { return p };
+        let (sentido, valores) = tokio::select! {
+            () = cancelar.cancelled() => return p,
+            feitas = conferencias => feitas,
+        };
+        if let Some(f) = sentido {
+            self.anotar_conferencia(e, c, "sentido", &f);
+            p.sentido = f.reprovados;
+        }
+        if let Some(f) = valores {
+            self.anotar_conferencia(e, c, "valores", &f);
+            p.outros.extend(f.reprovados);
+        }
+        p
+    }
+
+    /// Soma o gasto da conferência e a guarda num passo da execução.
+    fn anotar_conferencia<T>(
+        &self,
+        e: &mut Execucao,
+        c: &dyn Cerebro,
+        qual: &str,
+        feita: &origens::Conferencia<T>,
+    ) {
         if let Some(u) = &feita.uso {
             e.gasto.somar_uso(u);
             let precos = self.precificador.as_deref();
@@ -839,14 +863,12 @@ impl Agente {
         }
         let i = e.novo_passo(
             TipoPasso::Verificacao,
-            json!({"sentido": {
-                "modelo": c.modelo(), "frases": feita.frases,
-                "reprovadas": feita.reprovadas.len(), "erro": feita.erro,
+            json!({qual: {
+                "modelo": c.modelo(), "perguntados": feita.perguntados,
+                "reprovados": feita.reprovados.len(), "erro": feita.erro,
             }}),
         );
         e.fechar_passo(i);
-        p.sentido = feita.reprovadas;
-        p
     }
 
     /// O modelo das chamadas desta execução: o econômico depois da troca (F61.6).

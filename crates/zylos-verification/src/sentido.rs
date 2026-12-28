@@ -4,6 +4,7 @@
 //! palavras de "Joana deve a Maria". Aqui ficam o pedido e a leitura da resposta; quem chama o
 //! modelo é o dono da frase (a escrita das páginas e a resposta que cita um trecho).
 
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -25,7 +26,7 @@ pub struct Par {
     pub fonte: String,
 }
 
-fn numa_linha(texto: &str) -> String {
+pub(crate) fn numa_linha(texto: &str) -> String {
     texto.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
@@ -87,25 +88,31 @@ pub fn pedido(pares: &[Par]) -> String {
 
 /// Os juízos das `quantas` frases do pedido. Faltando algum, a resposta não vale.
 pub fn ler(resposta: &str, quantas: usize) -> Result<Vec<Juizo>, String> {
+    ler_juizos(resposta, quantas)
+}
+
+/// Lê `[{"n": 1, "juizo": …}, …]`, um item para cada número de 1 a `quantos`.
+pub(crate) fn ler_juizos<J: DeserializeOwned + Copy>(
+    resposta: &str,
+    quantos: usize,
+) -> Result<Vec<J>, String> {
     #[derive(Deserialize)]
-    struct Item {
+    struct Item<J> {
         n: usize,
-        juizo: Juizo,
+        juizo: J,
     }
     let (i, f) = (resposta.find('['), resposta.rfind(']'));
-    let itens: Vec<Item> = i
+    let itens: Vec<Item<J>> = i
         .zip(f)
         .and_then(|(i, f)| resposta.get(i..=f))
         .and_then(|t| serde_json::from_str(t).ok())
         .ok_or("a resposta não traz a lista de juízos")?;
-    (1..=quantas)
+    (1..=quantos)
         .map(|n| {
             let mut dela = itens.iter().filter(|x| x.n == n).map(|x| x.juizo);
             match (dela.next(), dela.next()) {
                 (Some(j), None) => Ok(j),
-                _ => Err(format!(
-                    "a resposta não diz uma vez só o juízo da frase {n}"
-                )),
+                _ => Err(format!("a resposta não diz uma vez só o juízo do item {n}")),
             }
         })
         .collect()

@@ -107,6 +107,34 @@ Com a correção, 3 das 8 respostas certas sobre valores que mudaram vieram com 
 
 Uma primeira medida não valeu: certo e errado vinham alternados, e o modelo podia adivinhar pela ordem. Os casos são curtos e de uma pessoa só; texto comprido pode ser mais difícil.
 
+## As 120 perguntas de novo, com o programa corrigido (28/12/2026)
+
+No PC, com o mesmo modelo e a busca única, já com a conferência do sentido e o lado a lado (commit `f5833930`). Entre parênteses, a medida de 26/12:
+
+| tipo | texto certo | origem certa | conflito mostrado |
+|---|---|---|---|
+| conflito | não conta | não conta | 0,53 (0,00) |
+| mudou | 1,00 (0,93) | 1,00 (1,00) | não conta |
+| sem_resposta | 1,00 (1,00) | não conta | não conta |
+| um_assunto | 1,00 (0,97) | 1,00 (1,00) | não conta |
+| varios | 0,83 (0,86) | 0,97 (0,94) | não conta |
+| geral | 0,87 (0,78) | 0,92 (0,83) | não conta |
+
+Nenhuma origem inventada. Em "varios", 5 dos 6 erros têm o conteúdo certo e perdem na forma ("prestações" onde a régua espera "parcelas"); o outro disse "Não achei" sem razão. Dos 15 conflitos, 8 mostraram os dois valores, 2 deram um só com o aviso e 5 deram um só sem aviso nenhum.
+
+## O valor que não bate, dito com outras palavras
+
+Os 5 conflitos calados tinham os dois registros na busca. A comparação era por palavras, e "casa" não encontra "imóvel". Agora as palavras só levantam a suspeita, e um segundo modelo decide. `outro-valor.json` foi fechado antes do código, com 40 casos inventados. Medido em 28/12/2026 com `claude-sonnet-5-5`, 8 por pedido:
+
+| | avisos certos | avisos à toa |
+|---|---|---|
+| só o juízo do modelo | 20 de 20 | 2 de 20 |
+| e registro mais velho nunca é "mais novo" | 20 de 20 | 0 de 20 |
+
+A segunda linha é uma regra posta depois de ver os dois erros, em que o modelo trocou a ordem dos registros; por isso esse 0 vale menos que uma medida em casos novos.
+
+Nas 120 respostas acima, que não serviram para ajustar nada aqui, 40 levantam suspeita (101 valores). O modelo aponta os 5 conflitos calados e 1 aviso à toa: proposta de acordo tomada por salário. Falta medir a resposta que volta corrigida, o que só a prova completa mostra. Custo: um pedido a mais, de até 4 mil tokens nestas respostas, em uma de cada três.
+
 ## O cliente pelo número (89.15)
 
 `donos.json`, sem modelo: dos 20 documentos sem o nome do cliente, 17 foram para o cliente certo, 3 ficaram em dúvida e nenhum foi para o errado. As armadilhas e as 7 perguntas saíram todas certas.

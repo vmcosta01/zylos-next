@@ -66,7 +66,8 @@ fn busca() -> RespostaConversa {
     }
 }
 
-struct Busca(Perfil);
+/// Busca que devolve estes trechos: marca, documento e texto.
+struct Busca(Perfil, Vec<[&'static str; 3]>);
 
 #[async_trait]
 impl Ferramenta for Busca {
@@ -74,14 +75,17 @@ impl Ferramenta for Busca {
         &self.0
     }
     async fn executar(&self, _: Value, _: &Contexto) -> Result<Saida, ErroFerramenta> {
-        Ok(
-            Saida::texto("[c-aaaaaa] caderno › Aluguel\nO reajuste ficou em 5%.").com_dados(
-                json!({"marcas": true, "fontes": [{
-                    "marca": "c-aaaaaa", "colecao": "caderno", "documento": "Aluguel",
-                    "data": "2026-03-10", "trecho": "O reajuste ficou em 5%.",
-                }]}),
-            ),
-        )
+        let fontes: Vec<Value> = self
+            .1
+            .iter()
+            .map(|[marca, documento, trecho]| {
+                json!({
+                    "marca": marca, "colecao": "caderno", "documento": documento,
+                    "data": "2026-03-10", "trecho": trecho,
+                })
+            })
+            .collect();
+        Ok(Saida::texto("achei").com_dados(json!({"marcas": true, "fontes": fontes})))
     }
 }
 
@@ -89,18 +93,28 @@ async fn rodar(falas: Vec<RespostaConversa>) -> (Execucao, String) {
     rodar_com(falas, None).await
 }
 
+const REAJUSTE: [&str; 3] = ["c-aaaaaa", "Aluguel", "O reajuste ficou em 5%."];
+
 async fn rodar_com(
     falas: Vec<RespostaConversa>,
     conferente: Option<Vec<RespostaConversa>>,
 ) -> (Execucao, String) {
+    rodar_sobre(vec![REAJUSTE], falas, conferente).await
+}
+
+async fn rodar_sobre(
+    trechos: Vec<[&'static str; 3]>,
+    falas: Vec<RespostaConversa>,
+    conferente: Option<Vec<RespostaConversa>>,
+) -> (Execucao, String) {
     let mut r = Registro::com_embutidas();
-    r.registrar(Busca(Perfil::novo(
+    let perfil = Perfil::novo(
         "cerebro.buscar",
         "busca",
         json!({"type": "object", "properties": {"pergunta": {"type": "string"}}}),
         Efeito::Leitura,
-    )))
-    .unwrap();
+    );
+    r.registrar(Busca(perfil, trechos)).unwrap();
     let roteiro = |falas: Vec<RespostaConversa>| {
         Arc::new(Roteiro {
             falas: Mutex::new(falas.into()),
@@ -207,4 +221,37 @@ async fn copia_nao_se_confere_e_conferente_mudo_nao_segura_a_resposta() {
         r.starts_with("Foi de 5% [1].") && !r.contains("Aviso"),
         "{r}"
     );
+}
+
+#[tokio::test]
+async fn outro_valor_com_outras_palavras_so_vira_aviso_se_o_segundo_modelo_confirma() {
+    let sala = [
+        "c-bbbbbb",
+        "Imobiliária",
+        "A locação da sala sobe 7% em abril.",
+    ];
+    let copia = "O reajuste ficou em 5%. [c-aaaaaa]";
+    let rodar = |falas, juizos| rodar_sobre(vec![REAJUSTE, sala], falas, Some(juizos));
+    // Volta uma vez e, repetida, sai com o aviso e a frase do outro registro.
+    let juizos = vec![juizo("nao_batem"), juizo("nao_batem")];
+    let (e, ultimo) = rodar(vec![busca(), texto(copia), texto(copia)], juizos).await;
+    assert!(
+        ultimo.contains("[c-bbbbbb] 2026-03-10: “A locação da sala"),
+        "{ultimo}"
+    );
+    let r = e.resposta.unwrap();
+    assert!(
+        r.contains("⚠️ Aviso: outro registro traz outro valor"),
+        "{r}"
+    );
+    assert!(
+        r.contains("sobe 7% em abril.” (Imobiliária, 10/03/2026)"),
+        "{r}"
+    );
+    // É outra coisa, o valor já mudou ou o modelo não soube dizer: sai limpa, de primeira.
+    for j in [juizo("outra_coisa"), juizo("substituido"), texto("não sei")] {
+        let (e, _) = rodar(vec![busca(), texto(copia)], vec![j]).await;
+        let r = e.resposta.unwrap();
+        assert!(r.starts_with(REAJUSTE[2]) && !r.contains("Aviso"), "{r}");
+    }
 }

@@ -36,6 +36,7 @@ Pacote: `crates/zylos-cerebro`. Guarda as páginas em Markdown, numa pasta que a
 - A pessoa lê `[1]`, `[2]` e a lista "De onde veio" no fim, com título, lugar, data e o trecho. No chat, clicar no número ou no item abre o trecho.
 - Bot que também usou outra fonte (web, arquivos) não é cobrado por frase sem origem, só por origem ou número errado.
 - A frase que não é cópia do trecho passa por um segundo modelo, que diz se ela conta o mesmo que o trecho, exagera ou diz outra coisa. É o modelo de `[modelos] juiz` do bot; sem ele, o de `resumo`; sem os dois, o mesmo modelo, num pedido à parte. Reprovada, a resposta volta uma vez; repetida, sai com o aviso "confira no trecho citado". Se esse modelo não responde, a resposta sai sem essa conferência, e o passo `sentido` da execução guarda o motivo.
+- O mesmo segundo modelo diz se outro registro achado dá outro valor para a mesma coisa, mesmo com outras palavras ("casa" num, "imóvel" no outro). Só é chamado quando a resposta traz dinheiro, data, porcentagem ou quantidade e outro registro traz outro valor desse tipo, no máximo 8 por resposta. Se é a mesma coisa e o valor não foi substituído, a resposta volta uma vez; repetida, sai com "outro registro traz outro valor". Se o modelo falha, fica só a comparação por palavras. O passo da execução mostra quantos foram perguntados e reprovados.
 - O registro da execução guarda o que a conferência achou, no passo `origens`.
 
 ## Páginas que se escrevem (F89.7)
@@ -146,6 +147,7 @@ Pacote: `crates/zylos-cerebro`. Guarda as páginas em Markdown, numa pasta que a
 - `cargo test -p zylos-regua-cerebro --test busca_unica -- --nocapture`: a nota da busca única nas 120 perguntas, e a conferência das origens nelas.
 - `cargo test -p zylos-agente origens`: a conferência das origens.
 - `cargo run -p zylos-verification --example sentido -- pedidos <pasta>`: os pedidos da prova do segundo modelo, com 60 frases certas e 60 erradas. Com as respostas na pasta, `-- contas <pasta>` dá a nota.
+- `cargo run -p zylos-verification --example valor -- pedidos <pasta>`: o mesmo para o valor que não bate, com 40 casos.
 - `ZYLOS_CEREBRO_BUSCA=unica ZYLOS_BOT=<bot> ZYLOS_CEREBRO_RESPOSTAS=<arquivo> cargo run -p zylos-exemplos --example segundo_cerebro`: as 120 perguntas com modelo de verdade.
 - `cargo test -p zylos-gateway --lib cerebro_busca`: todos os lugares ligados, um cliente por vez.
 - `zylos-cockpit-navegador`: a jornada "caderno" escreve uma nota ligada a outra pelo teclado e abre a busca, o mapa e o que mudou.
