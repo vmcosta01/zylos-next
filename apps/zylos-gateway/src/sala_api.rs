@@ -79,6 +79,8 @@ pub struct SalasApi {
     gerando_ata: Arc<Mutex<std::collections::HashSet<String>>>,
     /// Quem responde quando o agente é chamado pelo nome (F49.11).
     respondedor: Option<Arc<dyn Redator>>,
+    /// F49.20: pasta dos bots e o bot que responde, para mostrar o robô dele.
+    bot_do_agente: Option<(std::path::PathBuf, String)>,
     /// API de voz da resposta (F49.11), lida do ambiente na primeira vez.
     falador: Arc<std::sync::OnceLock<Option<Arc<dyn crate::sala_voz::Falador>>>>,
     /// Última foto de tela mostrada ao agente em cada sala (F49.11).
@@ -109,13 +111,23 @@ fn erro(mensagem: impl std::fmt::Display) -> Message {
     texto(&json!({ "tipo": "erro", "mensagem": mensagem.to_string() }))
 }
 
-/// A vez de uma sala com o agente respondendo; sai da lista ao cair.
-struct VezDeResponder(Arc<Mutex<std::collections::HashSet<String>>>, String);
+/// A vez de uma sala com o agente respondendo; ao cair, sai da lista e a sala fica sabendo
+/// que ele parou de pensar (F49.20).
+struct VezDeResponder {
+    api: SalasApi,
+    sala: String,
+}
 
 impl Drop for VezDeResponder {
     fn drop(&mut self) {
-        travar(&self.0).remove(&self.1);
+        travar(&self.api.respondendo).remove(&self.sala);
+        self.api.a_todos(&self.sala, &pensando(false));
     }
+}
+
+/// F49.20: o agente começou (`true`) ou parou de pensar na resposta.
+fn pensando(sim: bool) -> Message {
+    texto(&json!({ "tipo": "agente_estado", "pensando": sim }))
 }
 
 impl SalasApi {
@@ -126,6 +138,8 @@ impl SalasApi {
 
     /// F49.8: a ata é escrita pelo modelo do bot `ZYLOS_SALA_ATA_BOT`.
     pub fn com_modelo(mut self, cfg: Arc<zylos_pensar::Config>, cliente: reqwest::Client) -> Self {
+        self.bot_do_agente =
+            crate::sala_voz::bot_do_agente().map(|bot| (cfg.pasta_bots.clone(), bot));
         self.respondedor = crate::sala_voz::bot_do_agente().map(|bot| {
             Arc::new(RedatorDoBot::do_bot(cfg.clone(), cliente.clone(), bot)) as Arc<dyn Redator>
         });
@@ -607,10 +621,15 @@ impl SalasApi {
         }
         let imagem = tela.map(|t| t.base64);
         let falador = self.falador().cloned();
+        let vez = VezDeResponder {
+            api: self.clone(),
+            sala: sala.to_string(),
+        };
+        self.a_todos(sala, &pensando(true));
         let (api, sala) = (self.clone(), sala.to_string());
         tokio::spawn(async move {
             // Solta a vez da sala em qualquer saída, até num pânico.
-            let _vez = VezDeResponder(api.respondendo.clone(), sala.clone());
+            let _vez = vez;
             let inicio = std::time::Instant::now();
             let resposta = tokio::time::timeout(
                 crate::sala_voz::PRAZO_RESPOSTA,
@@ -678,6 +697,21 @@ impl SalasApi {
         });
     }
 
+    /// F49.20: nome e robô do agente, e se ele está pensando numa resposta.
+    fn apresentar_agente(&self, sala: &str) -> Message {
+        let nome = crate::sala_voz::nome_do_agente();
+        let robo = match &self.bot_do_agente {
+            Some((pasta, bot)) => crate::robos::do_bot(pasta, bot),
+            None => zylos_contrato::robo::Robo::automatico(&nome),
+        };
+        texto(&json!({
+            "tipo": "agente_estado",
+            "nome": nome,
+            "robo": crate::robos::json(robo),
+            "pensando": travar(&self.respondendo).contains(sala),
+        }))
+    }
+
     /// Manda cada aviso a quem está conectado; quem foi recusado tem a conexão fechada e
     /// quem foi aprovado recebe antes os servidores ICE, com credencial só dele.
     fn entregar(&self, sala: &str, envios: Envios, turn: Option<&Turn>) {
@@ -687,6 +721,12 @@ impl SalasApi {
             .filter(|(_, aviso)| matches!(aviso, Aviso::Aprovado { .. }))
             .filter_map(|(id, _)| Some((id.clone(), self.salas().passe_de_volta(sala, id)?)))
             .collect();
+        let escutando = self.salas().escutando(sala);
+        let agente = (escutando
+            && envios.iter().any(|(_, a)| {
+                matches!(a, Aviso::Aprovado { .. } | Aviso::Escuta { ligada: true })
+            }))
+        .then(|| self.apresentar_agente(sala));
         let conexoes = travar(&self.conexoes);
         for (destino, aviso) in envios {
             let passe = passes.remove(&destino);
@@ -720,6 +760,18 @@ impl SalasApi {
             let _ = tx.send(texto(&aviso));
             if let Some(passe) = passe {
                 let _ = tx.send(texto(&json!({ "tipo": "passe", "passe": passe })));
+            }
+            // F49.20: quem entra com o agente já ligado também fica sabendo que ele ouve.
+            if let Some(agente) = &agente {
+                if matches!(aviso, Aviso::Aprovado { .. }) {
+                    let _ = tx.send(texto(&Aviso::Escuta { ligada: true }));
+                }
+                if matches!(
+                    aviso,
+                    Aviso::Aprovado { .. } | Aviso::Escuta { ligada: true }
+                ) {
+                    let _ = tx.send(agente.clone());
+                }
             }
             if aviso == Aviso::Recusado {
                 let _ = tx.send(Message::Close(None));

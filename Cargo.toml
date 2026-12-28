@@ -32,11 +32,15 @@ members = [
     "crates/zylos-bancada",
     "crates/zylos-browser",
     "crates/zylos-browser-takeover",
+    "crates/zylos-cerebro",
     "crates/zylos-channels",
     "crates/zylos-celular-canal",
+    "crates/zylos-celular-tunel",
     "crates/zylos-cli-skill-gen",
     "crates/zylos-computer-view",
     "crates/zylos-egress",
+    "crates/zylos-licoes",
+    "crates/zylos-estudos",
     "crates/zylos-empresa",
     "crates/zylos-evidence-ledger",
     "crates/zylos-documentos",
@@ -75,6 +79,7 @@ members = [
     "crates/zylos-rag",
     "crates/zylos-tokens",
     "crates/zylos-juridico",
+    "crates/zylos-telas",
     "crates/zylos-word",
     "crates/zylos-minutas",
     "crates/zylos-juridico-ferramentas",
@@ -104,6 +109,7 @@ members = [
     "crates/zylos-terminais",
     "tests/zylos-e2e",
     "tests/zylos-rede-ruim",
+    "tests/zylos-terminal-bench",
     "xtask",
 ]
 # F24: crates sem dono foram movidos para arquivo/crates/ (fora da compilação; ver arquivo/README.md).
@@ -184,6 +190,7 @@ zylos-panel = { path = "crates/zylos-panel" }
 zylos-processos = { path = "crates/zylos-processos" }
 zylos-sandbox = { path = "crates/zylos-sandbox" }
 zylos-skills = { path = "crates/zylos-skills" }
+zylos-cerebro = { path = "crates/zylos-cerebro" }
 zylos-documentos = { path = "crates/zylos-documentos" }
 zylos-avaliacao = { path = "crates/zylos-avaliacao" }
 
@@ -218,6 +225,7 @@ zylos-empresa = { path = "crates/zylos-empresa" }
 zylos-rag = { path = "crates/zylos-rag" }
 zylos-tokens = { path = "crates/zylos-tokens" }
 zylos-juridico = { path = "crates/zylos-juridico" }
+zylos-telas = { path = "crates/zylos-telas" }
 zylos-word = { path = "crates/zylos-word" }
 zylos-minutas = { path = "crates/zylos-minutas" }
 zylos-bancos-locais = { path = "crates/zylos-bancos-locais" }
@@ -226,6 +234,8 @@ zylos-juridico-ferramentas = { path = "crates/zylos-juridico-ferramentas" }
 zylos-agente = { path = "crates/zylos-agente" }
 zylos-vault = { path = "crates/zylos-vault" }
 zylos-egress = { path = "crates/zylos-egress" }
+zylos-licoes = { path = "crates/zylos-licoes" }
+zylos-estudos = { path = "crates/zylos-estudos" }
 zylos-assinatura = { path = "crates/zylos-assinatura" }
 zylos-search-mcp = { path = "crates/zylos-search-mcp" }
 async-stream = "0.3"

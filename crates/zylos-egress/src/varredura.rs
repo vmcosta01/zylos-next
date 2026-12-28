@@ -331,6 +331,21 @@ static CPF: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b").unwrap());
 static CNPJ: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\b\d{2}\.?\d{3}\.?\d{3}/?\d{4}-?\d{2}\b").unwrap());
+/// O formato de 31/07/2026, com letras. É outra busca para não engolir o começo de um CNPJ
+/// numérico: em "identificado-11.222..." ela casaria até o "11".
+static CNPJ_COM_LETRAS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\b[0-9A-Z]{2}\.?[0-9A-Z]{3}\.?[0-9A-Z]{3}/?[0-9A-Z]{4}-?[0-9]{2}\b").unwrap()
+});
+
+fn cnpjs(texto: &str) -> impl Iterator<Item = regex::Match<'_>> {
+    let com_letras = CNPJ_COM_LETRAS
+        .find_iter(texto)
+        .filter(|m| m.as_str().contains(|c: char| c.is_ascii_alphabetic()));
+    CNPJ.find_iter(texto)
+        .chain(com_letras)
+        .filter(|m| validate_cnpj(m.as_str()))
+}
+
 static CARTAO: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\b(?:\d[ \-]?){12,18}\d\b").unwrap());
 static TELEFONE: LazyLock<Regex> = LazyLock::new(|| {
@@ -536,7 +551,7 @@ pub fn tipos_no_texto(texto: &str, segredos: &Segredos) -> BTreeSet<Tipo> {
     if CPF.find_iter(texto).any(|m| validate_cpf(m.as_str())) {
         t.insert(Tipo::Cpf);
     }
-    if CNPJ.find_iter(texto).any(|m| validate_cnpj(m.as_str())) {
+    if cnpjs(texto).next().is_some() {
         t.insert(Tipo::Cnpj);
     }
     if CARTAO.find_iter(texto).any(|m| {
@@ -586,11 +601,7 @@ pub fn trechos_no_texto(texto: &str, segredos: &Segredos) -> Vec<(Tipo, usize, u
             .filter(|m| validate_cpf(m.as_str()))
             .map(|m| (Tipo::Cpf, m.start(), m.end())),
     );
-    t.extend(
-        CNPJ.find_iter(texto)
-            .filter(|m| validate_cnpj(m.as_str()))
-            .map(|m| (Tipo::Cnpj, m.start(), m.end())),
-    );
+    t.extend(cnpjs(texto).map(|m| (Tipo::Cnpj, m.start(), m.end())));
     t.extend(
         CARTAO
             .find_iter(texto)
@@ -785,6 +796,16 @@ mod tests {
     fn cnpj_valido_e_invalido() {
         assert_eq!(tipos("11.222.333/0001-81"), ["cnpj"]);
         assert!(tipos("11.222.333/0001-82").is_empty());
+        // CNPJ com letras nas 12 primeiras posições, com e sem pontuação.
+        assert_eq!(tipos("12.ABC.345/01DE-35"), ["cnpj"]);
+        assert_eq!(tipos("12.abc.345/01de-35"), ["cnpj"]);
+        assert_eq!(tipos("12ABC34501DE35"), ["cnpj"]);
+        assert_eq!(tipos("12abc34501de35"), ["cnpj"]);
+        // Dígito verificador errado.
+        assert!(tipos("12.ABC.345/01DE-36").is_empty());
+        assert!(tipos("código 12ABC34501DE36").is_empty());
+        // O numérico colado numa palavra continua achado.
+        assert_eq!(tipos("identificado-11.222.333/0001-81"), ["cnpj"]);
     }
 
     #[test]

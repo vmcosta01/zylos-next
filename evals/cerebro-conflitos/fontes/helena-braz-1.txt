@@ -1,0 +1,2 @@
+id=helena-braz-1;tipo=documento;cliente=helena-braz;data=2026-01-20
+Declaração de bens entregue por Helena Braz e elaborada por Sérgio Fontes, com a composição do inventário do pai. O sítio da família tem {{helena_braz_c1a}}, conforme a escritura apresentada. O documento também lista os bens móveis, um trator antigo e o saldo das contas bancárias do falecido.

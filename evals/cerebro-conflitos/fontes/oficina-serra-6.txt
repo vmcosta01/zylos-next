@@ -1,0 +1,2 @@
+id=oficina-serra-6;tipo=nota;cliente=oficina-serra;data=2026-06-18
+Relato de Patrícia Nunes, que acompanhou a entrega do segundo lote à Oficina Serra Verde: o caminhão do fornecedor saiu do pátio às {{oficina_serra_c2b}}. Segundo ela, o veículo aguardou a liberação do portão antes de partir. O registro foi feito no celular dela no momento da saída.

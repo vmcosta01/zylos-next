@@ -1,0 +1,2 @@
+id=helena-braz-4;tipo=conversa;cliente=helena-braz;data=2026-04-25
+Em conversa registrada por Ana Beatriz Lima, o avaliador informou que o desconto da avaliação do sítio de Helena Braz mudou. O percentual que vale agora é {{helena_braz_m1n}}, porque a nova estrada de acesso ficou pronta. A equipe deve adotar esse percentual nos cálculos da partilha.
