@@ -1249,6 +1249,7 @@ impl zylos_agente::subagentes::Delegador for DelegadorGateway {
                 gasto: e.gasto.clone(),
                 fontes_lidas: e.fontes_lidas.iter().cloned().collect(),
                 segundos_parado: parado,
+                sem_testar: e.deixou_sem_testar(),
             },
             None => zylos_agente::subagentes::Delegado {
                 execucao_id: id.to_string(),
@@ -1258,6 +1259,7 @@ impl zylos_agente::subagentes::Delegador for DelegadorGateway {
                 gasto: Default::default(),
                 fontes_lidas: Vec::new(),
                 segundos_parado: 0.0,
+                sem_testar: false,
             },
         }
     }

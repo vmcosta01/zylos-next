@@ -232,6 +232,13 @@ impl Estado {
         }
     }
 
+    /// Um subagente que não pode rodar testes mudou arquivos: o teste verde de antes não vale
+    /// mais, e quem chamou testa.
+    pub fn filha_deixou_sem_testar(&mut self) {
+        self.sujo = true;
+        self.teste_em_fundo = None;
+    }
+
     /// Registra uma chamada de ferramenta. `rodou` é falso para a que foi negada, barrada ou
     /// cancelada; `passou_teste` é o `passou` dos dados de `testes.rodar` (sem ele, vale o
     /// `erro` da chamada).

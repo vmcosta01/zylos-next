@@ -457,6 +457,22 @@ pub fn dispensa_aprovacao_pelo_alvo(nome: &str, cfg: &SecaoAprovacao) -> bool {
 }
 
 impl Execucao {
+    /// Subagente cujo papel nega `testes.rodar` (como o `simplificador-codigo`): não tem como
+    /// testar o que mudou, então quem chamou testa.
+    fn testes_ficam_com_quem_chamou(&self) -> bool {
+        self.pai_id.is_some()
+            && self
+                .aprovacao
+                .negar
+                .iter()
+                .any(|r| !r.contains('(') && casa_padrao(r, pre_parada::TESTES))
+    }
+
+    /// O subagente mudou arquivos que quem chamou ainda precisa testar?
+    pub fn deixou_sem_testar(&self) -> bool {
+        self.pre_parada.sujo && self.testes_ficam_com_quem_chamou()
+    }
+
     pub fn nova(p: PedidoExecucao) -> Self {
         let agora = Utc::now();
         let mut mensagens = p.historico;
@@ -4197,7 +4213,7 @@ impl Agente {
                         continue;
                     }
                     // F40.3: mudou arquivos? Só encerra com `testes.rodar` verde depois disso.
-                    let tem_testes = self.exige_testes(e);
+                    let tem_testes = !e.testes_ficam_com_quem_chamou() && self.exige_testes(e);
                     // Só a execução principal com poder de delegar pede o simplificador
                     // (senão o próprio simplificador entraria em laço).
                     let pode_simplificar = e.pai_id.is_none()
@@ -5746,6 +5762,7 @@ impl Agente {
             let mut testes_no_fundo = None;
             // Quem roda código e compara a pasta diz se algum arquivo mudou.
             let mut mudou_arquivos = None;
+            let mut filha_sem_testar = false;
             let mut skill_usada: Option<SkillUsada> = None;
             let mut interface = None;
             let mut fontes = Vec::new();
@@ -5781,6 +5798,8 @@ impl Agente {
                         || c.nome == achar_na_tela::ACHAR;
                     if filho {
                         lidas_filha = k.fontes_lidas;
+                        filha_sem_testar =
+                            s.dados.as_ref().is_some_and(|d| d["sem_testar"] == true);
                     }
                     diff = k.diff;
                     cartao = s
@@ -5908,6 +5927,9 @@ impl Agente {
                     erro,
                     passou_teste,
                 );
+                if filha_sem_testar {
+                    e.pre_parada.filha_deixou_sem_testar();
+                }
                 // C6/C1: o que foi gravado é conferido antes de encerrar.
                 if rodou && !erro {
                     if let Some(p) = self.ferramentas.perfil(&c.nome) {

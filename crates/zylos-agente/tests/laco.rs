@@ -1322,6 +1322,7 @@ impl subagentes::Delegador for DelegadorFalso {
             },
             fontes_lidas: Vec::new(),
             segundos_parado: 0.0,
+            sem_testar: false,
         }
     }
 }
@@ -3980,6 +3981,79 @@ async fn insistir_em_encerrar_sem_testar_falha_sem_verificacao() {
     assert_eq!(e.estado, EstadoExecucao::Falhou);
     assert_eq!(e.motivo_fim, Some(MotivoFim::SemVerificacao));
     assert!(e.erro.unwrap().starts_with("encerrou sem verificação"));
+}
+
+/// Filha de verdade com o papel do `simplificador-codigo`: grava e não pode rodar testes.
+#[derive(Default)]
+struct SimplificadorSemTestes(Mutex<Option<Execucao>>);
+
+#[async_trait]
+impl subagentes::Delegador for SimplificadorSemTestes {
+    async fn iniciar(&self, p: subagentes::PedidoDelegacao) -> Result<String, String> {
+        let mut e = Execucao::nova(pedido(&p.tarefa));
+        e.pai_id = Some(p.pai_id);
+        e.aprovacao.negar.push("testes.rodar".into());
+        *self.0.lock().unwrap() = Some(e);
+        Ok("filha".into())
+    }
+    async fn esperar(&self, id: &str, cancelar: CancellationToken) -> subagentes::Delegado {
+        let mut e = self.0.lock().unwrap().take().unwrap();
+        let c = Roteiro::com(vec![
+            chamadas(&[("w", "arquivos.escrever", json!({"texto": "a.rs"}))]),
+            texto("Simplifiquei a.rs."),
+        ]);
+        Agente::novo(c, com_escrita_e_testes(Some(vec![])))
+            .executar_existente(&mut e, cancelar)
+            .await;
+        let fim = subagentes::Delegado {
+            execucao_id: id.into(),
+            estado: e.estado,
+            resposta: e.resposta.clone(),
+            erro: e.erro.clone(),
+            gasto: e.gasto.clone(),
+            fontes_lidas: Vec::new(),
+            segundos_parado: 0.0,
+            sem_testar: e.deixou_sem_testar(),
+        };
+        *self.0.lock().unwrap() = Some(e);
+        fim
+    }
+}
+
+/// Defeito 245: o simplificador que editava terminava "falhou" por não poder rodar testes.
+/// Ele conclui, e quem o chamou não encerra sem testar o que ele mudou.
+#[tokio::test]
+async fn simplificador_que_edita_conclui_e_quem_chamou_testa() {
+    let c = Roteiro::com(vec![
+        chamadas(&[("w", "arquivos.escrever", json!({"texto": "a.rs"}))]),
+        chamadas(&[("t1", "testes.rodar", json!({}))]),
+        chamadas(&[(
+            "d",
+            "agente.delegar",
+            json!({"perfil": "simplificador-codigo", "tarefa": "Simplifique a.rs"}),
+        )]),
+        texto("Pronto."),
+        chamadas(&[("t2", "testes.rodar", json!({}))]),
+        texto("Pronto, testado de novo."),
+    ]);
+    let mut r = com_escrita_e_testes(Some(vec![true, true]));
+    for f in zylos_ferramentas::embutidas::todas() {
+        if f.perfil().nome == "agente.delegar" {
+            r.registrar_arc(f).unwrap();
+        }
+    }
+    let d = Arc::new(SimplificadorSemTestes::default());
+    let e = Agente::novo(c.clone(), r)
+        .com_delegador(d.clone(), 0)
+        .executar(pedido("mude a.rs"), CancellationToken::new())
+        .await;
+    let filha = d.0.lock().unwrap().take().unwrap();
+    assert_eq!(filha.estado, EstadoExecucao::Concluida, "{:?}", filha.erro);
+    assert!(e.pre_parada.simplificado);
+    let notas = notas_de_verificacao(&c);
+    assert_eq!(notas.len(), 1, "{notas:#?}");
+    assert!(notas[0].contains("ainda não foram compilados e testados"));
+    assert_eq!(e.resposta.as_deref(), Some("Pronto, testado de novo."));
 }
 
 /// Aceite de 23/12: escrever um texto numa pasta sem projeto terminava "falhou" porque
