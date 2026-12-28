@@ -15,6 +15,7 @@ actions:
   - id: create_issue
     description: Create an issue on a repository
     method: POST
+    tipo: escreve
     url_template: https://api.github.com/repos/{owner}/{repo}/issues
     requires_approval: false
     body_schema:
@@ -29,6 +30,7 @@ actions:
   - id: create_pull_request
     description: Create a pull request
     method: POST
+    tipo: escreve
     url_template: https://api.github.com/repos/{owner}/{repo}/pulls
     requires_approval: true
     body_schema:
@@ -44,11 +46,13 @@ actions:
   - id: list_repos
     description: List repositories for the authenticated user
     method: GET
+    tipo: le
     url_template: https://api.github.com/user/repos?type={type}&sort={sort}&per_page={per_page}
     requires_approval: false
 
   - id: get_file_contents
     description: Get contents of a file from a repository
     method: GET
+    tipo: le
     url_template: https://api.github.com/repos/{owner}/{repo}/contents/{path}?ref={ref}
     requires_approval: false

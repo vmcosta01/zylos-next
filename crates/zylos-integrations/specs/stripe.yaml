@@ -13,12 +13,14 @@ actions:
   - id: list_customers
     description: List all customers
     method: GET
+    tipo: le
     url_template: https://api.stripe.com/v1/customers?limit={limit}
     requires_approval: false
 
   - id: create_customer
     description: Create a new customer
     method: POST
+    tipo: escreve
     url_template: https://api.stripe.com/v1/customers
     requires_approval: true
     body_schema:
@@ -32,12 +34,14 @@ actions:
   - id: list_charges
     description: List charges with optional filtering
     method: GET
+    tipo: le
     url_template: https://api.stripe.com/v1/charges?limit={limit}&customer={customer}
     requires_approval: false
 
   - id: create_payment_intent
     description: Create a PaymentIntent for accepting payments
     method: POST
+    tipo: escreve
     url_template: https://api.stripe.com/v1/payment_intents
     requires_approval: true
     body_schema:
@@ -54,12 +58,14 @@ actions:
   - id: list_subscriptions
     description: List active subscriptions
     method: GET
+    tipo: le
     url_template: https://api.stripe.com/v1/subscriptions?status={status}&limit={limit}
     requires_approval: false
 
   - id: create_refund
     description: Refund a charge or payment intent
     method: POST
+    tipo: apaga
     url_template: https://api.stripe.com/v1/refunds
     requires_approval: true
     body_schema:
@@ -73,5 +79,6 @@ actions:
   - id: list_invoices
     description: List invoices
     method: GET
+    tipo: le
     url_template: https://api.stripe.com/v1/invoices?limit={limit}&customer={customer}
     requires_approval: false

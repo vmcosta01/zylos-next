@@ -155,6 +155,7 @@ pub mod importar_conversa;
 pub mod integrations_panel;
 pub mod metodos_que_faltam;
 pub use integrations_panel::IntegrationsPanel;
+pub mod conectores_painel;
 pub mod openapi_panel;
 pub use openapi_panel::ApisOpenApiPanel;
 pub mod auth_login;

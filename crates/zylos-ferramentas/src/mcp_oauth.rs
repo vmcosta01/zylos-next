@@ -352,7 +352,10 @@ pub async fn descobrir(
             break;
         }
     }
-    let recurso = recurso.ok_or("o servidor MCP não publica os metadados do recurso protegido")?;
+    // Servidor que segue a versão 2025-03-26 do MCP (o da Atlassian) não publica o recurso: nela
+    // o servidor de autorização é a própria origem do MCP.
+    let recurso = recurso
+        .unwrap_or_else(|| json!({"authorization_servers": [mcp.origin().ascii_serialization()]}));
     let emissor = recurso["authorization_servers"][0]
         .as_str()
         .ok_or("os metadados do recurso não dizem o servidor de autorização")?;
@@ -715,7 +718,7 @@ fn formulario_confirmacao(estado: &str, errou: bool) -> String {
         ""
     };
     format!(
-        "<p>Digite o código de confirmação que o zylos mostrou no terminal.</p>{aviso}\
+        "<p>Digite o código de confirmação que o zylos mostrou.</p>{aviso}\
          <form method=\"post\" action=\"/callback\">\
          <input type=\"hidden\" name=\"state\" value=\"{}\">\
          <input name=\"confirmacao\" autocomplete=\"off\" autofocus>\

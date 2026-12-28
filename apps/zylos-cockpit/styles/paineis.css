@@ -258,3 +258,7 @@ dialog.janela.assistente { width: min(760px, calc(100% - 32px)); overflow: hidde
   .caderno-voltar { display: inline-flex; }
   .caderno.com-nota:not(.com-mapa) .runs-list, .caderno:not(.com-nota) .runs-detail > :not(.alert) { display: none; }
 }
+
+/* Conectores (85.11) */
+.conector-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); gap: var(--space-4); }
+.conector-cartao { border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--space-4); }

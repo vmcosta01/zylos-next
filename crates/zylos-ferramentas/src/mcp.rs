@@ -81,6 +81,7 @@ use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{mpsc::UnboundedSender, oneshot, Mutex};
 
+use crate::conectores::{classificar, parece_apagar, TUDO_QUE_MUDA};
 use crate::{Contexto, Efeito, ErroFerramenta, Ferramenta, Parte, Perfil, Saida};
 
 pub const VERSAO_PROTOCOLO: &str = "2025-06-18";
@@ -145,6 +146,10 @@ pub struct ConfigServidor {
     /// `_meta`" e permite repetir sozinho depois de uma queda. Padrão: não confiar.
     #[serde(default)]
     pub confiar_idempotencia: bool,
+    /// Confiar no `readOnlyHint` deste servidor (85.11): a ação que ele declara só de leitura
+    /// passa sem aprovação. Fica ligado nos conectores do catálogo, que são oficiais. Padrão: não.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub confiar_leitura: bool,
     /// `client_id` OAuth registrado à mão, para servidores sem registro automático (F37.16).
     #[serde(default)]
     pub oauth_client_id: Option<String>,
@@ -170,7 +175,7 @@ pub struct ConfigServidor {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub oauth_grupo: Option<String>,
     /// Ferramentas (nome original) que sempre pedem aprovação: nem `[aprovacao]nunca` nem
-    /// modo algum dispensam.
+    /// modo algum dispensam. `"*"` = todas as que não são só leitura.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sempre_aprovar: Vec<String>,
     /// URIs de recursos a assinar com `resources/subscribe` após o `initialized` (F79.15).
@@ -230,7 +235,7 @@ impl ConfigServidor {
     /// segredo e não entram nem no hash. JSON canônico: `BTreeMap` já ordena as chaves.
     pub fn impressao(&self) -> String {
         use sha2::{Digest, Sha256};
-        let canon = json!({
+        let mut canon = json!({
             "comando": self.comando,
             "args": self.args,
             "url": self.url,
@@ -251,6 +256,10 @@ impl ConfigServidor {
             "env": self.env.keys().collect::<Vec<_>>(),
             "cabecalhos": self.cabecalhos.keys().collect::<Vec<_>>(),
         });
+        // Só quando ligado: a impressão dos servidores que já existiam não muda.
+        if self.confiar_leitura {
+            canon["confiar_leitura"] = json!(true);
+        }
         format!(
             "{:x}",
             Sha256::digest(serde_json::to_string(&canon).unwrap_or_default())
@@ -1650,13 +1659,7 @@ pub async fn ferramentas_do_servidor(
             continue;
         }
         let custo = cfg.custo_da_ferramenta(&a.name);
-        let efeito = cfg
-            .efeitos
-            .get(&a.name)
-            .copied()
-            .or(cfg.efeito)
-            .unwrap_or(Efeito::EscritaExterna);
-        let obrigatoria = cfg.sempre_aprovar.contains(&a.name);
+        let tipo = classificar(cfg, &a.name, a.annotations.as_ref());
         let idempotente = a
             .annotations
             .as_ref()
@@ -1673,7 +1676,7 @@ pub async fn ferramentas_do_servidor(
             a.description
                 .unwrap_or_else(|| format!("Ferramenta {} do servidor MCP {}", a.name, cfg.nome)),
             esquema,
-            efeito,
+            tipo.efeito,
         )
         // Os argumentos vão para outro processo ou servidor, qualquer que seja o efeito.
         .com_envio_para_fora(true)
@@ -1681,7 +1684,7 @@ pub async fn ferramentas_do_servidor(
         .que_usa_outro_processo()
         .com_conteudo_externo()
         .com_idempotencia(idempotente)
-        .com_aprovacao_obrigatoria(obrigatoria)
+        .com_aprovacao_obrigatoria(tipo.sempre_aprovar)
         .com_impressao_config(cfg.impressao())
         .com_tempo_limite(TEMPO_LONGO + Duration::from_secs(5));
         if let Some(c) = custo {
@@ -1924,6 +1927,17 @@ impl Ferramenta for Geral {
                             "{f} já é a ferramenta {registrada}: chame-a direto"
                         )));
                     }
+                    // Aqui a aprovação pode valer para a conversa inteira. A ação que a exige a
+                    // cada uso só passa depois de virar ferramenta própria.
+                    let sempre = format!("mcp.{nome}.{TUDO_QUE_MUDA}");
+                    let anunciada = c.listar().await?.into_iter().find(|x| x.name == f);
+                    let anotacoes = anunciada.and_then(|x| x.annotations);
+                    if self.conhecidas.contains(&sempre) || parece_apagar(f, anotacoes.as_ref()) {
+                        return Err(ErroFerramenta::ArgumentosInvalidos(format!(
+                            "{f} pede aprovação a cada uso: recarregue os servidores MCP para ela \
+                             virar ferramenta própria"
+                        )));
+                    }
                     let args = a.get("argumentos").cloned().unwrap_or_else(|| json!({}));
                     chamar_com_referencias(c, f, args, ctx).await
                 }
@@ -2101,11 +2115,13 @@ pub async fn carregar(arquivo: &ArquivoMcp) -> Carga {
     // Uma ferramenta de `sempre_aprovar` que o servidor só anunciou depois de conectar também
     // fica fora de `mcp.chamar`, que não leva a aprovação obrigatória.
     for s in arquivo.servidores.iter().filter(|s| s.ligado) {
-        conhecidas.extend(
-            s.sempre_aprovar
-                .iter()
-                .map(|n| format!("mcp.{}.{}", s.nome, nome_interno(n))),
-        );
+        conhecidas.extend(s.sempre_aprovar.iter().map(|n| {
+            let ferramenta = match n.as_str() {
+                TUDO_QUE_MUDA => n.clone(),
+                _ => nome_interno(n),
+            };
+            format!("mcp.{}.{ferramenta}", s.nome)
+        }));
     }
     c.ferramentas
         .extend(ferramentas_gerais(&c.clientes, &conhecidas));
@@ -2959,6 +2975,56 @@ for linha in sys.stdin:
             .await
             .unwrap_err();
         assert!(matches!(e, ErroFerramenta::ArgumentosInvalidos(_)), "{e}");
+    }
+
+    /// 85.11: a aprovação de `mcp.chamar` pode valer para a conversa; quem apaga, e tudo num
+    /// servidor com `sempre_aprovar = ["*"]`, não passa por ela.
+    #[tokio::test]
+    async fn chamar_recusa_o_que_pede_aprovacao_a_cada_uso() {
+        let Some(py) = python() else {
+            eprintln!("sem python: teste pulado");
+            return;
+        };
+        let d = tempfile::tempdir().unwrap();
+        let script = d.path().join("srv.py");
+        std::fs::write(&script, SERVIDOR_PY).unwrap();
+        let servidor = |nome: &str, sempre_aprovar: Vec<String>| ConfigServidor {
+            nome: nome.into(),
+            comando: Some(py.clone()),
+            args: vec![script.to_string_lossy().into_owned()],
+            sempre_aprovar,
+            ligado: true,
+            ..Default::default()
+        };
+        let carga = carregar(&ArquivoMcp {
+            servidores: vec![
+                servidor("comum", vec![]),
+                servidor("rigido", vec!["*".into()]),
+            ],
+            ..Default::default()
+        })
+        .await;
+        let mut r = Registro::novo();
+        for f in carga.ferramentas {
+            r.registrar_arc(f).unwrap();
+        }
+        for (servidor, ferramenta, recusa) in [
+            ("comum", "delete_tudo", true),
+            ("rigido", "nova", true),
+            ("comum", "nova", false),
+        ] {
+            let e = r
+                .chamar(
+                    "mcp.chamar",
+                    json!({"servidor": servidor, "ferramenta": ferramenta}),
+                    &Contexto::default(),
+                )
+                .await
+                .map(|_| String::new())
+                .unwrap_or_else(|e| e.to_string());
+            let recusou = e.contains("pede aprovação a cada uso");
+            assert_eq!(recusou, recusa, "{servidor} {ferramenta}: {e}");
+        }
     }
 
     #[tokio::test]

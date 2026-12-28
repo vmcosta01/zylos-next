@@ -14,6 +14,7 @@ actions:
   - id: create_issue
     description: Create a new issue in Linear
     method: POST
+    tipo: escreve
     url_template: https://api.linear.app/graphql
     requires_approval: false
     body_schema:
@@ -30,17 +31,20 @@ actions:
   - id: list_issues
     description: Search and list issues
     method: POST
+    tipo: le
     url_template: https://api.linear.app/graphql
     requires_approval: false
 
   - id: update_issue
     description: Update an existing issue
     method: POST
+    tipo: escreve
     url_template: https://api.linear.app/graphql
     requires_approval: false
 
   - id: list_teams
     description: List all teams in the workspace
     method: POST
+    tipo: le
     url_template: https://api.linear.app/graphql
     requires_approval: false

@@ -189,6 +189,7 @@ rate_limit_rpm: 100
 actions:
   - id: create_issue
     description: Create a new issue
+    tipo: escreve
     method: POST
     url_template: https://api.linear.app/graphql
     requires_approval: false
@@ -200,10 +201,13 @@ actions:
 
   - id: list_issues
     description: List issues in a team
+    tipo: le
     method: GET
     url_template: https://api.linear.app/issues?team={team_id}
     requires_approval: false
 ```
+
+Toda ação diz o `tipo` dela: `le`, `escreve` ou `apaga` (o que não dá para desfazer). Sem ele, o arquivo não carrega.
 
 Campos opcionais: `scopes` (default vazio), `actions` (default vazio), `requires_approval` (default `false`), `rate_limit_rpm` (default `0` = ilimitado).
 
@@ -228,7 +232,7 @@ Achados são logados no audit trail com `decided_by = "sentinel"`. Em produção
 
 ### HITL (Human-in-the-Loop)
 
-Ações ou providers marcados com `requires_approval: true` retornam `IntegrationError::ApprovalRequired` antes de qualquer chamada HTTP, exigindo aprovação explícita.
+Ações de `tipo: apaga`, e ações ou providers marcados com `requires_approval: true`, retornam `IntegrationError::ApprovalRequired` antes de qualquer chamada HTTP, exigindo aprovação explícita.
 
 ### Audit trail
 

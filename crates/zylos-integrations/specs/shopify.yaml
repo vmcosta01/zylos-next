@@ -17,18 +17,21 @@ actions:
   - id: list_products
     description: List products from the store
     method: GET
+    tipo: le
     url_template: "https://{shop}.myshopify.com/admin/api/2024-10/products.json?limit={limit}"
     requires_approval: false
 
   - id: get_product
     description: Get a single product by ID
     method: GET
+    tipo: le
     url_template: "https://{shop}.myshopify.com/admin/api/2024-10/products/{product_id}.json"
     requires_approval: false
 
   - id: create_product
     description: Create a new product
     method: POST
+    tipo: escreve
     url_template: "https://{shop}.myshopify.com/admin/api/2024-10/products.json"
     requires_approval: true
     body_schema:
@@ -49,24 +52,28 @@ actions:
   - id: list_orders
     description: List orders with optional status filter
     method: GET
+    tipo: le
     url_template: "https://{shop}.myshopify.com/admin/api/2024-10/orders.json?status={status}&limit={limit}"
     requires_approval: false
 
   - id: get_order
     description: Get a single order by ID
     method: GET
+    tipo: le
     url_template: "https://{shop}.myshopify.com/admin/api/2024-10/orders/{order_id}.json"
     requires_approval: false
 
   - id: list_customers
     description: List customers
     method: GET
+    tipo: le
     url_template: "https://{shop}.myshopify.com/admin/api/2024-10/customers.json?limit={limit}"
     requires_approval: false
 
   - id: update_inventory
     description: Adjust inventory level for an item
     method: POST
+    tipo: escreve
     url_template: "https://{shop}.myshopify.com/admin/api/2024-10/inventory_levels/adjust.json"
     requires_approval: true
     body_schema:
