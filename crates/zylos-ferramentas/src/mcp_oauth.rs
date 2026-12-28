@@ -426,6 +426,8 @@ pub async fn registrar(
         .post(registration_endpoint)
         .json(&json!({
             "client_name": "zylos",
+            // Sem isto vale "web", e há servidor que recusa a volta para o próprio computador.
+            "application_type": "native",
             "redirect_uris": [redirect_uri],
             "grant_types": ["authorization_code", "refresh_token"],
             "response_types": ["code"],

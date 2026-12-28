@@ -60,6 +60,18 @@ fn responder(v: &Value) -> Response {
     Json(json!({"jsonrpc": "2.0", "id": id, "result": r})).into_response()
 }
 
+/// Como os que seguem o OpenID: volta para o próprio computador só de cliente `native`.
+async fn registrar(Json(v): Json<Value>) -> Response {
+    if v["application_type"] != "native" {
+        return (
+            StatusCode::BAD_REQUEST,
+            "cliente web não volta para 127.0.0.1",
+        )
+            .into_response();
+    }
+    Json(json!({"client_id": "cid"})).into_response()
+}
+
 async fn servico() -> String {
     let base = Base::default();
     let b = base.clone();
@@ -90,10 +102,7 @@ async fn servico() -> String {
         .route("/aberto", post(mcp_aberto))
         .route("/recurso", get(recurso))
         .route("/.well-known/oauth-authorization-server", get(metadados))
-        .route(
-            "/register",
-            post(|| async { Json(json!({"client_id": "cid"})) }),
-        )
+        .route("/register", post(registrar))
         .route("/authorize", get(autorizar))
         .route(
             "/token",
