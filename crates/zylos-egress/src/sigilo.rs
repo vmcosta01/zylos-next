@@ -108,9 +108,10 @@ fn padroes() -> Option<&'static Padroes> {
     static P: OnceLock<Option<Padroes>> = OnceLock::new();
     P.get_or_init(|| {
         Some(Padroes {
+            // PDF quebra a linha no meio do número, depois de um ponto ou do traço.
             // Cercado por não-dígito (ou borda): "12345678901234567890123" não é CNJ.
             cnj: Regex::new(
-                r"(?:^|\D)(\d{7}-\d{2}\.\d{4}\.\d\.\d{2}\.\d{4}|\d{7}-\d{2}/\d{4}|\d{4}\.\d{3}\.\d{6}-\d|\d{20})(?:\D|$)",
+                r"(?:^|\D)(\d{7}-\s{0,8}\d{2}\.\s{0,8}\d{4}\.\s{0,8}\d\.\s{0,8}\d{2}\.\s{0,8}\d{4}|\d{7}-\d{2}/\d{4}|\d{4}\.\d{3}\.\d{6}-\d|\d{20})(?:\D|$)",
             )
             .ok()?,
             marcadores: Regex::new(&format!(r"\b(?:{})\b", MARCADORES.join("|"))).ok()?,

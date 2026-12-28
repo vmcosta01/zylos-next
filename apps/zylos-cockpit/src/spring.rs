@@ -193,7 +193,7 @@ fn step_and_maybe_continue(inner: Rc<SpringInner>) {
 }
 
 /// Detecta `prefers-reduced-motion: reduce` via window.matchMedia.
-fn prefers_reduced_motion() -> bool {
+pub(crate) fn prefers_reduced_motion() -> bool {
     web_sys::window()
         .and_then(|w| {
             w.match_media("(prefers-reduced-motion: reduce)")

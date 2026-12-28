@@ -46,6 +46,7 @@ fn mostrar(ajustes: &Ajustes) -> Response {
         "travado_por": {
             "copia": travado_por("ZYLOS_BACKUP_A_CADA_HORAS"),
             "resumo_manha": travado_por("ZYLOS_RESUMO_MANHA"),
+            "resumo_antes": travado_por("ZYLOS_RESUMO_ANTES"),
         },
         "ultima_copia": ultima,
     }))

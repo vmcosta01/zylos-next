@@ -123,6 +123,11 @@ static FORMATOS: LazyLock<Vec<(Categoria, Regex)>> = LazyLock::new(|| {
             Categoria::Documento,
             r"\b\d{2}\.?\d{3}\.?\d{3}/?\d{4}-?\d{2}\b",
         ),
+        // CNPJ com letras (31/07/2026), à parte para não engolir o começo de um numérico.
+        (
+            Categoria::Documento,
+            r"(?i)\b[0-9A-Z]{2}\.?[0-9A-Z]{3}\.?[0-9A-Z]{3}/?[0-9A-Z]{4}-?[0-9]{2}\b",
+        ),
         (Categoria::Documento, r"\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b"),
         (
             Categoria::Telefone,
@@ -539,7 +544,8 @@ mod testes {
             "{limpo}"
         );
         assert!(!limpo.contains(&ana), "três letras não bastam: {limpo}");
-        for resto in ["529", "99888", "x@y"] {
+        // O valor inteiro: um pedaço curto pode sair por acaso no número fictício.
+        for resto in ["529.982.247-25", "99888-7766", "x@y.com"] {
             assert!(!limpo.contains(resto), "{limpo}");
         }
         assert_eq!(
@@ -548,6 +554,16 @@ mod testes {
             "o fictício não é trocado de novo"
         );
         assert_eq!(p.desfazer(&limpo).to_lowercase(), livre.to_lowercase());
+    }
+
+    #[test]
+    fn cnpj_com_letras_no_texto_livre_e_trocado() {
+        let mut p = Pseudonimos::novo();
+        let livre = "ré CNPJ 12.ABC.345/01DE-35";
+        let limpo = p.sensiveis(livre);
+        assert!(!limpo.contains("ABC"), "{limpo}");
+        assert_eq!(p.desfazer(&limpo), livre);
+        assert_eq!(p.sensiveis("lote 12ABC34501DE36"), "lote 12ABC34501DE36");
     }
 
     #[test]

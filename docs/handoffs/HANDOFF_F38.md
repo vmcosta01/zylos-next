@@ -23,7 +23,7 @@ A ordem de trabalho prevista é 38.1 → 38.2 → 38.3 → 38.4 → 38.5 → 38.
 | 38.7 | Ideia vetada não volta: consulta a `EstadoProposta::Rejeitada` e recusas da conversa antes de propor, com deduplicação por semelhança. Ideia recusada não volta, mesmo com outras palavras. Pedido de pessoa nunca é barrado. | `zylos-evolucao/src/vetos.rs`, `Evolucao::vetar_ideia`, `vetos`, `retirar_veto` |
 | 38.8 | Cache de respostas em pedidos determinísticos repetidos (`CachePedidos`) e `CerebroComCache` (opcional). Só guarda resposta final sem chamada de ferramenta. | `CachePedidos`, `CerebroComCache` |
 | 38.9 | Regra no 37.8: entrega declarada no início; a tarefa só termina quando ela existe. | `crates/zylos-agente/src/entrega.rs` |
-| 38.10 | Regra no 37.4: acima de um tamanho, tarefa grande começa no modo plano com `ZYLOS_RESUMO_ANTES=1`, resumo simples aprovado pelo Victor antes de qualquer código. | `crates/zylos-agente/src/porte.rs` |
+| 38.10 | Regra no 37.4: acima de um tamanho, tarefa grande começa no modo plano (ligado de fábrica nos bots que programam; ajuste na tela Preferências ou `ZYLOS_RESUMO_ANTES`), resumo simples aprovado pelo Victor antes de qualquer código. | `crates/zylos-agente/src/porte.rs` |
 
 ## 3. Blockers Conhecidos
 

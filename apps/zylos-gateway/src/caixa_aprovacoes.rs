@@ -15,7 +15,66 @@ use zylos_agente::Execucao;
 use zylos_approval::{ApprovalDecision, ApprovalStore, CreateApprovalRequest};
 use zylos_contrato::aprovacoes::Risco;
 use zylos_ferramentas::Efeito;
+use zylos_live_comm::approval::{
+    aprovacao_criada, aprovacao_decidida, AprovacaoDecidida, TOPICO_CRIADA, TOPICO_DECIDIDA,
+};
+use zylos_live_comm::{EventBus, ZylosEvent};
 use zylos_pensar::conversa::ChamadaFerramenta;
+
+/// Avisa as telas abertas (pelo `/events`) do que muda na caixa. Sem barramento, não faz nada.
+///
+/// Só quem administra a instalação, sempre do tenant local, assina o `/events`, que não separa
+/// tenants. Por isso o pedido de outro tenant não vira aviso: quem o receberia não pode vê-lo.
+#[derive(Clone, Default)]
+pub struct Avisos(Option<EventBus>);
+
+impl Avisos {
+    pub fn novo(bus: EventBus) -> Self {
+        Self(Some(bus))
+    }
+
+    /// Publica `evento` sobre um pedido de `tenant` (`None` é o local, como no banco).
+    pub async fn publicar(&self, tenant: Option<&str>, topico: &str, evento: ZylosEvent) {
+        if tenant.is_some_and(|t| t != zylos_agente::TENANT_LOCAL) {
+            return;
+        }
+        if let Some(bus) = &self.0 {
+            if let Err(e) = bus.publish(topico, evento, 1).await {
+                tracing::warn!(erro = %e, topico, "o aviso da aprovação não saiu");
+            }
+        }
+    }
+
+    /// Um pedido novo espera uma pessoa.
+    pub async fn criado(&self, store: &ApprovalStore, id: &str) {
+        if self.0.is_none() {
+            return;
+        }
+        match store.get(id).await {
+            // Decidido enquanto era aberto: o aviso da decisão já saiu.
+            Ok(p) if p.status != "pending" => {}
+            Ok(p) => {
+                self.publicar(p.tenant.as_deref(), TOPICO_CRIADA, aprovacao_criada(&p))
+                    .await
+            }
+            Err(e) => tracing::warn!(erro = %e, pedido = id, "o aviso do pedido novo não saiu"),
+        }
+    }
+
+    /// O pedido foi aprovado, negado ou venceu.
+    pub async fn decidido(&self, tenant: Option<&str>, d: &AprovacaoDecidida) {
+        self.publicar(tenant, TOPICO_DECIDIDA, aprovacao_decidida(d))
+            .await;
+    }
+}
+
+/// O nome da decisão no aviso.
+pub fn status_da_decisao(d: ApprovalDecision) -> &'static str {
+    match d {
+        ApprovalDecision::Refuse => "refused",
+        _ => "approved",
+    }
+}
 
 /// Uma decisão tomada na caixa que precisa chegar à execução.
 #[derive(Debug, Clone, PartialEq)]
@@ -41,6 +100,7 @@ pub enum Aberto {
 
 pub struct Ponte {
     pub store: Arc<ApprovalStore>,
+    pub avisos: Avisos,
     /// pedido na caixa → execução
     pedidos: DashMap<String, String>,
     /// execução → pedido na caixa
@@ -152,12 +212,54 @@ fn resumo_args(c: &ChamadaFerramenta) -> String {
     }
 }
 
+/// Fecha o pedido se quem esperava a decisão for interrompido (o cancelamento larga a espera
+/// no meio). [`EsperaDoPedido::terminou`] solta o pedido sem mexer nele.
+pub(crate) struct EsperaDoPedido {
+    aberto: Option<(Arc<Ponte>, ApprovalStore, String)>,
+}
+
+impl EsperaDoPedido {
+    pub(crate) fn nova(ponte: &Arc<Ponte>, store: &ApprovalStore, id: &str) -> Self {
+        Self {
+            aberto: Some((ponte.clone(), store.clone(), id.to_string())),
+        }
+    }
+
+    pub(crate) fn terminou(mut self) {
+        self.aberto = None;
+    }
+}
+
+impl Drop for EsperaDoPedido {
+    fn drop(&mut self) {
+        let Some((ponte, store, id)) = self.aberto.take() else {
+            return;
+        };
+        // Sem runtime, o gateway está fechando.
+        let Ok(rt) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
+        rt.spawn(async move {
+            let motivo = "o fluxo parou antes da resposta".to_string();
+            ponte
+                .fechar(&store, &id, ApprovalDecision::Refuse, Some(motivo))
+                .await;
+        });
+    }
+}
+
 impl Ponte {
     pub fn nova(store: Arc<ApprovalStore>) -> Arc<Ponte> {
+        Self::com_avisos(store, Avisos::default())
+    }
+
+    /// Como [`Ponte::nova`], avisando as telas abertas do que ela abre e fecha.
+    pub fn com_avisos(store: Arc<ApprovalStore>, avisos: Avisos) -> Arc<Ponte> {
         let (tx, rx) = mpsc::unbounded_channel();
         let (cartoes_tx, cartoes_rx) = mpsc::unbounded_channel();
         Arc::new(Ponte {
             store,
+            avisos,
             pedidos: DashMap::new(),
             por_execucao: DashMap::new(),
             tx,
@@ -215,8 +317,8 @@ impl Ponte {
                 regra: c.motivo.clone(),
             }]
         };
-        self.store
-            .do_tenant(tenant)
+        let store = self.store.do_tenant(tenant);
+        let id = store
             .create(CreateApprovalRequest {
                 bot_id: bot.to_string(),
                 tool_name: FERRAMENTA_CARTAO.into(),
@@ -235,7 +337,33 @@ impl Ponte {
                 ..Default::default()
             })
             .await
-            .map_err(|e| e.to_string())
+            .map_err(|e| e.to_string())?;
+        self.avisos.criado(&store, &id).await;
+        Ok(id)
+    }
+
+    /// Fecha o pedido em `store` e avisa as telas.
+    async fn fechar(
+        &self,
+        store: &ApprovalStore,
+        id: &str,
+        decisao: ApprovalDecision,
+        motivo: Option<String>,
+    ) {
+        if let Err(err) = store.decide(id, decisao, motivo.clone()).await {
+            tracing::debug!(erro = %err, pedido = id, "o pedido da caixa já estava fechado");
+            return;
+        }
+        let Ok(p) = store.get(id).await else {
+            return;
+        };
+        let d = AprovacaoDecidida {
+            approval_id: p.id,
+            status: status_da_decisao(decisao).into(),
+            decidido_por: None,
+            motivo,
+        };
+        self.avisos.decidido(p.tenant.as_deref(), &d).await;
     }
 
     /// A caixa decidiu `p`. Se ele é um cartão de projeto, avisa o projeto e devolve `true`.
@@ -283,8 +411,7 @@ impl Ponte {
                 } else {
                     ApprovalDecision::Refuse
                 };
-                let _ = store
-                    .decide(&r.id, d, Some("respondido no projeto".into()))
+                self.fechar(&store, &r.id, d, Some("respondido no projeto".into()))
                     .await;
             }
         }
@@ -497,15 +624,14 @@ impl Ponte {
                 }
             }
         };
+        self.avisos.criado(&store, &id).await;
         if let Some((aprovar, motivo)) = cedo {
             let d = if aprovar {
                 ApprovalDecision::AllowOnce
             } else {
                 ApprovalDecision::Refuse
             };
-            if let Err(err) = store.decide(&id, d, motivo).await {
-                tracing::debug!(erro = %err, pedido = %id, "pedido da caixa já estava fechado");
-            }
+            self.fechar(&store, &id, d, motivo).await;
         }
         Ok(Aberto::Pendente(id))
     }
@@ -558,6 +684,7 @@ impl Ponte {
             }
         }
         self.avulsos.insert(id.clone(), tx);
+        self.avisos.criado(&store, &id).await;
         // Uma decisão que chegou entre o `create` e o `insert` não achou quem avisar: confere
         // o estado de novo e avisa daqui.
         if let Ok(p) = store.get(&id).await {
@@ -580,12 +707,13 @@ impl Ponte {
             return;
         }
         let store = self.store.do_tenant(tenant);
-        if let Err(err) = store
-            .decide(pedido, ApprovalDecision::Refuse, Some(motivo.to_string()))
-            .await
-        {
-            tracing::debug!(erro = %err, pedido, "pedido avulso já estava fechado");
-        }
+        self.fechar(
+            &store,
+            pedido,
+            ApprovalDecision::Refuse,
+            Some(motivo.to_string()),
+        )
+        .await;
     }
 
     /// A caixa decidiu `pedido`. Se ele é de uma execução, avisa a execução; se é avulso,
@@ -684,9 +812,7 @@ impl Ponte {
         } else {
             ApprovalDecision::Refuse
         };
-        if let Err(err) = self.store.decide(&pedido, d, motivo).await {
-            tracing::debug!(erro = %err, pedido, "pedido da caixa já estava fechado");
-        }
+        self.fechar(&self.store, &pedido, d, motivo).await;
     }
 
     /// Onde vale a liberação que este pedido pendente criaria: `"conversa"` quando há
@@ -925,6 +1051,70 @@ mod tests {
         assert_eq!(d.execucao_id, "ex-1");
         assert!(!d.aprovar);
         assert!(p.pedido_de("ex-1").is_none());
+    }
+
+    /// O que saiu no barramento desde a última leitura: (tópico, id do pedido, estado).
+    fn avisados(
+        rx: &mut tokio::sync::broadcast::Receiver<zylos_live_comm::event_types::EventEnvelope>,
+    ) -> Vec<(String, String, String)> {
+        std::iter::from_fn(|| rx.try_recv().ok())
+            .map(|env| match env.payload {
+                ZylosEvent::ApprovalRequested(p) => (env.topic, p.approval_id, String::new()),
+                ZylosEvent::Custom(c) => (
+                    env.topic,
+                    c.payload["approval_id"].as_str().unwrap().into(),
+                    c.payload["status"].as_str().unwrap().into(),
+                ),
+                outro => panic!("{outro:?}"),
+            })
+            .collect()
+    }
+
+    /// 226: o pedido de um bot só aparecia na tela aberta depois de recarregar a página.
+    #[tokio::test]
+    async fn pedido_do_bot_avisa_as_telas_ao_abrir_e_ao_fechar() {
+        let bus = EventBus::new(32, None);
+        let mut rx = bus.subscribe("teste", "approvals.*", None).await.unwrap();
+        let p = Ponte::com_avisos(store().await, Avisos::novo(bus));
+        let aberto = |id: &str| (TOPICO_CRIADA.to_string(), id.to_string(), String::new());
+        let fechado = |id: &str, s: &str| (TOPICO_DECIDIDA.to_string(), id.to_string(), s.into());
+
+        let e = execucao();
+        let Aberto::Pendente(id) = p
+            .abrir(&e, &[chamada("email.enviar")], |_| None)
+            .await
+            .unwrap()
+        else {
+            panic!("devia esperar alguém");
+        };
+        assert_eq!(avisados(&mut rx), [aberto(&id)]);
+        p.decidido_na_execucao("ex-1", true, None).await;
+        assert_eq!(avisados(&mut rx), [fechado(&id, "approved")]);
+
+        let avulso = |tenant: &str| CreateApprovalRequest {
+            bot_id: "mcp".into(),
+            tool_name: "x".into(),
+            action_category: "low_risk".into(),
+            summary: "s".into(),
+            arguments_json: "{}".into(),
+            tenant: Some(tenant.into()),
+            ..Default::default()
+        };
+        let (id, _espera) = p.abrir_avulso(avulso("local")).await.unwrap();
+        p.desistir_avulso(&id, "local", "cancelado").await;
+        assert_eq!(avisados(&mut rx), [aberto(&id), fechado(&id, "refused")]);
+
+        // O pedido de outro tenant não chega a quem administra a instalação.
+        let (id, _espera) = p.abrir_avulso(avulso("acme")).await.unwrap();
+        p.desistir_avulso(&id, "acme", "cancelado").await;
+        let mut de_outro = execucao();
+        de_outro.tenant = "acme".into();
+        p.abrir(&de_outro, &[chamada("email.enviar")], |_| None)
+            .await
+            .unwrap();
+        p.decidido_na_execucao("ex-1", false, None).await;
+        assert_eq!(p.store.list_pending().await.unwrap().len(), 0);
+        assert_eq!(avisados(&mut rx), []);
     }
 
     #[tokio::test]

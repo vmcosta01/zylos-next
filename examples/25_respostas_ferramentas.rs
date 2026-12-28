@@ -215,6 +215,11 @@ async fn rodar_tarefa(t: &TarefaReal, rotulo: &str) -> Value {
     })
 }
 
+fn placar(l: &Value) -> String {
+    let certo = if l["certo"] == true { "certo" } else { "ERRO" };
+    format!("{certo:>6} {}", l["id"].as_str().unwrap_or_default())
+}
+
 #[tokio::main]
 async fn main() {
     let rotulo = std::env::var("ZYLOS_F80_ROTULO").unwrap_or_else(|_| "agora".into());
@@ -231,12 +236,17 @@ async fn main() {
                 .into_iter()
                 .filter(|t| so.as_deref().is_none_or(|id| id == t.id))
             {
-                linhas.push(rodar_tarefa(&t, &rotulo).await);
+                let l = rodar_tarefa(&t, &rotulo).await;
+                // Já na hora: se o tempo acabar no meio, o log diz até onde foi.
+                println!("{}", placar(&l));
+                linhas.push(l);
             }
         }
     } else {
         for c in cenarios() {
-            linhas.push(rodar_cenario(c, &rotulo).await);
+            let l = rodar_cenario(c, &rotulo).await;
+            println!("{}", placar(&l));
+            linhas.push(l);
         }
     }
     if let Some(pasta) = Path::new(&saida).parent() {
@@ -244,10 +254,6 @@ async fn main() {
     }
     let texto: String = linhas.iter().map(|l| format!("{l}\n")).collect();
     std::fs::write(&saida, texto).expect("escrever saída");
-    for l in &linhas {
-        let certo = if l["certo"] == true { "certo" } else { "ERRO" };
-        println!("{certo:>6} {}", l["id"].as_str().unwrap_or_default());
-    }
     let erros = linhas.iter().filter(|l| l["certo"] != true).count();
     println!(
         "{} de {} certos ({saida})",

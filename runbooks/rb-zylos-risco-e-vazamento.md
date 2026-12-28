@@ -246,6 +246,7 @@ Antes de qualquer byte deixar a máquina, um recibo é gravado de forma durável
 ### 4.6. Máscara
 
 A máscara troca segredos, chaves de API, CPF, CNPJ, cartão ou IBAN por marcas como `[[CPF_1]]`. O mesmo valor ganha sempre a mesma marca durante a execução. Na volta, a máscara troca as marcas pelos valores de verdade, só aqui na máquina. O provedor nunca vê o valor.
+O CNPJ com letras, emitido desde 31/07/2026, também é mascarado (91.2), com ou sem pontuação, quando os dois dígitos finais conferem pela regra da Receita. Cortado no fim do texto, só a forma pontuada em maiúsculas é reconhecida.
 
 A tabela marca → valor vive só na memória do processo e nunca é serializada.
 
@@ -306,7 +307,8 @@ O recibo de saída é gravado antes de cada envio. Se a máquina cair entre o re
 | 58.6 | Anéis de confiança entre crates checados no CI | `xtask/src/aneis.rs` |
 | 58.7 | Manifesto SHA-256 dos arquivos críticos | `xtask/src/manifesto.rs` |
 | 63.9 | Dado pessoal mascarado na ida e devolvido na volta | `crates/zylos-egress/src/mascara.rs` |
-| 63.10 | Número de processo só vai para modelo local | `crates/zylos-egress/src/processo.rs` |
+| 63.10 | Número de processo sem marca só vai para modelo local | `crates/zylos-egress/src/processo.rs` |
+| 89.6 | Número de processo vira marca antes do modelo de fora e volta na resposta | `crates/zylos-egress/src/anonimizar.rs` |
 | 65.8 | Relatório publicado sem segredo, nem por hash | `crates/zylos-egress/src/publicar.rs` |
 
 Itens 🟡 têm código pronto, mas ainda sem prova em uso real: 34.6, 32.9, F39.2, 54.1, 54.4.

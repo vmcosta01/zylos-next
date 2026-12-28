@@ -18,6 +18,8 @@ use std::sync::Mutex;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+use zylos_licoes::Papel;
+
 use crate::versao::{self, ErroEscrita, Esperada};
 use crate::{agora, gravar, Loja, Situacao, Tarefa};
 
@@ -899,6 +901,7 @@ pub fn pedido_do_coordenador(
     e: &crate::Empresa,
     motivos: &[String],
     conversas: &[ConversaVista],
+    marcados: &[Despertar],
     chat: &[Mensagem],
     memoria: &str,
     questionario: &crate::questionario::Questionario,
@@ -928,6 +931,12 @@ pub fn pedido_do_coordenador(
     );
     s.push_str(&bloco_entrevista());
     s.push_str(&bloco_regras_de_trabalho(e));
+    let pedido_da_pessoa = chat
+        .iter()
+        .rev()
+        .find(|m| matches!(m.autor, Autor::Pessoa { .. }))
+        .map_or("", |m| m.texto.as_str());
+    s.push_str(&bloco_de_licoes(Papel::Coordena, pedido_da_pessoa));
     if !e.instrucoes.trim().is_empty() {
         s.push_str(&format!(
             "\n\nInstruções do projeto (valem sempre):\n{}",
@@ -965,6 +974,12 @@ pub fn pedido_do_coordenador(
                 c.estado.rotulo(),
                 c.cargo
             ));
+        }
+    }
+    if !marcados.is_empty() {
+        s.push_str("\n\nRetornos que você já marcou (não marque de novo o mesmo):");
+        for m in marcados {
+            s.push_str(&format!("\n- #{} em {}: {}", m.id, m.quando, m.motivo));
         }
     }
     let inicio = chat.len().saturating_sub(CHAT_DO_COORDENADOR);
@@ -1089,6 +1104,11 @@ fn bloco_regras_de_trabalho(e: &crate::Empresa) -> String {
     s
 }
 
+/// 90.3: as lições da construção que servem para esta tarefa; vazio quando nenhuma serve.
+fn bloco_de_licoes(papel: Papel, tarefa: &str) -> String {
+    zylos_licoes::bloco(papel, tarefa, &[]).map_or_else(String::new, |b| format!("\n\n{b}"))
+}
+
 /// Sem fuso no projeto, a hora em UTC: sem ela o coordenador não sabia que horas eram,
 /// marcava `projeto.acordar_em` "daqui a 2 minutos" para 13 h depois e não respondia "que
 /// horas são" (aceite com modelo real).
@@ -1110,6 +1130,8 @@ pub fn pedido_da_conversa(
     let mut s = crate::pedido_de_trabalho(e, q, t);
     s.push_str(&bloco_combinado(questionario));
     s.push_str(&bloco_regras_de_trabalho(e));
+    let tarefa = format!("{}\n{}", t.titulo, t.descricao);
+    s.push_str(&bloco_de_licoes(Papel::Programa, &tarefa));
     if !e.instrucoes.trim().is_empty() {
         s.push_str(&format!(
             "\n\nInstruções do projeto (valem sempre):\n{}",
@@ -1299,26 +1321,44 @@ pub const VERSAO_EXPORTACAO: u32 = 1;
 /// Tamanho máximo de um anexo guardado na biblioteca do projeto (42.7).
 pub const MAX_ANEXO: u64 = 20 * 1024 * 1024;
 
-/// Um caminho relativo é válido se usa `/`, tem 1 a 4 segmentos de 1..=100 bytes
-/// com só ASCII alfanumérico, `-`, `_`, `.`; sem segmento `.` ou `..`; não começa
-/// com `.`; total ≤ 200 bytes (42.7).
+/// Um caminho relativo é válido se usa `/`, tem 1 a 4 segmentos de 1..=240 bytes
+/// (ver `segmento_de_anexo_valido`) e total de até 500 bytes (42.7).
 pub fn caminho_de_anexo_valido(c: &str) -> bool {
-    if c.is_empty() || c.len() > 200 || c.starts_with('.') || c.starts_with('/') || c.ends_with('/')
-    {
+    c.len() <= 500 && c.split('/').count() <= 4 && c.split('/').all(segmento_de_anexo_valido)
+}
+
+/// Um nome comum de escritório, com espaço e acento. Fica de fora o que o Windows não grava,
+/// o que esconde ou inverte o texto na tela e o que começa com ponto (oculto ou temporário).
+fn segmento_de_anexo_valido(s: &str) -> bool {
+    if !(1..=240).contains(&s.len()) || s.starts_with(['.', ' ']) || s.ends_with(['.', ' ']) {
         return false;
     }
-    let segmentos: Vec<&str> = c.split('/').collect();
-    if segmentos.len() > 4 {
+    let proibido = |c: char| {
+        c.is_control()
+            || matches!(c, '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
+            || matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}')
+            || matches!(c, '\u{2060}'..='\u{2069}' | '\u{feff}')
+    };
+    if s.chars().any(proibido) {
         return false;
     }
-    segmentos.iter().all(|s| {
-        let n = s.len();
-        (1..=100).contains(&n)
-            && s.bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'.')
-            && *s != "."
-            && *s != ".."
-    })
+    // Nomes reservados do Windows, com ou sem extensão: `nul.txt` não é um arquivo lá.
+    let base = s
+        .split('.')
+        .next()
+        .unwrap_or(s)
+        .trim_end()
+        .to_ascii_uppercase();
+    let porta = base
+        .strip_prefix("COM")
+        .or_else(|| base.strip_prefix("LPT"))
+        .is_some_and(|n| {
+            let mut algarismos = n.chars();
+            // O Windows também reserva as portas com 1, 2 e 3 sobrescritos.
+            matches!(algarismos.next(), Some('1'..='9' | '¹' | '²' | '³'))
+                && algarismos.next().is_none()
+        });
+    !porta && !matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL")
 }
 
 /// Arquivo da biblioteca de um projeto (42.7). `em` é a hora de modificação em
@@ -1586,13 +1626,20 @@ impl Loja {
 
     /// Lista recursiva (até 4 níveis) dos arquivos válidos de `biblioteca/`, ordenada por caminho.
     pub fn biblioteca(&self, nome: &str) -> Vec<ArquivoBiblioteca> {
+        self.biblioteca_e_recusados(nome).0
+    }
+
+    /// Como [`Loja::biblioteca`], com quantos arquivos ficaram de fora por causa do nome. Os
+    /// que começam com ponto (temporários, `.DS_Store`) não contam.
+    pub fn biblioteca_e_recusados(&self, nome: &str) -> (Vec<ArquivoBiblioteca>, usize) {
         let mut saida = Vec::new();
+        let mut recusados = 0usize;
         if !self.existe(nome) {
-            return saida;
+            return (saida, recusados);
         }
         let raiz = match self.arquivo(nome, "biblioteca") {
             Ok(p) => p,
-            Err(_) => return saida,
+            Err(_) => return (saida, recusados),
         };
         let mut fila: Vec<(PathBuf, usize)> = vec![(raiz.clone(), 0)];
         while let Some((dir, nivel)) = fila.pop() {
@@ -1622,6 +1669,9 @@ impl Loja {
                     Err(_) => continue,
                 };
                 if !caminho_de_anexo_valido(&relativo) {
+                    if !relativo.split('/').any(|seg| seg.starts_with('.')) {
+                        recusados += 1;
+                    }
                     continue;
                 }
                 let meta = match entrada.metadata() {
@@ -1642,7 +1692,7 @@ impl Loja {
             }
         }
         saida.sort_by(|a, b| a.caminho.cmp(&b.caminho));
-        saida
+        (saida, recusados)
     }
 
     /// Publica (ou republica) um artefato HTML (42.14). Na republicação os comentários ficam
@@ -2827,11 +2877,11 @@ mod tests {
         };
         let e = crate::tests::redacao();
         let mut conversas = vec![vista(1, "Post antigo", EstadoConversa::Arquivada)];
-        let pedido = pedido_do_coordenador(&e, &[], &conversas, &[], "", &Default::default());
+        let pedido = pedido_do_coordenador(&e, &[], &conversas, &[], &[], "", &Default::default());
         assert!(pedido.contains("Conversas: nenhuma ainda."));
 
         conversas.push(vista(2, "Post novo", EstadoConversa::Concluida));
-        let pedido = pedido_do_coordenador(&e, &[], &conversas, &[], "", &Default::default());
+        let pedido = pedido_do_coordenador(&e, &[], &conversas, &[], &[], "", &Default::default());
         assert!(pedido.contains("#2 Post novo"));
         assert!(!pedido.contains("Post antigo"));
     }
@@ -3236,6 +3286,7 @@ mod tests {
             &e,
             &["ana escreveu no chat: e o post?".into()],
             &conversas,
+            &[],
             &chat,
             "## estilo\nCurto.",
             &Default::default(),
@@ -3259,14 +3310,14 @@ mod tests {
         let e = crate::tests::redacao();
         let mut q = crate::questionario::Questionario::default();
         q.responder("voz", "Formal e direta.").unwrap();
-        let p = pedido_do_coordenador(&e, &[], &[], &[], "", &q);
+        let p = pedido_do_coordenador(&e, &[], &[], &[], &[], "", &q);
         assert!(p.contains("Como os textos devem soar? Formal e direta."));
         assert!(p.contains("numa mensagem só"));
         assert!(p.contains("- pronto: "));
         assert!(!p.contains("- voz: "), "resposta dada não se pergunta");
 
         q.perguntado_em = Some("2026-12-25T12:00:00Z".into());
-        let p = pedido_do_coordenador(&e, &[], &[], &[], "", &q);
+        let p = pedido_do_coordenador(&e, &[], &[], &[], &[], "", &q);
         assert!(!p.contains("numa mensagem só"));
         assert!(p.contains("não as repita"));
 
@@ -3284,7 +3335,7 @@ mod tests {
     #[test]
     fn coordenador_conduz_a_entrevista_e_divide_o_lote() {
         let e = crate::tests::redacao();
-        let c = pedido_do_coordenador(&e, &[], &[], &[], "", &Default::default());
+        let c = pedido_do_coordenador(&e, &[], &[], &[], &[], "", &Default::default());
         assert!(c.contains("projeto.dividir_lote"));
         assert!(c.contains("skills.da_entrevista"));
         let mut ultima = 0;
@@ -3302,7 +3353,7 @@ mod tests {
         let q = crate::Quadro::default();
         let t = tarefa(Situacao::Fazendo);
         let conversa = pedido_da_conversa(&e, &q, &t, &Default::default());
-        let coordenador = pedido_do_coordenador(&e, &[], &[], &[], "", &Default::default());
+        let coordenador = pedido_do_coordenador(&e, &[], &[], &[], &[], "", &Default::default());
         for p in [&conversa, &coordenador] {
             assert!(p.contains("Regras de trabalho:"));
             assert!(p.contains("leitura mais provável"));
@@ -3497,6 +3548,96 @@ mod tests {
             ),
             "gravada hoje; confira antes de usar"
         );
+    }
+
+    #[test]
+    fn caminho_de_anexo_valido_aceita_e_recusa_nomes() {
+        for ok in [
+            "Petição inicial (versão 2).docx",
+            "Contrato João.docx",
+            "relatorios/vendas.md",
+            "a/b/c/d.txt",
+            "COM10.txt",
+            "contas.txt",
+        ] {
+            assert!(caminho_de_anexo_valido(ok), "deveria aceitar {ok}");
+        }
+        for ruim in [
+            "nul.txt",
+            "com¹.txt",
+            "LPT³",
+            "Con.txt",
+            "NUL",
+            "com1",
+            "LPT9.docx",
+            "a\\b",
+            "a:b",
+            "a*b",
+            "a?b",
+            "a\"b",
+            "a<b",
+            "a>b",
+            "a|b",
+            " nome",
+            "nome ",
+            "nome.",
+            "a\u{200b}b",
+            "a\u{202a}b",
+            "a\u{2060}b",
+            "a\u{feff}b",
+            "a\u{1}b",
+            "a/b/c/d/e.txt",
+            "a//b",
+            ".oculto",
+            "a/../b",
+            "a/.oculto",
+            "../x",
+            "/x",
+            "x/",
+            "",
+        ] {
+            assert!(!caminho_de_anexo_valido(ruim), "deveria recusar {ruim}");
+        }
+        let longo = "a".repeat(241);
+        assert!(!caminho_de_anexo_valido(&longo));
+        let total = format!("{}/{}", "a".repeat(240), "b".repeat(260));
+        assert!(!caminho_de_anexo_valido(&total));
+    }
+
+    #[test]
+    fn biblioteca_e_recusados_conta_nome_recusado() {
+        let (_tmp, loja) = loja();
+        let pasta = loja.pasta("redacao").expect("pasta do projeto");
+        let bib = pasta.join("biblioteca");
+        std::fs::create_dir_all(&bib).expect("cria biblioteca");
+        // Recusado aqui, mas que o Windows grava: o teste roda lá também.
+        std::fs::write(bib.join("a\u{200b}b.txt"), b"x").expect("escreve o recusado");
+        std::fs::write(bib.join(".DS_Store"), b"x").expect("escreve .DS_Store");
+        std::fs::write(bib.join("Contrato João.docx"), b"x").expect("escreve contrato");
+        let (lista, recusados) = loja.biblioteca_e_recusados("redacao");
+        assert_eq!(recusados, 1);
+        assert_eq!(lista.len(), 1);
+        assert_eq!(lista[0].caminho, "Contrato João.docx");
+    }
+
+    #[test]
+    fn pedido_do_coordenador_lista_retornos_marcados() {
+        let e = crate::tests::redacao();
+        let marcados = vec![Despertar {
+            id: 7,
+            quando: "2026-01-02T03:04:05Z".into(),
+            motivo: "revisar o post".into(),
+            dono: "ana".into(),
+            tentativas: 0,
+            ultimo_erro: String::new(),
+            criado_em: "2026-01-01T00:00:00Z".into(),
+        }];
+        let p = pedido_do_coordenador(&e, &[], &[], &marcados, &[], "", &Default::default());
+        assert!(p.contains(
+            "\n\nRetornos que você já marcou (não marque de novo o mesmo):\n- #7 em 2026-01-02T03:04:05Z: revisar o post"
+        ));
+        let sem = pedido_do_coordenador(&e, &[], &[], &[], &[], "", &Default::default());
+        assert!(!sem.contains("Retornos que você já marcou"));
     }
 
     #[test]

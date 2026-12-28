@@ -7,14 +7,14 @@ Nove proteções contra perder arquivo, conversa ou resposta quando algo cai no 
 | Item | O que protege | Onde está |
 | --- | --- | --- |
 | F39.15 | O primeiro pedido a um modelo já respeita os limites dele, sem consultar a rede. | `crates/zylos-pensar/src/ficha_modelo.rs` |
-| F39.20 | Uma parte do "cérebro" que falha sai sozinha; a conversa segue sem ela. | `crates/zylos-agente/src/degradacao.rs` |
+| F39.20 | Uma parte do "cérebro" que falha sai sozinha; a conversa segue sem ela. A busca (`memoria`) e a gravação na memória (`gravacao_memoria`) aparecem separadas. Com o modelo de busca lento, a lembrança é gravada na hora e só o vetor termina depois; a busca por significado que passa de 8 s segue só com as palavras. | `crates/zylos-agente/src/degradacao.rs` |
 | F39.31 | Uma pasta de trabalho só é apagada por quem a criou. | `crates/zylos-posse/src/dono.rs` |
 | F39.38 | Duas tarefas ao mesmo tempo não continuam a mesma sessão do Claude Code ou do Codex. | `crates/zylos-ferramentas/src/agentes_externos/sessoes.rs` |
 | F39.42 | Uma queda no meio da gravação não estraga as linhas seguintes do histórico. | `crates/zylos-egress/src/jsonl.rs` |
 | F39.43 | Uma conversa de projeto muito longa abre lendo só as últimas 200 mensagens. | `crates/zylos-empresa/src/indice_chat.rs` |
 | F39.51 | Restaurar backup, desinstalar e curar banco guardam o que havia antes. | `crates/zylos-posse/src/troca.rs` |
-| F39.105 | A prévia de um pedido de aprovação não vai para o disco; é refeita ao religar. | `crates/zylos-agente/src/nao_duravel.rs` |
-| 34.17 | Um envio de arquivo que caiu continua de onde parou. | `apps/zylos-gateway/src/tus_api.rs` |
+| F39.105 | A prévia de um pedido de aprovação não vai para o disco, nem no evento da tela; é refeita ao religar. As que versões antigas gravaram saem na primeira abertura do banco. | `crates/zylos-agente/src/nao_duravel.rs` |
+| 34.17 | Um envio de arquivo que caiu continua de onde parou. O nome pode ter espaço e acento. | `apps/zylos-gateway/src/tus_api.rs` |
 
 ## Comandos e variáveis
 
@@ -22,7 +22,7 @@ Nove proteções contra perder arquivo, conversa ou resposta quando algo cai no 
 | --- | --- |
 | `zylos-cli doutor` | Mostra a linha "cérebro", com a parte que caiu, o motivo e desde quando. |
 | `zylos-gateway dados restaurar <arquivo.zip>` | Só conta o que faria e sai com erro. Nada muda. |
-| `zylos-gateway dados restaurar <arquivo.zip> --sim` | Restaura. Recusa se o gateway estiver no ar. A pasta anterior fica em `<pasta>.antes-<data>`. |
+| `zylos-gateway dados restaurar <arquivo.zip> --sim` | Restaura. Recusa se o gateway estiver no ar. No Windows, "a pasta de dados está em uso" quer dizer que algum programa ainda a segura: feche o zylos e repita. A pasta anterior fica em `<pasta>.antes-<data>`. |
 | `zylos-cli desinstalar --sim --apagar-dados` | Renomeia a pasta de dados para `<pasta>.apagada-<data>`. |
 | `zylos-cli desinstalar --sim --apagar-dados --sem-copia` | Apaga a pasta de dados de vez. |
 | `ZYLOS_TUS_MAX_MB` | Maior arquivo do envio retomável (padrão 4096). |

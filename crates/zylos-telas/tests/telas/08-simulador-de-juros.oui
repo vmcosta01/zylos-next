@@ -1,0 +1,7 @@
+root = Tela([entradas, saida], "Simular atualização")
+entradas = Linha([Campo("valor", "Valor da dívida", "numero", $valor), Campo("taxa", "Juros ao mês (%)", "numero", $taxa), Campo("meses", "Meses", "numero", $meses)])
+$valor = 10000
+$taxa = 1
+$meses = 12
+juros = $valor * $taxa / 100 * $meses
+saida = Linha([Numero("Juros", "R$ " + @Round(juros, 2)), Numero("Total", "R$ " + @Round(juros + $valor, 2), "juros simples")])

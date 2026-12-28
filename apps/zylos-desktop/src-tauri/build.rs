@@ -38,6 +38,7 @@ const COMANDOS: &[&str] = &[
     "mover_dados",
     "definir_controle_computador",
     "definir_celular",
+    "definir_celular_fora",
     "aprovar_pr",
     "assinar_aprovacao",
     "chave_aprovacao_publica",

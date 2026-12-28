@@ -11,18 +11,19 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`agente`](#agente) | 2 |
 | [`arquivos`](#arquivos) | 9 |
 | [`codigo`](#codigo) | 15 |
-| [`computador`](#computador) | 7 |
+| [`computador`](#computador) | 22 |
 | [`contexto`](#contexto) | 3 |
 | [`dados`](#dados) | 1 |
 | [`design`](#design) | 1 |
 | [`documentos`](#documentos) | 2 |
+| [`estudo`](#estudo) | 6 |
 | [`git`](#git) | 5 |
 | [`github`](#github) | 3 |
 | [`grafico`](#grafico) | 1 |
 | [`gravacao`](#gravacao) | 1 |
 | [`http`](#http) | 2 |
 | [`humano`](#humano) | 4 |
-| [`interface`](#interface) | 1 |
+| [`interface`](#interface) | 2 |
 | [`matematica`](#matematica) | 1 |
 | [`memoria`](#memoria) | 4 |
 | [`mobile`](#mobile) | 11 |
@@ -58,7 +59,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `arquivos.editar_varios` | escrita local | `edicoes`* | Várias edições em um ou mais arquivos, tudo ou nada: se uma falhar, nenhum arquivo muda. Cada edição troca um trecho exato ('antigo' por 'novo') ou cria o arquivo com 'conteudo'. |
 | `arquivos.escrever` | escrita local | `caminho`*, `conteudo`* | Cria ou substitui um arquivo de texto no espaço de trabalho (cria as pastas que faltarem). |
 | `arquivos.ler` | leitura | `caminho`*, `inicio_linha`, `intencao`, `max_linhas` | Lê um arquivo de texto do espaço de trabalho, ou mostra uma imagem (PNG, JPEG, GIF ou WebP). Use inicio_linha e max_linhas para arquivos grandes. |
-| `arquivos.listar` | leitura | `caminho`, `recursivo` | Lista arquivos e pastas do espaço de trabalho. |
+| `arquivos.listar` | leitura | `caminho`, `nome`, `recursivo` | Lista arquivos e pastas do espaço de trabalho. Com "nome", acha pelo nome em "caminho" e em todas as pastas dela, na hora mesmo numa pasta enorme. |
 | `arquivos.procurar` | leitura | `caminho`, `padrao`*, `pular`, `regex` | Procura um texto (ou expressão regular) nos arquivos do espaço de trabalho e devolve caminho:linha: conteúdo. |
 
 ## codigo
@@ -72,11 +73,11 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `codigo.delegar_codex` | escrita local, sai (egress), pede aprovação | `caminho`, `minutos`, `modelo`, `permissoes`, `retomar`, `tarefa`* | Entrega uma tarefa de código ao Codex CLI instalado nesta máquina e devolve a resposta dele. Com permissão de edição, ele trabalha numa cópia (git worktree) do repositório e o resultado traz o diff com um id; nada muda na pasta real até `codigo.aplicar_delegacao` com esse id. Use `so_leitura` para perguntas sobre o código. `retomar` continua a sessão de uma delegação anterior. O ZYLOS.md da pasta e os fatos do bot vão junto com a tarefa. |
 | `codigo.diagnosticos` | leitura | `caminho`*, `espera_s` | Obtém erros e avisos do servidor de linguagem para um arquivo. |
 | `codigo.empacotar_contexto` | leitura | `arquivos_recentes`, `caminho`, `orcamento_tokens`, `pergunta`* | Pacote de contexto de código que cabe num orçamento de tokens: os símbolos mais relevantes para a pergunta, com corpo inteiro, só assinatura ou só referência quando não cabem; cada omissão traz um marcador para arquivos.ler. |
-| `codigo.executar` | escrita local | `codigo`*, `intencao`, `linguagem`*, `rede`, `servico`, `sessao`, `tempo_limite_s` | Executa código Python, JavaScript (Node) ou Bash isolado e sem rede. A pasta atual é o espaço de trabalho: leia e grave arquivos ali com caminhos relativos. Usa Docker ou Podman quando existem; senão o Python/Node instalados no computador dentro do sandbox do sistema (executor nativo, com pacotes como numpy); senão WebAssembly (Python só com a biblioteca padrão, JavaScript sem os módulos do Node, sem Bash). Devolve o executor usado, a saída, o código de saída e os arquivos criados. Tudo que o código abrir em segundo plano (nohup, &, Popen) morre quando a chamada termina: para um programa demorado, espere por ele na mesma chamada com tempo_limite_s maior. Com sessao, as variáveis (que dão para salvar) ficam entre chamadas da mesma sessão. Com rede=true, o código alcança só os hosts de `[http] hosts` do bot, por um proxy local: as chaves de `[http] segredos` aparecem no ambiente como marcadores e viram a chave real só a caminho desses hosts (sandbox nativo do Linux, macOS ou Windows). Mande um User-Agent próprio: alguns sites recusam o do urllib do Python. |
+| `codigo.executar` | escrita local | `codigo`*, `intencao`, `linguagem`*, `rede`, `servico`, `sessao`, `tempo_limite_s` | Executa código Python, JavaScript (Node) ou Bash isolado e sem rede. A pasta atual é o espaço de trabalho: leia e grave arquivos ali com caminhos relativos. Usa Docker ou Podman quando existem; senão o Python/Node instalados no computador dentro do sandbox do sistema (executor nativo, com pacotes como numpy); senão WebAssembly (Python só com a biblioteca padrão, JavaScript sem os módulos do Node, sem Bash). Devolve o executor usado, a saída, o código de saída e os arquivos criados. Tudo que o código abrir em segundo plano (nohup, &, Popen) morre quando a chamada termina: para um programa demorado, espere por ele na mesma chamada com tempo_limite_s maior. Com sessao, as variáveis (que dão para salvar) ficam entre chamadas da mesma sessão. No executor docker, o que for gravado em ~ (a pasta pessoal) fica para as próximas respostas desta conversa. Com rede=true, o código alcança só os hosts de `[http] hosts` do bot, por um proxy local: as chaves de `[http] segredos` aparecem no ambiente como marcadores e viram a chave real só a caminho desses hosts (sandbox nativo do Linux, macOS ou Windows). Mande um User-Agent próprio: alguns sites recusam o do urllib do Python. |
 | `codigo.executar_wasm` | escrita local | `argumentos`, `argv`, `funcao`, `modulo`*, `tempo_limite_s` | Roda um módulo WebAssembly (.wasm) do espaço de trabalho, isolado e sem rede. Sem `funcao`, roda como programa WASI (argv opcional; o espaço é /work). Com `funcao`, chama a função exportada com argumentos numéricos e devolve o retorno. |
 | `codigo.executar_wsl` | escrita externa, sai (egress) | `codigo`*, `intencao`, `linguagem`*, `rede`, `servico`, `sessao`, `tempo_limite_s` | Executa Python, Node ou Bash na distro WSL do zylos (Windows), com pacotes nativos (pip/npm instalados na distro), sem rede e sem acesso aos discos do Windows além do espaço de trabalho (/work). Use quando codigo.executar não tiver o que precisa. Pede aprovação: o isolamento é mais fraco que o de um contêiner. |
 | `codigo.impacto` | leitura | `caminho`, `desde`, `diff`, `limite`, `profundidade`, `simbolos` | Raio de impacto de uma mudança: quem chama o que mudou, direta ou indiretamente, com arquivo e linha. Passe uma fonte: 'simbolos' (nomes), 'diff' (texto de git diff) ou 'desde' (ref git, ex.: HEAD~1). |
-| `codigo.ligacoes` | leitura | `caminho`, `simbolo`*, `so_firmes` | Quem chama um símbolo e o que ele chama, com arquivo, linha e trecho de cada ligação. Aceita 'nome' ou 'Dono::nome'. Confiança alta/média é ligação firme; baixa é possível (nome repetido em vários lugares). |
+| `codigo.ligacoes` | leitura | `ate`, `caminho`, `simbolo`*, `so_firmes` | Quem chama um símbolo e o que ele chama, com arquivo, linha e trecho de cada ligação. Aceita 'nome' ou 'Dono::nome'. Confiança alta/média é ligação firme; baixa é possível (nome repetido em vários lugares). Com 'ate', responde o caminho de chamadas de 'simbolo' até ela. |
 | `codigo.mapa` | leitura | `caminho`, `consulta`, `max` | Mapa do código: funções, tipos e classes de cada arquivo, com a linha. Use antes de ler arquivos para achar onde mexer. 'consulta' filtra pelo nome do símbolo. |
 | `codigo.referencias` | leitura | `caminho`*, `coluna`*, `incluir_declaracao`, `linha`* | Encontra referências ao símbolo em uma posição do arquivo. |
 | `codigo.simbolo` | leitura | `caminho`, `limite`, `profundidade`, `simbolo`* | Onde um símbolo é definido e o que quebra se ele mudar, numa chamada só: definição, quem usa e quais testes cobrem. |
@@ -85,13 +86,28 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
-| `computador.capturar_tela` | leitura, pede aprovação | `regiao` | Tira um print da tela principal (a imagem que o modelo vê) e diz a janela em foco. As coordenadas de computador.clicar são as desta imagem. Com "regiao", devolve só aquele pedaço, na resolução real, para ler letras pequenas. |
-| `computador.clicar` | escrita local, pede aprovação | `botao`, `duplo`, `elemento`, `espera`*, `intencao`*, `print`, `x`, `y` | Clica na tela: num "elemento" de computador.ler_elementos (de preferência) ou nas coordenadas x e y da imagem de computador.capturar_tela. Devolve um print depois do clique e diz se a tela mudou (se não mudou, o clique pode não ter pegado). Diga em "espera" o que deve acontecer ("texto" é parte do título, em abre_janela e titulo_muda): se acontecer outra coisa, nada mais mexe na máquina até capturar a tela. Diga em "intencao" para que serve: enviar, pagar e apagar pedem um sim a cada vez. |
+| `computador.abrir_programa` | escrita local, pede aprovação | `espera`, `nome`* | Abre um programa do computador pelo nome (ex.: "notepad", "excel") e espera a janela dele. Só os programas que a pessoa liberou para este bot. Devolve um print. |
+| `computador.abrir_site` | escrita externa, sai (egress) | `espera`, `url`* | Abre um endereço http ou https num navegador que a pessoa liberou para este bot. Cada endereço pede um sim. Devolve um print. |
+| `computador.apagar_arquivo` | escrita local, aprovação obrigatória | `caminho`* | Manda um arquivo ou uma pasta do computador para a lixeira. Cada um pede um sim. |
+| `computador.arrastar` | escrita local, pede aprovação | `ate`*, `de`*, `espera`*, `intencao`*, `print` | Arrasta com o botão esquerdo de "de" para "ate", nas coordenadas do último print. As duas pontas precisam estar em janelas liberadas. Devolve um print depois. |
+| `computador.capturar_tela` | leitura, pede aprovação | `regiao` | Tira um print da tela principal (a imagem que o modelo vê) e diz a janela em foco. Traz junto a lista de botões, links e campos da janela, com o "elemento" de cada um para computador.clicar. As coordenadas de computador.clicar são as desta imagem. Com "regiao", devolve só aquele pedaço, na resolução real, para ler letras pequenas. |
+| `computador.clicar` | escrita local, pede aprovação | `botao`, `duplo`, `elemento`, `espera`*, `intencao`*, `print`, `x`, `y` | Clica na tela. Use o "elemento" que veio com o print (ou de computador.ler_elementos) sempre que o alvo estiver na lista: acerta mesmo quando a leitura da imagem erra o lugar. Só sem ele use as coordenadas x e y da imagem de computador.capturar_tela. Para escrever números ou texto, digite em vez de clicar tecla por tecla, e confira na tela o que entrou. Devolve um print depois do clique e diz se a tela mudou (se não mudou, o clique pode não ter pegado). Diga em "espera" o que deve acontecer ("texto" é parte do título, em abre_janela e titulo_muda): se acontecer outra coisa, nada mais mexe na máquina até capturar a tela. Diga em "intencao" para que serve: enviar, pagar e apagar pedem um sim a cada vez. |
+| `computador.colar` | escrita local, pede aprovação | `espera`, `print`, `texto`* | Cola um texto na janela em foco (nunca em campo de senha): mais rápido que computador.digitar para textos longos. Devolve um print. |
+| `computador.copiar` | escrita local, pede aprovação | `print` | Copia o que está selecionado na janela em foco (Ctrl+C) e devolve o texto. Selecione antes. O que a pessoa já tinha copiado não aparece e volta no fim. |
 | `computador.digitar` | escrita local, pede aprovação | `print`, `texto`* | Digita um texto na janela em foco (nunca em campo de senha). Devolve um print depois. |
+| `computador.editar_arquivo` | escrita local, pede aprovação | `antes`*, `caminho`*, `depois`* | Troca, num arquivo de texto do computador, o trecho "antes" (que tem de aparecer uma vez só) por "depois". A versão antiga fica guardada ao lado. |
+| `computador.escrever_arquivo` | escrita local, pede aprovação | `caminho`*, `do_espaco`, `texto` | Cria um arquivo no computador, em "caminho": com o "texto", ou copiando de "do_espaco" (caminho no espaço de trabalho). Nunca substitui um que já existe. |
 | `computador.focar_janela` | escrita local, pede aprovação | `id`* | Traz para a frente uma janela de computador.listar_janelas, pelo id. |
+| `computador.ler_arquivo` | leitura, pede aprovação | `caminho`* | Lê um arquivo de texto do computador (até 1 MB). Para PDF, Word, planilha ou imagem, use computador.trazer_arquivo. |
 | `computador.ler_elementos` | leitura, pede aprovação | `cursor`, `janela` | Lê os botões, links e campos de uma janela (a em foco, ou "janela" com o id) pela acessibilidade do Windows. Cada um vem com um token que computador.clicar aceita em "elemento", sem depender de coordenadas. O valor dos campos não é lido. |
 | `computador.listar_janelas` | leitura, pede aprovação | — | Lista as janelas abertas dos aplicativos que este bot pode usar (id, aplicativo, título, posição e se está em foco). |
+| `computador.listar_pasta` | leitura, pede aprovação | `caminho`* | Lista os arquivos e as pastas de "caminho", no computador da pessoa. |
+| `computador.mover_arquivo` | escrita local, pede aprovação | `de`*, `para`* | Move ou renomeia um arquivo ou uma pasta do computador, sem substituir o que já existe. |
+| `computador.pastas_liberadas` | leitura, pede aprovação | — | Lista as pastas do computador que a pessoa liberou para este bot e se dá para escrever nelas. Comece por aqui: as outras ferramentas de arquivo pedem o caminho completo. |
+| `computador.procurar_arquivo` | leitura, pede aprovação | `caminho`*, `nome`* | Procura, dentro da pasta "caminho" do computador e das pastas dela, arquivos com um pedaço do "nome", sem diferença de maiúsculas e acentos. |
+| `computador.rolar` | escrita local, pede aprovação | `direcao`*, `elemento`, `espera`, `print`, `quantidade`, `x`, `y` | Rola a janela no ponto (x, y) do último print ou no "elemento" de computador.ler_elementos. "direcao" é cima, baixo, esquerda ou direita; "quantidade" é o número de passos da roda (1 a 20, padrão 3). Devolve um print. |
 | `computador.tecla` | escrita local, pede aprovação | `espera`, `intencao`*, `modificadores`, `print`, `tecla`* | Aperta uma tecla, com modificadores (ex.: tecla "s" com ["ctrl"] salva). Teclas: letras, números, enter, tab, esc, backspace, delete, espaco, cima, baixo, esquerda, direita, home, end, pageup, pagedown, f1 a f12. |
+| `computador.trazer_arquivo` | leitura, pede aprovação | `caminho`* | Copia um arquivo do computador (até 20 MB) para a pasta do-computador/ do espaço de trabalho, onde as outras ferramentas leem. |
 
 ## contexto
 
@@ -119,6 +135,17 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | --- | --- | --- | --- |
 | `documentos.buscar` | leitura | `colecao`, `consulta`*, `enxugar`, `limite` | Busca nos documentos indexados (por palavras e por significado) e devolve os trechos mais relevantes, com o documento e a seção de cada um. Sem `colecao`, busca em todas. |
 | `documentos.importar` | escrita local | `caminho`*, `colecao` | Indexa um arquivo ou uma pasta do espaço de trabalho (Markdown, texto, HTML, DOCX, PDF) para buscar depois com documentos.buscar. |
+
+## estudo
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `estudo.abrir` | rede, sai (egress) | `fonte`*, `id`* | Começa o estudo de um repositório público: baixa o código para uma pasta isolada, sem executar nada, e mostra as partes e as fases conhecidas do plano. |
+| `estudo.concluir` | escrita local | `assunto`*, `decisao`*, `id`*, `motivo`*, `trechos`* | Fecha um estudo com a decisão, o motivo e os trechos que a provam. O programa confere os trechos e diz se é "analisado" ou "triagem". |
+| `estudo.fase_aprovada` | escrita local, aprovação obrigatória | `assunto`*, `id`*, `titulo`* | Anota uma fase do plano que a pessoa aprovou e devolve à fila os descartados do mesmo assunto que foram julgados sem ela. |
+| `estudo.fila` | leitura | — | Repositórios descartados que voltaram para reestudo porque uma fase nova do mesmo assunto foi aprovada. |
+| `estudo.ler` | escrita local | `arquivo`*, `id`*, `linha` | Lê um arquivo de um estudo aberto, a partir de uma linha. O programa anota o que foi lido. |
+| `estudo.mapa` | leitura | `id`*, `parte` | Quanto já foi lido de cada parte de um estudo aberto; com `parte`, os arquivos dela. |
 
 ## git
 
@@ -171,6 +198,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
 | `interface.tabela` | leitura | `arquivo`, `colunas`, `csv`, `dados`, `titulo` | Mostra linhas como uma tabela no chat. Use 'dados' (lista de objetos), 'csv' ou 'arquivo'; 'colunas' escolhe e ordena as colunas. |
+| `interface.tela` | leitura | — | Mostra como escrever uma tela ao vivo na sua resposta: painel com números, tabelas, gráficos, filtros, formulário e botões que chamam as suas ferramentas. Leia uma vez antes da primeira tela da conversa. Para uma tabela ou um gráfico sozinho, use interface.tabela ou grafico.criar. |
 
 ## matematica
 
@@ -193,7 +221,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | --- | --- | --- | --- |
 | `mobile.abrir` | escrita local | `aparelho`, `app`, `limpar`, `reiniciar`, `url` | Abre um app pelo pacote (com.exemplo.app) ou uma URL / deep link. |
 | `mobile.captura` | leitura | `aparelho`, `grade` | Tira uma foto da tela do celular. Com grade: true, ela vem dividida em células numeradas para tocar com mobile.tocar {celula}. |
-| `mobile.deslizar` | escrita local | `aparelho`, `direcao`* | Desliza o dedo: cima (a lista desce), baixo, esquerda ou direita. painel_rapido abre o painel de cima (Wi-Fi, rotação, lanterna, Não perturbe). |
+| `mobile.deslizar` | escrita local | `aparelho`, `direcao`*, `elemento`, `id`, `texto`, `x`, `y` | Desliza o dedo: cima (a lista desce), baixo, esquerda ou direita. Com texto, id, elemento ou x e y, começa ali: use para rolar uma fileira ou lista que não está no meio da tela. painel_rapido abre o painel de cima (Wi-Fi, rotação, lanterna, Não perturbe). |
 | `mobile.digitar` | escrita local, sai (egress) | `aparelho`, `elemento`, `enter`, `esperar_ver`, `id`, `limpar`, `texto`, `valor`*, `x`, `y` | Digita no campo em foco, ou toca antes no campo indicado (texto, id, elemento). Só ASCII. Para trocar o que já está escrito, use limpar: true. |
 | `mobile.dispositivos` | leitura | — | Lista os Android ligados (emulador ou USB). |
 | `mobile.explorar` | escrita local | `aparelho`, `evitar`, `max_acoes`, `max_telas`, `pacote` | Robô explorador sem modelo: percorre o app tocando em cada botão ainda não tocado e voltando, sem tocar no que parece perigoso (apagar, pagar, comprar, sair, enviar, ligar) nem em campos de texto. Devolve o mapa das telas; onde travar, mostra a tela para você decidir. |
@@ -201,7 +229,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `mobile.parear_wifi` | escrita externa, sai (egress) | `codigo`, `endereco`*, `endereco_pareamento` | Liga um celular de verdade por Wi-Fi (depuração por Wi-Fi do Android 11+): pareia com o código de 6 dígitos e conecta. Só rede local. |
 | `mobile.tecla` | escrita local | `aparelho`, `tecla`* | Aperta uma tecla do sistema: voltar, inicio, enter, apagar, tab, menu, recentes ou KEYCODE_*. |
 | `mobile.tela` | leitura | `aparelho`, `contendo` | Mostra a tela do celular: cada elemento com número, tipo, texto, id e centro. Use antes de tocar. |
-| `mobile.tocar` | escrita local | `aparelho`, `celula`, `elemento`, `esperar`, `esperar_ver`, `id`, `texto`, `x`, `y` | Toca num elemento pelo texto, id, número (de mobile.tela), em x e y ou numa célula da grade. |
+| `mobile.tocar` | escrita local | `aparelho`, `celula`, `elemento`, `esperar`, `esperar_ver`, `id`, `segurar`, `texto`, `x`, `y` | Toca num elemento pelo texto, id, número (de mobile.tela), em x e y ou numa célula da grade. Com segurar: true é o toque longo, que seleciona itens de uma lista ou abre o menu deles. |
 
 ## multimodal
 

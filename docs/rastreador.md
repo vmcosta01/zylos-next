@@ -193,6 +193,7 @@ Medição em 20 sites: `cargo run --release -p zylos-rastreador --example medir_
 Para ler página com JavaScript sem abrir o Chrome, o zylos pode usar o [Obscura](https://github.com/h4ckf0r0day/obscura) (Apache-2.0). Ele não vem junto: instale o programa e defina `ZYLOS_NAVEGADOR_LEVE` com o caminho dele, ou `1` se ele está no `PATH`.
 
 - Só entra na leitura sem login e sem ações. Página vazia, desafio anti-robô ou erro: o Chrome abre, como antes.
+- Provado com o Obscura 0.2.9 no Windows: 20 de 20 páginas públicas lidas, com pico de 221 MB de memória, contra 860 MB do Chrome.
 - A rede dele passa pela mesma trava que barra endereço interno, e a porta de controle tem senha nova a cada vez.
 
 Medição das 20 tarefas: `cargo run --release -p zylos-ferramentas --features navegador --example medir_navegador -- evals/rastreador/tarefas-navegador-20.txt saida.json`.

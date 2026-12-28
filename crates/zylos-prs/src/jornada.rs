@@ -31,6 +31,8 @@ pub struct Passo {
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ErroJornada {
+    #[error("o bloco da jornada abre mas não fecha (falta {FIM})")]
+    SemFim,
     #[error("jornada sem passos")]
     SemPassos,
     #[error("jornada com {0} passos; o máximo é {MAX_PASSOS}")]
@@ -44,6 +46,7 @@ pub enum ErroJornada {
 /// `None` quando o corpo não tem o bloco.
 pub fn ler(corpo: &str) -> Option<Result<Vec<Passo>, ErroJornada>> {
     let mut dentro = false;
+    let mut fechou = false;
     let mut passos = Vec::new();
     for (i, linha) in corpo.lines().enumerate() {
         if !dentro {
@@ -51,6 +54,7 @@ pub fn ler(corpo: &str) -> Option<Result<Vec<Passo>, ErroJornada>> {
             continue;
         }
         if linha.contains(FIM) {
+            fechou = true;
             break;
         }
         if !e_passo(linha.trim_start()) {
@@ -63,6 +67,10 @@ pub fn ler(corpo: &str) -> Option<Result<Vec<Passo>, ErroJornada>> {
     }
     if !dentro {
         return None;
+    }
+    // Sem o fim, listas do resto do corpo virariam comandos.
+    if !fechou {
+        return Some(Err(ErroJornada::SemFim));
     }
     Some(match passos.len() {
         0 => Err(ErroJornada::SemPassos),
@@ -110,6 +118,8 @@ pub struct Rodado {
     pub saida: String,
     pub erros: String,
     pub morto: bool,
+    /// A sandbox não chegou a rodar o comando; o motivo está em `erros`.
+    pub nao_rodou: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -120,6 +130,10 @@ pub enum Veredito {
 }
 
 pub fn conferir(p: &Passo, r: &Rodado) -> Veredito {
+    // Antes de tudo: um passo que devia falhar não passa porque a sandbox falhou.
+    if r.nao_rodou {
+        return Veredito::Falhou("a sandbox não rodou o comando".into());
+    }
     if r.morto {
         return Veredito::Falhou("cortado por tempo ou memória".into());
     }
@@ -243,6 +257,7 @@ mod tests {
             saida: saida.into(),
             erros: erros.into(),
             morto,
+            nao_rodou: false,
         }
     }
 
@@ -266,6 +281,8 @@ mod tests {
     fn erros_de_formato() {
         let sem = format!("{INICIO}\n### t\n- cargo run\n{FIM}");
         assert_eq!(ler(&sem), Some(Err(ErroJornada::SemComando(3))));
+        let aberto = format!("{INICIO}\n- `a`\n\n## Prova\n- `b`");
+        assert_eq!(ler(&aberto), Some(Err(ErroJornada::SemFim)));
         let vazio = format!("{INICIO}\ntexto\n{FIM}");
         assert_eq!(ler(&vazio), Some(Err(ErroJornada::SemPassos)));
         let lista: Vec<String> = (1..=21).map(|i| format!("- `c{i}`")).collect();
@@ -300,6 +317,11 @@ mod tests {
         ));
         let f = passo("a", None, true);
         assert_eq!(conferir(&f, &rodado(2, "", "", false)), Veredito::Passou);
+        let sem_sandbox = Rodado {
+            nao_rodou: true,
+            ..rodado(-1, "", "sem sandbox", false)
+        };
+        assert!(matches!(conferir(&f, &sem_sandbox), Veredito::Falhou(_)));
         assert!(matches!(
             conferir(&f, &rodado(0, "", "", false)),
             Veredito::Falhou(_)

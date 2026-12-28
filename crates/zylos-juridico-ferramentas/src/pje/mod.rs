@@ -14,6 +14,7 @@ use zylos_ferramentas::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Sa
 use zylos_juridico::cnj;
 use zylos_juridico::mni::Processo;
 
+pub(crate) use acervo::Guardado;
 use acervo::Novidades;
 use cliente::{Credencial, Endereco};
 use estado::{conferir_numero, numero20, Estado};
@@ -138,6 +139,56 @@ pub(crate) struct Lido {
     pub lido_em: DateTime<Utc>,
 }
 
+/// O que está guardado do processo; vazio se nunca foi lido, `None` se algum grau é sigiloso e a
+/// pessoa não liberou.
+pub(crate) fn guardados(
+    casa: &Path,
+    tenant: &str,
+    numero: &cnj::Numero,
+) -> Result<Option<Vec<Guardado>>> {
+    let estado = Estado::novo(casa, tenant);
+    let n20 = numero20(numero);
+    let guardados = acervo::guardado(&estado, &n20)?;
+    let fechado = guardados.iter().any(|g| g.processo.sigiloso()) && !estado.liberado(&n20)?;
+    Ok((!fechado).then_some(guardados))
+}
+
+/// Uma peça guardada, para a pessoa ler ou baixar.
+pub struct PecaAberta {
+    pub descricao: Option<String>,
+    pub data: Option<String>,
+    pub paginas: Vec<String>,
+    /// Só o PDF tem página de verdade.
+    pub paginado: bool,
+    pub arquivo: PathBuf,
+}
+
+/// `None`: a peça não está guardada, ou o processo está em segredo de justiça sem liberação.
+pub fn peca(
+    casa: &Path,
+    tenant: &str,
+    numero: &cnj::Numero,
+    grau: u8,
+    id: &str,
+) -> Result<Option<PecaAberta>> {
+    let guardados = guardados(casa, tenant, numero)?.unwrap_or_default();
+    let Some(g) = guardados.iter().find(|g| g.grau == grau) else {
+        return Ok(None);
+    };
+    let Some(e) = g.entrada(id) else {
+        return Ok(None);
+    };
+    let estado = Estado::novo(casa, tenant);
+    let (paginas, arquivo) = acervo::abrir(&estado, &numero20(numero), grau, e)?;
+    Ok(Some(PecaAberta {
+        descricao: e.descricao.clone(),
+        data: e.data.clone(),
+        paginas,
+        paginado: e.paginado,
+        arquivo,
+    }))
+}
+
 /// Os processos lidos do tenant, sem os que têm algum grau sigiloso e não estão liberados.
 pub(crate) fn lidos(casa: &Path, tenant: &str) -> Result<Vec<Lido>> {
     let estado = Estado::novo(casa, tenant);
@@ -158,18 +209,45 @@ pub(crate) fn lidos(casa: &Path, tenant: &str) -> Result<Vec<Lido>> {
     Ok(v)
 }
 
-/// O texto do processo guardado, para `juridico.autos` com `processo` (sem rede).
-pub fn autos(casa: &Path, tenant: &str, numero: &str, achar: Option<&str>) -> Result<String> {
-    let numero = numero20(&conferir_numero(numero)?);
-    let estado = Estado::novo(casa, tenant);
-    let guardados = acervo::guardado(&estado, &numero)?;
+/// O que está guardado do processo. O sigiloso só sai com a liberação.
+fn abrir(estado: &Estado, numero20: &str) -> Result<Vec<acervo::Guardado>> {
+    let guardados = acervo::guardado(estado, numero20)?;
     if guardados.is_empty() {
         bail!("este processo ainda não foi lido: use juridico.pje primeiro");
     }
     // Sigiloso em um grau vale para os dois.
-    if guardados.iter().any(|g| g.processo.sigiloso()) && !estado.liberado(&numero)? {
+    if guardados.iter().any(|g| g.processo.sigiloso()) && !estado.liberado(numero20)? {
         bail!("este processo corre em segredo de justiça e não está liberado: a pessoa libera na aba Tokens e cofre");
     }
+    Ok(guardados)
+}
+
+/// As peças dos dois graus, cada conteúdo uma vez. No processo sigiloso vem também a capa, para a
+/// máscara aprender os nomes antes de o texto ir ao modelo.
+pub(crate) fn pecas(
+    casa: &Path,
+    tenant: &str,
+    numero: &str,
+) -> Result<(String, Vec<zylos_juridico::cobertura::PecaAutos>)> {
+    let numero = numero20(&conferir_numero(numero)?);
+    let estado = Estado::novo(casa, tenant);
+    let guardados = abrir(&estado, &numero)?;
+    let mut capa = String::new();
+    if guardados.iter().any(|g| g.processo.sigiloso()) {
+        capa.extend(guardados.iter().map(|g| cabecalho(&g.processo, g.grau)));
+    }
+    let mut v = Vec::new();
+    for g in &guardados {
+        v.extend(acervo::pecas(&estado, &numero, g)?);
+    }
+    Ok((capa, zylos_juridico::cobertura::juntar_iguais(v)))
+}
+
+/// O texto do processo guardado, para `juridico.autos` com `processo` (sem rede).
+pub fn autos(casa: &Path, tenant: &str, numero: &str, achar: Option<&str>) -> Result<String> {
+    let numero = numero20(&conferir_numero(numero)?);
+    let estado = Estado::novo(casa, tenant);
+    let guardados = abrir(&estado, &numero)?;
     let trecho = achar.map(str::trim).filter(|t| !t.is_empty());
     // As capas vêm antes, para a máscara aprender os nomes e o corte não as levar.
     let mut texto: String = guardados

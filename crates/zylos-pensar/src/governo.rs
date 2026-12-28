@@ -56,6 +56,8 @@ struct Estado {
     falhas_transitorias: u32,
     fora_ate: Option<Instant>,
     em_prova: bool,
+    /// Respostas boas até agora: quem espera o provedor voltar olha a mudança.
+    certos: u64,
 }
 
 impl Default for Estado {
@@ -70,6 +72,7 @@ impl Default for Estado {
             falhas_transitorias: 0,
             fora_ate: None,
             em_prova: false,
+            certos: 0,
         }
     }
 }
@@ -155,6 +158,7 @@ impl Governo {
         let estado = estados.entry(nome.to_string()).or_default();
         match d {
             Desfecho::Certo => {
+                estado.certos = estado.certos.wrapping_add(1);
                 estado.falhas_transitorias = 0;
                 estado.em_prova = false;
                 estado.fora_ate = None;
@@ -212,6 +216,25 @@ impl Governo {
             0.5
         } else {
             1.0
+        }
+    }
+
+    /// Quantas respostas boas o nome já deu.
+    pub fn certos(&self, nome: &str) -> u64 {
+        self.estados().get(nome).map_or(0, |e| e.certos)
+    }
+
+    /// Volta quando o nome der uma resposta boa depois de `desde` (de [`Governo::certos`]):
+    /// quem parou pelo mesmo provedor retoma junto (34.10).
+    pub async fn esperar_certo(&self, nome: &str, desde: u64) {
+        loop {
+            let aviso = self.aviso.notified();
+            tokio::pin!(aviso);
+            aviso.as_mut().enable();
+            if self.certos(nome) != desde {
+                return;
+            }
+            aviso.await;
         }
     }
 
@@ -332,6 +355,20 @@ mod testes {
         assert!(g.entrar_ou_desistir("p", true, limite).await.is_ok());
         assert!(g.entrar_ou_desistir("outro", false, limite).await.is_ok());
     }
+    #[tokio::test]
+    async fn quem_espera_acorda_na_primeira_resposta_boa() {
+        let g = governo();
+        let desde = g.certos("p");
+        let espera = g.esperar_certo("p", desde);
+        tokio::pin!(espera);
+        g.anotar("p", Desfecho::Cota, Instant::now(), 0.0);
+        g.anotar("outro", Desfecho::Certo, Instant::now(), 0.0);
+        let curto = Duration::from_millis(50);
+        assert!(tokio::time::timeout(curto, espera.as_mut()).await.is_err());
+        g.anotar("p", Desfecho::Certo, Instant::now(), 0.0);
+        assert!(tokio::time::timeout(curto, espera).await.is_ok());
+    }
+
     #[tokio::test]
     async fn teto_um_segundo_so_entra_quando_a_primeira_vaga_e_solta() {
         let g = Governo::novo();

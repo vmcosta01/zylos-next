@@ -300,7 +300,7 @@ Registre com `Registro::registrar`. O nome precisa ter só letras minúsculas, n
 
 ## Espaço de trabalho
 
-Cada execução ganha uma pasta própria em `~/.zylos/espacos/<id>` (ou `ZYLOS_ESPACOS_DIR`); com login, as execuções de outro tenant ficam em `~/.zylos/espacos/.tenants/<tenant>/<id>`. As ferramentas `arquivos.listar`, `arquivos.ler`, `arquivos.escrever`, `arquivos.editar` (troca de trecho exato) e `arquivos.procurar` só enxergam essa pasta: caminho absoluto, `..`, nome reservado do Windows (`CON`, `NUL`...) e link simbólico para fora são recusados.
+Cada execução ganha uma pasta própria em `~/.zylos/espacos/<id>` (ou `ZYLOS_ESPACOS_DIR`); com login, as execuções de outro tenant ficam em `~/.zylos/espacos/.tenants/<tenant>/<id>`. As ferramentas `arquivos.listar`, `arquivos.ler`, `arquivos.escrever`, `arquivos.editar` (troca de trecho exato) e `arquivos.procurar` só enxergam essa pasta: caminho absoluto, `..`, nome reservado do Windows (`CON`, `NUL`...) e link simbólico para fora são recusados. Com `nome`, `arquivos.listar` acha pelo nome em todas as pastas: numa pasta grande do Windows, ela monta um índice dos nomes na memória (pela tabela de arquivos do NTFS quando há direito de administrador; sem ele, andando uma vez pela pasta) e o mantém em dia pelo diário de mudanças do disco. O índice não vai para o disco e some depois de 10 minutos sem uso.
 
 Quando o bot grava ou edita um `.svg`, o zylos confere o desenho (F78.14) e devolve junto do resultado o que ficou ruim: texto que não cabe na caixa ou sai do desenho, letra menor que 10 px na tela, caixas ou textos um sobre o outro, seta que não chega a nenhuma caixa e ponta de seta que não existe. A largura das letras é estimada; elemento girado ou com traçado desconhecido aparece como "não conferi".
 
@@ -746,6 +746,26 @@ expirou, então compactar não perde nada) e a execução passa de 50% do limite
 40% antes de seguir (`motivo: "ocioso"`). `ZYLOS_COMPACTAR_OCIOSO_MIN` muda os minutos; `0`
 desliga.
 
+## Avaliar e corrigir respostas no chat (84.8)
+
+Embaixo de cada resposta do bot, numa conversa guardada, há 👍, 👎 e **Corrigir**. Corrigir abre
+um campo com a resposta para você escrever como ela deveria ser. Clicar de novo no 👍 ou no 👎
+desmarca, e "Ver correção" deixa mudar ou apagar o que foi escrito. Conversa temporária não tem os
+botões, porque nada dela é guardado.
+
+- **Onde fica:** no banco das conversas (`threads.db`), só nesta máquina. Junto vai uma cópia da
+  conversa até a pergunta, para a correção continuar valendo se a conversa for refeita. Apagar a
+  conversa apaga as correções dela.
+- **Deixar uma conversa fora:** o botão "Não usar para ensinar", no alto do chat. Dá para desfazer.
+- **Ver e apagar:** na aba Evolução, em "Suas correções no chat".
+- **Usar para ensinar:** nada sai sozinho. `zylos-cli correcoes exportar --saida respostas.jsonl`
+  grava a lista, sem as conversas fora do ensino e com chaves e senhas trocadas, no formato que
+  `zylos-bancada correcoes` lê. O arquivo ainda traz o texto das conversas: não o publique.
+
+API: `GET` e `PUT /api/v1/threads/:id/avaliacoes`, `PUT /api/v1/threads/:id/nao-aprender`,
+`GET /api/v1/correcoes`, `DELETE /api/v1/correcoes/:id` e `GET /api/v1/correcoes/exportar`. Cada
+pessoa vê e exporta o que pode alterar, pelas mesmas regras das conversas.
+
 ## Comandos com barra (F37.11)
 
 `/ajuda` no chat lista os comandos. Além dos embutidos (`/modelo`, `/esforco`, `/modo`, `/plano`,
@@ -857,7 +877,8 @@ Cada passo `ferramenta` que deu erro guarda o começo do erro (`erro_texto`). Co
   em lote; `horario` continua sendo o cron de hora exata.
 - **Código com estado:** `codigo.executar` com `"sessao": "analise"` guarda as variáveis entre
   chamadas da mesma sessão (Python com pickle, módulos reimportados; JavaScript no Node com
-  JSON) em `.zylos/sessoes-codigo/`. Funções e classes definidas na célula não são guardadas.
+  JSON) em `sessoes-codigo/`: na pasta pessoal da conversa quando o executor é o Docker
+  (`docs/execucao-codigo.md`), senão no `.zylos/` do espaço de trabalho. Funções e classes definidas na célula não são guardadas.
 
 ## Execução durável
 
@@ -1139,7 +1160,9 @@ faz commit, envia e abre o PR.
 
 Um bot pode trabalhar num repositório local com `[espaco] pasta = "..."` no `bot.toml`. A pasta
 precisa estar dentro de `ZYLOS_PASTAS_APROVADAS` (lista no formato do `PATH`); senão a execução é
-recusada com 403. Nesse modo a execução e as filhas usam a mesma pasta. Exemplo pronto em
+recusada com 403. Nesse modo a execução e as filhas usam a mesma pasta, e cada escrita nela pede
+aprovação. Só quem sobe o gateway muda isso: numa cópia que ninguém vai guardar, como o checkout
+de um job do GitHub Actions, `ZYLOS_PASTAS_DESCARTAVEIS` (mesmo formato) dispensa o pedido. Exemplo pronto em
 `docs/exemplos/bots/programador/`.
 
 ### Regras do repositório, pré-commit e skills de código

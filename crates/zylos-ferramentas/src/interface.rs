@@ -3,6 +3,8 @@
 //! - `grafico.criar`: monta um gráfico Vega-Lite (barras, linhas, área, dispersão ou pizza) a
 //!   partir de linhas JSON, de um CSV no texto ou de um CSV do espaço de trabalho.
 //! - `interface.tabela`: mostra linhas como tabela.
+//! - `interface.tela`: o guia da linguagem das telas ao vivo (F85.8). A tela mesma o agente
+//!   escreve na resposta, para aparecer aos poucos.
 //!
 //! O resultado traz `dados.interface`; o laço do agente repassa como evento `Interface`
 //! (AG-UI `CUSTOM zylos.interface`). Para pedir dados num formulário, use `humano.perguntar`
@@ -364,8 +366,43 @@ impl Ferramenta for Tabela {
     }
 }
 
+/// O guia só entra na conversa quando o agente vai montar uma tela.
+pub struct Tela {
+    perfil: Perfil,
+}
+
+impl Default for Tela {
+    fn default() -> Self {
+        Tela {
+            perfil: Perfil::novo(
+                "interface.tela",
+                "Mostra como escrever uma tela ao vivo na sua resposta: painel com números, \
+                 tabelas, gráficos, filtros, formulário e botões que chamam as suas ferramentas. \
+                 Leia uma vez antes da primeira tela da conversa. Para uma tabela ou um gráfico \
+                 sozinho, use interface.tabela ou grafico.criar.",
+                json!({"type": "object", "properties": {}, "additionalProperties": false}),
+                Efeito::Leitura,
+            ),
+        }
+    }
+}
+
+#[async_trait]
+impl Ferramenta for Tela {
+    fn perfil(&self) -> &Perfil {
+        &self.perfil
+    }
+    async fn executar(&self, _: Value, _: &Contexto) -> Result<Saida, ErroFerramenta> {
+        Ok(Saida::texto(zylos_telas::catalogo::guia()))
+    }
+}
+
 pub fn todas() -> Vec<Arc<dyn Ferramenta>> {
-    vec![Arc::new(Grafico::default()), Arc::new(Tabela::default())]
+    vec![
+        Arc::new(Grafico::default()),
+        Arc::new(Tabela::default()),
+        Arc::new(Tela::default()),
+    ]
 }
 
 #[cfg(test)]

@@ -179,6 +179,7 @@ pub fn arquivos(semente: u64, registros: &[Registro], relato: &Relato) -> [Strin
     ]
 }
 
+// peça solta: usada pelo exemplo `21_compactacao_dura`, que roda a medição
 /// As perguntas de um tipo na tarefa: três códigos ou as do relato.
 pub fn perguntas_de(
     semente: u64,
@@ -540,6 +541,24 @@ mod testes {
                 assert_eq!(juntos.matches(frase).count(), 1, "{frase}");
             }
         }
+    }
+
+    /// Os dados do plano gravado não podem mudar: as medições feitas valem para estes textos.
+    #[test]
+    fn dados_do_plano_nao_mudam() {
+        let mut tudo = String::new();
+        for t in 1..=12 {
+            let regs = gerar(t, 300);
+            let relato = relato(t);
+            tudo.extend(arquivos(t, &regs, &relato));
+            for tipo in Tipo::TODOS {
+                tudo.push_str(&format!("{:?}", perguntas_de(t, tipo, &regs, &relato)));
+            }
+        }
+        assert_eq!(
+            hash_plano(&tudo),
+            "2e3149f94e9ab22d8772988a2c8572e9f3b84309e2211e4070aa51b10c4b6030"
+        );
     }
 
     #[test]

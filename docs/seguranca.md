@@ -52,6 +52,22 @@ Nenhuma ferramenta do conector é usada. Com erro no laudo, não use o conector 
 motivo. O laudo não prova que o conector é honesto, e um conector que roda na sua máquina é um
 programa: ele começa a rodar já na inspeção, então confira a origem dele antes.
 
+Conector aberto por `npx`, `uvx` e parecidos baixa um pacote na hora. Antes de abrir, o zylos
+consulta esse pacote no OSV, a lista pública de vulnerabilidades: com aviso de pacote malicioso
+(`MAL-*`), o conector não sobe. A versão aceita na primeira vez fica fixada. Para ver o que está
+fixado e se há versão nova, use `zylos-cli mcp pacotes`; para trocar,
+`zylos-cli mcp pacotes NOME --aceitar`.
+
+O que essa conferência não cobre: os pacotes que o conector puxa por conta própria, e os que vêm de
+git, de uma pasta ou de um registro particular. Esses, e a consulta que falhar por falta de internet,
+seguem com um aviso no log. Com `ZYLOS_OSV_EXIGIR=1`, são recusados.
+
+## Skills importadas
+
+Ao importar uma skill, o zylos consulta no OSV as dependências que ela declara (`requirements.txt`,
+`package.json`, cabeçalho do script). Pacote com aviso `MAL-*` barra a importação. O conteúdo aceito
+fica registrado: se um arquivo da skill mudar depois, ela para de carregar até você importar de novo.
+
 No `zylos-cli mcp login NOME`, a página que abre no navegador pede o código de 6 caracteres que
 aparece no terminal. Se a página abrir sem você ter começado um login, feche-a.
 
@@ -65,6 +81,10 @@ componentes usados. O instalador do Windows não tem assinatura de código, por 
 
 A mesma ferramenta, na mesma conversa, por até 8 horas ou até o Zylos reiniciar. Ação de risco alto
 ou que não pode ser desfeita continua perguntando sempre. Recusar um pedido desfaz a liberação.
+
+Depois de liberada, a ferramenta ainda pergunta de novo quando o que vai sair do computador leva CPF
+ou senha, e chave de API é bloqueada. Essa checagem só vale para o que sai: com a gravação de
+arquivos liberada, um arquivo local com CPF é gravado sem nova pergunta.
 
 Na tela, o botão é "Permitir nesta conversa" (ou "Permitir nesta tarefa", quando o pedido não veio
 de uma conversa). Ele só aparece no pedido que aceita: some em risco alto, gasto, ação sem volta e

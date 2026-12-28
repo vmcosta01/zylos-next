@@ -7,7 +7,8 @@
 //! - [`embutidas`]: ferramentas que não dependem de nada externo (`relogio.agora`,
 //!   `matematica.calcular`).
 
-#![forbid(unsafe_code)]
+// Só `arquivos_indice::ntfs`, que fala com o Windows, abre exceção.
+#![deny(unsafe_code)]
 
 pub mod a2a;
 pub mod acordar;
@@ -16,6 +17,7 @@ pub mod ambiente;
 pub mod argumentos;
 pub mod armazem;
 pub mod arquivos;
+mod arquivos_indice;
 pub mod auditoria_externa;
 #[cfg(feature = "codigo")]
 pub mod codigo;
@@ -29,8 +31,10 @@ pub mod design;
 pub mod diagnosticos;
 mod diagrama;
 pub mod diff;
+pub mod editor;
 pub mod em_voo;
 pub mod embutidas;
+pub mod estudos;
 mod fora_do_laco;
 pub mod fundo;
 pub mod furtivo;
@@ -49,6 +53,8 @@ pub mod pastas_protegidas;
 #[cfg(feature = "codigo")]
 pub mod plugins_instalados;
 #[cfg(feature = "codigo")]
+pub mod plugins_promovidos;
+#[cfg(feature = "codigo")]
 pub mod plugins_wasm;
 pub mod procedencia;
 pub mod retomada;
@@ -56,7 +62,7 @@ pub mod video;
 pub use embutidas::{
     interna, pedido_humano, CONTEXTO_BUSCAR, CONTEXTO_RECUPERAR, CONTEXTO_RECUPERAR_FAIXA,
     CONTROLE, DELEGAR, LOGIN, PEDIDOS, PERGUNTA, PLANO_APRESENTAR, PLANO_ATUALIZAR, PLANO_ESCREVER,
-    SEGREDO,
+    PLANO_TAREFA, SEGREDO,
 };
 pub mod documento_web;
 #[cfg(feature = "memoria")]
@@ -66,6 +72,7 @@ pub mod mcp;
 pub mod mcp_lancamento;
 pub mod mcp_laudo;
 pub mod mcp_oauth;
+pub mod mcp_pacote;
 pub mod mcp_projeto;
 pub mod mcp_skills;
 #[cfg(feature = "memoria")]
@@ -83,6 +90,7 @@ pub mod mobile;
 #[cfg(feature = "navegador")]
 pub mod navegador;
 pub mod openapi;
+pub mod osv;
 pub mod patch;
 pub mod pedido_web;
 pub mod planilha;
@@ -91,6 +99,8 @@ pub mod previa;
 pub mod programa;
 pub mod programa_api;
 pub mod programador;
+pub mod tarefa;
+pub use zylos_prs::conformidade::mesmo_modelo;
 pub mod recorte_leitura;
 pub mod renderizar;
 pub mod repositorio;
@@ -554,6 +564,11 @@ pub struct Contexto {
     /// A execução pode ler a memória do bot: ele tem `memoria.buscar` e a conversa não é
     /// temporária. Quem leva fatos para fora ([`agentes_externos`]) confere antes.
     pub le_memoria: bool,
+    /// Conversa a que a execução pertence; `None` em execução avulsa ou conversa temporária.
+    /// O ambiente do código (34.23) é por conversa.
+    pub conversa: Option<String>,
+    /// A tarefa que o laço está fazendo; `None` = as regras de tarefa não valem.
+    pub tarefa: Option<std::sync::Arc<tarefa::Tarefa>>,
 }
 
 /// Canal de progresso de uma chamada (texto curto por aviso).
@@ -771,6 +786,18 @@ pub trait Ferramenta: Send + Sync {
     async fn valor_secreto(&self, _execucao: &str, _argumentos: &Value) -> Option<String> {
         None
     }
+
+    /// O que esta ferramenta acrescenta à resposta final, conferido por código e não pelo modelo
+    /// (F92.2: as peças dos autos que ficaram sem leitura). `rastros` são os `dados["rastro"]`
+    /// das chamadas dela que deram certo nesta execução, em ordem.
+    async fn ao_concluir(
+        &self,
+        _resposta: &str,
+        _rastros: &[Value],
+        _ctx: &Contexto,
+    ) -> Option<String> {
+        None
+    }
 }
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -904,6 +931,13 @@ impl Registro {
         for f in a2a::ferramentas(ambiente, Arc::new(|k: &str| std::env::var(k).ok())) {
             r.registrar_arc(f).expect("agentes A2A são válidos");
         }
+        // 90.4: estudo de repositório que conta o que foi lido.
+        for f in estudos::ferramentas(
+            &zylos_pensar::casa_zylos(ambiente),
+            skills_importar::teto_do_clone(ambiente),
+        ) {
+            r.registrar_arc(f).expect("estudos são válidos");
+        }
         for f in orquestradores::ferramentas(ambiente) {
             r.registrar_arc(f).expect("orquestradores são válidos");
         }
@@ -921,10 +955,7 @@ impl Registro {
         let mut fatos: Option<Arc<dyn agentes_externos::envelope::FonteContexto>> = None;
         #[cfg(feature = "memoria")]
         {
-            let pasta = ambiente("ZYLOS_MEMORIA_DIR")
-                .filter(|v| !v.trim().is_empty())
-                .map(PathBuf::from)
-                .unwrap_or_else(|| zylos_pensar::casa_zylos(ambiente).join("memoria"));
+            let pasta = memoria::pasta_do_ambiente(ambiente);
             let emb = zylos_rag::do_ambiente(ambiente);
             let minimo = ambiente("ZYLOS_MEMORIA_SIMILARIDADE").and_then(|v| v.trim().parse().ok());
             match memoria::do_arquivo_com(&pasta, Some(emb.clone()), minimo) {
@@ -1046,6 +1077,23 @@ impl Registro {
     ) -> Option<String> {
         let f = self.entradas.get(nome)?.ferramenta.clone();
         f.valor_secreto(execucao, argumentos).await
+    }
+
+    /// Veja [`Ferramenta::ao_concluir`]. Quem demora demais fica sem acréscimo.
+    pub async fn ao_concluir(
+        &self,
+        nome: &str,
+        resposta: &str,
+        rastros: &[Value],
+        ctx: &Contexto,
+    ) -> Option<String> {
+        let f = self.entradas.get(nome)?.ferramenta.clone();
+        let limite = std::time::Duration::from_secs(120);
+        let acrescimo = tokio::time::timeout(limite, f.ao_concluir(resposta, rastros, ctx)).await;
+        if acrescimo.is_err() {
+            tracing::warn!(ferramenta = nome, "o acréscimo da resposta passou do tempo");
+        }
+        acrescimo.ok().flatten()
     }
 
     /// Só as ferramentas que `permite` aceita.
@@ -1236,6 +1284,17 @@ fn validar_chamada(
     esquema: &Value,
     argumentos: &Value,
 ) -> Result<(), ErroFerramenta> {
+    // Também quando o esquema aceita qualquer campo: o texto guardado não é argumento, e a chave
+    // interna do `serde_json` não se relê igual (defeito 231).
+    if argumentos
+        .get(zylos_pensar::falhas::ARGUMENTOS_INVALIDOS)
+        .is_some()
+        || zylos_pensar::falhas::tem_chave_interna(argumentos)
+    {
+        return Err(ErroFerramenta::ArgumentosInvalidos(
+            "os argumentos não são um objeto JSON que dê para usar; mande de novo".into(),
+        ));
+    }
     if nome.starts_with("mcp.") && mcp_skills::tem_referencia(argumentos) {
         return validar_com(v, esquema, &mcp_skills::como_texto(argumentos));
     }
@@ -1579,6 +1638,20 @@ mod tests {
         let r = Registro::com_embutidas();
         let so = r.filtrar(|n| casa_padrao("matematica.*", n));
         assert_eq!(so.nomes().collect::<Vec<_>>(), vec!["matematica.calcular"]);
+    }
+
+    #[test]
+    fn argumentos_que_nao_dao_para_usar_sao_recusados_mesmo_com_esquema_aberto() {
+        let esquema = json!({"type": "object"});
+        let v = JSONSchema::compile(&esquema).unwrap();
+        for a in [
+            json!({"_argumentos_invalidos": "{"}),
+            json!({"x": {"$serde_json::private::RawValue": "1"}}),
+        ] {
+            let e = validar_chamada("mcp.x.y", &v, &esquema, &a).unwrap_err();
+            assert!(matches!(e, ErroFerramenta::ArgumentosInvalidos(_)), "{e:?}");
+        }
+        assert!(validar_chamada("mcp.x.y", &v, &esquema, &json!({"x": 1})).is_ok());
     }
 
     #[tokio::test]

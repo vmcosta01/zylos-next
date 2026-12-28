@@ -89,6 +89,16 @@ pub fn montar(c: &ConfigArquivo, pasta: &Path, token: &str) -> Result<(Github, G
     git.tempo_limite = Duration::from_secs(c.tempo_limite_min.max(1) * 60);
     git.segredos = vec![token.to_string()];
     git.higiene_aceitos = c.higiene_aceitos.clone();
+    let arquivo_concessoes = pasta.join(crate::concessao::ARQUIVO);
+    // Erro ao olhar o arquivo não pode virar "sem exigência".
+    let exige = arquivo_concessoes
+        .try_exists()
+        .map_err(|e| format!("{}: {e}", arquivo_concessoes.display()))?;
+    if exige {
+        git.concessoes = Some(std::sync::Arc::new(crate::concessao::Concessoes::carregar(
+            &arquivo_concessoes,
+        )?));
+    }
     Ok((forja, git))
 }
 
@@ -109,6 +119,22 @@ mod tests {
         assert_eq!(c.fila.tamanho_lote, 5);
         let (_, git) = montar(&c, d.path(), "tok").unwrap();
         assert_eq!(git.segredos, vec!["tok".to_string()]);
+    }
+
+    #[test]
+    fn montar_com_arquivo_de_concessoes_liga_a_exigencia() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("config.json"), MINIMA).unwrap();
+        let c = ler(d.path()).unwrap();
+        let (_, git) = montar(&c, d.path(), "tok").unwrap();
+        assert!(git.concessoes.is_none());
+        std::fs::write(
+            d.path().join(crate::concessao::ARQUIVO),
+            r#"[{"id":"c1-1","prefixos":["zylos/"],"ate_unix":9999999999,"revogada":false}]"#,
+        )
+        .unwrap();
+        let (_, git) = montar(&c, d.path(), "tok").unwrap();
+        assert!(git.concessoes.is_some());
     }
 
     /// Defeito 107: o acesso próprio da fila vale antes do que os agentes usam.

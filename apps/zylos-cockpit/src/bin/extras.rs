@@ -9,8 +9,10 @@
 
 use leptos::prelude::*;
 use wasm_bindgen::prelude::*;
+use wasm_bindgen::JsCast;
 
 use zylos_cockpit::components::analytics_panel::AnalyticsPanel;
+use zylos_cockpit::components::telas_do_chat;
 use zylos_cockpit::components::{
     provide_theme, provide_toast_store, AgentAvatarsGrid, AgentAwarenessPanel, ApisOpenApiPanel,
     ChannelPanel, CollabPanel, EmployeeGovernancePanel, EvidenceLedgerPanel, FederationDashboard,
@@ -88,16 +90,19 @@ fn panel_for(key: &str) -> AnyView {
         "modelo-padrao" => view! { <zylos_cockpit::components::configuracao::ModeloPadrao /> }.into_any(),
         // Ajustes automáticos e limites de uso das preferências (F45.13, F16).
         "config-ajustes" => view! { <zylos_cockpit::components::ajustes_automaticos::AjustesAutomaticos /> }.into_any(),
+        "config-recursos" => view! { <zylos_cockpit::components::recursos_desligados::RecursosDesligados /> }.into_any(),
         // F87: a seção da extensão nas Preferências (fora do módulo principal pelo limite de 1 MB).
         "config-extensao" => view! { <zylos_cockpit::components::extensao_painel::ExtensaoDoNavegador /> }.into_any(),
-        // Preferências só do app de mesa, montadas pelas Preferências do módulo principal.
-        "config-desktop" => view! { <zylos_cockpit::components::preferencias::PreferenciasDoDesktop /> }.into_any(),
         "config-cotas" => view! { <zylos_cockpit::components::cotas_painel::PainelCotas /> }.into_any(),
+        // F49.20: escolher a forma e a cor do robô de cada bot.
+        "config-robos" => view! { <zylos_cockpit::components::robos_painel::RobosDosBots /> }.into_any(),
         "config-mods" => view! { <zylos_cockpit::components::mods_painel::ConfigMods /> }.into_any(),
         // Busca na web e execução de código das preferências: fora do módulo principal pelo
         // limite de 1 MB (lotes 68 e 69).
         "config-busca" => view! { <zylos_cockpit::components::configuracao::ConfigBusca /> }.into_any(),
         "config-executores" => view! { <zylos_cockpit::components::configuracao::ConfigExecutores /> }.into_any(),
+        // Preferências que só existem no programa instalado: fora do principal pelo limite de 1 MB.
+        "config-desktop" => view! { <zylos_cockpit::components::preferencias::PreferenciasDoDesktop /> }.into_any(),
         // Fora do módulo principal pelo limite de 1 MB (lote 48).
         "config-ganchos" => view! { <zylos_cockpit::components::ganchos_painel::ConfigGanchos /> }.into_any(),
         // F85.6: prazos, publicações novas e processos parados.
@@ -107,6 +112,8 @@ fn panel_for(key: &str) -> AnyView {
             </div>
         }
         .into_any(),
+        "config-gatilhos" => view! { <zylos_cockpit::components::gatilhos_painel::ConfigGatilhos /> }.into_any(),
+        "config-desempenho" => view! { <zylos_cockpit::components::desempenho_painel::ConfigDesempenho /> }.into_any(),
         "tab-tasks" => view! {
             <div class="tab-panel tab-panel-tasks">
                 <TasksDag />
@@ -131,6 +138,18 @@ fn panel_for(key: &str) -> AnyView {
                 <zylos_cockpit::components::tokens_panel::PainelTokens />
                 // F52: economia líquida e fatos aprendidos por bot.
                 <zylos_cockpit::components::f52_painel::PainelF52 />
+            </div>
+        }
+        .into_any(),
+        "tab-caderno" if zylos_cockpit::nativo::no_celular() => view! {
+            <div class="tab-panel tab-panel-caderno">
+                <zylos_cockpit::components::caderno_panel::CadernoNoCelular />
+            </div>
+        }
+        .into_any(),
+        "tab-caderno" => view! {
+            <div class="tab-panel tab-panel-caderno">
+                <zylos_cockpit::components::caderno_panel::PainelCaderno />
             </div>
         }
         .into_any(),
@@ -380,12 +399,20 @@ pub struct ExtraHandle {
 pub fn mount_extra(key: &str, parent: web_sys::HtmlElement) -> ExtraHandle {
     console_error_panic_hook::set_once();
     let key = key.to_string();
+    // F85.8: a tela ao vivo lê o programa no elemento que a conversa guarda para ela.
+    let lugar = (key == telas_do_chat::CHAVE)
+        .then(|| parent.closest("[data-bot]").ok().flatten())
+        .flatten()
+        .and_then(|l| l.dyn_into::<web_sys::HtmlElement>().ok());
     let handle = leptos::mount::mount_to(parent, move || {
         let _ = provide_theme();
         let _ = provide_toast_store();
         let _ = provide_i18n(Locale::salvo());
         view! {
-            {panel_for(&key)}
+            {match lugar {
+                Some(l) => zylos_cockpit::components::tela_viva::tela_do_lugar(l),
+                None => panel_for(&key),
+            }}
             <ToastContainer />
         }
     });

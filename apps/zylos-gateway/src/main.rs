@@ -23,6 +23,7 @@ async fn main() -> anyhow::Result<()> {
     // ambiente antes de qualquer tarefa, agente ou processo filho existir.
     zylos_gateway::prs_api::ler_segredo_janela();
     zylos_gateway::prs_api::ler_acesso_ao_github();
+    zylos_gateway::recursos::aplicar();
     // F18.4: `zylos-gateway dados backup|restaurar` roda e sai, sem subir o servidor.
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let Some(codigo) = zylos_gateway::backup::linha_de_comando(&args) {
@@ -218,7 +219,7 @@ async fn main() -> anyhow::Result<()> {
     // F29: porta do celular (desligada por padrão). Falhar aqui não derruba o gateway: o
     // desktop lê o motivo no log e mostra ("A porta 3918 está em uso por outro programa").
     if zylos_gateway::celular::porta::ligada() {
-        use zylos_gateway::celular::{porta, tls};
+        use zylos_gateway::celular::{fora, porta, tls};
         let endereco = porta::endereco();
         let nome = tls::nome_do_pc();
         let pronto = tls::IdentidadeTls::carregar_ou_criar(&tls::pasta_padrao(), &nome)
@@ -233,33 +234,46 @@ async fn main() -> anyhow::Result<()> {
         };
         match pronto {
             Err(e) => anotar(format!("sem certificado ({e}); porta do celular desligada")),
-            Ok((cfg_tls, impressao)) => match TcpListener::bind(endereco).await {
-                Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => anotar(format!(
-                    "a porta {} está em uso por outro programa",
-                    endereco.port()
-                )),
-                Err(e) => anotar(format!("não deu para abrir {endereco}: {e}")),
-                Ok(l) => {
-                    let enderecos = tls::enderecos_para_qr(endereco.port());
-                    info!(%endereco, ?enderecos, %impressao, "porta do celular ligada (TLS)");
-                    *roteadores
-                        .relay
-                        .qr
-                        .write()
-                        .unwrap_or_else(|p| p.into_inner()) =
-                        Some(zylos_gateway::relay_api::DadosQr {
-                            enderecos,
-                            impressao,
-                            nome_pc: nome,
-                        });
-                    tokio::spawn(porta::servir(
-                        l,
-                        cfg_tls,
-                        roteadores.celular,
+            Ok((cfg_tls, impressao)) => {
+                // 32.12: pelo mesmo caminho cifrado, sem porta aberta no roteador.
+                if fora::ligada() {
+                    fora::ligar(
+                        &tls::pasta_padrao(),
+                        cfg_tls.clone(),
+                        roteadores.celular.clone(),
+                        &roteadores.relay,
                         shutdown_token.clone(),
-                    ));
+                    )
+                    .await;
                 }
-            },
+                match TcpListener::bind(endereco).await {
+                    Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => anotar(format!(
+                        "a porta {} está em uso por outro programa",
+                        endereco.port()
+                    )),
+                    Err(e) => anotar(format!("não deu para abrir {endereco}: {e}")),
+                    Ok(l) => {
+                        let enderecos = tls::enderecos_para_qr(endereco.port());
+                        info!(%endereco, ?enderecos, %impressao, "porta do celular ligada (TLS)");
+                        *roteadores
+                            .relay
+                            .qr
+                            .write()
+                            .unwrap_or_else(|p| p.into_inner()) =
+                            Some(zylos_gateway::relay_api::DadosQr {
+                                enderecos,
+                                impressao,
+                                nome_pc: nome,
+                            });
+                        tokio::spawn(porta::servir(
+                            l,
+                            cfg_tls,
+                            roteadores.celular,
+                            shutdown_token.clone(),
+                        ));
+                    }
+                }
+            }
         }
     }
     let prazo_encerrar = cfg.server.shutdown_timeout_secs;
@@ -375,6 +389,7 @@ async fn main() -> anyhow::Result<()> {
     })
     .await?;
 
+    zylos_gateway::ambientes::encerrar().await;
     tokio::task::spawn_blocking(zylos_gateway::encerramento::checkpoint_da_pasta_de_dados)
         .await
         .ok();

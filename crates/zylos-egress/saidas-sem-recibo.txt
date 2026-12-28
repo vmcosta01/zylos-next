@@ -6,10 +6,12 @@
 
 # == Só fala com a própria máquina (gateway local, navegador local, sandbox, modelos locais).
 apps/zylos-cli/src/acp.rs  # Fala apenas com o gateway local do próprio zylos para gerenciar bots e aprovações.
+apps/zylos-cli/src/acp_editor/mod.rs  # 27.23: só fala com o gateway do próprio zylos (anuncia o editor, busca pedidos e responde); os servidores MCP do editor são chamados pelo cliente de zylos-ferramentas/src/mcp.rs.
 apps/zylos-cli/src/aprovacoes.rs  # Consulta e decide aprovações no servidor local do zylos.
 apps/zylos-cli/src/autoinicio.rs  # Checa endpoint local para verificar se o serviço já subiu.
 apps/zylos-cli/src/avaliar.rs  # Ferramenta de avaliação que envia dados ao coletor local do zylos.
 apps/zylos-cli/src/canais.rs  # Gerencia vínculos de canais via API do gateway local.
+apps/zylos-cli/src/correcoes.rs  # Só baixa do gateway do zylos a lista das correções do chat (84.8) e grava em arquivo local; não envia dado.
 apps/zylos-cli/src/executar.rs  # Dispara execuções e responde tarefas no servidor local.
 apps/zylos-cli/src/http.rs  # Constrói cliente HTTP e lida com tokens locais, sem envio externo direto.
 apps/zylos-cli/src/login.rs  # Obtém token de autenticação no gateway local.
@@ -77,3 +79,6 @@ crates/zylos-bancada/src/bin/zylos-bancada.rs  # F68.1: só monta o cliente HTTP
 crates/zylos-ferramentas/src/servico.rs  # F80.5: só abre e fecha uma conexão em 127.0.0.1 para saber se o serviço do bot subiu; não manda nada.
 crates/zylos-bancos-locais/src/servidores.rs  # F73.9: só lê o servidor de banco do programa da própria pessoa, no endereço que ela autorizou; não envia dados a nenhum serviço de fora.
 apps/zylos-gateway/src/backup.rs  # F39.51: só abre um TCP em 127.0.0.1 para saber se o gateway está no ar antes de restaurar; não envia nenhum byte.
+
+# == Celular pareado do próprio dono, fora de casa (32.12): cifrado de ponta a ponta; a ponte pública vê IPs e volume.
+crates/zylos-celular-tunel/src/lib.rs  # Leva ao celular pareado o que ele já recebe pela rede de casa. Desligado de fábrica.

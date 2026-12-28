@@ -53,12 +53,16 @@ fn jaccard(a: &BTreeSet<&str>, b: &BTreeSet<&str>) -> f64 {
 /// comparação usa; o grafo inteiro com arestas seria muito maior).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Retrato {
+    /// Quem leu o código ([`crate::versao_do_leitor`]).
+    #[serde(default)]
+    pub leitor: String,
     pub arquivos: BTreeMap<String, BTreeSet<String>>,
 }
 
 impl Retrato {
     pub fn de(g: &GrafoCodigo) -> Self {
         Retrato {
+            leitor: crate::versao_do_leitor().to_string(),
             arquivos: simbolos_por_arquivo(g)
                 .into_iter()
                 .map(|(a, s)| (a.to_string(), s.into_iter().map(str::to_string).collect()))
@@ -104,6 +108,10 @@ pub fn comparar_retrato(indice: &Retrato, atual: &GrafoCodigo) -> Vec<Achado> {
 
 /// Compara dois [`Retrato`]s: o guardado e o de agora.
 pub fn comparar_retratos(indice: &Retrato, atual: &Retrato) -> Vec<Achado> {
+    // Leitor novo acha símbolos que o antigo não achava: isso não é mudança no código.
+    if indice.leitor != atual.leitor {
+        return Vec::new();
+    }
     let antes: BTreeMap<&str, BTreeSet<&str>> = indice
         .arquivos
         .iter()

@@ -26,6 +26,8 @@ pub mod eventos;
 pub mod gateway;
 pub mod importar;
 pub mod inicio;
+#[cfg(windows)]
+pub mod janelas_internas;
 pub mod logs;
 pub mod menu_app;
 pub mod mover;
@@ -127,6 +129,9 @@ pub fn ambiente_do_gateway(cfg: &ConfigDesktop) -> Vec<(String, String)> {
     }
     if cfg.celular {
         vars.push(("ZYLOS_CELULAR".to_string(), "1".to_string()));
+        if cfg.celular_fora {
+            vars.push(("ZYLOS_CELULAR_FORA".to_string(), "1".to_string()));
+        }
     }
     vars
 }
@@ -163,6 +168,18 @@ fn ouvir_avisos(app: AppHandle, gateway: Arc<GatewayControle>) {
                     // A tela de erro está na janela: mostra para a pessoa ver a causa.
                     mostrar_principal(&app);
                     tracing::error!("gateway não subiu: {msg}");
+                }
+                Aviso::SemSinal(msg) => {
+                    bandeja::dica(&app, "Zylos: sem resposta");
+                    let _ = app
+                        .notification()
+                        .builder()
+                        .title("Zylos parou de responder")
+                        .body(msg)
+                        .show();
+                }
+                Aviso::SinalVoltou => {
+                    bandeja::dica(&app, "Zylos: pronto");
                 }
             }
         }
@@ -480,6 +497,13 @@ pub fn run() {
 
             preparar_links(app);
             bandeja::criar(app.handle())?;
+            // Depois da bandeja e do atalho: as janelas internas já existem (defeito 211).
+            #[cfg(windows)]
+            for classe in
+                janelas_internas::proteger(&janelas_internas::classes(&app.config().identifier))
+            {
+                tracing::warn!("janela interna sem proteção contra fechar por fora: {classe}");
+            }
             ouvir_avisos(app.handle().clone(), controle);
             ouvir_painel(app.handle().clone(), ouvinte, http, url, token);
             let atualizador = atualizacao::Atualizador::novo();
@@ -522,6 +546,7 @@ pub fn run() {
             comandos::status,
             comandos::reiniciar_gateway,
             comandos::definir_celular,
+            comandos::definir_celular_fora,
             comandos::aprovar_pr,
             comandos::abrir_pasta_logs,
             comandos::abrir_pasta_dados,
@@ -638,5 +663,23 @@ mod tests {
         // Configuração antiga (sem o campo) continua lendo, desligada.
         let velha: ConfigDesktop = serde_json::from_str(r#"{"porta": 3917}"#).unwrap();
         assert!(!velha.celular);
+    }
+
+    #[test]
+    fn fora_de_casa_so_vale_com_celular_ligado() {
+        let tem_fora = |c: &ConfigDesktop| {
+            ambiente_do_gateway(c)
+                .iter()
+                .any(|(k, v)| k == "ZYLOS_CELULAR_FORA" && v == "1")
+        };
+        let mut cfg = ConfigDesktop::default();
+        assert!(!tem_fora(&cfg), "desligada de fábrica");
+        cfg.celular_fora = true;
+        assert!(!tem_fora(&cfg), "só vale com celular ligado");
+        cfg.celular = true;
+        assert!(tem_fora(&cfg));
+        // Configuração antiga (sem o campo) continua lendo, desligada.
+        let velha: ConfigDesktop = serde_json::from_str(r#"{"porta": 3917}"#).unwrap();
+        assert!(!velha.celular_fora);
     }
 }

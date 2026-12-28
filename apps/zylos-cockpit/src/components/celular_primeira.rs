@@ -13,7 +13,8 @@ use serde_json::json;
 
 use super::extra_host::ExtraPorChave;
 use crate::nativo::{
-    atender_confirmacoes, avisar_vinculo, invocar, no_celular, ouvir_vinculo, tirar_splash,
+    atender_confirmacoes, avisar_vinculo, invocar, marcar_pc, no_celular, ouvir_vinculo,
+    tirar_splash,
 };
 
 /// Resposta de `vinculo_estado`.
@@ -24,6 +25,9 @@ pub struct EstadoVinculo {
     pub conferencia: Option<String>,
     #[serde(default)]
     pub nome_pc: Option<String>,
+    /// Qual é o PC, para a anotação guardada aqui não ir a outro (F89.12).
+    #[serde(default)]
+    pub pc: Option<String>,
     /// PIN errado demais: o PC recusa aprovações deste celular até ser destravado lá.
     #[serde(default)]
     pub travado: bool,
@@ -178,6 +182,7 @@ fn acompanhar_vinculo() -> (
         match lido {
             Ok(e) => {
                 falha.set(None);
+                marcar_pc(e.pc.as_deref());
                 if estado.get_untracked().as_ref() != Some(&e) {
                     estado.set(Some(e));
                 }

@@ -24,7 +24,7 @@ case "$1 $2" in
   "devices ") printf 'List of devices attached\nemulator-5554\tdevice\n' ;;
   "exec-out uiautomator") cat "$D/tela-$(cat "$D/atual").xml" ;;
   "exec-out screencap") cat "$D/captura-$(cat "$D/atual").png" ;;
-  "shell wm") echo "Physical size: 540x1200" ;;
+  "shell dumpsys window displays | grep cur=; wm size") echo "Physical size: 540x1200" ;;
   "shell input")
     if [ "$3" = "tap" ] && [ "$4" -ge 40 ] && [ "$4" -lt 500 ] && [ "$5" -ge 1060 ] && [ "$5" -lt 1120 ]; then
       cat "$D/depois" > "$D/atual"

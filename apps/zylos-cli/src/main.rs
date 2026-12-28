@@ -18,6 +18,7 @@
 #![forbid(unsafe_code)]
 
 mod acp;
+mod acp_editor;
 mod aprovacoes;
 mod ato;
 mod audiencia;
@@ -32,7 +33,9 @@ mod citacoes;
 mod clonar;
 mod contexto;
 mod contrato;
+mod correcoes;
 mod decisor;
+mod decisor_exemplos;
 mod desinstalar;
 mod djen_parte;
 mod documentos;
@@ -48,6 +51,8 @@ mod experimento;
 mod exportar;
 mod furtivo;
 mod ganchos;
+mod github_acao;
+mod honorarios;
 mod http;
 mod instrucoes;
 mod login;
@@ -59,6 +64,7 @@ mod mobile;
 mod mods;
 mod nfse;
 mod ninhada;
+mod pacote;
 mod peca;
 mod pergunta;
 mod politicas;
@@ -159,6 +165,11 @@ enum Commands {
     Sessao {
         #[command(subcommand)]
         action: sessao::SessaoAcao,
+    },
+    /// Avaliações e correções feitas no chat: exportar para ensinar o nosso modelo
+    Correcoes {
+        #[command(subcommand)]
+        action: correcoes::CorrecoesAcao,
     },
     /// Telegram e links de aprovação: vincular a conta do canal a você
     Canais {
@@ -294,6 +305,16 @@ enum Commands {
         #[command(subcommand)]
         action: prs::PrsAcao,
     },
+    /// Levar commits de um repositório a outro num pacote conferido (46.8): exportar, importar
+    Pacote {
+        #[command(subcommand)]
+        action: pacote::PacoteAcao,
+    },
+    /// O zylos dentro do GitHub Actions: responde a `@zylos` e ao CI vermelho (34.5)
+    Github {
+        #[command(subcommand)]
+        action: github_acao::GithubAcao,
+    },
     /// Rastros das execuções do agente
     Rastros {
         #[command(subcommand)]
@@ -399,6 +420,8 @@ enum Commands {
     DjenParte(djen_parte::ArgsDjenParte),
     /// NFS-e nacional de honorários: emite e cancela, sempre com a sua confirmação no terminal
     Nfse(nfse::ArgsNfse),
+    /// Contratos de honorários, horas, faturas e pagamentos do escritório
+    Honorarios(honorarios::ArgsHonorarios),
     /// Transcreve uma audiência com o whisper.cpp, só no processador e só nesta máquina
     Audiencia(audiencia::ArgsAudiencia),
     /// Do grafo de argumentos à peça em .docx, com o certificado do que foi provado
@@ -641,6 +664,7 @@ fn precisa_gateway(c: &Commands) -> bool {
             | Commands::Sustenta(_)
   | Commands::DjenParte(_)
             | Commands::Nfse(_)
+            | Commands::Honorarios(_)
             | Commands::Audiencia(_)
             | Commands::Ensinar { .. }
             | Commands::Exner(_)
@@ -769,6 +793,7 @@ async fn principal() -> Result<()> {
             modelo: cli.modelo,
             objetivo: cli.objetivo,
             rapido: cli.rapido,
+            texto_pronto: false,
         };
         std::process::exit(sem_tela::rodar(&gateway_url, o, cli.saida).await);
     };
@@ -790,6 +815,7 @@ async fn principal() -> Result<()> {
         Commands::ProvasJuridicas(a) => {
             std::process::exit(provas_juridicas::rodar(a, cli.format == "json")?)
         }
+        Commands::Honorarios(a) => std::process::exit(honorarios::rodar(a)?),
         Commands::Nfse(a) => std::process::exit(nfse::rodar(a).await?),
         Commands::Jurisprudencia(a) => {
             sair_com(jurisprudencia::buscar(a, cli.format == "json").await?)
@@ -816,6 +842,7 @@ async fn principal() -> Result<()> {
         Commands::Canais { action } => canais::rodar(&client, &gateway_url, action).await?,
         Commands::Aprovacoes { action } => aprovacoes::rodar(&client, &gateway_url, action).await?,
         Commands::Sessao { action } => sessao::rodar(&client, &gateway_url, action).await?,
+        Commands::Correcoes { action } => correcoes::rodar(&client, &gateway_url, action).await?,
         Commands::Agent { action } => match action {
             AgentAction::List => cmd_agent_list(&client, &gateway_url).await?,
             AgentAction::Inspect { id } => cmd_agent_inspect(&client, &gateway_url, &id).await?,
@@ -1010,6 +1037,8 @@ async fn principal() -> Result<()> {
             evolucao::evolucao(&gateway_url, cli.format == "json", action).await?
         }
         Commands::Prs { action } => prs::rodar(action, cli.format == "json").await?,
+        Commands::Pacote { action } => pacote::rodar(action, cli.format == "json")?,
+        Commands::Github { action } => github_acao::rodar(&gateway_url, action).await?,
         Commands::Spec { action } => spec::rodar(action, cli.format == "json")?,
         Commands::Exportar(args) => exportar::rodar(args, cli.format == "json")?,
         Commands::Resumo { meses } => {
