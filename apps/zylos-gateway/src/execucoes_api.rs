@@ -1238,7 +1238,8 @@ impl zylos_agente::subagentes::Delegador for DelegadorGateway {
                 erro: e.erro.clone(),
                 gasto: e.gasto.clone(),
                 fontes_lidas: e.fontes_lidas.iter().cloned().collect(),
-                segundos_parado: parado,
+                // A espera pelo provedor também não come o prazo do pai (34.10).
+                segundos_parado: parado + e.gasto.segundos_esperando_provedor,
             },
             None => zylos_agente::subagentes::Delegado {
                 execucao_id: id.to_string(),
@@ -2492,6 +2493,9 @@ async fn montar(
         .com_governanca(Arc::new(governanca))
         .com_segredos(segredos_da_execucao(tenant, &cofre))
         .com_politica_http(pronto.bot.agente.http.clone())
+        .com_paciencia(zylos_agente::paciencia::Paciencia::do_ambiente(
+            &crate::bots_api::ambiente,
+        ))
         .com_limites_do_bot(Limites::default().com_bot(&pronto.bot.agente.limites))
         .com_precificador(Arc::new(PrecosDoOperador(st.precos.clone())))
         .com_recibos(st.seguranca.recibos.clone())

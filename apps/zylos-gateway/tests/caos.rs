@@ -19,6 +19,10 @@
 //! pedido ao humano (pergunta, segredo, login, tomar o controle) e confere que o mesmo
 //! cartão volta.
 //!
+//! 34.10: `caos_provedor_fora_do_ar_e_queda_no_meio` deixa o provedor respondendo 529 por
+//! `ZYLOS_CAOS_SEGUNDOS_529` segundos (padrão 8; a prova do item usa 180), com três execuções
+//! esperando, e mata o gateway na metade. As três têm de concluir sozinhas.
+//!
 //! No fim, os testes `egress_*` (F14) usam o mesmo binário: um segredo do operador nos
 //! argumentos bloqueia a ferramenta; um CPF pede aprovação mesmo com `[aprovacao] nunca`,
 //! e o motivo sobrevive a um `kill -9`.
@@ -70,6 +74,8 @@ struct Falsos {
     pedido: std::sync::Mutex<Option<(String, Value)>>,
     /// F32.4: a ferramenta anuncia `idempotentHint` e deduplica pela chave do `_meta`.
     idempotente: std::sync::atomic::AtomicBool,
+    /// 34.10: o modelo responde 529 a tudo.
+    fora: std::sync::atomic::AtomicBool,
     /// Chaves de idempotência recebidas em cada `tools/call` (vazia = sem chave).
     chaves: std::sync::Mutex<Vec<String>>,
 }
@@ -99,7 +105,16 @@ fn conteudo(m: &Value) -> String {
 }
 
 /// Provedor no formato OpenAI: sem resultado de ferramenta, pede `registrar`; com, responde.
-async fn modelo(State(f): State<Arc<Falsos>>, Json(c): Json<Value>) -> Json<Value> {
+async fn modelo(State(f): State<Arc<Falsos>>, Json(c): Json<Value>) -> Response {
+    if f.fora.load(Ordering::SeqCst) {
+        f.chamadas_modelo.fetch_add(1, Ordering::SeqCst);
+        let corpo = json!({"error": {"message": "overloaded"}});
+        return (StatusCode::from_u16(529).unwrap(), Json(corpo)).into_response();
+    }
+    responder(f, c).await.into_response()
+}
+
+async fn responder(f: Arc<Falsos>, c: Value) -> Json<Value> {
     f.chamadas_modelo.fetch_add(1, Ordering::SeqCst);
     if f.pausa() == Pausa::Modelo {
         f.chegou.notify_one();
@@ -437,13 +452,17 @@ impl Gateway {
     }
 
     async fn esperar(&self, id: &str, estados: &[&str]) -> Value {
+        self.esperar_ate(id, estados, Duration::from_secs(30)).await
+    }
+
+    async fn esperar_ate(&self, id: &str, estados: &[&str], limite: Duration) -> Value {
         let inicio = Instant::now();
         loop {
             let v = self.execucao(id).await;
             if estados.contains(&v["estado"].as_str().unwrap_or("")) {
                 return v;
             }
-            if inicio.elapsed() > Duration::from_secs(30) {
+            if inicio.elapsed() > limite {
                 panic!(
                     "a execução {id} não chegou a {estados:?}: {v}\n{}",
                     self.log()
@@ -763,6 +782,68 @@ async fn caos_durante_a_gravacao_do_checkpoint() {
 }
 
 // ---- F14: governança no binário real ----
+
+/// Olha as execuções até `fim`: esperando o provedor, nenhuma pode falhar.
+async fn vigiar_a_espera(gw: &Gateway, ids: &[String], fim: Instant) {
+    loop {
+        for id in ids {
+            let v = gw.execucao(id).await;
+            assert_eq!(v["estado"], "rodando", "{v}\n{}", gw.log());
+        }
+        if Instant::now() >= fim {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn caos_provedor_fora_do_ar_e_queda_no_meio() {
+    let fora_s = std::env::var("ZYLOS_CAOS_SEGUNDOS_529")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(8);
+    let (f, mut gw, _d) = cenario(false).await;
+    f.fora.store(true, Ordering::SeqCst);
+    let inicio = Instant::now();
+    let mut ids = Vec::new();
+    for _ in 0..3 {
+        ids.push(gw.executar().await);
+    }
+    for id in &ids {
+        while gw.execucao(id).await["esperando_provedor_ate"].is_null() {
+            assert!(inicio.elapsed() < Duration::from_secs(30), "{}", gw.log());
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+    let fim = inicio + Duration::from_secs(fora_s);
+    vigiar_a_espera(&gw, &ids, inicio + Duration::from_secs(fora_s) / 2).await;
+    gw.matar();
+    gw.subir().await;
+    // O gateway atende antes de terminar de recarregar as execuções do banco.
+    for id in &ids {
+        gw.esperar(id, &["rodando"]).await;
+    }
+    vigiar_a_espera(&gw, &ids, fim).await;
+    f.fora.store(false, Ordering::SeqCst);
+    for id in &ids {
+        let v = gw
+            .esperar_ate(
+                id,
+                &["concluida", "falhou", "aguardando_aprovacao"],
+                Duration::from_secs(90),
+            )
+            .await;
+        assert_eq!(v["estado"], "concluida", "{v}\n{}", gw.log());
+        assert!(v["esperando_provedor_ate"].is_null(), "{v}");
+        assert!(tem_recuperacao(&v), "{v}");
+    }
+    assert_eq!(
+        f.efeitos.load(Ordering::SeqCst),
+        3,
+        "um efeito por execução"
+    );
+}
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn egress_bloqueia_token_do_operador() {

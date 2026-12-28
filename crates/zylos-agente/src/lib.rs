@@ -114,6 +114,7 @@ pub mod objetivo;
 pub mod observacoes;
 pub mod origem_escolha;
 pub mod otimizador;
+pub mod paciencia;
 pub mod pacote_git;
 pub mod pacote_papel;
 pub mod pedidos;
@@ -480,6 +481,7 @@ impl Execucao {
             gasto: Gasto::default(),
             criada_em: agora,
             atualizada_em: agora,
+            esperando_provedor_ate: None,
             ultima_assinatura: None,
             repeticoes: 0,
             circulo: Default::default(),
@@ -651,6 +653,24 @@ impl Execucao {
     }
 }
 
+/// O que já se esperou pelo provedor nesta chamada ao modelo (34.10).
+#[derive(Default)]
+struct EsperaProvedor {
+    vez: u32,
+    dormiu: Duration,
+    /// Já acordou antes da hora porque outra execução conseguiu resposta.
+    adiantou: bool,
+    /// Motivo e hora do último aviso.
+    avisada: Option<(&'static str, chrono::DateTime<Utc>)>,
+}
+
+/// O que fazer depois de [`Agente::esperar_provedor`].
+enum Volta {
+    Tentar,
+    Desistir,
+    Cancelada,
+}
+
 /// O agente de uma execução: cérebro, ferramentas permitidas, preços e observadores.
 pub struct Agente {
     cerebro: Arc<dyn Cerebro>,
@@ -696,6 +716,8 @@ pub struct Agente {
     /// Orientações que chegaram com a execução rodando (F32 32.11), numa fila por execução
     /// (F39.12). Entram como mensagem da pessoa antes da próxima chamada ao modelo.
     orientacoes: fila::FilaOrientacoes,
+    /// Quanto esperar por um provedor fora do ar (34.10); `None` = falha na hora.
+    paciencia: Option<paciencia::Paciencia>,
     /// Quantas orientações entram por passo (F39.12).
     modo_fila: fila::ModoFila,
     /// Compactações pedidas por `/compactar` (F37.6), por id de execução, com o foco.
@@ -885,6 +907,7 @@ impl Agente {
             contaminacoes: Default::default(),
             coordenacao: None,
             orientacoes: Default::default(),
+            paciencia: None,
             modo_fila: Default::default(),
             limites_do_bot: None,
             compactacoes: Default::default(),
@@ -1321,6 +1344,12 @@ impl Agente {
     /// Devolve o número da orientação na fila (para cancelar), ou `None` se veio vazia.
     pub fn orientar(&self, id: &str, texto: impl Into<String>) -> Option<u64> {
         self.orientacoes.empurrar(id, &texto.into())
+    }
+
+    /// Espera o provedor voltar em vez de falhar na hora (34.10).
+    pub fn com_paciencia(mut self, p: Option<paciencia::Paciencia>) -> Self {
+        self.paciencia = p;
+        self
     }
 
     /// Quantas orientações entram por passo (F39.12; padrão: uma por vez, na ordem).
@@ -2989,6 +3018,71 @@ impl Agente {
         }
     }
 
+    /// 34.10: o provedor caiu; dorme até a próxima tentativa, ou até outra execução conseguir
+    /// resposta dele, com um aviso só por espera.
+    async fn esperar_provedor(
+        &self,
+        e: &Execucao,
+        erro: &zylos_pensar::linguas::ErroProvedor,
+        cerebro: &dyn Cerebro,
+        certos: u64,
+        espera: &mut EsperaProvedor,
+        cancelar: &CancellationToken,
+    ) -> Volta {
+        use zylos_pensar::governo::{sorteio, Governo};
+        let proxima = self
+            .paciencia
+            .and_then(|p| p.proxima(erro, cerebro.local(), espera.dormiu, espera.vez));
+        let Some(p) = proxima else {
+            return Volta::Desistir;
+        };
+        espera.vez += 1;
+        let ate = Utc::now() + p.limite;
+        // Meio minuto de folga: a mesma hora calculada de novo não é notícia.
+        let folga = chrono::Duration::seconds(30);
+        let novidade = espera
+            .avisada
+            .is_none_or(|(motivo, dita)| motivo != p.motivo || ate > dita + folga);
+        if novidade {
+            espera.avisada = Some((p.motivo, ate));
+            // Só quem mostra e quem grava precisa da marca: a próxima gravação já sai sem ela.
+            let mut marcada = e.clone();
+            marcada.atualizada_em = Utc::now();
+            marcada.esperando_provedor_ate = Some(ate);
+            let ev = EventoAgente::EsperandoProvedor {
+                segundos: p.limite.as_secs().max(1),
+                ate: zylos_pensar::espera::quando_volta(p.limite, chrono::Local::now()),
+                motivo: p.motivo.into(),
+                desde: None,
+            };
+            self.avisar(&ev, &marcada).await;
+        }
+        // Uma vez só: se nem assim ela conseguiu, a recusa é dela, e vale a espera inteira.
+        let adiantar = !espera.adiantou && p.motivo != "limite_de_taxa";
+        let inicio = Instant::now();
+        let dormir = async {
+            tokio::select! {
+                _ = tokio::time::sleep(p.quanto) => {}
+                _ = Governo::global().esperar_certo(cerebro.provedor(), certos), if adiantar => {
+                    espera.adiantou = true;
+                    // Todas acordam juntas: até 1 s de sorteio para não saírem no mesmo instante.
+                    tokio::time::sleep(Duration::from_secs_f64(sorteio())).await;
+                }
+            }
+        };
+        let cancelou = tokio::select! {
+            biased;
+            _ = cancelar.cancelled() => true,
+            _ = dormir => false,
+        };
+        espera.dormiu += inicio.elapsed();
+        if cancelou {
+            Volta::Cancelada
+        } else {
+            Volta::Tentar
+        }
+    }
+
     async fn emitir(&self, ev: &EventoAgente, e: &mut Execucao) {
         e.atualizada_em = Utc::now();
         for o in &self.observadores {
@@ -3467,7 +3561,6 @@ impl Agente {
             self.emitir(&EventoAgente::PassoIniciado { numero }, e)
                 .await;
 
-            let restante = Duration::from_secs_f64((max - e.gasto.segundos_ativos).max(0.0));
             // CÓRTEX C5: só as últimas imagens vão como imagem; as antigas viram nota.
             let historico = nomes.no_historico(&e.mensagens);
             let historico = if imagens_pedido::contar_imagens(&historico)
@@ -3502,14 +3595,24 @@ impl Agente {
             let imp_sis = cache_prefixo::impressao_sistema(sis_uso);
             let imp_msgs: Vec<String> = msgs_uso.iter().map(cache_prefixo::impressao).collect();
             let cerebro_volta = self.cerebro_da(e);
-            // F34.10: avisos de "esperando o provedor até HH:MM" saem durante o pensar.
-            let resposta = {
+            // F34.10: avisos de "esperando o provedor até HH:MM" saem durante o pensar. Provedor
+            // fora do ar não derruba a execução: ela espera e refaz a mesma chamada.
+            let mut espera = EsperaProvedor::default();
+            let comecou = Instant::now();
+            let resposta = loop {
+                let ativos = e.gasto.ativos_desde(base, inicio) - espera.dormiu.as_secs_f64();
+                let restante = Duration::from_secs_f64((max - ativos).max(0.0));
+                let certos =
+                    zylos_pensar::governo::Governo::global().certos(cerebro_volta.provedor());
                 let (tx_espera, mut rx_espera) = tokio::sync::mpsc::unbounded_channel();
                 let pensar = tokio::time::timeout(
                     restante,
                     cerebro::AVISOS_ESPERA.scope(
                         tx_espera,
-                        cerebro_volta.pensar(sis_uso, msgs_uso, &definicoes_volta),
+                        cerebro::ESPERAS_DO_LACO.scope(
+                            self.paciencia.map(|_| espera.vez),
+                            cerebro_volta.pensar(sis_uso, msgs_uso, &definicoes_volta),
+                        ),
                     ),
                 );
                 tokio::pin!(pensar);
@@ -3518,6 +3621,10 @@ impl Agente {
                         biased;
                         _ = cancelar.cancelled() => break None,
                         Some(a) = rx_espera.recv() => {
+                            // Já avisou nesta espera: só a falta de saldo é notícia nova.
+                            if espera.avisada.is_some() && a.motivo != "sem_saldo" {
+                                continue;
+                            }
                             let ev = EventoAgente::EsperandoProvedor {
                                 segundos: a.segundos,
                                 ate: a.ate,
@@ -3529,9 +3636,23 @@ impl Agente {
                         r = &mut pensar => break Some(r),
                     }
                 };
-                resposta
+                let Some(Ok(Err(erro))) = &resposta else {
+                    break resposta;
+                };
+                match self
+                    .esperar_provedor(e, erro, &*cerebro_volta, certos, &mut espera, cancelar)
+                    .await
+                {
+                    // A tentativa recusada também foi tempo do provedor, não da execução.
+                    Volta::Tentar => espera.dormiu = comecou.elapsed(),
+                    Volta::Desistir => break resposta,
+                    Volta::Cancelada => break None,
+                }
             };
             drop(sistema);
+            // A marca pode vir do banco, de antes de uma queda.
+            e.esperando_provedor_ate = None;
+            e.gasto.segundos_esperando_provedor += espera.dormiu.as_secs_f64();
             e.fechar_passo(i);
             e.ultima_chamada_modelo = Some(chrono::Utc::now());
             e.gasto.segundos_ativos = e.gasto.ativos_desde(base, inicio);
