@@ -1,6 +1,7 @@
 //! Tarefa 7, primeira parte: matrizes em Q4_K e a passada da miniatura do gabarito com os
 //! pesos que o motor realmente vê (quantizados e desquantizados), conferida contra o f32.
 
+#[derive(Clone, Debug)]
 pub struct MatrizQ4k {
     linhas: usize,
     colunas: usize,

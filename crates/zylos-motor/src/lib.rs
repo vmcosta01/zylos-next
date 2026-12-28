@@ -10,6 +10,7 @@
 pub mod armario;
 pub mod cache;
 pub mod gguf;
+pub mod moe;
 pub mod passada;
 pub mod placa;
 pub mod produto;
