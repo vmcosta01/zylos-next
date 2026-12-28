@@ -190,4 +190,4 @@ Medido no CI em 27/12/2026, com as mesmas perguntas. O vetor é do pedido com a 
 | **palavras e sentido (escolhida)** | **33 de 36** | 0,716 | o vetor da pergunta |
 | palavras e sentido, reordenados | 35 de 36 | 0,810 | 5,7 s |
 
-A reordenação acha mais duas e ficou de fora pela espera. Esses números são da lista de conversas, antes de ela se juntar aos outros lugares na lista única.
+A reordenação acha mais duas e ficou de fora pela espera. Esses números são da lista de conversas, antes de ela se juntar aos outros lugares na lista única. Na ordem da lista única, o caminho que a pessoa usa, também são 33 de 36 entre os 8 primeiros, com menos acertos no primeiro lugar (14 contra 21; MRR 0,579), medido no CI em 28/12/2026.
