@@ -20,7 +20,7 @@ As skills hook-master e follow-up-master trazem regras de escrita; o guia Team F
 | 44.2 | Trechos pela intenção em `codigo.executar`/`_wsl` e `arquivos.ler`; testes de trechos (7) | PR #281 |
 | 44.3 | Fatiamento por estrutura implementado | PR #288 |
 | 44.4 | Resumo de forma para JSON e log grandes implementado | PR #288 |
-| 44.5 | Estado compacto de 2 KB, desligado por padrão, com `ZYLOS_ESTADO_COMPACTO=1`; testes do bloco (mesmo histórico = mesmo bloco, 300 edições, ponteiro) | PR #334 |
+| 44.5 | Estado compacto de 2 KB, ligado por padrão, `ZYLOS_ESTADO_COMPACTO=0` desliga; testes do bloco (mesmo histórico = mesmo bloco, 300 edições, ponteiro) | PR #334 |
 | 44.6 | Lembrança empurrada, desligada por padrão, com `ZYLOS_LEMBRANCA=1`; teste do laço `estado_lembranca.rs` | PR #334 |
 | 44.7 | Economia por ferramenta/subagente, rota `/economia`, `doutor --economia` | PR #281 |
 | 44.8 | Aposta perdida implementada | PR #288 |

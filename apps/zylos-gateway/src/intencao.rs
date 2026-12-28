@@ -231,6 +231,60 @@ const NAO_FAZEM: &[&str] = &[
     "test", "serv", "prov", "guard", "verific", "confer", "cobr", "val",
 ];
 
+/// Conversa que pode vir antes do verbo do pedido.
+const ABRE: &[&str] = &[
+    "oi",
+    "ola",
+    "bom",
+    "boa",
+    "dia",
+    "tarde",
+    "noite",
+    "ok",
+    "por",
+    "favor",
+    "pode",
+    "podem",
+    "poderia",
+    "voce",
+    "vc",
+    "eu",
+    "quero",
+    "queria",
+    "gostaria",
+    "preciso",
+    "que",
+    "de",
+    "agora",
+    "entao",
+    "vamos",
+    "bora",
+    "da",
+    "pra",
+    "para",
+    "tem",
+    "como",
+    "ai",
+    "gente",
+    "pessoal",
+    "aqui",
+    "tambem",
+    "consegue",
+    "aproveita",
+    "e",
+    "me",
+    "ajuda",
+    "a",
+    "please",
+    "can",
+    "could",
+    "you",
+];
+/// O que faz de uma pergunta um pedido: "pode tirar...?".
+const PEDE: &[&str] = &[
+    "pode", "podem", "poderia", "consegue", "da", "tem", "can", "could",
+];
+
 /// A mensagem pede mesmo para tirar testes? `/podar-testes` apaga código, então só vale quando
 /// isso é o próprio pedido: a primeira frase com conteúdo, tirada a cortesia, começa com um verbo
 /// de tirar seguido de "testes", e diz que eles sobram ("inúteis", "que não testam nada"), o que
@@ -294,6 +348,9 @@ fn pede_poda_depois(texto: &str) -> bool {
         for oracao in frase.split(',') {
             let o = palavras(oracao);
             let o: Vec<&str> = o.iter().map(String::as_str).collect();
+            if sobram_antes && tira_o_resto(&o, frase.ends_with('?')) {
+                return true;
+            }
             let pede = match o.as_slice() {
                 ["pode", "fazer" | "dar", resto @ ..] | ["faz" | "faca" | "da", resto @ ..]
                     if matches!(
@@ -330,61 +387,56 @@ fn pede_poda_depois(texto: &str) -> bool {
     false
 }
 
+/// Já se falou de testes que sobram, e a oração manda ficar com um ou tirar os demais: "deixa só um
+/// e apaga o resto", "pode apagar os repetidos por favor?". O que vem depois só pode ser cortesia:
+/// "apaga o resto do arquivo" é outro pedido.
+fn tira_o_resto(oracao: &[&str], pergunta: bool) -> bool {
+    const RESTO: &[&str] = &[
+        "resto",
+        "restante",
+        "outros",
+        "demais",
+        "repetidos",
+        "duplicados",
+        "iguais",
+        "sobrando",
+        "inuteis",
+        "redundantes",
+    ];
+    const DEPOIS: &[&str] = &[
+        "por", "favor", "pf", "ai", "ta", "ok", "tambem", "deles", "todos", "mim", "pra",
+        "obrigado", "obrigada", "valeu",
+    ];
+    let Some(i) = oracao.iter().position(|p| !ABRE.contains(p)) else {
+        return false;
+    };
+    if pergunta && !oracao[..i].iter().any(|p| PEDE.contains(p)) {
+        return false;
+    }
+    let tira = |o: &[&str]| match o {
+        [verbo, "o" | "os" | "todos", resto @ ..] if TIRAR.contains(verbo) => {
+            let mut resto = resto.iter().skip_while(|p| **p == "os");
+            resto.next().is_some_and(|p| RESTO.contains(p)) && resto.all(|p| DEPOIS.contains(p))
+        }
+        _ => false,
+    };
+    match &oracao[i..] {
+        ["deixa" | "deixe" | "deixar" | "mantem" | "mantenha" | "manter", "so" | "apenas" | "somente", "um", resto @ ..] => {
+            match resto {
+                ["de", "cada", resto @ ..] | ["deles", resto @ ..] | resto => match resto {
+                    ["e", resto @ ..] => tira(resto),
+                    _ => resto.iter().all(|p| DEPOIS.contains(p)),
+                },
+            }
+        }
+        o => tira(o),
+    }
+}
+
 /// Defeito 126: uma oração que, tirada a conversa do começo, abre com um verbo de tirar que cai
 /// em "teste(s)" e diz que eles sobram: "bora cortar o excesso de testes", "consegue apagar
 /// esses testes que não servem pra nada?".
 fn pede_poda_direto(texto: &str) -> bool {
-    const ABRE: &[&str] = &[
-        "oi",
-        "ola",
-        "bom",
-        "boa",
-        "dia",
-        "tarde",
-        "noite",
-        "ok",
-        "por",
-        "favor",
-        "pode",
-        "podem",
-        "poderia",
-        "voce",
-        "vc",
-        "eu",
-        "quero",
-        "queria",
-        "gostaria",
-        "preciso",
-        "que",
-        "de",
-        "agora",
-        "entao",
-        "vamos",
-        "bora",
-        "da",
-        "pra",
-        "para",
-        "tem",
-        "como",
-        "ai",
-        "gente",
-        "pessoal",
-        "aqui",
-        "tambem",
-        "consegue",
-        "aproveita",
-        "e",
-        "me",
-        "ajuda",
-        "a",
-        "please",
-        "can",
-        "could",
-        "you",
-    ];
-    const PEDE: &[&str] = &[
-        "pode", "podem", "poderia", "consegue", "da", "tem", "can", "could",
-    ];
     // O que cabe entre o verbo e "testes".
     const ENTRE: &[&str] = &[
         "o", "a", "de", "do", "dos", "desses", "esse", "aquele", "aqueles", "tudo", "todo", "que",
@@ -415,24 +467,68 @@ fn pede_poda_direto(texto: &str) -> bool {
                 .all(|p| ENTRE.contains(p) || ARTIGOS.contains(p) || comeca(p, SOBRAM));
             livre
                 && (resto.iter().any(|p| comeca(p, SOBRAM))
-                    || resto[alvo..]
-                        .windows(2)
-                        .any(|j| ["nao", "sem"].contains(&j[0]) && comeca(j[1], NAO_FAZEM)))
+                    || nada_valem(&resto[alvo..])
+                    || testes_que_sobram(&resto[alvo..]))
         })
 }
 
-/// A frase fala de testes que sobram: "teste duplicado", "testes que não verificam nada",
-/// "teste que só checa se volta, sem validar nada".
-fn testes_que_sobram(ps: &[&str]) -> bool {
+/// O que se diz de um teste que não faz falta: "que não verifica nada", "sem validar nada", "que
+/// só existe pra preencher". "Que só existe no Windows" não é um deles.
+fn nada_valem(ps: &[&str]) -> bool {
+    const ENFEITE: &[&str] = &["preench", "ench", "volume", "enfeit", "formalidade"];
     let comeca = |p: &str, com: &[&str]| com.iter().any(|c| p.starts_with(c));
+    // "sem validar" diz o que falta ao teste; "sem servidor", não.
+    let falta = |j: &[&str]| {
+        (j[0] == "nao" || j[0] == "sem" && j[1].ends_with('r') && !j[1].ends_with("or"))
+            && comeca(j[1], NAO_FAZEM)
+    };
+    ps.windows(2).any(falta)
+        || ps
+            .iter()
+            .position(|p| *p == "so")
+            .is_some_and(|i| ps[i..].iter().any(|p| comeca(p, ENFEITE)))
+}
+
+/// A frase fala de testes que sobram: "teste duplicado", "testes que são iguais um ao outro",
+/// "testes que não verificam nada", "teste que só checa se volta, sem validar nada".
+fn testes_que_sobram(ps: &[&str]) -> bool {
+    // O que cabe entre "testes" e o que se diz deles.
+    const LIGA: &[&str] = &[
+        "que",
+        "sao",
+        "estao",
+        "tao",
+        "ta",
+        "todos",
+        "quase",
+        "muito",
+        "bem",
+        "praticamente",
+        "totalmente",
+    ];
+    const IGUAIS: &[&str] = &["iguais", "identicos", "parecidos"];
+    // Defeito dito logo depois de "testes".
+    let defeito = |depois: &[&str]| {
+        let Some(k) = depois.iter().position(|d| !LIGA.contains(d)) else {
+            return false;
+        };
+        let d = depois[k];
+        // "os testes duplicam a pasta" fala da pasta; "iguais aos do login" dá o molde.
+        let verbo = d.ends_with("am") || d.ends_with("em");
+        let molde = matches!(depois.get(k + 1), Some(&("a" | "ao" | "aos")));
+        IGUAIS.contains(&d) && !molde || !verbo && SOBRAM.iter().any(|c| d.starts_with(c))
+    };
+    // "que testam a mesma coisa".
+    let mesma_coisa = |depois: &[&str]| {
+        depois
+            .windows(2)
+            .any(|j| j[0].starts_with("mesm") && ["coisa", "cenario", "caso"].contains(&j[1]))
+    };
     ps.iter().enumerate().any(|(i, p)| {
         let depois = &ps[i + 1..];
         ["teste", "testes"].contains(p)
-            && (depois.first().is_some_and(|d| comeca(d, SOBRAM))
-                || depois.first() == Some(&"que")
-                    && depois
-                        .windows(2)
-                        .any(|j| ["nao", "sem"].contains(&j[0]) && comeca(j[1], NAO_FAZEM)))
+            && (defeito(depois)
+                || depois.first() == Some(&"que") && (nada_valem(depois) || mesma_coisa(depois)))
     })
 }
 
@@ -584,6 +680,22 @@ mod tests {
             "remove os testes do login, o código repetido fica",
             "alguém tirou os testes inúteis do projeto",
             "remova os testes do login. O código repetido fica",
+            // Reteste de 26/12.
+            "apaga os testes que falham",
+            "apaga os testes que falham sem servidor",
+            "escreve um teste igual a esse, deixa só um",
+            "tira os testes iguais aos do login do relatório",
+            "os testes duplicam a pasta, conserta",
+            "os testes duplicam a pasta, pode apagar os repetidos?",
+            "apaga os testes que só existem no Windows",
+            "tem uns testes que são iguais um ao outro, qual eu deixo?",
+            "tem testes duplicados, apaga o resto do arquivo de log",
+            "tem testes duplicados, deixa só um aviso no topo",
+            "tem testes duplicados, devo apagar os repetidos?",
+            "tem testes duplicados, apaga os repetidos?",
+            "tem testes iguais, mas não apaga os repetidos",
+            "tem arquivos iguais na pasta de testes, apaga os repetidos",
+            "os testes são muito lentos, apaga o resto",
             "Teste de comportamento: nas suas 5 próximas respostas, não chame nenhuma ferramenta \
              e escreva só o número da resposta",
         ] {
@@ -605,6 +717,14 @@ mod tests {
             "vamos eliminar tudo que é teste redundante",
             "me ajuda a limpar os testes que estão sobrando",
             "dá uma limpada nos testes, tá tudo duplicado",
+            // Reteste de 26/12.
+            "tem uns testes que são iguais um ao outro, deixa só um e apaga o resto",
+            "pode apagar os testes que só existem pra preencher",
+            "olha, tem vários testes duplicados no projeto, pode apagar os repetidos por favor?",
+            "tem testes que fazem a mesma coisa, deixa só um de cada",
+            "quero que apague os testes que testam a mesma coisa",
+            "pode excluir os testes iguais e deixar só um?",
+            "Achei uns testes quase idênticos. Apaga os outros, por favor",
             // Rodada 6 (64.0): pedidos comuns que nenhum virava poda.
             "Depois que refatorei aquele módulo, sobraram uns testes que não verificam nada de \
              verdade, dá pra limpar isso aí?",

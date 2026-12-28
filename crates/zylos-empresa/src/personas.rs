@@ -21,7 +21,13 @@ pub struct Persona {
     pub avaliacao: &'static [(&'static str, &'static str)],
 }
 
-const PESQUISA: &[&str] = &["web.*", "documentos.*", "memoria.*", "plano.*"];
+const PESQUISA: &[&str] = &[
+    "web.*",
+    "documentos.*",
+    "memoria.*",
+    "cerebro.buscar",
+    "plano.*",
+];
 const ESCRITA: &[&str] = &["web.*", "arquivos.*", "memoria.*"];
 const CODIGO: &[&str] = &[
     "arquivos.*",
@@ -31,7 +37,7 @@ const CODIGO: &[&str] = &[
     "plano.*",
 ];
 const DADOS: &[&str] = &["arquivos.*", "codigo.executar", "matematica.*", "web.*"];
-const GESTAO: &[&str] = &["plano.*", "agente.delegar", "memoria.*"];
+const GESTAO: &[&str] = &["plano.*", "agente.delegar", "memoria.*", "cerebro.buscar"];
 const GERAL: &[&str] = &["web.*", "arquivos.*", "matematica.*"];
 
 pub const PERSONAS: &[Persona] = &[

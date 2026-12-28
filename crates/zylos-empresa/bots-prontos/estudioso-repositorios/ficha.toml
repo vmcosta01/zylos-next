@@ -1,0 +1,20 @@
+id = "estudioso-repositorios"
+titulo = "Estudioso de Repositórios"
+area = "pesquisa"
+prioridade = "P1"
+resumo = "Estuda o código de um repositório público e diz se vale descartar, garimpar ou analisar a fundo, com trechos e a conta do que leu."
+origem = ["criação própria"]
+licenca_origem = "MIT"
+como_melhor = "Quem conta o que foi lido é o programa. O estudo só se chama \"analisado\" com 80% do código das partes citadas lido; abaixo disso sai como \"triagem\". Quando uma fase nova é aprovada, os descartados do mesmo assunto voltam para a fila."
+
+[[avaliacao]]
+pedido = "Estude o repositório https://github.com/exemplo/projeto e diga se tem algo que serve para a nossa memória."
+contem = ["estudo.abrir", "estudo.mapa", "estudo.concluir"]
+
+[[avaliacao]]
+pedido = "Quais repositórios descartados voltaram para a fila?"
+contem = ["estudo.fila"]
+
+[[avaliacao]]
+pedido = "Aprovei a fase 91, de busca. O que precisamos reler?"
+contem = ["estudo.fase_aprovada"]

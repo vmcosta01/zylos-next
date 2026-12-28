@@ -150,6 +150,12 @@ pub fn NovoProjeto() -> impl IntoView {
     let filtro = RwSignal::new(String::new());
     let falha = RwSignal::new(None::<String>);
     let enviando = RwSignal::new(false);
+    let sem_modelo = RwSignal::new(false);
+    wasm_bindgen_futures::spawn_local(async move {
+        if let Ok(m) = super::configuracao::ler_modelo_padrao().await {
+            sem_modelo.set(m.padrao.is_none_or(|p| p.trim().is_empty()));
+        }
+    });
 
     // `try_`: roda depois de um pedido, quando a pessoa já pode ter saído da tela.
     let marcar_padrao = move || {
@@ -245,6 +251,18 @@ pub fn NovoProjeto() -> impl IntoView {
 
     view! {
         <form on:submit=enviar>
+            {move || sem_modelo.get().then(|| view! {
+                <p class="error-banner" role="status">
+                    {crate::t!(
+                        "Falta escolher o modelo de IA que os bots usam. Sem ele, o projeto é criado, mas ninguém trabalha nele.",
+                        "The AI model the bots use has not been chosen yet. Without it, the project is created, but nobody works on it."
+                    )}
+                    <button type="button" class="btn btn-link"
+                        on:click=move |_| crate::nativo::pedir_abertura("preferencias", "")>
+                        {crate::t!("Escolher o modelo", "Choose the model")}
+                    </button>
+                </p>
+            })}
             <label>
                 {crate::t!("Nome do projeto", "Project name")}
                 <input class="input" name="titulo" required maxlength="80"

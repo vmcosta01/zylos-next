@@ -13,7 +13,7 @@ use serde_json::Value;
 use zylos_egress::varredura::{mascarar, Segredos};
 
 /// Versões do banco que este leitor entende. A 3 só acrescentou a coluna `ficha` (F72.5).
-const VERSOES_LIDAS: [i64; 2] = [2, 3];
+const VERSOES_LIDAS: [i64; 3] = [2, 3, 4];
 
 /// Leitor só de leitura. Não tem nenhum método que escreva; a conexão abre com
 /// `SQLITE_OPEN_READ_ONLY | SQLITE_OPEN_NO_MUTEX | SQLITE_OPEN_URI` e

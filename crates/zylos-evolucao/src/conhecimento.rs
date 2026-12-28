@@ -21,6 +21,7 @@
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -28,7 +29,7 @@ use serde::{Deserialize, Serialize};
 use crate::erro::{ErroEvolucao, Resultado};
 
 /// As camadas graváveis, na ordem em que aparecem no repositório.
-pub const CAMADAS: &[&str] = &["bruto", "wiki", "memoria", "skills", "arquivo"];
+pub const CAMADAS: &[&str] = &["bruto", "wiki", "memoria", "skills", "caderno", "arquivo"];
 
 /// Quem fez a mudança.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -157,6 +158,8 @@ pub struct Commit {
 #[derive(Debug, Clone)]
 pub struct Conhecimento {
     raiz: PathBuf,
+    /// Uma mudança por vez: o índice do git é um só, e duas juntas falham ou se misturam no commit.
+    escrita: Arc<Mutex<()>>,
 }
 
 const PREFIXO_META: &str = "zylos: ";
@@ -169,7 +172,10 @@ impl Conhecimento {
     pub fn abrir(raiz: impl Into<PathBuf>) -> Resultado<Self> {
         let raiz = raiz.into();
         std::fs::create_dir_all(&raiz).map_err(|e| ErroEvolucao::io(&raiz, e))?;
-        let c = Self { raiz };
+        let c = Self {
+            raiz,
+            escrita: Arc::default(),
+        };
         if !c.raiz.join(".git").exists() {
             c.git(&["init", "-q"])?;
             // Sem conversão de fim de linha: o hash do conteúdo é o mesmo no Windows e no Linux.
@@ -255,6 +261,7 @@ impl Conhecimento {
                 validar(para)?;
             }
         }
+        let _vez = self.escrita.lock().unwrap_or_else(PoisonError::into_inner);
         // Os remendos saem antes de qualquer escrita: se um não casar, nada da mudança fica.
         let mut remendados: BTreeMap<&str, String> = BTreeMap::new();
         for e in &m.escritas {
@@ -382,6 +389,7 @@ impl Conhecimento {
 
     /// Volta atrás um commit (`git revert`). Devolve o commit novo.
     pub fn desfazer(&self, id: &str) -> Resultado<Commit> {
+        let _vez = self.escrita.lock().unwrap_or_else(PoisonError::into_inner);
         let alvo = self.commit(id)?;
         if let Err(e) = self.git(&["revert", "--no-commit", &alvo.id]) {
             let _ = self.git(&["revert", "--abort"]);
@@ -661,6 +669,29 @@ mod testes {
             texto,
             "linha um corrigida\nlinha dois\nlinha inserida\nlinha final"
         );
+    }
+
+    #[test]
+    fn mudancas_ao_mesmo_tempo_viram_um_commit_cada() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = Conhecimento::abrir(dir.path().join("conhecimento")).unwrap();
+        let antes = c.historico(100).unwrap().len();
+        std::thread::scope(|s| {
+            for i in 0..8 {
+                let c = &c;
+                s.spawn(move || {
+                    let m = Mudanca {
+                        origem: Origem::Pessoa,
+                        motivo: format!("nota {i}"),
+                        acao: None,
+                        escritas: vec![Escrita::texto(format!("wiki/n{i}.md"), "oi\n")],
+                    };
+                    let feito = c.gravar(&m).unwrap().unwrap();
+                    assert_eq!(feito.arquivos, [format!("wiki/n{i}.md")]);
+                });
+            }
+        });
+        assert_eq!(c.historico(100).unwrap().len(), antes + 8);
     }
 
     #[test]

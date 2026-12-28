@@ -6,7 +6,7 @@ use tree_sitter::{Node, Parser, Query, Tree};
 use crate::{ErroGrafo, SimboloCru, TipoAresta, TipoSimbolo, UsoCru};
 
 /// Compila e roda o parser da linguagem dada.
-fn parsear(lang: tree_sitter::Language, texto: &str) -> Result<Tree, ErroGrafo> {
+pub(crate) fn parsear(lang: tree_sitter::Language, texto: &str) -> Result<Tree, ErroGrafo> {
     let mut parser = Parser::new();
     parser
         .set_language(&lang)
@@ -17,7 +17,7 @@ fn parsear(lang: tree_sitter::Language, texto: &str) -> Result<Tree, ErroGrafo> 
 }
 
 /// Texto do nó, aparado até 160 chars.
-fn texto_no(node: Node, texto: &str) -> String {
+pub(crate) fn texto_no(node: Node, texto: &str) -> String {
     let mut s = node
         .utf8_text(texto.as_bytes())
         .unwrap_or("")
@@ -191,11 +191,11 @@ fn extrair_ts_js(
     Ok((simbolos, usos))
 }
 
-fn linha_de(n: Node) -> usize {
+pub(crate) fn linha_de(n: Node) -> usize {
     n.start_position().row + 1
 }
 
-fn fim_de(n: Node) -> usize {
+pub(crate) fn fim_de(n: Node) -> usize {
     n.end_position().row + 1
 }
 

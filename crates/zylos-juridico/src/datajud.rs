@@ -66,7 +66,19 @@ struct Hits {
 }
 
 #[derive(Debug, Deserialize)]
+struct Partes {
+    #[serde(default)]
+    failed: u64,
+    #[serde(default)]
+    total: Option<u64>,
+}
+
+#[derive(Debug, Deserialize)]
 struct Resposta {
+    #[serde(default)]
+    timed_out: bool,
+    #[serde(default, rename = "_shards")]
+    partes: Option<Partes>,
     hits: Hits,
 }
 
@@ -75,10 +87,29 @@ pub fn consulta(numero_20: &str) -> serde_json::Value {
     serde_json::json!({ "query": { "match": { "numeroProcesso": numero_20 } } })
 }
 
+/// O que veio na resposta: os registros e, se a consulta não terminou por inteiro, o motivo.
+#[derive(Debug, Clone)]
+pub struct Leitura {
+    pub processos: Vec<Processo>,
+    pub incompleta: Option<String>,
+}
+
 /// Os registros do processo na resposta (pode haver um por grau). Resposta sem `hits` é erro.
-pub fn ler_resposta(json: &str) -> Result<Vec<Processo>, serde_json::Error> {
+/// Com HTTP 200, `timed_out` ou parte falhada em `_shards` diz que pode faltar registro.
+pub fn ler_resposta(json: &str) -> Result<Leitura, serde_json::Error> {
     let r: Resposta = serde_json::from_str(json)?;
-    Ok(r.hits.hits.into_iter().map(|h| h.source).collect())
+    let mut motivos = Vec::new();
+    if let Some(p) = r.partes.filter(|p| p.failed > 0) {
+        let de = p.total.map(|t| format!(" de {t}")).unwrap_or_default();
+        motivos.push(format!("{}{de} partes do DataJud falharam", p.failed));
+    }
+    if r.timed_out {
+        motivos.push("o DataJud parou antes de terminar (tempo esgotado)".into());
+    }
+    Ok(Leitura {
+        processos: r.hits.hits.into_iter().map(|h| h.source).collect(),
+        incompleta: (!motivos.is_empty()).then(|| motivos.join("; ")),
+    })
 }
 
 /// A chave de uma movimentação (para saber o que já foi visto).
@@ -138,6 +169,8 @@ pub enum Estado {
     NumeroInvalido,
     /// A consulta falhou: NÃO quer dizer que não há movimentação.
     ErroConsulta(String),
+    /// A resposta veio incompleta: nem "não encontrado" nem "sem novidades".
+    ConsultaIncompleta(String),
     NaoEncontrado,
     SemNovidades,
     Novidades(usize),
@@ -149,6 +182,7 @@ impl Estado {
             Self::ChaveAusente => "chave-ausente",
             Self::NumeroInvalido => "numero-invalido",
             Self::ErroConsulta(_) => "erro-consulta",
+            Self::ConsultaIncompleta(_) => "consulta-incompleta",
             Self::NaoEncontrado => "nao-encontrado",
             Self::SemNovidades => "sem-novidades",
             Self::Novidades(_) => "novidades",
@@ -185,12 +219,19 @@ pub fn relatorio(
             "A consulta falhou: {m}\n\nNão verifiquei: isto NÃO quer dizer que não há \
              movimentação.\n"
         )),
+        Estado::ConsultaIncompleta(m) => md.push_str(&format!(
+            "A resposta do DataJud veio incompleta: {m}. Rode de novo mais tarde.\n\n\
+             Não dá para dizer que o processo não existe nem que não há movimentação nova.\n"
+        )),
         Estado::NaoEncontrado => md.push_str(
             "O DataJud não tem este processo (pode estar em segredo, ainda não ter sido \
              enviado pelo tribunal ou o número estar errado).\n",
         ),
         Estado::SemNovidades => md.push_str("Nenhuma movimentação nova.\n"),
         Estado::Novidades(_) => {}
+    }
+    if matches!(estado, Estado::ConsultaIncompleta(_)) && !novas.is_empty() {
+        md.push_str("\nO que veio está abaixo, mas pode faltar movimentação.\n");
     }
     if let Some(p) = ps.first() {
         if p.nivel_sigilo.unwrap_or(0) > 0 {
@@ -248,7 +289,9 @@ mod tests {
 
     #[test]
     fn le_e_separa_o_que_e_novo() -> Result<(), serde_json::Error> {
-        let ps = ler_resposta(RESPOSTA)?;
+        let l = ler_resposta(RESPOSTA)?;
+        assert_eq!(l.incompleta, None);
+        let ps = l.processos;
         assert_eq!(
             ps[0].classe.as_ref().and_then(|c| c.nome.as_deref()),
             Some("Procedimento Comum Cível")
@@ -263,8 +306,44 @@ mod tests {
     }
 
     #[test]
+    fn timed_out_sem_shards_e_incompleta() -> Result<(), serde_json::Error> {
+        let l = ler_resposta(r#"{"timed_out": true, "hits": {"hits": []}}"#)?;
+        assert!(l.processos.is_empty());
+        assert_eq!(
+            l.incompleta.as_deref(),
+            Some("o DataJud parou antes de terminar (tempo esgotado)")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn shards_com_falha_e_incompleta_mesmo_com_registros() -> Result<(), serde_json::Error> {
+        let l = ler_resposta(
+            r#"{"_shards": {"failed": 6, "total": 10}, "hits": {"hits": [{"_source": {
+                "numeroProcesso": "00000010020268260001", "movimentos": []
+            }}]}}"#,
+        )?;
+        assert_eq!(l.processos.len(), 1);
+        assert_eq!(
+            l.incompleta.as_deref(),
+            Some("6 de 10 partes do DataJud falharam")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn completa_e_vazia_nao_e_incompleta() -> Result<(), serde_json::Error> {
+        let l = ler_resposta(
+            r#"{"timed_out": false, "_shards": {"failed": 0, "total": 10}, "hits": {"hits": []}}"#,
+        )?;
+        assert!(l.processos.is_empty());
+        assert_eq!(l.incompleta, None);
+        Ok(())
+    }
+
+    #[test]
     fn alerta_por_palavra_e_relatorio() -> Result<(), serde_json::Error> {
-        let ps = ler_resposta(RESPOSTA)?;
+        let ps = ler_resposta(RESPOSTA)?.processos;
         let n = novas(&ps, &HashSet::new());
         assert_eq!(alertas(n[1], &palavras()), ["penhora", "bloqueio"]);
         let r = relatorio(

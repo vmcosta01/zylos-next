@@ -1,0 +1,183 @@
+# Caderno de lições da construção (F90, 90.3). Lição é informação para quem trabalha, nunca ordem.
+# `sinais`: palavras, expressões ou caminhos que aparecem na tarefa em que a lição serve. Palavra com
+# 4 letras ou mais casa pelo começo; na expressão pode haver até 2 palavras no meio.
+
+[[licao]]
+id = "push-por-lote"
+aconteceu = "Cada push gastava uma rodada inteira de CI."
+causa = "Mudanças eram enviadas em pushes separados."
+evitar = "Juntar as mudanças num push por lote antes de enviar."
+para = ["coordena", "programa"]
+sinais = ["push", "envi mudanças", "subir mudanças", "mandar para o pr", "várias mudanças", "ajustes pequen", "vários ajustes", "pequenas correç", "empurr"]
+origem = "F42"
+
+[[licao]]
+id = "nao-juntar-principal-na-fila"
+aconteceu = "Juntar o ramo principal no ramo do PR refazia o CI à toa."
+causa = "A fila de merge testa os lotes em cima do principal."
+evitar = "Esperar a fila de merge em vez de juntar o ramo principal no ramo do PR."
+para = ["coordena", "programa"]
+sinais = ["master", "main", "ramo principal", "branch principal", "atualizar o ramo", "rebase", "conflito", "fila de merge", "fila de prs", "pr parado"]
+origem = "F42"
+
+[[licao]]
+id = "trackrecord-por-arquivo"
+aconteceu = "Vários PRs editavam docs/TRACKRECORD.md e davam conflito."
+causa = "Todos os PRs editavam o mesmo arquivo."
+evitar = "Colocar a entrada em docs/trackrecord.d/<número>.md em vez de editar docs/TRACKRECORD.md."
+para = ["coordena", "programa"]
+sinais = ["docs/**", "trackrecord", "progresso", "registr entreg", "registr conclu", "marcar conclu", "histórico de entregas", "progress", "foi entregue", "atualiz entreg"]
+origem = "F42"
+
+[[licao]]
+id = "check-cancelado-nao-e-falha"
+aconteceu = "Check \"cancelado\" foi lido como falha."
+causa = "A fila cancelou o check."
+evitar = "Ler check cancelado como cancelamento da fila, não como falha."
+para = ["coordena", "programa", "revisa"]
+sinais = ["cancelad", "falhou no ci", "pr falh", "job falh", "verificação falh", "por que pr", "ci falh", "pipeline", "check do pr", "checks", "check falh", "ci vermelho", "pr vermelho", "check vermelho", "verificação pr", "ficou verde", "ficar verde"]
+origem = "F42"
+
+[[licao]]
+id = "revisao-outra-familia"
+aconteceu = "Código revisado pelo próprio modelo que escreveu passou com defeito."
+causa = "A revisão usou o mesmo modelo que escreveu o código."
+evitar = "Revisar com modelo de outra família."
+para = ["coordena", "revisa"]
+sinais = ["revis", "segunda opinião", "conferir o código", "avaliar o código", "código gerado", "auditar"]
+origem = "F42 e PR 585"
+
+[[licao]]
+id = "erro-502-524-conversa-nova"
+aconteceu = "Erro 502 ou 524 em conversa longa com modelo."
+causa = "A conversa ficou longa demais."
+evitar = "Abrir conversa nova com pedido menor."
+para = ["coordena", "programa", "revisa"]
+sinais = ["conversa modelo", "sessão modelo", "conversa longa", "502", "524", "modelo erro", "modelo parou", "modelo não respond", "histórico longo", "erro 500", "erro 503", "erro 504", "erro de servidor"]
+origem = "F42"
+
+[[licao]]
+id = "pedir-blocos-de-edicao"
+aconteceu = "Pedir arquivo inteiro a um subagente perdeu linhas."
+causa = "O subagente devolveu o arquivo inteiro."
+evitar = "Pedir blocos de edição com antes e depois."
+para = ["coordena", "programa"]
+sinais = ["subagente", "arquivo inteiro", "arquivo grande", "arquivo enorme", "reescrever", "delegar", "refator", "pedir ao agente", "pedir ao modelo", "mil linhas", "000 linhas"]
+origem = "F42"
+
+[[licao]]
+id = "conferir-achado-no-codigo"
+aconteceu = "Achado de revisor estava errado e foi aplicado."
+causa = "O achado foi aplicado sem conferir no código."
+evitar = "Conferir o achado no código antes de agir."
+para = ["coordena", "programa", "revisa"]
+sinais = ["achado", "revisor", "apontament", "comentários revis", "sugest", "bot de revis", "observações do revis"]
+origem = "F42"
+
+[[licao]]
+id = "ligar-peca-no-programa"
+aconteceu = "Peças prontas e testadas que nenhum programa chamava passaram sem uso."
+causa = "Nenhum programa chamava as peças."
+evitar = "Ligar a peça no programa e provar pelo caminho de quem usa."
+para = ["coordena", "programa"]
+sinais = ["implement", "módulo novo", "novo módulo", "função nova", "nova função", "funcionalidade", "recurso novo", "novo recurso", "biblioteca", "crate", "adicionar suporte"]
+origem = "PR 576"
+
+[[licao]]
+id = "regras-barrar-no-programa"
+aconteceu = "Regras que só existiam em texto não eram seguidas pelos bots."
+causa = "As regras não tinham barreira no programa."
+evitar = "Fazer o programa barrar quem pula a regra."
+para = ["coordena", "programa"]
+sinais = ["regra", "norma", "bots segu", "agentes segu", "obrig", "proib", "trava", "barrar", "polític", "padrão da casa", "convenção"]
+origem = "PR 585"
+
+[[licao]]
+id = "excecao-so-para-o-trecho"
+aconteceu = "Exceção de segurança liberou o arquivo inteiro e escondeu outra chamada de rede."
+causa = "A exceção valia para o arquivo inteiro."
+evitar = "Limitar a exceção ao trecho, com motivo."
+para = ["coordena", "programa", "revisa"]
+sinais = ["exceção", "falso positivo", "falsa positiva", "liberar", "allowlist", "ignorar o aviso", "alerta de segurança", "verificador de segurança", "scanner", "alarme falso", "lista de permiti"]
+origem = "PR 606"
+
+[[licao]]
+id = "procurar-padrao-nos-irmaos"
+aconteceu = "Defeito consertado num lugar continuou nos lugares irmãos."
+causa = "O mesmo padrão se repetia no resto do código."
+evitar = "Procurar o mesmo padrão no resto do código."
+para = ["coordena", "programa", "revisa"]
+sinais = ["corrig", "consert", "arrum", "defeito", "bug", "mesmo erro", "quebrad", "resolver o problema", "corrij"]
+origem = "F79"
+
+[[licao]]
+id = "conferencia-tabelas-em-pr-de-documentacao"
+aconteceu = "PR só de documentação pulava a conferência das tabelas."
+causa = "A conferência não rodava em PR só de documento."
+evitar = "Rodar a conferência que vale para documento também em PR só de documento."
+para = ["coordena", "programa"]
+sinais = [".github/workflows/**", "workflow", "pr documentação", "prs documentação", "só documentação", "documentos no ci", "ci documentação", "etapas do ci", "docs ci"]
+origem = "F79"
+
+[[licao]]
+id = "conferir-commit-revisado-no-merge"
+aconteceu = "Merge de um PR cuja ponta mudou depois da revisão."
+causa = "A ponta do PR mudou depois da revisão."
+evitar = "Conferir o commit revisado na hora de juntar."
+para = ["coordena", "programa"]
+sinais = ["merge", "mescl", "juntar o pr", "juntar no master", "aprovar o pr", "pr aprovado", "já revisad", "já aprovad", "integrar o pr", "incorporar"]
+origem = "F79"
+
+[[licao]]
+id = "teste-flaky-causa"
+aconteceu = "Teste que depende do relógio, da rede ou de processo em paralelo falha às vezes."
+causa = "O teste dependia de relógio, rede ou processo em paralelo."
+evitar = "Achar a causa do teste que falha às vezes, sem pular o teste."
+para = ["coordena", "programa"]
+sinais = ["flaky", "intermitente", "instável", "às vezes", "de vez em quando", "ora passa", "aleatóri", "teste passa", "sleep", "pular o teste", "teste falha às vezes"]
+origem = "F58"
+
+[[licao]]
+id = "medir-tempo-antes-de-subir-limite"
+aconteceu = "Subir o limite de tempo escondeu a causa da falha."
+causa = "O limite foi subido sem medir onde o tempo ia."
+evitar = "Medir onde o tempo vai antes de subir o limite."
+para = ["coordena", "programa"]
+sinais = ["tempo limite", "limite de tempo", "timeout", "tempo esgotado", "estour", "excede", "demor", "lent", "passa minutos", "limite minutos", "demora minutos"]
+origem = "F79"
+
+[[licao]]
+id = "dizer-quanto-leu"
+aconteceu = "Repositório de fora julgado por 8 arquivos foi dado como analisado."
+causa = "A análise leu só 8 arquivos."
+evitar = "Dizer quanto leu ao julgar um repositório de fora."
+para = ["coordena", "programa", "revisa"]
+sinais = ["repositório", "projeto extern", "projeto de terceiros", "projeto aberto", "open source", "concorrente", "estud", "analisar o projeto", "avaliar o projeto", "github.com", "avali projeto", "avali repositório", "extrair ideias", "tirar ideias"]
+origem = "F90"
+
+[[licao]]
+id = "disco-cheio-tempo-esgotado"
+aconteceu = "Disco cheio apareceu como \"tempo esgotado\"."
+causa = "O disco estava cheio."
+evitar = "Conferir espaço em disco quando compilação ou teste param sem motivo."
+para = ["coordena", "programa"]
+sinais = ["disco", "tempo esgotado", "build local", "compilação trav", "compilação falh", "build trav", "build falh", "compila sem", "sem mensagem", "sem espaço", "trava no meio", "para no meio", "compilação para", "compilação paro", "build para", "build paro", "compila para", "parou no meio", "travou no meio"]
+origem = "PR 610"
+
+[[licao]]
+id = "nao-saber-quando-faltar-prova"
+aconteceu = "Aviso do modelo sobre como o sistema funciona era inventado."
+causa = "Faltava prova para o aviso."
+evitar = "Pedir \"não sei\" quando faltar prova."
+para = ["coordena", "programa", "revisa"]
+sinais = ["como funciona", "já temos", "já faz", "nosso sistema", "explicar", "diferença entre", "equivalente", "perguntar ao modelo", "compar projeto", "compar sistema", "compar nosso", "comparar com", "compar ideia"]
+origem = "F90"
+
+[[licao]]
+id = "dividir-trabalho-grande"
+aconteceu = "Trabalho grande num pedido só voltou pela metade."
+causa = "O trabalho grande foi pedido de uma vez só."
+evitar = "Dividir em tarefas pequenas, cada uma em conversa nova, com revisão depois de cada uma."
+para = ["coordena", "programa"]
+sinais = ["tarefa grande", "trabalho grande", "planej", "dividir", "tudo de uma vez", "refator", "migra", "fase do plano", "fase inteira", "executa fase", "plano de", "itens do plano"]
+origem = "F42"

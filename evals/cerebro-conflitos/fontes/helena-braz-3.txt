@@ -1,0 +1,2 @@
+id=helena-braz-3;tipo=documento;cliente=helena-braz;data=2026-03-10
+Laudo de avaliação do sítio no inventário de Helena Braz, assinado por Carlos Menezes. O desconto aplicado sobre o valor de mercado foi de {{helena_braz_m1v}}, devido à distância da sede do município. O laudo foi entregue ao cartório da vara e ficou à disposição dos herdeiros.

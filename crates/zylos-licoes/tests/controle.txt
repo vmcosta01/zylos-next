@@ -1,0 +1,20 @@
+Fazer o login do usuário com senha e token de recuperação, salvar a sessão e mostrar a mensagem de erro quando a senha estiver errada.|src/auth/login.rs
+Corrigir o cálculo de desconto no carrinho quando o cupom expira no meio da compra e avisar o usuário antes de finalizar.|src/cart/checkout.rs
+Adicionar a tela de configurações do perfil com troca de foto, nome e e-mail, salvando as alterações no banco.|src/profile/settings.rs
+Criar a função que exporta a lista de pedidos em CSV, com filtro por data e por status, e baixar o arquivo no navegador.|src/orders/export.rs
+Corrigir o bug onde o carrinho some ao trocar de aba no mobile e manter os itens salvos localmente.|src/cart/state.rs
+Implementar a busca de produtos por nome e categoria, com paginação de 20 resultados por página.|src/search/query.rs
+Adicionar notificação por e-mail quando um pedido for entregue, com o código de rastreio e o link do pedido.|src/notifications/email.rs
+Corrigir o erro de login que aparece quando o usuário digita a senha com Caps Lock ligado e mostrar um aviso amigável.|src/auth/login.rs
+Criar o relatório mensal de vendas por região, gerando um PDF com gráfico de barras e totalizadores.|src/reports/sales.rs
+Adicionar a opção de agendar a entrega para um dia específico, mostrando os horários disponíveis na tela de checkout.|src/orders/scheduling.rs
+Corrigir o problema de sincronização do inventário entre lojas que mostra estoque duplicado no painel.|src/inventory/sync.rs
+Implementar o sistema de avaliação de produtos com estrelas e comentários, moderados antes de aparecerem.|src/products/reviews.rs
+Adicionar a funcionalidade de compartilhar o pedido por WhatsApp, gerando um texto com os itens e o total.|src/orders/share.rs
+Corrigir o erro de validação do formulário de cadastro que não aceita números de telefone com DDD.|src/users/registration.rs
+Implementar a busca por voz na página de produtos, transcrevendo o áudio e retornando os resultados.|src/search/voice.rs
+Adicionar a tela de histórico de pedidos com filtros por período e status, e opção de repetir a compra.|src/orders/history.rs
+Corrigir o problema de performance da listagem de produtos que demora mais de 5 segundos para carregar.|src/products/list.rs
+Implementar o sistema de cupons de desconto com validade, limite de uso e percentual de desconto por categoria.|src/coupons/apply.rs
+Adicionar a opção de pagamento por Pix, exibindo o QR Code e o código copia e cola na tela de pagamento.|src/payments/pix.rs
+Corrigir o bug de expiração de sessão que desloga o usuário no meio do checkout sem aviso.|src/auth/session.rs

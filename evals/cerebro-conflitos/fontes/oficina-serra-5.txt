@@ -1,0 +1,2 @@
+id=oficina-serra-5;tipo=documento;cliente=oficina-serra;data=2026-05-12
+Ficha de expedição preenchida por André Souza indica que o caminhão do fornecedor saiu do pátio às {{oficina_serra_c2a}} para entregar o segundo lote à Oficina Serra Verde. O horário foi anotado no livro de entrada e saída e confirmado pelo motorista responsável pela rota. Não houve atraso na liberação do veículo.

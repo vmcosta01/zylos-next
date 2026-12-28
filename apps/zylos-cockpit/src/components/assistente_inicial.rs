@@ -7,6 +7,7 @@
 //! e importar configuração antiga → "faça sua primeira pergunta", com um exemplo que usa
 //! ferramenta.
 
+use super::janela::Janela;
 use leptos::prelude::*;
 use serde::Deserialize;
 
@@ -368,12 +369,16 @@ pub fn AssistenteInicial(ao_terminar: Callback<Option<(String, String)>>) -> imp
     let titulo = passo.clone();
 
     view! {
-        <Show when=move || aberto.get()>
-            <div class="assistente-fundo" role="dialog" aria-modal="true" aria-labelledby="assistente-titulo" data-teste="assistente"
-                style="position:fixed;inset:0;z-index:1200;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px">
-                <section style="background:var(--paper);color:var(--ink);border:1px solid var(--border);border-radius:12px;width:min(760px,100%);max-height:calc(100vh - 32px);display:flex;flex-direction:column">
+        <Janela
+            aberta=aberto
+            ao_fechar=move || fechar()
+            rotulo=crate::t!("Primeiros passos", "Getting started")
+            classe="assistente"
+            clique_fora=false
+            teste="assistente"
+        >
                     <header style="padding:16px 20px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:12px">
-                        <h2 id="assistente-titulo" style="margin:0;font-size:18px;flex:1">{
+                        <h2 style="margin:0;font-size:18px;flex:1">{
                             let titulo = titulo.clone();
                             move || titulo().titulo()
                         }</h2>
@@ -392,9 +397,7 @@ pub fn AssistenteInicial(ao_terminar: Callback<Option<(String, String)>>) -> imp
                             style=move || if ultimo() { "visibility:hidden" } else { "" }
                             disabled={let pode = pode.clone(); move || !pode()}>{crate::t!("Continuar", "Continue")}</button>
                     </footer>
-                </section>
-            </div>
-        </Show>
+        </Janela>
     }
 }
 

@@ -1,0 +1,5 @@
+root = Tela([form, aviso], "Lançar horas")
+form = Formulario("horas", [Escolha("contrato", "Contrato", ["Padaria Sol", "Loja Norte"], $contrato, {required: true}), Campo("data", "Dia", "data", $data, {required: true}), Campo("minutos", "Minutos", "numero", $minutos, {required: true, min: 1, max: 1440}), Campo("feito", "O que foi feito", "longo", $feito, {required: true, minLength: 5})], [Botao("Lançar", Action([@Run(lancar), @Reset($minutos, $feito)]), "principal")])
+$contrato = "Padaria Sol"
+lancar = Mutation("honorarios.lancar", {contrato: $contrato, data: $data, minutos: $minutos, descricao: $feito})
+aviso = lancar.status == "success" ? Etiqueta("Horas lançadas", "bom") : lancar.status == "error" ? Texto(lancar.error, "alerta") : null

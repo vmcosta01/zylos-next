@@ -1,0 +1,27 @@
+[package]
+name = "zylos-celular-tunel"
+version = "0.1.0"
+license.workspace = true
+edition = "2021"
+description = "Túnel cifrado entre o celular e o PC pela internet (32.12), sem porta aberta no roteador"
+
+[dependencies]
+# Sem `portmapper`: ele pediria ao roteador para abrir uma porta, e o aceite da 32.12 proíbe.
+iroh = { version = "1.7", default-features = false, features = ["tls-ring"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+hex = "0.4"
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+tracing = "0.1"
+
+[features]
+# Só para testes (daqui, do gateway e do app): ponte local, sem conferir o certificado dela.
+teste = ["iroh/test-utils"]
+
+[dev-dependencies]
+iroh = { version = "1.7", default-features = false, features = ["tls-ring", "test-utils"] }
+tokio = { version = "1", features = ["rt-multi-thread"] }
+
+[lints]
+workspace = true

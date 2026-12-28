@@ -41,6 +41,8 @@ pub enum Acao {
     SkillExterna,
     /// Gravar uma memória vinda de fora (sessões de outros agentes da máquina, F56.11).
     MemoriaExterna,
+    /// Pôr uma lição nova no caderno da construção (90.3).
+    LicaoConstrucao,
     /// Instalar um plugin (inclui os convertidos para WASM na trilha B).
     Plugin,
     /// Mudar permissões ou ferramentas de um bot.
@@ -79,6 +81,7 @@ impl Acao {
             Acao::Alma
             | Acao::SkillExterna
             | Acao::MemoriaExterna
+            | Acao::LicaoConstrucao
             | Acao::Plugin
             | Acao::Permissao
             | Acao::PrCodigo => Exigencia::Nivel2,
@@ -96,6 +99,7 @@ impl Acao {
             Acao::Alma => "alma",
             Acao::SkillExterna => "skill_externa",
             Acao::MemoriaExterna => "memoria_externa",
+            Acao::LicaoConstrucao => "licao_construcao",
             Acao::Plugin => "plugin",
             Acao::Permissao => "permissao",
             Acao::PrCodigo => "pr_codigo",
@@ -155,7 +159,7 @@ impl Politica {
 mod testes {
     use super::*;
 
-    const TODAS: [Acao; 14] = [
+    const TODAS: [Acao; 15] = [
         Acao::MemoriaPropria,
         Acao::Wiki,
         Acao::SkillPropria,
@@ -163,6 +167,7 @@ mod testes {
         Acao::Alma,
         Acao::SkillExterna,
         Acao::MemoriaExterna,
+        Acao::LicaoConstrucao,
         Acao::Plugin,
         Acao::Permissao,
         Acao::PrCodigo,
@@ -190,6 +195,7 @@ mod testes {
                 Acao::Alma,
                 Acao::SkillExterna,
                 Acao::MemoriaExterna,
+                Acao::LicaoConstrucao,
                 Acao::Plugin,
                 Acao::Permissao,
                 Acao::PrCodigo,
