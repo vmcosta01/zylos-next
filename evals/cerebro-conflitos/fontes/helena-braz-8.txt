@@ -1,0 +1,2 @@
+id=helena-braz-8;tipo=conversa;cliente=helena-braz;data=2026-08-15
+Em conversa registrada por Fernanda Lopes, Helena Braz avisou que o caseiro do sítio mudou. Quem cuida do sítio agora é {{helena_braz_m2n}}, porque o anterior voltou para a cidade dele. As tarefas continuam as mesmas, e a equipe deve atualizar o termo assinado em julho.

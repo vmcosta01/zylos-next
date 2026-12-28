@@ -1,0 +1,2 @@
+id=escola-farol-3;tipo=documento;cliente=escola-farol;data=2026-03-10
+Orçamento da reforma do telhado da Escola Farol do Saber, estimado em {{escola_farol_m1v}} para a troca parcial das telhas e o reparo das madeiras danificadas. A proposta prevê a correção dos pontos de infiltração mais graves. A diretoria aguarda a aprovação do conselho escolar.

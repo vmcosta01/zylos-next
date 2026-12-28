@@ -34,9 +34,13 @@ pub const TIPOS_PADRAO: [Tipo; 6] = [
 /// texto antes de mascarar (`529.982.2…`). O dígito verificador não dá para conferir, então
 /// a forma tem de ser bem de documento: três grupos com ponto, barra do CNPJ, ou 9-10 e 12-13
 /// dígitos seguidos. Uma reticência de corte depois do pedaço é aceita.
+///
+/// A forma pontuada com barra do CNPJ aceita dígito ou letra MAIÚSCULA nas 12 primeiras
+/// posições (CNPJ com letras); minúscula não, para não confundir com o fim de um endereço
+/// de site (`veja ab.abc.com/foto`).
 static PEDACO_NO_FIM: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?:^|[^\d.\-/])((?:\d{3}\.\d{3}\.\d{1,3}(?:-\d{0,2})?)|(?:\d{2}\.\d{3}\.\d{3}/\d{0,4}(?:-\d{0,2})?)|\d{12,13}|\d{9,10})(?:…|\.\.\.)?$",
+        r"(?:^|[^\d.\-/])((?:\d{3}\.\d{3}\.\d{1,3}(?:-\d{0,2})?)|(?:[0-9A-Z]{2}\.[0-9A-Z]{3}\.[0-9A-Z]{3}/[0-9A-Z]{0,4}(?:-\d{0,2})?)|\d{12,13}|\d{9,10})(?:…|\.\.\.)?$",
     )
     .unwrap()
 });
@@ -498,6 +502,30 @@ mod testes {
             m.desmascarar("[[CPF_9]] e [[ aberto"),
             "[[CPF_9]] e [[ aberto"
         );
+    }
+
+    /// 91.2: o CNPJ novo, com letras, não vai em claro ao modelo.
+    #[test]
+    fn cnpj_com_letras_e_mascarado() {
+        let mut m = Mascara::nova(Segredos::novo());
+        for cnpj in [
+            "12.ABC.345/01DE-35",
+            "12.abc.345/01de-35",
+            "12ABC34501DE35",
+            "12abc34501de35",
+        ] {
+            let texto = format!("ré Alfa Ltda., CNPJ {cnpj}, citada");
+            let saida = m.mascarar(&texto);
+            assert!(
+                !saida.contains(cnpj) && saida.contains("[[CNPJ_"),
+                "{saida}"
+            );
+            assert_eq!(m.desmascarar(&saida), texto);
+        }
+        assert_eq!(m.mascarar("empresa 12.ABC.345/01"), "empresa [[CNPJ_5]]");
+        for normal in ["pedido 12ABC34501DE36", "veja ab.abc.com/foto"] {
+            assert_eq!(m.mascarar(normal), normal);
+        }
     }
 
     /// 63.9: texto cortado no meio de um CPF não deixa o pedaço sair; a volta é byte a byte.

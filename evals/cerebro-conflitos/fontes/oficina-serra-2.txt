@@ -1,0 +1,2 @@
+id=oficina-serra-2;tipo=nota;cliente=oficina-serra;data=2026-02-10
+Anotação interna de Camila Rocha sobre a entrega do primeiro lote à Oficina Serra Verde. Ao abrir as caixas, ela encontrou {{oficina_serra_c1b}} com defeito, separadas numa prateleira do estoque com etiqueta vermelha. A nota pede uma reunião com o representante do fornecedor e cópia das notas fiscais do período.

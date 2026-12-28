@@ -145,6 +145,7 @@ pub fn salvar_config_desktop(
     nova.searxng_url = atual.searxng_url.clone();
     nova.controle_computador = atual.controle_computador.clone();
     nova.celular = atual.celular;
+    nova.celular_fora = atual.celular_fora;
     // Token omitido na tela = manter o que já estava.
     if let (Some(n), Some(a)) = (nova.gateway_remoto.as_mut(), atual.gateway_remoto.as_ref()) {
         if n.token.is_none() && n.url == a.url {
@@ -243,6 +244,18 @@ pub fn definir_celular(ligar: bool, state: State<'_, AppState>) -> Result<(), St
         return Ok(());
     }
     cfg.celular = ligar;
+    aplicar_ao_gateway(&state, cfg)
+}
+
+/// Liga ou desliga "Usar fora de casa" (32.12) e reinicia o gateway embutido com o túnel
+/// QUIC aberto ou fechado. Só vale com "Permitir acesso do celular" ligado.
+#[tauri::command]
+pub fn definir_celular_fora(ligar: bool, state: State<'_, AppState>) -> Result<(), String> {
+    let mut cfg = state.config();
+    if cfg.celular_fora == ligar {
+        return Ok(());
+    }
+    cfg.celular_fora = ligar;
     aplicar_ao_gateway(&state, cfg)
 }
 
@@ -913,6 +926,30 @@ pub fn definir_controle_computador(
         !bot.trim().is_empty() && !apps.is_empty()
     });
     controle.titulos_bloqueados.retain(|t| !t.trim().is_empty());
+    controle.computador_inteiro.retain(|b| !b.trim().is_empty());
+    controle.computador_inteiro.sort();
+    controle.computador_inteiro.dedup();
+    controle
+        .pastas_por_bot
+        .retain(|bot, pastas| !bot.trim().is_empty() && !pastas.is_empty());
+    for (bot, pastas) in &controle.pastas_por_bot {
+        let ja_tinha = cfg.controle_computador.pastas_do_bot(bot);
+        // Uma pasta já liberada pode estar num disco desligado agora: só a nova é conferida.
+        for nova in pastas
+            .iter()
+            .filter(|p| !ja_tinha.iter().any(|j| j.caminho == p.caminho))
+        {
+            let caminho = nova.caminho.display();
+            if !nova.caminho.is_absolute() || !nova.caminho.is_dir() {
+                return Err(format!("a pasta {caminho} não existe neste computador"));
+            }
+            if crate::pastas::larga_demais(&nova.caminho) {
+                return Err(format!(
+                    "{caminho} é larga demais: escolha uma pasta dentro dela ou ligue o computador inteiro para o bot"
+                ));
+            }
+        }
+    }
     // Desligar passa sempre, mesmo com um nome desses na lista.
     let amplos = controle.nomes_amplos();
     if controle.ligado && !amplos.is_empty() {

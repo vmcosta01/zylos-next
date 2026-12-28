@@ -558,7 +558,9 @@ impl Drop for Arvore {
             .env("GIT_TERMINAL_PROMPT", "0")
             .arg("-c")
             .arg(format!("core.hooksPath={}", sem_hooks.display()))
-            .args(["worktree", "remove", "--force"])
+            // Duas vezes: o `worktree add` cortado no meio deixa a cópia trancada, e o `prune`
+            // não tira da lista do git uma cópia trancada.
+            .args(["worktree", "remove", "--force", "--force"])
             .arg(&self.caminho)
             .stdin(Stdio::null())
             .stdout(Stdio::null())

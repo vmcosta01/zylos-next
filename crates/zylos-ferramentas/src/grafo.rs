@@ -177,12 +177,14 @@ impl Default for Ligacoes {
                 "codigo.ligacoes",
                 "Quem chama um símbolo e o que ele chama, com arquivo, linha e trecho de cada \
                  ligação. Aceita 'nome' ou 'Dono::nome'. Confiança alta/média é ligação firme; \
-                 baixa é possível (nome repetido em vários lugares).",
+                 baixa é possível (nome repetido em vários lugares). Com 'ate', responde o \
+                 caminho de chamadas de 'simbolo' até ela.",
                 json!({
                     "type": "object",
                     "properties": {
                         "caminho": {"type": "string", "description": "Pasta. Padrão: raiz do espaço."},
                         "simbolo": {"type": "string", "minLength": 1, "maxLength": 200},
+                        "ate": {"type": "string", "minLength": 1, "maxLength": 200, "description": "Outra função: responde o caminho de chamadas de 'simbolo' até ela."},
                         "so_firmes": {"type": "boolean", "description": "Só ligações de confiança alta ou média. Padrão: false."}
                     },
                     "required": ["simbolo"],
@@ -210,6 +212,12 @@ impl Ferramenta for Ligacoes {
             .ok_or_else(|| ErroFerramenta::ArgumentosInvalidos("falta 'simbolo'".into()))?
             .to_string();
         let so_firmes = a.get("so_firmes").and_then(Value::as_bool).unwrap_or(false);
+        let ate = a
+            .get("ate")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
         let g = montar(&pasta).await?;
         let desde = desde_a_ultima_leitura(&pasta, &g).await;
         let achados: Vec<usize> = g.buscar(&nome).iter().map(|s| s.id).collect();
@@ -220,6 +228,18 @@ impl Ferramenta for Ligacoes {
                 texto_desde(&desde).trim_end()
             ))
             .com_dados(json!({"simbolos": [], "desde_a_ultima_leitura": desde})));
+        }
+        if let Some(ate) = &ate {
+            let alvos: Vec<usize> = g.buscar(ate).iter().map(|s| s.id).collect();
+            if alvos.is_empty() {
+                return Ok(Saida::texto(format!(
+                    "Nenhum símbolo chamado {ate:?} no código lido ({} arquivos).{}",
+                    g.arquivos_lidos,
+                    texto_desde(&desde).trim_end()
+                ))
+                .com_dados(json!({"simbolos": [], "desde_a_ultima_leitura": desde})));
+            }
+            return Ok(caminho_ate(&g, &achados, &alvos, so_firmes, &desde));
         }
         let firme = |x: &&ArestaEvidencia| !so_firmes || confianca(&x.confianca) != "baixa";
         let mut t = String::new();
@@ -272,6 +292,44 @@ impl Ferramenta for Ligacoes {
         Ok(Saida::texto(t.trim_end().to_string())
             .com_dados(json!({"simbolos": dados, "desde_a_ultima_leitura": desde})))
     }
+}
+
+/// O caminho de chamadas de um dos `de` até um dos `ate`, um passo por linha.
+fn caminho_ate(
+    g: &GrafoCodigo,
+    de: &[usize],
+    ate: &[usize],
+    so_firmes: bool,
+    desde: &[zylos_grafo_codigo::reversa::Achado],
+) -> Saida {
+    let passos = zylos_grafo_codigo::caminho::caminho(g, de, ate)
+        .filter(|p| !so_firmes || p.iter().all(|x| confianca(&x.confianca) != "baixa"));
+    let Some(passos) = passos else {
+        return Saida::texto(format!(
+            "Sem caminho de chamadas entre os dois no código lido. Função passada como valor \
+             ou chamada por reflexão não aparece no mapa.\n{}",
+            texto_desde(desde)
+        ))
+        .com_dados(json!({"caminho": [], "desde_a_ultima_leitura": desde}));
+    };
+    let mut t = String::new();
+    let mut dados = Vec::new();
+    for p in &passos {
+        let (de, para) = (exibir(g, p.de), exibir(g, p.para));
+        t.push_str(&format!(
+            "{de} → {para}  {}:{} ({}) {}\n",
+            p.arquivo,
+            p.linha,
+            confianca(&p.confianca),
+            p.trecho
+        ));
+        dados.push(json!({
+            "de": de, "para": para, "arquivo": p.arquivo, "linha": p.linha,
+            "trecho": p.trecho, "confianca": p.confianca,
+        }));
+    }
+    t.push_str(&texto_desde(desde));
+    Saida::texto(t.trim_end()).com_dados(json!({"caminho": dados, "desde_a_ultima_leitura": desde}))
 }
 
 /// Ref git aceita em `desde`: sem traço no início e só caracteres de ref.
@@ -632,6 +690,20 @@ mod testes {
         assert_eq!(x["chamadores"][0]["simbolo"], "topo", "{dados}");
         assert_eq!(x["chamados"][0]["simbolo"], "base", "{dados}");
         assert_eq!(x["chamados"][0]["linha"], 6);
+    }
+
+    #[tokio::test]
+    async fn ligacoes_com_ate_mostra_o_caminho() {
+        let d = repo();
+        let s = Ligacoes::default()
+            .executar(json!({"simbolo": "topo", "ate": "base"}), &ctx(d.path()))
+            .await
+            .unwrap();
+        let dados = s.dados.unwrap();
+        let c = dados["caminho"].as_array().unwrap();
+        let passo = |i: usize| (c[i]["de"].as_str().unwrap(), c[i]["para"].as_str().unwrap());
+        assert_eq!(c.len(), 2, "{dados}");
+        assert_eq!((passo(0), passo(1)), (("topo", "meio"), ("meio", "base")));
     }
 
     #[tokio::test]

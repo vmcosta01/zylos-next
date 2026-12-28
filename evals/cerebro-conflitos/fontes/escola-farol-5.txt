@@ -1,0 +1,2 @@
+id=escola-farol-5;tipo=nota;cliente=escola-farol;data=2026-05-22
+A Escola Farol do Saber marcou a vistoria de engenharia para {{escola_farol_m2v}}, com o objetivo de avaliar a estrutura do telhado antes da reforma. A data foi combinada com o responsável técnico e está na agenda da secretaria. As salas afetadas devem ficar desocupadas no dia da visita.

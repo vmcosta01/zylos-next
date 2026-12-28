@@ -1,0 +1,2 @@
+id=tiago-moura-6;tipo=conversa;cliente=tiago-moura;data=2026-06-18
+O corretor avisou Tiago Moura que o horário da reunião com o seguro marítimo mudou. O horário que vale agora é {{tiago_moura_m2n}}, no mesmo dia da semana e no mesmo lugar, a pedido do representante da seguradora. Os documentos pedidos continuam os mesmos.

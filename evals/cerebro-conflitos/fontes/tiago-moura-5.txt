@@ -1,0 +1,2 @@
+id=tiago-moura-5;tipo=nota;cliente=tiago-moura;data=2026-05-11
+A reunião de Tiago Moura com o seguro marítimo foi combinada para as {{tiago_moura_m2v}} de sexta-feira, na sede da colônia de pescadores. Ele deve levar os documentos do barco, a licença de pesca e as fotos do casco. O corretor também vai participar.
