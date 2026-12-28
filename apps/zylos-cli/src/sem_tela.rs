@@ -51,6 +51,8 @@ pub struct Opcoes {
     pub rapido: Option<bool>,
     /// O pedido foi montado por um comando da CLI: "escreva" no meio dele não vira `/rascunho`.
     pub texto_pronto: bool,
+    /// Começa com o resumo desta execução ou conversa sua que já terminou.
+    pub a_partir_de: Option<String>,
 }
 
 /// O código de saída de uma execução que parou (pelo JSON de `GET /execucoes/:id`).
@@ -96,6 +98,9 @@ pub fn corpo(o: &Opcoes, esquema: Option<Value>) -> Value {
     }
     if let Some(r) = o.rapido {
         c["rapido"] = json!(r);
+    }
+    if let Some(v) = &o.a_partir_de {
+        c["a_partir_de"] = json!(v);
     }
     if o.texto_pronto {
         c["texto_pronto"] = json!(true);
@@ -396,5 +401,15 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(corpo(&o, None)["rapido"], false);
+    }
+
+    #[test]
+    fn corpo_com_a_partir_de() {
+        let o = Opcoes {
+            a_partir_de: Some("exec-1".into()),
+            ..Default::default()
+        };
+        assert_eq!(corpo(&o, None)["a_partir_de"], "exec-1");
+        assert!(corpo(&Opcoes::default(), None).get("a_partir_de").is_none());
     }
 }

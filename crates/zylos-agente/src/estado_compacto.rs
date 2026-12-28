@@ -99,7 +99,7 @@ fn sha16(s: &str) -> String {
         .collect()
 }
 
-fn normalizar_caminho(c: &str) -> String {
+pub fn normalizar_caminho(c: &str) -> String {
     let c = c.trim().replace('\\', "/");
     c.strip_prefix("./").unwrap_or(&c).to_string()
 }
@@ -287,7 +287,7 @@ pub fn candidatos(msgs: &[Mensagem], arquivo: &ArquivoContexto) -> Vec<Candidato
             continue;
         }
         erros.remove(&k);
-        for caminho in caminhos_editados(c) {
+        for caminho in caminhos_editados(&c.nome, &c.argumentos) {
             let e = editados.entry(caminho).or_insert((i, 0));
             e.0 = i;
             e.1 += 1;
@@ -352,13 +352,13 @@ pub fn candidatos(msgs: &[Mensagem], arquivo: &ArquivoContexto) -> Vec<Candidato
 }
 
 /// Caminhos que uma chamada de edição grava.
-fn caminhos_editados(c: &ChamadaFerramenta) -> Vec<String> {
-    match c.nome.as_str() {
-        "arquivos.escrever" | "arquivos.editar" => c.argumentos["caminho"]
+pub fn caminhos_editados(nome: &str, argumentos: &Value) -> Vec<String> {
+    match nome {
+        "arquivos.escrever" | "arquivos.editar" => argumentos["caminho"]
             .as_str()
             .map(|p| vec![normalizar_caminho(p)])
             .unwrap_or_default(),
-        "arquivos.editar_varios" => c.argumentos["edicoes"]
+        "arquivos.editar_varios" => argumentos["edicoes"]
             .as_array()
             .map(|a| {
                 let mut v: Vec<String> = a

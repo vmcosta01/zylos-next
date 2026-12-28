@@ -230,8 +230,15 @@ pub fn App() -> impl IntoView {
                 set_active_tab.set(Tab::Chat);
                 preencher_campo_do_chat(id);
             }
+            // Sem id, o pedido veio de fora do chat (barra lateral, Ctrl+N): ele cria a conversa.
+            // `foco` é o próprio chat, que já a criou.
             "nova-conversa" => {
                 pedido.set(None);
+                if id.is_empty() {
+                    if let Some(c) = crate::components::chat_panel::use_chat() {
+                        c.pediu_nova.set(true);
+                    }
+                }
                 set_active_tab.set(Tab::Chat);
                 focar_campo_do_chat();
             }
