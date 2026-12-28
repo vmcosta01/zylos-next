@@ -56,8 +56,12 @@ else
 fi
 
 # `env -i`: o gateway, onde o bot roda, não recebe o token do GitHub nem os do Actions.
+# Só a medição de cobertura passa: sem ela, o gateway medido grava `*.profraw` na pasta do
+# repositório, e a pasta deixa de estar limpa.
 endereco="127.0.0.1:38917"
-env -i PATH="$PATH" HOME="$raiz/casa" LANG=C.UTF-8 \
+cobertura=()
+[ -z "${LLVM_PROFILE_FILE:-}" ] || cobertura=("LLVM_PROFILE_FILE=$LLVM_PROFILE_FILE")
+env -i PATH="$PATH" HOME="$raiz/casa" LANG=C.UTF-8 "${cobertura[@]}" \
   RUST_LOG=warn ZYLOS_EVOLUCAO=desligado \
   ZYLOS_LISTEN="$endereco" \
   ZYLOS_BOTS_DIR="$raiz/casa/bots" \
