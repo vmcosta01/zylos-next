@@ -2733,3 +2733,24 @@ Em 2026-12-27 o Victor incluiu quatro itens tirados da releitura de 82 repositó
 **O que está medido.** Só a 92.1, e numa cópia da busca em Python: de 10 para 17 acertos em 20 perguntas. Os outros itens são avaliação nossa.
 
 **Fora da fase.** Código que ninguém usa (F90), Java, C#, Kotlin, PHP e caminho entre funções (85.10), aviso de mapa velho (o zylos já faz) e arquivos que mudam juntos (medido, ganho pequeno).
+
+## F93. Criar mídia e jogos, e cuidar da vida pessoal (aprovada pelo Victor em 2026-12-28, 10 itens, ~31 dias)
+
+**Objetivo.** Cobrir as áreas que os conectores da 85.11 não alcançam. Tudo em Rust; programas de fora, como FFmpeg, Blender e Godot, são chamados e não entram no zylos. Conta nova, gasto e programa a instalar esperam o sim da pessoa, um por um.
+
+| # | Tarefa | Prioridade | Dias |
+|---|---|---|---|
+| 93.1 | **Criar imagem, vídeo, voz e música, com teto de gasto.** Ferramentas próprias sobre os serviços que a pessoa ligar. O preço previsto aparece antes de gerar, e o teto por dia vale para todos os bots juntos. Aceite: num servidor simulado, o pedido que passaria do teto não sai; o arquivo gerado fica na pasta do trabalho, com o serviço, o pedido e o custo anotados; serviço sem preço conhecido sempre pergunta. | P1 | 4 |
+| 93.2 | **Editar vídeo com FFmpeg.** Cortar, juntar, legendar, trocar o som e mudar o formato. Aceite: cada operação roda num vídeo gerado no teste e a duração, o tamanho e as faixas do resultado conferem; o arquivo original não muda; sem FFmpeg na máquina, a resposta diz o que instalar. | P1 | 4 |
+| 93.3 | **Peças no Blender e jogos no Godot.** O bot escreve a cena, o programa roda sem janela e a resposta traz a imagem do resultado e os erros. Aceite: uma cena simples vira imagem e arquivo 3D; um jogo de exemplo abre, roda alguns segundos sem erro e é exportado; erro de roteiro volta com a linha. | P1 | 5 |
+| 93.4 | **Publicar no itch.io e na Steam.** Enviar a versão pronta pelos programas oficiais das lojas. Aceite: com o programa da loja simulado, nada é enviado sem o sim dado àquela versão, e o recibo guarda a loja, a versão e o resumo do arquivo. | P2 | 2 |
+| 93.5 | **Microsoft 365.** E-mail, agenda e arquivos. Aceite: num servidor simulado, ler passa, e enviar ou apagar pede aprovação pelas regras da 85.11. | P2 | 2 |
+| 93.6 | **Extrato do banco, só leitura.** Pelo Pluggy (Open Finance). Aceite: o código não tem caminho de pagamento; número de conta e CPF saem mascarados para o modelo e inteiros na tela; valores em centavos batem com o simulado. | P2 | 3 |
+| 93.7 | **Roteiros para sites comuns.** Comida, transporte, consultas e gov.br, no navegador do zylos com o login da pessoa. Aceite: em páginas simuladas, o roteiro para antes de comprar, marcar ou assinar e pede o sim; página que mudou faz o roteiro parar e avisar, sem palpite. | P1 | 6 |
+| 93.8 | **Casa com o Home Assistant.** Aceite: num servidor simulado, ler o estado passa; ligar e desligar pede aprovação, que pode valer para a conversa; fechadura, portão e alarme pedem a cada uso. | P2 | 2 |
+| 93.9 | **Música no Spotify** (o controle exige Premium). Aceite: num servidor simulado, buscar, tocar e montar lista funcionam, e conta sem Premium recebe o motivo. | P2 | 1 |
+| 93.10 | **Login por documento de identificação do cliente.** O jeito mais novo de login do MCP, para serviços que não aceitam o registro automático. Aceite: num servidor simulado que só anuncia esse jeito, o login completa; os servidores com registro automático continuam entrando como antes. | P1 | 2 |
+
+**Ordem.** 93.10, 93.1, 93.2, 93.3 e 93.7; depois os outros.
+
+**Fora da fase.** WhatsApp, Instagram e Facebook, que esperam a parte do celular (F29).
