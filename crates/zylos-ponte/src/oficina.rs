@@ -375,6 +375,10 @@ impl Oficina<'_> {
                 "dBase/FoxPro, pasta {}",
                 pasta.file_name().unwrap_or_default().to_string_lossy()
             ),
+            Origem::Access { arquivo, .. } => format!(
+                "Access {}",
+                arquivo.file_name().unwrap_or_default().to_string_lossy()
+            ),
             Origem::Servidor { segredo } => format!("servidor no segredo {segredo}"),
         };
         let fato = self.livro(
