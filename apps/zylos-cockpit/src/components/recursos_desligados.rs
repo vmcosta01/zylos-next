@@ -42,7 +42,7 @@ fn separar(recursos: Vec<Recurso>) -> [Vec<Recurso>; 3] {
     for r in recursos {
         let grupo = if r.ligado_agora {
             2
-        } else if r.botao && r.travado_por.is_none() && r.falta_variavel.is_empty() {
+        } else if pode_ligar_aqui(&r) {
             0
         } else {
             1
@@ -50,6 +50,11 @@ fn separar(recursos: Vec<Recurso>) -> [Vec<Recurso>; 3] {
         grupos[grupo].push(r);
     }
     grupos
+}
+
+/// Dá para ligar aqui: tem botão, não está travado por variável e não falta variável.
+fn pode_ligar_aqui(r: &Recurso) -> bool {
+    r.botao && r.travado_por.is_none() && r.falta_variavel.is_empty()
 }
 
 #[component]
@@ -129,7 +134,8 @@ fn item(
     };
     let id = r.id;
     let teste = format!("recurso-{id}");
-    let (teste_botao, teste_reabrir) = (format!("{teste}-botao"), format!("{teste}-reabrir"));
+    let teste_botao = format!("{teste}-botao");
+    let teste_reabrir = format!("{teste}-reabrir");
     // Desligar continua possível quando sumiu o que o recurso precisava.
     let botao =
         r.botao && r.travado_por.is_none() && (r.ligado_depois || r.falta_variavel.is_empty());

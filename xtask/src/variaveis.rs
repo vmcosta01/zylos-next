@@ -27,13 +27,19 @@ struct Entrada {
 /// Variáveis do registro: `variavel` e `precisa` (com `A|B`) de cada `[[recurso]]`.
 fn do_registro(texto: &str) -> Result<BTreeSet<String>> {
     let toml: toml::Table = texto.parse().with_context(|| format!("ler {REGISTRO}"))?;
-    let recursos = toml.get("recurso").and_then(|r| r.as_array());
+    let recursos = toml
+        .get("recurso")
+        .and_then(|r| r.as_array())
+        .with_context(|| format!("{REGISTRO} sem [[recurso]]"))?;
     let mut nomes = BTreeSet::new();
-    for r in recursos.with_context(|| format!("{REGISTRO} sem [[recurso]]"))? {
-        nomes.extend(r.get("variavel").and_then(|v| v.as_str()).map(String::from));
-        let precisa = r.get("precisa").and_then(|p| p.as_array());
-        for item in precisa.into_iter().flatten().filter_map(|v| v.as_str()) {
-            nomes.extend(item.split('|').map(String::from));
+    for r in recursos {
+        if let Some(variavel) = r.get("variavel").and_then(|v| v.as_str()) {
+            nomes.insert(variavel.to_string());
+        }
+        if let Some(precisa) = r.get("precisa").and_then(|p| p.as_array()) {
+            for item in precisa.iter().filter_map(|v| v.as_str()) {
+                nomes.extend(item.split('|').map(String::from));
+            }
         }
     }
     Ok(nomes)
@@ -100,13 +106,10 @@ fn conferir(achadas: &[Achada], registro: &BTreeSet<String>, lista: &[Entrada]) 
     let mut problemas = Vec::new();
     let mut vistos = BTreeSet::new();
     for achada in achadas {
-        if !vistos.insert(&achada.nome) {
-            continue;
-        }
-        if registro.contains(&achada.nome) {
-            continue;
-        }
-        if lista.iter().any(|e| e.nome == achada.nome) {
+        if !vistos.insert(&achada.nome)
+            || registro.contains(&achada.nome)
+            || lista.iter().any(|e| e.nome == achada.nome)
+        {
             continue;
         }
         problemas.push(format!(
@@ -207,7 +210,7 @@ fn refazer(achadas: &[Achada], registro: &BTreeSet<String>, lista: &[Entrada]) -
         let motivo = lista
             .iter()
             .find(|e| &e.nome == nome)
-            .map_or(CLASSIFICAR, |e| &e.motivo);
+            .map_or(CLASSIFICAR, |e| e.motivo.as_str());
         texto.push_str(&format!("{nome} {motivo}\n"));
     }
     texto

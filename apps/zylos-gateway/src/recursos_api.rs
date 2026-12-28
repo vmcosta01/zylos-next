@@ -29,10 +29,7 @@ fn erro(status: StatusCode, mensagem: &str) -> Response {
 fn por_outra_tela(id: &str, st: &ExecucoesState, tenant: &str) -> bool {
     match id {
         "resumo-da-manha" => crate::ajustes::ler_ou_padrao().resumo_manha.ligado,
-        "limite-de-gasto" => {
-            let cota = st.seguranca.cotas.da(tenant);
-            cota.max_custo_diario_usd.is_some()
-        }
+        "limite-de-gasto" => st.seguranca.cotas.da(tenant).max_custo_diario_usd.is_some(),
         _ => false,
     }
 }
@@ -108,17 +105,20 @@ async fn put_recurso(
     let Some(r) = recursos::registro().iter().find(|r| r.id == id) else {
         return erro(StatusCode::NOT_FOUND, "recurso desconhecido");
     };
-    let recusa = if !r.botao {
-        Some("este recurso não se liga pela tela".to_string())
-    } else if r.do_sistema() {
-        Some(format!("definido pela variável do sistema {}", r.variavel))
-    } else if pedido.ligado && !r.falta_variavel(&ambiente).is_empty() {
-        Some(format!("falta antes: {}", r.falta_pt))
-    } else {
-        None
-    };
-    match recusa {
-        Some(motivo) => erro(StatusCode::CONFLICT, &motivo),
-        None => mostrar(recursos::guardar(&r.id, pedido.ligado), &st, &quem),
+    if !r.botao {
+        return erro(StatusCode::CONFLICT, "este recurso não se liga pela tela");
     }
+    if r.do_sistema() {
+        return erro(
+            StatusCode::CONFLICT,
+            &format!("definido pela variável do sistema {}", r.variavel),
+        );
+    }
+    if pedido.ligado && !r.falta_variavel(&ambiente).is_empty() {
+        return erro(
+            StatusCode::CONFLICT,
+            &format!("falta antes: {}", r.falta_pt),
+        );
+    }
+    mostrar(recursos::guardar(&r.id, pedido.ligado), &st, &quem)
 }
