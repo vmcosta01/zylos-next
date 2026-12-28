@@ -12,4 +12,5 @@
 
 Fora de escopo: modos que extraem imagens ou gravam arquivos (ex.: `--csv --out`).
 O porte em Rust focará apenas nos modos que escrevem no stdout (`--sheets`, `--json`,
-`--csv` sem `--out`, `--formulas`, `--notes`, `--names`).
+`--csv` sem `--out`, `--formulas`, `--notes`, `--names`). O `--sheets` lista as tabelas e conta
+os gráficos, como o original (`quadros.xlsx`).

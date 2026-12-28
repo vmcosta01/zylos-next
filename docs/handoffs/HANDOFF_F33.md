@@ -54,7 +54,7 @@ A fase tem quatro trilhas. A trilha A, aprender sozinho, usa o crate `zylos-evol
 - 33.12: parcial. A promoção ao núcleo por PR não tem código próprio. Aceite pendente: promoção ao núcleo por PR e um ciclo real aprovado.
 - 33.15: falta prova em uso real. Aceite pendente: rodar com modelo de verdade (GhostCLI no PC) contra um incidente real.
 - 33.16: falta prova em uso real. Pendente: o job do noturno rodar uma vez.
-- 33.17: código pronto, falta prova em uso real. Faltam imagens/gráficos.
+- 33.17: código pronto, falta prova em uso real. Fica de fora só o modo do original que grava as imagens numa pasta (`--images`).
 - D.1: código pronto, falta prova em uso real. Aceite pendente: um PR real da trilha D passar pelo veredito.
 - D.2: código pronto, falta prova em uso real. Aceite pendente: uma noite real com o selo ativo.
 - D.3: código pronto, falta prova em uso real. Aceite pendente: uma noite real no PC com GhostCLI.
@@ -78,7 +78,7 @@ A fase tem quatro trilhas. A trilha A, aprender sozinho, usa o crate `zylos-evol
 8. Implementar a promoção ao núcleo por PR e rodar um ciclo real aprovado para fechar a 33.12.
 9. Rodar o ciclo de correção com modelo de verdade (GhostCLI no PC) contra um incidente real para fechar a 33.15.
 10. Rodar o job do noturno uma vez para fechar a 33.16.
-11. Portar as skills de imagens/gráficos do Hermes para completar a 33.17.
+11. Usar as skills de documentos do Hermes numa conversa real para fechar a 33.17.
 12. Rodar uma noite real no PC com GhostCLI para fechar os aceites de D.1 a D.6 e D.10.
 13. Abrir um PR rascunho de verdade para fechar o aceite de D.7.
 14. Submeter uma ideia de 3 linhas para aprovação da pessoa dona do sistema para fechar o aceite de D.8.
