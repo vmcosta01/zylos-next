@@ -17,6 +17,7 @@ pub mod fusao_ple;
 pub mod gdn;
 pub mod gguf;
 pub mod hiperconexoes;
+pub mod indexador;
 pub mod linear;
 pub mod moe;
 pub mod passada;

@@ -413,8 +413,9 @@ pub(crate) mod testes {
                     w_o: Linear::quantizando(&p.w_o, dim, p.cabecas_q * p.dim_saida).expect("w_o"),
                     w_q_norm: p.w_q_norm.clone(),
                     w_k_norm: p.w_k_norm.clone(),
+                    indexador: None,
                 }),
-                Mistura::Atencao(_, Some(_)) => panic!("indexador fora do escopo do motor"),
+                Mistura::Atencao(_, Some(_)) => panic!("miniatura de teste não usa indexador"),
             };
             let mut especialistas = Vec::with_capacity(camada.moe.especialistas.len());
             for e in &camada.moe.especialistas {
@@ -716,6 +717,82 @@ pub(crate) mod testes {
             assert_ne!(
                 ultimo_sujo, ultimo_limpo,
                 "sobra de {parte} passou despercebida"
+            );
+        }
+    }
+
+    /// Camada de atenção da miniatura com indexador QSA (top_k 2, kpool 1: fica
+    /// esparsa a partir da 4ª palavra).
+    fn com_qsa(m: &mut ModeloMotor) {
+        use crate::indexador::PesosIndexadorMotor;
+        let mut x: u64 = 0x0a5a_cafe;
+        let mut vetor = |n: usize| -> Vec<f32> {
+            (0..n)
+                .map(|_| {
+                    x = x.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+                    ((x >> 40) as f32 / (1u64 << 24) as f32) - 0.5
+                })
+                .collect()
+        };
+        let dim = m.dim;
+        for camada in &mut m.camadas {
+            if let MisturaMotor::Atencao(p) = &mut camada.mistura {
+                p.indexador = Some(PesosIndexadorMotor {
+                    dim,
+                    cabecas: 2,
+                    dim_cabeca: 8,
+                    q_proj: Linear::f32(&vetor(16 * dim), 16, dim).expect("q_proj"),
+                    k_proj: Linear::f32(&vetor(8 * dim), 8, dim).expect("k_proj"),
+                    q_norm: vec![1.0; 8],
+                    k_norm: vec![1.0; 8],
+                    eps: 1e-6,
+                    top_k: 2,
+                    kpool: 1,
+                    theta: 10_000.0,
+                    fracao_rope: 0.5,
+                });
+            }
+        }
+    }
+
+    #[test]
+    fn qsa_no_tronco_foto_e_restaura_igual() {
+        use crate::foto::{fotografar, restaurar, ChaveFoto};
+        let mut g = miniatura_teste();
+        quantizar(&mut g);
+        let mut m = do_gabarito(&g);
+        let cheio = m.clone();
+        com_qsa(&mut m);
+        let ple = ple_emb_fixo();
+        let chave = ChaveFoto {
+            conversa: "qsa".to_string(),
+            modelo: "miniatura".to_string(),
+            contexto: 4096,
+            formato: "q4k".to_string(),
+            modelo_conversa: "chatml".to_string(),
+        };
+        let tokens = [3u32, 17, 5, 40, 9, 21];
+        let mut direto = EstadoMotor::novo(&m);
+        let mut denso = EstadoMotor::novo(&cheio);
+        let (mut a, mut b) = (Vec::new(), Vec::new());
+        for (pos, &t) in tokens.iter().enumerate() {
+            a = passo(&m, &mut direto, t as usize, pos, Some(&ple))
+                .expect("passo")
+                .logits;
+            b = passo(&cheio, &mut denso, t as usize, pos, Some(&ple))
+                .expect("passo")
+                .logits;
+        }
+        assert_ne!(a, b, "com 6 palavras o QSA já devia estar esparso");
+        let foto = fotografar(&chave, &tokens, &direto).expect("foto");
+        let (mut voltou, _) = restaurar(&chave, &foto, &EstadoMotor::novo(&m)).expect("restaurar");
+        for (pos, t) in [(6usize, 2usize), (7, 33)] {
+            let x = passo(&m, &mut direto, t, pos, Some(&ple)).expect("passo");
+            let y = passo(&m, &mut voltou, t, pos, Some(&ple)).expect("passo");
+            assert_eq!(
+                x.logits.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                y.logits.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                "posição {pos}"
             );
         }
     }

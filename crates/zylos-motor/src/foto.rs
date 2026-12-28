@@ -13,6 +13,7 @@ use sha2::{Digest, Sha256};
 use crate::atencao::CacheKvMotor;
 use crate::fusao_ple::EstadoPleMotor;
 use crate::gdn::EstadoGdnMotor;
+use crate::indexador::CacheIndexadorMotor;
 use crate::tronco::EstadoMotor;
 
 /// Identidade de uma foto: conversa, modelo, contexto, formato e modelo de conversa.
@@ -255,6 +256,21 @@ pub fn fotografar(chave: &ChaveFoto, tokens: &[u32], e: &EstadoMotor) -> Result<
             for v in k.valores() {
                 conteudo.extend_from_slice(&v.to_le_bytes());
             }
+            // Cache do indexador QSA (vazio na atenção cheia).
+            let (idx, kpool) = k.indexador();
+            conteudo.extend_from_slice(&(kpool as u32).to_le_bytes());
+            conteudo.extend_from_slice(&(idx.chaves().len() as u32).to_le_bytes());
+            for v in idx.chaves() {
+                conteudo.extend_from_slice(&v.to_le_bytes());
+            }
+            conteudo.extend_from_slice(&(idx.posicoes().len() as u32).to_le_bytes());
+            for &v in idx.posicoes() {
+                conteudo.extend_from_slice(&(v as u64).to_le_bytes());
+            }
+            conteudo.extend_from_slice(&(idx.blocos().len() as u32).to_le_bytes());
+            for v in idx.blocos() {
+                conteudo.extend_from_slice(&v.to_le_bytes());
+            }
             let soma = Sha256::digest(&conteudo);
             saida.push(2);
             saida.extend_from_slice(&(conteudo.len() as u64).to_le_bytes());
@@ -389,12 +405,43 @@ pub fn restaurar(
                 let k = cr.f32s(n_k)?;
                 let n_v = cr.u32()? as usize;
                 let v = cr.f32s(n_v)?;
+                let kpool = cr.u32()? as usize;
+                let n_ic = cr.u32()? as usize;
+                let idx_chaves = cr.f32s(n_ic)?;
+                let n_ip = cr.u32()? as usize;
+                let mut idx_posicoes = Vec::with_capacity(n_ip.min(cr.resto() / 8));
+                for _ in 0..n_ip {
+                    idx_posicoes.push(
+                        usize::try_from(cr.u64()?)
+                            .map_err(|_| ErroFoto::Formato("posição grande demais".to_string()))?,
+                    );
+                }
+                let n_ib = cr.u32()? as usize;
+                let idx_blocos = cr.f32s(n_ib)?;
                 if cr.resto() != 0 {
                     return Err(ErroFoto::Formato("sobras no bloco KV".to_string()));
                 }
                 // O molde é o estado novo (cache vazio): o tamanho do cache vem da foto;
                 // de_partes confere que k e v têm o mesmo tamanho por posição.
+                let dim_idx = if idx_posicoes.is_empty() {
+                    0
+                } else {
+                    idx_chaves.len() / idx_posicoes.len()
+                };
+                let indexador = if kpool == 0 {
+                    CacheIndexadorMotor::novo()
+                } else {
+                    CacheIndexadorMotor::de_partes(
+                        idx_chaves,
+                        idx_posicoes,
+                        idx_blocos,
+                        dim_idx,
+                        kpool,
+                    )
+                    .map_err(|e| ErroFoto::Formato(format!("indexador inválido: {e}")))?
+                };
                 let cache = CacheKvMotor::de_partes(k, v, posicoes as usize)
+                    .and_then(|c| c.com_indexador(indexador, kpool))
                     .map_err(|e| ErroFoto::Formato(format!("KV inválido: {e}")))?;
                 novo.gdn.push(None);
                 novo.kv.push(Some(cache));
