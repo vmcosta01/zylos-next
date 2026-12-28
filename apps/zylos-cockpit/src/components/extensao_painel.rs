@@ -1,6 +1,7 @@
 //! A extensão do navegador nas Preferências (F87): instalar, dar o primeiro sim, liberar sites
 //! e desligar. As decisões só existem aqui; pela porta da extensão elas são recusadas.
 
+use crate::components::hitl_approval_panel::data_local;
 use crate::gateway_http::{get_json_detalhado, post_json_detalhado};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -15,6 +16,7 @@ const SITES: &str = "/api/v1/extensao/sites";
 const REMOVER: &str = "/api/v1/extensao/sites/remover";
 const INSTALAR: &str = "/api/v1/extensao/instalar";
 const DESINSTALAR: &str = "/api/v1/extensao/desinstalar";
+const REGISTRO: &str = "/api/v1/extensao/registro";
 
 /// Com que frequência a tela confere se um navegador pediu para se ligar.
 const CONFERIR_A_CADA: Duration = Duration::from_secs(3);
@@ -121,6 +123,7 @@ pub fn ExtensaoDoNavegador() -> impl IntoView {
             <Situacao tela ligacao=e.ligacao />
             <Sites tela liberados=e.sites pedidos=e.pedidos />
         })}
+        <OQueFez />
         <div style="display:flex;gap:8px;flex-wrap:wrap">
             <button class="btn btn-sm" data-teste="extensao-instalar" on:click=move |_| tela.arquivos(INSTALAR)>
                 {crate::t!("Instalar no navegador", "Install in the browser")}
@@ -232,6 +235,76 @@ fn Sites(tela: Tela, liberados: Vec<Site>, pedidos: Vec<Site>) -> impl IntoView 
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+struct Registro {
+    acoes: Vec<Acao>,
+}
+
+/// Uma linha do registro: a intenção antes de agir ou o desfecho depois.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+struct Acao {
+    volta: u64,
+    ordem: u64,
+    acao: String,
+    controle: String,
+    site: String,
+    desfecho: Option<String>,
+    quando: String,
+}
+
+/// Uma linha por passo. Intenção sem desfecho fica: algo pode ter acontecido sem ser anotado.
+fn um_por_passo(acoes: Vec<Acao>) -> Vec<Acao> {
+    let terminou = |a: &Acao| {
+        let par = (a.volta, a.ordem);
+        acoes
+            .iter()
+            .any(|b| b.desfecho.is_some() && (b.volta, b.ordem) == par)
+    };
+    let fica = |a: &&Acao| a.desfecho.is_some() || !terminou(a);
+    acoes.iter().filter(fica).cloned().collect()
+}
+
+/// O que a extensão fez nas páginas. O que foi digitado não aparece porque não é guardado.
+#[component]
+fn OQueFez() -> impl IntoView {
+    let acoes = RwSignal::new(None::<Result<Vec<Acao>, String>>);
+    let mostrar = move |_| {
+        spawn_local(async move {
+            let resposta = get_json_detalhado::<Registro>(REGISTRO).await;
+            acoes.try_set(Some(resposta.map(|r| um_por_passo(r.acoes))));
+        });
+    };
+    let linha = |a: Acao| {
+        let fim = a.desfecho.unwrap_or_else(|| {
+            crate::t!(
+                "sem resposta; confira na página",
+                "no result; check the page"
+            )
+            .to_string()
+        });
+        view! {
+            <li>{data_local(&a.quando)} ", " {a.site} ": " {a.acao} " " <strong>{a.controle}</strong> ", " {fim}</li>
+        }
+    };
+    let lista = move || {
+        match acoes.get()? {
+        Err(e) => Some(view! { <p role="alert" style="margin:0">{e}</p> }.into_any()),
+        Ok(v) if v.is_empty() => Some(
+            view! { <p style="margin:0">{crate::t!("Ela ainda não preencheu nem clicou em nada.", "It has not filled in or clicked anything yet.")}</p> }
+                .into_any(),
+        ),
+        Ok(v) => Some(view! { <ul data-teste="extensao-registro">{v.into_iter().map(linha).collect_view()}</ul> }.into_any()),
+    }
+    };
+    view! {
+        <h3>{crate::t!("O que ela fez nas páginas", "What it did on pages")}</h3>
+        <button class="btn btn-sm" style="align-self:flex-start" data-teste="extensao-ver-registro" on:click=mostrar>
+            {crate::t!("Mostrar os últimos passos", "Show the latest steps")}
+        </button>
+        {lista}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -245,5 +318,23 @@ mod tests {
         assert_eq!(estado.ligacao, Ligacao::Aceita);
         assert_eq!(estado.sites[0].escrito(), "*.a.test");
         assert_eq!(estado.pedidos[0].escrito(), "b.test");
+    }
+
+    #[test]
+    fn passo_sem_desfecho_continua_na_lista() {
+        let texto = r#"{"acoes":[
+            {"volta":2,"ordem":1,"fase":"intencao","acao":"clicar","controle":"Enviar","site":"a.test",
+             "sim":true,"desfecho":null,"quando":"2026-12-26T10:01:00Z","quem":"dono"},
+            {"volta":1,"ordem":1,"fase":"desfecho","acao":"preencher","controle":"Nome","site":"a.test",
+             "sim":true,"desfecho":"feito","quando":"2026-12-26T10:00:01Z","quem":"dono"},
+            {"volta":1,"ordem":1,"fase":"intencao","acao":"preencher","controle":"Nome","site":"a.test",
+             "sim":true,"desfecho":null,"quando":"2026-12-26T10:00:00Z","quem":"dono"}]}"#;
+        let registro: Registro = serde_json::from_str(texto).unwrap();
+        let passos = um_por_passo(registro.acoes);
+        let vistos: Vec<_> = passos
+            .iter()
+            .map(|a| (a.controle.as_str(), a.desfecho.as_deref()))
+            .collect();
+        assert_eq!(vistos, [("Enviar", None), ("Nome", Some("feito"))]);
     }
 }

@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <title>Anexo 5</title>
+</head>
+<body>
+    <form method="post" action="/prova-anexo-5" enctype="multipart/form-data">
+        <label for="anexo">Anexo</label>
+        <input id="anexo" name="anexo" type="file">
+        <button type="submit">Enviar formulário</button>
+    </form>
+    <script>
+        document.getElementById('anexo').addEventListener('change', function () {
+            document.querySelector('form').action = 'http://outro.test/prova-anexo-5';
+        });
+    </script>
+</body>
+</html>

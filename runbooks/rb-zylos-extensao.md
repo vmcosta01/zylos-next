@@ -1,5 +1,5 @@
 # Runbook: Extensão do zylos no Chrome e no Edge
-**Data:** 2026-12-25 · **Escopo:** Extensão do zylos para Chrome e Edge (F87, etapa 1): painel ao lado da página, leitura da página anexada, resposta com citação e guarda na coleção de documentos. Não preenche nem clica: isso é a etapa 2, ainda não feita.
+**Data:** 2026-12-25 · **Escopo:** Extensão do zylos para Chrome e Edge (F87): painel ao lado da página, leitura da página anexada, resposta com citação, guarda na coleção de documentos, preenchimento e clique com o sim da pessoa.
 **Público:** Quem instala, usa e conserta a extensão no dia a dia.
 
 ## Visão Geral
@@ -14,6 +14,8 @@ Liberar site: o painel só lê site que a pessoa liberou, no aplicativo. No pain
 
 Usar: escolher o bot (o modelo aparece ao lado), "Anexar esta página", "Anexar só o trecho selecionado" ou "Escolher abas" (até 5), perguntar. "Parar" corta na hora. A conversa continua no aplicativo; o texto da página não é gravado nela. "Guardar esta página" põe a página na coleção (padrão "Navegador") com endereço, data e impressão; guardar de novo a mesma página não duplica.
 
+Preencher e clicar: em "O que fazer nesta página" a pessoa escreve o pedido e clica em "Fazer nesta página". O painel mostra a lista do que vai mudar e só preenche depois de "Preencher"; relê cada campo e diz se a página trocou o valor. Clique que pode ter consequência pergunta "Posso clicar?". Cada passo é anotado em `<dados>/extensao/acoes.jsonl` antes de acontecer e depois (sem o que foi digitado); a tela está nas Preferências, "O que ela fez nas páginas". Com 5 MB o arquivo vira `acoes-antigas.jsonl`.
+
 Segurança: senha, código e cartão saem dentro da própria aba, antes de o texto ir ao zylos. Texto que não aparece na tela não vai; só a quantidade é contada. Quadro de outro site fica de fora se o site dele não estiver liberado. Pergunta com página anexada roda sem ferramenta nenhuma, e a página vai cercada como dado, não como ordem. Resposta aparece como texto: link não é clicável, imagem não carrega. Citação que não está na página ganha aviso.
 
 Limites conhecidos: texto por trás de outro elemento e texto sobre imagem de fundo contam como visíveis.
@@ -23,7 +25,10 @@ Limites conhecidos: texto por trás de outro elemento e texto sobre imagem de fu
 | Decisão | O que é | Por quê |
 |---|---|---|
 | Painel ao lado da página | O zylos abre num painel, não numa janela nova | A pessoa continua vendo a página enquanto pergunta |
-| Etapa 1 sem preencher nem clicar | A extensão só lê e responde | Menos risco antes de liberar ações na página |
+| Anotar antes de agir | Se a anotação falha, o passo não acontece | Nada é feito sem deixar rastro |
+| Clique incerto não se repete | Sem efeito à vista, o zylos para | Evita enviar ou pagar duas vezes |
+| O sim vale para uma tela | Se a tela muda, o sim cai | A página não troca o botão depois da conferência |
+| Bot não aprende com página | Pergunta com página não passa pelo aprendizado | Texto de site não vira "lembrança" da pessoa |
 | Primeiro sim nas Preferências | O painel pede "Falta o seu sim" e nada passa antes | A pessoa decide ligar, não o navegador |
 | Site liberado no aplicativo | O painel só lê site liberado nas Preferências | A leitura depende de uma escolha da pessoa |
 | Bancos, gerenciadores de senha e telas de login fora | Esses sites nunca são lidos, nem liberados | Evita ler senha, código e cartão |
@@ -41,8 +46,8 @@ Limites conhecidos: texto por trás de outro elemento e texto sobre imagem de fu
 Peças:
 
 - `apps/zylos-extensao` (painel em Rust/WASM; no máximo 150 linhas de JavaScript à mão em `estatico/`)
-- `crates/zylos-extensao-leitor` (lê a página dentro da aba)
-- `crates/zylos-extensao-nucleo` (regras: sites, campos, rotas, citação)
+- `crates/zylos-extensao-leitor` (lê a página, preenche, anexa e clica dentro da aba)
+- `crates/zylos-extensao-nucleo` (regras: sites, campos, rotas, citação e o que pede o sim)
 - `crates/zylos-extensao-ponte` (programa que o navegador abre; confere a impressão dos arquivos e repassa só as rotas da lista)
 - `apps/zylos-gateway/src/extensao/` (porta própria em 127.0.0.1 com token novo a cada partida, gravado em `<dados>/extensao/ponte.json`; decisão e sites em `<dados>/extensao/estado.json`)
 
@@ -55,6 +60,7 @@ Rotas do aplicativo (nunca pela porta da extensão):
 - POST `/api/v1/extensao/desligar`
 - POST `/api/v1/extensao/instalar`
 - POST `/api/v1/extensao/desinstalar`
+- GET `/api/v1/extensao/registro`
 
 Checklist de operação:
 
@@ -93,6 +99,13 @@ Liberar site:
 2. Nas Preferências, clicar em "Liberar".
 3. No navegador, clicar no ícone do zylos para dar acesso à aba, ou usar "Dar acesso aos sites liberados" para os sites da lista.
 
+Preencher:
+
+1. Escrever o pedido em "O que fazer nesta página" e clicar em "Fazer nesta página".
+2. Conferir a lista, desmarcar o que não quiser e clicar em "Preencher".
+3. Em "Posso clicar?", ler o nome do botão e o motivo antes de "Sim, clicar".
+4. Se aparecer "incerto", conferir na página antes de pedir de novo.
+
 Desligar:
 
 1. Nas Preferências, clicar em "Desligar e parar tudo".
@@ -109,6 +122,9 @@ Desligar:
 | O painel não lê o site | O site não foi liberado ou o navegador não deu acesso | Conferir a lista de sites liberados e o acesso no navegador | Liberar nas Preferências e dar acesso no navegador |
 | "PDF: instale o poppler..." | O `pdftotext` não está no computador | Rodar `pdftotext -v` num terminal | Instalar o poppler, ou copiar o texto do PDF |
 | "o PDF passa de 5 MB" | Arquivo grande demais para o canal do navegador | Ver o tamanho do arquivo | Enviar o PDF pela tela de documentos do zylos |
+| "a página mudou; olhe de novo" | A tela mudou depois da conferência | Ver se a página se atualiza sozinha | Pedir de novo com a tela parada |
+| "não vi efeito; confira antes de repetir" | O clique aconteceu sem mudança à vista | Ver na página e em "O que ela fez nas páginas" | Só pedir de novo se tiver certeza de que não valeu |
+| "sem resposta; confira na página" no registro | O zylos ou o navegador fechou no meio do passo | Ver na página se o passo valeu | Conferir à mão; o zylos não repete sozinho |
 | A página não aparece na coleção | "Guardar esta página" não foi usado | Conferir a coleção "Navegador" | Usar "Guardar esta página" |
 
 ## Atualizar e tirar
