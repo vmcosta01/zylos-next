@@ -1,0 +1,431 @@
+//! Gated DeltaNet (atenção linear) do motor, um token por vez.
+//!
+//! Mesmo comportamento do gabarito `zylos_gabarito::gdn`: mapa de cabeças
+//! V→K, L2 com eps dentro da raiz e porta da saída com sigmoid (não SiLU).
+
+#![allow(
+    clippy::needless_range_loop,
+    reason = "índices explícitos de propósito: a conta segue a fórmula do gabarito"
+)]
+
+use crate::linear::Linear;
+use crate::passada::ErroPassada;
+
+/// Ordem das cabeças V no arquivo de pesos: muda qual cabeça K cada V usa.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LayoutGdn {
+    /// Cabeça K = `h % hk`.
+    Gguf,
+    /// Cabeça K = `h / (hv / hk)`.
+    Safetensors,
+}
+
+/// Pesos do Gated DeltaNet do motor.
+#[derive(Clone, Debug)]
+pub struct PesosGdnMotor {
+    /// Dimensão do modelo (entrada e saída).
+    pub dim: usize,
+    /// Número de cabeças de chave/consulta.
+    pub hk: usize,
+    /// Número de cabeças de valor.
+    pub hv: usize,
+    /// Dimensão da chave.
+    pub dk: usize,
+    /// Dimensão do valor.
+    pub dv: usize,
+    /// Layout das cabeças V no arquivo de pesos.
+    pub layout: LayoutGdn,
+    /// Projeção QKV.
+    pub w_qkv: Linear,
+    /// Projeção da porta `z`.
+    pub w_z: Linear,
+    /// Projeção do decaimento `a`.
+    pub w_a: Linear,
+    /// Projeção do beta `b`.
+    pub w_b: Linear,
+    /// Pesos da convolução de profundidade 3, por canal.
+    pub conv: Vec<f32>,
+    /// Log dos decaimentos por cabeça.
+    pub a_log: Vec<f32>,
+    /// Viés do decaimento por cabeça.
+    pub dt_bias: Vec<f32>,
+    /// Peso do RMSNorm da saída, tamanho `dv`, o mesmo para todas as cabeças.
+    pub w_norm: Vec<f32>,
+    /// Projeção de saída.
+    pub w_out: Linear,
+    /// Epsilon das normalizações.
+    pub eps: f32,
+}
+
+/// Estado carregado entre tokens: histórico da convolução e matrizes `S`.
+#[derive(Clone, Debug)]
+pub struct EstadoGdnMotor {
+    conv: Vec<f32>,
+    s: Vec<f32>,
+}
+
+impl EstadoGdnMotor {
+    /// Cria um estado zerado para `canais` de convolução e `hv` cabeças.
+    pub fn novo(canais: usize, hv: usize, dk: usize, dv: usize) -> Self {
+        Self {
+            conv: vec![0.0; canais * 3],
+            s: vec![0.0; hv * dk * dv],
+        }
+    }
+
+    /// Zera o histórico da convolução e as matrizes `S`.
+    pub fn zerar(&mut self) {
+        self.conv.fill(0.0);
+        self.s.fill(0.0);
+    }
+}
+
+/// Sigmóide: 1 / (1 + e^(-x)).
+fn sigmoid(x: f32) -> f32 {
+    1.0 / (1.0 + (-x).exp())
+}
+
+/// SiLU: x   sigmoid(x).
+fn silu(x: f32) -> f32 {
+    x * sigmoid(x)
+}
+
+/// Softplus estável: ln(1 + e^x), sem estourar para x grande.
+fn softplus(x: f32) -> f32 {
+    if x > 20.0 {
+        x
+    } else {
+        x.exp().ln_1p()
+    }
+}
+
+/// Normalização L2: x / sqrt(‖x‖₂² + eps), com eps dentro da raiz.
+fn l2_norm(x: &[f32], eps: f32) -> Vec<f32> {
+    let soma_quadrados: f32 = x.iter().map(|v| v * v).sum();
+    let inverso = 1.0 / (soma_quadrados + eps).sqrt();
+    x.iter().map(|&v| v * inverso).collect()
+}
+
+/// RMSNorm: y_i = x_i / sqrt(média(x²) + eps)   w_i.
+fn rms_norm(x: &[f32], w: &[f32], eps: f32) -> Vec<f32> {
+    let media = if x.is_empty() {
+        0.0
+    } else {
+        x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32
+    };
+    let escala = 1.0 / (media + eps).sqrt();
+    x.iter()
+        .zip(w.iter())
+        .map(|(&xi, &wi)| xi * escala * wi)
+        .collect()
+}
+
+/// Executa um token do Gated DeltaNet, carregando o estado.
+pub fn passo(
+    p: &PesosGdnMotor,
+    estado: &mut EstadoGdnMotor,
+    x: &[f32],
+) -> Result<Vec<f32>, ErroPassada> {
+    let hk = p.hk;
+    let hv = p.hv;
+    let dk = p.dk;
+    let dv = p.dv;
+    if hk == 0 || !hv.is_multiple_of(hk) {
+        return Err(ErroPassada::Tamanho {
+            esperado: hk,
+            recebido: hv,
+        });
+    }
+    let canais = 2 * hk * dk + hv * dv;
+    if estado.conv.len() != 3 * canais {
+        return Err(ErroPassada::Tamanho {
+            esperado: 3 * canais,
+            recebido: estado.conv.len(),
+        });
+    }
+    if estado.s.len() != hv * dk * dv {
+        return Err(ErroPassada::Tamanho {
+            esperado: hv * dk * dv,
+            recebido: estado.s.len(),
+        });
+    }
+    if p.conv.len() != 4 * canais {
+        return Err(ErroPassada::Tamanho {
+            esperado: 4 * canais,
+            recebido: p.conv.len(),
+        });
+    }
+    if p.a_log.len() != hv {
+        return Err(ErroPassada::Tamanho {
+            esperado: hv,
+            recebido: p.a_log.len(),
+        });
+    }
+    if p.dt_bias.len() != hv {
+        return Err(ErroPassada::Tamanho {
+            esperado: hv,
+            recebido: p.dt_bias.len(),
+        });
+    }
+    if p.w_norm.len() != dv {
+        return Err(ErroPassada::Tamanho {
+            esperado: dv,
+            recebido: p.w_norm.len(),
+        });
+    }
+    let qkv = p.w_qkv.matvec(x)?;
+    let z = p.w_z.matvec(x)?;
+    let a = p.w_a.matvec(x)?;
+    let b = p.w_b.matvec(x)?;
+    if qkv.len() != canais {
+        return Err(ErroPassada::Tamanho {
+            esperado: canais,
+            recebido: qkv.len(),
+        });
+    }
+    if z.len() != hv * dv {
+        return Err(ErroPassada::Tamanho {
+            esperado: hv * dv,
+            recebido: z.len(),
+        });
+    }
+    if a.len() != hv {
+        return Err(ErroPassada::Tamanho {
+            esperado: hv,
+            recebido: a.len(),
+        });
+    }
+    if b.len() != hv {
+        return Err(ErroPassada::Tamanho {
+            esperado: hv,
+            recebido: b.len(),
+        });
+    }
+
+    let mut conv_out = vec![0.0f32; canais];
+    for c in 0..canais {
+        let mut acc = 0.0f32;
+        for k in 0..3 {
+            acc += p.conv[c * 4 + k] * estado.conv[k * canais + c];
+        }
+        acc += p.conv[c * 4 + 3] * qkv[c];
+        conv_out[c] = silu(acc);
+    }
+    estado.conv.copy_within(canais..3 * canais, 0);
+    estado.conv[2 * canais..3 * canais].copy_from_slice(&qkv);
+
+    let mut q = vec![0.0f32; hk * dk];
+    let mut k = vec![0.0f32; hk * dk];
+    let mut v = vec![0.0f32; hv * dv];
+    for h in 0..hk {
+        q[h * dk..(h + 1) * dk].copy_from_slice(&conv_out[h * dk..(h + 1) * dk]);
+    }
+    for h in 0..hk {
+        k[h * dk..(h + 1) * dk].copy_from_slice(&conv_out[(hk + h) * dk..(hk + h + 1) * dk]);
+    }
+    for h in 0..hv {
+        v[h * dv..(h + 1) * dv]
+            .copy_from_slice(&conv_out[2 * hk * dk + h * dv..2 * hk * dk + (h + 1) * dv]);
+    }
+    for h in 0..hk {
+        let qh = l2_norm(&q[h * dk..(h + 1) * dk], p.eps);
+        q[h * dk..(h + 1) * dk].copy_from_slice(&qh);
+        let kh = l2_norm(&k[h * dk..(h + 1) * dk], p.eps);
+        k[h * dk..(h + 1) * dk].copy_from_slice(&kh);
+    }
+    let escala_q = 1.0f32 / (dk as f32).sqrt();
+    for val in q.iter_mut() {
+        *val *= escala_q;
+    }
+
+    let mut saida = vec![0.0f32; hv * dv];
+    for h in 0..hv {
+        let kh = match p.layout {
+            LayoutGdn::Gguf => h % hk,
+            LayoutGdn::Safetensors => h / (hv / hk),
+        };
+        let g = -p.a_log[h].exp() * softplus(a[h] + p.dt_bias[h]);
+        let beta = sigmoid(b[h]);
+        let decaimento = g.exp();
+        let qh = &q[kh * dk..(kh + 1) * dk];
+        let kh_vec = &k[kh * dk..(kh + 1) * dk];
+        let vh = &v[h * dv..(h + 1) * dv];
+        // S_h é [dv x dk]: índice j*dk + i, linha j (saída) e coluna i (chave).
+        let base = h * dk * dv;
+        for j in 0..dv {
+            let mut kv = 0.0f32;
+            for i in 0..dk {
+                let idx = base + j * dk + i;
+                estado.s[idx] *= decaimento;
+                kv += estado.s[idx] * kh_vec[i];
+            }
+            let delta = (vh[j] - kv) * beta;
+            let mut acc = 0.0f32;
+            for i in 0..dk {
+                let idx = base + j * dk + i;
+                estado.s[idx] += kh_vec[i] * delta;
+                acc += estado.s[idx] * qh[i];
+            }
+            saida[h * dv + j] = acc;
+        }
+    }
+
+    let mut norm = vec![0.0f32; hv * dv];
+    for h in 0..hv {
+        let o = rms_norm(&saida[h * dv..(h + 1) * dv], &p.w_norm, p.eps);
+        for j in 0..dv {
+            norm[h * dv + j] = o[j] * sigmoid(z[h * dv + j]);
+        }
+    }
+    p.w_out.matvec(&norm)
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+    use crate::passada::ida_e_volta_q4k;
+    use zylos_gabarito::gdn::{self, Layout, PesosGdn};
+
+    /// LCG determinístico para os testes.
+    fn lcg(estado: &mut u64) -> f32 {
+        *estado = estado
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        let bits = (*estado >> 33) as u32;
+        (bits as f32 / 4294967296.0) * 2.0 - 1.0
+    }
+
+    /// Pesos aleatórios em [-1, 1] / 16.
+    fn pesos_aleatorios(estado: &mut u64, n: usize) -> Vec<f32> {
+        (0..n).map(|_| lcg(estado) / 16.0).collect()
+    }
+
+    /// Erro relativo L2 entre duas saídas.
+    fn erro_relativo_l2(a: &[f32], b: &[f32]) -> f32 {
+        let mut num = 0.0f32;
+        let mut den = 0.0f32;
+        for (&x, &y) in a.iter().zip(b.iter()) {
+            num += (x - y) * (x - y);
+            den += y * y;
+        }
+        num.sqrt() / den.sqrt()
+    }
+
+    /// Monta o gabarito e o motor com os mesmos pesos, já quantizados.
+    fn montar(layout: LayoutGdn) -> (PesosGdn, PesosGdnMotor) {
+        let mut estado = 0x9e37_79b9_7f4a_7c15u64;
+        let (dim, hk, hv, dk, dv) = (256usize, 2usize, 4usize, 64usize, 64usize);
+        let canais = 2 * hk * dk + hv * dv;
+        let mut w_qkv = pesos_aleatorios(&mut estado, canais * dim);
+        let mut w_z = pesos_aleatorios(&mut estado, hv * dv * dim);
+        let mut w_a = pesos_aleatorios(&mut estado, hv * dim);
+        let mut w_b = pesos_aleatorios(&mut estado, hv * dim);
+        let mut w_out = pesos_aleatorios(&mut estado, dim * hv * dv);
+        ida_e_volta_q4k(&mut w_qkv, dim).unwrap();
+        ida_e_volta_q4k(&mut w_z, dim).unwrap();
+        ida_e_volta_q4k(&mut w_a, dim).unwrap();
+        ida_e_volta_q4k(&mut w_b, dim).unwrap();
+        ida_e_volta_q4k(&mut w_out, hv * dv).unwrap();
+        let conv: Vec<f32> = (0..4 * canais).map(|_| lcg(&mut estado) * 0.1).collect();
+        let a_log: Vec<f32> = (0..hv).map(|_| lcg(&mut estado) * 0.1).collect();
+        let dt_bias: Vec<f32> = (0..hv).map(|_| lcg(&mut estado) * 0.1).collect();
+        let w_norm: Vec<f32> = (0..dv).map(|_| 1.0 + lcg(&mut estado) * 0.1).collect();
+        let gabarito = PesosGdn {
+            dim,
+            hk,
+            hv,
+            dk,
+            dv,
+            layout: match layout {
+                LayoutGdn::Gguf => Layout::Gguf,
+                LayoutGdn::Safetensors => Layout::Safetensors,
+            },
+            w_qkv: w_qkv.clone(),
+            w_z: w_z.clone(),
+            w_a: w_a.clone(),
+            w_b: w_b.clone(),
+            conv: conv.clone(),
+            a_log: a_log.clone(),
+            dt_bias: dt_bias.clone(),
+            w_norm: w_norm.clone(),
+            w_out: w_out.clone(),
+            eps: 1e-6,
+        };
+        let motor = PesosGdnMotor {
+            dim,
+            hk,
+            hv,
+            dk,
+            dv,
+            layout,
+            w_qkv: Linear::quantizando(&w_qkv, canais, dim).unwrap(),
+            w_z: Linear::quantizando(&w_z, hv * dv, dim).unwrap(),
+            w_a: Linear::quantizando(&w_a, hv, dim).unwrap(),
+            w_b: Linear::quantizando(&w_b, hv, dim).unwrap(),
+            conv,
+            a_log,
+            dt_bias,
+            w_norm,
+            w_out: Linear::quantizando(&w_out, dim, hv * dv).unwrap(),
+            eps: 1e-6,
+        };
+        (gabarito, motor)
+    }
+
+    #[test]
+    fn seis_tokens_iguais_ao_gabarito() {
+        let (gabarito, motor) = montar(LayoutGdn::Gguf);
+        let mut estado_g = gdn::EstadoGdn::novo(512, 4, 64, 64);
+        let mut estado_m = EstadoGdnMotor::novo(512, 4, 64, 64);
+        let mut estado = 0x1357_9bdf_2468_ace0u64;
+        for _ in 0..6 {
+            let x: Vec<f32> = (0..256).map(|_| lcg(&mut estado)).collect();
+            let esperado = gdn::passo(&gabarito, &mut estado_g, &x);
+            let obtido = passo(&motor, &mut estado_m, &x).unwrap();
+            assert_eq!(obtido.len(), esperado.len());
+            let erro = erro_relativo_l2(&obtido, &esperado);
+            assert!(erro <= 0.02, "erro relativo L2 {erro} > 0.02");
+        }
+    }
+
+    #[test]
+    fn layout_safetensors_difere_do_gguf() {
+        let (gabarito_g, motor_g) = montar(LayoutGdn::Gguf);
+        let (gabarito_s, motor_s) = montar(LayoutGdn::Safetensors);
+        let mut estado = 0x2468_ace0_1357_9bdfu64;
+        let x: Vec<f32> = (0..256).map(|_| lcg(&mut estado)).collect();
+        let mut eg = gdn::EstadoGdn::novo(512, 4, 64, 64);
+        let mut es = gdn::EstadoGdn::novo(512, 4, 64, 64);
+        let mut mg = EstadoGdnMotor::novo(512, 4, 64, 64);
+        let mut ms = EstadoGdnMotor::novo(512, 4, 64, 64);
+        let og = gdn::passo(&gabarito_g, &mut eg, &x);
+        let os = gdn::passo(&gabarito_s, &mut es, &x);
+        let mg_out = passo(&motor_g, &mut mg, &x).unwrap();
+        let ms_out = passo(&motor_s, &mut ms, &x).unwrap();
+        assert_ne!(og, os);
+        assert_ne!(mg_out, ms_out);
+        assert!(erro_relativo_l2(&mg_out, &og) <= 0.02);
+        assert!(erro_relativo_l2(&ms_out, &os) <= 0.02);
+    }
+
+    #[test]
+    fn zerar_volta_ao_primeiro_token() {
+        let (_, motor) = montar(LayoutGdn::Gguf);
+        let mut estado = 0xabcd_ef01_2345_6789_u64;
+        let x: Vec<f32> = (0..256).map(|_| lcg(&mut estado)).collect();
+        let mut e = EstadoGdnMotor::novo(512, 4, 64, 64);
+        let primeiro = passo(&motor, &mut e, &x).unwrap();
+        let _ = passo(&motor, &mut e, &x).unwrap();
+        e.zerar();
+        let depois = passo(&motor, &mut e, &x).unwrap();
+        assert_eq!(primeiro, depois);
+    }
+
+    #[test]
+    fn x_de_tamanho_errado_da_erro() {
+        let (_, motor) = montar(LayoutGdn::Gguf);
+        let mut e = EstadoGdnMotor::novo(512, 4, 64, 64);
+        assert!(passo(&motor, &mut e, &[1.0, 2.0]).is_err());
+        assert!(passo(&motor, &mut e, &vec![0.0; 257]).is_err());
+    }
+}

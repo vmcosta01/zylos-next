@@ -9,7 +9,9 @@
 
 pub mod armario;
 pub mod cache;
+pub mod gdn;
 pub mod gguf;
+pub mod linear;
 pub mod moe;
 pub mod passada;
 pub mod placa;
