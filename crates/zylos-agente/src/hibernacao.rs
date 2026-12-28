@@ -91,16 +91,16 @@ pub struct Varredura {
     pub hibernadas: Vec<(String, String, u64)>,
     /// Sessões elegíveis mas recusadas: (fonte, id, motivo).
     pub recusadas: Vec<(String, String, String)>,
-    /// RSS do processo antes da varredura (Linux apenas).
+    /// RSS do processo antes da varredura (Linux e Windows; `None` em outros sistemas).
     pub rss_antes: Option<u64>,
-    /// RSS do processo depois da varredura (Linux apenas).
+    /// RSS do processo depois da varredura (Linux e Windows; `None` em outros sistemas).
     pub rss_depois: Option<u64>,
 }
 
 /// Relatório consolidado do estado de memória e hibernação.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Relatorio {
-    /// RSS atual do processo (Linux apenas).
+    /// RSS atual do processo (Linux e Windows; `None` em outros sistemas).
     pub rss: Option<u64>,
     /// Total de sessões ativas (hibernadas ou não).
     pub sessoes: usize,
@@ -121,21 +121,26 @@ pub struct Relatorio {
 /// Monitor responsável por varrer e hibernar sessões ociosas periodicamente.
 pub struct Monitor {
     fontes: Vec<Arc<dyn Hibernavel>>,
-    metas: Metas,
+    metas: Mutex<Metas>,
     ultima: Mutex<Option<Varredura>>,
 }
 
 impl Monitor {
     /// As metas em vigor.
     pub fn metas(&self) -> Metas {
-        self.metas
+        *self.metas.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Substitui as metas em vigor.
+    pub fn mudar_metas(&self, m: Metas) {
+        *self.metas.lock().unwrap_or_else(|e| e.into_inner()) = m;
     }
 
     /// Cria um novo monitor com as metas especificadas.
     pub fn novo(metas: Metas) -> Self {
         Self {
             fontes: Vec::new(),
-            metas,
+            metas: Mutex::new(metas),
             ultima: Mutex::new(None),
         }
     }
@@ -150,6 +155,7 @@ impl Monitor {
     /// aplica guardas, hiberna as permitidas e mede RSS antes/depois.
     pub async fn varrer(&self, agora: i64) -> Varredura {
         let rss_antes = rss_do_processo();
+        let metas = self.metas();
         let mut hibernadas: Vec<(String, String, u64)> = Vec::new();
         let mut recusadas: Vec<(String, String, String)> = Vec::new();
 
@@ -163,7 +169,7 @@ impl Monitor {
                 }
 
                 let tempo_ocioso = agora.saturating_sub(sessao.ocioso_desde);
-                if tempo_ocioso < self.metas.ocioso_s as i64 {
+                if tempo_ocioso < metas.ocioso_s as i64 {
                     continue;
                 }
 
@@ -233,10 +239,11 @@ impl Monitor {
             }
         }
 
+        let metas = self.metas();
         let nao_hibernadas = total_sessoes.saturating_sub(total_hibernadas);
         let divisor = std::cmp::max(nao_hibernadas, 1) as u64;
         let bytes_por_sessao = bytes_cache_total / divisor;
-        let dentro_da_meta = bytes_por_sessao <= self.metas.sessao_bytes;
+        let dentro_da_meta = bytes_por_sessao <= metas.sessao_bytes;
 
         let ultima = self.ultima.lock().ok().and_then(|slot| slot.clone());
 
@@ -246,7 +253,7 @@ impl Monitor {
             hibernadas: total_hibernadas,
             bytes_cache_total,
             bytes_por_sessao,
-            metas: self.metas,
+            metas,
             dentro_da_meta,
             ultima,
         }
@@ -282,7 +289,7 @@ impl Monitor {
 /// Obtém o RSS do processo atual em bytes.
 ///
 /// No Linux, lê `/proc/self/statm` e multiplica o segundo campo pelo tamanho da página (4096).
-/// Em outros sistemas operacionais, retorna `None`.
+/// No Windows, consulta o próprio processo com `sysinfo`. Em outros sistemas, retorna `None`.
 pub fn rss_do_processo() -> Option<u64> {
     #[cfg(target_os = "linux")]
     {
@@ -295,7 +302,20 @@ pub fn rss_do_processo() -> Option<u64> {
         Some(paginas * 4096)
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "windows")]
+    {
+        use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
+        let mut sistema = System::new();
+        let pid = sysinfo::get_current_pid().ok()?;
+        sistema.refresh_processes_specifics(
+            ProcessesToUpdate::Some(&[pid]),
+            true,
+            ProcessRefreshKind::nothing().with_memory(),
+        );
+        sistema.process(pid).map(|p| p.memory())
+    }
+
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     {
         None
     }
@@ -339,6 +359,34 @@ mod testes {
         fn chamadas(&self) -> Vec<String> {
             self.chamadas_hibernar.lock().expect("lock").clone()
         }
+    }
+
+    #[tokio::test]
+    async fn mudar_metas_muda_o_que_varrer_hiberna() {
+        let fonte = Arc::new(FonteFalsa::novo("falsa", 1024));
+        fonte.adicionar_sessao(InfoSessao {
+            id: "s1".to_string(),
+            ocioso_desde: 900, // 100 s parada: menos que os 300 s de fábrica, mais que os 60 s novos
+            bytes_cache: 1024,
+            hibernada: false,
+            guardas: Guardas::default(),
+        });
+        let mon = Arc::new(Monitor::novo(Metas::default()).com_fonte(fonte.clone()));
+
+        let varredura = mon.varrer(1000).await;
+        assert!(varredura.hibernadas.is_empty());
+
+        mon.mudar_metas(Metas {
+            ocioso_s: 60,
+            sessao_bytes: 15 * 1024 * 1024,
+            primeira_tecla_ms: 100,
+        });
+        let varredura = mon.varrer(1000).await;
+        assert_eq!(
+            varredura.hibernadas,
+            vec![("falsa".to_string(), "s1".to_string(), 1024)]
+        );
+        assert_eq!(fonte.chamadas(), vec!["s1".to_string()]);
     }
 
     #[async_trait]

@@ -1,0 +1,2 @@
+id=escola-farol-4;tipo=conversa;cliente=escola-farol;data=2026-04-18
+A diretoria da Escola Farol do Saber informou que o valor da reforma do telhado mudou depois da nova cotação e agora vale {{escola_farol_m1n}}, para a execução completa da obra. O orçamento anterior não cobria a troca das vigas. O conselho já aprovou e a contratação da empresa pode seguir.

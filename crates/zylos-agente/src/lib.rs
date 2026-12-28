@@ -113,6 +113,7 @@ pub mod nao_duravel;
 pub mod objetivo;
 pub mod observacoes;
 pub mod origem_escolha;
+pub mod origens;
 pub mod otimizador;
 pub mod pacote_git;
 pub mod pacote_papel;
@@ -121,6 +122,7 @@ pub mod permissao;
 pub mod pesquisa;
 pub mod piso_caminhos;
 mod plano;
+pub mod plano_tarefa;
 pub mod porte;
 pub mod pre_parada;
 pub mod previsao;
@@ -512,6 +514,7 @@ impl Execucao {
             ficha: 0,
             trava: None,
             citacoes: None,
+            origens: Default::default(),
             ganchos: Vec::new(),
             rodadas_ganchos: 0,
             regras_lidas: Vec::new(),
@@ -537,6 +540,7 @@ impl Execucao {
             entrega: None,
             avisos_entrega: 0,
             porte_conferido: false,
+            plano_tarefa: plano_tarefa::Estado::default(),
             ultima_chamada_modelo: None,
             arquivo_contexto: Default::default(),
             dobras: Default::default(),
@@ -651,6 +655,11 @@ impl Execucao {
     }
 }
 
+/// As regras de tarefa ligadas: quem confere o plano, se há outro modelo.
+struct RegrasTarefa {
+    conferente: Option<Arc<dyn Cerebro>>,
+}
+
 /// O agente de uma execução: cérebro, ferramentas permitidas, preços e observadores.
 pub struct Agente {
     cerebro: Arc<dyn Cerebro>,
@@ -738,6 +747,8 @@ pub struct Agente {
     porte: Option<porte::Config>,
     /// F40.4: resultados com tantas respostas do modelo depois viram começo+fim (0 = não).
     observacoes_turnos: usize,
+    /// Regras da tarefa: o plano é conferido por outro modelo antes de mexer nos arquivos.
+    regras_tarefa: Option<RegrasTarefa>,
     /// F40.4: grava uma nota de experiência ao fim e lembra as parecidas no início.
     experiencia: bool,
     /// F40.10: mostra os ids e títulos das notas da memória no início.
@@ -903,6 +914,7 @@ impl Agente {
             ganchos: None,
             pre_parada: pre_parada::Config::default(),
             porte: None,
+            regras_tarefa: None,
             observacoes_turnos: 0,
             experiencia: false,
             catalogo_memoria: false,
@@ -1449,19 +1461,43 @@ impl Agente {
     /// Bot que não lista `plano.*` nas ferramentas ganha as três: sem elas ficaria preso no modo
     /// plano, sem ter como mostrar o resumo.
     pub fn com_porte(mut self, cfg: porte::Config) -> Self {
-        use zylos_ferramentas::embutidas::Interna;
         if !cfg.so_quem_programa || self.programa() {
-            for f in [
-                Interna::plano_escrever(),
-                Interna::plano_atualizar(),
-                Interna::plano_apresentar(),
-            ] {
-                // `Err` aqui é só "já registrada".
-                let _ = self.ferramentas.registrar(f);
-            }
+            self.registrar_plano();
         }
         self.porte = Some(cfg);
         self
+    }
+
+    /// As três ferramentas de plano, para o bot não ficar preso no modo plano sem como
+    /// mostrar o plano à pessoa.
+    fn registrar_plano(&mut self) {
+        use zylos_ferramentas::embutidas::Interna;
+        for f in [
+            Interna::plano_escrever(),
+            Interna::plano_atualizar(),
+            Interna::plano_apresentar(),
+        ] {
+            // `Err` aqui é só "já registrada".
+            let _ = self.ferramentas.registrar(f);
+        }
+    }
+
+    /// Liga as regras da tarefa: o plano é conferido por outro modelo antes de mexer nos
+    /// arquivos, e a publicação só sai com o plano aprovado. Só vale para bot que programa.
+    /// Sem `conferente` (o outro modelo) o plano vale, mas o PR pede o sim da pessoa.
+    pub fn com_regras_da_tarefa(mut self, conferente: Option<Arc<dyn Cerebro>>) -> Self {
+        if self.programa() {
+            use zylos_ferramentas::embutidas::Interna;
+            let _ = self.ferramentas.registrar(Interna::plano_tarefa());
+            self.registrar_plano();
+            self.regras_tarefa = Some(RegrasTarefa { conferente });
+        }
+        self
+    }
+
+    /// As regras da tarefa valem nesta execução: ligadas e não é subagente.
+    fn regras_valem(&self, e: &Execucao) -> bool {
+        self.regras_tarefa.is_some() && e.pai_id.is_none()
     }
 
     /// Liga a compactação das observações antigas (F40.4, `[contexto]
@@ -2302,6 +2338,11 @@ impl Agente {
     fn carregar_instrucoes(&self, e: &mut Execucao) {
         self.carregar_simplicidade(e);
         self.conferir_porte(e);
+        if self.regras_valem(e) && !e.plano_tarefa.avisado {
+            e.sistema.push_str("\n\n");
+            e.sistema.push_str(plano_tarefa::NOTA);
+            e.plano_tarefa.avisado = true;
+        }
         // F38.9: a tarefa pode declarar a entrega numa linha `Entrega: ...`.
         if e.entrega.is_none() {
             // Linha recusada aqui não para a tarefa: fica sem entrega, como antes da regra
@@ -2321,6 +2362,96 @@ impl Agente {
             &mut e.instrucoes_carregadas,
         );
         e.sistema.push_str(&instrucoes::bloco(&fontes, true));
+    }
+
+    /// `plano.tarefa`: outro modelo confere o plano; na terceira recusa, quem decide é a pessoa.
+    async fn escrever_plano_da_tarefa(
+        &self,
+        e: &mut Execucao,
+        argumentos: &serde_json::Value,
+    ) -> Result<Saida, ErroFerramenta> {
+        use plano_tarefa::{Conferencia, Resposta};
+        self.ferramentas
+            .validar(zylos_ferramentas::PLANO_TAREFA, argumentos)?;
+        let plano = plano_tarefa::ler(argumentos).map_err(ErroFerramenta::ArgumentosInvalidos)?;
+        let age = self.cerebro_da(e);
+        let conferente = self
+            .regras_tarefa
+            .as_ref()
+            .and_then(|r| r.conferente.as_ref())
+            .filter(|c| !zylos_ferramentas::mesmo_modelo(c.modelo(), age.modelo()));
+        let resposta = match conferente {
+            None => Err("nenhum outro modelo conferiu o plano".to_string()),
+            Some(c) => plano_tarefa::conferir(c.as_ref(), &e.tarefa, &plano)
+                .await
+                .map(|r| (r, c.modelo().to_string()))
+                .map_err(|m| format!("o plano não foi conferido: {m}")),
+        };
+        let conferencia = match resposta {
+            Err(motivo) => Conferencia::Pendente(motivo),
+            Ok((Resposta::Aprova, modelo)) => Conferencia::Modelo(modelo),
+            Ok((Resposta::Corrige(m), _)) => {
+                e.plano_tarefa.correcoes += 1;
+                if e.plano_tarefa.correcoes <= plano_tarefa::MAX_CORRECOES {
+                    return Err(ErroFerramenta::falhou(format!(
+                        "O outro modelo pediu para corrigir o plano: {m}. Corrija e chame \
+                         plano.tarefa de novo."
+                    )));
+                }
+                if e.aprovacao.modo == ModoPermissao::SemPerguntar {
+                    Conferencia::Pendente(format!("o outro modelo não concordou com o plano: {m}"))
+                } else {
+                    e.trocar_modo(ModoPermissao::Plano, Some("plano_tarefa"));
+                    Conferencia::EsperaPessoa(m)
+                }
+            }
+        };
+        let texto = match &conferencia {
+            Conferencia::EsperaPessoa(m) => format!(
+                "O outro modelo ainda não concorda: {m}. Agora quem decide é a pessoa: chame \
+                 plano.apresentar com o plano e essa objeção, em palavras simples."
+            ),
+            Conferencia::Pendente(m) => {
+                format!("O plano vale, mas o pull request vai pedir o sim da pessoa: {m}.")
+            }
+            Conferencia::Modelo(_) | Conferencia::Pessoa => {
+                "Plano aprovado. Mexa só nos arquivos dele.".to_string()
+            }
+        };
+        if !matches!(conferencia, Conferencia::EsperaPessoa(_)) {
+            e.plano_tarefa.correcoes = 0;
+        }
+        let i = e.novo_passo(
+            TipoPasso::Verificacao,
+            json!({"plano_tarefa": &plano, "conferencia": &conferencia}),
+        );
+        e.fechar_passo(i);
+        e.plano_tarefa.aprovado = Some((plano, conferencia));
+        Ok(Saida::texto(texto))
+    }
+
+    /// O que o laço sabe da tarefa para as ferramentas de publicar conferirem.
+    fn tarefa_da(&self, e: &Execucao) -> Option<zylos_ferramentas::tarefa::Tarefa> {
+        use zylos_ferramentas::tarefa::{Simplificacao, Tarefa};
+        self.regras_tarefa.as_ref()?;
+        let simplificacao = if e.pre_parada.simplificado {
+            Simplificacao::Feita
+        } else if !self.pre_parada.simplificar {
+            Simplificacao::SemComo("o bot está com a simplificação desligada".to_string())
+        } else if self.delegador.is_none() || self.ferramentas.perfil("agente.delegar").is_none() {
+            Simplificacao::SemComo("o bot não pode chamar outro agente".to_string())
+        } else if e.pre_parada.simplificador_falhou >= pre_parada::MAX_FALHAS_SIMPLIFICADOR {
+            Simplificacao::SemComo("o simplificador falhou nas tentativas".to_string())
+        } else {
+            Simplificacao::Falta
+        };
+        Some(Tarefa {
+            id: e.conversa_id.clone().unwrap_or_else(|| e.id.clone()),
+            subagente: e.pai_id.is_some(),
+            arquivos_do_plano: e.plano_tarefa.plano().map(|plano| plano.arquivos.clone()),
+            simplificacao,
+            pede_sim: e.plano_tarefa.motivo_do_sim().into_iter().collect(),
+        })
     }
 
     /// Bot que programa: mexe em arquivos e tem `testes.rodar`.
@@ -2568,6 +2699,35 @@ impl Agente {
         self.seguir_do_checkpoint(e, cancelar, false).await;
     }
 
+    /// Depois de uma queda: descarta as aprovações, confere a configuração fixada e aperta
+    /// os limites. Devolve o motivo da recusa, se a configuração mudou.
+    pub fn conferir_depois_da_queda(&self, e: &mut Execucao) -> Result<(), String> {
+        // Aprovação antiga não vale: a queda anula a liberação.
+        let caidas = retomada_fixa::descartar_aprovacoes(e);
+        if caidas > 0 {
+            let i = e.novo_passo(
+                TipoPasso::Coordenacao,
+                json!({"texto": format!("{caidas} aprovação(ões) descartada(s) pela queda")}),
+            );
+            e.fechar_passo(i);
+        }
+        // Os limites apertam antes da conferência: mesmo recusada, a execução não
+        // volta com teto mais alto do que o do bot.
+        if let Some(do_bot) = &self.limites_do_bot {
+            retomada_fixa::apertar(&mut e.limites, do_bot);
+        }
+        let Some(fixada) = e.config_fixada.clone() else {
+            return Ok(());
+        };
+        let agora = retomada_fixa::ConfigFixada::de(&*self.cerebro, &self.ferramentas);
+        fixada.conferir(&agora).map_err(|motivo| {
+            format!(
+                "retomada recusada: {motivo}. Para continuar do ponto em que parou, \
+                 volte à configuração anterior ou bifurque a execução."
+            )
+        })
+    }
+
     async fn seguir_do_checkpoint(
         &self,
         e: &mut Execucao,
@@ -2575,29 +2735,11 @@ impl Agente {
         caiu: bool,
     ) {
         if caiu {
-            // Aprovação antiga não vale: a queda anula a liberação.
-            let caidas = retomada_fixa::descartar_aprovacoes(e);
-            if caidas > 0 {
-                let i = e.novo_passo(
-                    TipoPasso::Coordenacao,
-                    json!({"texto": format!("{caidas} aprovação(ões) descartada(s) pela queda")}),
-                );
-                e.fechar_passo(i);
-            }
-            if let Some(fixada) = e.config_fixada.clone() {
-                let agora = retomada_fixa::ConfigFixada::de(&*self.cerebro, &self.ferramentas);
-                if let Err(motivo) = fixada.conferir(&agora) {
-                    e.erro = Some(format!(
-                        "retomada recusada: {motivo}. Para continuar do ponto em que parou, \
-                         volte à configuração anterior ou bifurque a execução."
-                    ));
-                    self.terminar(e, EstadoExecucao::Falhou, MotivoFim::ErroProvedor)
-                        .await;
-                    return;
-                }
-            }
-            if let Some(do_bot) = &self.limites_do_bot {
-                retomada_fixa::apertar(&mut e.limites, do_bot);
+            if let Err(motivo) = self.conferir_depois_da_queda(e) {
+                e.erro = Some(motivo);
+                self.terminar(e, EstadoExecucao::Falhou, MotivoFim::ErroProvedor)
+                    .await;
+                return;
             }
         }
         // Caiu antes de começar: as instruções do começo ainda não entraram.
@@ -3595,6 +3737,8 @@ impl Agente {
                 Some(Ok(Ok(mut r))) => {
                     nomes.devolver(&mut r.chamadas);
                     for chamada in &mut r.chamadas {
+                        // Antes de ir para a conversa, a aprovação e o banco (defeito 231).
+                        zylos_pensar::falhas::conter_chave_interna(&mut chamada.argumentos);
                         self.ferramentas
                             .traduzir_argumentos(&chamada.nome, &mut chamada.argumentos);
                     }
@@ -3675,10 +3819,11 @@ impl Agente {
             // ferramenta a veem); a conversa guarda a chamada com a declaração, para o modelo
             // não aprender a omiti-la.
             let declaracoes = self.separar_declaracoes(e, &mut resposta.chamadas);
-            self.segurar_publicacao_sem_teste(e, &resposta.chamadas);
             resposta.chamadas = self
                 .ganchos_reescrever(e, std::mem::take(&mut resposta.chamadas))
                 .await;
+            // Depois dos ganchos: valem os argumentos com que a chamada vai rodar.
+            self.segurar_o_que_foge_das_regras(e, &resposta.chamadas);
             // F25.1j: o modelo chamou uma ferramenta do cliente. A execução termina com as
             // chamadas do cliente (as do servidor nesta volta ficam para depois do resultado).
             let do_cliente: Vec<ChamadaFerramenta> = resposta
@@ -3894,6 +4039,7 @@ impl Agente {
                     declaracao: None,
                     modelo: None,
                     le_memoria: false,
+                    tarefa: None,
                 };
                 let ganchos: Vec<_> = e
                     .ganchos
@@ -4058,6 +4204,8 @@ impl Agente {
                         && self.delegador.is_some()
                         && self.ferramentas.perfil("agente.delegar").is_some()
                         && pre_parada::ha_folga(&e.gasto, &e.limites);
+                    e.pre_parada.sem_plano =
+                        self.regras_valem(e) && e.plano_tarefa.plano().is_none();
                     let d = pre_parada::decidir(
                         &self.pre_parada,
                         &mut e.pre_parada,
@@ -4119,6 +4267,36 @@ impl Agente {
                                     .terminar(e, EstadoExecucao::Falhou, MotivoFim::SemEntrega)
                                     .await;
                             }
+                        }
+                    }
+                }
+                // F89.5: o que saiu da busca única diz de onde veio, e a origem é conferida.
+                if !recusa && e.origens.buscas > 0 {
+                    if e.formato.is_some() {
+                        texto = origens::sem_marcas(&texto);
+                    } else {
+                        let so_a_busca = e
+                            .passos
+                            .iter()
+                            .filter(|p| p.tipo == TipoPasso::Ferramenta)
+                            .all(|p| p.detalhe["nome"].as_str().is_none_or(origens::so_memoria));
+                        let (volta, problemas) =
+                            match origens::decidir(&mut e.origens, &texto, &e.tarefa, so_a_busca) {
+                                origens::Decisao::Voltar(nota, p) => (Some(nota), p),
+                                origens::Decisao::Entregar(t, p) => {
+                                    texto = t;
+                                    (None, p)
+                                }
+                            };
+                        let i = e.novo_passo(
+                            TipoPasso::Verificacao,
+                            json!({"origens": problemas, "voltou": volta.is_some()}),
+                        );
+                        e.fechar_passo(i);
+                        if let Some(nota) = volta {
+                            self.descartar_texto(e, &texto, "origens").await;
+                            e.mensagens.push(Mensagem::usuario(nota));
+                            continue;
                         }
                     }
                 }
@@ -4601,21 +4779,36 @@ impl Agente {
         declaracoes
     }
 
-    /// Publicar sem teste verde volta ao agente como erro, antes de a pessoa ser perguntada.
-    fn segurar_publicacao_sem_teste(&self, e: &mut Execucao, chamadas: &[ChamadaFerramenta]) {
-        if !self.pre_parada.testar {
-            return;
+    /// Recusas antes de rodar: publicar sem teste verde, e mexer fora do plano aprovado.
+    fn segurar_o_que_foge_das_regras(&self, e: &mut Execucao, chamadas: &[ChamadaFerramenta]) {
+        // Só a pessoa tira a execução do modo plano: sair dele é o sim ao plano que esperava.
+        if e.aprovacao.modo != ModoPermissao::Plano {
+            e.plano_tarefa.pessoa_aprovou();
         }
         let mut muda_antes = false;
         for c in chamadas {
-            let recusa = pre_parada::recusa_de_publicar(
-                &c.nome,
-                &e.pre_parada,
-                self.exige_testes(e),
-                muda_antes,
-            );
-            if let Some(motivo) = recusa {
-                e.negadas_risco.insert(c.id.clone(), motivo);
+            if self.pre_parada.testar {
+                let recusa = pre_parada::recusa_de_publicar(
+                    &c.nome,
+                    &e.pre_parada,
+                    self.exige_testes(e),
+                    muda_antes,
+                );
+                if let Some(motivo) = recusa {
+                    e.negadas_risco.insert(c.id.clone(), motivo);
+                }
+            }
+            let perfil = self.ferramentas.perfil(&c.nome);
+            let grava = pre_parada::escreve_ferramenta(perfil)
+                && !pre_parada::RODAM_CODIGO.contains(&c.nome.as_str())
+                && c.nome != zylos_ferramentas::DELEGAR;
+            if let Some(perfil) = perfil.filter(|_| grava && self.regras_valem(e)) {
+                let caminhos = coordenacao::caminhos_gravados(perfil, &c.argumentos);
+                if let Some(motivo) =
+                    plano_tarefa::recusa_de_gravar(&c.nome, &e.plano_tarefa, &caminhos)
+                {
+                    e.negadas_risco.insert(c.id.clone(), motivo);
+                }
             }
             muda_antes |= pre_parada::escreve_ferramenta(self.ferramentas.perfil(&c.nome));
         }
@@ -5120,6 +5313,7 @@ impl Agente {
             declaracao: None,
             modelo: Some(self.cerebro_da(e).modelo().to_string()),
             le_memoria: self.ferramentas.perfil("memoria.buscar").is_some(),
+            tarefa: self.tarefa_da(e).map(Arc::new),
         };
         // O plano muda aqui mesmo (é estado da execução); o resultado já fica pronto.
         let mut prontos: std::collections::HashMap<String, Result<Saida, ErroFerramenta>> =
@@ -5347,6 +5541,9 @@ impl Agente {
                         .map_err(ErroFerramenta::falhou),
                 };
                 prontos.insert(c.id.clone(), r);
+            } else if c.nome == zylos_ferramentas::PLANO_TAREFA && !prontos.contains_key(&c.id) {
+                let r = self.escrever_plano_da_tarefa(e, &c.argumentos).await;
+                prontos.insert(c.id.clone(), r);
             } else if c.nome == zylos_ferramentas::PLANO_APRESENTAR && !prontos.contains_key(&c.id)
             {
                 let r = self.ferramentas.validar(&c.nome, &c.argumentos).map(|()| {
@@ -5499,6 +5696,9 @@ impl Agente {
                         while let Ok(texto) = rx.try_recv() {
                             self.avisar(&progresso(texto), foto_ref).await;
                         }
+                        if c.nome == barreira_memoria::LEMBRAR {
+                            degradacao::gravou_na_memoria(&r);
+                        }
                         barreira_memoria::depois(&c.nome, r, escopo)
                     }
                 };
@@ -5599,6 +5799,9 @@ impl Agente {
                         .as_ref()
                         .map(|d| d["interface"].clone())
                         .filter(Value::is_object);
+                    if let Some(d) = s.dados.as_ref() {
+                        e.origens.guardar(d);
+                    }
                     fontes = s
                         .dados
                         .as_ref()
@@ -5700,9 +5903,7 @@ impl Agente {
                 if rodou && !erro {
                     if let Some(p) = self.ferramentas.perfil(&c.nome) {
                         for cam in coordenacao::caminhos_gravados(p, &c.argumentos) {
-                            if e.pre_parada.editados.len() < pre_parada::MAX_EDITADOS {
-                                e.pre_parada.editados.insert(cam);
-                            }
+                            e.pre_parada.editou(cam);
                         }
                     }
                 }
@@ -5710,6 +5911,7 @@ impl Agente {
                 // não recebe o pedido de novo.
                 if rodou && pre_parada::delegou_simplificador(&c.nome, &c.argumentos) {
                     e.pre_parada.simplificou = true;
+                    e.pre_parada.simplificador_voltou(erro);
                 }
                 if rodou && !erro && pre_parada::delegou_poda(&c.nome, &c.argumentos) {
                     e.pre_parada.podados +=
@@ -6385,6 +6587,7 @@ impl Agente {
             ctx: ctx.clone(),
             execucao_id: e.id.clone(),
             bot: e.bot.clone(),
+            conversa_id: e.conversa_id.clone(),
             aprovacao: e.aprovacao.clone(),
             pai: c.id.clone(),
             seq: Default::default(),
@@ -6469,6 +6672,9 @@ impl Agente {
         let (id, bot) = (e.id.clone(), e.bot.clone());
         for f in filhos {
             e.gasto.chamadas_ferramenta += 1;
+            if let Some(d) = f.dados.as_ref() {
+                e.origens.guardar(d);
+            }
             let barrada = matches!(f.decisao.veredito, governanca::Veredito::Bloquear { .. });
             let k = f
                 .dados
@@ -6954,6 +7160,20 @@ impl Agente {
         e.fechar_passo(i);
     }
 
+    /// Uma gravação na memória, com o resultado anotado para o doutor.
+    async fn lembrar(
+        &self,
+        args: Value,
+        ctx: &Contexto,
+    ) -> Result<zylos_ferramentas::Saida, ErroFerramenta> {
+        let r = self
+            .ferramentas
+            .chamar(barreira_memoria::LEMBRAR, args, ctx)
+            .await;
+        degradacao::gravou_na_memoria(&r);
+        r
+    }
+
     /// F57.10: ao terminar, grava na memória o que a pessoa decidiu neste turno.
     async fn guardar_decisoes(&self, e: &Execucao) {
         const LEMBRAR: &str = barreira_memoria::LEMBRAR;
@@ -6976,7 +7196,7 @@ impl Agente {
                 }),
                 e.conversa_id.as_deref(),
             );
-            if let Err(err) = self.ferramentas.chamar(LEMBRAR, args, &ctx).await {
+            if let Err(err) = self.lembrar(args, &ctx).await {
                 tracing::warn!(erro = %err, "não gravou a decisão");
             }
         }
@@ -6997,7 +7217,7 @@ impl Agente {
             e.conversa_id.as_deref(),
         );
         let ctx = Self::contexto_memoria(e);
-        if let Err(err) = self.ferramentas.chamar(LEMBRAR, args, &ctx).await {
+        if let Err(err) = self.lembrar(args, &ctx).await {
             tracing::warn!(erro = %err, "não gravou a nota de experiência");
         }
     }
@@ -7051,7 +7271,7 @@ impl Agente {
                     &json!({ "texto": nota, "etiquetas": ["contexto"], "origem": "fonte" }),
                     e.conversa_id.as_deref(),
                 );
-                if let Err(err) = self.ferramentas.chamar(LEMBRAR, args, &ctx).await {
+                if let Err(err) = self.lembrar(args, &ctx).await {
                     tracing::warn!(erro = %err, "não gravou na memória antes de podar");
                     tudo = false;
                 }
@@ -7316,7 +7536,7 @@ impl Agente {
             tirar_raciocinio(e);
             // F56.4: o grafo de trabalho atravessa a compactação inteiro.
             dobras::renovar_nota_do_grafo(e);
-            // F44.5: estado de 2 KB sem modelo (desligado por padrão até o 57.7 no PC).
+            // F44.5: estado de 2 KB sem modelo (`ZYLOS_ESTADO_COMPACTO=0` desliga).
             estado_compacto::renovar(e);
             let depois_bytes = trocados
                 .iter()
@@ -7707,7 +7927,7 @@ pub fn aviso_de_fechamento(e: &Execucao) -> Option<String> {
         format!("{} e {ultima}", partes.join(", "))
     };
     Some(format!(
-        "Atenção: {razao}. Termine agora: entregue o que já tem pronto, sem começar trabalho \
+        "[aviso do zylos] Atenção: {razao}. Termine agora: entregue o que já tem pronto, sem começar trabalho \
          novo, e diga em uma linha o que ficou faltando."
     ))
 }

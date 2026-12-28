@@ -25,6 +25,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use axum::response::Response;
 use dashmap::DashMap;
 use serde_json::{json, Value};
 use tokio::sync::broadcast;
@@ -34,9 +35,9 @@ use zylos_agente::{
 use zylos_empresa::duplicado::{procurar, Duplicado, Onde, Trabalho};
 use zylos_empresa::ordens::Ordens;
 use zylos_empresa::projeto::{
-    checklist_do_plano, estado_conversa, frase_de_mudanca, pedido_da_conversa, pedido_de_revisao,
-    pedido_do_coordenador, Autor, Aviso, CartaoNovo, ConversaVista, Espera, Mensagem, Opcao,
-    Prioridade, MEMORIA_DO_COORDENADOR,
+    checklist_do_plano, estado_conversa, frase_de_mudanca, ler_data, pedido_da_conversa,
+    pedido_de_revisao, pedido_do_coordenador, Autor, Aviso, CartaoNovo, ConversaVista, Espera,
+    Mensagem, Opcao, Prioridade, MEMORIA_DO_COORDENADOR,
 };
 use zylos_empresa::projeto::{foto_pr, PrConversa};
 use zylos_empresa::questionario::{Questionario, PERGUNTAS};
@@ -275,6 +276,19 @@ impl Projeto {
             tarefa,
             cartao,
         )
+    }
+
+    /// Diz no chat por que a volta falhou. Cada pedido volta para a fila até
+    /// [`TENTATIVAS_DA_TRIAGEM`] vezes; se a última mensagem já é este aviso, não repete.
+    fn avisar_falha(&self, texto: &str) {
+        let repetido = self
+            .loja()
+            .chat(&self.nome, Some(None))
+            .last()
+            .is_some_and(|m| m.autor == Autor::Sistema && m.texto == texto);
+        if !repetido {
+            let _ = self.postar(Autor::Sistema, texto, None, None);
+        }
     }
 }
 
@@ -643,6 +657,31 @@ fn estado_de(
 
 /// Uma volta: monta o pedido, roda o bot do chefe com as ferramentas `projeto.*` e põe a
 /// resposta no chat.
+/// Por que a execução do `bot` não começou, em palavras de quem não programa.
+async fn por_que_nao_comecou(r: Response, bot: &str) -> String {
+    let status = r.status().as_u16();
+    let problema: Value = axum::body::to_bytes(r.into_body(), 64 * 1024)
+        .await
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+    let campo = |c: &str| {
+        problema[c]
+            .as_str()
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+    };
+    if campo("type").is_some_and(|t| t.ends_with("/sem-modelo-padrao")) {
+        return "falta escolher o modelo de IA que os bots usam. Abra Preferências, escolha um \
+                em Modelo padrão e tente de novo"
+            .into();
+    }
+    match campo("detail").or(campo("title")) {
+        Some(d) => format!("{} (bot {bot})", d.trim_end_matches('.')),
+        None => format!("HTTP {status}; confira o bot {bot}"),
+    }
+}
+
 async fn uma_volta(p: &Arc<Projeto>, motivos: &[String]) -> Result<(), String> {
     let st = &p.st;
     let loja = p.loja();
@@ -660,7 +699,7 @@ async fn uma_volta(p: &Arc<Projeto>, motivos: &[String]) -> Result<(), String> {
         Ok(r) => r,
         Err(m) => {
             let m = format!("O coordenador não trabalhou: {m}");
-            let _ = p.postar(Autor::Sistema, &m, None, None);
+            p.avisar_falha(&m);
             return Err(m);
         }
     };
@@ -676,7 +715,19 @@ async fn uma_volta(p: &Arc<Projeto>, motivos: &[String]) -> Result<(), String> {
         format!("{memoria}\n\n{perfil}")
     };
     let questionario = questionario_de(p);
-    let tarefa = pedido_do_coordenador(&e, motivos, &conversas, &chat, &memoria, &questionario);
+    // Só os que ainda vão acontecer: o que acordou esta volta já cumpriu o papel dele.
+    let mut marcados = loja.agenda(&p.nome).despertares;
+    let agora = chrono::Utc::now();
+    marcados.retain(|d| ler_data(&d.quando).is_some_and(|q| q > agora));
+    let tarefa = pedido_do_coordenador(
+        &e,
+        motivos,
+        &conversas,
+        &marcados,
+        &chat,
+        &memoria,
+        &questionario,
+    );
     let limites = LimitesPedidos {
         max_custo_usd: resta,
         ..Default::default()
@@ -706,11 +757,10 @@ async fn uma_volta(p: &Arc<Projeto>, motivos: &[String]) -> Result<(), String> {
         Err(r) => {
             voltas.remove(&id_execucao);
             let m = format!(
-                "O coordenador não começou (HTTP {}). Confira o bot {}.",
-                r.status().as_u16(),
-                chefe.bot
+                "O coordenador não começou: {}.",
+                por_que_nao_comecou(*r, &chefe.bot).await
             );
-            let _ = p.postar(Autor::Sistema, &m, None, None);
+            p.avisar_falha(&m);
             return Err(m);
         }
     };
@@ -743,7 +793,7 @@ async fn uma_volta(p: &Arc<Projeto>, motivos: &[String]) -> Result<(), String> {
             tirar_recebi(p).await;
             let motivo = fim.erro.clone().unwrap_or_else(|| format!("{estado:?}"));
             let m = format!("O coordenador não terminou: {motivo}");
-            let _ = p.postar(Autor::Sistema, &m, None, None);
+            p.avisar_falha(&m);
             Err(m)
         }
     }
@@ -1645,8 +1695,8 @@ async fn lancar_execucao(
                 .conversas
                 .remove(&id_execucao);
             let m = format!(
-                "a conversa não começou (HTTP {}); confira o bot {bot}",
-                resp.status().as_u16()
+                "a conversa não começou: {}",
+                por_que_nao_comecou(*resp, bot).await
             );
             q.mudar(id, Situacao::Falhou);
             if let Some(t) = q.tarefa_mut(id) {
@@ -2886,6 +2936,7 @@ enum Acao {
     AcompanharPr,
     AjustarConversa,
     ProporMemoria,
+    ProporLicao,
     Perfil,
     Aparelhos,
     Conectores,
@@ -3038,8 +3089,8 @@ fn def_listar_conversas() -> DefFerramenta {
     (
         Acao::ListarConversas,
         "projeto.listar_conversas",
-        "Lista as conversas do projeto com o estado de cada uma.",
-        json!({"type": "object", "properties": {}, "additionalProperties": false}),
+        "Lista as conversas do projeto com o estado de cada uma. Por padrão esconde as arquivadas; com arquivadas: true, lista só as arquivadas.",
+        json!({"type": "object", "properties": {"arquivadas": {"type": "boolean"}}, "additionalProperties": false}),
         Efeito::Leitura,
     )
 }
@@ -3501,6 +3552,33 @@ pub(crate) fn ferramentas(p: &Arc<Projeto>) -> Vec<Arc<dyn Ferramenta>> {
                     "esforco": esforco_arg()
                 },
                 "required": ["conversa"],
+                "additionalProperties": false
+            }),
+            Efeito::EscritaLocal,
+        ),
+        (
+            Acao::ProporLicao,
+            "projeto.propor_licao",
+            "Propõe à pessoa uma lição da construção (o que deu errado, a causa e como evitar) para o caderno que o coordenador, quem programa e quem revisa recebem. Use quando um erro se repetiu ou custou caro. Só entra depois que a pessoa aprova na tela da Evolução. Nada de segredo nem dado pessoal.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "id": {"type": "string", "minLength": 1, "maxLength": 60, "pattern": "^[a-z0-9-]+$"},
+                    "aconteceu": {"type": "string", "minLength": 1, "maxLength": 200},
+                    "causa": {"type": "string", "minLength": 1, "maxLength": 200},
+                    "evitar": {"type": "string", "minLength": 1, "maxLength": 240, "description": "Começa por um verbo: Medir, Conferir..."},
+                    "para": {
+                        "type": "array", "minItems": 1, "maxItems": 3,
+                        "items": {"type": "string", "enum": ["coordena", "programa", "revisa"]}
+                    },
+                    "sinais": {
+                        "type": "array", "minItems": 1, "maxItems": 10,
+                        "items": {"type": "string", "minLength": 1, "maxLength": 60},
+                        "description": "Palavras, expressões ou caminhos que aparecem na tarefa em que a lição serve."
+                    },
+                    "origem": {"type": "string", "minLength": 1, "maxLength": 80, "description": "PR, conversa ou defeito de onde veio."}
+                },
+                "required": ["id", "aconteceu", "causa", "evitar", "para", "sinais", "origem"],
                 "additionalProperties": false
             }),
             Efeito::EscritaLocal,
@@ -3974,9 +4052,20 @@ impl FerramentaProjeto {
                 )))
             }
             Acao::ListarConversas => {
-                let v = vistas(&p.st, &p.loja(), &p.nome);
+                let arquivadas = a["arquivadas"] == true;
+                let v: Vec<_> = vistas(&p.st, &p.loja(), &p.nome)
+                    .into_iter()
+                    .filter(|c| {
+                        (c.estado == zylos_empresa::projeto::EstadoConversa::Arquivada)
+                            == arquivadas
+                    })
+                    .collect();
                 if v.is_empty() {
-                    return Ok(Saida::texto("Nenhuma conversa ainda."));
+                    return Ok(Saida::texto(if arquivadas {
+                        "Nenhuma conversa arquivada."
+                    } else {
+                        "Nenhuma conversa ainda."
+                    }));
                 }
                 let linhas: Vec<String> = v
                     .iter()
@@ -4491,6 +4580,33 @@ impl FerramentaProjeto {
                 Ok(Saida::texto(format!("Feito: {}", feita.linha())))
             }
             Acao::Perfil | Acao::Aparelhos => unreachable!("tratada em executar"),
+            Acao::ProporLicao => {
+                // O conhecimento é um só por instalação: só o dono dela propõe.
+                let da_instalacao = p.quem.tenant == zylos_agente::TENANT_LOCAL;
+                let evo =
+                    p.st.memoria
+                        .evolucao
+                        .as_ref()
+                        .filter(|_| da_instalacao)
+                        .ok_or_else(|| {
+                            ErroFerramenta::falhou("a evolução está desligada para este projeto")
+                        })?;
+                let licao: zylos_licoes::Licao = serde_json::from_value(a.clone())
+                    .map_err(|e| ErroFerramenta::ArgumentosInvalidos(e.to_string()))?;
+                let origem = zylos_evolucao::Origem::automatica("coordenador");
+                match zylos_evolucao::caderno::propor(evo.evolucao(), &licao, origem)
+                    .await
+                    .map_err(|e| ErroFerramenta::falhou(e.to_string()))?
+                {
+                    zylos_evolucao::Desfecho::Recusada { motivo } => {
+                        Err(ErroFerramenta::ArgumentosInvalidos(motivo))
+                    }
+                    zylos_evolucao::Desfecho::Pendente { .. } => Ok(Saida::texto(
+                        "Lição proposta. Ela só vale depois que a pessoa aprovar na tela da Evolução.",
+                    )),
+                    outro => Err(ErroFerramenta::falhou(format!("desfecho inesperado: {outro:?}"))),
+                }
+            }
             Acao::ProporMemoria => {
                 let assunto = texto_arg(&a, "assunto").trim();
                 let conteudo = texto_arg(&a, "conteudo");
@@ -5591,6 +5707,49 @@ mod tests {
         let q = questionario_de(&p);
         assert_eq!(q.respostas["voz"], "Direta.");
         assert!(!q.a_perguntar());
+    }
+
+    /// Defeito 222: a arquivada só aparece para o coordenador quando ele pede as arquivadas.
+    #[tokio::test]
+    async fn listar_conversas_esconde_as_arquivadas() {
+        let d = tempfile::tempdir().unwrap();
+        let cfg = zylos_pensar::Config {
+            pasta_bots: d.path().join("bots"),
+            arquivo_chaves: d.path().join(".env"),
+            provedores_extra: None,
+            tempo_limite: Duration::from_secs(5),
+        };
+        let precos = crate::precos::Precos::de_json(r#"{"modelos": {}}"#).unwrap();
+        let st = ExecucoesState::novo(cfg, precos, zylos_ferramentas::Registro::novo())
+            .com_empresas(d.path().join("empresas"));
+        let p = Projeto::novo(&st, &Identidade::local(), "site");
+        let e: Empresa = serde_json::from_value(json!({
+            "nome": "site",
+            "cargos": [{"id": "chefe", "titulo": "Chefe", "bot": "chefe"}],
+        }))
+        .unwrap();
+        p.loja().gravar(&e).unwrap();
+        let mut q = p.loja().quadro("site");
+        for titulo in ["Post antigo", "Post novo"] {
+            let nova: TarefaNova =
+                serde_json::from_value(json!({"titulo": titulo, "cargo": "chefe"})).unwrap();
+            q.adicionar(&e, nova, None).unwrap();
+        }
+        q.tarefa_mut(1).unwrap().arquivada_em = Some("2026-12-26T00:00:00Z".into());
+        p.loja().gravar_quadro("site", &q).unwrap();
+
+        let listar = ferramentas(&p)
+            .into_iter()
+            .find(|f| f.perfil().nome == "projeto.listar_conversas")
+            .unwrap();
+        for (args, vem, nao_vem) in [
+            (json!({}), "Post novo", "Post antigo"),
+            (json!({"arquivadas": true}), "Post antigo", "Post novo"),
+        ] {
+            let r = listar.executar(args, &Contexto::default()).await.unwrap();
+            let t = format!("{:?}", r.partes);
+            assert!(t.contains(vem) && !t.contains(nao_vem), "{t}");
+        }
     }
 
     /// A pessoa responde assim que o cartão existe, antes de quem o abriu voltar a rodar: a

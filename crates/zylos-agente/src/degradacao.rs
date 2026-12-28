@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
 use serde::{Deserialize, Serialize};
+use zylos_ferramentas::ErroFerramenta;
 
 use crate::Execucao;
 
@@ -78,6 +79,22 @@ pub fn voltou(modulo: &'static str) {
     let saiu = registro().remove(modulo).is_some();
     if saiu {
         publicar();
+    }
+}
+
+/// Defeito 228: o resultado de uma gravação na memória. É um módulo à parte da busca
+/// (`memoria`), que pode seguir no ar com a gravação parada. Recusa e argumento errado não
+/// dizem nada sobre a memória.
+pub(crate) fn gravou_na_memoria<T>(r: &Result<T, ErroFerramenta>) {
+    gravou("gravacao_memoria", r);
+}
+
+fn gravou<T>(modulo: &'static str, r: &Result<T, ErroFerramenta>) {
+    match r {
+        Ok(_) => voltou(modulo),
+        Err(ErroFerramenta::Falhou { .. }) => caiu(modulo, "a gravação falhou"),
+        Err(ErroFerramenta::TempoEsgotado(_)) => caiu(modulo, "não gravou no prazo"),
+        Err(_) => {}
     }
 }
 
@@ -183,5 +200,22 @@ mod testes {
         assert_eq!(gravadas(pasta.path()), lista);
         limpar(pasta.path());
         assert!(gravadas(pasta.path()).is_empty());
+    }
+
+    #[test]
+    fn gravacao_que_falha_aparece_ate_a_proxima_que_da_certo() {
+        const GRAVACAO: &str = "teste-gravacao";
+        gravou::<()>(GRAVACAO, &Err(ErroFerramenta::Negada("não".into())));
+        assert_eq!(motivo_de(GRAVACAO), None);
+        gravou::<()>(
+            GRAVACAO,
+            &Err(ErroFerramenta::falhou("memória: disco cheio")),
+        );
+        assert_eq!(motivo_de(GRAVACAO).as_deref(), Some("a gravação falhou"));
+        // Uma busca que deu certo não esconde a gravação parada.
+        voltou("memoria");
+        assert!(motivo_de(GRAVACAO).is_some());
+        gravou(GRAVACAO, &Ok(()));
+        assert_eq!(motivo_de(GRAVACAO), None);
     }
 }

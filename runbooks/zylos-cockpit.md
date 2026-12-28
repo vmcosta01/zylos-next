@@ -175,6 +175,7 @@ rsync -avz dist/ deploy@cdn:/var/www/cockpit/
 | Painel fica consultando sem parar depois de trocar de aba | Laço antigo sem fim (antes do F23.5) | Atualize o cockpit; os laços param com `Vivo` |
 | Aba Evolução não abre ou resumo não vem | Código pronto, sem prova em uso real (🟡) | Abra a aba no app e confira o resumo pelo canal; pendente para ✅ |
 | Aba Projetos não mostra selo ou cartões | Código pronto, sem prova em uso real (🟡) | Abra um projeto e confira o resumo de fora |
+| O menu do celular não abre | O WebView do Android é anterior ao 114, que não tem menu nativo | Atualize o "Android System WebView" na loja do aparelho |
 | Texto aparece só em inglês | Idioma guardado em `zylos-idioma` | Troque o idioma no navegador; a página recarrega |
 
 ### Limites e riscos
@@ -183,7 +184,8 @@ rsync -avz dist/ deploy@cdn:/var/www/cockpit/
 - Abas experimentais só aparecem com o Modo avançado; fora dele, a paleta de comandos também as esconde.
 - O teste de navegador mede o tempo até interativo com CPU 4x mais lenta e rede de 20 Mbit/s/40 ms; acima de 3 s (`ZYLOS_NAV_INTERATIVO_MS`) a linha `abertura` vira erro.
 - O CI segue barrando módulo principal acima de 1 MB gzip.
-- Itens 🟡 têm código pronto, mas ainda sem prova em uso real: 31.7 e 33.7.
+- As janelas usam o `<dialog>` do próprio navegador e o menu do celular usa `popover` (85.12). O `<dialog>` existe desde o WebView do Android 37 e o Edge 79; o `popover`, desde o 114 nos dois. Não há plano B abaixo disso.
+- Itens 🟡 têm código pronto, mas ainda sem prova em uso real: 31.7, 33.7 e 85.12.
 - O código não oferece um comando para isso: gerar o inventário é pelo teste de navegador, não pela CLI.
 
 ### Itens cobertos
@@ -203,3 +205,4 @@ rsync -avz dist/ deploy@cdn:/var/www/cockpit/
 | 31.7 | Cockpit: aba Projetos com testes de navegador | `apps/zylos-cockpit/src/components/projetos_panel.rs` (`PainelProjetos`, na aba que passou a se chamar Projetos, com Empresas embaixo): lista com selo "precisa de você" e cartões abertos; ao abrir avisa `/presenca` e mostra o resumo de fora; barra de conversas (32.10) ordenada por estado com checklist x/y, Parar (lembra em 1 h) e Retomar; chat princi (cortado) |
 | 33.7 | Aba Evolução no cockpit e resumo diário | `apps/zylos-cockpit/src/components/evolucao_panel.rs` (Evolução, área Conhecimento) com gasto, propostas, histórico e Desfazer; CLI `zylos-cli evolucao` (resumo, histórico, propostas, aprovar, rejeitar, desfazer); `ResumoDiario` gravado quando o dia vira |
 | F39.76 | Abas do painel deixam de ser fachada: o que o servidor não tem não aparece para o usuário | `toda_aba_tem_rota_no_gateway` |
+| 85.12 | Janelas e menus nativos: abrir, percorrer e fechar só com o teclado, e o foco volta ao botão | `apps/zylos-cockpit/src/components/janela.rs`; jornadas `janela_pelo_teclado` e `menu_do_celular` em `apps/zylos-cockpit/navegador/src/main.rs` |

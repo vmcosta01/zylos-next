@@ -13,6 +13,7 @@ chrono = { workspace = true }
 zylos-panel = { workspace = true }
 zylos-documentos = { workspace = true }
 zylos-egress = { workspace = true }
+zylos-licoes = { workspace = true }
 zylos-provado = { workspace = true }
 zylos-repo-armadilha = { workspace = true }
 serde = { workspace = true }

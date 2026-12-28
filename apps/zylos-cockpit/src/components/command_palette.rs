@@ -3,6 +3,7 @@
 //! Indexa telas (tabs), comandos e histórico recente. Busca fuzzy pura em Rust
 //! sem dependências externas. Abre e fecha sem animação (uso muito frequente).
 
+use super::janela::Janela;
 use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::closure::Closure;
@@ -446,12 +447,6 @@ fn run_command(cmd: &str, env: &CommandEnv, set_active_tab: WriteSignal<Tab>) {
 pub fn CommandPalette(open: RwSignal<bool>, set_active_tab: WriteSignal<Tab>) -> impl IntoView {
     let query = RwSignal::new(String::new());
     let selected_idx = RwSignal::new(0usize);
-    let input_ref = NodeRef::<leptos::html::Input>::new();
-
-    // Sem animação: o palette abre e fecha dezenas de vezes por dia (DESIGN_SYSTEM v2.1 §6.7).
-    let opacity_val = RwSignal::new(0.0_f64);
-    let scale_val = RwSignal::new(1.0_f64);
-
     // Index estático (construído uma vez) + agentes dinâmicos (carregados ao abrir)
     let static_items = StoredValue::new_local(build_static_index(modo_avancado()));
     let agents = RwSignal::new(Vec::<PaletteItem>::new());
@@ -535,10 +530,9 @@ pub fn CommandPalette(open: RwSignal<bool>, set_active_tab: WriteSignal<Tab>) ->
         }
     });
 
-    // Animação de entrada/saída
+    // Ao abrir, começa do zero
     Effect::new(move |_| {
         if open.get() {
-            opacity_val.set(1.0);
             // Recarrega histórico e agentes (erro de rede mantém a lista anterior)
             history.set(load_history());
             wasm_bindgen_futures::spawn_local(async move {
@@ -548,19 +542,6 @@ pub fn CommandPalette(open: RwSignal<bool>, set_active_tab: WriteSignal<Tab>) ->
             });
             query.set(String::new());
             selected_idx.set(0);
-        } else {
-            opacity_val.set(0.0);
-        }
-    });
-
-    // Focus no input quando abre
-    Effect::new(move |_| {
-        if open.get() {
-            // Pequeno delay para garantir que o DOM existe
-            let input = input_ref.get();
-            if let Some(el) = input {
-                let _ = el.focus();
-            }
         }
     });
 
@@ -588,10 +569,6 @@ pub fn CommandPalette(open: RwSignal<bool>, set_active_tab: WriteSignal<Tab>) ->
     let item_count = Memo::new(move |_| combined.get().len());
 
     let on_keydown = move |ev: leptos::ev::KeyboardEvent| match ev.key().as_str() {
-        "Escape" => {
-            ev.prevent_default();
-            open.set(false);
-        }
         // F56.17: ↓ ↑ dão a volta; Home/End vão às pontas (o mesmo padrão de toda lista).
         t @ ("ArrowDown" | "ArrowUp" | "Home" | "End") => {
             if let Some(n) = crate::teclado::proximo(
@@ -679,26 +656,15 @@ pub fn CommandPalette(open: RwSignal<bool>, set_active_tab: WriteSignal<Tab>) ->
     let is_selected = move |flat_idx: usize| -> bool { selected_idx.get() == flat_idx };
 
     view! {
-        <Show when=move || { open.get() || opacity_val.get() > 0.01 }>
-            <div
-                class="cmd-palette-backdrop"
-                style:opacity=move || format!("{:.3}", opacity_val.get())
-                style:pointer-events=move || if open.get() { "auto" } else { "none" }
-                on:click=move |_| open.set(false)
-            >
-                <div
-                    class="cmd-palette-overlay"
-                    role="dialog"
-                    aria-modal="true"
-                    aria-label={crate::t!("Paleta de comandos", "Command Palette")}
-                    style:transform=move || format!("scale({:.4})", scale_val.get())
-                    style:opacity=move || format!("{:.3}", opacity_val.get())
-                    on:click=|ev| ev.stop_propagation()
-                >
+        <Janela
+            aberta=open
+            ao_fechar=move || open.set(false)
+            rotulo=crate::t!("Paleta de comandos", "Command Palette")
+            classe="cmd-palette-overlay"
+        >
                     <div class="cmd-palette-input-wrap">
                         <span class="cmd-palette-icon">"⌘"</span>
                         <input
-                            node_ref=input_ref
                             type="search"
                             class="cmd-palette-input"
                             role="combobox"
@@ -711,6 +677,7 @@ pub fn CommandPalette(open: RwSignal<bool>, set_active_tab: WriteSignal<Tab>) ->
                             prop:value=move || query.get()
                             on:input=on_input
                             on:keydown=on_keydown
+                            autofocus
                             autocomplete="off"
                         />
                         <kbd class="cmd-palette-kbd">"ESC"</kbd>
@@ -799,9 +766,7 @@ pub fn CommandPalette(open: RwSignal<bool>, set_active_tab: WriteSignal<Tab>) ->
                             {crate::t!("↑↓ navegar · ↵ selecionar · esc fechar", "↑↓ navigate · ↵ select · esc close")}
                         </span>
                     </div>
-                </div>
-            </div>
-        </Show>
+        </Janela>
     }
 }
 

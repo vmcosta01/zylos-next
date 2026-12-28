@@ -48,6 +48,26 @@ pub enum PrsAcao {
         #[arg(long, default_value_t = 7)]
         dias: u32,
     },
+    /// Concede publicar só em ramos com os prefixos, por `--horas` (padrão 24)
+    Conceder {
+        /// Prefixos de ramo permitidos (pelo menos um)
+        #[arg(required = true)]
+        prefixos: Vec<String>,
+        /// Prazo da concessão, em horas (1 a 720)
+        #[arg(long, default_value_t = 24)]
+        horas: u64,
+    },
+    /// Revoga uma concessão pelo id
+    Revogar {
+        /// Id da concessão
+        id: String,
+    },
+    /// Lista as concessões; `--desligar` apaga o arquivo e desliga a exigência
+    Concessoes {
+        /// Apaga o arquivo de concessões
+        #[arg(long)]
+        desligar: bool,
+    },
     /// Mostra sims, merges conferidos e gasto do dia
     Estado,
     /// Gancho pre-push (F54.2): recusa push com caminho pessoal, id interno ou segredo
@@ -237,12 +257,14 @@ async fn jornada(numero: u64, sem_comentar: bool, tempo: u64) -> Result<i32> {
                         saida: r.saida,
                         erros: r.erros,
                         morto: r.morto,
+                        nao_rodou: false,
                     },
                     Err(e) => Rodado {
                         codigo_saida: -1,
                         saida: String::new(),
                         erros: e.to_string(),
                         morto: false,
+                        nao_rodou: true,
                     },
                 }
             }
@@ -373,6 +395,109 @@ pub async fn rodar(acao: PrsAcao, json: bool) -> Result<()> {
             let codigo = jornada(numero, sem_comentar, tempo).await?;
             if codigo != 0 {
                 std::process::exit(codigo);
+            }
+            return Ok(());
+        }
+        PrsAcao::Conceder { prefixos, horas } => {
+            if !(1..=720).contains(&horas) {
+                bail!("--horas deve ser de 1 a 720");
+            }
+            let pasta = pasta();
+            let arquivo = pasta.join(zylos_prs::concessao::ARQUIVO);
+            let concessoes =
+                zylos_prs::concessao::Concessoes::carregar(&arquivo).map_err(anyhow::Error::msg)?;
+            let havia_concessao = !concessoes.listar().is_empty();
+            let id = concessoes
+                .conceder(
+                    prefixos.clone(),
+                    horas * 3600,
+                    zylos_prs::concessao::agora_unix(),
+                )
+                .map_err(anyhow::Error::msg)?;
+            let ate = chrono::DateTime::from_timestamp(
+                zylos_prs::concessao::agora_unix() as i64 + horas as i64 * 3600,
+                0,
+            )
+            .map(|t| t.to_rfc3339())
+            .unwrap_or_default();
+            if json {
+                println!(
+                    "{}",
+                    serde_json::json!({
+                        "id": id,
+                        "prefixos": prefixos,
+                        "ate": ate,
+                    })
+                );
+            } else {
+                println!(
+                    "concessão {id} criada para {} até {ate}",
+                    prefixos.join(", ")
+                );
+                if !havia_concessao {
+                    println!(
+                        "da próxima rodada em diante, a fila só publica em ramo com permissão"
+                    );
+                }
+            }
+            return Ok(());
+        }
+        PrsAcao::Revogar { id } => {
+            let arquivo = pasta().join(zylos_prs::concessao::ARQUIVO);
+            let concessoes =
+                zylos_prs::concessao::Concessoes::carregar(&arquivo).map_err(anyhow::Error::msg)?;
+            if !concessoes.revogar(&id).map_err(anyhow::Error::msg)? {
+                bail!("concessão {id} não existe");
+            }
+            if json {
+                println!("{}", serde_json::json!({ "id": id, "revogada": true }));
+            } else {
+                println!("concessão {id} revogada");
+            }
+            return Ok(());
+        }
+        PrsAcao::Concessoes { desligar } => {
+            let arquivo = pasta().join(zylos_prs::concessao::ARQUIVO);
+            if desligar {
+                if arquivo.exists() {
+                    std::fs::remove_file(&arquivo)
+                        .with_context(|| format!("apagar {}", arquivo.display()))?;
+                }
+                if json {
+                    println!("{}", serde_json::json!({ "desligada": true }));
+                } else {
+                    println!("exigência desligada: a fila volta a publicar sem prazo");
+                }
+                return Ok(());
+            }
+            if !arquivo.exists() {
+                if json {
+                    println!("[]");
+                } else {
+                    println!("exigência desligada");
+                }
+                return Ok(());
+            }
+            let concessoes =
+                zylos_prs::concessao::Concessoes::carregar(&arquivo).map_err(anyhow::Error::msg)?;
+            let agora = zylos_prs::concessao::agora_unix();
+            let lista = concessoes.listar();
+            if json {
+                println!("{}", serde_json::to_string_pretty(&lista)?);
+            } else {
+                for c in &lista {
+                    let situacao = if c.revogada {
+                        "revogada"
+                    } else if agora >= c.ate_unix {
+                        "vencida"
+                    } else {
+                        "valendo"
+                    };
+                    let ate = chrono::DateTime::from_timestamp(c.ate_unix as i64, 0)
+                        .map(|t| t.to_rfc3339())
+                        .unwrap_or_default();
+                    println!("{} {} até {ate} ({situacao})", c.id, c.prefixos.join(", "));
+                }
             }
             return Ok(());
         }

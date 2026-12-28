@@ -231,6 +231,14 @@ impl Github {
         )
     }
 
+    /// O que a pessoa pode fazer no repositório: "admin", "write", "read" ou "none".
+    pub async fn permissao(&self, login: &str) -> Result<String, ErroForja> {
+        let v = self
+            .get(&format!("collaborators/{login}/permission"))
+            .await?;
+        Ok(v["permission"].as_str().unwrap_or("none").to_string())
+    }
+
     fn esconder(&self, t: &str) -> String {
         mascarar(t, std::slice::from_ref(&self.token))
     }

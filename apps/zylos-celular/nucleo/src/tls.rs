@@ -169,15 +169,15 @@ pub fn config_tls(impressao: &str) -> Result<Arc<ClientConfig>, ErroNucleo> {
     Ok(Arc::new(config))
 }
 
-/// Cliente HTTP com a impressão do PC. Sem prazo total (o SSE fica aberto);
-/// quem chama põe prazo por pedido.
-pub fn cliente(impressao: &str) -> Result<reqwest::Client, ErroNucleo> {
+/// Cliente HTTP com a impressão do PC. `ligar` vale só para abrir a conexão; sem prazo total
+/// (o SSE fica aberto), quem chama põe prazo por pedido.
+pub fn cliente(impressao: &str, ligar: Duration) -> Result<reqwest::Client, ErroNucleo> {
     let config = config_tls(impressao)?;
     reqwest::Client::builder()
         .use_preconfigured_tls((*config).clone())
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
-        .connect_timeout(Duration::from_secs(4))
+        .connect_timeout(ligar)
         .build()
         .map_err(|e| ErroNucleo::Interno(e.to_string()))
 }
@@ -246,6 +246,8 @@ mod testes {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
 
+    const LIGAR: Duration = Duration::from_secs(4);
+
     struct Servidor {
         impressao: String,
         recebeu_aplicacao: Arc<AtomicBool>,
@@ -307,7 +309,7 @@ mod testes {
     #[tokio::test]
     async fn certificado_certo_passa() {
         let (endereco, servidor) = subir_servidor().await;
-        let cli = cliente(&servidor.impressao).unwrap();
+        let cli = cliente(&servidor.impressao, LIGAR).unwrap();
         let resp = cli
             .get(format!("https://{endereco}/"))
             .timeout(Duration::from_secs(5))
@@ -321,7 +323,7 @@ mod testes {
     async fn outro_certificado_e_outra_identidade() {
         let (endereco, _servidor) = subir_servidor().await;
         let outra = hex::encode([0u8; 32]);
-        let cli = cliente(&outra).unwrap();
+        let cli = cliente(&outra, LIGAR).unwrap();
         let erro = cli
             .get(format!("https://{endereco}/"))
             .timeout(Duration::from_secs(5))
@@ -333,9 +335,9 @@ mod testes {
 
     #[tokio::test]
     async fn impressao_malformada_falha_na_hora() {
-        assert!(cliente("abc").is_err());
-        assert!(cliente(&"A".repeat(64)).is_err());
-        assert!(cliente(&"0".repeat(63)).is_err());
+        assert!(cliente("abc", LIGAR).is_err());
+        assert!(cliente(&"A".repeat(64), LIGAR).is_err());
+        assert!(cliente(&"0".repeat(63), LIGAR).is_err());
     }
 
     #[tokio::test]

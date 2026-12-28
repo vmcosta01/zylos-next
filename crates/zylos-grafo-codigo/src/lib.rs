@@ -2,11 +2,13 @@
 
 #![forbid(unsafe_code)]
 
+mod ling_classes;
 mod ling_outras;
 mod ling_rust;
 mod resolver;
 
 pub mod atualizar;
+pub mod caminho;
 pub mod empacotar;
 pub mod impacto;
 pub mod impacto_docs;
@@ -18,6 +20,35 @@ pub mod relevancia;
 pub mod reversa;
 pub mod simbolo;
 pub use impacto::*;
+
+use std::sync::OnceLock;
+
+/// Impressão do leitor (extratores, resolvedor e versões das gramáticas): muda sozinha
+/// quando o código deles muda.
+pub fn versao_do_leitor() -> &'static str {
+    static VERSAO: OnceLock<String> = OnceLock::new();
+    VERSAO.get_or_init(|| {
+        let mut h: u64 = 0xcbf29ce484222325;
+        for texto in [
+            include_str!("ling_rust.rs"),
+            include_str!("ling_outras.rs"),
+            include_str!("ling_classes.rs"),
+            include_str!("resolver.rs"),
+            include_str!("lib.rs"),
+            include_str!("partes.rs"),
+            include_str!("../Cargo.toml"),
+        ] {
+            for b in texto.bytes() {
+                if b == b'\r' {
+                    continue;
+                }
+                h ^= u64::from(b);
+                h = h.wrapping_mul(0x100000001b3);
+            }
+        }
+        format!("{h:016x}")
+    })
+}
 
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
@@ -40,6 +71,14 @@ pub enum Linguagem {
     JavaScript,
     /// Go.
     Go,
+    /// Java.
+    Java,
+    /// C#.
+    CSharp,
+    /// Kotlin.
+    Kotlin,
+    /// PHP.
+    Php,
 }
 
 impl Linguagem {
@@ -52,6 +91,10 @@ impl Linguagem {
             "tsx" => Some(Linguagem::Tsx),
             "js" | "jsx" | "mjs" | "cjs" => Some(Linguagem::JavaScript),
             "go" => Some(Linguagem::Go),
+            "java" => Some(Linguagem::Java),
+            "cs" => Some(Linguagem::CSharp),
+            "kt" | "kts" => Some(Linguagem::Kotlin),
+            "php" => Some(Linguagem::Php),
             _ => None,
         }
     }
@@ -376,6 +419,9 @@ impl GrafoCodigo {
                 Some(Linguagem::Tsx) => ling_outras::extrair_typescript(texto, true),
                 Some(Linguagem::JavaScript) => ling_outras::extrair_javascript(texto),
                 Some(Linguagem::Go) => ling_outras::extrair_go(texto),
+                Some(
+                    l @ (Linguagem::Java | Linguagem::CSharp | Linguagem::Kotlin | Linguagem::Php),
+                ) => ling_classes::extrair(l, texto),
                 None => {
                     pulados.push((arquivo.clone(), "extensão desconhecida".to_string()));
                     continue;

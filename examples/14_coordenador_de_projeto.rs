@@ -278,6 +278,13 @@ async fn main() {
     );
 
     // 4. Quem estava fora recebe o resumo com o que aconteceu.
+    // O estado final é gravado um pouco antes do aviso: espera o aviso entrar na fila.
+    if abriu {
+        esperar(Duration::from_secs(30), || async {
+            api.get("/projetos/cafe").await["avisos_esperando"] != 0
+        })
+        .await;
+    }
     let r = api.post("/projetos/cafe/presenca", json!({})).await;
     let resumo = r["resumo"].as_str().unwrap_or("").to_string();
     checar(
