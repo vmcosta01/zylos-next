@@ -85,6 +85,23 @@ impl CacheKvMotor {
         self.posicoes = 0;
     }
 
+    /// Corta o cache para as primeiras `posicoes` posições (volta atrás um
+    /// rascunho que errou). Pedir mais posições do que há não muda nada.
+    pub fn cortar(&mut self, posicoes: usize) {
+        if posicoes >= self.posicoes {
+            return;
+        }
+        if posicoes == 0 {
+            self.limpar();
+            return;
+        }
+        let por_k = self.k.len() / self.posicoes;
+        let por_v = self.v.len() / self.posicoes;
+        self.k.truncate(posicoes * por_k);
+        self.v.truncate(posicoes * por_v);
+        self.posicoes = posicoes;
+    }
+
     /// Chaves guardadas (já com RoPE), para fotografar o estado da conversa.
     pub fn chaves(&self) -> &[f32] {
         &self.k

@@ -11,6 +11,7 @@ pub mod adivinho;
 pub mod armario;
 pub mod atencao;
 pub mod cache;
+pub mod especular;
 pub mod foto;
 pub mod fusao_ple;
 pub mod gdn;

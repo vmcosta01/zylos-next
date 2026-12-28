@@ -112,6 +112,67 @@ pub struct SaidaMotor {
     /// Fotos dos fluxos (hc dim) depois de cada combinação: 2 por camada
     /// (depois da mistura e depois do MoE), mais o `cur` final da cabeça (dim).
     pub marcas: Vec<Vec<f32>>,
+    /// Fluxos `[hc × dim]` depois da última camada, antes da cabeça: a entrada
+    /// `h` da camada de rascunho MTP (68.8).
+    pub h_nextn: Vec<f32>,
+}
+
+/// Roda uma camada (PLE, mistura de tokens, MoE) sobre os fluxos `res_hc`.
+///
+/// Recebe o estado só da própria camada; serve ao tronco e à camada MTP, que
+/// tem cache próprio. Empurra em `marcas` os fluxos depois da mistura e
+/// depois do MoE.
+#[allow(clippy::too_many_arguments, reason = "estado da camada vem em partes")]
+pub fn rodar_camada(
+    camada: &CamadaMotor,
+    gdn: Option<&mut EstadoGdnMotor>,
+    kv: Option<&mut CacheKvMotor>,
+    ple: Option<&mut EstadoPleMotor>,
+    ple_emb: Option<&[f32]>,
+    res_hc: &mut [f32],
+    posicao: usize,
+    marcas: &mut Vec<Vec<f32>>,
+) -> Result<(), ErroPassada> {
+    let (hc, dim) = (camada.hc_ffn.hc, camada.hc_ffn.dim);
+    // 4.3 Fusão PLE (só nas camadas com ple).
+    if let Some(p) = &camada.ple {
+        let pe = ple_emb.ok_or(ErroPassada::Tamanho {
+            esperado: p.dim_chave,
+            recebido: 0,
+        })?;
+        let estado = ple.ok_or(ErroPassada::Tamanho {
+            esperado: p.dim,
+            recebido: 0,
+        })?;
+        fusao_ple::fundir(p, estado, pe, res_hc)?;
+    }
+    // 4.4 Mistura de entrada da atenção.
+    let (cur, inject) = hiperconexoes::misturar_entrada(&camada.hc_atencao, res_hc)?;
+    // 4.5 GDN ou 4.6 atenção.
+    let saida = match &camada.mistura {
+        MisturaMotor::Gdn(p) => {
+            let estado = gdn.ok_or(ErroPassada::Tamanho {
+                esperado: p.dim,
+                recebido: 0,
+            })?;
+            gdn::passo(p, estado, &cur)?
+        }
+        MisturaMotor::Atencao(p) => {
+            let cache = kv.ok_or(ErroPassada::Tamanho {
+                esperado: p.dim,
+                recebido: 0,
+            })?;
+            atencao::passo(p, cache, &cur, posicao)?
+        }
+    };
+    hiperconexoes::combinar_saida(res_hc, &saida, &inject, hc, dim)?;
+    marcas.push(res_hc.to_vec());
+    // Mistura de entrada do FFN -> MoE + especialista compartilhado -> combinação.
+    let (cur, inject) = hiperconexoes::misturar_entrada(&camada.hc_ffn, res_hc)?;
+    let ffn = camada.moe.aplicar(&cur)?;
+    hiperconexoes::combinar_saida(res_hc, &ffn, &inject, hc, dim)?;
+    marcas.push(res_hc.to_vec());
+    Ok(())
 }
 
 /// Executa um token pelo tronco inteiro, na ordem do gabarito.
@@ -146,64 +207,33 @@ pub fn passo(
     }
     let mut marcas: Vec<Vec<f32>> = Vec::with_capacity(m.camadas.len() * 2 + 1);
     for (idx, camada) in m.camadas.iter().enumerate() {
-        // 4.3 Fusão PLE (só nas camadas com ple).
-        if let Some(p) = &camada.ple {
-            let pe = ple_emb.ok_or(ErroPassada::Tamanho {
-                esperado: p.dim_chave,
-                recebido: 0,
-            })?;
-            let estado =
-                e.ple
-                    .get_mut(idx)
-                    .and_then(Option::as_mut)
-                    .ok_or(ErroPassada::Tamanho {
-                        esperado: p.dim,
-                        recebido: 0,
-                    })?;
-            fusao_ple::fundir(p, estado, pe, &mut res_hc)?;
-        }
-        // 4.4 Mistura de entrada da atenção.
-        let (cur, inject) = hiperconexoes::misturar_entrada(&camada.hc_atencao, &res_hc)?;
-        // 4.5 GDN ou 4.6 atenção.
-        let saida =
-            match &camada.mistura {
-                MisturaMotor::Gdn(p) => {
-                    let estado = e.gdn.get_mut(idx).and_then(Option::as_mut).ok_or(
-                        ErroPassada::Tamanho {
-                            esperado: p.dim,
-                            recebido: 0,
-                        },
-                    )?;
-                    gdn::passo(p, estado, &cur)?
-                }
-                MisturaMotor::Atencao(p) => {
-                    let cache =
-                        e.kv.get_mut(idx)
-                            .and_then(Option::as_mut)
-                            .ok_or(ErroPassada::Tamanho {
-                                esperado: p.dim,
-                                recebido: 0,
-                            })?;
-                    atencao::passo(p, cache, &cur, posicao)?
-                }
-            };
-        hiperconexoes::combinar_saida(&mut res_hc, &saida, &inject, hc, dim)?;
-        marcas.push(res_hc.clone());
-        // Mistura de entrada do FFN -> MoE + especialista compartilhado -> combinação.
-        let (cur, inject) = hiperconexoes::misturar_entrada(&camada.hc_ffn, &res_hc)?;
-        let ffn = camada.moe.aplicar(&cur)?;
-        hiperconexoes::combinar_saida(&mut res_hc, &ffn, &inject, hc, dim)?;
-        marcas.push(res_hc.clone());
+        let gdn = e.gdn.get_mut(idx).and_then(Option::as_mut);
+        let kv = e.kv.get_mut(idx).and_then(Option::as_mut);
+        let ple = e.ple.get_mut(idx).and_then(Option::as_mut);
+        rodar_camada(
+            camada,
+            gdn,
+            kv,
+            ple,
+            ple_emb,
+            &mut res_hc,
+            posicao,
+            &mut marcas,
+        )?;
     }
     // 4.8 Cabeça final.
     let (cur, _inject) = hiperconexoes::misturar_entrada(&m.hc_saida, &res_hc)?;
     marcas.push(cur.clone());
     let logits = m.lm_head.matvec(&cur)?;
-    Ok(SaidaMotor { logits, marcas })
+    Ok(SaidaMotor {
+        logits,
+        marcas,
+        h_nextn: res_hc,
+    })
 }
 
 #[cfg(test)]
-mod testes {
+pub(crate) mod testes {
     use super::*;
     use crate::moe::EspecialistaQ4k;
     use crate::passada::MatrizQ4k;
@@ -251,13 +281,13 @@ mod testes {
     }
 
     /// Monta a miniatura de teste com pesos aleatórios determinísticos.
-    fn miniatura_teste() -> Modelo {
+    pub(crate) fn miniatura_teste() -> Modelo {
         let cfg = config_teste();
         Modelo::aleatorio(&cfg, 0x5eed_1234_5678_9abc)
     }
 
     /// Passe os pesos da miniatura pelos 4 bits (gabarito e motor veem os mesmos).
-    fn quantizar(m: &mut Modelo) {
+    pub(crate) fn quantizar(m: &mut Modelo) {
         let d = m.config.dim;
         let q = |v: &mut Vec<f32>, c: usize| {
             let _ = crate::passada::ida_e_volta_q4k(v, c);
@@ -298,7 +328,7 @@ mod testes {
     }
 
     /// Converte a miniatura para o motor (só `Mistura::Atencao(p, None)`).
-    fn do_gabarito(g: &Modelo) -> ModeloMotor {
+    pub(crate) fn do_gabarito(g: &Modelo) -> ModeloMotor {
         let cfg = &g.config;
         let dim = cfg.dim;
         let hc = cfg.hc;
@@ -456,7 +486,7 @@ mod testes {
     }
 
     /// Vetor fixo de 8 valores 0.1 para o `ple_emb`.
-    fn ple_emb_fixo() -> Vec<f32> {
+    pub(crate) fn ple_emb_fixo() -> Vec<f32> {
         vec![0.1; 8]
     }
 
