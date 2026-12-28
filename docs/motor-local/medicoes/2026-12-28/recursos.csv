@@ -1,0 +1,6 @@
+servidor,passo,ram_inicio_mb,ram_min_mb,ram_mediana_mb,placa_max_mb,temp_max_c,cpu_mhz_mediana
+c1-mtp3-b13494-ncpumoe36,curto,5417,1310,1465,5501,74,1972
+c1-mtp3-b13723-ncpumoe36,curto,5651,987,1378,5589,75,2046
+c2-mtp4-b13723-ncpumoe36,curto,6028,1166,1296,5639,73,1673
+c2-mtp4-b13723-ncpumoe38,curto,6613,1040,1256,4737,74,1946
+c2-mtp4-b13494-ncpumoe38,curto,7218,919,1304,4651,74,1642
