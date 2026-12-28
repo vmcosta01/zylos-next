@@ -22,6 +22,7 @@ use zylos_ferramentas::{Efeito, Registro};
 use zylos_pensar::conversa::{ChamadaFerramenta, Mensagem};
 
 use crate::efeitos::{self, EstadoEfeito, LivroEfeitos};
+use crate::fila::{DepositoFila, ItemFila};
 use crate::{EstadoExecucao, EventoAgente, Execucao, Observador, TipoPasso};
 #[cfg(test)]
 use crate::{DONO_LOCAL, TENANT_LOCAL};
@@ -98,6 +99,13 @@ CREATE TABLE IF NOT EXISTS eventos (
   corpo_json TEXT NOT NULL,
   PRIMARY KEY (execucao_id, seq)
 );
+CREATE TABLE IF NOT EXISTS orientacoes (
+  chave TEXT PRIMARY KEY,
+  execucao_id TEXT NOT NULL,
+  texto TEXT NOT NULL,
+  criada_em TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS orientacoes_execucao ON orientacoes(execucao_id);
 ";
 
 /// Versão do esquema. A 2 (fase F16) põe `tenant` e `dono` em cada execução.
@@ -310,6 +318,16 @@ impl Banco {
             "INSERT OR REPLACE INTO checkpoints (execucao_id, passo, corpo_json, criado_em) VALUES (?1, ?2, ?3, ?4)",
             params![e.id, e.passos.len() as i64, corpo, chrono::Utc::now().to_rfc3339()],
         )?;
+        if e.estado.terminou() {
+            tx.execute(
+                "DELETE FROM orientacoes WHERE execucao_id = ?1",
+                params![e.id],
+            )?;
+        } else {
+            for chave in &e.orientacoes_recebidas {
+                tx.execute("DELETE FROM orientacoes WHERE chave = ?1", params![chave])?;
+            }
+        }
         tx.commit()?;
         Ok(trocou)
     }
@@ -542,6 +560,29 @@ impl Banco {
         Ok(mudaram)
     }
 
+    /// As orientações da execução que ainda não entraram na conversa, na ordem de chegada.
+    pub fn orientacoes(&self, execucao: &str) -> Result<Vec<ItemFila>, ErroBanco> {
+        let c = self.conn();
+        let mut q = c.prepare(
+            "SELECT chave, texto, criada_em FROM orientacoes WHERE execucao_id = ?1 ORDER BY rowid",
+        )?;
+        let itens = q
+            .query_map(params![execucao], |r| {
+                Ok(ItemFila {
+                    // Só vale dentro de um processo: a fila dá outro.
+                    id: 0,
+                    chave: r.get(0)?,
+                    texto: r.get(1)?,
+                    criada_em: r
+                        .get::<_, String>(2)?
+                        .parse()
+                        .unwrap_or_else(|_| chrono::Utc::now()),
+                })
+            })?
+            .collect::<Result<_, _>>()?;
+        Ok(itens)
+    }
+
     /// O checkpoint de uma execução depois de `passo` passos (o mais próximo abaixo, se não
     /// houver exatamente esse).
     pub fn checkpoint(&self, id: &str, passo: u32) -> Result<Option<Execucao>, ErroBanco> {
@@ -575,6 +616,36 @@ impl Banco {
             params![corte],
         )?;
         Ok(n)
+    }
+}
+
+impl DepositoFila for Banco {
+    /// A que chega quando a execução acabou de terminar não tem mais para onde ir.
+    fn guardar(&self, execucao: &str, item: &ItemFila) -> Result<(), String> {
+        self.conn_firme()
+            .and_then(|c| {
+                c.execute(
+                    "INSERT INTO orientacoes (chave, execucao_id, texto, criada_em)
+                     SELECT ?1, ?2, ?3, ?4 WHERE NOT EXISTS (
+                       SELECT 1 FROM execucoes
+                       WHERE id = ?2 AND estado IN ('concluida','falhou','cancelada'))",
+                    params![
+                        item.chave,
+                        execucao,
+                        item.texto,
+                        item.criada_em.to_rfc3339()
+                    ],
+                )
+            })
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
+    fn apagar(&self, chave: &str) -> Result<(), String> {
+        self.conn()
+            .execute("DELETE FROM orientacoes WHERE chave = ?1", params![chave])
+            .map(|_| ())
+            .map_err(|e| e.to_string())
     }
 }
 
@@ -1226,6 +1297,47 @@ mod tests {
         b.salvar(&vitima).unwrap();
         let todas = b.carregar(10).unwrap();
         assert_eq!(todas[0].execucao.resposta.as_deref(), Some("nova"));
+    }
+
+    #[test]
+    fn orientacao_espera_em_disco_ate_a_conversa_com_ela_ser_gravada() {
+        let banco = Arc::new(Banco::em_memoria().unwrap());
+        let fila = || crate::fila::FilaOrientacoes::default().com_deposito(banco.clone());
+        let mut e = execucao();
+        banco.salvar(&e).unwrap();
+        let antes = fila();
+        for t in ["a", "b", "c", "d"] {
+            antes.empurrar(&e.id, t).unwrap();
+        }
+        let segunda = antes.pendentes(&e.id)[1].id;
+        assert!(antes.cancelar(&e.id, segunda));
+        // Saiu da fila, mas o zylos caiu antes de gravar: volta.
+        let modo = crate::fila::ModoFila::UmPorVez;
+        antes.retirar(&e.id, modo);
+        let depois = fila();
+        depois.repor(&e.id, banco.orientacoes(&e.id).unwrap());
+        let textos: Vec<_> = depois
+            .pendentes(&e.id)
+            .into_iter()
+            .map(|i| i.texto)
+            .collect();
+        assert_eq!(textos, ["a", "c", "d"]);
+        // Entrou e foi gravada: não volta mais.
+        let entrou = depois.retirar(&e.id, modo).remove(0);
+        e.orientacoes_recebidas.push(entrou.chave);
+        banco.salvar(&e).unwrap();
+        let no_disco: Vec<_> = banco
+            .orientacoes(&e.id)
+            .unwrap()
+            .into_iter()
+            .map(|i| i.texto)
+            .collect();
+        assert_eq!(no_disco, ["c", "d"]);
+        e.estado = EstadoExecucao::Concluida;
+        banco.salvar(&e).unwrap();
+        assert!(banco.orientacoes(&e.id).unwrap().is_empty());
+        depois.empurrar(&e.id, "tarde demais").unwrap();
+        assert!(banco.orientacoes(&e.id).unwrap().is_empty());
     }
 
     #[test]

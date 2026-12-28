@@ -1248,7 +1248,8 @@ impl zylos_agente::subagentes::Delegador for DelegadorGateway {
                 erro: e.erro.clone(),
                 gasto: e.gasto.clone(),
                 fontes_lidas: e.fontes_lidas.iter().cloned().collect(),
-                segundos_parado: parado,
+                // A espera pelo provedor também não come o prazo do pai (34.10).
+                segundos_parado: parado + e.gasto.segundos_esperando_provedor,
             },
             None => zylos_agente::subagentes::Delegado {
                 execucao_id: id.to_string(),
@@ -2605,6 +2606,9 @@ async fn montar(
         .com_governanca(Arc::new(governanca))
         .com_segredos(segredos_da_execucao(tenant, &cofre))
         .com_politica_http(pronto.bot.agente.http.clone())
+        .com_paciencia(zylos_agente::paciencia::Paciencia::do_ambiente(
+            &crate::bots_api::ambiente,
+        ))
         .com_limites_do_bot(Limites::default().com_bot(&pronto.bot.agente.limites))
         .com_precificador(Arc::new(PrecosDoOperador(st.precos.clone())))
         .com_recibos(st.seguranca.recibos.clone())
@@ -2633,6 +2637,8 @@ async fn montar(
         }));
         // F32.4: a reivindicação dos efeitos externos fica no mesmo SQLite do checkpoint.
         agente = agente.com_efeitos(b.clone());
+        // 34.10: a orientação que espera a vez também.
+        agente = agente.com_deposito_da_fila(b.clone());
     }
     agente = agente.com_observador(Arc::new(Espelho(vaga.clone())));
     // F34.12: "bot terminou" para os gatilhos do projeto.
@@ -4246,7 +4252,7 @@ pub async fn restaurar(st: &ExecucoesState) -> usize {
             continue;
         }
         let ajustes = religada.as_ref().map(|r| r.ajustes()).unwrap_or_default();
-        match montar(
+        let montado = montar(
             st,
             &e.tenant.clone(),
             &e.dono.clone(),
@@ -4256,8 +4262,16 @@ pub async fn restaurar(st: &ExecucoesState) -> usize {
             &e.escolha.clone(),
             e.worktree.clone().as_ref(),
         )
-        .await
-        {
+        .await;
+        if let (Ok(m), Some(b)) = (&montado, &st.banco) {
+            match b.orientacoes(&e.id) {
+                Ok(itens) => m.agente.repor_orientacoes(&e.id, itens),
+                Err(erro) => {
+                    tracing::warn!(%erro, execucao = %e.id, "não leu as orientações que esperavam")
+                }
+            }
+        }
+        match montado {
             Ok(m) if interrompida => {
                 let entrada = lancar(st, m, e, g.eventos, |agente, mut e, cancelar| async move {
                     agente.recuperar(&mut e, cancelar).await;

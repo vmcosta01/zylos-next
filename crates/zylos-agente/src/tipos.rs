@@ -428,6 +428,9 @@ pub struct Gasto {
     /// enquanto a filha espera alguém (B7).
     #[serde(default, skip_serializing_if = "e_zero")]
     pub segundos_esperando_subagentes: f64,
+    /// Tempo parado esperando o provedor voltar (34.10). Também não conta no limite de tempo.
+    #[serde(default, skip_serializing_if = "e_zero")]
+    pub segundos_esperando_provedor: f64,
     /// Subagentes que esta execução já criou (conta para `max_subagentes`).
     #[serde(default, skip_serializing_if = "zero_u32")]
     pub subagentes: u32,
@@ -485,15 +488,20 @@ impl Gasto {
         self.custo_usd = Some(self.custo_usd.unwrap_or(0.0) + c);
     }
 
+    /// O tempo parado que não conta no limite.
+    fn segundos_esperando(&self) -> f64 {
+        self.segundos_esperando_subagentes + self.segundos_esperando_provedor
+    }
+
     /// Ponto de partida do relógio de uma volta do laço (ver [`Gasto::ativos_desde`]).
     pub fn base_relogio(&self) -> f64 {
-        self.segundos_ativos + self.segundos_esperando_subagentes
+        self.segundos_ativos + self.segundos_esperando()
     }
 
     /// Segundos ativos desde `base` (de [`Gasto::base_relogio`]) e `inicio`, sem o tempo que
-    /// subagentes passaram esperando uma pessoa nesta volta.
+    /// subagentes passaram esperando uma pessoa, nem o da espera pelo provedor, nesta volta.
     pub fn ativos_desde(&self, base: f64, inicio: std::time::Instant) -> f64 {
-        (base + inicio.elapsed().as_secs_f64() - self.segundos_esperando_subagentes).max(0.0)
+        (base + inicio.elapsed().as_secs_f64() - self.segundos_esperando()).max(0.0)
     }
 }
 
@@ -624,6 +632,10 @@ pub struct Execucao {
     pub gasto: Gasto,
     pub criada_em: DateTime<Utc>,
     pub atualizada_em: DateTime<Utc>,
+    /// Parada até no máximo esta hora, esperando o provedor voltar (34.10). Continua
+    /// `Rodando`: se o zylos cair, ela volta com as outras.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub esperando_provedor_ate: Option<DateTime<Utc>>,
     /// Detecção de repetição: assinatura da última chamada e quantas vezes seguidas.
     #[serde(default)]
     pub ultima_assinatura: Option<String>,
@@ -708,6 +720,10 @@ pub struct Execucao {
     /// para esconder o valor em tudo o que se grava (ver `crate::valores_secretos`).
     #[serde(skip)]
     pub valores_secretos: Vec<String>,
+    /// Orientações que já entraram na conversa (34.10): quem grava a execução apaga a linha
+    /// delas na mesma transação.
+    #[serde(skip)]
+    pub orientacoes_recebidas: Vec<String>,
     /// Preenchido quando a execução foi bifurcada de outra.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origem: Option<Origem>,
