@@ -158,6 +158,12 @@ Saída: skill instalada, com a origem (repositório e licença) citada na docume
 | casos instáveis demais | original usa hora, aleatório ou ordem de dicionário | isolar a parte determinística antes de gravar |
 | `PluginTrap` no diff | o plugin WASM fez uma armadilha (acesso proibido) | consertar o plugin, não a gravação |
 
+**Passo 9 — Promover ao núcleo (opcional).**
+Entrada: o plugin já instalado e a pasta do código-fonte dele, com `Cargo.toml`, `Cargo.lock` e `src/lib.rs`.
+O que fazer: no painel do assimilador, escolha essa pasta no passo 5 da tela, aprove o pedido e clique em "6. Abrir o PR aprovado".
+O que esperar: um PR em rascunho. O CI recompila o plugin e repete o portão. Se a tela disser que o pacote tem dado que não pode ir para o repositório, tire o dado; quando for caminho do computador dentro do `.wasm`, compile de novo com `--remap-path-prefix`, instale e recomece este passo.
+Saída: plugin embutido no programa depois que o PR entrar.
+
 ## Referências Cruzadas
 
 - Código: `crates/zylos-assimilator/` (módulos `entrada`, `record`, `fuzz`, `diff`, `gate`, `selftest`, `rules`, `effects`, `original`, `porte`, `porte_wasm`, `valor`); exemplos em `crates/zylos-assimilator/examples/`; plugin via `crates/zylos-sandbox/`.
