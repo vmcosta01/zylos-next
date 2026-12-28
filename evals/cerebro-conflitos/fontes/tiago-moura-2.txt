@@ -1,0 +1,2 @@
+id=tiago-moura-2;tipo=nota;cliente=tiago-moura;data=2026-02-15
+Nota sobre a visita do perito Elias Couto ao barco de Tiago Moura. Para ele, o conserto do casco e da hélice foi estimado em {{tiago_moura_c1b}}, com o barco parado na doca. O perito tirou fotos, mediu a rachadura e deve juntar tudo ao processo de indenização.

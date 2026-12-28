@@ -1136,6 +1136,26 @@ async fn rodar_dentro(
         let de_bot = cfg.de_bot(pr, &mensagens);
         let escreveram = conformidade::modelos_dos_commits(&mensagens);
         let segue_documento = tem_documento && de_bot && !estado.reversoes.contains(&pr.numero);
+        // Registrado antes das outras regras: um PR que ainda não pode entrar também conta.
+        let mut outros_prs = std::collections::BTreeSet::new();
+        if segue_documento {
+            for execucao in conformidade::execucoes_dos_commits(&mensagens) {
+                outros_prs.extend(estado.outro_pr_da_execucao(&execucao, pr.numero));
+            }
+        }
+        let corpo = if segue_documento {
+            match forja.corpo(pr.numero).await {
+                Ok(c) => c.unwrap_or_default(),
+                Err(e) => {
+                    r.erros
+                        .push(format!("#{}: não li o corpo do PR: {e}", pr.numero));
+                    com_erro.insert(pr.numero, pr.sha.clone());
+                    continue;
+                }
+            }
+        } else {
+            String::new()
+        };
         if de_bot {
             let falta = match falta_ao_bot(forja, &*repo, cfg, pr, segue_documento).await {
                 Ok(f) => f,
@@ -1287,6 +1307,12 @@ async fn rodar_dentro(
             if escreveram.is_empty() {
                 motivos.push("os commits não dizem que modelo escreveu o PR, então não sei se outro o revisou".into());
             }
+            motivos.extend(outros_prs.iter().map(|n| {
+                format!(
+                    "a mesma conversa também fez o PR #{n}; a regra é uma conversa nova por tarefa"
+                )
+            }));
+            motivos.extend(conformidade::pede_sim_do_corpo(&corpo));
             decisao = com_motivos(decisao, motivos);
         }
         let por_regra = matches!(decisao, Decisao::PorRegra { .. });
@@ -2983,6 +3009,36 @@ mod testes_trem {
         sem_registro.prs[0].autor = "dono".into();
         let r = rodada_com_regras(&sem_registro, LIMPO, Some(&revisores), &mut com_sim("p1")).await;
         assert!(r.fora_da_fila[0].1.contains("docs/trackrecord.d/"), "{r:?}");
+    }
+
+    /// O que o bot deixou marcado no corpo do PR (como o simplificador que falhou) pede o sim.
+    #[tokio::test]
+    async fn marca_no_corpo_do_pr_pede_o_sim() {
+        let revisores = TresRevisores { terceiro: None };
+        let mut f = forja_de_bot();
+        f.corpo += &conformidade::marcar_pede_sim(&["o simplificador falhou".into()]);
+        let r = rodada_com_regras(&f, LIMPO, Some(&revisores), &mut Estado::default()).await;
+        assert!(r.mesclados.is_empty(), "{r:?}");
+        assert!(
+            r.esperando_sim[0].1[0].contains("simplificador falhou"),
+            "{r:?}"
+        );
+    }
+
+    /// Um PR barrado por falta de registro já conta: a mesma conversa não abre outro sem o sim.
+    #[tokio::test]
+    async fn segundo_pr_da_mesma_conversa_pede_o_sim() {
+        let revisores = TresRevisores { terceiro: None };
+        let mut estado = Estado::default();
+        let mut barrado = forja_de_bot();
+        barrado.arquivos.remove(0);
+        barrado.prs[0].numero = 7;
+        let r = rodada_com_regras(&barrado, LIMPO, Some(&revisores), &mut estado).await;
+        assert_eq!(r.fora_da_fila[0].0, 7, "{r:?}");
+
+        let r = rodada_com_regras(&forja_de_bot(), LIMPO, Some(&revisores), &mut estado).await;
+        assert!(r.mesclados.is_empty(), "{r:?}");
+        assert!(r.esperando_sim[0].1[0].contains("PR #7"), "{r:?}");
     }
 
     #[tokio::test]

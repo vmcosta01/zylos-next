@@ -1,0 +1,2 @@
+id=tiago-moura-3;tipo=documento;cliente=tiago-moura;data=2026-03-05
+Inventário do material de Tiago Moura feito na doca depois da colisão. A lista que vai para o seguro tem {{tiago_moura_m1v}} de pesca danificadas, entre redes de arrasto e de espera. O material foi fotografado e entregue ao técnico para conferência.

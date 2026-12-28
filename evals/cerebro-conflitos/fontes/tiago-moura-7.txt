@@ -1,0 +1,2 @@
+id=tiago-moura-7;tipo=documento;cliente=tiago-moura;data=2026-07-25
+Relatório da lancha de apoio sobre a colisão que atingiu Tiago Moura, assinado pelo comandante. No momento da batida havia {{tiago_moura_c2a}} no barco industrial, ambos sem ferimentos. O texto descreve a posição de cada barco no canal e o estado do mar naquela manhã.

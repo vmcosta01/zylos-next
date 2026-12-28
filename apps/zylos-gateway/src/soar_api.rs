@@ -912,7 +912,7 @@ pub fn assinar(segredo: &str, corpo: &[u8]) -> String {
     format!("sha256={}", hex::encode(m.finalize().into_bytes()))
 }
 
-fn assinatura_confere(segredo: &str, corpo: &[u8], cabecalho: &str) -> bool {
+pub(crate) fn assinatura_confere(segredo: &str, corpo: &[u8], cabecalho: &str) -> bool {
     let hexa = cabecalho
         .trim()
         .strip_prefix("sha256=")

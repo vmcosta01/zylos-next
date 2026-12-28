@@ -22,6 +22,10 @@ compactação, dobras ou a F52. Rode também antes de ligar um item novo.
 medir a 44.5 ou a 44.6, ponha `ZYLOS_ESTADO_COMPACTO` ou `ZYLOS_LEMBRANCA` em
 `ZYLOS_COMPACTACAO_CHAVES`, uma por vez):
 `cargo run -p zylos-exemplos --example 21_compactacao_dura`
+   Para a medição maior, só com fatos que mudam depois, use um arquivo de saída por mudança:
+`ZYLOS_COMPACTACAO_PLANO=mudanca ZYLOS_COMPACTACAO_SAIDA=<ARQUIVO> cargo run -p zylos-exemplos --example 21_compactacao_dura`
+   Se parar no meio (código 3: o provedor sumiu), o mesmo comando continua de onde parou, com o mesmo
+executável: guarde uma cópia dele e rode por ela.
 5. Meça as dobras, sem modelo:
 `cargo run -p zylos-exemplos --example 19_dobras_turnos`
 6. Meça a F52, sem modelo:
@@ -77,8 +81,8 @@ provedor muda.
 - O CCR guarda a saída inteira no depósito. A visão compacta não é a saída.
 - A poda de ferramentas é ligada por padrão. Com `ZYLOS_F52_PODA=sombra` ela
 só anuncia. Com `ZYLOS_F52_PODA=0` ela desliga.
-- O estado de 2 KB e a lembrança estão desligados por padrão. Ligue com
-`ZYLOS_ESTADO_COMPACTO=1` e `ZYLOS_LEMBRANCA=1`.
+- O estado de 2 KB está ligado por padrão. Com `ZYLOS_ESTADO_COMPACTO=0` ele
+desliga. A lembrança está desligada por padrão. Ligue com `ZYLOS_LEMBRANCA=1`.
 - A compactação ociosa age acima de 50% do limite, após 5 minutos sem chamada.
 `ZYLOS_COMPACTAR_OCIOSO_MIN` muda os minutos. `0` desliga.
 - O código não oferece um comando para medir economia sem rodar um exemplo.

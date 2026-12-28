@@ -28,6 +28,8 @@ const VERSAO: &str = "1.0.0";
 const TIPO_DO_PEDACO: &str = "application/offset+octet-stream";
 const PASTA: &str = ".tus";
 const VALIDADE_S: i64 = 24 * 60 * 60;
+/// Envios sem terminar por tenant: a cota conta bytes, e envios de 1 byte passariam por ela.
+const MAX_ABERTOS: usize = 100;
 /// Maior corpo de um `PATCH`; o cliente manda o arquivo em pedaços.
 const MAX_PEDACO: usize = 64 * 1024 * 1024;
 
@@ -79,6 +81,7 @@ enum Falha {
     ForaDoLugar,
     PassaDoTamanho,
     SemCota,
+    MuitosAbertos,
     Disco(std::io::Error),
 }
 
@@ -100,6 +103,10 @@ impl IntoResponse for Falha {
             Falha::PassaDoTamanho => (
                 StatusCode::PAYLOAD_TOO_LARGE,
                 "o pedaço passa do Upload-Length",
+            ),
+            Falha::MuitosAbertos => (
+                StatusCode::TOO_MANY_REQUESTS,
+                "há envios demais sem terminar; termine ou desista de algum",
             ),
             Falha::SemCota => (
                 StatusCode::PAYLOAD_TOO_LARGE,
@@ -284,10 +291,16 @@ pub(crate) fn ocupado(raiz: &Path) -> u64 {
 }
 
 fn abrir(raiz: &Path, tamanho: u64, pasta: &str, nome: &str) -> Result<String, Falha> {
+    let mut abertos = 0;
     for (lugar, envio) in envios(raiz) {
         if envio.venceu() {
             lugar.apagar();
+        } else if !envio.pronto {
+            abertos += 1;
         }
+    }
+    if abertos >= MAX_ABERTOS {
+        return Err(Falha::MuitosAbertos);
     }
     let destino = files_api::caminho(raiz, pasta, nome);
     if destino.is_some_and(|d| std::fs::symlink_metadata(d).is_ok()) {

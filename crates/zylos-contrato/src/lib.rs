@@ -15,6 +15,7 @@ pub mod crdt {
 }
 
 pub mod erros;
+pub mod robo;
 
 /// Projetos.
 pub mod projetos {

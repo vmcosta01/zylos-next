@@ -769,6 +769,7 @@ async fn rota_fora_da_lista_da_403_varrendo_o_roteador() {
     passaram.sort();
     let esperado = [
         "DELETE /celular/eu",
+        "DELETE /files/tus/:id",
         "GET /aprovacoes",
         "GET /aprovacoes/:id",
         "GET /bots",
@@ -781,14 +782,18 @@ async fn rota_fora_da_lista_da_403_varrendo_o_roteador() {
         "GET /threads",
         "GET /threads/:id",
         "GET /threads/:id/messages",
+        "PATCH /files/tus/:id",
         "POST /aprovacoes/:id/decidir",
         "POST /bots/:nome/executar",
         "POST /bots/:nome/perguntar",
+        "POST /celular/eu/fora",
         "POST /celular/eu/travar",
         "POST /celular/parear",
+        "POST /cerebro/anotar",
         "POST /execucoes/:id/cancelar",
         "POST /execucoes/:id/decidir",
         "POST /execucoes/:id/responder",
+        "POST /files/tus",
         "POST /threads",
         "POST /threads/:id",
         "POST /threads/:id/messages",
@@ -805,6 +810,38 @@ async fn rota_fora_da_lista_da_403_varrendo_o_roteador() {
         faltam.is_empty() && sobram.is_empty(),
         "faltam {faltam:?}; sobram {sobram:?}"
     );
+}
+
+/// F89.12: pela porta do celular a anotação chega ao caderno, e só a frase volta.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn o_celular_anota_e_nao_le_o_caderno() {
+    let r = roteadores().await;
+    let (id, token, _) = parear(&r).await;
+    let confirmar = format!("/api/v1/hermes/desktop/relay/devices/{id}/confirmar");
+    chamar_pc(&r.principal, pedido(Method::POST, &confirmar, None, None)).await;
+    let corpo = json!({
+        "chave": "c1", "texto": "Comprar café", "quando": "2026-12-26T10:00:00Z", "canal": "tela",
+    });
+    let anotar = "/api/v1/cerebro/anotar";
+    let anota = || pedido(Method::POST, anotar, Some(&token), Some(corpo.clone()));
+    // O aparelho nasce leitor: anotar muda o caderno, e quem deixa é o dono, no PC.
+    let (st, v) = chamar(&r.celular, anota()).await;
+    assert_eq!((st, &v["erro"]), (StatusCode::FORBIDDEN, &json!("papel")));
+    let papel = format!("/api/v1/hermes/desktop/relay/devices/{id}/papel");
+    let operador = json!({"papel": "operador"});
+    chamar_pc(
+        &r.principal,
+        pedido(Method::POST, &papel, None, Some(operador)),
+    )
+    .await;
+    let (st, v) = chamar(&r.celular, anota()).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!(v.as_object().unwrap().keys().collect::<Vec<_>>(), ["frase"]);
+    let caixa = "/api/v1/cerebro/caixa";
+    let (st, _) = chamar(&r.celular, pedido(Method::GET, caixa, Some(&token), None)).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    let (_, v) = chamar_pc(&r.principal, pedido(Method::GET, caixa, None, None)).await;
+    assert_eq!(v[0]["texto"], "Comprar café");
 }
 
 mod tls_fixado {

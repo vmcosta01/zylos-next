@@ -37,6 +37,9 @@ pub mod spaces;
 /// Conversas dos bots guardadas por Space.
 pub mod chat_store;
 
+/// Anotações feitas sem conexão, até o gateway confirmar (F89.12).
+pub mod anotar;
+
 pub mod auth;
 
 pub mod components;

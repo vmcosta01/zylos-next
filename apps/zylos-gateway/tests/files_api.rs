@@ -298,3 +298,28 @@ async fn html_baixa_como_anexo_opaco_e_arquivo_grande_e_recusado() {
     assert!(!d.path().join("g.bin").exists());
     let _ = header::CONTENT_TYPE;
 }
+
+#[tokio::test]
+async fn nome_com_acento_vai_e_volta() {
+    let d = tempfile::tempdir().unwrap();
+    let app = app(d.path());
+    let alvo = "name=a%C3%A7%C3%A3o%20c%C3%ADvel.txt";
+    let uri = format!("/api/v1/files?{alvo}");
+    let (st, _, _) = chamar(&app, Method::POST, &uri, b"oi".to_vec()).await;
+    assert_eq!(st, StatusCode::CREATED);
+    assert_eq!(
+        std::fs::read(d.path().join("ação cível.txt")).unwrap(),
+        b"oi"
+    );
+    let (_, lista, _) = chamar(&app, Method::GET, "/api/v1/files", vec![]).await;
+    assert!(String::from_utf8(lista).unwrap().contains("ação cível.txt"));
+    let baixar = format!("/api/v1/files/content?{alvo}");
+    let (st, bytes, h) = chamar(&app, Method::GET, &baixar, vec![]).await;
+    assert_eq!((st, bytes.as_slice()), (StatusCode::OK, b"oi".as_slice()));
+    assert_eq!(
+        h.get("content-disposition"),
+        "attachment; filename=\"a__o c_vel.txt\"; filename*=UTF-8''a%C3%A7%C3%A3o%20c%C3%ADvel.txt"
+    );
+    let (st, _, _) = chamar(&app, Method::DELETE, &uri, vec![]).await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+}

@@ -9,6 +9,7 @@ description = "Empresa de agentes do zylos: organograma com cargos e chefes, qua
 [dependencies]
 # F72.1: anexo em JSONL que aguenta queda no meio da linha.
 zylos-egress = { workspace = true }
+zylos-licoes = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 toml = "0.8"

@@ -1,0 +1,2 @@
+id=tiago-moura-8;tipo=nota;cliente=tiago-moura;data=2026-08-10
+Depoimento da testemunha Neusa Farias no processo de Tiago Moura, colhido no cartório. No momento da batida havia {{tiago_moura_c2b}} no barco industrial, e um deles gritou para avisar. Ela estava na beira do canal, consertando redes, e viu a manobra sem sinal.

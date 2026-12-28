@@ -31,7 +31,7 @@ A ordem prevista foi começar por 46.1 e 46.4, depois 46.2 e 46.6, em seguida 46
 
 - 46.2: falta prova em uso real do aceite: Esc em menos de 500 ms com agente travado e modificadores reais no Windows do PC.
 - 46.5: falta prova em uso real do aceite: cartão dos descartes no cockpit.
-- 46.9: falta prova em uso real do aceite: ligar `GitLocal.concessoes` a um chamador.
+- 46.9: ligada à fila de PRs (`zylos-cli prs conceder`); falta a prova em uso real no PC.
 
 Os demais itens estão concluídos com prova no registro e não têm blocker registrado.
 
@@ -39,7 +39,7 @@ Os demais itens estão concluídos com prova no registro e não têm blocker reg
 
 1. Validar 46.2 no Windows do PC: Esc encerra o controle em menos de 500 ms com agente travado e modificadores reais.
 2. Validar 46.5 no cockpit: descartes do escritor de rastro aparecem no cartão previsto.
-3. Ligar `GitLocal.concessoes` a um chamador para validar 46.9.
+3. Provar a 46.9 na fila do PC: envio fora do prefixo recusado e revogação valendo na hora.
 4. Confirmar no registro os três itens acima como concluídos com prova, mantendo os demais como estão.
 
 ## 5. Perguntas Abertas

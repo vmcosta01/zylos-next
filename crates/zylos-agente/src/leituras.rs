@@ -21,6 +21,15 @@ fn hash_de(conteudo: &str) -> u64 {
     hasher.finish()
 }
 
+/// O que identifica uma leitura de `arquivos.ler`: o caminho e a faixa pedida.
+pub fn chave(argumentos: &serde_json::Value) -> Option<String> {
+    let caminho = argumentos["caminho"].as_str()?;
+    Some(format!(
+        "{caminho}|{}|{}",
+        argumentos["inicio_linha"], argumentos["max_linhas"]
+    ))
+}
+
 /// Registro de leituras de uma execução de agente.
 ///
 /// A chave identifica exatamente o que foi pedido ao leitor de arquivo (caminho +
@@ -68,6 +77,13 @@ impl Leituras {
 
         self.registro.insert(chave.to_owned(), (novo_hash, passo));
         None
+    }
+
+    /// A leitura voltou inteira neste passo: é para ela que a próxima nota aponta.
+    pub fn releu(&mut self, chave: &str, passo: u32) {
+        if let Some((_, antigo)) = self.registro.get_mut(chave) {
+            *antigo = passo;
+        }
     }
 
     /// Nada registrado (para não ir vazio no checkpoint).
