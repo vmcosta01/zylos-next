@@ -15,7 +15,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`contexto`](#contexto) | 3 |
 | [`dados`](#dados) | 1 |
 | [`design`](#design) | 1 |
-| [`documentos`](#documentos) | 2 |
+| [`documentos`](#documentos) | 5 |
 | [`estudo`](#estudo) | 6 |
 | [`git`](#git) | 5 |
 | [`github`](#github) | 3 |
@@ -133,8 +133,11 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
+| `documentos.abrir` | leitura | `caminho`* | Abre um documento grande (PDF, DOCX, HTML, planilha, texto) sem trazer o conteúdo: mostra tamanho, quantas partes tem e as seções. Depois leia com documentos.ler; num programa, o texto vem inteiro para uma variável. |
 | `documentos.buscar` | leitura | `colecao`, `consulta`*, `enxugar`, `limite` | Busca nos documentos indexados (por palavras e por significado) e devolve os trechos mais relevantes, com o documento e a seção de cada um. Sem `colecao`, busca em todas. |
 | `documentos.importar` | escrita local | `caminho`*, `colecao` | Indexa um arquivo ou uma pasta do espaço de trabalho (Markdown, texto, HTML, DOCX, PDF) para buscar depois com documentos.buscar. |
+| `documentos.ler` | leitura | `ate`, `caminho`*, `de` | Lê partes de um documento aberto. Chamado direto, vem até 11 mil caracteres por vez; dentro de um programa, vem tudo o que foi pedido. |
+| `documentos.procurar` | leitura | `caminho`*, `regex`, `texto`* | Procura texto no documento inteiro, linha por linha. Sem regex, ignora maiúsculas e acentos; com regex, usa expressão regular. |
 
 ## estudo
 

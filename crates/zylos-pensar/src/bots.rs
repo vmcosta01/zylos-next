@@ -71,6 +71,9 @@ struct BotToml {
 /// verificar_coordenador = true  # F40.5: coordenador de projeto passa por um verificador
 /// simplificar = true       # padrão: depois dos testes verdes, uma passada do simplificador-codigo
 /// podar_testes = true      # padrão: testes criados ou mudados passam pelo verificador-poda
+/// conferir_leitura = true  # padrão: avisa quando sobrou parte de documento grande sem ler
+/// conferir_partes = true   # padrão: pedido com várias partes volta se alguma ficou sem resposta
+/// conferir_fatos = true    # padrão: dado específico sem fonte volta para buscar ou dizer que não sabe
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
@@ -87,6 +90,15 @@ pub struct SecaoEncerrar {
     /// Poda automática de testes (versão zylos do prune-tests da caldoai).
     #[serde(default = "verdadeiro")]
     pub podar_testes: bool,
+    /// 68.15: documento grande lido até o fim, ou aviso do que faltou.
+    #[serde(default = "verdadeiro")]
+    pub conferir_leitura: bool,
+    /// 68.15: todas as partes do pedido respondidas.
+    #[serde(default = "verdadeiro")]
+    pub conferir_partes: bool,
+    /// 68.15: dado específico só com fonte; sem ela, o bot diz que não sabe.
+    #[serde(default = "verdadeiro")]
+    pub conferir_fatos: bool,
 }
 
 fn verdadeiro() -> bool {
@@ -101,6 +113,9 @@ impl Default for SecaoEncerrar {
             verificar_coordenador: true,
             simplificar: true,
             podar_testes: true,
+            conferir_leitura: true,
+            conferir_partes: true,
+            conferir_fatos: true,
         }
     }
 }
@@ -1385,6 +1400,8 @@ mod testes_agente {
         assert!(bot.agente.encerrar.verificar_coordenador);
         assert!(bot.agente.encerrar.simplificar);
         assert!(bot.agente.encerrar.podar_testes);
+        let e = bot.agente.encerrar;
+        assert!(e.conferir_leitura && e.conferir_partes && e.conferir_fatos);
         std::fs::write(
             b.join("bot.toml"),
             "provedor = \"x\"\n[encerrar]\ntestar = false\nexigir_mudanca = true\nsimplificar = false\npodar_testes = false\n",

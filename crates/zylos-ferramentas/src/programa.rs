@@ -229,6 +229,10 @@ pub fn valor_para_programa(s: &Saida) -> Value {
     if let Some(t) = s.completa.as_ref().filter(|_| !s.comuns().deu_errado()) {
         return Value::String(t.clone());
     }
+    // 68.15: a ferramenta que pagina para o modelo entrega ao programa o texto inteiro.
+    if let Some(t) = s.dados.as_ref().and_then(|d| d["para_programa"].as_str()) {
+        return Value::String(t.to_string());
+    }
     let texto: Vec<&str> = s
         .partes
         .iter()

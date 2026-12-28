@@ -2745,6 +2745,12 @@ async fn montar(
         simplificar: enc.simplificar,
         podar_testes: enc.podar_testes,
     });
+    // 68.15: documento lido até o fim, pedido todo respondido e fato com fonte.
+    agente = agente.com_conferencia(zylos_agente::conferencia::Config {
+        leitura: enc.conferir_leitura,
+        partes: enc.conferir_partes,
+        fatos: enc.conferir_fatos,
+    });
     // F38.10: tarefa grande começa no modo plano e só muda algo depois de a pessoa aprovar um
     // resumo simples ("teste rápido" passa, com registro). A variável do sistema, quando não
     // está vazia, manda; senão vale o ajuste da tela (padrão: só bot que programa).
