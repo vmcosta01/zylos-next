@@ -2354,12 +2354,13 @@ fn travada_min() -> i64 {
 /// O que se sabe da execução de uma conversa para decidir se ela travou.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Andamento {
-    pub(crate) esperando_pessoa: bool,
+    /// Uma pessoa ou o provedor (34.10).
+    pub(crate) esperando: bool,
     pub(crate) atualizada_em: chrono::DateTime<chrono::Utc>,
 }
 
 /// Por que uma conversa em andamento (`fazendo`) travou, se travou. Sem execução na memória
-/// (o zylos reiniciou ou ela sumiu) é travada na hora; esperando uma pessoa nunca é.
+/// (o zylos reiniciou ou ela sumiu) é travada na hora; esperando alguém nunca é.
 pub(crate) fn motivo_travada(
     fazendo: bool,
     execucao: Option<Andamento>,
@@ -2371,7 +2372,7 @@ pub(crate) fn motivo_travada(
     }
     match execucao {
         None => Some("a execução dela não está mais rodando (o zylos pode ter reiniciado)".into()),
-        Some(a) if a.esperando_pessoa => None,
+        Some(a) if a.esperando => None,
         Some(a) => {
             let min = (agora - a.atualizada_em).num_minutes();
             (min >= limite_min).then(|| format!("está sem novidade há {min} min"))
@@ -2398,9 +2399,12 @@ fn travadas(
             .as_ref()
             .and_then(|id| st.execucoes.get(id).map(|e| e.value().clone()))
             .and_then(|e| {
-                e.execucao.lock().ok().map(|x| Andamento {
-                    esperando_pessoa: x.estado.aguardando(),
-                    atualizada_em: x.atualizada_em,
+                e.execucao.lock().ok().map(|x| {
+                    let esperando_provedor = x.esperando_provedor_ate.is_some_and(|t| t > agora);
+                    Andamento {
+                        esperando: x.estado.aguardando() || esperando_provedor,
+                        atualizada_em: x.atualizada_em,
+                    }
                 })
             });
         let Some(motivo) = motivo_travada(fazendo, execucao, agora, limite) else {
@@ -5607,7 +5611,7 @@ mod tests {
     fn travada_so_quando_fazendo_sem_novidade_ou_sem_execucao() {
         let agora = chrono::Utc::now();
         let ha = |min: i64| Andamento {
-            esperando_pessoa: false,
+            esperando: false,
             atualizada_em: agora - chrono::Duration::minutes(min),
         };
         assert_eq!(motivo_travada(false, None, agora, 30), None);
@@ -5619,7 +5623,7 @@ mod tests {
             .unwrap()
             .contains("31 min"));
         let esperando = Andamento {
-            esperando_pessoa: true,
+            esperando: true,
             ..ha(500)
         };
         assert_eq!(motivo_travada(true, Some(esperando), agora, 30), None);

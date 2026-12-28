@@ -85,7 +85,9 @@ mod testes {
     use futures::executor::block_on;
 
     use super::*;
-    use crate::navegador::Quadro;
+    use zylos_extensao_nucleo::acao::{Desfecho, Passo, Tela};
+
+    use crate::navegador::{Conteudo, Quadro};
 
     const PAGINA: &str = "https://liberado.test/a";
 
@@ -126,6 +128,21 @@ mod testes {
                 return Err("nada está selecionado".into());
             }
             Ok(pagina(documento))
+        }
+
+        async fn olhar(&self, _aba: i32, _documento: &str) -> Result<Tela, String> {
+            Err("a leitura não olha controles".into())
+        }
+
+        async fn agir(
+            &self,
+            _aba: i32,
+            _documento: &str,
+            _passo: &Passo,
+            _impressao: Option<&str>,
+            _conteudos: &[Conteudo],
+        ) -> Result<Desfecho, String> {
+            Err("a leitura não age".into())
         }
     }
 

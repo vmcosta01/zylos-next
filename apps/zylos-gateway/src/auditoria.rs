@@ -166,6 +166,8 @@ pub fn acao(metodo: &Method, caminho: &str) -> Option<&'static str> {
         ("PUT", ["pje", "liberacoes", _]) => "pje.liberar_sigiloso",
         ("DELETE", ["pje", "liberacoes", _]) => "pje.revogar_sigiloso",
         ("PUT", ["cotas", _]) => "cota.definir",
+        // 90.5: ligar ou desligar o que nasce desligado.
+        ("PUT", ["recursos", _]) => "recurso.mudar",
         // F29: pareamento de celulares.
         ("POST", ["hermes", "desktop", "relay", "pair-code"]) => "celular.codigo",
         ("POST", ["hermes", "desktop", "relay", "pair"]) | ("POST", ["celular", "parear"]) => {
@@ -291,6 +293,10 @@ mod tests {
         assert_eq!(
             acao(&Method::PUT, "/api/v1/cotas/acme"),
             Some("cota.definir")
+        );
+        assert_eq!(
+            acao(&Method::PUT, "/api/v1/recursos/x"),
+            Some("recurso.mudar")
         );
         assert_eq!(acao(&Method::GET, "/api/v1/tokens"), None);
         assert_eq!(acao(&p, "/api/v1/bots/x/executar"), None);

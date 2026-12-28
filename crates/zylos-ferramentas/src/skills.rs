@@ -591,6 +591,25 @@ fn arquivos_da(pasta: &Path) -> Vec<String> {
     v
 }
 
+/// Todos os arquivos da pasta, sem teto de quantidade nem de profundidade e sem seguir
+/// links. `arquivos_da` continua com os tetos para quem só lista.
+fn todos_arquivos(pasta: &Path) -> Vec<String> {
+    let mut v: Vec<String> = walkdir::WalkDir::new(pasta)
+        .follow_links(false)
+        .into_iter()
+        .flatten()
+        .filter(|e| e.file_type().is_file())
+        .filter_map(|e| {
+            e.path()
+                .strip_prefix(pasta)
+                .ok()
+                .map(|p| p.to_string_lossy().replace('\\', "/"))
+        })
+        .collect();
+    v.sort();
+    v
+}
+
 /// Versão da skill (F40.9): os 12 primeiros dígitos hex do SHA-256 dos arquivos da pasta, na
 /// ordem de `arquivos_da`; para cada um entram o caminho relativo, um byte 0, o conteúdo e
 /// outro byte 0. Lê no máximo `MAX_COPIA` bytes no total; arquivo ilegível entra só pelo
@@ -602,13 +621,28 @@ pub fn versao(pasta: &Path) -> String {
 }
 
 /// O SHA-256 inteiro (hex) que [`versao`] corta: a impressão digital da pasta no
-/// `skills.lock` (F51.4).
+/// `skills.lock` (F51.4). Cobre todos os arquivos da pasta, sem teto de quantidade nem de
+/// profundidade; lê no máximo `MAX_COPIA` bytes no total, e arquivo além do teto entra pelo
+/// caminho e pelo tamanho.
 pub fn impressao(pasta: &Path) -> String {
+    impressao_com_filtro(pasta, |_| true)
+}
+
+/// Como [`impressao`], mas sem o `zylos-origem.json` da raiz da pasta: a marca é gravada
+/// depois da cópia, então a impressão dela não pode depender da própria marca. O `__pycache__`
+/// também fica fora: o Python o cria quando a skill roda, e ela pareceria mudada.
+pub(crate) fn impressao_sem_origem(pasta: &Path) -> String {
+    impressao_com_filtro(pasta, |rel| {
+        rel != ARQUIVO_ORIGEM && !rel.split('/').any(|p| p == "__pycache__")
+    })
+}
+
+fn impressao_com_filtro(pasta: &Path, incluir: impl Fn(&str) -> bool) -> String {
     use sha2::{Digest, Sha256};
     use std::io::Read;
     let mut h = Sha256::new();
     let mut lidos = 0u64;
-    for rel in arquivos_da(pasta) {
+    for rel in todos_arquivos(pasta).into_iter().filter(|r| incluir(r)) {
         h.update(rel.as_bytes());
         h.update([0u8]);
         let restante = MAX_COPIA.saturating_sub(lidos);
@@ -618,6 +652,8 @@ pub fn impressao(pasta: &Path) -> String {
                     lidos += n;
                 }
             }
+        } else if let Ok(m) = std::fs::symlink_metadata(pasta.join(&rel)) {
+            h.update(m.len().to_le_bytes());
         }
         h.update([0u8]);
     }

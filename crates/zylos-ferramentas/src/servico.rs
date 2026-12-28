@@ -78,7 +78,7 @@ impl Ferramenta for Iniciar {
             ErroFerramenta::ArgumentosInvalidos(format!("linguagem desconhecida: {nome}"))
         })?;
         let codigo = a["codigo"].as_str().unwrap_or_default().to_string();
-        recusar_catastrofico(linguagem, &codigo, &raiz)?;
+        recusar_catastrofico(linguagem.nome(), &codigo, &raiz)?;
         let porta = a["porta"]
             .as_u64()
             .and_then(|p| u16::try_from(p).ok())

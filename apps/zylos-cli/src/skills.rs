@@ -151,10 +151,17 @@ pub fn rodar(a: ArgsSkills) -> Result<()> {
                     .ok_or_else(|| anyhow!("nenhuma pasta de skills configurada"))?,
             };
             let hosts = skills::hosts_aceitos(&|k| std::env::var(k).ok());
-            let previa = skills_importar::previa(&origem, &raiz, &hosts).map_err(|e| anyhow!(e))?;
+            let mut previa =
+                skills_importar::previa(&origem, &raiz, &hosts).map_err(|e| anyhow!(e))?;
+            let osv = zylos_ferramentas::osv::Osv::do_ambiente(&|k| std::env::var(k).ok())
+                .map_err(|e| anyhow!(e))?;
+            tokio::task::block_in_place(|| {
+                tokio::runtime::Handle::current()
+                    .block_on(skills_importar::conferir_dependencias(&mut previa, &osv))
+            });
             println!("{}", previa.texto());
             if previa.bloqueada() {
-                bail!("a varredura bloqueou esta skill; nada foi instalado");
+                bail!("esta skill está bloqueada pelos avisos acima; nada foi instalado");
             }
             let pergunta = if previa.licenca_copyleft {
                 "A licença é copyleft. Instalar mesmo assim? [s/N] "

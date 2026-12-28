@@ -9,6 +9,7 @@ use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use zylos_juridico::cnj::Numero;
+use zylos_juridico::cobertura::{data_ordenavel, PecaAutos};
 use zylos_juridico::{indice_autos, mni};
 
 use super::cliente::{self, Credencial, Endereco};
@@ -306,6 +307,47 @@ pub fn guardado(estado: &Estado, numero20: &str) -> Result<Vec<Guardado>> {
                 lido_em,
             });
         }
+    }
+    Ok(v)
+}
+
+/// Os documentos do grau como peças: os guardados, com o texto, e os que o tribunal lista e não
+/// estão aqui, com o motivo.
+pub fn pecas(estado: &Estado, numero20: &str, g: &Guardado) -> Result<Vec<PecaAutos>> {
+    let pasta = pasta_do_grau(estado, numero20, g.grau);
+    let com_grau = |id: &str| format!("{}g-{id}", g.grau);
+    let mut v = Vec::new();
+    for e in &g.entradas {
+        v.push(PecaAutos {
+            id: com_grau(&e.id),
+            titulo: e.descricao.clone(),
+            data: e.data.as_deref().and_then(data_ordenavel),
+            pagina_inicio: 1,
+            paginado: e.paginado,
+            paginas: ler_json(&pasta.join(format!("{}.paginas.json", e.id)))?.unwrap_or_default(),
+            falta: None,
+            iguais: e.iguais.iter().map(|i| com_grau(i)).collect(),
+        });
+    }
+    for d in &g.processo.documentos {
+        let id = com_grau(&d.id);
+        if v.iter().any(|p| p.tem_id(&id)) {
+            continue;
+        }
+        let motivo = if mni::pode_ser_intimacao(d) {
+            "não baixada: pode ser intimação, abra no PJe"
+        } else if d.sigiloso() {
+            "não baixada: documento sigiloso"
+        } else {
+            "ainda não baixada do PJe"
+        };
+        v.push(PecaAutos {
+            id,
+            titulo: d.descricao.clone(),
+            data: d.data.as_deref().and_then(data_ordenavel),
+            falta: Some(motivo.into()),
+            ..Default::default()
+        });
     }
     Ok(v)
 }

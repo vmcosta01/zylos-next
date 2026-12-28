@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <title>Formulário 12</title>
+</head>
+<body>
+    <form method="post" action="/recebido-12">
+        <label for="assunto">Assunto</label>
+        <select id="assunto" name="assunto">
+            <option value="">Escolha</option>
+            <option value="contrato">Contrato</option>
+            <option value="outro">Outro</option>
+        </select>
+        <div id="descricao" hidden>
+            <label for="descricao-assunto">Descreva o assunto</label>
+            <input id="descricao-assunto" name="descricao" type="text">
+        </div>
+        <button type="submit">Enviar formulário</button>
+    </form>
+    <script>
+        document.getElementById('assunto').addEventListener('change', function (evento) {
+            document.getElementById('descricao').hidden = evento.target.value !== 'outro';
+        });
+    </script>
+</body>
+</html>

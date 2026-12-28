@@ -258,7 +258,8 @@ impl Sessao {
     }
 
     /// Roda um comando no terminal do editor e espera terminar (create → wait_for_exit →
-    /// output → release). Cancelado, mata o comando.
+    /// output → release). Cancelado, mata o comando. `ao_abrir` recebe o id do terminal assim que
+    /// ele abre, para mostrá-lo numa ferramenta antes do `release`.
     pub async fn rodar_no_terminal(
         &self,
         comando: &str,
@@ -266,6 +267,7 @@ impl Sessao {
         cwd: Option<&str>,
         limite_bytes: u64,
         cancelar: &CancellationToken,
+        ao_abrir: &(dyn Fn(&str) + Send + Sync),
     ) -> Result<SaidaTerminal, ErroRpc> {
         if !self.editor.terminal {
             return Err(ErroRpc::novo(-32601, "o editor não tem terminal pelo ACP"));
@@ -282,6 +284,7 @@ impl Sessao {
             .as_str()
             .ok_or_else(|| ErroRpc::interno("terminal/create sem terminalId"))?
             .to_string();
+        ao_abrir(&tid);
         let ids = json!({"sessionId": self.id, "terminalId": tid});
         let espera = self.conexao.pedir("terminal/wait_for_exit", ids.clone());
         let fim = tokio::select! {
@@ -324,6 +327,10 @@ pub trait Motor: Send + Sync + 'static {
     }
     /// Sabe reabrir conversas (`session/load`)?
     fn carrega_sessoes(&self) -> bool {
+        false
+    }
+    /// Usa os servidores MCP por HTTP que o editor passa? (os stdio valem para todo agente)
+    fn mcp_http(&self) -> bool {
         false
     }
     fn modos(&self) -> Vec<Modo> {
@@ -437,10 +444,9 @@ impl Tratador for Agente {
                     "protocolVersion": VERSAO_PROTOCOLO,
                     "agentCapabilities": {
                         "loadSession": self.motor.carrega_sessoes(),
-                        // Imagem vira só "[imagem]" e servidores MCP do editor não são
-                        // usados: não anunciamos o que não fazemos.
+                        // Imagem vira só "[imagem]": não anunciamos o que não fazemos.
                         "promptCapabilities": {"image": false, "audio": false, "embeddedContext": true},
-                        "mcpCapabilities": {"http": false, "sse": false},
+                        "mcpCapabilities": {"http": self.motor.mcp_http(), "sse": false},
                     },
                     "authMethods": self.motor.metodos_autenticacao(),
                     "agentInfo": self.motor.info(),

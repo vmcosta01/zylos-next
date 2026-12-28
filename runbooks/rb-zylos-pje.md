@@ -14,7 +14,8 @@
   processo pelo MNI, o serviço que o tribunal oferece para sistemas externos.
 - **`juridico.autos` com `processo` (85.2).** Os documentos lidos entram no índice dos autos. A
   busca devolve o trecho com o documento, a página e a linha, sem voltar ao tribunal. Consultar de
-  novo só baixa o que ainda não entrou, até 20 documentos por vez.
+  novo só baixa o que ainda não entrou, até 20 documentos por vez. Para ler peça por peça, conferir
+  o que ficou sem leitura e montar a ordem de leitura, veja a seção 9 do `rb-zylos-juridico.md`.
 
 O que ele não faz, de propósito: listar avisos, abrir o teor de intimação e protocolar. Essas
 operações não existem no código. Documento cujo nome parece uma intimação ou citação aparece na

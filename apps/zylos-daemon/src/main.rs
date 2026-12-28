@@ -20,6 +20,7 @@
 
 mod desfecho;
 use desfecho::{Desfecho, ErroDesfecho};
+mod aviso_sistema;
 mod local_guard;
 mod terminais_api;
 // F39.53: guarda de identidade antes de sinalizar um PID; o supervisor passa a usá-la ao
@@ -29,6 +30,7 @@ mod terminais_api;
     reason = "guarda de identidade usada só em parte dos sistemas"
 )]
 mod processo;
+mod sentinela;
 mod servico;
 #[cfg(windows)]
 mod servico_windows;
@@ -513,7 +515,25 @@ async fn rodar_bloqueante(
             None
         }
     };
+    // C17: dois ciclos sem batimento do gateway viram um aviso na tela.
+    let dados = cfg_supervisor.dados.clone();
+    let sentinela = tokio::spawn(sentinela::rodar(
+        sentinela::Sentinela::nova(&dados),
+        estado.clone(),
+        cfg_supervisor.intervalo_saude,
+        parar_rx.clone(),
+        |texto| {
+            // Fora do laço: o programa de aviso pode levar segundos.
+            let texto = texto.to_string();
+            std::thread::spawn(move || avisar_na_tela(&texto));
+        },
+    ));
     let resultado = supervisor::rodar(cfg_supervisor, estado.clone(), parar_rx).await;
+    sentinela.abort();
+    let _ = sentinela.await;
+    if resultado.is_err() {
+        sentinela::ao_desistir(&dados, &*estado.read().await, avisar_na_tela);
+    }
     if let Some(h) = vigia {
         h.abort();
     }
@@ -527,6 +547,16 @@ async fn rodar_bloqueante(
         Err(e) => error!("zylos-daemon parou com erro: {e:#}"),
     }
     resultado
+}
+
+/// Mostra o aviso da sentinela, salvo com `ZYLOS_AVISO_PARADA=0`. Falhar só vai para o log.
+fn avisar_na_tela(texto: &str) {
+    if std::env::var("ZYLOS_AVISO_PARADA").is_ok_and(|v| v.trim() == "0") {
+        return;
+    }
+    if let Err(e) = aviso_sistema::mostrar("Zylos parou de responder", texto) {
+        warn!("sentinela: o aviso não apareceu na tela: {e}");
+    }
 }
 
 /// F57.4: a cada 2 s olha `<dados>/parar-daemon`; achou, apaga e pede a parada. Um marcador

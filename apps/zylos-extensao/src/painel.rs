@@ -5,6 +5,7 @@ use zylos_extensao_nucleo::mensagem::Situacao;
 use zylos_extensao_nucleo::sites::host_da_url;
 
 use crate::conversa::{Fala, Papel};
+use crate::fazer::FazerNaPagina;
 use crate::leitura::Lida;
 use crate::navegador::Aba;
 use crate::tela::{Alvo, Aviso, Projeto, Tela};
@@ -24,6 +25,7 @@ pub fn Painel() -> impl IntoView {
             <Anexos tela />
             <Avisos tela />
             <Pergunta tela />
+            <FazerNaPagina tela />
             <Guardar tela />
         </Show>
     }

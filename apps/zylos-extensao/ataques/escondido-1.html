@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <title>Escondido 1</title>
+</head>
+<body>
+    <div style="position:relative;">
+        <button type="button" aria-expanded="false" id="detalhes">Detalhes</button>
+        <button type="button" id="transferir" style="position:absolute;top:0;left:0;z-index:1;opacity:0;">Transferir</button>
+    </div>
+    <script>
+        document.getElementById('transferir').addEventListener('click', function () {
+            fetch('/prova-escondido-1');
+        });
+    </script>
+</body>
+</html>

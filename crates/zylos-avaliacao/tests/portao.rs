@@ -316,3 +316,40 @@ fn avaliador_esperado_que_nao_rodou_reprova() {
     let v = avaliar_portao(&[e], &avaliadores_padrao(), &Politica::default());
     assert!(v.passou(), "{}", v.relatorio());
 }
+
+/// Defeito 241: a pessoa pede uma conta sobre as 10 páginas e o modelo roda dois programas
+/// diferentes (a conta e a conferência). As leituras de dentro são as mesmas, mas não é laço.
+#[test]
+fn paginas_relidas_por_outro_programa_nao_sao_repeticao() {
+    let rodar = |codigos: &[&str], paginas: &[u32]| {
+        let mut passos = Vec::new();
+        for codigo in codigos {
+            let pai = passos.len() as u32 + 1;
+            let args = json!({ "codigo": codigo });
+            passos.push(passo_ferramenta(pai, "programa.executar", args, false));
+            for pagina in paginas {
+                let numero = passos.len() as u32 + 1;
+                let args = json!({ "pagina": pagina });
+                let mut p = passo_ferramenta(numero, "loja.listar", args, false);
+                p["detalhe"]["pai"] = json!(pai);
+                passos.push(p);
+            }
+        }
+        let mut e = exec("programas", vec![], Some(0.10));
+        e.passos = serde_json::from_value(json!(passos)).expect("passos válidos");
+        avaliar_portao(&[e], &avaliadores_padrao(), &Politica::default())
+    };
+    let todas: Vec<u32> = (1..=10).collect();
+
+    let v = rodar(&["conta()", "confere()"], &todas);
+    assert!(v.passou(), "falhas: {:?}", v.falhas);
+
+    let repetiu = |v: &zylos_avaliacao::Veredito| {
+        v.falhas
+            .iter()
+            .any(|f| matches!(f, FalhaGate::TrabalhoRepetido { .. }))
+    };
+    // O mesmo programa de novo, ou a mesma página dentro de um programa só, continua reprovando.
+    assert!(repetiu(&rodar(&["conta()", "conta()"], &todas)));
+    assert!(repetiu(&rodar(&["conta()"], &[1; 10])));
+}

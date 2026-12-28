@@ -6,6 +6,7 @@
 
 # == Só fala com a própria máquina (gateway local, navegador local, sandbox, modelos locais).
 apps/zylos-cli/src/acp.rs  # Fala apenas com o gateway local do próprio zylos para gerenciar bots e aprovações.
+apps/zylos-cli/src/acp_editor/mod.rs  # 27.23: só fala com o gateway do próprio zylos (anuncia o editor, busca pedidos e responde); os servidores MCP do editor são chamados pelo cliente de zylos-ferramentas/src/mcp.rs.
 apps/zylos-cli/src/aprovacoes.rs  # Consulta e decide aprovações no servidor local do zylos.
 apps/zylos-cli/src/autoinicio.rs  # Checa endpoint local para verificar se o serviço já subiu.
 apps/zylos-cli/src/avaliar.rs  # Ferramenta de avaliação que envia dados ao coletor local do zylos.

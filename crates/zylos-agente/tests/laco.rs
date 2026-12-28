@@ -504,7 +504,12 @@ async fn chamada_com_chave_interna_do_serde_json_se_rele_igual_e_nao_roda() {
     let e = a.executar(pedido("anota"), CancellationToken::new()).await;
     let mut relida: Execucao = serde_json::from_str(&serde_json::to_string(&e).unwrap()).unwrap();
     assert_eq!(relida.pendentes, e.pendentes);
+    assert_eq!(relida.mensagens, e.mensagens);
     if relida.estado == EstadoExecucao::AguardandoAprovacao {
+        // Quem aprova vê os argumentos já contidos.
+        let args = &e.pendentes[0].argumentos;
+        assert!(args[zylos_pensar::falhas::ARGUMENTOS_INVALIDOS].is_string());
+        assert!(!zylos_pensar::falhas::tem_chave_interna(args));
         a.retomar(
             &mut relida,
             Decisao {
@@ -523,6 +528,26 @@ async fn chamada_com_chave_interna_do_serde_json_se_rele_igual_e_nao_roda() {
     assert_eq!(relida.estado, EstadoExecucao::Concluida);
     assert!(feitas.lock().unwrap().is_empty());
     assert!(resultados(&relida)[0].2, "o modelo recebe o erro");
+}
+
+/// O histórico que chega pronto (AG-UI) também precisa se reler igual depois de gravado.
+#[test]
+fn historico_com_chave_interna_do_serde_json_se_rele_igual() {
+    let mut p = pedido("continua");
+    p.historico = vec![Mensagem::Assistente {
+        partes: vec![],
+        chamadas: vec![ChamadaFerramenta {
+            id: "n1".into(),
+            nome: "notas.anotar".into(),
+            argumentos: json!({
+                "texto": "comprar pão",
+                "$serde_json::private::RawValue": "{}",
+            }),
+        }],
+    }];
+    let e = Execucao::nova(p);
+    let relida: Execucao = serde_json::from_str(&serde_json::to_string(&e).unwrap()).unwrap();
+    assert_eq!(relida.mensagens, e.mensagens);
 }
 
 #[tokio::test]
