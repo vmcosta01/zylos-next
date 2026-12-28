@@ -1,0 +1,2 @@
+id=oficina-serra-7;tipo=documento;cliente=oficina-serra;data=2026-07-22
+Contrato de transporte da Oficina Serra Verde, assinado por Fernando Alves. As entregas semanais de peças acontecem às terças-feiras, com chegada às {{oficina_serra_m2v}}, no portão dos fundos. O motorista deve apresentar a nota fiscal e aguardar a conferência das caixas antes de sair.

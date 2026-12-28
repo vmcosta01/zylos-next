@@ -974,6 +974,25 @@ mod tests {
         assert!(pptx(&zip_com("a.txt", b"x")).is_err());
     }
 
+    /// Grava um script executável por um processo filho. Aberto para escrita aqui, ele poderia ser
+    /// herdado pelo fork de outro teste, e rodá-lo daria "Text file busy" (ETXTBSY).
+    #[cfg(unix)]
+    fn programa_falso(pasta: &std::path::Path, nome: &str, corpo: &str) -> PathBuf {
+        let p = pasta.join(nome);
+        let gravou = std::process::Command::new("sh")
+            .args([
+                "-c",
+                r#"printf '#!/bin/sh\n%s\n' "$2" > "$1" && chmod 755 "$1""#,
+                "sh",
+            ])
+            .arg(&p)
+            .arg(corpo)
+            .status()
+            .unwrap();
+        assert!(gravou.success());
+        p
+    }
+
     /// Leitores de mentira (scripts): o que não serve passa a vez, e o erro cabe numa linha.
     #[cfg(unix)]
     #[cfg_attr(
@@ -983,7 +1002,7 @@ mod tests {
     #[test]
     fn leitor_de_pdf_que_nao_serve_passa_a_vez() {
         let d = tempfile::tempdir().unwrap();
-        let script = |nome: &str, corpo: &str| programa(&d.path().join(nome), corpo);
+        let script = |nome: &str, corpo: &str| programa_falso(d.path(), nome, corpo);
         let manual = script(
             "manual",
             "echo 'pdftotext version 4.00' >&2; echo 'Usage: pdftotext [options]' >&2; exit 99",
@@ -1010,24 +1029,6 @@ mod tests {
         }
     }
 
-    /// Grava um script que dá para rodar. Quem escreve o arquivo é o `cp`, e não este processo:
-    /// outro teste pode abrir um processo no mesmo instante, que herda o arquivo ainda aberto para
-    /// escrita, e o Linux se recusa a rodar o script ("Text file busy").
-    #[cfg(unix)]
-    fn programa(destino: &std::path::Path, corpo: &str) -> PathBuf {
-        use std::os::unix::fs::PermissionsExt;
-        let molde = destino.with_extension("molde");
-        std::fs::write(&molde, format!("#!/bin/sh\n{corpo}\n")).unwrap();
-        std::fs::set_permissions(&molde, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let copia = std::process::Command::new("cp")
-            .arg(&molde)
-            .arg(destino)
-            .status()
-            .unwrap();
-        assert!(copia.success());
-        destino.to_path_buf()
-    }
-
     /// OCR com programas de mentira (scripts): o texto sai marcado e na ordem das páginas.
     #[cfg(unix)]
     #[cfg_attr(
@@ -1038,7 +1039,7 @@ mod tests {
     fn pdf_escaneado_passa_pelo_ocr() {
         let d = tempfile::tempdir().unwrap();
         let script = |nome: &str, corpo: &str| {
-            let p = programa(&d.path().join(nome), corpo);
+            let p = programa_falso(d.path(), nome, corpo);
             p.to_string_lossy().into_owned()
         };
         // pdftoppm ... <pdf> <prefixo>: cria as páginas 10 e 2 (a ordem tem que ser numérica).

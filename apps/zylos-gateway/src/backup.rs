@@ -234,6 +234,20 @@ fn nome_do_anterior(pasta: &Path) -> PathBuf {
     ))
 }
 
+/// No Windows, renomear uma pasta com arquivo aberto dá 5 (acesso negado) ou 32 (violação de
+/// compartilhamento), e o texto do sistema não diz o que fazer.
+fn motivo_da_troca(windows: bool, e: &std::io::Error) -> String {
+    let em_uso = windows && matches!(e.raw_os_error(), Some(5 | 32));
+    if em_uso {
+        format!(
+            "a pasta de dados está em uso: feche o zylos e os programas que usam essa pasta e \
+             tente de novo. Nada foi mudado ({e})"
+        )
+    } else {
+        format!("guardar a pasta atual: {e}")
+    }
+}
+
 /// Põe `nova` no lugar de `pasta` e devolve onde a anterior ficou. Se a segunda renomeação
 /// falhar, a anterior volta (F39.51).
 fn trocar_pasta(nova: &Path, pasta: &Path) -> Result<Option<PathBuf>, String> {
@@ -242,7 +256,7 @@ fn trocar_pasta(nova: &Path, pasta: &Path) -> Result<Option<PathBuf>, String> {
         let a = nome_do_anterior(pasta);
         troca
             .mover(pasta, &a)
-            .map_err(|e| format!("guardar a pasta atual: {e}"))?;
+            .map_err(|e| motivo_da_troca(cfg!(windows), &e))?;
         Some(a)
     } else {
         let _ = std::fs::remove_dir(pasta);
@@ -601,6 +615,20 @@ mod testes {
         assert!(!pasta.join("metas.db").exists());
     }
 
+    #[test]
+    fn pasta_em_uso_diz_para_fechar_o_zylos() {
+        let erro = std::io::Error::from_raw_os_error;
+        for codigo in [5, 32] {
+            let m = motivo_da_troca(true, &erro(codigo));
+            assert!(
+                m.contains("feche o zylos") && m.contains("tente de novo"),
+                "{m}"
+            );
+        }
+        assert!(!motivo_da_troca(true, &erro(2)).contains("feche o zylos"));
+        assert!(!motivo_da_troca(false, &erro(5)).contains("feche o zylos"));
+    }
+
     fn pasta_com_dados(d: &Path) {
         let c = rusqlite::Connection::open(d.join("metas.db")).unwrap();
         c.query_row("PRAGMA journal_mode=WAL", [], |_| Ok(()))
@@ -639,6 +667,42 @@ mod testes {
         assert!(fazer_e_marcar(a.path(), &arquivo.join("z.zip")).is_err());
         let v = crate::saude::verificacoes(a.path(), agora + chrono::Duration::minutes(2));
         assert_eq!(v["backup"]["reason"], "verificacao_falhou", "{v}");
+    }
+
+    /// F89.11: as páginas, os textos anteriores e o índice da busca voltam da cópia.
+    #[tokio::test]
+    async fn o_caderno_entra_na_copia_de_seguranca() {
+        use zylos_cerebro::cabecalho::Tipo;
+        use zylos_cerebro::cofre::{Autor, Cerebro, Nova};
+
+        let a = tempfile::tempdir().unwrap();
+        let cadernos = crate::caderno_api::Cadernos::novo(a.path().join("cerebro"));
+        let caderno = cadernos.do_tenant("local").unwrap();
+        let nova = Nova {
+            autor: Autor::Pessoa,
+            tipo: Tipo::Nota,
+            cliente: Some("Alfa"),
+            caderno: "",
+            titulo: "Prazo",
+            corpo: "um",
+        };
+        let id = caderno.criar(&nova).unwrap().id;
+        let pagina = caderno.gravar(&id, "dois", 1, Autor::Pessoa).unwrap();
+        cadernos
+            .busca("local")
+            .unwrap()
+            .atualizar_tudo()
+            .await
+            .unwrap();
+        let zip = a.path().join("backups/z.zip");
+        fazer(a.path(), &zip).unwrap();
+
+        let destino = a.path().join("voltou");
+        restaurar(&zip, &destino).unwrap();
+        assert!(destino.join("cerebro/.zylos/busca.db").is_file());
+        let voltou = Cerebro::abrir(&destino.join("cerebro")).unwrap();
+        assert_eq!(voltou.ler(&id).unwrap().corpo, pagina.corpo);
+        assert_eq!(voltou.versoes(&id).unwrap().len(), 2);
     }
 
     #[test]

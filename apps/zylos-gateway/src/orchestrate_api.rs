@@ -1023,6 +1023,7 @@ async fn rodar_humano(
         })
         .await
         .map_err(|e| e.to_string())?;
+    ponte.avisos.criado(&store, &id).await;
     let ate = std::time::Instant::now() + Duration::from_secs(espera);
     loop {
         let r = store.get(&id).await.map_err(|e| e.to_string())?;

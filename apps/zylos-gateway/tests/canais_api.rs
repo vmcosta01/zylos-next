@@ -839,6 +839,71 @@ async fn acordar_o_pc_pelo_canal_e_pela_api() {
     assert_eq!(v["alvos"], json!(["pc"]));
 }
 
+/// F89.12: "anota isso" no Telegram vai para o caderno sem chamar modelo, e a mesma mensagem
+/// entregue de novo pelo Telegram não anota duas vezes.
+#[tokio::test]
+async fn anota_isso_no_telegram_vai_para_o_caderno_uma_vez() {
+    let d = tempfile::tempdir().unwrap();
+    // Não há modelo neste endereço: se o recado fosse para o bot, a resposta seria um erro.
+    let st = estado(d.path(), "http://127.0.0.1:9").com_cadernos(d.path().join("cerebro"));
+    let falso = FalsoTg::default();
+    let api = subir_telegram(falso.clone()).await;
+    telegram(
+        st.clone(),
+        Telegram {
+            token: "TOKEN".into(),
+            bot: "calc".into(),
+            chats: Some(vec![46]),
+            api,
+        },
+    );
+    let mandar = |m: Value| falso.fila.lock().unwrap().push_back(m);
+    mandar(msg(1, 46, &format!("/vincular {}", codigo(&st))));
+    esperar_envio(&falso, 1).await;
+
+    let recado = msg(2, 46, "anota aí: trocar o toner da impressora");
+    mandar(recado.clone());
+    let v = esperar_envio(&falso, 2).await;
+    let texto = v[1]["text"].as_str().unwrap();
+    assert!(texto.contains("caixa de entrada"), "{texto}");
+
+    mandar(recado);
+    // A resposta a uma mensagem: "isso" é o texto respondido.
+    mandar(json!({"update_id": 3, "message": {
+        "chat": {"id": 46}, "from": {"id": 7}, "text": "anota isso",
+        "reply_to_message": {"text": "o fornecedor do café mudou"},
+    }}));
+    let app = Router::new()
+        .nest("/api/v1", create_execucoes_router(st))
+        .layer(axum::middleware::from_fn(
+            zylos_gateway::identidade::modo_local,
+        ));
+    let mut textos = Vec::new();
+    for _ in 0..200 {
+        let pedido = Request::builder()
+            .uri("/api/v1/cerebro/caixa")
+            .body(Body::empty())
+            .unwrap();
+        let r = app.clone().oneshot(pedido).await.unwrap();
+        assert_eq!(r.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap();
+        let caixa: Vec<Value> = serde_json::from_slice(&bytes).unwrap();
+        textos = caixa
+            .iter()
+            .map(|r| r["texto"].as_str().unwrap().to_string())
+            .collect();
+        if textos.len() > 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    textos.sort();
+    assert_eq!(
+        textos,
+        ["o fornecedor do café mudou", "trocar o toner da impressora"]
+    );
+}
+
 /// F39.39/F39.40: o padrão de uma conversa de canal muda o modelo dela, o conflito é recusado ao
 /// salvar e a tela mostra de onde veio o valor.
 #[tokio::test]

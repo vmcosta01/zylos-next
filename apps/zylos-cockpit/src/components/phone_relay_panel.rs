@@ -114,6 +114,10 @@ pub struct EstadoPorta {
     /// SHA-256 do certificado, em hexadecimal.
     #[serde(default)]
     pub impressao: Option<String>,
+    #[serde(default)]
+    pub fora: bool,
+    #[serde(default)]
+    pub erro_fora: Option<String>,
 }
 
 impl EstadoPorta {
@@ -149,7 +153,8 @@ impl EstadoPorta {
             .rsplit_once(':')
             .map(|(h, _)| h.trim_matches(|c| c == '[' || c == ']'))
             .unwrap_or(primeiro);
-        Some(format!("Acesso ligado em {ip}"))
+        let fora = if self.fora { " e fora de casa" } else { "" };
+        Some(format!("Acesso ligado em {ip}{fora}"))
     }
 }
 
@@ -178,10 +183,18 @@ fn now_secs() -> u64 {
     (js_sys::Date::now() / 1000.0) as u64
 }
 
-/// Chave "Permitir acesso do celular" (só no desktop): reinicia o gateway embutido.
+/// Uma chave de preferência do desktop: reinicia o gateway embutido ao mudar.
 #[component]
-pub fn ChaveDoCelular() -> impl IntoView {
-    let ligada = RwSignal::new(false);
+fn Chave(
+    nome: &'static str,
+    campo_config: &'static str,
+    comando: &'static str,
+    teste: &'static str,
+    ligada: RwSignal<bool>,
+    /// A chave só pode ser mexida com esta outra ligada.
+    #[prop(optional)]
+    depende_de: Option<RwSignal<bool>>,
+) -> impl IntoView {
     let ocupado = RwSignal::new(false);
     let msg = RwSignal::new(None::<String>);
     spawn_local(async move {
@@ -189,7 +202,7 @@ pub fn ChaveDoCelular() -> impl IntoView {
             crate::nativo::invocar::<serde_json::Value>("config_desktop", serde_json::json!({}))
                 .await
         {
-            ligada.set(v["config"]["celular"].as_bool().unwrap_or(false));
+            ligada.set(v["config"][campo_config].as_bool().unwrap_or(false));
         }
     });
     let mudar = move |ev: leptos::ev::Event| {
@@ -201,11 +214,7 @@ pub fn ChaveDoCelular() -> impl IntoView {
             "Desligando…".into()
         }));
         spawn_local(async move {
-            match crate::nativo::invocar::<()>(
-                "definir_celular",
-                serde_json::json!({ "ligar": ligar }),
-            )
-            .await
+            match crate::nativo::invocar::<()>(comando, serde_json::json!({ "ligar": ligar })).await
             {
                 Ok(()) => {
                     crate::nativo::esperar_gateway_voltar().await;
@@ -219,17 +228,49 @@ pub fn ChaveDoCelular() -> impl IntoView {
     };
     view! {
         <label style="display:flex;gap:8px;align-items:center;min-height:44px">
-            <input type="checkbox" data-teste="chave-celular" aria-label=crate::t!("Permitir acesso do celular", "Allow phone access")
-                prop:checked=move || ligada.get() disabled=move || ocupado.get() on:change=mudar />
-            {crate::t!("Permitir acesso do celular", "Allow phone access")}
+            <input type="checkbox" data-teste=teste aria-label=nome
+                prop:checked=move || ligada.get()
+                disabled=move || ocupado.get() || depende_de.is_some_and(|d| !d.get())
+                on:change=mudar />
+            {nome}
         </label>
+        {move || msg.get().map(|m| view! { <p role="status" style="margin:0">{m}</p> })}
+    }
+}
+
+/// Chaves "Permitir acesso do celular" e "Usar fora de casa" (só no desktop).
+#[component]
+pub fn ChaveDoCelular() -> impl IntoView {
+    let em_casa = RwSignal::new(false);
+    let fora = RwSignal::new(false);
+    view! {
+        <Chave
+            nome=crate::t!("Permitir acesso do celular", "Allow phone access")
+            campo_config="celular"
+            comando="definir_celular"
+            teste="chave-celular"
+            ligada=em_casa
+        />
         <p style="color:var(--ink-2);margin:0">
             {crate::t!(
-                "Abre a porta 3918 com conexão cifrada só para celulares pareados. Fora de casa, use o Tailscale.",
-                "Opens port 3918 with an encrypted connection for paired phones only. Away from home, use Tailscale."
+                "Abre a porta 3918 com conexão cifrada só para celulares pareados, na rede de casa.",
+                "Opens port 3918 with an encrypted connection for paired phones only, on the home network."
             )}
         </p>
-        {move || msg.get().map(|m| view! { <p role="status" style="margin:0">{m}</p> })}
+        <Chave
+            nome=crate::t!("Usar fora de casa", "Use away from home")
+            campo_config="celular_fora"
+            comando="definir_celular_fora"
+            teste="chave-celular-fora"
+            ligada=fora
+            depende_de=em_casa
+        />
+        <p style="color:var(--ink-2);margin:0">
+            {crate::t!(
+                "Liga o celular ao PC pela internet, sem abrir porta no roteador. A ligação passa cifrada por uma ponte pública do projeto iroh, que vê os endereços de internet e o volume, mas não o conteúdo. Abra o app em casa uma vez depois de ligar.",
+                "Connects the phone to the PC over the internet, without opening a port on the router. The connection is encrypted through a public iroh relay, which sees the internet addresses and the volume, but not the content. Open the app at home once after turning it on."
+            )}
+        </p>
     }
 }
 
@@ -444,6 +485,9 @@ pub fn PhoneRelayPanel() -> impl IntoView {
                 </div>
             })}
             {move || aviso.get().map(|a| view! { <div class="relay-ok" role="status">{a}</div> })}
+            {move || porta.get().erro_fora.map(|e| view! {
+                <p role="status" style="margin:0">{crate::t!("O acesso fora de casa não ligou: ", "Away-from-home access did not turn on: ")}{e}</p>
+            })}
 
             <section class="qr-section">
                 <h3>{crate::t!("Parear um celular", "Pair a phone")}</h3>
@@ -676,6 +720,17 @@ mod tests {
         .unwrap();
         assert!(p.motivo_sem_parear().is_none());
         assert_eq!(p.resumo().unwrap(), "Acesso ligado em 192.168.0.10");
+        // Sem `fora`/`erro_fora` no JSON, os campos novos leem como desligado.
+        assert!(!p.fora);
+        assert_eq!(p.erro_fora, None);
+        let p: EstadoPorta = serde_json::from_str(
+            r#"{"ligada":true,"enderecos":["192.168.0.10:3918"],"fora":true}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            p.resumo().unwrap(),
+            "Acesso ligado em 192.168.0.10 e fora de casa"
+        );
     }
 
     #[test]

@@ -303,7 +303,7 @@ pub fn achar(limpo: &str) -> Vec<Escrito> {
                     terceiro: dirigido_a_terceiro(antes),
                     parte: parte_da_ordem(antes),
                     depois: so_depois(antes),
-                    relato: relato(frase) == Relato::Talvez,
+                    relato: relato(frase) == Relato::Talvez || ja_dado(antes),
                 });
             }
         }
@@ -319,7 +319,7 @@ pub fn achar(limpo: &str) -> Vec<Escrito> {
                     terceiro: dirigido_a_terceiro(antes),
                     parte: parte_da_ordem(antes),
                     depois: false,
-                    relato: relato(frase) == Relato::Talvez,
+                    relato: relato(frase) == Relato::Talvez || ja_dado(antes),
                 });
             }
         }
@@ -408,6 +408,23 @@ fn so_depois(antes: &str) -> bool {
     .iter()
     .any(|p| antes.starts_with(p) || antes.contains(&format!(" {p}")))
         || se_vier_resposta(antes)
+}
+/// "Foi fixado prazo de 10 dias, mas agora intime-se para pagar em 5": o primeiro prazo é antigo,
+/// embora a frase também mande.
+fn ja_dado(antes: &str) -> bool {
+    static R: OnceLock<Option<(Regex, Regex)>> = OnceLock::new();
+    R.get_or_init(|| {
+        Some((
+            Regex::new(r"^.*\b(?:foi|foram|havia sido|haviam sido|tinha sido)(?: \w+)? (?:fixad|dad|concedid|assinad|assinalad|deferid|estabelecid|intimad)[oa]s?\b([^.;]*)$").ok()?,
+            Regex::new(r"\b(?:intim(?:e|em|o)|cit(?:e|em)|cumpr(?:a|am)|manifest(?:e|em)|pagu(?:e|em)|junt(?:e|em)|apresent(?:e|em)|comprov(?:e|em)|diga|digam|determino|concedo|defiro|fixo|assino|assinalo|dev(?:e|em|era|erao))\b").ok()?,
+        ))
+    })
+    .as_ref()
+    .is_some_and(|(dado, ordem)| {
+        dado.captures(antes)
+            .and_then(|c| c.get(1))
+            .is_some_and(|depois| !ordem.is_match(depois.as_str()))
+    })
 }
 /// "Havendo interposição de recurso, intime-se": o ato de que o prazo depende é só uma hipótese.
 pub(crate) fn se_vier_resposta(f: &str) -> bool {

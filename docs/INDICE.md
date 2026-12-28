@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-1230 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+1251 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -10,12 +10,12 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 
 | Família | Documentos | Tipos |
 |---|---|---|
-| Operacionais | 216 | runbook 96, runbook YAML 7, playbook 26, playbook SOAR (fluxo) 4, POP 56, POT 13, SOAR 14 |
-| Memória do projeto | 71 | tarefas 1, decisões (ADR) 5, memória 2, changelog 1, handoff 62 |
+| Operacionais | 219 | runbook 99, runbook YAML 7, playbook 26, playbook SOAR (fluxo) 4, POP 56, POT 13, SOAR 14 |
+| Memória do projeto | 72 | tarefas 1, decisões (ADR) 5, memória 2, changelog 1, handoff 63 |
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
-| Plano e prova | 86 | plano 8, trackrecord 8, testes 1, avaliação 14, benchmark 9, auditoria 46 |
+| Plano e prova | 89 | plano 8, trackrecord 8, testes 1, avaliação 14, benchmark 10, auditoria 48 |
 | Manifesto | 47 | manifesto 1, regras do agente 2, skill 44 |
-| Referência (fora das famílias) | 820 | guias, README de pacote, pesquisa, histórico |
+| Referência (fora das famílias) | 834 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -25,20 +25,20 @@ Obrigatórios da camada 5: todos presentes.
 - [Produto: o quê e por quê](#produto-o-quê-e-por-quê) (12)
 - [Arquitetura, estrutura e design](#arquitetura-estrutura-e-design) (10)
 - [Segurança e contratos](#segurança-e-contratos) (6)
-- [Testes, avaliação e benchmarks](#testes-avaliação-e-benchmarks) (15)
+- [Testes, avaliação e benchmarks](#testes-avaliação-e-benchmarks) (16)
 - [Planos, tarefas, memória e trackrecord](#planos-tarefas-memória-e-trackrecord) (18)
-- [Handoffs e auditorias](#handoffs-e-auditorias) (130)
-- [Operação: runbooks](#operação-runbooks) (101)
+- [Handoffs e auditorias](#handoffs-e-auditorias) (133)
+- [Operação: runbooks](#operação-runbooks) (104)
 - [Operação: playbooks e SOPs](#operação-playbooks-e-sops) (27)
 - [Operação: POPs e POTs](#operação-pops-e-pots) (64)
 - [Operação: SOAR](#operação-soar) (13)
-- [Guias por tema](#guias-por-tema) (43)
+- [Guias por tema](#guias-por-tema) (44)
 - [Skills documentais](#skills-documentais) (44)
-- [Crates, apps e exemplos](#crates-apps-e-exemplos) (167)
-- [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (409)
+- [Crates, apps e exemplos](#crates-apps-e-exemplos) (177)
+- [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (410)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
 - [Histórico (arquivado)](#histórico-arquivado) (108)
-- [Outros documentos](#outros-documentos) (28)
+- [Outros documentos](#outros-documentos) (30)
 
 ## Manifesto e regras do agente
 
@@ -103,6 +103,7 @@ Checklist de testes, métricas de agentes e resultados medidos.
 - [Benchmark Release Profiles — ADR-011](BENCHMARK_RELEASE_PROFILES.md) · `docs/BENCHMARK_RELEASE_PROFILES.md`
 - [Benchmarks](benchmarks/README.md) · `docs/benchmarks/README.md`
 - [Bugs semeados (F25.1l)](benchmarks/bugs-semeados/README.md) · `docs/benchmarks/bugs-semeados/README.md`
+- [Plano da medição de fatos que mudam depois (F57.7)](benchmarks/compactacao-dura/PLANO-MUDANCA.md) · `docs/benchmarks/compactacao-dura/PLANO-MUDANCA.md`
 - [Plano do teste duro de compactação (F57.7), segunda versão](benchmarks/compactacao-dura/PLANO.md) · `docs/benchmarks/compactacao-dura/PLANO.md`
 - [Nota de economia com travas (F57.12)](benchmarks/nota-economia.md) · `docs/benchmarks/nota-economia.md`
 - [Texto enxugado (F39.27)](benchmarks/texto-enxugado.md) · `docs/benchmarks/texto-enxugado.md`
@@ -130,7 +131,7 @@ O plano em vigor (fases F1 a F32), o board de tarefas e o histórico de entregas
 - [Plano Detalhado de Correção de Gaps — Zylos-Next v6](PLANO_CORRECAO_GAPS_FINAL.md) · `docs/PLANO_CORRECAO_GAPS_FINAL.md`
 - [Zylos-Next Retrospective (50 Weeks)](RETROSPECTIVE.md) · `docs/RETROSPECTIVE.md`
 - [Zylos-Next Roadmap v2.0 (Next 12 Months)](ROADMAP-v2.md) · `docs/ROADMAP-v2.md`
-- [TRACKRECORD — Plano zylos 100% (F13 a F89)](TRACKRECORD.md) · `docs/TRACKRECORD.md`
+- [TRACKRECORD — Plano zylos 100% (F13 a F91)](TRACKRECORD.md) · `docs/TRACKRECORD.md`
 - [Track Record — Fase 10 (Evolução do Cockpit v2)](TRACKRECORD_FASE10.md) · `docs/TRACKRECORD_FASE10.md`
 - [TRACKRECORD_FASE11.md](TRACKRECORD_FASE11.md) · `docs/TRACKRECORD_FASE11.md`
 - [Track Record — Fase 9 (Cockpit v2)](TRACKRECORD_FASE9.md) · `docs/TRACKRECORD_FASE9.md`
@@ -176,7 +177,7 @@ Handoff de cada fase e as auditorias (juiz diferente do gerador).
 - [HANDOFF F45 — Ideias do icm-architect: etapas com contrato e checagem que para o fluxo](handoffs/HANDOFF_F45.md) · `docs/handoffs/HANDOFF_F45.md`
 - [HANDOFF F46 — Ideias do harness em Rust do openworker](handoffs/HANDOFF_F46.md) · `docs/handoffs/HANDOFF_F46.md`
 - [HANDOFF F47 — Ideias dos guias Altari: tarefa explicada vira skill, mapa do que automatizar e lote paralelo sem conflito](handoffs/HANDOFF_F47.md) · `docs/handoffs/HANDOFF_F47.md`
-- [HANDOFF F48 — Ideias do CodeRabbit para a revisão de PRs do zylos](handoffs/HANDOFF_F48.md) · `docs/handoffs/HANDOFF_F48.md`
+- [HANDOFF F48 — Ideias do CodeRabbit para a revisão de PRs](handoffs/HANDOFF_F48.md) · `docs/handoffs/HANDOFF_F48.md`
 - [HANDOFF F50 — Ideias do elephant-goldfish-model: revisão com gravidade, sintetizador e laço com parada](handoffs/HANDOFF_F50.md) · `docs/handoffs/HANDOFF_F50.md`
 - [HANDOFF F51 — Skills seguras e PRs de agente auditáveis](handoffs/HANDOFF_F51.md) · `docs/handoffs/HANDOFF_F51.md`
 - [HANDOFF F52 — Economia que aprende com a experiência: ideias do TokenEconomizer](handoffs/HANDOFF_F52.md) · `docs/handoffs/HANDOFF_F52.md`
@@ -194,6 +195,7 @@ Handoff de cada fase e as auditorias (juiz diferente do gerador).
 - [HANDOFF F65 — Robusto no PC, entrega sem duplicar, navegador e juízes medidos](handoffs/HANDOFF_F65.md) · `docs/handoffs/HANDOFF_F65.md`
 - [HANDOFF F66 — Jurídico mais seguro: prazos, processos e peças](handoffs/HANDOFF_F66.md) · `docs/handoffs/HANDOFF_F66.md`
 - [HANDOFF F67 — Controle do computador seguro e rápido](handoffs/HANDOFF_F67.md) · `docs/handoffs/HANDOFF_F67.md`
+- [HANDOFF F76 — Agir na tela sem susto](handoffs/HANDOFF_F76.md) · `docs/handoffs/HANDOFF_F76.md`
 - [HANDOFF F82 — Peça certa, prazo certo, caso testado](handoffs/HANDOFF_F82.md) · `docs/handoffs/HANDOFF_F82.md`
 - [HANDOFF F83 — Contratos de ponta a ponta](handoffs/HANDOFF_F83.md) · `docs/handoffs/HANDOFF_F83.md`
 - [Handoff Fase 10 — Evolução do Cockpit v2 (Completa)](handoffs/HANDOFF_FASE10.md) · `docs/handoffs/HANDOFF_FASE10.md`
@@ -223,6 +225,8 @@ Handoff de cada fase e as auditorias (juiz diferente do gerador).
 - [Segunda conferência da F29 etapas E a G](../evals/audits/f29-audit-v2.md) · `evals/audits/f29-audit-v2.md`
 - [Auditoria da F29 etapas E a G (app do celular)](../evals/audits/f29-audit.md) · `evals/audits/f29-audit.md`
 - [Auditoria isolada da F36 "Laço de melhoria"](../evals/audits/f36-audit.md) · `evals/audits/f36-audit.md`
+- [Auditoria isolada da F48 "Ideias do CodeRabbit para a revisão de PRs"](../evals/audits/f48-audit.md) · `evals/audits/f48-audit.md`
+- [Auditoria isolada da F76 "Agir na tela sem susto"](../evals/audits/f76-audit.md) · `evals/audits/f76-audit.md`
 - [Auditoria Adversarial v2 — Fases 0 e 1 (Zylos-Next)](../evals/audits/fase0-fase1-audit-v2.md) · `evals/audits/fase0-fase1-audit-v2.md`
 - [Auditoria Adversarial v3 — Zylos-Next Fases 0 e 1 (GLM-5.3-Flash)](../evals/audits/fase0-fase1-audit-v3-glm.md) · `evals/audits/fase0-fase1-audit-v3-glm.md`
 - [Auditoria Adversarial v3 — Fases 0 e 1 (Zylos-Next)](../evals/audits/fase0-fase1-audit-v3-minimax.md) · `evals/audits/fase0-fase1-audit-v3-minimax.md`
@@ -300,6 +304,7 @@ Procedimentos técnicos passo a passo para operar e recuperar o sistema.
 - [POP — WASM Build Troubleshoot (Procedimento Operacional Padrão)](../runbooks/pop-wasm-build-troubleshoot.md) · `runbooks/pop-wasm-build-troubleshoot.md`
 - [POP — WASM Source Maps Upload para Sentry](../runbooks/pop-wasm-source-maps.md) · `runbooks/pop-wasm-source-maps.md`
 - [RB-Accessibility-Audit — Auditoria de Acessibilidade (WCAG 2.1 AA) do Cockpit](../runbooks/rb-accessibility-audit.md) · `runbooks/rb-accessibility-audit.md`
+- [Runbook: páginas do segundo cérebro (F89.2 a F89.12)](../runbooks/rb-paginas-do-cerebro.md) · `runbooks/rb-paginas-do-cerebro.md`
 - [Runbook: prova do segundo cérebro (F89.1)](../runbooks/rb-segundo-cerebro.md) · `runbooks/rb-segundo-cerebro.md`
 - [RB-Sentinel-Threshold-Tuning — Runbook de Ajuste de Thresholds e Redução de Falsos Positivos](../runbooks/rb-sentinel-threshold-tuning.md) · `runbooks/rb-sentinel-threshold-tuning.md`
 - [RB-012: WebRTC Relay — Diagnóstico e Monitoramento](../runbooks/rb-webrtc-relay.md) · `runbooks/rb-webrtc-relay.md`
@@ -326,6 +331,7 @@ Procedimentos técnicos passo a passo para operar e recuperar o sistema.
 - [RB-zylos-desktop-app: App Desktop Tauri v2 (F19)](../runbooks/rb-zylos-desktop-app.md) · `runbooks/rb-zylos-desktop-app.md`
 - [Runbook: documentos do manifesto, deriva e correção (F33 trilha C)](../runbooks/rb-zylos-documentos.md) · `runbooks/rb-zylos-documentos.md`
 - [RB-zylos-egress: Runbook Operacional](../runbooks/rb-zylos-egress.md) · `runbooks/rb-zylos-egress.md`
+- [RB: estudo de repositório que diz quanto leu (`zylos-estudos`, 90.4)](../runbooks/rb-zylos-estudos.md) · `runbooks/rb-zylos-estudos.md`
 - [Runbook: Autoaprendizado e Evolução do zylos](../runbooks/rb-zylos-evolucao.md) · `runbooks/rb-zylos-evolucao.md`
 - [RB-zylos-executores-codigo: Execução de Código sem Docker (F17)](../runbooks/rb-zylos-executores-codigo.md) · `runbooks/rb-zylos-executores-codigo.md`
 - [Runbook: Extensão do zylos no Chrome e no Edge](../runbooks/rb-zylos-extensao.md) · `runbooks/rb-zylos-extensao.md`
@@ -334,6 +340,7 @@ Procedimentos técnicos passo a passo para operar e recuperar o sistema.
 - [RB-zylos-governanca-agente: Governança no Laço do Agente (F14)](../runbooks/rb-zylos-governanca-agente.md) · `runbooks/rb-zylos-governanca-agente.md`
 - [Runbook: HTTP, OpenAPI, Composio, Google Workspace, bancos, canais (Telegram, Discord, WhatsApp), adaptadores (zylos)](../runbooks/rb-zylos-integracoes.md) · `runbooks/rb-zylos-integracoes.md`
 - [RB-zylos-juridico: rotinas jurídicas (F64, F66, F82 e F86)](../runbooks/rb-zylos-juridico.md) · `runbooks/rb-zylos-juridico.md`
+- [RB: caderno de lições da construção (`zylos-licoes`, 90.3)](../runbooks/rb-zylos-licoes.md) · `runbooks/rb-zylos-licoes.md`
 - [Runbook: mapa de código, LSP, revisão de código, modo programador, code mode (zylos)](../runbooks/rb-zylos-mapa-codigo.md) · `runbooks/rb-zylos-mapa-codigo.md`
 - [Runbook: usar servidores MCP de terceiros (zylos)](../runbooks/rb-zylos-mcp-cliente.md) · `runbooks/rb-zylos-mcp-cliente.md`
 - [Runbook: memória, fatos, perfil, notas, sincronização (zylos)](../runbooks/rb-zylos-memoria-do-bot.md) · `runbooks/rb-zylos-memoria-do-bot.md`
@@ -524,6 +531,7 @@ Documentação de referência de cada área do produto.
 - [Fila de PRs do zylos (37.1)](fila-de-prs.md) · `docs/fila-de-prs.md`
 - [Fluxos visuais (F8)](fluxos.md) · `docs/fluxos.md`
 - [Ganchos: regras que rodam sozinhas no laço do agente (F37.3)](ganchos.md) · `docs/ganchos.md`
+- [zylos no GitHub Actions](github-action.md) · `docs/github-action.md`
 - [Google Workspace no zylos-next](google-workspace.md) · `docs/google-workspace.md`
 - [Grafos (F25.1c)](grafos.md) · `docs/grafos.md`
 - [Integrações abertas: HTTP, OpenAPI e Composio](integracoes-abertas.md) · `docs/integracoes-abertas.md`
@@ -650,6 +658,7 @@ README de cada pacote do workspace.
 - [Entrevistador de Marca](../crates/zylos-empresa/bots-prontos/entrevistador-marca/ALMA.md) · `crates/zylos-empresa/bots-prontos/entrevistador-marca/ALMA.md`
 - [Escritor de Artigos](../crates/zylos-empresa/bots-prontos/escritor-artigos/ALMA.md) · `crates/zylos-empresa/bots-prontos/escritor-artigos/ALMA.md`
 - [Estrategista de Campanha Multicanal](../crates/zylos-empresa/bots-prontos/estrategista-campanha-multicanal/ALMA.md) · `crates/zylos-empresa/bots-prontos/estrategista-campanha-multicanal/ALMA.md`
+- [Estudioso de Repositórios](../crates/zylos-empresa/bots-prontos/estudioso-repositorios/ALMA.md) · `crates/zylos-empresa/bots-prontos/estudioso-repositorios/ALMA.md`
 - [Gerente de Operações](../crates/zylos-empresa/bots-prontos/gerente-operacoes/ALMA.md) · `crates/zylos-empresa/bots-prontos/gerente-operacoes/ALMA.md`
 - [Gerente de Produto](../crates/zylos-empresa/bots-prontos/gerente-produto/ALMA.md) · `crates/zylos-empresa/bots-prontos/gerente-produto/ALMA.md`
 - [Humanizador de Texto](../crates/zylos-empresa/bots-prontos/humanizador-texto/ALMA.md) · `crates/zylos-empresa/bots-prontos/humanizador-texto/ALMA.md`
@@ -757,6 +766,15 @@ README de cada pacote do workspace.
 - [zylos-sentinel](../crates/zylos-sentinel/README.md) · `crates/zylos-sentinel/README.md`
 - [zylos-skills](../crates/zylos-skills/README.md) · `crates/zylos-skills/README.md`
 - [zylos-swarm-orchestrator](../crates/zylos-swarm-orchestrator/README.md) · `crates/zylos-swarm-orchestrator/README.md`
+- [OpenUI 1.0 conformance fixtures](../crates/zylos-telas/tests/especificacao/README.md) · `crates/zylos-telas/tests/especificacao/README.md`
+- [actions](../crates/zylos-telas/tests/especificacao/actions/README.md) · `crates/zylos-telas/tests/especificacao/actions/README.md`
+- [editing](../crates/zylos-telas/tests/especificacao/editing/README.md) · `crates/zylos-telas/tests/especificacao/editing/README.md`
+- [entry](../crates/zylos-telas/tests/especificacao/entry/README.md) · `crates/zylos-telas/tests/especificacao/entry/README.md`
+- [errors](../crates/zylos-telas/tests/especificacao/errors/README.md) · `crates/zylos-telas/tests/especificacao/errors/README.md`
+- [evaluation](../crates/zylos-telas/tests/especificacao/evaluation/README.md) · `crates/zylos-telas/tests/especificacao/evaluation/README.md`
+- [grammar](../crates/zylos-telas/tests/especificacao/grammar/README.md) · `crates/zylos-telas/tests/especificacao/grammar/README.md`
+- [state](../crates/zylos-telas/tests/especificacao/state/README.md) · `crates/zylos-telas/tests/especificacao/state/README.md`
+- [streaming](../crates/zylos-telas/tests/especificacao/streaming/README.md) · `crates/zylos-telas/tests/especificacao/streaming/README.md`
 - [zylos-vault](../crates/zylos-vault/README.md) · `crates/zylos-vault/README.md`
 - [zylos-verification](../crates/zylos-verification/README.md) · `crates/zylos-verification/README.md`
 - [zylos-vlm-ocr](../crates/zylos-vlm-ocr/README.md) · `crates/zylos-vlm-ocr/README.md`
@@ -1109,6 +1127,7 @@ Engenharia reversa e comparação com os concorrentes.
 - [Firecrawl x Browser Use x Scrapling (x agent-browser da Vercel) — pelo código, 2026-12-17](reverse-engineering/raspagem-firecrawl-scrapling-2026-12-17.md) · `docs/reverse-engineering/raspagem-firecrawl-scrapling-2026-12-17.md`
 - [Raven: relatório factual de engenharia reversa (lente de repositório)](reverse-engineering/raven-report.md) · `docs/reverse-engineering/raven-report.md`
 - [Relatório por leitura: rerun-build/rerun (rodada de 2026-12-02)](reverse-engineering/rerun-build-report.md) · `docs/reverse-engineering/rerun-build-report.md`
+- [Rito, segunda leitura (27/12/2026): o que ainda faltava (virou a F91)](reverse-engineering/rito-2026-12-27.md) · `docs/reverse-engineering/rito-2026-12-27.md`
 - [Rodada de análise de 2026-12-03: comparação com o zylos e proposta F38](reverse-engineering/rodada-2026-12-03.md) · `docs/reverse-engineering/rodada-2026-12-03.md`
 - [Rodada de 15/12/2026: 26 links, 24 repositórios lidos pelo código](reverse-engineering/rodada-26-repos-2026-12-15.md) · `docs/reverse-engineering/rodada-26-repos-2026-12-15.md`
 - [Ideias de 35 links para o zylos (proposta F65, 2026-12-16)](reverse-engineering/rodada-35-links-2026-12-16.md) · `docs/reverse-engineering/rodada-35-links-2026-12-16.md`
@@ -1346,6 +1365,7 @@ Arquivos que ainda não têm seção própria.
 - [F29 etapa D: lista de tarefas pequenas](f29-celular/TAREFAS-D.md) · `docs/f29-celular/TAREFAS-D.md`
 - [F29 29.D4: lista de tarefas pequenas](f29-celular/TAREFAS-D4.md) · `docs/f29-celular/TAREFAS-D4.md`
 - [F29 etapas E, F e G, F53 (resto) e 35.12: tarefas pequenas e contratos](f29-celular/TAREFAS-EFG.md) · `docs/f29-celular/TAREFAS-EFG.md`
+- [32.12: o celular fora de casa (túnel pela internet)](f29-celular/TAREFAS-FORA.md) · `docs/f29-celular/TAREFAS-FORA.md`
 - [TESTES — F29 Celular](f29-celular/TESTES.md) · `docs/f29-celular/TESTES.md`
 - [Como conferir o livro de evidências sem o zylos (F39.32)](formatos/evidencias-verificacao.md) · `docs/formatos/evidencias-verificacao.md`
 - [Manual de comportamentos do zylos](manual-zylos/README.md) · `docs/manual-zylos/README.md`
@@ -1359,3 +1379,4 @@ Arquivos que ainda não têm seção própria.
 - [Rodada do red-team — 2026-12-13 (F58.15)](redteam/rodada-2026-12-13.md) · `docs/redteam/rodada-2026-12-13.md`
 - [621.md](trackrecord.d/621.md) · `docs/trackrecord.d/621.md`
 - [Registros de trilha por PR](trackrecord.d/README.md) · `docs/trackrecord.d/README.md`
+- [ALMA.md](../integracoes/github-action/ALMA.md) · `integracoes/github-action/ALMA.md`

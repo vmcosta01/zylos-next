@@ -21,6 +21,7 @@
 | O processo é sigiloso | Deixe a máscara trocar os valores antes de sair | O número CNJ e os nomes identificam as pessoas |
 | O áudio é de audiência | Transcreva com `zylos-cli audiencia` | Só no processador e só nesta máquina |
 | A nota é de honorários | Emita com `zylos-cli nfse` | Cada emissão pede a sua confirmação |
+| É hora de cobrar um cliente | Confira com `zylos-cli honorarios previa` e feche com `zylos-cli honorarios fechar` (85.9) | O bot anota as horas; fechar a fatura precisa do seu sim, porque depois ela só muda por cancelamento |
 
 ## 3. Passo a passo de cada caminho
 

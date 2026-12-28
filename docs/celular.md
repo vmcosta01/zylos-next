@@ -1,7 +1,7 @@
 # App do celular (Android)
 
 O app do zylos no celular mostra o mesmo cockpit do computador, avisa quando um bot precisa de você e
-deixa aprovar, recusar e mandar trabalho de onde você estiver na mesma rede. Se você permitir, os bots
+deixa aprovar, recusar e mandar trabalho, na mesma rede ou, se você ligar, [fora de casa](#usar-fora-de-casa). Se você permitir, os bots
 também podem usar o próprio celular. iPhone só tem conversa e aprovação, sem controle, e ainda não tem app.
 
 Quem mexe no código começa por [ARQUITETURA](f29-celular/ARQUITETURA.md),
@@ -40,6 +40,40 @@ celular; quem destrava é o computador, na lista de aparelhos.
 
 No computador você escolhe o papel de cada celular: ver, ver e aprovar, ou ver, aprovar e mandar trabalho.
 
+## Usar fora de casa
+
+Vem desligado. Para ligar:
+
+1. No computador, na aba do celular, ligue **Usar fora de casa** (só aparece com o acesso do celular ligado).
+2. Abra o app uma vez **em casa**. Ele guarda sozinho o caminho até o computador e mostra "Pronto para usar
+   fora de casa."
+
+Na rua, o app tenta primeiro a rede de casa e, sem resposta, liga pela internet e mostra "Ligado ao PC pela
+internet." Nenhuma porta é aberta no roteador. Os dois lados saem para uma **ponte pública** gratuita do
+projeto `iroh` e, quando as redes permitem, passam a falar direto, sem ela.
+
+A ponte vê os endereços de internet dos dois lados e o volume de dados. O conteúdo vai cifrado de ponta a
+ponta e ela não o guarda. Como é um serviço gratuito de terceiros, pode ficar lenta ou sair do ar; em casa
+nada muda. Quem tiver a própria ponte põe o endereço em `ZYLOS_CELULAR_PONTES`.
+
+- **Parear só em casa.** Pela internet o computador recusa celular novo.
+- **Celular revogado** perde o acesso na hora. Longe de casa ele só vê que o computador não responde; o aviso
+  de que foi revogado aparece quando voltar à rede de casa.
+- **Trocar a identidade do computador** também troca o endereço do acesso pela internet.
+
+## Mandar arquivos
+
+Na conversa, o botão de clipe escolhe os arquivos; colar uma imagem também anexa. O mesmo botão existe no
+computador. O arquivo vai em pedaços de 1 MB e a tela mostra a porcentagem (com vários de
+uma vez, mostra quantos faltam).
+
+- **Se a rede cair no meio**, o envio espera e continua do pedaço que faltou.
+- **Se ficar 10 minutos sem avançar, ou se o app fechar**, o envio para. Escolha o mesmo arquivo de novo em
+  até 24 horas e ele continua de onde estava. Depois disso, começa do zero.
+- **Quem pode mandar:** só o celular com o papel de mandar trabalho.
+
+O arquivo vai para a pasta de anexos da conversa, no computador, e não substitui outro com o mesmo nome.
+
 ## Deixar os bots usarem o celular
 
 O controle precisa de duas permissões, e qualquer uma desligada basta para nada tocar na tela:
@@ -75,6 +109,7 @@ O que o app não deixa fazer, mesmo com o controle ligado:
 | --- | --- |
 | "O acesso do celular não ligou" | Outra porta 3918 em uso ou o firewall bloqueou. Libere a porta 3918 na rede privada. |
 | O celular não acha o computador | Confira se os dois estão na mesma rede e se ela não é a de visitantes, que isola os aparelhos. |
+| Em casa funciona e na rua não | Confira se **Usar fora de casa** está ligado e abra o app uma vez em casa. Se já estava pronto, a ponte pode estar fora do ar, ou o celular foi revogado. |
 | O certificado não confere | A identidade do computador foi trocada. Desparear no app e parear de novo. |
 | "Aprovações travadas" | No computador, abra a lista de aparelhos e destrave. |
 | O controle cai sozinho | Tire o zylos da economia de bateria do Android. |
@@ -85,6 +120,7 @@ O que o app não deixa fazer, mesmo com o controle ligado:
 ```bash
 cargo test -p zylos-celular-nucleo                    # pareamento, PIN, travas, canal
 cargo test -p zylos-gateway --test celular_canal      # o canal, do lado do computador
+cargo test -p zylos-gateway --test celular_fora       # aprovar por uma ponte local, com a porta fechada
 cargo run -p zylos-celular-e2e -- app.apk pasta/      # do pareamento à revogação, num emulador ligado
 ```
 

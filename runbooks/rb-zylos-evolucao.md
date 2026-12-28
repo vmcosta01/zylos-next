@@ -15,7 +15,7 @@ Peças envolvidas:
 
 | Peça | Onde | O que faz |
 |---|---|---|
-| Conhecimento | `crates/zylos-evolucao/src/conhecimento.rs` | repositório git em camadas (`bruto`, `wiki`, `memoria`, `skills`, `arquivo`); nada é apagado, só arquivado |
+| Conhecimento | `crates/zylos-evolucao/src/conhecimento.rs` | repositório git em camadas (`bruto`, `wiki`, `memoria`, `skills`, `caderno`, `arquivo`); nada é apagado, só arquivado |
 | Autonomia | `crates/zylos-evolucao/src/autonomia.rs` | níveis 0 (observa), 1 (sozinho com resumo), 2 (pede) e o piso (nunca) |
 | Orçamento | `crates/zylos-evolucao/src/orcamento.rs` | teto diário padrão de US$ 0,30; ao bater, a evolução para e avisa |
 | Portão anti-sorte | `crates/zylos-evolucao/src/anti_sorte.rs` | fatia selada, ganho exigido cresce com variantes, bootstrap pareado, vizinhos |

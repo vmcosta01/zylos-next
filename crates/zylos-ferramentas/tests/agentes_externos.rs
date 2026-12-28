@@ -390,6 +390,40 @@ async fn cancelamento_mata_o_agente_e_apaga_a_copia() {
     assert!(sobras.is_empty());
 }
 
+/// Defeito 233: com a cópia pela metade, o git a deixa trancada na lista dele. Ela sai de lá
+/// também, além do disco.
+#[tokio::test(flavor = "multi_thread")]
+async fn cancelar_com_a_copia_pela_metade_tira_da_lista_do_git() {
+    let c = cena(true);
+    let repo = c.espaco.join("repo");
+    // Arquivos bastantes para o cancelamento cair com a cópia pela metade.
+    for i in 0..5000 {
+        std::fs::write(repo.join(format!("f{i}.txt")), "x\n").unwrap();
+    }
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-q", "-m", "muitos"]);
+    let no_git = || std::fs::read_dir(repo.join(".git/worktrees")).map_or(0, |d| d.count());
+    let cx = ctx(&c);
+    let chamada = c.reg.chamar(
+        "codigo.delegar_claude",
+        json!({"tarefa": "durma e edite", "caminho": "repo"}),
+        &cx,
+    );
+    let cancela = async {
+        while no_git() == 0 {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        cx.cancelar.cancel();
+    };
+    let (r, ()) = tokio::time::timeout(Duration::from_secs(60), async {
+        tokio::join!(chamada, cancela)
+    })
+    .await
+    .unwrap();
+    assert_eq!(r.unwrap_err(), ErroFerramenta::Cancelada);
+    assert_eq!(no_git(), 0, "o git ainda lista a cópia apagada");
+}
+
 /// O cancelamento pode cair no meio do `git worktree add`, antes de o agente começar.
 #[tokio::test]
 async fn cancelar_durante_a_copia_nao_deixa_sobra() {

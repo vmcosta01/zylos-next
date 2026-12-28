@@ -518,6 +518,13 @@ fn pedido_em_texto(p: &PedidoRevisao) -> String {
             s.push_str(&format!("- {i}\n"));
         }
     }
+    // 90.3: o que já deu errado em mudança parecida.
+    let caminhos: Vec<&str> = p.arquivos.iter().map(|a| a.caminho.as_str()).collect();
+    if let Some(b) = zylos_licoes::bloco(zylos_licoes::Papel::Revisa, &p.titulo, &caminhos) {
+        s.push_str(&format!(
+            "\n{b}\nSe o diff repete um desses erros, aponte e cite a lição no achado.\n"
+        ));
+    }
     s.push_str("\nDiff:\n");
     s.push_str(&p.diff);
     s
@@ -869,6 +876,20 @@ mod testes {
         let u = pedido_em_texto(&p);
         assert!(u.contains(&format!("arvore: {}", p.arvore)), "{u}");
         assert!(!pedido_em_texto(&pedido()).contains("arvore:"));
+    }
+
+    #[test]
+    fn o_revisor_recebe_a_licao_do_erro_conhecido() {
+        let mut p = pedido();
+        p.titulo = "Libera a pasta de testes no verificador de segurança".into();
+        let t = pedido_em_texto(&p);
+        assert!(
+            t.contains("Limitar a exceção ao trecho, com motivo."),
+            "{t}"
+        );
+        assert!(t.contains("cite a lição"));
+        p.titulo = "Muda a cor do botão".into();
+        assert!(!pedido_em_texto(&p).contains("cite a lição"));
     }
 
     #[test]
