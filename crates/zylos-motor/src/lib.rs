@@ -21,3 +21,4 @@ pub mod placa;
 pub mod produto;
 pub mod quant;
 pub mod trava;
+pub mod tronco;

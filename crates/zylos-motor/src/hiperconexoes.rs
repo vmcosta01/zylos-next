@@ -9,6 +9,7 @@ use crate::passada::ErroPassada;
 
 /// Pesos de um `hc_pre_mix`: norma agrupada por fluxo, projeção de
 /// posto baixo (down), projeção de volta (up) e pesos de porta por fluxo.
+#[derive(Clone, Debug)]
 pub struct PesosHcMotor {
     /// Peso efetivo da norma agrupada (tamanho `hc * dim`, um trecho por fluxo).
     pub norm: Vec<f32>,

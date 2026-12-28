@@ -18,6 +18,7 @@ use crate::passada::ErroPassada;
 /// `w_q` tem `cabecas_q * 2 * dim_cabeca` linhas (q e porta intercalados por cabeça),
 /// `w_k` tem `cabecas_kv * dim_cabeca` linhas, `w_v` tem `cabecas_kv * dim_saida` linhas
 /// e `w_o` tem `dim` linhas por `cabecas_q * dim_saida` colunas.
+#[derive(Clone, Debug)]
 pub struct PesosAtencaoMotor {
     /// Tamanho oculto (d).
     pub dim: usize,
@@ -52,6 +53,7 @@ pub struct PesosAtencaoMotor {
 
 /// Cache de K/V densa: `k` e `v` são concatenados por posição, na ordem em que
 /// os tokens foram processados. `posicoes` é o número de tokens já guardados.
+#[derive(Clone, Debug)]
 pub struct CacheKvMotor {
     /// Chaves já com RoPE, concatenadas por posição.
     k: Vec<f32>,

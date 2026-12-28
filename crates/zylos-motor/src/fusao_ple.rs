@@ -10,6 +10,7 @@ use crate::passada::ErroPassada;
 
 /// Pesos da fusão PLE (só na camada indicada, antes da mistura de entrada).
 /// Layouts em ordem de linhas: `matvec(m, linhas, colunas, x)`.
+#[derive(Clone, Debug)]
 pub struct PesosPleMotor {
     /// Projeção key: [hc dim, ple_dim] (saída 8192 = 4 2048).
     pub ple_key: Linear,
@@ -35,6 +36,7 @@ pub struct PesosPleMotor {
 
 /// Estado da convolução causal dilatada entre tokens.
 /// `hist` slots de `hc dim` amostras, índice 0 = mais antigo (`t-9`), 8 = `t-1`.
+#[derive(Clone, Debug)]
 pub struct EstadoPleMotor {
     /// Histórico: `hist hc dim` amostras, zero-inicializado.
     pub historico: Vec<f32>,
