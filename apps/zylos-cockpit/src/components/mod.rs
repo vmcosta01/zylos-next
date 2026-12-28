@@ -74,6 +74,7 @@ pub mod prs_sim;
 pub mod quadros;
 pub mod rastreios_panel;
 pub mod rastro_visual;
+pub mod recursos_desligados;
 pub mod resposta_pendente;
 pub mod robo;
 pub mod robos_painel;
