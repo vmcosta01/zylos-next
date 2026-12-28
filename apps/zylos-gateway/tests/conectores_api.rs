@@ -9,6 +9,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde_json::{json, Value};
 use zylos_ferramentas::conectores::{catalogo, Conector, TipoAcao};
+use zylos_ferramentas::mcp_oauth::FICHA_DO_ZYLOS;
 use zylos_ferramentas::Registro;
 use zylos_gateway::conectores_api::{conectar, desconectar};
 use zylos_gateway::execucoes_api::ExecucoesState;
@@ -16,6 +17,9 @@ use zylos_pensar::Config;
 
 /// Endereço do servidor simulado, para os metadados que ele devolve.
 type Base = Arc<Mutex<String>>;
+
+/// `ZYLOS_MCP_OAUTH_DIR` vale para o processo inteiro: um teste com login por vez.
+static PASTA_DOS_LOGINS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// Uma ação de cada tipo, e uma sem dica nenhuma.
 async fn mcp(State(b): State<Base>, cab: HeaderMap, Json(v): Json<Value>) -> Response {
@@ -72,7 +76,8 @@ async fn registrar(Json(v): Json<Value>) -> Response {
     Json(json!({"client_id": "cid"})).into_response()
 }
 
-async fn servico() -> String {
+/// `so_ficha`: sem registro; o cliente se identifica pelo endereço da ficha (93.10).
+async fn servico(so_ficha: bool) -> String {
     let base = Base::default();
     let b = base.clone();
     let recurso = move || async move {
@@ -82,15 +87,22 @@ async fn servico() -> String {
     let b = base.clone();
     let metadados = move || async move {
         let b = b.lock().unwrap().clone();
-        Json(json!({
+        let mut m = json!({
             "issuer": b,
             "authorization_endpoint": format!("{b}/authorize"),
             "token_endpoint": format!("{b}/token"),
-            "registration_endpoint": format!("{b}/register"),
             "code_challenge_methods_supported": ["S256"]
-        }))
+        });
+        if so_ficha {
+            m["client_id_metadata_document_supported"] = json!(true);
+        } else {
+            m["registration_endpoint"] = json!(format!("{b}/register"));
+        }
+        Json(m)
     };
-    let autorizar = |Query(q): Query<std::collections::HashMap<String, String>>| async move {
+    let cliente = if so_ficha { FICHA_DO_ZYLOS } else { "cid" };
+    let autorizar = move |Query(q): Query<std::collections::HashMap<String, String>>| async move {
+        assert_eq!(q["client_id"], cliente);
         Redirect::to(&format!(
             "{}?code=c1&state={}",
             q["redirect_uri"], q["state"]
@@ -165,12 +177,23 @@ async fn fazer_login(url: &str, codigo: &str) {
     assert!(r.status().is_success());
 }
 
+async fn esperar_login(st: &ExecucoesState) {
+    for _ in 0..100 {
+        if st.mcp.read().unwrap().logins.is_empty() {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!("o login não terminou");
+}
+
 /// Cada conector do catálogo, com o endereço trocado pelo do serviço simulado.
 #[tokio::test]
 async fn todo_conector_conecta_e_nenhuma_acao_fica_sem_tipo() {
+    let _vez = PASTA_DOS_LOGINS.lock().await;
     let d = tempfile::tempdir().unwrap();
     std::env::set_var("ZYLOS_MCP_OAUTH_DIR", d.path().join("logins"));
-    let base = servico().await;
+    let base = servico(false).await;
     for original in catalogo() {
         let pasta = d.path().join(&original.id);
         std::fs::create_dir_all(&pasta).unwrap();
@@ -190,12 +213,7 @@ async fn todo_conector_conecta_e_nenhuma_acao_fica_sem_tipo() {
             assert!(acoes(&st, &c.id).is_empty(), "nada antes do login");
             assert!(!pasta.join("mcp.toml").exists());
             fazer_login(&convite.url, &convite.codigo).await;
-            for _ in 0..100 {
-                if st.mcp.read().unwrap().logins.is_empty() {
-                    break;
-                }
-                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-            }
+            esperar_login(&st).await;
         }
         let tudo = c.sempre_aprovar.iter().any(|s| s == "*");
         assert_eq!(
@@ -245,4 +263,22 @@ async fn servico_fora_do_ar_diz_o_motivo() {
     assert_eq!(status, StatusCode::BAD_GATEWAY);
     assert!(motivo.contains("não alcancei"), "{motivo}");
     assert!(!d.path().join("mcp.toml").exists());
+}
+
+/// 93.10: servidor sem registro automático, que só lê a ficha do cliente.
+#[tokio::test]
+async fn entra_pela_ficha_quando_nao_ha_registro() {
+    let _vez = PASTA_DOS_LOGINS.lock().await;
+    let d = tempfile::tempdir().unwrap();
+    std::env::set_var("ZYLOS_MCP_OAUTH_DIR", d.path().join("logins"));
+    let st = estado(d.path());
+    let c = Conector {
+        id: "so_ficha".into(),
+        url: format!("{}/mcp", servico(true).await),
+        ..catalogo()[0].clone()
+    };
+    let convite = conectar(&st, &c).await.unwrap().unwrap();
+    fazer_login(&convite.url, &convite.codigo).await;
+    esperar_login(&st).await;
+    assert_eq!(acoes(&st, &c.id).len(), 5);
 }

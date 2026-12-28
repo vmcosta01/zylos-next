@@ -21,6 +21,10 @@ const TEMPO_LOGIN: Duration = Duration::from_secs(5 * 60);
 /// Renova quando faltam menos que isto para vencer.
 const FOLGA_S: i64 = 60;
 
+/// A ficha do zylos (93.10), em `docs/oauth/zylos.json`. O endereço dela é o `client_id` nos
+/// servidores que leem a ficha em vez de registrar o cliente; os dois têm de ser iguais.
+pub const FICHA_DO_ZYLOS: &str = "https://vmcosta01.github.io/zylos-next/oauth/zylos.json";
+
 /// Tokens de um servidor, com o que é preciso para renovar.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Tokens {
@@ -87,6 +91,8 @@ pub struct Metadados {
     pub authorization_endpoint: String,
     pub token_endpoint: String,
     pub registration_endpoint: Option<String>,
+    /// O servidor aceita o endereço de uma ficha como `client_id`.
+    pub aceita_ficha: bool,
     pub escopos: Vec<String>,
     /// O emissor dos metadados: a volta que trouxer outro é recusada (RFC 9207).
     pub issuer: Option<String>,
@@ -410,6 +416,7 @@ pub async fn descobrir(
         authorization_endpoint,
         token_endpoint,
         registration_endpoint,
+        aceita_ficha: meta["client_id_metadata_document_supported"] == true,
         escopos,
         issuer: campo("issuer"),
     })
@@ -804,6 +811,7 @@ pub async fn entrar(
         Some(c) => (c.to_string(), opcoes.client_secret.clone()),
         None => match &meta.registration_endpoint {
             Some(reg) => registrar(&cliente, reg, &redirect_uri).await?,
+            None if meta.aceita_ficha => (FICHA_DO_ZYLOS.to_string(), None),
             None => {
                 return Err(format!(
                     "o servidor de autorização de {servidor} não aceita registro automático: \
@@ -961,6 +969,17 @@ mod tests {
         assert!(recurso_canonico("nada").is_err());
     }
 
+    /// Quem lê a ficha recusa se o endereço dentro dela não for o mesmo de onde ela veio. A porta
+    /// da volta não conta (RFC 8252), por isso a ficha não traz nenhuma.
+    #[test]
+    fn ficha_publicada_e_a_do_client_id() {
+        let ficha: Value =
+            serde_json::from_str(include_str!("../../../docs/oauth/zylos.json")).unwrap();
+        assert_eq!(ficha["client_id"], FICHA_DO_ZYLOS);
+        assert_eq!(ficha["redirect_uris"], json!(["http://127.0.0.1/callback"]));
+        assert_eq!(ficha["token_endpoint_auth_method"], "none");
+    }
+
     #[test]
     fn pkce_s256() {
         let (v, d) = pkce();
@@ -1053,6 +1072,7 @@ mod tests {
             authorization_endpoint: "https://a/authorize?x=1".into(),
             token_endpoint: "https://a/token".into(),
             registration_endpoint: None,
+            aceita_ficha: false,
             escopos: vec![],
             issuer: None,
         };
