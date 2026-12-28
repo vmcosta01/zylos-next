@@ -185,7 +185,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | --- | --- | --- | --- |
 | `mobile.abrir` | escrita local | `aparelho`, `app`, `limpar`, `reiniciar`, `url` | Abre um app pelo pacote (com.exemplo.app) ou uma URL / deep link. |
 | `mobile.captura` | leitura | `aparelho`, `grade` | Tira uma foto da tela do celular. Com grade: true, ela vem dividida em células numeradas para tocar com mobile.tocar {celula}. |
-| `mobile.deslizar` | escrita local | `aparelho`, `direcao`* | Desliza o dedo: cima (a lista desce), baixo, esquerda ou direita. painel_rapido abre o painel de cima (Wi-Fi, rotação, lanterna, Não perturbe). |
+| `mobile.deslizar` | escrita local | `aparelho`, `direcao`*, `elemento`, `id`, `texto`, `x`, `y` | Desliza o dedo: cima (a lista desce), baixo, esquerda ou direita. Com texto, id, elemento ou x e y, começa ali: use para rolar uma fileira ou lista que não está no meio da tela. painel_rapido abre o painel de cima (Wi-Fi, rotação, lanterna, Não perturbe). |
 | `mobile.digitar` | escrita local, sai (egress) | `aparelho`, `elemento`, `enter`, `esperar_ver`, `id`, `limpar`, `texto`, `valor`*, `x`, `y` | Digita no campo em foco, ou toca antes no campo indicado (texto, id, elemento). Só ASCII. Para trocar o que já está escrito, use limpar: true. |
 | `mobile.dispositivos` | leitura | — | Lista os Android ligados (emulador ou USB). |
 | `mobile.explorar` | escrita local | `aparelho`, `evitar`, `max_acoes`, `max_telas`, `pacote` | Robô explorador sem modelo: percorre o app tocando em cada botão ainda não tocado e voltando, sem tocar no que parece perigoso (apagar, pagar, comprar, sair, enviar, ligar) nem em campos de texto. Devolve o mapa das telas; onde travar, mostra a tela para você decidir. |
@@ -193,7 +193,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `mobile.parear_wifi` | escrita externa, sai (egress) | `codigo`, `endereco`*, `endereco_pareamento` | Liga um celular de verdade por Wi-Fi (depuração por Wi-Fi do Android 11+): pareia com o código de 6 dígitos e conecta. Só rede local. |
 | `mobile.tecla` | escrita local | `aparelho`, `tecla`* | Aperta uma tecla do sistema: voltar, inicio, enter, apagar, tab, menu, recentes ou KEYCODE_*. |
 | `mobile.tela` | leitura | `aparelho`, `contendo` | Mostra a tela do celular: cada elemento com número, tipo, texto, id e centro. Use antes de tocar. |
-| `mobile.tocar` | escrita local | `aparelho`, `celula`, `elemento`, `esperar`, `esperar_ver`, `id`, `texto`, `x`, `y` | Toca num elemento pelo texto, id, número (de mobile.tela), em x e y ou numa célula da grade. |
+| `mobile.tocar` | escrita local | `aparelho`, `celula`, `elemento`, `esperar`, `esperar_ver`, `id`, `segurar`, `texto`, `x`, `y` | Toca num elemento pelo texto, id, número (de mobile.tela), em x e y ou numa célula da grade. Com segurar: true é o toque longo, que seleciona itens de uma lista ou abre o menu deles. |
 
 ## multimodal
 

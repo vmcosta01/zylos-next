@@ -227,6 +227,9 @@ async fn tela_ou_vazia<A: Aparelho + ?Sized>(
 /// Quantos caracteres `limpar` apaga no máximo.
 const APAGAR_ATE: usize = 120;
 
+/// Duração do toque longo. Deslizar sem sair do lugar é segurar, no `adb` e no app.
+const SEGURAR_MS: u32 = 800;
+
 /// Onde o `uiautomator dump` escreve quando o aparelho não escreve no terminal.
 const ARQUIVO_TELA: &str = "/sdcard/zylos-tela.xml";
 
@@ -700,6 +703,47 @@ pub fn aparelho_real(serial: &str) -> bool {
     serial.starts_with("cel:") || conexao_de(serial) != "emulador"
 }
 
+/// Onde termina um deslize que começa no ponto `de`: 4/10 da tela na direção, sem passar de 5%
+/// da borda (ali o Android lê gesto do sistema). Com menos de 1/10 de percurso, a lista não rola.
+fn fim_do_deslize(
+    (w, h): (i32, i32),
+    (x, y): (i32, i32),
+    direcao: &str,
+) -> Result<(i32, i32), ErroFerramenta> {
+    let (para, percurso, lado) = match direcao {
+        "cima" | "up" => {
+            let fim = (y - h * 4 / 10).max(h / 20);
+            ((x, fim), y - fim, h)
+        }
+        "baixo" | "down" => {
+            let fim = (y + h * 4 / 10).min(h - h / 20);
+            ((x, fim), fim - y, h)
+        }
+        "esquerda" | "left" => {
+            let fim = (x - w * 4 / 10).max(w / 20);
+            ((fim, y), x - fim, w)
+        }
+        "direita" | "right" => {
+            let fim = (x + w * 4 / 10).min(w - w / 20);
+            ((fim, y), fim - x, w)
+        }
+        d => return Err(direcao_desconhecida(d)),
+    };
+    if percurso < lado / 10 {
+        return Err(ErroFerramenta::ArgumentosInvalidos(format!(
+            "o alvo está perto demais da borda para deslizar para {direcao}: comece num elemento \
+             mais longe dela"
+        )));
+    }
+    Ok(para)
+}
+
+fn direcao_desconhecida(d: &str) -> ErroFerramenta {
+    ErroFerramenta::ArgumentosInvalidos(format!(
+        "direção {d:?}: use cima, baixo, esquerda, direita ou painel_rapido"
+    ))
+}
+
 /// Um Android que o agente controla. Hoje é o `adb` ([`Dispositivo`], emulador, USB ou
 /// Wi-Fi); o app Zylos no celular (29.F, serviço de acessibilidade) entra pelo mesmo trait.
 /// As primitivas são o que cada meio faz; esperar, achar e deslizar numa direção vêm prontos.
@@ -762,27 +806,44 @@ pub trait Aparelho: Send + Sync {
 
     /// Desliza numa direção: `cima` leva o dedo para cima (a lista desce).
     async fn deslizar_para(&self, direcao: &str, c: &Cancelamento) -> Result<(), ErroFerramenta> {
+        self.deslizar_para_de(direcao, None, c).await
+    }
+
+    /// Como [`deslizar_para`](Aparelho::deslizar_para), com o dedo começando no `alvo`: rola a
+    /// fileira ou a lista que está ali, e não a do meio da tela.
+    async fn deslizar_para_de(
+        &self,
+        direcao: &str,
+        alvo: Option<&Alvo>,
+        c: &Cancelamento,
+    ) -> Result<(), ErroFerramenta> {
         let (w, h) = self.tamanho(c).await?;
         let (cx, cy) = (w / 2, h / 2);
         let direcao = normal(direcao);
         // 53.10: o painel rápido (Wi-Fi, rotação, lanterna...) abre com dois puxões desde a
         // borda de cima: o primeiro mostra as notificações, o segundo expande o painel.
         if matches!(direcao.as_str(), "painel_rapido" | "painel") {
+            if alvo.is_some() {
+                return Err(ErroFerramenta::ArgumentosInvalidos(
+                    "painel_rapido não aceita alvo: ele sempre parte da borda de cima.".into(),
+                ));
+            }
             for _ in 0..2 {
                 self.deslizar((cx, 1), (cx, h * 6 / 10), 300, c).await?;
             }
             return Ok(());
+        }
+        if let Some(alvo) = alvo {
+            let (loc, _) = self.localizar_alvo(alvo, Duration::from_secs(3), c).await?;
+            let para = fim_do_deslize((w, h), loc.ponto, &direcao)?;
+            return self.deslizar(loc.ponto, para, 300, c).await;
         }
         let (de, para) = match direcao.as_str() {
             "cima" | "up" => ((cx, h * 7 / 10), (cx, h * 3 / 10)),
             "baixo" | "down" => ((cx, h * 3 / 10), (cx, h * 7 / 10)),
             "esquerda" | "left" => ((w * 8 / 10, cy), (w * 2 / 10, cy)),
             "direita" | "right" => ((w * 2 / 10, cy), (w * 8 / 10, cy)),
-            d => {
-                return Err(ErroFerramenta::ArgumentosInvalidos(format!(
-                    "direção {d:?}: use cima, baixo, esquerda, direita ou painel_rapido"
-                )))
-            }
+            d => return Err(direcao_desconhecida(d)),
         };
         self.deslizar(de, para, 300, c).await
     }
@@ -2782,12 +2843,14 @@ impl Ferramenta for Tocar {
             None => (alvo_obrigatorio(&a)?, None),
         };
         let pela_grade = png_da_grade.is_some();
-        let chave = format!("{} {}", ap.nome(), alvo.descrever());
+        let segurar = a.get("segurar").and_then(Value::as_bool).unwrap_or(false);
+        let gesto = if segurar { "segurar" } else { "tocar" };
+        let chave = format!("{} {gesto} {}", ap.nome(), alvo.descrever());
         if self.repetido_inutil(&chave) {
             return Err(falha(format!(
-                "já toquei em {} duas vezes sem a tela mudar; tocar de novo não vai adiantar. \
+                "já tentei {gesto} em {} duas vezes sem a tela mudar; repetir não vai adiantar. \
                  Veja a tela (mobile.tela ou mobile.captura) e tente outro caminho: outro \
-                 elemento, deslizar, voltar ou o painel rápido.",
+                 elemento, segurar, deslizar, voltar ou o painel rápido.",
                 alvo.descrever()
             )));
         }
@@ -2801,10 +2864,15 @@ impl Ferramenta for Tocar {
             None
         };
         let (x, y) = loc.ponto;
-        ap.tocar_em(x, y, c).await?;
+        if segurar {
+            ap.deslizar((x, y), (x, y), SEGURAR_MS, c).await?;
+        } else {
+            ap.tocar_em(x, y, c).await?;
+        }
         let esperar_ver = a.get("esperar_ver").and_then(Alvo::de_json);
         let feito = format!(
-            "Toquei em {} ({x},{y}) pela {}.",
+            "{} em {} ({x},{y}) pela {}.",
+            if segurar { "Segurei" } else { "Toquei" },
             alvo.descrever(),
             if pela_grade {
                 "grade"
@@ -2905,8 +2973,12 @@ impl Ferramenta for Deslizar {
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
         let ap = escolher(&self.d, &a, true, ctx).await?;
         let d = a["direcao"].as_str().unwrap_or("cima");
-        ap.deslizar_para(d, &ctx.cancelar).await?;
-        Ok(Saida::texto(format!("Deslizei para {d}.")))
+        let alvo = Alvo::de_json(&a);
+        ap.deslizar_para_de(d, alvo.as_ref(), &ctx.cancelar).await?;
+        Ok(Saida::texto(match alvo {
+            Some(alvo) => format!("Deslizei para {d} a partir de {}.", alvo.descrever()),
+            None => format!("Deslizei para {d}."),
+        }))
     }
 }
 
@@ -3097,11 +3169,12 @@ pub fn ferramentas(d: Dispositivo) -> Vec<Arc<dyn Ferramenta>> {
         Arc::new(Tocar {
             perfil: p(
                 "mobile.tocar",
-                "Toca num elemento pelo texto, id, número (de mobile.tela), em x e y ou numa célula da grade.",
+                "Toca num elemento pelo texto, id, número (de mobile.tela), em x e y ou numa célula da grade. Com segurar: true é o toque longo, que seleciona itens de uma lista ou abre o menu deles.",
                 esquema(json!({
                     "celula": {"type": "integer", "minimum": 1, "description": "número da célula na imagem com grade (sozinho, sem outro alvo)"},
                     "esperar": {"type": "number", "minimum": 0, "maximum": 60, "description": "segundos esperando o elemento aparecer (padrão 3)"},
-                    "esperar_ver": {"description": "o que deve aparecer depois da ação; a verificação diz se apareceu (texto, ou {texto|id|elemento})", "type": ["string", "object"]}
+                    "esperar_ver": {"description": "o que deve aparecer depois da ação; a verificação diz se apareceu (texto, ou {texto|id|elemento})", "type": ["string", "object"]},
+                    "segurar": {"type": "boolean", "description": "segura o dedo parado no alvo (toque longo) em vez de tocar"}
                 }), &[]),
                 Efeito::EscritaLocal,
             ),
@@ -3127,8 +3200,10 @@ pub fn ferramentas(d: Dispositivo) -> Vec<Arc<dyn Ferramenta>> {
         Arc::new(Deslizar {
             perfil: p(
                 "mobile.deslizar",
-                "Desliza o dedo: cima (a lista desce), baixo, esquerda ou direita. painel_rapido abre o painel de cima (Wi-Fi, rotação, lanterna, Não perturbe).",
-                json!({"type": "object", "properties": {"direcao": {"type": "string", "enum": ["cima", "baixo", "esquerda", "direita", "painel_rapido"]}}, "required": ["direcao"], "additionalProperties": false}),
+                "Desliza o dedo: cima (a lista desce), baixo, esquerda ou direita. Com texto, id, elemento ou x e y, começa ali: use para rolar uma fileira ou lista que não está no meio da tela. painel_rapido abre o painel de cima (Wi-Fi, rotação, lanterna, Não perturbe).",
+                esquema(json!({
+                    "direcao": {"type": "string", "enum": ["cima", "baixo", "esquerda", "direita", "painel_rapido"]}
+                }), &["direcao"]),
                 Efeito::EscritaLocal,
             ),
             d: d.clone(),

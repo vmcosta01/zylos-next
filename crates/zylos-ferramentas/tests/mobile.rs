@@ -624,6 +624,80 @@ async fn painel_rapido_puxa_duas_vezes_da_borda_de_cima() {
     assert_eq!(l.matches("input swipe 540 1 540 1152").count(), 2, "{l}");
 }
 
+/// O aparelho na tela de login, sem e-mail digitado: tocar em "Entrar" não muda nada.
+fn no_login(d: &Path) -> (Registro, Contexto) {
+    let dv = adb_falso(d);
+    std::fs::write(d.join("atual"), "login").unwrap();
+    let mut reg = Registro::novo();
+    for f in zylos_ferramentas::mobile::ferramentas(dv) {
+        reg.registrar_arc(f).unwrap();
+    }
+    let ctx = Contexto {
+        id_execucao: "t".into(),
+        cancelar: Cancelamento::new(),
+        pasta_trabalho: Some(d.join("espaco")),
+        bot: None,
+        ..Default::default()
+    };
+    (reg, ctx)
+}
+
+#[tokio::test]
+async fn segurar_e_deslizar_parado_e_vale_depois_de_dois_toques_inuteis() {
+    let d = tempfile::tempdir().unwrap();
+    let (reg, ctx) = no_login(d.path());
+    for _ in 0..2 {
+        reg.chamar("mobile.tocar", json!({"texto": "Entrar"}), &ctx)
+            .await
+            .unwrap();
+    }
+    let s = reg
+        .chamar(
+            "mobile.tocar",
+            json!({"texto": "Entrar", "segurar": true}),
+            &ctx,
+        )
+        .await
+        .unwrap();
+    assert!(
+        format!("{:?}", s.partes[0]).contains("Segurei em"),
+        "{:?}",
+        s.partes[0]
+    );
+    let l = log(d.path());
+    assert!(l.contains("input swipe 540 1050 540 1050 800"), "{l}");
+    assert_eq!(l.matches("input tap").count(), 2, "segurar não toca: {l}");
+}
+
+#[tokio::test]
+async fn deslizar_com_alvo_comeca_nele() {
+    let d = tempfile::tempdir().unwrap();
+    let (reg, ctx) = no_login(d.path());
+    let deslizar = |a: serde_json::Value| reg.chamar("mobile.deslizar", a, &ctx);
+    deslizar(json!({"direcao": "esquerda", "texto": "Entrar"}))
+        .await
+        .unwrap();
+    // Sem alvo, segue no meio da tela.
+    deslizar(json!({"direcao": "esquerda"})).await.unwrap();
+    let l = log(d.path());
+    assert!(l.contains("input swipe 540 1050 108 1050 300"), "{l}");
+    assert!(l.contains("input swipe 864 960 216 960 300"), "{l}");
+    let e = deslizar(json!({"direcao": "esquerda", "x": 100, "y": 1050}))
+        .await
+        .unwrap_err();
+    assert!(e.to_string().contains("perto demais da borda"), "{e}");
+    let e = deslizar(json!({"direcao": "painel_rapido", "texto": "Entrar"}))
+        .await
+        .unwrap_err();
+    assert!(e.to_string().contains("não aceita alvo"), "{e}");
+    let depois = log(d.path());
+    assert_eq!(
+        depois.matches("input swipe").count(),
+        2,
+        "o recusado não chega ao aparelho: {depois}"
+    );
+}
+
 #[tokio::test]
 async fn depois_do_ok_mostra_a_tela_e_avisa_do_dialogo_aberto() {
     let d = tempfile::tempdir().unwrap();
