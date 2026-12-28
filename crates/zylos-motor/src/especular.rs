@@ -16,7 +16,6 @@
 //! a regra de aceitar é a mesma ([`crate::rascunho::aceitar`]).
 
 use crate::atencao::CacheKvMotor;
-use crate::gdn::EstadoGdnMotor;
 use crate::hiperconexoes::{self, PesosHcMotor};
 use crate::linear::Linear;
 use crate::passada::ErroPassada;
@@ -44,24 +43,14 @@ pub struct PesosMtpMotor {
 #[derive(Clone, Debug, Default)]
 pub struct EstadoMtpMotor {
     kv: CacheKvMotor,
-    gdn: Option<EstadoGdnMotor>,
 }
 
 impl EstadoMtpMotor {
-    /// Estado vazio para a camada `p`.
-    pub fn novo(p: &PesosMtpMotor) -> Self {
-        let gdn = match &p.camada.mistura {
-            MisturaMotor::Gdn(g) => Some(EstadoGdnMotor::novo(
-                2 * g.hk * g.dk + g.hv * g.dv,
-                g.hv,
-                g.dk,
-                g.dv,
-            )),
-            MisturaMotor::Atencao(_) => None,
-        };
+    /// Estado vazio. A camada MTP do Qwen4 é de atenção (`blk.40`, QSA); outra
+    /// mistura é recusada em [`passo_mtp`].
+    pub fn novo(_p: &PesosMtpMotor) -> Self {
         Self {
             kv: CacheKvMotor::novo(),
-            gdn,
         }
     }
 
@@ -73,9 +62,6 @@ impl EstadoMtpMotor {
     /// Esvazia o estado (nova conversa).
     pub fn zerar(&mut self) {
         self.kv.limpar();
-        if let Some(g) = self.gdn.as_mut() {
-            g.zerar();
-        }
     }
 }
 
@@ -128,16 +114,35 @@ pub fn passo_mtp(
             recebido: h.len(),
         });
     }
-    if p.enorm.len() != dim || p.hnorm.len() != tamanho {
+    if p.enorm.len() != dim {
         return Err(ErroPassada::Tamanho {
             esperado: dim,
             recebido: p.enorm.len(),
         });
     }
-    if p.eh_proj.linhas() != dim || p.eh_proj.colunas() != 2 * dim {
+    if p.hnorm.len() != tamanho {
+        return Err(ErroPassada::Tamanho {
+            esperado: tamanho,
+            recebido: p.hnorm.len(),
+        });
+    }
+    if p.eh_proj.linhas() != dim {
+        return Err(ErroPassada::Tamanho {
+            esperado: dim,
+            recebido: p.eh_proj.linhas(),
+        });
+    }
+    if p.eh_proj.colunas() != 2 * dim {
         return Err(ErroPassada::Tamanho {
             esperado: 2 * dim,
             recebido: p.eh_proj.colunas(),
+        });
+    }
+    // Só atenção: o corte do rascunho volta o cache KV, não um estado GDN.
+    if !matches!(p.camada.mistura, MisturaMotor::Atencao(_)) || p.camada.ple.is_some() {
+        return Err(ErroPassada::Tamanho {
+            esperado: 0,
+            recebido: 1,
         });
     }
     let inicio = token.checked_mul(dim).ok_or(ErroPassada::Tamanho {
@@ -164,14 +169,10 @@ pub fn passo_mtp(
     }
     // 4. A camada, com o estado próprio.
     let mut marcas = Vec::with_capacity(2);
-    let (gdn, kv) = match &p.camada.mistura {
-        MisturaMotor::Gdn(_) => (e.gdn.as_mut(), None),
-        MisturaMotor::Atencao(_) => (None, Some(&mut e.kv)),
-    };
     tronco::rodar_camada(
         &p.camada,
-        gdn,
-        kv,
+        None,
+        Some(&mut e.kv),
         None,
         None,
         &mut res_hc,
@@ -275,7 +276,8 @@ fn conferir(
     *pos += 1;
     let mut ultimo = s.logits;
     fluxos.push(s.h_nextn);
-    contas.propostas += rascunho.len();
+    // Só contam as propostas que ainda cabiam na resposta.
+    contas.propostas += rascunho.len().min(restam);
     for &d in rascunho {
         // `restam` conta as palavras que ainda cabem depois de `certa`; a
         // última aceita não precisa passar pelo tronco se a resposta acaba nela.
@@ -340,7 +342,7 @@ pub fn gerar_com_ngramas(
         let antes = contas.aceitas;
         let (dadas, _, fim) = conferir(m, e, ple, certa, &rascunho, &mut pos, restam, &mut contas)?;
         if !rascunho.is_empty() {
-            regulador.registrar(rascunho.len(), contas.aceitas - antes);
+            regulador.registrar(rascunho.len().min(restam), contas.aceitas - antes);
         }
         texto.extend(dadas.iter().map(|&t| t as u32));
         saida.extend_from_slice(&dadas);
@@ -633,5 +635,21 @@ mod testes {
         .unwrap();
         assert_eq!(dadas, vec![referencia[0]]);
         assert_eq!(contas.propostas, 2);
+    }
+
+    #[test]
+    fn camada_mtp_que_nao_e_atencao_e_recusada() {
+        let m = modelo();
+        let mut p = mtp(&m);
+        p.camada = m
+            .camadas
+            .iter()
+            .find(|c| matches!(c.mistura, MisturaMotor::Gdn(_)))
+            .expect("miniatura tem GDN")
+            .clone();
+        p.camada.ple = None;
+        let mut em = EstadoMtpMotor::novo(&p);
+        let h = vec![0.0; m.hc * m.dim];
+        assert!(passo_mtp(&m, &p, &mut em, 3, &h, 0, true).is_err());
     }
 }
