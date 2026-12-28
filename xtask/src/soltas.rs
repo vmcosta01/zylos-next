@@ -170,12 +170,6 @@ impl<'a> Indice<'a> {
             .get(nome)
             .is_some_and(|v| v.iter().any(|(pacote, dono)| serve(pacote, *dono)))
     }
-
-    fn cita(&self, pacote: &str, nome: &str) -> bool {
-        self.referencias
-            .get(nome)
-            .is_some_and(|v| v.iter().any(|(p, _)| *p == pacote))
-    }
 }
 
 fn decidir(pacotes: &BTreeMap<String, Pacote>, arquivos: &[Arquivo]) -> Vec<Solta> {
@@ -253,7 +247,8 @@ fn conta_referencia(
         }
         None if c == k => true,
         None => match dono {
-            Some(dono) => !indice.define(nome, |p, _| p == c) || indice.cita(c, dono),
+            // `x.nome()` sem o tipo de `x`: pode ser esta, mesmo que `c` tenha outra de nome igual.
+            Some(_) => true,
             None => !indice.define(nome, |p, d| p == c && d.is_none()),
         },
     }
@@ -527,6 +522,14 @@ mod testes {
     fn metodo_de_outro_tipo_nao_esconde() {
         let a = "pub struct X; impl X { pub fn abrir() {} } pub struct Y; impl Y { pub fn abrir() {} } fn f() { Y::abrir(); }";
         assert_eq!(chaves(&[("a/src/lib.rs", a)]), ["a X::abrir"]);
+    }
+
+    #[test]
+    fn metodo_chamado_sem_o_tipo_conta_mesmo_com_outro_de_nome_igual() {
+        let usa = "pub struct Z; impl Z { pub fn chegou() {} } fn f(x: u8) { x.chegou(); }";
+        let define = "pub struct Fila; impl Fila { pub fn chegou(&self) {} }";
+        assert!(!chaves(&[("a/src/lib.rs", define), ("b/src/lib.rs", usa)])
+            .contains(&"a Fila::chegou".to_owned()));
     }
 
     #[test]

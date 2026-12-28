@@ -65,6 +65,10 @@ pub enum Aviso {
     /// O gateway caiu `n` vezes seguidas (a partir de 3).
     QuedasRepetidas(u32),
     Falhou(String),
+    /// Ficou pronto, mas parou de responder ao health.
+    SemSinal(String),
+    /// Voltou a responder depois de um `SemSinal`.
+    SinalVoltou,
 }
 
 /// De onde vem o gateway.
@@ -92,6 +96,9 @@ impl Origem {
     }
 }
 
+/// Checagens seguidas sem resposta antes de avisar que o gateway calou.
+const CICLOS_SEM_SINAL: u32 = 2;
+
 /// Prazos do supervisor. O padrão é o do plano; os testes encurtam.
 #[derive(Debug, Clone)]
 pub struct Opcoes {
@@ -107,6 +114,8 @@ pub struct Opcoes {
     pub zera_quedas_apos: Duration,
     /// Intervalo da checagem de saúde de um gateway externo.
     pub intervalo_externo: Duration,
+    /// Intervalo da checagem de saúde do gateway embutido depois de pronto.
+    pub intervalo_sinal: Duration,
     /// Versão do gateway embutido (a do pacote do app): quando muda, os bancos são copiados antes.
     pub versao_gateway: String,
 }
@@ -120,6 +129,7 @@ impl Default for Opcoes {
             prazo_encerrar: Duration::from_secs(10),
             zera_quedas_apos: Duration::from_secs(60),
             intervalo_externo: Duration::from_secs(5),
+            intervalo_sinal: Duration::from_secs(10),
             versao_gateway: env!("CARGO_PKG_VERSION").to_string(),
         }
     }
@@ -312,27 +322,32 @@ impl GatewayControle {
     }
 
     async fn supervisionar_externo(self: Arc<Self>, mut rx: mpsc::UnboundedReceiver<Comando>) {
+        let mut perdidas = 0u32;
         loop {
             let ok = self.saudavel().await;
             let antes = self.situacao().fase;
-            self.atualizar(|s| {
-                if ok {
-                    if s.fase != Fase::Pronto {
-                        s.pronto_desde = Some(agora_unix());
+            perdidas = if ok { 0 } else { perdidas + 1 };
+            // Uma checagem perdida pode ser só lentidão: quem estava pronto cai na segunda.
+            let calou = !ok && antes == Fase::Pronto;
+            if !calou || perdidas >= CICLOS_SEM_SINAL {
+                self.atualizar(|s| {
+                    if ok {
+                        if s.fase != Fase::Pronto {
+                            s.pronto_desde = Some(agora_unix());
+                        }
+                        s.fase = Fase::Pronto;
+                        s.mensagem = None;
+                    } else {
+                        s.fase = Fase::Falhou;
+                        s.mensagem = Some(format!("o gateway em {} não responde", s.url));
                     }
-                    s.fase = Fase::Pronto;
-                    s.mensagem = None;
-                } else {
-                    s.fase = Fase::Falhou;
-                    s.mensagem = Some(format!("o gateway em {} não responde", s.url));
-                }
-            });
-            match (antes, ok) {
-                (Fase::Pronto, true) => {}
-                (_, true) => self.avisar(Aviso::Pronto),
-                (Fase::Falhou, false) => {}
-                (_, false) => {
-                    self.avisar(Aviso::Falhou(self.situacao().mensagem.unwrap_or_default()))
+                });
+                let mensagem = || self.situacao().mensagem.unwrap_or_default();
+                match (antes, ok) {
+                    (Fase::Pronto, true) | (Fase::Falhou, false) => {}
+                    (_, true) => self.avisar(Aviso::Pronto),
+                    (Fase::Pronto, false) => self.avisar(Aviso::SemSinal(mensagem())),
+                    (_, false) => self.avisar(Aviso::Falhou(mensagem())),
                 }
             }
             tokio::select! {
@@ -699,6 +714,38 @@ impl GatewayControle {
                 None => {
                     self.parar_filho(filho).await;
                     Fim::Encerrar(oneshot::channel().0)
+                }
+            },
+            nunca = self.ouvir_sinal() => match nunca {},
+        }
+    }
+
+    /// Checa o health do embutido pronto; avisa uma vez quando cala e quando volta.
+    async fn ouvir_sinal(&self) -> std::convert::Infallible {
+        let mut perdidas = 0u32;
+        let mut avisado = false;
+        loop {
+            tokio::time::sleep(self.opcoes.intervalo_sinal).await;
+            if self.saudavel().await {
+                perdidas = 0;
+                if avisado {
+                    avisado = false;
+                    self.atualizar(|s| s.mensagem = None);
+                    self.anotar("[desktop] o gateway voltou a responder".into());
+                    self.avisar(Aviso::SinalVoltou);
+                }
+            } else {
+                perdidas += 1;
+                if !avisado && perdidas >= CICLOS_SEM_SINAL {
+                    avisado = true;
+                    let mensagem = "O zylos está aberto, mas não responde. Ele pode estar \
+                                    ocupado; se continuar, feche e abra o aplicativo."
+                        .to_string();
+                    self.atualizar(|s| s.mensagem = Some(mensagem.clone()));
+                    self.anotar(format!(
+                        "[desktop] gateway sem responder há {perdidas} checagens"
+                    ));
+                    self.avisar(Aviso::SemSinal(mensagem));
                 }
             }
         }

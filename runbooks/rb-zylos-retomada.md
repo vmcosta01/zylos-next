@@ -71,6 +71,8 @@ O laço do agente também tem regras de código para não travar nem prometer e 
 | `ZYLOS_EXECUCOES_DB` | Caminho do banco de execuções; `desligado` desliga a gravação |
 | `ZYLOS_THREADS_DB` | Caminho do banco de threads; padrão `<pasta de dados>/threads.db` |
 | `ZYLOS_PONTOS` | `desligado` desliga os checkpoints de arquivos |
+| `ZYLOS_PACIENCIA_PROVEDOR_S` | Quanto uma execução espera um provedor fora do ar; padrão 1800 (30 min); `0` desliga toda a espera e ela falha na hora |
+| `ZYLOS_PACIENCIA_COTA_S` | Quanto ela espera quando o provedor diz a hora de volta; padrão 21600 (6 h) |
 | `ZYLOS_EVOLUCAO` | `desligado` não liga; `observar` só propõe; vazio ou `sozinho` liga no nível 1 |
 | `ZYLOS_EVOLUCAO_LACO` | Liga o laço de melhoria ocioso |
 | `ZYLOS_BRIEFING` | `1` exige briefing completo antes de delegar e confere o "pronto quando" no fim |
@@ -94,7 +96,8 @@ O laço do agente também tem regras de código para não travar nem prometer e 
 |---|---|---|
 | Execução volta em `aguardando_aprovacao` com `resultado_desconhecido` | Queda entre a reivindicação e o resultado de uma ação externa | Confirme se o efeito aconteceu; a execução espera uma pessoa |
 | O mesmo e-mail foi enviado duas vezes | Ação sem chave estável ou sem reivindicação atômica | Use a chave de execução, id da chamada, ferramenta e argumentos |
-| O laço fica esperando o provedor | Cota esgotada; o cérebro espera até o reset | Aguarde; cota sem hora de reset não repete a chamada |
+| O laço fica esperando o provedor | Provedor sobrecarregado (529, 503, 502), rede fora ou cota com hora de reset | Aguarde; a execução continua sozinha, e as que pararam pelo mesmo provedor voltam juntas, mesmo se o gateway cair no meio |
+| A execução falha na hora com erro do provedor | Esperar não resolve: chave recusada, sem saldo, cota sem hora de reset ou modelo local desligado | Corrija a causa e mande de novo |
 | O agente promete e não usa ferramenta | Resposta final sem ferramenta que termina prometendo agir | O laço devolve `[promessa sem ação]`; na 3ª, refaz a visão |
 | O agente anda em círculo | Mesma impressão digital de volta aparece 5 vezes em 8 | O laço avisa uma vez por episódio |
 | O agente repete o mesmo erro | 3 erros de ferramenta seguidos | O laço avisa para mudar de abordagem |
@@ -116,6 +119,12 @@ Os checkpoints ficam em `<pasta de dados>/pontos/<execução>/`, com `manifesto.
 ### Execução durável
 
 O banco SQLite usa modo WAL e guarda cada execução inteira, um checkpoint por passo e os eventos AG-UI para replay. Na subida, chamadas de leitura sem resultado rodam de novo. Chamadas com efeito consultam o livro de efeitos: a que não começou roda, a concluída devolve o resultado gravado, e a que ficou no meio só roda de novo se a ferramenta for idempotente; senão a execução para em `aguardando_aprovacao` com `resultado_desconhecido`. Execuções terminadas há mais de 30 dias são apagadas na subida.
+
+### Espera pelo provedor
+
+Quando as repetições do cérebro acabam, a execução continua `rodando`, com `esperando_provedor_ate` preenchido, e refaz a mesma chamada depois de 5, 10, 20 e 30 s, até a paciência acabar. A pessoa recebe um aviso por espera. Esse tempo fica em `gasto.segundos_esperando_provedor` e não conta no limite de tempo. A primeira resposta boa de qualquer execução acorda as outras paradas pelo mesmo provedor. Depois de um reinício, a paciência recomeça do zero e o aviso pode sair de novo.
+
+Uma orientação mandada para um bot ocupado também espera em disco (tabela `orientacoes` de `execucoes.db`): se o gateway cair antes de ela entrar na conversa, volta para a fila com a execução. Se o disco recusar a gravação, o log avisa "orientação só na memória", e aí uma queda a perde.
 
 ### Entrega e verificação
 
@@ -143,7 +152,7 @@ O supervisor espera `GET /api/v1/health` responder e grava `<pasta de dados>/gat
 |---|---|---|
 | F39.77 | A chave de operação impede duas execuções ou dois turnos repetidos | `apps/zylos-gateway/src/operacoes.rs` |
 | F39.79 | Aviso que diz qual comando é seguro repetir quando a rede falha: ainda falta | — |
-| 34.10 | Resiliência de turno: espera até o reset da cota, cartão de status único no cockpit, fila durável com veto terminal, retomada em lote | `zylos-pensar/src/espera.rs`, `cerebro.rs` |
+| 34.10 | Resiliência de turno: espera até o reset da cota, cartão de status único no cockpit, fila durável com veto terminal, retomada em lote | `zylos-pensar/src/espera.rs`, `cerebro.rs`, `zylos-agente/src/paciencia.rs` |
 | 34.19 | Protocolo de sessão longa: lista de funcionalidades em JSON, arquivo de progresso e teste de sanidade antes de cada sessão | `zylos-agente/src/sessao_longa.rs` |
 | 32.4 | Ações externas idempotentes: chave estável, claim atômico e `resultado_desconhecido` | `zylos-agente/src/duravel.rs`, `zylos-agente/src/efeitos.rs`, `zylos-ferramentas/src/idempotencia.rs` |
 | 36.9 | Retomada do laço depois de queda: checkpoint por rodada, laço ligado na volta ociosa | `zylos-evolucao/src/laco.rs`, `zylos-evolucao/src/retomada.rs`, `apps/zylos-gateway/src/evolucao_api.rs` |

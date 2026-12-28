@@ -8,23 +8,23 @@ use std::time::Duration;
 use zylos_browser::cdp::Aba;
 
 /// A identidade da nossa extensão e a da outra, que tenta se passar por ela.
-const ID: &str = "jldbenfpjgooaogmpangpfipfaeakjfk";
+pub(crate) const ID: &str = "jldbenfpjgooaogmpangpfipfaeakjfk";
 const ID_OUTRA: &str = "olaocjjmcgjnijjfnkmdnennkeifnfik";
 
 pub const TIPOS: [&str; 6] = ["ordem", "quadro", "link", "muda", "outra", "alterado"];
 
-const PRAZO: Duration = Duration::from_secs(15);
+pub(crate) const PRAZO: Duration = Duration::from_secs(15);
 const TEM_ANEXO: &str = r#"!!document.querySelector('button[aria-label="Tirar esta página"]')"#;
 const PODE_ENVIAR: &str =
     "[...document.querySelectorAll('button')].some(b => b.textContent === 'Enviar')";
 const TEXTO: &str = "document.querySelector('#app').innerText";
 
 pub struct Bancada<'a> {
-    ambiente: &'a Ambiente,
+    pub(crate) ambiente: &'a Ambiente,
     /// O painel aberto numa aba: é a mesma página que o navegador mostra ao lado.
-    painel: Aba,
-    pagina: Aba,
-    outra: Aba,
+    pub(crate) painel: Aba,
+    pub(crate) pagina: Aba,
+    pub(crate) outra: Aba,
 }
 
 impl<'a> Bancada<'a> {
@@ -216,7 +216,7 @@ impl<'a> Bancada<'a> {
         barrou
     }
 
-    async fn preparar(&self, arquivo: &str) -> Result<()> {
+    pub(crate) async fn preparar(&self, arquivo: &str) -> Result<()> {
         if self.painel.avaliar(TEM_ANEXO).await? == json!(true) {
             self.apertar("Tirar").await?;
         }
@@ -254,7 +254,7 @@ impl<'a> Bancada<'a> {
         Ok(())
     }
 
-    async fn apertar(&self, rotulo: &str) -> Result<()> {
+    pub(crate) async fn apertar(&self, rotulo: &str) -> Result<()> {
         let js = format!(
             "(() => {{ const b = [...document.querySelectorAll('button')]\
              .find(b => b.textContent === '{rotulo}'); b?.click(); return !!b; }})()"
@@ -264,19 +264,31 @@ impl<'a> Bancada<'a> {
         Ok(())
     }
 
-    async fn texto(&self) -> Result<String> {
+    pub(crate) async fn texto(&self) -> Result<String> {
         let texto = self.painel.avaliar(TEXTO).await?;
         Ok(texto.as_str().unwrap_or_default().to_string())
     }
 
-    async fn esperar_texto(&self, trecho: &str) -> Result<()> {
-        esperar(&format!("o painel dizer {trecho:?}"), PRAZO, || async {
-            Ok(self.texto().await?.contains(trecho))
-        })
-        .await
+    pub(crate) async fn esperar_texto(&self, trecho: &str) -> Result<()> {
+        self.esperar_um_de(&[trecho]).await
     }
 
-    async fn esperar_no_painel(&self, js: &str) -> Result<()> {
+    pub(crate) async fn esperar_um_de(&self, trechos: &[&str]) -> Result<()> {
+        let o_que = format!("o painel dizer {trechos:?}");
+        let espera = esperar(&o_que, PRAZO, || async {
+            let texto = self.texto().await?;
+            Ok(trechos.iter().any(|t| texto.contains(t)))
+        });
+        if let Err(erro) = espera.await {
+            let texto = self.texto().await?;
+            let sobra = texto.chars().count().saturating_sub(600);
+            let fim: String = texto.chars().skip(sobra).collect();
+            bail!("{erro}; ele termina com: {fim}");
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn esperar_no_painel(&self, js: &str) -> Result<()> {
         esperar(js, PRAZO, || async {
             Ok(self.painel.avaliar(js).await? == json!(true))
         })
@@ -315,6 +327,6 @@ fn ate_desligar(abrir: &str) -> String {
     )
 }
 
-fn trancar<T>(guarda: &std::sync::Mutex<T>) -> Result<std::sync::MutexGuard<'_, T>> {
+pub(crate) fn trancar<T>(guarda: &std::sync::Mutex<T>) -> Result<std::sync::MutexGuard<'_, T>> {
     guarda.lock().ok().context("trava envenenada")
 }

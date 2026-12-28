@@ -81,6 +81,7 @@ pub fn PainelPreferencias() -> impl IntoView {
             <Secao titulo="Execução de código"><super::extra_host::ExtraPorChave chave="config-executores" /></Secao>
             <Secao titulo="Regras automáticas (ganchos)"><super::extra_host::ExtraPorChave chave="config-ganchos" /></Secao>
             <Secao titulo="Cópia de segurança e resumo da manhã"><super::extra_host::ExtraPorChave chave="config-ajustes" /></Secao>
+            <Secao titulo="O que vem desligado"><super::extra_host::ExtraPorChave chave="config-recursos" /></Secao>
             <Secao titulo="Limites de uso"><super::extra_host::ExtraPorChave chave="config-cotas" /></Secao>
             <Secao titulo="Extensão do navegador"><super::extra_host::ExtraPorChave chave="config-extensao" /></Secao>
             <Secao titulo="Gatilhos"><super::extra_host::ExtraPorChave chave="config-gatilhos" /></Secao>

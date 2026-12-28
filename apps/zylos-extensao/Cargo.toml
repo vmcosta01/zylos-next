@@ -19,7 +19,13 @@ wasm-bindgen-futures = "0.4"
 js-sys = "0.3"
 gloo-timers = { version = "0.3", features = ["futures"] }
 futures = { workspace = true }
+sha2 = { workspace = true }
+base64 = "0.22"
 console_error_panic_hook = "0.1"
+
+[dependencies.web-sys]
+version = "0.3"
+features = ["Blob", "Event", "File", "FileList", "HtmlHeadingElement", "HtmlInputElement"]
 
 [lints]
 workspace = true

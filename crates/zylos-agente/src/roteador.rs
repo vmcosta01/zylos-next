@@ -221,6 +221,29 @@ pub struct CerebroRoteado {
     rota: Option<Arc<Rota>>,
 }
 
+/// O estado do caso de sombra do roteador.
+pub fn estado_de_sombra(politica: Politica, leve: bool) -> String {
+    format!("política: {}; volta leve: {leve}", politica.rotulo())
+}
+
+/// Uma opção (modelo) do caso de sombra do roteador.
+pub fn opcao_de_sombra(
+    id: String,
+    custo_volta: Option<f64>,
+    latencia_ms: Option<f64>,
+) -> zylos_decisor::Opcao {
+    let custo = custo_volta
+        .map(|c| format!("custo de volta: US$ {c:.4}"))
+        .unwrap_or_else(|| "custo desconhecido".to_string());
+    let latencia = latencia_ms
+        .map(|ms| format!("latência média: {ms:.0} ms"))
+        .unwrap_or_else(|| "latência desconhecida".to_string());
+    zylos_decisor::Opcao {
+        id,
+        descricao: format!("{custo}; {latencia}"),
+    }
+}
+
 impl CerebroRoteado {
     /// `opcoes[0]` é o principal. Precisa de pelo menos uma.
     pub fn novo(opcoes: Vec<Opcao>, politica: Politica) -> Self {
@@ -307,32 +330,20 @@ impl CerebroRoteado {
                 base.clone()
             };
             vistos.push(id.clone());
-            let custo = self.opcoes[i]
-                .custo_volta
-                .map(|c| format!("custo de volta: US$ {c:.4}"))
-                .unwrap_or_else(|| "custo desconhecido".to_string());
-            let latencia = saude(&base)
-                .latencia_ms
-                .map(|ms| format!("latência média: {ms:.0} ms"))
-                .unwrap_or_else(|| "latência desconhecida".to_string());
-            opcoes.push(zylos_decisor::Opcao {
+            opcoes.push(opcao_de_sombra(
                 id,
-                descricao: format!("{custo}; {latencia}"),
-            });
+                self.opcoes[i].custo_volta,
+                saude(&base).latencia_ms,
+            ));
         }
         let escolha = opcoes.first().map(|o| o.id.clone()).unwrap_or_default();
-        let estado = format!(
-            "política: {}; volta leve: {}",
-            self.politica.rotulo(),
-            volta_leve(mensagens)
-        );
         let caso = zylos_decisor::Caso {
             id: format!(
                 "roteador-{}",
                 CONTADOR_SOMBRA.fetch_add(1, Ordering::Relaxed)
             ),
             ponto: zylos_decisor::Ponto::Roteador,
-            estado: estado.chars().take(2000).collect(),
+            estado: estado_de_sombra(self.politica, volta_leve(mensagens)),
             opcoes,
         };
         (caso, escolha)

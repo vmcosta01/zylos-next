@@ -1,7 +1,7 @@
 //! Motor leve opcional (F34.24): o navegador Obscura (Rust, sem Chromium), aberto como programa
 //! separado e controlado por CDP. Só é usado se a pessoa ligar com `ZYLOS_NAVEGADOR_LEVE`.
 
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -107,11 +107,13 @@ pub(crate) async fn abrir(
                 "o navegador leve saiu antes de ficar pronto: {status}"
             )));
         }
+        // Ele só publica o arquivo inteiro (grava ao lado e renomeia): conteúdo ruim não melhora.
         if let Ok(texto) = tokio::fs::read_to_string(&ready_file).await {
-            if let Some(endereco) = ler_endereco(&texto) {
-                let ws = format!("ws://{endereco}/devtools/browser");
-                return Ok(Processo { filho, ws, senha });
-            }
+            let endereco = ler_endereco(&texto).ok_or_else(|| {
+                ErroCdp::NaoAbriu("o navegador leve anunciou um endereço que não entendi".into())
+            })?;
+            let ws = format!("ws://{endereco}/devtools/browser");
+            return Ok(Processo { filho, ws, senha });
         }
         if inicio.elapsed() >= limite {
             return Err(ErroCdp::TempoEsgotado(format!(
@@ -123,13 +125,17 @@ pub(crate) async fn abrir(
     }
 }
 
-/// Lê o endereço do ready-file. Aceita prefixo `ws://` e espaços em volta.
-/// Só aceita loopback.
+/// O que interessa do JSON do ready-file (`pid` e `websocket_path` ficam de fora).
+#[derive(serde::Deserialize)]
+struct Pronto {
+    host: IpAddr,
+    port: u16,
+}
+
+/// Lê o endereço do ready-file. Só aceita loopback.
 fn ler_endereco(texto: &str) -> Option<SocketAddr> {
-    let texto = texto.trim();
-    let texto = texto.strip_prefix("ws://").unwrap_or(texto);
-    let endereco: SocketAddr = texto.parse().ok()?;
-    endereco.ip().is_loopback().then_some(endereco)
+    let p: Pronto = serde_json::from_str(texto).ok()?;
+    (p.host.is_loopback() && p.port != 0).then(|| SocketAddr::new(p.host, p.port))
 }
 
 /// Procura `nome` no PATH, devolvendo o primeiro arquivo que existe.
@@ -178,31 +184,34 @@ mod testes {
         assert_eq!(resultado, None);
     }
 
+    /// O ready-file como o Obscura grava.
+    fn pronto(host: &str, porta: u16) -> String {
+        format!(
+            r#"{{"pid":77,"host":"{host}","port":{porta},"websocket_path":"/devtools/browser"}}"#
+        )
+    }
+
     #[test]
     fn ler_endereco_aceita_loopback() {
         assert_eq!(
-            ler_endereco("127.0.0.1:4321"),
+            ler_endereco(&pronto("127.0.0.1", 4321)),
             Some("127.0.0.1:4321".parse().unwrap())
         );
         assert_eq!(
-            ler_endereco("  ws://127.0.0.1:4321  "),
-            Some("127.0.0.1:4321".parse().unwrap())
-        );
-        assert_eq!(
-            ler_endereco("[::1]:4321"),
+            ler_endereco(&pronto("::1", 4321)),
             Some("[::1]:4321".parse().unwrap())
         );
     }
 
     #[test]
     fn ler_endereco_recusa_nao_loopback_e_lixo() {
-        assert_eq!(ler_endereco("0.0.0.0:4321"), None);
-        assert_eq!(ler_endereco("10.0.0.1:4321"), None);
-        assert_eq!(ler_endereco("192.168.1.10:4321"), None);
-        assert_eq!(ler_endereco("lixo"), None);
-        assert_eq!(ler_endereco(""), None);
-        assert_eq!(ler_endereco("ws://"), None);
-        assert_eq!(ler_endereco("127.0.0.1"), None);
+        for host in ["0.0.0.0", "10.0.0.1", "192.168.1.10", "exemplo.com", ""] {
+            assert_eq!(ler_endereco(&pronto(host, 4321)), None, "{host}");
+        }
+        assert_eq!(ler_endereco(&pronto("127.0.0.1", 0)), None);
+        for texto in ["", "lixo", "{}", "127.0.0.1:4321"] {
+            assert_eq!(ler_endereco(texto), None, "{texto}");
+        }
     }
 
     #[tokio::test]
@@ -215,6 +224,25 @@ mod testes {
 
     #[cfg(unix)]
     #[tokio::test]
+    async fn endereco_estranho_falha_na_hora() {
+        use std::os::unix::fs::PermissionsExt;
+        let pasta = std::env::temp_dir().join(format!("zylos-teste-{}", Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&pasta).unwrap();
+        let exe = pasta.join("obscura-falso");
+        let script = format!(
+            "#!/bin/sh\nprintf lixo > '{}'\nexec sleep 30\n",
+            pasta.join("obscura-ready.txt").display()
+        );
+        std::fs::write(&exe, script).unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let limite = Duration::from_secs(20);
+        let resultado = abrir(&exe, "http://127.0.0.1:9999", &pasta, limite).await;
+        assert!(matches!(resultado, Err(ErroCdp::NaoAbriu(_))));
+        std::fs::remove_dir_all(&pasta).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
     async fn abrir_com_script_falso() {
         let pasta = std::env::temp_dir().join(format!("zylos-teste-{}", Uuid::new_v4().simple()));
         std::fs::create_dir_all(&pasta).unwrap();
@@ -222,9 +250,10 @@ mod testes {
         let ready = pasta.join("obscura-ready.txt");
         let env_arq = pasta.join("env.txt");
         let script = format!(
-            "#!/bin/sh\nenv > '{1}'\nprintf '127.0.0.1:4321' > '{0}'\nexec sleep 30\n",
+            "#!/bin/sh\nenv > '{1}'\nprintf '%s' '{2}' > '{0}'\nexec sleep 30\n",
             ready.display(),
-            env_arq.display()
+            env_arq.display(),
+            pronto("127.0.0.1", 4321)
         );
         std::fs::write(&exe, script).unwrap();
         use std::os::unix::fs::PermissionsExt;

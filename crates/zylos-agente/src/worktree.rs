@@ -343,30 +343,10 @@ pub fn fechar_com_juiz(
         None => Ok(false),
         Some(sha) => {
             let pacote = temp.join("entrega.bundle");
-            let p = pacote.to_string_lossy().to_string();
-            git(&temp, &["update-ref", "refs/heads/entrega", &sha])?;
-            git(
-                &temp,
-                &[
-                    "bundle",
-                    "create",
-                    "-q",
-                    &p,
-                    "refs/heads/entrega",
-                    &format!("^{}", w.base),
-                ],
-            )?;
-            git(raiz, &["bundle", "verify", "-q", &p])?;
-            git(
-                raiz,
-                &[
-                    "fetch",
-                    "-q",
-                    "--no-tags",
-                    &p,
-                    &format!("+refs/heads/entrega:{refq}"),
-                ],
-            )?;
+            let pacote = crate::pacote_git::exportar(&temp, &w.base, &sha, &pacote)
+                .map_err(|e| format!("pacote: {e}"))?;
+            crate::pacote_git::buscar(raiz, &pacote.caminho, &pacote.sha256, Some(&w.base), &refq)
+                .map_err(|e| format!("pacote: {e}"))?;
             Ok(true)
         }
     });

@@ -12,6 +12,7 @@ pub mod djen;
 pub mod ficha;
 pub mod honorarios;
 pub mod jurisprudencia;
+mod leitura;
 pub mod pdf;
 pub mod pje;
 pub mod processo;

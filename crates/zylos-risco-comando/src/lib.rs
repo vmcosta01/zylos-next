@@ -421,7 +421,7 @@ static CONTADOR_SOMBRA: AtomicU64 = AtomicU64::new(0);
 /// o raio devolvido. O estado resume os sinais usados pela regra (rótulos
 /// e regras dos achados, primeiro programa e número de partes), sem o
 /// comando inteiro.
-fn caso_para_sombra(command: &str, avaliacao: &Avaliacao) -> zylos_decisor::Caso {
+pub fn caso_para_sombra(command: &str, avaliacao: &Avaliacao) -> zylos_decisor::Caso {
     let n = CONTADOR_SOMBRA.fetch_add(1, Ordering::Relaxed);
     let mut estado = String::new();
     for achado in &avaliacao.achados {

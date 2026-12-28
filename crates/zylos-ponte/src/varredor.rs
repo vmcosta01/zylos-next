@@ -141,8 +141,11 @@ pub fn varrer(pasta: &Path, l: &Limites) -> io::Result<Achado> {
         }
         let pelo_nome = pelo_nome(caminho, &ext);
         let tamanho = entrada.metadata().map_or(0, |m| m.len());
+        // Muito programa dá a extensão dele ao banco (`loja.fossil`): o tamanho em páginas entrega.
+        let paginado = tamanho > 0 && tamanho % 512 == 0;
         let vale_abrir = pelo_nome.is_some()
-            || (tamanho >= 512 && matches!(ext.as_str(), "" | "db" | "dat" | "data"));
+            || (tamanho >= 512 && matches!(ext.as_str(), "" | "db" | "dat" | "data"))
+            || (paginado && !matches!(ext.as_str(), "exe" | "dll" | "ocx" | "bpl" | "msi"));
         let mut pela_assinatura = None;
         if vale_abrir {
             if assinaturas < MAX_ASSINATURAS {
@@ -415,6 +418,20 @@ mod testes {
         arquivo(d.path(), "sub/tabela.dbf", &[0u8; 512]);
         let a = varrer(d.path(), &Limites::default()).unwrap();
         assert_eq!(a.motores(), [(Motor::Oracle, Forca::Provavel)]);
+    }
+
+    #[test]
+    fn banco_com_a_extensao_do_programa() {
+        let d = pasta();
+        arquivo(d.path(), "loja.fossil", &sqlite());
+        arquivo(d.path(), "texto.fossil", &[b'a'; 512]);
+        let a = varrer(d.path(), &Limites::default()).unwrap();
+        let achados: Vec<_> = a
+            .rastros
+            .iter()
+            .map(|r| (r.motor, r.onde.as_str()))
+            .collect();
+        assert_eq!(achados, [(Motor::Sqlite, "loja.fossil")]);
     }
 
     #[test]
