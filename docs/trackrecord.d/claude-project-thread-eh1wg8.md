@@ -1,0 +1,3 @@
+### 2026-12-28 — F34.24: o motor leve passa a entender o Obscura de verdade
+
+- 34.24 🟡: na primeira prova no PC com o Obscura 0.2.9, 0 de 20 páginas: todas pararam no limite de 15 s de abertura, porque ele anuncia o endereço em JSON e `crates/zylos-browser/src/leve.rs` esperava `IP:porta`. O motor de mentira dos testes usava o formato errado e por isso passava. Agora o zylos lê o JSON, os testes usam o formato do código do Obscura, e um anúncio que ele não entende falha na hora, com o motivo. Quando o Chrome também não abre, o erro traz o motivo do motor leve, e `medir_navegador` grava esse texto em `leve_erro`. Com o Chrome, na mesma rodada: 20 de 20, mediana de 3,3 s. Falta: repetir as 20 páginas com o Obscura.

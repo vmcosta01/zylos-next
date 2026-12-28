@@ -146,9 +146,11 @@ mod testes {
         tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
         let pasta = tempfile::tempdir().unwrap();
         let exe = pasta.path().join("obscura");
+        let pronto = json!({"pid": 1, "host": end.ip(), "port": end.port(),
+            "websocket_path": "/devtools/browser"});
         let roteiro = format!(
             "#!/bin/sh\necho \"$@\" > '{0}/args'\necho \"$OBSCURA_CDP_TOKEN\" > '{0}/senha'\n\
-             while [ $# -gt 0 ]; do [ \"$1\" = --ready-file ] && echo {end} > \"$2\"; shift; done\n\
+             while [ $# -gt 0 ]; do [ \"$1\" = --ready-file ] && echo '{pronto}' > \"$2\"; shift; done\n\
              exec sleep 60\n",
             pasta.path().display()
         );
@@ -191,7 +193,9 @@ mod testes {
             .html_com_roteiro("http://127.0.0.1:9/", &Roteiro::default())
             .await;
         // Não há Chrome no teste: o erro dele prova que foi tentado.
-        assert!(r.unwrap_err().to_string().contains("sem-chrome"));
+        let erro = r.unwrap_err().to_string();
+        assert!(erro.contains("sem-chrome"), "{erro}");
+        assert!(erro.contains("quase vazia"), "{erro}");
         assert!(visto.lock().unwrap().iter().any(|m| m == "Page.navigate"));
 
         let (s, visto, _p) = sessoes("<html><body><p>Texto</p></body></html>").await;
