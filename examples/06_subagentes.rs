@@ -50,6 +50,7 @@ impl Delegador for DelegadorLocal {
             let e = filha.executar(pedido, CancellationToken::new()).await;
             Delegado {
                 execucao_id: i,
+                sem_testar: e.deixou_sem_testar(),
                 estado: e.estado,
                 resposta: e.resposta,
                 erro: e.erro,
