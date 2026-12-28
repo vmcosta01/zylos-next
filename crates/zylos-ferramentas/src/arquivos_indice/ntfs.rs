@@ -2,25 +2,27 @@
 //! uma pasta com os ids.
 #![allow(unsafe_code, reason = "chamadas ao NTFS pela API do Windows")]
 
+use super::indice::ItemLido;
 use super::usn::{ler_bloco, ler_u32, ler_u64, ler_utf16, Registro};
 use std::fs::{File, OpenOptions};
 use std::io::{Error, ErrorKind, Result};
 use std::mem::{offset_of, size_of, size_of_val, MaybeUninit};
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::fs::OpenOptionsExt;
-use std::os::windows::io::AsRawHandle;
+use std::os::windows::io::{AsRawHandle, FromRawHandle};
 use std::path::Path;
 use std::ptr;
 use windows_sys::Win32::Foundation::{
     ERROR_HANDLE_EOF, ERROR_JOURNAL_DELETE_IN_PROGRESS, ERROR_JOURNAL_NOT_ACTIVE,
-    ERROR_NO_MORE_FILES, GENERIC_READ,
+    ERROR_NO_MORE_FILES, GENERIC_READ, INVALID_HANDLE_VALUE,
 };
 use windows_sys::Win32::Storage::FileSystem::{
-    FileIdBothDirectoryInfo, GetFileInformationByHandle, GetFileInformationByHandleEx,
-    GetVolumeInformationW, GetVolumeNameForVolumeMountPointW, GetVolumePathNameW,
+    FileIdBothDirectoryInfo, FileIdType, GetFileInformationByHandle, GetFileInformationByHandleEx,
+    GetVolumeInformationW, GetVolumeNameForVolumeMountPointW, GetVolumePathNameW, OpenFileById,
     BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT,
-    FILE_FLAG_BACKUP_SEMANTICS, FILE_ID_BOTH_DIR_INFO, FILE_LIST_DIRECTORY, FILE_READ_ATTRIBUTES,
-    FILE_TRAVERSE,
+    FILE_FLAG_BACKUP_SEMANTICS, FILE_ID_BOTH_DIR_INFO, FILE_ID_DESCRIPTOR, FILE_ID_DESCRIPTOR_0,
+    FILE_LIST_DIRECTORY, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ,
+    FILE_SHARE_WRITE, FILE_TRAVERSE, SYNCHRONIZE,
 };
 use windows_sys::Win32::System::Ioctl::{
     FSCTL_ENUM_USN_DATA, FSCTL_QUERY_USN_JOURNAL, FSCTL_READ_UNPRIVILEGED_USN_JOURNAL,
@@ -100,7 +102,8 @@ impl Volume {
         Ok((dados[0], dados[2].cast_signed()))
     }
 
-    /// Um bloco de mudanças a partir de `desde`, e de onde continuar.
+    /// Um bloco de mudanças a partir de `desde`, e de onde continuar. Sem administrador, os
+    /// registros vêm sem o nome.
     pub(crate) fn mudancas(&self, diario: u64, desde: i64) -> Result<(i64, Vec<Registro>)> {
         let codigo = if self.administrador {
             FSCTL_READ_USN_JOURNAL
@@ -251,24 +254,47 @@ pub(crate) fn id_da_pasta(pasta: &Path) -> Result<u64> {
     Ok(u64::from(dados.nFileIndexHigh) << 32 | u64::from(dados.nFileIndexLow))
 }
 
-#[derive(Debug)]
-pub(crate) struct ItemComId {
-    pub(crate) id: u64,
-    pub(crate) nome: String,
-    pub(crate) pasta: bool,
-    /// Link simbólico ou junção: o que há "dentro" mora em outro lugar.
-    pub(crate) link: bool,
+/// Abre uma pasta para ler a lista dela.
+pub(super) fn abrir_pasta(pasta: &Path) -> Result<File> {
+    abrir(pasta, FILE_LIST_DIRECTORY)
 }
 
-pub(crate) fn listar_com_id(pasta: &Path) -> Result<Vec<ItemComId>> {
-    let arquivo = abrir(pasta, FILE_LIST_DIRECTORY)?;
+/// O mesmo, pelo id. `vizinha` é qualquer pasta aberta do mesmo volume.
+pub(super) fn abrir_pasta_por_id(vizinha: &File, id: u64) -> Result<File> {
+    let qual = FILE_ID_DESCRIPTOR {
+        dwSize: size_of::<FILE_ID_DESCRIPTOR>() as u32,
+        Type: FileIdType,
+        Anonymous: FILE_ID_DESCRIPTOR_0 {
+            FileId: id.cast_signed(),
+        },
+    };
+    // SAFETY: `vizinha` está aberta, `qual` vive até o fim da chamada, e a documentação aceita
+    // nulo nos atributos de segurança.
+    let aberta = unsafe {
+        OpenFileById(
+            vizinha.as_raw_handle(),
+            &qual,
+            FILE_LIST_DIRECTORY | SYNCHRONIZE,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            ptr::null(),
+            FILE_FLAG_BACKUP_SEMANTICS,
+        )
+    };
+    if aberta == INVALID_HANDLE_VALUE {
+        return Err(Error::last_os_error());
+    }
+    // SAFETY: a pasta acabou de ser aberta e ninguém mais a fecha.
+    Ok(unsafe { File::from_raw_handle(aberta) })
+}
+
+pub(super) fn listar_com_id(pasta: &File) -> Result<Vec<ItemLido>> {
     let mut memoria = vec![0_u64; 64 * 1024 / 8];
     let mut itens = Vec::new();
     loop {
         // SAFETY: a pasta está aberta e a memória, alinhada em 8, tem o tamanho informado.
         let deu = unsafe {
             GetFileInformationByHandleEx(
-                arquivo.as_raw_handle(),
+                pasta.as_raw_handle(),
                 FileIdBothDirectoryInfo,
                 memoria.as_mut_ptr().cast(),
                 size_of_val(memoria.as_slice()) as u32,
@@ -288,7 +314,7 @@ pub(crate) fn listar_com_id(pasta: &Path) -> Result<Vec<ItemComId>> {
 }
 
 /// Lê um bloco de FILE_ID_BOTH_DIR_INFO; `None` se algum registro sai da memória.
-fn ler_lista(bloco: &[u8], itens: &mut Vec<ItemComId>) -> Option<()> {
+fn ler_lista(bloco: &[u8], itens: &mut Vec<ItemLido>) -> Option<()> {
     let mut resto = bloco;
     loop {
         let atributos = ler_u32(resto, offset_of!(FILE_ID_BOTH_DIR_INFO, FileAttributes))?;
@@ -301,7 +327,7 @@ fn ler_lista(bloco: &[u8], itens: &mut Vec<ItemComId>) -> Option<()> {
             tamanho_nome as usize,
         )?;
         if nome != "." && nome != ".." {
-            itens.push(ItemComId {
+            itens.push(ItemLido {
                 id: ler_u64(resto, offset_of!(FILE_ID_BOTH_DIR_INFO, FileId))?,
                 nome,
                 pasta: atributos & FILE_ATTRIBUTE_DIRECTORY != 0,
@@ -318,7 +344,7 @@ fn ler_lista(bloco: &[u8], itens: &mut Vec<ItemComId>) -> Option<()> {
 #[cfg(test)]
 mod testes {
     use super::*;
-    use std::os::windows::io::{FromRawHandle, OwnedHandle};
+    use std::os::windows::io::OwnedHandle;
     use windows_sys::Win32::Security::{
         CreateRestrictedToken, CreateWellKnownSid, ImpersonateLoggedOnUser, RevertToSelf,
         WinBuiltinAdministratorsSid, DISABLE_MAX_PRIVILEGE, SECURITY_MAX_SID_SIZE,
@@ -333,7 +359,8 @@ mod testes {
         std::fs::create_dir(&subpasta).unwrap();
         std::fs::write(pasta.path().join("petição.txt"), "").unwrap();
 
-        let mut itens = listar_com_id(pasta.path()).unwrap();
+        let aberta = abrir_pasta(pasta.path()).unwrap();
+        let mut itens = listar_com_id(&aberta).unwrap();
         itens.sort_by(|a, b| a.nome.cmp(&b.nome));
         let resumo: Vec<_> = itens
             .iter()
@@ -344,6 +371,10 @@ mod testes {
             [("petição.txt", false, false), ("sub", true, false)]
         );
         assert_eq!(itens[1].id, id_da_pasta(&subpasta).unwrap());
+
+        std::fs::write(subpasta.join("dentro.txt"), "").unwrap();
+        let pelo_id = abrir_pasta_por_id(&aberta, itens[1].id).unwrap();
+        assert_eq!(listar_com_id(&pelo_id).unwrap()[0].nome, "dentro.txt");
     }
 
     #[test]
@@ -355,7 +386,7 @@ mod testes {
             eprintln!("pulado: esta pessoa não pode criar links ({erro})");
             return;
         }
-        let itens = listar_com_id(pasta.path()).unwrap();
+        let itens = listar_com_id(&abrir_pasta(pasta.path()).unwrap()).unwrap();
         assert_eq!(itens.len(), 1);
         assert!(itens[0].pasta && itens[0].link);
     }
@@ -387,7 +418,7 @@ mod testes {
     }
 
     #[test]
-    fn sem_administrador_o_diario_traz_o_que_mudou() {
+    fn sem_administrador_o_diario_diz_em_que_pasta_mudou() {
         let pasta = tempfile::tempdir().unwrap();
         sem_administrador(|| {
             let Some(volume) = Volume::da_pasta(pasta.path(), true).unwrap() else {
@@ -404,14 +435,14 @@ mod testes {
                 let (proxima, registros) = volume.mudancas(diario, posicao).unwrap();
                 assert!(proxima > posicao);
                 posicao = proxima;
-                pais.extend(
-                    registros
-                        .iter()
-                        .filter(|r| r.nome == "novo.txt")
-                        .map(|r| r.pai),
-                );
+                pais.extend(registros.iter().map(|r| r.pai));
             }
-            assert!(pais.contains(&id_da_pasta(pasta.path()).unwrap()));
+            let id = id_da_pasta(pasta.path()).unwrap();
+            assert!(pais.contains(&id));
+
+            let vizinha = abrir_pasta(pasta.path()).unwrap();
+            let aberta = abrir_pasta_por_id(&vizinha, id).unwrap();
+            assert_eq!(listar_com_id(&aberta).unwrap()[0].nome, "novo.txt");
         });
     }
 

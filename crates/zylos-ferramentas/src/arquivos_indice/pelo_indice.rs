@@ -1,10 +1,10 @@
 //! Os índices guardados na memória: quem monta, quem mantém em dia e quem joga fora.
 
-use super::indice::Indice;
-use super::ntfs::{id_da_pasta, listar_com_id, Volume};
-use super::usn::{aplicar, Situacao};
+use super::indice::{Indice, PorId};
+use super::ntfs::{abrir_pasta, abrir_pasta_por_id, id_da_pasta, listar_com_id, Volume};
+use super::usn::aplicar;
 use super::{Busca, ErroBusca, Procura};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -43,8 +43,15 @@ enum Fase {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+enum Situacao {
+    EmDia,
+    Refazer,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Montar {
     SeFaltar,
+    /// Só serve um índice que já está pronto.
     Nao,
 }
 
@@ -78,12 +85,15 @@ pub(super) fn achar(
         let Some(guardado) = obter(volume, base, id_base, montar) else {
             return Ok(None);
         };
+        if montar == Montar::Nao && travar(&guardado.estado).fase == Fase::Montando {
+            return Ok(None);
+        }
         let mut estado = esperar(&guardado, parar)?;
         estado.ultimo_uso = Instant::now();
         let em_dia = match estado.fase {
             Fase::Falhou => return Ok(None),
             Fase::Montando => false,
-            Fase::Pronto => match por_em_dia(&guardado, &mut estado, parar)? {
+            Fase::Pronto => match por_em_dia(&guardado, &mut estado, base, parar)? {
                 Situacao::EmDia => true,
                 Situacao::Refazer => {
                     drop(estado);
@@ -195,7 +205,7 @@ fn preencher(guardado: &Guardado, base: PathBuf) -> std::io::Result<()> {
     };
     let mut fila = vec![(base, id_base)];
     while let Some((pasta, id)) = fila.pop() {
-        let itens = match listar_com_id(&pasta) {
+        let itens = match abrir_pasta(&pasta).and_then(|aberta| listar_com_id(&aberta)) {
             Ok(itens) => itens,
             Err(erro) if id == id_base => return Err(erro),
             // Pasta sem permissão de leitura, ou que acabou de sumir.
@@ -234,6 +244,7 @@ fn esperar<'g>(
 fn por_em_dia(
     guardado: &Guardado,
     estado: &mut Estado,
+    base: &Path,
     parar: &dyn Fn() -> bool,
 ) -> Result<Situacao, ErroBusca> {
     let Ok((diario, fim)) = guardado.volume.diario() else {
@@ -242,25 +253,71 @@ fn por_em_dia(
     if diario != estado.diario {
         return Ok(Situacao::Refazer);
     }
-    while estado.posicao < fim {
+    let mut posicao = estado.posicao;
+    let mut mudaram = HashSet::new();
+    while posicao < fim {
         if parar() {
             return Err(ErroBusca::Cancelada);
         }
         // Erro aqui é, quase sempre, o Windows já ter apagado o pedaço do diário que faltava ler.
-        let Ok((proxima, registros)) = guardado.volume.mudancas(diario, estado.posicao) else {
+        let Ok((proxima, registros)) = guardado.volume.mudancas(diario, posicao) else {
             return Ok(Situacao::Refazer);
         };
-        if proxima <= estado.posicao {
+        if proxima <= posicao {
             return Ok(Situacao::Refazer);
         }
-        for registro in &registros {
-            if aplicar(&mut estado.indice, registro, guardado.pasta) == Situacao::Refazer {
-                return Ok(Situacao::Refazer);
+        posicao = proxima;
+        if guardado.pasta.is_some() {
+            mudaram.extend(registros.iter().map(|registro| registro.pai));
+        } else {
+            for registro in &registros {
+                aplicar(&mut estado.indice, registro);
             }
+            estado.posicao = posicao;
         }
-        estado.posicao = proxima;
+    }
+    if let Some(id_base) = guardado.pasta {
+        mudaram.retain(|&id| id == id_base || estado.indice.conhece(id));
+        ler_de_novo(&mut estado.indice, base, mudaram, parar)?;
+        estado.posicao = posicao;
     }
     Ok(Situacao::EmDia)
+}
+
+/// Lê de novo as pastas que mudaram, e tudo o que há nas que entraram. O índice só muda no fim:
+/// quem cancela no meio deixa tudo para a próxima busca.
+fn ler_de_novo(
+    indice: &mut Indice,
+    base: &Path,
+    mudaram: HashSet<u64>,
+    parar: &dyn Fn() -> bool,
+) -> Result<(), ErroBusca> {
+    if mudaram.is_empty() {
+        return Ok(());
+    }
+    let vizinha = abrir_pasta(base)?;
+    let mut lidas = PorId::default();
+    let mut fila = Vec::from_iter(mudaram);
+    while let Some(id) = fila.pop() {
+        if parar() {
+            return Err(ErroBusca::Cancelada);
+        }
+        if lidas.contains_key(&id) {
+            continue;
+        }
+        // Se a pasta sumiu, a lista da mãe dela já conta isso.
+        let Ok(itens) = abrir_pasta_por_id(&vizinha, id).and_then(|aberta| listar_com_id(&aberta))
+        else {
+            continue;
+        };
+        let novas = itens
+            .iter()
+            .filter(|item| item.pasta && !item.link && !indice.conhece(item.id));
+        fila.extend(novas.map(|item| item.id));
+        lidas.insert(id, itens);
+    }
+    indice.trocar_conteudo(&lidas);
+    Ok(())
 }
 
 #[cfg(test)]
@@ -270,16 +327,24 @@ mod testes {
 
     /// Os caminhos achados pelo índice, montado se faltar, em ordem alfabética.
     fn achados(base: &Path, texto: &str, administrador: bool) -> Vec<String> {
-        let busca = achar(
-            base,
-            &Procura::nova(texto).unwrap(),
-            100,
-            &|| false,
-            Montar::SeFaltar,
-            administrador,
-        )
-        .unwrap()
-        .expect("a pasta temporária fica num NTFS com diário");
+        let procura = Procura::nova(texto).unwrap();
+        let comeco = Instant::now();
+        let busca = loop {
+            let busca = achar(
+                base,
+                &procura,
+                100,
+                &|| false,
+                Montar::SeFaltar,
+                administrador,
+            )
+            .unwrap()
+            .expect("a pasta temporária fica num NTFS com diário");
+            // Sem otimização, a tabela de um disco grande passa da espera de uma busca.
+            if busca.completa || comeco.elapsed() > Duration::from_secs(180) {
+                break busca;
+            }
+        };
         assert!(busca.completa);
         assert_eq!(busca.total, busca.achados.len());
         let mut caminhos: Vec<_> = busca.achados.into_iter().map(|a| a.caminho).collect();

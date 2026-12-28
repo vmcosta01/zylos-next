@@ -13,7 +13,7 @@ const MIN_PARA_COMPACTAR: usize = 10_000;
 /// O id do NTFS já vem sem repetição: basta espalhar os bits. O resumo padrão do Rust, feito para
 /// chaves que um estranho escolhe, deixa a busca mais lenta.
 #[derive(Default)]
-struct EspalhaId(u64);
+pub(super) struct EspalhaId(u64);
 
 impl Hasher for EspalhaId {
     fn finish(&self) -> u64 {
@@ -30,7 +30,21 @@ impl Hasher for EspalhaId {
     }
 }
 
-type PorId<V> = HashMap<u64, V, BuildHasherDefault<EspalhaId>>;
+pub(super) type PorId<V> = HashMap<u64, V, BuildHasherDefault<EspalhaId>>;
+
+/// Um item da lista de uma pasta.
+#[derive(Debug)]
+pub(super) struct ItemLido {
+    pub(super) id: u64,
+    pub(super) nome: String,
+    pub(super) pasta: bool,
+    /// Link simbólico ou junção: o que há "dentro" mora em outro lugar.
+    #[cfg_attr(
+        not(windows),
+        expect(dead_code, reason = "só o Windows monta o índice")
+    )]
+    pub(super) link: bool,
+}
 
 struct Item {
     id: u64,
@@ -64,6 +78,13 @@ pub(crate) struct Indice {
 impl Indice {
     /// Põe ou substitui o item `id`. O que não couber em 4 GB de nomes fica de fora.
     pub(crate) fn por(&mut self, id: u64, pai: u64, nome: &str, pasta: bool) {
+        let igual = |&posicao: &u32| {
+            let item = &self.itens[posicao as usize];
+            item.pai == pai && item.pasta == pasta && self.nome(item) == nome
+        };
+        if self.onde.get(&id).is_some_and(igual) {
+            return;
+        }
         let normalizado = normalizar(nome);
         let (Ok(inicio_corrido), Ok(inicio_nome), Ok(tamanho_nome), Ok(posicao)) = (
             u32::try_from(self.corrido.len()),
@@ -96,6 +117,23 @@ impl Indice {
 
     pub(crate) fn conhece(&self, id: u64) -> bool {
         self.onde.contains_key(&id)
+    }
+
+    /// Atualiza as pastas que foram lidas de novo: entra o que há nelas e sai o que não está mais
+    /// em nenhuma.
+    pub(super) fn trocar_conteudo(&mut self, lidas: &PorId<Vec<ItemLido>>) {
+        for (&pasta, itens) in lidas {
+            for item in itens {
+                self.por(item.id, pasta, &item.nome, item.pasta);
+            }
+        }
+        let presentes: PorId<()> = lidas.values().flatten().map(|i| (i.id, ())).collect();
+        for posicao in 0..self.itens.len() {
+            let Item { id, pai, .. } = self.itens[posicao];
+            if lidas.contains_key(&pai) && !presentes.contains_key(&id) && self.vivo(posicao) {
+                self.tirar(id);
+            }
+        }
     }
 
     fn compactar(&mut self) {
@@ -272,6 +310,29 @@ mod testes {
         let (achados, total) = indice.buscar(base, &Procura::nova(texto).unwrap(), 100);
         assert_eq!(achados.len(), total);
         achados.into_iter().map(|achado| achado.caminho).collect()
+    }
+
+    #[test]
+    fn pasta_lida_de_novo_troca_so_o_que_ha_nela() {
+        let mut indice = indice();
+        let lido = |id, nome: &str| ItemLido {
+            id,
+            nome: nome.to_owned(),
+            pasta: false,
+            link: false,
+        };
+        // O recurso de `casos` vai para `fotos`, onde o de antes foi apagado; `2026` ganha um.
+        indice.trocar_conteudo(&PorId::from_iter([
+            (20, vec![lido(13, "recurso.txt")]),
+            (
+                11,
+                vec![lido(12, "recurso.txt"), lido(14, "recurso novo.txt")],
+            ),
+        ]));
+        // `casos` ainda cita, na memória, o recurso que saiu dela.
+        indice.trocar_conteudo(&PorId::from_iter([(10, vec![])]));
+        assert_eq!(caminhos(&indice, RAIZ, "recurso"), ["fotos/recurso.txt"]);
+        assert!(!indice.conhece(21) && !indice.conhece(11));
     }
 
     #[test]

@@ -9,6 +9,7 @@ pub(crate) struct Registro {
     pub(crate) pai: u64,
     pub(crate) motivo: u32,
     pub(crate) pasta: bool,
+    /// Vazio quando o diário é lido sem administrador: o Windows só conta os ids.
     pub(crate) nome: String,
 }
 
@@ -21,13 +22,6 @@ pub(crate) enum ErroUsn {
     /// O registro é menor que o cabeçalho de 60 bytes, ou o nome sai do registro.
     #[error("registro impossível")]
     RegistroImpossivel,
-}
-
-/// Situação do índice depois de aplicar um registro.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Situacao {
-    EmDia,
-    Refazer,
 }
 
 const TAMANHO_CABECALHO: usize = 60;
@@ -109,36 +103,22 @@ fn ler_registro(registro: &[u8]) -> Result<Registro, ErroUsn> {
     })
 }
 
-/// Aplica um registro no índice.
-///
-/// `base` é `None` quando o índice tem o disco inteiro e `Some` quando tem só uma pasta e o que
-/// está abaixo dela: aí o que muda no resto do disco fica de fora.
-pub(crate) fn aplicar(indice: &mut Indice, r: &Registro, base: Option<u64>) -> Situacao {
+/// Aplica no índice do disco inteiro um registro com nome, como os que o administrador lê.
+pub(crate) fn aplicar(indice: &mut Indice, r: &Registro) {
     if r.motivo & MOTIVO_DELETE != 0 {
         indice.tirar(r.id);
-        return Situacao::EmDia;
+        return;
     }
     let renomeado = r.motivo & MOTIVO_RENAME_NEW_NAME != 0;
-    // O nome velho de quem foi renomeado não interessa: o novo vem no registro seguinte. O nome
-    // vazio é como o Windows esconde o que a pessoa não pode ver.
-    if r.nome.is_empty() || (r.motivo & MOTIVO_RENAME_OLD_NAME != 0 && !renomeado) {
-        return Situacao::EmDia;
+    // O nome velho de quem foi renomeado não interessa: o novo vem no registro seguinte.
+    if r.motivo & MOTIVO_RENAME_OLD_NAME != 0 && !renomeado {
+        return;
     }
-    let conhecido = indice.conhece(r.id);
     // Sem ser renomeado, o nome no registro pode ser o de um segundo atalho físico do arquivo.
-    if conhecido && !renomeado {
-        return Situacao::EmDia;
-    }
-    if base.is_some_and(|b| r.pai != b && !indice.conhece(r.pai)) {
-        indice.tirar(r.id);
-        return Situacao::EmDia;
+    if indice.conhece(r.id) && !renomeado {
+        return;
     }
     indice.por(r.id, r.pai, &r.nome, r.pasta);
-    // Pasta que veio de fora: os arquivos dela não aparecem no diário.
-    if base.is_some() && renomeado && r.pasta && !conhecido {
-        return Situacao::Refazer;
-    }
-    Situacao::EmDia
 }
 
 #[cfg(test)]
@@ -254,7 +234,7 @@ mod testes {
             pasta: false,
             nome: "alfa.txt".to_string(),
         };
-        aplicar(&mut indice, &r, None);
+        aplicar(&mut indice, &r);
         assert_eq!(indice.buscar(10, &procura, 10).1, 1);
         let r = Registro {
             id: 1,
@@ -263,7 +243,7 @@ mod testes {
             pasta: false,
             nome: "beta.txt".to_string(),
         };
-        aplicar(&mut indice, &r, None);
+        aplicar(&mut indice, &r);
         assert_eq!(indice.buscar(10, &procura, 10).1, 0);
         let r = Registro {
             id: 1,
@@ -272,7 +252,7 @@ mod testes {
             pasta: false,
             nome: String::new(),
         };
-        aplicar(&mut indice, &r, None);
+        aplicar(&mut indice, &r);
         assert!(!indice.conhece(1));
     }
 
@@ -287,53 +267,10 @@ mod testes {
             pasta: false,
             nome: "atalho.txt".to_string(),
         };
-        aplicar(&mut indice, &r, None);
+        aplicar(&mut indice, &r);
         let procura = Procura::nova("original").unwrap();
         assert_eq!(indice.buscar(10, &procura, 10).1, 1);
         let procura = Procura::nova("atalho").unwrap();
         assert_eq!(indice.buscar(10, &procura, 10).1, 0);
-    }
-
-    #[test]
-    fn pasta_desconhecida_que_entra_pede_refazer() {
-        let mut indice = Indice::default();
-        let r = Registro {
-            id: 5,
-            pai: 10,
-            motivo: 0x2000,
-            pasta: true,
-            nome: "nova".to_string(),
-        };
-        assert_eq!(aplicar(&mut indice, &r, Some(10)), Situacao::Refazer);
-        assert!(indice.conhece(5));
-    }
-
-    #[test]
-    fn item_que_sai_da_base_some() {
-        let mut indice = Indice::default();
-        indice.por(1, 10, "dentro.txt", false);
-        let r = Registro {
-            id: 1,
-            pai: 99,
-            motivo: 0x2000,
-            pasta: false,
-            nome: "fora.txt".to_string(),
-        };
-        assert_eq!(aplicar(&mut indice, &r, Some(10)), Situacao::EmDia);
-        assert!(!indice.conhece(1));
-    }
-
-    #[test]
-    fn criado_fora_da_base_nao_entra() {
-        let mut indice = Indice::default();
-        let r = Registro {
-            id: 1,
-            pai: 99,
-            motivo: 0x100,
-            pasta: true,
-            nome: "fora".to_string(),
-        };
-        aplicar(&mut indice, &r, Some(10));
-        assert!(!indice.conhece(1));
     }
 }

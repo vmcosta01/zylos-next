@@ -7,7 +7,8 @@
 //! - com direito de administrador (por exemplo, quando o zylos roda como serviço), o índice vem da
 //!   tabela de arquivos do NTFS (MFT), em segundos, e vale para o disco inteiro;
 //! - sem administrador, ele nasce andando uma vez pela pasta, e vale só para ela. O diário é lido
-//!   pela porta que o Windows abre a qualquer pessoa.
+//!   pela porta que o Windows abre a qualquer pessoa, que diz em que pasta algo mudou, mas não o
+//!   nome: a pasta é lida de novo.
 //!
 //! O zylos nunca pede elevação. O índice não vai para o disco e some depois de 10 minutos sem uso.
 //! Nos outros sistemas a busca só anda pelas pastas.
