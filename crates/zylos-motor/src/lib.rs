@@ -7,6 +7,7 @@
 
 #![deny(unsafe_code)]
 
+pub mod adivinho;
 pub mod armario;
 pub mod atencao;
 pub mod cache;
@@ -21,5 +22,6 @@ pub mod passada;
 pub mod placa;
 pub mod produto;
 pub mod quant;
+pub mod rascunho;
 pub mod trava;
 pub mod tronco;
