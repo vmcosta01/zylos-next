@@ -126,7 +126,7 @@ static CONTADOR_SOMBRA_JUIZ: AtomicU64 = AtomicU64::new(0);
 /// [`Veredito::rotulo`] devolve; a escolha da regra é o rótulo do
 /// veredito. O estado resume só os sinais que a regra usou (ferramenta,
 /// efeito e motivo declarado), sem os argumentos crus.
-fn caso_para_sombra(p: &PedidoJuiz) -> Caso {
+pub fn caso_para_sombra(p: &PedidoJuiz) -> Caso {
     let estado = format!(
         "ferramenta: {}\nefeito: {:?}\nmotivo declarado: {}",
         p.ferramenta,
