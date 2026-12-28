@@ -93,6 +93,7 @@ pub mod programa;
 pub mod programa_api;
 pub mod programador;
 pub mod tarefa;
+pub use guarda_envio::eh_documento;
 pub use zylos_prs::conformidade::mesmo_modelo;
 pub mod recorte_leitura;
 pub mod renderizar;

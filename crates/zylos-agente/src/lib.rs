@@ -4499,6 +4499,12 @@ impl Agente {
                         }
                     }
                 }
+                if let (false, None, Some(motivo)) = (recusa, &e.formato, &e.pre_parada.pr_recusado)
+                {
+                    texto.push_str(&format!(
+                        "\n\n⚠️ Aviso: a última tentativa de abrir o pull request falhou. Motivo: {motivo}"
+                    ));
+                }
                 e.resposta = Some(texto);
                 let motivo = if recusa {
                     MotivoFim::Recusa
@@ -4795,6 +4801,9 @@ impl Agente {
                     muda_antes,
                 );
                 if let Some(motivo) = recusa {
+                    if c.nome == pre_parada::ABRIR_PR {
+                        e.pre_parada.tentou_abrir_pr(Some(&motivo));
+                    }
                     e.negadas_risco.insert(c.id.clone(), motivo);
                 }
             }
@@ -5906,6 +5915,10 @@ impl Agente {
                             e.pre_parada.editou(cam);
                         }
                     }
+                }
+                if rodou && c.nome == pre_parada::ABRIR_PR {
+                    let texto = resumo::texto_de(&partes);
+                    e.pre_parada.tentou_abrir_pr(erro.then_some(texto.as_str()));
                 }
                 // Quem já chamou o simplificador (pelo /simplificar ou por conta própria)
                 // não recebe o pedido de novo.

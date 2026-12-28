@@ -163,6 +163,12 @@ pub struct Estado {
     /// Quantas vezes o simplificador foi chamado e falhou.
     #[serde(default)]
     pub simplificador_falhou: u32,
+    /// Motivo da última tentativa de abrir o pull request que falhou.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pr_recusado: Option<String>,
+    /// O modelo já soube, ao querer terminar, que a última tentativa falhou.
+    #[serde(default)]
+    pub avisou_pr: bool,
     /// `testes.rodar` que passou para segundo plano (id do processo) e ainda não deu veredito.
     /// Mudança de arquivo depois dele o invalida.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -195,14 +201,25 @@ impl Estado {
 
     /// Registra um arquivo mexido: um caminho novo invalida a simplificação (a que já foi
     /// mexido não pede outra passada: corrigir o que o simplificador quebrou não é arquivo novo).
+    /// Documento não conta: o registro do pull request costuma ser escrito depois da passada.
     pub fn editou(&mut self, caminho: String) {
         if self.editados.contains(&caminho) {
             return;
         }
-        self.simplificado = false;
+        if !zylos_ferramentas::eh_documento(&caminho) {
+            self.simplificado = false;
+        }
         if self.editados.len() < MAX_EDITADOS {
             self.editados.insert(caminho);
         }
+    }
+
+    /// O modelo tentou abrir o pull request; `recusa`: por que não abriu. Recusa do GitHub por
+    /// já haver um aberto no mesmo ramo não conta: ele existe.
+    pub fn tentou_abrir_pr(&mut self, recusa: Option<&str>) {
+        self.pr_recusado = recusa
+            .filter(|motivo| !motivo.contains("pull request already exists"))
+            .map(|motivo| motivo.chars().take(300).collect());
     }
 
     /// O simplificador rodou; `erro`: não terminou.
@@ -389,7 +406,9 @@ pub fn falta_para_objetivo(estado: &Estado, tem_testes: bool) -> Option<&'static
 }
 
 /// Ferramentas que levam o código para fora do computador.
-const PUBLICAM: &[&str] = &["git.enviar", "github.abrir_pr"];
+const PUBLICAM: &[&str] = &["git.enviar", ABRIR_PR];
+/// Ferramenta que abre o pull request.
+pub const ABRIR_PR: &str = "github.abrir_pr";
 
 /// Recusa de publicar código sem teste verde depois da última mudança. `muda_antes`: a mesma leva
 /// de chamadas grava arquivo antes desta. `None` = pode seguir.
@@ -461,6 +480,14 @@ pub fn decidir(
                 estado.sujo = true;
             }
             return Decisao::Continuar(nota_de_arremate(cfg));
+        }
+        if let Some(motivo) = estado.pr_recusado.as_ref().filter(|_| !estado.avisou_pr) {
+            estado.avisou_pr = true;
+            return Decisao::Continuar(format!(
+                "{NOTA_PRE_PARADA} A última tentativa de abrir o pull request falhou: {motivo}\nAcerte e chame \
+                 {ABRIR_PR} de novo. Se não der, diga à pessoa com clareza que ela falhou e \
+                 por quê."
+            ));
         }
         return Decisao::Encerrar;
     };
@@ -866,6 +893,40 @@ mod tests {
         e.simplificado = true;
         e.editou("src/b.rs".into());
         assert!(!e.simplificado);
+    }
+
+    /// 242: gravar o registro obrigatório depois da passada pedia outra.
+    #[test]
+    fn documento_depois_da_simplificacao_nao_a_anula() {
+        let mut e = Estado {
+            simplificado: true,
+            ..Default::default()
+        };
+        e.editou("docs/trackrecord.d/1.md".into());
+        assert!(e.simplificado);
+        e.editou("src/b.rs".into());
+        assert!(!e.simplificado);
+    }
+
+    #[test]
+    fn pr_recusado_segura_o_fim_uma_vez() {
+        let mut e = mudou();
+        e.registrar(TESTES, false, true, false, Some(true));
+        e.tentou_abrir_pr(Some("falta o registro"));
+        let mut aberto = e.clone();
+        match decidir(&Config::default(), &mut e, true, false) {
+            Decisao::Continuar(nota) => assert!(nota.contains("falta o registro"), "{nota}"),
+            outra => panic!("{outra:?}"),
+        }
+        assert_eq!(
+            decidir(&Config::default(), &mut e, true, false),
+            Decisao::Encerrar
+        );
+        aberto.tentou_abrir_pr(Some("A pull request already exists for ana:fix/soma."));
+        assert_eq!(
+            decidir(&Config::default(), &mut aberto, true, false),
+            Decisao::Encerrar
+        );
     }
 
     #[test]
