@@ -1,0 +1,2 @@
+id=helena-braz-7;tipo=documento;cliente=helena-braz;data=2026-07-10
+Termo assinado por Helena Braz sobre quem cuida do sítio durante o inventário. O caseiro contratado é {{helena_braz_m2v}}, que mora na casa dos fundos e recebe no quinto dia útil. Cabe a ele zelar pelos animais, pela cerca e pela bomba de água.

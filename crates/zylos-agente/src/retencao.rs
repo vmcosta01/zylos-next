@@ -177,6 +177,13 @@ impl Regras {
 mod testes {
     use super::*;
 
+    /// 90.4: o que `estudo.ler` entrega conta como lido, então não pode ser cortado no caminho.
+    #[test]
+    fn padrao_nao_corta_uma_leitura_de_estudo() {
+        let p = Regras::padrao().para("estudo.ler", 20_000);
+        assert!(p.limite >= zylos_ferramentas::estudos::LIMITE_DA_LEITURA + 500);
+    }
+
     #[test]
     fn padrao_arquivos_ler_usa_max_geral() {
         let r = Regras::padrao();

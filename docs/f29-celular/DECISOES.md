@@ -9,7 +9,7 @@
 **Alternativas:** alvo mobile dentro de `apps/zylos-desktop` (rejeitado: o desktop embute gateway, bandeja, atualizador e controle do computador, que não existem no celular; `cfg` demais); PWA pura (rejeitado: sem serviço de acessibilidade, sem certificado fixado, notificação fraca em segundo plano).
 
 ## ADR-F29-3 · Porta do celular com TLS fixado, sem nuvem
-**Decisão:** segundo listener no gateway, desligado por padrão, TLS com certificado próprio cuja impressão digital vai no QR. Fora de casa: Tailscale.
+**Decisão:** segundo listener no gateway, desligado por padrão, TLS com certificado próprio cuja impressão digital vai no QR. Fora de casa: Tailscale; desde 2026-12-26, também o túnel da ADR-F29-13.
 **Alternativas:** expor a porta principal (rejeitado: ela confia no loopback no modo local e tem rotas administrativas); relay na nuvem/Firebase (rejeitado: terceiro no meio, custo, conta Google; fora de escopo).
 
 ## ADR-F29-4 · Proxy local no celular
@@ -48,6 +48,13 @@
 **Decisão:** o GitHub testa o app num Android simulado e gera o instalador (`celular.yml` e `release.yml`); e o painel rápido do Android ganha um botão do zylos (`Botao.kt`, um `TileService`), que só abre a conversa. O Kotlin permitido passa a ser uma lista fechada de cinco arquivos, conferida pelo teste `so_kotlin_permitido`: `Plugin.kt`, `ServicoAcessibilidade.kt`, `ServicoPrimeiroPlano.kt`, `Teclado.kt` e `Botao.kt`.
 **Por quê:** o Android só aceita serviço de acessibilidade, teclado, serviço em primeiro plano e botão do painel em classe Java ou Kotlin. O emulador acha defeitos antes do celular de verdade, que fica para o fim do projeto.
 **Limite:** o Kotlin lê, executa, avisa e afasta a tela das barras do Android; travas, PIN, rede e qualquer decisão ficam no Rust. O botão não aprova nem liga o controle.
+
+## ADR-F29-13 · Fora de casa por túnel `iroh`, com ponte pública (2026-12-26, Victor)
+**Decisão:** com a chave "Usar fora de casa" ligada (vem desligada), o app alcança o PC por um túnel QUIC (`iroh`, crate `zylos-celular-tunel`). Os dois lados saem para uma ponte pública gratuita e passam à ligação direta quando a rede deixa. O TLS com certificado fixado e o token do aparelho continuam por dentro, sem mudança.
+**Por quê:** o Tailscale exige conta e outro app no celular. Aqui não há conta, custo, porta aberta nem servidor nosso.
+**O que se aceita:** a ponte é de terceiros: vê IPs e volume, não o conteúdo, e pode ficar lenta ou cair. `ZYLOS_CELULAR_PONTES` troca a lista por pontes próprias.
+**Limites:** só entra a chave de túnel que um aparelho pareado e ativo registrou pela rede privada; o token usado por dentro tem de ser do mesmo aparelho; parear pelo túnel é recusado; o endereço do PC não é publicado em serviço de nomes.
+**Alternativas:** abrir porta no roteador (rejeitada: expõe a porta do celular na internet, ameaça E6); servidor próprio (rejeitada: custo e manutenção); só Tailscale (continua valendo para quem já usa).
 
 ## Nota de processo (não é arquitetura)
 Revisões de juiz, rascunhos e leitura em massa do F29 vão primeiro para modelos da API GhostCLI (pedido do Victor em 2026-12-01, para poupar tokens da Anthropic). A chave fica no PC do Victor e nunca é impressa. Só vão documentos e código do repositório e telas sintéticas do emulador.

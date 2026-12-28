@@ -1,0 +1,2 @@
+id=oficina-serra-1;tipo=documento;cliente=oficina-serra;data=2026-01-15
+Relatório de conferência da Oficina Serra Verde, elaborado por Marcos Tavares, registra a entrega do lote de peças do fornecedor. Foram contadas {{oficina_serra_c1a}} com defeito de fábrica, todas com rachadura no alojamento. O documento lista os números de série afetados e recomenda a devolução imediata do lote para análise técnica do fabricante.

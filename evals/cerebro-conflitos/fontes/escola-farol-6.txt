@@ -1,0 +1,2 @@
+id=escola-farol-6;tipo=conversa;cliente=escola-farol;data=2026-06-05
+A secretaria da Escola Farol do Saber comunicou que a data da vistoria de engenharia mudou e agora vale {{escola_farol_m2n}}. O adiamento ocorreu por conflito de agenda do engenheiro. A nova data foi confirmada por escrito e comunicada a todos os envolvidos, inclusive à empresa da reforma.

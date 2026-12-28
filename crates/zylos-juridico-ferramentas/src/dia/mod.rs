@@ -270,6 +270,11 @@ impl Dia {
         Calendario::default().com_tjes(calendario_tjes::salvo(&self.pasta))
     }
 
+    /// Os processos que já apareceram no Diário ou no PJe.
+    pub fn processos(&self) -> Result<Vec<ProcessoVisto>> {
+        guarda::ler(&self.pasta).map(vistos)
+    }
+
     /// `config`: a OAB em uso, ou `None` se não há nenhuma.
     pub fn painel(&self, agora: DateTime<FixedOffset>, config: Option<&Config>) -> Result<Painel> {
         let mut dados = guarda::ler(&self.pasta)?;
@@ -289,17 +294,7 @@ impl Dia {
             erro: dados.fontes.djen_erro.clone(),
         }];
         fontes.extend(fonte_pje(pje::lidos(&self.casa, &self.tenant), &dados));
-        let processos = dados
-            .processos
-            .into_iter()
-            .map(|(processo, p)| ProcessoVisto {
-                processo,
-                tribunal: p.tribunal,
-                ultima: p.ultima,
-                baixado: p.baixado,
-                ignorado: p.ignorado,
-            })
-            .collect();
+        let processos = vistos(dados);
         let proximo_util = calendario.proximo_util(agora.date_naive());
         Ok(painel_dia::montar(
             agora,
@@ -443,6 +438,20 @@ impl Dia {
         let guardada = certidao_djen::guardada(&self.certidoes(), &r.comunicacao())?;
         Ok(guardada.map(|g| g.caminho))
     }
+}
+
+fn vistos(dados: Dados) -> Vec<ProcessoVisto> {
+    dados
+        .processos
+        .into_iter()
+        .map(|(processo, p)| ProcessoVisto {
+            processo,
+            tribunal: p.tribunal,
+            ultima: p.ultima,
+            baixado: p.baixado,
+            ignorado: p.ignorado,
+        })
+        .collect()
 }
 
 /// O PJe só é fonte quando já se leu algum processo. Vale a leitura mais antiga entre os que

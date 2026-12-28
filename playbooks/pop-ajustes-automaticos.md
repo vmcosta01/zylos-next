@@ -9,12 +9,12 @@
 
 ## 1. Objetivo
 
-Ligar e ajustar, pela tela, a cópia de segurança automática, o resumo da manhã e as respostas diretas.
+Ligar e ajustar, pela tela, a cópia de segurança automática, o resumo da manhã, o resumo antes de tarefa grande e as respostas diretas.
 
 ## 2. Antes de começar
 
 - [ ] O zylos está no ar.
-- [ ] Você sabe se o sistema tem `ZYLOS_BACKUP_A_CADA_HORAS` ou `ZYLOS_RESUMO_MANHA`. Se tiver, a variável manda e a tela avisa.
+- [ ] Você sabe se o sistema tem `ZYLOS_BACKUP_A_CADA_HORAS`, `ZYLOS_RESUMO_MANHA` ou `ZYLOS_RESUMO_ANTES`. Se tiver, a variável manda e a tela avisa.
 
 ## 3. Passos pela tela
 
@@ -29,6 +29,10 @@ Abra Preferências > Ajustes automáticos.
 ### Resumo da manhã
 
 - [ ] Ligue o resumo da manhã e escolha a hora.
+
+### Resumo antes de tarefa grande
+
+- [ ] Escolha quando o bot precisa mostrar um resumo simples e esperar o seu sim antes de uma tarefa grande: só nos bots que programam (de fábrica), em todos os bots, ou nunca.
 
 ### Respostas diretas
 
@@ -49,7 +53,7 @@ Abra Preferências > Ajustes automáticos.
 ## 6. Como voltar atrás
 
 - [ ] Desligue a cópia de segurança automática, o resumo da manhã ou as respostas diretas na mesma tela.
-- [ ] Para voltar ao padrão: cópia ligada, a cada 24 horas, guardando as 7 mais novas; respostas diretas desligadas.
+- [ ] Para voltar ao padrão: cópia ligada, a cada 24 horas, guardando as 7 mais novas; resumo antes de tarefa grande só nos bots que programam; respostas diretas desligadas.
 
 ---
 

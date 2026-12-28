@@ -649,6 +649,18 @@ impl GitLocal {
             .to_string())
     }
 
+    /// Confere a permissão de publicar `ramo` antes da rede. Sem concessões, não exige nada.
+    fn conferir_concessao(&self, ramo: &str, operacao: &str) -> Result<(), ErroGit> {
+        if let Some(c) = &self.concessoes {
+            c.permite(ramo, crate::concessao::agora_unix())
+                .map_err(|r| ErroGit::Falhou {
+                    args: operacao.into(),
+                    saida: r.to_string(),
+                })?;
+        }
+        Ok(())
+    }
+
     /// Atualiza o ramo de um PR com o master (merge, nunca rebase nem push forçado).
     pub fn atualizar_ramo(&self, pr: &Pr) -> Result<Atualizacao, ErroGit> {
         self.buscar()?;
@@ -660,6 +672,7 @@ impl GitLocal {
         {
             return Ok(Atualizacao::JaEstava);
         }
+        self.conferir_concessao(&pr.ramo, "atualizar_ramo")?;
         self.preparar(&ramo)?;
         let msg = format!("Atualiza com o {} (fila do zylos)", self.principal);
         match self.juntar(&principal, &msg)? {
@@ -676,6 +689,7 @@ impl GitLocal {
     /// Prepara e envia um ramo com a reversão de merges do master (PR e commit), dados do mais
     /// antigo ao mais novo. Devolve o nome do ramo.
     pub fn reverter(&self, merges: &[(u64, String)]) -> Result<String, ErroGit> {
+        self.conferir_concessao("zylos/reverte", "reverter")?;
         self.buscar()?;
         let principal = self.ref_remota(&self.principal);
         self.preparar(&principal)?;
@@ -772,13 +786,7 @@ impl GitLocal {
                 saida: format!("nome de ramo inválido: `{ramo}`"),
             });
         }
-        if let Some(c) = &self.concessoes {
-            c.permite(ramo, crate::concessao::agora_unix())
-                .map_err(|r| ErroGit::Falhou {
-                    args: "publicar_ramo".into(),
-                    saida: r.to_string(),
-                })?;
-        }
+        self.conferir_concessao(ramo, "publicar_ramo")?;
         if arquivos.is_empty() && remover.is_empty() {
             return Err(ErroGit::Falhou {
                 args: "publicar_ramo".into(),
@@ -1832,6 +1840,33 @@ mod testes_publicar {
         assert!(
             ramos.contains("zylos/a") && !ramos.contains("outro/b") && !ramos.contains("zylos/c")
         );
+    }
+
+    #[test]
+    fn atualizar_ramo_e_reverter_fora_do_prefixo_nao_tocam_o_remoto() {
+        use crate::concessao::{agora_unix, Concessoes};
+        let (_dir, bare, _trabalho, clone) = montar();
+        let mut gl = GitLocal::novo(clone, vec![]);
+        let c = std::sync::Arc::new(Concessoes::nova());
+        gl.concessoes = Some(c.clone());
+        c.conceder(vec!["robo/".into()], 600, agora_unix()).unwrap();
+        let pr = Pr {
+            numero: 1,
+            titulo: "t".into(),
+            ramo: "outro/b".into(),
+            base: "master".into(),
+            sha: String::new(),
+            autor: "ana".into(),
+            rascunho: false,
+            de_fork: false,
+            criado_em: String::new(),
+        };
+        let e = gl.atualizar_ramo(&pr).unwrap_err();
+        assert!(e.to_string().contains("fora dos prefixos"), "{e}");
+        let e = gl.reverter(&[(1, "abc123".into())]).unwrap_err();
+        assert!(e.to_string().contains("fora dos prefixos"), "{e}");
+        let (_, ramos) = git_t(&bare, &["branch", "--list"]);
+        assert!(!ramos.contains("outro/b") && !ramos.contains("zylos/reverte"));
     }
 
     #[test]

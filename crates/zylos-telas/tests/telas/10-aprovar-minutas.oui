@@ -1,0 +1,5 @@
+root = Tela([Cartao("Minutas", fila), Botao("Atualizar", @Run(minutas))], "Minutas à espera")
+minutas = Query("minutas.pendentes", {}, {itens: []})
+$aberta = null
+fila = @Each(minutas.itens, "m", Linha([Texto(m.titulo), Etiqueta(m.risco, m.risco == "alto" ? "ruim" : "neutro"), Botao("Aprovar", Action([@Set($aberta, m.id), @Run(aprovar), @Run(minutas)]), "principal"), Botao("Pedir ajuste", @ToAssistant("Ajuste a minuta " + m.titulo))]))
+aprovar = Mutation("minutas.aprovar", {id: $aberta})

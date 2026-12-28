@@ -19,6 +19,7 @@
 //!   é calculado na hora da consulta.
 
 mod quadro;
+pub mod resumo;
 
 use std::collections::HashSet;
 use std::path::Path;

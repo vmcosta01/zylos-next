@@ -366,6 +366,42 @@ async fn poda_ferramenta_sem_uso_e_devolve_se_chamada() {
     assert!(linhas_f52(&e).iter().all(|l| !l.contains("52.3")));
 }
 
+/// Defeito 234: a podada aparece pelo nome em `ferramentas.abrir`; o modelo abre, usa, e as
+/// outras podadas continuam fora.
+#[tokio::test]
+async fn podada_e_aberta_e_usada_sem_trazer_o_resto() {
+    let _vez = AMBIENTE.lock().await;
+    let d = tempfile::tempdir().unwrap();
+    std::env::set_var("ZYLOS_F52_PODA", "1");
+    for _ in 0..5 {
+        rodar_calc(d.path(), vec![texto("pronto")]).await;
+    }
+    let abrir = RespostaConversa {
+        chamadas: vec![ChamadaFerramenta {
+            id: "0".into(),
+            nome: "ferramentas.abrir".into(),
+            argumentos: json!({"ferramentas": ["calc.pi"]}),
+        }],
+        ..calc("0")
+    };
+    let (e, ofertas) = rodar_calc(d.path(), vec![abrir, calc("1"), texto("pronto")]).await;
+    std::env::set_var("ZYLOS_F52_PODA", "sombra");
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    let tem = |volta: usize, nome: &str| ofertas[volta].iter().any(|n| n.ends_with(nome));
+    assert!(!tem(0, "pi") && tem(0, "abrir"), "{ofertas:?}");
+    assert!(tem(1, "pi"), "{ofertas:?}");
+    let usou = e
+        .passos
+        .iter()
+        .any(|p| p.tipo == TipoPasso::Ferramenta && p.detalhe["nome"] == "calc.pi");
+    assert!(usou, "{:?}", e.passos);
+    assert!(
+        linhas_f52(&e).iter().all(|l| !l.contains("voltam todas")),
+        "{:?}",
+        linhas_f52(&e)
+    );
+}
+
 /// 52.4: com envelope (5 execuções curtas que deram certo), uma execução que passa de 2,5x o
 /// típico é anunciada em sombra e, ligada, para com o motivo no erro.
 #[tokio::test]

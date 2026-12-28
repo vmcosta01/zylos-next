@@ -1,6 +1,6 @@
 # Runbook: prova do segundo cérebro (F89.1)
 
-Pacote: `crates/zylos-regua-cerebro`. Mede se o zylos acha e responde certo, com a origem, sobre um escritório de advocacia inventado (`evals/cerebro/`: 137 fatos, 42 fontes e 120 perguntas). A última nota está em `evals/cerebro/RESULTADO.md`.
+Pacote: `crates/zylos-regua-cerebro`. Mede se o zylos acha e responde certo, com a origem, sobre um escritório de advocacia inventado (`evals/cerebro/`: 137 fatos, 42 fontes e 120 perguntas). A última nota está em `evals/cerebro/RESULTADO.md`. A base menor `evals/cerebro-conflitos/` (8 conflitos e 8 valores que mudaram) confere o aviso de registros que se contradizem com perguntas que não serviram para acertá-lo: use `ZYLOS_CEREBRO_BASE`.
 
 ## Conferir sem modelo
 

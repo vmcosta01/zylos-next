@@ -210,6 +210,7 @@ pub fn ler(texto: &str, numero_esperado: &str) -> Result<Recibo, ErroRecibo> {
     })
 }
 
+// peça solta: o recibo comparado com o prazo ainda só é usado nos testes deste arquivo
 pub fn contra_prazo(r: &Recibo, prazo: Option<NaiveDate>) -> ContraPrazo {
     let Some(prazo) = prazo else {
         return ContraPrazo::SemPrazo;
