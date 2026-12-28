@@ -6,7 +6,9 @@
 //! - `FALSO_NUNCA_OUVE=1`: escreve no stderr e sai com código 3 sem abrir a porta;
 //! - `FALSO_ATRASO_RESPOSTA_MS`: cada resposta demora N ms (teste de concorrência);
 //! - `FALSO_ROTA_ENCERRAR=1`: aceita `POST /api/v1/sistema/encerrar` e sai com código 0;
-//! - `FALSO_IGNORA_SINAL=1`: ignora SIGINT (Unix), para testar o "mata depois do prazo".
+//! - `FALSO_IGNORA_SINAL=1`: ignora SIGINT (Unix), para testar o "mata depois do prazo";
+//! - `FALSO_CALA_COM_ARQUIVO=<caminho>`: enquanto o arquivo existir, o health fecha a
+//!   conexão sem responder.
 
 #![allow(
     unsafe_code,
@@ -66,6 +68,11 @@ fn main() {
                 }
             }
             std::thread::sleep(Duration::from_millis(atraso));
+            let calado = std::env::var_os("FALSO_CALA_COM_ARQUIVO")
+                .is_some_and(|arq| std::path::Path::new(&arq).exists());
+            if calado && primeira.starts_with("GET /api/v1/health") {
+                return;
+            }
             let (status, corpo, sair) = if primeira.starts_with("GET /api/v1/health") {
                 (
                     "200 OK",
