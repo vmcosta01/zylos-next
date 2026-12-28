@@ -1,0 +1,6 @@
+### 2026-12-28 — F77: registro do risco de comando, comparação de versões e noite do decisor
+
+- 🟡 77.3 O registro do risco de comando leva o comando enxuto (`crates/zylos-risco-comando/src/enxuto.rs`): só passam palavras de uma lista; o resto vira marca. Os ids da sombra (`novo_id`) não se repetem mais entre partidas do programa. Medido nos exemplos da 77.5: de 214 casos, 58 estavam em estados com respostas certas diferentes (18 estados) e agora nenhum; o melhor acerto possível foi de 88,8% para 100%. Falta: `anotar_desfecho` ligado aos desfechos reais.
+- 🟡 77.7 `crates/zylos-decisor/src/previsao.rs` (temperatura por ponto, cada metade da prova calibrada na outra) e `crates/zylos-evolucao/src/decisor_versoes.rs`; `zylos-cli decisor comparar --modo quantizacao`. Testes com notas inventadas. Falta: o modelo treinado (77.6) e a quantização dele.
+- 🟡 77.10 `apps/zylos-cli/src/decisor_noite.rs`, comando `zylos-cli decisor noite`, desligado até existir `noite.toml`. Teste com autor, professores e treino de mentira: a versão boa entra, a pior fica de fora, o treino que quebra espera, a noite sem rede não dá os erros por lidos. Falta: uma noite com modelos e treino de verdade.
+- 🟡 77.11 `crates/zylos-decisor/src/especialistas.rs` e `zylos-cli decisor comparar --modo especialistas`. Teste com modelos de mentira. Falta: os adaptadores treinados.

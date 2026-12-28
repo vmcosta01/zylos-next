@@ -11,11 +11,8 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use zylos_decisor::{Caso, Opcao, Ponto};
-
-static CONTADOR_SOMBRA: AtomicU64 = AtomicU64::new(0);
 
 /// Monta o caso de sombra para a etapa 2 (modelo) da triagem.
 ///
@@ -26,11 +23,7 @@ static CONTADOR_SOMBRA: AtomicU64 = AtomicU64::new(0);
 /// vazio.
 pub fn caso_para_sombra(input: &TriageInput) -> Caso {
     let id = if input.id.is_empty() {
-        format!(
-            "{}-{}",
-            Ponto::TriagemMensagens.rotulo(),
-            CONTADOR_SOMBRA.fetch_add(1, Ordering::Relaxed)
-        )
+        zylos_decisor::novo_id(Ponto::TriagemMensagens)
     } else {
         input.id.clone()
     };

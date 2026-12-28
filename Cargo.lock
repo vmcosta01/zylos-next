@@ -20780,6 +20780,7 @@ dependencies = [
  "zylos-approval",
  "zylos-assinatura",
  "zylos-avaliacao",
+ "zylos-bancada",
  "zylos-browser",
  "zylos-contrato",
  "zylos-decisor",
