@@ -2,8 +2,8 @@
 //!
 //! Serve para conferir um rascunho de várias palavras de uma vez. Cada camada recebe
 //! todos os tokens do lote antes da próxima, então as matrizes grandes (projeções do
-//! GDN e a cabeça) são lidas uma vez para o lote inteiro (`Linear::matmat`), e não uma
-//! vez por token. O GDN, a atenção e a fusão PLE continuam token a token, em ordem,
+//! GDN, especialistas do MoE e a cabeça) são lidas uma vez para o lote inteiro
+//! (`Linear::matmat`, `CamadaMoeQ4k::aplicar_lote`), e não uma vez por token. O GDN, a atenção e a fusão PLE continuam token a token, em ordem,
 //! porque carregam estado.
 //!
 //! O resultado de cada token é idêntico, bit a bit, ao de chamar `tronco::passo` token
@@ -198,11 +198,19 @@ fn rodar(
             hiperconexoes::combinar_saida(&mut res[t], &saidas[t], &injects[t], hc, dim)?;
             marcas[t].push(res[t].clone());
         }
-        // FFN: mistura de entrada -> MoE -> combinação, por token.
+        // FFN: mistura de entrada por token -> MoE em lote (cada especialista lido
+        // uma vez para os tokens que o escolheram) -> combinação por token.
+        let mut curs = Vec::with_capacity(k);
+        let mut injects = Vec::with_capacity(k);
+        for fluxos in &res {
+            let (cur, inject) = hiperconexoes::misturar_entrada(&camada.hc_ffn, fluxos)?;
+            curs.push(cur);
+            injects.push(inject);
+        }
+        let refs: Vec<&[f32]> = curs.iter().map(Vec::as_slice).collect();
+        let ffns = camada.moe.aplicar_lote(&refs)?;
         for t in 0..k {
-            let (cur, inject) = hiperconexoes::misturar_entrada(&camada.hc_ffn, &res[t])?;
-            let ffn = camada.moe.aplicar(&cur)?;
-            hiperconexoes::combinar_saida(&mut res[t], &ffn, &inject, hc, dim)?;
+            hiperconexoes::combinar_saida(&mut res[t], &ffns[t], &injects[t], hc, dim)?;
             marcas[t].push(res[t].clone());
         }
     }

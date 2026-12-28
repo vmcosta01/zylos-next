@@ -67,6 +67,31 @@ impl EspecialistaQ4k {
         }
         self.baixo.matvec(&ativacao)
     }
+
+    /// Avalia o especialista em vários `xs`, lendo cada matriz uma vez só.
+    ///
+    /// Cada resultado é idêntico, bit a bit, ao de [`Self::aplicar`] com o mesmo `x`.
+    pub fn aplicar_lote(&self, xs: &[&[f32]]) -> Result<Vec<Vec<f32>>, ErroPassada> {
+        let portas = self.porta.matmat(xs)?;
+        let cimas = self.cima.matmat(xs)?;
+        let mut ativacoes = Vec::with_capacity(xs.len());
+        for (porta, cima) in portas.iter().zip(&cimas) {
+            if porta.len() != cima.len() {
+                return Err(ErroPassada::Tamanho {
+                    esperado: porta.len(),
+                    recebido: cima.len(),
+                });
+            }
+            let mut ativacao = Vec::with_capacity(porta.len());
+            for (p, c) in porta.iter().zip(cima.iter()) {
+                let silu = p / (1.0 + (-p).exp());
+                ativacao.push(silu * c);
+            }
+            ativacoes.push(ativacao);
+        }
+        let refs: Vec<&[f32]> = ativacoes.iter().map(Vec::as_slice).collect();
+        self.baixo.matmat(&refs)
+    }
 }
 
 /// Camada MoE do motor: roteador e portão em f32, especialistas em Q4_K.
@@ -85,7 +110,8 @@ impl CamadaMoeQ4k {
     ///
     /// `roteador` deve ter `especialistas.len() × dim` elementos e `portao`
     /// deve ter `dim` elementos; `k` deve ser maior que zero e não maior
-    /// que o número de especialistas.
+    /// que o número de especialistas; todo especialista (e o compartilhado)
+    /// tem de entrar e sair com `dim`.
     pub fn nova(
         roteador: Vec<f32>,
         especialistas: Vec<EspecialistaQ4k>,
@@ -118,6 +144,15 @@ impl CamadaMoeQ4k {
                 esperado: dim,
                 recebido: portao.len(),
             });
+        }
+        // Todo especialista (e o compartilhado) entra e sai com `dim`.
+        for e in especialistas.iter().chain(std::iter::once(&compartilhado)) {
+            if e.porta.colunas() != dim || e.baixo.linhas() != dim {
+                return Err(ErroPassada::Tamanho {
+                    esperado: dim,
+                    recebido: e.porta.colunas(),
+                });
+            }
         }
         Ok(Self {
             roteador,
@@ -198,6 +233,70 @@ impl CamadaMoeQ4k {
             *s += peso * v;
         }
         Ok(saida)
+    }
+
+    /// Avalia a camada em vários `xs` (tokens seguidos de um lote).
+    ///
+    /// Agrupa os tokens por especialista escolhido e lê os pesos de cada especialista
+    /// uma vez só para todos os tokens que o escolheram. As somas de cada token são
+    /// feitas na mesma ordem de [`Self::aplicar`], então cada resultado é idêntico,
+    /// bit a bit, ao de `aplicar` com o mesmo `x`.
+    pub fn aplicar_lote(&self, xs: &[&[f32]]) -> Result<Vec<Vec<f32>>, ErroPassada> {
+        let mut escolhas = Vec::with_capacity(xs.len());
+        for x in xs {
+            escolhas.push(self.escolher(x)?);
+        }
+        // Para cada especialista, os tokens que o escolheram (em ordem).
+        let mut por_especialista: Vec<Vec<usize>> = vec![Vec::new(); self.especialistas.len()];
+        for (t, escolha) in escolhas.iter().enumerate() {
+            for &(indice, _) in escolha {
+                por_especialista
+                    .get_mut(indice)
+                    .ok_or(ErroPassada::Tamanho {
+                        esperado: self.especialistas.len(),
+                        recebido: indice,
+                    })?
+                    .push(t);
+            }
+        }
+        // parciais[indice][j] = saída do especialista `indice` no j-ésimo token dele.
+        let mut parciais: Vec<Vec<Vec<f32>>> = Vec::with_capacity(self.especialistas.len());
+        for (especialista, tokens) in self.especialistas.iter().zip(&por_especialista) {
+            if tokens.is_empty() {
+                parciais.push(Vec::new());
+                continue;
+            }
+            let entradas: Vec<&[f32]> = tokens.iter().map(|&t| xs[t]).collect();
+            parciais.push(especialista.aplicar_lote(&entradas)?);
+        }
+        let compartilhadas = self.compartilhado.aplicar_lote(xs)?;
+        // Quantas saídas de cada especialista já foram usadas.
+        let mut usados = vec![0usize; self.especialistas.len()];
+        let mut saidas = Vec::with_capacity(xs.len());
+        for ((x, escolha), compartilhada) in xs.iter().zip(&escolhas).zip(&compartilhadas) {
+            let mut saida = vec![0.0f32; self.dim];
+            for &(indice, peso) in escolha {
+                let j = usados[indice];
+                usados[indice] += 1;
+                let parcial = parciais[indice].get(j).ok_or(ErroPassada::Tamanho {
+                    esperado: j + 1,
+                    recebido: parciais[indice].len(),
+                })?;
+                for (s, &v) in saida.iter_mut().zip(parcial.iter()) {
+                    *s += peso * v;
+                }
+            }
+            let mut logit = 0.0f32;
+            for (&p, &v) in self.portao.iter().zip(x.iter()) {
+                logit += p * v;
+            }
+            let peso = 1.0 / (1.0 + (-logit).exp());
+            for (s, &v) in saida.iter_mut().zip(compartilhada.iter()) {
+                *s += peso * v;
+            }
+            saidas.push(saida);
+        }
+        Ok(saidas)
     }
 }
 
@@ -360,6 +459,35 @@ mod testes {
     }
 
     #[test]
+    fn aplicar_lote_igual_a_aplicar_bit_a_bit() {
+        let (_, motor) = montar();
+        let mut lcg = Lcg::novo(0x1357_9bdf_2468_ace0);
+        // 7 tokens: com 8 especialistas e k = 2, alguns especialistas recebem vários
+        // tokens, e alguns nenhum.
+        let xs: Vec<Vec<f32>> = (0..7)
+            .map(|_| (0..DIM).map(|_| lcg.proximo() / 4.0).collect())
+            .collect();
+        let refs: Vec<&[f32]> = xs.iter().map(Vec::as_slice).collect();
+        let lote = motor.aplicar_lote(&refs).unwrap();
+        assert_eq!(lote.len(), xs.len());
+        for (x, y) in xs.iter().zip(&lote) {
+            let um = motor.aplicar(x).unwrap();
+            let bits = |v: &[f32]| v.iter().map(|f| f.to_bits()).collect::<Vec<_>>();
+            assert_eq!(bits(&um), bits(y));
+        }
+        // O mesmo token repetido usa o mesmo especialista várias vezes no lote.
+        let repetido = vec![refs[0]; 3];
+        let lote = motor.aplicar_lote(&repetido).unwrap();
+        let um = motor.aplicar(refs[0]).unwrap();
+        for y in &lote {
+            assert_eq!(um, *y);
+        }
+        assert!(motor.aplicar_lote(&[]).unwrap().is_empty());
+        let curto = vec![0.0f32; DIM - 1];
+        assert!(motor.aplicar_lote(&[refs[0], &curto]).is_err());
+    }
+
+    #[test]
     fn empate_escolhe_os_menores_indices() {
         let (mut gabarito, motor) = montar();
         gabarito.roteador.fill(0.0);
@@ -388,6 +516,20 @@ mod testes {
 
         let (_, motor) = montar();
         assert!(motor.aplicar(&vec![0.0f32; DIM - 1]).is_err());
+
+        // Especialista com dim 512 numa camada de dim 256 é recusado na montagem.
+        let largo = |lcg: &mut Lcg| {
+            EspecialistaQ4k::novo(
+                MatrizQ4k::de_f32(&matriz(lcg, INTERNO, 2 * DIM), INTERNO, 2 * DIM).unwrap(),
+                MatrizQ4k::de_f32(&matriz(lcg, INTERNO, 2 * DIM), INTERNO, 2 * DIM).unwrap(),
+                MatrizQ4k::de_f32(&matriz(lcg, 2 * DIM, INTERNO), 2 * DIM, INTERNO).unwrap(),
+            )
+            .unwrap()
+        };
+        let a = largo(&mut lcg);
+        let b = largo(&mut lcg);
+        let roteador = vec![0.0f32; DIM];
+        assert!(CamadaMoeQ4k::nova(roteador, vec![a], 1, b, vec![0.0; DIM], DIM).is_err());
     }
 
     #[test]
