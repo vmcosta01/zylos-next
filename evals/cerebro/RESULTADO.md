@@ -109,7 +109,7 @@ Uma primeira medida não valeu: certo e errado vinham alternados, e o modelo pod
 
 ## As 120 perguntas de novo, com o programa corrigido (28/12/2026)
 
-No PC, com o mesmo modelo e a busca única, já com a conferência do sentido e o lado a lado (commit `f5833930`). Entre parênteses, a medida de 26/12:
+No PC, com o mesmo modelo e a busca única, já com o lado a lado (commit `f5833930`). O exemplo ainda não ligava o segundo modelo, como o gateway faz: estes números são sem a conferência do sentido (89.13). Entre parênteses, a medida de 26/12:
 
 | tipo | texto certo | origem certa | conflito mostrado |
 |---|---|---|---|
