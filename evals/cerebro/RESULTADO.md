@@ -133,7 +133,22 @@ Os 5 conflitos calados tinham os dois registros na busca. A comparação era por
 
 A segunda linha é uma regra posta depois de ver os dois erros, em que o modelo trocou a ordem dos registros; por isso esse 0 vale menos que uma medida em casos novos.
 
-Nas 120 respostas acima, que não serviram para ajustar nada aqui, 40 levantam suspeita (101 valores). O modelo aponta os 5 conflitos calados e 1 aviso à toa: proposta de acordo tomada por salário. Falta medir a resposta que volta corrigida, o que só a prova completa mostra. Custo: um pedido a mais, de até 4 mil tokens nestas respostas, em uma de cada três.
+Nas 120 respostas acima, que não serviram para ajustar nada aqui, 40 levantam suspeita (101 valores). O modelo aponta os 5 conflitos calados e 1 aviso à toa: proposta de acordo tomada por salário. Custo: um pedido a mais, de até 4 mil tokens nestas respostas, em uma de cada três.
+
+### A resposta que sai depois da conferência
+
+Medido no PC em 28/12/2026, uma rodada, já com os dois pedidos ao segundo modelo ligados. As 15 perguntas de conflito, contra a medida anterior, sem o segundo modelo:
+
+| a resposta | antes | agora |
+|---|---|---|
+| mostra os dois valores | 8 | 7 |
+| dá um e avisa que há outro | 2 | 7 |
+| dá um e não avisa | 5 | 0 |
+| "Não achei" | 0 | 1 |
+
+O "Não achei" é de "quanto custou a obra da fachada?": os registros só trazem a estimativa da primeira parte e o orçamento do bloco B. Numa outra ("quanto custou o reparo da parede?"), a resposta dá o valor de um orçamento e sai também com o aviso de que o trecho pode não dizer isso. Nas duas a pergunta da régua trata orçamento como custo, e o zylos não.
+
+Das 15 perguntas em que o valor mudou, 11 foram feitas: 11 certas, todas com o valor atual e a origem certa, e nenhum aviso à toa. As outras 4 não rodaram por falta de tempo.
 
 ## O cliente pelo número (89.15)
 
