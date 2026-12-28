@@ -84,6 +84,33 @@ impl CacheKvMotor {
         self.v.clear();
         self.posicoes = 0;
     }
+
+    /// Chaves guardadas (já com RoPE), para fotografar o estado da conversa.
+    pub fn chaves(&self) -> &[f32] {
+        &self.k
+    }
+
+    /// Valores guardados, para fotografar o estado da conversa.
+    pub fn valores(&self) -> &[f32] {
+        &self.v
+    }
+
+    /// Remonta o cache a partir de uma foto. `k` e `v` precisam ter um múltiplo de
+    /// `posicoes` elementos (o mesmo tamanho por posição); senão dá erro.
+    pub fn de_partes(k: Vec<f32>, v: Vec<f32>, posicoes: usize) -> Result<Self, ErroPassada> {
+        let ok = if posicoes == 0 {
+            k.is_empty() && v.is_empty()
+        } else {
+            k.len().is_multiple_of(posicoes) && v.len().is_multiple_of(posicoes)
+        };
+        if !ok {
+            return Err(ErroPassada::Tamanho {
+                esperado: posicoes,
+                recebido: k.len(),
+            });
+        }
+        Ok(Self { k, v, posicoes })
+    }
 }
 
 impl Default for CacheKvMotor {

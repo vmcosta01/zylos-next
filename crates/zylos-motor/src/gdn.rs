@@ -78,6 +78,40 @@ impl EstadoGdnMotor {
         self.conv.fill(0.0);
         self.s.fill(0.0);
     }
+
+    /// Histórico da convolução, para fotografar o estado da conversa.
+    pub fn conv(&self) -> &[f32] {
+        &self.conv
+    }
+
+    /// Matriz de estado S de todas as cabeças, para fotografar o estado da conversa.
+    pub fn s(&self) -> &[f32] {
+        &self.s
+    }
+
+    /// Remonta o estado a partir de uma foto; os tamanhos têm de bater com `novo`.
+    pub fn de_partes(
+        conv: Vec<f32>,
+        s: Vec<f32>,
+        canais: usize,
+        hv: usize,
+        dk: usize,
+        dv: usize,
+    ) -> Result<Self, ErroPassada> {
+        if conv.len() != canais * 3 {
+            return Err(ErroPassada::Tamanho {
+                esperado: canais * 3,
+                recebido: conv.len(),
+            });
+        }
+        if s.len() != hv * dk * dv {
+            return Err(ErroPassada::Tamanho {
+                esperado: hv * dk * dv,
+                recebido: s.len(),
+            });
+        }
+        Ok(Self { conv, s })
+    }
 }
 
 /// Sigmóide: 1 / (1 + e^(-x)).

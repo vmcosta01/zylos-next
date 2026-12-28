@@ -581,4 +581,37 @@ mod testes {
         // Marca 5 = depois do MoE da camada 2.
         assert_eq!(idx.map(|(i, _)| i), Some(5), "ruído {ruido}");
     }
+
+    /// 68.9 + nota do Betelgeuse: fotografar o estado no meio da conversa e restaurar
+    /// num estado novo dá exatamente o mesmo resultado do que continuar sem parar.
+    #[test]
+    fn foto_no_meio_da_conversa_continua_igual() {
+        use crate::foto::{fotografar, restaurar, ChaveFoto};
+        let mut g = miniatura_teste();
+        quantizar(&mut g);
+        let m = do_gabarito(&g);
+        let ple = ple_emb_fixo();
+        let chave = ChaveFoto {
+            conversa: "c1".to_string(),
+            modelo: "miniatura".to_string(),
+            contexto: 4096,
+            formato: "q4k".to_string(),
+            modelo_conversa: "chatml".to_string(),
+        };
+        let tokens = [3u32, 17, 5];
+        let mut direto = EstadoMotor::novo(&m);
+        for (pos, &t) in tokens.iter().enumerate() {
+            passo(&m, &mut direto, t as usize, pos, Some(&ple)).expect("passo");
+        }
+        let foto = fotografar(&chave, &tokens, &direto);
+        let (mut voltou, lidos) =
+            restaurar(&chave, &foto, &EstadoMotor::novo(&m)).expect("restaurar");
+        assert_eq!(lidos, tokens);
+        let a = passo(&m, &mut direto, 40, 3, Some(&ple)).expect("passo");
+        let b = passo(&m, &mut voltou, 40, 3, Some(&ple)).expect("passo");
+        assert_eq!(
+            a.logits.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+            b.logits.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
+        );
+    }
 }

@@ -10,6 +10,7 @@
 pub mod armario;
 pub mod atencao;
 pub mod cache;
+pub mod foto;
 pub mod fusao_ple;
 pub mod gdn;
 pub mod gguf;
