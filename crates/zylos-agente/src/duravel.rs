@@ -1494,7 +1494,7 @@ mod tests {
             }
             let gravacoes = g.ate(31);
             for _ in 0..gravacoes {
-                let i = g.ate(n as u64) as usize;
+                let i = g.ate(n) as usize;
                 let estado = match g.ate(6) {
                     0 => EstadoExecucao::Pendente,
                     1 => EstadoExecucao::Rodando,

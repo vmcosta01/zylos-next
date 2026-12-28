@@ -1,5 +1,9 @@
 //! 72.7: a limpeza diária da memória (o que ficou sem uso e o que está repetido) e as rotas que
 //! mostram o que ela apagou e trazem de volta.
+#![allow(
+    clippy::result_large_err,
+    reason = "o Err é a resposta HTTP pronta, como nas outras rotas"
+)]
 
 use std::sync::Arc;
 use std::time::Duration;
