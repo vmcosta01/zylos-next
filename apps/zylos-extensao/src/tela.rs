@@ -12,7 +12,9 @@ use zylos_extensao_nucleo::sites::{avaliar, host_da_url, Site, Veredito};
 
 use crate::canal::Canal;
 use crate::conversa::Conversa;
+use crate::fazer::Fazer;
 use crate::leitura::{ler_aba, Lida};
+use crate::maos::{Conducao, NaAba};
 use crate::navegador::{largar_permissoes, pedir_permissao, Aba, Chrome, Navegador};
 
 const MAX_ANEXOS: usize = 5;
@@ -41,6 +43,21 @@ pub struct Projeto {
     pub nome: String,
 }
 
+/// Uma petição que o zylos já conferiu e a pessoa pode levar ao tribunal (F86).
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Peticao {
+    pub id: String,
+    situacao: String,
+    pub dados: DadosDaPeticao,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct DadosDaPeticao {
+    pub numero: String,
+    #[serde(default)]
+    pub representado: String,
+}
+
 /// O que o painel tem a dizer fora da conversa.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Aviso {
@@ -67,6 +84,10 @@ pub struct Tela {
     pub bot: RwSignal<String>,
     pub guardadas: RwSignal<Vec<Guardada>>,
     pub projetos: RwSignal<Vec<Projeto>>,
+    /// As petições prontas para o tribunal.
+    pub peticoes: RwSignal<Vec<Peticao>>,
+    /// Preencher e clicar na página.
+    pub fazer: Fazer,
     /// A conversa aberta no zylos; vazio enquanto a nova não tem pergunta.
     pub conversa_id: RwSignal<String>,
     pub conversa: RwSignal<Conversa>,
@@ -90,6 +111,8 @@ impl Tela {
             bot: RwSignal::default(),
             guardadas: RwSignal::default(),
             projetos: RwSignal::default(),
+            peticoes: RwSignal::default(),
+            fazer: Fazer::novo(),
             conversa_id: RwSignal::default(),
             conversa: RwSignal::default(),
             sites: RwSignal::default(),
@@ -195,6 +218,39 @@ impl Tela {
                 Ok(_) => Aviso::Frase("Guardada.".to_string()),
                 Err(aviso) => aviso,
             }));
+        });
+    }
+
+    /// Começa a preencher e clicar na aba atual, com o bot escolhido.
+    pub fn pedir_na_pagina(self, pedido: &str) {
+        let bot = self.bot.get_untracked();
+        if bot.is_empty() {
+            return self.avisar("Escolha um bot primeiro.");
+        }
+        let pedido = pedido.trim().to_string();
+        if !pedido.is_empty() {
+            self.fazer_na_pagina(Conducao::Modelo { bot, pedido });
+        }
+    }
+
+    /// Começa a levar uma petição pronta ao tribunal, na aba atual.
+    pub fn levar_peticao(self, id: String) {
+        if !id.is_empty() {
+            self.fazer_na_pagina(Conducao::Peticao { id });
+        }
+    }
+
+    fn fazer_na_pagina(self, conducao: Conducao) {
+        self.aviso.set(None);
+        spawn_local(async move {
+            match self.achar_aba(Alvo::AbaAtual).await {
+                Ok((aba, sites)) => {
+                    let canal = self.canal.get_value();
+                    let maos = NaAba::nova(canal, Chrome, aba.id, sites, conducao);
+                    self.fazer.comecar(maos);
+                }
+                Err(aviso) => self.aviso.set(Some(aviso)),
+            }
         });
     }
 
@@ -338,7 +394,8 @@ impl Tela {
             .map(|_| ())
     }
 
-    async fn ler(self, alvo: Alvo) -> Result<Lida, Aviso> {
+    /// A aba do alvo, se pode ser lida, e os sites liberados agora.
+    async fn achar_aba(self, alvo: Alvo) -> Result<(Aba, Vec<Site>), Aviso> {
         // A lista pode ter mudado no zylos desde a última leitura.
         self.buscar_sites().await.map_err(Aviso::Frase)?;
         let sites = self.sites.get_untracked();
@@ -348,9 +405,14 @@ impl Tela {
             Alvo::Aba(id) => a.id == id,
         });
         let aba = aba.ok_or_else(|| Aviso::Frase("Esta aba foi fechada.".to_string()))?;
-        if let Some(aviso) = impedimento(&aba.url, &sites) {
-            return Err(aviso);
+        match impedimento(&aba.url, &sites) {
+            Some(aviso) => Err(aviso),
+            None => Ok((aba, sites)),
         }
+    }
+
+    async fn ler(self, alvo: Alvo) -> Result<Lida, Aviso> {
+        let (aba, sites) = self.achar_aba(alvo).await?;
         let lida = ler_aba(&Chrome, aba.id, alvo == Alvo::Trecho, &sites).await;
         let mut lida = lida.map_err(Aviso::Frase)?;
         for pagina in lida.paginas.iter_mut().filter(|p| p.pdf.is_some()) {
@@ -376,6 +438,12 @@ impl Tela {
             self.guardadas.set(campo(guardadas, "threads")?);
             let projetos = self.buscar("/api/v1/projetos").await?;
             self.projetos.set(campo(projetos, "projetos")?);
+            // Zylos sem a parte do tribunal não tem esta rota.
+            if let Ok(peticoes) = self.buscar("/api/v1/peticoes").await {
+                let mut peticoes: Vec<Peticao> = campo(peticoes, "protocolos")?;
+                peticoes.retain(|p| ["conferido", "nao_confirmado"].contains(&p.situacao.as_str()));
+                self.peticoes.set(peticoes);
+            }
             Ok::<_, String>(())
         };
         if let Err(erro) = feito.await {
@@ -392,10 +460,12 @@ impl Tela {
     /// A pessoa desligou a extensão no zylos.
     fn largar_tudo(self) {
         self.parar();
+        self.fazer.parar();
         self.conversa_nova();
         self.anexos.set(Vec::new());
         self.abas.set(Vec::new());
         self.sites.set(Vec::new());
+        self.peticoes.set(Vec::new());
         spawn_local(async move {
             if let Err(erro) = largar_permissoes().await {
                 self.avisar(erro);

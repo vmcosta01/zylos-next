@@ -202,7 +202,7 @@ Campos de um `[[servidor]]`:
 | 27.5 | Recursos e prompts | `tests/mcp_servidor.rs` |
 | 27.6 | Identidade no MCP | `apps/zylos-gateway/src/oauth_mcp.rs` |
 | 27.7 | Ligar o `zylos-hermes-adapter` | perfil `hermes` no servidor MCP |
-| 27.24 | Servidores MCP vindos do editor | ignorados com aviso |
+| 27.24 | Servidores MCP vindos do editor | viram ferramentas `mcp.editor_*` na conversa do editor, com aprovação (veja `docs/acp.md`); falta o teste com editor real |
 | 37.16 | Cliente MCP: pedidos do servidor, tarefas longas, prompts | `crates/zylos-ferramentas/src/mcp.rs` |
 | F39.33 | Ferramentas liberadas só para leitura, reescritas ou negadas por regra | `apps/zylos-gateway/src/catalogo_operacoes.rs` |
 | 47.6 | Skills que um servidor MCP oferece | `crates/zylos-ferramentas/src/mcp_skills.rs` |

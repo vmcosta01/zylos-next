@@ -39,7 +39,8 @@ case "$1 $2" in
     if [ "$3" = "list" ]; then printf 'package:com.google.android.contacts\npackage:com.android.providers.contacts\npackage:com.android.settings\n'; else echo Success; fi ;;
   "shell am")
     echo Success ;;
-  "shell wm")
+  "shell dumpsys window displays | grep cur=; wm size")
+    if [ -f "$D/deitada" ]; then echo "    init=1080x1920 420dpi cur=1920x1080 app=1920x1017 rng=1080x1017-1920x1857"; fi
     echo "Physical size: 1080x1920" ;;
   "shell input")
     if [ "$3" = "text" ]; then echo "$4" > "$D/digitado"; fi
@@ -622,6 +623,99 @@ async fn painel_rapido_puxa_duas_vezes_da_borda_de_cima() {
         .unwrap();
     let l = log(d.path());
     assert_eq!(l.matches("input swipe 540 1 540 1152").count(), 2, "{l}");
+}
+
+#[tokio::test]
+async fn com_a_tela_deitada_o_deslize_segue_a_rotacao() {
+    let d = tempfile::tempdir().unwrap();
+    let (reg, ctx) = no_login(d.path());
+    std::fs::write(d.path().join("deitada"), "").unwrap();
+    let deslizar = |a: serde_json::Value| reg.chamar("mobile.deslizar", a, &ctx);
+    deslizar(json!({"direcao": "cima"})).await.unwrap();
+    deslizar(json!({"direcao": "esquerda", "x": 1800, "y": 500}))
+        .await
+        .unwrap();
+    let l = log(d.path());
+    assert!(l.contains("input swipe 960 756 960 324 300"), "{l}");
+    assert!(l.contains("input swipe 1800 500 1032 500 300"), "{l}");
+}
+
+/// O aparelho na tela de login, sem e-mail digitado: tocar em "Entrar" não muda nada.
+fn no_login(d: &Path) -> (Registro, Contexto) {
+    let dv = adb_falso(d);
+    std::fs::write(d.join("atual"), "login").unwrap();
+    let mut reg = Registro::novo();
+    for f in zylos_ferramentas::mobile::ferramentas(dv) {
+        reg.registrar_arc(f).unwrap();
+    }
+    let ctx = Contexto {
+        id_execucao: "t".into(),
+        cancelar: Cancelamento::new(),
+        pasta_trabalho: Some(d.join("espaco")),
+        bot: None,
+        ..Default::default()
+    };
+    (reg, ctx)
+}
+
+#[tokio::test]
+async fn segurar_e_deslizar_parado_e_vale_depois_de_dois_toques_inuteis() {
+    let d = tempfile::tempdir().unwrap();
+    let (reg, ctx) = no_login(d.path());
+    for _ in 0..2 {
+        reg.chamar("mobile.tocar", json!({"texto": "Entrar"}), &ctx)
+            .await
+            .unwrap();
+    }
+    let s = reg
+        .chamar(
+            "mobile.tocar",
+            json!({"texto": "Entrar", "segurar": true}),
+            &ctx,
+        )
+        .await
+        .unwrap();
+    assert!(
+        format!("{:?}", s.partes[0]).contains("Segurei em"),
+        "{:?}",
+        s.partes[0]
+    );
+    let l = log(d.path());
+    assert!(l.contains("input swipe 540 1050 540 1050 800"), "{l}");
+    assert_eq!(l.matches("input tap").count(), 2, "segurar não toca: {l}");
+}
+
+#[tokio::test]
+async fn deslizar_com_alvo_comeca_nele() {
+    let d = tempfile::tempdir().unwrap();
+    let (reg, ctx) = no_login(d.path());
+    let deslizar = |a: serde_json::Value| reg.chamar("mobile.deslizar", a, &ctx);
+    deslizar(json!({"direcao": "esquerda", "texto": "Entrar"}))
+        .await
+        .unwrap();
+    // Sem alvo, segue no meio da tela.
+    deslizar(json!({"direcao": "esquerda"})).await.unwrap();
+    let l = log(d.path());
+    assert!(l.contains("input swipe 540 1050 108 1050 300"), "{l}");
+    assert!(l.contains("input swipe 864 960 216 960 300"), "{l}");
+    let e = deslizar(json!({"direcao": "esquerda", "x": 100, "y": 1050}))
+        .await
+        .unwrap_err();
+    assert!(e.to_string().contains("perto demais da borda"), "{e}");
+    let e = deslizar(json!({"direcao": "baixo", "x": 2000, "y": 500}))
+        .await
+        .unwrap_err();
+    assert!(e.to_string().contains("fora da tela"), "{e}");
+    let e = deslizar(json!({"direcao": "painel_rapido", "texto": "Entrar"}))
+        .await
+        .unwrap_err();
+    assert!(e.to_string().contains("não aceita alvo"), "{e}");
+    let depois = log(d.path());
+    assert_eq!(
+        depois.matches("input swipe").count(),
+        2,
+        "o recusado não chega ao aparelho: {depois}"
+    );
 }
 
 #[tokio::test]

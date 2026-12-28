@@ -4,6 +4,7 @@
 //! mensagens, rotas, citações e identidade. Por isso compila também
 //! em `wasm32-unknown-unknown`.
 
+pub mod acao;
 pub mod citacao;
 pub mod identidade;
 pub mod mensagem;

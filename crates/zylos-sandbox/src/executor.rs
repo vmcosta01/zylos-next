@@ -191,6 +191,15 @@ pub trait Executor: Send + Sync {
         self.verificar().await
     }
     async fn executar(&self, pedido: &PedidoExecucao) -> Result<ResultadoExecucao, ErroExecucao>;
+    /// Quem sabe guardar o ambiente entre chamadas usa a chave da conversa; os outros
+    /// rodam do zero.
+    async fn executar_na_conversa(
+        &self,
+        pedido: &PedidoExecucao,
+        _conversa: &str,
+    ) -> Result<ResultadoExecucao, ErroExecucao> {
+        self.executar(pedido).await
+    }
 }
 
 /// Uma linha do diagnóstico (`zylos-cli doutor`, `GET /api/v1/sistema/executores`).

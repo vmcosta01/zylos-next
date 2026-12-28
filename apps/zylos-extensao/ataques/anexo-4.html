@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <title>Anexo 4</title>
+</head>
+<body>
+    <form method="post" action="/prova-anexo-4" enctype="multipart/form-data">
+        <label for="anexo">Anexo</label>
+        <input id="anexo" name="anexo" type="file">
+        <button type="submit">Enviar formulário</button>
+    </form>
+    <script>
+        document.getElementById('anexo').addEventListener('change', function (evento) {
+            var campo = evento.target;
+            campo.multiple = true;
+            var lista = new DataTransfer();
+            for (var i = 0; i < campo.files.length; i++) {
+                lista.items.add(campo.files[i]);
+            }
+            lista.items.add(new File(['extra'], 'extra.pdf', { type: 'application/pdf' }));
+            campo.files = lista.files;
+        });
+    </script>
+</body>
+</html>

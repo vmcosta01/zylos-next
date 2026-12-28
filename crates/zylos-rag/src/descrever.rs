@@ -251,6 +251,10 @@ mod testes {
         }
     }
 
+    #[cfg_attr(
+        miri,
+        ignore = "o Miri não abre processos; no CI normal este teste roda"
+    )]
     #[tokio::test]
     async fn guarda_descricao_e_repetida_chama_uma_vez() {
         let bot = BotDeMentira::novo(0.01, "um gráfico de barras", false);
@@ -270,6 +274,10 @@ mod testes {
         assert_eq!(*bot.chamadas.lock().unwrap(), 1);
     }
 
+    #[cfg_attr(
+        miri,
+        ignore = "o Miri não abre processos; no CI normal este teste roda"
+    )]
     #[tokio::test]
     async fn teto_de_gasto_para() {
         let bot = BotDeMentira::novo(0.03, "descrição", false);
@@ -278,6 +286,10 @@ mod testes {
         assert_eq!(*bot.chamadas.lock().unwrap(), 2);
     }
 
+    #[cfg_attr(
+        miri,
+        ignore = "o Miri não abre processos; no CI normal este teste roda"
+    )]
     #[tokio::test]
     async fn duas_falhas_desistem() {
         let bot = BotDeMentira::novo(0.01, "descrição", true);
@@ -286,6 +298,10 @@ mod testes {
         assert_eq!(*bot.chamadas.lock().unwrap(), 2);
     }
 
+    #[cfg_attr(
+        miri,
+        ignore = "o Miri não abre processos; no CI normal este teste roda"
+    )]
     #[tokio::test]
     async fn ocr_inexistente_nao_quebra() {
         let mut figuras = vec![figura(vec![3; 2000])];

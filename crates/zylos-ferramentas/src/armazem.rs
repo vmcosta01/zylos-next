@@ -453,8 +453,6 @@ impl Armazem for Sobreposicao {
     }
 
     fn listar(&self, pasta: &str, recursivo: bool) -> Result<Vec<Entrada>, ErroFerramenta> {
-        // Lista do disco primeiro.
-        let base_disco = self.disco.listar(pasta, recursivo)?;
         let prefixo = if pasta.is_empty() || pasta == "." {
             String::new()
         } else {
@@ -465,6 +463,17 @@ impl Armazem for Sobreposicao {
             p
         };
         let m = self.mudancas.lock().expect("mutex envenenado");
+        // Lista do disco primeiro. A pasta pode existir só aqui, por causa de um arquivo novo.
+        let so_na_memoria = !prefixo.is_empty()
+            && self.disco.metadados(pasta)?.is_none()
+            && m.iter().any(|(chave, estado)| {
+                matches!(estado, Estado::Modificado(_)) && chave.starts_with(&prefixo)
+            });
+        let base_disco = if so_na_memoria {
+            Vec::new()
+        } else {
+            self.disco.listar(pasta, recursivo)?
+        };
         // Remove entradas apagadas e substitui tamanhos dos modificados.
         let mut mapa: BTreeMap<String, Entrada> = BTreeMap::new();
         for e in base_disco {

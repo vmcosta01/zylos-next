@@ -15,6 +15,8 @@ use crate::{chave, raiz};
 
 pub fn rodar(mut args: Vec<String>) -> Result<()> {
     let conferir = chave(&mut args, "--conferir");
+    let so = valor(&mut args, "--so")?;
+    let saida = valor(&mut args, "--saida")?;
     let mut desatualizados = Vec::new();
     for (base, destino, prefixo) in [
         (
@@ -28,7 +30,15 @@ pub fn rodar(mut args: Vec<String>) -> Result<()> {
             "zylos_mod_",
         ),
     ] {
-        compilar_pasta(base, destino, prefixo, conferir, &mut desatualizados)?;
+        compilar_pasta(
+            base,
+            destino,
+            prefixo,
+            conferir,
+            so.as_deref(),
+            saida.as_deref(),
+            &mut desatualizados,
+        )?;
     }
     if !desatualizados.is_empty() {
         bail!(
@@ -39,15 +49,31 @@ pub fn rodar(mut args: Vec<String>) -> Result<()> {
     Ok(())
 }
 
+/// Tira `--nome valor` de `args` e devolve o valor.
+fn valor(args: &mut Vec<String>, nome: &str) -> Result<Option<String>> {
+    let Some(i) = args.iter().position(|a| a == nome) else {
+        return Ok(None);
+    };
+    if i + 1 >= args.len() {
+        bail!("{nome} precisa de um valor");
+    }
+    Ok(args.drain(i..i + 2).nth(1))
+}
+
 fn compilar_pasta(
     base: &str,
     destino: &str,
     prefixo: &str,
     conferir: bool,
+    so: Option<&str>,
+    saida: Option<&str>,
     desatualizados: &mut Vec<String>,
 ) -> Result<()> {
     let base = raiz().join(base);
-    let destino = raiz().join(destino);
+    let destino = match saida {
+        Some(s) => std::path::PathBuf::from(s),
+        None => raiz().join(destino),
+    };
     std::fs::create_dir_all(&destino)?;
     let alvo_build = raiz().join("target/plugins");
     let mut pastas: Vec<_> = std::fs::read_dir(&base)
@@ -58,6 +84,9 @@ fn compilar_pasta(
     pastas.sort_by_key(|e| e.file_name());
     for p in pastas {
         let nome = p.file_name().to_string_lossy().to_string();
+        if so.is_some_and(|so| so != nome) {
+            continue;
+        }
         let status = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
             .args([
                 "build",

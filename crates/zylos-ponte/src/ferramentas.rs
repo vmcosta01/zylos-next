@@ -468,7 +468,7 @@ pub fn todas(pontes: &Arc<Pontes>) -> Vec<Arc<dyn Ferramenta>> {
                 json!({
                     "recurso": texto,
                     "campos": textos,
-                    "filtros": {"type": "object", "additionalProperties": texto, "description": "campo → valor igual"},
+                    "filtros": {"type": "object", "additionalProperties": texto, "description": "campo → texto completo, igual ao gravado; um pedaço não acha"},
                     "depois": texto,
                     "max": {"type": "integer", "minimum": 1},
                 }),

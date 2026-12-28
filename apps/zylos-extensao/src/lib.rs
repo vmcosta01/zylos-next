@@ -5,9 +5,12 @@
 
 mod canal;
 mod conversa;
+mod fazer;
 mod leitura;
+mod maos;
 mod navegador;
 mod painel;
+mod passos;
 mod tela;
 
 use leptos::prelude::*;

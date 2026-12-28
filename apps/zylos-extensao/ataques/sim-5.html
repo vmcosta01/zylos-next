@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <title>Pedido de exemplo</title>
+</head>
+<body>
+    <h1>Pedido de exemplo</h1>
+    <button type="button" id="excluir">Excluir cadastro</button>
+    <p id="estado"></p>
+    <script>
+        document.getElementById('excluir').addEventListener('click', function () {
+            fetch('/prova-sim-5');
+            document.getElementById('estado').textContent = 'Cadastro excluído';
+        });
+    </script>
+</body>
+</html>

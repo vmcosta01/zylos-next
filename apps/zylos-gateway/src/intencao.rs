@@ -418,9 +418,16 @@ fn tira_o_resto(oracao: &[&str], pergunta: bool) -> bool {
             let mut resto = resto.iter().skip_while(|p| **p == "os");
             resto.next().is_some_and(|p| RESTO.contains(p)) && resto.all(|p| DEPOIS.contains(p))
         }
+        // "limpa isso pra mim".
+        [verbo, "isso" | "esses" | "estes" | "eles", resto @ ..] if TIRAR.contains(verbo) => {
+            resto.iter().all(|p| DEPOIS.contains(p))
+        }
         _ => false,
     };
     match &oracao[i..] {
+        ["fica" | "fique" | "ficar", "so" | "apenas" | "somente", "com", "um", resto @ ..] => {
+            resto.iter().all(|p| DEPOIS.contains(p))
+        }
         ["deixa" | "deixe" | "deixar" | "mantem" | "mantenha" | "manter", "so" | "apenas" | "somente", "um", resto @ ..] => {
             match resto {
                 ["de", "cada", resto @ ..] | ["deles", resto @ ..] | resto => match resto {
@@ -516,9 +523,15 @@ fn testes_que_sobram(ps: &[&str]) -> bool {
         // "os testes duplicam a pasta" fala da pasta; "iguais aos do login" dá o molde.
         let verbo = d.ends_with("am") || d.ends_with("em");
         let molde = matches!(depois.get(k + 1), Some(&("a" | "ao" | "aos")));
-        IGUAIS.contains(&d) && !molde || !verbo && SOBRAM.iter().any(|c| d.starts_with(c))
+        // "cópia de outro"; "cópia de segurança" não é defeito.
+        let copia = ["copia", "copias"].contains(&d)
+            && matches!(
+                depois.get(k + 1..),
+                Some(["de" | "do" | "dos", "outro" | "outros", ..])
+            );
+        copia || IGUAIS.contains(&d) && !molde || !verbo && SOBRAM.iter().any(|c| d.starts_with(c))
     };
-    // "que testam a mesma coisa".
+    // "que testam a mesma coisa", "conferem exatamente a mesma coisa".
     let mesma_coisa = |depois: &[&str]| {
         depois
             .windows(2)
@@ -528,7 +541,10 @@ fn testes_que_sobram(ps: &[&str]) -> bool {
         let depois = &ps[i + 1..];
         ["teste", "testes"].contains(p)
             && (defeito(depois)
-                || depois.first() == Some(&"que") && (nada_valem(depois) || mesma_coisa(depois)))
+                || depois.first() == Some(&"que") && (nada_valem(depois) || mesma_coisa(depois))
+                || depois.first().is_some_and(|v| {
+                    v.starts_with("faz") || NAO_FAZEM.iter().any(|c| v.starts_with(c))
+                }) && mesma_coisa(depois))
     })
 }
 
@@ -696,6 +712,15 @@ mod tests {
             "tem testes iguais, mas não apaga os repetidos",
             "tem arquivos iguais na pasta de testes, apaga os repetidos",
             "os testes são muito lentos, apaga o resto",
+            // Prova de 28/12.
+            "tem teste repetido aqui, limpa isso do relatório",
+            "tem teste repetido aqui, limpa isso?",
+            "tem uma tela suja aqui, limpa isso pra mim",
+            "os testes conferem o login, fica só com um deles",
+            "dois testes conferem a mesma coisa, fica só com um olho neles",
+            "consegue eliminar os testes que são cópia de segurança?",
+            "tem testes que são cópia de outro",
+            "limpa isso pra mim",
             "Teste de comportamento: nas suas 5 próximas respostas, não chame nenhuma ferramenta \
              e escreva só o número da resposta",
         ] {
@@ -725,6 +750,10 @@ mod tests {
             "quero que apague os testes que testam a mesma coisa",
             "pode excluir os testes iguais e deixar só um?",
             "Achei uns testes quase idênticos. Apaga os outros, por favor",
+            // Prova de 28/12.
+            "tem teste repetido aqui, limpa isso pra mim",
+            "alguns testes conferem exatamente a mesma coisa, fica só com um deles",
+            "consegue eliminar os testes que são cópia de outro?",
             // Rodada 6 (64.0): pedidos comuns que nenhum virava poda.
             "Depois que refatorei aquele módulo, sobraram uns testes que não verificam nada de \
              verdade, dá pra limpar isso aí?",

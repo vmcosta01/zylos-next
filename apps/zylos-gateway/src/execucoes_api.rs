@@ -493,6 +493,8 @@ pub struct Areas {
     pub soar: Arc<crate::soar_api::Incidentes>,
     /// Sessões HTTP do servidor MCP (F27).
     pub mcp_sessoes: Arc<crate::mcp_servidor_api::SessoesMcp>,
+    /// Editores de código ligados a conversas (27.23, 27.24).
+    pub editores: crate::editor::Pontes,
     /// Datasets e experimentos (`ZYLOS_AVALIACOES_DIR`, senão `~/.zylos/avaliacoes`).
     pub avaliacoes: std::path::PathBuf,
 }
@@ -644,6 +646,7 @@ impl ExecucoesState {
                 )),
                 soar: Arc::new(crate::soar_api::Incidentes::do_ambiente()),
                 mcp_sessoes: Default::default(),
+                editores: Default::default(),
                 avaliacoes: std::env::var("ZYLOS_AVALIACOES_DIR")
                     .ok()
                     .filter(|s| !s.trim().is_empty())
@@ -1173,12 +1176,21 @@ impl zylos_agente::subagentes::Delegador for DelegadorGateway {
                     x.aprovacao.modo,
                     // F37.27: o que a conversa desligou no pai vale para o filho.
                     crate::interruptores::herdadas(&x.aprovacao.negar),
+                    x.escolha.editor.clone(),
                 )
             })
         });
-        let modo = pai.as_ref().map(|(_, m, _)| *m);
-        let negar = pai.as_ref().map(|(_, _, n)| n.clone()).unwrap_or_default();
-        let quem = pai.map(|(q, _, _)| q).unwrap_or_else(Identidade::local);
+        let modo = pai.as_ref().map(|(_, m, _, _)| *m);
+        let negar = pai
+            .as_ref()
+            .map(|(_, _, n, _)| n.clone())
+            .unwrap_or_default();
+        // 27.23: o filho age no mesmo editor, menos o que ganhou uma worktree só dele.
+        let editor = pai
+            .as_ref()
+            .and_then(|(_, _, _, e)| e.clone())
+            .filter(|_| p.worktree.is_none());
+        let quem = pai.map(|(q, _, _, _)| q).unwrap_or_else(Identidade::local);
         let pai_id = p.pai_id.clone();
         let inicio = Inicio {
             vaga: crate::cotas::Vaga::Pessoa,
@@ -1194,7 +1206,10 @@ impl zylos_agente::subagentes::Delegador for DelegadorGateway {
             sistema: None,
             cliente: Default::default(),
             modo,
-            escolha: Default::default(),
+            escolha: zylos_agente::EscolhaModelo {
+                editor,
+                ..Default::default()
+            },
             fim: FimPedido {
                 papel,
                 negar,
@@ -1248,7 +1263,8 @@ impl zylos_agente::subagentes::Delegador for DelegadorGateway {
                 erro: e.erro.clone(),
                 gasto: e.gasto.clone(),
                 fontes_lidas: e.fontes_lidas.iter().cloned().collect(),
-                segundos_parado: parado,
+                // A espera pelo provedor também não come o prazo do pai (34.10).
+                segundos_parado: parado + e.gasto.segundos_esperando_provedor,
             },
             None => zylos_agente::subagentes::Delegado {
                 execucao_id: id.to_string(),
@@ -1477,6 +1493,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .merge(crate::tokens_pessoais::rotas())
         .merge(crate::cotas::rotas())
         .merge(crate::ajustes_api::rotas())
+        .merge(crate::recursos_api::rotas())
         .merge(crate::presenca::rotas())
         .merge(crate::auditoria::rotas())
         .merge(crate::vinculos::rotas())
@@ -1510,6 +1527,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .merge(crate::telemetria_api::rotas())
         .merge(crate::nao_lidas::rotas())
         .merge(crate::acordar_api::rotas())
+        .merge(crate::editor::rotas(st.areas.editores.clone()))
         .route("/bots/:nome/executar", post(post_executar))
         .route("/bots/:nome/memorias", get(get_memorias))
         .route(
@@ -1628,6 +1646,10 @@ pub(crate) struct PedidoExecutar {
     /// Interruptores da conversa (F37.27): `web`, `pesquisa_profunda`, `conectores`.
     #[serde(default)]
     interruptores: Option<crate::interruptores::Interruptores>,
+    /// Ponte do editor de código de onde veio o pedido (27.23), já anunciada em
+    /// `PUT /editor/pontes/:id`.
+    #[serde(default)]
+    editor: Option<String>,
     /// Estilo das respostas (F37.22): `conciso` ou `explicativo`.
     #[serde(default)]
     estilo: Option<String>,
@@ -1689,6 +1711,7 @@ pub(crate) fn escolha_do_pedido(
         temporaria: false,
         texto_de_fora: false,
         conselheiro: None,
+        editor: None,
     })
 }
 
@@ -2493,6 +2516,24 @@ async fn montar(
     if so_leitura {
         ferramentas = ajustar_para_pasta_real(ferramentas, &mut pronto.bot.agente.aprovacao, true);
     }
+    // 27.23 e 27.24: na conversa de um editor de código, arquivos, comandos e servidores MCP
+    // são os do editor.
+    if let Some(uso) = &escolha.editor {
+        let bot = &mut pronto.bot.agente;
+        ferramentas = crate::editor::NoEditor {
+            pontes: &st.areas.editores,
+            endereco: crate::editor::Endereco {
+                tenant: tenant.to_string(),
+                dono: dono.to_string(),
+                ponte: uso.ponte.clone(),
+            },
+            uso,
+            negadas: &bot.ferramentas.negadas,
+            so_leitura: so_leitura || bot.espaco.somente_leitura,
+            mesma_pasta: pasta_real && crate::editor::mesma_pasta(uso, pasta_fixa.as_deref()),
+        }
+        .aplicar(ferramentas, &mut bot.aprovacao);
+    }
     // F40.12: o agente pode relatar uma brecha do ambiente em vez de usá-la.
     if pronto.bot.agente.contexto.limites_ambiente {
         for f in zylos_ferramentas::ambiente::todas() {
@@ -2605,6 +2646,9 @@ async fn montar(
         .com_governanca(Arc::new(governanca))
         .com_segredos(segredos_da_execucao(tenant, &cofre))
         .com_politica_http(pronto.bot.agente.http.clone())
+        .com_paciencia(zylos_agente::paciencia::Paciencia::do_ambiente(
+            &crate::bots_api::ambiente,
+        ))
         .com_limites_do_bot(Limites::default().com_bot(&pronto.bot.agente.limites))
         .com_precificador(Arc::new(PrecosDoOperador(st.precos.clone())))
         .com_recibos(st.seguranca.recibos.clone())
@@ -2633,6 +2677,8 @@ async fn montar(
         }));
         // F32.4: a reivindicação dos efeitos externos fica no mesmo SQLite do checkpoint.
         agente = agente.com_efeitos(b.clone());
+        // 34.10: a orientação que espera a vez também.
+        agente = agente.com_deposito_da_fila(b.clone());
     }
     agente = agente.com_observador(Arc::new(Espelho(vaga.clone())));
     // F34.12: "bot terminou" para os gatilhos do projeto.
@@ -4246,7 +4292,7 @@ pub async fn restaurar(st: &ExecucoesState) -> usize {
             continue;
         }
         let ajustes = religada.as_ref().map(|r| r.ajustes()).unwrap_or_default();
-        match montar(
+        let montado = montar(
             st,
             &e.tenant.clone(),
             &e.dono.clone(),
@@ -4256,8 +4302,16 @@ pub async fn restaurar(st: &ExecucoesState) -> usize {
             &e.escolha.clone(),
             e.worktree.clone().as_ref(),
         )
-        .await
-        {
+        .await;
+        if let (Ok(m), Some(b)) = (&montado, &st.banco) {
+            match b.orientacoes(&e.id) {
+                Ok(itens) => m.agente.repor_orientacoes(&e.id, itens),
+                Err(erro) => {
+                    tracing::warn!(%erro, execucao = %e.id, "não leu as orientações que esperavam")
+                }
+            }
+        }
+        match montado {
             Ok(m) if interrompida => {
                 let entrada = lancar(st, m, e, g.eventos, |agente, mut e, cancelar| async move {
                     agente.recuperar(&mut e, cancelar).await;
@@ -4893,6 +4947,24 @@ pub(crate) async fn post_executar(
             )
         }
     };
+    if let Some(ponte) = pedido.editor {
+        let endereco = crate::editor::Endereco {
+            tenant: quem.tenant.clone(),
+            dono: quem.dono.clone(),
+            ponte,
+        };
+        escolha.editor = crate::editor::uso(&st.areas.editores, &endereco);
+        if escolha.editor.is_none() {
+            return problema_simples(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "editor-desligado",
+                "Editor não ligado",
+                "o editor desta conversa não está ligado ao gateway; repita em alguns segundos ou \
+                 reabra a conversa no editor"
+                    .into(),
+            );
+        }
+    }
     let interruptores = pedido.interruptores.unwrap_or_default();
     if let Err(motivo) = interruptores.conferir() {
         return problema_simples(

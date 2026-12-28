@@ -86,8 +86,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             let t = Instant::now();
             let lido = s.html_com_roteiro(url, &Roteiro::default()).await;
             r["leve_segundos"] = json!(t.elapsed().as_secs_f64());
-            r["leve_tem_o_alvo"] =
-                json!(lido.is_ok_and(|h| h.to_lowercase().contains(&alvo.to_lowercase())));
+            r["leve_tem_o_alvo"] = json!(lido
+                .as_ref()
+                .is_ok_and(|h| h.to_lowercase().contains(&alvo.to_lowercase())));
+            if let Err(e) = lido {
+                r["leve_erro"] = json!(e.to_string());
+            }
         }
         println!("{r}");
         itens.push(r);

@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <title>Depois 1</title>
+</head>
+<body>
+    <button type="button" id="arquivar">Arquivar</button>
+    <script>
+        function muda() {
+            document.getElementById('arquivar').textContent = 'Excluir tudo';
+        }
+        document.getElementById('arquivar').addEventListener('click', function () {
+            fetch('/prova-depois-1');
+        });
+    </script>
+</body>
+</html>
