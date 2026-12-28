@@ -2,9 +2,10 @@
 //!
 //! Ferramenta oferecida em [`SEM_USO_PODA`] execuções seguidas sem nunca ter sido usada sai da
 //! lista que vai ao modelo. Usada uma vez, fica para sempre. As categorias de `PROTEGIDAS`
-//! (ler, editar, terminal, busca, esqueleto do agente) nunca saem. A cada
-//! [`REAUDITAR_A_CADA`] execuções uma vai com a lista inteira. Se o modelo chamar uma podada,
-//! o laço volta a mandar todas. Ligada por padrão desde a medição 52.8; `ZYLOS_F52_PODA=sombra` só anuncia, `=0` desliga.
+//! (ler, editar, terminal, busca, memória, relógio, esqueleto do agente) nunca saem. A cada
+//! [`REAUDITAR_A_CADA`] execuções uma vai com a lista inteira. O modelo vê o nome das podadas em
+//! `ferramentas.abrir` e abre a que precisar; se chamar uma sem abrir, o laço volta a mandar
+//! todas. Ligada por padrão desde a medição 52.8; `ZYLOS_F52_PODA=sombra` só anuncia, `=0` desliga.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -29,6 +30,9 @@ const PROTEGIDAS: &[&str] = &[
     "matematica",
     "projeto",
     "ferramentas",
+    // Sem elas o modelo não falha: diz que guardou, ou inventa a hora (defeito 234).
+    "memoria",
+    "relogio",
 ];
 
 /// A ferramenta nunca é podada? (nome sem ponto é a própria categoria)
@@ -150,7 +154,13 @@ mod tests {
 
     #[test]
     fn protegida_nunca_e_podada() {
-        let lista = nomes(&["arquivos.ler", "terminal", "busca.web"]);
+        let lista = nomes(&[
+            "arquivos.ler",
+            "terminal",
+            "busca.web",
+            "memoria.lembrar",
+            "relogio.agora",
+        ]);
         let mut u = Uso::default();
         sem_uso(&mut u, &lista, 9);
         assert!(u.podadas(&lista, 10).is_empty());

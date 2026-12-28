@@ -136,6 +136,8 @@ const BOT: &[&str] = &[
     "modelo",
     "problema",
     "estado",
+    "robo.forma",
+    "robo.cor",
 ];
 
 /// A lista de campos de uma rota do celular, com prefixo para listas dentro do corpo.
@@ -175,10 +177,25 @@ fn lista(metodo: &Method, caminho: &str) -> Option<(&'static str, &'static [&'st
         ["threads"] | ["threads", _] => ("", THREAD),
         ["threads", _, "messages"] if get => ("messages[]", MENSAGEM_THREAD),
         ["threads", _, "messages"] if post => ("", MENSAGEM_THREAD),
+        ["cerebro", "anotar"] if post => ("", &["frase"]),
         ["celular", "eu"] if get => (
             "",
-            &["id", "nome", "estado", "conferencia", "papel", "pode"],
+            // O app trava o PIN e mostra o controle por estes campos: faltando aqui, ele lê `false`.
+            &[
+                "id",
+                "nome",
+                "estado",
+                "conferencia",
+                "papel",
+                "pode",
+                "travado",
+                "controle_permitido",
+                "fora.id",
+                "fora.pontes",
+                "fora.registrada",
+            ],
         ),
+        ["celular", "eu", "fora"] if post => ("", &["id", "pontes"]),
         ["celular", "parear"] if post => (
             "",
             &[
@@ -295,6 +312,8 @@ pub fn filtrar<S: AsRef<str>>(valor: &Value, caminhos: &[S]) -> Value {
 fn aplicar(valor: &Value, no: &No) -> Value {
     match (no, valor) {
         (No::Folha, v) => v.clone(),
+        // Virar `{}` ou `[]` faria o app ler um valor que não existe.
+        (_, Value::Null) => Value::Null,
         (No::Objeto(filhos), Value::Object(o)) => {
             let mut saida = Map::new();
             for (k, n) in filhos {
@@ -343,6 +362,17 @@ mod tests {
         texto
     }
 
+    #[test]
+    fn campo_vazio_continua_vazio() {
+        let eu = visao_remota(
+            &Method::GET,
+            "/api/v1/celular/eu",
+            json!({ "id": "a", "fora": null }),
+        );
+        assert_eq!(eu["fora"], Value::Null);
+        assert!(eu.as_object().is_some_and(|o| o.contains_key("fora")));
+    }
+
     fn aprovacao() -> Value {
         json!({
             "id": "a1", "bot_id": "b", "tool_name": "shell", "action_category": "c",
@@ -366,10 +396,12 @@ mod tests {
             Method::GET,
             "/api/v1/bots",
             json!({"bots": [{"nome": "b1", "nome_exibicao": "Bot", "provedor": "x",
-                "modelo": "m", "problema": null, "estado": "ocioso", "segredo_interno": "x"}],
+                "modelo": "m", "problema": null, "estado": "ocioso",
+                "robo": {"forma": "gota", "cor": "azul", "segredo_interno": "x"}, "segredo_interno": "x"}],
                 "segredo_interno": "x"}),
         );
         assert!(s.contains("\"nome_exibicao\":\"Bot\""), "{s}");
+        assert!(s.contains("\"forma\":\"gota\""), "{s}");
 
         let s = ver(
             Method::POST,
@@ -484,9 +516,22 @@ mod tests {
             Method::GET,
             "/api/v1/celular/eu",
             json!({"id": "dev-1", "nome": "Pixel", "estado": "ativo", "papel": "leitor",
-                "pode": {"aprovar": false}, "segredo_interno": "x"}),
+                "pode": {"aprovar": false}, "travado": true, "controle_permitido": true,
+                "fora": {"id": "aa", "pontes": ["https://p"], "registrada": true,
+                    "segredo_interno": "x"},
+                "segredo_interno": "x"}),
         );
         assert!(s.contains("\"pode\":{\"aprovar\":false}"), "{s}");
+        assert!(s.contains("\"travado\":true"), "{s}");
+        assert!(s.contains("\"controle_permitido\":true"), "{s}");
+        assert!(s.contains("\"registrada\":true"), "{s}");
+
+        let s = ver(
+            Method::POST,
+            "/api/v1/celular/eu/fora",
+            json!({"id": "aa", "pontes": ["https://p"], "segredo_interno": "x"}),
+        );
+        assert!(s.contains("\"pontes\":[\"https://p\"]"), "{s}");
 
         let s = ver(
             Method::POST,

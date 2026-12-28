@@ -7,6 +7,7 @@ Commands:
   login             Guarda um token pessoal (lido da entrada padrão) em ~/.zylos/cli.toml
   logout            Apaga o token guardado pelo login
   sessao            Sessões portáteis: listar, renomear, exportar, importar e link zylos://
+  correcoes         Avaliações e correções feitas no chat: exportar para ensinar o nosso modelo
   canais            Telegram e links de aprovação: vincular a conta do canal a você
   aprovacoes        Aprovações assinadas com a chave deste computador (F39.48)
   agent             Manage agents
@@ -34,6 +35,7 @@ Commands:
   entrevistar       Entrevista de tarefa (47.1): 8 perguntas, uma por vez, viram um rascunho de skill
   ensinar           Ensinar uma tarefa gravando a tela (65.17): gravar, microfones, roteiro
   prs               Fila de merge dos PRs do próprio zylos (37.1): rodar, sim, estado
+  github            O zylos dentro do GitHub Actions: responde a `@zylos` e ao CI vermelho (34.5)
   rastros           Rastros das execuções do agente
   modelos           Modelos locais (embeddings e reordenador da busca por significado)
   acordar           Acorda um computador da rede local (Wake-on-LAN): um nome de `ZYLOS_ACORDAR` ou um MAC
@@ -54,6 +56,7 @@ Commands:
   sustenta          Confere se a decisão citada sustenta a tese, com um segundo modelo e trecho literal
   djen-parte        Busca no DJEN por nome de parte ou empresa (com finalidade e registro)
   nfse              NFS-e nacional de honorários: emite e cancela, sempre com a sua confirmação no terminal
+  honorarios        Contratos de honorários, horas, faturas e pagamentos do escritório
   audiencia         Transcreve uma audiência com o whisper.cpp, só no processador e só nesta máquina
   exner             Do grafo de argumentos à peça em .docx, com o certificado do que foi provado
   peca              A peça antes e depois: ficha de cada tipo, estratégia, frentes do caso e documento novo (F82)

@@ -10,6 +10,7 @@
 pub mod agenda;
 pub mod expressao;
 pub mod gatilhos;
+pub mod gatilhos_editar;
 pub mod langflow;
 pub mod portao;
 pub mod vigia;

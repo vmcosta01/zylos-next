@@ -200,6 +200,7 @@ fn prazo_de_outro_ou_de_outro_ato_sai_com_ressalva() {
     let casos: &[Caso] = &[
         ("Despacho", "Concedido o prazo de 10 dias no despacho anterior. Voltem conclusos.", false, &["2026-03-23"], RELATO, FORA),
         ("Despacho", "O autor afirma que lhe foi dado prazo de 10 dias.", false, &["2026-03-23"], RELATO, FORA),
+        ("Despacho", "Foi fixado prazo de 10 dias para a juntada, mas agora intime-se o autor para pagar as custas em 5 dias.", false, &["2026-03-16", "2026-03-23"], RELATO, FORA),
         ("Despacho", "Foi fixado prazo de 10 dias para a juntada.", false, &["2026-03-23"], RELATO, FORA),
         ("Despacho", "O réu deixou transcorrer o prazo de 10 dias. Voltem conclusos.", false, &[], FORA, RELATO),
         ("Despacho", "O réu deixou transcorrer o prazo de 10 dias, intime-se o autor para falar em 5 dias.", false, &["2026-03-16", "2026-03-23"], "5 dias", FORA),
@@ -249,4 +250,34 @@ fn prazo_de_outro_ou_de_outro_ato_sai_com_ressalva() {
         }
     }
     assert!(erros.is_empty(), "{}", erros.join("\n"));
+}
+
+#[test]
+fn na_frase_que_conta_e_manda_so_o_prazo_antigo_leva_a_ressalva() {
+    let casos = [
+        ("Foi fixado prazo de 10 dias para a juntada, mas agora intime-se o autor para pagar as custas em 5 dias.", vec![(5, false), (10, true)]),
+        ("O autor foi intimado para juntar o contrato em 10 dias, e agora concedo mais 5 dias.", vec![(5, false), (10, true)]),
+        ("Foi deferida a prova, e o autor deve apresentar documentos em 10 dias.", vec![(10, false)]),
+        ("Intime-se o autor para pagar as custas em 5 dias.", vec![(5, false)]),
+    ];
+    for (teor, espera) in casos {
+        let m = Movimentacao {
+            nome: "Despacho",
+            teor: Some(teor),
+            tribunal: "TJES",
+            orgao: "1ª Vara Cível de Exemplo",
+            classe: "Procedimento Comum Cível",
+        };
+        let s = sugerir(&m, data_de("2026-03-06"), &Calendario::default());
+        let mut veio: Vec<(i64, bool)> = s
+            .contas
+            .iter()
+            .filter_map(|c| {
+                let dias = c.como.split_whitespace().next()?.parse().ok()?;
+                Some((dias, c.como.contains("parece relatório")))
+            })
+            .collect();
+        veio.sort_unstable();
+        assert_eq!(veio, espera, "{teor}: {:?}", s.contas);
+    }
 }

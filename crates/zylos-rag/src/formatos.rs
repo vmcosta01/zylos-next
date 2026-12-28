@@ -974,6 +974,25 @@ mod tests {
         assert!(pptx(&zip_com("a.txt", b"x")).is_err());
     }
 
+    /// Grava um script executável por um processo filho. Aberto para escrita aqui, ele poderia ser
+    /// herdado pelo fork de outro teste, e rodá-lo daria "Text file busy" (ETXTBSY).
+    #[cfg(unix)]
+    fn programa_falso(pasta: &std::path::Path, nome: &str, corpo: &str) -> PathBuf {
+        let p = pasta.join(nome);
+        let gravou = std::process::Command::new("sh")
+            .args([
+                "-c",
+                r#"printf '#!/bin/sh\n%s\n' "$2" > "$1" && chmod 755 "$1""#,
+                "sh",
+            ])
+            .arg(&p)
+            .arg(corpo)
+            .status()
+            .unwrap();
+        assert!(gravou.success());
+        p
+    }
+
     /// Leitores de mentira (scripts): o que não serve passa a vez, e o erro cabe numa linha.
     #[cfg(unix)]
     #[cfg_attr(
@@ -982,14 +1001,8 @@ mod tests {
     )]
     #[test]
     fn leitor_de_pdf_que_nao_serve_passa_a_vez() {
-        use std::os::unix::fs::PermissionsExt;
         let d = tempfile::tempdir().unwrap();
-        let script = |nome: &str, corpo: &str| {
-            let p = d.path().join(nome);
-            std::fs::write(&p, format!("#!/bin/sh\n{corpo}\n")).unwrap();
-            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
-            p
-        };
+        let script = |nome: &str, corpo: &str| programa_falso(d.path(), nome, corpo);
         let manual = script(
             "manual",
             "echo 'pdftotext version 4.00' >&2; echo 'Usage: pdftotext [options]' >&2; exit 99",
@@ -1024,12 +1037,9 @@ mod tests {
     )]
     #[test]
     fn pdf_escaneado_passa_pelo_ocr() {
-        use std::os::unix::fs::PermissionsExt;
         let d = tempfile::tempdir().unwrap();
         let script = |nome: &str, corpo: &str| {
-            let p = d.path().join(nome);
-            std::fs::write(&p, format!("#!/bin/sh\n{corpo}\n")).unwrap();
-            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let p = programa_falso(d.path(), nome, corpo);
             p.to_string_lossy().into_owned()
         };
         // pdftoppm ... <pdf> <prefixo>: cria as páginas 10 e 2 (a ordem tem que ser numérica).

@@ -66,6 +66,14 @@ O [app do celular](celular.md) dispensa cabo e `adb`: com o controle ligado nos 
 aparece em `mobile.dispositivos` como `cel:<id>` e serve para as mesmas ferramentas. O que muda é que
 apagar os dados e encerrar outro app não funcionam por ele.
 
+## Comandos instantâneos, sem modelo
+
+Uma mensagem que é só um comando conhecido vira ação sem chamar o modelo: "rolar", "subir", "voltar",
+"início", "recentes", "painel rápido", "deslizar para a esquerda" ou "direita", "enter" e "digitar X". Com
+"no celular" ou "no computador" no fim, você escolhe o alvo; sem isso, vale o computador quando o bot tem os
+dois. A ação passa pela mesma aprovação de sempre. Qualquer outra frase, ou um erro na ação, segue o fluxo
+normal com o modelo. A tabela está em `crates/zylos-agente/src/comando_rapido.rs`.
+
 ## Quando o alvo não está na árvore
 
 `mobile.tocar` e `mobile.digitar` acham o alvo em três passos, e o resultado diz qual

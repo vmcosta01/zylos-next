@@ -37,7 +37,7 @@ fn copiar(de: &Path, para: &Path) {
     }
 }
 
-/// Erra a primeira correção do `soma_lista`, acerta depois da falha do teste.
+/// Apresenta o plano, erra a primeira correção do `soma_lista`, acerta depois da falha do teste.
 async fn subir_modelo() -> String {
     let app = Router::new().route(
         "/v1/chat/completions",
@@ -70,6 +70,25 @@ async fn subir_modelo() -> String {
             };
             let errada = || editar("range(len(numeros) - 1)", "range(len(numeros) - 2)");
             let certa = || editar("range(len(numeros) - 2)", "range(len(numeros))");
+            // Sem o plano da tarefa, a edição é recusada.
+            let ja_planejou = msgs.iter().any(|m| {
+                m["tool_calls"]
+                    .as_array()
+                    .is_some_and(|t| t.iter().any(|c| c["id"] == "plano"))
+            });
+            if !ja_planejou {
+                return Json(json!({
+                    "choices": [{"message": {"content": null, "tool_calls": [{
+                        "id": "plano", "type": "function",
+                        "function": {"name": "plano__tarefa", "arguments": json!({
+                            "o_que": "corrigir a soma da lista",
+                            "arquivos": ["calc/listas.py"],
+                            "como_provar": "tests/test_soma_lista.py"
+                        }).to_string()}
+                    }]}, "finish_reason": "tool_calls"}],
+                    "usage": {"prompt_tokens": 10, "completion_tokens": 5}
+                }));
+            }
             let ultima = msgs.last().unwrap();
             let conteudo = ultima["content"].as_str().unwrap_or("").to_string();
             if ultima["role"] == "user" {
@@ -81,6 +100,9 @@ async fn subir_modelo() -> String {
             }
             // Resultado de ferramenta: de qual chamada?
             let id = ultima["tool_call_id"].as_str().unwrap_or("");
+            if id == "plano" {
+                return errada();
+            }
             let nome = msgs
                 .iter()
                 .flat_map(|m| m["tool_calls"].as_array().cloned().unwrap_or_default())

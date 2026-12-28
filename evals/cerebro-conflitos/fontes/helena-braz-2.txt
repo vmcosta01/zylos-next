@@ -1,0 +1,2 @@
+id=helena-braz-2;tipo=nota;cliente=helena-braz;data=2026-02-14
+Anotação de campo de Lúcia Prado, responsável pela vistoria do sítio no inventário do pai de Helena Braz. O sítio da família tem {{helena_braz_c1b}}, medidos com aparelho de satélite na presença do caseiro. A casa principal está conservada, o curral precisa de reforma e o acesso é feito por estrada de terra.

@@ -8,8 +8,8 @@
 //! 2048 bytes; linha maior que 640 bytes vira ponteiro, nada é cortado no meio. O mesmo
 //! histórico gera o mesmo bloco byte a byte.
 //!
-//! Desligado por padrão (`ZYLOS_ESTADO_COMPACTO=1` liga): só liga depois de passar no teste
-//! duro de compactação (57.7) no PC.
+//! Ligado de fábrica desde que passou na medição de mudança da régua 57.7 (960 perguntas por
+//! ponta, "não piora"); `ZYLOS_ESTADO_COMPACTO=0` desliga.
 
 use std::collections::BTreeMap;
 
@@ -29,16 +29,16 @@ pub const MAX_LINHA: usize = 640;
 /// Turnos (respostas do modelo) para a nota cair pela metade.
 pub const MEIA_VIDA: u32 = 4;
 
-/// `ZYLOS_ESTADO_COMPACTO`: `1`, `ligado` ou `sim` liga. Padrão desligado.
+/// Ligado de fábrica; `ZYLOS_ESTADO_COMPACTO=0` (ou `desligado`, `nao`, `off`) desliga.
 pub fn ligado() -> bool {
-    std::env::var("ZYLOS_ESTADO_COMPACTO")
-        .map(|v| {
-            matches!(
-                v.trim().to_ascii_lowercase().as_str(),
-                "1" | "ligado" | "sim"
-            )
-        })
-        .unwrap_or(false)
+    !desliga(&std::env::var("ZYLOS_ESTADO_COMPACTO").unwrap_or_default())
+}
+
+fn desliga(valor: &str) -> bool {
+    matches!(
+        valor.trim().to_lowercase().as_str(),
+        "0" | "desligado" | "nao" | "não" | "off" | "false"
+    )
 }
 
 /// Seções do bloco, na ordem em que aparecem.
@@ -686,9 +686,12 @@ mod testes {
     }
 
     #[test]
-    fn desligado_por_padrao() {
-        if std::env::var("ZYLOS_ESTADO_COMPACTO").is_err() {
-            assert!(!ligado());
+    fn ligado_de_fabrica_e_com_jeito_de_desligar() {
+        for v in ["", "1", "ligado", "sim"] {
+            assert!(!desliga(v), "{v:?}");
+        }
+        for v in ["0", " 0 ", "desligado", "Não", "nao", "off", "false"] {
+            assert!(desliga(v), "{v:?}");
         }
     }
 }

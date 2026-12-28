@@ -49,6 +49,7 @@ pub struct SkillsState {
     dir: PathBuf,
     /// Caixa única de aprovações (F15): o assimilador pede aqui para instalar um plugin.
     aprovacoes: Option<std::sync::Arc<zylos_approval::ApprovalStore>>,
+    avisos: crate::caixa_aprovacoes::Avisos,
 }
 
 impl SkillsState {
@@ -56,12 +57,23 @@ impl SkillsState {
         Self {
             dir: dir.into(),
             aprovacoes: None,
+            avisos: Default::default(),
         }
     }
 
     pub fn com_aprovacoes(mut self, store: std::sync::Arc<zylos_approval::ApprovalStore>) -> Self {
         self.aprovacoes = Some(store);
         self
+    }
+
+    /// Avisa as telas abertas do pedido que o assimilador põe na caixa.
+    pub fn com_avisos(mut self, avisos: crate::caixa_aprovacoes::Avisos) -> Self {
+        self.avisos = avisos;
+        self
+    }
+
+    pub fn avisos(&self) -> &crate::caixa_aprovacoes::Avisos {
+        &self.avisos
     }
 
     pub fn aprovacoes(&self) -> Option<&std::sync::Arc<zylos_approval::ApprovalStore>> {

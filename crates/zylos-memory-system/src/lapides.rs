@@ -40,6 +40,27 @@ fn fmt_data(d: DateTime<Utc>) -> String {
 }
 
 impl ContextGraph {
+    /// Tira de vez as lembranças guardadas que `sai(dono, texto guardado)` escolher.
+    pub async fn esquecer_lapides(&self, sai: impl Fn(&str, &str) -> bool) -> Result<usize> {
+        let conn = self.conn.lock().await;
+        let ids: Vec<String> = {
+            let mut consulta = conn.prepare("SELECT id, owner_id, no_json FROM lapides")?;
+            let linhas = consulta.query_map([], |l| {
+                Ok((l.get(0)?, l.get::<_, String>(1)?, l.get::<_, String>(2)?))
+            })?;
+            let lidas: Vec<(String, String, String)> = linhas.collect::<rusqlite::Result<_>>()?;
+            lidas
+                .into_iter()
+                .filter(|(_, dono, no)| sai(dono, no))
+                .map(|(id, ..)| id)
+                .collect()
+        };
+        for id in &ids {
+            conn.execute("DELETE FROM lapides WHERE id = ?1", params![id])?;
+        }
+        Ok(ids.len())
+    }
+
     pub(crate) async fn tirar_da_memoria(&self, id: NodeId) -> Result<()> {
         let mut graph = self.graph.write().await;
         let mut node_map = self.node_index_map.write().await;
