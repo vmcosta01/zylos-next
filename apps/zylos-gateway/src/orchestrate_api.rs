@@ -816,19 +816,24 @@ pub(crate) async fn rodar_agente(
     }
     let resposta_da_etapa = etapa.as_ref().zip(e.resposta.as_deref());
     if let (EstadoExecucao::Concluida, Some((etapa, resposta))) = (e.estado, resposta_da_etapa) {
-        match gravar_saida(etapa, saida_antes, resposta) {
-            Ok(Gravacao::Gravou(rel)) => saida["saida_arquivo"] = json!(rel),
-            Ok(Gravacao::Mantida(rel)) => {
+        let gravacao = match gravar_saida(etapa, saida_antes, resposta) {
+            Ok(gravacao) => gravacao,
+            Err(erro) => return Err((erro, saida)),
+        };
+        // O que o zylos gravou é a resposta, já conferida; o resto veio do agente ou da pessoa.
+        if !matches!(gravacao, Gravacao::Gravou(_)) {
+            if let Err(erro) = conferir_arquivo_da_etapa(etapa, &lista) {
+                saida["resposta"] = Value::Null;
+                return Err((erro, saida));
+            }
+        }
+        match gravacao {
+            Gravacao::Gravou(rel) => saida["saida_arquivo"] = json!(rel),
+            Gravacao::Mantida(rel) => {
                 tracing::warn!(saida = %rel, "saída mantida: editada à mão");
                 saida["saida_mantida"] = json!(rel);
             }
-            Ok(Gravacao::Nada) => {
-                if let Err(erro) = conferir_arquivo_do_agente(etapa, &lista) {
-                    saida["resposta"] = Value::Null;
-                    return Err((erro, saida));
-                }
-            }
-            Err(erro) => return Err((erro, saida)),
+            Gravacao::Nada => {}
         }
     }
     match e.estado {
@@ -845,8 +850,9 @@ pub(crate) async fn rodar_agente(
     }
 }
 
-/// 45.7: o agente gravou a saída ele mesmo: confere o arquivo, que fica no disco.
-fn conferir_arquivo_do_agente(etapa: &Etapa, lista: &Path) -> Result<(), String> {
+/// 45.7: a saída foi gravada pelo agente ou editada pela pessoa: confere o arquivo, que fica no
+/// disco.
+fn conferir_arquivo_da_etapa(etapa: &Etapa, lista: &Path) -> Result<(), String> {
     let Some(saida) = caminho_da_saida(etapa) else {
         return Ok(());
     };
