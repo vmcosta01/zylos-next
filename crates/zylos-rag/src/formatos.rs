@@ -982,14 +982,8 @@ mod tests {
     )]
     #[test]
     fn leitor_de_pdf_que_nao_serve_passa_a_vez() {
-        use std::os::unix::fs::PermissionsExt;
         let d = tempfile::tempdir().unwrap();
-        let script = |nome: &str, corpo: &str| {
-            let p = d.path().join(nome);
-            std::fs::write(&p, format!("#!/bin/sh\n{corpo}\n")).unwrap();
-            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
-            p
-        };
+        let script = |nome: &str, corpo: &str| programa(&d.path().join(nome), corpo);
         let manual = script(
             "manual",
             "echo 'pdftotext version 4.00' >&2; echo 'Usage: pdftotext [options]' >&2; exit 99",
@@ -1016,6 +1010,24 @@ mod tests {
         }
     }
 
+    /// Grava um script que dá para rodar. Quem escreve o arquivo é o `cp`, e não este processo:
+    /// outro teste pode abrir um processo no mesmo instante, que herda o arquivo ainda aberto para
+    /// escrita, e o Linux se recusa a rodar o script ("Text file busy").
+    #[cfg(unix)]
+    fn programa(destino: &std::path::Path, corpo: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let molde = destino.with_extension("molde");
+        std::fs::write(&molde, format!("#!/bin/sh\n{corpo}\n")).unwrap();
+        std::fs::set_permissions(&molde, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let copia = std::process::Command::new("cp")
+            .arg(&molde)
+            .arg(destino)
+            .status()
+            .unwrap();
+        assert!(copia.success());
+        destino.to_path_buf()
+    }
+
     /// OCR com programas de mentira (scripts): o texto sai marcado e na ordem das páginas.
     #[cfg(unix)]
     #[cfg_attr(
@@ -1024,12 +1036,9 @@ mod tests {
     )]
     #[test]
     fn pdf_escaneado_passa_pelo_ocr() {
-        use std::os::unix::fs::PermissionsExt;
         let d = tempfile::tempdir().unwrap();
         let script = |nome: &str, corpo: &str| {
-            let p = d.path().join(nome);
-            std::fs::write(&p, format!("#!/bin/sh\n{corpo}\n")).unwrap();
-            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let p = programa(&d.path().join(nome), corpo);
             p.to_string_lossy().into_owned()
         };
         // pdftoppm ... <pdf> <prefixo>: cria as páginas 10 e 2 (a ordem tem que ser numérica).
