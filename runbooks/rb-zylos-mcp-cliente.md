@@ -380,9 +380,11 @@ Vale a primeira regra que se aplica:
 - Os 17 serviços foram testados contra um servidor simulado. O login com conta real ainda falta em todos.
 - O tipo depende do nome e das dicas do servidor. Ação que apaga com nome neutro e sem dica conta como escrita: pede aprovação, mas aceita "aprovar nesta conversa".
 - GitHub e ElevenLabs ficaram fora do catálogo porque não aceitam o registro automático de login.
+- Servidor sem registro automático que aceita ficha (`client_id_metadata_document_supported`) recebe o endereço da ficha do zylos (93.10). A ficha é `docs/oauth/zylos.json`, publicada pelo GitHub Pages a partir da pasta `docs` do `master`. Se o Pages for desligado, ou o arquivo mudar de lugar, esse login para de funcionar.
 
 ### Itens cobertos
 
 | Item | O que entrega | Onde está no código |
 |---|---|---|
 | 85.11 | Conectores prontos e o tipo de cada ação | `crates/zylos-ferramentas/src/conectores.rs`, `apps/zylos-gateway/src/conectores_api.rs`, `apps/zylos-cockpit/src/components/conectores_painel.rs` e `crates/zylos-integrations/specs` |
+| 93.10 | Login pela ficha do zylos em servidor sem registro automático | `crates/zylos-ferramentas/src/mcp_oauth.rs` e `docs/oauth/zylos.json` |
