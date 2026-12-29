@@ -1,7 +1,9 @@
-name: Blender e Godot no Windows (F93.3)
+name: Blender, Godot e FFmpeg de verdade (F93)
 
-# F93.3: `blender.criar` e `godot.rodar` com os programas de verdade, presos pelo sandbox do
-# Windows, em máquina descartável do GitHub.
+# `blender.criar` e `godot.rodar` (F93.3) no Linux, presos pelo sandbox, e `video.editar`
+# (F93.2) no Windows, em máquinas descartáveis do GitHub. O Blender e o Godot não rodam no
+# Windows daqui: no Windows Server um datagrama UDP para 127.0.0.1 sai do AppContainer, mesmo
+# com o firewall ligado, e o zylos se recusa a rodar sem isolamento (como em `ci.yml`).
 
 on:
   workflow_dispatch: {}
@@ -9,8 +11,10 @@ on:
     paths:
       - "crates/zylos-ferramentas/src/criacao**"
       - "crates/zylos-ferramentas/tests/criacao.rs"
+      - "crates/zylos-ferramentas/src/video/**"
+      - "crates/zylos-ferramentas/tests/video_editar.rs"
       - "crates/zylos-sandbox/src/executor_nativo.rs"
-      - "crates/zylos-sandbox/src/nativo_windows.rs"
+      - "crates/zylos-sandbox/src/nativo_linux.rs"
       - ".github/workflows/criacao.yml"
 
 permissions:
@@ -26,8 +30,32 @@ env:
   RUSTFLAGS: "--cap-lints warn"
 
 jobs:
-  windows:
-    name: Cena e jogo de verdade (Windows)
+  criacao:
+    name: Cena e jogo de verdade (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      # Sem o numpy, o Blender do Ubuntu não exporta .glb.
+      - name: Instalar Blender e Godot
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends blender python3-numpy
+          zip="$RUNNER_TEMP/godot.zip"
+          curl -fsSL --retry 3 -o "$zip" https://github.com/godotengine/godot/releases/download/4.7.1-stable/Godot_v4.7.1-stable_linux.x86_64.zip
+          echo "c7ff14fd28472c8d4f193043de30278dcf7e5241a1dcf7566b02e27addaa33ba  $zip" | sha256sum -c -
+          unzip -q "$zip" -d "$RUNNER_TEMP/godot"
+      - name: Testar
+        run: |
+          export ZYLOS_EXIGIR_CRIACAO=1
+          export ZYLOS_GODOT="$RUNNER_TEMP/godot/Godot_v4.7.1-stable_linux.x86_64"
+          cargo test -p zylos-ferramentas --features codigo --test criacao -- --nocapture
+
+  video:
+    name: Edição de vídeo de verdade (Windows)
     runs-on: windows-latest
     timeout-minutes: 60
     defaults:
@@ -38,21 +66,13 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-      - name: Instalar Blender, Godot e FFmpeg
+      - name: Instalar o FFmpeg
         run: |
-          choco install blender ffmpeg -y --no-progress
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $zip = "$env:RUNNER_TEMP\godot.zip"
-          Invoke-WebRequest "https://github.com/godotengine/godot/releases/download/4.7.1-stable/Godot_v4.7.1-stable_win64.exe.zip" -OutFile $zip
-          if ((Get-FileHash $zip).Hash -ne "C7A289051EAEFB460B0106B60E9CD5BEE0EF55FD102DCB2BED1EB356CF3D90A1") { throw "o Godot baixado não é o esperado" }
-          Expand-Archive $zip "$env:RUNNER_TEMP\godot"
-      # As imagens do GitHub vêm com o firewall desligado, e é ele que fecha a rede do sandbox.
-      - name: Ligar o firewall do Windows
-        run: |
-          Get-NetFirewallProfile | Format-Table Name, Enabled
-          Set-NetFirewallProfile -All -Enabled True
+          choco install ffmpeg -y --no-progress
+          exit $LASTEXITCODE
       - name: Testar
         run: |
-          $env:ZYLOS_EXIGIR_CRIACAO = "1"
-          $env:ZYLOS_GODOT = "$env:RUNNER_TEMP\godot\Godot_v4.7.1-stable_win64.exe"
-          cargo test -p zylos-ferramentas --features codigo --test criacao --test video_editar --no-fail-fast -- --nocapture
+          # Sem o FFmpeg os testes pulariam.
+          ffmpeg -version
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test -p zylos-ferramentas --features codigo --test video_editar -- --nocapture
