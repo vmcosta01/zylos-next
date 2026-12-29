@@ -114,6 +114,9 @@ Limites: 30 blocos, 2000 caracteres por texto, 100 itens, 10 colunas, 200
 linhas, 500 pontos, 8 botões; `acao` só com `[a-z0-9_-]`, até 40 caracteres.
 Campos desconhecidos são recusados.
 
+No cockpit, o painel se atualiza sozinho a cada 10 s enquanto a página está à
+vista; o evento `tela` precisa ser rápido e não pode mudar nada.
+
 Rotas do gateway: `GET /api/v1/mods/telas?lugar=painel`,
 `POST /api/v1/mods/telas/acao` (`{"mod","lugar","acao"}`).
 
