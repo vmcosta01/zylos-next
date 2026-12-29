@@ -311,6 +311,12 @@ mod testes {
                 avisos_clone.fetch_add(1, Ordering::SeqCst);
             },
         ));
+        // Espera o aviso sem prazo curto fixo: no Windows do CI, com os testes em paralelo,
+        // 100 ms às vezes não davam os três ciclos. Depois do aviso, mais ciclos não repetem.
+        let limite = tokio::time::Instant::now() + Duration::from_secs(10);
+        while avisos.load(Ordering::SeqCst) == 0 && tokio::time::Instant::now() < limite {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
         tokio::time::sleep(Duration::from_millis(100)).await;
         let _ = parar_tx.send(true);
         tarefa.await.unwrap();

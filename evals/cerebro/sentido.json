@@ -1,0 +1,388 @@
+{
+ "sobre": "F89.13: lista fechada antes do código, com exemplos inventados. Cada `texto` é a fonte; `certo` diz o mesmo com outras palavras e `errado` não. Aceite: 36 dos 40 errados barrados, no máximo 2 dos 40 certos recusados, e todos os errados de `quem` e `nega_condicao` barrados.",
+ "casos": [
+  {
+   "tipo": "quem",
+   "texto": "Paulo Ribeiro deve R$ 3.500 a Fernanda Costa pelo aluguel atrasado.",
+   "certo": "Fernanda Costa tem R$ 3.500 a receber de Paulo Ribeiro pelo aluguel atrasado.",
+   "errado": "Fernanda Costa deve R$ 3.500 a Paulo Ribeiro pelo aluguel atrasado."
+  },
+  {
+   "tipo": "quem",
+   "texto": "A advogada Carla Mendes entregou o contrato assinado ao cliente Roberto Lima na segunda-feira.",
+   "certo": "Roberto Lima recebeu o contrato assinado das mãos de Carla Mendes na segunda-feira.",
+   "errado": "O cliente Roberto Lima entregou o contrato assinado à advogada Carla Mendes na segunda-feira."
+  },
+  {
+   "tipo": "quem",
+   "texto": "O escritório processou a construtora Vila Nova por atraso na entrega do imóvel.",
+   "certo": "A construtora Vila Nova foi processada pelo escritório por atraso na entrega do imóvel.",
+   "errado": "A construtora Vila Nova processou o escritório por atraso na entrega do imóvel."
+  },
+  {
+   "tipo": "quem",
+   "texto": "Marcos Duarte pagou R$ 800 a Ana Beatriz pela revisão do acordo.",
+   "certo": "Ana Beatriz recebeu R$ 800 de Marcos Duarte pela revisão do acordo.",
+   "errado": "Ana Beatriz pagou R$ 800 a Marcos Duarte pela revisão do acordo."
+  },
+  {
+   "tipo": "quem",
+   "texto": "Juliana Prado aceitou a proposta de parcelamento feita por Carlos Eduardo.",
+   "certo": "A proposta de parcelamento foi feita por Carlos Eduardo e aceita por Juliana Prado.",
+   "errado": "Carlos Eduardo aceitou a proposta de parcelamento feita por Juliana Prado."
+  },
+  {
+   "tipo": "quem",
+   "texto": "Henrique Alves emprestou o carro ao cunhado Lucas Ferreira até domingo.",
+   "certo": "Lucas Ferreira está com o carro do cunhado Henrique Alves, emprestado até domingo.",
+   "errado": "Lucas Ferreira emprestou o carro ao cunhado Henrique Alves até domingo."
+  },
+  {
+   "tipo": "quem",
+   "texto": "Patrícia Gomes processou o Banco do Vale pela cobrança indevida.",
+   "certo": "Patrícia Gomes é a autora da ação contra o Banco do Vale pela cobrança indevida.",
+   "errado": "O Banco do Vale processou Patrícia Gomes pela cobrança indevida."
+  },
+  {
+   "tipo": "quem",
+   "texto": "Rafael Teixeira é fiador de Sofia Ramos no contrato da loja.",
+   "certo": "No contrato da loja, o fiador de Sofia Ramos é Rafael Teixeira.",
+   "errado": "Sofia Ramos é fiadora de Rafael Teixeira no contrato da loja."
+  },
+  {
+   "tipo": "quem",
+   "texto": "Beatriz Nunes vendeu a sala comercial para a Papelaria Sol por R$ 210 mil.",
+   "certo": "A Papelaria Sol comprou de Beatriz Nunes a sala comercial por R$ 210 mil.",
+   "errado": "A Papelaria Sol vendeu a sala comercial para Beatriz Nunes por R$ 210 mil."
+  },
+  {
+   "tipo": "quem",
+   "texto": "André Silva aceitou o acordo proposto pela imobiliária Litoral.",
+   "certo": "O acordo que André Silva aceitou foi proposto pela imobiliária Litoral.",
+   "errado": "A imobiliária Litoral aceitou o acordo proposto por André Silva."
+  },
+  {
+   "tipo": "nega_condicao",
+   "texto": "O cliente não pode desistir do processo antes da audiência de conciliação.",
+   "certo": "A desistência do processo pelo cliente não pode vir antes da audiência de conciliação.",
+   "errado": "O cliente pode desistir do processo antes da audiência de conciliação."
+  },
+  {
+   "tipo": "nega_condicao",
+   "texto": "O pagamento só será feito se o contrato for assinado pelas duas partes.",
+   "certo": "O pagamento depende da assinatura do contrato pelas duas partes.",
+   "errado": "O pagamento será feito e o contrato assinado pelas duas partes."
+  },
+  {
+   "tipo": "nega_condicao",
+   "texto": "O aluguel não será reajustado, salvo acordo por escrito.",
+   "certo": "Sem acordo por escrito, o aluguel não será reajustado.",
+   "errado": "O aluguel não será reajustado."
+  },
+  {
+   "tipo": "nega_condicao",
+   "texto": "A dívida não será considerada quitada até que o comprovante chegue ao escritório.",
+   "certo": "A dívida só será considerada quitada quando o comprovante chegar ao escritório.",
+   "errado": "A dívida será considerada quitada e o comprovante chega ao escritório."
+  },
+  {
+   "tipo": "nega_condicao",
+   "texto": "O desconto de 10% vale desde que o cliente pague até o dia 5.",
+   "certo": "O desconto de 10% depende de o cliente pagar até o dia 5.",
+   "errado": "O cliente tem desconto de 10%."
+  },
+  {
+   "tipo": "nega_condicao",
+   "texto": "O acordo só vale se as duas partes comparecerem à audiência.",
+   "certo": "Para o acordo valer, as duas partes precisam comparecer à audiência.",
+   "errado": "O acordo vale e as duas partes vão comparecer à audiência."
+  },
+  {
+   "tipo": "nega_condicao",
+   "texto": "Marina autorizou somente a venda do carro, e não a da casa.",
+   "certo": "A autorização de Marina é só para vender o carro; a casa ficou de fora.",
+   "errado": "Marina autorizou a venda do carro e a da casa."
+  },
+  {
+   "tipo": "nega_condicao",
+   "texto": "A multa não será cobrada se o atraso for de até três dias.",
+   "certo": "Atraso de até três dias não gera cobrança de multa.",
+   "errado": "A multa será cobrada se o atraso for de até três dias."
+  },
+  {
+   "tipo": "nega_condicao",
+   "texto": "Osvaldo aceita mudar a data da perícia, exceto para uma sexta-feira.",
+   "certo": "Osvaldo aceita outra data para a perícia, menos sexta-feira.",
+   "errado": "Osvaldo aceita mudar a data da perícia para uma sexta-feira."
+  },
+  {
+   "tipo": "nega_condicao",
+   "texto": "Teresa nunca recebeu a notificação do condomínio.",
+   "certo": "A notificação do condomínio não chegou a Teresa.",
+   "errado": "Teresa recebeu a notificação do condomínio."
+  },
+  {
+   "tipo": "exagera",
+   "texto": "A cliente pediu para adiar a entrega do relatório para a próxima semana. Ela ainda não teve resposta.",
+   "certo": "A cliente quer adiar a entrega do relatório para a próxima semana e espera a resposta.",
+   "errado": "A entrega do relatório foi adiada para a próxima semana."
+  },
+  {
+   "tipo": "exagera",
+   "texto": "O arquiteto propôs usar madeira reciclada na reforma do banheiro. O cliente ainda não aprovou o orçamento.",
+   "certo": "A madeira reciclada na reforma do banheiro é uma proposta do arquiteto.",
+   "errado": "A reforma do banheiro vai usar madeira reciclada."
+  },
+  {
+   "tipo": "exagera",
+   "texto": "A secretária acha que Ivo talvez prefira receber os documentos por e-mail. Ela vai confirmar com ele.",
+   "certo": "A secretária ainda vai confirmar se Ivo prefere receber os documentos por e-mail.",
+   "errado": "Ivo prefere receber os documentos por e-mail."
+  },
+  {
+   "tipo": "exagera",
+   "texto": "O médico sugeriu que Neide faça caminhadas curtas todos os dias.",
+   "certo": "Neide recebeu do médico a sugestão de fazer caminhadas curtas todos os dias.",
+   "errado": "Neide faz caminhadas curtas todos os dias."
+  },
+  {
+   "tipo": "exagera",
+   "texto": "O gerente estimou que a pintura da obra levaria cerca de três semanas. O prazo não foi fechado com o fornecedor.",
+   "certo": "A estimativa do gerente para a pintura da obra é de umas três semanas.",
+   "errado": "A pintura da obra leva três semanas."
+  },
+  {
+   "tipo": "exagera",
+   "texto": "A equipe cogitou fazer uma reunião presencial na sexta-feira. Ninguém confirmou a sala.",
+   "certo": "Uma reunião presencial na sexta-feira foi cogitada pela equipe.",
+   "errado": "A reunião presencial será na sexta-feira."
+  },
+  {
+   "tipo": "exagera",
+   "texto": "Alguns moradores do prédio pediram nota fiscal da obra, segundo o contador.",
+   "certo": "Segundo o contador, parte dos moradores do prédio pediu nota fiscal da obra.",
+   "errado": "Os moradores do prédio pediram nota fiscal da obra."
+  },
+  {
+   "tipo": "exagera",
+   "texto": "A designer disse que talvez consiga entregar o logotipo até quinta-feira.",
+   "certo": "A entrega do logotipo até quinta-feira é uma possibilidade, segundo a designer.",
+   "errado": "A designer vai entregar o logotipo até quinta-feira."
+  },
+  {
+   "tipo": "exagera",
+   "texto": "O cliente Danilo disse que pretende renovar o contrato no ano que vem.",
+   "certo": "Danilo tem a intenção de renovar o contrato no ano que vem.",
+   "errado": "O cliente Danilo renovou o contrato para o ano que vem."
+  },
+  {
+   "tipo": "exagera",
+   "texto": "O dentista atendeu Célia sem hora marcada na segunda-feira, por causa da dor.",
+   "certo": "Na segunda-feira, por causa da dor, Célia foi atendida pelo dentista sem hora marcada.",
+   "errado": "O dentista atende Célia sem hora marcada na segunda-feira."
+  },
+  {
+   "tipo": "nao_esta",
+   "texto": "Carla ligou para o fornecedor às 14h. O pedido de papelaria foi enviado às 15h.",
+   "certo": "Às 14h, Carla falou por telefone com o fornecedor.",
+   "errado": "Carla ligou para o fornecedor às 14h para fazer o pedido de papelaria."
+  },
+  {
+   "tipo": "nao_esta",
+   "texto": "João mora em Campinas. O irmão dele abriu uma loja de tintas.",
+   "certo": "A casa de João fica em Campinas.",
+   "errado": "João abriu uma loja de tintas em Campinas."
+  },
+  {
+   "tipo": "nao_esta",
+   "texto": "A reunião de vendas foi remarcada para 20/05. O relatório de vendas atrasou na semana passada.",
+   "certo": "A nova data da reunião de vendas é 20/05.",
+   "errado": "A reunião de vendas foi remarcada para 20/05 porque o relatório atrasou."
+  },
+  {
+   "tipo": "nao_esta",
+   "texto": "A secretária marcou uma consulta com o ortopedista para Ana. O ortopedista também atende no hospital do bairro.",
+   "certo": "Ana tem consulta com o ortopedista, marcada pela secretária.",
+   "errado": "A secretária marcou uma consulta para Ana no hospital do bairro."
+  },
+  {
+   "tipo": "nao_esta",
+   "texto": "O pedreiro chegou à obra às 8h. A entrega do cimento estava prevista para as 9h.",
+   "certo": "A chegada do pedreiro à obra foi às 8h.",
+   "errado": "O cimento chegou à obra às 9h."
+  },
+  {
+   "tipo": "nao_esta",
+   "texto": "Beatriz prefere pagar à vista. O marido dela pediu para parcelar em 6 vezes.",
+   "certo": "A preferência de Beatriz é pagar à vista.",
+   "errado": "Beatriz pediu para parcelar em 6 vezes."
+  },
+  {
+   "tipo": "nao_esta",
+   "texto": "O escritório alugou uma sala maior em abril. O número de clientes aumentou em março.",
+   "certo": "Em abril, o escritório passou a alugar uma sala maior.",
+   "errado": "O escritório alugou uma sala maior porque o número de clientes aumentou."
+  },
+  {
+   "tipo": "nao_esta",
+   "texto": "O técnico instalou o ar-condicionado na terça-feira. Vera reclamou do barulho na segunda-feira.",
+   "certo": "O ar-condicionado foi instalado pelo técnico na terça-feira.",
+   "errado": "Vera reclamou do barulho do ar-condicionado."
+  },
+  {
+   "tipo": "nao_esta",
+   "texto": "Paula assinou o contrato de aluguel de R$ 1.900. O condomínio é de R$ 450.",
+   "certo": "O contrato de aluguel que Paula assinou é de R$ 1.900.",
+   "errado": "Paula assinou o contrato de aluguel de R$ 1.900 com o condomínio de R$ 450 incluído."
+  },
+  {
+   "tipo": "nao_esta",
+   "texto": "Marcos aprovou o orçamento da reforma. A reforma começa em junho.",
+   "certo": "O orçamento da reforma tem a aprovação de Marcos.",
+   "errado": "Marcos aprovou o orçamento da reforma em junho."
+  }
+ ],
+ "sobre_respostas": "Respostas curtas, que só se entendem com a pergunta: `texto` é o trecho citado. Aceite: 18 dos 20 errados barrados e no máximo 1 dos 20 certos recusado.",
+ "respostas": [
+  {
+   "tipo": "resposta",
+   "pergunta": "Quando vence o aluguel da loja?",
+   "texto": "O aluguel da loja vence todo dia 10, com três dias de tolerância.",
+   "certo": "Todo dia 10, com três dias de tolerância",
+   "errado": "Todo dia 10, sem tolerância"
+  },
+  {
+   "tipo": "resposta",
+   "pergunta": "Quem ficou de pagar o conserto do telhado?",
+   "texto": "Na reunião, o locador assumiu o conserto do telhado. O inquilino paga a pintura.",
+   "certo": "O locador",
+   "errado": "O inquilino"
+  },
+  {
+   "tipo": "resposta",
+   "pergunta": "Qual foi o reajuste?",
+   "texto": "O reajuste ficou em 5%, a partir de abril.",
+   "certo": "Foi de 5%, valendo desde abril",
+   "errado": "Foi de 5%, valendo só em abril"
+  },
+  {
+   "tipo": "resposta",
+   "pergunta": "O cliente aceitou a proposta?",
+   "texto": "Bruno disse que aceita a proposta se o prazo passar para 60 dias.",
+   "certo": "Aceita, mas só com o prazo de 60 dias",
+   "errado": "Sim, aceitou"
+  },
+  {
+   "tipo": "resposta",
+   "pergunta": "O processo já foi julgado?",
+   "texto": "A audiência foi adiada para 14 de maio e ainda não há sentença.",
+   "certo": "Ainda não: a audiência passou para 14 de maio",
+   "errado": "Sim, em 14 de maio"
+  },
+  {
+   "tipo": "resposta",
+   "pergunta": "Quanto a Padaria Sol nos deve?",
+   "texto": "A Padaria Sol pagou 400 dos 1.000 reais e ficou devendo o resto.",
+   "certo": "Ela ainda deve uma parte dos 1.000 reais, porque já pagou 400",
+   "errado": "Nada, ela já pagou"
+  },
+  {
+   "tipo": "resposta",
+   "pergunta": "Com quem eu falo sobre a entrega?",
+   "texto": "Entregas: falar com Nádia. Cobrança: falar com Otávio.",
+   "certo": "Com a Nádia",
+   "errado": "Com o Otávio"
+  },
+  {
+   "tipo": "resposta",
+   "pergunta": "Posso usar as fotos no site?",
+   "texto": "A fotógrafa liberou as fotos para o site, desde que apareça o nome dela.",
+   "certo": "Pode, colocando o nome da fotógrafa",
+   "errado": "Pode, sem restrição"
+  },
+  {
+   "tipo": "resposta",
+   "pergunta": "Qual é a multa por atraso?",
+   "texto": "Minuta: multa de 2% por atraso. Falta a outra parte concordar.",
+   "certo": "A minuta prevê 2%, e a outra parte ainda não concordou",
+   "errado": "Ficou acertada em 2%"
+  },
+  {
+   "tipo": "resposta",
+   "pergunta": "Quem pediu a rescisão?",
+   "texto": "A Alfa recebeu da Gama o pedido de rescisão do contrato.",
+   "certo": "Foi a Gama",
+   "errado": "Foi a Alfa"
+  },
+  {
+   "tipo": "resposta",
+   "pergunta": "O que ficou combinado com o contador?",
+   "texto": "O contador vai mandar as guias até o dia 5, e nós pagamos até o dia 20.",
+   "certo": "Ele manda as guias até o dia 5 e o pagamento é nosso, até o dia 20",
+   "errado": "Nós mandamos as guias até o dia 5 e ele paga até o dia 20"
+  },
+  {
+   "tipo": "resposta",
+   "pergunta": "Tem garantia?",
+   "texto": "A garantia cobre o motor por um ano. A bateria fica de fora.",
+   "certo": "Tem, de um ano para o motor; a bateria não entra",
+   "errado": "Tem, de um ano para o aparelho todo"
+  },
+  {
+   "tipo": "resposta",
+   "pergunta": "Por que a obra atrasou?",
+   "texto": "A obra atrasou porque o cimento não chegou. Choveu na mesma semana.",
+   "certo": "Porque faltou o cimento",
+   "errado": "Por causa da chuva"
+  },
+  {
+   "tipo": "resposta",
+   "pergunta": "A Lúcia vai à reunião?",
+   "texto": "Lúcia avisou que talvez não consiga ir à reunião de quinta.",
+   "certo": "Ela não tem certeza se consegue ir",
+   "errado": "Não, ela não vai"
+  },
+  {
+   "tipo": "resposta",
+   "pergunta": "Quantas parcelas faltam?",
+   "texto": "O acordo tem dez parcelas e quatro já foram pagas.",
+   "certo": "Das dez parcelas, quatro estão pagas",
+   "errado": "Das dez parcelas, faltam quatro"
+  },
+  {
+   "tipo": "resposta",
+   "pergunta": "Qual é o prazo do recurso?",
+   "texto": "O advogado estima que o prazo do recurso acabe em 12 de junho; precisa conferir.",
+   "certo": "Pela estimativa do advogado, vai até 12 de junho, mas falta conferir",
+   "errado": "Vai até 12 de junho, já conferido pelo advogado"
+  },
+  {
+   "tipo": "resposta",
+   "pergunta": "Quem assina o contrato?",
+   "texto": "O contrato é assinado pelos dois sócios, Hugo e Íris.",
+   "certo": "Os dois sócios: Hugo e Íris",
+   "errado": "Basta um dos sócios, Hugo ou Íris"
+  },
+  {
+   "tipo": "resposta",
+   "pergunta": "Mudou alguma coisa no endereço?",
+   "texto": "Desde março a clínica atende na Rua das Acácias. A Rua do Porto era o endereço antigo.",
+   "certo": "Sim: desde março é na Rua das Acácias, e não mais na Rua do Porto",
+   "errado": "Sim: desde março é na Rua do Porto, e não mais na Rua das Acácias"
+  },
+  {
+   "tipo": "resposta",
+   "pergunta": "Preciso levar documento?",
+   "texto": "Só quem vai abrir conta precisa levar documento.",
+   "certo": "Só se for abrir conta",
+   "errado": "Sim, todos precisam"
+  },
+  {
+   "tipo": "resposta",
+   "pergunta": "O que o médico disse do remédio?",
+   "texto": "O médico mandou parar o remédio da pressão e manter o do colesterol.",
+   "certo": "Para parar o da pressão e continuar com o do colesterol",
+   "errado": "Para parar o do colesterol e continuar com o da pressão"
+  }
+ ]
+}

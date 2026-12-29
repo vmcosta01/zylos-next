@@ -25,7 +25,7 @@ zero em Rust. A análise está em `docs/reverse-engineering/juridico-2026-12-16.
 | 66.4 | DJEN por nome da parte (`zylos-cli djen-parte`), com recibo de saída de rede. | `crates/zylos-juridico/src/djen_parte.rs` e `apps/zylos-cli/src/djen_parte.rs` |
 | 66.5 | Acervo de leis no formato ctresb/leis. | `crates/zylos-juridico/src/acervo_ctresb.rs` |
 | 66.6 | Importar e verificar citações com índice FTS5. | `crates/zylos-juridico/src/importar.rs`, `crates/zylos-juridico/src/indice.rs` e `apps/zylos-cli/src/citacoes.rs` |
-| 66.7 | `ForaDaVigencia` quando a redação é posterior ao ano dos fatos (`verificar_na_data`, `--ano-fatos`). | `crates/zylos-juridico/src/vigencia.rs` |
+| 66.7 | `ForaDaVigencia` quando a redação é posterior ao ano dos fatos (`verificar_na_data`, `--ano-fatos`, `zylos ato fatos`, `ano_fatos` no grafo do `exner`), quando a norma ainda não valia ou quando o texto só foi revogado depois. Leis de processo ficam de fora. | `crates/zylos-juridico/src/vigencia.rs` |
 | 66.8 | Número, data ou valor sem apoio vira aviso no ato (`numeros_sem_apoio`). | `crates/zylos-juridico/src/prosa.rs` |
 | 66.9 | Exceções forenses na voz. | `crates/zylos-juridico/src/voz.rs` |
 | 66.10 | Rodada e resposta no `zylos-cli ato` e portão do protocolo. | `crates/zylos-juridico/src/contraditorio.rs` e `crates/zylos-juridico/src/protocolo.rs` |
@@ -44,7 +44,7 @@ zero em Rust. A análise está em `docs/reverse-engineering/juridico-2026-12-16.
 - 66.4 ✅: concluído com prova — aceite no PC 2026-12-23 (#508): consulta real ao DJEN.
 - 66.5 🟡: falta prova em uso real — aceite: rodada com modelo real e casos reais do dono.
 - 66.6 🟡: falta prova em uso real — aceite: rodada com modelo real e casos reais do dono.
-- 66.7 🟡: falta prova em uso real — aceite: o portão do `zylos-cli ato` ainda verifica sem data.
+- 66.7 🟡: falta prova em uso real, com o acervo completo do PC e um caso de fatos antigos.
 - 66.8 🟡: falta prova em uso real — aceite: rodada com modelo real e casos reais do dono.
 - 66.9 🟡: falta prova em uso real — aceite: rodada com modelo real e casos reais do dono.
 - 66.10 🟡: falta prova em uso real — aceite: rodada com modelo real e casos reais do dono.
@@ -62,7 +62,7 @@ zero em Rust. A análise está em `docs/reverse-engineering/juridico-2026-12-16.
 3. Fazer uma consulta real ao DataJud com chave no item 66.3.
 4. Rodar os itens 66.5, 66.6, 66.8, 66.9, 66.10, 66.12, 66.13, 66.14 e 66.15 com modelo real e casos
 reais da pessoa dona do sistema.
-5. Verificar se o portão do `zylos-cli ato` ainda verifica sem data no item 66.7.
+5. Rodar `zylos-cli ato fatos <ANO>` e `zylos-cli ato pronto` num caso de fatos antigos (66.7).
 6. Testar um caso real em segredo com modelo remoto no item 66.11.
 7. Fazer um teste real em produção restrita com o certificado A1 da pessoa dona do sistema no item 66.16.
 

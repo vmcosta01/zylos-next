@@ -14,10 +14,11 @@ use leptos::prelude::*;
 use serde_json::{json, Value};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
+use zylos_telas::avaliar::CAMPO_FALTOU;
 use zylos_telas::catalogo::biblioteca;
 use zylos_telas::regras::primeira_falha;
 use zylos_telas::sessao::{Efeito, Sessao};
-use zylos_telas::tipos::{Acao, Componente, Expr, Valor};
+use zylos_telas::tipos::{Acao, Componente, Erro, Expr, Valor};
 use zylos_telas::valor::para_texto;
 
 use super::telas_do_chat::{FALAR, MUDOU};
@@ -296,20 +297,54 @@ fn TelaViva(viva: Viva) -> impl IntoView {
             let falhas = s.falhas().values().map(|e| {
                 view! { <p class="error-banner" role="status">{crate::tf!("Não deu para atualizar: {e}", "Could not update: {e}")}</p> }
             });
-            let erros = tela.erros.iter().map(|e| view! { <li>{e.mensagem.clone()}</li> });
+            let (faltas, erros): (Vec<&Erro>, Vec<&Erro>) =
+                tela.erros.iter().partition(|e| e.codigo == CAMPO_FALTOU);
+            let quantos = erros.len();
+            let erros = erros.iter().map(|e| view! { <li>{e.mensagem.clone()}</li> });
             view! {
                 <section class="gen-ui tela-viva" data-teste="tela-viva" aria-label=crate::t!("Tela do agente", "Agent screen")>
+                    {(!faltas.is_empty()).then(|| faltou(&viva, &faltas))}
                     {raiz}
                     {falhas.collect_view()}
-                    {(!tela.erros.is_empty()).then(|| view! {
+                    {(quantos > 0).then(|| view! {
                         <details class="muted">
-                            <summary>{crate::tf!("Partes que não deu para mostrar: {}", "Parts that could not be shown: {}", tela.erros.len())}</summary>
+                            <summary>{crate::tf!("Partes que não deu para mostrar: {}", "Parts that could not be shown: {}", quantos)}</summary>
                             <ul>{erros.collect_view()}</ul>
                         </details>
                     })}
                 </section>
             }
         })
+    }
+}
+
+/// A tela leu um campo que a ferramenta não devolveu: a parte vazia não quer dizer "não há nada".
+fn faltou(viva: &Viva, faltas: &[&Erro]) -> impl IntoView {
+    let itens = faltas
+        .iter()
+        .map(|e| view! { <p class="muted">{e.mensagem.clone()}</p> })
+        .collect_view();
+    // Só os nomes que o próprio bot escreveu: os que vieram da ferramenta podem ser de terceiros,
+    // e esta mensagem sai como se fosse da pessoa.
+    let nomes = faltas.iter().map(|e| {
+        let campo = e.caminho.as_deref().unwrap_or_default();
+        let consulta = e.componente.as_deref().unwrap_or_default();
+        format!("`{campo}` ({consulta})")
+    });
+    let nomes = nomes.collect::<Vec<_>>().join(", ");
+    let pedido = crate::tf!(
+        "A tela leu campos que a ferramenta não devolveu: {nomes}. Chame a ferramenta de novo, veja os campos certos e escreva a tela corrigida.",
+        "The screen read fields the tool did not return: {nomes}. Call the tool again, check the right fields and write the corrected screen."
+    );
+    let viva = viva.clone();
+    view! {
+        <div class="error-banner" role="status" data-teste="tela-faltou">
+            <p>{crate::t!("Parte desta tela está vazia porque pediu um dado que a ferramenta não devolveu.", "Part of this screen is empty because it asked for data the tool did not return.")}</p>
+            {itens}
+            <button type="button" class="btn" on:click=move |_| viva.falar(&pedido)>
+                {crate::t!("Pedir ao bot para corrigir", "Ask the bot to fix it")}
+            </button>
+        </div>
     }
 }
 

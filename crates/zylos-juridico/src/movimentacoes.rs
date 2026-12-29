@@ -9,7 +9,7 @@ use crate::hashes::sha256_hex;
 use crate::normas::sem_acento;
 use crate::ordem_teor::{regime, Regime};
 use crate::prazo_escrito;
-use crate::prazo_teor::{calcular, Conta, Origem, DO_CITADO, FORA};
+use crate::prazo_teor::{calcular, Conta, MaisCedo, Origem, DO_CITADO, FORA, TAMBEM};
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 
@@ -48,6 +48,9 @@ pub struct ContaSugerida {
     /// A frase inteira do teor de onde o prazo saiu, para conferir sem procurar.
     #[serde(default)]
     pub frase: Option<String>,
+    /// A data que sai se o ponto facultativo contar como dia útil.
+    #[serde(default)]
+    pub mais_cedo: Option<MaisCedo>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -239,6 +242,7 @@ fn conta_de(conta: &Conta, regime: Regime) -> ContaSugerida {
         base: base_da_conta(conta.escrito, &conta.como, regime),
         terceiro: conta.terceiro.clone(),
         frase: conta.frase.clone(),
+        mais_cedo: conta.mais_cedo.clone(),
     }
 }
 
@@ -255,6 +259,7 @@ fn conta_pelo_tipo(
         base: base.to_string(),
         terceiro: None,
         frase: None,
+        mais_cedo: None,
     }
 }
 
@@ -721,6 +726,34 @@ fn audiencias_do_teor(teor: &str, data: NaiveDate) -> Vec<AudienciaMarcada> {
 }
 
 pub fn sugerir(m: &Movimentacao<'_>, data: NaiveDate, cal: &Calendario) -> Sugestao {
+    let mut sugestao = sugerir_com(m, data, cal);
+    let cal = cal.do_tribunal(m.tribunal, m.orgao);
+    let maior = sugestao.contas.iter().map(|c| c.vencimento).max();
+    if let Some(maior) = maior {
+        if !cal.facultativos(data, maior).is_empty() {
+            let cal_util = cal.com_facultativo_util();
+            let outra = sugerir_com(m, data, &cal_util);
+            let outras: Vec<(&str, bool, NaiveDate)> = outra
+                .contas
+                .iter()
+                .map(|c| (c.como.as_str(), c.terceiro.is_some(), c.vencimento))
+                .collect();
+            for conta in &mut sugestao.contas {
+                let dias = cal.facultativos(data, conta.vencimento);
+                conta.mais_cedo = crate::prazo_teor::mais_cedo(
+                    &conta.como,
+                    conta.terceiro.is_some(),
+                    conta.vencimento,
+                    outras.iter().copied(),
+                    &dias,
+                );
+            }
+        }
+    }
+    sugestao
+}
+
+fn sugerir_com(m: &Movimentacao<'_>, data: NaiveDate, cal: &Calendario) -> Sugestao {
     let tipo = classificar(m.nome);
     let cal = cal.do_tribunal(m.tribunal, m.orgao);
     let regime = regime(m.tribunal, m.orgao, m.classe);
@@ -763,7 +796,7 @@ pub fn sugerir(m: &Movimentacao<'_>, data: NaiveDate, cal: &Calendario) -> Suges
                 };
                 match contas.iter_mut().find(igual) {
                     Some(c) => {
-                        c.como.push_str(&format!(" · também {}", conta.como));
+                        c.como.push_str(&format!("{TAMBEM}{}", conta.como));
                         c.frase = c.frase.take().or(conta.frase);
                     }
                     None => contas.push(conta),

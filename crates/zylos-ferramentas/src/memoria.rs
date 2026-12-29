@@ -1481,7 +1481,7 @@ mod tests {
         consulta: &str,
     ) -> (String, tempfile::TempDir, Vec<Arc<dyn Ferramenta>>) {
         let d = tempfile::tempdir().unwrap();
-        let fs = do_arquivo_com(d.path(), Some(emb), minimo).unwrap();
+        let fs = do_arquivo_com(d.path(), Some(emb.clone()), minimo).unwrap();
         let a = ctx("ana");
         fs[0]
             .executar(
@@ -1494,6 +1494,15 @@ mod tests {
             .executar(json!({"texto": "O time joga futebol na quinta"}), &a)
             .await
             .unwrap();
+        // Na primeira conta o modelo de verdade ainda está carregando e passa de `ESPERA_VETOR`:
+        // o vetor termina por trás. Sem esperar por ele, a busca só veria as palavras.
+        let indice = Indice::abrir(&d.path().join(VETORES), emb).unwrap();
+        let col = colecao(&dono(&a));
+        let inicio = std::time::Instant::now();
+        while indice.documentos(&col).unwrap().len() < 2 {
+            assert!(inicio.elapsed() < Duration::from_secs(120), "sem vetor");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
         let s = fs[1]
             .executar(json!({"consulta": consulta}), &a)
             .await

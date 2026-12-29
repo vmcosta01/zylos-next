@@ -20554,6 +20554,7 @@ version = "1.0.0"
 dependencies = [
  "chrono",
  "encoding_rs",
+ "flate2",
  "hex",
  "percent-encoding",
  "rsfbclient",
@@ -21397,6 +21398,7 @@ dependencies = [
  "hmac 0.12.1",
  "hyper",
  "hyper-util",
+ "lopdf",
  "opus-decoder",
  "qrcode",
  "rand 0.8.8",
@@ -21629,6 +21631,7 @@ dependencies = [
  "sha2 0.10.9",
  "tempfile",
  "thiserror 2.0.21",
+ "zylos-extensao-nucleo",
  "zylos-gravacao",
 ]
 
@@ -21862,6 +21865,7 @@ dependencies = [
  "wasmtime",
  "wit-component",
  "zylos-assinatura",
+ "zylos-egress",
  "zylos-ganchos",
  "zylos-tokens",
 ]
@@ -21953,6 +21957,7 @@ dependencies = [
  "async-trait",
  "chrono",
  "encoding_rs",
+ "flate2",
  "hex",
  "regex",
  "rusqlite",

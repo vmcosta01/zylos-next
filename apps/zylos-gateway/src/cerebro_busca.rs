@@ -5,11 +5,11 @@
 //!   (`zylos_agente::barreira_memoria`), e as conversas nunca entram.
 //! - `GET /api/v1/cerebro/buscar?q=&cliente=&limite=`, da pessoa.
 //!
-//! Só o caderno sabe de que cliente é cada página. Nos outros lugares vale o nome: um trecho que
-//! cita outro cliente do caderno (no texto, no nome do documento, da coleção ou do projeto) fica
-//! de fora, mesmo que cite também o cliente pedido.
+//! Só o caderno sabe de que cliente é cada página. Nos outros lugares vale o nome ou um número
+//! dele ([`crate::cerebro_clientes`]): um trecho que cita outro cliente do caderno (no texto, no
+//! nome do documento, da coleção ou do projeto) fica de fora, mesmo que cite também o pedido.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -21,13 +21,13 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use zylos_cerebro::busca::{self, mais_parecidos, Achado, Lugar};
-use zylos_cerebro::cofre::dobrar;
 use zylos_empresa::Loja;
 use zylos_ferramentas::{memoria, Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 use zylos_memory_system::{forca, ContextGraph, ContextNode, ContextQuery, MemoryScope};
 use zylos_rag::Indice;
 
 use crate::busca_conversas::{self, BuscaConversas};
+use crate::cerebro_clientes::Clientes;
 use crate::execucoes_api::{problema_simples, ExecucoesState};
 use crate::identidade::Identidade;
 use crate::threads_api::ThreadsStore;
@@ -38,89 +38,6 @@ const LIMITE: usize = 20;
 const FOLGA: usize = 3;
 /// Letras de um trecho da memória de projeto.
 const PARTE: usize = 800;
-
-/// Os nomes dos clientes do caderno, para reconhecer de quem um texto fala.
-pub(crate) struct Clientes(Vec<(String, Vec<String>)>);
-
-fn palavras(texto: &str) -> Vec<String> {
-    dobrar(texto)
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|p| !p.is_empty())
-        .map(str::to_string)
-        .collect()
-}
-
-impl Clientes {
-    pub(crate) fn novo(nomes: Vec<String>) -> Self {
-        let mut nomes: Vec<_> = nomes
-            .into_iter()
-            .map(|n| (n.clone(), palavras(&n)))
-            .filter(|(_, p)| !p.is_empty())
-            .collect();
-        // "Silva Souza" antes de "Silva": o nome mais comprido que casa é o citado.
-        nomes.sort_by_key(|(_, p)| std::cmp::Reverse(p.len()));
-        Self(nomes)
-    }
-
-    pub(crate) fn citados(&self, texto: &str) -> BTreeSet<&str> {
-        let texto = palavras(texto);
-        let mut citados = BTreeSet::new();
-        let mut i = 0;
-        while i < texto.len() {
-            match self.0.iter().find(|(_, p)| texto[i..].starts_with(p)) {
-                Some((nome, p)) => {
-                    citados.insert(nome.as_str());
-                    i += p.len();
-                }
-                None => i += 1,
-            }
-        }
-        citados
-    }
-
-    /// Se um achado pode aparecer para `cliente`.
-    fn cabe(&self, a: &Achado, cliente: Option<&str>) -> bool {
-        self.so_fala_de(&format!("{} . {}", a.titulo, a.trecho), cliente)
-    }
-
-    fn so_fala_de(&self, texto: &str, cliente: Option<&str>) -> bool {
-        self.citados(texto).into_iter().all(|c| Some(c) == cliente)
-    }
-
-    /// Uma conversa fala do cliente que a troca cita, mesmo que o trecho não diga o nome: ela sai
-    /// inteira. O que a pessoa disse depois já pode ser outro assunto, e aí só essa parte sai.
-    fn conversa_cabe(&self, a: &mut busca_conversas::Achado, cliente: Option<&str>) -> bool {
-        let troca = a.troca.get_or_insert_default();
-        let em_volta = [&troca.pergunta, &troca.resposta].into_iter().flatten();
-        let cabe = [&a.titulo, &a.texto]
-            .into_iter()
-            .chain(em_volta.map(|f| &f.texto))
-            .all(|t| self.so_fala_de(t, cliente));
-        if cabe {
-            troca
-                .seguinte
-                .take_if(|f| !self.so_fala_de(&f.texto, cliente));
-        }
-        cabe
-    }
-
-    /// O cliente pedido, com o nome como está no caderno; sem pedido, o que a pergunta cita.
-    fn escolher(&self, pedido: Option<&str>, pergunta: &str) -> Result<Option<String>, String> {
-        if let Some(p) = pedido.map(str::trim).filter(|p| !p.is_empty()) {
-            let conhecido = self.0.iter().find(|(n, _)| dobrar(n) == dobrar(p));
-            return Ok(Some(conhecido.map_or(p, |(n, _)| n).to_string()));
-        }
-        let citados: Vec<&str> = self.citados(pergunta).into_iter().collect();
-        match citados[..] {
-            [] => Ok(None),
-            [um] => Ok(Some(um.to_string())),
-            _ => Err(format!(
-                "a pergunta cita mais de um cliente ({}); busque um de cada vez",
-                citados.join(", ")
-            )),
-        }
-    }
-}
 
 struct Documentos {
     indice: Arc<Indice>,
@@ -354,12 +271,16 @@ impl Lugar for Conversas {
         let (loja, threads) = (self.loja.clone(), self.threads.clone());
         let (busca, quem) = (self.busca.clone(), self.quem.clone());
         let pergunta = pergunta.to_string();
+        let vetor = busca.vetor_da_pergunta(&pergunta).await;
         let achadas = tokio::task::spawn_blocking(move || {
-            busca.buscar_pergunta(&loja, &threads, &quem, &pergunta, limite * FOLGA)
+            let (vetor, limite) = (vetor.as_deref(), limite * FOLGA);
+            busca.buscar_pergunta(&loja, &threads, &quem, &pergunta, vetor, limite)
         })
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())?;
+        // Depois da consulta, que é quem indexa as conversas novas.
+        self.busca.por_vetores_em_dia();
         let deste_cliente = achadas
             .into_iter()
             .filter_map(|mut a| self.clientes.conversa_cabe(&mut a, cliente).then_some(a))
@@ -387,11 +308,11 @@ async fn lugares(
     de: Lembrador,
 ) -> Result<(Vec<Arc<dyn Lugar>>, Arc<Clientes>), String> {
     let (cadernos, dono) = (st.areas.cadernos.clone(), tenant.to_string());
-    let nomes = tokio::task::spawn_blocking(move || cadernos.do_tenant(&dono)?.clientes())
+    let clientes = tokio::task::spawn_blocking(move || cadernos.conhecidos(&dono))
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())?;
-    let clientes = Arc::new(Clientes::novo(nomes));
+    let clientes = Arc::new(clientes);
     let mut lugares: Vec<Arc<dyn Lugar>> = vec![
         st.areas.cadernos.busca(tenant)?,
         Arc::new(Documentos {
@@ -546,25 +467,14 @@ pub fn router(execucoes: ExecucoesState, threads: ThreadsStore, busca: BuscaConv
 
 #[cfg(test)]
 mod testes {
+    use std::collections::BTreeSet;
+
     use super::*;
-    use zylos_cerebro::busca::{Fala, Troca};
     use zylos_cerebro::cabecalho::Tipo;
+    use zylos_cerebro::cofre::dobrar;
     use zylos_cerebro::cofre::{Autor, Nova};
     use zylos_ferramentas::Registro;
     use zylos_pensar::Config;
-
-    #[test]
-    fn reconhece_de_quem_o_texto_fala() {
-        let c = Clientes::novo(vec!["Silva".into(), "Silva Souza".into(), "Alfa".into()]);
-        let v = |t: &str| c.citados(t).into_iter().collect::<Vec<_>>();
-        assert_eq!(v("contrato da SILVA SOUZA, de 2024"), ["Silva Souza"]);
-        assert_eq!(v("o Silva ligou"), ["Silva"]);
-        assert!(v("alfabeto").is_empty());
-        assert_eq!(c.escolher(Some("alfa"), "x").unwrap().unwrap(), "Alfa");
-        assert_eq!(c.escolher(None, "boleto da Alfa").unwrap().unwrap(), "Alfa");
-        assert_eq!(c.escolher(None, "boleto").unwrap(), None);
-        assert!(c.escolher(None, "Alfa ou Silva?").is_err());
-    }
 
     #[test]
     fn parte_o_texto_por_paragrafo() {
@@ -674,46 +584,6 @@ mod testes {
         for alheio in ["beta", "igp-m", "9%", "salario"] {
             assert!(!tudo.contains(alheio), "{alheio}: {tudo}");
         }
-    }
-
-    #[test]
-    fn a_troca_diz_de_que_cliente_e_a_conversa() {
-        let c = Clientes::novo(vec!["Alfa".into(), "Beta".into()]);
-        let fala = |t: &str| {
-            Some(Fala {
-                mensagem: "m".into(),
-                texto: t.into(),
-            })
-        };
-        let achado = |pergunta: &str, seguinte: &str| busca_conversas::Achado {
-            projeto: None,
-            titulo: "Chat".into(),
-            conversa: None,
-            thread: Some("t".into()),
-            mensagem: "m".into(),
-            papel: "bot".into(),
-            em: String::new(),
-            trecho: "São R$ 5 mil.".into(),
-            texto: "São R$ 5 mil.".into(),
-            troca: Some(Troca {
-                pergunta: fala(pergunta),
-                resposta: None,
-                seguinte: fala(seguinte),
-            }),
-        };
-        let mut a = achado("Quanto deve a Beta?", "ok");
-        assert!(!c.conversa_cabe(&mut a, Some("Alfa")));
-        assert!(!c.conversa_cabe(&mut a, None));
-        assert!(c.conversa_cabe(&mut a, Some("Beta")));
-        // O nome está na mensagem, fora do trecho.
-        let mut a = achado("Quanto deve?", "ok");
-        a.texto.push_str(" É o que a Beta deve.");
-        assert!(!c.conversa_cabe(&mut a, Some("Alfa")));
-        // O assunto seguinte é de outro cliente: some só ele.
-        let mut a = achado("Quanto deve a Beta?", "E a Alfa?");
-        assert!(c.conversa_cabe(&mut a, Some("Beta")));
-        let t = a.troca.unwrap();
-        assert!(t.pergunta.is_some() && t.seguinte.is_none());
     }
 
     #[tokio::test]

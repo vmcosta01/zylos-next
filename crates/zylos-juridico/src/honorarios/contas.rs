@@ -108,6 +108,11 @@ fn agrupar(valor: u64) -> String {
 /// "0,25h". Recusa número sem unidade, zero, fração que não dá minuto
 /// inteiro, minuto maior ou igual a 60 depois de hora e mais de 24 horas.
 pub fn ler_minutos(t: &str) -> Result<i64, ErroHonorarios> {
+    ler_minutos_ate(t, 24 * 60)
+}
+
+/// O mesmo que [`ler_minutos`], com outro máximo: franquia e teto passam de um dia.
+pub fn ler_minutos_ate(t: &str, maximo: i64) -> Result<i64, ErroHonorarios> {
     let texto = t.trim();
     if texto.is_empty() {
         return Err(ErroHonorarios::Regra("duração vazia".to_string()));
@@ -118,11 +123,11 @@ pub fn ler_minutos(t: &str) -> Result<i64, ErroHonorarios> {
         if minutos >= 60 {
             return Err(ErroHonorarios::Regra(format!("minutos inválidos: {t:?}")));
         }
-        return somar_horas_minutos(horas, minutos, t);
+        return somar_horas_minutos(horas, minutos, t, maximo);
     }
     let texto = texto.replace(' ', "");
     if let Some(restante) = texto.strip_suffix('h') {
-        return horas_com_fracao(restante, t);
+        return horas_com_fracao(restante, t, maximo);
     }
     if let Some((h, m)) = texto.split_once('h') {
         let horas = numero_inteiro(h, t)?;
@@ -130,10 +135,10 @@ pub fn ler_minutos(t: &str) -> Result<i64, ErroHonorarios> {
         if minutos >= 60 {
             return Err(ErroHonorarios::Regra(format!("minutos inválidos: {t:?}")));
         }
-        return somar_horas_minutos(horas, minutos, t);
+        return somar_horas_minutos(horas, minutos, t, maximo);
     }
     if let Some(minutos) = texto.strip_suffix("min") {
-        return somar_horas_minutos(0, numero_inteiro(minutos, t)?, t);
+        return somar_horas_minutos(0, numero_inteiro(minutos, t)?, t, maximo);
     }
     Err(ErroHonorarios::Regra(format!("duração sem unidade: {t:?}")))
 }
@@ -148,12 +153,17 @@ fn numero_inteiro(s: &str, original: &str) -> Result<i64, ErroHonorarios> {
         .map_err(|_| ErroHonorarios::Regra(format!("número grande demais: {original:?}")))
 }
 
-fn somar_horas_minutos(horas: i64, minutos: i64, original: &str) -> Result<i64, ErroHonorarios> {
+fn somar_horas_minutos(
+    horas: i64,
+    minutos: i64,
+    original: &str,
+    maximo: i64,
+) -> Result<i64, ErroHonorarios> {
     let total = horas
         .checked_mul(60)
         .and_then(|h| h.checked_add(minutos))
         .ok_or_else(|| ErroHonorarios::Regra(format!("duração grande demais: {original:?}")))?;
-    if total <= 0 || total > 24 * 60 {
+    if total <= 0 || total > maximo {
         return Err(ErroHonorarios::Regra(format!(
             "duração fora do permitido: {original:?}"
         )));
@@ -161,7 +171,7 @@ fn somar_horas_minutos(horas: i64, minutos: i64, original: &str) -> Result<i64, 
     Ok(total)
 }
 
-fn horas_com_fracao(s: &str, original: &str) -> Result<i64, ErroHonorarios> {
+fn horas_com_fracao(s: &str, original: &str, maximo: i64) -> Result<i64, ErroHonorarios> {
     let (inteiro, fracao) = match s.split_once(',') {
         Some((a, b)) => (a, Some(b)),
         None => (s, None),
@@ -183,7 +193,7 @@ fn horas_com_fracao(s: &str, original: &str) -> Result<i64, ErroHonorarios> {
         }
         minutos += numerador / escala;
     }
-    if minutos <= 0 || minutos > 24 * 60 {
+    if minutos <= 0 || minutos > i128::from(maximo) {
         return Err(ErroHonorarios::Regra(format!(
             "duração fora do permitido: {original:?}"
         )));

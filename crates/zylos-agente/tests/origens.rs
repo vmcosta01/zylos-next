@@ -66,7 +66,8 @@ fn busca() -> RespostaConversa {
     }
 }
 
-struct Busca(Perfil);
+/// Busca que devolve estes trechos: marca, documento e texto.
+struct Busca(Perfil, Vec<[&'static str; 3]>);
 
 #[async_trait]
 impl Ferramenta for Busca {
@@ -74,30 +75,53 @@ impl Ferramenta for Busca {
         &self.0
     }
     async fn executar(&self, _: Value, _: &Contexto) -> Result<Saida, ErroFerramenta> {
-        Ok(
-            Saida::texto("[c-aaaaaa] caderno › Aluguel\nO reajuste ficou em 5%.").com_dados(
-                json!({"marcas": true, "fontes": [{
-                    "marca": "c-aaaaaa", "colecao": "caderno", "documento": "Aluguel",
-                    "data": "2026-03-10", "trecho": "O reajuste ficou em 5%.",
-                }]}),
-            ),
-        )
+        let fontes: Vec<Value> = self
+            .1
+            .iter()
+            .map(|[marca, documento, trecho]| {
+                json!({
+                    "marca": marca, "colecao": "caderno", "documento": documento,
+                    "data": "2026-03-10", "trecho": trecho,
+                })
+            })
+            .collect();
+        Ok(Saida::texto("achei").com_dados(json!({"marcas": true, "fontes": fontes})))
     }
 }
 
 async fn rodar(falas: Vec<RespostaConversa>) -> (Execucao, String) {
+    rodar_com(falas, None).await
+}
+
+const REAJUSTE: [&str; 3] = ["c-aaaaaa", "Aluguel", "O reajuste ficou em 5%."];
+
+async fn rodar_com(
+    falas: Vec<RespostaConversa>,
+    conferente: Option<Vec<RespostaConversa>>,
+) -> (Execucao, String) {
+    rodar_sobre(vec![REAJUSTE], falas, conferente).await
+}
+
+async fn rodar_sobre(
+    trechos: Vec<[&'static str; 3]>,
+    falas: Vec<RespostaConversa>,
+    conferente: Option<Vec<RespostaConversa>>,
+) -> (Execucao, String) {
     let mut r = Registro::com_embutidas();
-    r.registrar(Busca(Perfil::novo(
+    let perfil = Perfil::novo(
         "cerebro.buscar",
         "busca",
         json!({"type": "object", "properties": {"pergunta": {"type": "string"}}}),
         Efeito::Leitura,
-    )))
-    .unwrap();
-    let modelo = Arc::new(Roteiro {
-        falas: Mutex::new(falas.into()),
-        ultimo: Mutex::default(),
-    });
+    );
+    r.registrar(Busca(perfil, trechos)).unwrap();
+    let roteiro = |falas: Vec<RespostaConversa>| {
+        Arc::new(Roteiro {
+            falas: Mutex::new(falas.into()),
+            ultimo: Mutex::default(),
+        })
+    };
+    let modelo = roteiro(falas);
     let pedido = PedidoExecucao {
         bot: "ana".into(),
         sistema: "teste".into(),
@@ -108,9 +132,11 @@ async fn rodar(falas: Vec<RespostaConversa>) -> (Execucao, String) {
         conversa_id: None,
         espaco_modo: Default::default(),
     };
-    let e = Agente::novo(modelo.clone(), r)
-        .executar(pedido, CancellationToken::new())
-        .await;
+    let mut agente = Agente::novo(modelo.clone(), r);
+    if let Some(c) = conferente {
+        agente = agente.com_conferente(roteiro(c));
+    }
+    let e = agente.executar(pedido, CancellationToken::new()).await;
     let ultimo = modelo.ultimo.lock().unwrap().clone();
     (e, ultimo)
 }
@@ -151,4 +177,81 @@ async fn modelo_teimoso_nao_entrega_origem_inventada() {
         "{r}"
     );
     assert!(r.contains("Aviso"), "{r}");
+}
+
+fn juizo(j: &str) -> RespostaConversa {
+    texto(&format!(
+        "[{{\"n\": 1, \"diferenca\": \"x\", \"juizo\": \"{j}\"}}]"
+    ))
+}
+
+#[tokio::test]
+async fn frase_que_diz_mais_que_o_trecho_volta_e_depois_sai_com_aviso() {
+    let exagero = "O dono já aceitou os 5% [c-aaaaaa].";
+    // Corrigida na volta: sai sem aviso.
+    let falas = vec![busca(), texto(exagero), texto("Foi de 5% [c-aaaaaa].")];
+    let juizos = vec![juizo("exagera"), juizo("confirma")];
+    let (e, ultimo) = rodar_com(falas, Some(juizos)).await;
+    assert!(ultimo.contains("“O dono já aceitou os 5%”"), "{ultimo}");
+    let r = e.resposta.unwrap();
+    assert!(
+        r.starts_with("Foi de 5% [1].") && !r.contains("Aviso"),
+        "{r}"
+    );
+    // Repetida: sai com o aviso.
+    let falas = vec![busca(), texto(exagero), texto(exagero)];
+    let juizos = vec![juizo("exagera"), juizo("nao_esta")];
+    let (e, _) = rodar_com(falas, Some(juizos)).await;
+    let r = e.resposta.unwrap();
+    assert!(r.contains("⚠️ Aviso: confira no trecho citado"), "{r}");
+}
+
+#[tokio::test]
+async fn copia_nao_se_confere_e_conferente_mudo_nao_segura_a_resposta() {
+    // Sem fala no roteiro: chamar o conferente derrubaria o teste.
+    let falas = vec![busca(), texto("O reajuste ficou em 5%. [c-aaaaaa]")];
+    let (e, _) = rodar_com(falas, Some(vec![])).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    let falas = vec![busca(), texto("Foi de 5% [c-aaaaaa].")];
+    let (e, _) = rodar_com(falas, Some(vec![texto("não sei")])).await;
+    let mut passos = e.passos.iter().map(|p| &p.detalhe["sentido"]["erro"]);
+    assert!(passos.any(Value::is_string));
+    let r = e.resposta.unwrap();
+    assert!(
+        r.starts_with("Foi de 5% [1].") && !r.contains("Aviso"),
+        "{r}"
+    );
+}
+
+#[tokio::test]
+async fn outro_valor_com_outras_palavras_so_vira_aviso_se_o_segundo_modelo_confirma() {
+    let sala = [
+        "c-bbbbbb",
+        "Imobiliária",
+        "A locação da sala sobe 7% em abril.",
+    ];
+    let copia = "O reajuste ficou em 5%. [c-aaaaaa]";
+    let rodar = |falas, juizos| rodar_sobre(vec![REAJUSTE, sala], falas, Some(juizos));
+    // Volta uma vez e, repetida, sai com o aviso e a frase do outro registro.
+    let juizos = vec![juizo("nao_batem"), juizo("nao_batem")];
+    let (e, ultimo) = rodar(vec![busca(), texto(copia), texto(copia)], juizos).await;
+    assert!(
+        ultimo.contains("[c-bbbbbb] 2026-03-10: “A locação da sala"),
+        "{ultimo}"
+    );
+    let r = e.resposta.unwrap();
+    assert!(
+        r.contains("⚠️ Aviso: outro registro traz outro valor"),
+        "{r}"
+    );
+    assert!(
+        r.contains("sobe 7% em abril.” (Imobiliária, 10/03/2026)"),
+        "{r}"
+    );
+    // É outra coisa, o valor já mudou ou o modelo não soube dizer: sai limpa, de primeira.
+    for j in [juizo("outra_coisa"), juizo("substituido"), texto("não sei")] {
+        let (e, _) = rodar(vec![busca(), texto(copia)], vec![j]).await;
+        let r = e.resposta.unwrap();
+        assert!(r.starts_with(REAJUSTE[2]) && !r.contains("Aviso"), "{r}");
+    }
 }

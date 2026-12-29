@@ -16,18 +16,23 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
-use std::sync::OnceLock;
+use std::sync::{LazyLock, OnceLock};
 
+use regex::Regex;
 use serde::{Deserialize, Serialize};
 
 use crate::dispositivo::{
     ano_da_redacao, artigos_colados, maior_paragrafo, mesmo_texto, parte_citada, rotulo_do_artigo,
-    Parte,
+    texto_vigente, Parte,
 };
 use crate::extrair::{extrair_citacoes, mencoes_nao_classificadas, primeiros, Citacao, Tipo};
 use crate::normas::{
     antecessora, eh_edicao_datada, mesmo_ano, nomes_por_extenso, normalizar_artigo,
     numero_da_norma, numero_do_artigo, resolver_alias, sem_a_cauda, separar_ano, variantes_milhar,
+};
+use crate::vigencia::{
+    artigo_fora_da_vigencia, fora_da_vigencia, inicio_da_norma, norma_posterior, revogado_depois,
+    segue_os_fatos,
 };
 
 /// Abaixo disto o acervo está ausente ou vazio: nada vira 🔴.
@@ -329,6 +334,12 @@ impl Acervo {
         self.normas.contains_key(&id).then_some(id)
     }
 
+    /// O ano da norma, do nome que o acervo dá a ela.
+    fn ano_da_norma(&self, id: &str) -> Option<i32> {
+        let do_nome = self.numeros.values().filter(|(dono, _)| dono == id);
+        do_nome.filter_map(|(_, ano)| ano.map(ano_inteiro)).min()
+    }
+
     fn id_pelo_nome(&self, nome: &str) -> Option<String> {
         let candidatos = sem_a_cauda(nome);
         candidatos.iter().find_map(|n| self.nomes.get(n)?.clone())
@@ -560,13 +571,24 @@ fn veredito_do_artigo(
             );
             return (Some(id), fora(motivo));
         }
-        if let Some(motivo) = ano_fatos.and_then(|a| crate::vigencia::fora_da_vigencia(t, a)) {
-            return (Some(id), Veredito::ForaDaVigencia { motivo });
-        }
-        let parte = com_partes.then(|| veredito_da_parte(c, &id, t, acervo));
-        let veredito = parte.flatten().unwrap_or_else(|| Veredito::Confirmada {
+        let citado = c.dispositivo.as_deref().filter(|_| com_partes);
+        let parte = citado.map_or(Parte::Artigo, |citado| parte_citada(citado, "", t));
+        let veredito = veredito_da_parte(c, &id, &parte, acervo);
+        let veredito = veredito.unwrap_or_else(|| Veredito::Confirmada {
             trecho: primeiros(t, 220),
         });
+        // A parte que não existe continua 🔴 em qualquer data.
+        if !matches!(veredito, Veredito::Inexistente { .. }) {
+            let inicio = inicio_da_norma(&id)
+                .or_else(|| acervo.ano_da_norma(&id))
+                .or(ano.map(ano_inteiro));
+            let motivo = ano_fatos
+                .filter(|_| segue_os_fatos(&id))
+                .and_then(|fatos| motivo_da_vigencia(c, inicio, &parte, t, fatos));
+            if let Some(motivo) = motivo {
+                return (Some(id), Veredito::ForaDaVigencia { motivo });
+            }
+        }
         return (Some(id), veredito);
     }
     let sem_milhar = chave.replace('.', "");
@@ -633,15 +655,58 @@ fn veredito_do_artigo(
     (Some(id), veredito)
 }
 
+/// Por que o texto citado podia não valer no ano dos fatos. Olha só a parte citada: o § 5º incluído
+/// depois não põe em dúvida o § 1º.
+fn motivo_da_vigencia(
+    c: &Citacao,
+    inicio: Option<i32>,
+    parte: &Parte,
+    artigo: &str,
+    fatos: i32,
+) -> Option<String> {
+    let posterior = inicio.and_then(|ano| norma_posterior(ano, fatos));
+    posterior.or_else(|| match parte {
+        Parte::Artigo => artigo_fora_da_vigencia(&texto_vigente(artigo), artigo, fatos),
+        Parte::Texto { citado, .. } if so_o_caput(c) => {
+            artigo_fora_da_vigencia(citado, artigo, fatos)
+        }
+        Parte::Texto { citado, .. } => fora_da_vigencia(citado, artigo, fatos),
+        Parte::SemVigor(_) => revogado_depois(artigo, fatos),
+        Parte::NaoExiste(_) | Parte::NaoLida => None,
+    })
+}
+
+/// "art. 5º, caput": o texto dele traz também os incisos, que a citação não quis.
+fn so_o_caput(c: &Citacao) -> bool {
+    static CAPUT: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        Regex::new(
+            r"(?i)^\W*(?:art[a-z]*\.?\s*[\d.]+[^\s,]*\W*)?caput(?:\W*d[oe]\s+art\S*\s+\S+)?\W*$",
+        )
+        .ok()
+    });
+    let citado = c.dispositivo.as_deref().unwrap_or_default();
+    CAPUT.as_ref().is_some_and(|r| r.is_match(citado))
+}
+
+/// "Lei 9.099/95" é de 1995 e "Lei 14.133/21", de 2021.
+fn ano_inteiro(ano: u32) -> i32 {
+    let ano = i32::try_from(ano).unwrap_or(i32::MAX);
+    match ano {
+        0..=39 => ano + 2000,
+        40..=99 => ano + 1900,
+        _ => ano,
+    }
+}
+
 /// O veredito do parágrafo, do inciso e da alínea citados, quando o artigo existe.
-fn veredito_da_parte(c: &Citacao, id: &str, artigo: &str, acervo: &Acervo) -> Option<Veredito> {
+fn veredito_da_parte(c: &Citacao, id: &str, parte: &Parte, acervo: &Acervo) -> Option<Veredito> {
     let citado = c.dispositivo.as_deref()?;
     let numero = c.artigo.as_deref().unwrap_or_default();
-    let parte = match parte_citada(citado, "", artigo) {
+    let parte = match parte {
         Parte::Artigo => return None,
         Parte::Texto { citado, .. } => {
             return Some(Veredito::Confirmada {
-                trecho: primeiros(&citado, 220),
+                trecho: primeiros(citado, 220),
             });
         }
         Parte::NaoLida => {
@@ -711,7 +776,8 @@ pub fn verificar_so_artigos(texto: &str, acervo: &Acervo) -> Relatorio {
     conferir(texto, acervo, None, false)
 }
 
-/// Como [`verificar`], e com o ano dos fatos marca ⏳ a redação posterior a ele.
+/// Como [`verificar`], e com o ano dos fatos marca ⏳ o que podia não valer nele: a redação ou a
+/// norma posterior, e o texto que só foi revogado depois.
 pub fn verificar_na_data(texto: &str, acervo: &Acervo, ano_fatos: Option<i32>) -> Relatorio {
     conferir(texto, acervo, ano_fatos, true)
 }
@@ -1056,6 +1122,54 @@ mod tests {
         assert!(matches!(r.itens[0].veredito, Veredito::Confirmada { .. }));
         let r = verificar("art. 6º do CDC", &a);
         assert!(matches!(r.itens[0].veredito, Veredito::Confirmada { .. }));
+    }
+
+    #[test]
+    fn a_vigencia_olha_so_a_parte_citada() {
+        let artigo = "O contrato:\n\n**§ 1º** Vale.\n\n**§ 2º** (Revogado pela Lei nº 13.467, \
+                      de 2017)\n\n**§ 3º** Cai. (Incluído pela Lei nº 14.181, de 2021)";
+        let a = Acervo::de_memoria(vec![
+            (
+                "cdc",
+                vec![
+                    ("6", artigo),
+                    (
+                        "7",
+                        "Vale.\n\n**§ 1º** Cai. (Redação dada pela Lei nº 14.181, de 2021)",
+                    ),
+                    (
+                        "8",
+                        "São:\n\nI - um;\n\nII - dois. (Incluído pela Lei nº 14.181, de 2021)",
+                    ),
+                ],
+            ),
+            ("codigo-processo-civil", vec![("6", artigo)]),
+            ("lei-13966", vec![("1", "A franquia.")]),
+        ])
+        .com_linha_de_base(HashMap::new());
+        let marca = |texto: &str, ano| {
+            let r = verificar_na_data(texto, &a, Some(ano));
+            classe(&r.itens[0])
+        };
+        assert_eq!(marca("art. 6º, § 1º, do CDC", 2015), "confirmada");
+        // O parágrafo incluído depois não muda o artigo nem o caput; o reescrito, sim.
+        assert_eq!(marca("art. 6º do CDC", 2015), "confirmada");
+        assert_eq!(marca("art. 6º, caput, do CDC", 2015), "confirmada");
+        assert_eq!(marca("art. 7º do CDC", 2015), "vigencia");
+        assert_eq!(marca("art. 8º, caput, do CDC", 2015), "confirmada");
+        assert_eq!(marca("art. 8º, caput e II, do CDC", 2015), "vigencia");
+        assert_eq!(marca("art. 6º, § 3º, do CDC", 2015), "vigencia");
+        assert_eq!(marca("art. 6º, § 3º, do CDC", 2022), "confirmada");
+        // Revogado em 2017: em 2015 ainda valia, em 2018 já não.
+        assert_eq!(marca("art. 6º, § 2º, do CDC", 2015), "vigencia");
+        assert_eq!(marca("art. 6º, § 2º, do CDC", 2018), "fora");
+        // A norma que ainda não existia.
+        assert_eq!(marca("art. 6º, § 1º, do CDC", 1985), "vigencia");
+        assert_eq!(marca("art. 1º da Lei 13.966/2019", 2015), "vigencia");
+        assert_eq!(marca("art. 1º da Lei 13.966/2019", 2022), "confirmada");
+        // A parte falsa não vira ⏳, e a lei de processo não segue a data dos fatos.
+        assert_eq!(marca("art. 6º, § 9º, do CDC", 1985), "inexistente");
+        assert_eq!(marca("art. 6º, § 3º, do CPC", 2015), "confirmada");
     }
 
     #[test]

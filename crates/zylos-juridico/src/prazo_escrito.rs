@@ -165,7 +165,7 @@ pub(crate) fn extenso(s: &str) -> Option<u32> {
     })
 }
 /// O pedaço de regex que casa o que [`extenso`] lê.
-const EXTENSO: &str = "(?:(?:(?:vinte|trinta|quarenta|cinquenta|sessenta|setenta|oitenta|noventa)(?: e (?:uma|um|dois|duas|tres|quatro|cinco|seis|sete|oito|nove))?)|dezesseis|dezessete|dezoito|dezenove|dez|onze|doze|treze|quatorze|catorze|quinze|uma|um|dois|duas|tres|quatro|cinco|seis|sete|oito|nove)";
+pub(crate) const EXTENSO: &str = "(?:(?:(?:vinte|trinta|quarenta|cinquenta|sessenta|setenta|oitenta|noventa)(?: e (?:uma|um|dois|duas|tres|quatro|cinco|seis|sete|oito|nove))?)|dezesseis|dezessete|dezoito|dezenove|dez|onze|doze|treze|quatorze|catorze|quinze|uma|um|dois|duas|tres|quatro|cinco|seis|sete|oito|nove)";
 /// Os últimos `n` caracteres.
 pub(crate) fn fim_de(s: &str, n: usize) -> &str {
     match s.char_indices().rev().nth(n.saturating_sub(1)) {

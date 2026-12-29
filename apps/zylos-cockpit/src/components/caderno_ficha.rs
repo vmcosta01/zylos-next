@@ -5,6 +5,7 @@ use leptos::prelude::*;
 use serde_json::{json, Value};
 use wasm_bindgen_futures::spawn_local;
 
+use super::autos_mapa::MapaDosAutos;
 use super::caderno_panel::{data_hora, itens, txt, url, Editor, BASE};
 use super::painel_dia::{linha, Bloco, Linha};
 use crate::gateway_http as http;
@@ -376,6 +377,7 @@ fn ficha(ed: Editor, f: Value, sozinha: bool) -> impl IntoView {
             {f["parado"].as_str().map(|p| view! { <p>{crate::t!("Parado: ", "Stalled: ")}{p.to_string()}</p> })}
             {itens(&f["graus"]).iter().map(|g| grau(ed, aberta, &processo, g)).collect_view()}
             {casos(&f)}
+            {(f["leitura"] == "lido").then(|| view! { <MapaDosAutos ed processo /> })}
         </details>
     }
 }

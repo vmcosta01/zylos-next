@@ -81,6 +81,9 @@ pub struct Delegado {
     /// do próprio limite de tempo.
     #[serde(default)]
     pub segundos_parado: f64,
+    /// A filha mudou arquivos e o papel dela não deixa rodar testes: quem chamou testa.
+    #[serde(default)]
+    pub sem_testar: bool,
 }
 
 /// Mais caracteres da resposta da filha que voltam ao pai. O contexto da filha (as buscas, as
@@ -556,6 +559,7 @@ impl Delegacao {
                 "custo_usd": fim.gasto.custo_usd.unwrap_or(0.0),
                 "tokens": fim.gasto.tokens(),
                 "segundos_parado": fim.segundos_parado,
+                "sem_testar": fim.sem_testar,
                 "fontes_lidas": fim.fontes_lidas,
                 "falhou": falhou,
                 "pronto_quando": conferencia,
@@ -839,6 +843,7 @@ mod tests {
             gasto: Gasto::default(),
             fontes_lidas: vec![],
             segundos_parado: 0.0,
+            sem_testar: false,
         };
         let (texto, erro) = resultado_para_o_pai("pesquisadora", &d);
         assert!(texto.contains("NÃO VERIFICADO"));
@@ -937,6 +942,7 @@ mod tests {
                 gasto: Gasto::default(),
                 fontes_lidas: vec![],
                 segundos_parado: 0.0,
+                sem_testar: false,
             };
             abrir_envelope(&mut d);
             resultado_para_o_pai("x", &d)
@@ -982,6 +988,7 @@ mod tests {
             gasto: Gasto::default(),
             fontes_lidas: vec![],
             segundos_parado: 0.0,
+            sem_testar: false,
         };
         let (t, falhou) = resultado_para_o_pai("pesquisador", &d);
         assert!(!falhou);

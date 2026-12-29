@@ -96,6 +96,77 @@ O que mudou depois desta medida, ainda sem nova medida completa:
 
 Com a correção, 3 das 8 respostas certas sobre valores que mudaram vieram com um aviso à toa. A regra acima nasceu daí: medido de novo com ela, no mesmo dia, deu 8 de 8, 8 de 8, nenhum aviso à toa e nenhuma origem inventada.
 
+## O segundo modelo que confere o sentido (89.13)
+
+`sentido.json` foi fechado antes do código: 40 fatos e 20 respostas curtas inventados, cada um com uma versão certa e uma errada, embaralhados. Medido em 27/12/2026 com `claude-sonnet-5-5`, 20 por pedido:
+
+| lista | errados barrados | certos recusados |
+|---|---|---|
+| fatos | 40 de 40 | 1 de 40 |
+| respostas curtas | 20 de 20 | 0 de 20 |
+
+Uma primeira medida não valeu: certo e errado vinham alternados, e o modelo podia adivinhar pela ordem. Os casos são curtos e de uma pessoa só; texto comprido pode ser mais difícil.
+
+## As 120 perguntas de novo, com o programa corrigido (28/12/2026)
+
+No PC, com o mesmo modelo e a busca única, já com o lado a lado (commit `f5833930`). O exemplo ainda não ligava o segundo modelo, como o gateway faz: estes números são sem a conferência do sentido (89.13). Entre parênteses, a medida de 26/12:
+
+| tipo | texto certo | origem certa | conflito mostrado |
+|---|---|---|---|
+| conflito | não conta | não conta | 0,53 (0,00) |
+| mudou | 1,00 (0,93) | 1,00 (1,00) | não conta |
+| sem_resposta | 1,00 (1,00) | não conta | não conta |
+| um_assunto | 1,00 (0,97) | 1,00 (1,00) | não conta |
+| varios | 0,83 (0,86) | 0,97 (0,94) | não conta |
+| geral | 0,87 (0,78) | 0,92 (0,83) | não conta |
+
+Nenhuma origem inventada. Em "varios", 5 dos 6 erros têm o conteúdo certo e perdem na forma ("prestações" onde a régua espera "parcelas"); o outro disse "Não achei" sem razão. Dos 15 conflitos, 8 mostraram os dois valores, 2 deram um só com o aviso e 5 deram um só sem aviso nenhum.
+
+## O valor que não bate, dito com outras palavras
+
+Os 5 conflitos calados tinham os dois registros na busca. A comparação era por palavras, e "casa" não encontra "imóvel". Agora as palavras só levantam a suspeita, e um segundo modelo decide. `outro-valor.json` foi fechado antes do código, com 40 casos inventados. Medido em 28/12/2026 com `claude-sonnet-5-5`, 8 por pedido:
+
+| | avisos certos | avisos à toa |
+|---|---|---|
+| só o juízo do modelo | 20 de 20 | 2 de 20 |
+| e registro mais velho nunca é "mais novo" | 20 de 20 | 0 de 20 |
+
+A segunda linha é uma regra posta depois de ver os dois erros, em que o modelo trocou a ordem dos registros; por isso esse 0 vale menos que uma medida em casos novos.
+
+Nas 120 respostas acima, que não serviram para ajustar nada aqui, 40 levantam suspeita (101 valores). O modelo aponta os 5 conflitos calados e 1 aviso à toa: proposta de acordo tomada por salário. Custo: um pedido a mais, de até 4 mil tokens nestas respostas, em uma de cada três.
+
+### A resposta que sai depois da conferência
+
+Medido no PC em 28/12/2026, uma rodada, já com os dois pedidos ao segundo modelo ligados. As 15 perguntas de conflito, contra a medida anterior, sem o segundo modelo:
+
+| a resposta | antes | agora |
+|---|---|---|
+| mostra os dois valores | 8 | 7 |
+| dá um e avisa que há outro | 2 | 7 |
+| dá um e não avisa | 5 | 0 |
+| "Não achei" | 0 | 1 |
+
+O "Não achei" é de "quanto custou a obra da fachada?": os registros só trazem a estimativa da primeira parte e o orçamento do bloco B. Numa outra ("quanto custou o reparo da parede?"), a resposta dá o valor de um orçamento e sai também com o aviso de que o trecho pode não dizer isso. Nas duas a pergunta da régua trata orçamento como custo, e o zylos não.
+
+Das 15 perguntas em que o valor mudou, 11 foram feitas: 11 certas, todas com o valor atual e a origem certa, e nenhum aviso à toa. As outras 4 não rodaram por falta de tempo.
+
+## O cliente pelo número (89.15)
+
+`donos.json`, sem modelo: dos 20 documentos sem o nome do cliente, 17 foram para o cliente certo, 3 ficaram em dúvida e nenhum foi para o errado. As armadilhas e as 7 perguntas saíram todas certas.
+
+## A pergunta de várias partes (89.16): ficou de fora
+
+A ideia era dividir a pergunta ("quem assinou e quando vence?") e buscar cada parte. Só com a busca por palavras parecia ajudar: chegavam todos os trechos que respondem em 35 das 35 perguntas de vários assuntos, contra 29. Com a busca por significado, a que o zylos usa, eles já chegam em 35 sem dividir.
+
+Medido no PC em 28/12/2026 com `claude-sonnet-5-5`, uma rodada de cada lado, mesmo programa:
+
+| | texto certo | origem certa | letras lidas por pergunta |
+|---|---|---|---|
+| pergunta inteira | 32 de 35 (0,91) | 34 de 35 | 6,7 mil |
+| dividida em partes | 33 de 35 (0,94) | 34 de 35 | 8,9 mil |
+
+A única diferença é a forma de uma resposta, então o ganho não é da divisão, e ela custa um terço a mais de texto. Pelo combinado (só fica se a medida melhorar), o código saiu.
+
 ## A busca de conversas (89.1b e 89.4b)
 
 Medido no CI em 26/12/2026 com as 36 perguntas públicas em português do `huggingface/recall-eval`, sobre 153 conversas (38.476 mensagens). Para repetir: `cargo run -p zylos-exemplos --example busca_conversas -- <pasta>`. Conta quantas perguntas têm a mensagem certa entre os 8 primeiros achados.
@@ -107,3 +178,16 @@ Medido no CI em 26/12/2026 com as 36 perguntas públicas em português do `huggi
 | a troca, na ordem da lista única | 27 de 36 | 25 | 16 | 0,557 |
 
 A troca subiu 7 perguntas, mas não chegou às 32 do aceite: por isso a 89.4c (busca pelo sentido, com reordenação) entra. Pela tabela dos autores, só por palavras se acha 28.
+
+### Pelo sentido (89.4c)
+
+Medido no CI em 27/12/2026, com as mesmas perguntas. O vetor é do pedido com a resposta final (`multilingual-e5-large`, 1.242 trocas em 601 s no processador do CI), e a lista das palavras e a do sentido se somam pela posição.
+
+| como procura | nos 8 primeiros | MRR | espera a mais por pergunta |
+|---|---|---|---|
+| palavras, reordenadas por um segundo modelo | 32 de 36 | 0,796 | 5,7 s |
+| só o sentido | 31 de 36 | 0,729 | o vetor da pergunta |
+| **palavras e sentido (escolhida)** | **33 de 36** | 0,716 | o vetor da pergunta |
+| palavras e sentido, reordenados | 35 de 36 | 0,810 | 5,7 s |
+
+A reordenação acha mais duas e ficou de fora pela espera. Esses números são da lista de conversas, antes de ela se juntar aos outros lugares na lista única. Na ordem da lista única, o caminho que a pessoa usa, também são 33 de 36 entre os 8 primeiros, com menos acertos no primeiro lugar (14 contra 21; MRR 0,579), medido no CI em 28/12/2026.

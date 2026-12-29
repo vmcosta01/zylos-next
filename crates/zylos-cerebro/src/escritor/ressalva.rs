@@ -3,7 +3,7 @@
 //! A conferência das palavras (`zylos_verification::citacao`) não olha palavra curta, e "O cliente
 //! aceitou o acordo" passava com a prova "O cliente não aceitou o acordo". Aqui também só se
 //! compara palavra, sem modelo: na dúvida o fato é recusado. Quem fez o quê ("Maria deve a
-//! Joana" e o contrário) não é conferido.
+//! Joana" e o contrário) fica para o segundo modelo, em [`super::sentido`].
 
 use std::collections::BTreeSet;
 

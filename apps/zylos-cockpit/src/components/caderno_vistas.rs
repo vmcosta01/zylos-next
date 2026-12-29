@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::spawn_local;
 
+use super::caderno_donos::DeQuemE;
 use super::caderno_mapa::{arranjar, LADO};
 use super::caderno_panel::{data_hora, itens, txt, url, Editor, BASE};
 use super::caderno_saude::{frase_do_conserto, RevisaoDeSaude};
@@ -333,8 +334,30 @@ pub fn Mudancas(ed: Editor) -> impl IntoView {
                 }).collect_view().into_any()
             })}
         </div>
+        <DeQuemE ed />
         <RevisaoDeSaude ed ao_mudar=Callback::new(move |()| carregar()) />
         <PaginasAutomaticas ed ao_escrever=Callback::new(move |()| carregar()) />
+    }
+}
+
+/// O campo de escolher um bot; `nenhum` é o texto da opção vazia.
+fn escolher_bot(
+    rotulo: &'static str,
+    nenhum: &'static str,
+    bots: RwSignal<Vec<(String, String)>>,
+    escolhido: RwSignal<String>,
+) -> impl IntoView {
+    view! {
+        <label class="muted">{rotulo}
+            <select class="input" prop:value=move || { bots.track(); escolhido.get() }
+                on:change=move |ev| escolhido.set(event_target_value(&ev))>
+                <option value="">{nenhum}</option>
+                {move || bots.get().into_iter().map(|(nome, exibido)| {
+                    let este = nome.clone();
+                    view! { <option value=nome selected=move || escolhido.get() == este>{exibido}</option> }
+                }).collect_view()}
+            </select>
+        </label>
     }
 }
 
@@ -344,12 +367,14 @@ fn PaginasAutomaticas(ed: Editor, ao_escrever: Callback<()>) -> impl IntoView {
     let bots = RwSignal::new(Vec::<(String, String)>::new());
     let ligada = RwSignal::new(false);
     let bot = RwSignal::new(String::new());
+    let conferente = RwSignal::new(String::new());
     let teto = RwSignal::new(String::new());
     let ocupado = RwSignal::new(false);
     let mostrar = move |v: Value| {
         let ajuste = &v["ajuste"];
         let _ = ligada.try_set(ajuste["ligada"] == true);
         let _ = bot.try_set(txt(&ajuste["bot"]));
+        let _ = conferente.try_set(txt(&ajuste["conferente"]));
         let _ = teto.try_set(decimal(ajuste["teto_usd"].to_string()));
         let _ = estado.try_set(Some(v));
     };
@@ -383,7 +408,8 @@ fn PaginasAutomaticas(ed: Editor, ao_escrever: Callback<()>) -> impl IntoView {
             ));
         };
         let ajuste = json!({
-            "ligada": ligada.get_untracked(), "bot": bot.get_untracked(), "teto_usd": teto_usd,
+            "ligada": ligada.get_untracked(), "bot": bot.get_untracked(),
+            "conferente": conferente.get_untracked(), "teto_usd": teto_usd,
         });
         spawn_local(async move {
             match http::put_json_detalhado::<_, Value>(&format!("{BASE}/escrita"), &ajuste).await {
@@ -426,22 +452,15 @@ fn PaginasAutomaticas(ed: Editor, ao_escrever: Callback<()>) -> impl IntoView {
     view! {
         <h3>{crate::t!("Páginas que se escrevem", "Pages that write themselves")}</h3>
         <p class="muted">{crate::t!(
-            "Ligado, um bot seu lê as notas, os documentos e as conversas novas e guarda os fatos em páginas por assunto. O texto vai para o modelo desse bot. Suas notas nunca mudam.",
-            "When on, one of your bots reads new notes, documents and conversations and keeps the facts in pages by subject. The text goes to that bot's model. Your notes never change."
+            "Ligado, um bot seu lê as notas, os documentos e as conversas novas e guarda os fatos em páginas por assunto. Outro bot pode conferir se cada fato diz o mesmo que o texto. O texto vai para os modelos desses bots. Suas notas nunca mudam.",
+            "When on, one of your bots reads new notes, documents and conversations and keeps the facts in pages by subject. Another bot can check that each fact says what the text says. The text goes to those bots' models. Your notes never change."
         )}</p>
         <form class="caderno-escrita-automatica" data-teste="cerebro-escrita" on:submit=salvar>
             <label><input type="checkbox" prop:checked=move || ligada.get()
                 on:change=move |ev| ligada.set(event_target_checked(&ev)) />
                 " " {crate::t!("Escrever páginas sozinho", "Write pages by itself")}</label>
-            <label class="muted">{crate::t!("Bot que escreve", "Bot that writes")}
-                <select class="input" prop:value=move || { bots.track(); bot.get() } on:change=move |ev| bot.set(event_target_value(&ev))>
-                    <option value="">{crate::t!("Escolha um bot", "Pick a bot")}</option>
-                    {move || bots.get().into_iter().map(|(nome, exibido)| {
-                        let este = nome.clone();
-                        view! { <option value=nome selected=move || bot.get() == este>{exibido}</option> }
-                    }).collect_view()}
-                </select>
-            </label>
+            {escolher_bot(crate::t!("Bot que escreve", "Bot that writes"), crate::t!("Escolha um bot", "Pick a bot"), bots, bot)}
+            {escolher_bot(crate::t!("Bot que confere", "Bot that checks"), crate::t!("O mesmo que escreve", "The one that writes"), bots, conferente)}
             <label class="muted">{crate::t!("Limite por dia, em dólares", "Daily limit, in dollars")}
                 <input class="input" inputmode="decimal" prop:value=move || teto.get()
                     on:input=move |ev| teto.set(event_target_value(&ev)) />
@@ -696,6 +715,9 @@ pub fn Fatos(ed: Editor) -> impl IntoView {
                                         <input type="checkbox" prop:checked=move || marcados.with(|m| m.contains_key(&i))
                                             on:change=move |ev| marcados.update(|m| if event_target_checked(&ev) { m.insert(i, ()); } else { m.remove(&i); }) />
                                         " " {txt(&f["fato"])} " " <span class="muted">{data_hora(&txt(&f["data"]))}</span>
+                                        {f["terminou"].as_str().map(|d| view! {
+                                            " " <span class="muted">{crate::tf!("Já não vale: terminou em {}", "No longer valid: ended on {}", data_hora(d))}</span>
+                                        })}
                                     </label>
                                     {match f["trecho"].as_str() {
                                         Some(t) => view! {
