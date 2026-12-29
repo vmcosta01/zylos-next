@@ -21,7 +21,7 @@ const MAX_NOMES: usize = 10;
 #[derive(Debug, Clone)]
 pub struct Nomes(Vec<Vec<String>>);
 
-fn palavras(texto: &str) -> Vec<String> {
+pub(crate) fn palavras(texto: &str) -> Vec<String> {
     dobrar(texto)
         .split(|c: char| !c.is_alphanumeric())
         .filter(|p| !p.is_empty())

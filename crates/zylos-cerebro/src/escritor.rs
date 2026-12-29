@@ -7,6 +7,7 @@
 
 pub mod donos;
 mod esquecer;
+mod lugar;
 mod ressalva;
 pub mod saude;
 pub mod sentido;
@@ -112,7 +113,7 @@ pub struct Falha {
 pub trait Redator: Send + Sync {
     /// O máximo que [`Redator::propor`] pode gastar com esta fonte. É reservado antes da chamada.
     fn custo_maximo(&self, fonte: &Fonte) -> f64;
-    /// `paginas`: os títulos que o cliente já tem, para o modelo reusar.
+    /// `paginas`: os títulos das páginas de que a fonte fala, para o modelo reusar.
     async fn propor(&self, fonte: &Fonte, paginas: &[String]) -> Result<Rascunho, Falha>;
 }
 
@@ -121,7 +122,7 @@ pub trait Redator: Send + Sync {
 pub struct Rodada {
     pub fontes: usize,
     pub fatos: usize,
-    /// Propostas sem prova na fonte, ou que dizem outra coisa.
+    /// Propostas sem prova na fonte, que dizem outra coisa ou iriam para a página de outro.
     pub recusados: usize,
     pub falhas: usize,
     /// Parou para não passar do teto do dia; o resto espera na fila.
@@ -237,7 +238,8 @@ impl Escritor {
                         rodada.no_teto = true;
                         break;
                     }
-                    let titulos = self.titulos(item.fonte.cliente.as_deref())?;
+                    let paginas = self.paginas_da_fonte(&item.fonte)?;
+                    let titulos: Vec<String> = paginas.into_iter().map(|p| p.titulo).collect();
                     let r = redator.propor(&item.fonte, &titulos).await;
                     let custo = match &r {
                         Ok(r) => r.custo_usd,
@@ -266,6 +268,7 @@ impl Escritor {
                 .into_iter()
                 .filter_map(|p| provada(p, &item.fonte))
                 .collect();
+            let provadas = self.no_lugar(&item.fonte, provadas)?;
             let conferidas = self
                 .conferir_sentido(conferente, &item.fonte, provadas, teto_usd, hoje)
                 .await?;
@@ -351,15 +354,6 @@ impl Escritor {
             params![n, motivo, MAX_TENTATIVAS],
         )?;
         Ok(())
-    }
-
-    fn titulos(&self, cliente: Option<&str>) -> Result<Vec<String>, Erro> {
-        let paginas = self.cerebro.listar(cliente)?;
-        Ok(paginas
-            .into_iter()
-            .filter(|p| p.tipo != Tipo::Nota && p.cliente.as_deref() == cliente)
-            .map(|p| p.titulo)
-            .collect())
     }
 
     /// Escreve os fatos provados. Devolve quantos entraram.
@@ -759,7 +753,9 @@ pub fn pedido(fonte: &Fonte, paginas: &[String]) -> String {
          - `fato` usa as palavras do trecho, sem somar nem supor nada.\n\
          - O `fato` guarda o \"não\", o \"só\", o \"se\" e o \"salvo\" da frase de onde saiu.\n\
          - Um fato por item. Sem fato que valha, responda [].\n\
-         - Use o nome de uma página que já existe quando o assunto for o mesmo.\n\n\
+         - `pagina` é de quem ou do que o fato fala. O fato de uma pessoa ou empresa nunca vai \
+         para a página de outra.\n\
+         - Use o nome de uma página que já existe só quando o fato for sobre ela.\n\n\
          Páginas que já existem:\n{paginas}\n\n\
          Título: {}\nData: {}\n\nTexto:\n{}",
         fonte.titulo, fonte.data, fonte.texto
