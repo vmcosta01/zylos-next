@@ -30,7 +30,7 @@ pub(crate) fn conferir_saidas(lista: &Path, saidas: &[(&str, &str)]) -> Result<(
         }
         let linhas: Vec<String> = achados.iter().map(|a| a.linha.to_string()).collect();
         mensagens.push(format!(
-            "termo proibido em {lugar}, linha(s) {}",
+            "termo proibido ({lugar}, linha(s) {})",
             linhas.join(", ")
         ));
     }
