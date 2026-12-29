@@ -86,7 +86,7 @@ enum AcaoMods {
     Catalogo { arquivo: Option<PathBuf> },
     /// Instala ou atualiza um mod de um catálogo assinado (depois você aprova as permissões).
     /// Sem `--catalogo`, procura nas fontes; de fonte comunitária, pede confirmação.
-    /// Atualização que pede permissão nova também pergunta: sem o seu sim, a versão atual fica
+    /// Atualização que pede permissão nova também pergunta: sem o seu sim, a versão atual fica.
     Instalar {
         nome: String,
         #[arg(long)]

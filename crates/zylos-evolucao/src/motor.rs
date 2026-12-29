@@ -133,7 +133,8 @@ impl Motor {
     }
 
     /// Roda o curador se já é hora (ocioso o bastante e no máximo a cada 7 dias): arquiva as
-    /// skills paradas e grava a marca. `juiz` compara o arquivamento com as ideias já recusadas. Devolve o relatório quando rodou.
+    /// skills paradas e grava a marca. `juiz` compara o arquivamento com as ideias já recusadas.
+    /// Devolve o relatório quando rodou.
     pub async fn curar_se_preciso(
         &self,
         agora: DateTime<Utc>,
