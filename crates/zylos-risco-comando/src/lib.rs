@@ -416,7 +416,7 @@ fn avaliar_interno(command: &str, ctx: &ContextoRisco) -> Avaliacao {
 ///
 /// As opções são os raios de explosão em `snake_case`; a escolha da regra é
 /// o raio devolvido. O estado traz os achados da regra, o número de partes e o
-/// comando por [`enxuto::comando_enxuto`], sem o que é da pessoa.
+/// comando por `enxuto::comando_enxuto`, sem o que é da pessoa.
 pub fn caso_para_sombra(command: &str, avaliacao: &Avaliacao) -> zylos_decisor::Caso {
     let mut estado = String::new();
     for achado in &avaliacao.achados {
