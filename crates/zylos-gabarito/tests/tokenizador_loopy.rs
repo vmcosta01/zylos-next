@@ -25,6 +25,7 @@ const TEXTOS: &[&str] = &[
     " ",
     "\t\t",
     "linha\rsolta e\r\nmais",
+    "a \n \nb don'T WE'Re !hello",
 ];
 
 const ESPECIAIS: &[&str] = &[

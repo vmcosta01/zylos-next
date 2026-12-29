@@ -454,6 +454,9 @@ mod testes {
         assert_eq!(pedacos("(ação) ->\n"), ["(ação", ")", " ->\n"]);
         assert_eq!(pedacos("\tfn"), ["\tfn"]);
         assert_eq!(pedacos("a\rb\nc"), ["a", "\r", "b", "\n", "c"]);
+        // \s* engole também as quebras do meio: o pedaço vai até a última.
+        assert_eq!(pedacos("a \n \nb"), ["a", " \n \n", "b"]);
+        assert_eq!(pedacos("don'T"), ["don", "'T"]);
         assert_eq!(pedacos("e\u{301}"), ["e\u{301}"]);
         assert_eq!(pedacos(""), Vec::<&str>::new());
         let texto = "Art. 5º, §2º — O juiz (TJES) decidiu: 'll ok?\r\n\tfim  ";
