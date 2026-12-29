@@ -21,9 +21,16 @@ pub struct Documento {
     pub pelo_modelo: BTreeSet<u32>,
     pub pelo_programa: BTreeSet<u32>,
     pub procurou: bool,
+    /// Um programa abriu o arquivo por outra ferramenta, que não conta partes.
+    pub por_fora: bool,
 }
 
 impl Documento {
+    /// Só o nome do arquivo, sem as pastas.
+    pub fn arquivo(&self) -> &str {
+        self.nome.rsplit('/').next().unwrap_or(&self.nome)
+    }
+
     /// Partes que não estão em nenhum dos dois conjuntos.
     pub fn faltam(&self) -> Vec<u32> {
         (1..=self.partes)
@@ -57,6 +64,7 @@ pub fn juntar(leituras: &[Leitura]) -> Vec<Documento> {
                 pelo_modelo: BTreeSet::new(),
                 pelo_programa: BTreeSet::new(),
                 procurou: false,
+                por_fora: false,
             };
             (impressao.to_string(), d)
         };
@@ -157,7 +165,7 @@ pub fn decidir(docs: &[Documento], tarefa: &str, ja_voltou: &mut bool) -> Decisa
     let quer_tudo = quer_tudo(tarefa);
     let pendentes: Vec<&Documento> = docs
         .iter()
-        .filter(|d| !d.faltam().is_empty() && (quer_tudo || !d.procurou))
+        .filter(|d| !d.por_fora && !d.faltam().is_empty() && (quer_tudo || !d.procurou))
         .collect();
     if pendentes.is_empty() {
         return Decisao::Entregar(None);

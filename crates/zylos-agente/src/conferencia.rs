@@ -104,7 +104,10 @@ fn leitura(e: &mut Execucao) -> Option<Achado> {
             })
         })
         .collect();
-    let docs = documentos_lidos::juntar(&leituras);
+    let mut docs = documentos_lidos::juntar(&leituras);
+    for d in &mut docs {
+        d.por_fora = lido_por_fora(e, d.arquivo());
+    }
     let acao = match documentos_lidos::decidir(&docs, &e.tarefa, &mut e.conferencia.leitura) {
         documentos_lidos::Decisao::Entregar(None) => return None,
         documentos_lidos::Decisao::Entregar(Some(a)) => Acao::Avisar(a),
@@ -126,6 +129,23 @@ fn leitura(e: &mut Execucao) -> Option<Achado> {
         qual: "leitura",
         detalhe: json!(detalhe),
         acao,
+    })
+}
+
+/// Código que leu o arquivo por outro caminho pode ter lido tudo, e não há como contar as partes.
+/// `arquivos.ler` só entra com faixa de linhas e dentro de um programa: direto, ou sem faixa, ele
+/// entrega só um recorte.
+fn lido_por_fora(e: &Execucao, arquivo: &str) -> bool {
+    e.passos.iter().filter_map(|p| p.ferramenta()).any(|f| {
+        let de_codigo = match f.nome.as_str() {
+            "arquivos.ler" => {
+                !f.pai.is_null()
+                    && (!f.argumentos["inicio_linha"].is_null()
+                        || !f.argumentos["max_linhas"].is_null())
+            }
+            nome => nome.starts_with("codigo.executar"),
+        };
+        !f.erro && de_codigo && f.argumentos.to_string().contains(arquivo)
     })
 }
 

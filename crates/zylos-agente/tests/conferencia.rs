@@ -45,7 +45,7 @@ impl Cerebro for Roteiro {
             .lock()
             .unwrap()
             .pop_front()
-            .expect("o roteiro acabou"))
+            .unwrap_or_else(|| panic!("o roteiro acabou: {msgs:?}")))
     }
 }
 
@@ -90,7 +90,11 @@ async fn rodar(
     falas: Vec<RespostaConversa>,
 ) -> (Execucao, Vec<String>) {
     let mut r = Registro::com_embutidas();
-    for f in zylos_ferramentas::documento_inteiro::ferramentas() {
+    let arquivos = zylos_ferramentas::arquivos::todas();
+    for f in zylos_ferramentas::documento_inteiro::ferramentas()
+        .into_iter()
+        .chain(arquivos)
+    {
         r.registrar_arc(f).unwrap();
     }
     let modelo = Arc::new(Roteiro {
@@ -194,6 +198,62 @@ async fn documento_lido_pela_metade_volta_uma_vez_e_depois_sai_com_aviso() {
     assert!(
         r.starts_with("Só há folhas de juntada.\n\n⚠️ Aviso: li 2 das "),
         "{r}"
+    );
+    assert_eq!(voltas(&e, "leitura"), [true, false]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn programa_que_le_por_arquivos_ler_nao_e_acusado() {
+    let d = tempfile::tempdir().unwrap();
+    autos(d.path());
+    let codigo = r#"
+let achado = [];
+for (let de = 1; ; de += 5000) {
+  const t = await zylos.arquivos.ler({ caminho: "autos.txt", inicio_linha: de, max_linhas: 5000 });
+  if (!t) break;
+  achado = achado.concat(t.split("\n").filter(l => l.includes("Multa")));
+}
+return achado;
+"#;
+    let (e, recebidas) = rodar(
+        d.path(),
+        "resuma os autos inteiros",
+        TUDO,
+        vec![
+            chama("documentos.abrir", json!({"caminho": "autos.txt"})),
+            chama(
+                "programa.executar",
+                json!({"linguagem": "javascript", "codigo": codigo}),
+            ),
+            texto("Há multa diária de R$ 700,00."),
+        ],
+    )
+    .await;
+    assert!(recebidas[2].contains("Multa diária"), "{}", recebidas[2]);
+    assert!(voltas(&e, "leitura").is_empty());
+}
+
+/// Chamada direta mostra só um recorte ao modelo: continua contando como não lido.
+#[tokio::test(flavor = "multi_thread")]
+async fn arquivos_ler_direto_nao_conta_como_leitura_inteira() {
+    let d = tempfile::tempdir().unwrap();
+    autos(d.path());
+    let (e, recebidas) = rodar(
+        d.path(),
+        "resuma os autos inteiros",
+        TUDO,
+        vec![
+            chama("documentos.abrir", json!({"caminho": "autos.txt"})),
+            chama("arquivos.ler", json!({"caminho": "autos.txt"})),
+            texto("Só há folhas de juntada."),
+            texto("Só há folhas de juntada."),
+        ],
+    )
+    .await;
+    assert!(
+        recebidas[2].contains("Folha de juntada"),
+        "{}",
+        recebidas[2]
     );
     assert_eq!(voltas(&e, "leitura"), [true, false]);
 }

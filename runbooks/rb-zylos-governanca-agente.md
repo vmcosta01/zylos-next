@@ -330,7 +330,7 @@ As chaves ficam em `[encerrar]`, no `bot.toml`: `conferir_leitura`, `conferir_pa
 | Sintoma | Causa provável | Conserto |
 |---|---|---|
 | O bot responde duas vezes ao mesmo pedido | Uma conferência devolveu a resposta | Ver no rastro o passo `verificacao` com `conferencia` e o motivo |
-| Aviso de parte sem ler num documento que ele leu | O texto foi lido por outra ferramenta, que não conta partes | Pedir a leitura com `documentos.ler` |
+| Aviso de parte sem ler num documento que ele leu | O bot leu com `arquivos.ler` direto, que mostra só um recorte | Pedir a leitura com `documentos.ler` |
 | Uma conferência atrapalha um bot | A regra não serve para o trabalho dele | Pôr a chave dela em `false` no `bot.toml` desse bot |
 | `documentos.abrir` recusa o arquivo | Arquivo acima de 200 MB ou sem texto | Dividir o arquivo, ou passar pelo OCR antes |
 
@@ -339,7 +339,9 @@ As chaves ficam em `[encerrar]`, no `bot.toml`: `conferir_leitura`, `conferir_pa
 - A conferência sabe que partes foram entregues, não se o modelo prestou atenção nelas.
 - Cada regra devolve a resposta no máximo uma vez por execução. Depois disso, só avisa.
 - As partes do pedido são achadas por texto. Na dúvida, a parte conta como respondida.
-- Está 🟡: provado com modelo falso. Falta a prova com modelo real.
+- Se um programa leu o arquivo com `arquivos.ler` por faixas, ou com `codigo.executar`, a
+conferência não acusa nada: não há como contar as partes por esse caminho.
+- Está 🟡: passou com modelo real em texto e HTML de 340 páginas. Falta o mesmo com PDF.
 
 ### Itens cobertos
 
