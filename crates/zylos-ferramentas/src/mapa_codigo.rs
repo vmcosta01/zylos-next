@@ -207,7 +207,13 @@ fn textos_anteriores(
         .into_iter()
         .filter_map(|(arquivo, guardada)| {
             let antigo = texto_anterior(pasta, &commit, arquivo)?;
-            (impressao(antigo.as_bytes()) == *guardada).then(|| (arquivo.clone(), antigo))
+            // No Windows, o git guarda LF e põe CRLF no disco (`autocrlf`), e a impressão é a
+            // do disco. O texto volta como estava lá.
+            let em_crlf = antigo.replace("\r\n", "\n").replace('\n', "\r\n");
+            [antigo, em_crlf]
+                .into_iter()
+                .find(|t| impressao(t.as_bytes()) == *guardada)
+                .map(|t| (arquivo.clone(), t))
         })
         .collect())
 }
@@ -437,6 +443,16 @@ mod testes {
 
     #[test]
     fn arquivo_mal_lido_mantem_a_versao_anterior_e_a_ligacao() {
+        mantem_a_versao_anterior("false", "\n");
+    }
+
+    /// Como no Windows: CRLF no disco e LF no git.
+    #[test]
+    fn arquivo_mal_lido_com_quebra_do_windows_tambem_mantem_a_ligacao() {
+        mantem_a_versao_anterior("true", "\r\n");
+    }
+
+    fn mantem_a_versao_anterior(autocrlf: &str, quebra: &str) {
         let d = tempfile::tempdir().unwrap();
         let casa = d.path().join("casa");
         let p = d.path().join("proj");
@@ -451,12 +467,17 @@ mod testes {
         git(&["init", "-q"]);
         git(&["config", "user.email", "teste@zylos"]);
         git(&["config", "user.name", "teste"]);
-        std::fs::write(p.join("src/a.rs"), "pub fn foo() {}\n").unwrap();
-        std::fs::write(p.join("src/b.rs"), "pub fn bar() {\n    foo();\n}\n").unwrap();
+        git(&["config", "core.autocrlf", autocrlf]);
+        let gravar = |arquivo: &str, texto: &str| {
+            std::fs::write(p.join(arquivo), texto.replace('\n', quebra)).unwrap()
+        };
+        let bom = "pub fn bar() {\n    foo();\n}\n";
+        gravar("src/a.rs", "pub fn foo() {}\n");
+        gravar("src/b.rs", bom);
         git(&["add", "."]);
         git(&["commit", "-qm", "um"]);
         atualizar(&casa, &p).unwrap().unwrap();
-        std::fs::write(p.join("src/b.rs"), "pub fn bar( {\n    foo(\n").unwrap();
+        gravar("src/b.rs", "pub fn bar( {\n    foo(\n");
         git(&["add", "."]);
         git(&["commit", "-qm", "dois"]);
         atualizar(&casa, &p).unwrap().unwrap();
@@ -467,7 +488,10 @@ mod testes {
             ligacoes.iter().any(|l| l.de == "bar" && l.para == "foo"),
             "esperava bar chamando foo, veio {ligacoes:?}"
         );
-        std::fs::write(p.join("src/b.rs"), "pub fn outra() {}\n").unwrap();
+        gravar("src/b.rs", bom);
+        let r = resumo(&casa, &p, "`foo`").unwrap();
+        assert!(r.contains("bar"), "o arquivo bom voltou ao disco: {r}");
+        gravar("src/b.rs", "pub fn outra() {}\n");
         git(&["add", "."]);
         git(&["commit", "-qm", "tres"]);
         atualizar(&casa, &p).unwrap().unwrap();
