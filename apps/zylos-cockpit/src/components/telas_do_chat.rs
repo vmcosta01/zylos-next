@@ -90,13 +90,34 @@ pub fn partes_da_resposta(
     partes.collect_view().into_any()
 }
 
-/// Põe o elemento guardado dentro do pedaço da conversa que acabou de ser desenhado.
+/// O foco puxaria a rolagem até o campo, longe da mensagem que acabou de chegar.
+fn focar_sem_rolar(campo: &web_sys::HtmlElement) {
+    let opcoes = js_sys::Object::new();
+    let _ = js_sys::Reflect::set(&opcoes, &"preventScroll".into(), &true.into());
+    let focar = js_sys::Reflect::get(campo, &"focus".into());
+    if let Some(focar) = focar
+        .ok()
+        .and_then(|f| f.dyn_into::<js_sys::Function>().ok())
+    {
+        let _ = focar.call1(campo, &opcoes);
+    }
+}
+
+/// Põe o elemento guardado dentro do pedaço da conversa que acabou de ser desenhado. Mudar de
+/// lugar tira o foco do campo em que a pessoa digita, e a tecla seguinte se perderia: ele volta.
 fn encaixe(tela: web_sys::HtmlElement) -> AnyView {
     let aqui = NodeRef::<Div>::new();
-    let tela = StoredValue::new_local(tela);
+    let com_foco = document()
+        .active_element()
+        .filter(|a| tela.contains(Some(a)))
+        .and_then(|a| a.dyn_into::<web_sys::HtmlElement>().ok());
+    let tela = StoredValue::new_local((tela, com_foco));
     aqui.on_load(move |el| {
-        tela.with_value(|t| {
+        tela.with_value(|(t, com_foco)| {
             let _ = el.append_child(t);
+            if let Some(campo) = com_foco {
+                focar_sem_rolar(campo);
+            }
         });
     });
     view! { <div node_ref=aqui></div> }.into_any()
