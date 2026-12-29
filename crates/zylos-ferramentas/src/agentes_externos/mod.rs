@@ -552,6 +552,15 @@ impl Drop for Arvore {
             tracing::warn!("não apago a árvore de {}: {e}", self.id);
             return;
         }
+        // O agente (ou o git) cancelado pode levar um instante para morrer, e no Windows a
+        // pasta em uso não sai: insiste por até 2 s. Só depois vem a
+        // lista do git: com a pasta em uso, o `worktree remove` falharia.
+        for _ in 0..40 {
+            if std::fs::remove_dir_all(&self.caminho).is_ok() || !self.caminho.exists() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
         let sem_hooks = self.raiz.join(".zylos").join("sem-hooks");
         let _ = std::process::Command::new("git")
             .current_dir(&self.repo)
@@ -566,14 +575,6 @@ impl Drop for Arvore {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status();
-        // O agente (ou o git) cancelado pode levar um instante para morrer, e no Windows a
-        // pasta em uso não sai: insiste por até 2 s.
-        for _ in 0..40 {
-            if std::fs::remove_dir_all(&self.caminho).is_ok() || !self.caminho.exists() {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(50));
-        }
         let _ = std::process::Command::new("git")
             .current_dir(&self.repo)
             .args(["worktree", "prune"])
