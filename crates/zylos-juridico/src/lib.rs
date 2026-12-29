@@ -90,6 +90,7 @@ pub mod roteiro_leitura;
 pub mod roteiro_pje;
 pub mod tabela_autos;
 pub mod tabela_html;
+pub mod tela_pje;
 pub mod tjes;
 pub mod vencidas;
 pub mod verificar;

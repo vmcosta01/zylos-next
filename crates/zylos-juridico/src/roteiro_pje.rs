@@ -37,7 +37,7 @@ fn nota_grau(grau: u8) -> String {
     }
 }
 
-fn descricao_parte(descricao: &str, indice: usize, total: usize) -> String {
+pub(crate) fn descricao_parte(descricao: &str, indice: usize, total: usize) -> String {
     if total <= 1 {
         descricao.to_string()
     } else {
