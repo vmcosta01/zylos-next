@@ -86,14 +86,17 @@ Continuam 🟡:
 - C11: mesma prova, mas a execução segue com erro de ferramenta em vez de terminar em `abortada_canario`.
 - 81.1: o hash de n-gramas bateu nas 6.046 posições conferidas. Falta o embedding com os pesos do modelo.
 - 38.8: de 29 julgamentos repetidos, 27 não chamaram o modelo; 2, feitos ao mesmo tempo que o primeiro, chamaram
-  (defeito 266). Com a correção mudada, nada do guardado foi usado.
+  (defeito 266; com o conserto, ainda fora do master, nenhuma repetiu). Com a correção mudada, nada do guardado foi usado.
 - 38.7 (defeito 262), 41.14 (defeito 261), 47.3 (defeito 260) e 72.13 (defeito 263) falharam no critério.
 - 32.13: com o Claude Code num terminal vivo, matar o gateway não matou o terminal. O aviso "esperando você" apareceu em
-  1,5 s, mas sumiu uns 5 s depois com a pergunta ainda na tela (defeito 268).
+  1,5 s, mas sumiu uns 5 s depois com a pergunta ainda na tela (defeito 268). Com o conserto aplicado, que ainda não está no
+  master, o aviso ficou até a resposta e apareceu no cockpit.
 - 41.5: HTML, campo a mais e `javascript:` foram recusados; clicar num botão esvaziava o painel (defeito 267). Passou com
   o conserto aplicado, que ainda não está no master.
-- F39.28 + F39.30: `zylos doutor` não mostra o estado do modelo local, que só existe na API (defeito 269).
-- F39.77 + F39.79: quando a rede cai, a CLI não diz se é seguro repetir (defeito 270).
+- F39.28 + F39.30: `zylos doutor` não mostra o estado do modelo local, que só existe na API (defeito 269). Com o
+  conserto, ainda fora do master, mostrou carregando, pronto, dormindo e erro.
+- F39.77 + F39.79: quando a rede cai, a CLI não diz se é seguro repetir (defeito 270). Com o conserto,
+  ainda fora do master, passou a dizer.
 - F39.93 + F39.96: o ffmpeg ausente é avisado e três quadros com marca de tempo chegaram ao modelo. Falta um modelo de
   verdade descrever o vídeo.
 - 80.5: compila no macOS, mas os cinco testes de unidade só existem no Linux; no Windows não roda nenhum.
