@@ -23,6 +23,7 @@ pub mod indexador;
 pub mod linear;
 pub mod lote;
 pub mod moe;
+pub mod montagem;
 pub mod passada;
 pub mod placa;
 pub mod prefixo;

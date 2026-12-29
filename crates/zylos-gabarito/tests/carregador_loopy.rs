@@ -9,9 +9,11 @@
 use std::io::Cursor;
 use std::sync::Arc;
 
-use loopy_core::CpuQwen4Model;
+use loopy_core::{set_ref_compute, CpuQwen4Model, CpuQwen4State};
 use loopy_gguf::{build_mini_qwen4_gguf, GgufFile, MiniQwen4Spec};
 use zylos_motor::carregador::{ConfigQwen4, Leitor};
+use zylos_motor::montagem::montar;
+use zylos_motor::tronco::{passo, EstadoMotor};
 
 #[test]
 fn configuracao_lida_bate_com_a_do_loopy() {
@@ -46,4 +48,47 @@ fn configuracao_lida_bate_com_a_do_loopy() {
     assert_eq!(n.compress, c.compress_ratios);
     assert_eq!(n.ple_camadas, c.ple_layers);
     assert_eq!(n.ple_dim, c.ple_dim());
+}
+
+#[test]
+fn mini_qwen4_aberto_pelo_carregador_bate_com_o_loopy() {
+    set_ref_compute(1, false);
+    let bytes = build_mini_qwen4_gguf(&MiniQwen4Spec::default());
+    let gguf = Arc::new(GgufFile::from_bytes(bytes.clone()).unwrap());
+    let referencia = CpuQwen4Model::from_gguf(gguf.clone()).unwrap();
+
+    let mut leitor = Leitor::novo(Cursor::new(bytes)).unwrap();
+    let config = ConfigQwen4::do_gguf(leitor.gguf()).unwrap();
+    assert_eq!(config.camadas, referencia.config().n_trunk_layers);
+    assert_eq!(config.vocab, referencia.config().vocab_size);
+    let modelo = montar(&mut leitor, &config).unwrap();
+    let mut estado = EstadoMotor::novo(&modelo);
+    let mut estado_ref = CpuQwen4State::new(referencia.config());
+
+    let tokens: Vec<u32> = (0..24).map(|i| ((i * 37 + 11) % 250) as u32).collect();
+    let ple_dim = referencia.config().ple_dim();
+    let mut ple = vec![0.0f32; ple_dim];
+    let mut maior = 0.0f32;
+    for (pos, &tok) in tokens.iter().enumerate() {
+        let esperado = referencia
+            .forward_tokens(&[tok], pos, &mut estado_ref)
+            .unwrap()
+            .into_iter()
+            .next()
+            .unwrap()
+            .logits;
+        ple.iter_mut().for_each(|v| *v = 0.0);
+        referencia
+            .ple_hasher()
+            .expect("o mini-Qwen4 tem PLE")
+            .gather_ple_rows_f32(referencia.gguf(), &tokens[..=pos], pos, 1, &mut ple)
+            .unwrap();
+        let saida = passo(&modelo, &mut estado, tok as usize, pos, Some(&ple)).unwrap();
+        assert_eq!(saida.logits.len(), esperado.len());
+        for (a, b) in saida.logits.iter().zip(&esperado) {
+            maior = maior.max((a - b).abs());
+        }
+        assert!(maior <= 1e-3, "token {pos}: logits divergem ({maior})");
+    }
+    eprintln!("maior diferença: {maior}");
 }
