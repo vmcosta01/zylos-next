@@ -30,5 +30,6 @@ pub mod prefixo;
 pub mod produto;
 pub mod quant;
 pub mod rascunho;
+pub mod sob_demanda;
 pub mod trava;
 pub mod tronco;

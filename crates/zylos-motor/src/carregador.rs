@@ -308,9 +308,27 @@ impl ConfigQwen4 {
                 "head_count {cabecas_q} não é múltiplo de head_count_kv {cabecas_kv}"
             )));
         }
-        if camadas_mtp > block_count {
+        for (nome, v) in [
+            ("embedding_length", dim),
+            ("vocab", vocab),
+            ("head_count", cabecas_q),
+            ("key_length", dim_cabeca),
+            ("rope dim", rope_dim),
+            ("ssm.group_count", hk),
+            ("ssm.time_step_rank", hv),
+            ("ssm.state_size", estado),
+            ("expert_feed_forward_length", ff),
+            ("ple dim", ple_dim),
+        ] {
+            if v == 0 {
+                return Err(ErroCarregar::Metadado(format!(
+                    "{p}: {nome} não pode ser zero"
+                )));
+            }
+        }
+        if camadas_mtp >= block_count {
             return Err(ErroCarregar::Metadado(format!(
-                "nextn_predict_layers {camadas_mtp} maior que block_count {block_count}"
+                "nextn_predict_layers {camadas_mtp} não deixa camada no tronco (block_count {block_count})"
             )));
         }
         let camadas = block_count - camadas_mtp;
