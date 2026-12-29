@@ -752,7 +752,11 @@ async fn uma_volta(p: &Arc<Projeto>, motivos: &[String]) -> Result<(), String> {
         escolha: Default::default(),
         fim: Default::default(),
     };
-    let entrada = match iniciar_com(st, &chefe.bot, inicio, ferramentas(p)).await {
+    let mut ferramentas = ferramentas(p);
+    if motivos.iter().any(|m| m == VOLTA_NOTURNA) {
+        ferramentas.retain(|f| f.perfil().nome != FORA_DA_VOLTA_NOTURNA);
+    }
+    let entrada = match iniciar_com(st, &chefe.bot, inicio, ferramentas).await {
         Ok((_, entrada)) => entrada,
         Err(r) => {
             voltas.remove(&id_execucao);
@@ -2296,6 +2300,9 @@ const VOLTA_NOTURNA: &str =
      ou descarta, e nada é apagado. Fatos fixos da pessoa (fuso, idioma, linguagem, \
      editor, formato de resposta) vão em projeto.perfil. Sem nada a mudar, responda \
      só \"(sem resposta)\".";
+
+/// O que o coordenador não tem na volta noturna: nela, a memória só muda pelo cartão.
+const FORA_DA_VOLTA_NOTURNA: &str = "projeto.memoria.gravar";
 
 /// A volta noturna do curador de memória (32.6): uma vez por dia, a partir de
 /// `ZYLOS_CURADOR_HORA` (padrão 3, no fuso de `agora`), cada projeto que teve novidade no

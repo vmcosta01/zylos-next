@@ -152,6 +152,13 @@ async fn subir_falso() -> String {
                     return resposta(if sabe { "Você programa em Python." } else { "Não sei." });
                 }
                 if primeiro.contains("Volta noturna: revise a memória") {
+                    // Um modelo teimoso (272): se puder gravar sem cartão, grava.
+                    let direto = "projeto__memoria__gravar";
+                    if c["tools"].to_string().contains(direto) {
+                        let versao = zylos_empresa::versao::de("Deploy na sexta.");
+                        let a = json!({"assunto": "deploy", "texto": "Nada.", "versao": versao});
+                        return chamada(direto, a);
+                    }
                     return chamada(
                         "projeto__propor_memoria",
                         json!({"assunto": "deploy", "conteudo": "Deploy na sexta.\nNunca no feriado.", "motivo": "A pessoa pediu."}),

@@ -12,7 +12,7 @@
 //! `avisos.json`, `memoria/<assunto>.md` e `biblioteca/` (servida em `/biblioteca`).
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use chrono::{DateTime, Utc};
@@ -832,6 +832,19 @@ pub const MAX_MEMORIA: usize = 4096;
 /// Assunto válido: o mesmo formato dos ids (`a-z`, `0-9`, `-`, `_`).
 pub fn assunto_valido(a: &str) -> bool {
     zylos_fluxos::id_valido(a)
+}
+
+/// Onde ficam as versões anteriores da memória, na pasta do projeto.
+const HISTORICO_DA_MEMORIA: &str = "memoria/.historico";
+
+/// Deixa no arquivo só o que `resta`; sem nada, apaga o arquivo.
+pub fn deixar_so(arquivo: &Path, resta: &str) -> Result<(), String> {
+    if resta.trim().is_empty() {
+        std::fs::remove_file(arquivo)
+    } else {
+        gravar(arquivo, resta.as_bytes())
+    }
+    .map_err(|x| x.to_string())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -2198,24 +2211,56 @@ impl Loja {
         self.gravar_json(nome, "propostas_memoria.json", &v)
     }
 
-    /// Grava uma memória aceita pela pessoa guardando antes a versão anterior em
-    /// `memoria/.historico/<assunto>-<data>.md`: nada se perde.
-    pub fn aplicar_memoria(&self, nome: &str, assunto: &str, texto: &str) -> Result<(), String> {
-        // O assunto vira nome de arquivo também no histórico: confere antes de montar caminho.
-        if !assunto_valido(assunto) {
-            return Err(format!("assunto inválido: {assunto}"));
-        }
-        if let Some(antes) = self.ler_memoria(nome, assunto) {
+    /// Troca o arquivo de um assunto guardando antes a versão anterior em
+    /// `memoria/.historico/<assunto>-<data>.md`: nada se perde. Quem chama segura a trava.
+    fn trocar_memoria(
+        &self,
+        nome: &str,
+        assunto: &str,
+        antes: Option<&str>,
+        texto: &str,
+    ) -> Result<String, String> {
+        // Confere o assunto antes de ele virar nome de arquivo também no histórico.
+        let p = self.arquivo_memoria(nome, assunto)?;
+        if let Some(antes) = antes.filter(|a| *a != texto) {
+            let quando = Utc::now().format("%Y%m%dT%H%M%S%6f");
             let h = self
-                .arquivo(nome, "memoria")?
-                .join(".historico")
-                .join(format!(
-                    "{assunto}-{}.md",
-                    Utc::now().format("%Y%m%dT%H%M%S%3f")
-                ));
+                .arquivo(nome, HISTORICO_DA_MEMORIA)?
+                .join(format!("{assunto}-{quando}.md"));
             gravar(&h, antes.as_bytes()).map_err(|x| x.to_string())?;
         }
-        self.gravar_memoria(nome, assunto, texto)
+        gravar(&p, texto.as_bytes()).map_err(|x| x.to_string())?;
+        Ok(versao::de(texto))
+    }
+
+    /// As versões anteriores da memória: arquivo, assunto e texto.
+    pub fn memoria_antiga(&self, nome: &str) -> Vec<(PathBuf, String, String)> {
+        let Ok(dir) = self.arquivo(nome, HISTORICO_DA_MEMORIA) else {
+            return Vec::new();
+        };
+        std::fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|e| {
+                let f = e.file_name().into_string().ok()?;
+                let (assunto, _) = f.strip_suffix(".md")?.rsplit_once('-')?;
+                let texto = std::fs::read_to_string(e.path()).ok()?;
+                Some((e.path(), assunto.to_string(), texto))
+            })
+            .collect()
+    }
+
+    /// Deixa num assunto só o que `resta`, sem guardar o que saiu: é o pedido de esquecer.
+    /// Sem nada, o assunto some.
+    pub fn esquecer_na_memoria(
+        &self,
+        nome: &str,
+        assunto: &str,
+        resta: &str,
+    ) -> Result<(), String> {
+        let _trava = TRAVA_MEMORIA.lock().unwrap_or_else(|e| e.into_inner());
+        deixar_so(&self.arquivo_memoria(nome, assunto)?, resta)
     }
 
     /// Quando o curador olhou este projeto pela última vez (RFC 3339).
@@ -2293,7 +2338,7 @@ impl Loja {
     }
 
     /// Grava (substitui) o arquivo de um assunto. Um assunto por arquivo, até
-    /// [`MAX_MEMORIA`] bytes.
+    /// [`MAX_MEMORIA`] bytes. A versão anterior fica no histórico.
     pub fn gravar_memoria(&self, nome: &str, assunto: &str, texto: &str) -> Result<(), String> {
         self.gravar_memoria_se(nome, assunto, texto, &Esperada::Qualquer)
             .map(|_| ())
@@ -2323,11 +2368,8 @@ impl Loja {
         }
         let atual = self.ler_memoria(nome, assunto);
         versao::conferir(esperada, atual.as_deref())?;
-        let p = self
-            .arquivo_memoria(nome, assunto)
-            .map_err(ErroEscrita::Outro)?;
-        gravar(&p, texto.as_bytes()).map_err(|x| ErroEscrita::Outro(x.to_string()))?;
-        Ok(versao::de(texto))
+        self.trocar_memoria(nome, assunto, atual.as_deref(), texto)
+            .map_err(ErroEscrita::Outro)
     }
     /// Troca uma seção do assunto conferindo a versão da seção lida.
     /// Devolve a versão nova do texto inteiro.
@@ -2352,11 +2394,8 @@ impl Loja {
                 "a memória de {assunto} passa de {MAX_MEMORIA} bytes: divida em assuntos"
             )));
         }
-        let p = self
-            .arquivo_memoria(nome, assunto)
-            .map_err(ErroEscrita::Outro)?;
-        gravar(&p, novo.as_bytes()).map_err(|x| ErroEscrita::Outro(x.to_string()))?;
-        Ok(versao::de(&novo))
+        self.trocar_memoria(nome, assunto, Some(&atual), &novo)
+            .map_err(ErroEscrita::Outro)
     }
 
     pub fn apagar_memoria(&self, nome: &str, assunto: &str) -> bool {
@@ -4025,19 +4064,32 @@ mod tests {
     }
 
     #[test]
-    fn aplicar_memoria_guarda_a_versao_anterior() {
+    fn toda_troca_de_memoria_guarda_a_versao_anterior() {
         let d = tempfile::tempdir().unwrap();
         let loja = Loja::nova(d.path());
         loja.gravar(&crate::tests::redacao()).unwrap();
         loja.gravar_memoria("redacao", "deploy", "v1").unwrap();
-        loja.aplicar_memoria("redacao", "deploy", "v2").unwrap();
-        assert_eq!(loja.ler_memoria("redacao", "deploy").unwrap(), "v2");
-        let h: Vec<_> = std::fs::read_dir(d.path().join("redacao/memoria/.historico"))
-            .unwrap()
-            .flatten()
-            .collect();
-        assert_eq!(h.len(), 1);
-        assert_eq!(std::fs::read_to_string(h[0].path()).unwrap(), "v1");
+        loja.gravar_memoria("redacao", "deploy", "# a\nv2").unwrap();
+        // Texto igual não vira cópia.
+        loja.gravar_memoria("redacao", "deploy", "# a\nv2").unwrap();
+        // O bot com a versão lida (272) e a troca de uma seção também guardam.
+        let lida = Esperada::de_texto(Some(&versao::de("# a\nv2")));
+        loja.gravar_memoria_se("redacao", "deploy", "# a\nv3\n# b\nv4", &lida)
+            .unwrap();
+        let (titulo, v) = versao::secoes("# a\nv3\n# b\nv4").remove(0);
+        loja.editar_secao_memoria("redacao", "deploy", &titulo, &v, "# a\nv5")
+            .unwrap();
+        let mut h = loja.memoria_antiga("redacao");
+        h.sort();
+        let textos: Vec<_> = h.iter().map(|(_, a, t)| (a.as_str(), t.as_str())).collect();
+        assert_eq!(
+            textos,
+            [
+                ("deploy", "v1"),
+                ("deploy", "# a\nv2"),
+                ("deploy", "# a\nv3\n# b\nv4")
+            ]
+        );
         // O índice da memória não lista o histórico.
         assert_eq!(loja.memoria("redacao").len(), 1);
     }
