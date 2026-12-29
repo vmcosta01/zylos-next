@@ -964,11 +964,11 @@ mod testes {
 
     #[test]
     fn tipo_desconhecido_da_tipo() {
-        let bytes = Escritor::montar(&obrigatorios(), &[("w.x", vec![256, 1], 13, vec![0; 176])]);
+        let bytes = Escritor::montar(&obrigatorios(), &[("w.x", vec![256, 1], 11, vec![0; 110])]);
         let mut leitor = Leitor::novo(Cursor::new(bytes)).unwrap();
         assert!(matches!(
             leitor.matriz("w.x"),
-            Err(ErroCarregar::Tipo { codigo: 13, .. })
+            Err(ErroCarregar::Tipo { codigo: 11, .. })
         ));
     }
 

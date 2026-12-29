@@ -543,7 +543,7 @@ mod testes {
         assert_eq!(TipoBloco::de_ggml(20), Some(TipoBloco::Iq4Nl));
         assert_eq!(TipoBloco::de_ggml(23), Some(TipoBloco::Iq4Xs));
         assert_eq!(TipoBloco::de_ggml(30), Some(TipoBloco::Bf16));
-        assert_eq!(TipoBloco::de_ggml(13), None);
+        assert_eq!(TipoBloco::de_ggml(11), None);
         assert_eq!(TipoBloco::de_ggml(999), None);
     }
 
