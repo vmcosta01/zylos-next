@@ -959,4 +959,26 @@ mod testes {
         drop(a);
         assert!(ArmazemConversas::abrir(&pasta.0, SEM_TETO).is_ok());
     }
+
+    #[test]
+    fn pagina_e_presa_a_todo_o_texto_antes_dela() {
+        let cena = &*CENA;
+        let texto = &cena.tokens[..256];
+        let nomes = nomes_das_paginas(&chave("a"), texto).unwrap();
+        // As mesmas 128 palavras depois de outro começo são outra página.
+        let mut outro_comeco = texto.to_vec();
+        outro_comeco[0] ^= 1;
+        let outros = nomes_das_paginas(&chave("a"), &outro_comeco).unwrap();
+        assert_ne!(nomes[1], outros[1]);
+
+        // Um ponto inteiro, com soma certa, que aponta as páginas fora da ordem do texto.
+        let pasta = Pasta::nova();
+        let a = pasta.abrir(SEM_TETO);
+        cena.guardar(&a, "a", 256);
+        let fim = so_o_fim(&cena.estados[&256]).unwrap();
+        let foto = foto::fotografar(&chave("a"), texto, &fim).unwrap();
+        let trocados = [nomes[1].clone(), nomes[0].clone()];
+        fs::write(&pasta.arquivos("pontos")[0], montar_ponto(&trocados, &foto)).unwrap();
+        assert_eq!(cena.retomada(&a, "a"), None);
+    }
 }
