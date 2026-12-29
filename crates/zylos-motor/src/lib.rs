@@ -20,6 +20,7 @@ pub mod gdn;
 pub mod gguf;
 pub mod hiperconexoes;
 pub mod indexador;
+pub mod leitura;
 pub mod linear;
 pub mod lote;
 pub mod moe;

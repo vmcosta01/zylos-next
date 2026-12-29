@@ -1,0 +1,329 @@
+//! Leitura de textos longos em blocos (81.7).
+//!
+//! `tronco::passo` lê um texto palavra a palavra: cada especialista é buscado de novo a
+//! cada palavra que o escolhe, e a cabeça calcula os logits de todas, embora só os da
+//! última sirvam para começar a responder. Aqui cada camada recebe um bloco inteiro: as
+//! palavras são agrupadas pelo especialista que pedem, cada especialista é lido uma vez
+//! por bloco, e os logits só saem no fim.
+//!
+//! O trabalho que não depende da palavra anterior (projeções, consultas da atenção e
+//! especialistas) se divide entre os núcleos. A recorrência do GDN e a fusão PLE seguem
+//! em ordem, porque carregam estado. O resultado é idêntico, bit a bit, ao de
+//! `tronco::passo` palavra a palavra, com qualquer tamanho de bloco e de tarefas.
+//!
+//! Para conferir rascunhos, em que o lote pode ser desfeito, veja `lote`.
+
+use crate::atencao;
+use crate::fusao_ple;
+use crate::gdn::{self, EntradaGdn, EstadoGdnMotor, PesosGdnMotor};
+use crate::hiperconexoes;
+use crate::linear::Linear;
+use crate::paralelo;
+use crate::passada::ErroPassada;
+use crate::tronco::{EstadoMotor, MisturaMotor, ModeloMotor};
+
+/// Palavras por bloco, por padrão.
+pub const BLOCO_PADRAO: usize = 256;
+
+/// Como ler: tamanho do bloco e quantas linhas de execução usar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Opcoes {
+    /// Palavras por bloco.
+    pub bloco: usize,
+    /// Linhas de execução para o trabalho que se divide.
+    pub tarefas: usize,
+}
+
+impl Default for Opcoes {
+    fn default() -> Self {
+        Self {
+            bloco: BLOCO_PADRAO,
+            tarefas: paralelo::tarefas_da_maquina(),
+        }
+    }
+}
+
+/// O que sai da última palavra lida.
+#[derive(Clone, Debug)]
+pub struct FimDaLeitura {
+    /// Logits da última palavra.
+    pub logits: Vec<f32>,
+    /// Fluxos da última palavra antes da cabeça (a entrada do rascunho MTP).
+    pub h_nextn: Vec<f32>,
+}
+
+fn erro(esperado: usize, recebido: usize) -> ErroPassada {
+    ErroPassada::Tamanho { esperado, recebido }
+}
+
+/// Lê `tokens` (a partir da posição `posicao0`) em blocos e devolve o fim da leitura.
+///
+/// `ple_embs[t]` é o embedding PLE do token `t`, como em `tronco::passo`. Em erro, o
+/// estado volta ao de antes da chamada.
+pub fn ler(
+    m: &ModeloMotor,
+    e: &mut EstadoMotor,
+    tokens: &[usize],
+    posicao0: usize,
+    ple_embs: &[Option<&[f32]>],
+    opcoes: Opcoes,
+) -> Result<FimDaLeitura, ErroPassada> {
+    if tokens.is_empty() || opcoes.bloco == 0 {
+        return Err(erro(1, 0));
+    }
+    if ple_embs.len() != tokens.len() {
+        return Err(erro(tokens.len(), ple_embs.len()));
+    }
+    for cache in e.kv.iter().flatten() {
+        if cache.posicoes() != posicao0 {
+            return Err(erro(posicao0, cache.posicoes()));
+        }
+    }
+    let antes = e.clone();
+    let lido = ler_blocos(m, e, tokens, posicao0, ple_embs, opcoes);
+    if lido.is_err() {
+        *e = antes;
+    }
+    lido
+}
+
+fn ler_blocos(
+    m: &ModeloMotor,
+    e: &mut EstadoMotor,
+    tokens: &[usize],
+    posicao0: usize,
+    ple_embs: &[Option<&[f32]>],
+    opcoes: Opcoes,
+) -> Result<FimDaLeitura, ErroPassada> {
+    let mut h_nextn = Vec::new();
+    let mut posicao = posicao0;
+    for (bloco, embs) in tokens
+        .chunks(opcoes.bloco)
+        .zip(ple_embs.chunks(opcoes.bloco))
+    {
+        h_nextn = ler_bloco(m, e, bloco, posicao, embs, opcoes.tarefas)?;
+        posicao += bloco.len();
+    }
+    let (cur, _) = hiperconexoes::misturar_entrada(&m.hc_saida, &h_nextn)?;
+    let logits = m.lm_head.matvec(&cur)?;
+    Ok(FimDaLeitura { logits, h_nextn })
+}
+
+/// Passa um bloco por todas as camadas e devolve os fluxos da última palavra.
+fn ler_bloco(
+    m: &ModeloMotor,
+    e: &mut EstadoMotor,
+    tokens: &[usize],
+    posicao0: usize,
+    ple_embs: &[Option<&[f32]>],
+    tarefas: usize,
+) -> Result<Vec<f32>, ErroPassada> {
+    let mut res = Vec::with_capacity(tokens.len());
+    for &t in tokens {
+        res.push(m.embedding(t)?.repeat(m.hc));
+    }
+    for (idx, camada) in m.camadas.iter().enumerate() {
+        if let Some(p) = &camada.ple {
+            let estado = do_estado(&mut e.ple, idx)?;
+            for (fluxos, emb) in res.iter_mut().zip(ple_embs) {
+                let emb = emb.ok_or(erro(p.dim_chave, 0))?;
+                fusao_ple::fundir(p, estado, emb, fluxos)?;
+            }
+        }
+        por_camada(&camada.hc_atencao, &mut res, tarefas, |xs| {
+            match &camada.mistura {
+                MisturaMotor::Gdn(p) => gdn_em_bloco(p, do_estado(&mut e.gdn, idx)?, xs, tarefas),
+                MisturaMotor::Atencao(p) => {
+                    atencao::passo_lote(p, do_estado(&mut e.kv, idx)?, xs, posicao0, tarefas)
+                }
+            }
+        })?;
+        por_camada(&camada.hc_ffn, &mut res, tarefas, |xs| {
+            camada.moe.aplicar_lote_com(xs, tarefas)
+        })?;
+    }
+    res.pop().ok_or(erro(1, 0))
+}
+
+/// Estado da camada `idx`, ou erro se o estado não é deste modelo.
+fn do_estado<T>(estados: &mut [Option<T>], idx: usize) -> Result<&mut T, ErroPassada> {
+    estados
+        .get_mut(idx)
+        .and_then(Option::as_mut)
+        .ok_or(erro(1, 0))
+}
+
+/// Mistura os fluxos de cada palavra, aplica `f` ao bloco e combina a saída de volta.
+fn por_camada(
+    hc: &hiperconexoes::PesosHcMotor,
+    res: &mut [Vec<f32>],
+    tarefas: usize,
+    f: impl FnOnce(&[&[f32]]) -> Result<Vec<Vec<f32>>, ErroPassada>,
+) -> Result<(), ErroPassada> {
+    let entradas = paralelo::em_partes(res, tarefas, |parte| {
+        parte
+            .iter()
+            .map(|fluxos| hiperconexoes::misturar_entrada(hc, fluxos))
+            .collect()
+    })?;
+    let xs: Vec<&[f32]> = entradas.iter().map(|(cur, _)| cur.as_slice()).collect();
+    let saidas = f(&xs)?;
+    for ((fluxos, saida), (_, inject)) in res.iter_mut().zip(&saidas).zip(&entradas) {
+        hiperconexoes::combinar_saida(fluxos, saida, inject, hc.hc, hc.dim)?;
+    }
+    Ok(())
+}
+
+/// GDN no bloco: projeções divididas entre as tarefas, recorrência em ordem.
+fn gdn_em_bloco(
+    p: &PesosGdnMotor,
+    estado: &mut EstadoGdnMotor,
+    xs: &[&[f32]],
+    tarefas: usize,
+) -> Result<Vec<Vec<f32>>, ErroPassada> {
+    let projetar = |w: &Linear, xs: &[&[f32]]| paralelo::em_partes(xs, tarefas, |xs| w.matmat(xs));
+    let qkv = projetar(&p.w_qkv, xs)?;
+    let z = projetar(&p.w_z, xs)?;
+    let a = projetar(&p.w_a, xs)?;
+    let b = projetar(&p.w_b, xs)?;
+    let mut normas = Vec::with_capacity(xs.len());
+    for (((qkv, z), a), b) in qkv.into_iter().zip(z).zip(a).zip(b) {
+        normas.push(gdn::recorrer(p, estado, &EntradaGdn { qkv, z, a, b })?);
+    }
+    let normas: Vec<&[f32]> = normas.iter().map(Vec::as_slice).collect();
+    projetar(&p.w_out, &normas)
+}
+
+#[cfg(test)]
+pub(crate) mod testes {
+    use super::*;
+    use crate::tronco::passo;
+    use crate::tronco::testes::{com_qsa, do_gabarito, miniatura_teste, ple_emb_fixo, quantizar};
+
+    pub(crate) fn bits(v: &[f32]) -> Vec<u32> {
+        v.iter().map(|x| x.to_bits()).collect()
+    }
+
+    /// Tudo o que o estado guarda, em bits, camada por camada.
+    pub(crate) fn bits_do_estado(e: &EstadoMotor) -> Vec<Vec<u32>> {
+        let mut partes = Vec::new();
+        for g in e.gdn.iter().flatten() {
+            partes.extend([bits(g.conv()), bits(g.s())]);
+        }
+        for kv in e.kv.iter().flatten() {
+            let (indice, _) = kv.indexador();
+            partes.extend([bits(&kv.chaves()), bits(&kv.valores())]);
+            partes.extend([bits(&indice.chaves()), bits(indice.blocos())]);
+            partes.push(indice.posicoes().iter().map(|&p| p as u32).collect());
+        }
+        for p in e.ple.iter().flatten() {
+            partes.push(bits(&p.historico));
+        }
+        partes
+    }
+
+    pub(crate) fn modelo_com_qsa() -> ModeloMotor {
+        let mut m = modelo_sem_qsa();
+        com_qsa(&mut m);
+        m
+    }
+
+    fn modelo_sem_qsa() -> ModeloMotor {
+        let mut g = miniatura_teste();
+        quantizar(&mut g);
+        do_gabarito(&g)
+    }
+
+    /// Um embedding PLE diferente por palavra, para uma troca de ordem aparecer.
+    pub(crate) fn ples(n: usize) -> Vec<Vec<f32>> {
+        (0..n)
+            .map(|i| {
+                let escala = 1.0 + i as f32 / 16.0;
+                ple_emb_fixo().iter().map(|v| v * escala).collect()
+            })
+            .collect()
+    }
+
+    pub(crate) fn refs(ples: &[Vec<f32>]) -> Vec<Option<&[f32]>> {
+        ples.iter().map(|p| Some(p.as_slice())).collect()
+    }
+
+    fn texto(n: usize) -> Vec<usize> {
+        (0..n).map(|i| (i * 7 + 3) % 60).collect()
+    }
+
+    /// Lê palavra a palavra com `tronco::passo` e devolve os bits de logits e fluxos.
+    fn palavra_a_palavra(
+        m: &ModeloMotor,
+        e: &mut EstadoMotor,
+        tokens: &[usize],
+        posicao0: usize,
+        ples: &[Option<&[f32]>],
+    ) -> (Vec<u32>, Vec<u32>) {
+        let mut fim = (Vec::new(), Vec::new());
+        for (t, &token) in tokens.iter().enumerate() {
+            let saida = passo(m, e, token, posicao0 + t, ples[t]).unwrap();
+            fim = (bits(&saida.logits), bits(&saida.h_nextn));
+        }
+        fim
+    }
+
+    #[test]
+    fn blocos_e_tarefas_dao_o_mesmo_que_palavra_a_palavra() {
+        let ples = ples(26);
+        let ples = refs(&ples);
+        let tokens = texto(26);
+        for m in [modelo_sem_qsa(), modelo_com_qsa()] {
+            // As 5 primeiras palavras já foram lidas antes.
+            let mut comecada = EstadoMotor::novo(&m);
+            palavra_a_palavra(&m, &mut comecada, &tokens[..5], 0, &ples[..5]);
+            let mut esperado = comecada.clone();
+            let fim_esperado = palavra_a_palavra(&m, &mut esperado, &tokens[5..], 5, &ples[5..]);
+            for bloco in [1, 4, 7, 64] {
+                for tarefas in [1, 3] {
+                    let mut e = comecada.clone();
+                    let opcoes = Opcoes { bloco, tarefas };
+                    let fim = ler(&m, &mut e, &tokens[5..], 5, &ples[5..], opcoes).unwrap();
+                    assert_eq!(
+                        (bits(&fim.logits), bits(&fim.h_nextn)),
+                        fim_esperado,
+                        "{opcoes:?}"
+                    );
+                    assert_eq!(bits_do_estado(&e), bits_do_estado(&esperado), "{opcoes:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn erro_deixa_o_estado_como_estava() {
+        let m = modelo_com_qsa();
+        let ples = ples(12);
+        let ples = refs(&ples);
+        let tokens = texto(12);
+        let opcoes = Opcoes {
+            bloco: 4,
+            tarefas: 3,
+        };
+        let mut e = EstadoMotor::novo(&m);
+        palavra_a_palavra(&m, &mut e, &tokens[..3], 0, &ples[..3]);
+        let antes = bits_do_estado(&e);
+        // Palavra que não existe, já no terceiro bloco.
+        let mut trocada = tokens.clone();
+        trocada[10] = m.vocab;
+        assert!(ler(&m, &mut e, &trocada, 3, &ples, opcoes).is_err());
+        assert_eq!(bits_do_estado(&e), antes);
+        // Falta o PLE de uma palavra do segundo bloco.
+        let mut sem_ple = ples.clone();
+        sem_ple[6] = None;
+        assert!(ler(&m, &mut e, &tokens, 3, &sem_ple, opcoes).is_err());
+        assert_eq!(bits_do_estado(&e), antes);
+        // Entradas recusadas de saída: vazia, PLE a menos, bloco zero, posição errada.
+        assert!(ler(&m, &mut e, &[], 3, &[], opcoes).is_err());
+        assert!(ler(&m, &mut e, &tokens, 3, &ples[..11], opcoes).is_err());
+        let sem_bloco = Opcoes { bloco: 0, ..opcoes };
+        assert!(ler(&m, &mut e, &tokens, 3, &ples, sem_bloco).is_err());
+        assert!(ler(&m, &mut e, &tokens, 0, &ples, opcoes).is_err());
+        assert_eq!(bits_do_estado(&e), antes);
+    }
+}

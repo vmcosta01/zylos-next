@@ -6,7 +6,11 @@
 use std::sync::Arc;
 
 use crate::linear::Linear;
+use crate::paralelo;
 use crate::passada::{ErroPassada, MatrizQ4k};
+
+/// Quantos especialistas que faltam são pedidos ao disco de cada vez.
+const ADIANTAR_POR_VEZ: usize = 8;
 
 /// Especialista SwiGLU; as matrizes podem estar em Q4_K ou no bloco em
 /// que vieram do GGUF (por exemplo IQ4_XS na porta e Q4_K no baixo).
@@ -378,55 +382,45 @@ impl CamadaMoeQ4k {
         Ok(saida)
     }
 
-    /// Avalia a camada em vários `xs` (tokens seguidos de um lote).
+    /// Avalia a camada em vários `xs` (tokens seguidos de um lote), sem dividir o
+    /// trabalho. Igual a [`Self::aplicar_lote_com`] com uma tarefa.
+    pub fn aplicar_lote(&self, xs: &[&[f32]]) -> Result<Vec<Vec<f32>>, ErroPassada> {
+        self.aplicar_lote_com(xs, 1)
+    }
+
+    /// Avalia a camada em vários `xs`, com até `tarefas` linhas de execução.
     ///
     /// Agrupa os tokens por especialista escolhido e lê os pesos de cada especialista
     /// uma vez só para todos os tokens que o escolheram. As somas de cada token são
     /// feitas na mesma ordem de [`Self::aplicar`], então cada resultado é idêntico,
     /// bit a bit, ao de `aplicar` com o mesmo `x`.
-    pub fn aplicar_lote(&self, xs: &[&[f32]]) -> Result<Vec<Vec<f32>>, ErroPassada> {
-        let mut escolhas = Vec::with_capacity(xs.len());
-        for x in xs {
-            escolhas.push(self.escolher(x)?);
-        }
+    pub fn aplicar_lote_com(
+        &self,
+        xs: &[&[f32]],
+        tarefas: usize,
+    ) -> Result<Vec<Vec<f32>>, ErroPassada> {
+        let escolhas = paralelo::em_partes(xs, tarefas, |parte| {
+            parte.iter().map(|x| self.escolher(x)).collect()
+        })?;
         // Para cada especialista, os tokens que o escolheram (em ordem).
         let n = self.especialistas.quantos();
-        let mut por_especialista: Vec<Vec<usize>> = vec![Vec::new(); n];
+        let mut tokens_de: Vec<Vec<usize>> = vec![Vec::new(); n];
         for (t, escolha) in escolhas.iter().enumerate() {
             for &(indice, _) in escolha {
-                por_especialista
-                    .get_mut(indice)
-                    .ok_or(ErroPassada::Tamanho {
-                        esperado: n,
-                        recebido: indice,
-                    })?
-                    .push(t);
+                tokens_de[indice].push(t);
             }
         }
-        // parciais[indice][j] = saída do especialista `indice` no j-ésimo token dele.
-        let mut parciais: Vec<Vec<Vec<f32>>> = Vec::with_capacity(n);
-        for (indice, tokens) in por_especialista.iter().enumerate() {
-            if tokens.is_empty() {
-                parciais.push(Vec::new());
-                continue;
-            }
-            let entradas: Vec<&[f32]> = tokens.iter().map(|&t| xs[t]).collect();
-            let especialista = self.especialistas.especialista(indice)?;
-            parciais.push(especialista.aplicar_lote(&entradas)?);
-        }
-        let compartilhadas = self.compartilhado.aplicar_lote(xs)?;
+        let parciais = self.parciais(xs, &tokens_de, tarefas)?;
+        let compartilhadas =
+            paralelo::em_partes(xs, tarefas, |parte| self.compartilhado.aplicar_lote(parte))?;
         // Quantas saídas de cada especialista já foram usadas.
         let mut usados = vec![0usize; n];
         let mut saidas = Vec::with_capacity(xs.len());
         for ((x, escolha), compartilhada) in xs.iter().zip(&escolhas).zip(&compartilhadas) {
             let mut saida = vec![0.0f32; self.dim];
             for &(indice, peso) in escolha {
-                let j = usados[indice];
+                let parcial = &parciais[indice][usados[indice]];
                 usados[indice] += 1;
-                let parcial = parciais[indice].get(j).ok_or(ErroPassada::Tamanho {
-                    esperado: j + 1,
-                    recebido: parciais[indice].len(),
-                })?;
                 for (s, &v) in saida.iter_mut().zip(parcial.iter()) {
                     *s += peso * v;
                 }
@@ -442,6 +436,45 @@ impl CamadaMoeQ4k {
             saidas.push(saida);
         }
         Ok(saidas)
+    }
+
+    /// `parciais[i][j]`: saída do especialista `i` no `j`-ésimo token de `tokens_de[i]`.
+    ///
+    /// Começa a ler os que faltam, calcula os que já estão prontos e só depois os
+    /// outros, em grupos, sempre com o grupo seguinte já pedido.
+    fn parciais(
+        &self,
+        xs: &[&[f32]],
+        tokens_de: &[Vec<usize>],
+        tarefas: usize,
+    ) -> Result<Vec<Vec<Vec<f32>>>, ErroPassada> {
+        let (prontos, faltam): (Vec<usize>, Vec<usize>) = (0..tokens_de.len())
+            .filter(|&i| !tokens_de[i].is_empty())
+            .partition(|&i| self.especialistas.pronto(i));
+        let mut parciais = vec![Vec::new(); tokens_de.len()];
+        let mut calcular = |indices: &[usize]| -> Result<(), ErroPassada> {
+            let saidas = paralelo::por_indice(indices.len(), tarefas, |j| {
+                let i = indices[j];
+                let entradas: Vec<&[f32]> = tokens_de[i].iter().map(|&t| xs[t]).collect();
+                self.especialistas.especialista(i)?.aplicar_lote(&entradas)
+            })?;
+            for (&i, saida) in indices.iter().zip(saidas) {
+                parciais[i] = saida;
+            }
+            Ok(())
+        };
+        let mut grupos = faltam.chunks(ADIANTAR_POR_VEZ).peekable();
+        if let Some(primeiro) = grupos.peek() {
+            self.especialistas.adiantar(primeiro);
+        }
+        calcular(&prontos)?;
+        while let Some(grupo) = grupos.next() {
+            if let Some(seguinte) = grupos.peek() {
+                self.especialistas.adiantar(seguinte);
+            }
+            calcular(grupo)?;
+        }
+        Ok(parciais)
     }
 }
 
@@ -760,6 +793,52 @@ mod testes {
             let avisos = fonte.avisos.lock().unwrap().clone();
             assert!(avisos.iter().all(|i| i % 2 == 1), "{avisos:?}");
             assert_eq!(avisos.len(), pedidos.iter().filter(|i| *i % 2 == 1).count());
+        }
+    }
+
+    #[test]
+    fn lote_com_varias_tarefas_igual_a_aplicar_e_prontos_primeiro() {
+        let (_, motor) = montar();
+        let fonte = Arc::new(MeioPronta {
+            especialistas: (0..N_ESPECIALISTAS)
+                .map(|i| motor.especialistas.especialista(i).unwrap())
+                .collect(),
+            pedidos: std::sync::Mutex::new(Vec::new()),
+            avisos: std::sync::Mutex::new(Vec::new()),
+        });
+        // k = 5: com mais de dois termos, somar fora de ordem muda os bits.
+        let camada = CamadaMoeQ4k::com_fonte(
+            motor.roteador.clone(),
+            Arc::clone(&fonte) as Arc<dyn FonteEspecialistas>,
+            5,
+            motor.compartilhado.clone(),
+            motor.portao.clone(),
+            DIM,
+        )
+        .unwrap();
+        let mut lcg = Lcg::novo(0x1357_9bdf_2468_ace0);
+        let xs: Vec<Vec<f32>> = (0..7)
+            .map(|_| (0..DIM).map(|_| lcg.proximo() / 4.0).collect())
+            .collect();
+        let refs: Vec<&[f32]> = xs.iter().map(Vec::as_slice).collect();
+        let bits = |v: &[f32]| v.iter().map(|f| f.to_bits()).collect::<Vec<_>>();
+        let um_a_um: Vec<Vec<u32>> = refs
+            .iter()
+            .map(|x| bits(&camada.aplicar(x).unwrap()))
+            .collect();
+        for tarefas in [1, 2, 5] {
+            fonte.pedidos.lock().unwrap().clear();
+            fonte.avisos.lock().unwrap().clear();
+            let lote = camada.aplicar_lote_com(&refs, tarefas).unwrap();
+            let lote: Vec<Vec<u32>> = lote.iter().map(|y| bits(y)).collect();
+            assert_eq!(lote, um_a_um, "{tarefas} tarefas");
+            // Ninguém escolheu o 2. Cada um dos outros é pedido uma vez só, os
+            // prontos (pares) antes, e só os que faltam viram aviso.
+            let mut pedidos = fonte.pedidos.lock().unwrap().clone();
+            pedidos[..3].sort_unstable();
+            pedidos[3..].sort_unstable();
+            assert_eq!(pedidos, [0, 4, 6, 1, 3, 5, 7]);
+            assert_eq!(*fonte.avisos.lock().unwrap(), [1, 3, 5, 7]);
         }
     }
 
