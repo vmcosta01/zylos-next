@@ -997,8 +997,6 @@ impl Ferramenta for Aplicar {
 mod tests {
     use super::*;
 
-    /// F26.4: link que aponta para um arquivo de fora que ainda não existe.
-    #[cfg(unix)]
     #[test]
     fn faixa_terminada_em_linha_vazia_tem_todas_as_linhas() {
         let t = "a\n\nb\n\n";
@@ -1009,6 +1007,8 @@ mod tests {
         assert_eq!(faixa_de_linhas(t, 5, 2), "");
     }
 
+    /// F26.4: link que aponta para um arquivo de fora que ainda não existe.
+    #[cfg(unix)]
     #[test]
     fn link_quebrado_nao_leva_para_fora() {
         let fora = tempfile::tempdir().unwrap();
