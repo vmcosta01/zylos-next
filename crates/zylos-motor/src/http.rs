@@ -1,0 +1,221 @@
+//! Transporte HTTP/1.1 mínimo do servidor do motor, só com a biblioteca
+//! padrão: um pedido por conexão, atendido um de cada vez (o motor tem um
+//! estado só). Rotas: `POST /v1/chat/completions` (e `/chat/completions`),
+//! `GET /health` e `GET /v1/models`.
+//!
+//! Feito para ouvir só no próprio computador (`127.0.0.1`): não tem TLS nem
+//! senha. Corpo acima de [`MAX_CORPO`] é recusado.
+
+use crate::servidor::{responder, ErroServidor, Gerador, Limites, PedidoChat};
+use crate::tokenizador::Tokenizador;
+use serde_json::{json, Value};
+use std::io::{self, BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::time::Duration;
+
+/// Maior corpo de pedido aceito (8 MiB).
+pub const MAX_CORPO: usize = 8 << 20;
+/// Maior linha de cabeçalho aceita.
+const MAX_LINHA: usize = 16 << 10;
+
+/// Pedido HTTP já lido.
+#[derive(Debug, PartialEq, Eq)]
+pub struct PedidoHttp {
+    /// Método (`GET`, `POST`, ...).
+    pub metodo: String,
+    /// Caminho, sem a parte depois de `?`.
+    pub caminho: String,
+    /// Corpo.
+    pub corpo: Vec<u8>,
+}
+
+fn invalido(msg: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, msg.to_string())
+}
+
+fn ler_linha<R: BufRead>(r: &mut R) -> io::Result<String> {
+    let mut linha = Vec::new();
+    r.by_ref()
+        .take(MAX_LINHA as u64 + 1)
+        .read_until(b'\n', &mut linha)?;
+    if linha.len() > MAX_LINHA {
+        return Err(invalido("linha longa demais"));
+    }
+    while matches!(linha.last(), Some(b'\n' | b'\r')) {
+        linha.pop();
+    }
+    String::from_utf8(linha).map_err(|_| invalido("cabeçalho não é UTF-8"))
+}
+
+/// Lê um pedido HTTP/1.1: linha inicial, cabeçalhos e o corpo pelo
+/// `Content-Length`.
+pub fn ler_pedido<R: BufRead>(r: &mut R) -> io::Result<PedidoHttp> {
+    let inicial = ler_linha(r)?;
+    let mut partes = inicial.split_whitespace();
+    let (Some(metodo), Some(alvo)) = (partes.next(), partes.next()) else {
+        return Err(invalido("linha inicial"));
+    };
+    let caminho = alvo.split('?').next().unwrap_or(alvo).to_string();
+    let mut tamanho = 0usize;
+    for _ in 0..128 {
+        let linha = ler_linha(r)?;
+        if linha.is_empty() {
+            let mut corpo = vec![0u8; tamanho];
+            r.read_exact(&mut corpo)?;
+            return Ok(PedidoHttp {
+                metodo: metodo.to_string(),
+                caminho,
+                corpo,
+            });
+        }
+        if let Some((nome, valor)) = linha.split_once(':') {
+            let nome = nome.trim().to_ascii_lowercase();
+            if nome == "content-length" {
+                tamanho = valor
+                    .trim()
+                    .parse()
+                    .map_err(|_| invalido("content-length"))?;
+                if tamanho > MAX_CORPO {
+                    return Err(invalido("corpo grande demais"));
+                }
+            } else if nome == "transfer-encoding" {
+                return Err(invalido("transfer-encoding não aceito"));
+            }
+        }
+    }
+    Err(invalido("cabeçalhos demais"))
+}
+
+/// Resposta como (código, corpo JSON) para um pedido.
+pub fn atender(
+    pedido: &PedidoHttp,
+    gerador: &mut dyn Gerador,
+    tok: &Tokenizador,
+    limites: &Limites,
+) -> (u16, Value) {
+    let erro = |codigo: u16, msg: String| {
+        (
+            codigo,
+            json!({ "error": { "code": codigo, "message": msg } }),
+        )
+    };
+    match (pedido.metodo.as_str(), pedido.caminho.as_str()) {
+        ("GET", "/health") => (200, json!({ "status": "ok" })),
+        ("GET", "/v1/models" | "/models") => (
+            200,
+            json!({ "object": "list", "data": [{ "id": limites.nome_modelo, "object": "model" }] }),
+        ),
+        ("POST", "/v1/chat/completions" | "/chat/completions") => {
+            let chat: PedidoChat = match serde_json::from_slice(&pedido.corpo) {
+                Ok(c) => c,
+                Err(e) => return erro(400, format!("JSON: {e}")),
+            };
+            match responder(gerador, tok, &chat, limites) {
+                Ok(v) => (200, v),
+                Err(ErroServidor::Pedido(m)) => erro(400, m),
+                Err(ErroServidor::Motor(m)) => erro(500, m),
+            }
+        }
+        (
+            _,
+            "/health" | "/v1/models" | "/models" | "/v1/chat/completions" | "/chat/completions",
+        ) => erro(405, "método não aceito".into()),
+        _ => erro(404, format!("rota {}", pedido.caminho)),
+    }
+}
+
+/// Escreve a resposta HTTP com corpo JSON e fecha a conversa.
+pub fn escrever_resposta<W: Write>(w: &mut W, codigo: u16, corpo: &Value) -> io::Result<()> {
+    let texto = serde_json::to_vec(corpo).map_err(io::Error::other)?;
+    let frase = match codigo {
+        200 => "OK",
+        400 => "Bad Request",
+        404 => "Not Found",
+        405 => "Method Not Allowed",
+        _ => "Internal Server Error",
+    };
+    write!(
+        w,
+        "HTTP/1.1 {codigo} {frase}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        texto.len()
+    )?;
+    w.write_all(&texto)?;
+    w.flush()
+}
+
+fn uma_conexao(
+    conexao: TcpStream,
+    gerador: &mut dyn Gerador,
+    tok: &Tokenizador,
+    limites: &Limites,
+) -> io::Result<()> {
+    conexao.set_read_timeout(Some(Duration::from_secs(30)))?;
+    let mut escrita = conexao.try_clone()?;
+    let mut leitura = BufReader::new(conexao);
+    let (codigo, corpo) = match ler_pedido(&mut leitura) {
+        Ok(p) => atender(&p, gerador, tok, limites),
+        Err(e) => (
+            400,
+            json!({ "error": { "code": 400, "message": e.to_string() } }),
+        ),
+    };
+    escrever_resposta(&mut escrita, codigo, &corpo)
+}
+
+/// Atende conexões até `parar` devolver verdadeiro (conferido entre uma
+/// conexão e outra) ou a escuta falhar. Falha numa conexão não derruba o
+/// servidor.
+pub fn servir(
+    escuta: &TcpListener,
+    gerador: &mut dyn Gerador,
+    tok: &Tokenizador,
+    limites: &Limites,
+    mut parar: impl FnMut() -> bool,
+) -> io::Result<()> {
+    for conexao in escuta.incoming() {
+        let conexao = conexao?;
+        let _ = uma_conexao(conexao, gerador, tok, limites);
+        if parar() {
+            break;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+    use std::io::Cursor;
+
+    #[test]
+    fn le_pedido_com_corpo_e_recusa_o_malformado() {
+        let bruto = b"POST /v1/chat/completions?x=1 HTTP/1.1\r\nHost: a\r\nContent-Length: 4\r\n\r\nabcdXYZ";
+        let p = ler_pedido(&mut Cursor::new(&bruto[..])).unwrap();
+        assert_eq!(p.metodo, "POST");
+        assert_eq!(p.caminho, "/v1/chat/completions");
+        assert_eq!(p.corpo, b"abcd");
+        for ruim in [
+            &b"\r\n\r\n"[..],
+            b"GET / HTTP/1.1\r\nContent-Length: x\r\n\r\n",
+            b"POST / HTTP/1.1\r\nContent-Length: 999999999\r\n\r\n",
+            b"POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n",
+            b"POST / HTTP/1.1\r\nContent-Length: 10\r\n\r\ncurto",
+        ] {
+            assert!(
+                ler_pedido(&mut Cursor::new(ruim)).is_err(),
+                "{:?}",
+                String::from_utf8_lossy(ruim)
+            );
+        }
+    }
+
+    #[test]
+    fn resposta_tem_cabecalho_e_corpo() {
+        let mut saida = Vec::new();
+        escrever_resposta(&mut saida, 404, &json!({"a": 1})).unwrap();
+        let texto = String::from_utf8(saida).unwrap();
+        assert!(texto.starts_with("HTTP/1.1 404 Not Found\r\n"));
+        assert!(texto.contains("Content-Length: 7\r\n"));
+        assert!(texto.ends_with("\r\n\r\n{\"a\":1}"));
+    }
+}

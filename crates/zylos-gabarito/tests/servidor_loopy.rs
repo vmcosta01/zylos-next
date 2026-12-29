@@ -1,0 +1,161 @@
+//! Servidor do motor de ponta a ponta no mini-Qwen4 do loopy: o tokenizador
+//! do arquivo bate com o do loopy, e uma conversa enviada por HTTP volta no
+//! formato do llama-server com as mesmas palavras de um laço feito à mão.
+
+use loopy_gguf::{build_mini_qwen4_gguf, GgufFile, MiniQwen4Spec, Tokenizer};
+use serde_json::{json, Value};
+use std::io::{Cursor, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use zylos_motor::carregador::{ConfigQwen4, Leitor};
+use zylos_motor::http;
+use zylos_motor::montagem::montar;
+use zylos_motor::servidor::{montar_conversa, FontePle, GeradorTronco, Limites, Mensagem};
+use zylos_motor::tokenizador::Tokenizador;
+use zylos_motor::tronco::{passo, EstadoMotor};
+
+fn abrir() -> (Vec<u8>, ConfigQwen4, Tokenizador) {
+    let bytes = build_mini_qwen4_gguf(&MiniQwen4Spec::default());
+    let leitor = Leitor::novo(Cursor::new(bytes.clone())).unwrap();
+    let config = ConfigQwen4::do_gguf(leitor.gguf()).unwrap();
+    let tok = Tokenizador::do_gguf(leitor.gguf()).unwrap();
+    (bytes, config, tok)
+}
+
+#[test]
+fn tokenizador_do_mini_qwen4_bate_com_o_loopy() {
+    let (bytes, _, tok) = abrir();
+    let gabarito = Tokenizer::from_gguf(&GgufFile::from_bytes(bytes).unwrap()).unwrap();
+    assert_eq!(tok.vocabulario(), gabarito.vocab_size());
+    for texto in [
+        "Olá, mundo!",
+        "<|im_start|>user\nOi 123<|im_end|>\n",
+        "  fn x() {}\n",
+        "ação é 😀",
+    ] {
+        assert_eq!(
+            tok.codificar(texto, true).unwrap(),
+            gabarito.encode(texto, false).unwrap(),
+            "{texto:?}"
+        );
+    }
+}
+
+fn post(porta: u16, caminho: &str, corpo: &Value) -> (u16, Value) {
+    let mut c = TcpStream::connect(("127.0.0.1", porta)).unwrap();
+    let texto = corpo.to_string();
+    write!(
+        c,
+        "POST {caminho} HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{texto}",
+        texto.len()
+    )
+    .unwrap();
+    let mut resposta = String::new();
+    c.read_to_string(&mut resposta).unwrap();
+    let codigo: u16 = resposta[9..12].parse().unwrap();
+    let (_, corpo) = resposta.split_once("\r\n\r\n").unwrap();
+    (codigo, serde_json::from_str(corpo).unwrap())
+}
+
+#[test]
+fn conversa_por_http_da_as_mesmas_palavras_do_laco_feito_a_mao() {
+    let (bytes, config, tok) = abrir();
+    let ple = vec![0.25f32; config.ple_dim];
+    let mensagens = vec![Mensagem {
+        role: "user".into(),
+        content: "Oi, tudo bem?".into(),
+    }];
+
+    // Laço feito à mão: a mais provável a cada passo, 6 palavras.
+    let m = montar(
+        &mut Leitor::novo(Cursor::new(bytes.clone())).unwrap(),
+        &config,
+    )
+    .unwrap();
+    let mut e = EstadoMotor::novo(&m);
+    let prompt = tok
+        .codificar(&montar_conversa(&mensagens, false).unwrap(), true)
+        .unwrap();
+    let mut logits = Vec::new();
+    for (pos, &t) in prompt.iter().enumerate() {
+        logits = passo(&m, &mut e, t as usize, pos, Some(&ple))
+            .unwrap()
+            .logits;
+    }
+    let fim = tok.id("<|im_end|>");
+    let mut esperado = Vec::new();
+    for k in 0..6 {
+        let id = (0..logits.len())
+            .max_by(|&a, &b| logits[a].total_cmp(&logits[b]).then(b.cmp(&a)))
+            .unwrap() as u32;
+        if id == tok.eos() || Some(id) == fim {
+            break;
+        }
+        esperado.push(id);
+        logits = passo(&m, &mut e, id as usize, prompt.len() + k, Some(&ple))
+            .unwrap()
+            .logits;
+    }
+
+    assert!(
+        !esperado.is_empty(),
+        "o mini-Qwen4 parou na primeira palavra"
+    );
+    // O mesmo pelo servidor.
+    let modelo = montar(&mut Leitor::novo(Cursor::new(bytes)).unwrap(), &config).unwrap();
+    let escuta = TcpListener::bind("127.0.0.1:0").unwrap();
+    let porta = escuta.local_addr().unwrap().port();
+    let atendente = std::thread::spawn(move || {
+        let mut gerador = GeradorTronco::novo(modelo, FontePle::Constante(ple));
+        let mut atendidos = 0;
+        http::servir(&escuta, &mut gerador, &tok, &Limites::default(), || {
+            atendidos += 1;
+            atendidos == 4
+        })
+        .unwrap();
+        tok
+    });
+
+    let pedido = json!({
+        "messages": [{"role": "user", "content": "Oi, tudo bem?"}],
+        "max_tokens": 6,
+        "temperature": 0,
+        "logprobs": true,
+        "top_logprobs": 3,
+        "enable_thinking": false,
+    });
+    let (codigo, r) = post(porta, "/v1/chat/completions", &pedido);
+    assert_eq!(codigo, 200, "{r}");
+    let conteudo = r["choices"][0]["logprobs"]["content"].as_array().unwrap();
+    let ids: Vec<u32> = conteudo
+        .iter()
+        .map(|c| c["id"].as_u64().unwrap() as u32)
+        .collect();
+    assert_eq!(ids, esperado);
+    for c in conteudo {
+        let alternativas = c["top_logprobs"].as_array().unwrap();
+        assert_eq!(alternativas.len(), 3);
+        // Na escolha gulosa, a palavra escolhida é a primeira alternativa.
+        assert_eq!(alternativas[0]["id"], c["id"]);
+        assert!(c["logprob"].as_f64().unwrap() <= 0.0);
+    }
+    let t = &r["timings"];
+    assert_eq!(t["prompt_n"].as_u64().unwrap() as usize, prompt.len());
+    assert_eq!(t["predicted_n"].as_u64().unwrap() as usize, esperado.len());
+    assert!(t["predicted_ms"].as_f64().unwrap() >= 0.0);
+    assert_eq!(t["draft_n"], 0);
+    assert_eq!(t["draft_n_accepted"], 0);
+    assert_eq!(
+        r["usage"]["completion_tokens"].as_u64().unwrap() as usize,
+        esperado.len()
+    );
+
+    // A mesma conversa de novo dá o mesmo texto (o estado é zerado).
+    let (_, r2) = post(porta, "/chat/completions", &pedido);
+    assert_eq!(r2["choices"][0]["message"], r["choices"][0]["message"]);
+    // Pedido ruim é 400, rota desconhecida é 404, e o servidor continua de pé.
+    let (codigo, _) = post(porta, "/v1/chat/completions", &json!({"messages": []}));
+    assert_eq!(codigo, 400);
+    let (codigo, _) = post(porta, "/v1/outra", &json!({}));
+    assert_eq!(codigo, 404);
+    atendente.join().unwrap();
+}
