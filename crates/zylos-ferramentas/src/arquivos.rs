@@ -460,6 +460,21 @@ ferramenta!(
     Efeito::Leitura
 );
 
+/// As linhas pedidas. Se a última é vazia, ganha a quebra dela: sem isso, quem separa o trecho em
+/// linhas conta uma a menos e pensa que o arquivo acabou.
+fn faixa_de_linhas(texto: &str, inicio: usize, max: usize) -> String {
+    let linhas: Vec<&str> = texto
+        .lines()
+        .skip(inicio.saturating_sub(1))
+        .take(max)
+        .collect();
+    let mut trecho = linhas.join("\n");
+    if linhas.last().is_some_and(|l| l.is_empty()) {
+        trecho.push('\n');
+    }
+    trecho
+}
+
 /// Maior imagem mostrada ao modelo: em base64 dá os 5 MB que os provedores aceitam.
 const MAX_IMAGEM: usize = 3_750_000;
 
@@ -557,12 +572,7 @@ impl Ferramenta for Ler {
                 crate::recorte_leitura::MAX_LEITURA_SEM_FAIXA,
             )
             .unwrap_or_else(|| texto.clone()),
-            _ => texto
-                .lines()
-                .skip(inicio.saturating_sub(1))
-                .take(max.unwrap_or(usize::MAX))
-                .collect::<Vec<_>>()
-                .join("\n"),
+            _ => faixa_de_linhas(&texto, inicio, max.unwrap_or(usize::MAX)),
         };
         Ok(Saida::texto(trecho).com_dados(json!({"linhas": total})))
     }
@@ -975,6 +985,16 @@ mod tests {
 
     /// F26.4: link que aponta para um arquivo de fora que ainda não existe.
     #[cfg(unix)]
+    #[test]
+    fn faixa_terminada_em_linha_vazia_tem_todas_as_linhas() {
+        let t = "a\n\nb\n\n";
+        assert_eq!(faixa_de_linhas(t, 1, 2).lines().count(), 2);
+        assert_eq!(faixa_de_linhas(t, 2, 1).lines().count(), 1);
+        assert_eq!(faixa_de_linhas(t, 1, 3), "a\n\nb");
+        // Só depois do fim vem vazio.
+        assert_eq!(faixa_de_linhas(t, 5, 2), "");
+    }
+
     #[test]
     fn link_quebrado_nao_leva_para_fora() {
         let fora = tempfile::tempdir().unwrap();

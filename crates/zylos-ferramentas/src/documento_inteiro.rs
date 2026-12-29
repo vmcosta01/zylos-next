@@ -614,4 +614,72 @@ mod testes {
         let erro = abrir("../x", &ctx).await.unwrap_err();
         assert!(matches!(erro, ErroFerramenta::ArgumentosInvalidos(_)));
     }
+
+    /// PDF de `n` páginas, com uma linha própria em cada uma.
+    fn pdf_de(n: usize) -> Vec<u8> {
+        let mut objetos = vec!["<< /Type /Catalog /Pages 2 0 R >>".to_string()];
+        let filhos: Vec<String> = (0..n).map(|i| format!("{} 0 R", 4 + 2 * i)).collect();
+        objetos.push(format!(
+            "<< /Type /Pages /Count {n} /Kids [{}] >>",
+            filhos.join(" ")
+        ));
+        objetos.push("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".into());
+        for i in 0..n {
+            objetos.push(format!(
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] \
+                 /Resources << /Font << /F1 3 0 R >> >> /Contents {} 0 R >>",
+                5 + 2 * i
+            ));
+            let linhas: String = (0..40)
+                .map(|l| {
+                    format!(
+                        "(Folha {} registro {l} de rotina, sem novidade.) Tj T* ",
+                        i + 1
+                    )
+                })
+                .collect();
+            let c = format!("BT /F1 11 Tf 50 800 Td 18 TL {linhas}ET");
+            objetos.push(format!("<< /Length {} >>\nstream\n{c}\nendstream", c.len()));
+        }
+        let mut pdf = String::from("%PDF-1.4\n");
+        let mut posicoes = String::new();
+        for (i, o) in objetos.iter().enumerate() {
+            posicoes.push_str(&format!("{:010} 00000 n \n", pdf.len()));
+            pdf.push_str(&format!("{} 0 obj\n{o}\nendobj\n", i + 1));
+        }
+        let (total, xref) = (objetos.len() + 1, pdf.len());
+        pdf.push_str(&format!(
+            "xref\n0 {total}\n0000000000 65535 f \n{posicoes}trailer\n\
+             << /Size {total} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n"
+        ));
+        pdf.into_bytes()
+    }
+
+    #[tokio::test]
+    async fn pdf_de_340_paginas_chega_inteiro_ao_programa() {
+        if std::process::Command::new("pdftotext")
+            .arg("-v")
+            .output()
+            .is_err()
+        {
+            eprintln!("sem o pdftotext nesta máquina: teste pulado");
+            return;
+        }
+        let pasta = tempfile::tempdir().unwrap();
+        std::fs::write(pasta.path().join("autos.pdf"), pdf_de(340)).unwrap();
+        let ctx = contexto(pasta.path().to_path_buf());
+        let saida = FerramentaDocumento::novo(Acao::Ler)
+            .executar(json!({ "caminho": "autos.pdf" }), &ctx)
+            .await
+            .unwrap();
+        let dados = saida.dados.unwrap();
+        let tudo = dados["para_programa"].to_string();
+        for folha in 1..=340 {
+            assert!(
+                tudo.contains(&format!("Folha {folha} registro 39 ")),
+                "{folha}"
+            );
+        }
+        assert_eq!(dados["rastro"]["ate"], dados["rastro"]["partes"]);
+    }
 }

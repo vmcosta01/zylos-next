@@ -695,7 +695,11 @@ impl Drop for Temporaria {
 }
 
 fn pdftotext(bytes: &[u8]) -> Result<String, String> {
-    pdftotext_de(bytes, &no_caminho("pdftotext"))
+    let mut leitores = no_caminho("pdftotext");
+    if cfg!(windows) {
+        leitores.extend(leitores_do_git(&pastas_do_git()));
+    }
+    pdftotext_de(bytes, &leitores)
 }
 
 /// Todos os programas com esse nome no `PATH`, na ordem em que o sistema os acharia.
@@ -707,6 +711,39 @@ fn no_caminho(nome: &str) -> Vec<PathBuf> {
         let p = p.join(&arquivo);
         if p.is_file() && !achados.contains(&p) {
             achados.push(p);
+        }
+    }
+    achados
+}
+
+/// Onde o Git para Windows costuma estar: ao lado do `git` do `PATH` e nas pastas do instalador.
+fn pastas_do_git() -> Vec<PathBuf> {
+    // `Git\cmd\git.exe` ou `Git\bin\git.exe`.
+    let do_caminho = no_caminho("git")
+        .into_iter()
+        .filter_map(|g| Some(g.parent()?.parent()?.to_path_buf()));
+    let instaladas = [
+        ("ProgramFiles", "Git"),
+        ("ProgramFiles(x86)", "Git"),
+        ("LocalAppData", "Programs/Git"),
+    ]
+    .into_iter()
+    .filter_map(|(variavel, git)| Some(PathBuf::from(std::env::var_os(variavel)?).join(git)))
+    .filter(|p| p.is_absolute());
+    do_caminho.chain(instaladas).collect()
+}
+
+/// O `pdftotext` que vem no Git para Windows, fora do `PATH`: lê o texto de quem não instalou o
+/// poppler. Tabela, figura e PDF escaneado continuam precisando dele.
+fn leitores_do_git(gits: &[PathBuf]) -> Vec<PathBuf> {
+    let arquivo = format!("pdftotext{}", std::env::consts::EXE_SUFFIX);
+    let mut achados: Vec<PathBuf> = Vec::new();
+    for git in gits {
+        for sistema in ["mingw64", "clangarm64", "mingw32"] {
+            let p = git.join(sistema).join("bin").join(&arquivo);
+            if p.is_file() && !achados.contains(&p) {
+                achados.push(p);
+            }
         }
     }
     achados
@@ -865,6 +902,19 @@ mod tests {
         z.extend((cd as u32).to_le_bytes());
         z.extend([0, 0]);
         z
+    }
+
+    #[test]
+    fn acha_o_pdftotext_que_vem_no_git() {
+        let d = tempfile::tempdir().unwrap();
+        let git = d.path().join("Git");
+        let bin = git.join("mingw64").join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        assert!(leitores_do_git(std::slice::from_ref(&git)).is_empty());
+        let leitor = bin.join(format!("pdftotext{}", std::env::consts::EXE_SUFFIX));
+        std::fs::write(&leitor, "").unwrap();
+        // O mesmo Git achado por dois caminhos conta uma vez.
+        assert_eq!(leitores_do_git(&[git.clone(), git]), [leitor]);
     }
 
     #[test]
