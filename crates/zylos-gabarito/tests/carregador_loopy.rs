@@ -125,7 +125,12 @@ fn especialistas_lidos_do_disco_dao_os_mesmos_logits_da_memoria() {
     arquivo.aguardar_adiantamentos();
     let stats = arquivo.estatisticas();
     eprintln!("cache: {stats:?}");
-    assert!(stats.faltas > 0, "nenhum especialista foi lido do disco");
+    // Quando a leitura adiantada chega sempre a tempo, não há falta: os
+    // especialistas vieram do disco pelo adiantamento.
+    assert!(
+        stats.faltas + stats.adiantados > 0,
+        "nenhum especialista foi lido do disco: {stats:?}"
+    );
     // A passada adivinha os especialistas da camada seguinte e os lê antes.
     assert!(stats.adiantados > 0, "nada foi adiantado: {stats:?}");
     assert!(
