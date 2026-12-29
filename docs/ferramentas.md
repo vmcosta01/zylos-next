@@ -31,7 +31,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`midia`](#midia) | 2 |
 | [`mobile`](#mobile) | 11 |
 | [`multimodal`](#multimodal) | 8 |
-| [`navegador`](#navegador) | 10 |
+| [`navegador`](#navegador) | 13 |
 | [`orquestrador`](#orquestrador) | 4 |
 | [`planilha`](#planilha) | 7 |
 | [`plano`](#plano) | 3 |
@@ -276,9 +276,12 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `navegador.digitar` | escrita externa, sai (egress) | `enter`, `limpar`, `ref`, `seletor`, `texto`*, `texto_visivel` | Digita num campo da página aberta. Pede aprovação. enter=true aperta Enter no fim. |
 | `navegador.explorar` | rede, sai (egress) | `max_telas`, `url`* | Percorre um site ou sistema web e devolve o manual dele: as telas, os campos e botões de cada uma e para onde levam. Só abre links do mesmo site; não clica em botão nem preenche nada. Use antes de trabalhar num sistema desconhecido. |
 | `navegador.fechar` | leitura | — | Fecha a página aberta desta execução. |
+| `navegador.guardar_roteiro` | escrita local | `descricao`*, `nome`* | Guarda com um nome o que você fez no site desde o último navegador.abrir, para repetir depois com navegador.seguir_roteiro. O que foi digitado não é guardado: vira campo. O mesmo nome substitui o anterior. |
 | `navegador.ler` | rede, sai (egress) | — | Lê de novo a página aberta (depois de clicar ou digitar). |
 | `navegador.preencher_codigo` | rede, sai (egress) | `ref`, `seletor`, `texto_visivel` | Preenche um campo com o código de verificação que o site acabou de mandar por e-mail. Procura no e-mail autorizado e pergunta à pessoa antes; você não vê o código. Use no lugar de ler o código no e-mail. |
 | `navegador.retrato` | rede, sai (egress) | `so_interativos` | Retrato da página aberta como árvore de acessibilidade: cada botão, link e campo ganha uma ref @eN para clicar ou digitar. Gasta bem menos que navegador.ler; so_interativos=true encolhe mais. |
+| `navegador.roteiros` | escrita local | `apagar` | Lista os roteiros de site guardados, com os campos de cada um, e o endereço oficial de sites comuns de comida, transporte, consultas e governo. Com apagar, apaga um roteiro. |
+| `navegador.seguir_roteiro` | escrita externa, sai (egress) | `a_partir_de`, `campos`, `nome`* | Repete num site um roteiro guardado (veja navegador.roteiros), com os valores de campos. Para antes de comprar, marcar, assinar ou enviar, e também se a página mudou. |
 | `navegador.tecla` | rede, sai (egress) | `tecla`* | Aperta uma tecla na página aberta. |
 
 ## orquestrador

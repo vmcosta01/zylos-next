@@ -85,6 +85,7 @@ pub mod prescricao_regras;
 pub mod prosa;
 pub mod protocolo;
 pub mod prova;
+pub mod publicidade;
 pub mod recibo_pje;
 pub mod roteiro_leitura;
 pub mod roteiro_pje;

@@ -18,6 +18,7 @@ mod explorar;
 mod furtivo;
 mod leve;
 mod observar;
+mod site;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -33,6 +34,7 @@ use zylos_browser::cdp::{Aba, ErroCdp, Navegador, OpcoesNavegador};
 use zylos_pensar::conversa::Parte;
 
 pub use observar::{Observacao, PedidoNaPagina};
+pub use site::ferramentas as roteiros_de_site;
 
 use crate::furtivo::Uso;
 use crate::roteiro::{validar_acoes, AcaoPagina, CookieSimples, Roteiro};
@@ -96,6 +98,8 @@ pub struct Sessoes {
     /// Códigos de verificação preenchidos em cada execução (F79.14), para nenhuma leitura da
     /// página os devolver ao modelo.
     codigos: Mutex<HashMap<String, Vec<String>>>,
+    /// O que cada execução fez no site aberto, para virar roteiro (F93.7).
+    passos: Mutex<HashMap<String, site::Gravacao>>,
     /// Toda conexão do navegador passa por uma trava que confere e fixa o IP (F69.1).
     travado: bool,
     trava: Mutex<Option<TravaNavegador>>,
@@ -166,6 +170,7 @@ impl Sessoes {
             perfis: Mutex::new(HashMap::new()),
             refs: Mutex::new(HashMap::new()),
             codigos: Mutex::default(),
+            passos: Mutex::default(),
             travado,
             trava: Mutex::default(),
             leve,
@@ -861,18 +866,27 @@ const RISCO_JS: &str = r#"(el, modo) => {
     if (/senha|password|passcode|\bpin\b/.test(r)) return 'campo de senha';
     return null;
   };
+  // Marcar, pedir ou contratar (F93.7). Link que só leva a outra página não conta: o menu
+  // "Agendar consulta" abre o formulário, quem marca é o botão dele.
+  const compromisso = (x) => !(x.matches('a[href]') && /^https?:/.test(x.href) && !x.getAttribute('href').startsWith('#') && !x.onclick && x.getAttribute('role') !== 'button')
+    && /\b(agendar|agende|reservar|reserve|marcar (a |o )?(consulta|horario|exame|sessao|visita|retorno)|confirmar|confirme|confirm|fazer pedido|enviar pedido|pedir|peca (agora|ja)|encomendar|solicitar|solicite|chamar|chame|contratar|contrate|protocolar|autorizar|autorizo|assine|assinatura|sign(?! (in|up|out|on)\b)|order now|book now|book (an )?appointment|request (a )?ride)\b/.test(tira(texto(x)));
   if (modo === 'digitar') return sensivel(el);
   const alvo = (el.closest && el.closest('button,a,input,[role=button],[role=link]')) || el;
   if (modo === 'clicar') {
     const t = tira(texto(alvo) + ' ' + nomes(alvo));
     if (/\b(pagar|pague|pagamento|pay|payment|comprar|compre|buy|checkout|finalizar compra|finalizar pedido|completar compra|confirmar compra|confirmar pedido|confirmar pagamento|place (your )?order|assinar|subscribe|excluir|exclua|deletar|delete|apagar|apague|remover|remova|remove|publicar|publique|publish|postar|poste|post|transferir|transfer|enviar pix|doar|donate)\b/.test(t))
       return 'botão "' + texto(alvo).slice(0, 40) + '"';
+    if (compromisso(alvo)) return 'botão "' + texto(alvo).slice(0, 40) + '"';
   }
   // Qualquer botão dentro de formulário com cartão ou senha (checkout com botão JS também).
   // Fora de campo, clique dentro de formulário sensível também conta (div com onclick).
   const envia = modo === 'enter' || (alvo.matches && (alvo.matches('button:not([type=reset]),input[type=submit],input[type=image],input[type=button],[role=button]') || !alvo.matches('input,textarea,select,option,label')));
   const form = (modo === 'enter' ? el.form : alvo.form) || (el.closest && el.closest('form'));
   if (form && envia) {
+    if (modo === 'enter') {
+      const b = form.querySelector('button:not([type=button]):not([type=reset]),input[type=submit]');
+      if (b && compromisso(b)) return 'botão "' + texto(b).slice(0, 40) + '"';
+    }
     for (const c of form.querySelectorAll('input,textarea,select')) {
       const s = sensivel(c);
       if (s) return 'envio de formulário com ' + s;
@@ -898,19 +912,34 @@ impl Sessoes {
             }
             _ => return None,
         };
+        self.no_alvo(id, &aba, a, RISCO_JS, modo)
+            .await?
+            .as_str()
+            .map(|m| format!("a página pede confirmação: {m}"))
+    }
+
+    /// Chama a função JS `(el, modo) => valor` com o elemento da chamada; no modo "enter", com
+    /// o que está em foco.
+    async fn no_alvo(
+        &self,
+        id: &str,
+        aba: &Aba,
+        a: &Value,
+        funcao: &str,
+        modo: &str,
+    ) -> Option<Value> {
         let js = |v: &str| serde_json::to_string(v).unwrap_or_else(|_| "\"\"".into());
         let ref_no = a
             .get("ref")
             .and_then(Value::as_str)
-            .filter(|_| modo != "enter")
-            .map(str::to_string);
-        let v = if let Some(r) = ref_no {
+            .filter(|_| modo != "enter");
+        if let Some(r) = ref_no {
             let no = self
                 .refs
                 .lock()
                 .await
                 .get(id)
-                .and_then(|m| m.no_da_ref(&r))?;
+                .and_then(|m| m.no_da_ref(r))?;
             let obj = aba
                 .comando("DOM.resolveNode", json!({"backendNodeId": no}))
                 .await
@@ -921,20 +950,20 @@ impl Sessoes {
                     "Runtime.callFunctionOn",
                     json!({
                         "objectId": objeto,
-                        "functionDeclaration": format!("function() {{ return ({RISCO_JS})(this, {}); }}", js(modo)),
+                        "functionDeclaration": format!("function() {{ return ({funcao})(this, {}); }}", js(modo)),
                         "returnByValue": true
                     }),
                 )
                 .await
                 .ok()?;
-            r["result"]["value"].clone()
+            return Some(r["result"]["value"].clone());
+        }
+        let (sel, txt) = alvo(a);
+        let achar = if modo == "enter" {
+            "document.activeElement".to_string()
         } else {
-            let (sel, txt) = alvo(a);
-            let achar = if modo == "enter" {
-                "document.activeElement".to_string()
-            } else {
-                format!(
-                    r#"(() => {{
+            format!(
+                r#"(() => {{
   const sel = {sel}, txt = {txt};
   if (sel) return document.querySelector(sel);
   if (!txt) return null;
@@ -945,16 +974,47 @@ impl Sessoes {
   if (el && el.tagName === 'LABEL' && el.control) el = el.control;
   return el || null;
 }})()"#,
-                    sel = sel.map(js).unwrap_or_else(|| "null".into()),
-                    txt = txt.map(js).unwrap_or_else(|| "null".into()),
-                )
-            };
-            aba.avaliar(&format!("({RISCO_JS})({achar}, {})", js(modo)))
-                .await
-                .ok()?
+                sel = sel.map(js).unwrap_or_else(|| "null".into()),
+                txt = txt.map(js).unwrap_or_else(|| "null".into()),
+            )
         };
-        v.as_str()
-            .map(|m| format!("a página pede confirmação: {m}"))
+        aba.avaliar(&format!("({funcao})({achar}, {})", js(modo)))
+            .await
+            .ok()
+    }
+
+    /// Aperta a tecla e anota se, com ela, a página pedia confirmação.
+    async fn apertar(&self, id: &str, aba: &Aba, tecla: &str) -> Result<(), ErroFerramenta> {
+        let para = tecla.eq_ignore_ascii_case("enter")
+            && self
+                .no_alvo(id, aba, &Value::Null, RISCO_JS, "enter")
+                .await
+                .is_some_and(|r| !r.is_null());
+        let origem = aba.avaliar("location.origin").await.unwrap_or_default();
+        let origem = origem.as_str().unwrap_or_default().to_string();
+        aba.tecla(tecla).await.map_err(falha)?;
+        self.anotar(id, |g| g.apertou(tecla, origem, para)).await;
+        Ok(())
+    }
+
+    async fn anotar(&self, id: &str, f: impl FnOnce(&mut site::Gravacao)) {
+        if let Some(g) = self.passos.lock().await.get_mut(id) {
+            f(g);
+        }
+    }
+
+    /// O passo que a chamada vai dar, para anotar se ela der certo. Vem antes da ação porque
+    /// depois dela o elemento pode ter saído da página.
+    async fn passo_do_alvo(&self, id: &str, aba: &Aba, a: &Value, modo: &str) -> site::PassoLido {
+        let marca = self
+            .no_alvo(id, aba, a, site::MARCA_JS, modo)
+            .await
+            .unwrap_or_default();
+        let risco = self
+            .no_alvo(id, aba, a, RISCO_JS, modo)
+            .await
+            .unwrap_or_default();
+        site::PassoLido::novo(marca, !risco.is_null())
     }
 }
 
@@ -1019,7 +1079,12 @@ impl FerramentaNavegador {
                 let u = s.checar_url(a["url"].as_str().unwrap_or_default()).await?;
                 let aba = s.aba(id).await?;
                 aba.navegar(u.as_str()).await.map_err(falha)?;
-                s.ler(&aba).await
+                let lida = s.ler(&aba).await?;
+                s.passos
+                    .lock()
+                    .await
+                    .insert(id.to_string(), site::Gravacao::nova(u.as_str()));
+                Ok(lida)
             }
             Acao::Ler => {
                 let aba = s.aba_existente(id).await?;
@@ -1036,7 +1101,9 @@ impl FerramentaNavegador {
             Acao::Clicar => {
                 let aba = s.aba_existente(id).await?;
                 let el = s.elemento(id, &aba, &a).await?;
+                let passo = s.passo_do_alvo(id, &aba, &a, "clicar").await;
                 aba.clicar(&el).await.map_err(falha)?;
+                s.anotar(id, |g| g.clicou(passo)).await;
                 let url = aba.url().await.map_err(falha)?;
                 Ok(Saida::texto(format!(
                     "Cliquei em {}. Agora em {url}. Use navegador.ler para ver a página.",
@@ -1052,6 +1119,7 @@ impl FerramentaNavegador {
                         "o valor deste campo foi escondido e não está mais disponível; peça de novo à pessoa",
                     ));
                 }
+                let passo = s.passo_do_alvo(id, &aba, &a, "digitar").await;
                 let limpar = a.get("limpar").and_then(Value::as_bool).unwrap_or(true);
                 let aviso = if limpar {
                     aba.digitar_conferindo(&el, texto).await.map_err(falha)?
@@ -1059,8 +1127,9 @@ impl FerramentaNavegador {
                     aba.digitar(&el, texto, false).await.map_err(falha)?;
                     None
                 };
+                s.anotar(id, |g| g.digitou(passo)).await;
                 if a.get("enter").and_then(Value::as_bool).unwrap_or(false) {
-                    aba.tecla("Enter").await.map_err(falha)?;
+                    s.apertar(id, &aba, "Enter").await?;
                 }
                 Ok(Saida::texto(format!(
                     "Digitei {} caracteres em {}. {}",
@@ -1071,9 +1140,8 @@ impl FerramentaNavegador {
             }
             Acao::Tecla => {
                 let aba = s.aba_existente(id).await?;
-                aba.tecla(a["tecla"].as_str().unwrap_or_default())
-                    .await
-                    .map_err(falha)?;
+                s.apertar(id, &aba, a["tecla"].as_str().unwrap_or_default())
+                    .await?;
                 Ok(Saida::texto("Feito."))
             }
             Acao::Captura => {
@@ -1100,6 +1168,7 @@ impl FerramentaNavegador {
                 }
                 s.refs.lock().await.remove(id);
                 s.codigos.lock().await.remove(id);
+                s.passos.lock().await.remove(id);
                 Ok(Saida::texto("Página fechada."))
             }
         }

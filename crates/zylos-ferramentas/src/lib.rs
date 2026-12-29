@@ -89,6 +89,7 @@ pub const VALOR_ESCONDIDO: &str = "[valor escondido]";
 pub const MEMORIA_LIBERADA: &str = "Liberado com aprovação:";
 #[cfg(all(feature = "codigo", feature = "navegador"))]
 pub mod edu_render;
+pub mod guardados;
 pub mod midia;
 pub mod mobile;
 #[cfg(feature = "navegador")]
@@ -936,8 +937,15 @@ impl Registro {
         ))
         .expect("skills.plugin é válida");
         #[cfg(feature = "navegador")]
-        for f in navegador::ferramentas(navegador::Sessoes::do_ambiente(ambiente)) {
-            r.registrar_arc(f).expect("navegador é válida");
+        {
+            let sessoes = navegador::Sessoes::do_ambiente(ambiente);
+            let roteiros = zylos_pensar::casa_zylos(ambiente).join("roteiros-de-sites");
+            for f in navegador::ferramentas(sessoes.clone())
+                .into_iter()
+                .chain(navegador::roteiros_de_site(sessoes, roteiros))
+            {
+                r.registrar_arc(f).expect("navegador é válida");
+            }
         }
         for f in a2a::ferramentas(ambiente, Arc::new(|k: &str| std::env::var(k).ok())) {
             r.registrar_arc(f).expect("agentes A2A são válidos");
