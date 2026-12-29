@@ -12,6 +12,7 @@ pub mod armario;
 pub mod atencao;
 pub mod blocos;
 pub mod cache;
+pub mod carregador;
 pub mod especular;
 pub mod foto;
 pub mod fusao_ple;

@@ -1,0 +1,49 @@
+//! Aceite do carregador do motor contra o mini-Qwen4 sintético do loopy (mesmos
+//! nomes e formatos de tensor do GGUF real). O loopy só entra nos testes
+//! (decisão do Victor em 24/12).
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "teste de aceite: falhar alto é o comportamento certo"
+)]
+use std::io::Cursor;
+use std::sync::Arc;
+
+use loopy_core::CpuQwen4Model;
+use loopy_gguf::{build_mini_qwen4_gguf, GgufFile, MiniQwen4Spec};
+use zylos_motor::carregador::{ConfigQwen4, Leitor};
+
+#[test]
+fn configuracao_lida_bate_com_a_do_loopy() {
+    let bytes = build_mini_qwen4_gguf(&MiniQwen4Spec::default());
+    let gguf = Arc::new(GgufFile::from_bytes(bytes.clone()).unwrap());
+    let r = CpuQwen4Model::from_gguf(gguf).unwrap();
+    let c = r.config();
+    let leitor = Leitor::novo(Cursor::new(bytes)).unwrap();
+    let n = ConfigQwen4::do_gguf(leitor.gguf()).unwrap();
+    assert_eq!(n.dim, c.hidden_size);
+    assert_eq!(n.hc, c.hc_count);
+    assert_eq!(n.posto_hc, c.hc_low_rank);
+    assert_eq!(n.vocab, c.vocab_size);
+    assert_eq!(n.camadas, c.n_trunk_layers);
+    assert_eq!(
+        (n.cabecas_q, n.cabecas_kv, n.dim_cabeca),
+        (c.n_heads, c.n_kv_heads, c.head_dim)
+    );
+    assert_eq!(n.rope_dim, c.rope_dim);
+    assert_eq!(n.theta, c.rope_theta);
+    assert_eq!(n.eps, c.rms_norm_eps);
+    assert_eq!(
+        (n.hk, n.hv, n.dk),
+        (c.ssm_group_count, c.ssm_time_step_rank, c.ssm_state_size)
+    );
+    assert_eq!((n.especialistas, n.top_k), (c.n_experts, c.n_experts_used));
+    assert_eq!((n.ff, n.ff_comp), (c.expert_ff, c.shared_expert_ff));
+    assert_eq!(
+        (n.idx_cabecas, n.idx_dim, n.idx_top_k),
+        (c.indexer_n_heads, c.indexer_head_dim, c.indexer_top_k)
+    );
+    assert_eq!(n.compress, c.compress_ratios);
+    assert_eq!(n.ple_camadas, c.ple_layers);
+    assert_eq!(n.ple_dim, c.ple_dim());
+}
