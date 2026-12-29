@@ -682,6 +682,45 @@ async fn jornadas(
         erros.push(format!("anexo com queda: {e}"));
     }
 
+    // Sair da conversa antes de o quadro pedido por ela rodar, e rolar a página depois: a
+    // conversa já fechada não pode dar pânico (os erros do console são cobrados no fim).
+    let saida_rapida = async {
+        abrir_aba(s, "tab-goals").await?;
+        s.script(
+            "window.__original = window.requestAnimationFrame;
+             window.__quadros = [];
+             window.requestAnimationFrame = f => window.__quadros.push(f);",
+            vec![],
+        )
+        .await?;
+        let aberta = async {
+            abrir_aba(s, "tab-chat").await?;
+            s.esperar("[data-teste=anexar]", Duration::from_secs(10))
+                .await?;
+            abrir_aba(s, "tab-goals").await
+        }
+        .await;
+        let quadros = s
+            .script(
+                "window.requestAnimationFrame = window.__original;
+                 const quadros = window.__quadros;
+                 quadros.forEach(f => window.requestAnimationFrame(f));
+                 window.dispatchEvent(new Event('scroll'));
+                 return quadros.length;",
+                vec![],
+            )
+            .await?;
+        aberta?;
+        if quadros == json!(0) {
+            bail!("a conversa não pediu quadro nenhum: o teste não prova nada");
+        }
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        anyhow::Ok(())
+    };
+    if let Err(e) = saida_rapida.await {
+        erros.push(format!("sair da conversa: {e}"));
+    }
+
     // Aprovação só pelo teclado (F23.6): Tab até "Permitir uma vez" e Enter.
     let teclado = async {
         let r = reqwest::Client::new()
