@@ -711,6 +711,7 @@ impl CerebroProvedor {
             );
         let mut devolucao_recusada = false;
         let mut mensagens = std::borrow::Cow::Borrowed(mensagens);
+        let mut chaves_no_limite = 0;
         loop {
             let indice = self.escolher_chave()?;
             self.esperar_o_ritmo(sistema, &mensagens, max_tokens).await;
@@ -760,11 +761,17 @@ impl CerebroProvedor {
                     governo::sorteio(),
                 );
             }
-            // Com reservas, a chave que bateu no limite espera e a próxima entra na hora.
+            // Com reservas, a chave que bateu no limite espera e a próxima entra na hora. Uma
+            // volta só: com espera pedida curta, a primeira já está livre quando a última recusa,
+            // e as voltas não teriam fim (273). Daí em diante quem espera é o laço.
             if let Err(e) = &resposta {
                 if let Some(pedida) = limite_da_chave(e).filter(|_| self.chaves.len() > 1) {
                     let agora = std::time::SystemTime::now();
                     rodizio::global().marcar_limite(self.impressoes[indice], pedida, agora);
+                    chaves_no_limite += 1;
+                    if chaves_no_limite > self.chaves.len() {
+                        return resposta;
+                    }
                     tracing::info!(
                         provedor = %self.provedor.nome,
                         chave = indice + 1,
