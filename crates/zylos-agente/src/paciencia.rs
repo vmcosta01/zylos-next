@@ -19,7 +19,7 @@ pub struct Paciencia {
     /// A primeira espera; as seguintes dobram.
     pub primeira: Duration,
     /// A maior espera entre duas tentativas sem hora marcada. Com excesso de pedidos é
-    /// [`TETO_DO_EXCESSO`] vezes isto: insistir é o que o mantém.
+    /// `TETO_DO_EXCESSO` vezes isto: insistir é o que o mantém.
     pub teto: Duration,
 }
 
