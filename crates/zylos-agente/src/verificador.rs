@@ -149,7 +149,8 @@ impl VerificadorFinal for VerificadorSubagente {
                 max_custo_usd: None,
                 max_tokens: None,
                 // O juiz confere quem age; o verificador só dá o veredito, e falar das ações do
-                // outro ("a conversa criou o arquivo") o reprovava.
+                // outro ("a conversa criou o arquivo") o reprovava. Pula também a conferência
+                // da resposta (68.15): o veredito é lido por quem chamou.
                 sem_juiz_objetivo: true,
                 nao_carregar: Vec::new(),
             },

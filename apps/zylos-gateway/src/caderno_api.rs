@@ -39,8 +39,10 @@ use zylos_cerebro::cofre::{dobrar, Autor, Cerebro, Nova, Pagina};
 use zylos_cerebro::escritor::Escritor;
 use zylos_cerebro::paginas::Paginas;
 use zylos_cerebro::Erro;
+use zylos_juridico_ferramentas::ficha::{numeros_em, partes_do_processo};
 use zylos_rag::Embeddings;
 
+use crate::cerebro_clientes::{Clientes, PartesDoProcesso};
 use crate::execucoes_api::{problema_simples, Areas, ExecucoesState};
 use crate::identidade::Identidade;
 
@@ -54,6 +56,8 @@ const LETRAS_DO_TRECHO: usize = 160;
 /// Os cérebros abertos, um por tenant.
 pub struct Cadernos {
     pasta: PathBuf,
+    /// A pasta de dados do zylos, onde ficam os processos lidos no PJe.
+    casa: Option<PathBuf>,
     embeddings: Arc<dyn Embeddings>,
     abertos: Mutex<HashMap<String, Arc<Cerebro>>>,
     buscas: Mutex<HashMap<String, Arc<Paginas>>>,
@@ -64,6 +68,7 @@ impl Cadernos {
     pub fn novo(pasta: impl Into<PathBuf>) -> Self {
         Self {
             pasta: pasta.into(),
+            casa: None,
             embeddings: Arc::new(zylos_rag::Hash::default()),
             abertos: Mutex::default(),
             buscas: Mutex::default(),
@@ -75,6 +80,28 @@ impl Cadernos {
     pub fn com_embeddings(mut self, embeddings: Arc<dyn Embeddings>) -> Self {
         self.embeddings = embeddings;
         self
+    }
+
+    /// Os processos lidos no PJe também dizem de quem é um número.
+    pub fn com_processos(mut self, casa: impl Into<PathBuf>) -> Self {
+        self.casa = Some(casa.into());
+        self
+    }
+
+    /// Os clientes do tenant, reconhecidos pelo nome e pelos números das páginas deles (F89.15).
+    pub(crate) fn conhecidos(&self, tenant: &str) -> Result<Clientes, Erro> {
+        let cerebro = self.do_tenant(tenant)?;
+        let paginas = crate::cerebro_ficha::todas(&cerebro)?;
+        let lidos = self.casa.clone().map(|casa| {
+            let tenant = tenant.to_string();
+            let ler = move |numero: &str| {
+                let n = numeros_em(numero);
+                let partes = n.first().map(|n| partes_do_processo(&casa, &tenant, n));
+                partes.and_then(Result::ok).unwrap_or_default()
+            };
+            Box::new(ler) as Box<PartesDoProcesso>
+        });
+        Ok(Clientes::das_paginas(&paginas, lidos))
     }
 
     /// As páginas do tenant como lugar da busca única (F89.4). Na primeira vez o índice começa a
@@ -137,7 +164,10 @@ pub fn padrao() -> Arc<Cadernos> {
         .filter(|v| !v.trim().is_empty())
         .map(PathBuf::from)
         .unwrap_or_else(|| zylos_pensar::casa_zylos(ambiente).join("cerebro"));
-    Arc::new(Cadernos::novo(pasta).com_embeddings(zylos_rag::desta_maquina(ambiente)))
+    let cadernos = Cadernos::novo(pasta)
+        .com_embeddings(zylos_rag::desta_maquina(ambiente))
+        .com_processos(zylos_pensar::casa_zylos(ambiente));
+    Arc::new(cadernos)
 }
 
 pub fn rotas() -> Router<ExecucoesState> {

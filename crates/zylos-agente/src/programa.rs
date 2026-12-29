@@ -420,7 +420,14 @@ impl Atendente for PonteAgente {
                     .and_then(|d| d["falhou"].as_bool())
                     .unwrap_or(false);
                 let valor = valor_para_programa(&s);
-                let dados = s.dados.filter(|_| nome == crate::ajudantes::PERGUNTAR);
+                // Do documento fica só o rastro do que foi lido, sem o texto inteiro.
+                let dados = match s.dados {
+                    Some(d) if nome == crate::ajudantes::PERGUNTAR => Some(d),
+                    Some(d) if nome.starts_with("documentos.") => {
+                        d.get("rastro").map(|r| serde_json::json!({ "rastro": r }))
+                    }
+                    _ => None,
+                };
                 self.guardar(Filho {
                     chamada,
                     decisao,

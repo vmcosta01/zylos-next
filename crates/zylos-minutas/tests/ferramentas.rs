@@ -70,13 +70,24 @@ async fn le_marca_e_compara_sem_tocar_no_original() {
             "sugestao": "x"
         }
     ]);
+    let sem_lado = json!({"arquivo": "contrato.docx", "pontos": pontos});
+    let erro = chamar(pasta.path(), "contrato.marcar", sem_lado).await;
+    assert!(matches!(erro, Err(ErroFerramenta::ArgumentosInvalidos(m)) if m.contains("lado")));
+
     let feito = chamar(
         pasta.path(),
         "contrato.marcar",
-        json!({"arquivo": "contrato.docx", "lado": "a contratada", "pontos": pontos}),
+        json!({
+            "arquivo": "contrato.docx",
+            "lado": "a contratada",
+            "clausulas": [{"clausula": "1.1", "efeito": "neutra", "nota": "Só descreve o serviço."}],
+            "pontos": pontos
+        }),
     )
     .await
     .unwrap();
+    assert!(feito.contains("Faltou o parecer das cláusulas"), "{feito}");
+    assert!(feito.contains("- 1.1: neutra. Só descreve"), "{feito}");
     assert!(feito.contains("não achei o trecho no contrato"), "{feito}");
     assert_eq!(
         std::fs::read(pasta.path().join("contrato.docx")).unwrap(),

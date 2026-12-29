@@ -243,6 +243,10 @@ O recibo marca: resultado sem recibo, resultado alterado depois de assinado, cit
 
 Antes de qualquer byte deixar a máquina, um recibo é gravado de forma durável e encadeado ao recibo anterior. A cadeia é conferida na partida. Qualquer adulteração quebra a partida. Em destinos sensíveis, a falha é fechada.
 
+Função que usa a rede sem recibo reprova o PR (`cargo xtask saidas`, dentro de `cargo test -p xtask`). Se ela não leva dado da pessoa, ganha uma linha em `crates/zylos-egress/saidas-sem-recibo.txt`, no formato `arquivo :: função  # motivo` (90.2). A exceção vale só para aquela função: outra função de rede no mesmo arquivo pede a própria linha. `cargo xtask saidas --gravar` tira as linhas que sobraram e acrescenta as que faltam com `CLASSIFICAR`, que reprova até você escrever o motivo.
+
+Limite: um arquivo que grava recibo em alguma função não é conferido função por função.
+
 ### 4.6. Máscara
 
 A máscara troca segredos, chaves de API, CPF, CNPJ, cartão ou IBAN por marcas como `[[CPF_1]]`. O mesmo valor ganha sempre a mesma marca durante a execução. Na volta, a máscara troca as marcas pelos valores de verdade, só aqui na máquina. O provedor nunca vê o valor.
@@ -301,6 +305,7 @@ O recibo de saída é gravado antes de cada envio. Se a máquina cair entre o re
 | 54.1 | Scanner de repositório hostil antes de abrir repo de terceiros | `crates/zylos-repo-armadilha/src/lib.rs` |
 | 54.2 | Guarda pre-push contra vazamento | `zylos-cli prs pre-push` |
 | 54.3 | Recibo de saída gravado ANTES de cada envio | `crates/zylos-egress/src/recibo.rs` |
+| 90.2 | Exceção de recibo por função, com motivo | `xtask/src/saidas.rs` e `crates/zylos-egress/saidas-sem-recibo.txt` |
 | 54.4 | Disfarces que faltam em `zylos-risco-comando` | `crates/zylos-risco-comando/src/disfarces_54_4_tests.rs` |
 | 54.5 | Identidade de processo (id de boot + hora de início + pid + linha de comando) | `zylos-daemon` `processo::Assinatura` |
 | 58.2 | Contaminações no recibo | `crates/zylos-agente/src/contaminacoes.rs` |

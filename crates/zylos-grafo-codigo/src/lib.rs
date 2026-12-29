@@ -10,15 +10,19 @@ mod resolver;
 pub mod atualizar;
 pub mod caminho;
 pub mod empacotar;
+pub mod explicacao;
 pub mod impacto;
 pub mod impacto_docs;
 pub mod lote;
 pub mod manual;
+pub mod pagina;
 pub mod partes;
 pub mod ranking;
 pub mod relevancia;
 pub mod reversa;
+pub mod sentido;
 pub mod simbolo;
+mod tipos;
 pub use impacto::*;
 
 use std::sync::OnceLock;
@@ -404,16 +408,20 @@ impl GrafoCodigo {
     /// Constrói o grafo de textos em memória: (caminho relativo, texto).
     pub fn de_textos(arquivos: &[(String, String)]) -> Self {
         let mut simbolos: Vec<SimboloNodo> = Vec::new();
-        // (índice do arquivo em `arquivos`, uso)
-        let mut usos: Vec<(usize, UsoCru)> = Vec::new();
+        // (índice do arquivo em `arquivos`, posição do uso nele, uso)
+        let mut usos: Vec<(usize, usize, UsoCru)> = Vec::new();
         // por arquivo: ids dos seus símbolos (o sintético é o último)
         let mut por_arquivo: HashMap<usize, Vec<usize>> = HashMap::new();
         let mut lidos = 0usize;
+        let mut tipagens: Vec<(&str, tipos::Tipagem)> = Vec::new();
         let mut pulados: Vec<(String, String)> = Vec::new();
         for (ia, (arquivo, texto)) in arquivos.iter().enumerate() {
             let ext = arquivo.rsplit('.').next().unwrap_or_default();
             let extraido = match Linguagem::da_extensao(ext) {
-                Some(Linguagem::Rust) => ling_rust::extrair_rust(texto),
+                Some(Linguagem::Rust) => ling_rust::extrair_rust(texto).map(|(s, u, tipagem)| {
+                    tipagens.push((arquivo.as_str(), tipagem));
+                    (s, u)
+                }),
                 Some(Linguagem::Python) => ling_outras::extrair_python(texto),
                 Some(Linguagem::TypeScript) => ling_outras::extrair_typescript(texto, false),
                 Some(Linguagem::Tsx) => ling_outras::extrair_typescript(texto, true),
@@ -457,7 +465,7 @@ impl GrafoCodigo {
                 linha_fim: texto.lines().count().max(1),
                 dono: None,
             });
-            usos.extend(cru_usos.into_iter().map(|u| (ia, u)));
+            usos.extend(cru_usos.into_iter().enumerate().map(|(i, u)| (ia, i, u)));
             lidos += 1;
         }
         // Candidatos por nome: o resolvedor só olha símbolos com o mesmo nome.
@@ -474,7 +482,12 @@ impl GrafoCodigo {
         // Chave inclui os alvos: `Arc::new(Conta::new())` tem dois `new` na mesma linha.
         let mut vistas: HashSet<(usize, String, usize, TipoAresta, Vec<usize>)> = HashSet::new();
         let mut linhas_cache: HashMap<usize, Vec<&str>> = HashMap::new();
-        for (ia, uso) in &usos {
+        let tipos = tipos::Tipos::novo(&simbolos, &tipagens);
+        let receptores: HashMap<&str, _> = tipagens
+            .iter()
+            .map(|(arquivo, t)| (*arquivo, &t.receptores))
+            .collect();
+        for (ia, posicao, uso) in &usos {
             let ids = por_arquivo.get(ia).map(Vec::as_slice).unwrap_or_default();
             let Some(&sintetico) = ids.last() else {
                 continue;
@@ -493,8 +506,13 @@ impl GrafoCodigo {
                 .get(uso.nome_alvo.as_str())
                 .map(Vec::as_slice)
                 .unwrap_or_default();
+            let arquivo = arquivos[*ia].0.as_str();
+            let receptor = receptores
+                .get(arquivo)
+                .and_then(|r| r.get(posicao))
+                .and_then(|tipo| tipos.dono(tipo, arquivo));
             let (mut para, confianca) =
-                resolver::resolver_com_traits(candidatos, &simbolos[de], uso, &traits);
+                resolver::resolver_com_traits(candidatos, &simbolos[de], uso, &traits, receptor);
             // Recursão direta do próprio símbolo não vira aresta, nem entre vários candidatos.
             if uso.tipo == TipoAresta::Chama && para.contains(&de) {
                 para.retain(|p| *p != de);

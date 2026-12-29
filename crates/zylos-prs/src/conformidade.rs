@@ -8,8 +8,6 @@ pub const DOCUMENTO: &str = "docs/CONCEITOS-DESENVOLVIMENTO-IA.md";
 
 pub const PASTA_REGISTRO: &str = "docs/trackrecord.d/";
 
-const TRACKRECORD_BASE: &str = "docs/deriva/trackrecord-base.txt";
-
 /// Extensões de código que não é Rust.
 const FORA_DO_RUST: &[&str] = &[
     ".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".go", ".java", ".rb", ".php", ".kt",
@@ -43,7 +41,8 @@ fn e_registro(a: &ArquivoMudado) -> bool {
 }
 
 /// Motivos que pedem o sim da pessoa mesmo quando uma regra deixaria entrar.
-pub fn motivos_para_o_sim(arquivos: &[ArquivoMudado]) -> Vec<String> {
+/// `diff` é `None` quando não deu para buscar.
+pub fn motivos_para_o_sim(arquivos: &[ArquivoMudado], diff: Option<&str>) -> Vec<String> {
     let mut motivos: Vec<String> = arquivos
         .iter()
         .filter(|a| e_codigo_novo_fora_do_rust(a))
@@ -54,16 +53,7 @@ pub fn motivos_para_o_sim(arquivos: &[ArquivoMudado]) -> Vec<String> {
             )
         })
         .collect();
-    if arquivos
-        .iter()
-        .any(|a| a.caminho == TRACKRECORD_BASE && a.adicionadas > 0)
-    {
-        motivos.push(
-            "acrescenta exceção à regra que só fecha fase com auditoria \
-             (`docs/deriva/trackrecord-base.txt`)"
-                .into(),
-        );
-    }
+    motivos.extend(crate::excecoes::motivos(arquivos, diff));
     motivos
 }
 
@@ -173,42 +163,6 @@ mod testes {
     }
 
     #[test]
-    fn trackrecord_base_com_adicionadas_pede_sim() {
-        let arquivos = [arquivo(
-            "docs/deriva/trackrecord-base.txt",
-            StatusArquivo::Modificado,
-        )];
-        let mut a = arquivos[0].clone();
-        a.adicionadas = 1;
-        let motivos = motivos_para_o_sim(&[a]);
-        assert_eq!(
-            motivos,
-            vec![
-"acrescenta exceção à regra que só fecha fase com auditoria (`docs/deriva/trackrecord-base.txt`)"
-.to_string()
-]
-        );
-    }
-
-    #[test]
-    fn trackrecord_base_so_tirando_linhas_nao_pede_sim() {
-        let mut a = arquivo(
-            "docs/deriva/trackrecord-base.txt",
-            StatusArquivo::Modificado,
-        );
-        a.adicionadas = 0;
-        a.removidas = 3;
-        assert!(motivos_para_o_sim(&[a]).is_empty());
-    }
-
-    #[test]
-    fn trackrecord_base_com_outro_caminho_nao_pede_sim() {
-        let mut a = arquivo("docs/deriva/outro.txt", StatusArquivo::Modificado);
-        a.adicionadas = 1;
-        assert!(motivos_para_o_sim(&[a]).is_empty());
-    }
-
-    #[test]
     fn execucoes_dos_commits_sem_repeticao_e_na_ordem() {
         let mensagens = "Execucao: e1\nExecucao: e2\nExecucao: e1\nExecucao: \nModelo: m1";
         assert_eq!(
@@ -289,7 +243,7 @@ mod testes {
             arquivo("crates/a/src/c.py", StatusArquivo::Modificado),
             arquivo("crates/a/src/d.rs", StatusArquivo::Adicionado),
         ];
-        let motivos = motivos_para_o_sim(&arquivos);
+        let motivos = motivos_para_o_sim(&arquivos, None);
         assert_eq!(motivos.len(), 1, "{motivos:?}");
         assert!(motivos[0].contains("X.PY"));
     }

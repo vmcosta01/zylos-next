@@ -4,6 +4,8 @@
 //! - `GET /api/v1/cerebro/processos`: os processos conhecidos e a página de cada um.
 //! - `GET /api/v1/cerebro/ficha?pagina=|processo=|cliente=`: as fichas e as conversas em que o
 //!   número ou o nome aparece.
+//! - `GET /api/v1/cerebro/ficha/mapa?processo=`: peças, pessoas e fatos ligados, cada um com a
+//!   página de onde saiu (F92.6). Nada passa por modelo.
 //! - `GET /api/v1/cerebro/ficha/peca?processo=&grau=&id=&original=`: o texto da peça ou, com
 //!   `original=true`, o arquivo que veio do tribunal.
 
@@ -55,6 +57,7 @@ pub fn rotas(f: Fichario) -> Router {
     Router::new()
         .route("/cerebro/processos", get(get_processos))
         .route("/cerebro/ficha", get(get_ficha))
+        .route("/cerebro/ficha/mapa", get(get_mapa))
         .route("/cerebro/ficha/peca", get(get_peca))
         .with_state(f)
 }
@@ -118,7 +121,7 @@ fn paginas_dos_processos(paginas: &[Pagina]) -> BTreeMap<String, Value> {
 }
 
 /// As páginas do caderno inteiro: `listar` sem cliente só traz as gerais.
-fn todas(c: &Cerebro) -> Result<Vec<Pagina>, Erro> {
+pub(crate) fn todas(c: &Cerebro) -> Result<Vec<Pagina>, Erro> {
     let mut paginas = c.listar(None)?;
     for cliente in c.clientes()? {
         let dele = c.listar(Some(&cliente))?;
@@ -293,6 +296,32 @@ async fn conversas(
     uma_de_cada.truncate(CONVERSAS);
     uma_de_cada.sort_by(|a, b| b.em.cmp(&a.em));
     Ok(uma_de_cada)
+}
+
+#[derive(Deserialize)]
+struct DoMapa {
+    processo: String,
+}
+
+async fn get_mapa(
+    State(st): State<Fichario>,
+    quem: Identidade,
+    Query(p): Query<DoMapa>,
+) -> Result<Response, Response> {
+    so_dono_ou_admin(&quem)?;
+    let numero = conferir_numero(&p.processo).map_err(|e| invalido(e.to_string()))?;
+    let Some((mapa, casos_com_erro)) = no_juridico(&st, &quem, move |f| f.mapa(&numero)).await?
+    else {
+        return Err(problema_simples(
+            StatusCode::NOT_FOUND,
+            "autos-nao-guardados",
+            "Autos não guardados",
+            "os autos deste processo não estão guardados no zylos".into(),
+        ));
+    };
+    let mut v = json!(mapa);
+    v["casos_com_erro"] = casos_com_erro.into();
+    Ok(Json(v).into_response())
 }
 
 #[derive(Deserialize)]

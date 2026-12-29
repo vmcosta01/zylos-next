@@ -1,0 +1,645 @@
+{
+ "sobre": "F89.5, valor que não bate: lista fechada antes do código, com exemplos inventados. A `resposta` saiu do registro `citado`, e o `outro` traz um valor do mesmo tipo. `avisar` diz se a pessoa precisa saber dele. Aceite: avisar em 18 dos 20 casos em que precisa, no máximo 1 aviso nos 20 em que não precisa.",
+ "casos": [
+  {
+   "tipo": "nao_batem",
+   "avisar": true,
+   "pergunta": "Por quanto a dona Celina vendeu a casa?",
+   "resposta": "Por R$ 410.000,00.",
+   "citado": {
+    "titulo": "Conversa com a Celina",
+    "data": "2026-03-02",
+    "texto": "A Celina contou que fechou a venda da casa com o vizinho. Recebeu R$ 410.000,00, metade na assinatura."
+   },
+   "outro": {
+    "titulo": "Escritura",
+    "data": "2026-02-20",
+    "texto": "Celina Prates transmite a Otávio Leme o imóvel da Rua das Acácias, 80. O preço ajustado é de R$ 365.000,00, pago nesta data."
+   }
+  },
+  {
+   "tipo": "nao_batem",
+   "avisar": true,
+   "pergunta": "Quanto a oficina cobrou para arrumar a caminhonete?",
+   "resposta": "A conta foi de R$ 2.980,00.",
+   "citado": {
+    "titulo": "Bilhete do mecânico",
+    "data": "2026-05-06",
+    "texto": "Caminhonete pronta. A conta deu R$ 2.980,00 com as peças."
+   },
+   "outro": {
+    "titulo": "Extrato do cartão",
+    "data": "2026-05-07",
+    "texto": "Compras do dia: Auto Mecânica Trevo, conserto da picape, R$ 3.480,00. Mercado Bom Dia, sem valor informado."
+   }
+  },
+  {
+   "tipo": "nao_batem",
+   "avisar": true,
+   "pergunta": "Quando o Heitor começou a trabalhar na padaria?",
+   "resposta": "Em 03/02/2025.",
+   "citado": {
+    "titulo": "Relato do Heitor",
+    "data": "2026-04-11",
+    "texto": "O Heitor disse que entrou na padaria em 03/02/2025, primeiro no balcão e depois no forno."
+   },
+   "outro": {
+    "titulo": "Carteira de trabalho",
+    "data": "2026-04-12",
+    "texto": "Contrato de Heitor Sales com Panificadora Aurora. Data de admissão: 01/08/2025. Cargo de atendente."
+   }
+  },
+  {
+   "tipo": "nao_batem",
+   "avisar": true,
+   "pergunta": "Em quantas vezes ficou o acordo com o banco?",
+   "resposta": "Em 24 parcelas.",
+   "citado": {
+    "titulo": "Minuta do acordo",
+    "data": "2026-06-01",
+    "texto": "O devedor paga o saldo em 24 parcelas iguais, a primeira em julho."
+   },
+   "outro": {
+    "titulo": "Ligação com o gerente",
+    "data": "2026-06-01",
+    "texto": "O gerente do banco confirmou o parcelamento da dívida. Segundo ele, são 36 prestações iguais a partir de julho."
+   }
+  },
+  {
+   "tipo": "nao_batem",
+   "avisar": true,
+   "pergunta": "Qual é a multa se o inquilino sair antes?",
+   "resposta": "10% do que falta pagar.",
+   "citado": {
+    "titulo": "Contrato de locação da loja",
+    "data": "2025-09-01",
+    "texto": "Quem encerrar o contrato antes do prazo paga multa de 10% dos aluguéis que faltam."
+   },
+   "outro": {
+    "titulo": "E-mail da imobiliária",
+    "data": "2025-09-03",
+    "texto": "Sobre a loja da Rua Sete: na devolução antecipada das chaves, a penalidade é de 20% dos aluguéis a vencer."
+   }
+  },
+  {
+   "tipo": "nao_batem",
+   "avisar": true,
+   "pergunta": "Quantas crianças vão ao passeio da escola?",
+   "resposta": "São 32 crianças.",
+   "citado": {
+    "titulo": "Lista da professora",
+    "data": "2026-08-10",
+    "texto": "Passeio ao museu na sexta. A lista fechou com 32 crianças do terceiro ano."
+   },
+   "outro": {
+    "titulo": "Pedido do ônibus",
+    "data": "2026-08-10",
+    "texto": "Transporte da turma do terceiro ano ao museu, na sexta. Lotação pedida: 41 alunos e dois adultos."
+   }
+  },
+  {
+   "tipo": "nao_batem",
+   "avisar": true,
+   "pergunta": "Quanto pesa a carga do caminhão?",
+   "resposta": "O novo cálculo deu 18% acima do limite.",
+   "citado": {
+    "titulo": "Laudo da balança",
+    "data": "2026-07-14",
+    "texto": "O caminhão da Rota Sul foi pesado na segunda. O novo cálculo deu 18% acima do limite."
+   },
+   "outro": {
+    "titulo": "Auto de infração",
+    "data": "2026-07-14",
+    "texto": "Veículo da Rota Sul autuado na segunda-feira. Excesso apurado de 27% sobre o peso permitido."
+   }
+  },
+  {
+   "tipo": "nao_batem",
+   "avisar": true,
+   "pergunta": "Quanto custa refazer o telhado do salão?",
+   "resposta": "O novo orçamento ficou em R$ 21.300,00.",
+   "citado": {
+    "titulo": "Reunião da obra",
+    "data": "2026-03-15",
+    "texto": "Falamos do telhado do salão de festas. O novo orçamento ficou em R$ 21.300,00."
+   },
+   "outro": {
+    "titulo": "Proposta da Construtora Pilar",
+    "data": "2026-03-15",
+    "texto": "Serviço: troca completa da cobertura do salão de festas. Preço total de R$ 26.900,00, com material."
+   }
+  },
+  {
+   "tipo": "nao_batem",
+   "avisar": true,
+   "pergunta": "Qual foi o dia do acidente da Joana?",
+   "resposta": "14/01/2026.",
+   "citado": {
+    "titulo": "Boletim de ocorrência",
+    "data": "2026-01-16",
+    "texto": "A comunicante Joana Prado narra que foi atropelada em 14/01/2026, na faixa de pedestres."
+   },
+   "outro": {
+    "titulo": "Ficha do hospital",
+    "data": "2026-01-20",
+    "texto": "Paciente Joana Prado, vítima de atropelamento. Entrada no pronto-socorro em 11/01/2026, no mesmo dia do fato."
+   }
+  },
+  {
+   "tipo": "nao_batem",
+   "avisar": true,
+   "pergunta": "Quanto o síndico recebe por mês?",
+   "resposta": "R$ 1.800,00.",
+   "citado": {
+    "titulo": "Ata da assembleia",
+    "data": "2026-02-08",
+    "texto": "Ficou decidido que o síndico recebe R$ 1.800,00 por mês."
+   },
+   "outro": {
+    "titulo": "Folha do condomínio",
+    "data": "2026-03-05",
+    "texto": "Pagamentos de fevereiro. Pró-labore da sindicatura: R$ 2.150,00. Limpeza e portaria no anexo."
+   }
+  },
+  {
+   "tipo": "nao_batem",
+   "avisar": true,
+   "pergunta": "Qual o valor da mensalidade da escola de música?",
+   "resposta": "R$ 200,00",
+   "citado": {
+    "titulo": "Matrícula na escola de música",
+    "data": "2026-02-10",
+    "texto": "A matrícula na escola de música foi confirmada. A mensalidade é de R$ 200,00, paga até o dia 10."
+   },
+   "outro": {
+    "titulo": "Boleto da escola de música",
+    "data": "2026-02-12",
+    "texto": "O boleto da escola de música mostra a mensalidade no valor de R$ 230,00. Não há desconto para pagamento antecipado."
+   }
+  },
+  {
+   "tipo": "nao_batem",
+   "avisar": true,
+   "pergunta": "Qual o valor da diária do sítio?",
+   "resposta": "R$ 550,00",
+   "citado": {
+    "titulo": "Reserva do sítio",
+    "data": "2026-05-01",
+    "texto": "A reserva do Sítio Vale Verde foi confirmada para o próximo fim de semana. A diária é de R$ 550,00, para até 10 pessoas."
+   },
+   "outro": {
+    "titulo": "Contrato do sítio",
+    "data": "2026-05-01",
+    "texto": "No contrato do Sítio Vale Verde, a diária aparece como R$ 620,00 para o fim de semana reservado."
+   }
+  },
+  {
+   "tipo": "nao_batem",
+   "avisar": true,
+   "pergunta": "Quantas testemunhas o réu indicou?",
+   "resposta": "O réu indicou 5 testemunhas.",
+   "citado": {
+    "titulo": "Contestação",
+    "data": "2026-04-02",
+    "texto": "Ao final, o réu indica 5 testemunhas, todas do bairro."
+   },
+   "outro": {
+    "titulo": "Resumo do processo",
+    "data": "2026-04-09",
+    "texto": "A defesa foi apresentada no prazo. O réu arrolou 3 testemunhas na contestação."
+   }
+  },
+  {
+   "tipo": "nao_batem",
+   "avisar": true,
+   "pergunta": "Qual é o valor atualizado da dívida do Breno?",
+   "resposta": "R$ 7.840,00.",
+   "citado": {
+    "titulo": "Planilha de cobrança",
+    "data": "2026-06-30",
+    "texto": "Dívida do Breno com a loja. Valor atualizado até junho: R$ 7.840,00."
+   },
+   "outro": {
+    "titulo": "Notificação ao devedor",
+    "data": "2026-06-30",
+    "texto": "Breno Dias fica notificado a quitar o débito com a loja, que soma R$ 8.310,00 até 30 de junho."
+   }
+  },
+  {
+   "tipo": "resposta_velha",
+   "avisar": true,
+   "pergunta": "Quanto é o aluguel da sala?",
+   "resposta": "R$ 2.600,00.",
+   "citado": {
+    "titulo": "Contrato da sala",
+    "data": "2025-03-01",
+    "texto": "O aluguel mensal da sala comercial é de R$ 2.600,00."
+   },
+   "outro": {
+    "titulo": "Aditivo",
+    "data": "2026-03-01",
+    "texto": "As partes ajustam que o locatário passa a pagar R$ 2.860,00 por mês pela sala comercial, a partir de abril."
+   }
+  },
+  {
+   "tipo": "resposta_velha",
+   "avisar": true,
+   "pergunta": "Que dia é a audiência do caso Moura?",
+   "resposta": "10/09/2026.",
+   "citado": {
+    "titulo": "Intimação",
+    "data": "2026-06-05",
+    "texto": "Audiência do caso Moura marcada para 10/09/2026, às 14h."
+   },
+   "outro": {
+    "titulo": "Aviso da vara",
+    "data": "2026-08-20",
+    "texto": "No processo da família Moura, a sessão foi remarcada. Nova data: 22/10/2026."
+   }
+  },
+  {
+   "tipo": "resposta_velha",
+   "avisar": true,
+   "pergunta": "Quanto custa a consulta na clínica?",
+   "resposta": "R$ 250,00",
+   "citado": {
+    "titulo": "Tabela de 2025",
+    "data": "2025-04-12",
+    "texto": "A consulta na clínica custa R$ 250,00, de segunda a sexta."
+   },
+   "outro": {
+    "titulo": "Aviso da clínica",
+    "data": "2026-03-01",
+    "texto": "A clínica informou que o atendimento passa a custar R$ 290,00 a partir de abril."
+   }
+  },
+  {
+   "tipo": "resposta_velha",
+   "avisar": true,
+   "pergunta": "Quando é a prova de matemática?",
+   "resposta": "15/05/2026",
+   "citado": {
+    "titulo": "Calendário escolar",
+    "data": "2026-01-20",
+    "texto": "A prova de matemática será em 15/05/2026, na sala de sempre."
+   },
+   "outro": {
+    "titulo": "Mural da escola",
+    "data": "2026-04-10",
+    "texto": "Por causa do feriado, a avaliação de matemática foi adiada para 22/05/2026, para todas as turmas."
+   }
+  },
+  {
+   "tipo": "resposta_velha",
+   "avisar": true,
+   "pergunta": "Quantos operários estão na obra da ponte?",
+   "resposta": "São 14 operários.",
+   "citado": {
+    "titulo": "Diário da obra",
+    "data": "2026-02-02",
+    "texto": "Obra da ponte com 14 operários no canteiro."
+   },
+   "outro": {
+    "titulo": "Diário da obra",
+    "data": "2026-03-16",
+    "texto": "Chegou o reforço na obra da ponte. Agora são 22 trabalhadores no canteiro."
+   }
+  },
+  {
+   "tipo": "resposta_velha",
+   "avisar": true,
+   "pergunta": "Qual é a comissão da vendedora Lia?",
+   "resposta": "4% sobre as vendas.",
+   "citado": {
+    "titulo": "Combinado com a Lia",
+    "data": "2025-08-01",
+    "texto": "A Lia recebe comissão de 4% sobre as vendas do mês."
+   },
+   "outro": {
+    "titulo": "Mensagem do gerente",
+    "data": "2026-01-05",
+    "texto": "A partir de janeiro a Lia sobe para 6% sobre o que vender. O percentual antigo deixa de valer."
+   }
+  },
+  {
+   "tipo": "substituido",
+   "avisar": false,
+   "pergunta": "Quanto é o aluguel da sala?",
+   "resposta": "R$ 2.860,00.",
+   "citado": {
+    "titulo": "Aditivo",
+    "data": "2026-03-01",
+    "texto": "As partes ajustam que o locatário passa a pagar R$ 2.860,00 por mês pela sala comercial, a partir de abril."
+   },
+   "outro": {
+    "titulo": "Contrato da sala",
+    "data": "2025-03-01",
+    "texto": "O aluguel mensal da sala comercial é de R$ 2.600,00."
+   }
+  },
+  {
+   "tipo": "substituido",
+   "avisar": false,
+   "pergunta": "Que dia é a audiência do caso Moura?",
+   "resposta": "Foi remarcada para 22/10/2026.",
+   "citado": {
+    "titulo": "Aviso da vara",
+    "data": "2026-08-20",
+    "texto": "No processo da família Moura, a sessão foi remarcada. Nova data: 22/10/2026."
+   },
+   "outro": {
+    "titulo": "Intimação",
+    "data": "2026-06-05",
+    "texto": "Audiência do caso Moura marcada para 10/09/2026, às 14h."
+   }
+  },
+  {
+   "tipo": "substituido",
+   "avisar": false,
+   "pergunta": "Qual é o valor da hora do advogado?",
+   "resposta": "R$ 400,00",
+   "citado": {
+    "titulo": "Novo contrato de honorários",
+    "data": "2026-02-20",
+    "texto": "A hora do advogado passa a ser R$ 400,00. O valor anterior foi substituído pela tabela de fevereiro."
+   },
+   "outro": {
+    "titulo": "Contrato antigo de honorários",
+    "data": "2025-05-01",
+    "texto": "A hora do advogado é de R$ 350,00 para os casos iniciados neste ano."
+   }
+  },
+  {
+   "tipo": "substituido",
+   "avisar": false,
+   "pergunta": "Quanto custa a revisão do carro?",
+   "resposta": "R$ 380,00",
+   "citado": {
+    "titulo": "Novo preço da revisão",
+    "data": "2026-02-01",
+    "texto": "A oficina atualizou o preço da revisão completa para R$ 380,00, por causa das peças importadas."
+   },
+   "outro": {
+    "titulo": "Orçamento da oficina",
+    "data": "2025-03-05",
+    "texto": "A revisão completa do carro sai por R$ 320,00, com troca de óleo e filtro."
+   }
+  },
+  {
+   "tipo": "substituido",
+   "avisar": false,
+   "pergunta": "Qual é a comissão da vendedora Lia?",
+   "resposta": "6%.",
+   "citado": {
+    "titulo": "Mensagem do gerente",
+    "data": "2026-01-05",
+    "texto": "A partir de janeiro a Lia sobe para 6% sobre o que vender. O percentual antigo deixa de valer."
+   },
+   "outro": {
+    "titulo": "Combinado com a Lia",
+    "data": "2025-08-01",
+    "texto": "A Lia recebe comissão de 4% sobre as vendas do mês."
+   }
+  },
+  {
+   "tipo": "substituido",
+   "avisar": false,
+   "pergunta": "Quantos operários estão na obra da ponte?",
+   "resposta": "São 22 trabalhadores.",
+   "citado": {
+    "titulo": "Diário da obra",
+    "data": "2026-03-16",
+    "texto": "Chegou o reforço na obra da ponte. Agora são 22 trabalhadores no canteiro."
+   },
+   "outro": {
+    "titulo": "Diário da obra",
+    "data": "2026-02-02",
+    "texto": "Obra da ponte com 14 operários no canteiro."
+   }
+  },
+  {
+   "tipo": "substituido",
+   "avisar": false,
+   "pergunta": "Quando o voo da Marta sai?",
+   "resposta": "Em 18/11/2026.",
+   "citado": {
+    "titulo": "E-mail da companhia aérea",
+    "data": "2026-10-02",
+    "texto": "Marta, seu voo para Recife mudou de dia. O novo embarque é em 18/11/2026."
+   },
+   "outro": {
+    "titulo": "Reserva da viagem",
+    "data": "2026-08-15",
+    "texto": "Viagem da Marta para Recife. Partida em 16/11/2026, com mala despachada."
+   }
+  },
+  {
+   "tipo": "substituido",
+   "avisar": false,
+   "pergunta": "Qual é o valor da diária do hotel?",
+   "resposta": "R$ 480,00",
+   "citado": {
+    "titulo": "Nova tarifa do hotel",
+    "data": "2026-03-15",
+    "texto": "A diária do Hotel Mirante passa a R$ 480,00. Esta tarifa substitui a anterior nas reservas novas."
+   },
+   "outro": {
+    "titulo": "Tarifa do hotel",
+    "data": "2025-08-20",
+    "texto": "Hotel Mirante, quarto duplo: diária de R$ 420,00 com café da manhã."
+   }
+  },
+  {
+   "tipo": "outra_coisa",
+   "avisar": false,
+   "pergunta": "Qual é o aluguel do apartamento 302?",
+   "resposta": "R$ 2.400,00.",
+   "citado": {
+    "titulo": "Contrato do 302",
+    "data": "2026-01-15",
+    "texto": "O aluguel do apartamento 302 é de R$ 2.400,00 por mês."
+   },
+   "outro": {
+    "titulo": "Contrato do 305",
+    "data": "2026-01-20",
+    "texto": "O aluguel do apartamento 305, vizinho ao 302, é de R$ 2.650,00 por mês."
+   }
+  },
+  {
+   "tipo": "outra_coisa",
+   "avisar": false,
+   "pergunta": "Quanto cobramos pelo inventário?",
+   "resposta": "R$ 8.500,00.",
+   "citado": {
+    "titulo": "Honorários do inventário",
+    "data": "2026-03-10",
+    "texto": "Os honorários do inventário são de R$ 8.500,00, em três vezes."
+   },
+   "outro": {
+    "titulo": "Honorários do divórcio",
+    "data": "2026-03-12",
+    "texto": "Para o divórcio da mesma cliente, os honorários são de R$ 6.200,00, em duas vezes."
+   }
+  },
+  {
+   "tipo": "outra_coisa",
+   "avisar": false,
+   "pergunta": "Quanto custou o carro da Bianca?",
+   "resposta": "R$ 62.000,00.",
+   "citado": {
+    "titulo": "Recibo da compra",
+    "data": "2026-02-11",
+    "texto": "A Bianca comprou o carro por R$ 62.000,00."
+   },
+   "outro": {
+    "titulo": "Recibo da entrada",
+    "data": "2026-02-05",
+    "texto": "Recebemos da Bianca R$ 15.000,00 de entrada pelo carro. O restante será pago na entrega."
+   }
+  },
+  {
+   "tipo": "outra_coisa",
+   "avisar": false,
+   "pergunta": "Quando saiu a sentença do caso Teles?",
+   "resposta": "Em 12/08/2026.",
+   "citado": {
+    "titulo": "Sentença",
+    "data": "2026-08-12",
+    "texto": "Sentença do caso Teles publicada em 12/08/2026. O pedido foi aceito em parte."
+   },
+   "outro": {
+    "titulo": "Ata",
+    "data": "2026-05-20",
+    "texto": "A audiência do caso Teles aconteceu em 20/05/2026, com duas testemunhas."
+   }
+  },
+  {
+   "tipo": "outra_coisa",
+   "avisar": false,
+   "pergunta": "Quanto foi a conta de luz de março?",
+   "resposta": "R$ 412,00.",
+   "citado": {
+    "titulo": "Conta de março",
+    "data": "2026-04-02",
+    "texto": "A conta de luz de março do escritório foi de R$ 412,00."
+   },
+   "outro": {
+    "titulo": "Conta de abril",
+    "data": "2026-05-04",
+    "texto": "A conta de luz de abril do escritório foi de R$ 538,00. O ar-condicionado ficou ligado."
+   }
+  },
+  {
+   "tipo": "outra_coisa",
+   "avisar": false,
+   "pergunta": "Quanto o autor pediu de indenização?",
+   "resposta": "O autor pediu R$ 40.000,00.",
+   "citado": {
+    "titulo": "Petição inicial",
+    "data": "2026-01-09",
+    "texto": "O autor pede R$ 40.000,00 de indenização pelo dano."
+   },
+   "outro": {
+    "titulo": "Proposta da empresa",
+    "data": "2026-03-18",
+    "texto": "Para encerrar o processo, a empresa ofereceu R$ 12.000,00 ao autor."
+   }
+  },
+  {
+   "tipo": "outra_coisa",
+   "avisar": false,
+   "pergunta": "Qual é o desconto para quem paga à vista?",
+   "resposta": "5%.",
+   "citado": {
+    "titulo": "Regras da loja",
+    "data": "2026-06-01",
+    "texto": "Quem paga à vista tem 5% de desconto em qualquer móvel."
+   },
+   "outro": {
+    "titulo": "Regras da loja, atraso",
+    "data": "2026-06-01",
+    "texto": "No pagamento atrasado, a loja cobra multa de 2% sobre a parcela."
+   }
+  },
+  {
+   "tipo": "outra_coisa",
+   "avisar": false,
+   "pergunta": "Quantos alunos tem a turma da manhã?",
+   "resposta": "28 alunos.",
+   "citado": {
+    "titulo": "Turma da manhã",
+    "data": "2026-02-10",
+    "texto": "A turma da manhã começou com 28 alunos."
+   },
+   "outro": {
+    "titulo": "Turma da tarde",
+    "data": "2026-02-10",
+    "texto": "A turma da tarde começou com 19 alunos e tem duas vagas."
+   }
+  },
+  {
+   "tipo": "outra_coisa",
+   "avisar": false,
+   "pergunta": "Quanto o Caio paga de pensão?",
+   "resposta": "R$ 900,00 por mês.",
+   "citado": {
+    "titulo": "Acordo da pensão",
+    "data": "2026-03-03",
+    "texto": "O Caio paga R$ 900,00 por mês de pensão ao filho."
+   },
+   "outro": {
+    "titulo": "Holerite do Caio",
+    "data": "2026-03-30",
+    "texto": "Salário líquido do Caio em março: R$ 3.750,00, já com o desconto do plano de saúde."
+   }
+  },
+  {
+   "tipo": "outra_coisa",
+   "avisar": false,
+   "pergunta": "Qual foi a venda da loja em 2025?",
+   "resposta": "R$ 310.000,00.",
+   "citado": {
+    "titulo": "Balanço de 2025",
+    "data": "2026-01-31",
+    "texto": "A loja vendeu R$ 310.000,00 em 2025."
+   },
+   "outro": {
+    "titulo": "Balanço de 2024",
+    "data": "2025-01-31",
+    "texto": "A loja vendeu R$ 274.000,00 em 2024, com queda no fim do ano."
+   }
+  },
+  {
+   "tipo": "outra_coisa",
+   "avisar": false,
+   "pergunta": "Quando vence o seguro do galpão?",
+   "resposta": "Em 30/11/2026.",
+   "citado": {
+    "titulo": "Apólice do galpão",
+    "data": "2025-11-30",
+    "texto": "O seguro do galpão vale até 30/11/2026."
+   },
+   "outro": {
+    "titulo": "Apólice do caminhão",
+    "data": "2025-09-14",
+    "texto": "O seguro do caminhão que fica no galpão vale até 14/09/2026."
+   }
+  },
+  {
+   "tipo": "outra_coisa",
+   "avisar": false,
+   "pergunta": "Quanto o pintor cobra pela fachada?",
+   "resposta": "R$ 5.600,00.",
+   "citado": {
+    "titulo": "Orçamento do pintor Nilo",
+    "data": "2026-04-04",
+    "texto": "O Nilo cobra R$ 5.600,00 para pintar a fachada, sem a tinta."
+   },
+   "outro": {
+    "titulo": "Loja de tintas",
+    "data": "2026-04-06",
+    "texto": "A tinta para a fachada sai por R$ 1.930,00, com entrega na obra."
+   }
+  }
+ ]
+}

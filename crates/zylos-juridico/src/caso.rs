@@ -18,6 +18,7 @@
 //!   **apenas crido** (estava no evento a que a declaração se refere), que nunca é gravado:
 //!   é calculado na hora da consulta.
 
+pub mod ligacoes;
 mod quadro;
 pub mod resumo;
 

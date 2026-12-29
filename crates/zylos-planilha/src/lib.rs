@@ -29,6 +29,7 @@ pub use loja::Loja;
 use std::io::Cursor;
 
 use ironcalc::base::expressions::types::Area;
+use ironcalc::base::types::CellType;
 use ironcalc::base::UserModel;
 use serde::Serialize;
 
@@ -101,6 +102,13 @@ pub struct Celula {
     /// Fórmula, quando a célula tem uma.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub formula: Option<String>,
+}
+
+/// Uma célula com erro de cálculo, com o endereço pronto para `ler`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CelulaComErro {
+    pub endereco: String,
+    pub celula: Celula,
 }
 
 /// Leitura de um intervalo.
@@ -330,6 +338,31 @@ impl Planilha {
         self.modelo.evaluate();
         r?;
         Ok(alvos.len())
+    }
+
+    /// Células com erro de cálculo na planilha inteira, por aba, linha e coluna.
+    pub fn erros(&self) -> Result<Vec<CelulaComErro>, Erro> {
+        let abas = self.abas();
+        let mut celulas = self.modelo.get_model().get_all_cells();
+        celulas.sort_by_key(|c| (c.index, c.row, c.column));
+        let mut erros = Vec::new();
+        for c in celulas {
+            if self.modelo.get_cell_type(c.index, c.row, c.column)? != CellType::ErrorValue {
+                continue;
+            }
+            let endereco = format!(
+                "'{}'!{}{}",
+                abas[c.index as usize].replace('\'', "''"),
+                letras_da_coluna(c.column),
+                c.row
+            );
+            let mut grade = self.ler(&endereco, 1)?;
+            erros.push(CelulaComErro {
+                endereco,
+                celula: grade.celulas.remove(0).remove(0),
+            });
+        }
+        Ok(erros)
     }
 
     /// Aplica um formato a um intervalo.
@@ -683,6 +716,27 @@ mod tests {
             Err(Erro::Grande(2600, 100))
         ));
         assert!(p.escrever(&[par("A1:A2", "1")]).is_err());
+    }
+
+    #[test]
+    fn erros_da_planilha_inteira_com_endereco_que_se_le() {
+        let mut p = Planilha::nova("t").unwrap();
+        p.nova_aba("Contas d'água").unwrap();
+        p.escrever(&[
+            par("Sheet1!A1", "0"),
+            par("Sheet1!B1", "#DIV/0! escrito à mão"),
+            par("'Contas d''água'!B10", "=B2+1"),
+            par("'Contas d''água'!B2", "=1/Sheet1!A1"),
+        ])
+        .unwrap();
+        let erros = p.erros().unwrap();
+        let enderecos: Vec<_> = erros.iter().map(|e| e.endereco.as_str()).collect();
+        assert_eq!(enderecos, ["'Contas d''água'!B2", "'Contas d''água'!B10"]);
+        assert_eq!(erros[0].celula.valor, "#DIV/0!");
+        assert_eq!(erros[0].celula.formula.as_deref(), Some("=1/Sheet1!A1"));
+
+        p.escrever(&[par("Sheet1!A1", "2")]).unwrap();
+        assert!(p.erros().unwrap().is_empty());
     }
 
     #[test]

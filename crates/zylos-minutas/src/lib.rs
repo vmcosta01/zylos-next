@@ -5,6 +5,7 @@
 //! [`word`] junta tudo sobre o `.docx`; os bots usam por [`ferramentas`] e as pessoas por
 //! `zylos contrato`.
 
+pub mod clausulas;
 pub mod conferencia;
 pub mod ferramentas;
 pub mod mecanica;

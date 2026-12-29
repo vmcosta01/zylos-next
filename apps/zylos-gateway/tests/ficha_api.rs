@@ -433,6 +433,8 @@ async fn caso_3_segredo_de_justica_so_aparece_depois_de_liberado() {
     let ficha = format!("/cerebro/ficha?processo={n}");
     let peca = format!("/cerebro/ficha/peca?processo={n}&grau=1&id=201");
 
+    let mapa = format!("/cerebro/ficha/mapa?processo={n}");
+
     let v = cena.ler(&ficha).await;
     assert_eq!(v["fichas"][0]["leitura"], "sigiloso");
     assert_eq!(falta(&v["fichas"][0]), pares(&[("liberar_sigilo", 1)]));
@@ -441,8 +443,10 @@ async fn caso_3_segredo_de_justica_so_aparece_depois_de_liberado() {
     for texto in [v.to_string(), lista.to_string()] {
         assert!(!texto.contains("Dora"), "{texto}");
     }
-    let (status, _) = cena.bruto(Papel::DonoTenant, &peca).await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
+    for uri in [&peca, &mapa] {
+        let (status, _) = cena.bruto(Papel::DonoTenant, uri).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
 
     zylos_juridico_ferramentas::pje::estado::Estado::novo(cena.casa(), "local")
         .liberar(&n, "local", "sou o advogado")
@@ -454,6 +458,80 @@ async fn caso_3_segredo_de_justica_so_aparece_depois_de_liberado() {
     );
     assert_eq!(v["fichas"][0]["graus"][0]["fase"]["nome"], "em_andamento");
     assert_eq!(cena.ler(&peca).await["paginas"], json!(["Segredo."]));
+    assert_eq!(cena.ler(&mapa).await["pontos"][0]["peca"], "1g-201");
+}
+
+#[tokio::test]
+async fn o_mapa_liga_o_que_tem_origem_e_cada_ponto_abre_a_pagina() {
+    let cena = Cena::nova();
+    let n = numero(6);
+    no_pje(
+        cena.casa(),
+        &n,
+        0,
+        json!({"documentos": [
+            documento("301", "Petição inicial", "2026-03-01T10:00:00"),
+            documento("302", "Contestação", "2026-04-01T10:00:00"),
+        ]}),
+        &[
+            (
+                "301",
+                &["Dos fatos.", "O autor pagou R$ 1.000,00 em março."],
+            ),
+            ("302", &["O autor pagou R$ 500,00 apenas."]),
+        ],
+    );
+    let banco = cena.casa().join("espacos/exec-1/caso.db");
+    std::fs::create_dir_all(banco.parent().unwrap()).unwrap();
+    let mut caso = Caso::abrir(&banco).unwrap();
+    caso.adicionar_chave("pago", "valor pago").unwrap();
+    for (fonte, pessoa, valor, trecho) in [
+        (
+            "1g-301",
+            "Ana Exemplo",
+            "R$ 1.000,00",
+            "O autor pagou R$ 1.000,00 em março",
+        ),
+        (
+            "1g-302",
+            "Loja Exemplo",
+            "R$ 500,00",
+            "O autor pagou R$ 500,00 apenas",
+        ),
+        (
+            "1g-303",
+            "Loja Exemplo",
+            "R$ 7,00",
+            "trecho inventado com R$ 7,00",
+        ),
+    ] {
+        let lote: Lote = serde_json::from_value(json!({
+            "fonte": {"id": fonte, "descricao": n, "data": "2026-04-01"},
+            "pessoas": [{"id": pessoa, "nome": pessoa}],
+            "declaracoes": [{"id": fonte, "pessoa_id": pessoa, "chave": "pago", "valor": valor, "trecho": trecho}],
+        }))
+        .unwrap();
+        caso.ingerir(&lote).unwrap();
+    }
+    drop(caso);
+
+    let v = cena.ler(&format!("/cerebro/ficha/mapa?processo={n}")).await;
+    let pontos = v["pontos"].as_array().unwrap();
+    assert_eq!(pontos.len(), 6, "{v}");
+    for p in pontos.iter().filter(|p| p["tipo"] == "fato") {
+        let id = p["peca"].as_str().unwrap().strip_prefix("1g-").unwrap();
+        let peca = cena
+            .ler(&format!("/cerebro/ficha/peca?processo={n}&grau=1&id={id}"))
+            .await;
+        let pagina = p["pagina"].as_u64().unwrap() as usize;
+        let texto = peca["paginas"][pagina - 1].as_str().unwrap();
+        assert!(texto.contains(p["detalhe"].as_str().unwrap()), "{p}");
+    }
+    let contradiz = |l: &&Value| l["laco"] == "contradiz";
+    let ligacoes = v["ligacoes"].as_array().unwrap();
+    assert_eq!(ligacoes.iter().filter(contradiz).count(), 1);
+    assert_eq!(v["sem_origem"].as_array().unwrap().len(), 1);
+    assert_eq!(v["sem_origem"][0]["valor"], "R$ 7,00");
 }
 
 #[tokio::test]
@@ -467,6 +545,7 @@ async fn nota_sem_processo_nao_tem_ficha_e_so_o_dono_ve() {
         format!("/cerebro/ficha?processo={n}"),
         "/cerebro/processos".into(),
         format!("/cerebro/ficha/peca?processo={n}&grau=1&id=1"),
+        format!("/cerebro/ficha/mapa?processo={n}"),
     ] {
         let (status, _) = cena.bruto(Papel::Operador, &uri).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{uri}");

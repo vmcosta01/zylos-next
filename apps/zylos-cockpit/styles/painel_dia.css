@@ -134,6 +134,11 @@
   font-size: 0.875em;
 }
 
+.painel-dia .painel-dia__aviso {
+  width: 100%;
+  min-height: 10rem;
+}
+
 @media (max-width: 480px) {
   .painel-dia {
     padding: 0.5rem;

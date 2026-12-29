@@ -1265,6 +1265,7 @@ impl zylos_agente::subagentes::Delegador for DelegadorGateway {
                 fontes_lidas: e.fontes_lidas.iter().cloned().collect(),
                 // A espera pelo provedor também não come o prazo do pai (34.10).
                 segundos_parado: parado + e.gasto.segundos_esperando_provedor,
+                sem_testar: e.deixou_sem_testar(),
             },
             None => zylos_agente::subagentes::Delegado {
                 execucao_id: id.to_string(),
@@ -1274,6 +1275,7 @@ impl zylos_agente::subagentes::Delegador for DelegadorGateway {
                 gasto: Default::default(),
                 fontes_lidas: Vec::new(),
                 segundos_parado: 0.0,
+                sem_testar: false,
             },
         }
     }
@@ -1492,6 +1494,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .merge(crate::cofre_tenant::rotas())
         .merge(crate::pje_api::rotas())
         .merge(crate::painel_dia_api::rotas())
+        .merge(crate::painel_dia_api::rotas_do_aviso())
         .merge(crate::tokens_pessoais::rotas())
         .merge(crate::cotas::rotas())
         .merge(crate::ajustes_api::rotas())
@@ -2727,6 +2730,9 @@ async fn montar(
     {
         agente = agente.com_conselheiro(Arc::new(c));
     }
+    // F89.13: a frase que cita uma anotação passa pelo juiz; sem ele, pelo mesmo modelo, num
+    // pedido limpo.
+    agente = agente.com_conferente(juiz.first().unwrap_or(&cerebro_juiz).clone());
     // F32.3: o "terminei" só vale com evidência. Heurístico sempre; com `[modelos] juiz`, um
     // modelo (de preferência outro, não o que agiu) confere depois do heurístico.
     if !coordenador {
@@ -2746,6 +2752,12 @@ async fn montar(
         exigir_mudanca: enc.exigir_mudanca,
         simplificar: enc.simplificar,
         podar_testes: enc.podar_testes,
+    });
+    // 68.15: documento lido até o fim, pedido todo respondido e fato com fonte.
+    agente = agente.com_conferencia(zylos_agente::conferencia::Config {
+        leitura: enc.conferir_leitura,
+        partes: enc.conferir_partes,
+        fatos: enc.conferir_fatos,
     });
     // F38.10: tarefa grande começa no modo plano e só muda algo depois de a pessoa aprovar um
     // resumo simples ("teste rápido" passa, com registro). A variável do sistema, quando não

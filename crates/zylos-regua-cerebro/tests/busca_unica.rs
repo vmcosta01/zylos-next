@@ -20,6 +20,11 @@ fn base() -> (Vec<Fonte>, Vec<Pergunta>) {
 }
 
 /// O aceite do 89.4. `--nocapture` mostra as linhas de `evals/cerebro/RESULTADO.md`.
+fn decidir(o: &mut Origens, texto: &str, pergunta: &str) -> Decisao {
+    let p = origens::conferir(o, texto, pergunta, true);
+    origens::decidir(o, texto, p)
+}
+
 #[tokio::test]
 async fn acerta_a_origem_em_85_por_cento_sem_misturar_cliente() {
     let (fontes, perguntas) = base();
@@ -61,17 +66,17 @@ async fn conferencia_aceita_a_copia_fiel_e_nunca_deixa_sair_origem_inventada() {
             .iter()
             .map(|a| format!("{} [{}]\n", a.trecho, a.marca()))
             .collect();
-        match origens::decidir(&mut o, &fiel, &p.pergunta, true) {
+        match decidir(&mut o, &fiel, &p.pergunta) {
             Decisao::Entregar(t, _) => assert!(!t.contains("[c-") && !t.contains("Aviso"), "{t}"),
             Decisao::Voltar(nota, _) => panic!("{}: {nota}", p.id),
         }
 
         let falsa = "O valor é 987.654,32 [c-000000].";
         assert!(matches!(
-            origens::decidir(&mut o, falsa, &p.pergunta, true),
+            decidir(&mut o, falsa, &p.pergunta),
             Decisao::Voltar(..)
         ));
-        let Decisao::Entregar(t, _) = origens::decidir(&mut o, falsa, &p.pergunta, true) else {
+        let Decisao::Entregar(t, _) = decidir(&mut o, falsa, &p.pergunta) else {
             panic!("só volta uma vez")
         };
         assert!(

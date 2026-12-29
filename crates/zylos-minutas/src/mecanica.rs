@@ -69,7 +69,7 @@ fn assinatura(texto: &str) -> bool {
 }
 
 /// Só os algarismos e pontos do número: "Cláusula 3ª" vira "3".
-fn numero_da_linha(linha: &Linha) -> Option<String> {
+pub(crate) fn numero_da_linha(linha: &Linha) -> Option<String> {
     let automatico = linha.numero.as_deref().and_then(|n| {
         let achado = casos(&NUMERO, n).next()?;
         Some(achado[0].to_string())

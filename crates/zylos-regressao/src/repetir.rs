@@ -136,6 +136,7 @@ fn delegado_gravado(
         erro,
         gasto: Default::default(),
         segundos_parado: 0.0,
+        sem_testar: false,
         fontes_lidas: Vec::new(),
     }
 }

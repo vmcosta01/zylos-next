@@ -128,14 +128,26 @@ pub fn vale_para(d: &Dia, orgao: &str) -> bool {
     if d.alcance == "todos" {
         return true;
     }
+    cita_lugar(orgao, &d.alcance)
+}
+
+/// Se `lugar_sem_acento` aparece como palavras inteiras no nome do órgão.
+pub(crate) fn cita_lugar(orgao: &str, lugar_sem_acento: &str) -> bool {
     let orgao = crate::normas::sem_acento(orgao);
     let orgao: String = orgao
         .chars()
         .map(|c| if c.is_alphanumeric() { c } else { ' ' })
         .collect();
     let orgao = format!(" {orgao} ");
-    let alcance = format!(" {} ", d.alcance);
-    orgao.contains(&alcance)
+    let lugar: String = lugar_sem_acento
+        .chars()
+        .map(|c| if c.is_alphanumeric() { c } else { ' ' })
+        .collect();
+    let lugar = format!(
+        " {} ",
+        lugar.split_whitespace().collect::<Vec<_>>().join(" ")
+    );
+    orgao.contains(&lugar)
 }
 
 /// Junta a lista nova: os feriados dela substituem os do mesmo ano; as suspensões ficam.

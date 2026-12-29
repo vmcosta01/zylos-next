@@ -37,6 +37,17 @@ pub struct Resumo {
 
 /// O resumo do caso em `banco`, ou `None` se o arquivo não é um caso ou não fala de `processo`.
 pub fn do_processo(banco: &Path, processo: &Numero) -> Result<Option<Resumo>, ErroCaso> {
+    let Some(db) = abrir(banco, processo)? else {
+        return Ok(None);
+    };
+    Ok(Some(Resumo {
+        contradicoes: contradicoes(&db)?,
+        a_refazer: a_refazer(&db)?,
+    }))
+}
+
+/// O banco, só para ler, se ele é um caso que fala de `processo`.
+pub(super) fn abrir(banco: &Path, processo: &Numero) -> Result<Option<Connection>, ErroCaso> {
     let db = Connection::open_with_flags(
         banco,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
@@ -57,13 +68,7 @@ pub fn do_processo(banco: &Path, processo: &Numero) -> Result<Option<Resumo>, Er
         [&formatado, &digitos],
         |l| l.get(0),
     )?;
-    if !fala {
-        return Ok(None);
-    }
-    Ok(Some(Resumo {
-        contradicoes: contradicoes(&db)?,
-        a_refazer: a_refazer(&db)?,
-    }))
+    Ok(fala.then_some(db))
 }
 
 fn tem_tabela(db: &Connection, nome: &str) -> Result<bool, ErroCaso> {

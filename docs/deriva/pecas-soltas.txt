@@ -498,7 +498,6 @@ zylos-personalities RoutineDefinition::allows_role
 zylos-personalities RoutineDefinition::with_parameter
 zylos-personalities RoutineDefinition::with_tag
 zylos-personalities RoutineDefinition::with_timeout
-zylos-personalities RoutineDefinition::with_version
 zylos-plugin-qwen-mm-edu Dist::tamanho
 zylos-plugin-qwen-mm-video2note visual_query
 zylos-ponte Diff::tabelas_tocadas

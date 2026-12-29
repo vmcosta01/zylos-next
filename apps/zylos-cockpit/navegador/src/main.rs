@@ -1368,7 +1368,7 @@ async fn tela_viva(s: &Sessao, gateway: &str, saida: &std::path::Path) -> Result
     const TELA: &str = r#"Aqui está a conta.
 
 ```openui
-root = Tela([Campo("a", "Primeiro número", "numero", $a), Numero("Vezes três", conta.dados.valor), Botao("Explicar", @ToAssistant("Explique esta conta"))], "Conta viva")
+root = Tela([Campo("a", "Primeiro número", "numero", $a), Numero("Vezes três", conta.dados.valor), Tabela([Coluna("Errada", conta.linhas.nome)]), Botao("Explicar", @ToAssistant("Explique esta conta"))], "Conta viva")
 $a = 4
 conta = Query("matematica.calcular", {expressao: "3*" + $a})
 linha estragada = = (
@@ -1421,6 +1421,8 @@ linha estragada = = (
     if campo != json!([true, "15"]) {
         bail!("digitar trocou o campo ou tirou o foco dele: {campo}");
     }
+    // Defeito 244: a coluna lê um campo que a conta não devolve, e a tela diz isso.
+    esperar_texto(s, "não trouxe o campo `linhas`", Duration::from_secs(5)).await?;
     std::fs::write(saida.join("tela-viva.png"), s.tela().await?)?;
     clicar_botao(s, "Explicar").await?;
     esperar_texto(s, "Explique esta conta", Duration::from_secs(10)).await?;
@@ -1433,6 +1435,15 @@ linha estragada = = (
         .await?;
     if campo != json!([true, "15"]) {
         bail!("a mensagem nova trocou a tela ou apagou o campo: {campo}");
+    }
+    // Enquanto o bot responde à mensagem de cima, a conversa não aceita outra.
+    let fim = Instant::now() + Duration::from_secs(30);
+    loop {
+        clicar_botao(s, "Pedir ao bot para corrigir").await?;
+        match esperar_texto(s, "`linhas` (conta)", Duration::from_secs(2)).await {
+            Err(_) if Instant::now() < fim => {}
+            r => break r?,
+        }
     }
     Ok(())
 }

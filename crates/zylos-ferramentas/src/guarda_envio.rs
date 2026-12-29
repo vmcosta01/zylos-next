@@ -214,7 +214,7 @@ async fn prefixo_do_repositorio(pasta: &Path, raiz: &Path, ctx: &Contexto) -> St
 }
 
 /// Documento: `.md`, `.txt` ou dentro de `docs/`.
-fn eh_documento(caminho: &str) -> bool {
+pub fn eh_documento(caminho: &str) -> bool {
     caminho.ends_with(".md") || caminho.ends_with(".txt") || caminho.starts_with("docs/")
 }
 

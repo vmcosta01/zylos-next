@@ -9,8 +9,9 @@
 //!    dos autos de onde veio, precisa ser enfrentada por alguma seção do ato.
 //! 3. **Ancoragem**: cada seção declarada tem de estar no documento, com o marcador abrindo uma
 //!    linha e o trecho literal (pelo menos 24 caracteres) presente.
-//! 4. **Citações**: nenhuma 🔴; cada ⚠️ conferida na fonte, com nota; nenhuma menção que o
-//!    verificador não leu; acervo em ordem.
+//! 4. **Citações**: nenhuma 🔴; cada ⚠️ conferida na fonte, com nota, e também cada ⏳ (o texto que
+//!    podia não valer no ano dos fatos, F66.7); nenhuma menção que o verificador não leu; acervo em
+//!    ordem.
 //! 5. **Voz**: sem marca de texto de máquina ([`crate::voz`]).
 //! 6. **Contraditório** (F66.10): juiz e adversário, em modelos diferentes, tentam derrubar o ato;
 //!    toda divergência precisa de resposta ([`crate::contraditorio`]).
@@ -22,7 +23,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::prova::normaliza;
-use crate::verificar::{verificar, Acervo, Veredito};
+use crate::verificar::{verificar_na_data, Acervo, Veredito};
 
 /// Menor trecho que ancora uma seção no documento.
 pub const TRECHO_MINIMO: usize = 24;
@@ -105,6 +106,9 @@ pub struct Ato {
     /// As normas levantadas na análise, com o motivo das que não se aplicam (F82.6).
     #[serde(default)]
     pub normas: Vec<crate::normas_levantadas::Norma>,
+    /// O ano em que os fatos aconteceram: a lei citada é conferida contra ele.
+    #[serde(default)]
+    pub ano_fatos: Option<i32>,
 }
 
 /// Quem registrou está identificado (o modelo, o agente ou uma pessoa): só não pode ser vazio.
@@ -115,6 +119,15 @@ fn identificado(por: &str) -> bool {
 impl Ato {
     fn tem_questao(&self, q: &str) -> bool {
         self.questoes.iter().any(|x| x.id == q)
+    }
+
+    /// Diz o ano dos fatos, no lugar do anterior.
+    pub fn fatos(&mut self, ano: i32) -> Result<(), ErroAto> {
+        if !(1900..=2100).contains(&ano) {
+            return erro("diga o ano dos fatos com quatro algarismos");
+        }
+        self.ano_fatos = Some(ano);
+        Ok(())
     }
 
     pub fn adicionar_questao(&mut self, id: &str, enunciado: &str) -> Result<(), ErroAto> {
@@ -292,6 +305,8 @@ pub struct Manifesto {
     pub secoes_sem_ancora: Vec<String>,
     pub citacoes_inexistentes: Vec<String>,
     pub citacoes_a_conferir: Vec<String>,
+    /// Cada ⏳ sem conferência, com o motivo.
+    pub citacoes_fora_da_vigencia: Vec<String>,
     pub mencoes_nao_lidas: usize,
     pub acervo_degradado: bool,
     pub voz_pontos: u32,
@@ -303,6 +318,8 @@ pub struct Manifesto {
     pub pronto: bool,
     /// O que falta, em frases.
     pub falta: Vec<String>,
+    /// O que não segura o ato, mas precisa ser visto.
+    pub avisos: Vec<String>,
 }
 
 /// Monta o manifesto do documento contra o estado do ato e o acervo de normas.
@@ -337,15 +354,22 @@ pub fn manifesto_com_apoios(
         .filter(|s| !secao_ancorada(s, documento))
         .map(|s| s.id.clone())
         .collect();
-    let r = verificar(documento, acervo);
+    let r = verificar_na_data(documento, acervo, ato.ano_fatos);
     let conferida = |c: &str| ato.conferencias.iter().any(|x| x.citacao == c.trim());
     let mut citacoes_inexistentes = Vec::new();
     let mut citacoes_a_conferir = Vec::new();
+    let mut citacoes_fora_da_vigencia: Vec<String> = Vec::new();
     for i in &r.itens {
         match &i.veredito {
             Veredito::Inexistente { .. } => citacoes_inexistentes.push(i.citacao.texto.clone()),
             Veredito::ForaDoCorpus { .. } if !conferida(&i.citacao.texto) => {
                 citacoes_a_conferir.push(i.citacao.texto.clone())
+            }
+            Veredito::ForaDaVigencia { motivo } if !conferida(&i.citacao.texto) => {
+                let linha = format!("{}: {motivo}", i.citacao.texto);
+                if !citacoes_fora_da_vigencia.contains(&linha) {
+                    citacoes_fora_da_vigencia.push(linha);
+                }
             }
             _ => {}
         }
@@ -392,6 +416,13 @@ pub fn manifesto_com_apoios(
             citacoes_a_conferir.len()
         ));
     }
+    if !citacoes_fora_da_vigencia.is_empty() {
+        falta.push(format!(
+            "{} citação(ões) que podiam não valer no ano dos fatos, sem conferência: {}",
+            citacoes_fora_da_vigencia.len(),
+            citacoes_fora_da_vigencia.join("; ")
+        ));
+    }
     if !r.nao_classificadas.is_empty() {
         falta.push(format!(
             "{} menção(ões) que o verificador não leu",
@@ -426,6 +457,20 @@ pub fn manifesto_com_apoios(
             numeros_sem_apoio.join(", ")
         ));
     }
+    let mut avisos = Vec::new();
+    if ato.ano_fatos.is_none() && r.itens.iter().any(|i| i.citacao.artigo.is_some()) {
+        avisos.push(
+            "falta o ano dos fatos: não conferi se as leis citadas já valiam nele \
+             (zylos ato fatos ANO)"
+                .to_string(),
+        );
+    }
+    avisos.extend(r.vencidas.iter().map(|v| {
+        format!(
+            "regra que já não vale: \"{}\". Hoje: {} ({})",
+            v.trecho, v.hoje, v.fonte
+        )
+    }));
     Manifesto {
         portao_aberto: ato.portao_aberto(),
         pronto: falta.is_empty(),
@@ -435,12 +480,14 @@ pub fn manifesto_com_apoios(
         secoes_sem_ancora,
         citacoes_inexistentes,
         citacoes_a_conferir,
+        citacoes_fora_da_vigencia,
         mencoes_nao_lidas: r.nao_classificadas.len(),
         acervo_degradado: r.acervo_degradado,
         voz_pontos: voz.pontos,
         numeros_sem_apoio,
         contraditorio_fechado: ato.contraditorio.fechado(),
         falta,
+        avisos,
     }
 }
 
@@ -527,6 +574,30 @@ mod tests {
             .is_ok());
         let m = manifesto(&a, DOC, &acervo());
         assert!(m.pronto, "{:?}", m.falta);
+        Ok(())
+    }
+
+    #[test]
+    fn redacao_depois_dos_fatos_segura_ate_conferir() -> Result<(), ErroAto> {
+        let nova = "Texto. (Redação dada pela Lei nº 14.905, de 2024)";
+        let acervo = Acervo::de_memoria(vec![("codigo-civil", vec![("186", nova)])]);
+        let mut a = ato()?;
+        let m = manifesto(&a, DOC, &acervo);
+        assert!(m.citacoes_fora_da_vigencia.is_empty());
+        assert!(m.avisos[0].contains("falta o ano dos fatos"));
+        assert!(a.fatos(19).is_err());
+        a.fatos(2019)?;
+        let m = manifesto(&a, DOC, &acervo);
+        assert!(m.avisos.is_empty(), "{:?}", m.avisos);
+        assert!(m.citacoes_fora_da_vigencia[0].contains("redação de 2024"));
+        assert!(m.falta.iter().any(|f| f.contains("no ano dos fatos")));
+        a.conferir(
+            "art. 186 do Código Civil",
+            "zylos (modelo)",
+            "Planalto: a redação de 2002 dizia o mesmo",
+        )?;
+        let m = manifesto(&a, DOC, &acervo);
+        assert!(m.citacoes_fora_da_vigencia.is_empty());
         Ok(())
     }
 

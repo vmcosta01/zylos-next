@@ -111,7 +111,8 @@ pub struct LimitesPedidos {
     pub max_tokens: Option<u64>,
     /// Pula o juiz de objetivo (F32.3) nesta execução. Para fluxos que já têm a própria
     /// conferência e cuja resposta é texto, não ação: o plano forte/barato (F34.22) manda o
-    /// bot forte revisar contra o "pronto quando".
+    /// bot forte revisar contra o "pronto quando". Também pula a conferência da resposta
+    /// (68.15), pelo mesmo motivo.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub sem_juiz_objetivo: bool,
     /// F45.2: padrões absolutos que nenhuma ferramenta pode ler nesta execução (só somam).
@@ -801,6 +802,9 @@ pub struct Execucao {
     /// Os trechos que a busca única trouxe e a resposta pode citar (F89.5).
     #[serde(default, skip_serializing_if = "crate::origens::Origens::vazio")]
     pub origens: crate::origens::Origens,
+    /// 68.15: quais conferências de conteúdo já devolveram a resposta ao modelo.
+    #[serde(default, skip_serializing_if = "crate::conferencia::Estado::vazio")]
+    pub conferencia: crate::conferencia::Estado,
     /// `[[ganchos]]` do bot (F25.1h): ações antes/depois de ferramenta e ao concluir.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ganchos: Vec<zylos_pensar::bots::Gancho>,
