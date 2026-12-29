@@ -87,6 +87,22 @@ pub fn ler(
     lido
 }
 
+/// Passa uma palavra só, dividindo as contas grandes entre `tarefas` linhas de execução.
+///
+/// O resultado é idêntico, bit a bit, ao de `tronco::passo`. Como nele, um erro no meio
+/// deixa o estado pela metade: copiar o estado a cada palavra custaria caro.
+pub fn escrever(
+    m: &ModeloMotor,
+    e: &mut EstadoMotor,
+    token: usize,
+    posicao: usize,
+    ple_emb: Option<&[f32]>,
+    tarefas: usize,
+) -> Result<FimDaLeitura, ErroPassada> {
+    let opcoes = Opcoes { bloco: 1, tarefas };
+    ler_blocos(m, e, &[token], posicao, &[ple_emb], opcoes)
+}
+
 fn ler_blocos(
     m: &ModeloMotor,
     e: &mut EstadoMotor,
@@ -105,7 +121,8 @@ fn ler_blocos(
         posicao += bloco.len();
     }
     let (cur, _) = hiperconexoes::misturar_entrada(&m.hc_saida, &h_nextn)?;
-    let logits = m.lm_head.matvec(&cur)?;
+    let logits = m.lm_head.matmat_com(&[&cur], opcoes.tarefas)?;
+    let logits = logits.into_iter().next().ok_or(erro(1, 0))?;
     Ok(FimDaLeitura { logits, h_nextn })
 }
 
@@ -139,6 +156,11 @@ fn ler_bloco(
             }
         })?;
         por_camada(&camada.hc_ffn, &mut res, tarefas, |xs| {
+            // Na escrita, adivinha os especialistas da próxima camada e já pede a leitura
+            // deles, como em `tronco::passo`. Num bloco seriam quase todos.
+            if let ([x], Some(proxima)) = (xs, m.camadas.get(idx + 1)) {
+                proxima.moe.adiantar(x)?;
+            }
             camada.moe.aplicar_lote_com(xs, tarefas)
         })?;
     }
@@ -181,7 +203,7 @@ fn gdn_em_bloco(
     xs: &[&[f32]],
     tarefas: usize,
 ) -> Result<Vec<Vec<f32>>, ErroPassada> {
-    let projetar = |w: &Linear, xs: &[&[f32]]| paralelo::em_partes(xs, tarefas, |xs| w.matmat(xs));
+    let projetar = |w: &Linear, xs: &[&[f32]]| w.matmat_com(xs, tarefas);
     let qkv = projetar(&p.w_qkv, xs)?;
     let z = projetar(&p.w_z, xs)?;
     let a = projetar(&p.w_a, xs)?;
@@ -294,6 +316,24 @@ pub(crate) mod testes {
                     );
                     assert_eq!(bits_do_estado(&e), bits_do_estado(&esperado), "{opcoes:?}");
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn escrever_da_o_mesmo_que_o_passo() {
+        for m in [modelo_com_qsa(), modelo_sem_qsa()] {
+            let ples = ples(20);
+            let ples = refs(&ples);
+            for tarefas in [1, 3] {
+                let (mut a, mut b) = (EstadoMotor::novo(&m), EstadoMotor::novo(&m));
+                for (pos, &t) in texto(20).iter().enumerate() {
+                    let x = escrever(&m, &mut a, t, pos, ples[pos], tarefas).unwrap();
+                    let y = passo(&m, &mut b, t, pos, ples[pos]).unwrap();
+                    assert_eq!(bits(&x.logits), bits(&y.logits));
+                    assert_eq!(bits(&x.h_nextn), bits(&y.h_nextn));
+                }
+                assert_eq!(bits_do_estado(&a), bits_do_estado(&b));
             }
         }
     }

@@ -1,7 +1,13 @@
 //! Projeções lineares do motor: pesos em `f32`, em Q4K ou no bloco do GGUF.
 
+use std::ops::Range;
+
 use crate::blocos::MatrizBlocos;
+use crate::paralelo;
 use crate::passada::{ErroPassada, MatrizQ4k};
+
+/// Menor pedaço de matriz que compensa mandar para outra linha de execução, em pesos.
+const PESOS_POR_PARTE: usize = 128 * 1024;
 
 /// Uma projeção linear: pesos em `f32` ou quantizados em Q4K.
 #[derive(Clone, Debug)]
@@ -124,6 +130,38 @@ impl Linear {
     ///
     /// Cada resultado é idêntico, bit a bit, ao de `matvec` com o mesmo vetor.
     pub fn matmat(&self, xs: &[&[f32]]) -> Result<Vec<Vec<f32>>, ErroPassada> {
+        self.matmat_linhas(xs, 0..self.linhas())
+    }
+
+    /// `matmat` com até `tarefas` linhas de execução, com o mesmo resultado, bit a bit.
+    ///
+    /// Com muitos vetores, cada linha de execução fica com alguns. Com menos vetores que
+    /// linhas de execução (na escrita é 1), uma matriz grande é dividida pelas linhas dela.
+    pub fn matmat_com(&self, xs: &[&[f32]], tarefas: usize) -> Result<Vec<Vec<f32>>, ErroPassada> {
+        let partes = tarefas.min(self.linhas() * self.colunas() / PESOS_POR_PARTE);
+        if xs.len() >= tarefas || partes <= 1 {
+            return paralelo::em_partes(xs, tarefas, |xs| self.matmat(xs));
+        }
+        let por_parte = self.linhas().div_ceil(partes);
+        let inicios: Vec<usize> = (0..self.linhas()).step_by(por_parte).collect();
+        let pedacos = paralelo::por_indice(inicios.len(), partes, |i| {
+            let fim = (inicios[i] + por_parte).min(self.linhas());
+            self.matmat_linhas(xs, inicios[i]..fim)
+        })?;
+        let mut saidas: Vec<Vec<f32>> = vec![Vec::with_capacity(self.linhas()); xs.len()];
+        for pedaco in &pedacos {
+            for (saida, parte) in saidas.iter_mut().zip(pedaco) {
+                saida.extend_from_slice(parte);
+            }
+        }
+        Ok(saidas)
+    }
+
+    fn matmat_linhas(
+        &self,
+        xs: &[&[f32]],
+        linhas: Range<usize>,
+    ) -> Result<Vec<Vec<f32>>, ErroPassada> {
         for x in xs {
             if x.len() != self.colunas() {
                 return Err(ErroPassada::Tamanho {
@@ -133,14 +171,11 @@ impl Linear {
             }
         }
         match self {
-            Self::F32 {
-                linhas,
-                colunas,
-                pesos,
-            } => {
-                let mut saidas: Vec<Vec<f32>> =
-                    (0..xs.len()).map(|_| Vec::with_capacity(*linhas)).collect();
-                for linha in 0..*linhas {
+            Self::F32 { colunas, pesos, .. } => {
+                let mut saidas: Vec<Vec<f32>> = (0..xs.len())
+                    .map(|_| Vec::with_capacity(linhas.len()))
+                    .collect();
+                for linha in linhas {
                     let fila = &pesos[linha * colunas..(linha + 1) * colunas];
                     for (saida, x) in saidas.iter_mut().zip(xs) {
                         let mut acc = 0.0f32;
@@ -152,8 +187,8 @@ impl Linear {
                 }
                 Ok(saidas)
             }
-            Self::Q4k(m) => m.matmat(xs),
-            Self::Blocos(m) => Ok(m.matmat(xs)?),
+            Self::Q4k(m) => m.matmat_linhas(xs, linhas),
+            Self::Blocos(m) => Ok(m.matmat_linhas(xs, linhas)?),
         }
     }
 }
@@ -187,6 +222,42 @@ mod testes {
             assert!(l.matmat(&[]).unwrap().is_empty());
             let curto = vec![0.0f32; colunas - 1];
             assert!(l.matmat(&[&xs[0], &curto]).is_err());
+        }
+    }
+
+    /// 1.500 linhas × 256 colunas dão para 2 partes; os vetores são menos que as tarefas.
+    #[test]
+    fn matriz_dividida_pelas_linhas_da_o_mesmo_que_inteira() {
+        let mut semente = 11u64;
+        let (linhas, colunas) = (1500, 256);
+        let pesos: Vec<f32> = (0..linhas * colunas).map(|_| lcg(&mut semente)).collect();
+        let bytes: Vec<u8> = pesos.iter().flat_map(|p| p.to_le_bytes()).collect();
+        let blocos = MatrizBlocos::nova(TipoBloco::F32, linhas, colunas, bytes).unwrap();
+        let xs: Vec<Vec<f32>> = (0..2)
+            .map(|_| (0..colunas).map(|_| lcg(&mut semente)).collect())
+            .collect();
+        let refs: Vec<&[f32]> = xs.iter().map(Vec::as_slice).collect();
+        let bits = |saidas: Vec<Vec<f32>>| -> Vec<Vec<u32>> {
+            let em_bits = |v: &Vec<f32>| v.iter().map(|x| x.to_bits()).collect();
+            saidas.iter().map(em_bits).collect()
+        };
+        for l in [
+            Linear::f32(&pesos, linhas, colunas).unwrap(),
+            Linear::quantizando(&pesos, linhas, colunas).unwrap(),
+            Linear::Blocos(blocos),
+        ] {
+            for quantos in [0, 1, 2] {
+                let esperado = bits(l.matmat(&refs[..quantos]).unwrap());
+                for tarefas in [0, 1, 2, 3, 8] {
+                    let dividida = l.matmat_com(&refs[..quantos], tarefas).unwrap();
+                    assert_eq!(
+                        bits(dividida),
+                        esperado,
+                        "{quantos} vetores, {tarefas} tarefas"
+                    );
+                }
+            }
+            assert!(l.matmat_com(&[&xs[0][1..]], 8).is_err());
         }
     }
 

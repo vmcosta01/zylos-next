@@ -1,6 +1,8 @@
 //! Tarefa 7, primeira parte: matrizes em Q4_K e a passada da miniatura do gabarito com os
 //! pesos que o motor realmente vê (quantizados e desquantizados), conferida contra o f32.
 
+use std::ops::Range;
+
 #[derive(Clone, Debug)]
 pub struct MatrizQ4k {
     linhas: usize,
@@ -97,6 +99,15 @@ impl MatrizQ4k {
     /// muda só a ordem de leitura (linha por linha, todos os vetores juntos), o que poupa
     /// leitura de memória quando vários tokens passam pela mesma camada.
     pub fn matmat(&self, xs: &[&[f32]]) -> Result<Vec<Vec<f32>>, ErroPassada> {
+        self.matmat_linhas(xs, 0..self.linhas)
+    }
+
+    /// `matmat` só com as linhas de `linhas`, que têm de existir.
+    pub(crate) fn matmat_linhas(
+        &self,
+        xs: &[&[f32]],
+        linhas: Range<usize>,
+    ) -> Result<Vec<Vec<f32>>, ErroPassada> {
         let mut ativs = Vec::with_capacity(xs.len());
         for x in xs {
             if x.len() != self.colunas {
@@ -109,9 +120,9 @@ impl MatrizQ4k {
         }
         let tamanho_linha = (self.colunas / 256) * 144;
         let mut saidas: Vec<Vec<f32>> = (0..xs.len())
-            .map(|_| Vec::with_capacity(self.linhas))
+            .map(|_| Vec::with_capacity(linhas.len()))
             .collect();
-        for linha in 0..self.linhas {
+        for linha in linhas {
             let pesos = &self.bytes[linha * tamanho_linha..(linha + 1) * tamanho_linha];
             for (saida, ativ) in saidas.iter_mut().zip(&ativs) {
                 saida.push(crate::produto::produto_q4k_q8k(pesos, ativ)?);

@@ -4,6 +4,7 @@
 //! zylos-motor-servidor --modelo <arquivo.gguf> [--tabela-ple <arquivo.gguf>]
 //!     [--porta 8090] [--cache-mb 8192] [--perfil <arquivo.txt>] [--aquecer 32]
 //!     [--max-gerar 4096] [--max-ler 32768] [--comecos-mb 1024]
+//!     [--nucleos <n>]
 //! ```
 //!
 //! Os especialistas ficam no arquivo e são lidos sob demanda, com um cache de
@@ -11,6 +12,7 @@
 //! lidos antes do primeiro pedido, e o perfil é gravado a cada 10 minutos.
 //! `--comecos-mb` é a RAM para os começos de conversa já lidos, que o mesmo
 //! dono (`user` no pedido) não precisa ler de novo; 0 desliga.
+//! `--nucleos` limita as linhas de execução; sem ele, usa todas as da máquina.
 //! Ouve só em 127.0.0.1.
 
 use std::fs::File;
@@ -35,6 +37,7 @@ struct Opcoes {
     porta: u16,
     cache_mb: usize,
     comecos_mb: usize,
+    nucleos: Option<usize>,
     perfil: Option<PathBuf>,
     aquecer: usize,
     limites: Limites,
@@ -49,6 +52,7 @@ fn ler_opcoes() -> Result<Opcoes, String> {
         porta: 8090,
         cache_mb: 8192,
         comecos_mb: 1024,
+        nucleos: None,
         perfil: None,
         aquecer: 32,
         limites: Limites::default(),
@@ -69,6 +73,7 @@ fn ler_opcoes() -> Result<Opcoes, String> {
             }
             "--cache-mb" => o.cache_mb = numero(valor()?)?,
             "--comecos-mb" => o.comecos_mb = numero(valor()?)?,
+            "--nucleos" => o.nucleos = Some(numero(valor()?)?),
             "--perfil" => o.perfil = Some(PathBuf::from(valor()?)),
             "--aquecer" => o.aquecer = numero(valor()?)?,
             "--max-gerar" => o.limites.max_gerar = numero(valor()?)?,
@@ -111,6 +116,9 @@ fn rodar(o: Opcoes) -> Result<(), String> {
     }
     let mut gerador = GeradorTronco::novo(modelo, ple, o.comecos_mb.saturating_mul(1 << 20))
         .map_err(|e| e.to_string())?;
+    if let Some(n) = o.nucleos {
+        gerador = gerador.com_nucleos(n);
+    }
     let escuta =
         TcpListener::bind(("127.0.0.1", o.porta)).map_err(|e| format!("porta {}: {e}", o.porta))?;
     let endereco = escuta.local_addr().map_err(|e| format!("endereço: {e}"))?;
@@ -142,7 +150,7 @@ fn main() -> ExitCode {
     match ler_opcoes().and_then(rodar) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) if e.is_empty() => {
-            eprintln!("uso: zylos-motor-servidor --modelo <arquivo.gguf> [--tabela-ple <arquivo>] [--porta 8090] [--cache-mb 8192] [--perfil <arquivo>] [--aquecer 32] [--max-gerar 4096] [--max-ler 32768] [--comecos-mb 1024]");
+            eprintln!("uso: zylos-motor-servidor --modelo <arquivo.gguf> [--tabela-ple <arquivo>] [--porta 8090] [--cache-mb 8192] [--perfil <arquivo>] [--aquecer 32] [--max-gerar 4096] [--max-ler 32768] [--comecos-mb 1024] [--nucleos <n>]");
             ExitCode::SUCCESS
         }
         Err(e) => {

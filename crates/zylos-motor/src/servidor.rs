@@ -9,12 +9,12 @@
 //! [`crate::http`]. O motor entra pelo trait [`Gerador`], para que a leitura
 //! em blocos e o rascunho possam trocar o caminho sem mudar as respostas.
 
-use crate::leitura::Opcoes;
+use crate::leitura::{self, Opcoes};
 use crate::passada::ErroPassada;
 use crate::prefixo::{ler_com_prefixo, CachePrefixo, ESPACO_PADRAO, PASSO_PADRAO};
 use crate::tabela_ple::TabelaPle;
 use crate::tokenizador::Tokenizador;
-use crate::tronco::{self, EstadoMotor, ModeloMotor};
+use crate::tronco::{EstadoMotor, ModeloMotor};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::time::Instant;
@@ -104,6 +104,7 @@ pub struct GeradorTronco {
     ple: FontePle,
     tokens: Vec<u32>,
     comecos: CachePrefixo,
+    opcoes: Opcoes,
     reaproveitadas: usize,
 }
 
@@ -123,8 +124,15 @@ impl GeradorTronco {
             ple,
             tokens: Vec::new(),
             comecos: CachePrefixo::novo(PASSO_PADRAO, ESPACO_PADRAO, teto_comecos)?,
+            opcoes: Opcoes::default(),
             reaproveitadas: 0,
         })
+    }
+
+    /// Usa até `n` linhas de execução (o padrão é todas as da máquina).
+    pub fn com_nucleos(mut self, n: usize) -> Self {
+        self.opcoes.tarefas = n;
+        self
     }
 
     /// Tira da memória a conversa atual.
@@ -155,7 +163,7 @@ impl Gerador for GeradorTronco {
             dono,
             tokens,
             |trecho| trecho.map(|pos| ple.entrada(tokens, pos)).collect(),
-            Opcoes::default(),
+            self.opcoes,
         )?;
         self.estado = estado;
         self.tokens = tokens.to_vec();
@@ -167,12 +175,13 @@ impl Gerador for GeradorTronco {
         let pos = self.tokens.len();
         self.tokens.push(token);
         let emb = self.ple.entrada(&self.tokens, pos)?;
-        let saida = tronco::passo(
+        let saida = leitura::escrever(
             &self.modelo,
             &mut self.estado,
             token as usize,
             pos,
             emb.as_deref(),
+            self.opcoes.tarefas,
         )?;
         Ok(saida.logits)
     }

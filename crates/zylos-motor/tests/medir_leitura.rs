@@ -16,7 +16,7 @@ use zylos_motor::foto::ChaveFoto;
 use zylos_motor::gdn::{LayoutGdn, PesosGdnMotor};
 use zylos_motor::hiperconexoes::PesosHcMotor;
 use zylos_motor::indexador::PesosIndexadorMotor;
-use zylos_motor::leitura::{ler, Opcoes};
+use zylos_motor::leitura::{escrever, ler, Opcoes};
 use zylos_motor::linear::Linear;
 use zylos_motor::moe::{CamadaMoeQ4k, EspecialistaQ4k};
 use zylos_motor::passada::ErroPassada;
@@ -204,6 +204,54 @@ fn palavra_a_palavra_contra_blocos() {
             );
             assert_eq!(bits(&fim.logits), bits(&esperado));
         }
+    }
+}
+
+/// Escrita: uma palavra por vez, depois de 64 palavras lidas. Mediana de 5 rodadas.
+#[test]
+#[ignore = "medida de velocidade; rode à mão em release"]
+fn escrever_com_varios_nucleos() {
+    let m = modelo();
+    let tokens = texto(64 + 48, 0);
+    let sem_ple = vec![None; tokens.len()];
+    let mut lido = EstadoMotor::novo(&m);
+    ler(
+        &m,
+        &mut lido,
+        &tokens[..64],
+        0,
+        &sem_ple[..64],
+        Opcoes::default(),
+    )
+    .unwrap();
+    let mediana = |f: &dyn Fn(&mut EstadoMotor)| {
+        let mut ms: Vec<f64> = (0..5)
+            .map(|_| {
+                let mut e = lido.clone();
+                let inicio = Instant::now();
+                f(&mut e);
+                inicio.elapsed().as_secs_f64() * 1000.0 / 48.0
+            })
+            .collect();
+        ms.sort_by(f64::total_cmp);
+        ms[2]
+    };
+    let base = mediana(&|e| {
+        for (i, &t) in tokens[64..].iter().enumerate() {
+            passo(&m, e, t, 64 + i, None).unwrap();
+        }
+    });
+    println!("passo: {base:.2} ms por palavra");
+    for tarefas in [1, 2, 3, 4] {
+        let ms = mediana(&|e| {
+            for (i, &t) in tokens[64..].iter().enumerate() {
+                escrever(&m, e, t, 64 + i, None, tarefas).unwrap();
+            }
+        });
+        println!(
+            "{tarefas} tarefa(s): {ms:.2} ms por palavra ({:.2}x)",
+            base / ms
+        );
     }
 }
 

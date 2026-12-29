@@ -4,6 +4,8 @@
 //! formato little-endian usado pelo ggml. Os formatos Q8_0, Q4_K e Q6_K são
 //! delegados a `crate::quant::desquantizar`.
 
+use std::ops::Range;
+
 use crate::quant::{self, ErroQuant, TipoQuant};
 
 /// Tabela de valores do IQ4_NL / IQ4_XS: índice 0..16 vira o valor da tabela.
@@ -464,6 +466,15 @@ impl MatrizBlocos {
     /// Cada linha é desquantizada uma única vez e o resultado é bit a bit
     /// igual a chamar `matvec` para cada `x` em `xs`.
     pub fn matmat(&self, xs: &[&[f32]]) -> Result<Vec<Vec<f32>>, ErroBlocos> {
+        self.matmat_linhas(xs, 0..self.linhas)
+    }
+
+    /// `matmat` só com as linhas de `linhas`, que têm de existir.
+    pub(crate) fn matmat_linhas(
+        &self,
+        xs: &[&[f32]],
+        linhas: Range<usize>,
+    ) -> Result<Vec<Vec<f32>>, ErroBlocos> {
         for x in xs {
             if x.len() != self.colunas {
                 return Err(ErroBlocos::Entrada {
@@ -472,9 +483,12 @@ impl MatrizBlocos {
                 });
             }
         }
-        let mut saida: Vec<Vec<f32>> = xs.iter().map(|_| Vec::with_capacity(self.linhas)).collect();
+        let mut saida: Vec<Vec<f32>> = xs
+            .iter()
+            .map(|_| Vec::with_capacity(linhas.len()))
+            .collect();
         let mut buffer = vec![0.0f32; self.colunas];
-        for i in 0..self.linhas {
+        for i in linhas {
             self.linha(i, &mut buffer)?;
             for (k, x) in xs.iter().enumerate() {
                 let mut soma = 0.0f32;

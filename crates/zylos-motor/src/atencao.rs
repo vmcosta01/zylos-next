@@ -252,9 +252,9 @@ pub fn passo_lote(
     tarefas: usize,
 ) -> Result<Vec<Vec<f32>>, ErroPassada> {
     conferir_formas(p)?;
-    let q_portas = em_partes(xs, tarefas, |parte| p.w_q.matmat(parte))?;
-    let mut ks = em_partes(xs, tarefas, |parte| p.w_k.matmat(parte))?;
-    let vs = em_partes(xs, tarefas, |parte| p.w_v.matmat(parte))?;
+    let q_portas = p.w_q.matmat_com(xs, tarefas)?;
+    let mut ks = p.w_k.matmat_com(xs, tarefas)?;
+    let vs = p.w_v.matmat_com(xs, tarefas)?;
     let mut consultas = Vec::with_capacity(xs.len());
     for (t, (q_porta, k)) in q_portas.iter().zip(&mut ks).enumerate() {
         consultas.push(separar_consulta(p, q_porta, posicao0 + t));
@@ -278,7 +278,7 @@ pub fn passo_lote(
         Ok(parte.iter().map(|c| atender(p, cache, c)).collect())
     })?;
     let refs: Vec<&[f32]> = atendidas.iter().map(Vec::as_slice).collect();
-    em_partes(&refs, tarefas, |parte| p.w_o.matmat(parte))
+    p.w_o.matmat_com(&refs, tarefas)
 }
 
 /// Confere as formas dos pesos (a largura das entradas é conferida por `matmat`).
