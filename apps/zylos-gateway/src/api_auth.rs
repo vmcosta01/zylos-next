@@ -45,7 +45,7 @@ pub struct ApiAuth {
     revalidar: std::time::Duration,
 }
 
-/// Padrão de [`ApiAuth::com_revalidacao`]: 30 s.
+/// De quanto em quanto tempo revalidar: 30 s.
 const REVALIDAR: std::time::Duration = std::time::Duration::from_secs(30);
 
 impl ApiAuth {

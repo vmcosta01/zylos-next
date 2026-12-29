@@ -146,17 +146,19 @@ impl LivroGateway {
     }
 
     /// F54.3: copia para o livro os recibos de saída do JSONL que ainda não estão nele
-    /// (um por recibo, marcado `recibo:<hash>`). Confere a cadeia antes; cadeia quebrada = erro,
-    /// nada é copiado. Devolve quantos entraram.
+    /// (um por recibo), sem lembrar nada entre chamadas.
     #[cfg(test)]
     pub async fn espelhar_recibos_saida(&self, caminho: &std::path::Path) -> Result<usize, String> {
         self.espelhar_recibos_saida_desde(caminho, &mut CursorRecibos::default())
             .await
     }
 
-    /// Igual a [`Self::espelhar_recibos_saida`], mas lembra entre chamadas o tamanho do
-    /// arquivo e o último `seq` copiado: arquivo sem mudança não é relido, e só a primeira
-    /// chamada consulta o livro para saber o que já estava lá.
+    /// F54.3: copia para o livro os recibos de saída do JSONL que ainda não estão nele
+    /// (um por recibo, marcado `recibo:<hash>`). Confere a cadeia antes; cadeia quebrada = erro,
+    /// nada é copiado. Devolve quantos entraram.
+    ///
+    /// Lembra entre chamadas o tamanho do arquivo e o último `seq` copiado: arquivo sem mudança
+    /// não é relido, e só a primeira chamada consulta o livro para saber o que já estava lá.
     pub async fn espelhar_recibos_saida_desde(
         &self,
         caminho: &std::path::Path,
