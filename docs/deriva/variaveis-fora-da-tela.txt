@@ -161,6 +161,7 @@ ZYLOS_JWT_SECRET segredo ou chave de outro recurso
 ZYLOS_LANCAMENTO o zylos preenche para os próprios programas
 ZYLOS_LEIS_CLONE pasta ou arquivo que o zylos usa
 ZYLOS_LEMBRANCA_PERCENTIL limite, tempo ou quantidade
+ZYLOS_LIMPEZA_MEMORIA já nasce ligada; a variável desliga ou ajusta
 ZYLOS_LINEAR_API_URL endereço ou porta
 ZYLOS_LINKS_SEGREDO segredo ou chave de outro recurso
 ZYLOS_LISTEN endereço ou porta

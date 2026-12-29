@@ -11,6 +11,8 @@ use zylos_pensar::ciclo_local::{acordar, dormir, estado, raiz, ErroCiclo, Estado
 
 #[tokio::test]
 async fn vllm_ciclo_completo() {
+    // Antes do modelo falso: criar o cliente lê os certificados e pode gastar os 300 ms da carga.
+    let cli = Client::new();
     let falso = zylos_modelo_falso::ModeloFalso::iniciar(zylos_modelo_falso::Config {
         tempo_carga: Duration::from_millis(300),
         ..Default::default()
@@ -18,7 +20,6 @@ async fn vllm_ciclo_completo() {
     .await
     .expect("falha ao iniciar modelo falso");
 
-    let cli = Client::new();
     let endereco = falso.endereco_v1();
 
     // Logo após iniciar deve estar carregando

@@ -40,6 +40,7 @@ pub mod evidence_ledger_panel;
 pub mod execucao_ao_vivo;
 pub mod extra_host;
 pub mod f52_painel;
+pub mod fila_rastro;
 pub mod fila_revisao;
 pub mod fluxos_panel;
 pub mod furtivo_painel;

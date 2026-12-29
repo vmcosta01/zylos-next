@@ -214,6 +214,7 @@ fn panel_for(key: &str) -> AnyView {
         "tab-sentinel" => view! {
             <div class="tab-panel tab-panel-sentinel">
                 <SentinelPanel />
+                <zylos_cockpit::components::fila_rastro::FilaRastro />
             </div>
         }
         .into_any(),

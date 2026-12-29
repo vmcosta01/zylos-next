@@ -43,7 +43,7 @@ O plano já tinha conferido no master 43ea450 que a retomada sem repetir efeito,
 - 65.10: código pronto, falta prova em uso real — medir com o modelo de resumo real dos bots e os juízes com modelo (52.5, F36).
 - 65.12: código pronto, falta prova em uso real — falta o celular (`mobile.*`).
 - 65.15: código pronto, falta prova em uso real — extração com modelo real.
-- 65.16: código pronto, falta prova em uso real — ligar ao indexador.
+- 65.16: código pronto e ligado ao indexador do mapa do código; falta prova em uso real.
 - 65.17: ligado à gravação e ao whisper local (`crates/zylos-gravacao`); falta a prova com gravação real.
 - 65.18: código pronto, falta prova em uso real — ligar ao chat e ao Telegram.
 - 65.20: código pronto, falta prova em uso real — hash da versão real no PC.
@@ -55,7 +55,7 @@ O plano já tinha conferido no master 43ea450 que a retomada sem repetir efeito,
 2. Completar 65.4 com 20 textos reais de erro, cobrindo os 3 que faltam além dos 17 testados.
 3. Medir 65.10 com o modelo de resumo real dos bots e os juízes com modelo (52.5, F36).
 4. Completar 65.12 com o celular (`mobile.*`).
-5. Ligar 65.15 à extração com modelo real, 65.16 ao indexador, 65.18 ao chat e ao Telegram, 65.20 ao hash da versão real no PC e 65.21 ao fluxo de QA visual.
+5. Ligar 65.15 à extração com modelo real 65.18 ao chat e ao Telegram, 65.20 ao hash da versão real no PC e 65.21 ao fluxo de QA visual.
 
 ## 5. Perguntas Abertas
 

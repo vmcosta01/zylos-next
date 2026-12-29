@@ -114,22 +114,40 @@ pub fn do_ambiente() -> Option<Arc<PrsGateway>> {
         .then(|| Arc::new(PrsGateway { pasta }))
 }
 
+/// O intervalo da rodada automática: `None` com a fila sem configuração, com
+/// `ZYLOS_PRS_INTERVALO_MIN` faltando ou abaixo do mínimo de 5 minutos.
+pub fn intervalo_automatico() -> Option<Duration> {
+    do_ambiente()?;
+    let valor = std::env::var("ZYLOS_PRS_INTERVALO_MIN").ok()?;
+    let minutos = valor.trim().parse::<u64>().ok().filter(|m| *m >= 5)?;
+    Some(Duration::from_secs(minutos * 60))
+}
+
 /// Rodada em segundo plano a cada `ZYLOS_PRS_INTERVALO_MIN` minutos (mínimo 5).
 pub fn ligar_laco(g: Arc<PrsGateway>) {
-    let Ok(valor) = std::env::var("ZYLOS_PRS_INTERVALO_MIN") else {
-        return;
-    };
-    let Some(minutos) = valor.trim().parse::<u64>().ok().filter(|m| *m >= 5) else {
-        tracing::warn!(valor = %valor, "fila de PRs: ZYLOS_PRS_INTERVALO_MIN precisa ser 5 ou mais; rodada automática desligada");
+    let Some(intervalo) = intervalo_automatico() else {
+        if let Ok(valor) = std::env::var("ZYLOS_PRS_INTERVALO_MIN") {
+            tracing::warn!(valor = %valor, "fila de PRs: ZYLOS_PRS_INTERVALO_MIN precisa ser 5 ou mais; rodada automática desligada");
+        }
         return;
     };
     let Ok(h) = tokio::runtime::Handle::try_current() else {
         tracing::warn!("fila de PRs: sem runtime do tokio; rodada automática desligada");
         return;
     };
-    tracing::info!(minutos, "fila de PRs: rodada automática ligada");
+    tracing::info!(
+        minutos = intervalo.as_secs() / 60,
+        "fila de PRs: rodada automática ligada"
+    );
     h.spawn(async move {
-        let mut t = tokio::time::interval(Duration::from_secs(minutos * 60));
+        crate::saude::anotar_verificacao(
+            crate::saude::FILA_PRS,
+            zylos_sentinel::marcador::Estado::NaoVerificou {
+                motivo: "a rodada automática ainda não aconteceu desde que o zylos ligou"
+                    .to_string(),
+            },
+        );
+        let mut t = tokio::time::interval(intervalo);
         t.tick().await;
         loop {
             t.tick().await;
@@ -137,10 +155,20 @@ pub fn ligar_laco(g: Arc<PrsGateway>) {
                 tracing::info!("fila de PRs: rodada automática pulada, outra está em curso");
                 continue;
             };
-            if let Err(e) = rodada(&g, false).await {
-                let e = zylos_prs::seguranca::mascarar(&e, &[]);
-                tracing::warn!(erro = %e, "fila de PRs: rodada falhou");
-                crate::canais_api::avisar(&format!("A fila de PRs não rodou: {e}")).await;
+            match rodada(&g, false).await {
+                Ok(_) => crate::saude::anotar_verificacao(
+                    crate::saude::FILA_PRS,
+                    zylos_sentinel::marcador::Estado::Verificou { ok: true },
+                ),
+                Err(e) => {
+                    let e = zylos_prs::seguranca::mascarar(&e, &[]);
+                    tracing::warn!(erro = %e, "fila de PRs: rodada falhou");
+                    crate::canais_api::avisar(&format!("A fila de PRs não rodou: {e}")).await;
+                    crate::saude::anotar_verificacao(
+                        crate::saude::FILA_PRS,
+                        zylos_sentinel::marcador::Estado::NaoVerificou { motivo: e },
+                    );
+                }
             }
         }
     });

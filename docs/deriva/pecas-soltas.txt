@@ -402,7 +402,6 @@ zylos-memory-system CompressionPipeline::extract_facts
 zylos-memory-system CompressionPipeline::link_entities
 zylos-memory-system CompressionPipeline::schedule_gc
 zylos-memory-system CompressionPipeline::score_decay
-zylos-memory-system ContextGraph::lapides
 zylos-memory-system ContextGraph::shortest_path
 zylos-memory-system ContextNode::with_embedding
 zylos-memory-system ContextQuery::with_embedding
