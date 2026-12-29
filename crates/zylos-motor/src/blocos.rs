@@ -249,6 +249,8 @@ pub fn desquantizar_bloco(
 /// Erros de `MatrizBlocos`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ErroBlocos {
+    /// Falha da conta rápida (`conta_rapida`).
+    Conta(String),
     /// `colunas` não é múltiplo do tamanho do bloco.
     Colunas {
         /// Quantidade de colunas pedida.
@@ -284,6 +286,7 @@ pub enum ErroBlocos {
 impl std::fmt::Display for ErroBlocos {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Conta(e) => write!(f, "conta rápida: {e}"),
             Self::Colunas { colunas, bloco } => {
                 write!(
                     f,
@@ -438,7 +441,25 @@ impl MatrizBlocos {
         Ok(saida)
     }
 
+    /// Bytes crus da linha `i` (sem desquantizar).
+    pub(crate) fn bytes_da_linha_crua(&self, i: usize) -> Result<&[u8], ErroBlocos> {
+        if i >= self.linhas {
+            return Err(ErroBlocos::Linha {
+                linha: i,
+                linhas: self.linhas,
+            });
+        }
+        let n = self
+            .tipo
+            .bytes_da_linha(self.colunas)
+            .expect("colunas conferidas em nova");
+        Ok(&self.dados[i * n..(i + 1) * n])
+    }
+
     /// Produto matriz-vetor: `saida[l] = soma_c pesos[l][c] * x[c]`.
+    ///
+    /// Com a conta rápida ligada (`conta_rapida::ligar`) e um tipo que a tem,
+    /// o produto é feito direto nos pesos quantizados.
     ///
     /// A soma é feita em `f32`, em ordem crescente de `c`.
     pub fn matvec(&self, x: &[f32]) -> Result<Vec<f32>, ErroBlocos> {
@@ -447,6 +468,9 @@ impl MatrizBlocos {
                 esperado: self.colunas,
                 recebido: x.len(),
             });
+        }
+        if let Some(r) = crate::conta_rapida::tentar(self, &[x], 0..self.linhas) {
+            return r.map(|mut v| v.pop().unwrap_or_default());
         }
         let mut buffer = vec![0.0f32; self.colunas];
         let mut saida = Vec::with_capacity(self.linhas);
@@ -482,6 +506,9 @@ impl MatrizBlocos {
                     recebido: x.len(),
                 });
             }
+        }
+        if let Some(r) = crate::conta_rapida::tentar(self, xs, linhas.clone()) {
+            return r;
         }
         let mut saida: Vec<Vec<f32>> = xs
             .iter()

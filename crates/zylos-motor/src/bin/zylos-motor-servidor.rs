@@ -4,7 +4,7 @@
 //! zylos-motor-servidor --modelo <arquivo.gguf> [--tabela-ple <arquivo.gguf>]
 //!     [--porta 8090] [--cache-mb 8192] [--perfil <arquivo.txt>] [--aquecer 32]
 //!     [--max-gerar 4096] [--max-ler 32768] [--comecos-mb 1024]
-//!     [--nucleos <n>]
+//!     [--nucleos <n>] [--conta-exata]
 //! ```
 //!
 //! Os especialistas ficam no arquivo e são lidos sob demanda, com um cache de
@@ -40,6 +40,7 @@ struct Opcoes {
     nucleos: Option<usize>,
     perfil: Option<PathBuf>,
     aquecer: usize,
+    conta_exata: bool,
     limites: Limites,
 }
 
@@ -55,6 +56,7 @@ fn ler_opcoes() -> Result<Opcoes, String> {
         nucleos: None,
         perfil: None,
         aquecer: 32,
+        conta_exata: false,
         limites: Limites::default(),
     };
     while let Some(chave) = args.next() {
@@ -78,6 +80,7 @@ fn ler_opcoes() -> Result<Opcoes, String> {
             "--aquecer" => o.aquecer = numero(valor()?)?,
             "--max-gerar" => o.limites.max_gerar = numero(valor()?)?,
             "--max-ler" => o.limites.max_ler = numero(valor()?)?,
+            "--conta-exata" => o.conta_exata = true,
             "--ajuda" | "-h" | "--help" => return Err(String::new()),
             outra => return Err(format!("opção desconhecida {outra}")),
         }
@@ -87,6 +90,9 @@ fn ler_opcoes() -> Result<Opcoes, String> {
 }
 
 fn rodar(o: Opcoes) -> Result<(), String> {
+    // Conta direto nos pesos quantizados, como o llama.cpp; --conta-exata
+    // volta ao caminho do gabarito (mais lento, igual bit a bit).
+    zylos_motor::conta_rapida::ligar(!o.conta_exata);
     let mut leitor = Leitor::novo(BufReader::new(
         File::open(&o.modelo).map_err(|e| format!("abrir o modelo: {e}"))?,
     ))
@@ -150,7 +156,7 @@ fn main() -> ExitCode {
     match ler_opcoes().and_then(rodar) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) if e.is_empty() => {
-            eprintln!("uso: zylos-motor-servidor --modelo <arquivo.gguf> [--tabela-ple <arquivo>] [--porta 8090] [--cache-mb 8192] [--perfil <arquivo>] [--aquecer 32] [--max-gerar 4096] [--max-ler 32768] [--comecos-mb 1024] [--nucleos <n>]");
+            eprintln!("uso: zylos-motor-servidor --modelo <arquivo.gguf> [--tabela-ple <arquivo>] [--porta 8090] [--cache-mb 8192] [--perfil <arquivo>] [--aquecer 32] [--max-gerar 4096] [--max-ler 32768] [--comecos-mb 1024] [--nucleos <n>] [--conta-exata]");
             ExitCode::SUCCESS
         }
         Err(e) => {
