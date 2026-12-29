@@ -134,6 +134,9 @@ pub struct Estado {
     /// Execução → o primeiro PR que ela fez.
     #[serde(default)]
     pub execucoes: BTreeMap<String, u64>,
+    /// 54.11: PRs que entraram e ainda não têm PR de carimbo, com o título (defeito 251).
+    #[serde(default)]
+    pub sem_carimbo: BTreeMap<u64, String>,
 }
 
 impl Estado {

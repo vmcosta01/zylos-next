@@ -476,8 +476,9 @@ enum Commands {
 
 #[derive(Subcommand)]
 enum ModelosAcao {
-    /// Baixa o multilingual-e5-small (~135 MB) para ~/.zylos/modelos (ou ZYLOS_MODELOS_DIR),
-    /// conferindo o SHA-256 de cada arquivo
+    /// Baixa os modelos da busca (~875 MB) para ~/.zylos/modelos (ou ZYLOS_MODELOS_DIR),
+    /// conferindo o SHA-256 de cada arquivo. São o multilingual-e5-large e o reordenador
+    /// jina-reranker-v2; ZYLOS_MODELO_EMBEDDINGS=e5-small troca o primeiro por um de ~135 MB
     Baixar,
     /// Mostra se o modelo local está instalado e qual embedder o gateway vai usar
     Estado,
@@ -2167,6 +2168,30 @@ mod tests {
                 action: SoarAction::ListPlaybooks
             }
         ));
+    }
+
+    /// Defeito 247: a ajuda falava do modelo leve, de 135 MB, e o comando baixava seis vezes mais.
+    #[test]
+    fn ajuda_de_modelos_baixar_diz_o_tamanho_certo() {
+        use zylos_rag::embeddings_onnx::{E5_LARGE, E5_SMALL, JINA_V2};
+        let padrao = [
+            E5_LARGE.onnx,
+            E5_LARGE.tokenizador,
+            JINA_V2.onnx,
+            JINA_V2.tokenizador,
+        ];
+        let leve = [E5_SMALL.onnx, E5_SMALL.tokenizador];
+        let mut cli = <Cli as clap::CommandFactory>::command();
+        let baixar = cli
+            .find_subcommand_mut("modelos")
+            .and_then(|m| m.find_subcommand_mut("baixar"))
+            .unwrap();
+        let ajuda = baixar.render_long_help().to_string();
+        for arquivos in [&padrao[..], &leve[..]] {
+            let bytes: u64 = arquivos.iter().map(|a| a.bytes).sum();
+            let tamanho = format!("~{} MB", bytes / 1_000_000);
+            assert!(ajuda.contains(&tamanho), "{tamanho}: {ajuda}");
+        }
     }
 
     #[test]

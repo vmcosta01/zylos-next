@@ -36,7 +36,7 @@ Para pesquisar algo na web, pergunte ao bot. Ele usa `web.buscar` e `web.ler`. S
 | `zylos-cli crawl <URL>` | Rastreia um site e grava as páginas em Markdown (roda nesta máquina). |
 | `zylos-cli status` | Check gateway and subsystem health. |
 | `zylos-cli modelos estado` | Mostra se o modelo local está instalado e qual embedder o gateway vai usar. |
-| `zylos-cli modelos baixar` | Baixa o multilingual-e5-small (~135 MB) para `~/.zylos/modelos` (ou `ZYLOS_MODELOS_DIR`), conferindo o SHA-256 de cada arquivo. |
+| `zylos-cli modelos baixar` | Baixa os modelos da busca (multilingual-e5-large e o reordenador, ~875 MB) para `~/.zylos/modelos` (ou `ZYLOS_MODELOS_DIR`), conferindo o SHA-256 de cada arquivo. |
 
 ### Ferramentas do navegador
 

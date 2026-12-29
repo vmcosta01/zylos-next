@@ -640,7 +640,17 @@ pub async fn rodar(amb: Ambiente<'_>, estado: &mut Estado, cfg: &Config, agora: 
         };
         return rodar_dentro(amb, &mut copia, cfg, agora).await;
     }
-    rodar_dentro(amb, estado, cfg, agora).await
+    let Ambiente { forja, repo, .. } = amb;
+    let dentro = Ambiente {
+        repo: &mut *repo,
+        ..amb
+    };
+    let mut r = rodar_dentro(dentro, estado, cfg, agora).await;
+    // Com merge nesta rodada, o carimbo já foi tentado lá dentro.
+    if cfg.carimbar_no_merge && r.mesclados.is_empty() {
+        abrir_carimbo(forja, &*repo, estado, &mut r).await;
+    }
+    r
 }
 
 /// O pedido de revisão de um PR e os achados das regras de sintaxe da base (48.4).
@@ -1569,6 +1579,9 @@ async fn rodar_dentro(
         match resultado {
             Ok(sha_merge) => {
                 r.mesclados.push(pr.numero);
+                if cfg.carimbar_no_merge && !crate::carimbo::e_carimbo(&pr.ramo) {
+                    estado.sem_carimbo.insert(pr.numero, pr.titulo.clone());
+                }
                 estado.sims.remove(&pr.numero);
                 estado.pedidos.remove(&pr.numero);
                 estado.vigias.remove(&pr.numero);
@@ -1608,7 +1621,7 @@ async fn rodar_dentro(
     }
 
     if cfg.carimbar_no_merge {
-        abrir_carimbo(forja, &*repo, &saida.aprovados, &mut r).await;
+        abrir_carimbo(forja, &*repo, estado, &mut r).await;
     }
     if !r.mesclados.is_empty() {
         let texto = r.texto();
@@ -1710,36 +1723,60 @@ async fn falta_a_prova_do_teste(
     Some(motivo)
 }
 
-/// 54.11: abre o PR de carimbo dos PRs que entraram nesta rodada (menos os próprios carimbos).
+/// 54.11: abre o PR de carimbo dos PRs que entraram e ainda não têm um. Se não der, eles ficam
+/// em `estado.sem_carimbo` para a rodada seguinte (defeito 251).
 async fn abrir_carimbo(
     forja: &dyn Forja,
     repo: &dyn Repositorio,
-    aprovados: &[Pr],
+    estado: &mut Estado,
     r: &mut Relatorio,
 ) {
-    let prs: Vec<(u64, String)> = aprovados
-        .iter()
-        .filter(|p| r.mesclados.contains(&p.numero) && !crate::carimbo::e_carimbo(&p.ramo))
-        .map(|p| (p.numero, p.titulo.clone()))
-        .collect();
+    let mut prs: Vec<(u64, String)> = estado.sem_carimbo.clone().into_iter().collect();
     if prs.is_empty() {
         return;
     }
-    let (ramo, arquivos) = match repo.carimbar(&prs) {
-        Ok(Some(c)) => c,
-        Ok(None) => return,
-        Err(e) => {
-            r.erros.push(format!("não publiquei o carimbo: {e}"));
-            return;
+    let mut feito = repo.carimbar(&prs);
+    if let Err(e) = &feito {
+        r.erros.push(erro_do_carimbo(&prs, e));
+        // Um PR antigo que nunca passa (recusado por vazamento, por exemplo) não segura os novos.
+        let total = prs.len();
+        prs.retain(|(n, _)| r.mesclados.contains(n));
+        if !prs.is_empty() && prs.len() < total {
+            feito = repo.carimbar(&prs);
+            if let Err(e) = &feito {
+                r.erros.push(erro_do_carimbo(&prs, e));
+            }
         }
-    };
-    let numeros: Vec<u64> = prs.iter().map(|p| p.0).collect();
-    let titulo = crate::carimbo::titulo(&numeros);
-    let corpo = corpo_do_carimbo(&numeros, &arquivos);
-    match forja.abrir_pr(&ramo, &titulo, &corpo, false).await {
-        Ok(n) => r.carimbo = Some(n),
-        Err(e) => r.erros.push(format!("não abri o PR de carimbo: {e}")),
     }
+    let Ok(feito) = feito else { return };
+    if let Some((ramo, arquivos)) = feito {
+        let numeros: Vec<u64> = prs.iter().map(|p| p.0).collect();
+        let titulo = crate::carimbo::titulo(&numeros);
+        let corpo = corpo_do_carimbo(&numeros, &arquivos);
+        match forja.abrir_pr(&ramo, &titulo, &corpo, false).await {
+            Ok(n) => r.carimbo = Some(n),
+            Err(e) => {
+                r.erros.push(format!("não abri o PR de carimbo: {e}"));
+                // O nome do ramo vem do master: se ele ficasse, a próxima tentativa seria recusada.
+                if let Err(e) = forja.apagar_ramo(&ramo).await {
+                    r.erros
+                        .push(format!("não apaguei o ramo do carimbo `{ramo}`: {e}"));
+                }
+                return;
+            }
+        }
+    }
+    for (n, _) in &prs {
+        estado.sem_carimbo.remove(n);
+    }
+}
+
+fn erro_do_carimbo(prs: &[(u64, String)], e: &ErroGit) -> String {
+    let lista: Vec<String> = prs.iter().map(|(n, _)| format!("#{n}")).collect();
+    format!(
+        "não publiquei o carimbo de {}; tento de novo na próxima rodada: {e}",
+        lista.join(", ")
+    )
 }
 
 /// O corpo do PR de carimbo, com plano, hash da evidência e risco (51.6, defeito 109), como
@@ -2478,6 +2515,9 @@ mod testes_trem {
         cancelados: Mutex<Vec<u64>>,
         repetidos: Mutex<Vec<u64>>,
         corpo: String,
+        apagados: Mutex<Vec<String>>,
+        abertos: Mutex<Vec<String>>,
+        nao_abre: std::sync::atomic::AtomicBool,
     }
 
     #[async_trait]
@@ -2519,10 +2559,15 @@ mod testes_trem {
             self.merges.lock().unwrap().push(n);
             Ok(format!("m{n}"))
         }
-        async fn apagar_ramo(&self, _r: &str) -> Result<(), ErroForja> {
+        async fn apagar_ramo(&self, r: &str) -> Result<(), ErroForja> {
+            self.apagados.lock().unwrap().push(r.into());
             Ok(())
         }
-        async fn abrir_pr(&self, _r: &str, _t: &str, _c: &str, _d: bool) -> Result<u64, ErroForja> {
+        async fn abrir_pr(&self, _r: &str, t: &str, _c: &str, _d: bool) -> Result<u64, ErroForja> {
+            if self.nao_abre.load(std::sync::atomic::Ordering::Relaxed) {
+                return Err(ErroForja::Resposta("fora do ar".into()));
+            }
+            self.abertos.lock().unwrap().push(t.into());
             Ok(0)
         }
         async fn sha_principal(&self) -> Result<String, ErroForja> {
@@ -2670,6 +2715,133 @@ mod testes_trem {
             assert_eq!(estado.merges.last().unwrap().sha, sha);
             assert!(estado.sims.is_empty());
         }
+    }
+
+    /// Repositório verde que recusa o carimbo quando a lista tem um dos PRs de `recusa`.
+    struct RepoCarimbo {
+        recusa: Vec<u64>,
+    }
+    impl Bancada for RepoCarimbo {
+        fn testar(&mut self, _p: &[Pr], _l: &[Pr]) -> fila::ResultadoTeste {
+            fila::ResultadoTeste::Verde
+        }
+    }
+    impl Repositorio for RepoCarimbo {
+        fn atualizar_ramo(&self, _pr: &Pr) -> Result<Atualizacao, ErroGit> {
+            Ok(Atualizacao::JaEstava)
+        }
+        fn reverter(&self, _m: &[(u64, String)]) -> Result<String, ErroGit> {
+            Ok(String::new())
+        }
+        fn trechos_conflito(&self, _pr: &Pr) -> Result<String, ErroGit> {
+            Ok(String::new())
+        }
+        fn carimbar(
+            &self,
+            prs: &[(u64, String)],
+        ) -> Result<Option<crate::carimbo::RamoDeCarimbo>, ErroGit> {
+            if prs.iter().any(|(n, _)| self.recusa.contains(n)) {
+                return Err(ErroGit::Falhou {
+                    args: "publicar_ramo".into(),
+                    saida: "fora dos prefixos que a concessão permite".into(),
+                });
+            }
+            Ok(Some((crate::carimbo::ramo_do_carimbo("m0"), vec![])))
+        }
+    }
+
+    async fn rodada_com_carimbo(
+        f: &mut ForjaFalsa,
+        estado: &mut Estado,
+        recusa: &[u64],
+        entra: Option<u64>,
+    ) -> Relatorio {
+        f.prs = entra
+            .map(|numero| Pr {
+                numero,
+                titulo: format!("PR {numero}"),
+                ramo: format!("ramo-{numero}"),
+                ..pr1("p1")
+            })
+            .into_iter()
+            .collect();
+        if let Some(numero) = entra {
+            let sim = Sim {
+                numero,
+                sha: "p1".into(),
+                canal: "cli".into(),
+                quando: String::new(),
+            };
+            estado.sims.insert(numero, sim);
+        }
+        let amb = Ambiente {
+            forja: f,
+            repo: &mut RepoCarimbo {
+                recusa: recusa.to_vec(),
+            },
+            avisos: &SemAvisos,
+            investigador: &InvestigadorBasico,
+            revisor: &SemRevisor,
+            revisao: None,
+        };
+        let cfg = Config {
+            carimbar_no_merge: true,
+            ..config()
+        };
+        let r = rodar(amb, estado, &cfg, "2026-12-12T03:00:00Z").await;
+        assert_eq!(r.mesclados, Vec::from_iter(entra), "{:?}", r.erros);
+        r
+    }
+
+    /// Defeito 251: o PR cujo carimbo não saiu ficava para sempre fora do CHANGELOG.
+    #[tokio::test]
+    async fn carimbo_que_falhou_e_refeito_na_rodada_seguinte() {
+        let mut f = base();
+        let mut estado = Estado::default();
+        let r = rodada_com_carimbo(&mut f, &mut estado, &[31], Some(31)).await;
+        assert!(r.erros.iter().any(|e| e.contains("#31")), "{:?}", r.erros);
+        assert!(f.abertos.lock().unwrap().is_empty());
+
+        // Sem nada para juntar, a rodada seguinte refaz o carimbo, uma vez só.
+        for _ in 0..2 {
+            rodada_com_carimbo(&mut f, &mut estado, &[], None).await;
+        }
+        let um = ["carimbo: registro e CHANGELOG de #31"];
+        assert_eq!(*f.abertos.lock().unwrap(), um);
+        assert!(estado.sem_carimbo.is_empty());
+    }
+
+    #[tokio::test]
+    async fn carimbo_atrasado_vai_com_o_novo_e_nao_o_segura() {
+        for (recusa, titulo, sobra) in [
+            (vec![], "#31, #32", vec![]),
+            // O 31 nunca passa: o 32 sai sozinho e o 31 continua anotado.
+            (vec![31], "#32", vec![31]),
+        ] {
+            let mut f = base();
+            let mut estado = Estado::default();
+            rodada_com_carimbo(&mut f, &mut estado, &[31], Some(31)).await;
+            rodada_com_carimbo(&mut f, &mut estado, &recusa, Some(32)).await;
+            let esperado = format!("carimbo: registro e CHANGELOG de {titulo}");
+            assert_eq!(*f.abertos.lock().unwrap(), [esperado]);
+            assert_eq!(Vec::from_iter(estado.sem_carimbo.into_keys()), sobra);
+        }
+    }
+
+    #[tokio::test]
+    async fn pr_de_carimbo_que_nao_abriu_apaga_o_ramo_e_tenta_de_novo() {
+        let mut f = base();
+        let mut estado = Estado::default();
+        *f.nao_abre.get_mut() = true;
+        rodada_com_carimbo(&mut f, &mut estado, &[], Some(31)).await;
+        let ramo = crate::carimbo::ramo_do_carimbo("m0");
+        assert!(f.apagados.lock().unwrap().contains(&ramo));
+        assert!(estado.sem_carimbo.contains_key(&31));
+
+        *f.nao_abre.get_mut() = false;
+        rodada_com_carimbo(&mut f, &mut estado, &[], None).await;
+        assert_eq!(f.abertos.lock().unwrap().len(), 1);
+        assert!(estado.sem_carimbo.is_empty());
     }
 
     /// Só o último commit do trem tem CI: o resultado vale para todos, e o vermelho reverte tudo

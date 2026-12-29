@@ -116,7 +116,7 @@ Espera-se: sim retirado; o PR não entra até um novo `zylos prs sim <numero>`.
 11. Trem vermelho? A fila divide o lote ao meio, roda uma nova tentativa dos testes falhos e aponta o PR culpado; o culpado volta para o autor com o motivo e os outros entram.
 12. Conflito de lista (CHANGELOG, trackrecord)? Resolvido sozinho juntando as linhas. Conflito de código? Ninguém resolve sem pessoa: o PR recebe comentário explicando (nunca resolve nem envia nada).
 13. Falha passageira de CI? Roda de novo uma vez sozinha. Segunda falha: vai para o investigador e é avisada.
-14. Cada lote que entra gera um PR de carimbo (junta `docs/trackrecord.d/<n>.md` no TRACKRECORD e as linhas no CHANGELOG). Esse PR é como os outros: precisa do verde e do sim/regra para o merge.
+14. Cada lote que entra gera um PR de carimbo (junta `docs/trackrecord.d/<n>.md` no TRACKRECORD e as linhas no CHANGELOG). Esse PR é como os outros: precisa do verde e do sim/regra para o merge. Se ele não sair, o relatório diz de quais PRs, e a rodada seguinte tenta de novo.
 
 **Escalonamento**: qualquer coisa que o relatório não explica, rode `zylos prs rodar --simular` de novo e leia o motivo citado; persistindo, veja o estado do CI no PR no GitHub. Não existe comando de depuração além destes ainda.
 
