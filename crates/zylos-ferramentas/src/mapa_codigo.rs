@@ -27,6 +27,11 @@ pub fn ligado() -> bool {
     std::env::var("ZYLOS_MAPA_CODIGO").as_deref() != Ok("0")
 }
 
+/// A busca pelo sentido está ligada? (`ZYLOS_BUSCA_SENTIDO=0` desliga.)
+pub(crate) fn busca_sentido_ligada() -> bool {
+    std::env::var("ZYLOS_BUSCA_SENTIDO").as_deref() != Ok("0")
+}
+
 /// Onde fica o git da pasta: o que é só desta cópia de trabalho (`HEAD`) e o que é do
 /// repositório todo.
 struct Git {
@@ -74,6 +79,15 @@ impl Git {
         let chave = crate::grafo::chave_da_pasta(&self.comum);
         casa.join("grafo").join(format!("{chave}.db"))
     }
+}
+
+/// Onde o zylos guarda algo sobre o projeto desta pasta, terminado em `sufixo`. É um só por
+/// repositório: subpastas e cópias de trabalho dividem o mesmo. Fora do git, um por pasta.
+pub(crate) fn arquivo_da_casa(casa: &Path, pasta: &Path, sufixo: &str) -> PathBuf {
+    let inteira = pasta.canonicalize().unwrap_or_else(|_| pasta.to_path_buf());
+    let comum = inteira.ancestors().find_map(Git::de).map(|g| g.comum);
+    let chave = crate::grafo::chave_da_pasta(&comum.unwrap_or(inteira));
+    casa.join("grafo").join(format!("{chave}{sufixo}"))
 }
 
 fn hash_valido(s: &str) -> Option<String> {
@@ -415,6 +429,9 @@ mod testes {
             Git::de(&copia).unwrap().banco(casa),
             Git::de(&p).unwrap().banco(casa)
         );
+        let resumos = |p: &Path| arquivo_da_casa(casa, p, "-resumos.json");
+        assert_eq!(resumos(&copia), resumos(&p.join("src")));
+        assert_ne!(resumos(&copia), resumos(casa));
     }
 
     #[test]

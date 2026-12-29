@@ -20,6 +20,7 @@ pub mod agui_oficial;
 pub mod ajudantes;
 pub mod alvo_aprovado;
 pub mod analise_spec;
+mod apoio;
 pub mod arquivo_contexto;
 pub mod arriscada;
 pub mod assinaturas;
@@ -4230,6 +4231,7 @@ impl Agente {
                     le_memoria: false,
                     conversa: e.conversa_id.clone(),
                     tarefa: None,
+                    apoio: None,
                 };
                 let ganchos: Vec<_> = e
                     .ganchos
@@ -5514,6 +5516,12 @@ impl Agente {
             le_memoria: self.ferramentas.perfil("memoria.buscar").is_some(),
             conversa: e.conversa_id.clone(),
             tarefa: self.tarefa_da(e).map(Arc::new),
+            apoio: self.resumidor.clone().map(|cerebro| {
+                Arc::new(apoio::Apoio {
+                    cerebro,
+                    precificador: self.precificador.clone(),
+                }) as Arc<dyn zylos_ferramentas::busca_sentido::ModeloDeApoio>
+            }),
         };
         // O plano muda aqui mesmo (é estado da execução); o resultado já fica pronto.
         let mut prontos: std::collections::HashMap<String, Result<Saida, ErroFerramenta>> =
@@ -5969,7 +5977,10 @@ impl Agente {
                     // Modelo consultado pela ferramenta: tokens e custo entram no pai.
                     let consulta = c.nome == ajudantes::PERGUNTAR
                         || c.nome == conselheiro::PERGUNTAR
-                        || c.nome == achar_na_tela::ACHAR;
+                        || c.nome == achar_na_tela::ACHAR
+                        || c.nome == zylos_ferramentas::busca_sentido::RESUMIR
+                        || c.nome == zylos_ferramentas::explicar::EXPLICAR
+                        || c.nome == zylos_ferramentas::busca_sentido::EMPACOTAR;
                     if filho {
                         lidas_filha = k.fontes_lidas;
                     }

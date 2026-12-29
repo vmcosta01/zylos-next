@@ -6,7 +6,8 @@
 //!   ou de uma ref git (`desde`), e lista quem é afetado, com a distância em chamadas.
 //! - `codigo.empacotar_contexto` (F39.73): pacote de contexto de código que cabe num orçamento
 //!   de tokens, com os símbolos mais relevantes para a pergunta (texto, importância no grafo e o que
-//!   mudou no git, F39.74).
+//!   mudou no git, F39.74). Com o modelo barato do bot, acha pelo sentido da pergunta (F92.1).
+//! - `codigo.resumir` (F92.1, em [`crate::busca_sentido`]): os resumos de que essa busca precisa.
 //!
 //! - `codigo.simbolo` (F39.47, em `grafo_simbolo`): definição, usos e testes numa chamada.
 //!
@@ -21,13 +22,14 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use serde_json::{json, Value};
-use zylos_grafo_codigo::empacotar::{empacotar, Candidato, FonteDisco, NOME_FERRAMENTA};
+use zylos_grafo_codigo::empacotar::{empacotar, tokens, Candidato, FonteDisco, NOME_FERRAMENTA};
 use zylos_grafo_codigo::relevancia::{mudancas_do_log, Pesos, Relevancia};
 use zylos_grafo_codigo::reversa::{comparar_retratos, Achado, Retrato};
 use zylos_grafo_codigo::{
     linhas_do_diff, ArestaEvidencia, ErroGrafo, GrafoCodigo, OpcoesGrafo, RaioImpacto,
 };
 
+use crate::busca_sentido;
 use crate::mapa_codigo;
 use crate::programador::{git, git_ok, pasta_arg, rodar};
 use crate::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
@@ -36,9 +38,9 @@ use crate::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 const MAX_POR_LADO: usize = 60;
 
 /// O grafo da pasta e o texto de cada arquivo lido.
-type Lido = (GrafoCodigo, Vec<(String, String)>);
+pub(crate) type Lido = (GrafoCodigo, Vec<(String, String)>);
 
-async fn ler_codigo(pasta: &Path) -> Result<Lido, ErroFerramenta> {
+pub(crate) async fn ler_codigo(pasta: &Path) -> Result<Lido, ErroFerramenta> {
     let pasta = pasta.to_path_buf();
     tokio::task::spawn_blocking(move || {
         let lido = GrafoCodigo::construir_com_textos(&pasta, &OpcoesGrafo::default())?;
@@ -66,7 +68,7 @@ fn lembrar(pasta: &Path, (g, textos): &Lido) {
     }
 }
 
-fn casa() -> std::path::PathBuf {
+pub(crate) fn casa() -> std::path::PathBuf {
     zylos_pensar::casa_zylos(&|n| std::env::var(n).ok())
 }
 
@@ -560,27 +562,45 @@ impl Ferramenta for EmpacotarContexto {
             .unwrap_or_default();
         let mut mudancas = o_que_mudou(&pasta, &raiz, ctx).await;
         mudancas.extend(recentes.into_iter().map(|a| (a, 1.0)));
-        let (g, textos) = ler_codigo(&pasta).await?;
+        let mudancas = Arc::new(mudancas);
+        let lido = Arc::new(ler_codigo(&pasta).await?);
+        let achado = busca_sentido::procurar(ctx, &pasta, &lido, &mudancas, &pergunta).await?;
+        // O que vai antes do pacote: os arquivos escolhidos ou o aviso.
+        let (cands, cabeca, arquivos, gasto) = match achado {
+            busca_sentido::Achado::Sentido {
+                candidatos,
+                arquivos,
+                gasto,
+            } => {
+                let cabeca = format!("Arquivos mais prováveis: {}\n\n", arquivos.join(", "));
+                (Some(candidatos), cabeca, arquivos, Some(gasto))
+            }
+            busca_sentido::Achado::Nada(aviso) => {
+                let cabeca = aviso.map(|a| format!("{a}\n\n")).unwrap_or_default();
+                (None, cabeca, vec![], None)
+            }
+        };
+        let orcamento_pacote = orcamento.saturating_sub(tokens(&cabeca));
         let pacote = tokio::task::spawn_blocking(move || {
-            let r = Relevancia::nova(&g, &textos, &mudancas, &[&pergunta]);
-            let cands: Vec<Candidato> = r
-                .simbolos(&pergunta, &Pesos::default(), 80)
-                .into_iter()
-                .map(|s| Candidato {
-                    nome: s.nome,
-                    arquivo: s.arquivo,
-                    linha: s.linha,
-                    linha_fim: s.linha_fim,
-                    nota: s.nota,
-                })
-                .collect();
-            (!cands.is_empty()).then(|| empacotar(&cands, &FonteDisco { raiz: pasta }, orcamento))
+            let cands: Vec<Candidato> = cands.unwrap_or_else(|| {
+                let (g, textos) = &*lido;
+                Relevancia::nova(g, textos, &mudancas, &[&pergunta])
+                    .simbolos(&pergunta, &Pesos::default(), 80)
+                    .into_iter()
+                    .map(Candidato::from)
+                    .collect()
+            });
+            let fonte = FonteDisco { raiz: pasta };
+            (!cands.is_empty()).then(|| empacotar(&cands, &fonte, orcamento_pacote))
         })
         .await
         .map_err(|e| ErroFerramenta::falhou(format!("empacotamento parou: {e}")))?;
         let Some(pacote) = pacote else {
-            return Ok(Saida::texto("Nenhum símbolo relevante no código lido.")
-                .com_dados(json!({"itens": []})));
+            let mut dados = json!({"itens": []});
+            if let Some(g) = gasto {
+                g.nos_dados(&mut dados);
+            }
+            return Ok(Saida::texto("Nenhum símbolo relevante no código lido.").com_dados(dados));
         };
         let itens: Vec<Value> = pacote
             .itens
@@ -596,12 +616,18 @@ impl Ferramenta for EmpacotarContexto {
                 })
             })
             .collect();
-        Ok(Saida::texto(pacote.texto).com_dados(json!({
-            "tokens": pacote.tokens,
-            "orcamento": pacote.orcamento,
+        let texto = cabeca + &pacote.texto;
+        let mut dados = json!({
+            "tokens": tokens(&texto),
+            "orcamento": orcamento,
             "omitidos": pacote.omitidos,
             "itens": itens,
-        })))
+        });
+        if let Some(g) = gasto {
+            dados["arquivos"] = json!(arquivos);
+            g.nos_dados(&mut dados);
+        }
+        Ok(Saida::texto(texto).com_dados(dados))
     }
 }
 
@@ -625,13 +651,16 @@ async fn o_que_mudou(pasta: &Path, raiz: &Path, ctx: &Contexto) -> HashMap<Strin
     mudou
 }
 
-/// `codigo.ligacoes`, `codigo.impacto`, `codigo.empacotar_contexto` e `codigo.simbolo`.
+/// `codigo.ligacoes`, `codigo.impacto`, `codigo.empacotar_contexto`, `codigo.simbolo`,
+/// `codigo.resumir` e `codigo.explicar`.
 pub fn ferramentas() -> Vec<Arc<dyn Ferramenta>> {
     vec![
         Arc::new(Ligacoes::default()),
         Arc::new(Impacto::default()),
         Arc::new(EmpacotarContexto::default()),
         Arc::new(crate::grafo_simbolo::Simbolo::default()),
+        Arc::new(busca_sentido::Resumir::default()),
+        Arc::new(crate::explicar::Explicar::default()),
     ]
 }
 
