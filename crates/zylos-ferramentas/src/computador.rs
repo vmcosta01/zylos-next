@@ -286,7 +286,9 @@ const ACOES: &[(&str, &str, Efeito)] = &[
     ),
     (
         "digitar",
-        "Digita um texto na janela em foco (nunca em campo de senha). Devolve um print depois.",
+        "Digita um texto na janela em foco (nunca em campo de senha). Devolve um print depois. \
+         Ao renomear um arquivo cuja extensão não aparece na tela, digite só o nome: o Windows \
+         guarda a extensão, e \"lista.txt\" viraria \"lista.txt.txt\". Confira o nome no fim.",
         Efeito::EscritaLocal,
     ),
     (
