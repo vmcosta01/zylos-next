@@ -422,6 +422,17 @@ impl FonteEspecialistas for FonteArquivo {
         Ok(Arc::new(especialista))
     }
 
+    fn pronto(&self, i: usize) -> bool {
+        let chave = Chave {
+            camada: self.camada,
+            especialista: i as u16,
+        };
+        match self.arquivo.cache.lock() {
+            Ok(guarda) => guarda.contem(chave),
+            Err(envenenado) => envenenado.into_inner().contem(chave),
+        }
+    }
+
     fn adiantar(&self, indices: &[usize]) {
         for &i in indices {
             let Some(local) = self.locais.get(i) else {

@@ -127,6 +127,11 @@ pub trait FonteEspecialistas: Send + Sync + std::fmt::Debug {
     /// fonte pode lê-los antes, sem bloquear quem chama. O padrão não faz
     /// nada (especialistas já na memória).
     fn adiantar(&self, _indices: &[usize]) {}
+    /// Se o especialista `i` já pode ser entregue sem ler nada. O padrão diz
+    /// que sim (especialistas na memória).
+    fn pronto(&self, _i: usize) -> bool {
+        true
+    }
 }
 
 /// Especialistas todos na memória.
@@ -317,9 +322,33 @@ impl CamadaMoeQ4k {
                 recebido: x.len(),
             });
         }
+        let escolhidos = self.escolher(x)?;
+        // Os que faltam vão para a leitura adiantada; enquanto ela corre,
+        // calcula o compartilhado e os que já estão prontos. Depois, os
+        // outros. A soma final segue a ordem de `escolher`, então o
+        // resultado é idêntico, bit a bit, ao de calcular em ordem.
+        let faltam: Vec<usize> = escolhidos
+            .iter()
+            .map(|&(i, _)| i)
+            .filter(|&i| !self.especialistas.pronto(i))
+            .collect();
+        if !faltam.is_empty() {
+            self.especialistas.adiantar(&faltam);
+        }
+        let compartilhado = self.compartilhado.aplicar(x)?;
+        let mut parciais: Vec<Option<Vec<f32>>> = vec![None; escolhidos.len()];
+        for (j, &(indice, _)) in escolhidos.iter().enumerate() {
+            if !faltam.contains(&indice) {
+                parciais[j] = Some(self.especialistas.especialista(indice)?.aplicar(x)?);
+            }
+        }
+        for (j, &(indice, _)) in escolhidos.iter().enumerate() {
+            if parciais[j].is_none() {
+                parciais[j] = Some(self.especialistas.especialista(indice)?.aplicar(x)?);
+            }
+        }
         let mut saida = vec![0.0f32; self.dim];
-        for (indice, peso) in self.escolher(x)? {
-            let parcial = self.especialistas.especialista(indice)?.aplicar(x)?;
+        for (parcial, &(_, peso)) in parciais.iter().flatten().zip(escolhidos.iter()) {
             for (s, &v) in saida.iter_mut().zip(parcial.iter()) {
                 *s += peso * v;
             }
@@ -329,8 +358,7 @@ impl CamadaMoeQ4k {
             logit += p * v;
         }
         let peso = 1.0 / (1.0 + (-logit).exp());
-        let parcial = self.compartilhado.aplicar(x)?;
-        for (s, &v) in saida.iter_mut().zip(parcial.iter()) {
+        for (s, &v) in saida.iter_mut().zip(compartilhado.iter()) {
             *s += peso * v;
         }
         Ok(saida)
@@ -633,6 +661,92 @@ mod testes {
         assert!(motor.aplicar_lote(&[]).unwrap().is_empty());
         let curto = vec![0.0f32; DIM - 1];
         assert!(motor.aplicar_lote(&[refs[0], &curto]).is_err());
+    }
+
+    /// Fonte com metade dos especialistas "prontos", que anota a ordem dos
+    /// pedidos e dos avisos de adiantamento.
+    #[derive(Debug)]
+    struct MeioPronta {
+        especialistas: Vec<Arc<EspecialistaQ4k>>,
+        pedidos: std::sync::Mutex<Vec<usize>>,
+        avisos: std::sync::Mutex<Vec<usize>>,
+    }
+
+    impl FonteEspecialistas for MeioPronta {
+        fn quantos(&self) -> usize {
+            self.especialistas.len()
+        }
+        fn especialista(&self, i: usize) -> Result<Arc<EspecialistaQ4k>, ErroPassada> {
+            self.pedidos.lock().unwrap().push(i);
+            Ok(Arc::clone(&self.especialistas[i]))
+        }
+        fn adiantar(&self, indices: &[usize]) {
+            self.avisos.lock().unwrap().extend_from_slice(indices);
+        }
+        fn pronto(&self, i: usize) -> bool {
+            i.is_multiple_of(2)
+        }
+    }
+
+    #[test]
+    fn prontos_primeiro_e_soma_na_ordem_da_escolha() {
+        let (_, motor) = montar();
+        let especialistas: Vec<Arc<EspecialistaQ4k>> = (0..N_ESPECIALISTAS)
+            .map(|i| motor.especialistas.especialista(i).unwrap())
+            .collect();
+        let fonte = Arc::new(MeioPronta {
+            especialistas: especialistas.clone(),
+            pedidos: std::sync::Mutex::new(Vec::new()),
+            avisos: std::sync::Mutex::new(Vec::new()),
+        });
+        // k = 5: com mais de dois termos, somar fora de ordem muda os bits.
+        let camada = CamadaMoeQ4k::com_fonte(
+            motor.roteador.clone(),
+            Arc::clone(&fonte) as Arc<dyn FonteEspecialistas>,
+            5,
+            motor.compartilhado.clone(),
+            motor.portao.clone(),
+            DIM,
+        )
+        .unwrap();
+        let mut lcg = Lcg::novo(0x0bad_cafe_0123_4567);
+        for _ in 0..6 {
+            let x: Vec<f32> = (0..DIM).map(|_| lcg.proximo() / 4.0).collect();
+            fonte.pedidos.lock().unwrap().clear();
+            fonte.avisos.lock().unwrap().clear();
+            let y = camada.aplicar(&x).unwrap();
+            // Referência: soma na ordem de `escolher`, compartilhado por último.
+            let escolhidos = camada.escolher(&x).unwrap();
+            let mut esperado = vec![0.0f32; DIM];
+            for &(i, peso) in &escolhidos {
+                let parcial = especialistas[i].aplicar(&x).unwrap();
+                for (s, &v) in esperado.iter_mut().zip(parcial.iter()) {
+                    *s += peso * v;
+                }
+            }
+            let logit: f32 = motor
+                .portao
+                .iter()
+                .zip(&x)
+                .fold(0.0, |a, (&p, &v)| a + p * v);
+            let peso = 1.0 / (1.0 + (-logit).exp());
+            let parcial = motor.compartilhado.aplicar(&x).unwrap();
+            for (s, &v) in esperado.iter_mut().zip(parcial.iter()) {
+                *s += peso * v;
+            }
+            let bits = |v: &[f32]| v.iter().map(|f| f.to_bits()).collect::<Vec<_>>();
+            assert_eq!(bits(&y), bits(&esperado));
+            // Os prontos (pares) são pedidos antes dos outros, e só os outros
+            // viram aviso de adiantamento.
+            let pedidos = fonte.pedidos.lock().unwrap().clone();
+            let primeiro_impar = pedidos.iter().position(|i| i % 2 == 1);
+            if let Some(p) = primeiro_impar {
+                assert!(pedidos[p..].iter().all(|i| i % 2 == 1), "{pedidos:?}");
+            }
+            let avisos = fonte.avisos.lock().unwrap().clone();
+            assert!(avisos.iter().all(|i| i % 2 == 1), "{avisos:?}");
+            assert_eq!(avisos.len(), pedidos.iter().filter(|i| *i % 2 == 1).count());
+        }
     }
 
     #[test]
