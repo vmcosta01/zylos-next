@@ -3,17 +3,19 @@
 //! O roteador e o portão compartilhado ficam em f32 (são pequenos); os
 //! especialistas são matrizes `MatrizQ4k` e são avaliados com a mesma
 //! matemática do gabarito `zylos_gabarito::especialistas::CamadaMoe`.
+use crate::linear::Linear;
 use crate::passada::{ErroPassada, MatrizQ4k};
 
-/// Especialista SwiGLU com pesos em Q4_K.
+/// Especialista SwiGLU; as matrizes podem estar em Q4_K ou no bloco em
+/// que vieram do GGUF (por exemplo IQ4_XS na porta e Q4_K no baixo).
 ///
 /// `porta` e `cima` têm forma `interno × dim`; `baixo` tem forma
 /// `dim × interno`.
 #[derive(Clone, Debug)]
 pub struct EspecialistaQ4k {
-    porta: MatrizQ4k,
-    cima: MatrizQ4k,
-    baixo: MatrizQ4k,
+    porta: Linear,
+    cima: Linear,
+    baixo: Linear,
 }
 
 impl EspecialistaQ4k {
@@ -23,6 +25,12 @@ impl EspecialistaQ4k {
     /// colunas (`dim`), e que `baixo` tem `dim` linhas e `interno`
     /// colunas; caso contrário, devolve `ErroPassada::Tamanho`.
     pub fn novo(porta: MatrizQ4k, cima: MatrizQ4k, baixo: MatrizQ4k) -> Result<Self, ErroPassada> {
+        Self::de_lineares(Linear::Q4k(porta), Linear::Q4k(cima), Linear::Q4k(baixo))
+    }
+
+    /// Cria um especialista a partir de três projeções de qualquer formato,
+    /// com as mesmas conferências de forma de [`Self::novo`].
+    pub fn de_lineares(porta: Linear, cima: Linear, baixo: Linear) -> Result<Self, ErroPassada> {
         let interno = porta.linhas();
         let dim = porta.colunas();
         if cima.linhas() != interno || cima.colunas() != dim {
@@ -456,6 +464,51 @@ mod testes {
                 "erro relativo acima de 0.01 (ruído da ativação em 8 bits)"
             );
         }
+    }
+
+    /// Matriz Q8_0 com d = 1/64 e q pseudo-aleatório, só para testes.
+    fn q8_0(linhas: usize, colunas: usize, semente: &mut u64) -> Linear {
+        let mut dados = Vec::new();
+        for _ in 0..linhas * colunas / 32 {
+            dados.extend_from_slice(&0x2400u16.to_le_bytes());
+            for _ in 0..32 {
+                *semente = semente
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
+                dados.push((*semente >> 56) as u8);
+            }
+        }
+        let m = crate::blocos::MatrizBlocos::nova(
+            crate::blocos::TipoBloco::Q8_0,
+            linhas,
+            colunas,
+            dados,
+        )
+        .unwrap();
+        Linear::Blocos(m)
+    }
+
+    #[test]
+    fn especialista_com_blocos_do_gguf_confere_formas_e_lote() {
+        let mut s = 3u64;
+        let esp = EspecialistaQ4k::de_lineares(
+            q8_0(64, 32, &mut s),
+            q8_0(64, 32, &mut s),
+            q8_0(32, 64, &mut s),
+        )
+        .unwrap();
+        let x1: Vec<f32> = (0..32).map(|i| (i as f32 - 16.0) / 8.0).collect();
+        let x2: Vec<f32> = (0..32).map(|i| (i as f32 * 0.3).sin()).collect();
+        let lote = esp.aplicar_lote(&[&x1, &x2]).unwrap();
+        assert_eq!(lote[0], esp.aplicar(&x1).unwrap());
+        assert_eq!(lote[1], esp.aplicar(&x2).unwrap());
+        // baixo com a forma trocada é recusado.
+        assert!(EspecialistaQ4k::de_lineares(
+            q8_0(64, 32, &mut s),
+            q8_0(64, 32, &mut s),
+            q8_0(64, 32, &mut s),
+        )
+        .is_err());
     }
 
     #[test]

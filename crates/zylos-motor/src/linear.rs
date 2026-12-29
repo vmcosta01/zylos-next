@@ -1,5 +1,6 @@
-//! Projeções lineares do motor: pesos em `f32` ou quantizados em Q4K.
+//! Projeções lineares do motor: pesos em `f32`, em Q4K ou no bloco do GGUF.
 
+use crate::blocos::MatrizBlocos;
 use crate::passada::{ErroPassada, MatrizQ4k};
 
 /// Uma projeção linear: pesos em `f32` ou quantizados em Q4K.
@@ -16,6 +17,8 @@ pub enum Linear {
     },
     /// Pesos quantizados em Q4K.
     Q4k(MatrizQ4k),
+    /// Pesos no formato de bloco em que vieram do GGUF (IQ4_XS, Q6_K, Q8_0...).
+    Blocos(MatrizBlocos),
 }
 
 impl Linear {
@@ -50,6 +53,7 @@ impl Linear {
         match self {
             Self::F32 { linhas, .. } => *linhas,
             Self::Q4k(m) => m.linhas(),
+            Self::Blocos(m) => m.linhas(),
         }
     }
 
@@ -58,6 +62,7 @@ impl Linear {
         match self {
             Self::F32 { colunas, .. } => *colunas,
             Self::Q4k(m) => m.colunas(),
+            Self::Blocos(m) => m.colunas(),
         }
     }
 
@@ -92,6 +97,7 @@ impl Linear {
                 Ok(saida)
             }
             Self::Q4k(m) => m.matvec(x),
+            Self::Blocos(m) => Ok(m.matvec(x)?),
         }
     }
 
@@ -128,6 +134,7 @@ impl Linear {
                 Ok(saidas)
             }
             Self::Q4k(m) => m.matmat(xs),
+            Self::Blocos(m) => Ok(m.matmat(xs)?),
         }
     }
 }
@@ -135,6 +142,7 @@ impl Linear {
 #[cfg(test)]
 mod testes {
     use super::*;
+    use crate::blocos::TipoBloco;
 
     #[test]
     fn matmat_igual_a_matvec_bit_a_bit_em_f32_e_q4k() {
@@ -161,6 +169,26 @@ mod testes {
             let curto = vec![0.0f32; colunas - 1];
             assert!(l.matmat(&[&xs[0], &curto]).is_err());
         }
+    }
+
+    #[test]
+    fn blocos_do_gguf_passam_pela_linear_igual_a_matriz() {
+        // 2 linhas × 32 colunas em Q8_0: d = 0.5 (f16 0x3800) e q = i - 16.
+        let mut dados = Vec::new();
+        for linha in 0..2u8 {
+            dados.extend_from_slice(&0x3800u16.to_le_bytes());
+            dados.extend((0..32u8).map(|i| (i as i8 - 16 + linha as i8) as u8));
+        }
+        let m = MatrizBlocos::nova(TipoBloco::Q8_0, 2, 32, dados).unwrap();
+        let l = Linear::Blocos(m.clone());
+        assert_eq!((l.linhas(), l.colunas()), (2, 32));
+        let x: Vec<f32> = (0..32).map(|i| i as f32 * 0.125).collect();
+        assert_eq!(l.matvec(&x).unwrap(), m.matvec(&x).unwrap());
+        assert_eq!(l.matmat(&[&x]).unwrap(), m.matmat(&[&x]).unwrap());
+        assert!(matches!(
+            l.matvec(&x[..31]),
+            Err(ErroPassada::Tamanho { .. })
+        ));
     }
 
     /// LCG determinístico para os testes.

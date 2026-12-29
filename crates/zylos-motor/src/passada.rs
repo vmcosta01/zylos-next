@@ -109,6 +109,7 @@ pub enum ErroPassada {
     ColunasNaoMultiplo(usize),
     Quant(crate::quant::ErroQuant),
     Produto(crate::produto::ErroProduto),
+    Blocos(crate::blocos::ErroBlocos),
 }
 
 impl std::fmt::Display for ErroPassada {
@@ -123,6 +124,7 @@ impl std::fmt::Display for ErroPassada {
             }
             Self::Quant(e) => write!(f, "erro de quantização: {e}"),
             Self::Produto(e) => write!(f, "erro de produto: {e}"),
+            Self::Blocos(e) => write!(f, "erro de bloco: {e}"),
         }
     }
 }
@@ -132,6 +134,7 @@ impl std::error::Error for ErroPassada {
         match self {
             Self::Quant(e) => Some(e),
             Self::Produto(e) => Some(e),
+            Self::Blocos(e) => Some(e),
             _ => None,
         }
     }
@@ -140,6 +143,12 @@ impl std::error::Error for ErroPassada {
 impl From<crate::quant::ErroQuant> for ErroPassada {
     fn from(e: crate::quant::ErroQuant) -> Self {
         Self::Quant(e)
+    }
+}
+
+impl From<crate::blocos::ErroBlocos> for ErroPassada {
+    fn from(e: crate::blocos::ErroBlocos) -> Self {
+        Self::Blocos(e)
     }
 }
 

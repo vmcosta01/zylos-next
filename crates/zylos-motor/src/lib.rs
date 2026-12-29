@@ -10,6 +10,7 @@
 pub mod adivinho;
 pub mod armario;
 pub mod atencao;
+pub mod blocos;
 pub mod cache;
 pub mod especular;
 pub mod foto;
