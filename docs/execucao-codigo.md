@@ -60,6 +60,9 @@ Lista cada executor, se está disponível, por quê, o que fazer para ligar, o q
 qual executor vai rodar cada linguagem agora. O assistente inicial do desktop (F19) mostra o
 mesmo diagnóstico.
 
+O `doutor` mostra também, em "Modelos locais", cada servidor de modelo sem chave que responde
+(pronto, carregando, dormindo ou com erro) e, numa linha só, os desligados.
+
 ## Runtimes WebAssembly
 
 Baixados e compilados em segundo plano quando o gateway sobe (se o WASM está na escada) ou,

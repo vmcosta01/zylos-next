@@ -18,7 +18,7 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde::Deserialize;
 use serde_json::json;
-use zylos_pensar::ciclo_local::{self, ErroCiclo, EstadoLocal, Motor};
+use zylos_pensar::ciclo_local::{self, motor_do_provedor, ErroCiclo, EstadoLocal, Motor};
 use zylos_pensar::InfoProvedor;
 
 use crate::bots_api::{ambiente, BotsState};
@@ -47,20 +47,6 @@ pub struct Pedido {
 
 const PRAZO_PADRAO_S: u64 = 120;
 const PRAZO_MAXIMO_S: u64 = 600;
-
-/// Deduz o motor a partir do nome do provedor ou da porta do endereço.
-/// Case-insensitive; porta 11434 ou nome contendo "ollama" → Ollama;
-/// nome contendo "vllm" → Vllm; senão Nenhum.
-pub fn motor_do_provedor(nome: &str, endereco: &str) -> Motor {
-    let nome_lc = nome.to_lowercase();
-    if nome_lc.contains("ollama") || endereco.ends_with(":11434") || endereco.contains(":11434/") {
-        return Motor::Ollama;
-    }
-    if nome_lc.contains("vllm") {
-        return Motor::Vllm;
-    }
-    Motor::Nenhum
-}
 
 fn erro(
     status: axum::http::StatusCode,

@@ -1,5 +1,6 @@
 //! `zylos eval`, `zylos custo` e `zylos rastros` (fase F5).
 
+use crate::http::Falar;
 use anyhow::{bail, Context, Result};
 use clap::Subcommand;
 use serde_json::{json, Value};
@@ -167,11 +168,7 @@ async fn ler(r: reqwest::Response) -> Result<Value> {
 }
 
 async fn get(base: &str, caminho: &str) -> Result<Value> {
-    let r = cliente()?
-        .get(url(base, caminho))
-        .send()
-        .await
-        .context("não deu para falar com o gateway")?;
+    let r = cliente()?.get(url(base, caminho)).falar().await?;
     ler(r).await
 }
 
@@ -179,9 +176,8 @@ async fn post(base: &str, caminho: &str, corpo: &Value) -> Result<Value> {
     let r = cliente()?
         .post(url(base, caminho))
         .json(corpo)
-        .send()
-        .await
-        .context("não deu para falar com o gateway")?;
+        .falar()
+        .await?;
     ler(r).await
 }
 

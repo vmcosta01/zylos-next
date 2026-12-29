@@ -4,6 +4,7 @@
 //! `zylos-verificar`), sem confiar na resposta do gateway. Com `--chave`, a chave pública é
 //! a que você guardou; sem ela, vem do gateway e a CLI avisa.
 
+use crate::http::Falar;
 use std::path::PathBuf;
 
 use anyhow::{bail, Context, Result};
@@ -45,9 +46,8 @@ fn url(base: &str, caminho: &str) -> String {
 async fn texto(base: &str, caminho: &str) -> Result<String> {
     let r = crate::http::cliente(std::time::Duration::from_secs(120))?
         .get(url(base, caminho))
-        .send()
-        .await
-        .context("não deu para falar com o gateway")?;
+        .falar()
+        .await?;
     let ok = r.status().is_success();
     let t = r.text().await.context("resposta do gateway ilegível")?;
     if !ok {
@@ -64,9 +64,8 @@ async fn json(base: &str, caminho: &str) -> Result<Value> {
 async fn json_post(base: &str, caminho: &str) -> Result<Value> {
     let r = crate::http::cliente(std::time::Duration::from_secs(120))?
         .post(url(base, caminho))
-        .send()
-        .await
-        .context("não deu para falar com o gateway")?;
+        .falar()
+        .await?;
     let ok = r.status().is_success();
     let t = r.text().await.context("resposta do gateway ilegível")?;
     if !ok {

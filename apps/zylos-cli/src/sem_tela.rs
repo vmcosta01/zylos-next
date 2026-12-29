@@ -9,6 +9,7 @@
 //! uma pessoa, 3 bateu num limite (passos, tempo ou dólar), 4 cancelada, 5 erro de uso ou de
 //! conexão.
 
+use crate::http::Falar;
 use std::io::Read;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -206,9 +207,8 @@ pub async fn acompanhar(base: &str, mut o: Opcoes, ao_vivo: bool) -> Result<(i32
     let r = c
         .post(url(&format!("bots/{bot}/executar")))
         .json(&corpo(&o, esquema))
-        .send()
-        .await
-        .context("não deu para falar com o gateway")?;
+        .falar()
+        .await?;
     let status = r.status();
     let v: Value = r.json().await.unwrap_or(Value::Null);
     anyhow::ensure!(
@@ -237,11 +237,7 @@ pub async fn acompanhar(base: &str, mut o: Opcoes, ao_vivo: bool) -> Result<(i32
             let resumo = json!({"id": id, "estado": "rodando", "erro": "passou do --max-segundos sem o gateway encerrar", "codigo_saida": LIMITE});
             return Ok((LIMITE, resumo));
         }
-        let r = c
-            .get(url(&format!("execucoes/{id}")))
-            .send()
-            .await
-            .context("não deu para falar com o gateway")?;
+        let r = crate::http::acompanhar(&c, url(&format!("execucoes/{id}")), &id).await?;
         anyhow::ensure!(r.status().is_success(), "HTTP {}", r.status());
         let e: Value = r.json().await.context("resposta ilegível do gateway")?;
         let msgs = e["mensagens"].as_array().cloned().unwrap_or_default();
