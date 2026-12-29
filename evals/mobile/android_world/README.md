@@ -103,6 +103,32 @@ Clipper 0/1, abrir app 1/1. O Chrome ficou sem nota (3 tarefas).
 **Médias por tarefa com nota:** 32,3 passos e 358 s. As certas levaram 23,1 passos e 253 s; as erradas, 48,0 passos
 e 536 s.
 
+## Prova curta do toque longo, 29/12/2026
+
+Mesmas configurações do placar, uma tentativa por tarefa, só com tarefas que tinham falhado: as 8 em que faltava o
+toque longo e as 8 de rolagem ou lista. **Não é um placar e não se soma aos 63,0%**, porque a escolha já deixa de
+fora tudo o que dava certo. O programa era uma junção de teste do lote 78 com os PRs #640, #642, #644, #645, #652 e
+#653; a prova mostra que as tarefas passam, não qual mudança resolveu cada uma.
+
+| Grupo | Certas | Com nota válida |
+| --- | --- | --- |
+| Faltava o toque longo | 7 | 8 |
+| Rolagem ou lista | 2 | 5 |
+
+Nas 8 do toque longo, o bot usou `segurar: true`. O deslize a partir de um item apareceu em 5 das 14 tarefas
+rodadas. Os quatro erros:
+
+- `MarkorAddNoteHeader`: segurou e renomeou certo; a causa provável é ter redigitado a nota sem a quebra de linha
+  final que a nota exige.
+- `ExpenseAddMultipleFromGallery`: bateu nos 1500 s na última de 3 despesas, com média de 19 s por pedido ao modelo.
+  Foi contada como erro, sem repetir.
+- `ExpenseAddMultipleFromMarkor`: copiou a observação inteira do arquivo, e o teste esperava só a primeira frase.
+- `RecipeAddMultipleRecipesFromMarkor`: 60 passos com 2 de 3 receitas salvas; o teclado cobria os campos de baixo.
+
+Ficaram sem nota: `RecipeDeleteMultipleRecipesWithConstraint` (a rede do PC caiu no meio; a ponte gravou 0, e a
+linha não conta), `RecipeAddMultipleRecipesFromMarkor2` e `TasksHighPriorityTasks` (não couberam no horário). Uma
+rodada de outros testes, sem compilar, ocupava o PC ao fundo e pode ter mexido nos tempos.
+
 ## Emulador
 
 Baixar o emulador deles (vários GB) só com a autorização do dono do PC.

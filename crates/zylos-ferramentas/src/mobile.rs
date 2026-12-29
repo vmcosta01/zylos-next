@@ -2994,7 +2994,7 @@ impl Ferramenta for Deslizar {
         let ap = escolher(&self.d, &a, true, ctx).await?;
         let d = a["direcao"].as_str().unwrap_or("cima");
         let alvo = Alvo::de_json(&a);
-        if alvo.is_none() && (a.get("x").is_some() || a.get("y").is_some()) {
+        if alvo.is_none() && (!a["x"].is_null() || !a["y"].is_null()) {
             return Err(ErroFerramenta::ArgumentosInvalidos(
                 "para começar num ponto, passe x e y juntos".into(),
             ));
