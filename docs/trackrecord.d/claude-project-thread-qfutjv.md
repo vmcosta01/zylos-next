@@ -1,7 +1,7 @@
-### 2026-12-29 — aceite na nuvem: 22 itens provados em Linux com o programa ligado
+### 2026-12-29 — aceite na nuvem: 34 itens provados sem o PC
 
 Provas da rodada 6, no master `8b80f9f0`, em Linux, com a pasta de dados separada, modelo de mentira e só dados
-inventados ou públicos. Entra aqui só item cujo aceite escrito não pede Windows, celular, modelo de verdade nem a pessoa.
+inventados ou públicos. Entra aqui só item cujo aceite escrito não pede Windows, celular, modelo de verdade nem a pessoa. Os dois de Windows (20.2 e 29.B6) vêm do CI.
 
 Passam a ✅:
 
@@ -51,6 +51,29 @@ Passam a ✅:
 - **F39.67 ✅** (#587). A rodada do CI deixou 158 sobras, e o teto `max_sobras` baixou de 200 para 170.
 - **F39.107 + F39.108 ✅** (#587). Documento e skill reprovados esperaram com o motivo na tela, a versão antiga seguiu no
   ar, publicar o mesmo conteúdo não fez nada e cada versão saiu assinada.
+- **20.2 ✅** (#121). No CI do lote 78, o job "Serviço do sistema (windows-latest)" instalou o serviço, iniciou, matou o
+  gateway e viu o pid novo, parou e removeu sem deixar nada rodando.
+- **29.B1 ✅** (#165). Com o gateway ligado: aparelho pendente recebe 401, confirmado recebe 200, o segredo do token não
+  aparece no disco, 31 dias sem uso dão 401 e outro dono não vê o aparelho.
+- **29.B2 ✅** (#165). Cinco pedidos por minuto por origem e depois 429; com 10 códigos errados o pareamento fecha por
+  5 minutos até para o código certo. A origem pública com 403 é provada só por teste.
+- **29.B3 ✅** (#165). A impressão no QR é o SHA-256 do certificado servido, com os IPs da rede local e do Tailscale, e o
+  certificado é o mesmo depois de reiniciar.
+- **29.B4 ✅** (#165). Sem `ZYLOS_CELULAR` a porta não abre; com ela, sem token dá 401, com `Origin` dá 403, e HTTP sem
+  cifra e TLS 1.2 são recusados. A origem pública com 403 é provada só por teste.
+- **29.B5 ✅** (#165). Aprovar pelo cliente de teste gravou o aparelho na auditoria, com e sem login configurado.
+- **29.B6 ✅** (#165). No CI, o job "App instalado (Windows x64)" ligou a chave, mostrou o QR, pareou o cliente de teste e
+  o aparelho ficou na lista. Os 29.B não pedem telefone; o uso num telefone de verdade fica nos itens do aplicativo.
+- **35.5 ✅** (#122, #264, #517). Nove projetos com o gateway ligado: os quatro casos que pedem aviso avisaram, os cinco que
+  pedem silêncio ficaram quietos, e com o relógio 19 horas à frente ninguém recebeu de novo.
+- **38.3 ✅** (#170). Um aparelho recém-pareado é leitor: 358 rotas que mudam algo deram 403, as de leitura deram 200, e a
+  lista do que ele pode fazer mudou com o papel.
+- **41.15 ✅** (#195). O mesmo mod barrou `arquivos.escrever` pela CLI sem cockpit aberto; com o mod desligado, o arquivo
+  foi criado depois do sim. O comando do mod também respondeu na CLI.
+- **63.15 ✅** (#397). Com um endereço https real, o daemon mandou o sinal a cada 30 s e parou de mandar 90 s depois de o
+  gateway congelar. Sem configuração nada sai, e endereço fora do ar só vira aviso no registro.
+- **C9 ✅** (#432). O noturno de 28/12 rodou `simulados --abertas` sem achar marcador. Com um marcador plantado aqui, o mesmo
+  comando saiu com erro para a issue fechada #296 e para marcador sem número, e passou para a issue aberta #66.
 
 Continuam 🟡:
 
@@ -65,3 +88,12 @@ Continuam 🟡:
 - 38.8: de 29 julgamentos repetidos, 27 não chamaram o modelo; 2, feitos ao mesmo tempo que o primeiro, chamaram
   (defeito 266). Com a correção mudada, nada do guardado foi usado.
 - 38.7 (defeito 262), 41.14 (defeito 261), 47.3 (defeito 260) e 72.13 (defeito 263) falharam no critério.
+- 32.13: com o Claude Code num terminal vivo, matar o gateway não matou o terminal. O aviso "esperando você" apareceu em
+  1,5 s, mas sumiu uns 5 s depois com a pergunta ainda na tela (defeito 268).
+- 41.5: HTML, campo a mais e `javascript:` foram recusados; clicar num botão esvaziava o painel (defeito 267). Passou com
+  o conserto aplicado, que ainda não está no master.
+- F39.28 + F39.30: `zylos doutor` não mostra o estado do modelo local, que só existe na API (defeito 269).
+- F39.77 + F39.79: quando a rede cai, a CLI não diz se é seguro repetir (defeito 270).
+- F39.93 + F39.96: o ffmpeg ausente é avisado e três quadros com marca de tempo chegaram ao modelo. Falta um modelo de
+  verdade descrever o vídeo.
+- 80.5: compila no macOS, mas os cinco testes de unidade só existem no Linux; no Windows não roda nenhum.
