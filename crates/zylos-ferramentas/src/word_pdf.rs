@@ -41,6 +41,8 @@ const IGUAIS: [(&str, &str); 7] = [
 struct Pedido {
     arquivo: String,
     destino: Option<String>,
+    #[serde(default)]
+    mostrar_alteracoes: bool,
 }
 
 #[derive(Deserialize)]
@@ -48,6 +50,9 @@ struct Resposta {
     paginas: usize,
     /// Fonte pedida e a que foi usada no lugar.
     trocadas: Vec<(String, String)>,
+    /// Quantas alterações controladas e quantos comentários o documento tem.
+    alteracoes: usize,
+    comentarios: usize,
     #[serde(default)]
     pdf_b64: String,
 }
@@ -65,6 +70,10 @@ impl WordParaPdf {
                 "destino": {
                     "type": "string",
                     "description": "Caminho relativo do PDF; sem ele, o mesmo nome com .pdf"
+                },
+                "mostrar_alteracoes": {
+                    "type": "boolean",
+                    "description": "Sai com as alterações controladas à vista (excluído riscado); sem isso, sai o texto final"
                 }
             },
             "required": ["arquivo"],
@@ -141,6 +150,7 @@ async fn converter(
         "fazer": "pdf",
         "arquivo_b64": arquivo,
         "fontes_b64": fontes,
+        "marcas": pedido.mostrar_alteracoes,
         "agora": chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string(),
     });
     let r = chamar(&entrada, cancelar).await?;
@@ -152,7 +162,7 @@ async fn converter(
     }
     arquivos::gravar(&destino, &pdf)
         .map_err(|e| ErroFerramenta::falhou(format!("{nome_destino}: {e}")))?;
-    Ok(relato(&r, &nome_destino))
+    Ok(relato(&r, &nome_destino, pedido.mostrar_alteracoes))
 }
 
 async fn chamar(entrada: &Value, cancelar: &CancellationToken) -> Result<Resposta, ErroFerramenta> {
@@ -204,8 +214,26 @@ pub(crate) fn fontes_do_computador(pedidas: &[&str]) -> Vec<String> {
     prontas
 }
 
-fn relato(r: &Resposta, destino: &str) -> Saida {
+fn relato(r: &Resposta, destino: &str, marcas: bool) -> Saida {
     let mut texto = format!("Gravei {destino}, com {} página(s).", r.paginas);
+    if r.alteracoes > 0 {
+        texto.push_str(&format!(
+            " O documento tem {} alteração(ões) controlada(s) sem aceitar nem recusar: ",
+            r.alteracoes
+        ));
+        texto.push_str(if marcas {
+            "elas aparecem marcadas."
+        } else {
+            "saiu o texto final, com o excluído de fora e sem marcas. Para vê-las, use \
+             mostrar_alteracoes."
+        });
+    }
+    if r.comentarios > 0 {
+        texto.push_str(&format!(
+            " Os {} comentário(s) da margem ficaram de fora.",
+            r.comentarios
+        ));
+    }
     let mudou: Vec<String> = r
         .trocadas
         .iter()
@@ -244,6 +272,28 @@ mod testes {
     }
 
     #[tokio::test]
+    async fn alteracao_controlada_e_avisada_e_so_aparece_riscada_a_pedido() {
+        let rtf = br"{\rtf1\ansi{\fonttbl{\f0 Arial;}}{\*\revtbl{Unknown;}{Ana;}}
+            Multa de {\deleted\revauthdel1 cinco}{\revised\revauth1 dez} por cento.\par}";
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("a.rtf"), rtf).unwrap();
+        for marcas in [false, true] {
+            let pedido = json!({"arquivo": "a.rtf", "mostrar_alteracoes": marcas});
+            let pedido = serde_json::from_value(pedido).unwrap();
+            let saida = converter(&pedido, d.path(), &CancellationToken::new())
+                .await
+                .unwrap();
+            let aviso = format!("{:?}", saida.partes);
+            assert!(aviso.contains("controlada"), "{aviso}");
+            assert_eq!(aviso.contains("texto final"), !marcas, "{aviso}");
+            let pdf = Pdf::abrir(std::fs::read(d.path().join("a.pdf")).unwrap()).unwrap();
+            let texto = pdf.pagina(0).unwrap().corrido();
+            assert!(texto.contains("dez"), "{texto}");
+            assert_eq!(texto.contains("cinco"), marcas, "{texto}");
+        }
+    }
+
+    #[tokio::test]
     async fn rtf_vira_pdf_com_paginas_acento_e_aviso_da_fonte() {
         let rtf = br"{\rtf1\ansi\ansicpg1252{\fonttbl{\f0 Fonte Que Falta;}}\f0\fs24 \
 Peti\'e7\'e3o inicial\par\page Pedidos\par}";
@@ -268,8 +318,10 @@ Peti\'e7\'e3o inicial\par\page Pedidos\par}";
                 paginas: 1,
                 trocadas,
                 pdf_b64: String::new(),
+                alteracoes: 0,
+                comentarios: 0,
             };
-            format!("{:?}", relato(&r, "a.pdf").partes)
+            format!("{:?}", relato(&r, "a.pdf", false).partes)
         };
         assert!(!r("Arial", "Liberation Sans").contains("Faltam"));
         assert!(r("Garamond", "Liberation Serif").contains("Garamond (usei Liberation Serif)"));

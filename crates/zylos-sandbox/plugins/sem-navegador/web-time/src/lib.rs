@@ -7,10 +7,12 @@ pub use std::time::Duration;
 pub struct Instant(Duration);
 
 impl Instant {
+    // peça solta: quem chama são as peças da storytold, que não estão neste repositório
     pub fn now() -> Instant {
         Instant(Duration::ZERO)
     }
 
+    // peça solta: quem chama são as peças da storytold, que não estão neste repositório
     pub fn elapsed(&self) -> Duration {
         Duration::ZERO
     }
@@ -19,6 +21,7 @@ impl Instant {
         self.0.saturating_sub(antes.0)
     }
 
+    // peça solta: quem chama são as peças da storytold, que não estão neste repositório
     pub fn saturating_duration_since(&self, antes: Instant) -> Duration {
         self.duration_since(antes)
     }
@@ -63,6 +66,7 @@ impl std::error::Error for SystemTimeError {}
 impl SystemTime {
     pub const UNIX_EPOCH: SystemTime = UNIX_EPOCH;
 
+    // peça solta: quem chama são as peças da storytold, que não estão neste repositório
     pub fn now() -> SystemTime {
         UNIX_EPOCH
     }

@@ -15,7 +15,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`contexto`](#contexto) | 3 |
 | [`dados`](#dados) | 1 |
 | [`design`](#design) | 1 |
-| [`documentos`](#documentos) | 5 |
+| [`documentos`](#documentos) | 9 |
 | [`estudo`](#estudo) | 6 |
 | [`git`](#git) | 5 |
 | [`github`](#github) | 3 |
@@ -136,10 +136,14 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
 | `documentos.abrir` | leitura | `caminho`* | Abre um documento grande (PDF, DOCX, HTML, planilha, texto) sem trazer o conteúdo: mostra tamanho, quantas partes tem e as seções. Depois leia com documentos.ler; num programa, o texto vem inteiro para uma variável. |
+| `documentos.abrir_design` | leitura | `arquivo`* | Abre um arquivo do Photoshop (.psd, .psb) ou do InDesign (.indd, .idml) sem o programa: devolve as camadas, os textos e a imagem do conjunto, quando o arquivo a guarda. Não altera o arquivo. |
 | `documentos.buscar` | leitura | `colecao`, `consulta`*, `enxugar`, `limite` | Busca nos documentos indexados (por palavras e por significado) e devolve os trechos mais relevantes, com o documento e a seção de cada um. Sem `colecao`, busca em todas. |
-| `documentos.importar` | escrita local | `caminho`*, `colecao` | Indexa um arquivo ou uma pasta do espaço de trabalho (Markdown, texto, HTML, DOCX, PDF) para buscar depois com documentos.buscar. |
+| `documentos.criar_apresentacao` | escrita local | `arquivo`*, `slides`*, `tema`, `titulo` | Cria uma apresentação .pptx (PowerPoint, LibreOffice, Google) e devolve a imagem de cada slide para conferir. Cada slide leva título, tópicos e, se preciso, uma tabela, um gráfico ou uma imagem; com tópicos, ela fica na metade da direita. Avisa quando um texto não cabe: divida ou encurte, e chame de novo. |
+| `documentos.importar` | escrita local | `caminho`*, `colecao` | Indexa um arquivo ou uma pasta do espaço de trabalho (Markdown, texto, HTML, PDF, Office novo e antigo, OpenDocument, Photoshop, InDesign) para buscar depois com documentos.buscar. |
 | `documentos.ler` | leitura | `ate`, `caminho`*, `de` | Lê partes de um documento aberto. Chamado direto, vem até 11 mil caracteres por vez; dentro de um programa, vem tudo o que foi pedido. |
 | `documentos.procurar` | leitura | `caminho`*, `regex`, `texto`* | Procura texto no documento inteiro, linha por linha. Sem regex, ignora maiúsculas e acentos; com regex, usa expressão regular. |
+| `documentos.tarjar_pdf` | escrita local | `aceitar_imagem_sem_leitura`, `areas`, `arquivo`*, `destino`, `termos` | Apaga nomes, números ou áreas de um PDF e grava uma cópia com tarja preta no lugar. O texto some do arquivo inteiro (páginas, imagens, marcadores, anexos, comentários, metadados, versões antigas); se sobrar em algum canto, nada é gravado. Cada termo vale com ou sem acento, ponto e espaço; mande também os apelidos e as formas curtas do nome. O original não muda. |
+| `documentos.word_para_pdf` | escrita local | `arquivo`*, `destino`, `mostrar_alteracoes` | Faz o PDF de um documento de texto (.docx, .doc, .rtf ou .odt), sem precisar do Word. Diz quantas páginas saíram e que fontes faltavam no computador: com fonte trocada, as linhas e as páginas podem mudar de lugar. |
 
 ## estudo
 

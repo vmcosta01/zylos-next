@@ -30,6 +30,9 @@ O zylos lê e cria documentos sem o Poppler, o Word, o PowerPoint ou o LibreOffi
   um leitor de Word, um de Excel e um de PowerPoint para manter.
 - **Fontes.** A peça do Word não vê as fontes do computador: pede pelo nome, e o zylos as entrega. Se
   faltar, usa uma livre de mesma medida (Liberation, Carlito, Caladea) ou avisa qual trocou.
+- **Alterações controladas.** O PDF sai com o texto final, sem o que foi excluído, e o resultado avisa
+  que havia alterações sem aceitar. Com `mostrar_alteracoes`, elas saem riscadas e sublinhadas, como o
+  Word faz por padrão. Comentários da margem ficam de fora, com aviso.
 
 ## Nível Pleno
 
@@ -48,6 +51,7 @@ O último comando também aceita `word_pdf`, `apresentacao`, `antigos` e `photos
 | "o termo ainda aparece em" na tarja | o termo sobrou no lugar citado | a cópia não foi gravada; peça a área desse lugar em `areas` |
 | "nenhum dos termos aparece nas páginas" | o nome está escrito de outro jeito, ou é letra de mão | use outro termo ou marque a área |
 | O PDF do Word tem mais ou menos páginas que o original | fonte trocada (o resultado diz qual) | instale a fonte e refaça |
+| O PDF do Word saiu sem um trecho que aparece riscado no Word | o trecho foi excluído com controle de alterações | é o esperado; para vê-lo, peça "mostre as alterações" |
 | "não coube no lugar" na apresentação | texto demais no slide | divida em dois slides |
 | "o arquivo tem senha" | documento protegido | tire a senha no programa de origem |
 | "a planilha é do Excel 95 ou mais velha" | formato que a peça não lê | abra num Excel ou LibreOffice e salve como `.xlsx` |

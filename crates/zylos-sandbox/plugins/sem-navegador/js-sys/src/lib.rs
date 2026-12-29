@@ -21,6 +21,7 @@ impl Date {
         Date
     }
 
+    // peça solta: quem chama são as peças da storytold, que não estão neste repositório
     pub fn new_with_year_month_day_hr_min_sec(
         _: u32,
         _: i32,
@@ -44,6 +45,7 @@ impl Date {
 pub struct Math;
 
 impl Math {
+    // peça solta: quem chama são as peças da storytold, que não estão neste repositório
     pub fn random() -> f64 {
         0.5
     }

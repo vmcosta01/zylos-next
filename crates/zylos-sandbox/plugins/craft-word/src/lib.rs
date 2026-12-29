@@ -24,6 +24,9 @@ struct Entrada {
     /// Data do PDF quando o documento não tem a dele, em ISO 8601.
     #[serde(default)]
     agora: String,
+    /// Mostra as alterações controladas: o incluído sublinhado, o excluído riscado.
+    #[serde(default)]
+    marcas: bool,
 }
 
 #[derive(Deserialize, PartialEq)]
@@ -55,7 +58,10 @@ pub fn chamar(entrada: &str) -> Result<String, Falha> {
     if !wordcraft_pdf::reads_as_date(&doc.core.created) {
         doc.core.created = e.agora;
     }
-    let opcoes = PdfOptions::default();
+    let opcoes = PdfOptions {
+        include_markup: e.marcas,
+        ..PdfOptions::default()
+    };
     let paginado = layout(&doc, &mut LayoutCache::new(), &opcoes.layout_options());
     // Uma por estilo (negrito, itálico): basta saber a família.
     let trocadas: std::collections::BTreeSet<_> = paginado
@@ -66,6 +72,8 @@ pub fn chamar(entrada: &str) -> Result<String, Falha> {
     let mut saida = serde_json::json!({
         "paginas": paginado.pages.len(),
         "trocadas": trocadas,
+        "alteracoes": doc.revisions.len(),
+        "comentarios": doc.comments.len(),
     });
     if e.fazer == Fazer::Pdf {
         let pdf = wordcraft_pdf::export_layout(&doc, &paginado, &opcoes)

@@ -19,10 +19,12 @@ impl From<Error> for std::io::Error {
     }
 }
 
+// peça solta: quem chama são as peças da storytold, que não estão neste repositório
 pub fn fill(_: &mut [u8]) -> Result<(), Error> {
     Err(Error)
 }
 
+// peça solta: quem chama são as peças da storytold, que não estão neste repositório
 pub fn u64() -> Result<u64, Error> {
     Err(Error)
 }
