@@ -356,8 +356,8 @@ mod testes {
             match (x, y) {
                 (Some(x), Some(y)) => {
                     assert_eq!(x.posicoes(), y.posicoes());
-                    assert_eq!(bits(x.chaves()), bits(y.chaves()));
-                    assert_eq!(bits(x.valores()), bits(y.valores()));
+                    assert_eq!(bits(&x.chaves()), bits(&y.chaves()));
+                    assert_eq!(bits(&x.valores()), bits(&y.valores()));
                 }
                 (None, None) => {}
                 _ => panic!("kv diferente"),

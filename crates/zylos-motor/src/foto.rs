@@ -94,21 +94,21 @@ impl From<io::Error> for ErroFoto {
 }
 
 /// Leitura com conferência de limite: nunca entra em pânico com bytes cortados ou lixo.
-struct Leitor<'a> {
+pub(crate) struct Leitor<'a> {
     bytes: &'a [u8],
     pos: usize,
 }
 
 impl<'a> Leitor<'a> {
-    fn novo(bytes: &'a [u8]) -> Self {
+    pub(crate) fn novo(bytes: &'a [u8]) -> Self {
         Leitor { bytes, pos: 0 }
     }
 
-    fn resto(&self) -> usize {
+    pub(crate) fn resto(&self) -> usize {
         self.bytes.len().saturating_sub(self.pos)
     }
 
-    fn tomar(&mut self, n: usize) -> Result<&'a [u8], ErroFoto> {
+    pub(crate) fn tomar(&mut self, n: usize) -> Result<&'a [u8], ErroFoto> {
         if self.resto() < n {
             return Err(ErroFoto::Formato("bytes cortados".to_string()));
         }
@@ -121,19 +121,19 @@ impl<'a> Leitor<'a> {
         Ok(self.tomar(1)?[0])
     }
 
-    fn u32(&mut self) -> Result<u32, ErroFoto> {
+    pub(crate) fn u32(&mut self) -> Result<u32, ErroFoto> {
         let b = self.tomar(4)?;
         Ok(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
     }
 
-    fn u64(&mut self) -> Result<u64, ErroFoto> {
+    pub(crate) fn u64(&mut self) -> Result<u64, ErroFoto> {
         let b = self.tomar(8)?;
         Ok(u64::from_le_bytes([
             b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7],
         ]))
     }
 
-    fn f32s(&mut self, n: usize) -> Result<Vec<f32>, ErroFoto> {
+    pub(crate) fn f32s(&mut self, n: usize) -> Result<Vec<f32>, ErroFoto> {
         let b = self.tomar(
             n.checked_mul(4)
                 .ok_or_else(|| ErroFoto::Formato("quantidade de f32 estourada".to_string()))?,
@@ -154,7 +154,7 @@ fn hex_de(bytes: &[u8]) -> String {
     s
 }
 
-fn sha256_hex(dados: &[u8]) -> String {
+pub(crate) fn sha256_hex(dados: &[u8]) -> String {
     hex_de(&Sha256::digest(dados))
 }
 
@@ -180,7 +180,7 @@ fn remover_arquivo(caminho: &Path) -> bool {
     }
 }
 
-fn gravar_atomico(caminho: &Path, dados: &[u8]) -> Result<(), ErroFoto> {
+pub(crate) fn gravar_atomico(caminho: &Path, dados: &[u8]) -> Result<(), ErroFoto> {
     let mut tmp = caminho.as_os_str().to_os_string();
     tmp.push(".tmp");
     let tmp = PathBuf::from(tmp);
@@ -297,13 +297,8 @@ pub fn fotografar(chave: &ChaveFoto, tokens: &[u32], e: &EstadoMotor) -> Result<
     Ok(saida)
 }
 
-/// Restaura estado e tokens de uma foto, conferindo cabeçalho, chave, somas e molde.
-pub fn restaurar(
-    chave: &ChaveFoto,
-    bytes: &[u8],
-    molde: &EstadoMotor,
-) -> Result<(EstadoMotor, Vec<u32>), ErroFoto> {
-    let mut r = Leitor::novo(bytes);
+/// Lê o começo da foto: cabeçalho, chave e tokens. O leitor fica no estado.
+fn ler_comeco(r: &mut Leitor<'_>) -> Result<(ChaveFoto, Vec<u32>), ErroFoto> {
     if r.tomar(4)? != b"ZFOT" {
         return Err(ErroFoto::Formato("cabeçalho inválido".to_string()));
     }
@@ -312,15 +307,31 @@ pub fn restaurar(
     }
     let tam_chave = r.u32()? as usize;
     let chave_bytes = r.tomar(tam_chave)?;
-    let chave_lida: ChaveFoto = serde_json::from_slice(chave_bytes)
+    let chave: ChaveFoto = serde_json::from_slice(chave_bytes)
         .map_err(|e| ErroFoto::Formato(format!("chave inválida: {e}")))?;
-    if chave_lida != *chave {
-        return Err(ErroFoto::ChaveDiferente);
-    }
     let qtd_tokens = r.u32()? as usize;
-    let mut tokens = Vec::with_capacity(qtd_tokens);
+    let mut tokens = Vec::with_capacity(qtd_tokens.min(r.resto() / 4));
     for _ in 0..qtd_tokens {
         tokens.push(r.u32()?);
+    }
+    Ok((chave, tokens))
+}
+
+/// Chave e tokens de uma foto, sem ler o estado.
+pub(crate) fn chave_e_tokens(bytes: &[u8]) -> Result<(ChaveFoto, Vec<u32>), ErroFoto> {
+    ler_comeco(&mut Leitor::novo(bytes))
+}
+
+/// Restaura estado e tokens de uma foto, conferindo cabeçalho, chave, somas e molde.
+pub fn restaurar(
+    chave: &ChaveFoto,
+    bytes: &[u8],
+    molde: &EstadoMotor,
+) -> Result<(EstadoMotor, Vec<u32>), ErroFoto> {
+    let mut r = Leitor::novo(bytes);
+    let (chave_lida, tokens) = ler_comeco(&mut r)?;
+    if chave_lida != *chave {
+        return Err(ErroFoto::ChaveDiferente);
     }
     let n_camadas = r.u32()? as usize;
     if n_camadas != molde.gdn.len() || n_camadas != molde.kv.len() || n_camadas != molde.ple.len() {
@@ -774,8 +785,8 @@ mod testes {
         assert_eq!(bits(g0.s()), bits(g0o.s()));
         let k1 = restaurado.kv[1].as_ref().unwrap();
         let k1o = estado.kv[1].as_ref().unwrap();
-        assert_eq!(bits(k1.chaves()), bits(k1o.chaves()));
-        assert_eq!(bits(k1.valores()), bits(k1o.valores()));
+        assert_eq!(bits(&k1.chaves()), bits(&k1o.chaves()));
+        assert_eq!(bits(&k1.valores()), bits(&k1o.valores()));
         assert_eq!(k1.posicoes(), k1o.posicoes());
         let p2 = restaurado.ple[2].as_ref().unwrap();
         let p2o = estado.ple[2].as_ref().unwrap();

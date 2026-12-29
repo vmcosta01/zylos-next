@@ -10,6 +10,7 @@
 
 use crate::atencao::rope_parcial;
 use crate::linear::Linear;
+use crate::paginas::Paginas;
 use crate::passada::ErroPassada;
 
 /// Pesos do indexador de uma camada QSA.
@@ -44,9 +45,9 @@ pub struct PesosIndexadorMotor {
 /// Chaves do indexador guardadas entre tokens.
 #[derive(Clone, Debug, Default)]
 pub struct CacheIndexadorMotor {
-    /// Chave crua (k_proj   x, sem norma nem RoPE) de cada posição, contígua,
-    /// `dim_cabeca` por posição.
-    chaves: Vec<f32>,
+    /// Chave crua (k_proj   x, sem norma nem RoPE) de cada posição, uma linha
+    /// de `dim_cabeca` por posição, em páginas divididas entre cópias.
+    chaves: Paginas,
     /// Posição de cada chave guardada.
     posicoes: Vec<usize>,
     /// Um vetor por bloco completo, contíguo, `dim_cabeca` por bloco: média
@@ -73,7 +74,7 @@ impl CacheIndexadorMotor {
 
     /// Esvazia o cache.
     pub fn limpar(&mut self) {
-        self.chaves.clear();
+        self.chaves.limpar();
         self.posicoes.clear();
         self.blocos.clear();
     }
@@ -85,22 +86,18 @@ impl CacheIndexadorMotor {
             return;
         }
         let n = n.min(self.posicoes.len());
-        self.chaves.truncate(n * self.dim_cabeca_do_cache());
+        self.blocos.truncate(n / kpool * self.chaves.largura());
+        self.chaves.cortar(n);
         self.posicoes.truncate(n);
-        let n_blocos = n / kpool;
-        self.blocos.truncate(n_blocos * self.dim_cabeca_do_cache());
     }
 
-    /// Dimensão de cada chave/bloco, inferida do tamanho guardado.
-    fn dim_cabeca_do_cache(&self) -> usize {
-        if self.posicoes.is_empty() {
-            return 0;
-        }
-        self.chaves.len() / self.posicoes.len()
+    /// Chaves cruas guardadas, numa cópia contígua, `dim_cabeca` por posição.
+    pub fn chaves(&self) -> Vec<f32> {
+        self.chaves.para_vec()
     }
 
-    /// Chaves cruas guardadas, contíguas, `dim_cabeca` por posição.
-    pub fn chaves(&self) -> &[f32] {
+    /// Chaves cruas nas páginas em que estão guardadas, sem copiar.
+    pub fn paginas(&self) -> &Paginas {
         &self.chaves
     }
 
@@ -135,7 +132,30 @@ impl CacheIndexadorMotor {
                 recebido: chaves.len(),
             });
         }
-        let esperado_blocos = (posicoes.len() / kpool) * dim_cabeca;
+        let chaves = Paginas::de_vetor(&chaves, posicoes.len())?;
+        Self::de_paginas(chaves, posicoes, blocos, kpool)
+    }
+
+    /// Monta um cache com as chaves já em páginas (volta do SSD), conferindo tamanhos.
+    pub fn de_paginas(
+        chaves: Paginas,
+        posicoes: Vec<usize>,
+        blocos: Vec<f32>,
+        kpool: usize,
+    ) -> Result<Self, ErroPassada> {
+        if kpool == 0 {
+            return Err(ErroPassada::Tamanho {
+                esperado: 1,
+                recebido: 0,
+            });
+        }
+        if chaves.len() != posicoes.len() {
+            return Err(ErroPassada::Tamanho {
+                esperado: posicoes.len(),
+                recebido: chaves.len(),
+            });
+        }
+        let esperado_blocos = (posicoes.len() / kpool) * chaves.largura();
         if blocos.len() != esperado_blocos {
             return Err(ErroPassada::Tamanho {
                 esperado: esperado_blocos,
@@ -190,15 +210,15 @@ pub fn guardar_chave(
             recebido: kr.len(),
         });
     }
-    cache.chaves.extend_from_slice(&kr);
+    cache.chaves.empurrar(&kr)?;
     cache.posicoes.push(posicao);
     while cache.posicoes.len() >= (cache.blocos.len() / p.dim_cabeca + 1) * p.kpool {
         let inicio = (cache.blocos.len() / p.dim_cabeca) * p.kpool;
         let mut media = vec![0.0f32; p.dim_cabeca];
         for m in 0..p.kpool {
-            let base = (inicio + m) * p.dim_cabeca;
+            let chave = cache.chaves.linha(inicio + m);
             for i in 0..p.dim_cabeca {
-                media[i] += cache.chaves[base + i];
+                media[i] += chave[i];
             }
         }
         let inv = 1.0f32 / p.kpool as f32;

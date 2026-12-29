@@ -515,7 +515,7 @@ mod testes {
         let por = refeito.kv.chaves().len() / refeito.posicoes();
         assert_eq!(
             em.kv.chaves(),
-            &refeito.kv.chaves()[..feitas * por],
+            refeito.kv.chaves()[..feitas * por],
             "cache MTP guardou passo de rascunho que errou"
         );
     }

@@ -24,6 +24,8 @@ pub mod linear;
 pub mod lote;
 pub mod moe;
 pub mod montagem;
+pub mod paginas;
+pub mod paralelo;
 pub mod passada;
 pub mod perfil;
 pub mod placa;

@@ -1,16 +1,17 @@
-//! Atenção cheia (densa) GQA, um token por vez, com cache de K/V.
+//! Atenção GQA com cache de K/V: cheia ou, com o indexador, esparsa (QSA).
 //!
-//! Só a atenção cheia (`passo`); a versão esparsa QSA com indexador fica para
-//! depois. A matemática segue o gabarito: projeção de q junto com a porta
-//! (intercalada por cabeça), k e v; RMSNorm por cabeça de q e k; RoPE parcial
-//! (NeoX); cache de K/V; atenção causal com GQA; porta sigmoid elemento a
-//! elemento; projeção de saída.
+//! A matemática segue o gabarito: projeção de q junto com a porta (intercalada por
+//! cabeça), k e v; RMSNorm por cabeça de q e k; RoPE parcial (NeoX); cache de K/V;
+//! atenção causal com GQA; porta sigmoid elemento a elemento; projeção de saída.
+//! Tokens seguidos passam juntos em [`passo_lote`], com o mesmo resultado, bit a bit.
 #![allow(
     clippy::needless_range_loop,
     reason = "índices explícitos: a conta segue a fórmula do gabarito"
 )]
 use crate::indexador::{self, CacheIndexadorMotor, PesosIndexadorMotor};
 use crate::linear::Linear;
+use crate::paginas::Paginas;
+use crate::paralelo::em_partes;
 use crate::passada::ErroPassada;
 
 /// Pesos da atenção de uma camada.
@@ -55,16 +56,14 @@ pub struct PesosAtencaoMotor {
     pub indexador: Option<PesosIndexadorMotor>,
 }
 
-/// Cache de K/V densa: `k` e `v` são concatenados por posição, na ordem em que
-/// os tokens foram processados. `posicoes` é o número de tokens já guardados.
+/// Cache de K/V: uma linha por posição, na ordem em que os tokens foram processados,
+/// em páginas que as cópias do cache dividem.
 #[derive(Clone, Debug)]
 pub struct CacheKvMotor {
-    /// Chaves já com RoPE, concatenadas por posição.
-    k: Vec<f32>,
-    /// Valores, concatenados por posição.
-    v: Vec<f32>,
-    /// Número de tokens já guardados.
-    posicoes: usize,
+    /// Chaves já com RoPE.
+    k: Paginas,
+    /// Valores.
+    v: Paginas,
     /// Chaves do indexador QSA (vazio na atenção cheia), uma por posição.
     indexador: CacheIndexadorMotor,
     /// `kpool` do indexador que usou o cache (0 = sem indexador).
@@ -75,9 +74,8 @@ impl CacheKvMotor {
     /// Cria um cache vazio.
     pub fn novo() -> Self {
         Self {
-            k: Vec::new(),
-            v: Vec::new(),
-            posicoes: 0,
+            k: Paginas::nova(),
+            v: Paginas::nova(),
             indexador: CacheIndexadorMotor::novo(),
             kpool: 0,
         }
@@ -85,63 +83,75 @@ impl CacheKvMotor {
 
     /// Número de tokens já guardados no cache.
     pub fn posicoes(&self) -> usize {
-        self.posicoes
+        self.k.len()
     }
 
-    /// Esvazia o cache, voltando ao estado inicial.
+    /// Esvazia o cache.
     pub fn limpar(&mut self) {
-        self.k.clear();
-        self.v.clear();
-        self.posicoes = 0;
+        self.k.limpar();
+        self.v.limpar();
         self.indexador.limpar();
     }
 
     /// Corta o cache para as primeiras `posicoes` posições (volta atrás um
     /// rascunho que errou). Pedir mais posições do que há não muda nada.
     pub fn cortar(&mut self, posicoes: usize) {
-        if posicoes >= self.posicoes {
+        if posicoes >= self.posicoes() {
             return;
         }
-        if posicoes == 0 {
-            self.limpar();
-            return;
-        }
-        let por_k = self.k.len() / self.posicoes;
-        let por_v = self.v.len() / self.posicoes;
-        self.k.truncate(posicoes * por_k);
-        self.v.truncate(posicoes * por_v);
-        self.posicoes = posicoes;
+        self.k.cortar(posicoes);
+        self.v.cortar(posicoes);
         self.indexador.cortar(posicoes, self.kpool);
     }
 
-    /// Chaves guardadas (já com RoPE), para fotografar o estado da conversa.
-    pub fn chaves(&self) -> &[f32] {
-        &self.k
+    /// Chaves da posição `i`, já com RoPE. Entra em pânico se `i` não existe.
+    #[inline]
+    pub fn chave(&self, i: usize) -> &[f32] {
+        self.k.linha(i)
     }
 
-    /// Valores guardados, para fotografar o estado da conversa.
-    pub fn valores(&self) -> &[f32] {
-        &self.v
+    /// Valores da posição `i`. Entra em pânico se `i` não existe.
+    #[inline]
+    pub fn valor(&self, i: usize) -> &[f32] {
+        self.v.linha(i)
+    }
+
+    /// Todas as chaves (já com RoPE), numa cópia contígua.
+    pub fn chaves(&self) -> Vec<f32> {
+        self.k.para_vec()
+    }
+
+    /// Todos os valores, numa cópia contígua.
+    pub fn valores(&self) -> Vec<f32> {
+        self.v.para_vec()
+    }
+
+    /// Chaves e valores nas páginas em que estão guardados, sem copiar.
+    pub fn paginas(&self) -> (&Paginas, &Paginas) {
+        (&self.k, &self.v)
     }
 
     /// Remonta o cache a partir de uma foto. `k` e `v` precisam ter um múltiplo de
     /// `posicoes` elementos (o mesmo tamanho por posição); senão dá erro.
     pub fn de_partes(k: Vec<f32>, v: Vec<f32>, posicoes: usize) -> Result<Self, ErroPassada> {
-        let ok = if posicoes == 0 {
-            k.is_empty() && v.is_empty()
-        } else {
-            k.len().is_multiple_of(posicoes) && v.len().is_multiple_of(posicoes)
-        };
-        if !ok {
+        Self::de_paginas(
+            Paginas::de_vetor(&k, posicoes)?,
+            Paginas::de_vetor(&v, posicoes)?,
+        )
+    }
+
+    /// Remonta o cache com chaves e valores já em páginas; precisam ter o mesmo
+    /// número de posições. O índice do QSA entra depois, por [`Self::com_indexador`].
+    pub fn de_paginas(k: Paginas, v: Paginas) -> Result<Self, ErroPassada> {
+        if k.len() != v.len() {
             return Err(ErroPassada::Tamanho {
-                esperado: posicoes,
-                recebido: k.len(),
+                esperado: k.len(),
+                recebido: v.len(),
             });
         }
         Ok(Self {
             k,
             v,
-            posicoes,
             indexador: CacheIndexadorMotor::novo(),
             kpool: 0,
         })
@@ -162,11 +172,11 @@ impl CacheKvMotor {
         let ok = if kpool == 0 {
             indexador.is_empty()
         } else {
-            indexador.len() == self.posicoes
+            indexador.len() == self.posicoes()
         };
         if !ok {
             return Err(ErroPassada::Tamanho {
-                esperado: self.posicoes,
+                esperado: self.posicoes(),
                 recebido: indexador.len(),
             });
         }
@@ -208,27 +218,72 @@ pub fn rope_parcial(v: &mut [f32], dim_cabeca: usize, fracao: f32, theta: f32, p
     }
 }
 
-/// Um passo de atenção densa: projeta q (com porta), k e v, normaliza q e k por cabeça,
-/// aplica RoPE parcial, guarda k/v no cache, faz atenção causal com GQA, aplica a porta
-/// sigmoid elemento a elemento e projeta a saída.
+/// Um passo de atenção: [`passo_lote`] com um token só.
 pub fn passo(
     p: &PesosAtencaoMotor,
     cache: &mut CacheKvMotor,
     x: &[f32],
     posicao: usize,
 ) -> Result<Vec<f32>, ErroPassada> {
-    let d = p.dim;
-    let n_heads = p.cabecas_q;
-    let n_kv = p.cabecas_kv;
-    let hd = p.dim_cabeca;
-    let vd = p.dim_saida;
-    let eps = p.eps;
-    if x.len() != d {
-        return Err(ErroPassada::Tamanho {
-            esperado: d,
-            recebido: x.len(),
-        });
+    let saidas = passo_lote(p, cache, &[x], posicao, 1)?;
+    saidas.into_iter().next().ok_or(ErroPassada::Tamanho {
+        esperado: 1,
+        recebido: 0,
+    })
+}
+
+/// Atenção de tokens seguidos: o token `t` de `xs` fica na posição `posicao0 + t`.
+///
+/// Projeta q (com porta), k e v, normaliza q e k por cabeça, aplica RoPE parcial, guarda
+/// k/v no cache, faz atenção causal com GQA, aplica a porta sigmoid e projeta a saída.
+/// Cada matriz é lida uma vez para o lote inteiro (uma vez por linha de execução, com
+/// até `tarefas` delas), e cada saída é idêntica, bit a bit, à de passar os tokens um a
+/// um. Em erro, o cache volta ao que era.
+///
+/// O gabarito não confere a posição contra o cache: ele a usa só no RoPE e atende todas
+/// as posições guardadas. Aqui também: a posição pode pular, e o cache guarda na ordem
+/// de chegada.
+pub fn passo_lote(
+    p: &PesosAtencaoMotor,
+    cache: &mut CacheKvMotor,
+    xs: &[&[f32]],
+    posicao0: usize,
+    tarefas: usize,
+) -> Result<Vec<Vec<f32>>, ErroPassada> {
+    conferir_formas(p)?;
+    let q_portas = em_partes(xs, tarefas, |parte| p.w_q.matmat(parte))?;
+    let mut ks = em_partes(xs, tarefas, |parte| p.w_k.matmat(parte))?;
+    let vs = em_partes(xs, tarefas, |parte| p.w_v.matmat(parte))?;
+    let mut consultas = Vec::with_capacity(xs.len());
+    for (t, (q_porta, k)) in q_portas.iter().zip(&mut ks).enumerate() {
+        consultas.push(separar_consulta(p, q_porta, posicao0 + t));
+        normalizar_e_girar(p, k, &p.w_k_norm, posicao0 + t);
     }
+
+    let (antes, kpool_antes) = (cache.posicoes(), cache.kpool);
+    for (t, consulta) in consultas.iter_mut().enumerate() {
+        match guardar_e_escolher(p, cache, xs[t], &ks[t], &vs[t], posicao0 + t) {
+            Ok(posicoes) => consulta.posicoes = posicoes,
+            Err(erro) => {
+                cache.cortar(antes);
+                cache.kpool = kpool_antes;
+                return Err(erro);
+            }
+        }
+    }
+
+    let cache = &*cache;
+    let atendidas = em_partes(&consultas, tarefas, |parte| {
+        Ok(parte.iter().map(|c| atender(p, cache, c)).collect())
+    })?;
+    let refs: Vec<&[f32]> = atendidas.iter().map(Vec::as_slice).collect();
+    em_partes(&refs, tarefas, |parte| p.w_o.matmat(parte))
+}
+
+/// Confere as formas dos pesos (a largura das entradas é conferida por `matmat`).
+fn conferir_formas(p: &PesosAtencaoMotor) -> Result<(), ErroPassada> {
+    let (d, n_heads, n_kv) = (p.dim, p.cabecas_q, p.cabecas_kv);
+    let (hd, vd) = (p.dim_cabeca, p.dim_saida);
     if vd != hd {
         return Err(ErroPassada::Tamanho {
             esperado: hd,
@@ -277,51 +332,57 @@ pub fn passo(
             recebido: p.w_o.linhas(),
         });
     }
-    // O gabarito não confere a posição contra o cache: ele usa `posicao` só no RoPE e
-    // atende todas as posições guardadas. Aqui seguimos o mesmo comportamento: a
-    // posição é livre (pode pular), e o cache guarda na ordem de chegada.
+    Ok(())
+}
 
-    // 1. Projeção de q junto com a porta (intercalada por cabeça), k e v.
-    let q_gate = p.w_q.matvec(x)?;
-    let mut q = vec![0.0f32; n_heads * hd];
-    let mut gate = vec![0.0f32; n_heads * hd];
-    for h in 0..n_heads {
-        let src = h * 2 * hd;
-        q[h * hd..(h + 1) * hd].copy_from_slice(&q_gate[src..src + hd]);
-        gate[h * hd..(h + 1) * hd].copy_from_slice(&q_gate[src + hd..src + 2 * hd]);
+/// O que um token leva para a atenção, por cabeça e contíguo.
+struct Consulta {
+    q: Vec<f32>,
+    porta: Vec<f32>,
+    /// Posições do cache que ele atende.
+    posicoes: Vec<usize>,
+}
+
+/// Separa q da porta (intercaladas por cabeça) e prepara q.
+fn separar_consulta(p: &PesosAtencaoMotor, q_porta: &[f32], posicao: usize) -> Consulta {
+    let hd = p.dim_cabeca;
+    let mut q = Vec::with_capacity(p.cabecas_q * hd);
+    let mut porta = Vec::with_capacity(p.cabecas_q * hd);
+    for cabeca in q_porta.chunks_exact(2 * hd) {
+        q.extend_from_slice(&cabeca[..hd]);
+        porta.extend_from_slice(&cabeca[hd..]);
     }
-
-    let mut k = p.w_k.matvec(x)?;
-    let v = p.w_v.matvec(x)?;
-
-    // 2. Normas RMS por cabeça de q e k, seguidas de RoPE parcial.
-    for h in 0..n_heads {
-        let qh = rms_norm(&q[h * hd..(h + 1) * hd], &p.w_q_norm, eps);
-        q[h * hd..(h + 1) * hd].copy_from_slice(&qh);
-        rope_parcial(
-            &mut q[h * hd..(h + 1) * hd],
-            hd,
-            p.fracao_rope,
-            p.theta,
-            posicao,
-        );
+    normalizar_e_girar(p, &mut q, &p.w_q_norm, posicao);
+    Consulta {
+        q,
+        porta,
+        posicoes: Vec::new(),
     }
-    for kv in 0..n_kv {
-        let kh = rms_norm(&k[kv * hd..(kv + 1) * hd], &p.w_k_norm, eps);
-        k[kv * hd..(kv + 1) * hd].copy_from_slice(&kh);
-        rope_parcial(
-            &mut k[kv * hd..(kv + 1) * hd],
-            hd,
-            p.fracao_rope,
-            p.theta,
-            posicao,
-        );
-    }
+}
 
-    // 3. Escolha das posições pelo indexador (QSA), antes de mexer no cache, para
-    // que um erro não deixe o cache pela metade. A chave do indexador desta
-    // posição entra antes da escolha, como no gabarito.
-    let escolhidas: Option<Vec<usize>> = match &p.indexador {
+/// RMSNorm e RoPE parcial em cada cabeça de `v`.
+fn normalizar_e_girar(p: &PesosAtencaoMotor, v: &mut [f32], norma: &[f32], posicao: usize) {
+    for cabeca in v.chunks_exact_mut(p.dim_cabeca) {
+        let normal = rms_norm(cabeca, norma, p.eps);
+        cabeca.copy_from_slice(&normal);
+        rope_parcial(cabeca, p.dim_cabeca, p.fracao_rope, p.theta, posicao);
+    }
+}
+
+/// Guarda um token no cache e devolve as posições que ele atende: as escolhidas pelo
+/// indexador ou, sem ele, todas até a dele. Em erro, o cache pode ficar com a chave do
+/// indexador a mais; `passo_lote` corta.
+fn guardar_e_escolher(
+    p: &PesosAtencaoMotor,
+    cache: &mut CacheKvMotor,
+    x: &[f32],
+    k: &[f32],
+    v: &[f32],
+    posicao: usize,
+) -> Result<Vec<usize>, ErroPassada> {
+    let total = cache.posicoes() + 1;
+    let posicoes = match &p.indexador {
+        None => (0..total).collect(),
         Some(pi) => {
             if cache.kpool != 0 && cache.kpool != pi.kpool {
                 return Err(ErroPassada::Tamanho {
@@ -329,83 +390,59 @@ pub fn passo(
                     recebido: pi.kpool,
                 });
             }
-            if cache.indexador.len() != cache.posicoes {
+            if cache.indexador.len() + 1 != total {
                 return Err(ErroPassada::Tamanho {
-                    esperado: cache.posicoes,
+                    esperado: total - 1,
                     recebido: cache.indexador.len(),
                 });
             }
-            // Grava no lugar (sem copiar o cache, que cresce com a conversa) e
-            // desfaz com `cortar` se a escolha falhar.
+            cache.kpool = pi.kpool;
+            // A chave deste token entra antes da escolha, como no gabarito.
             indexador::guardar_chave(pi, &mut cache.indexador, x, posicao)?;
-            match indexador::escolher(pi, &cache.indexador, x, posicao) {
-                Ok(lista) => {
-                    cache.kpool = pi.kpool;
-                    Some(lista)
-                }
-                Err(erro) => {
-                    cache.indexador.cortar(cache.posicoes, pi.kpool);
-                    return Err(erro);
-                }
-            }
+            indexador::escolher(pi, &cache.indexador, x, posicao)?
         }
-        None => None,
     };
-
-    // Índices conferidos antes de gravar k e v (o cache vai ter posicoes + 1).
-    if let Some(&fora) = escolhidas.iter().flatten().find(|&&i| i > cache.posicoes) {
-        if let Some(pi) = &p.indexador {
-            cache.indexador.cortar(cache.posicoes, pi.kpool);
-        }
+    if let Some(&fora) = posicoes.iter().find(|&&i| i >= total) {
         return Err(ErroPassada::Tamanho {
-            esperado: cache.posicoes + 1,
+            esperado: total,
             recebido: fora,
         });
     }
+    cache.k.empurrar(k)?;
+    cache.v.empurrar(v)?;
+    Ok(posicoes)
+}
 
-    // 4. Guarda k e v no cache (k já com RoPE, como na referência).
-    cache.k.extend_from_slice(&k);
-    cache.v.extend_from_slice(&v);
-    cache.posicoes += 1;
-    let escolhidas: Vec<usize> = escolhidas.unwrap_or_else(|| (0..cache.posicoes).collect());
-
-    // 5. Atenção causal com GQA sobre as posições escolhidas.
-    let group_size = n_heads / n_kv;
+/// Atenção causal com GQA sobre as posições escolhidas, com a porta já aplicada.
+fn atender(p: &PesosAtencaoMotor, cache: &CacheKvMotor, c: &Consulta) -> Vec<f32> {
+    let (hd, vd) = (p.dim_cabeca, p.dim_saida);
+    let por_grupo = p.cabecas_q / p.cabecas_kv;
     let escala = 1.0f32 / (hd as f32).sqrt();
-    let mut attn_gated = vec![0.0f32; n_heads * vd];
-    let mut scores = vec![0.0f32; escolhidas.len()];
-
-    for h in 0..n_heads {
-        let kv_h = h / group_size;
-        let qh = &q[h * hd..(h + 1) * hd];
-        for (si, &c_idx) in escolhidas.iter().enumerate() {
-            let kh = &cache.k[c_idx * n_kv * hd + kv_h * hd..c_idx * n_kv * hd + (kv_h + 1) * hd];
+    let mut saida = vec![0.0f32; p.cabecas_q * vd];
+    let mut scores = vec![0.0f32; c.posicoes.len()];
+    for (h, out_h) in saida.chunks_exact_mut(vd).enumerate() {
+        let kv_h = h / por_grupo;
+        let qh = &c.q[h * hd..(h + 1) * hd];
+        for (score, &i) in scores.iter_mut().zip(&c.posicoes) {
+            let kh = &cache.chave(i)[kv_h * hd..(kv_h + 1) * hd];
             let mut dot = 0.0f32;
             for j in 0..hd {
                 dot += qh[j] * kh[j];
             }
-            scores[si] = dot * escala;
+            *score = dot * escala;
         }
-        let pesos = softmax(&scores);
-
-        let out_h = &mut attn_gated[h * vd..(h + 1) * vd];
-        for (si, &c_idx) in escolhidas.iter().enumerate() {
-            let w = pesos[si];
-            let vh = &cache.v[c_idx * n_kv * vd + kv_h * vd..c_idx * n_kv * vd + (kv_h + 1) * vd];
+        for (&w, &i) in softmax(&scores).iter().zip(&c.posicoes) {
+            let vh = &cache.valor(i)[kv_h * vd..(kv_h + 1) * vd];
             for j in 0..vd {
                 out_h[j] += w * vh[j];
             }
         }
-        // Porta de saída: sigmoid elemento a elemento sobre a atenção.
-        // Na referência a porta é fatiada por vd; no Qwen4 real vd = hd.
-        let gate_h = &gate[h * vd..(h + 1) * vd];
-        for j in 0..vd {
-            out_h[j] *= sigmoid(gate_h[j]);
+        // Na referência a porta é fatiada por vd; aqui vd = hd (conferido).
+        for (o, &g) in out_h.iter_mut().zip(&c.porta[h * vd..(h + 1) * vd]) {
+            *o *= sigmoid(g);
         }
     }
-
-    // 6. Projeção de saída.
-    p.w_o.matvec(&attn_gated)
+    saida
 }
 
 /// RMSNorm de um vetor de cabeça: divide pela raiz da média dos quadrados
