@@ -233,6 +233,7 @@ pub fn taxa_acerto(entrada: u64, cache_lido: u64, cache_escrito: u64) -> Option<
     Some(cache_lido as f64 / total as f64)
 }
 
+// peça solta: o teste `cache_estavel` do agente confere que a parte fixa do pedido não varia
 /// Pedaços de um texto que mudam de um início para outro e quebram o cache de prompt
 /// quando estão na parte fixa (sistema, lista de ferramentas): datas, horas, caminhos de
 /// pasta de usuário, UUIDs e números hexadecimais longos (F57.11). Devolve cada achado.

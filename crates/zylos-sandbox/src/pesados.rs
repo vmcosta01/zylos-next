@@ -97,6 +97,7 @@ pub async fn vaga(rotulo: impl Into<String>) -> Result<Vaga, ErroVaga> {
 }
 
 /// [`vaga`] com pasta e máximo explícitos; não olha recursos.
+#[cfg(test)]
 pub async fn vaga_em(
     pasta: &Path,
     maximo: usize,

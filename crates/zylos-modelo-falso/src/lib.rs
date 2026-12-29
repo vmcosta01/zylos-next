@@ -66,6 +66,7 @@ pub struct Tempos {
     pub predicted_ms: f64,
 }
 
+// peça solta: o teste do modelo falso confere os tempos por ela
 pub fn tempos_esperados(cfg: &Config, tokens_prompt: u32) -> Tempos {
     tempos_esperados_com_limite(cfg, tokens_prompt, None)
 }

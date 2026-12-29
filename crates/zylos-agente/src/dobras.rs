@@ -537,6 +537,7 @@ impl Dobras {
         Some(marcador(&chave, RESUMO_COMPACTADO))
     }
 
+    // peça solta: usada pelo exemplo `21_compactacao_dura`, que roda a medição
     /// Conversa com todas as dobras abertas: para levar as mensagens desta execução como
     /// histórico de outra (as dobras não vão junto, então os marcadores ficariam órfãos).
     pub fn conversa_desdobrada(&self, msgs: &[Mensagem]) -> Vec<Mensagem> {

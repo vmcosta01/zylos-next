@@ -81,17 +81,6 @@ pub fn classificar(e: &ErroProvedor) -> ClasseFalha {
 }
 
 impl ClasseFalha {
-    /// Tentar de novo (com espera) pode resolver.
-    pub fn repetir_vale(self) -> bool {
-        matches!(
-            self,
-            ClasseFalha::LimiteUso
-                | ClasseFalha::Indisponivel
-                | ClasseFalha::Rede
-                | ClasseFalha::TempoEsgotado
-        )
-    }
-
     /// Frase curta para a pessoa.
     pub fn em_texto(self) -> &'static str {
         match self {
@@ -380,7 +369,6 @@ mod testes {
             classificar(&ErroProvedor::TempoEsgotado { segundos: 1 }),
             TempoEsgotado
         );
-        assert!(LimiteUso.repetir_vale() && !ContextoCheio.repetir_vale());
     }
 
     #[test]
