@@ -77,6 +77,7 @@ impl LivroGateway {
         let _ = self.ao_barrar_segredo.set(f);
     }
 
+    // peça solta: livro dos testes de integração
     /// Só para testes e para quem desliga a persistência.
     pub async fn em_memoria() -> Self {
         Self::abrir(":memory:", LedgerKeys::generate())
@@ -147,6 +148,7 @@ impl LivroGateway {
     /// F54.3: copia para o livro os recibos de saída do JSONL que ainda não estão nele
     /// (um por recibo, marcado `recibo:<hash>`). Confere a cadeia antes; cadeia quebrada = erro,
     /// nada é copiado. Devolve quantos entraram.
+    #[cfg(test)]
     pub async fn espelhar_recibos_saida(&self, caminho: &std::path::Path) -> Result<usize, String> {
         self.espelhar_recibos_saida_desde(caminho, &mut CursorRecibos::default())
             .await

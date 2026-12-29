@@ -74,12 +74,14 @@ impl ApiAuth {
     }
 
     /// Muda o intervalo em que streams SSE abertos conferem o token (testes usam pouco).
+    #[cfg(test)]
     pub fn com_revalidacao(mut self, d: std::time::Duration) -> Self {
         self.revalidar = d;
         self
     }
 
     /// Liga ou desliga as decisões pelo loopback no modo local.
+    #[cfg(test)]
     pub fn com_aprovacao_local(mut self, ligada: bool) -> Self {
         self.aprovacao_local = ligada;
         self

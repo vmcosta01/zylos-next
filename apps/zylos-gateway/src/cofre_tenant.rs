@@ -369,6 +369,7 @@ async fn delete_cofre(
     }
 }
 
+// peça solta: cofre dos testes de integração do gateway
 /// Uma pasta de cofres para testes, com senha fixa.
 pub fn para_teste(raiz: &Path) -> Cofres {
     Cofres::novo(
