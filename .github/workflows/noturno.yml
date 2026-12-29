@@ -489,6 +489,10 @@ jobs:
           # O runner herda as chaves de API do usuário do PC, e o ensaio se recusa a rodar com
           # elas (é a trava certa). Tira as chaves só deste passo; só nomes, nenhum valor no log.
           for v in $(compgen -e | grep -E '_KEY$|^ZYLOS_BOT$|^ANTHROPIC_API_KEY_GUARDADA$'); do unset "$v"; done
+          # Cada executor do PC tem a sua pasta, e a primeira rodada em cada um compila quase tudo:
+          # peça por peça, passava de 1h40 das 3 h do job (28 e 29/12/2026). As bibliotecas vão de
+          # três em três; os programas, cuja ligação é que enche a memória, seguem um por vez.
+          cargo build -q -j 3 -p zylos-exemplos --lib || echo "::warning::as bibliotecas não compilaram de três em três; seguindo uma por vez"
           cargo test -q -p zylos-exemplos --test ensaio || cargo test -q -j 1 -p zylos-exemplos --test ensaio
       - name: Bot de teste
         if: steps.pronto.outputs.rodar == 'sim'
