@@ -14,7 +14,7 @@ fn re(padrao: &str) -> Result<Regex, String> {
 }
 
 /// O texto sem as tags, com os espaços e as entidades comuns resolvidos.
-fn limpa(html: &str) -> String {
+pub(crate) fn limpa(html: &str) -> String {
     let mut texto = String::new();
     let mut na_tag = false;
     for c in html.chars() {

@@ -83,6 +83,69 @@ async fn da_hora_anotada_ao_pagamento() {
 }
 
 #[tokio::test]
+async fn regras_e_cronometro() {
+    let (_d, r, ctx) = montar();
+    let fatura = |a: Value| chamar(&r, &ctx, "juridico.fatura", a);
+    let ver = |a: Value| chamar(&r, &ctx, "juridico.honorarios", a);
+    fatura(
+        json!({"acao": "contrato", "titulo": "Cobrança", "cliente": CLIENTE,
+        "fixo": "R$ 1.000,00", "periodicidade": "mensal", "hora": "R$ 300,00",
+        "bloco": "30min", "franquia": "2h", "teto_valor": "R$ 800,00",
+        "inicio": "2026-10-01"}),
+    )
+    .await
+    .unwrap();
+    for (dia, duracao) in [("2026-10-05", "4h"), ("2026-10-06", "2h50")] {
+        chamar(
+            &r,
+            &ctx,
+            "juridico.horas",
+            json!({"acao": "anotar", "contrato": 1, "dia": dia, "duracao": duracao,
+                "descricao": "trabalho"}),
+        )
+        .await
+        .unwrap();
+    }
+    let previa = ver(json!({"acao": "previa", "contrato": 1, "de": "2026-10-01",
+        "ate": "2026-10-31"}))
+    .await
+    .unwrap();
+    assert!(previa.contains("total: R$ 1.800,00"), "{previa}");
+    chamar(
+        &r,
+        &ctx,
+        "juridico.horas",
+        json!({"acao": "iniciar_cronometro", "contrato": 1, "descricao": "reunião"}),
+    )
+    .await
+    .unwrap();
+    chamar(
+        &r,
+        &ctx,
+        "juridico.horas",
+        json!({"acao": "parar_cronometro"}),
+    )
+    .await
+    .unwrap();
+    let previa = ver(json!({"acao": "previa", "contrato": 1, "de": "2026-10-01",
+        "ate": "2026-10-31"}))
+    .await
+    .unwrap();
+    assert!(previa.contains("total: R$ 1.800,00"), "{previa}");
+    let custa = json!({"acao": "custa", "contrato": 1, "dia": "2026-10-07",
+        "valor": "R$ 50,00", "descricao": "despesa"});
+    chamar(&r, &ctx, "juridico.horas", custa.clone())
+        .await
+        .unwrap();
+    let e = chamar(&r, &ctx, "juridico.horas", custa).await.unwrap_err();
+    assert!(e.contains("repetida"), "{e}");
+    let mut repetida = json!({"acao": "custa", "contrato": 1, "dia": "2026-10-07",
+        "valor": "R$ 50,00", "descricao": "despesa"});
+    repetida["repetida"] = json!(true);
+    chamar(&r, &ctx, "juridico.horas", repetida).await.unwrap();
+}
+
+#[tokio::test]
 async fn quem_mexe_em_fatura_pede_aprovacao_e_cada_tenant_ve_o_seu() {
     let (_d, r, ctx) = montar();
     let perfil = |n: &str| r.perfil(n).unwrap().clone();

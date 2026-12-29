@@ -22,6 +22,8 @@ base64 = "0.22"
 flate2 = "1"
 # F85.1: a resposta SOAP do PJe.
 quick-xml = "0.41"
+# F86.6: a tela do PJe como a extensão a leu.
+zylos-extensao-nucleo = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }

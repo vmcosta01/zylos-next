@@ -274,7 +274,7 @@ fn curto(t: &str, max: usize) -> String {
 }
 
 pub fn ferramentas(indice: Arc<Indice>) -> Vec<Arc<dyn Ferramenta>> {
-    vec![
+    let mut v: Vec<Arc<dyn Ferramenta>> = vec![
         Arc::new(Importar {
             perfil: Perfil::novo(
                 "documentos.importar",
@@ -313,7 +313,10 @@ pub fn ferramentas(indice: Arc<Indice>) -> Vec<Arc<dyn Ferramenta>> {
             ),
             indice,
         }),
-    ]
+    ];
+    // 68.15: o documento inteiro, em partes, sem passar pelo índice.
+    v.extend(crate::documento_inteiro::ferramentas());
+    v
 }
 
 #[cfg(test)]

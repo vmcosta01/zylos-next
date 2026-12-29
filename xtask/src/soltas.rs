@@ -7,7 +7,7 @@ use std::process::Command;
 
 use anyhow::{bail, Context, Result};
 
-mod leitura;
+pub(crate) mod leitura;
 
 use leitura::{ler, Definicao, Leitura, Referencia};
 
@@ -347,6 +347,12 @@ fn carregar(raiz: &Path) -> Result<(BTreeMap<String, Pacote>, Vec<Arquivo>)> {
     }
     tirar_modulos_de_teste(&mut arquivos);
     Ok((pacotes, arquivos))
+}
+
+/// Caminho dos fontes em Rust que não são módulo só de teste.
+pub(crate) fn fontes_de_producao(raiz: &Path) -> Result<Vec<PathBuf>> {
+    let (_, arquivos) = carregar(raiz)?;
+    Ok(arquivos.into_iter().map(|a| a.caminho).collect())
 }
 
 /// `#[cfg(test)] mod x;` tira da conta o arquivo do módulo e tudo que está embaixo dele.

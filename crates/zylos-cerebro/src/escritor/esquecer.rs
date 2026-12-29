@@ -37,6 +37,14 @@ impl Escritor {
                 )?;
             }
         }
+        for (n, fonte, dados) in linhas(
+            "SELECT rowid, fonte || ' . ' || titulo, candidatos || ' . ' || coalesce(cliente, '') \
+             FROM donos",
+        )? {
+            if nomes.cita(&fonte) || nomes.cita(&dados) {
+                tx.execute("DELETE FROM donos WHERE rowid = ?1", [n])?;
+            }
+        }
         // As mudanças de uma página que mudou não podem mais ser desfeitas: a versão se foi.
         for (tabela, texto) in [
             ("provas", "origem || ' . ' || fato || ' . ' || trecho"),

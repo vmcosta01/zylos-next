@@ -9,6 +9,7 @@ use async_trait::async_trait;
 use zylos_cerebro::cabecalho::Tipo;
 use zylos_cerebro::cofre::{Autor, Cerebro, Nova, Pagina};
 use zylos_cerebro::corpo::Corpo;
+use zylos_cerebro::escritor::sentido::{Conferencia, Conferente, Juizo};
 use zylos_cerebro::escritor::{Escritor, Falha, Fonte, Proposta, Rascunho, Redator, Rodada};
 use zylos_regua_cerebro::base::Base;
 
@@ -56,6 +57,21 @@ impl Redator for Copista {
     }
 }
 
+/// Confirma tudo: o copista não muda o sentido de nada.
+#[async_trait]
+impl Conferente for Copista {
+    fn custo_maximo(&self, _: &str) -> f64 {
+        0.0
+    }
+
+    async fn conferir(&self, _: &str, frases: usize) -> Result<Conferencia, Falha> {
+        Ok(Conferencia {
+            juizos: vec![Juizo::Confirma; frases],
+            custo_usd: 0.0,
+        })
+    }
+}
+
 fn fontes() -> Vec<Fonte> {
     let base =
         Base::carregar(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../evals/cerebro")).unwrap();
@@ -68,6 +84,7 @@ fn fontes() -> Vec<Fonte> {
             data: f.data,
             cliente: Some(f.cliente),
             texto: f.corpo,
+            escrito_em: vec![],
         })
         .collect()
 }
@@ -97,7 +114,7 @@ fn cena(fontes: &[Fonte]) -> Cena {
 impl Cena {
     async fn rodar(&self, teto: f64) -> Rodada {
         self.escritor
-            .rodar(&self.copista, teto, HOJE)
+            .rodar(&self.copista, &self.copista, teto, HOJE)
             .await
             .unwrap()
     }
@@ -233,7 +250,7 @@ async fn para_antes_do_teto_e_continua_no_dia_seguinte() {
     assert_eq!(c.copista.chamadas.load(Ordering::Relaxed), r.fontes);
     let r2 = c
         .escritor
-        .rodar(&c.copista, 10.0, "2026-12-27")
+        .rodar(&c.copista, &c.copista, 10.0, "2026-12-27")
         .await
         .unwrap();
     assert_eq!(r.fontes + r2.fontes, fontes.len());
@@ -280,6 +297,7 @@ async fn nota_da_pessoa_nao_muda_e_fonte_que_se_corrige_corrige_a_pagina() {
         data: "2026-05-01".into(),
         cliente: None,
         texto: "O aluguel é de 5.000 reais. A multa é de 10 por cento.".into(),
+        escrito_em: vec![],
     };
     c.escritor.enfileirar(&fonte).unwrap();
     assert_eq!(c.rodar(1.0).await.fatos, 2);
@@ -306,4 +324,102 @@ async fn nota_da_pessoa_nao_muda_e_fonte_que_se_corrige_corrige_a_pagina() {
         .collect();
     assert_eq!(fatos.len(), 2, "{fatos:?}");
     assert!(fatos.contains("O aluguel é de 6.000 reais"), "{fatos:?}");
+}
+
+const COPIA: &str = "O aluguel é de 5.000 reais";
+const TROCADO: &str = "Joana deve 300 reais a Maria";
+const CERTO: &str = "A dívida Rui vai pagar a dívida em 10 vezes";
+
+/// Um fato copiado, um que troca quem deve e um certo com outras palavras.
+struct Resumidor;
+
+#[async_trait]
+impl Redator for Resumidor {
+    fn custo_maximo(&self, _: &Fonte) -> f64 {
+        0.02
+    }
+
+    async fn propor(&self, _: &Fonte, _: &[String]) -> Result<Rascunho, Falha> {
+        let item = |fato: &str, trecho: &str| Proposta {
+            pagina: "Contas".into(),
+            tipo: Tipo::Assunto,
+            fato: fato.into(),
+            trecho: trecho.into(),
+        };
+        Ok(Rascunho {
+            propostas: vec![
+                item(COPIA, COPIA),
+                item(TROCADO, "Maria deve 300 reais a Joana"),
+                item(CERTO, "Rui vai pagar a dívida em 10 vezes"),
+            ],
+            custo_usd: 0.02,
+        })
+    }
+}
+
+/// Na primeira vez a resposta falha; depois barra o fato trocado.
+#[derive(Default)]
+struct Atento {
+    chamadas: AtomicUsize,
+}
+
+#[async_trait]
+impl Conferente for Atento {
+    fn custo_maximo(&self, _: &str) -> f64 {
+        0.03
+    }
+
+    async fn conferir(&self, pedido: &str, frases: usize) -> Result<Conferencia, Falha> {
+        assert_eq!(frases, 2, "a cópia não se confere: {pedido}");
+        assert!(pedido.contains("FRASE: Joana deve 300 reais a Maria"));
+        // A fonte vai com o que está em volta do trecho.
+        assert!(pedido.contains("Rui vai pagar a dívida em 10 vezes. Falta o recibo."));
+        if self.chamadas.fetch_add(1, Ordering::Relaxed) == 0 {
+            return Err(Falha {
+                motivo: "sem resposta".into(),
+                custo_usd: 0.01,
+            });
+        }
+        Ok(Conferencia {
+            juizos: vec![Juizo::NaoEsta, Juizo::Confirma],
+            custo_usd: 0.03,
+        })
+    }
+}
+
+#[tokio::test]
+async fn fato_com_outro_sentido_nao_entra_e_sem_conferencia_nada_entra() {
+    let c = cena(&[Fonte {
+        id: "nota/contas".into(),
+        titulo: "Contas".into(),
+        data: "2026-05-01".into(),
+        cliente: None,
+        texto: format!(
+            "{COPIA}. Maria deve 300 reais a Joana. Rui vai pagar a dívida em 10 vezes. Falta o recibo."
+        ),
+        escrito_em: vec![],
+    }]);
+    let atento = Atento::default();
+    let rodar = |teto: f64| c.escritor.rodar(&Resumidor, &atento, teto, HOJE);
+    let gasto = || c.escritor.situacao(HOJE).unwrap().gasto_hoje_usd;
+
+    // O teto só dá para a leitura: espera, sem escrever.
+    let r = rodar(0.04).await.unwrap();
+    assert!(r.no_teto && r.fatos == 0 && c.paginas().is_empty(), "{r:?}");
+    assert_eq!(atento.chamadas.load(Ordering::Relaxed), 0);
+    // A conferência falhou: espera também, e o que ela custou conta.
+    let r = rodar(1.0).await.unwrap();
+    assert!(r.falhas == 1 && c.paginas().is_empty(), "{r:?}");
+    assert!((gasto() - 0.03).abs() < 1e-9, "{}", gasto());
+    // Só confere de novo: o rascunho não foi pago duas vezes.
+    let r = rodar(1.0).await.unwrap();
+    assert_eq!((r.fatos, r.recusados), (2, 1));
+    assert!((gasto() - 0.06).abs() < 1e-9, "{}", gasto());
+    let pagina = c.paginas().remove(0);
+    let fatos: Vec<String> = Corpo::ler(&pagina.corpo)
+        .fatos
+        .into_iter()
+        .map(|f| f.texto)
+        .collect();
+    assert_eq!(fatos, [COPIA, CERTO]);
 }

@@ -32,6 +32,7 @@ Se não aparecer, confira se a revisão está em JSON e se o arquivo é .docx.
 5. Confira a revisão antes de usar.
 A conferência verifica se o trecho existe no contrato, se a base existe na lei e se a redação sugerida não usa regra vencida.
 O que não passa vira aviso.
+O relatório traz o parecer de cada cláusula e diz quais o modelo não mostrou ter lido: leia você essas.
 Se aparecer aviso, corrija a revisão e rode o passo 4 de novo.
 6. Abra o resultado no Word do PC.
 Abra o contrato marcado no Word.
@@ -58,4 +59,4 @@ Se o Word não abrir o arquivo, confira se o arquivo marcado foi gravado no pass
 ## 7. Itens cobertos
 - 83.1: Ler o contrato como ele é. O leitor de Word mostra o que foi incluído, excluído, comentado e numerado. 🟡 Código pronto, ainda sem prova em uso real.
 - 83.2: Devolver o contrato com marcas de revisão. Cópia marcada e cópia limpa, com as mudanças no nome do advogado.
-- 83.4: Revisar cláusula a cláusula, de um lado declarado. A conferência confere trecho, base na lei e regra vencida. 🟡 Código pronto, ainda sem prova em uso real.
+- 83.4: Revisar cláusula a cláusula, de um lado declarado. A conferência confere trecho, base na lei, regra vencida e se cada cláusula ganhou parecer. 🟡 Código pronto, ainda sem prova em uso real.

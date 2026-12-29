@@ -11,7 +11,8 @@ use std::sync::OnceLock;
 use std::time::Duration;
 use zylos_ferramentas::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 use zylos_juridico::honorarios::{
-    contas, ErroHonorarios, Fatura, Item, Livro, NovoContrato, Periodicidade, Situacao,
+    contas, Cronometro, ErroHonorarios, Fatura, Item, Janela, Livro, NovoContrato, Periodicidade,
+    Regras, Situacao, Teto,
 };
 
 /// Uma ação já com o livro aberto: `(livro, quem, argumentos)`.
@@ -133,6 +134,32 @@ fn texto_itens(itens: &[Item]) -> String {
         .collect()
 }
 
+fn texto_cronometro(c: &Cronometro) -> String {
+    let hora = |t: chrono::DateTime<chrono::Utc>| {
+        let t = t.with_timezone(&chrono::Local);
+        t.format("%d/%m/%Y %H:%M").to_string()
+    };
+    let Some(fim) = c.fim else {
+        let desde = hora(c.inicio);
+        return format!(
+            "cronômetro {} aberto desde {desde} ({})\n",
+            c.id, c.descricao
+        );
+    };
+    let tempo = match c.minutos() {
+        Some(m) => format!("tempo sugerido: {}", contas::horas(m)),
+        None => "confira o tempo à mão".to_string(),
+    };
+    format!(
+        "cronômetro {} de {} a {} ({}), {tempo}. Ainda não virou hora: a pessoa confere e aprova \
+         em juridico.fatura, acao \"confirmar_cronometro\".\n",
+        c.id,
+        hora(c.inicio),
+        hora(fim),
+        c.descricao
+    )
+}
+
 fn ou_vazio(t: String, vazio: &str) -> String {
     if t.is_empty() {
         vazio.to_string()
@@ -149,6 +176,10 @@ fn consultar(livro: &mut Livro, _quem: &str, a: &Value) -> Result<String, ErroFe
                 t.push_str(&format!("contrato {}: {}", c.id, c.dados.titulo));
                 if let Some(d) = c.encerrado_em {
                     t.push_str(&format!(" (encerrado em {})", data(d)));
+                }
+                let regras = c.dados.regras.to_string();
+                if !regras.is_empty() {
+                    t.push_str(&format!(": {regras}"));
                 }
                 t.push('\n');
             }
@@ -200,6 +231,29 @@ fn consultar(livro: &mut Livro, _quem: &str, a: &Value) -> Result<String, ErroFe
             let f = livro.fatura(inteiro(a, "numero")?, hoje()).map_err(erro)?;
             Ok(texto_fatura(&f))
         }
+        "custas" => {
+            let mut t = String::new();
+            for c in livro.custas(inteiro(a, "contrato")?).map_err(erro)? {
+                t.push_str(&format!(
+                    "custa {}: {}, {}, {}{}\n",
+                    c.id,
+                    data(c.dia),
+                    contas::reais(c.centavos),
+                    c.descricao,
+                    c.fatura
+                        .map(|n| format!(" (fatura {n})"))
+                        .unwrap_or_default()
+                ));
+            }
+            Ok(ou_vazio(t, "Nenhuma custa anotada."))
+        }
+        "cronometros" => {
+            let mut t = String::new();
+            for c in livro.cronometros().map_err(erro)? {
+                t.push_str(&texto_cronometro(&c));
+            }
+            Ok(ou_vazio(t, "Nenhum cronômetro aberto nem parado."))
+        }
         "registro" => {
             let mut t = String::new();
             for r in livro.registro().map_err(erro)?.iter().rev().take(50) {
@@ -239,6 +293,49 @@ fn mexer_nas_horas(livro: &mut Livro, quem: &str, a: &Value) -> Result<String, E
                 .map_err(erro)?;
             Ok(format!("hora {id} apagada"))
         }
+        "iniciar_cronometro" => {
+            let id = livro
+                .iniciar_cronometro(
+                    quem,
+                    inteiro(a, "contrato")?,
+                    texto(a, "descricao")?,
+                    chrono::Utc::now(),
+                )
+                .map_err(erro)?;
+            Ok(format!("cronômetro {id} iniciado"))
+        }
+        "parar_cronometro" => {
+            let c = livro.parar_cronometro(quem, chrono::Utc::now());
+            Ok(texto_cronometro(&c.map_err(erro)?))
+        }
+        "descartar_cronometro" => {
+            let id = inteiro(a, "cronometro")?;
+            livro
+                .descartar_cronometro(quem, id, texto(a, "motivo")?)
+                .map_err(erro)?;
+            Ok(format!("cronômetro {id} descartado"))
+        }
+        "custa" => {
+            let id = livro
+                .anotar_custa(
+                    quem,
+                    inteiro(a, "contrato")?,
+                    dia(a, "dia")?,
+                    contas::ler_reais(texto(a, "valor")?).map_err(erro)?,
+                    texto(a, "descricao")?,
+                    a.get("repetida").and_then(Value::as_bool).unwrap_or(false),
+                    hoje(),
+                )
+                .map_err(erro)?;
+            Ok(format!("custa {id} anotada"))
+        }
+        "apagar_custa" => {
+            let id = inteiro(a, "custa")?;
+            livro
+                .apagar_custa(quem, id, texto(a, "motivo")?)
+                .map_err(erro)?;
+            Ok(format!("custa {id} apagada"))
+        }
         outra => Err(desconhecida(outra)),
     }
 }
@@ -247,6 +344,18 @@ fn mexer_na_fatura(livro: &mut Livro, quem: &str, a: &Value) -> Result<String, E
     let motivo = || texto(a, "motivo");
     match texto(a, "acao")? {
         "contrato" => {
+            let teto = match (a["teto_horas"].as_str(), a["teto_valor"].as_str()) {
+                (Some(_), Some(_)) => {
+                    return Err(invalido(
+                        "use teto_horas ou teto_valor, não os dois".to_string(),
+                    ))
+                }
+                (Some(h), None) => Some(Teto::Minutos(
+                    contas::ler_minutos_ate(h, 100_000).map_err(erro)?,
+                )),
+                (None, Some(v)) => Some(Teto::Centavos(contas::ler_reais(v).map_err(erro)?)),
+                (None, None) => None,
+            };
             let novo = NovoContrato {
                 titulo: texto(a, "titulo")?.into(),
                 cliente: texto(a, "cliente")?.into(),
@@ -260,6 +369,18 @@ fn mexer_na_fatura(livro: &mut Livro, quem: &str, a: &Value) -> Result<String, E
                 hora_centavos: opcional(a, "hora", contas::ler_reais)?,
                 exito_centesimos: opcional(a, "exito", contas::ler_percentual)?,
                 inicio: dia(a, "inicio")?,
+                regras: Regras {
+                    bloco_minutos: opcional(a, "bloco", |t| contas::ler_minutos_ate(t, 100_000))?,
+                    franquia_minutos: opcional(a, "franquia", |t| {
+                        contas::ler_minutos_ate(t, 100_000)
+                    })?,
+                    teto,
+                    por: match a["regras_por"].as_str() {
+                        None | Some("mes") => Janela::Mes,
+                        Some("contrato") => Janela::Contrato,
+                        Some(p) => return Err(invalido(format!("regras_por desconhecido: {p}"))),
+                    },
+                },
             };
             let id = livro.criar_contrato(quem, &novo).map_err(erro)?;
             Ok(format!("contrato {id} criado"))
@@ -289,6 +410,18 @@ fn mexer_na_fatura(livro: &mut Livro, quem: &str, a: &Value) -> Result<String, E
             let id = inteiro(a, "exito_id")?;
             livro.apagar_exito(quem, id, motivo()?).map_err(erro)?;
             Ok(format!("êxito {id} apagado"))
+        }
+        "confirmar_cronometro" => {
+            let id = livro
+                .confirmar_cronometro(
+                    quem,
+                    inteiro(a, "cronometro")?,
+                    dia(a, "dia")?,
+                    contas::ler_minutos_ate(texto(a, "duracao")?, 100_000).map_err(erro)?,
+                    hoje(),
+                )
+                .map_err(erro)?;
+            Ok(format!("hora {id} anotada"))
         }
         "fechar" => {
             let (contrato, de, ate) = (inteiro(a, "contrato")?, dia(a, "de")?, dia(a, "ate")?);
@@ -361,11 +494,11 @@ impl Ferramenta for Honorarios {
         P.get_or_init(|| {
             Perfil::novo(
                 "juridico.honorarios",
-                "Consulta o livro de honorários: contratos, horas, prévia, faturas e registro.",
+                "Consulta o livro de honorários: contratos, horas, custas, cronômetros, prévia, faturas e registro.",
                 json!({
                     "type": "object",
                     "properties": {
-                        "acao": {"type": "string", "enum": ["contratos", "horas", "previa", "faturas", "fatura", "registro"]},
+                        "acao": {"type": "string", "enum": ["contratos", "horas", "custas", "cronometros", "previa", "faturas", "fatura", "registro"]},
                         "contrato": {"type": "integer", "description": "id do contrato"},
                         "de": {"type": "string", "description": "data inicial AAAA-MM-DD"},
                         "ate": {"type": "string", "description": "data final AAAA-MM-DD"},
@@ -404,17 +537,21 @@ impl Ferramenta for Horas {
         P.get_or_init(|| {
             Perfil::novo(
                 "juridico.horas",
-                "Anota ou apaga horas de um contrato.",
+                "Anota ou apaga horas, custas e cronômetros de um contrato.",
                 json!({
                     "type": "object",
                     "properties": {
-                        "acao": {"type": "string", "enum": ["anotar", "apagar"]},
+                        "acao": {"type": "string", "enum": ["anotar", "apagar", "iniciar_cronometro", "parar_cronometro", "descartar_cronometro", "custa", "apagar_custa"]},
                         "contrato": {"type": "integer", "description": "id do contrato"},
                         "dia": {"type": "string", "description": "data AAAA-MM-DD"},
                         "duracao": {"type": "string", "description": "duração, ex.: 1h30"},
                         "descricao": {"type": "string", "description": "o que foi feito"},
                         "hora": {"type": "integer", "description": "id da hora"},
-                        "motivo": {"type": "string", "description": "motivo da remoção"}
+                        "motivo": {"type": "string", "description": "motivo da remoção"},
+                        "cronometro": {"type": "integer", "description": "id do cronômetro"},
+                        "valor": {"type": "string", "description": "valor da custa, ex.: R$ 450,00"},
+                        "custa": {"type": "integer", "description": "id da custa"},
+                        "repetida": {"type": "boolean", "description": "só marque true depois de a pessoa dizer que são duas custas de verdade"}
                     },
                     "required": ["acao"],
                     "additionalProperties": false
@@ -449,11 +586,11 @@ impl Ferramenta for FaturaDoBot {
         P.get_or_init(|| {
             Perfil::novo(
                 "juridico.fatura",
-                "Cria contratos, fecha e cancela faturas, registra pagamentos e êxitos. Antes de fechar, consulte a prévia com juridico.honorarios. Não emite nota nem manda cobrança.",
+                "Cria contratos, fecha e cancela faturas, registra pagamentos, êxitos e cronômetros. Antes de fechar, consulte a prévia com juridico.honorarios. Não emite nota nem manda cobrança.",
                 json!({
                     "type": "object",
                     "properties": {
-                        "acao": {"type": "string", "enum": ["contrato", "encerrar_contrato", "exito", "apagar_exito", "fechar", "cancelar", "pagar", "estornar", "nota"]},
+                        "acao": {"type": "string", "enum": ["contrato", "encerrar_contrato", "exito", "apagar_exito", "confirmar_cronometro", "fechar", "cancelar", "pagar", "estornar", "nota"]},
                         "titulo": {"type": "string", "description": "título do contrato"},
                         "cliente": {"type": "string", "description": "nome do cliente"},
                         "fixo": {"type": "string", "description": "valor fixo, ex.: R$ 450,00"},
@@ -461,6 +598,13 @@ impl Ferramenta for FaturaDoBot {
                         "hora": {"type": "string", "description": "valor da hora, ex.: R$ 450,00"},
                         "exito": {"type": "string", "description": "percentual de êxito, ex.: 20%"},
                         "inicio": {"type": "string", "description": "data de início AAAA-MM-DD"},
+                        "bloco": {"type": "string", "description": "duração do bloco, ex.: 15min"},
+                        "franquia": {"type": "string", "description": "franquia de horas, ex.: 10h"},
+                        "teto_horas": {"type": "string", "description": "teto de horas, ex.: 10h"},
+                        "teto_valor": {"type": "string", "description": "teto de valor, ex.: R$ 800,00"},
+                        "regras_por": {"type": "string", "enum": ["mes", "contrato"], "description": "franquia e teto contam por mês ou no contrato inteiro"},
+                        "cronometro": {"type": "integer", "description": "id do cronômetro"},
+                        "duracao": {"type": "string", "description": "duração confirmada, ex.: 1h30"},
                         "contrato": {"type": "integer", "description": "id do contrato"},
                         "dia": {"type": "string", "description": "data AAAA-MM-DD"},
                         "resultado": {"type": "string", "description": "valor do resultado, ex.: R$ 10.000,00"},

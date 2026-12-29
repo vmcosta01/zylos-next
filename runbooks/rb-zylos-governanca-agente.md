@@ -307,3 +307,42 @@ depois que a delegação para no teto.
 | 71.44 | Orçamento por subagente (guard-rails): `max_tokens` e teto de custo por filha; para no teto e diz o motivo. | `crates/zylos-agente/tests/f71.rs` |
 | 71.45 | Protocolo de finalização estruturado do subagente: com a chave ligada, sem `ready` não conta como concluído. | `crates/zylos-agente/src/envelope_final.rs` |
 | 71.18 | Atribuição ao reaproveitar o rlm: beads e rlm são MIT, o artigo 2605.06365 não declara licença de conteúdo, e nenhum trecho de código, prompt ou texto foi copiado. | `DECISIONS.md` (ADR-064) |
+
+## Complemento de 2026-12-28: conferência do conteúdo da resposta e documento enorme
+
+Antes de a resposta sair, o zylos confere três coisas por código: se o documento foi lido
+inteiro, se cada parte do pedido foi respondida e se um fato tem de onde ter vindo.
+
+### Como usar (passo a passo simples)
+
+1. Não precisa ligar nada: as três conferências vêm ligadas em todo bot.
+2. Peça como sempre, por exemplo "resuma este PDF inteiro". O bot abre com
+   `documentos.abrir` e lê com `documentos.ler`, direto ou dentro de um programa.
+3. Se a resposta trouxer `⚠️ Aviso: li X das N partes`, ela não cobre o documento todo.
+   Peça para o bot continuar das partes que faltam.
+4. Se trouxer o aviso de que o fato veio de memória, confira o fato antes de usar.
+
+### Comandos, variáveis e falhas
+
+As chaves ficam em `[encerrar]`, no `bot.toml`: `conferir_leitura`, `conferir_partes` e
+`conferir_fatos`. O padrão das três é `true`.
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| O bot responde duas vezes ao mesmo pedido | Uma conferência devolveu a resposta | Ver no rastro o passo `verificacao` com `conferencia` e o motivo |
+| Aviso de parte sem ler num documento que ele leu | O texto foi lido por outra ferramenta, que não conta partes | Pedir a leitura com `documentos.ler` |
+| Uma conferência atrapalha um bot | A regra não serve para o trabalho dele | Pôr a chave dela em `false` no `bot.toml` desse bot |
+| `documentos.abrir` recusa o arquivo | Arquivo acima de 200 MB ou sem texto | Dividir o arquivo, ou passar pelo OCR antes |
+
+### Limites e riscos
+
+- A conferência sabe que partes foram entregues, não se o modelo prestou atenção nelas.
+- Cada regra devolve a resposta no máximo uma vez por execução. Depois disso, só avisa.
+- As partes do pedido são achadas por texto. Na dúvida, a parte conta como respondida.
+- Está 🟡: provado com modelo falso. Falta a prova com modelo real.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 68.15 | Documento enorme lido por programa, cobertura da resposta e abstenção em pergunta de fato. | `crates/zylos-agente/src/conferencia.rs` |

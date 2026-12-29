@@ -3,6 +3,7 @@
 use anyhow::{bail, Context, Result};
 use clap::Subcommand;
 use serde_json::{json, Value};
+use zylos_egress::recibo;
 
 #[derive(Subcommand)]
 pub enum EvalAcao {
@@ -718,6 +719,12 @@ pub async fn rastros(base: &str, json_saida: bool, acao: RastrosAcao) -> Result<
                 None => println!("{}", serde_json::to_string_pretty(&v)?),
                 Some(destino) => {
                     let url = url_otlp(&destino);
+                    let destino = recibo::Destino::de_url(recibo::TipoDestino::Conector, &url);
+                    let consentimento = recibo::Consentimento::Configuracao {
+                        chave: "rastros:enviar".into(),
+                    };
+                    recibo::registrar(&destino, v.to_string().as_bytes(), consentimento)
+                        .map_err(|b| anyhow::anyhow!("envio bloqueado: {b:?}"))?;
                     let mut r = cliente()?.post(&url).json(&v);
                     for (k, val) in pares(cabecalhos.as_deref().unwrap_or("")) {
                         r = r.header(k, val);

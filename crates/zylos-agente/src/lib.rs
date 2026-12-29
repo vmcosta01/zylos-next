@@ -20,6 +20,7 @@ pub mod agui_oficial;
 pub mod ajudantes;
 pub mod alvo_aprovado;
 pub mod analise_spec;
+mod apoio;
 pub mod arquivo_contexto;
 pub mod arriscada;
 pub mod assinaturas;
@@ -46,6 +47,7 @@ pub mod comando_rapido;
 pub mod compactacao_reversivel;
 pub mod conclusao;
 pub mod condicao;
+pub mod conferencia;
 pub mod conselheiro;
 pub mod contaminacoes;
 pub mod contexto;
@@ -58,6 +60,7 @@ pub mod decisor_ponte;
 pub mod degradacao;
 pub mod diario_recusas;
 pub mod dobras;
+pub mod documentos_lidos;
 pub mod duravel;
 pub mod economia;
 pub mod economia_ferramentas;
@@ -78,6 +81,7 @@ pub mod f52_fatos;
 pub mod f52_juiz;
 pub mod f52_poda;
 pub mod f52_sombra;
+pub mod fato_sem_fonte;
 pub mod ferramentas_texto;
 pub use zylos_tokens::fidelidade;
 pub mod fila;
@@ -92,6 +96,7 @@ mod ids_chamada;
 pub mod imagens_pedido;
 pub mod instantaneos;
 pub mod instrucoes;
+pub mod itens_pedido;
 pub mod juiz;
 pub mod juiz_imutavel;
 pub mod julgamento;
@@ -170,7 +175,7 @@ use serde_json::{json, Value};
 use thiserror::Error;
 use tokio_util::sync::CancellationToken;
 use zylos_egress::cerca;
-use zylos_ferramentas::{Contexto, Efeito, ErroFerramenta, Perfil, Registro, Saida};
+use zylos_ferramentas::{interface, Contexto, Efeito, ErroFerramenta, Perfil, Registro, Saida};
 pub use zylos_pensar::bots::ModoPermissao;
 use zylos_pensar::bots::{
     casa_padrao, casa_regra, casa_regra_restritiva, regra_cita, ModoEspaco, SecaoAprovacao,
@@ -459,6 +464,22 @@ pub fn dispensa_aprovacao_pelo_alvo(nome: &str, cfg: &SecaoAprovacao) -> bool {
 }
 
 impl Execucao {
+    /// Subagente cujo papel nega `testes.rodar` (como o `simplificador-codigo`): não tem como
+    /// testar o que mudou, então quem chamou testa.
+    fn testes_ficam_com_quem_chamou(&self) -> bool {
+        self.pai_id.is_some()
+            && self
+                .aprovacao
+                .negar
+                .iter()
+                .any(|r| !r.contains('(') && casa_padrao(r, pre_parada::TESTES))
+    }
+
+    /// O subagente mudou arquivos que quem chamou ainda precisa testar?
+    pub fn deixou_sem_testar(&self) -> bool {
+        self.pre_parada.sujo && self.testes_ficam_com_quem_chamou()
+    }
+
     pub fn nova(p: PedidoExecucao) -> Self {
         let agora = Utc::now();
         let mut mensagens = p.historico;
@@ -527,6 +548,7 @@ impl Execucao {
             trava: None,
             citacoes: None,
             origens: Default::default(),
+            conferencia: Default::default(),
             ganchos: Vec::new(),
             rodadas_ganchos: 0,
             regras_lidas: Vec::new(),
@@ -710,6 +732,7 @@ pub struct Agente {
     profundidade: u32,
     /// Modelo barato que resume os resultados antigos na compactação (`[modelos] resumo`).
     resumidor: Option<Arc<dyn Cerebro>>,
+    conferente: Option<Arc<dyn Cerebro>>,
     /// F61.6: modelo mais barato para o fim do orçamento (ver [`modelo_economico`]).
     economico: Option<Arc<dyn Cerebro>>,
     /// F65.10: segunda checagem de injeção no conteúdo de fora que as regras deixaram passar.
@@ -775,6 +798,7 @@ pub struct Agente {
     conselheiro: Option<Arc<conselheiro::Conselheiro>>,
     /// F40.3: verificação antes de encerrar.
     pre_parada: pre_parada::Config,
+    conferencia: conferencia::Config,
     /// F38.10: tarefa grande começa no modo plano até a pessoa aprovar um resumo (desligado = None).
     porte: Option<porte::Config>,
     /// F40.4: resultados com tantas respostas do modelo depois viram começo+fim (0 = não).
@@ -828,11 +852,78 @@ impl Agente {
         self
     }
 
+    /// F89.13: confere se a resposta que cita um trecho diz o que ele diz.
+    pub fn com_conferente(mut self, c: Arc<dyn Cerebro>) -> Self {
+        self.conferente = Some(c);
+        self
+    }
+
     /// F61.6: perto do teto de gasto (`limites.max_custo_usd`), as chamadas passam a este
     /// modelo mais barato em vez de o agente gastar o resto do orçamento no principal.
     pub fn com_cerebro_economico(mut self, c: Arc<dyn Cerebro>) -> Self {
         self.economico = Some(c);
         self
+    }
+
+    /// F89.5 e F89.13: o que há de errado com as origens da resposta. O segundo modelo só é
+    /// chamado quando ela não vai voltar ao primeiro por outro motivo.
+    async fn conferir_origens(
+        &self,
+        e: &mut Execucao,
+        texto: &str,
+        so_a_busca: bool,
+        cancelar: &CancellationToken,
+    ) -> origens::Problemas {
+        let mut p = origens::conferir(&e.origens, texto, &e.tarefa, so_a_busca);
+        let Some(c) = &self.conferente else { return p };
+        if !p.nenhum() && !e.origens.voltou {
+            return p;
+        }
+        let (c, o) = (c.as_ref(), &e.origens);
+        let conferencias = async {
+            tokio::join!(
+                origens::conferir_sentido(c, o, texto, &e.tarefa),
+                origens::conferir_valores(c, o, texto, &e.tarefa, &p.outros),
+            )
+        };
+        let (sentido, valores) = tokio::select! {
+            () = cancelar.cancelled() => return p,
+            feitas = conferencias => feitas,
+        };
+        if let Some(f) = sentido {
+            self.anotar_conferencia(e, c, "sentido", &f);
+            p.sentido = f.reprovados;
+        }
+        if let Some(f) = valores {
+            self.anotar_conferencia(e, c, "valores", &f);
+            p.outros.extend(f.reprovados);
+        }
+        p
+    }
+
+    /// Soma o gasto da conferência e a guarda num passo da execução.
+    fn anotar_conferencia<T>(
+        &self,
+        e: &mut Execucao,
+        c: &dyn Cerebro,
+        qual: &str,
+        feita: &origens::Conferencia<T>,
+    ) {
+        if let Some(u) = &feita.uso {
+            e.gasto.somar_uso(u);
+            let precos = self.precificador.as_deref();
+            if let Some(custo) = precos.and_then(|p| p.custo_usd(c.provedor(), c.modelo(), u)) {
+                e.gasto.somar_custo(custo);
+            }
+        }
+        let i = e.novo_passo(
+            TipoPasso::Verificacao,
+            json!({qual: {
+                "modelo": c.modelo(), "perguntados": feita.perguntados,
+                "reprovados": feita.reprovados.len(), "erro": feita.erro,
+            }}),
+        );
+        e.fechar_passo(i);
     }
 
     /// O modelo das chamadas desta execução: o econômico depois da troca (F61.6).
@@ -916,6 +1007,7 @@ impl Agente {
             delegador: None,
             profundidade: 0,
             resumidor: None,
+            conferente: None,
             economico: None,
             classificador_injecao: None,
             governanca: Arc::new(governanca::GovernancaEgress::default()),
@@ -946,6 +1038,7 @@ impl Agente {
             juiz_risco: None,
             ganchos: None,
             pre_parada: pre_parada::Config::default(),
+            conferencia: conferencia::Config::default(),
             porte: None,
             regras_tarefa: None,
             observacoes_turnos: 0,
@@ -1494,6 +1587,13 @@ impl Agente {
     /// esta chamada vale o padrão: exige `testes.rodar` verde depois de mudar arquivos.
     pub fn com_pre_parada(mut self, cfg: pre_parada::Config) -> Self {
         self.pre_parada = cfg;
+        self
+    }
+
+    /// 68.15: confere por código se o documento foi lido, se o pedido foi todo respondido e se
+    /// o fato tem fonte, antes de entregar.
+    pub fn com_conferencia(mut self, cfg: conferencia::Config) -> Self {
+        self.conferencia = cfg;
         self
     }
 
@@ -4230,6 +4330,7 @@ impl Agente {
                     le_memoria: false,
                     conversa: e.conversa_id.clone(),
                     tarefa: None,
+                    apoio: None,
                 };
                 let ganchos: Vec<_> = e
                     .ganchos
@@ -4387,7 +4488,7 @@ impl Agente {
                         continue;
                     }
                     // F40.3: mudou arquivos? Só encerra com `testes.rodar` verde depois disso.
-                    let tem_testes = self.exige_testes(e);
+                    let tem_testes = !e.testes_ficam_com_quem_chamou() && self.exige_testes(e);
                     // Só a execução principal com poder de delegar pede o simplificador
                     // (senão o próprio simplificador entraria em laço).
                     let pode_simplificar = e.pai_id.is_none()
@@ -4470,8 +4571,13 @@ impl Agente {
                             .iter()
                             .filter(|p| p.tipo == TipoPasso::Ferramenta)
                             .all(|p| p.detalhe["nome"].as_str().is_none_or(origens::so_memoria));
+                        let achados = self.conferir_origens(e, &texto, so_a_busca, cancelar).await;
+                        if cancelar.is_cancelled() {
+                            // O topo do laço encerra.
+                            continue;
+                        }
                         let (volta, problemas) =
-                            match origens::decidir(&mut e.origens, &texto, &e.tarefa, so_a_busca) {
+                            match origens::decidir(&mut e.origens, &texto, achados) {
                                 origens::Decisao::Voltar(nota, p) => (Some(nota), p),
                                 origens::Decisao::Entregar(t, p) => {
                                     texto = t;
@@ -4488,6 +4594,31 @@ impl Agente {
                             e.mensagens.push(Mensagem::usuario(nota));
                             continue;
                         }
+                    }
+                }
+                // 68.15: documento lido até o fim, pedido todo respondido, fato com fonte.
+                // Quem pede `sem_juiz_objetivo` já confere a resposta (a revisão de plano lê o
+                // JSON por estágio): conferir aqui de novo só repetia a chamada ao modelo.
+                let mut avisos = Vec::new();
+                if !recusa && e.formato.is_none() && !e.limites.sem_juiz_objetivo {
+                    let mut volta = None;
+                    for a in conferencia::conferir(&self.conferencia, e, &texto, &self.ferramentas)
+                    {
+                        let voltou = matches!(a.acao, conferencia::Acao::Voltar(_));
+                        let i = e.novo_passo(
+                            TipoPasso::Verificacao,
+                            json!({"conferencia": a.qual, "achado": a.detalhe, "voltou": voltou}),
+                        );
+                        e.fechar_passo(i);
+                        match a.acao {
+                            conferencia::Acao::Voltar(nota) => volta = Some(nota),
+                            conferencia::Acao::Avisar(aviso) => avisos.push(aviso),
+                        }
+                    }
+                    if let Some(nota) = volta {
+                        self.descartar_texto(e, &texto, "conferencia").await;
+                        e.mensagens.push(Mensagem::usuario(nota));
+                        continue;
                     }
                 }
                 // F87: com texto de fora não há ferramenta, então não há o que comprovar. Vale pela
@@ -4693,6 +4824,17 @@ impl Agente {
                 // formato pedido fica como o esquema quer.
                 if !recusa && e.formato.is_none() {
                     texto.push_str(&self.acrescimos_das_ferramentas(e, &texto, cancelar).await);
+                }
+                if let (false, None, Some(motivo)) = (recusa, &e.formato, &e.pre_parada.pr_recusado)
+                {
+                    texto.push_str(&format!(
+                        "\n\n⚠️ Aviso: a última tentativa de abrir o pull request falhou. Motivo: {motivo}"
+                    ));
+                }
+                // Os avisos da 68.15 entram só agora: não são texto do modelo para o juiz julgar.
+                for aviso in avisos {
+                    texto.push_str("\n\n");
+                    texto.push_str(&aviso);
                 }
                 e.resposta = Some(texto);
                 let motivo = if recusa {
@@ -4994,6 +5136,9 @@ impl Agente {
                     muda_antes,
                 );
                 if let Some(motivo) = recusa {
+                    if c.nome == pre_parada::ABRIR_PR {
+                        e.pre_parada.tentou_abrir_pr(Some(&motivo));
+                    }
                     e.negadas_risco.insert(c.id.clone(), motivo);
                 }
             }
@@ -5514,6 +5659,12 @@ impl Agente {
             le_memoria: self.ferramentas.perfil("memoria.buscar").is_some(),
             conversa: e.conversa_id.clone(),
             tarefa: self.tarefa_da(e).map(Arc::new),
+            apoio: self.resumidor.clone().map(|cerebro| {
+                Arc::new(apoio::Apoio {
+                    cerebro,
+                    precificador: self.precificador.clone(),
+                }) as Arc<dyn zylos_ferramentas::busca_sentido::ModeloDeApoio>
+            }),
         };
         // O plano muda aqui mesmo (é estado da execução); o resultado já fica pronto.
         let mut prontos: std::collections::HashMap<String, Result<Saida, ErroFerramenta>> =
@@ -5937,6 +6088,7 @@ impl Agente {
             let mut testes_no_fundo = None;
             // Quem roda código e compara a pasta diz se algum arquivo mudou.
             let mut mudou_arquivos = None;
+            let mut filha_sem_testar = false;
             let mut skill_usada: Option<SkillUsada> = None;
             let mut interface = None;
             let mut fontes = Vec::new();
@@ -5957,6 +6109,7 @@ impl Agente {
             let mut comando_falhou = None;
             let mut falha_comando = None;
             let mut detalhe_livro = None;
+            let mut campos_na_tela = None;
             let (mut partes, mut erro) = match r {
                 Ok(s) => {
                     let k = s.comuns();
@@ -5969,9 +6122,14 @@ impl Agente {
                     // Modelo consultado pela ferramenta: tokens e custo entram no pai.
                     let consulta = c.nome == ajudantes::PERGUNTAR
                         || c.nome == conselheiro::PERGUNTAR
-                        || c.nome == achar_na_tela::ACHAR;
+                        || c.nome == achar_na_tela::ACHAR
+                        || c.nome == zylos_ferramentas::busca_sentido::RESUMIR
+                        || c.nome == zylos_ferramentas::explicar::EXPLICAR
+                        || c.nome == zylos_ferramentas::busca_sentido::EMPACOTAR;
                     if filho {
                         lidas_filha = k.fontes_lidas;
+                        filha_sem_testar =
+                            s.dados.as_ref().is_some_and(|d| d["sem_testar"] == true);
                     }
                     diff = k.diff;
                     cartao = s
@@ -6037,6 +6195,14 @@ impl Agente {
                     if c.nome.starts_with("skills.") {
                         skill_usada = k.skill.map(|(nome, versao)| SkillUsada { nome, versao });
                     }
+                    if !erro
+                        && c.nome != interface::TELA
+                        && perfil_c.is_some_and(|p| p.efeito.so_le())
+                        && monta_tela(&e.mensagens)
+                    {
+                        campos_na_tela =
+                            Some(interface::campos_na_tela(&s.partes, s.dados.as_ref()));
+                    }
                     completa = s.completa;
                     (s.partes, erro)
                 }
@@ -6099,6 +6265,9 @@ impl Agente {
                     erro,
                     passou_teste,
                 );
+                if filha_sem_testar {
+                    e.pre_parada.filha_deixou_sem_testar();
+                }
                 // C6/C1: o que foi gravado é conferido antes de encerrar.
                 if rodou && !erro {
                     if let Some(p) = self.ferramentas.perfil(&c.nome) {
@@ -6106,6 +6275,10 @@ impl Agente {
                             e.pre_parada.editou(cam);
                         }
                     }
+                }
+                if rodou && c.nome == pre_parada::ABRIR_PR {
+                    let texto = resumo::texto_de(&partes);
+                    e.pre_parada.tentou_abrir_pr(erro.then_some(texto.as_str()));
                 }
                 // Quem já chamou o simplificador (pelo /simplificar ou por conta própria)
                 // não recebe o pedido de novo.
@@ -6292,6 +6465,8 @@ impl Agente {
             for n in notas {
                 partes.push(Parte::texto(n));
             }
+            // F85.8: os nomes vêm da resposta, então entram antes da cerca de conteúdo externo.
+            partes.extend(campos_na_tela.map(Parte::texto));
             // F14.7: resultado com cara de injeção vai embrulhado e com aviso.
             // F32.1: resultado de rede e de servidor MCP é conteúdo de terceiros, inclusive a
             // mensagem de erro (um cabeçalho ou corpo de resposta pode vir dentro dela).
@@ -6909,6 +7084,9 @@ impl Agente {
             .json();
             let delegou = f.chamada.nome == zylos_ferramentas::DELEGAR;
             let j = e.novo_passo(TipoPasso::Ferramenta, detalhe);
+            if let Some(r) = f.dados.as_ref().and_then(|d| d.get("rastro")) {
+                e.passos[j].detalhe["rastro"] = r.clone();
+            }
             // Subagente aberto pelo programa (F37.15): o custo dele entra no do pai.
             if let Some(cf) = k.custo_usd.filter(|_| delegou) {
                 e.passos[j].custo_usd = Some(cf);
@@ -8248,6 +8426,19 @@ fn ultimo_pedido(e: &Execucao) -> String {
             _ => None,
         })
         .unwrap_or_else(|| e.tarefa.clone())
+}
+
+/// O agente leu o guia das telas ao vivo, ou já escreveu uma nesta conversa.
+fn monta_tela(mensagens: &[Mensagem]) -> bool {
+    mensagens.iter().any(|m| match m {
+        Mensagem::Assistente { partes, chamadas } => {
+            chamadas.iter().any(|c| c.nome == interface::TELA)
+                || partes
+                    .iter()
+                    .any(|p| matches!(p, Parte::Texto { texto } if texto.contains("```openui")))
+        }
+        _ => false,
+    })
 }
 
 fn texto_de(partes: &[Parte]) -> String {

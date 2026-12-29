@@ -13,6 +13,7 @@ use std::time::Instant;
 use anyhow::{anyhow, bail, Context, Result};
 use clap::{Args, Subcommand};
 use serde_json::{json, Value};
+use zylos_egress::recibo;
 use zylos_regressao::{
     agrupar, assinatura_da_falha, carregar_casos, caso_de_execucao, promover, rodar_caso, Contrato,
     DetalheExigido,
@@ -362,12 +363,17 @@ async fn avisar(url: &str, r: &Value) {
         r["falharam"],
         quebrados.join("\n")
     );
+    let aviso = json!({"text": texto, "content": texto, "resumo": r});
+    let destino = recibo::Destino::de_url(recibo::TipoDestino::Conector, url);
+    let consentimento = recibo::Consentimento::Configuracao {
+        chave: "portao:aviso".into(),
+    };
+    if let Err(b) = recibo::registrar(&destino, aviso.to_string().as_bytes(), consentimento) {
+        eprintln!("aviso do portão bloqueado antes do envio: {b:?}");
+        return;
+    }
     if let Ok(c) = crate::http::cliente(std::time::Duration::from_secs(10)) {
-        let _ = c
-            .post(url)
-            .json(&json!({"text": texto, "content": texto, "resumo": r}))
-            .send()
-            .await;
+        let _ = c.post(url).json(&aviso).send().await;
     }
 }
 
