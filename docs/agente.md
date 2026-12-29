@@ -234,7 +234,8 @@ Desde o F25.2 o laço manda ao modelo menos do que o registro conhece, sem perde
   (`plano`, `agente`, `humano`, `matematica`, `projeto`, `programa`) e `ferramentas.abrir`, que lista as outras
   categorias e as abre quando ele pede: por categoria, por nome de ferramenta ou procurando uma
   palavra. Cada servidor MCP é uma categoria (`mcp.github`), e a que passa de 12 ferramentas só
-  abre por nome. O que foi aberto fica na execução e vale nas retomadas. Com 255 ferramentas, a
+  abre por nome. O que foi aberto fica na execução e vale nas retomadas. Quando uma saída grande
+  é guardada (`<<ccr:...>>`), a categoria `contexto` abre sozinha, para o modelo buscar nela. Com 255 ferramentas, a
   primeira volta leva menos de 1.000 tokens de ferramentas (34.21, com teste).
 - **Skills por nome**: quando a lista de skills não cabe, a descrição encurta para a primeira
   frase e depois some, antes de a skill sumir.

@@ -16,7 +16,8 @@ use zylos_pensar::conversa::{
 };
 use zylos_pensar::linguas::ErroProvedor;
 
-struct Roteiro(Mutex<VecDeque<RespostaConversa>>);
+/// As respostas, e as ferramentas oferecidas em cada volta.
+struct Roteiro(Mutex<VecDeque<RespostaConversa>>, Mutex<Vec<Vec<String>>>);
 
 #[async_trait]
 impl Cerebro for Roteiro {
@@ -30,8 +31,10 @@ impl Cerebro for Roteiro {
         &self,
         _: &str,
         _: &[Mensagem],
-        _: &[DefinicaoFerramenta],
+        ferramentas: &[DefinicaoFerramenta],
     ) -> Result<RespostaConversa, ErroProvedor> {
+        let nomes = ferramentas.iter().map(|d| d.nome.clone()).collect();
+        self.1.lock().unwrap().push(nomes);
         Ok(self.0.lock().unwrap().pop_front().unwrap_or(resposta(None)))
     }
 }
@@ -71,11 +74,23 @@ impl Ferramenta for Fixa {
 
 /// O que o modelo recebeu da ferramenta `comando` e da chamada `depois`, se houver.
 async fn rodar(
-    mut registro: Registro,
+    registro: Registro,
     saida: Saida,
     depois: Option<(&str, Value)>,
     ajustar: impl FnOnce(Agente, &mut PedidoExecucao) -> Agente,
 ) -> Vec<String> {
+    rodar_vendo_ofertas(registro, saida, depois, ajustar)
+        .await
+        .0
+}
+
+/// Como [`rodar`], com as ferramentas que o modelo viu em cada volta.
+async fn rodar_vendo_ofertas(
+    mut registro: Registro,
+    saida: Saida,
+    depois: Option<(&str, Value)>,
+    ajustar: impl FnOnce(Agente, &mut PedidoExecucao) -> Agente,
+) -> (Vec<String>, Vec<Vec<String>>) {
     let perfil = Perfil::novo(
         "teste.comando",
         "",
@@ -95,10 +110,12 @@ async fn rodar(
         conversa_id: None,
         espaco_modo: Default::default(),
     };
-    let agente = Agente::novo(Arc::new(Roteiro(Mutex::new(roteiro))), registro);
+    let roteiro = Arc::new(Roteiro(Mutex::new(roteiro), Mutex::default()));
+    let agente = Agente::novo(roteiro.clone(), registro);
     let agente = ajustar(agente, &mut pedido);
     let e = agente.executar(pedido, CancellationToken::new()).await;
-    e.mensagens
+    let resultados = e
+        .mensagens
         .iter()
         .filter_map(|m| match m {
             Mensagem::ResultadoFerramenta { partes, .. } => Some(
@@ -113,7 +130,9 @@ async fn rodar(
             ),
             _ => None,
         })
-        .collect()
+        .collect();
+    let ofertas = roteiro.1.lock().unwrap().clone();
+    (resultados, ofertas)
 }
 
 async fn visto(registro: Registro, saida: Saida) -> String {
@@ -157,6 +176,39 @@ async fn a_falha_no_fim_aparece_e_o_meio_se_recupera() {
     assert!(!r[0].contains("passo 01500"));
     assert!(r[0].chars().count() < 21_500);
     assert!(r[1].contains("passo 01500: ok"), "{}", r[1]);
+}
+
+/// Defeito 304: com mais de 16 ferramentas, o modelo gastava voltas só para abrir a categoria
+/// que o marcador da saída guardada manda usar, e o dinheiro acabava antes da resposta.
+#[tokio::test]
+async fn saida_guardada_ja_mostra_as_ferramentas_de_busca() {
+    let muitas = || {
+        let mut r = Registro::com_embutidas();
+        for i in 0..20 {
+            let p = Perfil::novo(
+                format!("loja.f{i:02}"),
+                "",
+                json!({"type": "object"}),
+                Efeito::Leitura,
+            );
+            r.registrar(Fixa(p, Saida::texto("ok"))).unwrap();
+        }
+        r
+    };
+    let busca = |ofertas: &[Vec<String>]| -> Vec<bool> {
+        ofertas
+            .iter()
+            .map(|v| v.iter().any(|n| n == "contexto.buscar" || n == "buscar"))
+            .collect()
+    };
+    let (_, ofertas) =
+        rodar_vendo_ofertas(muitas(), comando(&registro_longo(), 0), None, |a, _| a).await;
+    assert_eq!(busca(&ofertas), [false, true], "{ofertas:?}");
+    let abriu_o_resto = ofertas[1].iter().any(|n| n.ends_with("f00"));
+    assert!(!abriu_o_resto, "{ofertas:?}");
+    // Saída curta não traz marcador, e a categoria continua fechada.
+    let (_, ofertas) = rodar_vendo_ofertas(muitas(), Saida::texto("ok"), None, |a, _| a).await;
+    assert_eq!(busca(&ofertas), [false, false], "{ofertas:?}");
 }
 
 #[tokio::test]

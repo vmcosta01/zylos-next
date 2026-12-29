@@ -200,12 +200,10 @@ async fn main() {
             }
             let sistema = if busca {
                 "Use as ferramentas para responder. Saídas grandes voltam compactadas: para achar \
-                 algo em qualquer uma delas, abra a categoria contexto (ferramentas.abrir) e use \
-                 contexto.buscar com palavras do que procura."
+                 algo em qualquer uma delas, use contexto.buscar com palavras do que procura."
             } else {
                 "Use as ferramentas para responder. Saídas grandes voltam compactadas com um \
-                 marcador <<ccr:...>>: abra a categoria contexto (ferramentas.abrir) e use \
-                 contexto.recuperar com a chave para ler o que falta."
+                 marcador <<ccr:...>>: use contexto.recuperar com a chave para ler o que falta."
             };
             let e = agente(CerebroRoteiro::novo(roteiro(busca)), reg)
                 .executar(

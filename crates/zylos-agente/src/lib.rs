@@ -3732,7 +3732,7 @@ impl Agente {
             }
             economia::abrir_contexto_se_arquivado(
                 &mut e.categorias_abertas,
-                !e.arquivo_contexto.vazio(),
+                !e.arquivo_contexto.vazio() || ccr::tem_marcador(&e.mensagens),
             );
             let mut definicoes = economia::definicoes_da_volta(
                 &todas,
