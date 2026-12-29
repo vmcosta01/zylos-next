@@ -478,9 +478,14 @@ mod testes {
 
     async fn tarja(d: &tempfile::TempDir, p: Value, ocr: &'static str) -> Result<Saida, String> {
         std::fs::write(d.path().join("a.pdf"), EXEMPLO).unwrap();
-        tarjar(pedido(p), d.path(), ocr, &CancellationToken::new())
-            .await
-            .map_err(|e| e.to_string())
+        tarjar(
+            pedido(p),
+            &d.path().canonicalize().unwrap(),
+            ocr,
+            &CancellationToken::new(),
+        )
+        .await
+        .map_err(|e| e.to_string())
     }
 
     #[tokio::test]
@@ -551,9 +556,14 @@ mod testes {
             let d = tempfile::tempdir().unwrap();
             std::fs::write(d.path().join("v.pdf"), corpo).unwrap();
             let p = pedido(json!({"arquivo": "v.pdf", "termos": [NOME]}));
-            tarjar(p, d.path(), "", &CancellationToken::new())
-                .await
-                .unwrap();
+            tarjar(
+                p,
+                &d.path().canonicalize().unwrap(),
+                "",
+                &CancellationToken::new(),
+            )
+            .await
+            .unwrap();
             let pronto = std::fs::read(d.path().join("v-tarjado.pdf")).unwrap();
             let pagina = Pdf::abrir(pronto).unwrap().pagina(0).unwrap();
             assert!(pagina.achar(&[NOME]).is_empty(), "{giro}");

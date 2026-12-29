@@ -269,9 +269,13 @@ mod testes {
 
     async fn pedir(d: &tempfile::TempDir, p: Value) -> Result<Saida, String> {
         let pedido = serde_json::from_value(p).unwrap();
-        criar(pedido, d.path(), &CancellationToken::new())
-            .await
-            .map_err(|e| e.to_string())
+        criar(
+            pedido,
+            &d.path().canonicalize().unwrap(),
+            &CancellationToken::new(),
+        )
+        .await
+        .map_err(|e| e.to_string())
     }
 
     fn texto(s: &Saida) -> String {

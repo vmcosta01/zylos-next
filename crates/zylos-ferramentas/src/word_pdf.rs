@@ -264,9 +264,13 @@ mod testes {
         let d = tempfile::tempdir().unwrap();
         std::fs::write(d.path().join(nome), conteudo).unwrap();
         let pedido = serde_json::from_value(json!({"arquivo": nome})).unwrap();
-        let saida = converter(&pedido, d.path(), &CancellationToken::new())
-            .await
-            .map_err(|e| e.to_string())?;
+        let saida = converter(
+            &pedido,
+            &d.path().canonicalize().unwrap(),
+            &CancellationToken::new(),
+        )
+        .await
+        .map_err(|e| e.to_string())?;
         let base = nome.rsplit_once('.').unwrap().0;
         let pdf = std::fs::read(d.path().join(format!("{base}.pdf"))).unwrap();
         Ok((format!("{:?}", saida.partes), Pdf::abrir(pdf).unwrap()))
@@ -281,9 +285,13 @@ mod testes {
         for marcas in [false, true] {
             let pedido = json!({"arquivo": "a.rtf", "mostrar_alteracoes": marcas});
             let pedido = serde_json::from_value(pedido).unwrap();
-            let saida = converter(&pedido, d.path(), &CancellationToken::new())
-                .await
-                .unwrap();
+            let saida = converter(
+                &pedido,
+                &d.path().canonicalize().unwrap(),
+                &CancellationToken::new(),
+            )
+            .await
+            .unwrap();
             let aviso = format!("{:?}", saida.partes);
             assert!(aviso.contains("controlada"), "{aviso}");
             assert_eq!(aviso.contains("texto final"), !marcas, "{aviso}");
