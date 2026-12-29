@@ -963,6 +963,7 @@ C17 runbooks/rb-zylos-relogio-vigia.md
 73.7 runbooks/rb-zylos-ponte.md
 73.8 runbooks/rb-zylos-ponte.md
 73.9 runbooks/rb-zylos-ponte.md
+73.10 runbooks/rb-zylos-ponte.md
 73.11 runbooks/rb-zylos-ponte.md
 73.12 runbooks/rb-zylos-ponte.md
 73.13 runbooks/rb-zylos-ponte.md
