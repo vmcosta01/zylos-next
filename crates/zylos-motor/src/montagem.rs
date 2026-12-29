@@ -5,7 +5,7 @@
 //! no formato do arquivo (blocos quantizados); só vetores pequenos viram `f32`.
 
 use crate::atencao::PesosAtencaoMotor;
-use crate::blocos::MatrizBlocos;
+use crate::blocos::{MatrizBlocos, TipoBloco};
 use crate::carregador::{ConfigQwen4, ErroCarregar, Leitor};
 use crate::fusao_ple::PesosPleMotor;
 use crate::gdn::{LayoutGdn, PesosGdnMotor};
@@ -13,16 +13,37 @@ use crate::hiperconexoes::PesosHcMotor;
 use crate::indexador::PesosIndexadorMotor;
 use crate::linear::Linear;
 use crate::moe::{CamadaMoeQ4k, EspecialistaQ4k};
+use crate::sob_demanda::{ArquivoEspecialistas, FonteArquivo, LocalEspecialista, Trecho};
 use crate::tronco::{CamadaMotor, MisturaMotor, ModeloMotor};
+use std::sync::Arc;
 
 /// Monta o `ModeloMotor` completo a partir do leitor e da configuração.
 pub fn montar<R: std::io::Read + std::io::Seek>(
     l: &mut Leitor<R>,
     c: &ConfigQwen4,
 ) -> Result<ModeloMotor, ErroCarregar> {
+    montar_com(l, c, None)
+}
+
+/// Como [`montar`], mas os especialistas roteados não são lidos agora: cada
+/// camada guarda só onde eles estão no arquivo e os lê de `arquivo` (com o
+/// cache dele) quando o roteador os escolhe. O resto do modelo vai para a RAM.
+pub fn montar_no_disco<R: std::io::Read + std::io::Seek>(
+    l: &mut Leitor<R>,
+    c: &ConfigQwen4,
+    arquivo: Arc<ArquivoEspecialistas>,
+) -> Result<ModeloMotor, ErroCarregar> {
+    montar_com(l, c, Some(&arquivo))
+}
+
+fn montar_com<R: std::io::Read + std::io::Seek>(
+    l: &mut Leitor<R>,
+    c: &ConfigQwen4,
+    disco: Option<&Arc<ArquivoEspecialistas>>,
+) -> Result<ModeloMotor, ErroCarregar> {
     let mut camadas = Vec::with_capacity(c.camadas);
     for i in 0..c.camadas {
-        camadas.push(montar_camada(l, c, i)?);
+        camadas.push(montar_camada(l, c, i, disco)?);
     }
     let embed = l.linear("token_embd.weight", c.vocab, c.dim)?;
     let lm_head = if l.tem("output.weight") {
@@ -48,6 +69,7 @@ fn montar_camada<R: std::io::Read + std::io::Seek>(
     l: &mut Leitor<R>,
     c: &ConfigQwen4,
     i: usize,
+    disco: Option<&Arc<ArquivoEspecialistas>>,
 ) -> Result<CamadaMotor, ErroCarregar> {
     let p = format!("blk.{i}.");
     let ple = if c.ple_camadas.contains(&i) {
@@ -58,7 +80,7 @@ fn montar_camada<R: std::io::Read + std::io::Seek>(
     let hc_atencao = montar_hc(l, &format!("{p}hc_attn"), c)?;
     let mistura = montar_mistura(l, &p, c, i)?;
     let hc_ffn = montar_hc(l, &format!("{p}hc_ffn"), c)?;
-    let moe = montar_moe(l, &p, c)?;
+    let moe = montar_moe(l, &p, c, i, disco)?;
     Ok(CamadaMotor {
         ple,
         hc_atencao,
@@ -347,9 +369,28 @@ fn montar_moe<R: std::io::Read + std::io::Seek>(
     l: &mut Leitor<R>,
     p: &str,
     c: &ConfigQwen4,
+    camada: usize,
+    disco: Option<&Arc<ArquivoEspecialistas>>,
 ) -> Result<CamadaMoeQ4k, ErroCarregar> {
     let roteador = l.vetor(&format!("{p}ffn_gate_inp.weight"), c.especialistas * c.dim)?;
-    let especialistas = if l.tem(&format!("{p}ffn_gate_up_exps.weight")) {
+    let fusos = l.tem(&format!("{p}ffn_gate_up_exps.weight"));
+    if let Some(arquivo) = disco {
+        let locais = locais_especialistas(l, p, c, fusos)?;
+        let camada = u16::try_from(camada)
+            .map_err(|_| ErroCarregar::Metadado(format!("camada {camada} fora de u16")))?;
+        let fonte = FonteArquivo::nova(Arc::clone(arquivo), camada, c.dim, locais)?;
+        let compartilhado = montar_compartilhado(l, p, c)?;
+        let portao = l.vetor(&format!("{p}ffn_gate_inp_shexp.weight"), c.dim)?;
+        return Ok(CamadaMoeQ4k::com_fonte(
+            roteador,
+            Arc::new(fonte),
+            c.top_k,
+            compartilhado,
+            portao,
+            c.dim,
+        )?);
+    }
+    let especialistas = if fusos {
         montar_especialistas_fusos(l, p, c)?
     } else {
         montar_especialistas_separados(l, p, c)?
@@ -364,6 +405,85 @@ fn montar_moe<R: std::io::Read + std::io::Seek>(
         portao,
         c.dim,
     )?)
+}
+
+/// Onde estão, no arquivo, as três matrizes de cada especialista roteado.
+/// Mesmo recorte de linhas de [`montar_especialistas_fusos`] e
+/// [`montar_especialistas_separados`], sem ler os pesos.
+fn locais_especialistas<R: std::io::Read + std::io::Seek>(
+    l: &mut Leitor<R>,
+    p: &str,
+    c: &ConfigQwen4,
+    fusos: bool,
+) -> Result<Vec<LocalEspecialista>, ErroCarregar> {
+    let nome_baixo = format!("{p}ffn_down_exps.weight");
+    conferir_dims(l, &nome_baixo, &[c.ff, c.dim, c.especialistas])?;
+    let mut locais = Vec::with_capacity(c.especialistas);
+    if fusos {
+        let nome = format!("{p}ffn_gate_up_exps.weight");
+        conferir_dims(l, &nome, &[c.dim, 2 * c.ff, c.especialistas])?;
+        for e in 0..c.especialistas {
+            locais.push(LocalEspecialista {
+                porta: trecho(l, &nome, e * 2 * c.ff, c.ff)?,
+                cima: trecho(l, &nome, e * 2 * c.ff + c.ff, c.ff)?,
+                baixo: trecho(l, &nome_baixo, e * c.dim, c.dim)?,
+            });
+        }
+    } else {
+        let nome_porta = format!("{p}ffn_gate_exps.weight");
+        let nome_cima = format!("{p}ffn_up_exps.weight");
+        conferir_dims(l, &nome_porta, &[c.dim, c.ff, c.especialistas])?;
+        conferir_dims(l, &nome_cima, &[c.dim, c.ff, c.especialistas])?;
+        for e in 0..c.especialistas {
+            locais.push(LocalEspecialista {
+                porta: trecho(l, &nome_porta, e * c.ff, c.ff)?,
+                cima: trecho(l, &nome_cima, e * c.ff, c.ff)?,
+                baixo: trecho(l, &nome_baixo, e * c.dim, c.dim)?,
+            });
+        }
+    }
+    Ok(locais)
+}
+
+/// `linhas` linhas do tensor `nome` a partir da linha `inicio`, como posição
+/// absoluta no arquivo (início do tensor + `inicio` × bytes da linha).
+fn trecho<R: std::io::Read + std::io::Seek>(
+    l: &Leitor<R>,
+    nome: &str,
+    inicio: usize,
+    linhas: usize,
+) -> Result<Trecho, ErroCarregar> {
+    let info = l
+        .gguf()
+        .tensor(nome)
+        .ok_or_else(|| ErroCarregar::Falta(nome.to_string()))?;
+    let tipo = TipoBloco::de_ggml(info.tipo).ok_or(ErroCarregar::Tipo {
+        nome: nome.to_string(),
+        codigo: info.tipo,
+    })?;
+    let colunas = info
+        .dims
+        .first()
+        .and_then(|&d| usize::try_from(d).ok())
+        .unwrap_or(0);
+    let fora = || ErroCarregar::Metadado(format!("tensor {nome}: trecho na linha {inicio} fora"));
+    let bytes_da_linha = tipo.bytes_da_linha(colunas).ok_or_else(fora)?;
+    let fim = inicio
+        .checked_add(linhas)
+        .and_then(|f| f.checked_mul(bytes_da_linha))
+        .and_then(|f| u64::try_from(f).ok())
+        .ok_or_else(fora)?;
+    if fim > info.bytes {
+        return Err(fora());
+    }
+    let desloc = u64::try_from(inicio * bytes_da_linha).map_err(|_| fora())?;
+    let posicao = info.posicao.checked_add(desloc).ok_or_else(fora)?;
+    Ok(Trecho {
+        tipo,
+        posicao,
+        linhas,
+        colunas,
+    })
 }
 
 /// Especialistas a partir de `ffn_gate_up_exps.weight` (dims `[dim, 2*ff, E]`):

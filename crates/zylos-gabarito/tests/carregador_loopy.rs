@@ -12,7 +12,8 @@ use std::sync::Arc;
 use loopy_core::{set_ref_compute, CpuQwen4Model, CpuQwen4State};
 use loopy_gguf::{build_mini_qwen4_gguf, GgufFile, MiniQwen4Spec};
 use zylos_motor::carregador::{ConfigQwen4, Leitor};
-use zylos_motor::montagem::montar;
+use zylos_motor::montagem::{montar, montar_no_disco};
+use zylos_motor::sob_demanda::ArquivoEspecialistas;
 use zylos_motor::tronco::{passo, EstadoMotor};
 
 #[test]
@@ -91,4 +92,39 @@ fn mini_qwen4_aberto_pelo_carregador_bate_com_o_loopy() {
         assert!(maior <= 1e-3, "token {pos}: logits divergem ({maior})");
     }
     eprintln!("maior diferença: {maior}");
+}
+
+#[test]
+fn especialistas_lidos_do_disco_dao_os_mesmos_logits_da_memoria() {
+    let bytes = build_mini_qwen4_gguf(&MiniQwen4Spec::default());
+    let caminho =
+        std::env::temp_dir().join(format!("mini-qwen4-disco-{}.gguf", std::process::id()));
+    std::fs::write(&caminho, &bytes).unwrap();
+
+    let mut leitor = Leitor::novo(Cursor::new(bytes.clone())).unwrap();
+    let config = ConfigQwen4::do_gguf(leitor.gguf()).unwrap();
+    let na_memoria = montar(&mut leitor, &config).unwrap();
+
+    // Orçamento pequeno de propósito: força faltas e despejos no cache.
+    let arquivo = ArquivoEspecialistas::abrir(&caminho, 4 << 20).unwrap();
+    let mut leitor = Leitor::novo(Cursor::new(bytes)).unwrap();
+    let no_disco = montar_no_disco(&mut leitor, &config, Arc::clone(&arquivo)).unwrap();
+
+    let mut e1 = EstadoMotor::novo(&na_memoria);
+    let mut e2 = EstadoMotor::novo(&no_disco);
+    let ple = vec![0.25f32; config.ple_dim];
+    for pos in 0..24 {
+        let tok = (pos * 37 + 11) % 250;
+        let a = passo(&na_memoria, &mut e1, tok, pos, Some(&ple)).unwrap();
+        let b = passo(&no_disco, &mut e2, tok, pos, Some(&ple)).unwrap();
+        assert_eq!(a.logits, b.logits, "token {pos}: disco difere da memória");
+    }
+    let stats = arquivo.estatisticas();
+    eprintln!("cache: {stats:?}");
+    assert!(stats.faltas > 0, "nenhum especialista foi lido do disco");
+    assert!(
+        stats.acertos > 0 && stats.despejos > 0,
+        "o cache não foi exercitado: {stats:?}"
+    );
+    let _ = std::fs::remove_file(&caminho);
 }
