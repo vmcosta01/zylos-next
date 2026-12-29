@@ -580,8 +580,8 @@ mod testes {
     #[tokio::test]
     async fn ler_com_numero_de_linha_diz_em_que_parte_ela_esta() {
         let pasta = tempfile::tempdir().unwrap();
-        // 100 caracteres por linha: 50 linhas por parte, 8 partes.
-        let conteudo = format!("{}\n", "x".repeat(99)).repeat(400);
+        // 100 caracteres por linha: 50 linhas por parte, 8 partes. A última não tem quebra.
+        let conteudo = vec!["x".repeat(99); 400].join("\n");
         let caminho = escrever(pasta.path(), "linhas.txt", &conteudo);
         let ctx = contexto(pasta.path().to_path_buf());
         for (de, ate, dica) in [
