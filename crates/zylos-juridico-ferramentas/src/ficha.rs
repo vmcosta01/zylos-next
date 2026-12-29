@@ -161,6 +161,20 @@ pub fn numeros_em(texto: &str) -> Vec<Numero> {
     achados
 }
 
+/// As partes de um processo já lido no PJe; vazio se não foi lido ou se está em segredo de justiça.
+pub fn partes_do_processo(casa: &Path, tenant: &str, numero: &Numero) -> Result<Vec<String>> {
+    let lidos = pje::guardados(casa, tenant, numero)?;
+    let mut partes: Vec<String> = lidos
+        .iter()
+        .flatten()
+        .flat_map(|g| &g.processo.partes)
+        .map(|p| p.nome.clone())
+        .collect();
+    partes.sort();
+    partes.dedup();
+    Ok(partes)
+}
+
 /// Os dados de um tenant num instante, para montar uma ou várias fichas.
 pub struct Fichas {
     casa: PathBuf,
@@ -204,23 +218,14 @@ impl Fichas {
             .into_iter()
             .map(|n| {
                 let processo = n.formatado();
-                let lidos = pje::guardados(&self.casa, &self.tenant, &n)?;
-                let mut partes: Vec<String> = lidos
-                    .iter()
-                    .flatten()
-                    .flat_map(|g| &g.processo.partes)
-                    .map(|p| p.nome.clone())
-                    .collect();
-                partes.sort();
-                partes.dedup();
                 Ok(Conhecido {
                     baixado: self
                         .vistos
                         .iter()
                         .any(|v| v.processo == processo && v.baixado),
                     tribunal: n.sigla(),
+                    partes: partes_do_processo(&self.casa, &self.tenant, &n)?,
                     processo,
-                    partes,
                 })
             })
             .collect()

@@ -121,7 +121,7 @@ fn paginas_dos_processos(paginas: &[Pagina]) -> BTreeMap<String, Value> {
 }
 
 /// As páginas do caderno inteiro: `listar` sem cliente só traz as gerais.
-fn todas(c: &Cerebro) -> Result<Vec<Pagina>, Erro> {
+pub(crate) fn todas(c: &Cerebro) -> Result<Vec<Pagina>, Erro> {
     let mut paginas = c.listar(None)?;
     for cliente in c.clientes()? {
         let dele = c.listar(Some(&cliente))?;

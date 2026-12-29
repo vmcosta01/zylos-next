@@ -21,7 +21,7 @@ use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
 use zylos_agente::{Agente, EstadoExecucao, PedidoExecucao};
 use zylos_exemplos::{
-    agente, limites, modelo_real, resultados, ultimo_resultado, CerebroRoteiro, Volta,
+    agente, cerebro, limites, modelo_real, resultados, ultimo_resultado, CerebroRoteiro, Volta,
 };
 use zylos_ferramentas::Registro;
 use zylos_regua_cerebro::base::Base;
@@ -41,6 +41,13 @@ const SISTEMA_UNICA: &str = "Você ajuda um escritório de advocacia. Procure a 
 cerebro.buscar antes de responder, e use só o que ela trouxer. Copie nomes, números e datas \
 como estão na fonte. Se um valor mudou com o tempo, dê só o que vale hoje. Se a resposta não \
 estiver nos trechos, escreva só `Não achei`.";
+
+/// As buscas que o agente da prova usa.
+enum Buscas {
+    /// Documentos e lembranças, como antes da F89.
+    Separadas(NoIndice, Memoria),
+    Unica(Arc<Unica>),
+}
 
 /// As respostas já dadas, pelo texto da pergunta.
 struct Respostas(HashMap<String, Resposta>);
@@ -64,9 +71,15 @@ async fn main() -> Result<(), String> {
     let embeddings = zylos_rag::do_ambiente(&|n| std::env::var(n).ok());
     println!("busca por significado: {}\n", embeddings.nome());
     let so_a_unica = std::env::var("ZYLOS_CEREBRO_BUSCA").is_ok_and(|v| v == "unica");
-    let documentos = NoIndice::documentos(embeddings.clone(), &fontes).await?;
-    let memoria = Memoria::nova(embeddings.clone(), &fontes).await?;
-    let unica = Arc::new(Unica::nova(embeddings, &fontes).await?);
+    // Preparar uma busca por significado leva dezenas de minutos: só a que vai ser usada.
+    let buscas = if so_a_unica {
+        Buscas::Unica(Arc::new(Unica::nova(embeddings, &fontes).await?))
+    } else {
+        Buscas::Separadas(
+            NoIndice::documentos(embeddings.clone(), &fontes).await?,
+            Memoria::nova(embeddings, &fontes).await?,
+        )
+    };
 
     let arquivo = std::env::var_os("ZYLOS_CEREBRO_RESPOSTAS").map(PathBuf::from);
     let mut guardadas = match &arquivo {
@@ -78,17 +91,19 @@ async fn main() -> Result<(), String> {
         if guardadas.contains_key(&p.pergunta) || (arquivo.is_some() && !modelo_real()) {
             continue;
         }
-        let (agente, sistema) = if so_a_unica {
-            (montar_unica(&unica, &p.cliente)?, SISTEMA_UNICA)
-        } else {
-            (montar(&documentos, &memoria)?, SISTEMA)
+        let (agente, sistema) = match &buscas {
+            Buscas::Unica(unica) => (montar_unica(unica, &p.cliente)?, SISTEMA_UNICA),
+            Buscas::Separadas(documentos, memoria) => (montar(documentos, memoria)?, SISTEMA),
         };
         match responder(&agente, sistema, &p.pergunta).await {
-            Ok((texto, buscas)) => {
-                let texto = memoria.com_fontes(&texto);
+            Ok(dada) => {
+                let texto = match &buscas {
+                    Buscas::Unica(_) => dada.texto.clone(),
+                    Buscas::Separadas(_, memoria) => memoria.com_fontes(&dada.texto),
+                };
                 println!("{}/{} {}\n{texto}\n", i + 1, perguntas.len(), p.id);
                 if let Some(a) = &arquivo {
-                    guardar(a, &p.pergunta, &texto, &buscas)?;
+                    guardar(a, &p.pergunta, &texto, &dada)?;
                 }
                 guardadas.insert(p.pergunta.clone(), texto);
             }
@@ -156,6 +171,8 @@ fn montar(documentos: &NoIndice, memoria: &Memoria) -> Result<Agente, String> {
 }
 
 /// O agente só com `cerebro.buscar`. O roteiro busca e copia o primeiro trecho com a marca.
+/// Com modelo real, a resposta passa por ele de novo, num pedido à parte (F89.5 e F89.13), como
+/// no gateway quando o bot não tem `juiz`.
 fn montar_unica(unica: &Arc<Unica>, cliente: &str) -> Result<Agente, String> {
     let mut registro = Registro::novo();
     registro
@@ -173,15 +190,23 @@ fn montar_unica(unica: &Arc<Unica>, cliente: &str) -> Result<Agente, String> {
         let trecho = achado.split_once('\n').map_or("Não achei", |(_, t)| t);
         Volta::Texto(format!("{trecho} {marca}"))
     });
-    Ok(agente(roteiro, registro))
+    let a = agente(roteiro.clone(), registro);
+    Ok(if modelo_real() {
+        a.com_conferente(cerebro(roteiro))
+    } else {
+        a
+    })
 }
 
-/// A resposta e o que cada busca devolveu ao modelo.
-async fn responder(
-    agente: &Agente,
-    sistema: &str,
-    pergunta: &str,
-) -> Result<(String, Vec<String>), String> {
+struct Dada {
+    texto: String,
+    /// O que cada busca devolveu ao modelo.
+    buscas: Vec<String>,
+    /// O que cada conferência da resposta deu: quantos perguntados, quantos reprovados, o erro.
+    conferencias: Vec<Value>,
+}
+
+async fn responder(agente: &Agente, sistema: &str, pergunta: &str) -> Result<Dada, String> {
     let e = agente
         .executar(
             PedidoExecucao {
@@ -202,8 +227,19 @@ async fn responder(
         .iter()
         .filter_map(|m| ultimo_resultado(std::slice::from_ref(m)))
         .collect();
+    let conferencias = e
+        .passos
+        .iter()
+        .map(|p| &p.detalhe)
+        .filter(|d| d["sentido"].is_object() || d["valores"].is_object())
+        .cloned()
+        .collect();
     match e.resposta {
-        Some(r) if e.estado == EstadoExecucao::Concluida => Ok((r, buscas)),
+        Some(texto) if e.estado == EstadoExecucao::Concluida => Ok(Dada {
+            texto,
+            buscas,
+            conferencias,
+        }),
         _ => Err(format!("{:?}: {}", e.estado, e.erro.unwrap_or_default())),
     }
 }
@@ -246,7 +282,8 @@ fn entender(texto: &str) -> Resposta {
     }
 }
 
-/// Uma linha `{"pergunta", "resposta", "buscas"}` por pergunta; as buscas são só para conferir. Arquivo que ainda não existe é vazio.
+/// Uma linha `{"pergunta", "resposta", "buscas", "conferencias"}` por pergunta; as duas últimas
+/// são só para conferir. Arquivo que ainda não existe é vazio.
 fn ler(arquivo: &Path) -> Result<HashMap<String, String>, String> {
     let texto = match std::fs::read_to_string(arquivo) {
         Ok(t) => t,
@@ -265,13 +302,11 @@ fn ler(arquivo: &Path) -> Result<HashMap<String, String>, String> {
         .collect()
 }
 
-fn guardar(
-    arquivo: &Path,
-    pergunta: &str,
-    resposta: &str,
-    buscas: &[String],
-) -> Result<(), String> {
-    let linha = json!({"pergunta": pergunta, "resposta": resposta, "buscas": buscas});
+fn guardar(arquivo: &Path, pergunta: &str, resposta: &str, dada: &Dada) -> Result<(), String> {
+    let linha = json!({
+        "pergunta": pergunta, "resposta": resposta,
+        "buscas": dada.buscas, "conferencias": dada.conferencias,
+    });
     std::fs::OpenOptions::new()
         .create(true)
         .append(true)
