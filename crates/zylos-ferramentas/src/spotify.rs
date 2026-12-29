@@ -235,7 +235,7 @@ impl Ferramenta for Ler {
                 .collect(),
             "tocando" => {
                 let v = s.ler("me/player", &[]).await?;
-                if v.is_null() {
+                if v["item"].is_null() {
                     return Ok(Saida::texto("Nada tocando."));
                 }
                 json!({

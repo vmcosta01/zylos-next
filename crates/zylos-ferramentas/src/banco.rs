@@ -320,9 +320,11 @@ impl Banco {
                 .ler(pluggy, &format!("v2/transactions{pagina}"))
                 .await?;
             todos.extend(itens(&v["results"]).cloned());
-            match v["next"].as_str() {
-                Some(p) if p.starts_with('?') => pagina = p.to_string(),
-                _ => return Ok((todos, false)),
+            // Só a consulta: o endereço que o serviço mandar não é seguido.
+            match v["next"].as_str().map(|p| p.split_once('?')) {
+                Some(Some((_, consulta))) => pagina = format!("?{consulta}"),
+                Some(None) => return Ok((todos, true)),
+                None => return Ok((todos, false)),
             }
         }
         Ok((todos, true))

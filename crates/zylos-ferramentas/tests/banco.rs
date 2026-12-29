@@ -52,7 +52,7 @@ async fn responder(
         "/v2/transactions" => json!({ "results": [
             { "date": "2026-12-01", "description": "Pix 33333333333 Mercado", "amount": -212.45, "currencyCode": "BRL", "category": "Mercado" },
             { "date": "2026-12-01", "description": "Rendimento", "amount": 0.1, "currencyCode": "BRL" },
-        ], "next": "?accountId=c1&after=2" }),
+        ], "next": "https://api.pluggy.ai/v2/transactions?accountId=c1&after=2" }),
         _ => return (StatusCode::NOT_FOUND, Json(json!({}))),
     };
     (StatusCode::OK, Json(v))
