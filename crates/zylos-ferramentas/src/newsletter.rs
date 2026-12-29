@@ -60,7 +60,7 @@ pub fn ferramentas(b: Brevo) -> Vec<Arc<dyn Ferramenta>> {
                     "properties": {
                         "assunto": texto("o assunto da campanha"),
                         "previa": { "type": "string", "description": "o texto de prévia, se houver" },
-                        "html": { "type": "string", "description": "o conteúdo em HTML" },
+                        "html": { "type": "string", "minLength": 1, "description": "o conteúdo em HTML" },
                         "arquivo": texto("arquivo .html da pasta de trabalho"),
                         "lista": id("a lista"),
                         "remetente": id("quem assina"),

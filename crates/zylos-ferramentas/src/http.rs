@@ -432,6 +432,10 @@ pub async fn enviar(
         None => {
             // Sem corpo: usa os bytes da URL completa (inclui consulta) como dado de saída.
             let b = url.as_str().as_bytes().to_vec();
+            // Sem dizer que o corpo é vazio, a Microsoft e o Spotify recusam POST e PUT.
+            if matches!(p.metodo.as_str(), "POST" | "PUT" | "PATCH") {
+                pedido = pedido.header(reqwest::header::CONTENT_LENGTH, 0);
+            }
             (pedido, b)
         }
     };

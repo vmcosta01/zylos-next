@@ -14,6 +14,7 @@ pub mod a2a;
 pub mod acordar;
 pub mod agentes_externos;
 pub mod ambiente;
+pub mod anuncios;
 pub mod argumentos;
 pub mod armazem;
 pub mod arquivos;
@@ -96,6 +97,7 @@ pub const MEMORIA_LIBERADA: &str = "Liberado com aprovação:";
 pub mod edu_render;
 pub mod guardados;
 pub mod meta;
+pub mod microsoft;
 pub mod midia;
 pub mod mobile;
 #[cfg(feature = "navegador")]
@@ -938,6 +940,12 @@ impl Registro {
         }
         for f in spotify::ferramentas(spotify::Enderecos::default()) {
             r.registrar_arc(f).expect("spotify é válida");
+        }
+        for f in microsoft::ferramentas(microsoft::Enderecos::default()) {
+            r.registrar_arc(f).expect("microsoft é válida");
+        }
+        for f in anuncios::ferramentas(anuncios::Enderecos::default()) {
+            r.registrar_arc(f).expect("anuncios é válida");
         }
         for f in midia::do_ambiente(ambiente) {
             r.registrar_arc(f).expect("midia é válida");
