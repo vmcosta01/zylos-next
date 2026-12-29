@@ -121,9 +121,12 @@ fn especialistas_lidos_do_disco_dao_os_mesmos_logits_da_memoria() {
         let b = passo(&no_disco, &mut e2, tok, pos, Some(&ple)).unwrap();
         assert_eq!(a.logits, b.logits, "token {pos}: disco difere da memória");
     }
+    arquivo.aguardar_adiantamentos();
     let stats = arquivo.estatisticas();
     eprintln!("cache: {stats:?}");
     assert!(stats.faltas > 0, "nenhum especialista foi lido do disco");
+    // A passada adivinha os especialistas da camada seguinte e os lê antes.
+    assert!(stats.adiantados > 0, "nada foi adiantado: {stats:?}");
     assert!(
         stats.acertos > 0 && stats.despejos > 0,
         "o cache não foi exercitado: {stats:?}"

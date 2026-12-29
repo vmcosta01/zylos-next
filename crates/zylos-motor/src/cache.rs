@@ -24,6 +24,8 @@ pub struct Estatisticas {
     pub despejos: u64,
     /// Bytes atualmente ocupados pelos especialistas guardados.
     pub bytes_em_uso: usize,
+    /// Especialistas guardados por adiantamento (lidos antes do pedido).
+    pub adiantados: u64,
 }
 
 impl Estatisticas {
@@ -85,9 +87,27 @@ impl CacheEspecialistas {
 
         self.estatisticas.faltas = self.estatisticas.faltas.saturating_add(1);
         let dados = carregar()?;
+        Ok(self.inserir(chave, dados))
+    }
+
+    /// Guarda um especialista lido por adiantamento, sem contar acerto nem
+    /// falta. Devolve `false` (e não muda nada) se a chave já está no cache
+    /// ou se o pedaço é maior que o orçamento.
+    pub fn guardar(&mut self, chave: Chave, dados: Vec<u8>) -> bool {
+        if self.entradas.contains_key(&chave) || dados.len() > self.orcamento {
+            return false;
+        }
+        self.inserir(chave, dados);
+        self.estatisticas.adiantados = self.estatisticas.adiantados.saturating_add(1);
+        true
+    }
+
+    /// Insere uma chave ausente, despejando os menos recentes até caber. Se
+    /// o pedaço é maior que o orçamento, devolve-o sem guardar.
+    fn inserir(&mut self, chave: Chave, dados: Vec<u8>) -> Arc<[u8]> {
         let tamanho = dados.len();
         if tamanho > self.orcamento {
-            return Ok(Arc::from(dados.into_boxed_slice()));
+            return Arc::from(dados.into_boxed_slice());
         }
 
         while self.estatisticas.bytes_em_uso.saturating_add(tamanho) > self.orcamento {
@@ -108,7 +128,7 @@ impl CacheEspecialistas {
         self.estatisticas.bytes_em_uso = self.estatisticas.bytes_em_uso.saturating_add(tamanho);
         let arco: Arc<[u8]> = Arc::from(dados.into_boxed_slice());
         self.entradas.insert(chave, (Arc::clone(&arco), ordem));
-        Ok(arco)
+        arco
     }
 
     /// Devolve as estatísticas atuais do cache.

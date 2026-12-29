@@ -168,6 +168,7 @@ pub fn passo_mtp(
         &mut res_hc,
         posicao,
         &mut marcas,
+        None,
     )?;
     // 6. Cabeça MTP -> cabeça de logits compartilhada.
     let logits = if com_logits {

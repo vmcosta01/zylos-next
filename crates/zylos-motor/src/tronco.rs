@@ -148,6 +148,7 @@ pub fn rodar_camada(
     res_hc: &mut [f32],
     posicao: usize,
     marcas: &mut Vec<Vec<f32>>,
+    proxima: Option<&CamadaMotor>,
 ) -> Result<(), ErroPassada> {
     let (hc, dim) = (camada.hc_ffn.hc, camada.hc_ffn.dim);
     // 4.3 Fusão PLE (só nas camadas com ple).
@@ -185,6 +186,12 @@ pub fn rodar_camada(
     marcas.push(res_hc.to_vec());
     // Mistura de entrada do FFN -> MoE + especialista compartilhado -> combinação.
     let (cur, inject) = hiperconexoes::misturar_entrada(&camada.hc_ffn, res_hc)?;
+    // Adivinha os especialistas da próxima camada com o estado de agora e
+    // pede que sejam lidos do disco enquanto este MoE e a próxima mistura
+    // são calculados (RouterLookahead do Tundra). Só muda o cache.
+    if let Some(p) = proxima {
+        p.moe.adiantar(&cur)?;
+    }
     let ffn = camada.moe.aplicar(&cur)?;
     hiperconexoes::combinar_saida(res_hc, &ffn, &inject, hc, dim)?;
     marcas.push(res_hc.to_vec());
@@ -222,6 +229,7 @@ pub fn passo(
             &mut res_hc,
             posicao,
             &mut marcas,
+            m.camadas.get(idx + 1),
         )?;
     }
     // 4.8 Cabeça final.

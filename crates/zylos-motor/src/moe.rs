@@ -123,6 +123,10 @@ pub trait FonteEspecialistas: Send + Sync + std::fmt::Debug {
     /// Especialista `i`, já pronto para `aplicar`; erro se `i` não existe
     /// ou se a leitura falhar.
     fn especialista(&self, i: usize) -> Result<Arc<EspecialistaQ4k>, ErroPassada>;
+    /// Aviso de que os especialistas `indices` devem ser pedidos em breve: a
+    /// fonte pode lê-los antes, sem bloquear quem chama. O padrão não faz
+    /// nada (especialistas já na memória).
+    fn adiantar(&self, _indices: &[usize]) {}
 }
 
 /// Especialistas todos na memória.
@@ -289,6 +293,16 @@ impl CamadaMoeQ4k {
             .iter()
             .map(|&i| (i, probs[i] / denominador))
             .collect())
+    }
+
+    /// Adivinha os especialistas desta camada a partir de `x` (o estado da
+    /// camada anterior, como o RouterLookahead do Tundra) e pede à fonte que
+    /// os leia antes. Não muda nenhum resultado: só o que já está no cache.
+    pub fn adiantar(&self, x: &[f32]) -> Result<(), ErroPassada> {
+        let escolhidos = self.escolher(x)?;
+        let indices: Vec<usize> = escolhidos.iter().map(|&(i, _)| i).collect();
+        self.especialistas.adiantar(&indices);
+        Ok(())
     }
 
     /// Avalia a camada em `x` (de tamanho `dim`).
