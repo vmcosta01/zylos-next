@@ -1,8 +1,8 @@
 # HANDOFF F56 — Ideias da rodada de 40 repositórios
 
-> **Situação em 2026-12-25:** 17 itens no registro: 16 concluídos ✅, 1 com código pronto e sem prova em uso real 🟡.
+> **Situação em 2026-12-29:** 17 itens no registro: 15 concluídos ✅, 2 com defeito aberto 🟡 (56.1 e 56.9).
 
-**Plano:** [PLANO-100](../PLANO-100.md) · **Registro:** [TRACKRECORD](../TRACKRECORD.md)
+**Plano:** [PLANO-100](../PLANO-100.md) · **Registro:** [TRACKRECORD](../TRACKRECORD.md) · **Auditoria:** [f56-audit](../../evals/audits/f56-audit.md)
 
 ## 1. Contexto Aprovado
 
@@ -33,14 +33,14 @@ A análise e os créditos estão em `docs/reverse-engineering/rodada-40-repos-20
 
 ## 3. Blockers Conhecidos
 
-- 56.13: código pronto, falta prova em uso real. O registro mostra o resultado do teste de 21/12 com Sonnet 5.5 (completo 12/12, mínimo 8/12), mas o aceite esperado é o relatório A/B de custo e acerto dos dois modos nas tarefas padrão, e o registro não confirma esse relatório.
-- Os demais 16 itens estão ✅ concluídos com prova no registro, sem blocker registrado.
+- 56.1: duas rotinas de nome comprido viram o mesmo mod, e a segunda grava por cima (defeito 276).
+- 56.9: se o provedor manda esperar zero, o rodízio insiste na mesma chave sem parar (defeito 273).
+- Os demais 15 itens estão ✅ concluídos com prova no registro, sem blocker registrado.
 
 ## 4. Próximo Passo Esperado
 
-1. Completar a prova em uso real do item 56.13: gerar o relatório A/B de custo e acerto dos dois modos (harness completo e mínimo) nas tarefas padrão dos benchmarks F25/F36.
-2. Confirmar, no registro, que o relatório A/B do item 56.13 foi produzido e que o item pode passar de 🟡 para ✅.
-3. Revisar a fase como um todo, conferindo se os 17 itens estão todos ✅ antes de encerrar a F56.
+1. Consertar os defeitos 273 e 276, com um teste para cada um, e passar 56.1 e 56.9 a ✅.
+2. Revisar a fase como um todo, conferindo se os 17 itens estão todos ✅ antes de encerrar a F56.
 
 ## 5. Perguntas Abertas
 
