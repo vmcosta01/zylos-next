@@ -191,3 +191,16 @@ Medido no CI em 27/12/2026, com as mesmas perguntas. O vetor é do pedido com a 
 | palavras e sentido, reordenados | 35 de 36 | 0,810 | 5,7 s |
 
 A reordenação acha mais duas e ficou de fora pela espera. Esses números são da lista de conversas, antes de ela se juntar aos outros lugares na lista única. Na ordem da lista única, o caminho que a pessoa usa, também são 33 de 36 entre os 8 primeiros, com menos acertos no primeiro lugar (14 contra 21; MRR 0,579), medido no CI em 28/12/2026.
+
+### Conversas curtas (defeito 249)
+
+No PC do dono, em 28/12/2026, a busca achou 0 de 5 perguntas curtas e 2 de 5 frases em cinco conversas inventadas. A causa era a nota mínima de semelhança: ela escondia a conversa certa. Sem a nota mínima, a lista só ordena.
+
+Medido no mesmo PC em 29/12/2026, com o modelo de verdade, na lista fechada de `conversas-curtas.json` (20 conversas inventadas, duas perguntas cada, com outras palavras):
+
+| pergunta | no primeiro | nos 3 primeiros | nos 5 primeiros |
+|---|---|---|---|
+| curta | 19 de 20 | 19 | 20 |
+| frase | 5 de 20 | 17 | 19 |
+
+As dez perguntas do teste que tinha falhado passaram: a conversa certa ficou entre as 3 primeiras em todas, e em primeiro em 8. O ponto fraco são as frases: qualquer palavra em comum com outra conversa põe essa outra na frente. As 36 perguntas públicas ainda não foram medidas de novo depois desta mudança.
