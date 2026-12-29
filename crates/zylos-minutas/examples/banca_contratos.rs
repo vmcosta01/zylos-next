@@ -78,8 +78,11 @@ fn conferir(pasta: &Path, acervo: Option<&Acervo>) -> Resultado<()> {
                 format!("{}\n\n{}", montar::minuta(&c), montar::relatorio(&c))
             })
         } else if let Some(texto) = de(&contratos, &nome) {
-            revisao::ler(&resposta)
-                .map(|r| conferencia::relatorio(&conferencia::conferir(r, &texto, acervo)))
+            revisao::ler(&resposta).map(|r| {
+                let mut c = conferencia::conferir(r, &texto, acervo);
+                conferencia::conferir_cobertura(&mut c, &linhas_de_texto(&texto));
+                conferencia::relatorio(&c)
+            })
         } else {
             continue;
         };

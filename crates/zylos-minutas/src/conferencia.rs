@@ -10,7 +10,9 @@ use zylos_juridico::normas::{resolver_alias, sem_acento};
 use zylos_juridico::vencidas::procurar;
 use zylos_juridico::verificar::{verificar, verificar_so_artigos, Acervo, Item, Veredito};
 use zylos_word::edicao::{Acao, Pedido};
+use zylos_word::vista::Linha;
 
+use crate::clausulas::{com_conteudo, inventadas, sem_parecer, todos};
 use crate::revisao::{Ponto, Revisao, Tipo};
 
 /// A revisão depois da conferência, com o que uma pessoa ainda precisa olhar.
@@ -20,18 +22,30 @@ pub struct Conferida {
     pub avisos: Vec<String>,
     /// O começo de cada artigo citado. O artigo existir não prova que ele trata do problema.
     pub leis: Vec<String>,
+    /// As cláusulas que o modelo não disse ter lido.
+    pub sem_parecer: Vec<String>,
 }
 
 /// Confere cada ponto e põe os de risco alto primeiro.
 pub fn conferir(mut revisao: Revisao, contrato: &str, acervo: Option<&Acervo>) -> Conferida {
     let mut avisos = Vec::new();
     let mut leis = Vec::new();
+    if revisao.lado.trim().is_empty() {
+        avisos.push("a revisão não diz de que lado foi feita".to_string());
+    }
     if acervo.is_none() && revisao.pontos.iter().any(|p| !p.base.trim().is_empty()) {
         avisos.push("sem acervo de leis: nenhuma base foi conferida".to_string());
     }
     for ponto in &mut revisao.pontos {
         if let Some(acervo) = acervo {
             conferir_base(ponto, acervo, &mut avisos, &mut leis);
+            if ponto.tipo == Tipo::Ilegal && ponto.base.is_empty() {
+                avisos.push(format!(
+                    "cláusula {}: o ponto diz que é ilegal, mas nenhuma lei foi confirmada; \
+                     confira antes de usar",
+                    ponto.clausula
+                ));
+            }
         }
         conferir_vencidas(ponto, &mut avisos);
         conferir_trecho(ponto, contrato, &mut avisos);
@@ -42,6 +56,29 @@ pub fn conferir(mut revisao: Revisao, contrato: &str, acervo: Option<&Acervo>) -
         revisao,
         avisos,
         leis,
+        sem_parecer: Vec::new(),
+    }
+}
+
+/// Confere se cada cláusula do contrato ganhou parecer ou ponto, e avisa das que faltam.
+pub fn conferir_cobertura(c: &mut Conferida, linhas: &[Linha]) {
+    let todas = todos(linhas);
+    let pareceres = c.revisao.clausulas.iter().map(|p| &p.clausula);
+    let pontos = c.revisao.pontos.iter().map(|p| &p.clausula);
+    let citadas = pareceres.chain(pontos).map(String::as_str);
+    c.sem_parecer = sem_parecer(com_conteudo(linhas), citadas);
+    if !c.sem_parecer.is_empty() {
+        c.avisos.push(format!(
+            "a revisão não diz que leu estas cláusulas; confira você: {}",
+            c.sem_parecer.join(", ")
+        ));
+    }
+    let inventadas = inventadas(&todas, &c.revisao.clausulas);
+    if !inventadas.is_empty() {
+        c.avisos.push(format!(
+            "há parecer de cláusula que não existe no contrato: {}",
+            inventadas.join(", ")
+        ));
     }
 }
 
@@ -374,6 +411,14 @@ pub fn relatorio(c: &Conferida) -> String {
         for ponto in negociaveis {
             saida.push_str(&format!("\n### Cláusula {}\n", ponto.clausula));
             escrever_ponto(&mut saida, ponto);
+        }
+    }
+    if !c.revisao.clausulas.is_empty() {
+        saida.push_str("\n## Cláusula por cláusula\n");
+        for p in &c.revisao.clausulas {
+            let linha = format!("- {}: {}. {}", p.clausula, p.efeito.nome(), p.nota);
+            saida.push_str(linha.trim_end());
+            saida.push('\n');
         }
     }
     for (titulo, itens) in [

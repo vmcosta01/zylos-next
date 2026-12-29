@@ -169,7 +169,7 @@ A guarda apaga só com `--sim` e deixa um registro mínimo que prova a exclusão
 | 66.2 | Número CNJ completo: dígito verificador (módulo 97) e tribunal pelo J.TR | `crates/zylos-juridico/src/cnj.rs` |
 | 66.3 | `zylos-cli processo <CNJ>` pelo DataJud: capa e movimentações pela API pública do CNJ | `crates/zylos-juridico-ferramentas/src/processo.rs` e `crates/zylos-juridico/src/datajud.rs` |
 | 66.4 | DJEN por nome de parte ou empresa: pela API oficial (`nomeParte`, sem captcha) | `crates/zylos-juridico/src/djen_parte.rs` e `apps/zylos-cli/src/djen_parte.rs` |
-| 66.7 | Vigência no tempo: quarto veredito ⏳ quando a redação citada não valia na data dos fatos | `crates/zylos-juridico/src/vigencia.rs` |
+| 66.7 | Vigência no tempo: quarto veredito ⏳ quando a redação citada, ou a própria norma, não valia na data dos fatos (`zylos-cli ato fatos <ANO>`, `ano_fatos` no grafo do `exner`, `--ano-fatos` no `citacoes`) | `crates/zylos-juridico/src/vigencia.rs` |
 | 66.11 | Anonimizar na origem em processo sigiloso: a máscara da 35.7 passa a cobrir número, nomes e OAB | `crates/zylos-egress/src/anonimizar.rs` e `crates/zylos-agente/src/mascara_provedor.rs` |
 | 66.12 | Hash de prova e fonte que mudou: SHA-256 dos autos e de cada peça no `zylos-cli autos` | `crates/zylos-juridico/src/hashes.rs` |
 | 66.13 | Índice dos autos com página e linha para o agente navegar | `crates/zylos-juridico/src/indice_autos.rs` |

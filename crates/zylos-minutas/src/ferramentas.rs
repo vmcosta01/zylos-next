@@ -98,9 +98,23 @@ fn perfil_marcar() -> Perfil {
             "properties": {
                 "arquivo": {"type": "string", "description": "O .docx original."},
                 "autor": {"type": "string", "description": "Nome que aparece nas marcas (o advogado)."},
-                "lado": {"type": "string"},
+                "lado": {"type": "string", "description": "Quem a revisão defende. Se ninguém disse, escolha e explique em premissa."},
                 "premissa": {"type": "string", "description": "Por que este lado, se ninguém disse."},
                 "resumo": {"type": "string"},
+                "clausulas": {
+                    "type": "array",
+                    "description": "O parecer de cada cláusula numerada do contrato. A que faltar volta como não lida.",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "clausula": {"type": "string", "description": "O número."},
+                            "efeito": {"type": "string", "enum": ["favorece", "contra", "neutra"]},
+                            "nota": {"type": "string", "description": "Até doze palavras."}
+                        },
+                        "required": ["clausula", "efeito"],
+                        "additionalProperties": false
+                    }
+                },
                 "pontos": {
                     "type": "array",
                     "minItems": 1,
@@ -124,7 +138,7 @@ fn perfil_marcar() -> Perfil {
                     }
                 }
             },
-            "required": ["arquivo", "pontos"],
+            "required": ["arquivo", "lado", "clausulas", "pontos"],
             "additionalProperties": false
         }),
         Efeito::EscritaLocal,
@@ -217,8 +231,16 @@ impl Ferramenta for Marcar {
             "lado": texto(&a, "lado"),
             "premissa": texto(&a, "premissa"),
             "resumo": texto(&a, "resumo"),
+            "clausulas": a.get("clausulas").cloned().unwrap_or_else(|| json!([])),
             "pontos": a["pontos"].clone(),
         }))?;
+        if revisao.lado.trim().is_empty() {
+            return Err(ErroFerramenta::ArgumentosInvalidos(
+                "falta o lado: diga em `lado` quem a revisão defende; se ninguém disse, escolha e \
+                 explique em `premissa`"
+                    .into(),
+            ));
+        }
         let autor = Some(texto(&a, "autor"))
             .filter(|n| !n.trim().is_empty())
             .unwrap_or(&self.1.autor);
@@ -248,8 +270,17 @@ impl Ferramenta for Marcar {
             Some(_) => "",
             None => "Nenhuma mudança entrou no Word e nenhum .docx foi gravado. ",
         };
+        let faltam = if feito.sem_parecer.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "Faltou o parecer das cláusulas {}: leia cada uma e chame de novo com a revisão \
+                 completa. ",
+                feito.sem_parecer.join(", ")
+            )
+        };
         Ok(Saida::texto(format!(
-            "{aviso}Gravei {}.\n\n{}",
+            "{faltam}{aviso}Gravei {}.\n\n{}",
             nomes.join(", "),
             feito.relatorio
         )))

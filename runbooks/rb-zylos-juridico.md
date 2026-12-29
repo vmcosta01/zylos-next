@@ -156,6 +156,7 @@ Sai com 1 quando o certificado é PARCIAL. Nada entra na peça fora do grafo.
 E veja a ficha do tipo de peça:
 `zylos-cli peca ficha [NOME]`
 5. Para um ato judicial, registre as decisões e confira o manifesto:
+`zylos-cli ato fatos <ANO>` (o ano em que os fatos aconteceram)
 `zylos-cli ato decidir --por <POR> <QUESTAO> <RESULTADO>`
 `zylos-cli ato pronto --acervo <ACERVO> <DOCUMENTO>`
 O manifesto diz se está pronto ou o que falta; sai com 1 se não estiver pronto.
@@ -176,6 +177,7 @@ Precisa do `ffmpeg` e do `whisper-cli`. O texto sai com o tempo de cada fala.
 | `zylos-cli peca ficha [NOME]` | Mostra a ficha de uma peça ou lista todas |
 | `zylos-cli peca conferir <ARQUIVO>` | Confere se a peça tem o que a ficha pede |
 | `zylos-cli peca estrategia [CASO]` | Gera o pedido de estratégia ou lê a resposta do modelo |
+| `zylos-cli ato fatos <ANO>` | Guarda o ano dos fatos, para o `ato pronto` ver se a lei citada já valia |
 | `zylos-cli ato pronto --acervo <ACERVO> <DOCUMENTO>` | Manifesto do documento: pronto ou o que falta |
 | `zylos-cli audiencia <ARQUIVO> --modelo <MODELO>` | Transcreve a audiência com o whisper.cpp |
 | `zylos-cli banca-juridica --casos <CASOS> --trabalho <TRABALHO> pedidos` | Gera os pedidos para o modelo avaliado |
@@ -198,6 +200,8 @@ Precisa do `ffmpeg` e do `whisper-cli`. O texto sai com o tempo de cada fala.
 | Súmula sempre ⚠️ | Compilações de súmulas são parciais | Não trate ausência como erro |
 | `zylos-cli exner` saiu com 1 | Certificado PARCIAL | Confira o que falta no certificado antes de usar a peça |
 | `zylos-cli ato pronto` saiu com 1 | Falta decisão, tese enfrentada, trecho ou conferência | Veja o que o manifesto aponta e complete |
+| Citação com ⏳ | A redação citada, ou a própria lei, é posterior aos fatos; ou o texto só foi revogado depois deles | Leia a redação da época na fonte e cite essa; se a de hoje se aplica mesmo, registre a conferência |
+| "falta o ano dos fatos" ou "vigência não conferida" | O ato, ou o grafo do `exner` (campo `ano_fatos`), não diz o ano | Rode `zylos-cli ato fatos <ANO>`, ou ponha `"ano_fatos": 2015` no grafo |
 | Pedido sem a barra não foi reconhecido | Mensagem longa ou sem o nome do comando | Digite o comando com a barra |
 | Conversa comum virou comando | Reconhecimento de pedido sem a barra | Desligue com `ZYLOS_INTENCAO=0` |
 | Segmento marcado `«?revisar»` | Baixa confiança na transcrição | Ouça o trecho e corrija o texto |
@@ -209,6 +213,7 @@ Precisa do `ffmpeg` e do `whisper-cli`. O texto sai com o tempo de cada fala.
 - 🔴 só vale com a norma completa no acervo. Fora disso, o veredito é ⚠️.
 - A transcrição de audiência roda só no processador e só nesta máquina. Não há caminho para serviço de transcrição na nuvem.
 - A NFS-e nacional pede aprovação digitada a cada emissão e a cada cancelamento.
+- O ⏳ vem das notas do acervo ("Redação dada pela Lei nº 13.467, de 2017"). Texto sem nota não gera ⏳, então a falta do sinal não prova que a redação valia. Quem cita só o artigo ou o caput não recebe ⏳ por causa de inciso ou parágrafo incluído depois: cite a parte. As leis de processo ficam de fora: valem na data do ato processual, não na dos fatos.
 - O `exner` nunca declara a peça pronta sozinho: o espelho e o contraditório ainda precisam confirmar.
 - O código não oferece um comando para conferir a peça no Word do PC.
 
