@@ -12,13 +12,14 @@
 //!
 //! Cada mudança é um commit com metadados (`zylos: {json}` no corpo), e só estas camadas são
 //! graváveis: o conjunto `heldout` do portão fica fora daqui de propósito. Não existe
-//! operação de apagar; arquivar é mover para `arquivo/`. Desfazer é `git revert`, de um
+//! operação de apagar, fora o [`Conhecimento::esquecer`] que a pessoa pede; arquivar é mover para
+//! `arquivo/`. Desfazer é `git revert`, de um
 //! commit ou de tudo que mudou sozinho desde uma data ([`Conhecimento::desfazer_automaticas`]).
 //!
 //! As chamadas ao `git` são síncronas e rápidas (milissegundos); quem está num runtime
 //! assíncrono deve chamá-las dentro de `spawn_blocking`.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -27,6 +28,9 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::erro::{ErroEvolucao, Resultado};
+
+mod esquecer;
+pub use esquecer::{Limpar, Trecho};
 
 /// As camadas graváveis, na ordem em que aparecem no repositório.
 pub const CAMADAS: &[&str] = &["bruto", "wiki", "memoria", "skills", "caderno", "arquivo"];
@@ -346,8 +350,9 @@ impl Conhecimento {
     /// Um commit pelo id (completo ou abreviado).
     pub fn commit(&self, id: &str) -> Resultado<Commit> {
         validar_id(id)?;
+        let hoje = self.id_de_hoje(id)?;
         let saida = self
-            .git(&["show", "-s", "--format=%H%x1f%cI%x1f%B%x1e", id, "--"])
+            .git(&["show", "-s", "--format=%H%x1f%cI%x1f%B%x1e", &hoje, "--"])
             .map_err(|_| ErroEvolucao::CommitDesconhecido(id.to_string()))?;
         let mut c = analisar_log(&saida)
             .into_iter()
@@ -384,7 +389,8 @@ impl Conhecimento {
     /// O diff de um commit, para o cartão de aprovação e o resumo.
     pub fn diff(&self, id: &str) -> Resultado<String> {
         validar_id(id)?;
-        self.git(&["show", "--format=", "--no-color", id, "--"])
+        let hoje = self.id_de_hoje(id)?;
+        self.git(&["show", "--format=", "--no-color", &hoje, "--"])
     }
 
     /// Volta atrás um commit (`git revert`). Devolve o commit novo.
@@ -421,10 +427,10 @@ impl Conhecimento {
         let ja: HashSet<String> = todos
             .iter()
             .filter_map(|c| match c.meta.as_ref().map(|m| &m.origem) {
-                Some(Origem::Desfazer { alvo }) => Some(alvo.clone()),
+                Some(Origem::Desfazer { alvo }) => Some(self.id_de_hoje(alvo)),
                 _ => None,
             })
-            .collect();
+            .collect::<Resultado<_>>()?;
         let mut feitos = Vec::new();
         for c in todos {
             let sozinha = c.meta.as_ref().is_some_and(|m| m.origem.sozinha());
@@ -485,8 +491,12 @@ impl Conhecimento {
     }
 
     fn git(&self, args: &[&str]) -> Resultado<String> {
-        let saida = Command::new("git")
-            .arg("-C")
+        saida_de(&mut self.comando(args), &args.join(" "))
+    }
+
+    fn comando(&self, args: &[&str]) -> Command {
+        let mut git = Command::new("git");
+        git.arg("-C")
             .arg(&self.raiz)
             .args([
                 "-c",
@@ -504,22 +514,23 @@ impl Conhecimento {
             ])
             .args(args)
             .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .output()
-            .map_err(|e| ErroEvolucao::Git {
-                comando: args.join(" "),
-                saida: format!(
-                    "não deu para rodar o git ({e}); instale o git para ligar a evolução"
-                ),
-            })?;
-        if !saida.status.success() {
-            return Err(ErroEvolucao::Git {
-                comando: args.join(" "),
-                saida: String::from_utf8_lossy(&saida.stderr).trim().to_string(),
-            });
-        }
-        Ok(String::from_utf8_lossy(&saida.stdout).into_owned())
+            .env("GIT_TERMINAL_PROMPT", "0");
+        git
     }
+}
+
+fn saida_de(git: &mut Command, comando: &str) -> Resultado<String> {
+    let saida = git.output().map_err(|e| ErroEvolucao::Git {
+        comando: comando.to_string(),
+        saida: format!("não deu para rodar o git ({e}); instale o git para ligar a evolução"),
+    })?;
+    if !saida.status.success() {
+        return Err(ErroEvolucao::Git {
+            comando: comando.to_string(),
+            saida: String::from_utf8_lossy(&saida.stderr).trim().to_string(),
+        });
+    }
+    Ok(String::from_utf8_lossy(&saida.stdout).into_owned())
 }
 
 fn criar_pai(p: &Path) -> Resultado<()> {
@@ -771,5 +782,65 @@ mod testes {
         assert_eq!(v.len(), 1);
         assert_eq!(v[0].meta.as_ref(), Some(&meta));
         assert_eq!(v[0].motivo, "Lembra que a pessoa usa vírgula decimal");
+    }
+
+    fn tudo_no_git(c: &Conhecimento) -> String {
+        c.git(&["cat-file", "--batch-all-objects", "--batch"])
+            .unwrap()
+    }
+
+    #[test]
+    fn esquecer_tira_das_versoes_antigas_e_o_desfazer_continua_valendo() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = Conhecimento::abrir(dir.path().join("conhecimento")).unwrap();
+        let gravar = |motivo: &str, caminho: &str, texto: &str| {
+            let m = Mudanca {
+                origem: Origem::automatica("teste"),
+                motivo: motivo.into(),
+                acao: None,
+                escritas: vec![Escrita::texto(caminho, texto)],
+            };
+            c.gravar(&m).unwrap().unwrap()
+        };
+        let um = gravar("Um", "wiki/a.md", "Zebulon paga.\nA luz vence dia 10.\n");
+        let dois = gravar("Sobre o Zebulon", "wiki/a.md", "A luz vence dia 12.\n");
+        let fica = gravar("Fica", "memoria/outro/m.md", "Zebulon é de outro.\n");
+        let tres = gravar("Três", "wiki/b.md", "Nada.\n");
+        let desfeito = c.desfazer(&tres.id).unwrap();
+        assert!(tudo_no_git(&c).contains("Zebulon paga"));
+        std::fs::write(c.raiz().join("wiki/mao.md"), "À mão.\n").unwrap();
+
+        let limpar = |t: Trecho<'_>, texto: &str| {
+            let olha = !matches!(t, Trecho::Arquivo(a) if a.starts_with("memoria/outro/"));
+            let tem = olha && texto.contains("Zebulon");
+            let linhas = texto.lines().filter(|l| !l.contains("Zebulon"));
+            tem.then(|| linhas.map(|l| format!("{l}\n")).collect())
+        };
+        assert_eq!(c.esquecer(&limpar).unwrap(), 2);
+        let tudo = tudo_no_git(&c);
+        assert_eq!(tudo.matches("Zebulon").count(), 1, "só o do outro fica");
+        assert!(tudo.contains("A luz vence dia 10."));
+        assert_eq!(c.ler("wiki/mao.md").unwrap().unwrap(), "À mão.\n");
+        assert!(c.ler("memoria/outro/m.md").unwrap().is_some());
+
+        // O id antigo leva ao novo, inteiro ou abreviado, também depois da segunda vez.
+        let novo = c.commit(&dois.id).unwrap();
+        assert_ne!(novo.id, dois.id);
+        assert_eq!(novo.motivo, "Motivo apagado a pedido");
+        assert_eq!((novo.quando, novo.meta), (dois.quando, dois.meta));
+        assert_eq!(c.esquecer(&limpar).unwrap(), 0);
+        let dia_10 = |_: Trecho<'_>, t: &str| t.contains("dia 10").then(|| "Outra.\n".into());
+        assert_eq!(c.esquecer(&dia_10).unwrap(), 1);
+        assert_eq!(c.commit(&um.id[..10]).unwrap().motivo, "Um");
+        assert_eq!(c.commit(&novo.id).unwrap().quando, dois.quando);
+        assert!(c.diff(&um.id).unwrap().contains("Outra."));
+
+        // O que já estava desfeito não é desfeito de novo.
+        let desfeitos = c.desfazer_automaticas(um.quando).unwrap();
+        assert_eq!(desfeitos.len(), 3);
+        assert_eq!(c.commit(&desfeito.id).unwrap().motivo, "Desfaz: Três");
+        assert!(c.commit(&fica.id).is_ok());
+        assert_eq!(c.ler("wiki/a.md").unwrap(), None);
+        assert!(!c.git(&["fsck"]).unwrap().contains("missing"));
     }
 }

@@ -39,6 +39,7 @@ mod sentido;
 const MIGRACOES: &[&str] = &[
     include_str!("../migracoes/busca_conversas/001_inicial.sql"),
     include_str!("../migracoes/busca_conversas/002_sentido.sql"),
+    include_str!("../migracoes/busca_conversas/003_sem_aviso.sql"),
 ];
 
 /// Quantas letras de cada mensagem em volta do trecho vão com ele (F89.4).
