@@ -348,7 +348,12 @@ impl CamadaMoeQ4k {
             }
         }
         let mut saida = vec![0.0f32; self.dim];
-        for (parcial, &(_, peso)) in parciais.iter().flatten().zip(escolhidos.iter()) {
+        for (parcial, &(indice, peso)) in parciais.iter().zip(escolhidos.iter()) {
+            // Cada posição foi preenchida num dos dois laços acima.
+            let parcial = parcial.as_ref().ok_or(ErroPassada::Tamanho {
+                esperado: self.dim,
+                recebido: indice,
+            })?;
             for (s, &v) in saida.iter_mut().zip(parcial.iter()) {
                 *s += peso * v;
             }
