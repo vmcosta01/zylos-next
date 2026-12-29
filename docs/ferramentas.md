@@ -39,7 +39,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`servico`](#servico) | 1 |
 | [`skills`](#skills) | 10 |
 | [`testes`](#testes) | 2 |
-| [`video`](#video) | 2 |
+| [`video`](#video) | 3 |
 | [`web`](#web) | 2 |
 
 ## agente
@@ -350,6 +350,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
+| `video.editar` | escrita local | `altura`, `entradas`*, `fim`, `fixa`, `inicio`, `largura`, `legenda`, `misturar`, `operacao`*, `saida`*, `som` | Edita vídeo nesta máquina: corta, junta, legenda, troca o som ou muda o formato e o tamanho. Grava sempre um arquivo novo; o original não muda. |
 | `video.info` | leitura | `caminho`* | Obtém metadados de um arquivo de vídeo local (duração, resolução, fps, codec, áudio). |
 | `video.quadros` | leitura | `caminho`*, `fim`, `inicio`, `lado_max`, `momentos`, `quadros` | Extrai quadros de um vídeo em momentos específicos e retorna como imagens JPEG com marca de tempo. |
 

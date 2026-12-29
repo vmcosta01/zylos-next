@@ -89,8 +89,9 @@ nem para transcrição de vídeo.
 | --- | --- | --- |
 | F39.93 | `video.info` e `video.quadros`: dados e quadros de um vídeo local (precisam do ffmpeg) | `crates/zylos-ferramentas/src/video.rs` |
 | F39.96 | Sem ffmpeg ou ffprobe, o erro diz o que falta | `crates/zylos-ferramentas/src/video.rs` |
+| 93.2 | `video.editar`: corta, junta, legenda, troca o som e muda formato ou tamanho; grava sempre um arquivo novo | `crates/zylos-ferramentas/src/video/editar.rs` |
 | 34.7 | RAG multimodal: figuras, tabelas e equações ligadas à seção, cada uma num trecho próprio | `crates/zylos-rag/src/marcar.rs`, `modal.rs`, `pdf_pagina.rs`; `crates/zylos-word/src/equacao.rs` |
 | F39.91 | Modelo que não vê imagem passa a "enxergar por texto" (legenda automática, opcional), em vez de receber `[imag` | — |
 | F39.92 | Sessão com muitas capturas de tela não estoura o limite de contexto nem o custo: imagens grandes são reduzidas | `zylos-ferramentas/src/orcamento_imagem.rs` |
 
-Itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real: 34.7 e F39.91.
+Itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real: 34.7, F39.91 e 93.2.
