@@ -100,3 +100,12 @@ Continuam 🟡:
 - F39.93 + F39.96: o ffmpeg ausente é avisado e três quadros com marca de tempo chegaram ao modelo. Falta um modelo de
   verdade descrever o vídeo.
 - 80.5: compila no macOS, mas os cinco testes de unidade só existem no Linux; no Windows não roda nenhum.
+
+Aceites trocados em 29/12/2026, com o sim do Victor, porque os antigos eram vagos ou não tinham como ser provados: 32.6,
+33.17, F39.81, 42.17, 50.10 e 71.27. O texto novo está em `docs/PLANO-100.md`. Seguem 🟡:
+
+- 32.6: em 30 noites simuladas, com 20 memórias, cada mudança veio num cartão com o antes e o depois, a recusa não mexeu
+  em nada, as 20 versões anteriores ficaram guardadas e a busca achou 20 de 20 no começo e no fim. Mas o coordenador ainda
+  podia trocar uma memória direto, sem cartão nem cópia (defeito 272). Passou com o conserto, que ainda não está no master.
+- 42.17: a fila avisa, uma vez por commit, quem edita `docs/TRACKRECORD.md` direto; ganhou teste em
+  `crates/zylos-prs/src/ciclo.rs`. Falta o modelo de verdade seguir uma lição do caderno.
