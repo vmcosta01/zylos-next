@@ -64,7 +64,7 @@ def booleano(alvo, outro, operacao):
 A ferramenta devolve as medidas e o estado de cada peça.
 
 - Compare as três medidas com o pedido, uma por uma. O volume ajuda a achar furo que não furou.
-- "pedaços soltos" ou "malha aberta" numa peça que devia ser uma só é defeito: volte aos passos 1 a 4.
+- "pedaços soltos" ou "malha não fecha" numa peça que devia ser uma só é defeito: volte aos passos 1 a 4.
 - Plano, folha e tecido são abertos de propósito, e um cenário tem vários objetos.
 - Medida certa não prova forma certa: peça também a `imagem` e olhe.
 - Não diga que a peça está pronta com um defeito desses em aberto: conte à pessoa.

@@ -98,10 +98,11 @@ impl Ferramenta for Compactar {
 
         let _vaga = crate::fundo::vaga_pesada("modelo3d.compactar".into(), ctx).await?;
         let r = rodar(&programa, args, &raiz, 10, 4).await?;
-        let pronto = criado(&raiz, novo).filter(|_| r.codigo_saida == 0);
-        let pronto = pronto.ok_or_else(|| {
-            ErroFerramenta::falhou(format!("o gltfpack parou: {}", ultimas_linhas(&r)))
-        })?;
+        let pronto = criado(&raiz, novo)
+            .filter(|_| r.codigo_saida == 0)
+            .ok_or_else(|| {
+                ErroFerramenta::falhou(format!("o gltfpack parou: {}", ultimas_linhas(&r)))
+            })?;
         let bytes = |p| {
             std::fs::metadata(p)
                 .map(|m| m.len())

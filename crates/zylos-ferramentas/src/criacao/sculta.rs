@@ -117,12 +117,24 @@ impl Ferramenta for Sculta {
 
         let _vaga = crate::fundo::vaga_pesada("sculta.criar".into(), ctx).await?;
         let r = rodar(&sculta, args, &raiz, 5, 4).await?;
-        let resposta: Resposta = serde_json::from_str(r.saida.trim()).unwrap_or_default();
-        let faltou = criados.iter().any(|c| criado(&raiz, c).is_none());
-        if r.codigo_saida != 0 || faltou {
-            let erro = resposta.error.unwrap_or_else(|| ultimas_linhas(&r));
+        // Um aviso solto antes do JSON não pode esconder a conferência.
+        let lida = r.saida.find('{').map(|i| r.saida[i..].trim());
+        let resposta: Resposta = lida
+            .and_then(|j| serde_json::from_str(j).ok())
+            .unwrap_or_default();
+        let faltou = criados.iter().find(|c| criado(&raiz, c).is_none());
+        if r.codigo_saida != 0 || faltou.is_some() {
+            let mut erro = resposta.error.unwrap_or_else(|| ultimas_linhas(&r));
+            if let Some(f) = faltou.filter(|_| r.codigo_saida == 0) {
+                erro = format!("não criou {f}. {erro}");
+            }
             return Err(ErroFerramenta::falhou(format!("o Sculta parou: {erro}")));
         }
+        let pecas = resposta.pecas();
+        let conferida = match pecas.is_empty() {
+            true => "\nO Sculta não informou as medidas: a peça não foi conferida.".into(),
+            false => conferencia(&pecas, a["modelo"].as_str()),
+        };
 
         let avisos: String = resposta
             .warnings
@@ -131,9 +143,8 @@ impl Ferramenta for Sculta {
             .map(|v| format!("\nAviso: {}", v.as_str().map_or(v.to_string(), Into::into)))
             .collect();
         let mut saida = Saida::texto(format!(
-            "Pronto: {}.{}{avisos}",
-            criados.join(" e "),
-            conferencia(&resposta.pecas(), a["modelo"].as_str())
+            "Pronto: {}.{conferida}{avisos}",
+            criados.join(" e ")
         ))
         .com_dados(json!({ "modelo": a["modelo"], "imagem": a["imagem"] }));
         let imagem = a["imagem"].as_str().and_then(|i| criado(&raiz, i));

@@ -26,13 +26,15 @@ def conferir(objeto, cena_avaliada):
     bm.from_mesh(malha)
     bm.transform(objeto.matrix_world)
     avaliado.to_mesh_clear()
+    # Ponto solto não vai para o arquivo e não conta na medida.
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
     lados = [[f(v.co[i] for v in bm.verts) for i in range(3)] for f in (min, max)]
     tamanho = [b - a for a, b in zip(*lados)]
     # Quem lê o arquivo junta os pontos iguais; sem isto, malha fechada pareceria aberta.
     bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=max(tamanho) * 1e-6)
     pedacos, vistos = 0, set()
     for v in bm.verts:
-        if v in vistos or not v.link_faces:
+        if v in vistos:
             continue
         pedacos += 1
         fila = [v]

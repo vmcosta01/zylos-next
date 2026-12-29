@@ -20,7 +20,7 @@ impl Peca {
     fn defeitos(&self) -> Vec<String> {
         let mut d = Vec::new();
         if self.abertas > 0 {
-            d.push(format!("malha aberta ({} arestas)", self.abertas));
+            d.push(format!("malha não fecha ({} arestas)", self.abertas));
         } else if self.volume < 0.0 {
             d.push("faces viradas para dentro".into());
         }
@@ -102,7 +102,7 @@ mod testes {
     fn defeito_e_dito_e_volume_de_malha_aberta_nao() {
         let t = conferencia(&[peca(2, 4, 12.0)], Some("a.STL"));
         assert!(
-            t.contains("malha aberta (4 arestas), 2 pedaços soltos"),
+            t.contains("malha não fecha (4 arestas), 2 pedaços soltos"),
             "{t}"
         );
         assert!(!t.contains("volume"), "{t}");

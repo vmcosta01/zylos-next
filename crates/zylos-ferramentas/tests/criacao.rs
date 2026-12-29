@@ -161,7 +161,7 @@ async fn conferencia_aponta_peca_partida_e_aberta() {
         (
             "aberta.glb",
             plano.into(),
-            &["2 × 2 × 0, malha aberta (4 arestas)"][..],
+            &["2 × 2 × 0, malha não fecha (4 arestas)"][..],
         ),
         (
             "avesso.glb",
@@ -216,7 +216,7 @@ async fn sculta_cria_confere_e_aponta_a_linha() {
     std::fs::write(p.join("fora.txt"), "segredo").unwrap();
     for (roteiro, esperado) in [
         ("x = box(1, 1, 1)\ny = x | cut(nada)\n", "line 2"),
-        ("x = import(\"fora.stl\")\n", "o Sculta parou"),
+        ("x = import(\"fora.stl\")\n", "filesystem import disabled"),
     ] {
         std::fs::write(p.join("ruim.sculta"), roteiro).unwrap();
         let pedido = json!({ "roteiro": "ruim.sculta", "modelo": "ruim.stl" });
