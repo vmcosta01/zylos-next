@@ -336,6 +336,16 @@ impl Guarda {
 
     /// Diz que a pessoa enviou no PJe. Exige a conferência valendo.
     pub fn enviei(&self, id: &str, quem: &str) -> Result<Protocolo> {
+        self.marcar_enviado(id, quem, None)
+    }
+
+    /// O sim da pessoa para o zylos assinar e enviar. Vale só para o selo que ela viu. Já fica
+    /// "não confirmado" antes do clique: se algo cair no meio, ninguém envia de novo sem olhar.
+    pub fn enviar_com_sim(&self, id: &str, quem: &str, selo: &str) -> Result<Protocolo> {
+        self.marcar_enviado(id, quem, Some(selo))
+    }
+
+    fn marcar_enviado(&self, id: &str, quem: &str, selo: Option<&str>) -> Result<Protocolo> {
         validar_id(id)?;
         let _trava = self.trava(id)?;
         let mut p = self.abrir(id)?;
@@ -345,8 +355,15 @@ impl Guarda {
         if !p.conferencia_vale() {
             bail!("a conferência não vale; confira de novo");
         }
+        if selo.is_some_and(|s| s != p.selo()) {
+            bail!("a petição mudou depois do sim; confira de novo");
+        }
         p.situacao = Situacao::NaoConfirmado;
-        registrar(&mut p, quem, "enviado no PJe");
+        let o_que = match selo {
+            Some(_) => "disse sim para o zylos assinar e enviar",
+            None => "enviado no PJe",
+        };
+        registrar(&mut p, quem, o_que);
         self.gravar(&p)?;
         Ok(p)
     }

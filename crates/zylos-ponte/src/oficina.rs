@@ -375,6 +375,10 @@ impl Oficina<'_> {
                 "dBase/FoxPro, pasta {}",
                 pasta.file_name().unwrap_or_default().to_string_lossy()
             ),
+            Origem::Access { arquivo, .. } => format!(
+                "Access {}",
+                arquivo.file_name().unwrap_or_default().to_string_lossy()
+            ),
             Origem::Servidor { segredo } => format!("servidor no segredo {segredo}"),
         };
         let fato = self.livro(
@@ -1182,7 +1186,7 @@ pub(crate) mod testes {
             };
             l.sql(
                 "CREATE TABLE CLI (ID INTEGER PRIMARY KEY, NOMECLI TEXT, SALDO TEXT, OBS TEXT);
-                 INSERT INTO CLI VALUES (1,'Ana Inventada','10.50',NULL),
+                 INSERT INTO CLI VALUES (1,'Ana Inventada','1987.65',NULL),
                  (2,'Bruno Fictício','0',NULL),(3,'Carla Suposta','7','x');",
             );
             l
@@ -1304,7 +1308,8 @@ pub(crate) mod testes {
             "Ana Inventada",
             "Fictício",
             "Suposta",
-            "10.50",
+            // Fora do formato de uma hora: "10.50" aparecia em "20:21:10.50", a data de um registro.
+            "1987.65",
         ] {
             assert!(!tudo.contains(valor), "{valor} ficou guardado");
         }

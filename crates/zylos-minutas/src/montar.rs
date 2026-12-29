@@ -4,6 +4,22 @@
 
 use crate::proposta::{valor, Conferidos, CAMPOS};
 
+/// A minuta em .docx e o relatório, já com o que a conferência mecânica achou nela.
+pub fn em_word(c: &Conferidos) -> Result<(Vec<u8>, String), String> {
+    let bytes = zylos_word::novo::de_texto(&minuta(c))?;
+    let mut achados = crate::word::ler(&bytes)?.achados;
+    // As lacunas que o programa deixou já estão em "Faltam na proposta".
+    achados.retain(|a| !a.contains("\"[FALTA:"));
+    let mut texto = relatorio(c);
+    if !achados.is_empty() {
+        texto.push_str(&format!(
+            "\n**Confira na minuta:**\n- {}\n",
+            achados.join("\n- ")
+        ));
+    }
+    Ok((bytes, texto))
+}
+
 /// O contrato em texto: um parágrafo por linha, cláusulas "1. TÍTULO" e itens "1.1 ...".
 pub fn minuta(c: &Conferidos) -> String {
     let mut m = Minuta::nova();
@@ -143,6 +159,29 @@ impl Minuta {
 mod testes {
     use super::*;
     use crate::proposta::{conferir, Campo};
+
+    #[test]
+    fn defeito_da_minuta_volta_com_o_numero_da_clausula() {
+        let campo = |id: &str, valor: &str| Campo {
+            id: id.into(),
+            valor: valor.into(),
+            trecho: valor.into(),
+        };
+        let proposta = "Serviço conforme o Anexo II. Preço de R$ 20.000,00 (doze mil reais).";
+        let campos = [
+            campo("objeto", "Serviço conforme o Anexo II"),
+            campo("preco", "R$ 20.000,00 (doze mil reais)"),
+        ];
+        let (_, relatorio) = em_word(&conferir(proposta, &campos)).unwrap();
+        let (_, confira) = relatorio.split_once("**Confira na minuta:**").unwrap();
+        assert!(confira.contains("cláusula 4.1"), "{relatorio}");
+        assert!(confira.contains("Anexo II"), "{relatorio}");
+        assert!(!confira.contains("FALTA"), "{relatorio}");
+
+        let (_, so_lacunas) = em_word(&conferir("", &[])).unwrap();
+        assert!(so_lacunas.contains("Faltam na proposta"), "{so_lacunas}");
+        assert!(!so_lacunas.contains("Confira na minuta"), "{so_lacunas}");
+    }
 
     #[test]
     fn parte_que_nao_entra_nao_fura_a_numeracao() {

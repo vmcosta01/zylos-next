@@ -73,6 +73,9 @@ Para montar uma minuta a partir de uma proposta:
 |---|---|---|
 | O contrato não abre | Caminho errado ou arquivo não é Word | Confira o caminho e o arquivo |
 | A revisão não aparece | A revisão ainda não foi gerada | Rode `zylos-cli contrato pedido <ARQUIVO>` primeiro |
+| "a revisão não diz que leu estas cláusulas" | O modelo pulou cláusulas numeradas | Peça a revisão de novo ou leia você as cláusulas listadas |
+| "o ponto diz que é ilegal, mas nenhuma lei foi confirmada" | O modelo não citou lei, ou a que citou caiu na conferência | Confira a lei antes de usar o ponto |
+| A ferramenta `contrato.marcar` recusa a revisão | Falta dizer o lado defendido | Declare o lado e chame de novo |
 | A minuta tem lacunas | A proposta não tem prova para o campo | Complete a proposta e rode de novo |
 | A comparação não mostra nada | As duas versões são iguais | Confira se os arquivos são diferentes |
 
@@ -83,6 +86,8 @@ O leitor de Word mostra o documento como ele é: alterações marcadas, comentá
 A edição devolve dois arquivos: o marcado, com inclusões, exclusões e comentários do Word, e o limpo, com as nossas marcas aceitas. As marcas dos outros não mudam. As posições contam chars do texto atual do parágrafo, como ele fica com tudo aceito.
 
 A comparação de duas versões sem marcas destaca mudanças em número, prazo, negação e obrigação. A revisão cláusula por cláusula é feita do ponto de vista de um lado declarado, e a conferência verifica se o trecho existe no contrato, se a base existe na lei e se a redação sugerida não usa regra vencida.
+
+O modelo dá um parecer curto para cada cláusula numerada do corpo do contrato: favorece, pesa contra ou é neutra para o lado. O código compara os pareceres com as cláusulas do contrato e diz quais ficaram sem. O parecer prova que a cláusula foi respondida, não que foi bem lida. Cláusula sem número e o que vem depois do primeiro anexo ficam fora dessa conta.
 
 A lista de regras vencidas foi conferida em 2026-12-23. A montagem da minuta só usa campos provados pela proposta, com cópia literal do pedaço que prova cada campo. O que não tem prova vira lacuna visível, nunca um valor inventado.
 

@@ -83,9 +83,9 @@ pub fn rodar(args: ArgsContrato) -> Result<()> {
         } => {
             let campos = proposta::ler(&texto(&campos)?).map_err(|e| anyhow!(e))?;
             let conferidos = proposta::conferir(&texto(&proposta)?, &campos);
-            let minuta = zylos_word::novo::de_texto(&montar::minuta(&conferidos));
-            gravar_novo(&saida, &minuta.map_err(|e| anyhow!(e))?)?;
-            println!("{}", montar::relatorio(&conferidos));
+            let (bytes, relatorio) = montar::em_word(&conferidos).map_err(|e| anyhow!(e))?;
+            gravar_novo(&saida, &bytes)?;
+            println!("{relatorio}");
         }
     }
     Ok(())

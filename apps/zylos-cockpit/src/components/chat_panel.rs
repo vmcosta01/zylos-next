@@ -934,6 +934,7 @@ pub fn ChatPanel() -> impl IntoView {
         rolagem_da_lista.update_value(|r| r.evento(rolagem, caixa.no_fim()));
         olhar();
     };
+    super::rolagem_chat::ao_rolar(scroll_ref, ao_rolar);
     let rolar_pagina = window_event_listener(leptos::ev::scroll, move |_| ao_rolar());
     on_cleanup(move || rolar_pagina.remove());
     let mensagens_antes = StoredValue::new(0usize);
@@ -1467,7 +1468,9 @@ pub fn ChatPanel() -> impl IntoView {
         }),
         window_event_listener(leptos::ev::drop, move |ev| anexos.soltou(&ev)),
     ];
-    on_cleanup(move || arrastos.into_iter().for_each(|h| h.remove()));
+    on_cleanup(move || {
+        arrastos.into_iter().for_each(|h| h.remove());
+    });
 
     view! {
         <div class="chat2" class:chat2-vazio=conversa_vazia>
@@ -1487,7 +1490,7 @@ pub fn ChatPanel() -> impl IntoView {
                 <super::avaliar_resposta::NaoUsarParaEnsinar avaliacoes=avaliacoes />
             </div>
 
-            <div node_ref=scroll_ref class="chat-messages chat2-rolagem" on:scroll=move |_| ao_rolar()>
+            <div node_ref=scroll_ref class="chat-messages chat2-rolagem">
                 <div node_ref=coluna_ref class="chat2-coluna">
                     {move || temporaria.get().then(|| view! {
                         <div class="chat2-aviso temporaria-aviso" role="status">

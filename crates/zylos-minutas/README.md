@@ -13,7 +13,8 @@ zylos contrato montar proposta.txt campos.json --saida minuta.docx
 ```
 
 - **Revisão:** sem lado dito, o modelo escolhe um, escreve por quê e segue. Cada ponto traz risco,
-  base, redação e segunda opção. A base que não existe na lei sai; o trecho que não está no
+  base, redação e segunda opção, e cada cláusula numerada traz um parecer; o código diz quais
+  ficaram sem. A base que não existe na lei sai; o trecho que não está no
   contrato não vai para o Word; a redação com regra vencida vira aviso.
 - **Proposta:** um campo só entra com a cópia literal do pedaço que o prova. O que falta vira
   lacuna amarela; duas versões do mesmo dado derrubam as duas.

@@ -356,15 +356,15 @@ zylos-cli eval curva --de COMMIT_INICIAL --final 0.83 -- python medir.py
 
 Se o último ponto não der o resultado informado em `--final`, depois de duas novas tentativas, a curva sai como não verificada e o comando termina com erro: não confie nela.
 
-**Terminal-Bench 2.1.** O exemplo `terminal_bench` roda 15 tarefas públicas, sorteadas por regra fixa, cada uma num contêiner Docker, e confere com os testes oficiais. Falha da bancada (Docker, download, verificador sem nota) não conta como erro do agente e roda de novo na próxima vez; o que já foi medido é aproveitado. Antes de confiar numa nota, confira a bancada: com a solução oficial tem de acertar todas, sem fazer nada tem de errar todas. O conteúdo das tarefas não pode ir para o repositório, log ou conversa.
+**Terminal-Bench 2.1.** O programa `tests/zylos-terminal-bench` roda tarefas públicas com o zylos e com o Claude Code no mesmo modelo, cada uma num contêiner Docker, e confere com os testes oficiais. O agente não vê o teste nem a solução. O que já tem nota não roda de novo. Antes de confiar numa nota, confira a bancada: com a solução oficial (`oraculo`) tem de acertar todas, e sem fazer nada (`vazio`) tem de errar todas. O conteúdo das tarefas não pode ir para o repositório, log ou conversa.
 
 ```bash
-ZYLOS_TB_MODO=oraculo cargo run -p zylos-exemplos --example terminal_bench
-ZYLOS_TB_MODO=vazio cargo run -p zylos-exemplos --example terminal_bench
-ZYLOS_BOT=meu-bot cargo run -p zylos-exemplos --example terminal_bench
+export ZYLOS_TB_TAREFAS=PASTA/tasks ZYLOS_TB_LISTA=tarefa-1,tarefa-2
+ZYLOS_TB_AGENTES=oraculo,vazio ZYLOS_TB_VEZES=1 cargo run --release -p zylos-terminal-bench
+ZYLOS_TB_AGENTES=zylos,claude ZYLOS_TB_BINARIO=BINARIO_LINUX ZYLOS_TB_MODELO=MODELO cargo run --release -p zylos-terminal-bench
 ```
 
-São 15 tarefas de 89: o intervalo impresso é largo, e a nota serve de indicação, não de posição na tabela.
+As tarefas vêm de `harbor-framework/terminal-bench-2-1`, no GitHub. `ZYLOS_TB_BINARIO` é o mesmo programa compilado para `x86_64-unknown-linux-musl`, e a chave vem de `GHOSTCLI_API_KEY`. As outras opções estão no começo de `main.rs`. Escolha as tarefas e a regra de empate antes de medir. Amostra pequena serve de indicação, não de posição na tabela.
 
 **Coordenador em três braços.** O exemplo `26_coordenador_tres_bracos` faz as mesmas tarefas com coordenador e dois cargos, com um agente só, e com um agente que confere o próprio trabalho, com os mesmos tetos de custo, passos e tempo. "A amostra não separa os braços" quer dizer que a diferença pode ser sorte. Roda na noite com 3 tarefas; à mão, com as 10:
 
@@ -380,6 +380,6 @@ ZYLOS_BOT=meu-bot cargo run -p zylos-exemplos --example 26_coordenador_tres_brac
 
 | Item | O que entrega | Onde está no código |
 | --- | --- | --- |
-| 80.9 | Amostra do Terminal-Bench 2.1 | `examples/terminal_bench.rs` |
+| 80.9 | Amostra do Terminal-Bench 2.1 | `tests/zylos-terminal-bench/src/main.rs` |
 | F39.86 | O ganho do coordenador comparado com um agente só | `examples/26_coordenador_tres_bracos.rs` |
 | F39.87 | Curva da nota por commit | `crates/zylos-avaliacao/src/curva.rs`, `apps/zylos-cli/src/avaliar.rs` |

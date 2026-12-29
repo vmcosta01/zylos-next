@@ -1143,6 +1143,18 @@ Para o agente de código ir do bug ao pull request:
 - `codigo.mapa`: funções, tipos e classes de cada arquivo, com a linha (Rust, Python,
   JavaScript/TypeScript, Go, Java/Kotlin/C# e Ruby). Ignora `target`, `node_modules`, `.git`
   e afins; `consulta` filtra pelo nome. O agente acha onde mexer sem ler o repositório todo.
+- `codigo.empacotar_contexto`: os trechos que respondem a uma pergunta sobre o código. Com um modelo
+  barato em `[modelos] resumo`, a busca entende o sentido da pergunta (F92.1): lê um resumo de uma
+  linha por arquivo e escolhe 5 entre os 20 primeiros. `codigo.resumir` escreve os resumos que
+  faltam. `ZYLOS_BUSCA_SENTIDO=0` desliga.
+- `codigo.explicar` (F92.4): páginas em Markdown que explicam o projeto a quem não programa, uma por
+  parte, e a `visita-guiada.md` com a ordem de leitura. Ficam em `docs/`, na pasta `explicacao`, ou em
+  `destino`. Cada frase cita arquivo e linha: a que não traz um trecho que existe mesmo ali é
+  jogada fora, e um segundo pedido ao modelo confere se o código sustenta a frase. Quando um
+  arquivo citado muda, a página ganha um aviso, e só ela é refeita. O que a pessoa escrever ou
+  corrigir na página fica, e a frase que ela tirar não volta. O comentário no fim da página guarda
+  essa memória: sem ele, o zylos trata o arquivo como da pessoa e não mexe. O aviso entra quando
+  `codigo.explicar` roda; com `max_paginas` 0 ele só confere, sem custo.
 - `arquivos.editar_varios`: várias trocas em vários arquivos numa chamada, tudo ou nada.
   Se uma edição não casar, nenhum arquivo muda e o erro diz qual edição falhou.
 - `git.ramo`: cria ou troca de ramo.

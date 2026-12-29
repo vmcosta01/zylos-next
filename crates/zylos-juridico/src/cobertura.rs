@@ -52,7 +52,7 @@ impl PecaAutos {
     }
 
     /// Os ids por que a peça pode ser chamada.
-    fn ids(&self) -> impl Iterator<Item = &str> {
+    pub(crate) fn ids(&self) -> impl Iterator<Item = &str> {
         std::iter::once(self.id.as_str()).chain(self.iguais.iter().map(String::as_str))
     }
 
@@ -413,12 +413,7 @@ fn usadas(pecas: &[PecaAutos], resposta: &str) -> BTreeSet<usize> {
                 return Vec::new();
             }
             let texto: Vec<String> = p.paginas.iter().map(|t| sem_carimbo(t)).collect();
-            let texto = texto.join("\n");
-            // Com a palavra partida no fim da linha e com ela emendada.
-            [texto.clone(), emendar(&texto)]
-                .iter()
-                .map(|t| format!(" {} ", palavras(t).join(" ")))
-                .collect()
+            procuravel(&texto.join("\n")).to_vec()
         })
         .collect();
     let mut v = BTreeSet::new();
@@ -447,6 +442,12 @@ fn usadas(pecas: &[PecaAutos], resposta: &str) -> BTreeSet<usize> {
     v
 }
 
+/// O texto em palavras separadas por um espaço, para o [`contem`]: com a palavra partida no fim da
+/// linha e com ela emendada.
+pub(crate) fn procuravel(texto: &str) -> [String; 2] {
+    [texto, &emendar(texto)].map(|t| format!(" {} ", palavras(t).join(" ")))
+}
+
 fn emendar(texto: &str) -> String {
     let mut saida = String::with_capacity(texto.len());
     let mut resto = texto;
@@ -457,8 +458,8 @@ fn emendar(texto: &str) -> String {
     saida + resto
 }
 
-/// `fonte` já em palavras separadas por um espaço. Os cortes (`...`) têm de estar em ordem.
-fn contem(fonte: &str, trecho: &str) -> bool {
+/// `fonte` vem de [`procuravel`]. Os cortes (`...`) têm de estar em ordem.
+pub(crate) fn contem(fonte: &str, trecho: &str) -> bool {
     let trecho = trecho.replace('…', "...");
     let mut desde = 0;
     let mut algum = false;

@@ -14,6 +14,9 @@ const FUNDO: usize = 200;
 /// Contas ao todo numa tela: linhas que se repetem umas às outras dobram a cada nível.
 const CONTAS: usize = 200_000;
 
+/// Código do erro de um campo que a resposta da consulta não trouxe.
+pub const CAMPO_FALTOU: &str = "missing-field";
+
 /// O valor de cada `$nome`.
 pub type Estado = BTreeMap<String, Valor>;
 
@@ -281,10 +284,14 @@ impl<'a> Avaliador<'a> {
             }
             Expr::Componente(n, args) => return self.componente(n, args),
             Expr::Funcao(n, args) => self.funcao(n, args),
-            Expr::Nao(a) => Valor::Logico(!verdade(&self.valor(a))),
+            Expr::Nao(a) => Valor::Logico(!verdade(&self.sondar(a))),
             Expr::Menos(a) => Valor::Numero(-para_numero(&self.valor(a))),
             Expr::Binario(op, a, b) => {
-                let a = self.valor(a);
+                let antes = self.erros.len();
+                let a = match op {
+                    Operador::E => self.sondar(a),
+                    _ => self.valor(a),
+                };
                 let decide = match op {
                     Operador::Ou => verdade(&a),
                     Operador::E => !verdade(&a),
@@ -293,16 +300,79 @@ impl<'a> Avaliador<'a> {
                 if decide {
                     return Some(a);
                 }
-                binario(*op, &a, &self.valor(b))
+                let depois = self.erros.len();
+                let b = self.valor(b);
+                // `q.campo || outro` já prevê a falta, se o outro tem o que mostrar.
+                if *op == Operador::Ou && !vazio(&b) {
+                    self.perdoar(antes..depois);
+                }
+                binario(*op, &a, &b)
             }
             Expr::Escolha(c, sim, nao) => {
-                let ramo = if verdade(&self.valor(c)) { sim } else { nao };
+                let ramo = if verdade(&self.sondar(c)) { sim } else { nao };
                 return self.calcular(ramo, false);
             }
-            Expr::Campo(a, n) => campo_de(&self.valor(a), n),
+            Expr::Campo(a, n) => {
+                let base = self.valor(a);
+                self.conferir_campo(a, &base, n);
+                campo_de(&base, n)
+            }
             Expr::Indice(a, i) => indice_de(&self.valor(a), &self.valor(i)),
             Expr::Atribuir(_, a) => self.valor(a),
         })
+    }
+
+    /// Uma pergunta sobre o valor (`q.erro ? a : b`): campo ausente é uma das respostas.
+    fn sondar(&mut self, e: &Expr) -> Valor {
+        let antes = self.erros.len();
+        let v = self.valor(e);
+        self.perdoar(antes..self.erros.len());
+        v
+    }
+
+    /// Tira os avisos de campo que faltou entre os erros desse trecho.
+    fn perdoar(&mut self, trecho: std::ops::Range<usize>) {
+        let novos: Vec<Erro> = self.erros.drain(trecho.clone()).collect();
+        let ficam = novos.into_iter().filter(|e| e.codigo != CAMPO_FALTOU);
+        self.erros.splice(trecho.start..trecho.start, ficam);
+    }
+
+    /// Campo lido da resposta de uma consulta que não o trouxe. Sem o aviso, a tabela sairia
+    /// vazia como se não houvesse nada a mostrar.
+    fn conferir_campo(&mut self, de: &Expr, base: &Valor, campo: &str) {
+        let Some(veio) = o_que_veio(base, campo) else {
+            return;
+        };
+        let Some(consulta) = self.consulta_de(de, 0) else {
+            return;
+        };
+        let m = format!("a consulta `{consulta}` não trouxe o campo `{campo}`; trouxe {veio}");
+        let mut e = erro(CAMPO_FALTOU, m);
+        e.origem = "query";
+        e.componente = Some(consulta);
+        e.caminho = Some(campo.to_string());
+        self.erro(e);
+    }
+
+    /// A consulta já respondida de onde a expressão tira o valor, direto ou por outras linhas.
+    fn consulta_de(&self, e: &Expr, fundo: usize) -> Option<String> {
+        if fundo >= FUNDO {
+            return None;
+        }
+        match e {
+            Expr::Ref(n) => {
+                let linha = self.ctx.programa.linha(n)?;
+                if chamada(linha, "Query").is_some() {
+                    return self.ctx.resultados.contains_key(n).then(|| n.clone());
+                }
+                self.consulta_de(linha, fundo + 1)
+            }
+            Expr::Campo(a, _) | Expr::Indice(a, _) => self.consulta_de(a, fundo + 1),
+            Expr::Funcao(f, args) if ["Filter", "Sort", "First", "Last"].contains(&f.as_str()) => {
+                self.consulta_de(args.first()?, fundo + 1)
+            }
+            _ => None,
+        }
     }
 
     fn linha(&mut self, nome: &str) -> Option<Valor> {
@@ -442,6 +512,10 @@ impl<'a> Avaliador<'a> {
             return valores.map_or(Valor::Nulo, |v| corpo(&v));
         }
         let valores: Vec<Valor> = args.iter().map(|e| self.valor(e)).collect();
+        if let ("Filter" | "Sort", [lista, Valor::Texto(campo), ..]) = (nome, &valores[..]) {
+            let primeiro = campo.split('.').next().unwrap_or_default();
+            self.conferir_campo(&args[0], lista, primeiro);
+        }
         nativa(nome, &valores).unwrap_or_else(|| {
             self.erro(erro("unknown-function", format!("não há a função @{nome}")));
             Valor::Nulo
@@ -500,10 +574,106 @@ impl<'a> Avaliador<'a> {
             Expr::Ref(n) => n.clone(),
             e => para_texto(&self.valor(e)),
         };
+        // Dentro do modelo o item já é um valor solto: a conferência é aqui, na lista inteira.
+        let itens = Valor::Lista(itens);
+        let mut campos = Vec::new();
+        campos_do_item(modelo, &nome, &mut campos);
+        for campo in campos {
+            self.conferir_campo(&args[0], &itens, campo);
+        }
+        let Valor::Lista(itens) = itens else {
+            return Valor::Lista(vec![]);
+        };
         let prontos = itens
             .into_iter()
             .filter_map(|v| self.calcular(&trocar(modelo, &nome, &v), true));
         Valor::Lista(prontos.collect())
+    }
+}
+
+/// Os campos do item que o modelo de um `@Each` mostra. Os que ele só testa ficam de fora.
+fn campos_do_item<'e>(e: &'e Expr, nome: &str, campos: &mut Vec<&'e str>) {
+    match e {
+        Expr::Campo(a, campo) => match &**a {
+            Expr::Ref(n) if n == nome => campos.push(campo),
+            a => campos_do_item(a, nome, campos),
+        },
+        Expr::Funcao(_, l) | Expr::Lista(l) | Expr::Componente(_, l) => {
+            for e in l {
+                campos_do_item(e, nome, campos);
+            }
+        }
+        Expr::Objeto(o) => {
+            for (_, e) in o {
+                campos_do_item(e, nome, campos);
+            }
+        }
+        Expr::Escolha(_, a, b) | Expr::Indice(a, b) => {
+            campos_do_item(a, nome, campos);
+            campos_do_item(b, nome, campos);
+        }
+        Expr::Binario(op, a, b) => {
+            let mostra = match op {
+                Operador::E => false,
+                Operador::Ou => matches!(&**b, Expr::Valor(v) if vazio(v)),
+                _ => true,
+            };
+            if mostra {
+                campos_do_item(a, nome, campos);
+            }
+            campos_do_item(b, nome, campos);
+        }
+        Expr::Menos(a) | Expr::Atribuir(_, a) => campos_do_item(a, nome, campos),
+        Expr::Valor(_) | Expr::Ref(_) | Expr::Estado(_) | Expr::Nao(_) => {}
+    }
+}
+
+/// O que a resposta tem no lugar do campo, ou `None` se o campo está lá. Lista vazia e valor nulo
+/// não provam falta: pode ser só que não há nada.
+fn o_que_veio(base: &Valor, campo: &str) -> Option<String> {
+    const MAXIMO: usize = 12;
+    let nomes = |objetos: &mut dyn Iterator<Item = &Valor>| {
+        let mut nomes: Vec<&str> = Vec::new();
+        for v in objetos {
+            if let Valor::Objeto(o) = v {
+                for (n, _) in o {
+                    if nomes.len() < MAXIMO && !nomes.contains(&n.as_str()) {
+                        nomes.push(n);
+                    }
+                }
+            }
+        }
+        if nomes.is_empty() {
+            return "um valor sem campos".to_string();
+        }
+        nomes.sort_unstable();
+        nomes.join(", ")
+    };
+    match base {
+        Valor::Objeto(o) if o.iter().any(|(n, _)| n == campo) => None,
+        Valor::Objeto(_) => Some(nomes(&mut std::iter::once(base))),
+        Valor::Lista(l) => {
+            let tem = |v: &Valor| match v {
+                Valor::Objeto(o) => o.iter().any(|(n, _)| n == campo),
+                Valor::Lista(d) => campo.parse::<usize>().is_ok_and(|i| i < d.len()),
+                Valor::Nulo => true,
+                _ => false,
+            };
+            let falta = campo != "length" && !l.is_empty() && !l.iter().any(tem);
+            falta.then(|| format!("uma lista com {}", nomes(&mut l.iter())))
+        }
+        Valor::Texto(_) | Valor::Numero(_) | Valor::Logico(_) => {
+            Some("um valor sem campos".to_string())
+        }
+        _ => None,
+    }
+}
+
+/// O que se lê na tela como "não há nada": zero também, porque `q.total || 0` diria que deu zero.
+fn vazio(v: &Valor) -> bool {
+    match v {
+        Valor::Lista(l) => l.is_empty(),
+        v => !verdade(v),
     }
 }
 

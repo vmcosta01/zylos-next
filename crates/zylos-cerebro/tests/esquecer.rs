@@ -7,6 +7,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use zylos_cerebro::cabecalho::Tipo;
 use zylos_cerebro::cofre::{Autor, Cerebro, Nova, Pagina};
+use zylos_cerebro::escritor::sentido::{Conferencia, Conferente};
 use zylos_cerebro::escritor::{Escritor, Falha, Fonte, Proposta, Rascunho, Redator};
 use zylos_cerebro::esquecer::{enxugar, Nomes};
 use zylos_cerebro::paginas::Paginas;
@@ -29,6 +30,16 @@ impl Redator for Copia {
             propostas: propostas.collect(),
             custo_usd: 0.0,
         })
+    }
+}
+
+#[async_trait]
+impl Conferente for Copia {
+    fn custo_maximo(&self, _: &str) -> f64 {
+        0.0
+    }
+    async fn conferir(&self, _: &str, _: usize) -> Result<Conferencia, Falha> {
+        unreachable!("cópia da fonte não se confere")
     }
 }
 
@@ -111,11 +122,12 @@ async fn nenhum_arquivo_fica_com_o_nome() {
         data: "2026-05-01".into(),
         cliente: None,
         texto: "O Zebulon paga dia cinco.\nA luz vence dia dez.".into(),
+        escrito_em: vec![],
     };
     escritor.enfileirar(&fonte).unwrap();
     assert_eq!(
         escritor
-            .rodar(&Copia, 1.0, "2026-05-01")
+            .rodar(&Copia, &Copia, 1.0, "2026-05-01")
             .await
             .unwrap()
             .fatos,

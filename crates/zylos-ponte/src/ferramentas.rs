@@ -316,9 +316,9 @@ pub fn todas(pontes: &Arc<Pontes>) -> Vec<Arc<dyn Ferramenta>> {
             "Diz qual é o banco do programa e o executável que mostra a versão. Só leitura.",
             esquema(
                 json!({
-                    "origem": {"type": "object", "description": "tipo sqlite com arquivo; dbf com pasta e codificacao (opcional); servidor com segredo, o NOME do segredo que guarda o endereço de um usuário só de leitura",
+                    "origem": {"type": "object", "description": "tipo sqlite com arquivo; dbf com pasta e codificacao (opcional); access com arquivo .mdb (Access 97 a 2003) e codificacao (opcional, só Access 97); servidor com segredo, o NOME do segredo que guarda o endereço de um usuário só de leitura",
                         "properties": {
-                            "tipo": {"enum": ["sqlite", "dbf", "servidor"]},
+                            "tipo": {"enum": ["sqlite", "dbf", "access", "servidor"]},
                             "arquivo": texto, "pasta": texto, "codificacao": texto, "segredo": texto
                         },
                         "required": ["tipo"]
