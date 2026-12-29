@@ -5,10 +5,12 @@ use std::path::Path;
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use chrono::NaiveDate;
 use zylos_rag::{Embeddings, Indice};
 
 use crate::busca::{Achado, Lugar};
 use crate::cofre::{Cerebro, Pagina};
+use crate::quando;
 
 /// De quantas das melhores páginas os vizinhos também entram.
 const COM_VIZINHOS: usize = 2;
@@ -36,11 +38,26 @@ fn como_achado(p: &Pagina, trecho: String) -> Achado {
         lugar: "caderno".into(),
         id: p.id.clone(),
         titulo: p.titulo.clone(),
-        trecho,
+        trecho: com_validade(&trecho, chrono::Local::now().date_naive()),
         data: Some(p.mudou_em.clone()),
         importante: p.fixada,
         troca: None,
     }
+}
+
+/// O trecho com um aviso em cada fato que já deixou de valer (F89.14).
+fn com_validade(trecho: &str, hoje: NaiveDate) -> String {
+    let linhas = trecho.lines().map(|linha| {
+        let fim = crate::corpo::ler_fato(linha).and_then(|f| quando::terminou(&f.texto, hoje));
+        match fim {
+            Some(d) => format!(
+                "{linha} (já não vale: terminou em {})",
+                d.format("%d/%m/%Y")
+            ),
+            None => linha.to_string(),
+        }
+    });
+    linhas.collect::<Vec<_>>().join("\n")
 }
 
 /// Roda `f` fora das threads do servidor: o cérebro lê e grava arquivos.
@@ -181,5 +198,24 @@ impl Lugar for Paginas {
             }
         }
         Ok(saida)
+    }
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    #[test]
+    fn so_o_fato_vencido_ganha_aviso() {
+        let hoje = "2026-07-01".parse().unwrap();
+        let vencido = "- 2026-01-02 · O contrato vale até 30/06/2026 · [fonte](origem:nota/a)";
+        let vale = "- 2026-01-02 · O seguro vale até 30/06/2027 · [fonte](origem:nota/a)";
+        let da_pessoa = "O contrato vale até 30/06/2026";
+        let texto = [vencido, vale, da_pessoa].join("\n");
+        let aviso = format!("{vencido} (já não vale: terminou em 30/06/2026)");
+        assert_eq!(
+            com_validade(&texto, hoje),
+            [&aviso, vale, da_pessoa].join("\n")
+        );
     }
 }

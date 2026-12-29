@@ -111,6 +111,17 @@ evidência no livro. No rastro da execução, cada uma vira um passo filho do pa
 argumentos bloqueados aparecem redigidos. Se o programa usou a rede, o resultado volta
 marcado como conteúdo externo, como acontece com `web.*`.
 
+### Documento enorme como variável (68.15)
+
+`documentos.ler` chamado direto traz até 11 mil caracteres por vez. De dentro de um programa, traz de uma vez todas as partes pedidas, sem gastar conversa com o texto:
+
+```js
+const t = await zylos.documentos.ler({ caminho: "autos.pdf" });
+return t.split("\n").filter(l => /multa di[áa]ria/i.test(l));
+```
+
+Lê PDF, DOCX, HTML, planilha e texto de até 200 MB. O que o programa recebeu conta como lido na conferência da resposta (`docs/agente.md`).
+
 ## Como o programa roda
 
 - **Sandbox.** É o executor WASM da F17 (veja `docs/execucao-codigo.md`): QuickJS-ng para

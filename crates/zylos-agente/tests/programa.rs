@@ -672,6 +672,7 @@ impl subagentes::Delegador for DelegadorFalso {
                 ..Default::default()
             },
             segundos_parado: 0.0,
+            sem_testar: false,
             fontes_lidas: Vec::new(),
         }
     }

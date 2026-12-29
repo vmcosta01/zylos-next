@@ -9,6 +9,7 @@ description = "Mods do zylos (F41): pacote mod.toml com permissões e assinatura
 [dependencies]
 zylos-tokens = { workspace = true }
 zylos-ganchos = { path = "../zylos-ganchos" }
+zylos-egress = { workspace = true }
 tokio = { workspace = true }
 async-trait = "0.1"
 tracing = { workspace = true }

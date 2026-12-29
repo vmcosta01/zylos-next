@@ -23,6 +23,7 @@ Ler, e só quando dá para provar gravar, os dados de um programa que não tem A
 - **O usuário do banco foi recusado.** Ele pode escrever. Crie um que só leia; a ponte não aceita outro.
 - **A tabela ficou fora do contrato.** Faltou prova. `duvidas` diz qual.
 - **A gravação falhou no meio.** Veja o livro de provas: `ponte.gravacao_pedida` sem `ponte.gravacao_feita` quer dizer que o resultado precisa ser conferido no programa antes de tentar de novo. Repetir com a mesma `chave` não grava duas vezes.
+- **"o banco tem senha" ou "o banco está cifrado" (Access).** A ponte não passa por cima. Peça ao dono do programa uma cópia sem senha, ou use a exportação do programa.
 - **Restou `foto-antes.json`.** A segunda foto não foi tirada. O arquivo tem dado de verdade: tire a foto de `depois` ou apague-o.
 
 ## Complemento de 2026-12-26: pontes para programas sem API, item por item
@@ -43,6 +44,7 @@ Ele não repete o passo a passo do documento atual.
 3. Leia o banco pela cópia privada.
   O SQLite é lido com o `-wal`, com teto, prazo e sem views.
   O dBase e o FoxPro são só lidos, com memos e índices.
+  O Access antigo (`.mdb`, 97 a 2003) é só lido; o `.accdb`, o cifrado e o que tem senha são recusados.
   Os servidores só aceitam usuário sem escrita.
 4. Prove uma ação antes de gravar.
   A ponte fotografa o banco e os arquivos antes e depois.
@@ -92,7 +94,7 @@ Ele não repete o passo a passo do documento atual.
 - A ponte não executa o programa para achar onde o dado mora.
 - A ponte lê o SQLite numa cópia privada com o `-wal`.
 - A ponte não executa views nem tabelas virtuais do SQLite.
-- A ponte só lê dBase e FoxPro; não grava neles.
+- A ponte só lê dBase, FoxPro e Access; não grava neles.
 - A ponte recusa usuário de servidor que possa gravar.
 - A captura de tela em imagem não é mascarada.
 - Cobertura ausente nunca vira "não existe".
@@ -114,6 +116,7 @@ Ele não repete o passo a passo do documento atual.
 | 73.7 | SQLite lido com segurança: sempre numa cópia privada com o `-wal` (teto de tamanho, prazo e sem views). | `crates/zylos-bancos-locais/src/sqlite.rs` e `crates/zylos-bancos-locais/src/copia.rs` |
 | 73.8 | Leitor de dBase/FoxPro (`.dbf`, índices `.cdx/.ndx`, memos `.dbt/.fpt`) só leitura. | `crates/zylos-bancos-locais/src/dbf.rs` e `crates/zylos-bancos-locais/src/indices_dbf.rs` |
 | 73.9 | Firebird, SQL Server, Postgres e MySQL só com usuário de leitura numa cópia ou servidor de teste. | `crates/zylos-bancos-locais/src/servidores.rs` |
+| 73.10 | Leitor de Access antigo (`.mdb` do Access 97 a 2003) só leitura; `.accdb` recusado com explicação. | `crates/zylos-bancos-locais/src/access/` |
 | 73.11 | Ponte gerada: do mapa provado sai API REST, MCP e comando de terminal pelo catálogo; grava só o caminho observado, simulado e aprovado, sem repetição; SQL só em SQLite. | `crates/zylos-ponte/src/contrato.rs`, `crates/zylos-ponte/src/ferramentas.rs`, `crates/zylos-ponte/src/uso.rs` e `crates/zylos-ponte/src/gravacao.rs` |
 | 73.12 | Escada de caminhos por área: API oficial → arquivos de troca que o programa já usa → banco direto; com o motivo no `BRIDGE.md`. | `crates/zylos-ponte/src/escada.rs` |
 | 73.13 | Ferramentas da ponte que não travam o agente: erro com tipo (`selecao`, `nao_repetir`, `indeciso`), nova tentativa e remédio; resposta grande vira resumo e continuação. | `crates/zylos-ponte/src/entrega.rs` |

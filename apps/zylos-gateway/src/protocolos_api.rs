@@ -1,7 +1,10 @@
 //! Protocolo assistido no PJe (F86, etapa 1): a pasta de cada petição, a conferência, o roteiro
-//! para copiar no PJe e o recibo. Nada aqui abre o PJe nem envia: quem protocola é a pessoa.
+//! para copiar no PJe e o recibo. O que age no PJe, pela extensão e com o sim da pessoa, fica em
+//! `pje`.
 //!
 //! As rotas ficam em `/peticoes`, porque `/protocolos` já fala de MCP, ACP e A2A.
+
+mod pje;
 
 use std::path::PathBuf;
 
@@ -18,6 +21,7 @@ use zylos_juridico::limites_pje::Limites;
 use zylos_juridico::pasta_protocolo::{Dados, Papel, Protocolo, Situacao};
 use zylos_juridico::recibo_pje::quanto_falta;
 use zylos_juridico::roteiro_pje::{roteiro, Passo};
+use zylos_juridico::tela_pje::tipo_do_arquivo;
 use zylos_juridico_ferramentas::protocolo::guarda::{Guarda, Novo};
 
 use crate::identidade::Identidade;
@@ -46,6 +50,7 @@ fn rotas_em<S: Clone + Send + Sync + 'static>(casa: PathBuf) -> Router<S> {
         .route("/peticoes/:id/de-novo", post(de_novo))
         .route("/peticoes/:id/prontos/:nome", get(pronto))
         .route("/peticoes-limites", get(limites).put(confirmar_limites))
+        .merge(pje::rotas())
         .layer(DefaultBodyLimit::max(MAIOR_ARQUIVO))
         .layer(Extension(Casa(casa)))
 }
@@ -340,15 +345,8 @@ async fn pronto(
             .caminho_da_parte(&id, &nome)
             .map_err(|_| Falha::NaoAchei)?;
         let bytes = std::fs::read(caminho).map_err(|_| Falha::NaoAchei)?;
-        let tipo = match nome.rsplit('.').next() {
-            Some("pdf") => "application/pdf",
-            Some("mp3") => "audio/mpeg",
-            Some("ogg") => "audio/ogg",
-            Some("mp4") => "video/mp4",
-            _ => "application/octet-stream",
-        };
         let cabecalhos = [
-            (header::CONTENT_TYPE, tipo),
+            (header::CONTENT_TYPE, tipo_do_arquivo(&nome)),
             (header::CONTENT_DISPOSITION, "attachment"),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
         ];

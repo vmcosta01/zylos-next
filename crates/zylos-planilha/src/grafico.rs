@@ -18,6 +18,8 @@ pub const MAX_SERIES: usize = 8;
 const LARGURA: f64 = 640.0;
 const ALTURA: f64 = 400.0;
 const MARGEM: (f64, f64, f64, f64) = (48.0, 20.0, 64.0, 56.0); // cima, direita, baixo, esquerda
+/// Largura média de uma letra no tamanho 12, com folga.
+const LARGURA_DA_LETRA: f64 = 7.5;
 const CORES: [&str; MAX_SERIES] = [
     "#2563eb", "#f97316", "#16a34a", "#dc2626", "#9333ea", "#0891b2", "#ca8a04", "#db2777",
 ];
@@ -195,6 +197,9 @@ pub fn svg(d: &Dados, tipo: TipoGrafico, titulo: &str) -> String {
     s
 }
 
+/// Itens por linha da legenda: com 4, cabem nomes de 18 letras.
+const POR_LINHA: usize = 4;
+
 fn legenda(s: &mut String, d: &Dados, tipo: TipoGrafico) {
     // Na pizza a legenda são os rótulos; nos outros, as séries (só se houver mais de uma).
     let itens: Vec<&str> = match tipo {
@@ -207,10 +212,11 @@ fn legenda(s: &mut String, d: &Dados, tipo: TipoGrafico) {
         _ if d.series.len() > 1 => d.series.iter().map(|x| x.0.as_str()).collect(),
         _ => return,
     };
-    let y = ALTURA - 14.0;
-    let passo_x = (LARGURA - 40.0) / itens.len().max(1) as f64;
+    let passo_x = (LARGURA - 40.0) / itens.len().clamp(1, POR_LINHA) as f64;
+    let linhas = itens.len().div_ceil(POR_LINHA);
     for (k, nome) in itens.iter().enumerate() {
-        let x = 20.0 + k as f64 * passo_x;
+        let x = 20.0 + (k % POR_LINHA) as f64 * passo_x;
+        let y = ALTURA - 8.0 - (linhas - 1 - k / POR_LINHA) as f64 * 16.0;
         let _ = write!(
             s,
             "<rect x=\"{x:.1}\" y=\"{:.1}\" width=\"10\" height=\"10\" fill=\"{}\"/>\
@@ -315,21 +321,33 @@ fn eixos(s: &mut String, d: &Dados, tipo: TipoGrafico) {
         );
         v += p;
     }
-    // Rótulos do X (no máximo ~12 para não encavalar).
-    let pulo = (d.rotulos.len() / 12).max(1);
-    for (k, r) in d.rotulos.iter().enumerate().step_by(pulo) {
-        let x = match tipo {
-            TipoGrafico::Dispersao => match xs[k] {
-                Some(xv) => x_num(xv),
-                None => continue,
-            },
-            _ => x_cat(k),
-        };
+    // Rótulos do X: entra o que não encosta no anterior nem passa da borda.
+    let mut rotulos: Vec<(f64, String)> = d
+        .rotulos
+        .iter()
+        .enumerate()
+        .filter_map(|(k, r)| {
+            let x = match tipo {
+                TipoGrafico::Dispersao => x_num(xs[k]?),
+                _ => x_cat(k),
+            };
+            Some((x, curto(r, 12)))
+        })
+        .collect();
+    rotulos.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let letras = rotulos.iter().map(|(_, r)| r.chars().count()).max();
+    let largura = letras.unwrap_or(0) as f64 * LARGURA_DA_LETRA + 4.0;
+    let mut anterior = f64::MIN;
+    for (x, r) in rotulos {
+        if x - anterior < largura || x + largura / 2.0 > LARGURA {
+            continue;
+        }
+        anterior = x;
         let _ = write!(
             s,
             "<text x=\"{x:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"#374151\">{}</text>",
             cima + h + 18.0,
-            esc(&curto(r, 12))
+            esc(&r)
         );
     }
     let _ = write!(
@@ -439,6 +457,29 @@ mod tests {
         assert_eq!(sem.series[0].0, "Série 1");
         assert!(exemplo().dados_do_grafico("A1:A4").is_err());
         assert!(exemplo().dados_do_grafico("A1:A1").is_err());
+    }
+
+    #[test]
+    fn rotulos_do_x_nao_se_sobrepoem() {
+        let d = Dados {
+            rotulos: (0..40)
+                .map(|i| format!("{}", (i * 7) % 40 + 1000))
+                .collect(),
+            series: vec![("Valor".into(), vec![Some(1.0); 40])],
+        };
+        for tipo in [TipoGrafico::Barras, TipoGrafico::Dispersao] {
+            let s = svg(&d, tipo, "t");
+            let xs: Vec<f64> = s
+                .split("<text x=\"")
+                .filter(|t| t.contains("#374151"))
+                .map(|t| t.split('"').next().unwrap().parse().unwrap())
+                .collect();
+            assert!(xs.len() > 10, "{tipo:?}: {xs:?}");
+            assert!(
+                xs.windows(2).all(|p| p[1] - p[0] >= 34.0),
+                "{tipo:?}: {xs:?}"
+            );
+        }
     }
 
     #[test]

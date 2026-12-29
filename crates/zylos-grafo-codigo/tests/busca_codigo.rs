@@ -10,7 +10,7 @@ use std::sync::OnceLock;
 
 use serde_json::{json, Value};
 use zylos_grafo_codigo::ranking::termos_da_pergunta;
-use zylos_grafo_codigo::relevancia::{Pesos, Relevancia};
+use zylos_grafo_codigo::relevancia::{Pesos, Procura, Relevancia};
 use zylos_grafo_codigo::simbolo::definicoes;
 use zylos_grafo_codigo::{GrafoCodigo, OpcoesGrafo};
 
@@ -127,7 +127,7 @@ fn perguntas_sobre_o_codigo() {
     let palavras = palavras();
     let (mut nossa, mut base) = (vec![], vec![]);
     for (q, certos) in &qs {
-        let v = r.arquivos(q, &Pesos::default(), 10);
+        let v = r.arquivos(q.as_str(), &Pesos::default(), 10);
         nossa.push(posicao(v.iter().map(|a| a.arquivo.as_str()), certos));
         base.push(posicao(base_textual(q, &palavras).into_iter(), certos));
         eprintln!("[código] {:?} (texto: {:?}) {q}", nossa.last(), base.last());
@@ -186,6 +186,73 @@ fn simbolos_na_primeira_posicao() {
     assert!(certos * 10 >= validos * 9, "{certos} de {validos}");
 }
 
+/// F92.1: a mesma medida com o que um modelo escreveu. A pasta traz `resumos.jsonl`
+/// (`arquivo`, `resumo`), `palavras.json` (pergunta → palavras a mais) e, depois da primeira
+/// rodada, `escolhas.json` (pergunta → arquivos escolhidos entre os 20). Deixa ali os
+/// `candidatos.json` que o modelo recebe para escolher.
+#[test]
+#[ignore = "precisa das respostas de um modelo: ZYLOS_MEDIDA_SENTIDO=<pasta>"]
+fn perguntas_pelo_sentido() {
+    let pasta = PathBuf::from(std::env::var("ZYLOS_MEDIDA_SENTIDO").unwrap());
+    let ler = |nome: &str| std::fs::read_to_string(pasta.join(nome)).ok();
+    let resumos: HashMap<String, String> = ler("resumos.jsonl")
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str::<Value>(l).unwrap())
+        .map(|v| {
+            let campo = |c: &str| v[c].as_str().unwrap().to_string();
+            (campo("arquivo"), campo("resumo"))
+        })
+        .collect();
+    let palavras: HashMap<String, String> =
+        serde_json::from_str(&ler("palavras.json").unwrap()).unwrap();
+    let escolhas: HashMap<String, Vec<String>> = ler("escolhas.json")
+        .map(|t| serde_json::from_str(&t).unwrap())
+        .unwrap_or_default();
+    let (g, textos) = codigo();
+    let mudancas = HashMap::new();
+    let mut candidatos = serde_json::Map::new();
+    for conjunto in ["perguntas", "ajuste"] {
+        let qs = perguntas(&format!("{conjunto}.jsonl"));
+        let procuras: Vec<Procura> = qs
+            .iter()
+            .map(|(q, _)| Procura {
+                pergunta: q,
+                palavras: palavras.get(q).map_or("", String::as_str),
+            })
+            .collect();
+        let tudo: Vec<&str> = procuras
+            .iter()
+            .flat_map(|p| [p.pergunta, p.palavras])
+            .collect();
+        let r = Relevancia::nova(g, textos, &mudancas, &tudo).com_resumos(&resumos);
+        let (mut ordem, mut escolhidos) = (vec![], vec![]);
+        for (p, (q, certos)) in procuras.iter().zip(&qs) {
+            let v = r.arquivos(*p, &Pesos::default(), 20);
+            let nomes: Vec<&str> = v.iter().map(|a| a.arquivo.as_str()).collect();
+            ordem.push(posicao(nomes.iter().copied(), certos));
+            let escolha = escolhas.get(q).into_iter().flatten().map(String::as_str);
+            escolhidos.push(posicao(escolha, certos));
+            candidatos.insert(q.clone(), json!(nomes));
+            if conjunto == "perguntas" {
+                eprintln!("[código] {:?} {:?} {q}", ordem.last(), escolhidos.last());
+            }
+        }
+        relatar(
+            &format!("sentido-{conjunto}"),
+            &json!({
+                "perguntas": qs.len(),
+                "recall_5": recall5(&ordem),
+                "mrr_10": mrr10(&ordem),
+                "entre_20": ordem.iter().flatten().count(),
+                "recall_5_escolhido": recall5(&escolhidos),
+            }),
+        );
+    }
+    let texto = serde_json::to_string_pretty(&candidatos).unwrap();
+    std::fs::write(pasta.join("candidatos.json"), texto).unwrap();
+}
+
 #[test]
 #[ignore = "à mão: escolhe os pesos"]
 fn ajustar_pesos() {
@@ -194,7 +261,10 @@ fn ajustar_pesos() {
     let so_textos: Vec<&str> = qs.iter().map(|(q, _)| q.as_str()).collect();
     let mudancas = HashMap::new();
     let r = Relevancia::nova(g, textos, &mudancas, &so_textos);
-    let sinais: Vec<_> = qs.iter().map(|(q, certos)| (r.sinais(q), certos)).collect();
+    let sinais: Vec<_> = qs
+        .iter()
+        .map(|(q, certos)| (r.sinais(q.as_str()), certos))
+        .collect();
     let medir = |p: &Pesos| {
         let posicoes: Vec<Option<usize>> = sinais
             .iter()

@@ -223,7 +223,7 @@ fn diz_que_mudou(frase: &str) -> bool {
 }
 
 /// Dia `AAAA-MM-DD` do começo da data, se ela começa assim.
-fn dia(data: &str) -> Option<&str> {
+pub(crate) fn dia(data: &str) -> Option<&str> {
     let dia = data.get(..10)?;
     let certo = |(i, c): (usize, char)| match i {
         4 | 7 => c == '-',
@@ -286,6 +286,75 @@ pub fn outros_valores<'a>(
     outras
 }
 
+/// Um valor da resposta e a frase de outro trecho que talvez diga outro valor para a mesma coisa.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Suspeita<'a> {
+    /// O trecho citado de onde o valor da resposta saiu.
+    pub citado: usize,
+    /// O trecho da frase.
+    pub outro: usize,
+    pub frase: &'a str,
+}
+
+/// Tudo o que é contado vale como um tipo só: "6 parcelas" e "8 prestações" se comparam.
+fn tipo_largo(tipo: &str) -> &str {
+    match tipo {
+        "R$" | "data" | "%" => tipo,
+        _ => "conta",
+    }
+}
+
+/// As frases com outro valor do mesmo tipo que a resposta tirou de um trecho citado, das mais
+/// parecidas com a pergunta para as menos, no máximo `max`. Ao contrário de [`outros_valores`],
+/// não exige palavra em comum ("casa" e "imóvel"): quem diz se é a mesma coisa é um segundo modelo.
+pub fn suspeitas<'a>(
+    pergunta: &str,
+    resposta: &str,
+    trechos: &[&'a str],
+    citado: &[bool],
+    max: usize,
+) -> Vec<Suspeita<'a>> {
+    let ditos = valores(resposta);
+    let assunto = palavras(&format!("{pergunta} {resposta}"));
+    let citados: Vec<(usize, BTreeSet<(String, String)>)> = trechos
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| citado.get(*i) == Some(&true))
+        .map(|(i, t)| (i, valores(t).intersection(&ditos).cloned().collect()))
+        .collect();
+    let mut achadas: Vec<(usize, Suspeita)> = Vec::new();
+    for (outro, t) in trechos.iter().copied().enumerate() {
+        for frase in frases(t) {
+            let v = valores(frase);
+            let de = citados.iter().find(|(i, usados)| {
+                *i != outro
+                    && usados.iter().any(|(usado, _)| {
+                        let mut deste = v
+                            .iter()
+                            .filter(|(tipo, _)| tipo_largo(tipo) == tipo_largo(usado))
+                            .peekable();
+                        deste.peek().is_some() && deste.all(|x| !ditos.contains(x))
+                    })
+            });
+            let Some((citado, _)) = de else { continue };
+            // Trechos vizinhos repetem o fim um do outro.
+            if !achadas.iter().any(|(_, s)| s.frase.contains(frase)) {
+                let citado = *citado;
+                achadas.push((
+                    palavras(frase).intersection(&assunto).count(),
+                    Suspeita {
+                        citado,
+                        outro,
+                        frase,
+                    },
+                ));
+            }
+        }
+    }
+    achadas.sort_by_key(|(comuns, _)| std::cmp::Reverse(*comuns));
+    achadas.into_iter().take(max).map(|(_, s)| s).collect()
+}
+
 #[cfg(test)]
 mod testes {
     use super::*;
@@ -344,6 +413,32 @@ mod testes {
                 "{resposta}"
             );
         }
+    }
+
+    #[test]
+    fn suspeita_nao_depende_das_mesmas_palavras() {
+        let casa = "A Celina fechou a venda da casa por R$ 410.000,00 em 4 parcelas.";
+        let imovel = "Assinado em 02/03/2026. O imóvel foi transferido por R$ 365.000,00. Pagamento em 6 prestações.";
+        let igual = "O preço da casa foi de R$ 410.000,00, sendo R$ 50.000,00 de entrada.";
+        let t = [casa, imovel, igual];
+        let achar = |resposta: &str, citado: [bool; 3], max| {
+            suspeitas("Por quanto vendeu a casa?", resposta, &t, &citado, max)
+                .iter()
+                .map(|s| (s.citado, s.outro, s.frase))
+                .collect::<Vec<_>>()
+        };
+        let preco = (0, 1, "O imóvel foi transferido por R$ 365.000,00.");
+        let vezes = (0, 1, "Pagamento em 6 prestações.");
+        let so_a_casa = [true, false, false];
+        assert_eq!(achar("Por R$ 410.000,00.", so_a_casa, 8), [preco]);
+        let com_vezes = "Por R$ 410.000,00 em 4 parcelas.";
+        assert_eq!(achar(com_vezes, so_a_casa, 8), [preco, vezes]);
+        assert_eq!(achar(com_vezes, so_a_casa, 1).len(), 1);
+        // Mostrou os dois, não citou, ou o valor não saiu do trecho citado.
+        let dois = "R$ 410.000,00 numa e R$ 365.000,00 na outra.";
+        assert!(achar(dois, so_a_casa, 8).is_empty());
+        assert!(achar("Por R$ 410.000,00.", [false; 3], 8).is_empty());
+        assert!(achar("Por R$ 1,00.", so_a_casa, 8).is_empty());
     }
 
     #[test]

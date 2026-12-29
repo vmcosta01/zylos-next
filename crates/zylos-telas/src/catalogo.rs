@@ -87,11 +87,12 @@ const REGRAS: &str = r#"TELA VIVA NO CHAT: escreva a tela na sua resposta, numa 
 Uma linha por peça: `nome = Peça(argumentos)`. Argumentos só por posição, na ordem abaixo. A linha `root` é a tela; escreva-a primeiro e as peças depois. Os textos vão entre aspas duplas.
 
 $filtro = "todos"            variável: muda na tela e atualiza tudo que a usa
-q = Query("ferramenta", {campo: $filtro}, {linhas: []}, 60)
+q = Query("ferramenta", {campo: $filtro}, {dados: {itens: []}}, 60)
                              chama uma ferramenta sua que só lê; depois vêm o valor de espera e, se quiser, os segundos entre atualizações
 m = Mutation("ferramenta", {campo: $valor})
                              ferramenta que altera algo: só roda com @Run(m) num botão, e pede aprovação como sempre
-q.linhas.nome                a lista com o campo `nome` de cada linha
+q.dados.itens.nome           a lista com o campo `nome` de cada item
+                             os nomes mudam de ferramenta para ferramenta: chame cada uma, uma vez, antes de pôr na tela. O resultado termina com "Numa Query chega assim:" e os campos certos. Não invente campo.
 a ? b : c, + - * / %, == != > <, && || !
 @Count @Sum @Avg @Min @Max @First @Last(lista), @Round(n, casas), @Filter(lista, "campo", "==", valor), @Sort(lista, "campo", "desc"), @Each(lista, "x", Peça(x.campo))
 Ações de botão: Action([@Set($v, valor), @Reset($v), @Run(q ou m), @ToAssistant("mensagem para você"), @OpenUrl("https://...")])

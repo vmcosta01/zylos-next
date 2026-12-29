@@ -1,13 +1,17 @@
 //! Extração de símbolos e usos de código Rust (tree-sitter-rust), andando na árvore uma vez.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use tree_sitter::Node;
 
+use crate::tipos::{Tipagem, TipoEscrito};
 use crate::{ErroGrafo, SimboloCru, TipoAresta, TipoSimbolo, UsoCru};
 
+/// Símbolos, usos e o que o arquivo diz sobre tipos.
+type Extraido = (Vec<SimboloCru>, Vec<UsoCru>, Tipagem);
+
 /// Extrai definições e usos de um arquivo Rust.
-pub(crate) fn extrair_rust(texto: &str) -> Result<(Vec<SimboloCru>, Vec<UsoCru>), ErroGrafo> {
+pub(crate) fn extrair_rust(texto: &str) -> Result<Extraido, ErroGrafo> {
     let mut parser = tree_sitter::Parser::new();
     parser
         .set_language(&tree_sitter_rust::LANGUAGE.into())
@@ -21,9 +25,13 @@ pub(crate) fn extrair_rust(texto: &str) -> Result<(Vec<SimboloCru>, Vec<UsoCru>)
         usos: Vec::new(),
         tipos_vistos: HashSet::new(),
         locais: Vec::new(),
+        escopos: vec![HashMap::new()],
+        eu: None,
+        genericos: Vec::new(),
+        tipagem: Tipagem::default(),
     };
     cx.andar(arvore.root_node(), None);
-    Ok((cx.simbolos, cx.usos))
+    Ok((cx.simbolos, cx.usos, cx.tipagem))
 }
 
 struct Contexto<'a> {
@@ -35,7 +43,34 @@ struct Contexto<'a> {
     /// Nomes ligados localmente na função atual (parâmetros, `let`, parâmetros de closure):
     /// argumento com um desses nomes é variável, não função passada como valor.
     locais: Vec<HashSet<String>>,
+    /// Variáveis à vista, do escopo de fora para o de dentro, com o tipo quando ele é claro.
+    escopos: Vec<HashMap<String, Option<TipoEscrito>>>,
+    /// O tipo de `self` no `impl` atual.
+    eu: Option<String>,
+    /// Parâmetros de tipo (`T`) à vista: não são nome de tipo nenhum.
+    genericos: Vec<String>,
+    tipagem: Tipagem,
 }
+
+/// Macros da biblioteca que avaliam os argumentos como expressões comuns.
+const MACROS_COMUNS: &[&str] = &[
+    "assert",
+    "assert_eq",
+    "assert_ne",
+    "debug_assert",
+    "debug_assert_eq",
+    "dbg",
+    "eprint",
+    "eprintln",
+    "format",
+    "json",
+    "panic",
+    "print",
+    "println",
+    "vec",
+    "write",
+    "writeln",
+];
 
 fn linha_de(n: Node) -> usize {
     n.start_position().row + 1
@@ -114,15 +149,200 @@ impl Contexto<'_> {
         }
     }
 
+    /// Anota o tipo de quem recebe a próxima chamada registrada.
+    fn receptor(&mut self, tipo: Option<TipoEscrito>) {
+        if let Some(tipo) = tipo {
+            self.tipagem.receptores.insert(self.usos.len(), tipo);
+        }
+    }
+
+    /// O tipo escrito, sem referência nem ponteiro dono (`&`, `Box`, `Arc`, `Rc`). `None` para
+    /// genérico, `dyn Trait` e o que mais não disser qual é o tipo.
+    fn tipo_escrito(&self, n: Node) -> Option<TipoEscrito> {
+        let caminho = match n.kind() {
+            "reference_type" => return self.tipo_escrito(n.child_by_field_name("type")?),
+            "type_identifier" | "scoped_type_identifier" => self.txt(n),
+            "generic_type" => {
+                let base = self.txt(n.child_by_field_name("type")?);
+                if matches!(ultimo(&base), "Box" | "Arc" | "Rc") {
+                    let argumentos = n.child_by_field_name("type_arguments")?;
+                    return self.tipo_escrito(argumentos.named_child(0)?);
+                }
+                base
+            }
+            _ => return None,
+        };
+        let primeiro = caminho.split("::").next()?;
+        let caminho = match primeiro {
+            "Self" if primeiro == caminho => self.eu.clone()?,
+            "Self" => return None,
+            _ if self.genericos.iter().any(|g| g == primeiro) || caminho.contains('<') => {
+                return None
+            }
+            _ => caminho,
+        };
+        Some(TipoEscrito::Nome {
+            caminho,
+            com_argumentos: n.kind() == "generic_type",
+        })
+    }
+
+    /// O tipo de uma expressão, quando ela mesma o deixa claro: variável de tipo conhecido, campo,
+    /// `Tipo { .. }`, `Tipo::construtor()` e o que só embrulha uma dessas.
+    fn tipo_do_valor(&self, n: Node) -> Option<TipoEscrito> {
+        match n.kind() {
+            "self" => self.nome_de_tipo(self.eu.clone()?),
+            "identifier" => self.variavel(&self.txt(n)),
+            "reference_expression" => self.tipo_do_valor(n.child_by_field_name("value")?),
+            "parenthesized_expression" => self.tipo_do_valor(n.named_child(0)?),
+            "field_expression" => {
+                let de = self.tipo_do_valor(n.child_by_field_name("value")?)?;
+                let campo = self.txt(n.child_by_field_name("field")?);
+                Some(TipoEscrito::Campo(Box::new(de), campo))
+            }
+            "struct_expression" => {
+                let nome = n.child_by_field_name("name")?;
+                // `Enum::Variante { .. }` parece um tipo dentro de um módulo.
+                let variante = nome
+                    .child_by_field_name("path")
+                    .is_some_and(|p| comeca_maiusculo(ultimo(&self.txt(p))));
+                if variante {
+                    return None;
+                }
+                self.tipo_escrito(nome)
+            }
+            "call_expression" => self.tipo_da_chamada(n),
+            _ => None,
+        }
+    }
+
+    fn tipo_da_chamada(&self, n: Node) -> Option<TipoEscrito> {
+        let f = n.child_by_field_name("function")?;
+        if f.kind() == "field_expression" {
+            let clona = self.txt(f.child_by_field_name("field")?) == "clone";
+            return clona.then(|| self.tipo_do_valor(f.child_by_field_name("value")?))?;
+        }
+        let nome = self.txt(f.child_by_field_name("name")?);
+        let tipo = self.txt(f.child_by_field_name("path")?);
+        if comeca_maiusculo(&nome) || !comeca_maiusculo(ultimo(&tipo)) || tipo.contains('<') {
+            return None;
+        }
+        if matches!(ultimo(&tipo), "Box" | "Arc" | "Rc") {
+            let dentro = n.child_by_field_name("arguments")?.named_child(0)?;
+            let embrulha = matches!(nome.as_str(), "new" | "clone");
+            return embrulha.then(|| self.tipo_do_valor(dentro))?;
+        }
+        let tipo = if tipo == "Self" {
+            self.eu.clone()?
+        } else {
+            tipo
+        };
+        Some(TipoEscrito::Retorno(
+            Box::new(self.nome_de_tipo(tipo)?),
+            nome,
+        ))
+    }
+
+    fn nome_de_tipo(&self, caminho: String) -> Option<TipoEscrito> {
+        let primeiro = caminho.split("::").next()?;
+        let generico = self.genericos.iter().any(|g| g == primeiro);
+        (!generico).then_some(TipoEscrito::Nome {
+            caminho,
+            com_argumentos: false,
+        })
+    }
+
+    fn variavel(&self, nome: &str) -> Option<TipoEscrito> {
+        let escopos = self.escopos.iter().rev();
+        escopos.filter_map(|e| e.get(nome)).next()?.clone()
+    }
+
+    /// Um nome novo cobre o de fora, com ou sem tipo claro.
+    fn ligar(&mut self, padrao: Node, tipo: Option<TipoEscrito>) {
+        let tipo = tipo.filter(|_| padrao.kind() == "identifier");
+        let mut nomes = Vec::new();
+        self.nomes_do_padrao(padrao, &mut nomes);
+        if let Some(escopo) = self.escopos.last_mut() {
+            escopo.extend(nomes.into_iter().map(|n| (n, tipo.clone())));
+        }
+    }
+
+    fn nomes_do_padrao(&self, n: Node, saida: &mut Vec<String>) {
+        if matches!(n.kind(), "identifier" | "shorthand_field_identifier") {
+            saida.push(self.txt(n));
+        }
+        let mut c = n.walk();
+        for f in n.named_children(&mut c) {
+            self.nomes_do_padrao(f, saida);
+        }
+    }
+
+    /// Parâmetros de função ou de closure: `x: Tipo` ou só `x`.
+    fn ligar_parametros(&mut self, parametros: Node) {
+        let mut c = parametros.walk();
+        for p in parametros.named_children(&mut c) {
+            let tipo = p
+                .child_by_field_name("type")
+                .and_then(|t| self.tipo_escrito(t));
+            self.ligar(p.child_by_field_name("pattern").unwrap_or(p), tipo);
+        }
+    }
+
+    /// Põe à vista os parâmetros de tipo de `n` e devolve quantos havia antes.
+    fn abrir_genericos(&mut self, n: Node) -> usize {
+        let antes = self.genericos.len();
+        if let Some(lista) = n.child_by_field_name("type_parameters") {
+            let mut c = lista.walk();
+            for p in lista.named_children(&mut c) {
+                // Em `T: Trait`, o nome vem primeiro.
+                let nome = p
+                    .child_by_field_name("name")
+                    .or(p.named_child(0))
+                    .unwrap_or(p);
+                self.genericos.push(self.txt(nome));
+            }
+        }
+        antes
+    }
+
+    fn campos_da_struct(&mut self, n: Node) {
+        let (Some(dono), Some(corpo)) = (self.nome(n), n.child_by_field_name("body")) else {
+            return;
+        };
+        let antes = self.abrir_genericos(n);
+        let mut c = corpo.walk();
+        // `struct Par(A, B)`: os campos são `0` e `1`.
+        let tipos_sem_nome = corpo.children_by_field_name("type", &mut c);
+        let mut campos: Vec<(String, Node)> = tipos_sem_nome
+            .enumerate()
+            .map(|(i, t)| (i.to_string(), t))
+            .collect();
+        for f in corpo.named_children(&mut c) {
+            if let (Some(nome), Some(tipo)) = (self.nome(f), f.child_by_field_name("type")) {
+                campos.push((nome, tipo));
+            }
+        }
+        for (campo, tipo) in campos {
+            if let Some(tipo) = self.tipo_escrito(tipo) {
+                self.tipagem.campos.push((dono.clone(), campo, tipo));
+            }
+        }
+        self.genericos.truncate(antes);
+    }
+
     fn chamada(&mut self, f: Node) {
         match f.kind() {
             "identifier" => self.uso(self.txt(f), None, false, TipoAresta::Chama, f),
             "field_expression" => {
                 if let Some(campo) = f.child_by_field_name("field") {
-                    let qualificador = f
-                        .child_by_field_name("value")
+                    let objeto = f.child_by_field_name("value");
+                    let qualificador = objeto
                         .filter(|v| v.kind() == "self")
                         .map(|_| "self".to_string());
+                    if qualificador.is_none() {
+                        let tipo = objeto.and_then(|v| self.tipo_do_valor(v));
+                        self.receptor(tipo);
+                    }
                     self.uso(
                         self.txt(campo),
                         qualificador,
@@ -175,6 +395,14 @@ impl Contexto<'_> {
         }
     }
 
+    fn importar(&mut self, apelido: String, prefixo: &Option<String>, nome: &str) {
+        let caminho = match prefixo {
+            Some(p) if !p.is_empty() => format!("{p}::{nome}"),
+            _ => nome.to_string(),
+        };
+        self.tipagem.importados.insert(apelido, caminho);
+    }
+
     /// `use a::b::{C, d as e}`: cada nome importado vira uso, com o caminho como qualificador.
     fn usos_do_use(&mut self, n: Node, prefixo: Option<String>) {
         let junta = |p: &Option<String>, s: String| match p {
@@ -189,6 +417,7 @@ impl Contexto<'_> {
             }
             "identifier" | "type_identifier" => {
                 let nome = self.txt(n);
+                self.importar(nome.clone(), &prefixo, &nome);
                 self.uso(
                     nome,
                     prefixo.filter(|p| !p.is_empty()),
@@ -203,12 +432,17 @@ impl Contexto<'_> {
                     let q = caminho.map(|c| junta(&prefixo, c)).or(prefixo);
                     let nome_txt = self.txt(nome);
                     if nome_txt != "self" {
+                        self.importar(nome_txt.clone(), &q, &nome_txt);
                         self.uso(nome_txt, q, false, TipoAresta::Chama, nome);
                     }
                 }
             }
             "use_as_clause" => {
                 if let Some(p) = n.child_by_field_name("path") {
+                    if let Some(apelido) = n.child_by_field_name("alias") {
+                        let apelido = self.txt(apelido);
+                        self.importar(apelido, &prefixo, &self.txt(p));
+                    }
                     self.usos_do_use(p, prefixo);
                 }
             }
@@ -230,13 +464,14 @@ impl Contexto<'_> {
     }
 
     /// Chamadas numa sequência de fichas de macro: `nome (`, `a::b::nome (` e `x.nome (`.
-    /// Ficha `token_tree` aninhada é lida de novo (macro dentro de macro, parênteses).
-    fn chamadas_em_fichas(&mut self, arvore: Node) {
+    /// Ficha `token_tree` aninhada é lida de novo (macro dentro de macro, parênteses). `comum`: os
+    /// nomes ali dentro são as variáveis de fora, sem closure nem ligação nova no meio.
+    fn chamadas_em_fichas(&mut self, arvore: Node, comum: bool) {
         let mut c = arvore.walk();
         let fichas: Vec<Node> = arvore.children(&mut c).collect();
         for (i, f) in fichas.iter().enumerate() {
             if f.kind() == "token_tree" {
-                self.chamadas_em_fichas(*f);
+                self.chamadas_em_fichas(*f, comum);
                 continue;
             }
             if f.kind() != "identifier" {
@@ -279,6 +514,10 @@ impl Contexto<'_> {
                 Some(".") => {
                     let qualificador =
                         (anterior(2).as_deref() == Some("self")).then(|| "self".to_string());
+                    if comum && qualificador.is_none() {
+                        let tipo = self.tipo_nas_fichas(&fichas[..i - 1]);
+                        self.receptor(tipo);
+                    }
                     self.uso(nome, qualificador, true, TipoAresta::Chama, *f);
                 }
                 Some("::") => {
@@ -309,6 +548,40 @@ impl Contexto<'_> {
         }
     }
 
+    /// O tipo de `x` ou de `x.campo.campo`, a expressão que termina as fichas.
+    fn tipo_nas_fichas(&self, fichas: &[Node]) -> Option<TipoEscrito> {
+        let (ultima, antes) = fichas.split_last()?;
+        if antes.last().is_some_and(|p| self.txt(*p) == ".") {
+            let campo = matches!(ultima.kind(), "identifier" | "integer_literal");
+            let de = self.tipo_nas_fichas(&antes[..antes.len() - 1])?;
+            return campo.then(|| TipoEscrito::Campo(Box::new(de), self.txt(*ultima)));
+        }
+        let comeco = !antes.last().is_some_and(|p| self.txt(*p) == "::");
+        if comeco && matches!(ultima.kind(), "identifier" | "self") {
+            return self.tipo_do_valor(*ultima);
+        }
+        None
+    }
+
+    fn filhos(&mut self, n: Node, dono: Option<&str>) {
+        let mut c = n.walk();
+        for f in n.named_children(&mut c) {
+            self.andar(f, dono);
+        }
+    }
+
+    /// Os filhos de `n` num escopo só deles, em que os nomes de `padrao` já existem.
+    fn num_escopo(&mut self, padrao: Option<Node>, partes: &[Option<Node>]) {
+        self.escopos.push(HashMap::new());
+        if let Some(p) = padrao {
+            self.ligar(p, None);
+        }
+        for p in partes.iter().flatten() {
+            self.andar(*p, None);
+        }
+        self.escopos.pop();
+    }
+
     fn andar(&mut self, n: Node, dono: Option<&str>) {
         match n.kind() {
             "impl_item" => {
@@ -321,7 +594,11 @@ impl Contexto<'_> {
                     }
                 }
                 if let Some(corpo) = n.child_by_field_name("body") {
+                    let antes = self.abrir_genericos(n);
+                    let de_fora = std::mem::replace(&mut self.eu, tipo.clone());
                     self.andar(corpo, tipo.as_deref());
+                    self.eu = de_fora;
+                    self.genericos.truncate(antes);
                 }
                 return;
             }
@@ -329,7 +606,9 @@ impl Contexto<'_> {
                 self.simbolo(n, TipoSimbolo::Trait, None);
                 let nome = self.nome(n);
                 if let Some(corpo) = n.child_by_field_name("body") {
+                    let de_fora = self.eu.take();
                     self.andar(corpo, nome.as_deref());
+                    self.eu = de_fora;
                 }
                 return;
             }
@@ -345,6 +624,17 @@ impl Contexto<'_> {
                         self.tipos_em(p);
                     }
                 }
+                let antes = self.abrir_genericos(n);
+                let devolve = n.child_by_field_name("return_type");
+                let devolve = devolve.and_then(|t| self.tipo_escrito(t));
+                if let (Some(dono), Some(nome), Some(tipo)) = (dono, self.nome(n), devolve) {
+                    self.tipagem.retornos.push((dono.to_string(), nome, tipo));
+                }
+                // Função aninhada não vê as variáveis da de fora.
+                let de_fora = std::mem::replace(&mut self.escopos, vec![HashMap::new()]);
+                if let Some(p) = n.child_by_field_name("parameters") {
+                    self.ligar_parametros(p);
+                }
                 // Dentro do corpo, função aninhada não herda o dono.
                 let mut locais = HashSet::new();
                 if let Some(p) = n.child_by_field_name("parameters") {
@@ -356,9 +646,65 @@ impl Contexto<'_> {
                     self.andar(corpo, None);
                     self.locais.pop();
                 }
+                self.escopos = de_fora;
+                self.genericos.truncate(antes);
                 return;
             }
-            "struct_item" | "union_item" => self.simbolo(n, TipoSimbolo::Struct, None),
+            "block" => {
+                self.escopos.push(HashMap::new());
+                self.filhos(n, dono);
+                self.escopos.pop();
+                return;
+            }
+            "let_declaration" | "let_condition" => {
+                // O valor ainda vê o nome antigo: `let x = x.trocar();`.
+                self.filhos(n, dono);
+                let valor = n.child_by_field_name("value");
+                let tipo = match n.child_by_field_name("type") {
+                    Some(t) => self.tipo_escrito(t),
+                    None => valor.and_then(|v| self.tipo_do_valor(v)),
+                };
+                if let Some(padrao) = n.child_by_field_name("pattern") {
+                    self.ligar(padrao, tipo);
+                }
+                return;
+            }
+            "closure_expression" => {
+                self.escopos.push(HashMap::new());
+                if let Some(p) = n.child_by_field_name("parameters") {
+                    self.ligar_parametros(p);
+                }
+                self.filhos(n, dono);
+                self.escopos.pop();
+                return;
+            }
+            "for_expression" => {
+                let campo = |c| n.child_by_field_name(c);
+                self.num_escopo(None, &[campo("value")]);
+                self.num_escopo(campo("pattern"), &[campo("body")]);
+                return;
+            }
+            "if_expression" => {
+                // O que o `if let` liga vale no bloco dele, e não no `else`.
+                let campo = |c| n.child_by_field_name(c);
+                self.num_escopo(None, &[campo("condition"), campo("consequence")]);
+                self.num_escopo(None, &[campo("alternative")]);
+                return;
+            }
+            "while_expression" => {
+                let campo = |c| n.child_by_field_name(c);
+                self.num_escopo(None, &[campo("condition"), campo("body")]);
+                return;
+            }
+            "match_arm" => {
+                let campo = |c| n.child_by_field_name(c);
+                self.num_escopo(campo("pattern"), &[campo("pattern"), campo("value")]);
+                return;
+            }
+            "struct_item" | "union_item" => {
+                self.simbolo(n, TipoSimbolo::Struct, None);
+                self.campos_da_struct(n);
+            }
             "enum_item" => self.simbolo(n, TipoSimbolo::Enum, None),
             "type_item" => self.simbolo(n, TipoSimbolo::Tipo, dono),
             "const_item" | "static_item" => self.simbolo(n, TipoSimbolo::Constante, dono),
@@ -394,12 +740,14 @@ impl Contexto<'_> {
                 return;
             }
             "macro_invocation" => {
+                let mut comum = false;
                 if let Some(m) = n.child_by_field_name("macro") {
                     let nome = match m.kind() {
                         "scoped_identifier" => m.child_by_field_name("name").map(|x| self.txt(x)),
                         _ => Some(self.txt(m)),
                     };
                     if let Some(nome) = nome {
+                        comum = MACROS_COMUNS.contains(&nome.as_str());
                         self.uso(nome, None, false, TipoAresta::Chama, m);
                     }
                 }
@@ -408,7 +756,9 @@ impl Contexto<'_> {
                 let mut c = n.walk();
                 for f in n.named_children(&mut c) {
                     if f.kind() == "token_tree" {
-                        self.chamadas_em_fichas(f);
+                        // Closure ou `match` ali dentro pode cobrir uma variável de fora.
+                        let liga = self.txt(f).contains(['|', '{']);
+                        self.chamadas_em_fichas(f, comum && !liga);
                     }
                 }
                 return;
@@ -455,11 +805,17 @@ impl Contexto<'_> {
             }
             _ => {}
         }
-        let mut c = n.walk();
-        for f in n.named_children(&mut c) {
-            self.andar(f, dono);
-        }
+        self.filhos(n, dono);
     }
+}
+
+/// Último segmento de um caminho: `sync::Arc` dá `Arc`.
+fn ultimo(caminho: &str) -> &str {
+    caminho.rsplit("::").next().unwrap_or(caminho)
+}
+
+fn comeca_maiusculo(nome: &str) -> bool {
+    nome.starts_with(char::is_uppercase)
 }
 
 #[cfg(test)]
@@ -467,7 +823,7 @@ mod testes {
     use super::*;
 
     fn resumo(texto: &str) -> Vec<String> {
-        let (s, u) = extrair_rust(texto).expect("extrai");
+        let (s, u, _) = extrair_rust(texto).expect("extrai");
         let mut v: Vec<String> = s
             .iter()
             .map(|x| {

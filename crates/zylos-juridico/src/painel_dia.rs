@@ -29,6 +29,36 @@ pub struct Conferido {
     pub em: DateTime<Utc>,
 }
 
+/// Rascunho de aviso ao cliente, já conferido com os fatos. A pessoa revisa e copia: o zylos não envia.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Aviso {
+    /// Do andamento que ele conta: outro item do mesmo ato mostra este mesmo rascunho.
+    pub data: NaiveDate,
+    pub texto: String,
+    pub por: String,
+    pub em: DateTime<Utc>,
+}
+
+/// Um processo acompanhado que ainda não foi consultado pelo número.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NaoConsultado {
+    pub processo: String,
+    pub motivo: String,
+    pub ultima_boa: Option<DateTime<Utc>>,
+}
+
+/// A mesma publicação que saiu em outro dia: o prazo pode ter reaberto, e quem decide é a pessoa.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Republicacao {
+    pub id: String,
+    pub data: NaiveDate,
+    /// O vencimento mais cedo que a conta dela sugere para a parte.
+    pub vencimento: Option<NaiveDate>,
+    /// O prazo que a pessoa conferiu nela.
+    pub conferido: Option<NaiveDate>,
+    pub cancelada: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Item {
     pub id: String,
@@ -53,6 +83,16 @@ pub struct Item {
     /// O começo do texto publicado, para a pessoa ler antes de conferir.
     #[serde(default)]
     pub teor: Option<String>,
+    /// As publicações com o mesmo texto que saíram em outros dias, da mais antiga para a mais nova.
+    #[serde(default)]
+    pub republicacoes: Vec<Republicacao>,
+    /// Por quais consultas a publicação veio: "OAB ES 12345", "número do processo".
+    #[serde(default)]
+    pub vias: Vec<String>,
+    #[serde(default)]
+    pub aviso: Option<Aviso>,
+    #[serde(default)]
+    pub pode_aviso: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -116,7 +156,13 @@ pub struct Painel {
     pub parados: Vec<Parado>,
     pub concluidos: Vec<Linha>,
     pub fontes: Vec<FonteVista>,
+    /// Processos acompanhados ainda não consultados pelo número; vazio não quer dizer
+    /// "sem novidade": quer dizer que todos foram consultados.
+    #[serde(default)]
+    pub nao_consultados: Vec<NaoConsultado>,
     pub nada_a_fazer: bool,
+    /// Até quantos dias um andamento é recente para virar aviso.
+    pub aviso_dias: i64,
 }
 
 fn formatar_data(data: NaiveDate) -> String {
@@ -523,5 +569,7 @@ pub fn montar(
         concluidos,
         fontes: fontes_vistas,
         nada_a_fazer,
+        nao_consultados: Vec::new(),
+        aviso_dias: crate::aviso_cliente::RECENTE_DIAS,
     }
 }

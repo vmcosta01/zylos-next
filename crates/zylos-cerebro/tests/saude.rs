@@ -12,6 +12,7 @@ use zylos_cerebro::corpo::{Corpo, Fato};
 use zylos_cerebro::escritor::saude::{
     ler_pares, Especie, Juiz, Laudo, Originais, Original, Parecer,
 };
+use zylos_cerebro::escritor::sentido::{Conferencia, Conferente};
 use zylos_cerebro::escritor::{Escritor, Falha, Fonte, Proposta, Rascunho, Redator};
 use zylos_cerebro::Erro;
 
@@ -42,6 +43,16 @@ impl Redator for Copia {
             propostas: propostas.collect(),
             custo_usd: 0.0,
         })
+    }
+}
+
+#[async_trait]
+impl Conferente for Copia {
+    fn custo_maximo(&self, _: &str) -> f64 {
+        0.0
+    }
+    async fn conferir(&self, _: &str, _: usize) -> Result<Conferencia, Falha> {
+        unreachable!("cópia da fonte não se confere")
     }
 }
 
@@ -115,10 +126,11 @@ impl Cena {
             data: "2026-05-01".into(),
             cliente: Some("Alfa".into()),
             texto: texto.into(),
+            escrito_em: vec![],
         };
         self.escritor.enfileirar(&fonte).unwrap();
         self.escritor
-            .rodar(&Copia, 1.0, "2026-05-01")
+            .rodar(&Copia, &Copia, 1.0, "2026-05-01")
             .await
             .unwrap();
         self.cerebro

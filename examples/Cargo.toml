@@ -180,8 +180,3 @@ path = "busca_conversas.rs"
 [[example]]
 name = "segundo_cerebro"
 path = "segundo_cerebro.rs"
-
-[[example]]
-name = "terminal_bench"
-path = "terminal_bench.rs"
-test = true
