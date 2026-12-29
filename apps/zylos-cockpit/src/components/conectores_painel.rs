@@ -257,6 +257,7 @@ pub fn PainelConectores() -> impl IntoView {
                 )}
             </p>
             {move || erro.get().map(|e| view! { <p class="error-banner" role="alert">{e}</p> })}
+            <super::midia_cartao::CartaoMidia />
             {move || AREAS.map(area).into_iter().collect_view()}
         </section>
     }

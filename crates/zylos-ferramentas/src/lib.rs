@@ -87,6 +87,7 @@ pub const VALOR_ESCONDIDO: &str = "[valor escondido]";
 pub const MEMORIA_LIBERADA: &str = "Liberado com aprovação:";
 #[cfg(all(feature = "codigo", feature = "navegador"))]
 pub mod edu_render;
+pub mod midia;
 pub mod mobile;
 #[cfg(feature = "navegador")]
 pub mod navegador;
@@ -899,6 +900,9 @@ impl Registro {
         // F65.17: gravacao.roteiro (precisa do ffmpeg e do whisper.cpp; sem eles, erro claro).
         for f in gravacao::todas() {
             r.registrar_arc(f).expect("gravacao é válida");
+        }
+        for f in midia::do_ambiente(ambiente) {
+            r.registrar_arc(f).expect("midia é válida");
         }
         for f in mobile::ferramentas(mobile::Dispositivo::do_ambiente(ambiente)) {
             r.registrar_arc(f).expect("mobile é válida");

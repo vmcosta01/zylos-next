@@ -388,3 +388,35 @@ Vale a primeira regra que se aplica:
 |---|---|---|
 | 85.11 | Conectores prontos e o tipo de cada ação | `crates/zylos-ferramentas/src/conectores.rs`, `apps/zylos-gateway/src/conectores_api.rs`, `apps/zylos-cockpit/src/components/conectores_painel.rs` e `crates/zylos-integrations/specs` |
 | 93.10 | Login pela ficha do zylos em servidor sem registro automático | `crates/zylos-ferramentas/src/mcp_oauth.rs` e `docs/oauth/zylos.json` |
+
+## Complemento de 2026-12-28: criar imagem, vídeo, voz e música (93.1)
+
+### Como usar (passo a passo simples)
+
+1. Crie uma conta em fal.ai. O serviço é pago: cada criação tem um preço.
+2. Guarde a chave da conta em **Preferências → Cofre**, com o nome `FAL_KEY`.
+3. Na tela **Integrações**, confira o limite por dia. O de fábrica é US$ 1,00, e vale para todos os bots juntos.
+4. Permita `midia.*` no bot e peça a criação na conversa. O zylos mostra o preço e espera o seu sim.
+5. O arquivo fica na pasta `midia` do trabalho. Ao lado dele, um arquivo `.json` guarda o serviço, o modelo, o pedido e o custo.
+
+### Falhas e consertos
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| "falta a chave do fal.ai" | O Cofre não tem `FAL_KEY` | Guarde a chave com esse nome |
+| "passaria do teto de hoje" | O gasto do dia mais este pedido passa do limite | Aumente o limite em Integrações ou espere o dia seguinte |
+| "esta cotação não existe, venceu ou já foi usada" | A cotação vale 24 horas e uma vez só | Peça o preço de novo |
+| "já pode ter sido cobrado" | O zylos perdeu o contato depois de enviar o pedido | Confira o painel do fal.ai antes de repetir |
+
+### Limites e riscos
+
+- Só foi testado com um serviço simulado. Falta uma criação de cada tipo com conta real.
+- O limite usa o preço que o serviço anuncia: o máximo, quando o preço é aproximado. A cobrança de verdade é a do painel do fal.ai.
+- Criação sem preço máximo conhecido não entra na conta do limite. O zylos avisa isso no pedido de aprovação.
+- O sim vale para uma criação só: não existe "aprovar nesta conversa".
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 93.1 | Criar mídia com preço antes e limite por dia | `crates/zylos-ferramentas/src/midia.rs`, `apps/zylos-gateway/src/midia_api.rs` e `apps/zylos-cockpit/src/components/midia_cartao.rs` |

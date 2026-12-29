@@ -109,6 +109,7 @@ pub mod mcp_prompts;
 pub mod mcp_servidor_api;
 pub mod memory_api;
 pub mod meu_mes;
+pub mod midia_api;
 pub mod modelo_local_api;
 pub mod modelos_api;
 pub mod mods_api;

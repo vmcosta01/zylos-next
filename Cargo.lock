@@ -21322,6 +21322,7 @@ dependencies = [
  "zylos-grafo-codigo",
  "zylos-gravacao",
  "zylos-memory-system",
+ "zylos-migracoes",
  "zylos-pensar",
  "zylos-planilha",
  "zylos-posse",

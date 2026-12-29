@@ -19,6 +19,7 @@ hex = { workspace = true }
 zylos-pensar = { workspace = true }
 zylos-acp = { workspace = true }
 zylos-processos = { workspace = true }
+zylos-migracoes = { workspace = true }
 zylos-a2a = { workspace = true }
 uuid = { workspace = true }
 zylos-egress = { workspace = true }

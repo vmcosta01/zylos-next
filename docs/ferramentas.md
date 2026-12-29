@@ -26,6 +26,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`interface`](#interface) | 2 |
 | [`matematica`](#matematica) | 1 |
 | [`memoria`](#memoria) | 4 |
+| [`midia`](#midia) | 2 |
 | [`mobile`](#mobile) | 11 |
 | [`multimodal`](#multimodal) | 8 |
 | [`navegador`](#navegador) | 10 |
@@ -214,6 +215,13 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `memoria.esquecer` | escrita local | `id`* | Apaga um fato guardado, pelo id que memoria.buscar mostra. |
 | `memoria.lembrar` | escrita local | `chave`, `etiquetas`, `fontes`, `origem`, `substitui`, `texto`*, `vale_de`, `validade_horas` | Guarda um fato para lembrar em conversas futuras (preferências, decisões, nomes). Uma frase curta e autossuficiente por chamada. `origem` diz de onde veio: pessoa (a pessoa disse), fonte (documento, site, ferramenta), deduzido (você concluiu; é o padrão) ou resumo. Se o fato perde a validade, `validade_horas`: depois disso a busca o devolve com aviso de vencido. Repetir um fato já guardado conta mais uma prova. Quando o fato muda (ex.: o horário do deploy), use a mesma `chave` curta do assunto, ou `substitui` com o id do antigo: o antigo fica no histórico ("antes X, agora Y"). Num resumo, `fontes` lista os ids resumidos. Se o fato só passa a valer numa data, `vale_de` (AAAA-MM-DD). |
 | `memoria.liberar` | leitura, pede aprovação | `ids`* | Usa lembranças que a busca reteve por serem de outro projeto ou canal. Sempre pede aprovação de uma pessoa antes, porque quem está nesta conversa pode não ter acesso a elas. |
+
+## midia
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `midia.criar` | irreversível, sai (egress), aprovação obrigatória | `cotacao`*, `nome` | Cria a imagem, o vídeo, a voz ou a música de uma cotação de midia.preco e guarda o arquivo na pasta midia do trabalho. É pago: a pessoa aprova cada criação. |
+| `midia.preco` | rede, sai (egress) | `entrada`*, `modelo`*, `tipo`* | Diz o preço de criar uma imagem, um vídeo, uma voz ou uma música, sem criar nem cobrar nada. Devolve o id da cotação, que midia.criar usa. |
 
 ## mobile
 
