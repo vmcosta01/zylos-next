@@ -1383,6 +1383,6 @@ Arquivos que ainda não têm seção própria.
 - [Pós-incidentes](pos-incidentes/README.md) · `docs/pos-incidentes/README.md`
 - [Rodada do red-team — 2026-12-13 (F58.15)](redteam/rodada-2026-12-13.md) · `docs/redteam/rodada-2026-12-13.md`
 - [655.md](trackrecord.d/655.md) · `docs/trackrecord.d/655.md`
+- [662.md](trackrecord.d/662.md) · `docs/trackrecord.d/662.md`
 - [Registros de trilha por PR](trackrecord.d/README.md) · `docs/trackrecord.d/README.md`
-- [claude-project-thread-qnf3hc.md](trackrecord.d/claude-project-thread-qnf3hc.md) · `docs/trackrecord.d/claude-project-thread-qnf3hc.md`
 - [ALMA.md](../integracoes/github-action/ALMA.md) · `integracoes/github-action/ALMA.md`
