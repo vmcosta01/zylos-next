@@ -31,7 +31,7 @@ fn bytes_aleatorios(tipo: TipoBloco, blocos: usize, semente: u64) -> Vec<u8> {
         let escalas: &[usize] = match tipo {
             TipoBloco::Q4_0 | TipoBloco::Q5_0 | TipoBloco::Q8_0 | TipoBloco::Iq4Nl => &[0],
             TipoBloco::Iq4Xs => &[0],
-            TipoBloco::Q4K => &[0, 2],
+            TipoBloco::Q4K | TipoBloco::Q5K => &[0, 2],
             TipoBloco::Q6K => &[208],
             TipoBloco::F16 => &[0],
             TipoBloco::Bf16 | TipoBloco::F32 => &[],
@@ -80,5 +80,6 @@ fn todos_os_formatos_batem_com_o_loopy_bit_a_bit() {
     conferir(TipoBloco::Iq4Nl, GgmlType::IQ4_NL);
     conferir(TipoBloco::Iq4Xs, GgmlType::IQ4_XS);
     conferir(TipoBloco::Q4K, GgmlType::Q4_K);
+    conferir(TipoBloco::Q5K, GgmlType::Q5_K);
     conferir(TipoBloco::Q6K, GgmlType::Q6_K);
 }

@@ -32,6 +32,8 @@ pub enum TipoBloco {
     Iq4Xs,
     /// Q4_K: 144 bytes por bloco de 256 pesos.
     Q4K,
+    /// Q5_K: 176 bytes por bloco de 256 pesos.
+    Q5K,
     /// Q6_K: 210 bytes por bloco de 256 pesos.
     Q6K,
 }
@@ -46,6 +48,7 @@ impl TipoBloco {
             6 => Some(Self::Q5_0),
             8 => Some(Self::Q8_0),
             12 => Some(Self::Q4K),
+            13 => Some(Self::Q5K),
             14 => Some(Self::Q6K),
             20 => Some(Self::Iq4Nl),
             23 => Some(Self::Iq4Xs),
@@ -59,7 +62,7 @@ impl TipoBloco {
         match self {
             Self::F32 | Self::F16 | Self::Bf16 => 1,
             Self::Q4_0 | Self::Q5_0 | Self::Q8_0 | Self::Iq4Nl => 32,
-            Self::Iq4Xs | Self::Q4K | Self::Q6K => 256,
+            Self::Iq4Xs | Self::Q4K | Self::Q5K | Self::Q6K => 256,
         }
     }
 
@@ -73,6 +76,7 @@ impl TipoBloco {
             Self::Q8_0 => 34,
             Self::Iq4Xs => 136,
             Self::Q4K => 144,
+            Self::Q5K => 176,
             Self::Q6K => 210,
         }
     }
@@ -205,6 +209,33 @@ pub fn desquantizar_bloco(
         }
         TipoBloco::Q4K => {
             quant::desquantizar(TipoQuant::Q4K, bytes, saida)?;
+        }
+        TipoBloco::Q5K => {
+            // d: f16, dmin: f16, scales: [u8; 12], qh: [u8; 32], qs: [u8; 128].
+            for bloco in 0..blocos {
+                let b = &bytes[bloco * bytes_por_bloco..(bloco + 1) * bytes_por_bloco];
+                let d = quant::f16_para_f32(u16::from_le_bytes([b[0], b[1]]));
+                let dmin = quant::f16_para_f32(u16::from_le_bytes([b[2], b[3]]));
+                let mut scales = [0u8; 12];
+                scales.copy_from_slice(&b[4..16]);
+                let qh = &b[16..48];
+                let qs = &b[48..176];
+                let destino = &mut saida[bloco * 256..(bloco + 1) * 256];
+                for g in 0..4 {
+                    let (sc1, m1) = quant::escala_min_k4(2 * g, &scales);
+                    let (sc2, m2) = quant::escala_min_k4(2 * g + 1, &scales);
+                    let (d1, m1) = (d * sc1 as f32, dmin * m1 as f32);
+                    let (d2, m2) = (d * sc2 as f32, dmin * m2 as f32);
+                    let (u1, u2) = (1u8 << (2 * g), 2u8 << (2 * g));
+                    let ql = &qs[32 * g..32 * g + 32];
+                    for l in 0..32 {
+                        let alto1 = if qh[l] & u1 != 0 { 16 } else { 0 };
+                        let alto2 = if qh[l] & u2 != 0 { 16 } else { 0 };
+                        destino[64 * g + l] = d1 * ((ql[l] & 0xF) + alto1) as f32 - m1;
+                        destino[64 * g + 32 + l] = d2 * ((ql[l] >> 4) + alto2) as f32 - m2;
+                    }
+                }
+            }
         }
         TipoBloco::Q6K => {
             quant::desquantizar(TipoQuant::Q6K, bytes, saida)?;

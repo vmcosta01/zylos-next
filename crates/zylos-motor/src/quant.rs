@@ -202,7 +202,7 @@ fn desquantizar_q8_0(bytes: &[u8], saida: &mut [f32]) {
 }
 
 /// Extrai o par `(escala, mínimo)` do bloco Q4_K a partir de `q`.
-fn escala_min_k4(j: usize, q: &[u8; 12]) -> (u8, u8) {
+pub(crate) fn escala_min_k4(j: usize, q: &[u8; 12]) -> (u8, u8) {
     if j < 4 {
         (q[j] & 63, q[j + 4] & 63)
     } else {
