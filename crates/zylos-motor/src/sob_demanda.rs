@@ -170,7 +170,19 @@ impl FonteArquivo {
                 recebido: locais.len(),
             });
         }
+        if dim == 0 {
+            return Err(ErroPassada::Tamanho {
+                esperado: 1,
+                recebido: 0,
+            });
+        }
         for local in &locais {
+            if local.porta.linhas == 0 {
+                return Err(ErroPassada::Tamanho {
+                    esperado: 1,
+                    recebido: 0,
+                });
+            }
             // Porta e cima: ff × dim, com as mesmas linhas entre si.
             if local.porta.colunas != dim || local.cima.colunas != dim {
                 return Err(ErroPassada::Tamanho {
