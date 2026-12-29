@@ -80,7 +80,7 @@ pub enum FontePle {
 
 impl FontePle {
     /// A entrada PLE da palavra `pos` de `tokens`.
-    fn entrada(&self, tokens: &[u32], pos: usize) -> Result<Option<Vec<f32>>, ErroServidor> {
+    pub fn entrada(&self, tokens: &[u32], pos: usize) -> Result<Option<Vec<f32>>, ErroServidor> {
         Ok(match self {
             FontePle::Nenhuma => None,
             FontePle::Constante(v) => Some(v.clone()),
