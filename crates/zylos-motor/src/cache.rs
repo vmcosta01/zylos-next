@@ -47,6 +47,9 @@ pub struct CacheEspecialistas {
     orcamento: usize,
     /// Entradas guardadas, com a ordem de uso de cada uma.
     entradas: HashMap<Chave, (Arc<[u8]>, u64)>,
+    /// Quantas vezes cada especialista foi pedido (acerto ou falta), para o
+    /// perfil dos mais usados. Não conta adiantamentos.
+    usos: HashMap<Chave, u64>,
     /// Índice da ordem de uso para despejo do menos recente.
     ordem: BTreeMap<u64, Chave>,
     /// Contador crescente de uso.
@@ -61,6 +64,7 @@ impl CacheEspecialistas {
         Self {
             orcamento: orcamento_bytes,
             entradas: HashMap::new(),
+            usos: HashMap::new(),
             ordem: BTreeMap::new(),
             proximo: 1,
             estatisticas: Estatisticas::default(),
@@ -78,6 +82,8 @@ impl CacheEspecialistas {
         chave: Chave,
         carregar: impl FnOnce() -> Result<Vec<u8>, E>,
     ) -> Result<Arc<[u8]>, E> {
+        let usos = self.usos.entry(chave).or_insert(0);
+        *usos = usos.saturating_add(1);
         if let Some((dados, _)) = self.entradas.get(&chave) {
             self.estatisticas.acertos = self.estatisticas.acertos.saturating_add(1);
             let dados = Arc::clone(dados);
@@ -134,6 +140,14 @@ impl CacheEspecialistas {
     /// Devolve as estatísticas atuais do cache.
     pub fn estatisticas(&self) -> Estatisticas {
         self.estatisticas
+    }
+
+    /// Quantas vezes cada especialista foi pedido desde a criação do cache,
+    /// em ordem de chave.
+    pub fn usos(&self) -> Vec<(Chave, u64)> {
+        let mut todos: Vec<(Chave, u64)> = self.usos.iter().map(|(&c, &n)| (c, n)).collect();
+        todos.sort_by_key(|&(c, _)| (c.camada, c.especialista));
+        todos
     }
 
     /// Indica se a chave está no cache, sem alterar a ordem de uso.

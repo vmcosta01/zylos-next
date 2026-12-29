@@ -127,6 +127,9 @@ pub trait FonteEspecialistas: Send + Sync + std::fmt::Debug {
     /// fonte pode lê-los antes, sem bloquear quem chama. O padrão não faz
     /// nada (especialistas já na memória).
     fn adiantar(&self, _indices: &[usize]) {}
+    /// Lê já, e espera terminar, os especialistas `indices`, sem contá-los
+    /// como pedidos (aquecimento ao abrir o modelo). O padrão não faz nada.
+    fn aquecer(&self, _indices: &[usize]) {}
     /// Se o especialista `i` já pode ser entregue sem ler nada. O padrão diz
     /// que sim (especialistas na memória).
     fn pronto(&self, _i: usize) -> bool {
@@ -298,6 +301,12 @@ impl CamadaMoeQ4k {
             .iter()
             .map(|&i| (i, probs[i] / denominador))
             .collect())
+    }
+
+    /// Lê já para o cache os especialistas `indices` desta camada (por
+    /// exemplo, os mais usados de um perfil salvo). Não muda resultado.
+    pub fn aquecer(&self, indices: &[usize]) {
+        self.especialistas.aquecer(indices);
     }
 
     /// Adivinha os especialistas desta camada a partir de `x` (o estado da

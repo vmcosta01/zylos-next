@@ -202,6 +202,14 @@ impl ArquivoEspecialistas {
         }
     }
 
+    /// Quantas vezes cada especialista foi pedido, para salvar o perfil.
+    pub fn usos(&self) -> Vec<(Chave, u64)> {
+        match self.cache.lock() {
+            Ok(guarda) => guarda.usos(),
+            Err(envenenado) => envenenado.into_inner().usos(),
+        }
+    }
+
     /// Estatísticas do cache. Mutex envenenado: usa `into_inner`, sem pânico.
     pub fn estatisticas(&self) -> Estatisticas {
         match self.cache.lock() {
@@ -420,6 +428,19 @@ impl FonteEspecialistas for FonteArquivo {
         )?;
         especialista.conferir_dim(self.dim)?;
         Ok(Arc::new(especialista))
+    }
+
+    fn aquecer(&self, indices: &[usize]) {
+        for &i in indices {
+            let Some(local) = self.locais.get(i) else {
+                continue;
+            };
+            let chave = Chave {
+                camada: self.camada,
+                especialista: i as u16,
+            };
+            self.arquivo.adiantar_um(chave, local);
+        }
     }
 
     fn pronto(&self, i: usize) -> bool {

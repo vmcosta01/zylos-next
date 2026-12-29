@@ -14,6 +14,7 @@ use loopy_gguf::{build_mini_qwen4_gguf, GgufFile, MiniQwen4Spec};
 use zylos_motor::carregador::{ConfigQwen4, Leitor};
 use zylos_motor::especular::{passo_mtp, EstadoMtpMotor};
 use zylos_motor::montagem::{montar, montar_mtp, montar_no_disco};
+use zylos_motor::perfil::Perfil;
 use zylos_motor::sob_demanda::ArquivoEspecialistas;
 use zylos_motor::tabela_ple::TabelaPle;
 use zylos_motor::tronco::{passo, EstadoMotor};
@@ -132,6 +133,50 @@ fn especialistas_lidos_do_disco_dao_os_mesmos_logits_da_memoria() {
         "o cache não foi exercitado: {stats:?}"
     );
     let _ = std::fs::remove_file(&caminho);
+}
+
+#[test]
+fn perfil_salvo_aquece_o_cache_da_sessao_seguinte() {
+    let bytes = build_mini_qwen4_gguf(&MiniQwen4Spec::default());
+    let pid = std::process::id();
+    let caminho = std::env::temp_dir().join(format!("mini-qwen4-perfil-{pid}.gguf"));
+    let caminho_perfil = std::env::temp_dir().join(format!("mini-qwen4-perfil-{pid}.txt"));
+    std::fs::write(&caminho, &bytes).unwrap();
+    let config =
+        ConfigQwen4::do_gguf(Leitor::novo(Cursor::new(bytes.clone())).unwrap().gguf()).unwrap();
+    let ple = vec![0.25f32; config.ple_dim];
+    // Orçamento que cabe tudo: o que muda entre as sessões é só o perfil.
+    let sessao = |perfil: Option<&Perfil>| {
+        let arquivo = ArquivoEspecialistas::abrir(&caminho, 64 << 20).unwrap();
+        let mut leitor = Leitor::novo(Cursor::new(bytes.clone())).unwrap();
+        let m = montar_no_disco(&mut leitor, &config, Arc::clone(&arquivo)).unwrap();
+        if let Some(p) = perfil {
+            p.aquecer(&m, 256);
+        }
+        let mut e = EstadoMotor::novo(&m);
+        let mut logits = Vec::new();
+        for pos in 0..12 {
+            let tok = (pos * 37 + 11) % 250;
+            logits.push(passo(&m, &mut e, tok, pos, Some(&ple)).unwrap().logits);
+        }
+        arquivo.aguardar_adiantamentos();
+        (logits, arquivo.estatisticas(), arquivo.usos())
+    };
+    let (primeira, stats1, usos) = sessao(None);
+    assert!(stats1.faltas + stats1.acertos > 0 && !usos.is_empty());
+    Perfil::das_contagens(&usos)
+        .salvar(&caminho_perfil)
+        .unwrap();
+    let perfil = Perfil::carregar(&caminho_perfil).unwrap();
+    assert!(!perfil.is_empty());
+    let (segunda, stats2, _) = sessao(Some(&perfil));
+    eprintln!("sem perfil: {stats1:?}\ncom perfil: {stats2:?}");
+    assert_eq!(primeira, segunda, "o perfil mudou a resposta");
+    // Todo especialista pedido na primeira sessão já estava no cache.
+    assert_eq!(stats2.faltas, 0, "{stats2:?}");
+    assert!(stats2.adiantados > 0);
+    let _ = std::fs::remove_file(&caminho);
+    let _ = std::fs::remove_file(&caminho_perfil);
 }
 
 #[test]

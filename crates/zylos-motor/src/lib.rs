@@ -25,6 +25,7 @@ pub mod lote;
 pub mod moe;
 pub mod montagem;
 pub mod passada;
+pub mod perfil;
 pub mod placa;
 pub mod prefixo;
 pub mod produto;
