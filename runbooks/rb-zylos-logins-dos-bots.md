@@ -88,5 +88,5 @@ Tirar o login: na lista, "Apagar". Isso apaga a pasta neste computador; para enc
 
 - O zylos não enxerga ação que o JavaScript do site prendeu a um link comum.
 - Cookies que o site guarda separados por página de origem (particionados) não vão na cópia.
-- A cópia ainda não foi usada no Windows, no Edge nem num site de verdade.
-- No Edge e no Windows, a permanência do login que vale só até fechar o navegador ainda não foi medida.
+- A cópia pela extensão ainda não foi usada no Windows, no Edge nem num site de verdade. No Windows, a janela e a entrega da cópia passaram nos testes com um site de mentira.
+- Se o navegador anterior não soltar a pasta em 10 segundos, o zylos tenta abrir assim mesmo e mostra o erro do navegador.

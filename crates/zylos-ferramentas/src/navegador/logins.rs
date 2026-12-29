@@ -214,6 +214,7 @@ impl Logins {
             url,
             &self.argumentos_da_janela,
         )
+        .await
         .map_err(falha)?;
         // Sem tela, ou com a pasta já aberta por outro Chrome, a janela some na mesma hora.
         tokio::time::sleep(Duration::from_secs(1)).await;
@@ -264,7 +265,7 @@ impl Logins {
             perfil: Some(self.perfil(l)),
             ..Default::default()
         };
-        // Navegador sem esta opção (o Edge, por exemplo) ainda serve para site que lembra a pessoa.
+        // Navegador sem esta opção ainda serve para site que lembra a pessoa.
         if let Err(e) = manter_login(&op).await {
             tracing::warn!(site = %l.site, "o login pode não durar depois de fechar: {e}");
         }
@@ -598,17 +599,34 @@ mod tests {
         .unwrap();
     }
 
+    /// Os navegadores desta máquina: o que o zylos usaria e, no Windows, também o Edge, que
+    /// demora mais a soltar a pasta depois de fechar.
+    fn navegadores() -> Vec<PathBuf> {
+        let mut v: Vec<_> = zylos_browser::cdp::achar_executavel().into_iter().collect();
+        let edge = zylos_browser::cdp::candidatos()
+            .into_iter()
+            .find(|p| p.ends_with("msedge.exe") && p.is_file());
+        v.extend(edge.filter(|e| !v.contains(e)));
+        if v.is_empty() {
+            eprintln!("sem navegador; pulando");
+        }
+        v
+    }
+
     /// A cópia mandada pela extensão entra no login do bot, sem o que é de outro site.
     #[tokio::test]
     async fn copia_do_login_entra_e_dura() {
-        if zylos_browser::cdp::achar_executavel().is_none() {
-            eprintln!("sem navegador; pulando");
-            return;
+        for exe in navegadores() {
+            println!("com {}", exe.display());
+            copia_entra_e_dura(exe).await;
         }
+    }
+
+    async fn copia_entra_e_dura(exe: PathBuf) {
         let _um = crate::navegador::UM_CHROME.lock().await;
         let porta = site_falso().await;
         let dir = tempfile::tempdir().unwrap();
-        let g = Logins::novo(dir.path().into(), None);
+        let g = Logins::novo(dir.path().into(), Some(exe.clone()));
         let l = g.gravar("local", "vendas", "127.0.0.1").unwrap();
         let cookie = |name: &str, value: &str, domain: &str, fim: Option<f64>| Cookie {
             name: name.into(),
@@ -635,7 +653,11 @@ mod tests {
         g.receber(&l, copia("vencida")).await.unwrap();
         g.receber(&l, copia("falsa1")).await.unwrap();
         for _ in 0..2 {
-            let (aba, uso) = g.abrir_aba(&l, Default::default()).await.unwrap();
+            let op = OpcoesNavegador {
+                executavel: Some(exe.clone()),
+                ..Default::default()
+            };
+            let (aba, uso) = g.abrir_aba(&l, op).await.unwrap();
             aba.navegar(&format!("http://127.0.0.1:{porta}/"))
                 .await
                 .unwrap();
@@ -661,18 +683,21 @@ mod tests {
     /// O caminho inteiro num Chrome de verdade, com um site e um login de mentira.
     #[tokio::test]
     async fn bot_usa_o_login_da_janela_so_no_site_dele() {
+        for exe in navegadores() {
+            println!("com {}", exe.display());
+            bot_usa_so_no_site_dele(exe).await;
+        }
+    }
+
+    async fn bot_usa_so_no_site_dele(exe: PathBuf) {
         use crate::navegador::{ferramentas, Sessoes, UM_CHROME};
         use crate::web::OpcoesWeb;
         use crate::{Cancelamento, Contexto, Saida};
         use serde_json::{json, Value};
-        if zylos_browser::cdp::achar_executavel().is_none() {
-            eprintln!("sem navegador; pulando");
-            return;
-        }
         let _um = UM_CHROME.lock().await;
         let porta = site_falso().await;
         let dir = tempfile::tempdir().unwrap();
-        let mut g = Logins::novo(dir.path().into(), None);
+        let mut g = Logins::novo(dir.path().into(), Some(exe.clone()));
         // Sem tela no teste, e com a porta que `pessoa_fecha` usa.
         g.argumentos_da_janela = vec!["--headless=new".into(), "--remote-debugging-port=0".into()];
         let l = g.gravar("local", "vendas", "127.0.0.1").unwrap();
@@ -680,7 +705,11 @@ mod tests {
             permitir_privados: true,
             ..Default::default()
         };
-        let s = Sessoes::montar(Default::default(), web, false, None, Some(g.clone()));
+        let op = OpcoesNavegador {
+            executavel: Some(exe),
+            ..Default::default()
+        };
+        let s = Sessoes::montar(op, web, false, None, Some(g.clone()));
         let fs = ferramentas(s);
         let usar = |nome: &'static str, bot: &'static str, a: Value| {
             let f = fs.iter().find(|f| f.perfil().nome == nome).unwrap().clone();
