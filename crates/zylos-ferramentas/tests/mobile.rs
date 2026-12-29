@@ -706,10 +706,13 @@ async fn deslizar_com_alvo_comeca_nele() {
         .await
         .unwrap_err();
     assert!(e.to_string().contains("fora da tela"), "{e}");
-    let e = deslizar(json!({"direcao": "esquerda", "x": 900}))
-        .await
-        .unwrap_err();
-    assert!(e.to_string().contains("x e y juntos"), "{e}");
+    for ponto in [
+        json!({"direcao": "esquerda", "x": 900}),
+        json!({"direcao": "esquerda", "y": 900}),
+    ] {
+        let e = deslizar(ponto).await.unwrap_err();
+        assert!(e.to_string().contains("x e y juntos"), "{e}");
+    }
     let e = deslizar(json!({"direcao": "painel_rapido", "texto": "Entrar"}))
         .await
         .unwrap_err();

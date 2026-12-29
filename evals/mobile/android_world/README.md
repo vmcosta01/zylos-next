@@ -116,7 +116,7 @@ fora tudo o que dava certo. O programa era uma junção de teste do lote 78 com 
 | Rolagem ou lista | 2 | 5 |
 
 Nas 8 do toque longo, o bot usou `segurar: true`. O deslize a partir de um item apareceu em 5 das 14 tarefas
-rodadas. Os quatro erros:
+rodadas, somando os dois grupos. Os quatro erros:
 
 - `MarkorAddNoteHeader`: segurou e renomeou certo; a causa provável é ter redigitado a nota sem a quebra de linha
   final que a nota exige.
