@@ -659,3 +659,39 @@ async fn o_nome_com_ltda_nao_vira_outro_dono() {
     let r = c.escritor.rodar(&redator, &c.copista, 1.0, HOJE);
     assert_eq!(r.await.unwrap().fatos, 2);
 }
+
+/// O modelo escreve o nome no fato, e o trecho dele só diz "a granja" (defeito 257).
+#[tokio::test]
+async fn a_pagina_da_empresa_nasce_com_o_nome_por_extenso() {
+    struct Modelo;
+    #[async_trait]
+    impl Redator for Modelo {
+        fn custo_maximo(&self, _: &Fonte) -> f64 {
+            0.0
+        }
+        async fn propor(&self, _: &Fonte, _: &[String]) -> Result<Rascunho, Falha> {
+            Ok(Rascunho {
+                propostas: vec![Proposta {
+                    pagina: "Granja Boa Vista".into(),
+                    tipo: Tipo::Empresa,
+                    fato: "A Granja Boa Vista entrega 300 dúzias de ovos por semana.".into(),
+                    trecho: "A granja entrega 300 dúzias de ovos por semana.".into(),
+                }],
+                custo_usd: 0.0,
+            })
+        }
+    }
+    let c = cena(&[Fonte {
+        id: "nota/granja".into(),
+        titulo: "Visita".into(),
+        data: "2026-11-05".into(),
+        cliente: None,
+        texto: "Visitei a Granja Boa Vista. O dono é Otávio Remo. \
+                A granja entrega 300 dúzias de ovos por semana."
+            .into(),
+        escrito_em: vec![],
+    }]);
+    let r = c.escritor.rodar(&Modelo, &c.copista, 1.0, HOJE);
+    assert_eq!(r.await.unwrap().fatos, 1);
+    assert_eq!(c.paginas()[0].titulo, "Granja Boa Vista");
+}

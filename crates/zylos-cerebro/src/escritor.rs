@@ -695,13 +695,19 @@ fn provada(p: Proposta, fonte: &Fonte) -> Option<Proposta> {
     let limpo = |t: &str| numa_linha(&t.replace(['[', ']', '`', '<', '>'], " "));
     let pagina = limpo(&p.pagina);
     let fato = limpo(&p.fato);
+    let texto = numa_linha(&fonte.texto);
     let trecho = numa_linha(&p.trecho);
     let cabe = |t: &str, max: usize| !t.is_empty() && t.chars().count() <= max;
     let ok = cabe(&pagina, MAX_TITULO)
         && cabe(&fato, MAX_FATO)
         && trecho.chars().count() >= MIN_TRECHO
-        && numa_linha(&fonte.texto).contains(&trecho)
-        && conferir(&fato, &trecho, Origem::Extraido).is_ok()
+        && texto.contains(&trecho)
+        && conferir(
+            &fato,
+            lugar::com_o_nome(&fato, &trecho, &texto),
+            Origem::Extraido,
+        )
+        .is_ok()
         && ressalva::mantidas(&fato, &trecho, &fonte.texto);
     ok.then_some(Proposta {
         pagina,
@@ -753,8 +759,10 @@ pub fn pedido(fonte: &Fonte, paginas: &[String]) -> String {
          - `fato` usa as palavras do trecho, sem somar nem supor nada.\n\
          - O `fato` guarda o \"não\", o \"só\", o \"se\" e o \"salvo\" da frase de onde saiu.\n\
          - Um fato por item. Sem fato que valha, responda [].\n\
-         - `pagina` é de quem ou do que o fato fala. O fato de uma pessoa ou empresa nunca vai \
-         para a página de outra.\n\
+         - O `fato` diz o nome de quem ele fala, não só \"a loja\" ou \"ele\".\n\
+         - `pagina` é o nome de quem ou do que o fato fala. O fato de uma empresa vai para a \
+         página dela, não para a do dono nem para a de quem contou. O de uma pessoa ou empresa \
+         nunca vai para a página de outra.\n\
          - Use o nome de uma página que já existe só quando o fato for sobre ela.\n\n\
          Páginas que já existem:\n{paginas}\n\n\
          Título: {}\nData: {}\n\nTexto:\n{}",
