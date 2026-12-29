@@ -1,22 +1,31 @@
-//! F93.3: peças no Blender e jogos no Godot. O bot escreve a cena ou o jogo; o programa
-//! instalado roda sem janela, preso pelo sandbox nativo (sem rede, só a pasta da execução).
+//! F93.3 e F93.25 a 93.28: peças no Blender e no Sculta, jogos no Godot e modelo 3D menor.
+//! O bot escreve a cena ou o jogo; o programa instalado roda preso pelo sandbox nativo (sem
+//! rede, só a pasta da execução).
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use base64::Engine as _;
 use zylos_sandbox::executor::ResultadoExecucao;
 use zylos_sandbox::executor_nativo::{ExecutorNativo, PedidoPrograma};
 
-use crate::{arquivos, Contexto, ErroFerramenta, Ferramenta};
+use crate::{arquivos, Contexto, ErroFerramenta, Ferramenta, Parte, Saida};
 
 mod blender;
+mod compactar;
 mod godot;
+mod pecas;
+mod sculta;
+
+const MAX_IMAGEM: usize = 5 * 1024 * 1024;
 
 pub fn ferramentas() -> Vec<Arc<dyn Ferramenta>> {
     vec![
         Arc::new(blender::Blender::nova()),
+        Arc::new(sculta::Sculta::nova()),
+        Arc::new(compactar::Compactar::nova()),
         Arc::new(godot::Godot::nova()),
     ]
 }
@@ -93,6 +102,16 @@ async fn rodar(
             "o programa foi parado: {motivo}"
         ))),
         None => Ok(r),
+    }
+}
+
+/// Põe a imagem na resposta, para o bot ver o que fez.
+fn mostrar(saida: &mut Saida, png: &[u8]) {
+    if png.len() <= MAX_IMAGEM {
+        saida.partes.push(Parte::Imagem {
+            mime: "image/png".into(),
+            base64: base64::engine::general_purpose::STANDARD.encode(png),
+        });
     }
 }
 

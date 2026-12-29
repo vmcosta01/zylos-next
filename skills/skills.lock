@@ -105,6 +105,10 @@
       "impressao": "520b3a96dba45137f0c85019b16f917a72dc594631552aceab5f7674b2826ddb",
       "origem": "nao_verificada"
     },
+    "pecas-3d": {
+      "impressao": "4c9137e1bfd30b970c7a7ef8f3999e3c3fd5d7a99952787801c6c1649f30c55d",
+      "origem": "nao_verificada"
+    },
     "playbook-author": {
       "impressao": "b783de673ec1230ec4c8d28668eb57fb64ecefd3ead27acd1372180fd1a8d3ad",
       "origem": "nao_verificada"
@@ -139,6 +143,10 @@
     },
     "runbook-builder": {
       "impressao": "a569e6987b5988d4b9f33d1d75e1910f8f2acb6a78c24258b71c2919928ee5a7",
+      "origem": "nao_verificada"
+    },
+    "sculta": {
+      "impressao": "8af958dbc6184d74b9a75e8407e1ef36dd5a56a4167cccf40632128865f2147d",
       "origem": "nao_verificada"
     },
     "soar-orchestration": {

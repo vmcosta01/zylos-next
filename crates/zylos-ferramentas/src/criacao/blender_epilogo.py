@@ -4,6 +4,7 @@ import math
 import os
 import sys
 
+import bmesh
 import bpy
 from mathutils import Vector
 
@@ -14,8 +15,50 @@ objetos = [o for o in cena.objects if o.type in {"MESH", "CURVE", "FONT", "SURFA
 if not objetos:
     sys.exit("a cena está vazia: o roteiro não criou nenhum objeto")
 
+
+def conferir(objeto, cena_avaliada):
+    """Medidas da malha como ela sai no arquivo, com os modificadores aplicados."""
+    avaliado = objeto.evaluated_get(cena_avaliada)
+    malha = avaliado.to_mesh()
+    if malha is None or not malha.polygons:
+        return None
+    bm = bmesh.new()
+    bm.from_mesh(malha)
+    bm.transform(objeto.matrix_world)
+    avaliado.to_mesh_clear()
+    lados = [[f(v.co[i] for v in bm.verts) for i in range(3)] for f in (min, max)]
+    tamanho = [b - a for a, b in zip(*lados)]
+    # Quem lê o arquivo junta os pontos iguais; sem isto, malha fechada pareceria aberta.
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=max(tamanho) * 1e-6)
+    pedacos, vistos = 0, set()
+    for v in bm.verts:
+        if v in vistos or not v.link_faces:
+            continue
+        pedacos += 1
+        fila = [v]
+        vistos.add(v)
+        while fila:
+            for a in fila.pop().link_edges:
+                for w in a.verts:
+                    if w not in vistos:
+                        vistos.add(w)
+                        fila.append(w)
+    peca = {
+        "nome": objeto.name,
+        "pedacos": pedacos,
+        "abertas": sum(len(a.link_faces) != 2 for a in bm.edges if a.link_faces),
+        "tamanho": tamanho,
+        "volume": bm.calc_volume(signed=True),
+    }
+    bm.free()
+    return peca
+
+
 modelo = pedido["modelo"]
 if modelo:
+    cena_avaliada = bpy.context.evaluated_depsgraph_get()
+    pecas = [p for p in (conferir(o, cena_avaliada) for o in objetos) if p]
+    print("\nzylos-pecas " + json.dumps(pecas), flush=True)
     ext = os.path.splitext(modelo)[1].lower()
     if ext == ".glb":
         bpy.ops.export_scene.gltf(filepath=modelo, export_format="GLB")

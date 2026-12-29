@@ -4,18 +4,20 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use base64::Engine as _;
 use serde_json::{json, Value};
 use zylos_sandbox::executor::{caminho_simples, pasta_zylos_segura};
 
+use super::pecas::{conferencia, Peca};
 use super::{
-    arquivo_novo, criado, falha_de_arquivo, impresso, invalido, raiz, rodar, ultimas_linhas,
+    arquivo_novo, criado, falha_de_arquivo, impresso, invalido, mostrar, raiz, rodar,
+    ultimas_linhas,
 };
-use crate::{arquivos, Contexto, Efeito, ErroFerramenta, Ferramenta, Parte, Perfil, Saida};
+use crate::{arquivos, Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 
 const EPILOGO: &str = include_str!("blender_epilogo.py");
 const CENA_VAZIA: &str = "import bpy; bpy.ops.wm.read_factory_settings(use_empty=True)";
-const MAX_IMAGEM: usize = 5 * 1024 * 1024;
+/// O epílogo imprime as medidas de cada peça nesta linha.
+const PECAS: &str = "zylos-pecas ";
 
 pub struct Blender {
     perfil: Perfil,
@@ -29,7 +31,8 @@ impl Blender {
             "Cria peças e imagens 3D com o Blender desta máquina. Escreva antes um roteiro .py que \
              só monta a cena com `bpy` (ela começa vazia, em metros, com Z para cima); a ferramenta \
              exporta o modelo e faz a imagem. Sem câmera ou luz no roteiro, ela enquadra e ilumina \
-             sozinha. Erro volta com a linha do roteiro.",
+             sozinha. Com `modelo`, a resposta confere se cada peça saiu fechada e inteira. Erro volta \
+             com a linha do roteiro. Peça com medida: leia antes a skill `pecas-3d`.",
             json!({
                 "type": "object",
                 "properties": {
@@ -135,23 +138,27 @@ impl Ferramenta for Blender {
 
         let nomes = json!({ "imagem": a["imagem"], "modelo": a["modelo"] });
         let criados: Vec<&str> = pedidos.into_iter().flatten().collect();
-        let do_programa = ["Blender ", "Fra:", "Saved:", " Time:", "Read prefs"];
+        let do_programa = ["Blender ", "Fra:", "Saved:", " Time:", "Read prefs", PECAS];
         let mut saida = Saida::texto(format!(
-            "Pronto: {}.{}",
+            "Pronto: {}.{}{}",
             criados.join(" e "),
+            conferencia(&pecas(&r.saida), a["modelo"].as_str()),
             impresso(&r.saida, &do_programa)
         ))
         .com_dados(nomes);
         if let Some(png) = imagem.flatten().and_then(|p| std::fs::read(p).ok()) {
-            if png.len() <= MAX_IMAGEM {
-                saida.partes.push(Parte::Imagem {
-                    mime: "image/png".into(),
-                    base64: base64::engine::general_purpose::STANDARD.encode(png),
-                });
-            }
+            mostrar(&mut saida, &png);
         }
         Ok(saida)
     }
+}
+
+fn pecas(saida: &str) -> Vec<Peca> {
+    saida
+        .lines()
+        .rev()
+        .find_map(|l| serde_json::from_str(l.strip_prefix(PECAS)?).ok())
+        .unwrap_or_default()
 }
 
 /// O erro do Python com a última linha do roteiro que participou dele.

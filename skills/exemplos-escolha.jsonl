@@ -43,3 +43,5 @@
 {"pedido": "essa mudança é segura? o que mais ela pode afetar no sistema?", "certa": "metodo-raio-de-impacto"}
 {"pedido": "arrume a organização deste código sem mudar o que ele faz", "certa": "metodo-refatorar"}
 {"pedido": "vá anotando cada decisão deste trabalho longo, com o motivo e a prova", "certa": "metodo-registro-decisoes"}
+{"pedido": "faça um suporte de celular em 3D, uma peça só, com 8 cm de largura, no Blender", "certa": "pecas-3d"}
+{"pedido": "escreva no Sculta uma flange com seis furos e me dê o arquivo step", "certa": "sculta"}

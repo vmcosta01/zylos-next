@@ -59,7 +59,14 @@ Licença MIT
 As 12 formas de robô em `apps/zylos-cockpit/src/components/robo.rs` e as cores em
 `crates/zylos-contrato/src/robo.rs` vêm de `web/app.js` do SuperBot, passadas para Rust.
 
-Texto da licença MIT, que vale para os três projetos acima:
+Sculta (https://github.com/wrong-nebula/sculta)
+Copyright (c) 2026 wrong-nebula and Sculta contributors
+Licença MIT
+
+As receitas e os limites em `skills/sculta/SKILL.md` vêm do guia oficial do Sculta 0.6.0. O
+programa não acompanha o zylos.
+
+Texto da licença MIT, que vale para os quatro projetos acima:
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

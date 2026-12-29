@@ -2736,6 +2736,8 @@ Em 2026-12-27 o Victor incluiu quatro itens tirados da releitura de 82 repositó
 
 ## F93. Criar mídia e jogos, cuidar da vida pessoal e fazer marketing (aprovada pelo Victor em 2026-12-28, 20 itens, ~53 dias)
 
+Em 2026-12-29 o Victor aprovou mais quatro itens, 93.25 a 93.28 (~8 dias), do estudo do Sculta.
+
 **Objetivo.** Cobrir as áreas que os conectores da 85.11 não alcançam. Tudo em Rust; programas de fora, como FFmpeg, Blender e Godot, são chamados e não entram no zylos. Conta nova, gasto e programa a instalar esperam o sim da pessoa, um por um.
 
 | # | Tarefa | Prioridade | Dias |
@@ -2760,6 +2762,10 @@ Em 2026-12-27 o Victor incluiu quatro itens tirados da releitura de 82 repositó
 | 93.18 | **Penpot.** Criar e alterar telas. Aceite: num servidor simulado, ler passa e apagar pede aprovação pelas regras da 85.11. | P2 | 1 |
 | 93.19 | **Instagram e Página do Facebook pela ligação oficial da Meta.** Publicar, responder comentários e mensagens e ver os números. Aceite: num servidor simulado, publicar e responder pedem o sim com o texto e a mídia; conta pessoal recebe o motivo; nenhum caminho usa senha nem o site no navegador. | P1 | 4 |
 | 93.20 | **Anúncios da Meta.** Ver resultados e montar campanhas. Aceite: num servidor simulado, a campanha nasce pausada; ligar ou mudar verba pede aprovação a cada uso, com o valor. | P2 | 2 |
+| 93.25 | **Conferência da peça no Blender.** A resposta de `blender.criar` diz as medidas, o volume, se a malha fecha e se há pedaços soltos; a skill `pecas-3d` ensina a evitar os erros medidos. Aceite: com o Blender de verdade, peça unida passa, e peça só empilhada, aberta ou com as faces para dentro é apontada. | P1 | 2 |
+| 93.26 | **Foto do jogo no Godot e física Jolt.** `godot.rodar` devolve a tela do jogo no último instante e avisa quando um jogo 3D ficou na física antiga. Aceite: no Windows, preso pelo sandbox, uma cena 3D volta em imagem; tela de uma cor só vira aviso. No Linux a foto fica de fora: a janela exigiria abrir ao jogo os soquetes do sistema. | P1 | 2 |
+| 93.27 | **Arquivo 3D menor.** `modelo3d.compactar` com o gltfpack. Aceite: o arquivo para a web sai com menos da metade do tamanho; o arquivo para o Godot, que recusa malha comprimida, sai com menos triângulos e abre no Godot com os nomes guardados. | P2 | 1 |
+| 93.28 | **Sculta ao lado do Blender.** `sculta.criar` faz peça exata para impressão 3D (.stl, .3mf) e engenharia (.step), com o programa preso como o Blender e a skill `sculta` ensinando a linguagem. Aceite: com o Sculta de verdade, a peça sai nos três formatos com as medidas conferidas; erro volta com a linha; o roteiro não lê arquivo. | P2 | 3 |
 
 **Ordem.** 93.10, 93.1, 93.2, 93.3 e 93.7; depois 93.15, 93.16, 93.17, 93.19, 93.11 e 93.12; depois os outros.
 

@@ -38,6 +38,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`microsoft`](#microsoft) | 4 |
 | [`midia`](#midia) | 2 |
 | [`mobile`](#mobile) | 11 |
+| [`modelo3d`](#modelo3d) | 1 |
 | [`multimodal`](#multimodal) | 8 |
 | [`navegador`](#navegador) | 13 |
 | [`newsletter`](#newsletter) | 3 |
@@ -47,6 +48,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`previa`](#previa) | 3 |
 | [`processo`](#processo) | 3 |
 | [`relogio`](#relogio) | 1 |
+| [`sculta`](#sculta) | 1 |
 | [`servico`](#servico) | 1 |
 | [`skills`](#skills) | 10 |
 | [`spotify`](#spotify) | 3 |
@@ -92,7 +94,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
-| `blender.criar` | escrita local | `altura`, `imagem`, `largura`, `modelo`, `roteiro`* | Cria peças e imagens 3D com o Blender desta máquina. Escreva antes um roteiro .py que só monta a cena com `bpy` (ela começa vazia, em metros, com Z para cima); a ferramenta exporta o modelo e faz a imagem. Sem câmera ou luz no roteiro, ela enquadra e ilumina sozinha. Erro volta com a linha do roteiro. |
+| `blender.criar` | escrita local | `altura`, `imagem`, `largura`, `modelo`, `roteiro`* | Cria peças e imagens 3D com o Blender desta máquina. Escreva antes um roteiro .py que só monta a cena com `bpy` (ela começa vazia, em metros, com Z para cima); a ferramenta exporta o modelo e faz a imagem. Sem câmera ou luz no roteiro, ela enquadra e ilumina sozinha. Com `modelo`, a resposta confere se cada peça saiu fechada e inteira. Erro volta com a linha do roteiro. Peça com medida: leia antes a skill `pecas-3d`. |
 
 ## casa
 
@@ -209,7 +211,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
-| `godot.rodar` | escrita local | `exportar`, `projeto`, `saida`, `segundos` | Roda um jogo do Godot desta máquina, sem janela, por alguns segundos, e devolve o que ele imprimiu e os erros com arquivo e linha. Com `exportar`, gera também a versão pronta. Escreva antes o projeto (project.godot, cenas .tscn e roteiros .gd). Não mostra a tela do jogo. |
+| `godot.rodar` | escrita local | `exportar`, `foto`, `projeto`, `saida`, `segundos` | Roda um jogo do Godot desta máquina, sem janela, por alguns segundos, e devolve o que ele imprimiu e os erros com arquivo e linha. Com `exportar`, gera também a versão pronta; com `foto`, mostra a tela no último instante (só no Windows). Escreva antes o projeto (project.godot, cenas .tscn e roteiros .gd). |
 
 ## google
 
@@ -326,6 +328,12 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `mobile.tela` | leitura | `aparelho`, `contendo` | Mostra a tela do celular: cada elemento com número, tipo, texto, id e centro. Use antes de tocar. |
 | `mobile.tocar` | escrita local | `aparelho`, `celula`, `elemento`, `esperar`, `esperar_ver`, `id`, `segurar`, `texto`, `x`, `y` | Toca num elemento pelo texto, id, número (de mobile.tela), em x e y ou numa célula da grade. Com segurar: true é o toque longo, que seleciona itens de uma lista ou abre o menu deles. |
 
+## modelo3d
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `modelo3d.compactar` | escrita local | `entrada`*, `para`*, `saida`*, `simplificar` | Deixa um arquivo .glb menor com o gltfpack desta máquina. Para `web`, comprime a malha. O Godot não abre malha comprimida: para `godot`, diminui o número de triângulos com `simplificar`. O arquivo original não muda. |
+
 ## multimodal
 
 | Ferramenta | Efeito | Argumentos | O que faz |
@@ -415,6 +423,12 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
 | `relogio.agora` | leitura | `deslocamento_horas` | Data e hora atuais. Use antes de responder qualquer coisa que dependa de hoje. |
+
+## sculta
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `sculta.criar` | escrita local | `imagem`, `modelo`, `roteiro`* | Cria peças 3D exatas com o Sculta desta máquina, em menos de um segundo: impressão 3D (.stl, .3mf) e engenharia (.step). Leia antes a skill `sculta`, que ensina a linguagem, e escreva um roteiro .sculta. A resposta confere medidas, volume e malha fechada. Para imagem realista, animação ou cenário, use blender.criar. |
 
 ## servico
 

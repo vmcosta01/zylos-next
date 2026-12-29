@@ -1,4 +1,5 @@
-//! `godot.rodar`: abre o jogo sem janela, mostra os erros com a linha e exporta.
+//! `godot.rodar`: abre o jogo sem janela, mostra os erros com a linha, fotografa a tela e
+//! exporta.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -8,9 +9,14 @@ use serde_json::{json, Value};
 use zylos_sandbox::executor::{caminho_simples, pasta_zylos_segura, ResultadoExecucao};
 
 use super::{
-    arquivo_novo, criado, falha_de_arquivo, impresso, invalido, raiz, rodar, ultimas_linhas,
+    arquivo_novo, criado, falha_de_arquivo, impresso, invalido, mostrar, raiz, rodar,
+    ultimas_linhas,
 };
 use crate::{arquivos, video, Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
+
+/// Quadros por segundo da gravação de onde sai a foto. A física roda a 60 passos por segundo
+/// e o Godot faz no máximo 8 por quadro: abaixo de 8 quadros, o jogo sairia em câmera lenta.
+const QUADROS_DA_FOTO: u64 = 10;
 
 /// Para onde o jogo pode ser exportado.
 struct Alvo {
@@ -49,13 +55,14 @@ impl Godot {
             "godot.rodar",
             "Roda um jogo do Godot desta máquina, sem janela, por alguns segundos, e devolve o que \
              ele imprimiu e os erros com arquivo e linha. Com `exportar`, gera também a versão \
-             pronta. Escreva antes o projeto (project.godot, cenas .tscn e roteiros .gd). Não \
-             mostra a tela do jogo.",
+             pronta; com `foto`, mostra a tela no último instante (só no Windows). Escreva antes \
+             o projeto (project.godot, cenas .tscn e roteiros .gd).",
             json!({
                 "type": "object",
                 "properties": {
                     "projeto": { "type": "string", "description": "Pasta com o project.godot (padrão: a pasta da execução)" },
                     "segundos": { "type": "integer", "minimum": 1, "maximum": 60, "description": "Tempo de jogo a simular (padrão 5)" },
+                    "foto": { "type": "string", "description": "Imagem .png nova com a tela do jogo ao fim de `segundos`" },
                     "exportar": { "type": "string", "enum": ["windows", "linux", "web", "pacote"], "description": "pacote gera um .zip ou .pck que abre no Godot, sem precisar dos modelos de exportação" },
                     "saida": { "type": "string", "description": "Arquivo novo da exportação: .exe, .x86_64, .html, ou .zip e .pck no pacote" }
                 },
@@ -98,6 +105,17 @@ impl Ferramenta for Godot {
             }
             _ => return Err(invalido("`exportar` e `saida` vão juntos")),
         };
+        let foto = match a["foto"].as_str() {
+            None => None,
+            // No Linux, a janela exigiria abrir ao jogo os soquetes do sistema, por onde ele
+            // sairia do sandbox.
+            Some(_) if !cfg!(windows) => {
+                return Err(invalido(
+                    "a `foto` do jogo só sai no Windows: rode sem ela para ver os erros",
+                ))
+            }
+            Some(foto) => Some((foto, arquivo_novo(&raiz, foto, &["png"])?)),
+        };
         let original = video::achar("godot")
             .or_else(|| video::achar("godot4"))
             .ok_or_else(|| {
@@ -122,25 +140,83 @@ impl Ferramenta for Godot {
 
         let _vaga = crate::fundo::vaga_pesada("godot.rodar".into(), ctx).await?;
         let passo = |argumentos: &[&str]| {
-            let mut args = vec![
-                "--headless".into(),
-                "--path".into(),
-                caminho_simples(&projeto).into(),
-            ];
+            let mut args = vec!["--path".into(), caminho_simples(&projeto).into()];
             args.extend(argumentos.iter().map(Into::into));
             rodar(&copia, args, &raiz, 10, 4)
         };
-        let r = passo(&["--import"]).await?;
+        let r = passo(&["--headless", "--import"]).await?;
         if r.codigo_saida != 0 {
             return Err(falhou("a importação", &r));
         }
         let quadros = (segundos * 60).to_string();
-        let jogo = passo(&["--fixed-fps", "60", "--quit-after", &quadros]).await?;
+        let jogo = passo(&["--headless", "--fixed-fps", "60", "--quit-after", &quadros]).await?;
         conferir("o jogo", &jogo)?;
+
+        let mut avisos = String::new();
+        let mut tela = None;
+        if let Some((relativo, destino)) = &foto {
+            let pasta = casa.path().join("foto");
+            std::fs::create_dir(&pasta).map_err(falha_de_arquivo)?;
+            let gravacao = caminho_simples(&pasta.join("q.png"));
+            let quadros = (segundos * QUADROS_DA_FOTO).to_string();
+            let fps = QUADROS_DA_FOTO.to_string();
+            // A janela abre fora da área visível, para não atrapalhar quem usa o computador.
+            let mut args = vec![
+                "--windowed",
+                "--position",
+                "-20000,-20000",
+                "--audio-driver",
+                "Dummy",
+                "--fixed-fps",
+                &fps,
+                "--quit-after",
+                &quadros,
+                "--write-movie",
+                &gravacao,
+            ];
+            let mut r = passo(&args).await?;
+            let mut ultimo = ultimo_quadro(&pasta);
+            if ultimo.is_none() {
+                // Placa ou driver que não abre preso: desenha pelo Direct3D 11, mais simples.
+                args.extend([
+                    "--rendering-method",
+                    "gl_compatibility",
+                    "--rendering-driver",
+                    "opengl3_angle",
+                ]);
+                r = passo(&args).await?;
+                ultimo = ultimo_quadro(&pasta);
+            }
+            match ultimo {
+                Some(quadro) => {
+                    let png = std::fs::read(quadro).map_err(falha_de_arquivo)?;
+                    std::fs::write(destino, &png).map_err(falha_de_arquivo)?;
+                    avisos.push_str(&format!(" Foto em {relativo}."));
+                    if de_uma_cor_so(&png) {
+                        avisos.push_str(
+                            " A tela saiu toda de uma cor só: confira a câmera, a luz e a \
+                             posição dos objetos.",
+                        );
+                    }
+                    tela = Some(png);
+                }
+                None => avisos.push_str(&format!(
+                    " A foto não saiu, mas o jogo rodou: {}",
+                    ultimas_linhas(&r)
+                )),
+            }
+        }
+        if sem_jolt(&projeto) {
+            avisos.push_str(
+                "\nO jogo tem física 3D e não escolheu o motor. Para usar o Jolt, mais estável e já \
+                 dentro do Godot, ponha no project.godot, na seção [physics]: \
+                 3d/physics_engine=\"Jolt Physics\"",
+            );
+        }
 
         if let Some((alvo, saida, destino)) = &exportar {
             if let Some(modelo) = alvo.modelo {
-                let r = passo(&["--version"]).await?;
+                let r = passo(&["--headless", "--version"]).await?;
                 let versao = r.saida.trim();
                 let versao = versao.split_once(".official").map_or(versao, |(v, _)| v);
                 copiar_modelo(modelo, versao, casa.path())?;
@@ -151,7 +227,7 @@ impl Ferramenta for Godot {
                 Some(_) => "--export-release",
                 None => "--export-pack",
             };
-            let r = passo(&[modo, &predefinicao, destino]).await?;
+            let r = passo(&["--headless", modo, &predefinicao, destino]).await?;
             conferir("a exportação", &r)?;
             let pronto = criado(&raiz, saida).ok_or_else(|| falhou("a exportação", &r))?;
             // O sandbox não deixa o Godot marcar o jogo como executável.
@@ -163,12 +239,55 @@ impl Ferramenta for Godot {
             Some(s) => format!(" Exportado em {s}."),
             None => String::new(),
         };
-        Ok(Saida::texto(format!(
-            "O jogo rodou {segundos} s sem erro.{exportado}{}",
+        let mut saida = Saida::texto(format!(
+            "O jogo rodou {segundos} s sem erro.{exportado}{avisos}{}",
             impresso(&jogo.saida, &["Godot Engine v"])
         ))
-        .com_dados(json!({ "segundos": segundos, "saida": a["saida"] })))
+        .com_dados(json!({ "segundos": segundos, "saida": a["saida"], "foto": a["foto"] }));
+        if let Some(png) = tela {
+            mostrar(&mut saida, &png);
+        }
+        Ok(saida)
     }
+}
+
+/// A gravação sai em q00000000.png, q00000001.png... `file_type` não segue atalho.
+fn ultimo_quadro(pasta: &Path) -> Option<PathBuf> {
+    std::fs::read_dir(pasta)
+        .ok()?
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|e| e == "png"))
+        .max()
+}
+
+fn de_uma_cor_so(png: &[u8]) -> bool {
+    image::load_from_memory(png).is_ok_and(|i| {
+        let i = i.to_rgb8();
+        let mut pontos = i.pixels();
+        let primeiro = pontos.next();
+        pontos.all(|p| Some(p) == primeiro)
+    })
+}
+
+/// O projeto usa corpos 3D e deixou o motor de física no antigo, que é o padrão do Godot para
+/// projeto escrito à mão.
+fn sem_jolt(projeto: &Path) -> bool {
+    let ler = |p: &Path| std::fs::read_to_string(p).unwrap_or_default();
+    if ler(&projeto.join("project.godot")).contains("3d/physics_engine") {
+        return false;
+    }
+    walkdir::WalkDir::new(projeto)
+        .into_iter()
+        .filter_entry(|e| e.file_name() != ".godot" && e.file_name() != "addons")
+        .flatten()
+        .filter(|e| e.file_type().is_file())
+        .filter(|e| {
+            let ext = e.path().extension().unwrap_or_default();
+            ext == "tscn" || ext == "gd"
+        })
+        .any(|e| ler(e.path()).contains("Body3D"))
 }
 
 #[cfg(unix)]
@@ -324,6 +443,39 @@ ERROR: Failed to load script "res://b.gd" with error "Parse error".
                 "Failed to load script \"res://b.gd\" with error \"Parse error\".",
             ]
         );
+    }
+
+    #[test]
+    fn avisa_do_jolt_so_com_corpo_3d_e_sem_escolha() {
+        let pasta = tempfile::tempdir().unwrap();
+        let por = |nome: &str, texto: &str| std::fs::write(pasta.path().join(nome), texto).unwrap();
+        por("project.godot", "config_version=5\n");
+        por("a.gd", "extends Node3D\n");
+        assert!(!sem_jolt(pasta.path()));
+        por("a.tscn", "[node name=\"Bola\" type=\"RigidBody3D\"]\n");
+        assert!(sem_jolt(pasta.path()));
+        por(
+            "project.godot",
+            "[physics]\n3d/physics_engine=\"Jolt Physics\"\n",
+        );
+        assert!(!sem_jolt(pasta.path()));
+    }
+
+    #[test]
+    fn foto_e_o_ultimo_quadro_e_tela_lisa_e_notada() {
+        let pasta = tempfile::tempdir().unwrap();
+        assert_eq!(ultimo_quadro(pasta.path()), None);
+        let mut imagem = image::RgbImage::new(4, 4);
+        for nome in ["q00000001.png", "q00000010.png", "q00000009.png"] {
+            imagem.save(pasta.path().join(nome)).unwrap();
+        }
+        std::fs::write(pasta.path().join("q.wav"), "").unwrap();
+        let ultimo = ultimo_quadro(pasta.path()).unwrap();
+        assert!(ultimo.ends_with("q00000010.png"));
+        assert!(de_uma_cor_so(&std::fs::read(&ultimo).unwrap()));
+        imagem.put_pixel(3, 3, image::Rgb([9, 0, 0]));
+        imagem.save(&ultimo).unwrap();
+        assert!(!de_uma_cor_so(&std::fs::read(&ultimo).unwrap()));
     }
 
     #[test]

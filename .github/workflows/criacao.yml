@@ -1,7 +1,7 @@
-name: Blender e Godot no Windows (F93.3)
+name: Blender, Godot, Sculta e gltfpack no Windows (F93)
 
-# F93.3: `blender.criar` e `godot.rodar` com os programas de verdade, presos pelo sandbox do
-# Windows, em máquina descartável do GitHub.
+# F93.3 e 93.25 a 93.28: as ferramentas de criação com os programas de verdade, presos pelo
+# sandbox do Windows, em máquina descartável do GitHub.
 
 on:
   workflow_dispatch: {}
@@ -38,14 +38,19 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-      - name: Instalar Blender, Godot e FFmpeg
+      - name: Instalar Blender, Godot, Sculta, gltfpack e FFmpeg
         run: |
           choco install blender ffmpeg -y --no-progress
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $zip = "$env:RUNNER_TEMP\godot.zip"
-          Invoke-WebRequest "https://github.com/godotengine/godot/releases/download/4.7.1-stable/Godot_v4.7.1-stable_win64.exe.zip" -OutFile $zip
-          if ((Get-FileHash $zip).Hash -ne "C7A289051EAEFB460B0106B60E9CD5BEE0EF55FD102DCB2BED1EB356CF3D90A1") { throw "o Godot baixado não é o esperado" }
-          Expand-Archive $zip "$env:RUNNER_TEMP\godot"
+          function Baixar($nome, $endereco, $resumo) {
+            $zip = "$env:RUNNER_TEMP\$nome.zip"
+            Invoke-WebRequest "https://github.com/$endereco" -OutFile $zip
+            if ((Get-FileHash $zip).Hash -ne $resumo) { throw "${nome}: o arquivo baixado não é o esperado" }
+            Expand-Archive $zip "$env:RUNNER_TEMP\$nome"
+          }
+          Baixar godot godotengine/godot/releases/download/4.7.1-stable/Godot_v4.7.1-stable_win64.exe.zip C7A289051EAEFB460B0106B60E9CD5BEE0EF55FD102DCB2BED1EB356CF3D90A1
+          Baixar sculta wrong-nebula/sculta/releases/download/v0.6.0/sculta-windows-x86_64.zip 0467e5962d864999de5ab58f8b05f6f985e385308d80cd35a3e6652e7548efba
+          Baixar gltfpack zeux/meshoptimizer/releases/download/v1.3/gltfpack-windows.zip f6e9c09d66af23da3da71b86f0652d2413e81c734e0aecd1cd3d0e6e6e8645c0
       # As imagens do GitHub vêm com o firewall desligado, e é ele que fecha a rede do sandbox.
       - name: Ligar o firewall do Windows
         run: |
@@ -55,4 +60,6 @@ jobs:
         run: |
           $env:ZYLOS_EXIGIR_CRIACAO = "1"
           $env:ZYLOS_GODOT = "$env:RUNNER_TEMP\godot\Godot_v4.7.1-stable_win64.exe"
+          $env:ZYLOS_SCULTA = "$env:RUNNER_TEMP\sculta\sculta.exe"
+          $env:ZYLOS_GLTFPACK = "$env:RUNNER_TEMP\gltfpack\gltfpack.exe"
           cargo test -p zylos-ferramentas --features codigo --test criacao --test video_editar --no-fail-fast -- --nocapture
