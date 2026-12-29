@@ -8,6 +8,7 @@
     clippy::needless_range_loop,
     reason = "índices explícitos: a conta segue a fórmula do gabarito"
 )]
+use crate::feixe;
 use crate::indexador::{self, CacheIndexadorMotor, PesosIndexadorMotor};
 use crate::linear::Linear;
 use crate::paginas::Paginas;
@@ -423,13 +424,10 @@ fn atender(p: &PesosAtencaoMotor, cache: &CacheKvMotor, c: &Consulta) -> Vec<f32
     for (h, out_h) in saida.chunks_exact_mut(vd).enumerate() {
         let kv_h = h / por_grupo;
         let qh = &c.q[h * hd..(h + 1) * hd];
-        for (score, &i) in scores.iter_mut().zip(&c.posicoes) {
-            let kh = &cache.chave(i)[kv_h * hd..(kv_h + 1) * hd];
-            let mut dot = 0.0f32;
-            for j in 0..hd {
-                dot += qh[j] * kh[j];
-            }
-            *score = dot * escala;
+        let chave = |j: usize| &cache.chave(c.posicoes[j])[kv_h * hd..(kv_h + 1) * hd];
+        feixe::produtos(qh, chave, &mut scores);
+        for score in &mut scores {
+            *score *= escala;
         }
         for (&w, &i) in softmax(&scores).iter().zip(&c.posicoes) {
             let vh = &cache.valor(i)[kv_h * vd..(kv_h + 1) * vd];

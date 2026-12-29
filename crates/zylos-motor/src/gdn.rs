@@ -8,7 +8,9 @@
     reason = "índices explícitos de propósito: a conta segue a fórmula do gabarito"
 )]
 
+use crate::feixe;
 use crate::linear::Linear;
+use crate::paralelo;
 use crate::passada::ErroPassada;
 
 /// Ordem das cabeças V no arquivo de pesos: muda qual cabeça K cada V usa.
@@ -269,86 +271,120 @@ pub fn recorrer(
     estado: &mut EstadoGdnMotor,
     ent: &EntradaGdn,
 ) -> Result<Vec<f32>, ErroPassada> {
+    let mut saidas = recorrer_lote(p, estado, std::slice::from_ref(ent), 1)?;
+    Ok(saidas.swap_remove(0))
+}
+
+/// [`recorrer`] em vários tokens seguidos, com até `tarefas` linhas de execução.
+///
+/// As cabeças não dependem umas das outras: cada linha de execução passa todos os tokens,
+/// em ordem, pelas cabeças dela. O resultado é idêntico, bit a bit, ao de um token por
+/// vez. Entrada de tamanho errado é recusada antes de o estado mudar.
+pub fn recorrer_lote(
+    p: &PesosGdnMotor,
+    estado: &mut EstadoGdnMotor,
+    entradas: &[EntradaGdn],
+    tarefas: usize,
+) -> Result<Vec<Vec<f32>>, ErroPassada> {
     let canais = conferir_tamanhos(p, estado)?;
-    conferir_entrada(p, canais, ent)?;
-    let (hk, hv, dk, dv) = (p.hk, p.hv, p.dk, p.dv);
-    let (qkv, z, a, b) = (&ent.qkv, &ent.z, &ent.a, &ent.b);
-    let mut conv_out = vec![0.0f32; canais];
+    for ent in entradas {
+        conferir_entrada(p, canais, ent)?;
+    }
+    let qkvs: Vec<Vec<f32>> = entradas
+        .iter()
+        .map(|ent| convoluir(p, &mut estado.conv, &ent.qkv))
+        .collect();
+    let por_cabeca = paralelo::em_fatias(&mut estado.s, p.dk * p.dv, tarefas, |h, s| {
+        let mut saidas = Vec::with_capacity(entradas.len() * p.dv);
+        for (ent, qkv) in entradas.iter().zip(&qkvs) {
+            saidas.extend(passo_da_cabeca(p, h, s, ent, qkv));
+        }
+        saidas
+    });
+    // De cabeça → token para token → cabeça.
+    Ok((0..entradas.len())
+        .map(|t| {
+            por_cabeca
+                .iter()
+                .flat_map(|saidas| &saidas[t * p.dv..(t + 1) * p.dv])
+                .copied()
+                .collect()
+        })
+        .collect())
+}
+
+/// Convolução causal de 4 posições e SiLU; devolve q, k e v seguidos, com q e k já
+/// normalizados por cabeça.
+fn convoluir(p: &PesosGdnMotor, conv: &mut [f32], qkv: &[f32]) -> Vec<f32> {
+    let canais = qkv.len();
+    let mut saida = vec![0.0f32; canais];
     for c in 0..canais {
         let mut acc = 0.0f32;
         for k in 0..3 {
-            acc += p.conv[c * 4 + k] * estado.conv[k * canais + c];
+            acc += p.conv[c * 4 + k] * conv[k * canais + c];
         }
         acc += p.conv[c * 4 + 3] * qkv[c];
-        conv_out[c] = silu(acc);
+        saida[c] = silu(acc);
     }
-    estado.conv.copy_within(canais..3 * canais, 0);
-    estado.conv[2 * canais..3 * canais].copy_from_slice(qkv);
+    conv.copy_within(canais.., 0);
+    conv[2 * canais..].copy_from_slice(qkv);
 
-    let mut q = vec![0.0f32; hk * dk];
-    let mut k = vec![0.0f32; hk * dk];
-    let mut v = vec![0.0f32; hv * dv];
-    for h in 0..hk {
-        q[h * dk..(h + 1) * dk].copy_from_slice(&conv_out[h * dk..(h + 1) * dk]);
-    }
-    for h in 0..hk {
-        k[h * dk..(h + 1) * dk].copy_from_slice(&conv_out[(hk + h) * dk..(hk + h + 1) * dk]);
-    }
-    for h in 0..hv {
-        v[h * dv..(h + 1) * dv]
-            .copy_from_slice(&conv_out[2 * hk * dk + h * dv..2 * hk * dk + (h + 1) * dv]);
-    }
-    for h in 0..hk {
-        let qh = l2_norm(&q[h * dk..(h + 1) * dk], p.eps);
-        q[h * dk..(h + 1) * dk].copy_from_slice(&qh);
-        let kh = l2_norm(&k[h * dk..(h + 1) * dk], p.eps);
-        k[h * dk..(h + 1) * dk].copy_from_slice(&kh);
-    }
-    let escala_q = 1.0f32 / (dk as f32).sqrt();
-    for val in q.iter_mut() {
-        *val *= escala_q;
-    }
-
-    let mut saida = vec![0.0f32; hv * dv];
-    for h in 0..hv {
-        let kh = match p.layout {
-            LayoutGdn::Gguf => h % hk,
-            LayoutGdn::Safetensors => h / (hv / hk),
-        };
-        let g = -p.a_log[h].exp() * softplus(a[h] + p.dt_bias[h]);
-        let beta = sigmoid(b[h]);
-        let decaimento = g.exp();
-        let qh = &q[kh * dk..(kh + 1) * dk];
-        let kh_vec = &k[kh * dk..(kh + 1) * dk];
-        let vh = &v[h * dv..(h + 1) * dv];
-        // S_h é [dv x dk]: índice j*dk + i, linha j (saída) e coluna i (chave).
-        let base = h * dk * dv;
-        for j in 0..dv {
-            let mut kv = 0.0f32;
-            for i in 0..dk {
-                let idx = base + j * dk + i;
-                estado.s[idx] *= decaimento;
-                kv += estado.s[idx] * kh_vec[i];
-            }
-            let delta = (vh[j] - kv) * beta;
-            let mut acc = 0.0f32;
-            for i in 0..dk {
-                let idx = base + j * dk + i;
-                estado.s[idx] += kh_vec[i] * delta;
-                acc += estado.s[idx] * qh[i];
-            }
-            saida[h * dv + j] = acc;
+    let (q, resto) = saida.split_at_mut(p.hk * p.dk);
+    let k = &mut resto[..p.hk * p.dk];
+    let escala_q = 1.0f32 / (p.dk as f32).sqrt();
+    for cabeca in q.chunks_exact_mut(p.dk) {
+        cabeca.copy_from_slice(&l2_norm(cabeca, p.eps));
+        for v in cabeca {
+            *v *= escala_q;
         }
     }
+    for cabeca in k.chunks_exact_mut(p.dk) {
+        cabeca.copy_from_slice(&l2_norm(cabeca, p.eps));
+    }
+    saida
+}
 
-    let mut norm = vec![0.0f32; hv * dv];
-    for h in 0..hv {
-        let o = rms_norm(&saida[h * dv..(h + 1) * dv], &p.w_norm, p.eps);
-        for j in 0..dv {
-            norm[h * dv + j] = o[j] * sigmoid(z[h * dv + j]);
+/// Recorrência de um token na cabeça `h`, cujo estado é `s`; devolve a saída dela com a
+/// norma e a porta aplicadas.
+fn passo_da_cabeca(
+    p: &PesosGdnMotor,
+    h: usize,
+    s: &mut [f32],
+    ent: &EntradaGdn,
+    qkv: &[f32],
+) -> Vec<f32> {
+    let (hk, dk, dv) = (p.hk, p.dk, p.dv);
+    let kh = match p.layout {
+        LayoutGdn::Gguf => h % hk,
+        LayoutGdn::Safetensors => h / (p.hv / hk),
+    };
+    let q = &qkv[kh * dk..(kh + 1) * dk];
+    let k = &qkv[(hk + kh) * dk..(hk + kh + 1) * dk];
+    let v = &qkv[2 * hk * dk + h * dv..2 * hk * dk + (h + 1) * dv];
+    let g = -p.a_log[h].exp() * softplus(ent.a[h] + p.dt_bias[h]);
+    let beta = sigmoid(ent.b[h]);
+    let decaimento = g.exp();
+
+    // S é [dv x dk]: linha j (saída) e coluna i (chave).
+    for x in s.iter_mut() {
+        *x *= decaimento;
+    }
+    let mut kv = vec![0.0f32; dv];
+    feixe::produtos(k, |j| &s[j * dk..(j + 1) * dk], &mut kv);
+    for ((linha, &vj), &kvj) in s.chunks_exact_mut(dk).zip(v).zip(&kv) {
+        let delta = (vj - kvj) * beta;
+        for (x, &ki) in linha.iter_mut().zip(k) {
+            *x += ki * delta;
         }
     }
-    Ok(norm)
+    let mut saida = vec![0.0f32; dv];
+    feixe::produtos(q, |j| &s[j * dk..(j + 1) * dk], &mut saida);
+
+    let mut norma = rms_norm(&saida, &p.w_norm, p.eps);
+    for (o, &porta) in norma.iter_mut().zip(&ent.z[h * dv..(h + 1) * dv]) {
+        *o *= sigmoid(porta);
+    }
+    norma
 }
 
 /// Executa um token do Gated DeltaNet, carregando o estado.

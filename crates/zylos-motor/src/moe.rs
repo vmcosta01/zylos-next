@@ -5,6 +5,7 @@
 //! matemática do gabarito `zylos_gabarito::especialistas::CamadaMoe`.
 use std::sync::Arc;
 
+use crate::feixe;
 use crate::linear::Linear;
 use crate::paralelo;
 use crate::passada::{ErroPassada, MatrizQ4k};
@@ -281,15 +282,12 @@ impl CamadaMoeQ4k {
             });
         }
         let n = self.especialistas.quantos();
-        let mut logits = Vec::with_capacity(n);
-        for i in 0..n {
-            let base = i * self.dim;
-            let mut soma = 0.0f32;
-            for (r, &v) in self.roteador[base..base + self.dim].iter().zip(x.iter()) {
-                soma += r * v;
-            }
-            logits.push(soma);
-        }
+        let mut logits = vec![0.0f32; n];
+        feixe::produtos(
+            x,
+            |i| &self.roteador[i * self.dim..(i + 1) * self.dim],
+            &mut logits,
+        );
         let maximo = logits.iter().copied().fold(f32::NEG_INFINITY, f32::max);
         let mut probs: Vec<f32> = logits.iter().map(|l| (l - maximo).exp()).collect();
         let soma = probs.iter().sum::<f32>();

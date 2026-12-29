@@ -93,6 +93,42 @@ where
     Ok(feitas.into_iter().map(|(_, saida)| saida).collect())
 }
 
+/// Aplica `f(i, fatia)` a cada fatia de `largura` valores de `dados`, com até `tarefas`
+/// linhas de execução, e devolve os resultados na ordem das fatias.
+///
+/// `largura` zero não tem fatia nenhuma e devolve vazio.
+pub fn em_fatias<S, F>(dados: &mut [f32], largura: usize, tarefas: usize, f: F) -> Vec<S>
+where
+    S: Send,
+    F: Fn(usize, &mut [f32]) -> S + Sync,
+{
+    let fatias = dados.len().checked_div(largura).unwrap_or(0);
+    if fatias == 0 {
+        return Vec::new();
+    }
+    let por_linha = fatias.div_ceil(tarefas.clamp(1, fatias));
+    let trabalhar = |(l, parte): (usize, &mut [f32])| -> Vec<S> {
+        parte
+            .chunks_exact_mut(largura)
+            .enumerate()
+            .map(|(i, fatia)| f(l * por_linha + i, fatia))
+            .collect()
+    };
+    let trabalhar = &trabalhar;
+    let mut partes = dados.chunks_mut(por_linha * largura).enumerate();
+    let primeira = partes.next();
+    thread::scope(|escopo| {
+        let outras: Vec<_> = partes
+            .map(|parte| escopo.spawn(move || trabalhar(parte)))
+            .collect();
+        let mut saidas = primeira.map(trabalhar).unwrap_or_default();
+        for linha in outras {
+            saidas.extend(juntar(linha));
+        }
+        saidas
+    })
+}
+
 #[cfg(test)]
 mod testes {
     use super::*;
@@ -147,5 +183,20 @@ mod testes {
         let mut vistos = vistos.into_inner().unwrap();
         vistos.sort_unstable();
         assert_eq!(vistos, (0..50).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn em_fatias_passa_cada_fatia_uma_vez_na_ordem() {
+        for tarefas in [0, 1, 2, 3, 9] {
+            let mut dados: Vec<f32> = (0..10).map(|v| v as f32).collect();
+            let saidas = em_fatias(&mut dados, 2, tarefas, |i, fatia| {
+                fatia[0] += 100.0;
+                (i, fatia[1])
+            });
+            assert_eq!(saidas, [(0, 1.0), (1, 3.0), (2, 5.0), (3, 7.0), (4, 9.0)]);
+            assert_eq!(dados[..4], [100.0, 1.0, 102.0, 3.0]);
+            assert_eq!(dados[8..], [108.0, 9.0]);
+        }
+        assert!(em_fatias(&mut [1.0], 0, 2, |i, _| i).is_empty());
     }
 }

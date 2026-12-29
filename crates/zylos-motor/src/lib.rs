@@ -14,6 +14,7 @@ pub mod blocos;
 pub mod cache;
 pub mod carregador;
 pub mod especular;
+pub mod feixe;
 pub mod foto;
 pub mod fusao_ple;
 pub mod gdn;

@@ -7,8 +7,8 @@
 //! por bloco, e os logits só saem no fim.
 //!
 //! O trabalho que não depende da palavra anterior (projeções, consultas da atenção e
-//! especialistas) se divide entre os núcleos. A recorrência do GDN e a fusão PLE seguem
-//! em ordem, porque carregam estado. O resultado é idêntico, bit a bit, ao de
+//! especialistas) se divide entre os núcleos por palavra, e a recorrência do GDN, por
+//! cabeça. A fusão PLE segue em ordem, porque carrega estado. O resultado é idêntico, bit a bit, ao de
 //! `tronco::passo` palavra a palavra, com qualquer tamanho de bloco e de tarefas.
 //!
 //! Para conferir rascunhos, em que o lote pode ser desfeito, veja `lote`.
@@ -174,7 +174,7 @@ fn por_camada(
     Ok(())
 }
 
-/// GDN no bloco: projeções divididas entre as tarefas, recorrência em ordem.
+/// GDN no bloco: projeções divididas por palavra e recorrência dividida por cabeça.
 fn gdn_em_bloco(
     p: &PesosGdnMotor,
     estado: &mut EstadoGdnMotor,
@@ -186,10 +186,13 @@ fn gdn_em_bloco(
     let z = projetar(&p.w_z, xs)?;
     let a = projetar(&p.w_a, xs)?;
     let b = projetar(&p.w_b, xs)?;
-    let mut normas = Vec::with_capacity(xs.len());
-    for (((qkv, z), a), b) in qkv.into_iter().zip(z).zip(a).zip(b) {
-        normas.push(gdn::recorrer(p, estado, &EntradaGdn { qkv, z, a, b })?);
-    }
+    let entradas: Vec<EntradaGdn> = qkv
+        .into_iter()
+        .zip(z)
+        .zip(a.into_iter().zip(b))
+        .map(|((qkv, z), (a, b))| EntradaGdn { qkv, z, a, b })
+        .collect();
+    let normas = gdn::recorrer_lote(p, estado, &entradas, tarefas)?;
     let normas: Vec<&[f32]> = normas.iter().map(Vec::as_slice).collect();
     projetar(&p.w_out, &normas)
 }
