@@ -684,6 +684,8 @@ fn precisa_gateway(c: &Commands) -> bool {
             | Commands::Spec { .. }
             | Commands::Exportar(_)
             | Commands::Skills(_)
+            // `mcp` com ação só mexe em arquivos e no próprio conector; sem ação, é o servidor.
+            | Commands::Mcp(mcp::ArgsMcp { acao: Some(_), .. })
             | Commands::Entrevistar { .. }
             | Commands::Automatizar { .. }
             // F60.7/F60.8: ver, revisar e a pilha das regras do projeto só leem a pasta.
@@ -1137,6 +1139,21 @@ mod testes_gateway {
                 banco: None
             }
         }));
+    }
+
+    #[test]
+    fn mcp_so_liga_o_gateway_quando_e_o_servidor() {
+        let comando = |args: &[&str]| Cli::parse_from(args).command.expect("comando");
+        for acao in [
+            &["zylos", "mcp", "verificar", "x"][..],
+            &["zylos", "mcp", "pacotes"],
+            &["zylos", "mcp", "listar"],
+            &["zylos", "mcp", "login", "x"],
+            &["zylos", "mcp", "logout", "x"],
+        ] {
+            assert!(!precisa_gateway(&comando(acao)), "{acao:?}");
+        }
+        assert!(precisa_gateway(&comando(&["zylos", "mcp"])));
     }
 
     #[test]
