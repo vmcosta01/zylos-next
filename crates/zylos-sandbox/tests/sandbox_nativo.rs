@@ -9,7 +9,9 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use zylos_sandbox::executor::{Executor, Linguagem, PedidoExecucao, ResultadoExecucao};
-use zylos_sandbox::executor_nativo::{ExecutorNativo, PedidoPrograma};
+use zylos_sandbox::executor_nativo::ExecutorNativo;
+#[cfg(target_os = "linux")]
+use zylos_sandbox::executor_nativo::PedidoPrograma;
 
 /// Um teste por vez. No Linux e no macOS o `RLIMIT_NPROC` é do usuário, não da execução: o
 /// teto de cada sandbox é o que o usuário já tem mais `MAX_PROCESSOS`, medido na largada.

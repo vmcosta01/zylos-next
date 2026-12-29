@@ -11,7 +11,9 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`agente`](#agente) | 2 |
 | [`arquivos`](#arquivos) | 9 |
 | [`arte`](#arte) | 1 |
+| [`banco`](#banco) | 1 |
 | [`blender`](#blender) | 1 |
+| [`casa`](#casa) | 3 |
 | [`codigo`](#codigo) | 15 |
 | [`computador`](#computador) | 22 |
 | [`contexto`](#contexto) | 3 |
@@ -28,10 +30,12 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`http`](#http) | 2 |
 | [`humano`](#humano) | 4 |
 | [`interface`](#interface) | 2 |
+| [`loja`](#loja) | 2 |
 | [`marca`](#marca) | 4 |
 | [`matematica`](#matematica) | 1 |
 | [`memoria`](#memoria) | 4 |
-| [`meta`](#meta) | 3 |
+| [`meta`](#meta) | 6 |
+| [`microsoft`](#microsoft) | 4 |
 | [`midia`](#midia) | 2 |
 | [`mobile`](#mobile) | 11 |
 | [`multimodal`](#multimodal) | 8 |
@@ -45,6 +49,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`relogio`](#relogio) | 1 |
 | [`servico`](#servico) | 1 |
 | [`skills`](#skills) | 10 |
+| [`spotify`](#spotify) | 3 |
 | [`testes`](#testes) | 2 |
 | [`video`](#video) | 3 |
 | [`web`](#web) | 2 |
@@ -77,11 +82,25 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | --- | --- | --- | --- |
 | `arte.criar` | escrita local | `caminho`*, `chamada`, `contato`, `formato`*, `html`, `imagem`, `marca`, `modelo`, `texto`, `titulo` | Cria uma arte pronta (post, story, banner, cartão, folheto, cartaz) no tamanho exato, com as cores, letras e logotipo da marca guardada. Confere texto cortado e contraste antes de gravar. Para um desenho próprio, passe html, com as variáveis var(--marca-...) e {{logotipo}}. |
 
+## banco
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `banco.ler` | rede, sai (egress) | `ate`, `conta`, `de`, `o_que`* | Lê o banco da pessoa, sem nunca mover dinheiro: as contas e cartões com o saldo, o extrato de uma conta, ou o resumo do período com o gasto por categoria. Números de conta e documentos vêm mascarados; a pessoa vê os inteiros na tela. |
+
 ## blender
 
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
 | `blender.criar` | escrita local | `altura`, `imagem`, `largura`, `modelo`, `roteiro`* | Cria peças e imagens 3D com o Blender desta máquina. Escreva antes um roteiro .py que só monta a cena com `bpy` (ela começa vazia, em metros, com Z para cima); a ferramenta exporta o modelo e faz a imagem. Sem câmera ou luz no roteiro, ela enquadra e ilumina sozinha. Erro volta com a linha do roteiro. |
+
+## casa
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `casa.acesso` | escrita externa, sai (egress), aprovação obrigatória | `acao`*, `entidade`*, `nome`* | Mexe no que pode abrir a casa: fechadura (trancar, destrancar, abrir), portão (abrir, fechar), alarme (armar, armar_em_casa, desarmar), cena (ligar), script e automação (executar), botão (apertar). A pessoa aprova cada uso. Alarme que pede código numérico não funciona por aqui. |
+| `casa.acionar` | escrita externa, sai (egress) | `acao`*, `entidade`*, `nome`*, `valor` | Mexe num aparelho da casa: ligar, desligar, temperatura, tocar, pausar, volume, abrir e fechar cortina, limpar, parar, voltar. Fechadura, portão, alarme, cena, script, automação e botão vão por casa.acesso. |
+| `casa.ler` | rede, sai (egress) | `busca`, `entidade`, `tipo` | Lê a casa no Home Assistant: a lista do que existe e o estado de cada coisa, ou os detalhes de uma entidade. |
 
 ## codigo
 
@@ -233,6 +252,13 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `interface.tabela` | leitura | `arquivo`, `colunas`, `csv`, `dados`, `titulo` | Mostra linhas como uma tabela no chat. Use 'dados' (lista de objetos), 'csv' ou 'arquivo'; 'colunas' escolhe e ordena as colunas. |
 | `interface.tela` | leitura | — | Mostra como escrever uma tela ao vivo na sua resposta: painel com números, tabelas, gráficos, filtros, formulário e botões que chamam as suas ferramentas. Leia uma vez antes da primeira tela da conversa. Para uma tabela ou um gráfico sozinho, use interface.tabela ou grafico.criar. |
 
+## loja
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `loja.conferir` | leitura | `pasta`* | Confere a pasta de um jogo antes de publicar e devolve o resumo dos arquivos, que loja.publicar pede. Recusa atalhos e arquivos que não deviam sair, como chaves. |
+| `loja.publicar` | escrita externa, sai (egress), aprovação obrigatória | `destino`*, `loja`*, `pasta`*, `resumo`*, `versao`* | Publica um jogo no itch.io ou manda para a Steam. Use antes loja.conferir: a pessoa aprova cada versão, e só sobe o que bate com o resumo aprovado. |
+
 ## marca
 
 | Ferramenta | Efeito | Argumentos | O que faz |
@@ -261,9 +287,21 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
+| `meta.anuncios` | rede, sai (egress) | `busca`, `campanha`, `conta`, `o_que`*, `periodo` | Lê os anúncios da Meta: as contas de anúncio da pessoa, as campanhas de uma conta, os resultados de uma conta ou campanha, e os lugares para o público. |
+| `meta.criar_campanha` | escrita externa, sai (egress) | `categoria`*, `cidades`, `conta`*, `estados`, `idade_ate`, `idade_de`, `moeda`*, `nome`*, `objetivo`*, `paises`, `publicacao`*, `termina_em`, `verba_por_dia_centavos`* | Monta uma campanha que anuncia uma publicação da Página do Facebook. Ela nasce pausada e não gasta nada até meta.mudar_campanha ligar. |
 | `meta.ler` | rede, sai (egress) | `depois`, `id`, `limite`, `o_que`*, `rede`* | Lê a conta profissional do Instagram ou a Página do Facebook da pessoa: dados da conta, publicações, comentários, conversas, mensagens e números. |
+| `meta.mudar_campanha` | escrita externa, sai (egress), aprovação obrigatória | `acao`*, `campanha`*, `moeda`, `nome`*, `verba_por_dia_centavos` | Liga, pausa ou muda a verba de uma campanha da Meta. Cada uso espera o sim. Em ligar, a verba é a atual da campanha; em verba, é a nova. Pausar não pede verba. |
 | `meta.publicar` | irreversível, sai (egress), aprovação obrigatória | `imagens`, `link`, `rede`*, `texto`*, `video` | Publica no Instagram (conta profissional) ou na Página do Facebook da pessoa. O Instagram exige imagem ou vídeo. A pessoa aprova cada publicação. |
 | `meta.responder` | irreversível, sai (egress), aprovação obrigatória | `id`*, `rede`*, `texto`*, `tipo`* | Responde um comentário ou uma mensagem que meta.ler trouxe. Mensagem só até 24 horas depois da última da pessoa. Cada resposta espera o sim. |
+
+## microsoft
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `microsoft.apagar` | escrita externa, sai (egress), aprovação obrigatória | `id`*, `o_que`*, `titulo`* | Põe na lixeira um e-mail, um evento ou um arquivo do OneDrive da pessoa. Cada uso espera o sim. |
+| `microsoft.enviar` | irreversível, sai (egress), aprovação obrigatória | `assunto`*, `cc`, `fim`, `id`, `inicio`, `lugar`, `o_que`*, `para`*, `texto`* | Envia um rascunho guardado ou cria um evento com convidados, que recebem o convite. Cada envio espera o sim. No rascunho, mande assunto, para, cc e texto iguais aos que microsoft.ler mostra: é o que a pessoa aprova. |
+| `microsoft.guardar` | escrita externa, sai (egress) | `assunto`, `cc`, `fim`, `id`, `inicio`, `lugar`, `o_que`*, `para`, `texto` | Guarda na conta Microsoft da pessoa um rascunho de e-mail, o rascunho de uma resposta, um evento só dela ou uma tarefa. Ninguém recebe nada; evento com convidados é microsoft.enviar. |
+| `microsoft.ler` | rede, sai (egress) | `ate`, `busca`, `de`, `id`, `o_que`* | Lê a conta Microsoft da pessoa: os e-mails, um e-mail inteiro, a agenda, a lista de arquivos do OneDrive, as listas de tarefas e as tarefas de uma lista. |
 
 ## midia
 
@@ -398,6 +436,14 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `skills.plugin` | leitura | `entrada`, `nome` | Roda um plugin instalado pelo assimilador, isolado e sem rede. Sem `nome`, lista os instalados com exemplos de `entrada`. |
 | `skills.propor` | escrita local | `arquivos`, `descricao`*, `instrucoes`*, `nome`*, `padroes` | Cria um RASCUNHO de skill (não publica). O rascunho fica isolado por inquilino e só vira skill após skills.publicar com aprovação humana. |
 | `skills.publicar` | escrita local, aprovação obrigatória | `nome`* | Publica um rascunho criado por skills.propor/skills.melhorar, tornando-o visível em skills.listar. Aprovação humana obrigatória (não pode ser desligada por [aprovacao] nunca). |
+
+## spotify
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `spotify.ler` | rede, sai (egress) | `busca`, `id`, `o_que`*, `tipo` | Lê o Spotify da pessoa: busca, os aparelhos, o que está tocando, as listas dela e as faixas de uma lista. |
+| `spotify.lista` | escrita externa, sai (egress) | `id`, `nome`, `uris`* | Cria uma lista privada com o nome dado e põe as faixas, ou acrescenta as faixas a uma lista que já existe, pelo id. Mande nome ou id, um só. |
+| `spotify.tocar` | escrita externa, sai (egress) | `acao`*, `aparelho`, `uris`, `volume` | Controla o que toca no Spotify. Tocar sem uris continua de onde parou; com uris, toca as faixas, ou um só álbum, artista ou lista. |
 
 ## testes
 
