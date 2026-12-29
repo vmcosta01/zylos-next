@@ -314,3 +314,6 @@ Risco: o pacote não diz o nome do comando de terminal para `mcp.github`. É fer
 | F39.63 | Mapa do código na memória: chama, depende de e teste de, presos ao commit, com resumo no começo da conversa | 🟡 `crates/zylos-fatos/src/codigo.rs` e `crates/zylos-ferramentas/src/mapa_codigo.rs` |
 | F39.74 | Busca de código por relevância (o que importa e o que mudou), medida no noturno | 🟡 `crates/zylos-grafo-codigo/src/relevancia.rs` |
 | 85.10 | Mapa do código com Java, C#, Kotlin e PHP, caminho entre duas funções e índice refeito quando o leitor muda | `crates/zylos-grafo-codigo/src/ling_classes.rs`, `crates/zylos-grafo-codigo/src/caminho.rs` e `versao_do_leitor`; ideia do spannercg (MIT) |
+| 92.1 | Busca de código pelo sentido da pergunta, com resumo de cada arquivo | 🟡 `crates/zylos-grafo-codigo/src/sentido.rs`, `crates/zylos-ferramentas/src/busca_sentido.rs` (`codigo.empacotar_contexto`, `codigo.resumir`) |
+| 92.4 | Explicação do projeto em páginas, só com frase que tem trecho no código | 🟡 `crates/zylos-ferramentas/src/explicar.rs` (`codigo.explicar`), `crates/zylos-grafo-codigo/src/explicacao.rs` |
+| 92.5 | Quem usa cada função sem confundir nomes iguais, pelo tipo de quem recebe a chamada | `crates/zylos-grafo-codigo/src/tipos.rs` |

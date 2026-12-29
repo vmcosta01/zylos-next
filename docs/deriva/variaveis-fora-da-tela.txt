@@ -35,6 +35,7 @@ ZYLOS_BOTS_DIR pasta ou arquivo que o zylos usa
 ZYLOS_BREAK_EVEN já nasce ligada; a variável desliga ou ajusta
 ZYLOS_BUSCA_CONVERSAS_DB pasta ou arquivo que o zylos usa
 ZYLOS_BUSCA_PROVEDORES escolha de jeito, com um padrão que já funciona
+ZYLOS_BUSCA_SENTIDO já nasce ligada; a variável desliga ou ajusta
 ZYLOS_CACHE já nasce ligada; a variável desliga ou ajusta
 ZYLOS_CACHE_PEDIDOS já nasce ligada; a variável desliga ou ajusta
 ZYLOS_CACHE_TTL limite, tempo ou quantidade

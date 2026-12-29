@@ -1030,6 +1030,7 @@ C17 runbooks/rb-zylos-relogio-vigia.md
 84.4 runbooks/rb-zylos-bancada.md
 84.5 runbooks/rb-zylos-bancada.md
 84.6 runbooks/rb-zylos-bancada.md
+84.7 - # medição única do treino; o relatório está em docs/motor-local/treino-84-7.md
 84.8 runbooks/rb-zylos-bancada.md
 85.1 runbooks/rb-zylos-pje.md
 85.2 runbooks/rb-zylos-pje.md
@@ -1040,7 +1041,9 @@ C17 runbooks/rb-zylos-relogio-vigia.md
 86.3 runbooks/rb-zylos-juridico.md
 86.4 runbooks/rb-zylos-juridico.md
 86.5 runbooks/rb-zylos-juridico.md
+86.6 runbooks/rb-zylos-juridico.md
 86.7 runbooks/rb-zylos-juridico.md
+86.8 runbooks/rb-zylos-juridico.md
 26.1 runbooks/rb-zylos-risco-e-vazamento.md
 26.2 runbooks/rb-zylos-checagens-ci.md
 26.3 runbooks/rb-zylos-checagens-ci.md
@@ -1108,6 +1111,10 @@ F39.74 runbooks/rb-zylos-mapa-codigo.md
 89.10 runbooks/rb-paginas-do-cerebro.md
 89.11 runbooks/rb-paginas-do-cerebro.md
 89.12 runbooks/rb-paginas-do-cerebro.md
+89.13 runbooks/rb-paginas-do-cerebro.md
+89.14 runbooks/rb-paginas-do-cerebro.md
+89.15 runbooks/rb-paginas-do-cerebro.md
+89.16 - # medida e deixada de fora no #640
 
 17.13 runbooks/rb-zylos-executores-codigo.md
 F39.7 runbooks/rb-zylos-memoria-do-bot.md
@@ -1133,6 +1140,7 @@ F39.108 runbooks/rb-zylos-documentos.md
 87.8 runbooks/rb-zylos-extensao.md
 87.9 runbooks/rb-zylos-extensao.md
 90.1 runbooks/rb-zylos-checagens-ci.md
+90.2 runbooks/rb-zylos-risco-e-vazamento.md, runbooks/rb-zylos-prs.md
 90.3 runbooks/rb-zylos-licoes.md
 90.4 runbooks/rb-zylos-estudos.md
 90.5 runbooks/rb-zylos-recursos-desligados.md
@@ -1150,5 +1158,9 @@ F39.108 runbooks/rb-zylos-documentos.md
 88.5 runbooks/rb-zylos-desktop-app.md
 88.6 runbooks/rb-zylos-desktop-app.md
 88.7 runbooks/rb-zylos-desktop-app.md
+92.1 runbooks/rb-zylos-mapa-codigo.md
 92.2 runbooks/rb-zylos-juridico.md
 92.3 runbooks/rb-zylos-juridico.md
+92.4 runbooks/rb-zylos-mapa-codigo.md
+92.5 runbooks/rb-zylos-mapa-codigo.md
+92.6 runbooks/rb-paginas-do-cerebro.md

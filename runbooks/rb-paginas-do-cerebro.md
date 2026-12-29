@@ -152,3 +152,5 @@ Pacote: `crates/zylos-cerebro`. Guarda as páginas em Markdown, numa pasta que a
 - `ZYLOS_CEREBRO_BUSCA=unica ZYLOS_BOT=<bot> ZYLOS_CEREBRO_RESPOSTAS=<arquivo> cargo run -p zylos-exemplos --example segundo_cerebro`: as 120 perguntas com modelo de verdade.
 - `cargo test -p zylos-gateway --lib cerebro_busca`: todos os lugares ligados, um cliente por vez.
 - `zylos-cockpit-navegador`: a jornada "caderno" escreve uma nota ligada a outra pelo teclado e abre a busca, o mapa e o que mudou.
+
+Itens do plano cobertos aqui também: 89.13 (segundo modelo confere o sentido da frase), 89.14 (data do acontecimento e validade do fato) e 89.15 (cliente pelo número de processo, e-mail ou CPF).
