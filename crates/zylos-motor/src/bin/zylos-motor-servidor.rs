@@ -107,7 +107,8 @@ fn rodar(o: Opcoes) -> Result<(), String> {
     let mut gerador = GeradorTronco::novo(modelo, ple);
     let escuta =
         TcpListener::bind(("127.0.0.1", o.porta)).map_err(|e| format!("porta {}: {e}", o.porta))?;
-    eprintln!("ouvindo em http://127.0.0.1:{}", o.porta);
+    let endereco = escuta.local_addr().map_err(|e| format!("endereço: {e}"))?;
+    eprintln!("ouvindo em http://{endereco}");
     // Base do perfil: o salvo antes; os usos desta sessão somam por cima.
     let base = perfil;
     let mut ultimo = Instant::now();

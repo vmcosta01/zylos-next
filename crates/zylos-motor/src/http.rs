@@ -11,7 +11,7 @@ use crate::tokenizador::Tokenizador;
 use serde_json::{json, Value};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Maior corpo de pedido aceito (8 MiB).
 pub const MAX_CORPO: usize = 8 << 20;
@@ -56,11 +56,11 @@ pub fn ler_pedido<R: BufRead>(r: &mut R) -> io::Result<PedidoHttp> {
         return Err(invalido("linha inicial"));
     };
     let caminho = alvo.split('?').next().unwrap_or(alvo).to_string();
-    let mut tamanho = 0usize;
+    let mut tamanho: Option<usize> = None;
     for _ in 0..128 {
         let linha = ler_linha(r)?;
         if linha.is_empty() {
-            let mut corpo = vec![0u8; tamanho];
+            let mut corpo = vec![0u8; tamanho.unwrap_or(0)];
             r.read_exact(&mut corpo)?;
             return Ok(PedidoHttp {
                 metodo: metodo.to_string(),
@@ -71,13 +71,17 @@ pub fn ler_pedido<R: BufRead>(r: &mut R) -> io::Result<PedidoHttp> {
         if let Some((nome, valor)) = linha.split_once(':') {
             let nome = nome.trim().to_ascii_lowercase();
             if nome == "content-length" {
-                tamanho = valor
+                let n: usize = valor
                     .trim()
                     .parse()
                     .map_err(|_| invalido("content-length"))?;
-                if tamanho > MAX_CORPO {
+                if n > MAX_CORPO {
                     return Err(invalido("corpo grande demais"));
                 }
+                if tamanho.is_some_and(|t| t != n) {
+                    return Err(invalido("content-length repetido"));
+                }
+                tamanho = Some(n);
             } else if nome == "transfer-encoding" {
                 return Err(invalido("transfer-encoding não aceito"));
             }
@@ -143,15 +147,39 @@ pub fn escrever_resposta<W: Write>(w: &mut W, codigo: u16, corpo: &Value) -> io:
     w.flush()
 }
 
+/// Leitura com prazo total: cada `read` espera no máximo o que falta do
+/// prazo, para que um cliente que manda um byte por vez não segure o
+/// servidor (que atende um pedido de cada vez).
+struct ComPrazo {
+    conexao: TcpStream,
+    fim: Instant,
+}
+
+impl Read for ComPrazo {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let falta = self.fim.saturating_duration_since(Instant::now());
+        if falta.is_zero() {
+            return Err(io::Error::new(io::ErrorKind::TimedOut, "prazo do pedido"));
+        }
+        self.conexao.set_read_timeout(Some(falta))?;
+        self.conexao.read(buf)
+    }
+}
+
+/// Prazo para ler um pedido inteiro.
+const PRAZO_PEDIDO: Duration = Duration::from_secs(30);
+
 fn uma_conexao(
     conexao: TcpStream,
     gerador: &mut dyn Gerador,
     tok: &Tokenizador,
     limites: &Limites,
 ) -> io::Result<()> {
-    conexao.set_read_timeout(Some(Duration::from_secs(30)))?;
     let mut escrita = conexao.try_clone()?;
-    let mut leitura = BufReader::new(conexao);
+    let mut leitura = BufReader::new(ComPrazo {
+        conexao,
+        fim: Instant::now() + PRAZO_PEDIDO,
+    });
     let (codigo, corpo) = match ler_pedido(&mut leitura) {
         Ok(p) => atender(&p, gerador, tok, limites),
         Err(e) => (
@@ -200,6 +228,7 @@ mod testes {
             b"POST / HTTP/1.1\r\nContent-Length: 999999999\r\n\r\n",
             b"POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n",
             b"POST / HTTP/1.1\r\nContent-Length: 10\r\n\r\ncurto",
+            b"POST / HTTP/1.1\r\nContent-Length: 1\r\nContent-Length: 2\r\n\r\nab",
         ] {
             assert!(
                 ler_pedido(&mut Cursor::new(ruim)).is_err(),

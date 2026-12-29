@@ -382,6 +382,7 @@ pub fn responder(
     let mut probs = Vec::new();
     let mut motivo = "length";
     let mut corte_texto = None;
+    let mut fins = 0usize;
     while gerados.len() < max_gerar {
         let id = escolher(&logits, temperatura, top_k, top_p, &mut sorteio);
         if id >= tok.vocabulario() {
@@ -389,6 +390,9 @@ pub fn responder(
         }
         let id32 = id as u32;
         if id32 == tok.eos() || Some(id32) == fim_de_turno {
+            // Como no llama-server, a palavra de fim conta como gerada,
+            // mas não entra no texto.
+            fins += 1;
             motivo = "stop";
             break;
         }
@@ -422,7 +426,7 @@ pub fn responder(
         texto.truncate(pos);
     }
     let (draft_n, draft_aceitos) = gerador.rascunho();
-    let n = gerados.len();
+    let n = gerados.len() + fins;
     let por_segundo = |n: usize, ms: f64| {
         if ms > 0.0 {
             n as f64 * 1000.0 / ms
