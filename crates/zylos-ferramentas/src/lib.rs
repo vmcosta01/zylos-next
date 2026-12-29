@@ -26,6 +26,8 @@ pub mod copiar;
 pub mod corte;
 #[cfg(feature = "memoria")]
 pub mod corte_por_bot;
+#[cfg(feature = "codigo")]
+pub mod criacao;
 pub mod dados;
 pub mod design;
 pub mod diagnosticos;
@@ -918,6 +920,10 @@ impl Registro {
         #[cfg(feature = "codigo")]
         for f in codigo::ferramentas(codigo::OpcoesCodigo::do_ambiente(ambiente)) {
             r.registrar_arc(f).expect("codigo é válida");
+        }
+        #[cfg(feature = "codigo")]
+        for f in criacao::ferramentas() {
+            r.registrar_arc(f).expect("criacao é válida");
         }
         // F39.109: plugins portados do Qwen-MM-Plugins (wasm no sandbox, sem rede).
         #[cfg(feature = "codigo")]

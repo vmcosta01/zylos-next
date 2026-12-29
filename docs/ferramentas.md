@@ -10,6 +10,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | --- | --- |
 | [`agente`](#agente) | 2 |
 | [`arquivos`](#arquivos) | 9 |
+| [`blender`](#blender) | 1 |
 | [`codigo`](#codigo) | 15 |
 | [`computador`](#computador) | 22 |
 | [`contexto`](#contexto) | 3 |
@@ -19,6 +20,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`estudo`](#estudo) | 6 |
 | [`git`](#git) | 5 |
 | [`github`](#github) | 3 |
+| [`godot`](#godot) | 1 |
 | [`grafico`](#grafico) | 1 |
 | [`gravacao`](#gravacao) | 1 |
 | [`http`](#http) | 2 |
@@ -62,6 +64,12 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `arquivos.ler` | leitura | `caminho`*, `inicio_linha`, `intencao`, `max_linhas` | Lê um arquivo de texto do espaço de trabalho, ou mostra uma imagem (PNG, JPEG, GIF ou WebP). Use inicio_linha e max_linhas para arquivos grandes. |
 | `arquivos.listar` | leitura | `caminho`, `nome`, `recursivo` | Lista arquivos e pastas do espaço de trabalho. Com "nome", acha pelo nome em "caminho" e em todas as pastas dela, na hora mesmo numa pasta enorme. |
 | `arquivos.procurar` | leitura | `caminho`, `padrao`*, `pular`, `regex` | Procura um texto (ou expressão regular) nos arquivos do espaço de trabalho e devolve caminho:linha: conteúdo. |
+
+## blender
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `blender.criar` | escrita local | `altura`, `imagem`, `largura`, `modelo`, `roteiro`* | Cria peças e imagens 3D com o Blender desta máquina. Escreva antes um roteiro .py que só monta a cena com `bpy` (ela começa vazia, em metros, com Z para cima); a ferramenta exporta o modelo e faz a imagem. Sem câmera ou luz no roteiro, ela enquadra e ilumina sozinha. Erro volta com a linha do roteiro. |
 
 ## codigo
 
@@ -165,6 +173,12 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `github.abrir_pr` | escrita externa, sai (egress) | `base`, `caminho`, `corpo`, `rascunho`, `titulo`* | Abre um pull request do ramo atual no repositório do 'origin' (GitHub). Envie o ramo antes com git.enviar. |
 | `github.comentar_pr` | escrita externa, sai (egress) | `caminho`, `comentarios`, `corpo`*, `numero` | Publica uma revisão no pull request do ramo atual (ou no número dado): um resumo e, se quiser, comentários em linhas do diff. |
 | `github.gh` | escrita externa, sai (egress) | `args`*, `caminho` | Roda a CLI gh do GitHub só no repositório da tarefa (o origin da pasta): api repos/<dono>/<repo>/..., issue, pr, run, workflow, release, label, repo view. Outro repositório, caminho absoluto, ../, pr merge e pr create (use github.abrir_pr) são recusados. Opção curta separada do valor: -R dono/repo. |
+
+## godot
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `godot.rodar` | escrita local | `exportar`, `projeto`, `saida`, `segundos` | Roda um jogo do Godot desta máquina, sem janela, por alguns segundos, e devolve o que ele imprimiu e os erros com arquivo e linha. Com `exportar`, gera também a versão pronta. Escreva antes o projeto (project.godot, cenas .tscn e roteiros .gd). Não mostra a tela do jogo. |
 
 ## grafico
 

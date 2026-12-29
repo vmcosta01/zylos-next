@@ -1149,3 +1149,4 @@ F39.108 runbooks/rb-zylos-documentos.md
 93.1 pendente # já está em runbooks/rb-zylos-mcp-cliente.md; trocar pelo caminho quando a F93 entrar no TRACKRECORD
 93.10 pendente # já está em runbooks/rb-zylos-mcp-cliente.md; trocar pelo caminho quando a F93 entrar no TRACKRECORD
 93.2 pendente # já está em runbooks/rb-zylos-multimodal.md; trocar pelo caminho quando a F93 entrar no TRACKRECORD
+93.3 pendente # já está em runbooks/rb-zylos-multimodal.md; trocar pelo caminho quando a F93 entrar no TRACKRECORD

@@ -119,6 +119,10 @@ name = "plugins_wasm"
 required-features = ["codigo"]
 
 [[test]]
+name = "criacao"
+required-features = ["codigo"]
+
+[[test]]
 name = "edu_render_chrome"
 required-features = ["codigo", "navegador"]
 

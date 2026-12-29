@@ -1,0 +1,53 @@
+name: Blender e Godot no Windows (F93.3)
+
+# F93.3: `blender.criar` e `godot.rodar` com os programas de verdade, presos pelo sandbox do
+# Windows, em máquina descartável do GitHub.
+
+on:
+  workflow_dispatch: {}
+  pull_request:
+    paths:
+      - "crates/zylos-ferramentas/src/criacao**"
+      - "crates/zylos-ferramentas/tests/criacao.rs"
+      - "crates/zylos-sandbox/src/executor_nativo.rs"
+      - "crates/zylos-sandbox/src/nativo_windows.rs"
+      - ".github/workflows/criacao.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: criacao-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  RUSTFLAGS: "--cap-lints warn"
+
+jobs:
+  windows:
+    name: Cena e jogo de verdade (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - name: Instalar Blender, Godot e FFmpeg
+        run: |
+          choco install blender ffmpeg -y --no-progress
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $zip = "$env:RUNNER_TEMP\godot.zip"
+          Invoke-WebRequest "https://github.com/godotengine/godot/releases/download/4.7.1-stable/Godot_v4.7.1-stable_win64.exe.zip" -OutFile $zip
+          if ((Get-FileHash $zip).Hash -ne "C7A289051EAEFB460B0106B60E9CD5BEE0EF55FD102DCB2BED1EB356CF3D90A1") { throw "o Godot baixado não é o esperado" }
+          Expand-Archive $zip "$env:RUNNER_TEMP\godot"
+      - name: Testar
+        run: |
+          $env:ZYLOS_EXIGIR_CRIACAO = "1"
+          $env:ZYLOS_GODOT = "$env:RUNNER_TEMP\godot\Godot_v4.7.1-stable_win64.exe"
+          cargo test -p zylos-ferramentas --features codigo --test criacao --test video_editar --no-fail-fast -- --nocapture
