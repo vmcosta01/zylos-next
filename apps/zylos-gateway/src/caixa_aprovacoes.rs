@@ -212,6 +212,42 @@ fn resumo_args(c: &ChamadaFerramenta) -> String {
     }
 }
 
+/// Fecha o pedido se quem esperava a decisão for interrompido (o cancelamento larga a espera
+/// no meio). [`EsperaDoPedido::terminou`] solta o pedido sem mexer nele.
+pub(crate) struct EsperaDoPedido {
+    aberto: Option<(Arc<Ponte>, ApprovalStore, String)>,
+}
+
+impl EsperaDoPedido {
+    pub(crate) fn nova(ponte: &Arc<Ponte>, store: &ApprovalStore, id: &str) -> Self {
+        Self {
+            aberto: Some((ponte.clone(), store.clone(), id.to_string())),
+        }
+    }
+
+    pub(crate) fn terminou(mut self) {
+        self.aberto = None;
+    }
+}
+
+impl Drop for EsperaDoPedido {
+    fn drop(&mut self) {
+        let Some((ponte, store, id)) = self.aberto.take() else {
+            return;
+        };
+        // Sem runtime, o gateway está fechando.
+        let Ok(rt) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
+        rt.spawn(async move {
+            let motivo = "o fluxo parou antes da resposta".to_string();
+            ponte
+                .fechar(&store, &id, ApprovalDecision::Refuse, Some(motivo))
+                .await;
+        });
+    }
+}
+
 impl Ponte {
     pub fn nova(store: Arc<ApprovalStore>) -> Arc<Ponte> {
         Self::com_avisos(store, Avisos::default())

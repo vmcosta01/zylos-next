@@ -129,7 +129,7 @@ impl Motor for Roteiro {
         );
         s.ferramenta("t2", "git --version", "execute", &json!({}), &[]);
         let saida = s
-            .rodar_no_terminal("git", &["--version".into()], None, 4096, &cancelar)
+            .rodar_no_terminal("git", &["--version".into()], None, 4096, &cancelar, &|_| {})
             .await
             .map_err(|e| e.to_string())?;
         s.ferramenta_atualizada(

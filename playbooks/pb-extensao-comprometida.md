@@ -3,8 +3,8 @@
 ## Quando usar
 
 Use quando a extensão do navegador fez ou mostrou algo estranho: arquivo
-alterado, ordem escondida numa página, site liberado por engano ou outra
-extensão tentando falar com a ponte.
+alterado, ordem escondida numa página, site liberado por engano, outra
+extensão tentando falar com a ponte ou clique que ninguém pediu.
 
 ## Primeiros 5 minutos
 
@@ -35,6 +35,12 @@ confira a lista de sites nas Preferências e veja qual foi liberado.
 A ponte `com.zylos.ponte` repassa só as rotas da lista. Confira se outra
 extensão está tentando falar com ela e se o zylos está aberto.
 
+### Clique ou preenchimento que ninguém pediu
+
+Nas Preferências, em "O que ela fez nas páginas", clique em "Mostrar os
+últimos passos". Veja o site, o controle e a hora. Se o passo não está lá, não
+foi o zylos. O arquivo é `<dados>/extensao/acoes.jsonl`; guarde uma cópia.
+
 ## Resolver
 
 ### Arquivo alterado
@@ -54,13 +60,18 @@ Remova o site liberado por engano nas Preferências.
 Desligue a outra extensão. Se o problema continuar, reinstale a extensão do
 zylos pelas Preferências.
 
+### Clique ou preenchimento que ninguém pediu
+
+Desfaça na própria página, ou fale com quem cuida do site: o zylos não tem
+como desfazer. Tire o site da lista até entender o que houve.
+
 ## Depois
 
 Registre o que aconteceu, sem dado pessoal nem texto da página. Anote:
 
 - o que o painel mostrou;
-- qual caso foi: arquivo alterado, ordem escondida, site liberado por engano
-  ou outra extensão falando com a ponte;
+- qual caso foi: arquivo alterado, ordem escondida, site liberado por engano,
+  outra extensão falando com a ponte ou passo que ninguém pediu;
 - o que foi feito para resolver;
 - se o zylos voltou a funcionar.
 

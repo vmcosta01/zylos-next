@@ -27,6 +27,7 @@
 
 3. Veja os detalhes dessa execução:
 `zylos-cli execucao descrever <ID>`
+- Se o estado for `rodando` e aparecer `esperando_provedor_ate`, o provedor de IA está fora do ar. Não mande de novo: a execução continua sozinha quando ele voltar, ou falha quando a espera acabar.
 - Se o estado for `aguardando_aprovacao`, o bot está esperando você aprovar ou recusar. Vá ao passo 4.
 - Se o estado for `resultado_desconhecido`, uma ação ficou no meio de uma queda. Vá ao passo 5.
 - Se o estado for `sem_entrega`, a tarefa terminou sem a entrega declarada. Vá ao passo 5.

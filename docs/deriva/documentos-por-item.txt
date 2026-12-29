@@ -238,6 +238,7 @@
 34.11 runbooks/rb-zylos-modelos-e-gasto.md, playbooks/pb-escolher-modelo.md
 34.12 runbooks/rb-zylos-fluxos.md, playbooks/pop-fluxo-falhou.md
 34.13 runbooks/rb-zylos-motor-local.md, playbooks/pot-motor-local-medir.md
+34.16 runbooks/rb-zylos-respostas-ferramentas.md
 34.17b runbooks/rb-zylos-motor-local.md, playbooks/pot-motor-local-medir.md
 34.18 runbooks/rb-zylos-cacador-noturno.md, playbooks/pot-juizes-calibrar.md
 34.19 runbooks/rb-zylos-retomada.md
@@ -798,6 +799,7 @@ C22 runbooks/rb-zylos-chat.md
 77.2 runbooks/rb-zylos-decisor.md, runbooks/rb-zylos-modelos-e-gasto.md
 77.3 runbooks/rb-zylos-decisor.md, runbooks/rb-zylos-memoria-do-bot.md
 77.4 runbooks/rb-zylos-decisor.md
+77.5 runbooks/rb-zylos-decisor.md
 78.1 runbooks/rb-zylos-prazos-e-processos.md
 78.2 runbooks/rb-zylos-prazos-e-processos.md
 78.3 runbooks/rb-zylos-prazos-e-processos.md, playbooks/pop-prazo-conferir.md, playbooks/pb-uso-juridico.md
@@ -883,6 +885,7 @@ C3 runbooks/rb-zylos-avaliacao-juizes.md
 C15 runbooks/rb-zylos-avaliacao-juizes.md
 C12 runbooks/rb-zylos-egress.md
 C13 runbooks/rb-zylos-egress.md
+C17 runbooks/rb-zylos-relogio-vigia.md
 
 # Itens de pedidos ainda abertos em 2026-12-25
 71.1 runbooks/rb-zylos-contexto.md
@@ -963,6 +966,7 @@ C13 runbooks/rb-zylos-egress.md
 73.11 runbooks/rb-zylos-ponte.md
 73.12 runbooks/rb-zylos-ponte.md
 73.13 runbooks/rb-zylos-ponte.md
+73.14 - # piloto que prova a fase; como repetir está em crates/zylos-ponte/README.md
 72.1 runbooks/rb-zylos-retomada.md
 72.2 runbooks/rb-zylos-retomada.md
 72.3 runbooks/rb-zylos-risco-e-vazamento.md
@@ -1123,9 +1127,13 @@ F39.108 runbooks/rb-zylos-documentos.md
 87.4 runbooks/rb-zylos-extensao.md
 87.5 runbooks/rb-zylos-extensao.md
 87.6 runbooks/rb-zylos-extensao.md
+87.7 runbooks/rb-zylos-extensao.md
+87.8 runbooks/rb-zylos-extensao.md
+87.9 runbooks/rb-zylos-extensao.md
 90.1 runbooks/rb-zylos-checagens-ci.md
 90.3 runbooks/rb-zylos-licoes.md
 90.4 runbooks/rb-zylos-estudos.md
+90.5 runbooks/rb-zylos-recursos-desligados.md
 91.1 runbooks/rb-zylos-prazos-e-processos.md
 91.2 runbooks/rb-zylos-risco-e-vazamento.md
 88.1 runbooks/rb-zylos-desktop-app.md
@@ -1135,3 +1143,5 @@ F39.108 runbooks/rb-zylos-documentos.md
 88.5 runbooks/rb-zylos-desktop-app.md
 88.6 runbooks/rb-zylos-desktop-app.md
 88.7 runbooks/rb-zylos-desktop-app.md
+92.2 runbooks/rb-zylos-juridico.md
+92.3 runbooks/rb-zylos-juridico.md

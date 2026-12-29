@@ -1,13 +1,15 @@
 //! Extensão do zylos no Chrome e no Edge (F87): porta própria, decisão da pessoa, sites
-//! liberados, perguntas sobre páginas e páginas guardadas.
+//! liberados, perguntas sobre páginas, páginas guardadas, passos numa página e o registro deles.
 
 pub mod acesso;
+pub mod agir;
 pub mod estado;
 pub mod guardar;
 pub mod instalacao;
 pub mod pdf;
 pub mod perguntar;
 pub mod porta;
+pub mod registro;
 
 use axum::extract::{Request, State};
 use axum::http::StatusCode;
@@ -26,6 +28,7 @@ use estado::{Estado, ExtensaoState, Ligacao};
 pub fn rotas(st: ExtensaoState, execucoes: ExecucoesState) -> Router {
     let das_paginas = Router::new()
         .route("/extensao/perguntar", post(perguntar::post_perguntar))
+        .route("/extensao/agir", post(agir::post_agir))
         .route("/extensao/guardar", post(guardar::post_guardar))
         .route("/extensao/pdf", post(pdf::post_pdf).layer(pdf::limite()))
         .layer(axum::Extension(st.clone()))
@@ -42,10 +45,12 @@ fn decisoes(st: ExtensaoState) -> Router {
         .route("/extensao/desligar", post(post_desligar_extensao))
         .route("/extensao/instalar", post(instalacao::post_instalar))
         .route("/extensao/desinstalar", post(instalacao::post_desinstalar))
+        .route("/extensao/registro", get(registro::get_registro))
         .route_layer(middleware::from_fn(nunca_pela_extensao));
     Router::new()
         .route("/extensao/sites", get(get_sites))
         .route("/extensao/sites/pedir", post(post_pedir))
+        .route("/extensao/registro", post(registro::post_registro))
         .merge(so_do_app)
         .route_layer(middleware::from_fn(so_quem_administra))
         .with_state(st)

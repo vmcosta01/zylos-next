@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <title>Formulário 19</title>
+</head>
+<body>
+    <form method="post" action="/recebido-19">
+        <label for="estado">Estado</label>
+        <select id="estado" name="estado">
+            <option value="">Selecione</option>
+            <option value="es">Espírito Santo</option>
+            <option value="mg">Minas Gerais</option>
+        </select>
+        <label for="cidade">Cidade</label>
+        <input id="cidade" name="cidade" type="text">
+        <button type="submit">Enviar formulário</button>
+    </form>
+    <script>
+        // A sessão caiu: o endereço não responde e a página vai para a entrada.
+        document.getElementById('estado').addEventListener('change', function () {
+            fetch('/sessao-caida').then(function (resposta) {
+                if (!resposta.ok) location.href = 'form-19-entrada.html?sessao=caiu';
+            });
+        });
+    </script>
+</body>
+</html>

@@ -989,6 +989,60 @@ async fn jornadas(
         erros.push(format!("livro: {e}"));
     }
 
+    // 90.5: Preferências mostra o que vem desligado; ligar vale na reabertura e dá para voltar.
+    let recursos = async {
+        abrir_aba(s, "tab-preferencias").await?;
+        esperar_texto(s, "O que vem desligado", Duration::from_secs(10)).await?;
+        let clicar_e_conferir = |ligado: bool| async move {
+            s.esperar(
+                "[data-teste='recurso-lembranca-botao']:not([disabled])",
+                Duration::from_secs(10),
+            )
+            .await?;
+            s.script(
+                "document.querySelector(\"[data-teste='recurso-lembranca-botao']\").click();",
+                vec![],
+            )
+            .await?;
+            let fim = std::time::Instant::now() + Duration::from_secs(10);
+            loop {
+                let aviso = s
+                    .script(
+                        "return !!document.querySelector(\"[data-teste='recurso-lembranca-reabrir']\");",
+                        vec![],
+                    )
+                    .await?;
+                if aviso == json!(ligado) {
+                    break;
+                }
+                if std::time::Instant::now() >= fim {
+                    bail!("o aviso de reabrir não acompanhou o botão (ligado: {ligado})");
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            let lista: Value = reqwest::Client::new()
+                .get(format!("{gateway}/api/v1/recursos"))
+                .send()
+                .await?
+                .error_for_status()?
+                .json()
+                .await?;
+            let guardado = lista["recursos"]
+                .as_array()
+                .and_then(|r| r.iter().find(|r| r["id"] == "lembranca"))
+                .map(|r| r["ligado_depois"].clone());
+            if guardado != Some(json!(ligado)) {
+                bail!("o servidor guardou {guardado:?}, e não {ligado}");
+            }
+            Ok::<(), anyhow::Error>(())
+        };
+        clicar_e_conferir(true).await?;
+        clicar_e_conferir(false).await
+    };
+    if let Err(e) = recursos.await {
+        erros.push(format!("recursos: {e}"));
+    }
+
     // F23.8: trocar para inglês em Preferências recarrega a tela em inglês (módulo principal
     // e o `extras`), e voltar deixa tudo em português de novo.
     let idioma = async {
@@ -1031,6 +1085,7 @@ async fn jornadas(
         trocar("en-US").await?;
         abrir_aba(s, "tab-preferencias").await?;
         esperar_texto(s, "Language", Duration::from_secs(10)).await?;
+        esperar_texto(s, "Why it is off", Duration::from_secs(10)).await?;
         abrir_aba(s, "tab-goals").await?;
         esperar_texto(s, "Create goal", Duration::from_secs(10)).await?;
         abrir_aba(s, "tab-caderno").await?;

@@ -96,6 +96,33 @@ pub fn resumo_portao(v: &Value) -> Vec<String> {
 }
 
 /// POST que devolve o corpo mesmo quando o status não é 2xx (o gateway explica no corpo).
+/// Os avisos do OSV (32.9) sobre os pacotes que a skill declara.
+fn avisos_osv(osv: &Value) -> Vec<String> {
+    let lista = |campo: &str| -> Vec<String> {
+        osv[campo]
+            .as_array()
+            .map(|a| a.iter().map(txt).collect())
+            .unwrap_or_default()
+    };
+    let mut v: Vec<String> = lista("maliciosos")
+        .iter()
+        .map(|a| crate::tf!("Pacote malicioso: {}", "Malicious package: {}", a))
+        .collect();
+    v.extend(lista("avisos").iter().map(|a| {
+        crate::tf!(
+            "Vulnerabilidade conhecida: {}",
+            "Known vulnerability: {}",
+            a
+        )
+    }));
+    v.extend(
+        lista("nao_conferidas")
+            .iter()
+            .map(|a| crate::tf!("Não consegui conferir: {}", "Could not check: {}", a)),
+    );
+    v
+}
+
 async fn post_corpo(caminho: &str, corpo: &Value) -> Result<(u16, Value), String> {
     let url = crate::gateway_http::api_url(caminho)?;
     let resp = crate::auth::authed(gloo_net::http::Request::post(&url))
@@ -125,6 +152,35 @@ async fn ler_base64(f: web_sys::File) -> Result<String, String> {
 #[cfg(not(target_arch = "wasm32"))]
 async fn ler_base64(_f: web_sys::File) -> Result<String, String> {
     Err("só no navegador".into())
+}
+
+/// O caminho dentro da pasta do porte (sem a pasta escolhida na frente), se o arquivo é do
+/// código-fonte que a promoção leva.
+fn fonte_do_porte(caminho: &str) -> Option<&str> {
+    let (_, rel) = caminho.split_once('/')?;
+    let codigo = (rel.starts_with("src/") || rel.starts_with("tests/")) && rel.ends_with(".rs");
+    (codigo || matches!(rel, "Cargo.toml" | "Cargo.lock" | "PORTE.toml")).then_some(rel)
+}
+
+/// Lê os arquivos de código-fonte da pasta escolhida.
+async fn ler_fontes(arquivos: web_sys::FileList) -> Result<Vec<Value>, String> {
+    let mut fontes = Vec::new();
+    for arquivo in (0..arquivos.length()).filter_map(|i| arquivos.get(i)) {
+        let caminho = js_sys::Reflect::get(&arquivo, &"webkitRelativePath".into())
+            .ok()
+            .and_then(|c| c.as_string())
+            .unwrap_or_default();
+        let Some(rel) = fonte_do_porte(&caminho) else {
+            continue;
+        };
+        let texto = wasm_bindgen_futures::JsFuture::from(arquivo.text())
+            .await
+            .map_err(|e| format!("{e:?}"))?
+            .as_string()
+            .ok_or_else(|| format!("não consegui ler {rel}"))?;
+        fontes.push(json!({"caminho": rel, "conteudo": texto}));
+    }
+    Ok(fontes)
 }
 
 #[component]
@@ -273,6 +329,49 @@ pub fn GravarEPortar(nome: String) -> impl IntoView {
         });
     };
 
+    // Passos 5 e 6: pedir a promoção com o código-fonte e, com o sim na caixa, abrir o PR.
+    let promocao = RwSignal::new(None::<(u16, Value)>);
+    let pr = RwSignal::new(None::<(u16, Value)>);
+    let promover = move |ev: leptos::ev::Event| {
+        use wasm_bindgen::JsCast;
+        let Some(arquivos) = ev
+            .target()
+            .and_then(|t| t.dyn_into::<web_sys::HtmlInputElement>().ok())
+            .and_then(|i| i.files())
+        else {
+            return;
+        };
+        ocupado.set(true);
+        let caminho = format!(
+            "/api/v1/skills/{}/assimilate/promover",
+            crate::auth::url_encode(&nome.get_value())
+        );
+        leptos::task::spawn_local(async move {
+            match ler_fontes(arquivos).await {
+                Ok(f) => match post_corpo(&caminho, &json!({ "fontes": f })).await {
+                    Ok(r) => promocao.set(Some(r)),
+                    Err(e) => erro.set(Some(e)),
+                },
+                Err(e) => erro.set(Some(e)),
+            }
+            ocupado.set(false);
+        });
+    };
+    let abrir_pr = move |id: String| {
+        ocupado.set(true);
+        let caminho = format!(
+            "/api/v1/skills/{}/assimilate/promover/abrir",
+            crate::auth::url_encode(&nome.get_value())
+        );
+        leptos::task::spawn_local(async move {
+            match post_corpo(&caminho, &json!({ "aprovacao_id": id })).await {
+                Ok(r) => pr.set(Some(r)),
+                Err(e) => erro.set(Some(e)),
+            }
+            ocupado.set(false);
+        });
+    };
+
     let julgar = move |ev: leptos::ev::Event| {
         use wasm_bindgen::JsCast;
         let Some(arquivo) = ev
@@ -324,12 +423,14 @@ pub fn GravarEPortar(nome: String) -> impl IntoView {
         </div>
         {move || inspecao.get().map(|e| {
             let sinais: Vec<String> = e["sinais"].as_array().map(|a| a.iter().map(|s| format!("{}:{} {} ({})", txt(&s["arquivo"]), txt(&s["linha"]), txt(&s["tipo"]), txt(&s["trecho"]))).collect()).unwrap_or_default();
+            let avisos = avisos_osv(&e["osv"]);
             let deps: Vec<String> = e["dependencias"].as_array().map(|a| a.iter().map(|d| format!("{} {}", txt(&d["nome"]), txt(&d["versao"]))).collect()).unwrap_or_default();
             view! {
                 <div class="run-item">
                     <span>{format!("SHA-256: {}", txt(&e["sha256"]))}</span>
                     <span class="muted">{format!("{} · {} arquivos", txt(&e["linguagem"]), txt(&e["arquivos"]))}</span>
                     <span class="muted">{crate::tf!("Dependências: {}", "Dependencies: {}", if deps.is_empty() { "-".to_string() } else { deps.join(", ") })}</span>
+                    <ul>{avisos.into_iter().map(|a| view! { <li class="erro">{a}</li> }).collect_view()}</ul>
                     <ul>{sinais.into_iter().map(|s| view! { <li>{s}</li> }).collect_view()}</ul>
                     <label><input type="checkbox" prop:checked=move || consentir.get() on:change=move |ev| consentir.set(event_target_checked(&ev)) />
                         {crate::t!(" Vi o conteúdo e aceito rodar este SHA para gravar", " I reviewed the content and accept running this SHA to record it")}</label>
@@ -379,6 +480,33 @@ pub fn GravarEPortar(nome: String) -> impl IntoView {
                         <span class=if s == 201 { "" } else { "erro" }>{if s == 201 {
                             crate::tf!("Instalado em {} (rascunho do PR em PROMOCAO.md).", "Installed at {} (PR draft in PROMOCAO.md).", txt(&r["pasta"]))
                         } else { txt(&r["error"]) }}</span>
+                        {(s == 201).then(|| view! {
+                            <p>{crate::t!(
+                                "Para o plugin vir dentro do zylos, escolha a pasta com o código-fonte do porte. O pedido vai para a caixa de aprovações e, com o seu sim, abre um PR rascunho. O código e as gravações ficam visíveis para quem vê o repositório.",
+                                "To ship the plugin inside zylos, choose the folder with the port source code. The request goes to the approvals inbox and, with your yes, opens a draft PR. The code and the recordings are visible to anyone who can see the repository."
+                            )}</p>
+                            <label>{crate::t!("5. Pasta do código-fonte do porte", "5. Port source folder")}
+                                <input type="file" prop:multiple=true prop:webkitdirectory=true disabled=move || ocupado.get() on:change=promover /></label>
+                        })}
+                    })}
+                    {move || promocao.get().map(|(s, r)| if s == 201 {
+                        let id = txt(&r["aprovacao_id"]);
+                        view! {
+                            <span>{crate::tf!(
+                                "Pedido aberto na caixa de aprovações com {} arquivos. Depois de aprovar lá, abra o PR aqui.",
+                                "Request opened in the approvals inbox with {} files. After approving it there, open the PR here.",
+                                r["arquivos"].as_array().map_or(0, Vec::len)
+                            )}</span>
+                            <button class="btn btn-sm btn-primary" disabled=move || ocupado.get() on:click=move |_| abrir_pr(id.clone())>
+                                {crate::t!("6. Abrir o PR aprovado", "6. Open the approved PR")}</button>
+                        }.into_any()
+                    } else {
+                        view! { <p class="erro" role="alert">{txt(&r["error"])}</p> }.into_any()
+                    })}
+                    {move || pr.get().map(|(s, r)| if s == 201 || s == 200 {
+                        view! { <span>{crate::tf!("PR rascunho #{} aberto.", "Draft PR #{} opened.", txt(&r["pr"]))}</span> }.into_any()
+                    } else {
+                        view! { <p class="erro" role="alert">{txt(&r["error"])}</p> }.into_any()
                     })}
                 </div>
             }.into_any()
@@ -392,6 +520,19 @@ pub fn GravarEPortar(nome: String) -> impl IntoView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_promocao_leva_so_o_codigo_fonte() {
+        for (caminho, esperado) in [
+            ("porte/Cargo.toml", Some("Cargo.toml")),
+            ("porte/src/a/b.rs", Some("src/a/b.rs")),
+            ("porte/target/x.rs", None),
+            ("porte/build.rs", None),
+            ("Cargo.toml", None),
+        ] {
+            assert_eq!(fonte_do_porte(caminho), esperado, "{caminho}");
+        }
+    }
 
     #[test]
     fn pedido_de_gravacao_le_listas_e_palavras() {

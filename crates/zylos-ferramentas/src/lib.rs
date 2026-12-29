@@ -7,7 +7,8 @@
 //! - [`embutidas`]: ferramentas que não dependem de nada externo (`relogio.agora`,
 //!   `matematica.calcular`).
 
-#![forbid(unsafe_code)]
+// Só `arquivos_indice::ntfs`, que fala com o Windows, abre exceção.
+#![deny(unsafe_code)]
 
 pub mod a2a;
 pub mod acordar;
@@ -16,6 +17,7 @@ pub mod ambiente;
 pub mod argumentos;
 pub mod armazem;
 pub mod arquivos;
+mod arquivos_indice;
 pub mod auditoria_externa;
 #[cfg(feature = "codigo")]
 pub mod codigo;
@@ -29,6 +31,7 @@ pub mod design;
 pub mod diagnosticos;
 mod diagrama;
 pub mod diff;
+pub mod editor;
 pub mod em_voo;
 pub mod embutidas;
 pub mod estudos;
@@ -50,6 +53,8 @@ pub mod pastas_protegidas;
 #[cfg(feature = "codigo")]
 pub mod plugins_instalados;
 #[cfg(feature = "codigo")]
+pub mod plugins_promovidos;
+#[cfg(feature = "codigo")]
 pub mod plugins_wasm;
 pub mod procedencia;
 pub mod retomada;
@@ -67,6 +72,7 @@ pub mod mcp;
 pub mod mcp_lancamento;
 pub mod mcp_laudo;
 pub mod mcp_oauth;
+pub mod mcp_pacote;
 pub mod mcp_projeto;
 pub mod mcp_skills;
 #[cfg(feature = "memoria")]
@@ -84,6 +90,7 @@ pub mod mobile;
 #[cfg(feature = "navegador")]
 pub mod navegador;
 pub mod openapi;
+pub mod osv;
 pub mod patch;
 pub mod pedido_web;
 pub mod planilha;
@@ -557,6 +564,9 @@ pub struct Contexto {
     /// A execução pode ler a memória do bot: ele tem `memoria.buscar` e a conversa não é
     /// temporária. Quem leva fatos para fora ([`agentes_externos`]) confere antes.
     pub le_memoria: bool,
+    /// Conversa a que a execução pertence; `None` em execução avulsa ou conversa temporária.
+    /// O ambiente do código (34.23) é por conversa.
+    pub conversa: Option<String>,
     /// A tarefa que o laço está fazendo; `None` = as regras de tarefa não valem.
     pub tarefa: Option<std::sync::Arc<tarefa::Tarefa>>,
 }
@@ -774,6 +784,18 @@ pub trait Ferramenta: Send + Sync {
     /// O texto desta chamada que não pode ficar gravado, porque o alvo é um campo de senha,
     /// cartão ou código (F78.7).
     async fn valor_secreto(&self, _execucao: &str, _argumentos: &Value) -> Option<String> {
+        None
+    }
+
+    /// O que esta ferramenta acrescenta à resposta final, conferido por código e não pelo modelo
+    /// (F92.2: as peças dos autos que ficaram sem leitura). `rastros` são os `dados["rastro"]`
+    /// das chamadas dela que deram certo nesta execução, em ordem.
+    async fn ao_concluir(
+        &self,
+        _resposta: &str,
+        _rastros: &[Value],
+        _ctx: &Contexto,
+    ) -> Option<String> {
         None
     }
 }
@@ -1055,6 +1077,23 @@ impl Registro {
     ) -> Option<String> {
         let f = self.entradas.get(nome)?.ferramenta.clone();
         f.valor_secreto(execucao, argumentos).await
+    }
+
+    /// Veja [`Ferramenta::ao_concluir`]. Quem demora demais fica sem acréscimo.
+    pub async fn ao_concluir(
+        &self,
+        nome: &str,
+        resposta: &str,
+        rastros: &[Value],
+        ctx: &Contexto,
+    ) -> Option<String> {
+        let f = self.entradas.get(nome)?.ferramenta.clone();
+        let limite = std::time::Duration::from_secs(120);
+        let acrescimo = tokio::time::timeout(limite, f.ao_concluir(resposta, rastros, ctx)).await;
+        if acrescimo.is_err() {
+            tracing::warn!(ferramenta = nome, "o acréscimo da resposta passou do tempo");
+        }
+        acrescimo.ok().flatten()
     }
 
     /// Só as ferramentas que `permite` aceita.

@@ -23,6 +23,7 @@ async fn main() -> anyhow::Result<()> {
     // ambiente antes de qualquer tarefa, agente ou processo filho existir.
     zylos_gateway::prs_api::ler_segredo_janela();
     zylos_gateway::prs_api::ler_acesso_ao_github();
+    zylos_gateway::recursos::aplicar();
     // F18.4: `zylos-gateway dados backup|restaurar` roda e sai, sem subir o servidor.
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let Some(codigo) = zylos_gateway::backup::linha_de_comando(&args) {
@@ -388,6 +389,7 @@ async fn main() -> anyhow::Result<()> {
     })
     .await?;
 
+    zylos_gateway::ambientes::encerrar().await;
     tokio::task::spawn_blocking(zylos_gateway::encerramento::checkpoint_da_pasta_de_dados)
         .await
         .ok();

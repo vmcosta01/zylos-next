@@ -544,7 +544,8 @@ mod testes {
             "{limpo}"
         );
         assert!(!limpo.contains(&ana), "três letras não bastam: {limpo}");
-        for resto in ["529", "99888", "x@y"] {
+        // O valor inteiro: um pedaço curto pode sair por acaso no número fictício.
+        for resto in ["529.982.247-25", "99888-7766", "x@y.com"] {
             assert!(!limpo.contains(resto), "{limpo}");
         }
         assert_eq!(

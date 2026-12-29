@@ -70,7 +70,7 @@ pub enum NetworkMode {
 }
 
 /// Volume mount specification (bind mount from host)
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct VolumeMount {
     pub host: String,
     pub container: String,
@@ -78,7 +78,7 @@ pub struct VolumeMount {
 }
 
 /// Named volume managed by the sandbox (auto-created / auto-removed)
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ManagedVolume {
     pub name: String,
     pub container_path: String,
@@ -86,7 +86,7 @@ pub struct ManagedVolume {
 }
 
 /// Health-check strategy
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct HealthCheckConfig {
     pub command: Vec<String>,
     pub interval_secs: u64,
@@ -108,7 +108,7 @@ impl Default for HealthCheckConfig {
 }
 
 /// Configuration for Docker sandbox containers
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct DockerConfig {
     pub image: String,
     pub cpu_limit: f64,
@@ -135,6 +135,9 @@ pub struct DockerConfig {
     /// Limite de processos (proteção contra fork bomb).
     #[serde(default)]
     pub pids_limit: Option<i64>,
+    /// Rótulos do contêiner (ex.: o rótulo do ambiente por conversa).
+    #[serde(default)]
+    pub labels: HashMap<String, String>,
     /// Sistema de arquivos do contêiner só de leitura, com `/tmp` em memória (64 MB),
     /// sem nenhuma capacidade do Linux e com `no-new-privileges`. Usado pelo executor de
     /// código: só as montagens explícitas (o `/work`) podem ser gravadas.
@@ -161,6 +164,7 @@ impl Default for DockerConfig {
             working_dir: None,
             user: None,
             pids_limit: None,
+            labels: HashMap::new(),
             endurecido: false,
         }
     }
@@ -451,6 +455,7 @@ impl DockerSandbox {
             cmd: self.config.command.clone(),
             working_dir: self.config.working_dir.clone(),
             user: self.config.user.clone(),
+            labels: Some(self.config.labels.clone()),
             host_config: Some(host_config),
             ..Default::default()
         };

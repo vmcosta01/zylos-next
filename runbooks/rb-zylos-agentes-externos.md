@@ -110,6 +110,7 @@ Pare e peça ajuda se: o `zylos-cli doutor` não listar o agente; a aprovação 
 | A2A responde `-32009` | `A2A-Version` diferente | Use a versão `1.0` |
 | Gravação recusada com "leia de novo" | Outro agente mudou o arquivo | Leia o arquivo de novo e tente outra vez |
 | Gravação recusada sem ter lido | Outro agente ativo gravou o arquivo | Leia o arquivo antes de gravar |
+| "o editor não está ligado ao zylos" | A conversa do editor fechou ou perdeu o contato com o gateway | Reabra a conversa no editor e repita |
 | Editor não abre o zylos | Comando do editor errado | Use `zylos-cli acp --bot <nome>` |
 
 ## 4. Nível Sênior: decisões, limites e riscos
@@ -135,8 +136,7 @@ Pare e peça ajuda se: o `zylos-cli doutor` não listar o agente; a aprovação 
 - O cérebro de assinatura não tem streaming por token nem controle fino de tokens.
 - O custo do cérebro aparece em uso, não em dinheiro de API.
 - O zylos como agente ACP não anuncia imagem nem MCP HTTP.
-- Servidores MCP vindos do editor são ignorados com aviso.
-- As ferramentas do bot ainda rodam no gateway, não nos arquivos e no terminal do editor.
+- Arquivos, terminal e servidores MCP do editor já servem às ferramentas do bot, com aprovação antes (veja `docs/acp.md`), mas só foram testados com um editor simulado.
 - Fichas `agente_cli` e `agente_acp` só valem com `ZYLOS_ASSINATURA_COMO_CEREBRO=1`.
 - O painel com worktree fica na F31.
 

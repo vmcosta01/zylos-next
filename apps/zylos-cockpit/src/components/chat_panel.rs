@@ -160,13 +160,14 @@ pub fn provide_chat() -> ChatCtx {
     };
     provide_context(ctx);
     // F49.20: a tela de escolha gravou outro robô; relê a lista para trocar na hora.
-    let _troca = window_event_listener_untyped(super::robo::EVENTO_TROCA, move |_| {
+    let troca = window_event_listener_untyped(super::robo::EVENTO_TROCA, move |_| {
         spawn_local(async move {
             if let Ok(list) = fetch_bots().await {
                 ctx.bots.set(list);
             }
         });
     });
+    on_cleanup(move || troca.remove());
     spawn_local(async move {
         match fetch_bots().await {
             Ok(list) => ctx.bots.set(list),
@@ -861,17 +862,14 @@ pub fn ChatPanel() -> impl IntoView {
     let alturas = StoredValue::new(crate::lista_virtual::Alturas::nova(ALTURA_ESTIMADA));
     let rolagem_da_lista = StoredValue::new(crate::lista_virtual::Rolagem::nova());
     let ancora = StoredValue::new(None::<crate::lista_virtual::Ancora>);
-    // O quadro pedido ao navegador e a rolagem da página podem chegar depois que a conversa
-    // saiu da tela, com os sinais dela já descartados: ler do jeito comum daria pânico.
-    let lista_na_tela = move || {
-        Some((
-            scroll_ref.try_get_untracked()??,
-            coluna_ref.try_get_untracked()??,
-        ))
+    // Nada quando a pessoa já saiu da conversa: o quadro pedido antes ainda chega.
+    let caixas = move || {
+        let rol = scroll_ref.try_get_untracked().flatten()?;
+        Some((rol, coluna_ref.try_get_untracked().flatten()?))
     };
     // Onde a pessoa está e quais mensagens desenhar; não mexe na rolagem.
     let olhar = move || {
-        let Some((rol, col)) = lista_na_tela() else {
+        let Some((rol, col)) = caixas() else {
             return;
         };
         let Some(origem) = col.query_selector(".chat2-lista-topo").ok().flatten() else {
@@ -894,7 +892,7 @@ pub fn ChatPanel() -> impl IntoView {
     };
     // Depois de o DOM mudar: mede, segue o fim ou devolve a âncora ao lugar, e olha de novo.
     let ajustar = move || {
-        let Some((rol, col)) = lista_na_tela() else {
+        let Some((rol, col)) = caixas() else {
             return;
         };
         let Some(origem) = col.query_selector(".chat2-lista-topo").ok().flatten() else {
@@ -925,7 +923,7 @@ pub fn ChatPanel() -> impl IntoView {
         request_animation_frame(ajustar);
     };
     let ao_rolar = move || {
-        let Some((rol, col)) = lista_na_tela() else {
+        let Some((rol, col)) = caixas() else {
             return;
         };
         let Some(origem) = col.query_selector(".chat2-lista-topo").ok().flatten() else {
