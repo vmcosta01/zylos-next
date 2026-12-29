@@ -227,9 +227,10 @@ fn varios_agentes_com_as_mesmas_instrucoes() {
         let sem_ple = vec![None; prompt.len()];
         let inicio = Instant::now();
         let (e, _, do_cache) =
-            ler_com_prefixo(&m, &molde, &mut cache, &prompt, &sem_ple, opcoes).unwrap();
+            ler_com_prefixo(&m, &molde, &mut cache, "dono", &prompt, &sem_ple, opcoes).unwrap();
         let leitura = inicio.elapsed();
         let chave = ChaveFoto {
+            dono: "dono".to_string(),
             conversa: format!("agente-{agente}"),
             modelo: "sintetico".into(),
             contexto: 4096,

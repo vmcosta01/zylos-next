@@ -13,6 +13,8 @@
 //! Regras:
 //! - um ponto só vale para o começo **exato** (as mesmas palavras, na mesma ordem),
 //!   porque o estado do GDN depende de todo o texto anterior;
+//! - um ponto só serve ao dono dele (perfil, cliente): um começo igual de outro dono é
+//!   lido de novo;
 //! - sobra sempre pelo menos 1 palavra para ler, para a conversa ter os logits do fim;
 //! - os pontos só entram em múltiplos de `passo`;
 //! - acima do teto de bytes, sai o ponto usado há mais tempo, nunca o que acabou de entrar.
@@ -37,6 +39,7 @@ const LEMBRADOS: usize = 64;
 
 /// Um ponto de parada: o texto lido até ali e o estado da conversa naquele ponto.
 struct Ponto {
+    dono: String,
     tokens: Vec<u32>,
     estado: EstadoMotor,
     uso: u64,
@@ -48,8 +51,8 @@ pub struct CachePrefixo {
     espaco: usize,
     teto_bytes: usize,
     pontos: Vec<Ponto>,
-    /// Do mais antigo para o mais novo.
-    lembrados: VecDeque<Vec<u32>>,
+    /// Dono e texto, do mais antigo para o mais novo.
+    lembrados: VecDeque<(String, Vec<u32>)>,
     relogio: u64,
 }
 
@@ -126,6 +129,12 @@ impl CachePrefixo {
         self.lembrados.clear();
     }
 
+    /// Esquece tudo de um dono. É o que tira da memória o texto de uma conversa apagada.
+    pub fn esquecer(&mut self, dono: &str) {
+        self.pontos.retain(|p| p.dono != dono);
+        self.lembrados.retain(|(de, _)| de != dono);
+    }
+
     fn tique(&mut self) -> u64 {
         self.relogio = self.relogio.saturating_add(1);
         self.relogio
@@ -134,17 +143,18 @@ impl CachePrefixo {
     /// Onde a leitura de `prompt`, retomada em `inicio`, deve parar para guardar um
     /// ponto, em ordem:
     ///
-    /// 1. onde ele se separa de cada texto lembrado (o fim das instruções comuns);
+    /// 1. onde ele se separa de cada texto lembrado do mesmo dono (o fim das instruções comuns);
     /// 2. a cada `espaco` palavras, para um texto longo que mude no meio;
     /// 3. no último múltiplo de `passo` antes do fim, para continuar a conversa.
-    pub fn paradas(&self, prompt: &[u32], inicio: usize) -> Vec<usize> {
+    pub fn paradas(&self, dono: &str, prompt: &[u32], inicio: usize) -> Vec<usize> {
         let Some(limite) = prompt.len().checked_sub(1) else {
             return Vec::new();
         };
         let mut paradas: Vec<usize> = self
             .lembrados
             .iter()
-            .map(|texto| comeco_igual(texto, prompt).min(limite))
+            .filter(|(de, _)| de == dono)
+            .map(|(_, texto)| comeco_igual(texto, prompt).min(limite))
             .chain([limite])
             .map(|n| n - n % self.passo)
             .chain((self.espaco..=limite).step_by(self.espaco))
@@ -156,20 +166,22 @@ impl CachePrefixo {
     }
 
     /// Lembra o texto; os repetidos só voltam a ser os mais novos.
-    fn lembrar(&mut self, prompt: &[u32]) {
-        self.lembrados.retain(|texto| texto != prompt);
+    fn lembrar(&mut self, dono: &str, prompt: &[u32]) {
+        self.lembrados
+            .retain(|(de, texto)| de != dono || texto != prompt);
         if self.lembrados.len() == LEMBRADOS {
             self.lembrados.pop_front();
         }
-        self.lembrados.push_back(prompt.to_vec());
+        self.lembrados
+            .push_back((dono.to_string(), prompt.to_vec()));
     }
 
     /// Guarda o estado `e` depois de ler `tokens`, se `tokens.len()` for múltiplo do
     /// passo (e não zero). Devolve `true` se guardou.
     ///
-    /// Um ponto com o mesmo texto é trocado pelo novo. Se o ponto sozinho passa do teto,
+    /// Um ponto do mesmo dono e texto é trocado pelo novo. Se o ponto sozinho passa do teto,
     /// não é guardado. Depois, sai o ponto usado há mais tempo até caber no teto.
-    pub fn guardar(&mut self, tokens: &[u32], e: &EstadoMotor) -> bool {
+    pub fn guardar(&mut self, dono: &str, tokens: &[u32], e: &EstadoMotor) -> bool {
         if tokens.is_empty() || !tokens.len().is_multiple_of(self.passo) {
             return false;
         }
@@ -177,8 +189,9 @@ impl CachePrefixo {
             return false;
         }
         let uso = self.tique();
-        self.pontos.retain(|p| p.tokens != tokens);
+        self.pontos.retain(|p| p.dono != dono || p.tokens != tokens);
         self.pontos.push(Ponto {
+            dono: dono.to_string(),
             tokens: tokens.to_vec(),
             estado: e.clone(),
             uso,
@@ -192,14 +205,16 @@ impl CachePrefixo {
         true
     }
 
-    /// Procura o ponto mais fundo cujo texto é começo exato de `novos`, deixando pelo
+    /// Procura o ponto mais fundo do dono cujo texto é começo exato de `novos`, deixando pelo
     /// menos 1 palavra para ler. Devolve quantas palavras ele cobre e uma cópia do estado.
-    pub fn buscar(&mut self, novos: &[u32]) -> Option<(usize, EstadoMotor)> {
+    pub fn buscar(&mut self, dono: &str, novos: &[u32]) -> Option<(usize, EstadoMotor)> {
         let melhor = self
             .pontos
             .iter()
             .enumerate()
-            .filter(|(_, p)| p.tokens.len() < novos.len() && novos.starts_with(&p.tokens))
+            .filter(|(_, p)| {
+                p.dono == dono && p.tokens.len() < novos.len() && novos.starts_with(&p.tokens)
+            })
             .max_by_key(|(_, p)| p.tokens.len())
             .map(|(i, _)| i)?;
         let uso = self.tique();
@@ -225,6 +240,7 @@ pub fn ler_com_prefixo(
     m: &ModeloMotor,
     molde: &EstadoMotor,
     cache: &mut CachePrefixo,
+    dono: &str,
     prompt: &[u32],
     ple_embs: &[Option<&[f32]>],
     opcoes: Opcoes,
@@ -235,10 +251,12 @@ pub fn ler_com_prefixo(
             recebido: ple_embs.len(),
         });
     }
-    let (inicio, mut e) = cache.buscar(prompt).unwrap_or_else(|| (0, molde.clone()));
+    let (inicio, mut e) = cache
+        .buscar(dono, prompt)
+        .unwrap_or_else(|| (0, molde.clone()));
     let tokens: Vec<usize> = prompt.iter().map(|&t| t as usize).collect();
     let mut lidas = inicio;
-    for parada in cache.paradas(prompt, inicio) {
+    for parada in cache.paradas(dono, prompt, inicio) {
         let trecho = lidas..parada;
         leitura::ler(
             m,
@@ -248,7 +266,7 @@ pub fn ler_com_prefixo(
             &ple_embs[trecho],
             opcoes,
         )?;
-        cache.guardar(&prompt[..parada], &e);
+        cache.guardar(dono, &prompt[..parada], &e);
         lidas = parada;
     }
     // As paradas ficam antes do fim, então sempre sobra o que ler aqui.
@@ -260,7 +278,7 @@ pub fn ler_com_prefixo(
         &ple_embs[lidas..],
         opcoes,
     )?;
-    cache.lembrar(prompt);
+    cache.lembrar(dono, prompt);
     Ok((e, fim, inicio))
 }
 
@@ -270,6 +288,7 @@ mod testes {
     use crate::leitura::testes::{bits, bits_do_estado, modelo_com_qsa, ples, refs};
     use crate::tronco::passo;
 
+    const DONO: &str = "dono";
     const OPCOES: Opcoes = Opcoes {
         bloco: 3,
         tarefas: 2,
@@ -308,7 +327,7 @@ mod testes {
             let prompt = [instrucoes.clone(), fim].concat();
             let embs = &ples[..prompt.len()];
             let (mut e, lido, inicio) =
-                ler_com_prefixo(&m, &molde, &mut cache, &prompt, embs, OPCOES).unwrap();
+                ler_com_prefixo(&m, &molde, &mut cache, DONO, &prompt, embs, OPCOES).unwrap();
             let (mut referencia, logits) = do_zero(&m, &prompt, embs);
             assert_eq!(bits(&lido.logits), logits);
             assert_eq!(bits_do_estado(&e), bits_do_estado(&referencia));
@@ -329,16 +348,16 @@ mod testes {
     fn paradas_so_onde_servem() {
         let mut cache = CachePrefixo::novo(2, 6, usize::MAX).unwrap();
         let prompt: Vec<u32> = (0..15).collect();
-        assert_eq!(cache.paradas(&prompt, 0), [6, 12, 14]);
+        assert_eq!(cache.paradas(DONO, &prompt, 0), [6, 12, 14]);
         // Separa-se na palavra 9, que vira 8; e um texto que não tem nada igual.
-        cache.lembrar(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 50, 51]);
-        cache.lembrar(&[50, 51]);
-        assert_eq!(cache.paradas(&prompt, 0), [6, 8, 12, 14]);
-        assert_eq!(cache.paradas(&prompt, 8), [12, 14]);
+        cache.lembrar(DONO, &[0, 1, 2, 3, 4, 5, 6, 7, 8, 50, 51]);
+        cache.lembrar(DONO, &[50, 51]);
+        assert_eq!(cache.paradas(DONO, &prompt, 0), [6, 8, 12, 14]);
+        assert_eq!(cache.paradas(DONO, &prompt, 8), [12, 14]);
         // Sobra sempre uma palavra: num texto de 12, a última parada é a 10.
-        assert_eq!(cache.paradas(&prompt[..12], 0), [6, 8, 10]);
-        assert_eq!(cache.paradas(&prompt[..2], 0), [0usize; 0]);
-        assert_eq!(cache.paradas(&[], 0), [0usize; 0]);
+        assert_eq!(cache.paradas(DONO, &prompt[..12], 0), [6, 8, 10]);
+        assert_eq!(cache.paradas(DONO, &prompt[..2], 0), [0usize; 0]);
+        assert_eq!(cache.paradas(DONO, &[], 0), [0usize; 0]);
     }
 
     #[test]
@@ -346,20 +365,26 @@ mod testes {
         let m = modelo_com_qsa();
         let molde = EstadoMotor::novo(&m);
         let mut cache = CachePrefixo::novo(4, 4, usize::MAX).unwrap();
-        assert!(cache.guardar(&[1, 2, 3, 4], &molde));
-        assert!(cache.guardar(&[1, 2, 3, 4, 5, 6, 7, 8], &molde));
-        assert!(cache.buscar(&[9, 2, 3, 4, 5]).is_none());
+        assert!(cache.guardar(DONO, &[1, 2, 3, 4], &molde));
+        assert!(cache.guardar(DONO, &[1, 2, 3, 4, 5, 6, 7, 8], &molde));
+        assert!(cache.buscar(DONO, &[9, 2, 3, 4, 5]).is_none());
         // O texto idêntico ao ponto de 8 não pode usar o ponto de 8.
         let achado = |r: Option<(usize, EstadoMotor)>| r.map(|(n, _)| n);
-        assert_eq!(achado(cache.buscar(&[1, 2, 3, 4, 5, 6, 7, 8])), Some(4));
-        assert_eq!(achado(cache.buscar(&[1, 2, 3, 4, 5, 6, 7, 8, 9])), Some(8));
-        assert!(!cache.guardar(&[1, 2, 3], &molde));
-        assert!(!cache.guardar(&[], &molde));
+        assert_eq!(
+            achado(cache.buscar(DONO, &[1, 2, 3, 4, 5, 6, 7, 8])),
+            Some(4)
+        );
+        assert_eq!(
+            achado(cache.buscar(DONO, &[1, 2, 3, 4, 5, 6, 7, 8, 9])),
+            Some(8)
+        );
+        assert!(!cache.guardar(DONO, &[1, 2, 3], &molde));
+        assert!(!cache.guardar(DONO, &[], &molde));
         for (passo, espaco) in [(0, 4), (4, 0), (4, 6)] {
             assert!(CachePrefixo::novo(passo, espaco, 10).is_err());
         }
-        assert!(ler_com_prefixo(&m, &molde, &mut cache, &[], &[], OPCOES).is_err());
-        assert!(ler_com_prefixo(&m, &molde, &mut cache, &[1, 2], &[None], OPCOES).is_err());
+        assert!(ler_com_prefixo(&m, &molde, &mut cache, DONO, &[], &[], OPCOES).is_err());
+        assert!(ler_com_prefixo(&m, &molde, &mut cache, DONO, &[1, 2], &[None], OPCOES).is_err());
     }
 
     #[test]
@@ -370,23 +395,23 @@ mod testes {
         let tamanho = bytes_dos_estados([&e4]) + 16;
         // Cabem 2 pontos de 4 palavras.
         let mut cache = CachePrefixo::novo(4, 4, 2 * tamanho + tamanho / 2).unwrap();
-        assert!(cache.guardar(&[1, 2, 3, 4], &e4));
-        assert!(cache.guardar(&[5, 6, 7, 8], &e4));
+        assert!(cache.guardar(DONO, &[1, 2, 3, 4], &e4));
+        assert!(cache.guardar(DONO, &[5, 6, 7, 8], &e4));
         // Usar o primeiro faz o segundo virar o mais antigo.
-        assert!(cache.buscar(&[1, 2, 3, 4, 9]).is_some());
-        assert!(cache.guardar(&[9, 9, 9, 9], &e4));
-        assert!(cache.buscar(&[5, 6, 7, 8, 1]).is_none());
-        assert!(cache.buscar(&[1, 2, 3, 4, 1]).is_some());
-        assert!(cache.buscar(&[9, 9, 9, 9, 1]).is_some());
+        assert!(cache.buscar(DONO, &[1, 2, 3, 4, 9]).is_some());
+        assert!(cache.guardar(DONO, &[9, 9, 9, 9], &e4));
+        assert!(cache.buscar(DONO, &[5, 6, 7, 8, 1]).is_none());
+        assert!(cache.buscar(DONO, &[1, 2, 3, 4, 1]).is_some());
+        assert!(cache.buscar(DONO, &[9, 9, 9, 9, 1]).is_some());
         assert_eq!(cache.bytes(), 2 * tamanho);
         // O mesmo texto guardado de novo troca o ponto, não duplica.
-        assert!(cache.guardar(&[9, 9, 9, 9], &e4));
+        assert!(cache.guardar(DONO, &[9, 9, 9, 9], &e4));
         assert_eq!(cache.len(), 2);
         cache.limpar();
         assert!(cache.is_empty());
         // Um ponto que sozinho passa do teto não entra.
         let mut pequeno = CachePrefixo::novo(4, 4, tamanho - 1).unwrap();
-        assert!(!pequeno.guardar(&[1, 2, 3, 4], &e4));
+        assert!(!pequeno.guardar(DONO, &[1, 2, 3, 4], &e4));
         assert!(pequeno.is_empty());
     }
 
@@ -410,5 +435,28 @@ mod testes {
         assert!(paginas_de_a > 0);
         let sozinhos = bytes_dos_estados([&a]) + bytes_dos_estados([&b]);
         assert_eq!(bytes_dos_estados([&a, &b]), sozinhos - paginas_de_a);
+    }
+
+    #[test]
+    fn comeco_igual_de_outro_dono_nao_serve() {
+        let m = modelo_com_qsa();
+        let molde = EstadoMotor::novo(&m);
+        let mut cache = CachePrefixo::novo(2, 100, usize::MAX).unwrap();
+        let texto: Vec<u32> = (0..9).collect();
+        assert!(cache.guardar("a", &texto[..4], &molde));
+        cache.lembrar("a", &texto[..5]);
+        assert!(cache.buscar("b", &texto).is_none());
+        // Nem o lugar em que os textos se separam conta para outro dono.
+        assert_eq!(cache.paradas("a", &texto, 0), [4, 8]);
+        assert_eq!(cache.paradas("b", &texto, 0), [8]);
+        // O mesmo texto de dois donos são dois pontos, e esquecer um não mexe no outro.
+        assert!(cache.guardar("b", &texto[..4], &molde));
+        assert_eq!(cache.len(), 2);
+        cache.lembrar("b", &texto[..5]);
+        cache.esquecer("a");
+        assert!(cache.buscar("a", &texto).is_none());
+        assert_eq!(cache.paradas("a", &texto, 0), [8]);
+        assert!(cache.buscar("b", &texto).is_some());
+        assert_eq!(cache.paradas("b", &texto, 0), [4, 8]);
     }
 }

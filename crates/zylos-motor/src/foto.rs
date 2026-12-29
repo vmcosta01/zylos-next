@@ -15,9 +15,12 @@ use crate::gdn::EstadoGdnMotor;
 use crate::indexador::CacheIndexadorMotor;
 use crate::tronco::EstadoMotor;
 
-/// Identidade de uma foto: conversa, modelo, contexto, formato e modelo de conversa.
+/// Identidade de uma foto: dono, conversa, modelo, contexto, formato e modelo de conversa.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChaveFoto {
+    /// De quem é o texto (perfil, cliente). Nada passa de um dono para outro, nem um
+    /// começo igual.
+    pub dono: String,
     /// Identificador da conversa.
     pub conversa: String,
     /// SHA-256 em hex do arquivo do modelo.
@@ -493,6 +496,7 @@ mod testes {
 
     fn chave() -> ChaveFoto {
         ChaveFoto {
+            dono: "dono".to_string(),
             conversa: "conversa-1".to_string(),
             modelo: "a".repeat(64),
             contexto: 128,

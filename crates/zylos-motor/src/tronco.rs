@@ -634,6 +634,7 @@ pub(crate) mod testes {
         let m = do_gabarito(&g);
         let ple = ple_emb_fixo();
         let chave = ChaveFoto {
+            dono: "dono".to_string(),
             conversa: "c1".to_string(),
             modelo: "miniatura".to_string(),
             contexto: 4096,
@@ -776,6 +777,7 @@ pub(crate) mod testes {
         com_qsa(&mut m);
         let ple = ple_emb_fixo();
         let chave = ChaveFoto {
+            dono: "dono".to_string(),
             conversa: "qsa".to_string(),
             modelo: "miniatura".to_string(),
             contexto: 4096,

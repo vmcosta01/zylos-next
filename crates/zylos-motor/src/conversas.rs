@@ -7,15 +7,18 @@
 //!
 //! Na pasta:
 //! - `paginas/<nome>.pag`: a página `i` de todas as camadas de atenção. O nome é o
-//!   SHA-256 do nome da página anterior, da identidade do modelo e das 128 palavras, então
+//!   SHA-256 do nome da página anterior, do dono, do modelo e das 128 palavras, então
 //!   duas conversas só dividem uma página se todo o texto até ela for igual;
-//! - `pontos/<sha256 da conversa>-<sequência>.ponto`: os nomes das páginas e a foto do
+//! - `pontos/<sha256 do dono e da conversa>-<sequência>.ponto`: os nomes das páginas e a foto do
 //!   resto. A lista de pontos é a própria pasta; não há índice à parte para estragar.
 //!
 //! As páginas são gravadas antes do ponto, e cada arquivo só ganha o nome depois de estar
 //! inteiro no disco: uma queda no meio deixa o ponto anterior valendo. Na volta tudo é
-//! conferido, e o que não passa não é usado. Os arquivos guardam o texto da conversa sem
-//! cifra, com a proteção que a pasta tiver.
+//! conferido, e o que não passa não é usado.
+//!
+//! Sigilo: conversas de donos diferentes não dividem nada, nem um começo igual. Os
+//! arquivos guardam o texto sem cifra, como o banco de conversas do zylos; em Unix a pasta
+//! só abre para o usuário, e no Windows vale a proteção da pasta em que ela fica.
 
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
@@ -87,6 +90,13 @@ impl ArmazemConversas {
         let (paginas, pontos) = (pasta.join("paginas"), pasta.join("pontos"));
         fs::create_dir_all(&paginas)?;
         fs::create_dir_all(&pontos)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            for nossa in [&pasta, &paginas, &pontos] {
+                fs::set_permissions(nossa, fs::Permissions::from_mode(0o700))?;
+            }
+        }
         let trava = Trava::adquirir(&pasta.join("em-uso.trava"))
             .map_err(|e| io::Error::new(io::ErrorKind::WouldBlock, e.to_string()))?;
         let armazem = Self {
@@ -155,7 +165,7 @@ impl ArmazemConversas {
             .listar()?
             .last()
             .map_or(1, |p| p.sequencia.saturating_add(1));
-        let conversa = foto::sha256_hex(chave.conversa.as_bytes());
+        let conversa = nome_da_conversa(&chave.dono, &chave.conversa)?;
         let arquivo = self.pontos.join(format!("{conversa}-{sequencia}.ponto"));
         foto::gravar_atomico(&arquivo, &ponto)?;
         self.podar()?;
@@ -171,7 +181,7 @@ impl ArmazemConversas {
         molde: &EstadoMotor,
     ) -> Result<Option<(EstadoMotor, Vec<u32>)>, ErroFoto> {
         let _vez = self.pegar_vez();
-        let conversa = foto::sha256_hex(chave.conversa.as_bytes());
+        let conversa = nome_da_conversa(&chave.dono, &chave.conversa)?;
         for ponto in self.listar()?.iter().rev() {
             if ponto.conversa == conversa {
                 if let Ok(lido) = self.carregar(ponto, chave, molde) {
@@ -182,7 +192,7 @@ impl ArmazemConversas {
         Ok(None)
     }
 
-    /// O ponto mais fundo, de qualquer conversa do mesmo modelo, cujo texto é começo exato
+    /// O ponto mais fundo, de qualquer conversa do mesmo dono e modelo, cujo texto é começo exato
     /// de `novos`, deixando pelo menos 1 palavra para ler. Devolve o estado e quantas
     /// palavras ele cobre.
     pub fn buscar_comeco(
@@ -215,9 +225,9 @@ impl ArmazemConversas {
 
     /// Apaga os pontos da conversa e, na hora, as páginas que só ela usava. Devolve
     /// quantos pontos saíram.
-    pub fn apagar_conversa(&self, conversa: &str) -> Result<usize, ErroFoto> {
+    pub fn apagar_conversa(&self, dono: &str, conversa: &str) -> Result<usize, ErroFoto> {
         let _vez = self.pegar_vez();
-        let conversa = foto::sha256_hex(conversa.as_bytes());
+        let conversa = nome_da_conversa(dono, conversa)?;
         let mut apagados = 0;
         for ponto in self.listar()? {
             if ponto.conversa == conversa {
@@ -338,7 +348,14 @@ impl ArmazemConversas {
     }
 }
 
-/// A identidade do modelo, sem a conversa.
+/// O nome da conversa nos arquivos. O mesmo identificador em outro dono é outra conversa.
+fn nome_da_conversa(dono: &str, conversa: &str) -> Result<String, ErroFoto> {
+    let bytes = serde_json::to_vec(&(dono, conversa))
+        .map_err(|e| formato(format!("nome inválido: {e}")))?;
+    Ok(foto::sha256_hex(&bytes))
+}
+
+/// O dono e a identidade do modelo, sem a conversa.
 fn sem_conversa(chave: &ChaveFoto) -> ChaveFoto {
     ChaveFoto {
         conversa: String::new(),
@@ -734,6 +751,7 @@ mod testes {
 
     fn chave(conversa: &str) -> ChaveFoto {
         ChaveFoto {
+            dono: "dono".to_string(),
             conversa: conversa.to_string(),
             modelo: "a".repeat(64),
             contexto: 1024,
@@ -794,14 +812,14 @@ mod testes {
         )
         .unwrap();
         assert_eq!(pasta.quantos(), (4, 3));
-        assert_eq!(a.apagar_conversa("c").unwrap(), 1);
+        assert_eq!(a.apagar_conversa("dono", "c").unwrap(), 1);
 
-        assert_eq!(a.apagar_conversa("a").unwrap(), 1);
+        assert_eq!(a.apagar_conversa("dono", "a").unwrap(), 1);
         assert_eq!(cena.retomada(&a, "a"), None);
         assert_eq!(cena.retomada(&a, "b"), Some(262));
-        assert_eq!(a.apagar_conversa("b").unwrap(), 1);
+        assert_eq!(a.apagar_conversa("dono", "b").unwrap(), 1);
         assert_eq!(pasta.quantos(), (0, 0));
-        assert_eq!(a.apagar_conversa("b").unwrap(), 0);
+        assert_eq!(a.apagar_conversa("dono", "b").unwrap(), 0);
     }
 
     #[test]
@@ -867,7 +885,7 @@ mod testes {
         fs::copy(&so_a_primeira[0], &segunda).unwrap();
         assert_eq!(cena.retomada(&a, "a"), Some(128));
         // Ponto cortado em qualquer lugar: nem pânico, nem estado errado.
-        a.apagar_conversa("a").unwrap();
+        a.apagar_conversa("dono", "a").unwrap();
         cena.guardar(&a, "a", 128);
         let unico = ponto(0);
         let bytes = fs::read(&unico).unwrap();
@@ -983,5 +1001,38 @@ mod testes {
         let trocados = [nomes[1].clone(), nomes[0].clone()];
         fs::write(&pasta.arquivos("pontos")[0], montar_ponto(&trocados, &foto)).unwrap();
         assert_eq!(cena.retomada(&a, "a"), None);
+    }
+
+    #[test]
+    fn nada_passa_de_um_dono_para_outro() {
+        let cena = &*CENA;
+        let pasta = Pasta::nova();
+        let a = pasta.abrir(SEM_TETO);
+        cena.guardar(&a, "a", 262);
+        // Outro dono, com o mesmo nome de conversa e o mesmo texto.
+        let mut outro = chave("a");
+        outro.dono = "outro".to_string();
+        assert!(a.ultima(&outro, &cena.molde).unwrap().is_none());
+        let comeco = a.buscar_comeco(&outro, &cena.tokens, &cena.molde);
+        assert!(comeco.unwrap().is_none());
+        let (texto, e) = (&cena.tokens[..262], &cena.estados[&262]);
+        a.guardar(&outro, texto, e, SOBRA).unwrap();
+        assert_eq!(pasta.quantos(), (4, 2));
+        // Apagar a de um não mexe na do outro.
+        assert_eq!(a.apagar_conversa("outro", "a").unwrap(), 1);
+        assert_eq!(pasta.quantos(), (2, 1));
+        assert_eq!(cena.retomada(&a, "a"), Some(262));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn pasta_so_abre_para_o_usuario() {
+        use std::os::unix::fs::PermissionsExt;
+        let pasta = Pasta::nova();
+        let _a = pasta.abrir(SEM_TETO);
+        for nossa in ["", "paginas", "pontos"] {
+            let modo = fs::metadata(pasta.0.join(nossa)).unwrap().permissions();
+            assert_eq!(modo.mode() & 0o777, 0o700);
+        }
     }
 }
