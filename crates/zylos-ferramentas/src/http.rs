@@ -200,6 +200,18 @@ fn nomes_no_json(v: &Value, nomes: &mut BTreeSet<String>) {
     }
 }
 
+/// O texto da pessoa não pode puxar um segredo: a credencial sairia publicada.
+pub(crate) fn puxa_segredo(c: &Corpo) -> bool {
+    let tem = |t: &str| t.contains("{{cofre:");
+    match c {
+        Corpo::Json(v) => tem(&v.to_string()),
+        Corpo::Formulario(campos) | Corpo::Multipart { campos, .. } => {
+            campos.iter().any(|(_, v)| tem(v))
+        }
+        Corpo::Texto(t) => tem(t),
+    }
+}
+
 fn trocar(t: &str, valores: &[(String, String)], codificar: bool) -> String {
     padrao_cofre()
         .replace_all(t, |c: &regex::Captures| {

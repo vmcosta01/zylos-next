@@ -8,14 +8,14 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use reqwest::Method;
 use serde_json::{json, Map, Value};
-use tokio_util::sync::CancellationToken;
 
-use crate::http::{enviar, Corpo, OpcoesHttp, Pedido, RegraSegredo, Segredos};
-use crate::{mcp_oauth, Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
+use crate::conta::{rede_do_servico, Conta};
+use crate::http::{Corpo, OpcoesHttp, Pedido};
+use crate::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 
 /// O nome do login guardado, o mesmo do conector na tela Integrações.
 pub const LOGIN: &str = "google_resultados";
-const SEGREDO: &str = "GOOGLE_RESULTADOS";
+const CONECTOR: &str = "Google: resultados do site, da busca e dos anúncios";
 const PAINEL_ADS: &str = "https://console.cloud.google.com/google/ads-apis/overview";
 
 /// (serviço, divisão, nome dela no serviço). No Ads, o nome é o caminho do campo.
@@ -49,35 +49,12 @@ pub struct Enderecos {
 
 impl Default for Enderecos {
     fn default() -> Self {
-        // O JSON não pode vir cortado.
-        const MAXIMO: usize = 8 * 1024 * 1024;
         Enderecos {
             busca: "https://www.googleapis.com".into(),
             contas_do_site: "https://analyticsadmin.googleapis.com".into(),
             site: "https://analyticsdata.googleapis.com".into(),
             anuncios: "https://googleads.googleapis.com".into(),
-            rede: OpcoesHttp {
-                max_bytes: MAXIMO,
-                max_caracteres: MAXIMO,
-                ..Default::default()
-            },
-        }
-    }
-}
-
-/// O login só vai para o endereço do serviço pedido.
-struct SoPara(url::Origin);
-
-impl RegraSegredo for SoPara {
-    fn pode(&self, _nome: &str, url: &url::Url) -> Result<(), String> {
-        self.host_permitido(url)
-    }
-
-    fn host_permitido(&self, url: &url::Url) -> Result<(), String> {
-        if url.origin() == self.0 {
-            Ok(())
-        } else {
-            Err("endereço fora do serviço do Google".into())
+            rede: rede_do_servico(),
         }
     }
 }
@@ -215,9 +192,6 @@ fn erro_do_google(status: u16, corpo: &str) -> ErroFerramenta {
         &v["error"]
     };
     let mensagem = e["message"].as_str().unwrap_or("sem explicação");
-    if status == 429 || status >= 500 {
-        return ErroFerramenta::passageiro(format!("o Google está ocupado: {mensagem}"));
-    }
     let detalhes = || e["details"].as_array().into_iter().flatten();
     let motivos = detalhes()
         .flat_map(|d| d["errors"].as_array().into_iter().flatten())
@@ -269,8 +243,7 @@ fn erro_do_google(status: u16, corpo: &str) -> ErroFerramenta {
 
 struct Google<'a> {
     e: &'a Enderecos,
-    token: String,
-    cancelar: &'a CancellationToken,
+    login: Conta<'a>,
 }
 
 impl Google<'_> {
@@ -281,14 +254,7 @@ impl Google<'_> {
         corpo: Option<Value>,
         gerente: Option<&str>,
     ) -> Result<Value, ErroFerramenta> {
-        let url = format!("{base}{caminho}");
-        let origem = url::Url::parse(&url)
-            .map_err(|_| invalido("conta inválida"))?
-            .origin();
-        let mut cabecalhos = vec![(
-            "Authorization".to_string(),
-            format!("Bearer {{{{cofre:{SEGREDO}}}}}"),
-        )];
+        let mut cabecalhos = Vec::new();
         if let Some(g) = gerente {
             cabecalhos.push(("login-customer-id".into(), g.into()));
         }
@@ -298,40 +264,22 @@ impl Google<'_> {
             } else {
                 Method::GET
             },
-            url,
+            url: format!("{base}{caminho}"),
             cabecalhos,
             consulta: Vec::new(),
             corpo: corpo.map(Corpo::Json),
         };
-        let regra = SoPara(origem);
-        let mut renovou = false;
-        loop {
-            let s = Segredos::de_pares(&[(SEGREDO, self.token.as_str())]);
-            let r = tokio::select! {
-                r = enviar(&pedido, &self.e.rede, &s, &regra) => r?,
-                _ = self.cancelar.cancelled() => return Err(ErroFerramenta::Cancelada),
-            };
-            if r.status == 401 && !renovou {
-                renovou = true;
-                self.token = mcp_oauth::renovar_agora(LOGIN, &reqwest::Client::new())
-                    .await
-                    .ok_or_else(sem_login)?;
-                continue;
-            }
-            if r.status == 401 {
-                return Err(sem_login());
-            }
-            if r.status != 200 {
-                return Err(erro_do_google(r.status, &r.corpo));
-            }
-            if r.cortado {
-                return Err(ErroFerramenta::falhou(
-                    "a resposta do Google é grande demais; diminua o período ou o limite",
-                ));
-            }
-            return serde_json::from_str(&r.corpo)
-                .map_err(|_| ErroFerramenta::falhou("a resposta do Google não é JSON"));
+        let r = self.login.ler(pedido).await?;
+        if r.status != 200 {
+            return Err(erro_do_google(r.status, &r.corpo));
         }
+        if r.cortado {
+            return Err(ErroFerramenta::falhou(
+                "a resposta do Google é grande demais; diminua o período ou o limite",
+            ));
+        }
+        serde_json::from_str(&r.corpo)
+            .map_err(|_| ErroFerramenta::falhou("a resposta do Google não é JSON"))
     }
 
     /// (conta para o próximo pedido, nome) de cada conta que o login alcança.
@@ -522,13 +470,6 @@ impl Relatorio {
     }
 }
 
-fn sem_login() -> ErroFerramenta {
-    ErroFerramenta::falhou(
-        "falta entrar na conta: conecte \"Google: resultados do site, da busca e dos anúncios\" \
-         na tela Integrações",
-    )
-}
-
 fn codificar(t: &str) -> String {
     url::form_urlencoded::byte_serialize(t.as_bytes()).collect()
 }
@@ -653,13 +594,10 @@ impl Ferramenta for Resultados {
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
         let conta = a["conta"].as_str().filter(|c| !c.trim().is_empty());
         let pergunta = Pergunta::ler(&a, conta.unwrap_or_default())?;
-        let token = mcp_oauth::token_valido(LOGIN, &reqwest::Client::new())
-            .await
-            .ok_or_else(sem_login)?;
+        let login = Conta::do_login(LOGIN, CONECTOR, &self.enderecos.rede, &ctx.cancelar).await?;
         let mut g = Google {
             e: &self.enderecos,
-            token,
-            cancelar: &ctx.cancelar,
+            login,
         };
         if conta.is_none() {
             let contas = g.contas(&pergunta.servico).await?;

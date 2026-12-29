@@ -69,6 +69,7 @@ pub use embutidas::{
     PLANO_TAREFA, SEGREDO,
 };
 pub mod conectores;
+mod conta;
 pub mod documento_web;
 #[cfg(feature = "memoria")]
 pub mod documentos;
@@ -111,6 +112,7 @@ pub mod programa_api;
 pub mod programador;
 pub mod tarefa;
 pub use zylos_prs::conformidade::mesmo_modelo;
+pub mod newsletter;
 pub mod recorte_leitura;
 pub mod renderizar;
 pub mod repositorio;
@@ -126,6 +128,7 @@ pub mod trailer;
 #[cfg(feature = "navegador")]
 pub mod trava_navegador;
 pub mod web;
+pub mod wordpress;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -915,6 +918,12 @@ impl Registro {
         }
         r.registrar_arc(resultados::ferramenta(resultados::Enderecos::default()))
             .expect("google.resultados é válida");
+        for f in newsletter::ferramentas(newsletter::Brevo::default()) {
+            r.registrar_arc(f).expect("newsletter é válida");
+        }
+        for f in wordpress::ferramentas(conta::rede_do_servico()) {
+            r.registrar_arc(f).expect("wordpress é válida");
+        }
         for f in midia::do_ambiente(ambiente) {
             r.registrar_arc(f).expect("midia é válida");
         }

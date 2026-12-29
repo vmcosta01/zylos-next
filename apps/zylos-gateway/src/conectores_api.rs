@@ -216,6 +216,26 @@ pub async fn conectar(st: &ExecucoesState, c: &Conector) -> Result<Option<Convit
     Err((StatusCode::BAD_GATEWAY, motivo))
 }
 
+/// O cliente OAuth da pessoa: um arquivo do serviço ou, em `cofre:NOME`, o id guardado no cofre.
+async fn cliente_do_direto(
+    st: &ExecucoesState,
+    cliente: &str,
+) -> Result<(String, Option<String>), String> {
+    let Some(nome) = cliente.strip_prefix("cofre:") else {
+        return mcp_oauth::ler_cliente_arquivo(&mcp_oauth::expandir_casa(cliente));
+    };
+    // Só o dono da instalação chega aqui (`IdentidadeAdmin`).
+    let tenant = zylos_agente::TENANT_LOCAL;
+    let cofres = st.seguranca.cofres.clone();
+    let cofre = tokio::task::spawn_blocking(move || cofres.valores(tenant))
+        .await
+        .map_err(|e| e.to_string())??;
+    crate::execucoes_api::segredos_da_execucao(tenant, &cofre)
+        .valor(nome)
+        .map(|id| (id.trim().to_string(), None))
+        .ok_or_else(|| format!("falta {nome} em Preferências → Cofre"))
+}
+
 async fn fazer_login(
     st: &ExecucoesState,
     c: &Conector,
@@ -244,10 +264,9 @@ async fn fazer_login(
         *codigo.lock().unwrap_or_else(PoisonError::into_inner) = c.to_string();
     };
     if let Some(d) = &c.direto {
-        let arquivo = mcp_oauth::expandir_casa(&d.cliente);
-        let (id, segredo) = mcp_oauth::ler_cliente_arquivo(&arquivo).map_err(|e| {
-            format!("{e}. Siga docs/google-workspace.md para baixar o arquivo do seu projeto")
-        })?;
+        let (id, segredo) = cliente_do_direto(st, &d.cliente)
+            .await
+            .map_err(|e| format!("{e}. {}", d.guia))?;
         opcoes.client_id = Some(id);
         opcoes.client_secret = segredo;
         opcoes.extras = d.extras.clone().into_iter().collect();

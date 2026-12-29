@@ -46,6 +46,11 @@ jobs:
           Invoke-WebRequest "https://github.com/godotengine/godot/releases/download/4.7.1-stable/Godot_v4.7.1-stable_win64.exe.zip" -OutFile $zip
           if ((Get-FileHash $zip).Hash -ne "C7A289051EAEFB460B0106B60E9CD5BEE0EF55FD102DCB2BED1EB356CF3D90A1") { throw "o Godot baixado não é o esperado" }
           Expand-Archive $zip "$env:RUNNER_TEMP\godot"
+      # As imagens do GitHub vêm com o firewall desligado, e é ele que fecha a rede do sandbox.
+      - name: Ligar o firewall do Windows
+        run: |
+          Get-NetFirewallProfile | Format-Table Name, Enabled
+          Set-NetFirewallProfile -All -Enabled True
       - name: Testar
         run: |
           $env:ZYLOS_EXIGIR_CRIACAO = "1"

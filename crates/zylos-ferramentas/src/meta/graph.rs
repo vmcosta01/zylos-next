@@ -6,7 +6,7 @@ use serde_json::Value;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
-use crate::http::{enviar, Anexo, Corpo, OpcoesHttp, Pedido, RegraSegredo, Segredos};
+use crate::http::{enviar, puxa_segredo, Anexo, Corpo, OpcoesHttp, Pedido, RegraSegredo, Segredos};
 use crate::ErroFerramenta;
 
 const PRAZO_DO_RECIPIENTE: Duration = Duration::from_secs(300);
@@ -78,18 +78,6 @@ impl RegraSegredo for SoPara {
         } else {
             Err("endereço fora da Meta".into())
         }
-    }
-}
-
-/// O texto da pessoa não pode puxar um segredo: a credencial sairia publicada.
-fn puxa_segredo(c: &Corpo) -> bool {
-    let tem = |t: &str| t.contains("{{cofre:");
-    match c {
-        Corpo::Json(v) => tem(&v.to_string()),
-        Corpo::Formulario(campos) | Corpo::Multipart { campos, .. } => {
-            campos.iter().any(|(_, v)| tem(v))
-        }
-        Corpo::Texto(t) => tem(t),
     }
 }
 

@@ -88,7 +88,7 @@ fn rotulo(o: &serde_json::Map<String, Value>) -> Option<String> {
 /// O serviço recusou por limite do plano ou de pedidos: repetir agora não adianta e a chamada
 /// não tem defeito. Devolve o aviso para o bot.
 pub fn aviso_de_limite(servidor: &str, mensagem: &str) -> Option<String> {
-    const SINAIS: [&str; 7] = [
+    const SINAIS: [&str; 9] = [
         "too many requests",
         "limitreached",
         "limit reached",
@@ -96,6 +96,8 @@ pub fn aviso_de_limite(servidor: &str, mensagem: &str) -> Option<String> {
         "plan limit",
         "reached your limit",
         "reached the limit",
+        "monthly limit",
+        "quota exceeded",
     ];
     let m = mensagem.to_lowercase();
     SINAIS.iter().any(|s| m.contains(s)).then(|| {

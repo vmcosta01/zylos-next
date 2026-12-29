@@ -36,6 +36,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`mobile`](#mobile) | 11 |
 | [`multimodal`](#multimodal) | 8 |
 | [`navegador`](#navegador) | 13 |
+| [`newsletter`](#newsletter) | 3 |
 | [`orquestrador`](#orquestrador) | 4 |
 | [`planilha`](#planilha) | 7 |
 | [`plano`](#plano) | 3 |
@@ -47,6 +48,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`testes`](#testes) | 2 |
 | [`video`](#video) | 3 |
 | [`web`](#web) | 2 |
+| [`wordpress`](#wordpress) | 3 |
 
 ## agente
 
@@ -317,6 +319,14 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `navegador.seguir_roteiro` | escrita externa, sai (egress) | `a_partir_de`, `campos`, `nome`* | Repete num site um roteiro guardado (veja navegador.roteiros), com os valores de campos. Para antes de comprar, marcar, assinar ou enviar, e também se a página mudou. |
 | `navegador.tecla` | rede, sai (egress) | `tecla`* | Aperta uma tecla na página aberta. |
 
+## newsletter
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `newsletter.enviar` | irreversível, sai (egress), aprovação obrigatória | `assunto`*, `campanha`*, `lista`*, `pessoas`* | Envia um rascunho do Brevo agora. A pessoa aprova cada envio, e o que ela aprova é conferido no serviço antes de disparar. |
+| `newsletter.ler` | rede, sai (egress) | `campanha` | Lê as listas, os remetentes e as campanhas do Brevo. Com campanha, traz só os números dela: quantos receberam, abriram e clicaram. Nunca traz e-mail de contato. |
+| `newsletter.montar` | escrita externa, sai (egress) | `arquivo`, `assunto`*, `html`, `lista`*, `previa`, `remetente`* | Cria um rascunho de campanha no Brevo, sem enviar. O conteúdo é o html ou um arquivo .html da pasta de trabalho: exatamente um dos dois. |
+
 ## orquestrador
 
 | Ferramenta | Efeito | Argumentos | O que faz |
@@ -410,5 +420,13 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | --- | --- | --- | --- |
 | `web.buscar` | rede, sai (egress) | `consulta`*, `max_resultados` | Busca na web e devolve título, URL e trecho de cada resultado. Depois use web.ler nas URLs mais promissoras e cite as fontes. |
 | `web.ler` | rede, sai (egress) | `pagina_inicial`, `url`* | Baixa uma página da web e devolve o conteúdo principal em Markdown, com os links numerados no fim. Abre sozinha o navegador quando a página depende de JavaScript e lê PDF (com texto) e DOCX. Use para ler uma URL que você já tem. |
+
+## wordpress
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `wordpress.guardar` | escrita externa, sai (egress) | `conteudo`, `descricao_da_imagem`, `id`, `imagem`, `resumo`, `tipo`*, `titulo` | Cria ou muda um rascunho no WordPress. Ao criar, título e conteúdo são obrigatórios. Com id, só muda o que ainda é rascunho; o que já está no ar ou agendado vai por wordpress.publicar. |
+| `wordpress.ler` | rede, sai (egress) | `busca`, `id`, `tipo`* | Lê o site da pessoa no WordPress: lista publicações ou páginas, ou lê uma inteira pelo id. |
+| `wordpress.publicar` | escrita externa, sai (egress), aprovação obrigatória | `conteudo`, `id`*, `quando`, `tipo`*, `titulo`* | Põe no ar ou agenda uma publicação ou página do WordPress. O título precisa ser exatamente o do site; a pessoa aprova cada vez. |
 
 `*` obrigatório.

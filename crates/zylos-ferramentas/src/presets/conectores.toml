@@ -198,7 +198,44 @@ ferramenta = "google.resultados"
 autorizacao = "https://accounts.google.com/o/oauth2/v2/auth"
 token = "https://oauth2.googleapis.com/token"
 cliente = "~/.zylos/google-cliente.json"
+guia = "Siga docs/google-workspace.md para baixar o arquivo do seu projeto."
 extras = { access_type = "offline", prompt = "consent" }
+
+[[conector]]
+id = "microsoft"
+nome = "Microsoft 365 e Outlook"
+area = "trabalho"
+para_que = "Ler e escrever e-mails, agenda, tarefas e arquivos do OneDrive. Enviar e apagar pedem o seu sim."
+para_que_en = "Read and write mail, calendar, tasks and OneDrive files. Sending and deleting ask for your approval."
+custo = "Grátis. Serve conta pessoal ou de trabalho; precisa registrar um aplicativo seu na Microsoft."
+custo_en = "Free. Works with personal or work accounts; you register your own app with Microsoft."
+url = "https://graph.microsoft.com"
+escopos = ["offline_access", "User.Read", "Mail.ReadWrite", "Mail.Send", "Calendars.ReadWrite", "Files.ReadWrite", "Tasks.ReadWrite"]
+
+[conector.direto]
+ferramenta = "microsoft.ler"
+autorizacao = "https://login.microsoftonline.com/common/oauth2/v2.0/authorize"
+token = "https://login.microsoftonline.com/common/oauth2/v2.0/token"
+cliente = "cofre:MICROSOFT_CLIENT_ID"
+guia = "Siga docs/microsoft-e-spotify.md para criar o aplicativo e guarde o ID dele no Cofre."
+
+[[conector]]
+id = "spotify"
+nome = "Spotify"
+area = "vida_pessoal"
+para_que = "Buscar, tocar e montar listas de música."
+para_que_en = "Search, play and build music playlists."
+custo = "Precisa de conta Premium para tocar, e de um aplicativo seu, grátis, no painel do Spotify."
+custo_en = "Playback needs a Premium account, plus your own free app in the Spotify dashboard."
+url = "https://api.spotify.com"
+escopos = ["user-read-playback-state", "user-modify-playback-state", "playlist-read-private", "playlist-modify-private", "playlist-modify-public"]
+
+[conector.direto]
+ferramenta = "spotify.ler"
+autorizacao = "https://accounts.spotify.com/authorize"
+token = "https://accounts.spotify.com/api/token"
+cliente = "cofre:SPOTIFY_CLIENT_ID"
+guia = "Siga docs/microsoft-e-spotify.md para criar o aplicativo e guarde o Client ID dele no Cofre."
 
 # `execute_code` lê, muda e apaga com o mesmo nome: pede o sim a cada uso.
 [[conector]]

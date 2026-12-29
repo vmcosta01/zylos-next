@@ -807,7 +807,7 @@ pub async fn entrar(
     entrar_em(servidor, &meta, &recurso, opcoes, abrir, mostrar_codigo).await
 }
 
-fn cliente_do_login() -> Result<reqwest::Client, String> {
+pub(crate) fn cliente_do_login() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
         .timeout(Duration::from_secs(30))
         .redirect(reqwest::redirect::Policy::none())

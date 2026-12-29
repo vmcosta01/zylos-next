@@ -11,13 +11,13 @@ use zylos_pensar::conversa::Parte;
 static VEZ: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 fn tem(programa: &str) -> bool {
-    let tem = video::achar(programa).is_some();
+    // Exigido, quem procura o programa é a ferramenta: no Windows o Blender fica fora do PATH.
     let exigir = std::env::var("ZYLOS_EXIGIR_CRIACAO").as_deref() == Ok("1");
-    assert!(tem || !exigir, "falta o {programa}");
-    if !tem {
+    let roda = exigir || video::achar(programa).is_some();
+    if !roda {
         eprintln!("pulando: sem {programa}");
     }
-    tem
+    roda
 }
 
 async fn chamar(pasta: &Path, nome: &str, a: Value) -> Result<Saida, String> {

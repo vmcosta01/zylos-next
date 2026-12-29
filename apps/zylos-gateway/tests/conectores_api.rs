@@ -302,6 +302,9 @@ async fn login_direto_nao_mexe_no_mcp_toml() {
 
     desconectar(&st, &c).await.unwrap();
     assert!(zylos_ferramentas::mcp_oauth::ler(&c.id).is_none());
+
+    let (_, motivo) = conectar(&st, achar("spotify").unwrap()).await.unwrap_err();
+    assert!(motivo.contains("falta SPOTIFY_CLIENT_ID"), "{motivo}");
 }
 
 /// 93.10: servidor sem registro automático, que só lê a ficha do cliente.

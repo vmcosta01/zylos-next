@@ -169,8 +169,10 @@ pub struct Direto {
     pub ferramenta: String,
     pub autorizacao: String,
     pub token: String,
-    /// JSON do cliente OAuth que a pessoa baixou do serviço.
+    /// O cliente OAuth da pessoa: o JSON que ela baixou do serviço, ou `cofre:NOME`.
     pub cliente: String,
+    /// O que falta fazer quando o cliente não está lá.
+    pub guia: String,
     #[serde(default)]
     pub extras: BTreeMap<String, String>,
 }
