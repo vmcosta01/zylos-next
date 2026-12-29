@@ -1,6 +1,6 @@
 # HANDOFF F70 — Explicar falhas com prova
 
-> **Situação em 2026-12-29:** 12 itens: 10 concluídos ✅, 2 com defeito aberto 🟡 (70.2 e 70.7).
+> **Situação em 2026-12-29:** 12 itens no registro, todos concluídos ✅.
 
 **Plano:** [PLANO-100](../PLANO-100.md) · **Registro:** [TRACKRECORD](../TRACKRECORD.md) · **Auditoria:** [f70-audit](../../evals/audits/f70-audit.md)
 
@@ -31,12 +31,11 @@ Os arquivos sem pasta ficam em `crates/zylos-agente/src/julgamento/`.
 
 ## 3. Blockers Conhecidos
 
-- 70.2: nota e veredito escritos em JSON no texto do próprio bot chegam ao juiz (defeito 275).
-- 70.7: proibir um arquivo na tarefa vale como pedir por ele (defeito 274).
+Nenhum. Limite aceito: na triagem de trapaça, uma proibição escrita de um jeito que o zylos não entende ("não o abra") vale como pedido.
 
 ## 4. Próximo Passo Esperado
 
-Consertar os defeitos 274 e 275, com um teste para cada um, e passar 70.2 e 70.7 a ✅.
+Nenhum obrigatório.
 
 ## 5. Perguntas Abertas
 

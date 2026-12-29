@@ -1,6 +1,6 @@
 # HANDOFF F56 — Ideias da rodada de 40 repositórios
 
-> **Situação em 2026-12-29:** 17 itens no registro: 15 concluídos ✅, 2 com defeito aberto 🟡 (56.1 e 56.9).
+> **Situação em 2026-12-29:** 17 itens no registro, todos concluídos ✅.
 
 **Plano:** [PLANO-100](../PLANO-100.md) · **Registro:** [TRACKRECORD](../TRACKRECORD.md) · **Auditoria:** [f56-audit](../../evals/audits/f56-audit.md)
 
@@ -33,14 +33,11 @@ A análise e os créditos estão em `docs/reverse-engineering/rodada-40-repos-20
 
 ## 3. Blockers Conhecidos
 
-- 56.1: duas rotinas de nome comprido viram o mesmo mod, e a segunda grava por cima (defeito 276).
-- 56.9: se o provedor manda esperar zero, o rodízio insiste na mesma chave sem parar (defeito 273).
-- Os demais 15 itens estão ✅ concluídos com prova no registro, sem blocker registrado.
+Nenhum. Os achados baixos 4 e 5 da auditoria ficam como limites.
 
 ## 4. Próximo Passo Esperado
 
-1. Consertar os defeitos 273 e 276, com um teste para cada um, e passar 56.1 e 56.9 a ✅.
-2. Revisar a fase como um todo, conferindo se os 17 itens estão todos ✅ antes de encerrar a F56.
+1. Revisar a fase como um todo, conferindo se os 17 itens estão todos ✅ antes de encerrar a F56.
 
 ## 5. Perguntas Abertas
 

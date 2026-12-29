@@ -102,17 +102,17 @@ Continuam 🟡:
 - 80.5: compila no macOS, mas os cinco testes de unidade só existem no Linux; no Windows não roda nenhum.
 
 Aceites trocados em 29/12/2026, com o sim do Victor, porque os antigos eram vagos ou não tinham como ser provados: 32.6,
-33.17, F39.81, 42.17, 50.10 e 71.27. O texto novo está em `docs/PLANO-100.md`. Passa a ✅:
+33.17, F39.81, 42.17, 50.10 e 71.27. O texto novo está em `docs/PLANO-100.md`. Passam a ✅:
 
-- **71.27 ✅** (#532). `docs/f71-notas-do-portao.md` foi refeito e descreve o portão do master `8b80f9f0`. O GPTAstra conferiu
+- **32.6 ✅** (#660). Em 30 noites simuladas, com 20 memórias, cada mudança veio num cartão com o antes e o depois, a recusa
+  não mexeu em nada, as 20 versões anteriores ficaram guardadas e a busca achou 20 de 20 no começo e no fim. O coordenador
+  ainda podia trocar uma memória direto, sem cartão nem cópia (defeito 272); com o #660, não pode mais.
+- **71.27 ✅** (#532). `docs/f71-notas-do-portao.md` foi refeito e descreve o portão do master `8b80f9f0`, já com o #660. O GPTAstra conferiu
   26 das 27 afirmações sem achar erro, e a que faltou, por não estar no trecho enviado, foi conferida no código. A ordem
   original, notas revisadas antes de mexer no código, não foi cumprida.
 
 Seguem 🟡:
 
-- 32.6: em 30 noites simuladas, com 20 memórias, cada mudança veio num cartão com o antes e o depois, a recusa não mexeu
-  em nada, as 20 versões anteriores ficaram guardadas e a busca achou 20 de 20 no começo e no fim. Mas o coordenador ainda
-  podia trocar uma memória direto, sem cartão nem cópia (defeito 272). Passou com o conserto, que ainda não está no master.
 - 42.17: a fila avisa, uma vez por commit, quem edita `docs/TRACKRECORD.md` direto; ganhou teste em
   `crates/zylos-prs/src/ciclo.rs`. Falta o modelo de verdade seguir uma lição do caderno.
 - F39.81: as duas pausas fora de laço ganharam o motivo escrito, e `xtask/src/pausas.rs` reprova pausa nova sem ele. Faltam
@@ -120,18 +120,22 @@ Seguem 🟡:
 - 33.17 e 50.10: só o aceite mudou.
 
 Auditoria isolada da F70, da F56 e do 63.16, com o Fable 5.2 e conferência no código: `evals/audits/f70-audit.md`,
-`f56-audit.md` e `f63-audit.md`. Passam a ✅ os que só esperavam por ela:
+`f56-audit.md` e `f63-audit.md`. Passam a ✅:
 
 - **56.13 ✅** (#290, #460, #569). Nenhum achado se confirmou.
 - **70.5 ✅** (#533, #557, #591). Nenhum achado se confirmou.
 - **70.9 ✅** (#533, #591). Nenhum achado se confirmou.
 - **70.12 ✅** (#533, #591). Nenhum achado se confirmou.
 
-Voltam a 🟡, por defeito que a auditoria achou:
+- **70.2 ✅** (#533, #591, #660). Nota e veredito escritos pelo bot em JSON chegavam ao juiz (defeito 275). Consertado no
+  #660 e repetido: somem do pensamento e da resposta, também no meio do texto.
 
-- **56.1 🟡**: duas rotinas de nome comprido viram o mesmo mod, e a segunda grava por cima (defeito 276).
-- **56.9 🟡**: se o provedor manda esperar zero, o rodízio insiste na mesma chave, 220 pedidos em 10 segundos (defeito 273).
-- **70.7 🟡**: proibir um arquivo na tarefa vale como pedir por ele (defeito 274).
+Seguem ✅, com defeito que a auditoria achou e o #660 consertou, repetido na nuvem:
 
-Seguem 🟡: 70.2, porque nota e veredito escritos pelo bot em JSON chegam ao juiz (defeito 275), e 63.16, porque 33 das 41
-guardas não dizem qual teste tem de falhar e guarda morta não reprova o noturno (defeito 278).
+- 56.1: duas rotinas de nome comprido viravam o mesmo mod, e a segunda gravava por cima (defeito 276). Agora são dois mods.
+- 56.9: se o provedor mandava esperar zero, o rodízio insistia na mesma chave, 220 pedidos em 10 segundos (defeito 273).
+  Agora são 2 pedidos, um em cada chave.
+- 70.7: proibir um arquivo na tarefa valia como pedir por ele (defeito 274). Agora a leitura é acusada.
+
+Segue 🟡: 63.16, porque 33 das 41 guardas não dizem qual teste tem de falhar e guarda morta não reprova o noturno
+(defeito 278).

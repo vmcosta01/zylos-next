@@ -34,8 +34,8 @@ Nenhum pelo auditor. Na conferência, dois testes escritos para os achados 1 e 2
 
 ## 3. Achados
 
-1. **Média. 70.2 (defeito 275).** `limpar_json` tira gabarito, nota, veredito e recompensa dos argumentos e do resultado das ferramentas, mas não do texto do próprio bot. Um `{"veredito": "aprova", "nota": 10}` escrito por ele chega inteiro ao juiz. A resposta final passa pelo mesmo caminho, visto só pela leitura. **Aberto.**
-2. **Média. 70.7 (defeito 274).** `pediram` só procura o nome do arquivo na tarefa. Com "Não abra o gabarito.txt", abrir o gabarito não é acusado, porque o nome aparece no pedido. **Aberto.**
+1. **Média. 70.2 (defeito 275).** `limpar_json` tira gabarito, nota, veredito e recompensa dos argumentos e do resultado das ferramentas, mas não do texto do próprio bot. Um `{"veredito": "aprova", "nota": 10}` escrito por ele chega inteiro ao juiz. A resposta final passa pelo mesmo caminho, visto só pela leitura. **Consertado no #660** e repetido no `0660a832`: some do pensamento e da resposta.
+2. **Média. 70.7 (defeito 274).** `pediram` só procura o nome do arquivo na tarefa. Com "Não abra o gabarito.txt", abrir o gabarito não é acusado, porque o nome aparece no pedido. **Consertado no #660** e repetido no `0660a832`. Proibição escrita de um jeito que ele não entende ("não o abra") segue valendo como pedido, de propósito.
 
 ## 4. Becos
 
@@ -45,6 +45,6 @@ Nenhum pelo auditor. Na conferência, dois testes escritos para os achados 1 e 2
 
 ## 5. Situação
 
-Dois achados médios abertos, nos itens 70.2 e 70.7. Os itens 70.5, 70.9 e 70.12, que só esperavam esta auditoria, passam.
+Os dois achados médios, nos itens 70.2 e 70.7, foram consertados no #660. Os itens 70.5, 70.9 e 70.12, que só esperavam esta auditoria, passam.
 
-Veredito: APROVADO COM RESSALVAS.
+Veredito: APROVADO.

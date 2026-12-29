@@ -1,6 +1,6 @@
 # Notas de leitura do portão e do laço (71.27)
 
-O que o portão de avaliação e o laço de melhoria fazem no master `8b80f9f0`. Cada afirmação diz o
+O que o portão de avaliação e o laço de melhoria fazem no master `8b80f9f0`, já com o PR #660. Cada afirmação diz o
 arquivo e a função. Os caminhos sem pasta são de `crates/zylos-evolucao/src/`.
 
 A ordem pedida pelo item original, notas revisadas por outra pessoa antes de mexer no código, não
@@ -62,5 +62,6 @@ não recusado. O indecisivo não entra na lista de recusados nem gasta a paciên
   parte: `conhecimento.rs`, `desfazer`.
 - Um avaliador que não sabe medir sem a skill (o padrão de `Avaliador::rodar_vazio`, em `portao.rs`)
   deixa a regra do vazio sem efeito.
-- O teste anti-sorte (F44.12) e a fidelidade mínima só valem em `portao.rs`, `avaliar`. O laço decide
-  por `modos.rs`, que não passa por ela, então `ZYLOS_ANTI_SORTE=1` não muda nada nele (defeito 271).
+- A fidelidade mínima só vale em `portao.rs`, `avaliar`. O laço decide por `modos.rs`, que não passa por ela. O teste
+  anti-sorte (F44.12), ligado por `ZYLOS_ANTI_SORTE=1`, vale nos dois: `rodar_paralelo` e `rodar_sequencial`, em
+  `modos.rs`, chamam `portao.rs`, `conferir_sorte`. Sem nenhum caso separado, ele não julga: `portao.rs`, `sem_sorte`.

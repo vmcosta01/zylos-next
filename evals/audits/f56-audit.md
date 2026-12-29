@@ -39,9 +39,9 @@ Nenhum pelo auditor. Na conferência, o gateway ligado a um provedor de mentira 
 
 ## 3. Achados
 
-1. **Alta. 56.9 (defeito 273).** Se o provedor recusa por excesso e manda esperar zero (`Retry-After: 0`), a chave não fica de castigo e o rodízio devolve a mesma, sem contar tentativa. Medido: 220 pedidos em 10 segundos na primeira chave e nenhum na segunda. Com espera de 5 segundos, foram 4 pedidos, dois em cada chave. **Aberto.**
-2. **Média. 56.1 (defeito 276).** O nome do mod é cortado em 40 letras. Duas rotinas com o mesmo começo dão a mesma pasta, e a segunda grava por cima da primeira sem aviso. **Aberto.**
-3. **Baixa. 56.12 (defeito 277), só pela leitura.** O proxy de saída limita o corpo do pedido, mas lê a resposta inteira na memória. **Aberto.**
+1. **Alta. 56.9 (defeito 273).** Se o provedor recusa por excesso e manda esperar zero (`Retry-After: 0`), a chave não fica de castigo e o rodízio devolve a mesma, sem contar tentativa. Medido: 220 pedidos em 10 segundos na primeira chave e nenhum na segunda. Com espera de 5 segundos, foram 4 pedidos, dois em cada chave. **Consertado no #660** e repetido no `0660a832`: 2 pedidos, um em cada chave.
+2. **Média. 56.1 (defeito 276).** O nome do mod é cortado em 40 letras. Duas rotinas com o mesmo começo dão a mesma pasta, e a segunda grava por cima da primeira sem aviso. **Consertado no #660** e repetido no `0660a832`: são dois mods.
+3. **Baixa. 56.12 (defeito 277), só pela leitura.** O proxy de saída limita o corpo do pedido, mas lê a resposta inteira na memória. **Consertado no #660**, com teto e teste próprio.
 4. **Baixa. 56.11, só pela leitura.** O item cita Claude Code, Codex e Cursor; há leitor para os dois primeiros e nenhum para o Cursor.
 5. **Baixa, só pela leitura.** 56.7: a conferência não olha o que a especificação manda remover e acha o teste pelo nome. 56.8: numa corrida entre duas mudanças, o aviso diz "você fixou" sem ter sido a pessoa. 56.10: a resposta mostra o tamanho da fila a qualquer dono de login. 56.16: a lista grande só é notada no primeiro nível do resultado.
 
@@ -53,6 +53,6 @@ Nenhum pelo auditor. Na conferência, o gateway ligado a um provedor de mentira 
 
 ## 5. Situação
 
-Um achado alto (56.9) e um médio (56.1) abertos. O item 56.13, que só esperava esta auditoria, passa.
+Os achados 1 a 3 foram consertados no #660. Os achados 4 e 5 são baixos e ficam registrados como limites. O item 56.13, que só esperava esta auditoria, passa.
 
 Veredito: APROVADO COM RESSALVAS.
