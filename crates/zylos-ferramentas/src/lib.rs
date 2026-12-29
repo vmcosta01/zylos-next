@@ -112,6 +112,9 @@ pub mod programa_api;
 pub mod programador;
 pub mod tarefa;
 pub use zylos_prs::conformidade::mesmo_modelo;
+pub mod banco;
+pub mod casa;
+pub mod loja;
 pub mod newsletter;
 pub mod recorte_leitura;
 pub mod renderizar;
@@ -124,6 +127,7 @@ pub mod skills;
 pub mod skills_importar;
 pub mod skills_lock;
 pub mod skills_varredura;
+pub mod spotify;
 pub mod trailer;
 #[cfg(feature = "navegador")]
 pub mod trava_navegador;
@@ -923,6 +927,17 @@ impl Registro {
         }
         for f in wordpress::ferramentas(conta::rede_do_servico()) {
             r.registrar_arc(f).expect("wordpress é válida");
+        }
+        r.registrar_arc(banco::ferramenta(banco::Pluggy::default()))
+            .expect("banco.ler é válida");
+        for f in loja::ferramentas() {
+            r.registrar_arc(f).expect("loja é válida");
+        }
+        for f in casa::ferramentas() {
+            r.registrar_arc(f).expect("casa é válida");
+        }
+        for f in spotify::ferramentas(spotify::Enderecos::default()) {
+            r.registrar_arc(f).expect("spotify é válida");
         }
         for f in midia::do_ambiente(ambiente) {
             r.registrar_arc(f).expect("midia é válida");

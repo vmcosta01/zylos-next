@@ -3,7 +3,9 @@
 
 use tokio_util::sync::CancellationToken;
 
-use crate::http::{enviar, puxa_segredo, OpcoesHttp, Pedido, RegraSegredo, Resposta, Segredos};
+use crate::http::{
+    cita_segredo, enviar, puxa_segredo, OpcoesHttp, Pedido, RegraSegredo, Resposta, Segredos,
+};
 use crate::{mcp_oauth, Contexto, ErroFerramenta};
 
 const SEGREDO: &str = "CREDENCIAL_DO_SERVICO";
@@ -20,7 +22,8 @@ pub(crate) struct Conta<'a> {
     pub cancelar: &'a CancellationToken,
 }
 
-struct SoPara(url::Origin);
+/// Segredo nenhum sai para outro endereço.
+pub(crate) struct SoPara(pub url::Origin);
 
 impl RegraSegredo for SoPara {
     fn pode(&self, _nome: &str, url: &url::Url) -> Result<(), String> {
@@ -58,9 +61,8 @@ impl<'a> Conta<'a> {
 
     /// Um pedido que não muda nada no serviço. O 401 só volta quando a credencial é uma chave.
     pub async fn ler(&mut self, mut pedido: Pedido) -> Result<Resposta, ErroFerramenta> {
-        let cita = |t: &str| t.contains("{{cofre:");
-        if cita(&pedido.url)
-            || pedido.consulta.iter().any(|(_, v)| cita(v))
+        if cita_segredo(&pedido.url)
+            || pedido.consulta.iter().any(|(_, v)| cita_segredo(v))
             || pedido.corpo.as_ref().is_some_and(puxa_segredo)
         {
             return Err(ErroFerramenta::Negada(
