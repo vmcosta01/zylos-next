@@ -44,6 +44,7 @@ pub mod conformidade;
 pub mod conversa;
 pub mod eco;
 pub mod estado;
+pub mod excecoes;
 pub mod exclusoes;
 pub mod fila;
 pub mod forja;

@@ -38,7 +38,8 @@ está provado), `UNKNOWNS.md` (o que não se sabe) e os arquivos de estado.
 
 - Gravação por comando SQL só em SQLite; nos outros bancos, pela pasta de importação do programa.
 - Uma foto de tela feita pelo bot não passa pela troca de nomes: confira a tela por texto.
-- Access (`.mdb`) ainda não é lido.
+- Access: só o `.mdb` do Access 97 a 2003, sem senha. O `.accdb` (2007 em diante) é reconhecido e
+  recusado; peça ao programa uma exportação ou uma cópia em `.mdb`.
 
 ## Provas com programas de verdade
 

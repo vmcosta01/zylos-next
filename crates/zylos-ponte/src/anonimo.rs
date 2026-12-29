@@ -429,6 +429,13 @@ fn documento(original: &str, h: &[u8; 32]) -> String {
         .chars()
         .map(|c| match sorteio.next() {
             Some(s) if c.is_ascii_digit() => char::from(b'0' + s % 10),
+            // Nunca a mesma letra do original: senão o sorteio às vezes deixava pedaços do
+            // CNPJ verdadeiro no texto (o teste viu "ABC" sobrar).
+            Some(s) if c.is_ascii_alphabetic() => {
+                let o = c.to_ascii_uppercase() as u8 - b'A';
+                let k = s % 25;
+                char::from(b'A' + if k >= o { k + 1 } else { k })
+            }
             Some(s) if c.is_alphabetic() => char::from(b'A' + s % 26),
             _ => c,
         })

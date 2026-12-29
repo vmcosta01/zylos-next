@@ -19,6 +19,7 @@ pub mod armazem;
 pub mod arquivos;
 mod arquivos_indice;
 pub mod auditoria_externa;
+pub mod busca_sentido;
 #[cfg(feature = "codigo")]
 pub mod codigo;
 pub mod computador;
@@ -35,6 +36,7 @@ pub mod editor;
 pub mod em_voo;
 pub mod embutidas;
 pub mod estudos;
+pub mod explicar;
 mod fora_do_laco;
 pub mod fundo;
 pub mod furtivo;
@@ -64,6 +66,8 @@ pub use embutidas::{
     CONTROLE, DELEGAR, LOGIN, PEDIDOS, PERGUNTA, PLANO_APRESENTAR, PLANO_ATUALIZAR, PLANO_ESCREVER,
     PLANO_TAREFA, SEGREDO,
 };
+#[cfg(feature = "memoria")]
+pub mod documento_inteiro;
 pub mod documento_web;
 #[cfg(feature = "memoria")]
 pub mod documentos;
@@ -100,6 +104,7 @@ pub mod programa;
 pub mod programa_api;
 pub mod programador;
 pub mod tarefa;
+pub use guarda_envio::eh_documento;
 pub use zylos_prs::conformidade::mesmo_modelo;
 pub mod recorte_leitura;
 pub mod renderizar;
@@ -569,6 +574,9 @@ pub struct Contexto {
     pub conversa: Option<String>,
     /// A tarefa que o laço está fazendo; `None` = as regras de tarefa não valem.
     pub tarefa: Option<std::sync::Arc<tarefa::Tarefa>>,
+    /// Modelo barato que uma ferramenta pode consultar (F92.1). Só o laço do agente preenche,
+    /// quando o bot tem um.
+    pub apoio: Option<std::sync::Arc<dyn busca_sentido::ModeloDeApoio>>,
 }
 
 /// Canal de progresso de uma chamada (texto curto por aviso).
@@ -595,6 +603,7 @@ impl std::fmt::Debug for Contexto {
             .field("dono", &self.dono)
             .field("progresso", &self.progresso.as_ref().map(|_| "<Progresso>"))
             .field("armazem", &self.armazem.as_ref().map(|_| "<dyn Armazem>"))
+            .field("apoio", &self.apoio.as_ref().map(|_| "<ModeloDeApoio>"))
             .finish()
     }
 }

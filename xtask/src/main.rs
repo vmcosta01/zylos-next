@@ -33,6 +33,7 @@ mod proibidos;
 mod provas;
 mod quarentena;
 mod rodaram;
+mod saidas;
 mod simulados;
 mod skills;
 mod soltas;
@@ -197,6 +198,11 @@ cargo xtask <comando>
       docs/deriva/pecas-soltas.txt, que só encolhe: --base tira as resolvidas e --desde reprova
       linha que não estava em REF. De propósito: `// peça solta: motivo` acima dela.
 
+  saidas [--gravar]
+      Função de produção que usa a rede sem deixar recibo reprova, salvo exceção com motivo em
+      crates/zylos-egress/saidas-sem-recibo.txt (54.3 e 90.2). A exceção vale para uma função só.
+      --gravar tira as que sobraram e acrescenta as que faltam para você escrever o motivo.
+
   origem [--diff ARQ]
       Tabelas de porte do assimilador (F59.9): confere os PORTE.toml dos plugins e mostra o
       resumo; com o `git diff` do projeto de origem, diz que parte portada cada mudança afeta.
@@ -266,6 +272,7 @@ fn main() -> Result<()> {
         "leituras" => leituras::rodar(args),
         "variaveis" => variaveis::rodar(args),
         "soltas" => soltas::rodar(args),
+        "saidas" => saidas::rodar(args),
         "origem" => origem::rodar(args),
         "provas" => provas::rodar(args),
         "manifesto" => manifesto::rodar(args),

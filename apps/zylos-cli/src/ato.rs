@@ -76,6 +76,8 @@ pub enum AcaoAto {
         #[arg(long, value_name = "MOTIVO")]
         nao_se_aplica: Option<String>,
     },
+    /// Diz o ano dos fatos: o `pronto` confere se a lei citada já valia nele
+    Fatos { ano: i32 },
     /// Registra uma rodada do contraditório (F66.10): papel juiz ou adversario, o modelo que rodou e cada objeção como "alvo::objeção" (sem objeção = nada a opor)
     Rodada {
         papel: String,
@@ -184,6 +186,7 @@ pub fn rodar(a: ArgsAto, json: bool) -> Result<i32> {
             .map(|_| true)
             .map_err(ErroAto)
         }
+        AcaoAto::Fatos { ano } => ato.fatos(ano).map(|_| true),
         AcaoAto::Rodada {
             papel,
             modelo,
@@ -228,6 +231,9 @@ pub fn rodar(a: ArgsAto, json: bool) -> Result<i32> {
             if json {
                 println!("{}", serde_json::to_string(&ato)?);
             } else {
+                if let Some(ano) = ato.ano_fatos {
+                    println!("fatos de {ano}");
+                }
                 for q in &ato.questoes {
                     println!("questão {}: {}", q.id, q.enunciado);
                     for t in ato.teses.iter().filter(|t| t.questao == q.id) {
@@ -277,6 +283,11 @@ pub fn rodar(a: ArgsAto, json: bool) -> Result<i32> {
                 println!("NÃO está pronto. Falta:");
                 for f in &m.falta {
                     println!("  - {f}");
+                }
+            }
+            if !json {
+                for aviso in &m.avisos {
+                    println!("aviso: {aviso}");
                 }
             }
             return Ok(i32::from(!m.pronto));

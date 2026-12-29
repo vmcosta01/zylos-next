@@ -5,7 +5,7 @@ use zylos_word::edicao::{editar, Acao, Assinatura, Editado, Pedido};
 use zylos_word::vista::{linhas, Linha, Versao};
 use zylos_word::{alertas, comparar, leitura, pacote, texto};
 
-use crate::conferencia::{conferir, pedidos, relatorio};
+use crate::conferencia::{conferir, conferir_cobertura, pedidos, relatorio};
 use crate::mecanica;
 use crate::revisao::Revisao;
 
@@ -22,6 +22,8 @@ pub struct Marcado {
     /// O marcado e o limpo; `None` quando nenhuma mudança entrou no Word.
     pub word: Option<(Vec<u8>, Vec<u8>)>,
     pub relatorio: String,
+    /// As cláusulas que o modelo não disse ter lido.
+    pub sem_parecer: Vec<String>,
 }
 
 /// Lê o contrato com as marcas e confere o que não precisa de modelo.
@@ -47,11 +49,10 @@ pub fn marcar(
     acervo: Option<&Acervo>,
     autor: &str,
 ) -> Result<Marcado, String> {
-    let contrato: Vec<String> = linhas_de_hoje(bytes)?
-        .into_iter()
-        .map(|l| l.texto)
-        .collect();
+    let linhas = linhas_de_hoje(bytes)?;
+    let contrato: Vec<&str> = linhas.iter().map(|l| l.texto.as_str()).collect();
     let mut conferida = conferir(revisao, &contrato.join("\n"), acervo);
+    conferir_cobertura(&mut conferida, &linhas);
     let assinatura = Assinatura {
         autor: autor.to_string(),
         data: chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string(),
@@ -74,6 +75,7 @@ pub fn marcar(
     Ok(Marcado {
         word: editado.map(|e| (e.marcado, e.limpo)),
         relatorio: relatorio(&conferida),
+        sem_parecer: conferida.sem_parecer,
     })
 }
 

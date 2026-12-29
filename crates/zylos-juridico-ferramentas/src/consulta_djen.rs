@@ -18,6 +18,8 @@ pub struct Api {
     base: String,
     max_paginas: u32,
     espera_429: Duration,
+    /// O serviço limita as consultas por minuto.
+    pausa: Duration,
 }
 
 /// O trecho tem mais publicações do que a API entrega de uma vez.
@@ -27,17 +29,27 @@ struct NaoCoube {
     count: u64,
 }
 
+/// O serviço pediu para parar: as próximas consultas também falhariam.
+#[derive(Debug, thiserror::Error)]
+#[error("o DJEN limitou as consultas (HTTP 429){0}")]
+pub(crate) struct Limite(String);
+
 impl Api {
     pub fn oficial() -> Result<Self> {
-        Self::nova(djen::URL_API, 50, Duration::from_secs(60))
+        Self::nova(
+            djen::URL_API,
+            50,
+            Duration::from_secs(60),
+            Duration::from_secs(2),
+        )
     }
 
     #[cfg(test)]
     pub(crate) fn simulada(url: &str, max_paginas: u32) -> Result<Self> {
-        Self::nova(url, max_paginas, Duration::ZERO)
+        Self::nova(url, max_paginas, Duration::ZERO, Duration::ZERO)
     }
 
-    fn nova(base: &str, max_paginas: u32, espera_429: Duration) -> Result<Self> {
+    fn nova(base: &str, max_paginas: u32, espera_429: Duration, pausa: Duration) -> Result<Self> {
         let cliente = Client::builder()
             .timeout(Duration::from_secs(60))
             .user_agent("zylos-djen")
@@ -49,7 +61,13 @@ impl Api {
             base: base.trim_end_matches('/').to_string(),
             max_paginas,
             espera_429,
+            pausa,
         })
+    }
+
+    /// Espera entre uma consulta e outra, para não passar do limite por minuto.
+    pub(crate) async fn pausar(&self) {
+        tokio::time::sleep(self.pausa).await;
     }
 
     /// Todas as publicações do filtro entre `inicio` e `fim`, sem repetição pela `chave`.
@@ -165,10 +183,26 @@ impl Api {
             let status = resposta.status();
             if status == StatusCode::TOO_MANY_REQUESTS {
                 tentativas += 1;
+                let pedido = resposta
+                    .headers()
+                    .get("Retry-After")
+                    .and_then(|v| v.to_str().ok())
+                    .and_then(|s| s.trim().parse::<u64>().ok());
                 if tentativas >= 2 {
-                    bail!("a API do DJEN respondeu 429");
+                    return Err(Limite(match pedido {
+                        Some(n) => format!(" e pediu para esperar {n} s"),
+                        None => String::new(),
+                    })
+                    .into());
                 }
-                tokio::time::sleep(self.espera_429).await;
+                let espera = match pedido {
+                    Some(n) if n > 300 => {
+                        return Err(Limite(format!(" e pediu para esperar {n} s")).into());
+                    }
+                    Some(n) => Duration::from_secs(n),
+                    None => self.espera_429,
+                };
+                tokio::time::sleep(espera).await;
                 continue;
             }
             if !status.is_success() {

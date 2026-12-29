@@ -22,6 +22,7 @@ fn contrato() -> NovoContrato {
         hora_centavos: None,
         exito_centesimos: None,
         inicio: dia(1, 10),
+        regras: Default::default(),
     }
 }
 

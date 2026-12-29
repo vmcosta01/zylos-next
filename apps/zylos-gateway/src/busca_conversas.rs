@@ -11,8 +11,9 @@
 //! dele (ou todas, com papel amplo). A busca é da pessoa; não há ferramenta de bot para ela,
 //! então a barreira entre projetos (35.6) continua valendo para os bots.
 
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 use axum::{
     extract::{Query, State},
@@ -27,17 +28,32 @@ use zylos_cerebro::busca::{Fala, Troca};
 use zylos_cerebro::mapa_conversa;
 use zylos_empresa::projeto::Autor;
 use zylos_empresa::Loja;
+use zylos_rag::Embeddings;
 
 use crate::execucoes_api::ExecucoesState;
 use crate::identidade::Identidade;
 use crate::threads_api::{ThreadsError, ThreadsStore};
 
-const MIGRACOES: &[&str] = &[include_str!("../migracoes/busca_conversas/001_inicial.sql")];
+mod sentido;
+
+const MIGRACOES: &[&str] = &[
+    include_str!("../migracoes/busca_conversas/001_inicial.sql"),
+    include_str!("../migracoes/busca_conversas/002_sentido.sql"),
+];
 
 /// Quantas letras de cada mensagem em volta do trecho vão com ele (F89.4).
 const PERGUNTA: usize = 400;
 const RESPOSTA: usize = 800;
 const SEGUINTE: usize = 300;
+
+/// Quantos achados as palavras e o sentido mandam, cada um, para a lista conjunta.
+const CANDIDATOS: usize = 50;
+/// O `k` da soma por posição das duas listas.
+const K: f64 = 60.0;
+/// Quanto a busca espera o vetor da pergunta; passou disso, valem só as palavras.
+const PRAZO_DO_VETOR: Duration = Duration::from_secs(5);
+/// Quantas trocas viram vetor de cada vez: poucas, para uma pergunta não esperar atrás delas.
+const LOTE: usize = 4;
 
 enum Origem {
     Projeto(String),
@@ -155,6 +171,14 @@ impl From<ThreadsError> for ErroBusca {
 #[derive(Clone)]
 pub struct BuscaConversas {
     conn: Arc<Mutex<Connection>>,
+    sentido: Option<Sentido>,
+}
+
+#[derive(Clone)]
+struct Sentido {
+    modelo: Arc<dyn Embeddings>,
+    /// Presa durante o cálculo dos vetores, que é um de cada vez.
+    calculando: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl BuscaConversas {
@@ -164,7 +188,87 @@ impl BuscaConversas {
         conn.execute_batch("CREATE TEMP TABLE visiveis (chave TEXT PRIMARY KEY)")?;
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
+            sentido: None,
         })
+    }
+
+    /// Liga a busca pelo sentido. Fica desligada com um modelo de fora desta máquina, que leria as
+    /// conversas, e com o [`struct@zylos_rag::Hash`], que só vê palavras.
+    pub fn com_sentido(mut self, modelo: Arc<dyn Embeddings>) -> Self {
+        let serve = !modelo.de_fora() && !modelo.nome().starts_with("hash-");
+        self.sentido = serve.then(|| Sentido {
+            modelo,
+            calculando: Arc::default(),
+        });
+        self
+    }
+
+    /// O vetor da pergunta, para [`BuscaConversas::buscar_pergunta`]. `None`: a busca pelo sentido
+    /// está desligada, falhou ou passou do prazo.
+    pub async fn vetor_da_pergunta(&self, pergunta: &str) -> Option<Vec<f32>> {
+        let modelo = self.sentido.as_ref()?.modelo.clone();
+        let pergunta = [pergunta.to_string()];
+        // Numa tarefa à parte, o prazo não interrompe a carga do modelo, e a próxima já o acha.
+        let calculo = tokio::spawn(async move { modelo.vetores_consulta(&pergunta).await });
+        match tokio::time::timeout(PRAZO_DO_VETOR, calculo).await {
+            Ok(Ok(Ok(vetores))) => vetores.into_iter().next(),
+            Ok(Ok(Err(erro))) => {
+                tracing::warn!(erro, "a busca nas conversas seguiu só com as palavras");
+                None
+            }
+            _ => {
+                tracing::warn!("o vetor da pergunta não veio; a busca seguiu só com as palavras");
+                None
+            }
+        }
+    }
+
+    /// Calcula em segundo plano os vetores que faltam, se isso já não estiver acontecendo.
+    pub(crate) fn por_vetores_em_dia(&self) {
+        let Some(s) = &self.sentido else { return };
+        let Ok(trava) = s.calculando.clone().try_lock_owned() else {
+            return;
+        };
+        let busca = self.clone();
+        tokio::spawn(async move {
+            let _trava = trava;
+            if let Err(erro) = busca.calcular_vetores(true).await {
+                tracing::warn!(erro, "conversas ficaram sem busca pelo sentido");
+            }
+        });
+    }
+
+    /// Calcula os vetores que faltam nas conversas já indexadas. Com `folga`, descansa entre os
+    /// lotes o tempo que cada um levou.
+    pub async fn calcular_vetores(&self, folga: bool) -> Result<(), String> {
+        let Some(s) = &self.sentido else {
+            return Ok(());
+        };
+        let nome = s.modelo.nome();
+        loop {
+            let inicio = Instant::now();
+            let (hashes, textos): (Vec<_>, Vec<_>) = sentido::faltam(&self.conexao(), &nome, LOTE)
+                .map_err(|e| e.to_string())?
+                .into_iter()
+                .unzip();
+            if hashes.is_empty() {
+                return Ok(());
+            }
+            let vetores = s.modelo.vetores(&textos).await?;
+            if vetores.len() != hashes.len() {
+                return Err(format!("{nome} não deu um vetor por texto"));
+            }
+            for (hash, vetor) in hashes.iter().zip(&vetores) {
+                sentido::guardar(&self.conexao(), &nome, hash, vetor).map_err(|e| e.to_string())?;
+            }
+            if folga {
+                tokio::time::sleep(inicio.elapsed()).await;
+            }
+        }
+    }
+
+    fn conexao(&self) -> MutexGuard<'_, Connection> {
+        self.conn.lock().unwrap_or_else(|p| p.into_inner())
     }
 
     /// Abre o arquivo de `ZYLOS_BUSCA_CONVERSAS_DB` (padrão `<pasta de dados>/busca_conversas.db`).
@@ -177,8 +281,9 @@ impl BuscaConversas {
 
     /// Esvazia o índice, que se refaz na próxima busca.
     pub(crate) fn esvaziar(&self) -> Result<(), ErroBusca> {
-        let conn = self.conn.lock().unwrap_or_else(|p| p.into_inner());
-        conn.execute_batch("DELETE FROM mensagens; DELETE FROM fontes;")?;
+        self.conexao().execute_batch(
+            "DELETE FROM mensagens; DELETE FROM fontes; DELETE FROM trocas; DELETE FROM vetores;",
+        )?;
         Ok(())
     }
 
@@ -193,20 +298,24 @@ impl BuscaConversas {
         limite: usize,
     ) -> Result<Vec<Achado>, ErroBusca> {
         match expressao(q) {
-            Some(consulta) => self.consultar(loja, threads, quem, &consulta, limite, false),
+            Some(consulta) => self.consultar(loja, threads, quem, |tx, fontes| {
+                por_palavras(tx, fontes, &consulta, limite, false)
+            }),
             None => Ok(Vec::new()),
         }
     }
 
     /// Como [`BuscaConversas::buscar`], mas basta uma das palavras de `pergunta`; as mensagens com
-    /// mais delas vêm antes. Cada uma traz a troca em que foi dita, com as falas inteiras: ver
-    /// [`para_mostrar`].
+    /// mais delas vêm antes. Com o `vetor` dela ([`BuscaConversas::vetor_da_pergunta`]), entram
+    /// também as trocas de sentido parecido. Cada achado traz a troca em que foi dito, com as falas
+    /// inteiras: ver [`para_mostrar`].
     pub fn buscar_pergunta(
         &self,
         loja: &Loja,
         threads: &ThreadsStore,
         quem: &Identidade,
         pergunta: &str,
+        vetor: Option<&[f32]>,
         limite: usize,
     ) -> Result<Vec<Achado>, ErroBusca> {
         let palavras: Vec<String> = zylos_rag::palavras(pergunta)
@@ -214,11 +323,27 @@ impl BuscaConversas {
             .filter(|p| !zylos_rag::vazia(p))
             .map(|p| format!("\"{p}\""))
             .collect();
-        if palavras.is_empty() {
+        let sentido = self.sentido.as_ref().zip(vetor);
+        if palavras.is_empty() && sentido.is_none() {
             return Ok(Vec::new());
         }
         let consulta = palavras.join(" OR ");
-        self.consultar(loja, threads, quem, &consulta, limite, true)
+        self.consultar(loja, threads, quem, |tx, fontes| {
+            let procurar = |limite| match consulta.as_str() {
+                "" => Ok(Vec::new()),
+                c => por_palavras(tx, fontes, c, limite, true),
+            };
+            let Some((s, vetor)) = sentido else {
+                return procurar(limite);
+            };
+            let candidatos = limite.max(CANDIDATOS);
+            let (nome, limiar) = (s.modelo.nome(), s.modelo.limiar());
+            let linhas = sentido::parecidas(tx, &nome, vetor, limiar, candidatos)?;
+            let parecidas = das_linhas(tx, fontes, &linhas)?;
+            let mut achados = juntar([procurar(candidatos)?, parecidas]);
+            achados.truncate(limite);
+            Ok(achados)
+        })
     }
 
     /// As mensagens que têm uma das `frases`, com as palavras dela juntas e na ordem.
@@ -244,28 +369,33 @@ impl BuscaConversas {
         if consulta.is_empty() {
             return Ok(Vec::new());
         }
-        self.consultar(loja, threads, quem, &consulta.join(" OR "), limite, false)
+        let consulta = consulta.join(" OR ");
+        self.consultar(loja, threads, quem, |tx, fontes| {
+            por_palavras(tx, fontes, &consulta, limite, false)
+        })
     }
 
+    /// Põe o índice em dia e faz a consulta `procurar` nas fontes que `quem` pode ver.
     fn consultar(
         &self,
         loja: &Loja,
         threads: &ThreadsStore,
         quem: &Identidade,
-        consulta: &str,
-        limite: usize,
-        com_troca: bool,
+        procurar: impl FnOnce(&Transaction, &[Fonte]) -> rusqlite::Result<Vec<Achado>>,
     ) -> Result<Vec<Achado>, ErroBusca> {
         let fontes = fontes_visiveis(loja, threads, quem)?;
-        let mut conn = self.conn.lock().unwrap_or_else(|p| p.into_inner());
+        let mut conn = self.conexao();
         let tx = conn.transaction()?;
-        esquecer_apagadas(&tx, loja, threads, quem)?;
+        let mut mudou = esquecer_apagadas(&tx, loja, threads, quem)?;
         tx.execute("DELETE FROM visiveis", [])?;
         for f in &fontes {
             tx.execute("INSERT INTO visiveis (chave) VALUES (?1)", [&f.chave])?;
-            atualizar(&tx, f, loja, threads, quem)?;
+            mudou |= atualizar(&tx, f, loja, threads, quem)?;
         }
-        let achados = consultar(&tx, &fontes, consulta, limite, com_troca)?;
+        if mudou {
+            sentido::limpar(&tx)?;
+        }
+        let achados = procurar(&tx, &fontes)?;
         tx.commit()?;
         Ok(achados)
     }
@@ -309,13 +439,13 @@ fn fontes_visiveis(
     Ok(fontes)
 }
 
-/// Tira do índice os projetos e as threads deste tenant que não existem mais.
+/// Tira do índice os projetos e as threads deste tenant que não existem mais. Diz se tirou algum.
 fn esquecer_apagadas(
     tx: &Transaction,
     loja: &Loja,
     threads: &ThreadsStore,
     quem: &Identidade,
-) -> Result<(), ErroBusca> {
+) -> Result<bool, ErroBusca> {
     let mut existem: Vec<String> = loja
         .listar()
         .iter()
@@ -335,23 +465,26 @@ fn esquecer_apagadas(
         .prepare("SELECT chave FROM fontes")?
         .query_map([], |r| r.get(0))?
         .collect::<Result<_, _>>()?;
+    let mut tirou = false;
     for chave in guardadas {
         if do_tenant.iter().any(|p| chave.starts_with(p.as_str())) && !existem.contains(&chave) {
             tx.execute("DELETE FROM mensagens WHERE fonte = ?1", [&chave])?;
+            tx.execute("DELETE FROM trocas WHERE fonte = ?1", [&chave])?;
             tx.execute("DELETE FROM fontes WHERE chave = ?1", [&chave])?;
+            tirou = true;
         }
     }
-    Ok(())
+    Ok(tirou)
 }
 
-/// Indexa a fonte de novo, se ela mudou desde a última busca.
+/// Indexa a fonte de novo, se ela mudou desde a última busca. Diz se mudou.
 fn atualizar(
     tx: &Transaction,
     f: &Fonte,
     loja: &Loja,
     threads: &ThreadsStore,
     quem: &Identidade,
-) -> Result<(), ErroBusca> {
+) -> Result<bool, ErroBusca> {
     let guardada: Option<String> = tx
         .query_row(
             "SELECT marca FROM fontes WHERE chave = ?1",
@@ -360,7 +493,7 @@ fn atualizar(
         )
         .optional()?;
     if guardada.as_ref() == Some(&f.marca) {
-        return Ok(());
+        return Ok(false);
     }
     let linhas = match &f.origem {
         Origem::Projeto(nome) => do_projeto(loja, nome),
@@ -371,6 +504,7 @@ fn atualizar(
         "INSERT INTO mensagens (texto, fonte, tarefa, msg, papel, em)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
     )?;
+    let mut gravadas = Vec::new();
     for l in linhas.iter().filter(|l| !l.texto.trim().is_empty()) {
         inserir.execute(params![
             l.texto,
@@ -380,12 +514,14 @@ fn atualizar(
             l.papel,
             l.em
         ])?;
+        gravadas.push((tx.last_insert_rowid(), l));
     }
+    sentido::gravar(tx, &f.chave, &gravadas)?;
     tx.execute(
         "INSERT OR REPLACE INTO fontes (chave, marca) VALUES (?1, ?2)",
         params![f.chave, f.marca],
     )?;
-    Ok(())
+    Ok(true)
 }
 
 fn do_projeto(loja: &Loja, nome: &str) -> Vec<Linha> {
@@ -424,16 +560,17 @@ fn da_thread(
     Ok(linhas.collect())
 }
 
-fn consultar(
+/// As mensagens que casam com a consulta do FTS5, da melhor para a pior.
+fn por_palavras(
     tx: &Transaction,
     fontes: &[Fonte],
     consulta: &str,
     limite: usize,
     com_troca: bool,
 ) -> rusqlite::Result<Vec<Achado>> {
-    let por_chave: HashMap<&str, &Fonte> = fontes.iter().map(|f| (f.chave.as_str(), f)).collect();
+    let por_chave = por_chave(fontes);
     let mut st = tx.prepare_cached(
-        "SELECT fonte, tarefa, msg, papel, em, snippet(mensagens, 0, '', '', '…', 24), rowid, texto
+        "SELECT fonte, tarefa, msg, papel, em, texto, rowid, snippet(mensagens, 0, '', '', '…', 24)
          FROM mensagens
          WHERE mensagens MATCH ?1 AND fonte IN (SELECT chave FROM visiveis)
          ORDER BY bm25(mensagens), em DESC
@@ -442,34 +579,93 @@ fn consultar(
     let mut linhas = st.query(params![consulta, limite as i64])?;
     let mut achados = Vec::new();
     while let Some(r) = linhas.next()? {
-        let chave: String = r.get(0)?;
-        let Some(f) = por_chave.get(chave.as_str()) else {
-            continue;
-        };
-        let (projeto, thread) = match &f.origem {
-            Origem::Projeto(nome) => (Some(nome.clone()), None),
-            Origem::Thread(id) => (None, Some(id.clone())),
-        };
-        let mensagem: String = r.get(2)?;
-        let troca = if com_troca {
-            Some(troca_de(tx, r.get(6)?, &chave, r.get(1)?, &mensagem)?)
-        } else {
-            None
-        };
-        achados.push(Achado {
-            projeto,
-            titulo: f.titulo.clone(),
-            conversa: r.get::<_, Option<i64>>(1)?.map(|t| t as u64),
-            thread,
-            mensagem,
-            papel: r.get(3)?,
-            em: r.get(4)?,
-            trecho: r.get(5)?,
-            texto: r.get(7)?,
-            troca,
-        });
+        achados.extend(achado(tx, &por_chave, r, r.get(7)?, com_troca)?);
     }
     Ok(achados)
+}
+
+/// As mensagens das `linhas`, na mesma ordem, cada uma com o começo dela como trecho.
+fn das_linhas(tx: &Transaction, fontes: &[Fonte], linhas: &[i64]) -> rusqlite::Result<Vec<Achado>> {
+    let por_chave = por_chave(fontes);
+    let mut st = tx.prepare_cached(
+        "SELECT fonte, tarefa, msg, papel, em, texto, rowid FROM mensagens WHERE rowid = ?1",
+    )?;
+    let mut achados = Vec::new();
+    for linha in linhas {
+        let mut lidas = st.query([linha])?;
+        while let Some(r) = lidas.next()? {
+            let trecho = comeco(r.get(5)?, PERGUNTA);
+            achados.extend(achado(tx, &por_chave, r, trecho, true)?);
+        }
+    }
+    Ok(achados)
+}
+
+fn por_chave(fontes: &[Fonte]) -> HashMap<&str, &Fonte> {
+    fontes.iter().map(|f| (f.chave.as_str(), f)).collect()
+}
+
+/// O achado da linha `r`: fonte, tarefa, msg, papel, em, texto e rowid.
+fn achado(
+    tx: &Transaction,
+    por_chave: &HashMap<&str, &Fonte>,
+    r: &rusqlite::Row,
+    trecho: String,
+    com_troca: bool,
+) -> rusqlite::Result<Option<Achado>> {
+    let chave: String = r.get(0)?;
+    let Some(f) = por_chave.get(chave.as_str()) else {
+        return Ok(None);
+    };
+    let (projeto, thread) = match &f.origem {
+        Origem::Projeto(nome) => (Some(nome.clone()), None),
+        Origem::Thread(id) => (None, Some(id.clone())),
+    };
+    let tarefa: Option<i64> = r.get(1)?;
+    let mensagem: String = r.get(2)?;
+    let troca = com_troca
+        .then(|| troca_de(tx, r.get(6)?, &chave, tarefa, &mensagem))
+        .transpose()?;
+    Ok(Some(Achado {
+        projeto,
+        titulo: f.titulo.clone(),
+        conversa: tarefa.map(|t| t as u64),
+        thread,
+        mensagem,
+        papel: r.get(3)?,
+        em: r.get(4)?,
+        trecho,
+        texto: r.get(5)?,
+        troca,
+    }))
+}
+
+/// As listas numa só, pela posição em cada uma. A mesma troca achada em mais de uma soma, e fica o
+/// achado da primeira.
+fn juntar(listas: [Vec<Achado>; 2]) -> Vec<Achado> {
+    let mut unicos: Vec<Option<Achado>> = Vec::new();
+    let mut posicao: HashMap<(Option<String>, Option<String>, String), usize> = HashMap::new();
+    let listas = listas.map(|lista| {
+        let mut vistas = HashSet::new();
+        let mut ordem = Vec::new();
+        for a in lista {
+            let pergunta = a.troca.as_ref().and_then(|t| t.pergunta.as_ref());
+            let abre = pergunta.map_or(&a.mensagem, |f| &f.mensagem).clone();
+            let chave = (a.projeto.clone(), a.thread.clone(), abre);
+            let i = *posicao.entry(chave).or_insert_with(|| {
+                unicos.push(Some(a));
+                unicos.len() - 1
+            });
+            if vistas.insert(i) {
+                ordem.push(i);
+            }
+        }
+        ordem
+    });
+    zylos_rag::rrf(&listas, K)
+        .into_iter()
+        .filter_map(|(i, _)| unicos[i].take())
+        .collect()
 }
 
 /// As falas em volta da mensagem na linha `linha`. As mensagens de uma fonte são gravadas juntas
@@ -553,12 +749,19 @@ pub fn para_mostrar(achados: Vec<Achado>) -> Vec<Achado> {
 }
 
 fn cortar(fala: &mut Option<Fala>, limite: usize) {
-    let Some(f) = fala else { return };
-    if let Some((i, _)) = f.texto.char_indices().nth(limite) {
-        f.texto.truncate(i);
-        f.texto.truncate(f.texto.trim_end().len());
-        f.texto.push('…');
+    if let Some(f) = fala {
+        f.texto = comeco(std::mem::take(&mut f.texto), limite);
     }
+}
+
+/// As primeiras `limite` letras; `…` no fim quando o texto continua.
+fn comeco(mut texto: String, limite: usize) -> String {
+    if let Some((i, _)) = texto.char_indices().nth(limite) {
+        texto.truncate(i);
+        texto.truncate(texto.trim_end().len());
+        texto.push('…');
+    }
+    texto
 }
 
 /// As palavras entre aspas (nada na consulta é operador do FTS5), a última como começo de
@@ -716,6 +919,7 @@ pub fn router(execucoes: ExecucoesState, threads: ThreadsStore, busca: BuscaConv
 mod testes {
     use super::*;
     use crate::identidade::Papel;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     struct Cena {
         _dir: tempfile::TempDir,
@@ -818,7 +1022,9 @@ bot = "dona"
             c.threads.add_message(&ana, &t.id, papel, texto).unwrap();
         }
         let achar = |q: &str| {
-            let achados = c.busca.buscar_pergunta(&c.loja, &c.threads, &ana, q, 5);
+            let achados = c
+                .busca
+                .buscar_pergunta(&c.loja, &c.threads, &ana, q, None, 5);
             para_mostrar(achados.unwrap())
         };
         let texto = |f: &Option<Fala>| f.as_ref().map(|f| f.texto.clone());
@@ -883,6 +1089,143 @@ bot = "dona"
         assert_eq!(de(&operador("t2", "ana"), &achado.endereco()), None);
         for torto in ["", "sessao:", "projeto:x", "outro:1/2", "projeto:x/1/2"] {
             assert_eq!(de(&ana, torto), None, "{torto}");
+        }
+    }
+
+    /// Dá o mesmo vetor a palavras do mesmo assunto e conta os textos que leu.
+    #[derive(Default)]
+    struct Assuntos {
+        lidos: AtomicUsize,
+        de_fora: bool,
+    }
+
+    #[async_trait::async_trait]
+    impl Embeddings for Assuntos {
+        fn nome(&self) -> String {
+            "assuntos".into()
+        }
+        async fn vetores(&self, textos: &[String]) -> Result<Vec<Vec<f32>>, String> {
+            self.lidos.fetch_add(textos.len(), Ordering::Relaxed);
+            let assuntos: [&[&str]; 2] = [&["carro", "veículo"], &["bolo", "receita"]];
+            let nota = |t: &str, a: &[&str]| f32::from(u8::from(a.iter().any(|p| t.contains(p))));
+            let vetor = |t: &String| assuntos.iter().map(|a| nota(t, a)).chain([0.1]).collect();
+            Ok(textos.iter().map(vetor).collect())
+        }
+        fn de_fora(&self) -> bool {
+            self.de_fora
+        }
+    }
+
+    impl Cena {
+        async fn perguntar(&self, quem: &Identidade, q: &str) -> Vec<String> {
+            let vetor = self.busca.vetor_da_pergunta(q).await;
+            let (loja, threads) = (&self.loja, &self.threads);
+            self.busca
+                .buscar_pergunta(loja, threads, quem, q, vetor.as_deref(), 5)
+                .unwrap()
+                .into_iter()
+                .map(|a| a.trecho)
+                .collect()
+        }
+
+        fn contar(&self, tabela: &str) -> i64 {
+            let sql = format!("SELECT count(*) FROM {tabela}");
+            self.busca
+                .conexao()
+                .query_row(&sql, [], |r| r.get(0))
+                .unwrap()
+        }
+    }
+
+    #[tokio::test]
+    async fn o_sentido_acha_sem_palavra_em_comum_e_so_para_o_dono() {
+        let modelo = Arc::new(Assuntos::default());
+        let mut c = cena();
+        c.busca = c.busca.com_sentido(modelo.clone());
+        let ana = operador("t1", "ana");
+        let bruno = operador("t1", "bruno");
+        let t = c.threads.create(&ana, "garagem", "bot").unwrap();
+        let bolo = c.threads.create(&ana, "cozinha", "bot").unwrap();
+        for (id, papel, texto) in [
+            (&t.id, "user", "Vendi o carro ontem"),
+            (&t.id, "assistant", "Anotado."),
+            (&bolo.id, "user", "Qual a receita do bolo?"),
+        ] {
+            c.threads.add_message(&ana, id, papel, texto).unwrap();
+        }
+        // Sem vetor calculado, só as palavras respondem.
+        assert!(c.perguntar(&ana, "veículo").await.is_empty());
+        c.busca.calcular_vetores(false).await.unwrap();
+        let achados = c.perguntar(&ana, "veículo").await;
+        assert_eq!(achados, ["Vendi o carro ontem"]);
+        // A mesma troca achada pelos dois caminhos aparece uma vez.
+        let achados = c.perguntar(&ana, "anotado veículo").await;
+        assert_eq!(achados.iter().filter(|a| *a == "Anotado.").count(), 1);
+        assert!(!achados.contains(&"Vendi o carro ontem".into()));
+        assert!(c.perguntar(&bruno, "veículo").await.is_empty());
+
+        // Uma mensagem nova recalcula só a troca dela.
+        let antes = modelo.lidos.load(Ordering::Relaxed);
+        let outra = "E o seguro?";
+        c.threads.add_message(&ana, &t.id, "user", outra).unwrap();
+        c.achar(&ana, "seguro");
+        c.busca.calcular_vetores(false).await.unwrap();
+        assert_eq!(modelo.lidos.load(Ordering::Relaxed), antes + 1);
+        assert_eq!((c.contar("trocas"), c.contar("vetores")), (3, 3));
+
+        // Conversa apagada não deixa texto nem vetor.
+        c.threads.delete(&ana, &t.id).unwrap();
+        c.achar(&ana, "seguro");
+        assert_eq!((c.contar("trocas"), c.contar("vetores")), (1, 1));
+        c.busca.esvaziar().unwrap();
+        assert_eq!((c.contar("trocas"), c.contar("vetores")), (0, 0));
+    }
+
+    #[test]
+    fn conversas_misturadas_no_projeto_viram_trocas_separadas() {
+        let c = cena();
+        let linha = |tarefa, msg: &str, papel, texto: &str| Linha {
+            texto: texto.into(),
+            tarefa: Some(tarefa),
+            msg: msg.into(),
+            papel,
+            em: String::new(),
+        };
+        let linhas = [
+            linha(1, "a", "pessoa", "um"),
+            linha(2, "b", "pessoa", "dois"),
+            linha(1, "c", "bot", "rascunho do um"),
+            linha(2, "d", "bot", "resposta do dois"),
+            linha(1, "e", "bot", "resposta do um"),
+            linha(1, "f", "pessoa", "três"),
+        ];
+        let linhas: Vec<(i64, &Linha)> = (1..).zip(&linhas).collect();
+        let mut conn = c.busca.conexao();
+        let tx = conn.transaction().unwrap();
+        sentido::gravar(&tx, "projeto:t1/site", &linhas).unwrap();
+        let textos: Vec<String> = tx
+            .prepare("SELECT texto FROM trocas ORDER BY linha")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            textos,
+            ["um\nresposta do um", "dois\nresposta do dois", "três"]
+        );
+    }
+
+    #[test]
+    fn modelo_de_fora_e_o_de_palavras_nao_ligam_o_sentido() {
+        let de_fora = Assuntos {
+            de_fora: true,
+            ..Default::default()
+        };
+        let modelos: [Arc<dyn Embeddings>; 2] =
+            [Arc::new(de_fora), Arc::new(zylos_rag::Hash::default())];
+        for modelo in modelos {
+            assert!(cena().busca.com_sentido(modelo).sentido.is_none());
         }
     }
 

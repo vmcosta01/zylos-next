@@ -8,8 +8,7 @@
 //! primeiros resultados mostra uma das mensagens que a respondem, a mesma conta do `score.py`
 //! do conjunto; os `achados-*.jsonl` que ficam na pasta estão no formato que ele lê.
 //!
-//! Com `ZYLOS_REGUA_SENTIDO=1` mede também o que ainda não está no produto (F89.4c): reordenar
-//! os achados com o modelo local, procurar pelo sentido, e os dois juntos.
+//! Com `ZYLOS_REGUA_SENTIDO=1` mede também a busca com o sentido (F89.4c), que usa o modelo local.
 
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
@@ -22,7 +21,7 @@ use parquet::file::reader::{FileReader, SerializedFileReader};
 use parquet::record::RowAccessor;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use zylos_cerebro::busca::{self, Fala, Lugar, Troca};
+use zylos_cerebro::busca::{self, Lugar, Troca};
 use zylos_empresa::Loja;
 use zylos_gateway::busca_conversas::{para_mostrar, Achado, BuscaConversas};
 use zylos_gateway::identidade::Identidade;
@@ -31,8 +30,6 @@ use zylos_gateway::threads_api::{ThreadsError, ThreadsStore, MAX_CONTENT};
 const ORIGEM: &str = "https://huggingface.co/datasets/huggingface/recall-eval/resolve/d2ae06c020a1e5b2ee07534b4ddc4b15ca4838aa";
 const ARQUIVOS: [&str; 3] = ["questions-pt.jsonl", "sessions-pt.jsonl", "traces.parquet"];
 const PRIMEIROS: usize = 8;
-/// Quantos achados de cada lista o reordenador e a fusão recebem.
-const CANDIDATOS: usize = 50;
 
 type Erro = Box<dyn std::error::Error>;
 
@@ -76,221 +73,59 @@ async fn main() -> Result<(), Erro> {
 
     let vazia = tempfile::tempdir()?;
     let loja = Loja::nova(vazia.path());
-    let busca = BuscaConversas::open(":memory:")?;
-    let procurar = |q: &str| busca.buscar_pergunta(&loja, &threads, &quem, q, 30);
+    let mut busca = BuscaConversas::open(":memory:")?;
+    let com_sentido = std::env::var("ZYLOS_REGUA_SENTIDO").is_ok_and(|v| v == "1");
+    if com_sentido {
+        busca = busca.com_sentido(zylos_rag::desta_maquina(&|n| std::env::var(n).ok()));
+    }
+    let procurar = |q: &str, vetor: Option<&[f32]>| {
+        busca.buscar_pergunta(&loja, &threads, &quem, q, vetor, 30)
+    };
     let inicio = Instant::now();
-    procurar("primeira busca")?;
-    println!("índice montado em {:.1?}\n", inicio.elapsed());
+    procurar("primeira busca", None)?;
+    println!("índice montado em {:.1?}", inicio.elapsed());
 
-    let mut so_a_mensagem = Vec::new();
-    let mut com_a_troca = Vec::new();
-    let mut na_lista_unica = Vec::new();
+    let (mut so_a_mensagem, mut com_a_troca) = (Vec::new(), Vec::new());
     let inicio = Instant::now();
     for p in &perguntas {
-        let mut achados = procurar(&p.question)?;
-        let com_troca = para_mostrar(achados.clone());
-        na_lista_unica.push(pela_lista_unica(&p.question, &com_troca).await);
-        com_a_troca.push(com_troca);
+        let mut achados = procurar(&p.question, None)?;
+        com_a_troca.push(para_mostrar(achados.clone()));
         achados.iter_mut().for_each(|a| a.troca = None);
         so_a_mensagem.push(achados);
     }
-    println!(
-        "{:.1?} por pergunta",
-        inicio.elapsed() / perguntas.len() as u32
-    );
-    for (nome, achados) in [
-        ("mensagem", so_a_mensagem),
-        ("troca", com_a_troca),
-        ("lista-unica", na_lista_unica),
-    ] {
-        let saida = pasta.join(format!("achados-{nome}.jsonl"));
-        println!(
-            "{nome}: {}",
-            dar_nota(&perguntas, achados, &de_onde, &saida)?
-        );
-    }
-    if std::env::var("ZYLOS_REGUA_SENTIDO").is_ok_and(|v| v == "1") {
-        let palavras = perguntas
-            .iter()
-            .map(|p| busca.buscar_pergunta(&loja, &threads, &quem, &p.question, 2 * CANDIDATOS))
-            .collect::<Result<Vec<_>, _>>()?;
-        let palavras = palavras.into_iter().map(para_mostrar).collect();
-        medir_sentido(
-            &perguntas,
-            palavras,
-            &trocas(&threads, &quem)?,
-            &de_onde,
-            pasta,
-        )
-        .await?;
-    }
-    Ok(())
-}
+    let media = |inicio: Instant| inicio.elapsed() / perguntas.len() as u32;
+    println!("{:.1?} por pergunta\n", media(inicio));
+    let mut notas = vec![("mensagem", so_a_mensagem), ("troca", com_a_troca)];
 
-/// As notas da F89.4c. `palavras` são os achados por palavras de cada pergunta.
-async fn medir_sentido(
-    perguntas: &[Pergunta],
-    palavras: Vec<Vec<Achado>>,
-    trocas: &[Achado],
-    de_onde: &HashMap<String, Mensagem>,
-    pasta: &Path,
-) -> Result<(), Erro> {
-    for n in [PRIMEIROS, 20, CANDIDATOS, 2 * CANDIDATOS] {
-        let tem = |(p, lista): &(&Pergunta, &Vec<Achado>)| {
-            let mut ids = lista.iter().take(n).flat_map(ids_mostrados);
-            ids.any(|id| p.gold.contains(&de_onde[id]))
-        };
-        let quantas = perguntas.iter().zip(&palavras).filter(tem).count();
-        println!("por palavras, a certa está entre as {n} primeiras em {quantas}");
-    }
-
-    let ambiente = |n: &str| std::env::var(n).ok();
-    let modelo = zylos_rag::desta_maquina(&ambiente);
-    let reordenador = zylos_rag::reordenador_do_ambiente(&ambiente).ok_or("falta o reordenador")?;
-    println!("{} e {}", modelo.nome(), reordenador.nome());
-    let textos: Vec<String> = trocas.iter().map(texto_da_troca).collect();
-    let inicio = Instant::now();
-    let mut vetores = Vec::with_capacity(textos.len());
-    for lote in textos.chunks(16) {
-        vetores.extend(modelo.vetores(lote).await?);
-    }
-    println!(
-        "{} trocas viram vetor em {:.1?}",
-        trocas.len(),
-        inicio.elapsed()
-    );
-
-    let mut notas: [(&str, Vec<Vec<Achado>>); 4] = [
-        ("palavras-reordenar", Vec::new()),
-        ("sentido", Vec::new()),
-        ("sentido-palavras", Vec::new()),
-        ("sentido-palavras-reordenar", Vec::new()),
-    ];
-    let mut reordenando = std::time::Duration::ZERO;
-    for (p, mut palavras) in perguntas.iter().zip(palavras) {
-        palavras.truncate(CANDIDATOS);
-        let consulta = modelo
-            .vetores_consulta(std::slice::from_ref(&p.question))
-            .await?;
-        let consulta = consulta.first().ok_or("a pergunta não virou vetor")?;
-        let semelhanca = vetores
-            .iter()
-            .map(|v| zylos_rag::cosseno(consulta, v))
-            .collect();
-        let sentido = melhores(trocas, semelhanca);
-        let juntas = juntar(&palavras, &sentido);
+    if com_sentido {
         let inicio = Instant::now();
-        for (i, lista) in [(0, &palavras), (3, &juntas)] {
-            let textos: Vec<String> = lista.iter().map(texto_da_troca).collect();
-            let relevancia = reordenador.notas(&p.question, &textos).await?;
-            notas[i].1.push(melhores(lista, relevancia));
+        busca.calcular_vetores(false).await?;
+        println!("trocas viram vetor em {:.1?}", inicio.elapsed());
+        let mut pelo_sentido = Vec::new();
+        let inicio = Instant::now();
+        for p in &perguntas {
+            let vetor = busca.vetor_da_pergunta(&p.question).await;
+            let vetor = vetor.ok_or("a pergunta não virou vetor")?;
+            pelo_sentido.push(para_mostrar(procurar(&p.question, Some(&vetor))?));
         }
-        reordenando += inicio.elapsed();
-        notas[1].1.push(sentido);
-        notas[2].1.push(juntas);
+        println!("{:.1?} por pergunta, com o sentido\n", media(inicio));
+        notas.push(("sentido", pelo_sentido));
     }
-    println!(
-        "{:.1?} para reordenar {CANDIDATOS}",
-        reordenando / (2 * perguntas.len() as u32)
-    );
     for (nome, achados) in notas {
-        let saida = pasta.join(format!("achados-{nome}.jsonl"));
-        println!("{nome}: {}", dar_nota(perguntas, achados, de_onde, &saida)?);
+        let mut na_lista_unica = Vec::new();
+        for (p, a) in perguntas.iter().zip(&achados) {
+            na_lista_unica.push(pela_lista_unica(&p.question, a).await);
+        }
+        for (nome, achados) in [
+            (nome.to_string(), achados),
+            (format!("{nome}-lista-unica"), na_lista_unica),
+        ] {
+            let saida = pasta.join(format!("achados-{nome}.jsonl"));
+            let nota = dar_nota(&perguntas, achados, &de_onde, &saida)?;
+            println!("{nome}: {nota}");
+        }
     }
     Ok(())
-}
-
-/// Cada pedido da pessoa, com a última resposta e o que ela disse depois.
-fn trocas(threads: &ThreadsStore, quem: &Identidade) -> Result<Vec<Achado>, Erro> {
-    let mut trocas: Vec<Achado> = Vec::new();
-    for t in threads.list(quem).map_err(falha)? {
-        let desta = trocas.len();
-        for m in threads.messages(quem, &t.id).map_err(falha)? {
-            let fala = Fala {
-                mensagem: m.id.clone(),
-                texto: m.content.clone(),
-            };
-            let aberta = trocas[desta..].last_mut().and_then(|a| a.troca.as_mut());
-            match (m.role.as_str(), aberta) {
-                ("assistant", Some(aberta)) => aberta.resposta = Some(fala),
-                ("user", aberta) => {
-                    if let Some(aberta) = aberta {
-                        aberta.seguinte = Some(fala);
-                    }
-                    trocas.push(Achado {
-                        projeto: None,
-                        titulo: t.name.clone(),
-                        conversa: None,
-                        thread: Some(t.id.clone()),
-                        mensagem: m.id,
-                        papel: "pessoa".into(),
-                        em: m.created_at,
-                        trecho: m.content.chars().take(400).collect(),
-                        texto: String::new(),
-                        troca: Some(Troca::default()),
-                    });
-                }
-                _ => {}
-            }
-        }
-    }
-    // Corta as falas como a tela; uma por vez, para nenhuma sair por já estar na vizinha.
-    Ok(trocas
-        .into_iter()
-        .flat_map(|a| para_mostrar(vec![a]))
-        .collect())
-}
-
-/// O que o modelo lê de um achado: o pedido, o trecho e a resposta.
-fn texto_da_troca(a: &Achado) -> String {
-    let troca = a.troca.as_ref();
-    let fala = |f: Option<&Fala>| f.map(|f| f.texto.clone());
-    [
-        fala(troca.and_then(|t| t.pergunta.as_ref())),
-        Some(a.trecho.clone()),
-        fala(troca.and_then(|t| t.resposta.as_ref())),
-    ]
-    .into_iter()
-    .flatten()
-    .collect::<Vec<_>>()
-    .join("\n")
-}
-
-/// Os [`CANDIDATOS`] de maior nota, do maior para o menor.
-fn melhores(achados: &[Achado], notas: Vec<f32>) -> Vec<Achado> {
-    let mut ordem: Vec<(f32, &Achado)> = notas.into_iter().zip(achados).collect();
-    ordem.sort_by(|a, b| b.0.total_cmp(&a.0));
-    ordem.truncate(CANDIDATOS);
-    ordem.into_iter().map(|(_, a)| a.clone()).collect()
-}
-
-/// As duas listas numa só. A mesma troca achada nas duas soma; fica o achado por palavras, que
-/// mostra o trecho exato.
-fn juntar(palavras: &[Achado], sentido: &[Achado]) -> Vec<Achado> {
-    let abre = |a: &Achado| {
-        let pergunta = a.troca.as_ref().and_then(|t| t.pergunta.as_ref());
-        pergunta.map_or(&a.mensagem, |f| &f.mensagem).clone()
-    };
-    let mut unicos: Vec<&Achado> = Vec::new();
-    let mut posicao: HashMap<String, usize> = HashMap::new();
-    let listas = [palavras, sentido].map(|lista| {
-        let mut vistas = Vec::new();
-        for a in lista {
-            let i = *posicao.entry(abre(a)).or_insert_with(|| {
-                unicos.push(a);
-                unicos.len() - 1
-            });
-            if !vistas.contains(&i) {
-                vistas.push(i);
-            }
-        }
-        vistas
-    });
-    zylos_rag::rrf(&listas, 60.0)
-        .into_iter()
-        .take(CANDIDATOS)
-        .map(|(i, _)| unicos[i].clone())
-        .collect()
 }
 
 /// As mensagens que um achado mostra: a dele e as falas em volta.

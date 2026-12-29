@@ -8,6 +8,7 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use zylos_bancos_locais::access::Access;
 use zylos_bancos_locais::dbf::Dbf;
 use zylos_bancos_locais::servidores::{Endereco, Remoto};
 use zylos_bancos_locais::sqlite::Sqlite;
@@ -33,6 +34,11 @@ pub enum Origem {
     /// dBase guarda uma tabela por arquivo: a origem é a pasta.
     Dbf {
         pasta: PathBuf,
+        codificacao: Option<String>,
+    },
+    /// `.mdb` do Access 97 a 2003. A codificação só vale para o Access 97.
+    Access {
+        arquivo: PathBuf,
         codificacao: Option<String>,
     },
     /// O NOME do segredo com o endereço, nunca o endereço.
@@ -75,6 +81,14 @@ pub fn abrir(
             &dentro(a, pasta)?,
             t.bytes,
             codificacao.clone(),
+        )?),
+        Origem::Access {
+            arquivo,
+            codificacao,
+        } => Box::new(Access::abrir(
+            &dentro(a, arquivo)?,
+            t.bytes,
+            codificacao.as_deref(),
         )?),
         Origem::Servidor { segredo } => {
             let endereco = endereco.ok_or_else(|| {
@@ -437,6 +451,22 @@ mod testes {
     }
 
     #[test]
+    fn access_antigo_pelo_pedido_em_json() {
+        let d = tempfile::tempdir().unwrap();
+        let gz: &[u8] = include_bytes!(
+            "../../zylos-bancos-locais/tests/dados/access/fixedTextTestV2000.mdb.gz"
+        );
+        let mut mdb = std::fs::File::create(d.path().join("loja.mdb")).unwrap();
+        std::io::copy(&mut flate2::read::GzDecoder::new(gz), &mut mdb).unwrap();
+        let origem = serde_json::json!({"tipo": "access", "arquivo": d.path().join("loja.mdb")});
+        let origem: Origem = serde_json::from_value(origem).unwrap();
+        let b = abrir(&autorizar(d.path()), &origem, None, &Tetos::default()).unwrap();
+        let t = b.tabelas().unwrap();
+        assert_eq!(t.len(), 1);
+        assert_eq!(b.ler(&t[0].nome, None, 10).unwrap().linhas.len(), 2);
+    }
+
+    #[test]
     fn fora_da_autorizacao_e_segredo_que_falta() {
         let (d, fora) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         let a = autorizar(d.path());
@@ -446,6 +476,13 @@ mod testes {
         assert_eq!(
             abre(Origem::Sqlite {
                 arquivo: fora.path().join("x.db")
+            }),
+            ClasseErro::Acesso
+        );
+        assert_eq!(
+            abre(Origem::Access {
+                arquivo: fora.path().join("x.db"),
+                codificacao: None
             }),
             ClasseErro::Acesso
         );

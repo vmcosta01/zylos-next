@@ -26,7 +26,7 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 
 use crate::prova::normaliza;
-use crate::verificar::{verificar, Acervo, Veredito};
+use crate::verificar::{verificar_na_data, Acervo, Veredito};
 
 /// Marca do que não foi verificado.
 pub const VERIFICAR: &str = "[VERIFICAR]";
@@ -54,6 +54,9 @@ pub struct Grafo {
     /// Páginas dos autos, para conferir as remissões a fls.
     #[serde(default)]
     pub paginas_dos_autos: Option<u32>,
+    /// O ano em que os fatos aconteceram: a lei citada é conferida contra ele (F66.7).
+    #[serde(default)]
+    pub ano_fatos: Option<i32>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
@@ -476,14 +479,21 @@ pub fn produzir(g: &Grafo, acervo: Option<&Acervo>) -> Produto {
         detalhe: a_verificar.join(" | "),
     });
     if let Some(ac) = acervo {
-        let r = verificar(&texto(&blocos), ac);
-        let ruins: Vec<String> = r
+        let r = verificar_na_data(&texto(&blocos), ac, g.ano_fatos);
+        let mut ruins: Vec<String> = r
             .itens
             .iter()
             .filter(|i| !matches!(i.veredito, Veredito::Confirmada { .. }))
-            .map(|i| i.citacao.texto.clone())
+            .map(|i| match &i.veredito {
+                Veredito::ForaDaVigencia { motivo } => format!("{}: {motivo}", i.citacao.texto),
+                _ => i.citacao.texto.clone(),
+            })
             .collect();
         let ok = ruins.is_empty() && r.nao_classificadas.is_empty() && !r.acervo_degradado;
+        // Não derruba a peça, mas o certificado não pode calar o que não conferiu.
+        if g.ano_fatos.is_none() && r.itens.iter().any(|i| i.citacao.artigo.is_some()) {
+            ruins.push("vigência não conferida: falta `ano_fatos` no grafo".into());
+        }
         provas.push(Prova {
             item: "citações conferidas no acervo".into(),
             estado: if ok { "observado" } else { "verificar" },

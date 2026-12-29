@@ -341,6 +341,7 @@ impl Delegador for FilhaDeVerdade {
             gasto: e.gasto,
             fontes_lidas: vec![],
             segundos_parado: 0.0,
+            sem_testar: false,
         }
     }
 }

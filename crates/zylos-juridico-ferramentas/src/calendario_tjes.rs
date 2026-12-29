@@ -7,9 +7,13 @@ use std::path::Path;
 use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
-use chrono::{DateTime, Datelike, Local, NaiveDate};
+use chrono::{DateTime, Datelike, Local, NaiveDate, TimeDelta, Utc};
+use serde::{Deserialize, Serialize};
+use zylos_juridico::calendario::Calendario;
 use zylos_juridico::calendario_tribunal::{atualizar, embutido, escrever, ler, Dia};
+use zylos_juridico::feriados_municipais::{self, Municipal};
 use zylos_juridico::feriados_tjes::{atos_de_prazo, ler_pagina, Ato};
+use zylos_juridico::normas::sem_acento;
 
 use crate::djen::gravar_atomico;
 
@@ -17,6 +21,8 @@ const FERIADOS: &str = "https://www.tjes.jus.br/institucional/setores/sgp/feriad
 const ATOS: &str = "https://www.tjes.jus.br/publicacoes/atos-normativos-tjes/atos-normativos-";
 const CALENDARIO: &str = "calendario-tjes.txt";
 const LISTA_ATOS: &str = "atos-tjes.txt";
+const MUNICIPAIS: &str = "https://www.tjes.jus.br/consultas/feriados/feriados-municipais/";
+const LISTA_MUNICIPAIS: &str = "municipais-tjes.json";
 const VALIDADE: Duration = Duration::from_secs(24 * 60 * 60);
 const MAX_BYTES: usize = 3 * 1024 * 1024;
 const MAX_ATOS: usize = 5;
@@ -29,6 +35,14 @@ pub fn salvo(pasta: &Path) -> Vec<Dia> {
         Ok(Ok(dias)) if !dias.is_empty() => atualizar(&do_programa, &dias),
         _ => do_programa,
     }
+}
+
+fn cliente() -> Result<reqwest::Client> {
+    let cliente = reqwest::Client::builder()
+        .timeout(Duration::from_secs(20))
+        .user_agent("zylos-djen")
+        .build()?;
+    Ok(cliente)
 }
 
 async fn baixar(cliente: &reqwest::Client, url: &str) -> Result<String> {
@@ -78,10 +92,7 @@ pub async fn renovar(pasta: &Path, hoje: NaiveDate) -> Option<String> {
         return None;
     }
     let tentar = async {
-        let cliente = reqwest::Client::builder()
-            .timeout(Duration::from_secs(20))
-            .user_agent("zylos-djen")
-            .build()?;
+        let cliente = cliente()?;
         let ano = hoje.year();
         // Os atos primeiro: o calendário gravado é o que marca o dia como renovado.
         let atos = atos_de_prazo(&baixar(&cliente, &format!("{ATOS}{ano}/")).await?);
@@ -95,6 +106,98 @@ pub async fn renovar(pasta: &Path, hoje: NaiveDate) -> Option<String> {
     Some(format!(
         "não consegui atualizar o calendário do TJES ({erro:#}); usei {usado}"
     ))
+}
+
+/// A lista municipal como ficou no disco.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ListaMunicipal {
+    pub lida_em: Option<DateTime<Utc>>,
+    pub erro: Option<String>,
+    pub itens: Vec<Municipal>,
+}
+
+/// Lê o arquivo de feriados municipais; sem arquivo ou ilegível, a lista vazia.
+pub fn municipais(pasta: &Path) -> ListaMunicipal {
+    fs::read_to_string(pasta.join(LISTA_MUNICIPAIS))
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default()
+}
+
+/// Renova a lista municipal se ela tem mais de um dia. Fora do ar, a antiga fica, com o erro.
+pub async fn renovar_municipais(pasta: &Path) -> Result<()> {
+    let idade = municipais(pasta).lida_em.map(|t| Utc::now() - t);
+    if idade.is_some_and(|i| i < TimeDelta::days(1)) {
+        return Ok(());
+    }
+    renovar_municipais_em(pasta, MUNICIPAIS).await
+}
+
+async fn renovar_municipais_em(pasta: &Path, url: &str) -> Result<()> {
+    let ler = async {
+        let html = baixar(&cliente()?, url).await?;
+        feriados_municipais::ler_pagina(&html).map_err(anyhow::Error::msg)
+    };
+    let lista = match ler.await {
+        Ok(itens) => ListaMunicipal {
+            lida_em: Some(Utc::now()),
+            erro: None,
+            itens,
+        },
+        Err(e) => ListaMunicipal {
+            erro: Some(format!("{e:#}")),
+            ..municipais(pasta)
+        },
+    };
+    gravar_atomico(&pasta.join(LISTA_MUNICIPAIS), &serde_json::to_vec(&lista)?)
+}
+
+/// Os avisos da lista municipal para o órgão, entre as datas.
+pub fn avisos_municipais(
+    lista: &ListaMunicipal,
+    orgao: &str,
+    inicio: NaiveDate,
+    fim: NaiveDate,
+    cal: &Calendario,
+) -> Vec<String> {
+    let mut avisos = Vec::new();
+    match lista.lida_em {
+        None => avisos.push(format!(
+            "feriados municipais: lista do TJES não consultada ({})",
+            lista.erro.as_deref().unwrap_or("ainda não consultada")
+        )),
+        Some(lida_em) if lista.erro.is_some() => avisos.push(format!(
+            "feriados municipais: lista do TJES não consultada hoje ({}); usei a de {}",
+            lista.erro.as_deref().unwrap_or("erro desconhecido"),
+            lida_em.format("%d/%m/%Y")
+        )),
+        _ => {}
+    }
+    for m in feriados_municipais::no_periodo(&lista.itens, orgao, inicio, fim, cal) {
+        let periodo = if m.inicio == m.fim {
+            m.inicio.format("%d/%m/%Y").to_string()
+        } else {
+            format!(
+                "{} a {}",
+                m.inicio.format("%d/%m/%Y"),
+                m.fim.format("%d/%m/%Y")
+            )
+        };
+        let aviso = format!(
+            "a lista de feriados municipais do TJES traz, para {}, {}: {}. Pode ser feriado, bloqueio de pauta ou férias: não entrou na conta, confira ({})",
+            m.comarca.to_uppercase(),
+            periodo,
+            m.motivo,
+            MUNICIPAIS
+        );
+        avisos.push(if sem_acento(&m.motivo).contains("suspensao") {
+            format!("ATENÇÃO, possível suspensão de prazo: {aviso}")
+        } else {
+            aviso
+        });
+    }
+    avisos
 }
 
 /// Os atos do ano que mexem em prazo e não estão no calendário, do mais novo ao mais velho.
@@ -120,6 +223,106 @@ pub fn atos_a_conferir(pasta: &Path) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sem_arquivo() {
+        let pasta = tempfile::tempdir().unwrap();
+        let lista = municipais(pasta.path());
+        assert!(lista.itens.is_empty());
+        assert_eq!(lista.lida_em, None);
+        assert_eq!(lista.erro, None);
+    }
+
+    #[tokio::test]
+    async fn servidor_200_e_depois_500() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let pasta = tempfile::tempdir().unwrap();
+        let ouvinte = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/feriados", ouvinte.local_addr().unwrap());
+        let html = r#"<table>
+<tr><td>Vila Velha</td><td>24/06/2026</td><td>Aniversário</td><td>Lei 1</td></tr>
+<tr><td>Vitória</td><td>20/12/2026 - 06/01/2027</td><td>Recesso</td><td>Lei 2</td></tr>
+<tr><td>Serra</td><td>10/09/2026</td><td>Feriado</td><td>Lei 3</td></tr>
+<tr><td>Aracruz</td><td>15/08/2026</td><td>Festa</td><td>Lei 4</td></tr>
+<tr><td>Cachoeiro</td><td>11/09/2026</td><td>Feriado</td><td>Lei 5</td></tr>
+</table>"#;
+        tokio::spawn(async move {
+            let mut n = 0;
+            while let Ok((mut fluxo, _)) = ouvinte.accept().await {
+                let mut pedido = Vec::new();
+                while !pedido.ends_with(b"\r\n\r\n") {
+                    match fluxo.read_u8().await {
+                        Ok(b) => pedido.push(b),
+                        Err(_) => break,
+                    }
+                }
+                n += 1;
+                let (status, corpo) = if n == 1 {
+                    (200, html.to_string())
+                } else {
+                    (500, String::new())
+                };
+                let texto = format!(
+                    "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{corpo}",
+                    corpo.len()
+                );
+                fluxo.write_all(texto.as_bytes()).await.unwrap();
+            }
+        });
+        renovar_municipais_em(pasta.path(), &url).await.unwrap();
+        let lista = municipais(pasta.path());
+        assert_eq!(lista.itens.len(), 5);
+        assert_eq!(lista.erro, None);
+        let lida_em = lista.lida_em.unwrap();
+        renovar_municipais_em(pasta.path(), &url).await.unwrap();
+        let lista = municipais(pasta.path());
+        assert_eq!(lista.itens.len(), 5);
+        assert_eq!(lista.lida_em, Some(lida_em));
+        assert!(lista.erro.is_some());
+        let avisos = avisos_municipais(
+            &lista,
+            "1ª Vara Cível de Vila Velha",
+            NaiveDate::from_ymd_opt(2026, 6, 24).unwrap(),
+            NaiveDate::from_ymd_opt(2026, 6, 24).unwrap(),
+            &Calendario::default(),
+        );
+        assert!(avisos.iter().any(|a| a.contains("não consultada hoje")));
+    }
+
+    #[tokio::test]
+    async fn servidor_403_na_primeira_vez() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let pasta = tempfile::tempdir().unwrap();
+        let ouvinte = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/feriados", ouvinte.local_addr().unwrap());
+        tokio::spawn(async move {
+            while let Ok((mut fluxo, _)) = ouvinte.accept().await {
+                let mut pedido = Vec::new();
+                while !pedido.ends_with(b"\r\n\r\n") {
+                    match fluxo.read_u8().await {
+                        Ok(b) => pedido.push(b),
+                        Err(_) => break,
+                    }
+                }
+                fluxo
+                    .write_all(b"HTTP/1.1 403 X\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                    .await
+                    .unwrap();
+            }
+        });
+        renovar_municipais_em(pasta.path(), &url).await.unwrap();
+        let lista = municipais(pasta.path());
+        assert_eq!(lista.lida_em, None);
+        let avisos = avisos_municipais(
+            &lista,
+            "1ª Vara Cível de Vila Velha",
+            NaiveDate::from_ymd_opt(2026, 6, 24).unwrap(),
+            NaiveDate::from_ymd_opt(2026, 6, 24).unwrap(),
+            &Calendario::default(),
+        );
+        assert_eq!(avisos.len(), 1);
+        assert!(avisos[0].contains("não consultada"));
+    }
 
     #[test]
     fn sem_arquivo_ou_com_lixo_vale_o_do_programa() -> Result<()> {

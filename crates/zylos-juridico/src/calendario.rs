@@ -69,6 +69,8 @@ pub struct Calendario {
     proprio: Option<bool>,
     /// O processo em que o prazo corre mesmo de 7 a 20 de janeiro.
     sem_suspensao: bool,
+    /// Se o ponto facultativo conta como dia útil.
+    facultativo_util: bool,
 }
 
 /// Por que um dia não conta.
@@ -104,8 +106,13 @@ impl Calendario {
         if !dias.is_empty() && !self.tjes.is_empty() {
             dias.clone_from(&self.tjes);
         }
-        // Na mesma data, o dia sem expediente ganha da simples prorrogação.
-        dias.sort_by_key(|d| d.tipo != Tipo::Prorrogacao);
+        // Na mesma data, quem ganha é o último inserido no mapa: prorrogação primeiro,
+        // facultativo depois, feriado e suspensão por último.
+        dias.sort_by_key(|d| match d.tipo {
+            Tipo::Prorrogacao => 0,
+            Tipo::Facultativo => 1,
+            Tipo::Feriado | Tipo::Suspensao => 2,
+        });
         let valem = dias.into_iter().filter(|d| vale_para(d, orgao));
         cal.dias.extend(valem.map(|d| (d.data, d)));
         cal
@@ -115,6 +122,14 @@ impl Calendario {
     pub fn sem_suspensao(&self) -> Self {
         Self {
             sem_suspensao: true,
+            ..self.clone()
+        }
+    }
+
+    /// O calendário em que o ponto facultativo conta como dia útil.
+    pub fn com_facultativo_util(&self) -> Self {
+        Self {
+            facultativo_util: true,
             ..self.clone()
         }
     }
@@ -158,12 +173,17 @@ impl Calendario {
     fn feriado(&self, d: NaiveDate) -> Option<SemExpediente> {
         let (dia, mes) = (d.day(), d.month());
         // Antes do feriado nacional: aqui vem o ato que o justifica.
-        if self
-            .dias
-            .get(&d)
-            .is_some_and(|x| x.tipo != Tipo::Prorrogacao)
-        {
-            return Some(SemExpediente::Tribunal);
+        if let Some(x) = self.dias.get(&d) {
+            if x.tipo == Tipo::Facultativo && self.facultativo_util {
+                // Só feriado fixo ou informado vale; os móveis não valem nesse dia.
+                if FIXOS.contains(&(dia, mes)) || self.extras.contains(&d) {
+                    return Some(SemExpediente::Tribunal);
+                }
+                return None;
+            }
+            if x.tipo != Tipo::Prorrogacao {
+                return Some(SemExpediente::Tribunal);
+            }
         }
         if FIXOS.contains(&(dia, mes)) {
             return Some(SemExpediente::Feriado);
@@ -176,6 +196,22 @@ impl Calendario {
             }
         }
         self.extras.contains(&d).then_some(SemExpediente::Informado)
+    }
+
+    /// Os pontos facultativos entre as datas que hoje não contam e contariam com
+    /// `facultativo_util`, no formato "20/04 Ponto facultativo (Ato ...)".
+    pub fn facultativos(&self, inicio: NaiveDate, fim: NaiveDate) -> Vec<String> {
+        let util = self.com_facultativo_util();
+        let mut saida = Vec::new();
+        for d in inicio.iter_days().take_while(|d| *d <= fim) {
+            let Some(x) = self.dias.get(&d) else {
+                continue;
+            };
+            if x.tipo == Tipo::Facultativo && !self.util(d) && util.util(d) {
+                saida.push(format!("{} {} ({})", d.format("%d/%m"), x.motivo, x.fonte));
+            }
+        }
+        saida
     }
 
     pub fn util(&self, d: NaiveDate) -> bool {

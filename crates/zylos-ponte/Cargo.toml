@@ -29,5 +29,8 @@ walkdir = "2.5"
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"
 
+[dev-dependencies]
+flate2 = "1"
+
 [lints]
 workspace = true

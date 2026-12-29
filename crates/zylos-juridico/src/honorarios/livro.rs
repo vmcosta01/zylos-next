@@ -11,7 +11,8 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use super::contas::{horas, percentual, reais, valor_das_horas, valor_do_exito, ErroHonorarios};
+use super::contas::{horas, percentual, reais, valor_do_exito, ErroHonorarios};
+use super::regras::{self, Gasto, HoraNova, Janela, Regras, Teto};
 use crate::nfse::{Pedido, Tomador};
 
 /// Periodicidade do honorário fixo do contrato.
@@ -36,6 +37,8 @@ pub struct NovoContrato {
     pub hora_centavos: Option<i64>,
     pub exito_centesimos: Option<i64>,
     pub inicio: NaiveDate,
+    #[serde(default)]
+    pub regras: Regras,
 }
 
 /// Contrato já gravado, com o dia em que foi encerrado, se foi.
@@ -67,6 +70,9 @@ pub enum TipoItem {
     Hora,
     Fixo,
     Exito,
+    Franquia,
+    Teto,
+    Custa,
 }
 
 /// Item de uma prévia ou de uma fatura.
@@ -77,6 +83,8 @@ pub struct Item {
     pub tipo: TipoItem,
     pub descricao: String,
     pub centavos: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minutos: Option<i64>,
 }
 
 /// O que ainda não foi cobrado no período. Não grava nada.
@@ -180,6 +188,18 @@ pub fn pedido_nfse(f: &Fatura, d: &DadosNota) -> Result<Pedido, ErroHonorarios> 
             "o código do serviço não pode ser vazio".to_string(),
         ));
     }
+    let valor = f
+        .itens
+        .iter()
+        .filter(|i| i.tipo != TipoItem::Custa)
+        .try_fold(0i64, |soma, i| soma.checked_add(i.centavos))
+        .ok_or_else(|| ErroHonorarios::Regra("o valor da nota é grande demais".to_string()))?;
+    if valor <= 0 {
+        return Err(ErroHonorarios::Regra(
+            "a fatura só tem custas a reembolsar; não há valor de serviço para nota fiscal"
+                .to_string(),
+        ));
+    }
     let descricao = format!(
         "Honorários advocatícios, fatura {}, de {} a {}",
         f.numero,
@@ -192,8 +212,8 @@ pub fn pedido_nfse(f: &Fatura, d: &DadosNota) -> Result<Pedido, ErroHonorarios> 
         competencia: d.competencia,
         codigo_servico: d.codigo_servico.clone(),
         descricao,
-        valor_centavos: u64::try_from(f.total_centavos).map_err(|_| {
-            ErroHonorarios::Regra("o total da fatura não cabe em nota fiscal".to_string())
+        valor_centavos: u64::try_from(valor).map_err(|_| {
+            ErroHonorarios::Regra("o valor da nota não cabe em nota fiscal".to_string())
         })?,
         tomador: d.tomador.clone(),
         nbs: d.nbs.clone(),
@@ -303,7 +323,8 @@ CREATE TRIGGER IF NOT EXISTS fatura_itens_so_viva
 BEFORE UPDATE ON fatura_itens
 WHEN NOT (NEW.viva = 0 AND OLD.viva = 1 AND NEW.fatura = OLD.fatura
     AND NEW.chave = OLD.chave AND NEW.tipo = OLD.tipo
-    AND NEW.descricao = OLD.descricao AND NEW.centavos = OLD.centavos)
+    AND NEW.descricao = OLD.descricao AND NEW.centavos = OLD.centavos
+    AND NEW.minutos IS OLD.minutos)
 BEGIN
     SELECT RAISE(ABORT, 'item de fatura só pode perder a marca de viva');
 END;
@@ -364,12 +385,68 @@ BEGIN
     SELECT RAISE(ABORT, 'pagamento não pode ser apagado; estorne-o');
 END;
 
-PRAGMA user_version = 1;
+"#;
+
+const VERSAO_2: &str = r#"
+ALTER TABLE contratos ADD COLUMN bloco_minutos INTEGER;
+ALTER TABLE contratos ADD COLUMN franquia_minutos INTEGER;
+ALTER TABLE contratos ADD COLUMN teto_minutos INTEGER;
+ALTER TABLE contratos ADD COLUMN teto_centavos INTEGER;
+ALTER TABLE contratos ADD COLUMN regras_por TEXT NOT NULL DEFAULT 'mes';
+ALTER TABLE fatura_itens ADD COLUMN minutos INTEGER;
+
+DROP TRIGGER IF EXISTS fatura_itens_so_viva;
+CREATE TRIGGER fatura_itens_so_viva
+BEFORE UPDATE ON fatura_itens
+WHEN NOT (NEW.viva = 0 AND OLD.viva = 1 AND NEW.fatura = OLD.fatura
+    AND NEW.chave = OLD.chave AND NEW.tipo = OLD.tipo
+    AND NEW.descricao = OLD.descricao AND NEW.centavos = OLD.centavos
+    AND NEW.minutos IS OLD.minutos)
+BEGIN
+    SELECT RAISE(ABORT, 'item de fatura só pode perder a marca de viva');
+END;
+
+CREATE TABLE IF NOT EXISTS custas (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    contrato INTEGER NOT NULL REFERENCES contratos(id),
+    dia TEXT NOT NULL,
+    centavos INTEGER NOT NULL,
+    descricao TEXT NOT NULL
+);
+
+CREATE TRIGGER IF NOT EXISTS custas_sem_mudar
+BEFORE UPDATE ON custas
+BEGIN
+    SELECT RAISE(ABORT, 'custa anotada não muda; apague e anote de novo');
+END;
+
+CREATE TRIGGER IF NOT EXISTS custas_em_fatura_viva
+BEFORE DELETE ON custas
+WHEN EXISTS (
+    SELECT 1 FROM fatura_itens
+    WHERE tipo = 'custa' AND chave = 'custa:' || OLD.id AND viva = 1
+)
+BEGIN
+    SELECT RAISE(ABORT, 'custa em fatura viva não pode ser apagada');
+END;
+
+CREATE TABLE IF NOT EXISTS cronometros (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    contrato INTEGER NOT NULL REFERENCES contratos(id),
+    descricao TEXT NOT NULL,
+    inicio TEXT NOT NULL,
+    fim TEXT
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS cronometro_um_aberto
+    ON cronometros((1)) WHERE fim IS NULL;
+
+PRAGMA user_version = 2;
 "#;
 
 /// Livro de honorários sobre um banco SQLite.
 pub struct Livro {
-    conn: Connection,
+    pub(super) conn: Connection,
 }
 
 impl Livro {
@@ -397,12 +474,20 @@ impl Livro {
         conn.set_transaction_behavior(rusqlite::TransactionBehavior::Immediate);
         conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;")?;
         let versao: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-        if versao > 1 {
+        if versao > 2 {
             return Err(ErroHonorarios::Regra(format!(
-                "o banco de honorários está na versão {versao}, maior que a 1 que este zylos entende; atualize o zylos"
+                "o banco de honorários está na versão {versao}, maior que a 2 que este zylos entende; atualize o zylos"
             )));
         }
-        conn.execute_batch(ESQUEMA)?;
+        if versao < 2 {
+            let tx = conn.transaction()?;
+            let versao: i64 = tx.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+            if versao < 2 {
+                tx.execute_batch(ESQUEMA)?;
+                tx.execute_batch(VERSAO_2)?;
+            }
+            tx.commit()?;
+        }
         Ok(Self { conn })
     }
 
@@ -453,10 +538,12 @@ impl Livro {
                 ));
             }
         }
+        novo.regras
+            .validar(novo.fixo_centavos.is_some(), novo.hora_centavos.is_some())?;
         let tx = self.conn.transaction()?;
         tx.execute(
-            "INSERT INTO contratos (titulo, cliente, processo, fixo_centavos, fixo_periodicidade, hora_centavos, exito_centesimos, inicio)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            "INSERT INTO contratos (titulo, cliente, processo, fixo_centavos, fixo_periodicidade, hora_centavos, exito_centesimos, inicio, bloco_minutos, franquia_minutos, teto_minutos, teto_centavos, regras_por)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
             params![
                 novo.titulo,
                 novo.cliente,
@@ -469,6 +556,20 @@ impl Livro {
                 novo.hora_centavos,
                 novo.exito_centesimos,
                 novo.inicio.to_string(),
+                novo.regras.bloco_minutos,
+                novo.regras.franquia_minutos,
+                match novo.regras.teto {
+                    Some(Teto::Minutos(v)) => Some(v),
+                    _ => None,
+                },
+                match novo.regras.teto {
+                    Some(Teto::Centavos(v)) => Some(v),
+                    _ => None,
+                },
+                match novo.regras.por {
+                    Janela::Mes => "mes",
+                    Janela::Contrato => "contrato",
+                },
             ],
         )?;
         let id = tx.last_insert_rowid();
@@ -521,7 +622,7 @@ impl Livro {
     /// Todos os contratos, na ordem de criação.
     pub fn contratos(&self) -> Result<Vec<Contrato>, ErroHonorarios> {
         let mut stmt = self.conn.prepare(
-            "SELECT id, titulo, cliente, processo, fixo_centavos, fixo_periodicidade, hora_centavos, exito_centesimos, inicio, encerrado_em
+            "SELECT id, titulo, cliente, processo, fixo_centavos, fixo_periodicidade, hora_centavos, exito_centesimos, inicio, encerrado_em, bloco_minutos, franquia_minutos, teto_minutos, teto_centavos, regras_por
              FROM contratos ORDER BY id",
         )?;
         let contratos = stmt.query_map([], linha_contrato)?;
@@ -544,72 +645,8 @@ impl Livro {
         hoje: NaiveDate,
     ) -> Result<i64, ErroHonorarios> {
         validar_quem(quem)?;
-        if descricao.trim().is_empty() {
-            return Err(ErroHonorarios::Regra(
-                "a descrição da hora não pode ser vazia".to_string(),
-            ));
-        }
-        if !(1..=1440).contains(&minutos) {
-            return Err(ErroHonorarios::Regra(
-                "os minutos precisam ser de 1 a 1440 (24 horas)".to_string(),
-            ));
-        }
-        if dia > hoje {
-            return Err(ErroHonorarios::Regra(
-                "não dá para anotar hora no futuro".to_string(),
-            ));
-        }
         let tx = self.conn.transaction()?;
-        let c = buscar_contrato(&tx, contrato)?;
-        if dia < c.dados.inicio {
-            return Err(ErroHonorarios::Regra(
-                "a hora não pode ser antes do início do contrato".to_string(),
-            ));
-        }
-        if let Some(encerrado) = c.encerrado_em {
-            if dia > encerrado {
-                return Err(ErroHonorarios::Regra(
-                    "o contrato está encerrado e não recebe hora depois do encerramento"
-                        .to_string(),
-                ));
-            }
-        }
-        let no_dia: i64 = tx.query_row(
-            "SELECT COALESCE(SUM(minutos), 0) FROM horas WHERE contrato = ?1 AND dia = ?2",
-            params![contrato, dia.to_string()],
-            |r| r.get(0),
-        )?;
-        if no_dia + minutos > 1440 {
-            return Err(ErroHonorarios::Regra(format!(
-                "o dia passaria de 24 horas: já há {} anotadas nele",
-                horas(no_dia)
-            )));
-        }
-        let centavos_hora = match c.dados.hora_centavos {
-            Some(v) => v,
-            None => {
-                return Err(ErroHonorarios::Regra(
-                    "este contrato não tem valor de hora".to_string(),
-                ))
-            }
-        };
-        tx.execute(
-            "INSERT INTO horas (contrato, dia, minutos, descricao, centavos_hora) VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![contrato, dia.to_string(), minutos, descricao, centavos_hora],
-        )?;
-        let id = tx.last_insert_rowid();
-        registrar(
-            &tx,
-            quem,
-            "hora anotada",
-            &format!("hora {id}"),
-            &format!(
-                "{}, {}, {}",
-                dia.format("%d/%m/%Y"),
-                horas(minutos),
-                descricao
-            ),
-        )?;
+        let id = gravar_horas(&tx, quem, contrato, dia, minutos, descricao, hoje)?;
         tx.commit()?;
         Ok(id)
     }
@@ -835,17 +872,14 @@ impl Livro {
         let numero = tx.last_insert_rowid();
         for item in &previa.itens {
             tx.execute(
-                "INSERT INTO fatura_itens (fatura, chave, tipo, descricao, centavos, viva) VALUES (?1, ?2, ?3, ?4, ?5, 1)",
+                "INSERT INTO fatura_itens (fatura, chave, tipo, descricao, centavos, minutos, viva) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1)",
                 params![
                     numero,
                     item.chave,
-                    match item.tipo {
-                        TipoItem::Hora => "hora",
-                        TipoItem::Fixo => "fixo",
-                        TipoItem::Exito => "exito",
-                    },
+                    tipo_texto(item.tipo),
                     item.descricao,
                     item.centavos,
+                    item.minutos,
                 ],
             )?;
         }
@@ -1076,7 +1110,83 @@ impl Livro {
     }
 }
 
-fn validar_quem(quem: &str) -> Result<(), ErroHonorarios> {
+pub(super) fn gravar_horas(
+    tx: &rusqlite::Transaction<'_>,
+    quem: &str,
+    contrato: i64,
+    dia: NaiveDate,
+    minutos: i64,
+    descricao: &str,
+    hoje: NaiveDate,
+) -> Result<i64, ErroHonorarios> {
+    if descricao.trim().is_empty() {
+        return Err(ErroHonorarios::Regra(
+            "a descrição da hora não pode ser vazia".to_string(),
+        ));
+    }
+    if !(1..=1440).contains(&minutos) {
+        return Err(ErroHonorarios::Regra(
+            "os minutos precisam ser de 1 a 1440 (24 horas)".to_string(),
+        ));
+    }
+    if dia > hoje {
+        return Err(ErroHonorarios::Regra(
+            "não dá para anotar hora no futuro".to_string(),
+        ));
+    }
+    let c = buscar_contrato(tx, contrato)?;
+    if dia < c.dados.inicio {
+        return Err(ErroHonorarios::Regra(
+            "a hora não pode ser antes do início do contrato".to_string(),
+        ));
+    }
+    if let Some(encerrado) = c.encerrado_em {
+        if dia > encerrado {
+            return Err(ErroHonorarios::Regra(
+                "o contrato está encerrado e não recebe hora depois do encerramento".to_string(),
+            ));
+        }
+    }
+    let no_dia: i64 = tx.query_row(
+        "SELECT COALESCE(SUM(minutos), 0) FROM horas WHERE contrato = ?1 AND dia = ?2",
+        params![contrato, dia.to_string()],
+        |r| r.get(0),
+    )?;
+    if no_dia + minutos > 1440 {
+        return Err(ErroHonorarios::Regra(format!(
+            "o dia passaria de 24 horas: já há {} anotadas nele",
+            horas(no_dia)
+        )));
+    }
+    let centavos_hora = match c.dados.hora_centavos {
+        Some(v) => v,
+        None => {
+            return Err(ErroHonorarios::Regra(
+                "este contrato não tem valor de hora".to_string(),
+            ))
+        }
+    };
+    tx.execute(
+        "INSERT INTO horas (contrato, dia, minutos, descricao, centavos_hora) VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![contrato, dia.to_string(), minutos, descricao, centavos_hora],
+    )?;
+    let id = tx.last_insert_rowid();
+    registrar(
+        tx,
+        quem,
+        "hora anotada",
+        &format!("hora {id}"),
+        &format!(
+            "{}, {}, {}",
+            dia.format("%d/%m/%Y"),
+            horas(minutos),
+            descricao
+        ),
+    )?;
+    Ok(id)
+}
+
+pub(super) fn validar_quem(quem: &str) -> Result<(), ErroHonorarios> {
     if quem.trim().is_empty() {
         return Err(ErroHonorarios::Regra(
             "quem fez a ação não pode ser vazio".to_string(),
@@ -1085,7 +1195,7 @@ fn validar_quem(quem: &str) -> Result<(), ErroHonorarios> {
     Ok(())
 }
 
-fn validar_motivo(motivo: &str) -> Result<(), ErroHonorarios> {
+pub(super) fn validar_motivo(motivo: &str) -> Result<(), ErroHonorarios> {
     if motivo.trim().is_empty() {
         return Err(ErroHonorarios::Regra(
             "o motivo não pode ser vazio".to_string(),
@@ -1108,7 +1218,7 @@ fn validar_periodo(de: NaiveDate, ate: NaiveDate) -> Result<(), ErroHonorarios> 
     Ok(())
 }
 
-fn parse_dia(texto: &str) -> Result<NaiveDate, rusqlite::Error> {
+pub(super) fn parse_dia(texto: &str) -> Result<NaiveDate, rusqlite::Error> {
     NaiveDate::parse_from_str(texto, "%Y-%m-%d").map_err(|e| {
         rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(e))
     })
@@ -1118,6 +1228,11 @@ fn linha_contrato(r: &rusqlite::Row<'_>) -> Result<Contrato, rusqlite::Error> {
     let periodicidade = match r.get::<_, String>(5)?.as_str() {
         "mensal" => Periodicidade::Mensal,
         _ => Periodicidade::Unico,
+    };
+    let teto = match (r.get::<_, Option<i64>>(12)?, r.get::<_, Option<i64>>(13)?) {
+        (Some(v), _) => Some(Teto::Minutos(v)),
+        (_, Some(v)) => Some(Teto::Centavos(v)),
+        _ => None,
     };
     Ok(Contrato {
         id: r.get(0)?,
@@ -1130,6 +1245,15 @@ fn linha_contrato(r: &rusqlite::Row<'_>) -> Result<Contrato, rusqlite::Error> {
             hora_centavos: r.get(6)?,
             exito_centesimos: r.get(7)?,
             inicio: parse_dia(&r.get::<_, String>(8)?)?,
+            regras: Regras {
+                bloco_minutos: r.get(10)?,
+                franquia_minutos: r.get(11)?,
+                teto,
+                por: match r.get::<_, String>(14)?.as_str() {
+                    "contrato" => Janela::Contrato,
+                    _ => Janela::Mes,
+                },
+            },
         },
         encerrado_em: r
             .get::<_, Option<String>>(9)?
@@ -1138,9 +1262,9 @@ fn linha_contrato(r: &rusqlite::Row<'_>) -> Result<Contrato, rusqlite::Error> {
     })
 }
 
-fn buscar_contrato(conn: &Connection, id: i64) -> Result<Contrato, ErroHonorarios> {
+pub(super) fn buscar_contrato(conn: &Connection, id: i64) -> Result<Contrato, ErroHonorarios> {
     let mut stmt = conn.prepare(
-        "SELECT id, titulo, cliente, processo, fixo_centavos, fixo_periodicidade, hora_centavos, exito_centesimos, inicio, encerrado_em
+        "SELECT id, titulo, cliente, processo, fixo_centavos, fixo_periodicidade, hora_centavos, exito_centesimos, inicio, encerrado_em, bloco_minutos, franquia_minutos, teto_minutos, teto_centavos, regras_por
          FROM contratos WHERE id = ?1",
     )?;
     let contrato = stmt.query_row(params![id], linha_contrato).optional()?;
@@ -1243,7 +1367,7 @@ fn buscar_fatura(conn: &Connection, numero: i64) -> Result<FaturaLinha, ErroHono
     f.ok_or_else(|| ErroHonorarios::Regra(format!("fatura {numero} não encontrada")))
 }
 
-fn em_fatura_viva(conn: &Connection, chave: &str) -> Result<bool, ErroHonorarios> {
+pub(super) fn em_fatura_viva(conn: &Connection, chave: &str) -> Result<bool, ErroHonorarios> {
     let n: i64 = conn.query_row(
         "SELECT COUNT(*) FROM fatura_itens WHERE chave = ?1 AND viva = 1",
         params![chave],
@@ -1252,7 +1376,7 @@ fn em_fatura_viva(conn: &Connection, chave: &str) -> Result<bool, ErroHonorarios
     Ok(n > 0)
 }
 
-fn registrar(
+pub(super) fn registrar(
     tx: &rusqlite::Transaction<'_>,
     quem: &str,
     acao: &str,
@@ -1272,7 +1396,32 @@ fn montar_previa(
     de: NaiveDate,
     ate: NaiveDate,
 ) -> Result<Previa, ErroHonorarios> {
-    let mut itens = Vec::new();
+    let periodo = params![contrato.id, de.to_string(), ate.to_string()];
+
+    let mut stmt = conn.prepare(
+        "SELECT id, dia, minutos, descricao, centavos_hora FROM horas
+         WHERE contrato = ?1 AND dia >= ?2 AND dia <= ?3 ORDER BY dia, id",
+    )?;
+    let mut linhas = stmt.query(periodo)?;
+    let mut novas: Vec<HoraNova> = Vec::new();
+    while let Some(r) = linhas.next()? {
+        let (id, minutos, descricao, centavos_hora): (i64, i64, String, i64) =
+            (r.get(0)?, r.get(2)?, r.get(3)?, r.get(4)?);
+        let dia = parse_dia(&r.get::<_, String>(1)?)?;
+        if !em_fatura_viva(conn, &format!("hora:{id}"))? {
+            novas.push(HoraNova {
+                id,
+                dia,
+                minutos,
+                descricao,
+                centavos_hora,
+            });
+        }
+    }
+    let mut itens = regras::itens(contrato.id, &contrato.dados.regras, &novas, |janela| {
+        gasto_da_janela(conn, contrato.id, janela)
+    })?;
+
     // O que já está em fatura viva fica de fora.
     let mut cobrar = |chave: String, tipo, descricao, centavos| -> Result<(), ErroHonorarios> {
         if !em_fatura_viva(conn, &chave)? {
@@ -1281,31 +1430,11 @@ fn montar_previa(
                 tipo,
                 descricao,
                 centavos,
+                minutos: None,
             });
         }
         Ok(())
     };
-    let periodo = params![contrato.id, de.to_string(), ate.to_string()];
-
-    let mut stmt = conn.prepare(
-        "SELECT id, dia, minutos, descricao, centavos_hora FROM horas
-         WHERE contrato = ?1 AND dia >= ?2 AND dia <= ?3 ORDER BY dia, id",
-    )?;
-    let mut linhas = stmt.query(periodo)?;
-    while let Some(r) = linhas.next()? {
-        let (id, minutos, descricao): (i64, i64, String) = (r.get(0)?, r.get(2)?, r.get(3)?);
-        let dia = parse_dia(&r.get::<_, String>(1)?)?;
-        cobrar(
-            format!("hora:{id}"),
-            TipoItem::Hora,
-            format!(
-                "{}, {}, {descricao}",
-                dia.format("%d/%m/%Y"),
-                horas(minutos)
-            ),
-            valor_das_horas(minutos, r.get(4)?)?,
-        )?;
-    }
 
     let c = &contrato.dados;
     match (c.fixo_centavos, c.fixo_periodicidade) {
@@ -1351,6 +1480,25 @@ fn montar_previa(
         }
     }
 
+    let mut stmt = conn.prepare(
+        "SELECT id, dia, centavos, descricao FROM custas
+         WHERE contrato = ?1 AND dia >= ?2 AND dia <= ?3 ORDER BY dia, id",
+    )?;
+    let mut linhas = stmt.query(periodo)?;
+    while let Some(r) = linhas.next()? {
+        let (id, centavos, descricao): (i64, i64, String) = (r.get(0)?, r.get(2)?, r.get(3)?);
+        let dia = parse_dia(&r.get::<_, String>(1)?)?;
+        cobrar(
+            format!("custa:{id}"),
+            TipoItem::Custa,
+            format!(
+                "Custas a reembolsar de {}: {descricao}",
+                dia.format("%d/%m/%Y")
+            ),
+            centavos,
+        )?;
+    }
+
     let total_centavos = itens
         .iter()
         .try_fold(0i64, |soma, i| soma.checked_add(i.centavos))
@@ -1364,9 +1512,63 @@ fn montar_previa(
     })
 }
 
+/// O que as faturas vivas já gastaram da franquia e do teto numa janela ("2026-10", "contrato").
+fn gasto_da_janela(
+    conn: &Connection,
+    contrato: i64,
+    janela: &str,
+) -> Result<Gasto, ErroHonorarios> {
+    let mut stmt = conn.prepare(
+        "SELECT tipo, COALESCE(SUM(minutos), 0), SUM(centavos) FROM fatura_itens
+         WHERE viva = 1 AND (
+             chave LIKE 'franquia:' || ?1 || ':' || ?2 || ':%'
+             OR chave LIKE 'teto:' || ?1 || ':' || ?2 || ':%'
+             OR chave IN (SELECT 'hora:' || id FROM horas
+                 WHERE contrato = ?1 AND (?2 = 'contrato' OR substr(dia, 1, 7) = ?2))
+         ) GROUP BY tipo",
+    )?;
+    let mut linhas = stmt.query(params![contrato, janela])?;
+    let mut gasto = Gasto::default();
+    while let Some(r) = linhas.next()? {
+        let (tipo, minutos): (String, i64) = (r.get(0)?, r.get(1)?);
+        // Franquia e teto guardam os minutos que tiraram.
+        gasto.minutos += if tipo == "hora" { minutos } else { -minutos };
+        if tipo == "franquia" {
+            gasto.franquia = minutos;
+        }
+        gasto.centavos += r.get::<_, i64>(2)?;
+    }
+    Ok(gasto)
+}
+
 /// O mês contado desde o ano zero, para andar de um em um.
 fn mes(dia: NaiveDate) -> i32 {
     dia.year() * 12 + dia.month0() as i32
+}
+
+fn tipo_texto(tipo: TipoItem) -> &'static str {
+    match tipo {
+        TipoItem::Hora => "hora",
+        TipoItem::Fixo => "fixo",
+        TipoItem::Exito => "exito",
+        TipoItem::Franquia => "franquia",
+        TipoItem::Teto => "teto",
+        TipoItem::Custa => "custa",
+    }
+}
+
+fn tipo_de_texto(texto: &str) -> Result<TipoItem, ErroHonorarios> {
+    match texto {
+        "hora" => Ok(TipoItem::Hora),
+        "fixo" => Ok(TipoItem::Fixo),
+        "exito" => Ok(TipoItem::Exito),
+        "franquia" => Ok(TipoItem::Franquia),
+        "teto" => Ok(TipoItem::Teto),
+        "custa" => Ok(TipoItem::Custa),
+        outro => Err(ErroHonorarios::Regra(format!(
+            "tipo de item desconhecido no banco: {outro:?}"
+        ))),
+    }
 }
 
 fn montar_fatura(
@@ -1376,20 +1578,23 @@ fn montar_fatura(
 ) -> Result<Fatura, ErroHonorarios> {
     let f = buscar_fatura(conn, numero)?;
     let mut stmt = conn.prepare(
-        "SELECT chave, tipo, descricao, centavos FROM fatura_itens WHERE fatura = ?1 ORDER BY id",
+        "SELECT chave, tipo, descricao, centavos, minutos FROM fatura_itens WHERE fatura = ?1 ORDER BY id",
     )?;
     let itens: Vec<Item> = stmt
         .query_map(params![numero], |r| {
-            let tipo = match r.get::<_, String>(1)?.as_str() {
-                "hora" => TipoItem::Hora,
-                "fixo" => TipoItem::Fixo,
-                _ => TipoItem::Exito,
-            };
+            let tipo = tipo_de_texto(&r.get::<_, String>(1)?).map_err(|e| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    1,
+                    rusqlite::types::Type::Text,
+                    Box::new(e),
+                )
+            })?;
             Ok(Item {
                 chave: r.get(0)?,
                 tipo,
                 descricao: r.get(2)?,
                 centavos: r.get(3)?,
+                minutos: r.get(4)?,
             })
         })?
         .collect::<Result<_, _>>()?;

@@ -11,8 +11,10 @@ use serde::Serialize;
 use crate::dia::{Config, Dia};
 use crate::pje::estado::Estado;
 use crate::pje::{self, Guardado};
+use zylos_juridico::caso::ligacoes;
 use zylos_juridico::caso::resumo::{self, Resumo};
 use zylos_juridico::cnj::{self, Numero};
+use zylos_juridico::mapa_autos::{montar, Mapa};
 use zylos_juridico::mni::{self, Movimento, Parte};
 use zylos_juridico::movimentacoes::{classificar, Tipo};
 use zylos_juridico::normas::sem_acento;
@@ -20,6 +22,8 @@ use zylos_juridico::painel_dia::{Linha, Painel, ProcessoVisto};
 
 /// Quantas pastas de trabalho são olhadas à procura de casos, das mais novas para as mais antigas.
 const PASTAS_DE_CASO: usize = 500;
+/// Com mais que isto o desenho não se lê.
+const PONTOS_NO_MAPA: usize = 300;
 
 #[cfg(test)]
 mod testes;
@@ -157,6 +161,20 @@ pub fn numeros_em(texto: &str) -> Vec<Numero> {
     achados
 }
 
+/// As partes de um processo já lido no PJe; vazio se não foi lido ou se está em segredo de justiça.
+pub fn partes_do_processo(casa: &Path, tenant: &str, numero: &Numero) -> Result<Vec<String>> {
+    let lidos = pje::guardados(casa, tenant, numero)?;
+    let mut partes: Vec<String> = lidos
+        .iter()
+        .flatten()
+        .flat_map(|g| &g.processo.partes)
+        .map(|p| p.nome.clone())
+        .collect();
+    partes.sort();
+    partes.dedup();
+    Ok(partes)
+}
+
 /// Os dados de um tenant num instante, para montar uma ou várias fichas.
 pub struct Fichas {
     casa: PathBuf,
@@ -200,26 +218,34 @@ impl Fichas {
             .into_iter()
             .map(|n| {
                 let processo = n.formatado();
-                let lidos = pje::guardados(&self.casa, &self.tenant, &n)?;
-                let mut partes: Vec<String> = lidos
-                    .iter()
-                    .flatten()
-                    .flat_map(|g| &g.processo.partes)
-                    .map(|p| p.nome.clone())
-                    .collect();
-                partes.sort();
-                partes.dedup();
                 Ok(Conhecido {
                     baixado: self
                         .vistos
                         .iter()
                         .any(|v| v.processo == processo && v.baixado),
                     tribunal: n.sigla(),
+                    partes: partes_do_processo(&self.casa, &self.tenant, &n)?,
                     processo,
-                    partes,
                 })
             })
             .collect()
+    }
+
+    /// Peças, pessoas e fatos do processo (F92.6). `None`: sem nada lido do PJe, ou em segredo de
+    /// justiça sem a liberação. O segundo valor conta os casos que não abriram.
+    pub fn mapa(&self, numero: &Numero) -> Result<Option<(Mapa, usize)>> {
+        let Some(pecas) = pje::pecas_da_pessoa(&self.casa, &self.tenant, numero)? else {
+            return Ok(None);
+        };
+        let mut casos = Vec::new();
+        let mut com_erro = 0;
+        for banco in &self.casos {
+            match ligacoes::do_processo(banco, numero) {
+                Ok(caso) => casos.extend(caso),
+                Err(_) => com_erro += 1,
+            }
+        }
+        Ok(Some((montar(&pecas, &casos, PONTOS_NO_MAPA), com_erro)))
     }
 
     pub fn do_processo(&self, numero: &Numero) -> Result<Ficha> {
