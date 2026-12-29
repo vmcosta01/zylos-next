@@ -12,7 +12,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`arquivos`](#arquivos) | 9 |
 | [`arte`](#arte) | 1 |
 | [`banco`](#banco) | 1 |
-| [`blender`](#blender) | 1 |
+| [`blender`](#blender) | 2 |
 | [`casa`](#casa) | 3 |
 | [`codigo`](#codigo) | 15 |
 | [`computador`](#computador) | 22 |
@@ -38,7 +38,6 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`microsoft`](#microsoft) | 4 |
 | [`midia`](#midia) | 2 |
 | [`mobile`](#mobile) | 11 |
-| [`modelo3d`](#modelo3d) | 1 |
 | [`multimodal`](#multimodal) | 8 |
 | [`navegador`](#navegador) | 13 |
 | [`newsletter`](#newsletter) | 3 |
@@ -94,6 +93,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
+| `blender.compactar` | escrita local | `entrada`*, `para`*, `saida`*, `simplificar` | Deixa um arquivo .glb menor com o gltfpack desta máquina. Para `web`, comprime a malha. O Godot não abre malha comprimida: para `godot`, diminui o número de triângulos com `simplificar`. O arquivo original não muda. |
 | `blender.criar` | escrita local | `altura`, `imagem`, `largura`, `modelo`, `roteiro`* | Cria peças e imagens 3D com o Blender desta máquina. Escreva antes um roteiro .py que só monta a cena com `bpy` (ela começa vazia, em metros, com Z para cima); a ferramenta exporta o modelo e faz a imagem. Sem câmera ou luz no roteiro, ela enquadra e ilumina sozinha. Com `modelo`, a resposta confere se cada peça saiu fechada e inteira. Erro volta com a linha do roteiro. Peça com medida: leia antes a skill `pecas-3d`. |
 
 ## casa
@@ -327,12 +327,6 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `mobile.tecla` | escrita local | `aparelho`, `tecla`* | Aperta uma tecla do sistema: voltar, inicio, enter, apagar, tab, menu, recentes ou KEYCODE_*. |
 | `mobile.tela` | leitura | `aparelho`, `contendo` | Mostra a tela do celular: cada elemento com número, tipo, texto, id e centro. Use antes de tocar. |
 | `mobile.tocar` | escrita local | `aparelho`, `celula`, `elemento`, `esperar`, `esperar_ver`, `id`, `segurar`, `texto`, `x`, `y` | Toca num elemento pelo texto, id, número (de mobile.tela), em x e y ou numa célula da grade. Com segurar: true é o toque longo, que seleciona itens de uma lista ou abre o menu deles. |
-
-## modelo3d
-
-| Ferramenta | Efeito | Argumentos | O que faz |
-| --- | --- | --- | --- |
-| `modelo3d.compactar` | escrita local | `entrada`*, `para`*, `saida`*, `simplificar` | Deixa um arquivo .glb menor com o gltfpack desta máquina. Para `web`, comprime a malha. O Godot não abre malha comprimida: para `godot`, diminui o número de triângulos com `simplificar`. O arquivo original não muda. |
 
 ## multimodal
 

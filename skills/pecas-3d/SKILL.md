@@ -14,7 +14,7 @@ metadata:
 
 ## Quando usar
 
-Antes de `blender.criar`, `sculta.criar`, `modelo3d.compactar` ou de um jogo 3D em `godot.rodar`.
+Antes de `blender.criar`, `sculta.criar`, `blender.compactar` ou de um jogo 3D em `godot.rodar`.
 
 ## Qual programa
 
@@ -43,7 +43,7 @@ def booleano(alvo, outro, operacao):
 
 ## Modelo para jogo
 
-- Página da web: `modelo3d.compactar` com `para: "web"` deixa o .glb bem menor. No three.js, ligue o `MeshoptDecoder` no `GLTFLoader`.
+- Página da web: `blender.compactar` com `para: "web"` deixa o .glb bem menor. No three.js, ligue o `MeshoptDecoder` no `GLTFLoader`.
 - Godot: ele recusa .glb comprimido. Use o arquivo original, ou `para: "godot"` com `simplificar`.
 
 ## Jogo 3D no Godot

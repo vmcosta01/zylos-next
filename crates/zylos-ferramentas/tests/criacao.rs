@@ -298,7 +298,7 @@ async fn glb_menor_para_a_web_e_para_o_godot() {
         if !simplificar.is_null() {
             pedido["simplificar"] = simplificar;
         }
-        let s = chamar(p, "modelo3d.compactar", pedido).await.unwrap();
+        let s = chamar(p, "blender.compactar", pedido).await.unwrap();
         let novo = std::fs::read(p.join(saida)).unwrap();
         assert_eq!(&novo[..4], b"glTF");
         assert!(novo.len() * 2 < original.len(), "{}", texto(&s));
@@ -307,11 +307,11 @@ async fn glb_menor_para_a_web_e_para_o_godot() {
     assert_eq!(std::fs::read(p.join("grade.glb")).unwrap(), original);
 
     let pedido = json!({ "entrada": "grade.glb", "saida": "x.glb", "para": "godot" });
-    let e = chamar(p, "modelo3d.compactar", pedido).await.unwrap_err();
+    let e = chamar(p, "blender.compactar", pedido).await.unwrap_err();
     assert!(e.contains("simplificar"), "{e}");
     std::fs::write(p.join("ruim.glb"), "nada").unwrap();
     let pedido = json!({ "entrada": "ruim.glb", "saida": "y.glb", "para": "web" });
-    let e = chamar(p, "modelo3d.compactar", pedido).await.unwrap_err();
+    let e = chamar(p, "blender.compactar", pedido).await.unwrap_err();
     assert!(e.contains("o gltfpack parou"), "{e}");
     sem_sobras(p);
 

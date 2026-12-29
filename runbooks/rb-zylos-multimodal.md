@@ -93,7 +93,7 @@ nem para transcrição de vídeo.
 | 93.3 | `blender.criar` (roteiro vira imagem e arquivo 3D) e `godot.rodar` (roda o jogo sem janela, mostra os erros com a linha e exporta), presos e sem rede | `crates/zylos-ferramentas/src/criacao.rs`, `criacao/` |
 | 93.25 | `blender.criar` confere a peça: medidas, volume, malha fechada e pedaços soltos | `crates/zylos-ferramentas/src/criacao/pecas.rs`, `blender_epilogo.py`; skill `skills/pecas-3d` |
 | 93.26 | `godot.rodar` com `foto` mostra a tela do jogo (só no Windows) e avisa quando falta o Jolt | `crates/zylos-ferramentas/src/criacao/godot.rs` |
-| 93.27 | `modelo3d.compactar`: .glb menor para a web, ou com menos triângulos para o Godot | `crates/zylos-ferramentas/src/criacao/compactar.rs` |
+| 93.27 | `blender.compactar`: .glb menor para a web, ou com menos triângulos para o Godot | `crates/zylos-ferramentas/src/criacao/compactar.rs` |
 | 93.28 | `sculta.criar`: peça exata em .stl, .3mf, .step, .glb ou .obj | `crates/zylos-ferramentas/src/criacao/sculta.rs`; skill `skills/sculta` |
 | 34.7 | RAG multimodal: figuras, tabelas e equações ligadas à seção, cada uma num trecho próprio | `crates/zylos-rag/src/marcar.rs`, `modal.rs`, `pdf_pagina.rs`; `crates/zylos-word/src/equacao.rs` |
 | F39.91 | Modelo que não vê imagem passa a "enxergar por texto" (legenda automática, opcional), em vez de receber `[imag` | — |

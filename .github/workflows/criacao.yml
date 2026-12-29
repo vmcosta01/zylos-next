@@ -1,7 +1,10 @@
-name: Blender, Godot, Sculta e gltfpack no Windows (F93)
+name: Blender, Godot e FFmpeg de verdade (F93)
 
-# F93.3 e 93.25 a 93.28: as ferramentas de criação com os programas de verdade, presos pelo
-# sandbox do Windows, em máquina descartável do GitHub.
+# `blender.criar` e `godot.rodar` (F93.3), `blender.compactar` (F93.27) e `sculta.criar`
+# (F93.28) no Linux, presos pelo sandbox, e `video.editar`
+# (F93.2) no Windows, em máquinas descartáveis do GitHub. O Blender e o Godot não rodam no
+# Windows daqui: no Windows Server um datagrama UDP para 127.0.0.1 sai do AppContainer, mesmo
+# com o firewall ligado, e o zylos se recusa a rodar sem isolamento (como em `ci.yml`).
 
 on:
   workflow_dispatch: {}
@@ -9,8 +12,10 @@ on:
     paths:
       - "crates/zylos-ferramentas/src/criacao**"
       - "crates/zylos-ferramentas/tests/criacao.rs"
+      - "crates/zylos-ferramentas/src/video/**"
+      - "crates/zylos-ferramentas/tests/video_editar.rs"
       - "crates/zylos-sandbox/src/executor_nativo.rs"
-      - "crates/zylos-sandbox/src/nativo_windows.rs"
+      - "crates/zylos-sandbox/src/nativo_linux.rs"
       - ".github/workflows/criacao.yml"
 
 permissions:
@@ -26,8 +31,42 @@ env:
   RUSTFLAGS: "--cap-lints warn"
 
 jobs:
-  windows:
-    name: Cena e jogo de verdade (Windows)
+  criacao:
+    name: Cena e jogo de verdade (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      # Sem o numpy, o Blender do Ubuntu não exporta .glb.
+      - name: Instalar Blender, Godot, Sculta e gltfpack
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends blender python3-numpy
+          baixar() {
+            curl -fsSL --retry 3 -o "$RUNNER_TEMP/$1" "https://github.com/$2"
+            echo "$3  $RUNNER_TEMP/$1" | sha256sum -c -
+          }
+          baixar godot.zip godotengine/godot/releases/download/4.7.1-stable/Godot_v4.7.1-stable_linux.x86_64.zip c7ff14fd28472c8d4f193043de30278dcf7e5241a1dcf7566b02e27addaa33ba
+          baixar sculta.tgz wrong-nebula/sculta/releases/download/v0.6.0/sculta-linux-x86_64-musl.tar.gz 60230f20dfc6f1474a45084d6529aa972d3f99ad74d78e13446e5ce0f9fa7345
+          baixar gltfpack.zip zeux/meshoptimizer/releases/download/v1.3/gltfpack-ubuntu.zip 0666d9dc40d60fe5b9a45f3fc24f8e6ca87112974bd5de9ca57152aa13d06017
+          mkdir "$RUNNER_TEMP/sculta"
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot"
+          unzip -q "$RUNNER_TEMP/gltfpack.zip" -d "$RUNNER_TEMP/gltfpack"
+          tar xzf "$RUNNER_TEMP/sculta.tgz" -C "$RUNNER_TEMP/sculta"
+          chmod +x "$RUNNER_TEMP/gltfpack/gltfpack"
+      - name: Testar
+        run: |
+          export ZYLOS_EXIGIR_CRIACAO=1
+          export ZYLOS_GODOT="$RUNNER_TEMP/godot/Godot_v4.7.1-stable_linux.x86_64"
+          ZYLOS_SCULTA="$(find "$RUNNER_TEMP/sculta" -type f -name sculta)"
+          export ZYLOS_SCULTA ZYLOS_GLTFPACK="$RUNNER_TEMP/gltfpack/gltfpack"
+          cargo test -p zylos-ferramentas --features codigo --test criacao -- --nocapture
+
+  video:
+    name: Edição de vídeo de verdade (Windows)
     runs-on: windows-latest
     timeout-minutes: 60
     defaults:
@@ -38,28 +77,13 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-      - name: Instalar Blender, Godot, Sculta, gltfpack e FFmpeg
+      - name: Instalar o FFmpeg
         run: |
-          choco install blender ffmpeg -y --no-progress
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          function Baixar($nome, $endereco, $resumo) {
-            $zip = "$env:RUNNER_TEMP\$nome.zip"
-            Invoke-WebRequest "https://github.com/$endereco" -OutFile $zip
-            if ((Get-FileHash $zip).Hash -ne $resumo) { throw "${nome}: o arquivo baixado não é o esperado" }
-            Expand-Archive $zip "$env:RUNNER_TEMP\$nome"
-          }
-          Baixar godot godotengine/godot/releases/download/4.7.1-stable/Godot_v4.7.1-stable_win64.exe.zip C7A289051EAEFB460B0106B60E9CD5BEE0EF55FD102DCB2BED1EB356CF3D90A1
-          Baixar sculta wrong-nebula/sculta/releases/download/v0.6.0/sculta-windows-x86_64.zip 0467e5962d864999de5ab58f8b05f6f985e385308d80cd35a3e6652e7548efba
-          Baixar gltfpack zeux/meshoptimizer/releases/download/v1.3/gltfpack-windows.zip f6e9c09d66af23da3da71b86f0652d2413e81c734e0aecd1cd3d0e6e6e8645c0
-      # As imagens do GitHub vêm com o firewall desligado, e é ele que fecha a rede do sandbox.
-      - name: Ligar o firewall do Windows
-        run: |
-          Get-NetFirewallProfile | Format-Table Name, Enabled
-          Set-NetFirewallProfile -All -Enabled True
+          choco install ffmpeg -y --no-progress
+          exit $LASTEXITCODE
       - name: Testar
         run: |
-          $env:ZYLOS_EXIGIR_CRIACAO = "1"
-          $env:ZYLOS_GODOT = "$env:RUNNER_TEMP\godot\Godot_v4.7.1-stable_win64.exe"
-          $env:ZYLOS_SCULTA = "$env:RUNNER_TEMP\sculta\sculta.exe"
-          $env:ZYLOS_GLTFPACK = "$env:RUNNER_TEMP\gltfpack\gltfpack.exe"
-          cargo test -p zylos-ferramentas --features codigo --test criacao --test video_editar --no-fail-fast -- --nocapture
+          # Sem o FFmpeg os testes pulariam.
+          ffmpeg -version
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test -p zylos-ferramentas --features codigo --test video_editar -- --nocapture

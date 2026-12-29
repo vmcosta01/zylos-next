@@ -1,4 +1,4 @@
-//! `modelo3d.compactar` (F93.27): .glb menor com o gltfpack (MIT, zeux/meshoptimizer).
+//! `blender.compactar` (F93.27): .glb menor com o gltfpack (MIT, zeux/meshoptimizer).
 
 use std::time::Duration;
 
@@ -16,7 +16,7 @@ pub struct Compactar {
 impl Compactar {
     pub fn nova() -> Self {
         let mut perfil = Perfil::novo(
-            "modelo3d.compactar",
+            "blender.compactar",
             "Deixa um arquivo .glb menor com o gltfpack desta máquina. Para `web`, comprime a \
              malha. O Godot não abre malha comprimida: para `godot`, diminui o número de \
              triângulos com `simplificar`. O arquivo original não muda.",
@@ -96,7 +96,7 @@ impl Ferramenta for Compactar {
             args.extend(["-si".into(), parte.to_string().into()]);
         }
 
-        let _vaga = crate::fundo::vaga_pesada("modelo3d.compactar".into(), ctx).await?;
+        let _vaga = crate::fundo::vaga_pesada("blender.compactar".into(), ctx).await?;
         let r = rodar(&programa, args, &raiz, 10, 4).await?;
         let pronto = criado(&raiz, novo)
             .filter(|_| r.codigo_saida == 0)
