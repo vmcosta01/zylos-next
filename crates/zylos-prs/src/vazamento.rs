@@ -404,6 +404,24 @@ pub fn varrer_texto(arquivo: &str, texto: &str) -> Vec<Achado> {
     achados
 }
 
+/// Varre o conteúdo de um arquivo. Num binário, olha os trechos legíveis, um por linha: o
+/// compilador guarda no `.wasm` o caminho das bibliotecas, com o nome da pessoa no meio. E-mail não
+/// conta ali, porque as interfaces do componente têm a mesma cara (`zylos:skill/host@1.0.0`).
+pub fn varrer_bytes(arquivo: &str, bytes: &[u8]) -> Vec<Achado> {
+    if let Ok(texto) = std::str::from_utf8(bytes) {
+        return varrer_texto(arquivo, texto);
+    }
+    let legivel = bytes
+        .split(|b| !(b' '..=b'~').contains(b))
+        .filter(|trecho| trecho.len() >= 8)
+        .map(String::from_utf8_lossy)
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut achados = varrer_texto(arquivo, &legivel);
+    achados.retain(|a| a.tipo != Tipo::Email);
+    achados
+}
+
 fn varrer_json_recursivo(arquivo_base: &str, caminho: &str, v: &Value) -> Vec<Achado> {
     let mut achados = Vec::new();
     match v {

@@ -26,7 +26,7 @@ use zylos_assimilator::selftest::selftest;
 use zylos_assimilator::{gate, GateOpts, Recording};
 use zylos_prs::forja::Forja;
 use zylos_prs::git::GitLocal;
-use zylos_prs::vazamento::{varrer_texto, Achado, Tipo};
+use zylos_prs::vazamento::varrer_bytes;
 
 use crate::assimilador_api::{pasta_do_assimilador, problema, raizes};
 use crate::identidade::IdentidadeAdmin;
@@ -104,24 +104,6 @@ pub fn slug(nome: &str) -> Result<String, String> {
     Ok(s)
 }
 
-/// Num binário, varre os trechos legíveis, um por linha: o compilador guarda no `.wasm` o caminho
-/// das bibliotecas, com o nome da pessoa no meio. E-mail não conta ali, porque as interfaces do
-/// componente têm a mesma cara (`zylos:skill/host@1.0.0`); o código-fonte já é varrido inteiro.
-fn vazamentos_de(caminho: &str, bytes: &[u8]) -> Vec<Achado> {
-    if let Ok(texto) = std::str::from_utf8(bytes) {
-        return varrer_texto(caminho, texto);
-    }
-    let legivel = bytes
-        .split(|b| !(b' '..=b'~').contains(b))
-        .filter(|trecho| trecho.len() >= 8)
-        .map(String::from_utf8_lossy)
-        .collect::<Vec<_>>()
-        .join("\n");
-    let mut achados = varrer_texto(caminho, &legivel);
-    achados.retain(|a| a.tipo != Tipo::Email);
-    achados
-}
-
 /// `true` quando o texto traz um caminho do Windows com a letra do disco (`C:\Python312\python.exe`).
 /// Pede mais uma pasta ou um ponto depois do primeiro nome, para não confundir com `a:\alfa`.
 fn tem_caminho_do_windows(texto: &str) -> bool {
@@ -172,7 +154,7 @@ fn caminhos_no_json(onde: &str, v: &Value, achados: &mut Vec<String>) {
 fn conferir_vazamentos(arquivos: &[(String, Vec<u8>)]) -> Result<(), String> {
     let mut vazamentos: Vec<String> = arquivos
         .iter()
-        .flat_map(|(c, b)| vazamentos_de(c, b))
+        .flat_map(|(c, b)| varrer_bytes(c, b))
         .map(|a| format!("{}:{} ({:?})", a.arquivo, a.linha, a.tipo))
         .collect();
     for (caminho, bytes) in arquivos.iter().filter(|(c, _)| c.ends_with(".json")) {
@@ -807,7 +789,7 @@ mod testes {
     fn caminho_pessoal_dentro_do_wasm_aparece() {
         let mut wasm = b"\0asm\x01\xff\xfe".to_vec();
         wasm.extend(b"/home/fulana/.cargo/registry/src/lib.rs\0\xff");
-        let achados = vazamentos_de("plugin.wasm", &wasm);
+        let achados = varrer_bytes("plugin.wasm", &wasm);
         assert_eq!(achados.len(), 1, "{achados:?}");
 
         // Os plugins que já estão no repositório não dão alarme falso.
@@ -816,7 +798,7 @@ mod testes {
         for arquivo in std::fs::read_dir(pasta).unwrap() {
             let arquivo = arquivo.unwrap().path();
             if arquivo.extension().is_some_and(|e| e == "wasm") {
-                let achados = vazamentos_de("", &std::fs::read(&arquivo).unwrap());
+                let achados = varrer_bytes("", &std::fs::read(&arquivo).unwrap());
                 assert!(achados.is_empty(), "{}: {achados:?}", arquivo.display());
             }
         }
@@ -959,15 +941,40 @@ serde = "1"
             slug: "minha-skill".into(),
             plugin_sha256: "abc".into(),
             dependencias: vec![],
-            arquivos: vec![(
-                "crates/zylos-sandbox/plugins/minha-skill/src/lib.rs".into(),
-                b"fn main() {}".to_vec(),
-            )],
+            arquivos: vec![
+                (
+                    "crates/zylos-sandbox/plugins/minha-skill/src/lib.rs".into(),
+                    b"fn main() {}".to_vec(),
+                ),
+                // Defeito 314: `host@0.1.0`, dentro do componente, passava por e-mail.
+                (
+                    "crates/zylos-sandbox/tests/plugins/minha-skill.wasm".into(),
+                    std::fs::read(concat!(
+                        env!("CARGO_MANIFEST_DIR"),
+                        "/../../crates/zylos-sandbox/tests/plugins/divisao.wasm"
+                    ))
+                    .expect("divisao.wasm"),
+                ),
+            ],
         };
+        // Sem `zylos.repoPublico` no git, o repositório conta como público.
+        assert!(matches!(
+            zylos_prs::vazamento::visibilidade(&trabalho),
+            zylos_prs::vazamento::Visibilidade::Publico
+        ));
         let ramo = "zylos/promover-minha-skill-12345678";
         let caminhos = publicar(&git_local, &pacote, ramo).expect("primeira publicação");
         assert!(caminhos.iter().any(|c| c.contains("plugins/minha-skill")));
         let segunda = publicar(&git_local, &pacote, ramo).expect("segunda publicação não falha");
         assert_eq!(caminhos, segunda);
+
+        // Caminho pessoal dentro do binário continua barrado, também na camada do git.
+        let mut wasm = b"\0asm\x01\xff\xfe".to_vec();
+        wasm.extend(b"/home/fulana/.cargo/registry/src/lib.rs\0host@0.1.0\0\xff");
+        let erro = git_local
+            .publicar_ramo("zylos/outro", &[("p/x.wasm".to_string(), wasm)], "x")
+            .unwrap_err()
+            .to_string();
+        assert!(erro.contains("CaminhoPessoal"), "{erro}");
     }
 }

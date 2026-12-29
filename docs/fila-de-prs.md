@@ -100,6 +100,8 @@ caminho com cofre, vault, aprovação, permissão, orçamento, limites, segredo 
 }
 ```
 
+O `git push` não recebe o token do zylos: usa o login do GitHub que o git do computador já tem. Sem esse login, o envio do ramo falha.
+
 O token do GitHub vem de `ZYLOS_PRS_GITHUB_TOKEN` e nunca vai para arquivo. O gateway lê essa
 variável uma vez, ao subir, e a apaga do ambiente: só a fila, a trilha D e a porta do GitHub usam
 o acesso, e as ferramentas dos agentes não o veem. Sem ela, vale `ZYLOS_GITHUB_TOKEN` (ou

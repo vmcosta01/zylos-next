@@ -818,7 +818,10 @@ impl GitLocal {
                 if conteudo.starts_with(CABECALHO_PNG) {
                     continue;
                 }
-                let conteudo = String::from_utf8_lossy(conteudo);
+                let Ok(conteudo) = std::str::from_utf8(conteudo) else {
+                    achados.extend(crate::vazamento::varrer_bytes(caminho, conteudo));
+                    continue;
+                };
                 let antes = self
                     .git(&["show", &format!("{principal}:{caminho}")])
                     .unwrap_or_default();
