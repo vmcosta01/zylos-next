@@ -56,6 +56,7 @@ pub struct ModeloMotor {
 }
 
 /// Estado entre tokens, um item por camada (None quando a camada não usa).
+#[derive(Clone)]
 pub struct EstadoMotor {
     /// Estado GDN por camada (None nas camadas de atenção).
     pub gdn: Vec<Option<EstadoGdnMotor>>,

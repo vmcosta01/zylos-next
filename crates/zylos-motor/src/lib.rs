@@ -23,6 +23,7 @@ pub mod lote;
 pub mod moe;
 pub mod passada;
 pub mod placa;
+pub mod prefixo;
 pub mod produto;
 pub mod quant;
 pub mod rascunho;
