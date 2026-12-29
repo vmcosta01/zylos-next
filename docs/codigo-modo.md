@@ -120,7 +120,7 @@ const t = await zylos.documentos.ler({ caminho: "autos.pdf" });
 return t.split("\n").filter(l => /multa di[áa]ria/i.test(l));
 ```
 
-Lê PDF, DOCX, HTML, planilha e texto de até 200 MB. O que o programa recebeu conta como lido na conferência da resposta (`docs/agente.md`).
+Lê PDF, DOCX, HTML, planilha e texto de até 200 MB. Num PDF, as páginas vêm separadas por `\f`: `t.split("\f")[7]` é a página 8. O que o programa recebeu conta como lido na conferência da resposta (`docs/agente.md`).
 
 ## Como o programa roda
 

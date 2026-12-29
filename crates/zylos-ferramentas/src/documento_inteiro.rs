@@ -350,6 +350,23 @@ fn dica_da_linha(aberto: &Aberto, n: usize) -> String {
     String::new()
 }
 
+/// O trecho para o modelo, com o número de cada página (separadas por `\x0c`) antes dela. Sem
+/// isso ele usa o número impresso no rodapé, que vem logo antes da página seguinte (defeito 315).
+fn com_paginas(aberto: &Aberto, faixa: std::ops::Range<usize>) -> String {
+    let trecho = &aberto.texto[faixa.clone()];
+    if !aberto.texto.contains('\x0c') {
+        return trecho.to_string();
+    }
+    let primeira = aberto.texto[..faixa.start].matches('\x0c').count() + 1;
+    trecho
+        .split('\x0c')
+        .enumerate()
+        .filter(|(_, pagina)| !pagina.trim().is_empty())
+        .map(|(i, pagina)| format!("[página {}]\n{pagina}", primeira + i))
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
 /// O número da parte onde está o byte `posicao` do texto.
 fn parte_de(aberto: &Aberto, posicao: usize) -> usize {
     aberto.partes.partition_point(|p| p.end <= posicao) + 1
@@ -375,13 +392,15 @@ async fn ler_ferramenta(args: &Value, ctx: &Contexto) -> Result<Saida, ErroFerra
     let cabem = faixa
         .iter()
         .take_while(|p| {
-            caracteres += aberto.texto[(*p).clone()].chars().count();
+            let parte = &aberto.texto[(*p).clone()];
+            // Cada página ganha uma marca de uns 20 caracteres em `com_paginas`.
+            caracteres += parte.chars().count() + 20 * parte.matches('\x0c').count();
             caracteres <= LIMITE_DIRETO
         })
         .count()
         .max(1);
     let mostrou_ate = de + cabem - 1;
-    let mut direto = aberto.texto[inicio..faixa[cabem - 1].end].to_string();
+    let mut direto = com_paginas(&aberto, inicio..faixa[cabem - 1].end);
     if mostrou_ate < ate {
         direto.push_str(&format!(
             "\n\n[documentos.ler: partes {de} a {mostrou_ate} de {total}. Continue com de = {}.]",
@@ -431,14 +450,20 @@ fn procurar(
         return Err(invalido("`texto` não tem letra nem número".into()));
     }
     let (mut total, mut itens) = (0, Vec::new());
-    let mut inicio = 0;
+    let paginado = aberto.texto.contains('\x0c');
+    let (mut inicio, mut pagina) = (0, 1);
     // Pelas linhas do documento, e não de cada parte: o corte pode cair no meio de uma linha.
     for (n, linha) in aberto.texto.split_inclusive('\n').enumerate() {
         // Posição do achado na linha, em bytes e em caracteres.
         let achado = match &regex {
-            Some(r) => r
-                .find(linha)
-                .map(|m| (m.start(), linha[..m.start()].chars().count())),
+            Some(r) => r.find(linha).map(|m| {
+                // `\s` casa também com a quebra de página, e o achado é o que vem depois dela.
+                let byte = match m.as_str().trim_start().len() {
+                    0 => m.start(),
+                    n => m.end() - n,
+                };
+                (byte, linha[..byte].chars().count())
+            }),
             None => {
                 let normal = sem_acento(linha);
                 normal.find(&simples).and_then(|b| {
@@ -456,16 +481,25 @@ fn procurar(
         if let Some((byte, caractere)) = achado {
             total += 1;
             if itens.len() < MAX_ACHADOS {
+                // O trecho não passa da página: antes dela viria o número do rodapé da anterior.
+                let quebra = linha[..byte].rfind('\x0c').map_or(0, |b| b + 1);
+                let pulo = linha[..quebra].chars().count();
                 let trecho: String = linha
                     .chars()
-                    .skip(caractere.saturating_sub(TRECHO / 3))
+                    .skip(caractere.saturating_sub(TRECHO / 3).max(pulo))
                     .take(TRECHO)
+                    .take_while(|c| *c != '\x0c')
                     .collect();
                 let parte = parte_de(aberto, inicio + byte);
-                itens.push(json!({"parte": parte, "linha": n + 1, "trecho": trecho.trim()}));
+                let mut item = json!({"parte": parte, "linha": n + 1, "trecho": trecho.trim()});
+                if paginado {
+                    item["pagina"] = json!(pagina + linha[..byte].matches('\x0c').count());
+                }
+                itens.push(item);
             }
         }
         inicio += linha.len();
+        pagina += linha.matches('\x0c').count();
     }
     Ok((total, itens))
 }
@@ -601,6 +635,72 @@ mod testes {
                 None => assert!(!erro.contains("linha"), "{erro}"),
             }
         }
+    }
+
+    #[tokio::test]
+    async fn pagina_citada_e_a_do_arquivo_e_nao_a_do_rodape() {
+        let pasta = tempfile::tempdir().unwrap();
+        // Cada página termina com o número impresso; a 3 está em branco.
+        let paginas = [
+            format!("{}\n1", "abertura ".repeat(400)),
+            format!("Tabela 1: elevadores\n{}\n2\n", "corpo ".repeat(700)),
+            "\n".to_string(),
+            "Tabela 2: garagens\n4\n".to_string(),
+        ];
+        let conteudo = paginas.join("\x0c");
+        let caminho = escrever(pasta.path(), "paginas.txt", &conteudo);
+        let ctx = contexto(pasta.path().to_path_buf());
+        let ferramenta = FerramentaDocumento::novo(Acao::Ler);
+        let ler = |de: u64, ate: u64| {
+            ferramenta.executar(json!({ "caminho": caminho, "de": de, "ate": ate }), &ctx)
+        };
+        let saida = ler(1, 2).await.unwrap();
+        let texto = texto_de(&saida);
+        assert!(texto.starts_with("[página 1]\nabertura"), "{texto}");
+        assert!(texto.contains("[página 2]\nTabela 1"), "{texto}");
+        assert!(!texto.contains("[página 3]"), "{texto}");
+        assert!(texto.contains("[página 4]\nTabela 2"), "{texto}");
+        // O programa continua recebendo o texto como ele é.
+        assert_eq!(saida.dados.unwrap()["para_programa"], conteudo);
+        // Uma parte que começa no meio do documento também diz a página.
+        let texto = texto_de(&ler(2, 2).await.unwrap());
+        assert!(texto.starts_with("[página 2]\nTabela 1"), "{texto}");
+
+        let saida = FerramentaDocumento::novo(Acao::Procurar)
+            .executar(json!({ "caminho": caminho, "texto": "tabela" }), &ctx)
+            .await
+            .unwrap();
+        let ficha: Value = serde_json::from_str(&texto_de(&saida)).unwrap();
+        assert_eq!(ficha["itens"][0]["pagina"], 2);
+        assert_eq!(ficha["itens"][0]["trecho"], "Tabela 1: elevadores");
+        assert_eq!(ficha["itens"][1]["pagina"], 4);
+        let saida = FerramentaDocumento::novo(Acao::Procurar)
+            .executar(
+                json!({ "caminho": caminho, "texto": r"\s+tabela 2", "regex": true }),
+                &ctx,
+            )
+            .await
+            .unwrap();
+        let ficha: Value = serde_json::from_str(&texto_de(&saida)).unwrap();
+        assert_eq!(ficha["itens"][0]["pagina"], 4);
+        assert_eq!(ficha["itens"][0]["trecho"], "Tabela 2: garagens");
+    }
+
+    #[tokio::test]
+    async fn slides_com_pouco_texto_cabem_no_limite_com_as_marcas() {
+        let pasta = tempfile::tempdir().unwrap();
+        let conteudo = vec!["slide ".repeat(15); 400].join("\x0c");
+        let caminho = escrever(pasta.path(), "slides.txt", &conteudo);
+        let saida = FerramentaDocumento::novo(Acao::Ler)
+            .executar(
+                json!({ "caminho": caminho }),
+                &contexto(pasta.path().to_path_buf()),
+            )
+            .await
+            .unwrap();
+        let texto = texto_de(&saida);
+        assert!(texto.contains("Continue com de = "), "{texto}");
+        assert!(texto.chars().count() < 12_000, "{}", texto.chars().count());
     }
 
     #[tokio::test]
