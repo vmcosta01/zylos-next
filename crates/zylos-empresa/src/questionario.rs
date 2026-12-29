@@ -70,16 +70,18 @@ impl Questionario {
         Ok(())
     }
 
-    /// Se `resposta` são palavras que a pessoa escreveu num destes `textos` (255). Caixa,
-    /// espaços e a pontuação das pontas não contam.
+    /// Se `resposta` são palavras que a pessoa escreveu num destes `textos` (255). Só as
+    /// palavras contam, não a caixa nem a pontuação.
     pub fn e_da_pessoa<'a>(resposta: &str, textos: impl IntoIterator<Item = &'a str>) -> bool {
-        let limpo = |t: &str| {
-            let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
-            t.to_lowercase()
+        // Um espaço em cada ponta: "ata" não casa dentro de "data".
+        let palavras = |t: &str| {
+            let t = t.to_lowercase();
+            let v = t.split(|c: char| !c.is_alphanumeric());
+            let v: Vec<_> = v.filter(|p| !p.is_empty()).collect();
+            format!(" {} ", v.join(" "))
         };
-        let r = limpo(resposta);
-        let r = r.trim_matches(|c: char| !c.is_alphanumeric());
-        !r.is_empty() && textos.into_iter().any(|t| limpo(t).contains(r))
+        let r = palavras(resposta);
+        !r.trim().is_empty() && textos.into_iter().any(|t| palavras(t).contains(&r))
     }
 
     pub fn completo(&self) -> bool {
@@ -266,7 +268,9 @@ mod testes {
         ];
         for (resposta, vale) in [
             ("voz formal, e direta.", true),
+            ("Voz formal e direta", true),
             ("Nada de gírias", true),
+            ("nada de gíria", false),
             ("Clientes da loja", false),
             ("...", false),
         ] {
