@@ -1383,4 +1383,5 @@ Arquivos que ainda não têm seção própria.
 - [Rodada do red-team — 2026-12-13 (F58.15)](redteam/rodada-2026-12-13.md) · `docs/redteam/rodada-2026-12-13.md`
 - [653.md](trackrecord.d/653.md) · `docs/trackrecord.d/653.md`
 - [Registros de trilha por PR](trackrecord.d/README.md) · `docs/trackrecord.d/README.md`
+- [project-thread-t47a5j.md](trackrecord.d/project-thread-t47a5j.md) · `docs/trackrecord.d/project-thread-t47a5j.md`
 - [ALMA.md](../integracoes/github-action/ALMA.md) · `integracoes/github-action/ALMA.md`

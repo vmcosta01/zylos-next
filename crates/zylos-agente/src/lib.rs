@@ -6141,6 +6141,7 @@ impl Agente {
                         if let Some(d) = s.dados.as_ref() {
                             filhos =
                                 serde_json::from_value(d["filhos"].clone()).unwrap_or_default();
+                            campos_na_tela = programa::campos_na_tela(&filhos);
                             externo_no_programa = d["externo"].as_bool().unwrap_or(false);
                         }
                     }
@@ -6197,6 +6198,8 @@ impl Agente {
                     }
                     if !erro
                         && c.nome != interface::TELA
+                        // `programa.api` mostra assinaturas; o formato dela não é o de ninguém.
+                        && !programa::proibida_no_programa(&c.nome)
                         && perfil_c.is_some_and(|p| p.efeito.so_le())
                         && monta_tela(&e.mensagens)
                     {
@@ -6979,6 +6982,7 @@ impl Agente {
                 .delegacao(e)
                 .filter(|_| self.delega())
                 .map(|d| programa::DelegacaoPrograma::nova(d, e.clone(), orcamento.clone())),
+            monta_tela: monta_tela(&e.mensagens),
         });
         let a = &c.argumentos;
         let (linguagem, codigo) = match a["skill"].as_str().filter(|s| !s.is_empty()) {
