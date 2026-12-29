@@ -1,5 +1,5 @@
-//! `godot.rodar`: abre o jogo sem janela, mostra os erros com a linha, fotografa a tela e
-//! exporta.
+//! `godot.rodar`: examina o projeto, abre o jogo sem janela, joga, mostra os erros com a linha,
+//! fotografa a tela e exporta.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -11,6 +11,10 @@ use zylos_sandbox::executor::{caminho_simples, pasta_zylos_segura, ResultadoExec
 use super::{
     arquivo_novo, criado, falha_de_arquivo, impresso, invalido, mostrar, raiz, rodar,
     ultimas_linhas,
+};
+use super::{
+    exame,
+    jogadas::{self, Jogadas},
 };
 use crate::{arquivos, video, Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 
@@ -54,14 +58,17 @@ impl Godot {
         let mut perfil = Perfil::novo(
             "godot.rodar",
             "Roda um jogo do Godot desta máquina, sem janela, por alguns segundos, e devolve o que \
-             ele imprimiu e os erros com arquivo e linha. Com `exportar`, gera também a versão \
+             ele imprimiu e os erros com arquivo e linha. Com `jogadas`, aperta as teclas e \
+             confere o resultado: jogue antes de dizer que está pronto. Com `exportar`, gera também a versão \
              pronta; com `foto`, mostra a tela no último instante (só no Windows). Escreva antes \
-             o projeto (project.godot, cenas .tscn e roteiros .gd).",
+             o projeto (project.godot, cenas .tscn e roteiros .gd). Para criar um jogo, leia antes a \
+             skill `jogos-godot`.",
             json!({
                 "type": "object",
                 "properties": {
                     "projeto": { "type": "string", "description": "Pasta com o project.godot (padrão: a pasta da execução)" },
                     "segundos": { "type": "integer", "minimum": 1, "maximum": 60, "description": "Tempo de jogo a simular (padrão 5)" },
+                    "jogadas": jogadas::esquema(),
                     "foto": { "type": "string", "description": "Imagem .png nova com a tela do jogo ao fim de `segundos`" },
                     "exportar": { "type": "string", "enum": ["windows", "linux", "web", "pacote"], "description": "pacote gera um .zip ou .pck que abre no Godot, sem precisar dos modelos de exportação" },
                     "saida": { "type": "string", "description": "Arquivo novo da exportação: .exe, .x86_64, .html, ou .zip e .pck no pacote" }
@@ -95,6 +102,7 @@ impl Ferramenta for Godot {
                 .filter(|s| (1..=60).contains(s))
                 .ok_or_else(|| invalido("`segundos` precisa ser de 1 a 60"))?,
         };
+        let jogadas = Jogadas::ler(&a["jogadas"])?;
         let exportar = match (a["exportar"].as_str(), a["saida"].as_str()) {
             (None, None) => None,
             (Some(para), Some(saida)) => {
@@ -148,11 +156,50 @@ impl Ferramenta for Godot {
         if r.codigo_saida != 0 {
             return Err(falhou("a importação", &r));
         }
-        let quadros = (segundos * 60).to_string();
-        let jogo = passo(&["--headless", "--fixed-fps", "60", "--quit-after", &quadros]).await?;
-        conferir("o jogo", &jogo)?;
-
         let mut avisos = String::new();
+        let citados = exame::arquivos_citados(&projeto);
+        if !citados.erros.is_empty() {
+            return Err(ErroFerramenta::falhou(format!(
+                "o exame do projeto deu erro:\n{}",
+                citados.erros.join("\n")
+            )));
+        }
+        let roteiro = casa.path().join("exame.gd");
+        std::fs::write(&roteiro, exame::ROTEIRO).map_err(falha_de_arquivo)?;
+        let roteiro = caminho_simples(&roteiro);
+        let r = passo(&[
+            "--headless",
+            "--fixed-fps",
+            "60",
+            "--quit-after",
+            "600",
+            "--script",
+            &roteiro,
+        ])
+        .await?;
+        conferir("o exame do projeto", &r)?;
+        for aviso in exame::avisos(&r.saida).chain(citados.avisos.iter().map(String::as_str)) {
+            avisos.push_str(&format!("\nAviso: {aviso}"));
+        }
+
+        let (jogo, feito) = match &jogadas {
+            None => {
+                let quadros = (segundos * 60).to_string();
+                let jogo =
+                    passo(&["--headless", "--fixed-fps", "60", "--quit-after", &quadros]).await?;
+                conferir("o jogo", &jogo)?;
+                (jogo, format!("O jogo rodou {segundos} s sem erro."))
+            }
+            Some(jogadas) => {
+                let args = jogadas.preparar(casa.path())?;
+                let args: Vec<&str> = args.iter().map(String::as_str).collect();
+                let jogo = passo(&args).await?;
+                conferir("o jogo", &jogo)?;
+                let feito = jogadas.resultado(&jogo)?;
+                (jogo, feito)
+            }
+        };
+
         let mut tela = None;
         if let Some((relativo, destino)) = &foto {
             let pasta = casa.path().join("foto");
@@ -234,20 +281,49 @@ impl Ferramenta for Godot {
             if cfg!(unix) && alvo.plataforma == "Linux" && alvo.modelo.is_some() {
                 marcar_executavel(&pronto).map_err(falha_de_arquivo)?;
             }
+            if alvo.plataforma == ESTE_SISTEMA && alvo.modelo.is_some() {
+                abrir_longe(&pronto, casa.path(), &raiz).await?;
+                avisos.push_str(" A versão exportada abriu numa pasta vazia.");
+            }
         }
         let exportado = match a["saida"].as_str() {
             Some(s) => format!(" Exportado em {s}."),
             None => String::new(),
         };
         let mut saida = Saida::texto(format!(
-            "O jogo rodou {segundos} s sem erro.{exportado}{avisos}{}",
-            impresso(&jogo.saida, &["Godot Engine v"])
+            "{feito}{exportado}{avisos}{}",
+            impresso(&jogadas::sem_marca(&jogo.saida), &["Godot Engine v"])
         ))
         .com_dados(json!({ "segundos": segundos, "saida": a["saida"], "foto": a["foto"] }));
         if let Some(png) = tela {
             mostrar(&mut saida, &png);
         }
         Ok(saida)
+    }
+}
+
+const ESTE_SISTEMA: &str = if cfg!(windows) {
+    "Windows Desktop"
+} else {
+    "Linux"
+};
+
+/// Abre a versão pronta fora do projeto, para pegar o arquivo que ficou para trás.
+async fn abrir_longe(pronto: &Path, casa: &Path, raiz: &Path) -> Result<(), ErroFerramenta> {
+    let longe = casa.join("longe");
+    std::fs::create_dir(&longe).map_err(falha_de_arquivo)?;
+    let destino = longe.join(pronto.file_name().unwrap_or_default());
+    std::fs::copy(pronto, &destino).map_err(falha_de_arquivo)?;
+    // Sem o pacote embutido, o Godot põe um .pck com o mesmo nome ao lado.
+    let pacote = pronto.with_extension("pck");
+    if pacote.is_file() {
+        std::fs::copy(pacote, destino.with_extension("pck")).map_err(falha_de_arquivo)?;
+    }
+    let args = ["--headless", "--fixed-fps", "60", "--quit-after", "180"];
+    let r = rodar(&destino, args.map(Into::into).into(), raiz, 5, 4).await?;
+    match r.codigo_saida {
+        0 => Ok(()),
+        _ => Err(falhou("a versão exportada, aberta numa pasta vazia,", &r)),
     }
 }
 
@@ -337,6 +413,16 @@ fn erros_do_jogo(texto: &str) -> Vec<String> {
             .map(|(_, l)| l.trim_end_matches(')'));
         let erro = match onde {
             Some(onde) => format!("{onde}: {mensagem}"),
+            // Com o project.godot estragado, o jogo abre sem as teclas e sem aviso no código de saída.
+            None if mensagem.contains("project.godot' at line") => {
+                let resto = mensagem
+                    .rsplit_once("project.godot' at line ")
+                    .map_or(mensagem, |(_, m)| m);
+                match resto.split_once(':') {
+                    Some((linha, m)) => format!("project.godot:{linha}:{m}"),
+                    None => mensagem.to_string(),
+                }
+            }
             None if roteiro || mensagem.contains("res://") => mensagem.to_string(),
             None => continue,
         };
@@ -442,6 +528,11 @@ ERROR: Failed to load script "res://b.gd" with error "Parse error".
                 "main.gd:5: Invalid call. Nonexistent function 'foo' in base 'Nil'.",
                 "Failed to load script \"res://b.gd\" with error \"Parse error\".",
             ]
+        );
+        let texto = "ERROR: Error parsing '/x/project.godot' at line 23: Expected ':' File might be corrupted.\n   at: _load_settings_text (core/config/project_settings.cpp:978)\n";
+        assert_eq!(
+            erros_do_jogo(texto),
+            ["project.godot:23: Expected ':' File might be corrupted."]
         );
     }
 

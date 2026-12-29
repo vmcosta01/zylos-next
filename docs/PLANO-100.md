@@ -2736,7 +2736,7 @@ Em 2026-12-27 o Victor incluiu quatro itens tirados da releitura de 82 repositó
 
 ## F93. Criar mídia e jogos, cuidar da vida pessoal e fazer marketing (aprovada pelo Victor em 2026-12-28, 20 itens, ~53 dias)
 
-Em 2026-12-29 o Victor aprovou mais quatro itens, 93.25 a 93.28 (~8 dias), do estudo do Sculta.
+Em 2026-12-29 o Victor aprovou mais quatro itens, 93.25 a 93.28 (~8 dias), do estudo do Sculta. No mesmo dia aprovou outros quatro, 93.29 a 93.32 (~9 dias), do estudo de [gamedev-skills/awesome-gamedev-agent-skills](https://github.com/gamedev-skills/awesome-gamedev-agent-skills).
 
 **Objetivo.** Cobrir as áreas que os conectores da 85.11 não alcançam. Tudo em Rust; programas de fora, como FFmpeg, Blender e Godot, são chamados e não entram no zylos. Conta nova, gasto e programa a instalar esperam o sim da pessoa, um por um.
 
@@ -2766,6 +2766,10 @@ Em 2026-12-29 o Victor aprovou mais quatro itens, 93.25 a 93.28 (~8 dias), do es
 | 93.26 | **Foto do jogo no Godot e física Jolt.** `godot.rodar` devolve a tela do jogo no último instante e avisa quando um jogo 3D ficou na física antiga. Aceite: no Windows, preso pelo sandbox, uma cena 3D volta em imagem; tela de uma cor só vira aviso. No Linux a foto fica de fora: a janela exigiria abrir ao jogo os soquetes do sistema. | P1 | 2 |
 | 93.27 | **Arquivo 3D menor.** `blender.compactar` com o gltfpack. Aceite: o arquivo para a web sai com menos da metade do tamanho; o arquivo para o Godot, que recusa malha comprimida, sai com menos triângulos e abre no Godot com os nomes guardados. | P2 | 1 |
 | 93.28 | **Sculta ao lado do Blender.** `sculta.criar` faz peça exata para impressão 3D (.stl, .3mf) e engenharia (.step), com o programa preso como o Blender e a skill `sculta` ensinando a linguagem. Aceite: com o Sculta de verdade, a peça sai nos três formatos com as medidas conferidas; erro volta com a linha; o roteiro não lê arquivo. | P2 | 3 |
+| 93.29 | **O bot joga o próprio jogo.** `godot.rodar` aceita `jogadas`: aperta teclas, clica e confere pontos, vitória, derrota e recomeço. Aceite: com o Godot de verdade, o jogo certo passa, e o mesmo jogo com a vitória ou o recomeço quebrado é reprovado no passo certo. | P2 | 4 |
+| 93.30 | **Exame do projeto antes de rodar.** Abre todos os roteiros e cenas, procura arquivo citado que falta ou tem maiúscula trocada e olha câmera e luz. Aceite: cada defeito posto de propósito é apontado, e o projeto bom passa sem aviso falso. | P2 | 2 |
+| 93.31 | **Guia curto de jogos.** Skill com o projeto que abre de primeira, as armadilhas reproduzidas no Godot e a melhoria em passadas. Aceite: jogos feitos com o guia passam mais do que sem ele; se não passarem, o guia não entra. | P2 | 1 |
+| 93.32 | **Ensaio antes de publicar.** A versão exportada é aberta numa pasta vazia, a pasta é conferida, e o programa da loja ensaia o envio antes de enviar. Aceite: pacote com arquivo faltando é recusado, e o ensaio não publica nada. | P2 | 2 |
 
 **Ordem.** 93.10, 93.1, 93.2, 93.3 e 93.7; depois 93.15, 93.16, 93.17, 93.19, 93.11 e 93.12; depois os outros.
 

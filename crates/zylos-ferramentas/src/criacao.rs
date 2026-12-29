@@ -15,7 +15,9 @@ use crate::{arquivos, Contexto, ErroFerramenta, Ferramenta, Parte, Saida};
 
 mod blender;
 mod compactar;
+mod exame;
 mod godot;
+mod jogadas;
 mod pecas;
 mod sculta;
 

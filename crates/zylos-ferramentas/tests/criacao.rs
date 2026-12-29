@@ -373,9 +373,9 @@ fn projeto(pasta: &Path, roteiro: &str) {
 async fn exportar_com_modelo(p: &Path) {
     let pedido = json!({ "projeto": "jogo", "segundos": 1, "exportar": "linux", "saida": "pronto/jogo.x86_64" });
     let predefinicoes = p.join("jogo/export_presets.cfg");
-    let texto = std::fs::read_to_string(&predefinicoes).unwrap();
-    let separado = texto.replace("embed_pck=true", "embed_pck=false");
-    assert_ne!(texto, separado);
+    let junto = std::fs::read_to_string(&predefinicoes).unwrap();
+    let separado = junto.replace("embed_pck=true", "embed_pck=false");
+    assert_ne!(junto, separado);
     std::fs::write(predefinicoes, separado).unwrap();
     let casa = p.join("casa");
     std::env::set_var("HOME", &casa);
@@ -393,7 +393,12 @@ async fn exportar_com_modelo(p: &Path) {
         .join(versao.split(".official").next().unwrap());
     std::fs::create_dir_all(&modelos).unwrap();
     std::os::unix::fs::symlink(godot, modelos.join("linux_release.x86_64")).unwrap();
-    chamar(p, "godot.rodar", pedido).await.unwrap();
+    let s = chamar(p, "godot.rodar", pedido).await.unwrap();
+    assert!(
+        texto(&s).contains("abriu numa pasta vazia"),
+        "{}",
+        texto(&s)
+    );
     let jogo = std::process::Command::new(p.join("pronto/jogo.x86_64"))
         .args(["--headless", "--fixed-fps", "60", "--quit-after", "180"])
         .output()
@@ -496,5 +501,110 @@ async fn foto_mostra_a_tela_do_jogo() {
     assert!(t.contains("Foto em tela.png."), "{t}");
     assert!(!t.contains("uma cor só"), "{t}");
     assert!(s.partes.iter().any(|p| matches!(p, Parte::Imagem { .. })));
+    sem_sobras(p);
+}
+
+/// O bot joga: anda, pega as moedas, ganha, recomeça e perde. O mesmo jogo com o recomeço
+/// quebrado para na jogada certa.
+#[tokio::test]
+async fn jogadas_conferem_ganhar_recomecar_e_perder() {
+    let _vez = VEZ.lock().await;
+    if !tem("godot") {
+        return;
+    }
+    let pasta = tempfile::tempdir().unwrap();
+    let p = pasta.path();
+    let bom = "extends Node2D\n\nvar pontos := 0\nvar estado := \"jogando\"\nvar x := 0.0\n\n\
+        func _physics_process(d):\n\
+        \tif Input.is_key_pressed(KEY_R):\n\t\trecomecar()\n\
+        \tif estado != \"jogando\":\n\t\treturn\n\
+        \tx += Input.get_axis(\"ui_left\", \"ui_right\") * 100 * d\n\
+        \tpontos = clampi(int(x / 50), 0, 3)\n\
+        \tif pontos == 3:\n\t\testado = \"vitoria\"\n\
+        \tif x < -50:\n\t\testado = \"derrota\"\n\n\
+        func _input(e):\n\tif e is InputEventMouseButton and e.pressed:\n\t\tprint(\"clique \", e.position)\n\n\
+        func recomecar():\n\tpontos = 0\n\tx = 0.0\n\testado = \"jogando\"\n";
+    let jogadas = json!([
+        { "conferir": "estado == 'jogando' and pontos == 0" },
+        { "clicar": [40, 30] },
+        { "segurar": "Right" },
+        { "conferir": "estado == 'vitoria'", "ate": 5 },
+        { "soltar": "Right" },
+        { "tecla": "R" },
+        { "conferir": "estado == 'jogando' and pontos == 0" },
+        { "tecla": "Left", "segundos": 1 },
+        { "conferir": "estado == 'derrota'" }
+    ]);
+    projeto(&p.join("bom"), bom);
+    let pedido = json!({ "projeto": "bom", "jogadas": jogadas });
+    let s = chamar(p, "godot.rodar", pedido).await.unwrap();
+    let t = texto(&s);
+    assert!(
+        t.contains("As 9 jogadas deram certo") && t.contains("clique (40"),
+        "{t}"
+    );
+    assert!(!t.contains("ZYLOS_"), "{t}");
+
+    projeto(
+        &p.join("quebrado"),
+        &bom.replace("\testado = \"jogando\"\n", ""),
+    );
+    let pedido = json!({ "projeto": "quebrado", "jogadas": jogadas });
+    let e = chamar(p, "godot.rodar", pedido).await.unwrap_err();
+    assert!(
+        e.contains("a jogada 7 não deu certo") && e.contains("estado = vitoria"),
+        "{e}"
+    );
+    sem_sobras(p);
+}
+
+/// Cada defeito fica numa parte do projeto que os primeiros segundos de jogo não abrem.
+#[tokio::test]
+async fn exame_acha_o_defeito_que_o_jogo_ainda_nao_abriu() {
+    let _vez = VEZ.lock().await;
+    if !tem("godot") {
+        return;
+    }
+    let pasta = tempfile::tempdir().unwrap();
+    let p = pasta.path();
+    let fim = "[gd_scene load_steps=2 format=3]\n\n[ext_resource type=\"Script\" path=\"res://fim.gd\" id=\"1\"]\n\n[node name=\"Fim\" type=\"Node2D\"]\nscript = ExtResource(\"1\")\n";
+    let cena = |extra: &str| {
+        format!(
+            "[gd_scene format=3]\n\n[sub_resource type=\"BoxMesh\" id=\"m\"]\n\n[node name=\"Main\" type=\"Node3D\"]\n\n[node name=\"Cubo\" type=\"MeshInstance3D\" parent=\".\"]\nmesh = SubResource(\"m\")\n{extra}"
+        )
+    };
+    let camera = |z: i32| {
+        format!("\n[node name=\"Camera\" type=\"Camera3D\" parent=\".\"]\ntransform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, {z})\n")
+    };
+    let luz = "\n[node name=\"Sol\" type=\"DirectionalLight3D\" parent=\".\"]\n";
+    // Arquivo trocado, conteúdo e o que a resposta traz; `None` é o projeto bom, sem aviso.
+    let casos: [(&str, String, Option<&str>); 9] = [
+        ("fim.gd", "extends Node2D\n".into(), None),
+        ("main.tscn", cena(&(camera(5) + luz)), None),
+        ("fim.gd", "extends Node2D\n\nfunc _ready():\n\tnao_existe()\n".into(), Some("fim.gd:4: ")),
+        ("fim.tscn", fim.replace("fim.gd", "fin.gd"), Some("fin.gd")),
+        ("fim.tscn", fim.replace("ExtResource(\"1\")", "ExtResource(\"2\")"), Some("fim.tscn")),
+        ("project.godot", "config_version=5\n[application]\nrun/main_scene=\"res://main.tscn\"\n[input]\na={ruim}\n".into(), Some("project.godot:")),
+        ("main.tscn", cena(luz), Some("não tem câmera")),
+        ("main.tscn", cena(&(camera(-5) + luz)), Some("atrás da câmera")),
+        ("main.tscn", cena(&camera(5)), Some("não tem luz")),
+    ];
+    for (n, (arquivo, conteudo, esperado)) in casos.iter().enumerate() {
+        let nome = format!("j{n}");
+        let j = p.join(&nome);
+        projeto(&j, "extends Node2D\n");
+        std::fs::write(j.join("fim.tscn"), fim).unwrap();
+        std::fs::write(j.join("fim.gd"), "extends Node2D\n").unwrap();
+        std::fs::write(j.join(arquivo), conteudo).unwrap();
+        let r = chamar(p, "godot.rodar", json!({ "projeto": nome, "segundos": 1 })).await;
+        let t = match &r {
+            Ok(s) => texto(s),
+            Err(e) => e.clone(),
+        };
+        match esperado {
+            Some(parte) => assert!(t.contains(parte), "{n}: {t}"),
+            None => assert!(r.is_ok() && !t.contains("Aviso"), "{n}: {t}"),
+        }
+    }
     sem_sobras(p);
 }

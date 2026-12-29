@@ -88,5 +88,15 @@ THE SOFTWARE.
 
 ---
 
+awesome-gamedev-agent-skills (https://github.com/gamedev-skills/awesome-gamedev-agent-skills)
+Copyright 2026 Abhishek Barali and the awesome-gamedev-agent-skills contributors
+Licença Apache 2.0, com o texto em `LICENSE`
+
+`crates/zylos-ferramentas/src/criacao/exame.gd` adapta check_scripts_compile.gd e
+check_3d_scene.gd: um roteiro só, com os avisos em português e só os que o zylos usa. A melhoria em passadas de `skills/jogos-godot/SKILL.md` segue o método
+desse projeto, com outro texto.
+
+---
+
 A ideia de dar um tipo a cada ação de conector, em `crates/zylos-ferramentas/src/conectores.rs`,
 vem do oomol-lab/open-connector (Apache-2.0 modificada). Nenhum código dele foi copiado.

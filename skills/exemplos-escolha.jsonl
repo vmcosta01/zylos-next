@@ -45,3 +45,4 @@
 {"pedido": "vá anotando cada decisão deste trabalho longo, com o motivo e a prova", "certa": "metodo-registro-decisoes"}
 {"pedido": "faça um suporte de celular em 3D, uma peça só, com 8 cm de largura, no Blender", "certa": "pecas-3d"}
 {"pedido": "escreva no Sculta uma flange com seis furos e me dê o arquivo step", "certa": "sculta"}
+{"pedido": "crie um joguinho de cobrinha no Godot, com pontos, derrota e recomeço", "certa": "jogos-godot"}

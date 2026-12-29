@@ -216,7 +216,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
-| `godot.rodar` | escrita local | `exportar`, `foto`, `projeto`, `saida`, `segundos` | Roda um jogo do Godot desta máquina, sem janela, por alguns segundos, e devolve o que ele imprimiu e os erros com arquivo e linha. Com `exportar`, gera também a versão pronta; com `foto`, mostra a tela no último instante (só no Windows). Escreva antes o projeto (project.godot, cenas .tscn e roteiros .gd). |
+| `godot.rodar` | escrita local | `exportar`, `foto`, `jogadas`, `projeto`, `saida`, `segundos` | Roda um jogo do Godot desta máquina, sem janela, por alguns segundos, e devolve o que ele imprimiu e os erros com arquivo e linha. Com `jogadas`, aperta as teclas e confere o resultado: jogue antes de dizer que está pronto. Com `exportar`, gera também a versão pronta; com `foto`, mostra a tela no último instante (só no Windows). Escreva antes o projeto (project.godot, cenas .tscn e roteiros .gd). Para criar um jogo, leia antes a skill `jogos-godot`. |
 
 ## google
 
@@ -263,7 +263,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
-| `loja.conferir` | leitura | `pasta`* | Confere a pasta de um jogo antes de publicar e devolve o resumo dos arquivos, que loja.publicar pede. Recusa atalhos e arquivos que não deviam sair, como chaves. |
+| `loja.conferir` | leitura | `pasta`* | Confere a pasta de um jogo antes de publicar e devolve o resumo dos arquivos, que loja.publicar pede. Recusa atalhos, arquivos que não deviam sair, como chaves, e pasta sem jogo que abra. |
 | `loja.publicar` | escrita externa, sai (egress), aprovação obrigatória | `destino`*, `loja`*, `pasta`*, `resumo`*, `versao`* | Publica um jogo no itch.io ou manda para a Steam. Use antes loja.conferir: a pessoa aprova cada versão, e só sobe o que bate com o resumo aprovado. |
 
 ## marca

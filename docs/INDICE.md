@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-1259 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+1260 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -14,7 +14,7 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 | Memória do projeto | 72 | tarefas 1, decisões (ADR) 5, memória 2, changelog 1, handoff 63 |
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
 | Plano e prova | 89 | plano 8, trackrecord 8, testes 1, avaliação 14, benchmark 10, auditoria 48 |
-| Manifesto | 49 | manifesto 1, regras do agente 2, skill 46 |
+| Manifesto | 50 | manifesto 1, regras do agente 2, skill 47 |
 | Referência (fora das famílias) | 839 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
@@ -33,7 +33,7 @@ Obrigatórios da camada 5: todos presentes.
 - [Operação: POPs e POTs](#operação-pops-e-pots) (64)
 - [Operação: SOAR](#operação-soar) (13)
 - [Guias por tema](#guias-por-tema) (45)
-- [Skills documentais](#skills-documentais) (46)
+- [Skills documentais](#skills-documentais) (47)
 - [Crates, apps e exemplos](#crates-apps-e-exemplos) (178)
 - [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (411)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
@@ -574,6 +574,7 @@ As skills que os bots carregam antes de escrever cada tipo de documento.
 - [Handoff Author Skill](../skills/handoff-author/SKILL.md) · `skills/handoff-author/SKILL.md`
 - [Implementation Plan Author Skill](../skills/implementation-plan-author/SKILL.md) · `skills/implementation-plan-author/SKILL.md`
 - [Isolated Audit Skill](../skills/isolated-audit/SKILL.md) · `skills/isolated-audit/SKILL.md`
+- [Jogos no Godot](../skills/jogos-godot/SKILL.md) · `skills/jogos-godot/SKILL.md`
 - [Método abrir PR](../skills/metodo-abrir-pr/SKILL.md) · `skills/metodo-abrir-pr/SKILL.md`
 - [Método Arena](../skills/metodo-arena/SKILL.md) · `skills/metodo-arena/SKILL.md`
 - [Bloco provado](../skills/metodo-bloco-provado/SKILL.md) · `skills/metodo-bloco-provado/SKILL.md`
