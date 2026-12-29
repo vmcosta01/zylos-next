@@ -11,8 +11,9 @@
 //! NÃO usar para conversa com ferramentas nem pedido com tempo/aleatoriedade:
 //! a chave é o hash exato da entrada, e a resposta guardada seria repetida igual.
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 
 use async_trait::async_trait;
 use rusqlite::Connection;
@@ -29,6 +30,8 @@ pub const VERSAO_CHAVE: u32 = 1;
 /// Cache da resposta em SQLite. A chave é o sha256 do JSON canônico da entrada.
 pub struct CachePedidos {
     con: Mutex<Connection>,
+    /// Pedidos que estão agora no modelo: o igual que chega espera a resposta deles.
+    em_andamento: Mutex<HashMap<String, Weak<tokio::sync::Mutex<()>>>>,
     acertos: AtomicU64,
     faltas: AtomicU64,
 }
@@ -66,6 +69,7 @@ impl CachePedidos {
         .map_err(|e| format!("cache: criar tabela falhou: {e}"))?;
         Ok(CachePedidos {
             con: Mutex::new(con),
+            em_andamento: Mutex::default(),
             acertos: AtomicU64::new(0),
             faltas: AtomicU64::new(0),
         })
@@ -99,6 +103,18 @@ impl CachePedidos {
                 }
             },
         }
+    }
+
+    /// A trava dos pedidos com esta chave.
+    fn trava_do_pedido(&self, chave: &str) -> Arc<tokio::sync::Mutex<()>> {
+        let mut mapa = self.em_andamento.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(t) = mapa.get(chave).and_then(Weak::upgrade) {
+            return t;
+        }
+        mapa.retain(|_, t| t.strong_count() > 0);
+        let nova = Arc::default();
+        mapa.insert(chave.to_string(), Arc::downgrade(&nova));
+        nova
     }
 
     /// Guarda a resposta. Sobrescreve a mesma chave.
@@ -242,6 +258,16 @@ impl Cerebro for CerebroComCache {
             mensagens,
             ferramentas,
         );
+        // O primeiro segura a trava até guardar a resposta. Os iguais esperam por ela e a leem do
+        // cache; se ela não foi guardada (erro, ferramenta), seguem juntos, sem formar fila.
+        let trava = self.cache.trava_do_pedido(&chave);
+        let _primeiro = match trava.try_lock() {
+            Ok(g) => Some(g),
+            Err(_) => {
+                drop(trava.lock().await);
+                None
+            }
+        };
         if let Some(r) = self.cache.buscar(&chave) {
             tracing::info!(rotulo = %self.rotulo, "cache de pedidos: acertou");
             // Uso zerado: a conta de custo não cobra de novo.
@@ -324,6 +350,8 @@ mod tests {
             _: &[DefinicaoFerramenta],
         ) -> Result<RespostaConversa, ErroProvedor> {
             self.chamadas.fetch_add(1, Ordering::Relaxed);
+            // Dá a vez, como um modelo de verdade: outro pedido chega antes da resposta.
+            tokio::task::yield_now().await;
             let r = if self.com_ferramenta {
                 RespostaConversa {
                     partes: vec![],
@@ -371,6 +399,22 @@ mod tests {
         let (acertos, faltas) = cache.estatisticas();
         assert_eq!(acertos, 20);
         assert_eq!(faltas, 10);
+    }
+
+    /// Defeito 266: iguais ao mesmo tempo chamavam o modelo cada um, porque a resposta do
+    /// primeiro ainda não estava guardada.
+    #[tokio::test]
+    async fn iguais_ao_mesmo_tempo_chamam_o_modelo_uma_vez() {
+        // (resposta com ferramenta?, chamadas esperadas): a que não se guarda, cada um paga a sua.
+        for (com_ferramenta, esperadas) in [(false, 1), (true, 3)] {
+            let falso = Arc::new(Falso::novo(com_ferramenta));
+            let cache = Arc::new(CachePedidos::em_memoria().unwrap());
+            let c = CerebroComCache::novo(falso.clone(), cache.clone(), "juiz");
+            tokio::join!(pedir(&c, "igual"), pedir(&c, "igual"), pedir(&c, "igual"));
+            assert_eq!(falso.quantas(), esperadas);
+            pedir(&c, "outro").await;
+            assert_eq!(cache.em_andamento.lock().unwrap().len(), 1, "sem sobras");
+        }
     }
 
     /// Aceite do 38.8: 50 pedidos com 30% de repetição exata; os repetidos não chamam o modelo.

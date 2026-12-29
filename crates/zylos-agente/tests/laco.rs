@@ -6474,6 +6474,19 @@ async fn argumento_trocado_depois_do_pedido_nao_roda() {
         .await
         .unwrap();
     assert!(envios.lock().unwrap().is_empty());
+    // A conferência do selo, na hora de executar, também barraria: é o registro da decisão que
+    // mostra que a aprovação caiu antes, e por quê.
+    let decisao = e
+        .passos
+        .iter()
+        .find(|p| p.tipo == TipoPasso::Aprovacao)
+        .expect("passo de aprovação");
+    assert_eq!(decisao.detalhe["decisao"], "negada");
+    let motivo = decisao.detalhe["motivo"].as_str().unwrap_or_default();
+    assert!(
+        motivo.contains("os argumentos mudaram depois do pedido"),
+        "{motivo}"
+    );
 }
 
 // ---- F39.99: o que só a pessoa declara ----
