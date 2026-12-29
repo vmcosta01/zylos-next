@@ -74,7 +74,20 @@ impl HashPle {
     }
 
     /// As linhas da tabela para `tokens[pos]`. O EOS na própria posição não corta.
-    pub fn linhas(&self, tokens: &[u32], pos: usize, saida: &mut [u64]) {
+    pub fn linhas(
+        &self,
+        tokens: &[u32],
+        pos: usize,
+        saida: &mut [u64],
+    ) -> Result<(), ErroCarregar> {
+        if pos >= tokens.len() || saida.len() != self.cabecas() {
+            return Err(ErroCarregar::Metadado(format!(
+                "hash PLE: posição {pos} de {} ou {} linhas ≠ {}",
+                tokens.len(),
+                saida.len(),
+                self.cabecas()
+            )));
+        }
         let mut misturado = u64::from(tokens[pos]).wrapping_mul(self.multiplicadores[0]);
         let mut cortou = false;
         for s in 1..self.ngram {
@@ -98,6 +111,7 @@ impl HashPle {
                 saida[h] = misturado % self.tamanhos[h] + self.offsets[h];
             }
         }
+        Ok(())
     }
 }
 
@@ -130,8 +144,15 @@ impl TabelaPle {
             nome: nome.to_string(),
             codigo: info.tipo,
         })?;
-        let colunas = info.dims.first().copied().unwrap_or(0) as usize;
-        let linhas = info.dims.get(1).copied().unwrap_or(0);
+        if info.dims.len() != 2 || info.dims[1] == 0 {
+            return Err(ErroCarregar::Metadado(format!(
+                "{nome}: dims {:?}",
+                info.dims
+            )));
+        }
+        let colunas = usize::try_from(info.dims[0])
+            .map_err(|_| ErroCarregar::Metadado(format!("{nome}: ne0 fora de usize")))?;
+        let linhas = info.dims[1];
         let bytes_da_linha = tipo
             .bytes_da_linha(colunas)
             .filter(|_| colunas > 0)
@@ -203,7 +224,7 @@ impl TabelaPle {
             )));
         }
         let mut linhas = vec![0u64; self.hash.cabecas()];
-        self.hash.linhas(tokens, pos, &mut linhas);
+        self.hash.linhas(tokens, pos, &mut linhas)?;
         let mut bruto = vec![0u8; self.bytes_da_linha];
         let mut arquivo = match self.arquivo.lock() {
             Ok(g) => g,
