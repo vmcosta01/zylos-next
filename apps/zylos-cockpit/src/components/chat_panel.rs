@@ -936,6 +936,7 @@ pub fn ChatPanel() -> impl IntoView {
     };
     let rolar_pagina = window_event_listener(leptos::ev::scroll, move |_| ao_rolar());
     on_cleanup(move || rolar_pagina.remove());
+    super::rolagem_chat::ouvir_rolagem(scroll_ref, move |_| ao_rolar());
     let mensagens_antes = StoredValue::new(0usize);
     Effect::new(move |_| {
         // Mensagem nova da pessoa volta a seguir o fim (ela acabou de mandar).
@@ -1487,7 +1488,7 @@ pub fn ChatPanel() -> impl IntoView {
                 <super::avaliar_resposta::NaoUsarParaEnsinar avaliacoes=avaliacoes />
             </div>
 
-            <div node_ref=scroll_ref class="chat-messages chat2-rolagem" on:scroll=move |_| ao_rolar()>
+            <div node_ref=scroll_ref class="chat-messages chat2-rolagem">
                 <div node_ref=coluna_ref class="chat2-coluna">
                     {move || temporaria.get().then(|| view! {
                         <div class="chat2-aviso temporaria-aviso" role="status">

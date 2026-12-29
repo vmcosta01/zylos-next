@@ -1247,6 +1247,20 @@ async fn jornadas(
             }
             tokio::time::sleep(Duration::from_millis(150)).await;
         }
+        // Rola e troca de aba no mesmo instante: o navegador só avisa da rolagem no quadro
+        // seguinte, com o Chat já desmontado. Um erro aqui aparece no console, no fim.
+        s.script(
+            &format!(
+                "{ROLADOR} r.scrollTop = 0; document.querySelector('.sidebar-item.tab-goals').click();"
+            ),
+            vec![],
+        )
+        .await?;
+        s.esperar(".sidebar-item.tab-goals.active", Duration::from_secs(5))
+            .await?;
+        esperar_painel(s).await?;
+        abrir_aba(s, "tab-chat").await?;
+        esperar_texto(s, &ultima, Duration::from_secs(15)).await?;
         // Clicar num agente da barra com o Chat já aberto não remonta o painel: remontado, ele
         // perdia a conversa e a tela congelava.
         s.script(

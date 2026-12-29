@@ -2,6 +2,8 @@
 //! conforme a casca), onde a pessoa está e a altura de cada mensagem desenhada. A conta fica
 //! em [`crate::lista_virtual`].
 
+use leptos::prelude::*;
+use wasm_bindgen::prelude::Closure;
 use wasm_bindgen::JsCast;
 use web_sys::{Element, HtmlElement};
 
@@ -114,4 +116,38 @@ pub(crate) fn medidas(coluna: &Element) -> Vec<(usize, f64)> {
             Some((i, el.get_bounding_client_rect().height()))
         })
         .collect()
+}
+
+/// Chama `ao_rolar` a cada rolagem do elemento, enquanto o componente existir.
+///
+/// O navegador só avisa da rolagem no quadro seguinte. Com `on:scroll`, o Leptos solta a função
+/// sem tirar o ouvinte, e trocar de aba logo depois de rolar chamava uma função já solta.
+pub(crate) fn ouvir_rolagem(
+    no: NodeRef<leptos::html::Div>,
+    ao_rolar: impl Fn(web_sys::Event) + 'static,
+) {
+    let funcao = Closure::<dyn Fn(web_sys::Event)>::new(ao_rolar);
+    let ouvinte = StoredValue::new_local((funcao, None::<web_sys::HtmlDivElement>));
+    Effect::new(move |_| {
+        // Pode rodar com o componente já desmontado: aí o `ouvinte` não existe mais, e nada é ligado.
+        let Some(el) = no.try_get().flatten() else {
+            return;
+        };
+        ouvinte.try_update_value(|(f, onde)| {
+            let f = f.as_ref().unchecked_ref();
+            if let Some(antigo) = onde.take() {
+                let _ = antigo.remove_event_listener_with_callback("scroll", f);
+            }
+            let _ = el.add_event_listener_with_callback("scroll", f);
+            *onde = Some(el);
+        });
+    });
+    on_cleanup(move || {
+        ouvinte.try_update_value(|(f, onde)| {
+            if let Some(el) = onde.take() {
+                let _ =
+                    el.remove_event_listener_with_callback("scroll", f.as_ref().unchecked_ref());
+            }
+        });
+    });
 }
