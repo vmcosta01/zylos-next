@@ -340,8 +340,8 @@ impl MemoryAgent {
 
     /// Reconcile duplicate/near-duplicate memories within a given scope.
     ///
-    /// Agrupa por dono, `content_hash` e etiquetas ordenadas: o mesmo texto
-    /// de donos diferentes, ou com etiquetas diferentes, não é juntado.
+    /// Agrupa por dono, fato (`forca::impressao_do_fato`) e etiquetas ordenadas: o
+    /// mesmo texto de donos diferentes, ou com etiquetas diferentes, não é juntado.
     /// No grupo fica a de maior força (empate: a mais antiga) e as outras
     /// são enterradas como "repetida". Devolve quantas foram enterradas.
     pub async fn reconcile_memories(&self, scope: MemoryScope) -> Result<usize> {
@@ -356,7 +356,11 @@ impl MemoryAgent {
             let mut etiquetas = node.tags.clone();
             etiquetas.sort();
             grupos
-                .entry((node.owner_id.clone(), node.content_hash.clone(), etiquetas))
+                .entry((
+                    node.owner_id.clone(),
+                    crate::forca::impressao_do_fato(&node.content),
+                    etiquetas,
+                ))
                 .or_default()
                 .push(node);
         }
@@ -617,6 +621,45 @@ mod tests {
         assert_eq!(merged, 1, "Only the weaker duplicate should be buried");
         let stats = graph.stats().await;
         assert_eq!(stats.node_count, 5);
+    }
+
+    /// Como a ferramenta de memória grava: cada lembrança com a sua execução e a sua data.
+    fn do_uso_real(execucao: &str, chave: &str, dono: &str) -> ContextNode {
+        ContextNode::new(
+            serde_json::json!({
+                "texto": "o deploy é na sexta",
+                "execucao": execucao,
+                "anotada_em": format!("2026-01-0{execucao}T00:00:00Z"),
+                "origem": "pessoa",
+                "claim_key": chave,
+            }),
+            MemoryScope::Agent,
+            dono,
+        )
+    }
+
+    #[tokio::test]
+    async fn repetidas_do_uso_real_sao_juntadas() {
+        let graph = Arc::new(ContextGraph::in_memory().unwrap());
+        let parada = do_uso_real("1", "deploy", "bot-1");
+        let mut usada = do_uso_real("2", "deploy", "bot-1");
+        let outra_chave = do_uso_real("3", "ensaio", "bot-1");
+        let outro_dono = do_uso_real("4", "deploy", "bot-2");
+        for no in [&parada, &usada, &outra_chave, &outro_dono] {
+            graph.add_node(no.clone()).await.unwrap();
+        }
+        crate::forca::usar(&mut usada.content, Utc::now());
+        graph.update_node(usada.clone()).await.unwrap();
+
+        let agent = MemoryAgent::new(graph.clone(), test_config());
+        assert_eq!(
+            agent.reconcile_memories(MemoryScope::Agent).await.unwrap(),
+            1
+        );
+        assert!(graph.get_node(parada.id).await.unwrap().is_none());
+        for fica in [usada.id, outra_chave.id, outro_dono.id] {
+            assert!(graph.get_node(fica).await.unwrap().is_some());
+        }
     }
 
     #[tokio::test]

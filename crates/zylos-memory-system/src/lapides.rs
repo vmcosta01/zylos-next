@@ -10,6 +10,7 @@ use crate::write_gate::{EvidenceCapsule, GateResult, WriteGate};
 use chrono::{DateTime, SecondsFormat, Utc};
 use rusqlite::{params, OptionalExtension};
 use serde::Serialize;
+use serde_json::Value;
 
 /// Por quantos dias uma lembrança tirada pela limpeza ainda pode voltar.
 pub const PRAZO_DIAS: i64 = 180;
@@ -37,6 +38,44 @@ pub enum Restauro {
 
 fn fmt_data(d: DateTime<Utc>) -> String {
     d.to_rfc3339_opts(SecondsFormat::Secs, true)
+}
+
+/// Apaga as cópias guardadas do mesmo dono e escopo com o texto do nó `id`. Basta o texto: a
+/// pessoa mandou esquecer o fato, e a cópia de uma repetida tem outra execução e outra data.
+pub(crate) fn esquecer_copias(conn: &rusqlite::Connection, id: &str) -> Result<()> {
+    let no: Option<(String, String, String)> = conn
+        .query_row(
+            "SELECT content, scope, owner_id FROM context_nodes WHERE id = ?1",
+            params![id],
+            |l| Ok((l.get(0)?, l.get(1)?, l.get(2)?)),
+        )
+        .optional()?;
+    let Some((conteudo, escopo, dono)) = no else {
+        return Ok(());
+    };
+    let conteudo: Value = serde_json::from_str(&conteudo)?;
+    let Some(texto) = texto_do_fato(&conteudo) else {
+        return Ok(());
+    };
+    let guardadas = conn
+        .prepare("SELECT id, no_json FROM lapides WHERE scope = ?1 AND owner_id = ?2")?
+        .query_map(params![escopo, dono], |l| Ok((l.get(0)?, l.get(1)?)))?
+        .collect::<rusqlite::Result<Vec<(String, String)>>>()?;
+    for (lapide, no_json) in guardadas {
+        // Cópia ilegível também não volta (`restaurar` a lê igual): não impede o esquecimento.
+        let Ok(no) = serde_json::from_str::<Value>(&no_json) else {
+            continue;
+        };
+        if texto_do_fato(&no["content"]) == Some(texto) {
+            conn.execute("DELETE FROM lapides WHERE id = ?1", params![lapide])?;
+        }
+    }
+    Ok(())
+}
+
+fn texto_do_fato(conteudo: &Value) -> Option<&str> {
+    let texto = conteudo.get("texto")?.as_str()?.trim();
+    (!texto.is_empty()).then_some(texto)
 }
 
 impl ContextGraph {
@@ -400,6 +439,28 @@ mod tests {
             g.lapides(MemoryScope::Agent, "beto").await.unwrap().len(),
             1
         );
+    }
+
+    #[tokio::test]
+    async fn esquecer_leva_a_copia_repetida_com_outra_execucao() {
+        let g = ContextGraph::in_memory().unwrap();
+        let mut ids = Vec::new();
+        for (texto, execucao) in [("igual", "1"), ("igual", "2"), ("diferente", "3")] {
+            let no = ContextNode::new(
+                serde_json::json!({"texto": texto, "execucao": execucao}),
+                MemoryScope::Agent,
+                "dono",
+            );
+            ids.push(g.add_node(no).await.unwrap());
+        }
+        g.enterrar(ids[0], "repetida").await.unwrap();
+        g.enterrar(ids[2], "sem uso").await.unwrap();
+
+        g.remove_node(ids[1]).await.unwrap();
+
+        let sobrou = g.lapides(MemoryScope::Agent, "dono").await.unwrap();
+        assert_eq!(sobrou.len(), 1);
+        assert_eq!(sobrou[0].id, ids[2].as_str());
     }
 
     #[tokio::test]
