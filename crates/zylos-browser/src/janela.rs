@@ -8,7 +8,10 @@ use std::process::Stdio;
 
 use serde_json::Value;
 
-use crate::cdp::{achar_executavel, sem_sandbox, ErroCdp, Navegador, OpcoesNavegador, Resultado};
+use crate::cdp::{
+    achar_executavel, esperar_perfil_livre, sem_sandbox, ErroCdp, Navegador, OpcoesNavegador,
+    Resultado, ESPERA_DO_PERFIL,
+};
 
 /// Marca "Continuar de onde você parou" nas configurações do perfil de `op`. Sem isso o Chrome
 /// joga fora, ao fechar a última janela, os cookies que só valem até sair, e o site pede o login
@@ -52,7 +55,7 @@ pub struct Janela {
 
 impl Janela {
     /// Abre a janela no perfil pedido, já na `url`.
-    pub fn abrir(
+    pub async fn abrir(
         executavel: Option<PathBuf>,
         perfil: &Path,
         url: &str,
@@ -68,6 +71,7 @@ impl Janela {
             .or_else(achar_executavel)
             .ok_or(ErroCdp::SemNavegador)?;
         std::fs::create_dir_all(perfil).map_err(|e| ErroCdp::NaoAbriu(e.to_string()))?;
+        esperar_perfil_livre(perfil, ESPERA_DO_PERFIL).await;
         let mut cmd = tokio::process::Command::new(&exe);
         cmd.arg(format!("--user-data-dir={}", perfil.display()))
             .args([
@@ -106,10 +110,39 @@ impl Janela {
 mod tests {
     use super::*;
 
-    #[test]
-    fn endereco_nunca_vira_opcao_do_chrome() {
-        let r = Janela::abrir(None, Path::new("nao-usada"), "--headless", &[]);
+    #[tokio::test]
+    async fn endereco_nunca_vira_opcao_do_chrome() {
+        let r = Janela::abrir(None, Path::new("nao-usada"), "--headless", &[]).await;
         assert!(matches!(r, Err(ErroCdp::NaoAbriu(_))));
         assert!(!Path::new("nao-usada").exists());
+    }
+
+    /// Uma pasta no lugar do `lockfile` imita o arquivo que o navegador vivo não deixa abrir.
+    #[tokio::test]
+    async fn espera_o_navegador_anterior_soltar_o_perfil() {
+        use std::time::{Duration, Instant};
+        let perfil = tempfile::tempdir().unwrap();
+        let trava = perfil.path().join("lockfile");
+        let limite = Duration::from_secs(5);
+
+        std::fs::create_dir(&trava).unwrap();
+        let inicio = Instant::now();
+        let soltar = async {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            std::fs::remove_dir(&trava).unwrap();
+        };
+        tokio::join!(esperar_perfil_livre(perfil.path(), limite), soltar);
+        let levou = inicio.elapsed();
+        assert!(
+            levou >= Duration::from_millis(300) && levou < limite,
+            "{levou:?}"
+        );
+
+        // Resto de uma queda não segura ninguém, e a espera tem fim.
+        std::fs::write(&trava, "").unwrap();
+        esperar_perfil_livre(perfil.path(), limite).await;
+        std::fs::remove_file(&trava).unwrap();
+        std::fs::create_dir(&trava).unwrap();
+        esperar_perfil_livre(perfil.path(), Duration::from_millis(100)).await;
     }
 }

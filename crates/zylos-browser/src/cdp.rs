@@ -209,6 +209,27 @@ pub(crate) fn sem_sandbox() -> bool {
     roda_como_root() || pedido("ZYLOS_CHROME_SEM_SANDBOX") || pedido("CI")
 }
 
+/// Espera o navegador anterior soltar a pasta. No Windows, o Edge ainda a segura por um instante
+/// depois de fechar, e o próximo sairia na hora com o código 21 (perfil em uso).
+///
+/// O navegador vivo mantém ali um `lockfile` que ninguém mais abre para escrita; se abrir, era
+/// resto de uma queda. Fora do Windows o arquivo não existe. Passado o limite, segue: quem abre
+/// recebe o erro do navegador.
+pub(crate) async fn esperar_perfil_livre(perfil: &Path, limite: Duration) {
+    let trava = perfil.join("lockfile");
+    let inicio = std::time::Instant::now();
+    while inicio.elapsed() < limite {
+        match std::fs::OpenOptions::new().write(true).open(&trava) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            _ => return,
+        }
+    }
+}
+
+pub(crate) const ESPERA_DO_PERFIL: Duration = Duration::from_secs(10);
+
 /// Espera o navegador publicar a porta. A primeira abertura numa máquina fria (Windows no
 /// CI, antivírus) pode passar de 20 s; se o processo sair antes, falha na hora.
 async fn ler_porta(
@@ -255,6 +276,7 @@ impl Navegador {
             }
         };
         std::fs::create_dir_all(&perfil).map_err(|e| ErroCdp::NaoAbriu(e.to_string()))?;
+        esperar_perfil_livre(&perfil, ESPERA_DO_PERFIL).await;
         // Um arquivo velho de outra sessão confundiria a leitura da porta.
         let _ = std::fs::remove_file(perfil.join("DevToolsActivePort"));
         let mut cmd = tokio::process::Command::new(&exe);
