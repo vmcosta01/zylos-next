@@ -1,4 +1,4 @@
-### 2026-12-29 — aceite na nuvem: 34 itens provados sem o PC
+### 2026-12-29 — aceite na nuvem: itens provados sem o PC, três auditorias e seis aceites novos
 
 Provas da rodada 6, no master `8b80f9f0`, em Linux, com a pasta de dados separada, modelo de mentira e só dados
 inventados ou públicos. Entra aqui só item cujo aceite escrito não pede Windows, celular, modelo de verdade nem a pessoa. Os dois de Windows (20.2 e 29.B6) vêm do CI.
@@ -85,21 +85,24 @@ Continuam 🟡:
   Windows.
 - C11: mesma prova, mas a execução segue com erro de ferramenta em vez de terminar em `abortada_canario`.
 - 81.1: o hash de n-gramas bateu nas 6.046 posições conferidas. Falta o embedding com os pesos do modelo.
-- 38.8: de 29 julgamentos repetidos, 27 não chamaram o modelo; 2, feitos ao mesmo tempo que o primeiro, chamaram
-  (defeito 266; com o conserto, ainda fora do master, nenhuma repetiu). Com a correção mudada, nada do guardado foi usado.
-- 38.7 (defeito 262), 41.14 (defeito 261), 47.3 (defeito 260) e 72.13 (defeito 263) falharam no critério.
-- 32.13: com o Claude Code num terminal vivo, matar o gateway não matou o terminal. O aviso "esperando você" apareceu em
-  1,5 s, mas sumiu uns 5 s depois com a pergunta ainda na tela (defeito 268). Com o conserto aplicado, que ainda não está no
-  master, o aviso ficou até a resposta e apareceu no cockpit.
-- 41.5: HTML, campo a mais e `javascript:` foram recusados; clicar num botão esvaziava o painel (defeito 267). Passou com
-  o conserto aplicado, que ainda não está no master.
-- F39.28 + F39.30: `zylos doutor` não mostra o estado do modelo local, que só existe na API (defeito 269). Com o
-  conserto, ainda fora do master, mostrou carregando, pronto, dormindo e erro.
-- F39.77 + F39.79: quando a rede cai, a CLI não diz se é seguro repetir (defeito 270). Com o conserto,
-  ainda fora do master, passou a dizer.
+- 38.7 (defeito 262) e 72.13 (defeito 263) falharam no critério no `8b80f9f0`; os consertos estão no #660.
 - F39.93 + F39.96: o ffmpeg ausente é avisado e três quadros com marca de tempo chegaram ao modelo. Falta um modelo de
   verdade descrever o vídeo.
 - 80.5: compila no macOS, mas os cinco testes de unidade só existem no Linux; no Windows não roda nenhum.
+
+Passam a ✅ com o conserto do #660, repetidos com ele aplicado e o programa ligado:
+
+- **32.13 ✅** (#442, #458, #660). Com o Claude Code num terminal vivo, matar o gateway não matou o terminal, e "esperando
+  você" ficou até a resposta e apareceu no cockpit (defeito 268).
+- **38.8 ✅** (#148, #552, #576, #660). Os julgamentos repetidos não chamaram o modelo, nem os feitos ao mesmo tempo (defeito
+  266). Com a correção mudada, nada do guardado foi usado.
+- **41.5 ✅** (#195, #660). HTML, campo a mais e `javascript:` foram recusados, e o clique num botão não esvazia mais o painel
+  (defeito 267).
+- **41.14 ✅** (#195, #660). Atualização de mod que pede permissão nova não entra sem o sim, e a versão instalada fica
+  (defeito 261).
+- **F39.28 + F39.30 ✅** (#174, #660). `zylos doutor` mostrou o modelo local carregando, pronto, dormindo e com erro (defeito
+  269).
+- **F39.77 + F39.79 ✅** (#163, #660). Com a rede caída, a CLI diz se é seguro repetir (defeito 270).
 
 Aceites trocados em 29/12/2026, com o sim do Victor, porque os antigos eram vagos ou não tinham como ser provados: 32.6,
 33.17, F39.81, 42.17, 50.10 e 71.27. O texto novo está em `docs/PLANO-100.md`. Passam a ✅:
