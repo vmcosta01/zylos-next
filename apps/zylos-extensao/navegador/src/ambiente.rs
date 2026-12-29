@@ -28,6 +28,8 @@ pub struct Provedor {
     pub resposta: Arc<Mutex<String>>,
     /// Uma por pedido. `{{Nome}}` vira o número do controle com esse nome; `{{Nome#2}}`, o segundo.
     pub fila: Arc<Mutex<VecDeque<String>>>,
+    /// O texto da tarefa da vez. Pedido sem ele é sobra da tarefa anterior e não tira da fila.
+    pub tarefa: Arc<Mutex<String>>,
     /// Quanto o modelo pensa antes de responder.
     pub demora: Arc<Mutex<Duration>>,
 }
@@ -150,7 +152,11 @@ async fn responder_modelo(State(provedor): State<Provedor>, Json(pedido): Json<V
         .lock()
         .map(|r| r.clone())
         .unwrap_or_default();
-    let da_fila = provedor.fila.lock().ok().and_then(|mut f| f.pop_front());
+    let da_vez = provedor.tarefa.lock().is_ok_and(|t| tela.contains(&*t));
+    let da_fila = match provedor.fila.lock() {
+        Ok(mut fila) if da_vez => fila.pop_front(),
+        _ => None,
+    };
     let texto = da_fila.map_or(combinada, |r| numerar(&r, &tela));
     let demora = provedor.demora.lock().map(|d| *d).unwrap_or_default();
     tokio::time::sleep(demora).await;
@@ -297,6 +303,8 @@ async fn abrir_zylos(pasta: &Path, http: &reqwest::Client) -> Result<(Child, Str
         .env("HERMES_HOME", &dados)
         .env("HOME", pasta.join("casa"))
         .env_remove("XDG_CONFIG_HOME")
+        // Sem isto, um computador com o modelo de busca baixado o carrega no meio do teste.
+        .env("ZYLOS_EMBEDDINGS", "hash")
         .env("ZYLOS_LISTEN", format!("127.0.0.1:{porta}"))
         .env("ZYLOS_COCKPIT_DIR", "")
         .stdout(Stdio::null())
@@ -319,6 +327,10 @@ async fn instalar(http: &reqwest::Client, url: &str, pasta: &Path) -> Result<Pat
     let instalada = feito["pasta"]
         .as_str()
         .ok_or_else(|| anyhow!("a instalação não disse a pasta"))?;
+    // No Windows a ponte fica no Registro, que vale para qualquer perfil.
+    if cfg!(windows) {
+        return Ok(PathBuf::from(instalada));
+    }
     // Com perfil próprio, o navegador procura o registro da ponte dentro do perfil.
     let registro = "NativeMessagingHosts/com.zylos.ponte.json";
     let no_perfil = pasta.join("perfil").join(registro);
@@ -351,6 +363,10 @@ async fn abrir_chrome(
             "--no-first-run",
             "--no-proxy-server",
             "--window-size=400,800",
+            // O painel é uma aba de fundo no teste; ao lado da página, ele estaria à vista.
+            "--disable-background-timer-throttling",
+            "--disable-backgrounding-occluded-windows",
+            "--disable-renderer-backgrounding",
         ])
         .arg(format!("--user-data-dir={}", perfil.display()))
         .arg(format!("--disable-extensions-except={extensoes}"))
@@ -373,6 +389,6 @@ async fn abrir_chrome(
     let texto = fs::read_to_string(&aviso)?;
     let (porta, caminho) = texto.split_once('\n').unwrap_or_default();
     let ws = format!("ws://127.0.0.1:{porta}{}", caminho.trim());
-    let navegador = Navegador::conectar(&ws, Duration::from_secs(20)).await?;
+    let navegador = Navegador::conectar(&ws, Duration::from_secs(40)).await?;
     Ok((filho, navegador))
 }
