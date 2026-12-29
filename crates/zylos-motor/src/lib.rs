@@ -33,5 +33,7 @@ pub mod quant;
 pub mod rascunho;
 pub mod sob_demanda;
 pub mod tabela_ple;
+pub mod tokenizador;
 pub mod trava;
 pub mod tronco;
+mod unicode_letras;
