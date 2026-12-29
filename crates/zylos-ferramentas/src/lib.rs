@@ -941,7 +941,7 @@ impl Registro {
         ))
         .expect("skills.plugin é válida");
         #[cfg(feature = "navegador")]
-        for f in navegador::ferramentas(navegador::Sessoes::do_ambiente(ambiente)) {
+        for f in navegador::ferramentas(navegador::Sessoes::dos_bots(ambiente)) {
             r.registrar_arc(f).expect("navegador é válida");
         }
         for f in a2a::ferramentas(ambiente, Arc::new(|k: &str| std::env::var(k).ok())) {

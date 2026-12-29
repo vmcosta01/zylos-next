@@ -251,7 +251,7 @@ Um runbook executável deste componente existe em
 ### Limites e riscos
 
 - O backup leva o `cofre.senha`. Quem tem o `.zip` abre o cofre. Guarde-o como senha.
-- O backup deixa fora `modelos/`, `runtimes/`, `espacos/`, `backups/`, `atualizacao/`, logs e arquivos `-wal`/`-shm`. Esses itens não voltam com a restauração.
+- O backup deixa fora `modelos/`, `runtimes/`, `espacos/`, `backups/`, `atualizacao/`, `navegador-bots/` (logins dos bots), logs e arquivos `-wal`/`-shm`. Esses itens não voltam com a restauração.
 - Restaurar é com o gateway parado. Restaurar com ele ligado pode deixar banco e pasta misturados.
 - O encerramento limpo espera as conexões abertas até o prazo. Se o prazo acabar, o gateway sai mesmo assim.
 - A saúde detalhada mostra só o nome dos provedores, não as chaves. Não use ela para conferir segredos.

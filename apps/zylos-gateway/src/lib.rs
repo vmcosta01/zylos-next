@@ -102,6 +102,7 @@ pub mod linhagem_nos;
 pub mod link_assinado;
 pub mod livro;
 pub mod local_guard;
+pub mod logins_dos_bots;
 pub mod manifesto_api;
 pub mod mcp_perguntas;
 pub mod mcp_projetos;
@@ -454,6 +455,14 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
         Some(state.event_bus.clone()),
         precos::Precos::do_ambiente(),
     );
+    // F87: extensão do navegador, com porta própria.
+    let extensao_estado = extensao::estado::ExtensaoState::carregar(dados::caminho("extensao"));
+    let logins_dos_bots = logins_dos_bots::rotas(logins_dos_bots::Estado {
+        logins: zylos_ferramentas::navegador::logins::Logins::do_ambiente(&bots_api::ambiente),
+        pasta_bots: zylos_pensar::Config::do_ambiente().pasta_bots,
+        extensao: extensao_estado.clone(),
+        copias: Default::default(),
+    });
     // F1: o agente com ferramentas (POST /bots/:nome/executar, /execucoes).
     ambientes::preparar();
     let mut registro = zylos_ferramentas::Registro::padrao_do_ambiente(&bots_api::ambiente);
@@ -700,8 +709,6 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
         espacos: spaces_store,
         cadernos: estado_execucoes.areas.cadernos.clone(),
     });
-    // F87: extensão do navegador, com porta própria.
-    let extensao_estado = extensao::estado::ExtensaoState::carregar(dados::caminho("extensao"));
     let execucoes_da_extensao = estado_execucoes.clone();
     let execucoes = execucoes_api::create_execucoes_router(estado_execucoes);
 
@@ -981,6 +988,8 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
                     extensao_estado.clone(),
                     execucoes_da_extensao,
                 ))
+                // F32.14: os logins que a pessoa dá aos bots no navegador.
+                .merge(logins_dos_bots)
                 .merge(relay_api::create_relay_router(relay.clone()))
                 .merge(reactions_api::create_reactions_router(
                     reactions_api::ReactionsState::from_env(),

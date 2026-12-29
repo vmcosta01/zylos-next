@@ -21319,6 +21319,7 @@ dependencies = [
  "zylos-celular-canal",
  "zylos-egress",
  "zylos-estudos",
+ "zylos-extensao-nucleo",
  "zylos-fatos",
  "zylos-grafo-codigo",
  "zylos-gravacao",

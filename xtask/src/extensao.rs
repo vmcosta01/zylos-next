@@ -15,6 +15,8 @@ const MAX_LINHAS: usize = 150;
 /// Linha maior que isto conta como mais de uma.
 const LARGURA: usize = 120;
 const PERMISSOES: &[&str] = &["sidePanel", "activeTab", "scripting", "nativeMessaging"];
+/// Ler o login de um site: pedida no clique de copiar e devolvida logo depois (F32.14).
+const PERMISSOES_OPCIONAIS: &[&str] = &["cookies"];
 /// Só arquivo da própria extensão, sem falar com a internet.
 const POLITICA: &str = "script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; \
      connect-src 'self'; img-src 'self'; default-src 'self'";
@@ -26,6 +28,7 @@ const CHAVES: &[&str] = &[
     "version",
     "key",
     "permissions",
+    "optional_permissions",
     "optional_host_permissions",
     "action",
     "side_panel",
@@ -156,6 +159,11 @@ fn conferir_manifesto(manifesto: &Value) -> Result<()> {
         manifesto["permissions"]
     );
     ensure!(
+        manifesto["optional_permissions"] == json!(PERMISSOES_OPCIONAIS),
+        "permissões opcionais fora do combinado: {}",
+        manifesto["optional_permissions"]
+    );
+    ensure!(
         manifesto["optional_host_permissions"] == json!(["https://*/*", "http://*/*"]),
         "sites opcionais fora do combinado: {}",
         manifesto["optional_host_permissions"]
@@ -239,7 +247,7 @@ mod testes {
             ),
             ("web_accessible_resources", json!([])),
             ("content_scripts", json!([])),
-            ("optional_permissions", json!(["debugger"])),
+            ("optional_permissions", json!(["cookies", "debugger"])),
             ("optional_host_permissions", json!(["<all_urls>"])),
             (
                 "content_security_policy",

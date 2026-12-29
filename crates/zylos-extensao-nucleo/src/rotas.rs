@@ -24,6 +24,7 @@ pub fn rota_da_extensao(metodo: Metodo, caminho: &str) -> bool {
                 | ["threads", _, "messages"]
                 | ["execucoes", _, "eventos"]
                 | ["extensao", "sites"]
+                | ["extensao", "logins"]
                 | ["peticoes"]
                 | ["peticoes", _, "prontos", _, "texto"]
         ),
@@ -35,6 +36,7 @@ pub fn rota_da_extensao(metodo: Metodo, caminho: &str) -> bool {
                 | ["extensao", "perguntar"]
                 | ["extensao", "guardar"]
                 | ["extensao", "pdf"]
+                | ["extensao", "logins"]
                 | ["extensao", "sites", "pedir"]
                 | ["extensao", "agir"]
                 | ["extensao", "registro"]
@@ -78,7 +80,7 @@ mod testes {
             "peticoes/7/pje/sim",
             "peticoes/7/pje/recibo",
         ];
-        let os_dois = ["threads", "threads/a-1/messages"];
+        let os_dois = ["threads", "threads/a-1/messages", "extensao/logins"];
         for (rotas, get, post) in [
             (&so_get[..], true, false),
             (&so_post[..], false, true),
@@ -109,6 +111,8 @@ mod testes {
             "/api/v1/aprovacoes/1/decidir",
             "/api/v1/extensao/ligacao/decidir",
             "/api/v1/extensao/sites/remover",
+            "/api/v1/navegador/logins",
+            "/api/v1/navegador/logins/copia",
             "/api/v1/peticoes/7/assinar",
             "/api/v1/peticoes/7/prontos/../texto",
             "/api/v1/provedores",

@@ -50,6 +50,7 @@ pub mod inbox_panel;
 pub mod inline_computer;
 pub mod interface_gerada;
 pub mod linha_do_tempo;
+pub mod logins_painel;
 pub mod logs_do_app;
 pub mod medidas_ganchos;
 pub mod meu_mes;

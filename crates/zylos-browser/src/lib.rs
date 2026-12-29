@@ -11,6 +11,7 @@ pub mod conector;
 pub mod conferir_digitado;
 pub mod error;
 pub mod gravador;
+pub mod janela;
 pub mod leve;
 pub mod rede;
 pub mod snapshot;
