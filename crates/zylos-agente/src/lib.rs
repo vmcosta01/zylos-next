@@ -4597,8 +4597,10 @@ impl Agente {
                     }
                 }
                 // 68.15: documento lido até o fim, pedido todo respondido, fato com fonte.
+                // Quem pede `sem_juiz_objetivo` já confere a resposta (a revisão de plano lê o
+                // JSON por estágio): conferir aqui de novo só repetia a chamada ao modelo.
                 let mut avisos = Vec::new();
-                if !recusa && e.formato.is_none() {
+                if !recusa && e.formato.is_none() && !e.limites.sem_juiz_objetivo {
                     let mut volta = None;
                     for a in conferencia::conferir(&self.conferencia, e, &texto, &self.ferramentas)
                     {

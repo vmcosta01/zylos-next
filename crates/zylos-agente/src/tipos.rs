@@ -111,7 +111,8 @@ pub struct LimitesPedidos {
     pub max_tokens: Option<u64>,
     /// Pula o juiz de objetivo (F32.3) nesta execução. Para fluxos que já têm a própria
     /// conferência e cuja resposta é texto, não ação: o plano forte/barato (F34.22) manda o
-    /// bot forte revisar contra o "pronto quando".
+    /// bot forte revisar contra o "pronto quando". Também pula a conferência da resposta
+    /// (68.15), pelo mesmo motivo.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub sem_juiz_objetivo: bool,
     /// F45.2: padrões absolutos que nenhuma ferramenta pode ler nesta execução (só somam).
