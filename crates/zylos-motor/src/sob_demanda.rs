@@ -186,15 +186,9 @@ impl ArquivoEspecialistas {
     }
 
     /// Espera a tarefa de adiantamento terminar todos os pedidos já feitos.
-    /// Sem tarefa (nenhum pedido ainda), volta na hora.
+    /// Sem tarefa (nenhum pedido ainda), volta na hora. Bloqueia enquanto a
+    /// fila estiver cheia: é para testes e medições, não para a passada.
     pub fn aguardar_adiantamentos(&self) {
-        let tem_tarefa = match self.fila.lock() {
-            Ok(guarda) => guarda.is_some(),
-            Err(envenenado) => envenenado.into_inner().is_some(),
-        };
-        if !tem_tarefa {
-            return;
-        }
         let (responder, esperar) = mpsc::channel();
         // O marco não pode ser descartado: espera vaga na fila.
         let envia = match self.fila.lock() {
@@ -437,9 +431,9 @@ impl FonteEspecialistas for FonteArquivo {
                 camada: self.camada,
                 especialista: i as u16,
             };
-            if !self.arquivo.enfileirar(Pedido::Ler(chave, local.clone())) {
-                return;
-            }
+            // Falha (tarefa não criada ou terminada) só perde este aviso; o
+            // próximo tenta criar a tarefa de novo.
+            let _ = self.arquivo.enfileirar(Pedido::Ler(chave, local.clone()));
         }
     }
 }
