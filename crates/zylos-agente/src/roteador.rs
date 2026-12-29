@@ -219,6 +219,8 @@ pub struct CerebroRoteado {
     politica: Politica,
     ultimo: AtomicUsize,
     rota: Option<Arc<Rota>>,
+    /// Os que o laço deixou para trás por resposta vazia ou cortada (79.3): vão para o fim.
+    preteridos: Mutex<std::collections::HashSet<usize>>,
 }
 
 /// O estado do caso de sombra do roteador.
@@ -253,6 +255,7 @@ impl CerebroRoteado {
             politica,
             ultimo: AtomicUsize::new(0),
             rota: None,
+            preteridos: Mutex::default(),
         }
     }
 
@@ -297,13 +300,17 @@ impl CerebroRoteado {
                 });
             }
         }
-        // Quem caiu há pouco vai para o fim (estável: mantém a ordem entre os de lado).
+        // Quem caiu há pouco vai para o fim (estável: mantém a ordem entre os de lado), e
+        // depois dele quem respondeu mal nesta execução.
         let agora = Instant::now();
+        let preteridos = self.preteridos.lock().unwrap_or_else(|e| e.into_inner());
         idx.sort_by_key(|i| {
-            saude(&chave(&*self.opcoes[*i].cerebro))
+            let fora = saude(&chave(&*self.opcoes[*i].cerebro))
                 .fora_ate
-                .is_some_and(|t| t > agora)
+                .is_some_and(|t| t > agora);
+            (preteridos.contains(i), fora)
         });
+        drop(preteridos);
         if zylos_decisor::sombra::ativa() && idx.len() >= 2 {
             let (caso, escolha) = self.caso_para_sombra(&idx, mensagens);
             zylos_decisor::sombra::observar(caso, &escolha);
@@ -413,6 +420,21 @@ impl Cerebro for CerebroRoteado {
 
     fn modelo(&self) -> &str {
         self.atual().modelo()
+    }
+
+    /// Local só se todos forem: quem responde muda de uma volta para a outra.
+    fn local(&self) -> bool {
+        self.opcoes.iter().all(|o| o.cerebro.local())
+    }
+
+    fn aumentar_saida(&self) -> bool {
+        self.atual().aumentar_saida()
+    }
+
+    fn trocar_modelo(&self) -> bool {
+        let mut p = self.preteridos.lock().unwrap_or_else(|e| e.into_inner());
+        p.insert(self.ultimo.load(Ordering::Relaxed));
+        p.len() < self.opcoes.len()
     }
 
     async fn pensar(

@@ -846,8 +846,13 @@ impl CerebroProvedor {
                             avisar_sem_saldo(cap.marcar_sem_saldo(&self.provedor.nome, agora));
                         }
                     }
-                    let Some((agora, motivo)) =
-                        proxima_espera(&self.repeticao, &e, tentativa, espera)
+                    // O laço que já esperou por este excesso de pedidos espera de novo, cada vez
+                    // mais: repetir aqui multiplicaria os pedidos recusados (253).
+                    let repetir_aqui =
+                        esperas.is_none_or(|n| n == 0) || limite_da_chave(&e).is_none();
+                    let Some((agora, motivo)) = repetir_aqui
+                        .then(|| proxima_espera(&self.repeticao, &e, tentativa, espera))
+                        .flatten()
                     else {
                         use zylos_pensar::falhas::{classificar, ClasseFalha};
                         return Err(match classificar(&e) {
@@ -1482,6 +1487,41 @@ mod tests {
         assert_eq!(c.trocas(), 2);
         c.pensar("", &[], &[]).await.unwrap();
         assert_eq!(c.trocas(), 2, "não volta ao que caiu");
+    }
+
+    /// 252: um envelope que não repassa a troca deixa o bot sem reserva numa resposta vazia.
+    #[tokio::test]
+    async fn todo_envelope_repassa_a_troca_de_modelo() {
+        use crate::cache_pedidos::{CachePedidos, CerebroComCache};
+        use crate::roteador::{CerebroRoteado, Opcao, Politica};
+        let par = || -> Arc<dyn Cerebro> {
+            Arc::new(CerebroComReserva::novo(vec![f("a", None), f("b", None)]))
+        };
+        let pasta = tempfile::tempdir().unwrap();
+        let cache = Arc::new(CachePedidos::em_memoria().unwrap());
+        let opcao = |nome| Opcao {
+            cerebro: f(nome, None),
+            custo_volta: None,
+        };
+        let envelopes: Vec<Arc<dyn Cerebro>> = vec![
+            Arc::new(crate::comando_rapido::CerebroRapido::novo(par())),
+            Arc::new(CerebroComCache::novo(par(), cache, "t")),
+            Arc::new(crate::rastro_pedidos::CerebroGravado::novo(
+                par(),
+                pasta.path().join("r.jsonl"),
+                "t",
+            )),
+            Arc::new(CerebroRoteado::novo(
+                vec![opcao("a"), opcao("b")],
+                Politica::Ordem,
+            )),
+        ];
+        for c in envelopes {
+            assert_eq!(c.pensar("", &[], &[]).await.unwrap().texto(), "a");
+            assert!(c.trocar_modelo());
+            assert_eq!(c.pensar("", &[], &[]).await.unwrap().texto(), "b");
+            assert!(!c.trocar_modelo(), "acabaram os modelos");
+        }
     }
 
     #[tokio::test]

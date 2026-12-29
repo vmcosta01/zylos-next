@@ -6,6 +6,9 @@ use std::time::Duration;
 use zylos_pensar::espera::{classificar, sem_saldo, TipoRecusa};
 use zylos_pensar::linguas::ErroProvedor;
 
+/// Quantas vezes o teto cresce quando a recusa é por excesso de pedidos.
+const TETO_DO_EXCESSO: u32 = 4;
+
 /// Quanto uma execução espera pelo provedor antes de falhar.
 #[derive(Debug, Clone, Copy)]
 pub struct Paciencia {
@@ -15,7 +18,8 @@ pub struct Paciencia {
     pub cota: Duration,
     /// A primeira espera; as seguintes dobram.
     pub primeira: Duration,
-    /// A maior espera entre duas tentativas sem hora marcada.
+    /// A maior espera entre duas tentativas sem hora marcada. Com excesso de pedidos é
+    /// [`TETO_DO_EXCESSO`] vezes isto: insistir é o que o mantém.
     pub teto: Duration,
 }
 
@@ -103,8 +107,13 @@ impl Paciencia {
             });
         }
         let dobro = self.primeira.saturating_mul(2u32.saturating_pow(vez));
+        let teto = if motivo == "limite_de_taxa" {
+            self.teto.saturating_mul(TETO_DO_EXCESSO)
+        } else {
+            self.teto
+        };
         Some(Espera {
-            quanto: dobro.min(self.teto).min(falta),
+            quanto: dobro.min(teto).min(falta),
             limite: falta,
             motivo,
         })
@@ -133,6 +142,12 @@ mod testes {
         let e = recusou(529, "", None);
         for (vez, s) in [(0, 5), (1, 10), (2, 20), (3, 30), (40, 30)] {
             assert_eq!(proxima(&e, 0, vez).unwrap().quanto, Duration::from_secs(s));
+        }
+        // Por excesso de pedidos, a espera cresce mais (253).
+        let e429 = recusou(429, "", None);
+        for (vez, s) in [(3, 40), (4, 80), (5, 120), (40, 120)] {
+            let q = proxima(&e429, 0, vez).unwrap().quanto;
+            assert_eq!(q, Duration::from_secs(s));
         }
         let fim = proxima(&e, 1790, 9).unwrap();
         assert_eq!((fim.quanto.as_secs(), fim.limite.as_secs()), (10, 10));

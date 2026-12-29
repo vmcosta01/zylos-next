@@ -456,6 +456,18 @@ impl Cerebro for CerebroRapido {
         self.dentro.modelo()
     }
 
+    fn local(&self) -> bool {
+        self.dentro.local()
+    }
+
+    fn aumentar_saida(&self) -> bool {
+        self.dentro.aumentar_saida()
+    }
+
+    fn trocar_modelo(&self) -> bool {
+        self.dentro.trocar_modelo()
+    }
+
     async fn pensar(
         &self,
         sistema: &str,

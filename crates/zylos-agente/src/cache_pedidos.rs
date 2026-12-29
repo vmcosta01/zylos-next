@@ -245,6 +245,14 @@ impl Cerebro for CerebroComCache {
         self.interno.modelo()
     }
 
+    fn aumentar_saida(&self) -> bool {
+        self.interno.aumentar_saida()
+    }
+
+    fn trocar_modelo(&self) -> bool {
+        self.interno.trocar_modelo()
+    }
+
     async fn pensar(
         &self,
         sistema: &str,
