@@ -63,6 +63,7 @@ pub mod copia_segura;
 pub mod cota;
 pub mod curador;
 pub mod decisor;
+pub mod decisor_versoes;
 pub mod desvio;
 mod erro;
 pub mod estado_mantido;

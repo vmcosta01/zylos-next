@@ -18,12 +18,9 @@
 //! tempo esgotar de novo). Se todos estiverem de lado, tenta assim mesmo.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
-
-/// Numera os casos de sombra do roteador (F77).
-static CONTADOR_SOMBRA: AtomicU64 = AtomicU64::new(0);
 
 use async_trait::async_trait;
 use zylos_pensar::conversa::{DefinicaoFerramenta, Mensagem, Parte, RespostaConversa};
@@ -338,10 +335,7 @@ impl CerebroRoteado {
         }
         let escolha = opcoes.first().map(|o| o.id.clone()).unwrap_or_default();
         let caso = zylos_decisor::Caso {
-            id: format!(
-                "roteador-{}",
-                CONTADOR_SOMBRA.fetch_add(1, Ordering::Relaxed)
-            ),
+            id: zylos_decisor::novo_id(zylos_decisor::Ponto::Roteador),
             ponto: zylos_decisor::Ponto::Roteador,
             estado: estado_de_sombra(self.politica, volta_leve(mensagens)),
             opcoes,
