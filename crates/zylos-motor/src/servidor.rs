@@ -2,14 +2,16 @@
 //! nosso motor: monta a conversa no formato ChatML do Qwen4, lê o pedido,
 //! gera palavra por palavra com a amostragem pedida e devolve o texto com
 //! `logprobs` (id, texto, bytes e as mais prováveis) e `timings`
-//! (`prompt_n`, `prompt_ms`, `predicted_n`, `predicted_ms`, `draft_n`,
+//! (`cache_n`, `prompt_n`, `prompt_ms`, `predicted_n`, `predicted_ms`, `draft_n`,
 //! `draft_n_accepted`), que a bancada do zylos lê.
 //!
 //! Este módulo não abre porta nenhuma: o transporte HTTP fica em
 //! [`crate::http`]. O motor entra pelo trait [`Gerador`], para que a leitura
 //! em blocos e o rascunho possam trocar o caminho sem mudar as respostas.
 
+use crate::leitura::Opcoes;
 use crate::passada::ErroPassada;
+use crate::prefixo::{ler_com_prefixo, CachePrefixo, ESPACO_PADRAO, PASSO_PADRAO};
 use crate::tabela_ple::TabelaPle;
 use crate::tokenizador::Tokenizador;
 use crate::tronco::{self, EstadoMotor, ModeloMotor};
@@ -47,10 +49,17 @@ impl From<ErroPassada> for ErroServidor {
 /// devolvendo os logits da próxima.
 pub trait Gerador {
     /// Esquece a conversa anterior e lê `tokens`; devolve os logits da
-    /// palavra seguinte à última.
-    fn comecar(&mut self, tokens: &[u32]) -> Result<Vec<f32>, ErroServidor>;
+    /// palavra seguinte à última. O que ficar guardado da leitura só serve
+    /// a outro pedido do mesmo `dono`; sem dono, nada é guardado.
+    fn comecar(&mut self, dono: Option<&str>, tokens: &[u32]) -> Result<Vec<f32>, ErroServidor>;
     /// Acrescenta `token` e devolve os logits da palavra seguinte.
     fn avancar(&mut self, token: u32) -> Result<Vec<f32>, ErroServidor>;
+    /// Tira da memória tudo o que foi lido para `dono`.
+    fn esquecer(&mut self, dono: &str);
+    /// Quantas palavras de `comecar` não precisaram ser lidas de novo.
+    fn reaproveitadas(&self) -> usize {
+        0
+    }
     /// Palavras de rascunho propostas e aceitas desde `comecar` (zero sem
     /// rascunho).
     fn rascunho(&self) -> (u64, u64) {
@@ -69,62 +78,113 @@ pub enum FontePle {
     Tabela(TabelaPle),
 }
 
-/// Gerador que passa uma palavra por vez pelo tronco do motor.
-pub struct GeradorTronco {
-    modelo: ModeloMotor,
-    estado: EstadoMotor,
-    ple: FontePle,
-    tokens: Vec<u32>,
-}
-
-impl GeradorTronco {
-    /// Gerador com o estado zerado.
-    pub fn novo(modelo: ModeloMotor, ple: FontePle) -> Self {
-        let estado = EstadoMotor::novo(&modelo);
-        Self {
-            modelo,
-            estado,
-            ple,
-            tokens: Vec::new(),
-        }
-    }
-
-    fn passar_ultimo(&mut self) -> Result<Vec<f32>, ErroServidor> {
-        let pos = self.tokens.len() - 1;
-        let token = self.tokens[pos] as usize;
-        let emb = match &self.ple {
+impl FontePle {
+    /// A entrada PLE da palavra `pos` de `tokens`.
+    fn entrada(&self, tokens: &[u32], pos: usize) -> Result<Option<Vec<f32>>, ErroServidor> {
+        Ok(match self {
             FontePle::Nenhuma => None,
             FontePle::Constante(v) => Some(v.clone()),
             FontePle::Tabela(t) => {
                 let mut saida = vec![0.0f32; t.dim()];
-                t.juntar(&self.tokens, pos, &mut saida)
+                t.juntar(tokens, pos, &mut saida)
                     .map_err(|e| ErroServidor::Motor(format!("PLE: {e:?}")))?;
                 Some(saida)
             }
-        };
-        let saida = tronco::passo(&self.modelo, &mut self.estado, token, pos, emb.as_deref())?;
-        Ok(saida.logits)
+        })
+    }
+}
+
+/// Gerador sobre o tronco do motor: lê o pedido em blocos, retomando do
+/// começo que o mesmo dono já leu, e gera uma palavra por vez.
+pub struct GeradorTronco {
+    modelo: ModeloMotor,
+    /// Estado zerado, de onde sai toda conversa nova.
+    molde: EstadoMotor,
+    estado: EstadoMotor,
+    ple: FontePle,
+    tokens: Vec<u32>,
+    comecos: CachePrefixo,
+    reaproveitadas: usize,
+}
+
+impl GeradorTronco {
+    /// Gerador com o estado zerado, que guarda até `teto_comecos` bytes de
+    /// começos de conversa já lidos (0 = nenhum).
+    pub fn novo(
+        modelo: ModeloMotor,
+        ple: FontePle,
+        teto_comecos: usize,
+    ) -> Result<Self, ErroServidor> {
+        let molde = EstadoMotor::novo(&modelo);
+        Ok(Self {
+            estado: molde.clone(),
+            molde,
+            modelo,
+            ple,
+            tokens: Vec::new(),
+            comecos: CachePrefixo::novo(PASSO_PADRAO, ESPACO_PADRAO, teto_comecos)?,
+            reaproveitadas: 0,
+        })
+    }
+
+    /// Tira da memória a conversa atual.
+    fn zerar(&mut self) {
+        self.estado = self.molde.clone();
+        self.tokens.clear();
+        self.reaproveitadas = 0;
     }
 }
 
 impl Gerador for GeradorTronco {
-    fn comecar(&mut self, tokens: &[u32]) -> Result<Vec<f32>, ErroServidor> {
+    fn comecar(&mut self, dono: Option<&str>, tokens: &[u32]) -> Result<Vec<f32>, ErroServidor> {
         if tokens.is_empty() {
             return Err(ErroServidor::Pedido("conversa vazia".into()));
         }
-        self.estado.zerar();
-        self.tokens.clear();
-        let mut logits = Vec::new();
-        for &t in tokens {
-            self.tokens.push(t);
-            logits = self.passar_ultimo()?;
-        }
-        Ok(logits)
+        self.zerar();
+        // Sem dono, a leitura usa um cache só dela, que não guarda nada.
+        let mut nenhum = CachePrefixo::novo(PASSO_PADRAO, ESPACO_PADRAO, 0)?;
+        let (dono, comecos) = match dono {
+            Some(dono) => (dono, &mut self.comecos),
+            None => ("", &mut nenhum),
+        };
+        let ple = &self.ple;
+        let (estado, fim, reaproveitadas) = ler_com_prefixo(
+            &self.modelo,
+            &self.molde,
+            comecos,
+            dono,
+            tokens,
+            |trecho| trecho.map(|pos| ple.entrada(tokens, pos)).collect(),
+            Opcoes::default(),
+        )?;
+        self.estado = estado;
+        self.tokens = tokens.to_vec();
+        self.reaproveitadas = reaproveitadas;
+        Ok(fim.logits)
     }
 
     fn avancar(&mut self, token: u32) -> Result<Vec<f32>, ErroServidor> {
+        let pos = self.tokens.len();
         self.tokens.push(token);
-        self.passar_ultimo()
+        let emb = self.ple.entrada(&self.tokens, pos)?;
+        let saida = tronco::passo(
+            &self.modelo,
+            &mut self.estado,
+            token as usize,
+            pos,
+            emb.as_deref(),
+        )?;
+        Ok(saida.logits)
+    }
+
+    fn esquecer(&mut self, dono: &str) {
+        self.comecos.esquecer(dono);
+        // A conversa atual pode ser dele; a próxima começa do zero de todo jeito.
+        self.zerar();
+    }
+
+    fn reaproveitadas(&self) -> usize {
+        self.reaproveitadas
     }
 }
 
@@ -180,6 +240,10 @@ pub struct PedidoChat {
     /// Pensar antes de responder (modo `<think>` do Qwen4); padrão: sim.
     #[serde(default)]
     pub enable_thinking: Option<bool>,
+    /// De quem é a conversa (perfil ou cliente). O começo já lido só é
+    /// reaproveitado entre pedidos do mesmo dono; sem ele, lê-se tudo.
+    #[serde(default)]
+    pub user: Option<String>,
     /// Respostas em fluxo ainda não são aceitas.
     #[serde(default)]
     pub stream: bool,
@@ -373,8 +437,11 @@ pub fn responder(
     let mut sorteio = Sorteio::novo(pedido.seed.unwrap_or(0));
 
     let t0 = Instant::now();
-    let mut logits = gerador.comecar(&tokens)?;
+    let dono = pedido.user.as_deref().filter(|d| !d.is_empty());
+    let mut logits = gerador.comecar(dono, &tokens)?;
     let prompt_ms = t0.elapsed().as_secs_f64() * 1000.0;
+    let reaproveitadas = gerador.reaproveitadas();
+    let lidas = tokens.len() - reaproveitadas;
 
     let t1 = Instant::now();
     let mut gerados: Vec<u32> = Vec::new();
@@ -452,9 +519,10 @@ pub fn responder(
             "total_tokens": tokens.len() + n,
         },
         "timings": {
-            "prompt_n": tokens.len(),
+            "cache_n": reaproveitadas,
+            "prompt_n": lidas,
             "prompt_ms": prompt_ms,
-            "prompt_per_second": por_segundo(tokens.len(), prompt_ms),
+            "prompt_per_second": por_segundo(lidas, prompt_ms),
             "predicted_n": n,
             "predicted_ms": predicted_ms,
             "predicted_per_second": por_segundo(n, predicted_ms),

@@ -7,6 +7,7 @@
 //! Os números servem para comparar jeitos de ler na mesma máquina. Não são a velocidade
 //! do modelo real, que tem 40 camadas, outros formatos de peso e não cabe na memória.
 
+use std::ops::Range;
 use std::time::Instant;
 
 use zylos_motor::atencao::PesosAtencaoMotor;
@@ -18,6 +19,7 @@ use zylos_motor::indexador::PesosIndexadorMotor;
 use zylos_motor::leitura::{ler, Opcoes};
 use zylos_motor::linear::Linear;
 use zylos_motor::moe::{CamadaMoeQ4k, EspecialistaQ4k};
+use zylos_motor::passada::ErroPassada;
 use zylos_motor::prefixo::{bytes_dos_estados, ler_com_prefixo, CachePrefixo};
 use zylos_motor::tronco::{passo, CamadaMotor, EstadoMotor, MisturaMotor, ModeloMotor};
 
@@ -224,10 +226,10 @@ fn varios_agentes_com_as_mesmas_instrucoes() {
             .chain(&texto(160, 100 + agente))
             .map(|&t| t as u32)
             .collect();
-        let sem_ple = vec![None; prompt.len()];
+        let sem_ple = |trecho: Range<usize>| Ok::<_, ErroPassada>(vec![None; trecho.len()]);
         let inicio = Instant::now();
         let (e, _, do_cache) =
-            ler_com_prefixo(&m, &molde, &mut cache, "dono", &prompt, &sem_ple, opcoes).unwrap();
+            ler_com_prefixo(&m, &molde, &mut cache, "dono", &prompt, sem_ple, opcoes).unwrap();
         let leitura = inicio.elapsed();
         let chave = ChaveFoto {
             dono: "dono".to_string(),

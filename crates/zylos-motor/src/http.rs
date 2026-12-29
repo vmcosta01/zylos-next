@@ -1,13 +1,15 @@
 //! Transporte HTTP/1.1 mínimo do servidor do motor, só com a biblioteca
 //! padrão: um pedido por conexão, atendido um de cada vez (o motor tem um
 //! estado só). Rotas: `POST /v1/chat/completions` (e `/chat/completions`),
-//! `GET /health` e `GET /v1/models`.
+//! `POST /esquecer` (`{"user": "..."}`, tira da memória o que foi lido para
+//! esse dono), `GET /health` e `GET /v1/models`.
 //!
 //! Feito para ouvir só no próprio computador (`127.0.0.1`): não tem TLS nem
 //! senha. Corpo acima de [`MAX_CORPO`] é recusado.
 
 use crate::servidor::{responder, ErroServidor, Gerador, Limites, PedidoChat};
 use crate::tokenizador::Tokenizador;
+use serde::Deserialize;
 use serde_json::{json, Value};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -90,6 +92,12 @@ pub fn ler_pedido<R: BufRead>(r: &mut R) -> io::Result<PedidoHttp> {
     Err(invalido("cabeçalhos demais"))
 }
 
+/// Corpo de `POST /esquecer`.
+#[derive(Deserialize)]
+struct PedidoEsquecer {
+    user: String,
+}
+
 /// Resposta como (código, corpo JSON) para um pedido.
 pub fn atender(
     pedido: &PedidoHttp,
@@ -120,9 +128,21 @@ pub fn atender(
                 Err(ErroServidor::Motor(m)) => erro(500, m),
             }
         }
+        ("POST", "/esquecer") => match serde_json::from_slice::<PedidoEsquecer>(&pedido.corpo) {
+            Ok(p) => {
+                gerador.esquecer(&p.user);
+                (200, json!({ "status": "ok" }))
+            }
+            Err(e) => erro(400, format!("JSON: {e}")),
+        },
         (
             _,
-            "/health" | "/v1/models" | "/models" | "/v1/chat/completions" | "/chat/completions",
+            "/health"
+            | "/v1/models"
+            | "/models"
+            | "/v1/chat/completions"
+            | "/chat/completions"
+            | "/esquecer",
         ) => erro(405, "método não aceito".into()),
         _ => erro(404, format!("rota {}", pedido.caminho)),
     }

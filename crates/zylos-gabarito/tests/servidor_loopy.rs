@@ -105,7 +105,7 @@ fn conversa_por_http_da_as_mesmas_palavras_do_laco_feito_a_mao() {
     let escuta = TcpListener::bind("127.0.0.1:0").unwrap();
     let porta = escuta.local_addr().unwrap().port();
     let atendente = std::thread::spawn(move || {
-        let mut gerador = GeradorTronco::novo(modelo, FontePle::Constante(ple));
+        let mut gerador = GeradorTronco::novo(modelo, FontePle::Constante(ple), 0).unwrap();
         let mut atendidos = 0;
         http::servir(&escuta, &mut gerador, &tok, &Limites::default(), || {
             atendidos += 1;
@@ -158,4 +158,75 @@ fn conversa_por_http_da_as_mesmas_palavras_do_laco_feito_a_mao() {
     let (codigo, _) = post(porta, "/v1/outra", &json!({}));
     assert_eq!(codigo, 404);
     atendente.join().unwrap();
+}
+
+/// O começo já lido volta na conversa seguinte do mesmo dono, com a resposta idêntica à de
+/// ler tudo; nunca passa para outro dono nem para pedido sem dono, e `/esquecer` o apaga.
+#[test]
+fn comeco_lido_so_serve_ao_mesmo_dono_e_nao_muda_a_resposta() {
+    let (bytes, config, tok) = abrir();
+    let novo = |teto| {
+        let modelo = montar(
+            &mut Leitor::novo(Cursor::new(bytes.clone())).unwrap(),
+            &config,
+        )
+        .unwrap();
+        let ple = FontePle::Constante(vec![0.25f32; config.ple_dim]);
+        GeradorTronco::novo(modelo, ple, teto).unwrap()
+    };
+    let mut com_cache = novo(usize::MAX);
+    let mut sem_cache = novo(0);
+    let limites = Limites::default();
+    let post = |caminho: &str, corpo: Value| http::PedidoHttp {
+        metodo: "POST".into(),
+        caminho: caminho.into(),
+        corpo: corpo.to_string().into_bytes(),
+    };
+    let chat = |dono: Option<&str>| {
+        post(
+            "/v1/chat/completions",
+            json!({
+                "messages": [
+                    {"role": "system", "content": "Responda em português, com calma, sem inventar."},
+                    {"role": "user", "content": "Oi, tudo bem?"},
+                ],
+                "max_tokens": 3,
+                "temperature": 0,
+                "logprobs": true,
+                "top_logprobs": 5,
+                "user": dono,
+            }),
+        )
+    };
+    let (_, tudo) = http::atender(&chat(Some("ana")), &mut sem_cache, &tok, &limites);
+    assert_eq!(tudo["timings"]["cache_n"], 0);
+    // Pede, confere a resposta com a de ler tudo e devolve quantas palavras vieram do cache.
+    let mut pedir = |dono: Option<&str>| {
+        let (codigo, r) = http::atender(&chat(dono), &mut com_cache, &tok, &limites);
+        assert_eq!(codigo, 200, "{r}");
+        assert_eq!(r["choices"], tudo["choices"]);
+        let t = &r["timings"];
+        let do_cache = t["cache_n"].as_u64().unwrap();
+        assert_eq!(
+            do_cache + t["prompt_n"].as_u64().unwrap(),
+            r["usage"]["prompt_tokens"].as_u64().unwrap()
+        );
+        do_cache
+    };
+    assert_eq!(pedir(Some("ana")), 0);
+    assert!(pedir(Some("ana")) >= 64);
+    // Outro dono e pedido sem dono leem tudo, mesmo com o texto igual.
+    assert_eq!(pedir(Some("bia")), 0);
+    assert_eq!(pedir(None), 0);
+    assert_eq!(pedir(Some("")), 0);
+    assert_eq!(pedir(None), 0);
+    let esquecer = post("/esquecer", json!({ "user": "ana" }));
+    let (codigo, _) = http::atender(&esquecer, &mut com_cache, &tok, &limites);
+    assert_eq!(codigo, 200);
+    let mut pedir = |dono: &str| {
+        let (_, r) = http::atender(&chat(Some(dono)), &mut com_cache, &tok, &limites);
+        r["timings"]["cache_n"].as_u64().unwrap()
+    };
+    assert_eq!(pedir("ana"), 0);
+    assert!(pedir("bia") >= 64);
 }

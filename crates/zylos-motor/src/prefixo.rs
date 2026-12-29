@@ -23,6 +23,7 @@
 //! SGLang (Apache-2.0), escrita do zero.
 
 use std::collections::{HashSet, VecDeque};
+use std::ops::Range;
 use std::sync::Arc;
 
 use crate::leitura::{self, FimDaLeitura, Opcoes};
@@ -232,52 +233,39 @@ fn comeco_igual(a: &[u32], b: &[u32]) -> usize {
 /// Lê `prompt` numa conversa nova usando o cache: retoma do ponto mais fundo que serve,
 /// lê o resto em blocos e guarda um ponto em cada parada.
 ///
-/// `ple_embs` tem um item por palavra do prompt. Devolve o estado depois do prompt, o fim
+/// `ples` dá a entrada PLE de cada palavra de um trecho do prompt. Só é chamada para o que
+/// falta ler, um trecho por vez, porque num texto longo ela vem do disco e não cabe toda na
+/// memória com folga. Devolve o estado depois do prompt, o fim
 /// da leitura e quantas palavras vieram do cache. `molde` é um estado zerado do modelo
 /// (usado quando nenhum ponto serve). O resultado é idêntico, bit a bit, ao de ler o
 /// prompt inteiro do zero.
-pub fn ler_com_prefixo(
+pub fn ler_com_prefixo<E: From<ErroPassada>>(
     m: &ModeloMotor,
     molde: &EstadoMotor,
     cache: &mut CachePrefixo,
     dono: &str,
     prompt: &[u32],
-    ple_embs: &[Option<&[f32]>],
+    mut ples: impl FnMut(Range<usize>) -> Result<Vec<Option<Vec<f32>>>, E>,
     opcoes: Opcoes,
-) -> Result<(EstadoMotor, FimDaLeitura, usize), ErroPassada> {
-    if ple_embs.len() != prompt.len() {
-        return Err(ErroPassada::Tamanho {
-            esperado: prompt.len(),
-            recebido: ple_embs.len(),
-        });
-    }
+) -> Result<(EstadoMotor, FimDaLeitura, usize), E> {
     let (inicio, mut e) = cache
         .buscar(dono, prompt)
         .unwrap_or_else(|| (0, molde.clone()));
     let tokens: Vec<usize> = prompt.iter().map(|&t| t as usize).collect();
+    let mut ler = |e: &mut EstadoMotor, trecho: Range<usize>| -> Result<FimDaLeitura, E> {
+        let embs = ples(trecho.clone())?;
+        let embs: Vec<Option<&[f32]>> = embs.iter().map(Option::as_deref).collect();
+        let inicio = trecho.start;
+        Ok(leitura::ler(m, e, &tokens[trecho], inicio, &embs, opcoes)?)
+    };
     let mut lidas = inicio;
     for parada in cache.paradas(dono, prompt, inicio) {
-        let trecho = lidas..parada;
-        leitura::ler(
-            m,
-            &mut e,
-            &tokens[trecho.clone()],
-            lidas,
-            &ple_embs[trecho],
-            opcoes,
-        )?;
+        ler(&mut e, lidas..parada)?;
         cache.guardar(dono, &prompt[..parada], &e);
         lidas = parada;
     }
     // As paradas ficam antes do fim, então sempre sobra o que ler aqui.
-    let fim = leitura::ler(
-        m,
-        &mut e,
-        &tokens[lidas..],
-        lidas,
-        &ple_embs[lidas..],
-        opcoes,
-    )?;
+    let fim = ler(&mut e, lidas..tokens.len())?;
     cache.lembrar(dono, prompt);
     Ok((e, fim, inicio))
 }
@@ -293,6 +281,16 @@ mod testes {
         bloco: 3,
         tarefas: 2,
     };
+    type Ples = Result<Vec<Option<Vec<f32>>>, ErroPassada>;
+
+    fn trechos<'a>(ples: &'a [Option<&[f32]>]) -> impl FnMut(Range<usize>) -> Ples + 'a {
+        |trecho| {
+            Ok(ples[trecho]
+                .iter()
+                .map(|p| p.map(<[f32]>::to_vec))
+                .collect())
+        }
+    }
 
     fn do_zero(
         m: &ModeloMotor,
@@ -327,7 +325,8 @@ mod testes {
             let prompt = [instrucoes.clone(), fim].concat();
             let embs = &ples[..prompt.len()];
             let (mut e, lido, inicio) =
-                ler_com_prefixo(&m, &molde, &mut cache, DONO, &prompt, embs, OPCOES).unwrap();
+                ler_com_prefixo(&m, &molde, &mut cache, DONO, &prompt, trechos(embs), OPCOES)
+                    .unwrap();
             let (mut referencia, logits) = do_zero(&m, &prompt, embs);
             assert_eq!(bits(&lido.logits), logits);
             assert_eq!(bits_do_estado(&e), bits_do_estado(&referencia));
@@ -383,8 +382,10 @@ mod testes {
         for (passo, espaco) in [(0, 4), (4, 0), (4, 6)] {
             assert!(CachePrefixo::novo(passo, espaco, 10).is_err());
         }
-        assert!(ler_com_prefixo(&m, &molde, &mut cache, DONO, &[], &[], OPCOES).is_err());
-        assert!(ler_com_prefixo(&m, &molde, &mut cache, DONO, &[1, 2], &[None], OPCOES).is_err());
+        assert!(ler_com_prefixo(&m, &molde, &mut cache, DONO, &[], trechos(&[]), OPCOES).is_err());
+        // Entradas PLE a menos do que as palavras do trecho.
+        let faltando = |_| -> Ples { Ok(vec![None]) };
+        assert!(ler_com_prefixo(&m, &molde, &mut cache, DONO, &[1, 2], faltando, OPCOES).is_err());
     }
 
     #[test]
