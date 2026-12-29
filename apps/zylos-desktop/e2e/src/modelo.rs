@@ -335,6 +335,7 @@ async fn atender(
         Resposta::Depois(t, v) => {
             contagem.esperando.fetch_add(1, Ordering::SeqCst);
             let _em_andamento = EmAndamento(contagem.esperando.clone());
+            // A demora é o próprio teste: o modelo de mentira responde depois de `t`.
             tokio::time::sleep(t).await;
             Json(v).into_response()
         }
