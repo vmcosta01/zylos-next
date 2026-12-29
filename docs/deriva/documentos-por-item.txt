@@ -784,6 +784,7 @@ F40.13 runbooks/rb-zylos-chat.md
 67.11 runbooks/rb-zylos-controle-computador.md
 67.12 runbooks/rb-zylos-controle-computador.md
 68.1 runbooks/rb-zylos-motor-local.md, playbooks/pot-motor-local-medir.md
+68.15 runbooks/rb-zylos-governanca-agente.md
 75.1 runbooks/rb-zylos-retomada.md
 C0 runbooks/rb-zylos-chat.md
 C2 runbooks/rb-zylos-chat.md

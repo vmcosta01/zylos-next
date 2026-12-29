@@ -47,6 +47,7 @@ pub mod comando_rapido;
 pub mod compactacao_reversivel;
 pub mod conclusao;
 pub mod condicao;
+pub mod conferencia;
 pub mod conselheiro;
 pub mod contaminacoes;
 pub mod contexto;
@@ -59,6 +60,7 @@ pub mod decisor_ponte;
 pub mod degradacao;
 pub mod diario_recusas;
 pub mod dobras;
+pub mod documentos_lidos;
 pub mod duravel;
 pub mod economia;
 pub mod economia_ferramentas;
@@ -79,6 +81,7 @@ pub mod f52_fatos;
 pub mod f52_juiz;
 pub mod f52_poda;
 pub mod f52_sombra;
+pub mod fato_sem_fonte;
 pub mod ferramentas_texto;
 pub use zylos_tokens::fidelidade;
 pub mod fila;
@@ -93,6 +96,7 @@ mod ids_chamada;
 pub mod imagens_pedido;
 pub mod instantaneos;
 pub mod instrucoes;
+pub mod itens_pedido;
 pub mod juiz;
 pub mod juiz_imutavel;
 pub mod julgamento;
@@ -544,6 +548,7 @@ impl Execucao {
             trava: None,
             citacoes: None,
             origens: Default::default(),
+            conferencia: Default::default(),
             ganchos: Vec::new(),
             rodadas_ganchos: 0,
             regras_lidas: Vec::new(),
@@ -792,6 +797,7 @@ pub struct Agente {
     conselheiro: Option<Arc<conselheiro::Conselheiro>>,
     /// F40.3: verificação antes de encerrar.
     pre_parada: pre_parada::Config,
+    conferencia: conferencia::Config,
     /// F38.10: tarefa grande começa no modo plano até a pessoa aprovar um resumo (desligado = None).
     porte: Option<porte::Config>,
     /// F40.4: resultados com tantas respostas do modelo depois viram começo+fim (0 = não).
@@ -963,6 +969,7 @@ impl Agente {
             juiz_risco: None,
             ganchos: None,
             pre_parada: pre_parada::Config::default(),
+            conferencia: conferencia::Config::default(),
             porte: None,
             regras_tarefa: None,
             observacoes_turnos: 0,
@@ -1511,6 +1518,13 @@ impl Agente {
     /// esta chamada vale o padrão: exige `testes.rodar` verde depois de mudar arquivos.
     pub fn com_pre_parada(mut self, cfg: pre_parada::Config) -> Self {
         self.pre_parada = cfg;
+        self
+    }
+
+    /// 68.15: confere por código se o documento foi lido, se o pedido foi todo respondido e se
+    /// o fato tem fonte, antes de entregar.
+    pub fn com_conferencia(mut self, cfg: conferencia::Config) -> Self {
+        self.conferencia = cfg;
         self
     }
 
@@ -4508,6 +4522,29 @@ impl Agente {
                         }
                     }
                 }
+                // 68.15: documento lido até o fim, pedido todo respondido, fato com fonte.
+                let mut avisos = Vec::new();
+                if !recusa && e.formato.is_none() {
+                    let mut volta = None;
+                    for a in conferencia::conferir(&self.conferencia, e, &texto, &self.ferramentas)
+                    {
+                        let voltou = matches!(a.acao, conferencia::Acao::Voltar(_));
+                        let i = e.novo_passo(
+                            TipoPasso::Verificacao,
+                            json!({"conferencia": a.qual, "achado": a.detalhe, "voltou": voltou}),
+                        );
+                        e.fechar_passo(i);
+                        match a.acao {
+                            conferencia::Acao::Voltar(nota) => volta = Some(nota),
+                            conferencia::Acao::Avisar(aviso) => avisos.push(aviso),
+                        }
+                    }
+                    if let Some(nota) = volta {
+                        self.descartar_texto(e, &texto, "conferencia").await;
+                        e.mensagens.push(Mensagem::usuario(nota));
+                        continue;
+                    }
+                }
                 // F87: com texto de fora não há ferramenta, então não há o que comprovar. Vale pela
                 // marca da execução, que sobrevive à retomada (os limites voltam aos do bot).
                 let sem_juiz = e.limites.sem_juiz_objetivo || e.escolha.texto_de_fora;
@@ -4717,6 +4754,11 @@ impl Agente {
                     texto.push_str(&format!(
                         "\n\n⚠️ Aviso: a última tentativa de abrir o pull request falhou. Motivo: {motivo}"
                     ));
+                }
+                // Os avisos da 68.15 entram só agora: não são texto do modelo para o juiz julgar.
+                for aviso in avisos {
+                    texto.push_str("\n\n");
+                    texto.push_str(&aviso);
                 }
                 e.resposta = Some(texto);
                 let motivo = if recusa {
@@ -6966,6 +7008,9 @@ impl Agente {
             .json();
             let delegou = f.chamada.nome == zylos_ferramentas::DELEGAR;
             let j = e.novo_passo(TipoPasso::Ferramenta, detalhe);
+            if let Some(r) = f.dados.as_ref().and_then(|d| d.get("rastro")) {
+                e.passos[j].detalhe["rastro"] = r.clone();
+            }
             // Subagente aberto pelo programa (F37.15): o custo dele entra no do pai.
             if let Some(cf) = k.custo_usd.filter(|_| delegou) {
                 e.passos[j].custo_usd = Some(cf);

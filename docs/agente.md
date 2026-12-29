@@ -817,7 +817,20 @@ F61.1: `testes.rodar` que termina com código 0 mas cujo log mostra que **nenhum
 testar = true            # padrão
 exigir_mudanca = false   # true: recusa "terminei" quando nenhum arquivo mudou
 verificar_coordenador = true  # F40.5, abaixo
+conferir_leitura = true  # padrão: 68.15, abaixo
+conferir_partes = true   # padrão
+conferir_fatos = true    # padrão
 ```
+
+### Conferência do conteúdo da resposta (68.15)
+
+Antes de a resposta sair, e antes do juiz de objetivo, três regras de código a conferem, sem chamar outro modelo. Cada uma devolve a resposta ao modelo no máximo uma vez por execução, e nenhuma faz a execução falhar. O achado fica no rastro como passo `verificacao` com `conferencia` (`leitura`, `partes` ou `fatos`).
+
+- **Leitura** (`conferir_leitura`): `documentos.abrir`, `documentos.ler` e `documentos.procurar` anotam que partes do documento foram entregues, ao modelo ou a um programa. Se o pedido exige o documento inteiro ("resuma", "todos", "liste") e sobrou parte sem ler, a resposta volta com as partes que faltam. Se ainda assim sobrar, ela sai com o aviso `⚠️ Aviso: li X das N partes`. A regra sabe o que foi entregue, não se o modelo prestou atenção.
+- **Partes do pedido** (`conferir_partes`): lista numerada, marcadores que pedem algo, várias perguntas e "liste 10" são contados. Parte sem marca nem palavras dela na resposta faz a resposta voltar. Não vale para subagente nem quando a execução escreveu arquivo ou mandou algo, porque a parte pode estar lá. Na dúvida, a parte conta como respondida.
+- **Fato sem fonte** (`conferir_fatos`): pergunta de fato ("em que ano", "quem é o relator", "qual o prazo") respondida sem usar nenhuma ferramenta, com número ou nome que não está na conversa, volta para o modelo buscar ou dizer que não sabe. Se ele insistir, a resposta sai com o aviso de que veio de memória. Não vale para subagente.
+
+Resposta em formato pedido (`formato`) não passa por estas regras.
 
 ### Verificador separado no coordenador de projeto (F40.5)
 

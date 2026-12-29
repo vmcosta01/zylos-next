@@ -66,6 +66,8 @@ pub use embutidas::{
     CONTROLE, DELEGAR, LOGIN, PEDIDOS, PERGUNTA, PLANO_APRESENTAR, PLANO_ATUALIZAR, PLANO_ESCREVER,
     PLANO_TAREFA, SEGREDO,
 };
+#[cfg(feature = "memoria")]
+pub mod documento_inteiro;
 pub mod documento_web;
 #[cfg(feature = "memoria")]
 pub mod documentos;

@@ -118,7 +118,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F65 Robusto no PC, entrega sem duplicar, navegador e juízes medidos (rodada de 35 links) | 21 | 11 | 10 | 0 | 🔵 | (plano) |
 | F66 Jurídico mais seguro: prazos, processos e peças | 16 | 1 | 15 | 0 | 🟡 | #406 (plano), #408, #409 |
 | F67 Controle do computador seguro e rápido (ideias do DeskDive) | 12 | 10 | 2 | 0 | 🔵 | (plano) |
-| F68 Motor local próprio (MoE grande em SSD, RAM e GPU, treinado com professores) | 15 | 0 | 1 | 14 | 🔵 | (plano) |
+| F68 Motor local próprio (MoE grande em SSD, RAM e GPU, treinado com professores) | 15 | 0 | 2 | 13 | 🔵 | (plano) |
 | F69 Raspagem mais forte (JavaScript, PDF, sites que bloqueiam robôs) | 4 | 2 | 2 | 0 | ⬜ | #422 (plano) |
 | F70 Explicar falhas com prova (ideias do NVIDIA AutoFA) | 12 | 8 | 4 | 0 | ⬜ | (plano) |
 | F71 Recuperação, calibração do juiz e linhagem de execução | 45 | 25 | 20 | 0 | ⬜ | — |
@@ -144,7 +144,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F90 Aprender com a construção | 5 | 0 | 4 | 1 | 🟡 | #613 |
 | F91 Prazos sem furo e honorários completos | 7 | 2 | 0 | 5 | 🟡 | #615 (plano), #616 |
 | F92 Entender o código e os autos | 6 | 0 | 2 | 4 | ⬜ | #617 (plano) |
-| **Total** | **1177** | **739** | **376** | **59** | | |
+| **Total** | **1177** | **739** | **377** | **58** | | |
 
 A coluna "Tarefas" também conta os itens 🔵 (em andamento: 22.9, 27.23 e 27.24) e ➖ (fora do escopo: 19.D4 e F39.23), que não têm coluna própria; por isso ✅ + 🟡 + ⬜ pode ficar abaixo do total.
 
@@ -1527,7 +1527,7 @@ Aprovada pelo Victor em 2026-12-17 (15 itens). Plano: `docs/PLANO-100.md`, seç�
 | 68.12 | Ensinar sem esquecer: auto-destilação no próprio texto do modelo com o professor… | ⬜ | — | — | — |
 | 68.13 | Pensar menos sem errar mais: treino por reforço que desestimula só as hesitações… | ⬜ | — | — | — |
 | 68.14 | Laço de pensamento por adaptador em modelo pronto, preservando o original (com u… | ⬜ | — | — | — |
-| 68.15 | Ideias de agente: documento enorme lido por código como variável, validador de c… | ⬜ | — | — | — |
+| 68.15 | Ideias de agente: documento enorme lido por código como variável, validador de c… | 🟡 | (este PR) | `crates/zylos-ferramentas/src/documento_inteiro.rs` e `crates/zylos-agente/src/conferencia.rs`: documento de 4 MB lido por programa; leitura parcial, parte esquecida e fato de cabeça voltam uma vez (`cargo test -p zylos-agente --test conferencia`). aceite: no PC, com modelo real, resumir um PDF de mais de 300 páginas lendo tudo, responder um pedido de cinco partes sem esquecer nenhuma e dizer que não sabe em pergunta de fato sem fonte | Rascunho do GPT-6.3 Astra, correção do Opus 5.6, revisão do Sonnet 5.5; achados conferidos no código |
 
 ### F69 — Raspagem mais forte (página com JavaScript, PDF, sites que bloqueiam robôs)
 
