@@ -11,7 +11,6 @@ on:
       - apps/zylos-gateway/migracoes/busca_conversas/**
       - crates/zylos-cerebro/src/busca.rs
       - examples/busca_conversas.rs
-      - evals/cerebro/conversas-curtas.json
       - .github/workflows/regua-conversas.yml
   workflow_dispatch:
 
