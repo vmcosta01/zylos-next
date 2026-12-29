@@ -19466,6 +19466,7 @@ version = "1.0.0"
 dependencies = [
  "loopy-core",
  "loopy-gguf",
+ "serde_json",
  "zylos-motor",
 ]
 

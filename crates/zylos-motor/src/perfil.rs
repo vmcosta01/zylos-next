@@ -80,6 +80,7 @@ impl Perfil {
         let mut da_camada: Vec<(u16, u64)> = self
             .contagens
             .range((camada, 0)..=(camada, u16::MAX))
+            .filter(|&(_, &c)| c > 0)
             .map(|(&(_, e), &c)| (e, c))
             .collect();
         da_camada.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
@@ -129,10 +130,11 @@ impl Perfil {
     }
 
     /// Grava o perfil sem deixar arquivo pela metade: escreve num `.tmp` ao
-    /// lado e troca pelo nome final.
+    /// lado, com o número do processo no nome (dois motores abertos não
+    /// pisam um no outro), e troca pelo nome final.
     pub fn salvar(&self, caminho: &Path) -> Result<(), ErroPerfil> {
         let mut tmp = caminho.as_os_str().to_os_string();
-        tmp.push(".tmp");
+        tmp.push(format!(".tmp-{}", std::process::id()));
         let tmp = PathBuf::from(tmp);
         {
             let mut arq = File::create(&tmp)?;
@@ -194,6 +196,9 @@ mod testes {
         assert_eq!(perfil.mais_usados(0, 10), vec![2, 7, 5]);
         assert_eq!(perfil.mais_usados(1, 10), vec![1]);
         assert!(perfil.mais_usados(2, 10).is_empty());
+        // Contagem zero não ocupa vaga.
+        let zero = Perfil::das_contagens(&[(chave(4, 1), 0), (chave(4, 2), 1)]);
+        assert_eq!(zero.mais_usados(4, 10), vec![2]);
         let volta = Perfil::do_texto(&perfil.para_texto()).unwrap();
         assert_eq!(volta, perfil);
     }

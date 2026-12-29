@@ -435,9 +435,12 @@ impl FonteEspecialistas for FonteArquivo {
             let Some(local) = self.locais.get(i) else {
                 continue;
             };
+            let Ok(especialista) = u16::try_from(i) else {
+                continue;
+            };
             let chave = Chave {
                 camada: self.camada,
-                especialista: i as u16,
+                especialista,
             };
             self.arquivo.adiantar_um(chave, local);
         }
@@ -459,9 +462,12 @@ impl FonteEspecialistas for FonteArquivo {
             let Some(local) = self.locais.get(i) else {
                 continue;
             };
+            let Ok(especialista) = u16::try_from(i) else {
+                continue;
+            };
             let chave = Chave {
                 camada: self.camada,
-                especialista: i as u16,
+                especialista,
             };
             // Falha (tarefa não criada ou terminada) só perde este aviso; o
             // próximo tenta criar a tarefa de novo.

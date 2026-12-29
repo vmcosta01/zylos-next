@@ -1,0 +1,518 @@
+//! Respostas no formato do llama-server (`/v1/chat/completions`) a partir do
+//! nosso motor: monta a conversa no formato ChatML do Qwen4, lê o pedido,
+//! gera palavra por palavra com a amostragem pedida e devolve o texto com
+//! `logprobs` (id, texto, bytes e as mais prováveis) e `timings`
+//! (`prompt_n`, `prompt_ms`, `predicted_n`, `predicted_ms`, `draft_n`,
+//! `draft_n_accepted`), que a bancada do zylos lê.
+//!
+//! Este módulo não abre porta nenhuma: o transporte HTTP fica em
+//! [`crate::http`]. O motor entra pelo trait [`Gerador`], para que a leitura
+//! em blocos e o rascunho possam trocar o caminho sem mudar as respostas.
+
+use crate::passada::ErroPassada;
+use crate::tabela_ple::TabelaPle;
+use crate::tokenizador::Tokenizador;
+use crate::tronco::{self, EstadoMotor, ModeloMotor};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::time::Instant;
+
+/// Erro ao atender um pedido.
+#[derive(Debug)]
+pub enum ErroServidor {
+    /// Pedido malformado ou fora dos limites (vira HTTP 400).
+    Pedido(String),
+    /// Falha do motor (vira HTTP 500).
+    Motor(String),
+}
+
+impl std::fmt::Display for ErroServidor {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ErroServidor::Pedido(m) => write!(f, "pedido inválido: {m}"),
+            ErroServidor::Motor(m) => write!(f, "falha do motor: {m}"),
+        }
+    }
+}
+
+impl std::error::Error for ErroServidor {}
+
+impl From<ErroPassada> for ErroServidor {
+    fn from(e: ErroPassada) -> Self {
+        ErroServidor::Motor(format!("{e:?}"))
+    }
+}
+
+/// Motor visto pelo servidor: lê o começo e avança uma palavra por vez,
+/// devolvendo os logits da próxima.
+pub trait Gerador {
+    /// Esquece a conversa anterior e lê `tokens`; devolve os logits da
+    /// palavra seguinte à última.
+    fn comecar(&mut self, tokens: &[u32]) -> Result<Vec<f32>, ErroServidor>;
+    /// Acrescenta `token` e devolve os logits da palavra seguinte.
+    fn avancar(&mut self, token: u32) -> Result<Vec<f32>, ErroServidor>;
+    /// Palavras de rascunho propostas e aceitas desde `comecar` (zero sem
+    /// rascunho).
+    fn rascunho(&self) -> (u64, u64) {
+        (0, 0)
+    }
+}
+
+/// De onde vem a entrada PLE de cada palavra.
+#[derive(Debug)]
+pub enum FontePle {
+    /// Modelo sem PLE.
+    Nenhuma,
+    /// O mesmo vetor para toda palavra (testes).
+    Constante(Vec<f32>),
+    /// A tabela de n-gramas do modelo, lida do disco.
+    Tabela(TabelaPle),
+}
+
+/// Gerador que passa uma palavra por vez pelo tronco do motor.
+pub struct GeradorTronco {
+    modelo: ModeloMotor,
+    estado: EstadoMotor,
+    ple: FontePle,
+    tokens: Vec<u32>,
+}
+
+impl GeradorTronco {
+    /// Gerador com o estado zerado.
+    pub fn novo(modelo: ModeloMotor, ple: FontePle) -> Self {
+        let estado = EstadoMotor::novo(&modelo);
+        Self {
+            modelo,
+            estado,
+            ple,
+            tokens: Vec::new(),
+        }
+    }
+
+    fn passar_ultimo(&mut self) -> Result<Vec<f32>, ErroServidor> {
+        let pos = self.tokens.len() - 1;
+        let token = self.tokens[pos] as usize;
+        let emb = match &self.ple {
+            FontePle::Nenhuma => None,
+            FontePle::Constante(v) => Some(v.clone()),
+            FontePle::Tabela(t) => {
+                let mut saida = vec![0.0f32; t.dim()];
+                t.juntar(&self.tokens, pos, &mut saida)
+                    .map_err(|e| ErroServidor::Motor(format!("PLE: {e:?}")))?;
+                Some(saida)
+            }
+        };
+        let saida = tronco::passo(&self.modelo, &mut self.estado, token, pos, emb.as_deref())?;
+        Ok(saida.logits)
+    }
+}
+
+impl Gerador for GeradorTronco {
+    fn comecar(&mut self, tokens: &[u32]) -> Result<Vec<f32>, ErroServidor> {
+        if tokens.is_empty() {
+            return Err(ErroServidor::Pedido("conversa vazia".into()));
+        }
+        self.estado.zerar();
+        self.tokens.clear();
+        let mut logits = Vec::new();
+        for &t in tokens {
+            self.tokens.push(t);
+            logits = self.passar_ultimo()?;
+        }
+        Ok(logits)
+    }
+
+    fn avancar(&mut self, token: u32) -> Result<Vec<f32>, ErroServidor> {
+        self.tokens.push(token);
+        self.passar_ultimo()
+    }
+}
+
+/// Uma mensagem da conversa.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Mensagem {
+    /// `system`, `user`, `assistant` ou `tool`.
+    pub role: String,
+    /// Texto da mensagem.
+    #[serde(default)]
+    pub content: String,
+}
+
+/// Palavras que encerram a geração: texto ou lista de textos.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(untagged)]
+pub enum Paradas {
+    /// Um texto só.
+    Uma(String),
+    /// Vários textos.
+    Varias(Vec<String>),
+}
+
+/// Pedido no formato do `/v1/chat/completions`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct PedidoChat {
+    /// Conversa.
+    pub messages: Vec<Mensagem>,
+    /// Máximo de palavras geradas (`max_tokens` ou `n_predict`).
+    #[serde(default, alias = "n_predict")]
+    pub max_tokens: Option<i64>,
+    /// Temperatura; 0 escolhe sempre a mais provável.
+    #[serde(default)]
+    pub temperature: Option<f32>,
+    /// Núcleo de probabilidade (0 a 1).
+    #[serde(default)]
+    pub top_p: Option<f32>,
+    /// Só as `top_k` mais prováveis (0 = todas).
+    #[serde(default)]
+    pub top_k: Option<i64>,
+    /// Semente da amostragem.
+    #[serde(default)]
+    pub seed: Option<u64>,
+    /// Devolver as probabilidades de cada palavra.
+    #[serde(default)]
+    pub logprobs: bool,
+    /// Quantas alternativas por palavra (0 a 20).
+    #[serde(default)]
+    pub top_logprobs: Option<u32>,
+    /// Textos que encerram a geração.
+    #[serde(default)]
+    pub stop: Option<Paradas>,
+    /// Pensar antes de responder (modo `<think>` do Qwen4); padrão: sim.
+    #[serde(default)]
+    pub enable_thinking: Option<bool>,
+    /// Respostas em fluxo ainda não são aceitas.
+    #[serde(default)]
+    pub stream: bool,
+}
+
+/// Limites do servidor.
+#[derive(Debug, Clone)]
+pub struct Limites {
+    /// Teto de palavras geradas por pedido.
+    pub max_gerar: usize,
+    /// Teto de palavras no pedido.
+    pub max_ler: usize,
+    /// Nome do modelo devolvido nas respostas.
+    pub nome_modelo: String,
+}
+
+impl Default for Limites {
+    fn default() -> Self {
+        Self {
+            max_gerar: 4096,
+            max_ler: 32768,
+            nome_modelo: "zylos-qwen4".into(),
+        }
+    }
+}
+
+/// Texto da conversa no formato ChatML do Qwen4, terminando na abertura da
+/// resposta do assistente. Sem pensamento, abre e fecha um `<think>` vazio,
+/// como o modelo espera.
+pub fn montar_conversa(mensagens: &[Mensagem], pensar: bool) -> Result<String, ErroServidor> {
+    let mut texto = String::new();
+    for m in mensagens {
+        if !matches!(m.role.as_str(), "system" | "user" | "assistant" | "tool") {
+            return Err(ErroServidor::Pedido(format!("papel {:?}", m.role)));
+        }
+        texto.push_str("<|im_start|>");
+        texto.push_str(&m.role);
+        texto.push('\n');
+        texto.push_str(&m.content);
+        texto.push_str("<|im_end|>\n");
+    }
+    texto.push_str("<|im_start|>assistant\n");
+    if !pensar {
+        texto.push_str("<think>\n\n</think>\n\n");
+    }
+    Ok(texto)
+}
+
+/// Gerador de números pseudoaleatórios (xorshift64*), sem dependências.
+struct Sorteio(u64);
+
+impl Sorteio {
+    fn novo(semente: u64) -> Self {
+        Self(semente ^ 0x9E37_79B9_7F4A_7C15 | 1)
+    }
+    /// Número em [0, 1).
+    fn proximo(&mut self) -> f64 {
+        self.0 ^= self.0 >> 12;
+        self.0 ^= self.0 << 25;
+        self.0 ^= self.0 >> 27;
+        (self.0.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 11) as f64 / (1u64 << 53) as f64
+    }
+}
+
+/// Log-probabilidades (log-softmax) dos logits, em f64.
+fn log_probs(logits: &[f32]) -> Vec<f64> {
+    let maximo = logits.iter().copied().fold(f32::NEG_INFINITY, f32::max) as f64;
+    let soma: f64 = logits.iter().map(|&l| (l as f64 - maximo).exp()).sum();
+    let log_soma = soma.ln() + maximo;
+    logits.iter().map(|&l| l as f64 - log_soma).collect()
+}
+
+/// Ids ordenados do mais provável ao menos; empate fica com o menor id.
+fn ordem(logits: &[f32]) -> Vec<usize> {
+    let mut ids: Vec<usize> = (0..logits.len()).collect();
+    ids.sort_by(|&a, &b| logits[b].total_cmp(&logits[a]).then(a.cmp(&b)));
+    ids
+}
+
+/// Escolhe a próxima palavra: a mais provável com temperatura 0; senão,
+/// sorteia entre as `top_k` mais prováveis que somam até `top_p`.
+fn escolher(
+    logits: &[f32],
+    temperatura: f32,
+    top_k: usize,
+    top_p: f32,
+    sorteio: &mut Sorteio,
+) -> usize {
+    let ids = ordem(logits);
+    if temperatura <= 0.0 {
+        return ids[0];
+    }
+    let corte = if top_k == 0 {
+        ids.len()
+    } else {
+        top_k.min(ids.len())
+    };
+    let maximo = logits[ids[0]] as f64;
+    let pesos: Vec<f64> = ids[..corte]
+        .iter()
+        .map(|&i| ((logits[i] as f64 - maximo) / temperatura as f64).exp())
+        .collect();
+    let total: f64 = pesos.iter().sum();
+    let mut acumulado = 0.0;
+    let mut n = 0;
+    for p in &pesos {
+        acumulado += p / total;
+        n += 1;
+        if acumulado >= top_p as f64 {
+            break;
+        }
+    }
+    let total_n: f64 = pesos[..n].iter().sum();
+    let mut alvo = sorteio.proximo() * total_n;
+    for (j, p) in pesos[..n].iter().enumerate() {
+        alvo -= p;
+        if alvo < 0.0 {
+            return ids[j];
+        }
+    }
+    ids[n - 1]
+}
+
+fn entrada_logprob(tok: &Tokenizador, id: usize, lp: f64) -> Value {
+    let bytes = tok.bytes_do_token(id as u32, false);
+    json!({
+        "id": id,
+        "token": String::from_utf8_lossy(&bytes),
+        "bytes": bytes,
+        "logprob": lp,
+    })
+}
+
+/// Atende um pedido de chat e devolve o corpo JSON da resposta.
+pub fn responder(
+    gerador: &mut dyn Gerador,
+    tok: &Tokenizador,
+    pedido: &PedidoChat,
+    limites: &Limites,
+) -> Result<Value, ErroServidor> {
+    if pedido.stream {
+        return Err(ErroServidor::Pedido("stream ainda não é aceito".into()));
+    }
+    if pedido.messages.is_empty() {
+        return Err(ErroServidor::Pedido("messages vazio".into()));
+    }
+    let max_gerar = match pedido.max_tokens {
+        None => limites.max_gerar,
+        Some(n) if n < 0 => limites.max_gerar,
+        Some(n) => usize::try_from(n)
+            .unwrap_or(usize::MAX)
+            .min(limites.max_gerar),
+    };
+    let temperatura = pedido.temperature.unwrap_or(0.8);
+    let top_p = pedido.top_p.unwrap_or(1.0);
+    if !temperatura.is_finite()
+        || temperatura < 0.0
+        || !top_p.is_finite()
+        || !(0.0..=1.0).contains(&top_p)
+    {
+        return Err(ErroServidor::Pedido(
+            "temperature ou top_p fora do intervalo".into(),
+        ));
+    }
+    let top_k = usize::try_from(pedido.top_k.unwrap_or(40).max(0)).unwrap_or(0);
+    let n_alternativas = pedido.top_logprobs.unwrap_or(0) as usize;
+    if n_alternativas > 20 {
+        return Err(ErroServidor::Pedido("top_logprobs acima de 20".into()));
+    }
+    let paradas: Vec<String> = match &pedido.stop {
+        None => Vec::new(),
+        Some(Paradas::Uma(s)) => vec![s.clone()],
+        Some(Paradas::Varias(v)) => v.clone(),
+    }
+    .into_iter()
+    .filter(|s| !s.is_empty())
+    .collect();
+
+    let conversa = montar_conversa(&pedido.messages, pedido.enable_thinking.unwrap_or(true))?;
+    let tokens = tok
+        .codificar(&conversa, true)
+        .map_err(|e| ErroServidor::Pedido(format!("tokenizar: {e:?}")))?;
+    if tokens.len() > limites.max_ler {
+        return Err(ErroServidor::Pedido(format!(
+            "{} palavras no pedido, o teto é {}",
+            tokens.len(),
+            limites.max_ler
+        )));
+    }
+    let fim_de_turno = tok.id("<|im_end|>");
+    let mut sorteio = Sorteio::novo(pedido.seed.unwrap_or(0));
+
+    let t0 = Instant::now();
+    let mut logits = gerador.comecar(&tokens)?;
+    let prompt_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+    let t1 = Instant::now();
+    let mut gerados: Vec<u32> = Vec::new();
+    let mut bytes: Vec<u8> = Vec::new();
+    let mut probs = Vec::new();
+    let mut motivo = "length";
+    let mut corte_texto = None;
+    let mut fins = 0usize;
+    while gerados.len() < max_gerar {
+        let id = escolher(&logits, temperatura, top_k, top_p, &mut sorteio);
+        if id >= tok.vocabulario() {
+            return Err(ErroServidor::Motor(format!("id {id} fora do vocabulário")));
+        }
+        let id32 = id as u32;
+        if id32 == tok.eos() || Some(id32) == fim_de_turno {
+            // Como no llama-server, a palavra de fim conta como gerada,
+            // mas não entra no texto.
+            fins += 1;
+            motivo = "stop";
+            break;
+        }
+        if pedido.logprobs {
+            let lp = log_probs(&logits);
+            let mut item = entrada_logprob(tok, id, lp[id]);
+            let alternativas: Vec<Value> = ordem(&logits)
+                .into_iter()
+                .take(n_alternativas)
+                .map(|j| entrada_logprob(tok, j, lp[j]))
+                .collect();
+            item["top_logprobs"] = Value::Array(alternativas);
+            probs.push(item);
+        }
+        gerados.push(id32);
+        bytes.extend(tok.bytes_do_token(id32, true));
+        let texto = String::from_utf8_lossy(&bytes);
+        if let Some(pos) = paradas.iter().filter_map(|p| texto.find(p.as_str())).min() {
+            corte_texto = Some(pos);
+            motivo = "stop";
+            break;
+        }
+        if gerados.len() == max_gerar {
+            break;
+        }
+        logits = gerador.avancar(id32)?;
+    }
+    let predicted_ms = t1.elapsed().as_secs_f64() * 1000.0;
+    let mut texto = String::from_utf8_lossy(&bytes).into_owned();
+    if let Some(pos) = corte_texto {
+        texto.truncate(pos);
+    }
+    let (draft_n, draft_aceitos) = gerador.rascunho();
+    let n = gerados.len() + fins;
+    let por_segundo = |n: usize, ms: f64| {
+        if ms > 0.0 {
+            n as f64 * 1000.0 / ms
+        } else {
+            0.0
+        }
+    };
+    let mut escolha = json!({
+        "index": 0,
+        "message": { "role": "assistant", "content": texto },
+        "finish_reason": motivo,
+    });
+    if pedido.logprobs {
+        escolha["logprobs"] = json!({ "content": probs });
+    }
+    Ok(json!({
+        "object": "chat.completion",
+        "model": limites.nome_modelo,
+        "choices": [escolha],
+        "usage": {
+            "prompt_tokens": tokens.len(),
+            "completion_tokens": n,
+            "total_tokens": tokens.len() + n,
+        },
+        "timings": {
+            "prompt_n": tokens.len(),
+            "prompt_ms": prompt_ms,
+            "prompt_per_second": por_segundo(tokens.len(), prompt_ms),
+            "predicted_n": n,
+            "predicted_ms": predicted_ms,
+            "predicted_per_second": por_segundo(n, predicted_ms),
+            "draft_n": draft_n,
+            "draft_n_accepted": draft_aceitos,
+        },
+    }))
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    #[test]
+    fn conversa_no_formato_chatml() {
+        let msgs = vec![
+            Mensagem {
+                role: "system".into(),
+                content: "Seja breve.".into(),
+            },
+            Mensagem {
+                role: "user".into(),
+                content: "Oi".into(),
+            },
+        ];
+        assert_eq!(
+            montar_conversa(&msgs, true).unwrap(),
+            "<|im_start|>system\nSeja breve.<|im_end|>\n<|im_start|>user\nOi<|im_end|>\n<|im_start|>assistant\n"
+        );
+        assert!(montar_conversa(&msgs, false)
+            .unwrap()
+            .ends_with("<think>\n\n</think>\n\n"));
+        let ruim = vec![Mensagem {
+            role: "root".into(),
+            content: String::new(),
+        }];
+        assert!(montar_conversa(&ruim, true).is_err());
+    }
+
+    #[test]
+    fn escolha_gulosa_top_k_e_top_p() {
+        let logits = [0.0f32, 3.0, 1.0, 3.0];
+        let mut s = Sorteio::novo(7);
+        // Empate entre 1 e 3: fica o menor id.
+        assert_eq!(escolher(&logits, 0.0, 40, 1.0, &mut s), 1);
+        // top_k 1 ou top_p minúsculo: só a mais provável.
+        for _ in 0..50 {
+            assert_eq!(escolher(&logits, 1.0, 1, 1.0, &mut s), 1);
+            assert_eq!(escolher(&logits, 1.0, 0, 0.01, &mut s), 1);
+        }
+        // Sem cortes, todas aparecem com a mesma semente fixa.
+        let mut vistos = [false; 4];
+        for _ in 0..2000 {
+            vistos[escolher(&logits, 5.0, 0, 1.0, &mut s)] = true;
+        }
+        assert!(vistos.iter().all(|&v| v));
+        let lp = log_probs(&logits);
+        let soma: f64 = lp.iter().map(|l| l.exp()).sum();
+        assert!((soma - 1.0).abs() < 1e-12);
+    }
+}

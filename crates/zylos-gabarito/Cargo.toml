@@ -17,6 +17,7 @@ loopy-gguf = { git = "https://github.com/itsthecsguy/loopy", rev = "802982a9b994
 loopy-core = { git = "https://github.com/itsthecsguy/loopy", rev = "802982a9b99450dd3a832d6a5e9119ed61f16fbb" }
 # Conferência dos formatos de bloco do motor contra o loopy (só testes).
 zylos-motor = { path = "../zylos-motor" }
+serde_json = { workspace = true }
 
 [lints]
 workspace = true
