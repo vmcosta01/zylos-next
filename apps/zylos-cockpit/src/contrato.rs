@@ -143,7 +143,7 @@ pub(crate) fn exemplo() -> Contrato {
         "divisoes": ["engineering", "research", "operations", "creative", "security",
                      "management", "support", "custom"],
         "estados_conversa": ["precisa_de_voce", "pronta_para_revisao", "trabalhando",
-                             "falhou", "parada", "concluida"],
+                             "na_fila", "falhou", "parada", "concluida"],
         "limites": {"anexo_max_bytes": 10485760, "anexos_max": 20,
                     "documento_max_bytes": 31457280}
     }))

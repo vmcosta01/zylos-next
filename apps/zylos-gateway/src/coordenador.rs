@@ -682,6 +682,37 @@ async fn por_que_nao_comecou(r: Response, bot: &str) -> String {
     }
 }
 
+/// Quanto o coordenador espera pelo modelo antes de a pessoa saber.
+const MODELO_PARADO: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// Conta no chat, uma vez por volta, que o coordenador está parado porque o modelo de IA não
+/// atende (253). A volta dele não tem tela própria: sem isto, ele só parecia mudo.
+async fn avisar_modelo_parado(
+    p: &Projeto,
+    esperando_ate: impl Fn() -> Option<chrono::DateTime<chrono::Utc>>,
+) -> std::convert::Infallible {
+    let mut desde = None;
+    let mut avisou = false;
+    loop {
+        tokio::time::sleep(MODELO_PARADO / 6).await;
+        let Some(ate) = esperando_ate() else {
+            desde = None;
+            continue;
+        };
+        let desde = *desde.get_or_insert_with(tokio::time::Instant::now);
+        if !avisou && desde.elapsed() >= MODELO_PARADO {
+            avisou = true;
+            let ate = ate.with_timezone(&chrono::Local).format("%H:%M");
+            let texto = format!(
+                "O serviço do modelo de IA não está atendendo (fora do ar ou com pedidos \
+                 demais). O coordenador tenta de novo sozinho até as {ate}; você não precisa \
+                 fazer nada."
+            );
+            let _ = p.postar(Autor::Sistema, &texto, None, None);
+        }
+    }
+}
+
 async fn uma_volta(p: &Arc<Projeto>, motivos: &[String]) -> Result<(), String> {
     let st = &p.st;
     let loja = p.loja();
@@ -719,9 +750,14 @@ async fn uma_volta(p: &Arc<Projeto>, motivos: &[String]) -> Result<(), String> {
     let mut marcados = loja.agenda(&p.nome).despertares;
     let agora = chrono::Utc::now();
     marcados.retain(|d| ler_data(&d.quando).is_some_and(|q| q > agora));
+    let mut aconteceu = motivos.to_vec();
+    aconteceu.extend(zylos_empresa::ordens::lembrete_do_resumo(
+        &loja.ordens(&p.nome),
+        &loja.quadro(&p.nome),
+    ));
     let tarefa = pedido_do_coordenador(
         &e,
-        motivos,
+        &aconteceu,
         &conversas,
         &marcados,
         &chat,
@@ -768,7 +804,14 @@ async fn uma_volta(p: &Arc<Projeto>, motivos: &[String]) -> Result<(), String> {
             return Err(m);
         }
     };
-    let fim = esperar_fim(&entrada, VOLTA_MAXIMA, true).await;
+    let esperando_ate = || {
+        let e = entrada.execucao.lock().ok()?;
+        e.esperando_provedor_ate
+    };
+    let fim = tokio::select! {
+        fim = esperar_fim(&entrada, VOLTA_MAXIMA, true) => fim,
+        nunca = avisar_modelo_parado(p, esperando_ate) => match nunca {},
+    };
     if fim.estado.terminou() {
         voltas.remove(&id_execucao);
     }
@@ -3186,7 +3229,7 @@ fn def_combinar() -> DefFerramenta {
     (
         Acao::Combinar,
         "projeto.combinar",
-        "Grava a resposta da pessoa a uma pergunta do questionário do projeto. Use só com o que ela respondeu, nunca com um palpite seu. Vale para o projeto inteiro: você e todas as conversas passam a receber.",
+        "Grava a resposta da pessoa a uma pergunta do questionário do projeto. A resposta é copiada do que ela escreveu no chat: o que ela não escreveu é recusado. Vale para o projeto inteiro: você e todas as conversas passam a receber.",
         json!({
             "type": "object",
             "properties": {
@@ -4508,10 +4551,23 @@ impl FerramentaProjeto {
             }
             Acao::Combinar => {
                 let chave = texto_arg(&a, "chave");
+                let resposta = texto_arg(&a, "resposta");
                 let _g = p.st.areas.empresas.trava.lock().await;
                 let loja = p.loja();
+                let chat = loja.chat(&p.nome, None);
+                let da_pessoa = chat
+                    .iter()
+                    .filter(|m| matches!(m.autor, Autor::Pessoa { .. }))
+                    .map(|m| m.texto.as_str());
+                if !Questionario::e_da_pessoa(resposta, da_pessoa) {
+                    return Err(ErroFerramenta::ArgumentosInvalidos(
+                        "essa resposta não está no que a pessoa escreveu no chat. Copie as \
+                         palavras dela; se ela não respondeu, deixe a pergunta sem resposta"
+                            .into(),
+                    ));
+                }
                 let mut q = loja.questionario(&p.nome).map_err(ErroFerramenta::falhou)?;
-                q.responder(chave, texto_arg(&a, "resposta"))
+                q.responder(chave, resposta)
                     .map_err(ErroFerramenta::ArgumentosInvalidos)?;
                 loja.gravar_questionario(&p.nome, &q)
                     .map_err(ErroFerramenta::falhou)?;
@@ -5636,6 +5692,36 @@ mod tests {
         assert_eq!(motivo_travada(true, Some(esperando), agora, 30), None);
     }
 
+    /// 253: a pessoa fica sabendo que o modelo não atende, uma vez só; tropeço curto não avisa.
+    #[tokio::test(start_paused = true)]
+    async fn modelo_parado_avisa_uma_vez_no_chat() {
+        let d = tempfile::tempdir().unwrap();
+        let cfg = zylos_pensar::Config {
+            pasta_bots: d.path().join("bots"),
+            arquivo_chaves: d.path().join(".env"),
+            provedores_extra: None,
+            tempo_limite: Duration::from_secs(5),
+        };
+        let precos = crate::precos::Precos::de_json(r#"{"modelos": {}}"#).unwrap();
+        let st = ExecucoesState::novo(cfg, precos, zylos_ferramentas::Registro::novo())
+            .com_empresas(d.path().join("empresas"));
+        let p = Projeto::novo(&st, &Identidade::local(), "site");
+        let e: Empresa = serde_json::from_value(json!({
+            "nome": "site",
+            "cargos": [{"id": "chefe", "titulo": "Chefe", "bot": "chefe"}],
+        }))
+        .unwrap();
+        p.loja().gravar(&e).unwrap();
+        for (parado_s, avisos) in [(20, 0), (600, 1)] {
+            let inicio = tokio::time::Instant::now();
+            let ate = || (inicio.elapsed() < Duration::from_secs(parado_s)).then(chrono::Utc::now);
+            let prazo = Duration::from_secs(900);
+            let _ = tokio::time::timeout(prazo, avisar_modelo_parado(&p, ate)).await;
+            let chat = p.loja().chat("site", Some(None));
+            assert_eq!(chat.len(), avisos, "{chat:?}");
+        }
+    }
+
     /// F40.6: a conversa anota uma falha, o coordenador acha pelo grep e a conversa nova
     /// recebe as falhas no pedido.
     #[tokio::test]
@@ -5710,8 +5796,18 @@ mod tests {
             .executar(json!({"chave": "cor", "resposta": "azul"}), &ctx)
             .await
             .is_err());
+        // 255: o coordenador não responde no lugar da pessoa.
+        let voz = json!({"chave": "voz", "resposta": "Direta."});
+        p.postar(Autor::Coordenador, "Direta.", None, None).unwrap();
+        assert!(achar(ferramentas(&p), "projeto.combinar")
+            .executar(voz.clone(), &ctx)
+            .await
+            .is_err());
+        let ana = Autor::Pessoa { nome: "ana".into() };
+        p.postar(ana, "Pode ser direta, sem rodeio", None, None)
+            .unwrap();
         achar(ferramentas(&p), "projeto.combinar")
-            .executar(json!({"chave": "voz", "resposta": "Direta."}), &ctx)
+            .executar(voz, &ctx)
             .await
             .unwrap();
         marcar_perguntado(&p).await;

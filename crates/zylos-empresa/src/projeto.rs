@@ -35,6 +35,8 @@ static TRAVA_MEMORIA: Mutex<()> = Mutex::new(());
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EstadoConversa {
+    /// Só está no plano: ninguém começou a trabalhar nela.
+    NaFila,
     Trabalhando,
     PrecisaDeVoce,
     ProntaParaRevisao,
@@ -47,10 +49,11 @@ pub enum EstadoConversa {
 impl EstadoConversa {
     /// A ordem da barra de conversas: primeiro o que espera a pessoa, por último o que acabou
     /// (o cockpit a lê de `GET /api/v1/contrato`).
-    pub const ORDEM_DA_BARRA: [EstadoConversa; 7] = [
+    pub const ORDEM_DA_BARRA: [EstadoConversa; 8] = [
         EstadoConversa::PrecisaDeVoce,
         EstadoConversa::ProntaParaRevisao,
         EstadoConversa::Trabalhando,
+        EstadoConversa::NaFila,
         EstadoConversa::Falhou,
         EstadoConversa::Parada,
         EstadoConversa::Concluida,
@@ -60,6 +63,7 @@ impl EstadoConversa {
     /// O nome como vai no JSON (`precisa_de_voce`).
     pub fn chave(self) -> &'static str {
         match self {
+            EstadoConversa::NaFila => "na_fila",
             EstadoConversa::Trabalhando => "trabalhando",
             EstadoConversa::PrecisaDeVoce => "precisa_de_voce",
             EstadoConversa::ProntaParaRevisao => "pronta_para_revisao",
@@ -72,6 +76,7 @@ impl EstadoConversa {
 
     pub fn rotulo(self) -> &'static str {
         match self {
+            EstadoConversa::NaFila => "na fila",
             EstadoConversa::Trabalhando => "trabalhando",
             EstadoConversa::PrecisaDeVoce => "precisa de você",
             EstadoConversa::ProntaParaRevisao => "pronta para revisão",
@@ -113,7 +118,7 @@ pub struct Espera {
 /// O estado visível de uma conversa.
 ///
 /// - Aberta ou fazendo: "precisa de você" se a execução ou um cartão espera a pessoa;
-///   senão "trabalhando".
+///   senão, a aberta está "na fila" e a que alguém faz, "trabalhando".
 /// - Aguardando (o trabalho terminou e espera aceite): "pronta para revisão", ou "precisa
 ///   de você" se ainda tem cartão aberto.
 /// - Recusada conta como falha: o resultado não serviu.
@@ -125,6 +130,8 @@ pub fn estado_conversa(t: &Tarefa, espera: Espera) -> EstadoConversa {
         Situacao::Aberta | Situacao::Fazendo => {
             if espera.execucao_esperando_pessoa || espera.cartao_aberto {
                 EstadoConversa::PrecisaDeVoce
+            } else if t.situacao == Situacao::Aberta {
+                EstadoConversa::NaFila
             } else {
                 EstadoConversa::Trabalhando
             }
@@ -179,7 +186,7 @@ pub fn estagio(estado: EstadoConversa, execucao_rodando: bool) -> Estagio {
         EstadoConversa::Concluida => Estagio::Concluida,
         EstadoConversa::Arquivada => Estagio::Arquivada,
         EstadoConversa::Trabalhando if execucao_rodando => Estagio::Trabalhando,
-        EstadoConversa::Trabalhando => Estagio::Ociosa,
+        EstadoConversa::Trabalhando | EstadoConversa::NaFila => Estagio::Ociosa,
     }
 }
 
@@ -809,7 +816,7 @@ pub fn resumo(avisos: &[Aviso]) -> Option<String> {
         .filter(|a| {
             matches!(
                 a.estado,
-                EstadoConversa::Trabalhando | EstadoConversa::Parada
+                EstadoConversa::Trabalhando | EstadoConversa::NaFila | EstadoConversa::Parada
             )
         })
         .count();
@@ -942,7 +949,14 @@ pub fn pedido_do_coordenador(
          use projeto.dividir_lote e abra só as da primeira onda; as outras, quando a onda \
          anterior terminar.",
     );
-    s.push_str(&bloco_entrevista());
+    s.push_str(&if quer_entrevista(chat, memoria) {
+        bloco_entrevista()
+    } else {
+        // 256: com as 8 perguntas sempre à vista, ele as fazia sem ninguém pedir.
+        "\n\nEntrevista de tarefa: só se a pessoa pedir para ensinar uma tarefa que se repete. \
+         Nunca comece uma por conta própria."
+            .to_string()
+    });
     s.push_str(&bloco_regras_de_trabalho(e));
     let pedido_da_pessoa = chat
         .iter()
@@ -1014,6 +1028,27 @@ pub fn pedido_do_coordenador(
         s.push_str(&format!("\n- {m}"));
     }
     s
+}
+
+/// Se a pessoa falou em ensinar uma tarefa, ou se uma entrevista já está no meio (256).
+fn quer_entrevista(chat: &[Mensagem], memoria: &str) -> bool {
+    const SINAIS: [&str; 7] = [
+        "entrevist",
+        "ensin",
+        "aprend",
+        "gravei",
+        "gravação",
+        "gravacao",
+        "skill",
+    ];
+    memoria.contains("entrevista-")
+        || chat[chat.len().saturating_sub(CHAT_DO_COORDENADOR)..]
+            .iter()
+            .filter(|m| matches!(m.autor, Autor::Pessoa { .. }))
+            .any(|m| {
+                let t = m.texto.to_lowercase();
+                SINAIS.iter().any(|s| t.contains(s))
+            })
 }
 
 /// F47.1: como o coordenador conduz a entrevista que vira skill. As perguntas são as de
@@ -1531,6 +1566,7 @@ pub fn frase_de_mudanca(t: &Tarefa, estado: EstadoConversa) -> String {
     .map(|d| format!(": {d}"))
     .unwrap_or_default();
     let verbo = match estado {
+        EstadoConversa::NaFila => "está na fila",
         EstadoConversa::Trabalhando => "voltou a trabalhar",
         EstadoConversa::PrecisaDeVoce => "precisa de você",
         EstadoConversa::ProntaParaRevisao => "está pronta para revisão",
@@ -2863,7 +2899,7 @@ mod tests {
             .collect();
         chaves.sort();
         chaves.dedup();
-        assert_eq!(chaves.len(), 7);
+        assert_eq!(chaves.len(), 8);
     }
 
     #[test]
@@ -2985,7 +3021,8 @@ mod tests {
         use EstadoConversa as E;
         assert_eq!(
             estado_conversa(&tarefa(Situacao::Aberta), nada),
-            E::Trabalhando
+            E::NaFila,
+            "254: a que só está no plano não está trabalhando"
         );
         assert_eq!(
             estado_conversa(&tarefa(Situacao::Fazendo), nada),
@@ -3374,7 +3411,20 @@ mod tests {
     #[test]
     fn coordenador_conduz_a_entrevista_e_divide_o_lote() {
         let e = crate::tests::redacao();
-        let c = pedido_do_coordenador(&e, &[], &[], &[], &[], "", &Default::default());
+        let pedido = |chat: &[Mensagem], memoria: &str| {
+            pedido_do_coordenador(&e, &[], &[], &[], chat, memoria, &Default::default())
+        };
+        // 256: sem a pessoa pedir, as perguntas nem aparecem.
+        let c = pedido(&[], "");
+        assert!(c.contains("Nunca comece uma por conta própria"));
+        assert!(!c.contains("skills.da_entrevista"));
+        assert!(pedido(&[], "- entrevista-nota (hoje): notas").contains("skills.da_entrevista"));
+        let pediu: Mensagem = serde_json::from_value(serde_json::json!({
+            "id": 1, "em": "2026-12-29T00:00:00Z", "texto": "Aprenda a fazer a nota do mês",
+            "autor": {"tipo": "pessoa", "nome": "ana"},
+        }))
+        .unwrap();
+        let c = pedido(&[pediu], "");
         assert!(c.contains("projeto.dividir_lote"));
         assert!(c.contains("skills.da_entrevista"));
         let mut ultima = 0;

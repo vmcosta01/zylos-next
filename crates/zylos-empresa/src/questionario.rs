@@ -70,6 +70,18 @@ impl Questionario {
         Ok(())
     }
 
+    /// Se `resposta` são palavras que a pessoa escreveu num destes `textos` (255). Caixa,
+    /// espaços e a pontuação das pontas não contam.
+    pub fn e_da_pessoa<'a>(resposta: &str, textos: impl IntoIterator<Item = &'a str>) -> bool {
+        let limpo = |t: &str| {
+            let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
+            t.to_lowercase()
+        };
+        let r = limpo(resposta);
+        let r = r.trim_matches(|c: char| !c.is_alphanumeric());
+        !r.is_empty() && textos.into_iter().any(|t| limpo(t).contains(r))
+    }
+
     pub fn completo(&self) -> bool {
         self.proxima_pergunta().is_none()
     }
@@ -101,11 +113,12 @@ impl Questionario {
         }
         let mut bloco = String::from(if self.a_perguntar() {
             "Questionário do projeto, ainda sem resposta. Faça estas perguntas à pessoa numa \
-             mensagem só, na próxima resposta sua, e siga trabalhando sem esperar. Grave cada \
-             resposta com projeto.combinar:\n"
+             mensagem só, na próxima resposta sua, e siga trabalhando sem esperar. Quem responde \
+             é a pessoa, nunca você. Grave cada resposta dela, com as palavras dela, com \
+             projeto.combinar:\n"
         } else {
             "Questionário do projeto: você já fez estas perguntas, não as repita. Se a pessoa \
-             responder alguma, grave com projeto.combinar:\n"
+             responder alguma, grave as palavras dela com projeto.combinar:\n"
         });
         for (chave, texto) in PERGUNTAS {
             if !self.respostas.contains_key(chave) {
@@ -243,6 +256,26 @@ mod testes {
         assert!(q.responder("outra", "x").is_err());
         assert!(q.responder("voz", "  ").is_err());
         Ok(())
+    }
+
+    #[test]
+    fn so_vale_o_que_a_pessoa_escreveu() {
+        let chat = [
+            "Quero um site.",
+            "1. Voz formal,  e direta\n2. Nada de gírias.",
+        ];
+        for (resposta, vale) in [
+            ("voz formal, e direta.", true),
+            ("Nada de gírias", true),
+            ("Clientes da loja", false),
+            ("...", false),
+        ] {
+            assert_eq!(
+                Questionario::e_da_pessoa(resposta, chat),
+                vale,
+                "{resposta}"
+            );
+        }
     }
 
     #[test]

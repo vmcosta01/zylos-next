@@ -391,6 +391,11 @@ async fn montar_com(caixa: bool) -> (tempfile::TempDir, Router) {
     (d, app)
 }
 
+/// A conversa ainda tem trabalho pela frente sem depender de ninguém.
+fn andando(c: &Value) -> bool {
+    c["estado"] == "trabalhando" || c["estado"] == "na_fila"
+}
+
 /// Com `caixa`, liga a caixa única de aprovações (e a rota dela) ao estado. Devolve
 /// também o estado, para os testes baterem o relógio dos projetos.
 async fn montar_tudo(caixa: bool) -> (tempfile::TempDir, Router, ExecucoesState) {
@@ -1496,7 +1501,7 @@ async fn revisao_por_outro_modelo(revisao: &str) {
     loop {
         let (_, p) = pedir(&app, Method::GET, "/api/v1/projetos/site", None).await;
         let cs = p["conversas"].as_array().unwrap().clone();
-        if cs.iter().all(|c| c["estado"] != "trabalhando") {
+        if cs.iter().all(|c| !andando(c)) {
             tokio::time::sleep(Duration::from_millis(200)).await;
             let (_, p) = pedir(&app, Method::GET, "/api/v1/projetos/site", None).await;
             assert_eq!(
@@ -1598,7 +1603,7 @@ async fn conversa_trabalha_na_copia_git_volta_a_um_passo_e_limpa_ao_concluir() {
     .await;
     assert_eq!(s, StatusCode::NOT_FOUND);
     let ate = Instant::now() + Duration::from_secs(10);
-    while conversa(&app, 1).await["estado"] == "trabalhando" {
+    while andando(&conversa(&app, 1).await) {
         assert!(Instant::now() < ate, "a #1 não parou");
         tokio::time::sleep(Duration::from_millis(30)).await;
     }
@@ -2078,7 +2083,7 @@ async fn esperar_parar(app: &Router) -> Value {
         let (_, p) = pedir(app, Method::GET, "/api/v1/projetos/site", None).await;
         let paradas = p["conversas"]
             .as_array()
-            .is_some_and(|v| v.iter().all(|c| c["estado"] != "trabalhando"));
+            .is_some_and(|v| v.iter().all(|c| !andando(c)));
         if paradas {
             return p;
         }
