@@ -345,6 +345,28 @@ impl MatrizBlocos {
         self.dados.len()
     }
 
+    /// Nova matriz com as linhas `inicio..inicio + n` (cópia dos bytes).
+    ///
+    /// Serve para separar tensores fundidos do GGUF (por exemplo q|k|v|z,
+    /// ou um especialista dentro da pilha de 256). `n == 0` ou trecho fora
+    /// da matriz dão erro.
+    pub fn linhas_de(&self, inicio: usize, n: usize) -> Result<Self, ErroBlocos> {
+        let fim = inicio.checked_add(n).filter(|&f| n > 0 && f <= self.linhas);
+        let Some(fim) = fim else {
+            return Err(ErroBlocos::Linha {
+                linha: inicio.saturating_add(n),
+                linhas: self.linhas,
+            });
+        };
+        let por_linha = self.dados.len() / self.linhas;
+        Ok(Self {
+            tipo: self.tipo,
+            linhas: n,
+            colunas: self.colunas,
+            dados: self.dados[inicio * por_linha..fim * por_linha].to_vec(),
+        })
+    }
+
     /// Desquantiza a linha `i` em `saida`.
     pub fn linha(&self, i: usize, saida: &mut [f32]) -> Result<(), ErroBlocos> {
         if i >= self.linhas {
@@ -459,6 +481,23 @@ mod testes {
 
     fn bits(v: &[f32]) -> Vec<u32> {
         v.iter().map(|x| x.to_bits()).collect()
+    }
+
+    #[test]
+    fn linhas_de_separa_um_trecho_igual_ao_da_matriz_inteira() {
+        let mut dados = Vec::new();
+        for l in 0..4u8 {
+            dados.extend_from_slice(&0x3C00u16.to_le_bytes());
+            dados.extend((0..32u8).map(|i| i.wrapping_add(l * 7)));
+        }
+        let m = MatrizBlocos::nova(TipoBloco::Q8_0, 4, 32, dados).unwrap();
+        let tudo = m.desquantizada().unwrap();
+        let meio = m.linhas_de(1, 2).unwrap();
+        assert_eq!((meio.linhas(), meio.colunas()), (2, 32));
+        assert_eq!(meio.desquantizada().unwrap(), tudo[32..96].to_vec());
+        assert!(m.linhas_de(3, 2).is_err());
+        assert!(m.linhas_de(0, 0).is_err());
+        assert!(m.linhas_de(usize::MAX, 2).is_err());
     }
 
     #[test]
