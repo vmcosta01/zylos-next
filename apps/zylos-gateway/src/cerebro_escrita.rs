@@ -3,14 +3,16 @@
 //! De 15 em 15 minutos, com a escrita ligada: junta as notas da pessoa, os documentos e as
 //! conversas paradas há meia hora, e o bot escolhido lê o que é novo até o teto do dia. Nasce
 //! desligada: quem liga escolhe o bot, porque o texto vai para o modelo dele (com a máscara da
-//! F89.6).
+//! F89.6). O fato que não é cópia da fonte passa por outro bot antes de entrar (F89.13).
 //!
 //! - `GET /api/v1/cerebro/escrita`: a configuração, a fila e o gasto de hoje.
-//! - `PUT /api/v1/cerebro/escrita` `{ligada, bot, teto_usd}`.
+//! - `PUT /api/v1/cerebro/escrita` `{ligada, bot, conferente, teto_usd}`.
 //! - `POST /api/v1/cerebro/escrita/rodar`: roda agora, sem esperar.
 //! - `GET /api/v1/cerebro/mudancas?dias=7`: o que o zylos escreveu.
 //! - `POST /api/v1/cerebro/mudancas/:n/desfazer`.
 //! - `GET /api/v1/cerebro/paginas/:id/provas`: cada fato da página com o trecho que o prova.
+//! - `GET /api/v1/cerebro/donos`: os textos que têm um número da página de um cliente mas podem
+//!   ser de outro. Esperam a pessoa dizer, em `POST /api/v1/cerebro/donos` `{fonte, cliente}`.
 //! - `/api/v1/cerebro/saude`: a revisão de saúde (F89.9), em `saude.rs`.
 
 #![allow(
@@ -20,7 +22,7 @@
 
 mod saude;
 
-use std::collections::BTreeSet;
+use std::collections::HashMap;
 use std::path::Path as Caminho;
 use std::sync::Arc;
 use std::time::Duration;
@@ -31,20 +33,24 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use zylos_agente::TENANT_LOCAL;
 use zylos_cerebro::cabecalho::Tipo;
 use zylos_cerebro::corpo::Corpo;
+use zylos_cerebro::escritor::donos::Duvida;
+use zylos_cerebro::escritor::sentido::{Conferencia, Conferente};
 use zylos_cerebro::escritor::{self, Escritor, Falha, Fonte, Rascunho, Redator, Rodada};
-use zylos_cerebro::Erro;
+use zylos_cerebro::{quando, Erro};
 use zylos_ferramentas::memoria::mascarar_texto;
+use zylos_verification::sentido;
 
 use crate::caderno_api::{do_cerebro, invalido, sem_permissao};
-use crate::cerebro_busca::Clientes;
+use crate::cerebro_clientes::{Clientes, DeQuem};
 use crate::execucoes_api::{problema_simples, ExecucoesState};
 use crate::identidade::Identidade;
-use crate::threads_api::ThreadsStore;
+use crate::threads_api::{MessageView, ThreadsStore};
 
 const A_CADA: Duration = Duration::from_secs(15 * 60);
 /// Conversa em andamento espera: o combinado ainda pode mudar.
@@ -67,6 +73,8 @@ const SISTEMA: &str =
 pub struct Ajuste {
     pub ligada: bool,
     pub bot: String,
+    /// O bot que confere o que o primeiro escreveu. Vazio: ele mesmo, num pedido à parte.
+    pub conferente: String,
     /// Por dia.
     pub teto_usd: f64,
 }
@@ -76,12 +84,20 @@ impl Default for Ajuste {
         Self {
             ligada: false,
             bot: String::new(),
+            conferente: String::new(),
             teto_usd: TETO_PADRAO_USD,
         }
     }
 }
 
 impl Ajuste {
+    fn quem_confere(&self) -> &str {
+        match self.conferente.as_str() {
+            "" => &self.bot,
+            outro => outro,
+        }
+    }
+
     fn ler(pasta: &Caminho) -> Result<Self, Erro> {
         match std::fs::read(arquivo(pasta)) {
             Ok(b) => serde_json::from_slice(&b)
@@ -140,31 +156,45 @@ impl Escrita {
     /// Põe na fila o que é novo e deixa o bot ler até o teto do dia.
     async fn rodar(&self, tenant: &str, ajuste: &Ajuste) -> Result<Rodada, Erro> {
         self.com(tenant, |eu, t, escritor| {
-            for fonte in eu.colher(t)? {
-                escritor.enfileirar(&fonte)?;
+            let c = eu.colher(t, escritor)?;
+            for fonte in &c.fontes {
+                escritor.enfileirar(fonte)?;
             }
+            escritor.guardar_duvidas(&c.duvidas)?;
             Ok(())
         })
         .await?;
-        let modelo = crate::execucoes_api::cerebro_do_bot(&self.st, tenant, &ajuste.bot)
-            .await
-            .map_err(|e| Erro::Invalido(format!("bot {}: {e}", ajuste.bot)))?;
-        let leitor = PeloModelo {
-            modelo,
-            precos: self.st.precos.clone(),
-        };
+        let leitor = self.pelo_bot(tenant, &ajuste.bot).await?;
+        let conferente = self.pelo_bot(tenant, ajuste.quem_confere()).await?;
         let escritor = self
             .com(tenant, |eu, t, _| eu.st.areas.cadernos.escritor(t))
             .await?;
-        let rodada = escritor.rodar(&leitor, ajuste.teto_usd, &hoje()).await?;
+        let rodada = escritor
+            .rodar(&leitor, &conferente, ajuste.teto_usd, &hoje())
+            .await?;
         escritor.julgar(&leitor, ajuste.teto_usd, &hoje()).await?;
         Ok(rodada)
     }
 
-    fn colher(&self, tenant: &str) -> Result<Vec<Fonte>, Erro> {
+    async fn pelo_bot(&self, tenant: &str, bot: &str) -> Result<PeloModelo, Erro> {
+        let modelo = crate::execucoes_api::cerebro_do_bot(&self.st, tenant, bot)
+            .await
+            .map_err(|e| Erro::Invalido(format!("bot {bot}: {e}")))?;
+        Ok(PeloModelo {
+            modelo,
+            precos: self.st.precos.clone(),
+        })
+    }
+
+    fn colher(&self, tenant: &str, escritor: &Escritor) -> Result<Colheita, Erro> {
         let cerebro = self.st.areas.cadernos.do_tenant(tenant)?;
         let nomes = cerebro.clientes()?;
-        let mut fontes = Vec::new();
+        let mut c = Colheita {
+            clientes: self.st.areas.cadernos.conhecidos(tenant)?,
+            ditos: escritor.donos()?,
+            fontes: Vec::new(),
+            duvidas: Vec::new(),
+        };
         for cliente in nomes.iter().map(|c| Some(c.as_str())).chain([None]) {
             let paginas = cerebro.listar(cliente)?;
             let desta = paginas
@@ -172,41 +202,47 @@ impl Escrita {
                 .filter(|p| p.tipo == Tipo::Nota && p.cliente.as_deref() == cliente);
             for p in desta {
                 let id = format!("nota/{}", p.id);
-                em_partes(
-                    &mut fontes,
-                    &id,
-                    &p.titulo,
-                    &p.mudou_em,
-                    p.cliente,
-                    &p.corpo,
-                );
+                let versoes = cerebro.versoes(&p.id)?;
+                // A linha é do dia da primeira versão que a tem.
+                let escrita = |linha: &str| {
+                    let v = versoes.iter().find(|v| v.texto.contains(linha))?;
+                    dia_local(&v.quando)
+                };
+                let texto = Texto {
+                    titulo: &p.titulo,
+                    quando: &p.mudou_em,
+                    corpo: &p.corpo,
+                    escrita: &escrita,
+                };
+                em_partes(&mut c.fontes, &id, p.cliente, &texto);
             }
         }
-        let clientes = Clientes::novo(nomes);
-        self.documentos(tenant, &clientes, &mut fontes)
-            .map_err(Erro::Invalido)?;
+        self.documentos(tenant, &mut c).map_err(Erro::Invalido)?;
         // Fora da instalação de uma pessoa só, a conversa de um não vira página de todos.
         if tenant == TENANT_LOCAL {
-            self.conversas(&clientes, &mut fontes)
+            self.conversas(&mut c)
                 .map_err(|e| Erro::Invalido(format!("conversas: {e:?}")))?;
         }
-        Ok(fontes)
+        Ok(c)
     }
 
-    fn documentos(
-        &self,
-        tenant: &str,
-        clientes: &Clientes,
-        fontes: &mut Vec<Fonte>,
-    ) -> Result<(), String> {
+    fn documentos(&self, tenant: &str, colheita: &mut Colheita) -> Result<(), String> {
         let indice = self.st.areas.documentos.indice(tenant)?;
         for c in indice.colecoes()? {
             for d in indice.documentos(&c.nome)? {
                 let texto = texto_do_documento(&indice, &c.nome, &d.nome)?;
                 let titulo = format!("{} › {}", c.nome, d.nome);
-                if let Some(cliente) = de_quem(clientes, &titulo, &texto) {
-                    let id = format!("documento/{}/{}", c.nome, d.nome);
-                    em_partes(fontes, &id, &titulo, &d.criado_em, cliente, &texto);
+                let id = format!("documento/{}/{}", c.nome, d.nome);
+                if let Some(cliente) = colheita.de_quem(&id, &titulo, &texto) {
+                    // `criado_em` é quando ele entrou no zylos: só vale a data que ele traz.
+                    let dele = quando::data_do_documento(&texto);
+                    let texto = Texto {
+                        titulo: &titulo,
+                        quando: &d.criado_em,
+                        corpo: &texto,
+                        escrita: &|_| dele,
+                    };
+                    em_partes(&mut colheita.fontes, &id, cliente, &texto);
                 }
             }
         }
@@ -214,11 +250,7 @@ impl Escrita {
     }
 
     /// Só o que a pessoa escreveu: o que o bot disse não prova nada.
-    fn conversas(
-        &self,
-        clientes: &Clientes,
-        fontes: &mut Vec<Fonte>,
-    ) -> Result<(), crate::threads_api::ThreadsError> {
+    fn conversas(&self, colheita: &mut Colheita) -> Result<(), crate::threads_api::ThreadsError> {
         let quem = Identidade::local();
         let limite = chrono::Utc::now() - chrono::Duration::minutes(PARADA_HA_MIN);
         for t in self.threads.proprias(&quem)? {
@@ -230,12 +262,27 @@ impl Escrita {
             if !parada {
                 continue;
             }
-            let (texto, Some(ultima)) = do_que_a_pessoa_disse(&self.threads, &t.id)? else {
+            let dela = do_que_a_pessoa_disse(&self.threads, &t.id)?;
+            let Some(ultima) = dela.last() else {
                 continue;
             };
-            if let Some(cliente) = de_quem(clientes, &t.name, &texto) {
-                let id = format!("conversa/{}", t.id);
-                em_partes(fontes, &id, &t.name, &ultima, cliente, &texto);
+            let corpo = juntas(&dela);
+            let id = format!("conversa/{}", t.id);
+            if let Some(cliente) = colheita.de_quem(&id, &t.name, &corpo) {
+                // A mesma linha dita em dois dias fica sem dia.
+                let escrita = |linha: &str| {
+                    let com_ela = dela.iter().filter(|m| m.content.contains(linha));
+                    let mut dias = com_ela.map(|m| dia_local(&m.created_at));
+                    let primeiro = dias.next()?;
+                    primeiro.filter(|_| dias.all(|d| d == primeiro))
+                };
+                let texto = Texto {
+                    titulo: &t.name,
+                    quando: &ultima.created_at,
+                    corpo: &corpo,
+                    escrita: &escrita,
+                };
+                em_partes(&mut colheita.fontes, &id, cliente, &texto);
             }
         }
         Ok(())
@@ -252,38 +299,68 @@ pub(crate) fn texto_do_documento(
     Ok(textos.join("\n"))
 }
 
-/// O texto dela numa conversa, e quando foi a última mensagem.
+/// As mensagens dela numa conversa.
 fn do_que_a_pessoa_disse(
     threads: &ThreadsStore,
     id: &str,
-) -> Result<(String, Option<String>), crate::threads_api::ThreadsError> {
+) -> Result<Vec<MessageView>, crate::threads_api::ThreadsError> {
     let mut dela = threads.messages(&Identidade::local(), id)?;
     dela.retain(|m| m.role == "user");
-    let ultima = dela.last().map(|m| m.created_at.clone());
-    let textos: Vec<String> = dela.into_iter().map(|m| m.content).collect();
-    Ok((textos.join("\n\n"), ultima))
+    Ok(dela)
 }
 
-/// O cliente de um texto. `None`: cita mais de um, e não dá para saber de quem é cada parte.
-fn de_quem(clientes: &Clientes, titulo: &str, texto: &str) -> Option<Option<String>> {
-    let citados: BTreeSet<&str> = clientes.citados(&format!("{titulo} . {texto}"));
-    match citados.len() {
-        0 => Some(None),
-        1 => Some(citados.first().map(|c| c.to_string())),
-        _ => None,
+fn juntas(mensagens: &[MessageView]) -> String {
+    let textos: Vec<&str> = mensagens.iter().map(|m| m.content.as_str()).collect();
+    textos.join("\n\n")
+}
+
+struct Colheita {
+    clientes: Clientes,
+    /// O que a pessoa já disse de cada fonte em dúvida.
+    ditos: HashMap<String, Option<String>>,
+    fontes: Vec<Fonte>,
+    duvidas: Vec<Duvida>,
+}
+
+impl Colheita {
+    /// O cliente de um texto. `None`: cita mais de um, e não dá para saber de quem é cada parte,
+    /// ou só a pessoa sabe dizer de quem é.
+    fn de_quem(&mut self, id: &str, titulo: &str, texto: &str) -> Option<Option<String>> {
+        match self.clientes.de_quem(&format!("{titulo} . {texto}")) {
+            DeQuem::Ninguem => Some(None),
+            DeQuem::Um(c) => Some(Some(c.to_string())),
+            DeQuem::Varios(_) => None,
+            DeQuem::Talvez(candidatos) => {
+                self.duvidas.push(Duvida {
+                    fonte: id.to_string(),
+                    titulo: titulo.to_string(),
+                    candidatos: candidatos.into_iter().map(str::to_string).collect(),
+                });
+                self.ditos.get(id).cloned()
+            }
+        }
     }
 }
 
+struct Texto<'a> {
+    titulo: &'a str,
+    /// RFC 3339.
+    quando: &'a str,
+    corpo: &'a str,
+    /// O dia em que uma linha do corpo foi escrita, se dá para saber.
+    escrita: &'a dyn Fn(&str) -> Option<NaiveDate>,
+}
+
+/// O dia de um instante RFC 3339 no relógio desta máquina: "ontem", dito às 22h, não é o ontem de
+/// Londres.
+fn dia_local(quando: &str) -> Option<NaiveDate> {
+    let instante = chrono::DateTime::parse_from_rfc3339(quando).ok()?;
+    Some(instante.with_timezone(&chrono::Local).date_naive())
+}
+
 /// Uma fonte por parte de até [`PARTE`] letras, cortada em fim de linha. Segredo sai mascarado.
-fn em_partes(
-    fontes: &mut Vec<Fonte>,
-    id: &str,
-    titulo: &str,
-    quando: &str,
-    cliente: Option<String>,
-    texto: &str,
-) {
-    let texto = mascarar_texto(texto);
+fn em_partes(fontes: &mut Vec<Fonte>, id: &str, cliente: Option<String>, t: &Texto) {
+    let texto = mascarar_texto(t.corpo);
     if texto.trim().chars().count() < MINIMO {
         return;
     }
@@ -310,15 +387,23 @@ fn em_partes(
             resto = sobra;
         }
     }
-    let data = quando.get(..10).unwrap_or(quando);
+    let data = t.quando.get(..10).unwrap_or(t.quando);
+    let escrito_em = |parte: &str| {
+        let linhas = parte.lines().map(str::trim);
+        linhas
+            .filter(|l| quando::depende_do_dia(l))
+            .map(|l| (l.to_string(), (t.escrita)(l)))
+            .collect()
+    };
     fontes.extend(partes.into_iter().enumerate().map(|(i, texto)| Fonte {
         id: match i {
             0 => id.to_string(),
             _ => format!("{id}#{}", i + 1),
         },
-        titulo: titulo.to_string(),
+        titulo: t.titulo.to_string(),
         data: data.to_string(),
         cliente: cliente.clone(),
+        escrito_em: escrito_em(&texto),
         texto,
     }));
 }
@@ -340,11 +425,16 @@ impl PeloModelo {
     }
 
     /// A resposta e o que ela custou. Sem a conta do provedor, custou `maximo`.
-    async fn perguntar(&self, pedido: String, maximo: f64) -> Result<(String, f64), Falha> {
+    async fn perguntar(
+        &self,
+        sistema: &str,
+        pedido: String,
+        maximo: f64,
+    ) -> Result<(String, f64), Falha> {
         let pedido = zylos_pensar::conversa::Mensagem::usuario(pedido);
         let r = self
             .modelo
-            .pensar(SISTEMA, &[pedido], &[])
+            .pensar(sistema, &[pedido], &[])
             .await
             .map_err(|e| Falha {
                 motivo: zylos_pensar::erro_do_provedor(e).to_string(),
@@ -364,12 +454,30 @@ impl Redator for PeloModelo {
 
     async fn propor(&self, f: &Fonte, paginas: &[String]) -> Result<Rascunho, Falha> {
         let maximo = Redator::custo_maximo(self, f);
-        let (texto, custo_usd) = self.perguntar(escritor::pedido(f, paginas), maximo).await?;
+        let (texto, custo_usd) = self
+            .perguntar(SISTEMA, escritor::pedido(f, paginas), maximo)
+            .await?;
         match escritor::ler_resposta(&texto) {
             Ok(propostas) => Ok(Rascunho {
                 propostas,
                 custo_usd,
             }),
+            Err(motivo) => Err(Falha { motivo, custo_usd }),
+        }
+    }
+}
+
+#[async_trait]
+impl Conferente for PeloModelo {
+    fn custo_maximo(&self, pedido: &str) -> f64 {
+        self.custo((pedido.len() / 2) as u64, SAIDA_MAXIMA)
+    }
+
+    async fn conferir(&self, pedido: &str, frases: usize) -> Result<Conferencia, Falha> {
+        let maximo = Conferente::custo_maximo(self, pedido);
+        let (texto, custo_usd) = self.perguntar("", pedido.to_string(), maximo).await?;
+        match sentido::ler(&texto, frases) {
+            Ok(juizos) => Ok(Conferencia { juizos, custo_usd }),
             Err(motivo) => Err(Falha { motivo, custo_usd }),
         }
     }
@@ -409,6 +517,7 @@ pub fn rotas(e: Escrita) -> Router {
         .route("/cerebro/mudancas", get(get_mudancas))
         .route("/cerebro/mudancas/:n/desfazer", post(post_desfazer))
         .route("/cerebro/paginas/:id/provas", get(get_provas))
+        .route("/cerebro/donos", get(get_donos).post(post_dono))
         .merge(saude::rotas())
         .with_state(e)
 }
@@ -443,9 +552,11 @@ async fn put_escrita(
         )));
     }
     if a.ligada {
-        crate::execucoes_api::cerebro_do_bot(&e.st, &quem.tenant, &a.bot)
-            .await
-            .map_err(|m| invalido(format!("escolha um bot que funcione: {m}")))?;
+        for bot in [&a.bot, a.quem_confere()] {
+            crate::execucoes_api::cerebro_do_bot(&e.st, &quem.tenant, bot)
+                .await
+                .map_err(|m| invalido(format!("escolha um bot que funcione: {m}")))?;
+        }
     }
     e.com(&quem.tenant, move |eu, t, _| {
         a.gravar(&eu.st.areas.cadernos.pasta_do_tenant(t))
@@ -505,6 +616,42 @@ async fn post_desfazer(
     Ok(StatusCode::NO_CONTENT)
 }
 
+async fn get_donos(State(e): State<Escrita>, quem: Identidade) -> Result<Json<Value>, Response> {
+    e.com(&quem.tenant, |_, _, escritor| {
+        Ok(Json(json!({ "duvidas": escritor.duvidas_de_dono()? })))
+    })
+    .await
+    .map_err(do_cerebro)
+}
+
+#[derive(Deserialize)]
+struct Dono {
+    fonte: String,
+    /// Ausente ou nulo: de cliente nenhum.
+    cliente: Option<String>,
+}
+
+async fn post_dono(
+    State(e): State<Escrita>,
+    quem: Identidade,
+    Json(d): Json<Dono>,
+) -> Result<StatusCode, Response> {
+    if !quem.pode_executar() {
+        return Err(sem_permissao());
+    }
+    e.com(&quem.tenant, move |eu, t, escritor| {
+        if let Some(c) = &d.cliente {
+            if !eu.st.areas.cadernos.do_tenant(t)?.clientes()?.contains(c) {
+                return Err(Erro::NaoExiste(c.clone()));
+            }
+        }
+        escritor.dizer_dono(&d.fonte, d.cliente.as_deref())
+    })
+    .await
+    .map_err(do_cerebro)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 async fn get_provas(
     State(e): State<Escrita>,
     quem: Identidade,
@@ -512,6 +659,7 @@ async fn get_provas(
 ) -> Result<Json<Value>, Response> {
     e.com(&quem.tenant, move |eu, t, escritor| {
         let pagina = eu.st.areas.cadernos.do_tenant(t)?.ler(&id)?;
+        let hoje = chrono::Local::now().date_naive();
         let mut provas = Vec::new();
         for f in Corpo::ler(&pagina.corpo).fatos {
             // Sem trecho: a pessoa escreveu ou mudou o fato.
@@ -521,6 +669,7 @@ async fn get_provas(
                 "fato": f.texto,
                 "origem": f.origem,
                 "trecho": trecho,
+                "terminou": quando::terminou(&f.texto, hoje),
             }));
         }
         Ok(Json(json!({ "versao": pagina.versao, "provas": provas })))
@@ -626,11 +775,87 @@ mod testes {
         Escrita::novo(st, threads)
     }
 
+    fn colher(e: &Escrita) -> Colheita {
+        let escritor = e.st.areas.cadernos.escritor(TENANT_LOCAL).unwrap();
+        e.colher(TENANT_LOCAL, &escritor).unwrap()
+    }
+
+    #[tokio::test]
+    async fn numero_de_outra_pessoa_espera_a_resposta_da_pessoa() {
+        let d = tempfile::tempdir().unwrap();
+        let e = cena(d.path()).await;
+        let caderno = e.st.areas.cadernos.do_tenant(TENANT_LOCAL).unwrap();
+        let nova = Nova {
+            autor: Autor::Pessoa,
+            tipo: Tipo::Nota,
+            cliente: Some("Alfa"),
+            caderno: "",
+            titulo: "Contatos",
+            corpo: "Alfa, cobranca@alfa.example\nRéu: Rui Lemos, rui@correio.example",
+        };
+        caderno.criar(&nova).unwrap();
+        let documentos = e.st.areas.documentos.indice(TENANT_LOCAL).unwrap();
+        for (nome, de) in [
+            ("dela", "cobranca@alfa.example"),
+            ("dele", "rui@correio.example"),
+        ] {
+            let texto = format!("De: {de}. O pagamento da terceira parcela sai na sexta-feira.");
+            let guardar = documentos.adicionar("cartas", nome, nome, &texto);
+            guardar.await.unwrap();
+        }
+        let de_quem_e = |nome: &str| {
+            let id = format!("documento/cartas/{nome}");
+            let c = colher(&e);
+            let achada = c.fontes.into_iter().find(|f| f.id == id);
+            achada.map(|f| f.cliente)
+        };
+        assert_eq!(de_quem_e("dela"), Some(Some("Alfa".to_string())));
+        assert_eq!(de_quem_e("dele"), None);
+
+        let escritor = e.st.areas.cadernos.escritor(TENANT_LOCAL).unwrap();
+        escritor.guardar_duvidas(&colher(&e).duvidas).unwrap();
+        let app = rotas(e.clone()).layer(axum::middleware::from_fn(crate::identidade::modo_local));
+        let pedir = |metodo: &str, corpo: Value| {
+            let r = axum::http::Request::builder()
+                .method(metodo)
+                .uri("/cerebro/donos")
+                .header("content-type", "application/json")
+                .body(axum::body::Body::from(corpo.to_string()))
+                .unwrap();
+            let app = app.clone();
+            async move {
+                let r = app.oneshot(r).await.unwrap();
+                let s = r.status().as_u16();
+                let b = axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap();
+                (s, serde_json::from_slice(&b).unwrap_or(Value::Null))
+            }
+        };
+        let fonte = "documento/cartas/dele";
+        let (_, v): (_, Value) = pedir("GET", Value::Null).await;
+        assert_eq!(
+            v["duvidas"],
+            json!([{"fonte": fonte, "titulo": "cartas › dele", "candidatos": ["Alfa"]}])
+        );
+        let dizer = |cliente: Value| pedir("POST", json!({"fonte": fonte, "cliente": cliente}));
+        assert_eq!(dizer(json!("Gama")).await.0, 404);
+        assert_eq!(dizer(json!("Alfa")).await.0, 204);
+        assert_eq!(de_quem_e("dele"), Some(Some("Alfa".to_string())));
+        assert_eq!(dizer(Value::Null).await.0, 204);
+        assert_eq!(de_quem_e("dele"), Some(None));
+        // Respondida, não volta a perguntar.
+        escritor.guardar_duvidas(&colher(&e).duvidas).unwrap();
+        assert_eq!(pedir("GET", Value::Null).await.1["duvidas"], json!([]));
+        assert_eq!(de_quem_e("dele"), Some(None));
+        // A fonte saiu da dúvida: a resposta vai embora com ela.
+        escritor.guardar_duvidas(&[]).unwrap();
+        assert!(escritor.donos().unwrap().is_empty());
+    }
+
     #[tokio::test]
     async fn colhe_cada_fonte_para_o_seu_cliente() {
         let d = tempfile::tempdir().unwrap();
         let e = cena(d.path()).await;
-        let fontes = e.colher(TENANT_LOCAL).unwrap();
+        let fontes = colher(&e).fontes;
         let de = |inicio: &str| -> Vec<&Fonte> {
             fontes.iter().filter(|f| f.id.starts_with(inicio)).collect()
         };
@@ -642,24 +867,61 @@ mod testes {
         // A conversa é de agora: ainda pode mudar.
         assert!(de("conversa/").is_empty());
 
-        let mut fontes = Vec::new();
         let conversa = e.threads.proprias(&Identidade::local()).unwrap().remove(0);
         e.threads.envelhecer(&conversa.id);
-        e.conversas(
-            &Clientes::novo(vec!["Alfa".into(), "Beta".into()]),
-            &mut fontes,
-        )
-        .unwrap();
+        let mut fontes = colher(&e).fontes;
+        fontes.retain(|f| f.id.starts_with("conversa/"));
         assert_eq!(fontes.len(), 1);
         assert_eq!(fontes[0].cliente.as_deref(), Some("Beta"));
         assert!(!fontes[0].texto.contains("900"), "{}", fontes[0].texto);
+    }
+
+    #[tokio::test]
+    async fn a_linha_que_depende_do_dia_leva_o_dia_dela() {
+        let d = tempfile::tempdir().unwrap();
+        let e = cena(d.path()).await;
+        let hoje = Some(chrono::Local::now().date_naive());
+        let cerebro = e.st.areas.cadernos.do_tenant(TENANT_LOCAL).unwrap();
+        let corpo = "A Lúcia pagou ontem a segunda parcela do acordo.\nO acordo tem dez parcelas.";
+        let nova = zylos_cerebro::cofre::Nova {
+            autor: zylos_cerebro::cofre::Autor::Pessoa,
+            tipo: Tipo::Nota,
+            cliente: None,
+            caderno: "",
+            titulo: "Acordo",
+            corpo,
+        };
+        cerebro.criar(&nova).unwrap();
+        let documentos = e.st.areas.documentos.indice(TENANT_LOCAL).unwrap();
+        for (nome, fim) in [("carta", "Vitória, 15 de março de 2023."), ("sem-data", "")] {
+            let texto = format!("O contrato foi assinado no ano passado pelas partes.\n{fim}");
+            let guardar = documentos.adicionar("geral", nome, nome, &texto);
+            guardar.await.unwrap();
+        }
+        let fontes = colher(&e).fontes;
+        let dias = |titulo: &str| {
+            let f = fontes.iter().find(|f| f.titulo == titulo).unwrap();
+            f.escrito_em.iter().map(|(_, d)| *d).collect::<Vec<_>>()
+        };
+        assert_eq!(dias("Acordo"), [hoje]);
+        assert_eq!(
+            dias("geral › carta"),
+            [NaiveDate::from_ymd_opt(2023, 3, 15)]
+        );
+        assert_eq!(dias("geral › sem-data"), [None]);
     }
 
     #[test]
     fn texto_grande_vai_em_partes_sem_perder_letra() {
         let mut fontes = Vec::new();
         let texto = format!("{}\n{}", "é".repeat(PARTE + 10), "linha\n".repeat(3000));
-        em_partes(&mut fontes, "x", "t", "2026-01-02T03:04:05Z", None, &texto);
+        let t = Texto {
+            titulo: "t",
+            quando: "2026-01-02T03:04:05Z",
+            corpo: &texto,
+            escrita: &|_| None,
+        };
+        em_partes(&mut fontes, "x", None, &t);
         assert!(fontes.len() > 2);
         assert!(fontes.iter().all(|f| f.texto.chars().count() <= PARTE));
         assert_eq!(
@@ -715,11 +977,14 @@ mod testes {
             precos: e.st.precos.clone(),
         };
         let escritor = e.st.areas.cadernos.escritor(TENANT_LOCAL).unwrap();
-        for f in e.colher(TENANT_LOCAL).unwrap() {
+        for f in colher(&e).fontes {
             escritor.enfileirar(&f).unwrap();
         }
         // Sem preço na tabela, cada leitura conta 5 centavos: cabem duas das três.
-        let r = escritor.rodar(&redator, 0.1, &hoje()).await.unwrap();
+        let r = escritor
+            .rodar(&redator, &redator, 0.1, &hoje())
+            .await
+            .unwrap();
         assert!(r.no_teto && r.fontes == 2 && r.fatos == 2, "{r:?}");
 
         let (_, v) = pedir("GET", "mudancas".into(), Value::Null).await;

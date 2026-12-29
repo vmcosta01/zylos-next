@@ -122,6 +122,19 @@ impl Drop for Lock {
     }
 }
 
+/// As comunicações do processo no período, pelo número sem pontuação.
+pub(crate) async fn consultar_processo(
+    api: &consulta_djen::Api,
+    numero: &str,
+    inicio: NaiveDate,
+    fim: NaiveDate,
+) -> Result<Vec<Comunicacao>> {
+    let digitos: String = numero.chars().filter(|c| c.is_ascii_digit()).collect();
+    let filtro = [("numeroProcesso", digitos)];
+    api.periodo(&filtro, inicio, fim, "zylos djen processo", djen::chave)
+        .await
+}
+
 /// Todas as comunicações do período, de todas as variantes da OAB.
 pub(crate) async fn consultar(
     api: &consulta_djen::Api,

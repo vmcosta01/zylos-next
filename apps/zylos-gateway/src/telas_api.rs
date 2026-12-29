@@ -15,7 +15,7 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
-use zylos_pensar::conversa::Parte;
+use zylos_ferramentas::interface::{para_a_tela, texto};
 
 use crate::catalogo_operacoes::{chamar, problema, tem_escopo, Ambiente, Fim, PelaCaixa, Regras};
 use crate::execucoes_api::{alcance_do_bot, ExecucoesState};
@@ -105,30 +105,12 @@ async fn post_tela(
             dados,
             erro: false,
             ..
-        } => Json(json!({ "dados": para_a_tela(&partes, dados) })).into_response(),
+        } => Json(json!({ "dados": para_a_tela(&partes, dados.as_ref()) })).into_response(),
         Fim::Feita { partes, .. } => problema(StatusCode::UNPROCESSABLE_ENTITY, texto(&partes)),
         Fim::Recusada(m) => problema(StatusCode::FORBIDDEN, m),
         Fim::VersaoMudou { .. } | Fim::Desconhecida => problema(
             StatusCode::CONFLICT,
             format!("{nome} mudou agora; tente de novo"),
         ),
-    }
-}
-
-fn texto(partes: &[Parte]) -> String {
-    let textos = partes.iter().filter_map(|p| match p {
-        Parte::Texto { texto } => Some(texto.as_str()),
-        _ => None,
-    });
-    textos.collect()
-}
-
-/// O formato que o agente viu quando usou a ferramenta: o JSON do texto. Sem JSON no texto, vão
-/// o texto e o estruturado, cada um com o seu nome.
-fn para_a_tela(partes: &[Parte], dados: Option<Value>) -> Value {
-    let texto = texto(partes);
-    match serde_json::from_str::<Value>(&texto) {
-        Ok(v @ (Value::Object(_) | Value::Array(_))) => v,
-        _ => json!({ "texto": texto, "dados": dados }),
     }
 }

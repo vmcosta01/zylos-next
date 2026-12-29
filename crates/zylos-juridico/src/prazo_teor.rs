@@ -12,6 +12,7 @@ use crate::prazo_escrito::{
     Escrito, Relato, Unidade,
 };
 use chrono::{Duration, NaiveDate};
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, Default)]
 /// De onde veio a intimação.
@@ -32,6 +33,40 @@ pub struct Conta {
     pub terceiro: Option<String>,
     /// A frase inteira de onde o prazo saiu.
     pub frase: Option<String>,
+    /// A data que sai se o ponto facultativo contar como dia útil.
+    pub mais_cedo: Option<MaisCedo>,
+}
+
+/// A data que sai se o ponto facultativo contar como dia útil.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MaisCedo {
+    pub vencimento: NaiveDate,
+    /// Os pontos facultativos que a conta principal pulou.
+    pub dias: Vec<String>,
+}
+
+/// O que une duas contas no texto da conta principal.
+pub(crate) const TAMBEM: &str = " · também ";
+
+/// A data mais cedo de uma conta, a partir das contas refeitas com o facultativo útil.
+pub(crate) fn mais_cedo<'a>(
+    como: &str,
+    terceiro: bool,
+    vencimento: NaiveDate,
+    outras: impl IntoIterator<Item = (&'a str, bool, NaiveDate)>,
+    dias: &[String],
+) -> Option<MaisCedo> {
+    let partes: Vec<&str> = como.split(TAMBEM).collect();
+    outras
+        .into_iter()
+        .filter(|(o, t, _)| *t == terceiro && o.split(TAMBEM).any(|p| partes.contains(&p)))
+        .map(|(_, _, v)| v)
+        .min()
+        .filter(|v| *v < vencimento)
+        .map(|vencimento| MaisCedo {
+            vencimento,
+            dias: dias.to_vec(),
+        })
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -133,6 +168,7 @@ fn conta_escrita(e: &Escrito, datas: &Datas, cal: &Calendario, corridos: bool) -
         escrito: true,
         terceiro: e.terceiro.clone(),
         frase: None,
+        mais_cedo: None,
     })
 }
 
@@ -155,6 +191,7 @@ fn conta_legal(p: &PrazoLegal, datas: &Datas, cal: &Calendario) -> Conta {
         escrito: false,
         terceiro: None,
         frase: None,
+        mais_cedo: None,
     }
 }
 
@@ -265,7 +302,7 @@ fn ordenar_e_unir(mut contas: Vec<Conta>) -> Vec<Conta> {
             Some(u)
                 if u.vencimento == c.vencimento && u.terceiro.is_some() == c.terceiro.is_some() =>
             {
-                u.como.push_str(" · também ");
+                u.como.push_str(TAMBEM);
                 u.como.push_str(&c.como);
                 u.escrito |= c.escrito;
             }

@@ -2,18 +2,21 @@
 //!
 //! Cada fonte nova (conversa, documento, nota) entra numa fila. Um [`Redator`] propõe fatos com
 //! o trecho que os prova; aqui só entra o fato cujo trecho está na fonte e cujos números estão no
-//! trecho. O fato vira uma linha a mais em `## Fatos`: o resto da página fica byte a byte igual.
+//! trecho. O fato que não é cópia passa por um segundo modelo ([`sentido`]). O fato vira uma linha a mais em `## Fatos`: o resto da página fica byte a byte igual.
 //! O que a pessoa mudou ou apagou não volta, o gasto do dia tem teto, e cada escrita se desfaz.
 
+pub mod donos;
 mod esquecer;
 mod ressalva;
 pub mod saude;
+pub mod sentido;
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use async_trait::async_trait;
+use chrono::NaiveDate;
 use rusqlite::{params, Connection, OptionalExtension as _};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
@@ -22,11 +25,13 @@ use zylos_verification::citacao::{conferir, Origem};
 use crate::cabecalho::{separar, Tipo};
 use crate::cofre::{dobrar, Autor, Cerebro, Nova, Pagina};
 use crate::corpo::{Corpo, Fato};
-use crate::Erro;
+use crate::{quando, Erro};
+use sentido::{Conferente, Conferidas};
 
 const MIGRACOES: &[&str] = &[
     include_str!("../migracoes/escritor_001.sql"),
     include_str!("../migracoes/escritor_002_saude.sql"),
+    include_str!("../migracoes/escritor_003_donos.sql"),
 ];
 /// Depois disso a fonte sai da fila com o erro guardado.
 const MAX_TENTATIVAS: i64 = 3;
@@ -47,6 +52,23 @@ pub struct Fonte {
     pub data: String,
     pub cliente: Option<String>,
     pub texto: String,
+    /// As linhas com "ontem", "ano passado" e afins, e o dia em que cada uma foi escrita, se dá
+    /// para saber.
+    #[serde(default)]
+    pub escrito_em: Vec<(String, Option<NaiveDate>)>,
+}
+
+impl Fonte {
+    /// O dia em que `trecho` foi escrito, quando é o mesmo em todas as linhas dele que dependem
+    /// disso.
+    fn dia_do_trecho(&self, trecho: &str) -> Option<NaiveDate> {
+        let mut dias = self.escrito_em.iter().filter_map(|(linha, dia)| {
+            let linha = numa_linha(linha);
+            (linha.contains(trecho) || trecho.contains(&linha)).then_some(*dia)
+        });
+        let primeiro = dias.next()?;
+        primeiro.filter(|_| dias.all(|d| d == primeiro))
+    }
 }
 
 /// Um fato que o modelo leu na fonte.
@@ -99,7 +121,7 @@ pub trait Redator: Send + Sync {
 pub struct Rodada {
     pub fontes: usize,
     pub fatos: usize,
-    /// Propostas sem prova na fonte.
+    /// Propostas sem prova na fonte, ou que dizem outra coisa.
     pub recusados: usize,
     pub falhas: usize,
     /// Parou para não passar do teto do dia; o resto espera na fila.
@@ -161,7 +183,7 @@ impl Escritor {
 
     /// Põe a fonte na fila. `false`: este texto já foi lido ou já está esperando.
     pub fn enfileirar(&self, fonte: &Fonte) -> Result<bool, Erro> {
-        if chrono::NaiveDate::parse_from_str(&fonte.data, "%Y-%m-%d").is_err() {
+        if NaiveDate::parse_from_str(&fonte.data, "%Y-%m-%d").is_err() {
             return Err(Erro::Invalido(format!("data da fonte: {}", fonte.data)));
         }
         let dados = em_json(fonte)?;
@@ -197,6 +219,7 @@ impl Escritor {
     pub async fn rodar(
         &self,
         redator: &dyn Redator,
+        conferente: &dyn Conferente,
         teto_usd: f64,
         hoje: &str,
     ) -> Result<Rodada, Erro> {
@@ -238,8 +261,34 @@ impl Escritor {
                     }
                 }
             };
+            let total = propostas.len();
+            let provadas = propostas
+                .into_iter()
+                .filter_map(|p| provada(p, &item.fonte))
+                .collect();
+            let conferidas = self
+                .conferir_sentido(conferente, &item.fonte, provadas, teto_usd, hoje)
+                .await?;
+            let provadas = match conferidas {
+                Conferidas::Provadas(p) => p,
+                Conferidas::NoTeto => {
+                    rodada.no_teto = true;
+                    break;
+                }
+                // O rascunho fica guardado: a próxima rodada só confere.
+                Conferidas::Falhou(motivo) => {
+                    self.falhou(item.n, &motivo)?;
+                    rodada.falhas += 1;
+                    seguidas += 1;
+                    if seguidas == FALHAS_SEGUIDAS {
+                        break;
+                    }
+                    continue;
+                }
+            };
             seguidas = 0;
-            let (fatos, recusados) = self.aplicar(&item.fonte, propostas)?;
+            let recusados = total - provadas.len();
+            let fatos = self.aplicar(&item.fonte, provadas)?;
             // A fonte pode ter mudado durante a leitura: aí ela continua na fila.
             self.banco().execute(
                 "UPDATE fila SET estado = 'lida', rascunho = NULL WHERE n = ?1 AND dados = ?2",
@@ -313,15 +362,9 @@ impl Escritor {
             .collect())
     }
 
-    /// Escreve os fatos provados. Devolve quantos entraram e quantos foram recusados.
-    fn aplicar(&self, fonte: &Fonte, propostas: Vec<Proposta>) -> Result<(usize, usize), Erro> {
+    /// Escreve os fatos provados. Devolve quantos entraram.
+    fn aplicar(&self, fonte: &Fonte, provadas: Vec<Proposta>) -> Result<usize, Erro> {
         self.tirar_vencidos(fonte)?;
-        let total = propostas.len();
-        let provadas: Vec<Proposta> = propostas
-            .into_iter()
-            .filter_map(|p| provada(p, fonte))
-            .collect();
-        let recusados = total - provadas.len();
         // A mesma fonte lida de novo não repete com outras palavras o que já deu.
         let ja = self.trechos_provados(&origem_no_texto(&fonte.id))?;
         // Uma escrita por página, na ordem em que os assuntos aparecem.
@@ -333,6 +376,7 @@ impl Escritor {
             {
                 continue;
             }
+            let p = com_a_data(p, fonte);
             match por_pagina
                 .iter_mut()
                 .find(|(nome, _)| dobrar(nome) == dobrar(&p.pagina))
@@ -345,7 +389,7 @@ impl Escritor {
         for (nome, propostas) in por_pagina {
             entraram += self.escrever(fonte, &nome, &propostas)?;
         }
-        Ok((entraram, recusados))
+        Ok(entraram)
     }
 
     fn trechos_provados(&self, origem: &str) -> Result<Vec<String>, Erro> {
@@ -643,6 +687,14 @@ fn origem_no_texto(id: &str) -> String {
         .replace(')', "%29")
 }
 
+/// "Ontem" ganha o dia que a fonte dá. Vem depois da conferência: a conta não está na fonte.
+fn com_a_data(mut p: Proposta, fonte: &Fonte) -> Proposta {
+    if let Some(dia) = fonte.dia_do_trecho(&p.trecho) {
+        p.fato = quando::anotar(&p.fato, &p.trecho, dia);
+    }
+    p
+}
+
 /// A proposta limpa, se a fonte prova o que ela diz.
 fn provada(p: Proposta, fonte: &Fonte) -> Option<Proposta> {
     // Sem colchetes: a página não ganha ligação nem Markdown que a fonte trouxe.
@@ -777,6 +829,7 @@ mod testes {
             data: "2026-01-01".into(),
             cliente: None,
             texto: "O cliente não aceitou o acordo de 5000 reais.".into(),
+            escrito_em: vec![],
         };
         let com = |fato: &str| Proposta {
             pagina: "Acordo".into(),
@@ -786,6 +839,41 @@ mod testes {
         };
         assert!(provada(com("O cliente aceitou o acordo de 5000 reais"), &fonte).is_none());
         assert!(provada(com("O cliente não aceitou o acordo de 5000 reais"), &fonte).is_some());
+    }
+
+    #[test]
+    fn a_data_conta_do_dia_da_linha_e_nao_do_da_fonte() {
+        let dia = |d: &str| Some(d.parse().unwrap());
+        let mut fonte = Fonte {
+            id: "conversa/a".into(),
+            titulo: "A".into(),
+            data: "2026-06-01".into(),
+            cliente: None,
+            texto: "A Lúcia pagou ontem.\n\nO Rui pagou ontem.".into(),
+            escrito_em: vec![
+                ("A Lúcia pagou ontem.".into(), dia("2026-03-15")),
+                ("O Rui pagou ontem.".into(), None),
+            ],
+        };
+        let fato = |fonte: &Fonte, trecho: &str| {
+            let p = Proposta {
+                pagina: "Pagamentos".into(),
+                tipo: Tipo::Assunto,
+                fato: trecho.into(),
+                trecho: trecho.into(),
+            };
+            com_a_data(provada(p, fonte).unwrap(), fonte).fato
+        };
+        let lucia = "A Lúcia pagou ontem";
+        assert_eq!(fato(&fonte, lucia), format!("{lucia} (= 14/03/2026)"));
+        // Sem saber quando a linha foi escrita, não há conta.
+        assert_eq!(fato(&fonte, "O Rui pagou ontem"), "O Rui pagou ontem");
+        // Nem quando as linhas do trecho são de dias diferentes.
+        let os_dois = "A Lúcia pagou ontem. O Rui pagou ontem.";
+        for do_rui in [None, dia("2026-06-01")] {
+            fonte.escrito_em[1].1 = do_rui;
+            assert_eq!(fato(&fonte, os_dois), os_dois);
+        }
     }
 
     #[test]

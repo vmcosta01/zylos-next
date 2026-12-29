@@ -278,6 +278,10 @@ async fn envio_que_fura_as_regras_e_recusado() {
         chama("git.enviar", json!({"remoto": "origin"})),
         chama("git.ramo", json!({"nome": "zylos/nota"})),
         chama("git.enviar", json!({"caminho": "."})),
+        chama(
+            "github.abrir_pr",
+            json!({"titulo": "nota", "corpo": "Anota.", "base": "main"}),
+        ),
     ])));
     let agente = Agente::novo(Arc::new(roteiro), r).com_pasta_fixa(repo.clone());
     let pedido = PedidoExecucao {
@@ -288,7 +292,11 @@ async fn envio_que_fura_as_regras_e_recusado() {
         limites: Limites::default(),
         aprovacao: SecaoAprovacao {
             sempre: vec![],
-            nunca: vec!["testes.rodar".into(), "git.enviar".into()],
+            nunca: vec![
+                "testes.rodar".into(),
+                "git.enviar".into(),
+                "github.abrir_pr".into(),
+            ],
             ..Default::default()
         },
         conversa_id: None,
@@ -305,10 +313,16 @@ async fn envio_que_fura_as_regras_e_recusado() {
             _ => None,
         })
         .collect();
-    assert_eq!(recusas.len(), 3, "{recusas:#?}");
+    assert_eq!(recusas.len(), 4, "{recusas:#?}");
     assert!(recusas[0].contains("ainda não foram compilados e testados"));
     assert!(recusas[1].contains("ramo principal (main)"));
     assert!(recusas[2].contains("há chave") && !recusas[2].contains(&chave));
+    // O modelo diz que abriu o PR; a pessoa lê que não.
+    let resposta = e.resposta.unwrap_or_default();
+    assert!(
+        resposta.contains("a última tentativa de abrir o pull request falhou"),
+        "{resposta}"
+    );
 
     let o = std::process::Command::new("git")
         .current_dir(&remoto)

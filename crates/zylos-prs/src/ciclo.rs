@@ -1313,7 +1313,12 @@ async fn rodar_dentro(
             decisao = com_motivos(decisao, motivos);
         }
         if segue_documento {
-            let mut motivos = conformidade::motivos_para_o_sim(&arquivos);
+            let diff = if crate::excecoes::mudou(&arquivos) {
+                repo.contexto_revisao(pr).map(|(_, _, diff)| diff)
+            } else {
+                None
+            };
+            let mut motivos = conformidade::motivos_para_o_sim(&arquivos, diff.as_deref());
             if escreveram.is_empty() {
                 motivos.push("os commits não dizem que modelo escreveu o PR, então não sei se outro o revisou".into());
             }
@@ -3195,6 +3200,25 @@ mod testes_trem {
             r.esperando_sim[0].1[0].contains("simplificador falhou"),
             "{r:?}"
         );
+    }
+
+    /// A exceção de fase segura, sozinha, um PR que sem ela entra por regra (o de
+    /// `pr_de_bot_so_entra_revisado_por_outro_modelo`).
+    #[tokio::test]
+    async fn excecao_de_fase_segura_sozinha_o_pr_que_entraria_por_regra() {
+        let revisores = TresRevisores { terceiro: None };
+        let mut f = forja_de_bot();
+        f.arquivos.push(ArquivoMudado {
+            caminho: "docs/deriva/trackrecord-base.txt".into(),
+            adicionadas: 1,
+            removidas: 0,
+            status: StatusArquivo::Modificado,
+        });
+        let r = rodada_com_regras(&f, LIMPO, Some(&revisores), &mut Estado::default()).await;
+        assert!(r.mesclados.is_empty(), "{r:?}");
+        let motivos = &r.esperando_sim[0].1;
+        assert_eq!(motivos.len(), 1, "{r:?}");
+        assert!(motivos[0].contains("só fecha fase com auditoria"), "{r:?}");
     }
 
     /// Um PR barrado por falta de registro já conta: a mesma conversa não abre outro sem o sim.

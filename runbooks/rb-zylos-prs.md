@@ -222,6 +222,7 @@ Espera-se: arquivo crítico mudado sem o manifesto mudar junto deixa o CI vermel
 | `zylos-cli prs triar` não aceita a resposta | O autor tentou rebaixar a gravidade do revisor | O autor não rebaixa a gravidade; escolha consertar, contestar, escalar ou recusar |
 | Laço de revisão não para | Cinco rodadas sem duas limpas seguidas | O laço pergunta ao Victor; não gira para sempre nem desfaz trabalho sozinho |
 | PR de bot que afrouxa teste pede o sim | O PR afrouxa um teste | O sim é exigido antes do merge |
+| PR de bot que acrescenta exceção de segurança pede o sim (90.2) | O PR pôs linha numa das listas de `crates/zylos-prs/src/excecoes.rs` | O pedido mostra a linha e o motivo escrito nela; tirar linha não pede |
 | `zylos-cli prs metricas` não mostra nada | Fila desligada ou sem permissão | A seção não aparece; ligue a fila e confira a permissão |
 
 ### Limites e riscos

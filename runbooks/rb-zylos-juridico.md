@@ -79,7 +79,7 @@ Quando algo parece errado:
 - `zylos caso impacto <documento>` mostra o pedido para o modelo; com `--resposta <arquivo>`, reabre
   só o que o documento muda. "Documento já analisado" quer dizer que o mesmo texto já passou por ali.
 
-## 7. Honorários, horas e cobranças (85.9)
+## 7. Honorários, horas e cobranças (85.9 e 91.6)
 
 O livro fica em `honorarios.db`, na casa do zylos. Todo valor é guardado em centavos.
 
@@ -93,13 +93,25 @@ O livro fica em `honorarios.db`, na casa do zylos. Todo valor é guardado em cen
 6. Para a nota fiscal, `zylos-cli honorarios pedido-nota` grava o arquivo do pedido, sem emitir. A emissão continua no `zylos-cli nfse`, com a confirmação de sempre. Depois, guarde o número com `zylos-cli honorarios nota <FATURA> --anotar <NOTA>`.
 7. Se a conta não bater, pare, rode `zylos-cli honorarios registro` e peça ajuda antes de fechar.
 
+### Bloco, franquia, teto, custas e cronômetro (91.6)
+
+1. As regras entram na criação do contrato e não mudam depois. Exemplo: `zylos-cli honorarios contrato --titulo "Assessoria" --cliente "Cliente Exemplo" --fixo "R$ 1.000,00" --mensal --hora "R$ 300,00" --bloco 30min --franquia 2h --teto-valor "R$ 800,00"`.
+   - `--bloco`: cada lançamento sobe para o múltiplo seguinte; 2h50 em blocos de 30min viram 3h.
+   - `--franquia`: horas já pagas pelo fixo. Só vale em contrato com fixo e valor de hora.
+   - `--teto-horas` ou `--teto-valor`, um dos dois: o máximo de horas ou de dinheiro cobrado por hora.
+   - `--regras-por mes` (o padrão) ou `--regras-por contrato`: onde a franquia e o teto contam.
+2. A conta segue sempre a mesma ordem: bloco em cada lançamento, franquia sobre a soma, teto por último. A prévia mostra uma linha por etapa, com o valor que ficou depois dela.
+3. Anote a custa que você pagou pelo cliente: `zylos-cli honorarios custa 1 --valor "R$ 50,00" --descricao "Diligência"`. Se já existe uma do mesmo dia e valor, o zylos pergunta; repita com `--repetida` se são duas de verdade. Veja com `custas` e tire uma errada com `apagar-custa`.
+4. Conte o tempo com `zylos-cli honorarios cronometro iniciar 1 --descricao "Audiência"` e `cronometro parar`. Ele continua contando com o zylos fechado.
+5. Cronômetro parado ainda não é hora. Confira e grave: `zylos-cli honorarios cronometro confirmar 1 --tempo 1h30`. Para jogar fora, `cronometro descartar`.
+
 ### Pelo bot
 
 | Ferramenta | O que faz | Aprovação |
 |---|---|---|
-| `juridico.honorarios` | Mostra contratos, horas, prévia, faturas e o registro | não pede |
-| `juridico.horas` | Anota ou apaga horas | conforme a regra do bot |
-| `juridico.fatura` | Contrato, fechamento, pagamento e cancelamento | sempre pede |
+| `juridico.honorarios` | Mostra contratos, horas, custas, cronômetros, prévia, faturas e o registro | não pede |
+| `juridico.horas` | Anota ou apaga horas e custas; inicia, para e descarta o cronômetro | conforme a regra do bot |
+| `juridico.fatura` | Contrato, cronômetro que vira hora, fechamento, pagamento e cancelamento | sempre pede |
 
 ### Falhas e consertos
 
@@ -108,9 +120,16 @@ O livro fica em `honorarios.db`, na casa do zylos. Todo valor é guardado em cen
 | "nada a cobrar no período" | Tudo do período já está em outra fatura, ou nada foi anotado | Confira com `zylos-cli honorarios horas <CONTRATO>` e `zylos-cli honorarios faturas` |
 | O fechamento é recusado depois da prévia | Alguém anotou ou apagou algo entre a prévia e o fechamento | Rode a prévia de novo e confira a conta nova |
 | O arquivo do pedido de nota não é gravado | Já existe um arquivo com esse nome | Escolha outro nome em `--saida`; o comando nunca escreve por cima |
+| "já existe a custa ... neste dia" | Há outra do mesmo dia e valor | Veja `zylos-cli honorarios custas <CONTRATO>`; se são duas de verdade, repita com `--repetida` |
+| "confira o tempo à mão" no cronômetro | Passou de 24 horas, ou o relógio do computador voltou | Diga o tempo certo em `--tempo` |
+| "a fatura só tem custas a reembolsar" no pedido de nota | Custa é reembolso, não serviço | Não há nota a emitir por ela aqui; confira com o contador |
+| "o banco de honorários está na versão 2" | Um zylos antigo abriu o livro já atualizado | Atualize o zylos |
 
 ### Limites
 
+- Contrato criado antes da 91.6 não tem regra nenhuma e continua dando o mesmo valor.
+- Custa e êxito ficam fora do teto. A custa entra no total da fatura, mas não no valor do pedido de nota.
+- Só um cronômetro fica aberto por vez.
 - A mesma hora nunca entra em duas faturas. Cancelar a fatura, com motivo, devolve as horas para cobrar; se ela já tem pagamento, estorne antes.
 - Fatura fechada não muda: a correção é cancelar e fechar outra, e as duas ficam no registro.
 - As respostas das ferramentas do bot não mostram o nome do cliente nem o número do processo; eles só aparecem no comando desta máquina.
@@ -137,6 +156,7 @@ Sai com 1 quando o certificado é PARCIAL. Nada entra na peça fora do grafo.
 E veja a ficha do tipo de peça:
 `zylos-cli peca ficha [NOME]`
 5. Para um ato judicial, registre as decisões e confira o manifesto:
+`zylos-cli ato fatos <ANO>` (o ano em que os fatos aconteceram)
 `zylos-cli ato decidir --por <POR> <QUESTAO> <RESULTADO>`
 `zylos-cli ato pronto --acervo <ACERVO> <DOCUMENTO>`
 O manifesto diz se está pronto ou o que falta; sai com 1 se não estiver pronto.
@@ -157,6 +177,7 @@ Precisa do `ffmpeg` e do `whisper-cli`. O texto sai com o tempo de cada fala.
 | `zylos-cli peca ficha [NOME]` | Mostra a ficha de uma peça ou lista todas |
 | `zylos-cli peca conferir <ARQUIVO>` | Confere se a peça tem o que a ficha pede |
 | `zylos-cli peca estrategia [CASO]` | Gera o pedido de estratégia ou lê a resposta do modelo |
+| `zylos-cli ato fatos <ANO>` | Guarda o ano dos fatos, para o `ato pronto` ver se a lei citada já valia |
 | `zylos-cli ato pronto --acervo <ACERVO> <DOCUMENTO>` | Manifesto do documento: pronto ou o que falta |
 | `zylos-cli audiencia <ARQUIVO> --modelo <MODELO>` | Transcreve a audiência com o whisper.cpp |
 | `zylos-cli banca-juridica --casos <CASOS> --trabalho <TRABALHO> pedidos` | Gera os pedidos para o modelo avaliado |
@@ -179,6 +200,8 @@ Precisa do `ffmpeg` e do `whisper-cli`. O texto sai com o tempo de cada fala.
 | Súmula sempre ⚠️ | Compilações de súmulas são parciais | Não trate ausência como erro |
 | `zylos-cli exner` saiu com 1 | Certificado PARCIAL | Confira o que falta no certificado antes de usar a peça |
 | `zylos-cli ato pronto` saiu com 1 | Falta decisão, tese enfrentada, trecho ou conferência | Veja o que o manifesto aponta e complete |
+| Citação com ⏳ | A redação citada, ou a própria lei, é posterior aos fatos; ou o texto só foi revogado depois deles | Leia a redação da época na fonte e cite essa; se a de hoje se aplica mesmo, registre a conferência |
+| "falta o ano dos fatos" ou "vigência não conferida" | O ato, ou o grafo do `exner` (campo `ano_fatos`), não diz o ano | Rode `zylos-cli ato fatos <ANO>`, ou ponha `"ano_fatos": 2015` no grafo |
 | Pedido sem a barra não foi reconhecido | Mensagem longa ou sem o nome do comando | Digite o comando com a barra |
 | Conversa comum virou comando | Reconhecimento de pedido sem a barra | Desligue com `ZYLOS_INTENCAO=0` |
 | Segmento marcado `«?revisar»` | Baixa confiança na transcrição | Ouça o trecho e corrija o texto |
@@ -190,6 +213,7 @@ Precisa do `ffmpeg` e do `whisper-cli`. O texto sai com o tempo de cada fala.
 - 🔴 só vale com a norma completa no acervo. Fora disso, o veredito é ⚠️.
 - A transcrição de audiência roda só no processador e só nesta máquina. Não há caminho para serviço de transcrição na nuvem.
 - A NFS-e nacional pede aprovação digitada a cada emissão e a cada cancelamento.
+- O ⏳ vem das notas do acervo ("Redação dada pela Lei nº 13.467, de 2017"). Texto sem nota não gera ⏳, então a falta do sinal não prova que a redação valia. Quem cita só o artigo ou o caput não recebe ⏳ por causa de inciso ou parágrafo incluído depois: cite a parte. As leis de processo ficam de fora: valem na data do ato processual, não na dos fatos.
 - O `exner` nunca declara a peça pronta sozinho: o espelho e o contraditório ainda precisam confirmar.
 - O código não oferece um comando para conferir a peça no Word do PC.
 
@@ -220,7 +244,7 @@ Precisa do `ffmpeg` e do `whisper-cli`. O texto sai com o tempo de cada fala.
 | 83.5 | Lista de regras vencidas. Frases que os modelos repetem e já não valem (quórum… | `zylos-cli citacoes` com a lista de regras vencidas (`crates/zylos-juridico/src/vencidas.rs`): 16 de 26 frases vencidas achadas e 1 alarme falso em 26 certas na primeira medição com frases novas; 52/52 e 50/50 depois do ajuste |
 | 83.6 | Fichas de contratos, sociedades e família. No formato das fichas da F82: contra… | Oito fichas em `crates/zylos-juridico/src/fichas/` (prestação de serviços, confidencialidade, contrato social, acordo de sócios, divórcio, partilha, guarda e pensão), sem citação inexistente no acervo; usadas por `zylos-cli peca ficha` e `zylos-cli peca conferir` |
 | 83.7 | Da proposta comercial ao contrato. Cada campo da proposta vai para a cláusula c… | Em `crates/zylos-minutas` (`contrato.montar`): proposta vira contrato; 15 respostas de modelo real, 12 lidas, nada inventado e lacunas visíveis |
-| 85.9 | Honorários, horas e cobranças: contrato fixo, por hora e de êxito, fatura, pagamento e pedido da nota | Em `crates/zylos-juridico/src/honorarios/`, `crates/zylos-juridico-ferramentas/src/honorarios.rs` e `apps/zylos-cli/src/honorarios.rs`: contas em centavos, a mesma hora nunca em duas faturas, fatura fechada só muda por cancelamento registrado |
+| 85.9 e 91.6 | Honorários, horas e cobranças: contrato fixo, por hora e de êxito, bloco, franquia, teto, custas, cronômetro, fatura, pagamento e pedido da nota | Em `crates/zylos-juridico/src/honorarios/`, `crates/zylos-juridico-ferramentas/src/honorarios.rs` e `apps/zylos-cli/src/honorarios.rs`: contas em centavos, a mesma hora nunca em duas faturas, fatura fechada só muda por cancelamento registrado |
 
 ## 7. A tabela dos autos (85.3)
 
@@ -262,10 +286,11 @@ Quando algo parece errado:
 6. **Erro que começa com "d1, pergunta 2: ...".** Alguém escreveu direto no `tabelas/<nome>.json`, e a
    célula não passa na conferência. Crie outra tabela.
 
-## 8. Protocolo assistido no PJe (F86, etapa 1)
+## 8. Protocolo assistido no PJe (F86)
 
-A aba **Protocolos** (rotas `/api/v1/peticoes`) prepara a petição e os anexos; quem entra no PJe,
-assina e envia é a pessoa. Nesta etapa o zylos não abre o PJe e não pede senha.
+A aba **Protocolos** (rotas `/api/v1/peticoes`) prepara a petição e os anexos. A partir daí
+há dois caminhos: a pessoa protocola seguindo o roteiro, ou usa "Protocolar nesta página" na
+extensão do navegador (ver abaixo). Nos dois, quem entra no PJe e digita as senhas é a pessoa.
 
 - **Onde fica:** `protocolos/<espaço>/<id>/` na pasta de dados do zylos, com `protocolo.json`,
   `originais/`, `prontos/` (o que sobe ao PJe) e `recibo.pdf`.
@@ -287,6 +312,37 @@ Quando algo parece errado:
    "Protocolar de novo". Nunca reenvie sem olhar, para não protocolar duas vezes.
    Até você escolher, um aviso com o processo e o prazo fica no alto de todas as abas.
 
+### Preencher e assinar pela extensão (86.6 e 86.8)
+
+1. Confira a petição na aba Protocolos. A extensão só mostra as conferidas e as
+   "Não confirmado", estas para buscar o comprovante.
+2. Entre no PJe, abra a tela de juntar documentos do processo e abra o painel da extensão.
+3. Em "Petição pronta", escolha a petição e clique em "Protocolar nesta página". O painel mostra o
+   que vai preencher; "Preencher" põe tipo, descrição e arquivos, e relê cada campo.
+4. Com tudo no lugar, o painel mostra processo, parte, arquivos e prazo e pergunta "Posso clicar?".
+   "Sim, clicar" vale uma vez, por 10 minutos, só para aquela petição e aquela tela.
+5. Digite a senha do token quando o PJe pedir. O zylos baixa o comprovante e guarda na pasta.
+
+O zylos para e não clica em mais nada quando:
+
+- **"esta não é a tela de juntar documentos que o zylos conhece: há ..."** O PJe mostra um campo ou
+  botão fora da lista de `crates/zylos-juridico/src/tela_pje.rs`, ou há um aviso por cima. Feche o
+  aviso; se for mudança do PJe, protocole pelo roteiro e registre o nome do campo como defeito.
+- **"o PJe não aceitou ..."** O arquivo não entrou. Veja a mensagem do PJe (tamanho, tipo). O painel
+  lista o que já está lá e o que falta.
+- **"o PJe não oferece o tipo ..."** Corrija o tipo do arquivo na aba Protocolos e confira de novo.
+- **"a página saiu do lugar no meio do passo"** A sessão caiu. Entre de novo e recomece: o que já
+  está no PJe não é posto outra vez.
+- **"este sim não vale mais", "o sim venceu" ou "a tela do PJe mudou depois da conferência"** Nada
+  foi clicado. Comece de novo para receber outra pergunta.
+- **"Não dá para confirmar o envio."** O clique aconteceu e o PJe não mostrou o comprovante. O zylos
+  não tenta outra vez: abra o processo, veja se a petição está lá e marque na aba Protocolos.
+
+Limite conhecido: se o PJe trocar o botão de assinar por outro idêntico, o zylos só percebe depois
+do clique e deixa a petição como "Não confirmado".
+
+No PJe verdadeiro, use só com todas as situações do PJe simulado certas, na versão instalada.
+
 ### Itens da F86 cobertos aqui
 
 | Item | O que é | Onde |
@@ -296,7 +352,9 @@ Quando algo parece errado:
 | 86.3 | Conferência final (outro cliente, procuração, guia, anexo que falta) | `conferencia_pje.rs` |
 | 86.4 | Roteiro do protocolo, com botão de copiar por campo | `roteiro_pje.rs` |
 | 86.5 | Recibo e prova: sem recibo legível, fica "Não confirmado" | `recibo_pje.rs`, aviso no alto das abas |
+| 86.6 | Preenchimento pela extensão, na aba que a pessoa abriu | `tela_pje.rs`, `apps/zylos-gateway/src/protocolos_api/pje.rs` |
 | 86.7 | PJe simulado, abaixo | `crates/zylos-pje-simulado` |
+| 86.8 | O sim que vale uma vez, por 10 minutos, para uma petição | `apps/zylos-gateway/src/protocolos_api/pje.rs` |
 
 ### PJe simulado (86.7)
 

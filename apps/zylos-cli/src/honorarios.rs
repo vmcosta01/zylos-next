@@ -5,7 +5,9 @@ use clap::{Args, Subcommand};
 use std::io::{BufRead, IsTerminal, Write};
 use std::path::PathBuf;
 use zylos_juridico::honorarios::contas;
-use zylos_juridico::honorarios::{self, DadosNota, Livro, NovoContrato, Periodicidade};
+use zylos_juridico::honorarios::{
+    self, DadosNota, Janela, Livro, NovoContrato, Periodicidade, Regras, Teto,
+};
 use zylos_pensar::casa_zylos;
 
 /// Quem fez cada anotação no livro.
@@ -38,6 +40,31 @@ fn situacao(s: honorarios::Situacao) -> &'static str {
         honorarios::Situacao::Vencida => "vencida",
         honorarios::Situacao::Cancelada => "cancelada",
     }
+}
+
+fn ler_janela(t: &str) -> std::result::Result<Janela, String> {
+    match t {
+        "mes" => Ok(Janela::Mes),
+        "contrato" => Ok(Janela::Contrato),
+        _ => Err("use mes ou contrato".to_string()),
+    }
+}
+
+fn hora_local(t: chrono::DateTime<chrono::Utc>) -> String {
+    let t = t.with_timezone(&chrono::Local);
+    t.format("%d/%m/%Y %H:%M").to_string()
+}
+
+/// O comando que transforma o cronômetro parado em hora, com o tempo sugerido.
+fn como_confirmar(c: &honorarios::Cronometro) -> String {
+    let tempo = match c.minutos() {
+        Some(m) => contas::horas(m),
+        None => "TEMPO CONFERIDO À MÃO".to_string(),
+    };
+    format!(
+        "ainda não virou hora; para conferir e gravar: zylos-cli honorarios cronometro confirmar {} --tempo \"{tempo}\"",
+        c.id
+    )
 }
 
 /// Texto de uma prévia, pronto para imprimir. Função pura: sem I/O.
@@ -180,6 +207,21 @@ pub enum Acao {
         /// Percentual de êxito, como "20%"
         #[arg(long)]
         exito: Option<String>,
+        /// Duração do bloco, como "30min"
+        #[arg(long)]
+        bloco: Option<String>,
+        /// Franquia de horas, como "2h"
+        #[arg(long)]
+        franquia: Option<String>,
+        /// Teto de horas, como "10h"
+        #[arg(long, conflicts_with = "teto_valor")]
+        teto_horas: Option<String>,
+        /// Teto de valor, como "R$ 800,00"
+        #[arg(long)]
+        teto_valor: Option<String>,
+        /// Franquia e teto contam por mês ou no contrato inteiro
+        #[arg(long, default_value = "mes", value_parser = ler_janela)]
+        regras_por: Janela,
         /// Data de início (AAAA-MM-DD); padrão: hoje
         #[arg(long, default_value_t = hoje())]
         inicio: chrono::NaiveDate,
@@ -338,6 +380,76 @@ pub enum Acao {
     },
     /// Mostra o registro de tudo o que foi feito no livro
     Registro,
+    /// Anota uma custa
+    Custa {
+        /// Número do contrato
+        contrato: i64,
+        /// Valor da custa, como "R$ 450,00"
+        #[arg(long)]
+        valor: String,
+        /// Descrição da custa
+        #[arg(long)]
+        descricao: String,
+        /// Data da custa (AAAA-MM-DD); padrão: hoje
+        #[arg(long, default_value_t = hoje())]
+        dia: chrono::NaiveDate,
+        /// É a segunda custa igual, confirmada pela pessoa
+        #[arg(long)]
+        repetida: bool,
+    },
+    /// Lista as custas de um contrato
+    Custas {
+        /// Número do contrato
+        contrato: i64,
+    },
+    /// Apaga uma custa anotada
+    ApagarCusta {
+        /// Número da custa
+        custa: i64,
+        /// Motivo do apagamento
+        #[arg(long)]
+        motivo: String,
+    },
+    /// Cronômetro: iniciar, parar, ver, confirmar ou descartar
+    Cronometro {
+        #[command(subcommand)]
+        acao: CronometroAcao,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum CronometroAcao {
+    /// Começa a contar um cronômetro
+    Iniciar {
+        /// Número do contrato
+        contrato: i64,
+        /// O que está sendo feito
+        #[arg(long)]
+        descricao: String,
+    },
+    /// Para o cronômetro aberto
+    Parar,
+    /// Mostra o cronômetro aberto e os parados à espera de conferência
+    Ver,
+    /// Confirma um cronômetro parado como hora
+    Confirmar {
+        /// Número do cronômetro
+        id: i64,
+        /// Tempo confirmado, como "1h30"
+        #[arg(long)]
+        tempo: String,
+        /// Data da hora (AAAA-MM-DD); padrão: o dia local em que o cronômetro começou
+        #[arg(long)]
+        dia: Option<chrono::NaiveDate>,
+    },
+    /// Descarta um cronômetro parado
+    Descartar {
+        /// Número do cronômetro
+        id: i64,
+        /// Motivo do descarte
+        #[arg(long)]
+        motivo: String,
+    },
 }
 
 /// Roda o comando `zylos honorarios` e devolve o código de saída.
@@ -351,11 +463,29 @@ pub fn rodar(a: ArgsHonorarios) -> Result<i32> {
             mensal,
             hora,
             exito,
+            bloco,
+            franquia,
+            teto_horas,
+            teto_valor,
+            regras_por,
             inicio,
         } => {
             let fixo_centavos = fixo.as_deref().map(contas::ler_reais).transpose()?;
             let hora_centavos = hora.as_deref().map(contas::ler_reais).transpose()?;
             let exito_centesimos = exito.as_deref().map(contas::ler_percentual).transpose()?;
+            let bloco_minutos = bloco
+                .as_deref()
+                .map(|t| contas::ler_minutos_ate(t, 100_000))
+                .transpose()?;
+            let franquia_minutos = franquia
+                .as_deref()
+                .map(|t| contas::ler_minutos_ate(t, 100_000))
+                .transpose()?;
+            let teto = match (teto_horas.as_deref(), teto_valor.as_deref()) {
+                (Some(h), None) => Some(Teto::Minutos(contas::ler_minutos_ate(h, 100_000)?)),
+                (None, Some(v)) => Some(Teto::Centavos(contas::ler_reais(v)?)),
+                _ => None,
+            };
             let mut livro = abrir()?;
             let id = livro.criar_contrato(
                 QUEM,
@@ -372,6 +502,12 @@ pub fn rodar(a: ArgsHonorarios) -> Result<i32> {
                     hora_centavos,
                     exito_centesimos,
                     inicio,
+                    regras: Regras {
+                        bloco_minutos,
+                        franquia_minutos,
+                        teto,
+                        por: regras_por,
+                    },
                 },
             )?;
             println!("contrato {id} criado");
@@ -393,14 +529,21 @@ pub fn rodar(a: ArgsHonorarios) -> Result<i32> {
                     Some(p) => format!(" processo {p}"),
                     None => String::new(),
                 };
+                let regras = c.dados.regras.to_string();
+                let regras = if regras.is_empty() {
+                    String::new()
+                } else {
+                    format!("  {regras}")
+                };
                 println!(
-                    "#{}  {}  {}  início {}{}{}",
+                    "#{}  {}  {}  início {}{}{}{}",
                     c.id,
                     c.dados.titulo,
                     c.dados.cliente,
                     data(c.dados.inicio),
                     processo,
-                    encerrado
+                    encerrado,
+                    regras
                 );
             }
             Ok(0)
@@ -610,6 +753,116 @@ pub fn rodar(a: ArgsHonorarios) -> Result<i32> {
             }
             Ok(0)
         }
+        Acao::Custa {
+            contrato,
+            valor,
+            descricao,
+            dia,
+            repetida,
+        } => {
+            let centavos = contas::ler_reais(&valor)?;
+            let mut livro = abrir()?;
+            let id =
+                livro.anotar_custa(QUEM, contrato, dia, centavos, &descricao, repetida, hoje())?;
+            println!("custa {id} anotada: {valor} em {}", data(dia));
+            Ok(0)
+        }
+        Acao::Custas { contrato } => {
+            let livro = abrir()?;
+            let custas = livro.custas(contrato)?;
+            if custas.is_empty() {
+                println!("nenhuma custa anotada");
+                return Ok(0);
+            }
+            for c in &custas {
+                let cobrada = match c.fatura {
+                    Some(n) => format!(" (fatura {n})"),
+                    None => String::new(),
+                };
+                println!(
+                    "#{}  {}  {}  {}{}",
+                    c.id,
+                    data(c.dia),
+                    contas::reais(c.centavos),
+                    c.descricao,
+                    cobrada
+                );
+            }
+            Ok(0)
+        }
+        Acao::ApagarCusta { custa, motivo } => {
+            let mut livro = abrir()?;
+            livro.apagar_custa(QUEM, custa, &motivo)?;
+            println!("custa {custa} apagada: {motivo}");
+            Ok(0)
+        }
+        Acao::Cronometro { acao } => match acao {
+            CronometroAcao::Iniciar {
+                contrato,
+                descricao,
+            } => {
+                let mut livro = abrir()?;
+                let id =
+                    livro.iniciar_cronometro(QUEM, contrato, &descricao, chrono::Utc::now())?;
+                println!("cronômetro {id} iniciado");
+                Ok(0)
+            }
+            CronometroAcao::Parar => {
+                let c = abrir()?.parar_cronometro(QUEM, chrono::Utc::now())?;
+                println!("cronômetro {} parado\n  {}", c.id, como_confirmar(&c));
+                Ok(0)
+            }
+            CronometroAcao::Ver => {
+                let cronometros = abrir()?.cronometros()?;
+                if cronometros.is_empty() {
+                    println!("nenhum cronômetro aberto nem parado");
+                }
+                for c in &cronometros {
+                    let (estado, quando) = match c.fim {
+                        None => ("aberto desde", c.inicio),
+                        Some(fim) => ("parado em", fim),
+                    };
+                    println!(
+                        "cronômetro {} {estado} {} ({})",
+                        c.id,
+                        hora_local(quando),
+                        c.descricao
+                    );
+                    if c.fim.is_some() {
+                        println!("  {}", como_confirmar(c));
+                    }
+                }
+                Ok(0)
+            }
+            CronometroAcao::Confirmar { id, tempo, dia } => {
+                let minutos = contas::ler_minutos_ate(&tempo, 100_000)?;
+                let mut livro = abrir()?;
+                let dia = match dia {
+                    Some(d) => d,
+                    None => {
+                        let c = livro
+                            .cronometros()?
+                            .into_iter()
+                            .find(|c| c.id == id)
+                            .ok_or_else(|| anyhow::anyhow!("cronômetro {id} não encontrado"))?;
+                        c.inicio.with_timezone(&chrono::Local).date_naive()
+                    }
+                };
+                let hora = livro.confirmar_cronometro(QUEM, id, dia, minutos, hoje())?;
+                println!(
+                    "hora {hora} anotada: {} em {}",
+                    contas::horas(minutos),
+                    data(dia)
+                );
+                Ok(0)
+            }
+            CronometroAcao::Descartar { id, motivo } => {
+                let mut livro = abrir()?;
+                livro.descartar_cronometro(QUEM, id, &motivo)?;
+                println!("cronômetro {id} descartado: {motivo}");
+                Ok(0)
+            }
+        },
     }
 }
 
@@ -632,6 +885,7 @@ mod testes {
                     hora_centavos: Some(30_000),
                     exito_centesimos: None,
                     inicio: chrono::NaiveDate::from_ymd_opt(2026, 1, 5).expect("data"),
+                    regras: Default::default(),
                 },
             )
             .expect("contrato");

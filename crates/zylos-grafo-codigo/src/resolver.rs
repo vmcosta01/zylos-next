@@ -1,5 +1,6 @@
 //! Resolução de usos para ids de símbolos.
 
+use crate::tipos::Dono;
 use crate::{Confianca, SimboloNodo, TipoAresta, TipoSimbolo, UsoCru};
 
 /// Nomes genéricos: resolução restrita às regras 2, 3 e mesmo dono no mesmo arquivo.
@@ -41,7 +42,7 @@ const GENERICOS: [&str; 34] = [
 ];
 
 /// Crates de fora mais usados: caminho começando por eles nunca liga ao repositório.
-const CRATES_DE_FORA: &[&str] = &[
+pub(crate) const CRATES_DE_FORA: &[&str] = &[
     "std",
     "core",
     "alloc",
@@ -254,7 +255,7 @@ const METODOS_DA_BIBLIOTECA: &[&str] = &[
 ];
 
 /// A pasta do crate (até antes de `src/`, `tests/`, `examples/` ou `benches/`).
-fn crate_de(arquivo: &str) -> &str {
+pub(crate) fn crate_de(arquivo: &str) -> &str {
     for marca in ["/src/", "/tests/", "/examples/", "/benches/"] {
         if let Some(i) = arquivo.find(marca) {
             return &arquivo[..i];
@@ -364,17 +365,20 @@ pub(crate) fn resolver(
     de: &SimboloNodo,
     uso: &UsoCru,
 ) -> (Vec<usize>, Confianca) {
-    resolver_com_traits(simbolos, de, uso, &std::collections::HashSet::new())
+    resolver_com_traits(simbolos, de, uso, &std::collections::HashSet::new(), None)
 }
 
-/// Resolve como a regra comum, sabendo quais nomes são traits (ou interfaces): uma chamada de método
-/// ambígua entre várias implementações liga à declaração do trait, como o rust-analyzer faz
-/// quando o receptor é `dyn Trait` ou genérico.
+/// Resolve sabendo quais nomes são traits (ou interfaces) e, quando o código deixa claro, de que
+/// tipo é quem recebe a chamada (F92.5).
+///
+/// Em Rust, chamada de método sem tipo claro e com mais de um método de mesmo nome sai sempre
+/// como possível (`Baixa`): a regra comum escolhe o mais provável, mas não garante.
 pub(crate) fn resolver_com_traits(
     simbolos: &[SimboloNodo],
     de: &SimboloNodo,
     uso: &UsoCru,
     traits: &std::collections::HashSet<(&str, &str)>,
+    receptor: Option<Dono>,
 ) -> (Vec<usize>, Confianca) {
     // Candidatos pela regra 1.
     let candidatos: Vec<&SimboloNodo> = simbolos
@@ -386,7 +390,72 @@ pub(crate) fn resolver_com_traits(
                 && visivel(de, s)
         })
         .collect();
+    if let Some(dono) = receptor {
+        if let Some(achado) = pelo_receptor(&candidatos, dono, traits) {
+            return achado;
+        }
+    }
+    let metodo_de_rust =
+        uso.metodo && !qualificador_self(&uso.qualificador) && de.arquivo.ends_with(".rs");
+    let incerto = metodo_de_rust && (candidatos.len() > 1 || receptor.is_some());
+    let (ids, confianca) = pela_regra_comum(&candidatos, de, uso, traits);
+    (ids, if incerto { Confianca::Baixa } else { confianca })
+}
 
+/// Quem recebe a chamada tem tipo claro: o método é o dele. `None` se o tipo é do repositório e
+/// não tem esse método (vem de um macro, ou do tipo que ele embrulha).
+fn pelo_receptor(
+    candidatos: &[&SimboloNodo],
+    receptor: Dono,
+    traits: &std::collections::HashSet<(&str, &str)>,
+) -> Option<(Vec<usize>, Confianca)> {
+    let ids = |vale: &dyn Fn(&SimboloNodo, &str) -> bool| -> Vec<usize> {
+        let donos = candidatos
+            .iter()
+            .filter_map(|s| Some((s, s.dono.as_deref()?)));
+        ids_ordenados(
+            donos
+                .filter(|(s, d)| vale(s, d))
+                .map(|(s, _)| s.id)
+                .collect(),
+        )
+    };
+    let do_tipo = match receptor {
+        Dono::DoRepositorio { nome, pasta } => {
+            ids(&|s, dono| dono == nome && crate_de(&s.arquivo) == pasta)
+        }
+        // `impl Trait for String`: o método é do repositório, o tipo não.
+        Dono::DeFora { nome } => ids(&|_, dono| Some(dono) == nome),
+    };
+    if !do_tipo.is_empty() {
+        let certo = do_tipo.len() == 1;
+        return Some((
+            do_tipo,
+            if certo {
+                Confianca::Alta
+            } else {
+                Confianca::Baixa
+            },
+        ));
+    }
+    if matches!(receptor, Dono::DeFora { .. }) {
+        return Some((Vec::new(), Confianca::Baixa));
+    }
+    // O método pode vir de um trait do repositório, com o corpo escrito nele.
+    let mut de_trait = ids(&|s, dono| traits.contains(&(s.arquivo.as_str(), dono)));
+    de_trait.truncate(8);
+    (!de_trait.is_empty()).then_some((de_trait, Confianca::Baixa))
+}
+
+/// As regras que olham o nome, o qualificador e a vizinhança. Uma chamada de método ambígua entre
+/// várias implementações liga à declaração do trait, como o rust-analyzer faz quando o receptor
+/// é `dyn Trait` ou genérico.
+fn pela_regra_comum(
+    candidatos: &[&SimboloNodo],
+    de: &SimboloNodo,
+    uso: &UsoCru,
+    traits: &std::collections::HashSet<(&str, &str)>,
+) -> (Vec<usize>, Confianca) {
     // Regra 5: nomes genéricos só pelas regras 2, 3 e mesmo dono no mesmo arquivo.
     if eh_generico(&uso.nome_alvo) {
         let mut restritos: Vec<&SimboloNodo> = Vec::new();
@@ -489,7 +558,7 @@ pub(crate) fn resolver_com_traits(
                 }
                 // `zylos_exemplos::f` cujo crate mora numa pasta de outro nome, ou módulo
                 // reexportado: pela regra 4, sem passar de média.
-                let (ids, conf) = resolver_por_local(de, &candidatos);
+                let (ids, conf) = resolver_por_local(de, candidatos);
                 let conf = if conf == Confianca::Alta {
                     Confianca::Media
                 } else {
@@ -521,7 +590,7 @@ pub(crate) fn resolver_com_traits(
             return (Vec::new(), Confianca::Baixa);
         }
         // Sem dono igual: regra 4 com teto Media.
-        let (ids, conf) = resolver_por_local(de, &candidatos);
+        let (ids, conf) = resolver_por_local(de, candidatos);
         // Continua ambíguo e um dos candidatos é a declaração no trait: liga só a ela.
         if ids.len() > 1 {
             let do_trait: Vec<&SimboloNodo> = candidatos
@@ -546,7 +615,7 @@ pub(crate) fn resolver_com_traits(
     }
 
     // Regra 4.
-    resolver_por_local(de, &candidatos)
+    resolver_por_local(de, candidatos)
 }
 
 /// Regra 4: mesmo arquivo -> Alta se único; único no repositório -> Media; senão até 8, Baixa.
@@ -654,9 +723,11 @@ mod testes {
             &de("d/agente.rs", None),
             &uso("pensar", None, true, TipoAresta::Chama),
             &traits,
+            None,
         );
         assert_eq!(ids, vec![0]);
-        assert_eq!(conf, Confianca::Media);
+        // Pode ser qualquer uma das três: não se sabe o tipo de quem recebe a chamada.
+        assert_eq!(conf, Confianca::Baixa);
     }
 
     #[test]

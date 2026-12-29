@@ -1,9 +1,11 @@
-//! Bancos locais lidos com segurança (F73.7 a F73.9): SQLite, dBase/FoxPro e servidores.
+//! Bancos locais lidos com segurança (F73.7 a F73.10): SQLite, dBase/FoxPro, Access antigo e
+//! servidores.
 //!
 //! Regras de todos os leitores: nada é gravado no banco do programa, arquivo é lido numa cópia
 //! privada ([`copia`]), toda leitura tem teto, e o que não dá para afirmar vira erro com tipo e
 //! remédio ([`erro::ErroBanco`]), nunca um valor inventado.
 
+pub mod access;
 pub mod copia;
 pub mod dbf;
 pub mod dialeto;

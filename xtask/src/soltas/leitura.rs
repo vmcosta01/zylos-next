@@ -87,7 +87,7 @@ fn ultimo_nome(caminho: &syn::Path) -> Option<String> {
     caminho.segments.last().map(|s| s.ident.unraw().to_string())
 }
 
-fn so_de_teste(atributos: &[Attribute]) -> bool {
+pub(crate) fn so_de_teste(atributos: &[Attribute]) -> bool {
     atributos.iter().any(|a| match &a.meta {
         Meta::List(l) if l.path.is_ident("cfg") => membros(l).iter().any(condicao_de_teste),
         meta => ultimo_nome(meta.path()).as_deref() == Some("test"),
