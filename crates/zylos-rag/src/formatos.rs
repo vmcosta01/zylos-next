@@ -904,6 +904,7 @@ mod tests {
     }
 
     /// Um PDF de duas páginas sem texto, a segunda maior que a primeira.
+    #[cfg(unix)]
     fn escaneado() -> Vec<u8> {
         b"%PDF-1.4
 1 0 obj <</Type /Catalog /Pages 2 0 R>> endobj
