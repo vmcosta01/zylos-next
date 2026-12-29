@@ -949,14 +949,15 @@ pub fn pedido_do_coordenador(
          use projeto.dividir_lote e abra só as da primeira onda; as outras, quando a onda \
          anterior terminar.",
     );
-    s.push_str(&if quer_entrevista(chat, memoria) {
-        bloco_entrevista()
+    if quer_entrevista(chat, memoria) {
+        s.push_str(&bloco_entrevista());
     } else {
         // 256: com as 8 perguntas sempre à vista, ele as fazia sem ninguém pedir.
-        "\n\nEntrevista de tarefa: só se a pessoa pedir para ensinar uma tarefa que se repete. \
-         Nunca comece uma por conta própria."
-            .to_string()
-    });
+        s.push_str(
+            "\n\nEntrevista de tarefa: só se a pessoa pedir para ensinar uma tarefa que se \
+             repete. Nunca comece uma por conta própria.",
+        );
+    }
     s.push_str(&bloco_regras_de_trabalho(e));
     let pedido_da_pessoa = chat
         .iter()

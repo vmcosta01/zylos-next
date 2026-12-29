@@ -700,16 +700,17 @@ async fn avisar_modelo_parado(
             continue;
         };
         let desde = *desde.get_or_insert_with(tokio::time::Instant::now);
-        if !avisou && desde.elapsed() >= MODELO_PARADO {
-            avisou = true;
-            let ate = ate.with_timezone(&chrono::Local).format("%H:%M");
-            let texto = format!(
-                "O serviço do modelo de IA não está atendendo (fora do ar ou com pedidos \
+        if avisou || desde.elapsed() < MODELO_PARADO {
+            continue;
+        }
+        avisou = true;
+        let ate = ate.with_timezone(&chrono::Local).format("%H:%M");
+        let texto = format!(
+            "O serviço do modelo de IA não está atendendo (fora do ar ou com pedidos \
                  demais). O coordenador tenta de novo sozinho até as {ate}; você não precisa \
                  fazer nada."
-            );
-            let _ = p.postar(Autor::Sistema, &texto, None, None);
-        }
+        );
+        let _ = p.postar(Autor::Sistema, &texto, None, None);
     }
 }
 
