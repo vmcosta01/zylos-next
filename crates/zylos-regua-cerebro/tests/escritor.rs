@@ -526,51 +526,136 @@ async fn fato_de_uma_empresa_nao_vai_para_a_pagina_de_outra() {
     }
 }
 
-/// A fonte cita as duas, e o fato de uma vai para a outra.
-struct DuasNaFonte;
+/// Cada fato na página pedida, com o tipo dela.
+struct NaPagina(Vec<(&'static str, Tipo, &'static str)>);
 
 #[async_trait]
-impl Redator for DuasNaFonte {
+impl Redator for NaPagina {
     fn custo_maximo(&self, _: &Fonte) -> f64 {
         0.0
     }
 
     async fn propor(&self, _: &Fonte, _: &[String]) -> Result<Rascunho, Falha> {
-        let item = |pagina: &str, fato: &str| Proposta {
-            pagina: pagina.into(),
-            tipo: Tipo::Empresa,
-            fato: fato.into(),
-            trecho: fato.into(),
-        };
+        let propostas = self.0.iter().map(|(pagina, tipo, fato)| Proposta {
+            pagina: (*pagina).into(),
+            tipo: *tipo,
+            fato: (*fato).into(),
+            trecho: (*fato).into(),
+        });
         Ok(Rascunho {
-            propostas: vec![
-                item("Viveiro Lua Nova", "O Viveiro Lua Nova vende mudas"),
-                item("Oficina Roda Certa", "A Oficina Roda Certa abre às 8 horas"),
-                item("Viveiro Lua Nova", "A Oficina Roda Certa cobrou 700 reais"),
-            ],
+            propostas: propostas.collect(),
             custo_usd: 0.0,
         })
     }
 }
 
+/// A fonte cita os dois, e o último fato, que é de um, vai para a página do outro.
 #[tokio::test]
-async fn com_duas_empresas_na_fonte_cada_fato_fica_na_sua() {
-    let texto = "O Viveiro Lua Nova vende mudas. A Oficina Roda Certa abre às 8 horas. \
-                 A Oficina Roda Certa cobrou 700 reais.";
+async fn com_dois_donos_na_fonte_cada_fato_fica_no_seu() {
+    use Tipo::{Empresa, Pessoa};
+    let casos = [
+        [
+            (
+                "Viveiro Lua Nova",
+                Empresa,
+                "O Viveiro Lua Nova vende mudas",
+            ),
+            (
+                "Oficina Roda Certa",
+                Empresa,
+                "A Oficina Roda Certa abre às 8 horas",
+            ),
+            (
+                "Viveiro Lua Nova",
+                Empresa,
+                "A Oficina Roda Certa cobrou 700 reais",
+            ),
+        ],
+        [
+            ("Alfa", Empresa, "A Alfa vende tinta"),
+            (
+                "Alfa Engenharia Ltda",
+                Empresa,
+                "A Alfa Engenharia faz pontes",
+            ),
+            ("Alfa", Empresa, "A Alfa Engenharia cobrou 700 reais"),
+        ],
+        [
+            ("Maria Lima", Pessoa, "Maria Lima mora em Vitória"),
+            ("Maria Souza", Pessoa, "Maria Souza mora em Serra"),
+            ("Maria Lima", Pessoa, "Maria Souza deve 700 reais"),
+        ],
+    ];
+    for fatos in casos {
+        let texto: Vec<&str> = fatos.iter().map(|f| f.2).collect();
+        let c = cena(&[Fonte {
+            id: "nota/dois".into(),
+            titulo: "Dois".into(),
+            data: "2026-05-01".into(),
+            cliente: None,
+            texto: texto.join(". "),
+            escrito_em: vec![],
+        }]);
+        let redator = NaPagina(fatos.to_vec());
+        let r = c.escritor.rodar(&redator, &c.copista, 1.0, HOJE);
+        let r = r.await.unwrap();
+        assert_eq!((r.fatos, r.recusados), (2, 1), "{fatos:?}");
+        assert!(c.paginas().iter().all(|p| !p.corpo.contains("700")));
+    }
+}
+
+/// O primeiro nome serve quando não há outra pessoa no fato.
+#[tokio::test]
+async fn fato_da_ana_sobre_a_empresa_fica_na_ana() {
+    let fatos = vec![
+        (
+            "Gráfica Pena Azul",
+            Tipo::Empresa,
+            "A Gráfica Pena Azul imprime livros",
+        ),
+        (
+            "Ana Lima",
+            Tipo::Pessoa,
+            "Ana trabalha na Gráfica Pena Azul",
+        ),
+    ];
     let c = cena(&[Fonte {
-        id: "nota/duas".into(),
-        titulo: "Duas".into(),
+        id: "nota/ana".into(),
+        titulo: "Ana Lima".into(),
         data: "2026-05-01".into(),
         cliente: None,
-        texto: texto.into(),
+        texto: format!("{}. {}.", fatos[0].2, fatos[1].2),
         escrito_em: vec![],
     }]);
-    let r = c.escritor.rodar(&DuasNaFonte, &c.copista, 1.0, HOJE);
-    let r = r.await.unwrap();
-    assert_eq!((r.fatos, r.recusados), (2, 1));
-    let viveiro = c
-        .paginas()
-        .into_iter()
-        .find(|p| p.titulo == "Viveiro Lua Nova");
-    assert!(!viveiro.unwrap().corpo.contains("700"));
+    let redator = NaPagina(fatos);
+    let r = c.escritor.rodar(&redator, &c.copista, 1.0, HOJE);
+    assert_eq!(r.await.unwrap().fatos, 2);
+}
+
+/// "Gráfica Pena Azul" e "Gráfica Pena Azul Ltda" são a mesma: nenhum fato se perde.
+#[tokio::test]
+async fn o_nome_com_ltda_nao_vira_outro_dono() {
+    let fatos = vec![
+        (
+            "Gráfica Pena Azul Ltda",
+            Tipo::Empresa,
+            "A Gráfica Pena Azul imprime livros",
+        ),
+        (
+            "Gráfica Pena Azul",
+            Tipo::Empresa,
+            "A Gráfica Pena Azul abre às 8 horas",
+        ),
+    ];
+    let c = cena(&[Fonte {
+        id: "nota/grafica".into(),
+        titulo: "Gráfica".into(),
+        data: "2026-05-01".into(),
+        cliente: None,
+        texto: format!("{}. {}.", fatos[0].2, fatos[1].2),
+        escrito_em: vec![],
+    }]);
+    let redator = NaPagina(fatos);
+    let r = c.escritor.rodar(&redator, &c.copista, 1.0, HOJE);
+    assert_eq!(r.await.unwrap().fatos, 2);
 }
