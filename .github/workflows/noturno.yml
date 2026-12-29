@@ -115,7 +115,7 @@ jobs:
   guardas:
     # F58.8: mutação das guardas (guardas.toml). Cada mutação desliga uma guarda do classificador
     # de risco; se nenhum teste notar, a guarda está "morta" e entra na lista do resumo. Runner do
-    # GitHub, sem chave. Não falha o job: a lista é o produto (a catraca do catálogo roda no CI).
+    # GitHub, sem chave. Guarda morta deixa o job vermelho (63.16).
     name: Mutação das guardas
     if: github.repository == 'vmcosta01/zylos-next' && github.event_name == 'schedule'
     runs-on: ubuntu-latest
@@ -136,8 +136,11 @@ jobs:
       - name: Rodar as mutações
         run: |
           cargo build -q -p xtask
-          cargo run -q -p xtask -- guardas --rodar --relatorio guardas.md || echo "::warning::há guardas mortas (lista no resumo)"
-          cat guardas.md >> "$GITHUB_STEP_SUMMARY"
+          saida=0
+          cargo run -q -p xtask -- guardas --rodar --relatorio guardas.md || saida=$?
+          # Sem relatório, os testes já falhavam antes das mutações: o motivo está acima.
+          if [ -f guardas.md ]; then cat guardas.md >> "$GITHUB_STEP_SUMMARY"; fi
+          exit "$saida"
 
   fuzz:
     # F26.2: entrada aleatória nos leitores que recebem texto de fora. Runner do GitHub, sem
