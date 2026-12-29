@@ -3,6 +3,8 @@
 //! O roteador e o portão compartilhado ficam em f32 (são pequenos); os
 //! especialistas são matrizes `MatrizQ4k` e são avaliados com a mesma
 //! matemática do gabarito `zylos_gabarito::especialistas::CamadaMoe`.
+use std::sync::Arc;
+
 use crate::linear::Linear;
 use crate::passada::{ErroPassada, MatrizQ4k};
 
@@ -46,6 +48,17 @@ impl EspecialistaQ4k {
             });
         }
         Ok(Self { porta, cima, baixo })
+    }
+
+    /// Confere que o especialista entra e sai com `dim`.
+    pub fn conferir_dim(&self, dim: usize) -> Result<(), ErroPassada> {
+        if self.porta.colunas() != dim || self.baixo.linhas() != dim {
+            return Err(ErroPassada::Tamanho {
+                esperado: dim,
+                recebido: self.porta.colunas(),
+            });
+        }
+        Ok(())
     }
 
     /// Avalia o especialista em `x` (de tamanho `dim`).
@@ -102,11 +115,39 @@ impl EspecialistaQ4k {
     }
 }
 
-/// Camada MoE do motor: roteador e portão em f32, especialistas em Q4_K.
+/// De onde vêm os especialistas roteados de uma camada: da memória ou do
+/// disco, lidos só quando escolhidos (os ~19 GB do Qwen4 real não cabem na RAM).
+pub trait FonteEspecialistas: Send + Sync + std::fmt::Debug {
+    /// Número de especialistas da camada.
+    fn quantos(&self) -> usize;
+    /// Especialista `i`, já pronto para `aplicar`; erro se `i` não existe
+    /// ou se a leitura falhar.
+    fn especialista(&self, i: usize) -> Result<Arc<EspecialistaQ4k>, ErroPassada>;
+}
+
+/// Especialistas todos na memória.
+#[derive(Debug)]
+pub struct NaMemoria(Vec<Arc<EspecialistaQ4k>>);
+
+impl FonteEspecialistas for NaMemoria {
+    fn quantos(&self) -> usize {
+        self.0.len()
+    }
+
+    fn especialista(&self, i: usize) -> Result<Arc<EspecialistaQ4k>, ErroPassada> {
+        self.0.get(i).cloned().ok_or(ErroPassada::Tamanho {
+            esperado: self.0.len(),
+            recebido: i,
+        })
+    }
+}
+
+/// Camada MoE do motor: roteador e portão em f32, especialistas de uma
+/// [`FonteEspecialistas`] (memória ou disco).
 #[derive(Clone, Debug)]
 pub struct CamadaMoeQ4k {
     roteador: Vec<f32>,
-    especialistas: Vec<EspecialistaQ4k>,
+    especialistas: Arc<dyn FonteEspecialistas>,
     k: usize,
     compartilhado: EspecialistaQ4k,
     portao: Vec<f32>,
@@ -153,15 +194,53 @@ impl CamadaMoeQ4k {
                 recebido: portao.len(),
             });
         }
-        // Todo especialista (e o compartilhado) entra e sai com `dim`.
-        for e in especialistas.iter().chain(std::iter::once(&compartilhado)) {
-            if e.porta.colunas() != dim || e.baixo.linhas() != dim {
-                return Err(ErroPassada::Tamanho {
-                    esperado: dim,
-                    recebido: e.porta.colunas(),
-                });
-            }
+        // Todo especialista entra e sai com `dim`.
+        for e in &especialistas {
+            e.conferir_dim(dim)?;
         }
+        let fonte = NaMemoria(especialistas.into_iter().map(Arc::new).collect());
+        Self::com_fonte(roteador, Arc::new(fonte), k, compartilhado, portao, dim)
+    }
+
+    /// Cria a camada com especialistas de uma fonte qualquer (por exemplo,
+    /// lidos do disco sob demanda). Confere os mesmos tamanhos de [`Self::nova`];
+    /// cada especialista da fonte tem de entrar e sair com `dim` (a fonte do
+    /// disco confere isso ao ler).
+    pub fn com_fonte(
+        roteador: Vec<f32>,
+        especialistas: Arc<dyn FonteEspecialistas>,
+        k: usize,
+        compartilhado: EspecialistaQ4k,
+        portao: Vec<f32>,
+        dim: usize,
+    ) -> Result<Self, ErroPassada> {
+        let n = especialistas.quantos();
+        if n == 0 || dim == 0 {
+            return Err(ErroPassada::Tamanho {
+                esperado: 1,
+                recebido: 0,
+            });
+        }
+        if k == 0 || k > n {
+            return Err(ErroPassada::Tamanho {
+                esperado: n,
+                recebido: k,
+            });
+        }
+        let esperado = n.saturating_mul(dim);
+        if roteador.len() != esperado {
+            return Err(ErroPassada::Tamanho {
+                esperado,
+                recebido: roteador.len(),
+            });
+        }
+        if portao.len() != dim {
+            return Err(ErroPassada::Tamanho {
+                esperado: dim,
+                recebido: portao.len(),
+            });
+        }
+        compartilhado.conferir_dim(dim)?;
         Ok(Self {
             roteador,
             especialistas,
@@ -185,7 +264,7 @@ impl CamadaMoeQ4k {
                 recebido: x.len(),
             });
         }
-        let n = self.especialistas.len();
+        let n = self.especialistas.quantos();
         let mut logits = Vec::with_capacity(n);
         for i in 0..n {
             let base = i * self.dim;
@@ -226,7 +305,7 @@ impl CamadaMoeQ4k {
         }
         let mut saida = vec![0.0f32; self.dim];
         for (indice, peso) in self.escolher(x)? {
-            let parcial = self.especialistas[indice].aplicar(x)?;
+            let parcial = self.especialistas.especialista(indice)?.aplicar(x)?;
             for (s, &v) in saida.iter_mut().zip(parcial.iter()) {
                 *s += peso * v;
             }
@@ -255,31 +334,33 @@ impl CamadaMoeQ4k {
             escolhas.push(self.escolher(x)?);
         }
         // Para cada especialista, os tokens que o escolheram (em ordem).
-        let mut por_especialista: Vec<Vec<usize>> = vec![Vec::new(); self.especialistas.len()];
+        let n = self.especialistas.quantos();
+        let mut por_especialista: Vec<Vec<usize>> = vec![Vec::new(); n];
         for (t, escolha) in escolhas.iter().enumerate() {
             for &(indice, _) in escolha {
                 por_especialista
                     .get_mut(indice)
                     .ok_or(ErroPassada::Tamanho {
-                        esperado: self.especialistas.len(),
+                        esperado: n,
                         recebido: indice,
                     })?
                     .push(t);
             }
         }
         // parciais[indice][j] = saída do especialista `indice` no j-ésimo token dele.
-        let mut parciais: Vec<Vec<Vec<f32>>> = Vec::with_capacity(self.especialistas.len());
-        for (especialista, tokens) in self.especialistas.iter().zip(&por_especialista) {
+        let mut parciais: Vec<Vec<Vec<f32>>> = Vec::with_capacity(n);
+        for (indice, tokens) in por_especialista.iter().enumerate() {
             if tokens.is_empty() {
                 parciais.push(Vec::new());
                 continue;
             }
             let entradas: Vec<&[f32]> = tokens.iter().map(|&t| xs[t]).collect();
+            let especialista = self.especialistas.especialista(indice)?;
             parciais.push(especialista.aplicar_lote(&entradas)?);
         }
         let compartilhadas = self.compartilhado.aplicar_lote(xs)?;
         // Quantas saídas de cada especialista já foram usadas.
-        let mut usados = vec![0usize; self.especialistas.len()];
+        let mut usados = vec![0usize; n];
         let mut saidas = Vec::with_capacity(xs.len());
         for ((x, escolha), compartilhada) in xs.iter().zip(&escolhas).zip(&compartilhadas) {
             let mut saida = vec![0.0f32; self.dim];
