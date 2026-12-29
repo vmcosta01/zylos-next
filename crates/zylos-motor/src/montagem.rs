@@ -7,6 +7,7 @@
 use crate::atencao::PesosAtencaoMotor;
 use crate::blocos::{MatrizBlocos, TipoBloco};
 use crate::carregador::{ConfigQwen4, ErroCarregar, Leitor};
+use crate::especular::PesosMtpMotor;
 use crate::fusao_ple::PesosPleMotor;
 use crate::gdn::{LayoutGdn, PesosGdnMotor};
 use crate::hiperconexoes::PesosHcMotor;
@@ -61,6 +62,34 @@ fn montar_com<R: std::io::Read + std::io::Seek>(
         hc_saida,
         lm_head,
     })
+}
+
+/// Monta a camada de rascunho (MTP, `blk.{camadas}`, a primeira depois do
+/// tronco). `None` quando o arquivo não tem camada MTP. Com `disco`, os
+/// especialistas dela também ficam no arquivo, como os do tronco.
+pub fn montar_mtp<R: std::io::Read + std::io::Seek>(
+    l: &mut Leitor<R>,
+    c: &ConfigQwen4,
+    disco: Option<&Arc<ArquivoEspecialistas>>,
+) -> Result<Option<PesosMtpMotor>, ErroCarregar> {
+    if c.camadas_mtp == 0 {
+        return Ok(None);
+    }
+    let i = c.camadas;
+    let p = format!("blk.{i}.");
+    let enorm = l.vetor(&format!("{p}nextn.enorm.weight"), c.dim)?;
+    let hnorm = l.vetor(&format!("{p}nextn.hnorm.weight"), c.hc * c.dim)?;
+    let eh_proj = l.linear(&format!("{p}nextn.eh_proj.weight"), c.dim, 2 * c.dim)?;
+    let camada = montar_camada(l, c, i, disco)?;
+    let hc_cabeca = montar_hc(l, &format!("{p}nextn.hc_head"), c)?;
+    Ok(Some(PesosMtpMotor {
+        enorm,
+        hnorm,
+        eh_proj,
+        camada,
+        hc_cabeca,
+        eps: c.eps,
+    }))
 }
 
 /// Monta uma camada do tronco: PLE (se aplicável), hiperconexões, mistura

@@ -12,7 +12,8 @@ use std::sync::Arc;
 use loopy_core::{set_ref_compute, CpuQwen4Model, CpuQwen4State};
 use loopy_gguf::{build_mini_qwen4_gguf, GgufFile, MiniQwen4Spec};
 use zylos_motor::carregador::{ConfigQwen4, Leitor};
-use zylos_motor::montagem::{montar, montar_no_disco};
+use zylos_motor::especular::{passo_mtp, EstadoMtpMotor};
+use zylos_motor::montagem::{montar, montar_mtp, montar_no_disco};
 use zylos_motor::sob_demanda::ArquivoEspecialistas;
 use zylos_motor::tronco::{passo, EstadoMotor};
 
@@ -127,4 +128,65 @@ fn especialistas_lidos_do_disco_dao_os_mesmos_logits_da_memoria() {
         "o cache não foi exercitado: {stats:?}"
     );
     let _ = std::fs::remove_file(&caminho);
+}
+
+#[test]
+fn camada_de_rascunho_aberta_pelo_carregador_bate_com_o_loopy() {
+    set_ref_compute(1, false);
+    let bytes = build_mini_qwen4_gguf(&MiniQwen4Spec::default());
+    let gguf = Arc::new(GgufFile::from_bytes(bytes.clone()).unwrap());
+    let referencia = CpuQwen4Model::from_gguf(gguf).unwrap();
+    assert!(referencia.has_mtp());
+
+    let mut leitor = Leitor::novo(Cursor::new(bytes)).unwrap();
+    let config = ConfigQwen4::do_gguf(leitor.gguf()).unwrap();
+    let modelo = montar(&mut leitor, &config).unwrap();
+    let mtp = montar_mtp(&mut leitor, &config, None)
+        .unwrap()
+        .expect("tem MTP");
+    let mut estado = EstadoMotor::novo(&modelo);
+    let mut estado_mtp = EstadoMtpMotor::novo(&mtp);
+    let mut estado_ref = CpuQwen4State::new(referencia.config());
+
+    let tokens: Vec<u32> = (0..12).map(|i| ((i * 53 + 7) % 250) as u32).collect();
+    let mut ple = vec![0.0f32; referencia.config().ple_dim()];
+    let mut maior = 0.0f32;
+    for pos in 0..tokens.len() - 1 {
+        let tok = tokens[pos];
+        referencia
+            .forward_tokens(&[tok], pos, &mut estado_ref)
+            .unwrap();
+        ple.iter_mut().for_each(|v| *v = 0.0);
+        referencia
+            .ple_hasher()
+            .unwrap()
+            .gather_ple_rows_f32(referencia.gguf(), &tokens[..=pos], pos, 1, &mut ple)
+            .unwrap();
+        let saida = passo(&modelo, &mut estado, tok as usize, pos, Some(&ple)).unwrap();
+        let proximo = tokens[pos + 1];
+        let esperado = referencia
+            .forward_mtp_step(proximo, pos + 1, &saida.h_nextn, &mut estado_ref)
+            .unwrap()
+            .logits;
+        let nosso = passo_mtp(
+            &modelo,
+            &mtp,
+            &mut estado_mtp,
+            proximo as usize,
+            &saida.h_nextn,
+            pos + 1,
+            true,
+        )
+        .unwrap();
+        let logits = nosso.logits.expect("pedimos os logits");
+        assert_eq!(logits.len(), esperado.len());
+        for (a, b) in logits.iter().zip(&esperado) {
+            maior = maior.max((a - b).abs());
+        }
+        assert!(
+            maior <= 1e-3,
+            "rascunho na posição {pos}: logits divergem ({maior})"
+        );
+    }
+    eprintln!("rascunho, maior diferença: {maior}");
 }
