@@ -15,7 +15,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`contexto`](#contexto) | 3 |
 | [`dados`](#dados) | 1 |
 | [`design`](#design) | 1 |
-| [`documentos`](#documentos) | 5 |
+| [`documentos`](#documentos) | 8 |
 | [`estudo`](#estudo) | 6 |
 | [`git`](#git) | 5 |
 | [`github`](#github) | 3 |
@@ -139,6 +139,9 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `documentos.buscar` | leitura | `colecao`, `consulta`*, `enxugar`, `limite` | Busca nos documentos indexados (por palavras e por significado) e devolve os trechos mais relevantes, com o documento e a seção de cada um. Sem `colecao`, busca em todas. |
 | `documentos.importar` | escrita local | `caminho`*, `colecao` | Indexa um arquivo ou uma pasta do espaço de trabalho (Markdown, texto, HTML, DOCX, PDF) para buscar depois com documentos.buscar. |
 | `documentos.ler` | leitura | `ate`, `caminho`*, `de` | Lê partes de um documento aberto. Chamado direto, vem até 11 mil caracteres por vez; dentro de um programa, vem tudo o que foi pedido. |
+| `documentos.ler_excel` | leitura | `aba`, `caminho`*, `modo`, `so_valores` | Lê uma pasta de trabalho do Excel (.xlsx) do espaço de trabalho. `modo`: folhas (padrão; abas, tamanhos, tabelas e quantos gráficos), json ou csv (as linhas de uma aba), formulas, notas (comentários das células) ou nomes (nomes definidos). `aba` escolhe a aba (sem ela, a ativa) e `so_valores` troca as fórmulas pelos resultados guardados no arquivo. |
+| `documentos.ler_powerpoint` | leitura | `caminho`*, `modo` | Lê uma apresentação do PowerPoint (.pptx) do espaço de trabalho e devolve JSON. `modo`: padrao (cada slide com textos, tabelas, notas, dados dos gráficos e lista de imagens) ou notas (só as notas do apresentador). |
+| `documentos.ler_word` | leitura | `caminho`*, `modo` | Lê um documento do Word (.docx) do espaço de trabalho e devolve JSON. `modo`: texto (padrão; parágrafos, tabelas, cabeçalhos e rodapés), estrutura (títulos, tabelas e contagens) ou estilos (estilos usados). |
 | `documentos.procurar` | leitura | `caminho`*, `regex`, `texto`* | Procura texto no documento inteiro, linha por linha. Sem regex, ignora maiúsculas e acentos; com regex, usa expressão regular. |
 
 ## estudo
