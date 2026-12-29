@@ -230,6 +230,7 @@ impl Escritor {
         let mut seguidas = 0;
         while let Some(item) = self.proxima(&tentadas)? {
             tentadas.insert(item.n);
+            let paginas = self.paginas_da_fonte(&item.fonte)?;
             let propostas = match item.rascunho {
                 Some(p) => p,
                 None => {
@@ -238,8 +239,7 @@ impl Escritor {
                         rodada.no_teto = true;
                         break;
                     }
-                    let paginas = self.paginas_da_fonte(&item.fonte)?;
-                    let titulos: Vec<String> = paginas.into_iter().map(|p| p.titulo).collect();
+                    let titulos: Vec<String> = paginas.iter().map(|p| p.titulo.clone()).collect();
                     let r = redator.propor(&item.fonte, &titulos).await;
                     let custo = match &r {
                         Ok(r) => r.custo_usd,
@@ -268,7 +268,7 @@ impl Escritor {
                 .into_iter()
                 .filter_map(|p| provada(p, &item.fonte))
                 .collect();
-            let provadas = self.no_lugar(&item.fonte, provadas)?;
+            let provadas = self.no_lugar(&item.fonte, &paginas, provadas)?;
             let conferidas = self
                 .conferir_sentido(conferente, &item.fonte, provadas, teto_usd, hoje)
                 .await?;

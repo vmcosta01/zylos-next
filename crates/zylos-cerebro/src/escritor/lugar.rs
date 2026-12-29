@@ -3,10 +3,11 @@
 use super::*;
 use crate::esquecer::palavras;
 
-/// Palavras que não distinguem um nome de outro.
-const GENERICAS: [&str; 12] = [
-    "das", "dos", "ltda", "eireli", "epp", "mei", "cia", "autos", "processo", "cliente", "empresa",
-    "fatos",
+/// Palavras que não distinguem um nome de outro. "HP" e "Zé" distinguem.
+const GENERICAS: &[&str] = &[
+    "ao", "as", "da", "de", "do", "em", "eu", "ja", "la", "me", "na", "no", "os", "ou", "sa", "se",
+    "so", "um", "das", "dos", "dr", "dra", "sr", "sra", "ltda", "eireli", "epp", "mei", "cia",
+    "autos", "processo", "cliente", "empresa", "fatos",
 ];
 /// Entre o primeiro e o último nome de uma pessoa cabem os do meio.
 const NOMES_DO_MEIO: usize = 4;
@@ -16,7 +17,7 @@ fn essenciais(texto: &str) -> Vec<String> {
     let mut palavras = palavras(texto);
     palavras.retain(|p| {
         p.contains(|c: char| c.is_ascii_digit())
-            || (p.chars().count() > 2 && !GENERICAS.contains(&p.as_str()))
+            || (p.chars().count() > 1 && !GENERICAS.contains(&p.as_str()))
     });
     palavras
 }
@@ -48,6 +49,13 @@ fn cita_nome(texto: &[String], nome: &str, tipo: Tipo) -> bool {
                 || (nome.len() > 1 && texto.iter().any(|p| p.contains(&junto)))
         }
     }
+}
+
+fn sem_o_nome(mut texto: Vec<String>, nome: &[String]) -> Vec<String> {
+    while let Some(i) = texto.windows(nome.len()).position(|t| t == nome) {
+        texto.drain(i..i + nome.len());
+    }
+    texto
 }
 
 /// Se quase todas as palavras do assunto estão no texto.
@@ -100,9 +108,9 @@ impl Escritor {
     pub(super) fn no_lugar(
         &self,
         fonte: &Fonte,
+        citadas: &[Pagina],
         mut propostas: Vec<Proposta>,
     ) -> Result<Vec<Proposta>, Erro> {
-        let citadas = self.paginas_da_fonte(fonte)?;
         let da_fonte = essenciais(&em_volta_da_fonte(fonte));
         // De quem a fonte fala: as páginas que já existem e as que nasceriam agora.
         let mut donos: Vec<(String, Tipo)> = citadas
@@ -115,7 +123,7 @@ impl Escritor {
         donos.dedup();
         let mut erro = None;
         propostas.retain(|p| {
-            self.cabe(p, fonte, &citadas, &donos).unwrap_or_else(|e| {
+            self.cabe(p, fonte, citadas, &donos).unwrap_or_else(|e| {
                 erro = Some(e);
                 false
             })
@@ -148,14 +156,25 @@ impl Escritor {
         let dela: Vec<&String> = pagina
             .as_ref()
             .map_or(vec![&p.pagina], |e| nomes(e).collect());
-        let fala_dela = dela.iter().any(|n| {
-            cita_nome(&dito, n, tipo)
-                || (tipo == Tipo::Pessoa && essenciais(n).iter().any(|x| dito.contains(x)))
-        });
-        let fala_de_outro = donos
+        let outros: Vec<&(String, Tipo)> = donos
             .iter()
-            .any(|(n, t)| !dela.contains(&n) && cita_nome(&dito, n, *t));
-        Ok(fala_dela || !fala_de_outro)
+            .filter(|(n, t)| !dela.contains(&n) && cita_nome(&dito, n, *t))
+            .collect();
+        // "Alfa Engenharia" não é a "Alfa"; "Alfa Ltda" é.
+        let sem_os_maiores = |nome: &str| {
+            let tamanho = essenciais(nome).len();
+            let maiores = outros.iter().map(|(n, _)| essenciais(n));
+            maiores
+                .filter(|m| m.len() > tamanho && cita_nome(m, nome, Tipo::Empresa))
+                .fold(dito.clone(), |resto, m| sem_o_nome(resto, &m))
+        };
+        // O primeiro nome basta, se o fato não diz o inteiro de outra pessoa.
+        let so_uma_pessoa = tipo == Tipo::Pessoa && outros.iter().all(|(_, t)| *t != Tipo::Pessoa);
+        let fala_dela = dela.iter().any(|n| {
+            cita_nome(&sem_os_maiores(n), n, tipo)
+                || (so_uma_pessoa && essenciais(n).iter().any(|x| dito.contains(x)))
+        });
+        Ok(fala_dela || outros.is_empty())
     }
 }
 
@@ -166,6 +185,9 @@ mod testes {
     #[test]
     fn a_fonte_cita_o_nome_inteiro() {
         for (texto, nome, tipo, cita) in [
+            ("A HP trocou a impressora", "HP", Tipo::Empresa, true),
+            ("O Zé pagou", "Zé", Tipo::Pessoa, true),
+            ("Ana Lima veio", "Dra. Ana Lima", Tipo::Pessoa, true),
             (
                 "A Granja Boa Vista ligou",
                 "Granja Boa Vista",
