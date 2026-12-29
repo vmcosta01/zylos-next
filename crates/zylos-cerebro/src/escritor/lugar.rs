@@ -51,6 +51,43 @@ fn cita_nome(texto: &[String], nome: &str, tipo: Tipo) -> bool {
     }
 }
 
+/// Quantas frases antes do trecho podem trazer o nome.
+const FRASES_ANTES: usize = 2;
+
+/// O que prova o fato "A Granja Boa Vista entrega ovos", se o trecho é "A granja entrega ovos": o
+/// trecho e as frases de antes, até a que diz o nome. Só por nome: outra palavra que falte
+/// continua sem prova.
+pub(super) fn com_o_nome<'a>(fato: &str, trecho: &'a str, texto: &'a str) -> &'a str {
+    let faltam = |trecho: &str| -> Vec<&str> {
+        let tem = palavras(trecho);
+        fato.split(|c: char| !c.is_alphanumeric())
+            .filter(|p| p.chars().count() > 2 && palavras(p).iter().any(|p| !tem.contains(p)))
+            .collect()
+    };
+    let nomes = faltam(trecho);
+    let so_nomes = nomes.iter().all(|p| p.starts_with(char::is_uppercase));
+    let Some(mut inicio) = texto.find(trecho).filter(|_| !nomes.is_empty() && so_nomes) else {
+        return trecho;
+    };
+    let fim = inicio + trecho.len();
+    for _ in 0..FRASES_ANTES {
+        let antes = texto[..inicio].trim_end_matches([' ', '.', '!', '?']);
+        if antes.is_empty() {
+            break;
+        }
+        inicio = [". ", "! ", "? "]
+            .iter()
+            .filter_map(|f| antes.rfind(f).map(|i| i + f.len()))
+            .max()
+            .unwrap_or(0);
+        let maior = &texto[inicio..fim];
+        if faltam(maior).is_empty() {
+            return maior;
+        }
+    }
+    trecho
+}
+
 fn sem_o_nome(mut texto: Vec<String>, nome: &[String]) -> Vec<String> {
     while let Some(i) = texto.windows(nome.len()).position(|t| t == nome) {
         texto.drain(i..i + nome.len());
@@ -254,6 +291,43 @@ mod testes {
                 cita,
                 "{texto} / {nome}"
             );
+        }
+    }
+
+    #[test]
+    fn a_prova_cresce_ate_a_frase_que_diz_o_nome() {
+        let texto = "Em 5 de maio visitei a Granja Boa Vista. O dono é Otávio Remo. \
+                     A granja entrega 300 ovos. Ela fecha cedo. Paga bem.";
+        let com = |fato, trecho| com_o_nome(fato, trecho, texto);
+        assert_eq!(
+            com(
+                "A Granja Boa Vista entrega 300 ovos.",
+                "A granja entrega 300 ovos."
+            ),
+            texto.split(" Ela").next().unwrap()
+        );
+        assert_eq!(
+            com(
+                "O dono da Granja Boa Vista é Otávio Remo.",
+                "O dono é Otávio Remo."
+            ),
+            texto.split(" A granja").next().unwrap()
+        );
+        for (fato, trecho) in [
+            // Longe demais, nome que a fonte não diz e palavra que não é nome.
+            ("A Granja Boa Vista paga bem.", "Paga bem."),
+            (
+                "A Granja Lua Nova entrega 300 ovos.",
+                "A granja entrega 300 ovos.",
+            ),
+            (
+                "A granja visitada entrega 300 ovos.",
+                "A granja entrega 300 ovos.",
+            ),
+            ("A granja entrega 300 ovos.", "A granja entrega 300 ovos."),
+            ("A Granja Boa Vista some.", "Não está no texto."),
+        ] {
+            assert_eq!(com(fato, trecho), trecho);
         }
     }
 
