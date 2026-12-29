@@ -229,7 +229,7 @@ Pare e peça ajuda se:
 | C18 | F25.1e | `crates/zylos-browser/src/gravador.rs` |
 | C20 | F23.4 | `apps/zylos-desktop/src-tauri/src/computador/nonce_captura.rs` |
 | C22 | F27.12 | `crates/zylos-ferramentas/src/trailer.rs` |
-| 81.3 | Teste da conversa limpa | `crates/zylos-bancada/src/conversa_limpa.rs` |
+| 81.3 | Teste da conversa limpa (como usar: `runbooks/rb-zylos-bancada.md`) | `crates/zylos-bancada/src/captura.rs` |
 | 85.8 | Telas ao vivo no chat: painel, filtros, formulário e botões ligados às ferramentas do bot | `crates/zylos-telas`, `apps/zylos-gateway/src/telas_api.rs`, `apps/zylos-cockpit/src/components/tela_viva.rs` |
 
 Itens 🟡 têm código pronto, mas ainda sem prova em uso real: 35.10, 47.7, 47.10, 61.8, 63.23, 65.18, C9, C11, C16, C18, C20, 81.3 e 85.8.
