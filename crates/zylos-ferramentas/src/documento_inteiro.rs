@@ -223,8 +223,12 @@ impl FerramentaDocumento {
                     "required": ["caminho"],
                     "properties": {
                         "caminho": { "type": "string", "minLength": 1, "maxLength": 1000 },
-                        "de": { "type": "integer", "minimum": 1 },
-                        "ate": { "type": "integer", "minimum": 1 }
+                        "de": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "description": "Primeira parte. É o número de `parte` em documentos.procurar, não o de `linha`."
+                        },
+                        "ate": { "type": "integer", "minimum": 1, "description": "Última parte." }
                     }
                 }),
             ),
@@ -330,6 +334,27 @@ fn titulo(linha: &str) -> Option<String> {
     Some(titulo.chars().take(120).collect())
 }
 
+/// Quem pede uma parte além da última costuma ter usado o número da linha (defeito 313).
+fn dica_da_linha(aberto: &Aberto, n: usize) -> String {
+    if n <= aberto.partes.len() {
+        return String::new();
+    }
+    let mut inicio = 0;
+    for (i, linha) in aberto.texto.split_inclusive('\n').enumerate() {
+        if i + 1 == n {
+            let parte = parte_de(aberto, inicio);
+            return format!(". Se {n} é o número de uma linha, ela está na parte {parte}: use de = {parte} e ate = {parte}");
+        }
+        inicio += linha.len();
+    }
+    String::new()
+}
+
+/// O número da parte onde está o byte `posicao` do texto.
+fn parte_de(aberto: &Aberto, posicao: usize) -> usize {
+    aberto.partes.partition_point(|p| p.end <= posicao) + 1
+}
+
 async fn ler_ferramenta(args: &Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
     let caminho = obrigatorio(args, "caminho")?;
     let aberto = abrir(caminho, ctx).await?;
@@ -338,7 +363,8 @@ async fn ler_ferramenta(args: &Value, ctx: &Contexto) -> Result<Saida, ErroFerra
     let ate = args["ate"].as_u64().map_or(total, |n| n as usize);
     if de < 1 || ate > total || ate < de {
         return Err(ErroFerramenta::ArgumentosInvalidos(format!(
-            "faixa de {de} a {ate} não existe: o documento tem {total} partes, contadas de 1"
+            "faixa de {de} a {ate} não existe: o documento tem {total} partes, contadas de 1{}",
+            dica_da_linha(&aberto, de)
         )));
     }
     let faixa = &aberto.partes[de - 1..ate];
@@ -435,7 +461,7 @@ fn procurar(
                     .skip(caractere.saturating_sub(TRECHO / 3))
                     .take(TRECHO)
                     .collect();
-                let parte = aberto.partes.partition_point(|p| p.end <= inicio + byte) + 1;
+                let parte = parte_de(aberto, inicio + byte);
                 itens.push(json!({"parte": parte, "linha": n + 1, "trecho": trecho.trim()}));
             }
         }
@@ -549,6 +575,32 @@ mod testes {
             .await
             .unwrap_err();
         assert!(matches!(erro, ErroFerramenta::ArgumentosInvalidos(_)));
+    }
+
+    #[tokio::test]
+    async fn ler_com_numero_de_linha_diz_em_que_parte_ela_esta() {
+        let pasta = tempfile::tempdir().unwrap();
+        // 100 caracteres por linha: 50 linhas por parte, 8 partes.
+        let conteudo = format!("{}\n", "x".repeat(99)).repeat(400);
+        let caminho = escrever(pasta.path(), "linhas.txt", &conteudo);
+        let ctx = contexto(pasta.path().to_path_buf());
+        for (de, ate, dica) in [
+            (310, 390, Some("de = 7 e ate = 7")),
+            (400, 400, Some("de = 8 e ate = 8")),
+            (401, 401, None),
+            (8, 9, None),
+        ] {
+            let erro = FerramentaDocumento::novo(Acao::Ler)
+                .executar(json!({ "caminho": caminho, "de": de, "ate": ate }), &ctx)
+                .await
+                .unwrap_err()
+                .to_string();
+            assert!(erro.contains("tem 8 partes"), "{erro}");
+            match dica {
+                Some(d) => assert!(erro.contains(d), "{erro}"),
+                None => assert!(!erro.contains("linha"), "{erro}"),
+            }
+        }
     }
 
     #[tokio::test]
