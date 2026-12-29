@@ -15,6 +15,7 @@ use zylos_motor::carregador::{ConfigQwen4, Leitor};
 use zylos_motor::especular::{passo_mtp, EstadoMtpMotor};
 use zylos_motor::montagem::{montar, montar_mtp, montar_no_disco};
 use zylos_motor::sob_demanda::ArquivoEspecialistas;
+use zylos_motor::tabela_ple::TabelaPle;
 use zylos_motor::tronco::{passo, EstadoMotor};
 
 #[test]
@@ -189,4 +190,39 @@ fn camada_de_rascunho_aberta_pelo_carregador_bate_com_o_loopy() {
         );
     }
     eprintln!("rascunho, maior diferença: {maior}");
+}
+
+#[test]
+fn tabela_ple_lida_do_disco_bate_com_o_loopy() {
+    let bytes = build_mini_qwen4_gguf(&MiniQwen4Spec::default());
+    let caminho = std::env::temp_dir().join(format!("mini-qwen4-ple-{}.gguf", std::process::id()));
+    std::fs::write(&caminho, &bytes).unwrap();
+    let gguf = Arc::new(GgufFile::from_bytes(bytes.clone()).unwrap());
+    let referencia = CpuQwen4Model::from_gguf(gguf).unwrap();
+    let leitor = Leitor::novo(Cursor::new(bytes)).unwrap();
+    let tabela = TabelaPle::abrir(leitor.gguf(), &caminho).unwrap();
+    assert_eq!(tabela.dim(), referencia.config().ple_dim());
+
+    // Inclui o EOS do PLE no meio, para exercitar o corte do contexto.
+    let eos = referencia.ple_hasher().unwrap().eos_token_id;
+    let mut tokens: Vec<u32> = (0..24).map(|i| ((i * 37 + 11) % 250) as u32).collect();
+    tokens[9] = eos;
+    let mut nosso = vec![0.0f32; tabela.dim()];
+    let mut deles = vec![0.0f32; tabela.dim()];
+    for pos in 0..tokens.len() {
+        tabela.juntar(&tokens, pos, &mut nosso).unwrap();
+        referencia
+            .ple_hasher()
+            .unwrap()
+            .gather_ple_rows_f32(referencia.gguf(), &tokens, pos, 1, &mut deles)
+            .unwrap();
+        assert!(
+            nosso
+                .iter()
+                .zip(&deles)
+                .all(|(a, b)| a.to_bits() == b.to_bits()),
+            "posição {pos}: tabela difere do loopy"
+        );
+    }
+    let _ = std::fs::remove_file(&caminho);
 }
