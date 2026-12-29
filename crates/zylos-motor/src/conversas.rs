@@ -257,7 +257,7 @@ impl ArmazemConversas {
     /// Apaga os pontos que passam de 3 por conversa ou do teto, e depois as páginas deles.
     fn podar(&self) -> Result<(), ErroFoto> {
         let mut por_conversa: HashMap<String, usize> = HashMap::new();
-        let mut paginas: HashMap<String, u64> = HashMap::new();
+        let mut contadas = HashSet::new();
         let mut total = 0;
         let mut cheio = false;
         // Do mais novo para o mais antigo: depois do primeiro que não cabe, saem todos.
@@ -269,7 +269,7 @@ impl ArmazemConversas {
                 total += fs::metadata(&ponto.caminho)?.len();
                 for nome in paginas_do_ponto(&ponto.caminho)? {
                     let bytes = fs::metadata(self.caminho_da_pagina(&nome)).map_or(0, |m| m.len());
-                    if paginas.insert(nome, bytes).is_none() {
+                    if contadas.insert(nome) {
                         total += bytes;
                     }
                 }
@@ -366,6 +366,9 @@ fn conferir_estado(tokens: &[u32], e: &EstadoMotor) -> Result<(), ErroFoto> {
         let (indice, kpool) = kv.indexador();
         if kv.posicoes() != tokens.len() {
             return Err(formato("o cache KV não tem uma posição por palavra"));
+        }
+        if kpool != 0 && indice.len() != tokens.len() {
+            return Err(formato("o índice não tem uma chave por palavra"));
         }
         if kpool != 0 && !LINHAS_POR_PAGINA.is_multiple_of(kpool) {
             return Err(formato("os blocos do índice não cabem inteiros na página"));
@@ -539,8 +542,8 @@ fn paginas_do_ponto(caminho: &Path) -> Result<Vec<String>, ErroFoto> {
     Ok(ler_nomes(&mut Leitor::novo(&bytes)).unwrap_or_default())
 }
 
-/// Chave e texto de um ponto, lendo só o começo do arquivo. Dá erro se o texto tiver mais
-/// de `ate` palavras.
+/// Chave e texto de um ponto, lendo só o começo do arquivo: o bastante para um texto de
+/// até `ate` palavras. Um texto maior pode dar erro.
 fn ler_chave_e_tokens(caminho: &Path, ate: usize) -> Result<(ChaveFoto, Vec<u32>), ErroFoto> {
     /// Folga para os cabeçalhos e para a chave em JSON.
     const FOLGA: usize = 64 * 1024;
