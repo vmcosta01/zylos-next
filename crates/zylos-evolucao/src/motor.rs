@@ -133,12 +133,13 @@ impl Motor {
     }
 
     /// Roda o curador se já é hora (ocioso o bastante e no máximo a cada 7 dias): arquiva as
-    /// skills paradas e grava a marca. Devolve o relatório quando rodou.
+    /// skills paradas e grava a marca. `juiz` compara o arquivamento com as ideias já recusadas. Devolve o relatório quando rodou.
     pub async fn curar_se_preciso(
         &self,
         agora: DateTime<Utc>,
         ultima_atividade: DateTime<Utc>,
         regras: &Regras,
+        juiz: Option<&Revisor>,
     ) -> Option<curador::Relatorio> {
         self.liberar_quarentena().await;
         let rodou = *self.curador_rodou.lock().unwrap_or_else(|e| e.into_inner());
@@ -150,7 +151,7 @@ impl Motor {
             curador::planejar(&g, self.ev.conhecimento(), agora, regras)
         };
         if let Some(m) = mudanca {
-            match self.ev.propor(Acao::Arquivar, m).await {
+            match self.ev.propor_julgando(Acao::Arquivar, m, juiz).await {
                 Ok(Desfecho::Aplicada { .. }) => {
                     let mut g = self.contadores.lock().unwrap_or_else(|e| e.into_inner());
                     curador::marcar_arquivadas(&mut g, &rel);
@@ -216,12 +217,24 @@ mod testes {
         let regras = Regras::default();
         let agora = Utc::now();
         let m = abrir(casa.path());
-        assert!(m.curar_se_preciso(agora, agora, &regras).await.is_none());
+        assert!(m
+            .curar_se_preciso(agora, agora, &regras, None)
+            .await
+            .is_none());
         let parado = agora - regras.ocioso_minimo;
-        assert!(m.curar_se_preciso(agora, parado, &regras).await.is_some());
+        assert!(m
+            .curar_se_preciso(agora, parado, &regras, None)
+            .await
+            .is_some());
         // A marca vale até o próximo intervalo, também depois de reabrir.
-        assert!(m.curar_se_preciso(agora, parado, &regras).await.is_none());
+        assert!(m
+            .curar_se_preciso(agora, parado, &regras, None)
+            .await
+            .is_none());
         let m = abrir(casa.path());
-        assert!(m.curar_se_preciso(agora, parado, &regras).await.is_none());
+        assert!(m
+            .curar_se_preciso(agora, parado, &regras, None)
+            .await
+            .is_none());
     }
 }

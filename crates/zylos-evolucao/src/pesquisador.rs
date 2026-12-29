@@ -27,7 +27,7 @@ use crate::conhecimento::{Escrita, Mudanca, Origem};
 use crate::erro::{ErroEvolucao, Resultado};
 use crate::evolucao::{Desfecho, Evolucao};
 use crate::orcamento::hoje_local;
-use crate::revisor::{nome_de_skill, Tarifa, CUSTO_SEM_PRECO_USD, SAIDA_MAXIMA};
+use crate::revisor::{nome_de_skill, Revisor, Tarifa, CUSTO_SEM_PRECO_USD, SAIDA_MAXIMA};
 
 /// Depois disto o item sai da pauta como `desistido`.
 pub const TENTATIVAS_MAXIMAS: u32 = 5;
@@ -322,8 +322,12 @@ impl Pesquisador {
             agora.format("%Y-%m-%d"),
             texto.trim()
         );
+        let juiz = Revisor {
+            cerebro: self.cerebro.clone(),
+            tarifa: self.tarifa.clone(),
+        };
         let d = ev
-            .propor(
+            .propor_julgando(
                 Acao::Wiki,
                 Mudanca {
                     origem: Origem::automatica("pesquisador"),
@@ -331,6 +335,7 @@ impl Pesquisador {
                     acao: None,
                     escritas: vec![Escrita::texto(caminho, novo)],
                 },
+                Some(&juiz),
             )
             .await?;
         pauta.marcar(&item.id, |i| {

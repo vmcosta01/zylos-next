@@ -17,7 +17,8 @@ use crate::conhecimento::{Commit, Conhecimento, Conteudo, Escrita, Mudanca, Orig
 use crate::erro::{ErroEvolucao, Resultado};
 use crate::memoria::texto_da_linha;
 use crate::orcamento::{OrcamentoDiario, TETO_PADRAO_USD};
-use crate::vetos::{assinatura, parecida, Veto};
+use crate::revisor::Revisor;
+use crate::vetos::{self, assinatura, mesmo_texto, parecida, Veto};
 
 /// Onde as coisas moram.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -259,18 +260,40 @@ impl Evolucao {
         self.propor_com_confianca(acao, mudanca, None).await
     }
 
+    /// O mesmo que [`Evolucao::propor`], com um modelo para dizer se a mudança repete uma ideia
+    /// recusada, mesmo com outras palavras (38.7). Só pergunta quando há ideia recusada, dentro do
+    /// teto do dia; sem modelo ou sem resposta, vale a comparação por palavras.
+    pub async fn propor_julgando(
+        &self,
+        acao: Acao,
+        mudanca: Mudanca,
+        juiz: Option<&Revisor>,
+    ) -> Resultado<Desfecho> {
+        self.propor_por_dentro(acao, mudanca, None, juiz).await
+    }
+
     /// O mesmo que [`Evolucao::propor`], dizendo a confiança (0 a 1) de quem propõe. Só pesa nas
     /// linhas de memória que passam pelo portão de aceitação (F39.7).
     pub async fn propor_com_confianca(
         &self,
         acao: Acao,
+        mudanca: Mudanca,
+        confianca: Option<f64>,
+    ) -> Resultado<Desfecho> {
+        self.propor_por_dentro(acao, mudanca, confianca, None).await
+    }
+
+    async fn propor_por_dentro(
+        &self,
+        acao: Acao,
         mut mudanca: Mudanca,
         confianca: Option<f64>,
+        juiz: Option<&Revisor>,
     ) -> Resultado<Desfecho> {
         mudanca.acao = Some(acao.nome().to_string());
         let automatica = matches!(mudanca.origem, Origem::Automatica { .. });
         if automatica {
-            if let Some(motivo) = self.vetada_por(&mudanca)? {
+            if let Some(motivo) = self.vetada_por(&mudanca, juiz).await? {
                 tracing::info!(acao = acao.nome(), %motivo, "evolução repropôs ideia vetada");
                 return Ok(Desfecho::Recusada { motivo });
             }
@@ -632,14 +655,23 @@ impl Evolucao {
         }
     }
 
+    /// Há ideia recusada, por proposta rejeitada ou por veto dito na conversa?
+    pub fn tem_recusadas(&self) -> bool {
+        let rejeitada = |p: &Proposta| p.estado == EstadoProposta::Rejeitada && !p.do_portao;
+        self.vetos().is_ok_and(|v| !v.is_empty())
+            || self.propostas().is_ok_and(|v| v.iter().any(rejeitada))
+    }
+
     /// Consulta os vetos para uma mudança automática. Devolve o motivo em português se
-    /// a ideia já foi recusada: ou uma proposta `Rejeitada` parecida (pela assinatura), ou
-    /// um veto dito na conversa parecido com o motivo.
-    fn vetada_por(&self, m: &Mudanca) -> Resultado<Option<String>> {
+    /// a ideia já foi recusada: por uma proposta `Rejeitada` ou por um veto dito na conversa.
+    /// Mesma forma ou mesmo texto dispensa o modelo; no resto, o `juiz` decide e, sem ele,
+    /// decide a semelhança das palavras.
+    async fn vetada_por(&self, m: &Mudanca, juiz: Option<&Revisor>) -> Resultado<Option<String>> {
         let alvo = assinatura(m);
         // Cada regra com prova tem o arquivo da sua causa: os textos se parecem todos, e recusar
         // uma não pode calar as outras.
         let regra = Origem::automatica(crate::regras_vigor::COMPONENTE);
+        let mut recusadas = Vec::new();
         // Recusas de propostas.
         for p in self.propostas()? {
             // O portão recusa linha a linha: uma memória recusada não cala as outras do arquivo.
@@ -647,19 +679,95 @@ impl Evolucao {
                 continue;
             }
             let mesma_forma = p.mudanca.acao == m.acao && caminhos(&p.mudanca) == caminhos(m);
-            let duas_regras = m.origem == regra && p.mudanca.origem == regra;
-            if mesma_forma || (!duas_regras && parecida(&assinatura(&p.mudanca), &alvo)) {
+            if mesma_forma {
                 return Ok(Some(motivo_veto(p.criada_em, &p.mudanca.motivo)));
             }
+            if m.origem == regra && p.mudanca.origem == regra {
+                continue;
+            }
+            recusadas.push(Recusada {
+                quando: p.criada_em,
+                parecida: parecida(&assinatura(&p.mudanca), &alvo),
+                descricao: self.descrever(&p.mudanca),
+                texto: p.mudanca.motivo,
+            });
         }
         // Vetos ditos na conversa.
         for v in self.vetos()? {
-            if parecida(&v.texto, &m.motivo) {
+            if mesmo_texto(&v.texto, &m.motivo) {
                 return Ok(Some(motivo_veto(v.quando, &v.texto)));
             }
+            recusadas.push(Recusada {
+                quando: v.quando,
+                parecida: parecida(&v.texto, &m.motivo),
+                descricao: v.texto.clone(),
+                texto: v.texto,
+            });
         }
-        Ok(None)
+        // As mais novas primeiro: são as que o modelo lê, quando a lista passa do limite.
+        recusadas.sort_by_key(|r| std::cmp::Reverse(r.quando));
+        let descricoes: Vec<&str> = recusadas.iter().map(|r| r.descricao.as_str()).collect();
+        let veredito = match juiz {
+            Some(j) => vetos::perguntar_se_repete(j, self, &self.descrever(m), &descricoes).await,
+            None => None,
+        };
+        let achada = match veredito {
+            Some(Some(i)) => recusadas.get(i),
+            // O modelo leu as primeiras e não achou: as palavras só valem para o que ele não leu.
+            Some(None) => recusadas
+                .iter()
+                .skip(vetos::MAX_RECUSADAS)
+                .find(|r| r.parecida),
+            None => recusadas.iter().find(|r| r.parecida),
+        };
+        Ok(achada.map(|r| motivo_veto(r.quando, &r.texto)))
     }
+
+    /// A ideia de uma mudança para um modelo ler: motivo, ação, arquivos e o que ela acrescenta.
+    fn descrever(&self, m: &Mudanca) -> String {
+        let mut novas: Vec<String> = Vec::new();
+        for e in &m.escritas {
+            let (Conteudo::Texto { texto } | Conteudo::Acrescentar { texto }) = &e.conteudo else {
+                continue;
+            };
+            let atual = self
+                .conhecimento
+                .ler(&e.caminho)
+                .ok()
+                .flatten()
+                .unwrap_or_default();
+            let atuais: BTreeSet<&str> = atual.lines().map(str::trim).collect();
+            novas.extend(
+                texto
+                    .lines()
+                    .map(str::trim)
+                    .filter(|l| !l.is_empty() && !atuais.contains(l))
+                    .map(str::to_string),
+            );
+        }
+        let mut t = format!(
+            "{} [ação: {}; arquivos: {}]",
+            m.motivo,
+            m.acao.as_deref().unwrap_or("-"),
+            caminhos(m).join(", ")
+        );
+        if !novas.is_empty() {
+            t.push_str(" Texto novo: ");
+            t.push_str(&novas.join(" / "));
+        }
+        t
+    }
+}
+
+/// Uma ideia que a pessoa já recusou, pronta para comparar com uma mudança nova.
+struct Recusada {
+    quando: DateTime<Utc>,
+    /// O que aparece no motivo da recusa.
+    texto: String,
+    /// O que o modelo lê.
+    descricao: String,
+    /// As palavras se parecem com as da mudança nova.
+    parecida: bool,
 }
 
 /// O que o portão separou de uma mudança.

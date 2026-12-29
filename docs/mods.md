@@ -161,7 +161,9 @@ uma chave listada em `<casa>/mods-chaves.txt`.
 
 `zylos-cli mods catalogo <arquivo>` mostra o que há e o que mudou (inclusive
 permissões novas); `zylos-cli mods instalar <nome> --catalogo <arquivo>` baixa
-por HTTPS, confere cada sha256 e troca a pasta de uma vez. Depois da
+por HTTPS, confere cada sha256 e troca a pasta de uma vez. Atualização que pede
+permissão nova mostra o que mudou e espera o seu sim; sem ele, a versão
+instalada continua como estava (`--aceitar-permissoes` responde sem perguntar). Depois da
 instalação ou atualização, o mod só roda quando você aprovar as permissões.
 
 ### Fontes de catálogo (60.9)

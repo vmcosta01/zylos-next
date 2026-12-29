@@ -85,7 +85,8 @@ enum AcaoMods {
     /// Sem arquivo, mostra todas as fontes de `mods-fontes.toml`, da maior prioridade para a menor
     Catalogo { arquivo: Option<PathBuf> },
     /// Instala ou atualiza um mod de um catálogo assinado (depois você aprova as permissões).
-    /// Sem `--catalogo`, procura nas fontes; de fonte comunitária, pede confirmação
+    /// Sem `--catalogo`, procura nas fontes; de fonte comunitária, pede confirmação.
+    /// Atualização que pede permissão nova também pergunta: sem o seu sim, a versão atual fica
     Instalar {
         nome: String,
         #[arg(long)]
@@ -93,6 +94,9 @@ enum AcaoMods {
         /// Não pergunta ao instalar de uma fonte comunitária
         #[arg(long)]
         sim: bool,
+        /// Aceita as permissões novas que uma atualização pedir, sem perguntar
+        #[arg(long)]
+        aceitar_permissoes: bool,
     },
 }
 
@@ -717,6 +721,7 @@ pub fn rodar(a: ArgsMods) -> Result<()> {
             nome,
             catalogo,
             sim,
+            aceitar_permissoes,
         } => {
             let lidos = catalogos(&casa, catalogo.as_deref())?;
             let (fonte, entrada) = zylos_mods::fontes::escolher(&lidos, &nome)
@@ -742,9 +747,26 @@ pub fn rodar(a: ArgsMods) -> Result<()> {
             for p in entrada.permissoes.resumo() {
                 println!("  {p}");
             }
+            let a_mais = zylos_mods::catalogo::permissoes_a_mais(entrada, &casa);
+            if !a_mais.is_empty() {
+                println!("Permissões que a versão instalada não tinha:");
+                for p in &a_mais {
+                    println!("  {p}");
+                }
+                if !aceitar_permissoes
+                    && !crate::pergunta::confirmar(
+                        "Atualizar com essas permissões novas? [s/N] ",
+                        "use --aceitar-permissoes para atualizar",
+                    )?
+                {
+                    return Err(anyhow!(
+                        "não atualizado: a versão instalada do mod {nome} continua como estava"
+                    ));
+                }
+            }
             let baixar = |url: &str| -> std::result::Result<Vec<u8>, String> { baixar_https(url) };
-            let pasta =
-                zylos_mods::catalogo::instalar(entrada, &casa, &baixar).map_err(|e| anyhow!(e))?;
+            let pasta = zylos_mods::catalogo::instalar(entrada, &casa, true, &baixar)
+                .map_err(|e| anyhow!(e))?;
             println!(
                 "Instalado em {}. Ele só roda depois que você aprovar: `zylos-cli mods aprovar {}`.",
                 pasta.display(),
