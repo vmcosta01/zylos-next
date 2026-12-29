@@ -156,6 +156,8 @@ fn ler_palavras(tesseract: &str, bytes: &Arc<Vec<u8>>, psm: &str) -> Option<Vec<
             .args(["stdin", "stdout"])
             .args(idiomas)
             .args(["--psm", psm, "tsv"])
+            // Com várias linhas de execução, duas leituras ao mesmo tempo travam uma à outra.
+            .env("OMP_THREAD_LIMIT", "1")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())

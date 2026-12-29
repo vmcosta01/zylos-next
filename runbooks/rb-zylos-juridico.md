@@ -282,8 +282,7 @@ Quando algo parece errado:
    o anterior. Crie outra tabela, com outro nome.
 4. **"As págs. 1, 2 não são de nenhuma peça".** Em geral é o índice dos autos. Se for conteúdo que
    importa, separe essas páginas num PDF à parte.
-5. **"Não achei o pdftotext".** Instale o poppler na máquina do zylos.
-6. **Erro que começa com "d1, pergunta 2: ...".** Alguém escreveu direto no `tabelas/<nome>.json`, e a
+5. **Erro que começa com "d1, pergunta 2: ...".** Alguém escreveu direto no `tabelas/<nome>.json`, e a
    célula não passa na conferência. Crie outra tabela.
 
 ## 8. Protocolo assistido no PJe (F86)

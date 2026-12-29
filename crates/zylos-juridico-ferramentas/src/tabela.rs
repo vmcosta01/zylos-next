@@ -50,7 +50,7 @@ impl TabelaAutos {
         Self::com_leitor(crate::pdf::paginas)
     }
 
-    /// Com outro leitor de páginas, para testar sem o `pdftotext`.
+    /// Com outro leitor de páginas, para testar sem PDF de verdade.
     pub fn com_leitor(leitor: Leitor) -> Self {
         Self { leitor }
     }

@@ -53,6 +53,7 @@ dom_smoothie = "0.12"
 dom_query = "0.22"
 # F69.2: ler PDF e DOCX da web, em Rust puro.
 pdf-extract = "0.12"
+zylos-pdf = { workspace = true }
 flate2 = "1"
 zylos-word = { workspace = true }
 htmd = "0.6"

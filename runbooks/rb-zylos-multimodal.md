@@ -62,8 +62,7 @@ O pacote traz um comando para imagem, vídeo, voz, OCR ou checagem de material: 
 
 | Sintoma | Causa provável | Conserto |
 | --- | --- | --- |
-| Tabela ou figura do PDF não vira trecho | Falta o `pdftohtml` (poppler), ou o documento foi importado antes da 34.7 | Instalar o poppler e importar o arquivo de novo |
-| "o pdftotext deste computador não serve" | Só há um leitor de PDF de outro programa no `PATH` | Instalar o poppler |
+| Tabela ou figura do PDF não vira trecho | O documento foi importado antes da 34.7 | Importar o arquivo de novo |
 | Figura sem o texto que há nela | Falta o `tesseract` | Instalar o tesseract com o português e importar de novo |
 | Modelo não vê a imagem | O modelo não tem visão | Legenda automática, quando ligada |
 | Sessão com muitas capturas fica cara | Imagens grandes no contexto | Redução do orçamento de imagem |
@@ -72,8 +71,8 @@ O pacote traz um comando para imagem, vídeo, voz, OCR ou checagem de material: 
 
 ## 4. Nível Sênior: decisões, limites e riscos
 
-- No PDF, tabelas e figuras saem da posição na página (`pdftohtml -xml`), com ordem de leitura por
-  cortes XY. Página sem tabela nem figura fica com o texto do `pdftotext`, sem mudança.
+- No PDF, tabelas e figuras saem da posição na página (crate `zylos-pdf`, 94.1), com ordem de leitura por
+  cortes XY. Página sem tabela nem figura fica com o texto corrido, sem mudança.
 - Se a página remontada perde mais de 10% das palavras, vale o texto original.
 - Equação do Word vira LaTeX. Equação de PDF fica como texto comum.
 - Descrição por bot tem teto de 20 imagens e US$ 0,05 por documento.

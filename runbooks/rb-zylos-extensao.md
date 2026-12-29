@@ -120,7 +120,7 @@ Desligar:
 | "A extensão está desligada no zylos." | A extensão foi desligada no aplicativo | Abrir as Preferências | Ligar a extensão nas Preferências |
 | "Os arquivos da extensão mudaram. Reinstale pelo zylos." | A impressão não bate: arquivo trocado | Conferir os arquivos em `<dados>/extensao/arquivos` | Reinstalar pelas Preferências |
 | O painel não lê o site | O site não foi liberado ou o navegador não deu acesso | Conferir a lista de sites liberados e o acesso no navegador | Liberar nas Preferências e dar acesso no navegador |
-| "PDF: instale o poppler..." | O `pdftotext` não está no computador | Rodar `pdftotext -v` num terminal | Instalar o poppler, ou copiar o texto do PDF |
+| "PDF sem texto (escaneado): instale o tesseract..." | O PDF é só imagem, e o `tesseract` não está no computador | Rodar `tesseract --version` num terminal | Instalar o tesseract com o português, ou copiar o texto do PDF |
 | "o PDF passa de 5 MB" | Arquivo grande demais para o canal do navegador | Ver o tamanho do arquivo | Enviar o PDF pela tela de documentos do zylos |
 | "a página mudou; olhe de novo" | A tela mudou depois da conferência | Ver se a página se atualiza sozinha | Pedir de novo com a tela parada |
 | "não vi efeito; confira antes de repetir" | O clique aconteceu sem mudança à vista | Ver na página e em "O que ela fez nas páginas" | Só pedir de novo se tiver certeza de que não valeu |
