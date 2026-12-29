@@ -138,7 +138,8 @@ async fn converter(
     }
     let arquivo = STANDARD.encode(std::fs::read(&origem).map_err(falhou)?);
 
-    let entrada = json!({"fazer": "fontes", "arquivo_b64": arquivo});
+    let marcas = pedido.mostrar_alteracoes;
+    let entrada = json!({"fazer": "fontes", "arquivo_b64": arquivo, "marcas": marcas});
     let pedidas = chamar(&entrada, cancelar).await?.trocadas;
     let fontes = tokio::task::spawn_blocking(move || {
         let nomes: Vec<&str> = pedidas.iter().map(|(p, _)| p.as_str()).collect();
@@ -150,7 +151,7 @@ async fn converter(
         "fazer": "pdf",
         "arquivo_b64": arquivo,
         "fontes_b64": fontes,
-        "marcas": pedido.mostrar_alteracoes,
+        "marcas": marcas,
         "agora": chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string(),
     });
     let r = chamar(&entrada, cancelar).await?;
@@ -162,7 +163,7 @@ async fn converter(
     }
     arquivos::gravar(&destino, &pdf)
         .map_err(|e| ErroFerramenta::falhou(format!("{nome_destino}: {e}")))?;
-    Ok(relato(&r, &nome_destino, pedido.mostrar_alteracoes))
+    Ok(relato(&r, &nome_destino, marcas))
 }
 
 async fn chamar(entrada: &Value, cancelar: &CancellationToken) -> Result<Resposta, ErroFerramenta> {

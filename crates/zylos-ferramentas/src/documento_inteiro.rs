@@ -111,7 +111,7 @@ pub async fn abrir(caminho: &str, ctx: &Contexto) -> Result<Arc<Aberto>, ErroFer
     let (mut texto, avisos) = crate::documentos::ler(caminho, bytes, None, &ctx.cancelar)
         .await
         .map_err(ErroFerramenta::falhou)?;
-    for aviso in avisos {
+    for aviso in avisos.iter().rev() {
         texto.insert_str(0, &format!("[aviso: {aviso}]\n\n"));
     }
     let aberto = tokio::task::spawn_blocking(move || montar(texto))
