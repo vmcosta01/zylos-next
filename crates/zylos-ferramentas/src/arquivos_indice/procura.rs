@@ -81,6 +81,12 @@ impl Procura {
             .unwrap_or_default()
     }
 
+    /// Todo nome que contém `maior_trecho` casa: não há mais nada a conferir.
+    #[cfg(any(windows, test))]
+    pub(super) fn basta_o_trecho(&self) -> bool {
+        !self.curinga && !self.texto.contains(' ')
+    }
+
     pub(super) fn semelhanca(&self, nome_normalizado: &str) -> Semelhanca {
         match nome_normalizado.strip_prefix(self.texto.as_str()) {
             None => Semelhanca::Contem,
