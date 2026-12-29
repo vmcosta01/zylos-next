@@ -13,11 +13,17 @@ Cada busca roda duas listas e junta as duas:
 
 ## Formatos
 
-Markdown, texto, reStructuredText, HTML, DOCX e PDF. O PDF precisa do comando `pdftotext`
-(pacote `poppler-utils`). Os documentos são partidos em pedaços de até 800 caracteres
-(~270 tokens do e5) com 120 de sobreposição, seguindo a estrutura: títulos de Markdown (um
-`# comentário` dentro de bloco de código não conta), parágrafos e páginas de PDF. Cada
-pedaço sabe a seção (`Instalação > Docker`) e a página de onde veio, para a citação.
+- Texto, Markdown, reStructuredText, HTML e PDF. O PDF é lido pelo próprio zylos, sem programa
+  instalado; o escaneado precisa do `tesseract`.
+- Word, Excel e PowerPoint (`.docx`, `.xlsx`, `.xlsm`, `.pptx`), CSV e TSV.
+- Os formatos antigos e os do LibreOffice (`.doc`, `.rtf`, `.odt`, `.xls`, `.xlsb`, `.ods`, `.ppt`),
+  que o zylos converte antes de ler. Arquivo com senha, estragado ou do Excel 95 dá o motivo.
+- Photoshop e InDesign (`.psd`, `.psb`, `.indd`, `.idml`): entram os textos e os nomes das camadas.
+
+Os documentos são partidos em pedaços de até 800 caracteres (~270 tokens do e5) com 120 de
+sobreposição, seguindo a estrutura: títulos de Markdown (um `# comentário` dentro de bloco
+de código não conta), parágrafos e páginas de PDF. Cada pedaço sabe a seção (`Instalação >
+Docker`) e a página de onde veio, para a citação.
 
 O jeito de cortar pode mudar: veja [Como os documentos são cortados](#como-os-documentos-são-cortados).
 
@@ -132,8 +138,7 @@ seção e a página. A citação diz o que é: `contas.pdf › Receitas · p. 2 
 De páginas HTML saem só as tabelas e as legendas. PowerPoint continua só com o texto.
 
 O texto escrito na imagem vem do `tesseract`, no próprio computador; sem ele instalado, ficam a
-legenda e o texto alternativo. As tabelas e figuras do PDF precisam do `pdftohtml` do poppler;
-sem ele, o PDF entra como texto corrido, com as páginas.
+legenda e o texto alternativo.
 
 Para um bot também descrever as figuras, ponha o nome dele em `ZYLOS_RAG_FIGURAS_BOT`. O modelo
 dele precisa enxergar imagens. **As imagens do documento vão para o provedor desse bot**, até 20 por

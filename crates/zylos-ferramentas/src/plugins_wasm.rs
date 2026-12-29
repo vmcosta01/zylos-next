@@ -43,6 +43,8 @@ impl HostSkill for HostFechado {
 pub(crate) struct Pacote {
     nome: &'static str,
     bytes: &'static [u8],
+    /// Memória e combustível, quando os comuns não bastam.
+    limites: Option<(usize, u64)>,
     carregado: OnceLock<Result<Arc<PluginSkill>, String>>,
 }
 
@@ -51,6 +53,17 @@ impl Pacote {
         Self {
             nome,
             bytes,
+            limites: None,
+            carregado: OnceLock::new(),
+        }
+    }
+
+    /// Para quem abre documentos inteiros: 2 GB de memória e uns cinco minutos de trabalho.
+    pub(crate) const fn grande(nome: &'static str, bytes: &'static [u8]) -> Self {
+        Self {
+            nome,
+            bytes,
+            limites: Some((2 * 1024 * 1024 * 1024, 400_000_000_000)),
             carregado: OnceLock::new(),
         }
     }
@@ -59,7 +72,13 @@ impl Pacote {
     pub(crate) fn plugin(&self) -> Result<Arc<PluginSkill>, ErroFerramenta> {
         let resultado = self.carregado.get_or_init(|| {
             PluginSkill::carregar(self.bytes)
-                .map(Arc::new)
+                .map(|mut p| {
+                    if let Some((memoria, combustivel)) = self.limites {
+                        p.memoria = memoria;
+                        p.combustivel = combustivel;
+                    }
+                    Arc::new(p)
+                })
                 .map_err(|e| format!("plugin {} inválido: {e}", self.nome))
         });
         match resultado {
@@ -67,6 +86,19 @@ impl Pacote {
             Err(msg) => Err(ErroFerramenta::falhou(msg.clone())),
         }
     }
+}
+
+/// Chama uma peça de `Pacote::grande`, que responde com os próprios campos.
+pub(crate) async fn chamar_grande(
+    pacote: &'static Pacote,
+    entrada: &Value,
+    cancelar: &CancellationToken,
+) -> Result<Value, ErroFerramenta> {
+    // A primeira vez compila a peça, o que leva segundos.
+    let plugin = spawn_blocking(|| pacote.plugin())
+        .await
+        .map_err(|e| ErroFerramenta::falhou(e.to_string()))??;
+    rodar(pacote.nome, plugin, entrada, cancelar).await
 }
 
 /// Chama a função pedida no plugin, respeitando o cancelamento da execução.

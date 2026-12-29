@@ -97,6 +97,8 @@ fn compilar_pasta(
             ])
             .arg(p.path().join("Cargo.toml"))
             .env("CARGO_TARGET_DIR", &alvo_build)
+            // Para valer o `.cargo/config.toml` de cada plugin.
+            .current_dir(p.path())
             .status()
             .context("rodando cargo build do plugin")?;
         if !status.success() {

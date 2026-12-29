@@ -14,6 +14,10 @@ pub mod a2a;
 pub mod acordar;
 pub mod agentes_externos;
 pub mod ambiente;
+#[cfg(feature = "codigo")]
+pub mod antigos;
+#[cfg(feature = "codigo")]
+pub mod apresentacao;
 pub mod argumentos;
 pub mod armazem;
 pub mod arquivos;
@@ -52,6 +56,8 @@ pub mod mapa_codigo;
 pub mod orcamento_imagem;
 pub mod orquestradores;
 pub mod pastas_protegidas;
+#[cfg(feature = "codigo")]
+pub mod photoshop_indesign;
 #[cfg(feature = "codigo")]
 pub mod plugins_instalados;
 #[cfg(feature = "codigo")]
@@ -104,6 +110,8 @@ pub mod programa;
 pub mod programa_api;
 pub mod programador;
 pub mod tarefa;
+#[cfg(feature = "codigo")]
+pub mod tarja;
 pub use guarda_envio::eh_documento;
 pub use zylos_prs::conformidade::mesmo_modelo;
 pub mod recorte_leitura;
@@ -120,6 +128,8 @@ pub mod trailer;
 #[cfg(feature = "navegador")]
 pub mod trava_navegador;
 pub mod web;
+#[cfg(feature = "codigo")]
+pub mod word_pdf;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -928,6 +938,18 @@ impl Registro {
         for f in plugins_wasm::ferramentas() {
             r.registrar_arc(f).expect("plugins wasm são válidos");
         }
+        #[cfg(feature = "codigo")]
+        r.registrar(tarja::TarjarPdf::nova())
+            .expect("documentos.tarjar_pdf é válida");
+        #[cfg(feature = "codigo")]
+        r.registrar(word_pdf::WordParaPdf::nova())
+            .expect("documentos.word_para_pdf é válida");
+        #[cfg(feature = "codigo")]
+        r.registrar(apresentacao::CriarApresentacao::nova())
+            .expect("documentos.criar_apresentacao é válida");
+        #[cfg(feature = "codigo")]
+        r.registrar(photoshop_indesign::AbrirDesign::nova())
+            .expect("documentos.abrir_design é válida");
         #[cfg(feature = "codigo")]
         r.registrar(plugins_instalados::PluginsInstalados::novo(
             skills::raizes_do_ambiente(ambiente),

@@ -261,6 +261,23 @@ opt-level = 3
 [profile.dev.package.tokenizers]
 opt-level = 3
 
+# O sandbox compila os plugins wasm ao carregar: sem otimizar o compilador, cada peça grande da
+# F94 (Word, slides) leva minutos nos testes.
+[profile.dev.package.cranelift-codegen]
+opt-level = 3
+[profile.dev.package.cranelift-frontend]
+opt-level = 3
+[profile.dev.package.cranelift-entity]
+opt-level = 3
+[profile.dev.package.cranelift-bforest]
+opt-level = 3
+[profile.dev.package.regalloc2]
+opt-level = 3
+[profile.dev.package.wasmtime-internal-cranelift]
+opt-level = 3
+[profile.dev.package.wasmtime-environ]
+opt-level = 3
+
 # Perfil do cockpit WASM (Trunk: index.html `data-cargo-profile="wasm-release"`).
 # O [profile.*] dentro de apps/zylos-cockpit/Cargo.toml é ignorado pelo Cargo
 # (só o workspace root vale), por isso o perfil vive aqui. Otimiza tamanho:
