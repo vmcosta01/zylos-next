@@ -80,7 +80,7 @@ impl Interna {
         Interna {
             perfil: Perfil::novo(
                 PLANO_ATUALIZAR,
-                "Muda o estado de um item do plano (pendente, fazendo, feito, cancelado) e, se quiser, a descrição.",
+                "Muda o estado de um item do plano e, se quiser, a descrição.",
                 json!({
                     "type": "object",
                     "properties": {

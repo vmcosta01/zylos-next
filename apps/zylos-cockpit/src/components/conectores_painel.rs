@@ -99,15 +99,15 @@ pub fn PainelConectores() -> impl IntoView {
                         break;
                     }
                 }
-                let entrando = |id: &str| {
-                    itens
-                        .get_untracked()
-                        .iter()
-                        .any(|c| c.id == id && c.estado == "entrando")
+                // Quem trocou de aba no meio da leitura já não tem lista: para sem quebrar a tela.
+                let Some(lista) = itens.try_get_untracked() else {
+                    return;
                 };
+                let entrando =
+                    |id: &str| lista.iter().any(|c| c.id == id && c.estado == "entrando");
                 convites.update(|m| m.retain(|id, _| entrando(id)));
-                let espera = itens.get_untracked().iter().any(|c| c.estado == "entrando");
-                if !espera || conferindo.get_untracked() {
+                let espera = lista.iter().any(|c| c.estado == "entrando");
+                if !espera || conferindo.try_get_untracked().unwrap_or(true) {
                     return;
                 }
                 conferindo.set(true);
