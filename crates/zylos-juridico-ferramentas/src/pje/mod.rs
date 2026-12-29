@@ -12,6 +12,7 @@ use async_trait::async_trait;
 use serde_json::{json, Value};
 use zylos_ferramentas::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 use zylos_juridico::cnj;
+use zylos_juridico::cobertura::{juntar_iguais, PecaAutos};
 use zylos_juridico::mni::Processo;
 
 pub(crate) use acervo::Guardado;
@@ -224,11 +225,7 @@ fn abrir(estado: &Estado, numero20: &str) -> Result<Vec<acervo::Guardado>> {
 
 /// As peças dos dois graus, cada conteúdo uma vez. No processo sigiloso vem também a capa, para a
 /// máscara aprender os nomes antes de o texto ir ao modelo.
-pub(crate) fn pecas(
-    casa: &Path,
-    tenant: &str,
-    numero: &str,
-) -> Result<(String, Vec<zylos_juridico::cobertura::PecaAutos>)> {
+pub(crate) fn pecas(casa: &Path, tenant: &str, numero: &str) -> Result<(String, Vec<PecaAutos>)> {
     let numero = numero20(&conferir_numero(numero)?);
     let estado = Estado::novo(casa, tenant);
     let guardados = abrir(&estado, &numero)?;
@@ -236,11 +233,33 @@ pub(crate) fn pecas(
     if guardados.iter().any(|g| g.processo.sigiloso()) {
         capa.extend(guardados.iter().map(|g| cabecalho(&g.processo, g.grau)));
     }
+    Ok((capa, dos_graus(&estado, &numero, &guardados)?))
+}
+
+fn dos_graus(
+    estado: &Estado,
+    numero20: &str,
+    guardados: &[acervo::Guardado],
+) -> Result<Vec<PecaAutos>> {
     let mut v = Vec::new();
-    for g in &guardados {
-        v.extend(acervo::pecas(&estado, &numero, g)?);
+    for g in guardados {
+        v.extend(acervo::pecas(estado, numero20, g)?);
     }
-    Ok((capa, zylos_juridico::cobertura::juntar_iguais(v)))
+    Ok(juntar_iguais(v))
+}
+
+/// As mesmas peças, para a tela da pessoa. `None`: nada lido, ou em segredo de justiça sem a
+/// liberação.
+pub(crate) fn pecas_da_pessoa(
+    casa: &Path,
+    tenant: &str,
+    numero: &cnj::Numero,
+) -> Result<Option<Vec<PecaAutos>>> {
+    let guardados = guardados(casa, tenant, numero)?.filter(|g| !g.is_empty());
+    let estado = Estado::novo(casa, tenant);
+    guardados
+        .map(|g| dos_graus(&estado, &numero20(numero), &g))
+        .transpose()
 }
 
 /// O texto do processo guardado, para `juridico.autos` com `processo` (sem rede).

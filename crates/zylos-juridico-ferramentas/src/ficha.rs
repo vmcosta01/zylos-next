@@ -11,8 +11,10 @@ use serde::Serialize;
 use crate::dia::{Config, Dia};
 use crate::pje::estado::Estado;
 use crate::pje::{self, Guardado};
+use zylos_juridico::caso::ligacoes;
 use zylos_juridico::caso::resumo::{self, Resumo};
 use zylos_juridico::cnj::{self, Numero};
+use zylos_juridico::mapa_autos::{montar, Mapa};
 use zylos_juridico::mni::{self, Movimento, Parte};
 use zylos_juridico::movimentacoes::{classificar, Tipo};
 use zylos_juridico::normas::sem_acento;
@@ -20,6 +22,8 @@ use zylos_juridico::painel_dia::{Linha, Painel, ProcessoVisto};
 
 /// Quantas pastas de trabalho são olhadas à procura de casos, das mais novas para as mais antigas.
 const PASTAS_DE_CASO: usize = 500;
+/// Com mais que isto o desenho não se lê.
+const PONTOS_NO_MAPA: usize = 300;
 
 #[cfg(test)]
 mod testes;
@@ -220,6 +224,23 @@ impl Fichas {
                 })
             })
             .collect()
+    }
+
+    /// Peças, pessoas e fatos do processo (F92.6). `None`: sem nada lido do PJe, ou em segredo de
+    /// justiça sem a liberação. O segundo valor conta os casos que não abriram.
+    pub fn mapa(&self, numero: &Numero) -> Result<Option<(Mapa, usize)>> {
+        let Some(pecas) = pje::pecas_da_pessoa(&self.casa, &self.tenant, numero)? else {
+            return Ok(None);
+        };
+        let mut casos = Vec::new();
+        let mut com_erro = 0;
+        for banco in &self.casos {
+            match ligacoes::do_processo(banco, numero) {
+                Ok(caso) => casos.extend(caso),
+                Err(_) => com_erro += 1,
+            }
+        }
+        Ok(Some((montar(&pecas, &casos, PONTOS_NO_MAPA), com_erro)))
     }
 
     pub fn do_processo(&self, numero: &Numero) -> Result<Ficha> {

@@ -72,6 +72,7 @@ pub mod importar;
 pub mod indice;
 pub mod indice_autos;
 pub mod limites_pje;
+pub mod mapa_autos;
 pub mod mni;
 pub mod movimentacoes;
 pub mod nfse;
