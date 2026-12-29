@@ -307,6 +307,9 @@ do Victor.
   Não vaza nada, só atrasa; isolar de verdade pediria um cgroup `pids` por execução.
 - **Root no Linux** ignora `RLIMIT_NPROC`: a fork bomb só é contida pelo tempo limite e
   pela morte do grupo no fim. Rode o zylos como usuário comum.
+- **Windows Server do GitHub**: um datagrama UDP para `127.0.0.1` sai do AppContainer, mesmo
+  com os três perfis do firewall ligados (29/12/2026); o teste de fumaça detecta e desliga o
+  executor.
 - **Windows com o serviço de firewall parado**: o bloqueio de rede do AppContainer depende
   dele; o teste de fumaça detecta e desliga o executor.
 - **Linux sem Landlock** (kernel antigo ou desligado): executor indisponível.
