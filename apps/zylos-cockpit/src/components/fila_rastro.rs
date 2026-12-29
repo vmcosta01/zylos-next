@@ -1,5 +1,5 @@
 //! 46.5: fila de envio do rastro ao coletor OTLP. Lê `GET /api/v1/rastro/otlp/estado`.
-//! 404 = sem exportador configurado, então não há fila para mostrar.
+//! `null` = sem exportador configurado, então não há fila para mostrar.
 
 use leptos::prelude::*;
 use serde::Deserialize;
@@ -14,40 +14,23 @@ pub struct Fila {
     pub descartes: u64,
 }
 
-/// O que mostrar: nada (sem exportador), erro ou a fila.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Situacao {
-    SemExportador,
-    Erro(String),
-    ComFila(Fila),
-}
-
-/// Decide o que mostrar a partir do resultado da leitura. Pura, para testar fora do navegador.
-pub fn situacao(resultado: &Result<Fila, crate::gateway_http::ErroHttp>) -> Situacao {
-    match resultado {
-        Ok(fila) => Situacao::ComFila(fila.clone()),
-        Err(e) if e.status == Some(404) => Situacao::SemExportador,
-        Err(e) => Situacao::Erro(e.clone().into()),
-    }
-}
-
 /// Cartão da fila de envio do rastro ao coletor OTLP.
 #[component]
 pub fn FilaRastro() -> impl IntoView {
-    let dados = RwSignal::new(None::<Result<Fila, crate::gateway_http::ErroHttp>>);
+    let dados = RwSignal::new(None::<Result<Option<Fila>, String>>);
     wasm_bindgen_futures::spawn_local(async move {
         let resultado =
-            crate::gateway_http::get_json_http::<Fila>("/api/v1/rastro/otlp/estado").await;
+            crate::gateway_http::get_json::<Option<Fila>>("/api/v1/rastro/otlp/estado").await;
         // A pessoa pode ter saído da tela antes da resposta.
         let _ = dados.try_set(Some(resultado));
     });
     view! {
         {move || match dados.get() {
             None => view! { <p class="muted" aria-busy="true">{crate::t!("Lendo...", "Loading...")}</p> }.into_any(),
-            Some(resultado) => match situacao(&resultado) {
-                Situacao::SemExportador => ().into_any(),
-                Situacao::Erro(e) => view! { <p class="erro" role="alert">{e}</p> }.into_any(),
-                Situacao::ComFila(fila) => {
+            Some(resultado) => match resultado {
+                Ok(None) => ().into_any(),
+                Err(e) => view! { <p class="erro" role="alert">{e}</p> }.into_any(),
+                Ok(Some(fila)) => {
                     let na_fila = crate::tf!("{} de {}", "{} of {}", fila.na_fila, fila.capacidade);
                     let aviso = (fila.descartes > 0).then(|| view! {
                         <p class="muted">{crate::t!(
@@ -82,20 +65,5 @@ pub fn FilaRastro() -> impl IntoView {
                 }
             },
         }}
-    }
-}
-
-#[cfg(test)]
-mod testes {
-    use super::*;
-
-    #[test]
-    fn status_404_significa_sem_exportador() {
-        let resultado: Result<Fila, crate::gateway_http::ErroHttp> =
-            Err(crate::gateway_http::ErroHttp {
-                status: Some(404),
-                texto: "não encontrado".to_string(),
-            });
-        assert_eq!(situacao(&resultado), Situacao::SemExportador);
     }
 }
