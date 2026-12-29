@@ -1,5 +1,5 @@
 //! As listas de exceção de segurança (90.2). PR de bot que acrescenta linha numa delas pede o sim
-//! da pessoa, com o motivo escrito; tirar linha não pede. Lista nova entra em [`LISTAS`].
+//! da pessoa, com o motivo escrito; tirar linha não pede. Lista nova entra em `LISTAS`.
 
 use crate::modelo::{ArquivoMudado, StatusArquivo};
 

@@ -70,7 +70,7 @@ fn caber(pontos: &mut [(f64, f64)], aumento: f64) {
 }
 
 /// Onde escrever cada nome (o meio da linha de base), sem que um cubra o outro. Quem vem primeiro
-/// em `ordem` escolhe o lugar primeiro. `None`: não coube. Só os [`SEMPRE_COM_NOME`] primeiros
+/// em `ordem` escolhe o lugar primeiro. `None`: não coube. Só os `SEMPRE_COM_NOME` primeiros
 /// podem passar por cima de um ponto.
 pub fn rotular(
     pontos: &[(f64, f64)],

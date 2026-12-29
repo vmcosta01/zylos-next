@@ -1,5 +1,5 @@
 //! Vigência na data dos fatos (F66.7): a redação que veio depois deles, a norma que ainda não
-//! existia e o texto que só foi revogado mais tarde. Quem usa é [`crate::verificar`].
+//! existia e o texto que só foi revogado mais tarde. Quem usa é [`crate::verificar()`].
 
 use std::sync::LazyLock;
 
