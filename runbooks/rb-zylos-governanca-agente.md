@@ -339,8 +339,10 @@ As chaves ficam em `[encerrar]`, no `bot.toml`: `conferir_leitura`, `conferir_pa
 - A conferência sabe que partes foram entregues, não se o modelo prestou atenção nelas.
 - Cada regra devolve a resposta no máximo uma vez por execução. Depois disso, só avisa.
 - As partes do pedido são achadas por texto. Na dúvida, a parte conta como respondida.
-- Se um programa leu o arquivo com `arquivos.ler` por faixas, ou com `codigo.executar`, a
-conferência não acusa nada: não há como contar as partes por esse caminho.
+- O que um programa lê com `arquivos.ler` conta em linhas (`.txt`, `.md` e `.html`
+de mil linhas ou mais).
+- Se o código abriu o arquivo sozinho (o `open()` do Python, ou um `codigo.executar`), a
+conferência não acusa nada, porque não há como medir. Leitura pela metade por aí passa.
 - Está 🟡: passou com modelo real em texto e HTML de 340 páginas. Falta o mesmo com PDF.
 
 ### Itens cobertos

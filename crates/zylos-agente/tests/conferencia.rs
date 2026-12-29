@@ -233,6 +233,46 @@ return achado;
     assert!(voltas(&e, "leitura").is_empty());
 }
 
+/// Metade lida por programa e a resposta como se fosse tudo, sem nenhuma `documentos.*`.
+#[tokio::test(flavor = "multi_thread")]
+async fn programa_que_le_metade_por_arquivos_ler_e_acusado() {
+    let d = tempfile::tempdir().unwrap();
+    autos(d.path());
+    let codigo = r#"
+let n = 0;
+for (let de = 1; de < 80000; de += 5000) {
+  const t = await zylos.arquivos.ler({ caminho: "autos.txt", inicio_linha: de, max_linhas: 5000 });
+  n += t.length;
+}
+return n;
+"#;
+    let (e, recebidas) = rodar(
+        d.path(),
+        "resuma os autos inteiros",
+        TUDO,
+        vec![
+            chama(
+                "programa.executar",
+                json!({"linguagem": "javascript", "codigo": codigo}),
+            ),
+            texto("Li tudo: só há folhas de juntada."),
+            texto("Li tudo: só há folhas de juntada."),
+        ],
+    )
+    .await;
+    assert!(
+        recebidas[2].contains("lidas 80000 de 160001 linhas"),
+        "{}",
+        recebidas[2]
+    );
+    assert!(e
+        .resposta
+        .clone()
+        .unwrap()
+        .contains("⚠️ Aviso: li 80000 das 160001 linhas"));
+    assert_eq!(voltas(&e, "leitura"), [true, false]);
+}
+
 /// Chamada direta mostra só um recorte ao modelo: continua contando como não lido.
 #[tokio::test(flavor = "multi_thread")]
 async fn arquivos_ler_direto_nao_conta_como_leitura_inteira() {

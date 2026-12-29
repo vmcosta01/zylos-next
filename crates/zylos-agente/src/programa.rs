@@ -22,7 +22,7 @@ use zylos_pensar::bots::SecaoAprovacao;
 use zylos_pensar::conversa::{ChamadaFerramenta, Parte};
 
 use crate::governanca::{self, Governanca};
-use crate::{barreira_memoria, precisa_aprovacao, Execucao};
+use crate::{barreira_memoria, documentos_lidos, precisa_aprovacao, texto_de, Execucao};
 use zylos_ferramentas::DELEGAR;
 
 /// Uma chamada feita de dentro do programa, guardada para virar passo filho.
@@ -421,11 +421,18 @@ impl Atendente for PonteAgente {
                     .unwrap_or(false);
                 let valor = valor_para_programa(&s);
                 // Do documento fica só o rastro do que foi lido, sem o texto inteiro.
+                // Do arquivo de texto, só quais linhas foram lidas.
                 let dados = match s.dados {
                     Some(d) if nome == crate::ajudantes::PERGUNTAR => Some(d),
                     Some(d) if nome.starts_with("documentos.") => {
                         d.get("rastro").map(|r| serde_json::json!({ "rastro": r }))
                     }
+                    Some(d) if nome == "arquivos.ler" => documentos_lidos::rastro_de_linhas(
+                        &chamada.argumentos,
+                        &d,
+                        &texto_de(&s.partes),
+                    )
+                    .map(|r| serde_json::json!({ "rastro": r })),
                     _ => None,
                 };
                 self.guardar(Filho {

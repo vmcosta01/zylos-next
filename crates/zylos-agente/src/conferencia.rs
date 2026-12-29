@@ -14,7 +14,8 @@ use zylos_ferramentas::programa::PROGRAMA;
 use zylos_ferramentas::{Efeito, Registro};
 
 use crate::{
-    documentos_lidos, fato_sem_fonte, itens_pedido, objetivo, texto_de, Execucao, Mensagem, Parte,
+    documentos_lidos, fato_sem_fonte, itens_pedido, objetivo, texto_de, DetalheFerramenta,
+    Execucao, Mensagem, Parte,
 };
 
 /// Quais conferências rodam. Desligadas por padrão; o gateway liga pelo `[encerrar]` do bot.
@@ -105,8 +106,19 @@ fn leitura(e: &mut Execucao) -> Option<Achado> {
         })
         .collect();
     let mut docs = documentos_lidos::juntar(&leituras);
+    let ferramentas: Vec<_> = e.passos.iter().filter_map(|p| p.ferramenta()).collect();
+    let linhas: Vec<_> = e
+        .passos
+        .iter()
+        .filter(|p| {
+            p.ferramenta()
+                .is_some_and(|f| !f.erro && f.nome == "arquivos.ler" && !f.pai.is_null())
+        })
+        .filter_map(|p| p.detalhe.get("rastro"))
+        .collect();
+    documentos_lidos::juntar_linhas(&mut docs, &linhas);
     for d in &mut docs {
-        d.por_fora = lido_por_fora(e, d.arquivo());
+        d.por_fora = lido_por_fora(&ferramentas, d.arquivo());
     }
     let acao = match documentos_lidos::decidir(&docs, &e.tarefa, &mut e.conferencia.leitura) {
         documentos_lidos::Decisao::Entregar(None) => return None,
@@ -121,7 +133,8 @@ fn leitura(e: &mut Execucao) -> Option<Achado> {
                 "partes": d.partes,
                 "pelo_modelo": d.pelo_modelo.len(),
                 "pelo_programa": d.pelo_programa.len(),
-                "faltam": documentos_lidos::faixas(&d.faltam()),
+                "linhas": d.linhas,
+                "faltam": d.resumo_do_que_falta(),
             })
         })
         .collect();
@@ -132,20 +145,13 @@ fn leitura(e: &mut Execucao) -> Option<Achado> {
     })
 }
 
-/// Código que leu o arquivo por outro caminho pode ter lido tudo, e não há como contar as partes.
-/// `arquivos.ler` só entra com faixa de linhas e dentro de um programa: direto, ou sem faixa, ele
-/// entrega só um recorte.
-fn lido_por_fora(e: &Execucao, arquivo: &str) -> bool {
-    e.passos.iter().filter_map(|p| p.ferramenta()).any(|f| {
-        let de_codigo = match f.nome.as_str() {
-            "arquivos.ler" => {
-                !f.pai.is_null()
-                    && (!f.argumentos["inicio_linha"].is_null()
-                        || !f.argumentos["max_linhas"].is_null())
-            }
-            nome => nome.starts_with("codigo.executar"),
-        };
-        !f.erro && de_codigo && f.argumentos.to_string().contains(arquivo)
+/// Código que abre o arquivo sem passar por ferramenta pode ter lido tudo, e não há como contar.
+fn lido_por_fora(ferramentas: &[DetalheFerramenta], arquivo: &str) -> bool {
+    ferramentas.iter().any(|f| {
+        let codigo = f.argumentos["codigo"].as_str().unwrap_or_default();
+        !f.erro
+            && ((f.nome == PROGRAMA && documentos_lidos::abre_direto(codigo, arquivo))
+                || (f.nome.starts_with("codigo.executar") && codigo.contains(arquivo)))
     })
 }
 
