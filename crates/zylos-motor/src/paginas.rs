@@ -196,7 +196,7 @@ mod testes {
         for i in 0..300 {
             assert_eq!(p.linha(i), &linha_de(i)[..]);
         }
-        let esperado: Vec<f32> = (0..300).flat_map(|i| linha_de(i)).collect();
+        let esperado: Vec<f32> = (0..300).flat_map(linha_de).collect();
         assert_eq!(p.para_vec(), esperado);
     }
 
@@ -257,7 +257,7 @@ mod testes {
         assert!(Paginas::de_vetor(&[1.0], 0).is_err());
         assert!(Paginas::de_vetor(&[], 3).is_err());
         assert!(Paginas::de_vetor(&[1.0, 2.0], 3).is_err());
-        let valores: Vec<f32> = (0..300).flat_map(|i| linha_de(i)).collect();
+        let valores: Vec<f32> = (0..300).flat_map(linha_de).collect();
         let p = Paginas::de_vetor(&valores, 300).unwrap();
         assert_eq!(p.len(), 300);
         assert_eq!(p.largura(), 3);

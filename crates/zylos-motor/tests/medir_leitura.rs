@@ -10,12 +10,15 @@
 use std::time::Instant;
 
 use zylos_motor::atencao::PesosAtencaoMotor;
+use zylos_motor::conversas::ArmazemConversas;
+use zylos_motor::foto::ChaveFoto;
 use zylos_motor::gdn::{LayoutGdn, PesosGdnMotor};
 use zylos_motor::hiperconexoes::PesosHcMotor;
 use zylos_motor::indexador::PesosIndexadorMotor;
 use zylos_motor::leitura::{ler, Opcoes};
 use zylos_motor::linear::Linear;
 use zylos_motor::moe::{CamadaMoeQ4k, EspecialistaQ4k};
+use zylos_motor::prefixo::{bytes_dos_estados, ler_com_prefixo, CachePrefixo};
 use zylos_motor::tronco::{passo, CamadaMotor, EstadoMotor, MisturaMotor, ModeloMotor};
 
 const DIM: usize = 2048;
@@ -200,4 +203,58 @@ fn palavra_a_palavra_contra_blocos() {
             assert_eq!(bits(&fim.logits), bits(&esperado));
         }
     }
+}
+
+/// Agentes com as mesmas instruções (1.024 palavras) e uma pergunta própria (160).
+#[test]
+#[ignore = "medida de velocidade; rode à mão em release"]
+fn varios_agentes_com_as_mesmas_instrucoes() {
+    const AGENTES: usize = 6;
+    let m = modelo();
+    let molde = EstadoMotor::novo(&m);
+    let opcoes = Opcoes::default();
+    let mut cache = CachePrefixo::novo(64, 4096, usize::MAX).unwrap();
+    let pasta = std::env::temp_dir().join(format!("zylos-medir-{}", std::process::id()));
+    let armazem = ArmazemConversas::abrir(&pasta, u64::MAX).unwrap();
+    let instrucoes = texto(1024, 0);
+    let mut estados = Vec::new();
+    for agente in 0..AGENTES {
+        let prompt: Vec<u32> = instrucoes
+            .iter()
+            .chain(&texto(160, 100 + agente))
+            .map(|&t| t as u32)
+            .collect();
+        let sem_ple = vec![None; prompt.len()];
+        let inicio = Instant::now();
+        let (e, _, do_cache) =
+            ler_com_prefixo(&m, &molde, &mut cache, &prompt, &sem_ple, opcoes).unwrap();
+        let leitura = inicio.elapsed();
+        let chave = ChaveFoto {
+            conversa: format!("agente-{agente}"),
+            modelo: "sintetico".into(),
+            contexto: 4096,
+            formato: "f32".into(),
+            modelo_conversa: "nenhum".into(),
+        };
+        let inicio = Instant::now();
+        let gravados = armazem.guardar(&chave, &prompt, &e, u64::MAX).unwrap();
+        let gravar = inicio.elapsed();
+        let inicio = Instant::now();
+        assert!(armazem.ultima(&chave, &molde).unwrap().is_some());
+        println!(
+            "agente {agente}: {do_cache} palavras do cache, leitura {leitura:.2?}; \
+             SSD: {:.1} MB gravados em {gravar:.2?}, volta em {:.2?}",
+            gravados as f64 / 1e6,
+            inicio.elapsed()
+        );
+        estados.push(e);
+    }
+    let sozinhos: usize = estados.iter().map(|e| bytes_dos_estados([e])).sum();
+    println!(
+        "memória dos {AGENTES} estados: {:.1} MB dividindo páginas, {:.1} MB sem dividir",
+        bytes_dos_estados(&estados) as f64 / 1e6,
+        sozinhos as f64 / 1e6
+    );
+    drop(armazem);
+    std::fs::remove_dir_all(pasta).unwrap();
 }

@@ -13,6 +13,7 @@ pub mod atencao;
 pub mod blocos;
 pub mod cache;
 pub mod carregador;
+pub mod conversas;
 pub mod especular;
 pub mod feixe;
 pub mod foto;

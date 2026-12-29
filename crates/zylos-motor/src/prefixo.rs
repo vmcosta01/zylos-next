@@ -1,74 +1,105 @@
 //! Começo de texto compartilhado entre conversas (pontos de parada do prefixo).
 //!
 //! Os agentes do zylos começam as conversas com o mesmo texto de instruções. Em vez de
-//! reler esse começo a cada conversa, o motor guarda "pontos de parada": uma cópia do
-//! estado inteiro da conversa (GDN, convolução, PLE, cache KV e índice do QSA) a cada
-//! `passo` palavras lidas (64 por padrão). Uma conversa nova procura o ponto mais fundo
-//! cujo texto é começo exato do seu, retoma dali e só lê o resto.
+//! reler esse começo a cada conversa, o motor guarda "pontos de parada": o estado inteiro
+//! da conversa (GDN, convolução, PLE, cache KV e índice do QSA) depois de ler um pedaço do
+//! texto. Uma conversa nova procura o ponto mais fundo cujo texto é começo exato do seu,
+//! retoma dali e só lê o resto.
+//!
+//! Um ponto custa uns 60 MB de estado do GDN no Qwen4, mais o cache KV, cujas páginas
+//! fechadas são divididas com os outros pontos e com as conversas. Por isso os pontos são
+//! poucos e ficam onde servem ([`CachePrefixo::paradas`]).
 //!
 //! Regras:
 //! - um ponto só vale para o começo **exato** (as mesmas palavras, na mesma ordem),
 //!   porque o estado do GDN depende de todo o texto anterior;
 //! - sobra sempre pelo menos 1 palavra para ler, para a conversa ter os logits do fim;
-//! - os pontos só entram em múltiplos de `passo` (o qwen4_fast usa 64, que casa com os
-//!   blocos do QSA e do GDN);
+//! - os pontos só entram em múltiplos de `passo`;
 //! - acima do teto de bytes, sai o ponto usado há mais tempo, nunca o que acabou de entrar.
 //!
 //! Ideia do `prefix_cache.cuh` do qwen4_fast (Apache-2.0) e da árvore de prefixos do
 //! SGLang (Apache-2.0), escrita do zero.
 
+use std::collections::{HashSet, VecDeque};
+use std::sync::Arc;
+
+use crate::leitura::{self, FimDaLeitura, Opcoes};
+use crate::paginas::Paginas;
 use crate::passada::ErroPassada;
-use crate::tronco::{self, EstadoMotor, ModeloMotor};
+use crate::tronco::{EstadoMotor, ModeloMotor};
+
+/// Os pontos ficam em múltiplos disto, em palavras.
+pub const PASSO_PADRAO: usize = 64;
+/// Num texto longo, um ponto a cada tantas palavras.
+pub const ESPACO_PADRAO: usize = 4096;
+/// Quantos textos lidos são lembrados (só as palavras) para achar os começos comuns.
+const LEMBRADOS: usize = 64;
 
 /// Um ponto de parada: o texto lido até ali e o estado da conversa naquele ponto.
 struct Ponto {
     tokens: Vec<u32>,
     estado: EstadoMotor,
-    bytes: usize,
     uso: u64,
 }
 
 /// Cache de pontos de parada do começo das conversas.
 pub struct CachePrefixo {
     passo: usize,
+    espaco: usize,
     teto_bytes: usize,
     pontos: Vec<Ponto>,
+    /// Do mais antigo para o mais novo.
+    lembrados: VecDeque<Vec<u32>>,
     relogio: u64,
 }
 
-/// Quanto o estado ocupa na memória, em bytes (aproximado pelo tamanho dos vetores).
-pub fn bytes_do_estado(e: &EstadoMotor) -> usize {
-    let mut f32s = 0usize;
-    for g in e.gdn.iter().flatten() {
-        f32s += g.conv().len() + g.s().len();
+/// Bytes de vários estados, com cada página dividida entre eles contada uma vez só.
+pub fn bytes_dos_estados<'a>(estados: impl IntoIterator<Item = &'a EstadoMotor>) -> usize {
+    let mut vistas = HashSet::new();
+    let mut f32s = 0;
+    let mut posicoes = 0;
+    let mut contar = |paginas: &Paginas| -> usize {
+        let novas = paginas
+            .cheias()
+            .iter()
+            .filter(|p| vistas.insert(Arc::as_ptr(p).cast::<f32>()));
+        novas.map(|p| p.len()).sum::<usize>() + paginas.fim().len()
+    };
+    for e in estados {
+        for g in e.gdn.iter().flatten() {
+            f32s += g.conv().len() + g.s().len();
+        }
+        for kv in e.kv.iter().flatten() {
+            let (k, v) = kv.paginas();
+            let (indice, _) = kv.indexador();
+            f32s += contar(k) + contar(v) + contar(indice.paginas()) + indice.blocos().len();
+            posicoes += indice.posicoes().len();
+        }
+        for p in e.ple.iter().flatten() {
+            f32s += p.historico.len();
+        }
     }
-    for kv in e.kv.iter().flatten() {
-        let (idx, _) = kv.indexador();
-        f32s += kv.chaves().len() + kv.valores().len() + idx.chaves().len() + idx.blocos().len();
-        // Posições do índice são usize.
-        f32s += idx.posicoes().len() * (std::mem::size_of::<usize>() / 4);
-    }
-    for p in e.ple.iter().flatten() {
-        f32s += p.historico.len();
-    }
-    f32s * 4
+    f32s * size_of::<f32>() + posicoes * size_of::<usize>()
 }
 
 impl CachePrefixo {
-    /// Cria um cache vazio que guarda pontos a cada `passo` palavras, até `teto_bytes`.
+    /// Cria um cache vazio, com pontos em múltiplos de `passo`, um a cada `espaco`
+    /// palavras de um texto longo, até `teto_bytes`.
     ///
-    /// `passo` zero é erro.
-    pub fn novo(passo: usize, teto_bytes: usize) -> Result<Self, ErroPassada> {
-        if passo == 0 {
+    /// `espaco` tem de ser múltiplo de `passo`, e nenhum dos dois pode ser zero.
+    pub fn novo(passo: usize, espaco: usize, teto_bytes: usize) -> Result<Self, ErroPassada> {
+        if passo == 0 || espaco == 0 || !espaco.is_multiple_of(passo) {
             return Err(ErroPassada::Tamanho {
-                esperado: 1,
-                recebido: 0,
+                esperado: passo.max(1),
+                recebido: espaco,
             });
         }
         Ok(Self {
             passo,
+            espaco,
             teto_bytes,
             pontos: Vec::new(),
+            lembrados: VecDeque::new(),
             relogio: 0,
         })
     }
@@ -85,17 +116,52 @@ impl CachePrefixo {
 
     /// Bytes ocupados pelos pontos guardados.
     pub fn bytes(&self) -> usize {
-        self.pontos.iter().map(|p| p.bytes).sum()
+        let palavras: usize = self.pontos.iter().map(|p| p.tokens.len()).sum();
+        bytes_dos_estados(self.pontos.iter().map(|p| &p.estado)) + palavras * size_of::<u32>()
     }
 
-    /// Apaga todos os pontos (por exemplo, ao trocar de modelo).
+    /// Esquece tudo (por exemplo, ao trocar de modelo).
     pub fn limpar(&mut self) {
         self.pontos.clear();
+        self.lembrados.clear();
     }
 
     fn tique(&mut self) -> u64 {
         self.relogio = self.relogio.saturating_add(1);
         self.relogio
+    }
+
+    /// Onde a leitura de `prompt`, retomada em `inicio`, deve parar para guardar um
+    /// ponto, em ordem:
+    ///
+    /// 1. onde ele se separa de cada texto lembrado (o fim das instruções comuns);
+    /// 2. a cada `espaco` palavras, para um texto longo que mude no meio;
+    /// 3. no último múltiplo de `passo` antes do fim, para continuar a conversa.
+    pub fn paradas(&self, prompt: &[u32], inicio: usize) -> Vec<usize> {
+        let Some(limite) = prompt.len().checked_sub(1) else {
+            return Vec::new();
+        };
+        let mut paradas: Vec<usize> = self
+            .lembrados
+            .iter()
+            .map(|texto| comeco_igual(texto, prompt).min(limite))
+            .chain([limite])
+            .map(|n| n - n % self.passo)
+            .chain((self.espaco..=limite).step_by(self.espaco))
+            .filter(|&n| n > inicio)
+            .collect();
+        paradas.sort_unstable();
+        paradas.dedup();
+        paradas
+    }
+
+    /// Lembra o texto; os repetidos só voltam a ser os mais novos.
+    fn lembrar(&mut self, prompt: &[u32]) {
+        self.lembrados.retain(|texto| texto != prompt);
+        if self.lembrados.len() == LEMBRADOS {
+            self.lembrados.pop_front();
+        }
+        self.lembrados.push_back(prompt.to_vec());
     }
 
     /// Guarda o estado `e` depois de ler `tokens`, se `tokens.len()` for múltiplo do
@@ -107,8 +173,7 @@ impl CachePrefixo {
         if tokens.is_empty() || !tokens.len().is_multiple_of(self.passo) {
             return false;
         }
-        let bytes = bytes_do_estado(e) + tokens.len() * 4;
-        if bytes > self.teto_bytes {
+        if bytes_dos_estados([e]) + size_of_val(tokens) > self.teto_bytes {
             return false;
         }
         let uso = self.tique();
@@ -116,21 +181,13 @@ impl CachePrefixo {
         self.pontos.push(Ponto {
             tokens: tokens.to_vec(),
             estado: e.clone(),
-            bytes,
             uso,
         });
-        while self.bytes() > self.teto_bytes {
-            // O mais antigo entre os outros: o recém-guardado (uso máximo) nunca sai.
-            let Some((i, _)) = self
-                .pontos
-                .iter()
-                .enumerate()
-                .filter(|(_, p)| p.uso != uso)
-                .min_by_key(|(_, p)| p.uso)
-            else {
-                break;
-            };
-            self.pontos.swap_remove(i);
+        // O recém-guardado tem o uso mais novo, então nunca é o que sai.
+        while self.pontos.len() > 1 && self.bytes() > self.teto_bytes {
+            if let Some(i) = (0..self.pontos.len()).min_by_key(|&i| self.pontos[i].uso) {
+                self.pontos.swap_remove(i);
+            }
         }
         true
     }
@@ -152,144 +209,206 @@ impl CachePrefixo {
     }
 }
 
+/// Quantas palavras do começo os dois textos têm iguais.
+fn comeco_igual(a: &[u32], b: &[u32]) -> usize {
+    a.iter().zip(b).take_while(|(x, y)| x == y).count()
+}
+
 /// Lê `prompt` numa conversa nova usando o cache: retoma do ponto mais fundo que serve,
-/// lê o resto palavra a palavra e guarda pontos novos a cada `passo` palavras.
+/// lê o resto em blocos e guarda um ponto em cada parada.
 ///
-/// Devolve o estado depois do prompt, os logits da última palavra e quantas palavras
-/// vieram do cache. `molde` é um estado zerado do modelo (usado quando nenhum ponto
-/// serve). O resultado é idêntico, bit a bit, ao de ler o prompt inteiro do zero.
+/// `ple_embs` tem um item por palavra do prompt. Devolve o estado depois do prompt, o fim
+/// da leitura e quantas palavras vieram do cache. `molde` é um estado zerado do modelo
+/// (usado quando nenhum ponto serve). O resultado é idêntico, bit a bit, ao de ler o
+/// prompt inteiro do zero.
 pub fn ler_com_prefixo(
     m: &ModeloMotor,
     molde: &EstadoMotor,
     cache: &mut CachePrefixo,
     prompt: &[u32],
-    ple: Option<&[f32]>,
-) -> Result<(EstadoMotor, Vec<f32>, usize), ErroPassada> {
-    if prompt.is_empty() {
+    ple_embs: &[Option<&[f32]>],
+    opcoes: Opcoes,
+) -> Result<(EstadoMotor, FimDaLeitura, usize), ErroPassada> {
+    if ple_embs.len() != prompt.len() {
         return Err(ErroPassada::Tamanho {
-            esperado: 1,
-            recebido: 0,
+            esperado: prompt.len(),
+            recebido: ple_embs.len(),
         });
     }
     let (inicio, mut e) = cache.buscar(prompt).unwrap_or_else(|| (0, molde.clone()));
-    let mut logits = Vec::new();
-    for (pos, &t) in prompt.iter().enumerate().skip(inicio) {
-        logits = tronco::passo(m, &mut e, t as usize, pos, ple)?.logits;
-        cache.guardar(&prompt[..=pos], &e);
+    let tokens: Vec<usize> = prompt.iter().map(|&t| t as usize).collect();
+    let mut lidas = inicio;
+    for parada in cache.paradas(prompt, inicio) {
+        let trecho = lidas..parada;
+        leitura::ler(
+            m,
+            &mut e,
+            &tokens[trecho.clone()],
+            lidas,
+            &ple_embs[trecho],
+            opcoes,
+        )?;
+        cache.guardar(&prompt[..parada], &e);
+        lidas = parada;
     }
-    Ok((e, logits, inicio))
+    // As paradas ficam antes do fim, então sempre sobra o que ler aqui.
+    let fim = leitura::ler(
+        m,
+        &mut e,
+        &tokens[lidas..],
+        lidas,
+        &ple_embs[lidas..],
+        opcoes,
+    )?;
+    cache.lembrar(prompt);
+    Ok((e, fim, inicio))
 }
 
 #[cfg(test)]
 mod testes {
     use super::*;
+    use crate::leitura::testes::{bits, bits_do_estado, modelo_com_qsa, ples, refs};
     use crate::tronco::passo;
-    use crate::tronco::testes::{com_qsa, do_gabarito, miniatura_teste, ple_emb_fixo, quantizar};
 
-    fn bits(v: &[f32]) -> Vec<u32> {
-        v.iter().map(|x| x.to_bits()).collect()
-    }
+    const OPCOES: Opcoes = Opcoes {
+        bloco: 3,
+        tarefas: 2,
+    };
 
-    fn modelo() -> ModeloMotor {
-        let mut g = miniatura_teste();
-        quantizar(&mut g);
-        let mut m = do_gabarito(&g);
-        com_qsa(&mut m);
-        m
-    }
-
-    /// Lê o prompt do zero e devolve os logits do fim e o estado.
-    fn do_zero(m: &ModeloMotor, prompt: &[u32], ple: &[f32]) -> (EstadoMotor, Vec<f32>) {
+    fn do_zero(
+        m: &ModeloMotor,
+        prompt: &[u32],
+        ples: &[Option<&[f32]>],
+    ) -> (EstadoMotor, Vec<u32>) {
         let mut e = EstadoMotor::novo(m);
         let mut logits = Vec::new();
         for (pos, &t) in prompt.iter().enumerate() {
-            logits = passo(m, &mut e, t as usize, pos, Some(ple))
-                .expect("passo")
-                .logits;
+            logits = bits(&passo(m, &mut e, t as usize, pos, ples[pos]).unwrap().logits);
         }
         (e, logits)
     }
 
-    #[test]
-    fn conversa_com_o_mesmo_comeco_retoma_e_da_o_mesmo_resultado() {
-        let m = modelo();
-        let ple = ple_emb_fixo();
-        let molde = EstadoMotor::novo(&m);
-        let mut cache = CachePrefixo::novo(4, usize::MAX).expect("cache");
-        let instrucoes: Vec<u32> = (0..10).map(|i| (i * 5 + 1) % 60).collect();
-        let mut a = instrucoes.clone();
-        a.extend([40, 2, 9]);
-        let mut b = instrucoes.clone();
-        b.extend([33, 12]);
-        let (_, la, veio_a) = ler_com_prefixo(&m, &molde, &mut cache, &a, Some(&ple)).expect("a");
-        assert_eq!(veio_a, 0);
-        // Pontos em 4, 8 e 12 palavras.
-        assert_eq!(cache.len(), 3);
-        let (mut eb, lb, veio_b) =
-            ler_com_prefixo(&m, &molde, &mut cache, &b, Some(&ple)).expect("b");
-        // As 10 palavras de instrução cobrem os pontos de 4 e 8; o de 12 já tem texto de a.
-        assert_eq!(veio_b, 8);
-        let (_, ref_a) = do_zero(&m, &a, &ple);
-        let (mut ref_eb, ref_b) = do_zero(&m, &b, &ple);
-        assert_eq!(bits(&la), bits(&ref_a));
-        assert_eq!(bits(&lb), bits(&ref_b));
-        // E a conversa continua igual depois de retomada.
-        for j in 0..3 {
-            let pos = b.len() + j;
-            let x = passo(&m, &mut eb, 7 + j, pos, Some(&ple)).expect("passo");
-            let y = passo(&m, &mut ref_eb, 7 + j, pos, Some(&ple)).expect("passo");
-            assert_eq!(bits(&x.logits), bits(&y.logits));
-        }
+    fn tamanhos(cache: &CachePrefixo) -> Vec<usize> {
+        let mut t: Vec<usize> = cache.pontos.iter().map(|p| p.tokens.len()).collect();
+        t.sort_unstable();
+        t
     }
 
     #[test]
-    fn comeco_diferente_nao_reaproveita_e_sobra_uma_palavra() {
-        let m = modelo();
-        let ple = ple_emb_fixo();
+    fn terceira_conversa_retoma_do_fim_das_instrucoes_comuns() {
+        let m = modelo_com_qsa();
         let molde = EstadoMotor::novo(&m);
-        let mut cache = CachePrefixo::novo(4, usize::MAX).expect("cache");
-        let a: Vec<u32> = vec![1, 2, 3, 4, 5, 6, 7, 8];
-        ler_com_prefixo(&m, &molde, &mut cache, &a, Some(&ple)).expect("a");
-        // Mesma primeira palavra trocada: nada serve.
-        let mut b = a.clone();
-        b[0] = 9;
-        assert!(cache.buscar(&b).is_none());
-        // O texto idêntico ao ponto de 8 não pode usar o ponto de 8 (sobra 1 para ler).
-        let (cobre, _) = cache.buscar(&a).expect("ponto de 4");
-        assert_eq!(cobre, 4);
-        // Palavras que não são múltiplo do passo não guardam.
-        assert!(!cache.guardar(&a[..3], &molde));
+        let ples = ples(16);
+        let ples = refs(&ples);
+        let mut cache = CachePrefixo::novo(2, 100, usize::MAX).unwrap();
+        let instrucoes: Vec<u32> = (0..10).map(|i| (i * 5 + 1) % 60).collect();
+        let conversas = [vec![40, 2, 9, 11, 7], vec![33, 12, 8], vec![21, 5, 30, 31]];
+        let mut vieram_do_cache = Vec::new();
+        for fim in conversas {
+            let prompt = [instrucoes.clone(), fim].concat();
+            let embs = &ples[..prompt.len()];
+            let (mut e, lido, inicio) =
+                ler_com_prefixo(&m, &molde, &mut cache, &prompt, embs, OPCOES).unwrap();
+            let (mut referencia, logits) = do_zero(&m, &prompt, embs);
+            assert_eq!(bits(&lido.logits), logits);
+            assert_eq!(bits_do_estado(&e), bits_do_estado(&referencia));
+            // E continua igual depois de retomada.
+            let pos = prompt.len();
+            let x = passo(&m, &mut e, 7, pos, ples[pos]).unwrap();
+            let y = passo(&m, &mut referencia, 7, pos, ples[pos]).unwrap();
+            assert_eq!(bits(&x.logits), bits(&y.logits));
+            vieram_do_cache.push(inicio);
+        }
+        // A primeira só deixou um ponto no fim dela (14). A segunda descobriu que as 10
+        // primeiras são comuns e deixou o ponto que a terceira usa.
+        assert_eq!(vieram_do_cache, [0, 0, 10]);
+        assert_eq!(tamanhos(&cache), [10, 12, 12, 14]);
+    }
+
+    #[test]
+    fn paradas_so_onde_servem() {
+        let mut cache = CachePrefixo::novo(2, 6, usize::MAX).unwrap();
+        let prompt: Vec<u32> = (0..15).collect();
+        assert_eq!(cache.paradas(&prompt, 0), [6, 12, 14]);
+        // Separa-se na palavra 9, que vira 8; e um texto que não tem nada igual.
+        cache.lembrar(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 50, 51]);
+        cache.lembrar(&[50, 51]);
+        assert_eq!(cache.paradas(&prompt, 0), [6, 8, 12, 14]);
+        assert_eq!(cache.paradas(&prompt, 8), [12, 14]);
+        // Sobra sempre uma palavra: num texto de 12, a última parada é a 10.
+        assert_eq!(cache.paradas(&prompt[..12], 0), [6, 8, 10]);
+        assert_eq!(cache.paradas(&prompt[..2], 0), [0usize; 0]);
+        assert_eq!(cache.paradas(&[], 0), [0usize; 0]);
+    }
+
+    #[test]
+    fn so_o_comeco_exato_serve_e_sobra_uma_palavra() {
+        let m = modelo_com_qsa();
+        let molde = EstadoMotor::novo(&m);
+        let mut cache = CachePrefixo::novo(4, 4, usize::MAX).unwrap();
+        assert!(cache.guardar(&[1, 2, 3, 4], &molde));
+        assert!(cache.guardar(&[1, 2, 3, 4, 5, 6, 7, 8], &molde));
+        assert!(cache.buscar(&[9, 2, 3, 4, 5]).is_none());
+        // O texto idêntico ao ponto de 8 não pode usar o ponto de 8.
+        let achado = |r: Option<(usize, EstadoMotor)>| r.map(|(n, _)| n);
+        assert_eq!(achado(cache.buscar(&[1, 2, 3, 4, 5, 6, 7, 8])), Some(4));
+        assert_eq!(achado(cache.buscar(&[1, 2, 3, 4, 5, 6, 7, 8, 9])), Some(8));
+        assert!(!cache.guardar(&[1, 2, 3], &molde));
         assert!(!cache.guardar(&[], &molde));
-        assert!(CachePrefixo::novo(0, 10).is_err());
-        assert!(ler_com_prefixo(&m, &molde, &mut cache, &[], Some(&ple)).is_err());
+        for (passo, espaco) in [(0, 4), (4, 0), (4, 6)] {
+            assert!(CachePrefixo::novo(passo, espaco, 10).is_err());
+        }
+        assert!(ler_com_prefixo(&m, &molde, &mut cache, &[], &[], OPCOES).is_err());
+        assert!(ler_com_prefixo(&m, &molde, &mut cache, &[1, 2], &[None], OPCOES).is_err());
     }
 
     #[test]
     fn teto_tira_o_usado_ha_mais_tempo_e_nunca_o_novo() {
-        let m = modelo();
-        let ple = ple_emb_fixo();
-        let (e4, _) = do_zero(&m, &[1, 2, 3, 4], &ple);
-        let tamanho = bytes_do_estado(&e4) + 16;
+        let m = modelo_com_qsa();
+        let ples = ples(4);
+        let (e4, _) = do_zero(&m, &[1, 2, 3, 4], &refs(&ples));
+        let tamanho = bytes_dos_estados([&e4]) + 16;
         // Cabem 2 pontos de 4 palavras.
-        let mut cache = CachePrefixo::novo(4, 2 * tamanho + tamanho / 2).expect("cache");
+        let mut cache = CachePrefixo::novo(4, 4, 2 * tamanho + tamanho / 2).unwrap();
         assert!(cache.guardar(&[1, 2, 3, 4], &e4));
         assert!(cache.guardar(&[5, 6, 7, 8], &e4));
         // Usar o primeiro faz o segundo virar o mais antigo.
         assert!(cache.buscar(&[1, 2, 3, 4, 9]).is_some());
         assert!(cache.guardar(&[9, 9, 9, 9], &e4));
-        assert_eq!(cache.len(), 2);
         assert!(cache.buscar(&[5, 6, 7, 8, 1]).is_none());
         assert!(cache.buscar(&[1, 2, 3, 4, 1]).is_some());
         assert!(cache.buscar(&[9, 9, 9, 9, 1]).is_some());
-        assert!(cache.bytes() <= 2 * tamanho + tamanho / 2);
-        // Um ponto que sozinho passa do teto não entra.
-        let mut pequeno = CachePrefixo::novo(4, tamanho - 1).expect("cache");
-        assert!(!pequeno.guardar(&[1, 2, 3, 4], &e4));
-        assert!(pequeno.is_empty());
+        assert_eq!(cache.bytes(), 2 * tamanho);
         // O mesmo texto guardado de novo troca o ponto, não duplica.
         assert!(cache.guardar(&[9, 9, 9, 9], &e4));
         assert_eq!(cache.len(), 2);
         cache.limpar();
         assert!(cache.is_empty());
+        // Um ponto que sozinho passa do teto não entra.
+        let mut pequeno = CachePrefixo::novo(4, 4, tamanho - 1).unwrap();
+        assert!(!pequeno.guardar(&[1, 2, 3, 4], &e4));
+        assert!(pequeno.is_empty());
+    }
+
+    #[test]
+    fn pagina_dividida_conta_uma_vez_so() {
+        let m = modelo_com_qsa();
+        let ples = ples(130);
+        let tokens: Vec<u32> = (0..130).map(|i| (i * 7 + 3) % 60).collect();
+        let (a, _) = do_zero(&m, &tokens, &refs(&ples));
+        let mut b = a.clone();
+        passo(&m, &mut b, 5, 130, Some(&ples[0])).unwrap();
+        let paginas_de_a: usize =
+            a.kv.iter()
+                .flatten()
+                .map(|kv| {
+                    let (k, v) = kv.paginas();
+                    let indice = kv.indexador().0.paginas();
+                    (k.cheias()[0].len() + v.cheias()[0].len() + indice.cheias()[0].len()) * 4
+                })
+                .sum();
+        assert!(paginas_de_a > 0);
+        let sozinhos = bytes_dos_estados([&a]) + bytes_dos_estados([&b]);
+        assert_eq!(bytes_dos_estados([&a, &b]), sozinhos - paginas_de_a);
     }
 }

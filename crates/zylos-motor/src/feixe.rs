@@ -14,9 +14,9 @@ pub const FEIXE: usize = 8;
 /// Toda linha tem de ter pelo menos `x.len()` valores.
 pub fn produtos<'a>(x: &[f32], linha: impl Fn(usize) -> &'a [f32], saida: &mut [f32]) {
     let n = x.len();
-    let mut feixes = saida.chunks_exact_mut(FEIXE);
+    let (feixes, resto) = saida.as_chunks_mut::<FEIXE>();
     let mut j = 0;
-    for feixe in &mut feixes {
+    for feixe in feixes {
         let linhas: [&[f32]; FEIXE] = std::array::from_fn(|r| &linha(j + r)[..n]);
         let mut somas = [0.0f32; FEIXE];
         for (i, &xi) in x.iter().enumerate() {
@@ -24,10 +24,10 @@ pub fn produtos<'a>(x: &[f32], linha: impl Fn(usize) -> &'a [f32], saida: &mut [
                 *soma += l[i] * xi;
             }
         }
-        feixe.copy_from_slice(&somas);
+        *feixe = somas;
         j += FEIXE;
     }
-    for (r, s) in feixes.into_remainder().iter_mut().enumerate() {
+    for (r, s) in resto.iter_mut().enumerate() {
         let mut soma = 0.0f32;
         for (&l, &xi) in linha(j + r)[..n].iter().zip(x) {
             soma += l * xi;
