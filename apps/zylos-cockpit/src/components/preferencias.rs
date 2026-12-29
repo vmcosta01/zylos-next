@@ -74,7 +74,7 @@ pub fn PainelPreferencias() -> impl IntoView {
                     }>{crate::t!("Abrir o assistente", "Open the wizard")}</button>
             </Secao>
             <Secao titulo={crate::t!("Aparência e idioma", "Appearance and language")}><Aparencia /></Secao>
-            <Secao titulo={crate::t!("Robôs dos bots", "Bot robots")}><super::extra_host::ExtraPorChave chave="config-robos" /></Secao>
+            <Secao titulo={crate::t!("Robôs dos bots", "Bots' robots")}><super::extra_host::ExtraPorChave chave="config-robos" /></Secao>
             <Secao titulo={crate::t!("Provedores e chaves", "Providers and keys")}><ListaProvedores escolha=escolha /></Secao>
             <Secao titulo={crate::t!("Modelo padrão", "Default model")}><super::extra_host::ExtraPorChave chave="modelo-padrao" /></Secao>
             <Secao titulo={crate::t!("Busca na web", "Web search")}><super::extra_host::ExtraPorChave chave="config-busca" /></Secao>
