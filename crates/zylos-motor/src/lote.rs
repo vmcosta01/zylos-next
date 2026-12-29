@@ -89,19 +89,8 @@ fn preparar(
 /// Fluxos iniciais de um token: o embedding replicado nos `hc` fluxos.
 fn fluxos_iniciais(m: &ModeloMotor, token: usize) -> Result<Vec<f32>, ErroPassada> {
     let dim = m.dim;
-    let erro = ErroPassada::Tamanho {
-        esperado: dim,
-        recebido: token,
-    };
-    let inicio = token.checked_mul(dim).ok_or(ErroPassada::Tamanho {
-        esperado: dim,
-        recebido: token,
-    })?;
-    let fim = inicio.checked_add(dim).ok_or(ErroPassada::Tamanho {
-        esperado: dim,
-        recebido: token,
-    })?;
-    let emb = m.embed.get(inicio..fim).ok_or(erro)?;
+    let emb = m.embedding(token)?;
+    let emb = emb.as_slice();
     let mut res = vec![0.0f32; m.hc * dim];
     for s in 0..m.hc {
         res[s * dim..(s + 1) * dim].copy_from_slice(emb);

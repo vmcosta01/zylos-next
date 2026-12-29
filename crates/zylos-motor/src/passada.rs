@@ -41,6 +41,24 @@ impl MatrizQ4k {
         self.colunas
     }
 
+    /// Desquantiza só a linha `i` (por exemplo, o embedding de um token).
+    pub fn linha(&self, i: usize) -> Result<Vec<f32>, ErroPassada> {
+        if i >= self.linhas {
+            return Err(ErroPassada::Tamanho {
+                esperado: self.linhas,
+                recebido: i,
+            });
+        }
+        let por_linha = (self.colunas / 256) * 144;
+        let mut saida = vec![0.0f32; self.colunas];
+        crate::quant::desquantizar(
+            crate::quant::TipoQuant::Q4K,
+            &self.bytes[i * por_linha..(i + 1) * por_linha],
+            &mut saida,
+        )?;
+        Ok(saida)
+    }
+
     pub fn desquantizada(&self) -> Result<Vec<f32>, ErroPassada> {
         let mut saida = vec![0.0f32; self.linhas * self.colunas];
         for linha in 0..self.linhas {

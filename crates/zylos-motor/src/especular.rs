@@ -144,17 +144,8 @@ pub fn passo_mtp(
             recebido: 1,
         });
     }
-    let inicio = token.checked_mul(dim).ok_or(ErroPassada::Tamanho {
-        esperado: dim,
-        recebido: token,
-    })?;
-    let emb = m
-        .embed
-        .get(inicio..inicio.saturating_add(dim))
-        .ok_or(ErroPassada::Tamanho {
-            esperado: m.vocab,
-            recebido: token,
-        })?;
+    let emb = m.embedding(token)?;
+    let emb = emb.as_slice();
     // 1-3. [enorm(e) ; hnorm(h)_s] projetado por fluxo.
     let e_norm = rms_norm(emb, &p.enorm, p.eps);
     let mut res_hc = vec![0.0f32; tamanho];

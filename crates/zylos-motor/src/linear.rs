@@ -71,6 +71,25 @@ impl Linear {
         matches!(self, Self::Q4k(_))
     }
 
+    /// Linha `i` dos pesos em `f32` (para tabelas de embedding).
+    pub fn linha(&self, i: usize) -> Result<Vec<f32>, ErroPassada> {
+        if i >= self.linhas() {
+            return Err(ErroPassada::Tamanho {
+                esperado: self.linhas(),
+                recebido: i,
+            });
+        }
+        match self {
+            Self::F32 { colunas, pesos, .. } => Ok(pesos[i * colunas..(i + 1) * colunas].to_vec()),
+            Self::Q4k(m) => m.linha(i),
+            Self::Blocos(m) => {
+                let mut saida = vec![0.0f32; m.colunas()];
+                m.linha(i, &mut saida)?;
+                Ok(saida)
+            }
+        }
+    }
+
     /// Multiplica a matriz pelos pesos de entrada `x`.
     pub fn matvec(&self, x: &[f32]) -> Result<Vec<f32>, ErroPassada> {
         if x.len() != self.colunas() {
@@ -189,6 +208,19 @@ mod testes {
             l.matvec(&x[..31]),
             Err(ErroPassada::Tamanho { .. })
         ));
+        let tudo = m.desquantizada().unwrap();
+        assert_eq!(l.linha(1).unwrap(), tudo[32..64].to_vec());
+        assert!(l.linha(2).is_err());
+        // Q4K e F32: a linha é a mesma da matriz inteira.
+        let pesos: Vec<f32> = (0..512).map(|i| (i as f32 * 0.37).sin()).collect();
+        let q = Linear::quantizando(&pesos, 2, 256).unwrap();
+        let Linear::Q4k(mq) = &q else { unreachable!() };
+        assert_eq!(
+            q.linha(1).unwrap(),
+            mq.desquantizada().unwrap()[256..].to_vec()
+        );
+        let f = Linear::f32(&pesos, 2, 256).unwrap();
+        assert_eq!(f.linha(0).unwrap(), pesos[..256].to_vec());
     }
 
     /// LCG determinístico para os testes.

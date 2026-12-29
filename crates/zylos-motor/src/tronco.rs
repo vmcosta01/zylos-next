@@ -46,13 +46,28 @@ pub struct ModeloMotor {
     /// Tamanho do vocabulário.
     pub vocab: usize,
     /// Tabela de embeddings `[vocab × dim]`, linha `t` = embedding do token `t`.
-    pub embed: Vec<f32>,
+    /// Fica no formato do arquivo (no Qwen4 real, Q8_0) e só a linha do token
+    /// é desquantizada.
+    pub embed: Linear,
     /// Camadas do tronco, em ordem.
     pub camadas: Vec<CamadaMotor>,
     /// Mistura de entrada da cabeça final.
     pub hc_saida: PesosHcMotor,
     /// Cabeça de logits `[vocab × dim]`.
     pub lm_head: Linear,
+}
+
+impl ModeloMotor {
+    /// Embedding do token (linha da tabela), com erro se o token não existe.
+    pub fn embedding(&self, token: usize) -> Result<Vec<f32>, ErroPassada> {
+        if token >= self.vocab || self.embed.colunas() != self.dim {
+            return Err(ErroPassada::Tamanho {
+                esperado: self.vocab,
+                recebido: token,
+            });
+        }
+        self.embed.linha(token)
+    }
 }
 
 /// Estado entre tokens, um item por camada (None quando a camada não usa).
@@ -187,21 +202,8 @@ pub fn passo(
     let dim = m.dim;
     let hc = m.hc;
     // 4.1 Token embedding (sem sqrt(d)) -> replicado nos fluxos hc.
-    let inicio = token.checked_mul(dim).ok_or(ErroPassada::Tamanho {
-        esperado: dim,
-        recebido: token,
-    })?;
-    let fim = inicio.checked_add(dim).ok_or(ErroPassada::Tamanho {
-        esperado: dim,
-        recebido: token,
-    })?;
-    if fim > m.embed.len() {
-        return Err(ErroPassada::Tamanho {
-            esperado: dim,
-            recebido: token,
-        });
-    }
-    let emb = &m.embed[inicio..fim];
+    let emb = m.embedding(token)?;
+    let emb = emb.as_slice();
     let mut res_hc = vec![0.0f32; hc * dim];
     for s in 0..hc {
         res_hc[s * dim..(s + 1) * dim].copy_from_slice(emb);
@@ -480,7 +482,7 @@ pub(crate) mod testes {
             dim,
             hc,
             vocab: cfg.vocab,
-            embed: g.embed.clone(),
+            embed: Linear::f32(&g.embed, cfg.vocab, dim).expect("embed"),
             camadas,
             hc_saida,
             lm_head: Linear::quantizando(&g.lm_head, cfg.vocab, dim).expect("lm_head"),
