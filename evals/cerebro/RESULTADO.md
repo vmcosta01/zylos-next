@@ -203,4 +203,15 @@ Medido no mesmo PC em 29/12/2026, com o modelo de verdade, na lista fechada de `
 | curta | 19 de 20 | 19 | 20 |
 | frase | 5 de 20 | 17 | 19 |
 
-As dez perguntas do teste que tinha falhado passaram: a conversa certa ficou entre as 3 primeiras em todas, e em primeiro em 8. O ponto fraco são as frases: qualquer palavra em comum com outra conversa põe essa outra na frente. As 36 perguntas públicas ainda não foram medidas de novo depois desta mudança.
+As dez perguntas do teste que tinha falhado passaram: a conversa certa ficou entre as 3 primeiras em todas, e em primeiro em 8. O ponto fraco são as frases: qualquer palavra em comum com outra conversa põe essa outra na frente.
+
+### As 36 perguntas públicas, sem a nota mínima
+
+Medido em 29/12/2026 com o mesmo código em duas máquinas (perguntas certas entre os 8 primeiros):
+
+| máquina | busca de conversas | lista única | vetores das 1.242 trocas |
+|---|---|---|---|
+| nuvem, processador com AVX-512 | 33 de 36 (MRR 0,707) | 33 de 36 (0,578) | 829 s |
+| CI, máquina lenta | 32 de 36 (MRR 0,661) | 31 de 36 (0,540) | 4.390 s |
+
+Na primeira, tirar a nota mínima não perdeu nenhuma pergunta: são as mesmas contagens de 27 e 28/12. O 31 do CI fica abaixo do aceite (32). A causa provável é o processador sorteado: sem AVX-512 o motor do modelo arredonda diferente e os vetores mudam, defeito que o PR #660 conserta. Falta repetir no CI com ele. As perguntas curtas deram 39 de 40 no CI e 38 de 40 na outra máquina.
