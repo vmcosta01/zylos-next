@@ -384,6 +384,7 @@ impl Acervo {
     }
 
     /// Troca a linha de base (norma → verbetes de quando estava completa).
+    #[cfg(test)]
     pub fn com_linha_de_base(mut self, base: HashMap<String, usize>) -> Self {
         self.linha_de_base = base;
         self

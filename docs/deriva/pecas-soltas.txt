@@ -281,13 +281,7 @@ zylos-integrations NotionAdapter::with_calendar_database
 zylos-integrations SpecRegistry::from_map
 zylos-integrations SpecRegistry::slugs
 zylos-integrations de_openapi
-zylos-juridico Acervo::com_linha_de_base
-zylos-juridico Fontes::reabrir
-zylos-juridico Indice::em_memoria_de
 zylos-juridico cruza_camada_visual
-zylos-juridico fragilidades
-zylos-juridico perda_de_atribuicao
-zylos-juridico proximo_dia_util
 zylos-juridico verifica_recortes
 zylos-live-comm AgUiEvent::approval_request
 zylos-live-comm AgUiEvent::approval_response
