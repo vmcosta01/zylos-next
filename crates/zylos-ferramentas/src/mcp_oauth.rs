@@ -38,7 +38,7 @@ pub struct Tokens {
     pub client_id: String,
     #[serde(default)]
     pub client_secret: Option<String>,
-    /// URL canônica do servidor MCP (o `resource` dos pedidos).
+    /// URL canônica do servidor MCP (o `resource` dos pedidos); vazia no login direto.
     pub recurso: String,
     #[serde(default)]
     pub escopo: Option<String>,
@@ -493,8 +493,10 @@ pub fn url_autorizacao(
             .append_pair("redirect_uri", redirect_uri)
             .append_pair("code_challenge", desafio)
             .append_pair("code_challenge_method", "S256")
-            .append_pair("state", estado)
-            .append_pair("resource", recurso);
+            .append_pair("state", estado);
+        if !recurso.is_empty() {
+            q.append_pair("resource", recurso);
+        }
         if let Some(e) = escopo.filter(|e| !e.is_empty()) {
             q.append_pair("scope", e);
         }
@@ -551,8 +553,10 @@ pub async fn trocar_codigo(
         ("redirect_uri", redirect_uri),
         ("client_id", client_id),
         ("code_verifier", verificador),
-        ("resource", recurso),
     ];
+    if !recurso.is_empty() {
+        form.push(("resource", recurso));
+    }
     if let Some(s) = client_secret {
         form.push(("client_secret", s));
     }
@@ -579,8 +583,10 @@ pub async fn renovar(cliente: &reqwest::Client, t: &Tokens) -> Result<Tokens, St
         ("grant_type", "refresh_token"),
         ("refresh_token", refresh),
         ("client_id", t.client_id.as_str()),
-        ("resource", t.recurso.as_str()),
     ];
+    if !t.recurso.is_empty() {
+        form.push(("resource", t.recurso.as_str()));
+    }
     if let Some(s) = &t.client_secret {
         form.push(("client_secret", s.as_str()));
     }
@@ -770,11 +776,7 @@ pub async fn entrar(
     nome_valido(servidor)?;
     // O token iria depois em texto aberto: servidor MCP remoto só por https.
     endpoint_seguro(url_mcp)?;
-    let cliente = reqwest::Client::builder()
-        .timeout(Duration::from_secs(30))
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .map_err(|e| e.to_string())?;
+    let cliente = cliente_do_login()?;
     let recurso = recurso_canonico(url_mcp)?;
     let r = cliente
         .post(url_mcp)
@@ -802,6 +804,29 @@ pub async fn entrar(
         .and_then(|v| v.to_str().ok())
         .map(str::to_string);
     let meta = descobrir(&cliente, url_mcp, www.as_deref()).await?;
+    entrar_em(servidor, &meta, &recurso, opcoes, abrir, mostrar_codigo).await
+}
+
+fn cliente_do_login() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .timeout(Duration::from_secs(30))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|e| e.to_string())
+}
+
+/// O login num servidor de autorização já conhecido. `recurso` vazio = não é um servidor MCP.
+pub async fn entrar_em(
+    servidor: &str,
+    meta: &Metadados,
+    recurso: &str,
+    opcoes: &OpcoesLogin,
+    abrir: impl Fn(&str),
+    mostrar_codigo: impl Fn(&str),
+) -> Result<Tokens, String> {
+    nome_valido(servidor)?;
+    let cliente = cliente_do_login()?;
+    let client_id = opcoes.client_id.as_deref().filter(|c| !c.is_empty());
     let ouvinte = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .map_err(|e| format!("não abri a porta local para a volta do login: {e}"))?;
@@ -831,12 +856,12 @@ pub async fn entrar(
     };
     let escopo = (!escopos.is_empty()).then(|| escopos.join(" "));
     abrir(&url_autorizacao(
-        &meta,
+        meta,
         &client_id,
         &redirect_uri,
         &desafio,
         &estado,
-        &recurso,
+        recurso,
         escopo.as_deref(),
         &opcoes.extras,
     ));
@@ -933,13 +958,13 @@ pub async fn entrar(
     .map_err(|_| "o login não terminou em 5 minutos".to_string())??;
     let tokens = trocar_codigo(
         &cliente,
-        &meta,
+        meta,
         &client_id,
         client_secret.as_deref(),
         &codigo,
         &verificador,
         &redirect_uri,
-        &recurso,
+        recurso,
     )
     .await?;
     gravar(servidor, &tokens)?;

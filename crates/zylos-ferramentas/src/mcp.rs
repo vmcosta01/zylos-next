@@ -196,6 +196,9 @@ pub struct ConfigServidor {
     pub sha256_comando: Option<String>,
 }
 
+/// Até aqui, uma espera pedida pelo servidor (`Retry-After`) é tratada como falha passageira.
+const ESPERA_CURTA_S: u64 = 60;
+
 /// Parâmetros da URL de autorização que o próprio login define.
 const EXTRAS_RESERVADOS: [&str; 8] = [
     "response_type",
@@ -448,6 +451,8 @@ pub struct ClienteMcp {
     /// Catálogo de skills deste servidor (F47.6): de cada cliente, nunca dividido com outro
     /// servidor de mesmo nome (outro projeto ou inquilino).
     skills: crate::mcp_skills::Cache,
+    /// O nome de cada conta ou publicação que o serviço já mostrou (93.12).
+    rotulos: crate::mcp_alvo::Rotulos,
 }
 
 /// Uma pergunta que um servidor MCP faz à pessoa no meio de uma chamada
@@ -1003,6 +1008,7 @@ impl ClienteMcp {
             criado,
             chamadores,
             skills: Default::default(),
+            rotulos: Default::default(),
         };
         // Só anuncia que sabe perguntar à pessoa quando há quem pergunte. `form` explícito: os
         // servidores do Google recusam pedir confirmação (ex.: apagar evento) sem ele.
@@ -1190,8 +1196,26 @@ impl ClienteMcp {
         if status.is_success() && id.is_some() && tipo.contains("text/event-stream") {
             return self.ler_sse(&mut r, id.unwrap_or_default()).await.map(Some);
         }
+        let espera = r
+            .headers()
+            .get(reqwest::header::RETRY_AFTER)
+            .and_then(|v| v.to_str().ok()?.parse::<u64>().ok());
         let corpo = r.text().await.map_err(|e| erro(e.to_string()))?;
         self.rastro_chegou(&corpo);
+        // Espera curta segue como falha passageira, que se repete sozinha. A longa vira o aviso
+        // de limite, pelo mesmo caminho da recusa que vem dentro da resposta.
+        if let (reqwest::StatusCode::TOO_MANY_REQUESTS, Some(s), Some("tools/call")) =
+            (status, espera, msg.get("method").and_then(Value::as_str))
+        {
+            if s > ESPERA_CURTA_S {
+                let texto = format!("Too Many Requests; dá para tentar de novo em {s} segundos.");
+                return Ok(Some(json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "result": {"isError": true, "content": [{"type": "text", "text": texto}]}
+                })));
+            }
+        }
         if !status.is_success() {
             let t: String = corpo.chars().take(200).collect();
             return Err(erro(format!(
@@ -1573,7 +1597,21 @@ impl ClienteMcp {
                     _ => None,
                 })
                 .collect();
-            return Err(ErroFerramenta::falhou(texto.join("\n")));
+            let texto = texto.join("\n");
+            return match crate::mcp_alvo::aviso_de_limite(&self.nome, &texto) {
+                Some(aviso) => Ok(Saida::texto(aviso)),
+                None => Err(ErroFerramenta::falhou(texto)),
+            };
+        }
+        match r.get("structuredContent") {
+            Some(s) => self.rotulos.aprender(s),
+            None => partes.iter().for_each(|p| {
+                if let Parte::Texto { texto } = p {
+                    if let Ok(v) = serde_json::from_str(texto) {
+                        self.rotulos.aprender(&v);
+                    }
+                }
+            }),
         }
         Ok(Saida {
             partes,
@@ -1597,6 +1635,13 @@ impl Ferramenta for FerramentaMcp {
     }
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
         chamar_com_referencias(&self.cliente, &self.nome_original, a, ctx).await
+    }
+    /// A ação já pede aprovação: aqui só se diz, em palavras, em que conta e a que horas.
+    async fn aprovacao_pelo_alvo(&self, a: &Value, _: &crate::Cancelamento) -> Option<String> {
+        if !self.perfil.aprovacao_obrigatoria {
+            return None;
+        }
+        self.cliente.rotulos.descrever(a)
     }
 }
 

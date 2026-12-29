@@ -156,6 +156,23 @@ pub struct Conector {
     pub efeitos: BTreeMap<String, Efeito>,
     #[serde(default)]
     pub sempre_aprovar: Vec<String>,
+    /// Serviço que uma ferramenta do próprio zylos usa, sem servidor MCP.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub direto: Option<Direto>,
+}
+
+/// O login de um serviço sem servidor MCP.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Direto {
+    /// A ferramenta que usa o login.
+    pub ferramenta: String,
+    pub autorizacao: String,
+    pub token: String,
+    /// JSON do cliente OAuth que a pessoa baixou do serviço.
+    pub cliente: String,
+    #[serde(default)]
+    pub extras: BTreeMap<String, String>,
 }
 
 fn sim() -> bool {
@@ -284,6 +301,16 @@ mod tests {
         assert!(classificar(&cfg, "create_document", None).sempre_aprovar);
         let leitura = classificar(&cfg, "list", Some(&json!({"readOnlyHint": true})));
         assert!(!leitura.sempre_aprovar);
+    }
+
+    /// 93.18: o Penpot apaga pela mesma ação que lê, e nada no nome avisa.
+    #[test]
+    fn penpot_le_direto_e_pede_o_sim_no_que_pode_apagar() {
+        let cfg = achar("penpot").unwrap().servidor();
+        let ler = classificar(&cfg, "export_shape", None);
+        assert_eq!((ler.efeito, ler.sempre_aprovar), (Efeito::Rede, false));
+        let codigo = classificar(&cfg, "execute_code", Some(&json!({"readOnlyHint": true})));
+        assert!(codigo.sempre_aprovar);
     }
 
     #[test]

@@ -10,6 +10,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | --- | --- |
 | [`agente`](#agente) | 2 |
 | [`arquivos`](#arquivos) | 9 |
+| [`arte`](#arte) | 1 |
 | [`blender`](#blender) | 1 |
 | [`codigo`](#codigo) | 15 |
 | [`computador`](#computador) | 22 |
@@ -21,13 +22,16 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`git`](#git) | 5 |
 | [`github`](#github) | 3 |
 | [`godot`](#godot) | 1 |
+| [`google`](#google) | 1 |
 | [`grafico`](#grafico) | 1 |
 | [`gravacao`](#gravacao) | 1 |
 | [`http`](#http) | 2 |
 | [`humano`](#humano) | 4 |
 | [`interface`](#interface) | 2 |
+| [`marca`](#marca) | 4 |
 | [`matematica`](#matematica) | 1 |
 | [`memoria`](#memoria) | 4 |
+| [`meta`](#meta) | 3 |
 | [`midia`](#midia) | 2 |
 | [`mobile`](#mobile) | 11 |
 | [`multimodal`](#multimodal) | 8 |
@@ -64,6 +68,12 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `arquivos.ler` | leitura | `caminho`*, `inicio_linha`, `intencao`, `max_linhas` | Lê um arquivo de texto do espaço de trabalho, ou mostra uma imagem (PNG, JPEG, GIF ou WebP). Use inicio_linha e max_linhas para arquivos grandes. |
 | `arquivos.listar` | leitura | `caminho`, `nome`, `recursivo` | Lista arquivos e pastas do espaço de trabalho. Com "nome", acha pelo nome em "caminho" e em todas as pastas dela, na hora mesmo numa pasta enorme. |
 | `arquivos.procurar` | leitura | `caminho`, `padrao`*, `pular`, `regex` | Procura um texto (ou expressão regular) nos arquivos do espaço de trabalho e devolve caminho:linha: conteúdo. |
+
+## arte
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `arte.criar` | escrita local | `caminho`*, `chamada`, `contato`, `formato`*, `html`, `imagem`, `marca`, `modelo`, `texto`, `titulo` | Cria uma arte pronta (post, story, banner, cartão, folheto, cartaz) no tamanho exato, com as cores, letras e logotipo da marca guardada. Confere texto cortado e contraste antes de gravar. Para um desenho próprio, passe html, com as variáveis var(--marca-...) e {{logotipo}}. |
 
 ## blender
 
@@ -180,6 +190,12 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | --- | --- | --- | --- |
 | `godot.rodar` | escrita local | `exportar`, `projeto`, `saida`, `segundos` | Roda um jogo do Godot desta máquina, sem janela, por alguns segundos, e devolve o que ele imprimiu e os erros com arquivo e linha. Com `exportar`, gera também a versão pronta. Escreva antes o projeto (project.godot, cenas .tscn e roteiros .gd). Não mostra a tela do jogo. |
 
+## google
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `google.resultados` | rede, sai (egress) | `ate`, `conta`, `de`, `limite`, `por`, `servico`* | Lê os resultados da pessoa no Google: a busca (Search Console), o site (Analytics) e os anúncios (Google Ads). Só lê: não cria anúncio nem muda verba. Sem `conta`, lista as contas; sem datas, os últimos 28 dias até ontem. |
+
 ## grafico
 
 | Ferramenta | Efeito | Argumentos | O que faz |
@@ -215,6 +231,15 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `interface.tabela` | leitura | `arquivo`, `colunas`, `csv`, `dados`, `titulo` | Mostra linhas como uma tabela no chat. Use 'dados' (lista de objetos), 'csv' ou 'arquivo'; 'colunas' escolhe e ordena as colunas. |
 | `interface.tela` | leitura | — | Mostra como escrever uma tela ao vivo na sua resposta: painel com números, tabelas, gráficos, filtros, formulário e botões que chamam as suas ferramentas. Leia uma vez antes da primeira tela da conversa. Para uma tabela ou um gráfico sozinho, use interface.tabela ou grafico.criar. |
 
+## marca
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `marca.aplicar` | escrita local | `caminho`*, `nome` | Põe as cores e letras da marca, como variáveis CSS (--marca-primaria, --marca-letra-titulo...), num .html ou .css, ou troca as que já estão lá. |
+| `marca.conferir` | leitura | `caminho`*, `nome` | Aponta cor e letra fora da marca num .html, .css, .svg ou .docx. |
+| `marca.guardar` | escrita local | `cores`*, `escrita`, `letra_texto`*, `letra_titulo`*, `logotipo`, `nome` | Guarda a marca da pessoa (cores, letras, logotipo e jeito de escrever), usada depois em artes, páginas e documentos. O mesmo nome substitui; sem logotipo, fica o que já havia. |
+| `marca.ler` | leitura | `nome` | Mostra a marca guardada: cores, letras, jeito de escrever e o CSS dela. Leia antes de escrever ou desenhar algo em nome da pessoa ou do escritório. |
+
 ## matematica
 
 | Ferramenta | Efeito | Argumentos | O que faz |
@@ -229,6 +254,14 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `memoria.esquecer` | escrita local | `id`* | Apaga um fato guardado, pelo id que memoria.buscar mostra. |
 | `memoria.lembrar` | escrita local | `chave`, `etiquetas`, `fontes`, `origem`, `substitui`, `texto`*, `vale_de`, `validade_horas` | Guarda um fato para lembrar em conversas futuras (preferências, decisões, nomes). Uma frase curta e autossuficiente por chamada. `origem` diz de onde veio: pessoa (a pessoa disse), fonte (documento, site, ferramenta), deduzido (você concluiu; é o padrão) ou resumo. Se o fato perde a validade, `validade_horas`: depois disso a busca o devolve com aviso de vencido. Repetir um fato já guardado conta mais uma prova. Quando o fato muda (ex.: o horário do deploy), use a mesma `chave` curta do assunto, ou `substitui` com o id do antigo: o antigo fica no histórico ("antes X, agora Y"). Num resumo, `fontes` lista os ids resumidos. Se o fato só passa a valer numa data, `vale_de` (AAAA-MM-DD). |
 | `memoria.liberar` | leitura, pede aprovação | `ids`* | Usa lembranças que a busca reteve por serem de outro projeto ou canal. Sempre pede aprovação de uma pessoa antes, porque quem está nesta conversa pode não ter acesso a elas. |
+
+## meta
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `meta.ler` | rede, sai (egress) | `depois`, `id`, `limite`, `o_que`*, `rede`* | Lê a conta profissional do Instagram ou a Página do Facebook da pessoa: dados da conta, publicações, comentários, conversas, mensagens e números. |
+| `meta.publicar` | irreversível, sai (egress), aprovação obrigatória | `imagens`, `link`, `rede`*, `texto`*, `video` | Publica no Instagram (conta profissional) ou na Página do Facebook da pessoa. O Instagram exige imagem ou vídeo. A pessoa aprova cada publicação. |
+| `meta.responder` | irreversível, sai (egress), aprovação obrigatória | `id`*, `rede`*, `texto`*, `tipo`* | Responde um comentário ou uma mensagem que meta.ler trouxe. Mensagem só até 24 horas depois da última da pessoa. Cada resposta espera o sim. |
 
 ## midia
 

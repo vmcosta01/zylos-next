@@ -168,6 +168,56 @@ url = "https://huggingface.co/mcp"
 login = false
 
 [[conector]]
+id = "buffer"
+nome = "Buffer"
+area = "trabalho"
+para_que = "Agendar e publicar em várias redes sociais e ver os resultados."
+para_que_en = "Schedule and publish to several social networks and see the results."
+custo = "Tem plano grátis, com limite de publicações na fila por conta e de pedidos por mês."
+custo_en = "Has a free plan, with a limit of queued posts per channel and of requests per month."
+url = "https://mcp.buffer.com/mcp"
+sempre_aprovar = ["*"]
+
+[[conector]]
+id = "google_resultados"
+nome = "Google: resultados do site, da busca e dos anúncios"
+area = "trabalho"
+para_que = "Ler os números do Search Console, do Analytics e do Google Ads. Não cria nem muda anúncio."
+para_que_en = "Read the numbers from Search Console, Analytics and Google Ads. Never creates or changes an ad."
+custo = "Grátis. Usa o mesmo projeto do Google Cloud dos outros serviços do Google; o Google Ads pede uma liberação à parte."
+custo_en = "Free. Uses the same Google Cloud project as the other Google services; Google Ads needs a separate approval."
+url = "https://www.googleapis.com"
+escopos = [
+    "https://www.googleapis.com/auth/webmasters.readonly",
+    "https://www.googleapis.com/auth/analytics.readonly",
+    "https://www.googleapis.com/auth/adwords",
+]
+
+[conector.direto]
+ferramenta = "google.resultados"
+autorizacao = "https://accounts.google.com/o/oauth2/v2/auth"
+token = "https://oauth2.googleapis.com/token"
+cliente = "~/.zylos/google-cliente.json"
+extras = { access_type = "offline", prompt = "consent" }
+
+# `execute_code` lê, muda e apaga com o mesmo nome: pede o sim a cada uso.
+[[conector]]
+id = "penpot"
+nome = "Penpot"
+area = "imagem_video"
+para_que = "Criar e alterar telas no arquivo que estiver aberto no Penpot."
+para_que_en = "Create and change screens in the file that is open in Penpot."
+custo = "Tem plano grátis. A aba do Penpot precisa ficar aberta, com MCP, Connect ligado."
+custo_en = "Has a free plan. The Penpot tab must stay open, with MCP, Connect on."
+url = "https://design.penpot.app/mcp/stream"
+sempre_aprovar = ["execute_code", "submit_feedback"]
+
+[conector.efeitos]
+high_level_overview = "rede"
+penpot_api_info = "rede"
+export_shape = "rede"
+
+[[conector]]
 id = "canva"
 nome = "Canva"
 area = "imagem_video"

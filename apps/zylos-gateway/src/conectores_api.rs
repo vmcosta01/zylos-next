@@ -23,7 +23,7 @@ use serde_json::{json, Value};
 use tokio::sync::oneshot;
 use zylos_ferramentas::conectores::{achar, catalogo, Conector, TipoAcao};
 use zylos_ferramentas::mcp::{ArquivoMcp, ConfigServidor};
-use zylos_ferramentas::mcp_oauth::{self, OpcoesLogin};
+use zylos_ferramentas::mcp_oauth::{self, Metadados, OpcoesLogin};
 
 use crate::execucoes_api::ExecucoesState;
 use crate::ferramentas_api::{alterar_arquivo, caminho, problema, recarregar, StatusServidor};
@@ -90,15 +90,14 @@ fn estado(
 }
 
 /// Quantas ações do conector leem, escrevem e apagam.
-fn acoes(st: &ExecucoesState, id: &str) -> Value {
-    let prefixo = format!("mcp.{id}.");
+fn acoes(st: &ExecucoesState, c: &Conector) -> Value {
+    let e_dele = |n: &str| match &c.direto {
+        Some(d) => n == d.ferramenta,
+        None => n.starts_with(&format!("mcp.{}.", c.id)),
+    };
     let (mut le, mut escreve, mut apaga) = (0, 0, 0);
     if let Ok(r) = st.ferramentas.read() {
-        for p in r
-            .nomes()
-            .filter(|n| n.starts_with(&prefixo))
-            .filter_map(|n| r.perfil(n))
-        {
+        for p in r.nomes().filter(|n| e_dele(n)).filter_map(|n| r.perfil(n)) {
             match TipoAcao::from(p.efeito) {
                 TipoAcao::Le => le += 1,
                 TipoAcao::Escreve => escreve += 1,
@@ -118,15 +117,23 @@ async fn get_conectores(State(st): State<ExecucoesState>, _quem: IdentidadeAdmin
     let lista: Vec<Value> = catalogo()
         .iter()
         .map(|c| {
-            let no_arquivo = arquivo
-                .servidores
-                .iter()
-                .any(|s| s.ligado && e_do_conector(s, c));
-            let (estado, falha) = estado(mcp.logins.get(&c.id), no_arquivo, mcp.status.get(&c.id));
+            let login = mcp.logins.get(&c.id);
+            let (estado, falha) = if c.direto.is_some() {
+                match estado(login, false, None) {
+                    ("desligado", _) if mcp_oauth::ler(&c.id).is_some() => ("ligado", None),
+                    e => e,
+                }
+            } else {
+                let no_arquivo = arquivo
+                    .servidores
+                    .iter()
+                    .any(|s| s.ligado && e_do_conector(s, c));
+                estado(login, no_arquivo, mcp.status.get(&c.id))
+            };
             let mut v = json!(c);
             v["estado"] = json!(estado);
             v["falha"] = json!(falha);
-            v["acoes"] = acoes(&st, &c.id);
+            v["acoes"] = acoes(&st, c);
             v
         })
         .collect();
@@ -214,7 +221,7 @@ async fn fazer_login(
     c: &Conector,
     mandar: oneshot::Sender<Convite>,
 ) -> Result<(), String> {
-    let opcoes = OpcoesLogin {
+    let mut opcoes = OpcoesLogin {
         escopos: c.escopos.clone(),
         ..Default::default()
     };
@@ -236,6 +243,26 @@ async fn fazer_login(
     let mostrar = |c: &str| {
         *codigo.lock().unwrap_or_else(PoisonError::into_inner) = c.to_string();
     };
+    if let Some(d) = &c.direto {
+        let arquivo = mcp_oauth::expandir_casa(&d.cliente);
+        let (id, segredo) = mcp_oauth::ler_cliente_arquivo(&arquivo).map_err(|e| {
+            format!("{e}. Siga docs/google-workspace.md para baixar o arquivo do seu projeto")
+        })?;
+        opcoes.client_id = Some(id);
+        opcoes.client_secret = segredo;
+        opcoes.extras = d.extras.clone().into_iter().collect();
+        let meta = Metadados {
+            authorization_endpoint: d.autorizacao.clone(),
+            token_endpoint: d.token.clone(),
+            registration_endpoint: None,
+            aceita_ficha: false,
+            escopos: Vec::new(),
+            issuer: None,
+        };
+        return mcp_oauth::entrar_em(&c.id, &meta, "", &opcoes, abrir, mostrar)
+            .await
+            .map(drop);
+    }
     mcp_oauth::entrar(&c.id, &c.url, &opcoes, abrir, mostrar).await?;
     ligar(st, c).await.map_err(|(_, e)| e)
 }

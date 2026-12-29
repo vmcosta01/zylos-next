@@ -191,7 +191,6 @@ zylos-fatos Grafo::expirar_escopo
 zylos-fatos Grafo::para_contexto
 zylos-ferramentas Dispositivo::com_leitor
 zylos-ferramentas META_CHAVE_IDEMPOTENCIA
-zylos-ferramentas Segredos::de_pares
 zylos-ferramentas Sessoes::cookies_do_perfil
 zylos-ferramentas Sessoes::html_renderizado
 zylos-ferramentas docker_disponivel

@@ -105,6 +105,19 @@ pub enum Corpo {
     Json(Value),
     Formulario(Vec<(String, String)>),
     Texto(String),
+    Multipart {
+        campos: Vec<(String, String)>,
+        arquivo: Anexo,
+    },
+}
+
+/// O arquivo de um [`Corpo::Multipart`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct Anexo {
+    pub campo: String,
+    pub nome: String,
+    pub tipo: String,
+    pub bytes: Vec<u8>,
 }
 
 /// Um pedido ainda com `{{cofre:...}}`.
@@ -308,6 +321,9 @@ pub async fn enviar(
         Some(Corpo::Json(v)) => nomes_no_json(v, &mut nomes),
         Some(Corpo::Formulario(f)) => f.iter().for_each(|(_, v)| nomes_no_texto(v, &mut nomes)),
         Some(Corpo::Texto(t)) => nomes_no_texto(t, &mut nomes),
+        Some(Corpo::Multipart { campos, .. }) => campos
+            .iter()
+            .for_each(|(_, v)| nomes_no_texto(v, &mut nomes)),
         None => {}
     }
     let mut valores = Vec::new();
@@ -382,6 +398,21 @@ pub async fn enviar(
         Some(Corpo::Texto(t)) => {
             let b = trocar(t, &valores, false).into_bytes();
             (pedido.body(b.clone()), b)
+        }
+        Some(Corpo::Multipart { campos, arquivo }) => {
+            let campos: Vec<(String, String)> = campos
+                .iter()
+                .map(|(k, v)| (k.clone(), trocar(v, &valores, false)))
+                .collect();
+            let divisa = format!("zylos-{}", uuid::Uuid::new_v4().simple());
+            let b = multipart(&campos, arquivo, &divisa);
+            let tipo = format!("multipart/form-data; boundary={divisa}");
+            (
+                pedido
+                    .header(reqwest::header::CONTENT_TYPE, tipo)
+                    .body(b.clone()),
+                b,
+            )
         }
         None => {
             // Sem corpo: usa os bytes da URL completa (inclui consulta) como dado de saída.
@@ -460,6 +491,29 @@ pub async fn enviar(
         cortado,
         segredos_usados: nomes.into_iter().collect(),
     })
+}
+
+fn multipart(campos: &[(String, String)], a: &Anexo, divisa: &str) -> Vec<u8> {
+    // Aspas e quebra de linha fechariam o nome e deixariam escrever outro cabeçalho.
+    let limpo = |t: &str| t.replace(['"', '\r', '\n'], "_");
+    let mut b = Vec::with_capacity(a.bytes.len() + 512);
+    for (nome, valor) in campos {
+        let parte = format!(
+            "--{divisa}\r\nContent-Disposition: form-data; name=\"{}\"\r\n\r\n{valor}\r\n",
+            limpo(nome)
+        );
+        b.extend_from_slice(parte.as_bytes());
+    }
+    let cabeca = format!(
+        "--{divisa}\r\nContent-Disposition: form-data; name=\"{}\"; filename=\"{}\"\r\nContent-Type: {}\r\n\r\n",
+        limpo(&a.campo),
+        limpo(&a.nome),
+        limpo(&a.tipo)
+    );
+    b.extend_from_slice(cabeca.as_bytes());
+    b.extend_from_slice(&a.bytes);
+    b.extend_from_slice(format!("\r\n--{divisa}--\r\n").as_bytes());
+    b
 }
 
 /// A resposta como saída para o modelo. Status ≥ 400 vira erro (com o corpo, que costuma

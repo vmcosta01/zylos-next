@@ -8,7 +8,7 @@ use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde_json::{json, Value};
-use zylos_ferramentas::conectores::{catalogo, Conector, TipoAcao};
+use zylos_ferramentas::conectores::{achar, catalogo, Conector, TipoAcao};
 use zylos_ferramentas::mcp_oauth::FICHA_DO_ZYLOS;
 use zylos_ferramentas::Registro;
 use zylos_gateway::conectores_api::{conectar, desconectar};
@@ -194,7 +194,7 @@ async fn todo_conector_conecta_e_nenhuma_acao_fica_sem_tipo() {
     let d = tempfile::tempdir().unwrap();
     std::env::set_var("ZYLOS_MCP_OAUTH_DIR", d.path().join("logins"));
     let base = servico(false).await;
-    for original in catalogo() {
+    for original in catalogo().iter().filter(|c| c.direto.is_none()) {
         let pasta = d.path().join(&original.id);
         std::fs::create_dir_all(&pasta).unwrap();
         let st = estado(&pasta);
@@ -243,7 +243,7 @@ async fn nao_troca_servidor_de_mesmo_nome_e_outro_endereco() {
     let texto = "[[servidor]]\nnome = \"notion\"\nurl = \"https://exemplo.com/mcp\"\n";
     std::fs::write(d.path().join("mcp.toml"), texto).unwrap();
     let st = estado(d.path());
-    let notion = zylos_ferramentas::conectores::achar("notion").unwrap();
+    let notion = achar("notion").unwrap();
     let (status, _) = conectar(&st, notion).await.unwrap_err();
     assert_eq!(status, StatusCode::CONFLICT);
     let depois = std::fs::read_to_string(d.path().join("mcp.toml")).unwrap();
@@ -263,6 +263,45 @@ async fn servico_fora_do_ar_diz_o_motivo() {
     assert_eq!(status, StatusCode::BAD_GATEWAY);
     assert!(motivo.contains("não alcancei"), "{motivo}");
     assert!(!d.path().join("mcp.toml").exists());
+}
+
+/// 93.11: o login do Google com o arquivo de cliente da pessoa, sem servidor MCP.
+#[tokio::test]
+async fn login_direto_nao_mexe_no_mcp_toml() {
+    let _vez = PASTA_DOS_LOGINS.lock().await;
+    let d = tempfile::tempdir().unwrap();
+    std::env::set_var("ZYLOS_MCP_OAUTH_DIR", d.path().join("logins"));
+    let st = estado(d.path());
+    let base = servico(false).await;
+    let cliente = d.path().join("cliente.json");
+    let mut c = achar("google_resultados").unwrap().clone();
+    let direto = c.direto.as_mut().unwrap();
+    direto.autorizacao = format!("{base}/authorize");
+    direto.token = format!("{base}/token");
+    direto.cliente = cliente.display().to_string();
+
+    let (_, motivo) = conectar(&st, &c).await.unwrap_err();
+    assert!(motivo.contains("docs/google-workspace.md"), "{motivo}");
+
+    std::fs::write(
+        &cliente,
+        r#"{"installed":{"client_id":"cid","client_secret":"s"}}"#,
+    )
+    .unwrap();
+    let convite = conectar(&st, &c).await.unwrap().unwrap();
+    let u = url::Url::parse(&convite.url).unwrap();
+    let q: std::collections::HashMap<_, _> = u.query_pairs().into_owned().collect();
+    assert_eq!(q["scope"], c.escopos.join(" "));
+    assert_eq!(q["access_type"], "offline");
+    assert!(!q.contains_key("resource"));
+    fazer_login(&convite.url, &convite.codigo).await;
+    esperar_login(&st).await;
+    let guardado = zylos_ferramentas::mcp_oauth::ler(&c.id).unwrap();
+    assert_eq!(guardado.client_secret.as_deref(), Some("s"));
+    assert!(!d.path().join("mcp.toml").exists());
+
+    desconectar(&st, &c).await.unwrap();
+    assert!(zylos_ferramentas::mcp_oauth::ler(&c.id).is_none());
 }
 
 /// 93.10: servidor sem registro automático, que só lê a ficha do cliente.

@@ -14,6 +14,7 @@
 //!   `ZYLOS_CHROME`. Com janela: `ZYLOS_NAVEGADOR_JANELA=1`.
 
 mod codigo;
+mod desenhar;
 mod explorar;
 mod furtivo;
 mod leve;
@@ -33,6 +34,7 @@ use url::Url;
 use zylos_browser::cdp::{Aba, ErroCdp, Navegador, OpcoesNavegador};
 use zylos_pensar::conversa::Parte;
 
+pub use desenhar::{Desenho, Papel};
 pub use observar::{Observacao, PedidoNaPagina};
 pub use site::ferramentas as roteiros_de_site;
 
