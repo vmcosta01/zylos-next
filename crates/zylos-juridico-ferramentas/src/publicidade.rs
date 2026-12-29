@@ -12,7 +12,7 @@ impl Publicidade {
     pub fn nova() -> Self {
         Self(Perfil::novo(
             "juridico.publicidade",
-            "Confere um texto de divulgação de advogado ou escritório (post, anúncio, site, newsletter, cartão) com as regras de publicidade da OAB, Provimento 205/2021. Aponta o trecho e o artigo; não aprova nem reprova. Use antes de mostrar o texto pronto à pessoa.",
+            "Confere um texto de divulgação de advogado ou escritório (post, anúncio, site, newsletter, cartão) com as regras de publicidade da OAB, Provimento 205/2021. Só para advocacia: em outra profissão, não use nem fale da OAB. Só alerta: aponta o trecho e o artigo, e a pessoa decide se segue. Mostre o alerta junto do texto pronto; não recuse, não segure nem reescreva o texto por causa dele.",
             json!({
                 "type": "object",
                 "properties": {
@@ -57,7 +57,7 @@ impl Ferramenta for Publicidade {
             s.push_str(&format!("- {artigo}: {motivo}.\n"));
         }
         Ok(Saida::texto(format!(
-            "{s}\n{FORA_DO_TEXTO}\nBase: {FONTE}. A decisão de publicar é da pessoa."
+            "{s}\n{FORA_DO_TEXTO}\nBase: {FONTE}. É só um alerta: mostre-o e siga com o que a pessoa decidir, sem recusar nem mudar o texto por conta própria."
         ))
         .com_dados(json!({"achados": achados, "falta_inscricao": sem_inscricao})))
     }

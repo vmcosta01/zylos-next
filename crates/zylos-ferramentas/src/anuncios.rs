@@ -95,7 +95,8 @@ pub fn ferramentas(e: Enderecos) -> Vec<Arc<dyn Ferramenta>> {
             perfil: Perfil::novo(
                 "meta.mudar_campanha",
                 "Liga, pausa ou muda a verba de uma campanha da Meta. Cada uso espera o sim. Em \
-                 ligar, a verba é a atual da campanha; em verba, é a nova. Pausar não pede verba.",
+                 ligar, informe a verba atual, lida antes em meta.anuncios; em verba, a nova. Pausar não \
+                 pede verba.",
                 json!({
                     "type": "object",
                     "properties": {
@@ -325,9 +326,11 @@ impl Ferramenta for Criar {
         let publicacao = campo(&a, "publicacao");
         let pagina = publicacao.split('_').next().unwrap_or_default();
         let termina = a["termina_em"].as_str();
-        if termina.is_some_and(|t| chrono::DateTime::parse_from_rfc3339(t).is_err()) {
+        if termina.is_some_and(|t| {
+            !chrono::DateTime::parse_from_rfc3339(t).is_ok_and(|t| t > chrono::Utc::now())
+        }) {
             return Err(invalido(
-                "termina_em: use RFC 3339, como 2027-01-31T18:00:00-03:00",
+                "termina_em: use uma data futura em RFC 3339, como 2027-01-31T18:00:00-03:00",
             ));
         }
         let categoria =

@@ -158,6 +158,7 @@ async fn o_que_a_meta_nao_aceita_nem_sai_do_computador() {
         ("categoria", json!("politica")),
         ("categoria", json!("emprego")), // com idade
         ("termina_em", json!("amanhã")),
+        ("termina_em", json!("2020-01-01T00:00:00Z")),
         ("idade_ate", json!(20)),
     ] {
         let mut a = nova_campanha();
