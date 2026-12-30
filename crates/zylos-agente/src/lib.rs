@@ -7583,14 +7583,16 @@ impl Agente {
             return;
         };
         let ctx = Self::contexto_memoria(e);
-        for (_, escolha) in estado_compacto::decisoes(&e.mensagens)
+        for (i, escolha) in estado_compacto::decisoes(&e.mensagens)
             .into_iter()
             .filter(|(i, _)| *i >= turno)
         {
+            let (texto, origem) = estado_compacto::decisao_para_memoria(&escolha, &e.mensagens[i]);
             let args = barreira_memoria::antes(
                 LEMBRAR,
                 &json!({
-                    "texto": estado_compacto::texto_decisao(&escolha),
+                    "texto": texto,
+                    "origem": origem,
                     "etiquetas": ["decisao"],
                 }),
                 e.conversa_id.as_deref(),
@@ -8238,7 +8240,7 @@ fn texto_da_resposta(c: &ChamadaFerramenta, d: &Decisao, respondeu: bool) -> Str
         (zylos_ferramentas::CONTROLE, false) => {
             format!("{quem} pediu para parar aqui ({motivo}). Termine dizendo o que ficou feito.")
         }
-        (_, true) => format!("Resposta de {quem}: {resposta}"),
+        (_, true) => decisao_forma::com_quem_respondeu(quem, resposta),
         (_, false) => format!(
             "A pessoa não respondeu ({motivo}). Siga com o que tem ou termine dizendo o que falta."
         ),

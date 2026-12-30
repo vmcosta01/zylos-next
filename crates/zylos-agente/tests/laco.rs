@@ -4633,10 +4633,84 @@ async fn decisao_da_pessoa_vai_para_a_memoria() {
         .map(|b| String::from_utf8_lossy(&b).into_owned())
         .collect();
     assert_eq!(
-        guardado.matches("decidido: SQLite").count(),
+        guardado.matches("a pessoa escolheu: SQLite").count(),
         1,
         "{guardado}"
     );
+}
+
+/// Defeito 319: a resposta a `humano.perguntar` chega como "Resposta de ana: ..." e também tem de
+/// virar decisão guardada, que uma conversa nova acha.
+#[tokio::test]
+async fn resposta_a_pergunta_do_bot_vai_para_a_memoria() {
+    for (quem, resposta, escolhida) in [
+        ("ana", "a segunda", Some("a pessoa escolheu: SQLite")),
+        ("ana", "A", Some("a pessoa escolheu: Postgres")),
+        ("ana", "tanto faz, me explique melhor", None),
+        ("a2a:robo", "A", Some("outro agente escolheu: Postgres")),
+    ] {
+        let pasta = tempfile::tempdir().unwrap();
+        let registro = || {
+            let mut r = Registro::com_embutidas();
+            for f in zylos_ferramentas::memoria::do_arquivo_com(pasta.path(), None, None).unwrap() {
+                r.registrar_arc(f).unwrap();
+            }
+            r
+        };
+        let c = Roteiro::com(vec![
+            chamadas(&[(
+                "p1",
+                "humano.perguntar",
+                json!({"pergunta": "Qual banco usar?", "opcoes": ["Postgres", "SQLite"]}),
+            )]),
+            texto("Certo."),
+        ]);
+        let a = Agente::novo(c, registro());
+        let mut e = a
+            .executar(pedido("escolha o banco comigo"), CancellationToken::new())
+            .await;
+        assert_eq!(e.estado, EstadoExecucao::AguardandoResposta);
+        a.retomar(
+            &mut e,
+            Decisao {
+                aprovar: true,
+                motivo: None,
+                quem: Some(quem.into()),
+                resposta: Some(resposta.into()),
+                valor_usd: None,
+                pedido: None,
+            },
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(e.estado, EstadoExecucao::Concluida);
+
+        let c = Roteiro::com(vec![
+            chamadas(&[(
+                "b1",
+                "memoria.buscar",
+                json!({"consulta": "qual banco usar"}),
+            )]),
+            texto("Pronto."),
+        ]);
+        let nova = Agente::novo(c, registro())
+            .executar(pedido("qual banco eu escolhi?"), CancellationToken::new())
+            .await;
+        let achado = format!("{:?}", nova.mensagens);
+        match escolhida {
+            Some(o) => {
+                assert!(
+                    achado.contains(&format!("{o} (pergunta: Qual banco usar?)")),
+                    "{resposta}: {achado}"
+                );
+                // Defeito 322: como "deduzido pelo agente", o bot não acreditava na escolha.
+                assert!(!achado.contains("deduzido pelo agente"), "{achado}");
+                assert_eq!(achado.contains("a pessoa disse"), quem == "ana", "{achado}");
+            }
+            None => assert!(!achado.contains("escolheu:"), "{resposta}: {achado}"),
+        }
+    }
 }
 
 /// F40.9: `skills.ler` grava no passo a versão (hash do conteúdo) da skill usada.
