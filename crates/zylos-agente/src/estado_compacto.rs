@@ -156,12 +156,16 @@ pub(crate) fn decisoes(msgs: &[Mensagem]) -> Vec<(usize, Escolha)> {
                 });
             }
             Mensagem::ResultadoFerramenta {
-                id_chamada, partes, ..
+                id_chamada,
+                partes,
+                erro,
+                ..
             } => {
                 if matches!(&oferta, Some((_, Some(id))) if id == id_chamada) {
-                    let e = oferta
-                        .take()
-                        .and_then(|(o, _)| o.reconhecer(&texto_de(partes)));
+                    // Com erro, ninguém respondeu: o texto é do zylos.
+                    let e = oferta.take().filter(|_| !erro).and_then(|(o, _)| {
+                        o.reconhecer(crate::decisao_forma::so_a_resposta(&texto_de(partes)))
+                    });
                     v.extend(e.map(|e| (i, e)));
                 }
             }
@@ -648,7 +652,7 @@ mod testes {
                 "humano.perguntar",
                 json!({"pergunta": "Qual?", "opcoes": ["A", "B"]}),
             ),
-            resultado("p", "2", false),
+            resultado("p", "Resposta de ana: 2", false),
             Mensagem::usuario("decidi fazer X"),
         ];
         let b = bloco(&h, &sem_arquivo());

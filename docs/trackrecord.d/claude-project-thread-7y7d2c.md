@@ -1,0 +1,3 @@
+### 2026-12-30 — F57.10: a escolha feita pela pergunta do bot vai para a memória (defeito 319)
+
+- 🟡 57.10: no teste no PC, a pessoa respondeu "a segunda" e "A" a uma pergunta do bot (`humano.perguntar`) e nada foi para a memória. A resposta chega como "Resposta de <quem>: A", e esse texto inteiro ia para o reconhecedor; "a segunda" também não era conhecida. Agora só o que a pessoa escreveu é lido, e a posição por extenso vale ("a segunda", "a última", "2ª"). Pergunta sem resposta e recusa ("não quero SQLite") não viram decisão. Teste `resposta_a_pergunta_do_bot_vai_para_a_memoria`: da pergunta até a memória achada numa conversa nova; falha sem o conserto. Falta repetir no PC.

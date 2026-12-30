@@ -4613,6 +4613,74 @@ async fn decisao_da_pessoa_vai_para_a_memoria() {
     );
 }
 
+/// Defeito 319: a resposta a `humano.perguntar` chega como "Resposta de ana: ..." e também tem de
+/// virar decisão guardada, que uma conversa nova acha.
+#[tokio::test]
+async fn resposta_a_pergunta_do_bot_vai_para_a_memoria() {
+    for (resposta, escolhida) in [
+        ("a segunda", Some("SQLite")),
+        ("A", Some("Postgres")),
+        ("tanto faz, me explique melhor", None),
+    ] {
+        let pasta = tempfile::tempdir().unwrap();
+        let registro = || {
+            let mut r = Registro::com_embutidas();
+            for f in zylos_ferramentas::memoria::do_arquivo_com(pasta.path(), None, None).unwrap() {
+                r.registrar_arc(f).unwrap();
+            }
+            r
+        };
+        let c = Roteiro::com(vec![
+            chamadas(&[(
+                "p1",
+                "humano.perguntar",
+                json!({"pergunta": "Qual banco usar?", "opcoes": ["Postgres", "SQLite"]}),
+            )]),
+            texto("Certo."),
+        ]);
+        let a = Agente::novo(c, registro());
+        let mut e = a
+            .executar(pedido("escolha o banco comigo"), CancellationToken::new())
+            .await;
+        assert_eq!(e.estado, EstadoExecucao::AguardandoResposta);
+        a.retomar(
+            &mut e,
+            Decisao {
+                aprovar: true,
+                motivo: None,
+                quem: Some("ana".into()),
+                resposta: Some(resposta.into()),
+                valor_usd: None,
+                pedido: None,
+            },
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(e.estado, EstadoExecucao::Concluida);
+
+        let c = Roteiro::com(vec![
+            chamadas(&[(
+                "b1",
+                "memoria.buscar",
+                json!({"consulta": "qual banco usar"}),
+            )]),
+            texto("Pronto."),
+        ]);
+        let nova = Agente::novo(c, registro())
+            .executar(pedido("qual banco eu escolhi?"), CancellationToken::new())
+            .await;
+        let achado = format!("{:?}", nova.mensagens);
+        match escolhida {
+            Some(o) => assert!(
+                achado.contains(&format!("decidido: {o} (pergunta: Qual banco usar?")),
+                "{resposta}: {achado}"
+            ),
+            None => assert!(!achado.contains("decidido"), "{resposta}: {achado}"),
+        }
+    }
+}
+
 /// F40.9: `skills.ler` grava no passo a versão (hash do conteúdo) da skill usada.
 #[tokio::test]
 async fn passo_de_skill_guarda_a_versao() {
