@@ -38,6 +38,19 @@ pub fn plugin<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
             if ev.state() != ShortcutState::Pressed {
                 return;
             }
+            // Pausa e parada da gravação: o gravador decide, sem mexer na janela rápida.
+            if *atalho == crate::gravacao::atalho_pausa() {
+                if let Some(g) = app.try_state::<std::sync::Arc<crate::gravacao::Gravador>>() {
+                    g.alternar_pausa();
+                }
+                return;
+            }
+            if *atalho == crate::gravacao::atalho_parada() {
+                if let Some(g) = app.try_state::<std::sync::Arc<crate::gravacao::Gravador>>() {
+                    g.parar();
+                }
+                return;
+            }
             // Esc só fica registrado enquanto o agente controla o computador (19.G2).
             if *atalho == crate::computador::barra::esc() {
                 if let Some(c) = app.try_state::<std::sync::Arc<crate::computador::Controle>>() {

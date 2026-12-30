@@ -46,6 +46,23 @@
     "allow-apps-artefato",
     "allow-instalar-app-artefato",
     "allow-desinstalar-app-artefato",
-    "allow-abrir-app-artefato"
+    "allow-abrir-app-artefato",
+    "allow-gravacao-estado",
+    "allow-gravacao-microfones",
+    "allow-gravacoes",
+    "allow-gravacao-comecar",
+    "allow-gravacao-ordem",
+    "allow-gravacao-montar",
+    "allow-gravacao-abrir",
+    "allow-gravacao-foto",
+    "allow-gravacao-quadro",
+    "allow-gravacao-cobrir",
+    "allow-gravacao-conferir",
+    "allow-gravacao-aceitar-fotos",
+    "allow-gravacao-cortar",
+    "allow-gravacao-texto",
+    "allow-gravacao-salvar-guia",
+    "allow-gravacao-documento",
+    "allow-gravacao-apagar"
   ]
 }

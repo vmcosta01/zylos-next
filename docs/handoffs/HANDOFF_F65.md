@@ -44,7 +44,7 @@ O plano já tinha conferido no master 43ea450 que a retomada sem repetir efeito,
 - 65.12: código pronto, falta prova em uso real — falta o celular (`mobile.*`).
 - 65.15: código pronto, falta prova em uso real — extração com modelo real.
 - 65.16: código pronto e ligado ao indexador do mapa do código; falta prova em uso real.
-- 65.17: ligado à gravação e ao whisper local (`crates/zylos-gravacao`); falta a prova com gravação real.
+- 65.17: ligado à gravação e ao whisper local (`crates/zylos-gravacao`); a gravação também vira guia com prints em Word ou PDF, com pausa, corte e tarja (`guia.rs`, `cortar.rs`, `tarja.rs`, tela em Documentos no app); falta a prova com gravação real no Windows.
 - 65.18: código pronto, falta prova em uso real — ligar ao chat e ao Telegram.
 - 65.20: código pronto, falta prova em uso real — hash da versão real no PC.
 - 65.21: código pronto, falta prova em uso real — ligar ao fluxo de QA visual.

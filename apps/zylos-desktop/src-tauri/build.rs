@@ -49,6 +49,23 @@ const COMANDOS: &[&str] = &[
     "meu_app_artefato",
     "pedido_app_artefato",
     "responder_permissao_app",
+    "gravacao_estado",
+    "gravacao_microfones",
+    "gravacoes",
+    "gravacao_comecar",
+    "gravacao_ordem",
+    "gravacao_montar",
+    "gravacao_abrir",
+    "gravacao_foto",
+    "gravacao_quadro",
+    "gravacao_cobrir",
+    "gravacao_conferir",
+    "gravacao_aceitar_fotos",
+    "gravacao_cortar",
+    "gravacao_texto",
+    "gravacao_salvar_guia",
+    "gravacao_documento",
+    "gravacao_apagar",
 ];
 
 fn main() {
