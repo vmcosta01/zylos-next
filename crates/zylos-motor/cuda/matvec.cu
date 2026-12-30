@@ -37,9 +37,16 @@ DISPOSITIVO float bits_para_f32(u32 v)
 #endif
 }
 
-// f16 -> f32 por bits: normais, subnormais, zero e inf/nan.
+// f16 -> f32 por bits: normais, subnormais, zero e inf/nan. Na placa, a
+// instrução de conversão faz o mesmo (a conversão é exata) numa operação só;
+// a versão por bits fica para a emulação na CPU.
 DISPOSITIVO float f16_para_f32(u16 h)
 {
+#ifndef ZYLOS_EMULA
+    float f;
+    asm("cvt.f32.f16 %0, %1;" : "=f"(f) : "h"(h));
+    return f;
+#endif
     u32 sinal = (u32)(h & 0x8000u) << 16;
     u32 expoente = (h >> 10) & 0x1Fu;
     u32 mantissa = h & 0x3FFu;
