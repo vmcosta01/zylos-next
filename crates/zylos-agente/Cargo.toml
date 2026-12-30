@@ -48,6 +48,7 @@ toml = "0.8"
 sysinfo = { version = "0.37", default-features = false, features = ["system"] }
 
 [dev-dependencies]
+zylos-relogio = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
 axum = { workspace = true }
 image = { version = "0.25", default-features = false, features = ["png"] }

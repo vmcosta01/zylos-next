@@ -68,9 +68,19 @@ pub fn recortar_sem_faixa(texto: &str, limite: usize) -> Option<String> {
     Some(recorte)
 }
 
+/// Quantas linhas um trecho de [`recortar_sem_faixa`] mostra, pelo aviso no fim dele. `None` se o
+/// trecho não foi recortado.
+pub fn linhas_mostradas(trecho: &str) -> Option<u64> {
+    let (_, aviso) = trecho.rsplit_once("\n[recortado: mostrando as linhas 1-")?;
+    if aviso.contains('\n') || !trecho.ends_with("inicio_linha e max_linhas]") {
+        return None;
+    }
+    aviso.split_once(' ')?.0.parse().ok()
+}
+
 #[cfg(test)]
 mod testes {
-    use super::{recortar_sem_faixa, MAX_LEITURA_SEM_FAIXA};
+    use super::{linhas_mostradas, recortar_sem_faixa, MAX_LEITURA_SEM_FAIXA};
 
     #[test]
     fn texto_curto_nao_recorta() {
@@ -96,6 +106,8 @@ mod testes {
         assert!(saida.len() <= MAX_LEITURA_SEM_FAIXA);
         let nota = "\n[recortado: mostrando as linhas 1-198 de 1000 (19800 de 100000 bytes); leia o resto com inicio_linha e max_linhas]";
         assert!(saida.ends_with(nota), "aviso final ausente ou errado");
+        assert_eq!(linhas_mostradas(&saida), Some(198));
+        assert_eq!(linhas_mostradas(&texto), None);
 
         let recorte = &saida[..saida.len() - nota.len()];
         assert_eq!(recorte.len(), 19_800);

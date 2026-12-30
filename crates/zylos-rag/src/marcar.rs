@@ -235,7 +235,7 @@ fn alternativo_util(t: &str) -> String {
     let t = t.trim();
     let baixo = t.to_lowercase();
     let arquivo = [
-        ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".emf", ".wmf", ".tif",
+        ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".emf", ".wmf", ".tif", ".tiff",
     ];
     let numerada = baixo.split_once(' ').is_some_and(|(nome, n)| {
         ["imagem", "picture", "image"].contains(&nome) && n.chars().all(|c| c.is_ascii_digit())

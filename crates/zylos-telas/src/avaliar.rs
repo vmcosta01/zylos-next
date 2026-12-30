@@ -631,18 +631,9 @@ fn campos_do_item<'e>(e: &'e Expr, nome: &str, campos: &mut Vec<&'e str>) {
 /// O que a resposta tem no lugar do campo, ou `None` se o campo está lá. Lista vazia e valor nulo
 /// não provam falta: pode ser só que não há nada.
 fn o_que_veio(base: &Valor, campo: &str) -> Option<String> {
-    const MAXIMO: usize = 12;
-    let nomes = |objetos: &mut dyn Iterator<Item = &Valor>| {
-        let mut nomes: Vec<&str> = Vec::new();
-        for v in objetos {
-            if let Valor::Objeto(o) = v {
-                for (n, _) in o {
-                    if nomes.len() < MAXIMO && !nomes.contains(&n.as_str()) {
-                        nomes.push(n);
-                    }
-                }
-            }
-        }
+    let nomes = || {
+        let mut nomes = Vec::new();
+        caminhos(base, "", 0, &mut nomes);
         if nomes.is_empty() {
             return "um valor sem campos".to_string();
         }
@@ -651,7 +642,7 @@ fn o_que_veio(base: &Valor, campo: &str) -> Option<String> {
     };
     match base {
         Valor::Objeto(o) if o.iter().any(|(n, _)| n == campo) => None,
-        Valor::Objeto(_) => Some(nomes(&mut std::iter::once(base))),
+        Valor::Objeto(_) => Some(nomes()),
         Valor::Lista(l) => {
             let tem = |v: &Valor| match v {
                 Valor::Objeto(o) => o.iter().any(|(n, _)| n == campo),
@@ -660,12 +651,40 @@ fn o_que_veio(base: &Valor, campo: &str) -> Option<String> {
                 _ => false,
             };
             let falta = campo != "length" && !l.is_empty() && !l.iter().any(tem);
-            falta.then(|| format!("uma lista com {}", nomes(&mut l.iter())))
+            falta.then(|| format!("uma lista com {}", nomes()))
         }
         Valor::Texto(_) | Valor::Numero(_) | Valor::Logico(_) => {
             Some("um valor sem campos".to_string())
         }
         _ => None,
+    }
+}
+
+/// Os campos como a tela os escreve, até o valor: `dados.itens.nome`, e não só `dados`. A lista
+/// não entra no caminho, porque o campo dela já vale para todos os itens.
+fn caminhos(v: &Valor, antes: &str, fundo: usize, nomes: &mut Vec<String>) {
+    const MAXIMO: usize = 12;
+    const FUNDO: usize = 6;
+    let quantos = nomes.len();
+    match v {
+        Valor::Objeto(o) if fundo < FUNDO => {
+            for (n, v) in o {
+                let ponto = if antes.is_empty() { "" } else { "." };
+                caminhos(v, &format!("{antes}{ponto}{n}"), fundo + 1, nomes);
+            }
+        }
+        Valor::Lista(l) if fundo < FUNDO => {
+            for v in l.iter().take(200) {
+                if matches!(v, Valor::Objeto(_)) {
+                    caminhos(v, antes, fundo + 1, nomes);
+                }
+            }
+        }
+        _ => {}
+    }
+    let folha = nomes.len() == quantos && !antes.is_empty();
+    if folha && quantos < MAXIMO && !nomes.iter().any(|n| n == antes) {
+        nomes.push(antes.to_string());
     }
 }
 

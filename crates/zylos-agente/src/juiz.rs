@@ -7,7 +7,6 @@
 //! corrigir, e a pessoa não é incomodada) ou mandar para a **pessoa** (segue o fluxo normal,
 //! com a opinião do juiz no cartão). Na dúvida, falha, demora ou formato ruim: pessoa.
 
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -117,9 +116,6 @@ pub fn ler_veredito(texto: &str) -> Option<Veredito> {
     }
 }
 
-/// Contador de casos de sombra do juiz, para ids estáveis quando não há id do item.
-static CONTADOR_SOMBRA_JUIZ: AtomicU64 = AtomicU64::new(0);
-
 /// Monta o caso de sombra do juiz a partir do pedido.
 ///
 /// As opções são os vereditos possíveis, com os rótulos que
@@ -134,9 +130,8 @@ pub fn caso_para_sombra(p: &PedidoJuiz) -> Caso {
         p.motivo_declarado.chars().take(200).collect::<String>()
     );
     let estado: String = estado.chars().take(2000).collect();
-    let n = CONTADOR_SOMBRA_JUIZ.fetch_add(1, Ordering::Relaxed);
     Caso {
-        id: format!("juiz-{}", n),
+        id: zylos_decisor::novo_id(Ponto::Juiz),
         ponto: Ponto::Juiz,
         estado,
         opcoes: vec![

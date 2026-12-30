@@ -1,10 +1,11 @@
 //! Porte da skill `pptx_read.py` do Hermes Agent: lê apresentações `.pptx` e devolve
-//! metadados, textos, tabelas e notas no mesmo formato JSON do adaptador Python.
+//! metadados, textos, tabelas, imagens, gráficos e notas no mesmo formato JSON do adaptador Python.
 //!
 //! Contrato (o mesmo do adaptador da gravação):
 //! entrada `{"arquivo_b64": "<base64 canônico>", "modo": "padrao"|"outline"|"notas"}`,
 //! saída `{"modo", "resultado"}`; erros com o tipo e a mensagem do adaptador.
 
+mod figuras;
 pub mod pptx;
 mod zip;
 

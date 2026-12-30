@@ -1132,6 +1132,35 @@ mod tests {
         }
     }
 
+    /// Ferramenta de mentira com efeito externo, registrada no teste.
+    struct Enviar(zylos_ferramentas::Perfil);
+
+    #[async_trait]
+    impl zylos_ferramentas::Ferramenta for Enviar {
+        fn perfil(&self) -> &zylos_ferramentas::Perfil {
+            &self.0
+        }
+        async fn executar(
+            &self,
+            _: Value,
+            _: &zylos_ferramentas::Contexto,
+        ) -> Result<zylos_ferramentas::Saida, zylos_ferramentas::ErroFerramenta> {
+            unreachable!()
+        }
+    }
+
+    fn registro_com_enviar() -> Registro {
+        let mut reg = Registro::com_embutidas();
+        reg.registrar(Enviar(zylos_ferramentas::Perfil::novo(
+            "email.enviar",
+            "e",
+            json!({"type": "object"}),
+            zylos_ferramentas::Efeito::EscritaExterna,
+        )))
+        .unwrap();
+        reg
+    }
+
     #[test]
     fn livro_de_efeitos_no_sqlite_cumpre_o_contrato_e_sobrevive_a_reabrir() {
         crate::efeitos::testes::contrato(&Banco::em_memoria().unwrap());
@@ -1177,6 +1206,7 @@ mod tests {
             (e.tenant.as_str(), e.dono.as_str()),
             (TENANT_LOCAL, DONO_LOCAL)
         );
+
         assert_eq!(antigas[0].eventos.len(), 1);
         assert!(b.checkpoint("exec-v1-antiga", 99).unwrap().is_some());
 
@@ -1368,34 +1398,11 @@ mod tests {
         assert!(b.checkpoint("nada", 1).unwrap().is_none());
     }
 
-    struct Enviar(zylos_ferramentas::Perfil);
-
-    #[async_trait::async_trait]
-    impl zylos_ferramentas::Ferramenta for Enviar {
-        fn perfil(&self) -> &zylos_ferramentas::Perfil {
-            &self.0
-        }
-        async fn executar(
-            &self,
-            _: serde_json::Value,
-            _: &zylos_ferramentas::Contexto,
-        ) -> Result<zylos_ferramentas::Saida, zylos_ferramentas::ErroFerramenta> {
-            unreachable!()
-        }
-    }
-
     /// 76.1: sem as aprovações (a queda as descartou), o que já concluiu no livro não pede de
     /// novo, e o que ainda vai começar pede.
     #[test]
     fn situacao_sem_aprovacao_segue_o_livro() {
-        let mut reg = Registro::com_embutidas();
-        reg.registrar(Enviar(zylos_ferramentas::Perfil::novo(
-            "email.enviar",
-            "e",
-            json!({"type": "object"}),
-            zylos_ferramentas::Efeito::EscritaExterna,
-        )))
-        .unwrap();
+        let reg = registro_com_enviar();
         let e = execucao();
         let c = chamada("x", "email.enviar");
         let livro = Banco::em_memoria().unwrap();
@@ -1452,28 +1459,7 @@ mod tests {
         }
 
         // Efeito sem resultado: para e pede confirmação.
-        let mut reg = Registro::com_embutidas();
-        struct Enviar(zylos_ferramentas::Perfil);
-        #[async_trait]
-        impl zylos_ferramentas::Ferramenta for Enviar {
-            fn perfil(&self) -> &zylos_ferramentas::Perfil {
-                &self.0
-            }
-            async fn executar(
-                &self,
-                _: Value,
-                _: &zylos_ferramentas::Contexto,
-            ) -> Result<zylos_ferramentas::Saida, zylos_ferramentas::ErroFerramenta> {
-                unreachable!()
-            }
-        }
-        reg.registrar(Enviar(zylos_ferramentas::Perfil::novo(
-            "email.enviar",
-            "e",
-            json!({"type": "object"}),
-            zylos_ferramentas::Efeito::EscritaExterna,
-        )))
-        .unwrap();
+        let reg = registro_com_enviar();
         let mut e = execucao();
         e.estado = EstadoExecucao::Rodando;
         e.mensagens.push(Mensagem::Assistente {
@@ -1603,5 +1589,98 @@ mod tests {
             );
             assert_eq!(e.estado, EstadoExecucao::AguardandoAprovacao);
         }
+    }
+
+    #[test]
+    fn execucoes_sorteadas_carregam_uma_vez_com_o_ultimo_estado() {
+        zylos_relogio::semente::para_cada(200, |_, g| {
+            let b = Banco::em_memoria().unwrap();
+            let n = 1 + g.ate(8);
+            let mut esperado: std::collections::BTreeMap<String, EstadoExecucao> =
+                std::collections::BTreeMap::new();
+            let mut execucoes = Vec::new();
+            for i in 0..n {
+                let mut e = execucao();
+                e.id = format!("exec-{i}");
+                execucoes.push(e);
+            }
+            let gravacoes = g.ate(31);
+            for _ in 0..gravacoes {
+                let i = g.ate(n) as usize;
+                let estado = match g.ate(6) {
+                    0 => EstadoExecucao::Pendente,
+                    1 => EstadoExecucao::Rodando,
+                    2 => EstadoExecucao::AguardandoAprovacao,
+                    3 => EstadoExecucao::Concluida,
+                    4 => EstadoExecucao::Falhou,
+                    _ => EstadoExecucao::Cancelada,
+                };
+                execucoes[i].estado = estado;
+                b.salvar(&execucoes[i]).unwrap();
+                esperado.insert(execucoes[i].id.clone(), estado);
+            }
+            let carregadas = b.carregar(100).unwrap();
+            assert_eq!(carregadas.len(), esperado.len());
+            for gravada in carregadas {
+                let id = &gravada.execucao.id;
+                assert_eq!(
+                    &gravada.execucao.estado,
+                    esperado.get(id).unwrap(),
+                    "estado de {id}"
+                );
+            }
+        });
+    }
+
+    #[test]
+    fn retomada_sorteada() {
+        zylos_relogio::semente::para_cada(200, |_, g| {
+            let reg = registro_com_enviar();
+            let n = 1 + g.ate(6);
+            let mut chamadas = Vec::new();
+            let mut faltam: Vec<ChamadaFerramenta> = Vec::new();
+            let mut com_resultado = Vec::new();
+            for i in 0..n {
+                let id = format!("c{i}");
+                let nome = match g.ate(3) {
+                    0 => "matematica.calcular",
+                    1 => "relogio.agora",
+                    _ => "email.enviar",
+                };
+                let c = chamada(&id, nome);
+                if g.chance(0.5) {
+                    faltam.push(c.clone());
+                } else {
+                    com_resultado.push(id);
+                }
+                chamadas.push(c);
+            }
+            let mut e = execucao();
+            e.mensagens.push(Mensagem::Assistente {
+                partes: vec![],
+                chamadas,
+            });
+            for id in com_resultado {
+                e.mensagens.push(Mensagem::ResultadoFerramenta {
+                    id_chamada: id,
+                    partes: vec![Parte::texto("ok")],
+                    erro: false,
+                });
+            }
+            let tem_efeito = faltam.iter().any(|c| c.nome == "email.enviar");
+            match preparar_retomada(&mut e, &reg, None) {
+                Retomada::Continuar => {
+                    assert!(faltam.is_empty(), "Continuar com faltantes: {faltam:?}");
+                }
+                Retomada::Repetir(v) => {
+                    assert!(!tem_efeito, "Repetir com efeito faltante: {faltam:?}");
+                    assert_eq!(v, faltam);
+                }
+                Retomada::Confirmar => {
+                    assert!(tem_efeito, "Confirmar sem efeito faltante: {faltam:?}");
+                    assert_eq!(e.pendentes, faltam);
+                }
+            }
+        });
     }
 }

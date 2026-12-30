@@ -49,7 +49,7 @@ pub struct Ambiente {
     pub instalada: PathBuf,
     url: String,
     http: reqwest::Client,
-    _pasta: tempfile::TempDir,
+    pasta: tempfile::TempDir,
 }
 
 impl Ambiente {
@@ -89,8 +89,13 @@ impl Ambiente {
             instalada,
             url,
             http,
-            _pasta: pasta,
+            pasta,
         })
+    }
+
+    /// A pasta de dados do zylos de teste.
+    pub fn dados(&self) -> PathBuf {
+        self.pasta.path().join("dados")
     }
 
     pub async fn postar(&self, rota: &str, corpo: Value) -> Result<Value> {
@@ -242,10 +247,21 @@ fn montar_programa(raiz: &Path, programa: &Path) -> Result<()> {
         fs::copy(arquivo.path(), extensao.join(arquivo.file_name()))?;
     }
     // O teste não tem como clicar na pergunta de permissão do navegador: os dois sites já vêm
-    // permitidos. Quem decide o que pode ser lido continua sendo a lista de sites do zylos.
+    // permitidos, e a leitura de cookies também. Quem decide o que pode ser lido continua sendo a
+    // lista de sites do zylos, e o que pode ser copiado, o pedido feito no aplicativo.
     let caminho = extensao.join("manifest.json");
     let mut manifesto: Value = serde_json::from_str(&fs::read_to_string(&caminho)?)?;
-    manifesto["host_permissions"] = json!(["http://liberado.test/*", "http://outro.test/*"]);
+    manifesto["host_permissions"] = json!([
+        "http://*.liberado.test/*",
+        "https://*.liberado.test/*",
+        "http://outro.test/*"
+    ]);
+    if let Some(permissoes) = manifesto["permissions"].as_array_mut() {
+        permissoes.push(json!("cookies"));
+    }
+    if let Some(campos) = manifesto.as_object_mut() {
+        campos.remove("optional_permissions");
+    }
     fs::write(caminho, manifesto.to_string())?;
     Ok(())
 }

@@ -312,6 +312,19 @@ impl MapaCodigo {
         self.valor_da_chave("leitor")
     }
 
+    /// Impressões guardadas na última leitura, por arquivo.
+    pub fn impressoes(&self) -> Resultado<HashMap<String, String>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT caminho, impressao FROM arquivo")?;
+        let mut rows = stmt.query([])?;
+        let mut mapa = HashMap::new();
+        while let Some(r) = rows.next()? {
+            mapa.insert(r.get::<_, String>(0)?, r.get::<_, String>(1)?);
+        }
+        Ok(mapa)
+    }
+
     fn valor_da_chave(&self, chave: &str) -> Resultado<Option<String>> {
         let mut stmt = self
             .conn

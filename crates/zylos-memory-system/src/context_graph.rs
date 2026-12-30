@@ -262,6 +262,7 @@ impl ContextGraph {
             let mut conn = self.conn.lock().await;
             let conn = conn.transaction()?;
             // Esquecer de verdade: as cópias que a limpeza guardou (F72.7) somem junto.
+            crate::lapides::esquecer_copias(&conn, &id_str)?;
             conn.execute(
                 "DELETE FROM lapides WHERE id = ?1 OR EXISTS (
                      SELECT 1 FROM context_nodes n WHERE n.id = ?1

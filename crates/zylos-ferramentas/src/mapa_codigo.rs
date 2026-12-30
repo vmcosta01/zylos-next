@@ -6,15 +6,19 @@
 //! trabalho do mesmo repositório dividem o mesmo), e uma ligação só aparece se os dois arquivos
 //! dela estão no disco como estavam na leitura. `ZYLOS_MAPA_CODIGO=0` desliga.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use zylos_fatos::codigo::{impressao, ArquivoLido, Ligacao, MapaCodigo, Mudou, TipoLigacao};
+use zylos_grafo_codigo::atualizar::atualizar as atualizar_grafo;
 use zylos_grafo_codigo::simbolo::Testes;
 use zylos_grafo_codigo::{
     Confianca, GrafoCodigo, OpcoesGrafo, SimboloNodo, TipoAresta, TipoSimbolo,
 };
+
+/// Mudados demais para conferir um a um: troca grande de ramo, não um arquivo mal lido.
+const MAX_CONFERIDOS: usize = 200;
 
 /// Tamanho máximo do resumo, em bytes (cerca de 600 tokens).
 const MAX_RESUMO: usize = 2400;
@@ -130,6 +134,11 @@ pub fn gravar(
     if let Some(pai) = banco.parent() {
         std::fs::create_dir_all(pai).map_err(|e| format!("{}: {e}", pai.display()))?;
     }
+    let mut m = MapaCodigo::abrir(&banco).map_err(|e| e.to_string())?;
+    let conferidos = textos_conferidos(&m, pasta, textos)?;
+    let refeito = conferidos.as_deref().map(GrafoCodigo::de_textos);
+    let g = refeito.as_ref().unwrap_or(g);
+    let textos = conferidos.as_deref().unwrap_or(textos);
     let arquivos: Vec<ArquivoLido> = textos
         .iter()
         .map(|(arquivo, texto)| ArquivoLido {
@@ -137,18 +146,108 @@ pub fn gravar(
             impressao: impressao(texto.as_bytes()),
         })
         .collect();
-    MapaCodigo::abrir(&banco)
-        .and_then(|mut m| {
-            m.atualizar(
-                &commit,
-                zylos_grafo_codigo::versao_do_leitor(),
-                &arquivos,
-                &ligacoes_do_grafo(g),
-                chrono::Utc::now(),
-            )
+    m.atualizar(
+        &commit,
+        zylos_grafo_codigo::versao_do_leitor(),
+        &arquivos,
+        &ligacoes_do_grafo(g),
+        chrono::Utc::now(),
+    )
+    .map(Some)
+    .map_err(|e| e.to_string())
+}
+
+/// F65.16: quando um arquivo que mudou volta mal analisado (um símbolo sumiu do grafo, mas o
+/// nome continua no texto), o mapa fica por mais uma leitura com a versão anterior dele. A
+/// impressão guardada é a do texto antigo, então o [`resumo`] esconde as ligações do arquivo
+/// enquanto o disco for outro. `None`: nada a trocar no que foi lido.
+fn textos_conferidos(
+    m: &MapaCodigo,
+    pasta: &Path,
+    textos: &[(String, String)],
+) -> Result<Option<Vec<(String, String)>>, String> {
+    let anteriores = textos_anteriores(m, pasta, textos)?;
+    if anteriores.is_empty() {
+        return Ok(None);
+    }
+    let mudancas: Vec<(String, Option<String>)> = textos
+        .iter()
+        .filter(|(arquivo, _)| anteriores.contains_key(arquivo))
+        .map(|(arquivo, texto)| (arquivo.clone(), Some(texto.clone())))
+        .collect();
+    let reler = |arquivo: &str| std::fs::read_to_string(pasta.join(arquivo)).ok();
+    let conferido = atualizar_grafo(&anteriores, &mudancas, &reler);
+    if !conferido.mantidos.is_empty() {
+        tracing::warn!(
+            arquivos = conferido.mantidos.len(),
+            "mapa do código: leitura duvidosa, fica a versão anterior por enquanto"
+        );
+    }
+    let novos: Vec<(String, String)> = textos
+        .iter()
+        .map(|(arquivo, texto)| {
+            let texto = conferido.textos.get(arquivo).unwrap_or(texto);
+            (arquivo.clone(), texto.clone())
         })
-        .map(Some)
-        .map_err(|e| e.to_string())
+        .collect();
+    Ok((novos != textos).then_some(novos))
+}
+
+/// O texto que cada arquivo mudado tinha na leitura anterior, quando o git prova que era ele.
+fn textos_anteriores(
+    m: &MapaCodigo,
+    pasta: &Path,
+    textos: &[(String, String)],
+) -> Result<BTreeMap<String, String>, String> {
+    let Some(commit) = m.commit().map_err(|e| e.to_string())? else {
+        return Ok(BTreeMap::new());
+    };
+    let guardadas = m.impressoes().map_err(|e| e.to_string())?;
+    let mudados: Vec<(&String, &String)> = textos
+        .iter()
+        .filter_map(|(arquivo, texto)| {
+            let guardada = guardadas.get(arquivo)?;
+            (impressao(texto.as_bytes()) != *guardada).then_some((arquivo, guardada))
+        })
+        .collect();
+    if mudados.len() > MAX_CONFERIDOS {
+        tracing::warn!(
+            mudados = mudados.len(),
+            "mapa do código: mudou arquivo demais para conferir um a um"
+        );
+        return Ok(BTreeMap::new());
+    }
+    Ok(mudados
+        .into_iter()
+        .filter_map(|(arquivo, guardada)| {
+            let antigo = texto_anterior(pasta, &commit, arquivo)?;
+            // No Windows, o git guarda LF e põe CRLF no disco (`autocrlf`), e a impressão é a
+            // do disco. O texto volta como estava lá.
+            let em_crlf = antigo.replace("\r\n", "\n").replace('\n', "\r\n");
+            [antigo, em_crlf]
+                .into_iter()
+                .find(|t| impressao(t.as_bytes()) == *guardada)
+                .map(|t| (arquivo.clone(), t))
+        })
+        .collect())
+}
+
+/// Texto do arquivo no commit anterior, via `git cat-file blob`. Falha do git = sem anterior.
+fn texto_anterior(pasta: &Path, commit: &str, arquivo: &str) -> Option<String> {
+    let saida = std::process::Command::new(zylos_egress::programa_fixo::comando("git"))
+        .args(["cat-file", "blob", &format!("{commit}:{arquivo}")])
+        .current_dir(pasta)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .env("GIT_NO_LAZY_FETCH", "1")
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    if !saida.status.success() {
+        return None;
+    }
+    String::from_utf8(saida.stdout).ok()
 }
 
 /// Lê o código e refaz o mapa se ele ficou para trás. Demora segundos num repositório grande:
@@ -354,6 +453,68 @@ mod testes {
             std::fs::write(a, t).unwrap();
         }
         p
+    }
+
+    #[test]
+    fn arquivo_mal_lido_mantem_a_versao_anterior_e_a_ligacao() {
+        mantem_a_versao_anterior("false", "\n");
+    }
+
+    /// Como no Windows: CRLF no disco e LF no git.
+    #[test]
+    fn arquivo_mal_lido_com_quebra_do_windows_tambem_mantem_a_ligacao() {
+        mantem_a_versao_anterior("true", "\r\n");
+    }
+
+    fn mantem_a_versao_anterior(autocrlf: &str, quebra: &str) {
+        let d = tempfile::tempdir().unwrap();
+        let casa = d.path().join("casa");
+        let p = d.path().join("proj");
+        std::fs::create_dir_all(p.join("src")).unwrap();
+        let git = |args: &[&str]| {
+            std::process::Command::new("git")
+                .args(args)
+                .current_dir(&p)
+                .output()
+                .unwrap()
+        };
+        git(&["init", "-q"]);
+        git(&["config", "user.email", "teste@zylos"]);
+        git(&["config", "user.name", "teste"]);
+        git(&["config", "core.autocrlf", autocrlf]);
+        let gravar = |arquivo: &str, texto: &str| {
+            std::fs::write(p.join(arquivo), texto.replace('\n', quebra)).unwrap()
+        };
+        let bom = "pub fn bar() {\n    foo();\n}\n";
+        gravar("src/a.rs", "pub fn foo() {}\n");
+        gravar("src/b.rs", bom);
+        git(&["add", "."]);
+        git(&["commit", "-qm", "um"]);
+        atualizar(&casa, &p).unwrap().unwrap();
+        gravar("src/b.rs", "pub fn bar( {\n    foo(\n");
+        git(&["add", "."]);
+        git(&["commit", "-qm", "dois"]);
+        atualizar(&casa, &p).unwrap().unwrap();
+        let banco = Git::de(&p).unwrap().banco(&casa);
+        let m = MapaCodigo::abrir(&banco).unwrap();
+        let ligacoes = m.vizinhanca("foo", 6).unwrap();
+        assert!(
+            ligacoes.iter().any(|l| l.de == "bar" && l.para == "foo"),
+            "esperava bar chamando foo, veio {ligacoes:?}"
+        );
+        gravar("src/b.rs", bom);
+        let r = resumo(&casa, &p, "`foo`").unwrap();
+        assert!(r.contains("bar"), "o arquivo bom voltou ao disco: {r}");
+        gravar("src/b.rs", "pub fn outra() {}\n");
+        git(&["add", "."]);
+        git(&["commit", "-qm", "tres"]);
+        atualizar(&casa, &p).unwrap().unwrap();
+        let m = MapaCodigo::abrir(&banco).unwrap();
+        let ligacoes = m.vizinhanca("foo", 6).unwrap();
+        assert!(
+            !ligacoes.iter().any(|l| l.de == "bar" && l.para == "foo"),
+            "esperava a ligação sumir, veio {ligacoes:?}"
+        );
     }
 
     #[test]

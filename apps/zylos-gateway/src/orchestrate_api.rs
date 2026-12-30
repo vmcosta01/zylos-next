@@ -807,16 +807,33 @@ pub(crate) async fn rodar_agente(
         saida["aviso_teto"] =
             json!({"usados": etapa.contexto.tokens_estimados, "teto": etapa.contrato.teto_tokens});
     }
+    let lista = crate::dados::caminho("proibidos.txt");
+    if let (EstadoExecucao::Concluida, Some(resposta)) = (e.estado, e.resposta.as_deref()) {
+        if let Err(erro) = crate::proibidos::conferir_saidas(&lista, &[("a resposta", resposta)]) {
+            saida["resposta"] = Value::Null;
+            return Err((erro, saida));
+        }
+    }
     let resposta_da_etapa = etapa.as_ref().zip(e.resposta.as_deref());
     if let (EstadoExecucao::Concluida, Some((etapa, resposta))) = (e.estado, resposta_da_etapa) {
-        match gravar_saida(etapa, saida_antes, resposta) {
-            Ok(Gravacao::Gravou(rel)) => saida["saida_arquivo"] = json!(rel),
-            Ok(Gravacao::Mantida(rel)) => {
+        let gravacao = match gravar_saida(etapa, saida_antes, resposta) {
+            Ok(gravacao) => gravacao,
+            Err(erro) => return Err((erro, saida)),
+        };
+        // O que o zylos gravou é a resposta, já conferida; o resto veio do agente ou da pessoa.
+        if !matches!(gravacao, Gravacao::Gravou(_)) {
+            if let Err(erro) = conferir_arquivo_da_etapa(etapa, &lista) {
+                saida["resposta"] = Value::Null;
+                return Err((erro, saida));
+            }
+        }
+        match gravacao {
+            Gravacao::Gravou(rel) => saida["saida_arquivo"] = json!(rel),
+            Gravacao::Mantida(rel) => {
                 tracing::warn!(saida = %rel, "saída mantida: editada à mão");
                 saida["saida_mantida"] = json!(rel);
             }
-            Ok(Gravacao::Nada) => {}
-            Err(erro) => return Err((erro, saida)),
+            Gravacao::Nada => {}
         }
     }
     match e.estado {
@@ -831,6 +848,24 @@ pub(crate) async fn rodar_agente(
             saida,
         )),
     }
+}
+
+/// 45.7: a saída foi gravada pelo agente ou editada pela pessoa: confere o arquivo, que fica no
+/// disco.
+fn conferir_arquivo_da_etapa(etapa: &Etapa, lista: &Path) -> Result<(), String> {
+    let Some(saida) = caminho_da_saida(etapa) else {
+        return Ok(());
+    };
+    let (caminho, rel) = saida?;
+    let bytes = match std::fs::read(&caminho) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(format!("não consegui conferir {rel}: {e}")),
+    };
+    // Com perda: texto em outra codificação também é conferido.
+    let texto = String::from_utf8_lossy(&bytes);
+    crate::proibidos::conferir_saidas(lista, &[(&rel, &texto)])
+        .map_err(|erro| format!("{erro}; o arquivo continua na pasta da etapa"))
 }
 
 /// Nó `ferramenta`: chamada direta, só para ferramenta que não pede aprovação.

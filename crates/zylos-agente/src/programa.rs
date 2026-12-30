@@ -16,13 +16,13 @@ use serde_json::Value;
 use zylos_ferramentas::programa::{
     valor_para_programa, Atendente, PROGRAMA, PROGRAMA_API, PROGRAMA_SALVAR,
 };
-use zylos_ferramentas::programa_api;
+use zylos_ferramentas::{interface, programa_api};
 use zylos_ferramentas::{Contexto, Efeito, ErroFerramenta, Perfil, Registro, Saida};
 use zylos_pensar::bots::SecaoAprovacao;
 use zylos_pensar::conversa::{ChamadaFerramenta, Parte};
 
 use crate::governanca::{self, Governanca};
-use crate::{barreira_memoria, precisa_aprovacao, Execucao};
+use crate::{barreira_memoria, documentos_lidos, precisa_aprovacao, texto_de, Execucao};
 use zylos_ferramentas::DELEGAR;
 
 /// Uma chamada feita de dentro do programa, guardada para virar passo filho.
@@ -38,6 +38,10 @@ pub struct Filho {
     /// (execução filha e custo, F37.15).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dados: Option<Value>,
+    /// Os campos que uma `Query` desta ferramenta recebe, quando o agente monta uma tela: o
+    /// programa só vê o texto da resposta.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub campos_na_tela: Option<String>,
 }
 
 /// O que o programa não pode chamar: o que o laço trata por dentro. `agente.delegar` é a
@@ -154,6 +158,29 @@ impl DelegacaoPrograma {
     }
 }
 
+/// O formato de cada ferramenta que o programa leu, uma vez por ferramenta. O nome dela vai na
+/// frente, porque um programa pode ler várias. Entre leituras da mesma ferramenta vale a linha
+/// mais longa: uma lista vazia não mostra os campos do item.
+pub fn campos_na_tela(filhos: &[Filho]) -> Option<String> {
+    const FERRAMENTAS: usize = 4;
+    let mut linhas: Vec<(&str, &str)> = Vec::new();
+    for f in filhos {
+        let Some(campos) = f.campos_na_tela.as_deref() else {
+            continue;
+        };
+        let nome = f.chamada.nome.as_str();
+        let cabe = linhas.len() < FERRAMENTAS;
+        match linhas.iter_mut().find(|(n, _)| *n == nome) {
+            Some((_, antes)) if campos.len() > antes.len() => *antes = campos,
+            Some(_) => {}
+            None if cabe => linhas.push((nome, campos)),
+            None => {}
+        }
+    }
+    let linhas: Vec<String> = linhas.iter().map(|(n, c)| format!("{n}: {c}")).collect();
+    (!linhas.is_empty()).then(|| linhas.join("\n"))
+}
+
 /// As ferramentas que um programa pode chamar: não internas e sem aprovação humana (pela
 /// seção `[aprovacao]` do bot; sem ela, pelo padrão do efeito). `agente.delegar` só entra
 /// quando o agente `delega` (tem quem crie subagentes e ainda não está no fundo).
@@ -212,6 +239,8 @@ pub(crate) struct PonteAgente {
     pub filhos: Mutex<Vec<Filho>>,
     /// `None` quando o bot não delega.
     pub delegacao: Option<DelegacaoPrograma>,
+    /// O agente monta uma tela ao vivo: cada leitura guarda os campos que a tela receberia.
+    pub monta_tela: bool,
 }
 
 impl PonteAgente {
@@ -300,6 +329,7 @@ impl PonteAgente {
                     duracao_s,
                     efeito,
                     dados: s.dados,
+                    campos_na_tela: None,
                 });
                 match (falhou, valor) {
                     (false, v) => Ok(v),
@@ -320,6 +350,7 @@ impl PonteAgente {
                     duracao_s,
                     efeito,
                     dados: None,
+                    campos_na_tela: None,
                 });
                 Err(m)
             }
@@ -376,6 +407,7 @@ impl Atendente for PonteAgente {
                 duracao_s: 0.0,
                 efeito,
                 dados: None,
+                campos_na_tela: None,
             });
             return Err(m);
         }
@@ -404,6 +436,7 @@ impl Atendente for PonteAgente {
                 duracao_s: t.elapsed().as_secs_f64(),
                 efeito,
                 dados: None,
+                campos_na_tela: None,
             });
             return Err(m);
         }
@@ -420,12 +453,21 @@ impl Atendente for PonteAgente {
                     .and_then(|d| d["falhou"].as_bool())
                     .unwrap_or(false);
                 let valor = valor_para_programa(&s);
+                let campos_na_tela = (self.monta_tela && !falhou && perfil.efeito.so_le())
+                    .then(|| interface::campos_na_tela(&s.partes, s.dados.as_ref()));
                 // Do documento fica só o rastro do que foi lido, sem o texto inteiro.
+                // Do arquivo de texto, só quais linhas foram lidas.
                 let dados = match s.dados {
                     Some(d) if nome == crate::ajudantes::PERGUNTAR => Some(d),
                     Some(d) if nome.starts_with("documentos.") => {
                         d.get("rastro").map(|r| serde_json::json!({ "rastro": r }))
                     }
+                    Some(d) if nome == "arquivos.ler" => documentos_lidos::rastro_de_linhas(
+                        &chamada.argumentos,
+                        &d,
+                        &texto_de(&s.partes),
+                    )
+                    .map(|r| serde_json::json!({ "rastro": r })),
                     _ => None,
                 };
                 self.guardar(Filho {
@@ -436,6 +478,7 @@ impl Atendente for PonteAgente {
                     duracao_s,
                     efeito,
                     dados,
+                    campos_na_tela,
                 });
                 if falhou {
                     Err(match valor {
@@ -459,6 +502,7 @@ impl Atendente for PonteAgente {
                     duracao_s,
                     efeito,
                     dados: None,
+                    campos_na_tela: None,
                 });
                 Err(m)
             }

@@ -265,8 +265,12 @@ impl Ferramenta for Listar {
         let pasta = caminho_arg(&a);
         if let Some(arm) = &ctx.armazem {
             let (arm, pasta) = (arm.clone(), pasta.to_string());
-            let entradas =
-                fora_do_laco(&ctx.cancelar, move |_| arm.listar(&pasta, recursivo)).await?;
+            let entradas = fora_do_laco(&ctx.cancelar, move |_| {
+                let mut entradas = arm.listar(&pasta, recursivo)?;
+                entradas.retain(|e| da_casa(&pasta) || !da_casa(&e.caminho));
+                Ok(entradas)
+            })
+            .await?;
             let mut itens: Vec<Value> = entradas
                 .iter()
                 .take(MAX_ITENS_LISTA)
@@ -311,6 +315,8 @@ impl Ferramenta for Listar {
                 .max_depth(profundidade)
                 .follow_links(false)
                 .sort_by_file_name()
+                .into_iter()
+                .filter_entry(|e| e.depth() == 0 || e.file_name() != CASA)
             {
                 conferir(cancelar)?;
                 let e = e.map_err(|e| ErroFerramenta::falhou(e.to_string()))?;
@@ -354,6 +360,14 @@ impl Ferramenta for Listar {
 }
 
 /// 34.16: `arquivos.listar` com `nome`.
+/// A pasta em que o zylos guarda o que é dele (sessões de código, travas). Não é arquivo da
+/// pessoa: a lista só a mostra a quem pede por ela em "caminho".
+const CASA: &str = ".zylos";
+
+fn da_casa(caminho: &str) -> bool {
+    caminho.split(['/', '\\']).any(|p| p == CASA)
+}
+
 async fn achar_pelo_nome(pasta: &str, nome: &str, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
     let procura = Procura::nova(nome).ok_or_else(|| {
         ErroFerramenta::ArgumentosInvalidos("diga em \"nome\" um pedaço do nome".into())
@@ -460,6 +474,21 @@ ferramenta!(
     Efeito::Leitura
 );
 
+/// As linhas pedidas. Se a última é vazia, ganha a quebra dela: sem isso, quem separa o trecho em
+/// linhas conta uma a menos e pensa que o arquivo acabou.
+fn faixa_de_linhas(texto: &str, inicio: usize, max: usize) -> String {
+    let linhas: Vec<&str> = texto
+        .lines()
+        .skip(inicio.saturating_sub(1))
+        .take(max)
+        .collect();
+    let mut trecho = linhas.join("\n");
+    if linhas.last().is_some_and(|l| l.is_empty()) {
+        trecho.push('\n');
+    }
+    trecho
+}
+
 /// Maior imagem mostrada ao modelo: em base64 dá os 5 MB que os provedores aceitam.
 const MAX_IMAGEM: usize = 3_750_000;
 
@@ -557,12 +586,7 @@ impl Ferramenta for Ler {
                 crate::recorte_leitura::MAX_LEITURA_SEM_FAIXA,
             )
             .unwrap_or_else(|| texto.clone()),
-            _ => texto
-                .lines()
-                .skip(inicio.saturating_sub(1))
-                .take(max.unwrap_or(usize::MAX))
-                .collect::<Vec<_>>()
-                .join("\n"),
+            _ => faixa_de_linhas(&texto, inicio, max.unwrap_or(usize::MAX)),
         };
         Ok(Saida::texto(trecho).com_dados(json!({"linhas": total})))
     }
@@ -973,6 +997,16 @@ impl Ferramenta for Aplicar {
 mod tests {
     use super::*;
 
+    #[test]
+    fn faixa_terminada_em_linha_vazia_tem_todas_as_linhas() {
+        let t = "a\n\nb\n\n";
+        assert_eq!(faixa_de_linhas(t, 1, 2).lines().count(), 2);
+        assert_eq!(faixa_de_linhas(t, 2, 1).lines().count(), 1);
+        assert_eq!(faixa_de_linhas(t, 1, 3), "a\n\nb");
+        // Só depois do fim vem vazio.
+        assert_eq!(faixa_de_linhas(t, 5, 2), "");
+    }
+
     /// F26.4: link que aponta para um arquivo de fora que ainda não existe.
     #[cfg(unix)]
     #[test]
@@ -1003,6 +1037,41 @@ mod tests {
     }
 
     /// 34.16: pelo nome, em todas as pastas, no disco e no rascunho em memória.
+    #[tokio::test]
+    async fn listar_so_mostra_a_pasta_do_zylos_a_quem_pede() {
+        for sobreposto in [false, true] {
+            let d = tempfile::tempdir().unwrap();
+            let c = if sobreposto {
+                ctx_sobreposicao(&d)
+            } else {
+                ctx(&d)
+            };
+            let raiz = c.pasta_trabalho.clone().unwrap();
+            std::fs::create_dir_all(raiz.join(".zylos/sessoes")).unwrap();
+            std::fs::write(raiz.join(".zylos/sessoes/a.json"), "1").unwrap();
+            std::fs::write(raiz.join("contrato.txt"), "1").unwrap();
+            for (args, espera) in [
+                (json!({}), "contrato.txt"),
+                (json!({"recursivo": true}), "contrato.txt"),
+                (
+                    json!({"caminho": ".zylos/sessoes"}),
+                    ".zylos/sessoes/a.json",
+                ),
+            ] {
+                let s = reg().chamar("arquivos.listar", args, &c).await.unwrap();
+                let itens = s.dados.unwrap()["itens"].clone();
+                let tem = |c: &str| itens.as_array().unwrap().iter().any(|i| i["caminho"] == c);
+                assert!(tem(espera), "{itens}");
+                assert_eq!(
+                    tem("contrato.txt"),
+                    !tem(".zylos/sessoes/a.json"),
+                    "{itens}"
+                );
+                assert!(!tem("contrato.txt") || !tem(".zylos"), "{itens}");
+            }
+        }
+    }
+
     #[tokio::test]
     async fn listar_com_nome_acha_nas_subpastas() {
         for sobreposto in [false, true] {

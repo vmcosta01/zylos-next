@@ -6,7 +6,7 @@
 //! - `GET /api/v1/execucoes/:id/contexto/:chave?a_partir_de=N` → a saída guardada `<<ccr:chave>>`
 //!   desta execução, inteira e em ordem, uma página por vez (57.9)
 //! - `GET /api/v1/rastro/otlp/estado` → a fila de envio ao coletor OTLP: na fila, enviados, falhas
-//!   e descartes (F46.5)
+//!   e descartes; `null` sem exportador (F46.5)
 //! - `GET /api/v1/custos?dias=7&bot=x` → custo e tokens por bot, dia, modelo e ferramenta
 //! - `GET /api/v1/fatos/:bot` → fatos do projeto que a F52 aprendeu para o bot (52.1)
 //! - `DELETE /api/v1/fatos/:bot/:id` → esquece um fato; ele não é reaprendido (52.1)
@@ -42,18 +42,11 @@ pub fn rotas() -> Router<ExecucoesState> {
         .route("/fatos/:bot/historico", get(get_historico))
 }
 
-/// F46.5: como vai a fila de envios OTLP (404 se não houver exportador).
+/// F46.5: como vai a fila de envios OTLP; `null` sem exportador configurado, que é o normal.
 /// Os contadores são da instalação, sem dado de execução: basta estar identificado.
 async fn get_rastro_otlp_estado(State(s): State<ExecucoesState>, quem: Identidade) -> Response {
     let _ = quem;
-    match &s.otlp {
-        Some(fila) => Json(fila.estado()).into_response(),
-        None => (
-            StatusCode::NOT_FOUND,
-            Json(json!({ "erro": "sem exportador OTLP configurado" })),
-        )
-            .into_response(),
-    }
+    Json(s.otlp.as_ref().map(|fila| fila.estado())).into_response()
 }
 
 /// A execução, se `quem` pode vê-la (de outro tenant é como se não existisse).
@@ -501,6 +494,25 @@ mod tests {
         e.gasto.custo_usd = Some(custo);
         e.gasto.chamadas_modelo = 1;
         e
+    }
+
+    #[tokio::test]
+    async fn sem_exportador_a_fila_responde_null_sem_erro() {
+        let d = tempfile::tempdir().unwrap();
+        let cfg = zylos_pensar::Config {
+            pasta_bots: d.path().to_path_buf(),
+            ..zylos_pensar::Config::do_ambiente()
+        };
+        let mut st = ExecucoesState::novo(
+            cfg,
+            Default::default(),
+            zylos_ferramentas::Registro::com_embutidas(),
+        );
+        st.otlp = None;
+        let r = get_rastro_otlp_estado(State(st), Identidade::local()).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        let corpo = axum::body::to_bytes(r.into_body(), 1024).await.unwrap();
+        assert_eq!(&corpo[..], b"null");
     }
 
     #[test]

@@ -1,5 +1,5 @@
-//! As figuras do Word (34.7): a imagem, o texto alternativo e, nos gráficos e diagramas, os
-//! números e textos que o próprio arquivo guarda.
+//! As figuras (34.7): a imagem, o texto alternativo e, nos gráficos e diagramas, os números e
+//! textos que o próprio arquivo guarda. Serve ao Word, às apresentações e às planilhas.
 
 use crate::xml::Elemento;
 use std::collections::HashMap;
@@ -16,22 +16,24 @@ pub struct Figura {
     pub alternativo: String,
 }
 
-/// Mapa `Id` → caminho no pacote, a partir da raiz de `word/_rels/document.xml.rels`.
-pub fn relacoes(raiz: Option<&Elemento>) -> HashMap<String, String> {
+/// Mapa `Id` → caminho no pacote, a partir da raiz de um `.rels`; `pasta` é onde fica o
+/// arquivo dono das relações, ex.: `word` ou `ppt/slides`.
+pub fn relacoes(raiz: Option<&Elemento>, pasta: &str) -> HashMap<String, String> {
     let filhos = raiz.into_iter().flat_map(Elemento::elementos);
     filhos
         .filter(|e| e.nome == "Relationship")
         .filter(|e| e.attr("TargetMode").as_deref() != Some("External"))
-        .filter_map(|e| Some((e.attr("Id")?, caminho(&e.attr("Target")?))))
+        .filter_map(|e| Some((e.attr("Id")?, caminho(&e.attr("Target")?, pasta))))
         .collect()
 }
 
-/// O alvo contado a partir de `word/`, onde fica o `document.xml`; com `/` no começo, da raiz.
-fn caminho(alvo: &str) -> String {
+/// O alvo contado a partir de `pasta`, onde fica o arquivo dono das relações; com `/` no
+/// começo, da raiz.
+fn caminho(alvo: &str, pasta: &str) -> String {
     let mut partes: Vec<&str> = if alvo.starts_with('/') {
         Vec::new()
     } else {
-        vec!["word"]
+        pasta.split('/').collect()
     };
     for p in alvo.split('/') {
         match p {
@@ -75,7 +77,7 @@ pub fn ler(
         match e.nome.as_str() {
             "a:blip" if figura.parte.is_none() => figura.parte = alvo("r:embed").cloned(),
             "v:imagedata" if figura.parte.is_none() => figura.parte = alvo("r:id").cloned(),
-            "wp:docPr" | "v:shape" if figura.alternativo.is_empty() => {
+            "wp:docPr" | "v:shape" | "p:cNvPr" if figura.alternativo.is_empty() => {
                 let nomes = ["descr", "title", "alt"];
                 let mut textos = nomes.iter().filter_map(|n| e.attr(n));
                 figura.alternativo = textos.find(|t| !t.trim().is_empty()).unwrap_or_default();
@@ -98,7 +100,7 @@ pub fn ler(
 }
 
 /// `Gráfico de barras "Vendas". 2025: Jan = 12; Fev = 30.`
-fn grafico(raiz: &Elemento) -> String {
+pub fn grafico(raiz: &Elemento) -> String {
     let tipo = todos(raiz).into_iter().find_map(|e| {
         Some(match e.nome.as_str() {
             "c:barChart" | "c:bar3DChart" => " de barras",
@@ -119,7 +121,8 @@ fn grafico(raiz: &Elemento) -> String {
     let (mut livres, mut fora) = (MAX_PONTOS, 0);
     for serie in com_nome(raiz, "c:ser") {
         let nome = serie.filho("c:tx").and_then(|t| com_nome(t, "c:v").next());
-        let nome = nome.map(|v| format!("{}: ", v.texto())).unwrap_or_default();
+        let nome = nome.map(Elemento::texto).filter(|n| !n.is_empty());
+        let nome = nome.map(|n| format!("{n}: ")).unwrap_or_default();
         let lado = |a: &str, b: &str| {
             let e = serie.filho(a).or_else(|| serie.filho(b));
             e.map(pontos).unwrap_or_default()
@@ -254,7 +257,7 @@ mod testes {
         let raiz = xml(
             r#"<Relationships><Relationship Id="r1" Target="media/a.png"/><Relationship Id="r2" Target="/word/media/b.png"/><Relationship Id="r3" Target="../media/c.png"/><Relationship Id="r4" Target="http://exemplo.com/d.png" TargetMode="External"/></Relationships>"#,
         );
-        let m = relacoes(Some(&raiz));
+        let m = relacoes(Some(&raiz), "word");
         assert_eq!(m["r1"], "word/media/a.png");
         assert_eq!(m["r2"], "word/media/b.png");
         assert_eq!(m["r3"], "media/c.png");

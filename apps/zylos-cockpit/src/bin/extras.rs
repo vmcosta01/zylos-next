@@ -93,6 +93,8 @@ fn panel_for(key: &str) -> AnyView {
         "config-recursos" => view! { <zylos_cockpit::components::recursos_desligados::RecursosDesligados /> }.into_any(),
         // F87: a seção da extensão nas Preferências (fora do módulo principal pelo limite de 1 MB).
         "config-extensao" => view! { <zylos_cockpit::components::extensao_painel::ExtensaoDoNavegador /> }.into_any(),
+        // F32.14: o login de um site que a pessoa dá a um bot.
+        "config-logins" => view! { <zylos_cockpit::components::logins_painel::LoginsDosBots /> }.into_any(),
         "config-cotas" => view! { <zylos_cockpit::components::cotas_painel::PainelCotas /> }.into_any(),
         // F49.20: escolher a forma e a cor do robô de cada bot.
         "config-robos" => view! { <zylos_cockpit::components::robos_painel::RobosDosBots /> }.into_any(),
@@ -212,6 +214,7 @@ fn panel_for(key: &str) -> AnyView {
         "tab-sentinel" => view! {
             <div class="tab-panel tab-panel-sentinel">
                 <SentinelPanel />
+                <zylos_cockpit::components::fila_rastro::FilaRastro />
             </div>
         }
         .into_any(),

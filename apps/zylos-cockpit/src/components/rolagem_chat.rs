@@ -134,3 +134,37 @@ pub fn ao_rolar(alvo: NodeRef<leptos::html::Div>, f: impl Fn() + 'static) {
         }
     });
 }
+
+/// Como [`ao_rolar`], mas entrega o evento (a planilha lê de quem veio a rolagem).
+///
+/// O navegador só avisa da rolagem no quadro seguinte. Com `on:scroll`, o Leptos solta a função
+/// sem tirar o ouvinte, e trocar de aba logo depois de rolar chamava uma função já solta.
+pub(crate) fn ouvir_rolagem(
+    no: NodeRef<leptos::html::Div>,
+    ao_rolar: impl Fn(web_sys::Event) + 'static,
+) {
+    let funcao = Closure::<dyn Fn(web_sys::Event)>::new(ao_rolar);
+    let ouvinte = StoredValue::new_local((funcao, None::<web_sys::HtmlDivElement>));
+    Effect::new(move |_| {
+        // Pode rodar com o componente já desmontado: aí o `ouvinte` não existe mais, e nada é ligado.
+        let Some(el) = no.try_get().flatten() else {
+            return;
+        };
+        ouvinte.try_update_value(|(f, onde)| {
+            let f = f.as_ref().unchecked_ref();
+            if let Some(antigo) = onde.take() {
+                let _ = antigo.remove_event_listener_with_callback("scroll", f);
+            }
+            let _ = el.add_event_listener_with_callback("scroll", f);
+            *onde = Some(el);
+        });
+    });
+    on_cleanup(move || {
+        ouvinte.try_update_value(|(f, onde)| {
+            if let Some(el) = onde.take() {
+                let _ =
+                    el.remove_event_listener_with_callback("scroll", f.as_ref().unchecked_ref());
+            }
+        });
+    });
+}
