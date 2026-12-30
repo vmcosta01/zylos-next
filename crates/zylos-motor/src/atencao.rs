@@ -328,7 +328,9 @@ pub(crate) fn passo_na_placa(
         };
         conta().map_err(|e| falha = Some(e)).ok()
     };
-    let feito = hc_a.meia_camada_com(hc_f, &[q, k, v], &*o, fluxos, &mut meio);
+    let feito = crate::acelerador::contar(2, || {
+        hc_a.meia_camada_com(hc_f, &[q, k, v], &*o, fluxos, &mut meio)
+    });
     if let Some(erro) = falha {
         return Err(erro);
     }

@@ -161,7 +161,9 @@ impl EstadoGdnMotor {
         if !self.levar_para(g)? {
             return Ok(None);
         }
-        g.passo(self.id, x).map(Some).map_err(erro_placa)
+        crate::acelerador::contar(1, || g.passo(self.id, x))
+            .map(Some)
+            .map_err(erro_placa)
     }
 
     /// Meia camada na placa numa ida e volta (veja
@@ -177,7 +179,7 @@ impl EstadoGdnMotor {
         if !self.levar_para(g)? {
             return Ok(None);
         }
-        g.meia_camada(self.id, hc_a, hc_f, fluxos)
+        crate::acelerador::contar(1, || g.meia_camada(self.id, hc_a, hc_f, fluxos))
             .map_err(erro_placa)
     }
 

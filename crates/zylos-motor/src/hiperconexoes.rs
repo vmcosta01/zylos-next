@@ -110,7 +110,7 @@ pub fn misturar_entrada_com(
     // Na placa, a mistura inteira é uma ida e volta. Erro da placa: a CPU
     // refaz a conta (não há estado a perder).
     if let Some(h) = crate::acelerador::hc_na_placa(p) {
-        if let Ok(r) = h.misturar(fluxos) {
+        if let Ok(r) = crate::acelerador::contar(1, || h.misturar(fluxos)) {
             return Ok(r);
         }
     }

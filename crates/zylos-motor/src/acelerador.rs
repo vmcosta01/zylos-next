@@ -550,12 +550,7 @@ pub(crate) fn tentar(m: &MatrizBlocos, xs: &[&[f32]]) -> Option<Vec<Vec<f32>>> {
         let guarda = ler_registro();
         Arc::clone(guarda.as_ref()?.matrizes.get(&m.id())?)
     };
-    let inicio = std::time::Instant::now();
-    let saida = na_placa.matmat(xs).ok();
-    let nanos = u64::try_from(inicio.elapsed().as_nanos()).unwrap_or(u64::MAX);
-    CHAMADAS.fetch_add(1, Ordering::Relaxed);
-    NANOS.fetch_add(nanos, Ordering::Relaxed);
-    saida
+    contar(1, || na_placa.matmat(xs).ok())
 }
 
 /// Várias matrizes numa ida e volta só, quando todas estão na placa. `None`:
@@ -570,10 +565,16 @@ pub(crate) fn tentar_juntas(contas: &[(&MatrizBlocos, &[&[f32]])]) -> Option<Vec
         }
         (Arc::clone(&r.placa), na)
     };
+    contar(1, || placa.matmat_juntas(&na_placa).ok())
+}
+
+/// Roda `f`, que faz `idas` idas e voltas à placa, e soma isso e o tempo
+/// dela em [`contagem`].
+pub(crate) fn contar<T>(idas: u64, f: impl FnOnce() -> T) -> T {
     let inicio = std::time::Instant::now();
-    let saida = placa.matmat_juntas(&na_placa).ok();
+    let saida = f();
     let nanos = u64::try_from(inicio.elapsed().as_nanos()).unwrap_or(u64::MAX);
-    CHAMADAS.fetch_add(1, Ordering::Relaxed);
+    CHAMADAS.fetch_add(idas, Ordering::Relaxed);
     NANOS.fetch_add(nanos, Ordering::Relaxed);
     saida
 }
@@ -583,7 +584,8 @@ static NANOS: AtomicU64 = AtomicU64::new(0);
 
 /// Contas feitas na placa desde o início do processo: quantas idas e voltas
 /// (cada uma termina numa espera pela placa) e o tempo total delas, em
-/// nanossegundos, contando subida, conta e descida.
+/// nanossegundos, contando subida, conta e descida (e, na atenção, a conta
+/// da CPU entre as duas idas).
 pub fn contagem() -> (u64, u64) {
     (
         CHAMADAS.load(Ordering::Relaxed),
