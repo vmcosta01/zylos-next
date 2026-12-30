@@ -25,6 +25,8 @@ mod novidades;
 mod olhar;
 mod orcamento;
 mod origem;
+#[cfg(test)]
+mod pausas;
 mod piso_elf;
 mod plugins;
 mod proibidos;

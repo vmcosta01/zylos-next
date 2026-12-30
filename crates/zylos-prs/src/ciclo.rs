@@ -3014,6 +3014,33 @@ mod testes_trem {
         f
     }
 
+    /// 42.17: quem edita o registro compartilhado direto recebe o aviso da fila, uma vez só.
+    #[tokio::test]
+    async fn editar_o_trackrecord_direto_recebe_o_aviso_da_fila() {
+        let mut f = base();
+        let n = f.prs[0].numero;
+        f.arquivos = vec![ArquivoMudado {
+            caminho: crate::licoes::REGISTRO_COMPARTILHADO.into(),
+            status: StatusArquivo::Modificado,
+            adicionadas: 1,
+            removidas: 0,
+        }];
+        let (mut e, av) = (Estado::default(), AvisosFalsos::default());
+        let certo = format!("docs/trackrecord.d/{n}.md");
+        let r = rodada(&f, &mut e, &av).await;
+        assert!(
+            r.avisos.iter().any(|a| a.contains(&certo)),
+            "{:?}",
+            r.avisos
+        );
+        let r = rodada(&f, &mut e, &av).await;
+        assert!(
+            !r.avisos.iter().any(|a| a.contains(&certo)),
+            "{:?}",
+            r.avisos
+        );
+    }
+
     /// Repositório verde que devolve um diff fixo para a revisão e o anti-eco.
     struct RepoComDiff(String);
     impl Bancada for RepoComDiff {
