@@ -189,6 +189,22 @@ pub(crate) fn texto_decisao(e: &Escolha) -> String {
     }
 }
 
+/// A decisão como vai para a memória, onde outra conversa a lê: o texto e a origem.
+pub(crate) fn decisao_para_memoria(e: &Escolha, m: &Mensagem) -> (String, &'static str) {
+    let outro_agente = matches!(m, Mensagem::ResultadoFerramenta { partes, .. }
+        if crate::decisao_forma::de_outro_agente(&texto_de(partes)));
+    let (quem, origem) = if outro_agente {
+        ("outro agente", "fonte")
+    } else {
+        ("a pessoa", "pessoa")
+    };
+    let texto = match &e.pergunta {
+        Some(p) => format!("{quem} escolheu: {} (pergunta: {p})", e.opcao),
+        None => format!("{quem} escolheu: {}", e.opcao),
+    };
+    (texto, origem)
+}
+
 /// Posição da última mensagem que a pessoa escreveu (as que começam com `[` são do zylos).
 pub(crate) fn inicio_do_turno(msgs: &[Mensagem]) -> Option<usize> {
     msgs.iter().rposition(|m| {

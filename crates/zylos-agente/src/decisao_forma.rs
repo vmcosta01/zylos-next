@@ -27,6 +27,13 @@ pub(crate) fn so_a_resposta(resultado: &str) -> &str {
         .map_or(resultado, |(_, resposta)| resposta)
 }
 
+/// Quem respondeu por A2A é outro agente (o gateway põe `a2a:` antes do nome), não a pessoa.
+pub(crate) fn de_outro_agente(resultado: &str) -> bool {
+    resultado
+        .strip_prefix(RESPOSTA_DE)
+        .is_some_and(|r| r.starts_with("a2a:"))
+}
+
 /// Opções oferecidas à pessoa.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Oferta {

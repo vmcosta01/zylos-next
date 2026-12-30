@@ -4607,7 +4607,7 @@ async fn decisao_da_pessoa_vai_para_a_memoria() {
         .map(|b| String::from_utf8_lossy(&b).into_owned())
         .collect();
     assert_eq!(
-        guardado.matches("decidido: SQLite").count(),
+        guardado.matches("a pessoa escolheu: SQLite").count(),
         1,
         "{guardado}"
     );
@@ -4617,10 +4617,11 @@ async fn decisao_da_pessoa_vai_para_a_memoria() {
 /// virar decisão guardada, que uma conversa nova acha.
 #[tokio::test]
 async fn resposta_a_pergunta_do_bot_vai_para_a_memoria() {
-    for (resposta, escolhida) in [
-        ("a segunda", Some("SQLite")),
-        ("A", Some("Postgres")),
-        ("tanto faz, me explique melhor", None),
+    for (quem, resposta, escolhida) in [
+        ("ana", "a segunda", Some("a pessoa escolheu: SQLite")),
+        ("ana", "A", Some("a pessoa escolheu: Postgres")),
+        ("ana", "tanto faz, me explique melhor", None),
+        ("a2a:robo", "A", Some("outro agente escolheu: Postgres")),
     ] {
         let pasta = tempfile::tempdir().unwrap();
         let registro = || {
@@ -4648,7 +4649,7 @@ async fn resposta_a_pergunta_do_bot_vai_para_a_memoria() {
             Decisao {
                 aprovar: true,
                 motivo: None,
-                quem: Some("ana".into()),
+                quem: Some(quem.into()),
                 resposta: Some(resposta.into()),
                 valor_usd: None,
                 pedido: None,
@@ -4672,11 +4673,16 @@ async fn resposta_a_pergunta_do_bot_vai_para_a_memoria() {
             .await;
         let achado = format!("{:?}", nova.mensagens);
         match escolhida {
-            Some(o) => assert!(
-                achado.contains(&format!("decidido: {o} (pergunta: Qual banco usar?")),
-                "{resposta}: {achado}"
-            ),
-            None => assert!(!achado.contains("decidido"), "{resposta}: {achado}"),
+            Some(o) => {
+                assert!(
+                    achado.contains(&format!("{o} (pergunta: Qual banco usar?)")),
+                    "{resposta}: {achado}"
+                );
+                // Defeito 322: como "deduzido pelo agente", o bot não acreditava na escolha.
+                assert!(!achado.contains("deduzido pelo agente"), "{achado}");
+                assert_eq!(achado.contains("a pessoa disse"), quem == "ana", "{achado}");
+            }
+            None => assert!(!achado.contains("escolheu:"), "{resposta}: {achado}"),
         }
     }
 }

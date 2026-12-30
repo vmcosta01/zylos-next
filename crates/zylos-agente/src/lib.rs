@@ -7573,14 +7573,16 @@ impl Agente {
             return;
         };
         let ctx = Self::contexto_memoria(e);
-        for (_, escolha) in estado_compacto::decisoes(&e.mensagens)
+        for (i, escolha) in estado_compacto::decisoes(&e.mensagens)
             .into_iter()
             .filter(|(i, _)| *i >= turno)
         {
+            let (texto, origem) = estado_compacto::decisao_para_memoria(&escolha, &e.mensagens[i]);
             let args = barreira_memoria::antes(
                 LEMBRAR,
                 &json!({
-                    "texto": estado_compacto::texto_decisao(&escolha),
+                    "texto": texto,
+                    "origem": origem,
                     "etiquetas": ["decisao"],
                 }),
                 e.conversa_id.as_deref(),
