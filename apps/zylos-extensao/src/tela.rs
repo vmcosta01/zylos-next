@@ -202,7 +202,8 @@ impl Tela {
 
     /// Guarda a página da aba atual, ou o trecho selecionado, numa coleção do zylos.
     pub fn guardar(self, alvo: Alvo, colecao: String) {
-        self.aviso.set(None);
+        // Preparar a busca pode levar vários segundos na primeira vez.
+        self.avisar("Guardando...");
         spawn_local(async move {
             let feito = async {
                 let lida = self.ler(alvo).await?;
