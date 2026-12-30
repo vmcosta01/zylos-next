@@ -19,6 +19,9 @@ pub struct Mapa(Mmap);
 
 impl Mapa {
     /// Mapeia `arquivo`. Nada é lido ainda.
+    ///
+    /// Se o disco falhar numa página que o sistema já tinha tirado da RAM, o processo cai: não
+    /// há como devolver erro no meio da conta.
     #[allow(unsafe_code, reason = "mapear arquivo é unsafe em qualquer biblioteca")]
     pub fn abrir(arquivo: &File) -> std::io::Result<Arc<Self>> {
         // SAFETY: o mapa é só de leitura. O arquivo do modelo não é alterado enquanto o motor
@@ -43,12 +46,10 @@ impl Mapa {
                 Err(_) => return None,
             }
         }
+        #[cfg(windows)]
+        janelas::pedir(bytes);
         #[cfg(not(target_os = "linux"))]
-        {
-            #[cfg(windows)]
-            janelas::pedir(bytes);
-            tocar(bytes);
-        }
+        tocar(bytes);
         Some(Fatia {
             mapa: Arc::clone(self),
             faixa,
