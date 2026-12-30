@@ -78,11 +78,9 @@ fn rodar() -> Result<(), String> {
     println!("tensor | tipo | linhas x colunas | dif. rel. máx | CPU exata ms | CPU rápida ms | placa ms");
     for nome in escolhidos {
         let inteira = leitor.matriz(&nome).map_err(|e| format!("{nome}: {e:?}"))?;
-        let linhas = if nome == "output.weight" {
-            inteira.linhas()
-        } else {
-            inteira.linhas().min(max_linhas)
-        };
+        // Todas, inclusive output.weight, param em --max-linhas: o teste
+        // autorizado sobe menos de 100 MB para a placa.
+        let linhas = inteira.linhas().min(max_linhas);
         let m = inteira
             .linhas_de(0, linhas)
             .map_err(|e| format!("{nome}: {e:?}"))?;
