@@ -106,8 +106,10 @@ fn panel_for(key: &str) -> AnyView {
         "config-busca" => view! { <zylos_cockpit::components::configuracao::ConfigBusca /> }.into_any(),
         "config-executores" => view! { <zylos_cockpit::components::configuracao::ConfigExecutores /> }.into_any(),
         // Preferências que só existem no programa instalado: fora do principal pelo limite de 1 MB.
+        "config-celular" => view! { <zylos_cockpit::components::phone_relay_panel::ChaveDoCelular /> }.into_any(),
         "config-desktop" => view! { <zylos_cockpit::components::preferencias::PreferenciasDoDesktop /> }.into_any(),
         // Fora do módulo principal pelo limite de 1 MB (lote 48).
+        "config-sobre" => view! { <zylos_cockpit::components::preferencias::Sobre /> }.into_any(),
         "config-ganchos" => view! { <zylos_cockpit::components::ganchos_painel::ConfigGanchos /> }.into_any(),
         // F85.6: prazos, publicações novas e processos parados.
         "tab-painel-dia" => view! {
