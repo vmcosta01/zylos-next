@@ -9003,6 +9003,7 @@ A lista cai de 735 para 674. Cada peça foi conferida no código antes de sair; 
 - 🟡 324 (252): resposta cortada logo no começo e respondida de novo não leva o pedaço velho grudado. Falta repetir no PC.
 - 🟡 325 (254): o coordenador não repete o questionário do projeto depois de perguntar. Falta repetir com modelo de verdade.
 - 🟡 326 (47.1): skill que a pessoa recusou publicar não volta pelo aprendizado automático, e `skills.listar` marca as que estão em quarentena. Falta repetir com modelo de verdade.
+- 🟡 233 (resto, cópia que sobra ao cancelar): cancelar só mandava matar o git, e ele às vezes ainda criava a pasta da cópia depois da limpeza (6 em 2.642 rodadas do teste em laço). `rodar` agora só volta com o comando morto (0 em 5.785). Falta repetir no PC.
 
 ### 2026-12-28 (#655) — 85.11: conectores prontos e o tipo de cada ação
 

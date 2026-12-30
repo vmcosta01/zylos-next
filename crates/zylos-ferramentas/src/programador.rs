@@ -85,6 +85,18 @@ fn cortar_fim(t: &str) -> String {
     })
 }
 
+/// Ao sair de [`rodar`], também com a chamada largada no meio, só volta com o comando morto: um
+/// `git worktree add` cancelado criava a pasta da cópia depois de a limpeza passar (defeito 233).
+struct MorreAntesDeVoltar(zylos_processos::arvore::Arvore);
+
+impl Drop for MorreAntesDeVoltar {
+    fn drop(&mut self) {
+        if !self.0.matar_e_esperar(Duration::from_secs(2)) {
+            tracing::warn!("o comando cancelado não morreu em 2 s");
+        }
+    }
+}
+
 pub(crate) async fn rodar(
     mut c: Command,
     ctx: &Contexto,
@@ -102,7 +114,9 @@ pub(crate) async fn rodar(
     // No Windows o `git` do PATH só abre o git de verdade: sem a árvore, o cancelado seguia vivo
     // e terminava o trabalho depois da limpeza (defeito 233).
     let _arvore = zylos_processos::arvore::Arvore::prender(&filho)
-        .inspect_err(|e| tracing::warn!("não deu para prender os filhos do comando: {e}"));
+        .inspect_err(|e| tracing::warn!("não deu para prender os filhos do comando: {e}"))
+        .ok()
+        .map(MorreAntesDeVoltar);
     let espera = filho.wait_with_output();
     tokio::select! {
         r = tokio::time::timeout(limite, espera) => match r {

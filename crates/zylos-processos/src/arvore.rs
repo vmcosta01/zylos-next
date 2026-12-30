@@ -110,6 +110,59 @@ impl Arvore {
             windows_sys::Win32::System::JobObjects::TerminateJobObject(self.job, 1);
         }
     }
+
+    /// Mata e espera a morte, por até `teto`: matar só pede, e o processo ainda pode terminar o
+    /// que fazia (criar uma pasta, por exemplo). No unix espera o processo principal, sem
+    /// recolhê-lo; no Windows, a árvore inteira. Segura a thread. `false`: o teto passou.
+    pub fn matar_e_esperar(&self, teto: Duration) -> bool {
+        self.matar();
+        let inicio = std::time::Instant::now();
+        while self.vivo() {
+            if inicio.elapsed() >= teto {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        true
+    }
+
+    #[cfg(unix)]
+    fn vivo(&self) -> bool {
+        // SAFETY: a struct zerada é um valor válido (só números e ponteiros nulos).
+        let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+        // SAFETY: `info` vive na pilha. `WNOWAIT` deixa o fim do processo para o dono do `Child`.
+        let r = unsafe {
+            libc::waitid(
+                libc::P_PID,
+                self.pgid as libc::id_t,
+                &mut info,
+                libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
+            )
+        };
+        // Vivo: a chamada dá certo e não preenche nada. Já recolhido: ECHILD.
+        r == 0 && info.si_signo == 0
+    }
+
+    #[cfg(windows)]
+    fn vivo(&self) -> bool {
+        use windows_sys::Win32::System::JobObjects::{
+            JobObjectBasicAccountingInformation, QueryInformationJobObject,
+            JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
+        };
+        // SAFETY: a struct zerada é um valor válido (só números).
+        let mut info: JOBOBJECT_BASIC_ACCOUNTING_INFORMATION = unsafe { std::mem::zeroed() };
+        // SAFETY: handle válido até o `Drop`; `info` vive na pilha com o tamanho informado.
+        let ok = unsafe {
+            QueryInformationJobObject(
+                self.job,
+                JobObjectBasicAccountingInformation,
+                &mut info as *mut _ as *mut core::ffi::c_void,
+                std::mem::size_of::<JOBOBJECT_BASIC_ACCOUNTING_INFORMATION>() as u32,
+                std::ptr::null_mut(),
+            )
+        };
+        ok != 0 && info.ActiveProcesses > 0
+    }
 }
 
 impl Drop for Arvore {
@@ -243,6 +296,26 @@ mod testes {
         let (arvore, _filho, neto) = com_neto().await;
         arvore.matar();
         assert!(morre_em(neto, Duration::from_secs(2)).await);
+    }
+
+    /// Defeito 233: na volta o processo já morreu, e o dono ainda lê como ele terminou.
+    #[tokio::test]
+    async fn matar_e_esperar_so_volta_com_o_processo_morto() {
+        use std::os::unix::process::ExitStatusExt;
+        for _ in 0..50 {
+            let mut c = sh("while :; do :; done");
+            preparar(&mut c);
+            let mut filho = c.spawn().expect("spawn");
+            let arvore = Arvore::prender(&filho).expect("prender");
+            assert!(arvore.vivo());
+            let pid = filho.id().expect("pid") as i32;
+            assert!(arvore.matar_e_esperar(Duration::from_secs(5)));
+            assert!(morto(pid));
+            let fim = filho.wait().await.expect("fim");
+            assert_eq!(fim.signal(), Some(libc::SIGKILL));
+            // Já recolhido: não há o que esperar.
+            assert!(!arvore.vivo());
+        }
     }
 
     #[tokio::test]
