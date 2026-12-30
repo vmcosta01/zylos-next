@@ -211,8 +211,11 @@ impl CachePrefixo {
     /// Guarda o estado no fim de uma resposta, no lugar do fim anterior da mesma conversa.
     /// Devolve `true` se guardou.
     pub fn guardar_fim(&mut self, dono: &str, tokens: &[u32], e: &EstadoMotor, fim: Fim) -> bool {
-        self.pontos
-            .retain(|p| !(p.fim_de_resposta && p.dono == dono && tokens.starts_with(&p.tokens)));
+        // O fim de outra conversa com o mesmo começo fica: ela ainda pode continuar.
+        self.pontos.retain(|p| {
+            let mesma = p.conversa.is_none() || p.conversa == fim.conversa;
+            !(p.fim_de_resposta && mesma && p.dono == dono && tokens.starts_with(&p.tokens))
+        });
         self.por(dono, tokens, e, Some(fim))
     }
 
@@ -236,7 +239,15 @@ impl CachePrefixo {
             self.tirar(ponto);
             return false;
         }
-        self.pontos.retain(|p| p.dono != dono || p.tokens != tokens);
+        let repetidos: Vec<Ponto> = self
+            .pontos
+            .extract_if(.., |p| p.dono == dono && p.tokens == tokens)
+            .collect();
+        for repetido in repetidos {
+            if repetido.conversa != ponto.conversa {
+                self.tirar(repetido);
+            }
+        }
         self.pontos.push(ponto);
         // O recém-guardado tem o uso mais novo, então nunca é o que sai.
         while self.pontos.len() > 1 && self.bytes() > self.teto_bytes {
@@ -528,6 +539,30 @@ mod testes {
         let mut pequeno = CachePrefixo::novo(4, 4, tamanho - 1).unwrap();
         assert!(!pequeno.guardar(DONO, &[1, 2, 3, 4], &e4));
         assert!(pequeno.is_empty());
+    }
+
+    #[test]
+    fn fim_de_uma_conversa_nao_apaga_o_de_outra_com_o_mesmo_comeco() {
+        let m = modelo_com_qsa();
+        let molde = EstadoMotor::novo(&m);
+        let fim = |conversa: &str| Fim {
+            conversa: Some(conversa.into()),
+            no_ssd: false,
+        };
+        let mut cache = CachePrefixo::novo(2, 100, usize::MAX).unwrap();
+        cache.guardar_fim(DONO, &[1, 2], &molde, fim("a"));
+        cache.guardar_fim(DONO, &[1, 2, 3], &molde, fim("b"));
+        cache.guardar_fim(DONO, &[1, 2, 3, 4], &molde, Fim::default());
+        assert_eq!(cache.len(), 3);
+        // Só um ponto fica com cada texto: o que é trocado sai para o SSD.
+        cache.guardar_fim(DONO, &[1, 2], &molde, fim("c"));
+        let tirados = cache.tirados();
+        assert_eq!(tirados.len(), 1);
+        assert_eq!(tirados[0].conversa.as_deref(), Some("a"));
+        // A mesma conversa que cresce fica só com o último fim.
+        cache.guardar_fim(DONO, &[1, 2, 9], &molde, fim("c"));
+        assert_eq!(cache.len(), 3);
+        assert!(cache.tirados().is_empty());
     }
 
     #[test]
