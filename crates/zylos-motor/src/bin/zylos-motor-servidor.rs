@@ -13,7 +13,7 @@
 //! lidos antes do primeiro pedido, e o perfil é gravado a cada 10 minutos.
 //! `--comecos-mb` é a RAM para os começos de conversa já lidos, que o mesmo
 //! dono (`user` no pedido) não precisa ler de novo; 0 desliga.
-//! `--nucleos` limita as linhas de execução; sem ele, usa todas as da máquina.
+//! `--nucleos` limita as linhas de execução; sem ele, usa uma por núcleo físico.
 //! Ouve só em 127.0.0.1.
 
 use std::fs::File;

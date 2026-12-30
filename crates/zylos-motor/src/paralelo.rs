@@ -2,15 +2,22 @@
 
 use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, OnceLock, PoisonError};
 use std::thread;
 
 use crate::equipe;
 use crate::passada::ErroPassada;
 
-/// Quantas linhas de execução a máquina oferece (1 se o sistema não souber dizer).
+/// Quantas linhas de execução usar: uma por núcleo físico (1 se o sistema não souber dizer).
+///
+/// Duas no mesmo núcleo disputam a mesma conta: num i5 de 8 núcleos e 12 linhas, escrever com
+/// 12 foi de 7% a 14% mais lento que com 8.
 pub fn tarefas_da_maquina() -> usize {
-    thread::available_parallelism().map_or(1, NonZeroUsize::get)
+    static QUANTAS: OnceLock<usize> = OnceLock::new();
+    *QUANTAS.get_or_init(|| {
+        let linhas = thread::available_parallelism().map_or(1, NonZeroUsize::get);
+        sysinfo::System::physical_core_count().map_or(linhas, |n| n.clamp(1, linhas))
+    })
 }
 
 /// Aplica `f` a partes seguidas de `itens`, com até `tarefas` linhas de execução, e junta

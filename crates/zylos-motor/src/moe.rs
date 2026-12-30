@@ -6,14 +6,14 @@
 use std::sync::Arc;
 
 use crate::feixe;
-use crate::linear::{self, Linear};
+use crate::linear::Linear;
 use crate::paralelo;
 use crate::passada::{ErroPassada, MatrizQ4k};
 
-/// Quantos especialistas que faltam são pedidos ao disco de cada vez.
 /// Linhas do roteador que uma linha de execução calcula por vez.
 const LINHAS_DO_ROTEADOR: usize = 4 * feixe::FEIXE;
 
+/// Quantos especialistas que faltam são pedidos ao disco de cada vez.
 const ADIANTAR_POR_VEZ: usize = 8;
 
 /// Corte de especialistas (arXiv 2609.04575): `(k1, k2)` empacotados; 0 = desligado.
@@ -144,37 +144,6 @@ fn ativar(portas: &[Vec<f32>], cimas: &[Vec<f32>]) -> Result<Vec<Vec<f32>>, Erro
         Ok(porta.iter().zip(cima).map(|(&p, &c)| silu(p) * c).collect())
     };
     portas.iter().zip(cimas).map(uma).collect()
-}
-
-/// `aplicar_lote` de vários especialistas, cada um com as suas palavras, dividindo as
-/// matrizes de todos entre `tarefas` linhas de execução. Mesmo resultado, bit a bit.
-///
-/// Serve para poucas palavras: um especialista inteiro por linha deixaria núcleos parados,
-/// porque são só 8, e o compartilhado é bem maior.
-fn aplicar_juntos(
-    contas: &[(&EspecialistaQ4k, Vec<&[f32]>)],
-    tarefas: usize,
-) -> Result<Vec<Vec<Vec<f32>>>, ErroPassada> {
-    let mut entradas: Vec<(&Linear, &[&[f32]])> = Vec::with_capacity(2 * contas.len());
-    for (e, xs) in contas {
-        entradas.extend([(&e.porta, xs.as_slice()), (&e.cima, xs.as_slice())]);
-    }
-    let projetadas = linear::varias(&entradas, tarefas)?;
-    let (pares, _) = projetadas.as_chunks::<2>();
-    let ativacoes = pares
-        .iter()
-        .map(|[portas, cimas]| ativar(portas, cimas))
-        .collect::<Result<Vec<_>, _>>()?;
-    let refs: Vec<Vec<&[f32]>> = ativacoes
-        .iter()
-        .map(|a| a.iter().map(Vec::as_slice).collect())
-        .collect();
-    let saidas: Vec<(&Linear, &[&[f32]])> = contas
-        .iter()
-        .zip(&refs)
-        .map(|((e, _), xs)| (&e.baixo, xs.as_slice()))
-        .collect();
-    linear::varias(&saidas, tarefas)
 }
 
 /// De onde vêm os especialistas roteados de uma camada: da memória ou do
@@ -543,21 +512,6 @@ impl CamadaMoeQ4k {
         let mut calcular = |indices: &[usize]| -> Result<(), ErroPassada> {
             let entradas =
                 |i: usize| -> Vec<&[f32]> { tokens_de[i].iter().map(|&t| xs[t]).collect() };
-            if xs.len() < tarefas {
-                let lidos = paralelo::por_indice(indices.len(), tarefas, |j| match indices[j] {
-                    i if i == n => Ok(None),
-                    i => self.especialistas.especialista(i).map(Some),
-                })?;
-                let contas: Vec<_> = indices
-                    .iter()
-                    .zip(&lidos)
-                    .map(|(&i, e)| (e.as_deref().unwrap_or(&self.compartilhado), entradas(i)))
-                    .collect();
-                for (&i, saida) in indices.iter().zip(aplicar_juntos(&contas, tarefas)?) {
-                    parciais[i] = saida;
-                }
-                return Ok(());
-            }
             let saidas = paralelo::por_indice(indices.len(), tarefas, |j| {
                 let i = indices[j];
                 if i == n {
