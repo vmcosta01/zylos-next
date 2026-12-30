@@ -10,9 +10,22 @@ description = "Motor de inferência próprio do nosso Qwen4 (F68.4/F81, Fase 3):
 sha2 = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+cudarc = { workspace = true, optional = true }
+
+[features]
+# Caminho da placa NVIDIA (tarefa 9). Desligado por padrão.
+cuda = ["dep:cudarc"]
 
 [dev-dependencies]
 zylos-gabarito = { path = "../zylos-gabarito" }
 
 [lints]
 workspace = true
+
+[[bin]]
+name = "zylos-motor-ptx"
+required-features = ["cuda"]
+
+[[bin]]
+name = "zylos-motor-placa-teste"
+required-features = ["cuda"]

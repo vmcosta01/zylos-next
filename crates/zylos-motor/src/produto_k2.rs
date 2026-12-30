@@ -111,25 +111,11 @@ pub fn produto_q8_0_q8_0_escalar(pesos: &[u8], ativ: &[BlocoQ8_0]) -> Result<f32
 
 #[cfg(target_arch = "x86_64")]
 #[allow(unsafe_code, reason = "intrínsecos AVX2; cada bloco tem SAFETY")]
-mod avx2 {
+pub(crate) mod avx2 {
     use core::arch::x86_64::*;
 
     use crate::produto_k2::{BlocoQ8K, BlocoQ8_0};
     use crate::quant::f16_para_f32;
-
-    /// Soma as 8 lanes i32 de um vetor.
-    ///
-    /// # Safety
-    /// A CPU precisa ter AVX2.
-    #[target_feature(enable = "avx2")]
-    unsafe fn soma_horizontal(v: __m256i) -> i32 {
-        let baixo = _mm256_castsi256_si128(v);
-        let alto = _mm256_extracti128_si256::<1>(v);
-        let s = _mm_add_epi32(baixo, alto);
-        let s = _mm_add_epi32(s, _mm_shuffle_epi32::<0b01_00_11_10>(s));
-        let s = _mm_add_epi32(s, _mm_shuffle_epi32::<0b00_00_00_01>(s));
-        _mm_cvtsi128_si32(s)
-    }
 
     /// Soma as 4 lanes i32 de um vetor de 128 bits.
     ///
@@ -218,15 +204,30 @@ mod avx2 {
         resultado
     }
 
+    /// Soma as 8 lanes f32 de um vetor.
+    ///
+    /// # Safety
+    /// A CPU precisa ter AVX2.
+    #[target_feature(enable = "avx2")]
+    pub(crate) unsafe fn soma_ps(v: __m256) -> f32 {
+        let s = _mm_add_ps(_mm256_castps256_ps128(v), _mm256_extractf128_ps::<1>(v));
+        let s = _mm_add_ps(s, _mm_movehl_ps(s, s));
+        let s = _mm_add_ss(s, _mm_shuffle_ps::<0b01>(s, s));
+        _mm_cvtss_f32(s)
+    }
+
     /// Produto Q8_0 × Q8_0 com AVX2. Tamanhos já conferidos pelo chamador.
+    ///
+    /// As somas de cada bloco ficam em 8 lanes f32 (com a escala do bloco) e
+    /// só viram um número no fim da linha, em dois acumuladores alternados.
     ///
     /// # Safety
     /// A CPU precisa ter AVX2 e `pesos.len() == 34 * ativ.len()`.
     #[target_feature(enable = "avx2")]
     pub(super) unsafe fn produto_q8_0_q8_0(pesos: &[u8], ativ: &[BlocoQ8_0]) -> f32 {
         let um = _mm256_set1_epi16(1);
-        let mut resultado = 0.0f32;
-        for (bloco, a) in pesos.as_chunks::<34>().0.iter().zip(ativ) {
+        let mut acc = [_mm256_setzero_ps(); 2];
+        for (i, (bloco, a)) in pesos.as_chunks::<34>().0.iter().zip(ativ).enumerate() {
             let d = f16_para_f32(u16::from_le_bytes([bloco[0], bloco[1]]));
             // SAFETY: 32 bytes depois do d do bloco e os 32 qs da ativação.
             let (w, x) = unsafe {
@@ -237,11 +238,12 @@ mod avx2 {
             };
             // |w| × (x com o sinal de w): 128 × 127 × 2 cabe em i16.
             let p = _mm256_maddubs_epi16(_mm256_abs_epi8(w), _mm256_sign_epi8(x, w));
-            // SAFETY: mesma exigência de AVX2 desta função.
-            let soma = unsafe { soma_horizontal(_mm256_madd_epi16(p, um)) };
-            resultado += (d * a.d) * soma as f32;
+            let somas = _mm256_cvtepi32_ps(_mm256_madd_epi16(p, um));
+            let k = i & 1;
+            acc[k] = _mm256_add_ps(acc[k], _mm256_mul_ps(_mm256_set1_ps(d * a.d), somas));
         }
-        resultado
+        // SAFETY: mesma exigência de AVX2 desta função.
+        unsafe { soma_ps(_mm256_add_ps(acc[0], acc[1])) }
     }
 }
 
@@ -355,7 +357,12 @@ mod testes {
             if is_x86_feature_detected!("avx2") {
                 // SAFETY: AVX2 detectado e tamanho conferido.
                 let obtido = unsafe { crate::produto_k2::avx2::produto_q8_0_q8_0(&pesos, &ativ) };
-                assert_eq!(esperado.to_bits(), obtido.to_bits(), "n={n}");
+                // A AVX2 soma em outra ordem: mesma conta inteira, arredondamento diferente.
+                let teto = 1e-5 * (1.0 + esperado.abs()) * n as f32;
+                assert!(
+                    (esperado - obtido).abs() <= teto,
+                    "n={n}: {esperado} vs {obtido}"
+                );
             }
         }
     }

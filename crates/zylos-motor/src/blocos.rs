@@ -441,6 +441,11 @@ impl MatrizBlocos {
         Ok(saida)
     }
 
+    /// Todos os bytes da matriz, como estão no GGUF.
+    pub fn dados(&self) -> &[u8] {
+        &self.dados
+    }
+
     /// Bytes crus da linha `i` (sem desquantizar).
     pub(crate) fn bytes_da_linha_crua(&self, i: usize) -> Result<&[u8], ErroBlocos> {
         if i >= self.linhas {
