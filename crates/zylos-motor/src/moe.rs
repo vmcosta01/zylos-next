@@ -13,6 +13,28 @@ use crate::passada::{ErroPassada, MatrizQ4k};
 /// Quantos especialistas que faltam são pedidos ao disco de cada vez.
 const ADIANTAR_POR_VEZ: usize = 8;
 
+/// Corte de especialistas (arXiv 2609.04575): `(k1, k2)` empacotados; 0 = desligado.
+static CORTE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Liga, para o processo inteiro, o corte sem treino de especialistas ativos:
+/// cada camada usa só os `k1` de maior peso (em vez dos `k` do modelo) e
+/// divide os pesos pela soma dos `k2` maiores. No Qwen3.6-35B-A3B, `(4, 16)`
+/// custou 0,35 ponto no MMLU e 0,60 no GSM8K. Muda as respostas: vem
+/// desligado e só deve ser ligado depois de medido no nosso Qwen4. `None` desliga.
+pub fn cortar_especialistas_em(corte: Option<(usize, usize)>) {
+    let v = corte.map_or(0, |(k1, k2)| {
+        ((k1 as u64) << 32) | (k2 as u64 & 0xFFFF_FFFF)
+    });
+    CORTE.store(v, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// O corte ligado agora, se houver.
+pub fn cortar_especialistas() -> Option<(usize, usize)> {
+    let v = CORTE.load(std::sync::atomic::Ordering::Relaxed);
+    let (k1, k2) = ((v >> 32) as usize, (v & 0xFFFF_FFFF) as usize);
+    (k1 > 0).then_some((k1, k2))
+}
+
 /// Especialista SwiGLU; as matrizes podem estar em Q4_K ou no bloco em
 /// que vieram do GGUF (por exemplo IQ4_XS na porta e Q4_K no baixo).
 ///
@@ -296,8 +318,12 @@ impl CamadaMoeQ4k {
         }
         let mut ordem: Vec<usize> = (0..n).collect();
         ordem.sort_by(|&a, &b| probs[b].total_cmp(&probs[a]).then_with(|| a.cmp(&b)));
-        let escolhidos = &ordem[..self.k];
-        let soma_escolhidos: f32 = escolhidos.iter().map(|&i| probs[i]).sum();
+        let (k, k_soma) = match cortar_especialistas() {
+            Some((k1, k2)) if k1 < self.k => (k1, k2.max(k1).min(n)),
+            _ => (self.k, self.k),
+        };
+        let escolhidos = &ordem[..k];
+        let soma_escolhidos: f32 = ordem[..k_soma].iter().map(|&i| probs[i]).sum();
         let denominador = soma_escolhidos.max(2f32.powi(-14));
         Ok(escolhidos
             .iter()

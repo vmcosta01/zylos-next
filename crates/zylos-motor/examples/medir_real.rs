@@ -4,12 +4,13 @@
 //! ```text
 //! cargo run --release -p zylos-motor --example medir_real -- \
 //!     --modelo <arquivo.gguf> --tabela-ple <arquivo.gguf> --texto <arquivo.txt> \
-//!     [--ler 256] [--escrever 32] [--cache-mb 2048] [--folga-mb <n>] [--nucleos <n>] [--perfil <arquivo>] [--traco <arquivo>]
+//!     [--ler 256] [--escrever 32] [--cache-mb 2048] [--folga-mb <n>] [--nucleos <n>] [--perfil <arquivo>] [--traco <arquivo>] [--k1 4 --k2 16]
 //! ```
 //!
 //! `--folga-mb` liga o cache automático, que deixa essa memória livre, no lugar de
 //! `--cache-mb`. `--perfil` usa e depois atualiza o perfil dos especialistas mais usados. `--traco` grava,
 //! por bloco lido ou palavra escrita, os especialistas pedidos (`camada:especialista`).
+//! `--k1` e `--k2` ligam o corte de especialistas (`moe::cortar_especialistas_em`).
 //! A marca no fim muda se qualquer bit dos logits mudar. A saída não mostra o texto.
 
 use std::collections::HashMap;
@@ -63,6 +64,10 @@ fn rodar() -> Result<(), String> {
     };
     let nucleos = numero("--nucleos", Opcoes::default().tarefas)?;
     zylos_motor::conta_rapida::ligar(true);
+    if opcoes.contains_key("--k1") {
+        let corte = (numero("--k1", 4)?, numero("--k2", 16)?);
+        zylos_motor::moe::cortar_especialistas_em(Some(corte));
+    }
 
     let caminho_modelo = caminho("--modelo").ok_or("falta --modelo")?;
     let aberto = File::open(&caminho_modelo).map_err(|e| format!("abrir o modelo: {e}"))?;
