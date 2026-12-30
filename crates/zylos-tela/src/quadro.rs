@@ -112,7 +112,7 @@ fn caber(imagem: &image::RgbaImage) -> Cow<'_, image::RgbaImage> {
     ))
 }
 
-/// Como [`caber`], para quem fica com a imagem.
+/// Como `caber`, para quem fica com a imagem.
 pub fn reduzir(imagem: image::RgbaImage) -> image::RgbaImage {
     match caber(&imagem) {
         Cow::Owned(menor) => menor,
