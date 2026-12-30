@@ -490,38 +490,3 @@ fn ler(amostra: &IMFSample) -> windows::core::Result<Vec<u8>> {
         Ok(copia)
     }
 }
-
-#[cfg(test)]
-mod testes {
-    use super::*;
-    use crate::video::tamanho_nv12;
-
-    #[test]
-    fn comprime_trinta_quadros() {
-        let (l, a) = (640, 360);
-        let placa = match Placa::abrir(l, a, 2_000_000) {
-            Ok(p) => p,
-            // Há Windows sem Media Foundation (as edições N e alguns servidores).
-            Err(e) => return eprintln!("sem vídeo neste Windows: {e}"),
-        };
-        println!("na placa: {}", placa.na_placa());
-        let mut saidos = Vec::new();
-        for i in 0..30 {
-            let mut nv12 = vec![128; tamanho_nv12(l, a)];
-            for linha in nv12[..(l * a) as usize]
-                .chunks_exact_mut(l as usize)
-                .take(40)
-            {
-                linha[i * 10..i * 10 + 40].fill(235);
-            }
-            if i == 15 {
-                placa.taxa(4_000_000);
-            }
-            saidos.push(placa.comprimir(nv12, i == 0).unwrap());
-        }
-        saidos.retain(|q| !q.is_empty());
-        assert!(saidos.len() >= 25, "só {} quadros", saidos.len());
-        assert!(tem_chave(&saidos[0]));
-        assert!(codec(&saidos[0]).is_some());
-    }
-}

@@ -174,4 +174,35 @@ mod testes {
             Err("sem placa".into())
         );
     }
+
+    /// Fica aqui, e não no `zylos-tela`, porque o CI do Windows testa o gateway.
+    #[cfg(windows)]
+    #[test]
+    fn placa_comprime_trinta_quadros() {
+        use zylos_tela::placa::Placa;
+
+        let (l, a) = (640, 360);
+        let placa = match Placa::abrir(l, a, 2_000_000) {
+            Ok(p) => p,
+            // Há Windows sem Media Foundation (as edições N e alguns servidores).
+            Err(e) => return eprintln!("sem vídeo neste Windows: {e}"),
+        };
+        println!("na placa: {}", placa.na_placa());
+        let mut saidos = Vec::new();
+        for i in 0..30 {
+            let mut nv12 = vec![128; video::tamanho_nv12(l, a)];
+            let brilho = &mut nv12[..(l * a) as usize];
+            for linha in brilho.chunks_exact_mut(l as usize).take(40) {
+                linha[i * 10..i * 10 + 40].fill(235);
+            }
+            if i == 15 {
+                placa.taxa(4_000_000);
+            }
+            saidos.push(placa.comprimir(nv12, i == 0).unwrap());
+        }
+        saidos.retain(|q| !q.is_empty());
+        assert!(saidos.len() >= 25, "só {} quadros", saidos.len());
+        assert!(video::tem_chave(&saidos[0]));
+        assert!(video::codec(&saidos[0]).is_some());
+    }
 }
