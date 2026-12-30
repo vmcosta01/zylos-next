@@ -1,0 +1,139 @@
+//! Primeira prova da placa NVIDIA (tarefa 9): sobe um tensor real de cada
+//! tipo do modelo para a placa e compara o produto feito lá com o da CPU.
+//!
+//! ```text
+//! zylos-motor-placa-teste --modelo <arquivo.gguf> [--repeticoes 20] [--max-linhas 4096]
+//! ```
+//!
+//! Para cada tipo (Q8_0, Q4_K, Q5_K, Q6_K, IQ4_XS, BF16, F32) pega o primeiro
+//! tensor do arquivo com até `--max-linhas` linhas (o `output.weight`, que é
+//! lido a cada palavra, entra inteiro) e mostra: diferença máxima relativa
+//! contra a CPU exata, o tempo da CPU exata, da CPU rápida e da placa
+//! (com as cópias de ida e volta), e a memória livre da placa.
+//! Roda só pelo gpu-trava no PC.
+
+use std::fs::File;
+use std::io::BufReader;
+use std::process::ExitCode;
+use std::time::Instant;
+
+use zylos_motor::acelerador::{Placa, TIPOS_DA_PLACA};
+use zylos_motor::blocos::TipoBloco;
+use zylos_motor::carregador::Leitor;
+use zylos_motor::conta_rapida;
+use zylos_motor::placa_cuda::PlacaCuda;
+
+fn main() -> ExitCode {
+    match rodar() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("erro: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn rodar() -> Result<(), String> {
+    let mut modelo = None;
+    let mut repeticoes = 20usize;
+    let mut max_linhas = 4096usize;
+    let mut args = std::env::args().skip(1);
+    while let Some(a) = args.next() {
+        let mut valor = || args.next().ok_or(format!("{a} sem valor"));
+        match a.as_str() {
+            "--modelo" => modelo = Some(valor()?),
+            "--repeticoes" => repeticoes = valor()?.parse().map_err(|_| "--repeticoes")?,
+            "--max-linhas" => max_linhas = valor()?.parse().map_err(|_| "--max-linhas")?,
+            _ => return Err(format!("opção desconhecida: {a}")),
+        }
+    }
+    let modelo = modelo.ok_or("falta --modelo")?;
+    let mut leitor = Leitor::novo(BufReader::new(
+        File::open(&modelo).map_err(|e| format!("abrir o modelo: {e}"))?,
+    ))
+    .map_err(|e| format!("ler o GGUF: {e:?}"))?;
+
+    let placa = PlacaCuda::abrir(0).map_err(|e| e.to_string())?;
+    let (livre, total) = placa.memoria().map_err(|e| e.to_string())?;
+    println!("placa: {}", placa.nome());
+    println!(
+        "memória da placa: {} MB livres de {} MB",
+        livre >> 20,
+        total >> 20
+    );
+
+    // Primeiro tensor de cada tipo; o output.weight sempre entra.
+    let mut escolhidos: Vec<String> = vec!["output.weight".into()];
+    for tipo in TIPOS_DA_PLACA {
+        let achado = leitor.gguf().tensores.iter().find(|t| {
+            t.dims.len() >= 2
+                && TipoBloco::de_ggml(t.tipo) == Some(tipo)
+                && !escolhidos.contains(&t.nome)
+        });
+        if let Some(t) = achado {
+            escolhidos.push(t.nome.clone());
+        }
+    }
+
+    println!("tensor | tipo | linhas x colunas | dif. rel. máx | CPU exata ms | CPU rápida ms | placa ms");
+    for nome in escolhidos {
+        let inteira = leitor.matriz(&nome).map_err(|e| format!("{nome}: {e:?}"))?;
+        let linhas = if nome == "output.weight" {
+            inteira.linhas()
+        } else {
+            inteira.linhas().min(max_linhas)
+        };
+        let m = inteira
+            .linhas_de(0, linhas)
+            .map_err(|e| format!("{nome}: {e:?}"))?;
+        drop(inteira);
+        let x: Vec<f32> = (0..m.colunas())
+            .map(|i| ((i * 37 % 101) as f32 - 50.0) / 50.0)
+            .collect();
+
+        let medir = |f: &dyn Fn() -> Result<Vec<f32>, String>| -> Result<(Vec<f32>, f64), String> {
+            let y = f()?;
+            let t = Instant::now();
+            for _ in 0..repeticoes {
+                std::hint::black_box(f()?);
+            }
+            Ok((y, t.elapsed().as_secs_f64() * 1e3 / repeticoes as f64))
+        };
+        conta_rapida::ligar(false);
+        let (exata, t_exata) = medir(&|| m.matvec(&x).map_err(|e| format!("{e:?}")))?;
+        conta_rapida::ligar(true);
+        let (_, t_rapida) = medir(&|| m.matvec(&x).map_err(|e| format!("{e:?}")))?;
+        conta_rapida::ligar(false);
+        let na_placa = placa.subir(&m).map_err(|e| format!("{nome}: {e}"))?;
+        let (gpu, t_placa) = medir(&|| na_placa.matvec(&x).map_err(|e| e.to_string()))?;
+
+        let escala = exata.iter().fold(0.0f32, |a, v| a.max(v.abs())).max(1e-12);
+        let dif = exata
+            .iter()
+            .zip(&gpu)
+            .fold(0.0f32, |a, (c, g)| a.max((c - g).abs()))
+            / escala;
+        let maior = |v: &[f32]| {
+            v.iter()
+                .enumerate()
+                .fold((0, f32::MIN), |m, (i, &x)| if x > m.1 { (i, x) } else { m })
+                .0
+        };
+        let mesmo_maior = maior(&exata) == maior(&gpu);
+        println!(
+            "{nome} | {:?} | {} x {} | {dif:.2e}{} | {t_exata:.2} | {t_rapida:.2} | {t_placa:.2}",
+            m.tipo(),
+            m.linhas(),
+            m.colunas(),
+            if mesmo_maior {
+                ""
+            } else {
+                " (MAIOR DIFERENTE)"
+            },
+        );
+        drop(na_placa);
+    }
+    let (livre, _) = placa.memoria().map_err(|e| e.to_string())?;
+    println!("memória livre da placa no fim: {} MB", livre >> 20);
+    Ok(())
+}

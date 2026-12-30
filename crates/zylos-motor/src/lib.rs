@@ -7,6 +7,7 @@
 
 #![deny(unsafe_code)]
 
+pub mod acelerador;
 pub mod adivinho;
 pub mod armario;
 pub mod atencao;
@@ -29,6 +30,8 @@ pub mod montagem;
 pub mod passada;
 pub mod perfil;
 pub mod placa;
+#[cfg(feature = "cuda")]
+pub mod placa_cuda;
 pub mod prefixo;
 pub mod produto;
 pub mod produto_k;
