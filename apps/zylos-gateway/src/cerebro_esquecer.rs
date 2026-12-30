@@ -3,7 +3,8 @@
 //! - `POST /api/v1/cerebro/esquecer/previa` `{nomes}`: tudo o que vai sair, sem mudar nada.
 //! - `POST /api/v1/cerebro/esquecer` `{nomes, manter, confirmo: true}`: tira das páginas e dos
 //!   anexos, da cópia dos documentos usada na busca, das lembranças, da memória dos projetos, das
-//!   conversas e do histórico das execuções terminadas. `manter`: as chaves da prévia que ficam.
+//!   conversas, do histórico das execuções terminadas e do que a evolução aprendeu, também nas
+//!   versões antigas. `manter`: as chaves da prévia que ficam.
 //!   Não tem volta. Devolve os arquivos da pasta de dados em que o nome ainda aparece.
 //!
 //! Só dono e admin: mexe no que é de todos do tenant.
@@ -27,6 +28,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use zylos_cerebro::esquecer::{enxugar, Nomes};
 use zylos_cerebro::Erro;
+use zylos_evolucao::conhecimento::{Conhecimento, Trecho};
 use zylos_ferramentas::memoria;
 use zylos_memory_system::{ContextNode, ContextQuery, MemoryScope};
 use zylos_rag::Indice;
@@ -70,7 +72,7 @@ pub struct Esquecedor {
 #[derive(Debug, Serialize)]
 struct Item {
     /// `pagina/<id>`, `documento/<coleção>/<nome>`, `lembranca/<id>`,
-    /// `projeto/<projeto>/<assunto>` ou `conversa/<id>`.
+    /// `projeto/<projeto>/<assunto>`, `conversa/<id>` ou `aprendido/<arquivo>`.
     chave: String,
     titulo: String,
     inteiro: bool,
@@ -123,7 +125,65 @@ fn json_sem(nomes: &Nomes, texto: &str) -> Option<String> {
     Some(v.to_string()).filter(|novo| novo != texto)
 }
 
+/// O rastro das conversas, que a evolução guarda por execução.
+const RASTRO: &str = "bruto/";
+
+/// Cada um mexe no que aprenderam do seu tenant; no que é de todos, só quem cuida da instalação.
+fn pode_limpar(quem: &Identidade, arquivo: &str) -> bool {
+    match arquivo.split('/').collect::<Vec<_>>().as_slice() {
+        ["bruto" | "memoria", dono, _, ..] | ["arquivo", "regras", dono, _, ..] => {
+            *dono == zylos_evolucao::memoria::seguro(&quem.tenant)
+        }
+        _ => quem.administra_a_instalacao(),
+    }
+}
+
+/// O texto de um arquivo aprendido sem as frases que citam os nomes, ou `None` se não cita.
+fn aprendido_sem(nomes: &Nomes, arquivo: &str, texto: &str) -> Option<String> {
+    if arquivo.ends_with(".json") && serde_json::from_str::<Value>(texto).is_ok() {
+        return json_sem(nomes, texto);
+    }
+    nomes.cita(texto).then(|| nomes.tirar_frases(texto).0)
+}
+
 impl Esquecedor {
+    /// O que a evolução aprendeu, também com ela desligada.
+    fn aprendido(&self) -> Result<Option<Conhecimento>, Erro> {
+        if let Some(evo) = &self.st.memoria.evolucao {
+            return Ok(Some(evo.evolucao().conhecimento().clone()));
+        }
+        let pasta = self.dados.join("conhecimento");
+        if !pasta.join(".git").exists() {
+            return Ok(None);
+        }
+        Conhecimento::abrir(pasta).map(Some).map_err(erro)
+    }
+
+    /// Os arquivos aprendidos que citam um dos nomes, com as frases.
+    fn aprendidos(
+        &self,
+        quem: &Identidade,
+        nomes: &Nomes,
+    ) -> Result<Vec<(String, Vec<String>)>, Erro> {
+        let Some(c) = self.aprendido()? else {
+            return Ok(Vec::new());
+        };
+        let mut achados = Vec::new();
+        for camada in zylos_evolucao::conhecimento::CAMADAS {
+            for arquivo in c.listar(camada).map_err(erro)? {
+                if !pode_limpar(quem, &arquivo) {
+                    continue;
+                }
+                // Um arquivo que não é texto não tem frase para tirar.
+                let texto = c.ler(&arquivo).ok().flatten().unwrap_or_default();
+                if aprendido_sem(nomes, &arquivo, &texto).is_some() {
+                    achados.push((arquivo, nomes.tirar_frases(&texto).1));
+                }
+            }
+        }
+        Ok(achados)
+    }
+
     async fn lembrancas(&self, tenant: &str, nomes: &Nomes) -> Result<Vec<ContextNode>, Erro> {
         let Some(grafo) = &self.st.memoria.memoria_grafo else {
             return Ok(Vec::new());
@@ -218,10 +278,11 @@ impl Esquecedor {
         Ok(gravadas)
     }
 
-    async fn previa(&self, tenant: &str, nomes: &Nomes) -> Result<Value, Erro> {
-        let lembrancas = self.lembrancas(tenant, nomes).await?;
-        let (eu, tenant, nomes) = (self.clone(), tenant.to_string(), nomes.clone());
+    async fn previa(&self, quem: &Identidade, nomes: &Nomes) -> Result<Value, Erro> {
+        let lembrancas = self.lembrancas(&quem.tenant, nomes).await?;
+        let (eu, quem, nomes) = (self.clone(), quem.clone(), nomes.clone());
         no_disco(move || {
+            let tenant = quem.tenant.clone();
             let paginas = eu
                 .st
                 .areas
@@ -290,11 +351,24 @@ impl Esquecedor {
                     frases: primeiras(dela),
                 });
             }
+            // O rastro é o histórico das execuções noutro lugar: entra na mesma conta.
+            let (rastros, aprendidos): (Vec<_>, Vec<_>) = eu
+                .aprendidos(&quem, &nomes)?
+                .into_iter()
+                .partition(|(arquivo, _)| arquivo.starts_with(RASTRO));
+            for (arquivo, frases) in aprendidos {
+                itens.push(Item {
+                    chave: format!("aprendido/{arquivo}"),
+                    titulo: arquivo,
+                    inteiro: false,
+                    frases: primeiras(frases),
+                });
+            }
             Ok(json!({
                 "itens": itens,
                 "anexos": paginas.anexos,
                 "antigos": paginas.antigos + eu.projetos_antigos(&tenant, &nomes).len(),
-                "execucoes": eu.execucoes(&tenant, &nomes, false)?,
+                "execucoes": eu.execucoes(&tenant, &nomes, false)?.max(rastros.len()),
             }))
         })
         .await
@@ -302,10 +376,11 @@ impl Esquecedor {
 
     async fn esquecer(
         &self,
-        tenant: &str,
+        quem: &Identidade,
         nomes: &Nomes,
         manter: &HashSet<String>,
     ) -> Result<(), Erro> {
+        let tenant = quem.tenant.as_str();
         let ids = |tipo: &str| -> HashSet<String> {
             let ids = manter.iter().filter_map(|c| c.strip_prefix(tipo));
             ids.map(str::to_string).collect()
@@ -329,8 +404,9 @@ impl Esquecedor {
             grafo.esquecer_lapides(sai).await.map_err(erro)?;
         }
         let conversas = ids("conversa/");
-        let (eu, dono, n, ficam) = (
+        let (eu, quem, dono, n, ficam) = (
             self.clone(),
+            quem.clone(),
             tenant.to_string(),
             nomes.clone(),
             manter.clone(),
@@ -370,6 +446,17 @@ impl Esquecedor {
                 .map_err(|e| erro(format!("conversas: {e:?}")))?;
             eu.busca.esvaziar().map_err(erro)?;
             eu.execucoes(&dono, &n, true)?;
+            if let Some(c) = eu.aprendido()? {
+                let limpar = |trecho: Trecho<'_>, texto: &str| match trecho {
+                    Trecho::Arquivo(a) => (pode_limpar(&quem, a)
+                        && !ficam.contains(&format!("aprendido/{a}")))
+                    .then(|| aprendido_sem(&n, a, texto))
+                    .flatten(),
+                    Trecho::Motivo => (quem.administra_a_instalacao() && n.cita(texto))
+                        .then(|| n.tirar_frases(texto).0),
+                };
+                c.esquecer(&limpar).map_err(erro)?;
+            }
             Ok(())
         })
         .await?;
@@ -558,7 +645,7 @@ async fn post_previa(
         return Err(sem_permissao());
     }
     let nomes = Nomes::novo(&p.nomes).map_err(do_cerebro)?;
-    let previa = e.previa(&quem.tenant, &nomes).await.map_err(do_cerebro)?;
+    let previa = e.previa(&quem, &nomes).await.map_err(do_cerebro)?;
     Ok(Json(previa))
 }
 
@@ -576,7 +663,7 @@ async fn post_esquecer(
         ));
     }
     let nomes = Nomes::novo(&p.nomes).map_err(do_cerebro)?;
-    e.esquecer(&quem.tenant, &nomes, &p.manter)
+    e.esquecer(&quem, &nomes, &p.manter)
         .await
         .map_err(do_cerebro)?;
     // A pasta de dados tem coisa de todos os tenants.
@@ -694,6 +781,31 @@ mod testes {
         b.salvar(&e).unwrap();
         b.salvar_eventos(&e.id, &[(0, json!({"texto": "Oi, Zebulon"}))])
             .unwrap();
+        // O que a evolução aprendeu: a versão antiga da lição ainda tem o nome.
+        let aprendido = Conhecimento::abrir(dados.join("conhecimento")).unwrap();
+        let bruto = json!({ "bot": "ana", "falas": [{ "texto": "Oi.\nZebulon ligou." }] });
+        for (motivo, arquivo, texto) in [
+            ("Rastro", "bruto/local/2026-12/a.json", bruto.to_string()),
+            (
+                "Zebulon",
+                "wiki/licao.md",
+                "Zebulon atrasa.\nConfira a data.\n".into(),
+            ),
+            ("Lição", "wiki/licao.md", "Confira a data.\n".into()),
+            (
+                "Memória",
+                "memoria/local/memorias.md",
+                "- O Zebulon paga em dia\n- A pessoa mora em Serra\n".into(),
+            ),
+        ] {
+            let mudanca = zylos_evolucao::conhecimento::Mudanca {
+                origem: zylos_evolucao::conhecimento::Origem::automatica("teste"),
+                motivo: motivo.into(),
+                acao: None,
+                escritas: vec![zylos_evolucao::conhecimento::Escrita::texto(arquivo, texto)],
+            };
+            aprendido.gravar(&mudanca).unwrap();
+        }
         Esquecedor {
             st,
             threads,
@@ -763,6 +875,7 @@ mod testes {
         assert_eq!(
             itens,
             [
+                ("aprendido", false, 1),
                 ("conversa", false, 3),
                 ("documento", true, 1),
                 ("lembranca", true, 0),
@@ -785,8 +898,28 @@ mod testes {
         let mut achados = Vec::new();
         nos_bytes(d.path(), &mut achados);
         assert_eq!(achados, [""; 0]);
+        // Nem nas versões antigas, que o git guarda comprimidas.
+        let git = std::process::Command::new("git")
+            .arg("-C")
+            .arg(d.path().join("conhecimento"))
+            .args(["cat-file", "--batch-all-objects", "--batch"])
+            .output()
+            .unwrap();
+        let versoes = String::from_utf8_lossy(&git.stdout).into_owned();
+        assert!(versoes.contains("Confira a data."));
+        assert!(!versoes.contains("Zebulon"));
 
         // O resto ficou.
+        let aprendido = e.aprendido().unwrap().unwrap();
+        let ler = |a: &str| aprendido.ler(a).unwrap().unwrap();
+        assert_eq!(
+            ler("memoria/local/memorias.md"),
+            "- A pessoa mora em Serra\n"
+        );
+        assert_eq!(
+            ler("bruto/local/2026-12/a.json"),
+            json!({ "bot": "ana", "falas": [{ "texto": "Oi.\n" }] }).to_string()
+        );
         let caderno = e.st.areas.cadernos.do_tenant(TENANT_LOCAL).unwrap();
         assert_eq!(caderno.listar(None).unwrap()[0].corpo, "Pagar a luz.");
         let indice = e.st.areas.documentos.indice(TENANT_LOCAL).unwrap();
@@ -816,6 +949,17 @@ mod testes {
         );
         let grafo = e.st.memoria.memoria_grafo.as_ref().unwrap();
         assert_eq!(grafo.query(ContextQuery::default()).await.unwrap().len(), 1);
+    }
+
+    /// O aprendido de outro tenant não é visto nem mudado.
+    #[test]
+    fn cada_um_limpa_o_que_aprenderam_dele() {
+        let eu = Identidade::local();
+        assert!(pode_limpar(&eu, "bruto/local/2026-12/a.json"));
+        assert!(pode_limpar(&eu, "arquivo/regras/local/x.json"));
+        assert!(pode_limpar(&eu, "wiki/licao.md"));
+        assert!(!pode_limpar(&eu, "bruto/outro/2026-12/a.json"));
+        assert!(!pode_limpar(&eu, "memoria/outro/memorias.md"));
     }
 
     #[tokio::test]
