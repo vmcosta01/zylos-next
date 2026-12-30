@@ -50,6 +50,14 @@ pub async fn tocar_em((x, y): (i32, i32)) -> Result<()> {
     shell(&format!("input tap {x} {y}")).await.map(drop)
 }
 
+/// Quantos pontos da tela estão magenta (`screencap` sem formato: cabeçalho e RGBA).
+pub async fn pontos_magenta() -> Result<usize> {
+    let foto = rodar(&["exec-out", "screencap"]).await?;
+    let magenta = |p: &&[u8]| p[0] > 200 && p[1] < 60 && p[2] > 200;
+    // O cabeçalho tem 12 ou 16 bytes, múltiplo de 4 nos dois casos.
+    Ok(foto.chunks_exact(4).filter(magenta).count())
+}
+
 /// Relê a tela até `procurar` achar (a WebView demora a publicar a árvore).
 pub async fn esperar<T>(
     o_que: &str,

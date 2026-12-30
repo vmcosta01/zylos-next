@@ -3,7 +3,14 @@
 //! qualidade ([`ritmo`]). Contratos em `docs/f95-pc-no-celular/CONTRATOS.md`.
 
 pub mod mensagem;
+#[cfg(windows)]
+#[allow(
+    unsafe_code,
+    reason = "o Media Foundation só se chama por COM; cada bloco diz por que é seguro"
+)]
+pub mod placa;
 pub mod quadro;
 pub mod ritmo;
+pub mod video;
 
 pub use image::RgbaImage;

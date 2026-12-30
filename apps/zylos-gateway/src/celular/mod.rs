@@ -12,4 +12,5 @@ pub mod pasta;
 pub mod porta;
 pub mod tela;
 pub mod tls;
+pub mod video;
 pub mod visao;

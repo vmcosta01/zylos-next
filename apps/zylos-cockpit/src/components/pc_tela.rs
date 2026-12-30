@@ -16,6 +16,7 @@ use zylos_tela::mensagem::Mensagem;
 use crate::gateway_http::{get_json, post_json_http};
 use crate::gestos_pc::{Camera, Evento, Gestos, Ponto};
 use crate::pc_ligacao::{desenhar, ler_quadros, Fila, FimDoStream};
+use crate::pc_video::{sabe_abrir, Filme};
 
 const RELOGIO: Duration = Duration::from_millis(30);
 /// Com o app escondido por mais que isto, a sessão fecha.
@@ -228,6 +229,19 @@ impl Sessao {
         }
     }
 
+    /// O quadro `numero` está na tela: confirma ao PC e ajusta o tamanho, se mudou.
+    fn desenhado(self, numero: u32, largura: u16, altura: u16) {
+        if !self.viva() {
+            return;
+        }
+        let tamanho = (f64::from(largura), f64::from(altura));
+        if self.imagem.get_untracked() != tamanho {
+            self.imagem.set(tamanho);
+            self.medir();
+        }
+        self.fila.update_value(|f| f.visto(numero));
+    }
+
     fn medir(self) {
         let (area, imagem) = (self.area.get_untracked(), self.imagem.get_untracked());
         self.gestos.update_value(|g| g.tamanho(area, imagem));
@@ -279,27 +293,52 @@ fn frase_do_fim(motivo: &str) -> String {
     .into()
 }
 
-async fn tratar(s: Sessao, canvas: NodeRef<Canvas>, chegou: &Cell<bool>, m: Mensagem) {
+/// O que o stream guarda entre uma mensagem e outra.
+#[derive(Default)]
+struct Leitura {
+    chegou: Cell<bool>,
+    filme: Cell<Option<Filme>>,
+    /// O celular não deu conta do vídeo: o resto da sessão vai em JPEG.
+    sem_video: Cell<bool>,
+}
+
+/// `false` larga este stream, para abrir outro sem vídeo.
+async fn tratar(s: Sessao, canvas: NodeRef<Canvas>, l: &Leitura, m: Mensagem) -> bool {
     if !s.viva() {
-        return;
+        return true;
     }
     match m {
         Mensagem::Quadro { numero, quadro } => {
             let Some(tela) = canvas.try_get_untracked().flatten() else {
-                return;
+                return true;
             };
             // Um pedaço estragado não pode parar a confirmação, senão o PC para de mandar.
             let _ = desenhar(&tela, &quadro).await;
-            if !s.viva() {
-                return;
-            }
-            let tamanho = (f64::from(quadro.largura), f64::from(quadro.altura));
-            if s.imagem.get_untracked() != tamanho {
-                s.imagem.set(tamanho);
-                s.medir();
-            }
-            s.fila.update_value(|f| f.visto(numero));
-            chegou.set(true);
+            s.desenhado(numero, quadro.largura, quadro.altura);
+            l.chegou.set(true);
+        }
+        Mensagem::Video {
+            numero,
+            largura,
+            altura,
+            chave,
+            h264,
+        } => {
+            let Some(tela) = canvas.try_get_untracked().flatten() else {
+                return true;
+            };
+            let filme = l.filme.take().map_or_else(|| Filme::novo(tela), Ok);
+            let mostrado = match filme {
+                Ok(mut f) => f.mostrar(numero, chave, &h264).await.map(|()| f),
+                Err(e) => Err(e),
+            };
+            let Ok(f) = mostrado else {
+                l.sem_video.set(true);
+                return false;
+            };
+            l.filme.set(Some(f));
+            s.desenhado(numero, largura, altura);
+            l.chegou.set(true);
         }
         Mensagem::Cursor { x, y } => s.gestos.update_value(|g| {
             g.definir_cursor(f64::from(x) / 65535.0, f64::from(y) / 65535.0);
@@ -307,7 +346,7 @@ async fn tratar(s: Sessao, canvas: NodeRef<Canvas>, chegou: &Cell<bool>, m: Mens
         Mensagem::Estado(v) => {
             if let Some(motivo) = v["fim"].as_str() {
                 s.acabar(Some(frase_do_fim(motivo)));
-                return;
+                return true;
             }
             let sem_imagem = v["sem_imagem"].as_bool().unwrap_or(false);
             if s.sem_imagem.get_untracked() != sem_imagem {
@@ -319,14 +358,21 @@ async fn tratar(s: Sessao, canvas: NodeRef<Canvas>, chegou: &Cell<bool>, m: Mens
         }
         Mensagem::Vazia | Mensagem::Outra(_) => {}
     }
+    true
 }
 
 async fn acompanhar(s: Sessao, canvas: NodeRef<Canvas>, sinal: web_sys::AbortSignal) {
     let id = s.id.get_value();
-    let chegou = Cell::new(false);
+    let l = Leitura::default();
+    l.sem_video.set(!sabe_abrir().await);
     let mut quedas = 0_u32;
     while s.viva() {
-        let fim = ler_quadros(&id, &sinal, |m| tratar(s, canvas, &chegou, m)).await;
+        let fim = ler_quadros(&id, !l.sem_video.get(), &sinal, |m| {
+            tratar(s, canvas, &l, m)
+        })
+        .await;
+        // Cada stream começa um vídeo novo.
+        l.filme.set(None);
         match fim {
             FimDoStream::Acabou => s.acabar(Some(frase_do_fim(""))),
             FimDoStream::Recusado(status) => s.acabar(Some(crate::tf!(
@@ -334,7 +380,7 @@ async fn acompanhar(s: Sessao, canvas: NodeRef<Canvas>, sinal: web_sys::AbortSig
                 "The PC did not open the screen (error {status})."
             ))),
             FimDoStream::Caiu => {
-                if chegou.take() {
+                if l.chegou.take() {
                     quedas = 0;
                 }
                 if quedas == 3 {

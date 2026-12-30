@@ -31,6 +31,18 @@ pub fn quadro(numero: u32, q: &Quadro) -> Vec<u8> {
     v
 }
 
+pub fn video(numero: u32, largura: u16, altura: u16, chave: bool, h264: &[u8]) -> Vec<u8> {
+    let mut v = Vec::with_capacity(14 + h264.len());
+    v.extend_from_slice(&(h264.len() as u32 + 10).to_le_bytes());
+    v.push(4);
+    v.extend_from_slice(&numero.to_le_bytes());
+    v.extend_from_slice(&largura.to_le_bytes());
+    v.extend_from_slice(&altura.to_le_bytes());
+    v.push(u8::from(chave));
+    v.extend_from_slice(h264);
+    v
+}
+
 pub fn cursor(x: u16, y: u16) -> Vec<u8> {
     let mut v = Vec::with_capacity(9);
     v.extend_from_slice(&5u32.to_le_bytes());
@@ -52,9 +64,22 @@ pub fn estado(v: &serde_json::Value) -> Vec<u8> {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Mensagem {
     Vazia,
-    Quadro { numero: u32, quadro: Quadro },
-    Cursor { x: u16, y: u16 },
+    Quadro {
+        numero: u32,
+        quadro: Quadro,
+    },
+    Cursor {
+        x: u16,
+        y: u16,
+    },
     Estado(serde_json::Value),
+    Video {
+        numero: u32,
+        largura: u16,
+        altura: u16,
+        chave: bool,
+        h264: Vec<u8>,
+    },
     Outra(u8),
 }
 
@@ -188,6 +213,18 @@ impl Leitor {
                 Ok(v) => Ok(Mensagem::Estado(v)),
                 Err(_) => Err("JSON inválido"),
             },
+            4 => {
+                let [n0, n1, n2, n3, l0, l1, a0, a1, chave, h264 @ ..] = conteudo else {
+                    return Err("conteúdo curto");
+                };
+                Ok(Mensagem::Video {
+                    numero: u32::from_le_bytes([*n0, *n1, *n2, *n3]),
+                    largura: u16::from_le_bytes([*l0, *l1]),
+                    altura: u16::from_le_bytes([*a0, *a1]),
+                    chave: *chave != 0,
+                    h264: h264.to_vec(),
+                })
+            }
             outro => Ok(Mensagem::Outra(outro)),
         }
     }

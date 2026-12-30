@@ -20,6 +20,7 @@ use tokio::task::spawn_blocking;
 use zylos_tela::{mensagem, quadro::Comparador, ritmo::Ritmo, RgbaImage};
 
 use super::maos::{Acao, Falha, Maos};
+use super::video::{Compressor, Video};
 use crate::relay_api::{AparelhoAtivo, RelayState};
 use crate::remote_input::InjetorEntrada;
 
@@ -34,6 +35,8 @@ const ESTADO_A_CADA: Duration = Duration::from_secs(10);
 const DEPOIS_DE_FALHA: Duration = Duration::from_millis(500);
 /// Sessão sem ninguém lendo o stream por este tempo acaba: o app fechou ou perdeu a rede.
 const SEM_STREAM: Duration = Duration::from_secs(60);
+/// Espera entre quadros de vídeo com a tela mudando.
+const QUADRO_DE_VIDEO: Duration = Duration::from_millis(33);
 const VIGIA: Duration = Duration::from_millis(500);
 
 /// O que o dono deixou o aparelho fazer com a tela, do menor para o maior.
@@ -88,6 +91,15 @@ pub trait Computador: Send + Sync {
     /// O texto copiado no PC; vazio se o que está copiado não é texto.
     fn copiado(&self) -> Result<String, String>;
     fn copiar(&self, texto: &str) -> Result<(), String>;
+    /// Quem comprime a tela em vídeo; erro num PC que só manda JPEG.
+    fn compressor(
+        &self,
+        _largura: u32,
+        _altura: u32,
+        _bits: u32,
+    ) -> Result<Box<dyn Compressor>, String> {
+        Err("este PC não comprime vídeo".into())
+    }
 }
 
 /// O computador onde o gateway roda. O injetor só é criado quando alguém abre a tela.
@@ -127,6 +139,23 @@ impl Computador for EsteComputador {
             injetor,
             Arc::new(crate::sala_controle::MonitorPrimario),
         ))
+    }
+
+    #[cfg(windows)]
+    fn compressor(
+        &self,
+        largura: u32,
+        altura: u32,
+        bits: u32,
+    ) -> Result<Box<dyn Compressor>, String> {
+        let placa = zylos_tela::placa::Placa::abrir(largura, altura, bits)?;
+        tracing::info!(
+            na_placa = placa.na_placa(),
+            largura,
+            altura,
+            "tela do PC: em vídeo"
+        );
+        Ok(Box::new(placa))
     }
 
     #[cfg(feature = "input-injection")]
@@ -523,6 +552,12 @@ impl Drop for Saida {
     }
 }
 
+/// O que sai de uma foto da tela.
+enum Quadro {
+    Pedacos(zylos_tela::quadro::Quadro),
+    Video(super::video::Imagem),
+}
+
 fn estado_final(motivo: &str) -> Bytes {
     mensagem::estado(&json!({ "modo": "ver", "segundos": 0, "fim": motivo })).into()
 }
@@ -534,10 +569,12 @@ fn quadros(
     sessao: String,
     aparelho: String,
     vez: u32,
+    video: bool,
 ) -> impl futures_util::Stream<Item = Result<Bytes, std::convert::Infallible>> + Send {
     async_stream::stream! {
         let _saida = Saida { tela: tela.clone(), sessao: sessao.clone(), vez };
         let mut comparador = Comparador::default();
+        let mut video = video.then(Video::default);
         let mut numero = 0u32;
         let mut cursor = None;
         let mut modo = None;
@@ -554,7 +591,13 @@ fn quadros(
 
             let inicio = agora();
             let v = match tela.volta(&sessao, &aparelho, vez, mudou, inicio) {
-                Ok(v) => v,
+                Ok(mut v) => {
+                    // Só acelera a tela que está mudando; a parada continua devagar.
+                    if video.is_some() && v.intervalo < Duration::from_millis(500) {
+                        v.intervalo = QUADRO_DE_VIDEO;
+                    }
+                    v
+                }
                 Err(motivo) => {
                     yield Ok(estado_final(motivo));
                     return;
@@ -574,16 +617,31 @@ fn quadros(
                 proxima_foto = inicio + v.intervalo;
                 let pc = tela.computador();
                 let mut c = std::mem::take(&mut comparador);
+                let mut filme = video.take();
                 let feito = spawn_blocking(move || {
                     let quadro = pc.fotografar().and_then(|foto| {
-                        c.comparar(&foto, v.qualidade).map_err(|e| e.to_string())
+                        if let Some(f) = &mut filme {
+                            let abrir = |l, a, bits| pc.compressor(l, a, bits);
+                            match f.quadro(foto, v.qualidade, &abrir) {
+                                Ok(q) => return Ok(q.map(Quadro::Video)),
+                                Err(erro) => {
+                                    tracing::info!(%erro, "tela do PC: sem vídeo, segue em JPEG");
+                                    filme = None;
+                                }
+                            }
+                            return Ok(None);
+                        }
+                        c.comparar(&foto, v.qualidade)
+                            .map(|q| q.map(Quadro::Pedacos))
+                            .map_err(|e| e.to_string())
                     });
-                    (c, quadro, pc.cursor())
+                    (c, filme, quadro, pc.cursor())
                 })
                 .await;
                 let (quadro, onde) = match feito {
-                    Ok((c, quadro, onde)) => {
+                    Ok((c, filme, quadro, onde)) => {
                         comparador = c;
+                        video = filme;
                         (quadro, onde)
                     }
                     Err(_) => (Err("a captura parou no meio".into()), None),
@@ -595,7 +653,13 @@ fn quadros(
                         mudou = agora();
                         ultimo_envio = mudou;
                         tela.enviado(&sessao, vez, numero);
-                        yield Ok(mensagem::quadro(numero, &q).into());
+                        yield Ok(match q {
+                            Quadro::Pedacos(q) => mensagem::quadro(numero, &q),
+                            Quadro::Video(i) => {
+                                mensagem::video(numero, i.largura, i.altura, i.chave, &i.h264)
+                            }
+                        }
+                        .into());
                     }
                     Ok(None) => {}
                     Err(erro) => {
@@ -753,11 +817,19 @@ struct DaSessao {
     sessao: String,
 }
 
-/// `GET /celular/tela/quadros?sessao=`: o stream.
+#[derive(Deserialize)]
+struct DoStream {
+    sessao: String,
+    /// 1 quando o celular sabe abrir H.264.
+    #[serde(default)]
+    video: u8,
+}
+
+/// `GET /celular/tela/quadros?sessao=&video=`: o stream.
 async fn get_quadros(
     State(st): State<RelayState>,
     aparelho: Aparelho,
-    Query(q): Query<DaSessao>,
+    Query(q): Query<DoStream>,
 ) -> Response {
     let Some(Extension(a)) = aparelho else {
         return sem_permissao();
@@ -766,7 +838,7 @@ async fn get_quadros(
         Ok(vez) => vez,
         Err(r) => return recusar(r),
     };
-    let corpo = Body::from_stream(quadros(st.tela.clone(), q.sessao, a.id, vez));
+    let corpo = Body::from_stream(quadros(st.tela.clone(), q.sessao, a.id, vez, q.video == 1));
     (
         [
             (
@@ -1046,7 +1118,7 @@ mod testes {
     ) -> std::pin::Pin<Box<impl futures_util::Stream<Item = Result<Bytes, std::convert::Infallible>>>>
     {
         let vez = tela.entrar(sessao, "a", agora()).unwrap();
-        Box::pin(quadros(tela.clone(), sessao.into(), "a".into(), vez))
+        Box::pin(quadros(tela.clone(), sessao.into(), "a".into(), vez, false))
     }
 
     async fn proxima<S>(s: &mut S) -> Option<Mensagem>

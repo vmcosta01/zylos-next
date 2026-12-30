@@ -55,10 +55,18 @@ pub fn PcArquivos() -> impl IntoView {
     let baixando = RwSignal::new(None::<String>);
     let progresso = crate::nativo::baixando();
 
+    // A resposta de uma pasta pedida antes não pode cobrir a da última.
+    let vez = StoredValue::new(0_u32);
     let abrir = Callback::new(move |pasta: String| {
+        vez.update_value(|v| *v += 1);
+        let minha = vez.get_value();
         spawn_local(async move {
             let rota = format!("/api/v1/celular/arquivos?pasta={}", url_encode(&pasta));
-            match get_json_detalhado_http::<Lista>(&rota).await {
+            let r = get_json_detalhado_http::<Lista>(&rota).await;
+            if vez.try_get_value() != Some(minha) {
+                return;
+            }
+            match r {
                 Ok(l) => {
                     lista.try_set(Some(l));
                     aviso.try_set(None);
@@ -117,6 +125,11 @@ pub fn PcArquivos() -> impl IntoView {
             })}
             {move || andando().map(|t| view! { <p role="status">{t}</p> })}
             {move || aviso.get().map(|a| view! { <p role="status">{a}</p> })}
+            {move || (lista.get().is_none() && aviso.get().is_some()).then(|| view! {
+                <button class="btn" on:click=move |_| abrir.run(String::new())>
+                    {crate::t!("Tentar de novo", "Try again")}
+                </button>
+            })}
             {move || lista.get().map(|l| view! { <Pasta l abrir baixar baixando /> })}
         </section>
     }

@@ -7,6 +7,7 @@ use anyhow::{ensure, Result};
 use zylos_ferramentas::mobile::Elemento;
 use zylos_gateway::celular::maos::Maos;
 use zylos_gateway::celular::tela::{Computador, Permissao};
+use zylos_gateway::celular::video::Compressor;
 use zylos_gateway::remote_input::InjetorEntrada;
 use zylos_gateway::sala_controle::Tela;
 use zylos_tela::RgbaImage;
@@ -60,6 +61,38 @@ impl Tela for Monitor {
 
 struct PcDeMentira(Arc<Anotador>);
 
+/// Um vídeo de verdade (H.264 Main, 320x180, todo magenta, 12 quadros) no lugar da placa.
+struct Clipe(std::vec::IntoIter<Vec<u8>>);
+
+impl Clipe {
+    fn novo() -> Self {
+        const INICIO: [u8; 4] = [0, 0, 1, 0x65];
+        let clipe = include_bytes!("magenta.h264");
+        // O primeiro quadro leva junto o que vem antes dele (SPS e PPS).
+        let chave = clipe.windows(4).position(|j| j == INICIO).unwrap_or(0);
+        let mut cortes: Vec<usize> = (chave + 3..clipe.len().saturating_sub(3))
+            .filter(|&i| clipe[i..i + 3] == [0, 0, 1])
+            .collect();
+        cortes.push(clipe.len());
+        let mut de = 0;
+        let quadros: Vec<_> = cortes
+            .into_iter()
+            .map(|ate| clipe[std::mem::replace(&mut de, ate)..ate].to_vec())
+            .collect();
+        Self(quadros.into_iter())
+    }
+}
+
+impl Compressor for Clipe {
+    fn comprimir(&mut self, _: Vec<u8>, chave: bool) -> Result<Vec<u8>, String> {
+        if chave {
+            *self = Self::novo();
+        }
+        Ok(self.0.next().unwrap_or_default())
+    }
+    fn taxa(&mut self, _: u32) {}
+}
+
 impl Computador for PcDeMentira {
     fn fotografar(&self) -> Result<RgbaImage, String> {
         let mut imagem = RgbaImage::new(LARGURA, ALTURA);
@@ -70,6 +103,9 @@ impl Computador for PcDeMentira {
     }
     fn cursor(&self) -> Option<(f64, f64)> {
         None
+    }
+    fn compressor(&self, _: u32, _: u32, _: u32) -> Result<Box<dyn Compressor>, String> {
+        Ok(Box::new(Clipe::novo()))
     }
     fn maos(&self) -> Result<Maos, String> {
         Ok(Maos::nova(self.0.clone(), Arc::new(Monitor)))
@@ -104,6 +140,11 @@ impl Pc {
         adb::esperar("a imagem do PC", LENTO, |t| {
             let abrindo = |e: &Elemento| e.visivel() && e.texto.starts_with("Abrindo a tela");
             (!t.iter().any(abrindo)).then_some(())
+        })
+        .await?;
+        // Só o vídeo é magenta: em JPEG, a tela de mentira é outra.
+        ate("o vídeo do PC na tela", LENTO, || async {
+            Ok((adb::pontos_magenta().await? > 10_000).then_some(()))
         })
         .await?;
         adb::shell("input tap 400 700").await?;

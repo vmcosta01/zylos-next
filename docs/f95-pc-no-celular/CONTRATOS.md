@@ -53,6 +53,14 @@ O primeiro quadro traz a imagem inteira. `visto` é o maior número de quadro j�
 - Tela parada: a captura cai de 10 para 2 por segundo, e volta a 10 na primeira mudança ou ação.
 - A imagem vai com no máximo 1920 pixels no lado maior.
 
+## Vídeo (95.3)
+
+- O app pede com `GET /celular/tela/quadros?sessao=&video=1` quando a WebView abre H.264 (WebCodecs). O PC responde com mensagens do tipo 4 se conseguir comprimir; senão, com as do tipo 1, sem erro.
+- Comprime a placa de vídeo, pelo Media Foundation; sem placa que sirva, o compressor do Windows. H.264 Main, BT.709, sem quadros B, para cada quadro sair na hora.
+- O quadro-chave vai no começo de cada stream, com SPS e PPS. Se o tamanho da tela muda, o vídeo recomeça. A tela em movimento vai até 30 quadros por segundo; parada, repete 6 quadros para acertar o texto e para de mandar.
+- A qualidade do ritmo (38 a 82) vira taxa: de 1,5 a 8 milhões de bits por segundo em 1920x1080.
+- Se o compressor falhar, o resto do stream vai em JPEG. Se o celular falhar, o app larga o stream e abre outro com `video=0`.
+
 ## Ações (95.2)
 
 `eventos` tem até 32 itens, na ordem. Coordenadas de 0 a 1 na imagem.

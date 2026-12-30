@@ -102,17 +102,19 @@ pub enum FimDoStream {
     Recusado(u16),
 }
 
-/// Lê `GET /celular/tela/quadros` até acabar, entregando uma mensagem de cada vez.
+/// Lê `GET /celular/tela/quadros` até acabar, entregando uma mensagem de cada vez. Quem recebe
+/// devolve `false` para largar este stream e abrir outro.
 pub async fn ler_quadros<F, Fut>(
     sessao: &str,
+    video: bool,
     sinal: &web_sys::AbortSignal,
     ao_chegar: F,
 ) -> FimDoStream
 where
     F: Fn(Mensagem) -> Fut,
-    Fut: Future<Output = ()>,
+    Fut: Future<Output = bool>,
 {
-    let resposta = match pedir_stream(sessao, sinal).await {
+    let resposta = match pedir_stream(sessao, video, sinal).await {
         Ok(r) => r,
         Err(_) => return FimDoStream::Caiu,
     };
@@ -128,11 +130,13 @@ where
 
 async fn pedir_stream(
     sessao: &str,
+    video: bool,
     sinal: &web_sys::AbortSignal,
 ) -> Result<web_sys::Response, JsValue> {
     let rota = format!(
-        "/api/v1/celular/tela/quadros?sessao={}",
-        crate::auth::url_encode(sessao)
+        "/api/v1/celular/tela/quadros?sessao={}&video={}",
+        crate::auth::url_encode(sessao),
+        u8::from(video)
     );
     let init = web_sys::RequestInit::new();
     init.set_signal(Some(sinal));
@@ -148,7 +152,7 @@ async fn pedir_stream(
 async fn consumir<F, Fut>(resposta: &web_sys::Response, ao_chegar: F) -> Result<(), JsValue>
 where
     F: Fn(Mensagem) -> Fut,
-    Fut: Future<Output = ()>,
+    Fut: Future<Output = bool>,
 {
     let corpo = resposta.body().ok_or(JsValue::NULL)?;
     let leitor: web_sys::ReadableStreamDefaultReader = corpo.get_reader().dyn_into()?;
@@ -162,7 +166,11 @@ where
             js_sys::Reflect::get(&parte, &"value".into())?.dyn_into()?;
         mensagens.juntar(&bytes.to_vec());
         while let Some(m) = mensagens.proxima()? {
-            ao_chegar(m).await;
+            if !ao_chegar(m).await {
+                // Sem cancelar, o PC seguiria mandando para um stream que ninguém lê.
+                let _ = JsFuture::from(leitor.cancel()).await;
+                return Ok(());
+            }
         }
     }
 }

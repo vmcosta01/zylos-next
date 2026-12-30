@@ -52,6 +52,7 @@ pub mod gestos_pc;
 
 /// Ligação do app com a tela do PC (F95).
 pub mod pc_ligacao;
+pub mod pc_video;
 
 /// Resolução da URL base do gateway.
 pub mod gateway_config;

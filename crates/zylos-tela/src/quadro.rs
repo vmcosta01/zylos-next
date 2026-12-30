@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::fmt;
 
 pub const LADO: u32 = 64;
@@ -54,26 +55,10 @@ impl Comparador {
         if imagem.width() == 0 || imagem.height() == 0 {
             return Err(ErroTela::TamanhoInvalido);
         }
-        // Reduz só se o lado maior passar de LADO_MAXIMO, sem aumentar.
-        let (alvo_w, alvo_h) = if imagem.width() > LADO_MAXIMO || imagem.height() > LADO_MAXIMO {
-            let escala = LADO_MAXIMO as f64 / imagem.width().max(imagem.height()) as f64;
-            (
-                ((imagem.width() as f64 * escala).round() as u32).max(1),
-                ((imagem.height() as f64 * escala).round() as u32).max(1),
-            )
-        } else {
-            (imagem.width(), imagem.height())
-        };
-        let rgb = if (alvo_w, alvo_h) == imagem.dimensions() {
-            sem_alfa(imagem)
-        } else {
-            sem_alfa(&image::imageops::resize(
-                imagem,
-                alvo_w,
-                alvo_h,
-                image::imageops::FilterType::Triangle,
-            ))
-        };
+        // `Borrowed` quando já cabe: a foto inteira não é copiada à toa.
+        let imagem = caber(imagem);
+        let (alvo_w, alvo_h) = imagem.dimensions();
+        let rgb = sem_alfa(&imagem);
         let areas = match &self.anterior {
             Some(anterior) if anterior.dimensions() == rgb.dimensions() => {
                 areas_mudadas(anterior, &rgb)
@@ -107,6 +92,31 @@ impl Comparador {
             altura: alvo_h as u16,
             pedacos,
         }))
+    }
+}
+
+/// A imagem com o lado maior em até [`LADO_MAXIMO`]; nunca aumenta.
+fn caber(imagem: &image::RgbaImage) -> Cow<'_, image::RgbaImage> {
+    let (largura, altura) = imagem.dimensions();
+    let maior = largura.max(altura);
+    if maior <= LADO_MAXIMO {
+        return Cow::Borrowed(imagem);
+    }
+    let escala = f64::from(LADO_MAXIMO) / f64::from(maior);
+    let lado = |l: u32| ((f64::from(l) * escala).round() as u32).max(1);
+    Cow::Owned(image::imageops::resize(
+        imagem,
+        lado(largura),
+        lado(altura),
+        image::imageops::FilterType::Triangle,
+    ))
+}
+
+/// Como [`caber`], para quem fica com a imagem.
+pub fn reduzir(imagem: image::RgbaImage) -> image::RgbaImage {
+    match caber(&imagem) {
+        Cow::Owned(menor) => menor,
+        Cow::Borrowed(_) => imagem,
     }
 }
 
