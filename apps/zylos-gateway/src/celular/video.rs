@@ -38,6 +38,8 @@ struct Aberto {
     repetir: u8,
     /// Até sair o primeiro quadro, todo pedido é de quadro-chave.
     saiu: bool,
+    /// Pedidos sem resposta antes do primeiro quadro.
+    vazios: u8,
 }
 
 impl Video {
@@ -75,6 +77,7 @@ impl Video {
                 anterior: foto,
                 repetir: REPETIR,
                 saiu: false,
+                vazios: 0,
             }),
         };
         if a.repetir == 0 {
@@ -86,6 +89,11 @@ impl Video {
         }
         let h264 = a.compressor.comprimir(nv12, !a.saiu)?;
         if h264.is_empty() {
+            // Compressor que nunca solta nada deixaria o celular sem imagem.
+            a.vazios = a.vazios.saturating_add(1);
+            if !a.saiu && a.vazios >= REPETIR {
+                return Err("o compressor não soltou nenhum quadro".into());
+            }
             return Ok(None);
         }
         a.saiu = true;
@@ -164,6 +172,26 @@ mod testes {
         assert!(v.quadro(tela(1), 70, &abrir).unwrap().unwrap().chave);
         let outra = RgbaImage::from_pixel(800, 600, [1, 0, 0, 255].into());
         assert!(v.quadro(outra, 70, &abrir).unwrap().unwrap().chave);
+    }
+
+    #[test]
+    fn compressor_mudo_vira_erro_com_a_tela_parada_ou_mudando() {
+        struct Mudo;
+        impl Compressor for Mudo {
+            fn comprimir(&mut self, _: Vec<u8>, _: bool) -> Result<Vec<u8>, String> {
+                Ok(Vec::new())
+            }
+            fn taxa(&mut self, _: u32) {}
+        }
+        let abrir = |_: u32, _: u32, _: u32| Ok(Box::new(Mudo) as Box<dyn Compressor>);
+        for mudando in [false, true] {
+            let mut v = Video::default();
+            for i in 1..REPETIR {
+                let cor = if mudando { i } else { 1 };
+                assert_eq!(v.quadro(tela(cor), 70, &abrir), Ok(None));
+            }
+            assert!(v.quadro(tela(1), 70, &abrir).is_err());
+        }
     }
 
     #[test]

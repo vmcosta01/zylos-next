@@ -324,7 +324,7 @@ impl Compressor {
         Ok(true)
     }
 
-    /// Um quadro comprimido; `None` se o compressor quer mais entrada antes.
+    /// Um quadro comprimido; `None` se o compressor quer mais entrada ou vai avisar de novo.
     fn tirar(&self) -> Result<Option<Vec<u8>>, String> {
         let erro = |e: windows::core::Error| format!("tirar o quadro: {e}");
         for _ in 0..3 {
@@ -370,6 +370,11 @@ impl Compressor {
                     self.transformador
                         .SetOutputType(self.saida, &tipo, 0)
                         .map_err(erro)?;
+                    // O assíncrono só aceita um `ProcessOutput` por aviso: o quadro vem com o
+                    // próximo, e insistir agora dá E_UNEXPECTED.
+                    if self.eventos.is_some() {
+                        return Ok(None);
+                    }
                 },
                 Err(e) => return Err(erro(e)),
             }

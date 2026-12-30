@@ -1482,28 +1482,33 @@ mod prova_no_windows {
             )?;
 
             // Atraso: da ação ao primeiro quadro novo, com a tela parada antes.
+            // Negativo desce: o arquivo abre no começo, e rolar para cima ali não muda nada.
             let mut atrasos = Vec::new();
+            let mut perdidas = 0;
             for _ in 0..10 {
                 dormir(1500).await;
                 self.conferir_frente()?;
                 let antes = quantos(&recebido.lock().unwrap());
                 let t = Instant::now();
-                self.agir(json!([{ "tipo": "rolar", "passos": 3 }])).await?;
-                while quantos(&recebido.lock().unwrap()) == antes {
-                    exigir(
-                        t.elapsed() < Duration::from_secs(3),
-                        "a rolagem não apareceu",
-                    )?;
+                self.agir(json!([{ "tipo": "rolar", "passos": -3 }]))
+                    .await?;
+                while quantos(&recebido.lock().unwrap()) == antes
+                    && t.elapsed() < Duration::from_secs(3)
+                {
                     dormir(2).await;
                 }
-                atrasos.push(t.elapsed().as_millis());
+                if quantos(&recebido.lock().unwrap()) == antes {
+                    perdidas += 1;
+                } else {
+                    atrasos.push(t.elapsed().as_millis());
+                }
             }
             atrasos.sort_unstable();
 
             let (inicio, cpu) = (Instant::now(), segundos_de_cpu());
             for i in 0..100 {
                 self.conferir_frente()?;
-                let passos = if i % 50 < 25 { 2 } else { -2 };
+                let passos = if i % 50 < 25 { -2 } else { 2 };
                 self.agir(json!([{ "tipo": "rolar", "passos": passos }]))
                     .await?;
                 dormir(100).await;
@@ -1519,21 +1524,27 @@ mod prova_no_windows {
             println!(
                 "{nome}: {:.1} quadros/s, atraso mediano {} ms (pior {}), {:.2} Mbit/s, {:.0}% de um núcleo, imagem {}x{}",
                 n.len() as f64 / durou,
-                atrasos[atrasos.len() / 2],
-                atrasos[atrasos.len() - 1],
+                atrasos.get(atrasos.len() / 2).copied().unwrap_or_default(),
+                atrasos.last().copied().unwrap_or_default(),
                 n.iter().sum::<usize>() as f64 * 8.0 / 1e6 / durou,
                 cpu / durou * 100.0,
                 r.lados.0,
                 r.lados.1,
             );
+            println!(
+                "{nome}: {} quadros em vídeo, {} em JPEG, {perdidas} de 10 rolagens sem quadro",
+                r.video.len(),
+                r.jpeg.len()
+            );
             if let Some(e) = &r.erro {
-                return Err(format!("{nome}: mensagem estragada: {e}"));
+                return Err(format!("mensagem estragada: {e}"));
             }
             exigir(r.comeco_certo == Some(true), "o primeiro quadro não serve")?;
             if video {
                 exigir(r.jpeg.is_empty(), "pediu vídeo e veio JPEG")?;
             }
-            exigir(!n.is_empty(), "nenhum quadro com a tela em movimento")
+            exigir(!n.is_empty(), "nenhum quadro com a tela em movimento")?;
+            exigir(perdidas == 0, "uma rolagem não apareceu")
         }
 
         async fn digitar(&self, arquivo: &Path) -> Result<(), String> {
@@ -1550,7 +1561,32 @@ mod prova_no_windows {
             Ok(())
         }
 
+        /// Só troca o que o dono tinha copiado se der para devolver igual.
         async fn copiar_e_colar(&self, arquivo: &Path) -> Result<(), String> {
+            let guardado = self.copiado().await?;
+            exigir(
+                janela::da_para_devolver(&guardado),
+                "o que está copiado no PC não é só texto; o copiar e colar não foi provado",
+            )?;
+            let copiou = self.trocar_o_copiado(arquivo).await;
+            let devolveu = self.copiar(&guardado).await;
+            copiou?;
+            devolveu.map_err(|_| "não deu para devolver o texto que estava copiado".into())
+        }
+
+        async fn baixar(&self, grande: &[u8]) -> Result<(), String> {
+            let uri = "/api/v1/celular/arquivos/baixar?arquivo=para-baixar.bin";
+            let req = pedido(Method::GET, uri, Some(&self.token), None);
+            let resp = self.porta.clone().oneshot(req).await.unwrap();
+            let corpo = axum::body::to_bytes(resp.into_body(), 1 << 24)
+                .await
+                .map_err(|e| e.to_string())?;
+            exigir(corpo[..] == *grande, "o arquivo baixado veio diferente")?;
+            println!("baixar 5 MB: ok, igual byte a byte");
+            Ok(())
+        }
+
+        async fn trocar_o_copiado(&self, arquivo: &Path) -> Result<(), String> {
             let ler = || std::fs::read_to_string(arquivo).map_err(|e| e.to_string());
             self.atalho("selecionar_tudo").await?;
             self.atalho("copiar").await?;
@@ -1736,34 +1772,26 @@ mod prova_no_windows {
         assert_eq!(st, StatusCode::OK, "{v}");
         celular.sessao = v["sessao"].as_str().unwrap().to_string();
 
-        let feito = async {
-            celular.clicar().await?;
-            celular.medir(true).await?;
-            celular.medir(false).await?;
-            celular.digitar(&arquivo).await?;
-            // Só troca o que o dono tinha copiado se der para devolver igual.
-            let guardado = celular.copiado().await?;
-            exigir(
-                janela::da_para_devolver(&guardado),
-                "o que está copiado no PC não é só texto; o copiar e colar não foi provado",
-            )?;
-            let copiou = celular.copiar_e_colar(&arquivo).await;
-            let devolveu = celular.copiar(&guardado).await;
-            copiou?;
-            devolveu.map_err(|_| "não deu para devolver o texto que estava copiado")?;
-
-            let uri = "/api/v1/celular/arquivos/baixar?arquivo=para-baixar.bin";
-            let req = pedido(Method::GET, uri, Some(&celular.token), None);
-            let resp = celular.porta.clone().oneshot(req).await.unwrap();
-            let corpo = axum::body::to_bytes(resp.into_body(), 1 << 24)
-                .await
-                .map_err(|e| e.to_string())?;
-            exigir(corpo[..] == grande[..], "o arquivo baixado veio diferente")?;
-            println!("baixar 5 MB: ok, igual byte a byte");
-
-            Ok::<(), String>(())
+        // Um passo que falha não impede os outros. O clique antes de cada um confere que o Bloco de
+        // Notas está à vista e que ninguém mexeu no PC; se não, a prova acaba ali.
+        let mut falhas = Vec::new();
+        for passo in ["vídeo", "JPEG", "digitar", "copiar e colar", "baixar"] {
+            if let Err(e) = celular.clicar().await {
+                no_pc(format!("{relay}/tela/parar"), json!({})).await;
+                panic!("parou antes de {passo}: {e}; falhas até ali: {falhas:?}");
+            }
+            let feito = match passo {
+                "vídeo" => celular.medir(true).await,
+                "JPEG" => celular.medir(false).await,
+                "digitar" => celular.digitar(&arquivo).await,
+                "copiar e colar" => celular.copiar_e_colar(&arquivo).await,
+                _ => celular.baixar(&grande).await,
+            };
+            if let Err(e) = feito {
+                println!("FALHOU {passo}: {e}");
+                falhas.push(format!("{passo}: {e}"));
+            }
         }
-        .await;
         let (recebido, mut tarefas) = celular.assistir(true).await.expect("stream final");
         dormir(1500).await;
         let t = Instant::now();
@@ -1776,7 +1804,7 @@ mod prova_no_windows {
         tarefas.abort_all();
         let depois = celular.agir(json!([])).await;
 
-        feito.expect("a prova falhou");
+        assert!(falhas.is_empty(), "a prova falhou: {falhas:?}");
         assert_eq!(fim.as_deref(), Some("parada no PC"));
         assert!(depois.unwrap_err().contains("410"), "a sessão seguiu viva");
         println!("PROVA F95 COMPLETA");
