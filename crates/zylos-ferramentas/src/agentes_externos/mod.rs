@@ -253,19 +253,26 @@ pub(crate) fn programa_padrao(nome: &str, ambiente: &dyn Fn(&str) -> Option<Stri
     if !cfg!(windows) {
         return nome.into();
     }
-    let Some(path) = ambiente("PATH") else {
-        return nome.into();
-    };
+    no_path_do_windows(nome, ambiente).unwrap_or_else(|| nome.into())
+}
+
+/// O caminho completo do programa, varrendo o `PATH` com as extensões do `PATHEXT`.
+fn no_path_do_windows(nome: &str, ambiente: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+    // Com pasta no nome, quem configurou já disse onde está.
+    if nome.contains(['/', '\\', ':']) {
+        return None;
+    }
+    let path = ambiente("PATH")?;
     let exts = ambiente("PATHEXT").unwrap_or_else(|| ".COM;.EXE;.BAT;.CMD".into());
     for dir in std::env::split_paths(&path) {
         for ext in exts.split(';').map(str::trim).filter(|e| !e.is_empty()) {
             let p = dir.join(format!("{nome}{}", ext.to_ascii_lowercase()));
             if p.is_file() {
-                return p.to_string_lossy().into_owned();
+                return Some(p.to_string_lossy().into_owned());
             }
         }
     }
-    nome.into()
+    None
 }
 
 impl OpcoesAgentes {
@@ -1218,6 +1225,21 @@ mod tests {
         assert!(p.to_ascii_lowercase().ends_with("codex.cmd"), "{p}");
         // Sem achar, fica o nome puro (o aviso de "não encontrado" continua o mesmo).
         assert_eq!(programa_padrao("nao-existe-xyz", &amb), "nao-existe-xyz");
+    }
+
+    /// Defeito 309: `comando = "npx"` do manual não abria no Windows.
+    #[test]
+    fn no_path_do_windows_acha_o_npx() {
+        let pasta = tempfile::tempdir().unwrap();
+        std::fs::write(pasta.path().join("npx"), "#!/bin/sh").unwrap();
+        std::fs::write(pasta.path().join("npx.cmd"), "@echo off").unwrap();
+        let path = pasta.path().to_string_lossy().into_owned();
+        let amb = move |k: &str| (k == "PATH").then(|| path.clone());
+        let achado = no_path_do_windows("npx", &amb).unwrap();
+        assert!(achado.ends_with("npx.cmd"), "{achado}");
+        for fica in ["npx.cmd", "nao-existe-xyz", "./npx", r"C:\node\npx"] {
+            assert_eq!(no_path_do_windows(fica, &amb), None, "{fica}");
+        }
     }
 
     /// Defeito 121: a pergunta de versão entregava as chaves do zylos ao programa. O próprio
