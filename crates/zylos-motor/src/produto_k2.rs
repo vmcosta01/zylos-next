@@ -143,6 +143,7 @@ pub(crate) mod avx2 {
         let mut acc = _mm256_setzero_ps();
         let mut menos = 0.0f32;
         for (bloco, a) in pesos.as_chunks::<210>().0.iter().zip(ativ) {
+            crate::adiante::pedir(bloco);
             let d = f16_para_f32(u16::from_le_bytes([bloco[208], bloco[209]]));
             let mut somas = _mm256_setzero_si256();
             for metade in 0..2 {
@@ -221,6 +222,7 @@ pub(crate) mod avx2 {
         let um = _mm256_set1_epi16(1);
         let mut acc = [_mm256_setzero_ps(); 2];
         for (i, (bloco, a)) in pesos.as_chunks::<34>().0.iter().zip(ativ).enumerate() {
+            crate::adiante::pedir(bloco);
             let d = f16_para_f32(u16::from_le_bytes([bloco[0], bloco[1]]));
             // SAFETY: 32 bytes depois do d do bloco e os 32 qs da ativação.
             let (w, x) = unsafe {

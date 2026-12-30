@@ -142,6 +142,7 @@ mod avx2 {
     pub(super) unsafe fn produto(pesos: &[u8], ativ: &[BlocoQ8K]) -> f32 {
         let mut resultado = 0.0f32;
         for (bloco, a) in pesos.as_chunks::<144>().0.iter().zip(ativ) {
+            crate::adiante::pedir(bloco);
             let d = f16_para_f32(u16::from_le_bytes([bloco[0], bloco[1]]));
             let dmin = f16_para_f32(u16::from_le_bytes([bloco[2], bloco[3]]));
             let mut escalas = [0u8; 12];

@@ -8,6 +8,8 @@
 #![deny(unsafe_code)]
 
 pub mod acelerador;
+#[cfg(target_arch = "x86_64")]
+mod adiante;
 pub mod adivinho;
 pub mod armario;
 pub mod atencao;
