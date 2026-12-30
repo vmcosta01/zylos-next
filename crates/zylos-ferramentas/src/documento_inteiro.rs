@@ -17,6 +17,8 @@ use crate::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 pub const TAMANHO_PARTE: usize = 5_000;
 /// Caracteres por resposta direta, abaixo do corte de 12.000 que o laço do agente faz.
 pub const LIMITE_DIRETO: usize = 11_000;
+/// Até aqui vale ler direto; acima disso a ficha e a leitura ensinam a ler tudo num programa.
+const PARTES_SEM_PROGRAMA: usize = 4;
 const MAX_ARQUIVO: u64 = 200 * 1024 * 1024;
 const MAX_CACHE: usize = 4;
 const MAX_SECOES: usize = 60;
@@ -204,7 +206,7 @@ impl FerramentaDocumento {
         let (nome, descricao, esquema) = match acao {
             Acao::Abrir => (
                 "documentos.abrir",
-                "Abre um documento grande (PDF, DOCX, HTML, planilha, texto) sem trazer o conteúdo: mostra tamanho, quantas partes tem e as seções. Depois leia com documentos.ler; num programa, o texto vem inteiro para uma variável.",
+                "Abre um documento grande (PDF, DOCX, HTML, planilha, texto) sem trazer o conteúdo: mostra tamanho, quantas partes tem e as seções. Depois leia com documentos.ler. Para ler, contar ou somar o documento todo, vá direto a programa.executar, se existir: ali uma chamada só de documentos.ler, sem de nem ate, traz o texto inteiro.",
                 json!({
                     "type": "object",
                     "additionalProperties": false,
@@ -216,7 +218,7 @@ impl FerramentaDocumento {
             ),
             Acao::Ler => (
                 "documentos.ler",
-                "Lê partes de um documento aberto. Chamado direto, vem até 11 mil caracteres por vez; dentro de um programa, vem tudo o que foi pedido.",
+                "Lê partes de um documento aberto. Chamado direto, vem até 11 mil caracteres por vez; dentro de um programa, vem tudo o que foi pedido, e sem de nem ate vem o documento inteiro como texto, numa chamada só.",
                 json!({
                     "type": "object",
                     "additionalProperties": false,
@@ -301,6 +303,9 @@ async fn abrir_ferramenta(args: &Value, ctx: &Contexto) -> Result<Saida, ErroFer
             }
         }
     }
+    if aberto.partes.len() > PARTES_SEM_PROGRAMA {
+        ficha.insert("ler_tudo_num_programa".into(), json!(ler_tudo(caminho)));
+    }
     if !secoes.is_empty() {
         ficha.insert("secoes".into(), Value::Array(secoes));
     }
@@ -316,6 +321,15 @@ async fn abrir_ferramenta(args: &Value, ctx: &Contexto) -> Result<Saida, ErroFer
     let mut saida = Saida::texto(texto);
     saida = saida.com_dados(json!({ "rastro": rastro(caminho, &aberto, "abrir") }));
     Ok(saida)
+}
+
+/// O jeito pronto de receber o documento inteiro num programa. Sem ele, o modelo gasta voltas
+/// procurando a assinatura ou pede as partes uma a uma.
+fn ler_tudo(caminho: &str) -> String {
+    let c = json!(caminho);
+    format!(
+        "Se você tem programa.executar, uma chamada só traz o texto inteiro, sem pedir parte por parte: em JavaScript, `const texto = await zylos.documentos.ler({{ caminho: {c} }});`; em Python, `texto = zylos.documentos.ler(caminho={c})`. Conte, some e filtre no mesmo programa e devolva só o resultado."
+    )
 }
 
 fn titulo(linha: &str) -> Option<String> {
@@ -406,6 +420,9 @@ async fn ler_ferramenta(args: &Value, ctx: &Contexto) -> Result<Saida, ErroFerra
             "\n\n[documentos.ler: partes {de} a {mostrou_ate} de {total}. Continue com de = {}.]",
             mostrou_ate + 1
         ));
+        if ate - mostrou_ate > PARTES_SEM_PROGRAMA {
+            direto.push_str(&format!("\n[{}]", ler_tudo(caminho)));
+        }
     }
     let mut rastro = rastro(caminho, &aberto, "ler");
     rastro["de"] = json!(de);
@@ -593,10 +610,27 @@ mod testes {
             .unwrap();
         let texto = texto_de(&saida);
         assert!(texto.contains("[documentos.ler: partes"));
+        assert!(texto.contains("await zylos.documentos.ler({ caminho: \"grande.txt\" })"));
         let dados = saida.dados.unwrap();
         let para_programa = dados["para_programa"].as_str().unwrap();
         assert_eq!(para_programa, conteudo);
         assert_eq!(dados["rastro"]["mostrou_ate"].as_u64().unwrap(), 2);
+    }
+
+    #[tokio::test]
+    async fn ficha_de_documento_grande_ensina_a_ler_tudo_num_programa() {
+        let pasta = tempfile::tempdir().unwrap();
+        let ctx = contexto(pasta.path().to_path_buf());
+        for (nome, linhas, ensina) in [("grande.txt", 3_000, true), ("curto.txt", 100, false)] {
+            let caminho = escrever(pasta.path(), nome, &"linha de texto\n".repeat(linhas));
+            let saida = FerramentaDocumento::novo(Acao::Abrir)
+                .executar(json!({ "caminho": caminho }), &ctx)
+                .await
+                .unwrap();
+            let ficha: Value = serde_json::from_str(&texto_de(&saida)).unwrap();
+            let dica = ficha["ler_tudo_num_programa"].as_str().unwrap_or_default();
+            assert_eq!(dica.contains("zylos.documentos.ler("), ensina, "{ficha}");
+        }
     }
 
     #[tokio::test]
