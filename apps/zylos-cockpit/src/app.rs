@@ -469,7 +469,8 @@ fn TabContent(tab: Tab) -> impl IntoView {
         Tab::Logs => view! {
             <div class="tab-panel tab-panel-logs">
                 // Os logs do desktop ficam no módulo extras (limite de 1 MB do principal).
-                <crate::components::extra_host::ExtraPorChave chave="logs-do-app" />
+                // No navegador não há logs do desktop: nada é carregado.
+                {crate::nativo::no_desktop().then(|| view! { <crate::components::extra_host::ExtraPorChave chave="logs-do-app" /> })}
                 <LiveEventFeed />
             </div>
         }
