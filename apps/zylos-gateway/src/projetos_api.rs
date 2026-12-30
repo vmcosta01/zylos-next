@@ -756,7 +756,7 @@ fn aplicar_proposta_de_memoria(
     let proposta = v.remove(i);
     let _ = loja.gravar_propostas_memoria(nome, &v);
     if c.opcao_em_vigor() == Some(0) {
-        match loja.aplicar_memoria(nome, &proposta.assunto, &proposta.conteudo) {
+        match loja.gravar_memoria(nome, &proposta.assunto, &proposta.conteudo) {
             Ok(()) => coordenador::publicar(
                 st,
                 &quem.tenant,

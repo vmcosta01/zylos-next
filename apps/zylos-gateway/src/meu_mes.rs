@@ -121,6 +121,11 @@ fn inicio_do_periodo<Tz: chrono::TimeZone>(agora: DateTime<Tz>, meses: u32) -> D
     agora - chrono::Duration::days(i64::from(meses) * 30)
 }
 
+fn meses_validos(p: &Periodo) -> Option<u32> {
+    let meses = p.meses.unwrap_or(1);
+    [1, 3, 6, 12].contains(&meses).then_some(meses)
+}
+
 /// O resumo dos `meses` (de 30 dias) que terminam em `agora`.
 pub fn resumir(registros: &[Registro], agora: DateTime<FixedOffset>, meses: u32) -> Resumo {
     let inicio = inicio_do_periodo(agora, meses);
@@ -203,15 +208,14 @@ pub(crate) async fn get_resumo(
     quem: Identidade,
     Query(p): Query<Periodo>,
 ) -> Response {
-    let meses = p.meses.unwrap_or(1);
-    if ![1, 3, 6, 12].contains(&meses) {
+    let Some(meses) = meses_validos(&p) else {
         return crate::execucoes_api::problema_simples(
             axum::http::StatusCode::UNPROCESSABLE_ENTITY,
             "periodo-invalido",
             "Período inválido",
             "meses tem que ser 1, 3, 6 ou 12".into(),
         );
-    }
+    };
     let fuso = *chrono::Local::now().offset();
     let agora = chrono::Utc::now();
     let desde = inicio_do_periodo(agora, meses);
@@ -225,6 +229,43 @@ pub(crate) async fn get_resumo(
             axum::http::StatusCode::INTERNAL_SERVER_ERROR,
             "resumo-falhou",
             "O resumo falhou",
+            e.to_string(),
+        ),
+    }
+}
+
+/// `GET /api/v1/automatizar/uso?meses=N`: sugestões de automação a partir das execuções de quem pede.
+pub(crate) async fn get_uso(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Query(p): Query<Periodo>,
+) -> Response {
+    let Some(meses) = meses_validos(&p) else {
+        return crate::execucoes_api::problema_simples(
+            axum::http::StatusCode::UNPROCESSABLE_ENTITY,
+            "periodo-invalido",
+            "Período inválido",
+            "meses tem que ser 1, 3, 6 ou 12".into(),
+        );
+    };
+    let agora = chrono::Utc::now();
+    let desde = inicio_do_periodo(agora, meses);
+    let uso = tokio::task::spawn_blocking(move || {
+        let usos = st.usos_da_pessoa(&quem, desde);
+        let execucoes = usos.len();
+        let sugestoes = zylos_skills::automatizar::sugerir(&usos, meses * 30);
+        serde_json::json!({
+            "meses": meses,
+            "execucoes": execucoes,
+            "sugestoes": sugestoes,
+        })
+    });
+    match uso.await {
+        Ok(r) => Json(r).into_response(),
+        Err(e) => crate::execucoes_api::problema_simples(
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            "uso-falhou",
+            "A leitura do uso falhou",
             e.to_string(),
         ),
     }

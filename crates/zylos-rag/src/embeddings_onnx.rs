@@ -379,7 +379,10 @@ fn carregar_plano(caminho: &Path) -> Result<(Plano, Vec<Entrada>), String> {
         .collect();
     let plano = modelo
         .into_optimized()
-        .and_then(|m| m.into_runnable())
+        .and_then(|mut m| {
+            crate::nucleos_tract::alinhar_softmax(&mut m)?;
+            m.into_runnable()
+        })
         .map_err(|x| format!("modelo ONNX: {x}"))?;
     Ok((plano, entradas))
 }

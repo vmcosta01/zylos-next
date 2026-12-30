@@ -5,6 +5,7 @@
 //! pessoa, pergunta no terminal (aprovar? qual a resposta?). Fora de um terminal, imprime o
 //! comando `bot decidir` / `bot responder` e sai com código 2.
 
+use crate::http::Falar;
 use std::io::{BufRead, Write};
 use std::time::Duration;
 
@@ -128,9 +129,8 @@ pub async fn executar(
     let r = c
         .post(url(base, &format!("bots/{bot}/executar")))
         .json(&corpo)
-        .send()
-        .await
-        .context("não deu para falar com o gateway")?;
+        .falar()
+        .await?;
     let v = ler(r).await?;
     let id = v["execucao_id"]
         .as_str()
@@ -145,7 +145,8 @@ pub async fn executar(
     }
     let mut vistas = 0usize;
     loop {
-        let e = ler(c.get(url(base, &format!("execucoes/{id}"))).send().await?).await?;
+        let e = ler(crate::http::acompanhar(&c, url(base, &format!("execucoes/{id}")), &id).await?)
+            .await?;
         let msgs = e["mensagens"].as_array().cloned().unwrap_or_default();
         if !json_saida {
             for m in msgs.iter().skip(vistas) {
@@ -248,9 +249,8 @@ pub async fn trocar_modo(base: &str, id: &str, modo: &str) -> Result<()> {
     let r = cliente()?
         .post(url(base, &format!("execucoes/{id}/modo")))
         .json(&json!({ "modo": modo }))
-        .send()
-        .await
-        .context("não deu para falar com o gateway")?;
+        .falar()
+        .await?;
     let v = ler(r).await?;
     eprintln!(
         "modo agora: {} ({})",
@@ -268,9 +268,8 @@ pub async fn decidir(base: &str, id: &str, aprovar: bool, motivo: Option<String>
     let r = cliente()?
         .post(url(base, &format!("execucoes/{id}/decidir")))
         .json(&corpo)
-        .send()
-        .await
-        .context("não deu para falar com o gateway")?;
+        .falar()
+        .await?;
     ler(r).await?;
     eprintln!("{}", if aprovar { "aprovado" } else { "recusado" });
     Ok(())
@@ -280,9 +279,8 @@ pub async fn responder(base: &str, id: &str, resposta: &str) -> Result<()> {
     let r = cliente()?
         .post(url(base, &format!("execucoes/{id}/responder")))
         .json(&json!({ "resposta": resposta }))
-        .send()
-        .await
-        .context("não deu para falar com o gateway")?;
+        .falar()
+        .await?;
     ler(r).await?;
     eprintln!("resposta enviada");
     Ok(())

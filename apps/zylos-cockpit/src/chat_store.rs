@@ -70,6 +70,13 @@ pub async fn create_thread(space: &str, bot: &str, name: &str) -> Result<Thread,
     .await
 }
 
+/// Cria a thread e a põe no topo do (Space, bot), como `abrir_sessao`.
+pub async fn thread_nova_no_topo(space: &str, bot: &str, name: &str) -> Result<Thread, String> {
+    let t = create_thread(space, bot, name).await?;
+    let path = format!("/api/v1/threads/{}", crate::auth::url_encode(&t.id));
+    crate::gateway_http::patch_json(&path, &serde_json::json!({"position": 0})).await
+}
+
 /// F37.21: link `zylos://sessao/<id>`: põe a sessão no topo (a que o chat mostra para o bot
 /// dela) e devolve a thread; `None` se não existe (ou é de outra pessoa).
 pub async fn abrir_sessao(id: &str) -> Result<Option<Thread>, String> {

@@ -314,12 +314,16 @@ impl Pc {
 
     /// Com um gesto de 10 s em curso, o Parar da notificação devolve o controle em até 3 s.
     async fn parar(&self) -> Result<()> {
-        adb::shell("cmd statusbar expand-notifications").await?;
-        // Sem abrir a notificação: o botão tem de estar à vista.
-        let botao = na_tela(&self.aparelho()?, "o Parar da notificação", |t| {
+        let (d, c) = (self.aparelho()?, CancellationToken::new());
+        // Pede de novo a cada olhada: a ida para o início, no passo anterior, fecha o painel se
+        // terminar depois do pedido. Sem abrir a notificação: o botão tem de estar à vista.
+        let botao = ate("o Parar da notificação", LENTO, || async {
+            adb::shell("cmd statusbar expand-notifications").await?;
+            let t = d.tela(&c).await?;
             t.iter()
                 .find(|e| e.visivel() && e.texto.eq_ignore_ascii_case("Parar"))
-                .map(Elemento::centro)
+                .map(|e| Some(e.centro()))
+                .ok_or_else(|| anyhow!("na tela: {}", adb::textos(&t)))
         })
         .await?;
         let gesto = Acao::Deslizar {

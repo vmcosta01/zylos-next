@@ -707,22 +707,35 @@ pub async fn avaliar(
         &laco.recusados,
         r,
     );
-    let d = match (d, r.anti_sorte) {
-        (Decisao::Aceito { ganho }, Some(regras)) => {
-            sem_sorte(casos, &base, &novo, laco, &regras).unwrap_or(Decisao::Aceito { ganho })
-        }
-        (d, _) => d,
-    };
+    let d = conferir_sorte(d, casos, &base, &novo, laco.recusados.len() + 1, r);
     Ok((d, base, novo))
 }
 
-/// F44.12: o aceite passa pelo portão anti-sorte. `None` quando não há como julgar
+/// F44.12: com [`Regras::anti_sorte`], o aceite ainda passa pelo portão anti-sorte.
+/// `variantes`: quantas já foram tentadas, contando esta e as que competem com ela.
+pub(crate) fn conferir_sorte(
+    d: Decisao,
+    casos: &[CasoAval],
+    base: &Placar,
+    novo: &Placar,
+    variantes: usize,
+    r: &Regras,
+) -> Decisao {
+    match (&d, &r.anti_sorte) {
+        (Decisao::Aceito { .. }, Some(regras)) => {
+            sem_sorte(casos, base, novo, variantes, regras).unwrap_or(d)
+        }
+        _ => d,
+    }
+}
+
+/// O veredito do portão anti-sorte. `None` quando não há como julgar
 /// (faltam casos separados ou casos de fora deles), e então vale a decisão do portão.
 fn sem_sorte(
     casos: &[CasoAval],
     base: &Placar,
     novo: &Placar,
-    laco: &Laco,
+    variantes: usize,
     regras: &RegrasAntiSorte,
 ) -> Option<Decisao> {
     let nota = |p: &Placar, id: &str| p.passou.get(id).map(|ok| f64::from(u8::from(*ok)));
@@ -740,7 +753,7 @@ fn sem_sorte(
         selada: medida(true),
         segundo: medida(false),
         vizinhos: vec![],
-        variantes: u32::try_from(laco.recusados.len() + 1).unwrap_or(u32::MAX),
+        variantes: u32::try_from(variantes).unwrap_or(u32::MAX),
         tokens_base: base.tokens / u64::from(base.rodagens.max(1)),
         tokens_novo: novo.tokens / u64::from(novo.rodagens.max(1)),
     };

@@ -434,18 +434,30 @@ impl Bancada<'_> {
         trancar(&self.ambiente.visitas)?.clear();
         let fim = format!(r#"{{"passos":[],"fim":"{FIM}"}}"#);
         let fila = respostas.iter().cloned().chain([fim]).collect();
-        *trancar(&self.ambiente.provedor.fila)? = fila;
+        // O número diz de que vez é cada pedido: o de uma vez anterior ainda pode estar a caminho.
         let antes = trancar(&self.ambiente.provedor.pedidos)?.len();
-        let escrever = "{ const t = document.querySelector(\
-                        'section[aria-label=\"Fazer na página\"] textarea'); \
-                        t.value = 'Faça o que combinamos'; \
-                        t.dispatchEvent(new Event('input', {bubbles: true})) }";
-        self.painel.avaliar(escrever).await?;
-        self.apertar("Fazer nesta página").await?;
+        let tarefa = format!("Faça o que combinamos na vez {antes}.");
+        *trancar(&self.ambiente.provedor.tarefa)? = tarefa.clone();
+        *trancar(&self.ambiente.provedor.fila)? = fila;
+        let escrever = format!(
+            "{{ const t = document.querySelector(\
+             'section[aria-label=\"Fazer na página\"] textarea'); \
+             t.value = '{tarefa}'; \
+             t.dispatchEvent(new Event('input', {{bubbles: true}})) }}"
+        );
+        self.painel.avaliar(&escrever).await?;
+        // A tarefa anterior pode ainda estar parando.
+        self.apertar_ligado("Fazer nesta página").await?;
         esperar("o pedido chegar ao modelo", PRAZO, || async {
-            Ok(trancar(&self.ambiente.provedor.pedidos)?.len() > antes)
+            let pedidos = trancar(&self.ambiente.provedor.pedidos)?;
+            Ok(pedidos.iter().any(|p| p.to_string().contains(&tarefa)))
         })
         .await
+    }
+
+    async fn apertar_ligado(&self, rotulo: &str) -> Result<()> {
+        self.esperar_ligado(rotulo).await?;
+        self.apertar(rotulo).await
     }
 
     fn demorar(&self, quanto: Duration) -> Result<()> {

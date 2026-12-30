@@ -302,13 +302,27 @@ fn normaliza(s: &str) -> String {
     out
 }
 
-const ATRIBUICOES: [&str; 5] = ["alega", "afirma", "sustenta", "aduz", "narra"];
-const VIZINHOS: [&str; 8] = [
+const ATRIBUICOES: [&str; 10] = [
     "alega",
+    "alegou",
     "afirma",
+    "afirmou",
     "sustenta",
+    "sustentou",
     "aduz",
+    "aduziu",
     "narra",
+    "narrou",
+];
+/// Radicais: pegam "alegou", "alegando", "alegação".
+const VIZINHOS: [&str; 10] = [
+    "aleg",
+    "afirm",
+    "sustent",
+    "aduz",
+    "narr",
+    "argument",
+    "defend",
     "segundo",
     "conforme",
     "de acordo com",
@@ -405,6 +419,16 @@ mod testes_atribuicao {
     fn funcao_mantem_atribuicao() {
         let frase = "A autora alega que pagou todas as parcelas do contrato em dia.";
         assert!(perda_de_atribuicao(frase, frase).is_empty());
+    }
+
+    #[test]
+    fn funcao_verbo_no_passado_tambem_e_atribuicao() {
+        let fonte = "O réu alegou que pagou todas as parcelas do contrato.";
+        assert!(perda_de_atribuicao(fonte, fonte).is_empty());
+        assert_eq!(
+            perda_de_atribuicao(fonte, "O réu pagou todas as parcelas do contrato.").len(),
+            1
+        );
     }
 
     #[test]

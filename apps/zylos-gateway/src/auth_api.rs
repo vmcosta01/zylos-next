@@ -130,11 +130,6 @@ impl AuthState {
     }
 }
 
-/// Cria router com endpoints de autenticação.
-pub fn create_auth_router() -> Router {
-    create_auth_router_with(AuthState::from_env())
-}
-
 /// Variante com estado explícito.
 pub fn create_auth_router_with(state: AuthState) -> Router {
     Router::new()

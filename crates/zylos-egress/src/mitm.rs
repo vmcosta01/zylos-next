@@ -58,6 +58,7 @@ impl Autoridade {
     }
 
     /// DER do certificado da CA.
+    #[cfg(test)]
     pub fn ca_der(&self) -> Vec<u8> {
         self.ca_cert.der().to_vec()
     }

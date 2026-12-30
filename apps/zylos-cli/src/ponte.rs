@@ -1,6 +1,7 @@
 //! `zylos ponte` (F73): as operações `ponte.*` do gateway pela linha de comando. A lista e os
 //! argumentos vêm do catálogo do gateway, então uma operação nova aparece sozinha.
 
+use crate::http::Falar;
 use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
@@ -52,10 +53,7 @@ pub async fn rodar(a: ArgsPonte, gateway: &str) -> Result<()> {
 }
 
 async fn resposta(pedido: reqwest::RequestBuilder) -> Result<Value> {
-    let r = pedido
-        .send()
-        .await
-        .context("não deu para falar com o gateway")?;
+    let r = pedido.falar().await?;
     let estado = r.status();
     let t = r.text().await.context("resposta do gateway ilegível")?;
     let v: serde_json::Result<Value> = serde_json::from_str(&t);

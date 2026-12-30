@@ -10,6 +10,7 @@ pub mod estado;
 mod firme;
 pub mod marcas;
 mod saida;
+mod tela;
 pub mod terminal;
 
 pub use estado::{embutidos, escolher, ler_pasta, sem_ansi, Detector, Estado, Manifesto};

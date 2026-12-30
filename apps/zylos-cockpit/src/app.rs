@@ -230,8 +230,15 @@ pub fn App() -> impl IntoView {
                 set_active_tab.set(Tab::Chat);
                 preencher_campo_do_chat(id);
             }
+            // Sem id, o pedido veio de fora do chat (barra lateral, Ctrl+N): ele cria a conversa.
+            // `foco` é o próprio chat, que já a criou.
             "nova-conversa" => {
                 pedido.set(None);
+                if id.is_empty() {
+                    if let Some(c) = crate::components::chat_panel::use_chat() {
+                        c.pediu_nova.set(true);
+                    }
+                }
                 set_active_tab.set(Tab::Chat);
                 focar_campo_do_chat();
             }
@@ -461,7 +468,9 @@ fn TabContent(tab: Tab) -> impl IntoView {
         Tab::Skills => view! { <ExtraHost tab=Tab::Skills /> }.into_any(),
         Tab::Logs => view! {
             <div class="tab-panel tab-panel-logs">
-                <crate::components::logs_do_app::LogsDoApp />
+                // Os logs do desktop ficam no módulo extras (limite de 1 MB do principal).
+                // No navegador não há logs do desktop: nada é carregado.
+                {crate::nativo::no_desktop().then(|| view! { <crate::components::extra_host::ExtraPorChave chave="logs-do-app" /> })}
                 <LiveEventFeed />
             </div>
         }

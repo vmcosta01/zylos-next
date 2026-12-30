@@ -21,7 +21,8 @@ pub const WASM_CONECTOR_SITE: &[u8] =
 const ARQUIVO_CONECTOR: &str = "conector.json";
 
 /// "site-" + a rotina em minúsculas, só com letras, números e '-' (até 40 caracteres).
-/// Uma rotina sem nenhum desses caracteres vira "site-rotina".
+/// Uma rotina sem nenhum desses caracteres vira "site-rotina". Nome que não coube termina com um
+/// resumo do nome inteiro: duas rotinas compridas não podem dividir a mesma pasta (276).
 pub fn nome_do_mod(rotina: &str) -> String {
     let limpo: String = rotina
         .to_lowercase()
@@ -34,7 +35,12 @@ pub fn nome_do_mod(rotina: &str) -> String {
     } else {
         limpo
     };
-    format!("site-{limpo}").chars().take(40).collect()
+    let nome = format!("site-{limpo}");
+    if nome.len() <= 40 {
+        return nome;
+    }
+    let resumo = zylos_evolucao::linha_base::hash(rotina.as_bytes());
+    format!("{}-{}", nome[..31].trim_end_matches('-'), &resumo[..8])
 }
 
 fn ferramenta(c: &Conector) -> String {
@@ -379,6 +385,17 @@ mod testes {
         assert_eq!(nome_do_mod("a!b@c"), "site-abc");
         assert_eq!(nome_do_mod(&"x".repeat(60)).len(), 40);
         assert_eq!(nome_do_mod("çã!"), "site-rotina");
+    }
+
+    /// Defeito 276: a segunda rotina de nome comprido gravava por cima da primeira.
+    #[test]
+    fn duas_rotinas_de_nome_comprido_dao_dois_mods() {
+        let dir = tempdir().unwrap();
+        let nome = |rotina: &str| empacotar(rotina, &conectores(), dir.path()).unwrap().0;
+        assert_ne!(
+            nome("consulta-de-processos-do-tribunal-de-justica"),
+            nome("consulta-de-processos-do-tribunal-de-contas")
+        );
     }
 
     #[test]

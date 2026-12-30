@@ -61,6 +61,45 @@ async fn entende_significado_em_portugues() {
     assert!(locacao > e.limiar, "{locacao}");
 }
 
+/// Com o modelo de verdade, a CPU sem AVX-512 dá o mesmo vetor, bit a bit. O teste se chama de
+/// novo com as instruções desligadas, porque o tract lê `TRACT_CPU_ISA` uma vez por processo.
+#[tokio::test]
+async fn o_vetor_e_o_mesmo_sem_avx512() {
+    let Some(l) = modelo() else { return };
+    let textos: Vec<String> = [
+        "Prazo de quinze dias para contestar.",
+        "Receita de bolo de chocolate com cobertura de brigadeiro.",
+        "A rescisão da locação pode ser pedida pelo inquilino com aviso prévio de 30 dias.",
+    ]
+    .map(String::from)
+    .into();
+    let bits: Vec<String> = l
+        .vetores(&textos)
+        .await
+        .unwrap()
+        .iter()
+        .flatten()
+        .map(|x| format!("{:08x}", x.to_bits()))
+        .collect();
+    let linha = format!("bits {}", bits.join(""));
+    if std::env::var_os("TRACT_CPU_ISA").is_some() {
+        println!("\n{linha}");
+        return;
+    }
+    let saida = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "o_vetor_e_o_mesmo_sem_avx512", "--nocapture"])
+        .env(
+            "TRACT_CPU_ISA",
+            "-avx512f,-avx512vnni,-avxvnni,-amx-int8,-amx-bf16",
+        )
+        .output()
+        .unwrap();
+    let texto = String::from_utf8_lossy(&saida.stdout);
+    let sem = texto.lines().find(|x| x.starts_with("bits "));
+    let sem = sem.unwrap_or_else(|| panic!("{texto}{}", String::from_utf8_lossy(&saida.stderr)));
+    assert!(sem == linha, "a CPU sem AVX-512 deu outro vetor");
+}
+
 #[tokio::test]
 async fn lote_e_um_a_um_dao_o_mesmo_vetor() {
     let Some(l) = modelo() else { return };

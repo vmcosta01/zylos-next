@@ -1,6 +1,6 @@
 
 ── stderr ──
-Error: Failed to reach gateway
+Error: não deu para falar com o gateway: o pedido não chegou a sair; pode repetir o comando
 
 Caused by:
     0: error sending request for url (http://127.0.0.1:#/gateway/health)

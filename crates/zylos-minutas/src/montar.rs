@@ -175,7 +175,7 @@ mod testes {
         let (_, relatorio) = em_word(&conferir(proposta, &campos)).unwrap();
         let (_, confira) = relatorio.split_once("**Confira na minuta:**").unwrap();
         assert!(confira.contains("cláusula 4.1"), "{relatorio}");
-        assert!(confira.contains("Anexo II"), "{relatorio}");
+        assert!(confira.contains("cláusula 2.1: o Anexo II"), "{relatorio}");
         assert!(!confira.contains("FALTA"), "{relatorio}");
 
         let (_, so_lacunas) = em_word(&conferir("", &[])).unwrap();
