@@ -191,13 +191,15 @@ pub async fn ler(
 }
 
 /// Se o nome, em minúsculas, é de um formato que [`ler`] converte.
+#[cfg(feature = "codigo")]
 fn antigo(nome: &str) -> bool {
-    #[cfg(feature = "codigo")]
-    return nome
-        .rsplit_once('.')
-        .is_some_and(|(_, e)| crate::antigos::converte(e));
-    #[cfg(not(feature = "codigo"))]
-    return false;
+    nome.rsplit_once('.')
+        .is_some_and(|(_, e)| crate::antigos::converte(e))
+}
+
+#[cfg(not(feature = "codigo"))]
+fn antigo(_: &str) -> bool {
+    false
 }
 
 struct Buscar {
