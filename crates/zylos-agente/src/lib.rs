@@ -227,6 +227,9 @@ pub const LIMITE_TRUNCADAS: u32 = 2;
 /// Voltas extras que o laço dá só para entregar orientações que chegaram no fim (F39.12).
 pub const MAX_VOLTAS_ORIENTACAO: u32 = 20;
 
+/// O começo do resultado de uma chamada que a pessoa negou; depois vem o nome da ferramenta e `)`.
+pub const NEGADA_PELA_PESSOA: &str = "A pessoa negou esta chamada (";
+
 /// O lembrete quando a resposta final vem vazia.
 const AVISO_VAZIA: &str = "[aviso do zylos] Sua última resposta veio vazia. Escreva agora a \
      resposta final para a pessoa: o resultado do que você fez ou, se não conseguiu, o que \
@@ -238,10 +241,25 @@ const AVISO_TRUNCADA: &str = "[aviso do zylos] Sua última resposta foi cortada 
      recomece por ela, inteira, e siga de onde parou de forma mais curta, sem título de \
      continuação. Ou use uma ferramenta para fazer o trabalho em partes.";
 
+/// Até este tamanho, uma frase cortada logo no começo pode sair da resposta (324).
+const FRASE_CORTADA_CURTA: usize = 200;
+
+/// Só um começo de frase curto, e a resposta seguinte não o continua: o modelo recomeçou do zero.
+fn recomecou(antes: &str, depois: &str) -> bool {
+    antes.chars().count() <= FRASE_CORTADA_CURTA
+        && antes.contains(' ')
+        && !antes.contains('\n')
+        && antes.ends_with(char::is_lowercase)
+        && !depois.starts_with(char::is_lowercase)
+}
+
 /// Emenda a continuação de uma resposta cortada. A linha que ficou pela metade sai quando a
 /// continuação recomeça por ela inteira (164); linha só parecida fica, para não perder texto.
 fn emendar(antes: &str, depois: &str) -> String {
     let (antes, depois) = (antes.trim_end(), depois.trim_start());
+    if recomecou(antes, depois) {
+        return depois.to_string();
+    }
     let (inicio, metade) = antes.rsplit_once('\n').unwrap_or(("", antes));
     if metade.is_empty() || !depois.starts_with(metade.trim()) {
         return format!("{antes}\n\n{depois}");
@@ -3152,7 +3170,7 @@ impl Agente {
                 e.mensagens.push(Mensagem::ResultadoFerramenta {
                     id_chamada: c.id.clone(),
                     partes: vec![Parte::texto(format!(
-                        "A pessoa negou esta chamada ({}): {motivo}. Não tente de novo, nem obter o mesmo efeito por outra ferramenta ou comando; se ainda precisar, pergunte à pessoa ou termine dizendo o que faltou.",
+                        "{NEGADA_PELA_PESSOA}{}): {motivo}. Não tente de novo, nem obter o mesmo efeito por outra ferramenta ou comando; se ainda precisar, pergunte à pessoa ou termine dizendo o que faltou.",
                         c.nome
                     ))],
                     erro: true,

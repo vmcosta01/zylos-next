@@ -52,6 +52,9 @@ pub struct Conversa {
     /// As skills que o agente leu ou copiou.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub skills: Vec<String>,
+    /// A pessoa recusou publicar uma skill: a conversa não vira skill por outro caminho (326).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub skill_recusada: bool,
 }
 
 impl Conversa {
@@ -67,6 +70,8 @@ impl Conversa {
         let mut falas = Vec::new();
         let mut chamadas_ok = 0;
         let mut skills: Vec<String> = Vec::new();
+        let recusa = format!("{}skills.publicar)", zylos_agente::NEGADA_PELA_PESSOA);
+        let mut skill_recusada = false;
         for m in mensagens {
             match m {
                 Mensagem::Usuario { partes } => falas.push(Fala {
@@ -99,6 +104,7 @@ impl Conversa {
                         chamadas_ok += 1;
                     }
                     let t: String = texto_das(partes).chars().take(400).collect();
+                    skill_recusada |= *erro && t.starts_with(&recusa);
                     falas.push(Fala {
                         papel: "ferramenta".into(),
                         texto: if *erro { format!("[erro] {t}") } else { t },
@@ -115,6 +121,7 @@ impl Conversa {
             chamadas_ok,
             concluida,
             skills,
+            skill_recusada,
         }
     }
 }
@@ -281,7 +288,7 @@ pub fn sinais(c: &Conversa) -> Vec<Sinal> {
     }) {
         v.push(Sinal::Preferencia);
     }
-    if c.concluida && c.chamadas_ok >= CHAMADAS_PARA_SKILL {
+    if c.concluida && c.chamadas_ok >= CHAMADAS_PARA_SKILL && !c.skill_recusada {
         v.push(Sinal::Procedimento);
     }
     if c.falas.iter().filter(|f| f.papel == "assistente").any(|f| {
@@ -746,6 +753,7 @@ mod testes {
             chamadas_ok,
             concluida: true,
             skills: vec![],
+            skill_recusada: false,
         }
     }
 
