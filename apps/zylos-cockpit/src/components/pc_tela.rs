@@ -657,6 +657,10 @@ async fn copiar_do_pc(s: Sessao) {
     let id = crate::auth::url_encode(&s.id.get_value());
     let rota = format!("/api/v1/celular/tela/copiado?sessao={id}");
     let frase = match crate::gateway_http::get_json_detalhado_http::<Copiado>(&rota).await {
+        Err(e) if e.status == Some(413) => crate::t!(
+            "O texto copiado no PC é grande demais para o celular. Copie um trecho menor.",
+            "The text copied on the PC is too long for the phone. Copy a shorter part."
+        ),
         Err(e) => {
             web_sys::console::warn_1(&format!("copiado: {}", String::from(e)).into());
             crate::t!(

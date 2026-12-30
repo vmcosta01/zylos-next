@@ -1301,14 +1301,16 @@ mod prova_no_windows {
             pid
         }
 
-        /// Nada copiado, ou texto que coube inteiro na rota (100 mil) e sem imagem nem arquivos.
+        /// Nada copiado, ou só texto puro: imagem, arquivo e formatação não voltariam iguais.
         pub fn da_para_devolver(texto: &str) -> bool {
+            // Texto, OEM, Unicode e idioma: o Windows cria os quatro a partir de qualquer um.
+            let puros = [1, 7, 13, 16];
             // SAFETY: consultas sem ponteiros.
-            let (formatos, outro) = unsafe {
-                let tem = |f| IsClipboardFormatAvailable(f) != 0;
-                (CountClipboardFormats(), tem(2) || tem(8) || tem(15))
+            let (formatos, de_texto) = unsafe {
+                let tem = |f: &&u32| IsClipboardFormatAvailable(**f) != 0;
+                (CountClipboardFormats(), puros.iter().filter(tem).count())
             };
-            formatos == 0 || (!outro && !texto.is_empty() && texto.chars().count() < 100_000)
+            formatos == 0 || (!texto.is_empty() && usize::try_from(formatos) == Ok(de_texto))
         }
 
         pub fn segundos_parado() -> u32 {
@@ -1564,14 +1566,15 @@ mod prova_no_windows {
 
         /// Só troca o que o dono tinha copiado se der para devolver igual.
         async fn copiar_e_colar(&self, arquivo: &Path) -> Result<(), String> {
-            let guardado = self.copiado().await?;
+            // Lido direto: o que é do dono pode passar do limite da rota, e só volta para o PC.
+            let pc = EsteComputador::default();
+            let guardado = pc.copiado()?;
             exigir(
                 janela::da_para_devolver(&guardado),
-                "o que está copiado no PC não é só texto; o copiar e colar não foi provado",
+                "o que está copiado no PC não é só texto puro; nada foi trocado, e o copiar e colar não foi provado",
             )?;
             let copiou = self.trocar_o_copiado(arquivo).await;
             // Direto no PC: se o dono mexeu no mouse, a rota já recusa. O que ele copiou depois fica.
-            let pc = EsteComputador::default();
             let nosso = |t: &str| t == COLADO || t.contains(DIGITADO);
             let devolveu = match pc.copiado() {
                 Ok(t) if !nosso(&t) => Ok(()),
@@ -1726,7 +1729,8 @@ mod prova_no_windows {
 
         let pasta = tempfile::tempdir().unwrap();
         let arquivo = pasta.path().join(format!("{}.log", nome()));
-        let linhas: String = (1..=3000)
+        // Menos de 100 mil letras: a prova copia o arquivo inteiro, e a rota recusa mais que isso.
+        let linhas: String = (1..=1200)
             .map(|i| format!("linha {i} do teste da tela, com texto para rolar e ler\r\n"))
             .collect();
         std::fs::write(&arquivo, format!("\u{feff}{linhas}")).unwrap();
