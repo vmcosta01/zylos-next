@@ -209,13 +209,14 @@ impl ArmazemConversas {
         Ok(None)
     }
 
-    /// O ponto mais fundo, de qualquer conversa do mesmo dono e modelo, cujo texto é começo exato
-    /// de `novos`, deixando pelo menos 1 palavra para ler. Devolve o estado e quantas
+    /// O ponto mais fundo, de qualquer conversa do mesmo dono e modelo, cujo texto tem mais de
+    /// `mais_que` palavras e é começo exato de `novos`, deixando pelo menos 1 palavra para ler. Devolve o estado e quantas
     /// palavras ele cobre.
     pub fn buscar_comeco(
         &self,
         chave: &ChaveFoto,
         novos: &[u32],
+        mais_que: usize,
         molde: &EstadoMotor,
     ) -> Result<Option<(EstadoMotor, usize)>, ErroFoto> {
         let _vez = self.pegar_vez();
@@ -225,7 +226,7 @@ impl ArmazemConversas {
                 continue;
             };
             if sem_conversa(&dona) == sem_conversa(chave)
-                && tokens.len() < novos.len()
+                && (mais_que + 1..novos.len()).contains(&tokens.len())
                 && novos.starts_with(&tokens)
             {
                 servem.push((tokens.len(), ponto, dona));
@@ -248,6 +249,23 @@ impl ArmazemConversas {
         let mut apagados = 0;
         for ponto in self.listar()? {
             if ponto.conversa == conversa {
+                remover(&ponto.caminho)?;
+                apagados += 1;
+            }
+        }
+        self.apagar_paginas_sem_dono()?;
+        Ok(apagados)
+    }
+
+    /// Apaga todas as conversas do dono, de qualquer modelo. Devolve quantos pontos saíram.
+    pub fn apagar_dono(&self, dono: &str) -> Result<usize, ErroFoto> {
+        let _vez = self.pegar_vez();
+        let mut apagados = 0;
+        for ponto in self.listar()? {
+            let palavras = usize::try_from(fs::metadata(&ponto.caminho)?.len() / 4);
+            let chave = ler_chave_e_tokens(&ponto.caminho, palavras.unwrap_or(usize::MAX / 8));
+            // De um ponto ilegível não se sabe o dono, e ele também não serve a ninguém.
+            if chave.map_or(true, |(chave, _)| chave.dono == dono) {
                 remover(&ponto.caminho)?;
                 apagados += 1;
             }
@@ -937,7 +955,7 @@ mod testes {
             assert_eq!(cena.retomada(&a, "a"), None, "corte em {corte}");
             assert!(!unico.exists());
             fs::write(&unico, &bytes[..corte]).unwrap();
-            let achado = a.buscar_comeco(&chave("b"), &cena.tokens, &cena.molde);
+            let achado = a.buscar_comeco(&chave("b"), &cena.tokens, 0, &cena.molde);
             assert!(achado.unwrap().is_none(), "corte em {corte}");
         }
     }
@@ -991,7 +1009,7 @@ mod testes {
         }
         let nova = chave("nova");
         let cobre = |texto: &[u32]| -> Option<usize> {
-            let (e, n) = a.buscar_comeco(&nova, texto, &cena.molde).unwrap()?;
+            let (e, n) = a.buscar_comeco(&nova, texto, 0, &cena.molde).unwrap()?;
             quase_igual(&e, &cena.estados[&n]);
             Some(n)
         };
@@ -999,12 +1017,19 @@ mod testes {
         // Sobra sempre uma palavra para ler.
         assert_eq!(cobre(&cena.tokens[..256]), Some(128));
         assert_eq!(cobre(&cena.tokens[..100]), None);
+        // Só serve o que cobre mais do que já está na RAM.
+        let mais_que_a_ram = |n| {
+            a.buscar_comeco(&nova, &cena.tokens, n, &cena.molde)
+                .unwrap()
+        };
+        assert_eq!(mais_que_a_ram(255).map(|(_, n)| n), Some(256));
+        assert!(mais_que_a_ram(256).is_none());
         let mut trocado = cena.tokens.clone();
         trocado[110] ^= 1;
         assert_eq!(cobre(&trocado), Some(100));
         let mut outro_modelo = nova.clone();
         outro_modelo.modelo = "b".repeat(64);
-        let achado = a.buscar_comeco(&outro_modelo, &cena.tokens, &cena.molde);
+        let achado = a.buscar_comeco(&outro_modelo, &cena.tokens, 0, &cena.molde);
         assert!(achado.unwrap().is_none());
     }
 
@@ -1070,7 +1095,7 @@ mod testes {
         let mut outro = chave("a");
         outro.dono = "outro".to_string();
         assert!(a.ultima(&outro, &cena.molde).unwrap().is_none());
-        let comeco = a.buscar_comeco(&outro, &cena.tokens, &cena.molde);
+        let comeco = a.buscar_comeco(&outro, &cena.tokens, 0, &cena.molde);
         assert!(comeco.unwrap().is_none());
         let (texto, e) = (&cena.tokens[..262], &cena.estados[&262]);
         a.guardar(&outro, texto, e, SOBRA).unwrap();

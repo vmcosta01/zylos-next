@@ -41,13 +41,26 @@ pub const ESPACO_PADRAO: usize = 4096;
 const LEMBRADOS: usize = 64;
 
 /// Um ponto de parada: o texto lido até ali e o estado da conversa naquele ponto.
-struct Ponto {
-    dono: String,
-    tokens: Vec<u32>,
-    estado: EstadoMotor,
+pub(crate) struct Ponto {
+    pub(crate) dono: String,
+    pub(crate) tokens: Vec<u32>,
+    pub(crate) estado: EstadoMotor,
     uso: u64,
     /// Fica no fim de uma resposta, à espera da próxima pergunta.
     fim_de_resposta: bool,
+    /// Nome da conversa, quando ela pode ir para o SSD.
+    pub(crate) conversa: Option<String>,
+    /// O SSD já tem este ponto.
+    pub(crate) no_ssd: bool,
+}
+
+/// De quem é o estado no fim de uma resposta.
+#[derive(Debug, Clone, Default)]
+pub struct Fim {
+    /// Nome da conversa, quando ela pode ir para o SSD.
+    pub conversa: Option<String>,
+    /// O estado acabou de vir do SSD.
+    pub no_ssd: bool,
 }
 
 /// Cache de pontos de parada do começo das conversas.
@@ -59,6 +72,8 @@ pub struct CachePrefixo {
     /// Dono e texto, do mais antigo para o mais novo.
     lembrados: VecDeque<(String, Vec<u32>)>,
     relogio: u64,
+    /// Fins de resposta que o teto tirou, à espera de `tirados`.
+    tirados: Vec<Ponto>,
 }
 
 /// Bytes de vários estados, com cada página dividida entre eles contada uma vez só.
@@ -109,6 +124,7 @@ impl CachePrefixo {
             pontos: Vec::new(),
             lembrados: VecDeque::new(),
             relogio: 0,
+            tirados: Vec::new(),
         })
     }
 
@@ -131,12 +147,14 @@ impl CachePrefixo {
     /// Esquece tudo (por exemplo, ao trocar de modelo).
     pub fn limpar(&mut self) {
         self.pontos.clear();
+        self.tirados.clear();
         self.lembrados.clear();
     }
 
     /// Esquece tudo de um dono. É o que tira da memória o texto de uma conversa apagada.
     pub fn esquecer(&mut self, dono: &str) {
         self.pontos.retain(|p| p.dono != dono);
+        self.tirados.retain(|p| p.dono != dono);
         self.lembrados.retain(|(de, _)| de != dono);
     }
 
@@ -187,54 +205,86 @@ impl CachePrefixo {
     /// Um ponto do mesmo dono e texto é trocado pelo novo. Se o ponto sozinho passa do teto,
     /// não é guardado. Depois, sai o ponto usado há mais tempo até caber no teto.
     pub fn guardar(&mut self, dono: &str, tokens: &[u32], e: &EstadoMotor) -> bool {
-        tokens.len().is_multiple_of(self.passo) && self.por(dono, tokens, e, false)
+        tokens.len().is_multiple_of(self.passo) && self.por(dono, tokens, e, None)
     }
 
     /// Guarda o estado no fim de uma resposta, no lugar do fim anterior da mesma conversa.
     /// Devolve `true` se guardou.
-    pub fn guardar_fim(&mut self, dono: &str, tokens: &[u32], e: &EstadoMotor) -> bool {
+    pub fn guardar_fim(&mut self, dono: &str, tokens: &[u32], e: &EstadoMotor, fim: Fim) -> bool {
         self.pontos
             .retain(|p| !(p.fim_de_resposta && p.dono == dono && tokens.starts_with(&p.tokens)));
-        self.por(dono, tokens, e, true)
+        self.por(dono, tokens, e, Some(fim))
     }
 
-    fn por(&mut self, dono: &str, tokens: &[u32], e: &EstadoMotor, fim_de_resposta: bool) -> bool {
+    fn por(&mut self, dono: &str, tokens: &[u32], e: &EstadoMotor, fim: Option<Fim>) -> bool {
         if tokens.is_empty() {
             return false;
         }
-        if bytes_dos_estados([e]) + size_of_val(tokens) > self.teto_bytes {
-            return false;
-        }
         let uso = self.tique();
-        self.pontos.retain(|p| p.dono != dono || p.tokens != tokens);
-        self.pontos.push(Ponto {
+        let fim_de_resposta = fim.is_some();
+        let Fim { conversa, no_ssd } = fim.unwrap_or_default();
+        let ponto = Ponto {
             dono: dono.to_string(),
             tokens: tokens.to_vec(),
             estado: e.clone(),
             uso,
             fim_de_resposta,
-        });
+            conversa,
+            no_ssd,
+        };
+        if bytes_dos_estados([e]) + size_of_val(tokens) > self.teto_bytes {
+            self.tirar(ponto);
+            return false;
+        }
+        self.pontos.retain(|p| p.dono != dono || p.tokens != tokens);
+        self.pontos.push(ponto);
         // O recém-guardado tem o uso mais novo, então nunca é o que sai.
         while self.pontos.len() > 1 && self.bytes() > self.teto_bytes {
             if let Some(i) = (0..self.pontos.len()).min_by_key(|&i| self.pontos[i].uso) {
-                self.pontos.swap_remove(i);
+                let saiu = self.pontos.swap_remove(i);
+                self.tirar(saiu);
             }
         }
         true
     }
 
-    /// Procura o ponto mais fundo do dono cujo texto é começo exato de `novos`, deixando pelo
-    /// menos 1 palavra para ler. Devolve quantas palavras ele cobre e uma cópia do estado.
-    pub fn buscar(&mut self, dono: &str, novos: &[u32]) -> Option<(usize, EstadoMotor)> {
-        let melhor = self
-            .pontos
+    fn tirar(&mut self, ponto: Ponto) {
+        if ponto.conversa.is_some() && !ponto.no_ssd {
+            self.tirados.push(ponto);
+        }
+    }
+
+    /// Entrega os fins de resposta com conversa que saíram da RAM sem ir para o SSD.
+    pub(crate) fn tirados(&mut self) -> Vec<Ponto> {
+        std::mem::take(&mut self.tirados)
+    }
+
+    /// Os pontos guardados.
+    pub(crate) fn pontos_mut(&mut self) -> impl Iterator<Item = &mut Ponto> {
+        self.pontos.iter_mut()
+    }
+
+    /// Quantas palavras de `novos` o ponto mais fundo do dono cobre.
+    pub(crate) fn cobre(&self, dono: &str, novos: &[u32]) -> usize {
+        self.mais_fundo(dono, novos)
+            .map_or(0, |i| self.pontos[i].tokens.len())
+    }
+
+    fn mais_fundo(&self, dono: &str, novos: &[u32]) -> Option<usize> {
+        self.pontos
             .iter()
             .enumerate()
             .filter(|(_, p)| {
                 p.dono == dono && p.tokens.len() < novos.len() && novos.starts_with(&p.tokens)
             })
             .max_by_key(|(_, p)| p.tokens.len())
-            .map(|(i, _)| i)?;
+            .map(|(i, _)| i)
+    }
+
+    /// Procura o ponto mais fundo do dono cujo texto é começo exato de `novos`, deixando pelo
+    /// menos 1 palavra para ler. Devolve quantas palavras ele cobre e uma cópia do estado.
+    pub fn buscar(&mut self, dono: &str, novos: &[u32]) -> Option<(usize, EstadoMotor)> {
+        let melhor = self.mais_fundo(dono, novos)?;
         let uso = self.tique();
         let ponto = &mut self.pontos[melhor];
         ponto.uso = uso;
@@ -410,16 +460,46 @@ mod testes {
         let molde = EstadoMotor::novo(&modelo_com_qsa());
         let mut cache = CachePrefixo::novo(4, 4, usize::MAX).unwrap();
         assert!(cache.guardar(DONO, &[1, 2, 3, 4], &molde));
-        assert!(cache.guardar_fim(DONO, &[1, 2, 3, 4, 5], &molde));
-        assert!(cache.guardar_fim(DONO, &[1, 2, 3, 4, 6, 7], &molde));
-        assert!(cache.guardar_fim("outro", &[1, 2, 3, 4, 5], &molde));
-        assert!(cache.guardar_fim(DONO, &[1, 2, 3, 4, 5, 8, 9], &molde));
+        assert!(cache.guardar_fim(DONO, &[1, 2, 3, 4, 5], &molde, Fim::default()));
+        assert!(cache.guardar_fim(DONO, &[1, 2, 3, 4, 6, 7], &molde, Fim::default()));
+        assert!(cache.guardar_fim("outro", &[1, 2, 3, 4, 5], &molde, Fim::default()));
+        assert!(cache.guardar_fim(DONO, &[1, 2, 3, 4, 5, 8, 9], &molde, Fim::default()));
         // Saiu só o fim que a resposta nova continua: ficam o ponto do meio, a outra
         // conversa, o do outro dono e o novo.
         assert_eq!(tamanhos(&cache), [4, 5, 6, 7]);
         let achado = cache.buscar(DONO, &[1, 2, 3, 4, 5, 8, 9, 0]);
         assert_eq!(achado.map(|(n, _)| n), Some(7));
-        assert!(!cache.guardar_fim(DONO, &[], &molde));
+        assert!(!cache.guardar_fim(DONO, &[], &molde, Fim::default()));
+    }
+
+    #[test]
+    fn so_fim_com_conversa_fora_do_ssd_e_entregue_ao_sair_da_ram() {
+        let molde = EstadoMotor::novo(&modelo_com_qsa());
+        // Cabe um ponto só.
+        let teto = bytes_dos_estados([&molde]) + 16;
+        let mut cache = CachePrefixo::novo(1, 4, teto).unwrap();
+        let fim = |conversa: &str, no_ssd| Fim {
+            conversa: Some(conversa.to_string()),
+            no_ssd,
+        };
+        cache.guardar_fim(DONO, &[1], &molde, fim("a", false));
+        cache.guardar_fim(DONO, &[2], &molde, fim("b", true));
+        cache.guardar_fim(DONO, &[3], &molde, Fim::default());
+        cache.guardar(DONO, &[4], &molde);
+        cache.guardar(DONO, &[5], &molde);
+        let nomes = |pontos: Vec<Ponto>| -> Vec<String> {
+            pontos.into_iter().filter_map(|p| p.conversa).collect()
+        };
+        assert_eq!(nomes(cache.tirados()), ["a"]);
+        assert!(cache.tirados().is_empty());
+        // Um fim que sozinho não cabe na RAM também é entregue.
+        let mut pequeno = CachePrefixo::novo(1, 4, 0).unwrap();
+        assert!(!pequeno.guardar_fim(DONO, &[1], &molde, fim("c", false)));
+        assert_eq!(nomes(pequeno.tirados()), ["c"]);
+        // Esquecer o dono leva também o que ia para o SSD.
+        pequeno.guardar_fim(DONO, &[1], &molde, fim("d", false));
+        pequeno.esquecer(DONO);
+        assert!(pequeno.tirados().is_empty());
     }
 
     #[test]

@@ -3,7 +3,7 @@
 //! ```text
 //! zylos-motor-servidor --modelo <arquivo.gguf> [--tabela-ple <arquivo.gguf>]
 //!     [--porta 8090] [--cache-mb auto] [--folga-mb 5120]
-//!     [--perfil <arquivo.txt>] [--aquecer 32] [--max-gerar 4096] [--max-ler 32768] [--comecos-mb 1024]
+//!     [--perfil <arquivo.txt>] [--aquecer 32] [--max-gerar 4096] [--max-ler 32768] [--comecos-mb 1024] [--conversas <pasta>] [--conversas-gb 20] [--gravar-por-dia-gb 10]
 //!     [--nucleos <n>] [--conta-exata]
 //! ```
 //!
@@ -19,11 +19,12 @@
 use std::fs::File;
 use std::io::BufReader;
 use std::net::TcpListener;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use zylos_motor::carregador::{ConfigQwen4, Leitor};
+use zylos_motor::guarda::{identidade_dos_arquivos, Guarda};
 use zylos_motor::http;
 use zylos_motor::memoria_livre;
 use zylos_motor::montagem::montar_no_disco;
@@ -41,6 +42,10 @@ struct Opcoes {
     cache_mb: Option<usize>,
     folga_mb: usize,
     comecos_mb: usize,
+    /// Pasta das conversas no SSD; sem ela, nada é gravado.
+    conversas: Option<PathBuf>,
+    conversas_gb: usize,
+    gravar_por_dia_gb: usize,
     nucleos: Option<usize>,
     perfil: Option<PathBuf>,
     aquecer: usize,
@@ -62,6 +67,9 @@ fn ler_opcoes() -> Result<Opcoes, String> {
         cache_mb: None,
         folga_mb: 5120,
         comecos_mb: 1024,
+        conversas: None,
+        conversas_gb: 20,
+        gravar_por_dia_gb: 10,
         nucleos: None,
         perfil: None,
         aquecer: 32,
@@ -92,6 +100,9 @@ fn ler_opcoes() -> Result<Opcoes, String> {
             }
             "--folga-mb" => o.folga_mb = numero(valor()?)?,
             "--comecos-mb" => o.comecos_mb = numero(valor()?)?,
+            "--conversas" => o.conversas = Some(PathBuf::from(valor()?)),
+            "--conversas-gb" => o.conversas_gb = numero(valor()?)?,
+            "--gravar-por-dia-gb" => o.gravar_por_dia_gb = numero(valor()?)?,
             "--nucleos" => o.nucleos = Some(numero(valor()?)?),
             "--perfil" => o.perfil = Some(PathBuf::from(valor()?)),
             "--aquecer" => o.aquecer = numero(valor()?)?,
@@ -181,6 +192,22 @@ fn rodar(o: Opcoes) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     if let Some(n) = o.nucleos {
         gerador = gerador.com_nucleos(n);
+    }
+    if let Some(pasta) = &o.conversas {
+        let arquivos: Vec<&Path> = [Some(&o.modelo), o.tabela_ple.as_ref()]
+            .into_iter()
+            .flatten()
+            .map(PathBuf::as_path)
+            .collect();
+        let gb = |n: usize| (n as u64).saturating_mul(1 << 30);
+        let guarda = identidade_dos_arquivos(&arquivos)
+            .map_err(|e| e.to_string())
+            .and_then(|modelo| {
+                Guarda::abrir(pasta, modelo, gb(o.conversas_gb), gb(o.gravar_por_dia_gb))
+                    .map_err(|e| e.to_string())
+            })
+            .map_err(|e| format!("pasta das conversas: {e}"))?;
+        gerador = gerador.com_guarda(guarda);
     }
     let escuta =
         TcpListener::bind(("127.0.0.1", o.porta)).map_err(|e| format!("porta {}: {e}", o.porta))?;

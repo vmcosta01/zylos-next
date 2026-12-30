@@ -1,8 +1,10 @@
 //! Transporte HTTP/1.1 mínimo do servidor do motor, só com a biblioteca
 //! padrão: um pedido por conexão, atendido um de cada vez (o motor tem um
 //! estado só). Rotas: `POST /v1/chat/completions` (e `/chat/completions`),
-//! `POST /esquecer` (`{"user": "..."}`, tira da memória o que foi lido para
-//! esse dono), `GET /health` e `GET /v1/models`.
+//! `POST /esquecer` (`{"user": "...", "conversa": "..."}`, tira da memória o que
+//! foi lido para esse dono e do SSD essa conversa, ou todas as dele),
+//! `POST /descansar` (grava no SSD o que só está na RAM, antes de fechar o
+//! motor), `GET /health` e `GET /v1/models`.
 //!
 //! Feito para ouvir só no próprio computador (`127.0.0.1`): não tem TLS nem
 //! senha. Corpo acima de [`MAX_CORPO`] é recusado.
@@ -19,6 +21,11 @@ use std::time::{Duration, Instant};
 pub const MAX_CORPO: usize = 8 << 20;
 /// Maior linha de cabeçalho aceita.
 const MAX_LINHA: usize = 16 << 10;
+
+/// Sem pedido por este tempo, o motor está parado.
+const PARADO: Duration = Duration::from_secs(600);
+/// De quanto em quanto tempo se olha se chegou um pedido.
+const ESPERA: Duration = Duration::from_millis(10);
 
 /// Pedido HTTP já lido.
 #[derive(Debug, PartialEq, Eq)]
@@ -96,6 +103,8 @@ pub fn ler_pedido<R: BufRead>(r: &mut R) -> io::Result<PedidoHttp> {
 #[derive(Deserialize)]
 struct PedidoEsquecer {
     user: String,
+    #[serde(default)]
+    conversa: Option<String>,
 }
 
 /// Resposta como (código, corpo JSON) para um pedido.
@@ -112,7 +121,10 @@ pub fn atender(
         )
     };
     match (pedido.metodo.as_str(), pedido.caminho.as_str()) {
-        ("GET", "/health") => (200, json!({ "status": "ok" })),
+        ("GET", "/health") => (
+            200,
+            json!({ "status": "ok", "ssd": gerador.conversas_no_ssd() }),
+        ),
         ("GET", "/v1/models" | "/models") => (
             200,
             json!({ "object": "list", "data": [{ "id": limites.nome_modelo, "object": "model" }] }),
@@ -129,12 +141,19 @@ pub fn atender(
             }
         }
         ("POST", "/esquecer") => match serde_json::from_slice::<PedidoEsquecer>(&pedido.corpo) {
-            Ok(p) => {
-                gerador.esquecer(&p.user);
-                (200, json!({ "status": "ok" }))
-            }
+            Ok(p) => match gerador.esquecer(&p.user, p.conversa.as_deref()) {
+                Ok(()) => (200, json!({ "status": "ok" })),
+                Err(e) => erro(500, e.to_string()),
+            },
             Err(e) => erro(400, format!("JSON: {e}")),
         },
+        ("POST", "/descansar") => {
+            gerador.descansar();
+            (
+                200,
+                json!({ "status": "ok", "ssd": gerador.conversas_no_ssd() }),
+            )
+        }
         (
             _,
             "/health"
@@ -142,7 +161,8 @@ pub fn atender(
             | "/models"
             | "/v1/chat/completions"
             | "/chat/completions"
-            | "/esquecer",
+            | "/esquecer"
+            | "/descansar",
         ) => erro(405, "método não aceito".into()),
         _ => erro(404, format!("rota {}", pedido.caminho)),
     }
@@ -212,7 +232,7 @@ fn uma_conexao(
 
 /// Atende conexões até `parar` devolver verdadeiro (conferido entre uma
 /// conexão e outra) ou a escuta falhar. Falha numa conexão não derruba o
-/// servidor.
+/// servidor. Depois de [`PARADO`] sem pedido, o gerador descansa uma vez.
 pub fn servir(
     escuta: &TcpListener,
     gerador: &mut dyn Gerador,
@@ -220,14 +240,30 @@ pub fn servir(
     limites: &Limites,
     mut parar: impl FnMut() -> bool,
 ) -> io::Result<()> {
-    for conexao in escuta.incoming() {
-        let conexao = conexao?;
-        let _ = uma_conexao(conexao, gerador, tok, limites);
-        if parar() {
-            break;
+    escuta.set_nonblocking(true)?;
+    let mut ultimo = Instant::now();
+    let mut descansou = true;
+    loop {
+        match escuta.accept() {
+            Ok((conexao, _)) => {
+                conexao.set_nonblocking(false)?;
+                let _ = uma_conexao(conexao, gerador, tok, limites);
+                if parar() {
+                    return Ok(());
+                }
+                ultimo = Instant::now();
+                descansou = false;
+            }
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                if !descansou && ultimo.elapsed() >= PARADO {
+                    gerador.descansar();
+                    descansou = true;
+                }
+                std::thread::sleep(ESPERA);
+            }
+            Err(e) => return Err(e),
         }
     }
-    Ok(())
 }
 
 #[cfg(test)]

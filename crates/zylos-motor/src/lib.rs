@@ -23,6 +23,7 @@ pub mod foto;
 pub mod fusao_ple;
 pub mod gdn;
 pub mod gguf;
+pub mod guarda;
 pub mod hiperconexoes;
 pub mod http;
 pub mod indexador;

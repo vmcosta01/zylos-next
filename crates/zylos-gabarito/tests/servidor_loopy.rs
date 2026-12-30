@@ -7,6 +7,7 @@ use serde_json::{json, Value};
 use std::io::{Cursor, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use zylos_motor::carregador::{ConfigQwen4, Leitor};
+use zylos_motor::guarda::Guarda;
 use zylos_motor::http;
 use zylos_motor::montagem::montar;
 use zylos_motor::servidor::{
@@ -253,10 +254,78 @@ fn segunda_pergunta_nao_rele_a_primeira_resposta() {
         com_cache.avancar(palavra).unwrap();
         conversa.push(palavra);
     }
-    com_cache.terminar("ana");
+    com_cache.terminar("ana", None);
     let ate_a_resposta = conversa.len();
     conversa.extend(tok.codificar("E você?", false).unwrap());
     let logits = com_cache.comecar(Some("ana"), &conversa).unwrap();
     assert_eq!(com_cache.reaproveitadas(), ate_a_resposta);
     assert_eq!(logits, sem_cache.comecar(Some("ana"), &conversa).unwrap());
+}
+
+/// A conversa com nome vai para o SSD quando sai da RAM ou quando o motor descansa, volta
+/// de lá na pergunta seguinte, e `/esquecer` a apaga.
+#[test]
+fn conversa_vai_para_o_ssd_ao_sair_da_ram_e_volta_de_la() {
+    let (bytes, config, tok) = abrir();
+    let pasta = std::env::temp_dir().join(format!("zylos-guarda-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&pasta);
+    let novo = |teto: usize, pasta: Option<&std::path::Path>| {
+        let modelo = montar(
+            &mut Leitor::novo(Cursor::new(bytes.clone())).unwrap(),
+            &config,
+        )
+        .unwrap();
+        let ple = FontePle::Constante(vec![0.25f32; config.ple_dim]);
+        let gerador = GeradorTronco::novo(modelo, ple, teto).unwrap();
+        match pasta {
+            Some(p) => {
+                gerador.com_guarda(Guarda::abrir(p, "mini".into(), u64::MAX, 1 << 30).unwrap())
+            }
+            None => gerador,
+        }
+    };
+    let gravados = |g: &GeradorTronco| g.conversas_no_ssd()["gravados_hoje"].as_u64().unwrap();
+    let texto = |t: &str| tok.codificar(t, false).unwrap();
+    let primeira = texto("Oi, tudo bem?");
+    let segunda = [primeira.clone(), texto(" Tudo certo.")].concat();
+
+    // Com a RAM folgada, só descansar grava, e uma vez só.
+    let mut g = novo(usize::MAX, Some(&pasta));
+    for conversa in [None, Some("c1")] {
+        g.comecar(Some("ana"), &primeira).unwrap();
+        g.terminar("ana", conversa);
+        assert_eq!(gravados(&g), 0);
+    }
+    g.descansar();
+    let um_ponto = gravados(&g);
+    assert!(um_ponto > 0);
+    g.descansar();
+    assert_eq!(gravados(&g), um_ponto);
+    drop(g);
+
+    // Outro processo retoma do SSD; quem não é o dono, não.
+    let mut g = novo(usize::MAX, Some(&pasta));
+    g.comecar(Some("bia"), &segunda).unwrap();
+    assert_eq!(g.reaproveitadas(), 0);
+    let logits = g.comecar(Some("ana"), &segunda).unwrap();
+    assert_eq!(g.reaproveitadas(), primeira.len());
+    let certos = novo(0, None).comecar(None, &segunda).unwrap();
+    let maior = certos.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+    for (a, b) in logits.iter().zip(&certos) {
+        assert!((a - b).abs() <= maior * 1e-2, "{a} e {b}");
+    }
+    g.esquecer("ana", Some("c1")).unwrap();
+    g.comecar(Some("ana"), &segunda).unwrap();
+    assert_eq!(g.reaproveitadas(), 0);
+    drop(g);
+
+    // Sem lugar na RAM, a conversa vai direto para o SSD.
+    let mut g = novo(0, Some(&pasta));
+    g.comecar(Some("ana"), &primeira).unwrap();
+    g.terminar("ana", None);
+    assert_eq!(gravados(&g), um_ponto);
+    g.terminar("ana", Some("c2"));
+    assert_eq!(gravados(&g), 2 * um_ponto);
+    drop(g);
+    std::fs::remove_dir_all(&pasta).unwrap();
 }

@@ -9,9 +9,10 @@
 //! [`crate::http`]. O motor entra pelo trait [`Gerador`], para que a leitura
 //! em blocos e o rascunho possam trocar o caminho sem mudar as respostas.
 
+use crate::guarda::Guarda;
 use crate::leitura::{self, Opcoes};
 use crate::passada::ErroPassada;
-use crate::prefixo::{ler_com_prefixo, CachePrefixo, ESPACO_PADRAO, PASSO_PADRAO};
+use crate::prefixo::{ler_com_prefixo, CachePrefixo, Fim, ESPACO_PADRAO, PASSO_PADRAO};
 use crate::tabela_ple::TabelaPle;
 use crate::tokenizador::Tokenizador;
 use crate::tronco::{EstadoMotor, ModeloMotor};
@@ -55,10 +56,18 @@ pub trait Gerador {
     /// Acrescenta `token` e devolve os logits da palavra seguinte.
     fn avancar(&mut self, token: u32) -> Result<Vec<f32>, ErroServidor>;
     /// A resposta acabou: guarda o ponto em que a conversa ficou, para a próxima pergunta
-    /// do mesmo `dono` não reler a resposta.
-    fn terminar(&mut self, _dono: &str) {}
-    /// Tira da memória tudo o que foi lido para `dono`.
-    fn esquecer(&mut self, dono: &str);
+    /// do mesmo `dono` não reler a resposta. Com o nome da `conversa`, ela pode ir para o
+    /// SSD quando sair da RAM.
+    fn terminar(&mut self, _dono: &str, _conversa: Option<&str>) {}
+    /// Tira da memória tudo o que foi lido para `dono`, e do SSD a `conversa` dele, ou
+    /// todas.
+    fn esquecer(&mut self, dono: &str, conversa: Option<&str>) -> Result<(), ErroServidor>;
+    /// O motor está parado, ou vai fechar: grava no SSD as conversas que só estão na RAM.
+    fn descansar(&mut self) {}
+    /// Situação das conversas no SSD; nulo sem SSD.
+    fn conversas_no_ssd(&self) -> Value {
+        Value::Null
+    }
     /// Quantas palavras de `comecar` não precisaram ser lidas de novo.
     fn reaproveitadas(&self) -> usize {
         0
@@ -107,6 +116,7 @@ pub struct GeradorTronco {
     ple: FontePle,
     tokens: Vec<u32>,
     comecos: CachePrefixo,
+    guarda: Option<Guarda>,
     opcoes: Opcoes,
     reaproveitadas: usize,
 }
@@ -127,6 +137,7 @@ impl GeradorTronco {
             ple,
             tokens: Vec::new(),
             comecos: CachePrefixo::novo(PASSO_PADRAO, ESPACO_PADRAO, teto_comecos)?,
+            guarda: None,
             opcoes: Opcoes::default(),
             reaproveitadas: 0,
         })
@@ -136,6 +147,37 @@ impl GeradorTronco {
     pub fn com_nucleos(mut self, n: usize) -> Self {
         self.opcoes.tarefas = n;
         self
+    }
+
+    /// Guarda no SSD as conversas que saem da RAM, e as retoma de lá.
+    pub fn com_guarda(mut self, guarda: Guarda) -> Self {
+        self.guarda = Some(guarda);
+        self
+    }
+
+    /// Traz do SSD para a RAM o ponto que cobre mais de `tokens` do que ela.
+    fn trazer_do_ssd(&mut self, dono: &str, tokens: &[u32]) {
+        let Some(guarda) = &self.guarda else {
+            return;
+        };
+        let na_ram = self.comecos.cobre(dono, tokens);
+        if let Some((estado, n)) = guarda.buscar(dono, tokens, na_ram, &self.molde) {
+            let fim = Fim {
+                conversa: None,
+                no_ssd: true,
+            };
+            self.comecos.guardar_fim(dono, &tokens[..n], &estado, fim);
+        }
+    }
+
+    /// Grava no SSD as conversas que o teto tirou da RAM.
+    fn gravar_tirados(&mut self) {
+        let tirados = self.comecos.tirados();
+        if let Some(guarda) = &mut self.guarda {
+            for ponto in &tirados {
+                guarda.gravar(ponto);
+            }
+        }
     }
 
     /// Tira da memória a conversa atual.
@@ -152,6 +194,9 @@ impl Gerador for GeradorTronco {
             return Err(ErroServidor::Pedido("conversa vazia".into()));
         }
         self.zerar();
+        if let Some(dono) = dono {
+            self.trazer_do_ssd(dono, tokens);
+        }
         // Sem dono, a leitura usa um cache só dela, que não guarda nada.
         let mut nenhum = CachePrefixo::novo(PASSO_PADRAO, ESPACO_PADRAO, 0)?;
         let (dono, comecos) = match dono {
@@ -171,6 +216,7 @@ impl Gerador for GeradorTronco {
         self.estado = estado;
         self.tokens = tokens.to_vec();
         self.reaproveitadas = reaproveitadas;
+        self.gravar_tirados();
         Ok(fim.logits)
     }
 
@@ -189,14 +235,41 @@ impl Gerador for GeradorTronco {
         Ok(saida.logits)
     }
 
-    fn terminar(&mut self, dono: &str) {
-        self.comecos.guardar_fim(dono, &self.tokens, &self.estado);
+    fn terminar(&mut self, dono: &str, conversa: Option<&str>) {
+        let fim = Fim {
+            // Sem SSD, o nome não serve para nada.
+            conversa: conversa
+                .filter(|_| self.guarda.is_some())
+                .map(str::to_string),
+            no_ssd: false,
+        };
+        self.comecos
+            .guardar_fim(dono, &self.tokens, &self.estado, fim);
+        self.gravar_tirados();
     }
 
-    fn esquecer(&mut self, dono: &str) {
+    fn descansar(&mut self) {
+        if let Some(guarda) = &mut self.guarda {
+            for ponto in self.comecos.pontos_mut() {
+                ponto.no_ssd = guarda.gravar(ponto);
+            }
+        }
+    }
+
+    fn conversas_no_ssd(&self) -> Value {
+        self.guarda.as_ref().map_or(Value::Null, Guarda::situacao)
+    }
+
+    fn esquecer(&mut self, dono: &str, conversa: Option<&str>) -> Result<(), ErroServidor> {
         self.comecos.esquecer(dono);
         // A conversa atual pode ser dele; a próxima começa do zero de todo jeito.
         self.zerar();
+        if let Some(guarda) = &self.guarda {
+            guarda
+                .apagar(dono, conversa)
+                .map_err(|e| ErroServidor::Motor(format!("apagar do SSD: {e}")))?;
+        }
+        Ok(())
     }
 
     fn reaproveitadas(&self) -> usize {
@@ -263,6 +336,9 @@ pub struct PedidoChat {
     /// reaproveitado entre pedidos do mesmo dono; sem ele, lê-se tudo.
     #[serde(default)]
     pub user: Option<String>,
+    /// Nome da conversa. Com ele e com `user`, ela pode ir para o SSD ao sair da RAM.
+    #[serde(default)]
+    pub conversa: Option<String>,
     /// Respostas em fluxo ainda não são aceitas.
     #[serde(default)]
     pub stream: bool,
@@ -550,7 +626,7 @@ pub fn responder(
     }
     let predicted_ms = t1.elapsed().as_secs_f64() * 1000.0;
     if let Some(dono) = dono {
-        gerador.terminar(dono);
+        gerador.terminar(dono, pedido.conversa.as_deref());
     }
     let mut texto = String::from_utf8_lossy(&bytes).into_owned();
     if let Some(pos) = corte_texto {
