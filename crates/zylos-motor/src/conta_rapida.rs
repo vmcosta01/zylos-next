@@ -1,7 +1,7 @@
 //! Conta rápida: produto direto nos pesos quantizados, como o llama.cpp.
 //!
 //! A ativação é quantizada uma vez por vetor (Q8_K para Q4_K, Q5_K, Q6_K e
-//! IQ4_XS; Q8_0 para Q8_0) e cada linha de pesos é multiplicada sem virar
+//! IQ4_XS; Q8_0 para Q8_0; BF16 usa a ativação em `f32`) e cada linha de pesos é multiplicada sem virar
 //! `f32`, com AVX2 quando a CPU tem. O resultado não é bit a bit igual ao
 //! caminho exato (a ativação perde precisão ao virar 8 bits), por isso vem
 //! desligada: o gabarito usa o caminho exato e o servidor liga esta.
@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::blocos::{ErroBlocos, MatrizBlocos, TipoBloco};
 use crate::quant::quantizar_q8k;
-use crate::{produto, produto_k, produto_k2};
+use crate::{produto, produto_bf16, produto_k, produto_k2};
 
 static LIGADA: AtomicBool = AtomicBool::new(false);
 
@@ -29,7 +29,12 @@ pub fn ligada() -> bool {
 fn tem_produto(tipo: TipoBloco) -> bool {
     matches!(
         tipo,
-        TipoBloco::Q4K | TipoBloco::Q5K | TipoBloco::Q6K | TipoBloco::Iq4Xs | TipoBloco::Q8_0
+        TipoBloco::Q4K
+            | TipoBloco::Q5K
+            | TipoBloco::Q6K
+            | TipoBloco::Iq4Xs
+            | TipoBloco::Q8_0
+            | TipoBloco::Bf16
     )
 }
 
@@ -56,7 +61,13 @@ fn calcular(
     let mut saidas = Vec::with_capacity(xs.len());
     for x in xs {
         let mut saida = Vec::with_capacity(linhas.len());
-        if m.tipo() == TipoBloco::Q8_0 {
+        if m.tipo() == TipoBloco::Bf16 {
+            for i in linhas.clone() {
+                let v = produto_bf16::produto_bf16_f32(m.bytes_da_linha_crua(i)?, x)
+                    .map_err(|e| erro(e.to_string()))?;
+                saida.push(v);
+            }
+        } else if m.tipo() == TipoBloco::Q8_0 {
             let ativ = produto_k2::quantizar_q8_0(x).map_err(|e| erro(e.to_string()))?;
             for i in linhas.clone() {
                 let v = produto_k2::produto_q8_0_q8_0(m.bytes_da_linha_crua(i)?, &ativ)

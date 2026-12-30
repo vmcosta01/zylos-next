@@ -118,6 +118,7 @@ fn rapida_contra_exata() {
         TipoBloco::Q6K,
         TipoBloco::Iq4Xs,
         TipoBloco::Q8_0,
+        TipoBloco::Bf16,
     ] {
         let n = tipo.bytes_da_linha(colunas).unwrap() * linhas;
         let mut dados: Vec<u8> = (0..n).map(|i| (i * 131 % 251) as u8).collect();

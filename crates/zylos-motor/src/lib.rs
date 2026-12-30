@@ -34,6 +34,7 @@ pub mod placa;
 pub mod placa_cuda;
 pub mod prefixo;
 pub mod produto;
+pub mod produto_bf16;
 pub mod produto_k;
 pub mod produto_k2;
 pub mod quant;

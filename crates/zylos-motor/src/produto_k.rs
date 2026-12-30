@@ -127,84 +127,53 @@ mod avx2 {
         _mm_cvtsi128_si32(s)
     }
 
-    /// Para um sub-bloco de 16 bytes de `qs` (32 nibbles): devolve
-    /// (Σ VALORES_IQ4[nibble baixo] × q8_baixo, Σ VALORES_IQ4[nibble alto] × q8_alto).
-    ///
-    /// # Safety
-    /// A CPU precisa ter AVX2.
-    #[target_feature(enable = "avx2")]
-    unsafe fn par_de_subblocos_iq4xs(
-        qs: &[u8; 16],
-        q8_baixo: &[i8; 16],
-        q8_alto: &[i8; 16],
-    ) -> (i32, i32) {
-        // SAFETY: as três referências apontam para 16 bytes válidos; loadu aceita
-        // endereço sem alinhamento.
-        let (bytes, a, b) = unsafe {
-            (
-                _mm_loadu_si128(qs.as_ptr().cast::<__m128i>()),
-                _mm_loadu_si128(q8_baixo.as_ptr().cast::<__m128i>()),
-                _mm_loadu_si128(q8_alto.as_ptr().cast::<__m128i>()),
-            )
-        };
-        // Tabela de 16 valores i8, duplicada para os dois nibbles.
-        let tabela = _mm_set_epi8(
-            113, 89, 69, 53, 38, 25, 13, 1, -10, -22, -35, -49, -65, -83, -104, -127,
-        );
-        let mascara = _mm_set1_epi8(0x0F);
-        let baixos = _mm_and_si128(bytes, mascara);
-        let altos = _mm_and_si128(_mm_srli_epi16::<4>(bytes), mascara);
-        // Busca na tabela: índice = nibble (0..15).
-        let vb = _mm_shuffle_epi8(tabela, baixos);
-        let va = _mm_shuffle_epi8(tabela, altos);
-        // maddubs com sinal: |v| × (q8 com o sinal de v).
-        let um = _mm_set1_epi16(1);
-        let sb = _mm_madd_epi16(
-            _mm_maddubs_epi16(_mm_abs_epi8(vb), _mm_sign_epi8(a, vb)),
-            um,
-        );
-        let sa = _mm_madd_epi16(
-            _mm_maddubs_epi16(_mm_abs_epi8(va), _mm_sign_epi8(b, va)),
-            um,
-        );
-        // SAFETY: mesma exigência de AVX2 desta função.
-        unsafe {
-            (
-                soma_horizontal(_mm256_zextsi128_si256(sb)),
-                soma_horizontal(_mm256_zextsi128_si256(sa)),
-            )
-        }
-    }
-
     /// Produto IQ4_XS × Q8_K com AVX2. Tamanhos já conferidos pelo chamador.
+    ///
+    /// Cada sub-bloco de 32 pesos vira 32 bytes (nibbles baixos na metade
+    /// baixa, altos na alta, na ordem dos 32 `qs` da ativação), passa pela
+    /// tabela e pelo `maddubs`, e a escala do sub-bloco entra no `madd`. A
+    /// soma do bloco fica em 8 lanes e só vira um número no fim da linha.
     ///
     /// # Safety
     /// A CPU precisa ter AVX2 e `pesos.len() == 136 * ativ.len()`.
     #[target_feature(enable = "avx2")]
     pub(super) unsafe fn produto_iq4xs(pesos: &[u8], ativ: &[BlocoQ8K]) -> f32 {
-        let mut resultado = 0.0f32;
+        let tabela = _mm256_broadcastsi128_si256(_mm_set_epi8(
+            113, 89, 69, 53, 38, 25, 13, 1, -10, -22, -35, -49, -65, -83, -104, -127,
+        ));
+        let mascara = _mm_set1_epi8(0x0F);
+        let mut acc = _mm256_setzero_ps();
         for (bloco, a) in pesos.as_chunks::<136>().0.iter().zip(ativ) {
             let d = f16_para_f32(u16::from_le_bytes([bloco[0], bloco[1]]));
             let scales_h = u16::from_le_bytes([bloco[2], bloco[3]]);
-            let mut scales_l = [0u8; 4];
-            scales_l.copy_from_slice(&bloco[4..8]);
-            let mut soma_bloco: i32 = 0;
+            let mut somas = _mm256_setzero_si256();
             for ib in 0..8 {
-                let ls = ((scales_l[ib / 2] >> (4 * (ib % 2))) & 0xF) as i32
-                    | ((((scales_h >> (2 * ib)) & 3) as i32) << 4);
-                let mut qs = [0u8; 16];
-                qs.copy_from_slice(&bloco[8 + 16 * ib..8 + 16 * ib + 16]);
-                let mut q8_baixo = [0i8; 16];
-                q8_baixo.copy_from_slice(&a.qs[32 * ib..32 * ib + 16]);
-                let mut q8_alto = [0i8; 16];
-                q8_alto.copy_from_slice(&a.qs[32 * ib + 16..32 * ib + 32]);
-                // SAFETY: mesma exigência de AVX2 desta função.
-                let (sb, sa) = unsafe { par_de_subblocos_iq4xs(&qs, &q8_baixo, &q8_alto) };
-                soma_bloco += (ls - 32) * (sb + sa);
+                let ls = ((bloco[4 + ib / 2] >> (4 * (ib % 2))) & 0xF) as i16
+                    | ((((scales_h >> (2 * ib)) & 3) as i16) << 4);
+                // SAFETY: 16 bytes de qs do sub-bloco e 32 qs da ativação,
+                // dentro do bloco de 136 bytes e do vetor de 256.
+                let (bytes, q8) = unsafe {
+                    (
+                        _mm_loadu_si128(bloco[8 + 16 * ib..].as_ptr().cast::<__m128i>()),
+                        _mm256_loadu_si256(a.qs[32 * ib..].as_ptr().cast::<__m256i>()),
+                    )
+                };
+                let indices = _mm256_set_m128i(
+                    _mm_and_si128(_mm_srli_epi16::<4>(bytes), mascara),
+                    _mm_and_si128(bytes, mascara),
+                );
+                let v = _mm256_shuffle_epi8(tabela, indices);
+                // |v| ≤ 127 e |q8| ≤ 127: o par cabe em i16; × (ls - 32) cabe em i32.
+                let p = _mm256_maddubs_epi16(_mm256_abs_epi8(v), _mm256_sign_epi8(q8, v));
+                somas = _mm256_add_epi32(somas, _mm256_madd_epi16(p, _mm256_set1_epi16(ls - 32)));
             }
-            resultado += a.d * d * soma_bloco as f32;
+            acc = _mm256_add_ps(
+                acc,
+                _mm256_mul_ps(_mm256_set1_ps(a.d * d), _mm256_cvtepi32_ps(somas)),
+            );
         }
-        resultado
+        // SAFETY: mesma exigência de AVX2 desta função.
+        unsafe { crate::produto_k2::avx2::soma_ps(acc) }
     }
 
     /// Para um par de sub-blocos (32 bytes de `qs`): devolve
@@ -403,10 +372,11 @@ mod testes {
             let ativ = ativacoes_aleatorias(n_blocos, &mut rng);
             let escalar = produto_iq4xs_q8k_escalar(&pesos, &ativ).expect("tamanhos ok");
             let avx2 = produto_iq4xs_q8k(&pesos, &ativ).expect("tamanhos ok");
-            assert_eq!(
-                escalar.to_bits(),
-                avx2.to_bits(),
-                "IQ4_XS: escalar != AVX2 em {n_blocos} blocos"
+            // Mesma conta inteira por bloco; só a ordem das somas em f32 muda.
+            let teto = 1e-5 * (1.0 + escalar.abs()) * n_blocos as f32;
+            assert!(
+                (escalar - avx2).abs() <= teto,
+                "IQ4_XS: escalar {escalar} != AVX2 {avx2} em {n_blocos} blocos"
             );
         }
     }
