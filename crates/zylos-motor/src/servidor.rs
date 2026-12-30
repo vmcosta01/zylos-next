@@ -9,6 +9,8 @@
 //! [`crate::http`]. O motor entra pelo trait [`Gerador`], para que a leitura
 //! em blocos e o rascunho possam trocar o caminho sem mudar as respostas.
 
+use crate::adiante::Adiante;
+use crate::especular::PesosMtpMotor;
 use crate::guarda::Guarda;
 use crate::leitura::{self, Opcoes};
 use crate::passada::ErroPassada;
@@ -119,6 +121,8 @@ pub struct GeradorTronco {
     guarda: Option<Guarda>,
     opcoes: Opcoes,
     reaproveitadas: usize,
+    /// Rascunho MTP (desligado sem [`GeradorTronco::com_rascunho`]).
+    adiante: Option<Adiante>,
 }
 
 impl GeradorTronco {
@@ -140,7 +144,15 @@ impl GeradorTronco {
             guarda: None,
             opcoes: Opcoes::default(),
             reaproveitadas: 0,
+            adiante: None,
         })
+    }
+
+    /// Liga o rascunho MTP com até `k` palavras propostas por passada. As
+    /// respostas não mudam; só o número de passadas do tronco.
+    pub fn com_rascunho(mut self, pesos: PesosMtpMotor, k: usize) -> Self {
+        self.adiante = Some(Adiante::novo(pesos, k));
+        self
     }
 
     /// Usa até `n` linhas de execução (o padrão é todas as da máquina).
@@ -185,6 +197,10 @@ impl GeradorTronco {
         self.estado = self.molde.clone();
         self.tokens.clear();
         self.reaproveitadas = 0;
+        // O estado voltou ao molde: as propostas abertas não valem mais.
+        if let Some(a) = &mut self.adiante {
+            a.comecar(None);
+        }
     }
 }
 
@@ -215,6 +231,9 @@ impl Gerador for GeradorTronco {
         )?;
         self.estado = estado;
         self.tokens = tokens.to_vec();
+        if let Some(a) = &mut self.adiante {
+            a.comecar(Some(fim.h_nextn.clone()));
+        }
         self.reaproveitadas = reaproveitadas;
         self.gravar_tirados();
         Ok(fim.logits)
@@ -223,6 +242,12 @@ impl Gerador for GeradorTronco {
     fn avancar(&mut self, token: u32) -> Result<Vec<f32>, ErroServidor> {
         let pos = self.tokens.len();
         self.tokens.push(token);
+        if let Some(a) = &mut self.adiante {
+            let ple = &self.ple;
+            return a.avancar(&self.modelo, &mut self.estado, &self.tokens, |t, p| {
+                ple.entrada(t, p)
+            });
+        }
         let emb = self.ple.entrada(&self.tokens, pos)?;
         let saida = leitura::escrever(
             &self.modelo,
@@ -235,7 +260,20 @@ impl Gerador for GeradorTronco {
         Ok(saida.logits)
     }
 
+    fn rascunho(&self) -> (u64, u64) {
+        self.adiante.as_ref().map_or((0, 0), Adiante::contas)
+    }
+
     fn terminar(&mut self, dono: &str, conversa: Option<&str>) {
+        // Antes de guardar, o estado fica só com as palavras confirmadas
+        // (também quando a pessoa fechou a conexão no meio). Se não der,
+        // não guarda um estado com propostas a mais.
+        if let Some(a) = &mut self.adiante {
+            if a.fechar(&self.modelo, &mut self.estado).is_err() {
+                self.zerar();
+                return;
+            }
+        }
         let fim = Fim {
             // Sem SSD, o nome não serve para nada.
             conversa: conversa

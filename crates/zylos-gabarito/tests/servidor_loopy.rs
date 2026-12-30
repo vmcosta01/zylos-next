@@ -411,3 +411,49 @@ fn para_de_escrever_quando_ninguem_mais_espera() {
     assert_eq!(pedacos, 4);
     assert_eq!(gerador.0, 3);
 }
+
+/// Com o rascunho MTP ligado, o gerador devolve os mesmos logits a cada palavra, guarda o
+/// mesmo fim de conversa e conta as propostas.
+#[test]
+fn rascunho_mtp_nao_muda_os_logits_nem_o_que_fica_guardado() {
+    let (bytes, config, tok) = abrir();
+    let novo = |rascunho: usize| {
+        let mut leitor = Leitor::novo(Cursor::new(bytes.clone())).unwrap();
+        let modelo = montar(&mut leitor, &config).unwrap();
+        let ple = FontePle::Constante(vec![0.25f32; config.ple_dim]);
+        let g = GeradorTronco::novo(modelo, ple, usize::MAX).unwrap();
+        if rascunho == 0 {
+            return g;
+        }
+        let mtp = zylos_motor::montagem::montar_mtp(&mut leitor, &config, None)
+            .unwrap()
+            .expect("o mini-Qwen4 tem camada MTP");
+        g.com_rascunho(mtp, rascunho)
+    };
+    let (mut com, mut sem) = (novo(3), novo(0));
+    let mut conversa = tok.codificar("Oi, tudo bem?", false).unwrap();
+    let mut a = com.comecar(Some("ana"), &conversa).unwrap();
+    let b = sem.comecar(Some("ana"), &conversa).unwrap();
+    assert_eq!(a, b);
+    for i in 0..12 {
+        // Ora a maior (o rascunho costuma acertar), ora outra (erra).
+        let maior = zylos_motor::especular::maior(&a);
+        let palavra = if i % 4 == 3 {
+            (maior + 5) % a.len()
+        } else {
+            maior
+        } as u32;
+        conversa.push(palavra);
+        a = com.avancar(palavra).unwrap();
+        assert_eq!(a, sem.avancar(palavra).unwrap(), "palavra {i}");
+    }
+    let (propostas, aceitas) = com.rascunho();
+    assert!(propostas > 0 && aceitas <= propostas);
+    // Fecha no meio de propostas abertas: o que fica guardado é igual.
+    com.terminar("ana", None);
+    sem.terminar("ana", None);
+    conversa.extend(tok.codificar("E você?", false).unwrap());
+    let a = com.comecar(Some("ana"), &conversa).unwrap();
+    assert_eq!(a, sem.comecar(Some("ana"), &conversa).unwrap());
+    assert_eq!(com.reaproveitadas(), sem.reaproveitadas());
+}

@@ -92,15 +92,16 @@ impl Adiante {
     /// `tokens` já tem a palavra nova no fim, na posição `tokens.len() - 1`;
     /// devolve os logits da seguinte. `ple(tokens, pos)` dá a entrada PLE da
     /// palavra `pos` de `tokens` (que pode ter propostas no fim).
-    pub fn avancar<F>(
+    pub fn avancar<F, E>(
         &mut self,
         m: &ModeloMotor,
         e: &mut EstadoMotor,
         tokens: &[u32],
         ple: F,
-    ) -> Result<Vec<f32>, ErroPassada>
+    ) -> Result<Vec<f32>, E>
     where
-        F: Fn(&[u32], usize) -> Result<Option<Vec<f32>>, ErroPassada>,
+        F: Fn(&[u32], usize) -> Result<Option<Vec<f32>>, E>,
+        E: From<ErroPassada>,
     {
         let (&token, _) = tokens.split_last().ok_or(ErroPassada::Tamanho {
             esperado: 1,
@@ -209,7 +210,7 @@ mod testes {
         quantizar(&mut g);
         let m = do_gabarito(&g);
         let ple = ple_emb_fixo();
-        let ple_de = |_: &[u32], _: usize| Ok(Some(ple.clone()));
+        let ple_de = |_: &[u32], _: usize| Ok::<_, ErroPassada>(Some(ple.clone()));
         for k in [0usize, 1, 3] {
             let prompt = [3u32, 17, 5];
             // Referência: uma palavra por vez.

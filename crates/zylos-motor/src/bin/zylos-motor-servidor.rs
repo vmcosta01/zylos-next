@@ -27,7 +27,7 @@ use zylos_motor::carregador::{ConfigQwen4, Leitor};
 use zylos_motor::guarda::{identidade_dos_arquivos, Guarda};
 use zylos_motor::http;
 use zylos_motor::memoria_livre;
-use zylos_motor::montagem::montar_no_disco;
+use zylos_motor::montagem::{montar_mtp, montar_no_disco};
 use zylos_motor::perfil::Perfil;
 use zylos_motor::servidor::{FontePle, GeradorTronco, Limites};
 use zylos_motor::sob_demanda::ArquivoEspecialistas;
@@ -57,6 +57,7 @@ struct Opcoes {
     /// Teto de pesos na placa, em MB (`None`: sem teto).
     placa_max_mb: Option<usize>,
     cortar: Option<(usize, usize)>,
+    rascunho: usize,
     limites: Limites,
 }
 
@@ -81,6 +82,7 @@ fn ler_opcoes() -> Result<Opcoes, String> {
         placa_folga_mb: 512,
         placa_max_mb: None,
         cortar: None,
+        rascunho: 0,
         limites: Limites::default(),
     };
     while let Some(chave) = args.next() {
@@ -117,6 +119,7 @@ fn ler_opcoes() -> Result<Opcoes, String> {
             "--placa" => o.placa = true,
             "--placa-folga-mb" => o.placa_folga_mb = numero(valor()?)?,
             "--placa-max-mb" => o.placa_max_mb = Some(numero(valor()?)?),
+            "--rascunho" => o.rascunho = numero(valor()?)?,
             "--cortar-especialistas" => {
                 let v = valor()?;
                 let (a, b) = v
@@ -182,6 +185,16 @@ fn rodar(o: Opcoes) -> Result<(), String> {
     }
     let modelo = montar_no_disco(&mut leitor, &config, Arc::clone(&arquivo))
         .map_err(|e| format!("montar o modelo: {e:?}"))?;
+    // Rascunho MTP (desligado por padrão): a camada extra do modelo propõe as
+    // próximas palavras, e o tronco confere todas numa passada.
+    let mtp = if o.rascunho > 0 {
+        let p = montar_mtp(&mut leitor, &config, Some(&arquivo))
+            .map_err(|e| format!("camada MTP: {e:?}"))?
+            .ok_or("--rascunho pede um modelo com camada MTP")?;
+        Some(p)
+    } else {
+        None
+    };
     if let Some(oc) = zylos_motor::acelerador::ocupacao() {
         eprintln!(
             "placa: {} matrizes, {} MB; {} ficaram na CPU",
@@ -216,6 +229,10 @@ fn rodar(o: Opcoes) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     if let Some(n) = o.nucleos {
         gerador = gerador.com_nucleos(n);
+    }
+    if let Some(p) = mtp {
+        gerador = gerador.com_rascunho(p, o.rascunho);
+        eprintln!("rascunho MTP: até {} palavras por passada", o.rascunho);
     }
     if let Some(pasta) = &o.conversas {
         let arquivos: Vec<&Path> = [Some(&o.modelo), o.tabela_ple.as_ref()]
@@ -264,7 +281,7 @@ fn main() -> ExitCode {
     match ler_opcoes().and_then(rodar) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) if e.is_empty() => {
-            eprintln!("uso: zylos-motor-servidor --modelo <arquivo.gguf> [--tabela-ple <arquivo>] [--porta 8090] [--cache-mb auto] [--folga-mb 5120] [--perfil <arquivo>] [--aquecer 32] [--max-gerar 4096] [--max-ler 32768] [--comecos-mb 1024] [--conversas <pasta>] [--conversas-gb 20] [--gravar-por-dia-gb 10] [--nucleos <n>] [--conta-exata] [--placa] [--placa-folga-mb 512] [--placa-max-mb <n>] [--cortar-especialistas 4,16]");
+            eprintln!("uso: zylos-motor-servidor --modelo <arquivo.gguf> [--tabela-ple <arquivo>] [--porta 8090] [--cache-mb auto] [--folga-mb 5120] [--perfil <arquivo>] [--aquecer 32] [--max-gerar 4096] [--max-ler 32768] [--comecos-mb 1024] [--conversas <pasta>] [--conversas-gb 20] [--gravar-por-dia-gb 10] [--nucleos <n>] [--conta-exata] [--placa] [--placa-folga-mb 512] [--placa-max-mb <n>] [--cortar-especialistas 4,16] [--rascunho 3]");
             ExitCode::SUCCESS
         }
         Err(e) => {
