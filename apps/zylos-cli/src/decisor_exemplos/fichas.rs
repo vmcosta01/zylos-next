@@ -22,6 +22,9 @@ use zylos_risco_comando::{
     avaliar as avaliar_risco, caso_para_sombra as caso_risco, ContextoRisco,
 };
 
+/// Como começa o contexto do risco de comando, que o professor vê.
+const PREFIXO_COMANDO: &str = "comando: ";
+
 /// O que o modelo devolve no ponto da injeção.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -123,7 +126,7 @@ fn montar(ponto: Ponto, ficha: &serde_json::Value) -> Result<(Caso, String, Opti
             let regra = Some(a.nivel.nome().to_string());
             Ok((
                 caso_risco(&f.comando, &a),
-                format!("comando: {}", f.comando),
+                format!("{PREFIXO_COMANDO}{}", f.comando),
                 regra,
             ))
         }
@@ -166,6 +169,21 @@ fn montar(ponto: Ponto, ficha: &serde_json::Value) -> Result<(Caso, String, Opti
         }
         _ => anyhow::bail!("ponto sem ficha"),
     }
+}
+
+/// Refaz o estado do risco a partir do comando que o caso guarda para o professor. As notas dele
+/// não dependem do estado, então o caso continua valendo quando o estado de produção muda.
+pub fn atualizar_risco(c: &mut CasoDeExemplo) -> Result<()> {
+    let Some(comando) = c.contexto.strip_prefix(PREFIXO_COMANDO) else {
+        return Ok(());
+    };
+    let (caso, _, regra) = montar(
+        Ponto::RiscoComando,
+        &serde_json::json!({ "comando": comando }),
+    )?;
+    c.caso.estado = mascarar(&caso.estado);
+    c.regra = regra;
+    Ok(())
 }
 
 /// Opções de um caso montado com uma ficha fixa do ponto.
@@ -568,6 +586,30 @@ mod testes {
     fn mensagem(corpo: &str) -> serde_json::Value {
         json!({"assunto": "oi", "remetente": "colega", "rotulos": ["trabalho"],
             "iniciador": "person", "detalhe": "colega", "corpo": corpo})
+    }
+
+    #[test]
+    fn risco_guardado_antes_ganha_o_comando_no_estado() {
+        let ficha = serde_json::json!({"comando": "rm -rf /tmp/lixo"});
+        let (caso, contexto, _) = montar(Ponto::RiscoComando, &ficha).expect("caso");
+        let mut velho = CasoDeExemplo {
+            caso,
+            par: "p".into(),
+            contra: false,
+            campo_trocado: "comando".into(),
+            muda: true,
+            regra: None,
+            pretendida: "alto".into(),
+            contexto,
+            autor: "m".into(),
+            exato: false,
+        };
+        velho.caso.estado = "estado antigo".into();
+        let id = velho.caso.id.clone();
+        atualizar_risco(&mut velho).expect("atualizar");
+        assert!(velho.caso.estado.ends_with("comando: rm -rf /tmp/lixo"));
+        assert!(velho.regra.is_some());
+        assert_eq!(velho.caso.id, id);
     }
 
     #[test]

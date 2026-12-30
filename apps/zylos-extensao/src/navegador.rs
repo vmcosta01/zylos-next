@@ -11,8 +11,12 @@ use serde_json::json;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
 use zylos_extensao_nucleo::acao::{Desfecho, Passo, Tela};
+use zylos_extensao_nucleo::cookies::Cookie;
 use zylos_extensao_nucleo::pagina::Pagina;
 use zylos_extensao_nucleo::sites::Site;
+
+/// A permissão opcional de ler cookies: só durante a cópia de um login.
+const LER_COOKIES: &str = "cookies";
 
 /// Uma aba da janela atual. Sem permissão para ela, `titulo` e `url` vêm vazios.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -127,11 +131,35 @@ impl Chrome {
 /// Pede ao navegador acesso a `sites`, os que a pessoa liberou no zylos. O navegador só mostra a
 /// pergunta se a chamada vier direto do clique, por isso ela sai antes de o futuro ser esperado.
 pub fn pedir_permissao(sites: &[Site]) -> impl Future<Output = Result<bool, String>> {
-    let resposta = js::pedir_permissao(sites.iter().map(origem).collect());
+    pedir(Vec::new(), sites)
+}
+
+/// Pede para ler os cookies de `site`, também no próprio clique.
+pub fn pedir_cookies(site: &Site) -> impl Future<Output = Result<bool, String>> {
+    pedir(vec![LER_COOKIES.into()], std::slice::from_ref(site))
+}
+
+fn pedir(permissoes: Vec<String>, sites: &[Site]) -> impl Future<Output = Result<bool, String>> {
+    let resposta = js::pedir_permissao(permissoes, origens(sites));
     async move {
         let deu = JsFuture::from(resposta).await.map_err(texto_do_erro)?;
         Ok(deu == JsValue::TRUE)
     }
+}
+
+/// Os cookies de `host` e dos subdomínios dele.
+pub async fn cookies(host: &str) -> Result<Vec<Cookie>, String> {
+    let lidos = js::cookies(host).await.map_err(texto_do_erro)?.as_string();
+    // O erro do serde pode citar o valor de um cookie: ele não vai para a tela.
+    serde_json::from_str(&lidos.unwrap_or_default())
+        .map_err(|_| "o navegador devolveu os logins num formato desconhecido".to_string())
+}
+
+/// Devolve ao navegador a leitura de cookies e, se vier, o acesso a `site`.
+pub async fn largar_cookies(site: Option<&Site>) -> Result<(), String> {
+    let origens = origens(site.map_or(&[], std::slice::from_ref));
+    let largar = js::largar_permissao(vec![LER_COOKIES.into()], origens);
+    largar.await.map_err(texto_do_erro)
 }
 
 /// Devolve ao navegador todo acesso que a pessoa deu.
@@ -139,9 +167,13 @@ pub async fn largar_permissoes() -> Result<(), String> {
     js::largar_permissoes().await.map_err(texto_do_erro)
 }
 
-fn origem(site: &Site) -> String {
-    let subdominios = if site.com_subdominios { "*." } else { "" };
-    format!("*://{subdominios}{}/*", site.host)
+/// Uma origem por protocolo, como no manifesto: o Chrome recusa `*://` num pedido.
+fn origens(sites: &[Site]) -> Vec<String> {
+    let do_site = |site: &Site| {
+        let subdominios = if site.com_subdominios { "*." } else { "" };
+        ["https", "http"].map(|p| format!("{p}://{subdominios}{}/*", site.host))
+    };
+    sites.iter().flat_map(do_site).collect()
 }
 
 fn de_json<T: DeserializeOwned>(resposta: Result<JsValue, JsValue>) -> Result<T, String> {
@@ -181,9 +213,16 @@ pub(crate) mod js {
             argumento: JsValue,
         ) -> Result<JsValue, JsValue>;
         #[wasm_bindgen(js_name = pedirPermissao)]
-        pub fn pedir_permissao(origens: Vec<String>) -> js_sys::Promise;
+        pub fn pedir_permissao(permissoes: Vec<String>, origens: Vec<String>) -> js_sys::Promise;
+        #[wasm_bindgen(catch, js_name = largarPermissao)]
+        pub async fn largar_permissao(
+            permissoes: Vec<String>,
+            origens: Vec<String>,
+        ) -> Result<(), JsValue>;
         #[wasm_bindgen(catch, js_name = largarPermissoes)]
         pub async fn largar_permissoes() -> Result<(), JsValue>;
+        #[wasm_bindgen(catch)]
+        pub async fn cookies(host: &str) -> Result<JsValue, JsValue>;
         pub fn versao() -> String;
     }
 }
@@ -198,7 +237,14 @@ mod testes {
             host: "tjes.jus.br".into(),
             com_subdominios,
         };
-        assert_eq!(origem(&site(false)), "*://tjes.jus.br/*");
-        assert_eq!(origem(&site(true)), "*://*.tjes.jus.br/*");
+        assert_eq!(
+            origens(&[site(false), site(true)]),
+            [
+                "https://tjes.jus.br/*",
+                "http://tjes.jus.br/*",
+                "https://*.tjes.jus.br/*",
+                "http://*.tjes.jus.br/*"
+            ]
+        );
     }
 }

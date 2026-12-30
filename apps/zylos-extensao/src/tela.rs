@@ -91,7 +91,7 @@ pub struct Tela {
     /// A conversa aberta no zylos; vazio enquanto a nova não tem pergunta.
     pub conversa_id: RwSignal<String>,
     pub conversa: RwSignal<Conversa>,
-    sites: RwSignal<Vec<Site>>,
+    pub(crate) sites: RwSignal<Vec<Site>>,
     /// As abas da janela, enquanto a pessoa escolhe.
     pub abas: RwSignal<Vec<Aba>>,
     pub anexos: RwSignal<Vec<Lida>>,
@@ -473,17 +473,17 @@ impl Tela {
         });
     }
 
-    async fn buscar(self, rota: &str) -> Result<Value, String> {
+    pub(crate) async fn buscar(self, rota: &str) -> Result<Value, String> {
         let canal = self.canal.get_value();
         canal.pedir(Metodo::Get, rota, None).await
     }
 
-    async fn postar(self, rota: &str, corpo: Value) -> Result<Value, String> {
+    pub(crate) async fn postar(self, rota: &str, corpo: Value) -> Result<Value, String> {
         let canal = self.canal.get_value();
         canal.pedir(Metodo::Post, rota, Some(corpo)).await
     }
 
-    fn avisar(self, frase: impl Into<String>) {
+    pub(crate) fn avisar(self, frase: impl Into<String>) {
         self.aviso.set(Some(Aviso::Frase(frase.into())));
     }
 }
@@ -504,7 +504,7 @@ fn impedimento(url: &str, sites: &[Site]) -> Option<Aviso> {
     }
 }
 
-fn campo<T: DeserializeOwned>(mut resposta: Value, nome: &str) -> Result<T, String> {
+pub(crate) fn campo<T: DeserializeOwned>(mut resposta: Value, nome: &str) -> Result<T, String> {
     entender(resposta[nome].take())
 }
 

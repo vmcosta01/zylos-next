@@ -16,7 +16,7 @@ use serde_json::Value;
 use tokio::task::spawn_blocking;
 use tokio_util::sync::CancellationToken;
 use tracing::debug;
-use zylos_sandbox::plugin_skill::{HostSkill, PluginSkill};
+use zylos_sandbox::plugin_skill::{HostSkill, PluginSkill, COMBUSTIVEL_PADRAO, MEMORIA_PADRAO};
 
 use crate::arquivos;
 use crate::{Contexto, Efeito, ErroFerramenta, Ferramenta, Parte, Perfil, Saida};
@@ -43,6 +43,8 @@ impl HostSkill for HostFechado {
 pub(crate) struct Pacote {
     nome: &'static str,
     bytes: &'static [u8],
+    combustivel: u64,
+    memoria: usize,
     carregado: OnceLock<Result<Arc<PluginSkill>, String>>,
 }
 
@@ -51,15 +53,28 @@ impl Pacote {
         Self {
             nome,
             bytes,
+            combustivel: COMBUSTIVEL_PADRAO,
+            memoria: MEMORIA_PADRAO,
             carregado: OnceLock::new(),
         }
+    }
+
+    /// Troca os limites de cada chamada, para plugin que recebe arquivo grande.
+    pub(crate) const fn com_limites(mut self, combustivel: u64, memoria: usize) -> Self {
+        self.combustivel = combustivel;
+        self.memoria = memoria;
+        self
     }
 
     /// Carrega o plugin uma única vez; falhas são memorizadas e reapresentadas.
     pub(crate) fn plugin(&self) -> Result<Arc<PluginSkill>, ErroFerramenta> {
         let resultado = self.carregado.get_or_init(|| {
             PluginSkill::carregar(self.bytes)
-                .map(Arc::new)
+                .map(|mut plugin| {
+                    plugin.combustivel = self.combustivel;
+                    plugin.memoria = self.memoria;
+                    Arc::new(plugin)
+                })
                 .map_err(|e| format!("plugin {} inválido: {e}", self.nome))
         });
         match resultado {

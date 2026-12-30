@@ -635,9 +635,20 @@ impl SentinelRuntime {
         let rt = Arc::clone(self);
         tokio::spawn(async move {
             let mut iv = tokio::time::interval(every);
+            let mut ultima_gravacao: Option<tokio::time::Instant> = None;
             loop {
                 iv.tick().await;
                 rt.tick(now_ms());
+                let agora = tokio::time::Instant::now();
+                if ultima_gravacao
+                    .is_none_or(|u| agora.duration_since(u) >= Duration::from_secs(60))
+                {
+                    ultima_gravacao = Some(agora);
+                    crate::saude::anotar_verificacao(
+                        crate::saude::SENTINELA,
+                        zylos_sentinel::marcador::Estado::Verificou { ok: true },
+                    );
+                }
             }
         });
     }

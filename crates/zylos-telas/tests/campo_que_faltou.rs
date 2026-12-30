@@ -43,11 +43,11 @@ fn campo_que_a_resposta_nao_tem_vira_aviso() {
     let casos = [
         (
             r#"Tabela([Coluna("Nome", q.linhas.nome)])"#,
-            "a consulta `q` não trouxe o campo `linhas`; trouxe dados, texto",
+            "a consulta `q` não trouxe o campo `linhas`; trouxe dados.itens.bytes, dados.itens.caminho, dados.itens.tipo, texto",
         ),
         (
             r#"Tabela([Coluna("Nome", q.linhas.nome || [])])"#,
-            "a consulta `q` não trouxe o campo `linhas`; trouxe dados, texto",
+            "a consulta `q` não trouxe o campo `linhas`; trouxe dados.itens.bytes, dados.itens.caminho, dados.itens.tipo, texto",
         ),
         (
             r#"Tabela([Coluna("Nome", q.dados.itens.nome)])"#,
@@ -67,7 +67,7 @@ fn campo_que_a_resposta_nao_tem_vira_aviso() {
         ),
         (
             r#"Numero("Total", q.total || 0)"#,
-            "a consulta `q` não trouxe o campo `total`; trouxe dados, texto",
+            "a consulta `q` não trouxe o campo `total`; trouxe dados.itens.bytes, dados.itens.caminho, dados.itens.tipo, texto",
         ),
         (
             r#"Texto("Há " + q.texto.total)"#,

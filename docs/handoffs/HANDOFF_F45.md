@@ -31,13 +31,13 @@ O zylos já lia `AGENTS.md` (`zylos-agente/src/instrucoes.rs`), já tinha fluxos
 
 ## 3. Blockers Conhecidos
 
-- 45.7 (🟡): código pronto, falta prova em uso real. Falta conferir também a saída das etapas de agente no gateway.
+- 45.7 (🟡): código pronto, inclusive na saída das etapas de agente no gateway (lista em `<dados>/proibidos.txt`); falta prova em uso real.
 - 45.14 (🟡): código pronto, falta prova em uso real. Falta ligar o questionário à criação de projeto (F31).
 - Os demais 12 itens estão ✅, concluídos com prova de aceite no PC em 2026-12-23 (#508).
 
 ## 4. Próximo Passo Esperado
 
-1. Conferir a lista de termos proibidos (45.7) também na saída das etapas de agente no gateway, para fechar o aceite do item.
+1. Rodar uma orquestração real com um termo da lista na saída e ver a etapa ser barrada (45.7).
 2. Ligar o questionário (45.14) à criação de projeto (F31), para fechar o aceite do item.
 3. Com 45.7 e 45.14 provados em uso real, marcar os dois como ✅ e encerrar a fase F45.
 

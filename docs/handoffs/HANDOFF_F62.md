@@ -14,7 +14,7 @@ O zylos já tinha mola de animação com troca de alvo e "reduzir movimento", te
 
 | Item | O que ficou pronto | Onde (arquivos citados no registro) |
 |---|---|---|
-| 62.1 | 🟡 Relógio de teste controlado e número-semente (`RelogioFalso`, `semente::para_cada`) | `crates/zylos-relogio` |
+| 62.1 | ✅ Relógio de teste controlado e número-semente (`RelogioFalso`, `semente::para_cada`) | `crates/zylos-relogio` |
 | 62.2 | 🟡 CI que roda só o que mudou, com jobs `mudancas` e `ci-ok` | `.github/workflows/ci.yml` |
 | 62.3 | 🟡 Cache gravado só no `master`, ações fixadas por SHA, `persist-credentials: false`, job `fluxos` | `.github/workflows/*.yml` |
 | 62.4 | 🟡 Vigia de travamento do gateway e do daemon, com campo `vigia` em `/health/detalhada` | `zylos_relogio::vigia` |
@@ -30,7 +30,6 @@ O zylos já tinha mola de animação com troca de alvo e "reduzir movimento", te
 
 ## 3. Blockers Conhecidos
 
-- 62.1 🟡: falta estender `para_cada` aos testes de retomada, daemon e execuções.
 - 62.2 🟡: falta prova em uso real de que um PR só de documentação passa em poucos minutos com "CI concluído" verde.
 - 62.3 🟡: falta prova em uso real de que o job "Workflows (actionlint e zizmor)" fica verde no CI.
 - 62.4 🟡: falta prova em uso real do campo `vigia` no PC depois de suspender e acordar o Windows, sem travamento falso.
@@ -38,11 +37,10 @@ O zylos já tinha mola de animação com troca de alvo e "reduzir movimento", te
 
 ## 4. Próximo Passo Esperado
 
-1. Estender `para_cada` aos testes de retomada, daemon e execuções (62.1).
-2. Abrir um PR só de documentação e confirmar que passa em poucos minutos com "CI concluído" verde (62.2).
-3. Confirmar o job "Workflows (actionlint e zizmor)" verde no CI (62.3).
-4. Suspender e acordar o Windows e conferir o campo `vigia` em `/health/detalhada`, sem travamento falso (62.4).
-5. Fazer a primeira promoção real das fotos-base a partir de uma execução do CI (62.9).
+1. Abrir um PR só de documentação e confirmar que passa em poucos minutos com "CI concluído" verde (62.2).
+2. Confirmar o job "Workflows (actionlint e zizmor)" verde no CI (62.3).
+3. Suspender e acordar o Windows e conferir o campo `vigia` em `/health/detalhada`, sem travamento falso (62.4).
+4. Fazer a primeira promoção real das fotos-base a partir de uma execução do CI (62.9).
 
 ## 5. Perguntas Abertas
 

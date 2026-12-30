@@ -2,12 +2,17 @@
 
 use std::path::PathBuf;
 
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 use clap::{Args, Subcommand};
 use zylos_decisor::portao::Regras;
+use zylos_decisor::previsao::{CasoComResposta, Previsao};
 use zylos_decisor::registro::juntar;
 use zylos_evolucao::anti_sorte::RegrasAntiSorte;
 use zylos_evolucao::decisor::{julgar, relatorio};
+use zylos_evolucao::decisor_versoes::Tolerancia;
+use zylos_evolucao::decisor_versoes::{self as versoes, pode_trocar, pontos_melhores, sem_piora};
+
+use crate::decisor_noite::{comparar_versoes, ler_jsonl, temperaturas};
 
 /// Subcomandos do decisor em sombra.
 #[derive(Args)]
@@ -46,6 +51,46 @@ pub enum AcaoDecisor {
     },
     /// Cria, rotula e junta exemplos inventados para treinar o decisor (F77.5).
     Exemplos(crate::decisor_exemplos::ArgsExemplos),
+    /// Compara duas versões do decisor nos mesmos casos; termina com erro se a nova não serve.
+    Comparar(ArgsComparar),
+    /// Roda uma noite do decisor: erros do dia, exemplos novos, treino e troca (F77.10).
+    /// Não faz nada enquanto não existir `noite.toml` na pasta.
+    Noite {
+        /// Pasta do decisor (padrão: `~/.zylos/decisor`).
+        #[arg(long)]
+        pasta: Option<PathBuf>,
+    },
+}
+
+/// Argumentos de `comparar`.
+#[derive(Args)]
+pub struct ArgsComparar {
+    /// Casos com a resposta certa, no formato de `validacao.jsonl`.
+    #[arg(long)]
+    pub casos: PathBuf,
+    /// Previsões da versão que vale hoje. Sem elas, compara com a regra.
+    #[arg(long)]
+    pub atual: Option<PathBuf>,
+    /// Previsões da versão nova.
+    #[arg(long)]
+    pub nova: PathBuf,
+    /// O que está sendo comparado.
+    #[arg(long, value_enum)]
+    pub modo: ModoComparar,
+    /// Grava aqui o resultado em JSON, com as temperaturas da versão nova.
+    #[arg(long)]
+    pub saida: Option<PathBuf>,
+}
+
+/// O que a versão nova precisa provar.
+#[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum ModoComparar {
+    /// Melhorar algum ponto sem piorar nenhum.
+    Troca,
+    /// Não perder acerto nem calibração (mesma versão, quantizada; F77.7).
+    Quantizacao,
+    /// Melhorar algum ponto: só nele o especialista fica no lugar do geral (F77.11).
+    Especialistas,
 }
 
 /// Pasta padrão dos registros do decisor: `~/.zylos/decisor`.
@@ -58,7 +103,7 @@ fn pasta_de(pasta: Option<PathBuf>) -> PathBuf {
 }
 
 /// Roda o decisor em sombra: portão ou exportação.
-pub fn rodar(a: ArgsDecisor, json: bool) -> Result<()> {
+pub async fn rodar(a: ArgsDecisor, json: bool) -> Result<()> {
     match a.acao {
         AcaoDecisor::Portao { pasta, minimo } => portao(pasta, minimo, json),
         AcaoDecisor::Exportar {
@@ -68,7 +113,45 @@ pub fn rodar(a: ArgsDecisor, json: bool) -> Result<()> {
             semente,
         } => exportar(pasta, saida, fracao_validacao, semente),
         AcaoDecisor::Exemplos(a) => crate::decisor_exemplos::rodar(a, json),
+        AcaoDecisor::Comparar(a) => comparar(&a, json),
+        AcaoDecisor::Noite { pasta } => crate::decisor_noite::rodar(&pasta_de(pasta)).await,
     }
+}
+
+/// Compara duas versões e diz se a nova serve.
+fn comparar(a: &ArgsComparar, json: bool) -> Result<()> {
+    let casos: Vec<CasoComResposta> = ler_jsonl(&a.casos)?;
+    let nova: Vec<Previsao> = ler_jsonl(&a.nova)?;
+    let atual: Option<Vec<Previsao>> = a.atual.as_deref().map(ler_jsonl).transpose()?;
+    let tolerancia = match a.modo {
+        ModoComparar::Quantizacao => Tolerancia::QUANTIZACAO,
+        ModoComparar::Troca | ModoComparar::Especialistas => Tolerancia::TROCA,
+    };
+    let comparacoes = comparar_versoes(&casos, atual.as_deref(), &nova, &tolerancia)?;
+    let melhores = pontos_melhores(&comparacoes);
+    let aprovada = match a.modo {
+        ModoComparar::Troca => pode_trocar(&comparacoes),
+        ModoComparar::Quantizacao => sem_piora(&comparacoes),
+        ModoComparar::Especialistas => !melhores.is_empty(),
+    };
+    let resultado = serde_json::to_string_pretty(&serde_json::json!({
+        "aprovada": aprovada,
+        "pontos_melhores": melhores,
+        "temperaturas": temperaturas(&casos, &nova)?,
+        "comparacoes": comparacoes,
+    }))?;
+    if let Some(saida) = &a.saida {
+        crate::decisor_exemplos::gravar(saida, &resultado)?;
+    }
+    if json {
+        println!("{resultado}");
+    } else {
+        print!("{}", versoes::relatorio(&comparacoes));
+    }
+    if !aprovada {
+        bail!("a versão nova não passou na comparação");
+    }
+    Ok(())
 }
 
 /// Julga os casos da pasta e imprime o relatório do portão.

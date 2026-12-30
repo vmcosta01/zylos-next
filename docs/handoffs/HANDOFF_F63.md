@@ -52,7 +52,7 @@ Os 14 itens 🟡 têm código e testes no `master`, com revisão por outro model
 63.15 — Falta configurar um endereço real.
 63.16 — Falta auditoria isolada.
 63.17 — Falta portão real com avaliador faltando.
-63.18 — Falta as outras verificações gravarem marcador.
+63.18 — Recibos de saída, sentinela, fila de PRs e limpeza da memória gravam marcador; falta ver o alerta em uso real.
 63.22 — Falta pegar um laço real.
 63.23 — Falta conferir resumos de execuções reais.
 63.24 — Falta pedidos reais pelo chat.
@@ -61,7 +61,7 @@ Os 14 itens 🟡 têm código e testes no `master`, com revisão por outro model
 
 1. Rodar os aceites de uso real dos 14 itens 🟡, um por um, começando pelos que já têm caminho pronto: 63.1 com um agente externo real, 63.2 com a cota de um provedor real, 63.6 com ganchos reais no app, 63.7 no Windows e num contêiner real, 63.11 com cópia agendada no PC.
 2. Coletar os dados de uso real que faltam para 63.12, 63.13, 63.14, 63.22, 63.23 e 63.24: falhas reais, algumas semanas de dados, duas avaliações reais, um laço real, resumos de execuções reais e pedidos reais pelo chat.
-3. Configurar um endereço real para o vigia de 63.15 e fazer as outras verificações gravarem marcador para 63.18.
+3. Configurar um endereço real para o vigia de 63.15 e ver, em uso real, o alerta de uma verificação parada (63.18).
 4. Rodar a auditoria isolada de 63.16 e o portão real com avaliador faltando de 63.17.
 5. Promover cada item 🟡 para ✅ somente depois do aceite em uso real, mantendo os 10 itens ✅ já aceitos em 2026-12-23.
 

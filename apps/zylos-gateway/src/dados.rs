@@ -190,11 +190,23 @@ pub async fn abrir_bancos() -> anyhow::Result<(
             let mut cursor = crate::livro::CursorRecibos::default();
             loop {
                 relogio.tick().await;
-                if let Err(e) = livro
+                match livro
                     .espelhar_recibos_saida_desde(&caminho, &mut cursor)
                     .await
                 {
-                    tracing::error!("recibos de saída não entraram no livro: {e}");
+                    Ok(_) => crate::saude::anotar_verificacao(
+                        crate::saude::RECIBOS_SAIDA,
+                        zylos_sentinel::marcador::Estado::Verificou { ok: true },
+                    ),
+                    Err(e) => {
+                        tracing::error!("recibos de saída não entraram no livro: {e}");
+                        crate::saude::anotar_verificacao(
+                            crate::saude::RECIBOS_SAIDA,
+                            zylos_sentinel::marcador::Estado::NaoVerificou {
+                                motivo: e.to_string(),
+                            },
+                        );
+                    }
                 }
             }
         });

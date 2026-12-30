@@ -99,19 +99,9 @@ fn cmd_folhas(livro: &Livro) -> Result<Value, Erro> {
     for (titulo, caminho) in &livro.abas {
         let xml = livro.zip.ler_texto(caminho).ok_or_else(arquivo_invalido)?;
 
-        // Verificações de suporte antes de processar metadados
-        if verificar_table_parts(&xml)? {
-            return Err(erro(
-                "NaoSuportadoError",
-                "tabelas ainda não foram portadas",
-            ));
-        }
-        if verificar_charts(livro, caminho)? {
-            return Err(erro(
-                "NaoSuportadoError",
-                "gráficos ainda não foram portados",
-            ));
-        }
+        let relacoes = relacoes_de(livro, caminho)?;
+        let tables = ler_tabelas(livro, &relacoes, &xml)?;
+        let charts = contar_graficos(livro, &relacoes)?;
 
         let celulas = ler_aba(&xml, livro, true)?;
         let dims = calcular_dimensoes(&celulas);
@@ -126,10 +116,10 @@ fn cmd_folhas(livro: &Livro) -> Result<Value, Erro> {
             "max_row": dims.max_row,
             "max_col": dims.max_col,
             "merged": merged,
-            "charts": 0,
+            "charts": charts,
             "freeze_panes": freeze,
             "autofilter": autofilter,
-            "tables": {},
+            "tables": tables,
             "protected": protected
         }));
     }
@@ -392,55 +382,105 @@ fn extrair_merged(xml: &str) -> Result<Vec<String>, Erro> {
     Ok(out)
 }
 
-fn verificar_charts(livro: &Livro, sheet_path: &str) -> Result<bool, Erro> {
-    let rels_path = format!(
-        "xl/worksheets/_rels/{}.rels",
-        sheet_path
-            .strip_prefix("xl/worksheets/")
-            .unwrap_or(sheet_path)
-    );
-
-    if let Some(rels_xml) = livro.zip.ler_texto(&rels_path) {
-        for n in nos(&rels_xml)? {
-            if let No::Abre(nome, attrs) = n {
-                if nome == "Relationship" {
-                    if let Some(tipo) = attrs.get("Type") {
-                        if tipo.ends_with("/drawing") {
-                            if let Some(target) = attrs.get("Target") {
-                                let drawing_path = resolver(sheet_path, target);
-                                if let Some(drawing_xml) = livro.zip.ler_texto(&drawing_path) {
-                                    if drawing_xml.contains("c:chart")
-                                        || drawing_xml.contains("<c:chart")
-                                    {
-                                        return Ok(true);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    Ok(false)
+/// Relação de uma parte do pacote com outra; `alvo` é o caminho no pacote.
+struct Relacao {
+    id: String,
+    tipo: String,
+    alvo: String,
 }
 
-fn verificar_table_parts(xml: &str) -> Result<bool, Erro> {
-    let mut count = 0u64;
-    for n in nos(xml)? {
-        if let No::Abre(nome, attrs) = n {
-            if nome == "tableParts" {
-                if let Some(c) = attrs.get("count") {
-                    if let Ok(val) = c.parse::<u64>() {
-                        count += val;
+/// As relações de uma parte, na ordem do arquivo; as de fora do pacote ficam de lado.
+fn relacoes_de(livro: &Livro, parte: &str) -> Result<Vec<Relacao>, Erro> {
+    let (pasta, arquivo) = parte.rsplit_once('/').unwrap_or(("", parte));
+    let Some(xml) = livro
+        .zip
+        .ler_texto(&format!("{pasta}/_rels/{arquivo}.rels"))
+    else {
+        return Ok(Vec::new());
+    };
+    let mut relacoes = Vec::new();
+    for no in nos(&xml)? {
+        let No::Abre(nome, mut attrs) = no else {
+            continue;
+        };
+        if nome != "Relationship" || attrs.get("TargetMode").is_some_and(|m| m == "External") {
+            continue;
+        }
+        let mut attr = |nome: &str| attrs.remove(nome).ok_or_else(arquivo_invalido);
+        relacoes.push(Relacao {
+            id: attr("Id")?,
+            tipo: attr("Type")?,
+            alvo: resolver(parte, &attr("Target")?),
+        });
+    }
+    Ok(relacoes)
+}
+
+/// O XML da parte ligada pelo `r:id` do elemento.
+fn parte_ligada(
+    livro: &Livro,
+    relacoes: &[Relacao],
+    attrs: &HashMap<String, String>,
+) -> Result<String, Erro> {
+    let id = attrs.get("@id").ok_or_else(arquivo_invalido)?;
+    let relacao = relacoes.iter().find(|r| r.id == *id);
+    let xml = relacao.and_then(|r| livro.zip.ler_texto(&r.alvo));
+    xml.ok_or_else(arquivo_invalido)
+}
+
+/// Nome e intervalo de cada tabela da aba.
+fn ler_tabelas(livro: &Livro, relacoes: &[Relacao], xml: &str) -> Result<Map<String, Value>, Erro> {
+    let mut tabelas = Map::new();
+    for no in nos(xml)? {
+        let No::Abre(nome, attrs) = no else {
+            continue;
+        };
+        if nome != "tablePart" {
+            continue;
+        }
+        let tabela = nos(&parte_ligada(livro, relacoes, &attrs)?)?;
+        let raiz = tabela.iter().find_map(|n| match n {
+            No::Abre(_, attrs) => Some(attrs),
+            _ => None,
+        });
+        let attr = |nome: &str| raiz.and_then(|r| r.get(nome)).ok_or_else(arquivo_invalido);
+        tabelas.insert(attr("displayName")?.clone(), json!(attr("ref")?));
+    }
+    Ok(tabelas)
+}
+
+/// Quantos gráficos o openpyxl vê na aba: os presos direto na planilha, fora de grupo e de
+/// `mc:AlternateContent`.
+fn contar_graficos(livro: &Livro, relacoes: &[Relacao]) -> Result<usize, Erro> {
+    let mut graficos = 0;
+    for desenho in relacoes.iter().filter(|r| r.tipo.ends_with("/drawing")) {
+        let xml = livro.zip.ler_texto(&desenho.alvo);
+        let ligadas = relacoes_de(livro, &desenho.alvo)?;
+        let mut abertos: Vec<String> = Vec::new();
+        for no in nos(&xml.ok_or_else(arquivo_invalido)?)? {
+            match no {
+                No::Abre(nome, attrs) => {
+                    if nome == "chart" && moldura_na_ancora(&abertos) {
+                        parte_ligada(livro, &ligadas, &attrs)?;
+                        graficos += 1;
                     }
+                    abertos.push(nome);
                 }
-            } else if nome == "tablePart" {
-                count += 1;
+                No::Fecha(_) => {
+                    abertos.pop();
+                }
+                No::Texto(_) => {}
             }
         }
     }
-    Ok(count > 0)
+    Ok(graficos)
+}
+
+/// `wsDr` > âncora > `graphicFrame` > …
+fn moldura_na_ancora(abertos: &[String]) -> bool {
+    let ancoras = ["absoluteAnchor", "oneCellAnchor", "twoCellAnchor"];
+    matches!(abertos, [_, ancora, moldura, ..]
+        if ancoras.contains(&ancora.as_str()) && moldura == "graphicFrame")
 }
 
 fn extrair_freeze(xml: &str) -> Value {
@@ -514,30 +554,9 @@ fn extrair_defined_names(livro: &Livro) -> Result<Map<String, Value>, Erro> {
 }
 
 fn encontrar_comments(livro: &Livro, sheet_path: &str) -> Result<Option<String>, Erro> {
-    let rels_path = format!(
-        "xl/worksheets/_rels/{}.rels",
-        sheet_path
-            .strip_prefix("xl/worksheets/")
-            .unwrap_or(sheet_path)
-    );
-
-    if let Some(rels_xml) = livro.zip.ler_texto(&rels_path) {
-        for n in nos(&rels_xml)? {
-            if let No::Abre(nome, attrs) = n {
-                if nome == "Relationship" {
-                    if let Some(tipo) = attrs.get("Type") {
-                        if tipo.ends_with("/comments") {
-                            if let Some(target) = attrs.get("Target") {
-                                let full = resolver(sheet_path, target);
-                                return Ok(Some(full));
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    Ok(None)
+    let relacoes = relacoes_de(livro, sheet_path)?;
+    let comentarios = relacoes.into_iter().find(|r| r.tipo.ends_with("/comments"));
+    Ok(comentarios.map(|r| r.alvo))
 }
 
 fn parse_comments(xml: &str) -> Result<HashMap<String, (String, String)>, Erro> {

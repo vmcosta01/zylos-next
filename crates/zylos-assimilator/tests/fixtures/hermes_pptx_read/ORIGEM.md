@@ -11,4 +11,5 @@
   (`cargo run -p zylos-assimilator --example gravar_hermes_pptx`).
 
 Fora de escopo desta gravação: modos que extraem imagens (`--images`) ou gravam arquivos no disco.
-O porte em Rust/WASM cobre apenas os modos `padrao`, `outline` e `notas`.
+O porte em Rust/WASM cobre apenas os modos `padrao`, `outline` e `notas`, com o
+inventário de imagens e gráficos (`imagens.pptx` e `graficos.pptx`).

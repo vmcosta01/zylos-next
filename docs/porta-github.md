@@ -59,6 +59,8 @@ próprio (e só `https://`).
   antes de responder, o fio é lido: achou o marcador, não faz de novo (vale depois de reiniciar
   sem o estado).
 - Resposta que não chegou (rede caiu) fica em `a_responder` e é tentada a cada consulta.
+- Quando a tarefa termina, o "Recebi" do zylos é trocado pelo resultado, no mesmo comentário
+  (57.15). Se ele não for achado ou não puder ser editado, o resultado sai num comentário novo.
 - Na primeira consulta o histórico antigo não vira trabalho.
 
 ## Vaga da pessoa (43.7)

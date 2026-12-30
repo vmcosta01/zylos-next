@@ -36,6 +36,41 @@ fn data(s: Option<&str>) -> Option<DateTime<Utc>> {
         .map(|d| d.with_timezone(&Utc))
 }
 
+/// O que faz duas lembranças serem a mesma: o conteúdo sem o que muda a cada gravação (a
+/// execução, a data da anotação e a força). Origem, chave, validade e histórico contam: na
+/// dúvida, são duas.
+pub(crate) fn impressao_do_fato(content: &Value) -> String {
+    let mut limpo = content.clone();
+    if let Some(mapa) = limpo.as_object_mut() {
+        for campo in ["execucao", CAMPO_FORCA, crate::tempo::CAMPO_ANOTADA_EM] {
+            mapa.remove(campo);
+        }
+        if let Some(Value::String(texto)) = mapa.get_mut("texto") {
+            *texto = texto.trim().to_string();
+        }
+    }
+    em_ordem(&limpo)
+}
+
+/// JSON com as chaves em ordem: com `preserve_order`, a ordem de gravação mudaria o texto.
+fn em_ordem(valor: &Value) -> String {
+    match valor {
+        Value::Object(mapa) => {
+            let mut partes: Vec<String> = mapa
+                .iter()
+                .map(|(chave, v)| format!("{}:{}", json!(chave), em_ordem(v)))
+                .collect();
+            partes.sort();
+            format!("{{{}}}", partes.join(","))
+        }
+        Value::Array(itens) => {
+            let partes: Vec<String> = itens.iter().map(em_ordem).collect();
+            format!("[{}]", partes.join(","))
+        }
+        outro => outro.to_string(),
+    }
+}
+
 /// Quantas vezes a lembrança voltou numa busca.
 pub fn usos(content: &Value) -> u32 {
     contador(content, "usos")
