@@ -1,7 +1,7 @@
 //! Rascunho MTP para quem gera uma palavra por vez, como o servidor (68.8).
 //!
 //! A cada palavra `t` dada pelo amostrador, a camada MTP propõe as `k`
-//! seguintes, e uma passada em lote ([`lote::passo_lote`]) lê `t` e as
+//! seguintes, e uma passada em lote ([`lote::passo_lote_com`]) lê `t` e as
 //! propostas de uma vez. Os logits de cada posição ficam guardados: se o
 //! amostrador escolher em seguida a palavra proposta, os logits dela já estão
 //! prontos e nenhuma conta é feita. Na primeira palavra diferente,
@@ -14,7 +14,7 @@
 
 use std::collections::VecDeque;
 
-use crate::especular::{maior, passo_mtp, EstadoMtpMotor, PesosMtpMotor};
+use crate::especular::{maior, passo_mtp_com, EstadoMtpMotor, PesosMtpMotor};
 use crate::lote::{self, Desfazer};
 use crate::passada::ErroPassada;
 use crate::tronco::{EstadoMotor, ModeloMotor, SaidaMotor};
@@ -91,12 +91,14 @@ impl Adiante {
 
     /// `tokens` já tem a palavra nova no fim, na posição `tokens.len() - 1`;
     /// devolve os logits da seguinte. `ple(tokens, pos)` dá a entrada PLE da
-    /// palavra `pos` de `tokens` (que pode ter propostas no fim).
+    /// palavra `pos` de `tokens` (que pode ter propostas no fim). As contas se dividem entre
+    /// até `tarefas` linhas de execução.
     pub fn avancar<F, E>(
         &mut self,
         m: &ModeloMotor,
         e: &mut EstadoMotor,
         tokens: &[u32],
+        tarefas: usize,
         ple: F,
     ) -> Result<Vec<f32>, E>
     where
@@ -120,7 +122,7 @@ impl Adiante {
                 // A posição anterior agora é certa: refaz a entrada MTP dela
                 // com os fluxos verdadeiros.
                 if let Some(h) = &self.h_ant {
-                    passo_mtp(
+                    passo_mtp_com(
                         m,
                         &self.pesos,
                         &mut self.mtp,
@@ -128,6 +130,7 @@ impl Adiante {
                         h,
                         pos - 1,
                         false,
+                        tarefas,
                     )?;
                 }
                 self.h_ant = Some(saida.h_nextn);
@@ -146,7 +149,16 @@ impl Adiante {
             let base = self.mtp.posicoes();
             let (mut tok, mut h) = (token as usize, h);
             for j in 0..self.k {
-                let s = passo_mtp(m, &self.pesos, &mut self.mtp, tok, &h, pos - 1 + j, true)?;
+                let s = passo_mtp_com(
+                    m,
+                    &self.pesos,
+                    &mut self.mtp,
+                    tok,
+                    &h,
+                    pos - 1 + j,
+                    true,
+                    tarefas,
+                )?;
                 tok = maior(s.logits.as_deref().unwrap_or_default());
                 lote_tokens.push(u32::try_from(tok).unwrap_or(u32::MAX));
                 h = s.h_nextn;
@@ -161,7 +173,7 @@ impl Adiante {
             .collect::<Result<_, _>>()?;
         let refs: Vec<Option<&[f32]>> = embs.iter().map(Option::as_deref).collect();
         let indices: Vec<usize> = lote_tokens.iter().map(|&t| t as usize).collect();
-        let (saidas, desfazer) = lote::passo_lote(m, e, &indices, pos, &refs)?;
+        let (saidas, desfazer) = lote::passo_lote_com(m, e, &indices, pos, &refs, tarefas)?;
         let mut saidas = saidas.into_iter();
         let primeira = saidas.next().ok_or(ErroPassada::Tamanho {
             esperado: 1,
@@ -241,7 +253,7 @@ mod testes {
                 ultimo = passo(&m, &mut e_ref, t as usize, pos, Some(&ple))
                     .unwrap()
                     .logits;
-                ultimo_ad = ad.avancar(&m, &mut e, &tokens, ple_de).unwrap();
+                ultimo_ad = ad.avancar(&m, &mut e, &tokens, 1 + i % 4, ple_de).unwrap();
                 assert_eq!(bits(&ultimo), bits(&ultimo_ad), "k = {k}, palavra {i}");
             }
             ad.fechar(&m, &mut e).unwrap();

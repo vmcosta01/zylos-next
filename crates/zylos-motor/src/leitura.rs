@@ -153,7 +153,9 @@ fn ler_bloco(
         }
         por_camada(&camada.hc_atencao, &mut res, tarefas, |xs| {
             match &camada.mistura {
-                MisturaMotor::Gdn(p) => gdn_em_bloco(p, do_estado(&mut e.gdn, idx)?, xs, tarefas),
+                MisturaMotor::Gdn(p) => {
+                    Ok(gdn_em_bloco(p, do_estado(&mut e.gdn, idx)?, xs, tarefas)?.0)
+                }
                 MisturaMotor::Atencao(p) => {
                     atencao::passo_lote(p, do_estado(&mut e.kv, idx)?, xs, posicao0, tarefas)
                 }
@@ -172,7 +174,7 @@ fn ler_bloco(
 }
 
 /// Estado da camada `idx`, ou erro se o estado não é deste modelo.
-fn do_estado<T>(estados: &mut [Option<T>], idx: usize) -> Result<&mut T, ErroPassada> {
+pub(crate) fn do_estado<T>(estados: &mut [Option<T>], idx: usize) -> Result<&mut T, ErroPassada> {
     estados
         .get_mut(idx)
         .and_then(Option::as_mut)
@@ -180,7 +182,7 @@ fn do_estado<T>(estados: &mut [Option<T>], idx: usize) -> Result<&mut T, ErroPas
 }
 
 /// Mistura os fluxos de cada palavra, aplica `f` ao bloco e combina a saída de volta.
-fn por_camada(
+pub(crate) fn por_camada(
     hc: &hiperconexoes::PesosHcMotor,
     res: &mut [Vec<f32>],
     tarefas: usize,
@@ -206,13 +208,14 @@ fn por_camada(
     Ok(())
 }
 
-/// GDN no bloco: projeções divididas por palavra e recorrência dividida por cabeça.
-fn gdn_em_bloco(
+/// GDN no bloco: projeções divididas por palavra e recorrência dividida por cabeça. Devolve
+/// também as entradas da recorrência, para quem precisar refazê-la.
+pub(crate) fn gdn_em_bloco(
     p: &PesosGdnMotor,
     estado: &mut EstadoGdnMotor,
     xs: &[&[f32]],
     tarefas: usize,
-) -> Result<Vec<Vec<f32>>, ErroPassada> {
+) -> Result<(Vec<Vec<f32>>, Vec<EntradaGdn>), ErroPassada> {
     let projetar = |w: &Linear, xs: &[&[f32]]| w.matmat_com(xs, tarefas);
     let qkv = projetar(&p.w_qkv, xs)?;
     let z = projetar(&p.w_z, xs)?;
@@ -226,7 +229,7 @@ fn gdn_em_bloco(
         .collect();
     let normas = gdn::recorrer_lote(p, estado, &entradas, tarefas)?;
     let normas: Vec<&[f32]> = normas.iter().map(Vec::as_slice).collect();
-    projetar(&p.w_out, &normas)
+    Ok((projetar(&p.w_out, &normas)?, entradas))
 }
 
 #[cfg(test)]

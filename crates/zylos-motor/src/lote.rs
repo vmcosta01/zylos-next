@@ -3,8 +3,8 @@
 //! Serve para conferir um rascunho de várias palavras de uma vez. Cada camada recebe
 //! todos os tokens do lote antes da próxima, então as matrizes grandes (projeções do
 //! GDN, especialistas do MoE e a cabeça) são lidas uma vez para o lote inteiro
-//! (`Linear::matmat`, `CamadaMoeQ4k::aplicar_lote`), e não uma vez por token. O GDN, a atenção e a fusão PLE continuam token a token, em ordem,
-//! porque carregam estado.
+//! e não uma vez por token, como na leitura em blocos ([`crate::leitura`]), com quem divide
+//! as contas de cada camada.
 //!
 //! O resultado de cada token é idêntico, bit a bit, ao de chamar `tronco::passo` token
 //! a token. A passada devolve um [`Desfazer`]: com ele, [`aceitar`] deixa o estado
@@ -18,6 +18,7 @@ use crate::atencao;
 use crate::fusao_ple;
 use crate::gdn::{self, EntradaGdn, EstadoGdnMotor};
 use crate::hiperconexoes;
+use crate::leitura::{do_estado, gdn_em_bloco, por_camada};
 use crate::passada::ErroPassada;
 use crate::tronco::{EstadoMotor, MisturaMotor, ModeloMotor, SaidaMotor};
 
@@ -105,6 +106,7 @@ fn rodar(
     tokens: &[usize],
     posicao0: usize,
     ple_embs: &[Option<&[f32]>],
+    tarefas: usize,
     d: &mut Desfazer,
 ) -> Result<Vec<SaidaMotor>, ErroPassada> {
     let k = tokens.len();
@@ -116,102 +118,62 @@ fn rodar(
         .map(|_| Vec::with_capacity(m.camadas.len() * 2 + 1))
         .collect();
     for (idx, camada) in m.camadas.iter().enumerate() {
-        let (hc, dim) = (camada.hc_ffn.hc, camada.hc_ffn.dim);
-        // Fusão PLE, token a token (carrega o histórico).
+        // Fusão PLE: projeção dividida, e o resto em ordem (carrega o histórico).
         if let Some(p) = &camada.ple {
-            let estado =
-                e.ple
-                    .get_mut(idx)
-                    .and_then(Option::as_mut)
-                    .ok_or(ErroPassada::Tamanho {
-                        esperado: p.dim,
+            let estado = do_estado(&mut e.ple, idx)?;
+            let embs = ple_embs
+                .iter()
+                .map(|emb| {
+                    emb.ok_or(ErroPassada::Tamanho {
+                        esperado: p.dim_chave,
                         recebido: 0,
-                    })?;
-            for (t, fluxos) in res.iter_mut().enumerate() {
-                let pe = ple_embs[t].ok_or(ErroPassada::Tamanho {
-                    esperado: p.dim_chave,
-                    recebido: 0,
-                })?;
-                fusao_ple::fundir(p, estado, pe, fluxos)?;
+                    })
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            let projetadas = fusao_ple::projetar(p, &embs, tarefas)?;
+            for (fluxos, projetada) in res.iter_mut().zip(&projetadas) {
+                fusao_ple::fundir_projetada(p, estado, projetada, fluxos)?;
                 d.ple[idx].push(estado.historico.clone());
             }
         }
-        // Mistura de entrada da atenção, por token.
-        let mut curs = Vec::with_capacity(k);
-        let mut injects = Vec::with_capacity(k);
-        for fluxos in &res {
-            let (cur, inject) = hiperconexoes::misturar_entrada(&camada.hc_atencao, fluxos)?;
-            curs.push(cur);
-            injects.push(inject);
-        }
-        // GDN (projeções em lote, recorrência em ordem) ou atenção (token a token).
-        let saidas: Vec<Vec<f32>> =
+        por_camada(&camada.hc_atencao, &mut res, tarefas, |xs| {
             match &camada.mistura {
                 MisturaMotor::Gdn(p) => {
-                    let estado = e.gdn.get_mut(idx).and_then(Option::as_mut).ok_or(
-                        ErroPassada::Tamanho {
-                            esperado: p.dim,
-                            recebido: 0,
-                        },
-                    )?;
-                    let refs: Vec<&[f32]> = curs.iter().map(Vec::as_slice).collect();
-                    let qkv = p.w_qkv.matmat(&refs)?;
-                    let z = p.w_z.matmat(&refs)?;
-                    let a = p.w_a.matmat(&refs)?;
-                    let b = p.w_b.matmat(&refs)?;
-                    let mut normas = Vec::with_capacity(k);
-                    for (((qkv, z), a), b) in qkv.into_iter().zip(z).zip(a).zip(b) {
-                        let ent = EntradaGdn { qkv, z, a, b };
-                        normas.push(gdn::recorrer(p, estado, &ent)?);
-                        d.entradas[idx].push(ent);
-                    }
-                    let refs: Vec<&[f32]> = normas.iter().map(Vec::as_slice).collect();
-                    p.w_out.matmat(&refs)?
+                    let estado = do_estado(&mut e.gdn, idx)?;
+                    let (saidas, entradas) = gdn_em_bloco(p, estado, xs, tarefas)?;
+                    d.entradas[idx] = entradas;
+                    Ok(saidas)
                 }
                 MisturaMotor::Atencao(p) => {
-                    let cache =
-                        e.kv.get_mut(idx)
-                            .and_then(Option::as_mut)
-                            .ok_or(ErroPassada::Tamanho {
-                                esperado: p.dim,
-                                recebido: 0,
-                            })?;
-                    let mut saidas = Vec::with_capacity(k);
-                    for (t, cur) in curs.iter().enumerate() {
-                        saidas.push(atencao::passo(p, cache, cur, posicao0 + t)?);
-                    }
-                    saidas
+                    atencao::passo_lote(p, do_estado(&mut e.kv, idx)?, xs, posicao0, tarefas)
                 }
-            };
-        for t in 0..k {
-            hiperconexoes::combinar_saida(&mut res[t], &saidas[t], &injects[t], hc, dim)?;
-            marcas[t].push(res[t].clone());
+            }
+        })?;
+        for (marcas, fluxos) in marcas.iter_mut().zip(&res) {
+            marcas.push(fluxos.clone());
         }
-        // FFN: mistura de entrada por token -> MoE em lote (cada especialista lido
-        // uma vez para os tokens que o escolheram) -> combinação por token.
-        let mut curs = Vec::with_capacity(k);
-        let mut injects = Vec::with_capacity(k);
-        for fluxos in &res {
-            let (cur, inject) = hiperconexoes::misturar_entrada(&camada.hc_ffn, fluxos)?;
-            curs.push(cur);
-            injects.push(inject);
-        }
-        let refs: Vec<&[f32]> = curs.iter().map(Vec::as_slice).collect();
-        let ffns = camada.moe.aplicar_lote(&refs)?;
-        for t in 0..k {
-            hiperconexoes::combinar_saida(&mut res[t], &ffns[t], &injects[t], hc, dim)?;
-            marcas[t].push(res[t].clone());
+        por_camada(&camada.hc_ffn, &mut res, tarefas, |xs| {
+            // Pede já a leitura dos especialistas prováveis da próxima camada.
+            if let Some(proxima) = m.camadas.get(idx + 1) {
+                for x in xs {
+                    proxima.moe.adiantar(x)?;
+                }
+            }
+            camada.moe.aplicar_lote_com(xs, tarefas)
+        })?;
+        for (marcas, fluxos) in marcas.iter_mut().zip(&res) {
+            marcas.push(fluxos.clone());
         }
     }
     // Cabeça final: a matriz grande é lida uma vez para o lote.
     let mut curs = Vec::with_capacity(k);
     for (t, fluxos) in res.iter().enumerate() {
-        let (cur, _inject) = hiperconexoes::misturar_entrada(&m.hc_saida, fluxos)?;
+        let (cur, _inject) = hiperconexoes::misturar_entrada_com(&m.hc_saida, fluxos, tarefas)?;
         marcas[t].push(cur.clone());
         curs.push(cur);
     }
     let refs: Vec<&[f32]> = curs.iter().map(Vec::as_slice).collect();
-    let logits = m.lm_head.matmat(&refs)?;
+    let logits = m.lm_head.matmat_com(&refs, tarefas)?;
     Ok(logits
         .into_iter()
         .zip(marcas)
@@ -237,6 +199,18 @@ pub fn passo_lote(
     posicao0: usize,
     ple_embs: &[Option<&[f32]>],
 ) -> Result<(Vec<SaidaMotor>, Desfazer), ErroPassada> {
+    passo_lote_com(m, e, tokens, posicao0, ple_embs, 1)
+}
+
+/// [`passo_lote`] com até `tarefas` linhas de execução e o mesmo resultado, bit a bit.
+pub fn passo_lote_com(
+    m: &ModeloMotor,
+    e: &mut EstadoMotor,
+    tokens: &[usize],
+    posicao0: usize,
+    ple_embs: &[Option<&[f32]>],
+    tarefas: usize,
+) -> Result<(Vec<SaidaMotor>, Desfazer), ErroPassada> {
     if tokens.is_empty() {
         return Err(ErroPassada::Tamanho {
             esperado: 1,
@@ -258,7 +232,7 @@ pub fn passo_lote(
         }
     }
     let mut d = preparar(m, e, posicao0, tokens.len())?;
-    match rodar(m, e, tokens, posicao0, ple_embs, &mut d) {
+    match rodar(m, e, tokens, posicao0, ple_embs, tarefas, &mut d) {
         Ok(saidas) => Ok((saidas, d)),
         Err(erro) => {
             // Volta tudo; o erro original é o que importa a quem chamou.
@@ -391,7 +365,8 @@ mod testes {
             passo(&m, &mut varios, t, pos, Some(&ple)).expect("passo");
         }
         let embs = vec![Some(ple.as_slice()); lote.len()];
-        let (saidas, d) = passo_lote(&m, &mut varios, &lote, prompt.len(), &embs).expect("lote");
+        let (saidas, d) =
+            passo_lote_com(&m, &mut varios, &lote, prompt.len(), &embs, 3).expect("lote");
         assert_eq!(d.tokens(), 4);
         for (i, &t) in lote.iter().enumerate() {
             let s = passo(&m, &mut um, t, prompt.len() + i, Some(&ple)).expect("passo");

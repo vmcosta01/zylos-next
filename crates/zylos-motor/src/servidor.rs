@@ -244,9 +244,14 @@ impl Gerador for GeradorTronco {
         self.tokens.push(token);
         if let Some(a) = &mut self.adiante {
             let ple = &self.ple;
-            return a.avancar(&self.modelo, &mut self.estado, &self.tokens, |t, p| {
-                ple.entrada(t, p)
-            });
+            let tarefas = self.opcoes.tarefas;
+            return a.avancar(
+                &self.modelo,
+                &mut self.estado,
+                &self.tokens,
+                tarefas,
+                |t, p| ple.entrada(t, p),
+            );
         }
         let emb = self.ple.entrada(&self.tokens, pos)?;
         let saida = leitura::escrever(
