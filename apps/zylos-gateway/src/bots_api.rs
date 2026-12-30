@@ -197,17 +197,8 @@ pub struct PedidoPergunta {
     pub pergunta: String,
 }
 
-/// Roteador já com estado próprio (vira `Router<()>` para o `.merge`).
-pub fn create_bots_router(cfg: Config) -> Router {
-    create_bots_router_with_bus(cfg, None)
-}
-
-/// Como [`create_bots_router`], publicando falhas do bot no barramento de eventos.
-pub fn create_bots_router_with_bus(cfg: Config, bus: Option<zylos_live_comm::EventBus>) -> Router {
-    create_bots_router_with_precos(cfg, bus, crate::precos::Precos::default())
-}
-
-/// Como [`create_bots_router_with_bus`], com a tabela de preços do operador para o custo da Frota.
+/// Roteador já com estado próprio (vira `Router<()>` para o `.merge`), publicando falhas do
+/// bot no barramento de eventos e com a tabela de preços do operador para o custo da Frota.
 pub fn create_bots_router_with_precos(
     cfg: Config,
     bus: Option<zylos_live_comm::EventBus>,

@@ -259,6 +259,7 @@ pub fn colunas_de_tenant(conn: &rusqlite::Connection, tabela: &str) -> rusqlite:
     Ok(())
 }
 
+// peça solta: os testes e exemplos montam pedaços do roteador com ela
 /// Middleware que põe a identidade do modo local quando nenhuma veio. Serve para montar só
 /// um pedaço do roteador (testes, ferramentas embutidas) sem o [`crate::api_auth::exigir_auth`].
 pub async fn modo_local(mut req: Request, next: Next) -> Response {

@@ -94,6 +94,7 @@ pub struct Medida {
     pub voltas: u32,
 }
 
+// peça solta: usada pelos exemplos de medição
 pub fn linha_jsonl(m: &Medida) -> String {
     serde_json::to_string(m).unwrap_or_default()
 }

@@ -88,10 +88,9 @@ fn sem_simulacao_escondida() {
             continue;
         }
         let texto = std::fs::read_to_string(&p).unwrap_or_default();
-        for linha in texto.lines() {
-            if linha.trim_start().starts_with("#[cfg(test)]") {
-                break;
-            }
+        // Só o módulo de testes fecha o arquivo; `#[cfg(test)]` num item solto não.
+        let codigo = texto.split("\n#[cfg(test)]\nmod ").next().unwrap_or("");
+        for linha in codigo.lines() {
             if linha.contains("// SIMULADO:") || linha.contains("SIMULADO(teste):") {
                 continue;
             }

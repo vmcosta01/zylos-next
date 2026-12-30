@@ -25,7 +25,6 @@ use axum::{
     Json, Router,
 };
 use serde::Serialize;
-use std::collections::HashMap;
 use std::sync::Arc;
 use zylos_integrations::channel::ChannelAdapter;
 use zylos_integrations::linear::LinearAdapter;
@@ -91,7 +90,8 @@ impl IntegrationsState {
     }
 
     /// Fonte fixa (testes).
-    pub fn from_map(map: HashMap<String, String>) -> Self {
+    #[cfg(test)]
+    pub fn from_map(map: std::collections::HashMap<String, String>) -> Self {
         Self {
             lookup: Arc::new(move |k: &str| map.get(k).cloned()),
         }
