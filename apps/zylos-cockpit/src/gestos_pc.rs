@@ -68,6 +68,8 @@ enum Fase {
 
 pub struct Gestos {
     pub modo_touchpad: bool,
+    /// Sem permissão de mexer, um dedo desloca a imagem em vez do cursor.
+    pub so_ver: bool,
     area: (f64, f64),
     imagem: (f64, f64),
     camera: Camera,
@@ -83,6 +85,7 @@ impl Gestos {
     pub fn novo() -> Self {
         Self {
             modo_touchpad: true,
+            so_ver: false,
             area: (0.0, 0.0),
             imagem: (0.0, 0.0),
             camera: Camera {
@@ -178,6 +181,12 @@ impl Gestos {
                     andou: true,
                     longo: false,
                 };
+                if self.so_ver {
+                    self.camera.dx += p.x - ultimo.x;
+                    self.camera.dy += p.y - ultimo.y;
+                    self.limitar_camera();
+                    return saida;
+                }
                 if self.modo_touchpad {
                     self.empurrar_cursor(ultimo, p);
                 } else {
@@ -534,7 +543,10 @@ mod testes {
             g.desceu(&[p(2, 100.0, 100.0)], 300.0),
             vec![botao("left", true)]
         );
-        assert!(g.passou(900.0).is_empty(), "arrasto parado não é toque longo");
+        assert!(
+            g.passou(900.0).is_empty(),
+            "arrasto parado não é toque longo"
+        );
         assert_eq!(g.moveu(&[p(2, 200.0, 100.0)], 910.0).len(), 1);
         g.definir_cursor(0.1, 0.1);
         assert_ne!(g.cursor(), (0.1, 0.1));
@@ -598,14 +610,8 @@ mod testes {
         let mut g = gestos(true);
         let em = |y: f64| [p(1, 300.0, y), p(2, 400.0, y), p(3, 500.0, y)];
         g.desceu(&em(100.0), 0.0);
-        assert_eq!(
-            g.moveu(&em(125.0), 10.0),
-            vec![Evento::Rolar { passos: 2 }]
-        );
-        assert_eq!(
-            g.moveu(&em(130.0), 20.0),
-            vec![Evento::Rolar { passos: 1 }]
-        );
+        assert_eq!(g.moveu(&em(125.0), 10.0), vec![Evento::Rolar { passos: 2 }]);
+        assert_eq!(g.moveu(&em(130.0), 20.0), vec![Evento::Rolar { passos: 1 }]);
         assert_eq!(
             g.moveu(&em(100.0), 30.0),
             vec![Evento::Rolar { passos: -3 }]
@@ -625,6 +631,19 @@ mod testes {
         g.moveu(&[p(1, 200.0, 100.0)], 1010.0);
         assert_eq!(g.cancelou().last(), Some(&botao("left", false)));
         assert!(g.cancelou().is_empty());
+    }
+
+    #[test]
+    fn so_ver_desloca_a_imagem_e_nao_o_cursor() {
+        let mut g = gestos(true);
+        g.so_ver = true;
+        g.desceu(&[p(1, 400.0, 500.0), p(2, 600.0, 500.0)], 0.0);
+        g.moveu(&[p(1, 300.0, 500.0), p(2, 700.0, 500.0)], 10.0);
+        g.subiu(&[], 500.0);
+        g.desceu(&[p(1, 500.0, 500.0)], 1000.0);
+        assert!(g.moveu(&[p(1, 550.0, 480.0)], 1010.0).is_empty());
+        assert_eq!((g.camera().dx, g.camera().dy), (50.0, -20.0));
+        assert_eq!(g.cursor(), (0.5, 0.5));
     }
 
     #[test]

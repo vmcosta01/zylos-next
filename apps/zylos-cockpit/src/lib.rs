@@ -50,6 +50,9 @@ pub mod crdt_client;
 /// Gestos do dedo que viram mouse do PC (F95).
 pub mod gestos_pc;
 
+/// Ligação do app com a tela do PC (F95).
+pub mod pc_ligacao;
+
 /// Resolução da URL base do gateway.
 pub mod gateway_config;
 

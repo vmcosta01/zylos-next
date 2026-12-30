@@ -460,6 +460,7 @@ fn botao_enigo(botao: &str) -> enigo::Button {
 #[cfg(feature = "input-injection")]
 fn ponto_do_sistema(e: &enigo::Enigo, x: i32, y: i32) -> Result<(i32, i32), String> {
     let captura = zylos_computer_view::session::tamanho_do_monitor_primario()?;
+    use enigo::Mouse as _;
     let sistema = e.main_display().map_err(|e| e.to_string())?;
     escalar_para_o_sistema((x, y), captura, sistema)
         .ok_or_else(|| "não consegui medir a tela para posicionar o mouse".to_string())

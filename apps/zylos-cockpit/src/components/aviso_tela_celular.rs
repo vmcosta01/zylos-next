@@ -36,12 +36,12 @@ fn frase_tela(estado: &EstadoTela) -> Option<String> {
     }
     let nome = estado.nome.as_deref().unwrap_or("");
     if estado.modo.as_deref() == Some("mexer") {
-        Some(crate::t!(
+        Some(crate::tf!(
             "O celular {nome} está mexendo neste PC.",
             "The phone {nome} is using this PC."
         ))
     } else {
-        Some(crate::t!(
+        Some(crate::tf!(
             "O celular {nome} está vendo a tela deste PC.",
             "The phone {nome} is viewing this PC's screen."
         ))
@@ -130,8 +130,9 @@ mod testes {
     }
 
     #[test]
-    fn mexer_avisa_que_esta_mexendo() {
+    fn mexer_avisa_que_esta_mexendo_e_diz_quem() {
         let frase = frase_tela(&estado(true, Some("mexer"))).unwrap_or_default();
+        assert!(frase.contains("Celular de teste"), "{frase}");
         assert!(frase.contains("mexendo") || frase.contains("using"));
     }
 

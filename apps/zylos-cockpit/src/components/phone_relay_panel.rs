@@ -494,220 +494,221 @@ pub fn PhoneRelayPanel() -> impl IntoView {
     };
 
     view! {
-        <div class="phone-relay-panel">
-            <header class="panel-header">
-                <h2>{crate::t!("\u{1f4f2} Celular", "\u{1f4f2} Phone")}</h2>
-                <p class="panel-subtitle">
-                    {move || porta.get().resumo().unwrap_or_else(|| crate::t!("Celulares pareados com este PC", "Phones paired with this PC").into())}
-                </p>
-            </header>
-            {move || error.get().map(|e| view! {
-                <div class="relay-error" role="alert">{e}" "
-                    <button class="pair-btn" on:click=move |_| reload()>{"Tentar de novo"}</button>
-                </div>
-            })}
-            {move || aviso.get().map(|a| view! { <div class="relay-ok" role="status">{a}</div> })}
-            {move || porta.get().erro_fora.map(|e| view! {
-                <p role="status" style="margin:0">{crate::t!("O acesso fora de casa não ligou: ", "Away-from-home access did not turn on: ")}{e}</p>
-            })}
+            <div class="phone-relay-panel">
+                <header class="panel-header">
+                    <h2>{crate::t!("\u{1f4f2} Celular", "\u{1f4f2} Phone")}</h2>
+                    <p class="panel-subtitle">
+                        {move || porta.get().resumo().unwrap_or_else(|| crate::t!("Celulares pareados com este PC", "Phones paired with this PC").into())}
+                    </p>
+                </header>
+                {move || error.get().map(|e| view! {
+                    <div class="relay-error" role="alert">{e}" "
+                        <button class="pair-btn" on:click=move |_| reload()>{"Tentar de novo"}</button>
+                    </div>
+                })}
+                {move || aviso.get().map(|a| view! { <div class="relay-ok" role="status">{a}</div> })}
+                {move || porta.get().erro_fora.map(|e| view! {
+                    <p role="status" style="margin:0">{crate::t!("O acesso fora de casa não ligou: ", "Away-from-home access did not turn on: ")}{e}</p>
+                })}
 
-            <section class="qr-section">
-                <h3>{crate::t!("Parear um celular", "Pair a phone")}</h3>
-                {move || {
-                    let n = now.get();
-                    match pair_code.get() {
-                        Some(c) if remaining_secs(c.expires_at, n) > 0 => {
-                            let left = remaining_secs(c.expires_at, n);
-                            view! {
-                                <div class="qr-placeholder">
-                                    <div class="qr-inner">
-                                        <div class="qr-svg" inner_html=c.qr_svg.clone()></div>
-                                        <code class="qr-code">{c.code.clone()}</code>
-                                        <p class="qr-hint">
-                                            {crate::tf!("Leia com o app zylos no celular ou digite o código — vence em {}:{:02}", "Scan with the zylos app on your phone or type the code — expires in {}:{:02}", left / 60, left % 60)}
-                                        </p>
-                                        {porta.get().impressao_curta().map(|i| view! {
+                <section class="qr-section">
+                    <h3>{crate::t!("Parear um celular", "Pair a phone")}</h3>
+                    {move || {
+                        let n = now.get();
+                        match pair_code.get() {
+                            Some(c) if remaining_secs(c.expires_at, n) > 0 => {
+                                let left = remaining_secs(c.expires_at, n);
+                                view! {
+                                    <div class="qr-placeholder">
+                                        <div class="qr-inner">
+                                            <div class="qr-svg" inner_html=c.qr_svg.clone()></div>
+                                            <code class="qr-code">{c.code.clone()}</code>
                                             <p class="qr-hint">
-                                                {crate::t!("Ao digitar o código, confira se o celular mostra esta impressão:", "When typing the code, check that the phone shows this fingerprint:")}
-                                                <br/>
-                                                <code data-teste="impressao">{i}</code>
+                                                {crate::tf!("Leia com o app zylos no celular ou digite o código — vence em {}:{:02}", "Scan with the zylos app on your phone or type the code — expires in {}:{:02}", left / 60, left % 60)}
                                             </p>
-                                        })}
+                                            {porta.get().impressao_curta().map(|i| view! {
+                                                <p class="qr-hint">
+                                                    {crate::t!("Ao digitar o código, confira se o celular mostra esta impressão:", "When typing the code, check that the phone shows this fingerprint:")}
+                                                    <br/>
+                                                    <code data-teste="impressao">{i}</code>
+                                                </p>
+                                            })}
+                                        </div>
                                     </div>
-                                </div>
-                            }.into_any()
-                        }
-                        Some(_) => view! {
-                            <div class="qr-placeholder"><div class="qr-inner">
-                                <p class="qr-hint">{crate::t!("O código venceu", "The code expired")}</p>
-                                <button class="pair-btn" on:click=new_code>{crate::t!("Gerar outro", "Generate another")}</button>
-                            </div></div>
-                        }.into_any(),
-                        None => {
-                            let motivo = porta.get().motivo_sem_parear();
-                            let desabilitado = motivo.is_some();
-                            view! {
+                                }.into_any()
+                            }
+                            Some(_) => view! {
                                 <div class="qr-placeholder"><div class="qr-inner">
-                                    <p class="qr-hint">
-                                        {motivo.unwrap_or_else(|| "Gere um código para parear um celular (vale 5 minutos).".into())}
-                                    </p>
-                                    <button class="pair-btn" data-teste="parear" on:click=new_code disabled=desabilitado>
-                                        {"Parear"}
-                                    </button>
+                                    <p class="qr-hint">{crate::t!("O código venceu", "The code expired")}</p>
+                                    <button class="pair-btn" on:click=new_code>{crate::t!("Gerar outro", "Generate another")}</button>
                                 </div></div>
-                            }.into_any()
+                            }.into_any(),
+                            None => {
+                                let motivo = porta.get().motivo_sem_parear();
+                                let desabilitado = motivo.is_some();
+                                view! {
+                                    <div class="qr-placeholder"><div class="qr-inner">
+                                        <p class="qr-hint">
+                                            {motivo.unwrap_or_else(|| "Gere um código para parear um celular (vale 5 minutos).".into())}
+                                        </p>
+                                        <button class="pair-btn" data-teste="parear" on:click=new_code disabled=desabilitado>
+                                            {"Parear"}
+                                        </button>
+                                    </div></div>
+                                }.into_any()
+                            }
                         }
-                    }
-                }}
-            </section>
+                    }}
+                </section>
 
-            <section class="devices-section">
-                <h3>{crate::t!("Aparelhos", "Devices")}</h3>
-                {move || {
-                    if loading.get() {
-                        view! { <p class="relay-loading">{crate::t!("Carregando aparelhos...", "Loading devices...")}</p> }.into_any()
-                    } else if devices.with(|d| d.is_empty()) {
-                        view! { <p class="relay-empty">{crate::t!("Nenhum celular pareado", "No paired phones")}</p> }.into_any()
-                    } else {
-                        ().into_any()
-                    }
-                }}
-                <div class="device-list">
-                    <For each=move || devices.get()
-                         key=|d| (d.id.clone(), d.estado.clone(), d.online, d.controle_ligado, d.controle_permitido, d.travado, d.origem_publica, d.papel.clone())
-                         children=move |dev| {
-                             let id = dev.id.clone();
-                             let last_seen = dev.last_seen;
-                             let ocupado = { let id = id.clone(); move || enviando.get().as_deref() == Some(id.as_str()) };
-                             if dev.pendente() {
-                                 let conf = dev.conferencia.clone().unwrap_or_default();
-                                 let (a, b) = (id.clone(), id.clone());
-                                 let ocupado2 = ocupado.clone();
-                                 return view! {
-                                     <div class="device-card device-pendente" data-teste="aparelho-pendente">
-                                         <p>{format!("{} quer parear — confira o número {conf} no celular", dev.name)}</p>
+                <section class="devices-section">
+                    <h3>{crate::t!("Aparelhos", "Devices")}</h3>
+                    {move || {
+                        if loading.get() {
+                            view! { <p class="relay-loading">{crate::t!("Carregando aparelhos...", "Loading devices...")}</p> }.into_any()
+                        } else if devices.with(|d| d.is_empty()) {
+                            view! { <p class="relay-empty">{crate::t!("Nenhum celular pareado", "No paired phones")}</p> }.into_any()
+                        } else {
+                            ().into_any()
+                        }
+                    }}
+                    <div class="device-list">
+                        <For each=move || devices.get()
+                             key=|d| (d.id.clone(), d.estado.clone(), d.online, d.controle_ligado, d.controle_permitido, d.travado, d.origem_publica, d.papel.clone())
+                             children=move |dev| {
+                                 let id = dev.id.clone();
+                                 let last_seen = dev.last_seen;
+                                 let ocupado = { let id = id.clone(); move || enviando.get().as_deref() == Some(id.as_str()) };
+                                 if dev.pendente() {
+                                     let conf = dev.conferencia.clone().unwrap_or_default();
+                                     let (a, b) = (id.clone(), id.clone());
+                                     let ocupado2 = ocupado.clone();
+                                     return view! {
+                                         <div class="device-card device-pendente" data-teste="aparelho-pendente">
+                                             <p>{format!("{} quer parear — confira o número {conf} no celular", dev.name)}</p>
+                                             <div class="device-actions">
+                                                 <button class="pair-btn" data-teste="confirmar" disabled=ocupado
+                                                     on:click=move |_| decidir(a.clone(), "confirmar")>{"Confirmar"}</button>
+                                                 <button class="pair-btn" disabled=ocupado2
+                                                     on:click=move |_| decidir(b.clone(), "recusar")>{"Recusar"}</button>
+                                             </div>
+                                         </div>
+                                     }.into_any();
+                                 }
+                                 let (pedir, fazer, cancelar) = (id.clone(), id.clone(), id.clone());
+                                 let mostrar = move || revogar_qual.get().as_deref() == Some(cancelar.as_str());
+                                 view! {
+                                     <div class="device-card">
+                                         <div class="device-header">
+                                             <span class="device-platform">{dev.icon()}</span>
+                                             <span class="device-name">{dev.name.clone()}</span>
+                                         </div>
+                                         <div class="device-meta">
+                                             <span class="device-status-label">{dev.rotulo_estado()}</span>
+                                             <span class="device-last-seen">
+                                                 {move || crate::tf!("Última vez: {}", "Last seen: {}", relative_time(last_seen, now.get()))}
+                                             </span>
+                                             {(dev.estado == "ativo").then(|| view! {
+                                                 <span>{if dev.online {
+                                                     crate::t!("Conectado agora", "Connected now")
+                                                 } else {
+                                                     crate::t!("Sem conexão", "Not connected")
+                                                 }}</span>
+                                             })}
+                                         </div>
+                                         {(dev.estado == "ativo").then(|| {
+                                             let id_tela = dev.id.clone();
+    let id = dev.id.clone();
+                                             let (id_papel, papel) = (dev.id.clone(), dev.papel.clone());
+                                             view! {
+                                                 <label style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;min-height:44px">
+                                                     {crate::t!("Este celular pode", "This phone can")}
+                                                     <select data-teste="papel" on:change=move |ev| mudar_papel(id_papel.clone(), papel.clone(), ev)>
+                                                         {[
+                                                             ("leitor", crate::t!("só ver", "only view")),
+                                                             ("aprovador", crate::t!("ver e aprovar pedidos", "view and approve requests")),
+                                                             ("operador", crate::t!("ver, aprovar e mandar trabalho", "view, approve and send work")),
+                                                         ].map(|(valor, texto)| view! {
+                                                             <option value=valor selected=dev.papel == valor>{texto}</option>
+                                                         }).collect_view()}
+                                                     </select>
+                                                 </label>
+                                                 <label style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;min-height:44px">
+                                                     {crate::t!("Com a tela deste PC, este celular pode", "With this PC's screen, this phone can")}
+                                                     <select data-teste="tela" on:change=move |ev| mudar_tela(id_tela.clone(), dev.tela.clone(), ev)>
+                                                         {[
+                                                             ("nenhuma", crate::t!("nada", "nothing")),
+                                                             ("ver", crate::t!("só ver", "only view")),
+                                                             ("mexer", crate::t!("ver e mexer", "view and use")),
+                                                         ].map(|(valor, texto)| view! {
+                                                             <option value=valor selected=dev.tela == valor>{texto}</option>
+                                                         }).collect_view()}
+                                                     </select>
+                                                 </label>
+                                                 <p style="color:var(--ink-2);margin:0">{
+                                                     crate::t!("O celular pede o PIN ou a digital, e um aviso aparece neste PC enquanto a tela estiver aberta. Se você mexer no mouse, ele passa a só ver.", "The phone asks for the PIN or fingerprint, and a notice appears on this PC while the screen is open. If you move the mouse, it becomes view-only.")
+                                                 }</p>
+                                                 <label style="display:flex;gap:8px;align-items:center;min-height:44px">
+                                                     <input type="checkbox" data-teste="controle-permitido"
+                                                         prop:checked=dev.controle_permitido
+                                                         on:change=move |ev| mudar_controle(id.clone(), ev) />
+                                                     {crate::t!("Bots podem usar este celular", "Bots can use this phone")}
+                                                 </label>
+                                                 <p style="color:var(--ink-2);margin:0">{
+                                                     if dev.controle_permitido && !dev.controle_ligado {
+                                                         crate::t!("Falta ligar o controle na aba Celular do app, no próprio celular.", "Control still has to be turned on in the app's Phone tab, on the phone itself.")
+                                                     } else {
+                                                         crate::t!("Os bots veem a tela e tocam nela. O botão Parar fica no celular.", "Bots see the screen and tap on it. The Stop button is on the phone.")
+                                                     }
+                                                 }</p>
+                                             }
+                                         })}
+                                         {dev.origem_publica.then(|| view! {
+                                             <p role="alert">{crate::t!("Este celular já conectou de um endereço da internet. Se a porta do zylos foi aberta no roteador, feche: fora de casa, use uma VPN.", "This phone has connected from an internet address. If the zylos port was opened on the router, close it: away from home, use a VPN.")}</p>
+                                         })}
+                                         {dev.travado.then(|| {
+                                             let id = dev.id.clone();
+                                             view! {
+                                                 <p role="status">{crate::t!("Aprovações travadas: o PIN foi errado várias vezes neste celular.", "Approvals locked: the PIN was entered wrong several times on this phone.")}</p>
+                                                 <button class="pair-btn" data-teste="destravar" on:click=move |_| destravar(id.clone())>
+                                                     {crate::t!("Destravar", "Unlock")}
+                                                 </button>
+                                             }
+                                         })}
                                          <div class="device-actions">
-                                             <button class="pair-btn" data-teste="confirmar" disabled=ocupado
-                                                 on:click=move |_| decidir(a.clone(), "confirmar")>{"Confirmar"}</button>
-                                             <button class="pair-btn" disabled=ocupado2
-                                                 on:click=move |_| decidir(b.clone(), "recusar")>{"Recusar"}</button>
+                                             <Show when=move || !mostrar() fallback=move || {
+                                                 let f = fazer.clone();
+                                                 view! {
+                                                     <span>{crate::t!("Revogar este celular?", "Revoke this phone?")}</span>
+                                                     <button class="pair-btn" disabled=ocupado.clone() on:click=move |_| revoke(f.clone())>{crate::t!("Revogar", "Revoke")}</button>
+                                                     <button class="pair-btn" on:click=move |_| revogar_qual.set(None)>{crate::t!("Cancelar", "Cancel")}</button>
+                                                 }
+                                             }>
+                                                 {let p = pedir.clone(); view! {
+                                                     <button class="pair-btn" on:click=move |_| revogar_qual.set(Some(p.clone()))>{crate::t!("Revogar", "Revoke")}</button>
+                                                 }}
+                                             </Show>
                                          </div>
                                      </div>
-                                 }.into_any();
+                                 }.into_any()
                              }
-                             let (pedir, fazer, cancelar) = (id.clone(), id.clone(), id.clone());
-                             let mostrar = move || revogar_qual.get().as_deref() == Some(cancelar.as_str());
-                             view! {
-                                 <div class="device-card">
-                                     <div class="device-header">
-                                         <span class="device-platform">{dev.icon()}</span>
-                                         <span class="device-name">{dev.name.clone()}</span>
-                                     </div>
-                                     <div class="device-meta">
-                                         <span class="device-status-label">{dev.rotulo_estado()}</span>
-                                         <span class="device-last-seen">
-                                             {move || crate::tf!("Última vez: {}", "Last seen: {}", relative_time(last_seen, now.get()))}
-                                         </span>
-                                         {(dev.estado == "ativo").then(|| view! {
-                                             <span>{if dev.online {
-                                                 crate::t!("Conectado agora", "Connected now")
-                                             } else {
-                                                 crate::t!("Sem conexão", "Not connected")
-                                             }}</span>
-                                         })}
-                                     </div>
-                                     {(dev.estado == "ativo").then(|| {
-                                         let id = dev.id.clone();
-                                         let (id_papel, papel) = (dev.id.clone(), dev.papel.clone());
-                                         view! {
-                                             <label style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;min-height:44px">
-                                                 {crate::t!("Este celular pode", "This phone can")}
-                                                 <select data-teste="papel" on:change=move |ev| mudar_papel(id_papel.clone(), papel.clone(), ev)>
-                                                     {[
-                                                         ("leitor", crate::t!("só ver", "only view")),
-                                                         ("aprovador", crate::t!("ver e aprovar pedidos", "view and approve requests")),
-                                                         ("operador", crate::t!("ver, aprovar e mandar trabalho", "view, approve and send work")),
-                                                     ].map(|(valor, texto)| view! {
-                                                         <option value=valor selected=dev.papel == valor>{texto}</option>
-                                                     }).collect_view()}
-                                                 </select>
-                                             </label>
-                                             <label style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;min-height:44px">
-                                                 {crate::t!("Com a tela deste PC, este celular pode", "With this PC's screen, this phone can")}
-                                                 <select data-teste="tela" on:change=move |ev| mudar_tela(id.clone(), dev.tela.clone(), ev)>
-                                                     {[
-                                                         ("nenhuma", crate::t!("nada", "nothing")),
-                                                         ("ver", crate::t!("só ver", "only view")),
-                                                         ("mexer", crate::t!("ver e mexer", "view and use")),
-                                                     ].map(|(valor, texto)| view! {
-                                                         <option value=valor selected=dev.tela == valor>{texto}</option>
-                                                     }).collect_view()}
-                                                 </select>
-                                             </label>
-                                             <p style="color:var(--ink-2);margin:0">{
-                                                 crate::t!("O celular pede o PIN ou a digital, e um aviso aparece neste PC enquanto a tela estiver aberta. Se você mexer no mouse, ele passa a só ver.", "The phone asks for the PIN or fingerprint, and a notice appears on this PC while the screen is open. If you move the mouse, it becomes view-only.")
-                                             }</p>
-                                             <label style="display:flex;gap:8px;align-items:center;min-height:44px">
-                                                 <input type="checkbox" data-teste="controle-permitido"
-                                                     prop:checked=dev.controle_permitido
-                                                     on:change=move |ev| mudar_controle(id.clone(), ev) />
-                                                 {crate::t!("Bots podem usar este celular", "Bots can use this phone")}
-                                             </label>
-                                             <p style="color:var(--ink-2);margin:0">{
-                                                 if dev.controle_permitido && !dev.controle_ligado {
-                                                     crate::t!("Falta ligar o controle na aba Celular do app, no próprio celular.", "Control still has to be turned on in the app's Phone tab, on the phone itself.")
-                                                 } else {
-                                                     crate::t!("Os bots veem a tela e tocam nela. O botão Parar fica no celular.", "Bots see the screen and tap on it. The Stop button is on the phone.")
-                                                 }
-                                             }</p>
-                                         }
-                                     })}
-                                     {dev.origem_publica.then(|| view! {
-                                         <p role="alert">{crate::t!("Este celular já conectou de um endereço da internet. Se a porta do zylos foi aberta no roteador, feche: fora de casa, use uma VPN.", "This phone has connected from an internet address. If the zylos port was opened on the router, close it: away from home, use a VPN.")}</p>
-                                     })}
-                                     {dev.travado.then(|| {
-                                         let id = dev.id.clone();
-                                         view! {
-                                             <p role="status">{crate::t!("Aprovações travadas: o PIN foi errado várias vezes neste celular.", "Approvals locked: the PIN was entered wrong several times on this phone.")}</p>
-                                             <button class="pair-btn" data-teste="destravar" on:click=move |_| destravar(id.clone())>
-                                                 {crate::t!("Destravar", "Unlock")}
-                                             </button>
-                                         }
-                                     })}
-                                     <div class="device-actions">
-                                         <Show when=move || !mostrar() fallback=move || {
-                                             let f = fazer.clone();
-                                             view! {
-                                                 <span>{crate::t!("Revogar este celular?", "Revoke this phone?")}</span>
-                                                 <button class="pair-btn" disabled=ocupado.clone() on:click=move |_| revoke(f.clone())>{crate::t!("Revogar", "Revoke")}</button>
-                                                 <button class="pair-btn" on:click=move |_| revogar_qual.set(None)>{crate::t!("Cancelar", "Cancel")}</button>
-                                             }
-                                         }>
-                                             {let p = pedir.clone(); view! {
-                                                 <button class="pair-btn" on:click=move |_| revogar_qual.set(Some(p.clone()))>{crate::t!("Revogar", "Revoke")}</button>
-                                             }}
-                                         </Show>
-                                     </div>
-                                 </div>
-                             }.into_any()
-                         }
-                    />
-                </div>
-            </section>
+                        />
+                    </div>
+                </section>
 
-            <section class="relay-section">
-                <h3>{crate::t!("Identidade deste PC", "This PC's identity")}</h3>
-                <Show when=move || trocar_confirma.get() fallback=move || view! {
-                    <button class="pair-btn" on:click=move |_| trocar_confirma.set(true)
-                        disabled=move || enviando.get().is_some()>{crate::t!("Trocar identidade do PC", "Change PC identity")}</button>
-                }>
-                    <p>{crate::t!("Todos os celulares vão precisar de QR novo.", "Every phone will need a new QR code.")}</p>
-                    <button class="pair-btn" on:click=trocar>{crate::t!("Trocar", "Change")}</button>
-                    <button class="pair-btn" on:click=move |_| trocar_confirma.set(false)>{crate::t!("Cancelar", "Cancel")}</button>
-                </Show>
-            </section>
-        </div>
-    }
+                <section class="relay-section">
+                    <h3>{crate::t!("Identidade deste PC", "This PC's identity")}</h3>
+                    <Show when=move || trocar_confirma.get() fallback=move || view! {
+                        <button class="pair-btn" on:click=move |_| trocar_confirma.set(true)
+                            disabled=move || enviando.get().is_some()>{crate::t!("Trocar identidade do PC", "Change PC identity")}</button>
+                    }>
+                        <p>{crate::t!("Todos os celulares vão precisar de QR novo.", "Every phone will need a new QR code.")}</p>
+                        <button class="pair-btn" on:click=trocar>{crate::t!("Trocar", "Change")}</button>
+                        <button class="pair-btn" on:click=move |_| trocar_confirma.set(false)>{crate::t!("Cancelar", "Cancel")}</button>
+                    </Show>
+                </section>
+            </div>
+        }
 }
 
 #[cfg(test)]
@@ -807,6 +808,7 @@ mod tests {
             controle_permitido: false,
             travado: false,
             origem_publica: false,
+            tela: "ver".into(),
             papel: "leitor".into(),
         };
         assert_eq!(d.icon(), "\u{1f4f1}");

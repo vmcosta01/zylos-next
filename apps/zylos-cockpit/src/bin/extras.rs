@@ -332,6 +332,7 @@ fn panel_for(key: &str) -> AnyView {
         }
         "celular-controle" => view! {
         <div class="tab-panel tab-panel-celular">
+        <zylos_cockpit::components::pc_tela::PcTela />
         <zylos_cockpit::components::celular_controle::CelularControle />
         </div>
         }
