@@ -20,6 +20,7 @@ use zylos_motor::leitura::escrever;
 use zylos_motor::linear::Linear;
 use zylos_motor::montagem::montar;
 use zylos_motor::tronco::{passo, EstadoMotor};
+use zylos_motor::varias::escrever_varias;
 
 struct PlacaFalsa {
     carregados: Arc<AtomicUsize>,
@@ -227,6 +228,25 @@ fn gdn_na_placa_da_os_mesmos_logits_e_devolve_o_estado() {
     let a = passo(&so_cpu, &mut e4, 6, 1, Some(&ple)).unwrap();
     assert_eq!(a.logits, b.logits);
     assert!(e3.gdn.iter().flatten().all(EstadoGdnMotor::na_placa));
+
+    // Várias conversas numa passada: a que mora na placa segue lá (sem ir e
+    // voltar da RAM), a outra vai na CPU, e os logits não mudam.
+    let embs = [Some(ple.as_slice()), Some(ple.as_slice())];
+    let juntas = escrever_varias(
+        &com_placa,
+        &mut [&mut e3, &mut e2],
+        &[7, 9],
+        &[2, 8],
+        &embs,
+        2,
+    )
+    .unwrap();
+    let a3 = passo(&so_cpu, &mut e4, 7, 2, Some(&ple)).unwrap();
+    let a2 = passo(&so_cpu, &mut e1, 9, 8, Some(&ple)).unwrap();
+    assert_eq!(juntas[0].logits, a3.logits);
+    assert_eq!(juntas[1].logits, a2.logits);
+    assert!(e3.gdn.iter().flatten().all(EstadoGdnMotor::na_placa));
+    assert!(!e2.gdn.iter().flatten().any(EstadoGdnMotor::na_placa));
     drop(e3);
     desinstalar();
 }

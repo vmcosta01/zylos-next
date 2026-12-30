@@ -83,20 +83,37 @@ pub fn escrever_varias(
         leitura::por_camada(&camada.hc_atencao, &mut res, tarefas, |xs| {
             match &camada.mistura {
                 MisturaMotor::Gdn(p) => medir(Parte::Gdn, || {
-                    let qkv = p.w_qkv.matmat_com(xs, tarefas)?;
-                    let z = p.w_z.matmat_com(xs, tarefas)?;
-                    let a = p.w_a.matmat_com(xs, tarefas)?;
-                    let b = p.w_b.matmat_com(xs, tarefas)?;
-                    let gdns = de_cada(estados, |e| &mut e.gdn, idx)?;
-                    let mut normas = Vec::with_capacity(n);
-                    for ((((qkv, z), a), b), estado) in
-                        qkv.into_iter().zip(z).zip(a).zip(b).zip(gdns)
-                    {
-                        let entrada = [EntradaGdn { qkv, z, a, b }];
-                        normas.extend(gdn::recorrer_lote(p, estado, &entrada, tarefas)?);
+                    let mut gdns = de_cada(estados, |e| &mut e.gdn, idx)?;
+                    // A conversa cujo estado já mora na placa segue lá, sozinha:
+                    // trazer para a RAM e levar de volta a cada troca entre uma
+                    // conversa e várias custaria mais que a conta. As outras vão
+                    // juntas na CPU.
+                    let mut saidas: Vec<Option<Vec<f32>>> = vec![None; n];
+                    if let Some(g) = crate::acelerador::gdn_na_placa(p) {
+                        for (i, estado) in gdns.iter_mut().enumerate() {
+                            if estado.na_placa() {
+                                saidas[i] = estado.passo_na_placa(&g, xs[i])?;
+                            }
+                        }
                     }
-                    let refs: Vec<&[f32]> = normas.iter().map(Vec::as_slice).collect();
-                    p.w_out.matmat_com(&refs, tarefas)
+                    let resto: Vec<usize> = (0..n).filter(|&i| saidas[i].is_none()).collect();
+                    if !resto.is_empty() {
+                        let xs_resto: Vec<&[f32]> = resto.iter().map(|&i| xs[i]).collect();
+                        let qkv = p.w_qkv.matmat_com(&xs_resto, tarefas)?;
+                        let z = p.w_z.matmat_com(&xs_resto, tarefas)?;
+                        let a = p.w_a.matmat_com(&xs_resto, tarefas)?;
+                        let b = p.w_b.matmat_com(&xs_resto, tarefas)?;
+                        let mut normas = Vec::with_capacity(resto.len());
+                        for ((((&i, qkv), z), a), b) in resto.iter().zip(qkv).zip(z).zip(a).zip(b) {
+                            let entrada = [EntradaGdn { qkv, z, a, b }];
+                            normas.extend(gdn::recorrer_lote(p, gdns[i], &entrada, tarefas)?);
+                        }
+                        let refs: Vec<&[f32]> = normas.iter().map(Vec::as_slice).collect();
+                        for (&i, y) in resto.iter().zip(p.w_out.matmat_com(&refs, tarefas)?) {
+                            saidas[i] = Some(y);
+                        }
+                    }
+                    Ok(saidas.into_iter().flatten().collect())
                 }),
                 MisturaMotor::Atencao(p) => medir(Parte::Atencao, || {
                     let mut caches = de_cada(estados, |e| &mut e.kv, idx)?;
