@@ -323,7 +323,7 @@ impl ArquivoEspecialistas {
     /// Lê `n` bytes a partir da posição absoluta, conferindo que o trecho
     /// cabe no arquivo. Falha de E/S vira `ErroPassada::Tamanho` com o
     /// número de bytes pedidos e os lidos.
-    fn ler(&self, posicao: u64, n: usize) -> Result<Vec<u8>, ErroPassada> {
+    pub(crate) fn ler(&self, posicao: u64, n: usize) -> Result<Vec<u8>, ErroPassada> {
         let fim = posicao.checked_add(n as u64).ok_or(ErroPassada::Tamanho {
             esperado: n,
             recebido: 0,

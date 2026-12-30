@@ -221,7 +221,7 @@ __device__ float soma_da_warp(float v)
     {                                                                                              \
         int l = blockIdx.x * 4 + threadIdx.y;                                                      \
         if (l >= linhas) return;                                                                   \
-        const u8* linha = w + (size_t)l * (size_t)(colunas / (pesos_por_bloco)) * (bytes_por_bloco); \
+        const u8* linha = w + (size_t)l * (size_t)(colunas / (pesos_por_bloco)) * (size_t)(bytes_por_bloco); \
         float soma = soma_da_warp(parcial(linha, x, colunas, threadIdx.x));                        \
         if (threadIdx.x == 0) y[l] = soma;                                                         \
     }

@@ -112,6 +112,11 @@ fn especialistas_lidos_do_disco_dao_os_mesmos_logits_da_memoria() {
     let arquivo = ArquivoEspecialistas::abrir(&caminho, 4 << 20).unwrap();
     let mut leitor = Leitor::novo(Cursor::new(bytes)).unwrap();
     let no_disco = montar_no_disco(&mut leitor, &config, Arc::clone(&arquivo)).unwrap();
+    // A miniatura tem output.weight próprio: a tabela de embeddings fica no arquivo.
+    assert!(
+        no_disco.embed_no_arquivo.is_some() && no_disco.embed.linhas() == 0,
+        "token_embd devia ficar no arquivo"
+    );
 
     let mut e1 = EstadoMotor::novo(&na_memoria);
     let mut e2 = EstadoMotor::novo(&no_disco);

@@ -7,13 +7,29 @@
 //! desligada: o gabarito usa o caminho exato e o servidor liga esta.
 
 use std::ops::Range;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use crate::blocos::{ErroBlocos, MatrizBlocos, TipoBloco};
 use crate::quant::quantizar_q8k;
 use crate::{produto, produto_bf16, produto_k, produto_k2};
 
 static LIGADA: AtomicBool = AtomicBool::new(false);
+
+/// Formatos que podem usar a conta rápida, um bit por formato (ver `bit`).
+static FORMATOS: AtomicU32 = AtomicU32::new(u32::MAX);
+
+/// Bit do formato na máscara de `FORMATOS`.
+fn bit(tipo: TipoBloco) -> u32 {
+    1 << (tipo as u32 % 32)
+}
+
+/// Deixa a conta rápida só nos formatos de `tipos` (os outros vão pelo
+/// caminho exato). Serve para medir quanto cada formato muda a resposta.
+/// `None` volta a todos.
+pub fn so_nos_formatos(tipos: Option<&[TipoBloco]>) {
+    let mascara = tipos.map_or(u32::MAX, |t| t.iter().fold(0, |m, &x| m | bit(x)));
+    FORMATOS.store(mascara, Ordering::Relaxed);
+}
 
 /// Liga ou desliga a conta rápida para o processo inteiro.
 pub fn ligar(ligada: bool) {
@@ -46,7 +62,8 @@ pub(crate) fn tentar(
     xs: &[&[f32]],
     linhas: Range<usize>,
 ) -> Option<Result<Vec<Vec<f32>>, ErroBlocos>> {
-    if !ligada() || !tem_produto(m.tipo()) {
+    if !ligada() || !tem_produto(m.tipo()) || FORMATOS.load(Ordering::Relaxed) & bit(m.tipo()) == 0
+    {
         return None;
     }
     Some(calcular(m, xs, linhas))
