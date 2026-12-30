@@ -40,10 +40,11 @@ pub fn ordenar_conversas(ordem: &[String], cs: &[Value]) -> Vec<Value> {
 }
 
 /// Estados oferecidos no filtro da barra de conversas (42.15): `(valor, rótulo)`.
-pub const FILTROS_DE_ESTADO: [(&str, &str); 7] = [
+pub const FILTROS_DE_ESTADO: [(&str, &str); 8] = [
     ("", "Todos os estados"),
     ("precisa_de_voce", "Precisa de você"),
     ("trabalhando", "Trabalhando"),
+    ("na_fila", "Na fila"),
     ("pronta_para_revisao", "Pronta para revisão"),
     ("parada", "Parada"),
     ("falhou", "Falhou"),

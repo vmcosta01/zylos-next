@@ -21,6 +21,8 @@ pub mod formatos;
 mod indice;
 pub mod marcar;
 mod modal;
+#[cfg(feature = "local")]
+mod nucleos_tract;
 pub mod pdf_pagina;
 pub mod pdf_tabela;
 pub mod pdf_xml;

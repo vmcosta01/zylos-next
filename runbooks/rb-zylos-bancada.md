@@ -35,6 +35,35 @@ target/release/zylos-bancada comparar --a medidas-a.jsonl --b medidas-b.jsonl > 
 - O resumo traz mediana com intervalo de 95% (bootstrap) por tamanho de contexto e acertos por categoria.
 - A comparação usa McNemar exato sobre os pares (tarefa, contexto, rodada) medidos sem erro dos dois lados. "Sem dados" quando não há pares. Velocidade: "piorou"/"melhorou" só fora da faixa de 2% (`LIMITE_REGRESSAO`).
 
+## Saber se uma mudança piorou o modelo (81.2, 81.3 e 81.5)
+
+```bash
+CAP="target/release/zylos-bancada capturar --endereco http://127.0.0.1:8080/v1 --modelo local --corpus crates/zylos-bancada/corpus/dourado-pt.jsonl"
+$CAP --rotulo antes --saida antes.json     # com a versão atual no ar
+$CAP --rotulo depois --saida depois.json   # com a versão nova no ar
+target/release/zylos-bancada alarme --antes antes.json --depois depois.json
+```
+
+- `capturar` guarda as 32 palavras mais prováveis de cada passo e repete cada pergunta: uma vez logo em seguida e as outras depois de todas as outras perguntas. Se uma resposta mudar, sobrou algo de outra conversa e o comando sai com 2 (a captura é gravada do mesmo jeito).
+- As repetições não pedem a lista, porque montá-la atrasa o servidor: a velocidade vem só delas.
+- `alarme` reprova por mudança nas palavras prováveis, resposta que se separa antes da 8ª palavra, repetição, número inválido, conversa que não começa limpa, velocidade mais de 7% menor ou memória mais de 256 MB maior. Metade do limite já avisa. Os limites são os do nvguard e ainda serão recalibrados com o motor de verdade.
+- `--pid` mede a memória do processo do servidor. Sem ele, o laudo diz "não medida".
+- O servidor precisa ser o `llama-server`, ou responder como ele: `logprobs` com `id` e `timings`.
+- `--com-cache` deixa o servidor reaproveitar o começo da conversa, como no uso de verdade. O llama.cpp avisa que isso pode mudar a resposta sozinho; use para investigar, não para aprovar.
+- Compare versões na mesma máquina, com os mesmos programas abertos: outra carga no PC derruba a velocidade e dispara o alarme.
+
+Rascunho rápido (MTP), com capturas feitas do mesmo jeito:
+
+```bash
+target/release/zylos-bancada rascunho variacao --captura a.json --captura b.json --saida variacao.json
+target/release/zylos-bancada rascunho conferir --antes antes.json --depois depois.json --variacao variacao.json
+target/release/zylos-bancada rascunho ligar --sem sem-rascunho.json --com com-rascunho.json
+```
+
+- `variacao` mede quanto a fração aproveitada muda entre versões que sabemos equivalentes, por exemplo com outro número de threads. Sem esse arquivo, `conferir` usa a do Google (4,5 pontos) e avisa.
+- `conferir` só reprova se a queda passar de 5 pontos ou da variação normal, o que for maior. Com menos de 3 perguntas, ou com variação tão grande que esconderia uma queda de 10 pontos, sai "não medido". A meta é 20 perguntas.
+- `ligar` decide pela velocidade, em cada tamanho de contexto (`--enchimentos 0,16000` na captura). Meça de novo quando o modelo mudar: o plano prevê a AES, que muda o que o rascunho precisa prever.
+
 ## Conferir a aula antes de treinar (84.1)
 
 ```bash
@@ -153,7 +182,7 @@ Diz se o modelo cabe, quantas camadas vão para a placa e o teto teórico de tok
 6. Para saber se o modelo cabe na máquina, use o comando `planejar` com os arquivos do modelo e da máquina.
 
 O item 63.5 já foi aceito no PC em 2026-12-23: dois votos do mesmo modelo contaram como um.
-O item 81.2 tem código pronto, mas ainda sem prova em uso real: ele amplia a bancada para comparar palavra por palavra.
+Os itens 81.2, 81.3 e 81.5 têm código pronto, mas ainda sem prova no nosso Qwen4.
 
 ### Comandos, variáveis e falhas
 
@@ -194,7 +223,7 @@ O item 81.2 tem código pronto, mas ainda sem prova em uso real: ele amplia a ba
 - Uma família só vai para `revisao_humana`.
 - O alarme palavra por palavra usa os limites do plano.
 - Versão igual passa; pesos a 2 bits reprovam.
-- O código não oferece um comando para isso: recalibrar os limites com o motor real (Fase 3).
+- Falta recalibrar os limites do alarme com o motor real (Fase 3).
 - Contextos longos levam minutos por tarefa na CPU.
 - A comparação usa McNemar exato sobre os pares medidos sem erro dos dois lados.
 - A velocidade só muda de "piorou" ou "melhorou" fora da faixa de 2%.
@@ -206,4 +235,6 @@ O item 81.2 tem código pronto, mas ainda sem prova em uso real: ele amplia a ba
 | Item | O que entrega | Onde está no código |
 |---|---|---|
 | 63.5 | Painel com famílias de modelo diferentes: painel do gateway e revisão de PR contam um voto por família; uma família só vai para `revisao_humana` | `crates/zylos-panel/src/familia.rs` |
-| 81.2 | Alarme de piora palavra por palavra: amplia a zylos-bancada (68.1) para comparar palavra por palavra, com os limites do plano; versão igual passa, pesos a 2 bits reprovam | `crates/zylos-bancada` |
+| 81.2 | Alarme de piora palavra por palavra: amplia a zylos-bancada (68.1) para comparar palavra por palavra, com os limites do plano; versão igual passa, pesos a 2 bits reprovam | `crates/zylos-bancada/src/alarme.rs`, `alarme_lote.rs` |
+| 81.3 | Conversa limpa: cada pergunta é repetida logo em seguida e depois de outras conversas; resposta diferente reprova | `crates/zylos-bancada/src/captura.rs`, `conversa_limpa.rs` |
+| 81.5 | Rascunho rápido: variação medida no nosso modelo, queda maior que ela reprova, e ligar ou não se decide pela velocidade | `crates/zylos-bancada/src/rascunho.rs` |

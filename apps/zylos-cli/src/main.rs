@@ -92,6 +92,7 @@ mod voz;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
+use http::Falar;
 use serde_json::Value;
 use tracing_subscriber::EnvFilter;
 use zylos_juridico_ferramentas::{djen, jurisprudencia, processo};
@@ -150,6 +151,9 @@ struct Cli {
     /// `--rapido false` desliga o padrão do bot
     #[arg(long, num_args = 0..=1, default_missing_value = "true")]
     rapido: Option<bool>,
+    /// Começa com o resumo desta execução ou conversa sua que já terminou
+    #[arg(long, value_name = "ID")]
+    a_partir_de: Option<String>,
 
     #[command(subcommand)]
     command: Option<Commands>,
@@ -483,8 +487,9 @@ enum Commands {
 
 #[derive(Subcommand)]
 enum ModelosAcao {
-    /// Baixa o multilingual-e5-small (~135 MB) para ~/.zylos/modelos (ou ZYLOS_MODELOS_DIR),
-    /// conferindo o SHA-256 de cada arquivo
+    /// Baixa os modelos da busca (~875 MB) para ~/.zylos/modelos (ou ZYLOS_MODELOS_DIR),
+    /// conferindo o SHA-256 de cada arquivo. São o multilingual-e5-large e o reordenador
+    /// jina-reranker-v2; ZYLOS_MODELO_EMBEDDINGS=e5-small troca o primeiro por um de ~135 MB
     Baixar,
     /// Mostra se o modelo local está instalado e qual embedder o gateway vai usar
     Estado,
@@ -694,7 +699,10 @@ fn precisa_gateway(c: &Commands) -> bool {
             // `mcp` com ação só mexe em arquivos e no próprio conector; sem ação, é o servidor.
             | Commands::Mcp(mcp::ArgsMcp { acao: Some(_), .. })
             | Commands::Entrevistar { .. }
-            | Commands::Automatizar { .. }
+            | Commands::Automatizar {
+                action: automatizar::AutomatizarAcao::Perguntas
+                    | automatizar::AutomatizarAcao::Mapa { .. },
+            }
             // F60.7/F60.8: ver, revisar e a pilha das regras do projeto só leem a pasta.
             | Commands::Instrucoes {
                 action: instrucoes::InstrucoesAcao::Ver { .. }
@@ -802,6 +810,7 @@ async fn principal() -> Result<()> {
             modelo: cli.modelo,
             objetivo: cli.objetivo,
             rapido: cli.rapido,
+            a_partir_de: cli.a_partir_de,
             texto_pronto: false,
         };
         std::process::exit(sem_tela::rodar(&gateway_url, o, cli.saida).await);
@@ -1057,7 +1066,9 @@ async fn principal() -> Result<()> {
             resumo::rodar(&gateway_url, cli.format == "json", meses).await?
         }
         Commands::Lote { action } => lote::rodar(action, cli.format == "json")?,
-        Commands::Automatizar { action } => automatizar::rodar(action, cli.format == "json")?,
+        Commands::Automatizar { action } => {
+            automatizar::rodar(&gateway_url, action, cli.format == "json").await?
+        }
         Commands::Entrevistar {
             nome,
             descricao,
@@ -1190,10 +1201,7 @@ async fn mostrar_resposta(
     pedido: reqwest::RequestBuilder,
     formatar: fn(&Value) -> String,
 ) -> Result<()> {
-    let resp = pedido
-        .send()
-        .await
-        .context("não deu para falar com o gateway")?;
+    let resp = pedido.falar().await?;
     let ok = resp.status().is_success();
     let txt = resp.text().await.context("resposta do gateway ilegível")?;
     match serde_json::from_str::<Value>(&txt) {
@@ -1225,9 +1233,8 @@ async fn cmd_descobrir(base: &str, rede: bool, adicionar: bool) -> Result<()> {
     let base = base.trim_end_matches('/');
     let resp = client
         .get(format!("{base}/api/v1/provedores/descobrir?rede={rede}"))
-        .send()
-        .await
-        .context("não deu para falar com o gateway")?;
+        .falar()
+        .await?;
     let ok = resp.status().is_success();
     let txt = resp.text().await.context("resposta do gateway ilegível")?;
     let v: Value = match serde_json::from_str(&txt) {
@@ -1256,9 +1263,8 @@ async fn cmd_descobrir(base: &str, rede: bool, adicionar: bool) -> Result<()> {
             .post(&url_provedor)
             .header("content-type", "application/json")
             .body(bytes_ficha)
-            .send()
-            .await
-            .context("não deu para falar com o gateway")?;
+            .falar()
+            .await?;
         let nome = a["ficha"]["nome"].as_str().unwrap_or("?");
         if r.status().is_success() {
             println!("ficha {nome} gravada no provedores.toml");
@@ -1367,9 +1373,8 @@ async fn cmd_bot_perguntar(base: &str, nome: &str, pergunta: &str) -> Result<()>
         .post(&url)
         .header("content-type", "application/json")
         .body(bytes)
-        .send()
-        .await
-        .context("não deu para falar com o gateway")?;
+        .falar()
+        .await?;
     let ok = resp.status().is_success();
     let txt = resp.text().await.context("resposta do gateway ilegível")?;
     match texto_do_bot(ok, &txt) {
@@ -1404,11 +1409,7 @@ fn texto_do_bot(ok: bool, txt: &str) -> std::result::Result<String, String> {
 // ---------------------------------------------------------------------------
 
 async fn cmd_status(client: &reqwest::Client, base: &str) -> Result<()> {
-    let resp = client
-        .get(format!("{base}/gateway/health"))
-        .send()
-        .await
-        .context("Failed to reach gateway")?;
+    let resp = client.get(format!("{base}/gateway/health")).falar().await?;
 
     if !resp.status().is_success() {
         println!("Gateway unhealthy: HTTP {}", resp.status());
@@ -1437,11 +1438,7 @@ async fn cmd_status(client: &reqwest::Client, base: &str) -> Result<()> {
 }
 
 async fn cmd_agent_list(client: &reqwest::Client, base: &str) -> Result<()> {
-    let resp = client
-        .get(format!("{base}/api/v1/agents"))
-        .send()
-        .await
-        .context("não deu para falar com o gateway")?;
+    let resp = client.get(format!("{base}/api/v1/agents")).falar().await?;
     if resp.status().is_success() {
         let body: Value = resp.json().await?;
         print_json_or_table(&body, "agents");
@@ -1452,11 +1449,7 @@ async fn cmd_agent_list(client: &reqwest::Client, base: &str) -> Result<()> {
 }
 
 async fn cmd_agent_inspect(client: &reqwest::Client, base: &str, id: &str) -> Result<()> {
-    let resp = client
-        .get(format!("{base}/api/v1/agents"))
-        .send()
-        .await
-        .context("não deu para falar com o gateway")?;
+    let resp = client.get(format!("{base}/api/v1/agents")).falar().await?;
     if !resp.status().is_success() {
         anyhow::bail!("lista de agentes indisponível: HTTP {}", resp.status());
     }
@@ -1540,9 +1533,8 @@ async fn enviar_dag(
         .post(&url)
         .header("content-type", "application/json")
         .body(bytes)
-        .send()
+        .falar()
         .await
-        .context("Failed to submit task")
 }
 
 /// Texto para a pessoa quando o gateway recusou o DAG por etapas inválidas, e se
@@ -1594,9 +1586,8 @@ fn com_parte_valida(payload: &Value) -> Value {
 async fn cmd_task_status(client: &reqwest::Client, base: &str, id: &str) -> Result<()> {
     let resp = client
         .get(format!("{base}/api/v1/execucoes/{id}"))
-        .send()
-        .await
-        .context("não deu para falar com o gateway")?;
+        .falar()
+        .await?;
     if resp.status().is_success() {
         let body: Value = resp.json().await?;
         print_json_or_table(&executar::resumo_da_execucao(&body), "task_status");
@@ -1609,9 +1600,8 @@ async fn cmd_task_status(client: &reqwest::Client, base: &str, id: &str) -> Resu
 async fn cmd_task_cancel(client: &reqwest::Client, base: &str, id: &str) -> Result<()> {
     let resp = client
         .post(format!("{base}/api/v1/execucoes/{id}/cancelar"))
-        .send()
-        .await
-        .context("não deu para falar com o gateway")?;
+        .falar()
+        .await?;
     handle_response(resp, "execução cancelada").await
 }
 
@@ -1681,9 +1671,8 @@ fn cmd_config_validate(path: &str) -> Result<()> {
 async fn cmd_soar_list_playbooks(client: &reqwest::Client, base: &str) -> Result<()> {
     let resp = client
         .get(format!("{base}/api/v1/soar/playbooks"))
-        .send()
-        .await
-        .context("Failed to fetch SOAR playbooks")?;
+        .falar()
+        .await?;
 
     if resp.status().is_success() {
         let body: Value = resp.json().await?;
@@ -1713,9 +1702,8 @@ async fn cmd_soar_submit_event(
         .post(&url)
         .header("content-type", "application/json")
         .body(bytes)
-        .send()
-        .await
-        .context("Failed to submit SOAR event")?;
+        .falar()
+        .await?;
 
     handle_response(resp, "soar event submitted").await
 }
@@ -1726,9 +1714,8 @@ async fn cmd_logs(_client: &reqwest::Client, base: &str, tail: usize) -> Result<
     let mut resp = client
         .get(format!("{base}/api/v1/events"))
         .header("accept", "text/event-stream")
-        .send()
-        .await
-        .context("não deu para falar com o gateway")?;
+        .falar()
+        .await?;
     if !resp.status().is_success() {
         anyhow::bail!("fluxo de eventos indisponível: HTTP {}", resp.status());
     }
@@ -2194,6 +2181,30 @@ mod tests {
                 action: SoarAction::ListPlaybooks
             }
         ));
+    }
+
+    /// Defeito 247: a ajuda falava do modelo leve, de 135 MB, e o comando baixava seis vezes mais.
+    #[test]
+    fn ajuda_de_modelos_baixar_diz_o_tamanho_certo() {
+        use zylos_rag::embeddings_onnx::{E5_LARGE, E5_SMALL, JINA_V2};
+        let padrao = [
+            E5_LARGE.onnx,
+            E5_LARGE.tokenizador,
+            JINA_V2.onnx,
+            JINA_V2.tokenizador,
+        ];
+        let leve = [E5_SMALL.onnx, E5_SMALL.tokenizador];
+        let mut cli = <Cli as clap::CommandFactory>::command();
+        let baixar = cli
+            .find_subcommand_mut("modelos")
+            .and_then(|m| m.find_subcommand_mut("baixar"))
+            .unwrap();
+        let ajuda = baixar.render_long_help().to_string();
+        for arquivos in [&padrao[..], &leve[..]] {
+            let bytes: u64 = arquivos.iter().map(|a| a.bytes).sum();
+            let tamanho = format!("~{} MB", bytes / 1_000_000);
+            assert!(ajuda.contains(&tamanho), "{tamanho}: {ajuda}");
+        }
     }
 
     #[test]

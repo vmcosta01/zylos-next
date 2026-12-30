@@ -12,7 +12,7 @@
 
 use std::collections::HashSet;
 
-use chrono::{Datelike, NaiveDate, Weekday};
+use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 
 use crate::calendario::Calendario;
@@ -118,20 +118,6 @@ pub fn janela_efetiva(minima: u32, hoje: NaiveDate, ultima_ok: Option<NaiveDate>
     };
     let dias = u32::try_from((hoje - ultima).num_days().max(0)).unwrap_or(JANELA_MAXIMA);
     dias.saturating_add(1).max(minima).min(JANELA_MAXIMA)
-}
-
-/// O primeiro dia útil depois de `d` (pula sábado e domingo; não conhece feriados).
-pub fn proximo_dia_util(d: NaiveDate) -> NaiveDate {
-    let mut p = d;
-    loop {
-        p = match p.succ_opt() {
-            Some(s) => s,
-            None => return p,
-        };
-        if !matches!(p.weekday(), Weekday::Sat | Weekday::Sun) {
-            return p;
-        }
-    }
 }
 
 /// As datas de uma comunicação. Publicação e início do prazo são ESTIMATIVAS: seguem a regra

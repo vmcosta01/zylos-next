@@ -351,3 +351,53 @@ motivo = "correção de segurança wasmtime 36.0.25 (RUSTSEC-2026-0691/0693), pu
 crate = "winch-codegen"
 versao = "36.0.25"
 motivo = "correção de segurança wasmtime 36.0.25 (RUSTSEC-2026-0691/0693), publicada pela Bytecode Alliance em 2026-12-17; apagar depois de 2026-12-20 20:30 UTC"
+
+[[excecao]]
+crate = "zbus"
+versao = "5.19.2"
+motivo = "correção de segurança do zbus e do zvariant (RUSTSEC-2026-0740/0741), publicada pelos autores do zbus (z-galaxy) em 2026-12-29; exceção aprovada pelo Victor em 2026-12-29; apagar depois de 2027-01-01 17:00 UTC"
+
+[[excecao]]
+crate = "zbus"
+versao = "6.10.0"
+motivo = "correção de segurança do zbus e do zvariant (RUSTSEC-2026-0740/0741), publicada pelos autores do zbus (z-galaxy) em 2026-12-29; exceção aprovada pelo Victor em 2026-12-29; apagar depois de 2027-01-01 17:00 UTC"
+
+[[excecao]]
+crate = "zbus_macros"
+versao = "5.19.2"
+motivo = "correção de segurança do zbus e do zvariant (RUSTSEC-2026-0740/0741), publicada pelos autores do zbus (z-galaxy) em 2026-12-29; exceção aprovada pelo Victor em 2026-12-29; apagar depois de 2027-01-01 17:00 UTC"
+
+[[excecao]]
+crate = "zbus_macros"
+versao = "6.10.0"
+motivo = "correção de segurança do zbus e do zvariant (RUSTSEC-2026-0740/0741), publicada pelos autores do zbus (z-galaxy) em 2026-12-29; exceção aprovada pelo Victor em 2026-12-29; apagar depois de 2027-01-01 17:00 UTC"
+
+[[excecao]]
+crate = "zbus_utils"
+versao = "6.2.1"
+motivo = "correção de segurança do zbus e do zvariant (RUSTSEC-2026-0740/0741), publicada pelos autores do zbus (z-galaxy) em 2026-12-29; exceção aprovada pelo Victor em 2026-12-29; apagar depois de 2027-01-01 17:00 UTC"
+
+[[excecao]]
+crate = "zocket"
+versao = "0.2.3"
+motivo = "correção de segurança do zbus e do zvariant (RUSTSEC-2026-0740/0741), publicada pelos autores do zbus (z-galaxy) em 2026-12-29; exceção aprovada pelo Victor em 2026-12-29; apagar depois de 2027-01-01 17:00 UTC"
+
+[[excecao]]
+crate = "zocket"
+versao = "0.3.0"
+motivo = "correção de segurança do zbus e do zvariant (RUSTSEC-2026-0740/0741), publicada pelos autores do zbus (z-galaxy) em 2026-12-29; exceção aprovada pelo Victor em 2026-12-29; apagar depois de 2027-01-01 17:00 UTC"
+
+[[excecao]]
+crate = "zruntime"
+versao = "0.3.1"
+motivo = "correção de segurança do zbus e do zvariant (RUSTSEC-2026-0740/0741), publicada pelos autores do zbus (z-galaxy) em 2026-12-29; exceção aprovada pelo Victor em 2026-12-29; apagar depois de 2027-01-01 17:00 UTC"
+
+[[excecao]]
+crate = "zvariant"
+versao = "5.15.2"
+motivo = "correção de segurança do zbus e do zvariant (RUSTSEC-2026-0740/0741), publicada pelos autores do zbus (z-galaxy) em 2026-12-29; exceção aprovada pelo Victor em 2026-12-29; apagar depois de 2027-01-01 17:00 UTC"
+
+[[excecao]]
+crate = "zvariant_utils"
+versao = "4.2.1"
+motivo = "correção de segurança do zbus e do zvariant (RUSTSEC-2026-0740/0741), publicada pelos autores do zbus (z-galaxy) em 2026-12-29; exceção aprovada pelo Victor em 2026-12-29; apagar depois de 2027-01-01 17:00 UTC"

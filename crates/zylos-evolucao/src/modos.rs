@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize};
 use crate::erro::Resultado;
 use crate::orcamento::{custo_usd, OrcamentoLaco};
 use crate::portao::{
-    decidir_com_vazio, placar, Avaliador, Candidato, CasoAval, Decisao, Laco, Placar, Regras,
+    conferir_sorte, decidir_com_vazio, placar, Avaliador, Candidato, CasoAval, Decisao, Laco,
+    Placar, Regras,
 };
 
 /// Motivo da recusa quando o sub-teto do laço (36.5) acabou; compare por igualdade.
@@ -220,6 +221,8 @@ async fn rodar_paralelo(
 
     // Decide cada um contra a base única; guarda o de maior ganho.
     let recusados_antes: BTreeSet<String> = laco.recusados.clone();
+    // Todos competem pela mesma vaga: o melhor de muitos ganha por sorte com mais facilidade.
+    let variantes = recusados_antes.len() + elegiveis.len();
     let mut melhor: Option<(&Candidato, f64, Placar)> = None;
     for (c, novo) in elegiveis.into_iter().zip(placares) {
         let d = decidir_com_vazio(
@@ -233,6 +236,7 @@ async fn rodar_paralelo(
             &recusados_antes,
             r,
         );
+        let d = conferir_sorte(d, casos, &base, &novo, variantes, r);
         laco.registrar(c, &d);
         res.decisoes.push((c.id.clone(), d.clone()));
         res.placares
@@ -323,6 +327,7 @@ async fn rodar_sequencial(
             &laco.recusados,
             r,
         );
+        let d = conferir_sorte(d, casos, &base, &novo, laco.recusados.len() + 1, r);
         laco.registrar(c, &d);
         let aceito = matches!(d, Decisao::Aceito { .. });
         res.decisoes.push((c.id.clone(), d));
@@ -429,11 +434,8 @@ mod testes {
         let diario =
             crate::orcamento::OrcamentoDiario::abrir(dir.path().join("orcamento.json"), 1.0e12)
                 .expect("diário");
-        let o =
-            OrcamentoLaco::abrir(&diario, sub_teto, chrono::Utc::now().date_naive()).expect("laço");
-        // O diário só é regravado ao fechar, o que os testes não fazem.
-        std::mem::forget(dir);
-        o
+        // A pasta é apagada no fim: a reserva fica na memória e não volta a ler o arquivo.
+        OrcamentoLaco::abrir(&diario, sub_teto, chrono::Utc::now().date_naive()).expect("laço")
     }
 
     #[tokio::test]

@@ -58,15 +58,4 @@ impl Saida {
         let bytes = self.dados.iter().skip(salto).take(quant).copied().collect();
         (bytes, inicio, perdeu)
     }
-
-    /// Os últimos `n` bytes como texto (UTF-8 com perdas), sem cortar caractere no começo:
-    /// pula os bytes de continuação (0b10xxxxxx) iniciais.
-    pub fn cauda_texto(&self, n: usize) -> String {
-        let (bytes, _, _) = self.ler(self.fim().saturating_sub(n as u64), n);
-        let i = bytes
-            .iter()
-            .position(|b| b & 0xC0 != 0x80)
-            .unwrap_or(bytes.len());
-        String::from_utf8_lossy(&bytes[i..]).into_owned()
-    }
 }

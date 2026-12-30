@@ -150,6 +150,26 @@ pub fn MeuMes() -> impl IntoView {
     }
 }
 
+/// Sem resposta ainda: a linha fica marcada com "?" até a pessoa responder.
+const SEM_RESPOSTA: u8 = 9;
+
+/// Uma sugestão do uso real vira (nome, repete, digital, minutos com vírgula).
+pub fn sugestao_da_linha(v: &Value) -> Option<(String, u8, u8, String)> {
+    let nome = v["nome"].as_str()?.trim();
+    if nome.is_empty() {
+        return None;
+    }
+    let repete = v["repete"].as_u64().unwrap_or(0).min(2) as u8;
+    let digital = v["digital"].as_u64().unwrap_or(0).min(2) as u8;
+    let minutos = v["minutos_por_mes"].as_f64().unwrap_or(0.0);
+    let minutos = if minutos.is_finite() && minutos >= 0.0 {
+        minutos.to_string().replace('.', ",")
+    } else {
+        "0".to_string()
+    };
+    Some((nome.to_string(), repete, digital, minutos))
+}
+
 /// Uma tarefa sendo preenchida no formulário do mapa.
 #[derive(Clone)]
 struct Linha {
@@ -199,7 +219,93 @@ pub fn MapaAutomacao() -> impl IntoView {
         }
     });
 
+    // O que o botão "Preencher com o meu uso" trouxe: não é erro.
+    let aviso = RwSignal::new(None::<String>);
+    let preencher_uso = move |_| {
+        aviso.set(None);
+        wasm_bindgen_futures::spawn_local(async move {
+            let v = match crate::gateway_http::get_json::<Value>("/api/v1/automatizar/uso?meses=1")
+                .await
+            {
+                Ok(v) => v,
+                Err(e) => {
+                    falha.set(Some(e));
+                    return;
+                }
+            };
+            falha.set(None);
+            let sugestoes = v["sugestoes"].as_array().cloned().unwrap_or_default();
+            if sugestoes.is_empty() {
+                aviso.set(Some(
+                    crate::t!(
+                        "Nada se repetiu no último mês.",
+                        "Nothing repeated last month."
+                    )
+                    .to_string(),
+                ));
+                return;
+            }
+            let mut novas = Vec::new();
+            let mut entraram = 0;
+            linhas.update(|ls| {
+                let existentes: Vec<String> = ls
+                    .iter()
+                    .map(|l| l.nome.get_untracked().trim().to_string())
+                    .collect();
+                for sug in &sugestoes {
+                    if let Some((nome, repete, digital, minutos)) = sugestao_da_linha(sug) {
+                        if existentes.iter().any(|n| n.eq_ignore_ascii_case(&nome)) {
+                            continue;
+                        }
+                        if ls.len() + novas.len() >= 200 {
+                            break;
+                        }
+                        let id = proximo.get_value();
+                        proximo.set_value(id + 1);
+                        let l = Linha::nova(id);
+                        l.nome.set(nome);
+                        l.notas[0].set(repete);
+                        l.notas[1].set(SEM_RESPOSTA);
+                        l.notas[2].set(digital);
+                        l.notas[3].set(SEM_RESPOSTA);
+                        l.minutos.set(minutos);
+                        novas.push(l);
+                    }
+                }
+                entraram = novas.len();
+                if entraram > 0 {
+                    ls.retain(|l| !l.nome.get_untracked().trim().is_empty());
+                    ls.append(&mut novas);
+                }
+            });
+            if entraram > 0 {
+                aviso.set(Some(
+                    crate::t!(
+                        "{n} tarefa(s) entraram do seu uso. Os minutos são o tempo do zylos, não o tempo à mão.",
+                        "{n} task(s) came from your usage. The minutes are the zylos time, not the by-hand time."
+                    )
+                    .replace("{n}", &entraram.to_string()),
+                ));
+            }
+        });
+    };
+
     let calcular = move |_| {
+        if linhas.with_untracked(|ls| {
+            ls.iter().any(|l| {
+                !l.nome.get_untracked().trim().is_empty()
+                    && l.notas.iter().any(|n| n.get_untracked() == SEM_RESPOSTA)
+            })
+        }) {
+            falha.set(Some(
+                crate::t!(
+                    "Responda as perguntas marcadas com ? antes de montar o mapa.",
+                    "Answer the questions marked with ? before building the map."
+                )
+                .to_string(),
+            ));
+            return;
+        }
         let tarefas: Vec<Value> = linhas.with_untracked(|ls| {
             ls.iter()
                 .filter(|l| !l.nome.get_untracked().trim().is_empty())
@@ -272,6 +378,7 @@ pub fn MapaAutomacao() -> impl IntoView {
                                         <td><select class="input" aria-label=move || rotulo(i)
                                             on:change=move |ev| n.set(event_target_value(&ev).parse().unwrap_or(0))>
                                             {(0u8..=2).map(|v| view! { <option value=v.to_string() prop:selected=move || n.get() == v>{v}</option> }).collect_view()}
+                                            {move || (n.get() == SEM_RESPOSTA).then(|| view! { <option value="9" prop:selected=true>"?"</option> })}
                                         </select></td>
                                     }).collect_view()}
                                     <td><input class="input" inputmode="decimal" size="6" aria-label={crate::t!("Minutos por mês", "Minutes per month")}
@@ -294,8 +401,10 @@ pub fn MapaAutomacao() -> impl IntoView {
                     }>
                     {crate::t!("Mais uma tarefa", "Add a task")}
                 </button>
+                <button class="btn btn-sm" on:click=preencher_uso>{crate::t!("Preencher com o meu uso", "Fill in from my usage")}</button>
                 <button class="btn btn-sm btn-primary" on:click=calcular>{crate::t!("Montar o mapa", "Build the map")}</button>
             </div>
+            {move || aviso.get().map(|a| view! { <p class="muted" role="status">{a}</p> })}
             {move || falha.get().map(|f| view! { <p class="error-banner" role="status">{f}</p> })}
             {move || {
                 let m = mapa.get();
@@ -327,6 +436,16 @@ pub fn MapaAutomacao() -> impl IntoView {
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    #[test]
+    fn sugestao_da_linha_traz_repete_e_digital() {
+        let v = json!({"nome": "Relatório", "repete": 2, "digital": 1, "minutos_por_mes": 42.5});
+        assert_eq!(
+            sugestao_da_linha(&v),
+            Some(("Relatório".to_string(), 2, 1, "42,5".to_string()))
+        );
+        assert_eq!(sugestao_da_linha(&json!({"nome": "  "})), None);
+    }
 
     #[test]
     fn numeros_em_portugues() {

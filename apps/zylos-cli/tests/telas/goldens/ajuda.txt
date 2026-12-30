@@ -95,5 +95,6 @@ Options:
       --modelo <MODELO>              Modelo só para este pedido (`provedor/modelo`)
       --objetivo <OBJETIVO>          Condição de término (como `/objetivo`)
       --rapido [<RAPIDO>]            Modo rápido/prioridade do provedor (Anthropic e OpenAI): custa mais por token. `--rapido false` desliga o padrão do bot [possible values: true, false]
+      --a-partir-de <ID>             Começa com o resumo desta execução ou conversa sua que já terminou
   -h, --help                         Print help
   -V, --version                      Print version

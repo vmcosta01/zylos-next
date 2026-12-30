@@ -294,3 +294,4 @@ A recuperação entra sozinha na primeira volta de uma execução nova.
 | 75.2 | Corte certo e reversível: resultado de busca no formato `arquivo:linha:` é cortado só no fim, com o aviso "AMOSTRA" e o comando que devolve o resto | `crates/zylos-ferramentas/src/corte.rs`, `crates/zylos-agente/src/ccr.rs` |
 | 75.3 | Juntar erros de build repetidos com chave normalizada e contagem, sem mexer em caminho e linha | `crates/zylos-ferramentas/src/diagnosticos.rs` |
 | 76.8 | Cada papel do bot recebe só o contexto de que precisa, com aviso do que ficou de fora | `crates/zylos-agente/src/pacote_papel.rs` |
+| C10 | Conversa nova que herda a anterior: `a_partir_de` em `POST /bots/:nome/executar`, `/continuar` no chat e `--a-partir-de` na linha de comando levam os pedidos e os arquivos tocados da outra conversa | `apps/zylos-gateway/src/recuperacao_fonte.rs` |

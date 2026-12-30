@@ -8,7 +8,9 @@
 //! primeiros resultados mostra uma das mensagens que a respondem, a mesma conta do `score.py`
 //! do conjunto; os `achados-*.jsonl` que ficam na pasta estão no formato que ele lê.
 //!
-//! Com `ZYLOS_REGUA_SENTIDO=1` mede também a busca com o sentido (F89.4c), que usa o modelo local.
+//! Com `ZYLOS_REGUA_SENTIDO=1` mede também a busca com o sentido (F89.4c), que usa o modelo local,
+//! e as conversas curtas inventadas de `evals/cerebro/conversas-curtas.json`, importadas como a
+//! pessoa importa.
 
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
@@ -25,11 +27,14 @@ use zylos_cerebro::busca::{self, Lugar, Troca};
 use zylos_empresa::Loja;
 use zylos_gateway::busca_conversas::{para_mostrar, Achado, BuscaConversas};
 use zylos_gateway::identidade::Identidade;
-use zylos_gateway::threads_api::{ThreadsError, ThreadsStore, MAX_CONTENT};
+use zylos_gateway::threads_api::{ThreadsError, ThreadsStore, FORMATO_SESSAO, MAX_CONTENT};
 
 const ORIGEM: &str = "https://huggingface.co/datasets/huggingface/recall-eval/resolve/d2ae06c020a1e5b2ee07534b4ddc4b15ca4838aa";
 const ARQUIVOS: [&str; 3] = ["questions-pt.jsonl", "sessions-pt.jsonl", "traces.parquet"];
 const PRIMEIROS: usize = 8;
+const CURTAS: &str = include_str!("../evals/cerebro/conversas-curtas.json");
+/// Quantos trechos a busca única mostra quando ninguém diz quantos.
+const NA_TELA: usize = 5;
 
 type Erro = Box<dyn std::error::Error>;
 
@@ -50,6 +55,15 @@ struct Mensagem {
 #[derive(Deserialize)]
 struct Sessao {
     session_id: String,
+}
+
+/// Uma conversa curta e as perguntas que procuram por ela com outras palavras.
+#[derive(Deserialize)]
+struct Curta {
+    nome: String,
+    pessoa: String,
+    bot: String,
+    perguntas: Vec<String>,
 }
 
 #[tokio::main]
@@ -111,10 +125,13 @@ async fn main() -> Result<(), Erro> {
         println!("{:.1?} por pergunta, com o sentido\n", media(inicio));
         notas.push(("sentido", pelo_sentido));
     }
+    if com_sentido {
+        medir_curtas(&quem, &loja).await?;
+    }
     for (nome, achados) in notas {
         let mut na_lista_unica = Vec::new();
         for (p, a) in perguntas.iter().zip(&achados) {
-            na_lista_unica.push(pela_lista_unica(&p.question, a).await);
+            na_lista_unica.push(pela_lista_unica(&p.question, a, PRIMEIROS).await);
         }
         for (nome, achados) in [
             (nome.to_string(), achados),
@@ -125,6 +142,58 @@ async fn main() -> Result<(), Erro> {
             println!("{nome}: {nota}");
         }
     }
+    Ok(())
+}
+
+/// Procura cada conversa curta com as palavras das perguntas dela, que não são as da conversa.
+async fn medir_curtas(quem: &Identidade, loja: &Loja) -> Result<(), Erro> {
+    let curtas: Vec<Curta> = serde_json::from_str(CURTAS)?;
+    let threads = ThreadsStore::open(":memory:").map_err(falha)?;
+    for c in &curtas {
+        let pacote = json!({
+            "formato": FORMATO_SESSAO,
+            "nome": c.nome,
+            "mensagens": [
+                {"role": "user", "content": c.pessoa},
+                {"role": "assistant", "content": c.bot},
+            ],
+        });
+        threads
+            .importar(quem, serde_json::from_value(pacote)?)
+            .map_err(falha)?;
+    }
+    let busca = BuscaConversas::open(":memory:")?
+        .com_sentido(zylos_rag::desta_maquina(&|n| std::env::var(n).ok()));
+    busca.buscar_pergunta(loja, &threads, quem, "primeira busca", None, 1)?;
+    busca.calcular_vetores(false).await?;
+
+    let (mut primeiras, mut na_tela, mut total) = (0, 0, 0);
+    for c in &curtas {
+        for pergunta in &c.perguntas {
+            let vetor = busca.vetor_da_pergunta(pergunta).await;
+            let vetor = vetor.ok_or("a pergunta não virou vetor")?;
+            let achados =
+                busca.buscar_pergunta(loja, &threads, quem, pergunta, Some(&vetor), 30)?;
+            let achados = para_mostrar(achados);
+            let lista = pela_lista_unica(pergunta, &achados, curtas.len()).await;
+            let posicao = |lista: &[Achado]| lista.iter().position(|a| a.titulo == c.nome);
+            let na_lista = posicao(&lista);
+            total += 1;
+            primeiras += usize::from(na_lista == Some(0));
+            na_tela += usize::from(na_lista.is_some_and(|p| p < NA_TELA));
+            if na_lista != Some(0) {
+                let lugar = |p: Option<usize>| p.map_or("fora".into(), |p| format!("{}º", p + 1));
+                println!(
+                    "  {} na busca, {} na lista única: {pergunta}",
+                    lugar(posicao(&achados)),
+                    lugar(na_lista)
+                );
+            }
+        }
+    }
+    println!(
+        "curtas: {na_tela} de {total} entre os {NA_TELA} primeiros; {primeiras} no primeiro\n"
+    );
     Ok(())
 }
 
@@ -163,9 +232,9 @@ impl Lugar for Conversas {
 }
 
 /// Os achados na ordem em que a tela do caderno mostra: a da busca única (F89.4).
-async fn pela_lista_unica(pergunta: &str, achados: &[Achado]) -> Vec<Achado> {
+async fn pela_lista_unica(pergunta: &str, achados: &[Achado], limite: usize) -> Vec<Achado> {
     let lugares: [Arc<dyn Lugar>; 1] = [Arc::new(Conversas(achados.to_vec()))];
-    let lista = busca::buscar(&lugares, pergunta, None, PRIMEIROS).await;
+    let lista = busca::buscar(&lugares, pergunta, None, limite).await;
     let ids = lista.achados.iter().map(|u| &u.id);
     ids.filter_map(|id| achados.iter().find(|a| a.mensagem == *id).cloned())
         .collect()

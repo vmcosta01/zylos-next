@@ -27,7 +27,7 @@ fn ate_fechar(s: &str, ini: usize) -> Option<&str> {
 
 /// O código sem o módulo de testes e sem linhas de comentário (exemplos em doc não contam).
 fn sem_testes(s: &str) -> String {
-    let s = match s.find("#[cfg(test)]") {
+    let s = match s.find("\n#[cfg(test)]\nmod ") {
         Some(i) => &s[..i],
         None => s,
     };

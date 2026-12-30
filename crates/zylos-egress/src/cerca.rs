@@ -110,6 +110,7 @@ fn limpar_origem(o: &str) -> String {
         .collect()
 }
 
+// peça solta: os testes do agente conferem o que ficou dentro da cerca
 /// Conta onde a cerca de `marcador` abre e fecha no texto. Serve para os testes e para
 /// auditoria: num texto bem formado há exatamente uma abertura e um fechamento, e o que está
 /// entre eles é o dado inteiro.

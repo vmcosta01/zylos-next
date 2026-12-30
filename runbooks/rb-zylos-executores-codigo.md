@@ -100,6 +100,7 @@ curl -s http://127.0.0.1:3000/api/v1/sistema/executores
 |---|---|---|
 | `doutor` mostra `[--] docker: ...` | Docker parado/ausente | Normal sem Docker; a escada cai no WASM. Com Docker certo aparece `[ok] docker: o daemon do Docker respondeu (contêineres Linux)` |
 | `doutor` mostra `[--] podman` com "como ligar: rode `podman machine start`" | Máquina do Podman parada | Rodar o comando sugerido ou ficar no WASM |
+| `[--] podman` com "mudou desde que o zylos abriu" | O arquivo do Podman foi trocado com o zylos aberto | Se você atualizou o Podman, fechar e abrir o zylos; se não, conferir quem trocou o programa |
 | Docker recusado no Windows | Docker Desktop em modo de contêineres Windows | Trocar para contêineres Linux ou ficar no WASM |
 | Primeira execução WASM lenta (~74 s em debug) | Download + compilação do runtime | Esperado; as seguintes usam o cache `.cwasm` (~8 s em debug) |
 | `ModuleNotFoundError` / `import numpy` falha | CPython WASI sem extensões nativas | Usar Docker/Podman/WSL para bibliotecas nativas; a mensagem diz o que fazer |
@@ -211,6 +212,7 @@ Quem encerra o que um comando, um agente externo ou um servidor abriu é `crates
 
 - O código não tem rede e tem tempo e memória limitados.
 - O espaço de trabalho aparece como `/work` nos executores que montam pasta.
+- No Docker e no Podman, o código do pedido e a saída dele ficam em `/zylos-exec`, fora de `/work`: uma busca na pasta do projeto acha só os arquivos dele.
 - No executor nativo, a pasta de trabalho é a pasta atual e a variável `ZYLOS_WORK`.
 - O WSL tem isolamento mais fraco que o de um contêiner. Por isso `codigo.executar_wsl` pede aprovação.
 - O WASM só roda a biblioteca padrão do Python e o JavaScript do QuickJS-ng.

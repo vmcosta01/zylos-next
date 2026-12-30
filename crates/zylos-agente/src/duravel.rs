@@ -16,6 +16,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 use zylos_ferramentas::{Efeito, Registro};
@@ -41,6 +42,80 @@ pub enum ErroBanco {
     /// A ficha mudou desde a leitura: outro processo assumiu a execução (72.5).
     #[error("a execução {0} foi assumida por outro processo")]
     PerdeuPosse(String),
+}
+
+/// Início e fim.
+type Intervalo = (DateTime<Utc>, DateTime<Utc>);
+
+/// O tempo de trabalho de uma execução ("O que automatizar", F47.2).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Tempo {
+    pub id: String,
+    pub conversa: Option<String>,
+    pub tarefa: String,
+    pub criada_em: chrono::DateTime<chrono::Utc>,
+    pub segundos: f64,
+}
+
+impl Tempo {
+    /// `None`: não é uma tarefa que a pessoa pediu e que pode aparecer.
+    pub fn de(e: &Execucao) -> Option<Tempo> {
+        if !e.estado.terminou() || e.pai_id.is_some() || e.aninhada {
+            return None;
+        }
+        if e.escolha.temporaria || e.escolha.texto_de_fora {
+            return None;
+        }
+        let mut intervalos = Vec::new();
+        for p in &e.passos {
+            let Some(fim) = p.fim else { continue };
+            match p.tipo {
+                TipoPasso::Pensamento => intervalos.push((p.inicio, fim)),
+                TipoPasso::Ferramenta
+                    if p.ferramenta().is_none_or(|f| f.nome != "humano.perguntar") =>
+                {
+                    intervalos.push((p.inicio, fim));
+                }
+                _ => {}
+            }
+        }
+        Some(Tempo {
+            id: e.id.clone(),
+            conversa: e.conversa_id.clone(),
+            tarefa: e.tarefa.clone(),
+            criada_em: e.criada_em,
+            segundos: segundos_ativos(intervalos),
+        })
+    }
+}
+
+fn segundos_ativos(intervalos: Vec<Intervalo>) -> f64 {
+    let mut ordenados: Vec<_> = intervalos
+        .into_iter()
+        .filter(|(inicio, fim)| fim >= inicio)
+        .collect();
+    ordenados.sort_by_key(|(inicio, _)| *inicio);
+    let mut total = 0;
+    let mut atual: Option<Intervalo> = None;
+    for (inicio, fim) in ordenados {
+        match &mut atual {
+            Some((_, fim_atual)) if &inicio <= fim_atual => {
+                if fim > *fim_atual {
+                    *fim_atual = fim;
+                }
+            }
+            _ => {
+                if let Some((inicio_atual, fim_atual)) = atual.take() {
+                    total += (fim_atual - inicio_atual).num_milliseconds();
+                }
+                atual = Some((inicio, fim));
+            }
+        }
+    }
+    if let Some((inicio, fim)) = atual {
+        total += (fim - inicio).num_milliseconds();
+    }
+    total as f64 / 1000.0
 }
 
 /// O que o resumo do mês precisa de uma execução gravada.
@@ -404,6 +479,72 @@ impl Banco {
         Ok(v)
     }
 
+    /// O tempo de trabalho de cada execução do tenant criada desde `desde`, inclusive das
+    /// que já saíram da memória ("O que automatizar", F47.2).
+    pub fn tempos_desde(
+        &self,
+        tenant: &str,
+        dono: &str,
+        desde: DateTime<Utc>,
+    ) -> Result<Vec<Tempo>, ErroBanco> {
+        let c = self.conn();
+        // A conta dos passos fica no SQLite: o corpo traz também a conversa inteira.
+        let mut q = c.prepare(
+            "WITH e AS (
+                 SELECT id, conversa_id, criada_em,
+                        CASE WHEN json_valid(corpo_json) THEN corpo_json ELSE '{}' END AS corpo
+                 FROM execucoes
+                 WHERE tenant = ?1 AND dono = ?2 AND criada_em >= ?3
+                   AND estado IN ('concluida', 'falhou', 'cancelada')
+             )
+             SELECT e.id, e.conversa_id, e.criada_em, json_extract(e.corpo, '$.tarefa'),
+                    json_extract(p.value, '$.inicio'), json_extract(p.value, '$.fim')
+             FROM e LEFT JOIN json_each(e.corpo, '$.passos') p
+               ON json_extract(p.value, '$.fim') IS NOT NULL
+              AND (json_extract(p.value, '$.tipo') = 'pensamento'
+                   OR (json_extract(p.value, '$.tipo') = 'ferramenta'
+                       AND json_extract(p.value, '$.detalhe.nome') IS NOT 'humano.perguntar'))
+             WHERE json_extract(e.corpo, '$.tarefa') IS NOT NULL
+               AND json_extract(e.corpo, '$.pai_id') IS NULL
+               AND json_extract(e.corpo, '$.aninhada') IS NOT 1
+               AND json_extract(e.corpo, '$.escolha.temporaria') IS NOT 1
+               AND json_extract(e.corpo, '$.escolha.texto_de_fora') IS NOT 1
+             ORDER BY e.criada_em, e.id",
+        )?;
+        let data = |t: String| DateTime::parse_from_rfc3339(&t).map(|d| d.with_timezone(&Utc));
+        let mut achados: Vec<(Tempo, Vec<Intervalo>)> = Vec::new();
+        let mut linhas = q.query(params![tenant, dono, desde.to_rfc3339()])?;
+        while let Some(r) = linhas.next()? {
+            let id: String = r.get(0)?;
+            if achados.last().is_none_or(|(t, _)| t.id != id) {
+                let Ok(criada_em) = data(r.get(2)?) else {
+                    continue;
+                };
+                let tempo = Tempo {
+                    id,
+                    conversa: r.get(1)?,
+                    tarefa: r.get(3)?,
+                    criada_em,
+                    segundos: 0.0,
+                };
+                achados.push((tempo, Vec::new()));
+            }
+            let (inicio, fim): (Option<String>, Option<String>) = (r.get(4)?, r.get(5)?);
+            if let (Some(Ok(inicio)), Some(Ok(fim)), Some((_, intervalos))) =
+                (inicio.map(data), fim.map(data), achados.last_mut())
+            {
+                intervalos.push((inicio, fim));
+            }
+        }
+        Ok(achados
+            .into_iter()
+            .map(|(t, intervalos)| Tempo {
+                segundos: segundos_ativos(intervalos),
+                ..t
+            })
+            .collect())
+    }
+
     /// Os contadores de cada execução do tenant criada desde `desde`, inclusive das que já
     /// saíram da memória ("Meu mês", F47.7).
     pub fn contadores_desde(
@@ -439,6 +580,30 @@ impl Banco {
             |r| r.get(0),
         )?;
         Ok(n > 0)
+    }
+
+    /// A execução terminada mais nova do tenant e do dono, com `id` ou
+    /// `conversa_id` igual a `chave`. `None` quando não há nenhuma.
+    pub fn ultima_de(
+        &self,
+        tenant: &str,
+        dono: &str,
+        chave: &str,
+    ) -> Result<Option<Execucao>, ErroBanco> {
+        let linha = self.conn().query_row(
+            "SELECT corpo_json FROM execucoes
+             WHERE tenant = ?1 AND dono = ?2
+               AND (id = ?3 OR conversa_id = ?3)
+               AND estado IN ('concluida', 'falhou', 'cancelada')
+             ORDER BY atualizada_em DESC LIMIT 1",
+            params![tenant, dono, chave],
+            |r| r.get::<_, String>(0),
+        );
+        match linha {
+            Ok(corpo) => Ok(Some(serde_json::from_str(&corpo)?)),
+            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+            Err(e) => Err(e.into()),
+        }
     }
 
     /// Grava eventos AG-UI, cada um com a sua posição (0 = primeiro). As prévias de aprovação
@@ -1108,6 +1273,7 @@ pub fn preparar_retomada(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Passo;
     use crate::PedidoExecucao;
     use zylos_pensar::conversa::Parte;
 
@@ -1122,6 +1288,28 @@ mod tests {
             conversa_id: None,
             espaco_modo: Default::default(),
         })
+    }
+
+    #[test]
+    fn ultima_de_por_id_e_por_conversa() {
+        let banco = Banco::em_memoria().unwrap();
+        let mut velha = execucao();
+        velha.id = "e-velha".into();
+        velha.conversa_id = Some("c-1".into());
+        velha.tenant = "t".into();
+        velha.dono = "d".into();
+        velha.estado = EstadoExecucao::Concluida;
+        velha.atualizada_em = Utc::now();
+        let mut nova = velha.clone();
+        nova.id = "e-nova".into();
+        nova.atualizada_em = velha.atualizada_em + chrono::Duration::days(1);
+        banco.salvar(&velha).unwrap();
+        banco.salvar(&nova).unwrap();
+        let achada = banco.ultima_de("t", "d", "e-velha").unwrap().unwrap();
+        assert_eq!(achada.id, "e-velha");
+        let achada = banco.ultima_de("t", "d", "c-1").unwrap().unwrap();
+        assert_eq!(achada.id, "e-nova");
+        assert!(banco.ultima_de("t", "outro", "c-1").unwrap().is_none());
     }
 
     fn chamada(id: &str, nome: &str) -> ChamadaFerramenta {
@@ -1415,6 +1603,108 @@ mod tests {
             .concluir(&k, &Ok(zylos_ferramentas::Saida::texto("ok")))
             .unwrap();
         assert_eq!(ver(), ("concluido", false));
+    }
+
+    #[test]
+    fn tempos_desde_soma_sem_duplicar_e_ignora_humano_perguntar() {
+        let b = Banco::em_memoria().unwrap();
+        let mut e = execucao();
+        e.tenant = "t1".into();
+        e.dono = "d1".into();
+        e.estado = EstadoExecucao::Concluida;
+        let base = chrono::Utc::now() - chrono::Duration::hours(1);
+        let passo = |numero: u32,
+                     tipo: TipoPasso,
+                     inicio: DateTime<Utc>,
+                     fim: DateTime<Utc>,
+                     nome: &str| Passo {
+            numero,
+            tipo,
+            inicio,
+            fim: Some(fim),
+            uso: None,
+            custo_usd: None,
+            detalhe: json!({"nome": nome}),
+        };
+        e.passos.push(passo(
+            0,
+            TipoPasso::Pensamento,
+            base,
+            base + chrono::Duration::seconds(10),
+            "pensar",
+        ));
+        e.passos.push(passo(
+            1,
+            TipoPasso::Ferramenta,
+            base + chrono::Duration::seconds(5),
+            base + chrono::Duration::seconds(15),
+            "ler",
+        ));
+        e.passos.push(passo(
+            2,
+            TipoPasso::Ferramenta,
+            base + chrono::Duration::seconds(20),
+            base + chrono::Duration::seconds(30),
+            "humano.perguntar",
+        ));
+        e.passos.push(passo(
+            3,
+            TipoPasso::Ferramenta,
+            base + chrono::Duration::seconds(40),
+            base + chrono::Duration::seconds(35),
+            "ler",
+        ));
+        b.salvar(&e).unwrap();
+        let v = b
+            .tempos_desde("t1", "d1", base - chrono::Duration::hours(1))
+            .unwrap();
+        assert_eq!(v.len(), 1);
+        assert_eq!(v[0].id, e.id);
+        assert_eq!(v[0].segundos, 15.0);
+        assert_eq!(v[0], Tempo::de(&e).unwrap());
+    }
+
+    #[test]
+    fn tempos_desde_deixa_fora_subagente_temporaria_e_outro_dono() {
+        let b = Banco::em_memoria().unwrap();
+        let mut e = execucao();
+        e.tenant = "t1".into();
+        e.dono = "d1".into();
+        e.estado = EstadoExecucao::Concluida;
+        let base = chrono::Utc::now() - chrono::Duration::hours(1);
+        e.passos.push(Passo {
+            numero: 0,
+            tipo: TipoPasso::Pensamento,
+            inicio: base,
+            fim: Some(base + chrono::Duration::seconds(10)),
+            uso: None,
+            custo_usd: None,
+            detalhe: json!({"nome": "pensar"}),
+        });
+        b.salvar(&e).unwrap();
+        let mut sub = execucao();
+        sub.tenant = "t1".into();
+        sub.dono = "d1".into();
+        sub.estado = EstadoExecucao::Concluida;
+        sub.pai_id = Some(e.id.clone());
+        b.salvar(&sub).unwrap();
+        let mut temp = execucao();
+        temp.tenant = "t1".into();
+        temp.dono = "d1".into();
+        temp.estado = EstadoExecucao::Concluida;
+        temp.escolha.temporaria = true;
+        b.salvar(&temp).unwrap();
+        let mut outro = execucao();
+        outro.tenant = "t1".into();
+        outro.dono = "d2".into();
+        outro.estado = EstadoExecucao::Concluida;
+        b.salvar(&outro).unwrap();
+        let v = b
+            .tempos_desde("t1", "d1", base - chrono::Duration::hours(1))
+            .unwrap();
+        assert_eq!(v.len(), 1);
+        assert_eq!(v[0].id, e.id);
+        assert_eq!(v[0].segundos, 10.0);
     }
 
     #[test]
