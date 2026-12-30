@@ -150,6 +150,8 @@ impl Pc {
         adb::shell("input tap 400 700").await?;
         chegou(&anotador, "botao left false").await?;
         adb::tocar("Atalhos").await?;
+        // Antes de o painel abrir, "Esc" acharia o "Já escolhi" da página de trás.
+        adb::esperar_texto("Menu Iniciar", LENTO).await?;
         adb::tocar("Esc").await?;
         chegou(&anotador, "tecla Escape false").await?;
         adb::tocar("Trazer texto copiado").await?;
