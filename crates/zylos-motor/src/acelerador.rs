@@ -61,6 +61,59 @@ pub trait Placa: Send + Sync {
     fn suporta(&self, tipo: TipoBloco) -> bool;
     /// Copia a matriz para a placa.
     fn subir(&self, m: &MatrizBlocos) -> Result<Arc<dyn MatrizNaPlaca>, ErroPlaca>;
+    /// Monta na placa uma camada GDN inteira (projeções já na placa, conv,
+    /// recorrência e porta), com o estado morando nela. O padrão: não sabe.
+    fn subir_gdn(&self, _partes: &PartesGdn<'_>) -> Result<Arc<dyn GdnNaPlaca>, ErroPlaca> {
+        Err(ErroPlaca::Indisponivel("esta placa não roda o GDN".into()))
+    }
+}
+
+/// O que a placa precisa para montar uma camada GDN (veja [`Placa::subir_gdn`]).
+pub struct PartesGdn<'a> {
+    /// Dimensão do modelo.
+    pub dim: usize,
+    /// Cabeças de chave/consulta.
+    pub hk: usize,
+    /// Cabeças de valor.
+    pub hv: usize,
+    /// Dimensão da chave.
+    pub dk: usize,
+    /// Dimensão do valor.
+    pub dv: usize,
+    /// Cabeça K = `h % hk` (GGUF) em vez de `h / (hv / hk)`.
+    pub layout_gguf: bool,
+    /// Épsilon das normas.
+    pub eps: f32,
+    /// Pesos da conv, 4 por canal.
+    pub conv: &'a [f32],
+    /// Log dos decaimentos, por cabeça v.
+    pub a_log: &'a [f32],
+    /// Viés do decaimento, por cabeça v.
+    pub dt_bias: &'a [f32],
+    /// Peso do RMSNorm da saída (`dv`).
+    pub w_norm: &'a [f32],
+    /// Projeções na placa: qkv, z, a, b e saída.
+    pub projecoes: [Arc<dyn MatrizNaPlaca>; 5],
+}
+
+/// Camada GDN morando na placa. O estado (histórico da conv e matrizes S) de
+/// UMA conversa fica nela, marcado com o `dono` que o carregou; outra
+/// conversa só a usa depois que o dono descarregar.
+pub trait GdnNaPlaca: Send + Sync {
+    /// Bytes ocupados na placa, além das projeções.
+    fn bytes(&self) -> usize;
+    /// Sobe o estado de `dono`. `Ok(false)`: a camada está com outro dono, e
+    /// quem chamou segue na CPU.
+    fn carregar(&self, dono: u64, historico: &[f32], s: &[f32]) -> Result<bool, ErroPlaca>;
+    /// Desce o estado de `dono` e libera a camada.
+    fn descarregar(&self, dono: u64, historico: &mut [f32], s: &mut [f32])
+        -> Result<(), ErroPlaca>;
+    /// Uma palavra: `x` (entrada da mistura, `dim`) -> saída de `w_out` (`dim`).
+    fn passo(&self, dono: u64, x: &[f32]) -> Result<Vec<f32>, ErroPlaca>;
+    /// Copia o estado de `dono` para a RAM sem liberar a camada.
+    fn copiar(&self, dono: u64, historico: &mut [f32], s: &mut [f32]) -> Result<(), ErroPlaca>;
+    /// Libera a camada sem descer o estado (o dono foi jogado fora).
+    fn soltar(&self, dono: u64);
 }
 
 /// Matriz guardada na placa.
@@ -78,6 +131,11 @@ pub trait MatrizNaPlaca: Send + Sync {
     /// [`Self::matvec`] para cada um.
     fn matmat(&self, xs: &[&[f32]]) -> Result<Vec<Vec<f32>>, ErroPlaca> {
         xs.iter().map(|x| self.matvec(x)).collect()
+    }
+    /// A matriz concreta, para a própria placa reconhecer as suas (o GDN na
+    /// placa encadeia as projeções sem descer à RAM).
+    fn como_any(&self) -> Option<&dyn std::any::Any> {
+        None
     }
 }
 
@@ -139,6 +197,8 @@ struct Registro {
     /// Memória que ainda pode ser usada (já sem a folga).
     restante: usize,
     matrizes: std::collections::HashMap<u64, Arc<dyn MatrizNaPlaca>>,
+    /// Camadas GDN na placa, pela identidade da projeção qkv.
+    gdns: std::collections::HashMap<u64, Arc<dyn GdnNaPlaca>>,
     ocupacao: Ocupacao,
 }
 
@@ -167,6 +227,7 @@ pub fn instalar(placa: Arc<dyn Placa>, plano: Plano) -> Result<(), ErroPlaca> {
             .saturating_sub(plano.folga_bytes)
             .min(plano.maximo_bytes),
         matrizes: std::collections::HashMap::new(),
+        gdns: std::collections::HashMap::new(),
         ocupacao: Ocupacao::default(),
     });
     Ok(())
@@ -211,6 +272,94 @@ pub fn oferecer(m: &MatrizBlocos) -> bool {
             false
         }
     }
+}
+
+/// Oferece uma camada GDN inteira. Sobe as projeções que ainda não estão na
+/// placa (mesmo as pequenas: aqui elas evitam idas e voltas) e monta a camada
+/// com o estado nela. Devolve `true` quando subiu; senão tudo segue como antes.
+pub fn oferecer_gdn(p: &crate::gdn::PesosGdnMotor) -> bool {
+    let mut guarda = escrever_registro();
+    let Some(r) = guarda.as_mut() else {
+        return false;
+    };
+    let lineares = [&p.w_qkv, &p.w_z, &p.w_a, &p.w_b, &p.w_out];
+    let mut matrizes = Vec::with_capacity(5);
+    for l in lineares {
+        match l {
+            crate::linear::Linear::Blocos(m) => matrizes.push(m),
+            _ => return false,
+        }
+    }
+    let chave = matrizes[0].id();
+    if r.gdns.contains_key(&chave) {
+        return true;
+    }
+    let mut projecoes: Vec<Arc<dyn MatrizNaPlaca>> = Vec::with_capacity(5);
+    let mut novas: Vec<(u64, Arc<dyn MatrizNaPlaca>, usize)> = Vec::new();
+    let mut gasto = 0usize;
+    for m in &matrizes {
+        if let Some(na) = r.matrizes.get(&m.id()) {
+            projecoes.push(Arc::clone(na));
+            continue;
+        }
+        if !r.placa.suporta(m.tipo()) || gasto + m.bytes() > r.restante {
+            r.ocupacao.recusadas += 1;
+            return false;
+        }
+        match r.placa.subir(m) {
+            Ok(na) => {
+                gasto += m.bytes();
+                novas.push((m.id(), Arc::clone(&na), m.bytes()));
+                projecoes.push(na);
+            }
+            Err(_) => {
+                r.ocupacao.recusadas += 1;
+                return false;
+            }
+        }
+    }
+    let Ok(projecoes) = <[Arc<dyn MatrizNaPlaca>; 5]>::try_from(projecoes) else {
+        return false;
+    };
+    let partes = PartesGdn {
+        dim: p.dim,
+        hk: p.hk,
+        hv: p.hv,
+        dk: p.dk,
+        dv: p.dv,
+        layout_gguf: matches!(p.layout, crate::gdn::LayoutGdn::Gguf),
+        eps: p.eps,
+        conv: &p.conv,
+        a_log: &p.a_log,
+        dt_bias: &p.dt_bias,
+        w_norm: &p.w_norm,
+        projecoes,
+    };
+    match r.placa.subir_gdn(&partes) {
+        Ok(gdn) if gasto + gdn.bytes() <= r.restante => {
+            r.restante -= gasto + gdn.bytes();
+            r.ocupacao.bytes += gasto + gdn.bytes();
+            r.ocupacao.matrizes += novas.len();
+            for (id, na, _) in novas {
+                r.matrizes.insert(id, na);
+            }
+            r.gdns.insert(chave, gdn);
+            true
+        }
+        _ => {
+            r.ocupacao.recusadas += 1;
+            false
+        }
+    }
+}
+
+/// A camada GDN de `p` na placa, se subiu.
+pub fn gdn_na_placa(p: &crate::gdn::PesosGdnMotor) -> Option<Arc<dyn GdnNaPlaca>> {
+    let crate::linear::Linear::Blocos(m) = &p.w_qkv else {
+        return None;
+    };
+    let guarda = ler_registro();
+    guarda.as_ref()?.gdns.get(&m.id()).cloned()
 }
 
 /// `true` quando `m` está na placa (o chamador não precisa dividir a conta

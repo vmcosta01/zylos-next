@@ -160,7 +160,14 @@ fn ler_bloco(
         por_camada(&camada.hc_atencao, &mut res, tarefas, |xs| {
             match &camada.mistura {
                 MisturaMotor::Gdn(p) => cronometro::medir(Parte::Gdn, || {
-                    Ok(gdn_em_bloco(p, do_estado(&mut e.gdn, idx)?, xs, tarefas)?.0)
+                    let estado = do_estado(&mut e.gdn, idx)?;
+                    // Uma palavra, com a camada na placa: o estado mora lá.
+                    if let ([x], Some(g)) = (xs, crate::acelerador::gdn_na_placa(p)) {
+                        if let Some(y) = estado.passo_na_placa(&g, x)? {
+                            return Ok(vec![y]);
+                        }
+                    }
+                    Ok(gdn_em_bloco(p, estado, xs, tarefas)?.0)
                 }),
                 MisturaMotor::Atencao(p) => cronometro::medir(Parte::Atencao, || {
                     atencao::passo_lote(p, do_estado(&mut e.kv, idx)?, xs, posicao0, tarefas)

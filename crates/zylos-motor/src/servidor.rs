@@ -279,6 +279,11 @@ impl Gerador for GeradorTronco {
                 return;
             }
         }
+        // O que mora na placa volta para a RAM antes de ser guardado.
+        if self.estado.trazer_da_placa().is_err() {
+            self.zerar();
+            return;
+        }
         let fim = Fim {
             // Sem SSD, o nome não serve para nada.
             conversa: conversa

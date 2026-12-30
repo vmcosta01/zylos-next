@@ -282,7 +282,7 @@ fn montar_gdn<R: std::io::Read + std::io::Seek>(
     let dt_bias = l.vetor(&format!("{p}ssm_dt.bias"), c.hv)?;
     let w_norm = l.vetor(&format!("{p}ssm_norm.weight"), c.dv)?;
     let w_out = l.linear(&format!("{p}ssm_out.weight"), c.dim, c.hv * c.dv)?;
-    Ok(PesosGdnMotor {
+    let pesos = PesosGdnMotor {
         dim: c.dim,
         hk: c.hk,
         hv: c.hv,
@@ -299,7 +299,10 @@ fn montar_gdn<R: std::io::Read + std::io::Seek>(
         w_norm,
         w_out,
         eps: c.eps,
-    })
+    };
+    // Com uma placa instalada, a camada inteira (e o estado dela) mora lá.
+    crate::acelerador::oferecer_gdn(&pesos);
+    Ok(pesos)
 }
 
 /// Converte os valores `ssm_a` do arquivo (que guardam `-exp(A_log)`) em

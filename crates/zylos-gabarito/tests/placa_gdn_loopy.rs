@@ -1,0 +1,232 @@
+//! Camada GDN inteira "na placa": a placa falsa faz a mesma conta da CPU, com
+//! o estado guardado nela. A escrita palavra por palavra tem de dar os mesmos
+//! logits da CPU, o estado tem de voltar igual à RAM, e uma segunda conversa
+//! não pode usar o estado da primeira. Binário à parte: o registro da placa
+//! vale para o processo inteiro.
+#![allow(clippy::unwrap_used, reason = "teste")]
+use std::io::Cursor;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+
+use loopy_gguf::{build_mini_qwen4_gguf, MiniQwen4Spec};
+use zylos_motor::acelerador::{
+    desinstalar, instalar, ErroPlaca, GdnNaPlaca, MatrizNaPlaca, PartesGdn, Placa, Plano,
+    TIPOS_DA_PLACA,
+};
+use zylos_motor::blocos::{MatrizBlocos, TipoBloco};
+use zylos_motor::carregador::{ConfigQwen4, Leitor};
+use zylos_motor::gdn::{recorrer, EntradaGdn, EstadoGdnMotor, LayoutGdn, PesosGdnMotor};
+use zylos_motor::leitura::escrever;
+use zylos_motor::linear::Linear;
+use zylos_motor::montagem::montar;
+use zylos_motor::tronco::{passo, EstadoMotor};
+
+struct PlacaFalsa {
+    carregados: Arc<AtomicUsize>,
+}
+struct MatrizFalsa(MatrizBlocos);
+
+impl MatrizNaPlaca for MatrizFalsa {
+    fn linhas(&self) -> usize {
+        self.0.linhas()
+    }
+    fn colunas(&self) -> usize {
+        self.0.colunas()
+    }
+    fn bytes(&self) -> usize {
+        self.0.bytes()
+    }
+    fn matvec(&self, x: &[f32]) -> Result<Vec<f32>, ErroPlaca> {
+        let mut linha = vec![0.0f32; self.0.colunas()];
+        let mut y = Vec::with_capacity(self.0.linhas());
+        for i in 0..self.0.linhas() {
+            self.0
+                .linha(i, &mut linha)
+                .map_err(|e| ErroPlaca::Driver(format!("{e:?}")))?;
+            let mut soma = 0.0f32;
+            for (w, v) in linha.iter().zip(x) {
+                soma += w * v;
+            }
+            y.push(soma);
+        }
+        Ok(y)
+    }
+}
+
+/// GDN "na placa": projeções pela matriz falsa e recorrência da CPU sobre um
+/// estado que só ela guarda.
+struct GdnFalso {
+    pesos: PesosGdnMotor,
+    proj: [Arc<dyn MatrizNaPlaca>; 5],
+    estado: Mutex<Option<EstadoGdnMotor>>,
+    dono: AtomicU64,
+    carregados: Arc<AtomicUsize>,
+}
+
+impl GdnNaPlaca for GdnFalso {
+    fn bytes(&self) -> usize {
+        1 << 20
+    }
+    fn carregar(&self, dono: u64, historico: &[f32], s: &[f32]) -> Result<bool, ErroPlaca> {
+        if self
+            .dono
+            .compare_exchange(0, dono, Ordering::SeqCst, Ordering::SeqCst)
+            .is_err()
+        {
+            return Ok(false);
+        }
+        let p = &self.pesos;
+        let canais = 2 * p.hk * p.dk + p.hv * p.dv;
+        let e = EstadoGdnMotor::de_partes(historico.to_vec(), s.to_vec(), canais, p.hv, p.dk, p.dv)
+            .unwrap();
+        *self.estado.lock().unwrap() = Some(e);
+        self.carregados.fetch_add(1, Ordering::Relaxed);
+        Ok(true)
+    }
+    fn descarregar(&self, dono: u64, h: &mut [f32], s: &mut [f32]) -> Result<(), ErroPlaca> {
+        self.copiar(dono, h, s)?;
+        self.soltar(dono);
+        Ok(())
+    }
+    fn copiar(&self, dono: u64, h: &mut [f32], s: &mut [f32]) -> Result<(), ErroPlaca> {
+        assert_eq!(
+            self.dono.load(Ordering::SeqCst),
+            dono,
+            "estado de outro dono"
+        );
+        let guarda = self.estado.lock().unwrap();
+        let e = guarda.as_ref().unwrap();
+        h.copy_from_slice(e.conv());
+        s.copy_from_slice(e.s());
+        Ok(())
+    }
+    fn soltar(&self, dono: u64) {
+        let _ = self
+            .dono
+            .compare_exchange(dono, 0, Ordering::SeqCst, Ordering::SeqCst);
+    }
+    fn passo(&self, dono: u64, x: &[f32]) -> Result<Vec<f32>, ErroPlaca> {
+        assert_eq!(
+            self.dono.load(Ordering::SeqCst),
+            dono,
+            "passo de outro dono"
+        );
+        let ent = EntradaGdn {
+            qkv: self.proj[0].matvec(x)?,
+            z: self.proj[1].matvec(x)?,
+            a: self.proj[2].matvec(x)?,
+            b: self.proj[3].matvec(x)?,
+        };
+        let mut guarda = self.estado.lock().unwrap();
+        let norma = recorrer(&self.pesos, guarda.as_mut().unwrap(), &ent).unwrap();
+        self.proj[4].matvec(&norma)
+    }
+}
+
+impl Placa for PlacaFalsa {
+    fn nome(&self) -> String {
+        "falsa".into()
+    }
+    fn memoria(&self) -> Result<(usize, usize), ErroPlaca> {
+        Ok((1 << 30, 1 << 30))
+    }
+    fn suporta(&self, tipo: TipoBloco) -> bool {
+        TIPOS_DA_PLACA.contains(&tipo)
+    }
+    fn subir(&self, m: &MatrizBlocos) -> Result<Arc<dyn MatrizNaPlaca>, ErroPlaca> {
+        Ok(Arc::new(MatrizFalsa(m.clone())))
+    }
+    fn subir_gdn(&self, p: &PartesGdn<'_>) -> Result<Arc<dyn GdnNaPlaca>, ErroPlaca> {
+        let vazio = || Linear::f32(&[0.0; 1], 1, 1).unwrap();
+        let pesos = PesosGdnMotor {
+            dim: p.dim,
+            hk: p.hk,
+            hv: p.hv,
+            dk: p.dk,
+            dv: p.dv,
+            layout: if p.layout_gguf {
+                LayoutGdn::Gguf
+            } else {
+                LayoutGdn::Safetensors
+            },
+            w_qkv: vazio(),
+            w_z: vazio(),
+            w_a: vazio(),
+            w_b: vazio(),
+            conv: p.conv.to_vec(),
+            a_log: p.a_log.to_vec(),
+            dt_bias: p.dt_bias.to_vec(),
+            w_norm: p.w_norm.to_vec(),
+            w_out: vazio(),
+            eps: p.eps,
+        };
+        Ok(Arc::new(GdnFalso {
+            pesos,
+            proj: p.projecoes.clone(),
+            estado: Mutex::new(None),
+            dono: AtomicU64::new(0),
+            carregados: Arc::clone(&self.carregados),
+        }))
+    }
+}
+
+#[test]
+fn gdn_na_placa_da_os_mesmos_logits_e_devolve_o_estado() {
+    let bytes = build_mini_qwen4_gguf(&MiniQwen4Spec::default());
+    let mut leitor = Leitor::novo(Cursor::new(bytes.clone())).unwrap();
+    let config = ConfigQwen4::do_gguf(leitor.gguf()).unwrap();
+    let so_cpu = montar(&mut leitor, &config).unwrap();
+
+    let carregados = Arc::new(AtomicUsize::new(0));
+    let placa = PlacaFalsa {
+        carregados: Arc::clone(&carregados),
+    };
+    let plano = Plano {
+        folga_bytes: 0,
+        minimo_bytes: 0,
+        maximo_bytes: usize::MAX,
+    };
+    instalar(Arc::new(placa), plano).unwrap();
+    let mut leitor = Leitor::novo(Cursor::new(bytes)).unwrap();
+    let com_placa = montar(&mut leitor, &config).unwrap();
+
+    let ple = vec![0.25f32; config.ple_dim];
+    let (mut e1, mut e2) = (EstadoMotor::novo(&so_cpu), EstadoMotor::novo(&com_placa));
+    for pos in 0..8 {
+        let tok = (pos * 37 + 11) % 250;
+        let a = passo(&so_cpu, &mut e1, tok, pos, Some(&ple)).unwrap();
+        let b = escrever(&com_placa, &mut e2, tok, pos, Some(&ple), 2).unwrap();
+        assert_eq!(a.logits, b.logits, "palavra {pos}: a placa mudou os logits");
+    }
+    assert!(e2.gdn.iter().flatten().all(EstadoGdnMotor::na_placa));
+    let camadas_gdn = e2.gdn.iter().flatten().count();
+    assert!(camadas_gdn > 0);
+    assert_eq!(carregados.load(Ordering::Relaxed), camadas_gdn);
+
+    // Uma cópia sai com o estado verdadeiro, e a camada continua do dono.
+    let copia = e2.clone();
+    // Outra conversa enquanto a primeira está na placa: segue na CPU, igual.
+    let mut e3 = EstadoMotor::novo(&com_placa);
+    let mut e4 = EstadoMotor::novo(&so_cpu);
+    let a = passo(&so_cpu, &mut e4, 5, 0, Some(&ple)).unwrap();
+    let b = escrever(&com_placa, &mut e3, 5, 0, Some(&ple), 2).unwrap();
+    assert_eq!(a.logits, b.logits);
+    assert!(!e3.gdn.iter().flatten().any(EstadoGdnMotor::na_placa));
+
+    e2.trazer_da_placa().unwrap();
+    for ((x, y), z) in e2.gdn.iter().zip(&e1.gdn).zip(&copia.gdn) {
+        if let (Some(x), Some(y), Some(z)) = (x, y, z) {
+            assert!(!x.na_placa());
+            assert_eq!(x.s(), y.s());
+            assert_eq!(x.conv(), y.conv());
+            assert_eq!(z.s(), y.s());
+        }
+    }
+    // Liberada, a camada aceita a outra conversa.
+    let b = escrever(&com_placa, &mut e3, 6, 1, Some(&ple), 2).unwrap();
+    let a = passo(&so_cpu, &mut e4, 6, 1, Some(&ple)).unwrap();
+    assert_eq!(a.logits, b.logits);
+    assert!(e3.gdn.iter().flatten().all(EstadoGdnMotor::na_placa));
+    drop(e3);
+    desinstalar();
+}

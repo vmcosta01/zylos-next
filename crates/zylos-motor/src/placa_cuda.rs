@@ -8,18 +8,21 @@
 //! Lançamento (igual ao topo de `matvec.cu`): blocos de 32 × 4 linhas de
 //! execução, uma warp por linha da matriz.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use cudarc::driver::{
-    CudaContext, CudaFunction, CudaSlice, CudaStream, LaunchConfig, PushKernelArg,
+    CudaContext, CudaFunction, CudaSlice, CudaStream, CudaView, CudaViewMut, LaunchConfig,
+    PushKernelArg,
 };
 use cudarc::nvrtc::Ptx;
 
-use crate::acelerador::{ErroPlaca, MatrizNaPlaca, Placa, TIPOS_DA_PLACA};
+use crate::acelerador::{ErroPlaca, GdnNaPlaca, MatrizNaPlaca, PartesGdn, Placa, TIPOS_DA_PLACA};
 use crate::blocos::{MatrizBlocos, TipoBloco};
 
 /// PTX dos kernels, gerado de `cuda/matvec.cu`.
 const PTX: &str = include_str!("../cuda/matvec.ptx");
+const PTX_GDN: &str = include_str!("../cuda/gdn.ptx");
 
 /// Linhas da matriz por bloco de lançamento (uma warp por linha).
 const LINHAS_POR_BLOCO: u32 = 4;
@@ -46,6 +49,8 @@ pub struct PlacaCuda {
     ctx: Arc<CudaContext>,
     stream: Arc<CudaStream>,
     kernels: Vec<(TipoBloco, CudaFunction)>,
+    /// gdn_conv, gdn_normas, gdn_delta e gdn_porta (cuda/gdn.cu).
+    kernels_gdn: Option<[CudaFunction; 4]>,
     rascunho: Arc<Mutex<Rascunho>>,
 }
 
@@ -92,11 +97,22 @@ impl PlacaCuda {
                 kernels.push((tipo, modulo.load_function(nome).map_err(driver)?));
             }
         }
+        // Sem o módulo do GDN, as matrizes continuam valendo na placa.
+        let kernels_gdn = ctx.load_module(Ptx::from_src(PTX_GDN)).ok().and_then(|m| {
+            let f = |nome: &str| m.load_function(nome).ok();
+            Some([
+                f("gdn_conv")?,
+                f("gdn_normas")?,
+                f("gdn_delta")?,
+                f("gdn_porta")?,
+            ])
+        });
         let stream = ctx.default_stream();
         Ok(Self {
             ctx,
             stream,
             kernels,
+            kernels_gdn,
             rascunho: Arc::default(),
         })
     }
@@ -138,6 +154,305 @@ impl Placa for PlacaCuda {
             rascunho: Arc::clone(&self.rascunho),
         }))
     }
+
+    fn subir_gdn(&self, p: &PartesGdn<'_>) -> Result<Arc<dyn GdnNaPlaca>, ErroPlaca> {
+        let kernels = self
+            .kernels_gdn
+            .clone()
+            .ok_or_else(|| ErroPlaca::Indisponivel("módulo do GDN não carregou".into()))?;
+        // As projeções têm de ser matrizes desta placa.
+        for m in &p.projecoes {
+            if m.como_any()
+                .and_then(|a| a.downcast_ref::<MatrizCuda>())
+                .is_none()
+            {
+                return Err(ErroPlaca::Indisponivel(
+                    "projeção fora da placa CUDA".into(),
+                ));
+            }
+        }
+        let canais = 2 * p.hk * p.dk + p.hv * p.dv;
+        let formas = [canais, p.hv * p.dv, p.hv, p.hv, p.dim];
+        for (m, linhas) in p.projecoes.iter().zip(formas) {
+            if m.linhas() != linhas {
+                return Err(ErroPlaca::Entrada {
+                    esperado: linhas,
+                    recebido: m.linhas(),
+                });
+            }
+        }
+        if p.conv.len() != canais * 4 || p.w_norm.len() != p.dv || p.a_log.len() != p.hv {
+            return Err(ErroPlaca::Entrada {
+                esperado: canais * 4,
+                recebido: p.conv.len(),
+            });
+        }
+        let st = &self.stream;
+        let subir = |v: &[f32]| st.clone_htod(v).map_err(driver);
+        let zeros = |n: usize| st.alloc_zeros::<f32>(n).map_err(driver);
+        let fixos = FixosGdn {
+            conv_w: subir(p.conv)?,
+            a_log: subir(p.a_log)?,
+            dt_bias: subir(p.dt_bias)?,
+            w_norm: subir(p.w_norm)?,
+        };
+        let vivos = VivosGdn {
+            historico: zeros(3 * canais)?,
+            s: zeros(p.hv * p.dk * p.dv)?,
+            x: zeros(p.dim)?,
+            qkv: zeros(canais)?,
+            z: zeros(p.hv * p.dv)?,
+            a: zeros(p.hv)?,
+            b: zeros(p.hv)?,
+            conv_out: zeros(canais)?,
+            qn: zeros(p.hk * p.dk)?,
+            kn: zeros(p.hk * p.dk)?,
+            saida: zeros(p.hv * p.dv)?,
+            norma: zeros(p.hv * p.dv)?,
+            y: zeros(p.dim)?,
+        };
+        let floats = 4 * canais
+            + 2 * p.hv
+            + p.dv
+            + 3 * canais
+            + p.hv * p.dk * p.dv
+            + 2 * p.dim
+            + canais
+            + 3 * p.hv * p.dv
+            + 2 * p.hv
+            + canais
+            + 2 * p.hk * p.dk;
+        Ok(Arc::new(GdnCuda {
+            projecoes: p.projecoes.clone(),
+            kernels,
+            stream: Arc::clone(&self.stream),
+            fixos,
+            vivos: Mutex::new(vivos),
+            dono: AtomicU64::new(0),
+            dims: [p.dim, p.hk, p.hv, p.dk, p.dv, canais],
+            layout_gguf: p.layout_gguf,
+            eps: p.eps,
+            bytes: floats * 4,
+        }))
+    }
+}
+
+/// Pesos pequenos do GDN, fixos na placa.
+struct FixosGdn {
+    conv_w: CudaSlice<f32>,
+    a_log: CudaSlice<f32>,
+    dt_bias: CudaSlice<f32>,
+    w_norm: CudaSlice<f32>,
+}
+
+/// Estado e memória de trabalho do GDN na placa.
+struct VivosGdn {
+    historico: CudaSlice<f32>,
+    s: CudaSlice<f32>,
+    x: CudaSlice<f32>,
+    qkv: CudaSlice<f32>,
+    z: CudaSlice<f32>,
+    a: CudaSlice<f32>,
+    b: CudaSlice<f32>,
+    conv_out: CudaSlice<f32>,
+    qn: CudaSlice<f32>,
+    kn: CudaSlice<f32>,
+    saida: CudaSlice<f32>,
+    norma: CudaSlice<f32>,
+    y: CudaSlice<f32>,
+}
+
+/// Camada GDN na placa CUDA (cuda/gdn.cu), com o estado de um dono.
+struct GdnCuda {
+    projecoes: [Arc<dyn MatrizNaPlaca>; 5],
+    kernels: [CudaFunction; 4],
+    stream: Arc<CudaStream>,
+    fixos: FixosGdn,
+    vivos: Mutex<VivosGdn>,
+    dono: AtomicU64,
+    /// dim, hk, hv, dk, dv, canais.
+    dims: [usize; 6],
+    layout_gguf: bool,
+    eps: f32,
+    bytes: usize,
+}
+
+fn envenenado<T>(_: T) -> ErroPlaca {
+    ErroPlaca::Driver("estado do GDN na placa envenenado".into())
+}
+
+fn i32_de(n: usize) -> Result<i32, ErroPlaca> {
+    i32::try_from(n).map_err(driver)
+}
+
+impl GdnCuda {
+    fn conferir_dono(&self, dono: u64) -> Result<(), ErroPlaca> {
+        if self.dono.load(Ordering::SeqCst) == dono {
+            Ok(())
+        } else {
+            Err(ErroPlaca::Driver(
+                "camada GDN da placa com outro dono".into(),
+            ))
+        }
+    }
+
+    fn matriz(&self, i: usize) -> Result<&MatrizCuda, ErroPlaca> {
+        self.projecoes[i]
+            .como_any()
+            .and_then(|a| a.downcast_ref::<MatrizCuda>())
+            .ok_or_else(|| ErroPlaca::Indisponivel("projeção fora da placa CUDA".into()))
+    }
+}
+
+impl GdnNaPlaca for GdnCuda {
+    fn bytes(&self) -> usize {
+        self.bytes
+    }
+
+    fn carregar(&self, dono: u64, historico: &[f32], s: &[f32]) -> Result<bool, ErroPlaca> {
+        if self
+            .dono
+            .compare_exchange(0, dono, Ordering::SeqCst, Ordering::SeqCst)
+            .is_err()
+        {
+            return Ok(false);
+        }
+        let mut v = self.vivos.lock().map_err(envenenado)?;
+        let subiu = (|| {
+            if historico.len() != v.historico.len() || s.len() != v.s.len() {
+                return Err(ErroPlaca::Entrada {
+                    esperado: v.s.len(),
+                    recebido: s.len(),
+                });
+            }
+            self.stream
+                .memcpy_htod(historico, &mut v.historico)
+                .map_err(driver)?;
+            self.stream.memcpy_htod(s, &mut v.s).map_err(driver)
+        })();
+        if let Err(e) = subiu {
+            self.dono.store(0, Ordering::SeqCst);
+            return Err(e);
+        }
+        Ok(true)
+    }
+
+    fn copiar(&self, dono: u64, historico: &mut [f32], s: &mut [f32]) -> Result<(), ErroPlaca> {
+        self.conferir_dono(dono)?;
+        let v = self.vivos.lock().map_err(envenenado)?;
+        self.stream
+            .memcpy_dtoh(&v.historico, historico)
+            .map_err(driver)?;
+        self.stream.memcpy_dtoh(&v.s, s).map_err(driver)
+    }
+
+    fn descarregar(
+        &self,
+        dono: u64,
+        historico: &mut [f32],
+        s: &mut [f32],
+    ) -> Result<(), ErroPlaca> {
+        let copia = self.copiar(dono, historico, s);
+        self.soltar(dono);
+        copia
+    }
+
+    fn soltar(&self, dono: u64) {
+        let _ = self
+            .dono
+            .compare_exchange(dono, 0, Ordering::SeqCst, Ordering::SeqCst);
+    }
+
+    fn passo(&self, dono: u64, x: &[f32]) -> Result<Vec<f32>, ErroPlaca> {
+        self.conferir_dono(dono)?;
+        let [dim, hk, hv, dk, dv, canais] = self.dims;
+        if x.len() != dim {
+            return Err(ErroPlaca::Entrada {
+                esperado: dim,
+                recebido: x.len(),
+            });
+        }
+        let mut guarda = self.vivos.lock().map_err(envenenado)?;
+        let v = &mut *guarda;
+        let st = &self.stream;
+        st.memcpy_htod(x, &mut v.x).map_err(driver)?;
+        // Projeções, sem descer à RAM.
+        self.matriz(0)?
+            .lancar(&v.x.as_view(), &mut v.qkv.as_view_mut())?;
+        self.matriz(1)?
+            .lancar(&v.x.as_view(), &mut v.z.as_view_mut())?;
+        self.matriz(2)?
+            .lancar(&v.x.as_view(), &mut v.a.as_view_mut())?;
+        self.matriz(3)?
+            .lancar(&v.x.as_view(), &mut v.b.as_view_mut())?;
+        let (canais_i, hk_i, hv_i, dk_i, dv_i) = (
+            i32_de(canais)?,
+            i32_de(hk)?,
+            i32_de(hv)?,
+            i32_de(dk)?,
+            i32_de(dv)?,
+        );
+        let cfg = |grid: usize, bloco: usize| -> Result<LaunchConfig, ErroPlaca> {
+            Ok(LaunchConfig {
+                grid_dim: (u32::try_from(grid).map_err(driver)?, 1, 1),
+                block_dim: (u32::try_from(bloco).map_err(driver)?, 1, 1),
+                shared_mem_bytes: 0,
+            })
+        };
+        let layout = i32::from(self.layout_gguf);
+        let [k_conv, k_normas, k_delta, k_porta] = &self.kernels;
+        #[allow(unsafe_code, reason = "lançamentos de kernel CUDA")]
+        // SAFETY: argumentos na ordem e nos tipos das assinaturas de cuda/gdn.cu;
+        // todos os buffers foram criados em `subir_gdn` com os tamanhos que os
+        // kernels usam (canais, hk·dk, hv·dv, hv·dk·dv, dim), e cada kernel
+        // confere os índices contra as dimensões que recebe.
+        unsafe {
+            let mut l = st.launch_builder(k_conv);
+            l.arg(&v.qkv)
+                .arg(&mut v.historico)
+                .arg(&self.fixos.conv_w)
+                .arg(&mut v.conv_out);
+            l.arg(&canais_i);
+            l.launch(cfg(canais.div_ceil(128), 128)?).map_err(driver)?;
+
+            let mut l = st.launch_builder(k_normas);
+            l.arg(&v.conv_out)
+                .arg(&mut v.qn)
+                .arg(&mut v.kn)
+                .arg(&hk_i)
+                .arg(&dk_i)
+                .arg(&self.eps);
+            l.launch(cfg(1, hk)?).map_err(driver)?;
+
+            let v_ini = 2 * hk * dk;
+            let vv = v.conv_out.slice(v_ini..v_ini + hv * dv);
+            let mut l = st.launch_builder(k_delta);
+            l.arg(&mut v.s)
+                .arg(&v.qn)
+                .arg(&v.kn)
+                .arg(&vv)
+                .arg(&v.a)
+                .arg(&v.b);
+            l.arg(&self.fixos.a_log)
+                .arg(&self.fixos.dt_bias)
+                .arg(&mut v.saida);
+            l.arg(&hk_i).arg(&hv_i).arg(&dk_i).arg(&dv_i).arg(&layout);
+            l.launch(cfg(hv, dv)?).map_err(driver)?;
+
+            let mut l = st.launch_builder(k_porta);
+            l.arg(&v.saida)
+                .arg(&v.z)
+                .arg(&self.fixos.w_norm)
+                .arg(&mut v.norma);
+            l.arg(&hv_i).arg(&dv_i).arg(&self.eps);
+            l.launch(cfg(1, hv)?).map_err(driver)?;
+        }
+        self.matriz(4)?
+            .lancar(&v.norma.as_view(), &mut v.y.as_view_mut())?;
+        let mut y = vec![0.0f32; dim];
+        st.memcpy_dtoh(&v.y, &mut y).map_err(driver)?;
+        Ok(y)
+    }
 }
 
 struct MatrizCuda {
@@ -149,7 +464,43 @@ struct MatrizCuda {
     rascunho: Arc<Mutex<Rascunho>>,
 }
 
+impl MatrizCuda {
+    /// `y = W·x` com `x` e `y` já na placa (sem esperar nem descer).
+    fn lancar(&self, x: &CudaView<'_, f32>, y: &mut CudaViewMut<'_, f32>) -> Result<(), ErroPlaca> {
+        if x.len() != self.colunas || y.len() != self.linhas {
+            return Err(ErroPlaca::Entrada {
+                esperado: self.colunas,
+                recebido: x.len(),
+            });
+        }
+        let linhas = i32::try_from(self.linhas).map_err(driver)?;
+        let colunas = i32::try_from(self.colunas).map_err(driver)?;
+        let blocos =
+            u32::try_from(self.linhas.div_ceil(LINHAS_POR_BLOCO as usize)).map_err(driver)?;
+        let cfg = LaunchConfig {
+            grid_dim: (blocos, 1, 1),
+            block_dim: (32, LINHAS_POR_BLOCO, 1),
+            shared_mem_bytes: 0,
+        };
+        let mut args = self.stream.launch_builder(&self.kernel);
+        args.arg(&self.pesos);
+        args.arg(x);
+        args.arg(y);
+        args.arg(&linhas);
+        args.arg(&colunas);
+        #[allow(unsafe_code, reason = "lançamento de kernel CUDA")]
+        // SAFETY: mesma assinatura de matvec_<tipo>; x tem `colunas` floats e
+        // y tem `linhas` (conferido acima).
+        unsafe { args.launch(cfg) }.map_err(driver)?;
+        Ok(())
+    }
+}
+
 impl MatrizNaPlaca for MatrizCuda {
+    fn como_any(&self) -> Option<&dyn std::any::Any> {
+        Some(self)
+    }
+
     fn linhas(&self) -> usize {
         self.linhas
     }
