@@ -90,13 +90,6 @@ Grafo direcionado (`petgraph::DiGraph`) modelando relações entre skills:
 - Operações: merge, retire, add_validator
 - Detecção de ciclos e consistência topológica
 
-### SkillMiner from Logs (T8.4.3)
-
-Extração automática de candidatos a skill a partir de gateway logs:
-- Regex-based pattern extraction de tool call sequences
-- Candidate generation com scoring de confiança
-- EvalFlywheel gate: score < 0.3 descartado automaticamente
-
 ### TrajectoryCompiler (T8.4.4)
 
 Conversão HANDOFF markdown + playbook YAML → SkillContract automático:

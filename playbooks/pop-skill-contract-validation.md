@@ -125,7 +125,7 @@ Validação pós-rollback: repita todos os itens de § Validação Pós-Execuç�
 ## 6. Quando NÃO Usar Este POP
 
 - Você quer auditar comandos de shell ou detectar PII em saídas → isso é trabalho de `crates/zylos-risco-comando` e `crates/zylos-agent-shield`, não de contratos de skill.
-- Você quer minar novas skills dos logs de execução → consulte o módulo `miner.rs` (`crates/zylos-skills/src/miner.rs`) e os candidatos em `GET /skills/sugeridas`; o miner já tem gate próprio de aprovação.
+- Você quer minar novas skills dos logs de execução → consulte o módulo `miner.rs` (`arquivo/modulos/zylos-skills/miner.rs`) e os candidatos em `GET /skills/sugeridas`; o miner já tem gate próprio de aprovação.
 - Você quer agendar rotinas de skills → veja o scheduler (`crates/zylos-skills/src/scheduler.rs`); este POP não agenda nada.
 - Você quer validar um comando antes de executar → use os aprovadores HITL (`crates/zylos-approval` e as rotas `/aprovacoes`).
 - Você quer gerenciar o ciclo de vida (merge, deprecação, substituição) de skills ao longo do tempo → use o playbook pai [`playbooks/skill-evolution-lifecycle.md`](./skill-evolution-lifecycle.md).
@@ -146,7 +146,7 @@ Validação pós-rollback: repita todos os itens de § Validação Pós-Execuç�
 - `crates/zylos-skills/src/registry.rs` — `SkillRegistry`, digest SHA-256, `verify_integrity`
 - `crates/zylos-skills/src/evolution.rs` — grafo de evolução (`retire`, `merge`, `has_cycles`)
 - `crates/zylos-skills/src/escrita.rs` — lint de `SKILL.md`
-- `crates/zylos-skills/src/miner.rs` — candidatos com gate anti-falso-positivo
+- `arquivo/modulos/zylos-skills/miner.rs` — candidatos com gate anti-falso-positivo
 - `crates/zylos-skills/src/eval.rs` — eval flywheel (LLM como juiz)
 - `crates/zylos-skills/src/trajectory.rs` — compilação de HANDOFF/playbook em contrato
 - Rotas do gateway usadas: `GET /api/v1/health`, `GET /skills/instaladas`, `GET /skills/instaladas/:nome`, `GET /skills/contracts`, `GET /skills/sugeridas`, `GET /hermes/skill-evolution/graph`

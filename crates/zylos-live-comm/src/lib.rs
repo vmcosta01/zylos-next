@@ -18,8 +18,6 @@ pub mod cache;
 /// Módulo cockpit.
 pub mod cockpit;
 pub mod controle;
-/// Módulo equivalence approval.
-pub mod equivalence_approval;
 /// Tipos e estruturas de erros para live-comm.
 pub mod error;
 /// Módulo event bus.
@@ -38,8 +36,6 @@ pub mod hermes_bridge;
 pub mod openapi;
 /// Módulo outcome.
 pub mod outcome;
-/// Módulo rate limit.
-pub mod rate_limit;
 /// F49.9: reuniões marcadas (agenda, lembretes, agentes acordados com a pauta).
 pub mod reunioes;
 /// Rotas HTTP e endpoints da API live-comm.
@@ -50,14 +46,8 @@ pub mod sala;
 pub mod salas;
 /// Módulo security.
 pub mod security;
-/// Módulo sentinel.
-pub mod sentinel;
 /// Módulo skills api.
 pub mod skills_api;
-/// Módulo soar bridge.
-pub mod soar_bridge;
-/// Módulo task durability.
-pub mod task_durability;
 /// Módulo triage.
 pub mod triage;
 /// Módulo ws.

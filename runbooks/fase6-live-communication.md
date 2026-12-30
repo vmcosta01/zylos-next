@@ -114,7 +114,7 @@ grep -c "CONTENT_SECURITY_POLICY\|STRICT_TRANSPORT_SECURITY\|X_CONTENT_TYPE_OPTI
 # Esperado: 5
 
 # Verificar que cache key inclui query string
-grep "?{}" crates/zylos-live-comm/src/cache.rs
+grep "?{}" arquivo/modulos/zylos-live-comm/cache.rs
 # Esperado: 1 match
 
 # Verificar que streaming tem reconexão

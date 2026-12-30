@@ -75,7 +75,7 @@ cargo bench -p zylos-auth --bench crdt_throughput
 - Desabilitar snapshotting se I/O disk for gargalo
 
 ## Referências
-- `crates/zylos-auth/src/crdt.rs`
+- `arquivo/modulos/zylos-auth/crdt.rs`
 - `pop-crdt-conflict-resolve`
 - `pb-crdt-onboarding`
 

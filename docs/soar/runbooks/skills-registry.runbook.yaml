@@ -24,7 +24,7 @@ metadata:
 # - crates/zylos-skills/src/debt.rs — dívida técnica via comentários shortcut:
 # - crates/zylos-skills/src/evolution.rs — grafo extends/replaces/repairs/depends_on
 # - crates/zylos-skills/src/export.rs — export .cursor/rules,.clinerules, .claude-plugin
-# - crates/zylos-skills/src/miner.rs — mineração de candidatos (gate anti-falso-positivo)
+# - arquivo/modulos/zylos-skills/miner.rs — mineração de candidatos (gate anti-falso-positivo)
 # - crates/zylos-skills/src/glossary.rs — glossário canônico
 # - crates/zylos-skills/src/hierarchy.rs — tiers Planning/Functional/Atomic
 # - crates/zylos-skills/src/scheduler.rs — rotinas agendadas

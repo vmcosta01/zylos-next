@@ -16,8 +16,6 @@
 pub mod capability_token;
 pub mod host_allocator;
 pub mod network_egress;
-pub mod output_sanitizer;
-pub mod resource_limiter;
 
 use chrono::{DateTime, Utc};
 use regex::Regex;

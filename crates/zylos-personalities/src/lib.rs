@@ -13,12 +13,6 @@
 
 #![forbid(unsafe_code)]
 
-/// Módulo guardrails — GuardrailEnforcer com regras declarativas por role/recurso (T8.5.5).
-pub mod guardrails;
-/// Módulo plan_first_gate — Gate de aprovação humana antes de execução (T8.5.3).
-pub mod plan_first_gate;
-/// Módulo rate_limiter — EmployeeRateLimiter com token bucket por role/employee (T8.5.4).
-pub mod rate_limiter;
 pub mod roles;
 /// Módulo routine_catalog — Catálogo indexado de rotinas por employee role (T8.5.2).
 pub mod routine_catalog;

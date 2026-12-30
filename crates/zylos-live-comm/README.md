@@ -59,11 +59,6 @@ task durability, outcome tracking, triage, equivalence approval, sentinel monito
 - ApprovalRequest/ApprovalResponse events
 - Timeout configurável
 
-### Task Durability (`task_durability.rs` — 724 linhas)
-- Lease-based task execution
-- Heartbeat mechanism
-- Automatic retry on failure
-
 ### Outcome Tracking (`outcome.rs` — 472 linhas)
 - Structured outcome recording
 - Success/failure/partial classification
@@ -73,25 +68,13 @@ task durability, outcome tracking, triage, equivalence approval, sentinel monito
 - Priority classification
 - Agent capability matching
 
-### Equivalence Approval (`equivalence_approval.rs` — 958 linhas)
-- Semantic equivalence verification
-- Multi-judge consensus
-- Evidence capsule attachment
-
-### Sentinel (`sentinel.rs` — 816 linhas)
-- Anomaly detection
-- Performance monitoring
-- Alert generation
-
 ### Bridges
-- **SOAR Bridge** (`soar_bridge.rs` — 202 linhas): Integração com SOAR orchestrator
 - **Hermes Bridge** (`hermes_bridge.rs` — 183 linhas): Integração com Hermes plugins
 
 ### Outros Módulos
 - **Routes** (`routes.rs` — 135 linhas): Axum route definitions
 - **WebSocket** (`ws.rs` — 117 linhas): WS upgrade handler
 - **Cockpit** (`cockpit.rs` — 59 linhas): Dashboard API stubs
-- **Rate Limit** (`rate_limit.rs` — 102 linhas): Standalone rate limiter
 - **OpenAPI** (`openapi.rs` — 142 linhas): OpenAPI 3.1 spec generation
 - **Cache** (`cache.rs` — 347 linhas): Multi-layer caching (LRU + TTL)
 - **Skills API** (`skills_api.rs` — 320 linhas): Skill registry endpoints
@@ -104,11 +87,8 @@ task durability, outcome tracking, triage, equivalence approval, sentinel monito
 | event_bus.rs | 21 | EventBus pub/sub core |
 | event_types.rs | 15 | AG-UI event type definitions |
 | approval.rs | 18 | HITL approval workflow |
-| task_durability.rs | 20 | Lease-based execution |
 | outcome.rs | 29 | Outcome classification |
 | triage.rs | 37 | Task routing/priority |
-| equivalence_approval.rs | 34 | Semantic equivalence |
-| sentinel.rs | 28 | Anomaly detection |
 | security.rs | 12 | CSRF/CSP/input validation |
 
 ## Status vs Master Plan
@@ -117,7 +97,7 @@ task durability, outcome tracking, triage, equivalence approval, sentinel monito
 |------|--------|-------|
 | 6.1.1 API Gateway Multi-Tenant | ✅ Implementado | Multi-tenant, RBAC 5-tier, rate limiting, tracing, health probes, graceful shutdown |
 | 6.1.2 Event Bus Reliable Pub/Sub | ✅ Implementado | Dual transport, backpressure, persistence/replay, filter engine, DLQ, schema registry |
-| 6.1.3 Integração Plugins Hermes | ✅ Implementado | hermes_bridge.rs + soar_bridge.rs |
+| 6.1.3 Integração Plugins Hermes | ✅ Implementado | hermes_bridge.rs |
 | 6.2.1 WASM Frontend (Leptos) | ❌ Não implementado | Frontend é crate separado ou externo |
 | 6.2.2 Lazy-Roster 50+ Agentes | ❌ Não implementado | Depende do frontend Leptos |
 | 6.2.3 AG-UI Streaming | ✅ Implementado | agui.rs + event_types.rs + ws.rs |
