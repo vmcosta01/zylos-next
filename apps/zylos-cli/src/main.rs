@@ -300,7 +300,7 @@ enum Commands {
         #[arg(long, default_value = "skills-rascunho")]
         pasta: std::path::PathBuf,
     },
-    /// Ensinar uma tarefa gravando a tela (65.17): gravar, microfones, roteiro
+    /// Ensinar uma tarefa gravando a tela (65.17): gravar, microfones, roteiro, cortar, guia
     Ensinar {
         #[command(subcommand)]
         action: ensinar::EnsinarAcao,
