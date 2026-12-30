@@ -67,7 +67,7 @@ fn gravacao() -> Evidencia {
     }
 }
 
-/// Aplica a prova. Quem passou há menos de [`VALIDADE_DIAS`] não gasta de novo.
+/// Aplica a prova. Quem passou há menos de `VALIDADE_DIAS` não gasta de novo.
 pub async fn testar<'a>(
     cerebro: &'a dyn Cerebro,
     guarda: Option<&Guarda>,
