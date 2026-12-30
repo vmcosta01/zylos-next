@@ -172,7 +172,7 @@ fn montar_hc<R: std::io::Read + std::io::Seek>(
         )?)
     };
     let up = l.linear(&format!("{prefixo}_up.weight"), hc_dim, c.posto_hc)?;
-    Ok(PesosHcMotor {
+    let pesos = PesosHcMotor {
         norm,
         down,
         up,
@@ -180,7 +180,10 @@ fn montar_hc<R: std::io::Read + std::io::Seek>(
         dim: c.dim,
         posto: c.posto_hc,
         eps: c.eps,
-    })
+    };
+    // Com uma placa instalada, a mistura inteira roda lá (uma ida e volta).
+    crate::acelerador::oferecer_hc(&pesos);
+    Ok(pesos)
 }
 
 /// Junta `down` (posto linhas) e `inject` (hc linhas) numa única matriz de

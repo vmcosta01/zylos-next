@@ -17,12 +17,15 @@ use cudarc::driver::{
 };
 use cudarc::nvrtc::Ptx;
 
-use crate::acelerador::{ErroPlaca, GdnNaPlaca, MatrizNaPlaca, PartesGdn, Placa, TIPOS_DA_PLACA};
+use crate::acelerador::{
+    ErroPlaca, GdnNaPlaca, HcNaPlaca, MatrizNaPlaca, PartesGdn, PartesHc, Placa, TIPOS_DA_PLACA,
+};
 use crate::blocos::{MatrizBlocos, TipoBloco};
 
 /// PTX dos kernels, gerado de `cuda/matvec.cu`.
 const PTX: &str = include_str!("../cuda/matvec.ptx");
 const PTX_GDN: &str = include_str!("../cuda/gdn.ptx");
+const PTX_HC: &str = include_str!("../cuda/hc.ptx");
 
 /// Linhas da matriz por bloco de lançamento (uma warp por linha).
 const LINHAS_POR_BLOCO: u32 = 4;
@@ -51,6 +54,8 @@ pub struct PlacaCuda {
     kernels: Vec<(TipoBloco, CudaFunction)>,
     /// gdn_conv, gdn_normas, gdn_delta e gdn_porta (cuda/gdn.cu).
     kernels_gdn: Option<[CudaFunction; 4]>,
+    /// hc_escala, hc_normar, hc_baixo e hc_media (cuda/hc.cu).
+    kernels_hc: Option<[CudaFunction; 4]>,
     rascunho: Arc<Mutex<Rascunho>>,
 }
 
@@ -107,12 +112,22 @@ impl PlacaCuda {
                 f("gdn_porta")?,
             ])
         });
+        let kernels_hc = ctx.load_module(Ptx::from_src(PTX_HC)).ok().and_then(|m| {
+            let f = |nome: &str| m.load_function(nome).ok();
+            Some([
+                f("hc_escala")?,
+                f("hc_normar")?,
+                f("hc_baixo")?,
+                f("hc_media")?,
+            ])
+        });
         let stream = ctx.default_stream();
         Ok(Self {
             ctx,
             stream,
             kernels,
             kernels_gdn,
+            kernels_hc,
             rascunho: Arc::default(),
         })
     }
@@ -231,6 +246,59 @@ impl Placa for PlacaCuda {
             dono: AtomicU64::new(0),
             dims: [p.dim, p.hk, p.hv, p.dk, p.dv, canais],
             layout_gguf: p.layout_gguf,
+            eps: p.eps,
+            bytes: floats * 4,
+        }))
+    }
+
+    fn subir_hc(&self, p: &PartesHc<'_>) -> Result<Arc<dyn HcNaPlaca>, ErroPlaca> {
+        let kernels = self.kernels_hc.clone().ok_or_else(|| {
+            ErroPlaca::Indisponivel("módulo das conexões hiper não carregou".into())
+        })?;
+        let hc_dim = p.hc * p.dim;
+        let formas = [(p.posto + p.hc, hc_dim), (hc_dim, p.posto)];
+        for (m, (linhas, colunas)) in p.projecoes.iter().zip(formas) {
+            if m.como_any()
+                .and_then(|a| a.downcast_ref::<MatrizCuda>())
+                .is_none()
+            {
+                return Err(ErroPlaca::Indisponivel(
+                    "projeção fora da placa CUDA".into(),
+                ));
+            }
+            if m.linhas() != linhas || m.colunas() != colunas {
+                return Err(ErroPlaca::Entrada {
+                    esperado: linhas,
+                    recebido: m.linhas(),
+                });
+            }
+        }
+        if p.norm.len() != hc_dim || p.hc == 0 {
+            return Err(ErroPlaca::Entrada {
+                esperado: hc_dim,
+                recebido: p.norm.len(),
+            });
+        }
+        let st = &self.stream;
+        let zeros = |n: usize| st.alloc_zeros::<f32>(n).map_err(driver);
+        let vivos = VivosHc {
+            fluxos: zeros(hc_dim)?,
+            escala: zeros(p.hc)?,
+            xn: zeros(hc_dim)?,
+            lo_inj: zeros(p.posto + p.hc)?,
+            lo: zeros(p.posto)?,
+            inject: zeros(p.hc)?,
+            gate: zeros(hc_dim)?,
+            cur: zeros(p.dim)?,
+        };
+        let floats = 5 * hc_dim + 3 * p.hc + 2 * p.posto + p.dim;
+        Ok(Arc::new(HcCuda {
+            projecoes: p.projecoes.clone(),
+            kernels,
+            stream: Arc::clone(&self.stream),
+            norm: st.clone_htod(p.norm).map_err(driver)?,
+            vivos: Mutex::new(vivos),
+            dims: [p.hc, p.dim, p.posto],
             eps: p.eps,
             bytes: floats * 4,
         }))
@@ -452,6 +520,130 @@ impl GdnNaPlaca for GdnCuda {
         let mut y = vec![0.0f32; dim];
         st.memcpy_dtoh(&v.y, &mut y).map_err(driver)?;
         Ok(y)
+    }
+}
+
+/// Memória de trabalho da mistura das conexões hiper na placa.
+struct VivosHc {
+    fluxos: CudaSlice<f32>,
+    escala: CudaSlice<f32>,
+    xn: CudaSlice<f32>,
+    lo_inj: CudaSlice<f32>,
+    lo: CudaSlice<f32>,
+    inject: CudaSlice<f32>,
+    gate: CudaSlice<f32>,
+    cur: CudaSlice<f32>,
+}
+
+/// Mistura de entrada das conexões hiper na placa CUDA (cuda/hc.cu).
+struct HcCuda {
+    /// down e up.
+    projecoes: [Arc<dyn MatrizNaPlaca>; 2],
+    kernels: [CudaFunction; 4],
+    stream: Arc<CudaStream>,
+    norm: CudaSlice<f32>,
+    vivos: Mutex<VivosHc>,
+    /// hc, dim, posto.
+    dims: [usize; 3],
+    eps: f32,
+    bytes: usize,
+}
+
+impl HcCuda {
+    fn matriz(&self, i: usize) -> Result<&MatrizCuda, ErroPlaca> {
+        self.projecoes[i]
+            .como_any()
+            .and_then(|a| a.downcast_ref::<MatrizCuda>())
+            .ok_or_else(|| ErroPlaca::Indisponivel("projeção fora da placa CUDA".into()))
+    }
+}
+
+impl HcNaPlaca for HcCuda {
+    fn bytes(&self) -> usize {
+        self.bytes
+    }
+
+    fn misturar(&self, fluxos: &[f32]) -> Result<(Vec<f32>, Vec<f32>), ErroPlaca> {
+        let [hc, dim, posto] = self.dims;
+        if fluxos.len() != hc * dim {
+            return Err(ErroPlaca::Entrada {
+                esperado: hc * dim,
+                recebido: fluxos.len(),
+            });
+        }
+        let mut guarda = self
+            .vivos
+            .lock()
+            .map_err(|_| ErroPlaca::Driver("conexões hiper na placa envenenadas".into()))?;
+        let v = &mut *guarda;
+        let st = &self.stream;
+        st.memcpy_htod(fluxos, &mut v.fluxos).map_err(driver)?;
+        let (hc_i, dim_i, posto_i) = (i32_de(hc)?, i32_de(dim)?, i32_de(posto)?);
+        let cfg = |grid: usize, bloco: usize| -> Result<LaunchConfig, ErroPlaca> {
+            Ok(LaunchConfig {
+                grid_dim: (u32::try_from(grid).map_err(driver)?, 1, 1),
+                block_dim: (u32::try_from(bloco).map_err(driver)?, 1, 1),
+                shared_mem_bytes: 0,
+            })
+        };
+        let [k_escala, k_normar, k_baixo, k_media] = &self.kernels;
+        #[allow(unsafe_code, reason = "lançamentos de kernel CUDA")]
+        // SAFETY: argumentos na ordem e nos tipos das assinaturas de cuda/hc.cu;
+        // os buffers foram criados em `subir_hc` com hc·dim, hc, posto + hc e
+        // dim floats, e cada kernel confere os índices contra hc, dim e posto.
+        unsafe {
+            let mut l = st.launch_builder(k_escala);
+            l.arg(&v.fluxos)
+                .arg(&mut v.escala)
+                .arg(&hc_i)
+                .arg(&dim_i)
+                .arg(&self.eps);
+            l.launch(cfg(1, hc)?).map_err(driver)?;
+
+            let mut l = st.launch_builder(k_normar);
+            l.arg(&v.fluxos)
+                .arg(&v.escala)
+                .arg(&self.norm)
+                .arg(&mut v.xn)
+                .arg(&hc_i)
+                .arg(&dim_i);
+            l.launch(cfg((hc * dim).div_ceil(128), 128)?)
+                .map_err(driver)?;
+        }
+        self.matriz(0)?
+            .lancar(&v.xn.as_view(), &mut v.lo_inj.as_view_mut())?;
+        #[allow(unsafe_code, reason = "lançamento de kernel CUDA")]
+        // SAFETY: mesma assinatura de hc_baixo; lo_inj tem posto + hc floats,
+        // lo tem posto e inject tem hc.
+        unsafe {
+            let mut l = st.launch_builder(k_baixo);
+            l.arg(&v.lo_inj)
+                .arg(&mut v.lo)
+                .arg(&mut v.inject)
+                .arg(&posto_i)
+                .arg(&hc_i);
+            l.launch(cfg((posto + hc).div_ceil(128), 128)?)
+                .map_err(driver)?;
+        }
+        self.matriz(1)?
+            .lancar(&v.lo.as_view(), &mut v.gate.as_view_mut())?;
+        #[allow(unsafe_code, reason = "lançamento de kernel CUDA")]
+        // SAFETY: mesma assinatura de hc_media; xn e gate têm hc·dim floats e
+        // cur tem dim.
+        unsafe {
+            let mut l = st.launch_builder(k_media);
+            l.arg(&v.xn)
+                .arg(&v.gate)
+                .arg(&mut v.cur)
+                .arg(&hc_i)
+                .arg(&dim_i);
+            l.launch(cfg(dim.div_ceil(128), 128)?).map_err(driver)?;
+        }
+        let mut cur = vec![0.0f32; dim];
+        let mut inject = vec![0.0f32; hc];
+        st.memcpy_dtoh(&v.cur, &mut cur).map_err(driver)?;
+        st.memcpy_dtoh(&v.inject, &mut inject).map_err(driver)?;
+        Ok((cur, inject))
     }
 }
 

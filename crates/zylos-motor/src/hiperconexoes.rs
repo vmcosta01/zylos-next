@@ -107,6 +107,13 @@ pub fn misturar_entrada_com(
             recebido: p.up.linhas() * p.up.colunas(),
         });
     }
+    // Na placa, a mistura inteira é uma ida e volta. Erro da placa: a CPU
+    // refaz a conta (não há estado a perder).
+    if let Some(h) = crate::acelerador::hc_na_placa(p) {
+        if let Ok(r) = h.misturar(fluxos) {
+            return Ok(r);
+        }
+    }
     let posto = p.posto;
     let inv_hc = 1.0f32 / hc as f32;
 

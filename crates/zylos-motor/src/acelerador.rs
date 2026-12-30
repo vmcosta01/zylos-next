@@ -66,6 +66,39 @@ pub trait Placa: Send + Sync {
     fn subir_gdn(&self, _partes: &PartesGdn<'_>) -> Result<Arc<dyn GdnNaPlaca>, ErroPlaca> {
         Err(ErroPlaca::Indisponivel("esta placa não roda o GDN".into()))
     }
+    /// Monta na placa uma mistura de entrada das conexões hiper (norma,
+    /// projeções down e up já na placa, porta e média). O padrão: não sabe.
+    fn subir_hc(&self, _partes: &PartesHc<'_>) -> Result<Arc<dyn HcNaPlaca>, ErroPlaca> {
+        Err(ErroPlaca::Indisponivel(
+            "esta placa não roda as conexões hiper".into(),
+        ))
+    }
+}
+
+/// O que a placa precisa para montar uma mistura das conexões hiper (veja
+/// [`Placa::subir_hc`]).
+pub struct PartesHc<'a> {
+    /// Número de fluxos.
+    pub hc: usize,
+    /// Dimensão do modelo.
+    pub dim: usize,
+    /// Posto da projeção baixa.
+    pub posto: usize,
+    /// Épsilon da norma.
+    pub eps: f32,
+    /// Peso da norma, por elemento (`hc * dim`).
+    pub norm: &'a [f32],
+    /// Projeções na placa: down (`posto + hc` linhas) e up (`hc * dim`).
+    pub projecoes: [Arc<dyn MatrizNaPlaca>; 2],
+}
+
+/// Mistura de entrada das conexões hiper na placa. Não guarda estado entre
+/// palavras: qualquer conversa usa, uma de cada vez.
+pub trait HcNaPlaca: Send + Sync {
+    /// Bytes ocupados na placa, além das projeções.
+    fn bytes(&self) -> usize;
+    /// `fluxos` (`hc * dim`) -> (entrada da camada, `dim`; inject, `hc`).
+    fn misturar(&self, fluxos: &[f32]) -> Result<(Vec<f32>, Vec<f32>), ErroPlaca>;
 }
 
 /// O que a placa precisa para montar uma camada GDN (veja [`Placa::subir_gdn`]).
@@ -199,6 +232,8 @@ struct Registro {
     matrizes: std::collections::HashMap<u64, Arc<dyn MatrizNaPlaca>>,
     /// Camadas GDN na placa, pela identidade da projeção qkv.
     gdns: std::collections::HashMap<u64, Arc<dyn GdnNaPlaca>>,
+    /// Misturas das conexões hiper na placa, pela identidade da projeção down.
+    hcs: std::collections::HashMap<u64, Arc<dyn HcNaPlaca>>,
     ocupacao: Ocupacao,
 }
 
@@ -228,6 +263,7 @@ pub fn instalar(placa: Arc<dyn Placa>, plano: Plano) -> Result<(), ErroPlaca> {
             .min(plano.maximo_bytes),
         matrizes: std::collections::HashMap::new(),
         gdns: std::collections::HashMap::new(),
+        hcs: std::collections::HashMap::new(),
         ocupacao: Ocupacao::default(),
     });
     Ok(())
@@ -294,30 +330,9 @@ pub fn oferecer_gdn(p: &crate::gdn::PesosGdnMotor) -> bool {
     if r.gdns.contains_key(&chave) {
         return true;
     }
-    let mut projecoes: Vec<Arc<dyn MatrizNaPlaca>> = Vec::with_capacity(5);
-    let mut novas: Vec<(u64, Arc<dyn MatrizNaPlaca>, usize)> = Vec::new();
-    let mut gasto = 0usize;
-    for m in &matrizes {
-        if let Some(na) = r.matrizes.get(&m.id()) {
-            projecoes.push(Arc::clone(na));
-            continue;
-        }
-        if !r.placa.suporta(m.tipo()) || gasto + m.bytes() > r.restante {
-            r.ocupacao.recusadas += 1;
-            return false;
-        }
-        match r.placa.subir(m) {
-            Ok(na) => {
-                gasto += m.bytes();
-                novas.push((m.id(), Arc::clone(&na), m.bytes()));
-                projecoes.push(na);
-            }
-            Err(_) => {
-                r.ocupacao.recusadas += 1;
-                return false;
-            }
-        }
-    }
+    let Some((projecoes, novas, gasto)) = subir_que_faltam(r, &matrizes) else {
+        return false;
+    };
     let Ok(projecoes) = <[Arc<dyn MatrizNaPlaca>; 5]>::try_from(projecoes) else {
         return false;
     };
@@ -337,12 +352,7 @@ pub fn oferecer_gdn(p: &crate::gdn::PesosGdnMotor) -> bool {
     };
     match r.placa.subir_gdn(&partes) {
         Ok(gdn) if gasto + gdn.bytes() <= r.restante => {
-            r.restante -= gasto + gdn.bytes();
-            r.ocupacao.bytes += gasto + gdn.bytes();
-            r.ocupacao.matrizes += novas.len();
-            for (id, na, _) in novas {
-                r.matrizes.insert(id, na);
-            }
+            registrar_peca(r, novas, gasto, gdn.bytes());
             r.gdns.insert(chave, gdn);
             true
         }
@@ -351,6 +361,107 @@ pub fn oferecer_gdn(p: &crate::gdn::PesosGdnMotor) -> bool {
             false
         }
     }
+}
+
+/// Matrizes novas subidas por [`subir_que_faltam`]: (id, na placa, bytes).
+type Novas = Vec<(u64, Arc<dyn MatrizNaPlaca>, usize)>;
+
+/// As matrizes de uma peça, já na placa, na ordem pedida.
+type Projecoes = Vec<Arc<dyn MatrizNaPlaca>>;
+
+/// As matrizes de uma peça na placa: usa as que já estão lá e sobe as que
+/// faltam (mesmo as pequenas: dentro da peça elas evitam idas e voltas). Só
+/// guarda as novas no registro quem montar a peça. `None`: alguma não coube
+/// ou não sobe, e a peça fica na CPU.
+fn subir_que_faltam(
+    r: &mut Registro,
+    matrizes: &[&MatrizBlocos],
+) -> Option<(Projecoes, Novas, usize)> {
+    let mut projecoes: Vec<Arc<dyn MatrizNaPlaca>> = Vec::with_capacity(matrizes.len());
+    let mut novas: Novas = Vec::new();
+    let mut gasto = 0usize;
+    for m in matrizes {
+        if let Some(na) = r.matrizes.get(&m.id()) {
+            projecoes.push(Arc::clone(na));
+            continue;
+        }
+        if !r.placa.suporta(m.tipo()) || gasto + m.bytes() > r.restante {
+            r.ocupacao.recusadas += 1;
+            return None;
+        }
+        match r.placa.subir(m) {
+            Ok(na) => {
+                gasto += m.bytes();
+                novas.push((m.id(), Arc::clone(&na), m.bytes()));
+                projecoes.push(na);
+            }
+            Err(_) => {
+                r.ocupacao.recusadas += 1;
+                return None;
+            }
+        }
+    }
+    Some((projecoes, novas, gasto))
+}
+
+/// Guarda no registro as matrizes novas e a memória de uma peça montada.
+fn registrar_peca(r: &mut Registro, novas: Novas, gasto: usize, bytes_peca: usize) {
+    r.restante -= gasto + bytes_peca;
+    r.ocupacao.bytes += gasto + bytes_peca;
+    r.ocupacao.matrizes += novas.len();
+    for (id, na, _) in novas {
+        r.matrizes.insert(id, na);
+    }
+}
+
+/// Oferece uma mistura de entrada das conexões hiper. Sobe down e up (se
+/// ainda não estão) e monta a mistura na placa. Devolve `true` quando subiu.
+pub fn oferecer_hc(p: &crate::hiperconexoes::PesosHcMotor) -> bool {
+    let mut guarda = escrever_registro();
+    let Some(r) = guarda.as_mut() else {
+        return false;
+    };
+    let (crate::linear::Linear::Blocos(down), crate::linear::Linear::Blocos(up)) = (&p.down, &p.up)
+    else {
+        return false;
+    };
+    if r.hcs.contains_key(&down.id()) {
+        return true;
+    }
+    let Some((projecoes, novas, gasto)) = subir_que_faltam(r, &[down, up]) else {
+        return false;
+    };
+    let Ok(projecoes) = <[Arc<dyn MatrizNaPlaca>; 2]>::try_from(projecoes) else {
+        return false;
+    };
+    let partes = PartesHc {
+        hc: p.hc,
+        dim: p.dim,
+        posto: p.posto,
+        eps: p.eps,
+        norm: &p.norm,
+        projecoes,
+    };
+    match r.placa.subir_hc(&partes) {
+        Ok(hc) if gasto + hc.bytes() <= r.restante => {
+            registrar_peca(r, novas, gasto, hc.bytes());
+            r.hcs.insert(down.id(), hc);
+            true
+        }
+        _ => {
+            r.ocupacao.recusadas += 1;
+            false
+        }
+    }
+}
+
+/// A mistura das conexões hiper de `p` na placa, se subiu.
+pub fn hc_na_placa(p: &crate::hiperconexoes::PesosHcMotor) -> Option<Arc<dyn HcNaPlaca>> {
+    let crate::linear::Linear::Blocos(m) = &p.down else {
+        return None;
+    };
+    let guarda = ler_registro();
+    guarda.as_ref()?.hcs.get(&m.id()).cloned()
 }
 
 /// A camada GDN de `p` na placa, se subiu.

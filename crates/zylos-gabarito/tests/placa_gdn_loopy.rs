@@ -10,12 +10,13 @@ use std::sync::{Arc, Mutex};
 
 use loopy_gguf::{build_mini_qwen4_gguf, MiniQwen4Spec};
 use zylos_motor::acelerador::{
-    desinstalar, instalar, ErroPlaca, GdnNaPlaca, MatrizNaPlaca, PartesGdn, Placa, Plano,
-    TIPOS_DA_PLACA,
+    desinstalar, instalar, ErroPlaca, GdnNaPlaca, HcNaPlaca, MatrizNaPlaca, PartesGdn, PartesHc,
+    Placa, Plano, TIPOS_DA_PLACA,
 };
 use zylos_motor::blocos::{MatrizBlocos, TipoBloco};
 use zylos_motor::carregador::{ConfigQwen4, Leitor};
 use zylos_motor::gdn::{recorrer, EntradaGdn, EstadoGdnMotor, LayoutGdn, PesosGdnMotor};
+use zylos_motor::hiperconexoes::{misturar_entrada, PesosHcMotor};
 use zylos_motor::leitura::escrever;
 use zylos_motor::linear::Linear;
 use zylos_motor::montagem::montar;
@@ -24,10 +25,40 @@ use zylos_motor::varias::escrever_varias;
 
 struct PlacaFalsa {
     carregados: Arc<AtomicUsize>,
+    misturas: Arc<AtomicUsize>,
+}
+
+/// Conexões hiper "na placa": a mesma conta da CPU, com down e up em f32
+/// (assim a CPU não manda de volta para a placa).
+struct HcFalso {
+    pesos: PesosHcMotor,
+    misturas: Arc<AtomicUsize>,
+}
+
+impl HcNaPlaca for HcFalso {
+    fn bytes(&self) -> usize {
+        0
+    }
+    fn misturar(&self, fluxos: &[f32]) -> Result<(Vec<f32>, Vec<f32>), ErroPlaca> {
+        self.misturas.fetch_add(1, Ordering::Relaxed);
+        misturar_entrada(&self.pesos, fluxos).map_err(|e| ErroPlaca::Driver(format!("{e:?}")))
+    }
+}
+
+/// A matriz falsa em f32, linha por linha.
+fn em_f32(m: &MatrizFalsa) -> Linear {
+    let mut pesos = vec![0.0f32; m.0.linhas() * m.0.colunas()];
+    for (i, linha) in pesos.chunks_mut(m.0.colunas()).enumerate() {
+        m.0.linha(i, linha).unwrap();
+    }
+    Linear::f32(&pesos, m.0.linhas(), m.0.colunas()).unwrap()
 }
 struct MatrizFalsa(MatrizBlocos);
 
 impl MatrizNaPlaca for MatrizFalsa {
+    fn como_any(&self) -> Option<&dyn std::any::Any> {
+        Some(self)
+    }
     fn linhas(&self) -> usize {
         self.0.linhas()
     }
@@ -137,6 +168,23 @@ impl Placa for PlacaFalsa {
     fn subir(&self, m: &MatrizBlocos) -> Result<Arc<dyn MatrizNaPlaca>, ErroPlaca> {
         Ok(Arc::new(MatrizFalsa(m.clone())))
     }
+    fn subir_hc(&self, p: &PartesHc<'_>) -> Result<Arc<dyn HcNaPlaca>, ErroPlaca> {
+        let f32_de = |m: &Arc<dyn MatrizNaPlaca>| {
+            em_f32(m.como_any().unwrap().downcast_ref::<MatrizFalsa>().unwrap())
+        };
+        Ok(Arc::new(HcFalso {
+            pesos: PesosHcMotor {
+                norm: p.norm.to_vec(),
+                down: f32_de(&p.projecoes[0]),
+                up: f32_de(&p.projecoes[1]),
+                hc: p.hc,
+                dim: p.dim,
+                posto: p.posto,
+                eps: p.eps,
+            },
+            misturas: Arc::clone(&self.misturas),
+        }))
+    }
     fn subir_gdn(&self, p: &PartesGdn<'_>) -> Result<Arc<dyn GdnNaPlaca>, ErroPlaca> {
         let vazio = || Linear::f32(&[0.0; 1], 1, 1).unwrap();
         let pesos = PesosGdnMotor {
@@ -179,8 +227,10 @@ fn gdn_na_placa_da_os_mesmos_logits_e_devolve_o_estado() {
     let so_cpu = montar(&mut leitor, &config).unwrap();
 
     let carregados = Arc::new(AtomicUsize::new(0));
+    let misturas = Arc::new(AtomicUsize::new(0));
     let placa = PlacaFalsa {
         carregados: Arc::clone(&carregados),
+        misturas: Arc::clone(&misturas),
     };
     let plano = Plano {
         folga_bytes: 0,
@@ -203,6 +253,11 @@ fn gdn_na_placa_da_os_mesmos_logits_e_devolve_o_estado() {
     let camadas_gdn = e2.gdn.iter().flatten().count();
     assert!(camadas_gdn > 0);
     assert_eq!(carregados.load(Ordering::Relaxed), camadas_gdn);
+    // As conexões hiper também rodaram "na placa": duas misturas por camada,
+    // em cada uma das 8 palavras. A da saída fica na CPU (o down dela é
+    // montado em f32, juntando down e inject).
+    let camadas = e2.gdn.len();
+    assert_eq!(misturas.load(Ordering::Relaxed), 8 * 2 * camadas);
 
     // Uma cópia sai com o estado verdadeiro, e a camada continua do dono.
     let copia = e2.clone();
