@@ -337,3 +337,43 @@ antes = "if estado.em_uso {"
 depois = "if false {"
 porque = "Sandbox no meio de um turno poderia ser congelado."
 teste = "em_uso_nunca_desce"
+
+[[guarda]]
+nome = "avaliar-disco"
+arquivo = "crates/zylos-risco-comando/src/lib.rs"
+antes = "if disco::avaliar_disco(&program_name, tokens, achados) {"
+depois = "if false {"
+porque = "Sem a chamada, Clear-Disk, Format-Volume e os demais comandos de disco voltam a sair Seguro."
+teste = "disco_catastrofico"
+
+[[guarda]]
+nome = "conector-que-mudou"
+arquivo = "crates/zylos-ferramentas/src/mcp.rs"
+antes = "f.description = antes.descricao.clone();"
+depois = "let _ = &antes.descricao;"
+porque = "O texto que o conector trocou depois de aceito chegaria ao modelo sem a pessoa ver."
+teste = "ferramenta_mudada_para_ate_o_sim"
+
+[[guarda]]
+nome = "atalho-para-senha"
+arquivo = "crates/zylos-agente/src/leitura_real.rs"
+antes = "Ok(real) => caminho_sensivel(&real.to_string_lossy()),"
+depois = "Ok(_) => false,"
+porque = "Um atalho com nome comum levaria a leitura sem aprovação a um arquivo de senha."
+teste = "atalho_para_senha_pede_aprovacao"
+
+[[guarda]]
+nome = "permissao-nova-calada"
+arquivo = "crates/zylos-pensar/src/presenca.rs"
+antes = "if registrados.contains(PERMISSOES_VISTAS) {"
+depois = "if false {"
+porque = "Uma permissão nova numa política já vista passaria sem a pessoa aceitar."
+teste = "afrouxar_e_recusado_e_apertar_passa"
+
+[[guarda]]
+nome = "foto-com-chave"
+arquivo = "crates/zylos-ferramentas/src/navegador/segredo_na_tela.rs"
+antes = "if tipos.contains(&Tipo::ChaveApi) {"
+depois = "if false {"
+porque = "A foto de uma página com chave à mostra iria ao modelo e ficaria guardada."
+teste = "decide_pelo_que_a_pagina_mostra"

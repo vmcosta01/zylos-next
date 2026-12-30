@@ -102,6 +102,7 @@ pub mod juiz_imutavel;
 pub mod julgamento;
 pub mod legendas;
 pub mod leitor_offline;
+mod leitura_real;
 pub mod leituras;
 pub mod lembranca;
 pub mod limites_ambiente;
@@ -356,13 +357,15 @@ pub fn precisa_aprovacao_com_args(
 
 /// O que o modo de permissão da execução (37.4) manda fazer com esta chamada: rodar, perguntar
 /// à pessoa ou negar sem perguntar. `exige_pessoa` = a governança (egress) exigiu aprovação ou
-/// a pessoa já negou algo parecido nesta execução.
+/// a pessoa já negou algo parecido nesta execução. `pasta` = onde o comando roda, para conferir
+/// aonde os atalhos levam (96.4).
 pub fn escolha_da_chamada(
     perfil: &Perfil,
     argumentos: &Value,
     cfg: &SecaoAprovacao,
     ferramentas: &Registro,
     exige_pessoa: bool,
+    pasta: Option<&std::path::Path>,
 ) -> modos::Escolha {
     let negada = cfg
         .negar
@@ -379,7 +382,8 @@ pub fn escolha_da_chamada(
             .iter()
             .filter(|r| !cfg.sempre_pasta_real.contains(*r))
             .any(|r| casa_regra_restritiva(r, &perfil.nome, argumentos))
-        && governanca::leitura_da_chamada(&perfil.nome, argumentos).is_some()
+        && governanca::leitura_da_chamada(&perfil.nome, argumentos)
+            .is_some_and(|l| !leitura_real::segue_para_senha(&l, pasta))
     {
         return modos::Escolha::Rodar;
     }
@@ -2333,6 +2337,7 @@ impl Agente {
                 &e.aprovacao,
                 &self.ferramentas,
                 exige_pessoa,
+                self.pasta_da(e).as_deref(),
             ),
             // Ferramenta desconhecida: o erro vem da própria chamada.
             None => modos::Escolha::Rodar,
@@ -8560,7 +8565,7 @@ mod testes_leitura {
         let args = json!({"comando": "git status"});
         let cfg = cfg_base(modos::ModoPermissao::Plano);
         let reg = Registro::default();
-        let escolha = escolha_da_chamada(&perfil, &args, &cfg, &reg, false);
+        let escolha = escolha_da_chamada(&perfil, &args, &cfg, &reg, false, None);
         assert_eq!(escolha, modos::Escolha::Rodar);
     }
 
@@ -8593,10 +8598,10 @@ mod testes_leitura {
         let mut cfg = cfg_base(modos::ModoPermissao::AceitarEdicoes);
         cfg.sempre = vec!["terminal".into()];
         cfg.sempre_pasta_real = vec!["terminal".into()];
-        let escolha = escolha_da_chamada(&perfil, &args, &cfg, &reg, false);
+        let escolha = escolha_da_chamada(&perfil, &args, &cfg, &reg, false, None);
         assert_eq!(escolha, modos::Escolha::Rodar);
         cfg.sempre_pasta_real.clear();
-        let escolha = escolha_da_chamada(&perfil, &args, &cfg, &reg, false);
+        let escolha = escolha_da_chamada(&perfil, &args, &cfg, &reg, false, None);
         assert_ne!(escolha, modos::Escolha::Rodar);
     }
 
@@ -8606,7 +8611,7 @@ mod testes_leitura {
         let args = json!({"comando": "rm -rf build"});
         let cfg = cfg_base(modos::ModoPermissao::Plano);
         let reg = Registro::default();
-        let escolha = escolha_da_chamada(&perfil, &args, &cfg, &reg, false);
+        let escolha = escolha_da_chamada(&perfil, &args, &cfg, &reg, false, None);
         assert!(matches!(escolha, modos::Escolha::Negar(_)));
     }
 
@@ -8616,7 +8621,7 @@ mod testes_leitura {
         let args = json!({"comando": "rg TODO src"});
         let cfg = cfg_base(modos::ModoPermissao::Manual);
         let reg = Registro::default();
-        let escolha = escolha_da_chamada(&perfil, &args, &cfg, &reg, false);
+        let escolha = escolha_da_chamada(&perfil, &args, &cfg, &reg, false, None);
         assert_eq!(escolha, modos::Escolha::Rodar);
     }
 
@@ -8627,7 +8632,7 @@ mod testes_leitura {
         let mut cfg = cfg_base(modos::ModoPermissao::Manual);
         cfg.negar.push("terminal".into());
         let reg = Registro::default();
-        let escolha = escolha_da_chamada(&perfil, &args, &cfg, &reg, false);
+        let escolha = escolha_da_chamada(&perfil, &args, &cfg, &reg, false, None);
         assert!(matches!(escolha, modos::Escolha::Negar(_)));
     }
 
@@ -8637,7 +8642,7 @@ mod testes_leitura {
         let args = json!({"comando": "git status"});
         let cfg = cfg_base(modos::ModoPermissao::Manual);
         let reg = Registro::default();
-        let escolha = escolha_da_chamada(&perfil, &args, &cfg, &reg, true);
+        let escolha = escolha_da_chamada(&perfil, &args, &cfg, &reg, true, None);
         assert_ne!(escolha, modos::Escolha::Rodar);
     }
 

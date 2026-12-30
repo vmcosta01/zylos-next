@@ -15,6 +15,10 @@ pub struct Leitura {
     /// Arquivos e pastas que o comando nomeia para ler (argumentos que não são opção).
     /// Vazio quando lê a pasta atual inteira (por exemplo `git status`, `ls`).
     pub caminhos: Vec<String>,
+    /// Todas as palavras depois do programa, já sem aspas, com o valor de `--x=valor` à parte.
+    /// Serve para conferir no disco aonde cada caminho leva.
+    #[serde(skip)]
+    pub palavras: Vec<String>,
 }
 
 /// `Some` só quando o comando inteiro é leitura pura; `None` na menor dúvida.
@@ -40,6 +44,7 @@ pub fn somente_leitura(comando: &str) -> Option<Leitura> {
 
     let mut programas = Vec::new();
     let mut caminhos = Vec::new();
+    let mut todas = Vec::new();
 
     for segmento in segmentos {
         if segmento.iter().any(|t| t.is_operator) {
@@ -68,6 +73,12 @@ pub fn somente_leitura(comando: &str) -> Option<Leitura> {
         }
 
         let nome = nome_limpo(&palavras[0]);
+        for p in &palavras[1..] {
+            todas.push(p.clone());
+            if let Some((_, valor)) = p.split_once('=').filter(|_| p.starts_with('-')) {
+                todas.push(valor.to_string());
+            }
+        }
 
         if NUNCA_LEITURA.contains(&nome.as_str()) {
             return None;
@@ -123,13 +134,18 @@ pub fn somente_leitura(comando: &str) -> Option<Leitura> {
         }
     }
 
-    if palavras_sensiveis(&normalizado) {
+    if palavras_sensiveis(&normalizado)
+        || todas
+            .iter()
+            .any(|p| caminho_sensivel(p) || glob_de_oculto(p))
+    {
         return None;
     }
 
     Some(Leitura {
         programas,
         caminhos,
+        palavras: todas,
     })
 }
 
@@ -142,9 +158,23 @@ fn opcoes_sem_escrita(programa: &str, palavras: &[String]) -> bool {
         |p: &str, letra: char| p.starts_with('-') && !p.starts_with("--") && p[1..].contains(letra);
     let longa = |p: &str, nome: &str| p == nome || p.starts_with(&format!("{nome}="));
     match programa {
-        // `--pre` roda um programa por arquivo; `ag --pager` também.
-        "rg" | "ag" => !opcoes().any(|p| p.starts_with("--pre") || p.starts_with("--pager")),
-        "tree" => !opcoes().any(|p| curta_com(p, 'o') || longa(p, "--output")),
+        // `--pre` roda um programa por arquivo; `ag --pager` também. Seguir atalhos numa
+        // varredura leva para fora da pasta pedida.
+        "rg" | "ag" => !opcoes().any(|p| {
+            p.starts_with("--pre")
+                || p.starts_with("--pager")
+                || p.starts_with("--follow")
+                || curta_com(p, if programa == "rg" { 'L' } else { 'f' })
+        }),
+        "grep" | "egrep" | "fgrep" => {
+            !opcoes().any(|p| curta_com(p, 'R') || p.starts_with("--deref"))
+        }
+        "du" => !opcoes().any(|p| curta_com(p, 'L') || p.starts_with("--deref")),
+        "ls" | "dir" => {
+            !(opcoes().any(|p| curta_com(p, 'R') || p.starts_with("--rec"))
+                && opcoes().any(|p| curta_com(p, 'L') || p.starts_with("--deref")))
+        }
+        "tree" => !opcoes().any(|p| curta_com(p, 'o') || curta_com(p, 'l') || longa(p, "--output")),
         "sort" => !opcoes().any(|p| {
             curta_com(p, 'o') || longa(p, "--output") || p.starts_with("--compress-program")
         }),
@@ -194,6 +224,33 @@ fn palavras_sensiveis(comando: &str) -> bool {
     ];
     let minusculo = comando.to_ascii_lowercase();
     SENSIVEIS.iter().any(|s| minusculo.contains(s))
+}
+
+/// O caminho leva a um arquivo ou pasta de senhas? Aceita `\\` e `/`, e ignora o que o Windows
+/// ignora no nome: ponto e espaço no fim e o nome do fluxo (`::$DATA`).
+pub fn caminho_sensivel(caminho: &str) -> bool {
+    let limpo: Vec<String> = caminho
+        .replace('\\', "/")
+        .split('/')
+        .map(|parte| {
+            parte
+                .split("::")
+                .next()
+                .unwrap_or_default()
+                .trim_end_matches(['.', ' '])
+                .to_string()
+        })
+        .collect();
+    // A barra no fim faz a pasta sozinha (`/home/u/.ssh`) contar como o que há nela.
+    palavras_sensiveis(&format!("{}/", limpo.join("/")))
+}
+
+/// Curinga que alcança arquivo oculto (`.e*`): não dá para saber qual, só pelo texto.
+fn glob_de_oculto(palavra: &str) -> bool {
+    palavra
+        .replace('\\', "/")
+        .split('/')
+        .any(|parte| parte.contains(['*', '?', '[', '{']) && (parte.starts_with(['.', '{'])))
 }
 
 fn eh_dev_null(caminho: &str) -> bool {
@@ -415,7 +472,8 @@ fn validar_cargo(palavras: &[String]) -> bool {
 
 fn validar_find(palavras: &[String], caminhos: &mut Vec<String>) -> bool {
     let proibidos = [
-        "-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fprint0", "-fprintf", "-fls",
+        "-L", "-follow", "-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fprint0",
+        "-fprintf", "-fls",
     ];
     for p in palavras {
         if proibidos.contains(&p.as_str()) {
