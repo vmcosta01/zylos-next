@@ -3,7 +3,8 @@
 //! O Qwen4 real tem ~19 GB de especialistas e o PC tem 24 GB de RAM, então
 //! os especialistas não podem ficar todos na memória: cada um é lido do
 //! arquivo na primeira vez que é escolhido e guardado, já montado, num cache em
-//! RAM de orçamento fixo, com despejo LRU quando o orçamento estoura.
+//! RAM de orçamento fixo, com despejo LRU quando o orçamento estoura. Os pesos não são
+//! copiados: ficam no arquivo mapeado (`mapa.rs`).
 //!
 //! Várias leituras correm ao mesmo tempo, sem segurar o cache: quem precisa de
 //! um especialista que já está sendo lido espera essa leitura, em vez de repeti-la.
@@ -11,6 +12,7 @@
 use crate::blocos::{MatrizBlocos, TipoBloco};
 use crate::cache::{CacheEspecialistas, Chave, Estatisticas};
 use crate::linear::Linear;
+use crate::mapa::{Dados, Mapa};
 use crate::moe::{EspecialistaQ4k, FonteEspecialistas};
 use crate::passada::ErroPassada;
 use std::collections::HashSet;
@@ -86,6 +88,8 @@ struct Estante {
 /// Arquivo de especialistas com cache em RAM de orçamento fixo.
 pub struct ArquivoEspecialistas {
     aberturas: Vec<Mutex<File>>,
+    /// `None` se o sistema não pôde mapear o arquivo: aí cada especialista é copiado.
+    mapa: Option<Arc<Mapa>>,
     estante: Mutex<Estante>,
     /// Avisa que uma leitura ou um adiantamento terminou.
     terminou: Condvar,
@@ -134,7 +138,9 @@ impl ArquivoEspecialistas {
             .collect::<Result<Vec<_>, _>>()
             .map_err(ErroDisco::Io)?;
         let tamanho = aberturas[0].metadata().map_err(ErroDisco::Io)?.len();
+        let mapa = Mapa::abrir(&aberturas[0]).ok();
         Ok(Arc::new_cyclic(|eu| Self {
+            mapa,
             aberturas: aberturas.into_iter().map(Mutex::new).collect(),
             estante: Mutex::new(Estante {
                 cache: CacheEspecialistas::novo(orcamento_bytes),
@@ -160,7 +166,7 @@ impl ArquivoEspecialistas {
                 recebido: 0,
             })?;
             total = total.saturating_add(n);
-            let dados = self.ler(t.posicao, n)?;
+            let dados = self.dados(t.posicao, n)?;
             Ok(Linear::Blocos(MatrizBlocos::nova(
                 t.tipo, t.linhas, t.colunas, dados,
             )?))
@@ -325,6 +331,24 @@ impl ArquivoEspecialistas {
     /// Estatísticas do cache.
     pub fn estatisticas(&self) -> Estatisticas {
         trancar(&self.estante).cache.estatisticas()
+    }
+
+    /// Se os pesos vêm do arquivo mapeado, sem cópia.
+    pub(crate) fn mapeado(&self) -> bool {
+        self.mapa.is_some()
+    }
+
+    /// Os `n` bytes a partir da posição absoluta, no arquivo mapeado. Se isso falhar, lê
+    /// uma cópia, que diz o erro.
+    fn dados(&self, posicao: u64, n: usize) -> Result<Dados, ErroPassada> {
+        let no_mapa = || {
+            let inicio = usize::try_from(posicao).ok()?;
+            self.mapa.as_ref()?.trazer(inicio..inicio.checked_add(n)?)
+        };
+        match no_mapa() {
+            Some(fatia) => Ok(Dados::DoArquivo(fatia)),
+            None => Ok(self.ler(posicao, n)?.into()),
+        }
     }
 
     /// Lê `n` bytes a partir da posição absoluta, conferindo que o trecho

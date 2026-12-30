@@ -32,6 +32,7 @@ pub mod indexador;
 pub mod leitura;
 pub mod linear;
 pub mod lote;
+pub mod mapa;
 pub mod memoria_livre;
 pub mod moe;
 pub mod montagem;

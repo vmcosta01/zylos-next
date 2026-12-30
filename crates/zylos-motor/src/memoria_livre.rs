@@ -30,31 +30,16 @@ fn ajustar(sistema: &mut System, arquivo: &ArquivoEspecialistas, folga: usize) -
     sistema.refresh_memory();
     let disponivel = usize::try_from(sistema.available_memory()).unwrap_or(usize::MAX);
     let em_uso = arquivo.estatisticas().bytes_em_uso;
-    let novo = orcamento(em_uso, disponivel, folga);
+    // O Linux já conta como livre a memória do arquivo mapeado: somá-la contaria em dobro.
+    let fora = if cfg!(target_os = "linux") && arquivo.mapeado() {
+        0
+    } else {
+        em_uso
+    };
+    let novo = orcamento(fora, disponivel, folga);
     arquivo.ajustar_orcamento(novo);
-    if novo < em_uso {
-        devolver_ao_sistema();
-    }
     novo
 }
-
-/// Devolve à máquina a memória dos especialistas despejados.
-///
-/// No Linux com glibc, soltar um bloco de ~600 KB só o deixa livre para o próprio
-/// processo: sem isto o cache encolhe e a memória livre da máquina continua a mesma.
-#[cfg(all(target_os = "linux", target_env = "gnu"))]
-#[allow(unsafe_code, reason = "chamada à glibc, sem ponteiros")]
-fn devolver_ao_sistema() {
-    unsafe extern "C" {
-        fn malloc_trim(sobra: usize) -> i32;
-    }
-    // SAFETY: função da glibc, sem ponteiros, que pode ser chamada de qualquer linha de
-    // execução a qualquer momento.
-    unsafe { malloc_trim(0) };
-}
-
-#[cfg(not(all(target_os = "linux", target_env = "gnu")))]
-fn devolver_ao_sistema() {}
 
 /// Ajusta o cache à memória livre, deixando `folga` bytes livres, e segue ajustando numa
 /// tarefa até o arquivo ser solto. Devolve o primeiro orçamento, em bytes.
