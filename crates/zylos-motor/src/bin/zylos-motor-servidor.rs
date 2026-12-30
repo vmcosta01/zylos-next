@@ -2,13 +2,14 @@
 //!
 //! ```text
 //! zylos-motor-servidor --modelo <arquivo.gguf> [--tabela-ple <arquivo.gguf>]
-//!     [--porta 8090] [--cache-mb 8192] [--perfil <arquivo.txt>] [--aquecer 32]
-//!     [--max-gerar 4096] [--max-ler 32768] [--comecos-mb 1024]
+//!     [--porta 8090] [--cache-mb auto] [--folga-mb 5120]
+//!     [--perfil <arquivo.txt>] [--aquecer 32] [--max-gerar 4096] [--max-ler 32768] [--comecos-mb 1024]
 //!     [--nucleos <n>] [--conta-exata]
 //! ```
 //!
 //! Os especialistas ficam no arquivo e são lidos sob demanda, com um cache de
-//! `--cache-mb` na RAM. Com `--perfil`, os mais usados de cada camada são
+//! `--cache-mb` na RAM. Em `auto`, o cache usa a RAM que sobra, deixa `--folga-mb`
+//! livres e encolhe quando outro programa precisa de memória. Com `--perfil`, os mais usados de cada camada são
 //! lidos antes do primeiro pedido, e o perfil é gravado a cada 10 minutos.
 //! `--comecos-mb` é a RAM para os começos de conversa já lidos, que o mesmo
 //! dono (`user` no pedido) não precisa ler de novo; 0 desliga.
@@ -24,6 +25,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use zylos_motor::carregador::{ConfigQwen4, Leitor};
 use zylos_motor::http;
+use zylos_motor::memoria_livre;
 use zylos_motor::montagem::montar_no_disco;
 use zylos_motor::perfil::Perfil;
 use zylos_motor::servidor::{FontePle, GeradorTronco, Limites};
@@ -35,7 +37,9 @@ struct Opcoes {
     modelo: PathBuf,
     tabela_ple: Option<PathBuf>,
     porta: u16,
-    cache_mb: usize,
+    /// `None`: usa a memória que sobra.
+    cache_mb: Option<usize>,
+    folga_mb: usize,
     comecos_mb: usize,
     nucleos: Option<usize>,
     perfil: Option<PathBuf>,
@@ -51,7 +55,8 @@ fn ler_opcoes() -> Result<Opcoes, String> {
         modelo: PathBuf::new(),
         tabela_ple: None,
         porta: 8090,
-        cache_mb: 8192,
+        cache_mb: None,
+        folga_mb: 5120,
         comecos_mb: 1024,
         nucleos: None,
         perfil: None,
@@ -73,7 +78,13 @@ fn ler_opcoes() -> Result<Opcoes, String> {
                     .parse()
                     .map_err(|_| "--porta inválida".to_string())?
             }
-            "--cache-mb" => o.cache_mb = numero(valor()?)?,
+            "--cache-mb" => {
+                o.cache_mb = match valor()?.as_str() {
+                    "auto" => None,
+                    mb => Some(numero(mb.to_string())?),
+                }
+            }
+            "--folga-mb" => o.folga_mb = numero(valor()?)?,
             "--comecos-mb" => o.comecos_mb = numero(valor()?)?,
             "--nucleos" => o.nucleos = Some(numero(valor()?)?),
             "--perfil" => o.perfil = Some(PathBuf::from(valor()?)),
@@ -99,7 +110,7 @@ fn rodar(o: Opcoes) -> Result<(), String> {
     .map_err(|e| format!("ler o GGUF: {e:?}"))?;
     let config = ConfigQwen4::do_gguf(leitor.gguf()).map_err(|e| format!("configuração: {e:?}"))?;
     let tok = Tokenizador::do_gguf(leitor.gguf()).map_err(|e| format!("tokenizador: {e:?}"))?;
-    let orcamento = o.cache_mb.saturating_mul(1 << 20);
+    let orcamento = o.cache_mb.unwrap_or(0).saturating_mul(1 << 20);
     let arquivo = ArquivoEspecialistas::abrir(&o.modelo, orcamento)
         .map_err(|e| format!("especialistas: {e:?}"))?;
     let modelo = montar_no_disco(&mut leitor, &config, Arc::clone(&arquivo))
@@ -111,6 +122,12 @@ fn rodar(o: Opcoes) -> Result<(), String> {
         None if config.ple_dim > 0 => return Err("este modelo precisa de --tabela-ple".into()),
         None => FontePle::Nenhuma,
     };
+    // Só agora, com os pesos fixos já na RAM, dá para saber quanto sobra.
+    if o.cache_mb.is_none() {
+        let bytes = memoria_livre::acompanhar(&arquivo, o.folga_mb.saturating_mul(1 << 20))
+            .map_err(|e| format!("acompanhar a memória: {e}"))?;
+        eprintln!("cache automático: {} MB agora", bytes >> 20);
+    }
     let perfil = match &o.perfil {
         Some(caminho) => Perfil::carregar(caminho).map_err(|e| format!("perfil: {e:?}"))?,
         None => Perfil::default(),
@@ -156,7 +173,7 @@ fn main() -> ExitCode {
     match ler_opcoes().and_then(rodar) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) if e.is_empty() => {
-            eprintln!("uso: zylos-motor-servidor --modelo <arquivo.gguf> [--tabela-ple <arquivo>] [--porta 8090] [--cache-mb 8192] [--perfil <arquivo>] [--aquecer 32] [--max-gerar 4096] [--max-ler 32768] [--comecos-mb 1024] [--nucleos <n>] [--conta-exata]");
+            eprintln!("uso: zylos-motor-servidor --modelo <arquivo.gguf> [--tabela-ple <arquivo>] [--porta 8090] [--cache-mb auto] [--folga-mb 5120] [--perfil <arquivo>] [--aquecer 32] [--max-gerar 4096] [--max-ler 32768] [--comecos-mb 1024] [--nucleos <n>] [--conta-exata]");
             ExitCode::SUCCESS
         }
         Err(e) => {

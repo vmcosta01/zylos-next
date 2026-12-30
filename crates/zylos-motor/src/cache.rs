@@ -117,16 +117,7 @@ impl<V: Clone> CacheEspecialistas<V> {
         if self.entradas.contains_key(&chave) || bytes > self.orcamento {
             return false;
         }
-        while self.estatisticas.bytes_em_uso.saturating_add(bytes) > self.orcamento {
-            let Some((_, despejada)) = self.ordem.pop_first() else {
-                break;
-            };
-            if let Some(saiu) = self.entradas.remove(&despejada) {
-                self.estatisticas.bytes_em_uso =
-                    self.estatisticas.bytes_em_uso.saturating_sub(saiu.bytes);
-                self.estatisticas.despejos = self.estatisticas.despejos.saturating_add(1);
-            }
-        }
+        self.despejar_ate_caber(bytes);
         let ordem = self.proxima_ordem();
         self.ordem.insert(ordem, chave);
         self.estatisticas.bytes_em_uso = self.estatisticas.bytes_em_uso.saturating_add(bytes);
@@ -139,6 +130,26 @@ impl<V: Clone> CacheEspecialistas<V> {
             },
         );
         true
+    }
+
+    /// Troca o orçamento, despejando os menos recentes se o novo for menor.
+    pub fn ajustar_orcamento(&mut self, orcamento_bytes: usize) {
+        self.orcamento = orcamento_bytes;
+        self.despejar_ate_caber(0);
+    }
+
+    /// Despeja os menos recentes até sobrarem `bytes` no orçamento.
+    fn despejar_ate_caber(&mut self, bytes: usize) {
+        while self.estatisticas.bytes_em_uso.saturating_add(bytes) > self.orcamento {
+            let Some((_, despejada)) = self.ordem.pop_first() else {
+                break;
+            };
+            if let Some(saiu) = self.entradas.remove(&despejada) {
+                self.estatisticas.bytes_em_uso =
+                    self.estatisticas.bytes_em_uso.saturating_sub(saiu.bytes);
+                self.estatisticas.despejos = self.estatisticas.despejos.saturating_add(1);
+            }
+        }
     }
 
     /// Devolve as estatísticas atuais do cache.
@@ -249,6 +260,21 @@ mod testes {
         assert!(cache.contem(a) && !cache.contem(b) && cache.contem(c));
         assert_eq!(cache.estatisticas().bytes_em_uso, 20);
         assert_eq!(cache.estatisticas().despejos, 1);
+    }
+
+    #[test]
+    fn orcamento_menor_despeja_na_hora_e_maior_volta_a_caber() {
+        let mut cache = CacheEspecialistas::novo(30);
+        let (a, b, c) = (chave(0, 1), chave(0, 2), chave(0, 3));
+        for quem in [a, b, c, a] {
+            pedir(&mut cache, quem, 1, 10);
+        }
+        cache.ajustar_orcamento(15);
+        assert!(cache.contem(a) && !cache.contem(b) && !cache.contem(c));
+        assert_eq!(cache.estatisticas().bytes_em_uso, 10);
+        cache.ajustar_orcamento(20);
+        assert!(cache.guardar(b, 1, 10));
+        assert!(cache.contem(a));
     }
 
     #[test]

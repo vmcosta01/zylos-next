@@ -9,7 +9,7 @@ use std::net::{TcpListener, TcpStream};
 use zylos_motor::carregador::{ConfigQwen4, Leitor};
 use zylos_motor::http;
 use zylos_motor::montagem::montar;
-use zylos_motor::servidor::{montar_conversa, FontePle, GeradorTronco, Limites, Mensagem};
+use zylos_motor::servidor::{codificar_conversa, FontePle, GeradorTronco, Limites, Mensagem};
 use zylos_motor::tokenizador::Tokenizador;
 use zylos_motor::tronco::{passo, EstadoMotor};
 
@@ -63,6 +63,7 @@ fn conversa_por_http_da_as_mesmas_palavras_do_laco_feito_a_mao() {
     let mensagens = vec![Mensagem {
         role: "user".into(),
         content: "Oi, tudo bem?".into(),
+        reasoning_content: None,
     }];
 
     // Laço feito à mão: a mais provável a cada passo, 6 palavras.
@@ -72,9 +73,7 @@ fn conversa_por_http_da_as_mesmas_palavras_do_laco_feito_a_mao() {
     )
     .unwrap();
     let mut e = EstadoMotor::novo(&m);
-    let prompt = tok
-        .codificar(&montar_conversa(&mensagens, false).unwrap(), true)
-        .unwrap();
+    let prompt = codificar_conversa(&tok, &mensagens, false).unwrap();
     let mut logits = Vec::new();
     for (pos, &t) in prompt.iter().enumerate() {
         logits = passo(&m, &mut e, t as usize, pos, Some(&ple))

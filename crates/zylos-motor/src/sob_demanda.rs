@@ -310,6 +310,13 @@ impl ArquivoEspecialistas {
         trancar(&self.aberturas[0])
     }
 
+    /// Troca o orçamento do cache; se diminuir, solta já os menos recentes.
+    pub fn ajustar_orcamento(&self, orcamento_bytes: usize) {
+        trancar(&self.estante)
+            .cache
+            .ajustar_orcamento(orcamento_bytes);
+    }
+
     /// Quantas vezes cada especialista foi pedido, para salvar o perfil.
     pub fn usos(&self) -> Vec<(Chave, u64)> {
         trancar(&self.estante).cache.usos()

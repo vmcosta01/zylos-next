@@ -4,10 +4,11 @@
 //! ```text
 //! cargo run --release -p zylos-motor --example medir_real -- \
 //!     --modelo <arquivo.gguf> --tabela-ple <arquivo.gguf> --texto <arquivo.txt> \
-//!     [--ler 256] [--escrever 32] [--cache-mb 2048] [--nucleos <n>] [--perfil <arquivo>] [--traco <arquivo>]
+//!     [--ler 256] [--escrever 32] [--cache-mb 2048] [--folga-mb <n>] [--nucleos <n>] [--perfil <arquivo>] [--traco <arquivo>]
 //! ```
 //!
-//! `--perfil` usa e depois atualiza o perfil dos especialistas mais usados. `--traco` grava,
+//! `--folga-mb` liga o cache automático, que deixa essa memória livre, no lugar de
+//! `--cache-mb`. `--perfil` usa e depois atualiza o perfil dos especialistas mais usados. `--traco` grava,
 //! por bloco lido ou palavra escrita, os especialistas pedidos (`camada:especialista`).
 //! A marca no fim muda se qualquer bit dos logits mudar. A saída não mostra o texto.
 
@@ -91,6 +92,12 @@ fn rodar() -> Result<(), String> {
         None => FontePle::Nenhuma,
     };
     println!("abrir: {:.1} s", inicio.elapsed().as_secs_f64());
+    if opcoes.contains_key("--folga-mb") {
+        let folga = numero("--folga-mb", 0)?.saturating_mul(1 << 20);
+        let bytes = zylos_motor::memoria_livre::acompanhar(&arquivo, folga)
+            .map_err(|e| format!("acompanhar a memória: {e}"))?;
+        println!("cache automático: {} MB", bytes >> 20);
+    }
     let mut perfil = Perfil::default();
     if let Some(c) = caminho("--perfil") {
         perfil = Perfil::carregar(&c).map_err(|e| format!("perfil: {e:?}"))?;

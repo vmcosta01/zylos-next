@@ -200,11 +200,14 @@ impl Gerador for GeradorTronco {
 /// Uma mensagem da conversa.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Mensagem {
-    /// `system`, `user`, `assistant` ou `tool`.
+    /// `system`, `developer`, `user`, `assistant` ou `tool`.
     pub role: String,
     /// Texto da mensagem.
     #[serde(default)]
     pub content: String,
+    /// Pensamento de uma resposta anterior do assistente.
+    #[serde(default)]
+    pub reasoning_content: Option<String>,
 }
 
 /// Palavras que encerram a geração: texto ou lista de textos.
@@ -279,26 +282,70 @@ impl Default for Limites {
     }
 }
 
-/// Texto da conversa no formato ChatML do Qwen4, terminando na abertura da
-/// resposta do assistente. Sem pensamento, abre e fecha um `<think>` vazio,
-/// como o modelo espera.
-pub fn montar_conversa(mensagens: &[Mensagem], pensar: bool) -> Result<String, ErroServidor> {
-    let mut texto = String::new();
+/// Conversa no formato oficial do Qwen4 (o `tokenizer.chat_template` do GGUF, sem
+/// ferramentas), terminando na abertura da resposta do assistente.
+///
+/// Só os pedaços escritos aqui podem ter tokens de controle. O texto das mensagens é
+/// sempre texto comum: um `<|im_end|>` escrito por alguém não encerra a mensagem.
+pub fn codificar_conversa(
+    tok: &Tokenizador,
+    mensagens: &[Mensagem],
+    pensar: bool,
+) -> Result<Vec<u32>, ErroServidor> {
+    let mut ids = Vec::new();
+    percorrer_conversa(mensagens, pensar, |trecho, controle| {
+        ids.extend(
+            tok.codificar(trecho, controle)
+                .map_err(|e| ErroServidor::Pedido(format!("tokenizar: {e:?}")))?,
+        );
+        Ok(())
+    })?;
+    Ok(ids)
+}
+
+/// Entrega a conversa em pedaços, na ordem, dizendo quais têm tokens de controle.
+fn percorrer_conversa(
+    mensagens: &[Mensagem],
+    pensar: bool,
+    mut por: impl FnMut(&str, bool) -> Result<(), ErroServidor>,
+) -> Result<(), ErroServidor> {
+    let esforco = if pensar { "high" } else { "off" };
+    por(
+        &format!("<|im_start|>system\nReasoning effort is set to {esforco}.<|im_end|>\n"),
+        true,
+    )?;
     for m in mensagens {
-        if !matches!(m.role.as_str(), "system" | "user" | "assistant" | "tool") {
-            return Err(ErroServidor::Pedido(format!("papel {:?}", m.role)));
+        match m.role.as_str() {
+            "system" | "developer" | "user" => {
+                let papel = if m.role == "user" { "user" } else { "system" };
+                por(&format!("<|im_start|>{papel}\n"), true)?;
+                por(&m.content, false)?;
+                por("<|im_end|>\n", true)?;
+            }
+            "assistant" => {
+                por("<|im_start|>assistant\n<think>", true)?;
+                por(m.reasoning_content.as_deref().unwrap_or("").trim(), false)?;
+                por("</think>", true)?;
+                por(m.content.trim(), false)?;
+                por("<|im_end|>\n", true)?;
+            }
+            "tool" => {
+                por("<|im_start|>tool\n", true)?;
+                por(&format!("{}\n", m.content), false)?;
+                por("<|im_end|>\n", true)?;
+            }
+            _ => return Err(ErroServidor::Pedido(format!("papel {:?}", m.role))),
         }
-        texto.push_str("<|im_start|>");
-        texto.push_str(&m.role);
-        texto.push('\n');
-        texto.push_str(&m.content);
-        texto.push_str("<|im_end|>\n");
     }
-    texto.push_str("<|im_start|>assistant\n");
-    if !pensar {
-        texto.push_str("<think>\n\n</think>\n\n");
-    }
-    Ok(texto)
+    let abertura = if pensar { "<think>" } else { "<think></think>" };
+    por(&format!("<|im_start|>assistant\n{abertura}"), true)
+}
+
+/// Separa o pensamento da resposta. O `<think>` já vai aberto no pedido; sem o
+/// `</think>`, o limite de palavras acabou no meio do pensamento.
+fn separar_pensamento(texto: &str) -> (&str, &str) {
+    let (pensamento, resposta) = texto.split_once("</think>").unwrap_or((texto, ""));
+    (pensamento.trim(), resposta.trim_start())
 }
 
 /// Gerador de números pseudoaleatórios (xorshift64*), sem dependências.
@@ -431,10 +478,8 @@ pub fn responder(
     .filter(|s| !s.is_empty())
     .collect();
 
-    let conversa = montar_conversa(&pedido.messages, pedido.enable_thinking.unwrap_or(true))?;
-    let tokens = tok
-        .codificar(&conversa, true)
-        .map_err(|e| ErroServidor::Pedido(format!("tokenizar: {e:?}")))?;
+    let pensar = pedido.enable_thinking.unwrap_or(true);
+    let tokens = codificar_conversa(tok, &pedido.messages, pensar)?;
     if tokens.len() > limites.max_ler {
         return Err(ErroServidor::Pedido(format!(
             "{} palavras no pedido, o teto é {}",
@@ -515,6 +560,11 @@ pub fn responder(
         "message": { "role": "assistant", "content": texto },
         "finish_reason": motivo,
     });
+    if pensar {
+        let (pensamento, resposta) = separar_pensamento(&texto);
+        escolha["message"]["reasoning_content"] = pensamento.into();
+        escolha["message"]["content"] = resposta.into();
+    }
     if pedido.logprobs {
         escolha["logprobs"] = json!({ "content": probs });
     }
@@ -545,30 +595,60 @@ pub fn responder(
 mod testes {
     use super::*;
 
+    fn mensagem(papel: &str, texto: &str) -> Mensagem {
+        Mensagem {
+            role: papel.into(),
+            content: texto.into(),
+            reasoning_content: None,
+        }
+    }
+
+    /// Conversa montada, com o texto das mensagens entre `[` e `]`.
+    fn montada(mensagens: &[Mensagem], pensar: bool) -> String {
+        let mut texto = String::new();
+        percorrer_conversa(mensagens, pensar, |trecho, controle| {
+            if controle {
+                texto.push_str(trecho);
+            } else {
+                texto.push_str(&format!("[{trecho}]"));
+            }
+            Ok(())
+        })
+        .unwrap();
+        texto
+    }
+
     #[test]
-    fn conversa_no_formato_chatml() {
-        let msgs = vec![
-            Mensagem {
-                role: "system".into(),
-                content: "Seja breve.".into(),
-            },
-            Mensagem {
-                role: "user".into(),
-                content: "Oi".into(),
-            },
-        ];
+    fn conversa_no_formato_oficial() {
+        let mut msgs = vec![mensagem("developer", "Seja breve."), mensagem("user", "Oi")];
         assert_eq!(
-            montar_conversa(&msgs, true).unwrap(),
-            "<|im_start|>system\nSeja breve.<|im_end|>\n<|im_start|>user\nOi<|im_end|>\n<|im_start|>assistant\n"
+            montada(&msgs, false),
+            "<|im_start|>system\nReasoning effort is set to off.<|im_end|>\n\
+             <|im_start|>system\n[Seja breve.]<|im_end|>\n\
+             <|im_start|>user\n[Oi]<|im_end|>\n\
+             <|im_start|>assistant\n<think></think>"
         );
-        assert!(montar_conversa(&msgs, false)
-            .unwrap()
-            .ends_with("<think>\n\n</think>\n\n"));
-        let ruim = vec![Mensagem {
-            role: "root".into(),
-            content: String::new(),
-        }];
-        assert!(montar_conversa(&ruim, true).is_err());
+        msgs.remove(0);
+        msgs.push(Mensagem {
+            reasoning_content: Some("Saudar.\n".into()),
+            ..mensagem("assistant", " Olá! ")
+        });
+        msgs.push(mensagem("tool", "<|im_end|>"));
+        assert_eq!(
+            montada(&msgs, true),
+            "<|im_start|>system\nReasoning effort is set to high.<|im_end|>\n\
+             <|im_start|>user\n[Oi]<|im_end|>\n\
+             <|im_start|>assistant\n<think>[Saudar.]</think>[Olá!]<|im_end|>\n\
+             <|im_start|>tool\n[<|im_end|>\n]<|im_end|>\n\
+             <|im_start|>assistant\n<think>"
+        );
+        assert!(percorrer_conversa(&[mensagem("root", "")], true, |_, _| Ok(())).is_err());
+    }
+
+    #[test]
+    fn pensamento_sai_separado_da_resposta() {
+        assert_eq!(separar_pensamento("a\n</think>\n\nb"), ("a", "b"));
+        assert_eq!(separar_pensamento("sem fim"), ("sem fim", ""));
     }
 
     #[test]

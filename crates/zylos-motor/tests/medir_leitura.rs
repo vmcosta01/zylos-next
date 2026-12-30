@@ -154,6 +154,7 @@ fn modelo() -> ModeloMotor {
         })
         .collect();
     ModeloMotor {
+        embed_no_arquivo: None,
         dim: DIM,
         hc: HC,
         vocab: VOCAB,
