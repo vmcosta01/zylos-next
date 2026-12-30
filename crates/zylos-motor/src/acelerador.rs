@@ -576,11 +576,20 @@ pub(crate) fn tentar_juntas(contas: &[(&MatrizBlocos, &[&[f32]])]) -> Option<Vec
 /// Roda `f`, que faz `idas` idas e voltas à placa, e soma isso e o tempo
 /// dela em [`contagem`].
 pub(crate) fn contar<T>(idas: u64, f: impl FnOnce() -> T) -> T {
+    contar_se(|_| idas, f)
+}
+
+/// Como [`contar`], com as idas tiradas do resultado (zero quando a placa
+/// não fez a conta, como num `Ok(None)`).
+pub(crate) fn contar_se<T>(idas: impl FnOnce(&T) -> u64, f: impl FnOnce() -> T) -> T {
     let inicio = std::time::Instant::now();
     let saida = f();
-    let nanos = u64::try_from(inicio.elapsed().as_nanos()).unwrap_or(u64::MAX);
-    CHAMADAS.fetch_add(idas, Ordering::Relaxed);
-    NANOS.fetch_add(nanos, Ordering::Relaxed);
+    let n = idas(&saida);
+    if n > 0 {
+        let nanos = u64::try_from(inicio.elapsed().as_nanos()).unwrap_or(u64::MAX);
+        CHAMADAS.fetch_add(n, Ordering::Relaxed);
+        NANOS.fetch_add(nanos, Ordering::Relaxed);
+    }
     saida
 }
 

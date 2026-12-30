@@ -175,6 +175,7 @@ impl PlacaCuda {
             st.memcpy_htod(&comum, &mut dev).map_err(driver)?;
             lancar(&dev)?;
             st.memcpy_dtoh(&dev, &mut comum).map_err(driver)?;
+            st.synchronize().map_err(driver)?;
         }
         let ms_comum = inicio.elapsed().as_secs_f64() * 1e3 / n as f64;
         #[allow(unsafe_code, reason = "memória fixada do driver")]

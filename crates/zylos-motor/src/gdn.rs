@@ -179,8 +179,11 @@ impl EstadoGdnMotor {
         if !self.levar_para(g)? {
             return Ok(None);
         }
-        crate::acelerador::contar(1, || g.meia_camada(self.id, hc_a, hc_f, fluxos))
-            .map_err(erro_placa)
+        crate::acelerador::contar_se(
+            |r| u64::from(!matches!(r, Ok(None))),
+            || g.meia_camada(self.id, hc_a, hc_f, fluxos),
+        )
+        .map_err(erro_placa)
     }
 
     /// Deixa o estado na camada `g` da placa. `false`: ela está com outra
