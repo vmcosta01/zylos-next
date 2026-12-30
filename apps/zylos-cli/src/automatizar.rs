@@ -5,6 +5,8 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 use clap::Subcommand;
+
+use crate::http::Falar;
 use zylos_skills::automatizar::{self, Tarefa, PERGUNTAS};
 
 #[derive(Subcommand, Debug)]
@@ -62,9 +64,8 @@ pub async fn rodar(base: &str, acao: AutomatizarAcao, json: bool) -> Result<()> 
             );
             let r = crate::http::cliente(std::time::Duration::from_secs(60))?
                 .get(url)
-                .send()
-                .await
-                .context("não deu para falar com o gateway")?;
+                .falar()
+                .await?;
             let ok = r.status().is_success();
             let t = r.text().await.context("resposta do gateway ilegível")?;
             let v: serde_json::Value = serde_json::from_str(&t).unwrap_or(serde_json::Value::Null);
