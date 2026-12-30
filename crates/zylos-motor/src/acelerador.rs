@@ -72,6 +72,12 @@ pub trait MatrizNaPlaca: Send + Sync {
     fn bytes(&self) -> usize;
     /// `y = W·x`, calculado na placa.
     fn matvec(&self, x: &[f32]) -> Result<Vec<f32>, ErroPlaca>;
+    /// `W·x` para vários `x` de uma vez. A placa deve subir e descer tudo
+    /// numa ida só (uma espera por lote, não uma por vetor); o padrão chama
+    /// [`Self::matvec`] para cada um.
+    fn matmat(&self, xs: &[&[f32]]) -> Result<Vec<Vec<f32>>, ErroPlaca> {
+        xs.iter().map(|x| self.matvec(x)).collect()
+    }
 }
 
 /// Tipos que a primeira versão da placa multiplica: os do QUASAR Q4_K_M.
@@ -222,7 +228,7 @@ pub(crate) fn tentar(m: &MatrizBlocos, xs: &[&[f32]]) -> Option<Vec<Vec<f32>>> {
         let guarda = ler_registro();
         Arc::clone(guarda.as_ref()?.matrizes.get(&m.id())?)
     };
-    xs.iter().map(|x| na_placa.matvec(x).ok()).collect()
+    na_placa.matmat(xs).ok()
 }
 
 // O teste do registro fica em tests/acelerador.rs, num binário à parte: o
