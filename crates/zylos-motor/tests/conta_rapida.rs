@@ -5,7 +5,7 @@ use std::sync::Mutex;
 use std::time::Instant;
 
 use zylos_motor::blocos::{MatrizBlocos, TipoBloco};
-use zylos_motor::conta_rapida::{ligada, ligar};
+use zylos_motor::conta_rapida::{ligada, ligar, so_nos_formatos};
 
 /// A chave é do processo: os testes que a mexem não podem rodar juntos.
 static TRAVA: Mutex<()> = Mutex::new(());
@@ -149,4 +149,27 @@ fn rapida_contra_exata() {
             exata / rapida
         );
     }
+}
+
+#[test]
+fn so_nos_formatos_deixa_os_outros_no_exato() {
+    let _t = TRAVA
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut s = 11u64;
+    let x: Vec<f32> = (0..512)
+        .map(|_| f32::from(lcg(&mut s)) / 128.0 - 1.0)
+        .collect();
+    let q8 = matriz(TipoBloco::Q8_0, 3, 512, 5);
+    let q4 = matriz(TipoBloco::Q4K, 3, 512, 5);
+    let (exato_q8, exato_q4) = (q8.matvec(&x).unwrap(), q4.matvec(&x).unwrap());
+    ligar(true);
+    so_nos_formatos(Some(&[TipoBloco::Q4K]));
+    let (r_q8, r_q4) = (q8.matvec(&x).unwrap(), q4.matvec(&x).unwrap());
+    so_nos_formatos(None);
+    let r_q8_todos = q8.matvec(&x).unwrap();
+    ligar(false);
+    assert_eq!(r_q8, exato_q8, "Q8_0 fora da lista tem de ir pelo exato");
+    assert_ne!(r_q4, exato_q4, "Q4_K na lista tem de ir pela rápida");
+    assert_ne!(r_q8_todos, exato_q8, "None volta a todos");
 }
