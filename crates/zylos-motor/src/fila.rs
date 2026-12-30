@@ -561,14 +561,17 @@ mod testes {
             let mut a = Remoto::novo(&canal);
             a.comecar(None, &[1]).unwrap();
             std::thread::scope(|s| {
-                s.spawn(|| Remoto::novo(&canal).comecar(None, &[1; 2000]).unwrap());
-                (0..400).for_each(|_| drop(a.avancar(1).unwrap()));
+                let leitura = s.spawn(|| Remoto::novo(&canal).comecar(None, &[1; 2000]).unwrap());
+                while !leitura.is_finished() {
+                    a.avancar(1).unwrap();
+                }
             });
         });
         let primeira = falso.ordem.iter().position(|&n| n == PARTE).unwrap();
         let ultima = falso.ordem.iter().rposition(|&n| n == PARTE).unwrap();
-        let escritas = falso.ordem[primeira..ultima].iter().filter(|&&n| n == 0);
-        assert!(escritas.count() > 20, "a escrita parou durante a leitura");
+        // Quantas palavras cabem no meio depende da máquina; lida de uma vez, nenhuma.
+        let escreveu = falso.ordem[primeira..ultima].contains(&0);
+        assert!(escreveu, "a escrita parou durante a leitura");
     }
 
     #[test]
