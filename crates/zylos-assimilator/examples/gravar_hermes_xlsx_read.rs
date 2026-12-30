@@ -21,6 +21,7 @@ fn main() {
 
     let livro = b64("livro.xlsx");
     let vazio = b64("vazio.xlsx");
+    let quadros = b64("quadros.xlsx");
 
     // Bytes aleatórios que não são um .xlsx válido
     let nao_xlsx = codificar(b"isto nao e um arquivo xlsx valido");
@@ -54,6 +55,9 @@ fn main() {
         json!({"arquivo_b64": livro, "modo": "json", "aba": "NaoExiste"}),
         // 14. Erro: tipo errado na opção so_valores
         json!({"arquivo_b64": livro, "modo": "json", "so_valores": "sim"}),
+        // 15 e 16. Tabelas, gráficos e imagens: contados no inventário, sem atrapalhar as células
+        json!({"arquivo_b64": quadros, "modo": "folhas"}),
+        json!({"arquivo_b64": quadros, "modo": "json"}),
     ];
 
     // Precisamos passar o adaptador e o script original para o comando

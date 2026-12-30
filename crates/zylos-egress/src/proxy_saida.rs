@@ -30,8 +30,11 @@ pub struct Config {
     pub log: Log,
     /// Certificados PEM extras em que o proxy confia ao falar com o destino (testes).
     pub raizes_destino_pem: Vec<String>,
-    /// Teto do corpo lido (pedido e resposta), em bytes. Padrao sugerido 32 MiB.
+    /// Teto do corpo do pedido, em bytes. Padrao sugerido 32 MiB.
     pub max_corpo: usize,
+    /// Teto do corpo da resposta, em bytes: ela fica inteira na memoria para trocar a chave pelo
+    /// marcador. Maior que o do pedido, porque por aqui passam pacotes baixados.
+    pub max_resposta: usize,
 }
 
 /// Proxy HTTP local de saida para o codigo que o agente roda no sandbox.
@@ -50,6 +53,7 @@ struct Estado {
     log: Arc<Mutex<Log>>,
     cliente: reqwest::Client,
     max_corpo: usize,
+    max_resposta: usize,
     autoridade: Arc<Autoridade>,
 }
 
@@ -102,6 +106,7 @@ impl ProxySaida {
             log: Arc::new(Mutex::new(cfg.log)),
             cliente,
             max_corpo: cfg.max_corpo,
+            max_resposta: cfg.max_resposta,
             autoridade: Arc::new(autoridade),
         };
 
@@ -476,14 +481,14 @@ async fn atender(
                         .filter(|(n, _)| !eh_hop(n.as_str()) && *n != "content-length")
                         .map(|(n, v)| (n.to_string(), v.to_str().unwrap_or("").to_string()))
                         .collect();
-                    let mut resp_corpo = match resp.bytes().await {
-                        Ok(b) => b.to_vec(),
-                        Err(_) => {
+                    let mut resp_corpo = match ler_ate(resp, est.max_resposta).await {
+                        Ok(b) => b,
+                        Err(motivo) => {
                             let reg = Registro::novo(&metodo_str, &host, Desfecho::Erro, &versao);
                             est.log.lock().await.registrar(reg);
                             return Ok(resposta_erro(
                                 StatusCode::BAD_GATEWAY,
-                                &format!("zylos: erro ao ler resposta de {}", host),
+                                &format!("zylos: resposta de {host}: {motivo}"),
                             ));
                         }
                     };
@@ -520,6 +525,18 @@ async fn atender(
             }
         }
     }
+}
+
+/// O corpo da resposta, parando no teto em vez de guardar tudo o que o destino mandar (277).
+async fn ler_ate(mut resp: reqwest::Response, teto: usize) -> Result<Vec<u8>, String> {
+    let mut corpo = Vec::new();
+    while let Some(parte) = resp.chunk().await.map_err(|_| "erro ao ler".to_string())? {
+        if corpo.len() + parte.len() > teto {
+            return Err(format!("passou de {teto} bytes"));
+        }
+        corpo.extend_from_slice(&parte);
+    }
+    Ok(corpo)
 }
 
 async fn tratar_connect(

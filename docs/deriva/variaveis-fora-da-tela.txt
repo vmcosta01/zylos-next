@@ -93,6 +93,7 @@ ZYLOS_DAEMON_BIN programa que o zylos chama
 ZYLOS_DAEMON_CONFIG pasta ou arquivo que o zylos usa
 ZYLOS_DAEMON_PORTA_ESTADO pasta ou arquivo que o zylos usa
 ZYLOS_DATAJUD_CHAVE segredo ou chave de outro recurso
+ZYLOS_DECISOR_ATUAL o próprio zylos passa ao programa de treino do decisor; a pessoa não define
 ZYLOS_DELEGACOES_DIR pasta ou arquivo que o zylos usa
 ZYLOS_DESKTOP_DADOS pasta ou arquivo que o zylos usa
 ZYLOS_DESKTOP_GATEWAY_URL endereço ou porta
@@ -161,6 +162,7 @@ ZYLOS_JWT_SECRET segredo ou chave de outro recurso
 ZYLOS_LANCAMENTO o zylos preenche para os próprios programas
 ZYLOS_LEIS_CLONE pasta ou arquivo que o zylos usa
 ZYLOS_LEMBRANCA_PERCENTIL limite, tempo ou quantidade
+ZYLOS_LIMPEZA_MEMORIA já nasce ligada; a variável desliga ou ajusta
 ZYLOS_LINEAR_API_URL endereço ou porta
 ZYLOS_LINKS_SEGREDO segredo ou chave de outro recurso
 ZYLOS_LISTEN endereço ou porta

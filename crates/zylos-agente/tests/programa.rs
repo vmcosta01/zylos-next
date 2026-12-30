@@ -920,3 +920,33 @@ async fn com_muitas_ferramentas_o_programa_aparece_na_primeira_volta() {
         "as outras categorias continuam fechadas: {vistas:?}"
     );
 }
+
+/// Defeito 244: quem monta uma tela e lê a ferramenta por um programa só via o texto dela, e
+/// `programa.api` mostrava o formato dela mesma como se fosse o da ferramenta procurada.
+#[tokio::test]
+async fn quem_monta_tela_ve_pelo_programa_os_campos_da_ferramenta() {
+    let eco = r#"[{"nome": "web.eco", "args": {"texto": "a"}}, {"nome": "web.eco", "args": {"texto": "b", "itens": [{"nome": 1}]}}]"#;
+    let campos = "Numa Query chega assim: {";
+    for (antes, monta) in [("```openui\nroot = Tela([])\n```", true), ("oi", false)] {
+        let mut api = programa("javascript", "");
+        api.partes = vec![Parte::texto(antes)];
+        api.chamadas[0].id = "a1".into();
+        api.chamadas[0].nome = "programa.api".into();
+        api.chamadas[0].argumentos = json!({"namespace": "web"});
+        let (r, _) = registro();
+        let e = Agente::novo(
+            roteiro(vec![api, programa("javascript", eco), texto("ok")]),
+            r,
+        )
+        .com_programas(Arc::new(ProgramasFalsos))
+        .executar(pedido(), CancellationToken::new())
+        .await;
+        let (t, erro) = resultado(&e, "a1");
+        assert!(!erro && t.contains("eco") && !t.contains(campos), "{t}");
+        let (t, _) = resultado(&e, "p1");
+        let vezes = t.matches(&format!("web.eco: {campos}")).count();
+        assert_eq!(vezes, usize::from(monta), "{t}");
+        // Vale a leitura que mostra mais campos, e não a primeira.
+        assert_eq!(t.contains("itens: [{nome: "), monta, "{t}");
+    }
+}

@@ -27,7 +27,7 @@ fn nomes_de(texto: &str) -> Vec<String> {
 }
 
 /// Onde está cada item da prévia, na ordem em que aparecem.
-fn lugares() -> [(&'static str, &'static str); 6] {
+fn lugares() -> [(&'static str, &'static str); 7] {
     [
         ("pagina", crate::t!("Páginas", "Pages")),
         ("recado", crate::t!("Caixa de entrada", "Inbox")),
@@ -47,6 +47,10 @@ fn lugares() -> [(&'static str, &'static str); 6] {
             crate::t!("Memória dos projetos", "Project memory"),
         ),
         ("conversa", crate::t!("Conversas", "Conversations")),
+        (
+            "aprendido",
+            crate::t!("O que os bots aprenderam", "What the bots learned"),
+        ),
     ]
 }
 

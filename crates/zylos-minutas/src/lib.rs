@@ -14,6 +14,7 @@ pub mod proposta;
 pub mod revisao;
 pub mod word;
 
+// peça solta: usada pelo exemplo `banca_contratos`
 /// As linhas de um contrato que chegou como texto, sem numeração automática.
 pub fn linhas_de_texto(texto: &str) -> Vec<zylos_word::vista::Linha> {
     texto

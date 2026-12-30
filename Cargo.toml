@@ -260,6 +260,9 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.tokenizers]
 opt-level = 3
+# Os núcleos de conta que o zylos-rag dá ao tract (`nucleos_tract.rs`).
+[profile.dev.package.zylos-rag]
+opt-level = 3
 
 # O sandbox compila os plugins wasm ao carregar: sem otimizar o compilador, cada peça grande da
 # F94 (Word, slides) leva minutos nos testes.

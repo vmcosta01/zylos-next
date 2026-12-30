@@ -85,7 +85,8 @@ enum AcaoMods {
     /// Sem arquivo, mostra todas as fontes de `mods-fontes.toml`, da maior prioridade para a menor
     Catalogo { arquivo: Option<PathBuf> },
     /// Instala ou atualiza um mod de um catálogo assinado (depois você aprova as permissões).
-    /// Sem `--catalogo`, procura nas fontes; de fonte comunitária, pede confirmação
+    /// Sem `--catalogo`, procura nas fontes; de fonte comunitária, pede confirmação.
+    /// Atualização que pede permissão nova também pergunta: sem o seu sim, a versão atual fica.
     Instalar {
         nome: String,
         #[arg(long)]
@@ -93,7 +94,15 @@ enum AcaoMods {
         /// Não pergunta ao instalar de uma fonte comunitária
         #[arg(long)]
         sim: bool,
+        /// Aceita as permissões novas que uma atualização pedir, sem perguntar
+        #[arg(long)]
+        aceitar_permissoes: bool,
+        /// Troca também os arquivos que você editou ou criou na pasta do mod
+        #[arg(long)]
+        trocar_editados: bool,
     },
+    /// Desinstala um mod do catálogo: apaga só o que o zylos gravou; o que você editou fica
+    Desinstalar { nome: String },
 }
 
 /// Carrega o gerente de mods sem rede (a CLI nunca roda rede real).
@@ -717,10 +726,24 @@ pub fn rodar(a: ArgsMods) -> Result<()> {
             nome,
             catalogo,
             sim,
+            aceitar_permissoes,
+            trocar_editados,
         } => {
             let lidos = catalogos(&casa, catalogo.as_deref())?;
             let (fonte, entrada) = zylos_mods::fontes::escolher(&lidos, &nome)
                 .ok_or_else(|| anyhow!("nenhum catálogo tem o mod {nome}"))?;
+            let dono = dono_do_mod(&nome);
+            let pasta = format!("mods/{nome}");
+            if !trocar_editados {
+                let mexidos =
+                    zylos_pensar::donos::mexidos(&casa, &dono, &pasta).map_err(|e| anyhow!(e))?;
+                if !mexidos.is_empty() {
+                    bail!(
+                        "o mod {nome} tem arquivos que você editou ou criou:\n{}\n\num mod assinado não pode misturar arquivos de versões diferentes, então nada foi trocado.\nCopie o que quer guardar e rode com --trocar-editados.",
+                        mexidos.join("\n")
+                    );
+                }
+            }
             if !fonte.pode_instalar() {
                 println!(
                     "O mod {nome} vem da fonte comunitária {}: ela serve para descobrir, \
@@ -742,14 +765,45 @@ pub fn rodar(a: ArgsMods) -> Result<()> {
             for p in entrada.permissoes.resumo() {
                 println!("  {p}");
             }
+            let a_mais = zylos_mods::catalogo::permissoes_a_mais(entrada, &casa);
+            if !a_mais.is_empty() {
+                println!("Permissões que a versão instalada não tinha:");
+                for p in &a_mais {
+                    println!("  {p}");
+                }
+                if !aceitar_permissoes
+                    && !crate::pergunta::confirmar(
+                        "Atualizar com essas permissões novas? [s/N] ",
+                        "use --aceitar-permissoes para atualizar",
+                    )?
+                {
+                    return Err(anyhow!(
+                        "não atualizado: a versão instalada do mod {nome} continua como estava"
+                    ));
+                }
+            }
             let baixar = |url: &str| -> std::result::Result<Vec<u8>, String> { baixar_https(url) };
-            let pasta =
-                zylos_mods::catalogo::instalar(entrada, &casa, &baixar).map_err(|e| anyhow!(e))?;
+            let pasta = zylos_mods::catalogo::instalar(entrada, &casa, true, &baixar)
+                .map_err(|e| anyhow!(e))?;
+            registrar_arquivos(&casa, &dono, &pasta)?;
             println!(
                 "Instalado em {}. Ele só roda depois que você aprovar: `zylos-cli mods aprovar {}`.",
                 pasta.display(),
                 pasta.display()
             );
+        }
+        AcaoMods::Desinstalar { nome } => {
+            if nome.is_empty() || nome.contains('/') || nome.contains('\\') || nome.contains("..") {
+                bail!("nome de mod inválido: {nome}");
+            }
+            let relatorio = desinstalar(&casa, &nome)?;
+            println!(
+                "Desinstalado: {} arquivo(s) apagado(s).",
+                relatorio.apagados.len()
+            );
+            for aviso in &relatorio.avisos {
+                println!("aviso: {aviso}");
+            }
         }
         AcaoMods::ModoSeguro { acao } => {
             let arquivo = casa.join("mods-modo-seguro");
@@ -780,6 +834,57 @@ pub fn rodar(a: ArgsMods) -> Result<()> {
     Ok(())
 }
 
+/// O dono do mod `nome` no manifesto de arquivos.
+fn dono_do_mod(nome: &str) -> String {
+    format!("mod:{nome}")
+}
+
+/// Lê os arquivos da pasta instalada e registra com `donos::instalar`.
+fn registrar_arquivos(casa: &Path, dono: &str, pasta: &Path) -> Result<()> {
+    let mut arquivos: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut pilha = vec![pasta.to_path_buf()];
+    while let Some(dir) = pilha.pop() {
+        let mut entradas: Vec<_> = std::fs::read_dir(&dir)
+            .map_err(|e| anyhow!("lendo {}: {e}", dir.display()))?
+            .collect::<std::io::Result<Vec<_>>>()?;
+        entradas.sort_by_key(|e| e.file_name());
+        for entrada in entradas {
+            let tipo = entrada.file_type().map_err(|e| anyhow!(e))?;
+            let caminho = entrada.path();
+            if tipo.is_dir() {
+                pilha.push(caminho);
+            } else if tipo.is_file() {
+                let relativo = caminho
+                    .strip_prefix(casa)
+                    .map_err(|e| anyhow!(e))?
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                let conteudo = std::fs::read(&caminho).map_err(|e| anyhow!(e))?;
+                arquivos.push((relativo, conteudo));
+            }
+        }
+    }
+    zylos_pensar::donos::instalar(casa, dono, &arquivos).map_err(|e| anyhow!(e))?;
+    Ok(())
+}
+
+/// Desinstala o mod: retira o dono do manifesto e revoga a aprovação.
+fn desinstalar(casa: &Path, nome: &str) -> Result<zylos_pensar::donos::Relatorio> {
+    let relatorio =
+        zylos_pensar::donos::desinstalar(casa, &dono_do_mod(nome)).map_err(|e| anyhow!(e))?;
+    if relatorio.apagados.is_empty() && relatorio.avisos.is_empty() {
+        bail!(
+            "o zylos não tem registro dos arquivos do mod {nome}; a pasta pode ser apagada à mão"
+        );
+    }
+    let arquivo_ap = casa.join(ARQUIVO_APROVACOES);
+    let mut aprovacoes = Aprovacoes::do_arquivo(&arquivo_ap);
+    aprovacoes
+        .revogar(nome)
+        .map_err(|e| anyhow!("os arquivos saíram, mas a aprovação ficou: {e}"))?;
+    Ok(relatorio)
+}
+
 #[cfg(test)]
 mod testes {
     use super::nome_nativo;
@@ -801,6 +906,21 @@ mod testes {
     #[test]
     fn nativo_inexistente_devolve_erro() {
         assert!(nome_nativo("nativo:nao_existe").is_err());
+    }
+
+    #[test]
+    fn registrar_e_desinstalar_deixa_o_editado() {
+        let d = tempfile::tempdir().unwrap();
+        let pasta = d.path().join("mods/clima");
+        std::fs::create_dir_all(&pasta).unwrap();
+        std::fs::write(pasta.join("a.md"), "v1").unwrap();
+        std::fs::write(pasta.join("b.md"), "v1").unwrap();
+        super::registrar_arquivos(d.path(), "mod:clima", &pasta).unwrap();
+        std::fs::write(pasta.join("b.md"), "meu").unwrap();
+        let r = super::desinstalar(d.path(), "clima").unwrap();
+        assert_eq!(r.apagados, vec!["mods/clima/a.md"]);
+        assert!(!pasta.join("a.md").exists());
+        assert_eq!(std::fs::read_to_string(pasta.join("b.md")).unwrap(), "meu");
     }
     use super::*;
     use std::path::PathBuf;

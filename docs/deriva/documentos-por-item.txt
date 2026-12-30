@@ -258,6 +258,7 @@
 32.11 runbooks/rb-zylos-chat.md
 32.12 runbooks/rb-zylos-celular.md
 32.13 runbooks/rb-zylos-terminais.md
+32.14 runbooks/rb-zylos-logins-dos-bots.md
 32.16 runbooks/rb-zylos-modelos-e-gasto.md, playbooks/pb-escolher-modelo.md
 35.1 runbooks/rb-zylos-risco-e-vazamento.md
 35.2 runbooks/rb-zylos-modelos-e-gasto.md, playbooks/pb-escolher-modelo.md
@@ -789,6 +790,7 @@ F40.13 runbooks/rb-zylos-chat.md
 C0 runbooks/rb-zylos-chat.md
 C2 runbooks/rb-zylos-chat.md
 C9 runbooks/rb-zylos-chat.md
+C10 runbooks/rb-zylos-contexto.md
 C11 runbooks/rb-zylos-chat.md
 C14 runbooks/rb-zylos-chat.md
 C16 runbooks/rb-zylos-chat.md
@@ -801,6 +803,9 @@ C22 runbooks/rb-zylos-chat.md
 77.3 runbooks/rb-zylos-decisor.md, runbooks/rb-zylos-memoria-do-bot.md
 77.4 runbooks/rb-zylos-decisor.md
 77.5 runbooks/rb-zylos-decisor.md
+77.7 runbooks/rb-zylos-decisor.md
+77.10 runbooks/rb-zylos-decisor.md
+77.11 runbooks/rb-zylos-decisor.md
 78.1 runbooks/rb-zylos-prazos-e-processos.md
 78.2 runbooks/rb-zylos-prazos-e-processos.md
 78.3 runbooks/rb-zylos-prazos-e-processos.md, playbooks/pop-prazo-conferir.md, playbooks/pb-uso-juridico.md
@@ -829,6 +834,7 @@ C22 runbooks/rb-zylos-chat.md
 81.1 runbooks/rb-zylos-motor-local.md
 81.2 runbooks/rb-zylos-bancada.md
 81.3 runbooks/rb-zylos-chat.md
+81.5 runbooks/rb-zylos-bancada.md
 82.1 runbooks/rb-zylos-prazos-e-processos.md, playbooks/pop-prazo-conferir.md
 82.2 runbooks/rb-zylos-juridico.md, playbooks/pop-peca-conferir.md, playbooks/pb-uso-juridico.md
 82.3 runbooks/rb-zylos-juridico.md, runbooks/rb-zylos-avaliacao-juizes.md

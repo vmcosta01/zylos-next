@@ -325,7 +325,8 @@ fn faltou(viva: &Viva, faltas: &[&Erro]) -> impl IntoView {
         .map(|e| view! { <p class="muted">{e.mensagem.clone()}</p> })
         .collect_view();
     // Só os nomes que o próprio bot escreveu: os que vieram da ferramenta podem ser de terceiros,
-    // e esta mensagem sai como se fosse da pessoa.
+    // e esta mensagem sai como se fosse da pessoa. Vão numa linha citada: o roteador de fluxo
+    // (`rota_fluxo`) lê o resto, e um campo `execucao` ali viraria pedido de execução.
     let nomes = faltas.iter().map(|e| {
         let campo = e.caminho.as_deref().unwrap_or_default();
         let consulta = e.componente.as_deref().unwrap_or_default();
@@ -333,8 +334,8 @@ fn faltou(viva: &Viva, faltas: &[&Erro]) -> impl IntoView {
     });
     let nomes = nomes.collect::<Vec<_>>().join(", ");
     let pedido = crate::tf!(
-        "A tela leu campos que a ferramenta não devolveu: {nomes}. Chame a ferramenta de novo, veja os campos certos e escreva a tela corrigida.",
-        "The screen read fields the tool did not return: {nomes}. Call the tool again, check the right fields and write the corrected screen."
+        "A tela leu campos que a ferramenta não devolveu:\n\n> {nomes}\n\nChame a ferramenta de novo, veja os campos certos e corrija a tela.",
+        "The screen read fields the tool did not return:\n\n> {nomes}\n\nCall the tool again, check the right fields and fix the screen."
     );
     let viva = viva.clone();
     view! {

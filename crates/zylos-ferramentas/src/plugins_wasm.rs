@@ -16,7 +16,7 @@ use serde_json::Value;
 use tokio::task::spawn_blocking;
 use tokio_util::sync::CancellationToken;
 use tracing::debug;
-use zylos_sandbox::plugin_skill::{HostSkill, PluginSkill};
+use zylos_sandbox::plugin_skill::{HostSkill, PluginSkill, COMBUSTIVEL_PADRAO, MEMORIA_PADRAO};
 
 use crate::arquivos;
 use crate::{Contexto, Efeito, ErroFerramenta, Ferramenta, Parte, Perfil, Saida};
@@ -43,8 +43,8 @@ impl HostSkill for HostFechado {
 pub(crate) struct Pacote {
     nome: &'static str,
     bytes: &'static [u8],
-    /// Memória e combustível, quando os comuns não bastam.
-    limites: Option<(usize, u64)>,
+    combustivel: u64,
+    memoria: usize,
     carregado: OnceLock<Result<Arc<PluginSkill>, String>>,
 }
 
@@ -53,31 +53,32 @@ impl Pacote {
         Self {
             nome,
             bytes,
-            limites: None,
+            combustivel: COMBUSTIVEL_PADRAO,
+            memoria: MEMORIA_PADRAO,
             carregado: OnceLock::new(),
         }
     }
 
     /// Para quem abre documentos inteiros: 2 GB de memória e uns cinco minutos de trabalho.
     pub(crate) const fn grande(nome: &'static str, bytes: &'static [u8]) -> Self {
-        Self {
-            nome,
-            bytes,
-            limites: Some((2 * 1024 * 1024 * 1024, 400_000_000_000)),
-            carregado: OnceLock::new(),
-        }
+        Self::novo(nome, bytes).com_limites(400_000_000_000, 2 * 1024 * 1024 * 1024)
+    }
+
+    /// Troca os limites de cada chamada, para plugin que recebe arquivo grande.
+    pub(crate) const fn com_limites(mut self, combustivel: u64, memoria: usize) -> Self {
+        self.combustivel = combustivel;
+        self.memoria = memoria;
+        self
     }
 
     /// Carrega o plugin uma única vez; falhas são memorizadas e reapresentadas.
     pub(crate) fn plugin(&self) -> Result<Arc<PluginSkill>, ErroFerramenta> {
         let resultado = self.carregado.get_or_init(|| {
             PluginSkill::carregar(self.bytes)
-                .map(|mut p| {
-                    if let Some((memoria, combustivel)) = self.limites {
-                        p.memoria = memoria;
-                        p.combustivel = combustivel;
-                    }
-                    Arc::new(p)
+                .map(|mut plugin| {
+                    plugin.combustivel = self.combustivel;
+                    plugin.memoria = self.memoria;
+                    Arc::new(plugin)
                 })
                 .map_err(|e| format!("plugin {} inválido: {e}", self.nome))
         });

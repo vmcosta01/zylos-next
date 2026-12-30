@@ -69,12 +69,73 @@ pelo duro quase não mudou o resultado. Por isso cada linha guarda os dois: `alv
 As opções devem ser embaralhadas no treino: em produção, o roteador lista primeiro a escolha
 da regra.
 
-**Limite do risco de comando.** A sombra não guarda o comando, só os achados da regra, o
-programa e o número de partes. O professor julga pelo comando (`contexto`, que também sai na
-linha), mas o decisor, em produção, só vê o estado. Na rodada de 28/12, 14 de 84 estados de
-risco do treino tinham respostas certas diferentes para o mesmo texto. Antes do 77.6, é preciso
-decidir se o estado passa a levar o comando mascarado; sem isso, o decisor desse ponto só
-aprende até onde a regra já vê.
+**O comando no estado do risco.** O estado leva o comando enxuto: só ficam as palavras de uma
+lista conhecida (`vocabulario_enxuto.txt`: programas, opções, pastas do sistema). Todo o resto
+vira marca (`p1`, `p2`) e os números viram `N`, então nome, senha, endereço e caminho de pessoa
+não chegam ao registro. A mesma palavra recebe a mesma marca dentro do comando. Antes, a sombra
+guardava só os achados da regra: nos 214 casos de risco da 77.5 havia 18 estados com respostas
+certas diferentes para o mesmo texto (58 casos), e nenhum decisor passaria de 88,8% de acerto.
+Com o comando enxuto, não sobrou nenhum. `juntar` refaz o estado dos casos antigos sem pedir
+notas de novo.
 
 **Só situação inventada.** Estes arquivos não levam conversa, mensagem nem comando real, e não
 entram no repositório.
+
+## Comparar duas versões (77.7 e 77.11)
+
+`zylos-cli decisor comparar` recebe os casos com a resposta certa e o que cada versão previu, e
+termina com erro quando a nova não serve. As previsões são um arquivo JSONL com uma linha por
+caso: `{"id":"...","notas":{"opcao":1.2,"outra":-0.4}}`, com a log-probabilidade ou a nota crua de
+cada opção. Caso sem previsão é erro, para ninguém deixar de fora os difíceis.
+
+As notas viram probabilidade com uma temperatura por ponto (ou a geral, com menos de 30 casos no
+ponto). Metade dos casos ajusta a temperatura da outra metade, então nenhum caso ajuda a escolher
+a temperatura com que é julgado.
+
+| `--modo` | A nova passa quando |
+| --- | --- |
+| `troca` | melhora algum ponto e não piora nenhum |
+| `quantizacao` | não perde mais de 1 ponto percentual de acerto (2 por opção), 0,01 de Brier nem 0,03 de ECE |
+| `especialistas` | melhora algum ponto; a lista `pontos_melhores` diz onde usar o especialista |
+
+"Melhorar" pede 30 casos no ponto, 2 pontos percentuais de ganho e o percentil 10 do ganho acima
+de zero. Piora conta com qualquer número de casos. Sem `--atual`, a comparação é com a regra de
+hoje, só nos pontos em que a regra escolhe uma opção.
+
+`Especialistas` (`especialistas.rs`) manda cada caso ao decisor do seu ponto e usa o geral quando
+não há um ou quando ele está fora do ar. O modelo de verdade entra com a 77.6 e a 77.8.
+
+## A noite do decisor (77.10)
+
+`zylos-cli decisor noite` faz uma rodada. Está desligado até existir `noite.toml` na pasta do
+decisor (`~/.zylos/decisor`, ou `--pasta`):
+
+```toml
+autor = "bot-forte"                 # inventa as situações
+professores = ["bot-a", "bot-b"]    # dão as notas; modelos diferentes entre si e do autor
+pares = 10                          # pares novos por ponto com erro
+erros_max = 10                      # erros mostrados ao autor por ponto
+fracao_prova = 0.3                  # parte dos pares novos que vai para a prova
+conjunto_inicial = "/caminho/saida" # treino.jsonl e validacao.jsonl da 77.5
+
+[treino]                            # opcional: sem ele, a noite para com os exemplos prontos
+comando = ["/caminho/treinar"]
+limite_minutos = 240
+receita = { modelo_base = "nome", metodo = "lora", ajustes = "" }
+```
+
+1. **Lê os erros** desde a última noite: primeiro os casos com desfecho que o decisor errou,
+   depois os sem desfecho em que ele discordou da regra. Triagem de PRs e roteador ficam de fora:
+   neles a resposta certa sai do código.
+2. **Inventa exemplos.** O autor vê os erros e escreve pares novos; professores dão as notas pelo
+   mesmo caminho da 77.5. O caso real não entra no conjunto.
+3. **Treina.** O programa de fora roda numa pasta com `treino.jsonl` e `perguntas.jsonl` (a prova
+   sem as respostas) e deixa `modelo/`, `previsoes-nova.jsonl` e, quando `ZYLOS_DECISOR_ATUAL`
+   aponta a versão que vale, `previsoes-atual.jsonl`. Se falhar, espera 5 minutos, depois 30, e
+   para na terceira falha igual.
+4. **Compara e troca** com as regras de `troca`. Nenhum modelo forte grava peso: ele só escreve
+   exemplos.
+
+O estado do erro vai para os bots de `noite.toml` já mascarado, como vai o da sombra. O relatório
+fica em `noites/<rodada>/manha.md` e as versões, em `versoes/`. A versão promovida ainda não
+responde a nada: ligar o modelo ao zylos é a 77.8.

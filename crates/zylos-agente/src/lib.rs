@@ -3731,6 +3731,8 @@ impl Agente {
         });
         // F39.13: "contexto cheio" do provedor ganha uma compactação forte antes de falhar.
         let mut compactou_por_falha = false;
+        // Respostas seguidas que não deu para ler.
+        let mut ilegiveis = 0u32;
         loop {
             e.gasto.segundos_ativos = e.gasto.ativos_desde(base, inicio);
             if cancelar.is_cancelled() {
@@ -3830,7 +3832,7 @@ impl Agente {
             }
             economia::abrir_contexto_se_arquivado(
                 &mut e.categorias_abertas,
-                !e.arquivo_contexto.vazio(),
+                !e.arquivo_contexto.vazio() || ccr::tem_marcador(&e.mensagens),
             );
             let mut definicoes = economia::definicoes_da_volta(
                 &todas,
@@ -4014,6 +4016,13 @@ impl Agente {
                     if let Some(p) = e.passos.get_mut(i) {
                         p.detalhe = json!({"falha": classe, "explicacao": classe.em_texto()});
                     }
+                    // Uma resposta quebrada pode ser tropeço: vale o mesmo que a vazia (252).
+                    if classe == zylos_pensar::falhas::ClasseFalha::RespostaEstranha
+                        && ilegiveis < LIMITE_VAZIAS
+                    {
+                        ilegiveis += 1;
+                        continue;
+                    }
                     e.erro = Some(format!(
                         "{}: {}",
                         classe.em_texto(),
@@ -4033,6 +4042,7 @@ impl Agente {
                     }
                     // Contexto que enche de novo mais adiante ganha outra compactação.
                     compactou_por_falha = false;
+                    ilegiveis = 0;
                     r
                 }
             };
@@ -6141,6 +6151,7 @@ impl Agente {
                         if let Some(d) = s.dados.as_ref() {
                             filhos =
                                 serde_json::from_value(d["filhos"].clone()).unwrap_or_default();
+                            campos_na_tela = programa::campos_na_tela(&filhos);
                             externo_no_programa = d["externo"].as_bool().unwrap_or(false);
                         }
                     }
@@ -6197,6 +6208,8 @@ impl Agente {
                     }
                     if !erro
                         && c.nome != interface::TELA
+                        // `programa.api` mostra assinaturas; o formato dela não é o de ninguém.
+                        && !programa::proibida_no_programa(&c.nome)
                         && perfil_c.is_some_and(|p| p.efeito.so_le())
                         && monta_tela(&e.mensagens)
                     {
@@ -6979,6 +6992,7 @@ impl Agente {
                 .delegacao(e)
                 .filter(|_| self.delega())
                 .map(|d| programa::DelegacaoPrograma::nova(d, e.clone(), orcamento.clone())),
+            monta_tela: monta_tela(&e.mensagens),
         });
         let a = &c.argumentos;
         let (linguagem, codigo) = match a["skill"].as_str().filter(|s| !s.is_empty()) {

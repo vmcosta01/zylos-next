@@ -11,7 +11,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{ErroGrafo, GrafoCodigo, OpcoesGrafo, TipoSimbolo};
+use crate::{GrafoCodigo, TipoSimbolo};
 
 /// Fração mínima de símbolos em comum para chamar de "mudou de nome".
 pub const PARECIDO: f64 = 0.6;
@@ -166,19 +166,10 @@ pub fn comparar_retratos(indice: &Retrato, atual: &Retrato) -> Vec<Achado> {
         .collect()
 }
 
-/// Reconstrói o grafo de `raiz` e compara com o índice guardado.
-pub fn varredura_reversa(
-    indice: &GrafoCodigo,
-    raiz: &Path,
-    opcoes: &OpcoesGrafo,
-) -> Result<Vec<Achado>, ErroGrafo> {
-    let atual = GrafoCodigo::construir(raiz, opcoes)?;
-    Ok(comparar(indice, &atual))
-}
-
 #[cfg(test)]
 mod testes {
     use super::*;
+    use crate::OpcoesGrafo;
 
     fn g(arqs: &[(&str, &str)]) -> GrafoCodigo {
         let v: Vec<(String, String)> = arqs
@@ -251,11 +242,14 @@ mod testes {
         std::fs::write(d.path().join("x.rs"), "fn x() {}\n").unwrap();
         let op = OpcoesGrafo::default();
         let indice = GrafoCodigo::construir(d.path(), &op).unwrap();
-        assert!(varredura_reversa(&indice, d.path(), &op)
+        assert!(GrafoCodigo::construir(d.path(), &op)
+            .map(|atual| comparar(&indice, &atual))
             .unwrap()
             .is_empty());
         std::fs::remove_file(d.path().join("x.rs")).unwrap();
-        let a = varredura_reversa(&indice, d.path(), &op).unwrap();
+        let a = GrafoCodigo::construir(d.path(), &op)
+            .map(|atual| comparar(&indice, &atual))
+            .unwrap();
         assert!(
             matches!(&a[..], [Achado::Sumiu { arquivo }] if arquivo.ends_with("x.rs")),
             "{a:?}"

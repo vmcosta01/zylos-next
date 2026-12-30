@@ -98,10 +98,12 @@ pub mod integrations_api;
 pub mod intencao;
 pub mod interruptores;
 pub mod julgamento_api;
+pub mod limpeza_memoria;
 pub mod linhagem_nos;
 pub mod link_assinado;
 pub mod livro;
 pub mod local_guard;
+pub mod logins_dos_bots;
 pub mod manifesto_api;
 pub mod mcp_perguntas;
 pub mod mcp_projetos;
@@ -132,6 +134,7 @@ pub mod pontes;
 pub mod porta_github;
 pub mod precos;
 pub mod presenca;
+mod proibidos;
 pub mod projeto_agenda;
 mod projeto_novo;
 pub mod projetos_api;
@@ -454,6 +457,14 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
         Some(state.event_bus.clone()),
         precos::Precos::do_ambiente(),
     );
+    // F87: extensão do navegador, com porta própria.
+    let extensao_estado = extensao::estado::ExtensaoState::carregar(dados::caminho("extensao"));
+    let logins_dos_bots = logins_dos_bots::rotas(logins_dos_bots::Estado {
+        logins: zylos_ferramentas::navegador::logins::Logins::do_ambiente(&bots_api::ambiente),
+        pasta_bots: zylos_pensar::Config::do_ambiente().pasta_bots,
+        extensao: extensao_estado.clone(),
+        copias: Default::default(),
+    });
     // F1: o agente com ferramentas (POST /bots/:nome/executar, /execucoes).
     ambientes::preparar();
     let mut registro = zylos_ferramentas::Registro::padrao_do_ambiente(&bots_api::ambiente);
@@ -547,6 +558,11 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
         .com_evolucao(evolucao.clone())
         // Toda execução (rotas, agendas, gatilhos) publica TaskCompleted no barramento ao fim.
         .com_event_bus(state.event_bus.clone());
+    // 72.7: a limpeza diária da memória e as rotas que devolvem o que ela apagou.
+    let limpeza_memoria = memoria_grafo.clone().map(|grafo| {
+        limpeza_memoria::ligar(grafo.clone());
+        limpeza_memoria::rotas(grafo)
+    });
     let estado_execucoes = match memoria_grafo {
         Some(grafo) => estado_execucoes.com_memoria_prompt(grafo, handles.personalities.clone()),
         None => estado_execucoes,
@@ -691,6 +707,7 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
         dados: zylos_pensar::casa_zylos(&bots_api::ambiente),
         memoria: zylos_ferramentas::memoria::pasta_do_ambiente(&bots_api::ambiente),
     }));
+    let conversas = conversas.merge(limpeza_memoria.unwrap_or_default());
     // F89.7: as páginas que se escrevem, quando a pessoa liga.
     let escrita = cerebro_escrita::Escrita::novo(estado_execucoes.clone(), threads.clone());
     tokio::spawn(cerebro_escrita::manter(escrita.clone()));
@@ -700,8 +717,6 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
         espacos: spaces_store,
         cadernos: estado_execucoes.areas.cadernos.clone(),
     });
-    // F87: extensão do navegador, com porta própria.
-    let extensao_estado = extensao::estado::ExtensaoState::carregar(dados::caminho("extensao"));
     let execucoes_da_extensao = estado_execucoes.clone();
     let execucoes = execucoes_api::create_execucoes_router(estado_execucoes);
 
@@ -981,6 +996,8 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
                     extensao_estado.clone(),
                     execucoes_da_extensao,
                 ))
+                // F32.14: os logins que a pessoa dá aos bots no navegador.
+                .merge(logins_dos_bots)
                 .merge(relay_api::create_relay_router(relay.clone()))
                 .merge(reactions_api::create_reactions_router(
                     reactions_api::ReactionsState::from_env(),

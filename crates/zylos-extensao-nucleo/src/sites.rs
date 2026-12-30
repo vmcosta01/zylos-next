@@ -227,6 +227,12 @@ pub fn avaliar(url: &str, liberados: &[Site]) -> Veredito {
     Veredito::NaoLiberado
 }
 
+/// Existe site bloqueado de fábrica dentro deste domínio?
+pub(crate) fn tem_bloqueado_dentro(dominio: &str) -> bool {
+    let fim = format!(".{dominio}");
+    BLOQUEADOS.iter().any(|b| b.ends_with(&fim))
+}
+
 fn eh_ip(host: &str) -> bool {
     if host.starts_with('[') {
         return true;

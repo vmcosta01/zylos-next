@@ -36,6 +36,7 @@ const PREFIXOS_GATEWAY: &[&str] = &[
     "planilha.",
     "dados.",
     "multimodal.",
+    "documentos.ler_",
     "video.",
     "gravacao.",
 ];

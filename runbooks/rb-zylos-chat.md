@@ -186,7 +186,8 @@ Pare e peça ajuda se:
 - O relatório de problema não envia nada sozinho. A pessoa lê e decide colar na issue.
 - A tela ao vivo só chama ferramenta que o bot já pode usar, pela rota `POST /api/v1/bots/:nome/tela`, com a mesma pasta, o mesmo controle de saída e a mesma aprovação. Uma consulta da tela roda sozinha, por isso só aceita ferramenta que lê.
 - A linguagem da tela é a openui 1.0 (MIT). O leitor é nosso, em Rust, e nada depende do servidor deles. O bot lê o guia com `interface.tela` antes da primeira tela da conversa.
-- Depois do guia, o resultado de cada ferramenta que lê termina com "Numa Query chega assim:" e os nomes dos campos, sem os valores. Sem isso o bot adivinhava os nomes, porque só vê o texto da ferramenta, e a tela lê também os dados estruturados.
+- Depois do guia, o resultado de cada ferramenta que lê termina com "Numa Query chega assim:" e os nomes dos campos, sem os valores. Sem isso o bot adivinhava os nomes, porque só vê o texto da ferramenta, e a tela lê também os dados estruturados. Quando ele lê por um programa (`programa.executar`), a linha vem no fim do resultado do programa, com o nome de cada ferramenta; `programa.api` não leva essa linha, porque só mostra assinaturas.
+- O aviso de campo que não veio mostra o caminho inteiro do que veio, como `dados.itens.caminho`. O botão "Pedir ao bot para corrigir" não manda esses nomes, que podem ser de terceiros.
 - Campo que a resposta não tem vira aviso no alto da tela. Lista vazia, campo que só alguns itens têm e campo que a tela apenas testa (`q.erro ? a : b`) não geram aviso.
 - Nas 10 telas de exemplo o texto gasta 16% menos tokens que o JSON (2113 contra 2525). O guia custa uns 750 tokens por conversa, então uma tela pequena e única não economiza. Para uma tabela ou um gráfico sozinho, `interface.tabela` e `grafico.criar` continuam melhores.
 
@@ -229,7 +230,7 @@ Pare e peça ajuda se:
 | C18 | F25.1e | `crates/zylos-browser/src/gravador.rs` |
 | C20 | F23.4 | `apps/zylos-desktop/src-tauri/src/computador/nonce_captura.rs` |
 | C22 | F27.12 | `crates/zylos-ferramentas/src/trailer.rs` |
-| 81.3 | Teste da conversa limpa | `crates/zylos-bancada/src/conversa_limpa.rs` |
+| 81.3 | Teste da conversa limpa (como usar: `runbooks/rb-zylos-bancada.md`) | `crates/zylos-bancada/src/captura.rs` |
 | 85.8 | Telas ao vivo no chat: painel, filtros, formulário e botões ligados às ferramentas do bot | `crates/zylos-telas`, `apps/zylos-gateway/src/telas_api.rs`, `apps/zylos-cockpit/src/components/tela_viva.rs` |
 
 Itens 🟡 têm código pronto, mas ainda sem prova em uso real: 35.10, 47.7, 47.10, 61.8, 63.23, 65.18, C9, C11, C16, C18, C20, 81.3 e 85.8.

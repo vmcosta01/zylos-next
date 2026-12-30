@@ -2,7 +2,8 @@
 //! inteira e em ordem, para quem só tem o terminal. Uma página por vez com `--a-partir-de`, ou
 //! todas seguidas com `--tudo` (as páginas juntas são o texto exato).
 
-use anyhow::{bail, Context, Result};
+use crate::http::Falar;
+use anyhow::{bail, Result};
 use clap::Subcommand;
 
 #[derive(Subcommand)]
@@ -47,9 +48,8 @@ pub async fn rodar(base: &str, acao: ContextoAcao) -> Result<()> {
                 "{base}/api/v1/execucoes/{execucao}/contexto/{chave}"
             ))
             .query(&[("a_partir_de", a_partir_de)])
-            .send()
-            .await
-            .context("não deu para falar com o gateway")?;
+            .falar()
+            .await?;
         let status = r.status();
         let texto = r.text().await?;
         if !status.is_success() {

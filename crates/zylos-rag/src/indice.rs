@@ -573,14 +573,6 @@ impl Indice {
         self
     }
 
-    /// Troca o tamanho e a sobreposição dos pedaços (em caracteres) dos próximos
-    /// documentos indexados.
-    pub fn com_pedacos(mut self, tamanho: usize, sobreposicao: usize) -> Self {
-        self.receita.corte.tamanho = tamanho;
-        self.receita.corte.sobreposicao = sobreposicao;
-        self
-    }
-
     /// Troca a receita do corte dos próximos documentos (F74). Os que já estão no índice só
     /// mudam com [`Indice::reindexar_corte`].
     pub fn com_receita(mut self, receita: Receita) -> Self {

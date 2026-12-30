@@ -706,6 +706,92 @@ async fn execucao_nova_da_mesma_conversa_recebe_o_resumo_da_anterior() {
     assert!(segunda_calc["recuperacao"].is_null(), "{segunda_calc}");
 }
 
+/// C10: `a_partir_de` faz a conversa nova começar do envelope da anterior, mesmo
+/// com a recuperação desligada no bot.
+#[tokio::test]
+async fn conversa_nova_comeca_a_partir_da_anterior() {
+    let (_d, app) = roteador().await;
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/bots/calc/executar",
+        Some(json!({ "tarefa": "Quanto é 1+1?", "conversa_id": "velha" })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    let id_velha = v["execucao_id"].as_str().unwrap().to_string();
+    esperar(&app, &id_velha, |e| e == "concluida").await;
+
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/bots/calc/executar",
+        Some(json!({ "tarefa": "Quanto é 2+2?", "conversa_id": "nova", "a_partir_de": "velha" })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    let id_nova = v["execucao_id"].as_str().unwrap().to_string();
+    let nova = esperar(&app, &id_nova, |e| e == "concluida").await;
+    assert_eq!(nova["recuperacao"]["situacao"], "recuperado", "{nova}");
+    let texto = nova["recuperacao"]["texto"].as_str().unwrap();
+    assert!(texto.contains("Quanto é 1+1?"), "{nova}");
+
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/bots/calc/executar",
+        Some(json!({ "tarefa": "Quanto é 3+3?", "conversa_id": "outra", "a_partir_de": id_velha })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    let id_outra = v["execucao_id"].as_str().unwrap().to_string();
+    let outra = esperar(&app, &id_outra, |e| e == "concluida").await;
+    assert_eq!(outra["recuperacao"]["situacao"], "recuperado", "{outra}");
+    assert!(
+        outra["recuperacao"]["texto"]
+            .as_str()
+            .unwrap()
+            .contains("Quanto é 1+1?"),
+        "{outra}"
+    );
+
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/bots/calc/executar",
+        Some(json!({ "tarefa": "Quanto é 4+4?", "conversa_id": "nova", "a_partir_de": "inexistente" })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND, "{v}");
+    assert_eq!(
+        v["type"], "https://zylos.dev/errors/origem-inexistente",
+        "{v}"
+    );
+
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/bots/calc/executar",
+        Some(json!({ "tarefa": "Quanto é 5+5?", "conversa_id": "temp", "temporaria": true })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    let id_temp = v["execucao_id"].as_str().unwrap().to_string();
+    esperar(&app, &id_temp, |e| e == "concluida").await;
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/bots/calc/executar",
+        Some(json!({ "tarefa": "Quanto é 6+6?", "conversa_id": "nova", "a_partir_de": id_temp })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+    assert_eq!(
+        v["type"], "https://zylos.dev/errors/origem-nao-continua",
+        "{v}"
+    );
+}
+
 /// F71.35 e F71.38: com `reuse`, o nó de um bot que mudou roda de novo.
 #[tokio::test]
 async fn reuse_nao_devolve_a_saida_de_um_bot_que_mudou() {

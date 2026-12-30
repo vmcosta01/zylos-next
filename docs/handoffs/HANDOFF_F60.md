@@ -31,13 +31,13 @@
 
 ## 3. Blockers Conhecidos
 
-- 60.5 (🟡): código pronto, falta prova em uso real; aceite esperado: ganchos (51.4) e mods (46.10) usando os arquivos com dono.
+- 60.5 (🟡): código pronto, falta prova em uso real; os mods usam os arquivos com dono, e as skills têm o próprio `skills.lock` (51.4).
 - 60.10 (🟡): código pronto, falta prova em uso real; aceite esperado: o mesmo mecanismo na instalação de skills por catálogo (51.4).
 - 60.14: aceite esperado: `spec esclarecer` usando `pergunta::ha_tela`.
 
 ## 4. Próximo Passo Esperado
 
-1. Confirmar, em uso real, que os ganchos (51.4) e os mods (46.10) usam os arquivos com dono da 60.5.
+1. Instalar, editar e atualizar um mod no PC e confirmar que a edição fica (60.5).
 2. Confirmar, em uso real, que a instalação de skills por catálogo (51.4) usa o mesmo mecanismo de volta atrás da 60.10.
 3. Confirmar que o `spec esclarecer` usa `pergunta::ha_tela` no modo sem tela da 60.14.
 

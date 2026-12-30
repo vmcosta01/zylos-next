@@ -106,7 +106,7 @@ pub fn rodar(a: ArgsExemplos, json: bool) -> Result<()> {
 }
 
 /// Grava um arquivo com contexto de erro incluindo o caminho.
-fn gravar(caminho: &Path, texto: &str) -> Result<()> {
+pub(crate) fn gravar(caminho: &Path, texto: &str) -> Result<()> {
     if let Some(pai) = caminho.parent() {
         fs::create_dir_all(pai).with_context(|| format!("criar diretório {}", pai.display()))?;
     }
@@ -114,7 +114,7 @@ fn gravar(caminho: &Path, texto: &str) -> Result<()> {
 }
 
 /// Lê um arquivo com contexto de erro incluindo o caminho.
-fn ler(caminho: &Path) -> Result<String> {
+pub(crate) fn ler(caminho: &Path) -> Result<String> {
     fs::read_to_string(caminho).with_context(|| format!("ler {}", caminho.display()))
 }
 
@@ -147,7 +147,7 @@ fn casos_do_lote<'a>(
 }
 
 /// Pontos com campos, na ordem fixa de saída.
-fn pontos_com_campos() -> Vec<Ponto> {
+pub(crate) fn pontos_com_campos() -> Vec<Ponto> {
     [
         Ponto::Roteador,
         Ponto::Juiz,
@@ -163,14 +163,25 @@ fn pontos_com_campos() -> Vec<Ponto> {
 
 /// Cria os pedidos de pares para cada ponto com campos.
 fn criar(a: CriarArgs) -> Result<()> {
+    criar_para(
+        &a,
+        &pontos_com_campos()
+            .into_iter()
+            .map(|p| (p, String::new()))
+            .collect(),
+    )
+}
+
+/// Cria os pedidos só dos pontos dados, cada um com um texto a mais no pedido (77.10).
+pub(crate) fn criar_para(a: &CriarArgs, pontos: &BTreeMap<Ponto, String>) -> Result<()> {
     let por_pedido = a.por_pedido.max(1);
-    for ponto in pontos_com_campos() {
+    for (&ponto, extra) in pontos {
         let rotulo = ponto.rotulo();
         let temas_ponto = temas(ponto);
         for i in 0..a.pares.div_ceil(por_pedido) {
             let k = por_pedido.min(a.pares - i * por_pedido);
             let modelo = &a.modelos[i % a.modelos.len()];
-            let texto = pedido_criar(ponto, modelo, i, k, temas_ponto);
+            let texto = pedido_criar(ponto, modelo, i, k, temas_ponto, extra);
             let nome = format!("criar-{rotulo}-{:02}.md", i + 1);
             gravar(&a.pasta.join("pedidos").join(nome), &texto)?;
         }
@@ -179,7 +190,14 @@ fn criar(a: CriarArgs) -> Result<()> {
 }
 
 /// Monta o texto de um pedido de criar.
-fn pedido_criar(ponto: Ponto, modelo: &str, lote: usize, k: usize, temas_ponto: &[&str]) -> String {
+fn pedido_criar(
+    ponto: Ponto,
+    modelo: &str,
+    lote: usize,
+    k: usize,
+    temas_ponto: &[&str],
+    extra: &str,
+) -> String {
     let campos_txt = campos(ponto).unwrap_or("");
     let opcoes = fichas::opcoes_do_ponto(ponto);
     let lista: String = opcoes
@@ -229,6 +247,7 @@ fn pedido_criar(ponto: Ponto, modelo: &str, lote: usize, k: usize, temas_ponto: 
         Não escreva o exemplo mais óbvio do assunto: varie ferramentas, nomes, pastas e valores, \
         porque situação repetida é descartada.\n\n",
     );
+    s.push_str(extra);
     s.push_str(&format!(
         "Responda com exatamente {k} linhas, cada uma:\n\
         {{\"campo\":\"...\",\"muda\":true,\"base\":{campos_txt},\"contra\":{campos_txt},\"certa_base\":\"id\",\"certa_contra\":\"id\"}}\n\
@@ -259,7 +278,7 @@ fn respostas_de_criar(pasta: &Path) -> Result<Vec<(String, PathBuf)>> {
 
 /// Lê as respostas de criar e monta os lotes de rotulagem: cada lote vai para todos os
 /// professores.
-fn rotular(a: RotularArgs) -> Result<()> {
+pub(crate) fn rotular(a: RotularArgs) -> Result<()> {
     let mut vistos: HashSet<String> = HashSet::new();
     let mut recusas: BTreeMap<&'static str, usize> = BTreeMap::new();
     let mut casos: Vec<CasoDeExemplo> = Vec::new();
@@ -317,7 +336,7 @@ fn rotular(a: RotularArgs) -> Result<()> {
 }
 
 /// Uma linha JSON por item.
-fn jsonl<T: Serialize>(itens: &[T]) -> Result<String> {
+pub(crate) fn jsonl<T: Serialize>(itens: &[T]) -> Result<String> {
     let mut texto = String::new();
     for item in itens {
         texto.push_str(&serde_json::to_string(item)?);
@@ -338,11 +357,14 @@ fn autor_do_pedido(pasta: &Path, nome: &str) -> String {
 }
 
 /// Junta as notas e grava os arquivos de saída.
-fn juntar_cmd(a: JuntarArgs, em_json: bool) -> Result<()> {
-    let casos: Vec<CasoDeExemplo> = ler(&a.pasta.join("casos.jsonl"))?
+pub(crate) fn juntar_cmd(a: JuntarArgs, em_json: bool) -> Result<()> {
+    let mut casos: Vec<CasoDeExemplo> = ler(&a.pasta.join("casos.jsonl"))?
         .lines()
         .map(|l| serde_json::from_str(l).context("linha ilegível em casos.jsonl"))
         .collect::<Result<_>>()?;
+    for caso in &mut casos {
+        fichas::atualizar_risco(caso)?;
+    }
     let pedidos: Vec<Lote> =
         serde_json::from_str(&ler(&a.pasta.join("lotes.json"))?).context("lotes.json ilegível")?;
     let indice = por_id(&casos);

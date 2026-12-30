@@ -69,6 +69,7 @@ impl ComputerViewHandle {
         self
     }
 
+    // peça solta: o teste `rfb_relay` encurta a espera
     /// Espera inicial entre tentativas de reconexão do VNC.
     pub fn with_espera_reconexao(mut self, espera: std::time::Duration) -> Self {
         self.espera_reconexao = espera;

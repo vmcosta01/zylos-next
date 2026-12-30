@@ -128,6 +128,7 @@ pub fn marcador_omissao(arquivo: &str, de: usize, ate: usize) -> String {
     )
 }
 
+#[cfg(test)]
 pub fn resolver_marcador(texto: &str) -> Vec<(String, usize, usize)> {
     let mut resultados = Vec::new();
     let mut restante = texto;

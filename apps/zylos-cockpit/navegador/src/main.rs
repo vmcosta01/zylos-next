@@ -682,6 +682,45 @@ async fn jornadas(
         erros.push(format!("anexo com queda: {e}"));
     }
 
+    // Sair da conversa antes de o quadro pedido por ela rodar, e rolar a página depois: a
+    // conversa já fechada não pode dar pânico (os erros do console são cobrados no fim).
+    let saida_rapida = async {
+        abrir_aba(s, "tab-goals").await?;
+        s.script(
+            "window.__original = window.requestAnimationFrame;
+             window.__quadros = [];
+             window.requestAnimationFrame = f => window.__quadros.push(f);",
+            vec![],
+        )
+        .await?;
+        let aberta = async {
+            abrir_aba(s, "tab-chat").await?;
+            s.esperar("[data-teste=anexar]", Duration::from_secs(10))
+                .await?;
+            abrir_aba(s, "tab-goals").await
+        }
+        .await;
+        let quadros = s
+            .script(
+                "window.requestAnimationFrame = window.__original;
+                 const quadros = window.__quadros;
+                 quadros.forEach(f => window.requestAnimationFrame(f));
+                 window.dispatchEvent(new Event('scroll'));
+                 return quadros.length;",
+                vec![],
+            )
+            .await?;
+        aberta?;
+        if quadros == json!(0) {
+            bail!("a conversa não pediu quadro nenhum: o teste não prova nada");
+        }
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        anyhow::Ok(())
+    };
+    if let Err(e) = saida_rapida.await {
+        erros.push(format!("sair da conversa: {e}"));
+    }
+
     // Aprovação só pelo teclado (F23.6): Tab até "Permitir uma vez" e Enter.
     let teclado = async {
         let r = reqwest::Client::new()
@@ -1247,6 +1286,20 @@ async fn jornadas(
             }
             tokio::time::sleep(Duration::from_millis(150)).await;
         }
+        // Rola e troca de aba no mesmo instante: o navegador só avisa da rolagem no quadro
+        // seguinte, com o Chat já desmontado. Um erro aqui aparece no console, no fim.
+        s.script(
+            &format!(
+                "{ROLADOR} r.scrollTop = 0; document.querySelector('.sidebar-item.tab-goals').click();"
+            ),
+            vec![],
+        )
+        .await?;
+        s.esperar(".sidebar-item.tab-goals.active", Duration::from_secs(5))
+            .await?;
+        esperar_painel(s).await?;
+        abrir_aba(s, "tab-chat").await?;
+        esperar_texto(s, &ultima, Duration::from_secs(15)).await?;
         // Clicar num agente da barra com o Chat já aberto não remonta o painel: remontado, ele
         // perdia a conversa e a tela congelava.
         s.script(
@@ -1289,6 +1342,9 @@ async fn jornadas(
 
     if let Err(e) = tela_viva(s, gateway, saida).await {
         erros.push(format!("tela viva: {e}"));
+    }
+    if let Err(e) = conversa_continuada(s, gateway, saida).await {
+        erros.push(format!("conversa continuada: {e}"));
     }
 
     // Projeto novo pelo formulário (31.13) e as abas dele (31.10, 31.11). Fica no fim porque
@@ -1360,6 +1416,125 @@ async fn conversa_do_teste(http: &reqwest::Client, gateway: &str) -> Result<Stri
             .context("a thread nova não voltou o id")?
             .to_string(),
     })
+}
+
+/// A conversa nova herda o resumo da anterior: `/continuar` troca de conversa e o bot
+/// recebe o resumo com a primeira mensagem (C10); "Nova conversa" troca sem herdar.
+async fn conversa_continuada(s: &Sessao, gateway: &str, saida: &std::path::Path) -> Result<()> {
+    let http = reqwest::Client::new();
+    let antiga = conversa_do_teste(&http, gateway).await?;
+    abrir_aba(s, "tab-chat").await?;
+    esperar_texto(s, "Explique esta conta", Duration::from_secs(10)).await?;
+    // Enquanto o bot responde à jornada anterior, o campo fica desativado.
+    s.esperar(
+        "#main-content textarea.chat2-texto:not(:disabled)",
+        Duration::from_secs(30),
+    )
+    .await?
+    .escrever("/continuar\u{E007}")
+    .await?;
+    esperar_texto(
+        s,
+        "vai receber o resumo da anterior",
+        Duration::from_secs(10),
+    )
+    .await?;
+    std::fs::write(saida.join("conversa-continuada.png"), s.tela().await?)?;
+    let fim = Instant::now() + Duration::from_secs(10);
+    loop {
+        let sumiu = s
+            .script(
+                "const m = document.querySelector('#main-content'); return !!m && !m.innerText.includes(arguments[0]);",
+                vec![json!("Explique esta conta")],
+            )
+            .await
+            .ok()
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        if sumiu {
+            break;
+        }
+        if Instant::now() >= fim {
+            bail!("a conversa antiga ainda está na tela");
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    let nova = loop {
+        let id = conversa_do_teste(&http, gateway).await?;
+        if id != antiga {
+            break id;
+        }
+        if Instant::now() >= fim {
+            bail!("a conversa não mudou de id: ainda é {antiga}");
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    };
+    // Enquanto o bot responde à jornada anterior, o campo fica desativado.
+    s.esperar(
+        "#main-content textarea.chat2-texto:not(:disabled)",
+        Duration::from_secs(30),
+    )
+    .await?
+    .escrever("e o dobro disso?\u{E007}")
+    .await?;
+    let fim = Instant::now() + Duration::from_secs(20);
+    let execucao = loop {
+        let lista: Value = http
+            .get(format!("{gateway}/api/v1/execucoes"))
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
+        let achada = lista["execucoes"].as_array().and_then(|es| {
+            es.iter()
+                .find(|e| e["tarefa"] == "e o dobro disso?")
+                .and_then(|e| e["id"].as_str().map(str::to_string))
+        });
+        if let Some(id) = achada {
+            break id;
+        }
+        if Instant::now() >= fim {
+            bail!("a primeira mensagem da conversa nova não virou execução: {lista}");
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    };
+    let detalhe = loop {
+        let detalhe: Value = http
+            .get(format!("{gateway}/api/v1/execucoes/{execucao}"))
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
+        if detalhe["estado"] == "concluida" {
+            break detalhe;
+        }
+        if Instant::now() >= fim {
+            bail!("a execução {execucao} não concluiu: {detalhe}");
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    };
+    let recuperacao = &detalhe["recuperacao"];
+    let herdou = recuperacao["texto"]
+        .as_str()
+        .is_some_and(|t| t.contains("Explique esta conta"));
+    if recuperacao["situacao"] != "recuperado" || !herdou {
+        bail!("a conversa nova não recebeu o resumo: {recuperacao}");
+    }
+    let fim = Instant::now() + Duration::from_secs(15);
+    loop {
+        s.script("document.querySelector('.lat-nova')?.click();", vec![])
+            .await?;
+        let id = conversa_do_teste(&http, gateway).await?;
+        if id != nova {
+            return Ok(());
+        }
+        if Instant::now() >= fim {
+            bail!("o botão Nova conversa não trocou de conversa: ainda é {nova}");
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
 }
 
 /// F85.8: a resposta do bot traz uma tela. Ela pergunta à ferramenta do bot, refaz a pergunta

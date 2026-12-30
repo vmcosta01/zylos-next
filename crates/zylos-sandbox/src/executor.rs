@@ -278,8 +278,18 @@ pub fn id_curto() -> String {
 
 /// Grava o código em `<pasta>/.zylos/run-<id>.<ext>` e devolve o caminho relativo a `/work`.
 pub fn gravar_codigo(pedido: &PedidoExecucao, id: &str) -> Result<String, ErroExecucao> {
+    let pasta = pasta_zylos_segura(&pedido.pasta_trabalho)
+        .map_err(|e| ErroExecucao::Falha(e.to_string()))?;
+    gravar_codigo_em(&pasta, pedido, id).map(|nome| format!(".zylos/{nome}"))
+}
+
+/// Grava o código em `<pasta>/run-<id>.<ext>` e devolve o nome do arquivo.
+pub(crate) fn gravar_codigo_em(
+    pasta: &std::path::Path,
+    pedido: &PedidoExecucao,
+    id: &str,
+) -> Result<String, ErroExecucao> {
     let falha = |e: std::io::Error| ErroExecucao::Falha(e.to_string());
-    let pasta = pasta_zylos_segura(&pedido.pasta_trabalho).map_err(falha)?;
     let nome = format!("run-{id}.{}", pedido.linguagem.extensao());
     // create_new = O_EXCL: não segue um link que o código de uma execução anterior tenha
     // deixado com este nome.
@@ -289,7 +299,7 @@ pub fn gravar_codigo(pedido: &PedidoExecucao, id: &str) -> Result<String, ErroEx
         .open(pasta.join(&nome))
         .map_err(falha)?;
     std::io::Write::write_all(&mut f, pedido.codigo.as_bytes()).map_err(falha)?;
-    Ok(format!(".zylos/{nome}"))
+    Ok(nome)
 }
 
 /// `.zylos` dentro da pasta de trabalho, garantidamente uma pasta de verdade.

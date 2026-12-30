@@ -419,8 +419,9 @@ fn conferir_host(
     Ok(campos)
 }
 
+// peça solta: os testes abrem a sessão por ela, sem depender do nome do computador
 /// Começo de sessão: pega a trava e devolve o briefing (progresso, git log, próxima).
-/// Sem conferência de host: mantido para quem já chamava antes do host.json existir.
+/// Sem conferência de host.
 pub fn iniciar_sessao(raiz: &Path, sessao: &str) -> Result<String, String> {
     iniciar_sessao_interno(raiz, sessao, None)
 }

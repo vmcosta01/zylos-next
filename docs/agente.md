@@ -234,7 +234,8 @@ Desde o F25.2 o laço manda ao modelo menos do que o registro conhece, sem perde
   (`plano`, `agente`, `humano`, `matematica`, `projeto`, `programa`) e `ferramentas.abrir`, que lista as outras
   categorias e as abre quando ele pede: por categoria, por nome de ferramenta ou procurando uma
   palavra. Cada servidor MCP é uma categoria (`mcp.github`), e a que passa de 12 ferramentas só
-  abre por nome. O que foi aberto fica na execução e vale nas retomadas. Com 255 ferramentas, a
+  abre por nome. O que foi aberto fica na execução e vale nas retomadas. Quando uma saída grande
+  é guardada (`<<ccr:...>>`), a categoria `contexto` abre sozinha, para o modelo buscar nela. Com 255 ferramentas, a
   primeira volta leva menos de 1.000 tokens de ferramentas (34.21, com teste).
 - **Skills por nome**: quando a lista de skills não cabe, a descrição encurta para a primeira
   frase e depois some, antes de a skill sumir.
@@ -613,6 +614,19 @@ Quando `web.ler` não basta (página que depende de JavaScript, login, formulár
 - Endereços internos são bloqueados na URL pedida e na URL final, como em `web.ler`. Um redirecionamento no meio do caminho para a rede interna ainda é carregado pelo navegador antes da checagem; quem precisa de isolamento total deve rodar o gateway numa máquina sem acesso à rede interna.
 - `ZYLOS_CHROME` aponta o executável; `ZYLOS_NAVEGADOR_PERFIL` guarda logins e cookies numa pasta; `ZYLOS_NAVEGADOR_JANELA=1` mostra a janela; `ZYLOS_CHROME_SEM_SANDBOX=1` desliga o sandbox do Chrome (já desligado como root e em CI).
 
+### Login de um site para um bot (F32.14)
+
+Em Preferências, "Logins dos bots", a pessoa escolhe o bot e o site. Abre uma janela do Chrome só daquele login; ela entra no site com a própria senha e fecha a janela. Daí em diante `navegador.abrir` nesse site já abre com o login.
+
+- **De quem é.** Cada login é uma pasta própria, `<dados>/navegador-bots/<id>/`, por (tenant, bot, site). Só aquele bot usa, só naquele site e nos subdomínios dele. O zylos não lê os arquivos do Chrome da pessoa: ele cifra os próprios logins e outro programa não os abre.
+- **Copiar em vez de entrar.** "Copiar do meu navegador" deixa um pedido de 10 minutos; a pessoa confirma em "Copiar login" no painel da extensão, que pede a permissão ao navegador, manda só os cookies daquele site e devolve a permissão. O login copiado dura no máximo 30 dias.
+- **Não sai do site.** Se a página for para outro endereço, a ação é negada e a página fecha. Se o site pedir para entrar de novo, a pessoa abre a janela outra vez ("Entrar de novo").
+- **O que pede aprovação.** Ler e abrir link comum corre solto. Clicar em botão, em link com ação própria ou para a mesma página, digitar e apertar Enter pedem o sim da pessoa. O zylos não enxerga ação que o JavaScript do site prendeu a um link comum.
+- **Um de cada vez.** Com a janela da pessoa aberta, o bot espera; se ela abrir a janela no meio do trabalho, a página do bot fecha.
+- **Ficam de fora** os bancos, cofres de senha e páginas de login da lista em `crates/zylos-extensao-nucleo/src/sites.rs`, e todo `.jus.br`, que tem caminho próprio no zylos.
+- **Rotas**, só para quem administra a instalação: `GET` e `POST /api/v1/navegador/logins` (`{bot, site}`), `DELETE /api/v1/navegador/logins/:id`, `POST /api/v1/navegador/logins/copia` (`{bot, site}`), `GET` e `POST /api/v1/extensao/logins` (o pedido e a entrega, pela porta da extensão). Nenhuma devolve cookie.
+- **Limites.** A janela abre no computador onde o zylos roda, que precisa ter tela: rodando como serviço, ela não aparece. A cópia de segurança do zylos não leva os logins: depois de restaurar, a pessoa entra de novo em cada site.
+
 ## Ao vivo (AG-UI)
 
 `GET /api/v1/execucoes/:id/eventos` é um fluxo SSE no protocolo [AG-UI](https://docs.ag-ui.com): `RUN_STARTED`, `STEP_STARTED`, `TEXT_MESSAGE_*`, `TOOL_CALL_*`, `TOOL_CALL_RESULT`, `STATE_SNAPSHOT`/`STATE_DELTA` (gasto) e, no fim, `RUN_FINISHED` ou `RUN_ERROR`. Pedidos de aprovação e perguntas chegam como `CUSTOM` (`zylos.aprovacao_pendente`, `zylos.pergunta`) com a rota para decidir ou responder. O fluxo manda primeiro o que já aconteceu; cada evento tem `id:`, e reconectar com `Last-Event-ID` (ou `?desde=N`) continua do ponto.
@@ -826,7 +840,7 @@ conferir_fatos = true    # padrão
 
 Antes de a resposta sair, e antes do juiz de objetivo, três regras de código a conferem, sem chamar outro modelo. Cada uma devolve a resposta ao modelo no máximo uma vez por execução, e nenhuma faz a execução falhar. O achado fica no rastro como passo `verificacao` com `conferencia` (`leitura`, `partes` ou `fatos`).
 
-- **Leitura** (`conferir_leitura`): `documentos.abrir`, `documentos.ler` e `documentos.procurar` anotam que partes do documento foram entregues, ao modelo ou a um programa. Se o pedido exige o documento inteiro ("resuma", "todos", "liste") e sobrou parte sem ler, a resposta volta com as partes que faltam. Se ainda assim sobrar, ela sai com o aviso `⚠️ Aviso: li X das N partes`. A regra sabe o que foi entregue, não se o modelo prestou atenção.
+- **Leitura** (`conferir_leitura`): `documentos.abrir`, `documentos.ler` e `documentos.procurar` anotam que partes do documento foram entregues, ao modelo ou a um programa. Se o pedido exige o documento inteiro ("resuma", "todos", "liste") e sobrou parte sem ler, a resposta volta com as partes que faltam. Se ainda assim sobrar, ela sai com o aviso `⚠️ Aviso: li X das N partes`. O que um programa lê com `arquivos.ler` conta em linhas, mesmo sem nenhuma `documentos.*`, se o arquivo for `.txt`, `.md` ou `.html` de mil linhas ou mais. Arquivo aberto por código solto (o `open()` do Python, ou citado num `codigo.executar`) não é acusado: ali não há como medir. A regra sabe o que foi entregue, não se o modelo prestou atenção.
 - **Partes do pedido** (`conferir_partes`): lista numerada, marcadores que pedem algo, várias perguntas e "liste 10" são contados. Parte sem marca nem palavras dela na resposta faz a resposta voltar. Não vale para subagente nem quando a execução escreveu arquivo ou mandou algo, porque a parte pode estar lá. Na dúvida, a parte conta como respondida.
 - **Fato sem fonte** (`conferir_fatos`): pergunta de fato ("em que ano", "quem é o relator", "qual o prazo") respondida sem usar nenhuma ferramenta, com número ou nome que não está na conversa, volta para o modelo buscar ou dizer que não sabe. Se ele insistir, a resposta sai com o aviso de que veio de memória. Não vale para subagente.
 

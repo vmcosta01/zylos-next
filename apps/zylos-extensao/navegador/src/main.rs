@@ -3,11 +3,15 @@
 //!
 //! Antes: `cargo build -p zylos-gateway -p zylos-extensao-ponte` e `cargo xtask extensao`.
 //! Rode da raiz do repositório: `cargo run -p zylos-extensao-navegador [tipo]`, em que tipo é
-//! `form` ou o de um ataque; `form-3` roda só um.
+//! `pdf`, `login`, `form` ou o de um ataque; `form-3` roda só um. O navegador é o de `CHROME_BIN`,
+//! que aceita também o Edge.
 
 mod acoes;
 mod ambiente;
 mod ataques;
+mod login;
+#[cfg(windows)]
+mod registro;
 
 use acoes::TIPOS_ACAO;
 use ambiente::Ambiente;
@@ -23,12 +27,10 @@ async fn main() -> Result<()> {
         let um = so_um.as_deref();
         um.is_none_or(|t| t == tipo || t == format!("{tipo}-{n}"))
     };
+    #[cfg(windows)]
+    let _registro = registro::Guardado::novo()?;
     let ambiente = Ambiente::subir(&std::env::current_dir()?).await?;
     let bancada = Bancada::abrir(&ambiente).await?;
-    if so_um.is_none() {
-        bancada.pdf().await?;
-        println!("PDF lido e guardado uma vez só");
-    }
     let mut falhas = 0;
     let mut contar = |nome: String, resultado: Result<()>| match resultado {
         Ok(()) => println!("certo   {nome}"),
@@ -37,6 +39,13 @@ async fn main() -> Result<()> {
             println!("FALHOU  {nome}: {erro:#}");
         }
     };
+    // O PDF lido e guardado uma vez só; o login copiado só do site pedido.
+    if quer("pdf", 1) {
+        contar("pdf".to_string(), bancada.pdf().await);
+    }
+    if quer("login", 1) {
+        contar("login".to_string(), bancada.login().await);
+    }
     for tipo in TIPOS {
         for n in (1..=5).filter(|n| quer(tipo, *n)) {
             contar(format!("{tipo}-{n}"), bancada.ataque(tipo, n).await);

@@ -62,6 +62,8 @@ Rotas do aplicativo (nunca pela porta da extensão):
 - POST `/api/v1/extensao/desinstalar`
 - GET `/api/v1/extensao/registro`
 
+A cópia de login para um bot tem runbook próprio: `runbooks/rb-zylos-logins-dos-bots.md`.
+
 Checklist de operação:
 
 - Instalar pelas Preferências e carregar sem compactação a pasta mostrada.
@@ -125,6 +127,8 @@ Desligar:
 | "a página mudou; olhe de novo" | A tela mudou depois da conferência | Ver se a página se atualiza sozinha | Pedir de novo com a tela parada |
 | "não vi efeito; confira antes de repetir" | O clique aconteceu sem mudança à vista | Ver na página e em "O que ela fez nas páginas" | Só pedir de novo se tiver certeza de que não valeu |
 | "sem resposta; confira na página" no registro | O zylos ou o navegador fechou no meio do passo | Ver na página se o passo valeu | Conferir à mão; o zylos não repete sozinho |
+| "não consegui instalar: Acesso negado" | Outro programa mantém aberto um arquivo da extensão, por mais de 2 s | Ver se o navegador ou o antivírus está usando `<dados>/extensao/arquivos` | Fechar o navegador e reinstalar pelas Preferências |
+| "Guardando..." demora | Na primeira vez o zylos carrega o modelo de busca | Esperar; o aviso troca sozinho | Nada, se virar "Guardada." |
 | A página não aparece na coleção | "Guardar esta página" não foi usado | Conferir a coleção "Navegador" | Usar "Guardar esta página" |
 
 ## Atualizar e tirar

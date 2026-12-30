@@ -6,6 +6,7 @@
 
 pub mod acao;
 pub mod citacao;
+pub mod cookies;
 pub mod identidade;
 pub mod mensagem;
 pub mod pagina;

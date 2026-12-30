@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-1259 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+1264 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -10,10 +10,10 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 
 | Família | Documentos | Tipos |
 |---|---|---|
-| Operacionais | 221 | runbook 101, runbook YAML 7, playbook 26, playbook SOAR (fluxo) 4, POP 56, POT 13, SOAR 14 |
-| Memória do projeto | 72 | tarefas 1, decisões (ADR) 5, memória 2, changelog 1, handoff 63 |
+| Operacionais | 222 | runbook 102, runbook YAML 7, playbook 26, playbook SOAR (fluxo) 4, POP 56, POT 13, SOAR 14 |
+| Memória do projeto | 73 | tarefas 1, decisões (ADR) 5, memória 2, changelog 1, handoff 64 |
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
-| Plano e prova | 89 | plano 8, trackrecord 8, testes 1, avaliação 14, benchmark 10, auditoria 48 |
+| Plano e prova | 92 | plano 8, trackrecord 8, testes 1, avaliação 14, benchmark 10, auditoria 51 |
 | Manifesto | 47 | manifesto 1, regras do agente 2, skill 44 |
 | Referência (fora das famílias) | 840 | guias, README de pacote, pesquisa, histórico |
 
@@ -27,8 +27,8 @@ Obrigatórios da camada 5: todos presentes.
 - [Segurança e contratos](#segurança-e-contratos) (6)
 - [Testes, avaliação e benchmarks](#testes-avaliação-e-benchmarks) (16)
 - [Planos, tarefas, memória e trackrecord](#planos-tarefas-memória-e-trackrecord) (18)
-- [Handoffs e auditorias](#handoffs-e-auditorias) (133)
-- [Operação: runbooks](#operação-runbooks) (106)
+- [Handoffs e auditorias](#handoffs-e-auditorias) (137)
+- [Operação: runbooks](#operação-runbooks) (107)
 - [Operação: playbooks e SOPs](#operação-playbooks-e-sops) (27)
 - [Operação: POPs e POTs](#operação-pops-e-pots) (64)
 - [Operação: SOAR](#operação-soar) (13)
@@ -195,6 +195,7 @@ Handoff de cada fase e as auditorias (juiz diferente do gerador).
 - [HANDOFF F65 — Robusto no PC, entrega sem duplicar, navegador e juízes medidos](handoffs/HANDOFF_F65.md) · `docs/handoffs/HANDOFF_F65.md`
 - [HANDOFF F66 — Jurídico mais seguro: prazos, processos e peças](handoffs/HANDOFF_F66.md) · `docs/handoffs/HANDOFF_F66.md`
 - [HANDOFF F67 — Controle do computador seguro e rápido](handoffs/HANDOFF_F67.md) · `docs/handoffs/HANDOFF_F67.md`
+- [HANDOFF F70 — Explicar falhas com prova](handoffs/HANDOFF_F70.md) · `docs/handoffs/HANDOFF_F70.md`
 - [HANDOFF F76 — Agir na tela sem susto](handoffs/HANDOFF_F76.md) · `docs/handoffs/HANDOFF_F76.md`
 - [HANDOFF F82 — Peça certa, prazo certo, caso testado](handoffs/HANDOFF_F82.md) · `docs/handoffs/HANDOFF_F82.md`
 - [HANDOFF F83 — Contratos de ponta a ponta](handoffs/HANDOFF_F83.md) · `docs/handoffs/HANDOFF_F83.md`
@@ -226,6 +227,9 @@ Handoff de cada fase e as auditorias (juiz diferente do gerador).
 - [Auditoria da F29 etapas E a G (app do celular)](../evals/audits/f29-audit.md) · `evals/audits/f29-audit.md`
 - [Auditoria isolada da F36 "Laço de melhoria"](../evals/audits/f36-audit.md) · `evals/audits/f36-audit.md`
 - [Auditoria isolada da F48 "Ideias do CodeRabbit para a revisão de PRs"](../evals/audits/f48-audit.md) · `evals/audits/f48-audit.md`
+- [Auditoria isolada da F56 "Ideias da rodada de 40 repositórios"](../evals/audits/f56-audit.md) · `evals/audits/f56-audit.md`
+- [Auditoria isolada da F63 "Lições do CÓRTEX"](../evals/audits/f63-audit.md) · `evals/audits/f63-audit.md`
+- [Auditoria isolada da F70 "Julgar com prova"](../evals/audits/f70-audit.md) · `evals/audits/f70-audit.md`
 - [Auditoria isolada da F76 "Agir na tela sem susto"](../evals/audits/f76-audit.md) · `evals/audits/f76-audit.md`
 - [Auditoria Adversarial v2 — Fases 0 e 1 (Zylos-Next)](../evals/audits/fase0-fase1-audit-v2.md) · `evals/audits/fase0-fase1-audit-v2.md`
 - [Auditoria Adversarial v3 — Zylos-Next Fases 0 e 1 (GLM-5.3-Flash)](../evals/audits/fase0-fase1-audit-v3-glm.md) · `evals/audits/fase0-fase1-audit-v3-glm.md`
@@ -327,7 +331,7 @@ Procedimentos técnicos passo a passo para operar e recuperar o sistema.
 - [Runbook: janela de contexto, compactação, retenção de saída de ferramentas, busca em saídas antigas, economia de tokens (zylos)](../runbooks/rb-zylos-contexto.md) · `runbooks/rb-zylos-contexto.md`
 - [Runbook: contratos em Word, minutas, comparação (zylos)](../runbooks/rb-zylos-contratos-word.md) · `runbooks/rb-zylos-contratos-word.md`
 - [Runbook: controle do mouse, teclado e tela do PC (zylos)](../runbooks/rb-zylos-controle-computador.md) · `runbooks/rb-zylos-controle-computador.md`
-- [Runbook: decisor em sombra (`crates/zylos-decisor`, F77.1-77.5)](../runbooks/rb-zylos-decisor.md) · `runbooks/rb-zylos-decisor.md`
+- [Runbook: decisor em sombra (`crates/zylos-decisor`, F77.1-77.5, 77.7, 77.10 e 77.11)](../runbooks/rb-zylos-decisor.md) · `runbooks/rb-zylos-decisor.md`
 - [Runbook: delegar trabalho a modelos da GhostCLI](../runbooks/rb-zylos-delegar-ghostcli.md) · `runbooks/rb-zylos-delegar-ghostcli.md`
 - [RB-zylos-desktop-app: App Desktop Tauri v2 (F19)](../runbooks/rb-zylos-desktop-app.md) · `runbooks/rb-zylos-desktop-app.md`
 - [Runbook: documentos do manifesto, deriva e correção (F33 trilha C)](../runbooks/rb-zylos-documentos.md) · `runbooks/rb-zylos-documentos.md`
@@ -342,6 +346,7 @@ Procedimentos técnicos passo a passo para operar e recuperar o sistema.
 - [Runbook: HTTP, OpenAPI, Composio, Google Workspace, bancos, canais (Telegram, Discord, WhatsApp), adaptadores (zylos)](../runbooks/rb-zylos-integracoes.md) · `runbooks/rb-zylos-integracoes.md`
 - [RB-zylos-juridico: rotinas jurídicas (F64, F66, F82 e F86)](../runbooks/rb-zylos-juridico.md) · `runbooks/rb-zylos-juridico.md`
 - [RB: caderno de lições da construção (`zylos-licoes`, 90.3)](../runbooks/rb-zylos-licoes.md) · `runbooks/rb-zylos-licoes.md`
+- [Runbook: Logins dos bots no navegador](../runbooks/rb-zylos-logins-dos-bots.md) · `runbooks/rb-zylos-logins-dos-bots.md`
 - [Runbook: mapa de código, LSP, revisão de código, modo programador, code mode (zylos)](../runbooks/rb-zylos-mapa-codigo.md) · `runbooks/rb-zylos-mapa-codigo.md`
 - [Runbook: usar servidores MCP de terceiros (zylos)](../runbooks/rb-zylos-mcp-cliente.md) · `runbooks/rb-zylos-mcp-cliente.md`
 - [Runbook: memória, fatos, perfil, notas, sincronização (zylos)](../runbooks/rb-zylos-memoria-do-bot.md) · `runbooks/rb-zylos-memoria-do-bot.md`
@@ -1378,7 +1383,7 @@ Arquivos que ainda não têm seção própria.
 - [Manual de comportamentos do zylos](manual-zylos/README.md) · `docs/manual-zylos/README.md`
 - [F68: lista de tarefas pequenas (itens 68.1 a 68.3)](motor-local/f68-tarefas.md) · `docs/motor-local/f68-tarefas.md`
 - [F81.1: gabarito do Qwen4 em Rust (Fase 1 do plano)](motor-local/f81-1-tarefas.md) · `docs/motor-local/f81-1-tarefas.md`
-- [F81.2 e F81.3: alarmes do motor (Fase 2 do plano do nosso Qwen4)](motor-local/f81-2-3-tarefas.md) · `docs/motor-local/f81-2-3-tarefas.md`
+- [F81.2, F81.3 e F81.5: alarmes do motor (Fase 2 do plano do nosso Qwen4)](motor-local/f81-2-3-tarefas.md) · `docs/motor-local/f81-2-3-tarefas.md`
 - [Fase 0 do plano do Qwen4: a conta de memória (23/12/2026)](motor-local/fase0-conta-memoria.md) · `docs/motor-local/fase0-conta-memoria.md`
 - [Medições da 68.2: a régua (llama.cpp) no PC do projeto](motor-local/medicoes-68-2.md) · `docs/motor-local/medicoes-68-2.md`
 - [PLANO FINAL — O nosso Qwen4-35B-A3B em 4 bits](motor-local/plano-qwen4-conselho-2026-12-23.md) · `docs/motor-local/plano-qwen4-conselho-2026-12-23.md`

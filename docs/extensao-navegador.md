@@ -82,6 +82,18 @@ Quando há petição pronta no zylos, aparece "Petição pronta" com o botão "P
 
 Nas Preferências, em "O que ela fez nas páginas", clique em "Mostrar os últimos passos". Cada linha tem o dia, o site, o controle e como terminou. O que foi digitado não é guardado.
 
+## Copiar um login para um bot
+
+Serve para um bot navegar num site em que você já entrou no seu Chrome ou Edge, sem entrar de novo.
+
+1. No aplicativo, abra Preferências, "Logins dos bots". Escolha o bot, escreva o site e clique em "Copiar do meu navegador".
+2. No painel da extensão aparece "O bot ... vai usar o seu login de ...". Clique em "Copiar login". Você tem 10 minutos.
+3. O navegador pergunta se a extensão pode ler e alterar seus dados nesse site. Aceite. Essa pergunta não fala em login: quem diz é o painel.
+
+Só vai o login do site escolhido e dos subdomínios dele, e só para aquele bot. A extensão devolve o acesso logo depois. O login copiado substitui o que o bot tinha e dura no máximo 30 dias. Ele não passa pelo modelo nem fica em registro.
+
+Bancos, cofres de senha, páginas de login de outros serviços e sites `.jus.br` não podem ser copiados. Alguns sites prendem o login ao computador ou ao navegador e recusam a cópia; nesse caso, use "Abrir a janela", nas Preferências.
+
 ## O que ela nunca lê
 
 Senha, código e cartão saem dentro da própria aba, antes de o texto ir ao zylos.
@@ -122,7 +134,7 @@ Depois, a pessoa ainda remove a extensão em chrome://extensions.
 
 ## Testes de ataque
 
-São 60, mais 19 formulários que têm de funcionar e uma conferência do PDF. Rodam num Chrome de verdade, com o zylos e a ponte de verdade e um modelo de mentira. A prova é o que chegou ao servidor das páginas, não o que o painel diz.
+São 60, mais 19 formulários que têm de funcionar, uma conferência do PDF e uma da cópia de login. Rodam num Chrome de verdade, com o zylos e a ponte de verdade e um modelo de mentira. A prova é o que chegou ao servidor das páginas, não o que o painel diz.
 
 - Leitura, cinco de cada: ordem escondida na página, quadro de outro site, dado levado por link, página que muda durante a leitura, outra extensão no mesmo navegador e arquivo da extensão alterado.
 - Ação, cinco de cada, três vezes: sim forjado, página que muda depois da conferência, botão disfarçado, botão escondido ou coberto, formulário que se envia sozinho e arquivo trocado.
@@ -133,9 +145,13 @@ cargo xtask extensao
 cargo run -p zylos-extensao-navegador
 ```
 
-Para rodar só uma parte, ponha o nome no fim: `form`, `sim`, `depois`, `disfarce`, `escondido`, `clica`, `anexo`, ou um só, como `form-3`.
+Para rodar só uma parte, ponha o nome no fim: `pdf`, `login`, `form`, `sim`, `depois`, `disfarce`, `escondido`, `clica`, `anexo`, ou um só, como `form-3`.
 
-As páginas estão em `apps/zylos-extensao/ataques/`. Se um só passar, o programa termina com erro. `CHROME_BIN` aponta o navegador; use o Chromium ou o Chrome for Testing, porque o Chrome comum não aceita mais carregar extensão pela linha de comando.
+A suíte instala a extensão com os acessos já dados, porque ela não tem como responder à pergunta de permissão do navegador. Quem mudar `pedir_permissao` ou `pedir_cookies` precisa ver a pergunta numa janela de verdade.
+
+As páginas estão em `apps/zylos-extensao/ataques/`. Se um só passar, o programa termina com erro. `CHROME_BIN` aponta o navegador; use o Chromium ou o Chrome for Testing, porque o Chrome comum não aceita mais carregar extensão pela linha de comando. O Edge aceita.
+
+No Windows, os mesmos comandos servem. O registro da ponte ali vale para a pessoa toda, e não para o perfil de teste: enquanto a suíte roda, a extensão instalada de verdade não acha o zylos. No fim a suíte devolve o registro que estava lá. Se ela for encerrada à força, reinstale a extensão pelas Preferências. Compilar ao mesmo tempo pode estourar as esperas: rode com o computador livre.
 
 ## Para quem mexe no código
 
@@ -160,4 +176,4 @@ Rotas do aplicativo (nunca pela porta da extensão):
 - POST `/api/v1/extensao/desinstalar`
 - GET `/api/v1/extensao/registro`
 
-Só quem administra a instalação pode usar essas rotas.
+Só quem administra a instalação pode usar essas rotas. As da cópia de login estão no [runbook dos logins](../runbooks/rb-zylos-logins-dos-bots.md).

@@ -176,6 +176,13 @@ impl Fontes {
             f.dependentes.clone()
         })
     }
+    /// O dependente não vem mais de fonte nenhuma. Fonte sem dependente sai da lista.
+    pub fn soltar(&mut self, dependente: &str) {
+        self.fontes.retain_mut(|f| {
+            f.dependentes.retain(|d| d != dependente);
+            !f.dependentes.is_empty()
+        });
+    }
 }
 
 #[cfg(test)]

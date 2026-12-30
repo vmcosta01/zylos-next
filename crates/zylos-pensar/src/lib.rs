@@ -714,18 +714,7 @@ pub fn preparar_com_cofre(
     })
 }
 
-/// O mesmo bot com outro provedor e modelo (`"provedor"` ou `"provedor/modelo"`), para a
-/// reserva e o modelo de resumo de `[modelos]`.
-pub fn preparar_alvo(
-    cfg: &Config,
-    ambiente: &(dyn Fn(&str) -> Option<String> + Sync),
-    base: &BotPronto,
-    alvo: &str,
-) -> Result<BotPronto, ErroPensar> {
-    preparar_alvo_com_cofre(cfg, ambiente, &|_| None, base, alvo)
-}
-
-/// [`preparar_alvo`] com a chave vindo primeiro de `cofre` (ver [`preparar_com_cofre`]).
+/// O alvo de uma chamada, com a chave vindo primeiro de `cofre` (ver [`preparar_com_cofre`]).
 pub fn preparar_alvo_com_cofre(
     cfg: &Config,
     ambiente: &(dyn Fn(&str) -> Option<String> + Sync),

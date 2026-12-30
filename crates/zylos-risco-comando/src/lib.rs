@@ -33,6 +33,7 @@
 
 pub mod bancada;
 mod codigo;
+mod enxuto;
 mod gate;
 mod leitura;
 mod paths;
@@ -47,7 +48,6 @@ pub use paths::{
 pub use tokenize::{tokenize, Token};
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 /// O tamanho do estrago possível de um comando e, por isso, quanto cuidado ele pede.
 #[derive(
@@ -412,28 +412,24 @@ fn avaliar_interno(command: &str, ctx: &ContextoRisco) -> Avaliacao {
     Avaliacao::from_findings(achados)
 }
 
-/// Contador de casos de sombra para o ponto de risco de comando.
-static CONTADOR_SOMBRA: AtomicU64 = AtomicU64::new(0);
-
 /// Monta o caso de sombra para a avaliação de risco de um comando.
 ///
 /// As opções são os raios de explosão em `snake_case`; a escolha da regra é
-/// o raio devolvido. O estado resume os sinais usados pela regra (rótulos
-/// e regras dos achados, primeiro programa e número de partes), sem o
-/// comando inteiro.
+/// o raio devolvido. O estado traz os achados da regra, o número de partes e o
+/// comando por `enxuto::comando_enxuto`, sem o que é da pessoa.
 pub fn caso_para_sombra(command: &str, avaliacao: &Avaliacao) -> zylos_decisor::Caso {
-    let n = CONTADOR_SOMBRA.fetch_add(1, Ordering::Relaxed);
     let mut estado = String::new();
     for achado in &avaliacao.achados {
         let motivo: String = achado.motivo.chars().take(200).collect();
         estado.push_str(&format!("{}: {}\n", achado.nivel.nome(), motivo));
     }
-    let programa = command.split_whitespace().next().unwrap_or("");
+    // O corte vale só para os achados: o comando tem o teto dele e sai sempre.
+    let mut estado: String = estado.chars().take(2000).collect();
     let partes = command.split_whitespace().count();
-    estado.push_str(&format!("programa: {programa}\npartes: {partes}"));
-    let estado: String = estado.chars().take(2000).collect();
+    let comando = enxuto::comando_enxuto(command);
+    estado.push_str(&format!("partes: {partes}\ncomando: {comando}"));
     zylos_decisor::Caso {
-        id: format!("risco_comando-{n}"),
+        id: zylos_decisor::novo_id(zylos_decisor::Ponto::RiscoComando),
         ponto: zylos_decisor::Ponto::RiscoComando,
         estado,
         opcoes: vec![
@@ -1247,6 +1243,7 @@ mod sombra_tests {
         let caso = caso_para_sombra("rm -rf /tmp/lixo", &avaliacao);
         assert!(caso.validar().is_ok());
         assert!(caso.opcoes.iter().any(|o| o.id == avaliacao.nivel.nome()));
+        assert!(caso.estado.ends_with("\ncomando: rm -rf /tmp/lixo"));
     }
 }
 

@@ -10,6 +10,7 @@ use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
+use zylos_pensar::conversa::{Mensagem, Parte};
 
 /// TTL padrão do depósito: janela OCIOSA de 30 minutos.
 pub const TTL_PADRAO: Duration = Duration::from_secs(30 * 60);
@@ -53,6 +54,16 @@ pub fn marcadores_em(texto: &str) -> Vec<String> {
     static RE: OnceLock<Regex> = OnceLock::new();
     let re = RE.get_or_init(|| Regex::new(r"<<ccr:([0-9a-f]{24})>>").expect("regex fixa"));
     re.captures_iter(texto).map(|c| c[1].to_string()).collect()
+}
+
+/// Algum resultado de ferramenta à vista do modelo tem marcador?
+pub fn tem_marcador(mensagens: &[Mensagem]) -> bool {
+    mensagens.iter().any(|m| match m {
+        Mensagem::ResultadoFerramenta { partes, .. } => partes
+            .iter()
+            .any(|p| matches!(p, Parte::Texto { texto } if !marcadores_em(texto).is_empty())),
+        _ => false,
+    })
 }
 
 // ---------- depósito em memória ----------

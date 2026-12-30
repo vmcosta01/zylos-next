@@ -10,8 +10,9 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use zylos_sentinel::honesto::{self, sem_dados, Componente, EstadoComponente};
+use zylos_sentinel::{HealthCheck, Severity};
 
 use axum::{extract::State, routing::get, Json, Router};
 use serde_json::{json, Value};
@@ -93,15 +94,71 @@ struct Estado {
 /// Idade máxima do marcador do backup antes de virar alerta.
 pub const BACKUP_IDADE_MAXIMA_DIAS: i64 = 8;
 
-/// 63.18: situação de cada verificação que grava marcador.
-pub fn verificacoes(pasta: &Path, agora: chrono::DateTime<chrono::Utc>) -> Value {
-    let c = zylos_sentinel::marcador::checar(
-        &crate::backup::pasta_marcadores(pasta),
-        crate::backup::VERIFICACAO_BACKUP,
-        std::time::Duration::from_secs(BACKUP_IDADE_MAXIMA_DIAS as u64 * 86_400),
-        agora,
+/// 63.18: nome da verificação dos recibos de saída.
+pub const RECIBOS_SAIDA: &str = "recibos_saida";
+/// 63.18: nome da verificação da sentinela.
+pub const SENTINELA: &str = "sentinela";
+/// 63.18: nome da verificação da fila de PRs.
+pub const FILA_PRS: &str = "fila_prs";
+/// 63.18: nome da verificação da limpeza de memória.
+pub const LIMPEZA_MEMORIA: &str = "limpeza_memoria";
+
+/// 63.18: grava o marcador de uma verificação na pasta de marcadores da casa.
+pub fn anotar_verificacao(nome: &str, estado: zylos_sentinel::marcador::Estado) {
+    let casa = zylos_pensar::casa_zylos(&|n| std::env::var(n).ok());
+    if let Err(e) =
+        zylos_sentinel::marcador::gravar(&crate::backup::pasta_marcadores(&casa), nome, estado)
+    {
+        tracing::warn!(nome, erro = %e, "não foi possível gravar o marcador da verificação");
+    }
+}
+
+/// 63.18: situação de cada verificação ligada que grava marcador.
+pub fn verificacoes(
+    pasta: &Path,
+    agora: chrono::DateTime<chrono::Utc>,
+) -> BTreeMap<String, HealthCheck> {
+    let marcadores = crate::backup::pasta_marcadores(pasta);
+    let mut saida = BTreeMap::new();
+    let checar = |nome: &str, idade_maxima: Duration| {
+        zylos_sentinel::marcador::checar(&marcadores, nome, idade_maxima, agora)
+    };
+    saida.insert(
+        crate::backup::VERIFICACAO_BACKUP.to_string(),
+        checar(
+            crate::backup::VERIFICACAO_BACKUP,
+            Duration::from_secs(BACKUP_IDADE_MAXIMA_DIAS as u64 * 86_400),
+        ),
     );
-    json!({ crate::backup::VERIFICACAO_BACKUP: c })
+    saida.insert(
+        RECIBOS_SAIDA.to_string(),
+        checar(RECIBOS_SAIDA, Duration::from_secs(15 * 60)),
+    );
+    saida.insert(
+        SENTINELA.to_string(),
+        checar(SENTINELA, Duration::from_secs(15 * 60)),
+    );
+    if crate::limpeza_memoria::ligada() {
+        saida.insert(
+            LIMPEZA_MEMORIA.to_string(),
+            checar(LIMPEZA_MEMORIA, Duration::from_secs(3 * 86_400)),
+        );
+    }
+    if let Some(intervalo) = crate::prs_api::intervalo_automatico() {
+        saida.insert(
+            FILA_PRS.to_string(),
+            checar(FILA_PRS, intervalo * 3 + Duration::from_secs(2 * 3_600)),
+        );
+    }
+    saida
+}
+
+fn estado_da_verificacao(severidade: Severity) -> EstadoComponente {
+    match severidade {
+        Severity::Healthy => EstadoComponente::Ok,
+        Severity::Warning => EstadoComponente::Degradado,
+        Severity::Critical => EstadoComponente::Falhou,
+    }
 }
 
 /// A trava fica na rota (`so_admin_da_instalacao`); a identidade aqui só confirma que há login.
@@ -193,20 +250,10 @@ async fn detalhada(_quem: crate::identidade::Identidade, State(st): State<Estado
             q.motivo,
         ));
     }
-    // backup: conforme verificacoes (marcador recente e verificado = ok).
-    let backup = verificacoes
-        .get(crate::backup::VERIFICACAO_BACKUP)
-        .and_then(|v| v.get("severity"))
-        .and_then(Value::as_str);
-    componentes.push(Componente::novo(
-        "backup",
-        match backup {
-            Some("healthy") => EstadoComponente::Ok,
-            Some("warning") => EstadoComponente::Degradado,
-            Some("critical") => EstadoComponente::Falhou,
-            _ => EstadoComponente::Desconhecido,
-        },
-    ));
+    // 63.18: uma componente por verificação, conforme verificacoes.
+    for (nome, v) in &verificacoes {
+        componentes.push(Componente::novo(nome, estado_da_verificacao(v.severity)));
+    }
     componentes.push(Componente::novo(
         "executores",
         estado_executores(&executores),
@@ -282,6 +329,27 @@ mod testes {
         assert_eq!(
             estado_executores(&Value::Null),
             EstadoComponente::Desconhecido
+        );
+    }
+
+    #[test]
+    fn verificacao_que_parou_vira_alerta() {
+        let d = tempfile::tempdir().unwrap();
+        zylos_sentinel::marcador::gravar(
+            &crate::backup::pasta_marcadores(d.path()),
+            RECIBOS_SAIDA,
+            zylos_sentinel::marcador::Estado::Verificou { ok: true },
+        )
+        .unwrap();
+        let agora = chrono::Utc::now();
+        let v = verificacoes(d.path(), agora);
+        assert_eq!(v["recibos_saida"].severity, Severity::Healthy);
+        assert_eq!(v["sentinela"].reason, "marcador_ausente");
+        let v = verificacoes(d.path(), agora + chrono::Duration::minutes(16));
+        assert_eq!(v["recibos_saida"].reason, "verificacao_parou");
+        assert_eq!(
+            estado_da_verificacao(v["recibos_saida"].severity),
+            EstadoComponente::Falhou
         );
     }
 }

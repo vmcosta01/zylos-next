@@ -66,38 +66,39 @@ pub fn PainelPreferencias() -> impl IntoView {
                     <p>{crate::t!("Provedores, modelo padrão, busca, execução de código e aparência.", "Providers, default model, search, code execution and appearance.")}</p>
                 </div>
             </header>
-            <Secao titulo="Assistente inicial">
+            <Secao titulo={crate::t!("Assistente inicial", "Setup wizard")}>
                 <p>{crate::t!("Passa de novo por provedor, modelo, busca e primeiro bot.", "Goes through provider, model, search and first bot again.")}</p>
                 <button class="btn btn-sm" data-teste="abrir-assistente" style="align-self:flex-start"
                     on:click=move |_| {
                         if let Some(a) = assistente { a.0.set(true) }
-                    }>{crate::t!("Abrir o assistente", "Open the assistant")}</button>
+                    }>{crate::t!("Abrir o assistente", "Open the wizard")}</button>
             </Secao>
-            <Secao titulo="Aparência e idioma"><Aparencia /></Secao>
-            <Secao titulo="Robôs dos bots"><super::extra_host::ExtraPorChave chave="config-robos" /></Secao>
-            <Secao titulo="Provedores e chaves"><ListaProvedores escolha=escolha /></Secao>
-            <Secao titulo="Modelo padrão"><super::extra_host::ExtraPorChave chave="modelo-padrao" /></Secao>
-            <Secao titulo="Busca na web"><super::extra_host::ExtraPorChave chave="config-busca" /></Secao>
-            <Secao titulo="Execução de código"><super::extra_host::ExtraPorChave chave="config-executores" /></Secao>
-            <Secao titulo="Regras automáticas (ganchos)"><super::extra_host::ExtraPorChave chave="config-ganchos" /></Secao>
-            <Secao titulo="Cópia de segurança e resumo da manhã"><super::extra_host::ExtraPorChave chave="config-ajustes" /></Secao>
-            <Secao titulo="O que vem desligado"><super::extra_host::ExtraPorChave chave="config-recursos" /></Secao>
-            <Secao titulo="Limites de uso"><super::extra_host::ExtraPorChave chave="config-cotas" /></Secao>
-            <Secao titulo="Extensão do navegador"><super::extra_host::ExtraPorChave chave="config-extensao" /></Secao>
-            <Secao titulo="Gatilhos"><super::extra_host::ExtraPorChave chave="config-gatilhos" /></Secao>
-            <Secao titulo="Memória e velocidade"><super::extra_host::ExtraPorChave chave="config-desempenho" /></Secao>
-            <Secao titulo="Mods"><super::extra_host::ExtraPorChave chave="config-mods" /></Secao>
+            <Secao titulo={crate::t!("Aparência e idioma", "Appearance and language")}><Aparencia /></Secao>
+            <Secao titulo={crate::t!("Robôs dos bots", "Bots' robots")}><super::extra_host::ExtraPorChave chave="config-robos" /></Secao>
+            <Secao titulo={crate::t!("Provedores e chaves", "Providers and keys")}><ListaProvedores escolha=escolha /></Secao>
+            <Secao titulo={crate::t!("Modelo padrão", "Default model")}><super::extra_host::ExtraPorChave chave="modelo-padrao" /></Secao>
+            <Secao titulo={crate::t!("Busca na web", "Web search")}><super::extra_host::ExtraPorChave chave="config-busca" /></Secao>
+            <Secao titulo={crate::t!("Execução de código", "Code execution")}><super::extra_host::ExtraPorChave chave="config-executores" /></Secao>
+            <Secao titulo={crate::t!("Regras automáticas (ganchos)", "Automatic rules (hooks)")}><super::extra_host::ExtraPorChave chave="config-ganchos" /></Secao>
+            <Secao titulo={crate::t!("Cópia de segurança e resumo da manhã", "Backup and morning summary")}><super::extra_host::ExtraPorChave chave="config-ajustes" /></Secao>
+            <Secao titulo={crate::t!("O que vem desligado", "Off by default")}><super::extra_host::ExtraPorChave chave="config-recursos" /></Secao>
+            <Secao titulo={crate::t!("Limites de uso", "Usage limits")}><super::extra_host::ExtraPorChave chave="config-cotas" /></Secao>
+            <Secao titulo={crate::t!("Extensão do navegador", "Browser extension")}><super::extra_host::ExtraPorChave chave="config-extensao" /></Secao>
+            <Secao titulo={crate::t!("Logins dos bots", "Bots' logins")}><super::extra_host::ExtraPorChave chave="config-logins" /></Secao>
+            <Secao titulo={crate::t!("Gatilhos", "Triggers")}><super::extra_host::ExtraPorChave chave="config-gatilhos" /></Secao>
+            <Secao titulo={crate::t!("Memória e velocidade", "Memory and speed")}><super::extra_host::ExtraPorChave chave="config-desempenho" /></Secao>
+            <Secao titulo={crate::t!("Mods", "Mods")}><super::extra_host::ExtraPorChave chave="config-mods" /></Secao>
             {desktop.then(|| view! { <super::extra_host::ExtraPorChave chave="config-desktop" /> })}
             {desktop.then(|| view! {
-                <Secao titulo="Celular">
+                <Secao titulo={crate::t!("Celular", "Phone")}>
                     <super::phone_relay_panel::ChaveDoCelular />
                     <super::extra_host::ExtraHost tab=crate::tabs::Tab::PhoneRelay />
                 </Secao>
             })}
-            <Secao titulo="Privacidade">
+            <Secao titulo={crate::t!("Privacidade", "Privacy")}>
                 <p>{crate::t!("O Zylos não envia telemetria. Os dados ficam neste computador (ou no seu gateway).", "Zylos sends no telemetry. The data stays on this computer (or on your gateway).")}</p>
             </Secao>
-            <Secao titulo="Sobre"><Sobre /></Secao>
+            <Secao titulo={crate::t!("Sobre", "About")}><Sobre /></Secao>
         </div>
     }
 }
@@ -648,7 +649,7 @@ pub fn PreferenciasDoDesktop() -> impl IntoView {
     };
 
     view! {
-        <Secao titulo="Pergunta rápida">
+        <Secao titulo={crate::t!("Pergunta rápida", "Quick question")}>
             <label style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
                 {crate::t!("Atalho global", "Global shortcut")}
                 <input class="input" data-teste="atalho" style="max-width:260px"
@@ -657,14 +658,14 @@ pub fn PreferenciasDoDesktop() -> impl IntoView {
             </label>
             <small style="color:var(--ink-2)">{crate::t!("Exemplos: CmdOrCtrl+Shift+Space, Alt+Space. Vazio desliga.", "Examples: CmdOrCtrl+Shift+Space, Alt+Space. Empty turns it off.")}</small>
         </Secao>
-        <Secao titulo="Notificações">
-            {caixa("Aprovações pendentes", "aprovacoes")}
-            {caixa("Perguntas do agente", "perguntas")}
-            {caixa("Execuções concluídas (com a janela fora de foco)", "concluidas")}
-            {caixa("Falhas", "falhas")}
-            {caixa("Não perturbe (nenhuma notificação)", "nao_perturbe")}
+        <Secao titulo={crate::t!("Notificações", "Notifications")}>
+            {caixa(crate::t!("Aprovações pendentes", "Pending approvals"), "aprovacoes")}
+            {caixa(crate::t!("Perguntas do agente", "Questions from the agent"), "perguntas")}
+            {caixa(crate::t!("Execuções concluídas (com a janela fora de foco)", "Finished runs (when the window is not in focus)"), "concluidas")}
+            {caixa(crate::t!("Falhas", "Failures"), "falhas")}
+            {caixa(crate::t!("Não perturbe (nenhuma notificação)", "Do not disturb (no notifications)"), "nao_perturbe")}
         </Secao>
-        <Secao titulo="Inicialização">
+        <Secao titulo={crate::t!("Inicialização", "Startup")}>
             <label style="display:flex;gap:8px;align-items:center">
                 <input type="checkbox" data-teste="inicio" prop:checked=move || inicio.get() on:change=trocar_inicio />
                 {configuracao::rotulo_inicio()} {crate::t!(" (abre minimizado na bandeja)", " (opens minimized to the tray)")}
@@ -676,12 +677,12 @@ pub fn PreferenciasDoDesktop() -> impl IntoView {
                 {crate::t!("Fechar a janela deixa o Zylos na bandeja", "Closing the window keeps Zylos in the tray")}
             </label>
         </Secao>
-        <Secao titulo="Chaves no cofre do sistema"><ChavesNoCofre /></Secao>
-        <Secao titulo="Pastas de trabalho dos bots"><PastasLigadas /></Secao>
-        <Secao titulo="Controle do computador">
+        <Secao titulo={crate::t!("Chaves no cofre do sistema", "Keys in the system vault")}><ChavesNoCofre /></Secao>
+        <Secao titulo={crate::t!("Pastas de trabalho dos bots", "Bot work folders")}><PastasLigadas /></Secao>
+        <Secao titulo={crate::t!("Controle do computador", "Computer control")}>
             <ControleDoComputador inicial=Signal::derive(move || campo("controle_computador", None)) />
         </Secao>
-        <Secao titulo="Gateway">
+        <Secao titulo={crate::t!("Gateway", "Gateway")}>
             <label style="display:flex;gap:8px;align-items:center">
                 <input type="checkbox"
                     prop:checked=move || campo("usar_gateway_existente", None).as_bool().unwrap_or(true)
@@ -702,7 +703,7 @@ pub fn PreferenciasDoDesktop() -> impl IntoView {
                 <button class="btn btn-sm" on:click=salvar_gateway>{crate::t!("Salvar", "Save")}</button>
             </label>
         </Secao>
-        <Secao titulo="Pasta de dados">
+        <Secao titulo={crate::t!("Pasta de dados", "Data folder")}>
             <div style="display:flex;gap:8px;flex-wrap:wrap">
                 <button class="btn btn-sm" on:click=move |_| leptos::task::spawn_local(async {
                     let _: Result<(), String> = invocar("abrir_pasta_dados", json!({})).await;
@@ -713,7 +714,7 @@ pub fn PreferenciasDoDesktop() -> impl IntoView {
             </div>
             <MoverDados pasta=Signal::derive(move || campo("pasta_dados", None).as_str().unwrap_or("").to_string()) />
         </Secao>
-        <Secao titulo="Atualizações">
+        <Secao titulo={crate::t!("Atualizações", "Updates")}>
             <label style="display:flex;gap:8px;align-items:center">
                 <input type="checkbox" data-teste="procurar-atualizacoes"
                     prop:checked=move || campo("procurar_atualizacoes", None).as_bool().unwrap_or(true)
@@ -731,7 +732,7 @@ pub fn PreferenciasDoDesktop() -> impl IntoView {
             </label>
             <Atualizacoes />
         </Secao>
-        <Secao titulo="Ajuda"><GerarDiagnostico /></Secao>
+        <Secao titulo={crate::t!("Ajuda", "Help")}><GerarDiagnostico /></Secao>
         {move || msg.get().map(|(ok, t)| view! {
             <p role="status" data-teste="msg-prefs" style=if ok { "color:var(--ok)" } else { "color:var(--err)" }>{t}</p>
         })}

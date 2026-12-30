@@ -51,6 +51,8 @@ pub mod gravacao;
 mod guarda_envio;
 pub mod http;
 pub mod idempotencia;
+#[cfg(feature = "codigo")]
+mod leitura_office;
 pub mod lsp;
 pub mod mapa_codigo;
 pub mod orcamento_imagem;
@@ -938,6 +940,11 @@ impl Registro {
         for f in plugins_wasm::ferramentas() {
             r.registrar_arc(f).expect("plugins wasm são válidos");
         }
+        // 33.17: leitura de Word, PowerPoint e Excel portada das skills do Hermes.
+        #[cfg(feature = "codigo")]
+        for f in leitura_office::ferramentas() {
+            r.registrar_arc(f).expect("leitura_office é válida");
+        }
         #[cfg(feature = "codigo")]
         r.registrar(tarja::TarjarPdf::nova())
             .expect("documentos.tarjar_pdf é válida");
@@ -956,7 +963,7 @@ impl Registro {
         ))
         .expect("skills.plugin é válida");
         #[cfg(feature = "navegador")]
-        for f in navegador::ferramentas(navegador::Sessoes::do_ambiente(ambiente)) {
+        for f in navegador::ferramentas(navegador::Sessoes::dos_bots(ambiente)) {
             r.registrar_arc(f).expect("navegador é válida");
         }
         for f in a2a::ferramentas(ambiente, Arc::new(|k: &str| std::env::var(k).ok())) {

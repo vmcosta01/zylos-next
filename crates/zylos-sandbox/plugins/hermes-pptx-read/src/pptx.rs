@@ -1,21 +1,22 @@
 //! Lógica de leitura do PPTX, porta direta do `pptx_read.py`.
 //! Usa apenas `serde_json`, `quick-xml` e o módulo `zip` local.
 
-use quick_xml::events::Event;
+use quick_xml::events::{BytesStart, Event};
 use quick_xml::name::QName;
 use quick_xml::Reader;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
+use crate::figuras;
 use crate::zip::Zip;
 
-type Erro = (String, String);
+pub(crate) type Erro = (String, String);
 
 fn invalida(m: impl Into<String>) -> Erro {
     ("EntradaInvalidaError".to_string(), m.into())
 }
 
-fn arquivo_invalido() -> Erro {
+pub(crate) fn arquivo_invalido() -> Erro {
     (
         "ArquivoInvalidoError".to_string(),
         "não é um arquivo .pptx".to_string(),
@@ -260,8 +261,9 @@ fn ler_outline(zip: &Zip) -> Result<Value, (String, String)> {
         // Layout do slide via relação
         let slide_name = slide_path.strip_prefix("slides/").unwrap_or(&slide_path);
         let slide_rels_path = format!("ppt/slides/_rels/{}.rels", slide_name);
-        let layout_name = if let Some(sr) = zip.ler_texto(&slide_rels_path) {
-            let sr_map = parse_rels_por_tipo(&sr);
+        let slide_rels = zip.ler_texto(&slide_rels_path);
+        let layout_name = if let Some(sr) = &slide_rels {
+            let sr_map = parse_rels_por_tipo(sr);
             if let Some(lp) = sr_map.get(
                 "http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout",
             ) {
@@ -302,9 +304,16 @@ fn ler_outline(zip: &Zip) -> Result<Value, (String, String)> {
 
         // Formas (iter_shapes recursivo)
         let shapes = parse_shapes(&slide_xml)?;
+        let partes = parse_rels_por_id(slide_rels.as_deref().unwrap_or_default());
+        let parte = |id: &Option<String>| {
+            let alvo = partes.get(id.as_deref()?)?;
+            Some(resolve_relative(&full_slide, alvo))
+        };
 
         let mut texts: Vec<String> = Vec::new();
         let mut tables: Vec<Vec<Vec<String>>> = Vec::new();
+        let mut images: Vec<Value> = Vec::new();
+        let mut charts: Vec<Value> = Vec::new();
 
         for shape in &shapes {
             match shape {
@@ -315,6 +324,17 @@ fn ler_outline(zip: &Zip) -> Result<Value, (String, String)> {
                 }
                 ShapeKind::Table(rows) => {
                     tables.push(rows.clone());
+                }
+                ShapeKind::Picture(id) => {
+                    let lida = parte(id).and_then(|p| Some((zip.ler(&p)?, p)));
+                    images.push(match lida {
+                        Some((bytes, p)) => figuras::imagem(&p, &bytes)?,
+                        None => figuras::imagem_ilegivel(),
+                    });
+                }
+                ShapeKind::Chart(id) => {
+                    let xml = parte(id).and_then(|p| zip.ler_texto(&p));
+                    charts.push(figuras::grafico(&xml.ok_or_else(arquivo_invalido)?)?);
                 }
             }
         }
@@ -329,8 +349,8 @@ fn ler_outline(zip: &Zip) -> Result<Value, (String, String)> {
             "layout": layout_name,
             "texts": texts,
             "tables": tables,
-            "images": [],
-            "charts": [],
+            "images": images,
+            "charts": charts,
             "notes": notes_val
         }));
     }
@@ -647,6 +667,33 @@ fn parse_nome_csld(xml: &str) -> Option<String> {
 enum ShapeKind {
     TextFrame(String),
     Table(Vec<Vec<String>>),
+    /// Id da relação com a parte da imagem; `None` quando a imagem não está no arquivo.
+    Picture(Option<String>),
+    /// Id da relação com a parte do gráfico.
+    Chart(Option<String>),
+}
+
+/// O que se sabe de um `p:pic` até ele fechar.
+#[derive(Default)]
+struct Imagem {
+    id: Option<String>,
+    /// Placeholder e vídeo têm outro tipo no python-pptx: não contam como imagem.
+    outro_tipo: bool,
+}
+
+impl Imagem {
+    fn anotar(&mut self, nome: QName, e: &BytesStart) {
+        match nome {
+            QName(b"p:ph" | b"a:videoFile") => self.outro_tipo = true,
+            QName(b"a:blip") if self.id.is_none() => self.id = atributo(e, b"r:embed"),
+            _ => {}
+        }
+    }
+}
+
+fn atributo(e: &BytesStart, nome: &[u8]) -> Option<String> {
+    let a = e.try_get_attribute(nome).ok()??;
+    Some(a.unescape_value().ok()?.into_owned())
 }
 
 /// Extrai todas as formas do spTree, descendo em grupos.
@@ -676,6 +723,7 @@ fn parse_shapes(xml: &str) -> Result<Vec<ShapeKind>, Erro> {
     let mut cell_runs: Vec<String> = Vec::new();
     let mut tem_txbody_no_sp = false;
     let mut em_t = false;
+    let mut imagem: Option<Imagem> = None;
 
     loop {
         match reader.read_event_into(&mut buf) {
@@ -724,19 +772,21 @@ fn parse_shapes(xml: &str) -> Result<Vec<ShapeKind>, Erro> {
                         para_runs.push("\u{000B}".to_string());
                     }
                 }
-                QName(b"p:pic") => {
-                    return Err((
-                        "NaoSuportadoError".into(),
-                        "imagens ainda não foram portadas".into(),
-                    ));
+                // O python-pptx não olha dentro de `mc:AlternateContent`; o prefixo varia.
+                nome if nome.local_name().as_ref() == b"AlternateContent" => {
+                    if reader.read_to_end(e.name()).is_err() {
+                        return Err(arquivo_invalido());
+                    }
                 }
-                QName(b"c:chart") => {
-                    return Err((
-                        "NaoSuportadoError".into(),
-                        "gráficos ainda não foram portados".into(),
-                    ));
+                QName(b"p:pic") => imagem = Some(Imagem::default()),
+                nome => {
+                    if let Some(i) = imagem.as_mut() {
+                        i.anotar(nome, &e);
+                    }
+                    if nome == QName(b"c:chart") {
+                        shapes.push(ShapeKind::Chart(atributo(&e, b"r:id")));
+                    }
                 }
-                _ => {}
             },
             // Elementos sem filhos: `<a:br/>` (vira \v) e `<a:p/>` (parágrafo vazio, conta no "\n").
             Ok(Event::Empty(e)) => match e.name() {
@@ -754,19 +804,14 @@ fn parse_shapes(xml: &str) -> Result<Vec<ShapeKind>, Erro> {
                         text_buf.push(String::new());
                     }
                 }
-                QName(b"p:pic") => {
-                    return Err((
-                        "NaoSuportadoError".into(),
-                        "imagens ainda não foram portadas".into(),
-                    ));
+                nome => {
+                    if let Some(i) = imagem.as_mut() {
+                        i.anotar(nome, &e);
+                    }
+                    if nome == QName(b"c:chart") {
+                        shapes.push(ShapeKind::Chart(atributo(&e, b"r:id")));
+                    }
                 }
-                QName(b"c:chart") => {
-                    return Err((
-                        "NaoSuportadoError".into(),
-                        "gráficos ainda não foram portados".into(),
-                    ));
-                }
-                _ => {}
             },
             Ok(Event::Text(e)) if em_t => {
                 if let Ok(txt) = e.unescape() {
@@ -810,6 +855,11 @@ fn parse_shapes(xml: &str) -> Result<Vec<ShapeKind>, Erro> {
                         stack.pop();
                     }
                 }
+                QName(b"p:pic") => {
+                    if let Some(i) = imagem.take().filter(|i| !i.outro_tipo) {
+                        shapes.push(ShapeKind::Picture(i.id));
+                    }
+                }
                 QName(b"p:grpSp") => {
                     if matches!(stack.last(), Some(Ctx::GrpSp)) {
                         stack.pop();
@@ -826,7 +876,7 @@ fn parse_shapes(xml: &str) -> Result<Vec<ShapeKind>, Erro> {
                 _ => {}
             },
             Ok(Event::Eof) => break,
-            Err(_) => break,
+            Err(_) => return Err(arquivo_invalido()),
             _ => {}
         }
         buf.clear();

@@ -1,30 +1,67 @@
 # Notas de leitura do portão e do laço (71.27)
 
-O que `crates/zylos-evolucao/src/portao.rs` e `laco.rs` faziam antes da F71 e o que mudou. Leitura
-feita por um modelo que não escreveu o código, com os pontos em aberto conferidos no código depois.
-A leitura foi registrada junto com a mudança, e não antes dela como o item pedia.
+O que o portão de avaliação e o laço de melhoria fazem no master `8b80f9f0`, já com o PR #660. Cada afirmação diz o
+arquivo e a função. Os caminhos sem pasta são de `crates/zylos-evolucao/src/`.
 
-## 1. Antes da F71
+A ordem pedida pelo item original, notas revisadas por outra pessoa antes de mexer no código, não
+foi cumprida: a primeira versão destas notas saiu junto com a mudança da F71.
 
-- **Comparação de nota entre atual e candidata:** sim, em `decidir` (versão anterior). Ela calculava `ganho = novo.taxa(so_comuns) - base.taxa(so_comuns)` e recusava se `ganho <= r.ruido` (banda de ruído). Também havia regressões: `base.passou` verdadeiro e `novo.passou` diferente de `Some(&true)` (ou caso induzido) gerava recusa, contando quantos eram do conjunto separado (`k.separado`).
-- **Reversão para a versão anterior:** não vi em `decidir` nem em `rodar_laco`/`rodadas` (versão anterior). A reversão de uma mudança já gravada é por `git revert`, em `conhecimento.rs` (`desfazer`), que faz `git revert --no-commit` e grava um novo commit `Desfaz: ...`. O laço só grava o texto se a candidata passou no portão (via `adotar` em `modos::rodar_com_base`).
-- **Comparação com o conjunto vazio:** não vi. Não havia `vazio`, `medir_vazio` nem `placar_vazio` na versão anterior.
+## 1. Como um candidato é medido
 
-## 2. O que a F71 acrescentou
+- Cada caso roda até `k` vezes (padrão 3) e só passa se passar em todas; na primeira falha o caso
+  para. `portao.rs`, `placar` e `Regras::default`.
+- Uma rodada que passou de forma suspeita (`contaminada`) conta como falha e aparece à parte.
+  `portao.rs`, `Placar::somar`.
+- Caso em que o juiz falha sai da conta e guarda o motivo. `portao.rs`, `Placar::indisponivel`.
+- O conjunto vazio é a mesma medida sem o texto da skill. `portao.rs`, `placar_vazio`; no avaliador
+  com modelo, `proponente.rs`, `AvaliadorModelo::rodar_vazio`. Se nenhum caso foi medido, o portão
+  segue sem ele e o log avisa: `portao.rs`, `medir_vazio`.
 
-- `portao::medir_vazio` e `portao::placar_vazio` (usa `av.rodar_vazio`, `r.k` rodagens, `indisponiveis` quando o juiz falha).
-- `portao::decidir_com_vazio`: `decidir` virou delegação com `vazio: None`; a nova função, quando há vazio, exige `novo.taxa(so_comuns) > v.taxa(so_comuns)` (empate não basta) — a taxa a bater é o maior entre o vazio e o atual.
-- `Laco.vazio: Option<Placar>` (campo novo, `#[serde(default)]`).
-- `rodar_laco` mede o vazio uma vez, só se `cfg.regras.exigir_ganho_sobre_vazio` e `laco.vazio.is_none()` (retomada traz a medida pronta).
-- `rodadas` para cedo (`FimLaco::Parou`) quando a base já tem todos os casos passando (`b.taxa(|_| true) >= 1.0` e `!b.passou.is_empty()`), sob a mesma flag.
+## 2. O que faz o portão recusar
 
-- `decidir_com_vazio` recebe a medida do vazio em `portao::avaliar` e nos dois modos de
-  `modos.rs`. O gateway liga a regra com `ZYLOS_PORTAO_VAZIO=1` (`Regras::vazio_do_ambiente`).
-- O laço tem teste de que uma skill que não supera o vazio é recusada e nada é adotado
-  (`quem_nao_supera_o_vazio_e_recusado_e_nada_e_adotado`).
+Tudo em `portao.rs`, `decidir_com_vazio`, nesta ordem. `decidir` é a mesma função sem o conjunto
+vazio.
 
-## 3. O que ainda falta
+1. O juiz tem o mesmo nome de quem propôs.
+2. A mesma edição (superfície, módulo e texto, em `chave`) já foi recusada.
+3. O grupo de falhas alvo tem menos casos que o mínimo (padrão 2).
+4. A edição passa do teto de linhas da rodada, que cai ao longo das rodadas (`teto_de_edicoes`).
+5. O texto cita um caso de avaliação ou traz regra feita para ele (`critico`).
+6. Proposta e avaliação gastam mais tokens que o teto (padrão 60.000).
+7. Alguma rodada disse "pronto" sem prova.
+8. A base e o candidato foram medidos em conjuntos de tarefas diferentes.
+9. Um caso que passava deixou de passar. Conta também o caso em que o juiz só falhou com o
+   candidato.
+10. O ganho, taxa nova menos taxa atual nos casos comuns, não passa da banda de ruído (padrão
+    0,017).
+11. Com o conjunto vazio medido, a taxa nova não é maior que a dele; empate recusa.
 
-- O laço não desfaz sozinho uma mudança que piorou depois de gravada: isso é `desfazer`, pedido
-  por uma pessoa.
-- Um avaliador que não sabe medir sem a skill (`rodar_vazio` padrão) deixa a regra sem efeito.
+Entre os passos 8 e 9, se o juiz falhou em mais da metade dos casos, o resultado é indecisivo, e
+não recusado. O indecisivo não entra na lista de recusados nem gasta a paciência: `portao.rs`,
+`Laco::registrar`.
+
+## 3. O que o laço faz em volta
+
+- Retoma do ponto salvo se os casos são os mesmos, e mede o conjunto vazio uma vez, só com a regra
+  ligada e sem medida guardada. `laco.rs`, `rodar_laco`.
+- Com a regra do vazio ligada, para antes de propor se a base conhecida já passa em todos os casos.
+  `laco.rs`, `rodadas`.
+- Esconde do avaliador o nome e a autoria dos candidatos. `laco.rs`, `as_cegas`.
+- No modo paralelo, todos enfrentam a mesma base e só o de maior ganho é adotado. No sequencial, cada
+  aceito vira a base do próximo. `modos.rs`, `rodar_paralelo` e `rodar_sequencial`.
+- Para depois de 3 rodadas seguidas sem ganho ou no fim das rodadas (`portao.rs`,
+  `Laco::deve_parar`), ou quando o dinheiro do laço acaba (`laco.rs`, `rodadas`).
+- O laço só avisa quem o chamou do texto adotado (`adotar`). Quem propõe a gravação da skill é o
+  gateway, no fim: `apps/zylos-gateway/src/evolucao_api.rs`, depois de `rodar_laco`.
+- A regra do vazio vem desligada; `ZYLOS_PORTAO_VAZIO=1` liga. `portao.rs`,
+  `Regras::vazio_do_ambiente`.
+
+## 4. O que ainda falta
+
+- O laço não desfaz sozinho uma mudança que piorou depois de gravada. Desfazer é um `git revert` à
+  parte: `conhecimento.rs`, `desfazer`.
+- Um avaliador que não sabe medir sem a skill (o padrão de `Avaliador::rodar_vazio`, em `portao.rs`)
+  deixa a regra do vazio sem efeito.
+- A fidelidade mínima só vale em `portao.rs`, `avaliar`. O laço decide por `modos.rs`, que não passa por ela. O teste
+  anti-sorte (F44.12), ligado por `ZYLOS_ANTI_SORTE=1`, vale nos dois: `rodar_paralelo` e `rodar_sequencial`, em
+  `modos.rs`, chamam `portao.rs`, `conferir_sorte`. Sem nenhum caso separado, ele não julga: `portao.rs`, `sem_sorte`.

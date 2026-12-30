@@ -1,11 +1,13 @@
 //! 68.15: antes de entregar a resposta, o código confere quais partes de um documento grande
-//! ficaram sem leitura, pelo rastro que `documentos.*` deixa em cada passo.
+//! ficaram sem leitura, pelo rastro que `documentos.*` deixa em cada passo. O que um programa lê
+//! com `arquivos.ler` conta por linhas.
 
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
 use regex::Regex;
 use serde::Serialize;
+use zylos_ferramentas::recorte_leitura::linhas_mostradas;
 
 /// O que uma chamada de `documentos.*` deixou no passo.
 pub struct Leitura<'a> {
@@ -17,23 +19,225 @@ pub struct Leitura<'a> {
 #[derive(Serialize, Debug, Clone, PartialEq, Eq)]
 pub struct Documento {
     pub nome: String,
+    /// Zero quando nenhuma `documentos.*` o abriu: aí só há linhas.
     pub partes: u32,
     pub pelo_modelo: BTreeSet<u32>,
     pub pelo_programa: BTreeSet<u32>,
     pub procurou: bool,
+    /// O que programas leram com `arquivos.ler`.
+    pub linhas: Option<Linhas>,
+    /// Código solto abriu o arquivo: não há como saber quanto leu.
+    pub por_fora: bool,
+}
+
+/// Linhas de um arquivo de texto lidas por programas.
+#[derive(Serialize, Debug, Clone, PartialEq, Eq)]
+pub struct Linhas {
+    pub total: u32,
+    /// Faixas `(de, até)`, em ordem e sem se encostar.
+    pub lidas: Vec<(u32, u32)>,
+}
+
+impl Linhas {
+    fn somar(&mut self, de: u32, ate: u32) {
+        self.lidas.push((de, ate));
+        self.lidas.sort_unstable();
+        let mut juntas: Vec<(u32, u32)> = Vec::new();
+        for &(a, b) in &self.lidas {
+            match juntas.last_mut() {
+                Some((_, fim)) if a <= *fim + 1 => *fim = b.max(*fim),
+                _ => juntas.push((a, b)),
+            }
+        }
+        self.lidas = juntas;
+    }
+
+    /// As faixas que nenhum programa leu.
+    pub fn faltam(&self) -> Vec<(u32, u32)> {
+        let mut faltam = Vec::new();
+        let mut proxima = 1;
+        for &(a, b) in &self.lidas {
+            if a > proxima {
+                faltam.push((proxima, a - 1));
+            }
+            proxima = b + 1;
+        }
+        if proxima <= self.total {
+            faltam.push((proxima, self.total));
+        }
+        faltam
+    }
 }
 
 impl Documento {
+    /// Só o nome do arquivo, sem as pastas.
+    pub fn arquivo(&self) -> &str {
+        self.nome.rsplit('/').next().unwrap_or(&self.nome)
+    }
+
     /// Partes que não estão em nenhum dos dois conjuntos.
     pub fn faltam(&self) -> Vec<u32> {
         (1..=self.partes)
             .filter(|n| !self.pelo_modelo.contains(n) && !self.pelo_programa.contains(n))
             .collect()
     }
+
+    /// Lido até o fim por algum caminho, ou por um que não dá para medir.
+    fn completo(&self) -> bool {
+        self.por_fora
+            || (self.partes > 0 && self.faltam().is_empty())
+            || self.linhas.as_ref().is_some_and(|l| l.faltam().is_empty())
+    }
+
+    /// A conta a mostrar: por linhas, se foi assim que ele foi lido; senão, por partes.
+    fn conta(&self) -> Conta {
+        let por_partes = !self.pelo_modelo.is_empty() || !self.pelo_programa.is_empty();
+        match &self.linhas {
+            Some(l) if !por_partes => Conta {
+                lidas: l.lidas.iter().map(|(a, b)| b - a + 1).sum(),
+                total: l.total,
+                faltam: l.faltam(),
+                unidade: ["linha", "linhas"],
+            },
+            _ => {
+                let faltam = self.faltam();
+                Conta {
+                    lidas: self.partes - faltam.len() as u32,
+                    total: self.partes,
+                    faltam: agrupar(&faltam),
+                    unidade: ["parte", "partes"],
+                }
+            }
+        }
+    }
+
+    /// O que falta, em faixas para gente ler; vazio se está completo.
+    pub fn resumo_do_que_falta(&self) -> String {
+        if self.completo() {
+            return String::new();
+        }
+        let c = self.conta();
+        format!("{} {}", c.unidade[1], c.texto())
+    }
+}
+
+struct Conta {
+    lidas: u32,
+    total: u32,
+    faltam: Vec<(u32, u32)>,
+    /// Singular e plural.
+    unidade: [&'static str; 2],
+}
+
+impl Conta {
+    fn texto(&self) -> String {
+        faixas(&self.faltam, self.unidade)
+    }
 }
 
 /// Mais que isso não é documento: é rastro estragado.
 const MAX_PARTES: u64 = 1_000_000;
+
+/// Arquivo de texto com menos linhas que isto não é documento grande.
+const LINHAS_DE_DOCUMENTO: u32 = 1_000;
+
+/// O caminho como o rastro o guarda, para dois jeitos de escrever o mesmo arquivo casarem.
+fn normal(caminho: &str) -> String {
+    let c = caminho.replace('\\', "/");
+    c.strip_prefix("./").unwrap_or(&c).to_string()
+}
+
+/// O rastro de um `arquivos.ler` feito por programa: que linhas de quantas. `None` se não veio
+/// linha nenhuma, ou se não é texto. Sem faixa, o que passa de 20 KB vem recortado.
+pub fn rastro_de_linhas(
+    argumentos: &serde_json::Value,
+    dados: &serde_json::Value,
+    trecho: &str,
+) -> Option<serde_json::Value> {
+    let total = dados["linhas"].as_u64()?;
+    let inicio = argumentos["inicio_linha"].as_u64();
+    let max = argumentos["max_linhas"].as_u64();
+    let de = inicio.unwrap_or(1).max(1);
+    let ate = match max {
+        Some(m) => de.saturating_add(m).saturating_sub(1).min(total),
+        None if de > 1 => total,
+        None => linhas_mostradas(trecho).unwrap_or(total),
+    };
+    (de <= ate).then(|| {
+        serde_json::json!({
+            "documento": normal(argumentos["caminho"].as_str().unwrap_or_default()),
+            "linhas": total,
+            "de": de,
+            "ate": ate,
+        })
+    })
+}
+
+/// Põe em `docs` as linhas lidas por programas. Arquivo que nenhuma `documentos.*` abriu só entra
+/// se for texto corrido e grande: código e tabela se leem aos pedaços sem que falte nada.
+pub fn juntar_linhas(docs: &mut Vec<Documento>, rastros: &[&serde_json::Value]) {
+    let mut arquivos: Vec<(String, Linhas)> = Vec::new();
+    for r in rastros {
+        let n = |campo: &str| r[campo].as_u64().and_then(|n| u32::try_from(n).ok());
+        let (Some(nome), Some(total), Some(de), Some(ate)) =
+            (r["documento"].as_str(), n("linhas"), n("de"), n("ate"))
+        else {
+            continue;
+        };
+        if de == 0 || de > ate || ate > total || total == u32::MAX {
+            continue;
+        }
+        let i = match arquivos.iter().position(|(a, _)| a == nome) {
+            Some(i) => i,
+            None => {
+                let lidas = Vec::new();
+                arquivos.push((nome.to_string(), Linhas { total, lidas }));
+                arquivos.len() - 1
+            }
+        };
+        let linhas = &mut arquivos[i].1;
+        // Outro total: o arquivo mudou, e o que se leu dele não vale mais.
+        if linhas.total != total {
+            *linhas = Linhas {
+                total,
+                lidas: Vec::new(),
+            };
+        }
+        linhas.somar(de, ate);
+    }
+    for (nome, linhas) in arquivos {
+        if let Some(d) = docs.iter_mut().find(|d| normal(&d.nome) == nome) {
+            d.linhas = Some(linhas);
+        } else if linhas.total >= LINHAS_DE_DOCUMENTO && texto_corrido(&nome) {
+            docs.push(Documento {
+                nome,
+                partes: 0,
+                pelo_modelo: BTreeSet::new(),
+                pelo_programa: BTreeSet::new(),
+                procurou: false,
+                linhas: Some(linhas),
+                por_fora: false,
+            });
+        }
+    }
+}
+
+fn texto_corrido(nome: &str) -> bool {
+    let extensao = nome.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase());
+    matches!(
+        extensao.as_deref(),
+        Some("txt" | "md" | "markdown" | "html" | "htm")
+    )
+}
+
+static RE_ABRE_ARQUIVO: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\b(open|read_text|read_bytes|readFile|readFileSync|loadFile)\s*\(").expect("regex")
+});
+
+/// O código abre este arquivo sem passar por ferramenta (o `open()` do Python, por exemplo)?
+pub fn abre_direto(codigo: &str, arquivo: &str) -> bool {
+    codigo.contains(arquivo) && RE_ABRE_ARQUIVO.is_match(codigo)
+}
 
 /// Junta as leituras por documento, na ordem em que apareceram.
 pub fn juntar(leituras: &[Leitura]) -> Vec<Documento> {
@@ -57,6 +261,8 @@ pub fn juntar(leituras: &[Leitura]) -> Vec<Documento> {
                 pelo_modelo: BTreeSet::new(),
                 pelo_programa: BTreeSet::new(),
                 procurou: false,
+                linhas: None,
+                por_fora: false,
             };
             (impressao.to_string(), d)
         };
@@ -121,9 +327,8 @@ pub fn quer_tudo(tarefa: &str) -> bool {
     RE_QUER_TUDO.is_match(tarefa)
 }
 
-/// Números em faixas para gente ler: `1 a 3, 7, 9 e 10`.
-pub fn faixas(ns: &[u32]) -> String {
-    const MAX: usize = 12;
+/// Números seguidos viram faixas `(de, até)`.
+fn agrupar(ns: &[u32]) -> Vec<(u32, u32)> {
     let mut grupos: Vec<(u32, u32)> = Vec::new();
     for &n in ns {
         match grupos.last_mut() {
@@ -131,8 +336,14 @@ pub fn faixas(ns: &[u32]) -> String {
             _ => grupos.push((n, n)),
         }
     }
+    grupos
+}
+
+/// Faixas para gente ler: `1 a 3, 7, 9 e 10`.
+fn faixas(grupos: &[(u32, u32)], [singular, plural]: [&str; 2]) -> String {
+    const MAX: usize = 12;
     let mut pedacos: Vec<(String, u32)> = Vec::new();
-    for (a, b) in grupos {
+    for &(a, b) in grupos {
         if b - a >= 2 {
             pedacos.push((format!("{a} a {b}"), b - a + 1));
         } else {
@@ -142,7 +353,7 @@ pub fn faixas(ns: &[u32]) -> String {
     let resto: u32 = pedacos.iter().skip(MAX).map(|(_, n)| n).sum();
     let mut textos: Vec<String> = pedacos.into_iter().take(MAX).map(|(t, _)| t).collect();
     if resto > 0 {
-        let nome = if resto == 1 { "parte" } else { "partes" };
+        let nome = if resto == 1 { singular } else { plural };
         textos.push(format!("mais {resto} {nome}"));
     }
     match textos.split_last() {
@@ -157,7 +368,7 @@ pub fn decidir(docs: &[Documento], tarefa: &str, ja_voltou: &mut bool) -> Decisa
     let quer_tudo = quer_tudo(tarefa);
     let pendentes: Vec<&Documento> = docs
         .iter()
-        .filter(|d| !d.faltam().is_empty() && (quer_tudo || !d.procurou))
+        .filter(|d| !d.completo() && (quer_tudo || (d.partes > 0 && !d.procurou)))
         .collect();
     if pendentes.is_empty() {
         return Decisao::Entregar(None);
@@ -173,52 +384,47 @@ fn nota(docs: &[&Documento]) -> String {
     let mut s = String::from(NOTA);
     s.push_str(" A pessoa pediu o documento inteiro, e sobrou parte sem leitura:\n");
     for d in docs {
-        let faltam = d.faltam();
-        let lidas = d.partes - faltam.len() as u32;
+        let c = d.conta();
         s.push_str(&format!(
-            "- \"{}\": lidas {} de {} partes; faltam {}\n",
+            "- \"{}\": lidas {} de {} {}; faltam {}\n",
             nome_limpo(&d.nome),
-            lidas,
-            d.partes,
-            faixas(&faltam)
+            c.lidas,
+            c.total,
+            c.unidade[1],
+            c.texto()
         ));
     }
     s.push_str(
-        "Leia o que falta com documentos.ler (de, ate). Num programa, documentos.ler traz tudo de uma vez, e dá para mandar pedaços a modelo.perguntar, se existir. O que não der para ler, diga na resposta. Devolva a resposta inteira de novo, sem comentar esta conferência.",
+        "Leia o que falta com documentos.ler (de, ate, em partes) ou, se a conta é em linhas, com arquivos.ler (inicio_linha, max_linhas). Num programa, documentos.ler traz tudo de uma vez, e dá para mandar pedaços a modelo.perguntar, se existir. O que não der para ler, diga na resposta. Devolva a resposta inteira de novo, sem comentar esta conferência.",
     );
     s
 }
 
 fn aviso(docs: &[&Documento]) -> String {
-    let mut partes: Vec<String> = Vec::new();
-    for d in docs {
-        let faltam = d.faltam();
-        let lidas = d.partes - faltam.len() as u32;
-        if lidas == 0 {
-            partes.push(format!(
-                "⚠️ Aviso: não li nenhuma das {} partes de \"{}\".",
-                d.partes,
-                nome_limpo(&d.nome)
-            ));
-        } else {
-            let mut s = format!(
-                "⚠️ Aviso: li {} das {} partes de \"{}\".",
-                lidas,
-                d.partes,
-                nome_limpo(&d.nome)
-            );
-            if faltam.len() == 1 {
-                s.push_str(&format!(" Ficou sem leitura a parte {}.", faltam[0]));
-            } else {
-                s.push_str(&format!(
-                    " Ficaram sem leitura as partes {}.",
-                    faixas(&faltam)
-                ));
+    let avisos: Vec<String> = docs
+        .iter()
+        .map(|d| {
+            let c = d.conta();
+            let nome = nome_limpo(&d.nome);
+            let [singular, plural] = c.unidade;
+            if c.lidas == 0 {
+                return format!(
+                    "⚠️ Aviso: não li nenhuma das {} {plural} de \"{nome}\".",
+                    c.total
+                );
             }
-            partes.push(s);
-        }
-    }
-    partes.join("\n\n")
+            let falta = if c.lidas + 1 == c.total {
+                format!("Ficou sem leitura a {singular} {}", c.texto())
+            } else {
+                format!("Ficaram sem leitura as {plural} {}", c.texto())
+            };
+            format!(
+                "⚠️ Aviso: li {} das {} {plural} de \"{nome}\". {falta}.",
+                c.lidas, c.total
+            )
+        })
+        .collect();
+    avisos.join("\n\n")
 }
 
 fn nome_limpo(nome: &str) -> String {
@@ -319,6 +525,7 @@ mod testes {
 
     #[test]
     fn faixas_varios_casos() {
+        let faixas = |ns: &[u32]| faixas(&agrupar(ns), ["parte", "partes"]);
         assert_eq!(faixas(&[1, 2, 3, 7, 9, 10]), "1 a 3, 7, 9 e 10");
         assert_eq!(faixas(&[1]), "1");
         assert_eq!(faixas(&[1, 2]), "1 e 2");
@@ -410,5 +617,88 @@ mod testes {
         // A faixa ao contrário não conta como leitura, mas o documento foi aberto.
         assert_eq!(docs.len(), 1);
         assert_eq!(docs[0].faltam().len(), 10);
+    }
+
+    fn linhas(caminho: &str, inicio: u64, max: u64, total: u64) -> serde_json::Value {
+        rastro_de_linhas(
+            &serde_json::json!({"caminho": caminho, "inicio_linha": inicio, "max_linhas": max}),
+            &serde_json::json!({ "linhas": total }),
+            "",
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn metade_lida_por_linhas_e_acusada_e_a_leitura_inteira_nao() {
+        let (a, b) = (
+            linhas("./autos.txt", 1, 2000, 4000),
+            linhas("autos.txt", 2001, 5000, 4000),
+        );
+        let mut docs = Vec::new();
+        juntar_linhas(&mut docs, &[&a]);
+        let mut ja_voltou = false;
+        let Decisao::Voltar(n) = decidir(&docs, "resuma tudo", &mut ja_voltou) else {
+            panic!("esperava Voltar");
+        };
+        assert!(
+            n.contains("lidas 2000 de 4000 linhas; faltam 2001 a 4000"),
+            "{n}"
+        );
+        let Decisao::Entregar(Some(aviso)) = decidir(&docs, "resuma tudo", &mut ja_voltou) else {
+            panic!("esperava aviso");
+        };
+        assert!(aviso.contains("li 2000 das 4000 linhas"), "{aviso}");
+        // Pergunta pontual não exige o arquivo inteiro.
+        assert!(matches!(
+            decidir(&docs, "qual é a multa?", &mut false),
+            Decisao::Entregar(None)
+        ));
+
+        let mut docs = Vec::new();
+        juntar_linhas(&mut docs, &[&b, &a]);
+        assert!(matches!(
+            decidir(&docs, "resuma tudo", &mut false),
+            Decisao::Entregar(None)
+        ));
+    }
+
+    #[test]
+    fn codigo_e_arquivo_pequeno_lidos_aos_pedacos_nao_entram() {
+        let (a, b) = (
+            linhas("src/lib.rs", 1, 50, 9000),
+            linhas("leia.md", 1, 50, 300),
+        );
+        let mut docs = Vec::new();
+        juntar_linhas(&mut docs, &[&a, &b]);
+        assert!(docs.is_empty());
+    }
+
+    #[test]
+    fn leitura_sem_faixa_conta_so_o_que_veio_no_recorte() {
+        let texto = "uma linha qualquer dos autos\n".repeat(2000);
+        let recorte = zylos_ferramentas::recorte_leitura::recortar_sem_faixa(&texto, 20_000);
+        let args = serde_json::json!({"caminho": "a.txt"});
+        let dados = serde_json::json!({"linhas": 2000});
+        let r = rastro_de_linhas(&args, &dados, &recorte.unwrap()).unwrap();
+        assert_eq!(r["ate"], 19_800 / 29);
+        let r = rastro_de_linhas(&args, &dados, &texto).unwrap();
+        assert_eq!(r["ate"], 2000);
+        // Depois do fim, ou imagem: nada foi lido.
+        let depois = serde_json::json!({"caminho": "a.txt", "inicio_linha": 2001, "max_linhas": 5});
+        assert_eq!(rastro_de_linhas(&depois, &dados, ""), None);
+        assert_eq!(rastro_de_linhas(&args, &serde_json::json!({}), ""), None);
+    }
+
+    #[test]
+    fn abre_direto_pede_o_nome_e_a_abertura() {
+        assert!(abre_direto(
+            "t = open('/work/autos.txt').read()",
+            "autos.txt"
+        ));
+        assert!(!abre_direto(
+            "zylos.documentos.abrir({caminho: 'autos.txt'})",
+            "autos.txt"
+        ));
+        assert!(!abre_direto("open('outro.txt')", "autos.txt"));
     }
 }

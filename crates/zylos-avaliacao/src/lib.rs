@@ -120,11 +120,20 @@ fn nota_linear(medida: f64, teto: f64) -> f64 {
     }
 }
 
-/// A assinatura de cada chamada de ferramenta, em ordem, e se ela deu erro; passo sem nome é
-/// pulado. Chamada feita por dentro de um programa (`pai`) leva junto o texto dele: um programa
-/// novo que relê as mesmas páginas não é repetição, o mesmo programa rodado de novo é, e a
-/// chamada repetida dentro do mesmo programa também (defeito 241).
-fn chamadas(e: &Execucao) -> Vec<(&str, String, bool)> {
+/// Uma chamada de ferramenta da execução.
+struct Chamada<'a> {
+    nome: &'a str,
+    assinatura: String,
+    erro: bool,
+    /// O passo da decisão do modelo: o do programa, para o que foi chamado dentro dele.
+    decisao: u64,
+}
+
+/// As chamadas de ferramenta, em ordem; passo sem nome é pulado. Chamada feita por dentro de um
+/// programa (`pai`) leva junto o texto dele: um programa novo que relê as mesmas páginas não é
+/// repetição, o mesmo programa rodado de novo é, e a chamada repetida dentro do mesmo programa
+/// também (defeito 241).
+fn chamadas(e: &Execucao) -> Vec<Chamada<'_>> {
     let ferramentas = e.passos.iter().filter(|p| p.tipo == TipoPasso::Ferramenta);
     // `pai` é o número do passo do programa.
     let programas: HashMap<u64, &serde_json::Value> = ferramentas
@@ -136,10 +145,16 @@ fn chamadas(e: &Execucao) -> Vec<(&str, String, bool)> {
             let d = &p.detalhe;
             let nome = d["nome"].as_str()?;
             let mut sig = assinatura(nome, &d["argumentos"]);
-            if let Some(programa) = d["pai"].as_u64().and_then(|pai| programas.get(&pai)) {
+            let pai = d["pai"].as_u64();
+            if let Some(programa) = pai.and_then(|pai| programas.get(&pai)) {
                 sig = assinatura(&sig, programa);
             }
-            Some((nome, sig, d["erro"].as_bool().unwrap_or(false)))
+            Some(Chamada {
+                nome,
+                assinatura: sig,
+                erro: d["erro"].as_bool().unwrap_or(false),
+                decisao: pai.unwrap_or(u64::from(p.numero)),
+            })
         })
         .collect()
 }
@@ -209,11 +224,11 @@ impl Avaliador for TrabalhoRepetido {
         let mut vistas: HashSet<String> = HashSet::new();
         let mut maior_repeticao: u32 = 0;
         let mut exemplo = String::new();
-        for (nome, sig, _) in chamadas(e) {
-            if !vistas.insert(sig) {
+        for c in chamadas(e) {
+            if !vistas.insert(c.assinatura) {
                 maior_repeticao += 1;
                 if exemplo.is_empty() {
-                    exemplo = nome.to_string();
+                    exemplo = c.nome.to_string();
                 }
             }
         }
@@ -239,7 +254,9 @@ impl Avaliador for TrabalhoRepetido {
     }
 }
 
-/// Sem progresso: maior sequência de chamadas seguidas que não trazem nada novo.
+/// Sem progresso: maior sequência de chamadas seguidas que não trazem nada novo. Um programa
+/// conta uma vez, com tudo o que chamou por dentro: um erro de digitação que derruba quatro
+/// chamadas é um tropeço só (defeito 241).
 pub struct SemProgresso {
     pub janela: usize,
 }
@@ -261,8 +278,16 @@ impl Avaliador for SemProgresso {
         let mut vistas: HashSet<String> = HashSet::new();
         let mut seq_atual: usize = 0;
         let mut maior_seq: usize = 0;
-        for (_, sig, erro) in chamadas(e) {
-            let novo = !erro && vistas.insert(sig);
+        // Programas da mesma volta rodam juntos, e os passos de um entram no meio dos do outro.
+        let mut decisoes: Vec<(u64, bool)> = Vec::new();
+        for c in chamadas(e) {
+            let novo = !c.erro && vistas.insert(c.assinatura);
+            match decisoes.iter_mut().find(|(d, _)| *d == c.decisao) {
+                Some((_, n)) => *n |= novo,
+                None => decisoes.push((c.decisao, novo)),
+            }
+        }
+        for (_, novo) in decisoes {
             if novo {
                 seq_atual = 0;
             } else {

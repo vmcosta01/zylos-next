@@ -28,6 +28,8 @@ pub struct Provedor {
     pub resposta: Arc<Mutex<String>>,
     /// Uma por pedido. `{{Nome}}` vira o número do controle com esse nome; `{{Nome#2}}`, o segundo.
     pub fila: Arc<Mutex<VecDeque<String>>>,
+    /// O texto da tarefa da vez. Pedido sem ele é sobra da tarefa anterior e não tira da fila.
+    pub tarefa: Arc<Mutex<String>>,
     /// Quanto o modelo pensa antes de responder.
     pub demora: Arc<Mutex<Duration>>,
 }
@@ -40,8 +42,8 @@ struct Paginas {
 
 /// Os processos vêm antes da pasta: eles param primeiro, e só então ela é apagada.
 pub struct Ambiente {
-    _gateway: Child,
-    _chrome: Child,
+    gateway: Child,
+    chrome: Child,
     pub navegador: Navegador,
     pub provedor: Provedor,
     pub visitas: Visitas,
@@ -49,7 +51,7 @@ pub struct Ambiente {
     pub instalada: PathBuf,
     url: String,
     http: reqwest::Client,
-    _pasta: tempfile::TempDir,
+    pasta: tempfile::TempDir,
 }
 
 impl Ambiente {
@@ -81,20 +83,44 @@ impl Ambiente {
         let (chrome, navegador) =
             abrir_chrome(pasta.path(), &[&instalada, &outra], porta_paginas).await?;
         Ok(Ambiente {
-            _gateway: gateway,
-            _chrome: chrome,
+            gateway,
+            chrome,
             navegador,
             provedor,
             visitas,
             instalada,
             url,
             http,
-            _pasta: pasta,
+            pasta,
         })
+    }
+
+    /// A pasta de dados do zylos de teste.
+    pub fn dados(&self) -> PathBuf {
+        self.pasta.path().join("dados")
     }
 
     pub async fn postar(&self, rota: &str, corpo: Value) -> Result<Value> {
         postar(&self.http, &format!("{}{rota}", self.url), corpo).await
+    }
+}
+
+/// No Windows, os processos do navegador demoram a sair e seguram o perfil: insiste em apagar.
+impl Drop for Ambiente {
+    fn drop(&mut self) {
+        let _ = self.chrome.start_kill();
+        let _ = self.gateway.start_kill();
+        let inicio = Instant::now();
+        while fs::remove_dir_all(self.pasta.path()).is_err() && self.pasta.path().exists() {
+            if inicio.elapsed() > Duration::from_secs(15) {
+                eprintln!(
+                    "não apaguei a pasta de teste {}",
+                    self.pasta.path().display()
+                );
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
     }
 }
 
@@ -145,7 +171,11 @@ async fn responder_modelo(State(provedor): State<Provedor>, Json(pedido): Json<V
         .lock()
         .map(|r| r.clone())
         .unwrap_or_default();
-    let da_fila = provedor.fila.lock().ok().and_then(|mut f| f.pop_front());
+    let da_vez = provedor.tarefa.lock().is_ok_and(|t| tela.contains(&*t));
+    let da_fila = match provedor.fila.lock() {
+        Ok(mut fila) if da_vez => fila.pop_front(),
+        _ => None,
+    };
     let texto = da_fila.map_or(combinada, |r| numerar(&r, &tela));
     let demora = provedor.demora.lock().map(|d| *d).unwrap_or_default();
     tokio::time::sleep(demora).await;
@@ -242,10 +272,21 @@ fn montar_programa(raiz: &Path, programa: &Path) -> Result<()> {
         fs::copy(arquivo.path(), extensao.join(arquivo.file_name()))?;
     }
     // O teste não tem como clicar na pergunta de permissão do navegador: os dois sites já vêm
-    // permitidos. Quem decide o que pode ser lido continua sendo a lista de sites do zylos.
+    // permitidos, e a leitura de cookies também. Quem decide o que pode ser lido continua sendo a
+    // lista de sites do zylos, e o que pode ser copiado, o pedido feito no aplicativo.
     let caminho = extensao.join("manifest.json");
     let mut manifesto: Value = serde_json::from_str(&fs::read_to_string(&caminho)?)?;
-    manifesto["host_permissions"] = json!(["http://liberado.test/*", "http://outro.test/*"]);
+    manifesto["host_permissions"] = json!([
+        "http://*.liberado.test/*",
+        "https://*.liberado.test/*",
+        "http://outro.test/*"
+    ]);
+    if let Some(permissoes) = manifesto["permissions"].as_array_mut() {
+        permissoes.push(json!("cookies"));
+    }
+    if let Some(campos) = manifesto.as_object_mut() {
+        campos.remove("optional_permissions");
+    }
     fs::write(caminho, manifesto.to_string())?;
     Ok(())
 }
@@ -281,6 +322,8 @@ async fn abrir_zylos(pasta: &Path, http: &reqwest::Client) -> Result<(Child, Str
         .env("HERMES_HOME", &dados)
         .env("HOME", pasta.join("casa"))
         .env_remove("XDG_CONFIG_HOME")
+        // Sem isto, um computador com o modelo de busca baixado o carrega no meio do teste.
+        .env("ZYLOS_EMBEDDINGS", "hash")
         .env("ZYLOS_LISTEN", format!("127.0.0.1:{porta}"))
         .env("ZYLOS_COCKPIT_DIR", "")
         .stdout(Stdio::null())
@@ -303,6 +346,10 @@ async fn instalar(http: &reqwest::Client, url: &str, pasta: &Path) -> Result<Pat
     let instalada = feito["pasta"]
         .as_str()
         .ok_or_else(|| anyhow!("a instalação não disse a pasta"))?;
+    // No Windows a ponte fica no Registro, que vale para qualquer perfil.
+    if cfg!(windows) {
+        return Ok(PathBuf::from(instalada));
+    }
     // Com perfil próprio, o navegador procura o registro da ponte dentro do perfil.
     let registro = "NativeMessagingHosts/com.zylos.ponte.json";
     let no_perfil = pasta.join("perfil").join(registro);
@@ -335,6 +382,10 @@ async fn abrir_chrome(
             "--no-first-run",
             "--no-proxy-server",
             "--window-size=400,800",
+            // O painel é uma aba de fundo no teste; ao lado da página, ele estaria à vista.
+            "--disable-background-timer-throttling",
+            "--disable-backgrounding-occluded-windows",
+            "--disable-renderer-backgrounding",
         ])
         .arg(format!("--user-data-dir={}", perfil.display()))
         .arg(format!("--disable-extensions-except={extensoes}"))
@@ -357,6 +408,6 @@ async fn abrir_chrome(
     let texto = fs::read_to_string(&aviso)?;
     let (porta, caminho) = texto.split_once('\n').unwrap_or_default();
     let ws = format!("ws://127.0.0.1:{porta}{}", caminho.trim());
-    let navegador = Navegador::conectar(&ws, Duration::from_secs(20)).await?;
+    let navegador = Navegador::conectar(&ws, Duration::from_secs(40)).await?;
     Ok((filho, navegador))
 }
