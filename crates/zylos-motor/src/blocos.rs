@@ -371,6 +371,15 @@ impl MatrizBlocos {
     }
 
     /// Número único da matriz (o mesmo nas cópias).
+    /// Se os bytes vêm do arquivo mapeado, deixa o sistema tirá-los da RAM
+    /// (eles voltam do arquivo se forem lidos de novo). Com bytes próprios,
+    /// não faz nada.
+    pub(crate) fn soltar_da_ram(&self) {
+        if let Dados::DoArquivo(fatia) = &self.dados {
+            fatia.soltar();
+        }
+    }
+
     pub fn id(&self) -> u64 {
         self.id
     }

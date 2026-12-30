@@ -500,13 +500,28 @@ fn bools_de_valor(v: &Valor) -> Option<Vec<bool>> {
 pub struct Leitor<R> {
     gguf: Gguf,
     r: R,
+    mapa: Option<std::sync::Arc<crate::mapa::Mapa>>,
 }
 
 impl<R: std::io::Read + std::io::Seek> Leitor<R> {
     /// Abre o leitor lendo o cabeçalho com [`Gguf::ler`].
     pub fn novo(mut r: R) -> Result<Self, ErroCarregar> {
         let gguf = Gguf::ler(r.by_ref())?;
-        Ok(Leitor { gguf, r })
+        Ok(Leitor {
+            gguf,
+            r,
+            mapa: None,
+        })
+    }
+
+    /// Passa a tirar as matrizes de `mapa` (o mesmo arquivo, mapeado) em vez
+    /// de copiá-las para a RAM. Uma matriz que sobe para a placa deixa de
+    /// ocupar RAM: o sistema pode soltar as páginas dela. Se uma faixa não
+    /// puder ser trazida, a matriz é lida do jeito antigo.
+    #[must_use]
+    pub fn com_mapa(mut self, mapa: std::sync::Arc<crate::mapa::Mapa>) -> Self {
+        self.mapa = Some(mapa);
+        self
     }
 
     /// Referência ao cabeçalho lido.
@@ -566,8 +581,16 @@ impl<R: std::io::Read + std::io::Seek> Leitor<R> {
                 info.tipo
             )));
         }
-        let bytes = self.gguf.ler_tensor(&mut self.r, nome)?;
-        MatrizBlocos::nova(tipo, linhas, colunas, bytes).map_err(ErroCarregar::Blocos)
+        let no_mapa = || {
+            let inicio = usize::try_from(info.posicao).ok()?;
+            let fim = inicio.checked_add(usize::try_from(info.bytes).ok()?)?;
+            self.mapa.as_ref()?.trazer(inicio..fim)
+        };
+        let dados = match no_mapa() {
+            Some(fatia) => crate::mapa::Dados::DoArquivo(fatia),
+            None => self.gguf.ler_tensor(&mut self.r, nome)?.into(),
+        };
+        MatrizBlocos::nova(tipo, linhas, colunas, dados).map_err(ErroCarregar::Blocos)
     }
 
     /// Como [`Leitor::matriz`], conferindo linhas e colunas (forma se diferir),
@@ -588,8 +611,8 @@ impl<R: std::io::Read + std::io::Seek> Leitor<R> {
         }
         // Com uma placa de vídeo instalada, as matrizes que todo token usa
         // sobem para ela; as dos especialistas ficam na RAM ou no disco.
-        if !nome.contains("_exps") {
-            crate::acelerador::oferecer(&m);
+        if !nome.contains("_exps") && crate::acelerador::oferecer(&m) {
+            m.soltar_da_ram();
         }
         Ok(Linear::Blocos(m))
     }

@@ -172,6 +172,13 @@ fn rodar(o: Opcoes) -> Result<(), String> {
         // A placa entra antes de montar: as matrizes que todo token usa sobem
         // para ela enquanto o modelo é montado.
         eprintln!("{}", instalar_placa(o.placa_folga_mb, o.placa_max_mb)?);
+        // Com a placa, as matrizes do tronco saem do arquivo mapeado: as que
+        // sobem para ela deixam de ocupar RAM.
+        let aberto = File::open(&o.modelo).map_err(|e| format!("abrir o modelo: {e}"))?;
+        match zylos_motor::mapa::Mapa::abrir(&aberto) {
+            Ok(mapa) => leitor = leitor.com_mapa(mapa),
+            Err(e) => eprintln!("sem arquivo mapeado ({e}); as matrizes vão para a RAM"),
+        }
     }
     let modelo = montar_no_disco(&mut leitor, &config, Arc::clone(&arquivo))
         .map_err(|e| format!("montar o modelo: {e:?}"))?;

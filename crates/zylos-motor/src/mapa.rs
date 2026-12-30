@@ -120,6 +120,15 @@ pub struct Fatia {
     faixa: Range<usize>,
 }
 
+impl Fatia {
+    /// Avisa o sistema que esta parte pode sair da RAM agora (por exemplo,
+    /// porque já está na placa de vídeo). Ela continua valendo: se for lida
+    /// de novo, volta do arquivo.
+    pub fn soltar(&self) {
+        self.mapa.soltar(&self.faixa);
+    }
+}
+
 impl Deref for Fatia {
     type Target = [u8];
 

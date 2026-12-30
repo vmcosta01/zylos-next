@@ -77,7 +77,12 @@ fn modelo_com_placa_da_os_mesmos_logits_e_usa_a_placa() {
         maximo_bytes: usize::MAX,
     };
     instalar(Arc::new(PlacaExata(Arc::clone(&chamadas))), plano).unwrap();
-    let mut leitor = Leitor::novo(Cursor::new(bytes)).unwrap();
+    // Com a placa, o tronco sai do arquivo mapeado (como no servidor), e o
+    // que sobe para ela é solto da RAM; os logits têm de continuar iguais.
+    let caminho = std::env::temp_dir().join(format!("placa-loopy-{}.gguf", std::process::id()));
+    std::fs::write(&caminho, &bytes).unwrap();
+    let mapa = zylos_motor::mapa::Mapa::abrir(&std::fs::File::open(&caminho).unwrap()).unwrap();
+    let mut leitor = Leitor::novo(Cursor::new(bytes)).unwrap().com_mapa(mapa);
     let com_placa = montar(&mut leitor, &config).unwrap();
     let ocupado = ocupacao().unwrap();
     eprintln!("na placa: {ocupado:?}");
@@ -96,4 +101,6 @@ fn modelo_com_placa_da_os_mesmos_logits_e_usa_a_placa() {
         "nenhuma conta passou pela placa"
     );
     desinstalar();
+    drop(com_placa);
+    let _ = std::fs::remove_file(&caminho);
 }
