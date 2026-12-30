@@ -1182,6 +1182,7 @@ mod prova_no_windows {
     use std::sync::atomic::{AtomicU32, Ordering};
     use std::sync::Mutex;
     use std::time::{Duration, Instant};
+    use zylos_gateway::celular::tela::{Computador, EsteComputador};
     use zylos_tela::mensagem::{Leitor, Mensagem};
 
     const DIGITADO: &str = "teste 95 com ação, café e 100%";
@@ -1569,7 +1570,13 @@ mod prova_no_windows {
                 "o que está copiado no PC não é só texto; o copiar e colar não foi provado",
             )?;
             let copiou = self.trocar_o_copiado(arquivo).await;
-            let devolveu = self.copiar(&guardado).await;
+            // Direto no PC: se o dono mexeu no mouse, a rota já recusa. O que ele copiou depois fica.
+            let pc = EsteComputador::default();
+            let nosso = |t: &str| t == COLADO || t.contains(DIGITADO);
+            let devolveu = match pc.copiado() {
+                Ok(t) if !nosso(&t) => Ok(()),
+                _ => pc.copiar(&guardado),
+            };
             copiou?;
             devolveu.map_err(|_| "não deu para devolver o texto que estava copiado".into())
         }
