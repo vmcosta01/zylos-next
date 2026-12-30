@@ -99,6 +99,9 @@ pub struct Plano {
     /// saída custa mais que a conta (medido no PC em 29/12: BF16 de 64
     /// linhas levou 0,04 ms na placa contra 0,01 ms na CPU).
     pub minimo_bytes: usize,
+    /// Teto de pesos na placa, além da folga (o que for menor vale).
+    /// `usize::MAX`: sem teto.
+    pub maximo_bytes: usize,
 }
 
 impl Default for Plano {
@@ -106,6 +109,7 @@ impl Default for Plano {
         Self {
             folga_bytes: 512 << 20,
             minimo_bytes: 2 << 20,
+            maximo_bytes: usize::MAX,
         }
     }
 }
@@ -152,7 +156,9 @@ pub fn instalar(placa: Arc<dyn Placa>, plano: Plano) -> Result<(), ErroPlaca> {
     *escrever_registro() = Some(Registro {
         placa,
         plano,
-        restante: livre.saturating_sub(plano.folga_bytes),
+        restante: livre
+            .saturating_sub(plano.folga_bytes)
+            .min(plano.maximo_bytes),
         matrizes: std::collections::HashMap::new(),
         ocupacao: Ocupacao::default(),
     });

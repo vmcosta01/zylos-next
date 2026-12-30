@@ -81,6 +81,7 @@ fn registro_sobe_respeita_plano_e_desvia_a_conta() {
     let plano = Plano {
         folga_bytes: 512,
         minimo_bytes: 1024,
+        maximo_bytes: usize::MAX,
     };
     instalar(Arc::new(placa), plano).unwrap();
     let pequena = matriz(4); // 512 bytes: abaixo do mínimo
@@ -116,4 +117,19 @@ fn registro_sobe_respeita_plano_e_desvia_a_conta() {
     desinstalar();
     assert!(!na_placa(&grande));
     assert_eq!(grande.matvec(&x).unwrap(), cpu);
+
+    // Com teto, vale o menor entre o teto e a memória livre menos a folga.
+    let placa = PlacaFalsa {
+        livre: 1 << 20,
+        chamadas: Arc::clone(&chamadas),
+    };
+    let com_teto = Plano {
+        folga_bytes: 0,
+        minimo_bytes: 0,
+        maximo_bytes: 4095,
+    };
+    instalar(Arc::new(placa), com_teto).unwrap();
+    assert!(!oferecer(&grande), "4096 bytes passam do teto de 4095");
+    assert!(oferecer(&pequena));
+    desinstalar();
 }
