@@ -120,7 +120,7 @@ fn ler_blocos(
         h_nextn = ler_bloco(m, e, bloco, posicao, embs, opcoes.tarefas)?;
         posicao += bloco.len();
     }
-    let (cur, _) = hiperconexoes::misturar_entrada(&m.hc_saida, &h_nextn)?;
+    let (cur, _) = hiperconexoes::misturar_entrada_com(&m.hc_saida, &h_nextn, opcoes.tarefas)?;
     let logits = m.lm_head.matmat_com(&[&cur], opcoes.tarefas)?;
     let logits = logits.into_iter().next().ok_or(erro(1, 0))?;
     Ok(FimDaLeitura { logits, h_nextn })
@@ -142,9 +142,13 @@ fn ler_bloco(
     for (idx, camada) in m.camadas.iter().enumerate() {
         if let Some(p) = &camada.ple {
             let estado = do_estado(&mut e.ple, idx)?;
-            for (fluxos, emb) in res.iter_mut().zip(ple_embs) {
-                let emb = emb.ok_or(erro(p.dim_chave, 0))?;
-                fusao_ple::fundir(p, estado, emb, fluxos)?;
+            let embs = ple_embs
+                .iter()
+                .map(|emb| emb.ok_or(erro(p.dim_chave, 0)))
+                .collect::<Result<Vec<_>, _>>()?;
+            let projetadas = fusao_ple::projetar(p, &embs, tarefas)?;
+            for (fluxos, projetada) in res.iter_mut().zip(&projetadas) {
+                fusao_ple::fundir_projetada(p, estado, projetada, fluxos)?;
             }
         }
         por_camada(&camada.hc_atencao, &mut res, tarefas, |xs| {
@@ -182,10 +186,16 @@ fn por_camada(
     tarefas: usize,
     f: impl FnOnce(&[&[f32]]) -> Result<Vec<Vec<f32>>, ErroPassada>,
 ) -> Result<(), ErroPassada> {
-    let entradas = paralelo::em_partes(res, tarefas, |parte| {
+    // Com menos palavras que linhas de execução, divide a conta de cada palavra.
+    let (por_palavra, na_conta) = if res.len() < tarefas {
+        (1, tarefas)
+    } else {
+        (tarefas, 1)
+    };
+    let entradas = paralelo::em_partes(res, por_palavra, |parte| {
         parte
             .iter()
-            .map(|fluxos| hiperconexoes::misturar_entrada(hc, fluxos))
+            .map(|fluxos| hiperconexoes::misturar_entrada_com(hc, fluxos, na_conta))
             .collect()
     })?;
     let xs: Vec<&[f32]> = entradas.iter().map(|(cur, _)| cur.as_slice()).collect();

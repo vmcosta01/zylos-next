@@ -136,6 +136,43 @@ pub fn fundir(
     ple_emb: &[f32],
     fluxos: &mut [f32],
 ) -> Result<(), ErroPassada> {
+    let projetadas = projetar(p, &[ple_emb], 1)?;
+    for projetada in &projetadas {
+        fundir_projetada(p, estado, projetada, fluxos)?;
+    }
+    Ok(())
+}
+
+/// Projeções de um token na fusão PLE: tudo o que lê os pesos grandes.
+#[derive(Clone, Debug)]
+pub struct EntradaPle {
+    key: Vec<f32>,
+    value: Vec<f32>,
+}
+
+/// Calcula as projeções de vários tokens, com até `tarefas` linhas de execução.
+pub fn projetar(
+    p: &PesosPleMotor,
+    ple_embs: &[&[f32]],
+    tarefas: usize,
+) -> Result<Vec<EntradaPle>, ErroPassada> {
+    let keys = p.ple_key.matmat_com(ple_embs, tarefas)?;
+    let values = p.ple_value.matmat_com(ple_embs, tarefas)?;
+    Ok(keys
+        .into_iter()
+        .zip(values)
+        .map(|(key, value)| EntradaPle { key, value })
+        .collect())
+}
+
+/// [`fundir`] com um token já projetado. Não lê pesos grandes.
+pub fn fundir_projetada(
+    p: &PesosPleMotor,
+    estado: &mut EstadoPleMotor,
+    projetada: &EntradaPle,
+    fluxos: &mut [f32],
+) -> Result<(), ErroPassada> {
+    let (key_raw, value) = (&projetada.key, &projetada.value);
     let d = p.dim;
     let hc = p.hc;
     let hc_dim = hc * d;
@@ -144,12 +181,6 @@ pub fn fundir(
         return Err(ErroPassada::Tamanho {
             esperado: hc_dim,
             recebido: fluxos.len(),
-        });
-    }
-    if ple_emb.len() != p.dim_chave {
-        return Err(ErroPassada::Tamanho {
-            esperado: p.dim_chave,
-            recebido: ple_emb.len(),
         });
     }
     if p.conv1d.len() != hc_dim * estado.kern {
@@ -164,25 +195,16 @@ pub fn fundir(
             recebido: estado.historico.len(),
         });
     }
-    if p.ple_key.linhas() != hc_dim || p.ple_key.colunas() != p.dim_chave {
+    if value.len() != d {
         return Err(ErroPassada::Tamanho {
-            esperado: hc_dim * p.dim_chave,
-            recebido: p.ple_key.linhas() * p.ple_key.colunas(),
-        });
-    }
-    if p.ple_value.linhas() != d || p.ple_value.colunas() != p.dim_chave {
-        return Err(ErroPassada::Tamanho {
-            esperado: d * p.dim_chave,
-            recebido: p.ple_value.linhas() * p.ple_value.colunas(),
+            esperado: d,
+            recebido: value.len(),
         });
     }
 
-    // 1. Projeções: key -> [hc dim], value -> [dim].
-    let key_raw = p.ple_key.matvec(ple_emb)?;
-    let value = p.ple_value.matvec(ple_emb)?;
-
+    // 1. As projeções já vêm prontas: key -> [hc dim], value -> [dim].
     // 2. Normas agrupadas de key e query (res_hc), peso por fluxo.
-    let key = norma_agrupada(&key_raw, &p.norm_key, d, hc, p.eps)?;
+    let key = norma_agrupada(key_raw, &p.norm_key, d, hc, p.eps)?;
     let query = norma_agrupada(fluxos, &p.norm_query, d, hc, p.eps)?;
 
     // 3. Porta sigmoid do sinal raiz, por fluxo.

@@ -402,15 +402,25 @@ impl CamadaMoeQ4k {
         })?;
         // Para cada especialista, os tokens que o escolheram (em ordem).
         let n = self.especialistas.quantos();
-        let mut tokens_de: Vec<Vec<usize>> = vec![Vec::new(); n];
+        // A posição `n` é do compartilhado, que todos usam.
+        let mut tokens_de: Vec<Vec<usize>> = vec![Vec::new(); n + 1];
         for (t, escolha) in escolhas.iter().enumerate() {
             for &(indice, _) in escolha {
                 tokens_de[indice].push(t);
             }
         }
-        let parciais = self.parciais(xs, &tokens_de, tarefas)?;
-        let compartilhadas =
-            paralelo::em_partes(xs, tarefas, |parte| self.compartilhado.aplicar_lote(parte))?;
+        // Com poucas palavras, o compartilhado é mais um na fila dos especialistas; com
+        // muitas, seria a tarefa mais longa, então é dividido por palavra.
+        let na_fila = xs.len() < tarefas;
+        if na_fila {
+            tokens_de[n].extend(0..xs.len());
+        }
+        let mut parciais = self.parciais(xs, &tokens_de, tarefas)?;
+        let compartilhadas = if na_fila {
+            std::mem::take(&mut parciais[n])
+        } else {
+            paralelo::em_partes(xs, tarefas, |parte| self.compartilhado.aplicar_lote(parte))?
+        };
         // Quantas saídas de cada especialista já foram usadas.
         let mut usados = vec![0usize; n];
         let mut saidas = Vec::with_capacity(xs.len());
@@ -437,6 +447,7 @@ impl CamadaMoeQ4k {
     }
 
     /// `parciais[i][j]`: saída do especialista `i` no `j`-ésimo token de `tokens_de[i]`.
+    /// O índice depois do último especialista é o compartilhado.
     ///
     /// Começa a ler os que faltam, calcula os que já estão prontos e só depois os
     /// outros, em grupos, sempre com o grupo seguinte já pedido.
@@ -446,15 +457,22 @@ impl CamadaMoeQ4k {
         tokens_de: &[Vec<usize>],
         tarefas: usize,
     ) -> Result<Vec<Vec<Vec<f32>>>, ErroPassada> {
-        let (prontos, faltam): (Vec<usize>, Vec<usize>) = (0..tokens_de.len())
+        let n = self.especialistas.quantos();
+        let (mut prontos, faltam): (Vec<usize>, Vec<usize>) = (0..tokens_de.len())
             .filter(|&i| !tokens_de[i].is_empty())
-            .partition(|&i| self.especialistas.pronto(i));
+            .partition(|&i| i == n || self.especialistas.pronto(i));
+        // O compartilhado é o maior: começa primeiro.
+        prontos.reverse();
         let mut parciais = vec![Vec::new(); tokens_de.len()];
         let mut calcular = |indices: &[usize]| -> Result<(), ErroPassada> {
             let saidas = paralelo::por_indice(indices.len(), tarefas, |j| {
                 let i = indices[j];
                 let entradas: Vec<&[f32]> = tokens_de[i].iter().map(|&t| xs[t]).collect();
-                self.especialistas.especialista(i)?.aplicar_lote(&entradas)
+                if i == n {
+                    self.compartilhado.aplicar_lote(&entradas)
+                } else {
+                    self.especialistas.especialista(i)?.aplicar_lote(&entradas)
+                }
             })?;
             for (&i, saida) in indices.iter().zip(saidas) {
                 parciais[i] = saida;

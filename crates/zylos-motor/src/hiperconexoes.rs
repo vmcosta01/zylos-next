@@ -70,6 +70,16 @@ pub fn misturar_entrada(
     p: &PesosHcMotor,
     fluxos: &[f32],
 ) -> Result<(Vec<f32>, Vec<f32>), ErroPassada> {
+    misturar_entrada_com(p, fluxos, 1)
+}
+
+/// [`misturar_entrada`] com as duas projeções divididas entre até `tarefas` linhas de
+/// execução, com o mesmo resultado, bit a bit.
+pub fn misturar_entrada_com(
+    p: &PesosHcMotor,
+    fluxos: &[f32],
+    tarefas: usize,
+) -> Result<(Vec<f32>, Vec<f32>), ErroPassada> {
     let hc = p.hc;
     let dim = p.dim;
     if fluxos.len() != hc * dim {
@@ -112,7 +122,7 @@ pub fn misturar_entrada(
     }
 
     // 2. Projeção de posto baixo (down + inject juntos).
-    let lo_inj = p.down.matvec(&xn)?;
+    let lo_inj = p.down.matvec_com(&xn, tarefas)?;
     let mut lo = vec![0.0f32; posto];
     for i in 0..posto {
         lo[i] = silu(inv_hc * lo_inj[i]);
@@ -123,7 +133,7 @@ pub fn misturar_entrada(
     }
 
     // 3. Projeção de volta: uma porta por (fluxo, posição).
-    let gate = p.up.matvec(&lo)?;
+    let gate = p.up.matvec_com(&lo, tarefas)?;
 
     // 4. Média sobre os fluxos, ponderada por `sigmoid(porta)`.
     let mut entrada = vec![0.0f32; dim];

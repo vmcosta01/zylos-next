@@ -157,6 +157,11 @@ impl Linear {
         Ok(saidas)
     }
 
+    /// `matvec` com até `tarefas` linhas de execução, com o mesmo resultado, bit a bit.
+    pub fn matvec_com(&self, x: &[f32], tarefas: usize) -> Result<Vec<f32>, ErroPassada> {
+        Ok(self.matmat_com(&[x], tarefas)?.swap_remove(0))
+    }
+
     fn matmat_linhas(
         &self,
         xs: &[&[f32]],

@@ -2,23 +2,34 @@
 //!
 //! O Qwen4 real tem ~19 GB de especialistas e o PC tem 24 GB de RAM, então
 //! os especialistas não podem ficar todos na memória: cada um é lido do
-//! arquivo na primeira vez que é escolhido e guardado num cache em RAM de
-//! orçamento fixo, com despejo LRU quando o orçamento estoura.
+//! arquivo na primeira vez que é escolhido e guardado, já montado, num cache em
+//! RAM de orçamento fixo, com despejo LRU quando o orçamento estoura.
+//!
+//! Várias leituras correm ao mesmo tempo, sem segurar o cache: quem precisa de
+//! um especialista que já está sendo lido espera essa leitura, em vez de repeti-la.
 
 use crate::blocos::{MatrizBlocos, TipoBloco};
 use crate::cache::{CacheEspecialistas, Chave, Estatisticas};
 use crate::linear::Linear;
 use crate::moe::{EspecialistaQ4k, FonteEspecialistas};
 use crate::passada::ErroPassada;
+use std::collections::HashSet;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 use std::sync::mpsc::{self, SyncSender, TrySendError};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, TryLockError, Weak};
 
 /// Quantos pedidos de adiantamento podem esperar na fila; além disso, os
 /// novos são descartados (a leitura de verdade acontece no pedido normal).
 const FILA_ADIANTAR: usize = 64;
+
+/// Quantas tarefas leem especialistas adiantados ao mesmo tempo.
+const LEITORES: usize = 4;
+
+/// Quantas vezes o arquivo é aberto. O Windows atende uma leitura por vez em cada
+/// arquivo aberto, então leituras ao mesmo tempo pedem aberturas separadas.
+const ABERTURAS: usize = 8;
 
 /// Erro de abertura do arquivo de especialistas.
 #[derive(Debug)]
@@ -63,24 +74,47 @@ pub struct LocalEspecialista {
     pub baixo: Trecho,
 }
 
-/// Pedido à tarefa de adiantamento.
-enum Pedido {
-    /// Ler o especialista e guardá-lo no cache, se ainda não estiver lá.
-    Ler(Chave, LocalEspecialista),
-    /// Responder quando todos os pedidos anteriores tiverem terminado.
-    Marco(mpsc::Sender<()>),
+/// O que as tarefas dividem: o cache e o que está a caminho dele.
+struct Estante {
+    cache: CacheEspecialistas<Arc<EspecialistaQ4k>>,
+    /// Especialistas que alguém está lendo agora.
+    lendo: HashSet<Chave>,
+    /// Pedidos de adiantamento na fila ou em leitura.
+    pendentes: usize,
 }
 
 /// Arquivo de especialistas com cache em RAM de orçamento fixo.
 pub struct ArquivoEspecialistas {
-    arquivo: Mutex<File>,
-    cache: Mutex<CacheEspecialistas>,
+    aberturas: Vec<Mutex<File>>,
+    estante: Mutex<Estante>,
+    /// Avisa que uma leitura ou um adiantamento terminou.
+    terminou: Condvar,
     tamanho: u64,
-    /// Fila da tarefa de adiantamento, criada no primeiro pedido.
-    fila: Mutex<Option<SyncSender<Pedido>>>,
-    /// O próprio arquivo, sem segurá-lo vivo: a tarefa termina quando ele
+    /// Fila das tarefas de adiantamento, criada no primeiro pedido.
+    fila: Mutex<Option<SyncSender<(Chave, LocalEspecialista)>>>,
+    /// O próprio arquivo, sem segurá-lo vivo: as tarefas terminam quando ele
     /// é solto e a fila fecha.
     eu: Weak<ArquivoEspecialistas>,
+}
+
+/// Tranca, e segue também se outra linha entrou em pânico com a tranca.
+fn trancar<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock()
+        .unwrap_or_else(|envenenado| envenenado.into_inner())
+}
+
+/// Marca que um especialista está sendo lido; ao sair, por qualquer caminho,
+/// tira a marca e acorda quem o espera.
+struct Lendo<'a> {
+    arquivo: &'a ArquivoEspecialistas,
+    chave: Chave,
+}
+
+impl Drop for Lendo<'_> {
+    fn drop(&mut self) {
+        trancar(&self.arquivo.estante).lendo.remove(&self.chave);
+        self.arquivo.terminou.notify_all();
+    }
 }
 
 impl std::fmt::Debug for ArquivoEspecialistas {
@@ -95,127 +129,195 @@ impl ArquivoEspecialistas {
     /// Abre o arquivo e guarda seu tamanho, criando o cache com o orçamento
     /// dado. Nada de especialista é lido aqui.
     pub fn abrir(caminho: &Path, orcamento_bytes: usize) -> Result<Arc<Self>, ErroDisco> {
-        let arquivo = File::open(caminho).map_err(ErroDisco::Io)?;
-        let tamanho = arquivo.metadata().map_err(ErroDisco::Io)?.len();
+        let aberturas = (0..ABERTURAS)
+            .map(|_| File::open(caminho))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(ErroDisco::Io)?;
+        let tamanho = aberturas[0].metadata().map_err(ErroDisco::Io)?.len();
         Ok(Arc::new_cyclic(|eu| Self {
-            arquivo: Mutex::new(arquivo),
-            cache: Mutex::new(CacheEspecialistas::novo(orcamento_bytes)),
+            aberturas: aberturas.into_iter().map(Mutex::new).collect(),
+            estante: Mutex::new(Estante {
+                cache: CacheEspecialistas::novo(orcamento_bytes),
+                lendo: HashSet::new(),
+                pendentes: 0,
+            }),
+            terminou: Condvar::new(),
             tamanho,
             fila: Mutex::new(None),
             eu: eu.clone(),
         }))
     }
 
-    /// Lê os três trechos de um especialista, em sequência, num só vetor.
-    fn ler_especialista(&self, local: &LocalEspecialista) -> Result<Vec<u8>, ErroPassada> {
-        let mut todos = Vec::new();
-        for trecho in [&local.porta, &local.cima, &local.baixo] {
-            let n = trecho.bytes().ok_or(ErroPassada::Tamanho {
+    /// Lê e monta um especialista. Devolve também quantos bytes ele ocupa.
+    fn ler_especialista(
+        &self,
+        local: &LocalEspecialista,
+    ) -> Result<(Arc<EspecialistaQ4k>, usize), ErroPassada> {
+        let mut total = 0usize;
+        let mut matriz = |t: &Trecho| -> Result<Linear, ErroPassada> {
+            let n = t.bytes().ok_or(ErroPassada::Tamanho {
                 esperado: 0,
                 recebido: 0,
             })?;
-            let parte = self.ler(trecho.posicao, n)?;
-            todos.extend_from_slice(&parte);
-        }
-        Ok(todos)
+            total = total.saturating_add(n);
+            let dados = self.ler(t.posicao, n)?;
+            Ok(Linear::Blocos(MatrizBlocos::nova(
+                t.tipo, t.linhas, t.colunas, dados,
+            )?))
+        };
+        let (porta, cima, baixo) = (
+            matriz(&local.porta)?,
+            matriz(&local.cima)?,
+            matriz(&local.baixo)?,
+        );
+        Ok((
+            Arc::new(EspecialistaQ4k::de_lineares(porta, cima, baixo)?),
+            total,
+        ))
     }
 
-    /// Põe um pedido na fila da tarefa de adiantamento, criando-a se
-    /// preciso. Fila cheia: o pedido é descartado. Devolve `false` se a
-    /// tarefa não pôde ser criada ou já terminou.
-    fn enfileirar(&self, pedido: Pedido) -> bool {
-        let mut fila = match self.fila.lock() {
-            Ok(guarda) => guarda,
-            Err(envenenado) => envenenado.into_inner(),
-        };
-        if fila.is_none() {
-            let (envia, recebe) = mpsc::sync_channel::<Pedido>(FILA_ADIANTAR);
-            let eu = self.eu.clone();
-            let criada = std::thread::Builder::new()
-                .name("zylos-adiantar".into())
-                .spawn(move || {
-                    while let Ok(pedido) = recebe.recv() {
-                        match pedido {
-                            Pedido::Marco(responder) => {
-                                let _ = responder.send(());
-                            }
-                            Pedido::Ler(chave, local) => {
-                                let Some(arquivo) = eu.upgrade() else {
-                                    break;
-                                };
-                                arquivo.adiantar_um(chave, &local);
-                            }
-                        }
-                    }
-                });
-            if criada.is_err() {
-                return false;
+    /// O especialista pedido pela passada: do cache, da leitura que já está em
+    /// curso ou, em último caso, lido aqui mesmo.
+    fn pedir(
+        &self,
+        chave: Chave,
+        local: &LocalEspecialista,
+    ) -> Result<Arc<EspecialistaQ4k>, ErroPassada> {
+        let mut estante = trancar(&self.estante);
+        estante.cache.contar_uso(chave);
+        loop {
+            if let Some(pronto) = estante.cache.pegar(chave) {
+                return Ok(pronto);
             }
-            *fila = Some(envia);
+            if estante.lendo.insert(chave) {
+                break;
+            }
+            // Outra tarefa o está lendo. Se ela falhar, ou se ele sair do cache
+            // antes desta acordar, a volta seguinte lê.
+            estante = self
+                .terminou
+                .wait(estante)
+                .unwrap_or_else(|envenenado| envenenado.into_inner());
+        }
+        estante.cache.contar_falta();
+        drop(estante);
+        let _lendo = Lendo {
+            arquivo: self,
+            chave,
+        };
+        let (especialista, bytes) = self.ler_especialista(local)?;
+        trancar(&self.estante)
+            .cache
+            .guardar(chave, Arc::clone(&especialista), bytes);
+        Ok(especialista)
+    }
+
+    /// Cria as tarefas de adiantamento, que terminam quando a fila fecha.
+    /// `None` se nenhuma pôde ser criada.
+    fn criar_leitores(&self) -> Option<SyncSender<(Chave, LocalEspecialista)>> {
+        let (envia, recebe) = mpsc::sync_channel(FILA_ADIANTAR);
+        let recebe = Arc::new(Mutex::new(recebe));
+        let criadas = (0..LEITORES)
+            .filter(|_| {
+                let recebe = Arc::clone(&recebe);
+                let eu = self.eu.clone();
+                std::thread::Builder::new()
+                    .name("zylos-adiantar".into())
+                    .spawn(move || loop {
+                        // A tranca só dura até chegar um pedido.
+                        let pedido = trancar(&recebe).recv();
+                        let (Ok((chave, local)), Some(arquivo)) = (pedido, eu.upgrade()) else {
+                            break;
+                        };
+                        arquivo.adiantar_um(chave, &local);
+                        arquivo.tirar_pendente();
+                    })
+                    .is_ok()
+            })
+            .count();
+        (criadas > 0).then_some(envia)
+    }
+
+    /// Põe um pedido na fila de adiantamento, criando as tarefas se preciso.
+    /// Fila cheia ou sem tarefas: o pedido é descartado.
+    fn enfileirar(&self, chave: Chave, local: LocalEspecialista) {
+        let mut fila = trancar(&self.fila);
+        if fila.is_none() {
+            *fila = self.criar_leitores();
         }
         let Some(envia) = fila.as_ref() else {
-            return false;
+            return;
         };
-        match envia.try_send(pedido) {
-            Ok(()) | Err(TrySendError::Full(_)) => true,
-            Err(TrySendError::Disconnected(_)) => {
+        trancar(&self.estante).pendentes += 1;
+        if let Err(erro) = envia.try_send((chave, local)) {
+            if matches!(erro, TrySendError::Disconnected(_)) {
                 *fila = None;
-                false
             }
+            drop(fila);
+            self.tirar_pendente();
         }
     }
 
-    /// Lê e guarda um especialista, se ainda não estiver no cache. A leitura
-    /// é feita sem segurar o cache, para não atrasar quem está calculando.
+    fn tirar_pendente(&self) {
+        let mut estante = trancar(&self.estante);
+        estante.pendentes = estante.pendentes.saturating_sub(1);
+        drop(estante);
+        self.terminou.notify_all();
+    }
+
+    /// Lê e guarda um especialista, se ainda não estiver no cache nem a caminho.
+    /// Erro de leitura não é avisado aqui: aparece no pedido de verdade.
     fn adiantar_um(&self, chave: Chave, local: &LocalEspecialista) {
-        let ja_tem = match self.cache.lock() {
-            Ok(guarda) => guarda.contem(chave),
-            Err(envenenado) => envenenado.into_inner().contem(chave),
-        };
-        if ja_tem {
-            return;
-        }
-        let Ok(dados) = self.ler_especialista(local) else {
-            return;
-        };
-        let mut cache = match self.cache.lock() {
-            Ok(guarda) => guarda,
-            Err(envenenado) => envenenado.into_inner(),
-        };
-        cache.guardar(chave, dados);
-    }
-
-    /// Espera a tarefa de adiantamento terminar todos os pedidos já feitos.
-    /// Sem tarefa (nenhum pedido ainda), volta na hora. Bloqueia enquanto a
-    /// fila estiver cheia: é para testes e medições, não para a passada.
-    pub fn aguardar_adiantamentos(&self) {
-        let (responder, esperar) = mpsc::channel();
-        // O marco não pode ser descartado: espera vaga na fila.
-        let envia = match self.fila.lock() {
-            Ok(guarda) => guarda.clone(),
-            Err(envenenado) => envenenado.into_inner().clone(),
-        };
-        if let Some(envia) = envia {
-            if envia.send(Pedido::Marco(responder)).is_ok() {
-                let _ = esperar.recv();
+        {
+            let mut estante = trancar(&self.estante);
+            if estante.cache.contem(chave) || !estante.lendo.insert(chave) {
+                return;
             }
         }
+        let _lendo = Lendo {
+            arquivo: self,
+            chave,
+        };
+        if let Ok((especialista, bytes)) = self.ler_especialista(local) {
+            trancar(&self.estante)
+                .cache
+                .guardar_adiantado(chave, especialista, bytes);
+        }
+    }
+
+    /// Espera terminarem todos os adiantamentos já pedidos. É para testes e
+    /// medições, não para a passada.
+    pub fn aguardar_adiantamentos(&self) {
+        let mut estante = trancar(&self.estante);
+        while estante.pendentes > 0 {
+            estante = self
+                .terminou
+                .wait(estante)
+                .unwrap_or_else(|envenenado| envenenado.into_inner());
+        }
+    }
+
+    /// Uma abertura do arquivo que ninguém esteja usando; se todas estão em
+    /// uso, espera a primeira.
+    fn abertura(&self) -> MutexGuard<'_, File> {
+        for abertura in &self.aberturas {
+            match abertura.try_lock() {
+                Ok(livre) => return livre,
+                Err(TryLockError::Poisoned(envenenado)) => return envenenado.into_inner(),
+                Err(TryLockError::WouldBlock) => {}
+            }
+        }
+        trancar(&self.aberturas[0])
     }
 
     /// Quantas vezes cada especialista foi pedido, para salvar o perfil.
     pub fn usos(&self) -> Vec<(Chave, u64)> {
-        match self.cache.lock() {
-            Ok(guarda) => guarda.usos(),
-            Err(envenenado) => envenenado.into_inner().usos(),
-        }
+        trancar(&self.estante).cache.usos()
     }
 
-    /// Estatísticas do cache. Mutex envenenado: usa `into_inner`, sem pânico.
+    /// Estatísticas do cache.
     pub fn estatisticas(&self) -> Estatisticas {
-        match self.cache.lock() {
-            Ok(guarda) => guarda.estatisticas(),
-            Err(envenenado) => envenenado.into_inner().estatisticas(),
-        }
+        trancar(&self.estante).cache.estatisticas()
     }
 
     /// Lê `n` bytes a partir da posição absoluta, conferindo que o trecho
@@ -232,10 +334,7 @@ impl ArquivoEspecialistas {
                 recebido: 0,
             });
         }
-        let mut guarda = match self.arquivo.lock() {
-            Ok(guarda) => guarda,
-            Err(envenenado) => envenenado.into_inner(),
-        };
+        let mut guarda = self.abertura();
         guarda
             .seek(SeekFrom::Start(posicao))
             .map_err(|_| ErroPassada::Tamanho {
@@ -370,64 +469,7 @@ impl FonteEspecialistas for FonteArquivo {
             camada: self.camada,
             especialista: i as u16,
         };
-        // Segura o mutex do cache só durante `obter`; a leitura do arquivo
-        // acontece dentro do carregador, que segura o mutex do arquivo.
-        let mut cache = match self.arquivo.cache.lock() {
-            Ok(guarda) => guarda,
-            Err(envenenado) => envenenado.into_inner(),
-        };
-        let bytes = cache.obter(chave, || self.arquivo.ler_especialista(local))?;
-        drop(cache);
-        // Corta o Arc<[u8]> nas três partes e monta as matrizes.
-        let porta_bytes = local.porta.bytes().ok_or(ErroPassada::Tamanho {
-            esperado: 0,
-            recebido: 0,
-        })?;
-        let cima_bytes = local.cima.bytes().ok_or(ErroPassada::Tamanho {
-            esperado: 0,
-            recebido: 0,
-        })?;
-        let baixo_bytes = local.baixo.bytes().ok_or(ErroPassada::Tamanho {
-            esperado: 0,
-            recebido: 0,
-        })?;
-        let total = porta_bytes
-            .checked_add(cima_bytes)
-            .and_then(|s| s.checked_add(baixo_bytes));
-        if total != Some(bytes.len()) {
-            return Err(ErroPassada::Tamanho {
-                esperado: total.unwrap_or(usize::MAX),
-                recebido: bytes.len(),
-            });
-        }
-        let porta = &bytes[..porta_bytes];
-        let cima = &bytes[porta_bytes..porta_bytes + cima_bytes];
-        let baixo = &bytes[porta_bytes + cima_bytes..];
-        let porta = MatrizBlocos::nova(
-            local.porta.tipo,
-            local.porta.linhas,
-            local.porta.colunas,
-            porta.to_vec(),
-        )?;
-        let cima = MatrizBlocos::nova(
-            local.cima.tipo,
-            local.cima.linhas,
-            local.cima.colunas,
-            cima.to_vec(),
-        )?;
-        let baixo = MatrizBlocos::nova(
-            local.baixo.tipo,
-            local.baixo.linhas,
-            local.baixo.colunas,
-            baixo.to_vec(),
-        )?;
-        let especialista = EspecialistaQ4k::de_lineares(
-            Linear::Blocos(porta),
-            Linear::Blocos(cima),
-            Linear::Blocos(baixo),
-        )?;
-        especialista.conferir_dim(self.dim)?;
-        Ok(Arc::new(especialista))
+        self.arquivo.pedir(chave, local)
     }
 
     fn aquecer(&self, indices: &[usize]) {
@@ -451,10 +493,7 @@ impl FonteEspecialistas for FonteArquivo {
             camada: self.camada,
             especialista: i as u16,
         };
-        match self.arquivo.cache.lock() {
-            Ok(guarda) => guarda.contem(chave),
-            Err(envenenado) => envenenado.into_inner().contem(chave),
-        }
+        trancar(&self.arquivo.estante).cache.contem(chave)
     }
 
     fn adiantar(&self, indices: &[usize]) {
@@ -469,9 +508,7 @@ impl FonteEspecialistas for FonteArquivo {
                 camada: self.camada,
                 especialista,
             };
-            // Falha (tarefa não criada ou terminada) só perde este aviso; o
-            // próximo tenta criar a tarefa de novo.
-            let _ = self.arquivo.enfileirar(Pedido::Ler(chave, local.clone()));
+            self.arquivo.enfileirar(chave, local.clone());
         }
     }
 }
@@ -674,6 +711,74 @@ mod testes {
         assert_eq!(arquivo.estatisticas().faltas, 1);
         drop(fonte);
         drop(arquivo);
+        std::fs::remove_file(&caminho).unwrap();
+    }
+
+    #[test]
+    fn varios_nucleos_ao_mesmo_tempo_leem_cada_especialista_uma_vez_so() {
+        let caminho = caminho_temporario();
+        let locais = escrever_tres(&caminho);
+        for _ in 0..30 {
+            let arquivo = ArquivoEspecialistas::abrir(&caminho, 1 << 20).unwrap();
+            let fonte = FonteArquivo::nova(arquivo.clone(), 0, DIM, locais.clone()).unwrap();
+            fonte.adiantar(&[0, 1]);
+            let largada = std::sync::Barrier::new(8);
+            std::thread::scope(|s| {
+                for t in 0..8 {
+                    let (fonte, largada) = (&fonte, &largada);
+                    s.spawn(move || {
+                        largada.wait();
+                        for i in 0..3 {
+                            fonte.especialista((t + i) % 3).unwrap();
+                        }
+                    });
+                }
+            });
+            arquivo.aguardar_adiantamentos();
+            let stats = arquivo.estatisticas();
+            assert_eq!(stats.faltas + stats.adiantados, 3, "{stats:?}");
+            assert_eq!(stats.acertos + stats.faltas, 24, "{stats:?}");
+            assert_eq!(arquivo.usos().iter().map(|&(_, n)| n).sum::<u64>(), 24);
+        }
+        std::fs::remove_file(&caminho).unwrap();
+    }
+
+    #[test]
+    fn leitura_que_falha_da_erro_a_todos_e_nao_prende_ninguem() {
+        let caminho = caminho_temporario();
+        let locais = escrever_tres(&caminho);
+        let arquivo = ArquivoEspecialistas::abrir(&caminho, 1 << 20).unwrap();
+        let fonte = FonteArquivo::nova(arquivo.clone(), 0, DIM, locais).unwrap();
+        // O arquivo encolhe depois de aberto: toda leitura passa a falhar.
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&caminho)
+            .unwrap()
+            .set_len(10)
+            .unwrap();
+        fonte.adiantar(&[0, 1, 2]);
+        std::thread::scope(|s| {
+            for _ in 0..4 {
+                s.spawn(|| assert!(fonte.especialista(0).is_err()));
+            }
+        });
+        arquivo.aguardar_adiantamentos();
+        assert_eq!(arquivo.estatisticas().bytes_em_uso, 0);
+        std::fs::remove_file(&caminho).unwrap();
+    }
+
+    #[test]
+    fn orcamento_que_nao_cabe_um_ainda_entrega_a_todos() {
+        let caminho = caminho_temporario();
+        let locais = escrever_tres(&caminho);
+        let arquivo = ArquivoEspecialistas::abrir(&caminho, 100).unwrap();
+        let fonte = FonteArquivo::nova(arquivo.clone(), 0, DIM, locais).unwrap();
+        std::thread::scope(|s| {
+            for _ in 0..4 {
+                s.spawn(|| fonte.especialista(1).unwrap());
+            }
+        });
+        assert_eq!(arquivo.estatisticas().faltas, 4);
         std::fs::remove_file(&caminho).unwrap();
     }
 

@@ -2,7 +2,6 @@
 //! bytes, despejo do menos usado recentemente e contagem de acertos.
 
 use std::collections::{BTreeMap, HashMap};
-use std::sync::Arc;
 
 /// Chave de um especialista: camada e índice do especialista.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -40,13 +39,23 @@ impl Estatisticas {
     }
 }
 
-/// Cache de especialistas em RAM com orçamento de bytes e despejo LRU.
+/// Um especialista guardado.
 #[derive(Debug)]
-pub struct CacheEspecialistas {
+struct Entrada<V> {
+    valor: V,
+    bytes: usize,
+    ordem: u64,
+}
+
+/// Cache de especialistas em RAM com orçamento de bytes e despejo LRU.
+///
+/// Só guarda e conta; quem lê o especialista é o chamador, sem segurar o cache.
+#[derive(Debug)]
+pub struct CacheEspecialistas<V> {
     /// Orçamento máximo de bytes.
     orcamento: usize,
     /// Entradas guardadas, com a ordem de uso de cada uma.
-    entradas: HashMap<Chave, (Arc<[u8]>, u64)>,
+    entradas: HashMap<Chave, Entrada<V>>,
     /// Quantas vezes cada especialista foi pedido (acerto ou falta), para o
     /// perfil dos mais usados. Não conta adiantamentos.
     usos: HashMap<Chave, u64>,
@@ -58,7 +67,7 @@ pub struct CacheEspecialistas {
     estatisticas: Estatisticas,
 }
 
-impl CacheEspecialistas {
+impl<V: Clone> CacheEspecialistas<V> {
     /// Cria um cache vazio com o orçamento de bytes dado.
     pub fn novo(orcamento_bytes: usize) -> Self {
         Self {
@@ -71,70 +80,65 @@ impl CacheEspecialistas {
         }
     }
 
-    /// Busca um especialista, carregando-o se necessário.
-    ///
-    /// Em acerto, marca a entrada como a mais recente. Em falta, chama
-    /// `carregar`; se o pedaço for maior que o orçamento, devolve sem
-    /// guardar. Caso contrário, despeja os menos recentes até caber e
-    /// guarda. Se `carregar` falhar, nada muda além da falta contada.
-    pub fn obter<E>(
-        &mut self,
-        chave: Chave,
-        carregar: impl FnOnce() -> Result<Vec<u8>, E>,
-    ) -> Result<Arc<[u8]>, E> {
+    /// Conta um pedido do especialista, para o perfil dos mais usados.
+    pub fn contar_uso(&mut self, chave: Chave) {
         let usos = self.usos.entry(chave).or_insert(0);
         *usos = usos.saturating_add(1);
-        if let Some((dados, _)) = self.entradas.get(&chave) {
-            self.estatisticas.acertos = self.estatisticas.acertos.saturating_add(1);
-            let dados = Arc::clone(dados);
-            self.marcar_recente(chave);
-            return Ok(dados);
-        }
-
-        self.estatisticas.faltas = self.estatisticas.faltas.saturating_add(1);
-        let dados = carregar()?;
-        Ok(self.inserir(chave, dados))
     }
 
-    /// Guarda um especialista lido por adiantamento, sem contar acerto nem
-    /// falta. Devolve `false` (e não muda nada) se a chave já está no cache
-    /// ou se o pedaço é maior que o orçamento.
-    pub fn guardar(&mut self, chave: Chave, dados: Vec<u8>) -> bool {
-        if self.entradas.contains_key(&chave) || dados.len() > self.orcamento {
+    /// Entrega o especialista guardado e o marca como o mais recente. Conta
+    /// um acerto; se não está no cache, não conta nada.
+    pub fn pegar(&mut self, chave: Chave) -> Option<V> {
+        let valor = self.entradas.get(&chave)?.valor.clone();
+        self.estatisticas.acertos = self.estatisticas.acertos.saturating_add(1);
+        self.marcar_recente(chave);
+        Some(valor)
+    }
+
+    /// Conta uma falta: quem pediu teve de ler o especialista.
+    pub fn contar_falta(&mut self) {
+        self.estatisticas.faltas = self.estatisticas.faltas.saturating_add(1);
+    }
+
+    /// Guarda um especialista lido por adiantamento. Devolve `false` (e não
+    /// muda nada) nos mesmos casos de [`Self::guardar`].
+    pub fn guardar_adiantado(&mut self, chave: Chave, valor: V, bytes: usize) -> bool {
+        let guardou = self.guardar(chave, valor, bytes);
+        if guardou {
+            self.estatisticas.adiantados = self.estatisticas.adiantados.saturating_add(1);
+        }
+        guardou
+    }
+
+    /// Guarda um especialista de `bytes` bytes, despejando os menos recentes
+    /// até caber. Devolve `false` (e não muda nada) se a chave já está no
+    /// cache ou se ele sozinho passa do orçamento.
+    pub fn guardar(&mut self, chave: Chave, valor: V, bytes: usize) -> bool {
+        if self.entradas.contains_key(&chave) || bytes > self.orcamento {
             return false;
         }
-        self.inserir(chave, dados);
-        self.estatisticas.adiantados = self.estatisticas.adiantados.saturating_add(1);
-        true
-    }
-
-    /// Insere uma chave ausente, despejando os menos recentes até caber. Se
-    /// o pedaço é maior que o orçamento, devolve-o sem guardar.
-    fn inserir(&mut self, chave: Chave, dados: Vec<u8>) -> Arc<[u8]> {
-        let tamanho = dados.len();
-        if tamanho > self.orcamento {
-            return Arc::from(dados.into_boxed_slice());
-        }
-
-        while self.estatisticas.bytes_em_uso.saturating_add(tamanho) > self.orcamento {
+        while self.estatisticas.bytes_em_uso.saturating_add(bytes) > self.orcamento {
             let Some((_, despejada)) = self.ordem.pop_first() else {
                 break;
             };
-            if let Some((dados_despejados, _)) = self.entradas.remove(&despejada) {
-                self.estatisticas.bytes_em_uso = self
-                    .estatisticas
-                    .bytes_em_uso
-                    .saturating_sub(dados_despejados.len());
+            if let Some(saiu) = self.entradas.remove(&despejada) {
+                self.estatisticas.bytes_em_uso =
+                    self.estatisticas.bytes_em_uso.saturating_sub(saiu.bytes);
                 self.estatisticas.despejos = self.estatisticas.despejos.saturating_add(1);
             }
         }
-
         let ordem = self.proxima_ordem();
         self.ordem.insert(ordem, chave);
-        self.estatisticas.bytes_em_uso = self.estatisticas.bytes_em_uso.saturating_add(tamanho);
-        let arco: Arc<[u8]> = Arc::from(dados.into_boxed_slice());
-        self.entradas.insert(chave, (Arc::clone(&arco), ordem));
-        arco
+        self.estatisticas.bytes_em_uso = self.estatisticas.bytes_em_uso.saturating_add(bytes);
+        self.entradas.insert(
+            chave,
+            Entrada {
+                valor,
+                bytes,
+                ordem,
+            },
+        );
+        true
     }
 
     /// Devolve as estatísticas atuais do cache.
@@ -175,8 +179,8 @@ impl CacheEspecialistas {
                 let nova = self.proximo;
                 self.proximo = self.proximo.saturating_add(1);
                 self.ordem.insert(nova, chave);
-                if let Some((_, ordem)) = self.entradas.get_mut(&chave) {
-                    *ordem = nova;
+                if let Some(entrada) = self.entradas.get_mut(&chave) {
+                    entrada.ordem = nova;
                 }
             }
         }
@@ -187,13 +191,12 @@ impl CacheEspecialistas {
 
     /// Marca a entrada como a mais recentemente usada.
     fn marcar_recente(&mut self, chave: Chave) {
-        if let Some((_, ordem_antiga)) = self.entradas.get(&chave) {
-            let ordem_antiga = *ordem_antiga;
-            self.ordem.remove(&ordem_antiga);
+        if let Some(entrada) = self.entradas.get(&chave) {
+            self.ordem.remove(&entrada.ordem);
             let ordem = self.proxima_ordem();
             self.ordem.insert(ordem, chave);
-            if let Some((_, ordem_nova)) = self.entradas.get_mut(&chave) {
-                *ordem_nova = ordem;
+            if let Some(entrada) = self.entradas.get_mut(&chave) {
+                entrada.ordem = ordem;
             }
         }
     }
@@ -210,76 +213,67 @@ mod testes {
         }
     }
 
+    /// Pede como o motor pede: conta o uso e, se não está guardado, a falta.
+    fn pedir(cache: &mut CacheEspecialistas<u8>, chave: Chave, valor: u8, bytes: usize) -> u8 {
+        cache.contar_uso(chave);
+        if let Some(guardado) = cache.pegar(chave) {
+            return guardado;
+        }
+        cache.contar_falta();
+        cache.guardar(chave, valor, bytes);
+        valor
+    }
+
     #[test]
     fn acerto_e_falta_contados() {
         let mut cache = CacheEspecialistas::novo(1024);
         let a = chave(0, 1);
-        let _ = cache.obter(a, || Ok::<_, ()>(vec![1u8; 10])).unwrap();
-        let _ = cache.obter(a, || Ok::<_, ()>(vec![2u8; 10])).unwrap();
+        assert_eq!(pedir(&mut cache, a, 1, 10), 1);
+        assert_eq!(pedir(&mut cache, a, 2, 10), 1);
         let stats = cache.estatisticas();
-        assert_eq!(stats.acertos, 1);
-        assert_eq!(stats.faltas, 1);
-        assert_eq!(stats.bytes_em_uso, 10);
-        assert!((0.0..=1.0).contains(&stats.taxa_de_acerto()));
+        assert_eq!(
+            (stats.acertos, stats.faltas, stats.bytes_em_uso),
+            (1, 1, 10)
+        );
+        assert_eq!(stats.taxa_de_acerto(), 0.5);
+        assert_eq!(cache.usos(), vec![(a, 2)]);
     }
 
     #[test]
     fn despejo_do_menos_recente() {
         let mut cache = CacheEspecialistas::novo(20);
-        let a = chave(0, 1);
-        let b = chave(0, 2);
-        let c = chave(0, 3);
-        let _ = cache.obter(a, || Ok::<_, ()>(vec![1u8; 10])).unwrap();
-        let _ = cache.obter(b, || Ok::<_, ()>(vec![2u8; 10])).unwrap();
-        let _ = cache.obter(a, || Ok::<_, ()>(vec![3u8; 10])).unwrap();
-        let _ = cache.obter(c, || Ok::<_, ()>(vec![4u8; 10])).unwrap();
-        assert!(cache.contem(a));
-        assert!(!cache.contem(b));
-        assert!(cache.contem(c));
+        let (a, b, c) = (chave(0, 1), chave(0, 2), chave(0, 3));
+        for quem in [a, b, a, c] {
+            pedir(&mut cache, quem, 1, 10);
+        }
+        assert!(cache.contem(a) && !cache.contem(b) && cache.contem(c));
         assert_eq!(cache.estatisticas().bytes_em_uso, 20);
         assert_eq!(cache.estatisticas().despejos, 1);
     }
 
     #[test]
-    fn pedaco_maior_que_orcamento_nao_e_guardado() {
+    fn maior_que_o_orcamento_ou_repetido_nao_muda_nada() {
         let mut cache = CacheEspecialistas::novo(10);
-        let a = chave(0, 1);
-        let _ = cache.obter(a, || Ok::<_, ()>(vec![1u8; 5])).unwrap();
-        let b = chave(0, 2);
-        let dados = cache.obter(b, || Ok::<_, ()>(vec![2u8; 11])).unwrap();
-        assert_eq!(dados.len(), 11);
-        assert!(!cache.contem(b));
-        assert!(cache.contem(a));
-        assert_eq!(cache.estatisticas().despejos, 0);
-        assert_eq!(cache.estatisticas().bytes_em_uso, 5);
-    }
-
-    #[test]
-    fn erro_do_carregador_nao_altera_cache() {
-        let mut cache = CacheEspecialistas::novo(30);
-        let a = chave(0, 1);
-        let _ = cache.obter(a, || Ok::<_, ()>(vec![1u8; 10])).unwrap();
+        let (a, b) = (chave(0, 1), chave(0, 2));
+        assert!(cache.guardar(a, 1, 5));
         let antes = cache.estatisticas();
-        let b = chave(0, 2);
-        let resultado: Result<Arc<[u8]>, &str> = cache.obter(b, || Err("falhou"));
-        assert_eq!(resultado.unwrap_err(), "falhou");
-        assert!(!cache.contem(b));
-        assert!(cache.contem(a));
-        let depois = cache.estatisticas();
-        assert_eq!(depois.acertos, antes.acertos);
-        assert_eq!(depois.faltas, antes.faltas + 1);
-        assert_eq!(depois.despejos, antes.despejos);
-        assert_eq!(depois.bytes_em_uso, antes.bytes_em_uso);
+        assert!(!cache.guardar(b, 2, 11));
+        assert!(!cache.guardar_adiantado(a, 3, 5));
+        assert_eq!(cache.estatisticas(), antes);
+        assert_eq!(cache.pegar(a), Some(1));
+        assert_eq!(cache.pegar(b), None);
+        assert!(cache.guardar_adiantado(b, 2, 5));
+        assert_eq!(cache.estatisticas().adiantados, 1);
     }
 
     #[test]
     fn contador_no_fim_renumera_sem_perder_a_ordem() {
         let mut cache = CacheEspecialistas::novo(20);
         let (a, b, c) = (chave(0, 1), chave(0, 2), chave(0, 3));
-        let _ = cache.obter(a, || Ok::<_, ()>(vec![1u8; 10])).unwrap();
+        cache.guardar(a, 1, 10);
         cache.proximo = u64::MAX;
-        let _ = cache.obter(b, || Ok::<_, ()>(vec![2u8; 10])).unwrap();
-        let _ = cache.obter(c, || Ok::<_, ()>(vec![3u8; 10])).unwrap();
+        cache.guardar(b, 2, 10);
+        cache.guardar(c, 3, 10);
         assert!(!cache.contem(a));
         assert!(cache.contem(b) && cache.contem(c));
         assert_eq!(cache.entradas.len(), cache.ordem.len());
@@ -300,19 +294,16 @@ mod testes {
             let camada = (xorshift() % 8) as u16;
             let especialista = (xorshift() % 8) as u16;
             let tamanho = 1 + (usize::from(camada) * 8 + usize::from(especialista)) * 15;
-            let _ = cache
-                .obter(chave(camada, especialista), move || {
-                    Ok::<_, ()>(vec![0u8; tamanho])
-                })
-                .unwrap();
+            pedir(&mut cache, chave(camada, especialista), 0, tamanho);
             let stats = cache.estatisticas();
             assert!(stats.bytes_em_uso <= 8000);
-            let soma: usize = cache.entradas.values().map(|(d, _)| d.len()).sum();
+            let soma: usize = cache.entradas.values().map(|e| e.bytes).sum();
             assert_eq!(soma, stats.bytes_em_uso);
             assert_eq!(cache.entradas.len(), cache.ordem.len());
-            assert!(cache.ordem.values().all(|c| cache.entradas.contains_key(c)));
-            assert!(cache.ordem.iter().all(|(o, c)| cache.entradas[c].1 == *o));
-            assert!((0.0..=1.0).contains(&stats.taxa_de_acerto()));
+            assert!(cache
+                .ordem
+                .iter()
+                .all(|(o, c)| cache.entradas[c].ordem == *o));
         }
         let stats = cache.estatisticas();
         assert_eq!(stats.acertos + stats.faltas, 10_000);
