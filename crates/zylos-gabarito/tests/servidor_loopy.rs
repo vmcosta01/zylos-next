@@ -470,12 +470,13 @@ fn pedidos_ao_mesmo_tempo_tem_a_mesma_resposta_de_um_por_vez() {
         .com_juntas(3);
     let escuta = TcpListener::bind("127.0.0.1:0").unwrap();
     let porta = escuta.local_addr().unwrap().port();
+    let longo = "uma frase que se repete e muda ".repeat(20);
     let textos = [
         "Oi",
         "Tudo bem?",
         "Qual a capital?",
         "Conte até dez",
-        "a b c",
+        longo.as_str(),
     ];
     let pedir = |i: usize| {
         let pedido = json!({

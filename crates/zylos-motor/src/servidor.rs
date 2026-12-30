@@ -14,7 +14,7 @@ use crate::especular::PesosMtpMotor;
 use crate::guarda::Guarda;
 use crate::leitura::{self, Opcoes};
 use crate::passada::ErroPassada;
-use crate::prefixo::{ler_com_prefixo, CachePrefixo, Fim, ESPACO_PADRAO, PASSO_PADRAO};
+use crate::prefixo::{CachePrefixo, Fim, Leitura, ESPACO_PADRAO, PASSO_PADRAO};
 use crate::tabela_ple::TabelaPle;
 use crate::tokenizador::Tokenizador;
 use crate::tronco::{EstadoMotor, ModeloMotor};
@@ -56,6 +56,16 @@ pub trait Gerador {
     /// palavra seguinte à última. O que ficar guardado da leitura só serve
     /// a outro pedido do mesmo `dono`; sem dono, nada é guardado.
     fn comecar(&mut self, dono: Option<&str>, tokens: &[u32]) -> Result<Vec<f32>, ErroServidor>;
+    /// Como [`Gerador::comecar`] numa vaga solta, em partes de até `max` palavras: devolve
+    /// nada enquanto falta ler, e aí é chamado de novo com o mesmo pedido.
+    fn ler_parte(
+        &mut self,
+        dono: Option<&str>,
+        tokens: &[u32],
+        _max: usize,
+    ) -> Result<Option<Vec<f32>>, ErroServidor> {
+        self.comecar(dono, tokens).map(Some)
+    }
     /// Acrescenta `token` e devolve os logits da palavra seguinte.
     fn avancar(&mut self, token: u32) -> Result<Vec<f32>, ErroServidor>;
     /// A resposta acabou: guarda o ponto em que a conversa ficou, para a próxima pergunta
@@ -133,6 +143,8 @@ struct Conversa {
     estado: EstadoMotor,
     tokens: Vec<u32>,
     reaproveitadas: usize,
+    /// O pedido, enquanto não foi lido até o fim.
+    lendo: Option<Leitura>,
 }
 
 impl Conversa {
@@ -141,6 +153,7 @@ impl Conversa {
             estado: molde.clone(),
             tokens: Vec::new(),
             reaproveitadas: 0,
+            lendo: None,
         }
     }
 }
@@ -248,39 +261,56 @@ impl GeradorTronco {
 
 impl Gerador for GeradorTronco {
     fn comecar(&mut self, dono: Option<&str>, tokens: &[u32]) -> Result<Vec<f32>, ErroServidor> {
-        if tokens.is_empty() {
-            return Err(ErroServidor::Pedido("conversa vazia".into()));
-        }
         self.zerar();
-        if let Some(dono) = dono {
-            self.trazer_do_ssd(dono, tokens);
+        loop {
+            if let Some(logits) = self.ler_parte(dono, tokens, usize::MAX)? {
+                return Ok(logits);
+            }
         }
-        // Sem dono, a leitura usa um cache só dela, que não guarda nada.
-        let mut nenhum = CachePrefixo::novo(PASSO_PADRAO, ESPACO_PADRAO, 0)?;
-        let (dono, comecos) = match dono {
-            Some(dono) => (dono, &mut self.comecos),
-            None => ("", &mut nenhum),
+    }
+
+    fn ler_parte(
+        &mut self,
+        dono: Option<&str>,
+        tokens: &[u32],
+        max: usize,
+    ) -> Result<Option<Vec<f32>>, ErroServidor> {
+        let mut leitura = match self.vagas[self.atual].lendo.take() {
+            Some(aberta) => aberta,
+            None => {
+                if tokens.is_empty() {
+                    return Err(ErroServidor::Pedido("conversa vazia".into()));
+                }
+                if let Some(dono) = dono {
+                    self.trazer_do_ssd(dono, tokens);
+                }
+                Leitura::abrir(&self.molde, &mut self.comecos, dono, tokens)
+            }
         };
         let ple = &self.ple;
-        let (estado, fim, reaproveitadas) = ler_com_prefixo(
+        let fim = leitura.continuar(
             &self.modelo,
-            &self.molde,
-            comecos,
-            dono,
-            tokens,
+            &mut self.comecos,
             |trecho| trecho.map(|pos| ple.entrada(tokens, pos)).collect(),
+            max,
             self.opcoes,
         )?;
+        self.gravar_tirados();
+        let Some(fim) = fim else {
+            self.vagas[self.atual].lendo = Some(leitura);
+            return Ok(None);
+        };
+        let (estado, tokens, reaproveitadas) = leitura.fechar();
         self.vagas[self.atual] = Conversa {
             estado,
-            tokens: tokens.to_vec(),
+            tokens,
             reaproveitadas,
+            lendo: None,
         };
         if let Some(a) = &mut self.adiante {
-            a.comecar(Some(fim.h_nextn.clone()));
+            a.comecar(Some(fim.h_nextn));
         }
-        self.gravar_tirados();
-        Ok(fim.logits)
+        Ok(Some(fim.logits))
     }
 
     fn avancar(&mut self, token: u32) -> Result<Vec<f32>, ErroServidor> {
@@ -353,6 +383,9 @@ impl Gerador for GeradorTronco {
 
     fn esquecer(&mut self, dono: &str, conversa: Option<&str>) -> Result<(), ErroServidor> {
         self.comecos.esquecer(dono);
+        for leitura in self.vagas.iter_mut().filter_map(|c| c.lendo.as_mut()) {
+            leitura.esquecer(dono);
+        }
         if let Some(guarda) = &self.guarda {
             guarda
                 .apagar(dono, conversa)

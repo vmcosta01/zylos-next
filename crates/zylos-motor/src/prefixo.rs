@@ -308,6 +308,95 @@ fn comeco_igual(a: &[u32], b: &[u32]) -> usize {
     a.iter().zip(b).take_while(|(x, y)| x == y).count()
 }
 
+/// A leitura de um pedido, que pode ser feita em partes.
+pub(crate) struct Leitura {
+    /// De quem são os pontos guardados no caminho; sem dono, nada é guardado.
+    dono: Option<String>,
+    prompt: Vec<u32>,
+    estado: EstadoMotor,
+    lidas: usize,
+    reaproveitadas: usize,
+    /// Onde ainda guardar um ponto, em ordem.
+    paradas: VecDeque<usize>,
+}
+
+impl Leitura {
+    /// Começa a ler `prompt`, retomando do ponto mais fundo do dono que serve. `molde` é um
+    /// estado zerado do modelo.
+    pub(crate) fn abrir(
+        molde: &EstadoMotor,
+        cache: &mut CachePrefixo,
+        dono: Option<&str>,
+        prompt: &[u32],
+    ) -> Self {
+        let (inicio, estado) = dono
+            .and_then(|dono| cache.buscar(dono, prompt))
+            .unwrap_or_else(|| (0, molde.clone()));
+        let paradas = dono.map(|dono| cache.paradas(dono, prompt, inicio));
+        Self {
+            dono: dono.map(str::to_string),
+            prompt: prompt.to_vec(),
+            estado,
+            lidas: inicio,
+            reaproveitadas: inicio,
+            paradas: paradas.into_iter().flatten().collect(),
+        }
+    }
+
+    /// Lê até `max` palavras (pelo menos 1). Devolve o fim da leitura quando ela acaba.
+    ///
+    /// `ples` dá a entrada PLE de cada palavra de um trecho do prompt.
+    pub(crate) fn continuar<E: From<ErroPassada>>(
+        &mut self,
+        m: &ModeloMotor,
+        cache: &mut CachePrefixo,
+        mut ples: impl FnMut(Range<usize>) -> Result<Vec<Option<Vec<f32>>>, E>,
+        max: usize,
+        opcoes: Opcoes,
+    ) -> Result<Option<FimDaLeitura>, E> {
+        let total = self.prompt.len();
+        let parada = self.paradas.front().copied();
+        let ate = parada
+            .unwrap_or(total)
+            .min(self.lidas.saturating_add(max.max(1)));
+        let trecho = self.lidas..ate;
+        let tokens: Vec<usize> = self.prompt[trecho.clone()]
+            .iter()
+            .map(|&t| t as usize)
+            .collect();
+        let embs = ples(trecho)?;
+        let embs: Vec<Option<&[f32]>> = embs.iter().map(Option::as_deref).collect();
+        let fim = leitura::ler(m, &mut self.estado, &tokens, self.lidas, &embs, opcoes)?;
+        self.lidas = ate;
+        if parada == Some(ate) {
+            self.paradas.pop_front();
+            if let Some(dono) = &self.dono {
+                cache.guardar(dono, &self.prompt[..ate], &self.estado);
+            }
+        }
+        // As paradas ficam antes do fim, então a última parte nunca é uma delas.
+        if ate < total {
+            return Ok(None);
+        }
+        if let Some(dono) = &self.dono {
+            cache.lembrar(dono, &self.prompt);
+        }
+        Ok(Some(fim))
+    }
+
+    /// Não guarda mais nada para `dono`.
+    pub(crate) fn esquecer(&mut self, dono: &str) {
+        if self.dono.as_deref() == Some(dono) {
+            self.dono = None;
+        }
+    }
+
+    /// O estado, as palavras lidas e quantas vieram do cache.
+    pub(crate) fn fechar(self) -> (EstadoMotor, Vec<u32>, usize) {
+        (self.estado, self.prompt, self.reaproveitadas)
+    }
+}
+
 /// Lê `prompt` numa conversa nova usando o cache: retoma do ponto mais fundo que serve,
 /// lê o resto em blocos e guarda um ponto em cada parada.
 ///
@@ -326,26 +415,14 @@ pub fn ler_com_prefixo<E: From<ErroPassada>>(
     mut ples: impl FnMut(Range<usize>) -> Result<Vec<Option<Vec<f32>>>, E>,
     opcoes: Opcoes,
 ) -> Result<(EstadoMotor, FimDaLeitura, usize), E> {
-    let (inicio, mut e) = cache
-        .buscar(dono, prompt)
-        .unwrap_or_else(|| (0, molde.clone()));
-    let tokens: Vec<usize> = prompt.iter().map(|&t| t as usize).collect();
-    let mut ler = |e: &mut EstadoMotor, trecho: Range<usize>| -> Result<FimDaLeitura, E> {
-        let embs = ples(trecho.clone())?;
-        let embs: Vec<Option<&[f32]>> = embs.iter().map(Option::as_deref).collect();
-        let inicio = trecho.start;
-        Ok(leitura::ler(m, e, &tokens[trecho], inicio, &embs, opcoes)?)
+    let mut leitura = Leitura::abrir(molde, cache, Some(dono), prompt);
+    let fim = loop {
+        if let Some(fim) = leitura.continuar(m, cache, &mut ples, usize::MAX, opcoes)? {
+            break fim;
+        }
     };
-    let mut lidas = inicio;
-    for parada in cache.paradas(dono, prompt, inicio) {
-        ler(&mut e, lidas..parada)?;
-        cache.guardar(dono, &prompt[..parada], &e);
-        lidas = parada;
-    }
-    // As paradas ficam antes do fim, então sempre sobra o que ler aqui.
-    let fim = ler(&mut e, lidas..tokens.len())?;
-    cache.lembrar(dono, prompt);
-    Ok((e, fim, inicio))
+    let (estado, _, reaproveitadas) = leitura.fechar();
+    Ok((estado, fim, reaproveitadas))
 }
 
 #[cfg(test)]

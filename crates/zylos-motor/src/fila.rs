@@ -3,9 +3,10 @@
 //! outro qualquer. A cada passada, a fila junta as palavras que os pedidos em andamento
 //! querem escrever, e os pesos saem da RAM uma vez para todos.
 //!
-//! Ler um pedido ainda ocupa o motor até o fim; entre uma leitura e outra, quem já está
-//! escrevendo avança uma palavra.
+//! Os pedidos são lidos em partes, que se alternam com a escrita: enquanto há quem leia e
+//! quem escreva, cada lado fica com metade do tempo.
 
+use crate::leitura::BLOCO_PADRAO;
 use crate::servidor::{ErroServidor, Gerador};
 use serde_json::Value;
 use std::collections::VecDeque;
@@ -17,6 +18,13 @@ const PARADO: Duration = Duration::from_secs(600);
 /// Quanto a passada espera por quem está escolhendo a próxima palavra. Uma passada leva
 /// uns 200 ms; escolher a palavra, uns poucos.
 const JUNTAR: Duration = Duration::from_millis(10);
+
+/// Palavras por parte da leitura, quando outra conversa está escrevendo ou lendo. Partes
+/// maiores rendem um pouco mais, e quem escreve para por mais tempo.
+const PARTE: usize = 32;
+/// Um pedido que começa com estas tantas palavras de outro do mesmo dono, que está sendo
+/// lido, espera por ele para aproveitar o que ficar guardado.
+const COMUNS: usize = 64;
 
 /// O que o motor diz depois de ler ou de escrever.
 #[derive(Default)]
@@ -148,6 +156,26 @@ impl Gerador for Remoto<'_> {
     }
 }
 
+/// Um pedido que o motor ainda não leu até o fim.
+struct ALer {
+    dono: Option<String>,
+    tokens: Vec<u32>,
+    resposta: Resposta,
+    comecou: bool,
+}
+
+impl ALer {
+    /// Se vale mais esperar a leitura de `outro` do que ler as mesmas palavras.
+    fn espera_por(&self, outro: &Self) -> bool {
+        !self.comecou
+            && outro.comecou
+            && self.dono.is_some()
+            && self.dono == outro.dono
+            && self.tokens.len() > COMUNS
+            && outro.tokens.starts_with(&self.tokens[..COMUNS])
+    }
+}
+
 /// Uma vaga ocupada.
 struct Vaga {
     dono: Option<String>,
@@ -158,8 +186,12 @@ struct Vaga {
 struct Fila<'g> {
     gerador: &'g mut dyn Gerador,
     vagas: Vec<Option<Vaga>>,
-    /// Pedidos que ainda não foram lidos, por ordem de chegada.
-    esperando: VecDeque<(Option<String>, Vec<u32>, Resposta)>,
+    /// Pedidos à espera de vaga, por ordem de chegada.
+    esperando: VecDeque<ALer>,
+    /// Vagas cujo pedido está sendo lido, na ordem da vez.
+    lendo: VecDeque<(usize, ALer)>,
+    /// Até quando a vez é de quem escreve.
+    vez_da_escrita: Instant,
     /// Palavras para a próxima passada.
     prontas: Vec<(usize, u32, Resposta)>,
 }
@@ -167,7 +199,12 @@ struct Fila<'g> {
 impl Fila<'_> {
     fn receber(&mut self, recado: Recado) {
         match recado {
-            Recado::Comecar(dono, tokens, r) => self.esperando.push_back((dono, tokens, r)),
+            Recado::Comecar(dono, tokens, resposta) => self.esperando.push_back(ALer {
+                dono,
+                tokens,
+                resposta,
+                comecou: false,
+            }),
             Recado::Avancar(vaga, token, r) => self.prontas.push((vaga, token, r)),
             Recado::Terminar(vaga, dono, conversa, r) => {
                 let esquecida = self.vagas[vaga].as_ref().is_none_or(|v| v.esquecida);
@@ -204,35 +241,55 @@ impl Fila<'_> {
         }
     }
 
-    fn ocupadas(&self) -> usize {
-        self.vagas.iter().flatten().count()
+    /// Quantas conversas já foram lidas e estão escrevendo.
+    fn escrevendo(&self) -> usize {
+        self.vagas.iter().flatten().count() - self.lendo.len()
     }
 
-    fn pode_ler(&self) -> bool {
-        !self.esperando.is_empty() && self.ocupadas() < self.vagas.len()
-    }
-
-    /// Lê o pedido que espera há mais tempo, se houver vaga.
-    fn ler_um(&mut self) {
-        let Some(vaga) = self.vagas.iter().position(Option::is_none) else {
-            return;
-        };
-        let Some((dono, tokens, r)) = self.esperando.pop_front() else {
-            return;
-        };
-        self.gerador.trocar(vaga);
-        let lido = self.gerador.comecar(dono.as_deref(), &tokens);
-        let passo = lido.map(|logits| self.passo(vaga, logits));
-        let deu_certo = passo.is_ok();
-        // Quem desistiu no meio da leitura não vai soltar a vaga.
-        if r.send(passo).is_ok() && deu_certo {
-            self.vagas[vaga] = Some(Vaga {
-                dono,
-                esquecida: false,
-            });
-        } else {
-            self.gerador.soltar();
+    /// Dá as vagas livres a quem espera há mais tempo.
+    fn dar_vagas(&mut self) {
+        for (i, vaga) in self.vagas.iter_mut().enumerate() {
+            if vaga.is_none() {
+                let Some(pedido) = self.esperando.pop_front() else {
+                    return;
+                };
+                *vaga = Some(Vaga {
+                    dono: pedido.dono.clone(),
+                    esquecida: false,
+                });
+                self.lendo.push_back((i, pedido));
+            }
         }
+    }
+
+    /// Lê uma parte do pedido da vez.
+    fn ler_um(&mut self) {
+        let livre = |(_, p): &(usize, ALer)| !self.lendo.iter().any(|(_, o)| p.espera_por(o));
+        let Some(da_vez) = self.lendo.iter().position(livre) else {
+            return;
+        };
+        let sozinha = self.lendo.len() == 1 && self.escrevendo() == 0;
+        let max = if sozinha { BLOCO_PADRAO } else { PARTE };
+        let Some((vaga, mut pedido)) = self.lendo.remove(da_vez) else {
+            return;
+        };
+        pedido.comecou = true;
+        let inicio = Instant::now();
+        self.gerador.trocar(vaga);
+        let lido = self
+            .gerador
+            .ler_parte(pedido.dono.as_deref(), &pedido.tokens, max);
+        self.vez_da_escrita = Instant::now() + inicio.elapsed();
+        let passo = match lido {
+            Ok(None) => return self.lendo.push_back((vaga, pedido)),
+            Ok(Some(logits)) => Ok(self.passo(vaga, logits)),
+            Err(e) => {
+                self.gerador.soltar();
+                self.vagas[vaga] = None;
+                Err(e)
+            }
+        };
+        let _ = pedido.resposta.send(passo);
     }
 
     /// Escreve numa passada só as palavras prontas.
@@ -267,17 +324,20 @@ pub(crate) fn rodar(
         gerador,
         vagas: std::iter::repeat_with(|| None).take(vagas).collect(),
         esperando: VecDeque::new(),
+        lendo: VecDeque::new(),
+        vez_da_escrita: Instant::now(),
         prontas: Vec::new(),
     };
     let mut descansou = true;
     loop {
+        fila.dar_vagas();
         // Desde quando há o que fazer, à espera de quem está escolhendo a palavra.
         let mut desde = None;
         loop {
-            let ha_trabalho = !fila.prontas.is_empty() || fila.pode_ler();
+            let ha_trabalho = !fila.prontas.is_empty() || !fila.lendo.is_empty();
             let espera = if !ha_trabalho {
                 PARADO
-            } else if fila.prontas.len() >= fila.ocupadas() {
+            } else if fila.prontas.len() >= fila.escrevendo() {
                 Duration::ZERO
             } else {
                 JUNTAR.saturating_sub(desde.get_or_insert_with(Instant::now).elapsed())
@@ -287,13 +347,14 @@ pub(crate) fn rodar(
                     descansou = false;
                     let acabou = matches!(recado, Recado::Fechou);
                     fila.receber(recado);
+                    fila.dar_vagas();
                     if acabou {
                         fechou();
                     }
                 }
                 Err(RecvTimeoutError::Timeout) if ha_trabalho => break,
                 Err(RecvTimeoutError::Timeout) => {
-                    if !descansou && fila.ocupadas() == 0 {
+                    if !descansou && fila.escrevendo() == 0 {
                         fila.gerador.descansar();
                         descansou = true;
                     }
@@ -301,10 +362,11 @@ pub(crate) fn rodar(
                 Err(RecvTimeoutError::Disconnected) => return,
             }
         }
-        if !fila.prontas.is_empty() {
+        let escreveu = !fila.prontas.is_empty();
+        if escreveu {
             fila.escrever();
         }
-        if fila.pode_ler() {
+        if !escreveu || Instant::now() >= fila.vez_da_escrita {
             fila.ler_um();
         }
     }
@@ -320,6 +382,8 @@ mod testes {
         atual: usize,
         passadas: Vec<usize>,
         guardadas: Vec<String>,
+        /// Palavras lidas em cada parte, e zero em cada passada de escrita.
+        ordem: Vec<usize>,
     }
 
     impl Falso {
@@ -329,6 +393,7 @@ mod testes {
                 atual: 0,
                 passadas: Vec::new(),
                 guardadas: Vec::new(),
+                ordem: Vec::new(),
             }
         }
 
@@ -345,6 +410,23 @@ mod testes {
             }
             self.vagas[self.atual] = tokens.to_vec();
             Ok(self.soma())
+        }
+        fn ler_parte(
+            &mut self,
+            dono: Option<&str>,
+            tokens: &[u32],
+            max: usize,
+        ) -> Result<Option<Vec<f32>>, ErroServidor> {
+            if tokens.is_empty() {
+                return self.comecar(dono, tokens).map(Some);
+            }
+            let lidas = self.vagas[self.atual].len();
+            let ate = tokens.len().min(lidas + max);
+            self.ordem.push(ate - lidas);
+            // Ler demora, para haver uma vez da escrita.
+            std::thread::sleep(Duration::from_millis(2));
+            self.vagas[self.atual].extend(&tokens[lidas..ate]);
+            Ok((ate == tokens.len()).then(|| self.soma()))
         }
         fn avancar(&mut self, token: u32) -> Result<Vec<f32>, ErroServidor> {
             self.vagas[self.atual].push(token);
@@ -370,6 +452,7 @@ mod testes {
             pedidos: &[(usize, u32)],
         ) -> Result<Vec<Vec<f32>>, ErroServidor> {
             self.passadas.push(pedidos.len());
+            self.ordem.push(0);
             pedidos
                 .iter()
                 .map(|&(vaga, token)| {
@@ -441,6 +524,50 @@ mod testes {
             bia.terminar("bia", None);
         });
         assert_eq!(falso.guardadas, ["bia"]);
+    }
+
+    #[test]
+    fn pedido_longo_nao_para_quem_escreve() {
+        let falso = com_fila(2, |canal| {
+            let mut a = Remoto::novo(&canal);
+            a.comecar(None, &[1]).unwrap();
+            std::thread::scope(|s| {
+                s.spawn(|| Remoto::novo(&canal).comecar(None, &[1; 2000]).unwrap());
+                (0..400).for_each(|_| drop(a.avancar(1).unwrap()));
+            });
+        });
+        let primeira = falso.ordem.iter().position(|&n| n == PARTE).unwrap();
+        let ultima = falso.ordem.iter().rposition(|&n| n == PARTE).unwrap();
+        let escritas = falso.ordem[primeira..ultima].iter().filter(|&&n| n == 0);
+        assert!(escritas.count() > 20, "a escrita parou durante a leitura");
+    }
+
+    #[test]
+    fn comeco_igual_do_mesmo_dono_e_lido_um_de_cada_vez() {
+        let ler = |donos: [&'static str; 2]| {
+            com_fila(3, |canal| {
+                // Segura o motor até os dois pedidos estarem na fila.
+                let (solta, espera) = mpsc::channel::<()>();
+                let parado = Recado::Outro(Box::new(move |_| espera.recv().unwrap()));
+                canal.send(parado).unwrap();
+                let (envia, recebe) = mpsc::channel();
+                for (dono, fim) in donos.into_iter().zip([1, 2]) {
+                    let mut tokens = vec![0; 100];
+                    tokens.push(fim);
+                    let dono = Some(dono.to_string());
+                    let recado = Recado::Comecar(dono, tokens, envia.clone());
+                    canal.send(recado).unwrap();
+                }
+                solta.send(()).unwrap();
+                recebe.recv().unwrap().unwrap();
+                recebe.recv().unwrap().unwrap();
+            })
+        };
+        let (resto, p) = (101 % PARTE, PARTE);
+        // Outro dono não aproveita nada, então os dois andam juntos.
+        assert_eq!(ler(["ana", "bia"]).ordem, [p, p, p, p, p, p, resto, resto]);
+        // O segundo só começa depois do primeiro.
+        assert_eq!(ler(["ana", "ana"]).ordem, [p, p, p, resto, p, p, p, resto]);
     }
 
     #[test]
