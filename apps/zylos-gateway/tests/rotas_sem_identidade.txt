@@ -49,10 +49,6 @@ zylos-live-comm/skills_api::get_skill  # catálogo: route_layer admin_da_instala
 zylos-live-comm/skills_api::run_eval  # POST: route_layer admin_da_instalacao_para_mudar (só quem administra a instalação)
 zylos-live-comm/cockpit::health_handler  # saúde, sem dados de tenant
 # Servidores que não são o gateway nem são montados nele:
-zylos-live-comm/gateway::health_live  # servidor avulso do zylos-live-comm (não usado pelos apps); saúde
-zylos-live-comm/gateway::health_ready  # idem; prontidão
-zylos-live-comm/gateway::openapi_json  # idem; documento OpenAPI público
-zylos-live-comm/gateway::openapi_yaml  # idem; documento OpenAPI público
 zylos-daemon/main::handler_estado  # daemon local (sem tenant), só leitura, trava só desta máquina (local_guard)
 zylos-daemon/terminais_api::visto  # daemon local (sem tenant), trava só desta máquina (local_guard); o gateway repassa só com IdentidadeAdmin
 zylos-daemon/terminais_api::tamanho  # daemon local (sem tenant), trava só desta máquina (local_guard); o gateway repassa só com IdentidadeAdmin
