@@ -1279,6 +1279,8 @@ dialog.janela.cmd-palette-overlay {
   .toast-container { top: 4rem; left: var(--space-4); width: auto; }
   /* Nenhum aviso pode cobrir o botão Parar do controle. */
   :root:has(.cel-controle) .toast-container { top: auto; bottom: calc(5rem + env(safe-area-inset-bottom)); }
+  /* Com a tela do PC aberta, os botões dela ficam embaixo: o aviso vai para o alto. */
+  :root:has(.pc-tela) .toast-container { top: calc(var(--space-2) + env(safe-area-inset-top)); bottom: auto; }
 }
 
 @keyframes toast-enter {

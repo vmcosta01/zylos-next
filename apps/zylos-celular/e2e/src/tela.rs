@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{ensure, Result};
-use zylos_ferramentas::mobile::Elemento;
+use zylos_ferramentas::mobile::{achar, Alvo, Elemento};
 use zylos_gateway::celular::maos::Maos;
 use zylos_gateway::celular::tela::{Computador, Permissao};
 use zylos_gateway::celular::video::Compressor;
@@ -170,6 +170,11 @@ impl Pc {
             .store
             .definir_pasta(&self.tenant, pasta.path().to_str())
             .map_err(no_banco)?;
+        // O aviso de conexão perdida só sai com um toque, e pode estar por cima dos botões.
+        let fechar = Alvo::Texto("Fechar notificação".into());
+        if let Some(x) = achar(&adb::tela().await?, &fechar) {
+            adb::tocar_em(x.centro()).await?;
+        }
         adb::tocar("Já escolhi").await?;
         adb::tocar(&format!("Baixar {NOME}")).await?;
         adb::esperar_texto("Confirme que é você", LENTO).await?;
