@@ -4969,6 +4969,45 @@ fn com_tocar() -> (Registro, Arc<Mutex<Vec<String>>>) {
     (r, feitas)
 }
 
+/// 93.22: os avisos do texto acompanham o pedido que já existe e nunca criam um.
+#[tokio::test]
+async fn avisos_do_texto_vao_no_pedido_de_aprovacao() {
+    for (efeito, espera) in [
+        (Efeito::Irreversivel, EstadoExecucao::AguardandoAprovacao),
+        (Efeito::EscritaLocal, EstadoExecucao::Concluida),
+    ] {
+        let (mut r, _) = com_tocar();
+        r.registrar(TocarCelular {
+            perfil: Perfil::novo(
+                "mcp.buffer.create_post",
+                "publica",
+                json!({"type": "object"}),
+                efeito,
+            ),
+            feitas: Default::default(),
+        })
+        .unwrap();
+        let a = json!({"aparelho": "emulator-1", "post": {"text": "#pao"}});
+        let e = Agente::novo(
+            Roteiro::com(vec![
+                chamadas(&[("b1", "mcp.buffer.create_post", a)]),
+                texto("ok"),
+            ]),
+            r,
+        )
+        .executar(pedido("publica"), CancellationToken::new())
+        .await;
+        assert_eq!(e.estado, espera);
+        let avisos = e.motivos_aprovacao.get("b1").map(|m| m.join("\n"));
+        if espera == EstadoExecucao::Concluida {
+            assert_eq!(avisos, None);
+        } else {
+            let avisos = avisos.unwrap();
+            assert!(avisos.contains("começa com #") && !avisos.contains("OAB"));
+        }
+    }
+}
+
 #[tokio::test]
 async fn aparelho_real_pede_aprovacao() {
     let roteiro = |serial: &str| {

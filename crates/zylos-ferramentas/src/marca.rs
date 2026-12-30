@@ -32,6 +32,14 @@ pub struct Marca {
     /// Já como `data:`, para a marca não depender de um arquivo que pode sumir.
     pub logotipo: Option<String>,
     pub escrita: String,
+    /// Textos da própria pessoa, para imitar o jeito dela.
+    #[serde(default)]
+    pub exemplos: Vec<String>,
+    #[serde(default)]
+    pub assuntos_proibidos: Vec<String>,
+    /// Liga o alerta da OAB nos textos (93.22).
+    #[serde(default)]
+    pub advocacia: bool,
 }
 
 impl Marca {
@@ -97,6 +105,11 @@ impl Marcas {
         };
         Ok(todas.swap_remove(i))
     }
+
+    /// Se alguma marca da pessoa é de advocacia.
+    pub fn advocacia(&self, dono: &str) -> bool {
+        self.0.listar(dono).iter().any(|(_, m)| m.advocacia)
+    }
 }
 
 /// `#rrggbb` minúsculo, sem a transparência.
@@ -160,7 +173,7 @@ pub fn ferramentas(marcas: &Marcas) -> Vec<Arc<dyn Ferramenta>> {
     vec![
         f(
             "marca.guardar",
-            "Guarda a marca da pessoa (cores, letras, logotipo e jeito de escrever), usada depois em artes, páginas e documentos. O mesmo nome substitui; sem logotipo, fica o que já havia.",
+            "Guarda a marca da pessoa (cores, letras, logotipo e jeito de escrever), usada depois em artes, páginas e documentos. O mesmo nome substitui; sem logotipo, exemplos, assuntos_proibidos ou advocacia, fica o que já havia.",
             json!({
                 "type": "object",
                 "properties": {
@@ -174,7 +187,10 @@ pub fn ferramentas(marcas: &Marcas) -> Vec<Arc<dyn Ferramenta>> {
                     "letra_titulo": letra,
                     "letra_texto": letra,
                     "logotipo": {"type": "string", "minLength": 1, "description": "png, jpeg ou svg do espaço de trabalho, até 1 MB"},
-                    "escrita": {"type": "string", "maxLength": 2000, "description": "como a marca escreve: tom, tratamento, palavras a usar e a evitar"}
+                    "escrita": {"type": "string", "maxLength": 2000, "description": "como a marca escreve: tom, tratamento, palavras a usar e a evitar"},
+                    "exemplos": {"type": "array", "maxItems": 5, "items": {"type": "string", "minLength": 1, "maxLength": 3000}, "description": "textos que a própria pessoa escreveu, para imitar o jeito dela"},
+                    "assuntos_proibidos": {"type": "array", "maxItems": 30, "items": {"type": "string", "minLength": 1, "maxLength": 100}, "description": "do que a pessoa não quer falar"},
+                    "advocacia": {"type": "boolean", "description": "a marca é de advogado ou escritório de advocacia; liga o alerta da OAB nos textos"}
                 },
                 "required": ["cores", "letra_titulo", "letra_texto"],
                 "additionalProperties": false
@@ -257,9 +273,21 @@ impl FerramentaMarca {
     fn guardar(&self, dono: &str, a: &Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
         let nome = a["nome"].as_str().unwrap_or(PADRAO);
         let texto = |campo: &str| a[campo].as_str().unwrap_or_default().to_string();
+        let (tinha_logotipo, tinha_exemplos, tinha_proibidos, era_advocacia) =
+            match self.marcas.0.ler(dono, nome) {
+                Some(m) => (m.logotipo, m.exemplos, m.assuntos_proibidos, m.advocacia),
+                None => Default::default(),
+            };
         let logotipo = match a["logotipo"].as_str() {
             Some(c) => Some(imagem_embutida(&resolver(&raiz(ctx)?, c)?, MAX_LOGOTIPO)?),
-            None => self.marcas.0.ler(dono, nome).and_then(|m| m.logotipo),
+            None => tinha_logotipo,
+        };
+        let lista = |campo: &str, havia: Vec<String>| match a[campo].as_array() {
+            Some(v) => v
+                .iter()
+                .filter_map(|x| x.as_str().map(str::to_string))
+                .collect(),
+            None => havia,
         };
         let marca = Marca {
             cores: a["cores"]
@@ -272,6 +300,9 @@ impl FerramentaMarca {
             letra_texto: texto("letra_texto"),
             logotipo,
             escrita: texto("escrita"),
+            exemplos: lista("exemplos", tinha_exemplos),
+            assuntos_proibidos: lista("assuntos_proibidos", tinha_proibidos),
+            advocacia: a["advocacia"].as_bool().unwrap_or(era_advocacia),
         };
         self.marcas
             .0
@@ -306,13 +337,24 @@ impl FerramentaMarca {
         if !m.escrita.is_empty() {
             s.push_str(&format!("\nJeito de escrever: {}", m.escrita));
         }
+        for (i, e) in m.exemplos.iter().enumerate() {
+            s.push_str(&format!("\nExemplo {} da pessoa:\n{e}", i + 1));
+        }
+        if !m.assuntos_proibidos.is_empty() {
+            let v = m.assuntos_proibidos.join(", ");
+            s.push_str(&format!("\nNão falar de: {v}"));
+        }
+        if m.advocacia {
+            s.push_str("\nMarca de advocacia: o alerta da OAB está ligado");
+        }
         if !outras.is_empty() {
             s.push_str(&format!("\nOutras marcas: {}", outras.join(", ")));
         }
         Ok(Saida::texto(s).com_dados(json!({
             "nome": nome, "cores": m.cores, "letra_titulo": m.letra_titulo,
             "letra_texto": m.letra_texto, "tem_logotipo": m.logotipo.is_some(),
-            "escrita": m.escrita, "outras": outras,
+            "escrita": m.escrita, "exemplos": m.exemplos,
+            "assuntos_proibidos": m.assuntos_proibidos, "advocacia": m.advocacia, "outras": outras,
         })))
     }
 }
@@ -547,6 +589,9 @@ mod testes {
             letra_texto: "Source Sans 3".into(),
             logotipo: None,
             escrita: String::new(),
+            exemplos: vec![],
+            assuntos_proibidos: vec![],
+            advocacia: false,
         }
     }
 
@@ -570,6 +615,36 @@ mod testes {
         m.0.gravar("eu", PADRAO, &exemplo()).unwrap();
         assert_eq!(nome(None).unwrap(), PADRAO);
         assert!(m.escolher("outra pessoa", None).is_err());
+    }
+
+    #[tokio::test]
+    async fn guarda_o_jeito_da_pessoa_e_nao_o_perde() {
+        let d = tempfile::tempdir().unwrap();
+        let m = Marcas::nova(d.path().into());
+        let f = ferramentas(&m);
+        let ctx = Contexto::default();
+        let dono = dono_do_contexto(&ctx);
+        let base = json!({"cores": {"primaria": "#000", "texto": "#111", "fundo": "#fff"}, "letra_titulo": "Lora", "letra_texto": "Lora"});
+        f[0].executar(base.clone(), &ctx).await.unwrap();
+        assert!(!m.advocacia(&dono));
+        let mut a = base.clone();
+        a["exemplos"] = json!(["Bom dia, vizinhança!"]);
+        a["assuntos_proibidos"] = json!(["política"]);
+        a["advocacia"] = json!(true);
+        f[0].executar(a, &ctx).await.unwrap();
+        f[0].executar(base, &ctx).await.unwrap();
+        assert!(m.advocacia(&dono) && !m.advocacia("outra pessoa"));
+        let t = format!("{:?}", f[1].executar(json!({}), &ctx).await.unwrap().partes);
+        assert!(t.contains("Bom dia, vizinhança!") && t.contains("política") && t.contains("OAB"));
+    }
+
+    #[test]
+    fn marca_antiga_continua_abrindo() {
+        let mut v = serde_json::to_value(exemplo()).unwrap();
+        for c in ["exemplos", "assuntos_proibidos", "advocacia"] {
+            v.as_object_mut().unwrap().remove(c);
+        }
+        assert_eq!(serde_json::from_value::<Marca>(v).unwrap(), exemplo());
     }
 
     #[test]

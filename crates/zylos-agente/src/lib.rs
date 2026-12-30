@@ -5002,6 +5002,16 @@ impl Agente {
                 pedem
             };
             if !pedem.is_empty() {
+                // 93.22: os avisos do texto só acompanham um pedido que já ia para a pessoa.
+                let dono = zylos_ferramentas::guardados::dono_de(Some(&e.tenant), Some(&e.dono));
+                for c in &pedem {
+                    if let Some(m) =
+                        self.ferramentas
+                            .avisos_do_texto_publicado(&c.nome, &c.argumentos, &dono)
+                    {
+                        motivos.entry(c.id.clone()).or_default().push(m);
+                    }
+                }
                 e.previas = nao_duravel::NaoDuravel::novo(self.previas(e, &resposta.chamadas));
                 e.pedido = Some(pedidos::de_aprovacao(&e.bot, &pedem, &motivos));
                 valores_secretos::no_pedido(e);

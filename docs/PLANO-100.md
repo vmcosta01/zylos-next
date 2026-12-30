@@ -2734,7 +2734,7 @@ Em 2026-12-27 o Victor incluiu quatro itens tirados da releitura de 82 repositó
 
 **Fora da fase.** Código que ninguém usa (F90), Java, C#, Kotlin, PHP e caminho entre funções (85.10), aviso de mapa velho (o zylos já faz) e arquivos que mudam juntos (medido, ganho pequeno).
 
-## F93. Criar mídia e jogos, cuidar da vida pessoal e fazer marketing (aprovada pelo Victor em 2026-12-28, 20 itens, ~53 dias)
+## F93. Criar mídia e jogos, cuidar da vida pessoal e fazer marketing (aprovada pelo Victor em 2026-12-28, 20 itens, e mais 4 em 2026-12-29, ~60 dias)
 
 **Objetivo.** Cobrir as áreas que os conectores da 85.11 não alcançam. Tudo em Rust; programas de fora, como FFmpeg, Blender e Godot, são chamados e não entram no zylos. Conta nova, gasto e programa a instalar esperam o sim da pessoa, um por um.
 
@@ -2760,6 +2760,10 @@ Em 2026-12-27 o Victor incluiu quatro itens tirados da releitura de 82 repositó
 | 93.18 | **Penpot.** Criar e alterar telas. Aceite: num servidor simulado, ler passa e apagar pede aprovação pelas regras da 85.11. | P2 | 1 |
 | 93.19 | **Instagram e Página do Facebook pela ligação oficial da Meta.** Publicar, responder comentários e mensagens e ver os números. Aceite: num servidor simulado, publicar e responder pedem o sim com o texto e a mídia; conta pessoal recebe o motivo; nenhum caminho usa senha nem o site no navegador. | P1 | 4 |
 | 93.20 | **Anúncios da Meta.** Ver resultados e montar campanhas. Aceite: num servidor simulado, a campanha nasce pausada; ligar ou mudar verba pede aprovação a cada uso, com o valor. | P2 | 2 |
+| 93.21 | **Radar do nicho.** Os vídeos de outras contas profissionais do Instagram que passaram da mediana da própria conta, pela leitura oficial da Meta. Aceite: num servidor simulado, a ordem bate com a conta feita à mão; vídeo sem o número fica fora e é contado; conta que a Meta recusa volta com o motivo; amostra pequena vira aviso. | P1 | 2 |
+| 93.22 | **Conferência antes de publicar.** Legenda e roteiro conferidos, e os mesmos avisos no pedido de aprovação da 93.12 e da 93.19. O alerta da OAB só aparece na marca de advocacia. Aceite: "cláusula" e "R$ 18.000" contam como uma palavra; nada é bloqueado; sem marca de advocacia, a OAB não é citada. | P1 | 2 |
+| 93.23 | **Roteiros no jeito da pessoa.** A marca guarda exemplos de texto e assuntos de que a pessoa não fala, e uma skill escreve reel, carrossel, stories, plano da semana e perfil. Aceite: os exemplos e os assuntos chegam ao bot pela `marca.ler`; número que falta fica marcado, sem invenção. | P1 | 2 |
+| 93.24 | **O que deu certo na própria conta.** Cada post contra a mediana da conta, com compartilhamentos por mil pessoas alcançadas. Aceite: num servidor simulado, os números batem e a medida que a Meta não deu aparece como ausente, não como zero. | P1 | 1 |
 
 **Ordem.** 93.10, 93.1, 93.2, 93.3 e 93.7; depois 93.15, 93.16, 93.17, 93.19, 93.11 e 93.12; depois os outros.
 

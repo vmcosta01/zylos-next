@@ -114,6 +114,7 @@ pub mod patch;
 pub mod pedido_web;
 pub mod planilha;
 pub mod pontos;
+pub mod post;
 pub mod previa;
 pub mod programa;
 pub mod programa_api;
@@ -859,6 +860,7 @@ impl Clone for Entrada {
 #[derive(Clone, Default)]
 pub struct Registro {
     entradas: BTreeMap<String, Entrada>,
+    marcas: Option<marca::Marcas>,
 }
 
 impl std::fmt::Debug for Registro {
@@ -1010,6 +1012,9 @@ impl Registro {
         for f in marca::ferramentas(&marcas) {
             r.registrar_arc(f).expect("marca é válida");
         }
+        r.registrar_arc(post::ferramenta(&marcas))
+            .expect("post é válida");
+        r.marcas = Some(marcas.clone());
         #[cfg(feature = "navegador")]
         r.registrar_arc(arte::ferramenta(
             // Página escrita pelo bot não alcança a rede nem o perfil com logins.
@@ -1164,6 +1169,13 @@ impl Registro {
             .await
     }
 
+    /// Os avisos do texto que vai sair, para o pedido de aprovação (93.22). `dono` é a chave
+    /// de [`guardados::dono_de`].
+    pub fn avisos_do_texto_publicado(&self, nome: &str, a: &Value, dono: &str) -> Option<String> {
+        let advocacia = || self.marcas.as_ref().is_some_and(|m| m.advocacia(dono));
+        post::avisos_da_publicacao(nome, a, advocacia)
+    }
+
     /// Veja [`Ferramenta::valor_secreto`].
     pub async fn valor_secreto(
         &self,
@@ -1201,6 +1213,7 @@ impl Registro {
                 .filter(|(n, _)| permite(n))
                 .map(|(n, e)| (n.clone(), e.clone()))
                 .collect(),
+            marcas: self.marcas.clone(),
         }
     }
 
