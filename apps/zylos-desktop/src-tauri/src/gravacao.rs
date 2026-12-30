@@ -224,8 +224,10 @@ impl Gravador {
 
     /// Na saída do app: sem esperar, o ffmpeg deixaria o vídeo sem fechar.
     pub fn encerrar(&self) {
+        // Primeiro a tranca: uma gravação que está começando termina de se anotar.
+        let mut guardada = self.thread.lock().unwrap_or_else(|e| e.into_inner());
         self.parar();
-        let thread = self.thread.lock().unwrap_or_else(|e| e.into_inner()).take();
+        let thread = guardada.take();
         let limite = Instant::now() + FECHAR;
         while thread.as_ref().is_some_and(|t| !t.is_finished()) && Instant::now() < limite {
             std::thread::sleep(Duration::from_millis(50));
@@ -411,6 +413,8 @@ pub async fn gravacao_comecar<R: Runtime>(
         microfone,
         ignorar_janela: Some("Zylos".to_string()),
     };
+    // Quem encerra o app espera aqui até a thread estar guardada.
+    let mut guardada = gravador.thread.lock().unwrap_or_else(|e| e.into_inner());
     {
         let mut d = gravador.dentro();
         d.fase = "gravando";
@@ -439,7 +443,7 @@ pub async fn gravacao_comecar<R: Runtime>(
         d.desde = None;
         d.erro = erro;
     });
-    *gravador.thread.lock().unwrap_or_else(|e| e.into_inner()) = Some(thread);
+    *guardada = Some(thread);
     Ok(Some(nome))
 }
 

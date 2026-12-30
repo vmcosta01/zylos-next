@@ -292,24 +292,25 @@ fn escolher(palavras: &[Palavra], nomes: &[String]) -> Vec<Area> {
                 i += 1;
                 continue;
             }
-            let primeiro = grupo[i];
-            let mut ultimo = primeiro;
-            let mut j = i;
-            while j + 1 < grupo.len() && cobertas[j + 1] {
+            let mut j = i + 1;
+            while j < grupo.len() && cobertas[j] {
                 j += 1;
-                ultimo = grupo[j];
             }
-            let x = primeiro.x.saturating_sub(4);
-            let y = primeiro.y.saturating_sub(4);
-            let x1 = ultimo.x.saturating_add(ultimo.largura).saturating_add(4);
-            let y1 = ultimo.y.saturating_add(ultimo.altura).saturating_add(4);
+            // De todas as palavras: uma letra alta no meio passaria da altura das pontas.
+            let juntas = &grupo[i..j];
+            let menor = |f: fn(&Palavra) -> u32| juntas.iter().map(|p| f(p)).min().unwrap_or(0);
+            let maior = |f: fn(&Palavra) -> u32| juntas.iter().map(|p| f(p)).max().unwrap_or(0);
+            let x = menor(|p| p.x).saturating_sub(4);
+            let y = menor(|p| p.y).saturating_sub(4);
+            let x1 = maior(|p| p.x.saturating_add(p.largura)).saturating_add(4);
+            let y1 = maior(|p| p.y.saturating_add(p.altura)).saturating_add(4);
             areas.push(Area {
                 x,
                 y,
                 largura: x1.saturating_sub(x),
                 altura: y1.saturating_sub(y),
             });
-            i = j + 1;
+            i = j;
         }
     }
     areas
@@ -500,6 +501,16 @@ mod testes {
         assert_eq!(areas[0].y, 6);
         assert_eq!(areas[0].largura, 48);
         assert_eq!(areas[0].altura, 20);
+    }
+
+    #[test]
+    fn palavra_mais_alta_do_meio_fica_toda_coberta() {
+        let mut alta = palavra(60, "Bártolo");
+        (alta.y, alta.altura) = (2, 30);
+        let palavras = [palavra(10, "ana"), alta, palavra(110, "souza")];
+        let areas = escolher(&palavras, &["Ana Bártolo Souza".to_string()]);
+        assert_eq!(areas.len(), 1);
+        assert_eq!((areas[0].y, areas[0].altura), (0, 36));
     }
 
     #[test]

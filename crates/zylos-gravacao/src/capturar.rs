@@ -128,23 +128,33 @@ pub fn gravar(o: &Opcoes, ordem: &dyn Fn() -> Ordem) -> Result<usize, Erro> {
             Ordem::Gravar => {}
         }
         let caminho = o.pasta.join(format!("trecho-{:03}.mkv", trechos.len() + 1));
-        let trecho = gravar_trecho(o, &caminho, &mut vigia, ordem)?;
-        quebra = trecho.quebra;
+        let trecho = match gravar_trecho(o, &caminho, &mut vigia, ordem) {
+            Ok(trecho) => trecho,
+            Err(e) => {
+                quebra = Some(e);
+                break;
+            }
+        };
+        quebra = trecho.quebra.map(|motivo| falha("ffmpeg", motivo));
         let Some(inicio) = trecho.inicio else {
             let _ = fs::remove_file(&caminho);
             continue;
         };
         anotadas.extend(cliques_no_video(inicio, gravado_ms, trecho.cliques));
-        gravado_ms += duracao(&o.ffmpeg, &caminho)?;
+        match duracao(&o.ffmpeg, &caminho) {
+            Ok(ms) => gravado_ms += ms,
+            // Sem a duração, os cliques do próximo trecho cairiam no lugar errado.
+            Err(e) => quebra = quebra.or(Some(e)),
+        }
         trechos.push(caminho);
     }
-    // Mesmo se o ffmpeg morreu no meio, o que foi gravado até ali fica com os cliques.
+    // Mesmo se algo falhou no meio, o que foi gravado até ali fica com os cliques.
     marcas::gravar(&o.pasta.join("marcas.jsonl"), &anotadas)?;
     if !trechos.is_empty() {
         juntar(o, &trechos)?;
     }
-    if let Some(motivo) = quebra {
-        return Err(falha("ffmpeg", motivo));
+    if let Some(erro) = quebra {
+        return Err(erro);
     }
     if trechos.is_empty() {
         return Err(falha("ffmpeg", "não gravou nenhum quadro"));
@@ -431,5 +441,46 @@ mod testes {
         };
         let erro = gravar(&o, &|| Ordem::Parar).unwrap_err();
         assert!(matches!(erro, Erro::Formato(_)));
+    }
+
+    /// Um "ffmpeg" de mentira que grava um trecho e some do disco quando perguntam a duração.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn trecho_que_falha_nao_leva_os_anteriores() {
+        let dir = tempdir().unwrap();
+        let ffmpeg = dir.path().join("ffmpeg");
+        // O `sh` cria o arquivo: aberto por este processo, ele daria "Text file busy".
+        let criar = r#"cat > "$0" <<'FIM'
+#!/bin/sh
+for ultimo in "$@"; do :; done
+case "$*" in
+*x11grab*) echo video > "$ultimo"; echo out_time_us=1000; head -c 1 > /dev/null ;;
+*) rm "$0"; echo "  Duration: 00:00:02.00, start: 0" >&2; exit 1 ;;
+esac
+FIM
+chmod +x "$0""#;
+        let feito = Command::new("sh").args(["-c", criar]).arg(&ffmpeg).status();
+        assert!(feito.unwrap().success());
+        let pasta = dir.path().join("aula");
+        let o = Opcoes {
+            ffmpeg,
+            pasta: pasta.clone(),
+            microfone: None,
+            ignorar_janela: None,
+        };
+        let voltas = std::cell::Cell::new(0);
+        let erro = gravar(&o, &|| {
+            voltas.set(voltas.get() + 1);
+            // Uma pausa depois de alguns quadros; na volta, o ffmpeg já não existe.
+            if voltas.get() == 20 {
+                Ordem::Pausar
+            } else {
+                Ordem::Gravar
+            }
+        })
+        .unwrap_err();
+        assert!(matches!(erro, Erro::Falta(_)), "{erro:?}");
+        assert!(pasta.join("gravacao.mkv").is_file());
+        assert!(pasta.join("marcas.jsonl").is_file());
     }
 }
