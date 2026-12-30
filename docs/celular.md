@@ -74,6 +74,24 @@ uma vez, mostra quantos faltam).
 
 O arquivo vai para a pasta de anexos da conversa, no computador, e não substitui outro com o mesmo nome.
 
+## Ver e mexer no PC pelo celular
+
+Vem desligado para todo celular. Para liberar, abra **Celular** no zylos do PC e, no aparelho,
+escolha **só ver** ou **ver e mexer**.
+
+No app, abra **Celular** e toque em **Ver a tela do PC** ou **Ver e mexer**. O app pede o PIN ou a
+digital toda vez.
+
+- **Um dedo** move o cursor, como num touchpad. Um toque clica; dois toques, segurando o segundo,
+  arrastam; segurar parado clica com o botão direito.
+- **Dois dedos** ampliam a imagem. Um toque com dois dedos clica com o botão direito.
+- **Três dedos** rolam a página.
+- **Toque direto** troca o touchpad por clicar onde o dedo está.
+- **Teclado** e **Atalhos** ficam na barra de baixo.
+
+A sessão dura 15 minutos. Enquanto ela está aberta, o PC mostra uma barra com o botão **Parar**. Se
+alguém mexer no mouse do PC, o celular passa a só ver. Um celular por vez.
+
 ## Deixar os bots usarem o celular
 
 O controle precisa de duas permissões, e qualquer uma desligada basta para nada tocar na tela:

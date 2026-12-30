@@ -67,7 +67,9 @@ pub fn papel_permite(metodo: &Method, caminho: &str, quem: &Identidade) -> bool 
         ["celular", "eu"]
         | ["celular", "parear"]
         | ["celular", "eu", "travar"]
-        | ["celular", "eu", "fora"] => true,
+        | ["celular", "eu", "fora"]
+        // A tela do PC tem permissão própria por aparelho, conferida na rota (95.1).
+        | ["celular", "tela", ..] => true,
         ["execucoes", _, "decidir"] | ["aprovacoes", _, "decidir"] => quem.pode_aprovar(),
         _ => quem.pode_executar(),
     }
@@ -114,6 +116,8 @@ pub fn rota_do_celular(metodo: &Method, caminho: &str) -> bool {
         ["celular", "eu", "fora"] => post,
         ["celular", "eu", "travar"] => post,
         ["celular", "parear"] => post,
+        ["celular", "tela"] | ["celular", "tela", "quadros"] => get,
+        ["celular", "tela", "abrir" | "acoes" | "fechar"] => post,
         _ => false,
     }
 }
@@ -331,7 +335,7 @@ async fn so_campos_da_visao(metodo: &Method, caminho: &str, resp: Response) -> R
     Response::from_parts(partes, axum::body::Body::from(novo))
 }
 
-/// Resposta de stream (`text/event-stream`) passa a reconferir o token a cada
+/// Resposta de stream (eventos ou a tela do PC) passa a reconferir o token a cada
 /// [`RECONFERIR_A_CADA`]; se o aparelho não estiver mais ativo, o stream termina. O resto
 /// volta como veio.
 fn cortar_stream_ao_revogar(
@@ -339,12 +343,14 @@ fn cortar_stream_ao_revogar(
     store: std::sync::Arc<RelayStore>,
     token: String,
 ) -> Response {
-    let stream = resp
+    let tipo = resp
         .headers()
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
-        .is_some_and(|ct| ct.to_ascii_lowercase().starts_with("text/event-stream"));
-    if !stream {
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let da_tela = tipo == super::tela::TIPO_DO_STREAM;
+    if !da_tela && !tipo.starts_with("text/event-stream") {
         return resp;
     }
     let (partes, corpo) = resp.into_parts();
@@ -361,10 +367,13 @@ fn cortar_stream_ao_revogar(
                     let estado = conferir_firme(store.clone(), token.clone()).await;
                     if estado.is_some_and(|a| !matches!(a, Autenticacao::Ativo(_))) {
                         tracing::info!(target: "auditoria", "celular: stream encerrado, aparelho não está mais ativo");
-                        // Avisa o app antes de fechar, para ele não reconectar em silêncio.
-                        yield Ok(axum::body::Bytes::from_static(
-                            b"event: revogado\ndata: {}\n\n",
-                        ));
+                        // Avisa o app antes de fechar, para ele não reconectar em silêncio. O
+                        // stream da tela é binário: fechar já basta.
+                        if !da_tela {
+                            yield Ok(axum::body::Bytes::from_static(
+                                b"event: revogado\ndata: {}\n\n",
+                            ));
+                        }
                         break;
                     }
                 }

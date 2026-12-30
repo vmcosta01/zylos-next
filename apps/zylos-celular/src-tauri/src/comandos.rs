@@ -5,6 +5,7 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 use tauri::{AppHandle, State};
 use tauri_plugin_zylos_celular::CelularExt;
+use zylos_celular_nucleo::pareamento::TelaAberta;
 use zylos_celular_nucleo::sessao::{
     Celular, ConviteLido, EstadoControle, EstadoVinculo, Pareado, PinConferido, Sondagem,
 };
@@ -126,7 +127,7 @@ pub async fn biometria(app: AppHandle, nucleo: Nucleo<'_>) -> Result<Value, Stri
         };
         let passou = app
             .biometric()
-            .authenticate("Confirme a aprovação".into(), opcoes);
+            .authenticate("Confirme que é você".into(), opcoes);
         if let Err(erro) = &passou {
             tracing::info!(%erro, "sem biometria");
         }
@@ -159,6 +160,12 @@ pub async fn controle_ligar(nucleo: Nucleo<'_>, ligar: bool) -> Result<EstadoCon
 #[tauri::command]
 pub async fn controle_parar(nucleo: Nucleo<'_>) -> Result<EstadoControle, String> {
     nucleo.controle_parar().await.map_err(texto_do_erro)
+}
+
+/// Abre a tela do PC com a liberação que o PIN ou a digital acabou de dar (95.1).
+#[tauri::command]
+pub async fn tela_abrir(nucleo: Nucleo<'_>, modo: String) -> Result<TelaAberta, String> {
+    nucleo.tela_abrir(&modo).await.map_err(texto_do_erro)
 }
 
 #[tauri::command]

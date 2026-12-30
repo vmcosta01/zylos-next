@@ -48,10 +48,11 @@ const VOLTAM: [HeaderName; 5] = [
     HeaderName::from_static("upload-offset"),
 ];
 /// Rotas que só o lado Rust do app usa.
-const SO_DO_RUST: [&str; 3] = [
+const SO_DO_RUST: [&str; 4] = [
     "/api/v1/celular/canal",
     "/api/v1/celular/parear",
     "/api/v1/celular/eu/travar",
+    "/api/v1/celular/tela/abrir",
 ];
 
 pub struct EstadoProxy {
@@ -541,6 +542,7 @@ mod testes {
             ("/api/v1/a%2fb/c", 404),
             ("/api/v1/celular/canal", 403),
             ("/api/v1/celular/eu/travar", 403),
+            ("/api/v1/celular/tela/abrir", 403),
         ] {
             assert_eq!(status(c.pedir(Method::GET, rota)).await, esperado, "{rota}");
         }

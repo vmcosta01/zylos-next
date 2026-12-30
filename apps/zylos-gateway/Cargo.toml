@@ -14,7 +14,9 @@ name = "zylos-gateway"
 path = "src/main.rs"
 
 [features]
-# Injetor real de mouse e teclado da entrada remota (desligado por padrão; ver remote_input.rs).
+default = ["input-injection"]
+# Injetor real de mouse e teclado. Vai no app para a tela do PC no celular (95.2), que só o usa com
+# a permissão dada no PC; a entrada remota do cockpit segue desligada por variável (remote_input.rs).
 input-injection = ["dep:enigo"]
 
 [dependencies]
@@ -82,6 +84,7 @@ zylos-decisor = { workspace = true }
 zylos-ferramentas = { workspace = true, features = ["codigo", "memoria", "navegador"] }
 zylos-celular-canal = { path = "../../crates/zylos-celular-canal" }
 zylos-celular-tunel = { path = "../../crates/zylos-celular-tunel" }
+zylos-tela = { path = "../../crates/zylos-tela" }
 async-trait = "0.1"
 reqwest = { version = "0.12", features = ["json", "multipart"] }
 tokio = { workspace = true }

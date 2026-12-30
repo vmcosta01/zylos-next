@@ -279,9 +279,13 @@ entra como tarefa no plano, não como regra deste arquivo.
   `Esc` global para tudo e cancela a execução; um print por ação vai para
   `<dados>/computador/<execução>/` e o caminho para o rastro. Regras: aplicativos por bot,
   títulos bloqueados (senha, banco), nada de texto em campo de senha.
-- **Entrada remota pelo cockpit (`webrtc_relay`/`remote_input`):** só com o gateway compilado com
-  `--features input-injection`, a variável de entrada ligada **e** a captura local ligada; fora
-  disso continua desligada e o log diz por quê. Logout ou token vencido derruba a entrada de uma
+- **Tela do PC no celular (F95, `celular/tela.rs`):** nasce proibida para cada aparelho e só o dono
+  libera, no PC, `ver` ou `mexer`. O app pede o PIN ou a digital a cada abertura; há uma sessão por
+  vez, com prazo (15 minutos, até 30), barra no PC com botão Parar, e o mouse do dono tira a mão do
+  celular. O log guarda quem, quando e o motivo do fim; nunca o texto nem as teclas.
+- **Entrada remota pelo cockpit (`webrtc_relay`/`remote_input`):** só com a variável de entrada
+  ligada **e** a captura local ligada (o injetor vai no gateway desde a F95; antes era uma feature à
+  parte); fora disso continua desligada e o log diz por quê. Logout ou token vencido derruba a entrada de uma
   conexão aberta. Servidores VNC só os de `ZYLOS_VNC_ALLOW_HOSTS` (vazia = nenhum).
 
 ## 6. Pipeline de entrega

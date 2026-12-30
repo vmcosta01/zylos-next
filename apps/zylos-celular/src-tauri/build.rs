@@ -13,6 +13,7 @@ const COMANDOS: &[&str] = &[
     "controle_estado",
     "controle_ligar",
     "controle_parar",
+    "tela_abrir",
     "proibidos_mudar",
     "abrir_ajustes",
     "rascunho_pegar",

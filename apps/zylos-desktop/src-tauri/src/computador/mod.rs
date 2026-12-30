@@ -2281,7 +2281,10 @@ impl Avisos for AvisosTauri {
 /// As janelas sem a barra do próprio zylos.
 fn sem_barra(js: &[Janela], meu_pid: u32) -> Vec<Janela> {
     js.iter()
-        .filter(|j| !(j.pid == meu_pid && j.titulo == barra::TITULO))
+        .filter(|j| {
+            j.pid != meu_pid
+                || ![barra::TITULO, crate::aviso_celular::TITULO].contains(&j.titulo.as_str())
+        })
         .cloned()
         .collect()
 }

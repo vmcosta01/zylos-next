@@ -11,6 +11,7 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 zylos-contrato = { workspace = true }
 zylos-sala-cripto = { workspace = true }
+zylos-tela = { path = "../../crates/zylos-tela" }
 zylos-telas = { workspace = true }
 leptos = { version = "0.7", features = ["csr"] }
 serde = { version = "1", features = ["derive"] }

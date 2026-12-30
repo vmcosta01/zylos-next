@@ -775,6 +775,8 @@ async fn rota_fora_da_lista_da_403_varrendo_o_roteador() {
         "GET /bots",
         "GET /celular/canal",
         "GET /celular/eu",
+        "GET /celular/tela",
+        "GET /celular/tela/quadros",
         "GET /eventos/painel",
         "GET /execucoes",
         "GET /execucoes/:id",
@@ -789,6 +791,9 @@ async fn rota_fora_da_lista_da_403_varrendo_o_roteador() {
         "POST /celular/eu/fora",
         "POST /celular/eu/travar",
         "POST /celular/parear",
+        "POST /celular/tela/abrir",
+        "POST /celular/tela/acoes",
+        "POST /celular/tela/fechar",
         "POST /cerebro/anotar",
         "POST /execucoes/:id/cancelar",
         "POST /execucoes/:id/decidir",
@@ -982,4 +987,102 @@ mod tls_fixado {
         assert!(!String::from_utf8_lossy(&buf).contains("HTTP/1.1 200"));
         parar.cancel();
     }
+}
+
+/// F95: a tela nasce proibida, só o PC libera, e parar no PC derruba a sessão do celular.
+#[tokio::test(flavor = "multi_thread")]
+async fn tela_do_pc_so_com_permissao_dada_no_pc() {
+    let r = roteadores().await;
+    let (id, token, _) = parear(&r).await;
+    let aparelho = format!("/api/v1/hermes/desktop/relay/devices/{id}");
+    let no_pc = |metodo: Method, uri: String, corpo: Option<Value>| {
+        chamar_pc(&r.principal, pedido(metodo, &uri, None, corpo))
+    };
+    let no_celular = |metodo: Method, uri: String, corpo: Option<Value>| {
+        chamar(&r.celular, pedido(metodo, &uri, Some(&token), corpo))
+    };
+    let abrir = |modo: &'static str| {
+        no_celular(
+            Method::POST,
+            "/api/v1/celular/tela/abrir".into(),
+            Some(json!({ "modo": modo })),
+        )
+    };
+    let permitir = |valor: &'static str| {
+        no_pc(
+            Method::POST,
+            format!("{aparelho}/tela"),
+            Some(json!({ "permissao": valor })),
+        )
+    };
+    no_pc(Method::POST, format!("{aparelho}/confirmar"), None).await;
+
+    let (_, v) = no_celular(Method::GET, "/api/v1/celular/tela".into(), None).await;
+    assert_eq!(v, json!({ "permissao": "nenhuma", "ocupada": false }));
+    let (st, v) = abrir("ver").await;
+    assert_eq!(
+        (st, v["erro"].as_str()),
+        (StatusCode::FORBIDDEN, Some("permissao"))
+    );
+    // O celular não alcança a rota que dá a permissão.
+    let (st, _) = no_celular(
+        Method::POST,
+        format!("{aparelho}/tela"),
+        Some(json!({ "permissao": "mexer" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+
+    assert_eq!(permitir("tudo").await.0, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(permitir("ver").await.0, StatusCode::OK);
+    assert_eq!(abrir("mexer").await.0, StatusCode::FORBIDDEN);
+    let (st, v) = abrir("ver").await;
+    assert_eq!(
+        (st, v["segundos"].as_u64()),
+        (StatusCode::OK, Some(900)),
+        "{v}"
+    );
+    let sessao = v["sessao"].as_str().unwrap().to_string();
+
+    let resp = r
+        .celular
+        .clone()
+        .oneshot(pedido(
+            Method::GET,
+            &format!("/api/v1/celular/tela/quadros?sessao={sessao}"),
+            Some(&token),
+            None,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(resp.headers()["content-type"], "application/x-zylos-tela");
+    let acoes = |eventos: Value| {
+        no_celular(
+            Method::POST,
+            "/api/v1/celular/tela/acoes".into(),
+            Some(json!({ "sessao": sessao, "eventos": eventos })),
+        )
+    };
+    assert_eq!(acoes(json!([])).await.0, StatusCode::OK);
+    let clique = json!([{ "tipo": "botao", "botao": "left", "apertado": true }]);
+    assert_eq!(acoes(clique).await.0, StatusCode::FORBIDDEN);
+
+    let tela = "/api/v1/hermes/desktop/relay/tela";
+    let (_, v) = no_pc(Method::GET, tela.into(), None).await;
+    assert_eq!(
+        (v["nome"].as_str(), v["modo"].as_str()),
+        (Some("Pixel 8"), Some("ver"))
+    );
+    no_pc(Method::POST, format!("{tela}/parar"), None).await;
+    assert_eq!(acoes(json!([])).await.0, StatusCode::GONE);
+    let stream = axum::body::to_bytes(resp.into_body(), 1 << 24)
+        .await
+        .unwrap();
+    assert!(String::from_utf8_lossy(&stream).contains("parada no PC"));
+
+    // Baixar a permissão também fecha.
+    assert_eq!(abrir("ver").await.0, StatusCode::OK);
+    permitir("nenhuma").await;
+    let (_, v) = no_pc(Method::GET, tela.into(), None).await;
+    assert_eq!(v, json!({ "aberta": false }));
 }

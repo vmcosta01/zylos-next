@@ -61,6 +61,9 @@ pub struct PairedDevice {
     /// O que o celular pode fazer no zylos: `leitor`, `aprovador` ou `operador`.
     #[serde(default)]
     pub papel: String,
+    /// O que a tela deste PC permite ao celular: `nenhuma`, `ver` ou `mexer` (vazio = `nenhuma`).
+    #[serde(default)]
+    pub tela: String,
 }
 
 fn estado_ativo() -> String {
@@ -426,6 +429,25 @@ pub fn PhoneRelayPanel() -> impl IntoView {
         });
     };
 
+    let mudar_tela = move |id: String, de: String, ev: leptos::ev::Event| {
+        let permissao = event_target_value(&ev);
+        let campo = event_target::<web_sys::HtmlSelectElement>(&ev);
+        spawn_local(async move {
+            match post_json::<_, serde_json::Value>(
+                &format!("{BASE}/devices/{id}/tela"),
+                &serde_json::json!({ "permissao": permissao }),
+            )
+            .await
+            {
+                Ok(_) => reload(),
+                Err(e) => {
+                    campo.set_value(&de);
+                    show_err(e);
+                }
+            }
+        });
+    };
+
     let destravar = move |id: String| {
         spawn_local(async move {
             match post_json::<_, serde_json::Value>(
@@ -610,6 +632,21 @@ pub fn PhoneRelayPanel() -> impl IntoView {
                                                      }).collect_view()}
                                                  </select>
                                              </label>
+                                             <label style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;min-height:44px">
+                                                 {crate::t!("Com a tela deste PC, este celular pode", "With this PC's screen, this phone can")}
+                                                 <select data-teste="tela" on:change=move |ev| mudar_tela(id.clone(), dev.tela.clone(), ev)>
+                                                     {[
+                                                         ("nenhuma", crate::t!("nada", "nothing")),
+                                                         ("ver", crate::t!("só ver", "only view")),
+                                                         ("mexer", crate::t!("ver e mexer", "view and use")),
+                                                     ].map(|(valor, texto)| view! {
+                                                         <option value=valor selected=dev.tela == valor>{texto}</option>
+                                                     }).collect_view()}
+                                                 </select>
+                                             </label>
+                                             <p style="color:var(--ink-2);margin:0">{
+                                                 crate::t!("O celular pede o PIN ou a digital, e um aviso aparece neste PC enquanto a tela estiver aberta. Se você mexer no mouse, ele passa a só ver.", "The phone asks for the PIN or fingerprint, and a notice appears on this PC while the screen is open. If you move the mouse, it becomes view-only.")
+                                             }</p>
                                              <label style="display:flex;gap:8px;align-items:center;min-height:44px">
                                                  <input type="checkbox" data-teste="controle-permitido"
                                                      prop:checked=dev.controle_permitido

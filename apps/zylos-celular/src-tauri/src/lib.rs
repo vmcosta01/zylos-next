@@ -53,6 +53,7 @@ pub fn rodar() {
             comandos::controle_estado,
             comandos::controle_ligar,
             comandos::controle_parar,
+            comandos::tela_abrir,
             comandos::proibidos_mudar,
             comandos::abrir_ajustes,
             comandos::rascunho_pegar,

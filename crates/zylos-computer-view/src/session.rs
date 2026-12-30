@@ -348,7 +348,7 @@ pub fn tamanho_do_monitor_primario() -> Result<(u32, u32), String> {
 }
 
 /// Captura o monitor primário (ou o primeiro disponível).
-fn capture_primary_monitor() -> Result<image::RgbaImage, String> {
+pub fn capture_primary_monitor() -> Result<image::RgbaImage, String> {
     let monitor = monitor_primario()?;
     let img = monitor
         .capture_image()

@@ -6,6 +6,8 @@ pub mod acesso;
 pub mod aparelhos;
 pub mod canal;
 pub mod fora;
+pub mod maos;
 pub mod porta;
+pub mod tela;
 pub mod tls;
 pub mod visao;

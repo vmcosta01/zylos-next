@@ -16,7 +16,7 @@ use crate::canal::{manter_canal, Executor};
 use crate::cofre::{self, Cofre};
 use crate::espera::Espera;
 use crate::notificar::{vigiar, Avisador};
-use crate::pareamento::{self, Convite, EstadoSituacao, ForaDoPc, Situacao, Vinculo};
+use crate::pareamento::{self, Convite, EstadoSituacao, ForaDoPc, Situacao, TelaAberta, Vinculo};
 use crate::pin::{Conferencia, Liberacao, Pin};
 use crate::proxy::{self, EstadoProxy, Proxy};
 use crate::travas::{Proibido, Travas};
@@ -573,6 +573,22 @@ impl Celular {
         })
     }
 
+    /// Abre a tela do PC. Só com PIN ou biometria liberados; a liberação vale uma vez.
+    pub async fn tela_abrir(self: &Arc<Self>, modo: &str) -> Result<TelaAberta, ErroNucleo> {
+        if modo != "ver" && modo != "mexer" {
+            return Err(ErroNucleo::Recusado(format!("modo desconhecido: {modo}")));
+        }
+        let Some(v) = self.vinculo() else {
+            return Err(ErroNucleo::Recusado("pareie o celular primeiro".into()));
+        };
+        if !self.liberacao.consumir() {
+            return Err(ErroNucleo::Recusado(
+                "confirme com o PIN ou a digital".into(),
+            ));
+        }
+        pareamento::abrir_tela(&v, modo).await
+    }
+
     /// A casca já passou pela biometria do Android. Ela não contorna um PIN travado.
     pub fn biometria_certa(&self) -> Result<bool, ErroNucleo> {
         let pin = Pin::novo(self.cofre.as_ref());
@@ -790,6 +806,18 @@ mod testes {
                         eu["travado"] = json!(true);
                     }
                     Json(json!({}))
+                }),
+            )
+            .route(
+                "/api/v1/celular/tela/abrir",
+                post(|Json(c): Json<Value>| async move {
+                    if c["modo"] == "mexer" {
+                        let erro = json!({ "erro": "permissao", "error": "mude no PC" });
+                        return Err((StatusCode::FORBIDDEN, Json(erro)));
+                    }
+                    Ok(Json(
+                        json!({ "sessao": "s1", "modo": "ver", "segundos": 900 }),
+                    ))
                 }),
             );
         pc_tls(app).await
@@ -1047,5 +1075,25 @@ mod testes {
         c.rascunho_guardar(&"é".repeat(MAX_RASCUNHO + 1));
         assert_eq!(c.rascunho_pegar().unwrap().chars().count(), MAX_RASCUNHO);
         assert_eq!(c.rascunho_pegar(), None);
+    }
+
+    #[tokio::test]
+    async fn tela_do_pc_pede_o_pin_a_cada_abertura() {
+        let eu_pc: Eu = Arc::new(Mutex::new(Some(eu("ativo", false))));
+        let (c, _) = abrir(guardado(&eu_pc).await);
+        c.iniciar().await.unwrap();
+        ate(&c, |e| e.fase == Fase::Pronto).await;
+
+        let sem_pin = c.tela_abrir("ver").await.unwrap_err();
+        assert_eq!(sem_pin.to_string(), "confirme com o PIN ou a digital");
+
+        assert!(c.pin_conferir("294751").unwrap().certo);
+        assert!(c.tela_abrir("tudo").await.is_err(), "modo inventado");
+        assert_eq!(c.tela_abrir("ver").await.unwrap().segundos, 900);
+        assert!(c.tela_abrir("ver").await.is_err(), "o PIN vale uma vez");
+
+        assert!(c.pin_conferir("294751").unwrap().certo);
+        let recusa = c.tela_abrir("mexer").await.unwrap_err();
+        assert_eq!(recusa.to_string(), "mude no PC");
     }
 }

@@ -20850,6 +20850,7 @@ dependencies = [
  "yrs",
  "zylos-contrato",
  "zylos-sala-cripto",
+ "zylos-tela",
  "zylos-telas",
 ]
 
@@ -21494,6 +21495,7 @@ dependencies = [
  "zylos-sentinel",
  "zylos-skills",
  "zylos-swarm-orchestrator",
+ "zylos-tela",
  "zylos-telas",
  "zylos-vault",
  "zylos-verification",
@@ -22307,6 +22309,14 @@ dependencies = [
  "tokio",
  "uuid",
  "zylos-migracoes",
+]
+
+[[package]]
+name = "zylos-tela"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "serde_json",
 ]
 
 [[package]]
