@@ -112,7 +112,28 @@ pub trait HcNaPlaca: Send + Sync {
     fn como_any(&self) -> Option<&dyn std::any::Any> {
         None
     }
+    /// Meia camada em duas idas e voltas, com o meio na CPU: esta mistura,
+    /// as projeções `entrada` sobre ela, e desce a entrada e as projeções;
+    /// `meio(entrada, projeções)` faz a conta da CPU; sobe o resultado, passa
+    /// por `saida`, soma de volta aos fluxos e faz a mistura `hc_f`. `fluxos`
+    /// sai atualizado; devolve a entrada dos especialistas e o inject.
+    /// `Ok(None)`: esta placa não junta as peças e nada foi feito. Se `meio`
+    /// devolve `None`, a conta para com erro (quem chamou guardou o motivo).
+    fn meia_camada_com(
+        &self,
+        hc_f: &dyn HcNaPlaca,
+        entrada: &[Arc<dyn MatrizNaPlaca>],
+        saida: &dyn MatrizNaPlaca,
+        fluxos: &mut [f32],
+        meio: &mut Meio<'_>,
+    ) -> Result<Option<EntradaMisturada>, ErroPlaca> {
+        let _ = (hc_f, entrada, saida, fluxos, meio);
+        Ok(None)
+    }
 }
+
+/// A conta da CPU no meio de [`HcNaPlaca::meia_camada_com`].
+pub type Meio<'a> = dyn FnMut(&[f32], &[Vec<f32>]) -> Option<Vec<f32>> + 'a;
 
 /// O que a placa precisa para montar uma camada GDN (veja [`Placa::subir_gdn`]).
 pub struct PartesGdn<'a> {
@@ -493,6 +514,15 @@ pub fn hc_na_placa(p: &crate::hiperconexoes::PesosHcMotor) -> Option<Arc<dyn HcN
     };
     let guarda = ler_registro();
     guarda.as_ref()?.hcs.get(&m.id()).cloned()
+}
+
+/// A matriz `l` na placa, se subiu.
+pub fn matriz_na_placa(l: &crate::linear::Linear) -> Option<Arc<dyn MatrizNaPlaca>> {
+    let crate::linear::Linear::Blocos(m) = l else {
+        return None;
+    };
+    let guarda = ler_registro();
+    guarda.as_ref()?.matrizes.get(&m.id()).cloned()
 }
 
 /// A camada GDN de `p` na placa, se subiu.

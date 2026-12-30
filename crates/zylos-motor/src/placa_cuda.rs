@@ -18,8 +18,8 @@ use cudarc::driver::{
 use cudarc::nvrtc::Ptx;
 
 use crate::acelerador::{
-    ContaNaPlaca, EntradaMisturada, ErroPlaca, GdnNaPlaca, HcNaPlaca, MatrizNaPlaca, PartesGdn,
-    PartesHc, Placa, TIPOS_DA_PLACA,
+    ContaNaPlaca, EntradaMisturada, ErroPlaca, GdnNaPlaca, HcNaPlaca, MatrizNaPlaca, Meio,
+    PartesGdn, PartesHc, Placa, TIPOS_DA_PLACA,
 };
 use crate::blocos::{MatrizBlocos, TipoBloco};
 
@@ -425,6 +425,11 @@ impl Placa for PlacaCuda {
             stream: Arc::clone(&self.stream),
             norm: st.clone_htod(p.norm).map_err(driver)?,
             vivos: Mutex::new(vivos),
+            extras: Mutex::new(ExtrasHc {
+                proj: Vec::new(),
+                meio: None,
+                saida: None,
+            }),
             dims: [p.hc, p.dim, p.posto],
             eps: p.eps,
             bytes: floats * 4,
@@ -719,6 +724,14 @@ struct VivosHc {
     cur: CudaSlice<f32>,
 }
 
+/// Memória de [`HcNaPlaca::meia_camada_com`]: as projeções da entrada, o
+/// resultado da CPU e a saída. Cresce sob demanda.
+struct ExtrasHc {
+    proj: Vec<CudaSlice<f32>>,
+    meio: Option<CudaSlice<f32>>,
+    saida: Option<CudaSlice<f32>>,
+}
+
 /// Mistura de entrada das conexões hiper na placa CUDA (cuda/hc.cu).
 struct HcCuda {
     /// down e up.
@@ -728,6 +741,7 @@ struct HcCuda {
     stream: Arc<CudaStream>,
     norm: CudaSlice<f32>,
     vivos: Mutex<VivosHc>,
+    extras: Mutex<ExtrasHc>,
     /// hc, dim, posto.
     dims: [usize; 3],
     eps: f32,
@@ -770,6 +784,107 @@ impl HcNaPlaca for HcCuda {
 
     fn como_any(&self) -> Option<&dyn std::any::Any> {
         Some(self)
+    }
+
+    fn meia_camada_com(
+        &self,
+        hc_f: &dyn HcNaPlaca,
+        entrada: &[Arc<dyn MatrizNaPlaca>],
+        saida: &dyn MatrizNaPlaca,
+        fluxos: &mut [f32],
+        meio: &mut Meio<'_>,
+    ) -> Result<Option<EntradaMisturada>, ErroPlaca> {
+        let Some(f) = hc_f
+            .como_any()
+            .and_then(|a| a.downcast_ref::<HcCuda>())
+            .filter(|c| Arc::ptr_eq(&c.stream, &self.stream) && !std::ptr::eq(*c, self))
+        else {
+            return Ok(None);
+        };
+        let st = &self.stream;
+        fn cuda<'a>(m: &'a dyn MatrizNaPlaca, st: &Arc<CudaStream>) -> Option<&'a MatrizCuda> {
+            m.como_any()
+                .and_then(|a| a.downcast_ref::<MatrizCuda>())
+                .filter(|c| Arc::ptr_eq(&c.stream, st))
+        }
+        let Some(projecoes) = entrada
+            .iter()
+            .map(|m| cuda(&**m, st))
+            .collect::<Option<Vec<_>>>()
+        else {
+            return Ok(None);
+        };
+        let Some(sai) = cuda(saida, st) else {
+            return Ok(None);
+        };
+        let [hc, dim, _] = self.dims;
+        if f.dims[..2] != self.dims[..2]
+            || sai.linhas != dim
+            || projecoes.iter().any(|m| m.colunas != dim)
+        {
+            return Ok(None);
+        }
+        if fluxos.len() != hc * dim {
+            return Err(ErroPlaca::Entrada {
+                esperado: hc * dim,
+                recebido: fluxos.len(),
+            });
+        }
+        // Sempre nesta ordem: a mistura daqui, as sobras dela, a de `hc_f`.
+        let mut ga = self.vivos.lock().map_err(envenenado)?;
+        let mut ge = self.extras.lock().map_err(envenenado)?;
+        let mut gf = f.vivos.lock().map_err(envenenado)?;
+        let (va, ex, vf) = (&mut *ga, &mut *ge, &mut *gf);
+        st.memcpy_htod(&*fluxos, &mut va.fluxos).map_err(driver)?;
+        self.lancar(va)?;
+        ex.proj.truncate(projecoes.len());
+        for (i, m) in projecoes.iter().enumerate() {
+            if ex.proj.get(i).is_none_or(|b| b.len() != m.linhas) {
+                let novo = st.alloc_zeros::<f32>(m.linhas).map_err(driver)?;
+                if i < ex.proj.len() {
+                    ex.proj[i] = novo;
+                } else {
+                    ex.proj.push(novo);
+                }
+            }
+            m.lancar(&va.cur.as_view(), &mut ex.proj[i].as_view_mut())?;
+        }
+        let mut cur = vec![0.0f32; dim];
+        st.memcpy_dtoh(&va.cur, &mut cur).map_err(driver)?;
+        let mut feitas = Vec::with_capacity(projecoes.len());
+        for b in &ex.proj {
+            let mut y = vec![0.0f32; b.len()];
+            st.memcpy_dtoh(b, &mut y).map_err(driver)?;
+            feitas.push(y);
+        }
+        let Some(meio_feito) = meio(&cur, &feitas) else {
+            return Err(ErroPlaca::Indisponivel("a conta do meio falhou".into()));
+        };
+        if meio_feito.len() != sai.colunas {
+            return Err(ErroPlaca::Entrada {
+                esperado: sai.colunas,
+                recebido: meio_feito.len(),
+            });
+        }
+        garantir(st, &mut ex.meio, sai.colunas)?;
+        garantir(st, &mut ex.saida, dim)?;
+        let (Some(b_meio), Some(b_saida)) = (ex.meio.as_mut(), ex.saida.as_mut()) else {
+            return Err(ErroPlaca::Driver("memória do meio não veio".into()));
+        };
+        let mut m_view = b_meio.slice_mut(0..sai.colunas);
+        st.memcpy_htod(&meio_feito, &mut m_view).map_err(driver)?;
+        sai.lancar(
+            &b_meio.slice(0..sai.colunas),
+            &mut b_saida.slice_mut(0..dim),
+        )?;
+        self.somar(va, b_saida)?;
+        st.memcpy_dtod(&va.fluxos, &mut vf.fluxos).map_err(driver)?;
+        f.lancar(vf)?;
+        let mut inject = vec![0.0f32; hc];
+        st.memcpy_dtoh(&vf.fluxos, fluxos).map_err(driver)?;
+        st.memcpy_dtoh(&vf.cur, &mut cur).map_err(driver)?;
+        st.memcpy_dtoh(&vf.inject, &mut inject).map_err(driver)?;
+        Ok(Some((cur, inject)))
     }
 }
 

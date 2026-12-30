@@ -165,11 +165,22 @@ fn ler_bloco(
             }
             cronometro::medir(Parte::Moe, || camada.moe.aplicar_lote_com(xs, tarefas))
         };
-        // Uma palavra numa camada GDN toda na placa: as duas misturas e o GDN
-        // numa ida e volta só; na CPU ficam os especialistas.
+        // Uma palavra com a camada na placa: as duas misturas e o GDN numa ida
+        // e volta só (a atenção em duas, com o cache na CPU); na CPU ficam os
+        // especialistas.
         let pronta = match (&mut res[..], &camada.mistura) {
             ([fluxos], MisturaMotor::Gdn(p)) => cronometro::medir(Parte::Gdn, || {
                 meia_camada_na_placa(camada, p, do_estado(&mut e.gdn, idx)?, fluxos)
+            })?,
+            ([fluxos], MisturaMotor::Atencao(p)) => cronometro::medir(Parte::Atencao, || {
+                let (Some(hc_a), Some(hc_f)) = (
+                    crate::acelerador::hc_na_placa(&camada.hc_atencao),
+                    crate::acelerador::hc_na_placa(&camada.hc_ffn),
+                ) else {
+                    return Ok(None);
+                };
+                let cache = do_estado(&mut e.kv, idx)?;
+                atencao::passo_na_placa(p, cache, &*hc_a, &*hc_f, fluxos, posicao0)
             })?,
             _ => None,
         };

@@ -279,6 +279,62 @@ pub fn passo_lote(
     p.w_o.matmat_com(&refs, tarefas)
 }
 
+/// Uma palavra com a camada de atenção na placa, em duas idas e voltas: a
+/// mistura `hc_a` e as projeções q, k e v vão de uma vez; o cache, a escolha
+/// e a atenção ficam na CPU; `w_o`, a soma de volta aos fluxos e a mistura
+/// `hc_f` dos especialistas vão de uma vez. Mesma conta de [`passo_lote`]
+/// com uma palavra. `Ok(None)`: alguma peça não está na placa e nada mudou.
+/// Em erro, a palavra pode ter ficado no cache.
+pub(crate) fn passo_na_placa(
+    p: &PesosAtencaoMotor,
+    cache: &mut CacheKvMotor,
+    hc_a: &dyn crate::acelerador::HcNaPlaca,
+    hc_f: &dyn crate::acelerador::HcNaPlaca,
+    fluxos: &mut [f32],
+    posicao: usize,
+) -> Result<Option<crate::acelerador::EntradaMisturada>, ErroPassada> {
+    use crate::acelerador::matriz_na_placa;
+    let (Some(q), Some(k), Some(v), Some(o)) = (
+        matriz_na_placa(&p.w_q),
+        matriz_na_placa(&p.w_k),
+        matriz_na_placa(&p.w_v),
+        matriz_na_placa(&p.w_o),
+    ) else {
+        return Ok(None);
+    };
+    conferir_formas(p)?;
+    let mut falha = None;
+    let mut meio = |x: &[f32], feitas: &[Vec<f32>]| -> Option<Vec<f32>> {
+        let mut conta = || -> Result<Vec<f32>, ErroPassada> {
+            let [q_porta, k, v] = feitas else {
+                return Err(ErroPassada::Tamanho {
+                    esperado: 3,
+                    recebido: feitas.len(),
+                });
+            };
+            let mut consulta = separar_consulta(p, q_porta, posicao);
+            let mut k = k.clone();
+            normalizar_e_girar(p, &mut k, &p.w_k_norm, posicao);
+            let (antes, kpool_antes) = (cache.posicoes(), cache.kpool);
+            match guardar_e_escolher(p, cache, x, &k, v, posicao) {
+                Ok(posicoes) => consulta.posicoes = posicoes,
+                Err(erro) => {
+                    cache.cortar(antes);
+                    cache.kpool = kpool_antes;
+                    return Err(erro);
+                }
+            }
+            Ok(atender(p, cache, &consulta))
+        };
+        conta().map_err(|e| falha = Some(e)).ok()
+    };
+    let feito = hc_a.meia_camada_com(hc_f, &[q, k, v], &*o, fluxos, &mut meio);
+    if let Some(erro) = falha {
+        return Err(erro);
+    }
+    feito.map_err(|e| ErroPassada::Placa(e.to_string()))
+}
+
 /// Uma palavra de cada uma de várias conversas: `xs[i]` na `posicoes[i]` da conversa
 /// de `caches[i]`. As projeções passam de uma vez por todas (os pesos são lidos uma
 /// vez só); cache, escolha e atenção são de cada conversa. Mesmo resultado, bit a

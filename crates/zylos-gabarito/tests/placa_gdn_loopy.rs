@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 
 use loopy_gguf::{build_mini_qwen4_gguf, MiniQwen4Spec};
 use zylos_motor::acelerador::{
-    desinstalar, instalar, EntradaMisturada, ErroPlaca, GdnNaPlaca, HcNaPlaca, MatrizNaPlaca,
+    desinstalar, instalar, EntradaMisturada, ErroPlaca, GdnNaPlaca, HcNaPlaca, MatrizNaPlaca, Meio,
     PartesGdn, PartesHc, Placa, Plano, TIPOS_DA_PLACA,
 };
 use zylos_motor::blocos::{MatrizBlocos, TipoBloco};
@@ -26,6 +26,7 @@ use zylos_motor::varias::escrever_varias;
 struct PlacaFalsa {
     carregados: Arc<AtomicUsize>,
     meias: Arc<AtomicUsize>,
+    atencoes: Arc<AtomicUsize>,
     misturas: Arc<AtomicUsize>,
 }
 
@@ -34,6 +35,7 @@ struct PlacaFalsa {
 struct HcFalso {
     pesos: PesosHcMotor,
     misturas: Arc<AtomicUsize>,
+    atencoes: Arc<AtomicUsize>,
 }
 
 impl HcNaPlaca for HcFalso {
@@ -46,6 +48,29 @@ impl HcNaPlaca for HcFalso {
     }
     fn como_any(&self) -> Option<&dyn std::any::Any> {
         Some(self)
+    }
+    fn meia_camada_com(
+        &self,
+        hc_f: &dyn HcNaPlaca,
+        entrada: &[Arc<dyn MatrizNaPlaca>],
+        saida: &dyn MatrizNaPlaca,
+        fluxos: &mut [f32],
+        meio: &mut Meio<'_>,
+    ) -> Result<Option<EntradaMisturada>, ErroPlaca> {
+        if !hc_f.como_any().is_some_and(|a| a.is::<HcFalso>()) {
+            return Ok(None);
+        }
+        self.atencoes.fetch_add(1, Ordering::Relaxed);
+        let (cur, inject) = self.misturar(fluxos)?;
+        let feitas = entrada
+            .iter()
+            .map(|m| m.matvec(&cur))
+            .collect::<Result<Vec<_>, _>>()?;
+        let meio_feito = meio(&cur, &feitas).ok_or(ErroPlaca::Indisponivel("meio".into()))?;
+        let y = saida.matvec(&meio_feito)?;
+        combinar_saida(fluxos, &y, &inject, inject.len(), y.len())
+            .map_err(|e| ErroPlaca::Driver(format!("{e:?}")))?;
+        hc_f.misturar(fluxos).map(Some)
     }
 }
 
@@ -206,6 +231,7 @@ impl Placa for PlacaFalsa {
                 eps: p.eps,
             },
             misturas: Arc::clone(&self.misturas),
+            atencoes: Arc::clone(&self.atencoes),
         }))
     }
     fn subir_gdn(&self, p: &PartesGdn<'_>) -> Result<Arc<dyn GdnNaPlaca>, ErroPlaca> {
@@ -253,9 +279,11 @@ fn gdn_na_placa_da_os_mesmos_logits_e_devolve_o_estado() {
     let carregados = Arc::new(AtomicUsize::new(0));
     let misturas = Arc::new(AtomicUsize::new(0));
     let meias = Arc::new(AtomicUsize::new(0));
+    let atencoes = Arc::new(AtomicUsize::new(0));
     let placa = PlacaFalsa {
         carregados: Arc::clone(&carregados),
         meias: Arc::clone(&meias),
+        atencoes: Arc::clone(&atencoes),
         misturas: Arc::clone(&misturas),
     };
     let plano = Plano {
@@ -281,6 +309,10 @@ fn gdn_na_placa_da_os_mesmos_logits_e_devolve_o_estado() {
     assert_eq!(carregados.load(Ordering::Relaxed), camadas_gdn);
     // Cada camada GDN foi numa ida e volta só, em cada uma das 8 palavras.
     assert_eq!(meias.load(Ordering::Relaxed), 8 * camadas_gdn);
+    // E cada camada de atenção em duas, com o cache na CPU.
+    let camadas_atencao = e2.kv.iter().flatten().count();
+    assert!(camadas_atencao > 0);
+    assert_eq!(atencoes.load(Ordering::Relaxed), 8 * camadas_atencao);
     // As conexões hiper também rodaram "na placa": duas misturas por camada e
     // a da saída, em cada uma das 8 palavras.
     let camadas = e2.gdn.len();
