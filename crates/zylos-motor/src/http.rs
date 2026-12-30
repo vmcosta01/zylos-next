@@ -1,6 +1,6 @@
 //! Transporte HTTP/1.1 mínimo do servidor do motor, só com a biblioteca
-//! padrão: um pedido por conexão, atendido um de cada vez (o motor tem um
-//! estado só). Rotas: `POST /v1/chat/completions` (e `/chat/completions`),
+//! padrão: um pedido por conexão, cada um na sua linha de execução. O motor é um só, e a
+//! [`crate::fila`] junta os pedidos que chegam ao mesmo tempo. Rotas: `POST /v1/chat/completions` (e `/chat/completions`),
 //! `POST /esquecer` (`{"user": "...", "conversa": "..."}`, tira da memória o que
 //! foi lido para esse dono e do SSD essa conversa, ou todas as dele),
 //! `POST /descansar` (grava no SSD o que só está na RAM, antes de fechar o
@@ -12,12 +12,16 @@
 //! Feito para ouvir só no próprio computador (`127.0.0.1`): não tem TLS nem
 //! senha. Corpo acima de [`MAX_CORPO`] é recusado.
 
+use crate::fila::{self, Recado, Remoto};
 use crate::servidor::{responder, Enviar, ErroServidor, Gerador, Limites, PedidoChat};
 use crate::tokenizador::Tokenizador;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc::{self, Sender};
+use std::thread::Scope;
 use std::time::{Duration, Instant};
 
 /// Maior corpo de pedido aceito (8 MiB).
@@ -25,8 +29,8 @@ pub const MAX_CORPO: usize = 8 << 20;
 /// Maior linha de cabeçalho aceita.
 const MAX_LINHA: usize = 16 << 10;
 
-/// Sem pedido por este tempo, o motor está parado.
-const PARADO: Duration = Duration::from_secs(600);
+/// Conexões abertas ao mesmo tempo; as outras esperam na escuta.
+const MAX_CONEXOES: usize = 64;
 /// De quanto em quanto tempo se olha se chegou um pedido.
 const ESPERA: Duration = Duration::from_millis(10);
 
@@ -213,8 +217,8 @@ fn escrever_evento<W: Write>(w: &mut W, primeiro: bool, dados: &str) -> io::Resu
 }
 
 /// Leitura com prazo total: cada `read` espera no máximo o que falta do
-/// prazo, para que um cliente que manda um byte por vez não segure o
-/// servidor (que atende um pedido de cada vez).
+/// prazo, para que um cliente que manda um byte por vez não segure um
+/// lugar no servidor.
 struct ComPrazo {
     conexao: TcpStream,
     fim: Instant,
@@ -269,9 +273,42 @@ fn uma_conexao(
     }
 }
 
-/// Atende conexões até `parar` devolver verdadeiro (conferido entre uma
-/// conexão e outra) ou a escuta falhar. Falha numa conexão não derruba o
-/// servidor. Depois de [`PARADO`] sem pedido, o gerador descansa uma vez.
+/// Recebe conexões e atende cada uma na sua linha de execução, até `fim`. Falha numa
+/// conexão não derruba o servidor.
+fn receber<'e>(
+    escuta: &TcpListener,
+    canal: Sender<Recado>,
+    fim: &AtomicBool,
+    (tok, limites): (&'e Tokenizador, &'e Limites),
+    abertas: &'e AtomicUsize,
+    linhas: &'e Scope<'e, '_>,
+) -> io::Result<()> {
+    while !fim.load(Ordering::SeqCst) {
+        if abertas.load(Ordering::SeqCst) >= MAX_CONEXOES {
+            std::thread::sleep(ESPERA);
+            continue;
+        }
+        match escuta.accept() {
+            Ok((conexao, _)) => {
+                conexao.set_nonblocking(false)?;
+                let canal = canal.clone();
+                abertas.fetch_add(1, Ordering::SeqCst);
+                linhas.spawn(move || {
+                    let _ = uma_conexao(conexao, &mut Remoto::novo(&canal), tok, limites);
+                    abertas.fetch_sub(1, Ordering::SeqCst);
+                    let _ = canal.send(Recado::Fechou);
+                });
+            }
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => std::thread::sleep(ESPERA),
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
+}
+
+/// Atende conexões até `parar` devolver verdadeiro (conferido quando cada conexão acaba)
+/// ou a escuta falhar; as que já estavam abertas vão até o fim. O motor fica nesta linha
+/// de execução.
 pub fn servir(
     escuta: &TcpListener,
     gerador: &mut dyn Gerador,
@@ -279,30 +316,31 @@ pub fn servir(
     limites: &Limites,
     mut parar: impl FnMut() -> bool,
 ) -> io::Result<()> {
-    escuta.set_nonblocking(true)?;
-    let mut ultimo = Instant::now();
-    let mut descansou = true;
-    loop {
-        match escuta.accept() {
-            Ok((conexao, _)) => {
-                conexao.set_nonblocking(false)?;
-                let _ = uma_conexao(conexao, gerador, tok, limites);
-                if parar() {
-                    return Ok(());
-                }
-                ultimo = Instant::now();
-                descansou = false;
-            }
-            Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
-                if !descansou && ultimo.elapsed() >= PARADO {
-                    gerador.descansar();
-                    descansou = true;
-                }
-                std::thread::sleep(ESPERA);
-            }
-            Err(e) => return Err(e),
+    /// Também numa falha do motor, a escuta para, e o erro aparece.
+    struct Avisa<'a>(&'a AtomicBool);
+    impl Drop for Avisa<'_> {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::SeqCst);
         }
     }
+    escuta.set_nonblocking(true)?;
+    let (fim, abertas) = (AtomicBool::new(false), AtomicUsize::new(0));
+    std::thread::scope(|linhas| {
+        let avisa = Avisa(&fim);
+        let (canal, recados) = mpsc::channel();
+        let (fim, abertas) = (&fim, &abertas);
+        let escutando =
+            linhas.spawn(move || receber(escuta, canal, fim, (tok, limites), abertas, linhas));
+        fila::rodar(gerador, &recados, || {
+            if parar() {
+                fim.store(true, Ordering::SeqCst);
+            }
+        });
+        drop(avisa);
+        escutando
+            .join()
+            .unwrap_or_else(|_| Err(io::Error::other("a escuta parou")))
+    })
 }
 
 #[cfg(test)]

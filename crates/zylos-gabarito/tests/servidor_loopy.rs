@@ -457,3 +457,58 @@ fn rascunho_mtp_nao_muda_os_logits_nem_o_que_fica_guardado() {
     assert_eq!(a, sem.comecar(Some("ana"), &conversa).unwrap());
     assert_eq!(com.reaproveitadas(), sem.reaproveitadas());
 }
+
+/// Pedidos ao mesmo tempo, mais que as vagas, recebem a mesma resposta que cada um teria
+/// sozinho, com as mesmas probabilidades.
+#[test]
+fn pedidos_ao_mesmo_tempo_tem_a_mesma_resposta_de_um_por_vez() {
+    let (bytes, config, tok) = abrir();
+    let modelo = montar(&mut Leitor::novo(Cursor::new(bytes)).unwrap(), &config).unwrap();
+    let ple = FontePle::Constante(vec![0.25f32; config.ple_dim]);
+    let mut gerador = GeradorTronco::novo(modelo, ple, usize::MAX)
+        .unwrap()
+        .com_juntas(3);
+    let escuta = TcpListener::bind("127.0.0.1:0").unwrap();
+    let porta = escuta.local_addr().unwrap().port();
+    let textos = [
+        "Oi",
+        "Tudo bem?",
+        "Qual a capital?",
+        "Conte até dez",
+        "a b c",
+    ];
+    let pedir = |i: usize| {
+        let pedido = json!({
+            "messages": [{"role": "user", "content": textos[i]}],
+            "user": format!("dono {i}"),
+            "max_tokens": 12,
+            "temperature": 0.7,
+            "seed": i,
+            "logprobs": true,
+            "enable_thinking": false,
+        });
+        let (codigo, r) = post(porta, "/v1/chat/completions", &pedido);
+        assert_eq!(codigo, 200, "{r}");
+        r["choices"][0].clone()
+    };
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            let mut atendidos = 0;
+            http::servir(&escuta, &mut gerador, &tok, &Limites::default(), || {
+                atendidos += 1;
+                atendidos == 3 * textos.len()
+            })
+            .unwrap();
+        });
+        let sozinhos: Vec<Value> = (0..textos.len()).map(pedir).collect();
+        // Na segunda volta, o começo de cada um já está guardado.
+        for _ in 0..2 {
+            let juntos: Vec<_> = (0..textos.len())
+                .map(|i| s.spawn(move || pedir(i)))
+                .collect();
+            for (junto, sozinho) in juntos.into_iter().zip(&sozinhos) {
+                assert_eq!(&junto.join().unwrap(), sozinho);
+            }
+        }
+    });
+}

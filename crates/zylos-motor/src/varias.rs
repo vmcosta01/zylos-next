@@ -9,6 +9,7 @@
 //! conversa sozinha com [`crate::leitura::escrever`].
 
 use crate::atencao;
+use crate::cronometro::{medir, Parte};
 use crate::fusao_ple;
 use crate::gdn::{self, EntradaGdn};
 use crate::hiperconexoes;
@@ -79,69 +80,47 @@ pub fn escrever_varias(
             }
         }
         // Mistura de tokens: projeções juntas, estado de cada conversa.
-        let entradas = misturar(&camada.hc_atencao, &res, tarefas)?;
-        let xs: Vec<&[f32]> = entradas.iter().map(|(cur, _)| cur.as_slice()).collect();
-        let saidas = match &camada.mistura {
-            MisturaMotor::Gdn(p) => {
-                let qkv = p.w_qkv.matmat_com(&xs, tarefas)?;
-                let z = p.w_z.matmat_com(&xs, tarefas)?;
-                let a = p.w_a.matmat_com(&xs, tarefas)?;
-                let b = p.w_b.matmat_com(&xs, tarefas)?;
-                let gdns = de_cada(estados, |e| &mut e.gdn, idx)?;
-                let mut normas = Vec::with_capacity(n);
-                for ((((qkv, z), a), b), estado) in qkv.into_iter().zip(z).zip(a).zip(b).zip(gdns) {
-                    normas.push(gdn::recorrer(p, estado, &EntradaGdn { qkv, z, a, b })?);
-                }
-                let refs: Vec<&[f32]> = normas.iter().map(Vec::as_slice).collect();
-                p.w_out.matmat_com(&refs, tarefas)?
+        leitura::por_camada(&camada.hc_atencao, &mut res, tarefas, |xs| {
+            match &camada.mistura {
+                MisturaMotor::Gdn(p) => medir(Parte::Gdn, || {
+                    let qkv = p.w_qkv.matmat_com(xs, tarefas)?;
+                    let z = p.w_z.matmat_com(xs, tarefas)?;
+                    let a = p.w_a.matmat_com(xs, tarefas)?;
+                    let b = p.w_b.matmat_com(xs, tarefas)?;
+                    let gdns = de_cada(estados, |e| &mut e.gdn, idx)?;
+                    let mut normas = Vec::with_capacity(n);
+                    for ((((qkv, z), a), b), estado) in
+                        qkv.into_iter().zip(z).zip(a).zip(b).zip(gdns)
+                    {
+                        let entrada = [EntradaGdn { qkv, z, a, b }];
+                        normas.extend(gdn::recorrer_lote(p, estado, &entrada, tarefas)?);
+                    }
+                    let refs: Vec<&[f32]> = normas.iter().map(Vec::as_slice).collect();
+                    p.w_out.matmat_com(&refs, tarefas)
+                }),
+                MisturaMotor::Atencao(p) => medir(Parte::Atencao, || {
+                    let mut caches = de_cada(estados, |e| &mut e.kv, idx)?;
+                    atencao::passo_varias(p, &mut caches, xs, posicoes, tarefas)
+                }),
             }
-            MisturaMotor::Atencao(p) => {
-                let mut caches = de_cada(estados, |e| &mut e.kv, idx)?;
-                atencao::passo_varias(p, &mut caches, &xs, posicoes, tarefas)?
-            }
-        };
-        combinar(&camada.hc_atencao, &mut res, &saidas, &entradas)?;
-        // MoE: não tem estado; as palavras de todas as conversas vão juntas.
-        let entradas = misturar(&camada.hc_ffn, &res, tarefas)?;
-        let xs: Vec<&[f32]> = entradas.iter().map(|(cur, _)| cur.as_slice()).collect();
-        let saidas = camada.moe.aplicar_lote_com(&xs, tarefas)?;
-        combinar(&camada.hc_ffn, &mut res, &saidas, &entradas)?;
+        })?;
+        leitura::por_camada(&camada.hc_ffn, &mut res, tarefas, |xs| {
+            medir(Parte::Moe, || camada.moe.aplicar_lote_com(xs, tarefas))
+        })?;
     }
-    let mut curs = Vec::with_capacity(n);
-    for h in &res {
-        curs.push(hiperconexoes::misturar_entrada_com(&m.hc_saida, h, tarefas)?.0);
-    }
-    let refs: Vec<&[f32]> = curs.iter().map(Vec::as_slice).collect();
-    let logits = m.lm_head.matmat_com(&refs, tarefas)?;
+    let logits = medir(Parte::Cabeca, || {
+        let curs = res
+            .iter()
+            .map(|h| hiperconexoes::misturar_entrada_com(&m.hc_saida, h, tarefas))
+            .collect::<Result<Vec<_>, _>>()?;
+        let refs: Vec<&[f32]> = curs.iter().map(|(cur, _)| cur.as_slice()).collect();
+        m.lm_head.matmat_com(&refs, tarefas)
+    })?;
     Ok(logits
         .into_iter()
         .zip(res)
         .map(|(logits, h_nextn)| FimDaLeitura { logits, h_nextn })
         .collect())
-}
-
-type Entradas = Vec<(Vec<f32>, Vec<f32>)>;
-
-fn misturar(
-    hc: &hiperconexoes::PesosHcMotor,
-    res: &[Vec<f32>],
-    tarefas: usize,
-) -> Result<Entradas, ErroPassada> {
-    res.iter()
-        .map(|fluxos| hiperconexoes::misturar_entrada_com(hc, fluxos, tarefas))
-        .collect()
-}
-
-fn combinar(
-    hc: &hiperconexoes::PesosHcMotor,
-    res: &mut [Vec<f32>],
-    saidas: &[Vec<f32>],
-    entradas: &Entradas,
-) -> Result<(), ErroPassada> {
-    for ((fluxos, saida), (_, inject)) in res.iter_mut().zip(saidas).zip(entradas) {
-        hiperconexoes::combinar_saida(fluxos, saida, inject, hc.hc, hc.dim)?;
-    }
-    Ok(())
 }
 
 #[cfg(test)]

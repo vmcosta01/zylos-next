@@ -18,12 +18,13 @@ use crate::prefixo::{ler_com_prefixo, CachePrefixo, Fim, ESPACO_PADRAO, PASSO_PA
 use crate::tabela_ple::TabelaPle;
 use crate::tokenizador::Tokenizador;
 use crate::tronco::{EstadoMotor, ModeloMotor};
+use crate::varias;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::time::Instant;
 
 /// Erro ao atender um pedido.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum ErroServidor {
     /// Pedido malformado ou fora dos limites (vira HTTP 400).
     Pedido(String),
@@ -79,6 +80,25 @@ pub trait Gerador {
     fn rascunho(&self) -> (u64, u64) {
         (0, 0)
     }
+    /// Quantas conversas cabem ao mesmo tempo, cada uma na sua vaga.
+    fn vagas(&self) -> usize {
+        1
+    }
+    /// Os outros métodos passam a falar da conversa desta vaga, de 0 a `vagas() - 1`.
+    fn trocar(&mut self, _vaga: usize) {}
+    /// A conversa da vaga acabou, com ou sem [`Gerador::terminar`]: solta a memória dela.
+    fn soltar(&mut self) {}
+    /// [`Gerador::avancar`] de várias vagas diferentes, com os logits na mesma ordem.
+    /// Um erro vale para todas.
+    fn avancar_varias(&mut self, pedidos: &[(usize, u32)]) -> Result<Vec<Vec<f32>>, ErroServidor> {
+        pedidos
+            .iter()
+            .map(|&(vaga, token)| {
+                self.trocar(vaga);
+                self.avancar(token)
+            })
+            .collect()
+    }
 }
 
 /// De onde vem a entrada PLE de cada palavra.
@@ -108,19 +128,36 @@ impl FontePle {
     }
 }
 
+/// Uma conversa em andamento.
+struct Conversa {
+    estado: EstadoMotor,
+    tokens: Vec<u32>,
+    reaproveitadas: usize,
+}
+
+impl Conversa {
+    fn nova(molde: &EstadoMotor) -> Self {
+        Self {
+            estado: molde.clone(),
+            tokens: Vec::new(),
+            reaproveitadas: 0,
+        }
+    }
+}
+
 /// Gerador sobre o tronco do motor: lê o pedido em blocos, retomando do
 /// começo que o mesmo dono já leu, e gera uma palavra por vez.
 pub struct GeradorTronco {
     modelo: ModeloMotor,
     /// Estado zerado, de onde sai toda conversa nova.
     molde: EstadoMotor,
-    estado: EstadoMotor,
+    vagas: Vec<Conversa>,
+    /// Vaga da conversa atual.
+    atual: usize,
     ple: FontePle,
-    tokens: Vec<u32>,
     comecos: CachePrefixo,
     guarda: Option<Guarda>,
     opcoes: Opcoes,
-    reaproveitadas: usize,
     /// Rascunho MTP (desligado sem [`GeradorTronco::com_rascunho`]).
     adiante: Option<Adiante>,
 }
@@ -135,15 +172,14 @@ impl GeradorTronco {
     ) -> Result<Self, ErroServidor> {
         let molde = EstadoMotor::novo(&modelo);
         Ok(Self {
-            estado: molde.clone(),
+            vagas: vec![Conversa::nova(&molde)],
+            atual: 0,
             molde,
             modelo,
             ple,
-            tokens: Vec::new(),
             comecos: CachePrefixo::novo(PASSO_PADRAO, ESPACO_PADRAO, teto_comecos)?,
             guarda: None,
             opcoes: Opcoes::default(),
-            reaproveitadas: 0,
             adiante: None,
         })
     }
@@ -152,6 +188,14 @@ impl GeradorTronco {
     /// respostas não mudam; só o número de passadas do tronco.
     pub fn com_rascunho(mut self, pesos: PesosMtpMotor, k: usize) -> Self {
         self.adiante = Some(Adiante::novo(pesos, k));
+        self
+    }
+
+    /// Atende até `n` conversas ao mesmo tempo, escrevendo uma palavra de cada por
+    /// passada. Com rascunho, continua uma só: ele acompanha uma conversa.
+    pub fn com_juntas(mut self, n: usize) -> Self {
+        let molde = &self.molde;
+        self.vagas.resize_with(n.max(1), || Conversa::nova(molde));
         self
     }
 
@@ -194,9 +238,7 @@ impl GeradorTronco {
 
     /// Tira da memória a conversa atual.
     fn zerar(&mut self) {
-        self.estado = self.molde.clone();
-        self.tokens.clear();
-        self.reaproveitadas = 0;
+        self.vagas[self.atual] = Conversa::nova(&self.molde);
         // O estado voltou ao molde: as propostas abertas não valem mais.
         if let Some(a) = &mut self.adiante {
             a.comecar(None);
@@ -229,34 +271,33 @@ impl Gerador for GeradorTronco {
             |trecho| trecho.map(|pos| ple.entrada(tokens, pos)).collect(),
             self.opcoes,
         )?;
-        self.estado = estado;
-        self.tokens = tokens.to_vec();
+        self.vagas[self.atual] = Conversa {
+            estado,
+            tokens: tokens.to_vec(),
+            reaproveitadas,
+        };
         if let Some(a) = &mut self.adiante {
             a.comecar(Some(fim.h_nextn.clone()));
         }
-        self.reaproveitadas = reaproveitadas;
         self.gravar_tirados();
         Ok(fim.logits)
     }
 
     fn avancar(&mut self, token: u32) -> Result<Vec<f32>, ErroServidor> {
-        let pos = self.tokens.len();
-        self.tokens.push(token);
+        let c = &mut self.vagas[self.atual];
+        let pos = c.tokens.len();
+        c.tokens.push(token);
         if let Some(a) = &mut self.adiante {
             let ple = &self.ple;
             let tarefas = self.opcoes.tarefas;
-            return a.avancar(
-                &self.modelo,
-                &mut self.estado,
-                &self.tokens,
-                tarefas,
-                |t, p| ple.entrada(t, p),
-            );
+            return a.avancar(&self.modelo, &mut c.estado, &c.tokens, tarefas, |t, p| {
+                ple.entrada(t, p)
+            });
         }
-        let emb = self.ple.entrada(&self.tokens, pos)?;
+        let emb = self.ple.entrada(&c.tokens, pos)?;
         let saida = leitura::escrever(
             &self.modelo,
-            &mut self.estado,
+            &mut c.estado,
             token as usize,
             pos,
             emb.as_deref(),
@@ -274,13 +315,15 @@ impl Gerador for GeradorTronco {
         // (também quando a pessoa fechou a conexão no meio). Se não der,
         // não guarda um estado com propostas a mais.
         if let Some(a) = &mut self.adiante {
-            if a.fechar(&self.modelo, &mut self.estado).is_err() {
+            if a.fechar(&self.modelo, &mut self.vagas[self.atual].estado)
+                .is_err()
+            {
                 self.zerar();
                 return;
             }
         }
         // O que mora na placa volta para a RAM antes de ser guardado.
-        if self.estado.trazer_da_placa().is_err() {
+        if self.vagas[self.atual].estado.trazer_da_placa().is_err() {
             self.zerar();
             return;
         }
@@ -291,8 +334,8 @@ impl Gerador for GeradorTronco {
                 .map(str::to_string),
             no_ssd: false,
         };
-        self.comecos
-            .guardar_fim(dono, &self.tokens, &self.estado, fim);
+        let c = &self.vagas[self.atual];
+        self.comecos.guardar_fim(dono, &c.tokens, &c.estado, fim);
         self.gravar_tirados();
     }
 
@@ -310,8 +353,6 @@ impl Gerador for GeradorTronco {
 
     fn esquecer(&mut self, dono: &str, conversa: Option<&str>) -> Result<(), ErroServidor> {
         self.comecos.esquecer(dono);
-        // A conversa atual pode ser dele; a próxima começa do zero de todo jeito.
-        self.zerar();
         if let Some(guarda) = &self.guarda {
             guarda
                 .apagar(dono, conversa)
@@ -321,7 +362,62 @@ impl Gerador for GeradorTronco {
     }
 
     fn reaproveitadas(&self) -> usize {
-        self.reaproveitadas
+        self.vagas[self.atual].reaproveitadas
+    }
+
+    fn vagas(&self) -> usize {
+        if self.adiante.is_some() {
+            1
+        } else {
+            self.vagas.len()
+        }
+    }
+
+    fn trocar(&mut self, vaga: usize) {
+        self.atual = vaga;
+    }
+
+    fn soltar(&mut self) {
+        self.zerar();
+    }
+
+    fn avancar_varias(&mut self, pedidos: &[(usize, u32)]) -> Result<Vec<Vec<f32>>, ErroServidor> {
+        if let &[(vaga, token)] = pedidos {
+            self.trocar(vaga);
+            return Ok(vec![self.avancar(token)?]);
+        }
+        // O estado de cada vaga sai na ordem delas, e não na dos pedidos.
+        let mut ordem: Vec<usize> = (0..pedidos.len()).collect();
+        ordem.sort_unstable_by_key(|&i| pedidos[i].0);
+        let (mut estados, mut tokens) = (Vec::new(), Vec::new());
+        let (mut posicoes, mut embs) = (Vec::new(), Vec::new());
+        let mut vagas = self.vagas.iter_mut().enumerate();
+        for &i in &ordem {
+            let (vaga, token) = pedidos[i];
+            let Some((_, c)) = vagas.find(|(v, _)| *v == vaga) else {
+                return Err(ErroServidor::Motor(format!("vaga {vaga} repetida ou fora")));
+            };
+            posicoes.push(c.tokens.len());
+            c.tokens.push(token);
+            embs.push(self.ple.entrada(&c.tokens, c.tokens.len() - 1)?);
+            tokens.push(token as usize);
+            estados.push(&mut c.estado);
+        }
+        let embs: Vec<Option<&[f32]>> = embs.iter().map(Option::as_deref).collect();
+        let tarefas = self.opcoes.tarefas;
+        let fins = varias::escrever_varias(
+            &self.modelo,
+            &mut estados,
+            &tokens,
+            &posicoes,
+            &embs,
+            tarefas,
+        )?;
+        let mut logits = vec![Vec::new(); pedidos.len()];
+        for (i, fim) in ordem.into_iter().zip(fins) {
+            logits[i] = fim.logits;
+        }
+        Ok(logits)
     }
 }
 
