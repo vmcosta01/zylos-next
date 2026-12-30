@@ -308,7 +308,7 @@ pub async fn executar_programa(
                             let t = Instant::now();
                             let r = if i >= restantes {
                                 Err(format!(
-                                    "o programa passou do limite de {max} chamadas de ferramenta"
+                                    "o programa passou do limite de {max} chamadas de ferramenta: peça mais em cada chamada (documentos.ler sem de nem ate traz o documento inteiro) ou divida o trabalho em mais de um programa"
                                 ))
                             } else {
                                 match tokio::time::timeout_at(prazo, ponte.chamar(&c.nome, c.args))
