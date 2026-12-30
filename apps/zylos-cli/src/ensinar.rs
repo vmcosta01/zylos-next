@@ -4,9 +4,8 @@
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
-use anyhow::{bail, Context, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use clap::Subcommand;
 use zylos_gravacao::capturar::{self, Ordem};
 use zylos_gravacao::cortar::cortar as cortar_trecho;
@@ -14,9 +13,6 @@ use zylos_gravacao::guia::Guia;
 use zylos_gravacao::midia::{achar_ffmpeg, Programas};
 use zylos_gravacao::processar::{processar, Pedido};
 use zylos_gravacao::tarja;
-
-/// Quanto o Word ou o LibreOffice tem para fazer o PDF.
-const LIMITE_PDF: Duration = Duration::from_secs(180);
 
 #[derive(Subcommand)]
 pub enum EnsinarAcao {
@@ -256,27 +252,16 @@ fn guia(pasta: &Path, nomes: &[String], pdf: bool, prints_conferidos: bool) -> R
             feito.tarjadas, feito.fotos
         );
     }
-    guia.sem_sigilo(nomes);
-    guia.gravar(pasta)?;
-    let docx = guia.word(pasta)?;
-    println!("Guia em {}", docx.display());
-    if pdf {
-        let conversores = zylos_word::pdf::conversores(&|nome| std::env::var(nome).ok());
-        let (bytes, _) = zylos_word::pdf::para_pdf(&docx, &conversores, LIMITE_PDF)?;
-        let destino = pasta.join("guia.pdf");
-        std::fs::write(&destino, bytes)
-            .with_context(|| format!("gravando {}", destino.display()))?;
-        println!("PDF em {}", destino.display());
+    let feito = guia.entregar(pasta, nomes, pdf)?;
+    println!("Guia em {}", feito.word.display());
+    if let Some(pdf) = feito.pdf.map_err(|e| anyhow!("o PDF não saiu: {e}"))? {
+        println!("PDF em {}", pdf.display());
     }
     println!(
         "Olhe os prints antes de mandar o guia a alguém: a leitura automática pode deixar passar."
     );
-    for p in guia
-        .perguntas
-        .iter()
-        .filter(|p| p.resposta.trim().is_empty())
-    {
-        println!("Sem resposta: {}", p.pergunta);
+    for pergunta in guia.sem_resposta() {
+        println!("Sem resposta: {pergunta}");
     }
     Ok(())
 }

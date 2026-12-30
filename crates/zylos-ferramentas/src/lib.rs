@@ -906,7 +906,7 @@ impl Registro {
         for f in video::todas() {
             r.registrar_arc(f).expect("video é válida");
         }
-        // F65.17: gravacao.roteiro (precisa do ffmpeg e do whisper.cpp; sem eles, erro claro).
+        // F65.17: gravacao.roteiro e gravacao.guia (precisa do ffmpeg e do whisper.cpp; sem eles, erro claro).
         for f in gravacao::todas() {
             r.registrar_arc(f).expect("gravacao é válida");
         }

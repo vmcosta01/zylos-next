@@ -128,13 +128,15 @@ pub fn cobrir(pasta: &Path, arquivo: &str, areas: &[Area]) -> Result<(), Erro> {
             foto.display()
         ))
     })?;
+    let mut hashes = ler_hashes(pasta);
+    // Uma foto que ninguém conferiu continua por conferir.
+    let conferida = hashes.get(arquivo) == Some(&sha256_arquivo(&foto)?);
     let mut nova = imagem;
     for area in areas {
         pintar(&mut nova, area);
     }
     salvar(&nova, &foto)?;
-    let mut hashes = ler_hashes(pasta);
-    if hashes.contains_key(arquivo) {
+    if conferida {
         hashes.insert(arquivo.to_string(), sha256_arquivo(&foto)?);
         gravar_hashes(pasta, &hashes)?;
     }
@@ -438,7 +440,12 @@ fn salvar(imagem: &DynamicImage, destino: &Path) -> Result<(), Erro> {
 pub fn nomes_das_fotos(pasta: &Path) -> Result<Vec<String>, Erro> {
     let pasta = pasta.join("fotos");
     let mut nomes = Vec::new();
-    for item in std::fs::read_dir(&pasta).map_err(Erro::arquivo(&pasta))? {
+    let itens = match std::fs::read_dir(&pasta) {
+        // Gravação só de áudio não tem fotos.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(nomes),
+        itens => itens.map_err(Erro::arquivo(&pasta))?,
+    };
+    for item in itens {
         let nome = item.map_err(Erro::arquivo(&pasta))?.file_name();
         nomes.extend(nome.into_string().ok().filter(|n| n.ends_with(".png")));
     }

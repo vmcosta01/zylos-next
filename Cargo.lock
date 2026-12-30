@@ -21003,7 +21003,6 @@ dependencies = [
  "zylos-approval",
  "zylos-egress",
  "zylos-gravacao",
- "zylos-word",
 ]
 
 [[package]]

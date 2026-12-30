@@ -160,6 +160,7 @@ fn panel_for(key: &str) -> AnyView {
         "tab-documentos" => view! {
             <div class="tab-panel tab-panel-documentos">
                 <zylos_cockpit::components::documentos_panel::PainelDocumentos />
+                <zylos_cockpit::components::gravador::GravadorDeTela />
             </div>
         }
         .into_any(),

@@ -9,6 +9,9 @@ use zylos_word::novo::{de_blocos, Bloco};
 
 const MAX_FOTOS_POR_PASSO: usize = 6;
 
+/// Quanto o Word ou o LibreOffice tem para fazer o PDF.
+const LIMITE_PDF: std::time::Duration = std::time::Duration::from_secs(180);
+
 /// O guia que outra pessoa segue sozinha. É guardado em `guia.json`, ao lado da pasta `fotos`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -44,6 +47,13 @@ pub struct Passo {
 pub struct Pergunta {
     pub pergunta: String,
     pub resposta: String,
+}
+
+/// Os arquivos do guia. O Word pode sair sem o PDF: `pdf` traz o motivo.
+#[derive(Debug)]
+pub struct Entrega {
+    pub word: PathBuf,
+    pub pdf: Result<Option<PathBuf>, String>,
 }
 
 impl Guia {
@@ -235,6 +245,46 @@ impl Guia {
             }
         }
         Ok(blocos)
+    }
+
+    /// Grava o guia sem os dados sigilosos e faz o Word e, se pedido, o PDF. Recusa enquanto
+    /// houver print que ninguém conferiu.
+    pub fn entregar(&mut self, pasta: &Path, nomes: &[String], pdf: bool) -> Result<Entrega, Erro> {
+        if !crate::tarja::sem_conferir(pasta)?.is_empty() {
+            return Err(Erro::Formato("confira os prints antes".to_string()));
+        }
+        self.sem_sigilo(nomes);
+        self.validar(pasta)?;
+        self.gravar(pasta)?;
+        let word = self.word(pasta)?;
+        // Um PDF antigo mostraria o texto e os prints de antes.
+        let destino = pasta.join("guia.pdf");
+        match std::fs::remove_file(&destino) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                return Err(Erro::arquivo(&destino)(e))
+            }
+            _ => {}
+        }
+        if !pdf {
+            return Ok(Entrega {
+                word,
+                pdf: Ok(None),
+            });
+        }
+        let conversores = zylos_word::pdf::conversores(&|nome| std::env::var(nome).ok());
+        let pdf = zylos_word::pdf::para_pdf(&word, &conversores, LIMITE_PDF)
+            .and_then(|(bytes, _)| Ok(std::fs::write(&destino, bytes)?))
+            .map(|()| Some(destino))
+            .map_err(|e| format!("{e:#}"));
+        Ok(Entrega { word, pdf })
+    }
+
+    /// As perguntas que a pessoa ainda não respondeu.
+    pub fn sem_resposta(&self) -> impl Iterator<Item = &str> {
+        self.perguntas
+            .iter()
+            .filter(|p| p.resposta.trim().is_empty())
+            .map(|p| p.pergunta.as_str())
     }
 
     /// Valida, monta o `guia.docx` por arquivo temporário e troca o antigo por `rename`.

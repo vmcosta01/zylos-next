@@ -50,13 +50,11 @@ pub fn cortar(
         .arg("-filter_complex")
         .arg(filtro(de_ms, ate_ms, total, faixas.audio))
         .arg("-map")
-        .arg("[v]")
-        .args(if faixas.audio {
-            &["-map", "[a]", "-c:a", "aac"][..]
-        } else {
-            &[]
-        })
-        .arg("-c:v")
+        .arg("[v]");
+    if faixas.audio {
+        cmd.args(["-map", "[a]", "-c:a", "aac"]);
+    }
+    cmd.arg("-c:v")
         .arg("libx264")
         .arg("-preset")
         .arg("ultrafast")

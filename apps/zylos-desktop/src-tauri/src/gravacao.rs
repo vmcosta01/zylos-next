@@ -26,8 +26,6 @@ use zylos_gravacao::Erro;
 
 /// Quanto o ffmpeg tem para fechar o vídeo quando o app fecha.
 const FECHAR: Duration = Duration::from_secs(12);
-/// Quanto o Word ou o LibreOffice tem para fazer o PDF.
-const LIMITE_PDF: Duration = Duration::from_secs(180);
 
 /// O que está acontecendo, para a tela.
 #[derive(Debug, Clone, Serialize)]
@@ -498,15 +496,8 @@ pub async fn gravacao_abrir(
 ) -> Result<Aberta, String> {
     ler(gravador.inner(), &nome, |pasta| {
         let tem_guia = pasta.join("guia.json").is_file();
-        let tem_fotos = pasta.join("fotos").is_dir();
-        let (fotos, sem_conferir) = if tem_fotos {
-            (
-                tarja::nomes_das_fotos(pasta).map_err(texto_do_erro)?,
-                tarja::sem_conferir(pasta).map_err(texto_do_erro)?,
-            )
-        } else {
-            (Vec::new(), Vec::new())
-        };
+        let fotos = tarja::nomes_das_fotos(pasta).map_err(texto_do_erro)?;
+        let sem_conferir = tarja::sem_conferir(pasta).map_err(texto_do_erro)?;
         Ok(Aberta {
             guia: tem_guia
                 .then(|| Guia::ler(pasta))
@@ -661,28 +652,11 @@ pub async fn gravacao_documento<R: Runtime>(
     pdf: bool,
 ) -> Result<Option<String>, String> {
     let (pronto, aviso) = mudar(gravador.inner(), &nome, "documento", move |pasta, _| {
-        if !tarja::sem_conferir(pasta)
-            .map_err(texto_do_erro)?
-            .is_empty()
-        {
-            return Err("confira os prints antes".to_string());
-        }
         let mut guia = Guia::ler(pasta).map_err(texto_do_erro)?;
-        guia.sem_sigilo(&nomes);
-        guia.gravar(pasta).map_err(texto_do_erro)?;
-        let docx = guia.word(pasta).map_err(texto_do_erro)?;
-        // Um PDF antigo mostraria o texto e os prints de antes.
-        let destino = pasta.join("guia.pdf");
-        let _ = fs::remove_file(&destino);
-        if !pdf {
-            return Ok((docx, None));
-        }
-        let conversores = zylos_word::pdf::conversores(&|nome| std::env::var(nome).ok());
-        let feito = zylos_word::pdf::para_pdf(&docx, &conversores, LIMITE_PDF)
-            .and_then(|(bytes, _)| Ok(fs::write(&destino, bytes)?));
-        Ok(match feito {
-            Ok(()) => (destino, None),
-            Err(e) => (docx, Some(format!("{e:#}"))),
+        let feito = guia.entregar(pasta, &nomes, pdf).map_err(texto_do_erro)?;
+        Ok(match feito.pdf {
+            Ok(pdf) => (pdf.unwrap_or(feito.word), None),
+            Err(motivo) => (feito.word, Some(motivo)),
         })
     })
     .await?;

@@ -20,7 +20,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`git`](#git) | 5 |
 | [`github`](#github) | 3 |
 | [`grafico`](#grafico) | 1 |
-| [`gravacao`](#gravacao) | 1 |
+| [`gravacao`](#gravacao) | 2 |
 | [`http`](#http) | 2 |
 | [`humano`](#humano) | 4 |
 | [`interface`](#interface) | 2 |
@@ -183,6 +183,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
+| `gravacao.guia` | escrita local | `guia`*, `nomes`, `pasta`*, `pdf` | Faz do roteiro de uma gravação um guia passo a passo com prints, em Word e, se pedido, em PDF, para outra pessoa seguir sozinha. Cobre senhas, documentos e contatos nos prints e nos textos. Antes, rode gravacao.roteiro. Tudo é processado nesta máquina. |
 | `gravacao.roteiro` | escrita local | `caminho`*, `saida`*, `titulo`* | Transforma a gravação de uma tarefa (pasta do `ensinar gravar`, vídeo ou áudio) num roteiro em Markdown com o que a pessoa disse, onde clicou e fotos da tela. É o primeiro passo para escrever uma skill a partir de uma gravação. Tudo é processado nesta máquina. |
 
 ## http
