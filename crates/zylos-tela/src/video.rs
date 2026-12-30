@@ -38,12 +38,16 @@ pub fn rgba_para_nv12(
         let (de_cima, de_baixo) = duas.split_at(passo);
         let (y_cima, y_baixo) = y.split_at_mut(l);
         for (linha, y) in [(de_cima, y_cima), (de_baixo, y_baixo)] {
-            for (p, y) in linha.chunks_exact(4).zip(y) {
+            for (p, y) in linha.as_chunks::<4>().0.iter().zip(y) {
                 *y = conta([47, 157, 16], [p[0].into(), p[1].into(), p[2].into()], 16);
             }
         }
-        let blocos = de_cima.chunks_exact(8).zip(de_baixo.chunks_exact(8));
-        for ((c, b), uv) in blocos.zip(uv.chunks_exact_mut(2)) {
+        let blocos = de_cima
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .zip(de_baixo.as_chunks::<8>().0);
+        for ((c, b), uv) in blocos.zip(uv.as_chunks_mut::<2>().0) {
             let media = |i: usize| {
                 (i32::from(c[i]) + i32::from(c[i + 4]) + i32::from(b[i]) + i32::from(b[i + 4])) / 4
             };
