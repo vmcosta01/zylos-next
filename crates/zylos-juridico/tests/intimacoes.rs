@@ -138,6 +138,44 @@ fn recesso_e_suspensao_de_fim_de_ano() -> Result<(), Box<dyn std::error::Error>>
     Ok(())
 }
 
+/// Defeito 329: o prazo do réu preso parecia vencer antes de começar.
+#[test]
+fn conta_do_reu_preso_mostra_o_proprio_comeco() -> Result<(), Box<dyn std::error::Error>> {
+    let texto = "Intime-se a defesa do réu preso para resposta à acusação no prazo de 10 dias.";
+    let ler = |dia: &str, classe| -> Result<String, chrono::ParseError> {
+        let o = Origem {
+            texto,
+            tribunal: "TJES",
+            orgao: "Vara Única",
+            classe,
+        };
+        Ok(prazo_do_teor(&o, dia.parse()?, &Calendario::default()).0)
+    };
+    let md = ler("2026-12-17", "OUTROS")?;
+    let linhas: Vec<&str> = md.lines().collect();
+    let i = linhas
+        .iter()
+        .position(|l| l.starts_with("- **Vencimento estimado:** 07/01/2027"))
+        .ok_or("sem a conta do réu preso")?;
+    assert_eq!(
+        linhas.get(i + 1),
+        Some(&"  - **Começo desta conta:** 21/12/2026, com a publicação em 18/12/2026"),
+        "{md}"
+    );
+    assert!(md.contains("- **Início do prazo (estimado):** 21/01/2027 (a conta"));
+    // Só a conta que começa em outro dia diz o dela.
+    assert_eq!(md.matches("Começo desta conta").count(), 1, "{md}");
+    // Longe do recesso, ou no cível, não há outro começo.
+    for (dia, classe) in [
+        ("2026-03-06", "OUTROS"),
+        ("2026-12-17", "Execução de Alimentos"),
+    ] {
+        assert!(!ler(dia, classe)?.contains("outro dia"), "{dia}");
+        assert!(!ler(dia, classe)?.contains("Começo desta conta"), "{dia}");
+    }
+    Ok(())
+}
+
 /// O que a rodada real de 25/12/2026 achou, em textos inventados.
 #[test]
 fn achados_da_rodada_real() -> Result<(), Box<dyn std::error::Error>> {
