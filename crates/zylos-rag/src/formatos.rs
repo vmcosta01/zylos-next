@@ -6,11 +6,14 @@
 //! só imagem passa pelo OCR do `tesseract`, se estiver instalado, e o texto sai marcado
 //! [`MARCA_OCR`]. XLSX e PPTX são ZIP com XML e são lidos aqui mesmo, sem dependência nova.
 
+use std::collections::HashMap;
 use std::io::Read;
 use std::path::PathBuf;
 
 use crate::descrever::Enxergar;
-use crate::marcar::Figura;
+use crate::marcar::{vaga, Figura};
+use zylos_word::figura;
+use zylos_word::xml::Elemento;
 
 /// O maior arquivo descompactado de dentro de uma planilha ou apresentação.
 const MAX_XML: u64 = 50 * 1024 * 1024;
@@ -86,7 +89,7 @@ fn ler_tudo(nome: &str, bytes: &[u8]) -> Result<Lido, String> {
         "pdf" => pdf(bytes),
         "csv" => csv(nome, bytes).map(puro),
         "xlsx" => xlsx(bytes).map(puro),
-        "pptx" => pptx(bytes).map(puro),
+        "pptx" => pptx(bytes),
         _ => {
             if bytes.iter().take(8000).any(|b| *b == 0) {
                 return Err(format!(
@@ -320,17 +323,21 @@ pub fn nomes_do_zip(zip: &[u8]) -> Vec<String> {
 /// ([`zylos_word`]), e as figuras.
 fn docx(bytes: &[u8]) -> Result<Lido, String> {
     let (texto, figuras) = zylos_word::ler_com_figuras(bytes).map_err(|e| format!("DOCX: {e}"))?;
-    let figuras = figuras.into_iter().map(|(f, bytes)| Figura {
+    let figuras = figuras.into_iter();
+    Ok(Lido {
+        texto,
+        figuras: figuras.map(|(f, bytes)| com_bytes(f, bytes)).collect(),
+        marcar: true,
+    })
+}
+
+fn com_bytes(f: figura::Figura, bytes: Option<Vec<u8>>) -> Figura {
+    Figura {
         mime: f.parte.as_deref().map(mime).unwrap_or_default().into(),
         bytes: bytes.unwrap_or_default(),
         alternativo: f.alternativo,
         ..Default::default()
-    });
-    Ok(Lido {
-        texto,
-        figuras: figuras.collect(),
-        marcar: true,
-    })
+    }
 }
 
 /// O tipo da imagem pelo nome do arquivo; vazio = formato que ninguém aqui lê (EMF, WMF).
@@ -528,7 +535,8 @@ fn celulas(linha: &str, compartilhadas: &[String]) -> Vec<String> {
 }
 
 /// O texto de um XLSX: `## Aba: nome` e uma linha por linha da planilha, células unidas por
-/// ` | `. Fórmulas entram pelo último valor calculado que o arquivo guarda.
+/// ` | `. Fórmulas entram pelo último valor calculado que o arquivo guarda; cada gráfico, numa
+/// linha depois das células.
 pub fn xlsx(bytes: &[u8]) -> Result<String, String> {
     const MAX_LINHAS: usize = 100_000;
     let ler_xml = |c: &str| {
@@ -580,13 +588,50 @@ pub fn xlsx(bytes: &[u8]) -> Result<String, String> {
                 secao.push_str(&campos.join(" | "));
             }
         }
+        for grafico in graficos_da_aba(bytes, &caminho, &xml) {
+            secao.push('\n');
+            secao.push_str(&grafico);
+        }
         secoes.push(secao);
     }
     Ok(secoes.join("\n\n"))
 }
 
-/// O texto de um PPTX: `## Slide N` e um parágrafo por linha, na ordem dos slides.
-pub fn pptx(bytes: &[u8]) -> Result<String, String> {
+/// O texto de cada gráfico da aba. O que falta no arquivo ou não abre fica de fora: as células
+/// valem mais.
+fn graficos_da_aba(zip: &[u8], caminho: &str, xml: &str) -> Vec<String> {
+    let desenho = tags(xml, "drawing")
+        .first()
+        .and_then(|t| atributo(t, "r:id"))
+        .and_then(|id| relacoes_de(zip, caminho).remove(&id));
+    let Some(desenho) = desenho else {
+        return Vec::new();
+    };
+    let conteudo = arquivo_do_zip(zip, &desenho).unwrap_or_default();
+    let conteudo = String::from_utf8_lossy(&conteudo);
+    let relacoes = relacoes_de(zip, &desenho);
+    tags(&conteudo, "c:chart")
+        .into_iter()
+        .filter_map(|t| xml_do_zip(zip, relacoes.get(&atributo(t, "r:id")?)?))
+        .map(|raiz| figura::grafico(&raiz))
+        .collect()
+}
+
+/// `Id` → caminho no pacote, das relações de uma parte.
+fn relacoes_de(zip: &[u8], parte: &str) -> HashMap<String, String> {
+    let (pasta, arquivo) = parte.rsplit_once('/').unwrap_or(("", parte));
+    let rels = xml_do_zip(zip, &format!("{pasta}/_rels/{arquivo}.rels"));
+    figura::relacoes(rels.as_ref(), pasta)
+}
+
+fn xml_do_zip(zip: &[u8], caminho: &str) -> Option<Elemento> {
+    let bytes = arquivo_do_zip(zip, caminho).ok()?;
+    Some(zylos_word::xml::ler(&bytes).ok()?.raiz)
+}
+
+/// O texto de um PPTX: `## Slide N` e um parágrafo por linha, na ordem dos slides, com uma vaga
+/// no lugar de cada imagem, gráfico e diagrama.
+fn pptx(bytes: &[u8]) -> Result<Lido, String> {
     let mut slides: Vec<(usize, String)> = nomes_do_zip(bytes)
         .into_iter()
         .filter_map(|n| {
@@ -598,21 +643,108 @@ pub fn pptx(bytes: &[u8]) -> Result<String, String> {
         return Err("PPTX: nenhum slide encontrado".into());
     }
     slides.sort();
+    let mut figuras = Vec::new();
     let mut secoes = Vec::new();
     for (num, caminho) in slides {
-        let xml = arquivo_do_zip(bytes, &caminho).map_err(|e| format!("PPTX: {e}"))?;
-        let xml = String::from_utf8_lossy(&xml);
-        let mut secao = format!("## Slide {num}");
-        for par in xml.split("</a:p>") {
-            let texto = textos_com(par, "a:t");
-            if !texto.trim().is_empty() {
-                secao.push('\n');
-                secao.push_str(texto.trim());
-            }
-        }
-        secoes.push(secao);
+        let xml = arquivo_do_zip(bytes, &caminho).and_then(|x| zylos_word::xml::ler(&x));
+        let mut slide = Slide {
+            zip: bytes,
+            relacoes: relacoes_de(bytes, &caminho),
+            linhas: vec![format!("## Slide {num}")],
+            figuras: &mut figuras,
+        };
+        slide.ler(&xml.map_err(|e| format!("PPTX: {e}"))?.raiz);
+        secoes.push(slide.linhas.join("\n").trim_end().to_string());
     }
-    Ok(secoes.join("\n\n"))
+    Ok(Lido {
+        texto: secoes.join("\n\n"),
+        figuras,
+        marcar: true,
+    })
+}
+
+/// Um slide sendo lido.
+struct Slide<'a> {
+    zip: &'a [u8],
+    relacoes: HashMap<String, String>,
+    linhas: Vec<String>,
+    /// As figuras do arquivo todo, na ordem das vagas.
+    figuras: &'a mut Vec<Figura>,
+}
+
+impl Slide<'_> {
+    fn ler(&mut self, e: &Elemento) {
+        match e.nome.as_str() {
+            "a:p" => {
+                let mut texto = String::new();
+                juntar_textos(e, &mut texto);
+                if !texto.trim().is_empty() {
+                    self.linhas.push(texto.trim().to_string());
+                }
+            }
+            // Cada caixa é um bloco: assim a legenda numa caixa própria se junta à figura.
+            "p:sp" => {
+                let antes = self.linhas.len();
+                self.ler_filhos(e);
+                if self.linhas.len() > antes {
+                    self.linha_em_branco();
+                }
+            }
+            "p:pic" | "p:graphicFrame" if self.ler_figura(e) => {}
+            // O mesmo conteúdo em duas versões: a segunda é para programas mais antigos.
+            "mc:AlternateContent" => {
+                let antes = self.linhas.len();
+                for versao in ["mc:Choice", "mc:Fallback"] {
+                    if self.linhas.len() == antes {
+                        if let Some(v) = e.filho(versao) {
+                            self.ler(v);
+                        }
+                    }
+                }
+            }
+            _ => self.ler_filhos(e),
+        }
+    }
+
+    fn ler_filhos(&mut self, e: &Elemento) {
+        for filho in e.elementos() {
+            self.ler(filho);
+        }
+    }
+
+    /// Põe a vaga da figura; `false` quando o elemento não é uma.
+    fn ler_figura(&mut self, e: &Elemento) -> bool {
+        let dados = e.filho("a:graphic").and_then(|g| g.filho("a:graphicData"));
+        if dados.is_some_and(|d| d.filho("a:tbl").is_some()) {
+            return false;
+        }
+        let abrir = |parte: &str| xml_do_zip(self.zip, parte);
+        let Some(lida) = figura::ler(e, &self.relacoes, &abrir) else {
+            return false;
+        };
+        let parte = lida.parte.as_deref();
+        let bytes = parte.and_then(|p| arquivo_do_zip(self.zip, p).ok());
+        self.linha_em_branco();
+        self.linhas.push(vaga(self.figuras.len()));
+        self.linha_em_branco();
+        self.figuras.push(com_bytes(lida, bytes));
+        true
+    }
+
+    fn linha_em_branco(&mut self) {
+        if self.linhas.last().is_some_and(|l| !l.is_empty()) {
+            self.linhas.push(String::new());
+        }
+    }
+}
+
+fn juntar_textos(e: &Elemento, texto: &mut String) {
+    if e.nome == "a:t" {
+        texto.push_str(&e.texto());
+    }
+    for filho in e.elementos() {
+        juntar_textos(filho, texto);
+    }
 }
 
 /// O texto do PDF, com as páginas separadas por `\x0c`. Só imagem (escaneado) vai para o OCR; o
@@ -695,7 +827,11 @@ impl Drop for Temporaria {
 }
 
 fn pdftotext(bytes: &[u8]) -> Result<String, String> {
-    pdftotext_de(bytes, &no_caminho("pdftotext"))
+    let mut leitores = no_caminho("pdftotext");
+    if cfg!(windows) {
+        leitores.extend(leitores_do_git(&pastas_do_git()));
+    }
+    pdftotext_de(bytes, &leitores)
 }
 
 /// Todos os programas com esse nome no `PATH`, na ordem em que o sistema os acharia.
@@ -707,6 +843,39 @@ fn no_caminho(nome: &str) -> Vec<PathBuf> {
         let p = p.join(&arquivo);
         if p.is_file() && !achados.contains(&p) {
             achados.push(p);
+        }
+    }
+    achados
+}
+
+/// Onde o Git para Windows costuma estar: ao lado do `git` do `PATH` e nas pastas do instalador.
+fn pastas_do_git() -> Vec<PathBuf> {
+    // `Git\cmd\git.exe` ou `Git\bin\git.exe`.
+    let do_caminho = no_caminho("git")
+        .into_iter()
+        .filter_map(|g| Some(g.parent()?.parent()?.to_path_buf()));
+    let instaladas = [
+        ("ProgramFiles", "Git"),
+        ("ProgramFiles(x86)", "Git"),
+        ("LocalAppData", "Programs/Git"),
+    ]
+    .into_iter()
+    .filter_map(|(variavel, git)| Some(PathBuf::from(std::env::var_os(variavel)?).join(git)))
+    .filter(|p| p.is_absolute());
+    do_caminho.chain(instaladas).collect()
+}
+
+/// O `pdftotext` que vem no Git para Windows, fora do `PATH`: lê o texto de quem não instalou o
+/// poppler. Tabela, figura e PDF escaneado continuam precisando dele.
+fn leitores_do_git(gits: &[PathBuf]) -> Vec<PathBuf> {
+    let arquivo = format!("pdftotext{}", std::env::consts::EXE_SUFFIX);
+    let mut achados: Vec<PathBuf> = Vec::new();
+    for git in gits {
+        for sistema in ["mingw64", "clangarm64", "mingw32"] {
+            let p = git.join(sistema).join("bin").join(&arquivo);
+            if p.is_file() && !achados.contains(&p) {
+                achados.push(p);
+            }
         }
     }
     achados
@@ -868,6 +1037,19 @@ mod tests {
     }
 
     #[test]
+    fn acha_o_pdftotext_que_vem_no_git() {
+        let d = tempfile::tempdir().unwrap();
+        let git = d.path().join("Git");
+        let bin = git.join("mingw64").join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        assert!(leitores_do_git(std::slice::from_ref(&git)).is_empty());
+        let leitor = bin.join(format!("pdftotext{}", std::env::consts::EXE_SUFFIX));
+        std::fs::write(&leitor, "").unwrap();
+        // O mesmo Git achado por dois caminhos conta uma vez.
+        assert_eq!(leitores_do_git(&[git.clone(), git]), [leitor]);
+    }
+
+    #[test]
     fn docx_com_titulo_e_paragrafos() {
         let xml = r#"<w:document><w:body>
             <w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Contrato</w:t></w:r></w:p>
@@ -972,6 +1154,67 @@ mod tests {
             "## Slide 2\nDois fim\n\n## Slide 10\nDez & tal fim"
         );
         assert!(pptx(&zip_com("a.txt", b"x")).is_err());
+    }
+
+    const GRAFICO: &[u8] = br#"<c:chartSpace><c:chart><c:title><c:tx><c:rich><a:p><a:r><a:t>Vendas</a:t></a:r></a:p></c:rich></c:tx></c:title><c:plotArea><c:barChart><c:ser><c:tx><c:strRef><c:strCache><c:pt idx="0"><c:v>2025</c:v></c:pt></c:strCache></c:strRef></c:tx><c:cat><c:strRef><c:strCache><c:pt idx="0"><c:v>Jan</c:v></c:pt><c:pt idx="1"><c:v>Fev</c:v></c:pt></c:strCache></c:strRef></c:cat><c:val><c:numRef><c:numCache><c:pt idx="0"><c:v>12</c:v></c:pt><c:pt idx="1"><c:v>30</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser></c:barChart></c:plotArea></c:chart></c:chartSpace>"#;
+
+    #[test]
+    fn pptx_guarda_imagens_e_graficos() {
+        let slide = r#"<p:sld>
+            <p:sp><a:p><a:r><a:t>Obra</a:t></a:r></a:p></p:sp>
+            <p:pic><p:nvPicPr><p:cNvPr id="2" name="f" descr="A planta da casa"/></p:nvPicPr><p:blipFill><a:blip r:embed="r1"/></p:blipFill></p:pic>
+            <p:sp><a:p><a:r><a:t>Figura 1: Planta</a:t></a:r></a:p></p:sp>
+            <p:graphicFrame><a:graphic><a:graphicData><c:chart r:id="r2"/></a:graphicData></a:graphic></p:graphicFrame>
+            <p:graphicFrame><a:graphic><a:graphicData><a:tbl><a:tr><a:tc><a:p><a:r><a:t>Total</a:t></a:r></a:p><a:tcPr><a:blipFill><a:blip r:embed="r1"/></a:blipFill></a:tcPr></a:tc></a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame>
+        </p:sld>"#;
+        let rels = br#"<Relationships><Relationship Id="r1" Target="../media/image1.png"/><Relationship Id="r2" Target="../charts/chart1.xml"/></Relationships>"#;
+        let z = zip_com_varios(&[
+            ("ppt/slides/slide1.xml", slide.as_bytes()),
+            ("ppt/slides/_rels/slide1.xml.rels", rels),
+            ("ppt/media/image1.png", b"png"),
+            ("ppt/charts/chart1.xml", GRAFICO),
+        ]);
+        assert_eq!(
+            ler("a.pptx", &z).unwrap(),
+            "## Slide 1\nObra\n\n[Figura] Figura 1: Planta\nDescrição no documento: A planta da casa\n\n[Figura]\nDescrição no documento: Gráfico de barras \"Vendas\". 2025: Jan = 12; Fev = 30.\n\nTotal"
+        );
+        let figuras = pptx(&z).unwrap().figuras;
+        assert_eq!(figuras[0].mime, "image/png");
+        assert_eq!(figuras[0].bytes, b"png");
+    }
+
+    /// O PowerPoint guarda o mesmo conteúdo em duas versões.
+    #[test]
+    fn pptx_le_uma_so_das_versoes_alternativas() {
+        let slide = "<p:sld>
+            <mc:AlternateContent><mc:Choice><p:sp/></mc:Choice><mc:Fallback><p:sp><a:p><a:t>Só na antiga</a:t></a:p></p:sp></mc:Fallback></mc:AlternateContent>
+            <mc:AlternateContent><mc:Choice><p:sp><a:p><a:t>Nas duas</a:t></a:p></p:sp></mc:Choice><mc:Fallback><p:sp><a:p><a:t>Nas duas</a:t></a:p></p:sp></mc:Fallback></mc:AlternateContent>
+        </p:sld>";
+        let z = zip_com("ppt/slides/slide1.xml", slide.as_bytes());
+        assert_eq!(
+            ler("a.pptx", &z).unwrap(),
+            "## Slide 1\nSó na antiga\n\nNas duas"
+        );
+    }
+
+    #[test]
+    fn xlsx_traz_os_graficos_depois_das_celulas() {
+        let livro = br#"<workbook><sheets><sheet name="Mes" r:id="r1"/></sheets></workbook>"#;
+        let aba = br#"<worksheet><sheetData><row r="1"><c r="A1"><v>7</v></c></row></sheetData><drawing r:id="r1"/></worksheet>"#;
+        let desenho = br#"<xdr:wsDr><c:chart r:id="r9"/><c:chart r:id="r1"/></xdr:wsDr>"#;
+        let z = zip_com_varios(&[
+            ("xl/workbook.xml", livro),
+            ("xl/_rels/workbook.xml.rels", br#"<Relationships><Relationship Id="r1" Target="worksheets/sheet1.xml"/></Relationships>"#),
+            ("xl/worksheets/sheet1.xml", aba),
+            ("xl/worksheets/_rels/sheet1.xml.rels", br#"<Relationships><Relationship Id="r1" Target="../drawings/drawing1.xml"/></Relationships>"#),
+            ("xl/drawings/drawing1.xml", desenho),
+            ("xl/drawings/_rels/drawing1.xml.rels", br#"<Relationships><Relationship Id="r1" Target="../charts/chart1.xml"/></Relationships>"#),
+            ("xl/charts/chart1.xml", GRAFICO),
+        ]);
+        assert_eq!(
+            ler("p.xlsx", &z).unwrap(),
+            "## Aba: Mes\n7\nGráfico de barras \"Vendas\". 2025: Jan = 12; Fev = 30."
+        );
     }
 
     /// Grava um script executável por um processo filho. Aberto para escrita aqui, ele poderia ser

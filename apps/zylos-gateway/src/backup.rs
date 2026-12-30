@@ -4,7 +4,7 @@
 //! - cada banco (`*.db`) copiado com `VACUUM INTO` (cópia consistente com o gateway rodando);
 //! - os outros arquivos da pasta (bots, fluxos, `cofre.senha`, configurações), menos o que é
 //!   cache ou se baixa de novo (`modelos/`, `runtimes/`, `espacos/`, `backups/`, `atualizacao/`, logs, `-wal`
-//!   e `-shm`);
+//!   e `-shm`) e menos os logins dos bots (`navegador-bots/`);
 //! - `manifesto.json`: formato, versão do zylos, data e o `user_version` de cada banco.
 //!
 //! O `.zip` leva o `cofre.senha` (sem ela o cofre não abre na restauração): guarde o backup
@@ -35,6 +35,9 @@ const PASTAS_FORA: &[&str] = &[
     "atualizacao",
     // Arquivo que o zylos-daemon segura travado: no Windows nem dá para ler.
     "daemon.trava",
+    // F32.14: sessões abertas de sites. O Chrome trava os arquivos em uso, e quem tivesse o
+    // `.zip` entraria nos sites; depois de restaurar, a pessoa entra de novo.
+    "navegador-bots",
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -643,6 +646,8 @@ mod testes {
         std::fs::write(d.join("bots/analista/bot.toml"), "provedor = \"x\"\n").unwrap();
         std::fs::create_dir_all(d.join("modelos")).unwrap();
         std::fs::write(d.join("modelos/grande.onnx"), vec![0u8; 1024]).unwrap();
+        std::fs::create_dir_all(d.join("navegador-bots/x")).unwrap();
+        std::fs::write(d.join("navegador-bots/x/Cookies"), "falso").unwrap();
         // A conexão fica aberta (com o -wal cheio) durante o backup, como no gateway.
         std::mem::forget(c);
     }
@@ -654,13 +659,13 @@ mod testes {
         let agora = chrono::Utc::now();
         // Sem backup ainda: sem prova, alerta.
         let v = crate::saude::verificacoes(a.path(), agora);
-        assert_eq!(v["backup"]["reason"], "marcador_ausente", "{v}");
+        assert_eq!(v["backup"].reason, "marcador_ausente", "{v:?}");
         fazer_e_marcar(a.path(), &a.path().join("backups/z.zip")).unwrap();
         let v = crate::saude::verificacoes(a.path(), agora + chrono::Duration::minutes(1));
-        assert_eq!(v["backup"]["reason"], "verificou", "{v}");
+        assert_eq!(v["backup"].reason, "verificou", "{v:?}");
         let velho = agora + chrono::Duration::days(crate::saude::BACKUP_IDADE_MAXIMA_DIAS + 1);
         let v = crate::saude::verificacoes(a.path(), velho);
-        assert_eq!(v["backup"]["reason"], "verificacao_parou", "{v}");
+        assert_eq!(v["backup"].reason, "verificacao_parou", "{v:?}");
         // Backup que falha deixa marcador de falha.
         // Destino dentro de um arquivo comum: falha em qualquer sistema (no Windows,
         // `/proc/...` vira `C:\proc\...` e pode ser criado).
@@ -668,7 +673,7 @@ mod testes {
         std::fs::write(&arquivo, b"x").unwrap();
         assert!(fazer_e_marcar(a.path(), &arquivo.join("z.zip")).is_err());
         let v = crate::saude::verificacoes(a.path(), agora + chrono::Duration::minutes(2));
-        assert_eq!(v["backup"]["reason"], "verificacao_falhou", "{v}");
+        assert_eq!(v["backup"].reason, "verificacao_falhou", "{v:?}");
     }
 
     /// F89.11: as páginas, os textos anteriores e o índice da busca voltam da cópia.
@@ -721,7 +726,10 @@ mod testes {
                 user_version: 3
             }]
         );
-        assert_eq!(m.arquivos, 2, "banco e bot; modelos/ e backups/ ficam fora");
+        assert_eq!(
+            m.arquivos, 2,
+            "banco e bot; modelos/, backups/ e os logins ficam fora"
+        );
         assert_eq!(manifesto(&zip).unwrap(), m);
 
         let b = tempfile::tempdir().unwrap();

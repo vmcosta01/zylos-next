@@ -59,7 +59,7 @@ pub fn ler_com_figuras(p: &Pacote) -> Result<(Documento, Vec<Figura>), String> {
     let relacoes = p.xml("word/_rels/document.xml.rels")?;
     let figuras = Figuras {
         pacote: p,
-        relacoes: figura::relacoes(relacoes.as_ref().map(|x| &x.raiz)),
+        relacoes: figura::relacoes(relacoes.as_ref().map(|x| &x.raiz), "word"),
         achadas: Vec::new(),
     };
     ler_corpo(p, Some(figuras))

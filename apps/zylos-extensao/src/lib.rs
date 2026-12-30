@@ -7,6 +7,7 @@ mod canal;
 mod conversa;
 mod fazer;
 mod leitura;
+mod login;
 mod maos;
 mod navegador;
 mod painel;

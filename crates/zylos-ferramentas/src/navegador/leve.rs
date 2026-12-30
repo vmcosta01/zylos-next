@@ -171,7 +171,7 @@ mod testes {
             permitir_privados: true,
             ..Default::default()
         };
-        let s = Sessoes::montar(opcoes, web, true, Some(Leve::novo(exe)));
+        let s = Sessoes::montar(opcoes, web, true, Some(Leve::novo(exe)), None);
         (s, visto, pasta)
     }
 

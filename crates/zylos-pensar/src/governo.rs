@@ -139,7 +139,7 @@ impl Governo {
                         nome: nome.to_string(),
                     });
                 }
-                if !falta.is_zero() && limite.is_some_and(|l| inicio.elapsed() + falta > l) {
+                if !falta.is_zero() && limite.is_some_and(|l| (agora - inicio) + falta > l) {
                     return Err(falta);
                 }
                 if falta.is_zero() {

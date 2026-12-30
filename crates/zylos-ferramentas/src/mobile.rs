@@ -2994,6 +2994,11 @@ impl Ferramenta for Deslizar {
         let ap = escolher(&self.d, &a, true, ctx).await?;
         let d = a["direcao"].as_str().unwrap_or("cima");
         let alvo = Alvo::de_json(&a);
+        if alvo.is_none() && (!a["x"].is_null() || !a["y"].is_null()) {
+            return Err(ErroFerramenta::ArgumentosInvalidos(
+                "para começar num ponto, passe x e y juntos".into(),
+            ));
+        }
         ap.deslizar_para_de(d, alvo.as_ref(), &ctx.cancelar).await?;
         Ok(Saida::texto(match alvo {
             Some(alvo) => format!("Deslizei para {d} a partir de {}.", alvo.descrever()),

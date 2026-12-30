@@ -43,6 +43,8 @@ zylos-regressao = { workspace = true }
 zylos-evolucao = { workspace = true }
 zylos-agente = { workspace = true }
 zylos-decisor = { workspace = true }
+# Freio do treino que falha e troca de versão do decisor (84.6, usados pela 77.10).
+zylos-bancada = { path = "../../crates/zylos-bancada" }
 zylos-live-comm = { workspace = true }
 zylos-risco-comando = { workspace = true }
 zylos-ganchos = { workspace = true }

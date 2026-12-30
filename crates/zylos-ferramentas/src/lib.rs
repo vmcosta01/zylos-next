@@ -52,6 +52,8 @@ pub mod gravacao;
 mod guarda_envio;
 pub mod http;
 pub mod idempotencia;
+#[cfg(feature = "codigo")]
+mod leitura_office;
 pub mod lsp;
 pub mod mapa_codigo;
 pub mod orcamento_imagem;
@@ -985,6 +987,11 @@ impl Registro {
         for f in plugins_wasm::ferramentas() {
             r.registrar_arc(f).expect("plugins wasm são válidos");
         }
+        // 33.17: leitura de Word, PowerPoint e Excel portada das skills do Hermes.
+        #[cfg(feature = "codigo")]
+        for f in leitura_office::ferramentas() {
+            r.registrar_arc(f).expect("leitura_office é válida");
+        }
         #[cfg(feature = "codigo")]
         r.registrar(plugins_instalados::PluginsInstalados::novo(
             skills::raizes_do_ambiente(ambiente),
@@ -992,7 +999,7 @@ impl Registro {
         .expect("skills.plugin é válida");
         #[cfg(feature = "navegador")]
         {
-            let sessoes = navegador::Sessoes::do_ambiente(ambiente);
+            let sessoes = navegador::Sessoes::dos_bots(ambiente);
             let roteiros = zylos_pensar::casa_zylos(ambiente).join("roteiros-de-sites");
             for f in navegador::ferramentas(sessoes.clone())
                 .into_iter()

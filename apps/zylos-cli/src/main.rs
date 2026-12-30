@@ -36,6 +36,7 @@ mod contrato;
 mod correcoes;
 mod decisor;
 mod decisor_exemplos;
+mod decisor_noite;
 mod desinstalar;
 mod djen_parte;
 mod documentos;
@@ -804,7 +805,7 @@ async fn principal() -> Result<()> {
         Commands::Status => cmd_status(&client, &gateway_url).await?,
         Commands::Ponte(a) => ponte::rodar(a, &gateway_url).await?,
         Commands::Portao(a) => portao::rodar(a, &gateway_url, cli.format == "json").await?,
-        Commands::Decisor(a) => decisor::rodar(a, cli.format == "json")?,
+        Commands::Decisor(a) => decisor::rodar(a, cli.format == "json").await?,
         Commands::Contrato(a) => contrato::rodar(a)?,
         Commands::Citacoes(a) => std::process::exit(citacoes::rodar(a, cli.format == "json")?),
         Commands::Processo(a) => sair_com(processo::acompanhar(a).await?),

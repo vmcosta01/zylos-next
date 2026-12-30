@@ -682,6 +682,45 @@ async fn jornadas(
         erros.push(format!("anexo com queda: {e}"));
     }
 
+    // Sair da conversa antes de o quadro pedido por ela rodar, e rolar a página depois: a
+    // conversa já fechada não pode dar pânico (os erros do console são cobrados no fim).
+    let saida_rapida = async {
+        abrir_aba(s, "tab-goals").await?;
+        s.script(
+            "window.__original = window.requestAnimationFrame;
+             window.__quadros = [];
+             window.requestAnimationFrame = f => window.__quadros.push(f);",
+            vec![],
+        )
+        .await?;
+        let aberta = async {
+            abrir_aba(s, "tab-chat").await?;
+            s.esperar("[data-teste=anexar]", Duration::from_secs(10))
+                .await?;
+            abrir_aba(s, "tab-goals").await
+        }
+        .await;
+        let quadros = s
+            .script(
+                "window.requestAnimationFrame = window.__original;
+                 const quadros = window.__quadros;
+                 quadros.forEach(f => window.requestAnimationFrame(f));
+                 window.dispatchEvent(new Event('scroll'));
+                 return quadros.length;",
+                vec![],
+            )
+            .await?;
+        aberta?;
+        if quadros == json!(0) {
+            bail!("a conversa não pediu quadro nenhum: o teste não prova nada");
+        }
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        anyhow::Ok(())
+    };
+    if let Err(e) = saida_rapida.await {
+        erros.push(format!("sair da conversa: {e}"));
+    }
+
     // Aprovação só pelo teclado (F23.6): Tab até "Permitir uma vez" e Enter.
     let teclado = async {
         let r = reqwest::Client::new()
@@ -1247,6 +1286,20 @@ async fn jornadas(
             }
             tokio::time::sleep(Duration::from_millis(150)).await;
         }
+        // Rola e troca de aba no mesmo instante: o navegador só avisa da rolagem no quadro
+        // seguinte, com o Chat já desmontado. Um erro aqui aparece no console, no fim.
+        s.script(
+            &format!(
+                "{ROLADOR} r.scrollTop = 0; document.querySelector('.sidebar-item.tab-goals').click();"
+            ),
+            vec![],
+        )
+        .await?;
+        s.esperar(".sidebar-item.tab-goals.active", Duration::from_secs(5))
+            .await?;
+        esperar_painel(s).await?;
+        abrir_aba(s, "tab-chat").await?;
+        esperar_texto(s, &ultima, Duration::from_secs(15)).await?;
         // Clicar num agente da barra com o Chat já aberto não remonta o painel: remontado, ele
         // perdia a conversa e a tela congelava.
         s.script(

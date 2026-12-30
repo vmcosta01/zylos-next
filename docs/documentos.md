@@ -14,7 +14,8 @@ Cada busca roda duas listas e junta as duas:
 ## Formatos
 
 Markdown, texto, reStructuredText, HTML, DOCX e PDF. O PDF precisa do comando `pdftotext`
-(pacote `poppler-utils`). Os documentos são partidos em pedaços de até 800 caracteres
+(pacote `poppler-utils`); no Windows sem o Poppler, vale o que vem no Git para Windows, só para
+PDF com texto. Os documentos são partidos em pedaços de até 800 caracteres
 (~270 tokens do e5) com 120 de sobreposição, seguindo a estrutura: títulos de Markdown (um
 `# comentário` dentro de bloco de código não conta), parágrafos e páginas de PDF. Cada
 pedaço sabe a seção (`Instalação > Docker`) e a página de onde veio, para a citação.
