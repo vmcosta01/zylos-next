@@ -434,11 +434,8 @@ mod testes {
         let diario =
             crate::orcamento::OrcamentoDiario::abrir(dir.path().join("orcamento.json"), 1.0e12)
                 .expect("diário");
-        let o =
-            OrcamentoLaco::abrir(&diario, sub_teto, chrono::Utc::now().date_naive()).expect("laço");
-        // O diário só é regravado ao fechar, o que os testes não fazem.
-        std::mem::forget(dir);
-        o
+        // A pasta é apagada no fim: a reserva fica na memória e não volta a ler o arquivo.
+        OrcamentoLaco::abrir(&diario, sub_teto, chrono::Utc::now().date_naive()).expect("laço")
     }
 
     #[tokio::test]
