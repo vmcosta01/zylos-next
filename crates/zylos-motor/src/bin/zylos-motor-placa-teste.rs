@@ -62,9 +62,19 @@ fn rodar() -> Result<(), String> {
         total >> 20
     );
 
-    // Primeiro tensor de cada tipo; o output.weight sempre entra.
+    // O output.weight sempre entra, e o primeiro tensor de cada outro tipo.
     let mut escolhidos: Vec<String> = vec!["output.weight".into()];
+    // O output.weight já cobre o tipo dele: no total ficam 7 matrizes, uma por tipo.
+    let tipo_saida = leitor
+        .gguf()
+        .tensores
+        .iter()
+        .find(|t| t.nome == "output.weight")
+        .and_then(|t| TipoBloco::de_ggml(t.tipo));
     for tipo in TIPOS_DA_PLACA {
+        if Some(tipo) == tipo_saida {
+            continue;
+        }
         let achado = leitor.gguf().tensores.iter().find(|t| {
             t.dims.len() >= 2
                 && TipoBloco::de_ggml(t.tipo) == Some(tipo)
