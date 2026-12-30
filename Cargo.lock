@@ -21356,6 +21356,7 @@ dependencies = [
  "zylos-fatos",
  "zylos-grafo-codigo",
  "zylos-gravacao",
+ "zylos-juridico",
  "zylos-memory-system",
  "zylos-migracoes",
  "zylos-pensar",

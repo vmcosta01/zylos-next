@@ -31,10 +31,10 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`humano`](#humano) | 4 |
 | [`interface`](#interface) | 2 |
 | [`loja`](#loja) | 2 |
-| [`marca`](#marca) | 4 |
+| [`marca`](#marca) | 5 |
 | [`matematica`](#matematica) | 1 |
 | [`memoria`](#memoria) | 4 |
-| [`meta`](#meta) | 6 |
+| [`meta`](#meta) | 8 |
 | [`microsoft`](#microsoft) | 4 |
 | [`midia`](#midia) | 2 |
 | [`mobile`](#mobile) | 11 |
@@ -274,7 +274,8 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | --- | --- | --- | --- |
 | `marca.aplicar` | escrita local | `caminho`*, `nome` | Põe as cores e letras da marca, como variáveis CSS (--marca-primaria, --marca-letra-titulo...), num .html ou .css, ou troca as que já estão lá. |
 | `marca.conferir` | leitura | `caminho`*, `nome` | Aponta cor e letra fora da marca num .html, .css, .svg ou .docx. |
-| `marca.guardar` | escrita local | `cores`*, `escrita`, `letra_texto`*, `letra_titulo`*, `logotipo`, `nome` | Guarda a marca da pessoa (cores, letras, logotipo e jeito de escrever), usada depois em artes, páginas e documentos. O mesmo nome substitui; sem logotipo, fica o que já havia. |
+| `marca.conferir_post` | leitura | `advocacia`, `corte`, `palavras_por_minuto`, `texto`*, `tipo`* | Confere a legenda ou o roteiro falado de um post do Instagram antes de mostrar à pessoa: primeira linha, hashtags, pedidos, tamanho, tempo de fala e abertura. Só avisa; não mede se o post vai dar certo. |
+| `marca.guardar` | escrita local | `advocacia`, `assuntos_proibidos`, `cores`*, `escrita`, `exemplos`, `letra_texto`*, `letra_titulo`*, `logotipo`, `nome` | Guarda a marca da pessoa (cores, letras, logotipo e jeito de escrever), usada depois em artes, páginas e documentos. O mesmo nome substitui; sem logotipo, exemplos, assuntos_proibidos ou advocacia, fica o que já havia. |
 | `marca.ler` | leitura | `nome` | Mostra a marca guardada: cores, letras, jeito de escrever e o CSS dela. Leia antes de escrever ou desenhar algo em nome da pessoa ou do escritório. |
 
 ## matematica
@@ -297,10 +298,12 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
 | `meta.anuncios` | rede, sai (egress) | `busca`, `campanha`, `conta`, `o_que`*, `periodo` | Lê os anúncios da Meta: as contas de anúncio da pessoa, as campanhas de uma conta, os resultados de uma conta ou campanha, e os lugares para o público. |
+| `meta.balanco` | rede, sai (egress) | `quantos` | Mostra quais posts da conta profissional do Instagram da pessoa passaram da mediana dela, com alcance, salvamentos e compartilhamentos. |
 | `meta.criar_campanha` | escrita externa, sai (egress) | `categoria`*, `cidades`, `conta`*, `estados`, `idade_ate`, `idade_de`, `moeda`*, `nome`*, `objetivo`*, `paises`, `publicacao`*, `termina_em`, `verba_por_dia_centavos`* | Monta uma campanha que anuncia uma publicação da Página do Facebook. Ela nasce pausada e não gasta nada até meta.mudar_campanha ligar. |
 | `meta.ler` | rede, sai (egress) | `depois`, `id`, `limite`, `o_que`*, `rede`* | Lê a conta profissional do Instagram ou a Página do Facebook da pessoa: dados da conta, publicações, comentários, conversas, mensagens e números. |
 | `meta.mudar_campanha` | escrita externa, sai (egress), aprovação obrigatória | `acao`*, `campanha`*, `moeda`, `nome`*, `verba_por_dia_centavos` | Liga, pausa ou muda a verba de uma campanha da Meta. Cada uso espera o sim. Em ligar, informe a verba atual, lida antes em meta.anuncios; em verba, a nova. Pausar não pede verba. |
 | `meta.publicar` | irreversível, sai (egress), aprovação obrigatória | `imagens`, `link`, `rede`*, `texto`*, `video` | Publica no Instagram (conta profissional) ou na Página do Facebook da pessoa. O Instagram exige imagem ou vídeo. A pessoa aprova cada publicação. |
+| `meta.radar` | rede, sai (egress) | `contas`*, `por_conta` | Mostra os vídeos de outras contas profissionais do Instagram que passaram da mediana da própria conta. A pessoa diz as contas do nicho dela. Precisa da credencial da Página do Facebook. |
 | `meta.responder` | irreversível, sai (egress), aprovação obrigatória | `id`*, `rede`*, `texto`*, `tipo`* | Responde um comentário ou uma mensagem que meta.ler trouxe. Mensagem só até 24 horas depois da última da pessoa. Cada resposta espera o sim. |
 
 ## microsoft

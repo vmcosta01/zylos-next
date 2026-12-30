@@ -9,6 +9,8 @@ permitidas = [
     "arquivos.escrever",
     "arquivos.editar",
     "documentos.buscar",
+    "marca.ler",
+    "marca.conferir_post",
     "agente.delegar",
     "humano.perguntar",
     "relogio.agora",
