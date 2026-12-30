@@ -586,6 +586,11 @@ impl<R: std::io::Read + std::io::Seek> Leitor<R> {
                 recebido: format!("{} × {}", m.linhas(), m.colunas()),
             });
         }
+        // Com uma placa de vídeo instalada, as matrizes que todo token usa
+        // sobem para ela; as dos especialistas ficam na RAM ou no disco.
+        if !nome.contains("_exps") {
+            crate::acelerador::oferecer(&m);
+        }
         Ok(Linear::Blocos(m))
     }
 

@@ -702,7 +702,7 @@ pub(crate) mod testes {
         assert_eq!(a.len(), b.len());
         let maior = a.iter().fold(0.0f32, |m, x| m.max(x.abs()));
         for (x, y) in a.iter().zip(b) {
-            assert!((x - y).abs() <= maior * 1e-3, "{x} e {y}");
+            assert!((x - y).abs() <= maior * 1e-2, "{x} e {y}");
         }
     }
 

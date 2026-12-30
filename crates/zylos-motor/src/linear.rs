@@ -138,6 +138,12 @@ impl Linear {
     /// Com muitos vetores, cada linha de execução fica com alguns. Com menos vetores que
     /// linhas de execução (na escrita é 1), uma matriz grande é dividida pelas linhas dela.
     pub fn matmat_com(&self, xs: &[&[f32]], tarefas: usize) -> Result<Vec<Vec<f32>>, ErroPassada> {
+        if let Self::Blocos(m) = self {
+            if crate::acelerador::na_placa(m) {
+                // A placa faz a matriz inteira de uma vez.
+                return self.matmat(xs);
+            }
+        }
         let partes = tarefas.min(self.linhas() * self.colunas() / PESOS_POR_PARTE);
         if xs.len() >= tarefas || partes <= 1 {
             return paralelo::em_partes(xs, tarefas, |xs| self.matmat(xs));

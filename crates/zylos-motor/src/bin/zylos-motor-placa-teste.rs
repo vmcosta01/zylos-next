@@ -18,7 +18,7 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 use zylos_motor::acelerador::{Placa, TIPOS_DA_PLACA};
-use zylos_motor::blocos::TipoBloco;
+use zylos_motor::blocos::{MatrizBlocos, TipoBloco};
 use zylos_motor::carregador::Leitor;
 use zylos_motor::conta_rapida;
 use zylos_motor::placa_cuda::PlacaCuda;
@@ -60,6 +60,21 @@ fn rodar() -> Result<(), String> {
         "memória da placa: {} MB livres de {} MB",
         livre >> 20,
         total >> 20
+    );
+    // Primeiro lançamento com uma matriz mínima: o driver reserva memória
+    // para o módulo e para a pilha das contas na primeira vez. Medir depois
+    // dele separa essa reserva do que o programa usa e solta.
+    {
+        let minima = MatrizBlocos::nova(TipoBloco::F32, 1, 32, vec![0; 128])
+            .map_err(|e| format!("{e:?}"))?;
+        let na_placa = placa.subir(&minima).map_err(|e| e.to_string())?;
+        na_placa.matvec(&[0.0; 32]).map_err(|e| e.to_string())?;
+    }
+    let (livre_aquecida, _) = placa.memoria().map_err(|e| e.to_string())?;
+    println!(
+        "memória livre depois do 1º lançamento: {} MB (reserva do driver: {} MB)",
+        livre_aquecida >> 20,
+        (livre.saturating_sub(livre_aquecida)) >> 20
     );
 
     // O output.weight sempre entra, e o primeiro tensor de cada outro tipo.
@@ -142,6 +157,10 @@ fn rodar() -> Result<(), String> {
         drop(na_placa);
     }
     let (livre, _) = placa.memoria().map_err(|e| e.to_string())?;
-    println!("memória livre da placa no fim: {} MB", livre >> 20);
+    println!(
+        "memória livre da placa no fim: {} MB ({} MB a menos que depois do 1º lançamento)",
+        livre >> 20,
+        (livre_aquecida.saturating_sub(livre)) >> 20
+    );
     Ok(())
 }

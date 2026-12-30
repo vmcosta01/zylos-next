@@ -84,3 +84,140 @@ pub const TIPOS_DA_PLACA: [TipoBloco; 7] = [
     TipoBloco::Bf16,
     TipoBloco::F32,
 ];
+
+// ---------------------------------------------------------------------------
+// Registro: quais matrizes do modelo estão na placa.
+// ---------------------------------------------------------------------------
+
+/// Regras para escolher o que sobe para a placa.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Plano {
+    /// Memória da placa que nunca é usada (folga para o driver, o vídeo do
+    /// Windows e outros programas). O conselho fixou 512 MB.
+    pub folga_bytes: usize,
+    /// Matrizes menores que isto ficam na CPU: o vaivém da entrada e da
+    /// saída custa mais que a conta (medido no PC em 29/12: BF16 de 64
+    /// linhas levou 0,04 ms na placa contra 0,01 ms na CPU).
+    pub minimo_bytes: usize,
+}
+
+impl Default for Plano {
+    fn default() -> Self {
+        Self {
+            folga_bytes: 512 << 20,
+            minimo_bytes: 2 << 20,
+        }
+    }
+}
+
+/// Resumo do que está na placa.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Ocupacao {
+    /// Matrizes na placa.
+    pub matrizes: usize,
+    /// Bytes de pesos na placa.
+    pub bytes: usize,
+    /// Matrizes oferecidas que ficaram na CPU (pequenas, tipo sem conta na
+    /// placa ou sem memória).
+    pub recusadas: usize,
+}
+
+struct Registro {
+    placa: Arc<dyn Placa>,
+    plano: Plano,
+    /// Memória que ainda pode ser usada (já sem a folga).
+    restante: usize,
+    matrizes: std::collections::HashMap<u64, Arc<dyn MatrizNaPlaca>>,
+    ocupacao: Ocupacao,
+}
+
+static REGISTRO: std::sync::RwLock<Option<Registro>> = std::sync::RwLock::new(None);
+
+fn ler_registro() -> std::sync::RwLockReadGuard<'static, Option<Registro>> {
+    REGISTRO
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn escrever_registro() -> std::sync::RwLockWriteGuard<'static, Option<Registro>> {
+    REGISTRO
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Passa a usar `placa` para as matrizes oferecidas depois. Troca a placa
+/// anterior, se houver, e esquece as matrizes dela.
+pub fn instalar(placa: Arc<dyn Placa>, plano: Plano) -> Result<(), ErroPlaca> {
+    let (livre, _) = placa.memoria()?;
+    *escrever_registro() = Some(Registro {
+        placa,
+        plano,
+        restante: livre.saturating_sub(plano.folga_bytes),
+        matrizes: std::collections::HashMap::new(),
+        ocupacao: Ocupacao::default(),
+    });
+    Ok(())
+}
+
+/// Deixa de usar a placa: as matrizes dela são soltas e tudo volta à CPU.
+pub fn desinstalar() {
+    *escrever_registro() = None;
+}
+
+/// O que está na placa agora (`None` sem placa).
+pub fn ocupacao() -> Option<Ocupacao> {
+    ler_registro().as_ref().map(|r| r.ocupacao)
+}
+
+/// Oferece uma matriz que vive enquanto o modelo viver. Sobe para a placa se
+/// o tipo tem conta lá, se ela não é pequena e se cabe na memória restante.
+/// Devolve `true` quando subiu. Erro do driver: a matriz fica na CPU.
+pub fn oferecer(m: &MatrizBlocos) -> bool {
+    let mut guarda = escrever_registro();
+    let Some(r) = guarda.as_mut() else {
+        return false;
+    };
+    if r.matrizes.contains_key(&m.id()) {
+        return true;
+    }
+    let cabe = m.bytes() >= r.plano.minimo_bytes && m.bytes() <= r.restante;
+    if !cabe || !r.placa.suporta(m.tipo()) {
+        r.ocupacao.recusadas += 1;
+        return false;
+    }
+    match r.placa.subir(m) {
+        Ok(na_placa) => {
+            r.restante -= m.bytes();
+            r.ocupacao.matrizes += 1;
+            r.ocupacao.bytes += m.bytes();
+            r.matrizes.insert(m.id(), na_placa);
+            true
+        }
+        Err(_) => {
+            r.ocupacao.recusadas += 1;
+            false
+        }
+    }
+}
+
+/// `true` quando `m` está na placa (o chamador não precisa dividir a conta
+/// entre núcleos: a placa faz tudo de uma vez).
+pub fn na_placa(m: &MatrizBlocos) -> bool {
+    ler_registro()
+        .as_ref()
+        .is_some_and(|r| r.matrizes.contains_key(&m.id()))
+}
+
+/// Produto de `m` por cada `x` na placa, quando `m` está lá. `None`: o
+/// chamador segue na CPU. Um erro do driver também devolve `None` (a CPU
+/// refaz a conta), para que uma falha da placa nunca derrube a resposta.
+pub(crate) fn tentar(m: &MatrizBlocos, xs: &[&[f32]]) -> Option<Vec<Vec<f32>>> {
+    let na_placa = {
+        let guarda = ler_registro();
+        Arc::clone(guarda.as_ref()?.matrizes.get(&m.id())?)
+    };
+    xs.iter().map(|x| na_placa.matvec(x).ok()).collect()
+}
+
+// O teste do registro fica em tests/acelerador.rs, num binário à parte: o
+// registro vale para o processo inteiro e mudaria os outros testes do crate.

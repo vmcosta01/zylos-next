@@ -1,0 +1,119 @@
+//! Registro da placa de vídeo: o que sobe, o que fica na CPU e o desvio da
+//! conta. Usa uma "placa" de mentira que conta as chamadas.
+#![allow(clippy::unwrap_used, reason = "teste")]
+
+use std::sync::Arc;
+use zylos_motor::acelerador::{
+    desinstalar, instalar, na_placa, ocupacao, oferecer, ErroPlaca, MatrizNaPlaca, Ocupacao, Placa,
+    Plano, TIPOS_DA_PLACA,
+};
+use zylos_motor::blocos::{MatrizBlocos, TipoBloco};
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// "Placa" de mentira, que faz a conta exata na CPU e conta as chamadas.
+struct PlacaFalsa {
+    livre: usize,
+    chamadas: Arc<AtomicUsize>,
+}
+struct MatrizFalsa {
+    m: MatrizBlocos,
+    chamadas: Arc<AtomicUsize>,
+}
+impl Placa for PlacaFalsa {
+    fn nome(&self) -> String {
+        "falsa".into()
+    }
+    fn memoria(&self) -> Result<(usize, usize), ErroPlaca> {
+        Ok((self.livre, self.livre))
+    }
+    fn suporta(&self, tipo: TipoBloco) -> bool {
+        TIPOS_DA_PLACA.contains(&tipo)
+    }
+    fn subir(&self, m: &MatrizBlocos) -> Result<Arc<dyn MatrizNaPlaca>, ErroPlaca> {
+        Ok(Arc::new(MatrizFalsa {
+            m: m.clone(),
+            chamadas: Arc::clone(&self.chamadas),
+        }))
+    }
+}
+impl MatrizNaPlaca for MatrizFalsa {
+    fn linhas(&self) -> usize {
+        self.m.linhas()
+    }
+    fn colunas(&self) -> usize {
+        self.m.colunas()
+    }
+    fn bytes(&self) -> usize {
+        self.m.bytes()
+    }
+    fn matvec(&self, x: &[f32]) -> Result<Vec<f32>, ErroPlaca> {
+        self.chamadas.fetch_add(1, Ordering::Relaxed);
+        // Soma 1 em tudo, para o teste ver que a resposta veio daqui.
+        // Conta feita à mão: `m.matvec` voltaria para esta mesma "placa".
+        let mut linha = vec![0.0f32; self.m.colunas()];
+        let mut y = Vec::with_capacity(self.m.linhas());
+        for i in 0..self.m.linhas() {
+            self.m
+                .linha(i, &mut linha)
+                .map_err(|e| ErroPlaca::Driver(format!("{e:?}")))?;
+            y.push(linha.iter().zip(x).map(|(w, v)| w * v).sum::<f32>() + 1.0);
+        }
+        Ok(y)
+    }
+}
+
+fn matriz(linhas: usize) -> MatrizBlocos {
+    let pesos: Vec<u8> = (0..linhas * 32)
+        .flat_map(|i| (i as f32 / 100.0).to_le_bytes())
+        .collect();
+    MatrizBlocos::nova(TipoBloco::F32, linhas, 32, pesos).unwrap()
+}
+
+// Um teste só: o registro é do processo inteiro.
+#[test]
+fn registro_sobe_respeita_plano_e_desvia_a_conta() {
+    let chamadas = Arc::new(AtomicUsize::new(0));
+    let placa = PlacaFalsa {
+        livre: 512 + 4096 + 100,
+        chamadas: Arc::clone(&chamadas),
+    };
+    let plano = Plano {
+        folga_bytes: 512,
+        minimo_bytes: 1024,
+    };
+    instalar(Arc::new(placa), plano).unwrap();
+    let pequena = matriz(4); // 512 bytes: abaixo do mínimo
+    let grande = matriz(32); // 4096 bytes: cabe
+    let outra = matriz(32); // não cabe mais (sobram 100 bytes)
+    assert!(!oferecer(&pequena));
+    assert!(oferecer(&grande));
+    assert!(oferecer(&grande), "oferecer de novo não sobe outra vez");
+    assert!(!oferecer(&outra));
+    assert_eq!(
+        ocupacao(),
+        Some(Ocupacao {
+            matrizes: 1,
+            bytes: 4096,
+            recusadas: 2
+        })
+    );
+
+    let x: Vec<f32> = (0..32).map(|i| i as f32).collect();
+    let cpu = outra.matvec(&x).unwrap();
+    let placa_y = grande.matvec(&x).unwrap();
+    assert_eq!(chamadas.load(Ordering::Relaxed), 1);
+    for (p, c) in placa_y.iter().zip(&cpu) {
+        assert_eq!(*p, c + 1.0, "a conta devia vir da placa");
+    }
+    // Uma cópia tem os mesmos bytes: usa a mesma matriz da placa.
+    let copia = grande.clone();
+    assert!(na_placa(&copia));
+    let lote = copia.matmat(&[&x, &x]).unwrap();
+    assert_eq!(lote, vec![placa_y.clone(), placa_y]);
+    assert_eq!(chamadas.load(Ordering::Relaxed), 3);
+
+    desinstalar();
+    assert!(!na_placa(&grande));
+    assert_eq!(grande.matvec(&x).unwrap(), cpu);
+}

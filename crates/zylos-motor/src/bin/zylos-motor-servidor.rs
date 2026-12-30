@@ -45,6 +45,10 @@ struct Opcoes {
     perfil: Option<PathBuf>,
     aquecer: usize,
     conta_exata: bool,
+    /// Usar a placa de vídeo (só com o recurso `cuda`).
+    placa: bool,
+    /// Memória da placa que nunca é usada, em MB.
+    placa_folga_mb: usize,
     limites: Limites,
 }
 
@@ -62,6 +66,8 @@ fn ler_opcoes() -> Result<Opcoes, String> {
         perfil: None,
         aquecer: 32,
         conta_exata: false,
+        placa: false,
+        placa_folga_mb: 512,
         limites: Limites::default(),
     };
     while let Some(chave) = args.next() {
@@ -92,12 +98,33 @@ fn ler_opcoes() -> Result<Opcoes, String> {
             "--max-gerar" => o.limites.max_gerar = numero(valor()?)?,
             "--max-ler" => o.limites.max_ler = numero(valor()?)?,
             "--conta-exata" => o.conta_exata = true,
+            "--placa" => o.placa = true,
+            "--placa-folga-mb" => o.placa_folga_mb = numero(valor()?)?,
             "--ajuda" | "-h" | "--help" => return Err(String::new()),
             outra => return Err(format!("opção desconhecida {outra}")),
         }
     }
     o.modelo = modelo.ok_or("falta --modelo")?;
     Ok(o)
+}
+
+/// Abre a placa NVIDIA e a instala no motor.
+#[cfg(feature = "cuda")]
+fn instalar_placa(folga_mb: usize) -> Result<String, String> {
+    use zylos_motor::acelerador::{instalar, Placa, Plano};
+    let placa = zylos_motor::placa_cuda::PlacaCuda::abrir(0).map_err(|e| e.to_string())?;
+    let nome = placa.nome();
+    let plano = Plano {
+        folga_bytes: folga_mb.saturating_mul(1 << 20),
+        ..Plano::default()
+    };
+    instalar(Arc::new(placa), plano).map_err(|e| e.to_string())?;
+    Ok(format!("placa: {nome}, folga de {folga_mb} MB"))
+}
+
+#[cfg(not(feature = "cuda"))]
+fn instalar_placa(_folga_mb: usize) -> Result<String, String> {
+    Err("--placa pede o motor compilado com --features cuda".into())
 }
 
 fn rodar(o: Opcoes) -> Result<(), String> {
@@ -113,8 +140,21 @@ fn rodar(o: Opcoes) -> Result<(), String> {
     let orcamento = o.cache_mb.unwrap_or(0).saturating_mul(1 << 20);
     let arquivo = ArquivoEspecialistas::abrir(&o.modelo, orcamento)
         .map_err(|e| format!("especialistas: {e:?}"))?;
+    if o.placa {
+        // A placa entra antes de montar: as matrizes que todo token usa sobem
+        // para ela enquanto o modelo é montado.
+        eprintln!("{}", instalar_placa(o.placa_folga_mb)?);
+    }
     let modelo = montar_no_disco(&mut leitor, &config, Arc::clone(&arquivo))
         .map_err(|e| format!("montar o modelo: {e:?}"))?;
+    if let Some(oc) = zylos_motor::acelerador::ocupacao() {
+        eprintln!(
+            "placa: {} matrizes, {} MB; {} ficaram na CPU",
+            oc.matrizes,
+            oc.bytes >> 20,
+            oc.recusadas
+        );
+    }
     let ple = match &o.tabela_ple {
         Some(caminho) => FontePle::Tabela(
             TabelaPle::abrir(leitor.gguf(), caminho).map_err(|e| format!("tabela PLE: {e:?}"))?,
@@ -173,7 +213,7 @@ fn main() -> ExitCode {
     match ler_opcoes().and_then(rodar) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) if e.is_empty() => {
-            eprintln!("uso: zylos-motor-servidor --modelo <arquivo.gguf> [--tabela-ple <arquivo>] [--porta 8090] [--cache-mb auto] [--folga-mb 5120] [--perfil <arquivo>] [--aquecer 32] [--max-gerar 4096] [--max-ler 32768] [--comecos-mb 1024] [--nucleos <n>] [--conta-exata]");
+            eprintln!("uso: zylos-motor-servidor --modelo <arquivo.gguf> [--tabela-ple <arquivo>] [--porta 8090] [--cache-mb auto] [--folga-mb 5120] [--perfil <arquivo>] [--aquecer 32] [--max-gerar 4096] [--max-ler 32768] [--comecos-mb 1024] [--nucleos <n>] [--conta-exata] [--placa] [--placa-folga-mb 512]");
             ExitCode::SUCCESS
         }
         Err(e) => {
