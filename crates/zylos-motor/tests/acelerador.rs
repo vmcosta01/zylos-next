@@ -8,6 +8,7 @@ use zylos_motor::acelerador::{
     Plano, TIPOS_DA_PLACA,
 };
 use zylos_motor::blocos::{MatrizBlocos, TipoBloco};
+use zylos_motor::linear::{varias, Linear};
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -111,8 +112,22 @@ fn registro_sobe_respeita_plano_e_desvia_a_conta() {
     let copia = grande.clone();
     assert!(na_placa(&copia));
     let lote = copia.matmat(&[&x, &x]).unwrap();
-    assert_eq!(lote, vec![placa_y.clone(), placa_y]);
+    assert_eq!(lote, vec![placa_y.clone(), placa_y.clone()]);
     assert_eq!(chamadas.load(Ordering::Relaxed), 3);
+
+    // Várias matrizes de uma vez (como q, k e v): todas na placa vão juntas;
+    // com uma na CPU, todas ficam na CPU.
+    let (lg, lo) = (
+        Linear::Blocos(grande.clone()),
+        Linear::Blocos(outra.clone()),
+    );
+    let xs: [&[f32]; 1] = [&x];
+    let juntas = varias(&[(&lg, &xs), (&lg, &xs)], 2).unwrap();
+    assert_eq!(juntas, vec![vec![placa_y.clone()], vec![placa_y.clone()]]);
+    assert_eq!(chamadas.load(Ordering::Relaxed), 5);
+    let mistas = varias(&[(&lg, &xs), (&lo, &xs)], 2).unwrap();
+    assert_eq!(mistas[1], vec![cpu.clone()]);
+    assert_eq!(chamadas.load(Ordering::Relaxed), 6, "só a da placa foi lá");
 
     desinstalar();
     assert!(!na_placa(&grande));

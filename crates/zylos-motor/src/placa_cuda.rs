@@ -18,7 +18,8 @@ use cudarc::driver::{
 use cudarc::nvrtc::Ptx;
 
 use crate::acelerador::{
-    ErroPlaca, GdnNaPlaca, HcNaPlaca, MatrizNaPlaca, PartesGdn, PartesHc, Placa, TIPOS_DA_PLACA,
+    ContaNaPlaca, ErroPlaca, GdnNaPlaca, HcNaPlaca, MatrizNaPlaca, PartesGdn, PartesHc, Placa,
+    TIPOS_DA_PLACA,
 };
 use crate::blocos::{MatrizBlocos, TipoBloco};
 
@@ -249,6 +250,73 @@ impl Placa for PlacaCuda {
             eps: p.eps,
             bytes: floats * 4,
         }))
+    }
+
+    fn matmat_juntas(&self, contas: &[ContaNaPlaca<'_>]) -> Result<Vec<Vec<Vec<f32>>>, ErroPlaca> {
+        let mut matrizes = Vec::with_capacity(contas.len());
+        let (mut total_x, mut total_y) = (0usize, 0usize);
+        for (m, xs) in contas {
+            let mc = m
+                .como_any()
+                .and_then(|a| a.downcast_ref::<MatrizCuda>())
+                .ok_or_else(|| ErroPlaca::Indisponivel("matriz fora da placa CUDA".into()))?;
+            if let Some(x) = xs.iter().find(|x| x.len() != mc.colunas) {
+                return Err(ErroPlaca::Entrada {
+                    esperado: mc.colunas,
+                    recebido: x.len(),
+                });
+            }
+            total_x += mc.colunas * xs.len();
+            total_y += mc.linhas * xs.len();
+            matrizes.push(mc);
+        }
+        if total_y == 0 {
+            return Ok(contas
+                .iter()
+                .map(|(_, xs)| vec![Vec::new(); xs.len()])
+                .collect());
+        }
+        let juntos: Vec<f32> = contas.iter().flat_map(|(_, xs)| xs.concat()).collect();
+        let mut rascunho = self
+            .rascunho
+            .lock()
+            .map_err(|_| ErroPlaca::Driver("rascunho da placa envenenado".into()))?;
+        let Rascunho { x, y } = &mut *rascunho;
+        garantir(&self.stream, x, total_x)?;
+        garantir(&self.stream, y, total_y)?;
+        let (Some(x_dev), Some(y_dev)) = (x.as_mut(), y.as_mut()) else {
+            return Err(ErroPlaca::Driver("rascunho da placa sem memória".into()));
+        };
+        self.stream
+            .memcpy_htod(&juntos, &mut x_dev.slice_mut(0..total_x))
+            .map_err(driver)?;
+        // Um lançamento por (matriz, vetor), sem esperar entre eles.
+        let (mut ix, mut iy) = (0usize, 0usize);
+        for (mc, (_, xs)) in matrizes.iter().zip(contas) {
+            for _ in 0..xs.len() {
+                let x_i = x_dev.slice(ix..ix + mc.colunas);
+                let mut y_i = y_dev.slice_mut(iy..iy + mc.linhas);
+                mc.lancar(&x_i, &mut y_i)?;
+                ix += mc.colunas;
+                iy += mc.linhas;
+            }
+        }
+        let mut y = vec![0.0f32; total_y];
+        self.stream
+            .memcpy_dtoh(&y_dev.slice(0..total_y), &mut y)
+            .map_err(driver)?;
+        let mut resto = y.as_slice();
+        let mut saidas = Vec::with_capacity(contas.len());
+        for (mc, (_, xs)) in matrizes.iter().zip(contas) {
+            let mut da_matriz = Vec::with_capacity(xs.len());
+            for _ in 0..xs.len() {
+                let (um, depois) = resto.split_at(mc.linhas);
+                da_matriz.push(um.to_vec());
+                resto = depois;
+            }
+            saidas.push(da_matriz);
+        }
+        Ok(saidas)
     }
 
     fn subir_hc(&self, p: &PartesHc<'_>) -> Result<Arc<dyn HcNaPlaca>, ErroPlaca> {

@@ -203,6 +203,19 @@ pub fn varias(
     contas: &[(&Linear, &[&[f32]])],
     tarefas: usize,
 ) -> Result<Vec<Vec<Vec<f32>>>, ErroPassada> {
+    // Todas na placa: uma ida e volta só para todas.
+    if contas.len() > 1 {
+        let blocos: Option<Vec<_>> = contas
+            .iter()
+            .map(|(m, xs)| match m {
+                Linear::Blocos(b) => Some((b, *xs as &[&[f32]])),
+                _ => None,
+            })
+            .collect();
+        if let Some(juntas) = blocos.and_then(|b| crate::acelerador::tentar_juntas(&b)) {
+            return Ok(juntas);
+        }
+    }
     let peso = |(m, xs): &(&Linear, &[&[f32]])| m.linhas() * m.colunas() * xs.len();
     let total: usize = contas.iter().map(peso).sum();
     let alvo = (total / (tarefas.max(1) * PEDACOS_POR_TAREFA)).max(PESOS_POR_PARTE);

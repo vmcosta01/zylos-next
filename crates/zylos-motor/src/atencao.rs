@@ -252,9 +252,7 @@ pub fn passo_lote(
     tarefas: usize,
 ) -> Result<Vec<Vec<f32>>, ErroPassada> {
     conferir_formas(p)?;
-    let q_portas = p.w_q.matmat_com(xs, tarefas)?;
-    let mut ks = p.w_k.matmat_com(xs, tarefas)?;
-    let vs = p.w_v.matmat_com(xs, tarefas)?;
+    let (q_portas, mut ks, vs) = projetar_qkv(p, xs, tarefas)?;
     let mut consultas = Vec::with_capacity(xs.len());
     for (t, (q_porta, k)) in q_portas.iter().zip(&mut ks).enumerate() {
         consultas.push(separar_consulta(p, q_porta, posicao0 + t));
@@ -300,9 +298,7 @@ pub fn passo_varias(
         });
     }
     conferir_formas(p)?;
-    let q_portas = p.w_q.matmat_com(xs, tarefas)?;
-    let mut ks = p.w_k.matmat_com(xs, tarefas)?;
-    let vs = p.w_v.matmat_com(xs, tarefas)?;
+    let (q_portas, mut ks, vs) = projetar_qkv(p, xs, tarefas)?;
     let mut consultas = Vec::with_capacity(xs.len());
     for (i, (q_porta, k)) in q_portas.iter().zip(&mut ks).enumerate() {
         consultas.push(separar_consulta(p, q_porta, posicoes[i]));
@@ -330,6 +326,21 @@ pub fn passo_varias(
     })?;
     let refs: Vec<&[f32]> = atendidas.iter().map(Vec::as_slice).collect();
     p.w_o.matmat_com(&refs, tarefas)
+}
+
+/// Projeções q, k e v das mesmas entradas, juntas: na placa é uma ida e volta
+/// só; na CPU, o mesmo resultado bit a bit de cada `matmat_com`.
+type Qkv = (Vec<Vec<f32>>, Vec<Vec<f32>>, Vec<Vec<f32>>);
+fn projetar_qkv(p: &PesosAtencaoMotor, xs: &[&[f32]], tarefas: usize) -> Result<Qkv, ErroPassada> {
+    let mut feitas =
+        crate::linear::varias(&[(&p.w_q, xs), (&p.w_k, xs), (&p.w_v, xs)], tarefas)?.into_iter();
+    match (feitas.next(), feitas.next(), feitas.next()) {
+        (Some(q), Some(k), Some(v)) => Ok((q, k, v)),
+        _ => Err(ErroPassada::Tamanho {
+            esperado: 3,
+            recebido: 0,
+        }),
+    }
 }
 
 /// Confere as formas dos pesos (a largura das entradas é conferida por `matmat`).

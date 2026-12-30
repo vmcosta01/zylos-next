@@ -66,6 +66,12 @@ pub trait Placa: Send + Sync {
     fn subir_gdn(&self, _partes: &PartesGdn<'_>) -> Result<Arc<dyn GdnNaPlaca>, ErroPlaca> {
         Err(ErroPlaca::Indisponivel("esta placa não roda o GDN".into()))
     }
+    /// Várias matrizes, cada uma com os seus vetores, numa ida e volta só
+    /// (uma subida, todos os lançamentos, uma descida). O padrão faz uma ida e
+    /// volta por matriz.
+    fn matmat_juntas(&self, contas: &[ContaNaPlaca<'_>]) -> Result<Vec<Vec<Vec<f32>>>, ErroPlaca> {
+        contas.iter().map(|(m, xs)| m.matmat(xs)).collect()
+    }
     /// Monta na placa uma mistura de entrada das conexões hiper (norma,
     /// projeções down e up já na placa, porta e média). O padrão: não sabe.
     fn subir_hc(&self, _partes: &PartesHc<'_>) -> Result<Arc<dyn HcNaPlaca>, ErroPlaca> {
@@ -74,6 +80,9 @@ pub trait Placa: Send + Sync {
         ))
     }
 }
+
+/// Uma matriz da placa e os vetores que ela multiplica.
+pub type ContaNaPlaca<'a> = (Arc<dyn MatrizNaPlaca>, &'a [&'a [f32]]);
 
 /// O que a placa precisa para montar uma mistura das conexões hiper (veja
 /// [`Placa::subir_hc`]).
@@ -491,6 +500,26 @@ pub(crate) fn tentar(m: &MatrizBlocos, xs: &[&[f32]]) -> Option<Vec<Vec<f32>>> {
     };
     let inicio = std::time::Instant::now();
     let saida = na_placa.matmat(xs).ok();
+    let nanos = u64::try_from(inicio.elapsed().as_nanos()).unwrap_or(u64::MAX);
+    CHAMADAS.fetch_add(1, Ordering::Relaxed);
+    NANOS.fetch_add(nanos, Ordering::Relaxed);
+    saida
+}
+
+/// Várias matrizes numa ida e volta só, quando todas estão na placa. `None`:
+/// alguma está na CPU, ou o driver falhou (o chamador refaz na CPU).
+pub(crate) fn tentar_juntas(contas: &[(&MatrizBlocos, &[&[f32]])]) -> Option<Vec<Vec<Vec<f32>>>> {
+    let (placa, na_placa) = {
+        let guarda = ler_registro();
+        let r = guarda.as_ref()?;
+        let mut na = Vec::with_capacity(contas.len());
+        for (m, xs) in contas {
+            na.push((Arc::clone(r.matrizes.get(&m.id())?), *xs));
+        }
+        (Arc::clone(&r.placa), na)
+    };
+    let inicio = std::time::Instant::now();
+    let saida = placa.matmat_juntas(&na_placa).ok();
     let nanos = u64::try_from(inicio.elapsed().as_nanos()).unwrap_or(u64::MAX);
     CHAMADAS.fetch_add(1, Ordering::Relaxed);
     NANOS.fetch_add(nanos, Ordering::Relaxed);
