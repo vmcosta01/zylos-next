@@ -149,6 +149,8 @@ ambiente crates/zylos-agente/src/estado_compacto.rs
 ambiente crates/zylos-agente/src/f52_armazem.rs
 ambiente crates/zylos-agente/src/f52_sombra.rs
 ambiente crates/zylos-agente/src/juiz_imutavel.rs
+ambiente crates/zylos-agente/src/leitura_real.rs
+pasta crates/zylos-agente/src/leitura_real.rs
 ambiente crates/zylos-agente/src/lembranca.rs
 ambiente crates/zylos-agente/src/lib.rs
 ambiente crates/zylos-agente/src/mapa_codigo.rs
