@@ -59,7 +59,7 @@ pub struct Maos {
     /// Última chamada de `agir`, mesmo vazia.
     ultimo_agir: Option<Instant>,
     limite: crate::remote_input::LimiteDeTaxa,
-    /// Ponto pulado pelo limite; vai antes do próximo botão, para o clique não cair no lugar velho.
+    /// Ponto pulado pelo limite; vai antes do próximo botão ou rolagem, para não cair no lugar velho.
     pendente: Option<(f64, f64)>,
     encerrada: bool,
 }
@@ -141,9 +141,7 @@ impl Maos {
                 }
                 Acao::Botao { botao, apertado } => {
                     self.limite.permite();
-                    if let Some((x, y)) = self.pendente {
-                        self.mover(x, y)?;
-                    }
+                    self.mover_pendente()?;
                     if *apertado {
                         if self.botoes.iter().any(|b| b == botao) {
                             continue;
@@ -160,6 +158,7 @@ impl Maos {
                 }
                 Acao::Rolar { passos } => {
                     self.limite.permite();
+                    self.mover_pendente()?;
                     self.injetor.rolar(*passos).map_err(Falha::Injetor)?;
                 }
                 Acao::Texto { texto } => {
@@ -216,6 +215,13 @@ impl Maos {
             }
         }
         Ok(())
+    }
+
+    fn mover_pendente(&mut self) -> Result<(), Falha> {
+        match self.pendente {
+            Some((x, y)) => self.mover(x, y),
+            None => Ok(()),
+        }
     }
 
     fn mover(&mut self, x: f64, y: f64) -> Result<(), Falha> {
@@ -503,6 +509,21 @@ mod tests {
         assert_eq!(
             feitas[feitas.len() - 2..],
             ["mover 1919 1079".to_string(), "botao left true".to_string()]
+        );
+    }
+
+    #[test]
+    fn rolagem_depois_do_limite_cai_no_ponto_certo() {
+        let (inj, mut m) = maos();
+        let cheias = vec![Acao::Mover { x: 0.0, y: 0.0 }; 31];
+        assert!(m.agir(&cheias, Instant::now()).is_ok());
+        assert!(m.agir(&cheias, Instant::now()).is_ok());
+        let acoes = [Acao::Mover { x: 1.0, y: 1.0 }, Acao::Rolar { passos: 2 }];
+        assert!(m.agir(&acoes, Instant::now()).is_ok());
+        let feitas = inj.chamadas();
+        assert_eq!(
+            feitas[feitas.len() - 2..],
+            ["mover 1919 1079".to_string(), "rolar 2".to_string()]
         );
     }
 
