@@ -18,8 +18,8 @@ use cudarc::driver::{
 use cudarc::nvrtc::Ptx;
 
 use crate::acelerador::{
-    ContaNaPlaca, ErroPlaca, GdnNaPlaca, HcNaPlaca, MatrizNaPlaca, PartesGdn, PartesHc, Placa,
-    TIPOS_DA_PLACA,
+    ContaNaPlaca, EntradaMisturada, ErroPlaca, GdnNaPlaca, HcNaPlaca, MatrizNaPlaca, PartesGdn,
+    PartesHc, Placa, TIPOS_DA_PLACA,
 };
 use crate::blocos::{MatrizBlocos, TipoBloco};
 
@@ -56,7 +56,7 @@ pub struct PlacaCuda {
     /// gdn_conv, gdn_normas, gdn_delta e gdn_porta (cuda/gdn.cu).
     kernels_gdn: Option<[CudaFunction; 4]>,
     /// hc_escala, hc_normar, hc_baixo e hc_media (cuda/hc.cu).
-    kernels_hc: Option<[CudaFunction; 4]>,
+    kernels_hc: Option<[CudaFunction; 5]>,
     rascunho: Arc<Mutex<Rascunho>>,
 }
 
@@ -120,6 +120,7 @@ impl PlacaCuda {
                 f("hc_normar")?,
                 f("hc_baixo")?,
                 f("hc_media")?,
+                f("hc_somar")?,
             ])
         });
         let stream = ctx.default_stream();
@@ -559,7 +560,7 @@ impl GdnNaPlaca for GdnCuda {
 
     fn passo(&self, dono: u64, x: &[f32]) -> Result<Vec<f32>, ErroPlaca> {
         self.conferir_dono(dono)?;
-        let [dim, hk, hv, dk, dv, canais] = self.dims;
+        let dim = self.dims[0];
         if x.len() != dim {
             return Err(ErroPlaca::Entrada {
                 esperado: dim,
@@ -568,8 +569,68 @@ impl GdnNaPlaca for GdnCuda {
         }
         let mut guarda = self.vivos.lock().map_err(envenenado)?;
         let v = &mut *guarda;
+        self.stream.memcpy_htod(x, &mut v.x).map_err(driver)?;
+        self.lancar(v)?;
+        let mut y = vec![0.0f32; dim];
+        self.stream.memcpy_dtoh(&v.y, &mut y).map_err(driver)?;
+        Ok(y)
+    }
+
+    fn meia_camada(
+        &self,
+        dono: u64,
+        hc_a: &dyn HcNaPlaca,
+        hc_f: &dyn HcNaPlaca,
+        fluxos: &mut [f32],
+    ) -> Result<Option<EntradaMisturada>, ErroPlaca> {
+        fn de_cuda<'a>(h: &'a dyn HcNaPlaca, st: &Arc<CudaStream>) -> Option<&'a HcCuda> {
+            h.como_any()
+                .and_then(|a| a.downcast_ref::<HcCuda>())
+                .filter(|c| Arc::ptr_eq(&c.stream, st))
+        }
+        let (Some(a), Some(f)) = (de_cuda(hc_a, &self.stream), de_cuda(hc_f, &self.stream)) else {
+            return Ok(None);
+        };
+        self.conferir_dono(dono)?;
+        let dim = self.dims[0];
+        let [hc, dim_a, _] = a.dims;
+        if dim_a != dim || f.dims[..2] != a.dims[..2] || std::ptr::eq(a, f) {
+            return Ok(None);
+        }
+        if fluxos.len() != hc * dim {
+            return Err(ErroPlaca::Entrada {
+                esperado: hc * dim,
+                recebido: fluxos.len(),
+            });
+        }
+        // Sempre nesta ordem (mistura da atenção, GDN, mistura dos
+        // especialistas); os outros caminhos pegam uma trava só.
+        let mut ga = a.vivos.lock().map_err(envenenado)?;
+        let mut gg = self.vivos.lock().map_err(envenenado)?;
+        let mut gf = f.vivos.lock().map_err(envenenado)?;
+        let (va, vg, vf) = (&mut *ga, &mut *gg, &mut *gf);
         let st = &self.stream;
-        st.memcpy_htod(x, &mut v.x).map_err(driver)?;
+        st.memcpy_htod(&*fluxos, &mut va.fluxos).map_err(driver)?;
+        a.lancar(va)?;
+        st.memcpy_dtod(&va.cur, &mut vg.x).map_err(driver)?;
+        self.lancar(vg)?;
+        a.somar(va, &vg.y)?;
+        st.memcpy_dtod(&va.fluxos, &mut vf.fluxos).map_err(driver)?;
+        f.lancar(vf)?;
+        let mut cur = vec![0.0f32; dim];
+        let mut inject = vec![0.0f32; hc];
+        st.memcpy_dtoh(&vf.fluxos, fluxos).map_err(driver)?;
+        st.memcpy_dtoh(&vf.cur, &mut cur).map_err(driver)?;
+        st.memcpy_dtoh(&vf.inject, &mut inject).map_err(driver)?;
+        Ok(Some((cur, inject)))
+    }
+}
+
+impl GdnCuda {
+    /// O passo com `v.x` já na placa; a saída fica em `v.y`.
+    fn lancar(&self, v: &mut VivosGdn) -> Result<(), ErroPlaca> {
+        let [_, hk, hv, dk, dv, canais] = self.dims;
+        let st = &self.stream;
         // Projeções, sem descer à RAM.
         self.matriz(0)?
             .lancar(&v.x.as_view(), &mut v.qkv.as_view_mut())?;
@@ -642,10 +703,7 @@ impl GdnNaPlaca for GdnCuda {
             l.launch(cfg(1, hv)?).map_err(driver)?;
         }
         self.matriz(4)?
-            .lancar(&v.norma.as_view(), &mut v.y.as_view_mut())?;
-        let mut y = vec![0.0f32; dim];
-        st.memcpy_dtoh(&v.y, &mut y).map_err(driver)?;
-        Ok(y)
+            .lancar(&v.norma.as_view(), &mut v.y.as_view_mut())
     }
 }
 
@@ -665,7 +723,8 @@ struct VivosHc {
 struct HcCuda {
     /// down e up.
     projecoes: [Arc<dyn MatrizNaPlaca>; 2],
-    kernels: [CudaFunction; 4],
+    /// hc_escala, hc_normar, hc_baixo, hc_media, hc_somar.
+    kernels: [CudaFunction; 5],
     stream: Arc<CudaStream>,
     norm: CudaSlice<f32>,
     vivos: Mutex<VivosHc>,
@@ -690,20 +749,35 @@ impl HcNaPlaca for HcCuda {
     }
 
     fn misturar(&self, fluxos: &[f32]) -> Result<(Vec<f32>, Vec<f32>), ErroPlaca> {
-        let [hc, dim, posto] = self.dims;
+        let [hc, dim, _] = self.dims;
         if fluxos.len() != hc * dim {
             return Err(ErroPlaca::Entrada {
                 esperado: hc * dim,
                 recebido: fluxos.len(),
             });
         }
-        let mut guarda = self
-            .vivos
-            .lock()
-            .map_err(|_| ErroPlaca::Driver("conexões hiper na placa envenenadas".into()))?;
+        let mut guarda = self.vivos.lock().map_err(envenenado)?;
         let v = &mut *guarda;
         let st = &self.stream;
         st.memcpy_htod(fluxos, &mut v.fluxos).map_err(driver)?;
+        self.lancar(v)?;
+        let mut cur = vec![0.0f32; dim];
+        let mut inject = vec![0.0f32; hc];
+        st.memcpy_dtoh(&v.cur, &mut cur).map_err(driver)?;
+        st.memcpy_dtoh(&v.inject, &mut inject).map_err(driver)?;
+        Ok((cur, inject))
+    }
+
+    fn como_any(&self) -> Option<&dyn std::any::Any> {
+        Some(self)
+    }
+}
+
+impl HcCuda {
+    /// A mistura com `v.fluxos` já na placa; deixa `v.cur` e `v.inject`.
+    fn lancar(&self, v: &mut VivosHc) -> Result<(), ErroPlaca> {
+        let [hc, dim, posto] = self.dims;
+        let st = &self.stream;
         let (hc_i, dim_i, posto_i) = (i32_de(hc)?, i32_de(dim)?, i32_de(posto)?);
         let cfg = |grid: usize, bloco: usize| -> Result<LaunchConfig, ErroPlaca> {
             Ok(LaunchConfig {
@@ -712,7 +786,7 @@ impl HcNaPlaca for HcCuda {
                 shared_mem_bytes: 0,
             })
         };
-        let [k_escala, k_normar, k_baixo, k_media] = &self.kernels;
+        let [k_escala, k_normar, k_baixo, k_media, _] = &self.kernels;
         #[allow(unsafe_code, reason = "lançamentos de kernel CUDA")]
         // SAFETY: argumentos na ordem e nos tipos das assinaturas de cuda/hc.cu;
         // os buffers foram criados em `subir_hc` com hc·dim, hc, posto + hc e
@@ -765,11 +839,41 @@ impl HcNaPlaca for HcCuda {
                 .arg(&dim_i);
             l.launch(cfg(dim.div_ceil(128), 128)?).map_err(driver)?;
         }
-        let mut cur = vec![0.0f32; dim];
-        let mut inject = vec![0.0f32; hc];
-        st.memcpy_dtoh(&v.cur, &mut cur).map_err(driver)?;
-        st.memcpy_dtoh(&v.inject, &mut inject).map_err(driver)?;
-        Ok((cur, inject))
+        Ok(())
+    }
+
+    /// `v.fluxos += 2·sigmoid(v.inject[s])·saida`, como `combinar_saida`.
+    fn somar(&self, v: &mut VivosHc, saida: &CudaSlice<f32>) -> Result<(), ErroPlaca> {
+        let [hc, dim, _] = self.dims;
+        let (hc_i, dim_i) = (i32_de(hc)?, i32_de(dim)?);
+        let cfg = LaunchConfig {
+            grid_dim: (
+                u32::try_from((hc * dim).div_ceil(128)).map_err(driver)?,
+                1,
+                1,
+            ),
+            block_dim: (128, 1, 1),
+            shared_mem_bytes: 0,
+        };
+        if saida.len() < dim {
+            return Err(ErroPlaca::Entrada {
+                esperado: dim,
+                recebido: saida.len(),
+            });
+        }
+        #[allow(unsafe_code, reason = "lançamento de kernel CUDA")]
+        // SAFETY: assinatura de hc_somar; fluxos tem hc·dim floats, saida
+        // pelo menos dim (conferido acima) e inject hc.
+        unsafe {
+            let mut l = self.stream.launch_builder(&self.kernels[4]);
+            l.arg(&mut v.fluxos)
+                .arg(saida)
+                .arg(&v.inject)
+                .arg(&hc_i)
+                .arg(&dim_i);
+            l.launch(cfg).map_err(driver)?;
+        }
+        Ok(())
     }
 }
 

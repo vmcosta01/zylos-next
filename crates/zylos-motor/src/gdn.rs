@@ -11,11 +11,15 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use crate::acelerador::GdnNaPlaca;
+use crate::acelerador::{EntradaMisturada, ErroPlaca, GdnNaPlaca, HcNaPlaca};
 use crate::feixe;
 use crate::linear::Linear;
 use crate::paralelo;
 use crate::passada::ErroPassada;
+
+fn erro_placa(e: ErroPlaca) -> ErroPassada {
+    ErroPassada::Placa(e.to_string())
+}
 
 /// Ordem das cabeças V no arquivo de pesos: muda qual cabeça K cada V usa.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -141,7 +145,7 @@ impl EstadoGdnMotor {
     pub fn trazer_da_placa(&mut self) -> Result<(), ErroPassada> {
         if let Some(g) = self.placa.take() {
             g.descarregar(self.id, &mut self.conv, &mut self.s)
-                .map_err(|e| ErroPassada::Placa(e.to_string()))?;
+                .map_err(erro_placa)?;
         }
         Ok(())
     }
@@ -154,18 +158,46 @@ impl EstadoGdnMotor {
         g: &Arc<dyn GdnNaPlaca>,
         x: &[f32],
     ) -> Result<Option<Vec<f32>>, ErroPassada> {
-        let placa = |e: crate::acelerador::ErroPlaca| ErroPassada::Placa(e.to_string());
+        if !self.levar_para(g)? {
+            return Ok(None);
+        }
+        g.passo(self.id, x).map(Some).map_err(erro_placa)
+    }
+
+    /// Meia camada na placa numa ida e volta (veja
+    /// [`GdnNaPlaca::meia_camada`]). `Ok(None)`: a camada está com outra
+    /// conversa ou a placa não junta as peças; `fluxos` fica como estava.
+    pub fn meia_camada_na_placa(
+        &mut self,
+        g: &Arc<dyn GdnNaPlaca>,
+        hc_a: &dyn HcNaPlaca,
+        hc_f: &dyn HcNaPlaca,
+        fluxos: &mut [f32],
+    ) -> Result<Option<EntradaMisturada>, ErroPassada> {
+        if !self.levar_para(g)? {
+            return Ok(None);
+        }
+        g.meia_camada(self.id, hc_a, hc_f, fluxos)
+            .map_err(erro_placa)
+    }
+
+    /// Deixa o estado na camada `g` da placa. `false`: ela está com outra
+    /// conversa, e o estado fica na RAM.
+    fn levar_para(&mut self, g: &Arc<dyn GdnNaPlaca>) -> Result<bool, ErroPassada> {
         match &self.placa {
-            Some(atual) if Arc::ptr_eq(atual, g) => {}
+            Some(atual) if Arc::ptr_eq(atual, g) => Ok(true),
             _ => {
                 self.trazer_da_placa()?;
-                if !g.carregar(self.id, &self.conv, &self.s).map_err(placa)? {
-                    return Ok(None);
+                if !g
+                    .carregar(self.id, &self.conv, &self.s)
+                    .map_err(erro_placa)?
+                {
+                    return Ok(false);
                 }
                 self.placa = Some(Arc::clone(g));
+                Ok(true)
             }
         }
-        g.passo(self.id, x).map(Some).map_err(placa)
     }
 
     /// Zera o histórico da convolução e as matrizes `S`.

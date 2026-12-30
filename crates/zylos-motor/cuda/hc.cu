@@ -12,6 +12,8 @@
 //                 inject = lo_inj[posto..]/hc.
 //   5. (matvec up: lo -> gate, hc*dim linhas)
 //   6. hc_media   grid ceil(dim/128), block 128: cur[j] = (1/hc) Σ_s xn·sigmoid(gate).
+// Depois da camada (combinar_saida), com os fluxos morando na placa:
+//   7. hc_somar   grid ceil(hc*dim/128), block 128: fluxos += 2·sigmoid(inject[s])·saida.
 
 #ifdef ZYLOS_EMULA
 #include <math.h>
@@ -71,6 +73,15 @@ DISPOSITIVO void corpo_hc_media(int bloco, int thread, const float* xn, const fl
     cur[j] = (1.0f / (float)hc) * soma;
 }
 
+DISPOSITIVO void corpo_hc_somar(int bloco, int thread, float* fluxos, const float* saida,
+                               const float* inject, int hc, int dim)
+{
+    int i = bloco * 128 + thread;
+    if (i >= hc * dim) return;
+    float w = 2.0f * sigmoide_hc(inject[i / dim]);
+    fluxos[i] += w * saida[i % dim];
+}
+
 #ifndef ZYLOS_EMULA
 extern "C" __global__ void hc_escala(const float* fluxos, float* escala, int hc, int dim,
                                      float eps)
@@ -94,5 +105,11 @@ extern "C" __global__ void hc_media(const float* xn, const float* gate, float* c
                                     int dim)
 {
     corpo_hc_media(blockIdx.x, threadIdx.x, xn, gate, cur, hc, dim);
+}
+
+extern "C" __global__ void hc_somar(float* fluxos, const float* saida, const float* inject, int hc,
+                                    int dim)
+{
+    corpo_hc_somar(blockIdx.x, threadIdx.x, fluxos, saida, inject, hc, dim);
 }
 #endif

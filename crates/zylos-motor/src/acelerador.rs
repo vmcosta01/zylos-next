@@ -108,6 +108,10 @@ pub trait HcNaPlaca: Send + Sync {
     fn bytes(&self) -> usize;
     /// `fluxos` (`hc * dim`) -> (entrada da camada, `dim`; inject, `hc`).
     fn misturar(&self, fluxos: &[f32]) -> Result<(Vec<f32>, Vec<f32>), ErroPlaca>;
+    /// Para a placa reconhecer as próprias peças (veja [`GdnNaPlaca::meia_camada`]).
+    fn como_any(&self) -> Option<&dyn std::any::Any> {
+        None
+    }
 }
 
 /// O que a placa precisa para montar uma camada GDN (veja [`Placa::subir_gdn`]).
@@ -138,6 +142,9 @@ pub struct PartesGdn<'a> {
     pub projecoes: [Arc<dyn MatrizNaPlaca>; 5],
 }
 
+/// Entrada de uma camada (`dim`) e o inject (`hc`) para somá-la de volta.
+pub type EntradaMisturada = (Vec<f32>, Vec<f32>);
+
 /// Camada GDN morando na placa. O estado (histórico da conv e matrizes S) de
 /// UMA conversa fica nela, marcado com o `dono` que o carregou; outra
 /// conversa só a usa depois que o dono descarregar.
@@ -156,6 +163,21 @@ pub trait GdnNaPlaca: Send + Sync {
     fn copiar(&self, dono: u64, historico: &mut [f32], s: &mut [f32]) -> Result<(), ErroPlaca>;
     /// Libera a camada sem descer o estado (o dono foi jogado fora).
     fn soltar(&self, dono: u64);
+    /// Meia camada numa ida e volta só: a mistura de entrada `hc_a`, um
+    /// [`Self::passo`], a soma de volta aos fluxos e a mistura `hc_f` da parte
+    /// dos especialistas. `fluxos` sai atualizado; devolve a entrada dos
+    /// especialistas e o inject deles. `Ok(None)`: esta placa não junta essas
+    /// peças, e quem chamou faz uma de cada vez.
+    fn meia_camada(
+        &self,
+        dono: u64,
+        hc_a: &dyn HcNaPlaca,
+        hc_f: &dyn HcNaPlaca,
+        fluxos: &mut [f32],
+    ) -> Result<Option<EntradaMisturada>, ErroPlaca> {
+        let _ = (dono, hc_a, hc_f, fluxos);
+        Ok(None)
+    }
 }
 
 /// Matriz guardada na placa.

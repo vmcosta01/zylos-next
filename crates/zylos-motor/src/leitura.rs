@@ -157,6 +157,26 @@ fn ler_bloco(
                 fusao_ple::fundir_projetada(p, estado, projetada, fluxos)?;
             }
         }
+        let moe = |xs: &[&[f32]]| {
+            // Na escrita, adivinha os especialistas da próxima camada e já pede a leitura
+            // deles, como em `tronco::passo`. Num bloco seriam quase todos.
+            if let ([x], Some(proxima)) = (xs, m.camadas.get(idx + 1)) {
+                proxima.moe.adiantar(x, tarefas)?;
+            }
+            cronometro::medir(Parte::Moe, || camada.moe.aplicar_lote_com(xs, tarefas))
+        };
+        // Uma palavra numa camada GDN toda na placa: as duas misturas e o GDN
+        // numa ida e volta só; na CPU ficam os especialistas.
+        let pronta = match (&mut res[..], &camada.mistura) {
+            ([fluxos], MisturaMotor::Gdn(p)) => cronometro::medir(Parte::Gdn, || {
+                meia_camada_na_placa(camada, p, do_estado(&mut e.gdn, idx)?, fluxos)
+            })?,
+            _ => None,
+        };
+        if let Some(entrada) = pronta {
+            com_entrada(&camada.hc_ffn, &mut res, vec![entrada], moe)?;
+            continue;
+        }
         por_camada(&camada.hc_atencao, &mut res, tarefas, |xs| {
             match &camada.mistura {
                 MisturaMotor::Gdn(p) => cronometro::medir(Parte::Gdn, || {
@@ -174,16 +194,29 @@ fn ler_bloco(
                 }),
             }
         })?;
-        por_camada(&camada.hc_ffn, &mut res, tarefas, |xs| {
-            // Na escrita, adivinha os especialistas da próxima camada e já pede a leitura
-            // deles, como em `tronco::passo`. Num bloco seriam quase todos.
-            if let ([x], Some(proxima)) = (xs, m.camadas.get(idx + 1)) {
-                proxima.moe.adiantar(x, tarefas)?;
-            }
-            cronometro::medir(Parte::Moe, || camada.moe.aplicar_lote_com(xs, tarefas))
-        })?;
+        por_camada(&camada.hc_ffn, &mut res, tarefas, moe)?;
     }
     res.pop().ok_or(erro(1, 0))
+}
+
+/// A mistura da atenção, o GDN e a mistura dos especialistas da `camada`
+/// numa ida e volta à placa, quando as três peças estão lá. `None`: faça
+/// peça por peça (os `fluxos` não mudaram).
+fn meia_camada_na_placa(
+    camada: &crate::tronco::CamadaMotor,
+    p: &PesosGdnMotor,
+    estado: &mut EstadoGdnMotor,
+    fluxos: &mut [f32],
+) -> Result<Option<crate::acelerador::EntradaMisturada>, ErroPassada> {
+    use crate::acelerador::{gdn_na_placa, hc_na_placa};
+    let (Some(g), Some(hc_a), Some(hc_f)) = (
+        gdn_na_placa(p),
+        hc_na_placa(&camada.hc_atencao),
+        hc_na_placa(&camada.hc_ffn),
+    ) else {
+        return Ok(None);
+    };
+    estado.meia_camada_na_placa(&g, &*hc_a, &*hc_f, fluxos)
 }
 
 /// Estado da camada `idx`, ou erro se o estado não é deste modelo.
@@ -224,11 +257,37 @@ pub(crate) fn por_camada(
     })?;
     let xs: Vec<&[f32]> = entradas.iter().map(|(cur, _)| cur.as_slice()).collect();
     let saidas = f(&xs)?;
-    for ((fluxos, saida), (_, inject)) in res.iter_mut().zip(&saidas).zip(&entradas) {
-        hiperconexoes::combinar_saida(fluxos, saida, inject, hc.hc, hc.dim)?;
-    }
+    combinar(hc, res, &saidas, &entradas)?;
     let total = cronometro::nanos_desde(inicio);
     cronometro::somar(Parte::Fluxos, total.saturating_sub(dentro));
+    Ok(())
+}
+
+/// Como [`por_camada`], com as entradas já misturadas (pela placa).
+pub(crate) fn com_entrada(
+    hc: &hiperconexoes::PesosHcMotor,
+    res: &mut [Vec<f32>],
+    entradas: Vec<(Vec<f32>, Vec<f32>)>,
+    f: impl FnOnce(&[&[f32]]) -> Result<Vec<Vec<f32>>, ErroPassada>,
+) -> Result<(), ErroPassada> {
+    let xs: Vec<&[f32]> = entradas.iter().map(|(cur, _)| cur.as_slice()).collect();
+    let saidas = f(&xs)?;
+    let _medida = Medida::de(Parte::Fluxos);
+    combinar(hc, res, &saidas, &entradas)
+}
+
+fn combinar(
+    hc: &hiperconexoes::PesosHcMotor,
+    res: &mut [Vec<f32>],
+    saidas: &[Vec<f32>],
+    entradas: &[(Vec<f32>, Vec<f32>)],
+) -> Result<(), ErroPassada> {
+    if saidas.len() != res.len() || entradas.len() != res.len() {
+        return Err(erro(res.len(), saidas.len()));
+    }
+    for ((fluxos, saida), (_, inject)) in res.iter_mut().zip(saidas).zip(entradas) {
+        hiperconexoes::combinar_saida(fluxos, saida, inject, hc.hc, hc.dim)?;
+    }
     Ok(())
 }
 
