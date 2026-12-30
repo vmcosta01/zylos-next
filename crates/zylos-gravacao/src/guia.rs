@@ -344,11 +344,12 @@ mod testes {
         }
     }
 
-    fn pasta_temporaria(nome: &str) -> PathBuf {
-        let pasta = std::env::temp_dir().join(format!("zylos-guia-{nome}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&pasta);
-        fs::create_dir_all(&pasta).unwrap();
-        pasta
+    /// Some sozinha no fim do teste: o CI conta o que sobra na pasta temporária.
+    fn pasta_temporaria(nome: &str) -> tempfile::TempDir {
+        tempfile::Builder::new()
+            .prefix(&format!("zylos-guia-{nome}-"))
+            .tempdir()
+            .unwrap()
     }
 
     fn guia_valido() -> Guia {
@@ -402,7 +403,8 @@ mod testes {
 
     #[test]
     fn validar_recusa_caminho_fora_da_pasta() {
-        let pasta = pasta_temporaria("fora");
+        let guarda = pasta_temporaria("fora");
+        let pasta = guarda.path().to_path_buf();
         let mut guia = guia_valido();
         guia.passos[0].fotos = vec!["../x.png".to_string()];
         assert!(guia.validar(&pasta).is_err());
@@ -410,14 +412,16 @@ mod testes {
 
     #[test]
     fn validar_recusa_foto_que_nao_existe() {
-        let pasta = pasta_temporaria("inexistente");
+        let guarda = pasta_temporaria("inexistente");
+        let pasta = guarda.path().to_path_buf();
         let guia = guia_valido();
         assert!(guia.validar(&pasta).is_err());
     }
 
     #[test]
     fn validar_recusa_passo_sem_fazer() {
-        let pasta = pasta_temporaria("sem-fazer");
+        let guarda = pasta_temporaria("sem-fazer");
+        let pasta = guarda.path().to_path_buf();
         let mut guia = guia_valido();
         guia.passos[0].fazer = String::new();
         assert!(guia.validar(&pasta).is_err());
@@ -425,7 +429,8 @@ mod testes {
 
     #[test]
     fn blocos_na_ordem_sem_secao_vazia() {
-        let pasta = pasta_temporaria("blocos");
+        let guarda = pasta_temporaria("blocos");
+        let pasta = guarda.path().to_path_buf();
         fs::create_dir_all(pasta.join("fotos")).unwrap();
         fs::write(pasta.join("fotos/ferver.png"), b"png").unwrap();
         let mut guia = guia_valido();
@@ -456,7 +461,8 @@ mod testes {
 
     #[test]
     fn ler_e_gravar_devolve_igual() {
-        let pasta = pasta_temporaria("ida-e-volta");
+        let guarda = pasta_temporaria("ida-e-volta");
+        let pasta = guarda.path().to_path_buf();
         fs::create_dir_all(pasta.join("fotos")).unwrap();
         fs::write(pasta.join("fotos/ferver.png"), b"png").unwrap();
         let guia = guia_valido();
@@ -477,7 +483,8 @@ mod testes {
 
     #[test]
     fn ler_recusa_campo_desconhecido() {
-        let pasta = pasta_temporaria("desconhecido");
+        let guarda = pasta_temporaria("desconhecido");
+        let pasta = guarda.path().to_path_buf();
         fs::write(
             pasta.join("guia.json"),
             r#"{"titulo":"x","passos":[{"fazer":"y","extra":1}]}"#,
