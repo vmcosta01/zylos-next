@@ -2733,3 +2733,20 @@ Em 2026-12-27 o Victor incluiu quatro itens tirados da releitura de 82 repositó
 **O que está medido.** Só a 92.1, e numa cópia da busca em Python: de 10 para 17 acertos em 20 perguntas. Os outros itens são avaliação nossa.
 
 **Fora da fase.** Código que ninguém usa (F90), Java, C#, Kotlin, PHP e caminho entre funções (85.10), aviso de mapa velho (o zylos já faz) e arquivos que mudam juntos (medido, ganho pequeno).
+
+## F95. Ver e mexer no PC pelo celular (aprovada pelo Victor em 2026-12-30, 4 itens)
+
+**Objetivo.** O app do celular mostra a tela do PC ao vivo e deixa clicar, arrastar e digitar nela. Era a parte que a F29 deixou para depois (`docs/f29-celular/PRD.md`, seção 6). As ideias vêm da leitura do código do Dafenxz0/blooddesk (MIT, @70a46eb), reescritas em Rust; nada do programa deles é instalado. Contratos em `docs/f95-pc-no-celular/CONTRATOS.md`.
+
+| # | Tarefa | Prioridade | Tamanho |
+|---|---|---|---|
+| 95.1 | **Ver a tela do PC no app.** O PC manda só os pedaços que mudaram e, com a tela parada, quase nada. Se a rede enche, a imagem fica mais leve em vez de atrasar. (Origem: `native/platform_win32.c`, `src/net.blood::adapt_h264_bitrate`.) Aceite: aparelho sem a permissão recebe 403, e a permissão nasce desligada; abrir pede PIN ou digital; sem mudança na tela, nenhum pedaço sai; com um celular lento de mentira, nunca há mais de 3 quadros esperando confirmação; no fim do prazo, ao parar no PC ou ao revogar o aparelho, a imagem para em até 5 segundos; nenhum quadro vai para o disco nem para o log. | P1 | ~1.500 linhas |
+| 95.2 | **Mexer no PC com o dedo.** Arrastar como num touchpad, tocar para clicar, segurar para o botão direito, dois toques para arrastar, três dedos para rolar, pinça para ampliar, texto com acento e atalhos. (Origem: `RemoteSurfaceView.java`.) Aceite: a permissão de mexer é separada da de ver; tecla e botão presos são soltos quando a ligação cai, o prazo acaba ou alguém para; mexer no mouse do PC devolve o controle a ele; atalho fora da lista é recusado; o texto digitado não aparece no log; no Android simulado, os gestos chegam ao injetor de teste na ordem e no ponto certos. | P1 | ~1.200 linhas |
+| 95.3 | **Vídeo suave.** No Windows, a placa de vídeo comprime a tela em H.264 e o app mostra como vídeo. (Origem: `native/h264_win32.c`.) Só entra se, medido no PC, gastar menos rede ou atrasar menos que a 95.1. Aceite: medida dos dois modos com a mesma sequência de telas; sem a placa ou com erro nela, volta para os pedaços sozinho; não mexe no driver nem deixa memória da placa presa depois de fechar. | P2 | ~1.500 linhas |
+| 95.4 | **Trazer arquivo e texto do PC para o celular.** O app baixa arquivos de uma pasta escolhida no PC e troca texto copiado nos dois sentidos, só quando a pessoa toca no botão. Aceite: nada fora da pasta escolhida é listado ou baixado, nem por atalho de arquivo ou nome com `..`; download interrompido continua de onde parou; o texto copiado nunca é enviado sozinho. | P2 | ~500 linhas |
+
+**Travas que valem para os quatro.** Permissão por aparelho, desligada de fábrica; PIN ou digital a cada abertura; prazo de 15 minutos, no máximo 30; aviso visível no PC com botão de parar; uma sessão por vez; tudo pela ligação cifrada que o app já usa; nada vai a modelo de IA.
+
+**Ordem.** 95.1, 95.2, 95.4 e, por último, 95.3, que depende da medida da 95.1.
+
+**Fora da fase.** Tela de bloqueio e pedido de administrador do Windows (pediriam um serviço com poder total sobre o PC), iPhone, som, controle de jogo e telas virtuais.
