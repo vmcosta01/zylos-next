@@ -1387,6 +1387,6 @@ Arquivos que ainda não têm seção própria.
 - [84.7: teste curto de ensino do Qwen4](motor-local/treino-84-7.md) · `docs/motor-local/treino-84-7.md`
 - [Pós-incidentes](pos-incidentes/README.md) · `docs/pos-incidentes/README.md`
 - [Rodada do red-team — 2026-12-13 (F58.15)](redteam/rodada-2026-12-13.md) · `docs/redteam/rodada-2026-12-13.md`
+- [689.md](trackrecord.d/689.md) · `docs/trackrecord.d/689.md`
 - [Registros de trilha por PR](trackrecord.d/README.md) · `docs/trackrecord.d/README.md`
-- [kev-gpt.md](trackrecord.d/kev-gpt.md) · `docs/trackrecord.d/kev-gpt.md`
 - [ALMA.md](../integracoes/github-action/ALMA.md) · `integracoes/github-action/ALMA.md`
