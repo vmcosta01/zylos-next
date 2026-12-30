@@ -411,6 +411,7 @@ impl Sessoes {
             ));
         }
         let el = self.elemento(id, &aba, a).await?;
+        let passo = self.passo_do_alvo(id, &aba, a, "digitar").await;
         // Escondido antes de digitar: a página pode mostrar o valor na mesma hora.
         self.codigos
             .lock()
@@ -423,6 +424,8 @@ impl Sessoes {
             .digitar_segredo(&el, &codigo, &host)
             .await
             .map_err(|_| ErroFerramenta::falhou("não consegui digitar o código no campo"))?;
+        // O código é outro a cada vez: na repetição, o roteiro para aqui.
+        self.anotar(id, |g| g.digitou(passo.sempre_para())).await;
         Ok(Saida::texto(if digitou {
             "Preenchido. Continue pela página."
         } else {

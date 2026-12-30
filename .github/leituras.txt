@@ -189,6 +189,10 @@ ambiente crates/zylos-ferramentas/src/agentes_externos/codex.rs
 pasta crates/zylos-ferramentas/src/agentes_externos/mod.rs
 ambiente crates/zylos-ferramentas/src/bin/zylos-agente-falso.rs
 ambiente crates/zylos-ferramentas/src/corte_por_bot.rs
+ambiente crates/zylos-ferramentas/src/criacao.rs
+ambiente crates/zylos-ferramentas/src/criacao/blender.rs
+ambiente crates/zylos-ferramentas/src/criacao/godot.rs
+pasta crates/zylos-ferramentas/src/criacao/godot.rs
 ambiente crates/zylos-ferramentas/src/dados.rs
 ambiente crates/zylos-ferramentas/src/documentos.rs
 ambiente crates/zylos-ferramentas/src/furtivo/uso.rs
@@ -196,6 +200,8 @@ ambiente crates/zylos-ferramentas/src/gh.rs
 pasta crates/zylos-ferramentas/src/gh.rs
 ambiente crates/zylos-ferramentas/src/grafo.rs
 ambiente crates/zylos-ferramentas/src/lib.rs
+ambiente crates/zylos-ferramentas/src/loja.rs
+pasta crates/zylos-ferramentas/src/loja.rs
 ambiente crates/zylos-ferramentas/src/lsp/ferramentas.rs
 ambiente crates/zylos-ferramentas/src/lsp/servidores.rs
 ambiente crates/zylos-ferramentas/src/mapa_codigo.rs

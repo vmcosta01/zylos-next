@@ -14,10 +14,13 @@ pub mod a2a;
 pub mod acordar;
 pub mod agentes_externos;
 pub mod ambiente;
+pub mod anuncios;
 pub mod argumentos;
 pub mod armazem;
 pub mod arquivos;
 mod arquivos_indice;
+#[cfg(feature = "navegador")]
+pub mod arte;
 pub mod auditoria_externa;
 pub mod busca_sentido;
 #[cfg(feature = "codigo")]
@@ -27,6 +30,8 @@ pub mod copiar;
 pub mod corte;
 #[cfg(feature = "memoria")]
 pub mod corte_por_bot;
+#[cfg(feature = "codigo")]
+pub mod criacao;
 pub mod dados;
 pub mod design;
 pub mod diagnosticos;
@@ -68,14 +73,18 @@ pub use embutidas::{
     CONTROLE, DELEGAR, LOGIN, PEDIDOS, PERGUNTA, PLANO_APRESENTAR, PLANO_ATUALIZAR, PLANO_ESCREVER,
     PLANO_TAREFA, SEGREDO,
 };
+pub mod conectores;
+mod conta;
 #[cfg(feature = "memoria")]
 pub mod documento_inteiro;
 pub mod documento_web;
 #[cfg(feature = "memoria")]
 pub mod documentos;
 pub mod interface;
+pub mod marca;
 pub mod mcp;
 pub mod mcp_lacre;
+pub mod mcp_alvo;
 pub mod mcp_lancamento;
 pub mod mcp_laudo;
 pub mod mcp_oauth;
@@ -93,6 +102,10 @@ pub const VALOR_ESCONDIDO: &str = "[valor escondido]";
 pub const MEMORIA_LIBERADA: &str = "Liberado com aprovação:";
 #[cfg(all(feature = "codigo", feature = "navegador"))]
 pub mod edu_render;
+pub mod guardados;
+pub mod meta;
+pub mod microsoft;
+pub mod midia;
 pub mod mobile;
 #[cfg(feature = "navegador")]
 pub mod navegador;
@@ -109,9 +122,14 @@ pub mod programador;
 pub mod tarefa;
 pub use guarda_envio::eh_documento;
 pub use zylos_prs::conformidade::mesmo_modelo;
+pub mod banco;
+pub mod casa;
+pub mod loja;
+pub mod newsletter;
 pub mod recorte_leitura;
 pub mod renderizar;
 pub mod repositorio;
+pub mod resultados;
 pub mod roteiro;
 #[cfg(feature = "codigo")]
 pub mod servico;
@@ -119,10 +137,12 @@ pub mod skills;
 pub mod skills_importar;
 pub mod skills_lock;
 pub mod skills_varredura;
+pub mod spotify;
 pub mod trailer;
 #[cfg(feature = "navegador")]
 pub mod trava_navegador;
 pub mod web;
+pub mod wordpress;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -911,6 +931,37 @@ impl Registro {
         for f in gravacao::todas() {
             r.registrar_arc(f).expect("gravacao é válida");
         }
+        for f in meta::ferramentas(meta::graph::Meta::default()) {
+            r.registrar_arc(f).expect("meta é válida");
+        }
+        r.registrar_arc(resultados::ferramenta(resultados::Enderecos::default()))
+            .expect("google.resultados é válida");
+        for f in newsletter::ferramentas(newsletter::Brevo::default()) {
+            r.registrar_arc(f).expect("newsletter é válida");
+        }
+        for f in wordpress::ferramentas(conta::rede_do_servico()) {
+            r.registrar_arc(f).expect("wordpress é válida");
+        }
+        r.registrar_arc(banco::ferramenta(banco::Pluggy::default()))
+            .expect("banco.ler é válida");
+        for f in loja::ferramentas() {
+            r.registrar_arc(f).expect("loja é válida");
+        }
+        for f in casa::ferramentas() {
+            r.registrar_arc(f).expect("casa é válida");
+        }
+        for f in spotify::ferramentas(spotify::Enderecos::default()) {
+            r.registrar_arc(f).expect("spotify é válida");
+        }
+        for f in microsoft::ferramentas(microsoft::Enderecos::default()) {
+            r.registrar_arc(f).expect("microsoft é válida");
+        }
+        for f in anuncios::ferramentas(anuncios::Enderecos::default()) {
+            r.registrar_arc(f).expect("anuncios é válida");
+        }
+        for f in midia::do_ambiente(ambiente) {
+            r.registrar_arc(f).expect("midia é válida");
+        }
         for f in mobile::ferramentas(mobile::Dispositivo::do_ambiente(ambiente)) {
             r.registrar_arc(f).expect("mobile é válida");
         }
@@ -925,6 +976,10 @@ impl Registro {
         #[cfg(feature = "codigo")]
         for f in codigo::ferramentas(codigo::OpcoesCodigo::do_ambiente(ambiente)) {
             r.registrar_arc(f).expect("codigo é válida");
+        }
+        #[cfg(feature = "codigo")]
+        for f in criacao::ferramentas() {
+            r.registrar_arc(f).expect("criacao é válida");
         }
         // F39.109: plugins portados do Qwen-MM-Plugins (wasm no sandbox, sem rede).
         #[cfg(feature = "codigo")]
@@ -942,9 +997,34 @@ impl Registro {
         ))
         .expect("skills.plugin é válida");
         #[cfg(feature = "navegador")]
-        for f in navegador::ferramentas(navegador::Sessoes::dos_bots(ambiente)) {
-            r.registrar_arc(f).expect("navegador é válida");
+        {
+            let sessoes = navegador::Sessoes::dos_bots(ambiente);
+            let roteiros = zylos_pensar::casa_zylos(ambiente).join("roteiros-de-sites");
+            for f in navegador::ferramentas(sessoes.clone())
+                .into_iter()
+                .chain(navegador::roteiros_de_site(sessoes, roteiros))
+            {
+                r.registrar_arc(f).expect("navegador é válida");
+            }
         }
+        let marcas = marca::Marcas::nova(zylos_pensar::casa_zylos(ambiente).join("marcas"));
+        for f in marca::ferramentas(&marcas) {
+            r.registrar_arc(f).expect("marca é válida");
+        }
+        #[cfg(feature = "navegador")]
+        r.registrar_arc(arte::ferramenta(
+            // Página escrita pelo bot não alcança a rede nem o perfil com logins.
+            navegador::Sessoes::travadas_do_ambiente(
+                &|n| {
+                    (n != "ZYLOS_NAVEGADOR_PERFIL")
+                        .then(|| ambiente(n))
+                        .flatten()
+                },
+                web::OpcoesWeb::do_ambiente(ambiente),
+            ),
+            marcas,
+        ))
+        .expect("arte é válida");
         for f in a2a::ferramentas(ambiente, Arc::new(|k: &str| std::env::var(k).ok())) {
             r.registrar_arc(f).expect("agentes A2A são válidos");
         }

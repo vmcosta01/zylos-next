@@ -120,7 +120,7 @@ fn re(s: &'static OnceLock<Regex>, p: &str) -> &'static Regex {
     s.get_or_init(|| Regex::new(p).expect("regex válida"))
 }
 
-fn linha_de(texto: &str, pos: usize) -> usize {
+pub(crate) fn linha_de(texto: &str, pos: usize) -> usize {
     texto[..pos.min(texto.len())].matches('\n').count() + 1
 }
 
@@ -158,6 +158,11 @@ pub fn contraste(a: (f64, f64, f64), b: (f64, f64, f64)) -> f64 {
     let (la, lb) = (luminancia(a), luminancia(b));
     let (claro, escuro) = if la > lb { (la, lb) } else { (lb, la) };
     (claro + 0.05) / (escuro + 0.05)
+}
+
+/// Contraste entre duas cores em hex; `None` se alguma não for `#rgb` nem `#rrggbb`.
+pub fn contraste_hex(a: &str, b: &str) -> Option<f64> {
+    Some(contraste(hex(a)?, hex(b)?))
 }
 
 /// Matiz (0..360) de uma cor, para achar roxo e azul.
@@ -221,7 +226,7 @@ fn propriedade<'a>(corpo: &'a str, nome: &str) -> Option<&'a str> {
 }
 
 /// O CSS de um HTML (os `<style>`) ou o próprio arquivo, com a posição de início.
-fn css_de(arquivo: &str, texto: &str) -> Vec<(usize, String)> {
+pub(crate) fn css_de(arquivo: &str, texto: &str) -> Vec<(usize, String)> {
     if arquivo.ends_with(".css") {
         return vec![(0, texto.to_string())];
     }

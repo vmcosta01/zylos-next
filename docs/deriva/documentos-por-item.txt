@@ -1167,6 +1167,27 @@ F39.108 runbooks/rb-zylos-documentos.md
 92.1 runbooks/rb-zylos-mapa-codigo.md
 92.2 runbooks/rb-zylos-juridico.md
 92.3 runbooks/rb-zylos-juridico.md
+85.11 runbooks/rb-zylos-mcp-cliente.md
+93.1 pendente # já está em runbooks/rb-zylos-mcp-cliente.md; trocar pelo caminho quando a F93 entrar no TRACKRECORD
+93.10 pendente # já está em runbooks/rb-zylos-mcp-cliente.md; trocar pelo caminho quando a F93 entrar no TRACKRECORD
+93.2 pendente # já está em runbooks/rb-zylos-multimodal.md; trocar pelo caminho quando a F93 entrar no TRACKRECORD
+93.3 pendente # já está em runbooks/rb-zylos-multimodal.md; trocar pelo caminho quando a F93 entrar no TRACKRECORD
+93.7 pendente # já está em docs/agente.md; trocar pelo caminho quando a F93 entrar no TRACKRECORD
+93.15 pendente # já está em docs/agente.md; trocar pelo caminho quando a F93 entrar no TRACKRECORD
+93.16 pendente # já está em docs/agente.md; trocar pelo caminho quando a F93 entrar no TRACKRECORD
+93.17 pendente # já está em docs/agente.md; trocar pelo caminho quando a F93 entrar no TRACKRECORD
+93.12 pendente # já está em docs/agente.md; trocar pelo caminho quando a F93 entrar no TRACKRECORD
+93.19 pendente # já está em docs/agente.md; trocar pelo caminho quando a F93 entrar no TRACKRECORD
+93.11 pendente # já está em docs/agente.md; trocar pelo caminho quando a F93 entrar no TRACKRECORD
+93.18 pendente # já está em docs/agente.md; trocar pelo caminho quando a F93 entrar no TRACKRECORD
+93.13 pendente # já está em docs/agente.md; trocar pelo caminho quando a F93 entrar no TRACKRECORD
+93.14 pendente # já está em docs/agente.md; trocar pelo caminho quando a F93 entrar no TRACKRECORD
+93.4 pendente # já está em docs/agente.md; trocar pelo caminho quando a F93 entrar no TRACKRECORD
+93.5 pendente # já está em docs/agente.md; trocar pelo caminho quando a F93 entrar no TRACKRECORD
+93.6 pendente # já está em docs/agente.md; trocar pelo caminho quando a F93 entrar no TRACKRECORD
+93.8 pendente # já está em docs/agente.md; trocar pelo caminho quando a F93 entrar no TRACKRECORD
+93.9 pendente # já está em docs/agente.md; trocar pelo caminho quando a F93 entrar no TRACKRECORD
+93.20 pendente # já está em docs/agente.md; trocar pelo caminho quando a F93 entrar no TRACKRECORD
 92.4 runbooks/rb-zylos-mapa-codigo.md
 92.5 runbooks/rb-zylos-mapa-codigo.md
 92.6 runbooks/rb-paginas-do-cerebro.md

@@ -7,7 +7,7 @@ use chrono::{Duration, Utc};
 use std::path::Path;
 use zylos_integrations::db::TokenStore;
 use zylos_integrations::error::IntegrationError;
-use zylos_integrations::manifest::{load_specs, SpecRegistry};
+use zylos_integrations::manifest::{load_specs, ActionSpec, SpecRegistry};
 use zylos_integrations::oauth::TokenBundle;
 
 // ---------------------------------------------------------------------------
@@ -375,4 +375,13 @@ fn test_rate_limited_error_display() {
     let msg = format!("{}", err);
     assert!(msg.contains("shopify"));
     assert!(msg.contains("30"));
+}
+
+/// 85.11: ação sem tipo não carrega.
+#[test]
+fn acao_sem_tipo_nao_carrega() {
+    let acao = "id: a\ndescription: b\nmethod: GET\nurl_template: https://exemplo.com\n";
+    assert!(serde_yaml::from_str::<ActionSpec>(acao).is_err());
+    let com_tipo = format!("{acao}tipo: le\n");
+    assert!(serde_yaml::from_str::<ActionSpec>(&com_tipo).is_ok());
 }
