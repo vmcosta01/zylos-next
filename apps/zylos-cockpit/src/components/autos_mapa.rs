@@ -161,13 +161,9 @@ fn aberto(ed: Editor, processo: &str, m: Value) -> impl IntoView {
             </div>
         }
     });
-    let sem_fato = !pontos.iter().any(|p| p["tipo"] == "fato");
     let da_pagina = pontos.clone();
     view! {
         <div class="caderno-mapa" data-teste="autos-mapa">
-            {sem_fato.then(|| view! {
-                <p class="muted">{crate::t!("Ainda não há fatos: peça a um bot para montar o caso deste processo. Até lá, o mapa só tem as peças.", "No facts yet: ask a bot to build this case. Until then, the map only has the filings.")}</p>
-            })}
             {avisos(&m)}
             {quadro}
             {move || pagina.get().map(|p| da_pagina.get(p.ponto).map(|ponto| folha(ponto, &p.peca)))}
@@ -191,8 +187,8 @@ fn avisos(m: &Value) -> impl IntoView {
     [
         (!tem_fato).then(|| {
             crate::t!(
-                "Nenhum fato: ainda não achei um caso montado por bot que cite o número deste processo.",
-                "No facts: I have not found a case built by a bot that mentions this case number."
+                "Ainda não há fatos: não achei um caso montado por bot que cite o número deste processo. Peça a um bot para montar o caso.",
+                "No facts yet: I have not found a case built by a bot that mentions this case number. Ask a bot to build it."
             )
             .to_string()
         }),
