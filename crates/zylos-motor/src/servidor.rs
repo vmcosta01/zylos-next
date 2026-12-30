@@ -9,18 +9,22 @@
 //! [`crate::http`]. O motor entra pelo trait [`Gerador`], para que a leitura
 //! em blocos e o rascunho possam trocar o caminho sem mudar as respostas.
 
+use crate::adiante::Adiante;
+use crate::especular::PesosMtpMotor;
+use crate::guarda::Guarda;
 use crate::leitura::{self, Opcoes};
 use crate::passada::ErroPassada;
-use crate::prefixo::{ler_com_prefixo, CachePrefixo, ESPACO_PADRAO, PASSO_PADRAO};
+use crate::prefixo::{CachePrefixo, Fim, Leitura, ESPACO_PADRAO, PASSO_PADRAO};
 use crate::tabela_ple::TabelaPle;
 use crate::tokenizador::Tokenizador;
 use crate::tronco::{EstadoMotor, ModeloMotor};
+use crate::varias;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::time::Instant;
 
 /// Erro ao atender um pedido.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum ErroServidor {
     /// Pedido malformado ou fora dos limites (vira HTTP 400).
     Pedido(String),
@@ -52,10 +56,31 @@ pub trait Gerador {
     /// palavra seguinte à última. O que ficar guardado da leitura só serve
     /// a outro pedido do mesmo `dono`; sem dono, nada é guardado.
     fn comecar(&mut self, dono: Option<&str>, tokens: &[u32]) -> Result<Vec<f32>, ErroServidor>;
+    /// Como [`Gerador::comecar`] numa vaga solta, em partes de até `max` palavras: devolve
+    /// nada enquanto falta ler, e aí é chamado de novo com o mesmo pedido.
+    fn ler_parte(
+        &mut self,
+        dono: Option<&str>,
+        tokens: &[u32],
+        _max: usize,
+    ) -> Result<Option<Vec<f32>>, ErroServidor> {
+        self.comecar(dono, tokens).map(Some)
+    }
     /// Acrescenta `token` e devolve os logits da palavra seguinte.
     fn avancar(&mut self, token: u32) -> Result<Vec<f32>, ErroServidor>;
-    /// Tira da memória tudo o que foi lido para `dono`.
-    fn esquecer(&mut self, dono: &str);
+    /// A resposta acabou: guarda o ponto em que a conversa ficou, para a próxima pergunta
+    /// do mesmo `dono` não reler a resposta. Com o nome da `conversa`, ela pode ir para o
+    /// SSD quando sair da RAM.
+    fn terminar(&mut self, _dono: &str, _conversa: Option<&str>) {}
+    /// Tira da memória tudo o que foi lido para `dono`, e do SSD a `conversa` dele, ou
+    /// todas.
+    fn esquecer(&mut self, dono: &str, conversa: Option<&str>) -> Result<(), ErroServidor>;
+    /// O motor está parado, ou vai fechar: grava no SSD as conversas que só estão na RAM.
+    fn descansar(&mut self) {}
+    /// Situação das conversas no SSD; nulo sem SSD.
+    fn conversas_no_ssd(&self) -> Value {
+        Value::Null
+    }
     /// Quantas palavras de `comecar` não precisaram ser lidas de novo.
     fn reaproveitadas(&self) -> usize {
         0
@@ -64,6 +89,25 @@ pub trait Gerador {
     /// rascunho).
     fn rascunho(&self) -> (u64, u64) {
         (0, 0)
+    }
+    /// Quantas conversas cabem ao mesmo tempo, cada uma na sua vaga.
+    fn vagas(&self) -> usize {
+        1
+    }
+    /// Os outros métodos passam a falar da conversa desta vaga, de 0 a `vagas() - 1`.
+    fn trocar(&mut self, _vaga: usize) {}
+    /// A conversa da vaga acabou, com ou sem [`Gerador::terminar`]: solta a memória dela.
+    fn soltar(&mut self) {}
+    /// [`Gerador::avancar`] de várias vagas diferentes, com os logits na mesma ordem.
+    /// Um erro vale para todas.
+    fn avancar_varias(&mut self, pedidos: &[(usize, u32)]) -> Result<Vec<Vec<f32>>, ErroServidor> {
+        pedidos
+            .iter()
+            .map(|&(vaga, token)| {
+                self.trocar(vaga);
+                self.avancar(token)
+            })
+            .collect()
     }
 }
 
@@ -94,18 +138,41 @@ impl FontePle {
     }
 }
 
+/// Uma conversa em andamento.
+struct Conversa {
+    estado: EstadoMotor,
+    tokens: Vec<u32>,
+    reaproveitadas: usize,
+    /// O pedido, enquanto não foi lido até o fim.
+    lendo: Option<Leitura>,
+}
+
+impl Conversa {
+    fn nova(molde: &EstadoMotor) -> Self {
+        Self {
+            estado: molde.clone(),
+            tokens: Vec::new(),
+            reaproveitadas: 0,
+            lendo: None,
+        }
+    }
+}
+
 /// Gerador sobre o tronco do motor: lê o pedido em blocos, retomando do
 /// começo que o mesmo dono já leu, e gera uma palavra por vez.
 pub struct GeradorTronco {
     modelo: ModeloMotor,
     /// Estado zerado, de onde sai toda conversa nova.
     molde: EstadoMotor,
-    estado: EstadoMotor,
+    vagas: Vec<Conversa>,
+    /// Vaga da conversa atual.
+    atual: usize,
     ple: FontePle,
-    tokens: Vec<u32>,
     comecos: CachePrefixo,
+    guarda: Option<Guarda>,
     opcoes: Opcoes,
-    reaproveitadas: usize,
+    /// Rascunho MTP (desligado sem [`GeradorTronco::com_rascunho`]).
+    adiante: Option<Adiante>,
 }
 
 impl GeradorTronco {
@@ -118,15 +185,31 @@ impl GeradorTronco {
     ) -> Result<Self, ErroServidor> {
         let molde = EstadoMotor::novo(&modelo);
         Ok(Self {
-            estado: molde.clone(),
+            vagas: vec![Conversa::nova(&molde)],
+            atual: 0,
             molde,
             modelo,
             ple,
-            tokens: Vec::new(),
             comecos: CachePrefixo::novo(PASSO_PADRAO, ESPACO_PADRAO, teto_comecos)?,
+            guarda: None,
             opcoes: Opcoes::default(),
-            reaproveitadas: 0,
+            adiante: None,
         })
+    }
+
+    /// Liga o rascunho MTP com até `k` palavras propostas por passada. As
+    /// respostas não mudam; só o número de passadas do tronco.
+    pub fn com_rascunho(mut self, pesos: PesosMtpMotor, k: usize) -> Self {
+        self.adiante = Some(Adiante::novo(pesos, k));
+        self
+    }
+
+    /// Atende até `n` conversas ao mesmo tempo, escrevendo uma palavra de cada por
+    /// passada. Com rascunho, continua uma só: ele acompanha uma conversa.
+    pub fn com_juntas(mut self, n: usize) -> Self {
+        let molde = &self.molde;
+        self.vagas.resize_with(n.max(1), || Conversa::nova(molde));
+        self
     }
 
     /// Usa até `n` linhas de execução (o padrão é todas as da máquina).
@@ -135,49 +218,116 @@ impl GeradorTronco {
         self
     }
 
+    /// Guarda no SSD as conversas que saem da RAM, e as retoma de lá.
+    pub fn com_guarda(mut self, guarda: Guarda) -> Self {
+        self.guarda = Some(guarda);
+        self
+    }
+
+    /// Traz do SSD para a RAM o ponto que cobre mais de `tokens` do que ela.
+    fn trazer_do_ssd(&mut self, dono: &str, tokens: &[u32]) {
+        let Some(guarda) = &self.guarda else {
+            return;
+        };
+        let na_ram = self.comecos.cobre(dono, tokens);
+        if let Some((estado, n)) = guarda.buscar(dono, tokens, na_ram, &self.molde) {
+            let fim = Fim {
+                conversa: None,
+                no_ssd: true,
+            };
+            self.comecos.guardar_fim(dono, &tokens[..n], &estado, fim);
+        }
+    }
+
+    /// Grava no SSD as conversas que o teto tirou da RAM.
+    fn gravar_tirados(&mut self) {
+        let tirados = self.comecos.tirados();
+        if let Some(guarda) = &mut self.guarda {
+            for ponto in &tirados {
+                guarda.gravar(ponto);
+            }
+        }
+    }
+
     /// Tira da memória a conversa atual.
     fn zerar(&mut self) {
-        self.estado = self.molde.clone();
-        self.tokens.clear();
-        self.reaproveitadas = 0;
+        self.vagas[self.atual] = Conversa::nova(&self.molde);
+        // O estado voltou ao molde: as propostas abertas não valem mais.
+        if let Some(a) = &mut self.adiante {
+            a.comecar(None);
+        }
     }
 }
 
 impl Gerador for GeradorTronco {
     fn comecar(&mut self, dono: Option<&str>, tokens: &[u32]) -> Result<Vec<f32>, ErroServidor> {
-        if tokens.is_empty() {
-            return Err(ErroServidor::Pedido("conversa vazia".into()));
-        }
         self.zerar();
-        // Sem dono, a leitura usa um cache só dela, que não guarda nada.
-        let mut nenhum = CachePrefixo::novo(PASSO_PADRAO, ESPACO_PADRAO, 0)?;
-        let (dono, comecos) = match dono {
-            Some(dono) => (dono, &mut self.comecos),
-            None => ("", &mut nenhum),
+        loop {
+            if let Some(logits) = self.ler_parte(dono, tokens, usize::MAX)? {
+                return Ok(logits);
+            }
+        }
+    }
+
+    fn ler_parte(
+        &mut self,
+        dono: Option<&str>,
+        tokens: &[u32],
+        max: usize,
+    ) -> Result<Option<Vec<f32>>, ErroServidor> {
+        let mut leitura = match self.vagas[self.atual].lendo.take() {
+            Some(aberta) => aberta,
+            None => {
+                if tokens.is_empty() {
+                    return Err(ErroServidor::Pedido("conversa vazia".into()));
+                }
+                if let Some(dono) = dono {
+                    self.trazer_do_ssd(dono, tokens);
+                }
+                Leitura::abrir(&self.molde, &mut self.comecos, dono, tokens)
+            }
         };
         let ple = &self.ple;
-        let (estado, fim, reaproveitadas) = ler_com_prefixo(
+        let fim = leitura.continuar(
             &self.modelo,
-            &self.molde,
-            comecos,
-            dono,
-            tokens,
+            &mut self.comecos,
             |trecho| trecho.map(|pos| ple.entrada(tokens, pos)).collect(),
+            max,
             self.opcoes,
         )?;
-        self.estado = estado;
-        self.tokens = tokens.to_vec();
-        self.reaproveitadas = reaproveitadas;
-        Ok(fim.logits)
+        self.gravar_tirados();
+        let Some(fim) = fim else {
+            self.vagas[self.atual].lendo = Some(leitura);
+            return Ok(None);
+        };
+        let (estado, tokens, reaproveitadas) = leitura.fechar();
+        self.vagas[self.atual] = Conversa {
+            estado,
+            tokens,
+            reaproveitadas,
+            lendo: None,
+        };
+        if let Some(a) = &mut self.adiante {
+            a.comecar(Some(fim.h_nextn));
+        }
+        Ok(Some(fim.logits))
     }
 
     fn avancar(&mut self, token: u32) -> Result<Vec<f32>, ErroServidor> {
-        let pos = self.tokens.len();
-        self.tokens.push(token);
-        let emb = self.ple.entrada(&self.tokens, pos)?;
+        let c = &mut self.vagas[self.atual];
+        let pos = c.tokens.len();
+        c.tokens.push(token);
+        if let Some(a) = &mut self.adiante {
+            let ple = &self.ple;
+            let tarefas = self.opcoes.tarefas;
+            return a.avancar(&self.modelo, &mut c.estado, &c.tokens, tarefas, |t, p| {
+                ple.entrada(t, p)
+            });
+        }
+        let emb = self.ple.entrada(&c.tokens, pos)?;
         let saida = leitura::escrever(
             &self.modelo,
-            &mut self.estado,
+            &mut c.estado,
             token as usize,
             pos,
             emb.as_deref(),
@@ -186,14 +336,121 @@ impl Gerador for GeradorTronco {
         Ok(saida.logits)
     }
 
-    fn esquecer(&mut self, dono: &str) {
+    fn rascunho(&self) -> (u64, u64) {
+        self.adiante.as_ref().map_or((0, 0), Adiante::contas)
+    }
+
+    fn terminar(&mut self, dono: &str, conversa: Option<&str>) {
+        // Antes de guardar, o estado fica só com as palavras confirmadas
+        // (também quando a pessoa fechou a conexão no meio). Se não der,
+        // não guarda um estado com propostas a mais.
+        if let Some(a) = &mut self.adiante {
+            if a.fechar(&self.modelo, &mut self.vagas[self.atual].estado)
+                .is_err()
+            {
+                self.zerar();
+                return;
+            }
+        }
+        // O que mora na placa volta para a RAM antes de ser guardado.
+        if self.vagas[self.atual].estado.trazer_da_placa().is_err() {
+            self.zerar();
+            return;
+        }
+        let fim = Fim {
+            // Sem SSD, o nome não serve para nada.
+            conversa: conversa
+                .filter(|_| self.guarda.is_some())
+                .map(str::to_string),
+            no_ssd: false,
+        };
+        let c = &self.vagas[self.atual];
+        self.comecos.guardar_fim(dono, &c.tokens, &c.estado, fim);
+        self.gravar_tirados();
+    }
+
+    fn descansar(&mut self) {
+        if let Some(guarda) = &mut self.guarda {
+            for ponto in self.comecos.pontos_mut() {
+                ponto.no_ssd = guarda.gravar(ponto);
+            }
+        }
+    }
+
+    fn conversas_no_ssd(&self) -> Value {
+        self.guarda.as_ref().map_or(Value::Null, Guarda::situacao)
+    }
+
+    fn esquecer(&mut self, dono: &str, conversa: Option<&str>) -> Result<(), ErroServidor> {
         self.comecos.esquecer(dono);
-        // A conversa atual pode ser dele; a próxima começa do zero de todo jeito.
-        self.zerar();
+        for leitura in self.vagas.iter_mut().filter_map(|c| c.lendo.as_mut()) {
+            leitura.esquecer(dono);
+        }
+        if let Some(guarda) = &self.guarda {
+            guarda
+                .apagar(dono, conversa)
+                .map_err(|e| ErroServidor::Motor(format!("apagar do SSD: {e}")))?;
+        }
+        Ok(())
     }
 
     fn reaproveitadas(&self) -> usize {
-        self.reaproveitadas
+        self.vagas[self.atual].reaproveitadas
+    }
+
+    fn vagas(&self) -> usize {
+        if self.adiante.is_some() {
+            1
+        } else {
+            self.vagas.len()
+        }
+    }
+
+    fn trocar(&mut self, vaga: usize) {
+        self.atual = vaga;
+    }
+
+    fn soltar(&mut self) {
+        self.zerar();
+    }
+
+    fn avancar_varias(&mut self, pedidos: &[(usize, u32)]) -> Result<Vec<Vec<f32>>, ErroServidor> {
+        if let &[(vaga, token)] = pedidos {
+            self.trocar(vaga);
+            return Ok(vec![self.avancar(token)?]);
+        }
+        // O estado de cada vaga sai na ordem delas, e não na dos pedidos.
+        let mut ordem: Vec<usize> = (0..pedidos.len()).collect();
+        ordem.sort_unstable_by_key(|&i| pedidos[i].0);
+        let (mut estados, mut tokens) = (Vec::new(), Vec::new());
+        let (mut posicoes, mut embs) = (Vec::new(), Vec::new());
+        let mut vagas = self.vagas.iter_mut().enumerate();
+        for &i in &ordem {
+            let (vaga, token) = pedidos[i];
+            let Some((_, c)) = vagas.find(|(v, _)| *v == vaga) else {
+                return Err(ErroServidor::Motor(format!("vaga {vaga} repetida ou fora")));
+            };
+            posicoes.push(c.tokens.len());
+            c.tokens.push(token);
+            embs.push(self.ple.entrada(&c.tokens, c.tokens.len() - 1)?);
+            tokens.push(token as usize);
+            estados.push(&mut c.estado);
+        }
+        let embs: Vec<Option<&[f32]>> = embs.iter().map(Option::as_deref).collect();
+        let tarefas = self.opcoes.tarefas;
+        let fins = varias::escrever_varias(
+            &self.modelo,
+            &mut estados,
+            &tokens,
+            &posicoes,
+            &embs,
+            tarefas,
+        )?;
+        let mut logits = vec![Vec::new(); pedidos.len()];
+        for (i, fim) in ordem.into_iter().zip(fins) {
+            logits[i] = fim.logits;
+        }
+        Ok(logits)
     }
 }
 
@@ -256,7 +513,10 @@ pub struct PedidoChat {
     /// reaproveitado entre pedidos do mesmo dono; sem ele, lê-se tudo.
     #[serde(default)]
     pub user: Option<String>,
-    /// Respostas em fluxo ainda não são aceitas.
+    /// Nome da conversa. Com ele e com `user`, ela pode ir para o SSD ao sair da RAM.
+    #[serde(default)]
+    pub conversa: Option<String>,
+    /// Mandar a resposta aos pedaços, enquanto ela é escrita.
     #[serde(default)]
     pub stream: bool,
 }
@@ -372,10 +632,16 @@ fn log_probs(logits: &[f32]) -> Vec<f64> {
     logits.iter().map(|&l| l as f64 - log_soma).collect()
 }
 
-/// Ids ordenados do mais provável ao menos; empate fica com o menor id.
-fn ordem(logits: &[f32]) -> Vec<usize> {
+/// Os `n` ids mais prováveis, do mais provável ao menos; empate fica com o menor id.
+/// Ordenar o vocabulário inteiro a cada palavra custaria milissegundos.
+fn mais_provaveis(logits: &[f32], n: usize) -> Vec<usize> {
+    let antes = |&a: &usize, &b: &usize| logits[b].total_cmp(&logits[a]).then(a.cmp(&b));
     let mut ids: Vec<usize> = (0..logits.len()).collect();
-    ids.sort_by(|&a, &b| logits[b].total_cmp(&logits[a]).then(a.cmp(&b)));
+    if n < ids.len() {
+        ids.select_nth_unstable_by(n, antes);
+        ids.truncate(n);
+    }
+    ids.sort_unstable_by(antes);
     ids
 }
 
@@ -388,17 +654,17 @@ fn escolher(
     top_p: f32,
     sorteio: &mut Sorteio,
 ) -> usize {
-    let ids = ordem(logits);
+    let quantos = match top_k {
+        _ if temperatura <= 0.0 => 1,
+        0 => logits.len(),
+        k => k,
+    };
+    let ids = mais_provaveis(logits, quantos);
     if temperatura <= 0.0 {
         return ids[0];
     }
-    let corte = if top_k == 0 {
-        ids.len()
-    } else {
-        top_k.min(ids.len())
-    };
     let maximo = logits[ids[0]] as f64;
-    let pesos: Vec<f64> = ids[..corte]
+    let pesos: Vec<f64> = ids
         .iter()
         .map(|&i| ((logits[i] as f64 - maximo) / temperatura as f64).exp())
         .collect();
@@ -433,15 +699,94 @@ fn entrada_logprob(tok: &Tokenizador, id: usize, lp: f64) -> Value {
     })
 }
 
-/// Atende um pedido de chat e devolve o corpo JSON da resposta.
+/// Quem recebe a resposta aos pedaços (`chat.completion.chunk`). Um erro diz que ninguém
+/// mais a espera.
+pub type Enviar<'a> = &'a mut dyn FnMut(&Value) -> std::io::Result<()>;
+
+/// Resposta aos pedaços: guarda quanto do pensamento e do texto já saiu.
+struct Fluxo<'a> {
+    enviar: Enviar<'a>,
+    modelo: &'a str,
+    pensar: bool,
+    /// Textos que não saem pela metade: podem ser o começo de uma parada.
+    marcas: Vec<&'a str>,
+    pensamento_enviado: usize,
+    resposta_enviada: usize,
+}
+
+impl Fluxo<'_> {
+    fn pedaco(&mut self, delta: Value, motivo: Option<&str>, resto: Value) -> std::io::Result<()> {
+        let mut pedaco = json!({
+            "object": "chat.completion.chunk",
+            "model": self.modelo,
+            "choices": [{ "index": 0, "delta": delta, "finish_reason": motivo }],
+        });
+        if let (Some(campos), Value::Object(resto)) = (pedaco.as_object_mut(), resto) {
+            campos.extend(resto);
+        }
+        (self.enviar)(&pedaco)
+    }
+
+    /// Manda o que `texto` (tudo o que foi escrito até aqui) tem de novo e já é certo.
+    fn escrito(&mut self, texto: &str) -> std::io::Result<()> {
+        self.mandar(certo(texto, &self.marcas))
+    }
+
+    /// Manda o que falta de `texto`, todo.
+    fn mandar(&mut self, texto: &str) -> std::io::Result<()> {
+        let (pensamento, resposta) = if self.pensar {
+            separar_pensamento(texto)
+        } else {
+            ("", texto)
+        };
+        let mut delta = serde_json::Map::new();
+        if pensamento.len() > self.pensamento_enviado {
+            let novo = &pensamento[self.pensamento_enviado..];
+            delta.insert("reasoning_content".into(), novo.into());
+            self.pensamento_enviado = pensamento.len();
+        }
+        if resposta.len() > self.resposta_enviada {
+            let novo = &resposta[self.resposta_enviada..];
+            delta.insert("content".into(), novo.into());
+            self.resposta_enviada = resposta.len();
+        }
+        if delta.is_empty() {
+            return Ok(());
+        }
+        self.pedaco(Value::Object(delta), None, Value::Null)
+    }
+}
+
+/// O começo de `texto` que as próximas palavras não mudam mais: sem a letra incompleta do
+/// fim e sem o fim que pode ser o começo de uma das `marcas`.
+fn certo<'a>(texto: &'a str, marcas: &[&str]) -> &'a str {
+    let texto = texto.trim_end_matches(char::REPLACEMENT_CHARACTER);
+    let fim = texto
+        .char_indices()
+        .map(|(i, _)| i)
+        .find(|&i| {
+            let resto = &texto[i..];
+            marcas
+                .iter()
+                .any(|m| resto.len() < m.len() && m.starts_with(resto))
+        })
+        .unwrap_or(texto.len());
+    &texto[..fim]
+}
+
+/// Atende um pedido de chat e devolve o corpo JSON da resposta inteira. Com `stream` no
+/// pedido, manda também cada pedaço a `enviar`; se ninguém mais o espera, para de escrever.
 pub fn responder(
     gerador: &mut dyn Gerador,
     tok: &Tokenizador,
     pedido: &PedidoChat,
     limites: &Limites,
+    enviar: Enviar<'_>,
 ) -> Result<Value, ErroServidor> {
-    if pedido.stream {
-        return Err(ErroServidor::Pedido("stream ainda não é aceito".into()));
+    if pedido.stream && pedido.logprobs {
+        return Err(ErroServidor::Pedido(
+            "logprobs com stream não é aceito".into(),
+        ));
     }
     if pedido.messages.is_empty() {
         return Err(ErroServidor::Pedido("messages vazio".into()));
@@ -491,20 +836,42 @@ pub fn responder(
     let mut sorteio = Sorteio::novo(pedido.seed.unwrap_or(0));
 
     let t0 = Instant::now();
+    let placa0 = crate::acelerador::contagem();
+    let partes0 = crate::cronometro::somas();
     let dono = pedido.user.as_deref().filter(|d| !d.is_empty());
     let mut logits = gerador.comecar(dono, &tokens)?;
     let prompt_ms = t0.elapsed().as_secs_f64() * 1000.0;
     let reaproveitadas = gerador.reaproveitadas();
     let lidas = tokens.len() - reaproveitadas;
 
+    let mut fluxo = pedido.stream.then(|| Fluxo {
+        enviar,
+        modelo: &limites.nome_modelo,
+        pensar,
+        marcas: paradas
+            .iter()
+            .map(String::as_str)
+            .chain(pensar.then_some("</think>"))
+            .collect(),
+        pensamento_enviado: 0,
+        resposta_enviada: 0,
+    });
+    let mut ouvem = true;
+    if let Some(f) = &mut fluxo {
+        let abertura = json!({ "role": "assistant", "content": "" });
+        ouvem = f.pedaco(abertura, None, Value::Null).is_ok();
+    }
+
     let t1 = Instant::now();
+    let placa1 = crate::acelerador::contagem();
+    let partes1 = crate::cronometro::somas();
     let mut gerados: Vec<u32> = Vec::new();
     let mut bytes: Vec<u8> = Vec::new();
     let mut probs = Vec::new();
     let mut motivo = "length";
     let mut corte_texto = None;
     let mut fins = 0usize;
-    while gerados.len() < max_gerar {
+    while ouvem && gerados.len() < max_gerar {
         let id = escolher(&logits, temperatura, top_k, top_p, &mut sorteio);
         if id >= tok.vocabulario() {
             return Err(ErroServidor::Motor(format!("id {id} fora do vocabulário")));
@@ -520,9 +887,8 @@ pub fn responder(
         if pedido.logprobs {
             let lp = log_probs(&logits);
             let mut item = entrada_logprob(tok, id, lp[id]);
-            let alternativas: Vec<Value> = ordem(&logits)
+            let alternativas: Vec<Value> = mais_provaveis(&logits, n_alternativas)
                 .into_iter()
-                .take(n_alternativas)
                 .map(|j| entrada_logprob(tok, j, lp[j]))
                 .collect();
             item["top_logprobs"] = Value::Array(alternativas);
@@ -536,17 +902,35 @@ pub fn responder(
             motivo = "stop";
             break;
         }
-        if gerados.len() == max_gerar {
+        if let Some(f) = &mut fluxo {
+            ouvem = f.escrito(&texto).is_ok();
+        }
+        if !ouvem || gerados.len() == max_gerar {
             break;
         }
         logits = gerador.avancar(id32)?;
     }
     let predicted_ms = t1.elapsed().as_secs_f64() * 1000.0;
+    if let Some(dono) = dono {
+        gerador.terminar(dono, pedido.conversa.as_deref());
+    }
     let mut texto = String::from_utf8_lossy(&bytes).into_owned();
     if let Some(pos) = corte_texto {
         texto.truncate(pos);
     }
     let (draft_n, draft_aceitos) = gerador.rascunho();
+    let placa2 = crate::acelerador::contagem();
+    let partes2 = crate::cronometro::somas();
+    // Milissegundos de cada parte da passada, na leitura e na escrita.
+    let partes = |a: [u64; 6], b: [u64; 6]| {
+        let mut m = serde_json::Map::new();
+        for (i, parte) in crate::cronometro::PARTES.iter().enumerate() {
+            m.insert(parte.nome().into(), json!((b[i] - a[i]) as f64 / 1e6));
+        }
+        Value::Object(m)
+    };
+    // Idas e voltas à placa e o tempo parado nelas, na leitura e na escrita.
+    let placa = |a: (u64, u64), b: (u64, u64)| json!({ "chamadas": b.0 - a.0, "ms": (b.1 - a.1) as f64 / 1e6 });
     let n = gerados.len() + fins;
     let por_segundo = |n: usize, ms: f64| {
         if ms > 0.0 {
@@ -568,10 +952,7 @@ pub fn responder(
     if pedido.logprobs {
         escolha["logprobs"] = json!({ "content": probs });
     }
-    Ok(json!({
-        "object": "chat.completion",
-        "model": limites.nome_modelo,
-        "choices": [escolha],
+    let medidas = json!({
         "usage": {
             "prompt_tokens": tokens.len(),
             "completion_tokens": n,
@@ -587,7 +968,24 @@ pub fn responder(
             "predicted_per_second": por_segundo(n, predicted_ms),
             "draft_n": draft_n,
             "draft_n_accepted": draft_aceitos,
+            "placa_prompt": placa(placa0, placa1),
+            "placa_predicted": placa(placa1, placa2),
+            "partes_prompt_ms": partes(partes0, partes1),
+            "partes_predicted_ms": partes(partes1, partes2),
         },
+    });
+    if let Some(f) = fluxo.as_mut().filter(|_| ouvem) {
+        // Quem sai agora só perde o fim: a resposta já foi escrita.
+        let _ = f
+            .mandar(&texto)
+            .and_then(|()| f.pedaco(json!({}), Some(motivo), medidas.clone()));
+    }
+    Ok(json!({
+        "object": "chat.completion",
+        "model": limites.nome_modelo,
+        "choices": [escolha],
+        "usage": medidas["usage"],
+        "timings": medidas["timings"],
     }))
 }
 
@@ -616,6 +1014,17 @@ mod testes {
         })
         .unwrap();
         texto
+    }
+
+    #[test]
+    fn mais_provaveis_e_o_comeco_da_ordem_inteira() {
+        // Valores repetidos: o empate tem de ficar com o menor id.
+        let logits: Vec<f32> = (0..500).map(|i| ((i * 37) % 101) as f32 - 50.0).collect();
+        let mut todos: Vec<usize> = (0..logits.len()).collect();
+        todos.sort_by(|&a, &b| logits[b].total_cmp(&logits[a]).then(a.cmp(&b)));
+        for n in [0, 1, 7, 499, 500, 900] {
+            assert_eq!(mais_provaveis(&logits, n), todos[..n.min(500)], "n = {n}");
+        }
     }
 
     #[test]
@@ -649,6 +1058,45 @@ mod testes {
     fn pensamento_sai_separado_da_resposta() {
         assert_eq!(separar_pensamento("a\n</think>\n\nb"), ("a", "b"));
         assert_eq!(separar_pensamento("sem fim"), ("sem fim", ""));
+    }
+
+    #[test]
+    fn so_sai_o_que_as_proximas_palavras_nao_mudam() {
+        let marcas = ["</think>", "FIM"];
+        assert_eq!(certo("a conta</thi", &marcas), "a conta");
+        assert_eq!(certo("a conta</p>", &marcas), "a conta</p>");
+        assert_eq!(certo("ate o F", &marcas), "ate o ");
+        assert_eq!(certo("ate o Fim", &marcas), "ate o Fim");
+        assert_eq!(certo("a\u{fffd}", &marcas), "a");
+    }
+
+    #[test]
+    fn pedacos_somam_a_resposta_inteira() {
+        let texto = " Vou somar: ação 😀.\n\n</think>\n\n2 < 3 e </p> ok ";
+        let mut pedacos = Vec::new();
+        let mut enviar = |p: &Value| {
+            pedacos.push(p["choices"][0]["delta"].clone());
+            Ok(())
+        };
+        let mut fluxo = Fluxo {
+            enviar: &mut enviar,
+            modelo: "m",
+            pensar: true,
+            marcas: vec!["</think>"],
+            pensamento_enviado: 0,
+            resposta_enviada: 0,
+        };
+        // Um byte por vez: o pior corte que as palavras podem fazer.
+        for fim in 1..=texto.len() {
+            let ate_aqui = String::from_utf8_lossy(&texto.as_bytes()[..fim]);
+            fluxo.escrito(&ate_aqui).unwrap();
+        }
+        fluxo.mandar(texto).unwrap();
+        let soma =
+            |campo: &str| -> String { pedacos.iter().filter_map(|p| p[campo].as_str()).collect() };
+        assert_eq!(soma("reasoning_content"), "Vou somar: ação 😀.");
+        assert_eq!(soma("content"), "2 < 3 e </p> ok ");
+        assert!(pedacos.len() > 20);
     }
 
     #[test]

@@ -4,12 +4,13 @@
 //! ```text
 //! cargo run --release -p zylos-motor --example medir_real -- \
 //!     --modelo <arquivo.gguf> --tabela-ple <arquivo.gguf> --texto <arquivo.txt> \
-//!     [--ler 256] [--escrever 32] [--cache-mb 2048] [--folga-mb <n>] [--nucleos <n>] [--perfil <arquivo>] [--traco <arquivo>]
+//!     [--ler 256] [--escrever 32] [--cache-mb 2048] [--folga-mb <n>] [--nucleos <n>] [--perfil <arquivo>] [--traco <arquivo>] [--k1 4 --k2 16]
 //! ```
 //!
 //! `--folga-mb` liga o cache automático, que deixa essa memória livre, no lugar de
 //! `--cache-mb`. `--perfil` usa e depois atualiza o perfil dos especialistas mais usados. `--traco` grava,
 //! por bloco lido ou palavra escrita, os especialistas pedidos (`camada:especialista`).
+//! `--k1` e `--k2` ligam o corte de especialistas (`moe::cortar_especialistas_em`).
 //! A marca no fim muda se qualquer bit dos logits mudar. A saída não mostra o texto.
 
 use std::collections::HashMap;
@@ -21,6 +22,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Instant;
 use zylos_motor::carregador::{ConfigQwen4, Leitor};
+use zylos_motor::cronometro;
 use zylos_motor::leitura::{escrever, ler, Opcoes};
 use zylos_motor::montagem::montar_no_disco;
 use zylos_motor::perfil::Perfil;
@@ -63,6 +65,10 @@ fn rodar() -> Result<(), String> {
     };
     let nucleos = numero("--nucleos", Opcoes::default().tarefas)?;
     zylos_motor::conta_rapida::ligar(true);
+    if opcoes.contains_key("--k1") {
+        let corte = (numero("--k1", 4)?, numero("--k2", 16)?);
+        zylos_motor::moe::cortar_especialistas_em(Some(corte));
+    }
 
     let caminho_modelo = caminho("--modelo").ok_or("falta --modelo")?;
     let aberto = File::open(&caminho_modelo).map_err(|e| format!("abrir o modelo: {e}"))?;
@@ -131,13 +137,16 @@ fn rodar() -> Result<(), String> {
         traco.anotar('L', &arquivo);
     }
     let s = inicio.elapsed().as_secs_f64();
+    let lidas = partes_ms(&[0; 6], tokens.len());
     println!(
         "ler {}: {s:.1} s, {:.2} palavras/s; {:?}",
         tokens.len(),
         tokens.len() as f64 / s,
         arquivo.estatisticas()
     );
+    println!("  ms por palavra: {lidas}");
 
+    let antes = cronometro::somas();
     let escritas = numero("--escrever", 32)?;
     let mut marca = 0u32;
     let inicio = Instant::now();
@@ -162,6 +171,7 @@ fn rodar() -> Result<(), String> {
         escritas as f64 / s,
         arquivo.estatisticas()
     );
+    println!("  ms por palavra: {}", partes_ms(&antes, escritas));
     if let Ok(status) = std::fs::read_to_string("/proc/self/status") {
         for linha in status.lines().filter(|l| l.starts_with("VmHWM")) {
             println!("{linha}");
@@ -175,6 +185,16 @@ fn rodar() -> Result<(), String> {
         perfil.salvar(&c).map_err(|e| format!("perfil: {e:?}"))?;
     }
     Ok(())
+}
+
+/// Quanto cada parte da passada levou desde `antes`, por palavra.
+fn partes_ms(antes: &[u64; 6], palavras: usize) -> String {
+    let agora = cronometro::somas();
+    let uma = |i: usize| {
+        let ms = (agora[i] - antes[i]) as f64 / 1e6 / palavras.max(1) as f64;
+        format!("{} {ms:.1}", cronometro::PARTES[i].nome())
+    };
+    (0..6).map(uma).collect::<Vec<_>>().join(", ")
 }
 
 fn main() -> ExitCode {

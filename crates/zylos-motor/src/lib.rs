@@ -8,6 +8,7 @@
 #![deny(unsafe_code)]
 
 pub mod acelerador;
+pub mod adiante;
 pub mod adivinho;
 pub mod armario;
 pub mod atencao;
@@ -16,20 +17,25 @@ pub mod cache;
 pub mod carregador;
 pub mod conta_rapida;
 pub mod conversas;
+pub mod cronometro;
 mod desgaste;
 pub mod dory;
+mod equipe;
 pub mod especular;
 pub mod feixe;
+pub mod fila;
 pub mod foto;
 pub mod fusao_ple;
 pub mod gdn;
 pub mod gguf;
+pub mod guarda;
 pub mod hiperconexoes;
 pub mod http;
 pub mod indexador;
 pub mod leitura;
 pub mod linear;
 pub mod lote;
+pub mod mapa;
 pub mod memoria_livre;
 pub mod moe;
 pub mod montagem;
@@ -40,6 +46,8 @@ pub mod perfil;
 pub mod placa;
 #[cfg(feature = "cuda")]
 pub mod placa_cuda;
+#[cfg(target_arch = "x86_64")]
+mod prebusca;
 pub mod prefixo;
 pub mod produto;
 pub mod produto_bf16;
@@ -54,3 +62,4 @@ pub mod tokenizador;
 pub mod trava;
 pub mod tronco;
 mod unicode_letras;
+pub mod varias;

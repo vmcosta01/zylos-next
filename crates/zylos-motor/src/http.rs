@@ -1,24 +1,38 @@
 //! Transporte HTTP/1.1 mínimo do servidor do motor, só com a biblioteca
-//! padrão: um pedido por conexão, atendido um de cada vez (o motor tem um
-//! estado só). Rotas: `POST /v1/chat/completions` (e `/chat/completions`),
-//! `POST /esquecer` (`{"user": "..."}`, tira da memória o que foi lido para
-//! esse dono), `GET /health` e `GET /v1/models`.
+//! padrão: um pedido por conexão, cada um na sua linha de execução. O motor é um só, e a
+//! [`crate::fila`] junta os pedidos que chegam ao mesmo tempo. Rotas: `POST /v1/chat/completions` (e `/chat/completions`),
+//! `POST /esquecer` (`{"user": "...", "conversa": "..."}`, tira da memória o que
+//! foi lido para esse dono e do SSD essa conversa, ou todas as dele),
+//! `POST /descansar` (grava no SSD o que só está na RAM, antes de fechar o
+//! motor), `GET /health` e `GET /v1/models`.
+//!
+//! Com `"stream": true`, a resposta sai aos pedaços (`text/event-stream`), no formato da
+//! OpenAI, e fechar a conexão faz o motor parar de escrever.
 //!
 //! Feito para ouvir só no próprio computador (`127.0.0.1`): não tem TLS nem
 //! senha. Corpo acima de [`MAX_CORPO`] é recusado.
 
-use crate::servidor::{responder, ErroServidor, Gerador, Limites, PedidoChat};
+use crate::fila::{self, Recado, Remoto};
+use crate::servidor::{responder, Enviar, ErroServidor, Gerador, Limites, PedidoChat};
 use crate::tokenizador::Tokenizador;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc::{self, Sender};
+use std::thread::Scope;
 use std::time::{Duration, Instant};
 
 /// Maior corpo de pedido aceito (8 MiB).
 pub const MAX_CORPO: usize = 8 << 20;
 /// Maior linha de cabeçalho aceita.
 const MAX_LINHA: usize = 16 << 10;
+
+/// Conexões abertas ao mesmo tempo; as outras esperam na escuta.
+const MAX_CONEXOES: usize = 64;
+/// De quanto em quanto tempo se olha se chegou um pedido.
+const ESPERA: Duration = Duration::from_millis(10);
 
 /// Pedido HTTP já lido.
 #[derive(Debug, PartialEq, Eq)]
@@ -96,14 +110,27 @@ pub fn ler_pedido<R: BufRead>(r: &mut R) -> io::Result<PedidoHttp> {
 #[derive(Deserialize)]
 struct PedidoEsquecer {
     user: String,
+    #[serde(default)]
+    conversa: Option<String>,
 }
 
-/// Resposta como (código, corpo JSON) para um pedido.
+/// Resposta como (código, corpo JSON) para um pedido, sempre inteira.
 pub fn atender(
     pedido: &PedidoHttp,
     gerador: &mut dyn Gerador,
     tok: &Tokenizador,
     limites: &Limites,
+) -> (u16, Value) {
+    atender_com(pedido, gerador, tok, limites, &mut |_| Ok(()))
+}
+
+/// Como [`atender`], mandando a `enviar` os pedaços da resposta de quem pediu `stream`.
+fn atender_com(
+    pedido: &PedidoHttp,
+    gerador: &mut dyn Gerador,
+    tok: &Tokenizador,
+    limites: &Limites,
+    enviar: Enviar<'_>,
 ) -> (u16, Value) {
     let erro = |codigo: u16, msg: String| {
         (
@@ -112,7 +139,10 @@ pub fn atender(
         )
     };
     match (pedido.metodo.as_str(), pedido.caminho.as_str()) {
-        ("GET", "/health") => (200, json!({ "status": "ok" })),
+        ("GET", "/health") => (
+            200,
+            json!({ "status": "ok", "ssd": gerador.conversas_no_ssd() }),
+        ),
         ("GET", "/v1/models" | "/models") => (
             200,
             json!({ "object": "list", "data": [{ "id": limites.nome_modelo, "object": "model" }] }),
@@ -122,19 +152,26 @@ pub fn atender(
                 Ok(c) => c,
                 Err(e) => return erro(400, format!("JSON: {e}")),
             };
-            match responder(gerador, tok, &chat, limites) {
+            match responder(gerador, tok, &chat, limites, enviar) {
                 Ok(v) => (200, v),
                 Err(ErroServidor::Pedido(m)) => erro(400, m),
                 Err(ErroServidor::Motor(m)) => erro(500, m),
             }
         }
         ("POST", "/esquecer") => match serde_json::from_slice::<PedidoEsquecer>(&pedido.corpo) {
-            Ok(p) => {
-                gerador.esquecer(&p.user);
-                (200, json!({ "status": "ok" }))
-            }
+            Ok(p) => match gerador.esquecer(&p.user, p.conversa.as_deref()) {
+                Ok(()) => (200, json!({ "status": "ok" })),
+                Err(e) => erro(500, e.to_string()),
+            },
             Err(e) => erro(400, format!("JSON: {e}")),
         },
+        ("POST", "/descansar") => {
+            gerador.descansar();
+            (
+                200,
+                json!({ "status": "ok", "ssd": gerador.conversas_no_ssd() }),
+            )
+        }
         (
             _,
             "/health"
@@ -142,7 +179,8 @@ pub fn atender(
             | "/models"
             | "/v1/chat/completions"
             | "/chat/completions"
-            | "/esquecer",
+            | "/esquecer"
+            | "/descansar",
         ) => erro(405, "método não aceito".into()),
         _ => erro(404, format!("rota {}", pedido.caminho)),
     }
@@ -167,9 +205,20 @@ pub fn escrever_resposta<W: Write>(w: &mut W, codigo: u16, corpo: &Value) -> io:
     w.flush()
 }
 
+/// Escreve um evento do fluxo; o primeiro leva antes o cabeçalho.
+fn escrever_evento<W: Write>(w: &mut W, primeiro: bool, dados: &str) -> io::Result<()> {
+    let cabecalho = if primeiro {
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n"
+    } else {
+        ""
+    };
+    w.write_all(format!("{cabecalho}data: {dados}\n\n").as_bytes())?;
+    w.flush()
+}
+
 /// Leitura com prazo total: cada `read` espera no máximo o que falta do
-/// prazo, para que um cliente que manda um byte por vez não segure o
-/// servidor (que atende um pedido de cada vez).
+/// prazo, para que um cliente que manda um byte por vez não segure um
+/// lugar no servidor.
 struct ComPrazo {
     conexao: TcpStream,
     fim: Instant,
@@ -188,6 +237,8 @@ impl Read for ComPrazo {
 
 /// Prazo para ler um pedido inteiro.
 const PRAZO_PEDIDO: Duration = Duration::from_secs(30);
+/// Prazo de cada escrita: quem para de ler não segura o servidor.
+const PRAZO_ESCRITA: Duration = Duration::from_secs(30);
 
 fn uma_conexao(
     conexao: TcpStream,
@@ -195,24 +246,69 @@ fn uma_conexao(
     tok: &Tokenizador,
     limites: &Limites,
 ) -> io::Result<()> {
+    conexao.set_nodelay(true)?;
+    conexao.set_write_timeout(Some(PRAZO_ESCRITA))?;
     let mut escrita = conexao.try_clone()?;
     let mut leitura = BufReader::new(ComPrazo {
         conexao,
         fim: Instant::now() + PRAZO_PEDIDO,
     });
+    let mut em_fluxo = false;
+    let mut enviar = |pedaco: &Value| {
+        let primeiro = !std::mem::replace(&mut em_fluxo, true);
+        escrever_evento(&mut escrita, primeiro, &pedaco.to_string())
+    };
     let (codigo, corpo) = match ler_pedido(&mut leitura) {
-        Ok(p) => atender(&p, gerador, tok, limites),
+        Ok(p) => atender_com(&p, gerador, tok, limites, &mut enviar),
         Err(e) => (
             400,
             json!({ "error": { "code": 400, "message": e.to_string() } }),
         ),
     };
-    escrever_resposta(&mut escrita, codigo, &corpo)
+    match (em_fluxo, codigo) {
+        (false, _) => escrever_resposta(&mut escrita, codigo, &corpo),
+        (true, 200) => escrever_evento(&mut escrita, false, "[DONE]"),
+        // O cabeçalho já saiu: o erro vai como último evento.
+        (true, _) => escrever_evento(&mut escrita, false, &corpo.to_string()),
+    }
 }
 
-/// Atende conexões até `parar` devolver verdadeiro (conferido entre uma
-/// conexão e outra) ou a escuta falhar. Falha numa conexão não derruba o
-/// servidor.
+/// Recebe conexões e atende cada uma na sua linha de execução, até `fim`. Falha numa
+/// conexão não derruba o servidor.
+fn receber<'e>(
+    escuta: &TcpListener,
+    canal: Sender<Recado>,
+    fim: &AtomicBool,
+    (tok, limites): (&'e Tokenizador, &'e Limites),
+    abertas: &'e AtomicUsize,
+    linhas: &'e Scope<'e, '_>,
+) -> io::Result<()> {
+    while !fim.load(Ordering::SeqCst) {
+        if abertas.load(Ordering::SeqCst) >= MAX_CONEXOES {
+            std::thread::sleep(ESPERA);
+            continue;
+        }
+        match escuta.accept() {
+            Ok((conexao, _)) => {
+                conexao.set_nonblocking(false)?;
+                let canal = canal.clone();
+                abertas.fetch_add(1, Ordering::SeqCst);
+                linhas.spawn(move || {
+                    let _ = uma_conexao(conexao, &mut Remoto::novo(&canal), tok, limites);
+                    abertas.fetch_sub(1, Ordering::SeqCst);
+                    let _ = canal.send(Recado::Fechou);
+                });
+            }
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => std::thread::sleep(ESPERA),
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
+}
+
+/// Atende conexões até `parar` devolver verdadeiro (conferido quando cada conexão acaba)
+/// ou a escuta falhar; as que já estavam abertas vão até o fim. O motor fica nesta linha
+/// de execução.
 pub fn servir(
     escuta: &TcpListener,
     gerador: &mut dyn Gerador,
@@ -220,14 +316,31 @@ pub fn servir(
     limites: &Limites,
     mut parar: impl FnMut() -> bool,
 ) -> io::Result<()> {
-    for conexao in escuta.incoming() {
-        let conexao = conexao?;
-        let _ = uma_conexao(conexao, gerador, tok, limites);
-        if parar() {
-            break;
+    /// Também numa falha do motor, a escuta para, e o erro aparece.
+    struct Avisa<'a>(&'a AtomicBool);
+    impl Drop for Avisa<'_> {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::SeqCst);
         }
     }
-    Ok(())
+    escuta.set_nonblocking(true)?;
+    let (fim, abertas) = (AtomicBool::new(false), AtomicUsize::new(0));
+    std::thread::scope(|linhas| {
+        let avisa = Avisa(&fim);
+        let (canal, recados) = mpsc::channel();
+        let (fim, abertas) = (&fim, &abertas);
+        let escutando =
+            linhas.spawn(move || receber(escuta, canal, fim, (tok, limites), abertas, linhas));
+        fila::rodar(gerador, &recados, || {
+            if parar() {
+                fim.store(true, Ordering::SeqCst);
+            }
+        });
+        drop(avisa);
+        escutando
+            .join()
+            .unwrap_or_else(|_| Err(io::Error::other("a escuta parou")))
+    })
 }
 
 #[cfg(test)]

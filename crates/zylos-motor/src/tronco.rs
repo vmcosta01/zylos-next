@@ -123,6 +123,15 @@ pub struct EstadoMotor {
 }
 
 impl EstadoMotor {
+    /// Traz para a RAM os estados GDN que estiverem morando na placa. Chame
+    /// antes de guardar, fotografar ou gravar a conversa.
+    pub fn trazer_da_placa(&mut self) -> Result<(), ErroPassada> {
+        for g in self.gdn.iter_mut().flatten() {
+            g.trazer_da_placa()?;
+        }
+        Ok(())
+    }
+
     /// Cria o estado zerado para o modelo `m`, com um item por camada.
     pub fn novo(m: &ModeloMotor) -> Self {
         let mut gdn = Vec::with_capacity(m.camadas.len());
@@ -231,7 +240,7 @@ pub fn rodar_camada(
     // pede que sejam lidos do disco enquanto este MoE e a próxima mistura
     // são calculados (RouterLookahead do Tundra). Só muda o cache.
     if let Some(p) = proxima {
-        p.moe.adiantar(&cur)?;
+        p.moe.adiantar(&cur, 1)?;
     }
     let ffn = camada.moe.aplicar(&cur)?;
     hiperconexoes::combinar_saida(res_hc, &ffn, &inject, hc, dim)?;

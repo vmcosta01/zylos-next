@@ -8,10 +8,18 @@
     reason = "índices explícitos de propósito: a conta segue a fórmula do gabarito"
 )]
 
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+
+use crate::acelerador::{EntradaMisturada, ErroPlaca, GdnNaPlaca, HcNaPlaca};
 use crate::feixe;
 use crate::linear::Linear;
 use crate::paralelo;
 use crate::passada::ErroPassada;
+
+fn erro_placa(e: ErroPlaca) -> ErroPassada {
+    ErroPassada::Placa(e.to_string())
+}
 
 /// Ordem das cabeças V no arquivo de pesos: muda qual cabeça K cada V usa.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -60,10 +68,61 @@ pub struct PesosGdnMotor {
 }
 
 /// Estado carregado entre tokens: histórico da convolução e matrizes `S`.
-#[derive(Clone, Debug)]
+///
+/// Durante a escrita, o estado pode morar na placa de vídeo
+/// ([`EstadoGdnMotor::passo_na_placa`]); aí a cópia da RAM fica velha até
+/// [`EstadoGdnMotor::trazer_da_placa`]. As contas na CPU, `clone` e as fotos
+/// trazem o estado de volta antes de ler.
 pub struct EstadoGdnMotor {
     conv: Vec<f32>,
     s: Vec<f32>,
+    /// Identidade deste estado, para a placa saber de quem é o que ela guarda.
+    id: u64,
+    /// Camada da placa onde o estado está agora, se estiver.
+    placa: Option<Arc<dyn GdnNaPlaca>>,
+}
+
+static PROXIMO_ID: AtomicU64 = AtomicU64::new(1);
+
+fn novo_id() -> u64 {
+    PROXIMO_ID.fetch_add(1, Ordering::Relaxed)
+}
+
+impl std::fmt::Debug for EstadoGdnMotor {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("EstadoGdnMotor")
+            .field("conv", &self.conv.len())
+            .field("s", &self.s.len())
+            .field("na_placa", &self.placa.is_some())
+            .finish()
+    }
+}
+
+impl Clone for EstadoGdnMotor {
+    /// A cópia fica na RAM, com o que está na placa se o estado morar lá.
+    fn clone(&self) -> Self {
+        let (mut conv, mut s) = (self.conv.clone(), self.s.clone());
+        if let Some(g) = &self.placa {
+            if let Err(e) = g.copiar(self.id, &mut conv, &mut s) {
+                // Sem o estado verdadeiro, a cópia daria respostas erradas.
+                panic!("não deu para copiar o estado GDN da placa: {e}");
+            }
+        }
+        Self {
+            conv,
+            s,
+            id: novo_id(),
+            placa: None,
+        }
+    }
+}
+
+impl Drop for EstadoGdnMotor {
+    fn drop(&mut self) {
+        if let Some(g) = self.placa.take() {
+            g.soltar(self.id);
+        }
+    }
 }
 
 impl EstadoGdnMotor {
@@ -72,21 +131,94 @@ impl EstadoGdnMotor {
         Self {
             conv: vec![0.0; canais * 3],
             s: vec![0.0; hv * dk * dv],
+            id: novo_id(),
+            placa: None,
+        }
+    }
+
+    /// `true` quando o estado está morando na placa.
+    pub fn na_placa(&self) -> bool {
+        self.placa.is_some()
+    }
+
+    /// Traz o estado da placa para a RAM (se estiver lá) e libera a camada.
+    pub fn trazer_da_placa(&mut self) -> Result<(), ErroPassada> {
+        if let Some(g) = self.placa.take() {
+            g.descarregar(self.id, &mut self.conv, &mut self.s)
+                .map_err(erro_placa)?;
+        }
+        Ok(())
+    }
+
+    /// Uma palavra na camada `g` da placa: sobe o estado se ainda não está
+    /// lá. `Ok(None)`: a camada está com outra conversa, e quem chamou faz a
+    /// conta na CPU.
+    pub fn passo_na_placa(
+        &mut self,
+        g: &Arc<dyn GdnNaPlaca>,
+        x: &[f32],
+    ) -> Result<Option<Vec<f32>>, ErroPassada> {
+        if !self.levar_para(g)? {
+            return Ok(None);
+        }
+        crate::acelerador::contar(1, || g.passo(self.id, x))
+            .map(Some)
+            .map_err(erro_placa)
+    }
+
+    /// Meia camada na placa numa ida e volta (veja
+    /// [`GdnNaPlaca::meia_camada`]). `Ok(None)`: a camada está com outra
+    /// conversa ou a placa não junta as peças; `fluxos` fica como estava.
+    pub fn meia_camada_na_placa(
+        &mut self,
+        g: &Arc<dyn GdnNaPlaca>,
+        hc_a: &dyn HcNaPlaca,
+        hc_f: &dyn HcNaPlaca,
+        fluxos: &mut [f32],
+    ) -> Result<Option<EntradaMisturada>, ErroPassada> {
+        if !self.levar_para(g)? {
+            return Ok(None);
+        }
+        crate::acelerador::contar(1, || g.meia_camada(self.id, hc_a, hc_f, fluxos))
+            .map_err(erro_placa)
+    }
+
+    /// Deixa o estado na camada `g` da placa. `false`: ela está com outra
+    /// conversa, e o estado fica na RAM.
+    fn levar_para(&mut self, g: &Arc<dyn GdnNaPlaca>) -> Result<bool, ErroPassada> {
+        match &self.placa {
+            Some(atual) if Arc::ptr_eq(atual, g) => Ok(true),
+            _ => {
+                self.trazer_da_placa()?;
+                if !g
+                    .carregar(self.id, &self.conv, &self.s)
+                    .map_err(erro_placa)?
+                {
+                    return Ok(false);
+                }
+                self.placa = Some(Arc::clone(g));
+                Ok(true)
+            }
         }
     }
 
     /// Zera o histórico da convolução e as matrizes `S`.
     pub fn zerar(&mut self) {
+        if let Some(g) = self.placa.take() {
+            g.soltar(self.id);
+        }
         self.conv.fill(0.0);
         self.s.fill(0.0);
     }
 
-    /// Histórico da convolução, para fotografar o estado da conversa.
+    /// Histórico da convolução, para fotografar o estado da conversa. Com o
+    /// estado na placa, chame [`Self::trazer_da_placa`] antes.
     pub fn conv(&self) -> &[f32] {
         &self.conv
     }
 
-    /// Matriz de estado S de todas as cabeças, para fotografar o estado da conversa.
+    /// Matriz de estado S de todas as cabeças, para fotografar o estado da
+    /// conversa. Com o estado na placa, chame [`Self::trazer_da_placa`] antes.
     pub fn s(&self) -> &[f32] {
         &self.s
     }
@@ -112,7 +244,12 @@ impl EstadoGdnMotor {
                 recebido: s.len(),
             });
         }
-        Ok(Self { conv, s })
+        Ok(Self {
+            conv,
+            s,
+            id: novo_id(),
+            placa: None,
+        })
     }
 }
 
@@ -286,6 +423,7 @@ pub fn recorrer_lote(
     entradas: &[EntradaGdn],
     tarefas: usize,
 ) -> Result<Vec<Vec<f32>>, ErroPassada> {
+    estado.trazer_da_placa()?;
     let canais = conferir_tamanhos(p, estado)?;
     for ent in entradas {
         conferir_entrada(p, canais, ent)?;

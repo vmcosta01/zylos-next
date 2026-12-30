@@ -134,11 +134,16 @@ impl MatrizQ4k {
 
 #[derive(Debug)]
 pub enum ErroPassada {
-    Tamanho { esperado: usize, recebido: usize },
+    Tamanho {
+        esperado: usize,
+        recebido: usize,
+    },
     ColunasNaoMultiplo(usize),
     Quant(crate::quant::ErroQuant),
     Produto(crate::produto::ErroProduto),
     Blocos(crate::blocos::ErroBlocos),
+    /// A placa de vídeo falhou no meio de um estado que mora nela.
+    Placa(String),
 }
 
 impl std::fmt::Display for ErroPassada {
@@ -154,6 +159,7 @@ impl std::fmt::Display for ErroPassada {
             Self::Quant(e) => write!(f, "erro de quantização: {e}"),
             Self::Produto(e) => write!(f, "erro de produto: {e}"),
             Self::Blocos(e) => write!(f, "erro de bloco: {e}"),
+            Self::Placa(e) => write!(f, "placa de vídeo: {e}"),
         }
     }
 }

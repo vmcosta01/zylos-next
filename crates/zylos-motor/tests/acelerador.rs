@@ -8,6 +8,7 @@ use zylos_motor::acelerador::{
     Plano, TIPOS_DA_PLACA,
 };
 use zylos_motor::blocos::{MatrizBlocos, TipoBloco};
+use zylos_motor::linear::{varias, Linear};
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -81,6 +82,7 @@ fn registro_sobe_respeita_plano_e_desvia_a_conta() {
     let plano = Plano {
         folga_bytes: 512,
         minimo_bytes: 1024,
+        maximo_bytes: usize::MAX,
     };
     instalar(Arc::new(placa), plano).unwrap();
     let pequena = matriz(4); // 512 bytes: abaixo do mínimo
@@ -110,10 +112,39 @@ fn registro_sobe_respeita_plano_e_desvia_a_conta() {
     let copia = grande.clone();
     assert!(na_placa(&copia));
     let lote = copia.matmat(&[&x, &x]).unwrap();
-    assert_eq!(lote, vec![placa_y.clone(), placa_y]);
+    assert_eq!(lote, vec![placa_y.clone(), placa_y.clone()]);
     assert_eq!(chamadas.load(Ordering::Relaxed), 3);
+
+    // Várias matrizes de uma vez (como q, k e v): todas na placa vão juntas;
+    // com uma na CPU, todas ficam na CPU.
+    let (lg, lo) = (
+        Linear::Blocos(grande.clone()),
+        Linear::Blocos(outra.clone()),
+    );
+    let xs: [&[f32]; 1] = [&x];
+    let juntas = varias(&[(&lg, &xs), (&lg, &xs)], 2).unwrap();
+    assert_eq!(juntas, vec![vec![placa_y.clone()], vec![placa_y.clone()]]);
+    assert_eq!(chamadas.load(Ordering::Relaxed), 5);
+    let mistas = varias(&[(&lg, &xs), (&lo, &xs)], 2).unwrap();
+    assert_eq!(mistas[1], vec![cpu.clone()]);
+    assert_eq!(chamadas.load(Ordering::Relaxed), 6, "só a da placa foi lá");
 
     desinstalar();
     assert!(!na_placa(&grande));
     assert_eq!(grande.matvec(&x).unwrap(), cpu);
+
+    // Com teto, vale o menor entre o teto e a memória livre menos a folga.
+    let placa = PlacaFalsa {
+        livre: 1 << 20,
+        chamadas: Arc::clone(&chamadas),
+    };
+    let com_teto = Plano {
+        folga_bytes: 0,
+        minimo_bytes: 0,
+        maximo_bytes: 4095,
+    };
+    instalar(Arc::new(placa), com_teto).unwrap();
+    assert!(!oferecer(&grande), "4096 bytes passam do teto de 4095");
+    assert!(oferecer(&pequena));
+    desinstalar();
 }

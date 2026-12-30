@@ -144,6 +144,7 @@ mod avx2 {
         let mascara = _mm_set1_epi8(0x0F);
         let mut acc = _mm256_setzero_ps();
         for (bloco, a) in pesos.as_chunks::<136>().0.iter().zip(ativ) {
+            crate::prebusca::pedir(bloco);
             let d = f16_para_f32(u16::from_le_bytes([bloco[0], bloco[1]]));
             let scales_h = u16::from_le_bytes([bloco[2], bloco[3]]);
             let mut somas = _mm256_setzero_si256();
@@ -174,6 +175,143 @@ mod avx2 {
         }
         // SAFETY: mesma exigência de AVX2 desta função.
         unsafe { crate::produto_k2::avx2::soma_ps(acc) }
+    }
+
+    /// [`produto_iq4xs`] de uma linha por `N` ativações: abre a tabela e as
+    /// escalas de cada sub-bloco uma vez só. Mesmas contas, na mesma ordem, para
+    /// cada ativação: bit a bit igual.
+    ///
+    /// # Safety
+    /// A CPU precisa ter AVX2 e `pesos.len() == 136 * ativs[i].len()` para cada `i`.
+    #[target_feature(enable = "avx2")]
+    pub(super) unsafe fn produto_iq4xs_varios<const N: usize>(
+        pesos: &[u8],
+        ativs: [&[BlocoQ8K]; N],
+    ) -> [f32; N] {
+        let tabela = _mm256_broadcastsi128_si256(_mm_set_epi8(
+            113, 89, 69, 53, 38, 25, 13, 1, -10, -22, -35, -49, -65, -83, -104, -127,
+        ));
+        let mascara = _mm_set1_epi8(0x0F);
+        let mut acc = [_mm256_setzero_ps(); N];
+        for (b, bloco) in pesos.as_chunks::<136>().0.iter().enumerate() {
+            crate::prebusca::pedir(bloco);
+            let d = f16_para_f32(u16::from_le_bytes([bloco[0], bloco[1]]));
+            let scales_h = u16::from_le_bytes([bloco[2], bloco[3]]);
+            let mut somas = [_mm256_setzero_si256(); N];
+            for ib in 0..8 {
+                let ls = ((bloco[4 + ib / 2] >> (4 * (ib % 2))) & 0xF) as i16
+                    | ((((scales_h >> (2 * ib)) & 3) as i16) << 4);
+                // SAFETY: 16 bytes de qs do sub-bloco, dentro do bloco de 136.
+                let bytes =
+                    unsafe { _mm_loadu_si128(bloco[8 + 16 * ib..].as_ptr().cast::<__m128i>()) };
+                let indices = _mm256_set_m128i(
+                    _mm_and_si128(_mm_srli_epi16::<4>(bytes), mascara),
+                    _mm_and_si128(bytes, mascara),
+                );
+                let v = _mm256_shuffle_epi8(tabela, indices);
+                let abs_v = _mm256_abs_epi8(v);
+                let escala = _mm256_set1_epi16(ls - 32);
+                for k in 0..N {
+                    // SAFETY: 32 qs da ativação, dentro do vetor de 256.
+                    let q8 = unsafe {
+                        _mm256_loadu_si256(ativs[k][b].qs[32 * ib..].as_ptr().cast::<__m256i>())
+                    };
+                    let p = _mm256_maddubs_epi16(abs_v, _mm256_sign_epi8(q8, v));
+                    somas[k] = _mm256_add_epi32(somas[k], _mm256_madd_epi16(p, escala));
+                }
+            }
+            for k in 0..N {
+                acc[k] = _mm256_add_ps(
+                    acc[k],
+                    _mm256_mul_ps(
+                        _mm256_set1_ps(ativs[k][b].d * d),
+                        _mm256_cvtepi32_ps(somas[k]),
+                    ),
+                );
+            }
+        }
+        // SAFETY: mesma exigência de AVX2 desta função.
+        core::array::from_fn(|k| unsafe { crate::produto_k2::avx2::soma_ps(acc[k]) })
+    }
+
+    /// [`produto_q5k`] de uma linha por `N` ativações: abre os 5 bits e as
+    /// escalas de cada bloco uma vez só. Mesmas contas, na mesma ordem, para cada
+    /// ativação: bit a bit igual.
+    ///
+    /// # Safety
+    /// A CPU precisa ter AVX2 e `pesos.len() == 176 * ativs[i].len()` para cada `i`.
+    #[target_feature(enable = "avx2")]
+    pub(super) unsafe fn produto_q5k_varios<const N: usize>(
+        pesos: &[u8],
+        ativs: [&[BlocoQ8K]; N],
+    ) -> [f32; N] {
+        let mascara = _mm256_set1_epi8(0x0F);
+        let dezesseis = _mm256_set1_epi8(16);
+        let um = _mm256_set1_epi16(1);
+        let mut resultado = [0.0f32; N];
+        for (b, bloco) in pesos.as_chunks::<176>().0.iter().enumerate() {
+            crate::prebusca::pedir(bloco);
+            let d = f16_para_f32(u16::from_le_bytes([bloco[0], bloco[1]]));
+            let dmin = f16_para_f32(u16::from_le_bytes([bloco[2], bloco[3]]));
+            let mut scales = [0u8; 12];
+            scales.copy_from_slice(&bloco[4..16]);
+            let mut soma_i = [0i32; N];
+            let mut soma_m = [0i32; N];
+            // SAFETY: os 32 bytes de qh, dentro do bloco de 176.
+            let bits = unsafe { _mm256_loadu_si256(bloco[16..48].as_ptr().cast::<__m256i>()) };
+            for g in 0..4 {
+                let (sc1, m1) = escala_min_k4(2 * g, &scales);
+                let (sc2, m2) = escala_min_k4(2 * g + 1, &scales);
+                // SAFETY: 32 bytes de qs, dentro do bloco de 176.
+                let bytes = unsafe {
+                    _mm256_loadu_si256(bloco[48 + 32 * g..80 + 32 * g].as_ptr().cast::<__m256i>())
+                };
+                let bit_baixo = _mm256_set1_epi8((1u8 << (2 * g)) as i8);
+                let bit_alto = _mm256_set1_epi8((2u8 << (2 * g)) as i8);
+                let mais_baixo = _mm256_and_si256(
+                    _mm256_cmpeq_epi8(_mm256_and_si256(bits, bit_baixo), bit_baixo),
+                    dezesseis,
+                );
+                let mais_alto = _mm256_and_si256(
+                    _mm256_cmpeq_epi8(_mm256_and_si256(bits, bit_alto), bit_alto),
+                    dezesseis,
+                );
+                let baixos = _mm256_or_si256(_mm256_and_si256(bytes, mascara), mais_baixo);
+                let altos = _mm256_or_si256(
+                    _mm256_and_si256(_mm256_srli_epi16::<4>(bytes), mascara),
+                    mais_alto,
+                );
+                for k in 0..N {
+                    let a = &ativs[k][b];
+                    // SAFETY: 64 bytes dentro dos 256 qs da ativação.
+                    let (q8b, q8a) = unsafe {
+                        (
+                            _mm256_loadu_si256(
+                                a.qs[64 * g..64 * g + 32].as_ptr().cast::<__m256i>(),
+                            ),
+                            _mm256_loadu_si256(
+                                a.qs[64 * g + 32..64 * g + 64].as_ptr().cast::<__m256i>(),
+                            ),
+                        )
+                    };
+                    let sb = _mm256_madd_epi16(_mm256_maddubs_epi16(baixos, q8b), um);
+                    let sa = _mm256_madd_epi16(_mm256_maddubs_epi16(altos, q8a), um);
+                    // SAFETY: mesma exigência de AVX2 desta função.
+                    let (sb, sa) = unsafe { (soma_horizontal(sb), soma_horizontal(sa)) };
+                    soma_i[k] += i32::from(sc1) * sb;
+                    soma_m[k] +=
+                        i32::from(m1) * (i32::from(a.bsums[4 * g]) + i32::from(a.bsums[4 * g + 1]));
+                    soma_i[k] += i32::from(sc2) * sa;
+                    soma_m[k] += i32::from(m2)
+                        * (i32::from(a.bsums[4 * g + 2]) + i32::from(a.bsums[4 * g + 3]));
+                }
+            }
+            for k in 0..N {
+                let a = &ativs[k][b];
+                resultado[k] += a.d * d * soma_i[k] as f32 - a.d * dmin * soma_m[k] as f32;
+            }
+        }
+        resultado
     }
 
     /// Para um par de sub-blocos (32 bytes de `qs`): devolve
@@ -233,6 +371,7 @@ mod avx2 {
     pub(super) unsafe fn produto_q5k(pesos: &[u8], ativ: &[BlocoQ8K]) -> f32 {
         let mut resultado = 0.0f32;
         for (bloco, a) in pesos.as_chunks::<176>().0.iter().zip(ativ) {
+            crate::prebusca::pedir(bloco);
             let d = f16_para_f32(u16::from_le_bytes([bloco[0], bloco[1]]));
             let dmin = f16_para_f32(u16::from_le_bytes([bloco[2], bloco[3]]));
             let mut scales = [0u8; 12];
@@ -264,6 +403,62 @@ mod avx2 {
             resultado += a.d * d * soma_i as f32 - a.d * dmin * soma_m as f32;
         }
         resultado
+    }
+}
+
+/// Chama a versão AVX2 de várias ativações com 2, 3 ou 4 delas.
+macro_rules! varios_avx2 {
+    ($f:path, $pesos:expr, $ativs:expr, $saida:expr) => {
+        match *$ativs {
+            [a, b] => $saida.copy_from_slice(&$f($pesos, [a, b])),
+            [a, b, c] => $saida.copy_from_slice(&$f($pesos, [a, b, c])),
+            [a, b, c, d] => $saida.copy_from_slice(&$f($pesos, [a, b, c, d])),
+            _ => return false,
+        }
+    };
+}
+pub(crate) use varios_avx2;
+
+/// Produto de uma linha IQ4_XS (136 bytes por bloco) ou Q5_K (176) por até 4
+/// ativações de uma vez, abrindo os pesos uma vez só. `false` sem AVX2, com
+/// tamanho errado ou outro formato: o chamador usa a versão de uma ativação.
+/// Bit a bit igual a ela.
+pub(crate) fn produto_varios_k(
+    tipo: crate::blocos::TipoBloco,
+    pesos: &[u8],
+    ativs: &[&[BlocoQ8K]],
+    saida: &mut [f32],
+) -> bool {
+    use crate::blocos::TipoBloco;
+    let tam = match tipo {
+        TipoBloco::Iq4Xs => 136,
+        TipoBloco::Q5K => 176,
+        _ => return false,
+    };
+    #[cfg(target_arch = "x86_64")]
+    {
+        static TEM_AVX2: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if !*TEM_AVX2.get_or_init(|| is_x86_feature_detected!("avx2"))
+            || ativs.iter().any(|a| pesos.len() != tam * a.len())
+            || saida.len() != ativs.len()
+        {
+            return false;
+        }
+        #[allow(unsafe_code, reason = "chamada à versão AVX2 depois da detecção")]
+        // SAFETY: a CPU tem AVX2 (detectado acima) e os tamanhos foram conferidos.
+        unsafe {
+            if tam == 136 {
+                varios_avx2!(avx2::produto_iq4xs_varios, pesos, ativs, saida);
+            } else {
+                varios_avx2!(avx2::produto_q5k_varios, pesos, ativs, saida);
+            }
+        }
+        true
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    {
+        let _ = (tam, pesos, ativs, saida);
+        false
     }
 }
 

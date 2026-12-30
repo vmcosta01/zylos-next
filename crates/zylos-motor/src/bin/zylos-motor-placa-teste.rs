@@ -3,6 +3,7 @@
 //!
 //! ```text
 //! zylos-motor-placa-teste --modelo <arquivo.gguf> [--repeticoes 20] [--max-linhas 4096]
+//! zylos-motor-placa-teste --ida-e-volta   (só o custo de cada ida e volta à placa)
 //! ```
 //!
 //! Para cada tipo (Q8_0, Q4_K, Q5_K, Q6_K, IQ4_XS, BF16, F32) pega o primeiro
@@ -37,6 +38,7 @@ fn rodar() -> Result<(), String> {
     let mut modelo = None;
     let mut repeticoes = 20usize;
     let mut max_linhas = 4096usize;
+    let mut ida_e_volta = false;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let mut valor = || args.next().ok_or(format!("{a} sem valor"));
@@ -44,8 +46,25 @@ fn rodar() -> Result<(), String> {
             "--modelo" => modelo = Some(valor()?),
             "--repeticoes" => repeticoes = valor()?.parse().map_err(|_| "--repeticoes")?,
             "--max-linhas" => max_linhas = valor()?.parse().map_err(|_| "--max-linhas")?,
+            "--ida-e-volta" => ida_e_volta = true,
             _ => return Err(format!("opção desconhecida: {a}")),
         }
+    }
+    if ida_e_volta {
+        // Só o custo de cada ida e volta, sem modelo: 8 KB é a entrada de uma
+        // mistura das conexões hiper; 1 MB, a saída da cabeça.
+        let placa = PlacaCuda::abrir(0).map_err(|e| e.to_string())?;
+        println!("placa: {}", placa.nome());
+        for floats in [2048usize, 8192, 262_144] {
+            let (comum, fixada) = placa
+                .medir_ida_e_volta(floats, repeticoes.max(200))
+                .map_err(|e| e.to_string())?;
+            println!(
+                "ida e volta com {} KB: {comum:.3} ms (memória comum), {fixada:.3} ms (fixada)",
+                floats * 4 / 1024
+            );
+        }
+        return Ok(());
     }
     let modelo = modelo.ok_or("falta --modelo")?;
     let mut leitor = Leitor::novo(BufReader::new(

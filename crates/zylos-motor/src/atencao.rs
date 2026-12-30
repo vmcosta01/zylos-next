@@ -252,9 +252,7 @@ pub fn passo_lote(
     tarefas: usize,
 ) -> Result<Vec<Vec<f32>>, ErroPassada> {
     conferir_formas(p)?;
-    let q_portas = p.w_q.matmat_com(xs, tarefas)?;
-    let mut ks = p.w_k.matmat_com(xs, tarefas)?;
-    let vs = p.w_v.matmat_com(xs, tarefas)?;
+    let (q_portas, mut ks, vs) = projetar_qkv(p, xs, tarefas)?;
     let mut consultas = Vec::with_capacity(xs.len());
     for (t, (q_porta, k)) in q_portas.iter().zip(&mut ks).enumerate() {
         consultas.push(separar_consulta(p, q_porta, posicao0 + t));
@@ -279,6 +277,128 @@ pub fn passo_lote(
     })?;
     let refs: Vec<&[f32]> = atendidas.iter().map(Vec::as_slice).collect();
     p.w_o.matmat_com(&refs, tarefas)
+}
+
+/// Uma palavra com a camada de atenção na placa, em duas idas e voltas: a
+/// mistura `hc_a` e as projeções q, k e v vão de uma vez; o cache, a escolha
+/// e a atenção ficam na CPU; `w_o`, a soma de volta aos fluxos e a mistura
+/// `hc_f` dos especialistas vão de uma vez. Mesma conta de [`passo_lote`]
+/// com uma palavra. `Ok(None)`: alguma peça não está na placa e nada mudou.
+/// Em erro, a palavra pode ter ficado no cache.
+pub(crate) fn passo_na_placa(
+    p: &PesosAtencaoMotor,
+    cache: &mut CacheKvMotor,
+    hc_a: &dyn crate::acelerador::HcNaPlaca,
+    hc_f: &dyn crate::acelerador::HcNaPlaca,
+    fluxos: &mut [f32],
+    posicao: usize,
+) -> Result<Option<crate::acelerador::EntradaMisturada>, ErroPassada> {
+    use crate::acelerador::matriz_na_placa;
+    let (Some(q), Some(k), Some(v), Some(o)) = (
+        matriz_na_placa(&p.w_q),
+        matriz_na_placa(&p.w_k),
+        matriz_na_placa(&p.w_v),
+        matriz_na_placa(&p.w_o),
+    ) else {
+        return Ok(None);
+    };
+    conferir_formas(p)?;
+    let mut falha = None;
+    let mut meio = |x: &[f32], feitas: &[Vec<f32>]| -> Option<Vec<f32>> {
+        let mut conta = || -> Result<Vec<f32>, ErroPassada> {
+            let [q_porta, k, v] = feitas else {
+                return Err(ErroPassada::Tamanho {
+                    esperado: 3,
+                    recebido: feitas.len(),
+                });
+            };
+            let mut consulta = separar_consulta(p, q_porta, posicao);
+            let mut k = k.clone();
+            normalizar_e_girar(p, &mut k, &p.w_k_norm, posicao);
+            let (antes, kpool_antes) = (cache.posicoes(), cache.kpool);
+            match guardar_e_escolher(p, cache, x, &k, v, posicao) {
+                Ok(posicoes) => consulta.posicoes = posicoes,
+                Err(erro) => {
+                    cache.cortar(antes);
+                    cache.kpool = kpool_antes;
+                    return Err(erro);
+                }
+            }
+            Ok(atender(p, cache, &consulta))
+        };
+        conta().map_err(|e| falha = Some(e)).ok()
+    };
+    let feito = crate::acelerador::contar(2, || {
+        hc_a.meia_camada_com(hc_f, &[q, k, v], &*o, fluxos, &mut meio)
+    });
+    if let Some(erro) = falha {
+        return Err(erro);
+    }
+    feito.map_err(|e| ErroPassada::Placa(e.to_string()))
+}
+
+/// Uma palavra de cada uma de várias conversas: `xs[i]` na `posicoes[i]` da conversa
+/// de `caches[i]`. As projeções passam de uma vez por todas (os pesos são lidos uma
+/// vez só); cache, escolha e atenção são de cada conversa. Mesmo resultado, bit a
+/// bit, que [`passo_lote`] com uma palavra para cada conversa. Em erro, as conversas
+/// já atendidas ficam com a palavra guardada.
+pub fn passo_varias(
+    p: &PesosAtencaoMotor,
+    caches: &mut [&mut CacheKvMotor],
+    xs: &[&[f32]],
+    posicoes: &[usize],
+    tarefas: usize,
+) -> Result<Vec<Vec<f32>>, ErroPassada> {
+    if caches.len() != xs.len() || posicoes.len() != xs.len() {
+        return Err(ErroPassada::Tamanho {
+            esperado: xs.len(),
+            recebido: caches.len().min(posicoes.len()),
+        });
+    }
+    conferir_formas(p)?;
+    let (q_portas, mut ks, vs) = projetar_qkv(p, xs, tarefas)?;
+    let mut consultas = Vec::with_capacity(xs.len());
+    for (i, (q_porta, k)) in q_portas.iter().zip(&mut ks).enumerate() {
+        consultas.push(separar_consulta(p, q_porta, posicoes[i]));
+        normalizar_e_girar(p, k, &p.w_k_norm, posicoes[i]);
+    }
+    for (i, consulta) in consultas.iter_mut().enumerate() {
+        let cache = &mut *caches[i];
+        let (antes, kpool_antes) = (cache.posicoes(), cache.kpool);
+        match guardar_e_escolher(p, cache, xs[i], &ks[i], &vs[i], posicoes[i]) {
+            Ok(escolhidas) => consulta.posicoes = escolhidas,
+            Err(erro) => {
+                cache.cortar(antes);
+                cache.kpool = kpool_antes;
+                return Err(erro);
+            }
+        }
+    }
+    let pares: Vec<(&Consulta, &CacheKvMotor)> =
+        consultas.iter().zip(caches.iter().map(|c| &**c)).collect();
+    let atendidas = em_partes(&pares, tarefas, |parte| {
+        Ok(parte
+            .iter()
+            .map(|(c, cache)| atender(p, cache, c))
+            .collect())
+    })?;
+    let refs: Vec<&[f32]> = atendidas.iter().map(Vec::as_slice).collect();
+    p.w_o.matmat_com(&refs, tarefas)
+}
+
+/// Projeções q, k e v das mesmas entradas, juntas: na placa é uma ida e volta
+/// só; na CPU, o mesmo resultado bit a bit de cada `matmat_com`.
+type Qkv = (Vec<Vec<f32>>, Vec<Vec<f32>>, Vec<Vec<f32>>);
+fn projetar_qkv(p: &PesosAtencaoMotor, xs: &[&[f32]], tarefas: usize) -> Result<Qkv, ErroPassada> {
+    let mut feitas =
+        crate::linear::varias(&[(&p.w_q, xs), (&p.w_k, xs), (&p.w_v, xs)], tarefas)?.into_iter();
+    match (feitas.next(), feitas.next(), feitas.next()) {
+        (Some(q), Some(k), Some(v)) => Ok((q, k, v)),
+        _ => Err(ErroPassada::Tamanho {
+            esperado: 3,
+            recebido: 0,
+        }),
+    }
 }
 
 /// Confere as formas dos pesos (a largura das entradas é conferida por `matmat`).

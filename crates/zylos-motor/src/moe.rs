@@ -10,8 +10,33 @@ use crate::linear::Linear;
 use crate::paralelo;
 use crate::passada::{ErroPassada, MatrizQ4k};
 
+/// Linhas do roteador que uma linha de execução calcula por vez.
+const LINHAS_DO_ROTEADOR: usize = 4 * feixe::FEIXE;
+
 /// Quantos especialistas que faltam são pedidos ao disco de cada vez.
 const ADIANTAR_POR_VEZ: usize = 8;
+
+/// Corte de especialistas (arXiv 2609.04575): `(k1, k2)` empacotados; 0 = desligado.
+static CORTE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Liga, para o processo inteiro, o corte sem treino de especialistas ativos:
+/// cada camada usa só os `k1` de maior peso (em vez dos `k` do modelo) e
+/// divide os pesos pela soma dos `k2` maiores. No Qwen3.6-35B-A3B, `(4, 16)`
+/// custou 0,35 ponto no MMLU e 0,60 no GSM8K. Muda as respostas: vem
+/// desligado e só deve ser ligado depois de medido no nosso Qwen4. `None` desliga.
+pub fn cortar_especialistas_em(corte: Option<(usize, usize)>) {
+    let v = corte.map_or(0, |(k1, k2)| {
+        ((k1 as u64) << 32) | (k2 as u64 & 0xFFFF_FFFF)
+    });
+    CORTE.store(v, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// O corte ligado agora, se houver.
+pub fn cortar_especialistas() -> Option<(usize, usize)> {
+    let v = CORTE.load(std::sync::atomic::Ordering::Relaxed);
+    let (k1, k2) = ((v >> 32) as usize, (v & 0xFFFF_FFFF) as usize);
+    (k1 > 0).then_some((k1, k2))
+}
 
 /// Especialista SwiGLU; as matrizes podem estar em Q4_K ou no bloco em
 /// que vieram do GGUF (por exemplo IQ4_XS na porta e Q4_K no baixo).
@@ -100,24 +125,25 @@ impl EspecialistaQ4k {
     pub fn aplicar_lote(&self, xs: &[&[f32]]) -> Result<Vec<Vec<f32>>, ErroPassada> {
         let portas = self.porta.matmat(xs)?;
         let cimas = self.cima.matmat(xs)?;
-        let mut ativacoes = Vec::with_capacity(xs.len());
-        for (porta, cima) in portas.iter().zip(&cimas) {
-            if porta.len() != cima.len() {
-                return Err(ErroPassada::Tamanho {
-                    esperado: porta.len(),
-                    recebido: cima.len(),
-                });
-            }
-            let mut ativacao = Vec::with_capacity(porta.len());
-            for (p, c) in porta.iter().zip(cima.iter()) {
-                let silu = p / (1.0 + (-p).exp());
-                ativacao.push(silu * c);
-            }
-            ativacoes.push(ativacao);
-        }
+        let ativacoes = ativar(&portas, &cimas)?;
         let refs: Vec<&[f32]> = ativacoes.iter().map(Vec::as_slice).collect();
         self.baixo.matmat(&refs)
     }
+}
+
+/// `silu(porta) ⊙ cima`, uma saída por palavra.
+fn ativar(portas: &[Vec<f32>], cimas: &[Vec<f32>]) -> Result<Vec<Vec<f32>>, ErroPassada> {
+    let uma = |(porta, cima): (&Vec<f32>, &Vec<f32>)| {
+        if porta.len() != cima.len() {
+            return Err(ErroPassada::Tamanho {
+                esperado: porta.len(),
+                recebido: cima.len(),
+            });
+        }
+        let silu = |p: f32| p / (1.0 + (-p).exp());
+        Ok(porta.iter().zip(cima).map(|(&p, &c)| silu(p) * c).collect())
+    };
+    portas.iter().zip(cimas).map(uma).collect()
 }
 
 /// De onde vêm os especialistas roteados de uma camada: da memória ou do
@@ -275,6 +301,11 @@ impl CamadaMoeQ4k {
     /// `p_i / max(soma dos p escolhidos, 2^-14)`. `x` de tamanho diferente de `dim`
     /// dá erro.
     pub fn escolher(&self, x: &[f32]) -> Result<Vec<(usize, f32)>, ErroPassada> {
+        self.escolher_com(x, 1)
+    }
+
+    /// [`Self::escolher`] com até `tarefas` linhas de execução e o mesmo resultado, bit a bit.
+    fn escolher_com(&self, x: &[f32], tarefas: usize) -> Result<Vec<(usize, f32)>, ErroPassada> {
         if x.len() != self.dim {
             return Err(ErroPassada::Tamanho {
                 esperado: self.dim,
@@ -282,22 +313,33 @@ impl CamadaMoeQ4k {
             });
         }
         let n = self.especialistas.quantos();
-        let mut logits = vec![0.0f32; n];
-        feixe::produtos(
-            x,
-            |i| &self.roteador[i * self.dim..(i + 1) * self.dim],
-            &mut logits,
-        );
+        let logits = paralelo::por_indice(n.div_ceil(LINHAS_DO_ROTEADOR), tarefas, |parte| {
+            let inicio = parte * LINHAS_DO_ROTEADOR;
+            let linhas = &self.roteador[inicio * self.dim..];
+            let mut logits = vec![0.0f32; LINHAS_DO_ROTEADOR.min(n - inicio)];
+            feixe::produtos(x, |i| &linhas[i * self.dim..], &mut logits);
+            Ok(logits)
+        })?
+        .concat();
         let maximo = logits.iter().copied().fold(f32::NEG_INFINITY, f32::max);
         let mut probs: Vec<f32> = logits.iter().map(|l| (l - maximo).exp()).collect();
         let soma = probs.iter().sum::<f32>();
         for p in &mut probs {
             *p /= soma;
         }
+        let (k, k_soma) = match cortar_especialistas() {
+            Some((k1, k2)) if k1 < self.k => (k1, k2.max(k1).min(n)),
+            _ => (self.k, self.k),
+        };
+        // Basta ordenar os primeiros: ninguém olha o resto.
         let mut ordem: Vec<usize> = (0..n).collect();
-        ordem.sort_by(|&a, &b| probs[b].total_cmp(&probs[a]).then_with(|| a.cmp(&b)));
-        let escolhidos = &ordem[..self.k];
-        let soma_escolhidos: f32 = escolhidos.iter().map(|&i| probs[i]).sum();
+        let antes = |&a: &usize, &b: &usize| probs[b].total_cmp(&probs[a]).then(a.cmp(&b));
+        if k_soma < n {
+            ordem.select_nth_unstable_by(k_soma, antes);
+        }
+        ordem[..k_soma].sort_unstable_by(antes);
+        let escolhidos = &ordem[..k];
+        let soma_escolhidos: f32 = ordem[..k_soma].iter().map(|&i| probs[i]).sum();
         let denominador = soma_escolhidos.max(2f32.powi(-14));
         Ok(escolhidos
             .iter()
@@ -314,8 +356,8 @@ impl CamadaMoeQ4k {
     /// Adivinha os especialistas desta camada a partir de `x` (o estado da
     /// camada anterior, como o RouterLookahead do Tundra) e pede à fonte que
     /// os leia antes. Não muda nenhum resultado: só o que já está no cache.
-    pub fn adiantar(&self, x: &[f32]) -> Result<(), ErroPassada> {
-        let escolhidos = self.escolher(x)?;
+    pub fn adiantar(&self, x: &[f32], tarefas: usize) -> Result<(), ErroPassada> {
+        let escolhidos = self.escolher_com(x, tarefas)?;
         let indices: Vec<usize> = escolhidos.iter().map(|&(i, _)| i).collect();
         self.especialistas.adiantar(&indices);
         Ok(())
@@ -397,8 +439,12 @@ impl CamadaMoeQ4k {
         xs: &[&[f32]],
         tarefas: usize,
     ) -> Result<Vec<Vec<f32>>, ErroPassada> {
-        let escolhas = paralelo::em_partes(xs, tarefas, |parte| {
-            parte.iter().map(|x| self.escolher(x)).collect()
+        // Com poucas palavras, divide a conta de cada uma; com muitas, as palavras.
+        let na_fila = xs.len() < tarefas;
+        let (por_palavra, na_conta) = if na_fila { (1, tarefas) } else { (tarefas, 1) };
+        let escolhas = paralelo::em_partes(xs, por_palavra, |parte| {
+            let escolher = |x: &&[f32]| self.escolher_com(x, na_conta);
+            parte.iter().map(escolher).collect()
         })?;
         // Para cada especialista, os tokens que o escolheram (em ordem).
         let n = self.especialistas.quantos();
@@ -411,7 +457,6 @@ impl CamadaMoeQ4k {
         }
         // Com poucas palavras, o compartilhado é mais um na fila dos especialistas; com
         // muitas, seria a tarefa mais longa, então é dividido por palavra.
-        let na_fila = xs.len() < tarefas;
         if na_fila {
             tokens_de[n].extend(0..xs.len());
         }
@@ -465,13 +510,16 @@ impl CamadaMoeQ4k {
         prontos.reverse();
         let mut parciais = vec![Vec::new(); tokens_de.len()];
         let mut calcular = |indices: &[usize]| -> Result<(), ErroPassada> {
+            let entradas =
+                |i: usize| -> Vec<&[f32]> { tokens_de[i].iter().map(|&t| xs[t]).collect() };
             let saidas = paralelo::por_indice(indices.len(), tarefas, |j| {
                 let i = indices[j];
-                let entradas: Vec<&[f32]> = tokens_de[i].iter().map(|&t| xs[t]).collect();
                 if i == n {
-                    self.compartilhado.aplicar_lote(&entradas)
+                    self.compartilhado.aplicar_lote(&entradas(i))
                 } else {
-                    self.especialistas.especialista(i)?.aplicar_lote(&entradas)
+                    self.especialistas
+                        .especialista(i)?
+                        .aplicar_lote(&entradas(i))
                 }
             })?;
             for (&i, saida) in indices.iter().zip(saidas) {

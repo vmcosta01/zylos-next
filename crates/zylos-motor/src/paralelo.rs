@@ -1,21 +1,23 @@
 //! Divide contas independentes entre linhas de execução, sem mudar resultado (81.7).
 
 use std::num::NonZeroUsize;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock, PoisonError};
 use std::thread;
 
+use crate::equipe;
 use crate::passada::ErroPassada;
 
-/// Quantas linhas de execução a máquina oferece (1 se o sistema não souber dizer).
+/// Quantas linhas de execução usar: uma por núcleo físico (1 se o sistema não souber dizer).
+///
+/// Duas no mesmo núcleo disputam a mesma conta: num i5 de 8 núcleos e 12 linhas, escrever com
+/// 12 foi de 7% a 14% mais lento que com 8.
 pub fn tarefas_da_maquina() -> usize {
-    thread::available_parallelism().map_or(1, NonZeroUsize::get)
-}
-
-/// Espera a linha terminar e repassa o pânico dela, se houve.
-fn juntar<T>(linha: thread::ScopedJoinHandle<'_, T>) -> T {
-    linha
-        .join()
-        .unwrap_or_else(|panico| std::panic::resume_unwind(panico))
+    static QUANTAS: OnceLock<usize> = OnceLock::new();
+    *QUANTAS.get_or_init(|| {
+        let linhas = thread::available_parallelism().map_or(1, NonZeroUsize::get);
+        sysinfo::System::physical_core_count().map_or(linhas, |n| n.clamp(1, linhas))
+    })
 }
 
 /// Aplica `f` a partes seguidas de `itens`, com até `tarefas` linhas de execução, e junta
@@ -40,19 +42,12 @@ where
     if linhas == 1 {
         return conferida(itens);
     }
-    let mut partes = itens.chunks(itens.len().div_ceil(linhas));
-    let primeira = partes.next().unwrap_or_default();
-    thread::scope(|escopo| {
-        let outras: Vec<_> = partes
-            .map(|parte| escopo.spawn(|| conferida(parte)))
-            .collect();
-        // Quem chamou também trabalha.
-        let mut saidas = conferida(primeira)?;
-        for linha in outras {
-            saidas.extend(juntar(linha)?);
-        }
-        Ok(saidas)
-    })
+    let partes: Vec<&[T]> = itens.chunks(itens.len().div_ceil(linhas)).collect();
+    let mut saidas = Vec::with_capacity(itens.len());
+    for parte in equipe::cada(partes.len(), linhas, |i| conferida(partes[i])) {
+        saidas.extend(parte?);
+    }
+    Ok(saidas)
 }
 
 /// Calcula `f(i)` para `i` em `0..n`, com até `tarefas` linhas de execução; cada uma pega
@@ -63,34 +58,19 @@ where
     S: Send,
     F: Fn(usize) -> Result<S, ErroPassada> + Sync,
 {
-    let linhas = tarefas.clamp(1, n.max(1));
-    if linhas == 1 {
+    if tarefas.min(n) <= 1 {
         return (0..n).map(f).collect();
     }
-    let proximo = AtomicUsize::new(0);
     let parar = AtomicBool::new(false);
-    let trabalhar = || -> Result<Vec<(usize, S)>, ErroPassada> {
-        let mut feitas = Vec::new();
-        while !parar.load(Ordering::Relaxed) {
-            let i = proximo.fetch_add(1, Ordering::Relaxed);
-            if i >= n {
-                break;
-            }
-            let saida = f(i).inspect_err(|_| parar.store(true, Ordering::Relaxed))?;
-            feitas.push((i, saida));
+    let saidas = equipe::cada(n, tarefas, |i| {
+        if parar.load(Ordering::Relaxed) {
+            return None;
         }
-        Ok(feitas)
-    };
-    let mut feitas = thread::scope(|escopo| {
-        let outras: Vec<_> = (1..linhas).map(|_| escopo.spawn(trabalhar)).collect();
-        let mut feitas = trabalhar()?;
-        for linha in outras {
-            feitas.extend(juntar(linha)?);
-        }
-        Ok::<_, ErroPassada>(feitas)
-    })?;
-    feitas.sort_unstable_by_key(|&(i, _)| i);
-    Ok(feitas.into_iter().map(|(_, saida)| saida).collect())
+        Some(f(i).inspect_err(|_| parar.store(true, Ordering::Relaxed)))
+    });
+    // Só há `None` se houve erro, e é o erro que volta.
+    let feitas: Vec<S> = saidas.into_iter().flatten().collect::<Result<_, _>>()?;
+    Ok(feitas)
 }
 
 /// Aplica `f(i, fatia)` a cada fatia de `largura` valores de `dados`, com até `tarefas`
@@ -114,25 +94,25 @@ where
             .map(|(i, fatia)| f(l * por_linha + i, fatia))
             .collect()
     };
-    let trabalhar = &trabalhar;
-    let mut partes = dados.chunks_mut(por_linha * largura).enumerate();
-    let primeira = partes.next();
-    thread::scope(|escopo| {
-        let outras: Vec<_> = partes
-            .map(|parte| escopo.spawn(move || trabalhar(parte)))
-            .collect();
-        let mut saidas = primeira.map(trabalhar).unwrap_or_default();
-        for linha in outras {
-            saidas.extend(juntar(linha));
-        }
-        saidas
-    })
+    // Cada parte é retirada uma vez, por quem pegou o índice dela.
+    let partes: Vec<_> = dados
+        .chunks_mut(por_linha * largura)
+        .enumerate()
+        .map(|parte| Mutex::new(Some(parte)))
+        .collect();
+    let saidas = equipe::cada(partes.len(), partes.len(), |i| {
+        let parte = partes[i]
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        parte.map(trabalhar).unwrap_or_default()
+    });
+    saidas.into_iter().flatten().collect()
 }
 
 #[cfg(test)]
 mod testes {
     use super::*;
-    use std::sync::Mutex;
 
     fn erro() -> ErroPassada {
         ErroPassada::Tamanho {

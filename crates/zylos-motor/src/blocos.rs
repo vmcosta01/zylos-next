@@ -4,6 +4,7 @@
 //! formato little-endian usado pelo ggml. Os formatos Q8_0, Q4_K e Q6_K são
 //! delegados a `crate::quant::desquantizar`.
 
+use crate::mapa::Dados;
 use std::ops::Range;
 
 use crate::quant::{self, ErroQuant, TipoQuant};
@@ -329,7 +330,7 @@ pub struct MatrizBlocos {
     tipo: TipoBloco,
     linhas: usize,
     colunas: usize,
-    dados: Vec<u8>,
+    dados: Dados,
     /// Número único da matriz (uma cópia guarda o mesmo, pois tem os mesmos
     /// bytes). É por ele que a placa de vídeo acha a sua cópia.
     id: u64,
@@ -344,8 +345,9 @@ impl MatrizBlocos {
         tipo: TipoBloco,
         linhas: usize,
         colunas: usize,
-        dados: Vec<u8>,
+        dados: impl Into<Dados>,
     ) -> Result<Self, ErroBlocos> {
+        let dados = dados.into();
         let Some(bytes_da_linha) = tipo.bytes_da_linha(colunas) else {
             return Err(ErroBlocos::Colunas {
                 colunas,
@@ -369,6 +371,15 @@ impl MatrizBlocos {
     }
 
     /// Número único da matriz (o mesmo nas cópias).
+    /// Se os bytes vêm do arquivo mapeado, deixa o sistema tirá-los da RAM
+    /// (eles voltam do arquivo se forem lidos de novo). Com bytes próprios,
+    /// não faz nada.
+    pub(crate) fn soltar_da_ram(&self) {
+        if let Dados::DoArquivo(fatia) = &self.dados {
+            fatia.soltar();
+        }
+    }
+
     pub fn id(&self) -> u64 {
         self.id
     }

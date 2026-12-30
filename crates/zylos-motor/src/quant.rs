@@ -302,6 +302,24 @@ pub fn quantizar_q8k(x: &[f32]) -> Result<Vec<BlocoQ8K>, ErroQuant> {
             bloco: 256,
         });
     }
+    #[cfg(target_arch = "x86_64")]
+    if is_x86_feature_detected!("avx2") {
+        #[allow(unsafe_code, reason = "chamada à versão AVX2 depois da detecção")]
+        // SAFETY: a CPU tem AVX2, conferido acima.
+        return Ok(unsafe { quantizar_q8k_avx2(x) });
+    }
+    Ok(quantizar_q8k_blocos(x))
+}
+
+/// A mesma conta de [`quantizar_q8k_blocos`], compilada para AVX2.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+fn quantizar_q8k_avx2(x: &[f32]) -> Vec<BlocoQ8K> {
+    quantizar_q8k_blocos(x)
+}
+
+#[inline(always)]
+fn quantizar_q8k_blocos(x: &[f32]) -> Vec<BlocoQ8K> {
     let mut blocos = Vec::with_capacity(x.len() / 256);
     for chunk in x.as_chunks::<256>().0 {
         // Maior valor absoluto, com sinal.
@@ -329,7 +347,7 @@ pub fn quantizar_q8k(x: &[f32]) -> Result<Vec<BlocoQ8K>, ErroQuant> {
         }
         blocos.push(bloco);
     }
-    Ok(blocos)
+    blocos
 }
 
 #[cfg(test)]
@@ -478,6 +496,25 @@ mod testes {
         let mut saida = [0.0f32; 256];
         desquantizar(TipoQuant::Q4K, &bytes, &mut saida).unwrap();
         assert_eq!(saida[0], 0.5);
+    }
+
+    #[test]
+    fn quantizar_igual_com_e_sem_avx2() {
+        // Metades exatas (o maior valor vira ±127) e valores vizinhos delas.
+        let x: Vec<f32> = (0..512u32)
+            .map(|i| match i {
+                0 => 127.0,
+                _ => {
+                    let metade = (i % 253) as f32 / 2.0 * if i % 2 == 0 { 1.0 } else { -1.0 };
+                    f32::from_bits(metade.to_bits() + i % 3)
+                }
+            })
+            .collect();
+        assert_eq!(quantizar_q8k(&x).unwrap(), quantizar_q8k_blocos(&x));
+        assert_eq!(
+            crate::produto_k2::quantizar_q8_0(&x).unwrap(),
+            crate::produto_k2::quantizar_q8_0_blocos(&x)
+        );
     }
 
     #[test]

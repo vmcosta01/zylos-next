@@ -7,7 +7,11 @@ use crate::paralelo;
 use crate::passada::{ErroPassada, MatrizQ4k};
 
 /// Menor pedaço de matriz que compensa mandar para outra linha de execução, em pesos.
-const PESOS_POR_PARTE: usize = 128 * 1024;
+const PESOS_POR_PARTE: usize = 32 * 1024;
+
+/// Pedaços por linha de execução numa matriz dividida: um núcleo lento, ou ocupado com outro
+/// programa, fica com menos pedaços em vez de atrasar todos.
+const PEDACOS_POR_TAREFA: usize = 4;
 
 /// Uma projeção linear: pesos em `f32` ou quantizados em Q4K.
 #[derive(Clone, Debug)]
@@ -138,29 +142,15 @@ impl Linear {
     /// Com muitos vetores, cada linha de execução fica com alguns. Com menos vetores que
     /// linhas de execução (na escrita é 1), uma matriz grande é dividida pelas linhas dela.
     pub fn matmat_com(&self, xs: &[&[f32]], tarefas: usize) -> Result<Vec<Vec<f32>>, ErroPassada> {
-        if let Self::Blocos(m) = self {
-            if crate::acelerador::na_placa(m) {
-                // A placa faz a matriz inteira de uma vez.
-                return self.matmat(xs);
-            }
+        let na_placa = matches!(self, Self::Blocos(m) if crate::acelerador::na_placa(m));
+        // A placa faz a matriz inteira de uma vez.
+        if na_placa {
+            return self.matmat(xs);
         }
-        let partes = tarefas.min(self.linhas() * self.colunas() / PESOS_POR_PARTE);
-        if xs.len() >= tarefas || partes <= 1 {
+        if xs.len() >= tarefas || self.linhas() * self.colunas() < 2 * PESOS_POR_PARTE {
             return paralelo::em_partes(xs, tarefas, |xs| self.matmat(xs));
         }
-        let por_parte = self.linhas().div_ceil(partes);
-        let inicios: Vec<usize> = (0..self.linhas()).step_by(por_parte).collect();
-        let pedacos = paralelo::por_indice(inicios.len(), partes, |i| {
-            let fim = (inicios[i] + por_parte).min(self.linhas());
-            self.matmat_linhas(xs, inicios[i]..fim)
-        })?;
-        let mut saidas: Vec<Vec<f32>> = vec![Vec::with_capacity(self.linhas()); xs.len()];
-        for pedaco in &pedacos {
-            for (saida, parte) in saidas.iter_mut().zip(pedaco) {
-                saida.extend_from_slice(parte);
-            }
-        }
-        Ok(saidas)
+        Ok(varias(&[(self, xs)], tarefas)?.swap_remove(0))
     }
 
     /// `matvec` com até `tarefas` linhas de execução, com o mesmo resultado, bit a bit.
@@ -202,6 +192,63 @@ impl Linear {
             Self::Blocos(m) => Ok(m.matmat_linhas(xs, linhas)?),
         }
     }
+}
+
+/// Várias contas `matmat` independentes ao mesmo tempo, com até `tarefas` linhas de
+/// execução. A saída `i` é idêntica, bit a bit, à de `matmat` com o par `i`.
+///
+/// Cada matriz é cortada pelas linhas dela em pedaços de tamanho parecido, e as linhas de
+/// execução pegam o próximo pedaço livre, de qualquer matriz.
+pub fn varias(
+    contas: &[(&Linear, &[&[f32]])],
+    tarefas: usize,
+) -> Result<Vec<Vec<Vec<f32>>>, ErroPassada> {
+    // Todas na placa: uma ida e volta só para todas.
+    if contas.len() > 1 {
+        let blocos: Option<Vec<_>> = contas
+            .iter()
+            .map(|(m, xs)| match m {
+                Linear::Blocos(b) => Some((b, *xs as &[&[f32]])),
+                _ => None,
+            })
+            .collect();
+        if let Some(juntas) = blocos.and_then(|b| crate::acelerador::tentar_juntas(&b)) {
+            return Ok(juntas);
+        }
+    }
+    let peso = |(m, xs): &(&Linear, &[&[f32]])| m.linhas() * m.colunas() * xs.len();
+    let total: usize = contas.iter().map(peso).sum();
+    let alvo = (total / (tarefas.max(1) * PEDACOS_POR_TAREFA)).max(PESOS_POR_PARTE);
+    let mut pedacos: Vec<(usize, Range<usize>)> = Vec::new();
+    for (i, conta) in contas.iter().enumerate() {
+        let linhas = conta.0.linhas();
+        // A placa faz a matriz inteira de uma vez.
+        let inteira = matches!(conta.0, Linear::Blocos(m) if crate::acelerador::na_placa(m));
+        let partes = if inteira {
+            1
+        } else {
+            peso(conta).div_ceil(alvo).max(1)
+        };
+        let passo = linhas.div_ceil(partes).max(1);
+        for inicio in (0..linhas).step_by(passo) {
+            pedacos.push((i, inicio..(inicio + passo).min(linhas)));
+        }
+    }
+    let feitos = paralelo::por_indice(pedacos.len(), tarefas, |j| {
+        let (i, linhas) = &pedacos[j];
+        let (matriz, xs) = contas[*i];
+        matriz.matmat_linhas(xs, linhas.clone())
+    })?;
+    let mut saidas: Vec<Vec<Vec<f32>>> = contas
+        .iter()
+        .map(|(m, xs)| vec![Vec::with_capacity(m.linhas()); xs.len()])
+        .collect();
+    for ((i, _), feito) in pedacos.iter().zip(&feitos) {
+        for (saida, parte) in saidas[*i].iter_mut().zip(feito) {
+            saida.extend_from_slice(parte);
+        }
+    }
+    Ok(saidas)
 }
 
 #[cfg(test)]

@@ -13,8 +13,9 @@
 //! aceitas, a atenção corta o cache). O cache próprio da camada MTP é cortado
 //! de volta quando o rascunho erra e refeito com os fluxos verdadeiros do tronco.
 
-use crate::atencao::CacheKvMotor;
+use crate::atencao::{self, CacheKvMotor};
 use crate::hiperconexoes::{self, PesosHcMotor};
+use crate::leitura::por_camada;
 use crate::linear::Linear;
 use crate::lote;
 use crate::passada::ErroPassada;
@@ -62,6 +63,11 @@ impl EstadoMtpMotor {
     pub fn zerar(&mut self) {
         self.kv.limpar();
     }
+
+    /// Fica só com as `posicoes` primeiras entradas do cache (corta rascunhos).
+    pub fn cortar(&mut self, posicoes: usize) {
+        self.kv.cortar(posicoes);
+    }
 }
 
 /// Saída de um passo da camada MTP.
@@ -102,6 +108,21 @@ pub fn passo_mtp(
     posicao: usize,
     com_logits: bool,
 ) -> Result<SaidaMtp, ErroPassada> {
+    passo_mtp_com(m, p, e, token, h, posicao, com_logits, 1)
+}
+
+/// [`passo_mtp`] com até `tarefas` linhas de execução e o mesmo resultado, bit a bit.
+#[allow(clippy::too_many_arguments, reason = "pesos e estados vêm em partes")]
+pub fn passo_mtp_com(
+    m: &ModeloMotor,
+    p: &PesosMtpMotor,
+    e: &mut EstadoMtpMotor,
+    token: usize,
+    h: &[f32],
+    posicao: usize,
+    com_logits: bool,
+    tarefas: usize,
+) -> Result<SaidaMtp, ErroPassada> {
     let (dim, hc) = (m.dim, m.hc);
     let tamanho = hc.checked_mul(dim).ok_or(ErroPassada::Tamanho {
         esperado: dim,
@@ -138,42 +159,36 @@ pub fn passo_mtp(
         });
     }
     // Só atenção: o corte do rascunho volta o cache KV, não um estado GDN.
-    if !matches!(p.camada.mistura, MisturaMotor::Atencao(_)) || p.camada.ple.is_some() {
+    let (MisturaMotor::Atencao(atencao), None) = (&p.camada.mistura, &p.camada.ple) else {
         return Err(ErroPassada::Tamanho {
             esperado: 0,
             recebido: 1,
         });
-    }
+    };
     let emb = m.embedding(token)?;
     let emb = emb.as_slice();
     // 1-3. [enorm(e) ; hnorm(h)_s] projetado por fluxo.
     let e_norm = rms_norm(emb, &p.enorm, p.eps);
-    let mut res_hc = vec![0.0f32; tamanho];
-    let mut entrada = vec![0.0f32; 2 * dim];
-    entrada[..dim].copy_from_slice(&e_norm);
-    for s in 0..hc {
-        let faixa = s * dim..(s + 1) * dim;
-        let h_norm = rms_norm(&h[faixa.clone()], &p.hnorm[faixa.clone()], p.eps);
-        entrada[dim..].copy_from_slice(&h_norm);
-        res_hc[faixa].copy_from_slice(&p.eh_proj.matvec(&entrada)?);
-    }
+    let entradas: Vec<Vec<f32>> = h
+        .chunks(dim)
+        .zip(p.hnorm.chunks(dim))
+        .map(|(h, w)| [e_norm.as_slice(), &rms_norm(h, w, p.eps)].concat())
+        .collect();
+    let entradas: Vec<&[f32]> = entradas.iter().map(Vec::as_slice).collect();
+    let res_hc = p.eh_proj.matmat_com(&entradas, tarefas)?.concat();
     // 4. A camada, com o estado próprio.
-    let mut marcas = Vec::with_capacity(2);
-    tronco::rodar_camada(
-        &p.camada,
-        None,
-        Some(&mut e.kv),
-        None,
-        None,
-        &mut res_hc,
-        posicao,
-        &mut marcas,
-        None,
-    )?;
+    let mut res = [res_hc];
+    por_camada(&p.camada.hc_atencao, &mut res, tarefas, |xs| {
+        atencao::passo_lote(atencao, &mut e.kv, xs, posicao, tarefas)
+    })?;
+    por_camada(&p.camada.hc_ffn, &mut res, tarefas, |xs| {
+        p.camada.moe.aplicar_lote_com(xs, tarefas)
+    })?;
+    let [res_hc] = res;
     // 6. Cabeça MTP -> cabeça de logits compartilhada.
     let logits = if com_logits {
-        let (cur, _inject) = hiperconexoes::misturar_entrada(&p.hc_cabeca, &res_hc)?;
-        Some(m.lm_head.matvec(&cur)?)
+        let (cur, _) = hiperconexoes::misturar_entrada_com(&p.hc_cabeca, &res_hc, tarefas)?;
+        m.lm_head.matmat_com(&[&cur], tarefas)?.pop()
     } else {
         None
     };
@@ -422,7 +437,7 @@ pub fn gerar_com_mtp(
 }
 
 #[cfg(test)]
-mod testes {
+pub(crate) mod testes {
     use super::*;
     use crate::tronco::testes::{do_gabarito, miniatura_teste, ple_emb_fixo, quantizar};
 
@@ -434,7 +449,7 @@ mod testes {
 
     /// Camada MTP de teste: cópia da primeira camada de atenção do tronco, sem
     /// PLE, com projeção sorteada por LCG.
-    fn mtp(m: &ModeloMotor) -> PesosMtpMotor {
+    pub(crate) fn mtp(m: &ModeloMotor) -> PesosMtpMotor {
         let mut camada = m
             .camadas
             .iter()

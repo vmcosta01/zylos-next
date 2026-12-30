@@ -42,9 +42,9 @@ impl GravadoNoDia {
         }
     }
 
-    /// Bytes gravados no dia `hoje`.
+    /// Bytes gravados no dia `hoje`. Se o relógio voltou, a conta continua.
     pub(crate) fn bytes(&self, hoje: u64) -> u64 {
-        if self.dia == hoje {
+        if hoje <= self.dia {
             self.bytes
         } else {
             0
@@ -91,7 +91,8 @@ mod testes {
         let mut conta = GravadoNoDia::abrir(arquivo.clone(), 100);
         assert_eq!(conta.bytes(7), 60);
         conta.reservar(40, 7).unwrap();
-        // No dia seguinte a conta recomeça.
+        // O relógio que volta não zera a conta; no dia seguinte ela recomeça.
+        assert_eq!(conta.bytes(6), 100);
         assert_eq!(conta.bytes(8), 0);
         conta.reservar(100, 8).unwrap();
         fs::remove_file(&arquivo).unwrap();

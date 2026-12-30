@@ -10,7 +10,7 @@ use std::ops::Range;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use crate::blocos::{ErroBlocos, MatrizBlocos, TipoBloco};
-use crate::quant::quantizar_q8k;
+use crate::quant::{quantizar_q8k, BlocoQ8K};
 use crate::{produto, produto_bf16, produto_k, produto_k2};
 
 static LIGADA: AtomicBool = AtomicBool::new(false);
@@ -75,37 +75,77 @@ fn calcular(
     linhas: Range<usize>,
 ) -> Result<Vec<Vec<f32>>, ErroBlocos> {
     let erro = |e: String| ErroBlocos::Conta(e);
-    let mut saidas = Vec::with_capacity(xs.len());
-    for x in xs {
-        let mut saida = Vec::with_capacity(linhas.len());
-        if m.tipo() == TipoBloco::Bf16 {
-            for i in linhas.clone() {
-                let v = produto_bf16::produto_bf16_f32(m.bytes_da_linha_crua(i)?, x)
-                    .map_err(|e| erro(e.to_string()))?;
-                saida.push(v);
-            }
-        } else if m.tipo() == TipoBloco::Q8_0 {
-            let ativ = produto_k2::quantizar_q8_0(x).map_err(|e| erro(e.to_string()))?;
-            for i in linhas.clone() {
-                let v = produto_k2::produto_q8_0_q8_0(m.bytes_da_linha_crua(i)?, &ativ)
-                    .map_err(|e| erro(e.to_string()))?;
-                saida.push(v);
-            }
-        } else {
-            let ativ = quantizar_q8k(x).map_err(|e| erro(e.to_string()))?;
-            for i in linhas.clone() {
+    let mut saidas = vec![Vec::with_capacity(linhas.len()); xs.len()];
+    // Linha por fora e vetores por dentro: cada linha de pesos sai da RAM uma vez
+    // para todos os vetores (fica no cache entre eles). Cada produto é o mesmo de
+    // antes, então o resultado não muda.
+    match m.tipo() {
+        TipoBloco::Bf16 => {
+            for i in linhas {
                 let pesos = m.bytes_da_linha_crua(i)?;
-                let v = match m.tipo() {
-                    TipoBloco::Q4K => produto::produto_q4k_q8k(pesos, &ativ),
-                    TipoBloco::Q5K => produto_k::produto_q5k_q8k(pesos, &ativ),
-                    TipoBloco::Q6K => produto_k2::produto_q6k_q8k(pesos, &ativ),
-                    _ => produto_k::produto_iq4xs_q8k(pesos, &ativ),
+                for (x, saida) in xs.iter().zip(&mut saidas) {
+                    let v = produto_bf16::produto_bf16_f32(pesos, x)
+                        .map_err(|e| erro(e.to_string()))?;
+                    saida.push(v);
                 }
-                .map_err(|e| erro(e.to_string()))?;
-                saida.push(v);
             }
         }
-        saidas.push(saida);
+        TipoBloco::Q8_0 => {
+            let ativs = xs
+                .iter()
+                .map(|x| produto_k2::quantizar_q8_0(x).map_err(|e| erro(e.to_string())))
+                .collect::<Result<Vec<_>, _>>()?;
+            for i in linhas {
+                let pesos = m.bytes_da_linha_crua(i)?;
+                for (ativ, saida) in ativs.iter().zip(&mut saidas) {
+                    let v = produto_k2::produto_q8_0_q8_0(pesos, ativ)
+                        .map_err(|e| erro(e.to_string()))?;
+                    saida.push(v);
+                }
+            }
+        }
+        tipo => {
+            let ativs = xs
+                .iter()
+                .map(|x| quantizar_q8k(x).map_err(|e| erro(e.to_string())))
+                .collect::<Result<Vec<_>, _>>()?;
+            let refs: Vec<&[BlocoQ8K]> = ativs.iter().map(Vec::as_slice).collect();
+            let mut juntos = [0.0f32; 4];
+            for i in linhas {
+                let pesos = m.bytes_da_linha_crua(i)?;
+                let mut v0 = 0;
+                // Até 4 vetores por vez abrem o bloco de pesos uma vez só.
+                while v0 < refs.len() {
+                    let grupo = &refs[v0..(v0 + 4).min(refs.len())];
+                    let saida_grupo = &mut juntos[..grupo.len()];
+                    let feito = grupo.len() > 1
+                        && match tipo {
+                            TipoBloco::Q4K => {
+                                produto::produto_q4k_q8k_varios(pesos, grupo, saida_grupo)
+                            }
+                            TipoBloco::Q6K => {
+                                produto_k2::produto_q6k_q8k_varios(pesos, grupo, saida_grupo)
+                            }
+                            _ => produto_k::produto_varios_k(tipo, pesos, grupo, saida_grupo),
+                        };
+                    if !feito {
+                        for (k, ativ) in grupo.iter().enumerate() {
+                            saida_grupo[k] = match tipo {
+                                TipoBloco::Q4K => produto::produto_q4k_q8k(pesos, ativ),
+                                TipoBloco::Q5K => produto_k::produto_q5k_q8k(pesos, ativ),
+                                TipoBloco::Q6K => produto_k2::produto_q6k_q8k(pesos, ativ),
+                                _ => produto_k::produto_iq4xs_q8k(pesos, ativ),
+                            }
+                            .map_err(|e| erro(e.to_string()))?;
+                        }
+                    }
+                    for (k, &v) in saida_grupo.iter().enumerate() {
+                        saidas[v0 + k].push(v);
+                    }
+                    v0 += grupo.len();
+                }
+            }
+        }
     }
     Ok(saidas)
 }
