@@ -150,6 +150,9 @@ struct Cli {
     /// `--rapido false` desliga o padrão do bot
     #[arg(long, num_args = 0..=1, default_missing_value = "true")]
     rapido: Option<bool>,
+    /// Começa com o resumo desta execução ou conversa sua que já terminou
+    #[arg(long, value_name = "ID")]
+    a_partir_de: Option<String>,
 
     #[command(subcommand)]
     command: Option<Commands>,
@@ -690,7 +693,10 @@ fn precisa_gateway(c: &Commands) -> bool {
             // `mcp` com ação só mexe em arquivos e no próprio conector; sem ação, é o servidor.
             | Commands::Mcp(mcp::ArgsMcp { acao: Some(_), .. })
             | Commands::Entrevistar { .. }
-            | Commands::Automatizar { .. }
+            | Commands::Automatizar {
+                action: automatizar::AutomatizarAcao::Perguntas
+                    | automatizar::AutomatizarAcao::Mapa { .. },
+            }
             // F60.7/F60.8: ver, revisar e a pilha das regras do projeto só leem a pasta.
             | Commands::Instrucoes {
                 action: instrucoes::InstrucoesAcao::Ver { .. }
@@ -798,6 +804,7 @@ async fn principal() -> Result<()> {
             modelo: cli.modelo,
             objetivo: cli.objetivo,
             rapido: cli.rapido,
+            a_partir_de: cli.a_partir_de,
             texto_pronto: false,
         };
         std::process::exit(sem_tela::rodar(&gateway_url, o, cli.saida).await);
@@ -1050,7 +1057,9 @@ async fn principal() -> Result<()> {
             resumo::rodar(&gateway_url, cli.format == "json", meses).await?
         }
         Commands::Lote { action } => lote::rodar(action, cli.format == "json")?,
-        Commands::Automatizar { action } => automatizar::rodar(action, cli.format == "json")?,
+        Commands::Automatizar { action } => {
+            automatizar::rodar(&gateway_url, action, cli.format == "json").await?
+        }
         Commands::Entrevistar {
             nome,
             descricao,
