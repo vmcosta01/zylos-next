@@ -92,6 +92,7 @@ nem para transcrição de vídeo.
 | 93.2 | `video.editar`: corta, junta, legenda, troca o som e muda formato ou tamanho; grava sempre um arquivo novo | `crates/zylos-ferramentas/src/video/editar.rs` |
 | 93.3 | `blender.criar` (roteiro vira imagem e arquivo 3D) e `godot.rodar` (roda o jogo sem janela, mostra os erros com a linha e exporta), presos e sem rede | `crates/zylos-ferramentas/src/criacao.rs`, `criacao/` |
 | 93.25 | `blender.criar` confere a peça: medidas, volume, malha fechada e pedaços soltos | `crates/zylos-ferramentas/src/criacao/pecas.rs`, `blender_epilogo.py`; skill `skills/pecas-3d` |
+| 93.33 a 93.35 | `blender.criar` abre de novo o arquivo salvo e diz o que faltou, faz prévia de quatro lados (`quatro_lados`) e altera um modelo pronto (`partir_de`) | `crates/zylos-ferramentas/src/criacao/blender.rs`, `blender_ler.py`, `blender_prologo.py`, `blender_epilogo.py` |
 | 93.26 | `godot.rodar` com `foto` mostra a tela do jogo (só no Windows) e avisa quando falta o Jolt | `crates/zylos-ferramentas/src/criacao/godot.rs` |
 | 93.27 | `blender.compactar`: .glb menor para a web, ou com menos triângulos para o Godot | `crates/zylos-ferramentas/src/criacao/compactar.rs` |
 | 93.28 | `sculta.criar`: peça exata em .stl, .3mf, .step, .glb ou .obj | `crates/zylos-ferramentas/src/criacao/sculta.rs`; skill `skills/sculta` |

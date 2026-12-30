@@ -31,6 +31,57 @@ impl Peca {
     }
 }
 
+/// O que o arquivo 3D salvo não levou da cena.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub(super) struct Arquivo {
+    /// Peças da cena que não estão no arquivo.
+    faltam: Vec<String>,
+    /// Materiais que perderam a cor.
+    cores: Vec<String>,
+    /// Triângulos no arquivo e na cena, quando falta parte e não dá para saber qual.
+    triangulos: Option<[u64; 2]>,
+    /// Por que o arquivo não abriu de novo.
+    erro: Option<String>,
+}
+
+pub(super) fn fora_do_arquivo(a: &Arquivo) -> String {
+    let citar = |nomes: &[String]| {
+        let resto = nomes.len().saturating_sub(MAX_CITADAS);
+        let mut t = nomes[..nomes.len() - resto].join(", ");
+        if resto > 0 {
+            t.push_str(&format!(" e mais {resto}"));
+        }
+        t
+    };
+    let mut texto = String::new();
+    if let Some(erro) = &a.erro {
+        texto.push_str(&format!(
+            "\nNão consegui abrir de novo o arquivo salvo, então não sei se ele está inteiro: {erro}"
+        ));
+    }
+    if !a.faltam.is_empty() {
+        texto.push_str(&format!(
+            "\nFicou de fora do arquivo: {}. Peça escondida não vai em todo formato: se ela faz \
+             parte do modelo, mostre-a no roteiro e gere de novo com outro nome.",
+            citar(&a.faltam)
+        ));
+    }
+    if let Some([arquivo, cena]) = a.triangulos {
+        texto.push_str(&format!(
+            "\nO arquivo saiu com {arquivo} triângulos e a cena tem {cena}: falta parte do modelo."
+        ));
+    }
+    if !a.cores.is_empty() {
+        texto.push_str(&format!(
+            "\nPerdeu a cor no arquivo: {}. O formato só guarda cor lisa ou imagem ligada a \
+             `Base Color` no Principled BSDF. Use uma cor lisa ou grave a cor numa imagem (bake).",
+            citar(&a.cores)
+        ));
+    }
+    texto
+}
+
 /// O que o bot lê depois de exportar. Só informa: plano, tecido e cenário são abertos de
 /// propósito, e quem sabe se a peça devia ser uma só é quem pediu.
 pub(super) fn conferencia(pecas: &[Peca], modelo: Option<&str>) -> String {
@@ -109,6 +160,21 @@ mod testes {
         assert!(t.contains("uma peça só") && t.contains("1 mm"), "{t}");
         let t = conferencia(&[peca(1, 0, -3.0)], None);
         assert!(t.contains("viradas para dentro, volume 3"), "{t}");
+    }
+
+    #[test]
+    fn o_que_ficou_de_fora_e_dito_pelo_nome() {
+        assert_eq!(fora_do_arquivo(&Arquivo::default()), "");
+        let a: Arquivo = serde_json::from_str(
+            r#"{"faltam":["a","b","c","d","e","f","g","h","i"],"cores":["Madeira"]}"#,
+        )
+        .unwrap();
+        let t = fora_do_arquivo(&a);
+        assert!(t.contains("de fora do arquivo: a, b"), "{t}");
+        assert!(t.contains("h e mais 1."), "{t}");
+        assert!(t.contains("Perdeu a cor no arquivo: Madeira."), "{t}");
+        let a: Arquivo = serde_json::from_str(r#"{"triangulos":[12,24]}"#).unwrap();
+        assert!(fora_do_arquivo(&a).contains("12 triângulos e a cena tem 24"));
     }
 
     #[test]

@@ -41,6 +41,17 @@ def booleano(alvo, outro, operacao):
     bpy.data.objects.remove(outro)
 ```
 
+## Alterar um modelo pronto
+
+- `partir_de` abre o .glb, .stl, .obj, .fbx ou .blend antes do roteiro. O original não muda; o resultado sai em `modelo`, com outro nome.
+- Ache a peça pelo que ela é, e não por um nome adivinhado: imprima `[(o.name, tuple(o.dimensions)) for o in bpy.data.objects]` numa primeira passada.
+- Não chame `read_factory_settings` nem apague tudo no começo do roteiro: isso joga fora o modelo.
+
+## Cor que chega ao arquivo
+
+- .glb, .obj e .fbx guardam cor lisa no `Base Color` do Principled BSDF ou uma imagem ligada a ele. Ruído, rampa e outros nós de conta só aparecem na `imagem`; no arquivo, a peça sai sem cor.
+- .stl não guarda cor nenhuma.
+
 ## Modelo para jogo
 
 - Página da web: `blender.compactar` com `para: "web"` deixa o .glb bem menor. No three.js, ligue o `MeshoptDecoder` no `GLTFLoader`.
@@ -66,7 +77,8 @@ A ferramenta devolve as medidas e o estado de cada peça.
 - Compare as três medidas com o pedido, uma por uma. O volume ajuda a achar furo que não furou.
 - "pedaços soltos" ou "malha não fecha" numa peça que devia ser uma só é defeito: volte aos passos 1 a 4.
 - Plano, folha e tecido são abertos de propósito, e um cenário tem vários objetos.
-- Medida certa não prova forma certa: peça também a `imagem` e olhe.
+- Medida certa não prova forma certa: peça também a `imagem` com `quatro_lados` e olhe cada vista. Ela é rápida; a `imagem` comum fica para o fim, com a câmera e a luz do roteiro.
+- "Ficou de fora do arquivo" ou "Perdeu a cor" quer dizer que o arquivo não é igual à cena: conserte, ou conte à pessoa. Ferramenta de corte escondida pode ficar de fora; melhor apagá-la.
 - Não diga que a peça está pronta com um defeito desses em aberto: conte à pessoa.
 
 Em .stl, cada 1 vira 1 mm no fatiador. Peça de 4 cm sai com 40, e não com 0.04.

@@ -1,14 +1,14 @@
-# Roda depois do roteiro do bot: exporta o modelo e fotografa a cena.
-import json
+
+
+# Roda depois do roteiro do bot: exporta o modelo, fotografa a cena e confere o arquivo.
+import array
 import math
-import os
-import sys
+import struct
+import tempfile
 
 import bmesh
-import bpy
 from mathutils import Vector
 
-pedido = json.loads(sys.argv[sys.argv.index("--") + 1])
 cena = bpy.context.scene
 bpy.context.view_layer.update()
 objetos = [o for o in cena.objects if o.type in {"MESH", "CURVE", "FONT", "SURFACE", "META"}]
@@ -22,6 +22,9 @@ def conferir(objeto, cena_avaliada):
     malha = avaliado.to_mesh()
     if malha is None or not malha.polygons:
         return None
+    triangulos = sum(len(f.vertices) - 2 for f in malha.polygons)
+    usados = {f.material_index for f in malha.polygons}
+    materiais = [m.name for i, m in enumerate(malha.materials) if m and i in usados]
     bm = bmesh.new()
     bm.from_mesh(malha)
     bm.transform(objeto.matrix_world)
@@ -51,17 +54,60 @@ def conferir(objeto, cena_avaliada):
         "abertas": sum(len(a.link_faces) != 2 for a in bm.edges if a.link_faces),
         "tamanho": tamanho,
         "volume": bm.calc_volume(signed=True),
+        "escondida": objeto.hide_render or not objeto.visible_get(),
+        "triangulos": triangulos,
+        "materiais": materiais,
     }
     bm.free()
     return peca
 
 
-modelo = pedido["modelo"]
-if modelo:
-    cena_avaliada = bpy.context.evaluated_depsgraph_get()
-    pecas = [p for p in (conferir(o, cena_avaliada) for o in objetos) if p]
-    print("\nzylos-pecas " + json.dumps(pecas), flush=True)
-    ext = os.path.splitext(modelo)[1].lower()
+def cor(material):
+    """A cor que se vê: "imagem", "calculada" por nós, ou os três números. None: não dá para saber."""
+    if not material.use_nodes:
+        return tuple(material.diffuse_color)[:3]
+    saida = next((n for n in material.node_tree.nodes if n.type == "OUTPUT_MATERIAL" and n.is_active_output), None)
+    if saida is None or not saida.inputs["Surface"].links:
+        return None
+    superficie = saida.inputs["Surface"].links[0].from_node
+    # O .glb guarda a cor da luz noutro campo.
+    if superficie.type == "EMISSION":
+        return None
+    entradas = superficie.inputs
+    entrada = entradas.get("Base Color") or entradas.get("Color")
+    if entrada is None:
+        return None
+    if not entrada.links:
+        return tuple(entrada.default_value)[:3]
+    # Há imagem em algum ponto do caminho até a cor?
+    fila, vistos = [entrada.links[0].from_node], set()
+    while fila:
+        no = fila.pop()
+        if no in vistos:
+            continue
+        vistos.add(no)
+        if no.type == "TEX_IMAGE":
+            return "imagem"
+        # Cor pintada nos pontos muda de lugar no arquivo, e grupo esconde o que tem dentro.
+        if no.type in {"VERTEX_COLOR", "ATTRIBUTE", "GROUP"}:
+            return None
+        fila.extend(l.from_node for e in no.inputs for l in e.links)
+    if entrada.links[0].from_node.type == "RGB":
+        return tuple(entrada.links[0].from_node.outputs[0].default_value)[:3]
+    return "calculada"
+
+
+def cor_mudou(antes, depois):
+    if antes is None or depois is None:
+        return False
+    if isinstance(antes, str) or isinstance(depois, str):
+        # Imagem ou conta que virou cor lisa foi perdida.
+        return isinstance(antes, str) and not isinstance(depois, str)
+    return any(abs(a - b) > 0.05 for a, b in zip(antes, depois))
+
+
+def exportar(modelo):
+    ext = extensao(modelo)
     if ext == ".glb":
         bpy.ops.export_scene.gltf(filepath=modelo, export_format="GLB")
     elif ext == ".fbx":
@@ -75,52 +121,147 @@ if modelo:
     else:
         bpy.ops.export_mesh.stl(filepath=modelo)
 
-if not pedido["imagem"]:
-    sys.exit(0)
 
-cameras = [o for o in cena.objects if o.type == "CAMERA"]
-if cameras:
-    cena.camera = cena.camera or cameras[0]
-else:
+def no_arquivo(modelo, pecas, cores):
+    """Lê o arquivo salvo e diz o que ficou de fora. Apaga a cena: é a última coisa a fazer."""
+    if extensao(modelo) == ".stl":
+        # O .stl é uma malha só, sem nomes: sobra contar os triângulos.
+        with open(modelo, "rb") as f:
+            lidos = struct.unpack("<I", f.read(84)[80:])[0]
+        if lidos >= sum(p["triangulos"] for p in pecas):
+            return {}
+        visiveis = sum(p["triangulos"] for p in pecas if not p["escondida"])
+        if lidos == visiveis:
+            return {"faltam": [p["nome"] for p in pecas if p["escondida"]]}
+        return {"triangulos": [lidos, sum(p["triangulos"] for p in pecas)]}
+    cena_vazia()
+    ler(modelo)
+    # O .obj troca espaço por sublinhado.
+    igual = lambda nome: nome.replace(" ", "_")
+    nomes = {igual(o.name) for o in bpy.data.objects}
+    depois = {igual(m.name): cor(m) for m in bpy.data.materials}
+    faltam = [p["nome"] for p in pecas if igual(p["nome"]) not in nomes]
+    levados = {m for p in pecas if p["nome"] not in faltam for m in p["materiais"]}
+    return {
+        "faltam": faltam,
+        "cores": sorted(m for m in levados if cor_mudou(cores[m], depois.get(igual(m)))),
+    }
+
+
+def mirar(camera, objetos, direcao, largura, altura):
+    """Põe a câmera na direção pedida, com os objetos inteiros no quadro."""
     cantos = [o.matrix_world @ Vector(c) for o in objetos if not o.hide_render for c in o.bound_box] or [Vector()]
     menor = Vector(min(c[i] for c in cantos) for i in range(3))
     maior = Vector(max(c[i] for c in cantos) for i in range(3))
     centro = (menor + maior) / 2
     raio = max((maior - menor).length / 2, 0.01)
-    dados = bpy.data.cameras.new("Câmera")
-    largura, altura = pedido["largura"], pedido["altura"]
     # `angle` vale para o lado maior da imagem; quem corta a cena é o lado menor.
-    menor_angulo = 2 * math.atan(math.tan(dados.angle / 2) * min(largura, altura) / max(largura, altura))
-    distancia = raio / math.sin(menor_angulo / 2)
-    dados.clip_start = distancia / 1000
-    dados.clip_end = distancia + raio * 4
-    cena.camera = bpy.data.objects.new("Câmera", dados)
-    cena.collection.objects.link(cena.camera)
-    cena.camera.location = centro + Vector((1, -1.4, 0.9)).normalized() * distancia
-    cena.camera.rotation_euler = (centro - cena.camera.location).to_track_quat("-Z", "Y").to_euler()
+    angulo = 2 * math.atan(math.tan(camera.data.angle / 2) * min(largura, altura) / max(largura, altura))
+    distancia = raio / math.sin(angulo / 2)
+    camera.data.clip_start = distancia / 1000
+    camera.data.clip_end = distancia + raio * 4
+    camera.location = centro + Vector(direcao).normalized() * distancia
+    camera.rotation_euler = (centro - camera.location).to_track_quat("-Z", "Y").to_euler()
 
-if not any(o.type == "LIGHT" for o in cena.objects):
-    sol = bpy.data.objects.new("Sol", bpy.data.lights.new("Sol", "SUN"))
+
+def novo(nome, dados):
+    objeto = bpy.data.objects.new(nome, dados)
+    cena.collection.objects.link(objeto)
+    return objeto
+
+
+def novo_sol():
+    sol = novo("Sol", bpy.data.lights.new("Sol", "SUN"))
     sol.data.energy = 3
-    sol.rotation_euler = (math.radians(50), math.radians(10), math.radians(20))
-    cena.collection.objects.link(sol)
-if cena.world is None:
+    return sol
+
+
+def novo_mundo():
     cena.world = bpy.data.worlds.new("Mundo")
     cena.world.use_nodes = True
     fundo = cena.world.node_tree.nodes["Background"]
     fundo.inputs["Color"].default_value = (0.8, 0.8, 0.8, 1)
     fundo.inputs["Strength"].default_value = 0.5
 
-cena.render.engine = "CYCLES"
-cena.cycles.device = "CPU"
-cena.cycles.samples = 64
-cena.cycles.time_limit = 600
-# Algumas compilações do Blender vêm sem o removedor de ruído, e aí o render falha.
-import _cycles
-cena.cycles.use_denoising = getattr(_cycles, "with_openimagedenoise", False)
-cena.render.resolution_x = pedido["largura"]
-cena.render.resolution_y = pedido["altura"]
-cena.render.resolution_percentage = 100
-cena.render.image_settings.file_format = "PNG"
-cena.render.filepath = pedido["imagem"]
-bpy.ops.render.render(write_still=True)
+
+def renderizar(caminho, largura, altura, amostras):
+    cena.render.engine = "CYCLES"
+    cena.cycles.device = "CPU"
+    cena.cycles.samples = amostras
+    cena.cycles.time_limit = 600
+    # Algumas compilações do Blender vêm sem o removedor de ruído, e aí o render falha.
+    import _cycles
+    cena.cycles.use_denoising = getattr(_cycles, "with_openimagedenoise", False)
+    cena.render.resolution_x = largura
+    cena.render.resolution_y = altura
+    cena.render.resolution_percentage = 100
+    cena.render.image_settings.file_format = "PNG"
+    cena.render.filepath = caminho
+    bpy.ops.render.render(write_still=True)
+
+
+def fotografar(caminho, largura, altura):
+    cameras = [o for o in cena.objects if o.type == "CAMERA"]
+    if cameras:
+        cena.camera = cena.camera or cameras[0]
+    else:
+        cena.camera = novo("Câmera", bpy.data.cameras.new("Câmera"))
+        mirar(cena.camera, objetos, (1, -1.4, 0.9), largura, altura)
+    if not any(o.type == "LIGHT" for o in cena.objects):
+        novo_sol().rotation_euler = (math.radians(50), math.radians(10), math.radians(20))
+    if cena.world is None:
+        novo_mundo()
+    renderizar(caminho, largura, altura, 64)
+
+
+def quatro_lados(caminho, largura, altura):
+    """Frente e direita em cima, topo e inclinada embaixo, com luz própria em cada vista."""
+    largura, altura = largura // 2, altura // 2
+    for o in cena.objects:
+        if o.type == "LIGHT":
+            o.hide_render = True
+    cena.camera = novo("Câmera", bpy.data.cameras.new("Câmera"))
+    sol = novo_sol()
+    novo_mundo()
+    folha = array.array("f", bytes(largura * altura * 4 * 4 * 4))
+    # O Blender guarda a linha de baixo primeiro.
+    vistas = [((0, -1, 0), 0, 1), ((1, 0, 0), 1, 1), ((0, -0.001, 1), 0, 0), ((1, -1.4, 0.9), 1, 0)]
+    with tempfile.TemporaryDirectory(dir=os.path.dirname(caminho)) as pasta:
+        for i, (direcao, coluna, fileira) in enumerate(vistas):
+            mirar(cena.camera, objetos, direcao, largura, altura)
+            # A luz vem de cima do ombro de quem olha.
+            sol.rotation_euler = cena.camera.rotation_euler
+            sol.rotation_euler.rotate_axis("X", math.radians(-25))
+            sol.rotation_euler.rotate_axis("Y", math.radians(-25))
+            vista = os.path.join(pasta, f"{i}.png")
+            renderizar(vista, largura, altura, 16)
+            imagem = bpy.data.images.load(vista)
+            pontos = array.array("f", bytes(largura * altura * 4 * 4))
+            imagem.pixels.foreach_get(pontos)
+            bpy.data.images.remove(imagem)
+            passo = largura * 4
+            for y in range(altura):
+                inicio = ((fileira * altura + y) * 2 + coluna) * passo
+                folha[inicio:inicio + passo] = pontos[y * passo:(y + 1) * passo]
+    imagem = bpy.data.images.new("Folha", largura * 2, altura * 2)
+    imagem.pixels.foreach_set(folha)
+    imagem.filepath_raw = caminho
+    imagem.file_format = "PNG"
+    imagem.save()
+
+
+modelo, pecas = pedido["modelo"], []
+if modelo:
+    cena_avaliada = bpy.context.evaluated_depsgraph_get()
+    pecas = [p for p in (conferir(o, cena_avaliada) for o in objetos) if p]
+    cores = {m: cor(bpy.data.materials[m]) for p in pecas for m in p["materiais"]}
+    exportar(modelo)
+if pedido["imagem"]:
+    foto = quatro_lados if pedido["quatro_lados"] else fotografar
+    foto(pedido["imagem"], pedido["largura"], pedido["altura"])
+if modelo:
+    try:
+        arquivo = no_arquivo(modelo, pecas, cores)
+    except Exception as e:
+        arquivo = {"erro": str(e)[-300:]}
+    print("\nzylos-pecas " + json.dumps({"pecas": pecas, "arquivo": arquivo}), flush=True)

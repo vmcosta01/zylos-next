@@ -184,6 +184,196 @@ async fn conferencia_aponta_peca_partida_e_aberta() {
     }
 }
 
+/// Peça escondida e cor feita por nós somem na exportação, e a resposta diz quais.
+#[tokio::test]
+async fn diz_o_que_ficou_fora_do_arquivo() {
+    let _vez = VEZ.lock().await;
+    if !tem("blender") {
+        return;
+    }
+    let pasta = tempfile::tempdir().unwrap();
+    let p = pasta.path();
+    let cena = r#"import bpy
+def material(nome):
+    m = bpy.data.materials.new(nome)
+    m.use_nodes = True
+    return m, m.node_tree, m.node_tree.nodes['Principled BSDF'].inputs['Base Color']
+lisa, _, base = material('Tinta lisa')
+base.default_value = (0.8, 0.1, 0.05, 1)
+foto, t, base = material('Foto')
+imagem = bpy.data.images.new('grade', 8, 8)
+imagem.generated_type = 'UV_GRID'
+imagem.pack()
+n = t.nodes.new('ShaderNodeTexImage')
+n.image = imagem
+t.links.new(n.outputs['Color'], base)
+madeira, t, base = material('Madeira')
+n = t.nodes.new('ShaderNodeTexNoise')
+t.links.new(n.outputs['Color'], base)
+for i, (nome, m) in enumerate([('Base larga', lisa), ('Tampa', foto), ('Pino', madeira)]):
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(i * 3, 0, 0))
+    o = bpy.context.object
+    o.name = nome
+    o.data.materials.append(m)
+"#;
+    let esconder = "bpy.data.objects['Tampa'].hide_viewport = True\n";
+    for (nome, extra, fora, sem_cor) in [
+        ("inteira.glb", "", None, Some("Madeira")),
+        ("inteira.fbx", "", None, Some("Madeira")),
+        ("inteira.stl", "", None, None),
+        ("inteira.blend", "", None, None),
+        ("escondida.obj", esconder, Some("Tampa"), Some("Madeira")),
+        ("escondida.blend", esconder, None, None),
+    ] {
+        std::fs::write(p.join("cena.py"), format!("{cena}{extra}")).unwrap();
+        let pedido = json!({ "roteiro": "cena.py", "modelo": nome });
+        let s = chamar(p, "blender.criar", pedido).await.unwrap();
+        let t = texto(&s);
+        for (marca, nome_esperado) in [
+            ("Ficou de fora do arquivo: ", fora),
+            ("Perdeu a cor no arquivo: ", sem_cor),
+        ] {
+            let dito = t
+                .split_once(marca)
+                .map(|(_, r)| r.split(". ").next().unwrap());
+            assert_eq!(dito, nome_esperado, "{nome}: {t}");
+        }
+        assert!(!t.contains("Não consegui abrir"), "{nome}: {t}");
+    }
+    sem_sobras(p);
+}
+
+/// O modelo pronto entra na cena, sai alterado noutro arquivo, e o original volta mesmo quando o
+/// roteiro grava por cima dele.
+#[tokio::test]
+async fn altera_modelo_pronto_sem_mexer_no_original() {
+    let _vez = VEZ.lock().await;
+    if !tem("blender") {
+        return;
+    }
+    let pasta = tempfile::tempdir().unwrap();
+    let p = pasta.path();
+    std::fs::write(
+        p.join("cubo.py"),
+        "import bpy\nbpy.ops.mesh.primitive_cube_add(size=1)\n",
+    )
+    .unwrap();
+    std::fs::write(
+        p.join("esticar.py"),
+        "import bpy\no = next(o for o in bpy.data.objects if o.type == 'MESH')\n\
+         o.dimensions = (3, 1, 1)\n",
+    )
+    .unwrap();
+    for ext in ["blend", "glb", "obj", "fbx", "stl"] {
+        let original = format!("original.{ext}");
+        let pedido = json!({ "roteiro": "cubo.py", "modelo": original });
+        chamar(p, "blender.criar", pedido).await.unwrap();
+        let antes = std::fs::read(p.join(&original)).unwrap();
+        let pedido = json!({
+            "roteiro": "esticar.py", "partir_de": original, "modelo": format!("novo-{ext}.glb")
+        });
+        let s = chamar(p, "blender.criar", pedido).await.unwrap();
+        assert!(
+            texto(&s).contains("fechada e inteira, volume 3"),
+            "{ext}: {}",
+            texto(&s)
+        );
+        assert!(!texto(&s).contains("devolvi"), "{}", texto(&s));
+        assert_eq!(std::fs::read(p.join(&original)).unwrap(), antes, "{ext}");
+    }
+
+    let antes = std::fs::read(p.join("original.blend")).unwrap();
+    for (fim, certo) in [("", true), ("bpy.ops.nao.existe()\n", false)] {
+        let roteiro = format!(
+            "import bpy\nbpy.data.objects['Cube'].scale = (9, 9, 9)\n\
+             bpy.ops.wm.save_mainfile()\n{fim}"
+        );
+        std::fs::write(p.join("gravar.py"), roteiro).unwrap();
+        let pedido = json!({
+            "roteiro": "gravar.py", "partir_de": "original.blend", "modelo": format!("g{certo}.stl")
+        });
+        let r = chamar(p, "blender.criar", pedido).await;
+        assert_eq!(r.is_ok(), certo);
+        if let Ok(s) = r {
+            assert!(texto(&s).contains("devolvi o original"), "{}", texto(&s));
+        }
+        assert_eq!(std::fs::read(p.join("original.blend")).unwrap(), antes);
+    }
+
+    let pedido = json!({ "roteiro": "cubo.py", "partir_de": "nada.glb", "modelo": "x.glb" });
+    let e = chamar(p, "blender.criar", pedido).await.unwrap_err();
+    assert!(e.contains("não achei um modelo"), "{e}");
+    sem_sobras(p);
+}
+
+/// Uma cor em cada face: cada quarto da folha mostra o lado que a resposta diz.
+#[tokio::test]
+async fn quatro_lados_mostram_cada_lado_no_seu_quarto() {
+    let _vez = VEZ.lock().await;
+    if !tem("blender") {
+        return;
+    }
+    let pasta = tempfile::tempdir().unwrap();
+    let p = pasta.path();
+    // Câmera e luz do roteiro ficam de fora da prévia.
+    let roteiro = r#"import bpy
+bpy.ops.mesh.primitive_cube_add(size=2)
+o = bpy.context.object
+for cor in [(1, 0, 0, 1), (0, 1, 0, 1), (0, 0, 1, 1), (1, 1, 0, 1)]:
+    m = bpy.data.materials.new('m')
+    m.use_nodes = True
+    m.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value = cor
+    o.data.materials.append(m)
+for f in o.data.polygons:
+    x, y, z = (round(v) for v in f.normal)
+    f.material_index = 0 if y == -1 else 1 if x == 1 else 2 if z == 1 else 3
+bpy.ops.object.camera_add(location=(0, 50, 0))
+bpy.ops.object.light_add(type='SUN')
+bpy.context.object.data.energy = 900
+"#;
+    std::fs::write(p.join("cena.py"), roteiro).unwrap();
+    let pedido = json!({
+        "roteiro": "cena.py", "imagem": "folha.png", "quatro_lados": true,
+        "largura": 320, "altura": 240
+    });
+    let s = chamar(p, "blender.criar", pedido).await.unwrap();
+    assert!(
+        texto(&s).contains("em cima: frente e lado direito"),
+        "{}",
+        texto(&s)
+    );
+    let arquivo = std::fs::File::open(p.join("folha.png")).unwrap();
+    let mut leitor = png::Decoder::new(std::io::BufReader::new(arquivo))
+        .read_info()
+        .unwrap();
+    let mut pontos = vec![0; leitor.output_buffer_size().unwrap()];
+    let quadro = leitor.next_frame(&mut pontos).unwrap();
+    assert_eq!((quadro.width, quadro.height), (320, 240));
+    let canais = quadro.line_size / 320;
+    let mais_forte = |x: usize, y: usize| {
+        let i = y * quadro.line_size + x * canais;
+        let c = &pontos[i..i + 3];
+        let maior = (0..3).max_by_key(|&k| c[k]).unwrap();
+        assert!(
+            (0..3).all(|k| k == maior || c[k] + 40 < c[maior]),
+            "{x},{y}: {c:?}"
+        );
+        maior
+    };
+    // Frente vermelha, direita verde, topo azul.
+    assert_eq!(
+        [mais_forte(80, 60), mais_forte(240, 60), mais_forte(80, 180)],
+        [0, 1, 2]
+    );
+    // Na inclinada, o topo fica acima do meio e a frente, abaixo.
+    assert_eq!([mais_forte(240, 160), mais_forte(230, 195)], [2, 0]);
+
+    let pedido = json!({ "roteiro": "cena.py", "modelo": "a.glb", "quatro_lados": true });
+    let e = chamar(p, "blender.criar", pedido).await.unwrap_err();
+    assert!(e.contains("precisa de `imagem`"), "{e}");
+    sem_sobras(p);
+}
+
 #[tokio::test]
 async fn sculta_cria_confere_e_aponta_a_linha() {
     let _vez = VEZ.lock().await;

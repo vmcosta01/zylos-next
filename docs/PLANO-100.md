@@ -2736,7 +2736,7 @@ Em 2026-12-27 o Victor incluiu quatro itens tirados da releitura de 82 repositó
 
 ## F93. Criar mídia e jogos, cuidar da vida pessoal e fazer marketing (aprovada pelo Victor em 2026-12-28, 20 itens, ~53 dias)
 
-Em 2026-12-29 o Victor aprovou mais quatro itens, 93.25 a 93.28 (~8 dias), do estudo do Sculta. No mesmo dia aprovou outros quatro, 93.29 a 93.32 (~9 dias), do estudo de [gamedev-skills/awesome-gamedev-agent-skills](https://github.com/gamedev-skills/awesome-gamedev-agent-skills).
+Em 2026-12-29 o Victor aprovou mais quatro itens, 93.25 a 93.28 (~8 dias), do estudo do Sculta. No mesmo dia aprovou outros quatro, 93.29 a 93.32 (~9 dias), do estudo de [gamedev-skills/awesome-gamedev-agent-skills](https://github.com/gamedev-skills/awesome-gamedev-agent-skills). Em 2026-12-30 aprovou mais três, 93.33 a 93.35, do estudo de [EL4CTEO/rust-blender-mcp](https://github.com/EL4CTEO/rust-blender-mcp), do qual só vieram ideias, sem código.
 
 **Objetivo.** Cobrir as áreas que os conectores da 85.11 não alcançam. Tudo em Rust; programas de fora, como FFmpeg, Blender e Godot, são chamados e não entram no zylos. Conta nova, gasto e programa a instalar esperam o sim da pessoa, um por um.
 
@@ -2770,6 +2770,9 @@ Em 2026-12-29 o Victor aprovou mais quatro itens, 93.25 a 93.28 (~8 dias), do es
 | 93.30 | **Exame do projeto antes de rodar.** Abre todos os roteiros e cenas, procura arquivo citado que falta ou tem maiúscula trocada e olha câmera e luz. Aceite: cada defeito posto de propósito é apontado, e o projeto bom passa sem aviso falso. | P2 | 2 |
 | 93.31 | **Guia curto de jogos.** Skill com o projeto que abre de primeira, as armadilhas reproduzidas no Godot e a melhoria em passadas. Aceite: jogos feitos com o guia passam mais do que sem ele; se não passarem, o guia não entra. | P2 | 1 |
 | 93.32 | **Ensaio antes de publicar.** A versão exportada é aberta numa pasta vazia, a pasta é conferida, e o programa da loja ensaia o envio antes de enviar. Aceite: pacote com arquivo faltando é recusado, e o ensaio não publica nada. | P2 | 2 |
+| 93.33 | **Conferência do arquivo 3D salvo.** `blender.criar` abre de novo o arquivo que gravou e diz pelo nome a peça que ficou de fora e o material que perdeu a cor. Aceite: com o Blender de verdade, peça escondida e cor feita por nós são apontadas, e o arquivo completo passa sem aviso. | P1 | 1 |
+| 93.34 | **Prévia de quatro lados.** `quatro_lados` faz uma imagem só com frente, lado direito, topo e vista inclinada, em poucos segundos. Aceite: cada quarto da imagem mostra o lado que a resposta diz. | P2 | 1 |
+| 93.35 | **Alterar um modelo pronto.** `partir_de` abre .glb, .stl, .obj, .fbx ou .blend antes do roteiro. Aceite: os cinco formatos saem alterados noutro arquivo, e o original volta mesmo quando o roteiro grava por cima dele. | P2 | 1 |
 
 **Ordem.** 93.10, 93.1, 93.2, 93.3 e 93.7; depois 93.15, 93.16, 93.17, 93.19, 93.11 e 93.12; depois os outros.
 

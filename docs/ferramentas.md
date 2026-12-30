@@ -94,7 +94,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
 | `blender.compactar` | escrita local | `entrada`*, `para`*, `saida`*, `simplificar` | Deixa um arquivo .glb menor com o gltfpack desta máquina. Para `web`, comprime a malha. O Godot não abre malha comprimida: para `godot`, diminui o número de triângulos com `simplificar`. O arquivo original não muda. |
-| `blender.criar` | escrita local | `altura`, `imagem`, `largura`, `modelo`, `roteiro`* | Cria peças e imagens 3D com o Blender desta máquina. Escreva antes um roteiro .py que só monta a cena com `bpy` (ela começa vazia, em metros, com Z para cima); a ferramenta exporta o modelo e faz a imagem. Sem câmera ou luz no roteiro, ela enquadra e ilumina sozinha. Com `modelo`, a resposta confere se cada peça saiu fechada e inteira. Erro volta com a linha do roteiro. Peça com medida: leia antes a skill `pecas-3d`. |
+| `blender.criar` | escrita local | `altura`, `imagem`, `largura`, `modelo`, `partir_de`, `quatro_lados`, `roteiro`* | Cria peças e imagens 3D com o Blender desta máquina. Escreva antes um roteiro .py que só monta a cena com `bpy` (ela começa vazia, em metros, com Z para cima); a ferramenta exporta o modelo e faz a imagem. Sem câmera ou luz no roteiro, ela enquadra e ilumina sozinha. Com `modelo`, a resposta confere se cada peça saiu fechada e inteira e o que ficou fora do arquivo. Para alterar um modelo pronto, use `partir_de`. Erro volta com a linha do roteiro. Peça com medida: leia antes a skill `pecas-3d`. |
 
 ## casa
 
