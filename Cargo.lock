@@ -20669,6 +20669,7 @@ dependencies = [
  "zylos-gateway",
  "zylos-live-comm",
  "zylos-skills",
+ "zylos-tela",
 ]
 
 [[package]]

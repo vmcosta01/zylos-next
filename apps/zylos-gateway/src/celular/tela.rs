@@ -209,7 +209,7 @@ impl Estado {
 }
 
 pub struct TelaDoPc {
-    computador: Arc<dyn Computador>,
+    computador: Mutex<Arc<dyn Computador>>,
     estado: Mutex<Estado>,
     mudou: Notify,
 }
@@ -239,9 +239,18 @@ fn agora() -> Instant {
 }
 
 impl TelaDoPc {
+    fn computador(&self) -> Arc<dyn Computador> {
+        travar(&self.computador).clone()
+    }
+
+    /// Troca o computador mostrado; o teste do app no Android simulado põe um de mentira.
+    pub fn trocar_computador(&self, computador: Arc<dyn Computador>) {
+        *travar(&self.computador) = computador;
+    }
+
     pub fn nova(computador: Arc<dyn Computador>) -> Self {
         Self {
-            computador,
+            computador: Mutex::new(computador),
             estado: Mutex::default(),
             mudou: Notify::new(),
         }
@@ -258,7 +267,7 @@ impl TelaDoPc {
     ) -> Result<Aberta, Recusa> {
         let maos = match modo {
             Modo::Ver => None,
-            Modo::Mexer => Some(self.computador.maos().map_err(|erro| {
+            Modo::Mexer => Some(self.computador().maos().map_err(|erro| {
                 tracing::warn!(%erro, "tela do PC: sem controle do mouse");
                 Recusa::SemMaos
             })?),
@@ -533,7 +542,7 @@ fn quadros(
             proxima_foto = proxima_foto.min(inicio + v.intervalo);
             if v.pode_enviar && inicio >= proxima_foto {
                 proxima_foto = inicio + v.intervalo;
-                let pc = tela.computador.clone();
+                let pc = tela.computador();
                 let mut c = std::mem::take(&mut comparador);
                 let feito = spawn_blocking(move || {
                     let quadro = pc.fotografar().and_then(|foto| {
@@ -631,6 +640,10 @@ fn sem_permissao() -> Response {
 
 type Aparelho = Option<Extension<AparelhoAtivo>>;
 
+#[allow(
+    clippy::result_large_err,
+    reason = "o erro já é a resposta HTTP, criada uma vez por pedido"
+)]
 async fn permissao(st: &RelayState, a: &AparelhoAtivo) -> Result<Permissao, Response> {
     let store = st.store.clone();
     let (tenant, id) = (a.identidade.tenant.clone(), a.id.clone());
