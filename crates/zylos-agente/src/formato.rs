@@ -219,11 +219,6 @@ pub fn nota_de_erro(erros: &[String], tentativa: u32) -> String {
     )
 }
 
-/// Lê o texto de um arquivo (via CLI) contendo o esquema em JSON.
-pub fn ler_esquema(texto: &str) -> Result<Value, String> {
-    serde_json::from_str(texto).map_err(|e| format!("JSON do esquema inválido: {e}"))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -418,13 +413,5 @@ mod tests {
         let g = f.clone();
         assert_eq!(f.esquema(), g.esquema());
         assert!(g.conferir("{\"nome\": \"ana\", \"idade\": 30}").is_ok());
-    }
-
-    #[test]
-    fn ler_esquema_ok_e_erro() {
-        let v = ler_esquema("{\"type\": \"object\"}").expect("deve ler");
-        assert_eq!(v, json!({"type": "object"}));
-        let err = ler_esquema("{quebrado").expect_err("deve falhar");
-        assert!(err.contains("JSON do esquema inválido"), "erro: {err}");
     }
 }

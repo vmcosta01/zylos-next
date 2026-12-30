@@ -169,6 +169,7 @@ pub fn varrer<E>(
         .collect()
 }
 
+// peça solta: usada pelo teste `juizes_medidos`, que imprime a medição
 /// Tabela curta de uma varredura: por limiar, acertos e precisão/revocação de `positivo`.
 pub fn tabela_varredura(pontos: &[Ponto], positivo: &str, em_vigor: &str) -> String {
     let mut s = format!(
@@ -208,6 +209,7 @@ pub struct Registro {
     pub varredura: Vec<Ponto>,
 }
 
+// peça solta: usada pelo teste `juizes_medidos`, que confere os casos gravados
 /// SHA-256 em hex de um texto, sem `\r` (o mesmo valor no Windows e no Linux).
 pub fn hash_texto(texto: &str) -> String {
     let limpo: String = texto.chars().filter(|&c| c != '\r').collect();

@@ -65,11 +65,6 @@ impl SearchEngine {
         self.providers.push(provider);
     }
 
-    /// Get the number of registered providers.
-    pub fn provider_count(&self) -> usize {
-        self.providers.len()
-    }
-
     /// Execute a parallel search across all registered providers.
     pub async fn search(&self, query: &str) -> Result<SearchResponse> {
         if query.trim().is_empty() {

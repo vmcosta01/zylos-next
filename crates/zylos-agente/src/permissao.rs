@@ -129,29 +129,6 @@ pub fn de_ganchos(r: &zylos_ganchos::Resultado) -> Permissao {
     }
 }
 
-/// Seguro e Baixo são SemRegra: nada contra. Confirmar pede aprovação com os
-/// motivos dos achados de confirmar; Catastrofico nega.
-pub fn de_risco(a: &zylos_risco_comando::Avaliacao) -> Permissao {
-    use zylos_risco_comando::RaioDeExplosao as R;
-    match a.nivel {
-        R::Seguro | R::Baixo => Permissao::SemRegra,
-        R::Confirmar => Permissao::Perguntar {
-            motivos: a
-                .achados
-                .iter()
-                .filter(|x| x.nivel == R::Confirmar)
-                .map(|x| match &x.alvo {
-                    Some(alvo) => format!("comando de risco: {} ({alvo})", x.motivo),
-                    None => format!("comando de risco: {}", x.motivo),
-                })
-                .collect(),
-        },
-        R::Catastrofico => Permissao::Negada {
-            motivo: a.explicacao().trim_end().to_string(),
-        },
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

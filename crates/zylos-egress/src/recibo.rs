@@ -669,6 +669,14 @@ mod tests {
         let _ = antes_de_enviar(&mut livro, &web, b"x", Consentimento::Nenhum).unwrap();
     }
 
+    /// Apaga o livro de teste e a trava ao lado dele, para não deixar sobra na pasta temporária.
+    fn apagar(caminho: &std::path::Path) {
+        let _ = fs::remove_file(caminho);
+        let mut trava = caminho.as_os_str().to_owned();
+        trava.push(".trava");
+        let _ = fs::remove_file(trava);
+    }
+
     fn caminho_de_teste(nome: &str) -> PathBuf {
         env::temp_dir().join(format!("zylos-recibos-{}-{nome}.jsonl", std::process::id()))
     }
@@ -686,7 +694,7 @@ mod tests {
     #[test]
     fn dois_livros_no_mesmo_arquivo_formam_uma_cadeia() {
         let caminho = caminho_de_teste("dividido");
-        let _ = fs::remove_file(&caminho);
+        apagar(&caminho);
         std::thread::scope(|s| {
             for quem in ["gateway", "cli"] {
                 let mut livro = LivroArquivo::abrir(&caminho).unwrap();
@@ -701,14 +709,14 @@ mod tests {
         verificar_cadeia(&recibos).unwrap();
         let seqs: Vec<u64> = recibos.iter().map(|r| r.seq).collect();
         assert_eq!(seqs, (1..=40).collect::<Vec<u64>>());
-        let _ = fs::remove_file(&caminho);
+        apagar(&caminho);
     }
 
     /// Recibo estranho ou apagado com o livro aberto: o envio sensível não sai.
     #[test]
     fn adulteracao_com_o_livro_aberto_bloqueia() {
         let caminho = caminho_de_teste("adulterado");
-        let _ = fs::remove_file(&caminho);
+        apagar(&caminho);
         let mut livro = LivroArquivo::abrir(&caminho).unwrap();
         let primeiro = gravar_um(&mut livro, "a").unwrap();
         let intacto = fs::read_to_string(&caminho).unwrap();
@@ -722,7 +730,7 @@ mod tests {
             let r = gravar_um(&mut livro, "b");
             assert!(matches!(r, Err(Bloqueio::NaoGravou(_))), "{r:?}");
         }
-        let _ = fs::remove_file(&caminho);
+        apagar(&caminho);
     }
 
     /// LivroArquivo em pasta temporária.
@@ -735,7 +743,7 @@ mod tests {
         rng_seed = rng_seed.wrapping_mul(6364136223846793005).wrapping_add(1);
         let nome = format!("zylos_recibo_{}.jsonl", rng_seed);
         let caminho = env::temp_dir().join(nome);
-        let _ = fs::remove_file(&caminho);
+        apagar(&caminho);
 
         let dest = Destino {
             tipo: TipoDestino::Web,
@@ -773,7 +781,7 @@ mod tests {
             assert!(err.contains("seq 99") || err.contains("cadeia"));
         }
 
-        let _ = fs::remove_file(&caminho);
+        apagar(&caminho);
     }
 
     /// `Destino::de_url` preserva esquema, host e porta; descarta user,

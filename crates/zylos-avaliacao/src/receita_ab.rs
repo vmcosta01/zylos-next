@@ -31,6 +31,7 @@ pub enum Ponta {
     Com,
 }
 
+// peça solta: usada pelos exemplos de medição A/B
 /// Hash (sha256 hex) do texto do plano, sem `\r` (o checkout do Windows não muda o hash).
 pub fn hash_plano(plano: &str) -> String {
     format!("{:x}", Sha256::digest(plano.replace('\r', "").as_bytes()))

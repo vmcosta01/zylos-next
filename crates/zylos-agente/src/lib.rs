@@ -3731,6 +3731,8 @@ impl Agente {
         });
         // F39.13: "contexto cheio" do provedor ganha uma compactação forte antes de falhar.
         let mut compactou_por_falha = false;
+        // Respostas seguidas que não deu para ler.
+        let mut ilegiveis = 0u32;
         loop {
             e.gasto.segundos_ativos = e.gasto.ativos_desde(base, inicio);
             if cancelar.is_cancelled() {
@@ -3830,7 +3832,7 @@ impl Agente {
             }
             economia::abrir_contexto_se_arquivado(
                 &mut e.categorias_abertas,
-                !e.arquivo_contexto.vazio(),
+                !e.arquivo_contexto.vazio() || ccr::tem_marcador(&e.mensagens),
             );
             let mut definicoes = economia::definicoes_da_volta(
                 &todas,
@@ -4014,6 +4016,13 @@ impl Agente {
                     if let Some(p) = e.passos.get_mut(i) {
                         p.detalhe = json!({"falha": classe, "explicacao": classe.em_texto()});
                     }
+                    // Uma resposta quebrada pode ser tropeço: vale o mesmo que a vazia (252).
+                    if classe == zylos_pensar::falhas::ClasseFalha::RespostaEstranha
+                        && ilegiveis < LIMITE_VAZIAS
+                    {
+                        ilegiveis += 1;
+                        continue;
+                    }
                     e.erro = Some(format!(
                         "{}: {}",
                         classe.em_texto(),
@@ -4033,6 +4042,7 @@ impl Agente {
                     }
                     // Contexto que enche de novo mais adiante ganha outra compactação.
                     compactou_por_falha = false;
+                    ilegiveis = 0;
                     r
                 }
             };

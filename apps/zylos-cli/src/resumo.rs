@@ -1,6 +1,7 @@
 //! `zylos resumo --meses N` (F47.7, "Meu mês"): o resumo do período vindo de
 //! `GET /api/v1/resumo`, em texto ou JSON.
 
+use crate::http::Falar;
 use anyhow::{bail, Context, Result};
 use serde_json::Value;
 
@@ -8,9 +9,8 @@ pub async fn rodar(base: &str, json: bool, meses: u32) -> Result<()> {
     let url = format!("{}/api/v1/resumo?meses={meses}", base.trim_end_matches('/'));
     let r = crate::http::cliente(std::time::Duration::from_secs(60))?
         .get(url)
-        .send()
-        .await
-        .context("não deu para falar com o gateway")?;
+        .falar()
+        .await?;
     let ok = r.status().is_success();
     let t = r.text().await.context("resposta do gateway ilegível")?;
     let v: Value = serde_json::from_str(&t).unwrap_or(Value::Null);

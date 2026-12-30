@@ -109,7 +109,7 @@ As duas respostas trazem o custo total.
 Desde a F31 toda empresa também é um projeto, no jeito dos projetos do Claude Code. O chefe
 geral é o **coordenador**: conversa com você no chat do projeto, responde sozinho o que é
 rápido e abre **conversas** (tarefas do quadro, cada uma com sua execução) para o que dá
-trabalho. Cada conversa mostra um estado: trabalhando, precisa de você, pronta para revisão,
+trabalho. Cada conversa mostra um estado: na fila (só está no plano), trabalhando, precisa de você, pronta para revisão,
 concluída, falhou, parada ou arquivada. Arquivar (31.12) só tira da vista a conversa que já
 parou; desarquivar devolve o estado que ela tinha.
 

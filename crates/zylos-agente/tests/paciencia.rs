@@ -20,6 +20,8 @@ use zylos_pensar::governo::{Desfecho, Governo};
 use zylos_pensar::provedores::{Lingua, Provedor};
 use zylos_pensar::BotPronto;
 
+/// 429 por excesso de pedidos; o 429 comum daqui é cota esgotada.
+const EXCESSO: u16 = 1429;
 const CHAVE: &str = "chave-de-teste";
 
 #[derive(Clone, Default)]
@@ -36,6 +38,10 @@ async fn provedor(State(s): State<Estado>, Json(v): Json<Value>) -> axum::respon
     s.corpos.lock().unwrap().push(v);
     if s.fora.load(Ordering::SeqCst) {
         let codigo = s.status.load(Ordering::SeqCst);
+        if codigo == EXCESSO {
+            let corpo = Json(json!({"error": {"message": "rate limit"}}));
+            return (StatusCode::TOO_MANY_REQUESTS, corpo).into_response();
+        }
         if codigo == 429 {
             return (
                 StatusCode::TOO_MANY_REQUESTS,
@@ -118,7 +124,7 @@ struct Avisos(AtomicUsize);
 impl Observador for Avisos {
     async fn evento(&self, ev: &EventoAgente, e: &Execucao) {
         if let EventoAgente::EsperandoProvedor { motivo, .. } = ev {
-            assert_eq!(motivo, "sobrecarga");
+            assert!(["sobrecarga", "limite_de_taxa"].contains(&motivo.as_str()));
             assert_eq!(e.estado, EstadoExecucao::Rodando);
             assert!(e.esperando_provedor_ate.is_some());
             self.0.fetch_add(1, Ordering::SeqCst);
@@ -154,8 +160,12 @@ impl Cena {
                 .with_state(provedor_falso.clone()),
         )
         .await;
+        let mut repeticao = rapido();
+        if status == EXCESSO {
+            repeticao.tentativas = 3;
+        }
         let c =
-            CerebroProvedor::novo(reqwest::Client::new(), &bot(end, nome)).com_repeticao(rapido());
+            CerebroProvedor::novo(reqwest::Client::new(), &bot(end, nome)).com_repeticao(repeticao);
         let avisos = Arc::new(Avisos::default());
         let agente = Agente::novo(Arc::new(c), Registro::com_embutidas())
             .com_observador(avisos.clone())
@@ -209,6 +219,20 @@ async fn a_espera_nao_conta_no_limite_de_tempo() {
         assert_eq!(e.esperando_provedor_ate, None);
     }
     assert_eq!(c.avisos(), 4, "um aviso por execução");
+}
+
+/// 253: com excesso de pedidos sem parar, cada espera do laço vale um pedido só, e as esperas
+/// crescem.
+#[tokio::test]
+async fn excesso_de_pedidos_nao_vira_enxurrada() {
+    let c = Cena::nova("p253", EXCESSO, FOLGADA).await;
+    let (_, tarefa) = c.lancar(60, &CancellationToken::new());
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    // 4 da primeira vez e uma depois de cada espera: 50, 100, 200, 400, 800, 800 ms...
+    let pedidos = c.provedor.vez.load(Ordering::SeqCst);
+    assert!((6..=11).contains(&pedidos), "{pedidos} pedidos em 4 s");
+    assert_eq!(c.avisos(), 1);
+    tarefa.abort();
 }
 
 #[tokio::test]

@@ -28,6 +28,7 @@ static FALTAS: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
 /// Pasta escolhida pelo próprio processo, no lugar da variável (testes e configuração).
 static PASTA: Mutex<Option<std::path::PathBuf>> = Mutex::new(None);
 
+// peça solta: os testes de zylos-a2a e zylos-ferramentas ligam o rastro sem mexer no ambiente
 /// Liga (`Some`) ou desliga (`None`) o rastro para as sessões abertas daqui em diante, no
 /// lugar de [`VARIAVEL`].
 pub fn usar_pasta(pasta: Option<std::path::PathBuf>) {

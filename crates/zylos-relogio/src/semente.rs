@@ -58,6 +58,7 @@ pub fn iteracoes(padrao: u32) -> u32 {
         .unwrap_or(padrao)
 }
 
+// peça solta: laço dos testes com sementes, usado por zylos-prs
 /// Roda `teste` com as sementes `inicial, inicial+1, ...` (`iteracoes(padrao)` vezes).
 /// Se uma rodada falhar, diz em stderr como repetir só ela e propaga a falha.
 pub fn para_cada(padrao: u32, mut teste: impl FnMut(u64, &mut Gerador)) {

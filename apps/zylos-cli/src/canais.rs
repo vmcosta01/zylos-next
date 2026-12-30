@@ -1,7 +1,8 @@
 //! Canais fora do cockpit (F15 15.8): vincular a conta do Telegram a você e gerar o link
 //! assinado de uma aprovação.
 
-use anyhow::{bail, Context, Result};
+use crate::http::Falar;
+use anyhow::{bail, Result};
 use clap::Subcommand;
 use serde_json::Value;
 
@@ -31,14 +32,12 @@ async fn json(r: reqwest::Response) -> Result<Value> {
 }
 
 pub async fn rodar(cli: &reqwest::Client, base: &str, acao: CanaisAcao) -> Result<()> {
-    let falar = "não deu para falar com o gateway";
     match acao {
         CanaisAcao::Vincular => {
             let r = cli
                 .post(format!("{base}/api/v1/canais/vinculos/codigo"))
-                .send()
-                .await
-                .context(falar)?;
+                .falar()
+                .await?;
             let v = json(r).await?;
             println!(
                 "Mande no canal (vale 10 minutos, uma vez só):\n\n    /vincular {}\n\nA conta vai agir como {}.",
@@ -49,9 +48,8 @@ pub async fn rodar(cli: &reqwest::Client, base: &str, acao: CanaisAcao) -> Resul
         CanaisAcao::Vinculos => {
             let r = cli
                 .get(format!("{base}/api/v1/canais/vinculos"))
-                .send()
-                .await
-                .context(falar)?;
+                .falar()
+                .await?;
             let v = json(r).await?;
             let l = v["vinculos"].as_array().cloned().unwrap_or_default();
             if l.is_empty() {
@@ -69,9 +67,8 @@ pub async fn rodar(cli: &reqwest::Client, base: &str, acao: CanaisAcao) -> Resul
         CanaisAcao::Desvincular { canal, usuario } => {
             let r = cli
                 .delete(format!("{base}/api/v1/canais/vinculos/{canal}/{usuario}"))
-                .send()
-                .await
-                .context(falar)?;
+                .falar()
+                .await?;
             if !r.status().is_success() {
                 bail!("o gateway respondeu {}", r.status());
             }
@@ -80,9 +77,8 @@ pub async fn rodar(cli: &reqwest::Client, base: &str, acao: CanaisAcao) -> Resul
         CanaisAcao::Link { aprovacao } => {
             let r = cli
                 .post(format!("{base}/api/v1/aprovacoes/{aprovacao}/link"))
-                .send()
-                .await
-                .context(falar)?;
+                .falar()
+                .await?;
             let v = json(r).await?;
             let caminho = v["caminho"].as_str().unwrap_or("");
             let url = v["url"]

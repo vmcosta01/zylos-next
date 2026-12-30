@@ -173,17 +173,6 @@ pub fn registrar(estado: &mut Estado, numero: u64, t: Triagem) -> Result<String,
     ))
 }
 
-/// Achados escalados (id e motivo), na ordem recebida, para o Victor decidir.
-pub fn precisa_do_victor(resultados: &[(String, Resultado)]) -> Vec<(String, String)> {
-    resultados
-        .iter()
-        .filter_map(|(id, r)| match r {
-            Resultado::Escalado { motivo } => Some((id.clone(), motivo.clone())),
-            _ => None,
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -321,7 +310,7 @@ mod tests {
     }
 
     #[test]
-    fn escalado_aparece_em_precisa_do_victor() {
+    fn escalado_volta_com_o_motivo() {
         let mut abertos = abertos_com("a1", Gravidade::Detalhe);
         let t = triagem(
             "a1",
@@ -332,8 +321,13 @@ mod tests {
         );
         let res = aplicar(&mut abertos, &[t]).unwrap();
         assert_eq!(
-            precisa_do_victor(&res),
-            vec![("a1".to_string(), "discordo".to_string())]
+            res,
+            [(
+                "a1".to_string(),
+                Resultado::Escalado {
+                    motivo: "discordo".to_string()
+                }
+            )]
         );
     }
 

@@ -23,16 +23,14 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use zylos_egress::injecao;
 use zylos_egress::varredura::{mascarar, Segredos};
-use zylos_pensar::conversa::Mensagem;
 
 use crate::arquivo::{gravar_json, ler_json};
 use crate::autonomia::Acao;
 use crate::conhecimento::{Escrita, Mudanca, Origem};
 use crate::erro::{ErroEvolucao, Resultado};
 use crate::memoria::seguro;
-use crate::orcamento::hoje_local;
 use crate::regras_com_prova::{causa_normalizada, efeito, filtrar, Artefato, Efeito, Ocorrencia};
-use crate::revisor::{Revisor, CUSTO_SEM_PRECO_USD};
+use crate::revisor::Revisor;
 use crate::{Desfecho, Evolucao};
 
 /// O nome deste componente nas mudanças que ele propõe.
@@ -305,7 +303,7 @@ pub async fn explicar(revisor: &Revisor, ev: &Evolucao, falhas: &mut [Ocorrencia
     let pular = contexto.chars().count().saturating_sub(CONTEXTO_MAXIMO);
     pedido.push_str("\nConversa:\n");
     pedido.extend(contexto.chars().skip(pular));
-    let Some(texto) = perguntar(revisor, ev, pedido).await else {
+    let Some(texto) = revisor.perguntar(ev, SISTEMA, pedido, SAIDA_MAXIMA).await else {
         return;
     };
     let json = texto
@@ -323,43 +321,6 @@ pub async fn explicar(revisor: &Revisor, ev: &Evolucao, falhas: &mut [Ocorrencia
             o.porque = t;
         }
     }
-}
-
-/// Uma chamada ao modelo, reservada antes no orçamento do dia (igual à do revisor).
-async fn perguntar(revisor: &Revisor, ev: &Evolucao, pedido: String) -> Option<String> {
-    let provedor = revisor.cerebro.provedor().to_string();
-    let modelo = revisor.cerebro.modelo().to_string();
-    let entrada = ((SISTEMA.len() + pedido.len()) / 3) as u64;
-    let estimativa =
-        (revisor.tarifa)(&provedor, &modelo, entrada, SAIDA_MAXIMA).unwrap_or(CUSTO_SEM_PRECO_USD);
-    let hoje = hoje_local();
-    let reserva = ev
-        .orcamento()
-        .reservar_com_freio(estimativa, hoje, &ev.freio_cota())
-        .map_err(|e| tracing::debug!(erro = %e, "falhas sem explicação"))
-        .ok()?;
-    let resposta = revisor
-        .cerebro
-        .pensar(SISTEMA, &[Mensagem::usuario(pedido)], &[])
-        .await;
-    let (custo, texto) = match resposta {
-        Ok(r) => {
-            let custo = r
-                .uso
-                .as_ref()
-                .and_then(|u| (revisor.tarifa)(&provedor, &modelo, u.entrada, u.saida))
-                .unwrap_or(reserva.valor_usd);
-            (custo, Some(r.texto()))
-        }
-        Err(e) => {
-            tracing::debug!(erro = ?e, "falhas sem explicação: o modelo não respondeu");
-            (0.0, None)
-        }
-    };
-    if let Err(e) = ev.orcamento().confirmar(reserva, custo, hoje) {
-        tracing::warn!(erro = %e, "gasto da explicação das falhas não confirmado");
-    }
-    texto
 }
 
 /// As causas já decididas (e `aposentar:<causa>` das que já foram para o arquivo).

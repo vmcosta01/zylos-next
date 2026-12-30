@@ -210,10 +210,7 @@ pub fn registrar_licoes(
     let conversa = conversa_da(e);
     h.spawn(async move {
         if let Some(cerebro) = cerebro {
-            let revisor = Revisor {
-                cerebro,
-                tarifa: Arc::new(move |p, m, e, s| precos.custo_usd(p, m, e, s)),
-            };
+            let revisor = revisor_com(cerebro, &precos);
             let contexto = conversa
                 .falas
                 .iter()
@@ -241,10 +238,7 @@ pub fn revisar_em_segundo_plano(
         return;
     };
     h.spawn(async move {
-        let revisor = Revisor {
-            cerebro,
-            tarifa: Arc::new(move |p, m, e, s| precos.custo_usd(p, m, e, s)),
-        };
+        let revisor = revisor_com(cerebro, &precos);
         match evo.revisar(&revisor, &conversa).await {
             Ok(rel) => {
                 if rel.esgotou_agora {
@@ -317,7 +311,11 @@ pub async fn volta_ociosa(
     if rodando || agora - ultima < regras.ocioso_minimo {
         return None;
     }
-    if let Some(rel) = evo.curar_se_preciso(agora, ultima, &regras).await {
+    let juiz = juiz_dos_vetos(evo, st).await;
+    if let Some(rel) = evo
+        .curar_se_preciso(agora, ultima, &regras, juiz.as_ref())
+        .await
+    {
         tracing::info!(
             paradas = rel.paradas.len(),
             arquivadas = rel.arquivadas.len(),
@@ -749,6 +747,40 @@ async fn cerebro_local(
         .ok()
 }
 
+/// O modelo que diz se uma mudança repete uma ideia já recusada (38.7), quando quem propõe não
+/// tem modelo próprio: `ZYLOS_EVOLUCAO_JUIZ`, `ZYLOS_EVOLUCAO_BOT` ou o robô da última conversa.
+/// `None` sem ideia recusada (nada a comparar) ou sem modelo (vale a comparação por palavras).
+async fn juiz_dos_vetos(
+    evo: &EvolucaoGateway,
+    st: &crate::execucoes_api::ExecucoesState,
+) -> Option<Revisor> {
+    if !evo.evolucao().tem_recusadas() {
+        return None;
+    }
+    let bot = env_bot("ZYLOS_EVOLUCAO_JUIZ")
+        .or_else(|| env_bot("ZYLOS_EVOLUCAO_BOT"))
+        .or_else(|| {
+            crate::execucoes_api::terminadas_recentes(st, usize::MAX)
+                .into_iter()
+                .find(|e| e.tenant == zylos_agente::TENANT_LOCAL)
+                .map(|e| e.bot)
+        })?;
+    let cerebro = cerebro_local(st, &bot, "juiz dos vetos").await?;
+    Some(revisor_com(cerebro, &st.precos))
+}
+
+/// Um modelo com a tabela de preços do gateway.
+fn revisor_com(
+    cerebro: Arc<dyn zylos_agente::Cerebro>,
+    precos: &Arc<crate::precos::Precos>,
+) -> Revisor {
+    let precos = precos.clone();
+    Revisor {
+        cerebro,
+        tarifa: Arc::new(move |p, m, e, s| precos.custo_usd(p, m, e, s)),
+    }
+}
+
 fn env_bot(nome: &str) -> Option<String> {
     std::env::var(nome).ok().filter(|b| !b.trim().is_empty())
 }
@@ -911,7 +943,8 @@ pub async fn laco_ocioso(
             rel.aceitos.len()
         );
         let (acao, m) = mudanca_da_skill(&alvo, caminho, novo.clone(), motivo);
-        if let Err(e) = evo.evolucao().propor(acao, m).await {
+        let juiz = juiz_dos_vetos(evo, st).await;
+        if let Err(e) = evo.evolucao().propor_julgando(acao, m, juiz.as_ref()).await {
             tracing::warn!(erro = %e, "laço não conseguiu gravar a skill; fica pendente");
             // Guarda o texto para regravar na próxima volta sem gastar com modelo de novo.
             if let Err(e) = guardar_pendente(&evo.evolucao().pastas().estado, &alvo.skill, &novo) {
@@ -1121,8 +1154,14 @@ async fn manter_wiki(
             return;
         }
     };
-    match zylos_evolucao::manutencao_wiki::volta_do_propositor(evo.evolucao(), &*cerebro, &rastros)
-        .await
+    let juiz = revisor_com(cerebro.clone(), &st.precos);
+    match zylos_evolucao::manutencao_wiki::volta_do_propositor(
+        evo.evolucao(),
+        &*cerebro,
+        &rastros,
+        Some(&juiz),
+    )
+    .await
     {
         Ok((desfecho, tokens)) => {
             let (provedor, modelo) = (cerebro.provedor().to_string(), cerebro.modelo().to_string());

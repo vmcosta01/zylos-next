@@ -126,6 +126,7 @@ async fn main() {
         log: Log::novo(100),
         raizes_destino_pem: vec![],
         max_corpo: 8 * 1024 * 1024,
+        max_resposta: 8 * 1024 * 1024,
     })
     .await
     .expect("proxy");

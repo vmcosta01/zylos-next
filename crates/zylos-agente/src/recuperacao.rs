@@ -28,6 +28,12 @@ pub struct Dados {
     pub resultado: Option<String>,
     /// Próximo passo, se houver.
     pub proximo_passo: Option<String>,
+    /// Arquivos tocados, linhas prontas como "editados: a.rs, b.rs".
+    #[serde(default)]
+    pub arquivos: Vec<String>,
+    /// Pedidos anteriores da pessoa.
+    #[serde(default)]
+    pub pedidos_anteriores: Vec<String>,
     /// Erros vivos.
     pub erros: Vec<String>,
     /// Pendências.
@@ -45,6 +51,8 @@ impl Dados {
             && self.situacao.is_none()
             && self.resultado.is_none()
             && self.proximo_passo.is_none()
+            && self.arquivos.is_empty()
+            && self.pedidos_anteriores.is_empty()
             && self.erros.is_empty()
             && self.pendencias.is_empty()
             && self.memorias.is_empty()
@@ -134,14 +142,16 @@ fn sem_itens(situacao: Situacao, aviso: String) -> Envelope {
 
 /// Os itens em precedência fixa, uma linha cada.
 fn linhas(d: &Dados) -> Vec<String> {
-    let grupos: [(&str, &[String]); 7] = [
+    let grupos: [(&str, &[String]); 9] = [
         ("pedido", d.pedido.as_slice()),
         ("situação", d.situacao.as_slice()),
         ("resultado", d.resultado.as_slice()),
         ("próximo passo", d.proximo_passo.as_slice()),
+        ("arquivos", &d.arquivos),
         ("memória", &d.memorias),
         ("pendência", &d.pendencias),
         ("erro", &d.erros),
+        ("pedido anterior", &d.pedidos_anteriores),
     ];
     grupos
         .iter()

@@ -7,7 +7,8 @@
 //! (nenhum teste notou: a guarda não está protegida) ou inválida (a mutação não compila).
 //! O arquivo original volta sempre, mesmo se o teste falhar no meio, e a volta é provada por
 //! hash; uma cópia em `target/guardas-salvas` restaura numa próxima rodada se esta for
-//! interrompida (63.16). Com `teste = "nome"`, só conta como pega se ESSE teste ficar vermelho.
+//! interrompida (63.16). Só conta como pega se ficar vermelho o teste que o catálogo diz em
+//! `teste`; sem `teste`, a guarda precisa dizer em `redundante` qual checagem a cobre.
 //! Roda no CI noturno.
 //! É a skill `mordida-protocol` virando checagem.
 
@@ -33,8 +34,8 @@ struct Guarda {
     antes: String,
     depois: String,
     porque: String,
-    /// 63.16: o teste que tem de ficar vermelho com esta mutação (parte do nome). Sem ele,
-    /// qualquer teste vermelho conta; com ele, vermelho em outro teste é "outra asserção".
+    /// 63.16: o teste que tem de ficar vermelho com esta mutação. Vermelho em outro teste é
+    /// "outra asserção". Só a guarda `redundante` pode ficar sem ele (278).
     #[serde(default)]
     teste: Option<String>,
     /// 63.16: a guarda é sombra de outra checagem (diz qual). A mutação ainda roda, mas
@@ -216,6 +217,12 @@ fn conferir(raiz: &Path, guardas: &[Guarda]) -> Vec<String> {
                 g.nome
             ));
         }
+        if g.teste.is_none() && g.redundante.is_none() {
+            problemas.push(format!(
+                "`{}`: falta `teste`, o que tem de ficar vermelho com a mutação (63.16)",
+                g.nome
+            ));
+        }
         if let Some(t) = &g.teste {
             if !teste_existe(raiz, &g.arquivo, t) {
                 problemas.push(format!(
@@ -258,10 +265,11 @@ fn pacote(arquivo: &str) -> Result<String> {
     }
 }
 
-/// Roda os testes do crate (sem `-q`, para a lista de testes vermelhos sair no stdout).
+/// Roda todos os testes do crate, sem parar no primeiro arquivo vermelho: o teste do catálogo pode
+/// estar no seguinte. Sem `-q`, para a lista de testes vermelhos sair no stdout.
 fn testar(raiz: &Path, pacote: &str) -> Result<Resultado> {
     let saida = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
-        .args(["test", "-p", pacote])
+        .args(["test", "--no-fail-fast", "-p", pacote])
         .current_dir(raiz)
         .output()
         .with_context(|| format!("rodar cargo test -p {pacote}"))?;
@@ -475,7 +483,7 @@ mod testes {
             depois: "false".into(),
             porque: "x".into(),
             teste: None,
-            redundante: None,
+            redundante: Some("outra checagem".into()),
         }
     }
 
@@ -512,6 +520,19 @@ mod testes {
         assert!(p[1].contains("2 vezes"));
         assert!(p[2].contains("sumiu"));
         assert!(p[3].contains("crates/<crate>"));
+    }
+
+    /// Defeito 278: sem dizer o teste, qualquer vermelho contava como prova da guarda.
+    #[test]
+    fn guarda_sem_teste_nem_explicacao_reprova() {
+        let d = tempfile::tempdir().unwrap();
+        fs::create_dir_all(d.path().join("crates/c/src")).unwrap();
+        fs::write(d.path().join("crates/c/src/lib.rs"), "if a {}\n").unwrap();
+        let mut guarda = g("um", "crates/c/src/lib.rs", "if a {");
+        guarda.redundante = None;
+        let p = conferir(d.path(), &[guarda]);
+        assert_eq!(p.len(), 1, "{p:?}");
+        assert!(p[0].contains("falta `teste`"));
     }
 
     #[test]
