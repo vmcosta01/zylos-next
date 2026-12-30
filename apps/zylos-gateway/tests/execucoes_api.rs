@@ -1370,11 +1370,12 @@ async fn aprovacao_do_subagente_aparece_na_mae_e_a_decisao_chega_nele() {
     // B7 (rodada 2): a filha parava pedindo aprovação, a mãe não mostrava nada, o prazo da mãe
     // corria enquanto ninguém aprovava e ela terminava sem resposta.
     let (_d, app) = roteador().await;
+    // O prazo tem folga para o trabalho da mãe: com 2 s, uma máquina cheia estourava sozinha.
     let (s, v) = pedir(
         &app,
         Method::POST,
         "/api/v1/bots/chefe/executar",
-        Some(json!({"tarefa": "faça a conta com o cuidadoso", "limites": {"max_segundos": 2}})),
+        Some(json!({"tarefa": "faça a conta com o cuidadoso", "limites": {"max_segundos": 6}})),
     )
     .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
@@ -1404,8 +1405,8 @@ async fn aprovacao_do_subagente_aparece_na_mae_e_a_decisao_chega_nele() {
     let filha = pedido["execucao_id"].as_str().unwrap().to_string();
     assert_ne!(filha, id);
 
-    // A pessoa demora mais que o prazo inteiro da mãe (2 s): a espera não conta no prazo.
-    tokio::time::sleep(Duration::from_millis(2_500)).await;
+    // A pessoa demora mais que o prazo inteiro da mãe (6 s): a espera não conta no prazo.
+    tokio::time::sleep(Duration::from_millis(6_500)).await;
 
     // A decisão dada na mãe chega à filha.
     let (s, v) = pedir(
@@ -1428,7 +1429,7 @@ async fn aprovacao_do_subagente_aparece_na_mae_e_a_decisao_chega_nele() {
         v["gasto"]["segundos_esperando_subagentes"]
             .as_f64()
             .unwrap()
-            >= 2.0,
+            >= 6.0,
         "{}",
         v["gasto"]
     );
