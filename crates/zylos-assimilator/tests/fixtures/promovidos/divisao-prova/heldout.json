@@ -1,0 +1,513 @@
+[
+  {
+    "id": "f001",
+    "entrada": {
+      "a": 7
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ZeroDivisionError",
+      "mensagem": "division by zero"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f002",
+    "entrada": {
+      "a": -733,
+      "avisar": true,
+      "b": 6
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "quociente": -123,
+        "resto": 5
+      }
+    },
+    "efeitos": [
+      {
+        "tipo": "email",
+        "de": "zylos@local",
+        "para": [
+          "dono@local"
+        ],
+        "dados": "Subject: divisao\n\n-733/6"
+      }
+    ]
+  },
+  {
+    "id": "f003",
+    "entrada": {
+      "a": 101
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ZeroDivisionError",
+      "mensagem": "division by zero"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f004",
+    "entrada": {
+      "a": 90,
+      "b": 0
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ZeroDivisionError",
+      "mensagem": "division by zero"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f005",
+    "entrada": {
+      "a": -1,
+      "b": 4
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "quociente": -1,
+        "resto": 3
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f006",
+    "entrada": {
+      "a": 9,
+      "b": 292
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "quociente": 0,
+        "resto": 9
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f007",
+    "entrada": {
+      "a": 20,
+      "b": 6
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "quociente": 3,
+        "resto": 2
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f008",
+    "entrada": {
+      "a": -7,
+      "b": 282
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "quociente": -1,
+        "resto": 275
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f009",
+    "entrada": {
+      "a": 0,
+      "b": 2
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "quociente": 0,
+        "resto": 0
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f010",
+    "entrada": {
+      "a": 7,
+      "b": -3
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "quociente": -3,
+        "resto": -2
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f011",
+    "entrada": {
+      "a": 8,
+      "b": 0
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ZeroDivisionError",
+      "mensagem": "division by zero"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f012",
+    "entrada": {
+      "a": 7,
+      "b": 1
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "quociente": 7,
+        "resto": 0
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f013",
+    "entrada": {
+      "a": 0,
+      "b": -712
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "quociente": 0,
+        "resto": 0
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f014",
+    "entrada": {},
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ZeroDivisionError",
+      "mensagem": "division by zero"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f015",
+    "entrada": {
+      "a": 102,
+      "b": 688
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "quociente": 0,
+        "resto": 102
+      }
+    },
+    "efeitos": [
+      {
+        "tipo": "http",
+        "metodo": "POST",
+        "url": "/alertas",
+        "corpo": {
+          "valor": 102
+        }
+      }
+    ]
+  },
+  {
+    "id": "f016",
+    "entrada": {
+      "a": -101,
+      "b": 5
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "quociente": -21,
+        "resto": 4
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f017",
+    "entrada": {
+      "a": 20,
+      "avisar": true
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ZeroDivisionError",
+      "mensagem": "division by zero"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f018",
+    "entrada": {
+      "a": 19,
+      "avisar": true,
+      "b": 6
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "quociente": 3,
+        "resto": 1
+      }
+    },
+    "efeitos": [
+      {
+        "tipo": "email",
+        "de": "zylos@local",
+        "para": [
+          "dono@local"
+        ],
+        "dados": "Subject: divisao\n\n19/6"
+      }
+    ]
+  },
+  {
+    "id": "f019",
+    "entrada": {
+      "a": 20,
+      "avisar": false,
+      "b": 6
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "quociente": 3,
+        "resto": 2
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f020",
+    "entrada": {
+      "a": -149,
+      "b": 0
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ZeroDivisionError",
+      "mensagem": "division by zero"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f021",
+    "entrada": {
+      "a": -8,
+      "b": 2
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "quociente": -4,
+        "resto": 0
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f022",
+    "entrada": {
+      "a": -7,
+      "b": -2
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "quociente": 3,
+        "resto": -1
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f023",
+    "entrada": {
+      "a": -7,
+      "b": -3
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "quociente": 2,
+        "resto": -1
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f024",
+    "entrada": {
+      "a": 8,
+      "b": 2
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "quociente": 4,
+        "resto": 0
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f025",
+    "entrada": {
+      "a": 200,
+      "avisar": true,
+      "b": 6
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "quociente": 33,
+        "resto": 2
+      }
+    },
+    "efeitos": [
+      {
+        "tipo": "http",
+        "metodo": "POST",
+        "url": "/alertas",
+        "corpo": {
+          "valor": 200
+        }
+      },
+      {
+        "tipo": "email",
+        "de": "zylos@local",
+        "para": [
+          "dono@local"
+        ],
+        "dados": "Subject: divisao\n\n200/6"
+      }
+    ]
+  },
+  {
+    "id": "f026",
+    "entrada": {
+      "a": 102,
+      "b": 5
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "quociente": 20,
+        "resto": 2
+      }
+    },
+    "efeitos": [
+      {
+        "tipo": "http",
+        "metodo": "POST",
+        "url": "/alertas",
+        "corpo": {
+          "valor": 102
+        }
+      }
+    ]
+  },
+  {
+    "id": "f027",
+    "entrada": {
+      "a": -10,
+      "b": 0
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ZeroDivisionError",
+      "mensagem": "division by zero"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f028",
+    "entrada": {
+      "a": 0,
+      "b": -3
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "quociente": 0,
+        "resto": 0
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f029",
+    "entrada": {
+      "a": 321,
+      "b": 0
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ZeroDivisionError",
+      "mensagem": "division by zero"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f030",
+    "entrada": {
+      "a": 9,
+      "b": -1
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "quociente": -9,
+        "resto": 0
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f031",
+    "entrada": {
+      "a": 0
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ZeroDivisionError",
+      "mensagem": "division by zero"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f032",
+    "entrada": {
+      "a": -70,
+      "b": 2
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "quociente": -35,
+        "resto": 0
+      }
+    },
+    "efeitos": []
+  }
+]
