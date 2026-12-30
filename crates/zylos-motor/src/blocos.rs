@@ -328,7 +328,13 @@ pub struct MatrizBlocos {
     linhas: usize,
     colunas: usize,
     dados: Vec<u8>,
+    /// Número único da matriz (uma cópia guarda o mesmo, pois tem os mesmos
+    /// bytes). É por ele que a placa de vídeo acha a sua cópia.
+    id: u64,
 }
+
+/// Próximo número de matriz.
+static PROXIMA_MATRIZ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 impl MatrizBlocos {
     /// Cria uma matriz conferindo `colunas` e `dados.len()`.
@@ -356,7 +362,13 @@ impl MatrizBlocos {
             linhas,
             colunas,
             dados,
+            id: PROXIMA_MATRIZ.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         })
+    }
+
+    /// Número único da matriz (o mesmo nas cópias).
+    pub fn id(&self) -> u64 {
+        self.id
     }
 
     /// Tipo de bloco da matriz.
@@ -393,12 +405,12 @@ impl MatrizBlocos {
             });
         };
         let por_linha = self.dados.len() / self.linhas;
-        Ok(Self {
-            tipo: self.tipo,
-            linhas: n,
-            colunas: self.colunas,
-            dados: self.dados[inicio * por_linha..fim * por_linha].to_vec(),
-        })
+        Self::nova(
+            self.tipo,
+            n,
+            self.colunas,
+            self.dados[inicio * por_linha..fim * por_linha].to_vec(),
+        )
     }
 
     /// Desquantiza a linha `i` em `saida`.
@@ -472,6 +484,9 @@ impl MatrizBlocos {
                 recebido: x.len(),
             });
         }
+        if let Some(mut y) = crate::acelerador::tentar(self, &[x]) {
+            return Ok(y.pop().unwrap_or_default());
+        }
         if let Some(r) = crate::conta_rapida::tentar(self, &[x], 0..self.linhas) {
             return r.map(|mut v| v.pop().unwrap_or_default());
         }
@@ -500,6 +515,9 @@ impl MatrizBlocos {
                     recebido: x.len(),
                 });
             }
+        }
+        if let Some(y) = crate::acelerador::tentar(self, xs) {
+            return Ok(y);
         }
         if let Some(r) = crate::conta_rapida::tentar(self, xs, 0..self.linhas) {
             return r;

@@ -163,7 +163,13 @@ fn montar_hc<R: std::io::Read + std::io::Seek>(
         } else {
             None
         };
-        juntar_down(&down, inject.as_ref(), c.posto_hc, c.hc, hc_dim)?
+        oferecer_a_placa(juntar_down(
+            &down,
+            inject.as_ref(),
+            c.posto_hc,
+            c.hc,
+            hc_dim,
+        )?)
     };
     let up = l.linear(&format!("{prefixo}_up.weight"), hc_dim, c.posto_hc)?;
     Ok(PesosHcMotor {
@@ -246,7 +252,10 @@ fn montar_gdn<R: std::io::Read + std::io::Seek>(
         let matriz = l.matriz(&format!("{p}attn_qkv_gate.weight"))?;
         let w_qkv = matriz.linhas_de(0, canais)?;
         let w_z = matriz.linhas_de(canais, c.hv * c.dv)?;
-        (Linear::Blocos(w_qkv), Linear::Blocos(w_z))
+        (
+            oferecer_a_placa(Linear::Blocos(w_qkv)),
+            oferecer_a_placa(Linear::Blocos(w_z)),
+        )
     } else {
         (
             l.linear(&format!("{p}attn_qkv.weight"), canais, c.dim)?,
@@ -257,7 +266,10 @@ fn montar_gdn<R: std::io::Read + std::io::Seek>(
         let matriz = l.matriz(&format!("{p}ssm_beta_alpha.weight"))?;
         let w_b = matriz.linhas_de(0, c.hv)?;
         let w_a = matriz.linhas_de(c.hv, c.hv)?;
-        (Linear::Blocos(w_a), Linear::Blocos(w_b))
+        (
+            oferecer_a_placa(Linear::Blocos(w_a)),
+            oferecer_a_placa(Linear::Blocos(w_b)),
+        )
     } else {
         (
             l.linear(&format!("{p}ssm_alpha.weight"), c.hv, c.dim)?,
@@ -495,6 +507,15 @@ fn locais_especialistas<R: std::io::Read + std::io::Seek>(
         }
     }
     Ok(locais)
+}
+
+/// Oferece à placa de vídeo (se houver uma instalada) uma matriz que não é
+/// de especialista: as que todo token usa ficam lá, os especialistas não.
+fn oferecer_a_placa(l: Linear) -> Linear {
+    if let Linear::Blocos(m) = &l {
+        crate::acelerador::oferecer(m);
+    }
+    l
 }
 
 /// `linhas` linhas do tensor `nome` a partir da linha `inicio`, como posição
