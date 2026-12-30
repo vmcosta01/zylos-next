@@ -23,6 +23,10 @@ fn main() {
     let vazia = b64("vazia.pptx");
     let grupos = b64("grupos.pptx");
     let bordas = b64("bordas.pptx");
+    let imagens = b64("imagens.pptx");
+    let graficos = b64("graficos.pptx");
+    let imagem_ilegivel = b64("imagem-ilegivel.pptx");
+    let grafico_3d = b64("grafico-3d.pptx");
 
     // Bytes arbitrários que não formam um .pptx válido (ZIP corrompido/inexistente)
     let nao_pptx = codificar(b"isso nao e um arquivo pptx valido de jeito nenhum");
@@ -45,6 +49,13 @@ fn main() {
         // Espaços, a:br, parágrafo vazio, grupos aninhados, célula mesclada, notas vazias
         json!({"arquivo_b64": bordas, "modo": "padrao"}),
         json!({"arquivo_b64": bordas, "modo": "notas"}),
+        // Inventário de imagens e dados dos gráficos
+        json!({"arquivo_b64": imagens, "modo": "outline"}),
+        json!({"arquivo_b64": graficos, "modo": "outline"}),
+        // O original falha no arquivo todo, mas só no outline
+        json!({"arquivo_b64": imagem_ilegivel, "modo": "outline"}),
+        json!({"arquivo_b64": imagem_ilegivel, "modo": "notas"}),
+        json!({"arquivo_b64": grafico_3d, "modo": "outline"}),
         // Casos de erro
         json!({"arquivo_b64": apresentacao, "modo": "imagens"}), // Modo inválido/desconhecido
         json!({"arquivo_b64": b64_invalido, "modo": "padrao"}),  // Base64 inválido

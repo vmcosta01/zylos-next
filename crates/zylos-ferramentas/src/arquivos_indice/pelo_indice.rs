@@ -423,20 +423,24 @@ mod testes {
             }
             let todos = buscar("?*").1.total;
             println!("tentar administrador {administrador}: {todos} itens, primeira {primeira:?}");
-            let mut tempos = Vec::new();
-            for _ in 0..40 {
-                for texto in [
-                    "a",
-                    "*.txt",
-                    "relatorio",
-                    "nada disso existe",
-                    "copia final",
-                ] {
-                    tempos.push(buscar(texto).0);
-                }
+            let mut todos = Vec::new();
+            for texto in [
+                "a",
+                "*.txt",
+                "relatorio",
+                "nada disso existe",
+                "copia final",
+            ] {
+                let mut tempos: Vec<_> = (0..40).map(|_| buscar(texto).0).collect();
+                tempos.sort_unstable();
+                println!("  {texto}: p50 {:?}, p95 {:?}", tempos[20], tempos[38]);
+                todos.extend(tempos);
             }
-            tempos.sort_unstable();
-            println!("  200 buscas: p50 {:?}, p95 {:?}", tempos[100], tempos[190]);
+            todos.sort_unstable();
+            println!(
+                "  as 200 buscas: p50 {:?}, p95 {:?}",
+                todos[100], todos[190]
+            );
             travar(&GUARDADOS).take();
         }
     }

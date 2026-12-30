@@ -10,7 +10,6 @@
 //! (mcptoon), comentário HTML falando com o agente e texto em base64 avaliado de novo (firecrawl,
 //! rebuff), além das tags Unicode e sósias que já existiam.
 
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -380,11 +379,8 @@ fn avaliar_sem_decodificar(texto: &str) -> Avaliacao {
     }
 }
 
-static CONTADOR_INJECAO: AtomicU64 = AtomicU64::new(0);
-
 /// Monta o caso de sombra para uma avaliação de injeção.
 pub fn caso_para_sombra(avaliacao: &Avaliacao, texto: &str) -> Caso {
-    let n = CONTADOR_INJECAO.fetch_add(1, Ordering::Relaxed);
     let rotulos: Vec<&str> = avaliacao.sinais.iter().map(|s| s.rotulo()).collect();
     let mut estado = format!(
         "sinais: {}; pontos: {}; tamanho do texto: {}",
@@ -403,7 +399,7 @@ pub fn caso_para_sombra(avaliacao: &Avaliacao, texto: &str) -> Caso {
     }
     let estado: String = estado.chars().take(2000).collect();
     Caso {
-        id: format!("injecao-{}", n),
+        id: zylos_decisor::novo_id(Ponto::Injecao),
         ponto: Ponto::Injecao,
         estado,
         opcoes: vec![

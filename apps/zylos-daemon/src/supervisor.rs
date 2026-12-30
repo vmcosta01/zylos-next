@@ -178,7 +178,11 @@ impl ContadorQuedas {
 
     /// Registra uma nova queda e retorna quantas ocorreram na janela.
     fn registrar(&mut self) -> u32 {
-        let agora = Instant::now();
+        self.registrar_em(Instant::now())
+    }
+
+    /// Registra uma queda em `agora` e retorna quantas ocorreram na janela.
+    fn registrar_em(&mut self, agora: Instant) -> u32 {
         self.instants.push_back(agora);
         self.limpar(agora);
         self.instants.len() as u32
@@ -1462,6 +1466,25 @@ mod tests {
         std::thread::sleep(Duration::from_millis(250));
         assert_eq!(c.registrar(), 1); // antiga saiu
         assert_eq!(c.quantidade(), 1);
+    }
+
+    #[test]
+    fn contador_quedas_sorteado() {
+        zylos_relogio::semente::para_cada(200, |_, g| {
+            let mut c = ContadorQuedas::novo(Duration::from_secs(60));
+            let mut agora = Instant::now();
+            let mut instantes: Vec<Instant> = Vec::new();
+            let n = g.ate(41);
+            for _ in 0..n {
+                agora += Duration::from_secs(g.ate(91));
+                instantes.push(agora);
+                let esperado = instantes
+                    .iter()
+                    .filter(|i| agora.duration_since(**i) <= Duration::from_secs(60))
+                    .count() as u32;
+                assert_eq!(c.registrar_em(agora), esperado);
+            }
+        });
     }
 
     #[test]

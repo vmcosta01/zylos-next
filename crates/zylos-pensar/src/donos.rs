@@ -105,6 +105,53 @@ fn limpar_pastas(raiz: &Path, mut pasta: &Path) {
     }
 }
 
+/// Os caminhos relativos, ordenados, do que a pessoa mexeu em `pasta`: arquivo registrado
+/// de `dono` que existe no disco com outra impressão, e arquivo dentro de `pasta` que não
+/// está no manifesto. Se `dono` não tem nada registrado, lista vazia.
+pub fn mexidos(raiz: &Path, dono: &str, pasta: &str) -> io::Result<Vec<String>> {
+    let m = ler_manifesto(raiz)?;
+    let registrados: Vec<(&String, &Entrada)> = m
+        .arquivos
+        .iter()
+        .filter(|(_, e)| e.donos.contains(dono))
+        .collect();
+    if registrados.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut achados: BTreeSet<String> = BTreeSet::new();
+    for (relativo, entrada) in registrados {
+        let Some(atual) = impressao_no_disco(&no_disco(raiz, relativo)?)? else {
+            continue;
+        };
+        if atual != entrada.sha256 {
+            achados.insert(relativo.to_string());
+        }
+    }
+    let base = no_disco(raiz, pasta)?;
+    if !base.is_dir() {
+        return Ok(achados.into_iter().collect());
+    }
+    let mut pilha = vec![base];
+    while let Some(dir) = pilha.pop() {
+        for entrada in fs::read_dir(&dir)? {
+            let caminho = entrada?.path();
+            if caminho.is_dir() {
+                pilha.push(caminho);
+                continue;
+            }
+            let relativo = caminho
+                .strip_prefix(raiz)
+                .map_err(|e| invalido(e.to_string()))?
+                .to_string_lossy()
+                .replace('\\', "/");
+            if !m.arquivos.contains_key(&relativo) {
+                achados.insert(relativo);
+            }
+        }
+    }
+    Ok(achados.into_iter().collect())
+}
+
 /// Grava `arquivos` (caminho relativo com `/`, conteúdo) em nome de `dono`. O que este dono
 /// gravou antes e não veio agora é retirado como em [`desinstalar`].
 pub fn instalar(raiz: &Path, dono: &str, arquivos: &[(String, Vec<u8>)]) -> io::Result<Relatorio> {
@@ -315,5 +362,31 @@ mod testes {
         for ruim in ["../fora.md", "/abs.md", "", "a\\b.md", "./x.md"] {
             assert!(instalar(d.path(), "a", &[um(ruim, "x")]).is_err(), "{ruim}");
         }
+    }
+
+    #[test]
+    fn mexidos_acha_editado_e_criado_e_ignora_intocado() {
+        let d = tempfile::tempdir().unwrap();
+        instalar(
+            d.path(),
+            "mod:clima",
+            &[um("mods/clima/a.md", "v1"), um("mods/clima/b.md", "v1")],
+        )
+        .unwrap();
+        fs::write(d.path().join("mods/clima/b.md"), "meu").unwrap();
+        fs::create_dir_all(d.path().join("mods/clima/sub")).unwrap();
+        fs::write(d.path().join("mods/clima/sub/novo.md"), "novo").unwrap();
+        let achados = mexidos(d.path(), "mod:clima", "mods/clima").unwrap();
+        assert_eq!(achados, vec!["mods/clima/b.md", "mods/clima/sub/novo.md"]);
+    }
+
+    #[test]
+    fn mexidos_sem_registro_devolve_vazio() {
+        let d = tempfile::tempdir().unwrap();
+        fs::create_dir_all(d.path().join("mods/clima")).unwrap();
+        fs::write(d.path().join("mods/clima/a.md"), "v1").unwrap();
+        assert!(mexidos(d.path(), "mod:clima", "mods/clima")
+            .unwrap()
+            .is_empty());
     }
 }

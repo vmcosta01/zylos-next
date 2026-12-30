@@ -514,7 +514,8 @@ pub fn PlanilhaGrade(projeto: String, planilha: String) -> impl IntoView {
         barra.set(cel.formula.unwrap_or(cel.valor));
     };
 
-    let rolou = move |ev: leptos::ev::Event| {
+    let area = NodeRef::<leptos::html::Div>::new();
+    super::rolagem_chat::ouvir_rolagem(area, move |ev| {
         use wasm_bindgen::JsCast;
         let Some(el) = ev
             .target()
@@ -528,7 +529,7 @@ pub fn PlanilhaGrade(projeto: String, planilha: String) -> impl IntoView {
         if precisa_buscar(inicio.get_untracked(), visivel) {
             buscar(primeira_da_janela(topo) + fixas_n, true);
         }
-    };
+    });
 
     let colou = move |ev: leptos::ev::Event| {
         use wasm_bindgen::JsCast;
@@ -862,9 +863,9 @@ pub fn PlanilhaGrade(projeto: String, planilha: String) -> impl IntoView {
                     }).collect_view()}
                 </div>
             })}
-            <div class="planilha-area" tabindex="0"
+            <div node_ref=area class="planilha-area" tabindex="0"
                 style=format!("height:{ALTURA_AREA}px;overflow:auto;position:relative")
-                on:scroll=rolou on:paste=colou
+                on:paste=colou
                 aria-label={crate::t!("Grade da planilha (cole aqui um bloco copiado)", "Spreadsheet grid (paste a copied block here)")}>
                 <div class="planilha-cabecalho" style="position:sticky;top:0;z-index:3">
                     <span class="planilha-num"></span>

@@ -1,14 +1,18 @@
 //! Os nomes dos arquivos na memória, num texto corrido, para varrer 1 milhão deles de uma vez.
 
-use super::procura::{normalizar, ordenar, ruidosa, Achado, Procura};
+use super::procura::{normalizar, ordenar, ruidosa, Achado, Procura, Semelhanca};
 use memchr::memmem::Finder;
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
+use std::num::NonZeroU32;
+use std::ops::Range;
 
 /// Empatados demais: basta montar o caminho destes, os mais bem colocados.
 const MAX_CANDIDATOS: usize = 20_000;
 /// Abaixo disto não vale a pena refazer os vetores para tirar os mortos.
 const MIN_PARA_COMPACTAR: usize = 10_000;
+/// Com menos itens que isto, abrir outra thread demora mais do que ajuda.
+const MIN_POR_THREAD: usize = 50_000;
 
 /// O id do NTFS já vem sem repetição: basta espalhar os bits. O resumo padrão do Rust, feito para
 /// chaves que um estranho escolhe, deixa a busca mais lenta.
@@ -46,24 +50,60 @@ pub(super) struct ItemLido {
     pub(super) link: bool,
 }
 
+/// Uma posição em `itens`, mais um: assim `Option` não ocupa espaço a mais.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Posicao(NonZeroU32);
+
+impl Posicao {
+    fn nova(indice: usize) -> Option<Self> {
+        let mais_um = u32::try_from(indice).ok()?.checked_add(1)?;
+        NonZeroU32::new(mais_um).map(Self)
+    }
+
+    fn indice(self) -> usize {
+        self.0.get() as usize - 1
+    }
+}
+
 struct Item {
     id: u64,
-    pai: u64,
+    /// O lugar da pasta mãe em `casas`.
+    mae: u32,
+    /// O item que entrou antes dele na mesma pasta.
+    irmao: Option<Posicao>,
     inicio_corrido: u32,
     inicio_nome: u32,
     tamanho_nome: u16,
     pasta: bool,
+    ruidoso: bool,
+    vivo: bool,
+}
+
+/// Uma pasta, no mesmo lugar de `casas` mesmo que mude de nome ou de mãe. Também há uma para mãe
+/// citada por um item e ainda não vista.
+#[derive(Default)]
+struct Casa {
+    /// `None` enquanto o item da própria pasta não é conhecido.
+    item: Option<Posicao>,
+    mae: u32,
+    ruidosa: bool,
+    /// O último item que entrou nela; os outros vêm por `irmao`.
+    filho: Option<Posicao>,
 }
 
 /// Onde uma pasta fica em relação à base da busca.
 #[derive(Clone, Copy)]
-struct Lugar {
-    ruidoso: bool,
-    /// Quantas pastas há entre a base e o que está aqui dentro.
-    fundo: usize,
+enum Lugar {
+    NaoVisto,
+    Fora,
+    Dentro {
+        ruidoso: bool,
+        /// Quantas pastas há entre a base e o que está aqui dentro.
+        fundo: u32,
+    },
 }
 
-/// Trocar ou tirar um item só mexe em `onde`: o antigo fica morto em `itens`, até compactar.
+/// Trocar ou tirar um item só o marca como morto: ele fica em `itens` até compactar.
 #[derive(Default)]
 pub(crate) struct Indice {
     /// Os nomes normalizados, cada um seguido de `\0`, na ordem de `itens`.
@@ -71,52 +111,90 @@ pub(crate) struct Indice {
     /// Os nomes como estão no disco.
     nomes: String,
     itens: Vec<Item>,
-    /// Do id para a posição em `itens`.
-    onde: PorId<u32>,
+    casas: Vec<Casa>,
+    /// Do id para a posição do item vivo.
+    onde: PorId<Posicao>,
+    /// Do id de uma pasta para o lugar dela em `casas`.
+    casa_do_id: PorId<u32>,
 }
 
 impl Indice {
     /// Põe ou substitui o item `id`. O que não couber em 4 GB de nomes fica de fora.
     pub(crate) fn por(&mut self, id: u64, pai: u64, nome: &str, pasta: bool) {
-        let igual = |&posicao: &u32| {
-            let item = &self.itens[posicao as usize];
-            item.pai == pai && item.pasta == pasta && self.nome(item) == nome
+        let antigo = self.onde.get(&id).copied();
+        let igual = |posicao: Posicao| {
+            let item = &self.itens[posicao.indice()];
+            item.pasta == pasta
+                && self.nome(item) == nome
+                && self.casa_do_id.get(&pai) == Some(&item.mae)
         };
-        if self.onde.get(&id).is_some_and(igual) {
+        if antigo.is_some_and(igual) {
             return;
         }
         let normalizado = normalizar(nome);
-        let (Ok(inicio_corrido), Ok(inicio_nome), Ok(tamanho_nome), Ok(posicao)) = (
+        let (Ok(inicio_corrido), Ok(inicio_nome), Ok(tamanho_nome), Some(posicao), Ok(_)) = (
             u32::try_from(self.corrido.len()),
             u32::try_from(self.nomes.len()),
             u16::try_from(nome.len()),
-            u32::try_from(self.itens.len()),
+            Posicao::nova(self.itens.len()),
+            // Um item acrescenta no máximo duas casas: a dele e a da mãe.
+            u32::try_from(self.casas.len() + 2),
         ) else {
             return;
         };
+        self.tirar(id);
         self.corrido.push_str(&normalizado);
         self.corrido.push('\0');
         self.nomes.push_str(nome);
+        let mae = self.casa(pai);
+        let ruidoso = ruidosa(nome);
+        let irmao = self.casas[mae as usize].filho.replace(posicao);
         self.itens.push(Item {
             id,
-            pai,
+            mae,
+            irmao,
             inicio_corrido,
             inicio_nome,
             tamanho_nome,
             pasta,
+            ruidoso,
+            vivo: true,
         });
         self.onde.insert(id, posicao);
+        if pasta {
+            let casa = self.casa(id) as usize;
+            self.casas[casa].item = Some(posicao);
+            self.casas[casa].mae = mae;
+            self.casas[casa].ruidosa = ruidoso;
+        }
         if self.itens.len() > MIN_PARA_COMPACTAR && self.onde.len() < self.itens.len() / 2 {
             self.compactar();
         }
     }
 
     pub(crate) fn tirar(&mut self, id: u64) {
-        self.onde.remove(&id);
+        let Some(posicao) = self.onde.remove(&id) else {
+            return;
+        };
+        let item = &mut self.itens[posicao.indice()];
+        item.vivo = false;
+        if item.pasta {
+            let casa = self.casa(id) as usize;
+            self.casas[casa].item = None;
+        }
     }
 
     pub(crate) fn conhece(&self, id: u64) -> bool {
         self.onde.contains_key(&id)
+    }
+
+    fn casa(&mut self, id: u64) -> u32 {
+        let nova = self.casas.len() as u32;
+        let casa = *self.casa_do_id.entry(id).or_insert(nova);
+        if casa == nova {
+            self.casas.push(Casa::default());
+        }
+        casa
     }
 
     /// Atualiza as pastas que foram lidas de novo: entra o que há nelas e sai o que não está mais
@@ -128,79 +206,142 @@ impl Indice {
             }
         }
         let presentes: PorId<()> = lidas.values().flatten().map(|i| (i.id, ())).collect();
-        for posicao in 0..self.itens.len() {
-            let Item { id, pai, .. } = self.itens[posicao];
-            if lidas.contains_key(&pai) && !presentes.contains_key(&id) && self.vivo(posicao) {
-                self.tirar(id);
+        for pasta in lidas.keys() {
+            let Some(&casa) = self.casa_do_id.get(pasta) else {
+                continue;
+            };
+            // Refaz a corrente dos filhos sem os mortos: numa pasta que muda o tempo todo, eles
+            // seriam cada vez mais.
+            let mut proximo = self.casas[casa as usize].filho.take();
+            while let Some(posicao) = proximo {
+                let item = &self.itens[posicao.indice()];
+                proximo = item.irmao;
+                if !item.vivo {
+                    continue;
+                }
+                let id = item.id;
+                if presentes.contains_key(&id) {
+                    let irmao = self.casas[casa as usize].filho.replace(posicao);
+                    self.itens[posicao.indice()].irmao = irmao;
+                } else {
+                    self.tirar(id);
+                }
             }
         }
     }
 
     fn compactar(&mut self) {
         let velho = std::mem::take(self);
-        for (posicao, item) in velho.itens.iter().enumerate() {
-            if velho.vivo(posicao) {
-                self.por(item.id, item.pai, velho.nome(item), item.pasta);
-            }
+        // A mãe vem pelo lugar em `casas`: falta o caminho de volta para o id.
+        let mut ids = vec![0; velho.casas.len()];
+        for (&id, &casa) in &velho.casa_do_id {
+            ids[casa as usize] = id;
+        }
+        for item in velho.itens.iter().filter(|item| item.vivo) {
+            self.por(
+                item.id,
+                ids[item.mae as usize],
+                velho.nome(item),
+                item.pasta,
+            );
         }
     }
 
     /// Os itens abaixo de `base` (sem ela) que casam, no máximo `teto`, os melhores primeiro; e
     /// quantos casaram ao todo.
     pub(crate) fn buscar(&self, base: u64, procura: &Procura, teto: usize) -> (Vec<Achado>, usize) {
-        let mut lugares = PorId::from_iter([(
-            base,
-            Some(Lugar {
-                ruidoso: false,
-                fundo: 0,
-            }),
-        )]);
-        let mut candidatos = Vec::new();
-        for posicao in self.posicoes_com(procura.maior_trecho()) {
-            let nome = self.nome_normalizado(posicao);
-            if !procura.casa_normalizado(nome) || !self.vivo(posicao) {
-                continue;
-            }
-            let item = &self.itens[posicao];
-            let Some(lugar) = self
-                .lugar(item.pai, &mut lugares)
-                .filter(|_| item.id != base)
-            else {
-                continue;
-            };
-            let ruidoso = lugar.ruidoso || ruidosa(self.nome(item));
-            candidatos.push((ruidoso, procura.semelhanca(nome), lugar.fundo, posicao));
+        let Some(&base) = self.casa_do_id.get(&base) else {
+            return (Vec::new(), 0);
+        };
+        let lugares = self.lugares(base);
+        let nucleos = std::thread::available_parallelism().map_or(1, usize::from);
+        let parte = self.itens.len().div_ceil(nucleos).max(MIN_POR_THREAD);
+        let partes: Vec<Melhores> = std::thread::scope(|escopo| {
+            let threads: Vec<_> = (0..self.itens.len())
+                .step_by(parte)
+                .skip(1)
+                .map(|inicio| {
+                    let faixa = inicio..self.itens.len().min(inicio + parte);
+                    escopo.spawn(|| self.melhores(faixa, base, &lugares, procura))
+                })
+                .collect();
+            let primeira = self.melhores(0..self.itens.len().min(parte), base, &lugares, procura);
+            let outras = threads.into_iter().map(|thread| {
+                thread
+                    .join()
+                    .unwrap_or_else(|panico| std::panic::resume_unwind(panico))
+            });
+            std::iter::once(primeira).chain(outras).collect()
+        });
+        let mut melhores = Melhores::default();
+        for parte in partes {
+            melhores.total += parte.total;
+            melhores.candidatos.extend(parte.candidatos);
         }
-        let total = candidatos.len();
-        if total > MAX_CANDIDATOS {
-            candidatos.select_nth_unstable(MAX_CANDIDATOS);
-            candidatos.truncate(MAX_CANDIDATOS);
+        melhores.cortar();
+        let mut candidatos = melhores.candidatos;
+        // O caminho só desempata: quem perde do último que cabe não precisa dele.
+        if teto > 0 && candidatos.len() > teto {
+            let ultimo = candidatos.select_nth_unstable(teto - 1).1.nota;
+            candidatos.retain(|candidato| candidato.nota <= ultimo);
         }
         let mut achados: Vec<Achado> = candidatos
             .into_iter()
-            .map(|(.., posicao)| self.achado(&self.itens[posicao], base))
+            .map(|candidato| self.achado(&self.itens[candidato.posicao], base))
             .collect();
         ordenar(&mut achados, procura);
         achados.truncate(teto);
-        (achados, total)
+        (achados, melhores.total)
     }
 
-    /// As posições dos nomes que contêm o trecho, cada uma só uma vez.
-    fn posicoes_com(&self, trecho: &str) -> Vec<usize> {
+    /// Os itens da faixa que casam e estão abaixo da base.
+    fn melhores(
+        &self,
+        faixa: Range<usize>,
+        base: u32,
+        lugares: &[Lugar],
+        procura: &Procura,
+    ) -> Melhores {
+        let mut melhores = Melhores::default();
+        let da_base = self.casas[base as usize].item;
+        self.cada_com(procura.maior_trecho(), faixa, |posicao| {
+            let item = &self.itens[posicao];
+            let Lugar::Dentro { ruidoso, fundo } = lugares[item.mae as usize] else {
+                return;
+            };
+            if !item.vivo || da_base.is_some_and(|base| base.indice() == posicao) {
+                return;
+            }
+            let nome = self.nome_normalizado(posicao);
+            if !procura.basta_o_trecho() && !procura.casa_normalizado(nome) {
+                return;
+            }
+            melhores.por(Candidato {
+                nota: (ruidoso || item.ruidoso, procura.semelhanca(nome), fundo),
+                posicao,
+            });
+        });
+        melhores
+    }
+
+    /// As posições dos nomes da faixa que contêm o trecho, cada uma só uma vez.
+    fn cada_com(&self, trecho: &str, faixa: Range<usize>, mut fazer: impl FnMut(usize)) {
         if trecho.is_empty() {
-            return (0..self.itens.len()).collect();
+            return faixa.for_each(fazer);
         }
+        if faixa.is_empty() {
+            return;
+        }
+        let corrido = &self.corrido.as_bytes()[..self.fim_corrido(faixa.end - 1)];
         let buscador = Finder::new(trecho);
-        let mut posicoes = Vec::new();
-        let mut de = 0;
-        let mut proxima = 0;
-        while let Some(distancia) = buscador.find(&self.corrido.as_bytes()[de..]) {
+        let mut de = self.itens[faixa.start].inicio_corrido as usize;
+        let mut proxima = faixa.start;
+        while let Some(distancia) = buscador.find(&corrido[de..]) {
             let posicao = self.posicao_do_byte(de + distancia, proxima);
-            posicoes.push(posicao);
+            fazer(posicao);
             proxima = posicao + 1;
             de = self.fim_corrido(posicao);
         }
-        posicoes
     }
 
     /// O item cujo nome contém o byte, dado que ele não está antes de `minima`. Os saltos que
@@ -217,55 +358,52 @@ impl Indice {
         inicio + self.itens[inicio..fim].partition_point(comeca_ate) - 1
     }
 
-    /// Sobe da pasta até a base; `None` quando não chega nela. Guarda a resposta de cada pasta do
-    /// caminho, para 1 milhão de arquivos não subirem tudo de novo.
-    fn lugar(&self, pasta: u64, lugares: &mut PorId<Option<Lugar>>) -> Option<Lugar> {
-        let mut subida = Vec::new();
-        let mut atual = pasta;
-        let mut lugar = loop {
-            if let Some(lugar) = lugares.get(&atual) {
-                break *lugar;
-            }
-            // Vale "fora" até prova em contrário: assim um ciclo (a raiz do NTFS é mãe de si
-            // mesma) termina aqui.
-            lugares.insert(atual, None);
-            let Some(&posicao) = self.onde.get(&atual) else {
-                break None;
-            };
-            let item = &self.itens[posicao as usize];
-            subida.push(item);
-            atual = item.pai;
+    /// Onde cada pasta de `casas` fica. Sobe de cada uma até a base ou até outra já resolvida.
+    fn lugares(&self, base: u32) -> Vec<Lugar> {
+        let mut lugares = vec![Lugar::NaoVisto; self.casas.len()];
+        lugares[base as usize] = Lugar::Dentro {
+            ruidoso: false,
+            fundo: 0,
         };
-        for item in subida.into_iter().rev() {
-            lugar = lugar.map(|acima| Lugar {
-                ruidoso: acima.ruidoso || ruidosa(self.nome(item)),
-                fundo: acima.fundo + 1,
-            });
-            lugares.insert(item.id, lugar);
+        let mut subida = Vec::new();
+        for casa in 0..self.casas.len() {
+            let mut atual = casa;
+            while matches!(lugares[atual], Lugar::NaoVisto) {
+                // Vale "fora" até prova em contrário: assim um ciclo (a raiz do NTFS é mãe de si
+                // mesma) termina aqui.
+                lugares[atual] = Lugar::Fora;
+                if self.casas[atual].item.is_none() {
+                    break;
+                }
+                subida.push(atual);
+                atual = self.casas[atual].mae as usize;
+            }
+            let mut lugar = lugares[atual];
+            for casa in subida.drain(..).rev() {
+                if let Lugar::Dentro { ruidoso, fundo } = &mut lugar {
+                    *ruidoso |= self.casas[casa].ruidosa;
+                    *fundo += 1;
+                }
+                lugares[casa] = lugar;
+            }
         }
-        lugar
+        lugares
     }
 
-    /// Só para item que `lugar` já disse estar abaixo da base.
-    fn achado(&self, item: &Item, base: u64) -> Achado {
+    /// Só para item que `lugares` já disse estar abaixo da base.
+    fn achado(&self, item: &Item, base: u32) -> Achado {
         let mut partes = vec![self.nome(item)];
-        let mut pai = item.pai;
-        while let Some(&posicao) = self.onde.get(&pai).filter(|_| pai != base) {
-            let pasta = &self.itens[posicao as usize];
+        let mut mae = item.mae;
+        while let Some(posicao) = self.casas[mae as usize].item.filter(|_| mae != base) {
+            let pasta = &self.itens[posicao.indice()];
             partes.push(self.nome(pasta));
-            pai = pasta.pai;
+            mae = pasta.mae;
         }
         partes.reverse();
         Achado {
             caminho: partes.join("/"),
             pasta: item.pasta,
         }
-    }
-
-    fn vivo(&self, posicao: usize) -> bool {
-        self.onde
-            .get(&self.itens[posicao].id)
-            .is_some_and(|&viva| viva as usize == posicao)
     }
 
     fn nome(&self, item: &Item) -> &str {
@@ -282,6 +420,37 @@ impl Indice {
         self.itens
             .get(posicao + 1)
             .map_or(self.corrido.len(), |item| item.inicio_corrido as usize)
+    }
+}
+
+/// O menor é o melhor; `posicao` só desempata.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Candidato {
+    /// Em pasta ruidosa, semelhança do nome e fundura: a ordem de `ordenar`, antes do caminho.
+    nota: (bool, Semelhanca, u32),
+    posicao: usize,
+}
+
+#[derive(Default)]
+struct Melhores {
+    candidatos: Vec<Candidato>,
+    total: usize,
+}
+
+impl Melhores {
+    fn por(&mut self, candidato: Candidato) {
+        self.total += 1;
+        self.candidatos.push(candidato);
+        if self.candidatos.len() >= 2 * MAX_CANDIDATOS {
+            self.cortar();
+        }
+    }
+
+    fn cortar(&mut self) {
+        if self.candidatos.len() > MAX_CANDIDATOS {
+            self.candidatos.select_nth_unstable(MAX_CANDIDATOS);
+            self.candidatos.truncate(MAX_CANDIDATOS);
+        }
     }
 }
 
@@ -407,15 +576,116 @@ mod testes {
         assert_eq!(caminhos(&indice, 20, "recurso"), ["recurso.txt"]);
     }
 
+    /// O que o índice deve saber: de cada id, a mãe, o nome e se é pasta.
+    type Modelo = std::collections::BTreeMap<u64, (u64, String, bool)>;
+
+    /// Os caminhos abaixo da raiz cujo nome contém o texto, achados sem índice nenhum.
+    fn pelo_modelo(modelo: &Modelo, texto: &str) -> Vec<String> {
+        let caminho = |id: u64| {
+            let (mut mae, nome, _) = &modelo[&id];
+            let mut partes = vec![nome.as_str()];
+            while mae != RAIZ {
+                let (avo, pasta, true) = modelo.get(&mae)? else {
+                    return None;
+                };
+                partes.push(pasta);
+                mae = *avo;
+                if partes.len() > 210 {
+                    return None;
+                }
+            }
+            partes.reverse();
+            Some(partes.join("/"))
+        };
+        let casam = modelo
+            .iter()
+            .filter(|(_, (_, nome, _))| nome.contains(texto));
+        let mut caminhos: Vec<_> = casam.filter_map(|(&id, _)| caminho(id)).collect();
+        caminhos.sort();
+        caminhos
+    }
+
+    /// Milhares de mudanças ao acaso (sempre as mesmas), com itens para várias threads.
     #[test]
-    #[ignore = "medida de 1 milhão: rode com --release -- --ignored"]
-    fn um_milhao_de_arquivos_em_menos_de_200_ms() {
+    fn mudancas_ao_acaso_dao_o_mesmo_que_procurar_sem_indice() {
+        let mut semente = 7_u64;
+        let mut ao_acaso = move |ate: u64| {
+            semente = semente
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1);
+            (semente >> 33) % ate
+        };
+        let mut indice = Indice::default();
+        let mut modelo = Modelo::new();
+        indice.por(RAIZ, RAIZ, ".", true);
+        // Do 10 ao 209 são pastas, quase sempre; o resto, arquivos.
+        for id in (10..2 * MIN_POR_THREAD as u64).chain((0..3_000).map(|_| 0)) {
+            let id = if id == 0 { 10 + ao_acaso(400) } else { id };
+            if ao_acaso(8) == 0 {
+                indice.tirar(id);
+                modelo.remove(&id);
+                continue;
+            }
+            let mae = match ao_acaso(210) {
+                acaso @ 10.. => acaso,
+                _ => RAIZ,
+            };
+            let nome = format!("n{}", ao_acaso(5_000));
+            let pasta = id < 210 && ao_acaso(20) > 0;
+            indice.por(id, mae, &nome, pasta);
+            modelo.insert(id, (mae, nome, pasta));
+        }
+        for _ in 0..50 {
+            // Relê duas pastas: some um pedaço de cada uma e um arquivo passa de uma para a outra.
+            let pastas = [10 + ao_acaso(100), 110 + ao_acaso(100)];
+            modelo.retain(|_, (mae, ..)| !pastas.contains(mae) || ao_acaso(4) > 0);
+            let de_uma = modelo.iter_mut().find(|(_, (mae, ..))| *mae == pastas[0]);
+            if let Some((_, (mae, ..))) = de_uma {
+                *mae = pastas[1];
+            }
+            let conteudo = |pasta| {
+                let dela = modelo.iter().filter(move |(_, (mae, ..))| *mae == pasta);
+                dela.map(|(&id, (_, nome, pasta))| ItemLido {
+                    id,
+                    nome: nome.clone(),
+                    pasta: *pasta,
+                    link: false,
+                })
+                .collect()
+            };
+            indice.trocar_conteudo(&PorId::from_iter(pastas.map(|p| (p, conteudo(p)))));
+        }
+        for texto in ["n12", "n4999", "n"] {
+            let procura = Procura::nova(texto).unwrap();
+            let (achados, total) = indice.buscar(RAIZ, &procura, MAX_CANDIDATOS);
+            let mut achados: Vec<_> = achados.into_iter().map(|a| a.caminho).collect();
+            achados.sort();
+            let esperados = pelo_modelo(&modelo, texto);
+            assert_eq!(total, esperados.len(), "{texto}");
+            assert!(total > 0, "{texto}");
+            if total <= MAX_CANDIDATOS {
+                assert_eq!(achados, esperados, "{texto}");
+            }
+        }
+    }
+
+    /// O disco cheio do aceite no PC tinha 2,4 milhões de itens.
+    #[test]
+    #[ignore = "medida de tempo: rode com --release -- --ignored"]
+    fn milhoes_de_arquivos_em_menos_de_200_ms() {
+        for milhares in [1_000, 2_400] {
+            medir(milhares * 1_000);
+        }
+    }
+
+    /// Um item em cada 20 é pasta, cada pasta dentro de outra.
+    fn medir(itens: u64) {
         let palavras = ["contrato", "relatório", "foto", "nota", "petição", "vídeo"];
         let palavra = |n: u64| palavras[(n % 6) as usize];
         let comeco = Instant::now();
         let mut indice = Indice::default();
-        // 50 mil pastas, cada uma dentro de outra, com 19 arquivos cada.
-        for pasta in 0..50_000_u64 {
+        let pastas = itens / 20;
+        for pasta in 0..pastas {
             let pai = if pasta < 100 {
                 RAIZ
             } else {
@@ -423,15 +693,17 @@ mod testes {
             };
             indice.por(1_000 + pasta, pai, &format!("Pasta {pasta}"), true);
         }
-        for arquivo in 0..950_000_u64 {
+        for arquivo in 0..itens - pastas {
             let nome = format!(
                 "{} {} {arquivo}.docx",
                 palavra(arquivo),
                 palavra(arquivo / 7)
             );
-            indice.por(1_000_000 + arquivo, 1_000 + arquivo % 50_000, &nome, false);
+            // O NTFS espalha os arquivos de uma pasta pela tabela.
+            let pasta = 1_000 + arquivo.wrapping_mul(7_919) % pastas;
+            indice.por(10_000_000 + arquivo, pasta, &nome, false);
         }
-        println!("montar: {:?}", comeco.elapsed());
+        println!("{itens} itens, montar: {:?}", comeco.elapsed());
 
         let textos = [
             "contrato",
@@ -441,6 +713,7 @@ mod testes {
             "*9.docx",
             "docx",
             "a",
+            "?*",
         ];
         for texto in textos {
             let procura = Procura::nova(texto).unwrap();

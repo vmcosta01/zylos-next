@@ -62,6 +62,8 @@ Rotas do aplicativo (nunca pela porta da extensão):
 - POST `/api/v1/extensao/desinstalar`
 - GET `/api/v1/extensao/registro`
 
+A cópia de login para um bot tem runbook próprio: `runbooks/rb-zylos-logins-dos-bots.md`.
+
 Checklist de operação:
 
 - Instalar pelas Preferências e carregar sem compactação a pasta mostrada.

@@ -10,6 +10,9 @@
     "scripting",
     "nativeMessaging"
   ],
+  "optional_permissions": [
+    "cookies"
+  ],
   "optional_host_permissions": [
     "https://*/*",
     "http://*/*"

@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use zylos_browser::cdp::{Aba, Elemento};
 
-use super::{assentar, falha, Sessoes, RISCO_JS};
+use super::{aperta_enter, assentar, falha, Sessoes, RISCO_JS, SO_LINK_JS};
 use crate::guardados::{dono_do_contexto, Guardados};
 use crate::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 
@@ -278,7 +278,7 @@ pub(super) const MARCA_JS: &str = marca_js!(
   return {marca: m, iguais: todos(m).length, origem: location.origin};"#
 );
 
-/// `(marca, modo) => {iguais, x, y, coberto, risco}` do único elemento com a marca.
+/// `(marca, modo) => {iguais, x, y, coberto, so_link, risco}` do único elemento com a marca.
 const ACHAR_JS: &str = marca_js!(
     r#"  const achados = todos(alvo);
   if (achados.length !== 1) return {iguais: achados.length};
@@ -288,7 +288,7 @@ const ACHAR_JS: &str = marca_js!(
   const x = r.left + r.width / 2, y = r.top + r.height / 2;
   const topo = document.elementFromPoint(x, y);
   const coberto = !topo || !(el.contains(topo) || topo.contains(el) || [...(el.labels || [])].includes(topo.closest('label')));
-  return {iguais: 1, x, y, coberto, risco: RISCO(el, modo)};"#
+  return {iguais: 1, x, y, coberto, so_link: SO_LINK(el), risco: RISCO(el, modo)};"#
 );
 
 pub fn ferramentas(sessoes: Arc<Sessoes>, pasta: PathBuf) -> Vec<Arc<dyn Ferramenta>> {
@@ -309,7 +309,8 @@ pub fn ferramentas(sessoes: Arc<Sessoes>, pasta: PathBuf) -> Vec<Arc<dyn Ferrame
         }),
         Efeito::EscritaExterna,
     )
-    .com_equivalencia(&["nome"]);
+    // Sim lembrado só para os mesmos valores e o mesmo ponto de partida.
+    .com_equivalencia(&["nome", "campos", "a_partir_de"]);
     seguir.tempo_limite = Duration::from_secs(300);
     let f = |perfil, qual| -> Arc<dyn Ferramenta> {
         Arc::new(FerramentaRoteiro {
@@ -386,6 +387,10 @@ impl Ferramenta for FerramentaRoteiro {
             Qual::Listar => self.listar(&dono, a["apagar"].as_str()),
             Qual::Seguir => {
                 let r = self.seguir(id, &dono, &a, ctx).await;
+                let r = match r {
+                    Ok(s) => self.sessoes.conferir_login(id).await.map(|()| s),
+                    erro => erro,
+                };
                 self.sessoes.sem_codigos(id, r).await
             }
         }
@@ -484,9 +489,7 @@ impl FerramentaRoteiro {
         let valores = conferir_campos(&r, &a["campos"])?;
         let aba = if a["a_partir_de"].is_null() {
             let u = s.checar_url(&r.url).await?;
-            let aba = s.aba(id).await?;
-            aba.navegar(u.as_str()).await.map_err(falha)?;
-            aba
+            s.abrir_pagina(id, &u, ctx).await?
         } else {
             s.aba_existente(id).await?
         };
@@ -501,6 +504,7 @@ impl FerramentaRoteiro {
             }
             assentar(&aba).await;
             s.conferir_final(&aba).await?;
+            s.conferir_login(id).await?;
             let mudou = |m: String| {
                 ErroFerramenta::falhou(format!(
                     "a página mudou e o roteiro parou no passo {n} ({}): {m}. Os passos anteriores foram feitos; nada foi confirmado. Conte à pessoa; se ela quiser, faça a tarefa de novo e guarde com o mesmo nome",
@@ -510,7 +514,14 @@ impl FerramentaRoteiro {
             let alvo = achar(&aba, p).await?.map_err(mudou)?;
             let motivo = match alvo["risco"].as_str() {
                 Some(m) => Some(m.to_string()),
-                None => p.para.then(|| p.acao.descrever()),
+                None if p.para => Some(p.acao.descrever()),
+                // O sim ao roteiro fica lembrado; o que age com o login da pessoa pede um a cada
+                // vez (F32.14).
+                None => s
+                    .site_do_login(id)
+                    .await
+                    .filter(|_| age_no_login(&p.acao, &alvo))
+                    .map(|site| format!("{} em {site}, com o login da pessoa", p.acao.descrever())),
             };
             if let Some(motivo) = motivo {
                 let url = s.conferir_final(&aba).await?;
@@ -578,6 +589,15 @@ fn conferir_campos(
         .collect()
 }
 
+/// Com o login da pessoa, só abrir link corre solto. O campo digitado ela viu ao aprovar.
+fn age_no_login(acao: &Acao, alvo: &Value) -> bool {
+    match acao {
+        Acao::Clicar { .. } => alvo["so_link"] != true,
+        Acao::Digitar { .. } => false,
+        Acao::Tecla { tecla } => aperta_enter(&json!({"tecla": tecla})),
+    }
+}
+
 /// Espera o alvo do passo, no site certo. `Ok(Err)` = a página não é mais a da gravação.
 async fn achar(aba: &Aba, p: &Passo) -> Result<Result<Value, String>, ErroFerramenta> {
     let js = match &p.acao {
@@ -587,11 +607,11 @@ async fn achar(aba: &Aba, p: &Passo) -> Result<Result<Value, String>, ErroFerram
                 _ => "digitar",
             };
             format!(
-                "(() => {{ const RISCO = {RISCO_JS}; return ({ACHAR_JS})({}, '{modo}'); }})()",
+                "(() => {{ const RISCO = {RISCO_JS}, SO_LINK = {SO_LINK_JS}; return ({ACHAR_JS})({}, '{modo}'); }})()",
                 json!(marca)
             )
         }
-        Acao::Tecla { tecla } if tecla.eq_ignore_ascii_case("enter") => {
+        Acao::Tecla { tecla } if aperta_enter(&json!({"tecla": tecla})) => {
             format!("({{iguais: 1, risco: ({RISCO_JS})(document.activeElement, 'enter')}})")
         }
         Acao::Tecla { .. } => "({iguais: 1})".to_string(),

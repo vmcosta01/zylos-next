@@ -7,6 +7,7 @@ use zylos_extensao_nucleo::sites::host_da_url;
 use crate::conversa::{Fala, Papel};
 use crate::fazer::FazerNaPagina;
 use crate::leitura::Lida;
+use crate::login::CopiarLogin;
 use crate::navegador::Aba;
 use crate::tela::{Alvo, Aviso, Projeto, Tela};
 
@@ -21,6 +22,7 @@ pub fn Painel() -> impl IntoView {
             }
         >
             <Escolhas tela />
+            <CopiarLogin tela />
             <Falas tela />
             <Anexos tela />
             <Avisos tela />
