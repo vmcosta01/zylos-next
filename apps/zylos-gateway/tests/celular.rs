@@ -1582,7 +1582,10 @@ mod prova_no_windows {
                 _ if guardado.is_empty() => arboard::Clipboard::new()
                     .and_then(|mut c| c.clear())
                     .map_err(|e| e.to_string()),
-                _ => pc.copiar(&guardado),
+                _ => pc.copiar(&guardado).and_then(|()| {
+                    let voltou = pc.copiado()? == guardado;
+                    exigir(voltou, "o texto devolvido ficou diferente")
+                }),
             };
             copiou?;
             devolveu.map_err(|_| "não deu para devolver o texto que estava copiado".into())
