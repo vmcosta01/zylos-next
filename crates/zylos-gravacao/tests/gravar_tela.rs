@@ -52,12 +52,35 @@ fn grava_a_tela_e_para_quando_pedem() {
         ffmpeg: ffmpeg.clone(),
         pasta: pasta.path().to_path_buf(),
         microfone: None,
+        ignorar_janela: None,
     };
     let inicio = Instant::now();
-    let cliques = gravar(&opcoes, &|| inicio.elapsed() > Duration::from_secs(3)).unwrap();
+    let ordem = move || {
+        let decorrido = inicio.elapsed();
+        if decorrido < Duration::from_secs(2) {
+            zylos_gravacao::capturar::Ordem::Gravar
+        } else if decorrido < Duration::from_secs(4) {
+            zylos_gravacao::capturar::Ordem::Pausar
+        } else if decorrido < Duration::from_secs(6) {
+            zylos_gravacao::capturar::Ordem::Gravar
+        } else {
+            zylos_gravacao::capturar::Ordem::Parar
+        }
+    };
+    let cliques = gravar(&opcoes, &ordem).unwrap();
 
     assert_eq!(cliques, 0);
     let video = pasta.path().join("gravacao.mkv");
     assert!(faixas(&ffmpeg, &video).unwrap().video);
     assert!(pasta.path().join("marcas.jsonl").exists());
+    let duracao = zylos_gravacao::midia::duracao(&ffmpeg, &video).unwrap();
+    assert!(
+        (2500..=5500).contains(&duracao),
+        "duração {duracao} ms fora de 2,5 s a 5,5 s"
+    );
+    let sobrou = std::fs::read_dir(pasta.path())
+        .unwrap()
+        .filter_map(Result::ok)
+        .any(|e| e.file_name().to_string_lossy().starts_with("trecho-"));
+    assert!(!sobrou, "sobrou trecho-*.mkv na pasta");
 }

@@ -174,9 +174,20 @@ pub struct Faixas {
     pub audio: bool,
 }
 
-/// Pergunta ao ffmpeg o que há no arquivo. Sem saída pedida ele sempre termina com erro; o que
-/// interessa é a lista de faixas que ele escreve antes.
-pub fn faixas(ffmpeg: &Path, midia: &Path) -> Result<Faixas, Erro> {
+/// Quanto dura o arquivo, em ms, pela linha `Duration:` que o ffmpeg escreve.
+pub fn duracao(ffmpeg: &Path, midia: &Path) -> Result<u64, Erro> {
+    let stderr = info(ffmpeg, midia)?;
+    ler_duracao(&stderr).ok_or_else(|| {
+        Erro::Formato(format!(
+            "{} não tem duração que o ffmpeg leia",
+            midia.display()
+        ))
+    })
+}
+
+/// O que o ffmpeg escreve sobre o arquivo. Sem saída pedida ele sempre termina com erro; o que
+/// interessa vem antes.
+fn info(ffmpeg: &Path, midia: &Path) -> Result<String, Erro> {
     let mut cmd = Command::new(ffmpeg);
     cmd.args(["-hide_banner", "-i"])
         .arg(midia)
@@ -184,7 +195,22 @@ pub fn faixas(ffmpeg: &Path, midia: &Path) -> Result<Faixas, Erro> {
     let saida = subir(&mut cmd, "ffmpeg")?
         .wait_with_output()
         .map_err(|e| falha("ffmpeg", e.to_string()))?;
-    ler_faixas(&String::from_utf8_lossy(&saida.stderr)).ok_or_else(|| {
+    Ok(String::from_utf8_lossy(&saida.stderr).into_owned())
+}
+
+fn ler_duracao(stderr: &str) -> Option<u64> {
+    let resto = stderr.lines().find_map(|l| l.split_once("Duration:"))?.1;
+    let mut partes = resto.split(',').next()?.trim().split(':');
+    let horas: u64 = partes.next()?.parse().ok()?;
+    let minutos: u64 = partes.next()?.parse().ok()?;
+    let segundos: f64 = partes.next()?.parse().ok()?;
+    Some((horas * 60 + minutos) * 60_000 + (segundos * 1000.0).round() as u64)
+}
+
+/// Pergunta ao ffmpeg o que há no arquivo.
+pub fn faixas(ffmpeg: &Path, midia: &Path) -> Result<Faixas, Erro> {
+    let stderr = info(ffmpeg, midia)?;
+    ler_faixas(&stderr).ok_or_else(|| {
         Erro::Formato(format!(
             "{} não é um vídeo ou áudio que o ffmpeg leia",
             midia.display()
@@ -285,6 +311,15 @@ mod testes {
             })
         );
         assert_eq!(ler_faixas("texto.txt: Invalid data found"), None);
+    }
+
+    #[test]
+    fn duracao_da_linha_do_ffmpeg() {
+        let linha =
+            |t: &str| format!("Input #0\n  Duration: {t}, start: 0.000000, bitrate: 1 kb/s");
+        assert_eq!(ler_duracao(&linha("00:01:02.35")), Some(62_350));
+        assert_eq!(ler_duracao(&linha("01:00:00.05")), Some(3_600_050));
+        assert_eq!(ler_duracao(&linha("N/A")), None);
     }
 
     #[test]
