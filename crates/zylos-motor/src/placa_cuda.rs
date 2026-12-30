@@ -133,6 +133,64 @@ impl PlacaCuda {
         })
     }
 
+    /// Mede a ida e volta à placa, em ms por vez (média de `repeticoes`):
+    /// sobe `floats` valores, lança um kernel vazio e desce `floats` valores,
+    /// esperando o fim. Devolve (memória comum, memória fixada). É o custo que
+    /// cada conta na placa paga além da própria conta.
+    pub fn medir_ida_e_volta(
+        &self,
+        floats: usize,
+        repeticoes: usize,
+    ) -> Result<(f64, f64), ErroPlaca> {
+        let kernels = self.kernels_hc.as_ref().ok_or_else(|| {
+            ErroPlaca::Indisponivel("módulo das conexões hiper não carregou".into())
+        })?;
+        let st = &self.stream;
+        let mut dev = st.alloc_zeros::<f32>(floats.max(1)).map_err(driver)?;
+        let mut lo = st.alloc_zeros::<f32>(1).map_err(driver)?;
+        let mut inject = st.alloc_zeros::<f32>(1).map_err(driver)?;
+        let zero = 0i32;
+        let cfg = LaunchConfig {
+            grid_dim: (1, 1, 1),
+            block_dim: (1, 1, 1),
+            shared_mem_bytes: 0,
+        };
+        let mut lancar = |dev: &CudaSlice<f32>| -> Result<(), ErroPlaca> {
+            let mut l = st.launch_builder(&kernels[2]);
+            l.arg(dev)
+                .arg(&mut lo)
+                .arg(&mut inject)
+                .arg(&zero)
+                .arg(&zero);
+            #[allow(unsafe_code, reason = "lançamento de kernel CUDA")]
+            // SAFETY: hc_baixo com posto 0 e hc 0 não lê nem escreve nada.
+            unsafe { l.launch(cfg) }.map_err(driver)?;
+            Ok(())
+        };
+        let n = repeticoes.max(1);
+        let mut comum = vec![0.5f32; floats.max(1)];
+        let inicio = std::time::Instant::now();
+        for _ in 0..n {
+            st.memcpy_htod(&comum, &mut dev).map_err(driver)?;
+            lancar(&dev)?;
+            st.memcpy_dtoh(&dev, &mut comum).map_err(driver)?;
+        }
+        let ms_comum = inicio.elapsed().as_secs_f64() * 1e3 / n as f64;
+        #[allow(unsafe_code, reason = "memória fixada do driver")]
+        // SAFETY: a memória fixada é preenchida antes de qualquer leitura.
+        let mut fixada = unsafe { self.ctx.alloc_pinned::<f32>(floats.max(1)) }.map_err(driver)?;
+        fixada.as_mut_slice().map_err(driver)?.fill(0.5);
+        let inicio = std::time::Instant::now();
+        for _ in 0..n {
+            st.memcpy_htod(&fixada, &mut dev).map_err(driver)?;
+            lancar(&dev)?;
+            st.memcpy_dtoh(&dev, &mut fixada).map_err(driver)?;
+            st.synchronize().map_err(driver)?;
+        }
+        let ms_fixada = inicio.elapsed().as_secs_f64() * 1e3 / n as f64;
+        Ok((ms_comum, ms_fixada))
+    }
+
     fn kernel(&self, tipo: TipoBloco) -> Option<&CudaFunction> {
         self.kernels
             .iter()
