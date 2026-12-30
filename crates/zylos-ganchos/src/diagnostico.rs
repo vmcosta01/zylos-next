@@ -326,22 +326,6 @@ pub fn programa_ausente(comando: &str, path: &str, pathext: &str, windows: bool)
     Some(prog)
 }
 
-/// Problemas intrínsecos ao gancho, independentes do evento/ferramenta atuais.
-pub fn problemas_do_gancho(g: &Gancho, amb: &Ambiente) -> Vec<Motivo> {
-    let mut motivos = Vec::new();
-    if g.tipo == Tipo::Comando {
-        if let Some(ref cmd) = g.comando {
-            if let Some(explicacao) = de_outro_sistema(cmd, amb.windows) {
-                motivos.push(Motivo::ComandoDeOutroSistema { explicacao });
-            }
-            if let Some(programa) = programa_ausente(cmd, &amb.path, &amb.pathext, amb.windows) {
-                motivos.push(Motivo::ProgramaAusente { programa });
-            }
-        }
-    }
-    motivos
-}
-
 /// Gera linhas de diagnóstico para todos os ganchos de todas as fontes,
 /// dado um evento e (opcionalmente) uma ferramenta.
 pub fn por_que(

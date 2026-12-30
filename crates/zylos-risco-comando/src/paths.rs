@@ -109,9 +109,6 @@ impl ProtectedPaths {
     pub fn sistema() -> &'static [&'static str] {
         PROTECTED_SYSTEM_PATHS
     }
-    pub fn sistema_por_dentro() -> &'static [&'static str] {
-        SYSTEM_PATHS_PROTECTED_RECURSIVELY
-    }
 }
 
 /// `C:\x`, `c:/x` ou `C:` viram `/mnt/c/x` (o mesmo caminho visto pelo WSL), para uma regra só.

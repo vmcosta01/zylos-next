@@ -30,6 +30,7 @@ impl RedatorFluxo {
         }
     }
 
+    #[cfg(test)]
     pub fn com_max_retido(mut self, bytes: usize) -> Self {
         self.max_retido = bytes;
         self

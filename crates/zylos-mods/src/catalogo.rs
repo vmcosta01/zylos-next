@@ -232,13 +232,40 @@ fn baixar_arquivo(
     Ok(bytes)
 }
 
+/// O que a versão do catálogo pede a mais do que a instalada em `casa`. Vazio se o mod não está
+/// instalado: aí a pergunta é a aprovação de sempre.
+pub fn permissoes_a_mais(entrada: &EntradaCatalogo, casa: &Path) -> Vec<String> {
+    let mods = casa.join("mods");
+    // A segunda é a versão guardada por uma troca que parou no meio.
+    [
+        mods.join(&entrada.nome),
+        mods.join(format!(".{}.antigo", entrada.nome)),
+    ]
+    .iter()
+    .find(|p| p.is_dir())
+    .and_then(|p| ler_pasta(p).ok())
+    .map(|p| permissoes_novas(&p.permissoes, &entrada.permissoes))
+    .unwrap_or_default()
+}
+
 /// Instala um mod do catálogo em `<casa>/mods/<nome>`.
-/// Não aprova permissões: isso continua sendo feito pelo dono depois.
+/// Não aprova permissões: isso continua sendo feito pelo dono depois. Uma atualização que pede
+/// permissão nova só entra com `aceitou_novas`; sem isso, a versão instalada fica como está.
 pub fn instalar(
     entrada: &EntradaCatalogo,
     casa: &Path,
+    aceitou_novas: bool,
     baixar: &dyn Fn(&str) -> Result<Vec<u8>, String>,
 ) -> Result<PathBuf, String> {
+    let a_mais = permissoes_a_mais(entrada, casa);
+    if !aceitou_novas && !a_mais.is_empty() {
+        return Err(format!(
+            "o mod {:?} v{} pede permissão nova ({}) e não foi instalado: a versão atual continua",
+            entrada.nome,
+            entrada.versao,
+            a_mais.join("; ")
+        ));
+    }
     let mods_dir = casa.join("mods");
     let novo = mods_dir.join(format!(".{}.novo", entrada.nome));
     let antigo = mods_dir.join(format!(".{}.antigo", entrada.nome));
@@ -435,10 +462,75 @@ mod testes {
             serde_json::from_value(valor["mods"][0].clone()).expect("entrada");
         let casa = pasta_temporaria("sha-errado");
         let baixar = |_: &str| -> Result<Vec<u8>, String> { Ok(b"ola".to_vec()) };
-        let erro = instalar(&entrada, &casa, &baixar).expect_err("sha deve falhar");
+        let erro = instalar(&entrada, &casa, false, &baixar).expect_err("sha deve falhar");
         assert!(erro.contains("não confere com o catálogo"));
         // A pasta temporária deve ter sido apagada.
         assert!(!casa.join("mods").join(".exemplo.novo").exists());
+        let _ = fs::remove_dir_all(&casa);
+    }
+
+    /// Defeito 261: a atualização que pedia permissão nova trocava a versão aprovada sem o sim.
+    #[test]
+    fn atualizacao_com_permissao_nova_so_entra_com_o_sim() {
+        let mod_toml = |versao: u64, permissoes: &str| {
+            format!("nome = \"exemplo\"\nversao = {versao}\napi = 1\nwasm = \"mod.wasm\"\n[permissoes]\n{permissoes}")
+        };
+        let entrada = |texto: &str| -> EntradaCatalogo {
+            let pacote = crate::pacote::ler_pacote(texto).expect("mod.toml");
+            let arquivo = |caminho: &str, bytes: &[u8]| ArquivoCatalogo {
+                caminho: caminho.into(),
+                url: format!("https://exemplo.test/{caminho}"),
+                sha256: calcular_sha256(bytes),
+            };
+            EntradaCatalogo {
+                nome: pacote.nome,
+                versao: pacote.versao,
+                descricao: String::new(),
+                autor: String::new(),
+                permissoes: pacote.permissoes,
+                arquivos: vec![
+                    arquivo("mod.toml", texto.as_bytes()),
+                    arquivo("mod.wasm", b"wasm"),
+                ],
+            }
+        };
+        let casa = pasta_temporaria("permissao-nova");
+        let instalar_texto = |texto: &str, aceitou: bool| {
+            let baixar = |url: &str| {
+                Ok(if url.ends_with("mod.toml") {
+                    texto.as_bytes().to_vec()
+                } else {
+                    b"wasm".to_vec()
+                })
+            };
+            instalar(&entrada(texto), &casa, aceitou, &baixar)
+        };
+        let versao = || {
+            ler_pasta(&casa.join("mods").join("exemplo"))
+                .expect("instalado")
+                .versao
+        };
+
+        // A primeira instalação e a atualização sem permissão nova entram direto.
+        instalar_texto(&mod_toml(1, "estado = true\n"), false).expect("v1");
+        instalar_texto(&mod_toml(2, "estado = true\n"), false).expect("v2");
+        assert_eq!(versao(), 2);
+
+        let v3 = mod_toml(3, "estado = true\nrede = [\"api.exemplo.com\"]\n");
+        let a_mais = permissoes_a_mais(&entrada(&v3), &casa);
+        assert_eq!(a_mais.len(), 1);
+        assert!(a_mais[0].contains("api.exemplo.com"), "{a_mais:?}");
+        let erro = instalar_texto(&v3, false).expect_err("sem o sim");
+        assert!(erro.contains("permissão nova"), "{erro}");
+        assert_eq!(versao(), 2);
+
+        // Uma troca que parou no meio deixa só a versão guardada: a pergunta continua valendo.
+        let mods = casa.join("mods");
+        fs::rename(mods.join("exemplo"), mods.join(".exemplo.antigo")).expect("troca parada");
+        instalar_texto(&v3, false).expect_err("sem o sim");
+
+        instalar_texto(&v3, true).expect("com o sim");
+        assert_eq!(versao(), 3);
         let _ = fs::remove_dir_all(&casa);
     }
 

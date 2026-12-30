@@ -709,7 +709,8 @@ async fn rota_fora_da_lista_da_403_varrendo_o_roteador() {
     for f in fontes {
         let txt = std::fs::read_to_string(&f).unwrap();
         // Rotas de teste (roteadores de mentira nos `mod tests`) não contam.
-        let mut resto = txt.split("#[cfg(test)]").next().unwrap_or("");
+        // Um `#[cfg(test)]` numa função solta não fecha o arquivo: o que vem depois conta.
+        let mut resto = txt.split("\n#[cfg(test)]\nmod ").next().unwrap_or("");
         while let Some(i) = resto.find(".route(") {
             resto = &resto[i + 7..];
             let t = resto.trim_start();

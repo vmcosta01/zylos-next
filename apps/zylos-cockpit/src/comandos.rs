@@ -13,6 +13,8 @@ pub enum Acao {
     Tela(Tab),
     /// Limpa a caixa e começa uma conversa nova.
     NovaConversa,
+    /// Começa uma conversa nova herdando o resumo da atual.
+    ContinuarEmNova,
     /// Abre a busca (Ctrl+K).
     Buscar,
     /// Abre o painel de atalhos (Ctrl+/).
@@ -57,6 +59,12 @@ pub const COMANDOS: &[Comando] = &[
         "Começa uma conversa nova",
         "Starts a new conversation",
         Acao::NovaConversa,
+    ),
+    c(
+        "continuar",
+        "Começa uma conversa nova com o resumo desta",
+        "Starts a new conversation with a summary of this one",
+        Acao::ContinuarEmNova,
     ),
     c(
         "buscar",

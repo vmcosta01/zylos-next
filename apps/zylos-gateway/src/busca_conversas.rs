@@ -32,13 +32,14 @@ use zylos_rag::Embeddings;
 
 use crate::execucoes_api::ExecucoesState;
 use crate::identidade::Identidade;
-use crate::threads_api::{ThreadsError, ThreadsStore};
+use crate::threads_api::{ThreadsError, ThreadsStore, AVISO_IMPORTADA};
 
 mod sentido;
 
 const MIGRACOES: &[&str] = &[
     include_str!("../migracoes/busca_conversas/001_inicial.sql"),
     include_str!("../migracoes/busca_conversas/002_sentido.sql"),
+    include_str!("../migracoes/busca_conversas/003_sem_aviso.sql"),
 ];
 
 /// Quantas letras de cada mensagem em volta do trecho vão com ele (F89.4).
@@ -337,8 +338,7 @@ impl BuscaConversas {
                 return procurar(limite);
             };
             let candidatos = limite.max(CANDIDATOS);
-            let (nome, limiar) = (s.modelo.nome(), s.modelo.limiar());
-            let linhas = sentido::parecidas(tx, &nome, vetor, limiar, candidatos)?;
+            let linhas = sentido::parecidas(tx, &s.modelo.nome(), vetor, candidatos)?;
             let parecidas = das_linhas(tx, fontes, &linhas)?;
             let mut achados = juntar([procurar(candidatos)?, parecidas]);
             achados.truncate(limite);
@@ -546,7 +546,10 @@ fn da_thread(
     quem: &Identidade,
     id: &str,
 ) -> Result<Vec<Linha>, ThreadsError> {
-    let linhas = threads.messages(quem, id)?.into_iter().map(|m| Linha {
+    // O aviso é igual em toda conversa importada: não diz nada desta.
+    let mut mensagens = threads.messages(quem, id)?;
+    mensagens.retain(|m| m.content != AVISO_IMPORTADA);
+    let linhas = mensagens.into_iter().map(|m| Linha {
         texto: m.content,
         tarefa: None,
         msg: m.id,
@@ -1156,8 +1159,9 @@ bot = "dona"
         // Sem vetor calculado, só as palavras respondem.
         assert!(c.perguntar(&ana, "veículo").await.is_empty());
         c.busca.calcular_vetores(false).await.unwrap();
+        // A semelhança ordena, sem cortar.
         let achados = c.perguntar(&ana, "veículo").await;
-        assert_eq!(achados, ["Vendi o carro ontem"]);
+        assert_eq!(achados, ["Vendi o carro ontem", "Qual a receita do bolo?"]);
         // A mesma troca achada pelos dois caminhos aparece uma vez.
         let achados = c.perguntar(&ana, "anotado veículo").await;
         assert_eq!(achados.iter().filter(|a| *a == "Anotado.").count(), 1);
@@ -1179,6 +1183,26 @@ bot = "dona"
         assert_eq!((c.contar("trocas"), c.contar("vetores")), (1, 1));
         c.busca.esvaziar().unwrap();
         assert_eq!((c.contar("trocas"), c.contar("vetores")), (0, 0));
+    }
+
+    #[test]
+    fn o_aviso_da_conversa_importada_nao_entra_na_busca_nem_no_mapa() {
+        let c = cena();
+        let ana = operador("t1", "ana");
+        let pacote = serde_json::from_value(serde_json::json!({
+            "formato": crate::threads_api::FORMATO_SESSAO,
+            "nome": "casa",
+            "mensagens": [
+                {"role": "user", "content": "Está pingando água do teto"},
+                {"role": "assistant", "content": "Pode ser telha quebrada"}
+            ]
+        }));
+        let t = c.threads.importar(&ana, pacote.unwrap()).unwrap();
+        assert!(c.achar(&ana, "importada de um arquivo").is_empty());
+        assert_eq!((c.contar("mensagens"), c.contar("trocas")), (2, 1));
+        let de = format!("sessao:{}/0", t.id);
+        let pontos = mapa(&c.loja, &c.threads, &ana, &de).unwrap().unwrap();
+        assert!(pontos.iter().all(|p| !p.trecho.contains("importada")));
     }
 
     #[test]

@@ -128,19 +128,6 @@ impl Diff {
     pub fn vazio(&self) -> bool {
         self.tabelas.is_empty() && self.indecisas.is_empty() && self.arquivos.is_empty()
     }
-
-    /// Nomes das tabelas tocadas (mudaram ou indecisas), em ordem.
-    pub fn tabelas_tocadas(&self) -> Vec<&str> {
-        let mut nomes: Vec<&str> = self
-            .tabelas
-            .keys()
-            .chain(self.indecisas.keys())
-            .map(String::as_str)
-            .collect();
-        nomes.sort_unstable();
-        nomes.dedup();
-        nomes
-    }
 }
 
 /// Fotografa o banco paginando com `ler(tabela, continuacao, 1000)`.

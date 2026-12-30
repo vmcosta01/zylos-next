@@ -66,28 +66,24 @@ pub fn conferir_com_intrusa<G: Gerador>(
     comparar(&primeira, &terceira)
 }
 
-/// Encontra a primeira divergência entre duas respostas.
+/// Primeiro índice em que as duas sequências diferem; se uma é o começo da outra, o tamanho dela.
+pub fn primeira_diferenca<T: PartialEq>(a: &[T], b: &[T]) -> Option<usize> {
+    a.iter()
+        .zip(b)
+        .position(|(x, y)| x != y)
+        .or((a.len() != b.len()).then_some(a.len().min(b.len())))
+}
+
 fn comparar(primeira: &[u32], segunda: &[u32]) -> Resultado {
-    let limite = primeira.len().min(segunda.len());
-    for posicao in 0..limite {
-        if primeira[posicao] != segunda[posicao] {
-            return Resultado::Sobra {
-                posicao,
-                primeira: Some(primeira[posicao]),
-                segunda: Some(segunda[posicao]),
-            };
-        }
-    }
-    if primeira.len() != segunda.len() {
-        let posicao = limite;
-        return Resultado::Sobra {
+    match primeira_diferenca(primeira, segunda) {
+        Some(posicao) => Resultado::Sobra {
             posicao,
             primeira: primeira.get(posicao).copied(),
             segunda: segunda.get(posicao).copied(),
-        };
-    }
-    Resultado::Limpa {
-        palavras: primeira.len(),
+        },
+        None => Resultado::Limpa {
+            palavras: primeira.len(),
+        },
     }
 }
 

@@ -173,6 +173,35 @@ async fn indexa_busca_e_apaga() {
     assert_eq!(s, StatusCode::NOT_FOUND);
 }
 
+/// Um HTML com um comentário de `kb` KB, em base64: grande no envio, pequeno no índice.
+fn html_de(kb: usize) -> Value {
+    let html = format!(
+        "<!--{}--><p>O elevador comporta 8 pessoas.</p>",
+        "x".repeat(kb * 1024)
+    );
+    json!({
+        "nome": "elevador.html",
+        "base64": base64::engine::general_purpose::STANDARD.encode(html),
+    })
+}
+
+#[tokio::test]
+async fn aceita_documento_ate_o_limite_e_explica_o_que_passa() {
+    let d = tempfile::tempdir().unwrap();
+    let app = app(d.path());
+    let uri = "/api/v1/documentos/colecoes/manual/documentos";
+    for kb in [3 * 1024, 30 * 1024 - 1] {
+        let (s, v) = pedir(&app, Method::POST, uri, Some(html_de(kb))).await;
+        assert!(s.is_success(), "{kb} KB: {s} {v}");
+    }
+    // 30,5 MB cabem no corpo e são recusados depois de decodificar; 40 MB nem cabem no corpo.
+    for kb in [30 * 1024 + 512, 40 * 1024] {
+        let (s, v) = pedir(&app, Method::POST, uri, Some(html_de(kb))).await;
+        assert_eq!(s, StatusCode::PAYLOAD_TOO_LARGE, "{kb} KB");
+        assert_eq!(v["detail"], "o limite é 30 MB", "{kb} KB");
+    }
+}
+
 async fn site() -> String {
     let pag = |t: &'static str, corpo: &'static str, links: &'static str| {
         move || async move {

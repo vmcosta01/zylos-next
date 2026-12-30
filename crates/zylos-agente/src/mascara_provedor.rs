@@ -99,6 +99,7 @@ impl CerebroMascarado {
     }
 
     /// Quantos valores diferentes já foram escondidos do provedor nesta execução.
+    #[cfg(test)]
     pub fn quantos_mascarados(&self) -> usize {
         self.mascara.lock().map(|m| m.quantos()).unwrap_or(0)
     }

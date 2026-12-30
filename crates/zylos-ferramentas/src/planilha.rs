@@ -565,6 +565,18 @@ mod tests {
         let s = chamar(Tipo::Grafico, &d, grafico("barras", 4, &comprido))
             .await
             .unwrap();
+        assert_eq!(s.partes.len(), 1, "{}", texto(&s));
+
+        // Só letras largas, mais que a média com que o gráfico conta.
+        let largas: Vec<Value> = (1..=23)
+            .map(|i| json!({"celula": format!("A{i}"), "valor": "WWWWWWWWWWWW"}))
+            .collect();
+        chamar(Tipo::Escrever, &d, json!({"nome": "v", "celulas": largas}))
+            .await
+            .unwrap();
+        let s = chamar(Tipo::Grafico, &d, grafico("barras", 23, "Despesas"))
+            .await
+            .unwrap();
         assert!(texto(&s).contains("Conferi o desenho"), "{}", texto(&s));
         assert!(s.dados.is_some());
     }

@@ -29,7 +29,7 @@ Quase tudo já estava no plano (42.1/42.2, 37.2/37.8/37.13/37.23, 45.1, 45.14, 3
 ## 3. Blockers Conhecidos
 
 - 47.1: falta rodar uma entrevista de verdade no chat com modelo real e publicar a skill.
-- 47.2: falta o mapa de 10 tarefas reais da pessoa dona do sistema; falta minutos tirados do rastro (44.7).
+- 47.2: falta o mapa de 10 tarefas reais da pessoa dona do sistema. Os minutos já saem do uso real (`zylos automatizar uso` e o botão "Preencher com o meu uso"): são o tempo em que o zylos trabalhou, e a pessoa corrige se à mão demora mais.
 - 47.3: falta rodar um lote real dividido pelo coordenador.
 - 47.4: falta trocar o modelo padrão real no PC e publicar 1 skill aprovada da carta.
 - 47.5: falta indexar uma planilha, uma apresentação e um PDF escaneado reais no PC com tesseract instalado.

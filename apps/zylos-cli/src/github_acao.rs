@@ -10,6 +10,7 @@
 
 mod evento;
 
+use crate::http::Falar;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -377,9 +378,8 @@ async fn investigar(base: &str, jobs: &[Value], link: &str) -> Result<Value> {
             base.trim_end_matches('/')
         ))
         .json(&json!({ "jobs": jobs, "link": link }))
-        .send()
-        .await
-        .context("não deu para falar com o gateway")?;
+        .falar()
+        .await?;
     ensure!(
         r.status().is_success(),
         "o diagnóstico do CI respondeu HTTP {}",

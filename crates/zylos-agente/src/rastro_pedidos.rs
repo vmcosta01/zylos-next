@@ -128,6 +128,18 @@ impl Cerebro for CerebroGravado {
         self.interno.modelo()
     }
 
+    fn local(&self) -> bool {
+        self.interno.local()
+    }
+
+    fn aumentar_saida(&self) -> bool {
+        self.interno.aumentar_saida()
+    }
+
+    fn trocar_modelo(&self) -> bool {
+        self.interno.trocar_modelo()
+    }
+
     async fn pensar(
         &self,
         sistema: &str,

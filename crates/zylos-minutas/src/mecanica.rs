@@ -33,10 +33,7 @@ pub fn conferir(linhas: &[Linha]) -> Vec<String> {
     let existem: HashSet<&str> = numeros.iter().flatten().map(String::as_str).collect();
     let mut achados = Vec::new();
     for (linha, numero) in linhas.iter().zip(&numeros) {
-        let onde = match numero {
-            Some(n) => format!("cláusula {n}"),
-            None => format!("no trecho {:?}", comeco(&linha.texto)),
-        };
+        let onde = onde(linha, numero.as_deref());
         referencias(&linha.texto, &existem, &onde, &mut achados);
         extensos(&linha.texto, &onde, &mut achados);
         if !assinatura(&linha.texto) {
@@ -46,7 +43,7 @@ pub fn conferir(linhas: &[Linha]) -> Vec<String> {
         }
     }
     repetidos(&numeros, &mut achados);
-    anexos(linhas, &mut achados);
+    anexos(linhas, &numeros, &mut achados);
     let mut vistos = HashSet::new();
     achados.retain(|a| vistos.insert(a.clone()));
     achados
@@ -57,6 +54,13 @@ fn casos<'t>(
     texto: &'t str,
 ) -> impl Iterator<Item = regex::Captures<'t>> {
     padrao.iter().flat_map(move |r| r.captures_iter(texto))
+}
+
+fn onde(linha: &Linha, numero: Option<&str>) -> String {
+    match numero {
+        Some(n) => format!("cláusula {n}"),
+        None => format!("no trecho {:?}", comeco(&linha.texto)),
+    }
 }
 
 fn comeco(texto: &str) -> String {
@@ -212,8 +216,9 @@ fn repetidos(numeros: &[Option<String>], achados: &mut Vec<String>) {
     }
 }
 
-fn anexos(linhas: &[Linha], achados: &mut Vec<String>) {
-    let titulos: HashSet<String> = linhas
+/// Cada anexo que falta sai uma vez, no primeiro lugar que o cita.
+fn anexos(linhas: &[Linha], numeros: &[Option<String>], achados: &mut Vec<String>) {
+    let mut vistos: HashSet<String> = linhas
         .iter()
         .filter_map(|l| {
             let m = casos(&ANEXO, &l.texto).next()?;
@@ -221,11 +226,12 @@ fn anexos(linhas: &[Linha], achados: &mut Vec<String>) {
             no_comeco.then(|| m[1].to_string())
         })
         .collect();
-    for linha in linhas {
+    for (linha, numero) in linhas.iter().zip(numeros) {
         for m in casos(&ANEXO, &linha.texto) {
-            if !titulos.contains(&m[1]) {
+            if vistos.insert(m[1].to_string()) {
                 achados.push(format!(
-                    "o Anexo {} é citado, mas não está no arquivo",
+                    "{}: o Anexo {} é citado, mas não está no arquivo",
+                    onde(linha, numero.as_deref()),
                     &m[1]
                 ));
             }
@@ -254,7 +260,7 @@ mod testes {
             "1.1 O serviço está no Anexo II e segue as cláusulas 1.1 e 9.9.",
             "2. DO PREÇO",
             "2.1 O preço é de US$ 20.000,00 (doze mil dólares), pagos em 30 (trinta) dias.",
-            "2.1 O sinal é de R$ [PREENCHER: valor].",
+            "2.1 O sinal é de R$ [PREENCHER: valor], conforme o Anexo II.",
         ]));
         assert_eq!(
             achados,
@@ -263,7 +269,7 @@ mod testes {
                 "cláusula 2.1: o número 20.000,00 não bate com o extenso \"doze mil dólares\"",
                 "cláusula 2.1: ficou por preencher \"[PREENCHER: valor]\"",
                 "há mais de uma cláusula com o número 2.1",
-                "o Anexo II é citado, mas não está no arquivo",
+                "cláusula 1.1: o Anexo II é citado, mas não está no arquivo",
             ]
         );
     }

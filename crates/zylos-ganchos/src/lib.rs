@@ -349,6 +349,7 @@ impl Ganchos {
     }
 
     /// Troca o teto do fim de turno (testes).
+    #[cfg(test)]
     pub fn com_teto_fim_turno(mut self, d: std::time::Duration) -> Self {
         self.teto_fim_turno = d;
         self

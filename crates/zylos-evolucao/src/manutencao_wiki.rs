@@ -15,6 +15,7 @@ use crate::estado_mantido::{self, Artefatos};
 use crate::evolucao::{Desfecho, Evolucao};
 use crate::indice_padroes::{self, Padrao};
 use crate::propositor_leitor::{self, Proposta};
+use crate::revisor::Revisor;
 
 /// Páginas da wiki abertas por volta, no máximo.
 const MAX_PAGINAS: usize = 5;
@@ -23,11 +24,13 @@ const COMPONENTE: &str = "mantenedor-wiki";
 
 /// Uma volta do propositor: amostra até 8 rastros, monta o mapa de arquivos,
 /// chama o leitor e propõe no máximo uma mudança de wiki. Devolve também os tokens gastos,
-/// que quem chama põe no orçamento do dia.
+/// que quem chama põe no orçamento do dia. `juiz` compara a proposta com as ideias já recusadas
+/// (a conta dessa pergunta ele mesmo faz).
 pub async fn volta_do_propositor(
     ev: &Evolucao,
     cerebro: &dyn Cerebro,
     rastros: &[Rastro],
+    juiz: Option<&Revisor>,
 ) -> Resultado<(Option<Desfecho>, u64)> {
     let amostra = amostrar(rastros);
     let mut arquivos: BTreeMap<String, String> = BTreeMap::new();
@@ -51,7 +54,7 @@ pub async fn volta_do_propositor(
     let Some(mudanca) = mudanca_da_proposta(&resultado.proposta)? else {
         return Ok((None, resultado.tokens));
     };
-    let desfecho = ev.propor(Acao::Wiki, mudanca).await?;
+    let desfecho = ev.propor_julgando(Acao::Wiki, mudanca, juiz).await?;
     if let Desfecho::Aplicada { .. } = &desfecho {
         apos_aplicar(ev, &resultado.proposta, &antes);
     }
@@ -343,7 +346,7 @@ mod testes {
             .map(|i| rastro(&format!("r{i}"), "falha", false))
             .collect();
         let cerebro = CerebroFalso::novo(roteiro_criar());
-        let desfecho = volta_do_propositor(&ev, &cerebro, &rastros)
+        let desfecho = volta_do_propositor(&ev, &cerebro, &rastros, None)
             .await
             .expect("volta deve propor")
             .0
@@ -375,7 +378,7 @@ mod testes {
             serde_json::json!({ "proposta": { "acao": "nada", "motivo": "sem novidade" } }),
         ));
         let cerebro = CerebroFalso::novo(roteiro);
-        let desfecho = volta_do_propositor(&ev, &cerebro, &rastros)
+        let desfecho = volta_do_propositor(&ev, &cerebro, &rastros, None)
             .await
             .expect("volta deve terminar");
         assert!(desfecho.0.is_none());
@@ -409,7 +412,7 @@ mod testes {
             }),
         ));
         let cerebro = CerebroFalso::novo(roteiro);
-        let erro = volta_do_propositor(&ev, &cerebro, &rastros)
+        let erro = volta_do_propositor(&ev, &cerebro, &rastros, None)
             .await
             .expect_err("caminho fora de wiki deve ser erro");
         assert!(format!("{erro:?}").contains("wiki"));
@@ -447,7 +450,7 @@ mod testes {
                 }
             }),
         ));
-        volta_do_propositor(ev, &CerebroFalso::novo(roteiro), &rastros)
+        volta_do_propositor(ev, &CerebroFalso::novo(roteiro), &rastros, None)
             .await
             .expect("volta deve aplicar o patch")
             .0
@@ -501,7 +504,7 @@ mod testes {
             }),
         ));
         let cerebro = CerebroFalso::novo(roteiro);
-        let desfecho = volta_do_propositor(&ev, &cerebro, &rastros)
+        let desfecho = volta_do_propositor(&ev, &cerebro, &rastros, None)
             .await
             .expect("volta deve aplicar o patch")
             .0

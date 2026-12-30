@@ -4,6 +4,7 @@ use std::env::consts::EXE_SUFFIX;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use serde_json::json;
 use zylos_extensao_nucleo::identidade::{ID_DA_EXTENSAO, NOME_DO_CANAL};
@@ -13,6 +14,9 @@ use crate::repasse::Pastas;
 
 /// Começo do nome da cópia da ponte; o resto muda a cada versão.
 pub(crate) const PROGRAMA: &str = "zylos-ponte-";
+
+/// Quanto esperar por um arquivo que outro programa está usando.
+const ESPERA: Duration = Duration::from_secs(2);
 
 /// O que vem junto do zylos para instalar.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -89,9 +93,9 @@ pub fn instalar(pacote: &Pacote, pastas: &Pastas, registro: &dyn Registro) -> io
 /// Tira a extensão do computador. A decisão da pessoa e os sites ficam.
 pub fn remover(pastas: &Pastas, registro: &dyn Registro) -> io::Result<()> {
     registro.tirar()?;
-    se_existir(fs::remove_file(&pastas.canal))?;
-    se_existir(fs::remove_dir_all(&pastas.arquivos))?;
-    se_existir(fs::remove_file(&pastas.registro))?;
+    insistir(|| se_existir(fs::remove_file(&pastas.canal)))?;
+    insistir(|| se_existir(fs::remove_dir_all(&pastas.arquivos)))?;
+    insistir(|| se_existir(fs::remove_file(&pastas.registro)))?;
     apagar_programas(pastas, None);
     Ok(())
 }
@@ -103,22 +107,80 @@ fn se_existir(feito: io::Result<()>) -> io::Result<()> {
     }
 }
 
+/// Repete enquanto outro programa segura o arquivo. No Windows, um só arquivo aberto pelo
+/// navegador, pela ponte ou pelo antivírus impede mexer na pasta inteira, e isso costuma passar
+/// logo.
+fn insistir<T>(mut tentar: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    let limite = Instant::now() + ESPERA;
+    loop {
+        match tentar() {
+            Err(erro) if em_uso(&erro) && Instant::now() < limite => {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            feito => return feito,
+        }
+    }
+}
+
+/// Acesso negado, arquivo em uso, trecho travado e pasta que ainda não acabou de esvaziar.
+fn em_uso(erro: &io::Error) -> bool {
+    cfg!(windows) && matches!(erro.raw_os_error(), Some(5 | 32 | 33 | 145))
+}
+
 fn trocar_pasta(origem: &Path, destino: &Path) -> io::Result<()> {
     let nova = destino.with_extension("nova");
     let antiga = destino.with_extension("antiga");
-    se_existir(fs::remove_dir_all(&nova))?;
+    insistir(|| se_existir(fs::remove_dir_all(&nova)))?;
     // Queda no meio da troca anterior: a antiga é a única inteira.
     if antiga.exists() && !destino.exists() {
-        fs::rename(&antiga, destino)?;
+        insistir(|| fs::rename(&antiga, destino))?;
     }
-    se_existir(fs::remove_dir_all(&antiga))?;
+    insistir(|| se_existir(fs::remove_dir_all(&antiga)))?;
     copiar(origem, &nova)?;
-    se_existir(fs::rename(destino, &antiga))?;
-    if let Err(erro) = fs::rename(&nova, destino) {
-        se_existir(fs::rename(&antiga, destino))?;
+    match insistir(|| se_existir(fs::rename(destino, &antiga))) {
+        Err(erro) if em_uso(&erro) => {
+            trocar_por_dentro(&nova, destino)?;
+            let _ = fs::remove_dir_all(&nova);
+            return Ok(());
+        }
+        feito => feito?,
+    }
+    if let Err(erro) = insistir(|| fs::rename(&nova, destino)) {
+        insistir(|| se_existir(fs::rename(&antiga, destino)))?;
         return Err(erro);
     }
-    se_existir(fs::remove_dir_all(&antiga))
+    // A nova já está no lugar. O que sobrar da antiga sai na próxima vez.
+    let _ = insistir(|| se_existir(fs::remove_dir_all(&antiga)));
+    Ok(())
+}
+
+/// Deixa `destino` igual a `nova` sem trocar a pasta de lugar, para quando alguém a mantém
+/// aberta. Uma queda no meio deixa a impressão diferente da registrada, e o painel pede para
+/// reinstalar.
+fn trocar_por_dentro(nova: &Path, destino: &Path) -> io::Result<()> {
+    for entrada in fs::read_dir(destino)? {
+        let entrada = entrada?;
+        let caminho = entrada.path();
+        let na_nova = nova.join(entrada.file_name());
+        if entrada.file_type()?.is_dir() {
+            if !na_nova.is_dir() {
+                insistir(|| fs::remove_dir_all(&caminho))?;
+            }
+        } else if !na_nova.is_file() {
+            insistir(|| fs::remove_file(&caminho))?;
+        }
+    }
+    for entrada in fs::read_dir(nova)? {
+        let entrada = entrada?;
+        let (de, para) = (entrada.path(), destino.join(entrada.file_name()));
+        if entrada.file_type()?.is_dir() {
+            fs::create_dir_all(&para)?;
+            trocar_por_dentro(&de, &para)?;
+        } else {
+            insistir(|| fs::copy(&de, &para))?;
+        }
+    }
+    Ok(())
 }
 
 fn copiar(origem: &Path, destino: &Path) -> io::Result<()> {
@@ -130,7 +192,7 @@ fn copiar(origem: &Path, destino: &Path) -> io::Result<()> {
         if tipo.is_dir() {
             copiar(&de, &para)?;
         } else if tipo.is_file() {
-            fs::copy(&de, &para)?;
+            insistir(|| fs::copy(&de, &para))?;
         } else {
             let motivo = format!("{} não é arquivo comum", de.display());
             return Err(io::Error::new(io::ErrorKind::InvalidInput, motivo));
@@ -353,6 +415,30 @@ mod testes {
         let igual = conferir(&pastas.arquivos, &pastas.registro).unwrap();
         assert_eq!(igual, Conferencia::Igual);
         assert_eq!(programas(&pastas), ["v1"]);
+    }
+
+    #[test]
+    fn troca_por_dentro_deixa_a_pasta_igual_a_nova() {
+        let raiz = tempfile::tempdir().unwrap();
+        let (nova, destino) = (raiz.path().join("nova"), raiz.path().join("destino"));
+        for (caminho, texto) in [
+            ("nova/manifest.json", "v2"),
+            ("nova/icones/a.png", "v2"),
+            ("nova/icones/novo.png", "v2"),
+            ("destino/manifest.json", "v1, mais comprido"),
+            ("destino/icones/a.png", "v1"),
+            ("destino/icones/velho.png", "v1"),
+            ("destino/velha/b.js", "v1"),
+            ("destino/velho.js", "v1"),
+        ] {
+            let caminho = raiz.path().join(caminho);
+            fs::create_dir_all(caminho.parent().unwrap()).unwrap();
+            fs::write(caminho, texto).unwrap();
+        }
+        trocar_por_dentro(&nova, &destino).unwrap();
+        let resumo = |pasta: &Path| resumo_da_pasta(pasta).unwrap();
+        assert_eq!(resumo(&destino), resumo(&nova));
+        assert!(!destino.join("velha").exists());
     }
 
     #[test]

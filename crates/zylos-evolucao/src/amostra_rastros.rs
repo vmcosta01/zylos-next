@@ -4,8 +4,6 @@
 
 use std::collections::BTreeSet;
 
-/// Rastros por iteração.
-pub const MAX_RASTROS: usize = MAX_FALHOS + MAX_APROVADOS;
 /// Falhos por iteração.
 pub const MAX_FALHOS: usize = 5;
 /// Aprovados por iteração.

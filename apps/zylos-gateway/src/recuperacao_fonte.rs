@@ -6,7 +6,7 @@
 //! dono e bot. Este módulo monta os `Dados` a partir dela, sem tocar no agente.
 
 use async_trait::async_trait;
-use zylos_agente::estado_compacto::{candidatos, Secao};
+use zylos_agente::estado_compacto::{caminhos_editados, candidatos, normalizar_caminho, Secao};
 use zylos_agente::recuperacao::{Dados, Fonte};
 use zylos_agente::{EstadoExecucao, Execucao};
 
@@ -24,6 +24,13 @@ impl UltimaExecucao {
     pub(crate) fn de(anterior: &Execucao) -> Self {
         Self {
             dados: dados_da(anterior),
+        }
+    }
+
+    /// Fonte de uma conversa nova que começa a partir de `anterior` (C10).
+    pub(crate) fn origem(anterior: &Execucao) -> Self {
+        Self {
+            dados: dados_de_origem(anterior),
         }
     }
 
@@ -75,9 +82,94 @@ pub(crate) fn dados_da(e: &Execucao) -> Dados {
         proximo_passo,
         erros,
         pendencias,
+        arquivos: Vec::new(),
+        pedidos_anteriores: Vec::new(),
         memorias: Vec::new(),
         complemento: None,
     }
+}
+
+/// Os dados para uma conversa nova que começa a partir de `e` (C10): além de `dados_da`, os
+/// arquivos tocados e os pedidos anteriores da pessoa.
+pub(crate) fn dados_de_origem(e: &Execucao) -> Dados {
+    let mut dados = dados_da(e);
+    dados.arquivos = arquivos_de(&e.passos);
+    dados.pedidos_anteriores = pedidos_anteriores_de(e);
+    dados
+}
+
+/// Linhas "editados: ..." e "lidos: ...", cada lista sem repetição, o mais recente primeiro,
+/// até 30 caminhos, com " e mais N" se passou.
+fn arquivos_de(passos: &[zylos_agente::Passo]) -> Vec<String> {
+    let mut editados: Vec<String> = Vec::new();
+    let mut lidos: Vec<String> = Vec::new();
+    for p in passos.iter().rev() {
+        let Some(d) = p.ferramenta() else { continue };
+        if d.erro {
+            continue;
+        }
+        if d.nome == "arquivos.ler" {
+            if let Some(c) = d.argumentos["caminho"].as_str() {
+                let c = normalizar_caminho(c);
+                if !editados.contains(&c) && !lidos.contains(&c) {
+                    lidos.push(c);
+                }
+            }
+        } else {
+            for c in caminhos_editados(&d.nome, &d.argumentos) {
+                if !editados.contains(&c) {
+                    editados.push(c);
+                }
+            }
+        }
+    }
+    let mut linhas = Vec::new();
+    if !editados.is_empty() {
+        linhas.push(format!("editados: {}", lista_limitada(&editados)));
+    }
+    if !lidos.is_empty() {
+        linhas.push(format!("lidos: {}", lista_limitada(&lidos)));
+    }
+    linhas
+}
+
+/// Os caminhos, o mais recente primeiro, até 30, com " e mais N" se passou.
+fn lista_limitada(caminhos: &[String]) -> String {
+    const MAX: usize = 30;
+    if caminhos.len() <= MAX {
+        return caminhos.join(", ");
+    }
+    format!(
+        "{}, e mais {}",
+        caminhos[..MAX].join(", "),
+        caminhos.len() - MAX
+    )
+}
+
+/// Os pedidos anteriores da pessoa: mensagens do usuário, sem notas "[...]", sem vazias e
+/// sem o pedido atual; os 11 mais recentes, da mais nova para a mais antiga.
+fn pedidos_anteriores_de(e: &Execucao) -> Vec<String> {
+    let atual = e.tarefa.trim();
+    e.mensagens
+        .iter()
+        .rev()
+        .filter_map(|m| match m {
+            zylos_pensar::conversa::Mensagem::Usuario { partes } => Some(
+                partes
+                    .iter()
+                    .filter_map(|p| match p {
+                        zylos_pensar::conversa::Parte::Texto { texto } => Some(texto.as_str()),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            ),
+            _ => None,
+        })
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty() && !t.starts_with('[') && t != atual)
+        .take(11)
+        .collect()
 }
 
 /// Plano sem item aberto. O pedido pode ter mais do que o bot pôs no plano.
@@ -130,6 +222,84 @@ fn proximo_e_pendencias(plano: &[zylos_agente::ItemPlano]) -> (Option<String>, V
 mod tests {
     use super::*;
     use zylos_agente::{ItemPlano, PedidoExecucao};
+    use zylos_pensar::conversa::Mensagem;
+
+    fn passo_ferramenta(nome: &str, argumentos: serde_json::Value) -> zylos_agente::Passo {
+        zylos_agente::Passo {
+            numero: 1,
+            tipo: zylos_agente::TipoPasso::Ferramenta,
+            inicio: chrono::Utc::now(),
+            fim: None,
+            uso: None,
+            custo_usd: None,
+            detalhe: serde_json::json!({"nome": nome, "argumentos": argumentos}),
+        }
+    }
+
+    fn execucao_com_passos(passos: Vec<zylos_agente::Passo>, mensagens: Vec<Mensagem>) -> Execucao {
+        let mut e = Execucao::nova(PedidoExecucao {
+            bot: "b".into(),
+            sistema: "s".into(),
+            tarefa: "pedido atual".into(),
+            historico: vec![],
+            limites: Default::default(),
+            aprovacao: Default::default(),
+            conversa_id: Some("conversa-1".into()),
+            espaco_modo: Default::default(),
+        });
+        e.passos = passos;
+        e.mensagens = mensagens;
+        e
+    }
+
+    #[test]
+    fn origem_dedup_e_erro_fora() {
+        let e = execucao_com_passos(
+            vec![
+                passo_ferramenta("arquivos.editar", serde_json::json!({"caminho": "a.rs"})),
+                passo_ferramenta("arquivos.ler", serde_json::json!({"caminho": "b.rs"})),
+                passo_ferramenta("arquivos.editar", serde_json::json!({"caminho": "a.rs"})),
+                passo_ferramenta("arquivos.ler", serde_json::json!({"caminho": "c.rs"})),
+            ],
+            vec![],
+        );
+        let mut e = e;
+        e.passos[3].detalhe = serde_json::json!({"nome": "arquivos.ler", "argumentos": {"caminho": "c.rs"}, "erro": true});
+        let dados = dados_de_origem(&e);
+        assert_eq!(dados.arquivos, vec!["editados: a.rs", "lidos: b.rs"]);
+    }
+
+    #[test]
+    fn origem_lido_e_editado_so_em_editados() {
+        let e = execucao_com_passos(
+            vec![
+                passo_ferramenta("arquivos.ler", serde_json::json!({"caminho": "a.rs"})),
+                passo_ferramenta("arquivos.editar", serde_json::json!({"caminho": "a.rs"})),
+            ],
+            vec![],
+        );
+        let dados = dados_de_origem(&e);
+        assert_eq!(dados.arquivos, vec!["editados: a.rs"]);
+    }
+
+    #[test]
+    fn origem_pedidos_anteriores_sem_nota_e_atual() {
+        let e = execucao_com_passos(
+            vec![],
+            vec![
+                Mensagem::usuario("pedido antigo"),
+                Mensagem::usuario("[nota do zylos]"),
+                Mensagem::usuario("pedido atual"),
+                Mensagem::usuario("   "),
+                Mensagem::usuario("pedido recente"),
+            ],
+        );
+        let dados = dados_de_origem(&e);
+        assert_eq!(
+            dados.pedidos_anteriores,
+            vec!["pedido recente", "pedido antigo"]
+        );
+    }
 
     #[tokio::test]
     async fn nenhuma_recupera_sem_dados_com_aviso() {
