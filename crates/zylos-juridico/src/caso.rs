@@ -527,6 +527,18 @@ impl Caso {
                     .push((c.id.clone(), format!("apoio '{apoio}' não existe")));
                 continue;
             }
+            let mut apoios = c.apoios.clone();
+            apoios.sort();
+            apoios.dedup();
+            // Reler o mesmo lote não conta como revisão: o aviso só sai se algo mudou.
+            if self
+                .conclusoes()?
+                .iter()
+                .any(|v| v.id == c.id && v.texto == c.texto && v.apoios == apoios)
+            {
+                r.gravadas.push(c.id.clone());
+                continue;
+            }
             self.db.execute(
                 "INSERT INTO conclusoes (id, texto, a_rever) VALUES (?1, ?2, NULL)
                  ON CONFLICT(id) DO UPDATE SET texto = excluded.texto, a_rever = NULL",
@@ -536,9 +548,9 @@ impl Caso {
                 "DELETE FROM conclusao_apoios WHERE conclusao_id = ?1",
                 [&c.id],
             )?;
-            for apoio in &c.apoios {
+            for apoio in &apoios {
                 self.db.execute(
-                    "INSERT OR IGNORE INTO conclusao_apoios (conclusao_id, declaracao_id)
+                    "INSERT INTO conclusao_apoios (conclusao_id, declaracao_id)
                      VALUES (?1, ?2)",
                     params![c.id, apoio],
                 )?;
@@ -662,6 +674,14 @@ impl Caso {
         let mut ligadas = self.conclusoes()?;
         ligadas.retain(|c| c.apoios.iter().any(|a| a == declaracao));
         Ok(ligadas)
+    }
+
+    /// A conclusão foi revista e continua valendo. `false` quando não havia o que rever.
+    pub fn revisar(&self, conclusao: &str) -> Result<bool, ErroCaso> {
+        Ok(self.db.execute(
+            "UPDATE conclusoes SET a_rever = NULL WHERE id = ?1 AND a_rever IS NOT NULL",
+            [conclusao],
+        )? == 1)
     }
 
     /// As conclusões gravadas, com apoios e aviso de rever.
@@ -968,8 +988,13 @@ mod tests {
         c.corrigir("d1", "R$ 3.000", "eram R$ 3.000", "conferido")?;
         assert_eq!(c.contradicoes(None)?.len(), 1);
 
-        // Regravar a conclusão, já revista, tira o aviso.
+        // Reler o mesmo lote não tira o aviso; rever tira, e mudar o texto também.
         c.ingerir(&lote(conclusoes))?;
+        assert!(c.conclusoes()?[0].a_rever.is_some());
+        assert!(c.revisar("c1")?);
+        assert!(!c.revisar("c1")?);
+        c.corrigir("d1", "R$ 4.000", "eram R$ 4.000", "outra vez")?;
+        c.ingerir(&lote(&conclusoes.replace("cobrar mil", "cobrar 4 mil")))?;
         assert!(c.conclusoes()?[0].a_rever.is_none());
         Ok(())
     }

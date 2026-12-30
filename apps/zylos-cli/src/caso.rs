@@ -38,6 +38,8 @@ pub enum AcaoCaso {
     },
     /// Mostra as conclusões, com apoios e avisos de rever
     Conclusoes,
+    /// Diz que uma conclusão marcada para rever continua valendo
+    Revisar { conclusao: String },
     /// Quem sabia de uma declaração: confirmados e apenas cridos
     QuemSabia { declaracao: String },
     /// Desfaz uma aresta (contradição, sabia_de, participação) sem apagá-la
@@ -190,6 +192,12 @@ pub fn rodar(a: ArgsCaso, json: bool) -> Result<i32> {
                     );
                 }
             }
+        }
+        AcaoCaso::Revisar { conclusao } => {
+            if !caso.revisar(&conclusao)? {
+                anyhow::bail!("não há conclusão '{conclusao}' para rever");
+            }
+            println!("conclusão '{conclusao}' revista");
         }
         AcaoCaso::Conclusoes => {
             let cs = caso.conclusoes()?;

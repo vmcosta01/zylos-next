@@ -317,10 +317,12 @@ pub fn rodar(a: ArgsAto, json: bool) -> Result<i32> {
                 Some(c) => {
                     let caso = zylos_juridico::caso::Caso::abrir(&c).context("abrindo o caso")?;
                     let apoios = caso.apoios().context("lendo o caso")?;
-                    for c in caso.conclusoes().context("lendo o caso")? {
-                        if let Some(motivo) = c.a_rever {
-                            avisos_fonte
-                                .push(format!("reveja a conclusão \"{}\": {motivo}", c.texto));
+                    for conclusao in caso.conclusoes().context("lendo o caso")? {
+                        if let Some(motivo) = conclusao.a_rever {
+                            avisos_fonte.push(format!(
+                                "reveja a conclusão \"{}\": {motivo}",
+                                conclusao.texto
+                            ));
                         }
                     }
                     ato::manifesto_com_apoios(&ato, &doc, &acervo, Some(&apoios))

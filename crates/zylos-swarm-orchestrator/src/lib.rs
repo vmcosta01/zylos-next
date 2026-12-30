@@ -512,6 +512,9 @@ impl SwarmOrchestrator {
         .bind(&tags_json)
         .execute(&self.pool)
         .await?;
+        if !task.dependencies.is_empty() {
+            self.sync_dependents().await?;
+        }
         Ok(())
     }
 
@@ -1495,6 +1498,10 @@ mod tests {
             .await
             .unwrap();
         assert!(ver(c.id.clone()).await.1.contains("foi cancelada"));
+        // Quem chega depois da falha já entra parada.
+        let nova = Task::new("Nova", "").with_dependencies(vec![a.id.clone()]);
+        orch.add_task(&nova).await.unwrap();
+        assert_eq!(ver(nova.id).await.0, TaskState::Blocked);
     }
 
     #[tokio::test]
