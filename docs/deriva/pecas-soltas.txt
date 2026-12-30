@@ -143,7 +143,6 @@ zylos-cockpit SpringHandle::set_velocity
 zylos-cockpit SpringHandle::snap_to
 zylos-cockpit StreamContext::disconnect
 zylos-cockpit Vivo::solto
-zylos-cockpit authed_web_request
 zylos-cockpit bloco_de_valor
 zylos-cockpit por_digitacao
 zylos-cockpit rolagem_depois
