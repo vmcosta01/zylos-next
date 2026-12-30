@@ -1302,7 +1302,7 @@ mod prova_no_windows {
         }
 
         /// Nada copiado, ou só texto puro: imagem, arquivo e formatação não voltariam iguais.
-        pub fn da_para_devolver(texto: &str) -> bool {
+        pub fn da_para_devolver() -> bool {
             // Texto, OEM, Unicode e idioma: o Windows cria os quatro a partir de qualquer um.
             let puros = [1, 7, 13, 16];
             // SAFETY: consultas sem ponteiros.
@@ -1310,7 +1310,7 @@ mod prova_no_windows {
                 let tem = |f: &&u32| IsClipboardFormatAvailable(**f) != 0;
                 (CountClipboardFormats(), puros.iter().filter(tem).count())
             };
-            formatos == 0 || (!texto.is_empty() && usize::try_from(formatos) == Ok(de_texto))
+            usize::try_from(formatos) == Ok(de_texto)
         }
 
         pub fn segundos_parado() -> u32 {
@@ -1570,7 +1570,7 @@ mod prova_no_windows {
             let pc = EsteComputador::default();
             let guardado = pc.copiado()?;
             exigir(
-                janela::da_para_devolver(&guardado),
+                janela::da_para_devolver(),
                 "o que está copiado no PC não é só texto puro; nada foi trocado, e o copiar e colar não foi provado",
             )?;
             let copiou = self.trocar_o_copiado(arquivo).await;
@@ -1578,6 +1578,10 @@ mod prova_no_windows {
             let nosso = |t: &str| t == COLADO || t.contains(DIGITADO);
             let devolveu = match pc.copiado() {
                 Ok(t) if !nosso(&t) => Ok(()),
+                // Não havia texto: esvazia, em vez de deixar um texto vazio no lugar.
+                _ if guardado.is_empty() => arboard::Clipboard::new()
+                    .and_then(|mut c| c.clear())
+                    .map_err(|e| e.to_string()),
                 _ => pc.copiar(&guardado),
             };
             copiou?;
