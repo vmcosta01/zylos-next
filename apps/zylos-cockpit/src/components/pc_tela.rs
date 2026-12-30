@@ -618,6 +618,40 @@ struct Copiado {
     texto: String,
 }
 
+/// O WebView do Android recusa `clipboard.writeText`; nele, só a cópia de um
+/// campo selecionado funciona.
+async fn copiar_no_celular(texto: &str) -> bool {
+    let Some(janela) = web_sys::window() else {
+        return false;
+    };
+    let promessa = janela.navigator().clipboard().write_text(texto);
+    if wasm_bindgen_futures::JsFuture::from(promessa).await.is_ok() {
+        return true;
+    }
+    let documento = janela.document();
+    documento.is_some_and(|d| copiar_por_campo(&d, texto).unwrap_or(false))
+}
+
+fn copiar_por_campo(
+    documento: &web_sys::Document,
+    texto: &str,
+) -> Result<bool, wasm_bindgen::JsValue> {
+    let campo: web_sys::HtmlTextAreaElement =
+        documento.create_element("textarea")?.unchecked_into();
+    campo.set_value(texto);
+    // Só leitura, para o teclado do celular não abrir.
+    campo.set_read_only(true);
+    campo.set_attribute("style", "position:fixed;top:0;left:0;opacity:0")?;
+    let corpo = documento.body().ok_or("página sem corpo")?;
+    corpo.append_child(&campo)?;
+    campo.select();
+    let copiou = documento
+        .unchecked_ref::<web_sys::HtmlDocument>()
+        .exec_command("copy");
+    campo.remove();
+    copiou
+}
+
 /// O texto copiado no PC vai para a área de transferência do celular.
 async fn copiar_do_pc(s: Sessao) {
     let id = crate::auth::url_encode(&s.id.get_value());
@@ -635,14 +669,7 @@ async fn copiar_do_pc(s: Sessao) {
             "There is no copied text on the PC."
         ),
         Ok(c) => {
-            let copiou = match web_sys::window() {
-                Some(w) => {
-                    let promessa = w.navigator().clipboard().write_text(&c.texto);
-                    wasm_bindgen_futures::JsFuture::from(promessa).await.is_ok()
-                }
-                None => false,
-            };
-            if copiou {
+            if copiar_no_celular(&c.texto).await {
                 crate::t!(
                     "O texto do PC foi copiado para o celular.",
                     "The PC text was copied to the phone."
