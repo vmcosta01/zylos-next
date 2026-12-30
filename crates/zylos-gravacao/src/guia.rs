@@ -149,7 +149,7 @@ impl Guia {
         Ok(())
     }
 
-    /// Troca os dados sigilosos de todos os textos por "[retirado]".
+    /// Troca os dados sigilosos de todos os textos por "\[retirado\]".
     pub fn sem_sigilo(&mut self, nomes: &[String]) {
         let simples = [&mut self.titulo, &mut self.objetivo, &mut self.pronto];
         let passos = self

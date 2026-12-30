@@ -159,7 +159,7 @@ pub fn sem_conferir(pasta: &Path) -> Result<Vec<String>, Erro> {
     Ok(faltam)
 }
 
-/// Os mesmos dados trocados por "[retirado]" num texto (roteiro ou guia). E-mail e telefone
+/// Os mesmos dados trocados por "\[retirado\]" num texto (roteiro ou guia). E-mail e telefone
 /// ficam: um guia precisa do contato.
 pub fn no_texto(texto: &str, nomes: &[String]) -> String {
     let mut saida = String::with_capacity(texto.len());
