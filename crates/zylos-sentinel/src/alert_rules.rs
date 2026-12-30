@@ -24,7 +24,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::path::Path;
+
 use std::time::{Duration, Instant};
 
 /// Comparison operators for rule evaluation.
@@ -70,18 +70,6 @@ pub enum AlertSeverity {
     Sev3,
     #[serde(rename = "SEV-4")]
     Sev4,
-}
-
-impl AlertSeverity {
-    /// Response time SLA for this severity.
-    pub fn response_time(&self) -> Duration {
-        match self {
-            AlertSeverity::Sev1 => Duration::from_secs(5 * 60),
-            AlertSeverity::Sev2 => Duration::from_secs(30 * 60),
-            AlertSeverity::Sev3 => Duration::from_secs(2 * 60 * 60),
-            AlertSeverity::Sev4 => Duration::from_secs(24 * 60 * 60),
-        }
-    }
 }
 
 /// Notification target for an alert.
@@ -206,18 +194,6 @@ impl AlertRulesEngine {
             rules,
             cooldowns: HashMap::new(),
         })
-    }
-
-    /// Load rules from a YAML file.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the file cannot be read or parsed.
-    pub async fn load_from_file(path: impl AsRef<Path>) -> Result<Self, String> {
-        let content = tokio::fs::read_to_string(path.as_ref())
-            .await
-            .map_err(|e| format!("Failed to read alert rules file: {}", e))?;
-        Self::load_from_yaml(&content)
     }
 
     /// Add a single rule programmatically.

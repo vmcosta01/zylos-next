@@ -194,11 +194,13 @@ impl Proof {
     }
 
     /// Returns true if this proof has been refuted.
+    #[cfg(test)]
     pub fn is_refuted(&self) -> bool {
         self.status == ProofStatus::Refuted
     }
 
     /// Get the weakest (lowest) ground among all evidence pieces.
+    #[cfg(test)]
     pub fn weakest_evidence_ground(&self) -> Option<Ground> {
         self.evidence.iter().map(|e| e.ground).min()
     }

@@ -10,7 +10,6 @@ Sovereign SKILLS_REGISTRY for Zylos-Next v6 — index.json discovery <100ms, com
 - **`schema`** — `SkillValidator`, `DEFAULT_SKILL_SCHEMA` for JSON Schema-based skill validation
 - **`eval`** — `EvalFlywheel`, `EvalConfig`, `EvalReport`, `EvalTestCase`, `EvalCriterion`, `BenchmarkResult`, `RegressionReport`, `MultiModelResult`, `LlmProvider` for evaluation and benchmarking
 - **`export`** — `SkillExporter`, `ExportFormat`, `ExportReport`, `ExportableSkill` for skill export pipelines
-- **`scheduler`** — `RoutineScheduler`, `Routine`, `TriggerType`, `ExecutionLog`, `SchedulerState`, `SchedulerStats` for scheduled skill execution
 - **`debt`** — `DebtParser`, `DebtReport`, `DebtItem`, `DebtCategory`, `DebtSeverity` for technical debt tracking in skills
 - **`glossary`** — `Glossary`, `GlossaryIndex`, `GlossaryTerm` for skill terminology management
 
@@ -21,7 +20,6 @@ pub use registry::{SkillRegistry, SkillsIndex, SkillEntry, SearchResult, UsageSt
 pub use schema::{SkillValidator, DEFAULT_SKILL_SCHEMA};
 pub use eval::{EvalFlywheel, EvalConfig, EvalReport, EvalTestCase, BenchmarkResult, LlmProvider, MultiModelResult};
 pub use export::{SkillExporter, ExportFormat, ExportReport, ExportableSkill};
-pub use scheduler::{RoutineScheduler, Routine, TriggerType, ExecutionLog, SchedulerState, SchedulerStats};
 pub use debt::{DebtParser, DebtReport, DebtItem, DebtCategory, DebtSeverity};
 pub use glossary::{Glossary as GlossaryData, GlossaryIndex, GlossaryTerm};
 ```
@@ -70,7 +68,7 @@ for entry in &results.entries {
 cargo test -p zylos-skills
 ```
 
-Tests cover registry indexing, schema validation, eval flywheel metrics, export serialization, scheduler triggers, debt parsing, and glossary lookups.
+Tests cover registry indexing, schema validation, eval flywheel metrics, export serialization, debt parsing, and glossary lookups.
 
 ## Fase 8: Skill Contracts & Evolution (2026-11-11)
 

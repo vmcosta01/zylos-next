@@ -214,12 +214,6 @@ impl SchemaRegistry {
         Ok(())
     }
 
-    /// Retrieve the raw JSON Schema for introspection / API exposure.
-    pub fn get_schema(&self, event_type: &str, version: u32) -> Option<serde_json::Value> {
-        let map = self.schemas.read().unwrap();
-        map.get(&(event_type.to_string(), version)).cloned()
-    }
-
     fn register_defaults(&mut self) {
         use schemars::schema_for;
         let pairs: Vec<(&str, serde_json::Value)> = vec![

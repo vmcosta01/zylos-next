@@ -79,7 +79,7 @@ Os pilares que EXISTEM no código:
 | `ZYLOS_GATEWAY_BIN`, `ZYLOS_GATEWAY_URL` | Binário e URL que o daemon e a CLI usam |
 | `ZYLOS_DADOS` | Pasta de dados (padrão `~/.zylos`) |
 | `ZYLOS_DAEMON_CONFIG` | TOML do daemon (padrão `<dados>/daemon.toml`) |
-| `ZYLOS_JWT_SECRET` | Segredo dos tokens (auth do live-comm) |
+| `ZYLOS_AUTH_SECRET` | Segredo dos tokens de login (`zylos-auth`) |
 | `ZYLOS_LISTEN` | Endereço de escuta do gateway (padrão `127.0.0.1:3000`) |
 
 **Checklist operacional de observabilidade:**

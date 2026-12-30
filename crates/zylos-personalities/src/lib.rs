@@ -612,33 +612,6 @@ impl PersonalityRegistry {
         })
     }
 
-    /// Loads personality profiles from YAML files in a directory.
-    /// Each file should contain a single PersonalityProfile in YAML format.
-    pub async fn load_from_dir(&self, dir: &std::path::Path) -> Result<usize, PersonalityError> {
-        let mut loaded = 0;
-        if !dir.exists() {
-            return Ok(0);
-        }
-        for entry in std::fs::read_dir(dir)? {
-            let entry = entry?;
-            let path = entry.path();
-            if path.extension().and_then(|e| e.to_str()) == Some("yaml")
-                || path.extension().and_then(|e| e.to_str()) == Some("yml")
-            {
-                let content = std::fs::read_to_string(&path)?;
-                let profile: PersonalityProfile = serde_yaml::from_str(&content)?;
-                match self.create(&profile).await {
-                    Ok(()) => loaded += 1,
-                    Err(PersonalityError::DuplicateSlug(_)) => {
-                        tracing::debug!("Skipping duplicate personality: {}", profile.slug);
-                    }
-                    Err(e) => return Err(e),
-                }
-            }
-        }
-        Ok(loaded)
-    }
-
     /// Seeds the registry with built-in personality profiles if empty.
     pub async fn seed_defaults(&self) -> Result<usize, PersonalityError> {
         let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM personality_profiles")

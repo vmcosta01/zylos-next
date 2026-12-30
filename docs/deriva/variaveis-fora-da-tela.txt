@@ -158,7 +158,6 @@ ZYLOS_IMAGEM_LADO_MAX limite, tempo ou quantidade
 ZYLOS_IMAGEM_MAX limite, tempo ou quantidade
 ZYLOS_INSTRUCOES já nasce ligada; a variável desliga ou ajusta
 ZYLOS_INTENCAO já nasce ligada; a variável desliga ou ajusta
-ZYLOS_JWT_SECRET segredo ou chave de outro recurso
 ZYLOS_LANCAMENTO o zylos preenche para os próprios programas
 ZYLOS_LEIS_CLONE pasta ou arquivo que o zylos usa
 ZYLOS_LEMBRANCA_PERCENTIL limite, tempo ou quantidade

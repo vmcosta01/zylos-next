@@ -23,8 +23,6 @@ uuid = { workspace = true }
 chrono = { workspace = true }
 futures = { workspace = true }
 schemars = { version = "0.8", features = ["chrono"] }
-jsonwebtoken = "9"
-governor = "0.7"
 utoipa = { version = "5", features = ["axum_extras", "yaml", "chrono"] }
 sha2 = "0.10"
 rand = { workspace = true }

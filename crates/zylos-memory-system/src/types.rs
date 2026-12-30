@@ -204,11 +204,6 @@ impl ContextQuery {
         self
     }
 
-    pub fn with_owner(mut self, owner_id: impl Into<String>) -> Self {
-        self.owner_id = Some(owner_id.into());
-        self
-    }
-
     pub fn with_search(mut self, text: impl Into<String>) -> Self {
         self.search_text = Some(text.into());
         self

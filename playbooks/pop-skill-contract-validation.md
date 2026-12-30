@@ -126,7 +126,7 @@ Validação pós-rollback: repita todos os itens de § Validação Pós-Execuç�
 
 - Você quer auditar comandos de shell ou detectar PII em saídas → isso é trabalho de `crates/zylos-risco-comando` e `crates/zylos-agent-shield`, não de contratos de skill.
 - Você quer minar novas skills dos logs de execução → consulte o módulo `miner.rs` (`arquivo/modulos/zylos-skills/miner.rs`) e os candidatos em `GET /skills/sugeridas`; o miner já tem gate próprio de aprovação.
-- Você quer agendar rotinas de skills → veja o scheduler (`crates/zylos-skills/src/scheduler.rs`); este POP não agenda nada.
+- Você quer agendar rotinas de skills → veja o scheduler (`arquivo/modulos/zylos-skills/scheduler.rs`); este POP não agenda nada.
 - Você quer validar um comando antes de executar → use os aprovadores HITL (`crates/zylos-approval` e as rotas `/aprovacoes`).
 - Você quer gerenciar o ciclo de vida (merge, deprecação, substituição) de skills ao longo do tempo → use o playbook pai [`playbooks/skill-evolution-lifecycle.md`](./skill-evolution-lifecycle.md).
 

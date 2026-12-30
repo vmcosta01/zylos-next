@@ -178,13 +178,8 @@ impl Task {
         self
     }
 
-    /// Sets the scheduling priority for this task (builder pattern).
-    pub fn with_priority(mut self, priority: Priority) -> Self {
-        self.priority = priority;
-        self
-    }
-
     /// Sets the required agent capabilities for this task (builder pattern).
+    #[cfg(test)]
     pub fn with_capabilities(mut self, caps: Vec<String>) -> Self {
         self.required_capabilities = caps;
         self

@@ -11,8 +11,6 @@ pub mod agui;
 pub mod approval;
 /// Eventos e streaming AG-UI para comunicação em tempo real.
 pub mod ata;
-/// Módulo auth.
-pub mod auth;
 /// Módulo cache.
 pub mod cache;
 /// Módulo cockpit.
@@ -28,12 +26,8 @@ pub mod event_filter;
 pub mod event_persistence;
 /// Módulo event types.
 pub mod event_types;
-/// Gateway HTTP com rate limiting, RBAC e graceful shutdown.
-pub mod gateway;
 /// Módulo hermes bridge.
 pub mod hermes_bridge;
-/// Módulo openapi.
-pub mod openapi;
 /// Módulo outcome.
 pub mod outcome;
 /// F49.9: reuniões marcadas (agenda, lembretes, agentes acordados com a pauta).
@@ -57,9 +51,3 @@ pub use agui::AgUiEvent;
 pub use error::LiveCommError;
 pub use event_bus::EventBus;
 pub use event_types::{CustomEvent, ZylosEvent};
-
-// Gateway re-exports
-pub use gateway::{
-    build_gateway, CorrelationId, GatewayConfig, GatewayState, GracefulShutdown, HealthResponse,
-    MultiTierRateLimiter, RbacCache, RbacLevel, ReadinessChecker, TenantContext,
-};

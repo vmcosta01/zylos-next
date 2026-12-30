@@ -132,11 +132,6 @@ impl AdversarialPanel {
         });
     }
 
-    /// Number of verdicts collected so far.
-    pub fn verdict_count(&self) -> usize {
-        self.verdicts.len()
-    }
-
     /// Deliberate: consolidate all verdicts into a single panel result.
     ///
     /// Rules:

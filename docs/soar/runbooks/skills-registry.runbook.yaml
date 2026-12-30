@@ -27,7 +27,7 @@ metadata:
 # - arquivo/modulos/zylos-skills/miner.rs — mineração de candidatos (gate anti-falso-positivo)
 # - crates/zylos-skills/src/glossary.rs — glossário canônico
 # - crates/zylos-skills/src/hierarchy.rs — tiers Planning/Functional/Atomic
-# - crates/zylos-skills/src/scheduler.rs — rotinas agendadas
+# - arquivo/modulos/zylos-skills/scheduler.rs — rotinas agendadas
 # - crates/zylos-skills/src/trajectory.rs — HANDOFF/playbook → contrato de skill
 # - crates/zylos-assinatura/ — assinatura Ed25519 de skills (ZYLOS_SKILLS_EXIGIR_ASSINATURA)
 #

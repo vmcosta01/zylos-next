@@ -57,6 +57,7 @@ impl Predicate {
         }
     }
 
+    #[cfg(test)]
     pub fn with_error(mut self, msg: impl Into<String>) -> Self {
         self.error_message = Some(msg.into());
         self
@@ -163,6 +164,7 @@ impl ValidatorRef {
         }
     }
 
+    #[cfg(test)]
     pub fn with_param(mut self, key: impl Into<String>, value: serde_json::Value) -> Self {
         self.params.insert(key.into(), value);
         self
@@ -200,11 +202,13 @@ impl FitnessMetric {
         }
     }
 
+    #[cfg(test)]
     pub fn with_min(mut self, min: f64) -> Self {
         self.min_threshold = Some(min);
         self
     }
 
+    #[cfg(test)]
     pub fn with_max(mut self, max: f64) -> Self {
         self.max_threshold = Some(max);
         self
@@ -278,24 +282,28 @@ impl SkillContract {
     }
 
     /// Builder: adiciona assertion.
+    #[cfg(test)]
     pub fn with_assertion(mut self, assertion: Assertion) -> Self {
         self.assertions.push(assertion);
         self
     }
 
     /// Builder: adiciona validator.
+    #[cfg(test)]
     pub fn with_validator(mut self, validator: ValidatorRef) -> Self {
         self.validators.push(validator);
         self
     }
 
     /// Builder: adiciona fitness metric.
+    #[cfg(test)]
     pub fn with_fitness(mut self, metric: FitnessMetric) -> Self {
         self.fitness.push(metric);
         self
     }
 
     /// Builder: anexa metadata.
+    #[cfg(test)]
     pub fn with_metadata_entry(mut self, key: impl Into<String>, value: serde_json::Value) -> Self {
         self.metadata.insert(key.into(), value);
         self

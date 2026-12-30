@@ -8,16 +8,6 @@ task durability, outcome tracking, triage, equivalence approval, sentinel monito
 
 ## Features Implementadas
 
-### API Gateway (`gateway.rs` — 758 linhas)
-- Multi-tenant middleware (X-Tenant-ID header + JWT claims fallback)
-- RBAC 5 níveis (Viewer/Operator/Developer/Admin/Owner) com LRU cache TTL 60s
-- Rate limiting multi-tier (global/tenant/user) via `governor` token bucket
-- Correlation ID middleware (UUID v4 propagation)
-- OpenTelemetry tracing layer via `tower-http`
-- Health/readiness probes
-- Graceful shutdown via `CancellationToken`
-- Axum Router builder (`build_gateway`)
-
 ### Event Bus (`event_bus.rs` — 582 linhas)
 - Topic-based pub/sub routing
 - Dual transport: SSE + WebSocket
@@ -45,10 +35,6 @@ task durability, outcome tracking, triage, equivalence approval, sentinel monito
 - Incremental rendering support
 - Sequence numbering para gap detection
 
-### Auth (`auth.rs` — 168 linhas)
-- JWT RS256 validation
-- Claims extraction (sub, tenant_id, roles)
-
 ### Security (`security.rs` — 334 linhas)
 - CSRF double-submit cookie
 - CSP headers
@@ -75,7 +61,6 @@ task durability, outcome tracking, triage, equivalence approval, sentinel monito
 - **Routes** (`routes.rs` — 135 linhas): Axum route definitions
 - **WebSocket** (`ws.rs` — 117 linhas): WS upgrade handler
 - **Cockpit** (`cockpit.rs` — 59 linhas): Dashboard API stubs
-- **OpenAPI** (`openapi.rs` — 142 linhas): OpenAPI 3.1 spec generation
 - **Cache** (`cache.rs` — 347 linhas): Multi-layer caching (LRU + TTL)
 - **Skills API** (`skills_api.rs` — 320 linhas): Skill registry endpoints
 
@@ -83,7 +68,6 @@ task durability, outcome tracking, triage, equivalence approval, sentinel monito
 
 | Módulo | Pub Items | Destaques |
 |--------|-----------|-----------|
-| gateway.rs | 39 | TenantContext, RbacLevel, MultiTierRateLimiter, build_gateway |
 | event_bus.rs | 21 | EventBus pub/sub core |
 | event_types.rs | 15 | AG-UI event type definitions |
 | approval.rs | 18 | HITL approval workflow |

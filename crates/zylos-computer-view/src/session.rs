@@ -56,13 +56,15 @@ impl ComputerSessionManager {
         session
     }
 
-    /// Busca sessão por ID
+    /// Busca sessão por ID. O controle vencido já volta como devolvido.
     pub fn get_session(&self, session_id: &str) -> Option<ComputerSession> {
+        self.expire_leases();
         self.sessions.get(session_id).map(|s| s.value().clone())
     }
 
     /// Lista todas as sessões ativas (não terminadas)
     pub fn list_active_sessions(&self) -> Vec<ComputerSession> {
+        self.expire_leases();
         self.sessions
             .iter()
             .filter(|entry| {
@@ -224,8 +226,8 @@ impl ComputerSessionManager {
         removed
     }
 
-    /// Expira leases de controle automaticamente
-    pub fn expire_leases(&self) -> usize {
+    /// Devolve ao bot o controle vencido. A tela conta com isto: ela não tem prazo próprio.
+    fn expire_leases(&self) -> usize {
         let mut expired_count = 0;
         for mut entry in self.sessions.iter_mut() {
             let session = entry.value_mut();
@@ -233,13 +235,16 @@ impl ComputerSessionManager {
             if let Some(lease) = session.control_lease.clone() {
                 if lease.is_expired() {
                     session.control_lease = None;
-                    session.state = SessionState::Active.as_str().to_string();
+                    // Sessão com erro ou pausada não revive porque o prazo venceu.
+                    if session.state == SessionState::UserControl.as_str() {
+                        session.state = SessionState::Active.as_str().to_string();
+                    }
                     session.updated_at = chrono::Utc::now().to_rfc3339();
                     expired_count += 1;
 
                     tracing::info!(
-                    session_id = %session.id,
-                    user_id = %lease.user_id,
+                        session_id = %session.id,
+                        user_id = %lease.user_id,
                     "Control lease expired automatically"
                     );
                 }
@@ -681,5 +686,47 @@ mod tests {
         // Verificar que expires_at está ~15 min no futuro
         let remaining = lease.remaining_seconds();
         assert!(remaining > 800 && remaining <= 900); // 15 min = 900s
+    }
+
+    #[test]
+    fn controle_vencido_volta_para_o_bot_na_leitura() {
+        let mgr = ComputerSessionManager::new(15);
+        let id = mgr.create_session(sample_create_request()).id;
+        for listar in [false, true] {
+            mgr.update_state(&id, SessionState::Active).unwrap();
+            let pedido = TakeControlRequest {
+                user_id: "user-1".into(),
+                duration_minutes: Some(0), // vence na hora
+                reason: None,
+            };
+            let com_a_pessoa = mgr.take_control(&id, pedido).unwrap();
+            assert_eq!(com_a_pessoa.state, SessionState::UserControl.as_str());
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            let lida = if listar {
+                mgr.list_active_sessions().remove(0)
+            } else {
+                mgr.get_session(&id).unwrap()
+            };
+            assert_eq!(lida.state, SessionState::Active.as_str());
+            assert!(lida.control_lease.is_none());
+        }
+    }
+
+    #[test]
+    fn controle_vencido_nao_revive_sessao_com_erro() {
+        let mgr = ComputerSessionManager::new(15);
+        let id = mgr.create_session(sample_create_request()).id;
+        mgr.update_state(&id, SessionState::Active).unwrap();
+        let pedido = TakeControlRequest {
+            user_id: "user-1".into(),
+            duration_minutes: Some(0), // vence na hora
+            reason: None,
+        };
+        mgr.take_control(&id, pedido).unwrap();
+        mgr.update_state(&id, SessionState::Error).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let lida = mgr.get_session(&id).unwrap();
+        assert_eq!(lida.state, SessionState::Error.as_str());
+        assert!(lida.control_lease.is_none());
     }
 }

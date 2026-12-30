@@ -92,6 +92,7 @@ pub fn no_payload(payload: &mut serde_json::Value, c: &Certeza) {
 }
 
 /// Entrada antiga sem o campo devolve None: não supõe nada.
+#[cfg(test)]
 pub fn do_payload(payload: &serde_json::Value) -> Option<Certeza> {
     let campo = payload.get("certeza")?;
     serde_json::from_value(campo.clone()).ok()
