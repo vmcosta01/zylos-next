@@ -42,8 +42,8 @@ struct Paginas {
 
 /// Os processos vêm antes da pasta: eles param primeiro, e só então ela é apagada.
 pub struct Ambiente {
-    _gateway: Child,
-    _chrome: Child,
+    gateway: Child,
+    chrome: Child,
     pub navegador: Navegador,
     pub provedor: Provedor,
     pub visitas: Visitas,
@@ -83,8 +83,8 @@ impl Ambiente {
         let (chrome, navegador) =
             abrir_chrome(pasta.path(), &[&instalada, &outra], porta_paginas).await?;
         Ok(Ambiente {
-            _gateway: gateway,
-            _chrome: chrome,
+            gateway,
+            chrome,
             navegador,
             provedor,
             visitas,
@@ -102,6 +102,25 @@ impl Ambiente {
 
     pub async fn postar(&self, rota: &str, corpo: Value) -> Result<Value> {
         postar(&self.http, &format!("{}{rota}", self.url), corpo).await
+    }
+}
+
+/// No Windows, os processos do navegador demoram a sair e seguram o perfil: insiste em apagar.
+impl Drop for Ambiente {
+    fn drop(&mut self) {
+        let _ = self.chrome.start_kill();
+        let _ = self.gateway.start_kill();
+        let inicio = Instant::now();
+        while fs::remove_dir_all(self.pasta.path()).is_err() && self.pasta.path().exists() {
+            if inicio.elapsed() > Duration::from_secs(15) {
+                eprintln!(
+                    "não apaguei a pasta de teste {}",
+                    self.pasta.path().display()
+                );
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
     }
 }
 
