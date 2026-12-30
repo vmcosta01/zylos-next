@@ -464,12 +464,12 @@ pub struct ClienteMcp {
 fn casa_padrao() -> std::path::PathBuf {
     #[cfg(test)]
     {
+        // Uma pasta por conexão, dentro de uma que some com a thread do teste.
         static N: AtomicU64 = AtomicU64::new(0);
-        std::env::temp_dir().join(format!(
-            "zylos-mcp-teste-{}-{}",
-            std::process::id(),
-            N.fetch_add(1, Ordering::SeqCst)
-        ))
+        thread_local! {
+            static CASA: tempfile::TempDir = tempfile::tempdir().expect("pasta temporária");
+        }
+        CASA.with(|c| c.path().join(N.fetch_add(1, Ordering::SeqCst).to_string()))
     }
     #[cfg(not(test))]
     zylos_pensar::casa_zylos(&|k| std::env::var(k).ok())
