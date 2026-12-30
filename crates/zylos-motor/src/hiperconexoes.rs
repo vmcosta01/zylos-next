@@ -5,6 +5,7 @@
 )]
 
 use crate::linear::Linear;
+use crate::paralelo;
 use crate::passada::ErroPassada;
 
 /// Pesos de um `hc_pre_mix`: norma agrupada por fluxo, projeção de
@@ -136,16 +137,20 @@ pub fn misturar_entrada_com(
     let gate = p.up.matvec_com(&lo, tarefas)?;
 
     // 4. Média sobre os fluxos, ponderada por `sigmoid(porta)`.
-    let mut entrada = vec![0.0f32; dim];
-    for j in 0..dim {
-        let mut soma = 0.0f32;
-        for s in 0..hc {
-            let idx = s * dim + j;
-            soma += xn[idx] * sigmoid(gate[idx]);
-        }
-        entrada[j] = inv_hc * soma;
-    }
-    Ok((entrada, inject))
+    let passo = dim.div_ceil(tarefas.max(1)).max(1);
+    let partes = paralelo::por_indice(dim.div_ceil(passo), tarefas, |parte| {
+        let posicoes = parte * passo..((parte + 1) * passo).min(dim);
+        let media = |j: usize| {
+            let mut soma = 0.0f32;
+            for s in 0..hc {
+                let idx = s * dim + j;
+                soma += xn[idx] * sigmoid(gate[idx]);
+            }
+            inv_hc * soma
+        };
+        Ok(posicoes.map(media).collect::<Vec<f32>>())
+    })?;
+    Ok((partes.concat(), inject))
 }
 
 /// `hc_post_combine`: cada fluxo `s` recebe
