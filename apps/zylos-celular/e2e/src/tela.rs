@@ -3,7 +3,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use anyhow::Result;
+use anyhow::{ensure, Result};
 use zylos_ferramentas::mobile::Elemento;
 use zylos_gateway::celular::maos::Maos;
 use zylos_gateway::celular::tela::{Computador, Permissao};
@@ -74,6 +74,12 @@ impl Computador for PcDeMentira {
     fn maos(&self) -> Result<Maos, String> {
         Ok(Maos::nova(self.0.clone(), Arc::new(Monitor)))
     }
+    fn copiado(&self) -> Result<String, String> {
+        Ok("texto do PC".into())
+    }
+    fn copiar(&self, texto: &str) -> Result<(), String> {
+        self.0.anotar(format!("copiar {texto}"))
+    }
 }
 
 impl Pc {
@@ -105,8 +111,39 @@ impl Pc {
         adb::tocar("Atalhos").await?;
         adb::tocar("Esc").await?;
         chegou(&anotador, "tecla Escape false").await?;
+        adb::tocar("Trazer texto copiado").await?;
+        adb::esperar_texto("O texto do PC foi copiado para o celular.", LENTO).await?;
         self.relay.tela.parar("parada no PC");
         adb::esperar_texto("Pararam a tela do PC no próprio PC.", LENTO).await
+    }
+
+    /// Com a pasta escolhida no PC, baixa um arquivo e o guarda com a janela do Android.
+    pub async fn baixar_arquivo(&self) -> Result<()> {
+        const NOME: &str = "conta-e2e.txt";
+        const CONTEUDO: &str = "doze reais";
+        let pasta = tempfile::tempdir()?;
+        std::fs::write(pasta.path().join(NOME), CONTEUDO)?;
+        self.relay
+            .store
+            .definir_pasta(&self.tenant, pasta.path().to_str())
+            .map_err(no_banco)?;
+        adb::tocar("Já escolhi").await?;
+        adb::tocar(&format!("Baixar {NOME}")).await?;
+        adb::esperar_texto("Confirme que é você", LENTO).await?;
+        adb::escrever(0, PIN).await?;
+        adb::tocar("Confirmar").await?;
+        // O botão de salvar da janela do Android; o texto muda com o idioma.
+        let salvar = adb::esperar_parado("o botão de salvar", LENTO, |t| {
+            t.iter()
+                .find(|e| e.visivel() && e.id.ends_with("button1"))
+                .map(Elemento::centro)
+        })
+        .await?;
+        adb::tocar_em(salvar).await?;
+        adb::esperar_texto("Arquivo guardado no celular.", LENTO).await?;
+        let achado = adb::shell(&format!("find /sdcard -name {NOME} -exec cat {{}} +")).await?;
+        ensure!(achado == CONTEUDO, "o celular guardou {achado:?}");
+        Ok(())
     }
 }
 

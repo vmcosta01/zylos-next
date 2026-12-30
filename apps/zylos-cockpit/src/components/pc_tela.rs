@@ -215,10 +215,16 @@ impl Sessao {
                 g.so_ver = true;
             });
             self.fila.update_value(Fila::esvaziar);
-            self.aviso.set(Some(crate::t!(
+            self.avisar(crate::t!(
                 "Alguém mexeu no mouse do PC. Agora este celular só vê a tela.",
                 "Someone moved the PC mouse. This phone can now only view the screen."
-            )));
+            ));
+        }
+    }
+
+    fn avisar(self, frase: &'static str) {
+        if self.viva() {
+            self.aviso.set(Some(frase));
         }
     }
 
@@ -561,6 +567,65 @@ fn tecla(nome: &str) -> Vec<Evento> {
         .into()
 }
 
+#[derive(Deserialize)]
+struct Copiado {
+    texto: String,
+}
+
+/// O texto copiado no PC vai para a área de transferência do celular.
+async fn copiar_do_pc(s: Sessao) {
+    let id = crate::auth::url_encode(&s.id.get_value());
+    let rota = format!("/api/v1/celular/tela/copiado?sessao={id}");
+    let frase = match crate::gateway_http::get_json_detalhado_http::<Copiado>(&rota).await {
+        Err(e) => {
+            web_sys::console::warn_1(&format!("copiado: {}", String::from(e)).into());
+            crate::t!(
+                "O PC não entregou o texto copiado.",
+                "The PC did not hand over the copied text."
+            )
+        }
+        Ok(c) if c.texto.is_empty() => crate::t!(
+            "Não há texto copiado no PC.",
+            "There is no copied text on the PC."
+        ),
+        Ok(c) => {
+            let copiou = match web_sys::window() {
+                Some(w) => {
+                    let promessa = w.navigator().clipboard().write_text(&c.texto);
+                    wasm_bindgen_futures::JsFuture::from(promessa).await.is_ok()
+                }
+                None => false,
+            };
+            if copiou {
+                crate::t!(
+                    "O texto do PC foi copiado para o celular.",
+                    "The PC text was copied to the phone."
+                )
+            } else {
+                crate::t!(
+                    "O celular não deixou copiar o texto.",
+                    "The phone did not allow copying the text."
+                )
+            }
+        }
+    };
+    s.avisar(frase);
+}
+
+/// Um texto grande é colado de uma vez, em vez de digitado letra por letra.
+async fn colar_no_pc(s: Sessao, texto: String) {
+    let corpo = json!({ "sessao": s.id.get_value(), "texto": texto });
+    let r = post_json_http::<_, serde_json::Value>("/api/v1/celular/tela/copiado", &corpo).await;
+    if r.is_ok() {
+        s.mandar(vec![Evento::Atalho { nome: "colar" }]);
+    } else {
+        s.avisar(crate::t!(
+            "O texto não chegou ao PC. Ele pode ser grande demais.",
+            "The text did not reach the PC. It may be too long."
+        ));
+    }
+}
+
 #[component]
 fn Atalhos(s: Sessao) -> impl IntoView {
     let atalhos = [
@@ -589,6 +654,9 @@ fn Atalhos(s: Sessao) -> impl IntoView {
     ];
     view! {
         <div class="pc-atalhos">
+            <button class="btn" on:click=move |_| spawn_local(copiar_do_pc(s))>
+                {crate::t!("Trazer texto copiado", "Get copied text")}
+            </button>
             {atalhos.map(|(nome, texto)| view! {
                 <button class="btn" on:click=move |_| s.mandar(vec![Evento::Atalho { nome }])>{texto}</button>
             }).collect_view()}
@@ -624,8 +692,13 @@ fn Teclado(s: Sessao) -> impl IntoView {
     });
     let mandar = move || {
         if let Some(c) = campo.get_untracked() {
-            s.mandar(eventos_do_texto(&c.value()));
+            let texto = c.value();
             c.set_value("");
+            if texto.chars().count() > TEXTO_POR_EVENTO {
+                spawn_local(colar_no_pc(s, texto));
+            } else {
+                s.mandar(eventos_do_texto(&texto));
+            }
         }
     };
     view! {

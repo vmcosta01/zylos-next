@@ -92,6 +92,21 @@ digital toda vez.
 A sessão dura 15 minutos. Enquanto ela está aberta, o PC mostra uma barra com o botão **Parar**. Se
 alguém mexer no mouse do PC, o celular passa a só ver. Um celular por vez.
 
+**Texto copiado:** em **Atalhos**, **Trazer texto copiado** traz para o celular o que está copiado no PC.
+No sentido contrário, cole no campo do **Teclado**: um texto grande vai de uma vez, e passa a ser o texto
+copiado do PC.
+
+## Baixar arquivos do PC
+
+1. No zylos do PC, abra **Celular** e, em **Arquivos para o celular**, escolha uma pasta.
+2. No app, abra **Celular**, ache o arquivo em **Arquivos do PC** e toque em **Baixar**.
+3. Confirme com o PIN ou a digital e escolha onde guardar.
+
+Só aparecem as pastas e os arquivos de dentro da pasta escolhida, e só nos celulares com permissão para a
+tela do PC. O celular não muda nem apaga nada. Se a rede cair no meio, o arquivo continua de onde parou.
+Arquivos que começam com ponto e atalhos não aparecem. Uma pasta que contenha os dados do próprio zylos é
+recusada.
+
 ## Deixar os bots usarem o celular
 
 O controle precisa de duas permissões, e qualquer uma desligada basta para nada tocar na tela:

@@ -20,6 +20,7 @@
     "allow-controle-ligar",
     "allow-controle-parar",
     "allow-tela-abrir",
+    "allow-arquivo-baixar",
     "allow-proibidos-mudar",
     "allow-abrir-ajustes",
     "allow-rascunho-pegar",

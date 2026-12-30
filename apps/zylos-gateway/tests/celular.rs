@@ -773,9 +773,12 @@ async fn rota_fora_da_lista_da_403_varrendo_o_roteador() {
         "GET /aprovacoes",
         "GET /aprovacoes/:id",
         "GET /bots",
+        "GET /celular/arquivos",
+        "GET /celular/arquivos/baixar",
         "GET /celular/canal",
         "GET /celular/eu",
         "GET /celular/tela",
+        "GET /celular/tela/copiado",
         "GET /celular/tela/quadros",
         "GET /eventos/painel",
         "GET /execucoes",
@@ -793,6 +796,7 @@ async fn rota_fora_da_lista_da_403_varrendo_o_roteador() {
         "POST /celular/parear",
         "POST /celular/tela/abrir",
         "POST /celular/tela/acoes",
+        "POST /celular/tela/copiado",
         "POST /celular/tela/fechar",
         "POST /cerebro/anotar",
         "POST /execucoes/:id/cancelar",
@@ -1085,4 +1089,82 @@ async fn tela_do_pc_so_com_permissao_dada_no_pc() {
     permitir("nenhuma").await;
     let (_, v) = no_pc(Method::GET, tela.into(), None).await;
     assert_eq!(v, json!({ "aberta": false }));
+}
+
+/// F95 95.4: sem pasta escolhida nada aparece, o celular não escolhe a pasta, e o texto
+/// copiado só anda no modo `mexer`.
+#[tokio::test(flavor = "multi_thread")]
+async fn arquivos_e_texto_do_pc_so_com_o_que_o_dono_liberou() {
+    let r = roteadores().await;
+    let (id, token, _) = parear(&r).await;
+    let aparelho = format!("/api/v1/hermes/desktop/relay/devices/{id}");
+    let pasta = "/api/v1/hermes/desktop/relay/pasta";
+    let no_pc = |uri: String, corpo: Value| {
+        chamar_pc(&r.principal, pedido(Method::POST, &uri, None, Some(corpo)))
+    };
+    let ler = |uri: &'static str| chamar(&r.celular, pedido(Method::GET, uri, Some(&token), None));
+    let lista = "/api/v1/celular/arquivos";
+    let baixar = "/api/v1/celular/arquivos/baixar?arquivo=sub/conta.txt";
+    chamar_pc(
+        &r.principal,
+        pedido(Method::POST, &format!("{aparelho}/confirmar"), None, None),
+    )
+    .await;
+
+    assert_eq!(ler(lista).await.0, StatusCode::FORBIDDEN);
+    no_pc(format!("{aparelho}/tela"), json!({ "permissao": "ver" })).await;
+    assert_eq!(ler(lista).await.1["escolhida"], json!(false));
+    assert_eq!(ler(baixar).await.0, StatusCode::NOT_FOUND);
+
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("sub")).unwrap();
+    std::fs::write(dir.path().join("sub/conta.txt"), "doze reais").unwrap();
+    let escolha = json!({ "pasta": dir.path() });
+    let (st, _) = chamar(
+        &r.celular,
+        pedido(Method::POST, pasta, Some(&token), Some(escolha.clone())),
+    )
+    .await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "o celular não escolhe a pasta");
+    let (st, v) = no_pc(pasta.into(), escolha).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+
+    let (_, v) = ler(lista).await;
+    assert_eq!(v["itens"][0]["nome"], json!("sub"), "{v}");
+    let resp = r
+        .celular
+        .clone()
+        .oneshot(pedido(Method::GET, baixar, Some(&token), None))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let corpo = axum::body::to_bytes(resp.into_body(), 1 << 20)
+        .await
+        .unwrap();
+    assert_eq!(&corpo[..], b"doze reais");
+    let fora = "/api/v1/celular/arquivos/baixar?arquivo=../conta.txt";
+    assert_eq!(ler(fora).await.0, StatusCode::NOT_FOUND);
+
+    // Só ver a tela não dá o texto copiado.
+    let (_, v) = chamar(
+        &r.celular,
+        pedido(
+            Method::POST,
+            "/api/v1/celular/tela/abrir",
+            Some(&token),
+            Some(json!({ "modo": "ver" })),
+        ),
+    )
+    .await;
+    let sessao = v["sessao"].as_str().unwrap();
+    let copiado = format!("/api/v1/celular/tela/copiado?sessao={sessao}");
+    let (st, _) = chamar(
+        &r.celular,
+        pedido(Method::GET, &copiado, Some(&token), None),
+    )
+    .await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+
+    no_pc(pasta.into(), json!({ "pasta": null })).await;
+    assert_eq!(ler(baixar).await.0, StatusCode::NOT_FOUND);
 }

@@ -722,15 +722,20 @@ pub async fn abrir_tela(v: &Vinculo, modo: &str) -> Result<TelaAberta, ErroNucle
     if resp.status().is_success() {
         return resp.json().await.map_err(tls::traduzir);
     }
-    if resp.status().as_u16() == 401 {
-        return Err(ErroNucleo::Desconectado);
-    }
+    Err(recusa(resp).await)
+}
+
+/// O erro de uma resposta recusada, com a frase do PC quando ele mandou uma.
+pub(crate) async fn recusa(resp: reqwest::Response) -> ErroNucleo {
     let status = resp.status().as_u16();
+    if status == 401 {
+        return ErroNucleo::Desconectado;
+    }
     let corpo: serde_json::Value = resp.json().await.unwrap_or_default();
-    Err(ErroNucleo::Recusado(match corpo["error"].as_str() {
+    ErroNucleo::Recusado(match corpo["error"].as_str() {
         Some(frase) => frase.into(),
         None => format!("o PC recusou (status {status})"),
-    }))
+    })
 }
 
 /// `POST /api/v1/celular/eu/travar`.

@@ -25,6 +25,8 @@ use crate::remote_input::InjetorEntrada;
 
 pub const TIPO_DO_STREAM: &str = "application/x-zylos-tela";
 
+/// Teto do texto copiado, em caracteres, nos dois sentidos.
+const COPIADO_TETO: usize = 100_000;
 const MINUTOS_PADRAO: u32 = 15;
 const MINUTOS_TETO: u32 = 30;
 const VAZIA_A_CADA: Duration = Duration::from_secs(2);
@@ -83,6 +85,9 @@ pub trait Computador: Send + Sync {
     /// Onde o mouse está, de 0 a 1.
     fn cursor(&self) -> Option<(f64, f64)>;
     fn maos(&self) -> Result<Maos, String>;
+    /// O texto copiado no PC; vazio se o que está copiado não é texto.
+    fn copiado(&self) -> Result<String, String>;
+    fn copiar(&self, texto: &str) -> Result<(), String>;
 }
 
 /// O computador onde o gateway roda. O injetor só é criado quando alguém abre a tela.
@@ -122,6 +127,31 @@ impl Computador for EsteComputador {
             injetor,
             Arc::new(crate::sala_controle::MonitorPrimario),
         ))
+    }
+
+    #[cfg(feature = "input-injection")]
+    fn copiado(&self) -> Result<String, String> {
+        match arboard::Clipboard::new().and_then(|mut c| c.get_text()) {
+            Err(arboard::Error::ContentNotAvailable) => Ok(String::new()),
+            outro => outro.map_err(|e| e.to_string()),
+        }
+    }
+
+    #[cfg(feature = "input-injection")]
+    fn copiar(&self, texto: &str) -> Result<(), String> {
+        arboard::Clipboard::new()
+            .and_then(|mut c| c.set_text(texto))
+            .map_err(|e| e.to_string())
+    }
+
+    #[cfg(not(feature = "input-injection"))]
+    fn copiado(&self) -> Result<String, String> {
+        Err("esta versão do zylos não lê o texto copiado".into())
+    }
+
+    #[cfg(not(feature = "input-injection"))]
+    fn copiar(&self, _: &str) -> Result<(), String> {
+        Err("esta versão do zylos não muda o texto copiado".into())
     }
 }
 
@@ -610,7 +640,7 @@ fn quadros(
     }
 }
 
-fn erro(status: StatusCode, codigo: &str, texto: &str) -> Response {
+pub(super) fn erro(status: StatusCode, codigo: &str, texto: &str) -> Response {
     (status, Json(json!({ "erro": codigo, "error": texto }))).into_response()
 }
 
@@ -630,7 +660,7 @@ fn recusar(r: Recusa) -> Response {
     }
 }
 
-fn sem_permissao() -> Response {
+pub(super) fn sem_permissao() -> Response {
     erro(
         StatusCode::FORBIDDEN,
         "permissao",
@@ -638,13 +668,13 @@ fn sem_permissao() -> Response {
     )
 }
 
-type Aparelho = Option<Extension<AparelhoAtivo>>;
+pub(super) type Aparelho = Option<Extension<AparelhoAtivo>>;
 
 #[allow(
     clippy::result_large_err,
     reason = "o erro já é a resposta HTTP, criada uma vez por pedido"
 )]
-async fn permissao(st: &RelayState, a: &AparelhoAtivo) -> Result<Permissao, Response> {
+pub(super) async fn permissao(st: &RelayState, a: &AparelhoAtivo) -> Result<Permissao, Response> {
     let store = st.store.clone();
     let (tenant, id) = (a.identidade.tenant.clone(), a.id.clone());
     spawn_blocking(move || store.permissao_tela(&tenant, &id))
@@ -831,6 +861,92 @@ async fn post_fechar(
     Json(json!({ "fechada": true })).into_response()
 }
 
+/// Confere que a sessão é deste aparelho e está no modo `mexer`.
+#[allow(
+    clippy::result_large_err,
+    reason = "o erro já é a resposta HTTP, criada uma vez por pedido"
+)]
+fn pode_copiar(st: &RelayState, a: &AparelhoAtivo, sessao: &str) -> Result<(), Response> {
+    match st.tela.maos_para_agir(sessao, &a.id, agora()) {
+        Ok(Some(_)) => Ok(()),
+        Ok(None) => Err(sem_permissao()),
+        Err(r) => Err(recusar(r)),
+    }
+}
+
+fn sem_copiado(erro_do_pc: &str) -> Response {
+    tracing::warn!(erro = %erro_do_pc, "tela do PC: o texto copiado falhou");
+    erro(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "copiado",
+        "o PC não deixou usar o texto copiado agora",
+    )
+}
+
+/// `GET /celular/tela/copiado?sessao=`: o texto copiado no PC, quando a pessoa pede.
+async fn get_copiado(
+    State(st): State<RelayState>,
+    aparelho: Aparelho,
+    Query(q): Query<DaSessao>,
+) -> Response {
+    let Some(Extension(a)) = aparelho else {
+        return sem_permissao();
+    };
+    if let Err(r) = pode_copiar(&st, &a, &q.sessao) {
+        return r;
+    }
+    let pc = st.tela.computador();
+    let texto = match spawn_blocking(move || pc.copiado()).await {
+        Ok(Ok(texto)) => texto,
+        Ok(Err(e)) => return sem_copiado(&e),
+        Err(_) => return sem_copiado("a leitura parou no meio"),
+    };
+    if texto.chars().count() > COPIADO_TETO {
+        return copiado_grande();
+    }
+    tracing::info!(target: "auditoria", aparelho = %a.id, tamanho = texto.len(), "tela do PC: leu o texto copiado");
+    Json(json!({ "texto": texto })).into_response()
+}
+
+fn copiado_grande() -> Response {
+    erro(
+        StatusCode::PAYLOAD_TOO_LARGE,
+        "grande",
+        "o texto copiado é grande demais",
+    )
+}
+
+#[derive(Deserialize)]
+struct Copiar {
+    sessao: String,
+    texto: String,
+}
+
+/// `POST /celular/tela/copiado`: o texto do celular vira o texto copiado do PC.
+async fn post_copiado(
+    State(st): State<RelayState>,
+    aparelho: Aparelho,
+    Json(p): Json<Copiar>,
+) -> Response {
+    let Some(Extension(a)) = aparelho else {
+        return sem_permissao();
+    };
+    if let Err(r) = pode_copiar(&st, &a, &p.sessao) {
+        return r;
+    }
+    if p.texto.chars().count() > COPIADO_TETO {
+        return copiado_grande();
+    }
+    let (pc, tamanho) = (st.tela.computador(), p.texto.len());
+    match spawn_blocking(move || pc.copiar(&p.texto)).await {
+        Ok(Ok(())) => {}
+        Ok(Err(e)) => return sem_copiado(&e),
+        Err(_) => return sem_copiado("a cópia parou no meio"),
+    }
+    tracing::info!(target: "auditoria", aparelho = %a.id, tamanho, "tela do PC: mudou o texto copiado");
+    Json(json!({ "copiado": true })).into_response()
+}
+
 pub fn rotas() -> Router<RelayState> {
     Router::new()
         .route("/celular/tela", get(get_tela))
@@ -838,6 +954,7 @@ pub fn rotas() -> Router<RelayState> {
         .route("/celular/tela/quadros", get(get_quadros))
         .route("/celular/tela/acoes", post(post_acoes))
         .route("/celular/tela/fechar", post(post_fechar))
+        .route("/celular/tela/copiado", get(get_copiado).post(post_copiado))
 }
 
 #[cfg(test)]
@@ -853,6 +970,7 @@ mod testes {
         falhar: AtomicBool,
         cor: AtomicU8,
         mouse: Arc<Mouse>,
+        copiado: Mutex<String>,
     }
 
     #[derive(Default)]
@@ -903,6 +1021,13 @@ mod testes {
         }
         fn maos(&self) -> Result<Maos, String> {
             Ok(Maos::nova(self.mouse.clone(), Arc::new(Cem)))
+        }
+        fn copiado(&self) -> Result<String, String> {
+            Ok(travar(&self.copiado).clone())
+        }
+        fn copiar(&self, texto: &str) -> Result<(), String> {
+            *travar(&self.copiado) = texto.into();
+            Ok(())
         }
     }
 

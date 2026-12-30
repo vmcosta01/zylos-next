@@ -117,6 +117,8 @@ pub fn rota_do_celular(metodo: &Method, caminho: &str) -> bool {
         ["celular", "eu", "travar"] => post,
         ["celular", "parear"] => post,
         ["celular", "tela"] | ["celular", "tela", "quadros"] => get,
+        ["celular", "tela", "copiado"] => get || post,
+        ["celular", "arquivos"] | ["celular", "arquivos", "baixar"] => get,
         ["celular", "tela", "abrir" | "acoes" | "fechar"] => post,
         _ => false,
     }

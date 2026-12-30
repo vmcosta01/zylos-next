@@ -63,6 +63,7 @@ async fn roteiro(apk: &str, saida: &Path) -> Result<()> {
         passo("parear digitando o código", pc.parear(porta, &impressao)).await?;
         passo("criar o PIN", criar_pin()).await?;
         passo("ver e mexer no PC", pc.ver_o_pc()).await?;
+        passo("baixar um arquivo do PC", pc.baixar_arquivo()).await?;
         passo("ligar o controle", pc.ligar_controle()).await?;
         // Um não depende do outro: a rodada é longa, então mostra todas as falhas de uma vez.
         let soltos = [

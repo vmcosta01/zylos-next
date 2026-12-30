@@ -4,9 +4,11 @@
 
 pub mod acesso;
 pub mod aparelhos;
+pub mod arquivos;
 pub mod canal;
 pub mod fora;
 pub mod maos;
+pub mod pasta;
 pub mod porta;
 pub mod tela;
 pub mod tls;

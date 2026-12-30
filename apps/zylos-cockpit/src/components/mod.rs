@@ -152,6 +152,7 @@ pub mod tasks_dag;
 pub use channel_panel::ChannelPanel;
 pub mod aviso_tela_celular;
 pub mod extensao_painel;
+pub mod pc_arquivos;
 pub mod pc_tela;
 pub mod phone_relay_panel;
 pub use phone_relay_panel::PhoneRelayPanel;

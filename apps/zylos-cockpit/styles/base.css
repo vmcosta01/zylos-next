@@ -2550,6 +2550,7 @@ dialog.janela.cmd-palette-overlay {
 .cel-folha-host .skeleton-grid { display: none; }
 .cel-folha h2 { font-size: var(--text-lg); font-weight: 600; }
 .cel-controle { display: grid; gap: var(--space-4); max-width: 640px; }
+.cel-controle.cel-vazio { display: none; }
 .cel-controle h3 { font-size: var(--text-base); font-weight: 600; }
 .cel-controle .cel-grande { width: 100%; min-height: 56px; font-size: var(--text-base); }
 .cel-controle .cel-parar { color: var(--color-status-error); border-color: currentColor; }

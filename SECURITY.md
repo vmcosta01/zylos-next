@@ -283,6 +283,11 @@ entra como tarefa no plano, não como regra deste arquivo.
   libera, no PC, `ver` ou `mexer`. O app pede o PIN ou a digital a cada abertura; há uma sessão por
   vez, com prazo (15 minutos, até 30), barra no PC com botão Parar, e o mouse do dono tira a mão do
   celular. O log guarda quem, quando e o motivo do fim; nunca o texto nem as teclas.
+- **Arquivos e texto do PC no celular (F95, `celular/pasta.rs` e `celular/arquivos.rs`):** só leitura, só
+  da pasta que o dono escolheu no PC, e só para aparelho liberado para a tela. O caminho aceita apenas
+  nomes comuns, e o resultado, com os atalhos resolvidos, precisa estar dentro da pasta. Pasta que contém
+  os dados do zylos é recusada. Cada download gasta um PIN ou uma digital. O texto copiado exige a sessão
+  aberta no modo `mexer`. O log guarda o aparelho e o tamanho, nunca o nome nem o conteúdo.
 - **Entrada remota pelo cockpit (`webrtc_relay`/`remote_input`):** só com a variável de entrada
   ligada **e** a captura local ligada (o injetor vai no gateway desde a F95; antes era uma feature à
   parte); fora disso continua desligada e o log diz por quê. Logout ou token vencido derruba a entrada de uma

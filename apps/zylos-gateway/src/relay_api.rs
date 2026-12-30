@@ -758,6 +758,32 @@ impl RelayStore {
         }
     }
 
+    /// A pasta do PC que os celulares podem ler (95.4); `None` até o dono escolher.
+    pub fn pasta(&self, tenant: &str) -> Result<Option<String>, RelayError> {
+        Ok(self
+            .conn()
+            .query_row(
+                "SELECT pasta FROM relay_pasta WHERE tenant = ?1",
+                params![tenant],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    pub fn definir_pasta(&self, tenant: &str, pasta: Option<&str>) -> Result<(), RelayError> {
+        match pasta {
+            Some(p) => self.conn().execute(
+                "INSERT INTO relay_pasta (tenant, pasta) VALUES (?1, ?2)
+                 ON CONFLICT(tenant) DO UPDATE SET pasta = excluded.pasta",
+                params![tenant, p],
+            )?,
+            None => self
+                .conn()
+                .execute("DELETE FROM relay_pasta WHERE tenant = ?1", params![tenant])?,
+        };
+        Ok(())
+    }
+
     /// Trava as aprovações do aparelho (PINs errados).
     pub fn travar_aprovacao(&self, tenant: &str, id: &str) -> Result<(), RelayError> {
         self.definir_travado(tenant, id, true)
@@ -1537,6 +1563,7 @@ pub fn create_relay_router(state: RelayState) -> Router {
         .route("/celular/eu/travar", post(post_celular_eu_travar))
         .route("/celular/canal", get(crate::celular::canal::canal))
         .merge(crate::celular::tela::rotas())
+        .merge(crate::celular::pasta::rotas())
         .with_state(state)
 }
 
@@ -1548,6 +1575,7 @@ const MIGRACOES: &[&str] = &[
     include_str!("../migracoes/relay_api/004_controle.sql"),
     include_str!("../migracoes/relay_api/005_fora.sql"),
     include_str!("../migracoes/relay_api/006_tela.sql"),
+    include_str!("../migracoes/relay_api/007_pasta.sql"),
 ];
 
 #[cfg(test)]

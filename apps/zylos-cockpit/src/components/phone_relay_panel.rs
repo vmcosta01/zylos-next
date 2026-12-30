@@ -696,6 +696,8 @@ pub fn PhoneRelayPanel() -> impl IntoView {
                     </div>
                 </section>
 
+                <super::pc_arquivos::PastaDoCelular />
+
                 <section class="relay-section">
                     <h3>{crate::t!("Identidade deste PC", "This PC's identity")}</h3>
                     <Show when=move || trocar_confirma.get() fallback=move || view! {

@@ -67,3 +67,18 @@ O primeiro quadro traz a imagem inteira. `visto` é o maior número de quadro j�
 `eventos` vazio só confirma o quadro. No modo `ver`, evento dá 403. O PC solta tudo o que ficou apertado quando a sessão acaba, quando o modo muda e quando o app passa 5 segundos sem mandar nada com um botão ou tecla apertados. Se o mouse andar mais de 3 pixels sem ter sido a sessão, o modo vira `ver` e o app avisa.
 
 O log guarda aparelho, modo, começo, fim e motivo; nunca o texto, as teclas nem as coordenadas.
+
+## Arquivos e texto do PC (95.4)
+
+O dono escolhe no PC uma pasta para o celular. Sem pasta escolhida, nada é listado. O celular só lê.
+
+| Rota | Pedido | Resposta |
+|---|---|---|
+| `GET /api/v1/celular/arquivos?pasta=a/b` | | `{escolhida, pasta, itens: [{nome, pasta, tamanho, mudou_em}], cortada}`; pastas primeiro, até 500 itens |
+| `GET /api/v1/celular/arquivos/baixar?arquivo=a/b.pdf` | `Range: bytes=N-` e `If-Range` opcionais | o arquivo, 200 ou 206, com `ETag` feito do tamanho e da data |
+| `GET /api/v1/celular/tela/copiado?sessao=` | | `{texto}`: o que está copiado no PC, até 100 mil caracteres |
+| `POST /api/v1/celular/tela/copiado` | `{sessao, texto}` | `{copiado: true}` |
+
+No PC, só para o dono: `GET` e `POST /hermes/desktop/relay/pasta` com `{pasta}` (`null` desliga).
+
+O caminho pedido só pode ter nomes comuns separados por `/`: `..`, letra de unidade, `:` e caminho absoluto dão 404, a mesma resposta de "não existe". Depois de resolver atalhos, o arquivo precisa estar dentro da pasta escolhida. Nomes que começam com ponto dão 404, e atalhos não aparecem na lista. As duas rotas pedem o aparelho liberado para a tela (`ver` ou `mexer`); a de baixar só é chamada pelo lado Rust do app, com uma liberação do PIN ou da digital por arquivo. A pasta que contém os dados do zylos, ou que está dentro deles, é recusada com 422. As rotas do texto copiado pedem a tela aberta no modo `mexer`, e só andam quando a pessoa toca no botão. O log guarda o aparelho e o tamanho, nunca o nome nem o conteúdo.
