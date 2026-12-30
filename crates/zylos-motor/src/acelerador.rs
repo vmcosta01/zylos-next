@@ -10,6 +10,7 @@
 //! (a ordem das somas muda), por isso o gabarito continua na CPU.
 
 use std::fmt;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use crate::blocos::{MatrizBlocos, TipoBloco};
@@ -228,7 +229,25 @@ pub(crate) fn tentar(m: &MatrizBlocos, xs: &[&[f32]]) -> Option<Vec<Vec<f32>>> {
         let guarda = ler_registro();
         Arc::clone(guarda.as_ref()?.matrizes.get(&m.id())?)
     };
-    na_placa.matmat(xs).ok()
+    let inicio = std::time::Instant::now();
+    let saida = na_placa.matmat(xs).ok();
+    let nanos = u64::try_from(inicio.elapsed().as_nanos()).unwrap_or(u64::MAX);
+    CHAMADAS.fetch_add(1, Ordering::Relaxed);
+    NANOS.fetch_add(nanos, Ordering::Relaxed);
+    saida
+}
+
+static CHAMADAS: AtomicU64 = AtomicU64::new(0);
+static NANOS: AtomicU64 = AtomicU64::new(0);
+
+/// Contas feitas na placa desde o início do processo: quantas idas e voltas
+/// (cada uma termina numa espera pela placa) e o tempo total delas, em
+/// nanossegundos, contando subida, conta e descida.
+pub fn contagem() -> (u64, u64) {
+    (
+        CHAMADAS.load(Ordering::Relaxed),
+        NANOS.load(Ordering::Relaxed),
+    )
 }
 
 // O teste do registro fica em tests/acelerador.rs, num binário à parte: o

@@ -696,6 +696,7 @@ pub fn responder(
     let mut sorteio = Sorteio::novo(pedido.seed.unwrap_or(0));
 
     let t0 = Instant::now();
+    let placa0 = crate::acelerador::contagem();
     let dono = pedido.user.as_deref().filter(|d| !d.is_empty());
     let mut logits = gerador.comecar(dono, &tokens)?;
     let prompt_ms = t0.elapsed().as_secs_f64() * 1000.0;
@@ -721,6 +722,7 @@ pub fn responder(
     }
 
     let t1 = Instant::now();
+    let placa1 = crate::acelerador::contagem();
     let mut gerados: Vec<u32> = Vec::new();
     let mut bytes: Vec<u8> = Vec::new();
     let mut probs = Vec::new();
@@ -776,6 +778,9 @@ pub fn responder(
         texto.truncate(pos);
     }
     let (draft_n, draft_aceitos) = gerador.rascunho();
+    let placa2 = crate::acelerador::contagem();
+    // Idas e voltas à placa e o tempo parado nelas, na leitura e na escrita.
+    let placa = |a: (u64, u64), b: (u64, u64)| json!({ "chamadas": b.0 - a.0, "ms": (b.1 - a.1) as f64 / 1e6 });
     let n = gerados.len() + fins;
     let por_segundo = |n: usize, ms: f64| {
         if ms > 0.0 {
@@ -813,6 +818,8 @@ pub fn responder(
             "predicted_per_second": por_segundo(n, predicted_ms),
             "draft_n": draft_n,
             "draft_n_accepted": draft_aceitos,
+            "placa_prompt": placa(placa0, placa1),
+            "placa_predicted": placa(placa1, placa2),
         },
     });
     if let Some(f) = fluxo.as_mut().filter(|_| ouvem) {
