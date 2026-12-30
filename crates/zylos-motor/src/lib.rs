@@ -18,6 +18,7 @@ pub mod carregador;
 pub mod conta_rapida;
 pub mod conversas;
 mod desgaste;
+mod equipe;
 pub mod especular;
 pub mod feixe;
 pub mod foto;
