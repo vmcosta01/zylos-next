@@ -97,8 +97,16 @@ pub struct Fonte {
     pub id: String,
     #[serde(default)]
     pub descricao: Option<String>,
-    /// AAAA-MM-DD.
-    pub data: String,
+    /// AAAA-MM-DD; `None` quando o documento não traz data (defeito 321).
+    #[serde(default)]
+    pub data: Option<String>,
+}
+
+impl Fonte {
+    /// A data como o banco guarda: vazia quando o documento não traz.
+    pub fn data(&self) -> &str {
+        self.data.as_deref().unwrap_or_default().trim()
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -354,6 +362,17 @@ impl Caso {
         Ok(())
     }
 
+    /// As chaves do índice do caso, com a descrição.
+    pub fn chaves(&self) -> Result<Vec<(String, String)>, ErroCaso> {
+        let mut st = self
+            .db
+            .prepare("SELECT chave, descricao FROM chaves ORDER BY rowid")?;
+        let v = st
+            .query_map([], |l| Ok((l.get(0)?, l.get(1)?)))?
+            .collect::<Result<_, _>>()?;
+        Ok(v)
+    }
+
     fn chave_existe(&self, chave: &str) -> Result<bool, ErroCaso> {
         Ok(self
             .db
@@ -372,9 +391,12 @@ impl Caso {
     /// Ingere um lote: valida o contrato, grava o que passa (cada item na sua transação) e
     /// procura contradições novas.
     pub fn ingerir(&mut self, lote: &Lote) -> Result<Resultado, ErroCaso> {
-        if lote.fonte.id.is_empty() || !data_valida(&lote.fonte.data) {
+        let data = lote.fonte.data();
+        if lote.fonte.id.is_empty() || !(data.is_empty() || data_valida(data)) {
             return Err(ErroCaso::Contrato(
-                "fonte sem id ou com data fora do formato AAAA-MM-DD".into(),
+                "fonte sem id ou com data fora do formato AAAA-MM-DD; documento sem data vai sem o \
+                 campo data"
+                    .into(),
             ));
         }
         for d in &lote.declaracoes {
@@ -393,7 +415,7 @@ impl Caso {
                 |r| r.get(0),
             )
             .optional()?;
-        if data_gravada.is_some_and(|d| d != lote.fonte.data) {
+        if data_gravada.is_some_and(|d| !d.is_empty() && !data.is_empty() && d != data) {
             return Err(ErroCaso::Contrato(format!(
                 "a fonte '{}' já existe com outra data",
                 lote.fonte.id
@@ -402,8 +424,10 @@ impl Caso {
         let tx = self.db.transaction()?;
         tx.execute(
             "INSERT INTO fontes (id, descricao, data) VALUES (?1, ?2, ?3)
-             ON CONFLICT(id) DO NOTHING",
-            params![lote.fonte.id, lote.fonte.descricao, lote.fonte.data],
+             ON CONFLICT(id) DO UPDATE SET
+                data = CASE data WHEN '' THEN excluded.data ELSE data END,
+                descricao = COALESCE(descricao, excluded.descricao)",
+            params![lote.fonte.id, lote.fonte.descricao, data],
         )?;
         for p in &lote.pessoas {
             tx.execute(
@@ -678,6 +702,30 @@ mod tests {
         assert!(valor_no_trecho("mil reais", "pagou mil reais"));
         assert!(!valor_no_trecho("R$ 5.000", "não lembro o valor"));
         assert!(!valor_no_trecho("x", "x"));
+    }
+
+    /// Defeito 321: a data obrigatória fazia o modelo inventar uma.
+    #[test]
+    fn fonte_sem_data_entra_e_a_data_pode_vir_depois() -> Result<(), ErroCaso> {
+        let mut c = caso()?;
+        let com = |data: &str| lote(&format!(r#"{{"fonte": {{"id": "f1"{data}}}}}"#));
+        let gravada = |c: &Caso| -> Result<String, ErroCaso> {
+            Ok(c.db.query_row("SELECT data FROM fontes", [], |l| l.get(0))?)
+        };
+        for sem in ["", r#", "data": null"#, r#", "data": """#] {
+            c.ingerir(&com(sem))?;
+            assert_eq!(gravada(&c)?, "");
+        }
+        assert!(c.ingerir(&com(r#", "data": "sem data""#)).is_err());
+        c.ingerir(&com(r#", "data": "2026-03-01""#))?;
+        c.ingerir(&com(r#", "descricao": "Contestação""#))?;
+        c.ingerir(&com(r#", "descricao": "Outra""#))?;
+        assert_eq!(gravada(&c)?, "2026-03-01");
+        let sql = "SELECT descricao FROM fontes";
+        let descricao: String = c.db.query_row(sql, [], |l| l.get(0))?;
+        assert_eq!(descricao, "Contestação");
+        assert!(c.ingerir(&com(r#", "data": "2026-03-02""#)).is_err());
+        Ok(())
     }
 
     #[test]

@@ -186,7 +186,16 @@ fn endereco(base: &str, ponto: &Value) -> String {
 
 fn avisos(m: &Value) -> impl IntoView {
     let conta = |campo: &str| m[campo].as_u64().filter(|n| *n > 0);
+    let tem_fato = itens(&m["pontos"]).iter().any(|p| p["tipo"] == "fato")
+        || !itens(&m["sem_origem"]).is_empty();
     [
+        (!tem_fato).then(|| {
+            crate::t!(
+                "Nenhum fato: ainda não achei um caso montado por bot que cite o número deste processo.",
+                "No facts: I have not found a case built by a bot that mentions this case number."
+            )
+            .to_string()
+        }),
         conta("sem_texto").map(|n| {
             crate::tf!(
                 "Peças fora do mapa, porque não foram baixadas ou são só imagem: {}",

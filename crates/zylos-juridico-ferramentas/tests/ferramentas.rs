@@ -122,10 +122,15 @@ async fn caso_diz_o_formato_do_lote() {
     // Os dois erros vistos com modelo de verdade: a data fora da fonte e o lote sem ela.
     let solta = json!({"fonte": {"id": "1"}, "data": "2026-03-10"});
     let e = chamar(&r, &ctx, caso, ingerir(solta)).await.unwrap_err();
-    assert!(e.contains("/lote/fonte: falta o campo `data`"), "{e}");
+    assert!(e.contains("/lote: campo desconhecido: `data`"), "{e}");
     let e = chamar(&r, &ctx, caso, ingerir(json!({"declaracoes": []}))).await;
     let e = e.unwrap_err();
     assert!(e.contains("/lote: falta o campo `fonte`"), "{e}");
+
+    // Documento sem data entra, e a resposta diz isso.
+    let sem_data = json!({"fonte": {"id": "0"}});
+    let s = chamar(&r, &ctx, caso, ingerir(sem_data)).await.unwrap();
+    assert!(s.starts_with("A fonte 0 entrou sem data."), "{s}");
 
     // O exemplo que o modelo lê tem de gravar.
     let esquema = &r.perfil(caso).unwrap().esquema;

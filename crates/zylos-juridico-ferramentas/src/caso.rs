@@ -230,9 +230,9 @@ fn esquema_do_lote() -> Value {
                 "properties": {
                     "id": texto("o id da peça, como em juridico.autos"),
                     "descricao": talvez("o que é o documento, com o número do processo, que liga o caso à ficha e ao mapa dele"),
-                    "data": texto("data do documento, AAAA-MM-DD"),
+                    "data": talvez("a data escrita no documento, AAAA-MM-DD; se ele não traz, deixe de fora e nunca invente"),
                 },
-                "required": ["id", "data"],
+                "required": ["id"],
                 "additionalProperties": false
             },
             "pessoas": lista("quem declara ou sabia; use o mesmo id em todo o caso", &["id", "nome"], json!({
@@ -243,16 +243,16 @@ fn esquema_do_lote() -> Value {
             "declaracoes": lista("os fatos: quem disse o quê", &["id", "pessoa_id", "chave", "valor", "trecho"], json!({
                 "id": texto("único no caso inteiro"),
                 "pessoa_id": texto("o id em pessoas"),
-                "chave": texto("uma já cadastrada com a ação chave"),
+                "chave": texto("uma já cadastrada; a mesma que a outra parte usou para o mesmo ponto"),
                 "valor": texto("o que foi dito, com palavras que estão no trecho"),
-                "refere_se_a": talvez("o id do evento ou da coisa de que fala; só se contradizem declarações sobre a mesma"),
+                "refere_se_a": talvez("o id do evento ou da coisa de que fala; só se contradizem declarações com o mesmo id aqui, ou todas sem ele"),
                 "trecho": texto("cópia literal do documento"),
                 "pagina": {"type": ["integer", "null"], "minimum": 0, "description": "a página dos autos"},
             })),
             "eventos": lista("reuniões, entregas, acidentes...", &["id", "descricao"], json!({
                 "id": texto("único no caso inteiro"),
                 "descricao": texto("o que aconteceu"),
-                "data": talvez("AAAA-MM-DD"),
+                "data": talvez("AAAA-MM-DD, só se estiver nos autos"),
             })),
             "participacoes": lista("quem esteve em cada evento", &["pessoa_id", "evento_id"], json!({
                 "pessoa_id": texto("o id em pessoas"),
@@ -261,7 +261,7 @@ fn esquema_do_lote() -> Value {
             "sabia_de": lista("quem sabia de uma declaração", &["pessoa_id", "declaracao_id", "desde", "trecho"], json!({
                 "pessoa_id": texto("o id em pessoas"),
                 "declaracao_id": texto("o id em declaracoes"),
-                "desde": texto("AAAA-MM-DD"),
+                "desde": texto("AAAA-MM-DD, como está nos autos; sem essa data, não registre em sabia_de"),
                 "trecho": texto("cópia literal que mostra isso e traz o nome da pessoa"),
             })),
         },
@@ -278,13 +278,13 @@ impl Ferramenta for Caso {
         P.get_or_init(|| {
 Perfil::novo(
   "juridico.caso",
- "Caso como grafo num banco do espaço de trabalho. Fluxo: cadastrar as chaves (ação chave), ingerir cada documento com o trecho literal (ação ingerir, um lote por documento), consultar as contradições (ação consultar; com a chave, mostra também quem disse o quê) e saber quem sabia (ação quem_sabia).",
+ "Caso como grafo num banco do espaço de trabalho. Fluxo: cadastrar as chaves (ação chave; um ponto em disputa é uma chave só, usada para todas as partes), ingerir cada documento com o trecho literal (ação ingerir, um lote por documento), consultar as contradições (ação consultar; com a chave, mostra também quem disse o quê) e saber quem sabia (ação quem_sabia).",
 json!({
  "type": "object",
 "properties": {
   "banco": {"type": "string", "description": "nome do banco no espaço de trabalho (padrão: caso.db)"},
   "acao": {"type": "string", "enum": ["chave", "ingerir", "consultar", "quem_sabia"]},
-  "chave": {"type": "string", "description": "do que os fatos falam, em minúsculas, números e _: valor_do_contrato"},
+  "chave": {"type": "string", "description": "o ponto de que as partes falam, sem tomar lado, em minúsculas, números e _. A contradição só aparece entre declarações da mesma chave: use valor_recebido para as duas partes, e não recebimento_integral para uma e recebimento_parcial para a outra"},
  "descricao": {"type": "string", "description": "com a ação chave: o que ela quer dizer"},
  "declaracao": {"type": "string", "description": "com a ação quem_sabia: o id da declaração"},
   "lote": esquema_do_lote()
@@ -310,7 +310,12 @@ json!({
                 let chave = texto(&argumentos, "chave")?;
                 let descricao = texto(&argumentos, "descricao")?;
                 grafo.adicionar_chave(chave, descricao).map_err(erro)?;
-                Ok(Saida::texto(format!("chave {chave} cadastrada")))
+                let todas = grafo.chaves().map_err(erro)?;
+                let todas: Vec<String> = todas.iter().map(|(c, d)| format!("{c} ({d})")).collect();
+                Ok(Saida::texto(format!(
+                    "chave {chave} cadastrada. Chaves do caso: {}",
+                    todas.join("; ")
+                )))
             }
             "ingerir" => {
                 let lote = match argumentos.get("lote") {
@@ -329,6 +334,9 @@ json!({
                 let mut texto = serde_json::to_string_pretty(&resultado).map_err(erro)?;
                 if !resultado.recusadas.is_empty() {
                     texto = format!("ATENÇÃO: {} declaração(ões) recusada(s); corrija e mande de novo.\n{texto}", resultado.recusadas.len());
+                }
+                if lote.fonte.data().is_empty() {
+                    texto = format!("A fonte {} entrou sem data.\n{texto}", lote.fonte.id);
                 }
                 Ok(Saida::texto(texto))
             }
