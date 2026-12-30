@@ -260,12 +260,16 @@ pub(crate) fn por_camada(
     } else {
         (tarefas, 1)
     };
-    let entradas = paralelo::em_partes(res, por_palavra, |parte| {
-        parte
-            .iter()
-            .map(|fluxos| hiperconexoes::misturar_entrada_com(hc, fluxos, na_conta))
-            .collect()
-    })?;
+    // Várias palavras com a mistura na placa: todas numa ida e volta.
+    let entradas = match hiperconexoes::misturar_na_placa(hc, res) {
+        Some(e) => e,
+        None => paralelo::em_partes(res, por_palavra, |parte| {
+            parte
+                .iter()
+                .map(|fluxos| hiperconexoes::misturar_entrada_com(hc, fluxos, na_conta))
+                .collect()
+        })?,
+    };
     let xs: Vec<&[f32]> = entradas.iter().map(|(cur, _)| cur.as_slice()).collect();
     let saidas = f(&xs)?;
     combinar(hc, res, &saidas, &entradas)?;

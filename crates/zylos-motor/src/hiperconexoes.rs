@@ -74,6 +74,20 @@ pub fn misturar_entrada(
     misturar_entrada_com(p, fluxos, 1)
 }
 
+/// [`misturar_entrada`] de vários fluxos numa ida e volta à placa, quando a
+/// mistura está lá. `None`: faça um por um (na CPU ou na placa).
+pub fn misturar_na_placa(
+    p: &PesosHcMotor,
+    fluxos: &[Vec<f32>],
+) -> Option<Vec<(Vec<f32>, Vec<f32>)>> {
+    if fluxos.len() < 2 {
+        return None;
+    }
+    let h = crate::acelerador::hc_na_placa(p)?;
+    let refs: Vec<&[f32]> = fluxos.iter().map(Vec::as_slice).collect();
+    crate::acelerador::contar(1, || h.misturar_varios(&refs)).ok()
+}
+
 /// [`misturar_entrada`] com as duas projeções divididas entre até `tarefas` linhas de
 /// execução, com o mesmo resultado, bit a bit.
 pub fn misturar_entrada_com(

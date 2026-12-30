@@ -786,6 +786,57 @@ impl HcNaPlaca for HcCuda {
         Some(self)
     }
 
+    fn misturar_varios(&self, fluxos: &[&[f32]]) -> Result<Vec<EntradaMisturada>, ErroPlaca> {
+        let [hc, dim, _] = self.dims;
+        let n = fluxos.len();
+        if let Some(f) = fluxos.iter().find(|f| f.len() != hc * dim) {
+            return Err(ErroPlaca::Entrada {
+                esperado: hc * dim,
+                recebido: f.len(),
+            });
+        }
+        if n == 0 {
+            return Ok(Vec::new());
+        }
+        let mut guarda = self.vivos.lock().map_err(envenenado)?;
+        let mut ge = self.extras.lock().map_err(envenenado)?;
+        let (v, ex) = (&mut *guarda, &mut *ge);
+        let st = &self.stream;
+        // Uma subida com todos os fluxos, as misturas uma atrás da outra na
+        // placa (cada uma guarda cur e inject no seu lugar) e uma descida.
+        let tudo: Vec<f32> = fluxos.iter().flat_map(|f| f.iter().copied()).collect();
+        let por = dim + hc;
+        garantir(st, &mut ex.meio, n * hc * dim)?;
+        garantir(st, &mut ex.saida, n * por)?;
+        let (Some(entrada), Some(saidas)) = (ex.meio.as_mut(), ex.saida.as_mut()) else {
+            return Err(ErroPlaca::Driver("memória das misturas não veio".into()));
+        };
+        st.memcpy_htod(&tudo, &mut entrada.slice_mut(0..n * hc * dim))
+            .map_err(driver)?;
+        for i in 0..n {
+            st.memcpy_dtod(
+                &entrada.slice(i * hc * dim..(i + 1) * hc * dim),
+                &mut v.fluxos,
+            )
+            .map_err(driver)?;
+            self.lancar(v)?;
+            st.memcpy_dtod(&v.cur, &mut saidas.slice_mut(i * por..i * por + dim))
+                .map_err(driver)?;
+            st.memcpy_dtod(
+                &v.inject,
+                &mut saidas.slice_mut(i * por + dim..(i + 1) * por),
+            )
+            .map_err(driver)?;
+        }
+        let mut desceu = vec![0.0f32; n * por];
+        st.memcpy_dtoh(&saidas.slice(0..n * por), &mut desceu)
+            .map_err(driver)?;
+        Ok(desceu
+            .chunks_exact(por)
+            .map(|c| (c[..dim].to_vec(), c[dim..].to_vec()))
+            .collect())
+    }
+
     fn meia_camada_com(
         &self,
         hc_f: &dyn HcNaPlaca,

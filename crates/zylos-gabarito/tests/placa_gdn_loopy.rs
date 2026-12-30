@@ -27,6 +27,7 @@ struct PlacaFalsa {
     carregados: Arc<AtomicUsize>,
     meias: Arc<AtomicUsize>,
     atencoes: Arc<AtomicUsize>,
+    lotes: Arc<AtomicUsize>,
     misturas: Arc<AtomicUsize>,
 }
 
@@ -36,6 +37,7 @@ struct HcFalso {
     pesos: PesosHcMotor,
     misturas: Arc<AtomicUsize>,
     atencoes: Arc<AtomicUsize>,
+    lotes: Arc<AtomicUsize>,
 }
 
 impl HcNaPlaca for HcFalso {
@@ -48,6 +50,10 @@ impl HcNaPlaca for HcFalso {
     }
     fn como_any(&self) -> Option<&dyn std::any::Any> {
         Some(self)
+    }
+    fn misturar_varios(&self, fluxos: &[&[f32]]) -> Result<Vec<EntradaMisturada>, ErroPlaca> {
+        self.lotes.fetch_add(1, Ordering::Relaxed);
+        fluxos.iter().map(|f| self.misturar(f)).collect()
     }
     fn meia_camada_com(
         &self,
@@ -232,6 +238,7 @@ impl Placa for PlacaFalsa {
             },
             misturas: Arc::clone(&self.misturas),
             atencoes: Arc::clone(&self.atencoes),
+            lotes: Arc::clone(&self.lotes),
         }))
     }
     fn subir_gdn(&self, p: &PartesGdn<'_>) -> Result<Arc<dyn GdnNaPlaca>, ErroPlaca> {
@@ -280,10 +287,12 @@ fn gdn_na_placa_da_os_mesmos_logits_e_devolve_o_estado() {
     let misturas = Arc::new(AtomicUsize::new(0));
     let meias = Arc::new(AtomicUsize::new(0));
     let atencoes = Arc::new(AtomicUsize::new(0));
+    let lotes = Arc::new(AtomicUsize::new(0));
     let placa = PlacaFalsa {
         carregados: Arc::clone(&carregados),
         meias: Arc::clone(&meias),
         atencoes: Arc::clone(&atencoes),
+        lotes: Arc::clone(&lotes),
         misturas: Arc::clone(&misturas),
     };
     let plano = Plano {
@@ -359,6 +368,9 @@ fn gdn_na_placa_da_os_mesmos_logits_e_devolve_o_estado() {
     let a2 = passo(&so_cpu, &mut e1, 9, 8, Some(&ple)).unwrap();
     assert_eq!(juntas[0].logits, a3.logits);
     assert_eq!(juntas[1].logits, a2.logits);
+    // As duas conversas misturaram os fluxos juntas: uma ida por mistura.
+    let camadas = e2.gdn.len();
+    assert_eq!(lotes.load(Ordering::Relaxed), 2 * camadas);
     assert!(e3.gdn.iter().flatten().all(EstadoGdnMotor::na_placa));
     assert!(!e2.gdn.iter().flatten().any(EstadoGdnMotor::na_placa));
     drop(e3);

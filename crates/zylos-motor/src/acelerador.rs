@@ -108,6 +108,11 @@ pub trait HcNaPlaca: Send + Sync {
     fn bytes(&self) -> usize;
     /// `fluxos` (`hc * dim`) -> (entrada da camada, `dim`; inject, `hc`).
     fn misturar(&self, fluxos: &[f32]) -> Result<(Vec<f32>, Vec<f32>), ErroPlaca>;
+    /// Várias misturas numa ida e volta só (várias palavras ou conversas).
+    /// Mesmo resultado de [`Self::misturar`] em cada uma.
+    fn misturar_varios(&self, fluxos: &[&[f32]]) -> Result<Vec<EntradaMisturada>, ErroPlaca> {
+        fluxos.iter().map(|f| self.misturar(f)).collect()
+    }
     /// Para a placa reconhecer as próprias peças (veja [`GdnNaPlaca::meia_camada`]).
     fn como_any(&self) -> Option<&dyn std::any::Any> {
         None
