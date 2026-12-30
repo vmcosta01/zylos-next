@@ -10,32 +10,21 @@ use std::time::Duration;
 
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use serde::Deserialize;
+use serde_json::{json, Value};
 
 use crate::gateway_http::{get_json_http, post_json_http};
 
 const BASE: &str = "/api/v1/hermes/desktop/relay";
 
-/// Estado da tela, como devolvido pelo gateway.
-#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
-pub struct EstadoTela {
-    #[serde(default)]
-    pub aberta: bool,
-    #[serde(default)]
-    pub nome: Option<String>,
-    #[serde(default)]
-    pub modo: Option<String>,
-    #[serde(default)]
-    pub segundos: Option<u64>,
-}
-
 /// Frase da faixa, ou `None` quando a tela está fechada.
-fn frase_tela(estado: &EstadoTela) -> Option<String> {
-    if !estado.aberta {
+///
+/// Lê o JSON sem um tipo próprio: o módulo principal está no limite de 1 MB gzip.
+fn frase_tela(estado: &Value) -> Option<String> {
+    if estado["aberta"] != true {
         return None;
     }
-    let nome = estado.nome.as_deref().unwrap_or("");
-    if estado.modo.as_deref() == Some("mexer") {
+    let nome = estado["nome"].as_str().unwrap_or_default();
+    if estado["modo"] == "mexer" {
         Some(crate::tf!(
             "O celular {nome} está mexendo neste PC.",
             "The phone {nome} is using this PC."
@@ -59,7 +48,7 @@ pub fn AvisoTelaCelular() -> impl IntoView {
     if crate::nativo::no_celular() {
         return ().into_any();
     }
-    let estado = RwSignal::new(None::<EstadoTela>);
+    let frase = RwSignal::new(None::<String>);
     // Depois de um 401 ou 403, o gateway não vai responder: para de perguntar.
     let parado = RwSignal::new(false);
 
@@ -67,10 +56,11 @@ pub fn AvisoTelaCelular() -> impl IntoView {
         if parado.get_untracked() {
             return;
         }
-        match get_json_http::<EstadoTela>(&format!("{BASE}/tela")).await {
+        match get_json_http::<Value>(&format!("{BASE}/tela")).await {
             Ok(e) => {
-                if estado.get_untracked().as_ref() != Some(&e) {
-                    estado.set(Some(e));
+                let nova = frase_tela(&e);
+                if frase.get_untracked() != nova {
+                    frase.set(nova);
                 }
             }
             Err(e) if matches!(e.status, Some(401) | Some(403)) => parado.set(true),
@@ -80,17 +70,13 @@ pub fn AvisoTelaCelular() -> impl IntoView {
 
     let parar = move || {
         spawn_local(async move {
-            let _ = post_json_http::<serde_json::Value, serde_json::Value>(
-                &format!("{BASE}/tela/parar"),
-                &serde_json::json!({}),
-            )
-            .await;
+            let _ = post_json_http::<Value, Value>(&format!("{BASE}/tela/parar"), &json!({})).await;
             ler().await;
         });
     };
 
     spawn_local(async move {
-        while !estado.is_disposed() {
+        while !frase.is_disposed() {
             if pagina_visivel() {
                 ler().await;
             }
@@ -99,7 +85,7 @@ pub fn AvisoTelaCelular() -> impl IntoView {
     });
 
     view! {
-        {move || estado.get().and_then(|e| frase_tela(&e)).map(|frase| view! {
+        {move || frase.get().map(|frase| view! {
             <div role="status" style="position:fixed;top:0;left:0;right:0;z-index:9999;display:flex;gap:12px;align-items:center;justify-content:center;padding:8px 12px;background:var(--accent);color:var(--on-accent);font:inherit">
                 <span>{frase}</span>
                 <button type="button" style="min-height:44px;padding:8px 16px;border:1px solid currentColor;border-radius:8px;background:transparent;color:inherit;cursor:pointer" on:click=move |_| parar()>
@@ -115,13 +101,8 @@ pub fn AvisoTelaCelular() -> impl IntoView {
 mod testes {
     use super::*;
 
-    fn estado(aberta: bool, modo: Option<&str>) -> EstadoTela {
-        EstadoTela {
-            aberta,
-            nome: Some("Celular de teste".into()),
-            modo: modo.map(str::to_string),
-            segundos: None,
-        }
+    fn estado(aberta: bool, modo: Option<&str>) -> Value {
+        json!({ "aberta": aberta, "nome": "Celular de teste", "modo": modo })
     }
 
     #[test]

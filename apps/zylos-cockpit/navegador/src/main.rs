@@ -368,7 +368,13 @@ const TEMPO_PARADO: Duration = Duration::from_secs(12);
 /// não dentro da janela parada depende só de quanto tempo levou a volta pelas abas.
 /// `POST /api/v1/presenca` é o sinal de presença do app inteiro (F56.10, `presenca::ligar`):
 /// sai quando a aba ganha ou perde o foco e a cada 30 s, em qualquer tela.
-const GLOBAIS: &[&str] = &["GET /api/v1/bots", "POST /api/v1/presenca"];
+/// `GET /api/v1/hermes/desktop/relay/tela` é o aviso de que um celular está com a tela deste PC
+/// (F95, `aviso_tela_celular`): a cada 3 s, em qualquer tela, para ninguém ver o PC sem aviso.
+const GLOBAIS: &[&str] = &[
+    "GET /api/v1/bots",
+    "POST /api/v1/presenca",
+    "GET /api/v1/hermes/desktop/relay/tela",
+];
 
 /// Depois de passar por todas as abas, volta ao Chat e fica parado: só podem aparecer as
 /// rotas que o próprio Chat consulta. Outra rota é um painel fechado que continuou
