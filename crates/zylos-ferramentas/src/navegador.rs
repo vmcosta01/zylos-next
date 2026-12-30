@@ -23,8 +23,8 @@ mod furtivo;
 mod leve;
 pub mod logins;
 mod observar;
-mod site;
 mod segredo_na_tela;
+mod site;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
