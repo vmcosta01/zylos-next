@@ -205,32 +205,33 @@ fn ordinal(palavra: &str, n: usize) -> Option<usize> {
 /// ` - ` ou `(` ("SQLite" de "SQLite, num arquivo local"); sem acento e sem caixa.
 fn por_texto(opcoes: &[String], resposta: &str) -> Option<usize> {
     let r = sem_acento(resposta).to_lowercase();
-    let achadas: Vec<usize> = opcoes
-        .iter()
-        .enumerate()
-        .filter(|(_, o)| {
-            let o = sem_acento(o).to_lowercase();
-            let cabeca = o.split([',', ':', '(']).next().unwrap_or_default();
-            let cabeca = cabeca.split(" - ").next().unwrap_or_default().trim();
-            [o.as_str(), cabeca]
-                .iter()
-                .any(|t| t.chars().count() >= 3 && contem_palavra(&r, t) && !recusada(&r, t))
-        })
-        .map(|(i, _)| i)
-        .collect();
-    (achadas.len() == 1).then(|| achadas[0])
+    let mut achadas = opcoes.iter().enumerate().filter_map(|(i, o)| {
+        let o = sem_acento(o).to_lowercase();
+        let cabeca = o.split([',', ':', '(']).next().unwrap_or_default();
+        let cabeca = cabeca.split(" - ").next().unwrap_or_default().trim();
+        let citado = [o.as_str(), cabeca]
+            .into_iter()
+            .find(|t| t.chars().count() >= 3 && contem_palavra(&r, t))?;
+        Some((i, recusada(&r, citado)))
+    });
+    match (achadas.next(), achadas.next()) {
+        (Some((i, false)), None) => Some(i),
+        _ => None,
+    }
 }
 
-/// O trecho aparece depois de uma negação na mesma frase: "não quero sqlite".
+/// O trecho vem com uma negação na mesma frase: "não quero sqlite", "sqlite não".
 fn recusada(texto: &str, trecho: &str) -> bool {
-    let antes = texto.split(trecho).next().unwrap_or_default();
-    let frase = antes
-        .rsplit([',', '.', ';', ':'])
-        .next()
-        .unwrap_or_default();
+    let Some((antes, depois)) = texto.split_once(trecho) else {
+        return false;
+    };
+    let pausa = [',', '.', ';', ':'];
+    let antes = antes.rsplit(pausa).next().unwrap_or_default();
+    let depois = depois.split(pausa).next().unwrap_or_default();
     ["nao", "nem", "menos", "exceto"]
         .iter()
-        .any(|n| contem_palavra(frase, n))
+        .any(|n| contem_palavra(antes, n))
+        || contem_palavra(depois, "nao")
 }
 
 fn contem_palavra(texto: &str, trecho: &str) -> bool {
@@ -306,7 +307,13 @@ mod testes {
         assert!(o.reconhecer("3").is_none());
         assert!(o.reconhecer("entre postgres e sqlite, tanto faz").is_none());
         // Recusar uma opção não é escolhê-la.
-        assert!(o.reconhecer("não quero sqlite").is_none());
+        for r in [
+            "não quero sqlite",
+            "sqlite não",
+            "não quero postgres, sqlite nem arquivo",
+        ] {
+            assert!(o.reconhecer(r).is_none(), "{r}");
+        }
         assert_eq!(o.reconhecer("não, sqlite").unwrap().indice, 1);
     }
 
@@ -340,6 +347,8 @@ mod testes {
         ] {
             assert!(o.reconhecer(r).is_none(), "{r}");
         }
+        let nega = de(&["Não migrar", "Migrar"]);
+        assert!(nega.reconhecer("migrar não").is_none());
         // Dias da semana: "a segunda" é o dia, não a posição.
         let dias = de(&["Segunda-feira", "Terça-feira"]);
         assert!(dias.reconhecer("a segunda").is_none());
