@@ -8,7 +8,7 @@
 //! Lançamento (igual ao topo de `matvec.cu`): blocos de 32 × 4 linhas de
 //! execução, uma warp por linha da matriz.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use cudarc::driver::{
     CudaContext, CudaFunction, CudaSlice, CudaStream, LaunchConfig, PushKernelArg,
@@ -46,6 +46,33 @@ pub struct PlacaCuda {
     ctx: Arc<CudaContext>,
     stream: Arc<CudaStream>,
     kernels: Vec<(TipoBloco, CudaFunction)>,
+    rascunho: Arc<Mutex<Rascunho>>,
+}
+
+/// Memória de entrada e saída na placa, reaproveitada por todas as matrizes
+/// (a fila é uma só, então as contas não se cruzam). Só cresce: assim cada
+/// conta não pede e devolve memória ao driver, o que custava uma espera.
+#[derive(Default)]
+struct Rascunho {
+    x: Option<CudaSlice<f32>>,
+    y: Option<CudaSlice<f32>>,
+}
+
+/// Garante em `vaga` pelo menos `n` floats.
+fn garantir(
+    stream: &Arc<CudaStream>,
+    vaga: &mut Option<CudaSlice<f32>>,
+    n: usize,
+) -> Result<(), ErroPlaca> {
+    if vaga.as_ref().is_none_or(|v| v.len() < n) {
+        *vaga = None;
+        *vaga = Some(
+            stream
+                .alloc_zeros::<f32>(n.next_power_of_two())
+                .map_err(driver)?,
+        );
+    }
+    Ok(())
 }
 
 impl PlacaCuda {
@@ -70,6 +97,7 @@ impl PlacaCuda {
             ctx,
             stream,
             kernels,
+            rascunho: Arc::default(),
         })
     }
 
@@ -107,6 +135,7 @@ impl Placa for PlacaCuda {
             colunas: m.colunas(),
             kernel,
             stream: Arc::clone(&self.stream),
+            rascunho: Arc::clone(&self.rascunho),
         }))
     }
 }
@@ -117,6 +146,7 @@ struct MatrizCuda {
     colunas: usize,
     kernel: CudaFunction,
     stream: Arc<CudaStream>,
+    rascunho: Arc<Mutex<Rascunho>>,
 }
 
 impl MatrizNaPlaca for MatrizCuda {
@@ -152,12 +182,22 @@ impl MatrizNaPlaca for MatrizCuda {
         let blocos =
             u32::try_from(self.linhas.div_ceil(LINHAS_POR_BLOCO as usize)).map_err(driver)?;
         // Uma subida com todos os x, um lançamento por x (sem esperar entre
-        // eles: a fila da placa os põe em ordem) e uma descida no fim.
+        // eles: a fila da placa os põe em ordem) e uma descida no fim, sempre
+        // na mesma memória de rascunho.
         let juntos: Vec<f32> = xs.concat();
-        let x_dev = self.stream.clone_htod(&juntos).map_err(driver)?;
-        let mut y_dev = self
-            .stream
-            .alloc_zeros::<f32>(self.linhas * xs.len())
+        let total_y = self.linhas * xs.len();
+        let mut rascunho = self
+            .rascunho
+            .lock()
+            .map_err(|_| ErroPlaca::Driver("rascunho da placa envenenado".into()))?;
+        let Rascunho { x, y } = &mut *rascunho;
+        garantir(&self.stream, x, juntos.len())?;
+        garantir(&self.stream, y, total_y)?;
+        let (Some(x_dev), Some(y_dev)) = (x.as_mut(), y.as_mut()) else {
+            return Err(ErroPlaca::Driver("rascunho da placa sem memória".into()));
+        };
+        self.stream
+            .memcpy_htod(&juntos, &mut x_dev.slice_mut(0..juntos.len()))
             .map_err(driver)?;
         let cfg = LaunchConfig {
             grid_dim: (blocos, 1, 1),
@@ -177,10 +217,14 @@ impl MatrizNaPlaca for MatrizCuda {
             // SAFETY: os argumentos batem com a assinatura de matvec_<tipo> em
             // cuda/matvec.cu (u8*, float*, float*, int, int); `pesos` tem
             // linhas × bytes_da_linha bytes (MatrizBlocos confere em `nova`),
-            // x_i tem `colunas` floats e y_i tem `linhas`; o kernel só toca linhas < `linhas`.
+            // x_i tem `colunas` floats e y_i tem `linhas`; o kernel escreve
+            // todas as linhas < `linhas` e nenhuma outra.
             unsafe { args.launch(cfg) }.map_err(driver)?;
         }
-        let y = self.stream.clone_dtoh(&y_dev).map_err(driver)?;
+        let mut y = vec![0.0f32; total_y];
+        self.stream
+            .memcpy_dtoh(&y_dev.slice(0..total_y), &mut y)
+            .map_err(driver)?;
         Ok(y.chunks(self.linhas).map(<[f32]>::to_vec).collect())
     }
 }
