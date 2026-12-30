@@ -69,6 +69,7 @@ impl Rodizio {
 
     /// Marca limite na chave: usa `pedida` se veio, senão cresce por chave
     /// (30s → 60s → 120s...) até o teto de 1h. Devolve até quando fica em espera.
+    /// `pedida` de zero é como não vir: a chave recusada não pode seguir sendo a da vez (273).
     pub fn marcar_limite(
         &self,
         impressao: u64,
@@ -80,7 +81,7 @@ impl Rodizio {
             ate: agora,
             seguidas: 0,
         });
-        let espera = match pedida {
+        let espera = match pedida.filter(|d| !d.is_zero()) {
             Some(d) => d,
             None => {
                 estado.seguidas = estado.seguidas.saturating_add(1);
@@ -151,6 +152,17 @@ mod testes {
         let t = agora();
         let ate = r.marcar_limite(imp, Some(Duration::from_secs(100)), t);
         assert_eq!(ate, t + Duration::from_secs(100));
+    }
+
+    /// Defeito 273: "espere zero segundos" deixava a chave recusada como a da vez.
+    #[test]
+    fn espera_zero_vale_como_nao_vir() {
+        let r = Rodizio::default();
+        let impressoes = vec![impressao(&segredo("a")), impressao(&segredo("b"))];
+        let t = agora();
+        let ate = r.marcar_limite(impressoes[0], Some(Duration::ZERO), t);
+        assert_eq!(ate, t + ESPERA_INICIAL);
+        assert_eq!(r.escolher(&impressoes, t).unwrap(), 1);
     }
 
     #[test]

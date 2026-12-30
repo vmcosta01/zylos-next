@@ -439,6 +439,7 @@ mod rede {
                 log: Log::novo(500),
                 raizes_destino_pem: vec![],
                 max_corpo: 32 * 1024 * 1024,
+                max_resposta: 512 * 1024 * 1024,
             })
             .await
             .map_err(|e| ErroFerramenta::falhou(format!("proxy de saída: {e}")))?;

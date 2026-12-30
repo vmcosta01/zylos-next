@@ -1,5 +1,6 @@
 //! Correções feitas no chat (84.8): entrega a lista, em JSONL, para `zylos-bancada correcoes`.
 
+use crate::http::Falar;
 use std::path::PathBuf;
 
 use anyhow::{bail, Context, Result};
@@ -20,9 +21,8 @@ pub async fn rodar(cli: &reqwest::Client, base: &str, acao: CorrecoesAcao) -> Re
     let base = base.trim_end_matches('/');
     let resposta = cli
         .get(format!("{base}/api/v1/correcoes/exportar"))
-        .send()
-        .await
-        .context("não deu para falar com o gateway")?;
+        .falar()
+        .await?;
     let status = resposta.status();
     let texto = resposta
         .text()

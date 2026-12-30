@@ -276,7 +276,8 @@ escreveu (um teste planta um marcador na conversa e prova que ele não chega ao 
 - **Carimbo na hora do merge (54.11):** depois de um lote, a fila abre o PR
   `zylos/carimbo/<commit>` que junta os `docs/trackrecord.d/<n>.md` no TRACKRECORD (apagando os
   copiados) e põe `- #n título` em `## [Não lançado]` do CHANGELOG. Ele passa pela fila como
-  qualquer PR (precisa do sim). `"carimbar_no_merge": false` desliga.
+  qualquer PR (precisa do sim). Se ele não sair (permissão vencida, forja fora do ar), os PRs ficam
+  em `sem_carimbo` no estado e a rodada seguinte tenta de novo. `"carimbar_no_merge": false` desliga.
 - **CI que não começa (79.2):** check que passa de 120 minutos na fila sem nenhuma máquina
   pegá-lo é cancelado e rodado de novo uma vez; se a fila vencer outra vez, vira aviso
   ("não é teste reprovado, é falta de máquina") e nada entra. Muda com

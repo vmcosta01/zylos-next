@@ -11,18 +11,18 @@ use crate::gateway_http::{get_json_detalhado_http, post_json_detalhado_http};
 
 // ---------- Tipos das rotas do gateway ----------
 
-#[derive(Deserialize, Clone, PartialEq, Debug, Default)]
-#[serde(default)]
+// Título e tela são obrigatórios: com valor padrão, uma resposta em outro formato viraria um
+// painel vazio, sem erro nenhum.
+#[derive(Deserialize, Clone, PartialEq, Debug)]
 struct TelaMod {
     titulo: String,
+    #[serde(default)]
     blocos: Vec<Value>,
 }
 
-#[derive(Deserialize, Clone, PartialEq, Debug, Default)]
-#[serde(default)]
+#[derive(Deserialize, Clone, PartialEq, Debug)]
 struct TelaDeMod {
     mod_nome: String,
-    lugar: String,
     tela: TelaMod,
 }
 
@@ -76,10 +76,9 @@ struct EstiloConteudo {
     tokens_por_turno: u32,
 }
 
-#[derive(Deserialize, Clone, PartialEq, Debug, Default)]
-#[serde(default)]
+#[derive(Deserialize, Clone, PartialEq, Debug)]
 struct RespostaAcao {
-    tela: TelaMod,
+    tela: TelaDeMod,
 }
 
 #[derive(serde::Serialize)]
@@ -203,6 +202,24 @@ fn pontos_svg(pontos: &[f64], largura: f64, altura: f64) -> String {
 
 // ---------- Componente 1: TelasMods ----------
 
+/// De quanto em quanto tempo os painéis se atualizam sozinhos, com a página à vista.
+const ATUALIZAR_A_CADA: std::time::Duration = std::time::Duration::from_secs(10);
+
+fn pagina_visivel() -> bool {
+    web_sys::window()
+        .and_then(|w| w.document())
+        .is_none_or(|d| d.visibility_state() == web_sys::VisibilityState::Visible)
+}
+
+/// Os cartões são os mesmos (mod e título, na mesma ordem)? Aí basta trocar o conteúdo deles.
+fn mesmos_cartoes(a: &RespostaTelas, b: &RespostaTelas) -> bool {
+    a.telas.len() == b.telas.len()
+        && a.telas
+            .iter()
+            .zip(&b.telas)
+            .all(|(x, y)| x.mod_nome == y.mod_nome && x.tela.titulo == y.tela.titulo)
+}
+
 #[component]
 pub fn TelasMods() -> impl IntoView {
     let estado = RwSignal::new(None::<Result<RespostaTelas, String>>);
@@ -211,52 +228,79 @@ pub fn TelasMods() -> impl IntoView {
     let telas_atuais: RwSignal<std::collections::HashMap<String, TelaMod>> =
         RwSignal::new(std::collections::HashMap::new());
 
-    let carregar = move || {
-        mensagem.set(None);
+    // Sobe a cada clique e a cada resposta de clique: uma leitura que começou antes disso traz
+    // números velhos e não pode cobrir a tela nova.
+    let cliques = RwSignal::new(0u32);
+
+    // `sozinha`: a atualização de tempos em tempos, que não mexe nas mensagens de erro.
+    let ler = move |sozinha: bool| {
+        let antes = cliques.try_get_untracked();
         leptos::task::spawn_local(async move {
-            match get_json_detalhado_http::<RespostaTelas>("/api/v1/mods/telas?lugar=painel").await
-            {
+            let resposta =
+                get_json_detalhado_http::<RespostaTelas>("/api/v1/mods/telas?lugar=painel").await;
+            // `None`: a pessoa saiu da tela enquanto a resposta vinha.
+            let agora = cliques.try_get_untracked();
+            if agora.is_none() || agora != antes {
+                return;
+            }
+            match resposta {
                 Ok(r) => {
-                    let mut mapa = std::collections::HashMap::new();
-                    for t in &r.telas {
-                        mapa.insert(t.mod_nome.clone(), t.tela.clone());
-                    }
+                    let mapa = r
+                        .telas
+                        .iter()
+                        .map(|t| (t.mod_nome.clone(), t.tela.clone()))
+                        .collect();
                     telas_atuais.set(mapa);
-                    estado.set(Some(Ok(r)));
-                }
-                Err(e) => {
-                    if e.status == Some(403) {
-                        estado.set(Some(Err(crate::t!(
-                            "Sem permissão para ver os painéis dos mods (403).",
-                            "No permission to view mod panels (403)."
-                        )
-                        .to_string())));
-                    } else {
-                        estado.set(Some(Err(e.texto)));
+                    let iguais = estado.with_untracked(
+                        |e| matches!(e, Some(Ok(velha)) if mesmos_cartoes(velha, &r)),
+                    );
+                    if !iguais {
+                        estado.set(Some(Ok(r)));
                     }
                 }
+                Err(_) if sozinha => {}
+                Err(e) if e.status == Some(403) => estado.set(Some(Err(crate::t!(
+                    "Sem permissão para ver os painéis dos mods (403).",
+                    "No permission to view mod panels (403)."
+                )
+                .to_string()))),
+                Err(e) => estado.set(Some(Err(e.texto))),
             }
         });
     };
+    let carregar = move || {
+        mensagem.set(None);
+        ler(false);
+    };
     carregar();
+    let atualizar = move || {
+        if pagina_visivel() {
+            ler(true);
+        }
+    };
+    if let Ok(relogio) = set_interval_with_handle(atualizar, ATUALIZAR_A_CADA) {
+        on_cleanup(move || relogio.clear());
+    }
 
     let rodar_acao = move |mod_nome: String, lugar: String, acao: String| {
         mensagem.set(None);
+        cliques.update(|n| *n += 1);
         leptos::task::spawn_local(async move {
             let corpo = CorpoAcaoTela {
                 mod_: mod_nome.clone(),
                 lugar,
                 acao,
             };
-            match post_json_detalhado_http::<CorpoAcaoTela, RespostaAcao>(
+            let resposta = post_json_detalhado_http::<CorpoAcaoTela, RespostaAcao>(
                 "/api/v1/mods/telas/acao",
                 &corpo,
             )
-            .await
-            {
+            .await;
+            cliques.update(|n| *n += 1);
+            match resposta {
                 Ok(r) => {
                     telas_atuais.update(|m| {
-                        m.insert(mod_nome, r.tela);
+                        m.insert(mod_nome, r.tela.tela);
                     });
                 }
                 Err(e) => {
@@ -313,14 +357,17 @@ pub fn TelasMods() -> impl IntoView {
                                 let acao_handler = move |acao: String| {
                                     rodar_acao(mod_para_bloco.clone(), lugar_fixo.clone(), acao)
                                 };
-                                let chave = mod_nome.clone();
+                                // Só o cartão que mudou é desenhado de novo.
+                                let tela = Memo::new(move |_| {
+                                    telas_atuais.with(|m| m.get(&mod_nome).cloned())
+                                });
                                 view! {
                                     <div class="card" data-teste="mods-telas-cartao" style="display:flex;flex-direction:column;gap:8px">
                                         <div style="display:flex;align-items:center;gap:8px">
                                             <h4 style="margin:0">{titulo}</h4>
                                             <span class="badge ok">{mod_para_titulo.clone()}</span>
                                         </div>
-                                        {move || match telas_atuais.get().get(&chave).cloned() {
+                                        {move || match tela.get() {
                                             None => view! { <p>{crate::t!("Sem tela.", "No screen.")}</p> }.into_any(),
                                             Some(tela) => {
                                                 let blocos_desenhados: Vec<leptos::prelude::AnyView> = tela
@@ -778,5 +825,38 @@ mod testes {
         assert_eq!(var_css("sucesso"), Some("success"));
         assert_eq!(var_css("borda"), Some("border"));
         assert_eq!(var_css("desconhecida"), None);
+    }
+
+    #[test]
+    fn resposta_do_clique_traz_a_tela_dentro_da_tela_do_mod() {
+        // O mesmo formato que `POST /mods/telas/acao` devolve.
+        let r: RespostaAcao = serde_json::from_value(serde_json::json!({
+            "tela": {"mod_nome": "m", "lugar": "painel", "tela": {
+                "titulo": "Medidor",
+                "blocos": [{"tipo": "texto", "texto": "1"}]
+            }}
+        }))
+        .unwrap();
+        assert_eq!(r.tela.tela.titulo, "Medidor");
+        assert_eq!(r.tela.tela.blocos.len(), 1);
+        // Formato diferente é erro, não painel vazio.
+        assert!(serde_json::from_value::<RespostaAcao>(
+            serde_json::json!({"tela": {"titulo": "Medidor", "blocos": []}})
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn numero_novo_nao_troca_os_cartoes() {
+        let ler = |v| serde_json::from_value::<RespostaTelas>(v).unwrap();
+        let tela = |titulo: &str, n: &str| {
+            serde_json::json!({"telas": [{"mod_nome": "m", "lugar": "painel", "tela": {
+                "titulo": titulo, "blocos": [{"tipo": "texto", "texto": n}]
+            }}]})
+        };
+        let a = ler(tela("Medidor", "1"));
+        assert!(mesmos_cartoes(&a, &ler(tela("Medidor", "2"))));
+        assert!(!mesmos_cartoes(&a, &ler(tela("Outro", "1"))));
+        assert!(!mesmos_cartoes(&a, &ler(serde_json::json!({"telas": []}))));
     }
 }

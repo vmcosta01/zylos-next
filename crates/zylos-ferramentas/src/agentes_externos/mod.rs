@@ -552,6 +552,15 @@ impl Drop for Arvore {
             tracing::warn!("não apago a árvore de {}: {e}", self.id);
             return;
         }
+        // O agente (ou o git) cancelado pode levar um instante para morrer, e no Windows a
+        // pasta em uso não sai: insiste por até 2 s. Só depois vem a
+        // lista do git: com a pasta em uso, o `worktree remove` falharia.
+        for _ in 0..40 {
+            if std::fs::remove_dir_all(&self.caminho).is_ok() || !self.caminho.exists() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
         let sem_hooks = self.raiz.join(".zylos").join("sem-hooks");
         let _ = std::process::Command::new("git")
             .current_dir(&self.repo)
@@ -566,14 +575,6 @@ impl Drop for Arvore {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status();
-        // O agente (ou o git) cancelado pode levar um instante para morrer, e no Windows a
-        // pasta em uso não sai: insiste por até 2 s.
-        for _ in 0..40 {
-            if std::fs::remove_dir_all(&self.caminho).is_ok() || !self.caminho.exists() {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(50));
-        }
         let _ = std::process::Command::new("git")
             .current_dir(&self.repo)
             .args(["worktree", "prune"])
@@ -581,6 +582,55 @@ impl Drop for Arvore {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status();
+        tirar_sem_endereco(&self.repo, &self.caminho);
+    }
+}
+
+/// Cortado bem no começo, o `worktree add` deixa em `.git/worktrees` uma entrada trancada e sem o
+/// arquivo `gitdir`, que diz onde fica a cópia: o `remove` não a acha e o `prune` pula a trancada.
+/// Só tira entrada com o nome das nossas cópias, e que passe 1 s assim: um git vivo grava o
+/// `gitdir` logo em seguida.
+fn tirar_sem_endereco(repo: &Path, copia: &Path) {
+    let Some(nome) = copia.file_name().and_then(|n| n.to_str()) else {
+        return;
+    };
+    let Ok(saida) = std::process::Command::new("git")
+        .current_dir(repo)
+        .args(["rev-parse", "--git-common-dir"])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+    else {
+        return;
+    };
+    let comum = String::from_utf8_lossy(&saida.stdout);
+    if !saida.status.success() || comum.trim().is_empty() {
+        return;
+    }
+    let lista = repo.join(comum.trim()).join("worktrees");
+    let sem_endereco = |e: &Path| e.join("locked").exists() && !e.join("gitdir").exists();
+    let mut sobras: Vec<PathBuf> = std::fs::read_dir(lista)
+        .into_iter()
+        .flatten()
+        .flatten()
+        // O git põe um número no fim quando o nome já existe.
+        .filter(|e| {
+            let e = e.file_name();
+            let numero = e.to_str().and_then(|e| e.strip_prefix(nome));
+            numero.is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()))
+        })
+        .map(|e| e.path())
+        .filter(|e| sem_endereco(e))
+        .collect();
+    if sobras.is_empty() {
+        return;
+    }
+    std::thread::sleep(Duration::from_secs(1));
+    sobras.retain(|e| sem_endereco(e));
+    for e in sobras {
+        if let Err(erro) = std::fs::remove_dir_all(&e) {
+            tracing::warn!("não tirei da lista do git a cópia cortada no começo: {erro}");
+        }
     }
 }
 
@@ -1211,6 +1261,55 @@ mod tests {
     fn tarefa_com_traco_nao_vira_opcao() {
         assert_eq!(tarefa_segura("--help"), " --help");
         assert_eq!(tarefa_segura("corrija"), "corrija");
+    }
+
+    /// Resto do 233: o corte antes do `gitdir`, que nem o `remove` nem o `prune` tiram.
+    #[test]
+    fn copia_cortada_antes_do_endereco_sai_da_lista_do_git() {
+        let d = tempfile::tempdir().unwrap();
+        let git = |args: &[&str]| {
+            let s = std::process::Command::new("git")
+                .current_dir(d.path())
+                .args(args)
+                .status()
+                .unwrap();
+            assert!(s.success(), "{args:?}");
+        };
+        git(&["init", "-q"]);
+        let lista = d.path().join(".git/worktrees");
+        let entrada = |nome: &str| {
+            std::fs::create_dir_all(lista.join(nome)).unwrap();
+            std::fs::write(lista.join(nome).join("locked"), "initializing").unwrap();
+        };
+        for nome in [
+            "arvore",
+            "arvore1",
+            "arvore2",
+            "arvore3",
+            "arvore-da-pessoa",
+        ] {
+            entrada(nome);
+        }
+        // Uma cópia pronta, e outra que um git vivo está criando agora.
+        std::fs::write(lista.join("arvore2/gitdir"), "/x/.git").unwrap();
+        let vivo = lista.join("arvore3/gitdir");
+        let grava = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            std::fs::write(vivo, "/y/.git").unwrap();
+        });
+        git(&["worktree", "prune"]);
+        assert!(
+            lista.join("arvore").exists(),
+            "o git passou a tirar sozinho"
+        );
+        tirar_sem_endereco(d.path(), Path::new("/z/arvore"));
+        grava.join().unwrap();
+        let mut ficaram: Vec<_> = std::fs::read_dir(&lista)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        ficaram.sort();
+        assert_eq!(ficaram, ["arvore-da-pessoa", "arvore2", "arvore3"]);
     }
 
     #[test]

@@ -275,9 +275,10 @@ pub fn definicoes_da_volta(
     out
 }
 
-/// Com texto arquivado pela compactação, a categoria de `contexto.recuperar_faixa` fica
-/// aberta: o marcador do resultado arquivado manda usá-la e, com a categoria fechada, o
-/// modelo concluía que não havia como recuperar o texto (aceite com modelo real, F39.18).
+/// Com texto arquivado pela compactação ou saída grande guardada (`<<ccr:...>>`), a categoria
+/// `contexto` fica aberta: o marcador manda usá-la e, com a categoria fechada, o modelo
+/// concluía que não havia como recuperar o texto (aceite com modelo real, F39.18) ou gastava
+/// voltas inteiras só para abri-la (defeito 304).
 pub fn abrir_contexto_se_arquivado(abertas: &mut Vec<String>, arquivado: bool) {
     let c = categoria(crate::arquivo_contexto::NOME_FERRAMENTA);
     if arquivado && !abertas.iter().any(|a| a == c) {

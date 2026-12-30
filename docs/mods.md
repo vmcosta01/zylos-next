@@ -114,6 +114,9 @@ Limites: 30 blocos, 2000 caracteres por texto, 100 itens, 10 colunas, 200
 linhas, 500 pontos, 8 botões; `acao` só com `[a-z0-9_-]`, até 40 caracteres.
 Campos desconhecidos são recusados.
 
+No cockpit, o painel se atualiza sozinho a cada 10 s enquanto a página está à
+vista; o evento `tela` precisa ser rápido e não pode mudar nada.
+
 Rotas do gateway: `GET /api/v1/mods/telas?lugar=painel`,
 `POST /api/v1/mods/telas/acao` (`{"mod","lugar","acao"}`).
 
@@ -161,7 +164,9 @@ uma chave listada em `<casa>/mods-chaves.txt`.
 
 `zylos-cli mods catalogo <arquivo>` mostra o que há e o que mudou (inclusive
 permissões novas); `zylos-cli mods instalar <nome> --catalogo <arquivo>` baixa
-por HTTPS, confere cada sha256 e troca a pasta de uma vez. Depois da
+por HTTPS, confere cada sha256 e troca a pasta de uma vez. Atualização que pede
+permissão nova mostra o que mudou e espera o seu sim; sem ele, a versão
+instalada continua como estava (`--aceitar-permissoes` responde sem perguntar). Depois da
 instalação ou atualização, o mod só roda quando você aprovar as permissões.
 
 ### Fontes de catálogo (60.9)

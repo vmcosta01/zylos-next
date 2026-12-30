@@ -293,7 +293,7 @@ impl Esquecedor {
             Ok(json!({
                 "itens": itens,
                 "anexos": paginas.anexos,
-                "antigos": paginas.antigos,
+                "antigos": paginas.antigos + eu.projetos_antigos(&tenant, &nomes).len(),
                 "execucoes": eu.execucoes(&tenant, &nomes, false)?,
             }))
         })
@@ -356,11 +356,12 @@ impl Esquecedor {
                 if ficam.contains(&format!("projeto/{projeto}/{assunto}")) {
                     continue;
                 }
-                if resta.is_empty() {
-                    loja.apagar_memoria(&projeto, &assunto);
-                } else {
-                    loja.gravar_memoria(&projeto, &assunto, &resta)
-                        .map_err(erro)?;
+                loja.esquecer_na_memoria(&projeto, &assunto, &resta)
+                    .map_err(erro)?;
+            }
+            for (chave, arquivo, resta) in eu.projetos_antigos(&dono, &n) {
+                if !ficam.contains(&chave) {
+                    zylos_empresa::projeto::deixar_so(&arquivo, &resta).map_err(erro)?;
                 }
             }
             let troca = |t: &str| n.cita(t).then(|| n.tirar_frases(t).0);
@@ -416,6 +417,25 @@ impl Esquecedor {
             execucoes.unwrap_or_else(|| self.dados.join("execucoes.db")),
         ];
         no_disco(move || bancos.iter().try_for_each(|b| enxugar(b))).await
+    }
+
+    /// As versões anteriores da memória dos projetos que citam um dos nomes: a chave do assunto,
+    /// o arquivo e o texto sem as frases. Texto vazio: sai inteira.
+    fn projetos_antigos(&self, tenant: &str, nomes: &Nomes) -> Vec<(String, PathBuf, String)> {
+        let loja = self.st.areas.empresas.do_tenant(tenant);
+        let mut achados = Vec::new();
+        for p in loja.listar() {
+            for (arquivo, assunto, texto) in loja.memoria_antiga(&p.nome) {
+                let (mut resta, frases) = nomes.tirar_frases(&texto);
+                if nomes.cita(&assunto) {
+                    resta.clear();
+                } else if frases.is_empty() {
+                    continue;
+                }
+                achados.push((format!("projeto/{}/{assunto}", p.nome), arquivo, resta));
+            }
+        }
+        achados
     }
 
     /// Os arquivos da pasta de dados em que um dos nomes ainda aparece.
@@ -636,8 +656,14 @@ mod testes {
         let loja = st.areas.empresas.do_tenant(TENANT_LOCAL);
         loja.gravar(&serde_json::from_value(json!({"nome": "obra", "missao": "x"})).unwrap())
             .unwrap();
-        loja.gravar_memoria("obra", "prazos", "Entrega em maio. O Zebulon aprova.")
-            .unwrap();
+        // Três versões: as duas primeiras ficam no histórico.
+        for texto in [
+            "Zebulon.",
+            "Entrega em abril. O Zebulon aprova.",
+            "Entrega em maio. O Zebulon aprova.",
+        ] {
+            loja.gravar_memoria("obra", "prazos", texto).unwrap();
+        }
         // Sem nada do Zebulon: não pode sair junto.
         loja.gravar_memoria("obra", "vazio", "x").unwrap();
         let vazio = loja.pasta_de("obra").unwrap().join("memoria/vazio.md");
@@ -771,6 +797,10 @@ mod testes {
             "Entrega em maio."
         );
         assert_eq!(loja.ler_memoria("obra", "vazio").as_deref(), Some(""));
+        // Esquecer não guarda cópia do que saiu, e limpa as versões anteriores.
+        let antigas = loja.memoria_antiga("obra");
+        let antigas: Vec<&str> = antigas.iter().map(|(_, _, t)| t.as_str()).collect();
+        assert_eq!(antigas, ["Entrega em abril."]);
         let quem = Identidade::local();
         let t = e.threads.list(&quem).unwrap().remove(0);
         let msgs = e.threads.messages(&quem, &t.id).unwrap();
