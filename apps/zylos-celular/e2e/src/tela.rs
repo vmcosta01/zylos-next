@@ -3,7 +3,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use anyhow::{ensure, Result};
+use anyhow::{bail, Result};
 use zylos_ferramentas::mobile::{achar, Alvo, Elemento};
 use zylos_gateway::celular::maos::Maos;
 use zylos_gateway::celular::tela::{Computador, Permissao};
@@ -189,8 +189,12 @@ impl Pc {
         .await?;
         adb::tocar_em(salvar).await?;
         adb::esperar_texto("Arquivo guardado no celular.", LENTO).await?;
-        let achado = adb::shell(&format!("find /sdcard -name {NOME} -exec cat {{}} +")).await?;
-        ensure!(achado == CONTEUDO, "o celular guardou {achado:?}");
+        // Com a barra no fim: `/sdcard` é um atalho, e o `find` não entra num atalho.
+        let achado = adb::shell(&format!("find /sdcard/ -name {NOME} -exec cat {{}} +")).await?;
+        if achado != CONTEUDO {
+            let pasta = adb::shell("ls -l /sdcard/Download").await;
+            bail!("o celular guardou {achado:?}; na pasta Download: {pasta:?}");
+        }
         Ok(())
     }
 }
