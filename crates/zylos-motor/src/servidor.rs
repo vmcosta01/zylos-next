@@ -339,7 +339,7 @@ pub struct PedidoChat {
     /// Nome da conversa. Com ele e com `user`, ela pode ir para o SSD ao sair da RAM.
     #[serde(default)]
     pub conversa: Option<String>,
-    /// Respostas em fluxo ainda não são aceitas.
+    /// Mandar a resposta aos pedaços, enquanto ela é escrita.
     #[serde(default)]
     pub stream: bool,
 }
@@ -516,15 +516,94 @@ fn entrada_logprob(tok: &Tokenizador, id: usize, lp: f64) -> Value {
     })
 }
 
-/// Atende um pedido de chat e devolve o corpo JSON da resposta.
+/// Quem recebe a resposta aos pedaços (`chat.completion.chunk`). Um erro diz que ninguém
+/// mais a espera.
+pub type Enviar<'a> = &'a mut dyn FnMut(&Value) -> std::io::Result<()>;
+
+/// Resposta aos pedaços: guarda quanto do pensamento e do texto já saiu.
+struct Fluxo<'a> {
+    enviar: Enviar<'a>,
+    modelo: &'a str,
+    pensar: bool,
+    /// Textos que não saem pela metade: podem ser o começo de uma parada.
+    marcas: Vec<&'a str>,
+    pensamento_enviado: usize,
+    resposta_enviada: usize,
+}
+
+impl Fluxo<'_> {
+    fn pedaco(&mut self, delta: Value, motivo: Option<&str>, resto: Value) -> std::io::Result<()> {
+        let mut pedaco = json!({
+            "object": "chat.completion.chunk",
+            "model": self.modelo,
+            "choices": [{ "index": 0, "delta": delta, "finish_reason": motivo }],
+        });
+        if let (Some(campos), Value::Object(resto)) = (pedaco.as_object_mut(), resto) {
+            campos.extend(resto);
+        }
+        (self.enviar)(&pedaco)
+    }
+
+    /// Manda o que `texto` (tudo o que foi escrito até aqui) tem de novo e já é certo.
+    fn escrito(&mut self, texto: &str) -> std::io::Result<()> {
+        self.mandar(certo(texto, &self.marcas))
+    }
+
+    /// Manda o que falta de `texto`, todo.
+    fn mandar(&mut self, texto: &str) -> std::io::Result<()> {
+        let (pensamento, resposta) = if self.pensar {
+            separar_pensamento(texto)
+        } else {
+            ("", texto)
+        };
+        let mut delta = serde_json::Map::new();
+        if pensamento.len() > self.pensamento_enviado {
+            let novo = &pensamento[self.pensamento_enviado..];
+            delta.insert("reasoning_content".into(), novo.into());
+            self.pensamento_enviado = pensamento.len();
+        }
+        if resposta.len() > self.resposta_enviada {
+            let novo = &resposta[self.resposta_enviada..];
+            delta.insert("content".into(), novo.into());
+            self.resposta_enviada = resposta.len();
+        }
+        if delta.is_empty() {
+            return Ok(());
+        }
+        self.pedaco(Value::Object(delta), None, Value::Null)
+    }
+}
+
+/// O começo de `texto` que as próximas palavras não mudam mais: sem a letra incompleta do
+/// fim e sem o fim que pode ser o começo de uma das `marcas`.
+fn certo<'a>(texto: &'a str, marcas: &[&str]) -> &'a str {
+    let texto = texto.trim_end_matches(char::REPLACEMENT_CHARACTER);
+    let fim = texto
+        .char_indices()
+        .map(|(i, _)| i)
+        .find(|&i| {
+            let resto = &texto[i..];
+            marcas
+                .iter()
+                .any(|m| resto.len() < m.len() && m.starts_with(resto))
+        })
+        .unwrap_or(texto.len());
+    &texto[..fim]
+}
+
+/// Atende um pedido de chat e devolve o corpo JSON da resposta inteira. Com `stream` no
+/// pedido, manda também cada pedaço a `enviar`; se ninguém mais o espera, para de escrever.
 pub fn responder(
     gerador: &mut dyn Gerador,
     tok: &Tokenizador,
     pedido: &PedidoChat,
     limites: &Limites,
+    enviar: Enviar<'_>,
 ) -> Result<Value, ErroServidor> {
-    if pedido.stream {
-        return Err(ErroServidor::Pedido("stream ainda não é aceito".into()));
+    if pedido.stream && pedido.logprobs {
+        return Err(ErroServidor::Pedido(
+            "logprobs com stream não é aceito".into(),
+        ));
     }
     if pedido.messages.is_empty() {
         return Err(ErroServidor::Pedido("messages vazio".into()));
@@ -580,6 +659,24 @@ pub fn responder(
     let reaproveitadas = gerador.reaproveitadas();
     let lidas = tokens.len() - reaproveitadas;
 
+    let mut fluxo = pedido.stream.then(|| Fluxo {
+        enviar,
+        modelo: &limites.nome_modelo,
+        pensar,
+        marcas: paradas
+            .iter()
+            .map(String::as_str)
+            .chain(pensar.then_some("</think>"))
+            .collect(),
+        pensamento_enviado: 0,
+        resposta_enviada: 0,
+    });
+    let mut ouvem = true;
+    if let Some(f) = &mut fluxo {
+        let abertura = json!({ "role": "assistant", "content": "" });
+        ouvem = f.pedaco(abertura, None, Value::Null).is_ok();
+    }
+
     let t1 = Instant::now();
     let mut gerados: Vec<u32> = Vec::new();
     let mut bytes: Vec<u8> = Vec::new();
@@ -587,7 +684,7 @@ pub fn responder(
     let mut motivo = "length";
     let mut corte_texto = None;
     let mut fins = 0usize;
-    while gerados.len() < max_gerar {
+    while ouvem && gerados.len() < max_gerar {
         let id = escolher(&logits, temperatura, top_k, top_p, &mut sorteio);
         if id >= tok.vocabulario() {
             return Err(ErroServidor::Motor(format!("id {id} fora do vocabulário")));
@@ -619,7 +716,10 @@ pub fn responder(
             motivo = "stop";
             break;
         }
-        if gerados.len() == max_gerar {
+        if let Some(f) = &mut fluxo {
+            ouvem = f.escrito(&texto).is_ok();
+        }
+        if !ouvem || gerados.len() == max_gerar {
             break;
         }
         logits = gerador.avancar(id32)?;
@@ -654,10 +754,7 @@ pub fn responder(
     if pedido.logprobs {
         escolha["logprobs"] = json!({ "content": probs });
     }
-    Ok(json!({
-        "object": "chat.completion",
-        "model": limites.nome_modelo,
-        "choices": [escolha],
+    let medidas = json!({
         "usage": {
             "prompt_tokens": tokens.len(),
             "completion_tokens": n,
@@ -674,7 +771,21 @@ pub fn responder(
             "draft_n": draft_n,
             "draft_n_accepted": draft_aceitos,
         },
-    }))
+    });
+    if let Some(f) = fluxo.as_mut().filter(|_| ouvem) {
+        // Quem sai agora só perde o fim: a resposta já foi escrita.
+        let _ = f
+            .mandar(&texto)
+            .and_then(|()| f.pedaco(json!({}), Some(motivo), medidas.clone()));
+    }
+    let mut inteira = json!({
+        "object": "chat.completion",
+        "model": limites.nome_modelo,
+        "choices": [escolha],
+    });
+    inteira["usage"] = medidas["usage"].clone();
+    inteira["timings"] = medidas["timings"].clone();
+    Ok(inteira)
 }
 
 #[cfg(test)]
@@ -735,6 +846,45 @@ mod testes {
     fn pensamento_sai_separado_da_resposta() {
         assert_eq!(separar_pensamento("a\n</think>\n\nb"), ("a", "b"));
         assert_eq!(separar_pensamento("sem fim"), ("sem fim", ""));
+    }
+
+    #[test]
+    fn so_sai_o_que_as_proximas_palavras_nao_mudam() {
+        let marcas = ["</think>", "FIM"];
+        assert_eq!(certo("a conta</thi", &marcas), "a conta");
+        assert_eq!(certo("a conta</p>", &marcas), "a conta</p>");
+        assert_eq!(certo("ate o F", &marcas), "ate o ");
+        assert_eq!(certo("ate o Fim", &marcas), "ate o Fim");
+        assert_eq!(certo("a\u{fffd}", &marcas), "a");
+    }
+
+    #[test]
+    fn pedacos_somam_a_resposta_inteira() {
+        let texto = " Vou somar: ação 😀.\n\n</think>\n\n2 < 3 e </p> ok ";
+        let mut pedacos = Vec::new();
+        let mut enviar = |p: &Value| {
+            pedacos.push(p["choices"][0]["delta"].clone());
+            Ok(())
+        };
+        let mut fluxo = Fluxo {
+            enviar: &mut enviar,
+            modelo: "m",
+            pensar: true,
+            marcas: vec!["</think>"],
+            pensamento_enviado: 0,
+            resposta_enviada: 0,
+        };
+        // Um byte por vez: o pior corte que as palavras podem fazer.
+        for fim in 1..=texto.len() {
+            let ate_aqui = String::from_utf8_lossy(&texto.as_bytes()[..fim]);
+            fluxo.escrito(&ate_aqui).unwrap();
+        }
+        fluxo.mandar(texto).unwrap();
+        let soma =
+            |campo: &str| -> String { pedacos.iter().filter_map(|p| p[campo].as_str()).collect() };
+        assert_eq!(soma("reasoning_content"), "Vou somar: ação 😀.");
+        assert_eq!(soma("content"), "2 < 3 e </p> ok ");
+        assert!(pedacos.len() > 20);
     }
 
     #[test]

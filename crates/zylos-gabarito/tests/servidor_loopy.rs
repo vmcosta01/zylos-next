@@ -11,7 +11,8 @@ use zylos_motor::guarda::Guarda;
 use zylos_motor::http;
 use zylos_motor::montagem::montar;
 use zylos_motor::servidor::{
-    codificar_conversa, FontePle, Gerador, GeradorTronco, Limites, Mensagem,
+    codificar_conversa, responder, ErroServidor, FontePle, Gerador, GeradorTronco, Limites,
+    Mensagem, PedidoChat,
 };
 use zylos_motor::tokenizador::Tokenizador;
 use zylos_motor::tronco::{passo, EstadoMotor};
@@ -44,6 +45,11 @@ fn tokenizador_do_mini_qwen4_bate_com_o_loopy() {
 }
 
 fn post(porta: u16, caminho: &str, corpo: &Value) -> (u16, Value) {
+    let (codigo, corpo) = post_cru(porta, caminho, corpo);
+    (codigo, serde_json::from_str(&corpo).unwrap())
+}
+
+fn post_cru(porta: u16, caminho: &str, corpo: &Value) -> (u16, String) {
     let mut c = TcpStream::connect(("127.0.0.1", porta)).unwrap();
     let texto = corpo.to_string();
     write!(
@@ -56,7 +62,7 @@ fn post(porta: u16, caminho: &str, corpo: &Value) -> (u16, Value) {
     c.read_to_string(&mut resposta).unwrap();
     let codigo: u16 = resposta[9..12].parse().unwrap();
     let (_, corpo) = resposta.split_once("\r\n\r\n").unwrap();
-    (codigo, serde_json::from_str(corpo).unwrap())
+    (codigo, corpo.to_string())
 }
 
 #[test]
@@ -111,7 +117,7 @@ fn conversa_por_http_da_as_mesmas_palavras_do_laco_feito_a_mao() {
         let mut atendidos = 0;
         http::servir(&escuta, &mut gerador, &tok, &Limites::default(), || {
             atendidos += 1;
-            atendidos == 4
+            atendidos == 5
         })
         .unwrap();
         tok
@@ -154,6 +160,32 @@ fn conversa_por_http_da_as_mesmas_palavras_do_laco_feito_a_mao() {
     // A mesma conversa de novo dá o mesmo texto (o estado é zerado).
     let (_, r2) = post(porta, "/chat/completions", &pedido);
     assert_eq!(r2["choices"][0]["message"], r["choices"][0]["message"]);
+    // Aos pedaços, a soma é a mesma resposta, e o fim traz o motivo e as medidas.
+    let mut em_fluxo = pedido.clone();
+    em_fluxo["stream"] = true.into();
+    em_fluxo["logprobs"] = false.into();
+    let (codigo, cru) = post_cru(porta, "/v1/chat/completions", &em_fluxo);
+    assert_eq!(codigo, 200, "{cru}");
+    let mut eventos: Vec<&str> = cru
+        .split_terminator("\n\n")
+        .map(|e| e.strip_prefix("data: ").unwrap())
+        .collect();
+    assert_eq!(eventos.pop(), Some("[DONE]"));
+    let eventos: Vec<Value> = eventos
+        .iter()
+        .map(|e| serde_json::from_str(e).unwrap())
+        .collect();
+    let soma: String = eventos
+        .iter()
+        .filter_map(|e| e["choices"][0]["delta"]["content"].as_str())
+        .collect();
+    assert_eq!(soma, r["choices"][0]["message"]["content"]);
+    let fim = eventos.last().unwrap();
+    assert_eq!(
+        fim["choices"][0]["finish_reason"],
+        r["choices"][0]["finish_reason"]
+    );
+    assert_eq!(fim["usage"], r["usage"]);
     // Pedido ruim é 400, rota desconhecida é 404, e o servidor continua de pé.
     let (codigo, _) = post(porta, "/v1/chat/completions", &json!({"messages": []}));
     assert_eq!(codigo, 400);
@@ -328,4 +360,54 @@ fn conversa_vai_para_o_ssd_ao_sair_da_ram_e_volta_de_la() {
     assert_eq!(gravados(&g), 2 * um_ponto);
     drop(g);
     std::fs::remove_dir_all(&pasta).unwrap();
+}
+
+/// Quem fecha a conexão no meio da resposta não deixa o motor escrevendo à toa.
+#[test]
+fn para_de_escrever_quando_ninguem_mais_espera() {
+    let (_, _, tok) = abrir();
+    struct Conta(usize, usize);
+    impl Gerador for Conta {
+        fn comecar(&mut self, _: Option<&str>, _: &[u32]) -> Result<Vec<f32>, ErroServidor> {
+            self.avancar(0)
+        }
+        fn avancar(&mut self, _: u32) -> Result<Vec<f32>, ErroServidor> {
+            self.0 += 1;
+            let mut logits = vec![0.0; self.1];
+            logits[usize::from(b'a')] = 1.0;
+            Ok(logits)
+        }
+        fn esquecer(&mut self, _: &str, _: Option<&str>) -> Result<(), ErroServidor> {
+            Ok(())
+        }
+    }
+    let mut gerador = Conta(0, tok.vocabulario());
+    let pedido: PedidoChat = serde_json::from_value(json!({
+        "messages": [{"role": "user", "content": "Oi"}],
+        "max_tokens": 50,
+        "temperature": 0,
+        "stream": true,
+        "enable_thinking": false,
+    }))
+    .unwrap();
+    let mut pedacos = 0;
+    let mut enviar = |_: &Value| {
+        pedacos += 1;
+        if pedacos <= 3 {
+            Ok(())
+        } else {
+            Err(std::io::Error::other("fechou"))
+        }
+    };
+    responder(
+        &mut gerador,
+        &tok,
+        &pedido,
+        &Limites::default(),
+        &mut enviar,
+    )
+    .unwrap();
+    // A abertura e duas palavras saíram; a terceira falhou.
+    assert_eq!(pedacos, 4);
+    assert_eq!(gerador.0, 3);
 }

@@ -6,10 +6,13 @@
 //! `POST /descansar` (grava no SSD o que só está na RAM, antes de fechar o
 //! motor), `GET /health` e `GET /v1/models`.
 //!
+//! Com `"stream": true`, a resposta sai aos pedaços (`text/event-stream`), no formato da
+//! OpenAI, e fechar a conexão faz o motor parar de escrever.
+//!
 //! Feito para ouvir só no próprio computador (`127.0.0.1`): não tem TLS nem
 //! senha. Corpo acima de [`MAX_CORPO`] é recusado.
 
-use crate::servidor::{responder, ErroServidor, Gerador, Limites, PedidoChat};
+use crate::servidor::{responder, Enviar, ErroServidor, Gerador, Limites, PedidoChat};
 use crate::tokenizador::Tokenizador;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -107,12 +110,23 @@ struct PedidoEsquecer {
     conversa: Option<String>,
 }
 
-/// Resposta como (código, corpo JSON) para um pedido.
+/// Resposta como (código, corpo JSON) para um pedido, sempre inteira.
 pub fn atender(
     pedido: &PedidoHttp,
     gerador: &mut dyn Gerador,
     tok: &Tokenizador,
     limites: &Limites,
+) -> (u16, Value) {
+    atender_com(pedido, gerador, tok, limites, &mut |_| Ok(()))
+}
+
+/// Como [`atender`], mandando a `enviar` os pedaços da resposta de quem pediu `stream`.
+fn atender_com(
+    pedido: &PedidoHttp,
+    gerador: &mut dyn Gerador,
+    tok: &Tokenizador,
+    limites: &Limites,
+    enviar: Enviar<'_>,
 ) -> (u16, Value) {
     let erro = |codigo: u16, msg: String| {
         (
@@ -134,7 +148,7 @@ pub fn atender(
                 Ok(c) => c,
                 Err(e) => return erro(400, format!("JSON: {e}")),
             };
-            match responder(gerador, tok, &chat, limites) {
+            match responder(gerador, tok, &chat, limites, enviar) {
                 Ok(v) => (200, v),
                 Err(ErroServidor::Pedido(m)) => erro(400, m),
                 Err(ErroServidor::Motor(m)) => erro(500, m),
@@ -187,6 +201,17 @@ pub fn escrever_resposta<W: Write>(w: &mut W, codigo: u16, corpo: &Value) -> io:
     w.flush()
 }
 
+/// Escreve um evento do fluxo; o primeiro leva antes o cabeçalho.
+fn escrever_evento<W: Write>(w: &mut W, primeiro: bool, dados: &str) -> io::Result<()> {
+    let cabecalho = if primeiro {
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n"
+    } else {
+        ""
+    };
+    w.write_all(format!("{cabecalho}data: {dados}\n\n").as_bytes())?;
+    w.flush()
+}
+
 /// Leitura com prazo total: cada `read` espera no máximo o que falta do
 /// prazo, para que um cliente que manda um byte por vez não segure o
 /// servidor (que atende um pedido de cada vez).
@@ -208,6 +233,8 @@ impl Read for ComPrazo {
 
 /// Prazo para ler um pedido inteiro.
 const PRAZO_PEDIDO: Duration = Duration::from_secs(30);
+/// Prazo de cada escrita: quem para de ler não segura o servidor.
+const PRAZO_ESCRITA: Duration = Duration::from_secs(30);
 
 fn uma_conexao(
     conexao: TcpStream,
@@ -215,19 +242,31 @@ fn uma_conexao(
     tok: &Tokenizador,
     limites: &Limites,
 ) -> io::Result<()> {
+    conexao.set_nodelay(true)?;
+    conexao.set_write_timeout(Some(PRAZO_ESCRITA))?;
     let mut escrita = conexao.try_clone()?;
     let mut leitura = BufReader::new(ComPrazo {
         conexao,
         fim: Instant::now() + PRAZO_PEDIDO,
     });
+    let mut em_fluxo = false;
+    let mut enviar = |pedaco: &Value| {
+        let primeiro = !std::mem::replace(&mut em_fluxo, true);
+        escrever_evento(&mut escrita, primeiro, &pedaco.to_string())
+    };
     let (codigo, corpo) = match ler_pedido(&mut leitura) {
-        Ok(p) => atender(&p, gerador, tok, limites),
+        Ok(p) => atender_com(&p, gerador, tok, limites, &mut enviar),
         Err(e) => (
             400,
             json!({ "error": { "code": 400, "message": e.to_string() } }),
         ),
     };
-    escrever_resposta(&mut escrita, codigo, &corpo)
+    match (em_fluxo, codigo) {
+        (false, _) => escrever_resposta(&mut escrita, codigo, &corpo),
+        (true, 200) => escrever_evento(&mut escrita, false, "[DONE]"),
+        // O cabeçalho já saiu: o erro vai como último evento.
+        (true, _) => escrever_evento(&mut escrita, false, &corpo.to_string()),
+    }
 }
 
 /// Atende conexões até `parar` devolver verdadeiro (conferido entre uma
