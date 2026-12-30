@@ -162,6 +162,8 @@ struct ALer {
     tokens: Vec<u32>,
     resposta: Resposta,
     comecou: bool,
+    /// O dono mandou esquecer antes de a leitura acabar.
+    esquecido: bool,
 }
 
 impl ALer {
@@ -204,6 +206,7 @@ impl Fila<'_> {
                 tokens,
                 resposta,
                 comecou: false,
+                esquecido: false,
             }),
             Recado::Avancar(vaga, token, r) => self.prontas.push((vaga, token, r)),
             Recado::Terminar(vaga, dono, conversa, r) => {
@@ -222,6 +225,14 @@ impl Fila<'_> {
             Recado::Esquecer(dono, conversa, r) => {
                 for v in self.vagas.iter_mut().flatten() {
                     v.esquecida |= v.dono.as_deref() == Some(dono.as_str());
+                }
+                let lendo = self.lendo.iter_mut().map(|(_, p)| p);
+                for p in lendo.chain(&mut self.esperando) {
+                    if p.dono.as_deref() == Some(dono.as_str()) {
+                        // Sem dono, a leitura não guarda nada no caminho.
+                        p.dono = None;
+                        p.esquecido = true;
+                    }
                 }
                 let feito = self.gerador.esquecer(&dono, conversa.as_deref());
                 let _ = r.send(feito.map(|()| Passo::default()));
@@ -255,7 +266,7 @@ impl Fila<'_> {
                 };
                 *vaga = Some(Vaga {
                     dono: pedido.dono.clone(),
-                    esquecida: false,
+                    esquecida: pedido.esquecido,
                 });
                 self.lendo.push_back((i, pedido));
             }
@@ -511,6 +522,24 @@ mod testes {
         });
         let juntas = falso.passadas.iter().filter(|&&n| n == 2).count();
         assert!(juntas > 25, "só {juntas} passadas com as duas");
+    }
+
+    #[test]
+    fn esquecer_alcanca_o_pedido_que_ainda_espera_vaga() {
+        let falso = com_fila(1, |canal| {
+            let mut a = Remoto::novo(&canal);
+            a.comecar(None, &[1]).unwrap();
+            let (envia, recebe) = mpsc::channel();
+            let pedido = Recado::Comecar(Some("ana".into()), vec![2], envia);
+            canal.send(pedido).unwrap();
+            Remoto::novo(&canal).esquecer("ana", None).unwrap();
+            drop(a);
+            let vaga = recebe.recv().unwrap().unwrap().vaga;
+            let mut b = Remoto::novo(&canal);
+            b.vaga = Some(vaga);
+            b.terminar("ana", None);
+        });
+        assert!(falso.guardadas.is_empty());
     }
 
     #[test]
