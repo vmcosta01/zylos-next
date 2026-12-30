@@ -580,6 +580,7 @@ async fn rodar(st: ExecucoesState, quem: Identidade, bot: String, e: EntradaRun)
             quem,
             sistema: None,
             cliente: crate::execucoes_api::DoCliente {
+                origem: None,
                 depois,
                 ferramentas: ferramentas_cliente,
                 estado: estado_cliente,

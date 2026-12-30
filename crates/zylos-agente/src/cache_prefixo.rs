@@ -76,6 +76,7 @@ impl EstadoCache {
         }
     }
 
+    #[cfg(test)]
     pub fn registrar_chamada(
         &mut self,
         sistema: &str,

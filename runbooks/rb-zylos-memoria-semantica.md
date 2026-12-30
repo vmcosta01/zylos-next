@@ -89,8 +89,8 @@ cargo test --release -p zylos-ferramentas --features memoria memoria
 zylos-cli modelos estado      # modelo local instalado?, embeddings em uso, reordenador em uso
 zylos-cli modelos baixar      # baixa o modelo de ZYLOS_MODELO_EMBEDDINGS e o reordenador, conferindo o SHA-256
 ```
-> O texto de ajuda de `modelos baixar` diz "multilingual-e5-small (~135 MB)", mas o código baixa o modelo de
-> `ZYLOS_MODELO_EMBEDDINGS` (padrão e5-large) e o reordenador (`zylos_rag::baixar_modelo_local`).
+> `modelos baixar` traz ~875 MB no padrão: o e5-large e o reordenador (`zylos_rag::baixar_modelo_local`). Com
+> `ZYLOS_MODELO_EMBEDDINGS=e5-small`, o primeiro cai para ~135 MB.
 
 | Rota (`/api/v1`) | Uso |
 |---|---|

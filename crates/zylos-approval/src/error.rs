@@ -31,10 +31,6 @@ pub enum ApprovalError {
 }
 
 impl ApprovalError {
-    pub fn is_not_found(&self) -> bool {
-        matches!(self, Self::NotFound(_))
-    }
-
     pub fn is_expired(&self) -> bool {
         matches!(self, Self::Expired(_))
     }

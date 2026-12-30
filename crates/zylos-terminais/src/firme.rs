@@ -1,4 +1,4 @@
-//! Estado firme: o estado bruto da cauda pisca; só vira o mostrado com
+//! Estado firme: o estado bruto da tela pisca; só vira o mostrado com
 //! confirmações seguidas ou com o teto de tempo. O relógio entra por parâmetro.
 
 use crate::estado::Estado;

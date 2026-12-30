@@ -1,6 +1,7 @@
 //! Sessões portáteis (F37.21): listar, renomear, exportar para arquivo, importar em outra
 //! máquina e o link `zylos://sessao/<id>` que abre a sessão no app.
 
+use crate::http::Falar;
 use std::path::PathBuf;
 
 use anyhow::{bail, Context, Result};
@@ -47,17 +48,10 @@ async fn json(r: reqwest::Response) -> Result<Value> {
 }
 
 pub async fn rodar(cli: &reqwest::Client, base: &str, acao: SessaoAcao) -> Result<()> {
-    let falar = "não deu para falar com o gateway";
     let base = base.trim_end_matches('/');
     match acao {
         SessaoAcao::Listar => {
-            let v = json(
-                cli.get(format!("{base}/api/v1/threads"))
-                    .send()
-                    .await
-                    .context(falar)?,
-            )
-            .await?;
+            let v = json(cli.get(format!("{base}/api/v1/threads")).falar().await?).await?;
             let l = v["threads"].as_array().cloned().unwrap_or_default();
             if l.is_empty() {
                 println!("Nenhuma sessão guardada.");
@@ -76,9 +70,8 @@ pub async fn rodar(cli: &reqwest::Client, base: &str, acao: SessaoAcao) -> Resul
             json(
                 cli.patch(format!("{base}/api/v1/threads/{id}"))
                     .json(&json!({ "name": nome }))
-                    .send()
-                    .await
-                    .context(falar)?,
+                    .falar()
+                    .await?,
             )
             .await?;
             println!("Sessão renomeada.");
@@ -86,9 +79,8 @@ pub async fn rodar(cli: &reqwest::Client, base: &str, acao: SessaoAcao) -> Resul
         SessaoAcao::Exportar { id, saida } => {
             let v = json(
                 cli.get(format!("{base}/api/v1/threads/{id}/exportar"))
-                    .send()
-                    .await
-                    .context(falar)?,
+                    .falar()
+                    .await?,
             )
             .await?;
             let texto = serde_json::to_string_pretty(&v)?;
@@ -115,9 +107,8 @@ pub async fn rodar(cli: &reqwest::Client, base: &str, acao: SessaoAcao) -> Resul
             let v = json(
                 cli.post(format!("{base}/api/v1/threads/importar"))
                     .json(&pacote)
-                    .send()
-                    .await
-                    .context(falar)?,
+                    .falar()
+                    .await?,
             )
             .await?;
             let id = v["id"].as_str().unwrap_or("?");

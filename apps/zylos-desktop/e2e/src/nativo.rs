@@ -196,6 +196,7 @@ mod imp {
                 // (o alvo só avança com movimento) e solta o botão. Se o OLE não terminar,
                 // solta de novo e manda Esc até ele desistir.
                 let mao = std::thread::spawn(move || {
+                    // O arrasto do OLE precisa estar rodando antes do primeiro movimento.
                     std::thread::sleep(Duration::from_millis(200));
                     for passo in 1..=20 {
                         let px = ox + 24 + (x - ox - 24) * passo / 20;
@@ -381,6 +382,7 @@ mod imp {
             }
             std::thread::sleep(Duration::from_millis(200));
         };
+        // O diálogo aparece antes de montar os campos, e nada avisa quando ele termina.
         std::thread::sleep(Duration::from_millis(800));
         let campo = campo_da_pasta(dlg).ok_or_else(|| {
             let todas: Vec<String> = filhas(dlg)

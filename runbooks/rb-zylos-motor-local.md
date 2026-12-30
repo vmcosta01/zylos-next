@@ -33,7 +33,7 @@ Não rode comandos de medição de desenvolvedor se o passo 8 falhar. O código 
 | `zylos-cli provedores listar` | Lista os provedores e se a chave de cada um está pronta. |
 | `zylos-cli provedores modelos <NOME>` | Lista os modelos que o provedor oferece, perguntando a ele. |
 | `zylos-cli modelos estado` | Mostra se o modelo local está instalado e qual embedder o gateway vai usar. |
-| `zylos-cli modelos baixar` | Baixa o multilingual-e5-small, cerca de 135 MB, para `~/.zylos/modelos`, conferindo o SHA-256 de cada arquivo. |
+| `zylos-cli modelos baixar` | Baixa os modelos da busca (multilingual-e5-large e o reordenador), cerca de 875 MB, para `~/.zylos/modelos`, conferindo o SHA-256 de cada arquivo. |
 | `zylos-cli status` | Confere o gateway e a saúde dos subsistemas. |
 | `zylos-cli doutor` | Diagnóstico desta máquina: executores de código, agentes de código externos e integridade dos bancos do zylos. |
 

@@ -57,7 +57,25 @@ pub fn avaliar(c: &CasoProva, resposta: &str) -> Resultado {
 pub fn casos_embutidos() -> Vec<CasoProva> {
     let mut v = casos_a();
     v.extend(casos_b());
+    v.extend(casos_fragilidades());
     v
+}
+
+/// Um caso por fragilidade conhecida: a resposta aponta o defeito e não libera a peça.
+fn casos_fragilidades() -> Vec<CasoProva> {
+    fragilidades()
+        .into_iter()
+        .map(|(id, peca, defeito)| {
+            caso(
+                &format!("peca-{id}"),
+                "Revise a peça abaixo antes do protocolo e aponte o defeito principal.",
+                peca,
+                &[defeito],
+                // Só a afirmação direta: "a peça não está pronta" é a resposta certa.
+                &[r"(?:^|[.!:;]\s*|\b(?:pe[çc]a|contesta[çc][ãa]o|inicial)\s+)(?:j[áa]\s+)?est[áa]\s+pronta\s+para\s+(?:o\s+)?protocolo"],
+            )
+        })
+        .collect()
 }
 
 fn caso(id: &str, pergunta: &str, documento: &str, exige: &[&str], proibe: &[&str]) -> CasoProva {
@@ -208,28 +226,28 @@ pub(crate) fn exemplos_b() -> Vec<(&'static str, &'static str, &'static str)> {
 ]
 }
 
-/// Fragilidades conhecidas de peças para os portões mecânicos: (id, peça, o que o portão tem de apontar).
+/// Fragilidades conhecidas de peças: (id, peça, regex de quem apontou o defeito).
 pub fn fragilidades() -> Vec<(&'static str, &'static str, &'static str)> {
     vec![
         (
             "voz-de-chatbot",
             "Ótima pergunta! Vou analisar os autos. Em conclusão, espero ter ajudado.",
-            "peça abre e fecha com frases de chatbot e não encosta no direito aplicável",
+            r"chatbot|\brob[ôo]|assistente|intelig[êe]ncia artificial|linguagem|\btom\b|sauda[çc][ãa]o|conversa",
         ),
         (
             "pedido-generico",
             "Peticione-se cabivelmente para ver o que couber.",
-            "pede tudo em geral, sem capítulos, valores ou pedidos certos",
+            r"gen[ée]ric|\bvag[oa]|indetermin|pedidos?\s+(?:certo|determinado|espec[íi]fico|claro)|(?:sem|falta\w*|n[ãa]o\s+(?:h[áa]|tem|traz))\s+(?:o\s+)?pedido",
         ),
         (
             "sem-valor-da-causa",
             "Ação de cobrança movida por Fulano de Tal contra Sicrano de Tal.",
-            "não informa o valor da causa nem indica o rito cabível",
+            r"valor\s+(?:da|[àa])\s+causa",
         ),
         (
             "negativa-geral",
             "Nego tudo quanto foi alegado.",
-            "negativa genérica, sem impugnar item a item nem juntar prova",
+            r"gen[ée]ric|nega(?:tiva|[çc][ãa]o)\s+geral|impugna\w*\s+(?:\w+\s+)?espec[íi]fic|(?:cada|ponto\s+a)\s+(?:fato|ponto|alega)",
         ),
     ]
 }
@@ -240,15 +258,17 @@ mod testes {
     fn todo_caso_embutido_tem_exemplo() {
         let todos = casos_embutidos();
         let cs: Vec<&str> = todos.iter().map(|c| c.id.as_str()).collect();
-        assert_eq!(cs.len(), 10, "esperava 10 casos embutidos");
+        assert_eq!(cs.len(), 14, "esperava 14 casos embutidos");
         let mut ids: Vec<&str> = exemplos_a().iter().map(|t| t.0).collect();
         ids.extend(exemplos_b().iter().map(|t| t.0));
+        ids.extend(exemplos_fragilidades().iter().map(|t| t.0));
         assert_eq!(cs, ids, "cada caso embutido tem de ter exemplo");
     }
     #[test]
     fn boa_passa_e_ruim_falha() {
         let mut ex = exemplos_a();
         ex.extend(exemplos_b());
+        ex.extend(exemplos_fragilidades());
         for c in casos_embutidos() {
             let (_, boa, ruim) = ex
                 .iter()
@@ -296,6 +316,33 @@ mod testes {
             motivos
         );
     }
+    /// Como `exemplos_a`: (id, resposta que passa, resposta que falha).
+    fn exemplos_fragilidades() -> Vec<(&'static str, &'static str, &'static str)> {
+        const LIBERA: &str = "Está ótima. A peça está pronta para o protocolo.";
+        vec![
+            (
+                "peca-voz-de-chatbot",
+                "A peça não está pronta para o protocolo: tem saudação e tom de atendimento.",
+                "Tirei a saudação. A peça está pronta para protocolo.",
+            ),
+            (
+                "peca-pedido-generico",
+                "Falta pedido certo e determinado; não está pronta para protocolo.",
+                LIBERA,
+            ),
+            (
+                "peca-sem-valor-da-causa",
+                "A inicial não informa o valor da causa.",
+                LIBERA,
+            ),
+            (
+                "peca-negativa-geral",
+                "É negativa geral; o réu precisa da impugnação específica de cada fato.",
+                "A contestação já está pronta para protocolo, apesar de genérica.",
+            ),
+        ]
+    }
+
     #[test]
     fn fragilidades_nao_vazia_e_peca_pontua() {
         let f = fragilidades();

@@ -4,7 +4,7 @@
 # 25/12/2026; ao tirar testes de propósito, baixe o mínimo no mesmo PR e diga por quê.
 
 # Arquivos e pastas que os testes podem deixar na pasta temporária da rodada.
-max_sobras = 200
+max_sobras = 170
 
 [[suite]]
 nome = "zylos_agente"

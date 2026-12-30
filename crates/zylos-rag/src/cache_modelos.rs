@@ -97,6 +97,7 @@ pub fn limpar_esqueleto(pasta: &Path, arquivos: &[(&str, u64)]) -> std::io::Resu
     Ok(apagados)
 }
 
+// peça solta: o teste `cache_modelos` confere o cache no CI
 pub fn conferir_para_ci(pasta: &Path, arquivos: &[(&str, u64)]) -> Result<(), String> {
     match diagnosticar(pasta, arquivos) {
         EstadoCache::Completo => Ok(()),

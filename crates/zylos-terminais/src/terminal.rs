@@ -5,6 +5,7 @@ use crate::estado::{Detector, Estado, Manifesto};
 use crate::firme::Firme;
 use crate::marcas::{LeitorDeMarcas, Situacao};
 use crate::saida::Saida;
+use crate::tela::Tela;
 use portable_pty::{native_pty_system, CommandBuilder, MasterPty, PtySize};
 use std::io::{Read, Write};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -13,8 +14,6 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Bytes guardados da saída de cada terminal.
 const LIMITE: usize = 1024 * 1024;
-/// Bytes da cauda usados na detecção de estado.
-const CAUDA: usize = 2048;
 
 /// Pedido de abertura de um terminal.
 pub struct Pedido {
@@ -69,7 +68,7 @@ pub struct Terminal {
     firme: Mutex<Firme>,
     visto: AtomicBool,
     saida: Arc<Mutex<Saida>>,
-    ultimo: Arc<Mutex<Instant>>,
+    tela: Arc<Mutex<Tela>>,
     master: Mutex<Box<dyn MasterPty + Send>>,
     writer: Arc<Mutex<Box<dyn Write + Send>>>,
     killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
@@ -186,7 +185,7 @@ impl Terminal {
             format!("escrever no pty: {e}")
         })?;
         let saida = Arc::new(Mutex::new(Saida::nova(LIMITE)));
-        let ultimo = Arc::new(Mutex::new(Instant::now()));
+        let tela = Arc::new(Mutex::new(Tela::nova(p.linhas, p.colunas)));
         let codigo = Arc::new(Mutex::new(None));
         let terminou = Arc::new(AtomicBool::new(false));
         let situacao = Arc::new(Mutex::new(Situacao::default()));
@@ -215,11 +214,7 @@ impl Terminal {
         std::thread::Builder::new()
             .name(format!("saida-{id}"))
             .spawn({
-                let (s, u, st) = (
-                    Arc::clone(&saida),
-                    Arc::clone(&ultimo),
-                    Arc::clone(&situacao),
-                );
+                let (s, tl, st) = (Arc::clone(&saida), Arc::clone(&tela), Arc::clone(&situacao));
                 move || {
                     let mut r = leitor;
                     let mut leitor_marcas = LeitorDeMarcas::novo("");
@@ -244,7 +239,9 @@ impl Terminal {
                                 s.lock()
                                     .unwrap_or_else(|e| e.into_inner())
                                     .escrever(&buf[..n]);
-                                *u.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
+                                tl.lock()
+                                    .unwrap_or_else(|e| e.into_inner())
+                                    .escrever(&buf[..n]);
                             }
                         }
                     }
@@ -281,7 +278,7 @@ impl Terminal {
             firme: Mutex::new(Firme::novo(Estado::Ocioso)),
             visto: AtomicBool::new(false),
             saida,
-            ultimo,
+            tela,
             situacao,
             master: Mutex::new(par.master),
             writer,
@@ -310,6 +307,11 @@ impl Terminal {
 
     /// Muda o tamanho do PTY para o programa notar o novo tamanho.
     pub fn redimensionar(&self, linhas: u16, colunas: u16) -> Result<(), String> {
+        // Antes do PTY: o programa redesenha logo que sabe do tamanho novo.
+        self.tela
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .redimensionar(linhas, colunas);
         self.master
             .lock()
             .map_err(|_| "master indisponível".to_string())?
@@ -330,26 +332,22 @@ impl Terminal {
             .ler(desde, max)
     }
 
-    /// Estado atual, calculado pela cauda limpa da saída.
+    /// Estado atual, calculado pelo que está escrito no fim da tela.
     pub fn info(&self) -> Info {
-        let (cauda, fim) = {
-            let s = self.saida.lock().unwrap_or_else(|e| e.into_inner());
-            (s.cauda_texto(CAUDA), s.fim())
+        let fim = self.saida.lock().unwrap_or_else(|e| e.into_inner()).fim();
+        let visto_bruto = {
+            let tela = self.tela.lock().unwrap_or_else(|e| e.into_inner());
+            self.detector.estado(
+                tela.fim(),
+                tela.parado_s(),
+                self.terminou.load(Ordering::SeqCst),
+            )
         };
-        let parado_s = self
-            .ultimo
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .elapsed()
-            .as_secs();
         let situacao = self
             .situacao
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .clone();
-        let visto_bruto =
-            self.detector
-                .estado(&cauda, parado_s, self.terminou.load(Ordering::SeqCst));
         let estado = self
             .firme
             .lock()

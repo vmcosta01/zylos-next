@@ -402,6 +402,32 @@ async fn resposta_vazia_lembrada_e_corrigida_conclui() {
     assert_eq!(e.resposta.as_deref(), Some("São 4."));
 }
 
+/// 252: uma resposta que não dá para ler ganha uma nova tentativa; duas seguidas falham.
+#[tokio::test]
+async fn resposta_ilegivel_tenta_mais_uma_vez() {
+    let ilegivel = || {
+        Err(ErroProvedor::RespostaEstranha {
+            motivo: "não é JSON".into(),
+        })
+    };
+    for (respostas, estado) in [
+        (
+            vec![ilegivel(), Ok(texto("São 4."))],
+            EstadoExecucao::Concluida,
+        ),
+        (vec![ilegivel(), ilegivel()], EstadoExecucao::Falhou),
+    ] {
+        let c = Arc::new(Roteiro {
+            respostas: Mutex::new(respostas.into()),
+            ..Default::default()
+        });
+        let a = Agente::novo(c.clone(), Registro::com_embutidas());
+        let e = a.executar(pedido("x"), CancellationToken::new()).await;
+        assert_eq!(e.estado, estado, "{:?}", e.erro);
+        assert_eq!(c.vistos.lock().unwrap().len(), 2);
+    }
+}
+
 #[tokio::test]
 async fn erro_do_provedor_falha_com_mensagem() {
     let c = Arc::new(Roteiro {
@@ -6548,6 +6574,19 @@ async fn argumento_trocado_depois_do_pedido_nao_roda() {
         .await
         .unwrap();
     assert!(envios.lock().unwrap().is_empty());
+    // A conferência do selo, na hora de executar, também barraria: é o registro da decisão que
+    // mostra que a aprovação caiu antes, e por quê.
+    let decisao = e
+        .passos
+        .iter()
+        .find(|p| p.tipo == TipoPasso::Aprovacao)
+        .expect("passo de aprovação");
+    assert_eq!(decisao.detalhe["decisao"], "negada");
+    let motivo = decisao.detalhe["motivo"].as_str().unwrap_or_default();
+    assert!(
+        motivo.contains("os argumentos mudaram depois do pedido"),
+        "{motivo}"
+    );
 }
 
 // ---- F39.99: o que só a pessoa declara ----

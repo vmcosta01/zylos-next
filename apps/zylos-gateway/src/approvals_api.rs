@@ -95,6 +95,7 @@ impl ApprovalsState {
     }
 
     /// Liga a exigência de assinatura com estas chaves (testes e configuração explícita).
+    #[cfg(test)]
     pub fn com_assinatura(mut self, chaves: Vec<String>) -> Self {
         self.assinatura = Some(Arc::new(chaves));
         self

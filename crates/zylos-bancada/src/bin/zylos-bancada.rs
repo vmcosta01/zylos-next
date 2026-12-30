@@ -4,11 +4,14 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
+use zylos_bancada::alarme::Limites;
+use zylos_bancada::alarme_lote;
 use zylos_bancada::aprendizado::{
     julgar_aprendizado, ler_vereditos, para_o_juiz, prova_das_correcoes,
 };
 use zylos_bancada::aula;
 use zylos_bancada::boletim::{Boletim, Versao, LIMITE_DE_QUEDA};
+use zylos_bancada::captura::{capturar, Captura, Pedido};
 use zylos_bancada::conversa_qwen4::Trecho;
 use zylos_bancada::corpus::{ler_corpus, Tarefa};
 use zylos_bancada::correcoes::{aulas_em_jsonl, ler_respostas, Caderno, Plano, Resposta};
@@ -16,6 +19,7 @@ use zylos_bancada::freio::{impressao_do_treino, Decisao, Freio, Receita};
 use zylos_bancada::margem::{julgar_ganho, medir_margem, Margem};
 use zylos_bancada::medicao::{Alvo, Medida};
 use zylos_bancada::prova::{corrigir, impressao_do_corpus, Condicoes, Correcao};
+use zylos_bancada::rascunho::{self, Variacao};
 use zylos_bancada::relatorio::resumir;
 use zylos_bancada::segredo;
 use zylos_bancada::troca::Vitrine;
@@ -113,6 +117,79 @@ enum Comando {
     /// Mostra e troca a versão do modelo que está valendo (84.6)
     #[command(subcommand)]
     Versao(ComandoVersao),
+    /// Guarda as respostas do modelo palavra por palavra e confere se cada conversa começa limpa (81.2, 81.3)
+    Capturar(ArgsCapturar),
+    /// Compara duas capturas: diz se a mudança no motor piorou o modelo (81.2)
+    Alarme {
+        #[arg(long)]
+        antes: PathBuf,
+        #[arg(long)]
+        depois: PathBuf,
+    },
+    /// Rascunho rápido: se piorou e se vale ligá-lo (81.5)
+    #[command(subcommand)]
+    Rascunho(ComandoRascunho),
+}
+
+#[derive(clap::Args)]
+struct ArgsCapturar {
+    #[arg(long)]
+    endereco: String,
+    #[arg(long)]
+    modelo: String,
+    /// Nome da variável de ambiente com a chave (nunca a chave em si)
+    #[arg(long)]
+    chave_env: Option<String>,
+    #[arg(long)]
+    corpus: PathBuf,
+    /// Nome desta versão do motor ou do modelo
+    #[arg(long)]
+    rotulo: String,
+    #[arg(long, default_value = "0")]
+    enchimentos: String,
+    /// Repetições sem a lista de palavras prováveis, que medem a velocidade
+    #[arg(long, default_value_t = 3)]
+    rodadas: u32,
+    #[arg(long, default_value_t = 128)]
+    max_palavras: u32,
+    #[arg(long)]
+    limite: Option<usize>,
+    /// Deixa o servidor reaproveitar o começo da conversa, como no uso de verdade
+    #[arg(long)]
+    com_cache: bool,
+    /// Número do processo do servidor, para medir a memória
+    #[arg(long)]
+    pid: Option<u32>,
+    #[arg(long)]
+    saida: PathBuf,
+}
+
+#[derive(Subcommand)]
+enum ComandoRascunho {
+    /// Mede a variação normal entre capturas de versões equivalentes
+    Variacao {
+        #[arg(long = "captura", required = true)]
+        capturas: Vec<PathBuf>,
+        #[arg(long)]
+        saida: PathBuf,
+    },
+    /// Diz se a fração aproveitada caiu mais que a variação normal
+    Conferir {
+        #[arg(long)]
+        antes: PathBuf,
+        #[arg(long)]
+        depois: PathBuf,
+        /// Arquivo gravado por `rascunho variacao`
+        #[arg(long)]
+        variacao: Option<PathBuf>,
+    },
+    /// Diz se vale ligar o rascunho, pela velocidade, em cada tamanho de contexto
+    Ligar {
+        #[arg(long)]
+        sem: PathBuf,
+        #[arg(long)]
+        com: PathBuf,
+    },
 }
 
 #[derive(Subcommand)]
@@ -431,10 +508,22 @@ struct ArgsMedir {
     saida: PathBuf,
 }
 
+fn ler_chave(variavel: Option<&str>) -> Result<Option<String>, String> {
+    variavel
+        .map(|nome| std::env::var(nome).map_err(|_| format!("a variável {nome} não está definida")))
+        .transpose()
+}
+
+fn cliente_http() -> Result<zylos_pensar::reqwest::Client, String> {
+    zylos_pensar::reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(1800))
+        .build()
+        .map_err(|e| format!("não deu para criar o cliente HTTP: {e}"))
+}
+
 /// Roda o subcomando `medir`: grava cada `Medida` em JSONL assim que ela termina.
 async fn cmd_medir(args: &ArgsMedir) -> Result<(), String> {
     use std::io::Write;
-    use std::time::Duration;
     let enchimentos = lista_usize(&args.enchimentos)?;
     if enchimentos.is_empty() {
         return Err("informe ao menos um enchimento".to_string());
@@ -463,12 +552,7 @@ async fn cmd_medir(args: &ArgsMedir) -> Result<(), String> {
     if tarefas.is_empty() {
         return Err("o corpus não tem tarefas para essas categorias".to_string());
     }
-    let chave = match args.chave_env.as_deref() {
-        Some(nome) => Some(
-            std::env::var(nome).map_err(|_| format!("a variável {} não está definida", nome))?,
-        ),
-        None => None,
-    };
+    let chave = ler_chave(args.chave_env.as_deref())?;
     let alvo = Alvo {
         endereco: args.endereco.clone(),
         modelo: args.modelo.clone(),
@@ -476,10 +560,7 @@ async fn cmd_medir(args: &ArgsMedir) -> Result<(), String> {
         temperatura: args.temperatura,
         semente: args.semente,
     };
-    let cliente = zylos_pensar::reqwest::Client::builder()
-        .timeout(Duration::from_secs(1800))
-        .build()
-        .map_err(|e| format!("não deu para criar o cliente HTTP: {e}"))?;
+    let cliente = cliente_http()?;
     let caminho = std::path::Path::new(&args.saida);
     let mut arquivo = std::fs::OpenOptions::new()
         .create(true)
@@ -581,6 +662,101 @@ async fn rodar(comando: Comando) -> Result<bool, String> {
         Comando::Segredo(comando) => cmd_segredo(comando),
         Comando::Freio(comando) => cmd_freio(comando),
         Comando::Versao(comando) => cmd_versao(comando),
+        Comando::Capturar(args) => cmd_capturar(&args).await,
+        Comando::Alarme { antes, depois } => {
+            let (antes, depois) = (Captura::abrir(&antes)?, Captura::abrir(&depois)?);
+            let laudo = alarme_lote::conferir(&antes, &depois, &Limites::default())?;
+            println!("{}", laudo.em_markdown());
+            Ok(laudo.aprovado())
+        }
+        Comando::Rascunho(comando) => cmd_rascunho(comando),
+    }
+}
+
+/// Devolve se todas as conversas começaram limpas.
+async fn cmd_capturar(args: &ArgsCapturar) -> Result<bool, String> {
+    let mut tarefas = ler_corpus(&ler_arquivo(&args.corpus)?)?;
+    tarefas.truncate(args.limite.unwrap_or(usize::MAX));
+    let alvo = Alvo {
+        endereco: args.endereco.clone(),
+        modelo: args.modelo.clone(),
+        chave: ler_chave(args.chave_env.as_deref())?,
+        temperatura: 0.0,
+        semente: 7,
+    };
+    let pedido = Pedido {
+        alvo: &alvo,
+        tarefas: &tarefas,
+        enchimentos: &lista_usize(&args.enchimentos)?,
+        rodadas: args.rodadas,
+        max_palavras: args.max_palavras,
+        com_cache: args.com_cache,
+        pid: args.pid,
+    };
+    let captura = capturar(&cliente_http()?, &args.rotulo, &pedido).await?;
+    captura.gravar(&args.saida)?;
+    let mut limpa = true;
+    for p in &captura.perguntas {
+        for sobra in &p.sobras {
+            limpa = false;
+            println!(
+                "{} (contexto {}): a resposta mudou na rodada {}, a partir da palavra {}.",
+                p.tarefa, p.enchimento_tokens, sobra.rodada, sobra.palavra
+            );
+        }
+    }
+    if limpa {
+        println!(
+            "Conversa limpa: {} perguntas repetidas deram a mesma resposta.",
+            captura.perguntas.len()
+        );
+    } else {
+        println!("Reprovado: a mesma pergunta mudou de resposta em outra conversa.");
+    }
+    Ok(limpa)
+}
+
+fn cmd_rascunho(comando: ComandoRascunho) -> Result<bool, String> {
+    match comando {
+        ComandoRascunho::Variacao { capturas, saida } => {
+            let capturas = capturas
+                .iter()
+                .map(|caminho| Captura::abrir(caminho))
+                .collect::<Result<Vec<_>, _>>()?;
+            let variacao = rascunho::medir_variacao(&capturas)?;
+            let json = serde_json::to_string_pretty(&variacao).map_err(|e| e.to_string())?;
+            gravar_arquivo(&saida, &json)?;
+            println!(
+                "Variação normal: {:.1} pontos por pergunta, em {} perguntas.",
+                variacao.desvio * 100.0,
+                variacao.perguntas
+            );
+            Ok(true)
+        }
+        ComandoRascunho::Conferir {
+            antes,
+            depois,
+            variacao,
+        } => {
+            let variacao: Option<Variacao> = variacao
+                .map(|caminho| {
+                    serde_json::from_str(&ler_arquivo(&caminho)?)
+                        .map_err(|e| format!("variação inválida em {}: {e}", caminho.display()))
+                })
+                .transpose()?;
+            let aceitacao = rascunho::conferir_aceitacao(
+                &Captura::abrir(&antes)?,
+                &Captura::abrir(&depois)?,
+                variacao.as_ref(),
+            )?;
+            println!("{}", aceitacao.em_markdown());
+            Ok(aceitacao.aprovado())
+        }
+        ComandoRascunho::Ligar { sem, com } => {
+            let decisoes = rascunho::decidir(&Captura::abrir(&sem)?, &Captura::abrir(&com)?)?;
+            println!("{}", rascunho::decisoes_em_markdown(&decisoes));
+            Ok(true)
+        }
     }
 }
 

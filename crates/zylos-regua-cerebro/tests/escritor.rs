@@ -293,7 +293,7 @@ async fn nota_da_pessoa_nao_muda_e_fonte_que_se_corrige_corrige_a_pagina() {
     let nota = c.cerebro.criar(&nota).unwrap();
     let mut fonte = Fonte {
         id: "nota/a (1)".into(),
-        titulo: "a".into(),
+        titulo: "Resumo de todos".into(),
         data: "2026-05-01".into(),
         cliente: None,
         texto: "O aluguel é de 5.000 reais. A multa é de 10 por cento.".into(),
@@ -422,4 +422,276 @@ async fn fato_com_outro_sentido_nao_entra_e_sem_conferencia_nada_entra() {
         .map(|f| f.texto)
         .collect();
     assert_eq!(fatos, [COPIA, CERTO]);
+}
+
+/// Põe tudo na página que lhe mandarem, como o modelo de verdade fez no PC (defeito 257).
+struct Trocado(&'static str, Tipo);
+
+#[async_trait]
+impl Redator for Trocado {
+    fn custo_maximo(&self, _: &Fonte) -> f64 {
+        0.0
+    }
+
+    async fn propor(&self, f: &Fonte, paginas: &[String]) -> Result<Rascunho, Falha> {
+        for p in paginas {
+            assert!(f.texto.contains(p.as_str()), "{p} não é desta fonte");
+        }
+        let fato = f.texto.trim_end_matches('.');
+        Ok(Rascunho {
+            propostas: vec![Proposta {
+                pagina: self.0.into(),
+                tipo: self.1,
+                fato: fato.into(),
+                trecho: fato.into(),
+            }],
+            custo_usd: 0.0,
+        })
+    }
+}
+
+#[tokio::test]
+async fn fato_de_uma_empresa_nao_vai_para_a_pagina_de_outra() {
+    // Fonte, página pedida, tipo e se o fato entra.
+    let casos = [
+        (
+            "A Granja Boa Vista entrega ovos às terças.",
+            "Granja Boa Vista",
+            Tipo::Empresa,
+            true,
+        ),
+        (
+            "A Gráfica Pena Azul cobrou 3.000 reais.",
+            "Granja Boa Vista",
+            Tipo::Empresa,
+            false,
+        ),
+        // Com outro tipo a página é a mesma.
+        (
+            "A Gráfica Pena Azul cobrou 3.100 reais.",
+            "Granja Boa Vista",
+            Tipo::Assunto,
+            false,
+        ),
+        (
+            "A Gráfica Pena Azul cobrou 3.200 reais.",
+            "Gráfica Pena Azul",
+            Tipo::Empresa,
+            true,
+        ),
+        (
+            "A Gráfica Lua Azul cobrou 900 reais.",
+            "Gráfica Pena Azul",
+            Tipo::Empresa,
+            false,
+        ),
+        (
+            "A Gráfica Pena Azul cobrou 500 reais da Granja Boa Vista.",
+            "Granja Boa Vista",
+            Tipo::Empresa,
+            true,
+        ),
+        (
+            "Os ovos subiram para 20 reais.",
+            "Preço dos ovos",
+            Tipo::Assunto,
+            true,
+        ),
+        (
+            "O aumento veio em maio de 2026.",
+            "Preço dos ovos",
+            Tipo::Assunto,
+            true,
+        ),
+    ];
+    let c = cena(&[]);
+    for (i, (texto, pagina, tipo, entra)) in casos.into_iter().enumerate() {
+        let fonte = Fonte {
+            id: format!("nota/{i}"),
+            titulo: format!("Nota {i}"),
+            data: "2026-05-01".into(),
+            cliente: None,
+            texto: texto.into(),
+            escrito_em: vec![],
+        };
+        c.escritor.enfileirar(&fonte).unwrap();
+        let trocado = Trocado(pagina, tipo);
+        let r = c.escritor.rodar(&trocado, &c.copista, 1.0, HOJE);
+        let r = r.await.unwrap();
+        assert_eq!(
+            (r.fatos, r.recusados),
+            (usize::from(entra), usize::from(!entra)),
+            "{texto}"
+        );
+    }
+}
+
+/// Cada fato na página pedida, com o tipo dela.
+struct NaPagina(Vec<(&'static str, Tipo, &'static str)>);
+
+#[async_trait]
+impl Redator for NaPagina {
+    fn custo_maximo(&self, _: &Fonte) -> f64 {
+        0.0
+    }
+
+    async fn propor(&self, _: &Fonte, _: &[String]) -> Result<Rascunho, Falha> {
+        let propostas = self.0.iter().map(|(pagina, tipo, fato)| Proposta {
+            pagina: (*pagina).into(),
+            tipo: *tipo,
+            fato: (*fato).into(),
+            trecho: (*fato).into(),
+        });
+        Ok(Rascunho {
+            propostas: propostas.collect(),
+            custo_usd: 0.0,
+        })
+    }
+}
+
+/// A fonte cita os dois, e o último fato, que é de um, vai para a página do outro.
+#[tokio::test]
+async fn com_dois_donos_na_fonte_cada_fato_fica_no_seu() {
+    use Tipo::{Empresa, Pessoa};
+    let casos = [
+        [
+            (
+                "Viveiro Lua Nova",
+                Empresa,
+                "O Viveiro Lua Nova vende mudas",
+            ),
+            (
+                "Oficina Roda Certa",
+                Empresa,
+                "A Oficina Roda Certa abre às 8 horas",
+            ),
+            (
+                "Viveiro Lua Nova",
+                Empresa,
+                "A Oficina Roda Certa cobrou 700 reais",
+            ),
+        ],
+        [
+            ("Alfa", Empresa, "A Alfa vende tinta"),
+            (
+                "Alfa Engenharia Ltda",
+                Empresa,
+                "A Alfa Engenharia faz pontes",
+            ),
+            ("Alfa", Empresa, "A Alfa Engenharia cobrou 700 reais"),
+        ],
+        [
+            ("Maria Lima", Pessoa, "Maria Lima mora em Vitória"),
+            ("Maria Souza", Pessoa, "Maria Souza mora em Serra"),
+            ("Maria Lima", Pessoa, "Maria Souza deve 700 reais"),
+        ],
+    ];
+    for fatos in casos {
+        let texto: Vec<&str> = fatos.iter().map(|f| f.2).collect();
+        let c = cena(&[Fonte {
+            id: "nota/dois".into(),
+            titulo: "Dois".into(),
+            data: "2026-05-01".into(),
+            cliente: None,
+            texto: texto.join(". "),
+            escrito_em: vec![],
+        }]);
+        let redator = NaPagina(fatos.to_vec());
+        let r = c.escritor.rodar(&redator, &c.copista, 1.0, HOJE);
+        let r = r.await.unwrap();
+        assert_eq!((r.fatos, r.recusados), (2, 1), "{fatos:?}");
+        assert!(c.paginas().iter().all(|p| !p.corpo.contains("700")));
+    }
+}
+
+/// O primeiro nome serve quando não há outra pessoa no fato.
+#[tokio::test]
+async fn fato_da_ana_sobre_a_empresa_fica_na_ana() {
+    let fatos = vec![
+        (
+            "Gráfica Pena Azul",
+            Tipo::Empresa,
+            "A Gráfica Pena Azul imprime livros",
+        ),
+        (
+            "Ana Lima",
+            Tipo::Pessoa,
+            "Ana trabalha na Gráfica Pena Azul",
+        ),
+    ];
+    let c = cena(&[Fonte {
+        id: "nota/ana".into(),
+        titulo: "Ana Lima".into(),
+        data: "2026-05-01".into(),
+        cliente: None,
+        texto: format!("{}. {}.", fatos[0].2, fatos[1].2),
+        escrito_em: vec![],
+    }]);
+    let redator = NaPagina(fatos);
+    let r = c.escritor.rodar(&redator, &c.copista, 1.0, HOJE);
+    assert_eq!(r.await.unwrap().fatos, 2);
+}
+
+/// "Gráfica Pena Azul" e "Gráfica Pena Azul Ltda" são a mesma: nenhum fato se perde.
+#[tokio::test]
+async fn o_nome_com_ltda_nao_vira_outro_dono() {
+    let fatos = vec![
+        (
+            "Gráfica Pena Azul Ltda",
+            Tipo::Empresa,
+            "A Gráfica Pena Azul imprime livros",
+        ),
+        (
+            "Gráfica Pena Azul",
+            Tipo::Empresa,
+            "A Gráfica Pena Azul abre às 8 horas",
+        ),
+    ];
+    let c = cena(&[Fonte {
+        id: "nota/grafica".into(),
+        titulo: "Gráfica".into(),
+        data: "2026-05-01".into(),
+        cliente: None,
+        texto: format!("{}. {}.", fatos[0].2, fatos[1].2),
+        escrito_em: vec![],
+    }]);
+    let redator = NaPagina(fatos);
+    let r = c.escritor.rodar(&redator, &c.copista, 1.0, HOJE);
+    assert_eq!(r.await.unwrap().fatos, 2);
+}
+
+/// O modelo escreve o nome no fato, e o trecho dele só diz "a granja" (defeito 257).
+#[tokio::test]
+async fn a_pagina_da_empresa_nasce_com_o_nome_por_extenso() {
+    struct Modelo;
+    #[async_trait]
+    impl Redator for Modelo {
+        fn custo_maximo(&self, _: &Fonte) -> f64 {
+            0.0
+        }
+        async fn propor(&self, _: &Fonte, _: &[String]) -> Result<Rascunho, Falha> {
+            Ok(Rascunho {
+                propostas: vec![Proposta {
+                    pagina: "Granja Boa Vista".into(),
+                    tipo: Tipo::Empresa,
+                    fato: "A Granja Boa Vista entrega 300 dúzias de ovos por semana.".into(),
+                    trecho: "A granja entrega 300 dúzias de ovos por semana.".into(),
+                }],
+                custo_usd: 0.0,
+            })
+        }
+    }
+    let c = cena(&[Fonte {
+        id: "nota/granja".into(),
+        titulo: "Visita".into(),
+        data: "2026-11-05".into(),
+        cliente: None,
+        texto: "Visitei a Granja Boa Vista. O dono é Otávio Remo. \
+                A granja entrega 300 dúzias de ovos por semana."
+            .into(),
+        escrito_em: vec![],
+    }]);
+    let r = c.escritor.rodar(&Modelo, &c.copista, 1.0, HOJE);
+    assert_eq!(r.await.unwrap().fatos, 1);
+    assert_eq!(c.paginas()[0].titulo, "Granja Boa Vista");
 }

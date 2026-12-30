@@ -12,7 +12,7 @@ A tela nunca recebe HTML do mod: o mod devolve uma descrição em JSON e o cockp
 Para instalar um mod de um catálogo assinado, siga estes passos:
 
 1. Abra o terminal e rode `zylos-cli mods catalogo` para ver os mods das fontes de `mods-fontes.toml` (ou `zylos-cli mods catalogo <arquivo>` para um arquivo local). Sem arquivo, mostra todas as fontes, da maior prioridade para a menor.
-2. Rode `zylos-cli mods instalar <nome>` para instalar ou atualizar o mod (sem `--catalogo`, procura nas fontes; de fonte comunitária, pede confirmação). Com arquivo local, use `zylos-cli mods instalar <nome> --catalogo <arquivo>`.
+2. Rode `zylos-cli mods instalar <nome>` para instalar ou atualizar o mod (sem `--catalogo`, procura nas fontes; de fonte comunitária, pede confirmação; atualização que pede permissão nova também pergunta). Com arquivo local, use `zylos-cli mods instalar <nome> --catalogo <arquivo>`.
 3. Depois da instalação ou atualização, o mod só roda quando você aprovar as permissões. Rode `zylos-cli mods aprovar <pasta>` e revise as permissões antes de aprovar (use `--sim` para aprovar sem perguntar).
 4. Para ver os mods instalados e seus status, rode `zylos-cli mods listar`.
 
@@ -96,7 +96,7 @@ Estilos de resposta são arquivos Markdown com cabeçalho TOML entre `+++`. O co
 
 Um catálogo é um arquivo JSON assinado (assinatura ao lado, em `<arquivo>.assinatura.json`, nome de assinatura `catalogo-mods`). Só vale com uma chave listada em `<casa>/mods-chaves.txt`.
 
-`zylos-cli mods catalogo <arquivo>` mostra o que há e o que mudou (inclusive permissões novas). `zylos-cli mods instalar <nome> --catalogo <arquivo>` baixa por HTTPS, confere cada sha256 e troca a pasta de uma vez. Sem `--catalogo`, procura nas fontes; de fonte comunitária, pede confirmação. Depois da instalação ou atualização, o mod só roda quando você aprovar as permissões.
+`zylos-cli mods catalogo <arquivo>` mostra o que há e o que mudou (inclusive permissões novas). `zylos-cli mods instalar <nome> --catalogo <arquivo>` baixa por HTTPS, confere cada sha256 e troca a pasta de uma vez. Atualização que pede permissão nova mostra o que mudou e espera o seu sim; sem ele, a versão instalada continua como estava (`--aceitar-permissoes` responde sem perguntar). Sem `--catalogo`, procura nas fontes; de fonte comunitária, pede confirmação. Depois da instalação ou atualização, o mod só roda quando você aprovar as permissões.
 
 ### Comandos nos canais
 
@@ -123,7 +123,7 @@ Mods do projeto vencem os do usuário. Recursos nativos podem ser desligados com
 
 Um mod em uso não troca no meio da execução: recarregar ou atualizar não muda a execução que já está rodando. O gerente fixa a versão em `Gerente::fixar` em `crates/zylos-mods/src/gerente.rs`.
 
-O catálogo só vale com uma chave listada em `<casa>/mods-chaves.txt`. A instalação baixa por HTTPS, confere cada sha256 e troca a pasta de uma vez. Depois da instalação ou atualização, o mod só roda quando você aprovar as permissões.
+O catálogo só vale com uma chave listada em `<casa>/mods-chaves.txt`. A instalação baixa por HTTPS, confere cada sha256 e troca a pasta de uma vez. Atualização que pede permissão nova mostra o que mudou e espera o seu sim; sem ele, a versão instalada continua como estava (`--aceitar-permissoes` responde sem perguntar). Depois da instalação ou atualização, o mod só roda quando você aprovar as permissões.
 
 Telas declarativas têm limites rígidos: 30 blocos, 2000 caracteres por texto, 100 itens, 10 colunas, 200 linhas, 500 pontos, 8 botões. `acao` só com `[a-z0-9_-]`, até 40 caracteres. Campos desconhecidos são recusados.
 

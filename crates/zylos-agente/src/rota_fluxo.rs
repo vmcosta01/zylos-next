@@ -330,6 +330,16 @@ mod testes {
     }
 
     #[test]
+    fn pedido_de_corrigir_a_tela_nao_vira_fluxo() {
+        // O texto do botão "Pedir ao bot para corrigir" (`tela_viva.rs`, no cockpit).
+        let r = so_mensagem(
+            "A tela leu campos que a ferramenta não devolveu:\n\n> `q.execucao` (q)\n\n\
+             Chame a ferramenta de novo, veja os campos certos e corrija a tela.",
+        );
+        assert_eq!((r.fluxo, r.origem), (Fluxo::Ideia, Origem::Padrao));
+    }
+
+    #[test]
     fn execucao_por_palavra_pede_confirmacao_e_por_comando_nao() {
         let r = so_mensagem("pode executar agora!");
         assert_eq!(r.fluxo, Fluxo::Execucao);

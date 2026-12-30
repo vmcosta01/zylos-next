@@ -20,7 +20,8 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use axum::extract::{Path, Query, State};
+use axum::extract::rejection::JsonRejection;
+use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -36,6 +37,8 @@ use crate::identidade::Identidade;
 
 /// O maior documento aceito pela API (depois de decodificar).
 pub(crate) const MAX_DOCUMENTO: usize = 30 * 1024 * 1024;
+/// O maior corpo do pedido: em base64 o arquivo cresce um terço, e sobra 1 MB para o resto.
+const MAX_CORPO: usize = MAX_DOCUMENTO / 3 * 4 + 1024 * 1024;
 /// Quantas páginas de um rastreamento entram de uma vez.
 const MAX_PAGINAS: usize = 5000;
 
@@ -126,7 +129,9 @@ pub fn rotas() -> Router<ExecucoesState> {
         )
         .route(
             "/documentos/colecoes/:col/documentos",
-            post(post_documento).delete(delete_documento),
+            post(post_documento)
+                .layer(DefaultBodyLimit::max(MAX_CORPO))
+                .delete(delete_documento),
         )
         .route("/documentos/colecoes/:col/buscar", post(post_buscar))
         .route("/documentos/colecoes/:col/pedacos", get(get_pedacos))
@@ -143,6 +148,15 @@ fn invalido(m: impl Into<String>) -> Response {
         "pedido-invalido",
         "Pedido inválido",
         m.into(),
+    )
+}
+
+fn grande_demais() -> Response {
+    problema_simples(
+        StatusCode::PAYLOAD_TOO_LARGE,
+        "documento-grande",
+        "Documento grande demais",
+        format!("o limite é {} MB", MAX_DOCUMENTO / 1024 / 1024),
     )
 }
 
@@ -262,14 +276,15 @@ async fn post_documento(
     State(st): State<Areas>,
     quem: Identidade,
     Path(col): Path<String>,
-    corpo: Json<Value>,
+    corpo: Result<Json<NovoDocumento>, JsonRejection>,
 ) -> Response {
     if !quem.pode_executar() {
         return sem_permissao();
     }
-    let d: NovoDocumento = match serde_json::from_value(corpo.0) {
-        Ok(d) => d,
-        Err(e) => return invalido(e.to_string()),
+    let d = match corpo {
+        Ok(Json(d)) => d,
+        Err(e) if e.status() == StatusCode::PAYLOAD_TOO_LARGE => return grande_demais(),
+        Err(e) => return invalido(e.body_text()),
     };
     let bytes = match (&d.texto, &d.base64) {
         (Some(t), None) => t.clone().into_bytes(),
@@ -280,12 +295,7 @@ async fn post_documento(
         _ => return invalido("mande `texto` ou `base64` (um dos dois)"),
     };
     if bytes.len() > MAX_DOCUMENTO {
-        return problema_simples(
-            StatusCode::PAYLOAD_TOO_LARGE,
-            "documento-grande",
-            "Documento grande demais",
-            format!("o limite é {} MB", MAX_DOCUMENTO / 1024 / 1024),
-        );
+        return grande_demais();
     }
     if let Some(r) = nome_ruim(&[&col, &d.nome]) {
         return r;

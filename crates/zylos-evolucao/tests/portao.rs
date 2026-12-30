@@ -5,6 +5,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use async_trait::async_trait;
+use zylos_evolucao::modos::{rodar, ModoLaco};
+use zylos_evolucao::orcamento::{OrcamentoDiario, OrcamentoLaco};
 use zylos_evolucao::portao::{
     avaliar, decidir, Avaliador, AvaliadorIndisponivel, Candidato, CasoAval, Decisao, Laco, Placar,
     Regras, Rodagem, Superficie,
@@ -527,4 +529,28 @@ async fn anti_sorte_ligado_exige_ganho_tambem_na_fatia_separada() {
         .await
         .unwrap();
     assert!(matches!(d, Decisao::Aceito { .. }), "{d:?}");
+
+    // 271: o laço do gateway decide por `modos`, e a regra vale lá também.
+    let d = tempfile::tempdir().unwrap();
+    let hoje = chrono::Utc::now().date_naive();
+    let diario = OrcamentoDiario::abrir(d.path().join("gasto.json"), 10.0).unwrap();
+    for modo in [ModoLaco::Paralelo, ModoLaco::Sequencial] {
+        for (regras, aceitos) in [(&r, 0), (&sem, 1)] {
+            let mut orc = OrcamentoLaco::abrir(&diario, 1.0, hoje).unwrap();
+            let res = rodar(
+                modo,
+                &t,
+                &[candidato("so_alvo")],
+                &casos,
+                3,
+                &mut Laco::default(),
+                regras,
+                &mut orc,
+                0.0,
+                &mut |_| {},
+            )
+            .await;
+            assert_eq!(res.aceitos.len(), aceitos, "{modo:?}: {:?}", res.decisoes);
+        }
+    }
 }
