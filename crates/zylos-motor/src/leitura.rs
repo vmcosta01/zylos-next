@@ -165,7 +165,7 @@ fn ler_bloco(
             // Na escrita, adivinha os especialistas da próxima camada e já pede a leitura
             // deles, como em `tronco::passo`. Num bloco seriam quase todos.
             if let ([x], Some(proxima)) = (xs, m.camadas.get(idx + 1)) {
-                proxima.moe.adiantar(x)?;
+                proxima.moe.adiantar(x, tarefas)?;
             }
             camada.moe.aplicar_lote_com(xs, tarefas)
         })?;

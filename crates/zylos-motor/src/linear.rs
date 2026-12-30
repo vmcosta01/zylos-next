@@ -7,7 +7,11 @@ use crate::paralelo;
 use crate::passada::{ErroPassada, MatrizQ4k};
 
 /// Menor pedaço de matriz que compensa mandar para outra linha de execução, em pesos.
-const PESOS_POR_PARTE: usize = 128 * 1024;
+const PESOS_POR_PARTE: usize = 32 * 1024;
+
+/// Pedaços por linha de execução numa matriz dividida: um núcleo lento, ou ocupado com outro
+/// programa, fica com menos pedaços em vez de atrasar todos.
+const PEDACOS_POR_TAREFA: usize = 4;
 
 /// Uma projeção linear: pesos em `f32` ou quantizados em Q4K.
 #[derive(Clone, Debug)]
@@ -144,13 +148,14 @@ impl Linear {
                 return self.matmat(xs);
             }
         }
-        let partes = tarefas.min(self.linhas() * self.colunas() / PESOS_POR_PARTE);
+        let partes =
+            (tarefas * PEDACOS_POR_TAREFA).min(self.linhas() * self.colunas() / PESOS_POR_PARTE);
         if xs.len() >= tarefas || partes <= 1 {
             return paralelo::em_partes(xs, tarefas, |xs| self.matmat(xs));
         }
         let por_parte = self.linhas().div_ceil(partes);
         let inicios: Vec<usize> = (0..self.linhas()).step_by(por_parte).collect();
-        let pedacos = paralelo::por_indice(inicios.len(), partes, |i| {
+        let pedacos = paralelo::por_indice(inicios.len(), tarefas, |i| {
             let fim = (inicios[i] + por_parte).min(self.linhas());
             self.matmat_linhas(xs, inicios[i]..fim)
         })?;

@@ -156,7 +156,7 @@ fn rodar(
             // Pede já a leitura dos especialistas prováveis da próxima camada.
             if let Some(proxima) = m.camadas.get(idx + 1) {
                 for x in xs {
-                    proxima.moe.adiantar(x)?;
+                    proxima.moe.adiantar(x, tarefas)?;
                 }
             }
             camada.moe.aplicar_lote_com(xs, tarefas)

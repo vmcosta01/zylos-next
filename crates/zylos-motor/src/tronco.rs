@@ -231,7 +231,7 @@ pub fn rodar_camada(
     // pede que sejam lidos do disco enquanto este MoE e a próxima mistura
     // são calculados (RouterLookahead do Tundra). Só muda o cache.
     if let Some(p) = proxima {
-        p.moe.adiantar(&cur)?;
+        p.moe.adiantar(&cur, 1)?;
     }
     let ffn = camada.moe.aplicar(&cur)?;
     hiperconexoes::combinar_saida(res_hc, &ffn, &inject, hc, dim)?;

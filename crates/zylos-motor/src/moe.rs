@@ -11,6 +11,9 @@ use crate::paralelo;
 use crate::passada::{ErroPassada, MatrizQ4k};
 
 /// Quantos especialistas que faltam são pedidos ao disco de cada vez.
+/// Linhas do roteador que uma linha de execução calcula por vez.
+const LINHAS_DO_ROTEADOR: usize = 4 * feixe::FEIXE;
+
 const ADIANTAR_POR_VEZ: usize = 8;
 
 /// Corte de especialistas (arXiv 2609.04575): `(k1, k2)` empacotados; 0 = desligado.
@@ -297,6 +300,11 @@ impl CamadaMoeQ4k {
     /// `p_i / max(soma dos p escolhidos, 2^-14)`. `x` de tamanho diferente de `dim`
     /// dá erro.
     pub fn escolher(&self, x: &[f32]) -> Result<Vec<(usize, f32)>, ErroPassada> {
+        self.escolher_com(x, 1)
+    }
+
+    /// [`Self::escolher`] com até `tarefas` linhas de execução e o mesmo resultado, bit a bit.
+    fn escolher_com(&self, x: &[f32], tarefas: usize) -> Result<Vec<(usize, f32)>, ErroPassada> {
         if x.len() != self.dim {
             return Err(ErroPassada::Tamanho {
                 esperado: self.dim,
@@ -304,24 +312,31 @@ impl CamadaMoeQ4k {
             });
         }
         let n = self.especialistas.quantos();
-        let mut logits = vec![0.0f32; n];
-        feixe::produtos(
-            x,
-            |i| &self.roteador[i * self.dim..(i + 1) * self.dim],
-            &mut logits,
-        );
+        let logits = paralelo::por_indice(n.div_ceil(LINHAS_DO_ROTEADOR), tarefas, |parte| {
+            let inicio = parte * LINHAS_DO_ROTEADOR;
+            let linhas = &self.roteador[inicio * self.dim..];
+            let mut logits = vec![0.0f32; LINHAS_DO_ROTEADOR.min(n - inicio)];
+            feixe::produtos(x, |i| &linhas[i * self.dim..], &mut logits);
+            Ok(logits)
+        })?
+        .concat();
         let maximo = logits.iter().copied().fold(f32::NEG_INFINITY, f32::max);
         let mut probs: Vec<f32> = logits.iter().map(|l| (l - maximo).exp()).collect();
         let soma = probs.iter().sum::<f32>();
         for p in &mut probs {
             *p /= soma;
         }
-        let mut ordem: Vec<usize> = (0..n).collect();
-        ordem.sort_by(|&a, &b| probs[b].total_cmp(&probs[a]).then_with(|| a.cmp(&b)));
         let (k, k_soma) = match cortar_especialistas() {
             Some((k1, k2)) if k1 < self.k => (k1, k2.max(k1).min(n)),
             _ => (self.k, self.k),
         };
+        // Basta ordenar os primeiros: ninguém olha o resto.
+        let mut ordem: Vec<usize> = (0..n).collect();
+        let antes = |&a: &usize, &b: &usize| probs[b].total_cmp(&probs[a]).then(a.cmp(&b));
+        if k_soma < n {
+            ordem.select_nth_unstable_by(k_soma, antes);
+        }
+        ordem[..k_soma].sort_unstable_by(antes);
         let escolhidos = &ordem[..k];
         let soma_escolhidos: f32 = ordem[..k_soma].iter().map(|&i| probs[i]).sum();
         let denominador = soma_escolhidos.max(2f32.powi(-14));
@@ -340,8 +355,8 @@ impl CamadaMoeQ4k {
     /// Adivinha os especialistas desta camada a partir de `x` (o estado da
     /// camada anterior, como o RouterLookahead do Tundra) e pede à fonte que
     /// os leia antes. Não muda nenhum resultado: só o que já está no cache.
-    pub fn adiantar(&self, x: &[f32]) -> Result<(), ErroPassada> {
-        let escolhidos = self.escolher(x)?;
+    pub fn adiantar(&self, x: &[f32], tarefas: usize) -> Result<(), ErroPassada> {
+        let escolhidos = self.escolher_com(x, tarefas)?;
         let indices: Vec<usize> = escolhidos.iter().map(|&(i, _)| i).collect();
         self.especialistas.adiantar(&indices);
         Ok(())
@@ -423,8 +438,12 @@ impl CamadaMoeQ4k {
         xs: &[&[f32]],
         tarefas: usize,
     ) -> Result<Vec<Vec<f32>>, ErroPassada> {
-        let escolhas = paralelo::em_partes(xs, tarefas, |parte| {
-            parte.iter().map(|x| self.escolher(x)).collect()
+        // Com poucas palavras, divide a conta de cada uma; com muitas, as palavras.
+        let na_fila = xs.len() < tarefas;
+        let (por_palavra, na_conta) = if na_fila { (1, tarefas) } else { (tarefas, 1) };
+        let escolhas = paralelo::em_partes(xs, por_palavra, |parte| {
+            let escolher = |x: &&[f32]| self.escolher_com(x, na_conta);
+            parte.iter().map(escolher).collect()
         })?;
         // Para cada especialista, os tokens que o escolheram (em ordem).
         let n = self.especialistas.quantos();
@@ -437,7 +456,6 @@ impl CamadaMoeQ4k {
         }
         // Com poucas palavras, o compartilhado é mais um na fila dos especialistas; com
         // muitas, seria a tarefa mais longa, então é dividido por palavra.
-        let na_fila = xs.len() < tarefas;
         if na_fila {
             tokens_de[n].extend(0..xs.len());
         }
