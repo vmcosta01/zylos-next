@@ -17,6 +17,7 @@ pub mod cache;
 pub mod carregador;
 pub mod conta_rapida;
 pub mod conversas;
+pub mod cronometro;
 mod desgaste;
 mod equipe;
 pub mod especular;

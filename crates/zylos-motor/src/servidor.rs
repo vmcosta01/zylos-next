@@ -697,6 +697,7 @@ pub fn responder(
 
     let t0 = Instant::now();
     let placa0 = crate::acelerador::contagem();
+    let partes0 = crate::cronometro::somas();
     let dono = pedido.user.as_deref().filter(|d| !d.is_empty());
     let mut logits = gerador.comecar(dono, &tokens)?;
     let prompt_ms = t0.elapsed().as_secs_f64() * 1000.0;
@@ -723,6 +724,7 @@ pub fn responder(
 
     let t1 = Instant::now();
     let placa1 = crate::acelerador::contagem();
+    let partes1 = crate::cronometro::somas();
     let mut gerados: Vec<u32> = Vec::new();
     let mut bytes: Vec<u8> = Vec::new();
     let mut probs = Vec::new();
@@ -779,6 +781,15 @@ pub fn responder(
     }
     let (draft_n, draft_aceitos) = gerador.rascunho();
     let placa2 = crate::acelerador::contagem();
+    let partes2 = crate::cronometro::somas();
+    // Milissegundos de cada parte da passada, na leitura e na escrita.
+    let partes = |a: [u64; 6], b: [u64; 6]| {
+        let mut m = serde_json::Map::new();
+        for (i, parte) in crate::cronometro::PARTES.iter().enumerate() {
+            m.insert(parte.nome().into(), json!((b[i] - a[i]) as f64 / 1e6));
+        }
+        Value::Object(m)
+    };
     // Idas e voltas à placa e o tempo parado nelas, na leitura e na escrita.
     let placa = |a: (u64, u64), b: (u64, u64)| json!({ "chamadas": b.0 - a.0, "ms": (b.1 - a.1) as f64 / 1e6 });
     let n = gerados.len() + fins;
@@ -820,6 +831,8 @@ pub fn responder(
             "draft_n_accepted": draft_aceitos,
             "placa_prompt": placa(placa0, placa1),
             "placa_predicted": placa(placa1, placa2),
+            "partes_prompt_ms": partes(partes0, partes1),
+            "partes_predicted_ms": partes(partes1, partes2),
         },
     });
     if let Some(f) = fluxo.as_mut().filter(|_| ouvem) {

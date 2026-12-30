@@ -13,7 +13,10 @@
 //!
 //! Para conferir rascunhos, em que o lote pode ser desfeito, veja `lote`.
 
+use std::time::Instant;
+
 use crate::atencao;
+use crate::cronometro::{self, Parte};
 use crate::fusao_ple;
 use crate::gdn::{self, EntradaGdn, EstadoGdnMotor, PesosGdnMotor};
 use crate::hiperconexoes;
@@ -120,8 +123,10 @@ fn ler_blocos(
         h_nextn = ler_bloco(m, e, bloco, posicao, embs, opcoes.tarefas)?;
         posicao += bloco.len();
     }
+    let cabeca = Instant::now();
     let (cur, _) = hiperconexoes::misturar_entrada_com(&m.hc_saida, &h_nextn, opcoes.tarefas)?;
     let logits = m.lm_head.matmat_com(&[&cur], opcoes.tarefas)?;
+    cronometro::somar(Parte::Cabeca, cronometro::nanos_desde(cabeca));
     let logits = logits.into_iter().next().ok_or(erro(1, 0))?;
     Ok(FimDaLeitura { logits, h_nextn })
 }
@@ -141,6 +146,7 @@ fn ler_bloco(
     }
     for (idx, camada) in m.camadas.iter().enumerate() {
         if let Some(p) = &camada.ple {
+            let _medida = Medida::de(Parte::Ple);
             let estado = do_estado(&mut e.ple, idx)?;
             let embs = ple_embs
                 .iter()
@@ -153,12 +159,12 @@ fn ler_bloco(
         }
         por_camada(&camada.hc_atencao, &mut res, tarefas, |xs| {
             match &camada.mistura {
-                MisturaMotor::Gdn(p) => {
+                MisturaMotor::Gdn(p) => cronometro::medir(Parte::Gdn, || {
                     Ok(gdn_em_bloco(p, do_estado(&mut e.gdn, idx)?, xs, tarefas)?.0)
-                }
-                MisturaMotor::Atencao(p) => {
+                }),
+                MisturaMotor::Atencao(p) => cronometro::medir(Parte::Atencao, || {
                     atencao::passo_lote(p, do_estado(&mut e.kv, idx)?, xs, posicao0, tarefas)
-                }
+                }),
             }
         })?;
         por_camada(&camada.hc_ffn, &mut res, tarefas, |xs| {
@@ -167,7 +173,7 @@ fn ler_bloco(
             if let ([x], Some(proxima)) = (xs, m.camadas.get(idx + 1)) {
                 proxima.moe.adiantar(x, tarefas)?;
             }
-            camada.moe.aplicar_lote_com(xs, tarefas)
+            cronometro::medir(Parte::Moe, || camada.moe.aplicar_lote_com(xs, tarefas))
         })?;
     }
     res.pop().ok_or(erro(1, 0))
@@ -188,6 +194,15 @@ pub(crate) fn por_camada(
     tarefas: usize,
     f: impl FnOnce(&[&[f32]]) -> Result<Vec<Vec<f32>>, ErroPassada>,
 ) -> Result<(), ErroPassada> {
+    // O tempo de `f` vai para a parte dela; o resto daqui é a mistura dos fluxos.
+    let inicio = Instant::now();
+    let mut dentro = 0u64;
+    let f = |xs: &[&[f32]]| {
+        let t = Instant::now();
+        let saida = f(xs);
+        dentro = cronometro::nanos_desde(t);
+        saida
+    };
     // Com menos palavras que linhas de execução, divide a conta de cada palavra.
     let (por_palavra, na_conta) = if res.len() < tarefas {
         (1, tarefas)
@@ -205,7 +220,24 @@ pub(crate) fn por_camada(
     for ((fluxos, saida), (_, inject)) in res.iter_mut().zip(&saidas).zip(&entradas) {
         hiperconexoes::combinar_saida(fluxos, saida, inject, hc.hc, hc.dim)?;
     }
+    let total = cronometro::nanos_desde(inicio);
+    cronometro::somar(Parte::Fluxos, total.saturating_sub(dentro));
     Ok(())
+}
+
+/// Soma à parte, ao sair do escopo, o tempo desde que foi criada.
+struct Medida(Parte, Instant);
+
+impl Medida {
+    fn de(parte: Parte) -> Self {
+        Self(parte, Instant::now())
+    }
+}
+
+impl Drop for Medida {
+    fn drop(&mut self) {
+        cronometro::somar(self.0, cronometro::nanos_desde(self.1));
+    }
 }
 
 /// GDN no bloco: projeções divididas por palavra e recorrência dividida por cabeça. Devolve
