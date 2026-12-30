@@ -41,6 +41,7 @@ struct Opcoes {
     placa_folga_mb: usize,
     /// Teto de pesos na placa, em MB (`None`: sem teto).
     placa_max_mb: Option<usize>,
+    cortar: Option<(usize, usize)>,
     limites: Limites,
 }
 
@@ -58,6 +59,7 @@ fn ler_opcoes() -> Result<Opcoes, String> {
         placa: false,
         placa_folga_mb: 512,
         placa_max_mb: None,
+        cortar: None,
         limites: Limites::default(),
     };
     while let Some(chave) = args.next() {
@@ -83,6 +85,13 @@ fn ler_opcoes() -> Result<Opcoes, String> {
             "--placa" => o.placa = true,
             "--placa-folga-mb" => o.placa_folga_mb = numero(valor()?)?,
             "--placa-max-mb" => o.placa_max_mb = Some(numero(valor()?)?),
+            "--cortar-especialistas" => {
+                let v = valor()?;
+                let (a, b) = v
+                    .split_once(',')
+                    .ok_or_else(|| format!("--cortar-especialistas espera k1,k2 e veio {v}"))?;
+                o.cortar = Some((numero(a.to_string())?, numero(b.to_string())?));
+            }
             "--ajuda" | "-h" | "--help" => return Err(String::new()),
             outra => return Err(format!("opção desconhecida {outra}")),
         }
@@ -116,6 +125,8 @@ fn rodar(o: Opcoes) -> Result<(), String> {
     // Conta direto nos pesos quantizados, como o llama.cpp; --conta-exata
     // volta ao caminho do gabarito (mais lento, igual bit a bit).
     zylos_motor::conta_rapida::ligar(!o.conta_exata);
+    // Corte sem treino de especialistas (desligado por padrão; muda respostas).
+    zylos_motor::moe::cortar_especialistas_em(o.cortar);
     let mut leitor = Leitor::novo(BufReader::new(
         File::open(&o.modelo).map_err(|e| format!("abrir o modelo: {e}"))?,
     ))
@@ -188,7 +199,7 @@ fn main() -> ExitCode {
     match ler_opcoes().and_then(rodar) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) if e.is_empty() => {
-            eprintln!("uso: zylos-motor-servidor --modelo <arquivo.gguf> [--tabela-ple <arquivo>] [--porta 8090] [--cache-mb 8192] [--perfil <arquivo>] [--aquecer 32] [--max-gerar 4096] [--max-ler 32768] [--conta-exata] [--placa] [--placa-folga-mb 512] [--placa-max-mb <n>]");
+            eprintln!("uso: zylos-motor-servidor --modelo <arquivo.gguf> [--tabela-ple <arquivo>] [--porta 8090] [--cache-mb 8192] [--perfil <arquivo>] [--aquecer 32] [--max-gerar 4096] [--max-ler 32768] [--conta-exata] [--placa] [--placa-folga-mb 512] [--placa-max-mb <n>] [--cortar-especialistas 4,16]");
             ExitCode::SUCCESS
         }
         Err(e) => {
