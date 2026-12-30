@@ -22,6 +22,7 @@ mod furtivo;
 mod leve;
 pub mod logins;
 mod observar;
+mod segredo_na_tela;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -625,6 +626,11 @@ impl Sessoes {
             // De novo: a página pode ter ido a outro endereço enquanto rolava.
             let final_ = aba.url().await.map_err(falha)?;
             conferir(final_.clone()).await?;
+            if local.is_none() && self.segredo_na_tela(&aba).await? {
+                return Err(ErroFerramenta::Negada(
+                    "a página mostra uma senha ou chave; a foto não foi tirada. Leia com navegador.retrato ou esconda o campo".into(),
+                ));
+            }
             let html = aba.html().await.map_err(falha)?;
             let dados = aba.avaliar(script).await.map_err(falha)?;
             let inteira = aba.altura().await.map_err(falha)?.max(1.0);
@@ -1242,6 +1248,11 @@ impl FerramentaNavegador {
                 if s.codigo_na_tela(id, &aba).await? {
                     return Err(ErroFerramenta::Negada(
                         "a página mostra o código de verificação; use navegador.retrato".into(),
+                    ));
+                }
+                if s.segredo_na_tela(&aba).await? {
+                    return Err(ErroFerramenta::Negada(
+                        "a página mostra uma senha ou chave; a foto não foi tirada. Leia com navegador.retrato ou esconda o campo".into(),
                     ));
                 }
                 let png = aba.captura().await.map_err(falha)?;

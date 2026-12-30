@@ -315,6 +315,10 @@ static CHAVES_API: LazyLock<Vec<Regex>> = LazyLock::new(|| {
         r"\b[rs]k_live_[A-Za-z0-9]{16,}",             // Stripe
         r"AIza[A-Za-z0-9_\-]{35}",                    // Google
         r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----",
+        r"\bops_eyJ[A-Za-z0-9_\-+/=]{20,}", // 1Password (conta de serviço)
+        r"\bA3-[A-Z0-9]{6}-(?:[A-Z0-9]{11}|[A-Z0-9]{6}-[A-Z0-9]{5})(?:-[A-Z0-9]{5}){3}\b", // 1Password (Secret Key)
+        r"(?i)otpauth://[a-z]+/\S*[?&]secret=[a-z2-7]{8,}", // semente de código de 6 dígitos
+        r"(?i)otpauth-migration://offline\?data=\S{8,}",    // a mesma, exportada
     ]
     .iter()
     .map(|p| Regex::new(p).expect("padrão de chave"))
@@ -722,6 +726,39 @@ mod tests {
     }
 
     /// Defeito 70: o hash rolante só poupa SHA-256; o que é achado, e onde, não muda.
+    #[test]
+    fn chaves_do_1password_e_sementes_de_codigo() {
+        let casos = [
+            (format!("ops_{}{}", "eyJ", "a1B2".repeat(8)), true),
+            (
+                ["A3", "ASWWYB", "798JRYLJVD4", "23DC2", "86TVM", "H43EB"].join("-"),
+                true,
+            ),
+            (
+                ["A3", "ASWWYB", "798JRY", "LJVD4", "23DC2", "86TVM", "H43EB"].join("-"),
+                true,
+            ),
+            (
+                format!(
+                    "otpauth://totp/Banco:ana?{}=JBSWY3DPEHPK3PXP&issuer=Banco",
+                    "secret"
+                ),
+                true,
+            ),
+            (
+                format!("otpauth-migration://offline?{}=CjEKCkhlbGxv", "data"),
+                true,
+            ),
+            ("papel A3-297X420 e folha A3-PAISAGEM".into(), false),
+            ("prefixo ops_ sozinho".into(), false),
+            ("otpauth://totp/Banco:ana?issuer=Banco".into(), false),
+        ];
+        for (texto, eh) in casos {
+            let tipos = tipos_no_texto(&texto, &Segredos::novo());
+            assert_eq!(tipos.contains(&Tipo::ChaveApi), eh, "{texto}");
+        }
+    }
+
     #[test]
     fn o_filtro_acha_o_mesmo_que_a_comparacao_direta() {
         let segredos = ["segredo-um", "segredo-dois", "çedilha-ção", "aaaaaaaa"];

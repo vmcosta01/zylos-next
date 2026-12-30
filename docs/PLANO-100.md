@@ -2733,3 +2733,23 @@ Em 2026-12-27 o Victor incluiu quatro itens tirados da releitura de 82 repositó
 **O que está medido.** Só a 92.1, e numa cópia da busca em Python: de 10 para 17 acertos em 20 perguntas. Os outros itens são avaliação nossa.
 
 **Fora da fase.** Código que ninguém usa (F90), Java, C#, Kotlin, PHP e caminho entre funções (85.10), aviso de mapa velho (o zylos já faz) e arquivos que mudam juntos (medido, ganho pequeno).
+
+## F96. Travas mais firmes e resultado em que dá para confiar (aprovada pelo Victor em 2026-12-30, 9 itens, ~27 dias)
+
+**Objetivo.** Fechar cinco lacunas nas travas que protegem o computador e os segredos da pessoa, e quatro pontos em que o zylos pode dar por certo o que não conferiu. Vem do primeiro lote da releitura, no código, dos repositórios do catálogo. Tudo em Rust. Nos testes, comando perigoso é só classificado como texto, nunca executado.
+
+| # | Tarefa | Prioridade | Dias |
+|---|---|---|---|
+| 96.1 | **Conector que muda ferramenta para e pergunta.** O zylos guarda o nome, a descrição e o esquema de cada ferramenta na primeira vez que o conector é usado. Se mudarem, a ferramenta para até a pessoa ver o que mudou e aceitar. Completa a 32.9. Aceite: num servidor de teste, a descrição trocada para a ferramenta, o texto novo não chega ao modelo antes do sim, e as outras ferramentas seguem funcionando. | P1 | 3 |
+| 96.2 | **Página com senha ou chave não vira foto.** Antes da captura, o texto e os campos visíveis da página passam pela mesma varredura do que sai do computador. Aceite: página com chave ou senha à vista não é fotografada; página de login vazia é. | P1 | 3 |
+| 96.3 | **O bot não afrouxa as próprias regras.** Os arquivos de regras entram nos protegidos contra escrita do bot, e regra que ficou mais solta faz o zylos parar até a pessoa aceitar, como já acontece com regra apagada. Regra que aperta não pede nada. Aceite: tabela de mudanças, de cada lado. | P1 | 2 |
+| 96.4 | **Arquivo de senha reconhecido pelo destino, e mais formatos de chave.** A leitura livre passa a olhar para onde o caminho leva de verdade. A varredura reconhece também os formatos do 1Password e o endereço do segundo fator. Aceite: testes com atalhos de verdade em pasta temporária e com chaves inventadas. | P1 | 4 |
+| 96.5 | **Comandos que destroem disco.** O classificador passa a conhecer os programas do Windows, do macOS e do Linux que apagam disco, partição ou cópia de segurança do sistema. Consultar disco continua livre. Aceite: tabela de comandos e níveis, com guarda no `guardas.toml`. | P1 | 1 |
+| 96.6 | **Juiz testado na hora de julgar.** Antes de valer, o juiz recebe uma resposta sabidamente ruim, e o julgamento é repetido para medir a concordância. Estende os juízes medidos que já existem. Aceite: juiz que aprova a resposta ruim não decide a entrega. | P2 | 4 |
+| 96.7 | **O que não foi medido não conta como acerto.** A nota de uso de ferramentas sai como não medida quando nenhuma foi usada, e a leitura de imagens não repete o pedido quando o erro é falta de saldo ou de permissão. Aceite: quem usa a nota trata o caso sem medida; erro definitivo gera um pedido só. | P2 | 4 |
+| 96.8 | **Tarefa que falha avisa as que dependem dela.** As dependentes aparecem como travadas, com o nome da tarefa que falhou. Aceite: cadeia de três tarefas em que a primeira falha. | P2 | 2 |
+| 96.9 | **Fato corrigido marca as conclusões que o usaram.** Ao mudar um fato do caso, o que foi concluído a partir dele aparece como a rever. Aceite: caso inventado com duas conclusões, uma delas ligada ao fato. | P2 | 4 |
+
+**Ordem.** 96.1 a 96.5 num PR; depois 96.6 a 96.9.
+
+**Fora da fase.** Conferir cada chamada de todo conector contra o servidor (só quando ele avisa que mudou ou ao conectar) e borrar a senha na foto em vez de recusar.

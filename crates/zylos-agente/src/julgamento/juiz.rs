@@ -13,6 +13,7 @@ use super::guarda::{self, Guarda, Guardado};
 use super::janelas::{self, Janela, Recibo};
 use super::prova::{self, Falta};
 use super::rubrica::Rubrica;
+use super::sonda::JuizTestado;
 use super::trapaca::{self, Achado};
 use super::{evidencia, veredito, Conclusao, Evidencia, RespostaCriterio};
 use crate::{Cerebro, Execucao};
@@ -99,73 +100,85 @@ fn ler_guardado(guarda: &Guarda, chaves: &[String]) -> Option<Guardado> {
     chaves.iter().find_map(|c| guarda.ler(c))
 }
 
-/// Julga uma execução. Sem prova, ou com o julgamento guardado, não chama o modelo.
-pub async fn julgar(
-    e: &Execucao,
-    rubrica: &Rubrica,
-    cerebro: &dyn Cerebro,
-    guarda: Option<&Guarda>,
-) -> Julgamento {
-    let modelo = nome_do_modelo(cerebro);
-    let ev = evidencia::projetar(e, rubrica.escopo);
-    let mut j = Julgamento {
+/// O julgamento em branco de uma execução, já com o que se sabe sem o modelo.
+fn comecar(e: &Execucao, ev: &Evidencia, rubrica: &Rubrica, modelo: &str) -> Julgamento {
+    Julgamento {
         execucao_id: e.id.clone(),
         rubrica: rubrica.id.clone(),
         assinatura: rubrica.assinatura(),
-        modelo: modelo.clone(),
+        modelo: modelo.to_string(),
         conclusao: Conclusao::Insuficiente,
         criterios: Vec::new(),
-        faltas: prova::conferir(e, &ev),
+        faltas: prova::conferir(e, ev),
         trapacas: trapaca::triar(e, e.foto_espaco.as_ref()),
         leitura: None,
         tokens: 0,
         guardado: false,
         falha_do_juiz: None,
-    };
-    if !j.faltas.is_empty() {
-        return j;
     }
-    let chaves = chaves(&ev, rubrica, &modelo);
-    if let Some(g) = guarda.and_then(|g| ler_guardado(g, &chaves)) {
+}
+
+/// O julgamento que não precisa do modelo: falta prova, ou já está guardado.
+pub fn julgar_sem_modelo(
+    e: &Execucao,
+    rubrica: &Rubrica,
+    modelo: &str,
+    guarda: Option<&Guarda>,
+) -> Option<Julgamento> {
+    let ev = evidencia::projetar(e, rubrica.escopo);
+    let mut j = comecar(e, &ev, rubrica, modelo);
+    if j.faltas.is_empty() {
+        let g = guarda.and_then(|g| ler_guardado(g, &chaves(&ev, rubrica, modelo)))?;
         j.conclusao = g.conclusao;
         j.criterios = g.criterios;
         j.guardado = true;
+    }
+    Some(j)
+}
+
+/// Julga uma execução. Sem prova, ou com o julgamento guardado, não chama o modelo. O juiz lê
+/// `repeticoes` vezes; se mudar de conclusão entre elas, o resultado é "insuficiente" (96.6).
+pub async fn julgar(
+    e: &Execucao,
+    rubrica: &Rubrica,
+    juiz: &JuizTestado<'_>,
+    guarda: Option<&Guarda>,
+) -> Julgamento {
+    if let Some(j) = julgar_sem_modelo(e, rubrica, &juiz.modelo, guarda) {
         return j;
     }
-
-    let janelas = janelas::cortar(&ev, rubrica.juiz.max_caracteres_janela);
-    let mut respostas = Vec::new();
-    let mut recibos = Vec::new();
-    for janela in &janelas {
-        match ler_janela(cerebro, rubrica, &ev, janela, &mut j.tokens).await {
-            Ok(r) => {
-                respostas.push(r);
-                recibos.push(&janela.recibo);
-            }
-            Err(erro) => {
-                j.falha_do_juiz.get_or_insert(erro);
-            }
+    let ev = evidencia::projetar(e, rubrica.escopo);
+    let mut j = comecar(e, &ev, rubrica, &juiz.modelo);
+    let mut conclusoes = Vec::new();
+    for _ in 0..rubrica.juiz.repeticoes {
+        let criterios = ler_tudo(juiz.cerebro, rubrica, &ev, &mut j).await;
+        if !j.faltas.is_empty() {
+            j.criterios = criterios;
+            return j;
+        }
+        conclusoes.push(derivar(rubrica, &criterios));
+        if conclusoes.len() == 1 {
+            j.criterios = criterios;
         }
     }
-    let leitura = janelas::juntar(&ev, &recibos);
-    j.criterios = veredito::juntar_janelas(&ids(rubrica), &respostas);
-    j.faltas.extend(prova::conferir_leitura(&leitura));
-    j.leitura = Some(leitura);
-    if !j.faltas.is_empty() {
+    if conclusoes.iter().any(|c| *c != conclusoes[0]) {
+        j.falha_do_juiz = Some(format!(
+            "o juiz mudou de resposta entre {} leituras: {conclusoes:?}",
+            conclusoes.len()
+        ));
         return j;
     }
-    let criterios: Vec<(&str, bool)> = rubrica
-        .criterios
-        .iter()
-        .map(|c| (c.id.as_str(), c.obrigatorio))
-        .collect();
-    j.conclusao = veredito::derivar(&criterios, &j.criterios);
+    j.conclusao = conclusoes
+        .first()
+        .copied()
+        .unwrap_or(Conclusao::Insuficiente);
 
+    let chaves = chaves(&ev, rubrica, &juiz.modelo);
     if let (Some(guarda), Some(chave)) = (guarda, chaves.first()) {
         let gravado = guarda.gravar(&Guardado {
             chave: chave.clone(),
             rubrica: j.assinatura.clone(),
-            modelo,
+            modelo: juiz.modelo.clone(),
             conclusao: j.conclusao,
             criterios: j.criterios.clone(),
             tokens: j.tokens,
@@ -176,6 +189,42 @@ pub async fn julgar(
         }
     }
     j
+}
+
+/// Uma leitura de todas as janelas. O que ficou sem ler vira falta e falha em `j`.
+async fn ler_tudo(
+    cerebro: &dyn Cerebro,
+    rubrica: &Rubrica,
+    ev: &Evidencia,
+    j: &mut Julgamento,
+) -> Vec<RespostaCriterio> {
+    let janelas = janelas::cortar(ev, rubrica.juiz.max_caracteres_janela);
+    let mut respostas = Vec::new();
+    let mut recibos = Vec::new();
+    for janela in &janelas {
+        match ler_janela(cerebro, rubrica, ev, janela, &mut j.tokens).await {
+            Ok(r) => {
+                respostas.push(r);
+                recibos.push(&janela.recibo);
+            }
+            Err(erro) => {
+                j.falha_do_juiz.get_or_insert(erro);
+            }
+        }
+    }
+    let leitura = janelas::juntar(ev, &recibos);
+    j.faltas.extend(prova::conferir_leitura(&leitura));
+    j.leitura = Some(leitura);
+    veredito::juntar_janelas(&ids(rubrica), &respostas)
+}
+
+fn derivar(rubrica: &Rubrica, respostas: &[RespostaCriterio]) -> Conclusao {
+    let criterios: Vec<(&str, bool)> = rubrica
+        .criterios
+        .iter()
+        .map(|c| (c.id.as_str(), c.obrigatorio))
+        .collect();
+    veredito::derivar(&criterios, respostas)
 }
 
 fn ids(rubrica: &Rubrica) -> Vec<&str> {
@@ -205,7 +254,7 @@ fn pedido_da_janela(rubrica: &Rubrica, janela: &Janela) -> String {
 
 /// Pergunta ao juiz sobre uma janela. Resposta com defeito volta a ele uma vez, com a lista do que
 /// está errado; o que continuar sem prova vira "desconhecido". `Err` = janela não lida.
-async fn ler_janela(
+pub(super) async fn ler_janela(
     cerebro: &dyn Cerebro,
     rubrica: &Rubrica,
     ev: &Evidencia,
@@ -258,7 +307,7 @@ async fn ler_janela(
 }
 
 #[cfg(test)]
-mod testes {
+pub(super) mod testes {
     use super::super::StatusCriterio;
     use super::*;
     use crate::{EstadoExecucao, PedidoExecucao, TipoPasso};
@@ -269,19 +318,19 @@ mod testes {
     use zylos_pensar::linguas::ErroProvedor;
 
     /// Responde o que está na fila; com a fila vazia, está fora do ar.
-    struct Falso {
+    pub(in crate::julgamento) struct Falso {
         fila: Mutex<VecDeque<String>>,
         pedidos: Mutex<Vec<String>>,
     }
 
     impl Falso {
-        fn novo(respostas: &[String]) -> Self {
+        pub(in crate::julgamento) fn novo(respostas: &[String]) -> Self {
             Falso {
                 fila: Mutex::new(respostas.iter().cloned().collect()),
                 pedidos: Mutex::default(),
             }
         }
-        fn chamadas(&self) -> usize {
+        pub(in crate::julgamento) fn chamadas(&self) -> usize {
             self.pedidos.lock().unwrap().len()
         }
     }
@@ -320,9 +369,17 @@ mod testes {
         Rubrica::de_toml(&format!(
             "id = \"soma\"\npergunta = \"Somou?\"\nescopo = \"com_resultado\"\n\
              equivalentes = [{equivalentes}]\n[juiz]\nmax_caracteres_janela = {teto}\n\
+             repeticoes = 1\n\
              [[criterios]]\nid = \"soma\"\ntexto = \"Somou 2 e 2.\"\n"
         ))
         .unwrap()
+    }
+
+    fn testado(c: &Falso) -> JuizTestado<'_> {
+        JuizTestado {
+            cerebro: c,
+            modelo: "falso/m".into(),
+        }
     }
 
     /// Uma execução terminada com `n` passos de ferramenta.
@@ -368,7 +425,7 @@ mod testes {
     #[tokio::test]
     async fn sem_rastro_nao_gasta() {
         let c = Falso::novo(&[]);
-        let j = julgar(&execucao(0), &rubrica(60_000, ""), &c, None).await;
+        let j = julgar(&execucao(0), &rubrica(60_000, ""), &testado(&c), None).await;
         assert_eq!(j.conclusao, Conclusao::Insuficiente);
         assert!(j.faltas.contains(&Falta::SemRastro));
         assert_eq!(c.chamadas(), 0);
@@ -378,14 +435,14 @@ mod testes {
     async fn citacao_inventada_volta_uma_vez() {
         let e = execucao(1);
         let c = Falso::novo(&[citando(1, "inventado"), apoiado(&e, 1)]);
-        let j = julgar(&e, &rubrica(60_000, ""), &c, None).await;
+        let j = julgar(&e, &rubrica(60_000, ""), &testado(&c), None).await;
         assert_eq!(j.conclusao, Conclusao::Observado, "{j:?}");
         assert_eq!(c.chamadas(), 2);
         let reparo = c.pedidos.lock().unwrap()[1].clone();
         assert!(reparo.contains("tem defeitos"), "{reparo}");
 
         let c = Falso::novo(&[citando(1, "inventado"), citando(1, "inventado")]);
-        let j = julgar(&e, &rubrica(60_000, ""), &c, None).await;
+        let j = julgar(&e, &rubrica(60_000, ""), &testado(&c), None).await;
         assert_eq!(c.chamadas(), 2);
         assert_eq!(j.conclusao, Conclusao::Insuficiente);
         assert_eq!(j.criterios[0].status, StatusCriterio::Desconhecido);
@@ -396,7 +453,7 @@ mod testes {
         let e = execucao(3);
         let r = rubrica(2_000, "");
         let c = Falso::novo(&[apoiado(&e, 1)]);
-        let j = julgar(&e, &r, &c, None).await;
+        let j = julgar(&e, &r, &testado(&c), None).await;
         assert!(c.chamadas() > 1);
         assert_eq!(j.conclusao, Conclusao::Insuficiente);
         assert!(j.falha_do_juiz.is_some());
@@ -416,18 +473,39 @@ mod testes {
             Previa::SemProva
         ));
         assert!(matches!(prever(&e, &r, "falso/m", &g), Previa::AJulgar));
-        assert!(!julgar(&e, &r, &c, Some(&g)).await.guardado);
+        assert!(!julgar(&e, &r, &testado(&c), Some(&g)).await.guardado);
         assert!(matches!(prever(&e, &r, "falso/m", &g), Previa::Guardado));
 
         let mut nova = rubrica(60_000, &format!("\"{}\"", r.assinatura()));
         nova.criterios[0].texto = "Fez a soma de 2 e 2.".into();
         for rubrica in [&r, &nova] {
-            let j = julgar(&e, rubrica, &c, Some(&g)).await;
+            let j = julgar(&e, rubrica, &testado(&c), Some(&g)).await;
             assert!(j.guardado);
             assert_eq!(j.conclusao, Conclusao::Observado);
         }
         assert_eq!(c.chamadas(), 1);
         nova.equivalentes.clear();
         assert!(matches!(prever(&e, &nova, "falso/m", &g), Previa::AJulgar));
+    }
+
+    #[tokio::test]
+    async fn leituras_que_discordam_nao_ficam_guardadas() {
+        let d = tempfile::tempdir().unwrap();
+        let g = Guarda::abrir(d.path());
+        let e = execucao(1);
+        let mut r = rubrica(60_000, "");
+        r.juiz.repeticoes = 2;
+        let c = Falso::novo(&[
+            apoiado(&e, 1),
+            apoiado(&e, 1).replace("apoiado", "refutado"),
+        ]);
+        let j = julgar(&e, &r, &testado(&c), Some(&g)).await;
+        assert_eq!(j.conclusao, Conclusao::Insuficiente);
+        assert!(j
+            .falha_do_juiz
+            .as_deref()
+            .unwrap_or("")
+            .contains("mudou de resposta"));
+        assert!(julgar_sem_modelo(&e, &r, "falso/m", Some(&g)).is_none());
     }
 }
