@@ -25,6 +25,19 @@ pub enum AcaoCaso {
     Ingerir { lote: PathBuf },
     /// Declarações e contradições de uma chave
     Consultar { chave: String },
+    /// Corrige o valor de uma declaração e avisa as conclusões que se apoiavam nela
+    Corrigir {
+        declaracao: String,
+        valor: String,
+        /// Trecho citado, onde o valor tem de aparecer
+        #[arg(long)]
+        trecho: String,
+        /// Motivo da correção
+        #[arg(long)]
+        motivo: String,
+    },
+    /// Mostra as conclusões, com apoios e avisos de rever
+    Conclusoes,
     /// Quem sabia de uma declaração: confirmados e apenas cridos
     QuemSabia { declaracao: String },
     /// Desfaz uma aresta (contradição, sabia_de, participação) sem apagá-la
@@ -153,6 +166,42 @@ pub fn rodar(a: ArgsCaso, json: bool) -> Result<i32> {
                         "contradição #{}: {} × {}",
                         c.aresta, c.declaracao_a, c.declaracao_b
                     );
+                }
+            }
+        }
+        AcaoCaso::Corrigir {
+            declaracao,
+            valor,
+            trecho,
+            motivo,
+        } => {
+            let a_rever = caso.corrigir(&declaracao, &valor, &trecho, &motivo)?;
+            if json {
+                println!("{}", serde_json::to_string(&a_rever)?);
+            } else if a_rever.is_empty() {
+                println!("correção gravada; nenhuma conclusão para rever");
+            } else {
+                for c in &a_rever {
+                    println!(
+                        "a rever: {}: {} ({})",
+                        c.id,
+                        c.texto,
+                        c.a_rever.as_deref().unwrap_or("-")
+                    );
+                }
+            }
+        }
+        AcaoCaso::Conclusoes => {
+            let cs = caso.conclusoes()?;
+            if json {
+                println!("{}", serde_json::to_string(&cs)?);
+            } else {
+                for c in &cs {
+                    println!("{}: {}", c.id, c.texto);
+                    println!("  apoios: {}", c.apoios.join(", "));
+                    if let Some(aviso) = &c.a_rever {
+                        println!("  a rever: {aviso}");
+                    }
                 }
             }
         }
