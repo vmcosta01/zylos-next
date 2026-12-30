@@ -3518,6 +3518,12 @@ async fn continuacao_que_recomeca_a_linha_cortada_emenda_sem_repetir() {
         Some("# Café\n\nO país exporta cerca de **30 mil** sacas.\n- item um\n- item dois")
     );
 
+    // 324: cortou logo no começo da frase e o modelo respondeu de novo, sem continuar.
+    let c = Roteiro::com(vec![cortada("A resposta come"), texto("51")]);
+    let a = Agente::novo(c, Registro::com_embutidas());
+    let e = a.executar(pedido("x"), CancellationToken::new()).await;
+    assert_eq!(e.resposta.as_deref(), Some("51"));
+
     // Linha inteira que só começa parecida não some.
     let c = Roteiro::com(vec![
         cortada("- Relatório anual do setor: 2025"),
