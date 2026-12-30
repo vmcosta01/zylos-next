@@ -149,6 +149,9 @@ async fn caso_diz_o_formato_do_lote() {
     });
     let s = chamar(&r, &ctx, caso, ingerir(cheio)).await.unwrap();
     assert!(!s.contains("ATENÇÃO") && s.contains("sabia:ana:2-1"), "{s}");
+    let tudo = json!({"acao": "consultar", "chave": "valor_do_contrato"});
+    let s = chamar(&r, &ctx, caso, tudo).await.unwrap();
+    assert!(s.contains(r#""refere_se_a": "reuniao""#), "{s}");
 }
 
 #[tokio::test]
