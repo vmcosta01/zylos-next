@@ -1375,13 +1375,14 @@ Arquivos que ainda não têm seção própria.
 - [Manual de comportamentos do zylos](manual-zylos/README.md) · `docs/manual-zylos/README.md`
 - [F68: lista de tarefas pequenas (itens 68.1 a 68.3)](motor-local/f68-tarefas.md) · `docs/motor-local/f68-tarefas.md`
 - [F81.1: gabarito do Qwen4 em Rust (Fase 1 do plano)](motor-local/f81-1-tarefas.md) · `docs/motor-local/f81-1-tarefas.md`
-- [F81.2 e F81.3: alarmes do motor (Fase 2 do plano do nosso Qwen4)](motor-local/f81-2-3-tarefas.md) · `docs/motor-local/f81-2-3-tarefas.md`
+- [F81.2, F81.3 e F81.5: alarmes do motor (Fase 2 do plano do nosso Qwen4)](motor-local/f81-2-3-tarefas.md) · `docs/motor-local/f81-2-3-tarefas.md`
 - [Fase 0 do plano do Qwen4: a conta de memória (23/12/2026)](motor-local/fase0-conta-memoria.md) · `docs/motor-local/fase0-conta-memoria.md`
 - [Medições da 68.2: a régua (llama.cpp) no PC do projeto](motor-local/medicoes-68-2.md) · `docs/motor-local/medicoes-68-2.md`
 - [PLANO FINAL — O nosso Qwen4-35B-A3B em 4 bits](motor-local/plano-qwen4-conselho-2026-12-23.md) · `docs/motor-local/plano-qwen4-conselho-2026-12-23.md`
 - [84.7: teste curto de ensino do Qwen4](motor-local/treino-84-7.md) · `docs/motor-local/treino-84-7.md`
 - [Pós-incidentes](pos-incidentes/README.md) · `docs/pos-incidentes/README.md`
 - [Rodada do red-team — 2026-12-13 (F58.15)](redteam/rodada-2026-12-13.md) · `docs/redteam/rodada-2026-12-13.md`
+- [671.md](trackrecord.d/671.md) · `docs/trackrecord.d/671.md`
 - [Registros de trilha por PR](trackrecord.d/README.md) · `docs/trackrecord.d/README.md`
 - [segundo-cerebro-consertos.md](trackrecord.d/segundo-cerebro-consertos.md) · `docs/trackrecord.d/segundo-cerebro-consertos.md`
 - [ALMA.md](../integracoes/github-action/ALMA.md) · `integracoes/github-action/ALMA.md`
