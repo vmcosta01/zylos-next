@@ -1425,10 +1425,14 @@ async fn conversa_continuada(s: &Sessao, gateway: &str, saida: &std::path::Path)
     let antiga = conversa_do_teste(&http, gateway).await?;
     abrir_aba(s, "tab-chat").await?;
     esperar_texto(s, "Explique esta conta", Duration::from_secs(10)).await?;
-    s.esperar("#main-content textarea", Duration::from_secs(10))
-        .await?
-        .escrever("/continuar\u{E007}")
-        .await?;
+    // Enquanto o bot responde à jornada anterior, o campo fica desativado.
+    s.esperar(
+        "#main-content textarea.chat2-texto:not(:disabled)",
+        Duration::from_secs(30),
+    )
+    .await?
+    .escrever("/continuar\u{E007}")
+    .await?;
     esperar_texto(
         s,
         "vai receber o resumo da anterior",
@@ -1465,10 +1469,14 @@ async fn conversa_continuada(s: &Sessao, gateway: &str, saida: &std::path::Path)
         }
         tokio::time::sleep(Duration::from_millis(200)).await;
     };
-    s.esperar("#main-content textarea", Duration::from_secs(10))
-        .await?
-        .escrever("e o dobro disso?\u{E007}")
-        .await?;
+    // Enquanto o bot responde à jornada anterior, o campo fica desativado.
+    s.esperar(
+        "#main-content textarea.chat2-texto:not(:disabled)",
+        Duration::from_secs(30),
+    )
+    .await?
+    .escrever("e o dobro disso?\u{E007}")
+    .await?;
     let fim = Instant::now() + Duration::from_secs(20);
     let execucao = loop {
         let lista: Value = http
