@@ -612,16 +612,20 @@ pub async fn gravacao_cortar<R: Runtime>(
     .await
 }
 
-/// O texto da gravação sem os dados sigilosos: é o que pode ir para um bot.
+/// O texto da gravação e as respostas da pessoa sem os dados sigilosos: é o que pode ir para um bot.
 #[tauri::command]
 pub async fn gravacao_texto(
     gravador: State<'_, Arc<Gravador>>,
     nome: String,
     nomes: Vec<String>,
+    respostas: String,
 ) -> Result<String, String> {
     ler(gravador.inner(), &nome, move |pasta| {
         fs::read_to_string(pasta.join("roteiro.md"))
-            .map(|texto| tarja::no_texto(&texto, &nomes))
+            .map(|roteiro| {
+                let texto = format!("Respostas do dono:\n{respostas}\nRoteiro:\n{roteiro}");
+                tarja::no_texto(&texto, &nomes)
+            })
             .map_err(|e| format!("não consegui ler o roteiro: {e}"))
     })
     .await
