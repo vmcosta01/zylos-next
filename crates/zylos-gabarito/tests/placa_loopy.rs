@@ -74,6 +74,7 @@ fn modelo_com_placa_da_os_mesmos_logits_e_usa_a_placa() {
     let plano = Plano {
         folga_bytes: 0,
         minimo_bytes: 0,
+        maximo_bytes: usize::MAX,
     };
     instalar(Arc::new(PlacaExata(Arc::clone(&chamadas))), plano).unwrap();
     let mut leitor = Leitor::novo(Cursor::new(bytes)).unwrap();
@@ -90,6 +91,9 @@ fn modelo_com_placa_da_os_mesmos_logits_e_usa_a_placa() {
         let b = passo(&com_placa, &mut e2, tok, pos, Some(&ple)).unwrap();
         assert_eq!(a.logits, b.logits, "token {pos}: a placa mudou os logits");
     }
-    assert!(chamadas.load(Ordering::Relaxed) > 0, "nenhuma conta passou pela placa");
+    assert!(
+        chamadas.load(Ordering::Relaxed) > 0,
+        "nenhuma conta passou pela placa"
+    );
     desinstalar();
 }
