@@ -133,38 +133,54 @@ impl MatrizNaPlaca for MatrizCuda {
     }
 
     fn matvec(&self, x: &[f32]) -> Result<Vec<f32>, ErroPlaca> {
-        if x.len() != self.colunas {
+        let mut ys = self.matmat(&[x])?;
+        Ok(ys.pop().unwrap_or_default())
+    }
+
+    fn matmat(&self, xs: &[&[f32]]) -> Result<Vec<Vec<f32>>, ErroPlaca> {
+        if let Some(x) = xs.iter().find(|x| x.len() != self.colunas) {
             return Err(ErroPlaca::Entrada {
                 esperado: self.colunas,
                 recebido: x.len(),
             });
         }
+        if xs.is_empty() {
+            return Ok(Vec::new());
+        }
         let linhas = i32::try_from(self.linhas).map_err(driver)?;
         let colunas = i32::try_from(self.colunas).map_err(driver)?;
         let blocos =
             u32::try_from(self.linhas.div_ceil(LINHAS_POR_BLOCO as usize)).map_err(driver)?;
-        let x_dev = self.stream.clone_htod(x).map_err(driver)?;
+        // Uma subida com todos os x, um lançamento por x (sem esperar entre
+        // eles: a fila da placa os põe em ordem) e uma descida no fim.
+        let juntos: Vec<f32> = xs.concat();
+        let x_dev = self.stream.clone_htod(&juntos).map_err(driver)?;
         let mut y_dev = self
             .stream
-            .alloc_zeros::<f32>(self.linhas)
+            .alloc_zeros::<f32>(self.linhas * xs.len())
             .map_err(driver)?;
         let cfg = LaunchConfig {
             grid_dim: (blocos, 1, 1),
             block_dim: (32, LINHAS_POR_BLOCO, 1),
             shared_mem_bytes: 0,
         };
-        let mut args = self.stream.launch_builder(&self.kernel);
-        args.arg(&self.pesos);
-        args.arg(&x_dev);
-        args.arg(&mut y_dev);
-        args.arg(&linhas);
-        args.arg(&colunas);
-        #[allow(unsafe_code, reason = "lançamento de kernel CUDA")]
-        // SAFETY: os argumentos batem com a assinatura de matvec_<tipo> em
-        // cuda/matvec.cu (u8*, float*, float*, int, int); `pesos` tem
-        // linhas × bytes_da_linha bytes (MatrizBlocos confere em `nova`),
-        // x tem `colunas` floats e y tem `linhas`; o kernel só toca linhas < `linhas`.
-        unsafe { args.launch(cfg) }.map_err(driver)?;
-        self.stream.clone_dtoh(&y_dev).map_err(driver)
+        for i in 0..xs.len() {
+            let x_i = x_dev.slice(i * self.colunas..(i + 1) * self.colunas);
+            let mut y_i = y_dev.slice_mut(i * self.linhas..(i + 1) * self.linhas);
+            let mut args = self.stream.launch_builder(&self.kernel);
+            args.arg(&self.pesos);
+            args.arg(&x_i);
+            args.arg(&mut y_i);
+            args.arg(&linhas);
+            args.arg(&colunas);
+            #[allow(unsafe_code, reason = "lançamento de kernel CUDA")]
+            // SAFETY: os argumentos batem com a assinatura de matvec_<tipo> em
+            // cuda/matvec.cu (u8*, float*, float*, int, int); `pesos` tem
+            // linhas × bytes_da_linha bytes (MatrizBlocos confere em `nova`),
+            // x_i tem `colunas` floats e y_i tem `linhas`; o kernel só toca linhas < `linhas`.
+            unsafe { args.launch(cfg) }.map_err(driver)?;
+        }
+        let y = self.stream.clone_dtoh(&y_dev).map_err(driver)?;
+        Ok(y.chunks(self.linhas).map(<[f32]>::to_vec).collect())
     }
 }
