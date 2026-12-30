@@ -778,14 +778,13 @@ pub fn responder(
             .mandar(&texto)
             .and_then(|()| f.pedaco(json!({}), Some(motivo), medidas.clone()));
     }
-    let mut inteira = json!({
+    Ok(json!({
         "object": "chat.completion",
         "model": limites.nome_modelo,
         "choices": [escolha],
-    });
-    inteira["usage"] = medidas["usage"].clone();
-    inteira["timings"] = medidas["timings"].clone();
-    Ok(inteira)
+        "usage": medidas["usage"],
+        "timings": medidas["timings"],
+    }))
 }
 
 #[cfg(test)]
