@@ -72,18 +72,13 @@ pub fn conferir(
     nomes: &[String],
     parar: &dyn Fn() -> bool,
 ) -> Result<Conferencia, Erro> {
-    let fotos = listar_fotos(pasta)?;
     let mut conferencia = Conferencia::default();
     let mut hashes: BTreeMap<String, String> = BTreeMap::new();
-    for foto in &fotos {
+    for nome in nomes_das_fotos(pasta)? {
         if parar() {
             return Err(Erro::Cancelado);
         }
-        let nome = foto
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("")
-            .to_string();
+        let foto = &pasta.join("fotos").join(&nome);
         let imagem = image::open(foto).map_err(|e| {
             Erro::Formato(format!(
                 "{} não é uma foto que eu leia: {e}",
@@ -149,12 +144,8 @@ pub fn cobrir(pasta: &Path, arquivo: &str, areas: &[Area]) -> Result<(), Erro> {
 /// A pessoa olhou as fotos e disse que podem sair como estão.
 pub fn aceitar(pasta: &Path) -> Result<(), Erro> {
     let mut hashes: BTreeMap<String, String> = BTreeMap::new();
-    for foto in listar_fotos(pasta)? {
-        let nome = foto
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("")
-            .to_string();
+    for nome in nomes_das_fotos(pasta)? {
+        let foto = pasta.join("fotos").join(&nome);
         hashes.insert(nome, sha256_arquivo(&foto)?);
     }
     gravar_hashes(pasta, &hashes)
@@ -164,12 +155,8 @@ pub fn aceitar(pasta: &Path) -> Result<(), Erro> {
 pub fn sem_conferir(pasta: &Path) -> Result<Vec<String>, Erro> {
     let hashes = ler_hashes(pasta);
     let mut faltam = Vec::new();
-    for foto in listar_fotos(pasta)? {
-        let nome = foto
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("")
-            .to_string();
+    for nome in nomes_das_fotos(pasta)? {
+        let foto = pasta.join("fotos").join(&nome);
         if hashes.get(&nome).map(String::as_str) != Some(sha256_arquivo(&foto)?.as_str()) {
             faltam.push(nome);
         }
@@ -447,19 +434,16 @@ fn salvar(imagem: &DynamicImage, destino: &Path) -> Result<(), Erro> {
     Ok(())
 }
 
-/// Os PNG de `pasta/fotos`, em ordem.
-fn listar_fotos(pasta: &Path) -> Result<Vec<PathBuf>, Erro> {
-    let mut fotos = Vec::new();
+/// Os nomes dos PNG de `pasta/fotos`, em ordem.
+pub fn nomes_das_fotos(pasta: &Path) -> Result<Vec<String>, Erro> {
     let pasta = pasta.join("fotos");
+    let mut nomes = Vec::new();
     for item in std::fs::read_dir(&pasta).map_err(Erro::arquivo(&pasta))? {
-        let item = item.map_err(Erro::arquivo(&pasta))?;
-        let caminho = item.path();
-        if caminho.extension().and_then(|e| e.to_str()) == Some("png") {
-            fotos.push(caminho);
-        }
+        let nome = item.map_err(Erro::arquivo(&pasta))?.file_name();
+        nomes.extend(nome.into_string().ok().filter(|n| n.ends_with(".png")));
     }
-    fotos.sort();
-    Ok(fotos)
+    nomes.sort();
+    Ok(nomes)
 }
 
 /// O sha256 em hexadecimal do arquivo.

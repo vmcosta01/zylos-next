@@ -1,6 +1,7 @@
 //! O guia que outra pessoa segue sozinha, com fotos, a partir de uma gravação.
 
 use crate::roteiro::{em_uma_linha, passo_da_marca, Marca, Trecho};
+use crate::tarja::no_texto;
 use crate::Erro;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -136,6 +137,26 @@ impl Guia {
             }
         }
         Ok(())
+    }
+
+    /// Troca os dados sigilosos de todos os textos por "[retirado]".
+    pub fn sem_sigilo(&mut self, nomes: &[String]) {
+        let simples = [&mut self.titulo, &mut self.objetivo, &mut self.pronto];
+        let passos = self
+            .passos
+            .iter_mut()
+            .flat_map(|p| [&mut p.titulo, &mut p.fazer, &mut p.conferir, &mut p.atencao]);
+        let perguntas = self
+            .perguntas
+            .iter_mut()
+            .flat_map(|p| [&mut p.pergunta, &mut p.resposta]);
+        simples
+            .into_iter()
+            .chain(&mut self.em_maos)
+            .chain(&mut self.quando_parar)
+            .chain(passos)
+            .chain(perguntas)
+            .for_each(|texto| *texto = no_texto(texto, nomes));
     }
 
     /// Vira documento: lê os PNG das fotos e monta os blocos, na ordem do guia.
@@ -391,6 +412,17 @@ mod testes {
         let guia = guia_valido();
         guia.gravar(&pasta).unwrap();
         assert_eq!(Guia::ler(&pasta).unwrap(), guia);
+    }
+
+    #[test]
+    fn sem_sigilo_limpa_os_textos_e_deixa_as_fotos() {
+        let mut guia = guia_valido();
+        guia.passos[0].fazer = "Abra a ficha de Ana Teles.".to_string();
+        guia.perguntas[0].resposta = "CPF 529.982.247-25".to_string();
+        guia.sem_sigilo(&["Ana Teles".to_string()]);
+        assert_eq!(guia.passos[0].fazer, "Abra a ficha de [retirado].");
+        assert_eq!(guia.perguntas[0].resposta, "CPF [retirado]");
+        assert_eq!(guia.passos[0].fotos, ["fotos/ferver.png"]);
     }
 
     #[test]

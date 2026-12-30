@@ -496,6 +496,16 @@ impl Controle {
         paradas
     }
 
+    /// Se há uma sessão controlando o computador agora.
+    pub fn em_uso(&self) -> bool {
+        let agora = Instant::now();
+        self.sessoes
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .values()
+            .any(|x| !x.parada && agora.duration_since(x.ultima) < OCIOSO)
+    }
+
     /// Esconde a barra das sessões ociosas e esquece as velhas. Chamado de tempos em tempos.
     pub fn varrer(&self) {
         let agora = Instant::now();

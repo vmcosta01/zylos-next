@@ -24,6 +24,7 @@ pub mod diagnostico;
 pub mod estado;
 pub mod eventos;
 pub mod gateway;
+pub mod gravacao;
 pub mod importar;
 pub mod inicio;
 #[cfg(windows)]
@@ -456,6 +457,9 @@ pub fn run() {
                 caminhos,
                 token: token.clone(),
             });
+            app.manage(Arc::new(gravacao::Gravador::novo(
+                app.state::<AppState>().caminhos.dados.join("gravacoes"),
+            )));
 
             let script = script_inicial(&url, token.as_deref());
             let minimizado = inicio::minimizado(std::env::args());
@@ -588,6 +592,23 @@ pub fn run() {
             apps_artefato::meu_app_artefato,
             apps_artefato::pedido_app_artefato,
             apps_artefato::responder_permissao_app,
+            gravacao::gravacao_estado,
+            gravacao::gravacao_microfones,
+            gravacao::gravacoes,
+            gravacao::gravacao_comecar,
+            gravacao::gravacao_ordem,
+            gravacao::gravacao_montar,
+            gravacao::gravacao_abrir,
+            gravacao::gravacao_foto,
+            gravacao::gravacao_quadro,
+            gravacao::gravacao_cobrir,
+            gravacao::gravacao_conferir,
+            gravacao::gravacao_aceitar_fotos,
+            gravacao::gravacao_cortar,
+            gravacao::gravacao_texto,
+            gravacao::gravacao_salvar_guia,
+            gravacao::gravacao_documento,
+            gravacao::gravacao_apagar,
         ])
         .build(tauri::generate_context!())
         .expect("erro ao montar o app Tauri")
@@ -603,6 +624,9 @@ pub fn run() {
                     andamento::perguntar_e_sair(app.clone(), code.unwrap_or(0));
                 }
                 RunEvent::Exit => {
+                    if let Some(g) = app.try_state::<Arc<gravacao::Gravador>>() {
+                        g.encerrar();
+                    }
                     if let Some(st) = app.try_state::<AppState>() {
                         let g = st.gateway.clone();
                         tauri::async_runtime::block_on(async move { g.encerrar().await });
