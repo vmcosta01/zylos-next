@@ -2,7 +2,7 @@
 //! para tirar. `tarja.json`, ao lado da pasta `fotos`, guarda quais fotos já foram conferidas.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 use std::sync::LazyLock;
 
@@ -55,13 +55,6 @@ struct Palavra {
     largura: u32,
     altura: u32,
     texto: String,
-}
-
-/// O tesseract de `ZYLOS_TESSERACT` ou o do sistema.
-pub fn achar_tesseract() -> PathBuf {
-    std::env::var_os("ZYLOS_TESSERACT")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("tesseract"))
 }
 
 /// Lê cada foto com o tesseract e cobre CPF, CNPJ, cartão, senha, chave, e-mail, telefone,

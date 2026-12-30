@@ -271,7 +271,7 @@ impl Guia {
                 pdf: Ok(None),
             });
         }
-        let conversores = zylos_word::pdf::conversores(&|nome| std::env::var(nome).ok());
+        let conversores = zylos_word::pdf::conversores(&crate::midia::variavel);
         let pdf = zylos_word::pdf::para_pdf(&word, &conversores, LIMITE_PDF)
             .and_then(|(bytes, _)| Ok(std::fs::write(&destino, bytes)?))
             .map(|()| Some(destino))

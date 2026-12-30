@@ -10,7 +10,7 @@ use clap::Subcommand;
 use zylos_gravacao::capturar::{self, Ordem};
 use zylos_gravacao::cortar::cortar as cortar_trecho;
 use zylos_gravacao::guia::Guia;
-use zylos_gravacao::midia::{achar_ffmpeg, Programas};
+use zylos_gravacao::midia::{achar_ffmpeg, achar_tesseract, Programas};
 use zylos_gravacao::processar::{processar, Pedido};
 use zylos_gravacao::tarja;
 
@@ -243,7 +243,7 @@ fn guia(pasta: &Path, nomes: &[String], pdf: bool, prints_conferidos: bool) -> R
         }
         tarja::aceitar(pasta)?;
     } else {
-        let feito = tarja::conferir(&tarja::achar_tesseract(), pasta, nomes, &|| false).context(
+        let feito = tarja::conferir(&achar_tesseract(), pasta, nomes, &|| false).context(
             "não consegui procurar dados sigilosos nos prints; instale o tesseract, ou olhe cada \
              print e use --prints-conferidos",
         )?;

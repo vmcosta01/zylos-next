@@ -473,7 +473,7 @@ pub async fn gravacao_montar(
             let programas = Programas::do_ambiente(None).map_err(texto_do_erro)?;
             processar(&pedido, &programas, parar).map_err(texto_do_erro)?;
         }
-        match tarja::conferir(&tarja::achar_tesseract(), pasta, &nomes, parar) {
+        match tarja::conferir(&midia::achar_tesseract(), pasta, &nomes, parar) {
             Ok(feito) => Ok(Montado {
                 conferencia: Some(feito),
                 aviso: None,
@@ -573,7 +573,7 @@ pub async fn gravacao_conferir(
     nomes: Vec<String>,
 ) -> Result<Conferencia, String> {
     mudar(gravador.inner(), &nome, "conferir", move |pasta, parar| {
-        tarja::conferir(&tarja::achar_tesseract(), pasta, &nomes, parar).map_err(texto_do_erro)
+        tarja::conferir(&midia::achar_tesseract(), pasta, &nomes, parar).map_err(texto_do_erro)
     })
     .await
 }

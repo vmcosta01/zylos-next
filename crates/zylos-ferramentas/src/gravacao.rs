@@ -11,7 +11,7 @@ use async_trait::async_trait;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use zylos_gravacao::guia::Guia;
-use zylos_gravacao::midia::Programas;
+use zylos_gravacao::midia::{self, Programas};
 use zylos_gravacao::processar::{processar, Pedido, Resultado};
 use zylos_gravacao::tarja;
 
@@ -243,7 +243,7 @@ impl Ferramenta for GravacaoGuia {
 
         let texto = em_segundo_plano(ctx, move |parar| {
             guia.validar(&pasta)?;
-            let tarjadas = match tarja::conferir(&tarja::achar_tesseract(), &pasta, &nomes, parar) {
+            let tarjadas = match tarja::conferir(&midia::achar_tesseract(), &pasta, &nomes, parar) {
                 Ok(feito) => feito.tarjadas,
                 // Sem o leitor de tela, só vale se a pessoa já olhou e aceitou os prints no app.
                 Err(zylos_gravacao::Erro::Falta(falta)) => {

@@ -160,6 +160,18 @@ impl Programas {
     }
 }
 
+/// O tesseract de `ZYLOS_TESSERACT` ou o do sistema.
+pub fn achar_tesseract() -> PathBuf {
+    std::env::var_os("ZYLOS_TESSERACT")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("tesseract"))
+}
+
+/// Uma variável de ambiente, para quem a recebe por parâmetro.
+pub(crate) fn variavel(nome: &str) -> Option<String> {
+    std::env::var(nome).ok()
+}
+
 /// O ffmpeg de `ZYLOS_FFMPEG` ou o do sistema.
 pub fn achar_ffmpeg() -> PathBuf {
     std::env::var_os("ZYLOS_FFMPEG")
