@@ -9,6 +9,7 @@ import tempfile
 import bmesh
 from mathutils import Vector
 
+print("\nzylos-roteiro", flush=True)
 cena = bpy.context.scene
 bpy.context.view_layer.update()
 objetos = [o for o in cena.objects if o.type in {"MESH", "CURVE", "FONT", "SURFACE", "META"}]
@@ -54,7 +55,9 @@ def conferir(objeto, cena_avaliada):
         "abertas": sum(len(a.link_faces) != 2 for a in bm.edges if a.link_faces),
         "tamanho": tamanho,
         "volume": bm.calc_volume(signed=True),
-        "escondida": objeto.hide_render or not objeto.visible_get(),
+        # Cada formato, e cada versão do Blender, olha uma das duas para deixar a peça de fora.
+        "sem_render": objeto.hide_render,
+        "sem_vista": not objeto.visible_get(),
         "triangulos": triangulos,
         "materiais": materiais,
     }
@@ -128,12 +131,18 @@ def no_arquivo(modelo, pecas, cores):
         # O .stl é uma malha só, sem nomes: sobra contar os triângulos.
         with open(modelo, "rb") as f:
             lidos = struct.unpack("<I", f.read(84)[80:])[0]
-        if lidos >= sum(p["triangulos"] for p in pecas):
+        total = sum(p["triangulos"] for p in pecas)
+        if lidos >= total:
             return {}
-        visiveis = sum(p["triangulos"] for p in pecas if not p["escondida"])
-        if lidos == visiveis:
-            return {"faltam": [p["nome"] for p in pecas if p["escondida"]]}
-        return {"triangulos": [lidos, sum(p["triangulos"] for p in pecas)]}
+        for escondida in (
+            lambda p: p["sem_render"],
+            lambda p: p["sem_vista"],
+            lambda p: p["sem_render"] or p["sem_vista"],
+        ):
+            fora = [p for p in pecas if escondida(p)]
+            if lidos == total - sum(p["triangulos"] for p in fora):
+                return {"faltam": [p["nome"] for p in fora]}
+        return {"triangulos": [lidos, total]}
     cena_vazia()
     ler(modelo)
     # O .obj troca espaço por sublinhado.
@@ -184,14 +193,14 @@ def novo_mundo():
     fundo.inputs["Strength"].default_value = 0.5
 
 
-def renderizar(caminho, largura, altura, amostras):
+def renderizar(caminho, largura, altura, amostras, tirar_ruido):
     cena.render.engine = "CYCLES"
     cena.cycles.device = "CPU"
     cena.cycles.samples = amostras
     cena.cycles.time_limit = 600
     # Algumas compilações do Blender vêm sem o removedor de ruído, e aí o render falha.
     import _cycles
-    cena.cycles.use_denoising = getattr(_cycles, "with_openimagedenoise", False)
+    cena.cycles.use_denoising = tirar_ruido and getattr(_cycles, "with_openimagedenoise", False)
     cena.render.resolution_x = largura
     cena.render.resolution_y = altura
     cena.render.resolution_percentage = 100
@@ -211,7 +220,7 @@ def fotografar(caminho, largura, altura):
         novo_sol().rotation_euler = (math.radians(50), math.radians(10), math.radians(20))
     if cena.world is None:
         novo_mundo()
-    renderizar(caminho, largura, altura, 64)
+    renderizar(caminho, largura, altura, 64, True)
 
 
 def quatro_lados(caminho, largura, altura):
@@ -234,7 +243,8 @@ def quatro_lados(caminho, largura, altura):
             sol.rotation_euler.rotate_axis("X", math.radians(-25))
             sol.rotation_euler.rotate_axis("Y", math.radians(-25))
             vista = os.path.join(pasta, f"{i}.png")
-            renderizar(vista, largura, altura, 16)
+            # Tirar o ruído levaria mais tempo do que a própria vista.
+            renderizar(vista, largura, altura, 16, False)
             imagem = bpy.data.images.load(vista)
             pontos = array.array("f", bytes(largura * altura * 4 * 4))
             imagem.pixels.foreach_get(pontos)

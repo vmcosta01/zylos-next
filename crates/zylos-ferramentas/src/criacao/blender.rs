@@ -26,6 +26,8 @@ const EPILOGO: &str = concat!(
 );
 /// O epílogo imprime as medidas de cada peça e o que faltou no arquivo nesta linha.
 const PECAS: &str = "zylos-pecas ";
+/// O prólogo e o epílogo cercam com esta linha o que o roteiro imprime.
+const ROTEIRO: &str = "\nzylos-roteiro";
 const FORMATOS: [&str; 5] = ["glb", "stl", "obj", "fbx", "blend"];
 
 #[derive(Default, Deserialize)]
@@ -158,8 +160,9 @@ impl Ferramenta for Blender {
             .transpose()
             .map_err(falha_de_arquivo)?;
         let r = rodar(&blender, args, &raiz, 25, 8).await;
-        let voltou = original.map_or(Ok(false), Original::devolver);
-        let voltou = voltou.map_err(falha_de_arquivo)?;
+        let voltou = original
+            .map_or(Ok(false), Original::devolver)
+            .map_err(falha_de_arquivo)?;
         let r = r?;
         let pedidos = [&a["imagem"], &a["modelo"]].map(Value::as_str);
         let [imagem, modelo] = pedidos.map(|p| p.map(|p| criado(&raiz, p)));
@@ -176,30 +179,23 @@ impl Ferramenta for Blender {
             "Fra:",
             "Saved:",
             " Time:",
-            "Read prefs",
             "Read blend:",
             "Info: ",
-            PECAS,
         ];
+        let do_roteiro = r.saida.split(ROTEIRO).nth(1).unwrap_or_default();
         let conferido = conferido(&r.saida);
-        let mut saida = Saida::texto(format!(
-            "Pronto: {}.{}{}{}{}{}",
-            criados.join(" e "),
-            match quatro_lados {
-                true => " Na imagem, em cima: frente e lado direito; embaixo: de cima e inclinada.",
-                false => "",
-            },
-            match voltou {
-                true =>
-                    " O roteiro gravou por cima do modelo de partida, e eu devolvi o original: \
-                         o resultado sai em `modelo`.",
-                false => "",
-            },
-            conferencia(&conferido.pecas, a["modelo"].as_str()),
-            fora_do_arquivo(&conferido.arquivo),
-            impresso(&r.saida, &do_programa)
-        ))
-        .com_dados(nomes);
+        let mut texto = format!("Pronto: {}.", criados.join(" e "));
+        if quatro_lados {
+            texto += " Na imagem, em cima: frente e lado direito; embaixo: de cima e inclinada.";
+        }
+        if voltou {
+            texto += " O roteiro gravou por cima do modelo de partida, e eu devolvi o original: \
+                      o resultado sai em `modelo`.";
+        }
+        texto += &conferencia(&conferido.pecas, a["modelo"].as_str());
+        texto += &fora_do_arquivo(&conferido.arquivo);
+        texto += &impresso(do_roteiro, &do_programa);
+        let mut saida = Saida::texto(texto).com_dados(nomes);
         if let Some(png) = imagem.flatten().and_then(|p| std::fs::read(p).ok()) {
             mostrar(&mut saida, &png);
         }

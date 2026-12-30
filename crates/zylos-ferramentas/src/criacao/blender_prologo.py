@@ -4,3 +4,4 @@
 cena_vazia()
 if pedido["partir_de"]:
     ler(pedido["partir_de"])
+print("\nzylos-roteiro", flush=True)

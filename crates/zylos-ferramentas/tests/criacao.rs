@@ -43,6 +43,18 @@ fn texto(s: &Saida) -> String {
         .collect()
 }
 
+/// O Blender 5.0 do Ubuntu 26.04 vem com o Python 3.14, e nele o exportador de .fbx do próprio
+/// Blender quebra (bugzilla.redhat.com/2420140). O oficial, com o Python dele, exporta.
+fn fbx_quebrado_no_blender(r: &Result<Saida, String>) -> bool {
+    let quebrado = r
+        .as_ref()
+        .is_err_and(|e| e.contains("'ExportFBX' object has no attribute"));
+    if quebrado {
+        eprintln!("pulando o .fbx: o exportador deste Blender está quebrado");
+    }
+    quebrado
+}
+
 fn sem_sobras(pasta: &Path) {
     let sobras: Vec<_> = std::fs::read_dir(pasta.join(".zylos"))
         .unwrap()
@@ -227,8 +239,11 @@ for i, (nome, m) in enumerate([('Base larga', lisa), ('Tampa', foto), ('Pino', m
     ] {
         std::fs::write(p.join("cena.py"), format!("{cena}{extra}")).unwrap();
         let pedido = json!({ "roteiro": "cena.py", "modelo": nome });
-        let s = chamar(p, "blender.criar", pedido).await.unwrap();
-        let t = texto(&s);
+        let r = chamar(p, "blender.criar", pedido).await;
+        if fbx_quebrado_no_blender(&r) {
+            continue;
+        }
+        let t = texto(&r.unwrap());
         for (marca, nome_esperado) in [
             ("Ficou de fora do arquivo: ", fora),
             ("Perdeu a cor no arquivo: ", sem_cor),
@@ -267,7 +282,11 @@ async fn altera_modelo_pronto_sem_mexer_no_original() {
     for ext in ["blend", "glb", "obj", "fbx", "stl"] {
         let original = format!("original.{ext}");
         let pedido = json!({ "roteiro": "cubo.py", "modelo": original });
-        chamar(p, "blender.criar", pedido).await.unwrap();
+        let r = chamar(p, "blender.criar", pedido).await;
+        if fbx_quebrado_no_blender(&r) {
+            continue;
+        }
+        r.unwrap();
         let antes = std::fs::read(p.join(&original)).unwrap();
         let pedido = json!({
             "roteiro": "esticar.py", "partir_de": original, "modelo": format!("novo-{ext}.glb")
@@ -279,6 +298,8 @@ async fn altera_modelo_pronto_sem_mexer_no_original() {
             texto(&s)
         );
         assert!(!texto(&s).contains("devolvi"), "{}", texto(&s));
+        // O roteiro não imprimiu nada, e o que o Blender diz ao abrir e salvar não interessa.
+        assert!(!texto(&s).contains("Imprimiu"), "{}", texto(&s));
         assert_eq!(std::fs::read(p.join(&original)).unwrap(), antes, "{ext}");
     }
 
