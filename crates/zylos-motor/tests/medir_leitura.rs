@@ -266,7 +266,7 @@ fn varios_agentes_com_as_mesmas_instrucoes() {
     let opcoes = Opcoes::default();
     let mut cache = CachePrefixo::novo(64, 4096, usize::MAX).unwrap();
     let pasta = std::env::temp_dir().join(format!("zylos-medir-{}", std::process::id()));
-    let armazem = ArmazemConversas::abrir(&pasta, u64::MAX).unwrap();
+    let armazem = ArmazemConversas::abrir(&pasta, u64::MAX, u64::MAX).unwrap();
     let instrucoes = texto(1024, 0);
     let mut estados = Vec::new();
     for agente in 0..AGENTES {

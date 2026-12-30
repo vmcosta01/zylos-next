@@ -15,6 +15,9 @@ use crate::gdn::EstadoGdnMotor;
 use crate::indexador::CacheIndexadorMotor;
 use crate::tronco::EstadoMotor;
 
+/// Versão do formato. Na 2, os valores do estado passaram a 16 bits.
+const VERSAO: u32 = 2;
+
 /// Identidade de uma foto: dono, conversa, modelo, contexto, formato e modelo de conversa.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChaveFoto {
@@ -56,6 +59,15 @@ pub enum ErroFoto {
         /// Teto da pasta.
         teto: u64,
     },
+    /// A gravação passaria do limite de bytes por dia.
+    LimiteDoDia {
+        /// Bytes já gravados hoje.
+        gravados: u64,
+        /// Bytes desta gravação.
+        bytes: u64,
+        /// Limite do dia.
+        limite: u64,
+    },
     /// Erro de entrada e saída.
     Io(io::Error),
 }
@@ -75,6 +87,14 @@ impl fmt::Display for ErroFoto {
             ErroFoto::MaiorQueTeto { bytes, teto } => {
                 write!(f, "foto de {bytes} bytes passa do teto de {teto}")
             }
+            ErroFoto::LimiteDoDia {
+                gravados,
+                bytes,
+                limite,
+            } => write!(
+                f,
+                "limite de gravação do dia: já foram {gravados} bytes, mais {bytes} passam de {limite}"
+            ),
             ErroFoto::Io(e) => write!(f, "erro de entrada e saída: {e}"),
         }
     }
@@ -146,6 +166,47 @@ impl<'a> Leitor<'a> {
         }
         Ok(v)
     }
+
+    /// Lê `n` valores gravados por `por_em_16`.
+    pub(crate) fn em_16(&mut self, n: usize) -> Result<Vec<f32>, ErroFoto> {
+        let mut v = Vec::with_capacity(n.min(self.resto() / 2));
+        while v.len() < n {
+            let quantos = (n - v.len()).min(POR_ESCALA);
+            let escala = self.f32s(1)?[0];
+            let inteiros = self.tomar(quantos * 2)?.as_chunks::<2>().0;
+            v.extend(
+                inteiros
+                    .iter()
+                    .map(|&b| f32::from(i16::from_le_bytes(b)) * escala),
+            );
+        }
+        Ok(v)
+    }
+}
+
+/// Quantos valores dividem a mesma escala em `por_em_16`.
+const POR_ESCALA: usize = 64;
+
+/// Escreve os valores em inteiros de 16 bits, com uma escala a cada 64: metade do espaço.
+///
+/// O estado volta quase igual, não bit a bit. Com o Q4_K_M real a diferença ficou no nível
+/// do ruído de qualquer mudança de arredondamento.
+pub(crate) fn por_em_16(saida: &mut Vec<u8>, valores: &[f32]) -> Result<(), ErroFoto> {
+    let teto = f32::from(i16::MAX);
+    for grupo in valores.chunks(POR_ESCALA) {
+        if grupo.iter().any(|v| !v.is_finite()) {
+            return Err(ErroFoto::Formato("valor não finito no estado".to_string()));
+        }
+        let maior = grupo.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        let escala = maior / teto;
+        saida.extend_from_slice(&escala.to_le_bytes());
+        for v in grupo {
+            // Com tudo perto de zero a escala some, e 0/0 vira 0 na conversão.
+            let inteiro = (v / escala).round().clamp(-teto, teto) as i16;
+            saida.extend_from_slice(&inteiro.to_le_bytes());
+        }
+    }
+    Ok(())
 }
 
 fn hex_de(bytes: &[u8]) -> String {
@@ -196,7 +257,7 @@ pub fn fotografar(chave: &ChaveFoto, tokens: &[u32], e: &EstadoMotor) -> Result<
         .map_err(|_| ErroFoto::Formato("tokens demais para a foto".to_string()))?;
     let mut saida: Vec<u8> = Vec::new();
     saida.extend_from_slice(b"ZFOT");
-    saida.extend_from_slice(&1u32.to_le_bytes());
+    saida.extend_from_slice(&VERSAO.to_le_bytes());
     let chave_json =
         serde_json::to_vec(chave).map_err(|e| ErroFoto::Formato(format!("chave inválida: {e}")))?;
     saida.extend_from_slice(&(chave_json.len() as u32).to_le_bytes());
@@ -217,9 +278,7 @@ pub fn fotografar(chave: &ChaveFoto, tokens: &[u32], e: &EstadoMotor) -> Result<
                 conteudo.extend_from_slice(&v.to_le_bytes());
             }
             conteudo.extend_from_slice(&(g.s().len() as u32).to_le_bytes());
-            for v in g.s() {
-                conteudo.extend_from_slice(&v.to_le_bytes());
-            }
+            por_em_16(&mut conteudo, g.s())?;
             let soma = Sha256::digest(&conteudo);
             saida.push(1);
             saida.extend_from_slice(&(conteudo.len() as u64).to_le_bytes());
@@ -229,28 +288,20 @@ pub fn fotografar(chave: &ChaveFoto, tokens: &[u32], e: &EstadoMotor) -> Result<
             let mut conteudo: Vec<u8> = Vec::new();
             conteudo.extend_from_slice(&(k.posicoes() as u32).to_le_bytes());
             conteudo.extend_from_slice(&(k.chaves().len() as u32).to_le_bytes());
-            for v in k.chaves() {
-                conteudo.extend_from_slice(&v.to_le_bytes());
-            }
+            por_em_16(&mut conteudo, &k.chaves())?;
             conteudo.extend_from_slice(&(k.valores().len() as u32).to_le_bytes());
-            for v in k.valores() {
-                conteudo.extend_from_slice(&v.to_le_bytes());
-            }
+            por_em_16(&mut conteudo, &k.valores())?;
             // Cache do indexador QSA (vazio na atenção cheia).
             let (idx, kpool) = k.indexador();
             conteudo.extend_from_slice(&(kpool as u32).to_le_bytes());
             conteudo.extend_from_slice(&(idx.chaves().len() as u32).to_le_bytes());
-            for v in idx.chaves() {
-                conteudo.extend_from_slice(&v.to_le_bytes());
-            }
+            por_em_16(&mut conteudo, &idx.chaves())?;
             conteudo.extend_from_slice(&(idx.posicoes().len() as u32).to_le_bytes());
             for &v in idx.posicoes() {
                 conteudo.extend_from_slice(&(v as u64).to_le_bytes());
             }
             conteudo.extend_from_slice(&(idx.blocos().len() as u32).to_le_bytes());
-            for v in idx.blocos() {
-                conteudo.extend_from_slice(&v.to_le_bytes());
-            }
+            por_em_16(&mut conteudo, idx.blocos())?;
             let soma = Sha256::digest(&conteudo);
             saida.push(2);
             saida.extend_from_slice(&(conteudo.len() as u64).to_le_bytes());
@@ -282,7 +333,7 @@ fn ler_comeco(r: &mut Leitor<'_>) -> Result<(ChaveFoto, Vec<u32>), ErroFoto> {
     if r.tomar(4)? != b"ZFOT" {
         return Err(ErroFoto::Formato("cabeçalho inválido".to_string()));
     }
-    if r.u32()? != 1 {
+    if r.u32()? != VERSAO {
         return Err(ErroFoto::Formato("versão não suportada".to_string()));
     }
     let tam_chave = r.u32()? as usize;
@@ -357,7 +408,7 @@ pub fn restaurar(
                 let n_conv = cr.u32()? as usize;
                 let conv = cr.f32s(n_conv)?;
                 let n_s = cr.u32()? as usize;
-                let s = cr.f32s(n_s)?;
+                let s = cr.em_16(n_s)?;
                 if cr.resto() != 0 {
                     return Err(ErroFoto::Formato("sobras no bloco GDN".to_string()));
                 }
@@ -393,12 +444,12 @@ pub fn restaurar(
                 let mut cr = Leitor::novo(conteudo);
                 let posicoes = cr.u32()?;
                 let n_k = cr.u32()? as usize;
-                let k = cr.f32s(n_k)?;
+                let k = cr.em_16(n_k)?;
                 let n_v = cr.u32()? as usize;
-                let v = cr.f32s(n_v)?;
+                let v = cr.em_16(n_v)?;
                 let kpool = cr.u32()? as usize;
                 let n_ic = cr.u32()? as usize;
-                let idx_chaves = cr.f32s(n_ic)?;
+                let idx_chaves = cr.em_16(n_ic)?;
                 let n_ip = cr.u32()? as usize;
                 let mut idx_posicoes = Vec::with_capacity(n_ip.min(cr.resto() / 8));
                 for _ in 0..n_ip {
@@ -408,7 +459,7 @@ pub fn restaurar(
                     );
                 }
                 let n_ib = cr.u32()? as usize;
-                let idx_blocos = cr.f32s(n_ib)?;
+                let idx_blocos = cr.em_16(n_ib)?;
                 if cr.resto() != 0 {
                     return Err(ErroFoto::Formato("sobras no bloco KV".to_string()));
                 }
@@ -553,8 +604,35 @@ mod testes {
         v.iter().map(|x| x.to_bits()).collect()
     }
 
+    /// Confere valores que passaram por 16 bits: erro de até meio passo da escala.
+    fn quase_iguais(voltou: &[f32], original: &[f32]) {
+        assert_eq!(voltou.len(), original.len());
+        for (v, o) in voltou.chunks(POR_ESCALA).zip(original.chunks(POR_ESCALA)) {
+            let maior = o.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+            for (a, b) in v.iter().zip(o) {
+                assert!((a - b).abs() <= maior * 1.6e-5, "{a} e {b}");
+            }
+        }
+    }
+
     #[test]
-    fn ida_e_volta_igual_bit_a_bit() {
+    fn dezesseis_bits_guardam_cada_grupo_na_sua_escala() {
+        // Um grupo grande, um minúsculo, um de zeros e um incompleto.
+        let mut valores: Vec<f32> = (0..64).map(|i| (i as f32 - 30.0) * 1000.0).collect();
+        valores.extend((0..64).map(|i| (i as f32 - 30.0) * 1e-6));
+        valores.extend([0.0; 64]);
+        valores.extend([0.5, -2.0, 1.0]);
+        let mut bytes = Vec::new();
+        por_em_16(&mut bytes, &valores).unwrap();
+        assert_eq!(bytes.len(), 4 * 4 + valores.len() * 2);
+        let voltou = Leitor::novo(&bytes).em_16(valores.len()).unwrap();
+        quase_iguais(&voltou, &valores);
+        assert!(por_em_16(&mut bytes, &[1.0, f32::NAN]).is_err());
+        assert!(por_em_16(&mut bytes, &[f32::INFINITY]).is_err());
+    }
+
+    #[test]
+    fn ida_e_volta() {
         let chave = chave();
         let estado = estado_teste();
         let tokens = vec![10u32, 20, 30, 40];
@@ -564,11 +642,11 @@ mod testes {
         let g0 = restaurado.gdn[0].as_ref().unwrap();
         let g0o = estado.gdn[0].as_ref().unwrap();
         assert_eq!(bits(g0.conv()), bits(g0o.conv()));
-        assert_eq!(bits(g0.s()), bits(g0o.s()));
+        quase_iguais(g0.s(), g0o.s());
         let k1 = restaurado.kv[1].as_ref().unwrap();
         let k1o = estado.kv[1].as_ref().unwrap();
-        assert_eq!(bits(&k1.chaves()), bits(&k1o.chaves()));
-        assert_eq!(bits(&k1.valores()), bits(&k1o.valores()));
+        quase_iguais(&k1.chaves(), &k1o.chaves());
+        quase_iguais(&k1.valores(), &k1o.valores());
         assert_eq!(k1.posicoes(), k1o.posicoes());
         let p2 = restaurado.ple[2].as_ref().unwrap();
         let p2o = estado.ple[2].as_ref().unwrap();

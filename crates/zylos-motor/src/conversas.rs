@@ -16,6 +16,9 @@
 //! inteiro no disco: uma queda no meio deixa o ponto anterior valendo. Na volta tudo é
 //! conferido, e o que não passa não é usado.
 //!
+//! Para poupar o SSD, os valores vão em 16 bits (`foto`) e há um limite de bytes gravados
+//! por dia (`desgaste`). Ao chegar nele, `guardar` recusa e a conversa fica só na RAM.
+//!
 //! Sigilo: conversas de donos diferentes não dividem nada, nem um começo igual. Os
 //! arquivos guardam o texto sem cifra, como o banco de conversas do zylos; em Unix a pasta
 //! só abre para o usuário, e no Windows vale a proteção da pasta em que ela fica.
@@ -29,6 +32,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use sha2::{Digest, Sha256};
 
 use crate::atencao::CacheKvMotor;
+use crate::desgaste::{hoje, GravadoNoDia};
 use crate::foto::{self, ChaveFoto, ErroFoto, Leitor};
 use crate::indexador::CacheIndexadorMotor;
 use crate::paginas::{Pagina, Paginas, LINHAS_POR_PAGINA};
@@ -38,7 +42,7 @@ use crate::tronco::EstadoMotor;
 
 const MARCA_PAGINA: &[u8; 4] = b"ZPAG";
 const MARCA_PONTO: &[u8; 4] = b"ZPTO";
-const VERSAO: u32 = 1;
+const VERSAO: u32 = 2;
 /// Tamanho de um nome (SHA-256 em hexadecimal).
 const NOME: usize = 64;
 /// Tamanho da soma no fim de cada arquivo.
@@ -53,7 +57,7 @@ pub struct ArmazemConversas {
     pontos: PathBuf,
     teto_bytes: u64,
     /// Uma operação por vez: apagar páginas sem dono não pode cruzar com uma gravação.
-    vez: Mutex<()>,
+    vez: Mutex<GravadoNoDia>,
     _pasta_nossa: Trava,
 }
 
@@ -81,11 +85,15 @@ fn de_passada(e: ErroPassada) -> ErroFoto {
 }
 
 impl ArmazemConversas {
-    /// Abre (criando, se preciso) a pasta, com um teto para o total de bytes, e apaga o
-    /// que uma queda deixou pela metade.
+    /// Abre (criando, se preciso) a pasta, com um teto para o total de bytes e um
+    /// limite de bytes gravados por dia, e apaga o que uma queda deixou pela metade.
     ///
     /// Dá erro se outro processo já usa a pasta.
-    pub fn abrir(pasta: impl Into<PathBuf>, teto_bytes: u64) -> Result<Self, ErroFoto> {
+    pub fn abrir(
+        pasta: impl Into<PathBuf>,
+        teto_bytes: u64,
+        limite_por_dia: u64,
+    ) -> Result<Self, ErroFoto> {
         let pasta = pasta.into();
         let (paginas, pontos) = (pasta.join("paginas"), pasta.join("pontos"));
         fs::create_dir_all(&paginas)?;
@@ -103,7 +111,10 @@ impl ArmazemConversas {
             paginas,
             pontos,
             teto_bytes,
-            vez: Mutex::new(()),
+            vez: Mutex::new(GravadoNoDia::abrir(
+                pasta.join("gravado-no-dia"),
+                limite_por_dia,
+            )),
             _pasta_nossa: trava,
         };
         for pasta in [&armazem.paginas, &armazem.pontos] {
@@ -132,7 +143,7 @@ impl ArmazemConversas {
         e: &EstadoMotor,
         livre_no_disco: u64,
     ) -> Result<u64, ErroFoto> {
-        let _vez = self.pegar_vez();
+        let mut do_dia = self.pegar_vez();
         if livre_no_disco < MINIMO_LIVRE {
             return Err(ErroFoto::PoucoEspaco {
                 livre: livre_no_disco,
@@ -143,7 +154,10 @@ impl ArmazemConversas {
         let nomes = nomes_das_paginas(chave, tokens)?;
         let ponto = montar_ponto(&nomes, &foto::fotografar(chave, tokens, &so_o_fim(e)?)?);
         // Todas as páginas de um estado têm o mesmo tamanho.
-        let por_pagina = nomes.first().map_or(0, |n| montar_pagina(n, e, 0).len());
+        let por_pagina = match nomes.first() {
+            Some(nome) => montar_pagina(nome, e, 0)?.len(),
+            None => 0,
+        };
         let total = (ponto.len() + nomes.len() * por_pagina) as u64;
         if total > self.teto_bytes {
             return Err(ErroFoto::MaiorQueTeto {
@@ -152,14 +166,17 @@ impl ArmazemConversas {
             });
         }
 
-        let mut gravados = 0;
+        let mut novas = Vec::new();
         for (i, nome) in nomes.iter().enumerate() {
             let caminho = self.caminho_da_pagina(nome);
             if !caminho.try_exists()? {
-                let pagina = montar_pagina(nome, e, i);
-                foto::gravar_atomico(&caminho, &pagina)?;
-                gravados += pagina.len() as u64;
+                novas.push((i, nome, caminho));
             }
+        }
+        let a_gravar = (ponto.len() + novas.len() * por_pagina) as u64;
+        do_dia.reservar(a_gravar, hoje())?;
+        for (i, nome, caminho) in novas {
+            foto::gravar_atomico(&caminho, &montar_pagina(nome, e, i)?)?;
         }
         let sequencia = self
             .listar()?
@@ -169,7 +186,7 @@ impl ArmazemConversas {
         let arquivo = self.pontos.join(format!("{conversa}-{sequencia}.ponto"));
         foto::gravar_atomico(&arquivo, &ponto)?;
         self.podar()?;
-        Ok(gravados + ponto.len() as u64)
+        Ok(a_gravar)
     }
 
     /// Estado e texto do ponto mais novo da conversa que passar em toda a conferência.
@@ -239,7 +256,12 @@ impl ArmazemConversas {
         Ok(apagados)
     }
 
-    fn pegar_vez(&self) -> MutexGuard<'_, ()> {
+    /// Bytes gravados hoje no SSD, contando os que já foram apagados.
+    pub fn gravados_hoje(&self) -> u64 {
+        self.pegar_vez().bytes(hoje())
+    }
+
+    fn pegar_vez(&self) -> MutexGuard<'_, GravadoNoDia> {
         self.vez.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -471,7 +493,7 @@ fn juntar_cache(
 
 /// Bytes da página `i`: marca, versão, nome e, por camada de atenção, quatro listas de
 /// valores (k, v, chaves e blocos do índice), cada uma com o seu tamanho na frente.
-fn montar_pagina(nome: &str, e: &EstadoMotor, i: usize) -> Vec<u8> {
+fn montar_pagina(nome: &str, e: &EstadoMotor, i: usize) -> Result<Vec<u8>, ErroFoto> {
     let mut bytes = Vec::new();
     bytes.extend_from_slice(MARCA_PAGINA);
     bytes.extend_from_slice(&VERSAO.to_le_bytes());
@@ -484,10 +506,10 @@ fn montar_pagina(nome: &str, e: &EstadoMotor, i: usize) -> Vec<u8> {
         let blocos = &indice.blocos()[i * por_pagina..(i + 1) * por_pagina];
         for valores in [&k.cheias()[i][..], &v.cheias()[i], chaves, blocos] {
             bytes.extend_from_slice(&(valores.len() as u32).to_le_bytes());
-            bytes.extend(valores.iter().flat_map(|v| v.to_le_bytes()));
+            foto::por_em_16(&mut bytes, valores)?;
         }
     }
-    com_soma(bytes)
+    Ok(com_soma(bytes))
 }
 
 fn desmontar_pagina(
@@ -501,7 +523,7 @@ fn desmontar_pagina(
     }
     let mut lista = || {
         let quantos = r.u32()? as usize;
-        r.f32s(quantos)
+        r.em_16(quantos)
     };
     let mut partes = Vec::new();
     for _ in molde.kv.iter().flatten() {
@@ -633,7 +655,7 @@ fn remover(caminho: &Path) -> Result<(), ErroFoto> {
 #[cfg(test)]
 mod testes {
     use super::*;
-    use crate::leitura::testes::{bits, bits_do_estado, modelo_com_qsa, ples, refs};
+    use crate::leitura::testes::{bits_do_estado, modelo_com_qsa, ples, refs};
     use crate::leitura::{ler, Opcoes};
     use crate::tronco::{passo, MisturaMotor, ModeloMotor};
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -706,11 +728,32 @@ mod testes {
         fn retomada(&self, a: &ArmazemConversas, conversa: &str) -> Option<usize> {
             let (e, tokens) = a.ultima(&chave(conversa), &self.molde).unwrap()?;
             assert_eq!(tokens, self.tokens[..tokens.len()]);
-            assert_eq!(
-                bits_do_estado(&e),
-                bits_do_estado(&self.estados[&tokens.len()])
-            );
+            quase_igual(&e, &self.estados[&tokens.len()]);
             Some(tokens.len())
+        }
+    }
+
+    /// Confere o estado que voltou do disco: em 16 bits ele perde um fio de precisão.
+    fn quase_igual(voltou: &EstadoMotor, original: &EstadoMotor) {
+        let (voltou, original) = (bits_do_estado(voltou), bits_do_estado(original));
+        assert_eq!(voltou.len(), original.len());
+        for (v, o) in voltou.iter().zip(&original) {
+            if v != o {
+                quase_iguais(&valores(v), &valores(o), 1.6e-5);
+            }
+        }
+    }
+
+    fn valores(bits: &[u32]) -> Vec<f32> {
+        bits.iter().map(|&b| f32::from_bits(b)).collect()
+    }
+
+    /// Erro de no máximo `parte` do maior valor.
+    fn quase_iguais(voltou: &[f32], original: &[f32], parte: f32) {
+        assert_eq!(voltou.len(), original.len());
+        let maior = original.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+        for (a, b) in voltou.iter().zip(original) {
+            assert!((a - b).abs() <= maior * parte, "{a} e {b}");
         }
     }
 
@@ -726,7 +769,7 @@ mod testes {
         }
 
         fn abrir(&self, teto: u64) -> ArmazemConversas {
-            ArmazemConversas::abrir(&self.0, teto).unwrap()
+            ArmazemConversas::abrir(&self.0, teto, SEM_TETO).unwrap()
         }
 
         fn arquivos(&self, qual: &str) -> Vec<PathBuf> {
@@ -768,7 +811,7 @@ mod testes {
     }
 
     #[test]
-    fn volta_igual_depois_de_reabrir_e_continua_igual() {
+    fn volta_depois_de_reabrir_e_continua_a_conversa() {
         let cena = &*CENA;
         for ate in [100, 128, 256, TOTAL] {
             let pasta = Pasta::nova();
@@ -783,7 +826,7 @@ mod testes {
         let ple = Some(cena.ples[TOTAL].as_slice());
         let x = passo(&cena.m, &mut voltou, 5, TOTAL, ple).unwrap();
         let y = passo(&cena.m, &mut seguiu, 5, TOTAL, ple).unwrap();
-        assert_eq!(bits(&x.logits), bits(&y.logits));
+        quase_iguais(&x.logits, &y.logits, 1e-3);
         assert!(a.ultima(&chave("outra"), &cena.molde).unwrap().is_none());
     }
 
@@ -949,7 +992,7 @@ mod testes {
         let nova = chave("nova");
         let cobre = |texto: &[u32]| -> Option<usize> {
             let (e, n) = a.buscar_comeco(&nova, texto, &cena.molde).unwrap()?;
-            assert_eq!(bits_do_estado(&e), bits_do_estado(&cena.estados[&n]));
+            quase_igual(&e, &cena.estados[&n]);
             Some(n)
         };
         assert_eq!(cobre(&cena.tokens), Some(256));
@@ -966,6 +1009,20 @@ mod testes {
     }
 
     #[test]
+    fn limite_do_dia_recusa_sem_gravar_nem_perder_o_que_ja_tinha() {
+        let cena = &*CENA;
+        let pasta = Pasta::nova();
+        let primeira = cena.guardar(&pasta.abrir(SEM_TETO), "a", 128);
+        let a = ArmazemConversas::abrir(&pasta.0, SEM_TETO, primeira + 1).unwrap();
+        assert_eq!(a.gravados_hoje(), primeira);
+        let cheio = a.guardar(&chave("a"), &cena.tokens[..256], &cena.estados[&256], SOBRA);
+        assert!(matches!(cheio, Err(ErroFoto::LimiteDoDia { .. })));
+        assert_eq!(pasta.quantos(), (1, 1));
+        assert_eq!(a.gravados_hoje(), primeira);
+        assert_eq!(cena.retomada(&a, "a"), Some(128));
+    }
+
+    #[test]
     fn recusa_disco_cheio_estado_de_outro_texto_e_pasta_em_uso() {
         let cena = &*CENA;
         let pasta = Pasta::nova();
@@ -976,9 +1033,9 @@ mod testes {
         let outro = a.guardar(&chave("a"), &cena.tokens[..129], e, SOBRA);
         assert!(matches!(outro, Err(ErroFoto::Formato(_))));
         assert_eq!(pasta.quantos(), (0, 0));
-        assert!(ArmazemConversas::abrir(&pasta.0, SEM_TETO).is_err());
+        assert!(ArmazemConversas::abrir(&pasta.0, SEM_TETO, SEM_TETO).is_err());
         drop(a);
-        assert!(ArmazemConversas::abrir(&pasta.0, SEM_TETO).is_ok());
+        assert!(ArmazemConversas::abrir(&pasta.0, SEM_TETO, SEM_TETO).is_ok());
     }
 
     #[test]
