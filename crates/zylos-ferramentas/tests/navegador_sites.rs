@@ -29,6 +29,9 @@ fn pagina(caminho: &str, versao: &str) -> String {
         ("/comida/loja", "coberta") => {
             r#"<button onclick="location='/comida/sacola'">Adicionar</button><div style="position:fixed;inset:0;background:#fff">Aceite os avisos</div>"#
         }
+        ("/entrar", _) => {
+            r#"<input aria-label="Buscar"><input type="password" aria-label="Senha">"#
+        }
         ("/comida/loja", "login") => r#"<input type="password" placeholder="Senha">"#,
         ("/comida/loja", _) => {
             r#"<p id="p"></p><script>p.innerText = 'Achado: ' + new URLSearchParams(location.search).get('q')</script>
@@ -322,4 +325,43 @@ async fn alvo_que_se_repete_nao_vira_roteiro() {
         .unwrap_err()
         .to_string();
     assert!(e.contains("2 elementos iguais"), "{e}");
+}
+
+/// Quem decide é a página de agora: mesmo um roteiro gravado sem a marca de parar não digita
+/// senha, nem quando o sim ao roteiro ficou lembrado ou ele recomeça do meio.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn roteiro_nunca_digita_senha() {
+    let Some(b) = Bancada::nova().await else {
+        return;
+    };
+    b.abrir("/entrar").await;
+    for campo in ["Buscar", "Senha"] {
+        let a = json!({"seletor": format!("[aria-label={campo}]"), "texto": "x"});
+        b.usar("digitar", a).await;
+    }
+    b.guardar("entrar").await;
+    let mut arquivos = vec![b._pasta.path().to_path_buf()];
+    let mut mudados = 0;
+    while let Some(p) = arquivos.pop() {
+        if p.is_dir() {
+            arquivos.extend(std::fs::read_dir(&p).unwrap().map(|e| e.unwrap().path()));
+            continue;
+        }
+        let mut r: Value = serde_json::from_slice(&std::fs::read(&p).unwrap()).unwrap();
+        assert_eq!(r["passos"][1]["para"], true, "{r}");
+        r["passos"][1]["para"] = json!(false);
+        std::fs::write(&p, r.to_string()).unwrap();
+        mudados += 1;
+    }
+    assert_eq!(mudados, 1);
+
+    let campos = json!({"buscar": "pizza", "senha": "nova"});
+    for a in [
+        json!({"nome": "entrar", "campos": campos}),
+        json!({"nome": "entrar", "campos": campos, "a_partir_de": 2}),
+    ] {
+        let r = b.usar("seguir_roteiro", a).await;
+        assert_eq!(dados(&r)["parou_em"], 2, "{}", texto(&r));
+        assert!(texto(&r).contains("campo de senha"), "{}", texto(&r));
+    }
 }
