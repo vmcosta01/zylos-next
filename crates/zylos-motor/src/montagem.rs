@@ -219,6 +219,14 @@ fn juntar_down(
             dados.resize(posto * hc_dim + hc * hc_dim, 0.0);
         }
     }
+    // Com placa, vira matriz de blocos F32: assim ela sobe e a mistura inteira
+    // (a da saída também) roda lá. Sem placa, fica a projeção f32 de sempre.
+    if crate::acelerador::ocupacao().is_some() {
+        let bytes: Vec<u8> = dados.iter().flat_map(|v| v.to_le_bytes()).collect();
+        if let Ok(m) = MatrizBlocos::nova(TipoBloco::F32, posto + hc, hc_dim, bytes) {
+            return Ok(Linear::Blocos(m));
+        }
+    }
     Ok(Linear::f32(&dados, posto + hc, hc_dim)?)
 }
 

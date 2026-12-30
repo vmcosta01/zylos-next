@@ -253,11 +253,10 @@ fn gdn_na_placa_da_os_mesmos_logits_e_devolve_o_estado() {
     let camadas_gdn = e2.gdn.iter().flatten().count();
     assert!(camadas_gdn > 0);
     assert_eq!(carregados.load(Ordering::Relaxed), camadas_gdn);
-    // As conexões hiper também rodaram "na placa": duas misturas por camada,
-    // em cada uma das 8 palavras. A da saída fica na CPU (o down dela é
-    // montado em f32, juntando down e inject).
+    // As conexões hiper também rodaram "na placa": duas misturas por camada e
+    // a da saída, em cada uma das 8 palavras.
     let camadas = e2.gdn.len();
-    assert_eq!(misturas.load(Ordering::Relaxed), 8 * 2 * camadas);
+    assert_eq!(misturas.load(Ordering::Relaxed), 8 * (2 * camadas + 1));
 
     // Uma cópia sai com o estado verdadeiro, e a camada continua do dono.
     let copia = e2.clone();
