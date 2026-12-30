@@ -9,7 +9,9 @@ use std::net::{TcpListener, TcpStream};
 use zylos_motor::carregador::{ConfigQwen4, Leitor};
 use zylos_motor::http;
 use zylos_motor::montagem::montar;
-use zylos_motor::servidor::{codificar_conversa, FontePle, GeradorTronco, Limites, Mensagem};
+use zylos_motor::servidor::{
+    codificar_conversa, FontePle, Gerador, GeradorTronco, Limites, Mensagem,
+};
 use zylos_motor::tokenizador::Tokenizador;
 use zylos_motor::tronco::{passo, EstadoMotor};
 
@@ -228,4 +230,33 @@ fn comeco_lido_so_serve_ao_mesmo_dono_e_nao_muda_a_resposta() {
     };
     assert_eq!(pedir("ana"), 0);
     assert!(pedir("bia") >= 64);
+}
+
+/// A segunda pergunta de uma conversa só lê o que veio depois da primeira resposta, com o
+/// mesmo resultado de ler tudo.
+#[test]
+fn segunda_pergunta_nao_rele_a_primeira_resposta() {
+    let (bytes, config, tok) = abrir();
+    let novo = |teto| {
+        let modelo = montar(
+            &mut Leitor::novo(Cursor::new(bytes.clone())).unwrap(),
+            &config,
+        )
+        .unwrap();
+        let ple = FontePle::Constante(vec![0.25f32; config.ple_dim]);
+        GeradorTronco::novo(modelo, ple, teto).unwrap()
+    };
+    let (mut com_cache, mut sem_cache) = (novo(usize::MAX), novo(0));
+    let mut conversa = tok.codificar("Oi, tudo bem?", false).unwrap();
+    com_cache.comecar(Some("ana"), &conversa).unwrap();
+    for palavra in tok.codificar("Tudo certo.", false).unwrap() {
+        com_cache.avancar(palavra).unwrap();
+        conversa.push(palavra);
+    }
+    com_cache.terminar("ana");
+    let ate_a_resposta = conversa.len();
+    conversa.extend(tok.codificar("E você?", false).unwrap());
+    let logits = com_cache.comecar(Some("ana"), &conversa).unwrap();
+    assert_eq!(com_cache.reaproveitadas(), ate_a_resposta);
+    assert_eq!(logits, sem_cache.comecar(Some("ana"), &conversa).unwrap());
 }

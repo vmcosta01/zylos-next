@@ -16,7 +16,9 @@
 //! - um ponto só serve ao dono dele (perfil, cliente): um começo igual de outro dono é
 //!   lido de novo;
 //! - sobra sempre pelo menos 1 palavra para ler, para a conversa ter os logits do fim;
-//! - os pontos só entram em múltiplos de `passo`;
+//! - os pontos do meio de um texto só entram em múltiplos de `passo`; o do fim de uma
+//!   resposta entra onde ela acabou, para a próxima pergunta não reler a resposta, e há um
+//!   só por conversa;
 //! - acima do teto de bytes, sai o ponto usado há mais tempo, nunca o que acabou de entrar.
 //!
 //! Ideia do `prefix_cache.cuh` do qwen4_fast (Apache-2.0) e da árvore de prefixos do
@@ -44,6 +46,8 @@ struct Ponto {
     tokens: Vec<u32>,
     estado: EstadoMotor,
     uso: u64,
+    /// Fica no fim de uma resposta, à espera da próxima pergunta.
+    fim_de_resposta: bool,
 }
 
 /// Cache de pontos de parada do começo das conversas.
@@ -183,7 +187,19 @@ impl CachePrefixo {
     /// Um ponto do mesmo dono e texto é trocado pelo novo. Se o ponto sozinho passa do teto,
     /// não é guardado. Depois, sai o ponto usado há mais tempo até caber no teto.
     pub fn guardar(&mut self, dono: &str, tokens: &[u32], e: &EstadoMotor) -> bool {
-        if tokens.is_empty() || !tokens.len().is_multiple_of(self.passo) {
+        tokens.len().is_multiple_of(self.passo) && self.por(dono, tokens, e, false)
+    }
+
+    /// Guarda o estado no fim de uma resposta, no lugar do fim anterior da mesma conversa.
+    /// Devolve `true` se guardou.
+    pub fn guardar_fim(&mut self, dono: &str, tokens: &[u32], e: &EstadoMotor) -> bool {
+        self.pontos
+            .retain(|p| !(p.fim_de_resposta && p.dono == dono && tokens.starts_with(&p.tokens)));
+        self.por(dono, tokens, e, true)
+    }
+
+    fn por(&mut self, dono: &str, tokens: &[u32], e: &EstadoMotor, fim_de_resposta: bool) -> bool {
+        if tokens.is_empty() {
             return false;
         }
         if bytes_dos_estados([e]) + size_of_val(tokens) > self.teto_bytes {
@@ -196,6 +212,7 @@ impl CachePrefixo {
             tokens: tokens.to_vec(),
             estado: e.clone(),
             uso,
+            fim_de_resposta,
         });
         // O recém-guardado tem o uso mais novo, então nunca é o que sai.
         while self.pontos.len() > 1 && self.bytes() > self.teto_bytes {
@@ -386,6 +403,23 @@ mod testes {
         // Entradas PLE a menos do que as palavras do trecho.
         let faltando = |_| -> Ples { Ok(vec![None]) };
         assert!(ler_com_prefixo(&m, &molde, &mut cache, DONO, &[1, 2], faltando, OPCOES).is_err());
+    }
+
+    #[test]
+    fn fim_da_resposta_entra_em_qualquer_tamanho_e_so_o_ultimo_fica() {
+        let molde = EstadoMotor::novo(&modelo_com_qsa());
+        let mut cache = CachePrefixo::novo(4, 4, usize::MAX).unwrap();
+        assert!(cache.guardar(DONO, &[1, 2, 3, 4], &molde));
+        assert!(cache.guardar_fim(DONO, &[1, 2, 3, 4, 5], &molde));
+        assert!(cache.guardar_fim(DONO, &[1, 2, 3, 4, 6, 7], &molde));
+        assert!(cache.guardar_fim("outro", &[1, 2, 3, 4, 5], &molde));
+        assert!(cache.guardar_fim(DONO, &[1, 2, 3, 4, 5, 8, 9], &molde));
+        // Saiu só o fim que a resposta nova continua: ficam o ponto do meio, a outra
+        // conversa, o do outro dono e o novo.
+        assert_eq!(tamanhos(&cache), [4, 5, 6, 7]);
+        let achado = cache.buscar(DONO, &[1, 2, 3, 4, 5, 8, 9, 0]);
+        assert_eq!(achado.map(|(n, _)| n), Some(7));
+        assert!(!cache.guardar_fim(DONO, &[], &molde));
     }
 
     #[test]

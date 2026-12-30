@@ -54,6 +54,9 @@ pub trait Gerador {
     fn comecar(&mut self, dono: Option<&str>, tokens: &[u32]) -> Result<Vec<f32>, ErroServidor>;
     /// Acrescenta `token` e devolve os logits da palavra seguinte.
     fn avancar(&mut self, token: u32) -> Result<Vec<f32>, ErroServidor>;
+    /// A resposta acabou: guarda o ponto em que a conversa ficou, para a próxima pergunta
+    /// do mesmo `dono` não reler a resposta.
+    fn terminar(&mut self, _dono: &str) {}
     /// Tira da memória tudo o que foi lido para `dono`.
     fn esquecer(&mut self, dono: &str);
     /// Quantas palavras de `comecar` não precisaram ser lidas de novo.
@@ -184,6 +187,10 @@ impl Gerador for GeradorTronco {
             self.opcoes.tarefas,
         )?;
         Ok(saida.logits)
+    }
+
+    fn terminar(&mut self, dono: &str) {
+        self.comecos.guardar_fim(dono, &self.tokens, &self.estado);
     }
 
     fn esquecer(&mut self, dono: &str) {
@@ -542,6 +549,9 @@ pub fn responder(
         logits = gerador.avancar(id32)?;
     }
     let predicted_ms = t1.elapsed().as_secs_f64() * 1000.0;
+    if let Some(dono) = dono {
+        gerador.terminar(dono);
+    }
     let mut texto = String::from_utf8_lossy(&bytes).into_owned();
     if let Some(pos) = corte_texto {
         texto.truncate(pos);
