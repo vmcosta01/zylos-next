@@ -207,12 +207,22 @@ async fn casos_comuns_em_todos_os_executores() {
             assert_eq!(r.saida.trim(), "ola 5", "{n}: {r:?}");
         }
 
+        // 13. Procurar na pasta do projeto acha só os arquivos dele (defeito 264)
+        if ["docker", "podman"].contains(&n) {
+            let r = rodar(&e, &d, Linguagem::Bash, "grep -rl '4' .", 60).await;
+            assert_eq!(
+                (r.codigo_saida, r.saida.trim()),
+                (0, "./numeros.txt"),
+                "{n}: {r:?}"
+            );
+        }
+
         // Nada de lixo do zylos fica no espaço.
         let sobras: Vec<_> = std::fs::read_dir(d.path().join(".zylos"))
             .map(|r| r.filter_map(Result::ok).map(|e| e.file_name()).collect())
             .unwrap_or_default();
         assert!(sobras.is_empty(), "{n}: sobrou {sobras:?}");
-        eprintln!("{n}: 12 casos ok");
+        eprintln!("{n}: 13 casos ok");
     }
 }
 

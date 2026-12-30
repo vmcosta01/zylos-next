@@ -862,6 +862,17 @@ async fn com_pacote_conferido(
     Ok(cfg)
 }
 
+/// O programa a abrir. No Windows, `npx` é `npx.cmd`, e o sistema só acha sozinho os `.exe`
+/// (defeito 309); vale o `PATH` do `env` da configuração, se houver.
+fn programa_do_comando(comando: &str, env: &BTreeMap<String, String>) -> String {
+    crate::agentes_externos::programa_padrao(comando, &|k| {
+        env.iter()
+            .find(|(nome, _)| nome.eq_ignore_ascii_case(k))
+            .map(|(_, valor)| valor.clone())
+            .or_else(|| std::env::var(k).ok())
+    })
+}
+
 /// O programa de um servidor MCP local. Recebe só o ambiente básico do sistema e o que o `env`
 /// da configuração declara: as chaves do zylos não passam.
 fn comando_do_servidor(
@@ -890,15 +901,16 @@ impl ClienteMcp {
         let lancamento_id = crate::mcp_lancamento::novo_id();
         let transporte = if let Some(cmd) = &cfg.comando {
             let cfg = &com_pacote_conferido(cfg, cmd).await?;
+            let cmd = programa_do_comando(cmd, &cfg.env);
             let programa = match cfg.sha256_comando.clone() {
                 Some(h) => {
-                    let (nome, c) = (cfg.nome.clone(), cmd.clone());
+                    let (nome, c) = (cfg.nome.clone(), cmd);
                     tokio::task::spawn_blocking(move || conferir_binario(&nome, &c, &h))
                         .await
                         .map_err(|e| erro(format!("conferência do binário falhou: {e}")))?
                         .map_err(erro)?
                 }
-                None => std::path::PathBuf::from(cmd),
+                None => cmd.into(),
             };
             // limpar_ambiente roda dentro de comando_do_servidor (#545); o id do lançamento
             // (F76.7, #535) entra depois das variáveis declaradas, e a proteção do ambiente

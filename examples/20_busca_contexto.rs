@@ -11,7 +11,8 @@
 //! entrada, custo, voltas) e a economia por ferramenta da última execução de cada braço.
 //!
 //! Sem `ZYLOS_BOT`, um roteiro faz o papel do modelo e o CI confere o caminho. Com `ZYLOS_BOT`,
-//! `ZYLOS_BUSCA_REPETICOES` (padrão 2) repete cada braço.
+//! `ZYLOS_BUSCA_REPETICOES` (padrão 2) repete cada braço, e o exemplo falha se o braço com busca
+//! achar menos de 3 em cada 4 fatos.
 
 use std::io::Write;
 
@@ -179,12 +180,10 @@ async fn main() {
             }
             let sistema = if busca {
                 "Use as ferramentas para responder. Saídas grandes voltam compactadas: para achar \
-                 algo nelas, abra a categoria contexto (ferramentas.abrir) e use contexto.buscar \
-                 com palavras do que procura."
+                 algo nelas, use contexto.buscar com palavras do que procura."
             } else {
                 "Use as ferramentas para responder. Saídas grandes voltam compactadas com um \
-                 marcador <<ccr:...>>: abra a categoria contexto (ferramentas.abrir) e use \
-                 contexto.recuperar com a chave para ler o que falta."
+                 marcador <<ccr:...>>: use contexto.recuperar com a chave para ler o que falta."
             };
             let e = agente(CerebroRoteiro::novo(roteiro(busca)), reg)
                 .executar(
@@ -201,7 +200,7 @@ async fn main() {
                         limites: {
                             let mut l = limites();
                             l.max_segundos = l.max_segundos.max(600);
-                            // 4 leituras + abrir a categoria + uma busca por fato + resposta.
+                            // 4 leituras + uma busca por fato + resposta.
                             l.max_passos = l.max_passos.max(16);
                             l
                         },
@@ -272,7 +271,21 @@ async fn main() {
     for (b, t) in &ultimos {
         println!("\neconomia por ferramenta ({b}, última execução):\n{t}");
     }
-    if !modelo_real() {
+    if modelo_real() {
+        // Sem isto a noite dizia "ok" com 0 de 8 (defeito 304).
+        let com: Vec<u64> = linhas
+            .iter()
+            .filter(|l| l["braco"] == "com_busca")
+            .map(|l| l["acertos"].as_u64().unwrap_or(0))
+            .collect();
+        let (certos, total) = (com.iter().sum::<u64>(), (com.len() * FONTES.len()) as u64);
+        if certos * 4 < total * 3 {
+            eprintln!(
+                "com contexto.buscar o modelo achou {certos} de {total} fatos (mínimo: 3 em 4)"
+            );
+            std::process::exit(1);
+        }
+    } else {
         let com = linhas
             .iter()
             .find(|l| l["braco"] == "com_busca")

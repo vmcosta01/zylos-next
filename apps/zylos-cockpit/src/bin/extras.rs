@@ -97,6 +97,8 @@ fn panel_for(key: &str) -> AnyView {
         "config-logins" => view! { <zylos_cockpit::components::logins_painel::LoginsDosBots /> }.into_any(),
         "config-cotas" => view! { <zylos_cockpit::components::cotas_painel::PainelCotas /> }.into_any(),
         // F49.20: escolher a forma e a cor do robô de cada bot.
+        // Logs do desktop da aba Logs: fora do módulo principal pelo limite de 1 MB (lote 81).
+        "logs-do-app" => view! { <zylos_cockpit::components::logs_do_app::LogsDoApp /> }.into_any(),
         "config-robos" => view! { <zylos_cockpit::components::robos_painel::RobosDosBots /> }.into_any(),
         "config-mods" => view! { <zylos_cockpit::components::mods_painel::ConfigMods /> }.into_any(),
         // Busca na web e execução de código das preferências: fora do módulo principal pelo

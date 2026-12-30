@@ -105,13 +105,13 @@ pub(super) fn guardar(
     Ok(())
 }
 
-/// As linhas dos pedidos das trocas mais parecidas com `consulta`, só das fontes em `visiveis` e
-/// com semelhança de `limiar` para cima.
+/// As linhas dos pedidos das `limite` trocas mais parecidas com `consulta`, só das fontes em
+/// `visiveis`. Não há semelhança mínima: com o e5, uma pergunta de poucas palavras pode ficar mais
+/// longe da conversa certa do que duas conversas sem relação ficam entre si.
 pub(super) fn parecidas(
     tx: &Transaction,
     modelo: &str,
     consulta: &[f32],
-    limiar: f32,
     limite: usize,
 ) -> rusqlite::Result<Vec<i64>> {
     let mut st = tx.prepare_cached(
@@ -130,9 +130,7 @@ pub(super) fn parecidas(
             .map(|b| f32::from_le_bytes(*b))
             .collect();
         let nota = zylos_rag::cosseno(consulta, &vetor);
-        if nota >= limiar {
-            notas.push((nota, r.get(0)?));
-        }
+        notas.push((nota, r.get(0)?));
     }
     // Empate: a troca mais nova.
     notas.sort_by(|a, b| b.0.total_cmp(&a.0).then(b.1.cmp(&a.1)));

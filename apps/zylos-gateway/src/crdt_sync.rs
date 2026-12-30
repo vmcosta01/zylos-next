@@ -56,7 +56,7 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::sync::broadcast;
 use tracing::{debug, info, warn};
-use yrs::sync::{Awareness, AwarenessUpdate, Message, MessageReader, SyncMessage};
+use yrs::sync::{Awareness, Message, MessageReader, SyncMessage};
 use yrs::updates::decoder::{Decode, DecoderV1};
 use yrs::updates::encoder::Encode;
 use yrs::{ClientID, GetString, ReadTxn, StateVector, Transact, Update};
@@ -190,12 +190,6 @@ impl CrdtSyncState {
                 Self::new(None)
             }
         }
-    }
-
-    /// Ajusta o limiar de compactação automática.
-    pub fn with_compact_every(mut self, n: i64) -> Self {
-        self.compact_every = n.max(1);
-        self
     }
 
     /// Store persistente, se configurado.
@@ -792,9 +786,10 @@ pub fn create_crdt_sync_router(state: CrdtSyncState) -> Router {
         .with_state(state)
 }
 
-/// Monta um `AwarenessUpdate` de um único cliente (utilitário para testes e
+/// Monta um `yrs::sync::AwarenessUpdate` de um único cliente (utilitário para testes e
 /// clientes nativos).
-pub fn awareness_update(client: u64, clock: u32, json: &str) -> AwarenessUpdate {
+#[cfg(test)]
+pub fn awareness_update(client: u64, clock: u32, json: &str) -> yrs::sync::AwarenessUpdate {
     let mut clients = std::collections::HashMap::new();
     clients.insert(
         ClientID::new(client),
@@ -803,7 +798,7 @@ pub fn awareness_update(client: u64, clock: u32, json: &str) -> AwarenessUpdate 
             json: Arc::from(json),
         },
     );
-    AwarenessUpdate { clients }
+    yrs::sync::AwarenessUpdate { clients }
 }
 
 #[cfg(test)]

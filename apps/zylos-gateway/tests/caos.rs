@@ -377,7 +377,9 @@ impl Gateway {
                     return;
                 }
             }
-            if inicio.elapsed() > Duration::from_secs(30) {
+            // Vários gateways sobem juntos: numa máquina do CI com metade da velocidade de costume,
+            // um deles passou de 30 s e ficou pronto logo depois.
+            if inicio.elapsed() > Duration::from_secs(90) {
                 let saude = match self.http.get(self.url("/health")).send().await {
                     Ok(r) => r.status().to_string(),
                     Err(e) => e.to_string(),

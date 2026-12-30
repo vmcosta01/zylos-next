@@ -233,6 +233,28 @@ pub fn decidir(lim: &Limites, pasta: &str, arquivos: &[(String, f64)], ja_tem: u
     Decisao::Perguntar { indexaveis }
 }
 
+/// Por que documentos que o índice sabe ler ficaram fora da coleção: passam do limite dele.
+pub fn aviso_grandes(lim: &Limites, arquivos: &[(String, f64)]) -> Option<String> {
+    let grandes: Vec<&str> = arquivos
+        .iter()
+        .filter(|(n, b)| indexavel(n) && *b > lim.documento_max_bytes)
+        .map(|(n, _)| n.as_str())
+        .collect();
+    if grandes.is_empty() {
+        return None;
+    }
+    let max = crate::contrato::mb(lim.documento_max_bytes);
+    let mut nomes = grandes[..grandes.len().min(3)].join(", ");
+    if grandes.len() > 3 {
+        nomes.push_str(", …");
+    }
+    Some(crate::tf!(
+        "ficam fora da coleção por passar de {max} ({}): {nomes}",
+        "left out of the collection for being over {max} ({}): {nomes}",
+        grandes.len()
+    ))
+}
+
 /// Nome da coleção para a pasta: o nome dela, sem caracteres de controle, até 100 letras.
 pub fn nome_colecao(pasta: &str) -> String {
     let limpo: String = pasta
@@ -518,7 +540,14 @@ impl Anexos {
             .map(|(n, f)| (n.clone(), f.size()))
             .collect();
         let ja = self.lista.with_untracked(Vec::len);
-        match decidir(&crate::contrato::limites(), &nome, &tamanhos, ja) {
+        let lim = crate::contrato::limites();
+        let decisao = decidir(&lim, &nome, &tamanhos, ja);
+        if decisao != Decisao::Anexar {
+            if let Some(aviso) = aviso_grandes(&lim, &tamanhos) {
+                self.avisos.update(|v| v.push(aviso));
+            }
+        }
+        match decisao {
             Decisao::Anexar => {
                 let com_pasta = arquivos
                     .into_iter()
@@ -952,6 +981,20 @@ mod tests {
         assert_eq!(
             decidir(&lim, "p", &grande, 0),
             Decisao::Perguntar { indexaveis: 8 }
+        );
+        assert_eq!(
+            aviso_grandes(&lim, &grande).as_deref(),
+            Some("ficam fora da coleção por passar de 30 MB (1): enorme.txt")
+        );
+        let quatro: Vec<(String, f64)> = (0..4).map(|i| f(&format!("{i}.pdf"), 1e9)).collect();
+        assert_eq!(
+            aviso_grandes(&lim, &quatro).as_deref(),
+            Some("ficam fora da coleção por passar de 30 MB (4): 0.pdf, 1.pdf, 2.pdf, …")
+        );
+        // Arquivo que o índice não lê fica fora por outro motivo.
+        assert_eq!(
+            aviso_grandes(&lim, &[f("filme.mp4", lim.documento_max_bytes * 9.0)]),
+            None
         );
         let fotos: Vec<(String, f64)> = (0..9).map(|i| f(&format!("{i}.jpg"), 1.0)).collect();
         assert!(

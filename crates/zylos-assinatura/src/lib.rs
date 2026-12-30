@@ -372,6 +372,7 @@ pub fn verificar_pasta(
     Ok(a.manifesto)
 }
 
+// peça solta: os testes dos mods assinam o catálogo; quem assina de verdade é o dono do catálogo
 /// Assina um arquivo único (o piso de segurança, por exemplo). A assinatura vai para
 /// `<arquivo>.assinatura.json`.
 pub fn assinar_arquivo(

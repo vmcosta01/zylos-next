@@ -1,14 +1,10 @@
 //! Ranking de símbolos para uma pergunta (F39.72): PageRank no grafo de chamadas mais casamento
 //! de nome, caminho do arquivo, arquivos recentes e vizinhança, para o contexto do agente vir do
-//! mapa do código (arquivo e linha certos) e não de busca por texto. Também a chave de cache
-//! por arquivo, para reconstruir só o que mudou.
+//! mapa do código (arquivo e linha certos) e não de busca por texto.
 
 use crate::{Confianca, GrafoCodigo};
 use serde::Serialize;
 use std::collections::HashSet;
-
-/// Versão do extrator: mudou o jeito de ler os arquivos, o cache antigo deixa de valer.
-pub const VERSAO_EXTRATOR: u32 = 1;
 
 /// Um símbolo com a nota para a pergunta e os motivos da nota.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -30,21 +26,6 @@ pub fn fnv1a(bytes: &[u8]) -> u64 {
         h = h.wrapping_mul(0x0100_0000_01b3);
     }
     h
-}
-
-/// Chave de cache de um arquivo. O caminho é relativo e com `/`, para valer entre clones.
-pub fn chave_cache(
-    caminho_relativo: &str,
-    tamanho: u64,
-    mtime_seg: i64,
-    conteudo_hash: Option<u64>,
-) -> String {
-    let hash = conteudo_hash.map_or_else(|| "-".to_string(), |h| format!("{h:x}"));
-    let entrada = format!(
-        "{VERSAO_EXTRATOR}|{}|{tamanho}|{mtime_seg}|{hash}",
-        caminho_relativo.replace('\\', "/")
-    );
-    format!("{:016x}", fnv1a(entrada.as_bytes()))
 }
 
 /// PageRank sobre as arestas de→para, com peso pela confiança da ligação. Nós sem saída
@@ -281,15 +262,6 @@ mod testes {
     #[test]
     fn limite_corta() {
         assert_eq!(ranquear(&grafo(), "salvar", &[], 1).len(), 1);
-    }
-
-    #[test]
-    fn chave_cache_portavel_e_sensivel() {
-        let k = chave_cache("src\\a.rs", 100, 1000, Some(42));
-        assert_eq!(k, chave_cache("src/a.rs", 100, 1000, Some(42)));
-        assert_ne!(k, chave_cache("src/a.rs", 200, 1000, Some(42)));
-        assert_ne!(k, chave_cache("src/a.rs", 100, 1001, Some(42)));
-        assert_ne!(k, chave_cache("src/a.rs", 100, 1000, None));
     }
 
     #[test]

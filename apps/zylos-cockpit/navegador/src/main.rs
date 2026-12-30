@@ -1343,6 +1343,9 @@ async fn jornadas(
     if let Err(e) = tela_viva(s, gateway, saida).await {
         erros.push(format!("tela viva: {e}"));
     }
+    if let Err(e) = conversa_continuada(s, gateway, saida).await {
+        erros.push(format!("conversa continuada: {e}"));
+    }
 
     // Projeto novo pelo formulário (31.13) e as abas dele (31.10, 31.11). Fica no fim porque
     // instala bots, e as jornadas do chat contam com um bot só.
@@ -1413,6 +1416,125 @@ async fn conversa_do_teste(http: &reqwest::Client, gateway: &str) -> Result<Stri
             .context("a thread nova não voltou o id")?
             .to_string(),
     })
+}
+
+/// A conversa nova herda o resumo da anterior: `/continuar` troca de conversa e o bot
+/// recebe o resumo com a primeira mensagem (C10); "Nova conversa" troca sem herdar.
+async fn conversa_continuada(s: &Sessao, gateway: &str, saida: &std::path::Path) -> Result<()> {
+    let http = reqwest::Client::new();
+    let antiga = conversa_do_teste(&http, gateway).await?;
+    abrir_aba(s, "tab-chat").await?;
+    esperar_texto(s, "Explique esta conta", Duration::from_secs(10)).await?;
+    // Enquanto o bot responde à jornada anterior, o campo fica desativado.
+    s.esperar(
+        "#main-content textarea.chat2-texto:not(:disabled)",
+        Duration::from_secs(30),
+    )
+    .await?
+    .escrever("/continuar\u{E007}")
+    .await?;
+    esperar_texto(
+        s,
+        "vai receber o resumo da anterior",
+        Duration::from_secs(10),
+    )
+    .await?;
+    std::fs::write(saida.join("conversa-continuada.png"), s.tela().await?)?;
+    let fim = Instant::now() + Duration::from_secs(10);
+    loop {
+        let sumiu = s
+            .script(
+                "const m = document.querySelector('#main-content'); return !!m && !m.innerText.includes(arguments[0]);",
+                vec![json!("Explique esta conta")],
+            )
+            .await
+            .ok()
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        if sumiu {
+            break;
+        }
+        if Instant::now() >= fim {
+            bail!("a conversa antiga ainda está na tela");
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    let nova = loop {
+        let id = conversa_do_teste(&http, gateway).await?;
+        if id != antiga {
+            break id;
+        }
+        if Instant::now() >= fim {
+            bail!("a conversa não mudou de id: ainda é {antiga}");
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    };
+    // Enquanto o bot responde à jornada anterior, o campo fica desativado.
+    s.esperar(
+        "#main-content textarea.chat2-texto:not(:disabled)",
+        Duration::from_secs(30),
+    )
+    .await?
+    .escrever("e o dobro disso?\u{E007}")
+    .await?;
+    let fim = Instant::now() + Duration::from_secs(20);
+    let execucao = loop {
+        let lista: Value = http
+            .get(format!("{gateway}/api/v1/execucoes"))
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
+        let achada = lista["execucoes"].as_array().and_then(|es| {
+            es.iter()
+                .find(|e| e["tarefa"] == "e o dobro disso?")
+                .and_then(|e| e["id"].as_str().map(str::to_string))
+        });
+        if let Some(id) = achada {
+            break id;
+        }
+        if Instant::now() >= fim {
+            bail!("a primeira mensagem da conversa nova não virou execução: {lista}");
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    };
+    let detalhe = loop {
+        let detalhe: Value = http
+            .get(format!("{gateway}/api/v1/execucoes/{execucao}"))
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
+        if detalhe["estado"] == "concluida" {
+            break detalhe;
+        }
+        if Instant::now() >= fim {
+            bail!("a execução {execucao} não concluiu: {detalhe}");
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    };
+    let recuperacao = &detalhe["recuperacao"];
+    let herdou = recuperacao["texto"]
+        .as_str()
+        .is_some_and(|t| t.contains("Explique esta conta"));
+    if recuperacao["situacao"] != "recuperado" || !herdou {
+        bail!("a conversa nova não recebeu o resumo: {recuperacao}");
+    }
+    let fim = Instant::now() + Duration::from_secs(15);
+    loop {
+        s.script("document.querySelector('.lat-nova')?.click();", vec![])
+            .await?;
+        let id = conversa_do_teste(&http, gateway).await?;
+        if id != nova {
+            return Ok(());
+        }
+        if Instant::now() >= fim {
+            bail!("o botão Nova conversa não trocou de conversa: ainda é {nova}");
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
 }
 
 /// F85.8: a resposta do bot traz uma tela. Ela pergunta à ferramenta do bot, refaz a pergunta

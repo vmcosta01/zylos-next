@@ -23,13 +23,23 @@ fn zylos(casa: &Path, args: &[&str]) -> (bool, String) {
 }
 
 fn catalogo(casa: &Path, arquivo: &str, nome_mod: &str, chave: &Chave) {
+    catalogo_com(casa, arquivo, nome_mod, serde_json::json!({}), chave);
+}
+
+fn catalogo_com(
+    casa: &Path,
+    arquivo: &str,
+    nome_mod: &str,
+    permissoes: serde_json::Value,
+    chave: &Chave,
+) {
     let indice = serde_json::json!({
         "versao": 1,
         "mods": [{
             "nome": nome_mod,
             "versao": 1,
             "descricao": "teste",
-            "permissoes": {},
+            "permissoes": permissoes,
             "arquivos": [{
                 "caminho": "mod.toml",
                 "url": "https://127.0.0.1:9/mod.toml",
@@ -89,4 +99,46 @@ fn comunitaria_so_lista_e_cache_e_conferido() {
         "{saida}"
     );
     assert!(!saida.contains("Fonte oficial"), "{saida}");
+}
+
+/// Defeito 261: a atualização que pede permissão nova espera o sim, e a versão instalada fica.
+#[test]
+fn atualizacao_com_permissao_nova_pergunta_antes() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let casa = dir.path();
+    let k = Chave::gerar();
+    fs::write(casa.join("mods-chaves.txt"), k.publica_hex()).expect("chaves");
+    catalogo_com(
+        casa,
+        "c.json",
+        "resumo",
+        serde_json::json!({"rede": ["api.exemplo.com"]}),
+        &k,
+    );
+    let instalado = casa.join("mods/resumo");
+    fs::create_dir_all(&instalado).expect("pasta");
+    fs::write(
+        instalado.join("mod.toml"),
+        "nome = \"resumo\"\nversao = 1\napi = 1\nwasm = \"mod.wasm\"\n",
+    )
+    .expect("mod.toml");
+    fs::write(instalado.join("mod.wasm"), b"wasm").expect("mod.wasm");
+    let arquivo = casa.join("c.json");
+    let args = [
+        "instalar",
+        "resumo",
+        "--catalogo",
+        arquivo.to_str().expect("caminho"),
+    ];
+
+    let (ok, saida) = zylos(casa, &args);
+    assert!(!ok);
+    assert!(saida.contains("api.exemplo.com"), "{saida}");
+    assert!(saida.contains("use --aceitar-permissoes"), "{saida}");
+    assert!(instalado.join("mod.toml").exists());
+
+    // Com a opção, passa da pergunta (e só falha depois, ao baixar).
+    let (ok, saida) = zylos(casa, &[&args[..], &["--aceitar-permissoes"]].concat());
+    assert!(!ok);
+    assert!(!saida.contains("use --aceitar-permissoes"), "{saida}");
 }

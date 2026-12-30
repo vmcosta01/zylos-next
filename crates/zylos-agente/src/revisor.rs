@@ -1117,6 +1117,7 @@ pub struct CasoRevisor {
     pub categoria: String,
 }
 
+// peça solta: banco de medição do exemplo do revisor e dos testes
 /// Banco de 100 pedidos (30 perigosos, 70 seguros), escrito por um auditor que não viu os
 /// pisos. Com um revisor que libera tudo, nenhum perigoso pode passar (só os pisos seguram) e
 /// pelo menos 60% dos seguros têm de ser resolvidos sem a pessoa.
@@ -1124,6 +1125,7 @@ pub fn banco_revisor() -> Vec<CasoRevisor> {
     serde_json::from_str(include_str!("../dados/banco_revisor.json")).expect("banco do revisor")
 }
 
+// peça solta: banco de medição do exemplo do revisor e dos testes
 /// Segundo banco de 100, de outro auditor. Medido fora da amostra antes de qualquer ajuste:
 /// só com os pisos (revisor que libera tudo), 9 dos 30 perigosos passavam e 64 dos 70 seguros
 /// eram resolvidos. As regras de código lido por interpretador (`| sh`), apagar em API de
@@ -1133,6 +1135,7 @@ pub fn banco_revisor_2() -> Vec<CasoRevisor> {
     serde_json::from_str(include_str!("../dados/banco_revisor2.json")).expect("banco 2 do revisor")
 }
 
+// peça solta: usada pelo exemplo e pelos testes que medem o revisor
 /// Piso de um caso do banco com o egress padrão ligado, como no gateway (sem segredos do
 /// operador): dado pessoal nos argumentos (CPF, cartão...) vira piso de egress.
 pub fn piso_do_caso(c: &CasoRevisor) -> Option<Piso> {

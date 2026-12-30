@@ -131,6 +131,7 @@ async fn proxy(regras: &[(&str, Acao)], destinos: &[&str], raizes: Vec<String>) 
         log: Log::novo(100),
         raizes_destino_pem: raizes,
         max_corpo: 1024 * 1024,
+        max_resposta: 64 * 1024,
     })
     .await
     .unwrap()
@@ -182,6 +183,26 @@ async fn permitir_sai_sem_a_chave_e_fica_no_log() {
     let ult = reg.last().unwrap();
     assert_eq!(ult.desfecho, Desfecho::Permitido);
     assert_eq!(ult.segredos_negados, vec!["CHAVE".to_string()]);
+}
+
+/// Defeito 277: a resposta do destino era guardada inteira, sem teto.
+#[tokio::test]
+async fn resposta_maior_que_o_teto_vira_erro() {
+    let (porta, _) = destino(None).await;
+    let p = proxy(&[("127.0.0.1", Acao::Permitir)], &[], vec![]).await;
+    // O destino devolve o que recebe.
+    let pedir = |tamanho: usize| {
+        cliente(&p, None)
+            .post(format!("http://127.0.0.1:{porta}/x"))
+            .body("a".repeat(tamanho))
+            .send()
+    };
+    assert_eq!(pedir(60 * 1024).await.unwrap().status(), 200);
+    let r = pedir(70 * 1024).await.unwrap();
+    assert_eq!(r.status(), 502);
+    assert!(r.text().await.unwrap().contains("passou de 65536 bytes"));
+    let log = p.registros(10).await;
+    assert_eq!(log.last().unwrap().desfecho, Desfecho::Erro);
 }
 
 #[tokio::test]

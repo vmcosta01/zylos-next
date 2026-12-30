@@ -223,16 +223,13 @@ async fn projeto_mostra_conversas_com_estado_e_cartoes() {
     assert_eq!(s, StatusCode::OK);
     assert_eq!(v["projetos"][0]["nome"], "site");
     assert_eq!(v["projetos"][0]["coordenador"], "coordenador");
-    assert_eq!(v["projetos"][0]["conversas"]["trabalhando"], 1, "{v}");
+    assert_eq!(v["projetos"][0]["conversas"]["na_fila"], 1, "{v}");
 
     let (s, v) = pedir(&app, Method::GET, "/api/v1/projetos/site", None).await;
     assert_eq!(s, StatusCode::OK);
     assert_eq!(v["projeto"]["instrucoes"], "Responda em português.");
-    assert_eq!(
-        v["conversas"][0]["estado"],
-        json!(EstadoConversa::Trabalhando)
-    );
-    assert_eq!(v["conversas"][0]["rotulo"], "trabalhando");
+    assert_eq!(v["conversas"][0]["estado"], json!(EstadoConversa::NaFila));
+    assert_eq!(v["conversas"][0]["rotulo"], "na fila");
     // 43.10: aberta e sem execução rodando = ociosa.
     assert_eq!(v["conversas"][0]["estagio"], "ociosa", "{v}");
     assert_eq!(v["conversas"][0]["estagio_rotulo"], "ociosa");
@@ -324,10 +321,7 @@ async fn projeto_mostra_conversas_com_estado_e_cartoes() {
     .await;
     assert_eq!(v["cartoes"], json!([]));
     let (_, v) = pedir(&app, Method::GET, "/api/v1/projetos/site", None).await;
-    assert_eq!(
-        v["conversas"][0]["estado"],
-        json!(EstadoConversa::Trabalhando)
-    );
+    assert_eq!(v["conversas"][0]["estado"], json!(EstadoConversa::NaFila));
 }
 
 #[tokio::test]
@@ -479,7 +473,7 @@ async fn parar_com_lembrete_e_retomar() {
 
     let (s, v) = pedir(&app, Method::POST, &retomar, None).await;
     assert_eq!(s, StatusCode::OK, "{v}");
-    assert_eq!(v["estado"], json!(EstadoConversa::Trabalhando));
+    assert_eq!(v["estado"], json!(EstadoConversa::NaFila));
     let (s, _) = pedir(&app, Method::POST, &retomar, None).await;
     assert_eq!(s, StatusCode::CONFLICT);
 
@@ -495,7 +489,7 @@ async fn parar_com_lembrete_e_retomar() {
     let (_, v) = pedir(&app, Method::GET, "/api/v1/projetos/site", None).await;
     assert_eq!(
         v["conversas"][0]["estado"],
-        json!(EstadoConversa::Trabalhando),
+        json!(EstadoConversa::NaFila),
         "{v}"
     );
     assert_eq!(v["conversas"][0]["lembrar_em"], Value::Null);

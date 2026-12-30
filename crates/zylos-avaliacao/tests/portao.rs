@@ -353,3 +353,32 @@ fn paginas_relidas_por_outro_programa_nao_sao_repeticao() {
     assert!(repetiu(&rodar(&["conta()", "conta()"], &todas)));
     assert!(repetiu(&rodar(&["conta()"], &[1; 10])));
 }
+
+/// Defeito 241: um programa que errou, com as chamadas que ele fez por dentro, é um tropeço só;
+/// quatro programas errados seguidos continuam reprovando.
+#[test]
+fn programa_que_errou_conta_uma_vez_no_sem_progresso() {
+    let rodar = |errados: usize| {
+        let mut passos = Vec::new();
+        for i in 0..errados {
+            let pai = passos.len() as u32 + 1;
+            let args = json!({ "codigo": format!("tentativa {i}") });
+            passos.push(passo_ferramenta(pai, "programa.executar", args, true));
+            for pagina in 0..4 {
+                let numero = passos.len() as u32 + 1;
+                let args = json!({ "pag": pagina });
+                let mut p = passo_ferramenta(numero, "loja.listar", args, true);
+                p["detalhe"]["pai"] = json!(pai);
+                passos.push(p);
+            }
+        }
+        let mut e = exec("programas", vec![], Some(0.10));
+        e.passos = serde_json::from_value(json!(passos)).expect("passos válidos");
+        avaliar_portao(&[e], &avaliadores_padrao(), &Politica::default())
+            .falhas
+            .iter()
+            .any(|f| matches!(f, FalhaGate::SemProgresso { .. }))
+    };
+    assert!(!rodar(1));
+    assert!(rodar(4));
+}

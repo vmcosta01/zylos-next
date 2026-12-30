@@ -2,7 +2,6 @@
 # Formato: <id> <regra>. A lista é uma catraca: só encolhe; --base regrava.
 # Para tirar uma linha, complete a linha do TRACKRECORD (local do código, aceite:, evidência ou bloqueio).
 19.D5 amarelo-sem-local-ou-aceite
-20.2 amarelo-sem-local-ou-aceite
 24.2a amarelo-sem-local-ou-aceite
 25.1a amarelo-sem-local-ou-aceite
 25.1d amarelo-sem-local-ou-aceite
@@ -14,54 +13,32 @@
 27.16 amarelo-sem-local-ou-aceite
 27.26 amarelo-sem-local-ou-aceite
 27.27 amarelo-sem-local-ou-aceite
-29.B1 amarelo-sem-local-ou-aceite
-29.B2 amarelo-sem-local-ou-aceite
-29.B3 amarelo-sem-local-ou-aceite
-29.B4 amarelo-sem-local-ou-aceite
-29.B5 amarelo-sem-local-ou-aceite
-29.B6 amarelo-sem-local-ou-aceite
 29.C2 amarelo-sem-local-ou-aceite
 29.D1 amarelo-sem-local-ou-aceite
 29.D2 amarelo-sem-local-ou-aceite
 29.D3 amarelo-sem-local-ou-aceite
 30.10 amarelo-sem-local-ou-aceite
-31.2 amarelo-sem-local-ou-aceite
 31.8 amarelo-sem-local-ou-aceite
 32.1 verde-sem-evidencia
 32.4 verde-sem-evidencia
-32.6 amarelo-sem-local-ou-aceite
 34.2 verde-sem-evidencia
 34.3 amarelo-sem-local-ou-aceite
-35.11 amarelo-sem-local-ou-aceite
-35.5 amarelo-sem-local-ou-aceite
 35.8 amarelo-sem-local-ou-aceite
 35.9 amarelo-sem-local-ou-aceite
 37.25 amarelo-sem-local-ou-aceite
 37.4 (seletor) amarelo-sem-local-ou-aceite
-38.3 amarelo-sem-local-ou-aceite
 41.11 amarelo-sem-local-ou-aceite
-41.14 amarelo-sem-local-ou-aceite
-41.15 amarelo-sem-local-ou-aceite
-41.5 amarelo-sem-local-ou-aceite
 42.17 amarelo-sem-local-ou-aceite
 42.2 amarelo-sem-local-ou-aceite
 43.1 amarelo-sem-local-ou-aceite
-43.4 amarelo-sem-local-ou-aceite
 44.1 amarelo-sem-local-ou-aceite
-54.1 amarelo-sem-local-ou-aceite
 54.11 amarelo-sem-local-ou-aceite
 55.6 amarelo-sem-local-ou-aceite
-56.13 amarelo-sem-local-ou-aceite
 56.6 verde-sem-evidencia
 F39.109 amarelo-sem-local-ou-aceite
-F39.2 amarelo-sem-local-ou-aceite
-F39.28 + F39.30 amarelo-sem-local-ou-aceite
 F39.29 amarelo-sem-local-ou-aceite
-F39.39 + F39.40 amarelo-sem-local-ou-aceite
-F39.54 amarelo-sem-local-ou-aceite
 F39.58 + F39.59 amarelo-sem-local-ou-aceite
 F39.68 amarelo-sem-local-ou-aceite
-F39.77 + F39.79 amarelo-sem-local-ou-aceite
 F39.80 amarelo-sem-local-ou-aceite
 F39.81 amarelo-sem-local-ou-aceite
 F39.91 amarelo-sem-local-ou-aceite
