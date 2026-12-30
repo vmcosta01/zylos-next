@@ -1,11 +1,15 @@
 //! Grava uma tela de mentira (Xvfb), nunca a de quem roda o teste.
 #![cfg(target_os = "linux")]
 
+use std::cell::Cell;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use zylos_gravacao::capturar::{gravar, Opcoes};
+use zylos_gravacao::capturar::{gravar, Opcoes, Ordem};
 use zylos_gravacao::midia::faixas;
+
+const GRAVAR: Duration = Duration::from_secs(2);
+const PAUSA: Duration = Duration::from_secs(5);
 
 struct Tela(Child);
 
@@ -55,28 +59,46 @@ fn grava_a_tela_e_para_quando_pedem() {
         ignorar_janela: None,
     };
     let inicio = Instant::now();
-    let ordem = move || {
-        let decorrido = inicio.elapsed();
-        if decorrido < Duration::from_secs(2) {
-            zylos_gravacao::capturar::Ordem::Gravar
-        } else if decorrido < Duration::from_secs(4) {
-            zylos_gravacao::capturar::Ordem::Pausar
-        } else if decorrido < Duration::from_secs(6) {
-            zylos_gravacao::capturar::Ordem::Gravar
+    // Cada pedaço dura 2 s contados do arquivo, e não do pedido: numa máquina carregada, o
+    // ffmpeg demora a abrir a tela.
+    let gravou = |n: u32, desde: &Cell<Option<Instant>>| {
+        if desde.get().is_none() && pasta.path().join(format!("trecho-00{n}.mkv")).exists() {
+            desde.set(Some(Instant::now()));
+        }
+        desde.get().is_some_and(|d| d.elapsed() >= GRAVAR)
+    };
+    let (primeiro, segundo) = (Cell::new(None), Cell::new(None));
+    let pausa: Cell<Option<Instant>> = Cell::new(None);
+    let ordem = || {
+        if inicio.elapsed() > Duration::from_secs(120) {
+            return Ordem::Parar;
+        }
+        let Some(pausou) = pausa.get() else {
+            if gravou(1, &primeiro) {
+                pausa.set(Some(Instant::now()));
+            }
+            return Ordem::Gravar;
+        };
+        if pausou.elapsed() < PAUSA {
+            Ordem::Pausar
+        } else if gravou(2, &segundo) {
+            Ordem::Parar
         } else {
-            zylos_gravacao::capturar::Ordem::Parar
+            Ordem::Gravar
         }
     };
     let cliques = gravar(&opcoes, &ordem).unwrap();
+    let levou = inicio.elapsed();
 
     assert_eq!(cliques, 0);
     let video = pasta.path().join("gravacao.mkv");
     assert!(faixas(&ffmpeg, &video).unwrap().video);
     assert!(pasta.path().join("marcas.jsonl").exists());
     let duracao = zylos_gravacao::midia::duracao(&ffmpeg, &video).unwrap();
+    let sem_a_pausa = (levou - PAUSA).as_millis() as u64;
     assert!(
-        (2500..=5500).contains(&duracao),
-        "duração {duracao} ms fora de 2,5 s a 5,5 s"
+        (2500..=sem_a_pausa).contains(&duracao),
+        "duração {duracao} ms fora de 2,5 s a {sem_a_pausa} ms"
     );
     let sobrou = std::fs::read_dir(pasta.path())
         .unwrap()
