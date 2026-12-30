@@ -498,10 +498,16 @@ fn log_probs(logits: &[f32]) -> Vec<f64> {
     logits.iter().map(|&l| l as f64 - log_soma).collect()
 }
 
-/// Ids ordenados do mais provável ao menos; empate fica com o menor id.
-fn ordem(logits: &[f32]) -> Vec<usize> {
+/// Os `n` ids mais prováveis, do mais provável ao menos; empate fica com o menor id.
+/// Ordenar o vocabulário inteiro a cada palavra custaria milissegundos.
+fn mais_provaveis(logits: &[f32], n: usize) -> Vec<usize> {
+    let antes = |&a: &usize, &b: &usize| logits[b].total_cmp(&logits[a]).then(a.cmp(&b));
     let mut ids: Vec<usize> = (0..logits.len()).collect();
-    ids.sort_by(|&a, &b| logits[b].total_cmp(&logits[a]).then(a.cmp(&b)));
+    if n < ids.len() {
+        ids.select_nth_unstable_by(n, antes);
+        ids.truncate(n);
+    }
+    ids.sort_unstable_by(antes);
     ids
 }
 
@@ -514,17 +520,17 @@ fn escolher(
     top_p: f32,
     sorteio: &mut Sorteio,
 ) -> usize {
-    let ids = ordem(logits);
+    let quantos = match top_k {
+        _ if temperatura <= 0.0 => 1,
+        0 => logits.len(),
+        k => k,
+    };
+    let ids = mais_provaveis(logits, quantos);
     if temperatura <= 0.0 {
         return ids[0];
     }
-    let corte = if top_k == 0 {
-        ids.len()
-    } else {
-        top_k.min(ids.len())
-    };
     let maximo = logits[ids[0]] as f64;
-    let pesos: Vec<f64> = ids[..corte]
+    let pesos: Vec<f64> = ids
         .iter()
         .map(|&i| ((logits[i] as f64 - maximo) / temperatura as f64).exp())
         .collect();
@@ -747,9 +753,8 @@ pub fn responder(
         if pedido.logprobs {
             let lp = log_probs(&logits);
             let mut item = entrada_logprob(tok, id, lp[id]);
-            let alternativas: Vec<Value> = ordem(&logits)
+            let alternativas: Vec<Value> = mais_provaveis(&logits, n_alternativas)
                 .into_iter()
-                .take(n_alternativas)
                 .map(|j| entrada_logprob(tok, j, lp[j]))
                 .collect();
             item["top_logprobs"] = Value::Array(alternativas);
@@ -875,6 +880,17 @@ mod testes {
         })
         .unwrap();
         texto
+    }
+
+    #[test]
+    fn mais_provaveis_e_o_comeco_da_ordem_inteira() {
+        // Valores repetidos: o empate tem de ficar com o menor id.
+        let logits: Vec<f32> = (0..500).map(|i| ((i * 37) % 101) as f32 - 50.0).collect();
+        let mut todos: Vec<usize> = (0..logits.len()).collect();
+        todos.sort_by(|&a, &b| logits[b].total_cmp(&logits[a]).then(a.cmp(&b)));
+        for n in [0, 1, 7, 499, 500, 900] {
+            assert_eq!(mais_provaveis(&logits, n), todos[..n.min(500)], "n = {n}");
+        }
     }
 
     #[test]

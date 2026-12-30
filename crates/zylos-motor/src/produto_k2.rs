@@ -18,6 +18,24 @@ pub fn quantizar_q8_0(x: &[f32]) -> Result<Vec<BlocoQ8_0>, ErroQuant> {
             bloco: 32,
         });
     }
+    #[cfg(target_arch = "x86_64")]
+    if is_x86_feature_detected!("avx2") {
+        #[allow(unsafe_code, reason = "chamada à versão AVX2 depois da detecção")]
+        // SAFETY: a CPU tem AVX2, conferido acima.
+        return Ok(unsafe { quantizar_q8_0_avx2(x) });
+    }
+    Ok(quantizar_q8_0_blocos(x))
+}
+
+/// A mesma conta de [`quantizar_q8_0_blocos`], compilada para AVX2.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+fn quantizar_q8_0_avx2(x: &[f32]) -> Vec<BlocoQ8_0> {
+    quantizar_q8_0_blocos(x)
+}
+
+#[inline(always)]
+pub(crate) fn quantizar_q8_0_blocos(x: &[f32]) -> Vec<BlocoQ8_0> {
     let mut saida = Vec::with_capacity(x.len() / 32);
     for bloco in x.as_chunks::<32>().0 {
         let amax = bloco.iter().fold(0.0f32, |m, &v| m.max(v.abs()));
@@ -33,7 +51,7 @@ pub fn quantizar_q8_0(x: &[f32]) -> Result<Vec<BlocoQ8_0>, ErroQuant> {
         };
         saida.push(BlocoQ8_0 { d, qs });
     }
-    Ok(saida)
+    saida
 }
 
 /// Produto escalar de referência entre uma linha de pesos Q6_K e ativações Q8_K.
