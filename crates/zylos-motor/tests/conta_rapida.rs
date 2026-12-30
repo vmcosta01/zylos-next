@@ -173,3 +173,43 @@ fn so_nos_formatos_deixa_os_outros_no_exato() {
     assert_ne!(r_q4, exato_q4, "Q4_K na lista tem de ir pela rápida");
     assert_ne!(r_q8_todos, exato_q8, "None volta a todos");
 }
+
+/// Medida de velocidade, fora da suíte: tempo por vetor com 1 e com 4 vetores
+/// juntos (os pesos abertos uma vez para os 4). `cargo test --release -p
+/// zylos-motor --test conta_rapida varios_vetores -- --ignored --nocapture`.
+#[test]
+#[ignore = "medida de velocidade, não é teste"]
+fn varios_vetores_por_vez() {
+    let (linhas, colunas) = (8192, 4096);
+    for tipo in [
+        TipoBloco::Q4K,
+        TipoBloco::Q6K,
+        TipoBloco::Q5K,
+        TipoBloco::Iq4Xs,
+    ] {
+        let m = matriz(tipo, linhas, colunas, 0x77);
+        let xs: Vec<Vec<f32>> = (0..4)
+            .map(|k| {
+                (0..colunas)
+                    .map(|i| ((i * 37 + k * 11) % 101) as f32 / 50.0 - 1.0)
+                    .collect()
+            })
+            .collect();
+        ligar(true);
+        let medir = |n: usize| {
+            let refs: Vec<&[f32]> = xs[..n].iter().map(Vec::as_slice).collect();
+            std::hint::black_box(m.matmat(&refs).unwrap());
+            let t = Instant::now();
+            for _ in 0..5 {
+                std::hint::black_box(m.matmat(&refs).unwrap());
+            }
+            t.elapsed().as_secs_f64() / 5.0 / n as f64 * 1e3
+        };
+        let (um, quatro) = (medir(1), medir(4));
+        ligar(false);
+        eprintln!(
+            "{tipo:?}: {um:.2} ms por vetor sozinho, {quatro:.2} ms por vetor com 4 ({:.2}x)",
+            um / quatro
+        );
+    }
+}
