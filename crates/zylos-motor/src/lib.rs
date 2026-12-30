@@ -8,6 +8,7 @@
 #![deny(unsafe_code)]
 
 pub mod acelerador;
+pub mod adiante;
 pub mod adivinho;
 pub mod armario;
 pub mod atencao;

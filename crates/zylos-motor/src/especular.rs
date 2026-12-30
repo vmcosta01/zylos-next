@@ -62,6 +62,11 @@ impl EstadoMtpMotor {
     pub fn zerar(&mut self) {
         self.kv.limpar();
     }
+
+    /// Fica só com as `posicoes` primeiras entradas do cache (corta rascunhos).
+    pub fn cortar(&mut self, posicoes: usize) {
+        self.kv.cortar(posicoes);
+    }
 }
 
 /// Saída de um passo da camada MTP.
@@ -422,7 +427,7 @@ pub fn gerar_com_mtp(
 }
 
 #[cfg(test)]
-mod testes {
+pub(crate) mod testes {
     use super::*;
     use crate::tronco::testes::{do_gabarito, miniatura_teste, ple_emb_fixo, quantizar};
 
@@ -434,7 +439,7 @@ mod testes {
 
     /// Camada MTP de teste: cópia da primeira camada de atenção do tronco, sem
     /// PLE, com projeção sorteada por LCG.
-    fn mtp(m: &ModeloMotor) -> PesosMtpMotor {
+    pub(crate) fn mtp(m: &ModeloMotor) -> PesosMtpMotor {
         let mut camada = m
             .camadas
             .iter()
