@@ -11,6 +11,7 @@ use crate::hiperconexoes::{self, PesosHcMotor};
 use crate::linear::Linear;
 use crate::moe::CamadaMoeQ4k;
 use crate::passada::ErroPassada;
+use crate::sob_demanda::{ArquivoEspecialistas, Trecho};
 
 /// Bloco de mistura de tokens de uma camada.
 #[derive(Clone, Debug)]
@@ -49,6 +50,9 @@ pub struct ModeloMotor {
     /// Fica no formato do arquivo (no Qwen4 real, Q8_0) e só a linha do token
     /// é desquantizada.
     pub embed: Linear,
+    /// Quando presente, a tabela de embeddings fica no arquivo e só a linha do
+    /// token é lida (economiza ~417 MB de RAM no Qwen4 real); `embed` fica vazio.
+    pub embed_no_arquivo: Option<EmbedNoArquivo>,
     /// Camadas do tronco, em ordem.
     pub camadas: Vec<CamadaMotor>,
     /// Mistura de entrada da cabeça final.
@@ -60,6 +64,9 @@ pub struct ModeloMotor {
 impl ModeloMotor {
     /// Embedding do token (linha da tabela), com erro se o token não existe.
     pub fn embedding(&self, token: usize) -> Result<Vec<f32>, ErroPassada> {
+        if let Some(e) = &self.embed_no_arquivo {
+            return e.linha(token);
+        }
         if token >= self.vocab || self.embed.colunas() != self.dim {
             return Err(ErroPassada::Tamanho {
                 esperado: self.vocab,
@@ -67,6 +74,40 @@ impl ModeloMotor {
             });
         }
         self.embed.linha(token)
+    }
+}
+
+/// Tabela de embeddings que fica no arquivo do modelo: cada palavra lê só a
+/// sua linha (no Qwen4 real, 1.680 bytes em Q6_K).
+#[derive(Clone, Debug)]
+pub struct EmbedNoArquivo {
+    /// Arquivo do modelo, o mesmo dos especialistas.
+    pub arquivo: std::sync::Arc<ArquivoEspecialistas>,
+    /// Onde está a tabela inteira (`vocab` linhas de `dim` colunas).
+    pub tabela: Trecho,
+}
+
+impl EmbedNoArquivo {
+    /// Lê e desquantiza a linha do token.
+    pub fn linha(&self, token: usize) -> Result<Vec<f32>, ErroPassada> {
+        let fora = ErroPassada::Tamanho {
+            esperado: self.tabela.linhas,
+            recebido: token,
+        };
+        if token >= self.tabela.linhas {
+            return Err(fora);
+        }
+        let bytes = self
+            .tabela
+            .tipo
+            .bytes_da_linha(self.tabela.colunas)
+            .ok_or(fora)?;
+        let posicao = self.tabela.posicao + (token * bytes) as u64;
+        let crus = self.arquivo.ler(posicao, bytes)?;
+        let m = crate::blocos::MatrizBlocos::nova(self.tabela.tipo, 1, self.tabela.colunas, crus)?;
+        let mut saida = vec![0.0f32; self.tabela.colunas];
+        m.linha(0, &mut saida)?;
+        Ok(saida)
     }
 }
 
@@ -491,6 +532,7 @@ pub(crate) mod testes {
             hc,
             vocab: cfg.vocab,
             embed: Linear::f32(&g.embed, cfg.vocab, dim).expect("embed"),
+            embed_no_arquivo: None,
             camadas,
             hc_saida,
             lm_head: Linear::quantizando(&g.lm_head, cfg.vocab, dim).expect("lm_head"),

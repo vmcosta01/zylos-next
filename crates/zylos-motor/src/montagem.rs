@@ -15,7 +15,7 @@ use crate::indexador::PesosIndexadorMotor;
 use crate::linear::Linear;
 use crate::moe::{CamadaMoeQ4k, EspecialistaQ4k};
 use crate::sob_demanda::{ArquivoEspecialistas, FonteArquivo, LocalEspecialista, Trecho};
-use crate::tronco::{CamadaMotor, MisturaMotor, ModeloMotor};
+use crate::tronco::{CamadaMotor, EmbedNoArquivo, MisturaMotor, ModeloMotor};
 use std::sync::Arc;
 
 /// Monta o `ModeloMotor` completo a partir do leitor e da configuração.
@@ -46,11 +46,33 @@ fn montar_com<R: std::io::Read + std::io::Seek>(
     for i in 0..c.camadas {
         camadas.push(montar_camada(l, c, i, disco)?);
     }
-    let embed = l.linear("token_embd.weight", c.vocab, c.dim)?;
     let lm_head = if l.tem("output.weight") {
         l.linear("output.weight", c.vocab, c.dim)?
     } else {
         l.linear("token_embd.weight", c.vocab, c.dim)?
+    };
+    // Com o modelo no disco e uma cabeça própria, a tabela de embeddings fica
+    // no arquivo: cada palavra lê só a sua linha.
+    let (embed, embed_no_arquivo) = match disco {
+        Some(arquivo) if l.tem("output.weight") => {
+            let tabela = trecho(l, "token_embd.weight", 0, c.vocab)?;
+            if tabela.colunas != c.dim {
+                return Err(ErroCarregar::Metadado(format!(
+                    "token_embd.weight com {} colunas, esperado {}",
+                    tabela.colunas, c.dim
+                )));
+            }
+            let vazia = Linear::f32(&[], 0, c.dim)
+                .map_err(|e| ErroCarregar::Metadado(format!("embed vazio: {e:?}")))?;
+            (
+                vazia,
+                Some(EmbedNoArquivo {
+                    arquivo: Arc::clone(arquivo),
+                    tabela,
+                }),
+            )
+        }
+        _ => (l.linear("token_embd.weight", c.vocab, c.dim)?, None),
     };
     let hc_saida = montar_hc(l, "output_hc", c)?;
     Ok(ModeloMotor {
@@ -58,6 +80,7 @@ fn montar_com<R: std::io::Read + std::io::Seek>(
         hc: c.hc,
         vocab: c.vocab,
         embed,
+        embed_no_arquivo,
         camadas,
         hc_saida,
         lm_head,
