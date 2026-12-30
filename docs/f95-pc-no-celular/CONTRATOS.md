@@ -68,7 +68,7 @@ O primeiro quadro traz a imagem inteira. `visto` é o maior número de quadro j�
 - `{"tipo":"mover","x":0.5,"y":0.5}`
 - `{"tipo":"botao","botao":"left"|"right"|"middle","apertado":true}`
 - `{"tipo":"rolar","passos":-3}`, de -20 a 20
-- `{"tipo":"texto","texto":"ação"}`, até 500 caracteres, sem caracteres de controle
+- `{"tipo":"texto","texto":"ação"}`, até 500 caracteres, sem caracteres de controle. O PC digita uma letra por vez, com 16 ms entre elas: programas como o Bloco de Notas novo estragam o texto que chega todo junto
 - `{"tipo":"tecla","tecla":"Enter","apertada":true}`, da lista de `remote_input::tecla_permitida`
 - `{"tipo":"atalho","nome":"copiar"}`, de uma lista fechada: `copiar`, `colar`, `recortar`, `desfazer`, `salvar`, `selecionar_tudo`, `trocar_janela`, `inicio`
 

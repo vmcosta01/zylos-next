@@ -1168,3 +1168,616 @@ async fn arquivos_e_texto_do_pc_so_com_o_que_o_dono_liberou() {
     no_pc(pasta.into(), json!({ "pasta": null })).await;
     assert_eq!(ler(baixar).await.0, StatusCode::NOT_FOUND);
 }
+
+/// F95 no Windows de verdade: um celular simulado, dentro deste processo, vê a tela, mexe só no
+/// Bloco de Notas, copia, cola, baixa um arquivo e é parado pelo PC. Roda só à mão, com o dono
+/// longe do PC: `ZYLOS_PROVA_TELA=1 celular --ignored --exact prova_no_windows::prova --nocapture`.
+#[cfg(windows)]
+mod prova_no_windows {
+    use super::*;
+    use futures_util::StreamExt;
+    use std::path::Path;
+    use std::process::Command;
+    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+    use zylos_tela::mensagem::{Leitor, Mensagem};
+
+    const DIGITADO: &str = "teste 95 com ação, café e 100%";
+    const COLADO: &str = "texto que veio do celular: coração";
+
+    /// O mínimo de janelas do Windows para nunca clicar nem digitar fora do Bloco de Notas.
+    #[allow(
+        unsafe_code,
+        reason = "a API de janelas do Windows só existe por FFI; cada bloco tem SAFETY"
+    )]
+    mod janela {
+        #[repr(C)]
+        #[derive(Default, Clone, Copy)]
+        struct Ponto {
+            x: i32,
+            y: i32,
+        }
+        #[repr(C)]
+        #[derive(Default)]
+        struct Retangulo {
+            esquerda: i32,
+            topo: i32,
+            direita: i32,
+            fundo: i32,
+        }
+        #[repr(C)]
+        struct UltimaEntrada {
+            tamanho: u32,
+            quando: u32,
+        }
+        type Achar = unsafe extern "system" fn(isize, isize) -> i32;
+
+        #[link(name = "user32")]
+        extern "system" {
+            fn EnumWindows(cada: Achar, dado: isize) -> i32;
+            fn IsWindowVisible(h: isize) -> i32;
+            fn GetWindowTextW(h: isize, texto: *mut u16, max: i32) -> i32;
+            fn GetForegroundWindow() -> isize;
+            fn GetWindowRect(h: isize, r: *mut Retangulo) -> i32;
+            fn GetSystemMetrics(qual: i32) -> i32;
+            fn WindowFromPoint(p: Ponto) -> isize;
+            fn GetAncestor(h: isize, qual: u32) -> isize;
+            fn ShowWindow(h: isize, como: i32) -> i32;
+            fn SetWindowPos(h: isize, z: isize, x: i32, y: i32, l: i32, a: i32, f: u32) -> i32;
+            fn GetWindowThreadProcessId(h: isize, pid: *mut u32) -> u32;
+            fn CountClipboardFormats() -> i32;
+            fn IsClipboardFormatAvailable(qual: u32) -> i32;
+            fn GetLastInputInfo(u: *mut UltimaEntrada) -> i32;
+        }
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetTickCount() -> u32;
+        }
+
+        fn titulo(h: isize) -> String {
+            let mut b = [0u16; 256];
+            // SAFETY: o buffer é nosso e o tamanho passado é o dele.
+            let n = unsafe { GetWindowTextW(h, b.as_mut_ptr(), 256) };
+            String::from_utf16_lossy(&b[..usize::try_from(n).unwrap_or(0)])
+        }
+
+        /// SAFETY: só o `EnumWindows` de `achar` chama, com um ponteiro para `isize` vivo.
+        unsafe extern "system" fn cada(h: isize, dado: isize) -> i32 {
+            if IsWindowVisible(h) != 0 && titulo(h).contains(&super::nome()) {
+                *(dado as *mut isize) = h;
+                return 0;
+            }
+            1
+        }
+
+        pub fn achar() -> Option<isize> {
+            let mut h = 0isize;
+            // SAFETY: `h` vive até o fim da chamada, que é síncrona.
+            unsafe { EnumWindows(cada, std::ptr::addr_of_mut!(h) as isize) };
+            (h != 0).then_some(h)
+        }
+
+        /// Deixa a janela por cima das outras, num lugar conhecido.
+        pub fn arrumar(h: isize) {
+            // SAFETY: só muda a janela que o teste abriu; HWND inválido só faz falhar.
+            unsafe {
+                ShowWindow(h, 9);
+                SetWindowPos(h, -1, 80, 80, 1200, 720, 0x0040);
+            }
+        }
+
+        /// O meio da janela, de 0 a 1 na tela, só se o ponto cair mesmo nela.
+        pub fn meio(h: isize) -> Option<(f64, f64)> {
+            let mut r = Retangulo::default();
+            // SAFETY: consultas; `r` é nosso.
+            unsafe {
+                if GetWindowRect(h, &mut r) == 0 {
+                    return None;
+                }
+                let p = Ponto {
+                    x: (r.esquerda + r.direita) / 2,
+                    y: (r.topo + r.fundo) / 2,
+                };
+                let (l, a) = (GetSystemMetrics(0), GetSystemMetrics(1));
+                let dentro = p.x > 0 && p.y > 0 && p.x < l && p.y < a;
+                (dentro && GetAncestor(WindowFromPoint(p), 2) == h)
+                    .then(|| (f64::from(p.x) / f64::from(l), f64::from(p.y) / f64::from(a)))
+            }
+        }
+
+        pub fn na_frente(h: isize) -> bool {
+            // SAFETY: consulta sem argumentos.
+            unsafe { GetForegroundWindow() == h && titulo(h).contains(&super::nome()) }
+        }
+
+        /// O processo dono da janela; 0 se ela não existe mais.
+        pub fn processo(h: isize) -> u32 {
+            let mut pid = 0;
+            // SAFETY: consulta; `pid` é nosso.
+            unsafe { GetWindowThreadProcessId(h, &mut pid) };
+            pid
+        }
+
+        /// Nada copiado, ou texto que coube inteiro na rota (100 mil) e sem imagem nem arquivos.
+        pub fn da_para_devolver(texto: &str) -> bool {
+            // SAFETY: consultas sem ponteiros.
+            let (formatos, outro) = unsafe {
+                let tem = |f| IsClipboardFormatAvailable(f) != 0;
+                (CountClipboardFormats(), tem(2) || tem(8) || tem(15))
+            };
+            formatos == 0 || (!outro && !texto.is_empty() && texto.chars().count() < 100_000)
+        }
+
+        pub fn segundos_parado() -> u32 {
+            let mut u = UltimaEntrada {
+                tamanho: 8,
+                quando: 0,
+            };
+            // SAFETY: a estrutura é nossa, com o tamanho certo.
+            unsafe {
+                if GetLastInputInfo(&mut u) == 0 {
+                    return 0;
+                }
+                GetTickCount().wrapping_sub(u.quando) / 1000
+            }
+        }
+    }
+
+    /// O que o celular recebeu num stream.
+    #[derive(Default)]
+    struct Recebido {
+        jpeg: Vec<(Instant, usize)>,
+        video: Vec<(Instant, usize)>,
+        lados: (u32, u32),
+        comeco_certo: Option<bool>,
+        fim: Option<String>,
+        erro: Option<String>,
+    }
+
+    struct Celular {
+        porta: axum::Router,
+        token: String,
+        sessao: String,
+        janela: isize,
+    }
+
+    impl Celular {
+        async fn pedir(
+            &self,
+            metodo: Method,
+            uri: &str,
+            corpo: Option<Value>,
+        ) -> (StatusCode, Value) {
+            chamar(&self.porta, pedido(metodo, uri, Some(&self.token), corpo)).await
+        }
+
+        async fn agir(&self, eventos: Value) -> Result<(), String> {
+            let corpo = json!({ "sessao": self.sessao, "eventos": eventos });
+            let uri = "/api/v1/celular/tela/acoes";
+            let (st, v) = self.pedir(Method::POST, uri, Some(corpo)).await;
+            if st == StatusCode::OK && v["modo"] == "mexer" {
+                return Ok(());
+            }
+            Err(format!("ação recusada ou alguém mexeu no PC: {st} {v}"))
+        }
+
+        /// Clica no meio do Bloco de Notas e confere que ele ficou na frente.
+        async fn clicar(&self) -> Result<(), String> {
+            let (x, y) = janela::meio(self.janela).ok_or("o Bloco de Notas está coberto")?;
+            self.agir(json!([
+                { "tipo": "mover", "x": x, "y": y },
+                { "tipo": "botao", "botao": "left", "apertado": true },
+                { "tipo": "botao", "botao": "left", "apertado": false }
+            ]))
+            .await?;
+            dormir(400).await;
+            self.conferir_frente()
+        }
+
+        fn conferir_frente(&self) -> Result<(), String> {
+            exigir(
+                janela::na_frente(self.janela),
+                "o Bloco de Notas saiu da frente",
+            )
+        }
+
+        async fn mandar(&self, eventos: Value) -> Result<(), String> {
+            self.conferir_frente()?;
+            self.agir(eventos).await?;
+            dormir(700).await;
+            Ok(())
+        }
+
+        async fn atalho(&self, nome: &str) -> Result<(), String> {
+            self.mandar(json!([{ "tipo": "atalho", "nome": nome }]))
+                .await
+        }
+
+        async fn copiado(&self) -> Result<String, String> {
+            let uri = format!("/api/v1/celular/tela/copiado?sessao={}", self.sessao);
+            let (st, v) = self.pedir(Method::GET, &uri, None).await;
+            // Nunca mostra `v`: pode ser o que o dono tinha copiado.
+            v["texto"]
+                .as_str()
+                .map(str::to_string)
+                .ok_or(format!("ler o texto copiado: {st}"))
+        }
+
+        async fn copiar(&self, texto: &str) -> Result<(), String> {
+            let corpo = json!({ "sessao": self.sessao, "texto": texto });
+            let uri = "/api/v1/celular/tela/copiado";
+            let (st, _) = self.pedir(Method::POST, uri, Some(corpo)).await;
+            exigir(st == StatusCode::OK, "mudar o texto copiado")
+        }
+
+        /// Abre um stream e confirma os quadros, como o app; devolve o que vai chegando.
+        async fn assistir(
+            &self,
+            video: bool,
+        ) -> Result<(Arc<Mutex<Recebido>>, tokio::task::JoinSet<()>), String> {
+            let uri = format!(
+                "/api/v1/celular/tela/quadros?sessao={}&video={}",
+                self.sessao,
+                u8::from(video)
+            );
+            let resp = self
+                .porta
+                .clone()
+                .oneshot(pedido(Method::GET, &uri, Some(&self.token), None))
+                .await
+                .unwrap();
+            exigir(resp.status() == StatusCode::OK, "abrir o stream")?;
+            let recebido = Arc::new(Mutex::new(Recebido::default()));
+            let visto = Arc::new(AtomicU32::new(0));
+            let mut tarefas = tokio::task::JoinSet::new();
+            let (r, v) = (recebido.clone(), visto.clone());
+            tarefas.spawn(async move {
+                let mut corpo = resp.into_body().into_data_stream();
+                let mut leitor = Leitor::default();
+                while let Some(parte) = corpo.next().await {
+                    let Ok(parte) = parte else { break };
+                    leitor.juntar(&parte);
+                    loop {
+                        match leitor.proxima() {
+                            Ok(Some(m)) => guardar(&r, &v, m),
+                            Ok(None) => break,
+                            Err(e) => {
+                                r.lock().unwrap().erro = Some(e.into());
+                                return;
+                            }
+                        }
+                    }
+                }
+            });
+            let (porta, token, sessao) =
+                (self.porta.clone(), self.token.clone(), self.sessao.clone());
+            tarefas.spawn(async move {
+                let mut dito = 0;
+                loop {
+                    dormir(60).await;
+                    let agora = visto.load(Ordering::Relaxed);
+                    if agora != dito {
+                        dito = agora;
+                        let corpo = json!({ "sessao": sessao, "visto": agora, "eventos": [] });
+                        let uri = "/api/v1/celular/tela/acoes";
+                        let req = pedido(Method::POST, uri, Some(&token), Some(corpo));
+                        chamar(&porta, req).await;
+                    }
+                }
+            });
+            Ok((recebido, tarefas))
+        }
+
+        /// Mede um stream com o texto rolando: quadros por segundo, atraso e tamanho.
+        async fn medir(&self, video: bool) -> Result<(), String> {
+            let nome = if video { "vídeo" } else { "JPEG" };
+            let (recebido, _tarefas) = self.assistir(video).await?;
+            dormir(3000).await;
+            let quantos = |r: &Recebido| r.jpeg.len() + r.video.len();
+            exigir(
+                quantos(&recebido.lock().unwrap()) > 0,
+                "nenhum quadro chegou",
+            )?;
+
+            // Atraso: da ação ao primeiro quadro novo, com a tela parada antes.
+            let mut atrasos = Vec::new();
+            for _ in 0..10 {
+                dormir(1500).await;
+                self.conferir_frente()?;
+                let antes = quantos(&recebido.lock().unwrap());
+                let t = Instant::now();
+                self.agir(json!([{ "tipo": "rolar", "passos": 3 }])).await?;
+                while quantos(&recebido.lock().unwrap()) == antes {
+                    exigir(
+                        t.elapsed() < Duration::from_secs(3),
+                        "a rolagem não apareceu",
+                    )?;
+                    dormir(2).await;
+                }
+                atrasos.push(t.elapsed().as_millis());
+            }
+            atrasos.sort_unstable();
+
+            let (inicio, cpu) = (Instant::now(), segundos_de_cpu());
+            for i in 0..100 {
+                self.conferir_frente()?;
+                let passos = if i % 50 < 25 { 2 } else { -2 };
+                self.agir(json!([{ "tipo": "rolar", "passos": passos }]))
+                    .await?;
+                dormir(100).await;
+            }
+            let (durou, cpu) = (inicio.elapsed().as_secs_f64(), segundos_de_cpu() - cpu);
+            let r = recebido.lock().unwrap();
+            let lista = if video { &r.video } else { &r.jpeg };
+            let n: Vec<usize> = lista
+                .iter()
+                .filter(|q| q.0 >= inicio)
+                .map(|q| q.1)
+                .collect();
+            println!(
+                "{nome}: {:.1} quadros/s, atraso mediano {} ms (pior {}), {:.2} Mbit/s, {:.0}% de um núcleo, imagem {}x{}",
+                n.len() as f64 / durou,
+                atrasos[atrasos.len() / 2],
+                atrasos[atrasos.len() - 1],
+                n.iter().sum::<usize>() as f64 * 8.0 / 1e6 / durou,
+                cpu / durou * 100.0,
+                r.lados.0,
+                r.lados.1,
+            );
+            if let Some(e) = &r.erro {
+                return Err(format!("{nome}: mensagem estragada: {e}"));
+            }
+            exigir(r.comeco_certo == Some(true), "o primeiro quadro não serve")?;
+            if video {
+                exigir(r.jpeg.is_empty(), "pediu vídeo e veio JPEG")?;
+            }
+            exigir(!n.is_empty(), "nenhum quadro com a tela em movimento")
+        }
+
+        async fn digitar(&self, arquivo: &Path) -> Result<(), String> {
+            let ler = || std::fs::read_to_string(arquivo).map_err(|e| e.to_string());
+            self.clicar().await?;
+            self.mandar(json!([{ "tipo": "texto", "texto": DIGITADO }]))
+                .await?;
+            self.atalho("salvar").await?;
+            exigir(
+                ler()?.contains(DIGITADO),
+                "o texto digitado não chegou ao arquivo",
+            )?;
+            println!("clique e digitação com acento: ok");
+            Ok(())
+        }
+
+        async fn copiar_e_colar(&self, arquivo: &Path) -> Result<(), String> {
+            let ler = || std::fs::read_to_string(arquivo).map_err(|e| e.to_string());
+            self.atalho("selecionar_tudo").await?;
+            self.atalho("copiar").await?;
+            exigir(
+                self.copiado().await?.contains(DIGITADO),
+                "o copiado não veio do PC",
+            )?;
+            self.copiar(COLADO).await?;
+            self.atalho("colar").await?;
+            self.atalho("salvar").await?;
+            exigir(
+                ler()?.trim_start_matches('\u{feff}').trim() == COLADO,
+                "o texto do celular não foi colado",
+            )?;
+            println!("copiar do PC e colar no PC: ok");
+            Ok(())
+        }
+    }
+
+    fn guardar(recebido: &Mutex<Recebido>, visto: &AtomicU32, m: Mensagem) {
+        let mut r = recebido.lock().unwrap();
+        let agora = Instant::now();
+        match m {
+            Mensagem::Quadro { numero, quadro } => {
+                let tamanho = quadro.pedacos.iter().map(|p| p.jpeg.len()).sum();
+                r.lados = (quadro.largura.into(), quadro.altura.into());
+                r.comeco_certo.get_or_insert_with(|| {
+                    // O primeiro traz a tela inteira, e ela não pode ser uma cor só.
+                    quadro
+                        .pedacos
+                        .iter()
+                        .all(|p| p.jpeg.starts_with(&[0xFF, 0xD8]))
+                        && tamanho > 20_000
+                });
+                r.jpeg.push((agora, tamanho));
+                visto.store(numero, Ordering::Relaxed);
+            }
+            Mensagem::Video {
+                numero,
+                largura,
+                altura,
+                chave,
+                h264,
+            } => {
+                r.lados = (largura.into(), altura.into());
+                let sps = h264
+                    .windows(4)
+                    .take(64)
+                    .any(|j| j[..3] == [0, 0, 1] && j[3] & 31 == 7);
+                r.comeco_certo.get_or_insert(chave && sps);
+                r.video.push((agora, h264.len()));
+                visto.store(numero, Ordering::Relaxed);
+            }
+            Mensagem::Estado(v) => {
+                if let Some(fim) = v["fim"].as_str() {
+                    r.fim = Some(fim.into());
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Um nome por corrida: a janela é achada pelo título.
+    fn nome() -> String {
+        format!("prova-f95-tela-{}", std::process::id())
+    }
+
+    fn exigir(certo: bool, senao: &str) -> Result<(), String> {
+        certo.then_some(()).ok_or_else(|| senao.to_string())
+    }
+
+    async fn dormir(ms: u64) {
+        tokio::time::sleep(Duration::from_millis(ms)).await;
+    }
+
+    fn segundos_de_cpu() -> f64 {
+        let comando = format!(
+            "(Get-Process -Id {}).CPU.ToString([cultureinfo]::InvariantCulture)",
+            std::process::id()
+        );
+        let saida = Command::new("powershell")
+            .args(["-NoProfile", "-Command", &comando])
+            .output()
+            .expect("powershell");
+        String::from_utf8_lossy(&saida.stdout)
+            .trim()
+            .parse()
+            .unwrap_or(f64::NAN)
+    }
+
+    /// O Bloco de Notas clássico, copiado para a pasta do teste: o da loja reabre as abas do dono,
+    /// e o Windows só desvia para ele quem roda de `System32`.
+    fn bloco_de_notas(pasta: &Path) -> Command {
+        let sistema = Path::new(&std::env::var("SystemRoot").unwrap()).join("System32");
+        let copia = pasta.join("notepad.exe");
+        std::fs::copy(sistema.join("notepad.exe"), &copia).unwrap();
+        for idioma in ["pt-BR", "en-US"] {
+            let textos = sistema.join(idioma).join("notepad.exe.mui");
+            if textos.exists() {
+                std::fs::create_dir(pasta.join(idioma)).unwrap();
+                std::fs::copy(textos, pasta.join(idioma).join("notepad.exe.mui")).unwrap();
+            }
+        }
+        Command::new(copia)
+    }
+
+    /// Fecha o Bloco de Notas do teste mesmo quando algo falha no meio.
+    struct Fechar(std::process::Child);
+    impl Drop for Fechar {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "mexe na tela do PC de verdade"]
+    async fn prova() {
+        if std::env::var("ZYLOS_PROVA_TELA").as_deref() != Ok("1") {
+            return println!("pulado: falta ZYLOS_PROVA_TELA=1");
+        }
+        let parado = janela::segundos_parado();
+        assert!(
+            parado >= 300,
+            "o PC foi usado há {parado} s; espere 5 minutos parado"
+        );
+        tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::INFO)
+            .init();
+
+        let pasta = tempfile::tempdir().unwrap();
+        let arquivo = pasta.path().join(format!("{}.log", nome()));
+        let linhas: String = (1..=3000)
+            .map(|i| format!("linha {i} do teste da tela, com texto para rolar e ler\r\n"))
+            .collect();
+        std::fs::write(&arquivo, format!("\u{feff}{linhas}")).unwrap();
+        let grande: Vec<u8> = (0..5_000_000u32).map(|i| ((i * 31) >> 3) as u8).collect();
+        std::fs::write(pasta.path().join("para-baixar.bin"), &grande).unwrap();
+
+        let notas = Fechar(bloco_de_notas(pasta.path()).arg(&arquivo).spawn().unwrap());
+        let mut janela = None;
+        for _ in 0..50 {
+            dormir(200).await;
+            janela = janela::achar();
+            if janela.is_some() {
+                break;
+            }
+        }
+        let janela = janela.expect("o Bloco de Notas não abriu");
+        assert_eq!(
+            janela::processo(janela),
+            notas.0.id(),
+            "abriu o Bloco de Notas com abas; nada foi capturado"
+        );
+        janela::arrumar(janela);
+        dormir(1000).await;
+
+        let r = roteadores().await;
+        let (id, token, _) = parear(&r).await;
+        let relay = "/api/v1/hermes/desktop/relay";
+        let no_pc = |uri: String, corpo: Value| {
+            chamar_pc(&r.principal, pedido(Method::POST, &uri, None, Some(corpo)))
+        };
+        no_pc(format!("{relay}/devices/{id}/confirmar"), json!({})).await;
+        no_pc(
+            format!("{relay}/devices/{id}/tela"),
+            json!({ "permissao": "mexer" }),
+        )
+        .await;
+        let (st, _) = no_pc(format!("{relay}/pasta"), json!({ "pasta": pasta.path() })).await;
+        assert_eq!(st, StatusCode::OK, "escolher a pasta de teste");
+
+        let mut celular = Celular {
+            porta: r.celular.clone(),
+            token,
+            sessao: String::new(),
+            janela,
+        };
+        let abrir = Some(json!({ "modo": "mexer", "minutos": 15 }));
+        let (st, v) = celular
+            .pedir(Method::POST, "/api/v1/celular/tela/abrir", abrir)
+            .await;
+        assert_eq!(st, StatusCode::OK, "{v}");
+        celular.sessao = v["sessao"].as_str().unwrap().to_string();
+
+        let feito = async {
+            celular.clicar().await?;
+            celular.medir(true).await?;
+            celular.medir(false).await?;
+            celular.digitar(&arquivo).await?;
+            // Só troca o que o dono tinha copiado se der para devolver igual.
+            let guardado = celular.copiado().await?;
+            exigir(
+                janela::da_para_devolver(&guardado),
+                "o que está copiado no PC não é só texto; o copiar e colar não foi provado",
+            )?;
+            let copiou = celular.copiar_e_colar(&arquivo).await;
+            let devolveu = celular.copiar(&guardado).await;
+            copiou?;
+            devolveu.map_err(|_| "não deu para devolver o texto que estava copiado")?;
+
+            let uri = "/api/v1/celular/arquivos/baixar?arquivo=para-baixar.bin";
+            let req = pedido(Method::GET, uri, Some(&celular.token), None);
+            let resp = celular.porta.clone().oneshot(req).await.unwrap();
+            let corpo = axum::body::to_bytes(resp.into_body(), 1 << 24)
+                .await
+                .map_err(|e| e.to_string())?;
+            exigir(corpo[..] == grande[..], "o arquivo baixado veio diferente")?;
+            println!("baixar 5 MB: ok, igual byte a byte");
+
+            Ok::<(), String>(())
+        }
+        .await;
+        let (recebido, mut tarefas) = celular.assistir(true).await.expect("stream final");
+        dormir(1500).await;
+        let t = Instant::now();
+        no_pc(format!("{relay}/tela/parar"), json!({})).await;
+        while recebido.lock().unwrap().fim.is_none() && t.elapsed() < Duration::from_secs(5) {
+            dormir(5).await;
+        }
+        let fim = recebido.lock().unwrap().fim.clone();
+        println!("Parar no PC: {fim:?} em {} ms", t.elapsed().as_millis());
+        tarefas.abort_all();
+        let depois = celular.agir(json!([])).await;
+
+        feito.expect("a prova falhou");
+        assert_eq!(fim.as_deref(), Some("parada no PC"));
+        assert!(depois.unwrap_err().contains("410"), "a sessão seguiu viva");
+        println!("PROVA F95 COMPLETA");
+    }
+}

@@ -1,7 +1,7 @@
 //! F95 95.2: as mãos do celular no PC. Valida, mexe e solta tudo quando a sessão acaba.
 //! Contrato em `docs/f95-pc-no-celular/CONTRATOS.md`.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
@@ -292,6 +292,39 @@ impl Maos {
     }
 }
 
+/// O Bloco de Notas novo e outros programas perdem letras que chegam todas juntas: repetem a
+/// última no lugar das anteriores (defeito 330).
+const ENTRE_LETRAS: Duration = Duration::from_millis(16);
+
+/// Um pedido de cada vez: com a trava solta entre as letras, outro cairia no meio do texto.
+static PEDIDO: Mutex<()> = Mutex::new(());
+
+/// Faz as ações na ordem, com o texto letra por letra. A trava fica solta entre uma letra e
+/// outra, para o Parar e o dono no mouse valerem no meio de um texto longo.
+pub fn agir_sem_pressa(
+    maos: &Mutex<Maos>,
+    acoes: Vec<Acao>,
+    agora: fn() -> Instant,
+) -> Result<(), Falha> {
+    let _vez = PEDIDO.lock().unwrap_or_else(|e| e.into_inner());
+    let maos = || maos.lock().unwrap_or_else(|e| e.into_inner());
+    maos().validar(&acoes)?;
+    for acao in acoes {
+        let Acao::Texto { texto } = acao else {
+            maos().agir(&[acao], agora())?;
+            continue;
+        };
+        for letra in texto.chars() {
+            let letra = Acao::Texto {
+                texto: letra.into(),
+            };
+            maos().agir(&[letra], agora())?;
+            std::thread::sleep(ENTRE_LETRAS);
+        }
+    }
+    Ok(())
+}
+
 impl Drop for Maos {
     fn drop(&mut self) {
         self.soltar_tudo();
@@ -421,6 +454,31 @@ mod tests {
                 "botao left false".to_string(),
             ]
         );
+    }
+
+    /// Defeito 330: as letras vão uma a uma, e parar no meio corta o resto.
+    #[test]
+    fn texto_vai_letra_por_letra_e_para_no_meio() {
+        let (inj, m) = maos();
+        let m = Mutex::new(m);
+        let texto = |t: &str| Acao::Texto { texto: t.into() };
+        let invalida = Acao::Rolar { passos: 99 };
+        assert!(agir_sem_pressa(&m, vec![texto("a"), invalida], Instant::now).is_err());
+        assert!(inj.chamadas().is_empty(), "valida tudo antes de digitar");
+        assert!(agir_sem_pressa(&m, vec![texto("çã")], Instant::now).is_ok());
+        assert_eq!(inj.chamadas(), ["texto ç", "texto ã"]);
+
+        let longo = "x".repeat(500);
+        let fim = std::thread::scope(|s| {
+            let digitando = s.spawn(|| agir_sem_pressa(&m, vec![texto(&longo)], Instant::now));
+            while inj.chamadas().len() < 5 {
+                std::thread::yield_now();
+            }
+            m.lock().unwrap().encerrar();
+            digitando.join().unwrap()
+        });
+        assert_eq!(fim, Err(Falha::Encerrada));
+        assert!(inj.chamadas().len() < 400, "parou no meio");
     }
 
     #[test]

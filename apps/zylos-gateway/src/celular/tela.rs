@@ -19,7 +19,7 @@ use tokio::sync::Notify;
 use tokio::task::spawn_blocking;
 use zylos_tela::{mensagem, quadro::Comparador, ritmo::Ritmo, RgbaImage};
 
-use super::maos::{Acao, Falha, Maos};
+use super::maos::{agir_sem_pressa, Acao, Falha, Maos};
 use super::video::{Compressor, Video};
 use crate::relay_api::{AparelhoAtivo, RelayState};
 use crate::remote_input::InjetorEntrada;
@@ -887,7 +887,7 @@ async fn post_acoes(
         else {
             return erro(StatusCode::UNPROCESSABLE_ENTITY, "evento", "ação inválida");
         };
-        let feito = spawn_blocking(move || travar(&maos).agir(&acoes, agora())).await;
+        let feito = spawn_blocking(move || agir_sem_pressa(&maos, acoes, agora)).await;
         match feito {
             Ok(Ok(())) => {}
             Ok(Err(Falha::DonoMexeu)) => st.tela.so_ver(&p.sessao, "o dono mexeu no mouse"),
