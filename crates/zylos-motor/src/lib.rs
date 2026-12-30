@@ -8,8 +8,7 @@
 #![deny(unsafe_code)]
 
 pub mod acelerador;
-#[cfg(target_arch = "x86_64")]
-mod adiante;
+pub mod adiante;
 pub mod adivinho;
 pub mod armario;
 pub mod atencao;
@@ -43,6 +42,8 @@ pub mod perfil;
 pub mod placa;
 #[cfg(feature = "cuda")]
 pub mod placa_cuda;
+#[cfg(target_arch = "x86_64")]
+mod prebusca;
 pub mod prefixo;
 pub mod produto;
 pub mod produto_bf16;

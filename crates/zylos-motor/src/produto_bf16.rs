@@ -59,7 +59,7 @@ mod avx2 {
         let mut acc = [_mm256_setzero_ps(); 4];
         let voltas = x.len() / 32;
         for v in 0..voltas {
-            crate::adiante::pedir(&pesos[64 * v..64 * (v + 1)]);
+            crate::prebusca::pedir(&pesos[64 * v..64 * (v + 1)]);
             for (k, a) in acc.iter_mut().enumerate() {
                 let i = 32 * v + 8 * k;
                 // SAFETY: i + 8 ≤ 32 × voltas ≤ x.len(), e os pesos têm 2 × x.len() bytes.

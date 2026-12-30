@@ -144,7 +144,7 @@ mod avx2 {
         let mascara = _mm_set1_epi8(0x0F);
         let mut acc = _mm256_setzero_ps();
         for (bloco, a) in pesos.as_chunks::<136>().0.iter().zip(ativ) {
-            crate::adiante::pedir(bloco);
+            crate::prebusca::pedir(bloco);
             let d = f16_para_f32(u16::from_le_bytes([bloco[0], bloco[1]]));
             let scales_h = u16::from_le_bytes([bloco[2], bloco[3]]);
             let mut somas = _mm256_setzero_si256();
@@ -234,7 +234,7 @@ mod avx2 {
     pub(super) unsafe fn produto_q5k(pesos: &[u8], ativ: &[BlocoQ8K]) -> f32 {
         let mut resultado = 0.0f32;
         for (bloco, a) in pesos.as_chunks::<176>().0.iter().zip(ativ) {
-            crate::adiante::pedir(bloco);
+            crate::prebusca::pedir(bloco);
             let d = f16_para_f32(u16::from_le_bytes([bloco[0], bloco[1]]));
             let dmin = f16_para_f32(u16::from_le_bytes([bloco[2], bloco[3]]));
             let mut scales = [0u8; 12];
