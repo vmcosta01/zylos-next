@@ -60,3 +60,4 @@ pub mod tokenizador;
 pub mod trava;
 pub mod tronco;
 mod unicode_letras;
+pub mod varias;

@@ -281,6 +281,57 @@ pub fn passo_lote(
     p.w_o.matmat_com(&refs, tarefas)
 }
 
+/// Uma palavra de cada uma de várias conversas: `xs[i]` na `posicoes[i]` da conversa
+/// de `caches[i]`. As projeções passam de uma vez por todas (os pesos são lidos uma
+/// vez só); cache, escolha e atenção são de cada conversa. Mesmo resultado, bit a
+/// bit, que [`passo_lote`] com uma palavra para cada conversa. Em erro, as conversas
+/// já atendidas ficam com a palavra guardada.
+pub fn passo_varias(
+    p: &PesosAtencaoMotor,
+    caches: &mut [&mut CacheKvMotor],
+    xs: &[&[f32]],
+    posicoes: &[usize],
+    tarefas: usize,
+) -> Result<Vec<Vec<f32>>, ErroPassada> {
+    if caches.len() != xs.len() || posicoes.len() != xs.len() {
+        return Err(ErroPassada::Tamanho {
+            esperado: xs.len(),
+            recebido: caches.len().min(posicoes.len()),
+        });
+    }
+    conferir_formas(p)?;
+    let q_portas = p.w_q.matmat_com(xs, tarefas)?;
+    let mut ks = p.w_k.matmat_com(xs, tarefas)?;
+    let vs = p.w_v.matmat_com(xs, tarefas)?;
+    let mut consultas = Vec::with_capacity(xs.len());
+    for (i, (q_porta, k)) in q_portas.iter().zip(&mut ks).enumerate() {
+        consultas.push(separar_consulta(p, q_porta, posicoes[i]));
+        normalizar_e_girar(p, k, &p.w_k_norm, posicoes[i]);
+    }
+    for (i, consulta) in consultas.iter_mut().enumerate() {
+        let cache = &mut *caches[i];
+        let (antes, kpool_antes) = (cache.posicoes(), cache.kpool);
+        match guardar_e_escolher(p, cache, xs[i], &ks[i], &vs[i], posicoes[i]) {
+            Ok(escolhidas) => consulta.posicoes = escolhidas,
+            Err(erro) => {
+                cache.cortar(antes);
+                cache.kpool = kpool_antes;
+                return Err(erro);
+            }
+        }
+    }
+    let pares: Vec<(&Consulta, &CacheKvMotor)> =
+        consultas.iter().zip(caches.iter().map(|c| &**c)).collect();
+    let atendidas = em_partes(&pares, tarefas, |parte| {
+        Ok(parte
+            .iter()
+            .map(|(c, cache)| atender(p, cache, c))
+            .collect())
+    })?;
+    let refs: Vec<&[f32]> = atendidas.iter().map(Vec::as_slice).collect();
+    p.w_o.matmat_com(&refs, tarefas)
+}
+
 /// Confere as formas dos pesos (a largura das entradas é conferida por `matmat`).
 fn conferir_formas(p: &PesosAtencaoMotor) -> Result<(), ErroPassada> {
     let (d, n_heads, n_kv) = (p.dim, p.cabecas_q, p.cabecas_kv);
