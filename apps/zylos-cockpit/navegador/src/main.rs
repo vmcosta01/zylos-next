@@ -461,7 +461,14 @@ async fn esperar_texto(s: &Sessao, texto: &str, tempo: Duration) -> Result<()> {
             return Ok(());
         }
         if Instant::now() >= fim {
-            bail!("não apareceu \"{texto}\" em {tempo:?}");
+            let tela = s
+                .script(
+                    "return document.querySelector('#main-content')?.innerText.slice(-400);",
+                    vec![],
+                )
+                .await
+                .unwrap_or_default();
+            bail!("não apareceu \"{texto}\" em {tempo:?}; fim da tela: {tela}");
         }
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
