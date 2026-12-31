@@ -72,6 +72,17 @@ pub trait Placa: Send + Sync {
     fn matmat_juntas(&self, contas: &[ContaNaPlaca<'_>]) -> Result<Vec<Vec<Vec<f32>>>, ErroPlaca> {
         contas.iter().map(|(m, xs)| m.matmat(xs)).collect()
     }
+    /// Sobe `quantos` especialistas, descritos por `partes` (índice e as
+    /// três matrizes: porta, cima e baixo). Devolve `Err` se a placa não
+    /// tem conta para isso.
+    fn subir_especialistas(
+        &self,
+        quantos: usize,
+        partes: &[(usize, [&MatrizBlocos; 3])],
+    ) -> Result<Arc<dyn EspecialistasNaPlaca>, ErroPlaca> {
+        let _ = (quantos, partes);
+        Err(ErroPlaca::Indisponivel("placa sem especialistas".into()))
+    }
     /// Monta na placa uma mistura de entrada das conexões hiper (norma,
     /// projeções down e up já na placa, porta e média). O padrão: não sabe.
     fn subir_hc(&self, _partes: &PartesHc<'_>) -> Result<Arc<dyn HcNaPlaca>, ErroPlaca> {
@@ -99,6 +110,16 @@ pub struct PartesHc<'a> {
     pub norm: &'a [f32],
     /// Projeções na placa: down (`posto + hc` linhas) e up (`hc * dim`).
     pub projecoes: [Arc<dyn MatrizNaPlaca>; 2],
+}
+
+/// Especialistas de uma camada MoE fixos na placa.
+pub trait EspecialistasNaPlaca: Send + Sync {
+    /// Bytes de pesos na placa.
+    fn bytes(&self) -> usize;
+    /// Se o especialista `i` está na placa.
+    fn tem(&self, i: usize) -> bool;
+    /// Σ peso·especialista_i(x) dos escolhidos, numa ida e volta, na ordem dada.
+    fn aplicar(&self, x: &[f32], escolhidos: &[(usize, f32)]) -> Result<Vec<f32>, ErroPlaca>;
 }
 
 /// Mistura de entrada das conexões hiper na placa. Não guarda estado entre
@@ -291,6 +312,8 @@ struct Registro {
     gdns: std::collections::HashMap<u64, Arc<dyn GdnNaPlaca>>,
     /// Misturas das conexões hiper na placa, pela identidade da projeção down.
     hcs: std::collections::HashMap<u64, Arc<dyn HcNaPlaca>>,
+    /// Peças de especialistas fixas na placa, por camada.
+    especialistas: Vec<Arc<dyn EspecialistasNaPlaca>>,
     ocupacao: Ocupacao,
 }
 
@@ -321,9 +344,51 @@ pub fn instalar(placa: Arc<dyn Placa>, plano: Plano) -> Result<(), ErroPlaca> {
         matrizes: std::collections::HashMap::new(),
         gdns: std::collections::HashMap::new(),
         hcs: std::collections::HashMap::new(),
+        especialistas: Vec::new(),
         ocupacao: Ocupacao::default(),
     });
     Ok(())
+}
+
+/// Oferece os especialistas de uma camada para a placa. Soma os bytes das
+/// três matrizes de cada parte; se passar do restante, conta como
+/// recusadas e devolve `None`. Erro do driver: `None`.
+pub fn oferecer_especialistas(
+    quantos: usize,
+    partes: &[(usize, [&MatrizBlocos; 3])],
+) -> Option<Arc<dyn EspecialistasNaPlaca>> {
+    let mut guarda = escrever_registro();
+    let r = guarda.as_mut()?;
+    let mut total = 0usize;
+    for (_, matrizes) in partes {
+        for m in matrizes {
+            total = total.saturating_add(m.bytes());
+        }
+    }
+    if total > r.restante {
+        r.ocupacao.recusadas += partes.len();
+        return None;
+    }
+    // Reserva antes de soltar o registro: outra subida não usa o mesmo espaço.
+    r.restante -= total;
+    let placa = Arc::clone(&r.placa);
+    drop(guarda);
+    let subido = placa.subir_especialistas(quantos, partes);
+    let mut guarda = escrever_registro();
+    let r = guarda.as_mut()?;
+    match subido {
+        Ok(subido) => {
+            r.ocupacao.bytes = r.ocupacao.bytes.saturating_add(total);
+            r.ocupacao.matrizes += partes.len() * 3;
+            r.especialistas.push(Arc::clone(&subido));
+            Some(subido)
+        }
+        Err(_) => {
+            r.restante = r.restante.saturating_add(total);
+            r.ocupacao.recusadas += partes.len();
+            None
+        }
+    }
 }
 
 // peça solta: só os testes trocam a placa no mesmo processo

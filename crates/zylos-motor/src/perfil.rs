@@ -155,6 +155,46 @@ impl Perfil {
         }
     }
 
+    /// Os `quantos` pares camada/especialista de maior contagem no total
+    /// (empate: menor camada, depois menor especialista), agrupados por
+    /// camada em ordem crescente; cada lista na ordem de contagem.
+    pub fn mais_usados_no_geral(&self, quantos: usize) -> Vec<(u16, Vec<usize>)> {
+        let mut todos: Vec<(u16, u16, u64)> = self
+            .contagens
+            .iter()
+            .filter(|&(_, &c)| c > 0)
+            .map(|(&(camada, e), &c)| (camada, e, c))
+            .collect();
+        todos.sort_by(|a, b| b.2.cmp(&a.2).then(a.0.cmp(&b.0)).then(a.1.cmp(&b.1)));
+        todos.truncate(quantos);
+        let mut agrupado: BTreeMap<u16, Vec<usize>> = BTreeMap::new();
+        for (camada, e, _) in todos {
+            agrupado.entry(camada).or_default().push(usize::from(e));
+        }
+        agrupado.into_iter().collect()
+    }
+
+    /// Fixa na placa os especialistas mais usados no geral, até `mb`
+    /// megabytes de pesos. Devolve quantos subiram (cada camada sobe só se
+    /// couber inteira no que resta da placa).
+    pub fn fixar_na_placa(&self, m: &ModeloMotor, mb: usize) -> usize {
+        let Some(bytes) = m
+            .camadas
+            .first()
+            .and_then(|c| c.moe.bytes_por_especialista())
+            .filter(|&b| b > 0)
+        else {
+            return 0;
+        };
+        let quantos = mb.saturating_mul(1 << 20) / bytes;
+        self.mais_usados_no_geral(quantos)
+            .into_iter()
+            .filter_map(|(c, indices)| {
+                Some(m.camadas.get(usize::from(c))?.moe.fixar_na_placa(&indices))
+            })
+            .sum()
+    }
+
     /// Lê para o cache os até `por_camada` especialistas mais usados de
     /// cada camada do modelo (a camada `i` do perfil é a camada `i` do
     /// tronco). Só muda o cache.

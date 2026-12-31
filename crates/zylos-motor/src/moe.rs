@@ -3,6 +3,8 @@
 //! O roteador e o portão compartilhado ficam em f32 (são pequenos); os
 //! especialistas são matrizes `MatrizQ4k` e são avaliados com a mesma
 //! matemática do gabarito `zylos_gabarito::especialistas::CamadaMoe`.
+use crate::acelerador::EspecialistasNaPlaca;
+use crate::blocos::MatrizBlocos;
 use std::sync::Arc;
 
 use crate::feixe;
@@ -51,6 +53,22 @@ pub struct EspecialistaQ4k {
 }
 
 impl EspecialistaQ4k {
+    /// As três matrizes em blocos, se porta, cima e baixo forem `Linear::Blocos`.
+    pub(crate) fn matrizes(&self) -> Option<[&MatrizBlocos; 3]> {
+        let porta = match &self.porta {
+            Linear::Blocos(m) => m,
+            _ => return None,
+        };
+        let cima = match &self.cima {
+            Linear::Blocos(m) => m,
+            _ => return None,
+        };
+        let baixo = match &self.baixo {
+            Linear::Blocos(m) => m,
+            _ => return None,
+        };
+        Some([porta, cima, baixo])
+    }
     /// Cria um especialista a partir das três matrizes quantizadas.
     ///
     /// Confere que `porta` e `cima` têm as mesmas linhas (`interno`) e
@@ -168,6 +186,9 @@ pub trait FonteEspecialistas: Send + Sync + std::fmt::Debug {
     }
 }
 
+/// Saída do compartilhado e parciais dos escolhidos (`None` nos da placa).
+type ParteDaCpu = (Vec<f32>, Vec<Option<Vec<f32>>>);
+
 /// Especialistas todos na memória.
 #[derive(Debug)]
 pub struct NaMemoria(Vec<Arc<EspecialistaQ4k>>);
@@ -187,7 +208,6 @@ impl FonteEspecialistas for NaMemoria {
 
 /// Camada MoE do motor: roteador e portão em f32, especialistas de uma
 /// [`FonteEspecialistas`] (memória ou disco).
-#[derive(Clone, Debug)]
 pub struct CamadaMoeQ4k {
     roteador: Vec<f32>,
     especialistas: Arc<dyn FonteEspecialistas>,
@@ -195,6 +215,32 @@ pub struct CamadaMoeQ4k {
     compartilhado: EspecialistaQ4k,
     portao: Vec<f32>,
     dim: usize,
+    na_placa: Arc<std::sync::RwLock<Option<Arc<dyn EspecialistasNaPlaca>>>>,
+}
+
+impl std::fmt::Debug for CamadaMoeQ4k {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CamadaMoeQ4k")
+            .field("roteador", &self.roteador.len())
+            .field("k", &self.k)
+            .field("dim", &self.dim)
+            .field("na_placa", &self.na_placa.read().map(|p| p.is_some()))
+            .finish()
+    }
+}
+
+impl Clone for CamadaMoeQ4k {
+    fn clone(&self) -> Self {
+        Self {
+            roteador: self.roteador.clone(),
+            especialistas: Arc::clone(&self.especialistas),
+            k: self.k,
+            compartilhado: self.compartilhado.clone(),
+            portao: self.portao.clone(),
+            dim: self.dim,
+            na_placa: Arc::clone(&self.na_placa),
+        }
+    }
 }
 
 impl CamadaMoeQ4k {
@@ -291,6 +337,7 @@ impl CamadaMoeQ4k {
             compartilhado,
             portao,
             dim,
+            na_placa: Arc::default(),
         })
     }
 
@@ -376,39 +423,50 @@ impl CamadaMoeQ4k {
             });
         }
         let escolhidos = self.escolher(x)?;
-        // Os que faltam vão para a leitura adiantada; enquanto ela corre,
-        // calcula o compartilhado e os que já estão prontos. Depois, os
-        // outros. A soma final segue a ordem de `escolher`, então o
-        // resultado é idêntico, bit a bit, ao de calcular em ordem.
-        let faltam: Vec<usize> = escolhidos
-            .iter()
-            .map(|&(i, _)| i)
-            .filter(|&i| !self.especialistas.pronto(i))
-            .collect();
-        if !faltam.is_empty() {
-            self.especialistas.adiantar(&faltam);
-        }
-        let compartilhado = self.compartilhado.aplicar(x)?;
-        let mut parciais: Vec<Option<Vec<f32>>> = vec![None; escolhidos.len()];
-        for (j, &(indice, _)) in escolhidos.iter().enumerate() {
-            if !faltam.contains(&indice) {
-                parciais[j] = Some(self.especialistas.especialista(indice)?.aplicar(x)?);
+        // Os escolhidos que moram na placa vão para ela numa thread, enquanto
+        // a CPU faz o compartilhado e os outros. Se a placa falhar, a CPU
+        // refaz os dela na ordem de `escolher` (a resposta nunca cai). Sem
+        // placa, o resultado é idêntico, bit a bit, ao de calcular em ordem.
+        let placa = self.placa();
+        let da_placa: Vec<(usize, f32)> = match &placa {
+            Some(p) => escolhidos
+                .iter()
+                .copied()
+                .filter(|&(i, _)| p.tem(i))
+                .collect(),
+            None => Vec::new(),
+        };
+        let (compartilhado, parciais, soma_placa) = match &placa {
+            Some(p) if !da_placa.is_empty() => std::thread::scope(|escopo| {
+                let tarefa = escopo.spawn(|| p.aplicar(x, &da_placa));
+                let cpu = self.parte_da_cpu(x, &escolhidos, |i| p.tem(i));
+                let soma = tarefa.join().ok().and_then(Result::ok);
+                cpu.map(|(c, parc)| (c, parc, soma))
+            })?,
+            _ => {
+                let (c, parc) = self.parte_da_cpu(x, &escolhidos, |_| false)?;
+                (c, parc, None)
             }
-        }
-        for (j, &(indice, _)) in escolhidos.iter().enumerate() {
-            if parciais[j].is_none() {
-                parciais[j] = Some(self.especialistas.especialista(indice)?.aplicar(x)?);
-            }
-        }
+        };
         let mut saida = vec![0.0f32; self.dim];
         for (parcial, &(indice, peso)) in parciais.iter().zip(escolhidos.iter()) {
-            // Cada posição foi preenchida num dos dois laços acima.
-            let parcial = parcial.as_ref().ok_or(ErroPassada::Tamanho {
-                esperado: self.dim,
-                recebido: indice,
-            })?;
+            let refeito;
+            let parcial = match (parcial, &soma_placa) {
+                (Some(v), _) => v,
+                // Na placa, e ela respondeu: entra na soma dela, logo abaixo.
+                (None, Some(_)) => continue,
+                (None, None) => {
+                    refeito = self.especialistas.especialista(indice)?.aplicar(x)?;
+                    &refeito
+                }
+            };
             for (s, &v) in saida.iter_mut().zip(parcial.iter()) {
                 *s += peso * v;
+            }
+        }
+        if let Some(soma) = &soma_placa {
+            for (s, &v) in saida.iter_mut().zip(soma.iter()) {
+                *s += v;
             }
         }
         let mut logit = 0.0f32;
@@ -420,6 +478,85 @@ impl CamadaMoeQ4k {
             *s += peso * v;
         }
         Ok(saida)
+    }
+
+    /// Compartilhado e os escolhidos fora da placa (`na_placa(i)` falso), na
+    /// ordem de `escolhidos`; os da placa ficam `None`. Os que faltam vão
+    /// para a leitura adiantada; enquanto ela corre, calcula o compartilhado
+    /// e os que já estão prontos, depois os outros.
+    fn parte_da_cpu(
+        &self,
+        x: &[f32],
+        escolhidos: &[(usize, f32)],
+        na_placa: impl Fn(usize) -> bool,
+    ) -> Result<ParteDaCpu, ErroPassada> {
+        let faltam: Vec<usize> = escolhidos
+            .iter()
+            .map(|&(i, _)| i)
+            .filter(|&i| !na_placa(i) && !self.especialistas.pronto(i))
+            .collect();
+        if !faltam.is_empty() {
+            self.especialistas.adiantar(&faltam);
+        }
+        let compartilhado = self.compartilhado.aplicar(x)?;
+        let mut parciais: Vec<Option<Vec<f32>>> = vec![None; escolhidos.len()];
+        for (j, &(indice, _)) in escolhidos.iter().enumerate() {
+            if !na_placa(indice) && !faltam.contains(&indice) {
+                parciais[j] = Some(self.especialistas.especialista(indice)?.aplicar(x)?);
+            }
+        }
+        for (j, &(indice, _)) in escolhidos.iter().enumerate() {
+            if !na_placa(indice) && parciais[j].is_none() {
+                parciais[j] = Some(self.especialistas.especialista(indice)?.aplicar(x)?);
+            }
+        }
+        Ok((compartilhado, parciais))
+    }
+
+    /// A peça desta camada na placa, se houver.
+    fn placa(&self) -> Option<Arc<dyn EspecialistasNaPlaca>> {
+        self.na_placa
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Instala a peça desta camada na placa.
+    fn instalar_placa(&self, peca: Arc<dyn EspecialistasNaPlaca>) {
+        *self
+            .na_placa
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(peca);
+    }
+
+    /// Bytes das três matrizes do especialista 0 (no GGUF, todos têm a
+    /// mesma forma e tipo). `None` se ele não estiver em blocos.
+    pub fn bytes_por_especialista(&self) -> Option<usize> {
+        let e = self.especialistas.especialista(0).ok()?;
+        Some(e.matrizes()?.iter().map(|m| m.bytes()).sum())
+    }
+
+    /// Fixa na placa os especialistas `indices` (os que estiverem em blocos),
+    /// se a placa estiver instalada e eles couberem. Devolve quantos subiram.
+    pub fn fixar_na_placa(&self, indices: &[usize]) -> usize {
+        let guardados: Vec<(usize, Arc<EspecialistaQ4k>)> = indices
+            .iter()
+            .filter_map(|&i| Some((i, self.especialistas.especialista(i).ok()?)))
+            .collect();
+        let partes: Vec<(usize, [&MatrizBlocos; 3])> = guardados
+            .iter()
+            .filter_map(|(i, e)| Some((*i, e.matrizes()?)))
+            .collect();
+        if partes.is_empty() {
+            return 0;
+        }
+        match crate::acelerador::oferecer_especialistas(self.especialistas.quantos(), &partes) {
+            Some(peca) => {
+                self.instalar_placa(peca);
+                partes.len()
+            }
+            None => 0,
+        }
     }
 
     /// Avalia a camada em vários `xs` (tokens seguidos de um lote), sem dividir o
@@ -675,6 +812,89 @@ mod testes {
         }
         probs.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
         probs[..g.k].iter().map(|&(i, _)| i).collect()
+    }
+
+    /// Placa falsa: faz a conta na CPU, com os mesmos especialistas, e
+    /// conta as chamadas. Mora só nos índices pares.
+    struct PlacaFalsa {
+        fonte: Arc<dyn FonteEspecialistas>,
+        chamadas: std::sync::atomic::AtomicUsize,
+        falhar: bool,
+    }
+
+    impl EspecialistasNaPlaca for PlacaFalsa {
+        fn bytes(&self) -> usize {
+            0
+        }
+        fn tem(&self, i: usize) -> bool {
+            i.is_multiple_of(2)
+        }
+        fn aplicar(
+            &self,
+            x: &[f32],
+            escolhidos: &[(usize, f32)],
+        ) -> Result<Vec<f32>, crate::acelerador::ErroPlaca> {
+            self.chamadas
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            if self.falhar {
+                return Err(crate::acelerador::ErroPlaca::Indisponivel("falsa".into()));
+            }
+            let mut saida = vec![0.0f32; x.len()];
+            for &(i, peso) in escolhidos {
+                assert!(self.tem(i), "a camada mandou um especialista fora da placa");
+                let y = self.fonte.especialista(i).unwrap().aplicar(x).unwrap();
+                for (s, v) in saida.iter_mut().zip(y) {
+                    *s += peso * v;
+                }
+            }
+            Ok(saida)
+        }
+    }
+
+    #[test]
+    fn especialistas_na_placa_somam_igual_e_falha_volta_para_a_cpu() {
+        let (_, sem_placa) = montar();
+        let mut lcg = Lcg::novo(0x0123_4567_89ab_cdef);
+        for falhar in [false, true] {
+            let com_placa = sem_placa.clone();
+            // O clone compartilha a peça da placa: esta camada começa sem nenhuma.
+            let com_placa = CamadaMoeQ4k {
+                na_placa: Arc::default(),
+                ..com_placa
+            };
+            let falsa = Arc::new(PlacaFalsa {
+                fonte: Arc::clone(&com_placa.especialistas),
+                chamadas: std::sync::atomic::AtomicUsize::new(0),
+                falhar,
+            });
+            com_placa.instalar_placa(Arc::clone(&falsa) as Arc<dyn EspecialistasNaPlaca>);
+            let mut com_par = 0;
+            for _ in 0..8 {
+                let x: Vec<f32> = (0..DIM).map(|_| lcg.proximo() / 4.0).collect();
+                if com_placa
+                    .escolher(&x)
+                    .unwrap()
+                    .iter()
+                    .any(|&(i, _)| i.is_multiple_of(2))
+                {
+                    com_par += 1;
+                }
+                let esperado = sem_placa.aplicar(&x).unwrap();
+                let obtido = com_placa.aplicar(&x).unwrap();
+                if falhar {
+                    // A CPU refaz os da placa na ordem de sempre: bit a bit.
+                    assert_eq!(obtido, esperado);
+                } else {
+                    assert!(erro_relativo(&obtido, &esperado) <= 1e-5);
+                }
+            }
+            assert!(com_par > 0);
+            let chamadas = falsa.chamadas.load(std::sync::atomic::Ordering::Relaxed);
+            assert_eq!(
+                chamadas, com_par,
+                "uma ida à placa por palavra com especialista nela"
+            );
+        }
     }
 
     #[test]

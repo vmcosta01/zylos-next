@@ -73,6 +73,7 @@ cargo run --release -p zylos-motor --bin zylos-motor-servidor -- --modelo <arqui
 | `--max-ler`, `--max-gerar` | Limites de palavras (tokens) por pedido. | 32768 e 4096 |
 | `--conta-exata` | Troca a conta rápida pela exata. Serve para conferir. | conta rápida |
 | `--placa`, `--placa-folga-mb`, `--placa-max-mb` | Usa a placa NVIDIA, com a folga e o teto dados. Pede o motor compilado com `--features cuda`. | desligada; 512; sem teto |
+| `--placa-especialistas-mb` | Sobe para a placa os especialistas mais usados do perfil, até este tamanho. Pede `--placa` e `--perfil`. | nenhum |
 | `--rascunho` | Palpites adiantados por palavra. | 0 |
 
 | Rota | Para que serve |
