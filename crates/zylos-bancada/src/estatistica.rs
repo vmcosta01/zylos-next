@@ -43,10 +43,10 @@ pub struct Intervalo {
 }
 
 /// Gerador determinístico SplitMix64, sem crate externo.
-struct Sorteio(u64);
+pub(crate) struct Sorteio(u64);
 
 impl Sorteio {
-    fn novo(semente: u64) -> Self {
+    pub(crate) fn novo(semente: u64) -> Self {
         Self(if semente == 0 {
             0x9E37_79B9_7F4A_7C15
         } else {
@@ -60,7 +60,7 @@ impl Sorteio {
         z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
         z ^ (z >> 31)
     }
-    fn indice(&mut self, n: usize) -> usize {
+    pub(crate) fn indice(&mut self, n: usize) -> usize {
         // multiplicação de 128 bits (Lemire): sem o viés do resto da divisão
         ((self.proximo() as u128 * n as u128) >> 64) as usize
     }

@@ -64,6 +64,15 @@ target/release/zylos-bancada rascunho ligar --sem sem-rascunho.json --com com-ra
 - `conferir` só reprova se a queda passar de 5 pontos ou da variação normal, o que for maior. Com menos de 3 perguntas, ou com variação tão grande que esconderia uma queda de 10 pontos, sai "não medido". A meta é 20 perguntas.
 - `ligar` decide pela velocidade, em cada tamanho de contexto (`--enchimentos 0,16000` na captura). Meça de novo quando o modelo mudar: o plano prevê a AES, que muda o que o rascunho precisa prever.
 
+## Comprimir a memória da conversa (68.9)
+
+```bash
+target/release/zylos-bancada autos --eventos 160 --perguntas 5 --texto autos.txt --corpus autos.jsonl
+```
+
+- Inventa autos com datas, valores e números de processo (uns 80 tokens por evento) e perguntas com uma resposta certa só. O tribunal 99 não existe, então nenhum processo é de verdade.
+- `autos.txt` vai para o `llama-perplexity`, que compara as probabilidades; `autos.jsonl` vai para `medir --enchimentos 0`. Os comandos e os resultados estão em `docs/motor-local/licoes-kev-gpt.md`.
+
 ## Conferir a aula antes de treinar (84.1)
 
 ```bash

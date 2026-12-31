@@ -10,6 +10,7 @@ use zylos_bancada::aprendizado::{
     julgar_aprendizado, ler_vereditos, para_o_juiz, prova_das_correcoes,
 };
 use zylos_bancada::aula;
+use zylos_bancada::autos::Autos;
 use zylos_bancada::boletim::{Boletim, Versao, LIMITE_DE_QUEDA};
 use zylos_bancada::captura::{capturar, Captura, Pedido};
 use zylos_bancada::conversa_qwen4::Trecho;
@@ -59,6 +60,23 @@ enum Comando {
         contexto: u32,
         #[arg(long, default_value_t = 16.0)]
         bits_kv: f64,
+    },
+    /// Inventa autos longos, cheios de números, para conferir a memória da conversa (68.9)
+    Autos {
+        #[arg(long, default_value_t = 2026)]
+        semente: u64,
+        /// Cada evento tem uns 80 tokens
+        #[arg(long)]
+        eventos: usize,
+        /// Perguntas de cada tipo: valor, data, processo e transcrição
+        #[arg(long, default_value_t = 10)]
+        perguntas: usize,
+        /// Só os autos, para o llama-perplexity
+        #[arg(long)]
+        texto: PathBuf,
+        /// Corpus para `medir` e `capturar`
+        #[arg(long)]
+        corpus: PathBuf,
     },
     /// Confere os exemplos de treino e recusa o lote ruim (84.1)
     ConferirAula {
@@ -754,6 +772,25 @@ async fn rodar(comando: Comando) -> Result<bool, String> {
             condicoes,
         } => cmd_ganho(&margem, &medidas, &condicoes),
         Comando::Correcoes(comando) => cmd_correcoes(comando),
+        Comando::Autos {
+            semente,
+            eventos,
+            perguntas,
+            texto,
+            corpus,
+        } => {
+            let autos = Autos::sortear(semente, eventos)?;
+            let tarefas = autos.corpus(perguntas)?;
+            let linhas = tarefas
+                .iter()
+                .map(|t| serde_json::to_string(t).map(|l| l + "\n"))
+                .collect::<Result<String, _>>()
+                .map_err(|e| e.to_string())?;
+            gravar_arquivo(&texto, &autos.texto())?;
+            gravar_arquivo(&corpus, &linhas)?;
+            println!("{eventos} eventos e {} perguntas.", tarefas.len());
+            Ok(true)
+        }
         Comando::Segredo(comando) => cmd_segredo(comando),
         Comando::Freio(comando) => cmd_freio(comando),
         Comando::Versao(comando) => cmd_versao(comando),
