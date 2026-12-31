@@ -8431,7 +8431,7 @@ fn cortar_partes(
                     t.push_str(&format!(
                         "\n[cortado: mostrando {max} de {n} caracteres. Marcador {}. Veja o resto com {}]",
                         ccr::marcador(&chave),
-                        ccr::comando_recuperar(&chave),
+                        ccr::comando_recuperar(&chave, texto),
                     ));
                 } else {
                     t.push_str(&format!("\n[cortado: mostrando {max} de {n} caracteres]"));

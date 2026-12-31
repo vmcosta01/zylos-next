@@ -16,7 +16,7 @@
 //! - `ZYLOS_TAREFAS_REPETICOES` (padrão 3), `ZYLOS_TAREFAS_FILTRO` (partes do nome, separadas
 //!   por vírgula),
 //!   `ZYLOS_TAREFAS_MODOS` (padrão `rapido,cuidadoso`);
-//! - `ZYLOS_TETO_CUSTO_USD`: teto por execução, a preço pessimista (padrão 1,0);
+//! - `ZYLOS_TETO_CUSTO_USD`: teto por execução, a preço de tabela (padrão 1,0);
 //! - `ZYLOS_TAREFAS_TETO_SEG`: tempo máximo por execução, em segundos (padrão 1200);
 //! - `ZYLOS_OCR_MODELOS` (com `--features ocr`): pasta dos modelos do OCR; numa tela sem
 //!   árvore, `mobile.tela` lê a captura.
