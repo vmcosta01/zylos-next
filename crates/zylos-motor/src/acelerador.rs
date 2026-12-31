@@ -72,12 +72,6 @@ pub trait Placa: Send + Sync {
     fn matmat_juntas(&self, contas: &[ContaNaPlaca<'_>]) -> Result<Vec<Vec<Vec<f32>>>, ErroPlaca> {
         contas.iter().map(|(m, xs)| m.matmat(xs)).collect()
     }
-    /// Só para medida: deixa a placa ocupada por ~`micros` microssegundos,
-    /// sem conta nenhuma. O padrão não faz nada.
-    fn ocupar(&self, _micros: u64) -> Result<(), ErroPlaca> {
-        Ok(())
-    }
-
     /// Sobe `quantos` especialistas, descritos por `partes` (índice e as
     /// três matrizes: porta, cima e baixo). Devolve `Err` se a placa não
     /// tem conta para isso.
@@ -323,6 +317,17 @@ struct Registro {
     ocupacao: Ocupacao,
 }
 
+impl Registro {
+    /// Bytes que ainda podem subir. A memória livre de verdade também conta:
+    /// o driver gasta mais do que os bytes somados em `restante`, e outro
+    /// programa pode ter ocupado a placa depois da instalação.
+    fn espaco_livre(&self) -> usize {
+        let livre = self.placa.memoria().map_or(0, |(livre, _)| livre);
+        self.restante
+            .min(livre.saturating_sub(self.plano.folga_bytes))
+    }
+}
+
 static REGISTRO: std::sync::RwLock<Option<Registro>> = std::sync::RwLock::new(None);
 
 fn ler_registro() -> std::sync::RwLockReadGuard<'static, Option<Registro>> {
@@ -356,6 +361,13 @@ pub fn instalar(placa: Arc<dyn Placa>, plano: Plano) -> Result<(), ErroPlaca> {
     Ok(())
 }
 
+/// Bytes de especialistas que ainda cabem na placa, já sem a folga e sem 2%
+/// para o que o driver gasta além dos pesos. Zero sem placa.
+pub fn espaco_para_especialistas() -> usize {
+    let livre = ler_registro().as_ref().map_or(0, Registro::espaco_livre);
+    livre - livre / 50
+}
+
 /// Oferece os especialistas de uma camada para a placa. Soma os bytes das
 /// três matrizes de cada parte; se passar do restante, conta como
 /// recusadas e devolve `None`. Erro do driver: `None`.
@@ -371,14 +383,7 @@ pub fn oferecer_especialistas(
             total = total.saturating_add(m.bytes());
         }
     }
-    // A memória livre de verdade também conta: o driver gasta mais do que os
-    // bytes somados em `restante` (no PC, uns 280 MB), e outro programa pode
-    // ter ocupado a placa depois da instalação.
-    let livre_de_verdade = r
-        .placa
-        .memoria()
-        .map_or(0, |(livre, _)| livre.saturating_sub(r.plano.folga_bytes));
-    if total > r.restante || total > livre_de_verdade {
+    if total > r.espaco_livre() {
         r.ocupacao.recusadas += partes.len();
         return None;
     }
@@ -650,32 +655,6 @@ pub(crate) fn tentar_juntas(contas: &[(&MatrizBlocos, &[&[f32]])]) -> Option<Vec
         (Arc::clone(&r.placa), na)
     };
     contar(1, || placa.matmat_juntas(&na_placa).ok())
-}
-
-static OCUPAR_US: AtomicU64 = AtomicU64::new(0);
-
-/// Só para medida (`--placa-ocupar-us`): enquanto a CPU calcula os
-/// especialistas de uma camada, a placa fica ocupada por mais `micros`
-/// microssegundos (depois dos especialistas dela, se houver), para ver se o
-/// ritmo dela muda o tempo das outras partes. 0 desliga (o padrão).
-pub fn manter_ocupada(micros: u64) {
-    OCUPAR_US.store(micros, Ordering::Relaxed);
-}
-
-/// Com [`manter_ocupada`] ligado e a placa instalada, manda a placa girar
-/// na linha dela, sem esperar. Não muda nenhuma conta.
-pub(crate) fn ocupar_se_pedido() {
-    let micros = OCUPAR_US.load(Ordering::Relaxed);
-    if micros == 0 {
-        return;
-    }
-    let Some(placa) = ler_registro().as_ref().map(|r| Arc::clone(&r.placa)) else {
-        return;
-    };
-    // Sem esperar a resposta: a CPU segue com os especialistas.
-    drop(na_linha_da_placa(move || {
-        let _ = placa.ocupar(micros);
-    }));
 }
 
 /// Trabalho para a linha fixa da placa.

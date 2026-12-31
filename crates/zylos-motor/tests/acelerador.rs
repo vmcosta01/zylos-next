@@ -4,8 +4,9 @@
 
 use std::sync::Arc;
 use zylos_motor::acelerador::{
-    desinstalar, instalar, na_placa, ocupacao, oferecer, oferecer_especialistas, ErroPlaca,
-    EspecialistasNaPlaca, MatrizNaPlaca, Ocupacao, Placa, Plano, TIPOS_DA_PLACA,
+    desinstalar, espaco_para_especialistas, instalar, na_placa, ocupacao, oferecer,
+    oferecer_especialistas, ErroPlaca, EspecialistasNaPlaca, MatrizNaPlaca, Ocupacao, Placa, Plano,
+    TIPOS_DA_PLACA,
 };
 use zylos_motor::blocos::{MatrizBlocos, TipoBloco};
 use zylos_motor::linear::{varias, Linear};
@@ -163,6 +164,8 @@ fn registro_sobe_respeita_plano_e_desvia_a_conta() {
     let trio = [&grande, &grande, &grande];
     // Algo fora do registro gastou 200 bytes: os 3 × 4096 não cabem mais.
     livre.fetch_sub(200, Ordering::Relaxed);
+    let cabem = 3 * 4096 - 100;
+    assert_eq!(espaco_para_especialistas(), cabem - cabem / 50);
     assert!(oferecer_especialistas(256, &[(0, trio)]).is_none());
     livre.fetch_add(200, Ordering::Relaxed);
     assert!(oferecer_especialistas(256, &[(0, trio)]).is_some());

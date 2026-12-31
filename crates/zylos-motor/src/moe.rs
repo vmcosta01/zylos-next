@@ -461,13 +461,11 @@ impl CamadaMoeQ4k {
                         )
                     })
                 };
-                crate::acelerador::ocupar_se_pedido();
                 let (c, parc) = self.parte_da_cpu(x, &escolhidos, |i| p.tem(i))?;
                 // Sem resposta da placa, a CPU refaz os dela.
                 (c, parc, tarefa.recv().ok().flatten())
             }
             _ => {
-                crate::acelerador::ocupar_se_pedido();
                 let (c, parc) = self.parte_da_cpu(x, &escolhidos, |_| false)?;
                 (c, parc, None)
             }
@@ -654,8 +652,6 @@ impl CamadaMoeQ4k {
                 somas_da_placa(p.as_ref(), &refs, &escolhas)
             })
         });
-        // Só para medida: mantém a placa ocupada enquanto a CPU calcula.
-        crate::acelerador::ocupar_se_pedido();
         let parciais = self.parciais(xs, &tokens_de, tarefas);
         // Sem resposta da placa, a CPU refaz os dela.
         let da_placa = tarefa

@@ -59,7 +59,7 @@ pub struct PlacaCuda {
     /// hc_escala, hc_normar, hc_baixo e hc_media (cuda/hc.cu).
     kernels_hc: Option<[CudaFunction; 5]>,
     /// moe_ativar e moe_somar (cuda/moe.cu).
-    kernels_moe: Option<[CudaFunction; 3]>,
+    kernels_moe: Option<[CudaFunction; 2]>,
     rascunho: Arc<Mutex<Rascunho>>,
 }
 
@@ -90,14 +90,6 @@ fn garantir(
 }
 
 impl PlacaCuda {
-    /// Só para medida (`--placa-esperar-dormindo`): cada espera pela placa
-    /// dorme em vez de girar um núcleo da CPU. Girando, a linha que espera
-    /// disputa núcleo com a equipe que calcula os especialistas; dormindo,
-    /// cada volta pode demorar um pouco mais para acordar.
-    pub fn esperar_dormindo(&self) -> Result<(), ErroPlaca> {
-        self.ctx.set_blocking_synchronize().map_err(driver)
-    }
-
     /// Abre a placa `ordinal` (0 = a primeira) e carrega os kernels.
     ///
     /// Sem driver NVIDIA, devolve `Indisponivel` em vez de derrubar o
@@ -136,7 +128,7 @@ impl PlacaCuda {
         });
         let kernels_moe = ctx.load_module(Ptx::from_src(PTX_MOE)).ok().and_then(|m| {
             let f = |nome: &str| m.load_function(nome).ok();
-            Some([f("moe_ativar")?, f("moe_somar")?, f("moe_ocupar")?])
+            Some([f("moe_ativar")?, f("moe_somar")?])
         });
         let stream = ctx.default_stream();
         Ok(Self {
@@ -235,25 +227,6 @@ impl PlacaCuda {
 }
 
 impl Placa for PlacaCuda {
-    fn ocupar(&self, micros: u64) -> Result<(), ErroPlaca> {
-        let Some(kernels) = &self.kernels_moe else {
-            return Ok(());
-        };
-        // ~1,5 GHz: em ritmo baixo, dura um pouco mais. Só para medida.
-        let ciclos = i64::try_from(micros.saturating_mul(1500)).unwrap_or(i64::MAX);
-        let cfg = LaunchConfig {
-            grid_dim: (1, 1, 1),
-            block_dim: (1, 1, 1),
-            shared_mem_bytes: 0,
-        };
-        let mut args = self.stream.launch_builder(&kernels[2]);
-        args.arg(&ciclos);
-        #[allow(unsafe_code, reason = "lançamento de kernel CUDA")]
-        // SAFETY: moe_ocupar(long long ciclos) em cuda/moe.cu; não toca memória.
-        unsafe { args.launch(cfg) }.map_err(driver)?;
-        self.stream.synchronize().map_err(driver)
-    }
-
     fn subir_especialistas(
         &self,
         quantos: usize,
@@ -1186,7 +1159,7 @@ struct EspecialistasCuda {
     bytes: usize,
     dim: usize,
     interno: usize,
-    kernels: [CudaFunction; 3],
+    kernels: [CudaFunction; 2],
     stream: Arc<CudaStream>,
     vivos: Mutex<VivosMoe>,
 }
@@ -1203,7 +1176,7 @@ impl EspecialistasCuda {
             block_dim: (128, 1, 1),
             shared_mem_bytes: 0,
         };
-        // kernels = [moe_ativar, moe_somar, moe_ocupar], na ordem de `abrir`.
+        // kernels = [moe_ativar, moe_somar], na ordem carregada em `abrir`.
         let k = &self.kernels[usize::from(!ativar)];
         let mut args = self.stream.launch_builder(k);
         if ativar {

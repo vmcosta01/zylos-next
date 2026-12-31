@@ -189,19 +189,21 @@ impl Perfil {
     }
 
     /// Fixa na placa os especialistas mais usados no geral, até `mb`
-    /// megabytes de pesos. Devolve quantos subiram (cada camada sobe só se
-    /// couber inteira no que resta da placa).
+    /// megabytes de pesos ou até o que ainda cabe na placa, o que for menor.
+    /// A escolha já sai do espaço real: senão as últimas camadas ficariam
+    /// sem nenhum. Devolve quantos subiram.
     pub fn fixar_na_placa(&self, m: &ModeloMotor, mb: usize) -> usize {
-        if mb == 0 {
+        let orcamento = mb
+            .saturating_mul(1 << 20)
+            .min(crate::acelerador::espaco_para_especialistas());
+        if orcamento == 0 {
             return 0;
         }
         let moe = |c: u16| m.camadas.get(usize::from(c)).map(|camada| &camada.moe);
-        self.mais_usados_que_cabem(mb.saturating_mul(1 << 20), |c| {
-            moe(c)?.bytes_por_especialista()
-        })
-        .into_iter()
-        .filter_map(|(c, indices)| Some(moe(c)?.fixar_na_placa(&indices)))
-        .sum()
+        self.mais_usados_que_cabem(orcamento, |c| moe(c)?.bytes_por_especialista())
+            .into_iter()
+            .filter_map(|(c, indices)| Some(moe(c)?.fixar_na_placa(&indices)))
+            .sum()
     }
 
     /// Lê para o cache os até `por_camada` especialistas mais usados de
