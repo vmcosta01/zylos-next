@@ -176,6 +176,12 @@ DISPOSITIVO float parcial_q6k(const u8* linha, const float* x, int colunas, int 
 DISPOSITIVO float parcial_iq4xs(const u8* linha, const float* x, int colunas, int lane)
 {
     float soma = 0.0f;
+#ifndef ZYLOS_EMULA
+    // A tabela em memória constante serializa a warp quando as lanes leem
+    // posições diferentes (o caso normal aqui): cada lane guarda uma entrada
+    // e as outras a buscam por troca entre lanes, sem tocar na memória.
+    float minha = VALORES_IQ4[lane & 15];
+#endif
     for (int b = 0; b < colunas / 256; b++) {
         const u8* bloco = linha + b * 136;
         float d = le_f16(bloco);
@@ -187,7 +193,12 @@ DISPOSITIVO float parcial_iq4xs(const u8* linha, const float* x, int colunas, in
             int ls = ((escalas_l[ib / 2] >> (4 * (ib % 2))) & 0xF) | (((escalas_h >> (2 * ib)) & 3) << 4);
             u8 q = qs[16 * ib + (lane & 15)];
             int indice = (lane < 16) ? (q & 0xF) : (q >> 4);
-            soma += d * (float)(ls - 32) * VALORES_IQ4[indice] * x[256 * b + 32 * ib + lane];
+#ifdef ZYLOS_EMULA
+            float valor = VALORES_IQ4[indice];
+#else
+            float valor = __shfl_sync(0xffffffffu, minha, indice);
+#endif
+            soma += d * (float)(ls - 32) * valor * x[256 * b + 32 * ib + lane];
         }
     }
     return soma;
