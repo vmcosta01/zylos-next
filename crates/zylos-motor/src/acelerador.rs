@@ -72,14 +72,15 @@ pub trait Placa: Send + Sync {
     fn matmat_juntas(&self, contas: &[ContaNaPlaca<'_>]) -> Result<Vec<Vec<Vec<f32>>>, ErroPlaca> {
         contas.iter().map(|(m, xs)| m.matmat(xs)).collect()
     }
-    /// Sobe `quantos` especialistas, descritos por `partes` (índice e as
-    /// três matrizes: porta, cima e baixo). Devolve `Err` se a placa não
-    /// tem conta para isso.
     /// Só para medida: deixa a placa ocupada por ~`micros` microssegundos,
     /// sem conta nenhuma. O padrão não faz nada.
     fn ocupar(&self, _micros: u64) -> Result<(), ErroPlaca> {
         Ok(())
     }
+
+    /// Sobe `quantos` especialistas, descritos por `partes` (índice e as
+    /// três matrizes: porta, cima e baixo). Devolve `Err` se a placa não
+    /// tem conta para isso.
     fn subir_especialistas(
         &self,
         quantos: usize,
