@@ -1,0 +1,126 @@
+{
+  "versao": 1,
+  "skill": "divisao-prova",
+  "original": "processo: python.exe divisao.py",
+  "origem_sha256": "8b3aa80c609d5e0d7366c280cea56fcdb9f01285a47b13930f4485904a749e97",
+  "regras_http": [
+    {
+      "metodo": "POST",
+      "url": "/alertas",
+      "status": 202,
+      "corpo": "{}"
+    }
+  ],
+  "cases": [
+    {
+      "id": "c001",
+      "entrada": {
+        "a": 7,
+        "b": 2
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "quociente": 3,
+          "resto": 1
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c002",
+      "entrada": {
+        "a": -7,
+        "b": 2
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "quociente": -4,
+          "resto": 1
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c003",
+      "entrada": {
+        "a": 9,
+        "b": 0
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ZeroDivisionError",
+        "mensagem": "division by zero"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c004",
+      "entrada": {
+        "a": 101,
+        "b": 5
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "quociente": 20,
+          "resto": 1
+        }
+      },
+      "efeitos": [
+        {
+          "tipo": "http",
+          "metodo": "POST",
+          "url": "/alertas",
+          "corpo": {
+            "valor": 101
+          }
+        }
+      ]
+    },
+    {
+      "id": "c005",
+      "entrada": {
+        "a": 20,
+        "avisar": true,
+        "b": 6
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "quociente": 3,
+          "resto": 2
+        }
+      },
+      "efeitos": [
+        {
+          "tipo": "email",
+          "de": "zylos@local",
+          "para": [
+            "dono@local"
+          ],
+          "dados": "Subject: divisao\n\n20/6"
+        }
+      ]
+    },
+    {
+      "id": "c006",
+      "entrada": {
+        "a": 0,
+        "b": 3
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "quociente": 0,
+          "resto": 0
+        }
+      },
+      "efeitos": []
+    }
+  ],
+  "instaveis": [],
+  "fingerprint": "f04e8055a99525f5",
+  "gravado_em": ""
+}

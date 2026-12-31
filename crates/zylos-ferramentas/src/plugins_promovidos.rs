@@ -9,6 +9,10 @@ pub struct Promovido {
 }
 
 pub const PROMOVIDOS: &[Promovido] = &[
+    Promovido {
+        wasm: include_bytes!("../../zylos-sandbox/tests/plugins/divisao-prova.wasm"),
+        manifesto: include_str!("../../zylos-sandbox/tests/plugins/divisao-prova.json"),
+    },
     // zylos:promovidos (a promoção ao núcleo acrescenta aqui)
 ];
 
