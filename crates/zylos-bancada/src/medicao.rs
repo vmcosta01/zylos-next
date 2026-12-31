@@ -12,6 +12,28 @@ pub struct Alvo {
     pub endereco: String,
     pub modelo: String,
     pub chave: Option<String>,
+    /// 0 dá sempre a mesma resposta; para medir a margem de erro (84.3) use a de verdade.
+    pub temperatura: f64,
+    pub semente: u64,
+}
+
+impl Alvo {
+    /// Semente de uma rodada: com sorteio ligado, cada rodada e cada repetição sorteiam
+    /// respostas próprias; sem sorteio, a semente não muda nada.
+    fn semente_da_rodada(&self, rodada: u32) -> u64 {
+        if self.temperatura == 0.0 {
+            self.semente
+        } else {
+            self.semente
+                .wrapping_mul(1000)
+                .wrapping_add(u64::from(rodada))
+        }
+    }
+}
+
+/// Arquivos gravados antes da F84 foram medidos com esta semente e temperatura 0.
+fn semente_antiga() -> u64 {
+    7
 }
 
 /// Uma rodada de medição: quanto foi enviado, quanto tempo levou e se a resposta bateu.
@@ -25,6 +47,10 @@ pub struct Medida {
     pub tempos: Tempos,
     pub acertou: bool,
     pub erro: Option<String>,
+    #[serde(default)]
+    pub temperatura: f64,
+    #[serde(default = "semente_antiga")]
+    pub semente: u64,
 }
 
 /// Contexto falso de conversa de agente, determinístico, ~4 caracteres por token.
@@ -49,7 +75,12 @@ pub fn contexto_de_agente(tokens_aprox: usize) -> String {
 
 /// Monta o JSON enviado a cada rodada. O enchimento vem antes do system da tarefa e
 /// `cache_prompt: false` obriga o llama.cpp a reler a entrada inteira em cada rodada.
-pub fn corpo_do_pedido(alvo: &Alvo, tarefa: &Tarefa, enchimento: &str) -> serde_json::Value {
+pub fn corpo_do_pedido(
+    alvo: &Alvo,
+    tarefa: &Tarefa,
+    enchimento: &str,
+    rodada: u32,
+) -> serde_json::Value {
     let mut partes: Vec<&str> = Vec::new();
     if !enchimento.is_empty() {
         partes.push(enchimento);
@@ -71,8 +102,8 @@ pub fn corpo_do_pedido(alvo: &Alvo, tarefa: &Tarefa, enchimento: &str) -> serde_
         "messages": mensagens,
         "stream": true,
         "stream_options": { "include_usage": true },
-        "temperature": 0,
-        "seed": 7,
+        "temperature": alvo.temperatura,
+        "seed": alvo.semente_da_rodada(rodada),
         "max_tokens": tarefa.max_tokens,
         "cache_prompt": false,
     })
@@ -89,6 +120,7 @@ fn curta(texto: &str) -> String {
 
 /// Medida pronta quando a rodada nem chegou a bom termo (rede ou HTTP ruim).
 fn sem_sucesso(
+    alvo: &Alvo,
     tarefa: &Tarefa,
     enchimento_tokens: usize,
     rodada: u32,
@@ -104,6 +136,48 @@ fn sem_sucesso(
         tempos: Leitor::novo().terminar(0.0),
         acertou: false,
         erro: Some(curta(motivo)),
+        temperatura: alvo.temperatura,
+        semente: alvo.semente,
+    }
+}
+
+/// Cliente HTTP e servidor medido, que andam sempre juntos.
+#[derive(Debug, Clone)]
+pub struct Ligacao {
+    pub cliente: zylos_pensar::reqwest::Client,
+    pub alvo: Alvo,
+}
+
+impl Ligacao {
+    /// Anota os bytes de `corpo` no livro de recibos e os manda por POST. Se o livro
+    /// recusar, nada sai. Devolve a hora do envio, sem o tempo gasto no livro.
+    pub(crate) async fn enviar(
+        &self,
+        url: &str,
+        corpo: &serde_json::Value,
+    ) -> Result<(std::time::Instant, zylos_pensar::reqwest::Response), String> {
+        use zylos_egress::recibo::{self, Consentimento, Destino, TipoDestino};
+        let bytes = serde_json::to_vec(corpo).map_err(|e| e.to_string())?;
+        recibo::registrar(
+            &Destino::de_url(TipoDestino::ProvedorIa, url),
+            &bytes,
+            Consentimento::Configuracao {
+                chave: "zylos-bancada --endereco".into(),
+            },
+        )
+        .map_err(|b| format!("saída bloqueada antes do envio: {b:?}"))?;
+        let pedido = self
+            .cliente
+            .post(url)
+            .header("content-type", "application/json")
+            .body(bytes);
+        let pedido = match self.alvo.chave.as_deref() {
+            Some(chave) if !chave.is_empty() => pedido.bearer_auth(chave),
+            _ => pedido,
+        };
+        let desde = std::time::Instant::now();
+        let resposta = pedido.send().await.map_err(|e| e.to_string())?;
+        Ok((desde, resposta))
     }
 }
 
@@ -111,23 +185,14 @@ fn sem_sucesso(
 /// `Err` quando a rodada nem chegou a bom termo (rede ou HTTP ruim); no `Ok`,
 /// o segundo campo traz o erro que apareceu no meio do fluxo, se houve.
 pub async fn enviar_corpo(
-    cliente: &zylos_pensar::reqwest::Client,
-    alvo: &Alvo,
+    ligacao: &Ligacao,
     corpo: &serde_json::Value,
 ) -> Result<(Tempos, Option<String>), String> {
-    let url = format!("{}/chat/completions", alvo.endereco.trim_end_matches('/'));
-    let pedido = cliente.post(&url);
-    let pedido = match alvo.chave.as_deref() {
-        Some(chave) if !chave.is_empty() => pedido.bearer_auth(chave),
-        _ => pedido,
-    };
-    let desde = std::time::Instant::now();
-    let mut resposta = match pedido.json(corpo).send().await {
-        Ok(enviada) => enviada,
-        Err(reves) => {
-            return Err(reves.to_string());
-        }
-    };
+    let url = format!(
+        "{}/chat/completions",
+        ligacao.alvo.endereco.trim_end_matches('/')
+    );
+    let (desde, mut resposta) = ligacao.enviar(&url, corpo).await?;
     if !resposta.status().is_success() {
         let estado = resposta.status().as_u16();
         let texto = resposta.text().await.unwrap_or_default();
@@ -175,18 +240,25 @@ pub async fn enviar_corpo(
 
 /// Manda o pedido ao alvo e cronometra a chegada de cada pedaço da resposta.
 pub async fn medir(
-    cliente: &zylos_pensar::reqwest::Client,
-    alvo: &Alvo,
+    ligacao: &Ligacao,
     tarefa: &Tarefa,
     enchimento_tokens: usize,
     rodada: u32,
     aquecimento: bool,
 ) -> Medida {
-    let corpo = corpo_do_pedido(alvo, tarefa, &contexto_de_agente(enchimento_tokens));
-    let (tempos, erro) = match enviar_corpo(cliente, alvo, &corpo).await {
+    let alvo = &ligacao.alvo;
+    let corpo = corpo_do_pedido(alvo, tarefa, &contexto_de_agente(enchimento_tokens), rodada);
+    let (tempos, erro) = match enviar_corpo(ligacao, &corpo).await {
         Ok(par) => par,
         Err(motivo) => {
-            return sem_sucesso(tarefa, enchimento_tokens, rodada, aquecimento, &motivo);
+            return sem_sucesso(
+                alvo,
+                tarefa,
+                enchimento_tokens,
+                rodada,
+                aquecimento,
+                &motivo,
+            );
         }
     };
     let acertou = erro.is_none() && tarefa.verificador.confere(&tempos.texto);
@@ -199,6 +271,8 @@ pub async fn medir(
         tempos,
         acertou,
         erro,
+        temperatura: alvo.temperatura,
+        semente: alvo.semente,
     }
 }
 #[cfg(test)]
@@ -211,6 +285,8 @@ mod testes {
             endereco: "http://127.0.0.1:8080/v1".to_string(),
             modelo: "zed".to_string(),
             chave: None,
+            temperatura: 0.0,
+            semente: 7,
         }
     }
 
@@ -252,14 +328,14 @@ mod testes {
 
     #[test]
     fn corpo_liga_stream_e_desliga_cache() {
-        let corpo = corpo_do_pedido(&alvo_de_exemplo(), &tarefa_de_exemplo(None), "");
+        let corpo = corpo_do_pedido(&alvo_de_exemplo(), &tarefa_de_exemplo(None), "", 1);
         assert_eq!(corpo["stream"], serde_json::json!(true));
         assert_eq!(
             corpo["stream_options"]["include_usage"],
             serde_json::json!(true)
         );
         assert_eq!(corpo["cache_prompt"], serde_json::json!(false));
-        assert_eq!(corpo["temperature"], serde_json::json!(0));
+        assert_eq!(corpo["temperature"], serde_json::json!(0.0));
         assert_eq!(corpo["seed"], serde_json::json!(7));
         assert_eq!(corpo["max_tokens"], serde_json::json!(128));
     }
@@ -271,6 +347,7 @@ mod testes {
             &alvo_de_exemplo(),
             &tarefa_de_exemplo(Some("você é um agente")),
             &enchimento,
+            1,
         );
         let mensagens = corpo["messages"].as_array().cloned().unwrap_or_default();
         assert_eq!(mensagens.len(), 2);
@@ -297,9 +374,39 @@ mod testes {
             &alvo_de_exemplo(),
             &tarefa_de_exemplo(None),
             "só enchimento",
+            1,
         );
         let mensagens = corpo["messages"].as_array().cloned().unwrap_or_default();
         assert_eq!(mensagens.len(), 2);
         assert_eq!(mensagens[0]["content"], serde_json::json!("só enchimento"));
+    }
+
+    #[test]
+    fn sorteio_muda_por_rodada_e_por_repeticao() {
+        let mut alvo = alvo_de_exemplo();
+        assert_eq!(alvo.semente_da_rodada(1), alvo.semente_da_rodada(2));
+        alvo.temperatura = 1.0;
+        let da_sete = [alvo.semente_da_rodada(1), alvo.semente_da_rodada(2)];
+        alvo.semente = 8;
+        assert_ne!(da_sete[0], da_sete[1]);
+        assert!(!da_sete.contains(&alvo.semente_da_rodada(1)));
+    }
+
+    #[test]
+    fn medida_antiga_continua_lida() {
+        let nova = sem_sucesso(
+            &alvo_de_exemplo(),
+            &crate::corpus::ler_corpus(include_str!("../corpus/dourado-pt.jsonl")).unwrap()[0],
+            0,
+            1,
+            false,
+            "x",
+        );
+        let mut valor = serde_json::to_value(nova).unwrap();
+        let objeto = valor.as_object_mut().unwrap();
+        objeto.remove("temperatura");
+        objeto.remove("semente");
+        let lida: Medida = serde_json::from_value(valor).unwrap();
+        assert_eq!((lida.temperatura, lida.semente), (0.0, 7));
     }
 }

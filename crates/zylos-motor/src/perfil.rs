@@ -44,6 +44,7 @@ pub struct Perfil {
 }
 
 impl Perfil {
+    // peça solta: os testes montam um perfil sem rodar o modelo
     /// Perfil a partir das contagens do cache (por exemplo,
     /// `ArquivoEspecialistas::usos`). Chaves repetidas somam.
     pub fn das_contagens(usos: &[(Chave, u64)]) -> Self {

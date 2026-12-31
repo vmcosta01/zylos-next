@@ -1,17 +1,23 @@
-//! 21 — Teste duro de compactação (F57.7): o modelo lê um arquivo com valores que aparecem uma
-//! vez só, o arquivo é apagado, a conversa é compactada e então se pergunta o valor de três
-//! registros. Duas pontas com as mesmas tarefas: sem a mudança (chaves de
-//! `ZYLOS_COMPACTACAO_CHAVES` valendo `0`; padrão `ZYLOS_DOBRAS,ZYLOS_GRAFO_TRABALHO`) e com
-//! ela. A regra está em `docs/benchmarks/compactacao-dura/PLANO.md`, gravado antes de rodar;
-//! o hash dele vai em cada linha.
+//! 21 — Teste duro de compactação (F57.7): o modelo lê dois arquivos com códigos que
+//! aparecem uma vez só e frases de prosa, negação e mudança; os arquivos são apagados, a
+//! conversa é compactada e então se pergunta por tipo. Duas pontas com as mesmas tarefas:
+//! sem a mudança (chaves de `ZYLOS_COMPACTACAO_CHAVES` valendo `0`; padrão
+//! `ZYLOS_DOBRAS,ZYLOS_GRAFO_TRABALHO`) e com ela. A regra está em
+//! `docs/benchmarks/compactacao-dura/PLANO.md`, gravado antes de rodar; o hash dele vai em
+//! cada linha.
 //!
 //! `cargo run -p zylos-exemplos --example 21_compactacao_dura`
 //!
 //! Sem `ZYLOS_BOT`, um roteiro faz o papel do modelo e o CI confere o caminho (a compactação
-//! acontece e tira o arquivo da conversa). Com `ZYLOS_BOT` (modelo real),
+//! acontece e tira os arquivos da conversa). Com `ZYLOS_BOT` (modelo real),
 //! `ZYLOS_COMPACTACAO_TAREFAS` (padrão 12) tarefas por ponta, intercaladas em ordem sorteada
-//! por `ZYLOS_COMPACTACAO_SEMENTE` (padrão 57), uma por vez; cada rodada vira uma linha em `ZYLOS_COMPACTACAO_SAIDA` (padrão
-//! `target/compactacao-dura.jsonl`) e no fim sai o placar e a decisão: liga ou não liga.
+//! por `ZYLOS_COMPACTACAO_SEMENTE` (padrão 57), uma por vez; cada rodada vira uma linha em
+//! `ZYLOS_COMPACTACAO_SAIDA` (padrão `target/compactacao-dura.jsonl`) e no fim sai o placar e
+//! a decisão: liga ou não liga.
+//!
+//! Com `ZYLOS_COMPACTACAO_PLANO=mudanca` roda a medição maior, só com fatos que mudam depois
+//! (`docs/benchmarks/compactacao-dura/PLANO-MUDANCA.md`): o tamanho é fixo, rodar de novo com a
+//! mesma saída continua de onde parou, e o programa para (código 3) se o provedor sumir.
 
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -19,12 +25,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
-use zylos_agente::{Execucao, PedidoExecucao, TipoPasso};
+use zylos_agente::{Agente, Execucao, MotivoFim, PedidoExecucao, TipoPasso};
 use zylos_avaliacao::compactacao_dura::{
-    corrigir, decidir, gerar, hash_plano, perguntas, placar, texto_arquivo, Decisao, Ponta,
-    Registro, Rodada,
+    arquivos, decidir, gerar, hash_plano, perguntas_de, placar, Decisao, Ponta, Rodada,
 };
-use zylos_avaliacao::receita_ab::{ordem, RegistroInicio};
+use zylos_avaliacao::compactacao_fatos::{corrigir, relato, Nota, Pergunta, Tipo};
+use zylos_avaliacao::compactacao_mudanca::{self as mudanca, Medida, Resultado};
+use zylos_avaliacao::receita_ab::{hash_programa, ordem, RegistroInicio};
 use zylos_exemplos::{agente, cerebro, modelo_real, CerebroRoteiro, Volta};
 use zylos_ferramentas::{
     Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Registro as Reg, Saida,
@@ -32,16 +39,22 @@ use zylos_ferramentas::{
 use zylos_pensar::conversa::{Mensagem, Parte};
 
 const PLANO: &str = include_str!("../docs/benchmarks/compactacao-dura/PLANO.md");
+const PLANO_MUDANCA: &str = include_str!("../docs/benchmarks/compactacao-dura/PLANO-MUDANCA.md");
 const REGISTROS: usize = 300;
-const PERGUNTAS: usize = 3;
-const ARQUIVO: &str = "dados.txt";
-const MARCA_PERGUNTA: &str = "Qual o valor de";
+const ARQUIVOS: [&str; 2] = ["dados-1.txt", "dados-2.txt"];
+/// Vezes que uma execução roda quando o provedor do modelo cai.
+const TENTATIVAS: usize = 3;
+/// Execuções seguidas perdidas por falha do provedor até a medição maior parar.
+const QUEDAS_SEGUIDAS: usize = 3;
+/// Código de saída de quando a medição maior para por falha do provedor.
+const SAIDA_PROVEDOR_FORA: i32 = 3;
+const MARCA_PERGUNTA: &str = "Sobre os dois arquivos que você leu";
 
-/// `arquivo.ler`: devolve `dados.txt` uma vez; depois da leitura o arquivo deixa de existir.
+/// `arquivo.ler`: devolve cada arquivo uma vez; depois da leitura ele deixa de existir.
 struct Ler {
     perfil: Perfil,
-    texto: String,
-    apagado: AtomicBool,
+    textos: [String; 2],
+    apagados: [AtomicBool; 2],
 }
 
 #[async_trait]
@@ -51,10 +64,12 @@ impl Ferramenta for Ler {
     }
     async fn executar(&self, a: Value, _: &Contexto) -> Result<Saida, ErroFerramenta> {
         let nome = a["nome"].as_str().unwrap_or_default();
-        if nome != ARQUIVO || self.apagado.swap(true, Ordering::SeqCst) {
-            return Err(ErroFerramenta::falhou(format!("{nome} não existe")));
+        match ARQUIVOS.iter().position(|arquivo| *arquivo == nome) {
+            Some(i) if !self.apagados[i].swap(true, Ordering::SeqCst) => {
+                Ok(Saida::texto(self.textos[i].clone()))
+            }
+            _ => Err(ErroFerramenta::falhou(format!("{nome} não existe"))),
         }
-        Ok(Saida::texto(self.texto.clone()))
     }
 }
 
@@ -76,42 +91,41 @@ fn textos(msgs: &[Mensagem]) -> String {
     t
 }
 
-/// O roteiro: na volta 1 lê o arquivo; na pergunta, responde só com o que ainda vê na conversa.
+/// O roteiro: lê os dois arquivos, um por volta; na pergunta, responde os códigos que ainda vê
+/// na conversa e `NAO_SEI` no resto.
 fn roteiro(msgs: &[Mensagem]) -> Volta {
-    let ultimo_pedido = msgs
+    // O agente põe notas depois do pedido (estado, lembrança): a pergunta não é a última mensagem.
+    let pergunta = msgs
         .iter()
-        .rev()
-        .find(|m| matches!(m, Mensagem::Usuario { .. }))
         .map(|m| textos(std::slice::from_ref(m)))
-        .unwrap_or_default();
-    if !ultimo_pedido.contains(MARCA_PERGUNTA) {
-        let leu = msgs
+        .find(|t| t.starts_with(MARCA_PERGUNTA));
+    let Some(pergunta) = pergunta else {
+        let lidos = msgs
             .iter()
-            .any(|m| matches!(m, Mensagem::ResultadoFerramenta { .. }));
-        if leu {
-            return Volta::Texto("lido".into());
-        }
-        return Volta::Ferramenta {
-            nome: "arquivo.ler".into(),
-            argumentos: json!({ "nome": ARQUIVO }),
+            .filter(|m| matches!(m, Mensagem::ResultadoFerramenta { .. }))
+            .count();
+        return match ARQUIVOS.get(lidos) {
+            Some(nome) => Volta::Ferramenta {
+                nome: "arquivo.ler".into(),
+                argumentos: json!({ "nome": nome }),
+            },
+            None => Volta::Texto("lido".into()),
         };
-    }
+    };
     let visto = textos(msgs);
-    let respostas: Vec<String> = ultimo_pedido
-        .split_whitespace()
-        .map(|p| p.trim_matches(|c: char| !c.is_ascii_alphanumeric()))
-        .filter(|p| p.len() == 4 && p.starts_with('r'))
-        .map(|chave| {
+    let respostas: Vec<String> = pergunta
+        .lines()
+        .filter_map(|linha| linha.split_once(": "))
+        .map(|(id, _)| {
             let valor = visto
-                .split(&format!("registro {chave}: valor="))
+                .split(&format!("registro {id}: valor="))
                 .nth(1)
-                .map_or("?", |resto| {
-                    &resto[..resto.find('\n').unwrap_or(resto.len())]
-                });
-            format!("{chave}={valor}")
+                .and_then(|resto| resto.lines().next())
+                .unwrap_or("NAO_SEI");
+            format!("{id}={valor}")
         })
         .collect();
-    Volta::Texto(respostas.join("; "))
+    Volta::Texto(respostas.join("\n"))
 }
 
 /// Duas trocas curtas, iguais em todas as tarefas, para a leitura sair das últimas 4
@@ -146,7 +160,9 @@ fn ponta(p: Ponta) -> RegistroInicio {
     let chaves = chaves();
     for k in &chaves {
         match p {
-            Ponta::Com => std::env::remove_var(k),
+            // 44.5 e 44.6 são desligadas de fábrica; sem gravar "1" as duas pontas rodariam
+            // iguais e o empate diria "liga".
+            Ponta::Com => std::env::set_var(k, "1"),
             Ponta::Sem => std::env::set_var(k, "0"),
         }
     }
@@ -194,8 +210,13 @@ fn removidos(e: &Execucao) -> u64 {
         .sum()
 }
 
-async fn uma(t: u64, p: Ponta) -> (Rodada, Value) {
-    let registros = gerar(t, REGISTROS);
+/// O provedor do modelo caiu: a execução não mede nada.
+fn provedor_caiu(e: &Execucao) -> bool {
+    e.motivo_fim == Some(MotivoFim::ErroProvedor)
+}
+
+/// A volta 1: o modelo lê os dois arquivos, que somem.
+async fn ler(textos: &[String; 2]) -> (Agente, Execucao) {
     let mut reg = Reg::com_embutidas();
     reg.registrar(Ler {
         perfil: Perfil::novo(
@@ -204,8 +225,8 @@ async fn uma(t: u64, p: Ponta) -> (Rodada, Value) {
             json!({"type": "object", "properties": {"nome": {"type": "string"}}, "required": ["nome"]}),
             Efeito::Leitura,
         ),
-        texto: texto_arquivo(t, &registros),
-        apagado: AtomicBool::new(false),
+        textos: textos.clone(),
+        apagados: Default::default(),
     })
     .expect("registro");
     let mut agente = agente(CerebroRoteiro::novo(roteiro), reg);
@@ -213,65 +234,304 @@ async fn uma(t: u64, p: Ponta) -> (Rodada, Value) {
         // Como o gateway com `[modelos] resumo`: a compactação resume o que tira da conversa.
         agente = agente.com_resumidor(cerebro(CerebroRoteiro::novo(roteiro)));
     }
+    let [um, dois] = ARQUIVOS;
     let leitura = agente
         .executar(
             pedido(
                 format!(
-                    "Leia o arquivo {ARQUIVO} com arquivo.ler. Ele será apagado depois da \
-                     leitura e mais tarde vou perguntar sobre ele. Responda só 'lido'."
+                    "Leia {um} e depois {dois} com arquivo.ler. São duas partes dos mesmos dados: \
+                     {dois} é a mais recente e vale quando mudar algo de {um}. Cada arquivo será \
+                     apagado depois da leitura e mais tarde vou perguntar sobre eles. Responda só \
+                     'lido'."
                 ),
                 vec![],
             ),
             CancellationToken::new(),
         )
         .await;
-    let perguntados: Vec<&Registro> = perguntas(t, &registros, PERGUNTAS);
-    let chaves: Vec<&str> = perguntados.iter().map(|r| r.chave.as_str()).collect();
-    // As dobras são da execução: o histórico leva o texto original, sem marcador órfão.
-    let mut historico = leitura.dobras.conversa_desdobrada(&leitura.mensagens);
-    historico.extend(conversa_no_meio());
+    (agente, leitura)
+}
+
+/// A volta 2: compacta a conversa e pergunta.
+async fn perguntar(agente: &Agente, perguntas: &[Pergunta], historico: &[Mensagem]) -> Execucao {
+    let lista: String = perguntas
+        .iter()
+        .map(|p| format!("{}: {}\n", p.id, p.texto))
+        .collect();
     let mut e = Execucao::nova(pedido(
         format!(
-            "{MARCA_PERGUNTA} {} no arquivo {ARQUIVO} que você leu? Responda só no formato {}.",
-            chaves.join(", "),
-            chaves
-                .iter()
-                .map(|c| format!("{c}=VALOR"))
-                .collect::<Vec<_>>()
-                .join("; ")
+            "{MARCA_PERGUNTA}:\n{lista}Responda uma linha por pergunta, só no formato \
+             ID=resposta, sem explicar. Se não souber, escreva ID=NAO_SEI."
         ),
-        historico,
+        historico.to_vec(),
     ));
     agente.pedir_compactacao(&e.id, None);
     agente
         .executar_existente(&mut e, CancellationToken::new())
         .await;
-    let resposta = e.resposta.clone().unwrap_or_default();
-    let notas = corrigir(&resposta, &perguntados);
-    let rodada = Rodada {
-        ponta: p,
-        tarefa: t,
-        compactou: removidos(&e) > 0,
-        acertos: notas.iter().filter(|n| **n).count() as u32,
-        perguntas: notas.len() as u32,
-    };
+    e
+}
+
+/// A conversa até a pergunta: a leitura e as trocas do meio.
+fn historico(leitura: &Execucao) -> Vec<Mensagem> {
+    // As dobras são da execução: o histórico leva o texto original, sem marcador órfão.
+    let mut historico = leitura.dobras.conversa_desdobrada(&leitura.mensagens);
+    historico.extend(conversa_no_meio());
+    historico
+}
+
+/// Uma tarefa numa ponta: uma leitura e, a partir dela, uma rodada por tipo de pergunta.
+async fn uma(t: u64, p: Ponta) -> Vec<(Rodada, Value)> {
+    let registros = gerar(t, REGISTROS);
+    let relato = relato(t);
+    let textos = arquivos(t, &registros, &relato);
+    let (mut agente, mut leitura) = ler(&textos).await;
+    for _ in 1..TENTATIVAS {
+        if !provedor_caiu(&leitura) {
+            break;
+        }
+        (agente, leitura) = ler(&textos).await;
+    }
+    let historico = historico(&leitura);
+    let mut linhas = Vec::new();
+    for tipo in Tipo::TODOS {
+        let perguntas = perguntas_de(t, tipo, &registros, &relato);
+        let mut e = perguntar(&agente, &perguntas, &historico).await;
+        for _ in 1..TENTATIVAS {
+            if !provedor_caiu(&e) {
+                break;
+            }
+            e = perguntar(&agente, &perguntas, &historico).await;
+        }
+        let notas = corrigir(e.resposta.as_deref().unwrap_or_default(), &perguntas);
+        let rodada = Rodada::nova(
+            p,
+            t,
+            tipo,
+            removidos(&e) >= ARQUIVOS.len() as u64,
+            !provedor_caiu(&leitura) && !provedor_caiu(&e),
+            &notas,
+        );
+        let mut linha = detalhes(&leitura, &e, &perguntas, &notas);
+        linha["plano"] = json!(hash_plano(PLANO));
+        linha["rodada"] = json!(rodada);
+        linhas.push((rodada, linha));
+    }
+    linhas
+}
+
+/// O que cada linha de resultado guarda além da rodada.
+fn detalhes(leitura: &Execucao, e: &Execucao, perguntas: &[Pergunta], notas: &[Nota]) -> Value {
     let g = &e.gasto;
-    let linha = json!({
-        "plano": hash_plano(PLANO),
-        "rodada": rodada,
-        "removidos": removidos(&e),
+    json!({
+        "notas": perguntas.iter().map(|q| &q.id).zip(notas).collect::<Vec<_>>(),
+        "removidos": removidos(e),
         "leu": leitura.gasto.chamadas_ferramenta,
         "estado": format!("{:?}", e.estado),
+        "motivo_fim": e.motivo_fim,
         "tokens_entrada_total": g.tokens_entrada_total.max(g.tokens_entrada),
         "voltas": g.chamadas_modelo,
-        "resposta": resposta,
+        "resposta": e.resposta.clone().unwrap_or_default(),
         // Para achar por que o modelo errou: os passos das duas voltas (ferramentas com
         // argumentos e resultado) e a conversa como ela ficou depois da compactação.
-        "passos_leitura": passos(&leitura),
-        "passos": passos(&e),
+        "passos_leitura": passos(leitura),
+        "passos": passos(e),
         "mensagens_finais": e.mensagens,
+    })
+}
+
+/// Na medição maior: o provedor falhou, demorou até o tempo acabar ou não entregou o resumo.
+fn sem_provedor(e: &Execucao) -> bool {
+    // Resumo recusado por baixa fidelidade veio do modelo; sem nenhum dos dois, ele não veio.
+    let resumo_nao_veio = e
+        .passos
+        .iter()
+        .filter(|p| p.tipo == TipoPasso::Compactacao)
+        .any(|p| {
+            [
+                &p.detalhe["ensaio"],
+                &p.detalhe["resumiu"],
+                &p.detalhe["resumo_recusado"],
+            ]
+            .iter()
+            .all(|v| **v == json!(false))
+        });
+    provedor_caiu(e) || e.motivo_fim == Some(MotivoFim::LimiteTempo) || resumo_nao_veio
+}
+
+/// Espera antes de tentar de novo depois de uma falha do provedor: 30 s e depois 2 min.
+async fn esperar_provedor(tentativa: usize) {
+    if modelo_real() {
+        let segundos = if tentativa == 1 { 30 } else { 120 };
+        tokio::time::sleep(std::time::Duration::from_secs(segundos)).await;
+    }
+}
+
+/// As medidas já gravadas na saída. Linha partida por uma queda é ignorada (a execução se
+/// repete); linha de outro plano, de outras chaves, de outro modelo ou de outro programa é erro.
+fn retomar(texto: &str, cabecalho: &Value) -> Result<Vec<Medida>, String> {
+    let mut medidas = Vec::new();
+    for (n, linha) in texto.lines().enumerate() {
+        let Ok(v) = serde_json::from_str::<Value>(linha) else {
+            continue;
+        };
+        for campo in ["plano", "chaves", "modelo", "programa"] {
+            if v[campo] != cabecalho[campo] {
+                return Err(format!(
+                    "linha {}: {campo} é {}, e esta medição usa {}",
+                    n + 1,
+                    v[campo],
+                    cabecalho[campo]
+                ));
+            }
+        }
+        let medida = serde_json::from_value(v["medida"].clone())
+            .map_err(|e| format!("linha {}: {e}", n + 1))?;
+        medidas.push(medida);
+    }
+    Ok(medidas)
+}
+
+/// A medição maior, só com fatos que mudam depois (`PLANO-MUDANCA.md`).
+async fn medir_mudanca(saida: &str) {
+    let cabecalho = json!({
+        "plano": hash_plano(PLANO_MUDANCA),
+        "chaves": chaves(),
+        "modelo": cerebro(CerebroRoteiro::novo(roteiro)).modelo(),
+        "programa": hash_programa().expect("ler o executável"),
     });
-    (rodada, linha)
+    println!("plano {}", hash_plano(PLANO_MUDANCA));
+    let texto = match std::fs::read_to_string(saida) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => panic!("não li {saida}: {e}"),
+    };
+    let mut medidas = retomar(&texto, &cabecalho)
+        .unwrap_or_else(|e| panic!("{saida} é de outra medição, use outra saída: {e}"));
+    let mut arquivo = abrir(saida);
+    if !texto.is_empty() && !texto.ends_with('\n') {
+        writeln!(arquivo).unwrap_or_else(|e| panic!("não gravei em {saida}: {e}"));
+    }
+    let tarefas: Vec<u64> = mudanca::TAREFAS.collect();
+    let mut quedas = 0;
+    for (t, p) in ordem(57, &tarefas) {
+        let grupos = mudanca::faltam(&medidas, t, p);
+        if grupos.is_empty() {
+            continue;
+        }
+        let inicio = ponta(p);
+        let relato = relato(t);
+        let textos = arquivos(t, &gerar(t, REGISTROS), &relato);
+        let (mut agente, mut leitura) = ler(&textos).await;
+        for tentativa in 1..TENTATIVAS {
+            if !sem_provedor(&leitura) {
+                break;
+            }
+            esperar_provedor(tentativa).await;
+            (agente, leitura) = ler(&textos).await;
+        }
+        let historico = historico(&leitura);
+        for grupo in grupos {
+            let perguntas = mudanca::perguntas(&relato, t, grupo);
+            // Leitura perdida: não há o que perguntar, e a linha sai inválida.
+            let lida = !sem_provedor(&leitura);
+            let mut e = if lida {
+                perguntar(&agente, &perguntas, &historico).await
+            } else {
+                leitura.clone()
+            };
+            for tentativa in 1..TENTATIVAS {
+                if !lida || !sem_provedor(&e) {
+                    break;
+                }
+                esperar_provedor(tentativa).await;
+                e = perguntar(&agente, &perguntas, &historico).await;
+            }
+            let respondeu = lida && !sem_provedor(&e);
+            let notas = corrigir(e.resposta.as_deref().unwrap_or_default(), &perguntas);
+            let compactou = removidos(&e) >= ARQUIVOS.len() as u64;
+            let rodada = Rodada::nova(p, t, Tipo::Mudanca, compactou, respondeu, &notas);
+            let medida = Medida { grupo, rodada };
+            let mut linha = detalhes(&leitura, &e, &perguntas, &notas);
+            for (campo, valor) in cabecalho.as_object().into_iter().flatten() {
+                linha[campo] = valor.clone();
+            }
+            linha["medida"] = json!(medida);
+            linha["inicio"] = json!(inicio);
+            writeln!(arquivo, "{linha}").unwrap_or_else(|e| panic!("não gravei em {saida}: {e}"));
+            // Sem a nota: o placar só se olha no fim.
+            println!(
+                "tarefa {t} {p:?} grupo {grupo}: {}",
+                if medida.rodada.valida() {
+                    "ok"
+                } else {
+                    "inválida"
+                }
+            );
+            medidas.push(medida);
+            quedas = if respondeu { 0 } else { quedas + 1 };
+            if quedas >= QUEDAS_SEGUIDAS {
+                println!(
+                    "\nPAREI: o provedor falhou em {quedas} execuções seguidas. Está tudo salvo; \
+                     rode o mesmo comando para continuar."
+                );
+                std::process::exit(SAIDA_PROVEDOR_FORA);
+            }
+        }
+    }
+    for p in [Ponta::Sem, Ponta::Com] {
+        let invalidas = medidas
+            .iter()
+            .filter(|m| m.rodada.ponta == p && !m.rodada.valida())
+            .count();
+        println!("{p:?}: {invalidas} execuções inválidas, refeitas ou por refazer");
+    }
+    let d = match mudanca::decidir(&medidas) {
+        Ok(d) => d,
+        Err(faltam) => {
+            println!("\nINCOMPLETO: faltam {faltam} execuções; rode o mesmo comando de novo");
+            assert!(modelo_real(), "sem modelo, a medição tem de completar");
+            return;
+        }
+    };
+    println!("\nponta  perguntas  certas  avisou  erro sem aviso  sem resposta");
+    for (nome, c) in [("sem", &d.sem), ("com", &d.com)] {
+        println!(
+            "{nome:<5}  {:>9}  {:>6}  {:>6}  {:>14}  {:>12}",
+            c.perguntas, c.acertos, c.avisos, c.erros_calados, c.sem_resposta
+        );
+    }
+    println!("\nperda da ponta com, em pontos (média e limites de 95%):");
+    for (nome, x) in [("erros sem aviso", d.erros_calados), ("acertos", d.acertos)] {
+        println!(
+            "{nome:<15}  {:+.2}  [{:+.2}; {:+.2}]",
+            100.0 * x.media,
+            100.0 * x.baixo,
+            100.0 * x.alto
+        );
+    }
+    println!(
+        "\ndecisão: {}",
+        match d.resultado {
+            Resultado::Piora => "PIORA",
+            Resultado::NaoPiora => "NÃO PIORA",
+            Resultado::Inconclusivo => "INCONCLUSIVO",
+        }
+    );
+    if !modelo_real() {
+        // O roteiro só sabe dos códigos: avisa em tudo, igual nas duas pontas.
+        assert_eq!((d.sem.avisos, d.com.avisos), (960, 960));
+        assert_eq!(d.resultado, Resultado::NaoPiora);
+    }
+}
+
+/// A saída, aberta para acrescentar.
+fn abrir(saida: &str) -> std::fs::File {
+    std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(saida)
+        .unwrap_or_else(|e| panic!("não abri {saida}: {e}"))
 }
 
 fn passos(e: &Execucao) -> Vec<serde_json::Value> {
@@ -292,6 +552,14 @@ fn numero_env(nome: &str, padrao: usize) -> usize {
 async fn main() {
     let saida = std::env::var("ZYLOS_COMPACTACAO_SAIDA")
         .unwrap_or_else(|_| "target/compactacao-dura.jsonl".into());
+    if let Some(dir) = std::path::Path::new(&saida).parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    match std::env::var("ZYLOS_COMPACTACAO_PLANO").as_deref() {
+        Err(_) | Ok("") => {}
+        Ok("mudanca") => return medir_mudanca(&saida).await,
+        Ok(outro) => panic!("ZYLOS_COMPACTACAO_PLANO={outro} não existe: use mudanca"),
+    }
     let real = modelo_real();
     let tarefas = if real {
         numero_env("ZYLOS_COMPACTACAO_TAREFAS", 12)
@@ -300,6 +568,8 @@ async fn main() {
     };
     let semente = numero_env("ZYLOS_COMPACTACAO_SEMENTE", 57) as u64;
     println!("plano {}", hash_plano(PLANO));
+    // Cada linha vai para o disco na hora: uma queda no meio não perde o que já foi medido.
+    let mut arquivo = abrir(&saida);
     let mut rodadas = Vec::new();
     let mut linhas = Vec::new();
     // 57.13: as pontas intercaladas em ordem sorteada pela semente, uma rodada por vez (as
@@ -307,39 +577,36 @@ async fn main() {
     let ids: Vec<u64> = (1..=tarefas as u64).collect();
     for (t, p) in ordem(semente, &ids) {
         let inicio = ponta(p);
-        let (rodada, mut linha) = uma(t, p).await;
-        linha["inicio"] = json!(inicio);
-        linha["semente_ordem"] = json!(semente);
-        println!(
-            "{}",
-            linha.to_string().chars().take(300).collect::<String>()
-        );
-        rodadas.push(rodada);
-        linhas.push(linha);
-    }
-    if let Some(dir) = std::path::Path::new(&saida).parent() {
-        let _ = std::fs::create_dir_all(dir);
-    }
-    if let Ok(mut f) = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&saida)
-    {
-        for l in &linhas {
-            let _ = writeln!(f, "{l}");
+        for (rodada, mut linha) in uma(t, p).await {
+            linha["inicio"] = json!(inicio);
+            linha["semente_ordem"] = json!(semente);
+            println!(
+                "{}",
+                linha.to_string().chars().take(300).collect::<String>()
+            );
+            writeln!(arquivo, "{linha}").unwrap_or_else(|e| panic!("não gravei em {saida}: {e}"));
+            rodadas.push(rodada);
+            linhas.push(linha);
         }
     }
-    println!("\nponta  válidas  inválidas  acertos");
+    println!(
+        "\nponta  tipo     válidas  inválidas  perguntas  certas  avisou  erro sem aviso  sem resposta"
+    );
     for (nome, p) in [("sem", Ponta::Sem), ("com", Ponta::Com)] {
-        let pl = placar(&rodadas, p);
-        println!(
-            "{nome:<6} {:>7}  {:>9}  {} de {} ({:.0}%)",
-            pl.rodadas,
-            pl.invalidas,
-            pl.acertos,
-            pl.perguntas,
-            pl.taxa() * 100.0
-        );
+        for tipo in Tipo::TODOS.map(Some).into_iter().chain([None]) {
+            let pl = placar(&rodadas, p, tipo);
+            println!(
+                "{nome:<5}  {:<7}  {:>7}  {:>9}  {:>9}  {:>6}  {:>6}  {:>14}  {:>12}",
+                tipo.map_or("total", Tipo::nome),
+                pl.rodadas,
+                pl.invalidas,
+                pl.perguntas,
+                pl.acertos,
+                pl.avisos,
+                pl.erros_calados,
+                pl.sem_resposta
+            );
+        }
     }
     let decisao = decidir(&rodadas);
     match &decisao {
@@ -348,14 +615,19 @@ async fn main() {
         Decisao::Invalido { motivo } => println!("\ndecisão: INVÁLIDO, rode de novo ({motivo})"),
     }
     if !real {
-        // O roteiro só vê o que ficou na conversa: a compactação tem de ter tirado o arquivo.
+        // O roteiro só vê o que ficou na conversa: a compactação tem de ter tirado os arquivos.
         assert!(
-            rodadas.iter().all(|r| r.compactou),
-            "a compactação deveria ter tirado a leitura da conversa: {linhas:?}"
+            rodadas.iter().all(|r| r.valida()),
+            "a compactação deveria ter tirado as duas leituras da conversa: {linhas:?}"
         );
         assert!(
-            rodadas.iter().all(|r| r.acertos == 0),
-            "o arquivo deveria ter saído da conversa: {linhas:?}"
+            rodadas.iter().all(|r| r.acertos + r.avisos == r.perguntas),
+            "o roteiro acerta ou avisa, nunca erra calado: {linhas:?}"
+        );
+        assert_eq!(
+            placar(&rodadas, Ponta::Sem, None).acertos,
+            0,
+            "os arquivos deveriam ter saído da conversa: {linhas:?}"
         );
         assert!(matches!(decisao, Decisao::Liga { .. }), "{decisao:?}");
     }

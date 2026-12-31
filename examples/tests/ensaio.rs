@@ -214,6 +214,7 @@ async fn checkpoint_e_retomada() {
         &mut e,
         Decisao {
             valor_usd: None,
+            pedido: None,
             aprovar: true,
             motivo: None,
             quem: Some("ensaio".into()),

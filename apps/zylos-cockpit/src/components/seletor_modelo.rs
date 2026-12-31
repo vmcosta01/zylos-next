@@ -54,10 +54,10 @@ pub enum Comando {
     /// interruptor (`web`, `pesquisa_profunda`, `conectores`) e o valor; sem valor, mostra.
     Interruptor(&'static str, Option<Option<bool>>),
     /// `/estilo conciso|explicativo|padrao` (F37.22); sem nada mostra. `Some(None)` = padrão.
-    Estilo(Option<Option<&'static str>>),
+    Estilo(Option<Option<String>>),
 }
 
-/// Estilos de resposta que o gateway conhece: (chave, descrição).
+/// Estilos de resposta que vêm com o zylos: (chave, descrição). Os dos mods vão pelo nome.
 pub const ESTILOS: [(&str, &str); 2] = [
     ("conciso", "respostas curtas e diretas"),
     ("explicativo", "explica o porquê e os passos"),
@@ -122,9 +122,8 @@ pub fn comando(texto: &str) -> Option<Comando> {
         } else if eh_padrao(resto) {
             Some(None)
         } else {
-            // Estilo desconhecido mostra a lista em vez de ir ao bot.
-            let r = resto.to_lowercase();
-            ESTILOS.iter().find(|(k, _)| *k == r).map(|(k, _)| Some(*k))
+            // Pode ser o estilo de um mod: quem confere o nome é o gateway.
+            Some(Some(resto.to_lowercase()))
         })),
         "/web" | "/pesquisa" | "/conectores" => {
             let chave = INTERRUPTORES
@@ -339,7 +338,6 @@ fn ler_local_estilo(bot: &str) -> Option<String> {
     let t = st.get_item(&format!("{CHAVE_LOCAL}{bot}")).ok().flatten()?;
     serde_json::from_str::<Value>(&t).ok()?["estilo"]
         .as_str()
-        .filter(|e| ESTILOS.iter().any(|(k, _)| k == e))
         .map(str::to_string)
 }
 
@@ -626,10 +624,10 @@ impl Escolha {
                     .map(|(k, d)| format!("{k} ({d})"))
                     .collect::<Vec<_>>()
                     .join(", ");
-                format!("Estilo atual: {atual}. Estilos: {lista}. Para trocar: /estilo conciso. Para voltar: /estilo padrao.")
+                format!("Estilo atual: {atual}. Estilos: {lista}. Os estilos dos mods também valem, pelo nome. Para trocar: /estilo conciso. Para voltar: /estilo padrao.")
             }
             Comando::Estilo(Some(e)) => {
-                self.estilo.set(e.map(str::to_string));
+                self.estilo.set(e.clone());
                 self.guardar();
                 match e {
                     Some(e) => format!("Pronto: respostas no estilo {e}."),
@@ -854,10 +852,14 @@ mod tests {
         assert_eq!(comando("/estilo"), Some(Comando::Estilo(None)));
         assert_eq!(
             comando("/estilo Conciso"),
-            Some(Comando::Estilo(Some(Some("conciso"))))
+            Some(Comando::Estilo(Some(Some("conciso".into()))))
         );
         assert_eq!(comando("/estilo padrao"), Some(Comando::Estilo(Some(None))));
-        assert_eq!(comando("/estilo poetico"), Some(Comando::Estilo(None)));
+        // O nome que não vem com o zylos pode ser de um mod: vai ao gateway.
+        assert_eq!(
+            comando("/estilo Poetico"),
+            Some(Comando::Estilo(Some(Some("poetico".into()))))
+        );
     }
 
     #[test]

@@ -12,7 +12,6 @@ variável no `.env` do Hermes, nunca o valor). As fichas de fábrica estão abai
 |---|---|---|---|
 | `openai-api` | `https://api.openai.com/v1` | `OPENAI_API_KEY` | ferramentas nativas |
 | `anthropic` | `https://api.anthropic.com/v1` | `ANTHROPIC_API_KEY` | língua `anthropic_messages`, ferramentas nativas |
-| `nvidia` | `https://integrate.api.nvidia.com/v1` | `NVIDIA_API_KEY` | |
 | `groq` | `https://api.groq.com/openai/v1` | `GROQ_API_KEY` | compatível com OpenAI |
 | `together` | `https://api.together.xyz/v1` | `TOGETHER_API_KEY` | compatível com OpenAI |
 | `mistral` | `https://api.mistral.ai/v1` | `MISTRAL_API_KEY` | compatível com OpenAI |
@@ -26,13 +25,18 @@ variável no `.env` do Hermes, nunca o valor). As fichas de fábrica estão abai
 | `jan` | `http://localhost:1337/v1` | — | servidor local do Jan |
 | `localai` | `http://localhost:8080/v1` | — | mesma porta do llama.cpp; com `API_KEY`, crie a ficha com `nome_chave` |
 
+A ficha `nvidia` saiu em 2026-12-24: o zylos não usa mais os modelos da NVIDIA. Bot, modelo padrão
+ou ficha própria que ainda aponte para `nvidia.com` continua na lista, mas ao usar responde que o
+provedor saiu e pede outro. Nada é apagado do seu computador. A placa de vídeo da NVIDIA segue
+valendo para modelos locais.
+
 Sem `nome_chave`, o pedido vai **sem** `Authorization`. A gambiarra antiga `OLLAMA_KEY=x` não
 é mais necessária (e uma ficha antiga com ela continua funcionando).
 
 ## Outro computador da rede (`rede_interna`)
 
-`http://` só vale para esta máquina. Para um Ollama em `http://192.168.0.10:11434/v1`, a ficha
-precisa dizer `rede_interna = true`:
+`http://` e `https://` para IP privado ou nome interno também precisam de `rede_interna = true`.
+Para um Ollama em `http://192.168.0.10:11434/v1`, a ficha precisa dizer `rede_interna = true`:
 
 ```toml provedores
 [[provedor]]
@@ -50,8 +54,10 @@ modelo_padrao = "llama3.2"
   recusado, e a conexão fica presa ao IP conferido (sem troca de DNS no meio).
 - Para a rede interna o zylos não usa proxy.
 - **Aviso:** o tráfego vai sem criptografia na sua rede. A lista de provedores (`GET
-  /api/v1/provedores`, `zylos-cli provedores listar`) mostra esse aviso. Com `https://` o
-  opt-in não é preciso.
+  /api/v1/provedores`, `zylos-cli provedores listar`) mostra esse aviso.
+- Com `https://` para IP privado ou nome interno, a marca `rede_interna = true` também é
+  obrigatória: sem ela, o zylos recusa a ficha e diz isso no erro. Sem a marca, o zylos não
+  confere para que IP o nome apontava.
 
 ## Achar e cadastrar sozinho
 
@@ -70,7 +76,8 @@ a cada porta aberta. Não usa mDNS: nenhum desses servidores se anuncia por mDNS
 | Campo | Valores | Efeito |
 |---|---|---|
 | `suporta_ferramentas` | `true`, `false`, `"auto"` (padrão) | `false` = **ferramentas por texto**; `"auto"` = sonda na primeira conversa com ferramentas |
-| `suporta_visao` | `true`/`false` | `false` = imagens viram `[imagem]` |
+| `suporta_visao` | `true`/`false` | `false` = no lugar da imagem vai o aviso de que o modelo não enxerga; sem o campo, o zylos manda a imagem e, se o modelo recusar, refaz o pedido sem ela e lembra |
+| `devolve_raciocinio` | `true`/`false` | `true` = o raciocínio do modelo volta para ele na mesma conversa; se o serviço recusar, o pedido é refeito sem ele e o zylos lembra. Sem o campo, não volta: na medição da F80.8 o bot acertou menos com ele ligado |
 | `suporta_streaming` | `true`/`false` | informativo |
 | `janela_contexto` | tokens | o laço compacta antes de passar dela (padrão 100 mil) |
 | `pedidos_por_minuto` | número | ritmo (F61.7): o pedido espera a vez do lado de cá, com aviso `ritmo` no cartão de espera, em vez de levar 429 |

@@ -163,33 +163,22 @@ pub fn texto_bloqueio(motivo: &str) -> String {
 /// Junta a decisão da governança com o resultado dos ganchos. Bloqueio da governança vence;
 /// gancho só aperta (bloqueia ou pede aprovação), nunca libera.
 pub fn combinar(d: Decisao, r: &Resultado) -> Decisao {
-    if matches!(d.veredito, Veredito::Bloquear { .. }) {
-        return d;
-    }
-    if let Some(m) = &r.bloquear {
-        return Decisao {
-            veredito: Veredito::Bloquear {
-                motivo: format!("{PREFIXO_BLOQUEIO} {m}"),
-            },
-            ..d
-        };
-    }
-    if r.pedir_aprovacao.is_empty() {
-        return d;
-    }
-    let mut motivos = match d.veredito {
-        Veredito::ExigirAprovacao { motivos } => motivos,
-        _ => Vec::new(),
+    let p = crate::permissao::juntar([
+        crate::permissao::de_veredito(&d.veredito),
+        crate::permissao::de_ganchos(r),
+    ]);
+    let veredito = match p {
+        crate::permissao::Permissao::Negada { motivo } => Veredito::Bloquear { motivo },
+        crate::permissao::Permissao::Perguntar { motivos } => Veredito::ExigirAprovacao { motivos },
+        crate::permissao::Permissao::Permitida { .. } | crate::permissao::Permissao::SemRegra => {
+            d.veredito
+        }
     };
-    motivos.extend(r.pedir_aprovacao.iter().cloned());
-    Decisao {
-        veredito: Veredito::ExigirAprovacao { motivos },
-        ..d
-    }
+    Decisao { veredito, ..d }
 }
 
 /// Defesa fixa (não depende de configuração): o agente não escreve nas aprovações dos
-/// ganchos, nos arquivos `ganchos.toml` nem no `ganchos-desligados.txt` (63.6). Mudar uma regra é coisa do dono, pela CLI.
+/// ganchos, nos arquivos `ganchos.toml` nem no `ganchos-desligados.txt` (63.6), nem na lista de sites do modo furtivo (F69.3), nem nas políticas, no `bot.toml` instalado e no que a pessoa já aceitou dos conectores (F96). Mudar uma regra é coisa do dono, pela CLI.
 pub fn mexe_nos_ganchos(c: &ChamadaFerramenta, perfil: &Perfil) -> bool {
     if perfil.efeito.so_le() {
         return false;
@@ -199,6 +188,10 @@ pub fn mexe_nos_ganchos(c: &ChamadaFerramenta, perfil: &Perfil) -> bool {
         t.contains(ARQUIVO_APROVACOES)
             || t.contains("ganchos.toml")
             || t.contains(zylos_ganchos::ARQUIVO_DESLIGADOS)
+            || t.contains("furtivo.json")
+            || ARQUIVOS_DE_REGRAS.iter().any(|a| t.contains(a))
+            // O `bot.toml` de um projeto é código dele; o instalado é regra.
+            || (t.contains(".zylos/") && (t.contains("bot.toml") || t.contains("mcp.toml")))
     };
     if crate::piso_caminhos::caminhos_da_chamada(perfil, &c.argumentos)
         .iter()
@@ -221,11 +214,31 @@ pub fn mexe_nos_ganchos(c: &ChamadaFerramenta, perfil: &Perfil) -> bool {
     if !perfil.capacidades.age_pelo_texto() {
         return false;
     }
-    protegido(&texto)
+    protegido(&texto.replace("\\\\", "/"))
+        || aceita_no_lugar_da_pessoa(&texto)
         || (texto.contains("ganchos") && (texto.contains(".zylos") || texto.contains("aprovad")))
 }
 
-/// O texto cita as rotas de ganchos do gateway, mesmo com `%xx` (até duas camadas), barras
+/// F96: as políticas em camadas, o registro delas e o que a pessoa aceitou de cada conector.
+const ARQUIVOS_DE_REGRAS: &[&str] = &[
+    "politicas.toml",
+    zylos_pensar::presenca::ARQUIVO,
+    zylos_ferramentas::mcp_lacre::ARQUIVO,
+    "mcp-pacotes.json",
+];
+
+/// O comando da CLI que aceita uma regra ou um conector mudado é resposta da pessoa.
+fn aceita_no_lugar_da_pessoa(texto: &str) -> bool {
+    static RE: std::sync::LazyLock<Option<regex::Regex>> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"zylos[^;|&\n]*\b(politicas\W+aceitar|mcp\b[^;|&\n]*--aceitar)").ok()
+    });
+    RE.as_ref().is_none_or(|r| r.is_match(texto))
+}
+
+/// Liga o modo furtivo num site: só a pessoa, pela tela ou pela CLI.
+const ROTA_FURTIVO: &str = "/crawl/furtivo";
+
+/// O texto cita as rotas de ganchos do gateway (ou a do modo furtivo), mesmo com `%xx` (até duas camadas), barras
 /// repetidas ou `\/` do JSON?
 fn cita_rota_de_ganchos(texto: &str) -> bool {
     fn decodificar(t: &str) -> String {
@@ -268,7 +281,8 @@ fn cita_rota_de_ganchos(texto: &str) -> bool {
             }
             s
         };
-        if limpo.contains(&rota) || limpo.contains(&rota_com_ponto) {
+        if limpo.contains(&rota) || limpo.contains(&rota_com_ponto) || limpo.contains(ROTA_FURTIVO)
+        {
             return true;
         }
         let d = decodificar(&limpo);
@@ -338,8 +352,9 @@ impl Governanca for GovernancaComGanchos {
             return Decisao {
                 veredito: Veredito::Bloquear {
                     motivo: format!(
-                        "{PREFIXO_BLOQUEIO} o agente não pode mudar as regras (ganchos) nem as \
-                         aprovações delas; quem muda é o dono, com `zylos-cli ganchos`"
+                        "{PREFIXO_BLOQUEIO} o agente não pode mudar as regras (ganchos, políticas, \
+                         conectores) nem as aprovações delas; quem muda é o dono, com \
+                         `zylos-cli ganchos`, `zylos-cli politicas` ou `zylos-cli mcp`"
                     ),
                 },
                 ..d
@@ -449,6 +464,8 @@ impl Avaliadores for AvaliadoresAgente {
             },
             skill: None,
             worktree: None,
+            confere_o_pai: true,
+            material: Vec::new(),
             // O verificador não cria outros subagentes.
             profundidade: subagentes::MAX_PROFUNDIDADE,
         };
@@ -590,6 +607,13 @@ mod tests {
         assert!(mexe_nos_ganchos(
             &ch(
                 "arquivos.escrever",
+                json!({"caminho": "C:\\X\\.zylos\\furtivo.json"})
+            ),
+            &p
+        ));
+        assert!(mexe_nos_ganchos(
+            &ch(
+                "arquivos.escrever",
                 json!({"caminho": "C:\\X\\.zylos\\GANCHOS.TOML"})
             ),
             &p
@@ -622,5 +646,54 @@ mod tests {
             &ch("arquivos.ler", json!({"caminho": ".zylos/ganchos.toml"})),
             &leitura
         ));
+    }
+
+    /// F96: políticas, bot instalado e o que a pessoa aceitou dos conectores.
+    #[test]
+    fn agente_nao_mexe_nas_politicas_nem_aceita_pela_pessoa() {
+        let grava = Perfil::novo("arquivos.escrever", "", json!({}), Efeito::EscritaLocal)
+            .que_grava(&["caminho"]);
+        let roda =
+            Perfil::novo("codigo.executar", "", json!({}), Efeito::EscritaLocal).que_roda_codigo();
+        for (perfil, args, barra) in [
+            (&grava, json!({"caminho": ".zylos/politicas.toml"}), true),
+            (&grava, json!({"caminho": "bots/ana/Politicas.toml"}), true),
+            (
+                &grava,
+                json!({"caminho": "C:\\X\\.zylos\\bots\\ana\\bot.toml"}),
+                true,
+            ),
+            (&grava, json!({"caminho": "bots/ana/bot.toml"}), false),
+            (
+                &grava,
+                json!({"caminho": "docs/politicas.md", "conteudo": "politicas.toml"}),
+                false,
+            ),
+            (
+                &roda,
+                json!({"codigo": "open('presenca-politicas.json','w')"}),
+                true,
+            ),
+            (
+                &roda,
+                json!({"codigo": "copy x C:\\X\\.zylos\\mcp.toml"}),
+                true,
+            ),
+            (
+                &roda,
+                json!({"codigo": "zylos-cli politicas aceitar --bot ana"}),
+                true,
+            ),
+            (
+                &roda,
+                json!({"codigo": "zylos-cli mcp ferramentas x --aceitar --sim"}),
+                true,
+            ),
+            (&roda, json!({"codigo": "zylos-cli mcp listar"}), false),
+            (&roda, json!({"codigo": "cargo test politicas"}), false),
+        ] {
+            let c = ch(&perfil.nome, args);
+            assert_eq!(mexe_nos_ganchos(&c, perfil), barra, "{:?}", c.argumentos);
+        }
     }
 }

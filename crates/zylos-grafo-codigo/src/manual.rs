@@ -35,6 +35,7 @@ pub struct Catalogo {
     pub comportamento: Vec<Comportamento>,
 }
 
+// peça solta: usada pelo exemplo `manual_do_zylos`, que gera o manual
 /// Lê o catálogo. Recusa id repetido e comportamento sem âncora.
 pub fn ler_catalogo(texto: &str) -> Result<Catalogo, String> {
     let c: Catalogo = toml::from_str(texto).map_err(|e| format!("catálogo inválido: {e}"))?;

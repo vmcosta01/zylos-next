@@ -37,6 +37,9 @@ pub mod spaces;
 /// Conversas dos bots guardadas por Space.
 pub mod chat_store;
 
+/// Anotações feitas sem conexão, até o gateway confirmar (F89.12).
+pub mod anotar;
+
 pub mod auth;
 
 pub mod components;
@@ -76,6 +79,7 @@ pub mod atalhos;
 
 // Lista que só desenha o que aparece, para conversas longas (F62.6): a doc fica no módulo.
 pub mod lista_virtual;
+pub mod rolar_ate;
 
 /// Teclado por padrão nos componentes (F56.17): setas, Home/End e digitar para buscar.
 pub mod teclado;

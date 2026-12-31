@@ -1,8 +1,10 @@
 //! 33.5: falha real repetida vira caso hermético; o replay mede o harness de agora.
 
+use zylos_agente::{EstadoExecucao, MotivoFim};
 use zylos_evolucao::minerador::{minerar, pasta_casos, saude, separado, ReplayHermetico};
 use zylos_evolucao::portao::{Avaliador, Candidato, Regras, Superficie};
 use zylos_evolucao::Pastas;
+use zylos_pensar::conversa::{Mensagem, Parte};
 use zylos_regressao::{carregar_casos, pasta_padrao, repetir};
 
 async fn falhas_iguais(id_caso: &str, n: usize) -> Vec<zylos_agente::Execucao> {
@@ -70,6 +72,43 @@ async fn grupo_repetido_vira_caso_uma_vez_so() {
     let s = saude(&pastas, 1).await.unwrap();
     assert_eq!(s.conhecidos + s.separados, 1);
     assert_eq!(s.falhando, vec![n.caso.clone()]);
+}
+
+/// 70.10: o caso minerado leva junto a execução parecida que deu certo, e o contrato a poupa.
+#[tokio::test(flavor = "multi_thread")]
+async fn caso_minerado_leva_controle_que_deu_certo() {
+    let dir = tempfile::tempdir().unwrap();
+    let pastas = Pastas::na_casa(dir.path());
+    let perfis = zylos_ferramentas::Registro::novo();
+    let mut execucoes = falhas_iguais("0008-laco-repetido-para", 2).await;
+    let mut boa = execucoes[0].clone();
+    boa.id = "exec-boa".into();
+    boa.estado = EstadoExecucao::Concluida;
+    boa.motivo_fim = Some(MotivoFim::Resposta);
+    boa.erro = None;
+    boa.passos.truncate(2);
+    boa.mensagens.truncate(3);
+    boa.mensagens.push(Mensagem::Assistente {
+        partes: vec![Parte::texto("pronto")],
+        chamadas: vec![],
+    });
+    execucoes.push(boa);
+
+    let m = minerar(&execucoes, &perfis, &pastas, &Regras::default())
+        .await
+        .unwrap();
+    assert_eq!(m.novos.len(), 1, "{m:?}");
+    let texto = std::fs::read_to_string(&m.novos[0].caminho).unwrap();
+    let caso: zylos_regressao::Caso = serde_json::from_str(&texto).unwrap();
+    assert_eq!(caso.controles.len(), 1);
+    let falhas = zylos_regressao::rodar_caso(&caso).await.veredito.falhas;
+    assert!(!falhas.is_empty());
+    assert!(
+        !falhas
+            .iter()
+            .any(|f| f.starts_with(zylos_regressao::CONTROLE_ACUSADO)),
+        "{falhas:?}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

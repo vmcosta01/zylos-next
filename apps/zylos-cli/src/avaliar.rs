@@ -1,8 +1,10 @@
 //! `zylos eval`, `zylos custo` e `zylos rastros` (fase F5).
 
+use crate::http::Falar;
 use anyhow::{bail, Context, Result};
 use clap::Subcommand;
 use serde_json::{json, Value};
+use zylos_egress::recibo;
 
 #[derive(Subcommand)]
 pub enum EvalAcao {
@@ -62,6 +64,36 @@ pub enum EvalAcao {
         /// Grava cada SKILL.md sugerida nesta pasta (uma subpasta por skill)
         #[arg(long)]
         salvar: Option<std::path::PathBuf>,
+    },
+    /// Curva de pontuação ao longo dos commits de uma execução
+    Curva {
+        /// Repositório git (padrão: diretório atual)
+        #[arg(long, default_value = ".")]
+        repo: std::path::PathBuf,
+        /// Commit inicial (ponto de partida)
+        #[arg(long)]
+        de: String,
+        /// Commit final (padrão: HEAD)
+        #[arg(long, default_value = "HEAD")]
+        ate: String,
+        /// Quantidade de pontos (mínimo 6)
+        #[arg(long, default_value = "6")]
+        pontos: usize,
+        /// Resultado final informado, para conferir o último ponto
+        #[arg(long = "final")]
+        resultado_final: f64,
+        /// Tolerância da conferência do último ponto
+        #[arg(long, default_value = "0.000001")]
+        tolerancia: f64,
+        /// Prefixo da linha de nota na saída do comando
+        #[arg(long, default_value = "nota:")]
+        prefixo: String,
+        /// Limite de tempo do comando, em segundos
+        #[arg(long, default_value = "600")]
+        limite_s: u64,
+        /// Comando a rodar na árvore (após `--`)
+        #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
+        comando: Vec<String>,
     },
 }
 
@@ -137,11 +169,7 @@ async fn ler(r: reqwest::Response) -> Result<Value> {
 }
 
 async fn get(base: &str, caminho: &str) -> Result<Value> {
-    let r = cliente()?
-        .get(url(base, caminho))
-        .send()
-        .await
-        .context("não deu para falar com o gateway")?;
+    let r = cliente()?.get(url(base, caminho)).falar().await?;
     ler(r).await
 }
 
@@ -149,9 +177,8 @@ async fn post(base: &str, caminho: &str, corpo: &Value) -> Result<Value> {
     let r = cliente()?
         .post(url(base, caminho))
         .json(corpo)
-        .send()
-        .await
-        .context("não deu para falar com o gateway")?;
+        .falar()
+        .await?;
     ler(r).await
 }
 
@@ -174,9 +201,9 @@ pub fn texto_do_experimento(x: &Value) -> String {
     ));
     for l in x["resumo"].as_array().into_iter().flatten() {
         s.push_str(&format!(
-            "{:<16} {:>5.0}% {:>13} {:>8.1}s {:>7}\n",
+            "{:<16} {:>6} {:>13} {:>8.1}s {:>7}\n",
             l["rotulo"].as_str().unwrap_or_default(),
-            l["nota_media"].as_f64().unwrap_or(0.0) * 100.0,
+            nota_ou_traco(&l["nota_media"], |n| format!("{n:.0}%")),
             usd(&l["custo_usd"]),
             l["segundos_medio"].as_f64().unwrap_or(0.0),
             l["falhas"].as_u64().unwrap_or(0),
@@ -400,6 +427,41 @@ pub async fn eval(base: &str, json_saida: bool, acao: EvalAcao) -> Result<()> {
                 }
             }
         }
+        EvalAcao::Curva {
+            repo,
+            de,
+            ate,
+            pontos,
+            resultado_final,
+            tolerancia,
+            prefixo,
+            limite_s,
+            comando,
+        } => {
+            let pontuador = zylos_avaliacao::curva::PorComando {
+                comando,
+                prefixo,
+                limite: std::time::Duration::from_secs(limite_s),
+            };
+            let pedido = zylos_avaliacao::curva::Pedido {
+                repo,
+                de,
+                ate,
+                pontos,
+                resultado_final,
+                tolerancia,
+            };
+            let curva =
+                zylos_avaliacao::curva::medir(&pedido, &pontuador).map_err(anyhow::Error::msg)?;
+            if json_saida {
+                println!("{}", serde_json::to_string_pretty(&curva)?);
+            } else {
+                print!("{}", curva.markdown());
+            }
+            if !curva.verificada {
+                std::process::exit(1);
+            }
+        }
         EvalAcao::Skills { minimo, salvar } => {
             let v = get(base, &format!("skills/sugeridas?minimo={minimo}")).await?;
             if json_saida {
@@ -517,15 +579,21 @@ fn campos_csv(linha: &str) -> Vec<String> {
     v
 }
 
+/// A nota de 0 a 100, ou "—" quando nada foi medido.
+fn nota_ou_traco(nota: &Value, formato: impl Fn(f64) -> String) -> String {
+    nota.as_f64()
+        .map_or_else(|| "—".to_string(), |n| formato(n * 100.0))
+}
+
 /// Dois experimentos lado a lado.
 pub fn texto_da_comparacao(a: &Value, b: &Value) -> String {
     let mut s = String::new();
     for (rot, x) in [("A", a), ("B", b)] {
         for l in x["resumo"].as_array().into_iter().flatten() {
             s.push_str(&format!(
-                "{rot} {:<20} nota {:>5.1}  {}  {:>6.2}s  falhas {}\n",
+                "{rot} {:<20} nota {:>5}  {}  {:>6.2}s  falhas {}\n",
                 l["rotulo"].as_str().unwrap_or_default(),
-                100.0 * l["nota_media"].as_f64().unwrap_or(0.0),
+                nota_ou_traco(&l["nota_media"], |n| format!("{n:.1}")),
                 usd(&l["custo_usd"]),
                 l["segundos_medio"].as_f64().unwrap_or(0.0),
                 l["falhas"],
@@ -647,6 +715,12 @@ pub async fn rastros(base: &str, json_saida: bool, acao: RastrosAcao) -> Result<
                 None => println!("{}", serde_json::to_string_pretty(&v)?),
                 Some(destino) => {
                     let url = url_otlp(&destino);
+                    let destino = recibo::Destino::de_url(recibo::TipoDestino::Conector, &url);
+                    let consentimento = recibo::Consentimento::Configuracao {
+                        chave: "rastros:enviar".into(),
+                    };
+                    recibo::registrar(&destino, v.to_string().as_bytes(), consentimento)
+                        .map_err(|b| anyhow::anyhow!("envio bloqueado: {b:?}"))?;
                     let mut r = cliente()?.post(&url).json(&v);
                     for (k, val) in pares(cabecalhos.as_deref().unwrap_or("")) {
                         r = r.header(k, val);

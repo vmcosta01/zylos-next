@@ -45,7 +45,7 @@ pub struct ApiAuth {
     revalidar: std::time::Duration,
 }
 
-/// Padrão de [`ApiAuth::com_revalidacao`]: 30 s.
+/// De quanto em quanto tempo revalidar: 30 s.
 const REVALIDAR: std::time::Duration = std::time::Duration::from_secs(30);
 
 impl ApiAuth {
@@ -74,12 +74,14 @@ impl ApiAuth {
     }
 
     /// Muda o intervalo em que streams SSE abertos conferem o token (testes usam pouco).
+    #[cfg(test)]
     pub fn com_revalidacao(mut self, d: std::time::Duration) -> Self {
         self.revalidar = d;
         self
     }
 
     /// Liga ou desliga as decisões pelo loopback no modo local.
+    #[cfg(test)]
     pub fn com_aprovacao_local(mut self, ligada: bool) -> Self {
         self.aprovacao_local = ligada;
         self
@@ -113,10 +115,10 @@ pub fn rota_publica(path: &str) -> bool {
     if let Some(t) = path.strip_prefix("/api/v1/aprovacoes/link/") {
         return !t.is_empty() && !t.contains('/');
     }
-    // Gatilhos do projeto (F34.12): o segredo no caminho é a autorização (GitHub e serviços
-    // de alerta não mandam token). Segredo errado dá 404, como caminho que não existe.
-    if let Some(t) = path.strip_prefix("/api/v1/gatilhos/github/") {
-        return !t.is_empty() && !t.contains('/');
+    // Gatilhos do projeto (F34.12): a assinatura do GitHub é a autorização (o GitHub não
+    // manda token). Assinatura errada dá 401. Os serviços de alerta usam o segredo no caminho.
+    if path == "/api/v1/gatilhos/github" {
+        return true;
     }
     if let Some(t) = path.strip_prefix("/api/v1/gatilhos/webhook/") {
         return matches!(t.split_once('/'), Some((id, s)) if !id.is_empty() && !s.is_empty() && !s.contains('/'));
@@ -337,6 +339,16 @@ pub async fn exigir_auth(State(st): State<ApiAuth>, mut req: Request, next: Next
         return next.run(req).await;
     }
     let campo_autoria = rota_admin(req.method(), &path);
+
+    // F87: pela porta da extensão, `so_extensao` já conferiu o token e pôs a identidade de quem
+    // aceitou a ligação. A lista de rotas dela não tem nenhuma de decidir.
+    if req
+        .extensions()
+        .get::<crate::extensao::acesso::PelaPortaDaExtensao>()
+        .is_some()
+    {
+        return next.run(req).await;
+    }
 
     // F29: pela porta do celular, `so_celular` já conferiu o token do aparelho. Quem fala é o
     // aparelho, com a identidade de quem o pareou, nos dois modos (com e sem segredo).
@@ -599,6 +611,8 @@ mod tests {
                 dono: dono.into(),
                 papeis: papeis.to_vec(),
             },
+            travado: false,
+            controle_permitido: false,
         }
     }
 
@@ -946,7 +960,8 @@ mod tests {
         assert!(rota_publica("/api/v1/aprovacoes/link/abc.def"));
         assert!(!rota_publica("/api/v1/aprovacoes/link/"));
         assert!(!rota_publica("/api/v1/aprovacoes/link/a/b"));
-        assert!(rota_publica("/api/v1/gatilhos/github/segredo"));
+        assert!(rota_publica("/api/v1/gatilhos/github"));
+        assert!(!rota_publica("/api/v1/gatilhos/github/segredo"));
         assert!(rota_publica("/api/v1/gatilhos/webhook/alerta/segredo"));
         assert!(!rota_publica("/api/v1/gatilhos/webhook/alerta"));
         assert!(!rota_publica("/api/v1/gatilhos"));

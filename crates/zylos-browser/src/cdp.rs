@@ -16,6 +16,8 @@ use std::time::Duration;
 use futures::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use tokio::sync::{broadcast, mpsc, oneshot};
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::Message;
 
 use crate::conferir_digitado::{self, Conferencia};
@@ -46,6 +48,8 @@ pub struct OpcoesNavegador {
     pub largura: u32,
     pub altura: u32,
     pub tempo_limite: Duration,
+    /// Opções a mais na linha de comando do navegador.
+    pub argumentos: Vec<String>,
 }
 
 impl Default for OpcoesNavegador {
@@ -57,6 +61,7 @@ impl Default for OpcoesNavegador {
             largura: 1280,
             altura: 900,
             tempo_limite: Duration::from_secs(30),
+            argumentos: Vec::new(),
         }
     }
 }
@@ -147,15 +152,25 @@ impl Conexao {
 pub struct Navegador {
     conexao: Arc<Conexao>,
     processo: Option<tokio::process::Child>,
-    perfil_temporario: Option<PathBuf>,
+    /// Pastas descartáveis (perfil e lixo temporário do próprio Chrome), apagadas ao sair.
+    perfil_temporario: Vec<PathBuf>,
 }
 
 impl Drop for Navegador {
     fn drop(&mut self) {
         if let Some(p) = self.processo.as_mut() {
             let _ = p.start_kill();
+            // Espera um pouco o processo morrer, para a pasta sair já aqui: a thread de baixo
+            // morre junto se o programa acabar logo depois (o teste deixava o perfil em /tmp).
+            let fim = std::time::Instant::now() + Duration::from_millis(500);
+            while matches!(p.try_wait(), Ok(None)) && std::time::Instant::now() < fim {
+                std::thread::sleep(Duration::from_millis(10));
+            }
         }
-        if let Some(d) = self.perfil_temporario.take() {
+        for d in std::mem::take(&mut self.perfil_temporario) {
+            if std::fs::remove_dir_all(&d).is_ok() || !d.exists() {
+                continue;
+            }
             // O Chrome pode demorar a soltar os arquivos; tenta e segue.
             std::thread::spawn(move || {
                 for _ in 0..20 {
@@ -167,6 +182,19 @@ impl Drop for Navegador {
             });
         }
     }
+}
+
+/// Perfil descartável no Linux: o lixo temporário do próprio Chrome (pastas `.org.chromium.*`)
+/// vai para uma pasta curta apagada junto com o perfil, em vez de ficar em `/tmp`. Curta porque o
+/// Chrome cria um socket lá dentro e o caminho de socket tem limite de 108 bytes; com a pasta
+/// temporária longa, fica como estava.
+fn pasta_curta_para_o_chrome() -> Option<PathBuf> {
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
+    let uuid = uuid::Uuid::new_v4().simple().to_string();
+    let pasta = std::env::temp_dir().join(format!("zc{}", &uuid[..8]));
+    (pasta.as_os_str().len() <= 40 && std::fs::create_dir_all(&pasta).is_ok()).then_some(pasta)
 }
 
 fn roda_como_root() -> bool {
@@ -182,6 +210,34 @@ fn roda_como_root() -> bool {
         false
     }
 }
+
+/// Como root o Chrome exige `--no-sandbox`; em CI (contêiner, AppArmor) costuma ser preciso
+/// também.
+pub(crate) fn sem_sandbox() -> bool {
+    let pedido = |n: &str| std::env::var(n).is_ok_and(|v| v == "1" || v == "true");
+    roda_como_root() || pedido("ZYLOS_CHROME_SEM_SANDBOX") || pedido("CI")
+}
+
+/// Espera o navegador anterior soltar a pasta. No Windows, o Edge ainda a segura por um instante
+/// depois de fechar, e o próximo sairia na hora com o código 21 (perfil em uso).
+///
+/// O navegador vivo mantém ali um `lockfile` que ninguém mais abre para escrita; se abrir, era
+/// resto de uma queda. Fora do Windows o arquivo não existe. Passado o limite, segue: quem abre
+/// recebe o erro do navegador.
+pub(crate) async fn esperar_perfil_livre(perfil: &Path, limite: Duration) {
+    let trava = perfil.join("lockfile");
+    let inicio = std::time::Instant::now();
+    while inicio.elapsed() < limite {
+        match std::fs::OpenOptions::new().write(true).open(&trava) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            _ => return,
+        }
+    }
+}
+
+pub(crate) const ESPERA_DO_PERFIL: Duration = Duration::from_secs(10);
 
 /// Espera o navegador publicar a porta. A primeira abertura numa máquina fria (Windows no
 /// CI, antivírus) pode passar de 20 s; se o processo sair antes, falha na hora.
@@ -229,6 +285,7 @@ impl Navegador {
             }
         };
         std::fs::create_dir_all(&perfil).map_err(|e| ErroCdp::NaoAbriu(e.to_string()))?;
+        esperar_perfil_livre(&perfil, ESPERA_DO_PERFIL).await;
         // Um arquivo velho de outra sessão confundiria a leitura da porta.
         let _ = std::fs::remove_file(perfil.join("DevToolsActivePort"));
         let mut cmd = tokio::process::Command::new(&exe);
@@ -250,6 +307,13 @@ impl Navegador {
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .kill_on_drop(true);
+        cmd.args(&op.argumentos);
+        let lixo_do_chrome = temporario
+            .as_ref()
+            .and_then(|_| pasta_curta_para_o_chrome());
+        if let Some(tmp) = &lixo_do_chrome {
+            cmd.env("TMPDIR", tmp);
+        }
         if op.sem_janela {
             cmd.args([
                 "--headless=new",
@@ -258,14 +322,16 @@ impl Navegador {
                 "--mute-audio",
             ]);
         }
-        // Como root o Chrome exige; em CI (contêiner, AppArmor) costuma ser preciso também.
-        let pedido = |n: &str| std::env::var(n).is_ok_and(|v| v == "1" || v == "true");
-        if roda_como_root() || pedido("ZYLOS_CHROME_SEM_SANDBOX") || pedido("CI") {
+        if sem_sandbox() {
             cmd.arg("--no-sandbox");
         }
-        let processo = cmd
-            .spawn()
-            .map_err(|e| ErroCdp::NaoAbriu(format!("{}: {e}", exe.display())))?;
+        let processo = cmd.spawn().map_err(|e| {
+            // Sem processo não há `Navegador` para apagar as pastas ao sair.
+            for d in temporario.iter().chain(&lixo_do_chrome) {
+                let _ = std::fs::remove_dir_all(d);
+            }
+            ErroCdp::NaoAbriu(format!("{}: {e}", exe.display()))
+        })?;
         let mut nav_parcial = Navegador {
             conexao: Arc::new(Conexao {
                 envio: mpsc::unbounded_channel().0,
@@ -275,7 +341,7 @@ impl Navegador {
                 tempo_limite: op.tempo_limite,
             }),
             processo: Some(processo),
-            perfil_temporario: temporario,
+            perfil_temporario: temporario.into_iter().chain(lixo_do_chrome).collect(),
         };
         let ws = match nav_parcial.processo.as_mut() {
             Some(p) => ler_porta(&perfil, Duration::from_secs(60), p).await?,
@@ -285,16 +351,62 @@ impl Navegador {
         Ok(nav_parcial)
     }
 
+    /// Abre o motor leve (F34.24), com toda a rede dele passando por `proxy` (`http://IP:PORTA`).
+    pub async fn abrir_leve(
+        exe: &Path,
+        proxy: &str,
+        tempo_limite: Duration,
+    ) -> Resultado<Navegador> {
+        let pasta = std::env::temp_dir().join(format!("zylos-leve-{}", uuid::Uuid::new_v4()));
+        let aberto = async {
+            let p = crate::leve::abrir(exe, proxy, &pasta, tempo_limite).await?;
+            let mut pedido =
+                p.ws.as_str()
+                    .into_client_request()
+                    .map_err(|e| ErroCdp::NaoAbriu(e.to_string()))?;
+            let senha = HeaderValue::from_str(&format!("Bearer {}", p.senha))
+                .map_err(|e| ErroCdp::NaoAbriu(e.to_string()))?;
+            pedido.headers_mut().insert("Authorization", senha);
+            Ok((Self::ligar(pedido, tempo_limite).await?, p.filho))
+        }
+        .await;
+        match aberto {
+            Ok((conexao, filho)) => Ok(Navegador {
+                conexao,
+                processo: Some(filho),
+                perfil_temporario: vec![pasta],
+            }),
+            Err(e) => {
+                let _ = std::fs::remove_dir_all(&pasta);
+                Err(e)
+            }
+        }
+    }
+
+    /// Pede para o navegador fechar e espera um pouco. Só derrubar o processo, como faz o
+    /// `drop`, pode deixar filhos dele vivos no Windows.
+    pub async fn encerrar(mut self) {
+        let limite = Duration::from_secs(3);
+        let pedido = self.conexao.comando(None, "Browser.close", json!({}));
+        let _ = tokio::time::timeout(limite, pedido).await;
+        if let Some(p) = self.processo.as_mut() {
+            let _ = tokio::time::timeout(limite, p.wait()).await;
+        }
+    }
+
     /// Conecta num navegador já aberto com `--remote-debugging-port` (URL `ws://...`).
     pub async fn conectar(ws: &str, tempo_limite: Duration) -> Resultado<Navegador> {
         Ok(Navegador {
             conexao: Self::ligar(ws, tempo_limite).await?,
             processo: None,
-            perfil_temporario: None,
+            perfil_temporario: Vec::new(),
         })
     }
 
-    async fn ligar(ws: &str, tempo_limite: Duration) -> Resultado<Arc<Conexao>> {
+    async fn ligar(
+        ws: impl IntoClientRequest + Unpin,
+        tempo_limite: Duration,
+    ) -> Resultado<Arc<Conexao>> {
         let (sock, _) = tokio_tungstenite::connect_async(ws)
             .await
             .map_err(|e| ErroCdp::NaoAbriu(format!("websocket: {e}")))?;
@@ -361,6 +473,25 @@ impl Navegador {
         self.aba_em(None).await
     }
 
+    /// Abre uma aba nova e fecha todas as outras, para um perfil que reabre abas antigas.
+    pub async fn nova_aba_unica(&self) -> Resultado<Aba> {
+        let aba = self.nova_aba().await?;
+        let r = self
+            .conexao
+            .comando(None, "Target.getTargets", json!({}))
+            .await?;
+        for alvo in r["targetInfos"].as_array().into_iter().flatten() {
+            if alvo["type"] == "page" && alvo["targetId"] != aba.alvo.as_str() {
+                let fechar = json!({"targetId": alvo["targetId"]});
+                let _ = self
+                    .conexao
+                    .comando(None, "Target.closeTarget", fechar)
+                    .await;
+            }
+        }
+        Ok(aba)
+    }
+
     /// Abre uma aba num contexto só dela (como uma janela anônima): cookies e armazenamento
     /// não se misturam com as outras abas e somem quando ela fecha.
     pub async fn nova_aba_isolada(&self) -> Resultado<Aba> {
@@ -385,6 +516,15 @@ impl Navegador {
             .comando(None, "Storage.getCookies", json!({}))
             .await?;
         Ok(v["cookies"].as_array().cloned().unwrap_or_default())
+    }
+
+    /// Troca todos os cookies do perfil por estes, no formato do CDP.
+    pub async fn trocar_cookies(&self, cookies: Vec<Value>) -> Resultado<()> {
+        let c = &self.conexao;
+        c.comando(None, "Storage.clearCookies", json!({})).await?;
+        c.comando(None, "Storage.setCookies", json!({"cookies": cookies}))
+            .await?;
+        Ok(())
     }
 
     async fn aba_em(&self, contexto: Option<String>) -> Resultado<Aba> {
@@ -625,6 +765,7 @@ impl Aba {
     /// Clica no elemento e digita o texto (como teclado). `limpar` apaga o que havia.
     pub async fn digitar(&self, el: &Elemento, texto: &str, limpar: bool) -> Resultado<()> {
         self.clicar(el).await?;
+        self.exigir_campo_em_foco().await?;
         if limpar {
             self.avaliar(
                 "(() => { const e = document.activeElement; if (e && 'value' in e) { e.value = ''; e.dispatchEvent(new Event('input', {bubbles: true})); } })()",
@@ -633,6 +774,35 @@ impl Aba {
         }
         self.cmd("Input.insertText", json!({"text": texto})).await?;
         Ok(())
+    }
+
+    /// Erro quando o foco não aceita texto: num link, as teclas sumiriam sem ninguém saber.
+    /// Confere o foco, não o alvo, porque há página que leva o foco do clique para outro campo.
+    async fn exigir_campo_em_foco(&self) -> Resultado<()> {
+        // Quadro (`iframe`) e shadow root fechado não deixam ver o campo de dentro: aceita.
+        let aceita = self
+            .avaliar(
+                "(() => {
+                    let e = document.activeElement;
+                    while (e && e.shadowRoot && e.shadowRoot.activeElement) e = e.shadowRoot.activeElement;
+                    if (document.designMode === 'on') return true;
+                    if (!e || (e === document.body && !e.isContentEditable)) return false;
+                    if (e.tagName === 'INPUT') {
+                        const semTexto = ['checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'image', 'range', 'color'];
+                        return !e.readOnly && !semTexto.includes(e.type);
+                    }
+                    if (e.tagName === 'TEXTAREA') return !e.readOnly;
+                    return e.isContentEditable || e.tagName === 'IFRAME' || e.tagName.includes('-');
+                })()",
+            )
+            .await?;
+        if aceita == Value::Bool(true) {
+            return Ok(());
+        }
+        Err(ErroCdp::Protocolo(
+            "o alvo não é um campo de texto, e nada foi digitado; escolha um campo da página"
+                .into(),
+        ))
     }
 
     /// Limpa o campo, digita e relê (F78.7): se as letras saíram embaralhadas, digita mais uma
@@ -652,6 +822,33 @@ impl Aba {
         self.digitar(el, texto, true).await?;
         let depois = self.conferir_campo(texto).await?.unwrap_or(antes);
         Ok(conferir_digitado::aviso(depois, true))
+    }
+
+    /// Digita um segredo só se, depois do clique, a página ainda é a de `host` e o foco está num
+    /// campo de texto dela mesma em que `texto` cabe. Um quadro (`iframe`) de outro site por cima
+    /// do campo receberia o foco: aí não digita. `false` = não digitou.
+    pub async fn digitar_segredo(&self, el: &Elemento, texto: &str, host: &str) -> Resultado<bool> {
+        self.clicar(el).await?;
+        let pronto = self
+            .avaliar(&format!(
+                r#"((host, tamanho) => {{
+  const e = document.activeElement;
+  if (location.hostname !== host || !(e instanceof HTMLInputElement)) return false;
+  if (!['text', 'tel', 'number', 'password', 'search'].includes(e.type)) return false;
+  if (e.disabled || e.readOnly || (e.maxLength >= 0 && e.maxLength < tamanho)) return false;
+  e.value = '';
+  e.dispatchEvent(new Event('input', {{bubbles: true}}));
+  return document.activeElement === e;
+}})({host}, {tamanho})"#,
+                host = Value::from(host),
+                tamanho = texto.chars().count(),
+            ))
+            .await?;
+        if pronto != Value::Bool(true) {
+            return Ok(false);
+        }
+        self.cmd("Input.insertText", json!({"text": texto})).await?;
+        Ok(true)
     }
 
     /// Compara o campo em foco com o texto pedido. `None` = o foco não está num campo com valor.

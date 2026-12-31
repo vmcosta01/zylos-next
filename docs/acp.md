@@ -92,10 +92,29 @@ Todos abrem um comando com argumentos e ambiente, que aqui é `zylos-cli` com `a
 
 No agent-shell, o processo começa com o ambiente mínimo. Passe `ZYLOS_GATEWAY_URL` e `ZYLOS_TOKEN` pelas variáveis do agente ou com `:inherit-env t`.
 
+### Arquivos, terminal e servidores MCP do editor
+
+Quando o editor empresta os arquivos dele (lê **e** grava), o bot trabalha na pasta aberta no editor, e não no espaço dele no gateway:
+
+| O que o bot usa | Onde acontece |
+| --- | --- |
+| `arquivos.ler` | no texto aberto no editor, mesmo sem salvar; o que o editor não lê vem do disco |
+| `arquivos.escrever` e `arquivos.editar` | no editor, que mostra a mudança |
+| `arquivos.listar` e `arquivos.procurar` | na pasta do editor, só no que já foi salvo |
+| `codigo.executar` | no terminal do editor, à vista da pessoa, se o editor tiver terminal |
+| `mcp.editor_<servidor>.<ferramenta>` | nos servidores MCP que a pessoa ligou no editor (stdio e HTTP; SSE não) |
+
+As regras do zylos continuam valendo, e antes de qualquer coisa chegar ao editor:
+- **Aprovação.** Gravar, editar, rodar comando e usar servidor MCP pedem aprovação. O comando roda na máquina da pessoa, sem isolamento, com a rede e as permissões dela.
+- **Egress e rastro.** Comandos e servidores MCP contam como saída da máquina, e tudo fica na execução.
+- **Só o que o bot já pode.** Um bot sem `arquivos.escrever` não ganha a do editor. As ferramentas MCP do editor entram mesmo fora das permitidas, porque quem as ligou foi a pessoa; para barrar, use `negadas = ["mcp.editor_*"]`.
+- **Sem troca escondida.** As ferramentas que agiriam na pasta do gateway (`git.*`, `testes.*`, `planilha.*` e outras) somem dessa conversa, a não ser que o bot já trabalhe na mesma pasta, na mesma máquina. Git, compilação e testes passam pelo terminal.
+- **Editor fechado.** Se o editor some, a chamada falha com a explicação e nada é feito na pasta do gateway no lugar dele. Cada pedido vai ao editor no máximo uma vez.
+
+Como funciona: ao abrir a sessão, o `zylos-cli acp` conecta os servidores MCP, anuncia ao gateway o que o editor oferece (`PUT /api/v1/editor/pontes/<id>`) e busca os pedidos das ferramentas por HTTP. A ponte é de quem a abriu: outra pessoa do mesmo gateway não a vê. Com um gateway antigo, sem essa rota, a conversa segue como antes, com as ferramentas do gateway.
+
 ### O que ainda falta
 
-- **Arquivos e terminal do editor.** O editor oferece seus próprios arquivos e terminal (`fs/*` e `terminal/*`), mas as ferramentas do zylos ainda rodam no espaço do bot, no gateway.
-- **Servidores MCP.** Os servidores MCP que o editor manda na sessão são ignorados, com aviso.
 - **Editores reais.** Falta o teste manual com Zed, JetBrains, Neovim e Emacs reais no PC de uso.
 
 ## 2. Bots usando agentes de código
@@ -125,7 +144,7 @@ No ACP, cada `session/request_permission` do agente é decidido por essas permis
 Cada decisão aparece nos passos do resultado.
 
 Outras proteções:
-- **Ambiente limpo.** O agente não herda as variáveis com cara de segredo (`*KEY*`, `*TOKEN*`, `*SECRET*`, `*PASSWORD*`, `*SENHA*`, `*CREDENTIAL*`) do zylos. Só passam as do próprio agente: `ANTHROPIC_`/`CLAUDE_` no Claude, `OPENAI_`/`CODEX_` no Codex, `GEMINI_`/`GOOGLE_` no Gemini, `HERMES_`/`NOUS_`/`OPENROUTER_` no Hermes e `ANTIGRAVITY_`/`GEMINI_`/`GOOGLE_` no Antigravity. Numa ficha, `herdar_env = ["PREFIXO_"]` escolhe quais passam.
+- **Ambiente limpo.** O agente recebe só as variáveis de que qualquer programa precisa (`PATH`, `HOME`, idioma, proxy) e as do próprio agente: `ANTHROPIC_`/`CLAUDE_` no Claude, `OPENAI_`/`CODEX_` no Codex, `GEMINI_`/`GOOGLE_` no Gemini, `HERMES_`/`NOUS_`/`OPENROUTER_` no Hermes e `ANTIGRAVITY_`/`GEMINI_`/`GOOGLE_` no Antigravity. Numa ficha, `herdar_env = ["PREFIXO_"]` escolhe quais passam. Nenhuma outra chega a ele, nem aos comandos que ele pede para rodar.
 - **Opções seguras.** `modelo` e `retomar` só aceitam letras, números e `-_.:/@`, e nunca começam com `-`. Assim não viram outra opção da linha de comando.
 - **Delegação presa ao bot.** O id da delegação tem uma parte aleatória, e só o bot que delegou pode aplicá-la com `codigo.aplicar_delegacao`. O diff guardado nos dados é cortado em 200 KB.
 - **Abertura com prazo.** Abrir o agente ACP e a sessão tem até 2 minutos e respeita o cancelamento.
@@ -139,13 +158,15 @@ Limites que continuam (confira antes de usar com dados sensíveis):
 
 **Como subagente:** `agente.delegar` com `destino = "acp:claude"` (ou `acp:codex`, `acp:gemini`, `acp:hermes`, `acp:antigravity`, ou outra ficha) vira uma chamada de `codigo.delegar_acp` só leitura. O bot precisa ter `codigo.delegar_acp` entre as ferramentas permitidas.
 
+A resposta de uma delegação termina com a linha de retomada (por exemplo `codex resume ID`). Responder a essa mensagem no Telegram, ou colar a linha no pedido, continua a mesma sessão; linha de um agente num pedido para outro é recusada com a explicação.
+
 Para ver o que está instalado e como ligar cada agente, use `zylos-cli doutor`.
 
 ### Fichas ACP: `~/.zylos/agentes_acp.toml`
 
 Para usar outro caminho, defina `ZYLOS_AGENTES_ACP`. As fichas de fábrica, que seguem o registro oficial do ACP em 2026-09-03, são:
-- `claude`: `npx -y @agentclientprotocol/claude-agent-acp@0.73.0`;
-- `codex`: `npx -y @agentclientprotocol/codex-acp@1.8.0`;
+- `claude`: `npx --no @agentclientprotocol/claude-agent-acp@0.73.0`;
+- `codex`: `npx --no @agentclientprotocol/codex-acp@1.8.0`;
 - `gemini`: `gemini --acp`;
 - `hermes`: `hermes acp` (Hermes Agent, da Nous Research; conferido em 2026-12-01 na documentação do Hermes);
 - `antigravity`: `agy acp` (CLI do Google Antigravity; conferido em 2026-12-01 em antigravity.google/docs/cli/acp).
@@ -157,6 +178,8 @@ Para ligar os dois novos:
 Os dois servem como ferramenta (`codigo.delegar_acp` com `agente = "hermes"` ou `"antigravity"`), como subagente (`destino = "acp:hermes"`) e como cérebro (`lingua = "agente_acp"`, `endereco = "hermes"`). Confira os termos de uso de cada um antes de usar como cérebro.
 
 O Hermes também pode usar o zylos pelo outro lado, pelo perfil Hermes do servidor MCP (`zylos-cli mcp`). As duas direções não se misturam.
+
+O zylos não baixa programa da internet sozinho: com `--no`, o `npx` só roda o adaptador que já está na máquina (instale com `npm install -g @agentclientprotocol/claude-agent-acp@0.73.0`). Quem quiser que ele baixe escreve uma ficha com `-y` no lugar de `--no`.
 
 Uma ficha do arquivo com o mesmo nome substitui a de fábrica. Exemplo:
 

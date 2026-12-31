@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-controle-estado"
+description = "Enables the controle_estado command without any pre-configured scope."
+commands.allow = ["controle_estado"]
+
+[[permission]]
+identifier = "deny-controle-estado"
+description = "Denies the controle_estado command without any pre-configured scope."
+commands.deny = ["controle_estado"]

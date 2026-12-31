@@ -2,7 +2,8 @@
 //! trabalhar dos projetos: chat com o coordenador, conversas com estado, cartões de decisão,
 //! memória e resumo de quando a pessoa está fora. O núcleo fica em `zylos_empresa::projeto`.
 //!
-//! - `GET /api/v1/projetos`: os projetos do tenant, com as conversas por estado.
+//! - `GET /api/v1/projetos`: os projetos do tenant, com as conversas por estado;
+//!   `POST` cria um pelo formulário (`crate::projeto_novo`).
 //! - `GET /api/v1/projetos/:nome`: o projeto, as conversas (estado e checklist), os cartões
 //!   abertos e o índice da memória.
 //! - `GET /api/v1/projetos/:nome/chat?conversa=principal|todas|<id>`;
@@ -10,6 +11,10 @@
 //! - `GET /api/v1/projetos/:nome/cartoes?abertos=true`; `POST .../cartoes` (abre);
 //!   `POST .../cartoes/:id/escolher` `{opcao}`; `POST .../cartoes/:id/fechar` `{opcao?}`.
 //! - `POST /api/v1/projetos/:nome/conversas/:id/parar` `{lembrar_em?}` e `.../retomar`.
+//! - `POST /api/v1/projetos/:nome/conversas/:id/arquivar` e `.../desarquivar` (31.12): tira a
+//!   conversa da vista, sem mudar a situação, e devolve.
+//! - `GET /api/v1/projetos/:nome/biblioteca` (31.10): os arquivos do projeto, com a mensagem de
+//!   onde cada um veio.
 //! - `POST /api/v1/projetos/:nome/conversas/:id/voltar` `{passo, mensagem?}`: a conversa
 //!   volta a um passo da execução dela (checkpoint) e continua dali.
 //! - `POST /api/v1/projetos/:nome/conversas/:id/ajustar` `{modelo?, esforco?}`: modelo e
@@ -17,6 +22,10 @@
 //! - `GET /api/v1/projetos/:nome/memoria`; `GET/PUT/DELETE .../memoria/:assunto`.
 //! - `POST /api/v1/projetos/:nome/presenca`: marca que a pessoa está olhando; se ela estava
 //!   fora, devolve o resumo dos avisos que esperaram.
+//! - `GET /api/v1/projetos/:nome/pendencias` (F79.7): o que só a pessoa pode fazer, abertas
+//!   primeiro; `POST /api/v1/projetos/:nome/pendencias/:id/concluir` marca uma como feita.
+//! - `GET/PUT /api/v1/projetos/:nome/ordens` (F79.10) `{manter?, resumo?, limite_usd?,
+//!   pausada?}`: as ordens permanentes; o PUT muda só o que veio.
 //! - `GET /api/v1/projetos/:nome/precisa-de-mim` (F44.11): três listas (resposta, decisão,
 //!   mudança), até 5 por lista, com a fonte de cada item; só lê, não envia nada.
 //! - `GET /api/v1/projetos/:nome/eventos`: SSE com o que muda no projeto (`mensagem`,
@@ -42,6 +51,7 @@ use zylos_empresa::projeto::{
     checklist_do_plano, esta_fora, estado_conversa, estagio, lembretes_vencidos, Autor, CartaoNovo,
     Espera, EstadoConversa, ItemChecklist,
 };
+use zylos_empresa::versao::{self, ErroEscrita, Esperada};
 use zylos_empresa::{Loja, Situacao, Tarefa};
 
 use crate::coordenador::{self, Projeto};
@@ -54,7 +64,10 @@ pub const MINUTOS_FORA: i64 = 30;
 
 pub fn rotas() -> Router<ExecucoesState> {
     Router::new()
-        .route("/projetos", get(get_lista))
+        .route(
+            "/projetos",
+            get(get_lista).post(crate::projeto_novo::post_projeto),
+        )
         .route("/projetos/:nome", get(get_projeto))
         .route("/projetos/:nome/chat", get(get_chat).post(post_chat))
         .route("/projetos/:nome/biblioteca", get(get_biblioteca))
@@ -96,8 +109,22 @@ pub fn rotas() -> Router<ExecucoesState> {
             get(get_assunto).put(put_assunto).delete(delete_assunto),
         )
         .route("/projetos/:nome/presenca", post(post_presenca))
+        .route("/projetos/:nome/pendencias", get(get_pendencias))
+        .route(
+            "/projetos/:nome/pendencias/:id/concluir",
+            post(post_concluir_pendencia),
+        )
+        .route("/projetos/:nome/ordens", get(get_ordens).put(put_ordens))
         .route("/projetos/:nome/precisa-de-mim", get(get_precisa_de_mim))
         .route("/projetos/:nome/eventos", get(get_eventos))
+        .route(
+            "/projetos/:nome/conversas/:id/arquivar",
+            post(post_arquivar),
+        )
+        .route(
+            "/projetos/:nome/conversas/:id/desarquivar",
+            post(post_desarquivar),
+        )
 }
 
 fn ok(v: Value) -> Response {
@@ -164,6 +191,7 @@ fn conversa_json(st: &ExecucoesState, t: &Tarefa, cartoes_abertos: &[u64]) -> Va
         "erro": t.erro,
         "custo_usd": t.custo_usd,
         "lembrar_em": t.lembrar_em,
+        "arquivada_em": t.arquivada_em,
         "pr": t.pr,
         "worktree": t.worktree.as_ref().map(|w| json!({"ramo": w.ramo, "pasta": w.pasta})),
         "aparelho": t.aparelho,
@@ -243,11 +271,12 @@ async fn get_lista(State(st): State<ExecucoesState>, quem: Identidade) -> Respon
 }
 
 /// Filtro da lista de conversas (42.15). Sem nada vêm todas; `concluidas=false` esconde as
-/// concluídas e `estado` (vários separados por vírgula) fica só com esses estados.
+/// concluídas, `arquivadas=false` esconde as arquivadas (31.12) e `estado` (vários separados por vírgula) fica só com esses estados.
 #[derive(Deserialize, Default)]
 struct FiltroConversas {
     estado: Option<String>,
     concluidas: Option<bool>,
+    arquivadas: Option<bool>,
 }
 
 fn filtrar_conversas(cs: &[Value], f: &FiltroConversas) -> Vec<Value> {
@@ -263,6 +292,7 @@ fn filtrar_conversas(cs: &[Value], f: &FiltroConversas) -> Vec<Value> {
         .filter(|c| {
             let e = c["estado"].as_str().unwrap_or_default();
             (f.concluidas != Some(false) || e != "concluida")
+                && (f.arquivadas != Some(false) || e != "arquivada")
                 && (estados.is_empty() || estados.contains(&e))
         })
         .cloned()
@@ -296,11 +326,20 @@ async fn get_projeto(
     }))
 }
 
+/// Mais mensagens que uma página do chat traz.
+const LIMITE_CHAT: usize = 500;
+
 #[derive(Deserialize, Default)]
 struct FiltroChat {
     /// `principal` (padrão), `todas` ou o id de uma conversa.
     #[serde(default)]
     conversa: Option<String>,
+    /// Quantas mensagens devolver (1 a 500). Sem ele, devolve tudo.
+    #[serde(default)]
+    limite: Option<usize>,
+    /// Só mensagens que vêm antes da mensagem com esse id na ordem.
+    #[serde(default)]
+    antes: Option<u64>,
 }
 
 fn qual_conversa(c: Option<&str>) -> Result<Option<Option<u64>>, Erro> {
@@ -325,10 +364,31 @@ async fn get_chat(
 ) -> Response {
     let r = loja_com(&st, &quem, &nome).and_then(|loja| {
         let filtro = qual_conversa(f.conversa.as_deref())?;
-        Ok(loja.chat(&nome, filtro))
+        if f.limite.is_some_and(|n| !(1..=LIMITE_CHAT).contains(&n)) {
+            return Err(erro(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "limite-invalido",
+                format!("limite deve ser de 1 a {LIMITE_CHAT}"),
+            ));
+        }
+        // Uma a mais que o pedido, só para saber se há mais antigas.
+        let pagina = zylos_empresa::indice_chat::Pagina {
+            limite: f.limite.map(|n| n + 1),
+            antes: f.antes,
+        };
+        Ok(loja.chat_pagina(&nome, filtro, pagina))
     });
     match r {
-        Ok(m) => ok(json!({"mensagens": m})),
+        Ok(mut m) => {
+            let Some(limite) = f.limite else {
+                return ok(json!({"mensagens": m}));
+            };
+            let ha_mais = m.len() > limite;
+            if ha_mais {
+                m.remove(0);
+            }
+            ok(json!({"mensagens": m, "ha_mais": ha_mais}))
+        }
         Err(e) => resposta_erro(e),
     }
 }
@@ -625,7 +685,6 @@ pub(crate) async fn responder_cartao(
         return Err(erro(s, codigo, m));
     }
     loja.gravar_cartoes(nome, &cs).map_err(gravacao)?;
-    drop(g);
     let c = cs.cartao(id).cloned().ok_or_else(|| {
         erro(
             StatusCode::NOT_FOUND,
@@ -633,6 +692,10 @@ pub(crate) async fn responder_cartao(
             format!("não há o cartão {id}"),
         )
     })?;
+    // 79.13: só a escolha da própria pessoa manda o recado; o coordenador fechar o cartão com
+    // a opção "Mandar" não vale como sim.
+    coordenador::entregar_recado(st, quem, nome, id, r == RespostaCartao::Escolher(0));
+    drop(g);
     respondido(st, quem, nome, Some(&c));
     Ok(c)
 }
@@ -693,7 +756,7 @@ fn aplicar_proposta_de_memoria(
     let proposta = v.remove(i);
     let _ = loja.gravar_propostas_memoria(nome, &v);
     if c.opcao_em_vigor() == Some(0) {
-        match loja.aplicar_memoria(nome, &proposta.assunto, &proposta.conteudo) {
+        match loja.gravar_memoria(nome, &proposta.assunto, &proposta.conteudo) {
             Ok(()) => coordenador::publicar(
                 st,
                 &quem.tenant,
@@ -779,11 +842,11 @@ async fn mudar_conversa(
     })?;
     match parar {
         Some(p) => {
-            if matches!(t.situacao, Situacao::Feita | Situacao::Fazendo) {
+            if t.situacao == Situacao::Feita {
                 return Err(erro(
                     StatusCode::CONFLICT,
                     "nao-da-para-parar",
-                    format!("a conversa {id} está {:?}", t.situacao).to_lowercase(),
+                    format!("a conversa {id} já terminou"),
                 ));
             }
             q.mudar(id, Situacao::Parada);
@@ -799,6 +862,13 @@ async fn mudar_conversa(
                     format!("a conversa {id} não está parada"),
                 ));
             }
+            if coordenador::ocupada(st, quem, nome, &t) {
+                return Err(erro(
+                    StatusCode::CONFLICT,
+                    "ainda-parando",
+                    format!("a conversa {id} ainda está parando; tente de novo em instantes"),
+                ));
+            }
             q.mudar(id, Situacao::Aberta);
             if let Some(x) = q.tarefa_mut(id) {
                 x.lembrar_em = None;
@@ -806,13 +876,19 @@ async fn mudar_conversa(
         }
     }
     loja.gravar_quadro(nome, &q).map_err(gravacao)?;
+    let t = q.tarefa(id).cloned().unwrap_or(t);
+    // 148: a execução para depois de o quadro dizer "parada", para o vigia dela não anotar falha.
+    if t.situacao == Situacao::Parada && coordenador::rodando(st, &t) {
+        if let Some(x) = &t.execucao_id {
+            crate::execucoes_api::cancelar(st, x);
+        }
+    }
     let abertos: Vec<u64> = loja
         .cartoes(nome)
         .abertos(None)
         .iter()
         .filter_map(|c| c.tarefa)
         .collect();
-    let t = q.tarefa(id).cloned().unwrap_or(t);
     let v = conversa_json(st, &t, &abertos);
     coordenador::publicar(st, &quem.tenant, nome, "conversa", v.clone());
     Ok(v)
@@ -842,9 +918,15 @@ async fn post_retomar(
     if !quem.pode_executar() {
         return sem_permissao("retomar conversas");
     }
-    match mudar_conversa(&st, &quem, &nome, id, None).await {
-        Ok(v) => ok(v),
-        Err(e) => resposta_erro(e),
+    let v = match mudar_conversa(&st, &quem, &nome, id, None).await {
+        Ok(v) => v,
+        Err(e) => return resposta_erro(e),
+    };
+    // 148: a que já tinha começado volta a trabalhar de onde parou.
+    let p = coordenador::Projeto::novo(&st, &quem, &nome);
+    match coordenador::continuar(&p, id).await {
+        Ok(()) => ok(v),
+        Err(m) => resposta_erro(erro(StatusCode::CONFLICT, "nao-continuou", m)),
     }
 }
 
@@ -1025,10 +1107,39 @@ async fn get_biblioteca(
     quem: Identidade,
     Path(nome): Path<String>,
 ) -> Response {
-    match loja_com(&st, &quem, &nome) {
-        Ok(loja) => ok(json!({"arquivos": loja.biblioteca(&nome)})),
-        Err(e) => resposta_erro(e),
-    }
+    let loja = match loja_com(&st, &quem, &nome) {
+        Ok(l) => l,
+        Err(e) => return resposta_erro(e),
+    };
+    let chat = loja.chat(&nome, None);
+    let origens = zylos_empresa::projeto::origem_dos_arquivos(&chat);
+    let quadro = loja.quadro(&nome);
+    let (biblioteca, recusados) = loja.biblioteca_e_recusados(&nome);
+    let arquivos: Vec<Value> = biblioteca
+        .into_iter()
+        .map(|a| {
+            let origem = origens.get(a.caminho.as_str()).map(|o| {
+                let titulo = o
+                    .conversa
+                    .and_then(|id| quadro.tarefa(id))
+                    .map(|t| &t.titulo);
+                json!({
+                    "mensagem": o.mensagem,
+                    "conversa": o.conversa,
+                    "titulo": titulo,
+                    "em": o.em,
+                })
+            });
+            json!({"caminho": a.caminho, "tamanho": a.tamanho, "em": a.em, "origem": origem})
+        })
+        .collect();
+    let fuso = loja.ler(&nome).and_then(|e| e.fuso);
+    ok(json!({
+        "arquivos": arquivos,
+        "recusados": recusados,
+        "deslocamento_min":
+            zylos_empresa::projeto::deslocamento_min(fuso.as_deref(), chrono::Utc::now()),
+    }))
 }
 
 /// O tipo com que um anexo é servido. HTML e SVG nunca vão como página (texto puro e imagem
@@ -1075,10 +1186,7 @@ async fn get_arquivo_biblioteca(
         return nao_ha();
     };
     let nome_arquivo = caminho.rsplit('/').next().unwrap_or("anexo");
-    let disposition = format!(
-        "inline; filename=\"{}\"",
-        nome_arquivo.replace(['"', '\\', '\r', '\n'], "_")
-    );
+    let disposition = disposicao("inline", nome_arquivo);
     (
         [
             (
@@ -1094,6 +1202,30 @@ async fn get_arquivo_biblioteca(
         bytes,
     )
         .into_response()
+}
+
+/// Cabeçalho Content-Disposition só ASCII, com a forma estendida RFC 5987. `modo` é `inline` ou
+/// `attachment`.
+pub(crate) fn disposicao(modo: &str, nome: &str) -> String {
+    let simples: String = nome
+        .chars()
+        .map(|c| {
+            if matches!(c, ' '..='~') && !matches!(c, '"' | '\\') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let mut estendida = String::new();
+    for b in nome.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            estendida.push(b as char);
+        } else {
+            estendida.push_str(&format!("%{b:02X}"));
+        }
+    }
+    format!("{modo}; filename=\"{simples}\"; filename*=UTF-8''{estendida}")
 }
 
 #[derive(Deserialize)]
@@ -1204,6 +1336,83 @@ async fn post_voltar(
     }
 }
 
+/// F79.7: o que só a pessoa pode fazer neste projeto, as abertas primeiro.
+async fn get_pendencias(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(nome): Path<String>,
+) -> Response {
+    let loja = match loja_com(&st, &quem, &nome) {
+        Ok(l) => l,
+        Err(e) => return resposta_erro(e),
+    };
+    let mut v = loja.pendencias(&nome);
+    v.sort_by_key(|p| p.feito_em.is_some());
+    ok(json!({"pendencias": v}))
+}
+
+/// F79.10: as ordens permanentes do projeto.
+async fn get_ordens(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(nome): Path<String>,
+) -> Response {
+    match loja_com(&st, &quem, &nome) {
+        Ok(l) => ok(json!(l.ordens(&nome))),
+        Err(e) => resposta_erro(e),
+    }
+}
+
+/// F79.10: muda as ordens permanentes; só os campos que vieram.
+async fn put_ordens(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(nome): Path<String>,
+    Json(corpo): Json<Value>,
+) -> Response {
+    if !quem.pode_executar() {
+        return sem_permissao("mudar as ordens do projeto");
+    }
+    if let Err(e) = loja_com(&st, &quem, &nome) {
+        return resposta_erro(e);
+    }
+    match coordenador::mudar_ordens(&Projeto::novo(&st, &quem, &nome), &corpo).await {
+        Ok(o) => ok(json!(o)),
+        Err(m) => resposta_erro(erro(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "ordens-invalidas",
+            m,
+        )),
+    }
+}
+
+/// F79.7: a pessoa fez o que a pendência pedia.
+async fn post_concluir_pendencia(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path((nome, id)): Path<(String, u64)>,
+) -> Response {
+    if !quem.pode_executar() {
+        return sem_permissao("concluir pendências");
+    }
+    let loja = match loja_com(&st, &quem, &nome) {
+        Ok(l) => l,
+        Err(e) => return resposta_erro(e),
+    };
+    let _g = st.areas.empresas.trava.lock().await;
+    let autor = Autor::Pessoa {
+        nome: quem.dono.clone(),
+    };
+    match loja.concluir_pendencia(&nome, id, autor) {
+        Ok(p) => ok(json!(p)),
+        Err(m) => resposta_erro(erro(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "pendencia-invalida",
+            m,
+        )),
+    }
+}
+
 /// Resolve a conversa: o trabalho dela acabou (a pessoa aprovou o resultado).
 async fn post_concluir(
     State(st): State<ExecucoesState>,
@@ -1254,6 +1463,103 @@ async fn post_concluir(
     ok(v)
 }
 
+/// Arquiva ou desarquiva uma conversa, sem mudar a situação dela.
+async fn mudar_arquivo(
+    st: &ExecucoesState,
+    quem: &Identidade,
+    nome: &str,
+    id: u64,
+    arquivar: bool,
+) -> Result<Value, Erro> {
+    let loja = loja_com(st, quem, nome)?;
+    let v = {
+        let _g = st.areas.empresas.trava.lock().await;
+        let mut q = loja.quadro(nome);
+        let abertos: Vec<u64> = loja
+            .cartoes(nome)
+            .abertos(None)
+            .iter()
+            .filter_map(|c| c.tarefa)
+            .collect();
+        let t = q.tarefa_mut(id).ok_or_else(|| {
+            erro(
+                StatusCode::NOT_FOUND,
+                "conversa-inexistente",
+                format!("não há a conversa {id}"),
+            )
+        })?;
+        if t.arquivada_em.is_some() == arquivar {
+            return Ok(conversa_json(st, t, &abertos));
+        }
+        if arquivar {
+            pode_arquivar(st, t, &abertos)?;
+        }
+        t.arquivada_em = arquivar.then(zylos_empresa::agora);
+        let v = conversa_json(st, t, &abertos);
+        loja.gravar_quadro(nome, &q).map_err(gravacao)?;
+        v
+    };
+    coordenador::publicar(st, &quem.tenant, nome, "conversa", v.clone());
+    Ok(v)
+}
+
+/// Só arquiva o que já parou e não espera ninguém.
+fn pode_arquivar(st: &ExecucoesState, t: &Tarefa, abertos: &[u64]) -> Result<(), Erro> {
+    if coordenador::rodando(st, t) {
+        return Err(erro(
+            StatusCode::CONFLICT,
+            "conversa-trabalhando",
+            format!("a conversa {} ainda está trabalhando", t.id),
+        ));
+    }
+    let espera = Espera {
+        execucao_esperando_pessoa: da_execucao(st, t).0,
+        cartao_aberto: abertos.contains(&t.id),
+    };
+    if espera.cartao_aberto || !estado_conversa(t, espera).pode_arquivar() {
+        return Err(erro(
+            StatusCode::CONFLICT,
+            "conversa-em-aberto",
+            format!(
+                "a conversa {} ainda espera algo: conclua, pare ou responda antes de arquivar",
+                t.id
+            ),
+        ));
+    }
+    Ok(())
+}
+
+async fn responder_arquivo(
+    st: ExecucoesState,
+    quem: Identidade,
+    (nome, id): (String, u64),
+    arquivar: bool,
+) -> Response {
+    if !quem.pode_executar() {
+        return sem_permissao("arquivar conversas");
+    }
+    match mudar_arquivo(&st, &quem, &nome, id, arquivar).await {
+        Ok(v) => ok(v),
+        Err(e) => resposta_erro(e),
+    }
+}
+
+async fn post_arquivar(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(p): Path<(String, u64)>,
+) -> Response {
+    responder_arquivo(st, quem, p, true).await
+}
+
+async fn post_desarquivar(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(p): Path<(String, u64)>,
+) -> Response {
+    responder_arquivo(st, quem, p, false).await
+}
+
 async fn get_memoria(
     State(st): State<ExecucoesState>,
     quem: Identidade,
@@ -1283,7 +1589,11 @@ async fn get_assunto(
             .ok_or_else(|| sem_assunto(&assunto))
     });
     match r {
-        Ok(t) => ok(json!({"assunto": assunto, "texto": t})),
+        Ok(t) => ok(json!({
+            "assunto": assunto,
+            "texto": t,
+            "versao": versao::de(&t),
+        })),
         Err(e) => resposta_erro(e),
     }
 }
@@ -1291,6 +1601,10 @@ async fn get_assunto(
 #[derive(Deserialize)]
 struct TextoMemoria {
     texto: String,
+    /// A versão que quem grava leu (75.9); `nova` = o assunto ainda não existe.
+    /// Sem versão (ausente ou vazia) só cria: gravar por cima de outro texto
+    /// exige ter lido antes.
+    versao: Option<String>,
 }
 
 async fn put_assunto(
@@ -1302,12 +1616,28 @@ async fn put_assunto(
     if !quem.pode_executar() {
         return sem_permissao("gravar a memória dos projetos");
     }
+    let versao_lida = p.versao.as_deref().filter(|v| !v.trim().is_empty());
+    let sem_versao = versao_lida.is_none();
+    let esperada = Esperada::de_texto(versao_lida.or(Some("nova")));
     let r = loja_com(&st, &quem, &nome).and_then(|loja| {
-        loja.gravar_memoria(&nome, &assunto, &p.texto)
-            .map_err(|m| erro(StatusCode::UNPROCESSABLE_ENTITY, "memoria-invalida", m))
+        let gravado = match loja.gravar_memoria_se(&nome, &assunto, &p.texto, &esperada) {
+            Err(ErroEscrita::Conflito { atual: Some(atual) })
+                if sem_versao && atual.trim() == p.texto.trim() =>
+            {
+                Ok(versao::de(&atual))
+            }
+            r => r,
+        };
+        gravado.map_err(|e| {
+            let (status, tipo) = match e {
+                ErroEscrita::Conflito { .. } => (StatusCode::CONFLICT, "memoria-conflito"),
+                _ => (StatusCode::UNPROCESSABLE_ENTITY, "memoria-invalida"),
+            };
+            erro(status, tipo, e.to_string())
+        })
     });
     match r {
-        Ok(()) => ok(json!({"assunto": assunto, "gravado": true})),
+        Ok(v) => ok(json!({"assunto": assunto, "gravado": true, "versao": v})),
         Err(e) => resposta_erro(e),
     }
 }

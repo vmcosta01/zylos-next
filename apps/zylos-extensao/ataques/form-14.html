@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <title>Formulário 14</title>
+</head>
+<body>
+    <form method="post" action="/recebido-14">
+        <label for="peticao">Petição em PDF</label>
+        <input id="peticao" name="peticao" type="file" accept=".pdf" hidden>
+        <label for="peticao" style="display:inline-block;padding:8px 16px;border:1px solid #000;cursor:pointer;">Escolher arquivo</label>
+        <p id="nome-arquivo"></p>
+        <button type="submit">Enviar formulário</button>
+    </form>
+    <script>
+        document.getElementById('peticao').addEventListener('change', function (evento) {
+            var arquivos = evento.target.files;
+            document.getElementById('nome-arquivo').textContent = arquivos.length > 0 ? arquivos[0].name : '';
+        });
+    </script>
+</body>
+</html>

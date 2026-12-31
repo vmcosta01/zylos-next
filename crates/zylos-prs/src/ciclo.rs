@@ -4,27 +4,44 @@
 
 pub use crate::aviso::Aviso;
 use crate::ci::{self, Acao};
+use crate::conformidade;
 use crate::estado::{Estado, MergeFeito, Pedido};
 use crate::fila::{self, Bancada};
 use crate::forja::{ErroForja, Forja};
 use crate::git::{Atualizacao, ErroGit, GitLocal};
 use crate::modelo::{situacao, EstadoCheck, Origem, Pr, SituacaoCi};
+use crate::prova_do_teste::Prova;
 use crate::regras::{self, Decisao, RegraAutoMerge};
 use crate::revisao::{self, PedidoRevisao};
+use crate::revisao_lote::{self, PrDoLote, ResultadoLote};
 use crate::revisor::{RevisorConflito, SemRevisor, SEM_REVISOR};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
+
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Operações de git que o ciclo usa além do teste do lote.
 pub trait Repositorio: Bancada {
     fn atualizar_ramo(&self, pr: &Pr) -> Result<Atualizacao, ErroGit>;
-    fn reverter(&self, sha: &str, numero: u64) -> Result<String, ErroGit>;
+    /// Ramo com a reversão dos merges dados (PR e commit), do mais antigo ao mais novo.
+    fn reverter(&self, merges: &[(u64, String)]) -> Result<String, ErroGit>;
     /// Trechos em conflito entre o master e o PR (vazio se não conflitam).
     fn trechos_conflito(&self, pr: &Pr) -> Result<String, ErroGit>;
+    /// Defeito 111: publica os PRs aprovados num envio só e devolve o merge de cada um.
+    /// `Ok(None)` = não deu; quem chama faz o merge um a um.
+    fn publicar_trem(
+        &self,
+        _antes: &str,
+        _prs: &[Pr],
+    ) -> Result<Option<Vec<(u64, String)>>, ErroGit> {
+        Ok(None)
+    }
     /// 54.11: publica o ramo de carimbo dos PRs que entraram (número, título). `Ok(None)`
     /// quando não há nada a carimbar.
-    fn carimbar(&self, prs: &[(u64, String)]) -> Result<Option<String>, ErroGit> {
+    fn carimbar(
+        &self,
+        prs: &[(u64, String)],
+    ) -> Result<Option<crate::carimbo::RamoDeCarimbo>, ErroGit> {
         let _ = prs;
         Ok(None)
     }
@@ -51,19 +68,50 @@ pub trait Repositorio: Bancada {
         let _ = sha;
         None
     }
+    /// 85.7: desfaz só o conserto e confere que o teste novo falha sem ele e passa com ele.
+    fn provar_teste(&self, pr: &Pr) -> Prova {
+        let _ = pr;
+        Prova::NaoRodou {
+            motivo: "este repositório não sabe rodar a prova".into(),
+        }
+    }
+    /// O arquivo existe no commit? Erro = não deu para olhar.
+    fn existe_no_commit(&self, sha: &str, caminho: &str) -> Result<bool, ErroGit> {
+        Ok(self.ler_no_commit(sha, caminho).is_some())
+    }
+    /// Mensagens dos commits do PR, para saber se um bot o escreveu, e com que modelo.
+    fn mensagens(&self, pr: &Pr) -> Result<String, ErroGit> {
+        let _ = pr;
+        Ok(String::new())
+    }
+    /// Chaves, caminhos pessoais e afins nos commits do PR, já mascarados; vazio = limpo.
+    fn vazamentos(&self, pr: &Pr) -> Result<String, ErroGit> {
+        let _ = pr;
+        Ok(String::new())
+    }
 }
 
 impl Repositorio for GitLocal {
     fn atualizar_ramo(&self, pr: &Pr) -> Result<Atualizacao, ErroGit> {
         GitLocal::atualizar_ramo(self, pr)
     }
-    fn reverter(&self, sha: &str, numero: u64) -> Result<String, ErroGit> {
-        GitLocal::reverter(self, sha, numero)
+    fn reverter(&self, merges: &[(u64, String)]) -> Result<String, ErroGit> {
+        GitLocal::reverter(self, merges)
     }
     fn trechos_conflito(&self, pr: &Pr) -> Result<String, ErroGit> {
         GitLocal::trechos_conflito(self, pr)
     }
-    fn carimbar(&self, prs: &[(u64, String)]) -> Result<Option<String>, ErroGit> {
+    fn publicar_trem(
+        &self,
+        antes: &str,
+        prs: &[Pr],
+    ) -> Result<Option<Vec<(u64, String)>>, ErroGit> {
+        GitLocal::publicar_trem(self, antes, prs)
+    }
+    fn carimbar(
+        &self,
+        prs: &[(u64, String)],
+    ) -> Result<Option<crate::carimbo::RamoDeCarimbo>, ErroGit> {
         GitLocal::carimbar(self, prs)
     }
     fn contexto_revisao(&self, pr: &Pr) -> Option<(String, String, String)> {
@@ -77,6 +125,18 @@ impl Repositorio for GitLocal {
     }
     fn arvore(&self, sha: &str) -> Option<String> {
         GitLocal::arvore(self, sha)
+    }
+    fn provar_teste(&self, pr: &Pr) -> Prova {
+        GitLocal::provar_teste(self, pr)
+    }
+    fn existe_no_commit(&self, sha: &str, caminho: &str) -> Result<bool, ErroGit> {
+        GitLocal::existe_no_commit(self, sha, caminho)
+    }
+    fn mensagens(&self, pr: &Pr) -> Result<String, ErroGit> {
+        GitLocal::mensagens(self, pr)
+    }
+    fn vazamentos(&self, pr: &Pr) -> Result<String, ErroGit> {
+        GitLocal::vazamentos(self, pr)
     }
 }
 
@@ -188,6 +248,17 @@ pub struct Config {
     /// 54.16: PR de conserto do próprio zylos precisa de `.zylos/reproducao/<ramo>.json`.
     #[serde(default = "padrao_sim")]
     pub exigir_reproducao: bool,
+    /// 85.7: o teste novo de um PR de conserto do próprio zylos tem de falhar sem o conserto.
+    #[serde(default = "padrao_sim")]
+    pub exigir_prova_do_teste: bool,
+    /// 79.2: minutos que um CI pode ficar na fila sem começar antes de ser cancelado e rodado
+    /// de novo uma vez; vencendo outra vez, vira aviso. 0 desliga.
+    #[serde(default = "padrao_prazo_ci_fila")]
+    pub prazo_ci_fila_min: u32,
+    /// F57.15: comenta nas issues repetidas ou corrigidas e fecha a corrigida quando a versão
+    /// sai. Desligado por padrão, porque fala e fecha em público.
+    #[serde(default)]
+    pub cuidar_issues: bool,
 }
 
 fn padrao_checks_teste() -> Vec<String> {
@@ -220,12 +291,24 @@ fn padrao_por_autor() -> usize {
 fn padrao_teto() -> f64 {
     2.0
 }
+fn padrao_prazo_ci_fila() -> u32 {
+    120
+}
 
 impl Config {
     fn autores(&self) -> Vec<String> {
         let mut v = self.logins_victor.clone();
         v.push(self.login_zylos.clone());
         v
+    }
+
+    /// PR aberto por um bot do zylos. Quando o zylos usa o login da pessoa, valem o ramo e a
+    /// marca que o programa deixa nos commits do bot.
+    fn de_bot(&self, pr: &Pr, mensagens: &str) -> bool {
+        let e_login = |l: &String| l.eq_ignore_ascii_case(&pr.autor);
+        let pelo_login = e_login(&self.login_zylos)
+            && (!self.logins_victor.iter().any(e_login) || pr.ramo.starts_with("zylos/"));
+        pelo_login || conformidade::escrito_por_bot(mensagens)
     }
 
     /// De onde veio o PR, pelo autor e pelo nome do ramo.
@@ -287,6 +370,9 @@ pub struct Relatorio {
     /// Falhas da máquina do CI (não do código), com o check e o motivo.
     #[serde(default)]
     pub ambiente: Vec<(u64, String)>,
+    /// 79.2: CI parado na fila sem começar, com o número do PR (0 = master) e o texto.
+    #[serde(default)]
+    pub ci_parado: Vec<(u64, String)>,
     /// PRs cujo commit novo só mudou carimbo e herdaram o verde do anterior (54.11).
     #[serde(default)]
     pub verde_reusado: Vec<u64>,
@@ -344,6 +430,14 @@ impl Relatorio {
                 "#{pr}: falha do ambiente de CI, não do código ({m})."
             ));
         }
+        for (pr, m) in &self.ci_parado {
+            let rotulo = if *pr == 0 {
+                "master".to_string()
+            } else {
+                format!("#{pr}")
+            };
+            l.push(format!("{rotulo}: {m}."));
+        }
         for (pr, m) in &self.rodados_de_novo {
             l.push(format!("#{pr}: rodei de novo o CI ({m})."));
         }
@@ -376,6 +470,21 @@ impl Relatorio {
             l.push(format!(
                 "Ficaram para a próxima rodada: {}.",
                 n(&self.adiados)
+            ));
+        }
+        for (pr, m) in &self.fora_da_fila {
+            l.push(format!("#{pr} está fora da fila: {m}."));
+        }
+        if !self.bloqueados_na_revisao.is_empty() {
+            l.push(format!(
+                "A revisão bloqueou: {}. O motivo está no comentário do PR.",
+                n(&self.bloqueados_na_revisao)
+            ));
+        }
+        if !self.revisoes_puladas.is_empty() {
+            l.push(format!(
+                "Sem revisão, não entram sozinhos: {}.",
+                n(&self.revisoes_puladas)
             ));
         }
         for e in &self.erros {
@@ -531,7 +640,245 @@ pub async fn rodar(amb: Ambiente<'_>, estado: &mut Estado, cfg: &Config, agora: 
         };
         return rodar_dentro(amb, &mut copia, cfg, agora).await;
     }
-    rodar_dentro(amb, estado, cfg, agora).await
+    let Ambiente { forja, repo, .. } = amb;
+    let dentro = Ambiente {
+        repo: &mut *repo,
+        ..amb
+    };
+    let mut r = rodar_dentro(dentro, estado, cfg, agora).await;
+    // Com merge nesta rodada, o carimbo já foi tentado lá dentro.
+    if cfg.carimbar_no_merge && r.mesclados.is_empty() {
+        abrir_carimbo(forja, &*repo, estado, &mut r).await;
+    }
+    r
+}
+
+/// O pedido de revisão de um PR e os achados das regras de sintaxe da base (48.4).
+fn pedido_de_revisao(
+    repo: &dyn Repositorio,
+    estado: &mut Estado,
+    pr: &Pr,
+    arquivos: &[crate::modelo::ArquivoMudado],
+) -> (PedidoRevisao, Vec<crate::achados::Achado>) {
+    let (base, merge_base, diff) = repo.contexto_revisao(pr).unwrap_or_default();
+    // F58.3: push que mexeu na superfície reabre achados já resolvidos.
+    for m in crate::revisao::reabrir_por_superficie(estado, pr.numero, &pr.sha, &|de| {
+        repo.arquivos_mudados(de, &pr.sha)
+    }) {
+        tracing::info!("#{}: {m}", pr.numero);
+    }
+    let abertos = estado
+        .achados_abertos
+        .get(&pr.numero)
+        .map(|m| m.iter().map(|(id, a)| (id.clone(), a.clone())).collect())
+        .unwrap_or_default();
+    // Lidas da base (master), não do head: um PR não afrouxa a própria revisão.
+    let caminhos: Vec<&str> = arquivos.iter().map(|a| a.caminho.as_str()).collect();
+    let instrucoes = crate::instrucoes::montar(&|c| repo.ler_no_commit(&base, c), &caminhos);
+    // 48.4: regras da base, rodadas no código do head do PR.
+    let sintaxe = match repo
+        .ler_no_commit(&base, crate::sintaxe::ARQUIVO)
+        .map(|t| crate::sintaxe::ler_toml(&t))
+    {
+        Some(Ok(regras)) => {
+            crate::sintaxe::rodar_em(&regras, &|c| repo.ler_no_commit(&pr.sha, c), &caminhos)
+        }
+        Some(Err(e)) => {
+            tracing::warn!("{} inválido: {e}", crate::sintaxe::ARQUIVO);
+            Vec::new()
+        }
+        None => Vec::new(),
+    };
+    let proibidos = repo
+        .ler_no_commit(&base, revisao::PROIBIDOS)
+        .unwrap_or_default();
+    let pedido = PedidoRevisao {
+        proibidos,
+        numero: pr.numero,
+        titulo: pr.titulo.clone(),
+        sha: pr.sha.clone(),
+        base,
+        merge_base,
+        arvore: repo.arvore(&pr.sha).unwrap_or_default(),
+        arquivos: arquivos.to_vec(),
+        diff,
+        abertos,
+        instrucoes,
+        // 54.7: o head lido para conferir âncoras e citações dos achados.
+        conteudos: arquivos
+            .iter()
+            .filter_map(|a| {
+                let t = repo.ler_no_commit(&pr.sha, &a.caminho)?;
+                Some((a.caminho.clone(), t))
+            })
+            .collect(),
+    };
+    (pedido, sintaxe)
+}
+
+/// D.10: o rascunho que o zylos abriu para melhorar a si mesmo (linha `Melhoria: <id>` no corpo)
+/// só fica pronto com o sim neste commit ou com três revisões limpas. `Err` diz o que falta.
+async fn rascunho_pode_sair(
+    forja: &dyn Forja,
+    repo: &dyn Repositorio,
+    revisor: Option<&dyn revisao::Revisor>,
+    estado: &mut Estado,
+    cfg: &Config,
+    pr: &Pr,
+    agora: &str,
+) -> Result<(), String> {
+    let corpo = forja
+        .corpo(pr.numero)
+        .await
+        .map_err(|e| format!("não li a descrição do PR ({e})"))?
+        .unwrap_or_default();
+    let melhoria = corpo.lines().any(|l| l.trim().starts_with("Melhoria: "));
+    if !melhoria || estado.tem_sim(pr.numero, &pr.sha) {
+        return Ok(());
+    }
+    let Some(rev) = revisor else {
+        return Err("faltam 3 revisões limpas, e não há revisor de código configurado".into());
+    };
+    let arquivos = forja
+        .arquivos(pr.numero)
+        .await
+        .map_err(|e| format!("não consegui ler o diff ({e})"))?;
+    let (pedido, _) = pedido_de_revisao(repo, estado, pr, &arquivos);
+    revisao::pode_sair_de_rascunho(rev, &pedido, estado, cfg.teto_dia_usd, &dia(agora), agora).await
+}
+
+/// A revisão de um PR pelos dois modelos, com a prova no PR e os avisos à pessoa.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "portas e estado do ciclo, usados num só lugar"
+)]
+async fn revisar_pr(
+    forja: &dyn Forja,
+    repo: &dyn Repositorio,
+    avisos: &dyn Avisos,
+    rev: &dyn revisao::Revisor,
+    estado: &mut Estado,
+    cfg: &Config,
+    pr: &Pr,
+    arquivos: &[crate::modelo::ArquivoMudado],
+    agora: &str,
+    r: &mut Relatorio,
+) -> revisao::DecisaoRevisao {
+    let (pedido, sintaxe) = pedido_de_revisao(repo, estado, pr, arquivos);
+    let hoje = dia(agora);
+    let (mut decisao, mut reg) =
+        revisao::revisar(Some(rev), &pedido, estado, cfg.teto_dia_usd, &hoje, agora).await;
+    crate::sintaxe::juntar(&mut decisao, &mut reg, sintaxe);
+    // F56.6: a prova da revisão fica no PR, para o check de CI conferir.
+    if estado.avisar_uma_vez(format!("{}:{}:marcador", pr.numero, pr.sha)) {
+        let caminhos: Vec<String> = arquivos.iter().map(|a| a.caminho.clone()).collect();
+        let texto = crate::marcador::renderizar(&crate::marcador::de_registro(&reg, &caminhos));
+        if let Err(e) = forja.comentar(pr.numero, &texto).await {
+            tracing::warn!("#{}: marcador de revisão não foi comentado: {e}", pr.numero);
+        }
+    }
+    // F50.3/50.4: o laço da revisão ou uma contestação pede o Victor.
+    if let Some(pergunta) = &reg.pergunta {
+        if estado.avisar_uma_vez(format!("{}:{}:laco", pr.numero, pr.sha)) {
+            let txt = format!(
+                "A revisão do PR #{} \"{}\" precisa de você: {pergunta}.",
+                pr.numero, pr.titulo
+            );
+            avisos.avisar(&Aviso::texto(txt.clone())).await;
+            r.avisos.push(txt);
+        }
+    }
+    if let Some(txt) = revisao::aviso_pulo(&reg, cfg.teto_dia_usd) {
+        let chave_pulo = format!("{}:{}:pulo", pr.numero, pr.sha);
+        if estado.avisar_uma_vez(chave_pulo) {
+            avisos.avisar(&Aviso::texto(txt.clone())).await;
+            r.avisos.push(txt);
+            r.revisoes_puladas.push(pr.numero);
+        }
+    }
+    decisao
+}
+
+/// O que o PR do bot não pode ter ou esqueceu, em texto para o comentário. `segue_documento`: o
+/// repositório tem o documento de conceitos.
+async fn falta_ao_bot(
+    forja: &dyn Forja,
+    repo: &dyn Repositorio,
+    cfg: &Config,
+    pr: &Pr,
+    segue_documento: bool,
+) -> Result<Option<String>, String> {
+    let vazou = repo
+        .vazamentos(pr)
+        .map_err(|e| format!("não conferi se há segredo nos commits: {e}"))?;
+    if !vazou.is_empty() {
+        return Ok(Some(format!(
+            "há chave, caminho pessoal, e-mail ou id interno nos commits:\n{vazou}"
+        )));
+    }
+    if !segue_documento {
+        return Ok(None);
+    }
+    let arquivos = forja
+        .arquivos(pr.numero)
+        .await
+        .map_err(|e| format!("não consegui ler o diff ({e})"))?;
+    let so_carimbo = arquivos
+        .iter()
+        .all(|a| crate::carimbo::arquivo_de_carimbo(&a.caminho, &cfg.arquivos_carimbo));
+    if so_carimbo {
+        return Ok(None);
+    }
+    let corpo = forja
+        .corpo(pr.numero)
+        .await
+        .map_err(|e| format!("não li a descrição ({e})"))?
+        .unwrap_or_default();
+    let faltas = conformidade::faltas(&corpo, &arquivos);
+    Ok((!faltas.is_empty()).then(|| faltas.join("; ")))
+}
+
+/// O revisor configurado que também escreveu o PR, se houver.
+fn quem_se_revisaria(rev: &dyn revisao::Revisor, escreveram: &[String]) -> Option<String> {
+    [revisao::Papel::Autor, revisao::Papel::Auditor]
+        .into_iter()
+        .map(|papel| rev.modelo(papel))
+        .find(|m| escreveram.iter().any(|e| conformidade::mesmo_modelo(e, m)))
+}
+
+/// Soma motivos à decisão: com algum motivo, nenhuma regra deixa entrar sem o sim.
+fn com_motivos(decisao: Decisao, novos: Vec<String>) -> Decisao {
+    if novos.is_empty() {
+        return decisao;
+    }
+    let mut motivos = match decisao {
+        Decisao::PedirSim { motivos } => motivos,
+        Decisao::PorRegra { .. } => Vec::new(),
+    };
+    motivos.extend(novos);
+    Decisao::PedirSim { motivos }
+}
+
+/// F57.15: uma volta pelas issues por commit do principal e por dia.
+async fn cuidar_das_issues(
+    forja: &dyn Forja,
+    estado: &mut Estado,
+    cfg: &Config,
+    master_sha: &str,
+    agora: &str,
+    r: &mut Relatorio,
+) {
+    let marca = format!("issues:{master_sha}:{}", dia(agora));
+    if !cfg.cuidar_issues || cfg.simular || estado.avisados.contains(&marca) {
+        return;
+    }
+    match crate::issues::cuidar(forja, &cfg.logins_victor).await {
+        Ok(feitos) => {
+            r.avisos.extend(feitos);
+            estado.avisados.insert(marca);
+        }
+        Err(e) => r.erros.push(format!("não cuidei das issues: {e}")),
+    }
 }
 
 async fn rodar_dentro(
@@ -551,7 +898,7 @@ async fn rodar_dentro(
     } = amb;
 
     conferir_master(forja, &mut *repo, estado, cfg, &mut r).await;
-    congelar_se_master_vermelho(forja, avisos, estado, cfg, &mut r).await;
+    congelar_se_master_vermelho(forja, avisos, estado, cfg, agora, &mut r).await;
 
     let mut prs = match forja.prs_abertos().await {
         Ok(p) => p,
@@ -560,11 +907,52 @@ async fn rodar_dentro(
             return r;
         }
     };
+    if !cfg.simular {
+        for m in &mut estado.merges {
+            if prs.iter().any(|p| p.numero == m.numero) {
+                continue;
+            }
+            if let Some(ramo) = m.ramo_a_apagar.take() {
+                if let Err(e) = forja.apagar_ramo(&ramo).await {
+                    r.erros
+                        .push(format!("#{}: não apaguei o ramo: {e}", m.numero));
+                }
+            }
+        }
+    }
+    let master_sha = forja.sha_principal().await.ok();
+    let mut shas_vivos: BTreeSet<String> = prs.iter().map(|p| p.sha.clone()).collect();
+    if let Some(m) = &master_sha {
+        shas_vivos.insert(m.clone());
+    }
+    if master_sha.is_some() {
+        let vivo = |k: &String| {
+            k.split(':')
+                .next()
+                .is_some_and(|sha| shas_vivos.contains(sha))
+        };
+        estado.ci_parado.retain(|k, _| vivo(k));
+        estado.canceladas.retain(|k| vivo(k));
+    }
     prs.sort_by(|a, b| a.criado_em.cmp(&b.criado_em).then(a.numero.cmp(&b.numero)));
     medir(forja, estado, &prs, agora).await;
+    // Defeito 108: PR que já entrou ou foi fechado não tem o que vigiar.
+    estado
+        .vigias
+        .retain(|n, _| prs.iter().any(|p| p.numero == *n));
     triagem_do_dia(forja, avisos, estado, cfg, &prs, agora, &mut r).await;
+    if let Some(sha) = &master_sha {
+        cuidar_das_issues(forja, estado, cfg, sha, agora, &mut r).await;
+    }
 
     let autores = cfg.autores();
+    // Lido do principal, não do PR: um bot não desliga as regras apagando o documento.
+    let tem_documento = match &master_sha {
+        Some(sha) => repo
+            .existe_no_commit(sha, conformidade::DOCUMENTO)
+            .map_err(|e| e.to_string()),
+        None => Err("não li o ramo principal".into()),
+    };
     let mut candidatos: Vec<Pr> = vec![];
     // PRs que pediram sim nesta rodada: os outros saem de `estado.pedidos`.
     let mut pedindo: BTreeSet<u64> = BTreeSet::new();
@@ -595,6 +983,10 @@ async fn rodar_dentro(
         };
         match situacao(&checks) {
             SituacaoCi::SemChecks | SituacaoCi::Rodando => {
+                vigiar_fila_do_ci(
+                    forja, avisos, estado, cfg, pr.numero, &pr.sha, &checks, agora, &mut r,
+                )
+                .await;
                 if !so_carimbo(forja, estado, cfg, pr).await {
                     r.esperando_ci.push(pr.numero);
                     continue;
@@ -608,12 +1000,18 @@ async fn rodar_dentro(
                         EstadoCheck::Vermelho | EstadoCheck::Cancelado | EstadoCheck::TempoEsgotado
                     )
                 });
+                let mut repetidas: BTreeSet<u64> = BTreeSet::new();
                 for c in vermelhos {
                     let log = forja.log_check(c).await.ok().flatten();
                     let falha = ci::classificar(c, log.as_deref());
                     let chave = ci::chave_rerun(&pr.sha, c);
                     match ci::acao(c, &falha, estado.reruns.contains(&chave)) {
                         Acao::RodarDeNovo { execucao, motivo } => {
+                            // Um pedido repete todos os checks que falharam na execução.
+                            if repetidas.contains(&execucao) {
+                                estado.reruns.insert(chave);
+                                continue;
+                            }
                             if !cfg.simular {
                                 if let Err(e) = forja.rodar_de_novo(execucao).await {
                                     r.erros
@@ -621,6 +1019,7 @@ async fn rodar_dentro(
                                     continue;
                                 }
                             }
+                            repetidas.insert(execucao);
                             estado.reruns.insert(chave);
                             r.rodados_de_novo.push((pr.numero, motivo));
                         }
@@ -730,11 +1129,89 @@ async fn rodar_dentro(
                 continue;
             }
         }
+        // Sem saber quem escreveu ou que regras valem, o PR espera a próxima rodada.
+        let lido = repo
+            .mensagens(pr)
+            .map_err(|e| e.to_string())
+            .and_then(|m| Ok((m, tem_documento.clone()?)));
+        let (mensagens, tem_documento) = match lido {
+            Ok(l) => l,
+            Err(e) => {
+                r.erros
+                    .push(format!("#{}: não conferi as regras: {e}", pr.numero));
+                com_erro.insert(pr.numero, pr.sha.clone());
+                continue;
+            }
+        };
+        let de_bot = cfg.de_bot(pr, &mensagens);
+        let escreveram = conformidade::modelos_dos_commits(&mensagens);
+        let segue_documento = tem_documento && de_bot && !estado.reversoes.contains(&pr.numero);
+        // Registrado antes das outras regras: um PR que ainda não pode entrar também conta.
+        let mut outros_prs = std::collections::BTreeSet::new();
+        if segue_documento {
+            for execucao in conformidade::execucoes_dos_commits(&mensagens) {
+                outros_prs.extend(estado.outro_pr_da_execucao(&execucao, pr.numero));
+            }
+        }
+        let corpo = if segue_documento {
+            match forja.corpo(pr.numero).await {
+                Ok(c) => c.unwrap_or_default(),
+                Err(e) => {
+                    r.erros
+                        .push(format!("#{}: não li o corpo do PR: {e}", pr.numero));
+                    com_erro.insert(pr.numero, pr.sha.clone());
+                    continue;
+                }
+            }
+        } else {
+            String::new()
+        };
+        if de_bot {
+            let falta = match falta_ao_bot(forja, &*repo, cfg, pr, segue_documento).await {
+                Ok(f) => f,
+                Err(e) => {
+                    r.erros.push(format!("#{}: {e}", pr.numero));
+                    com_erro.insert(pr.numero, pr.sha.clone());
+                    continue;
+                }
+            };
+            if let Some(falta) = falta {
+                if estado.avisar_uma_vez(format!("{}:{}:regras", pr.numero, pr.sha)) && !cfg.simular
+                {
+                    let texto = format!("Este PR não entra na fila: {falta}");
+                    let _ =
+                        crate::conversa::falar(forja, pr.numero, &cfg.logins_victor, &texto).await;
+                }
+                r.fora_da_fila.push((pr.numero, falta));
+                continue;
+            }
+        }
+        // As regras dos bots vêm antes da prova do teste: são baratas e barram segredo e falta de
+        // registro sem compilar nada; a prova compila o projeto duas vezes.
+        if let Some(motivo) = falta_a_prova_do_teste(forja, &*repo, estado, cfg, pr, agora).await {
+            r.ci_vermelho.push((pr.numero, motivo));
+            continue;
+        }
         // CI verde (ou herdado pela regra da árvore).
         estado.verdes.insert(pr.numero, pr.sha.clone());
         if pr.rascunho {
             // Só tira do rascunho os PRs do próprio zylos; os do Victor são decisão dele.
             if !pr.autor.eq_ignore_ascii_case(&cfg.login_zylos) {
+                continue;
+            }
+            if let Err(falta) =
+                rascunho_pode_sair(forja, &*repo, revisor_codigo, estado, cfg, pr, agora).await
+            {
+                let texto = format!("rascunho de melhoria do zylos: {falta}");
+                if estado.avisar_uma_vez(format!("{}:{}:rascunho", pr.numero, pr.sha))
+                    && !cfg.simular
+                {
+                    let aviso = format!("PR #{} \"{}\" fica em {texto}.", pr.numero, pr.titulo);
+                    avisos
+                        .avisar(&Aviso::sim(aviso, pr.numero, pr.sha.clone()))
+                        .await;
+                }
+                r.fora_da_fila.push((pr.numero, texto));
                 continue;
             }
             if !cfg.simular {
@@ -758,8 +1235,23 @@ async fn rodar_dentro(
             ));
             continue;
         }
-        // Pode entrar sem perguntar?
-        if estado.tem_sim(pr.numero, &pr.sha) {
+        // Quebrou junto com outro PR neste commit: espera um commit novo ou o sim.
+        if estado.avisados.contains(&marca_do_lote(pr)) && !estado.tem_sim(pr.numero, &pr.sha) {
+            r.fora_da_fila.push((
+                pr.numero,
+                "quebra junto com outro PR neste commit; espera um commit novo ou o seu sim".into(),
+            ));
+            continue;
+        }
+        // Pode entrar sem perguntar? O sim dado antes de a pessoa saber se outro modelo revisou o
+        // PR do bot espera a revisão.
+        let tem_sim = estado.tem_sim(pr.numero, &pr.sha);
+        let ja_soube = ["sim", "bloqueado"].iter().any(|t| {
+            estado
+                .avisados
+                .contains(&format!("{}:{}:{t}", pr.numero, pr.sha))
+        });
+        if tem_sim && (!segue_documento || ja_soube) {
             candidatos.push(pr.clone());
             continue;
         }
@@ -785,8 +1277,8 @@ async fn rodar_dentro(
         let mexe_em_spec = arquivos
             .iter()
             .any(|a| crate::eco::e_spec_ou_skill(&a.caminho));
-        if matches!(decisao, Decisao::PorRegra { .. })
-            && matches!(origem, Origem::Bot(_) | Origem::TrilhaD)
+        if (segue_documento || matches!(decisao, Decisao::PorRegra { .. }))
+            && de_bot
             && (mexe_em_spec || arquivos.iter().any(|a| a.caminho.ends_with(".rs")))
         {
             let diff = repo
@@ -818,136 +1310,75 @@ async fn rodar_dentro(
                 motivos
                     .extend(crate::eco::fontes(&corpo, &mudados).map(|m| format!("(F58.11) {m}")));
             }
-            if !motivos.is_empty() {
-                decisao = Decisao::PedirSim { motivos };
+            decisao = com_motivos(decisao, motivos);
+        }
+        if segue_documento {
+            let diff = if crate::excecoes::mudou(&arquivos) {
+                repo.contexto_revisao(pr).map(|(_, _, diff)| diff)
+            } else {
+                None
+            };
+            let mut motivos = conformidade::motivos_para_o_sim(&arquivos, diff.as_deref());
+            if escreveram.is_empty() {
+                motivos.push("os commits não dizem que modelo escreveu o PR, então não sei se outro o revisou".into());
             }
+            motivos.extend(outros_prs.iter().map(|n| {
+                format!(
+                    "a mesma conversa também fez o PR #{n}; a regra é uma conversa nova por tarefa"
+                )
+            }));
+            motivos.extend(conformidade::pede_sim_do_corpo(&corpo));
+            decisao = com_motivos(decisao, motivos);
+        }
+        let por_regra = matches!(decisao, Decisao::PorRegra { .. });
+        let revisado =
+            match revisor_codigo {
+                Some(rev) if por_regra || segue_documento => {
+                    match quem_se_revisaria(rev, &escreveram) {
+                    Some(m) => Some(revisao::DecisaoRevisao::Bloqueado {
+                        motivos: vec![format!(
+                            "o modelo que revisaria ({m}) é o mesmo que escreveu o PR; configure outro em `revisao_codigo`"
+                        )],
+                    }),
+                    None => Some(
+                        revisar_pr(
+                            forja, &*repo, avisos, rev, estado, cfg, pr, &arquivos, agora, &mut r,
+                        )
+                        .await,
+                    ),
+                }
+                }
+                _ => None,
+            };
+        if let Some(revisao::DecisaoRevisao::Bloqueado { motivos }) = revisado {
+            estado.sims.remove(&pr.numero);
+            let chave_bloq = format!("{}:{}:bloqueado", pr.numero, pr.sha);
+            if estado.avisar_uma_vez(chave_bloq) {
+                let texto = format!(
+                    "O PR #{} \"{}\" foi bloqueado na revisão dupla: {}.",
+                    pr.numero,
+                    pr.titulo,
+                    motivos.join("; ")
+                );
+                avisos
+                    .avisar(&Aviso::sim(texto.clone(), pr.numero, pr.sha.clone()))
+                    .await;
+                r.avisos.push(texto);
+            }
+            r.bloqueados_na_revisao.push(pr.numero);
+            continue;
+        }
+        if segue_documento && revisado.is_none() {
+            let motivo = "nenhum outro modelo revisou este PR, porque a revisão de código não está configurada (`revisao_codigo`)";
+            decisao = com_motivos(decisao, vec![motivo.into()]);
+            // O sim de antes não sabia disto: vale o que vier depois deste pedido.
+            estado.sims.remove(&pr.numero);
+        } else if tem_sim {
+            candidatos.push(pr.clone());
+            continue;
         }
         match decisao {
-            Decisao::PorRegra { .. } => {
-                if let Some(rev) = revisor_codigo {
-                    let (base, merge_base, diff) = repo.contexto_revisao(pr).unwrap_or_default();
-                    // F58.3: push que mexeu na superfície reabre achados já resolvidos.
-                    for m in
-                        crate::revisao::reabrir_por_superficie(estado, pr.numero, &pr.sha, &|de| {
-                            repo.arquivos_mudados(de, &pr.sha)
-                        })
-                    {
-                        tracing::info!("#{}: {m}", pr.numero);
-                    }
-                    let abertos = estado
-                        .achados_abertos
-                        .get(&pr.numero)
-                        .map(|m| m.iter().map(|(id, a)| (id.clone(), a.clone())).collect())
-                        .unwrap_or_default();
-                    // Lidas da base (master), não do head: um PR não afrouxa a própria revisão.
-                    let caminhos: Vec<&str> = arquivos.iter().map(|a| a.caminho.as_str()).collect();
-                    let instrucoes =
-                        crate::instrucoes::montar(&|c| repo.ler_no_commit(&base, c), &caminhos);
-                    // 48.4: regras da base, rodadas no código do head do PR.
-                    let sintaxe = match repo
-                        .ler_no_commit(&base, crate::sintaxe::ARQUIVO)
-                        .map(|t| crate::sintaxe::ler_toml(&t))
-                    {
-                        Some(Ok(regras)) => crate::sintaxe::rodar_em(
-                            &regras,
-                            &|c| repo.ler_no_commit(&pr.sha, c),
-                            &caminhos,
-                        ),
-                        Some(Err(e)) => {
-                            tracing::warn!("{} inválido: {e}", crate::sintaxe::ARQUIVO);
-                            Vec::new()
-                        }
-                        None => Vec::new(),
-                    };
-                    let pedido = PedidoRevisao {
-                        numero: pr.numero,
-                        titulo: pr.titulo.clone(),
-                        sha: pr.sha.clone(),
-                        base,
-                        merge_base,
-                        arvore: repo.arvore(&pr.sha).unwrap_or_default(),
-                        arquivos: arquivos.clone(),
-                        diff,
-                        abertos,
-                        instrucoes,
-                        // 54.7: o head lido para conferir âncoras e citações dos achados.
-                        conteudos: arquivos
-                            .iter()
-                            .filter_map(|a| {
-                                let t = repo.ler_no_commit(&pr.sha, &a.caminho)?;
-                                Some((a.caminho.clone(), t))
-                            })
-                            .collect(),
-                    };
-                    let hoje = dia(agora);
-                    let (mut decisao, mut reg) = revisao::revisar(
-                        Some(rev),
-                        &pedido,
-                        estado,
-                        cfg.teto_dia_usd,
-                        &hoje,
-                        agora,
-                    )
-                    .await;
-                    crate::sintaxe::juntar(&mut decisao, &mut reg, sintaxe);
-                    // F56.6: a prova da revisão fica no PR, para o check de CI conferir.
-                    if estado.avisar_uma_vez(format!("{}:{}:marcador", pr.numero, pr.sha)) {
-                        let caminhos: Vec<String> =
-                            arquivos.iter().map(|a| a.caminho.clone()).collect();
-                        let texto = crate::marcador::renderizar(&crate::marcador::de_registro(
-                            &reg, &caminhos,
-                        ));
-                        if let Err(e) = forja.comentar(pr.numero, &texto).await {
-                            tracing::warn!(
-                                "#{}: marcador de revisão não foi comentado: {e}",
-                                pr.numero
-                            );
-                        }
-                    }
-                    // F50.3/50.4: o laço da revisão ou uma contestação pede o Victor.
-                    if let Some(pergunta) = &reg.pergunta {
-                        if estado.avisar_uma_vez(format!("{}:{}:laco", pr.numero, pr.sha)) {
-                            let txt = format!(
-                                "A revisão do PR #{} \"{}\" precisa de você: {pergunta}.",
-                                pr.numero, pr.titulo
-                            );
-                            avisos.avisar(&Aviso::texto(txt.clone())).await;
-                            r.avisos.push(txt);
-                        }
-                    }
-                    if let Some(txt) = revisao::aviso_pulo(&reg, cfg.teto_dia_usd) {
-                        let chave_pulo = format!("{}:{}:pulo", pr.numero, pr.sha);
-                        if estado.avisar_uma_vez(chave_pulo) {
-                            avisos.avisar(&Aviso::texto(txt.clone())).await;
-                            r.avisos.push(txt);
-                            r.revisoes_puladas.push(pr.numero);
-                        }
-                    }
-                    match decisao {
-                        revisao::DecisaoRevisao::Liberado => {
-                            candidatos.push(pr.clone());
-                        }
-                        revisao::DecisaoRevisao::Bloqueado { motivos } => {
-                            let chave_bloq = format!("{}:{}:bloqueado", pr.numero, pr.sha);
-                            if estado.avisar_uma_vez(chave_bloq) {
-                                let texto = format!(
-                                    "O PR #{} \"{}\" foi bloqueado na revisão dupla: {}.",
-                                    pr.numero,
-                                    pr.titulo,
-                                    motivos.join("; ")
-                                );
-                                avisos
-                                    .avisar(&Aviso::sim(texto.clone(), pr.numero, pr.sha.clone()))
-                                    .await;
-                                r.avisos.push(texto);
-                            }
-                            r.bloqueados_na_revisao.push(pr.numero);
-                        }
-                    }
-                } else {
-                    candidatos.push(pr.clone());
-                }
-            }
+            Decisao::PorRegra { .. } => candidatos.push(pr.clone()),
             Decisao::PedirSim { motivos } => {
                 estado.pedidos.insert(
                     pr.numero,
@@ -1008,6 +1439,22 @@ async fn rodar_dentro(
             return r;
         }
     };
+    if let Some(rev) = revisor_codigo {
+        let mut seguem: Vec<Pr> = Vec::new();
+        for lote in candidatos.chunks(cfg.tamanho_lote.max(1)) {
+            if lote.len() < 2 {
+                seguem.extend_from_slice(lote);
+                continue;
+            }
+            seguem.extend(
+                revisar_lote(forja, repo, avisos, rev, lote, estado, cfg, agora, &mut r).await,
+            );
+        }
+        candidatos = seguem;
+    }
+    if candidatos.is_empty() {
+        return r;
+    }
     let saida = fila::processar(
         &candidatos,
         fila::Opcoes {
@@ -1070,10 +1517,23 @@ async fn rodar_dentro(
         return r;
     }
 
+    let trem = if saida.aprovados.len() > 1 {
+        repo.publicar_trem(&antes, &saida.aprovados)
+            .unwrap_or_else(|e| {
+                tracing::warn!(erro = %e, "trem não publicado, vai um a um");
+                None
+            })
+            .unwrap_or_default()
+    } else {
+        vec![]
+    };
     for pr in &saida.aprovados {
         let titulo = pr.titulo.clone();
         let mut sha = pr.sha.clone();
-        let mut resultado = forja.merge(pr.numero, &sha, &titulo).await;
+        let mut resultado = match trem.iter().find(|(n, _)| *n == pr.numero) {
+            Some((_, sha_merge)) => Ok(sha_merge.clone()),
+            None => forja.merge(pr.numero, &sha, &titulo).await,
+        };
         if matches!(
             resultado,
             Err(ErroForja::Recusou {
@@ -1124,17 +1584,30 @@ async fn rodar_dentro(
         match resultado {
             Ok(sha_merge) => {
                 r.mesclados.push(pr.numero);
+                if cfg.carimbar_no_merge && !crate::carimbo::e_carimbo(&pr.ramo) {
+                    estado.sem_carimbo.insert(pr.numero, pr.titulo.clone());
+                }
                 estado.sims.remove(&pr.numero);
                 estado.pedidos.remove(&pr.numero);
+                estado.vigias.remove(&pr.numero);
+                // Defeito 109: sem isto o painel pedia atenção para ele até a rodada seguinte.
+                if let Some(m) = estado.medidas.get_mut(&pr.numero) {
+                    m.saiu_em = Some(agora.to_string());
+                }
                 estado.merges.push(MergeFeito {
                     numero: pr.numero,
                     sha: sha_merge,
                     quando: agora.to_string(),
                     conferido: false,
+                    commit_do_ci: trem.last().map(|(_, sha)| sha.clone()),
+                    // Sem o ramo, a forja podia fechar o PR antes de ver que ele entrou.
+                    ramo_a_apagar: (!trem.is_empty()).then(|| pr.ramo.clone()),
                 });
-                if let Err(e) = forja.apagar_ramo(&pr.ramo).await {
-                    r.erros
-                        .push(format!("#{}: não apaguei o ramo: {e}", pr.numero));
+                if trem.is_empty() {
+                    if let Err(e) = forja.apagar_ramo(&pr.ramo).await {
+                        r.erros
+                            .push(format!("#{}: não apaguei o ramo: {e}", pr.numero));
+                    }
                 }
             }
             Err(e) => {
@@ -1153,7 +1626,7 @@ async fn rodar_dentro(
     }
 
     if cfg.carimbar_no_merge {
-        abrir_carimbo(forja, &*repo, &saida.aprovados, &mut r).await;
+        abrir_carimbo(forja, &*repo, estado, &mut r).await;
     }
     if !r.mesclados.is_empty() {
         let texto = r.texto();
@@ -1202,47 +1675,126 @@ async fn zero_run(
     None
 }
 
-/// 54.11: abre o PR de carimbo dos PRs que entraram nesta rodada (menos os próprios carimbos).
+/// 85.7: num conserto do próprio zylos, o motivo de o PR não ter provado que o teste novo pega o
+/// defeito. O resultado vale para o commit; uma prova que não rodou é tentada de novo no dia
+/// seguinte, porque cada uma compila o projeto duas vezes.
+async fn falta_a_prova_do_teste(
+    forja: &dyn Forja,
+    repo: &dyn Repositorio,
+    estado: &mut Estado,
+    cfg: &Config,
+    pr: &Pr,
+    agora: &str,
+) -> Option<String> {
+    if !cfg.exigir_prova_do_teste
+        || !pr.autor.eq_ignore_ascii_case(&cfg.login_zylos)
+        || !crate::reproducao::e_conserto(pr)
+    {
+        return None;
+    }
+    let base = format!("{}:{}:prova", pr.numero, pr.sha);
+    let provado = format!("{base}:provado");
+    let recusado = format!("{base}:recusado");
+    let nao_rodou = format!("{base}:nao-rodou:{}", dia(agora));
+    if estado.avisados.contains(&provado) {
+        return None;
+    }
+    if estado.avisados.contains(&recusado) {
+        return Some(
+            "o teste novo não provou que pega o defeito; espera um commit novo (85.7)".into(),
+        );
+    }
+    if estado.avisados.contains(&nao_rodou) {
+        return Some("a prova do teste não rodou hoje; tento de novo amanhã (85.7)".into());
+    }
+    if cfg.simular {
+        return Some("falta rodar a prova do teste (85.7)".into());
+    }
+    let (marca, motivo) = match repo.provar_teste(pr) {
+        Prova::Provado { testes } => {
+            tracing::info!(numero = pr.numero, ?testes, "o teste pega o defeito");
+            estado.avisados.insert(provado);
+            return None;
+        }
+        Prova::Recusado { motivo } => (recusado, format!("{motivo} (85.7)")),
+        Prova::NaoRodou { motivo } => (
+            nao_rodou,
+            format!("a prova do teste não rodou, e isso não conta como aprovada: {motivo} (85.7)"),
+        ),
+    };
+    estado.avisados.insert(marca);
+    let texto = format!("{motivo}\n\nO PR fica fora da fila até o teste novo falhar sem o conserto e passar com ele.");
+    let _ = crate::conversa::falar(forja, pr.numero, &cfg.logins_victor, &texto).await;
+    Some(motivo)
+}
+
+/// 54.11: abre o PR de carimbo dos PRs que entraram e ainda não têm um. Se não der, eles ficam
+/// em `estado.sem_carimbo` para a rodada seguinte (defeito 251).
 async fn abrir_carimbo(
     forja: &dyn Forja,
     repo: &dyn Repositorio,
-    aprovados: &[Pr],
+    estado: &mut Estado,
     r: &mut Relatorio,
 ) {
-    let prs: Vec<(u64, String)> = aprovados
-        .iter()
-        .filter(|p| r.mesclados.contains(&p.numero) && !crate::carimbo::e_carimbo(&p.ramo))
-        .map(|p| (p.numero, p.titulo.clone()))
-        .collect();
+    let mut prs: Vec<(u64, String)> = estado.sem_carimbo.clone().into_iter().collect();
     if prs.is_empty() {
         return;
     }
-    let ramo = match repo.carimbar(&prs) {
-        Ok(Some(ramo)) => ramo,
-        Ok(None) => return,
-        Err(e) => {
-            r.erros.push(format!("não publiquei o carimbo: {e}"));
-            return;
+    let mut feito = repo.carimbar(&prs);
+    if let Err(e) = &feito {
+        r.erros.push(erro_do_carimbo(&prs, e));
+        // Um PR antigo que nunca passa (recusado por vazamento, por exemplo) não segura os novos.
+        let total = prs.len();
+        prs.retain(|(n, _)| r.mesclados.contains(n));
+        if !prs.is_empty() && prs.len() < total {
+            feito = repo.carimbar(&prs);
+            if let Err(e) = &feito {
+                r.erros.push(erro_do_carimbo(&prs, e));
+            }
         }
-    };
-    let numeros: Vec<u64> = prs.iter().map(|p| p.0).collect();
-    // F58.3: o carimbo só mexe nesses arquivos, nenhum de superfície.
-    let tocados = [
-        "docs/TRACKRECORD.md".to_string(),
-        "CHANGELOG.md".to_string(),
-    ];
-    let corpo = crate::olhar::gerar(&tocados)
-        + &format!(
-        "Carimbo da fila (54.11): junta no fim do `docs/TRACKRECORD.md` os registros de `docs/trackrecord.d/` dos PRs {} e põe uma linha para cada um na seção \"Não lançado\" do `CHANGELOG.md`. Só mexe nesses arquivos.",
-        numeros.iter().map(|n| format!("#{n}")).collect::<Vec<_>>().join(", ")
-    );
-    match forja
-        .abrir_pr(&ramo, &crate::carimbo::titulo(&numeros), &corpo, false)
-        .await
-    {
-        Ok(n) => r.carimbo = Some(n),
-        Err(e) => r.erros.push(format!("não abri o PR de carimbo: {e}")),
     }
+    let Ok(feito) = feito else { return };
+    if let Some((ramo, arquivos)) = feito {
+        let numeros: Vec<u64> = prs.iter().map(|p| p.0).collect();
+        let titulo = crate::carimbo::titulo(&numeros);
+        let corpo = corpo_do_carimbo(&numeros, &arquivos);
+        match forja.abrir_pr(&ramo, &titulo, &corpo, false).await {
+            Ok(n) => r.carimbo = Some(n),
+            Err(e) => {
+                r.erros.push(format!("não abri o PR de carimbo: {e}"));
+                // O nome do ramo vem do master: se ele ficasse, a próxima tentativa seria recusada.
+                if let Err(e) = forja.apagar_ramo(&ramo).await {
+                    r.erros
+                        .push(format!("não apaguei o ramo do carimbo `{ramo}`: {e}"));
+                }
+                return;
+            }
+        }
+    }
+    for (n, _) in &prs {
+        estado.sem_carimbo.remove(n);
+    }
+}
+
+fn erro_do_carimbo(prs: &[(u64, String)], e: &ErroGit) -> String {
+    let lista: Vec<String> = prs.iter().map(|(n, _)| format!("#{n}")).collect();
+    format!(
+        "não publiquei o carimbo de {}; tento de novo na próxima rodada: {e}",
+        lista.join(", ")
+    )
+}
+
+/// O corpo do PR de carimbo, com plano, hash da evidência e risco (51.6, defeito 109), como
+/// todo PR que o zylos abre.
+fn corpo_do_carimbo(numeros: &[u64], arquivos: &[(String, String)]) -> String {
+    let tocados: Vec<String> = arquivos.iter().map(|(c, _)| c.clone()).collect();
+    let lista: Vec<String> = numeros.iter().map(|n| format!("#{n}")).collect();
+    crate::olhar::gerar(&tocados)
+        + &crate::auditavel::gerar_para(&crate::carimbo::titulo(numeros), arquivos)
+        + &format!(
+            "Carimbo da fila (54.11): junta no fim do `docs/TRACKRECORD.md` os registros de `docs/trackrecord.d/` dos PRs {} e põe uma linha para cada um na seção \"Não lançado\" do `CHANGELOG.md`. Só mexe nesses arquivos.",
+            lista.join(", ")
+        )
 }
 
 /// 54.12: uma vez por dia, avisa o teste mais instável do registro, para alguém corrigir a
@@ -1269,6 +1821,135 @@ async fn avisar_pior_instavel(
     Some((nome, vezes))
 }
 
+/// Marca do PR que quebra junto com outro neste commit.
+fn marca_do_lote(pr: &Pr) -> String {
+    format!("{}:{}:lote", pr.numero, pr.sha)
+}
+
+/// Revisão conjunta do lote (79.1), só quando dois PRs mexem no mesmo arquivo. Devolve quem
+/// segue para o teste: com defeito confirmado, o último PR envolvido fica para depois.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "portas e estado do ciclo, usados num só lugar"
+)]
+async fn revisar_lote(
+    forja: &dyn Forja,
+    repo: &mut dyn Repositorio,
+    avisos: &dyn Avisos,
+    rev: &dyn revisao::Revisor,
+    lote: &[Pr],
+    estado: &mut Estado,
+    cfg: &Config,
+    agora: &str,
+    r: &mut Relatorio,
+) -> Vec<Pr> {
+    let commits: Vec<String> = lote
+        .iter()
+        .map(|p| format!("{}:{}", p.numero, p.sha))
+        .collect();
+    let chave = format!("lote:{}:revisado", commits.join(","));
+    if estado.avisados.contains(&chave) {
+        return lote.to_vec();
+    }
+    let mut itens: Vec<PrDoLote> = Vec::new();
+    for pr in lote {
+        let arquivos = forja.arquivos(pr.numero).await;
+        let (Ok(arquivos), Some((_, _, diff))) = (arquivos, repo.contexto_revisao(pr)) else {
+            r.erros.push(format!(
+                "não li o PR #{} para a revisão conjunta; o lote segue sem ela",
+                pr.numero
+            ));
+            return lote.to_vec();
+        };
+        itens.push(PrDoLote {
+            pr: pr.clone(),
+            arquivos,
+            diff,
+        });
+    }
+    let mapa = revisao_lote::compartilhados(&itens, &cfg.arquivos_carimbo);
+    if mapa.is_empty() {
+        return lote.to_vec();
+    }
+    let mut conteudos: Vec<(String, String)> = Vec::new();
+    for (caminho, numeros) in &mapa {
+        for pr in lote.iter().filter(|p| numeros.contains(&p.numero)) {
+            // Sem texto: o PR apagou o arquivo; o diff já mostra isso.
+            if let Some(texto) = repo.ler_no_commit(&pr.sha, caminho) {
+                conteudos.push((caminho.clone(), texto));
+            }
+        }
+    }
+    let mut pedido = revisao_lote::montar_pedido(&itens, &mapa, &lote[0].base, conteudos);
+    // Os achados viram comentário público: vale a lista geral, lida da base.
+    pedido.proibidos = repo
+        .contexto_revisao(&lote[0])
+        .and_then(|(base, _, _)| repo.ler_no_commit(&base, revisao::PROIBIDOS))
+        .unwrap_or_default();
+    let achados =
+        match revisao_lote::revisar(rev, &pedido, estado, cfg.teto_dia_usd, &dia(agora)).await {
+            ResultadoLote::SemDefeito => {
+                estado.avisados.insert(chave);
+                return lote.to_vec();
+            }
+            ResultadoLote::NaoRevisado(motivo) => {
+                r.erros.push(format!(
+                    "a revisão conjunta do lote não foi feita: {motivo}"
+                ));
+                return lote.to_vec();
+            }
+            ResultadoLote::Defeitos(achados) => achados,
+        };
+    estado.avisados.insert(chave);
+
+    let com_defeito = |numero: &u64| {
+        achados
+            .iter()
+            .filter_map(|a| mapa.get(a.arquivo.as_deref()?))
+            .any(|numeros| numeros.contains(numero))
+    };
+    let envolvidos: Vec<&Pr> = lote.iter().filter(|p| com_defeito(&p.numero)).collect();
+    let nomes: Vec<String> = envolvidos
+        .iter()
+        .map(|p| format!("#{}", p.numero))
+        .collect();
+    let lista: Vec<String> = achados
+        .iter()
+        .map(|a| format!("- {}", crate::achados::resumo(a)))
+        .collect();
+    let texto = format!(
+        "Os PRs {} quebram quando entram juntos:\n\n{}\n\nCorrija todos os pontos num envio só.",
+        nomes.join(", "),
+        lista.join("\n")
+    );
+    if !cfg.simular {
+        for pr in &envolvidos {
+            if let Err(e) =
+                crate::conversa::falar(forja, pr.numero, &cfg.logins_victor, &texto).await
+            {
+                r.erros
+                    .push(format!("não comentei no PR #{}: {e}", pr.numero));
+            }
+        }
+        avisos.avisar(&Aviso::texto(texto)).await;
+    }
+    let fora = envolvidos
+        .last()
+        .filter(|p| !estado.tem_sim(p.numero, &p.sha))
+        .map(|p| (*p).clone());
+    if let Some(p) = &fora {
+        estado.avisados.insert(marca_do_lote(p));
+        r.fora_da_fila.push((
+            p.numero,
+            format!("quebra junto com outro PR do lote ({})", nomes.join(", ")),
+        ));
+    }
+    lote.iter()
+        .filter(|p| fora.as_ref().is_none_or(|f| f.numero != p.numero))
+        .cloned()
+        .collect()
+}
+
 /// Regra da árvore (54.11): o PR tinha um commit verde e o commit novo, feito em cima dele, só
 /// mexe em arquivos de carimbo. Então o verde vale para o commit novo.
 async fn so_carimbo(forja: &dyn Forja, estado: &Estado, cfg: &Config, pr: &Pr) -> bool {
@@ -1278,14 +1959,82 @@ async fn so_carimbo(forja: &dyn Forja, estado: &Estado, cfg: &Config, pr: &Pr) -
     if *antigo == pr.sha {
         return false;
     }
-    let carimbo = |a: &str| {
-        cfg.arquivos_carimbo
-            .iter()
-            .any(|c| a == c || (c.ends_with('/') && a.starts_with(c.as_str())))
-    };
+    let carimbo = |a: &str| crate::carimbo::arquivo_de_carimbo(a, &cfg.arquivos_carimbo);
     match forja.arquivos_entre(antigo, &pr.sha).await {
         Ok(Some(a)) => !a.is_empty() && a.iter().all(|x| carimbo(x)),
         _ => false,
+    }
+}
+
+/// 79.2: vigia os checks na fila sem começar; cancela e repete uma vez, depois avisa.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "portas e estado do ciclo, usados num só lugar"
+)]
+async fn vigiar_fila_do_ci(
+    forja: &dyn Forja,
+    avisos: &dyn Avisos,
+    estado: &mut Estado,
+    cfg: &Config,
+    numero: u64,
+    sha: &str,
+    checks: &[crate::modelo::Check],
+    agora: &str,
+    r: &mut Relatorio,
+) {
+    for grupo in crate::ci_parado::grupos(checks) {
+        let ja_repetida = match grupo.0 {
+            Some(e) => estado
+                .canceladas
+                .contains(&crate::ci_parado::chave(sha, Some(e))),
+            None => false,
+        };
+        match crate::ci_parado::passo(
+            &mut estado.ci_parado,
+            sha,
+            &grupo,
+            agora,
+            cfg.prazo_ci_fila_min,
+            ja_repetida,
+        ) {
+            crate::ci_parado::Passo::Esperar => {}
+            crate::ci_parado::Passo::Cancelar { execucao, nome } => {
+                if !cfg.simular {
+                    if let Err(e) = forja.cancelar(execucao).await {
+                        r.erros
+                            .push(format!("#{}: não cancelei o CI na fila: {e}", numero));
+                        continue;
+                    }
+                }
+                estado
+                    .canceladas
+                    .insert(crate::ci_parado::chave(sha, Some(execucao)));
+                r.ci_parado.push((
+                    numero,
+                    format!(
+                        "«{nome}» passou {} min na fila sem começar; cancelei e vou rodar de novo uma vez",
+                        cfg.prazo_ci_fila_min
+                    ),
+                ));
+            }
+            crate::ci_parado::Passo::Avisar { nome } => {
+                let chave = format!("{numero}:{sha}:ci-parado:{nome}");
+                if estado.avisar_uma_vez(chave) && !cfg.simular {
+                    let alvo = if numero == 0 {
+                        "master".to_string()
+                    } else {
+                        format!("#{numero}")
+                    };
+                    let texto = format!(
+                        "O CI do {alvo} não começou (check «{nome}» na fila há mais de {} min). Não é teste reprovado, é falta de máquina no GitHub/runner; nada entra sem ele.",
+                        cfg.prazo_ci_fila_min
+                    );
+                    avisos.avisar(&Aviso::texto(texto)).await;
+                }
+                r.ci_parado
+                    .push((numero, format!("{nome} não começou na fila")));
+            }
+        }
     }
 }
 
@@ -1297,6 +2046,7 @@ async fn congelar_se_master_vermelho(
     avisos: &dyn Avisos,
     estado: &mut Estado,
     cfg: &Config,
+    agora: &str,
     r: &mut Relatorio,
 ) {
     let Ok(sha) = forja.sha_principal().await else {
@@ -1308,6 +2058,7 @@ async fn congelar_se_master_vermelho(
     let mut motivo = None;
     match situacao(&checks) {
         SituacaoCi::Vermelho => {
+            let mut repetidas: BTreeSet<u64> = BTreeSet::new();
             for c in checks.iter().filter(|c| {
                 matches!(
                     c.estado,
@@ -1325,8 +2076,12 @@ async fn congelar_se_master_vermelho(
                         motivo = Some(format!("{}: {m}", c.nome));
                         break;
                     }
+                    // Um pedido repete todos os checks que falharam na execução.
                     Acao::RodarDeNovo { execucao, .. } => {
-                        if !cfg.simular && forja.rodar_de_novo(execucao).await.is_ok() {
+                        let repetida = repetidas.contains(&execucao)
+                            || (!cfg.simular && forja.rodar_de_novo(execucao).await.is_ok());
+                        if repetida {
+                            repetidas.insert(execucao);
                             estado.reruns.insert(chave);
                         }
                     }
@@ -1336,6 +2091,7 @@ async fn congelar_se_master_vermelho(
         }
         // Rodando: mantém como está até o CI do master terminar.
         SituacaoCi::Rodando | SituacaoCi::SemChecks => {
+            vigiar_fila_do_ci(forja, avisos, estado, cfg, 0, &sha, &checks, agora, r).await;
             if let Some(antigo) = &estado.congelada {
                 r.congelada = Some(format!("esperando o CI do master depois de {antigo}"));
             }
@@ -1369,7 +2125,7 @@ async fn congelar_se_master_vermelho(
 
 /// Corpo do PR de reversão (F58.3): como todo PR do zylos, começa pelo bloco "o que o Victor
 /// precisa olhar". Sem a lista de arquivos, o bloco pede a leitura do diff inteiro.
-fn corpo_da_reversao(numero: u64, sha: &str, mudados: Option<&[String]>) -> String {
+fn corpo_da_reversao(prs: &str, sha: &str, mudados: Option<&[String]>) -> String {
     let bloco = match mudados {
         Some(m) => crate::olhar::gerar(m),
         None => format!(
@@ -1379,7 +2135,7 @@ fn corpo_da_reversao(numero: u64, sha: &str, mudados: Option<&[String]>) -> Stri
         ),
     };
     format!(
-        "{bloco}O master ficou vermelho depois do merge do #{numero} ({sha}). Esta reversão desfaz aquele merge. Ela também só entra com o seu sim."
+        "{bloco}O master ficou vermelho depois do merge de {prs} ({sha}). Esta reversão desfaz isso. Ela também só entra com o seu sim."
     )
 }
 
@@ -1395,20 +2151,40 @@ async fn conferir_master(
     let pendentes: Vec<usize> = (0..estado.merges.len())
         .filter(|&i| !estado.merges[i].conferido)
         .collect();
+    let mut vistos: BTreeSet<String> = BTreeSet::new();
     for i in pendentes {
         let m = estado.merges[i].clone();
-        let checks = match forja.checks(&m.sha).await {
+        let commit = m.commit_do_ci.clone().unwrap_or_else(|| m.sha.clone());
+        if !vistos.insert(commit.clone()) {
+            continue;
+        }
+        // Um trem inteiro é conferido, e revertido, de uma vez.
+        let do_mesmo_ci =
+            |x: &MergeFeito| x.commit_do_ci.as_ref().unwrap_or(&x.sha) == &commit && !x.conferido;
+        let grupo: Vec<(u64, String)> = estado
+            .merges
+            .iter()
+            .filter(|x| do_mesmo_ci(x))
+            .map(|x| (x.numero, x.sha.clone()))
+            .collect();
+        let conferir = |merges: &mut Vec<MergeFeito>| {
+            merges
+                .iter_mut()
+                .filter(|x| do_mesmo_ci(x))
+                .for_each(|x| x.conferido = true)
+        };
+        let nomes: Vec<String> = grupo.iter().map(|(n, _)| format!("#{n}")).collect();
+        let nomes = nomes.join(", ");
+        let checks = match forja.checks(&commit).await {
             Ok(c) => c,
             Err(e) => {
-                r.erros.push(format!(
-                    "não li o CI do master depois do #{}: {e}",
-                    m.numero
-                ));
+                r.erros
+                    .push(format!("não li o CI do master depois de {nomes}: {e}"));
                 continue;
             }
         };
         match situacao(&checks) {
-            SituacaoCi::Verde => estado.merges[i].conferido = true,
+            SituacaoCi::Verde => conferir(&mut estado.merges),
             SituacaoCi::Rodando | SituacaoCi::SemChecks => {}
             SituacaoCi::Vermelho => {
                 // Falha passageira no master: roda de novo uma vez antes de reverter.
@@ -1420,7 +2196,7 @@ async fn conferir_master(
                     )
                 }) {
                     let log = forja.log_check(c).await.ok().flatten();
-                    let chave = ci::chave_rerun(&m.sha, c);
+                    let chave = ci::chave_rerun(&commit, c);
                     match ci::acao(
                         c,
                         &ci::classificar(c, log.as_deref()),
@@ -1443,31 +2219,30 @@ async fn conferir_master(
                     continue;
                 }
                 // Primeiro pai: vale para o squash da fila e para merge feito à mão.
-                let mudados = repo.arquivos_mudados(&format!("{}^1", m.sha), &m.sha);
-                match repo.reverter(&m.sha, m.numero) {
+                let mudados = repo.arquivos_mudados(&format!("{}^1", m.sha), &commit);
+                match repo.reverter(&grupo) {
                     Ok(ramo) => {
-                        let corpo = corpo_da_reversao(m.numero, &m.sha, mudados.as_deref());
+                        let corpo = corpo_da_reversao(&nomes, &commit, mudados.as_deref());
                         match forja
                             .abrir_pr(
                                 &ramo,
-                                &format!("Reverte #{}: o master ficou vermelho", m.numero),
+                                &format!("Reverte {nomes}: o master ficou vermelho"),
                                 &corpo,
                                 false,
                             )
                             .await
                         {
                             Ok(n) => {
-                                r.reversoes.push((m.numero, n));
-                                estado.merges[i].conferido = true;
+                                r.reversoes.extend(grupo.iter().map(|(m, _)| (*m, n)));
+                                estado.reversoes.insert(n);
+                                conferir(&mut estado.merges);
                             }
-                            Err(e) => r
-                                .erros
-                                .push(format!("não abri a reversão do #{}: {e}", m.numero)),
+                            Err(e) => r.erros.push(format!("não abri a reversão de {nomes}: {e}")),
                         }
                     }
                     Err(e) => r
                         .erros
-                        .push(format!("não preparei a reversão do #{}: {e}", m.numero)),
+                        .push(format!("não preparei a reversão de {nomes}: {e}")),
                 }
             }
         }
@@ -1520,6 +2295,9 @@ mod tests {
             carimbar_no_merge: false,
             triagem_diaria: false,
             exigir_reproducao: true,
+            exigir_prova_do_teste: true,
+            prazo_ci_fila_min: 120,
+            cuidar_issues: false,
         }
     }
 
@@ -1572,11 +2350,25 @@ mod tests {
         }
     }
 
+    #[test]
+    fn o_relatorio_conta_quem_ficou_de_fora() {
+        let r = Relatorio {
+            fora_da_fila: vec![(5, "ainda é rascunho".into())],
+            bloqueados_na_revisao: vec![6],
+            revisoes_puladas: vec![7],
+            ..Default::default()
+        };
+        let texto = r.texto();
+        for parte in ["#5", "ainda é rascunho", "bloqueou: #6", "#7"] {
+            assert!(texto.contains(parte), "{parte}: {texto}");
+        }
+    }
+
     impl Repositorio for RepoFalso {
         fn atualizar_ramo(&self, _pr: &Pr) -> Result<Atualizacao, ErroGit> {
             Ok(Atualizacao::JaEstava)
         }
-        fn reverter(&self, _sha: &str, _numero: u64) -> Result<String, ErroGit> {
+        fn reverter(&self, _m: &[(u64, String)]) -> Result<String, ErroGit> {
             Ok(String::new())
         }
         fn trechos_conflito(&self, _pr: &Pr) -> Result<String, ErroGit> {
@@ -1614,13 +2406,13 @@ mod tests {
             ".github/workflows/ci.yml".to_string(),
             "crates/a/src/lib.rs".to_string(),
         ];
-        let corpo = corpo_da_reversao(7, "abc123", Some(&mudados));
+        let corpo = corpo_da_reversao("#7", "abc123", Some(&mudados));
         assert!(
             crate::olhar::conferir(&corpo, &mudados, true).is_empty(),
             "{corpo}"
         );
         assert!(corpo.contains("ci.yml") && corpo.contains("#7"));
-        let corpo = corpo_da_reversao(9, "abc123", None);
+        let corpo = corpo_da_reversao("#9", "abc123", None);
         assert!(
             crate::olhar::conferir(&corpo, &[], true).is_empty(),
             "{corpo}"
@@ -1711,7 +2503,7 @@ mod testes_trem {
     use super::*;
     use crate::estado::Sim;
     use crate::forja::ErroForja;
-    use crate::modelo::{ArquivoMudado, Check};
+    use crate::modelo::{ArquivoMudado, Check, StatusArquivo};
     use std::collections::HashMap;
     use std::sync::Mutex;
 
@@ -1725,10 +2517,19 @@ mod testes_trem {
         arquivos: Vec<ArquivoMudado>,
         merges: Mutex<Vec<u64>>,
         comentarios: Mutex<Vec<(u64, String)>>,
+        cancelados: Mutex<Vec<u64>>,
+        repetidos: Mutex<Vec<u64>>,
+        corpo: String,
+        apagados: Mutex<Vec<String>>,
+        abertos: Mutex<Vec<String>>,
+        nao_abre: std::sync::atomic::AtomicBool,
     }
 
     #[async_trait]
     impl Forja for ForjaFalsa {
+        async fn corpo(&self, _n: u64) -> Result<Option<String>, ErroForja> {
+            Ok(Some(self.corpo.clone()))
+        }
         async fn prs_abertos(&self) -> Result<Vec<Pr>, ErroForja> {
             Ok(self.prs.clone())
         }
@@ -1744,7 +2545,12 @@ mod testes_trem {
         async fn log_check(&self, c: &Check) -> Result<Option<String>, ErroForja> {
             Ok(self.logs.get(&c.id).cloned())
         }
-        async fn rodar_de_novo(&self, _e: u64) -> Result<(), ErroForja> {
+        async fn rodar_de_novo(&self, e: u64) -> Result<(), ErroForja> {
+            self.repetidos.lock().unwrap().push(e);
+            Ok(())
+        }
+        async fn cancelar(&self, e: u64) -> Result<(), ErroForja> {
+            self.cancelados.lock().unwrap().push(e);
             Ok(())
         }
         async fn marcar_pronto(&self, _n: u64) -> Result<(), ErroForja> {
@@ -1758,10 +2564,15 @@ mod testes_trem {
             self.merges.lock().unwrap().push(n);
             Ok(format!("m{n}"))
         }
-        async fn apagar_ramo(&self, _r: &str) -> Result<(), ErroForja> {
+        async fn apagar_ramo(&self, r: &str) -> Result<(), ErroForja> {
+            self.apagados.lock().unwrap().push(r.into());
             Ok(())
         }
-        async fn abrir_pr(&self, _r: &str, _t: &str, _c: &str, _d: bool) -> Result<u64, ErroForja> {
+        async fn abrir_pr(&self, _r: &str, t: &str, _c: &str, _d: bool) -> Result<u64, ErroForja> {
+            if self.nao_abre.load(std::sync::atomic::Ordering::Relaxed) {
+                return Err(ErroForja::Resposta("fora do ar".into()));
+            }
+            self.abertos.lock().unwrap().push(t.into());
             Ok(0)
         }
         async fn sha_principal(&self) -> Result<String, ErroForja> {
@@ -1830,6 +2641,261 @@ mod testes_trem {
         }
     }
 
+    /// Bancada verde que publica o trem de uma vez só.
+    struct RepoTrem {
+        publica: bool,
+    }
+    impl Bancada for RepoTrem {
+        fn testar(&mut self, _p: &[Pr], _l: &[Pr]) -> fila::ResultadoTeste {
+            fila::ResultadoTeste::Verde
+        }
+    }
+    impl Repositorio for RepoTrem {
+        fn atualizar_ramo(&self, _pr: &Pr) -> Result<Atualizacao, ErroGit> {
+            Ok(Atualizacao::JaEstava)
+        }
+        fn reverter(&self, _m: &[(u64, String)]) -> Result<String, ErroGit> {
+            Ok(String::new())
+        }
+        fn trechos_conflito(&self, _pr: &Pr) -> Result<String, ErroGit> {
+            Ok(String::new())
+        }
+        fn publicar_trem(
+            &self,
+            _antes: &str,
+            prs: &[Pr],
+        ) -> Result<Option<Vec<(u64, String)>>, ErroGit> {
+            let merges = prs.iter().map(|p| (p.numero, format!("t{}", p.numero)));
+            Ok(self.publica.then(|| merges.collect()))
+        }
+    }
+
+    /// Defeito 111: cada PR do trem entrava num envio próprio e abria um CI no master.
+    #[tokio::test]
+    async fn trem_entra_num_envio_so_e_sem_ele_vai_um_a_um() {
+        for (publica, um_a_um) in [(true, vec![]), (false, vec![1, 2, 3, 4])] {
+            let prs: Vec<Pr> = (1..=4)
+                .map(|n| Pr {
+                    numero: n,
+                    ramo: format!("ramo-{n}"),
+                    ..pr1(&format!("s{n}"))
+                })
+                .collect();
+            let mut estado = Estado::default();
+            let mut forja = ForjaFalsa {
+                master: "m0".into(),
+                prs: prs.clone(),
+                ..Default::default()
+            };
+            for p in &prs {
+                forja.checks.insert(
+                    p.sha.clone(),
+                    vec![check(p.numero, "Clippy", EstadoCheck::Verde)],
+                );
+                let sim = Sim {
+                    numero: p.numero,
+                    sha: p.sha.clone(),
+                    canal: "cli".into(),
+                    quando: String::new(),
+                };
+                estado.sims.insert(p.numero, sim);
+            }
+            let mut repo = RepoTrem { publica };
+            let amb = Ambiente {
+                forja: &forja,
+                repo: &mut repo,
+                avisos: &SemAvisos,
+                investigador: &InvestigadorBasico,
+                revisor: &SemRevisor,
+                revisao: None,
+            };
+            let cfg = Config {
+                max_prs_por_autor: 9,
+                ..config()
+            };
+            let r = rodar(amb, &mut estado, &cfg, "2026-12-12T03:00:00Z").await;
+            assert_eq!(r.mesclados, [1, 2, 3, 4], "{:?}", r.erros);
+            assert_eq!(*forja.merges.lock().unwrap(), um_a_um);
+            let sha = if publica { "t4" } else { "m4" };
+            assert_eq!(estado.merges.last().unwrap().sha, sha);
+            assert!(estado.sims.is_empty());
+        }
+    }
+
+    /// Repositório verde que recusa o carimbo quando a lista tem um dos PRs de `recusa`.
+    struct RepoCarimbo {
+        recusa: Vec<u64>,
+    }
+    impl Bancada for RepoCarimbo {
+        fn testar(&mut self, _p: &[Pr], _l: &[Pr]) -> fila::ResultadoTeste {
+            fila::ResultadoTeste::Verde
+        }
+    }
+    impl Repositorio for RepoCarimbo {
+        fn atualizar_ramo(&self, _pr: &Pr) -> Result<Atualizacao, ErroGit> {
+            Ok(Atualizacao::JaEstava)
+        }
+        fn reverter(&self, _m: &[(u64, String)]) -> Result<String, ErroGit> {
+            Ok(String::new())
+        }
+        fn trechos_conflito(&self, _pr: &Pr) -> Result<String, ErroGit> {
+            Ok(String::new())
+        }
+        fn carimbar(
+            &self,
+            prs: &[(u64, String)],
+        ) -> Result<Option<crate::carimbo::RamoDeCarimbo>, ErroGit> {
+            if prs.iter().any(|(n, _)| self.recusa.contains(n)) {
+                return Err(ErroGit::Falhou {
+                    args: "publicar_ramo".into(),
+                    saida: "fora dos prefixos que a concessão permite".into(),
+                });
+            }
+            Ok(Some((crate::carimbo::ramo_do_carimbo("m0"), vec![])))
+        }
+    }
+
+    async fn rodada_com_carimbo(
+        f: &mut ForjaFalsa,
+        estado: &mut Estado,
+        recusa: &[u64],
+        entra: Option<u64>,
+    ) -> Relatorio {
+        f.prs = entra
+            .map(|numero| Pr {
+                numero,
+                titulo: format!("PR {numero}"),
+                ramo: format!("ramo-{numero}"),
+                ..pr1("p1")
+            })
+            .into_iter()
+            .collect();
+        if let Some(numero) = entra {
+            let sim = Sim {
+                numero,
+                sha: "p1".into(),
+                canal: "cli".into(),
+                quando: String::new(),
+            };
+            estado.sims.insert(numero, sim);
+        }
+        let amb = Ambiente {
+            forja: f,
+            repo: &mut RepoCarimbo {
+                recusa: recusa.to_vec(),
+            },
+            avisos: &SemAvisos,
+            investigador: &InvestigadorBasico,
+            revisor: &SemRevisor,
+            revisao: None,
+        };
+        let cfg = Config {
+            carimbar_no_merge: true,
+            ..config()
+        };
+        let r = rodar(amb, estado, &cfg, "2026-12-12T03:00:00Z").await;
+        assert_eq!(r.mesclados, Vec::from_iter(entra), "{:?}", r.erros);
+        r
+    }
+
+    /// Defeito 251: o PR cujo carimbo não saiu ficava para sempre fora do CHANGELOG.
+    #[tokio::test]
+    async fn carimbo_que_falhou_e_refeito_na_rodada_seguinte() {
+        let mut f = base();
+        let mut estado = Estado::default();
+        let r = rodada_com_carimbo(&mut f, &mut estado, &[31], Some(31)).await;
+        assert!(r.erros.iter().any(|e| e.contains("#31")), "{:?}", r.erros);
+        assert!(f.abertos.lock().unwrap().is_empty());
+
+        // Sem nada para juntar, a rodada seguinte refaz o carimbo, uma vez só.
+        for _ in 0..2 {
+            rodada_com_carimbo(&mut f, &mut estado, &[], None).await;
+        }
+        let um = ["carimbo: registro e CHANGELOG de #31"];
+        assert_eq!(*f.abertos.lock().unwrap(), um);
+        assert!(estado.sem_carimbo.is_empty());
+    }
+
+    #[tokio::test]
+    async fn carimbo_atrasado_vai_com_o_novo_e_nao_o_segura() {
+        for (recusa, titulo, sobra) in [
+            (vec![], "#31, #32", vec![]),
+            // O 31 nunca passa: o 32 sai sozinho e o 31 continua anotado.
+            (vec![31], "#32", vec![31]),
+        ] {
+            let mut f = base();
+            let mut estado = Estado::default();
+            rodada_com_carimbo(&mut f, &mut estado, &[31], Some(31)).await;
+            rodada_com_carimbo(&mut f, &mut estado, &recusa, Some(32)).await;
+            let esperado = format!("carimbo: registro e CHANGELOG de {titulo}");
+            assert_eq!(*f.abertos.lock().unwrap(), [esperado]);
+            assert_eq!(Vec::from_iter(estado.sem_carimbo.into_keys()), sobra);
+        }
+    }
+
+    #[tokio::test]
+    async fn pr_de_carimbo_que_nao_abriu_apaga_o_ramo_e_tenta_de_novo() {
+        let mut f = base();
+        let mut estado = Estado::default();
+        *f.nao_abre.get_mut() = true;
+        rodada_com_carimbo(&mut f, &mut estado, &[], Some(31)).await;
+        let ramo = crate::carimbo::ramo_do_carimbo("m0");
+        assert!(f.apagados.lock().unwrap().contains(&ramo));
+        assert!(estado.sem_carimbo.contains_key(&31));
+
+        *f.nao_abre.get_mut() = false;
+        rodada_com_carimbo(&mut f, &mut estado, &[], None).await;
+        assert_eq!(f.abertos.lock().unwrap().len(), 1);
+        assert!(estado.sem_carimbo.is_empty());
+    }
+
+    /// Só o último commit do trem tem CI: o resultado vale para todos, e o vermelho reverte tudo
+    /// num PR só.
+    #[tokio::test]
+    async fn trem_e_conferido_pelo_ci_do_ultimo_commit() {
+        for (estado_ci, reversoes) in [
+            (EstadoCheck::Verde, vec![]),
+            (EstadoCheck::Vermelho, vec![(1, 0), (2, 0)]),
+        ] {
+            let mut forja = ForjaFalsa {
+                master: "t2".into(),
+                ..Default::default()
+            };
+            forja
+                .checks
+                .insert("t2".into(), vec![check(9, "Testes", estado_ci)]);
+            forja.logs.insert(
+                9,
+                "test x ... FAILED\ntest result: FAILED. 3 passed; 1 failed".into(),
+            );
+            let entrou = |n: u64| MergeFeito {
+                numero: n,
+                sha: format!("t{n}"),
+                quando: String::new(),
+                conferido: false,
+                commit_do_ci: Some("t2".into()),
+                ramo_a_apagar: None,
+            };
+            let mut estado = Estado {
+                merges: vec![entrou(1), entrou(2)],
+                ..Default::default()
+            };
+            let mut r = Relatorio::default();
+            for _ in 0..2 {
+                conferir_master(
+                    &forja,
+                    &mut RepoTrem { publica: true },
+                    &mut estado,
+                    &config(),
+                    &mut r,
+                )
+                .await;
+            }
+            assert_eq!(r.reversoes, reversoes, "{r:?}");
+            assert!(estado.merges.iter().all(|m| m.conferido));
+        }
+    }
+
     struct RepoVerde;
     impl Bancada for RepoVerde {
         fn testar(&mut self, _p: &[Pr], _l: &[Pr]) -> fila::ResultadoTeste {
@@ -1840,7 +2906,7 @@ mod testes_trem {
         fn atualizar_ramo(&self, _pr: &Pr) -> Result<Atualizacao, ErroGit> {
             Ok(Atualizacao::JaEstava)
         }
-        fn reverter(&self, _s: &str, _n: u64) -> Result<String, ErroGit> {
+        fn reverter(&self, _m: &[(u64, String)]) -> Result<String, ErroGit> {
             Ok(String::new())
         }
         fn trechos_conflito(&self, _pr: &Pr) -> Result<String, ErroGit> {
@@ -1889,6 +2955,9 @@ mod testes_trem {
             carimbar_no_merge: false,
             triagem_diaria: false,
             exigir_reproducao: true,
+            exigir_prova_do_teste: true,
+            prazo_ci_fila_min: 120,
+            cuidar_issues: false,
         }
     }
 
@@ -1907,6 +2976,15 @@ mod testes_trem {
     }
 
     async fn rodada(f: &ForjaFalsa, estado: &mut Estado, av: &AvisosFalsos) -> Relatorio {
+        rodada_em(f, estado, av, "2026-12-12T03:00:00Z").await
+    }
+
+    async fn rodada_em(
+        f: &ForjaFalsa,
+        estado: &mut Estado,
+        av: &AvisosFalsos,
+        agora: &str,
+    ) -> Relatorio {
         let mut repo = RepoVerde;
         let amb = Ambiente {
             forja: f,
@@ -1916,7 +2994,7 @@ mod testes_trem {
             revisor: &SemRevisor,
             revisao: None,
         };
-        rodar(amb, estado, &config(), "2026-12-12T03:00:00Z").await
+        rodar(amb, estado, &config(), agora).await
     }
 
     fn base() -> ForjaFalsa {
@@ -1936,6 +3014,33 @@ mod testes_trem {
         f
     }
 
+    /// 42.17: quem edita o registro compartilhado direto recebe o aviso da fila, uma vez só.
+    #[tokio::test]
+    async fn editar_o_trackrecord_direto_recebe_o_aviso_da_fila() {
+        let mut f = base();
+        let n = f.prs[0].numero;
+        f.arquivos = vec![ArquivoMudado {
+            caminho: crate::licoes::REGISTRO_COMPARTILHADO.into(),
+            status: StatusArquivo::Modificado,
+            adicionadas: 1,
+            removidas: 0,
+        }];
+        let (mut e, av) = (Estado::default(), AvisosFalsos::default());
+        let certo = format!("docs/trackrecord.d/{n}.md");
+        let r = rodada(&f, &mut e, &av).await;
+        assert!(
+            r.avisos.iter().any(|a| a.contains(&certo)),
+            "{:?}",
+            r.avisos
+        );
+        let r = rodada(&f, &mut e, &av).await;
+        assert!(
+            !r.avisos.iter().any(|a| a.contains(&certo)),
+            "{:?}",
+            r.avisos
+        );
+    }
+
     /// Repositório verde que devolve um diff fixo para a revisão e o anti-eco.
     struct RepoComDiff(String);
     impl Bancada for RepoComDiff {
@@ -1947,7 +3052,7 @@ mod testes_trem {
         fn atualizar_ramo(&self, _pr: &Pr) -> Result<Atualizacao, ErroGit> {
             Ok(Atualizacao::JaEstava)
         }
-        fn reverter(&self, _s: &str, _n: u64) -> Result<String, ErroGit> {
+        fn reverter(&self, _m: &[(u64, String)]) -> Result<String, ErroGit> {
             Ok(String::new())
         }
         fn trechos_conflito(&self, _pr: &Pr) -> Result<String, ErroGit> {
@@ -1956,6 +3061,463 @@ mod testes_trem {
         fn contexto_revisao(&self, _pr: &Pr) -> Option<(String, String, String)> {
             Some(("b".into(), "mb".into(), self.0.clone()))
         }
+    }
+
+    /// Três modelos que aprovam; o terceiro só existe com `terceiro`, e responde o que ele diz.
+    struct TresRevisores {
+        terceiro: Option<&'static str>,
+    }
+
+    #[async_trait]
+    impl revisao::Revisor for TresRevisores {
+        fn modelo(&self, papel: revisao::Papel) -> String {
+            match papel {
+                revisao::Papel::Autor => "gpt-6-astra".into(),
+                revisao::Papel::Auditor => "claude-opus-5-6".into(),
+                revisao::Papel::Terceiro => "z-ai/glm-5.3".into(),
+            }
+        }
+        fn tem_terceiro(&self) -> bool {
+            self.terceiro.is_some()
+        }
+        fn custo_estimado(&self, _papel: revisao::Papel) -> f64 {
+            0.0
+        }
+        async fn parecer(
+            &self,
+            papel: revisao::Papel,
+            _pedido: &PedidoRevisao,
+        ) -> (revisao::Parecer, f64) {
+            let achados = match papel {
+                revisao::Papel::Terceiro => self.terceiro.unwrap_or_default(),
+                _ => "",
+            };
+            let resposta = format!(r#"{{"revisado":true,"achados":[{achados}]}}"#);
+            let leitura = crate::achados::ler_resposta(&resposta, crate::achados::Fim::Completo);
+            let parecer = revisao::Parecer::de_leitura(papel, self.modelo(papel), leitura);
+            (parecer, 0.0)
+        }
+    }
+
+    /// Repositório que tem o documento de conceitos: commits escritos por `modelo`, e `vazou` é o
+    /// que a conferência de segredos acha.
+    struct RepoComRegras {
+        modelo: &'static str,
+        vazou: &'static str,
+    }
+    impl Bancada for RepoComRegras {
+        fn testar(&mut self, _p: &[Pr], _l: &[Pr]) -> fila::ResultadoTeste {
+            fila::ResultadoTeste::Verde
+        }
+    }
+    impl Repositorio for RepoComRegras {
+        fn atualizar_ramo(&self, _pr: &Pr) -> Result<Atualizacao, ErroGit> {
+            Ok(Atualizacao::JaEstava)
+        }
+        fn reverter(&self, _m: &[(u64, String)]) -> Result<String, ErroGit> {
+            Ok(String::new())
+        }
+        fn trechos_conflito(&self, _pr: &Pr) -> Result<String, ErroGit> {
+            Ok(String::new())
+        }
+        fn contexto_revisao(&self, _pr: &Pr) -> Option<(String, String, String)> {
+            Some(("b".into(), "mb".into(), "+x\n".into()))
+        }
+        fn ler_no_commit(&self, _sha: &str, caminho: &str) -> Option<String> {
+            (caminho == conformidade::DOCUMENTO).then(|| "regras".into())
+        }
+        fn mensagens(&self, _pr: &Pr) -> Result<String, ErroGit> {
+            Ok(format!("muda x\n\nExecucao: 1\nModelo: {}\n", self.modelo))
+        }
+        fn vazamentos(&self, _pr: &Pr) -> Result<String, ErroGit> {
+            Ok(self.vazou.into())
+        }
+    }
+
+    const LIMPO: RepoComRegras = RepoComRegras {
+        modelo: "deepseek-ai/DeepSeek-V4.1",
+        vazou: "",
+    };
+
+    /// PR de bot em ordem: bloco "o que olhar" no corpo e registro no diff.
+    fn forja_de_bot() -> ForjaFalsa {
+        let mut f = base();
+        f.prs[0].autor = "zylos-bot".into();
+        f.corpo = crate::olhar::gerar(&[]);
+        f.arquivos = vec![
+            ArquivoMudado {
+                caminho: "docs/trackrecord.d/1.md".into(),
+                adicionadas: 1,
+                removidas: 0,
+                status: StatusArquivo::Adicionado,
+            },
+            ArquivoMudado {
+                caminho: "src/a.rs".into(),
+                adicionadas: 1,
+                removidas: 0,
+                status: StatusArquivo::Modificado,
+            },
+        ];
+        f
+    }
+
+    async fn rodada_com_regras(
+        f: &ForjaFalsa,
+        mut repo: RepoComRegras,
+        rev: Option<&dyn revisao::Revisor>,
+        estado: &mut Estado,
+    ) -> Relatorio {
+        let mut cfg = config();
+        cfg.regras = vec![RegraAutoMerge {
+            nome: "tudo".into(),
+            caminhos: vec!["**".into()],
+            max_linhas: None,
+            origens: vec![],
+            aprovada_em: "2026-12-01".into(),
+        }];
+        let amb = Ambiente {
+            forja: f,
+            repo: &mut repo,
+            avisos: &AvisosFalsos::default(),
+            investigador: &InvestigadorBasico,
+            revisor: &SemRevisor,
+            revisao: rev,
+        };
+        rodar(amb, estado, &cfg, "2026-12-13T03:00:00Z").await
+    }
+
+    #[tokio::test]
+    async fn pr_de_bot_com_segredo_ou_sem_registro_fica_fora_mesmo_com_o_sim() {
+        let revisores = TresRevisores { terceiro: None };
+        let com_chave = RepoComRegras {
+            vazou: "a.md:1 segredo ghp_***",
+            ..LIMPO
+        };
+        let r = rodada_com_regras(
+            &forja_de_bot(),
+            com_chave,
+            Some(&revisores),
+            &mut com_sim("p1"),
+        )
+        .await;
+        assert!(r.mesclados.is_empty());
+        assert!(r.fora_da_fila[0].1.contains("a.md:1 segredo"), "{r:?}");
+
+        let mut sem_registro = forja_de_bot();
+        sem_registro.arquivos.remove(0);
+        let r = rodada_com_regras(&sem_registro, LIMPO, Some(&revisores), &mut com_sim("p1")).await;
+        assert!(r.mesclados.is_empty());
+        assert!(r.fora_da_fila[0].1.contains("docs/trackrecord.d/"), "{r:?}");
+
+        // Com o login da pessoa e outro nome de ramo, a marca nos commits diz que é de bot.
+        sem_registro.prs[0].autor = "dono".into();
+        let r = rodada_com_regras(&sem_registro, LIMPO, Some(&revisores), &mut com_sim("p1")).await;
+        assert!(r.fora_da_fila[0].1.contains("docs/trackrecord.d/"), "{r:?}");
+    }
+
+    /// O que o bot deixou marcado no corpo do PR (como o simplificador que falhou) pede o sim.
+    #[tokio::test]
+    async fn marca_no_corpo_do_pr_pede_o_sim() {
+        let revisores = TresRevisores { terceiro: None };
+        let mut f = forja_de_bot();
+        f.corpo += &conformidade::marcar_pede_sim(&["o simplificador falhou".into()]);
+        let r = rodada_com_regras(&f, LIMPO, Some(&revisores), &mut Estado::default()).await;
+        assert!(r.mesclados.is_empty(), "{r:?}");
+        assert!(
+            r.esperando_sim[0].1[0].contains("simplificador falhou"),
+            "{r:?}"
+        );
+    }
+
+    /// A exceção de fase segura, sozinha, um PR que sem ela entra por regra (o de
+    /// `pr_de_bot_so_entra_revisado_por_outro_modelo`).
+    #[tokio::test]
+    async fn excecao_de_fase_segura_sozinha_o_pr_que_entraria_por_regra() {
+        let revisores = TresRevisores { terceiro: None };
+        let mut f = forja_de_bot();
+        f.arquivos.push(ArquivoMudado {
+            caminho: "docs/deriva/trackrecord-base.txt".into(),
+            adicionadas: 1,
+            removidas: 0,
+            status: StatusArquivo::Modificado,
+        });
+        let r = rodada_com_regras(&f, LIMPO, Some(&revisores), &mut Estado::default()).await;
+        assert!(r.mesclados.is_empty(), "{r:?}");
+        let motivos = &r.esperando_sim[0].1;
+        assert_eq!(motivos.len(), 1, "{r:?}");
+        assert!(motivos[0].contains("só fecha fase com auditoria"), "{r:?}");
+    }
+
+    /// Um PR barrado por falta de registro já conta: a mesma conversa não abre outro sem o sim.
+    #[tokio::test]
+    async fn segundo_pr_da_mesma_conversa_pede_o_sim() {
+        let revisores = TresRevisores { terceiro: None };
+        let mut estado = Estado::default();
+        let mut barrado = forja_de_bot();
+        barrado.arquivos.remove(0);
+        barrado.prs[0].numero = 7;
+        let r = rodada_com_regras(&barrado, LIMPO, Some(&revisores), &mut estado).await;
+        assert_eq!(r.fora_da_fila[0].0, 7, "{r:?}");
+
+        let r = rodada_com_regras(&forja_de_bot(), LIMPO, Some(&revisores), &mut estado).await;
+        assert!(r.mesclados.is_empty(), "{r:?}");
+        assert!(r.esperando_sim[0].1[0].contains("PR #7"), "{r:?}");
+    }
+
+    #[tokio::test]
+    async fn pr_de_bot_so_entra_revisado_por_outro_modelo() {
+        let revisores = TresRevisores { terceiro: None };
+        let r = rodada_com_regras(
+            &forja_de_bot(),
+            LIMPO,
+            Some(&revisores),
+            &mut Estado::default(),
+        )
+        .await;
+        assert_eq!(r.mesclados, [1], "{r:?}");
+
+        // O modelo que escreveu não revisa o próprio trabalho.
+        let mesmo = RepoComRegras {
+            modelo: "claude-opus-5-6[1m]",
+            ..LIMPO
+        };
+        let r = rodada_com_regras(
+            &forja_de_bot(),
+            mesmo,
+            Some(&revisores),
+            &mut Estado::default(),
+        )
+        .await;
+        assert_eq!(r.bloqueados_na_revisao, [1], "{r:?}");
+
+        // Sem saber quem escreveu, a revisão limpa não basta.
+        let anonimo = RepoComRegras {
+            modelo: "",
+            ..LIMPO
+        };
+        let r = rodada_com_regras(
+            &forja_de_bot(),
+            anonimo,
+            Some(&revisores),
+            &mut Estado::default(),
+        )
+        .await;
+        assert!(
+            r.esperando_sim[0].1[0].contains("que modelo escreveu"),
+            "{r:?}"
+        );
+    }
+
+    /// Sem revisor configurado nada entra por regra, e o sim dado antes de a pessoa saber disso
+    /// não vale; o que ela dá depois do pedido vale.
+    #[tokio::test]
+    async fn sem_revisor_o_sim_so_vale_depois_de_a_pessoa_saber() {
+        let mut estado = com_sim("p1");
+        let r = rodada_com_regras(&forja_de_bot(), LIMPO, None, &mut estado).await;
+        assert!(r.mesclados.is_empty());
+        assert!(
+            r.esperando_sim[0].1[0].contains("nenhum outro modelo revisou"),
+            "{r:?}"
+        );
+
+        estado.sims = com_sim("p1").sims;
+        let r = rodada_com_regras(&forja_de_bot(), LIMPO, None, &mut estado).await;
+        assert_eq!(r.mesclados, [1], "{r:?}");
+    }
+
+    /// D.10 (defeito 106): o rascunho de melhoria do zylos espera três revisões limpas ou o sim.
+    #[tokio::test]
+    async fn rascunho_de_melhoria_so_sai_com_tres_revisoes_limpas_ou_o_sim() {
+        let rodada = |corpo: &'static str, terceiro: Option<&'static str>, sim: bool| async move {
+            let mut forja = base();
+            forja.prs[0].rascunho = true;
+            forja.prs[0].autor = "zylos-bot".into();
+            forja.corpo = corpo.into();
+            let mut estado = Estado::default();
+            if sim {
+                estado.sims.insert(
+                    1,
+                    crate::estado::Sim {
+                        numero: 1,
+                        canal: "cli".into(),
+                        sha: "p1".into(),
+                        quando: "2026-12-13T02:00:00Z".into(),
+                    },
+                );
+            }
+            let amb = Ambiente {
+                forja: &forja,
+                repo: &mut RepoComDiff("+x\n".into()),
+                avisos: &AvisosFalsos::default(),
+                investigador: &InvestigadorBasico,
+                revisor: &SemRevisor,
+                revisao: Some(&TresRevisores { terceiro }),
+            };
+            let r = rodar(amb, &mut estado, &config(), "2026-12-13T03:00:00Z").await;
+            let motivo = r.fora_da_fila.first().map(|f| f.1.clone());
+            (r.marcados_prontos, motivo.unwrap_or_default())
+        };
+        const MELHORIA: &str = "Conserta o relógio.\n\nMelhoria: abc123";
+        const ERRO: &str = r#"{"gravidade":"maior","texto":"apaga o arquivo errado"}"#;
+        assert_eq!(rodada(MELHORIA, Some(""), false).await.0, [1]);
+        let (prontos, motivo) = rodada(MELHORIA, None, false).await;
+        assert!(
+            prontos.is_empty() && motivo.contains("modelo_terceiro"),
+            "{motivo}"
+        );
+        let (prontos, motivo) = rodada(MELHORIA, Some(ERRO), false).await;
+        assert!(
+            prontos.is_empty() && motivo.contains("apontou problema"),
+            "{motivo}"
+        );
+        assert_eq!(rodada(MELHORIA, Some(ERRO), true).await.0, [1]);
+        assert_eq!(rodada("Outro PR do zylos.", None, false).await.0, [1]);
+    }
+
+    /// Aprova cada PR sozinho e dá `resposta` na revisão de lote (número 0), que conta.
+    struct RevisorDeLote {
+        resposta: String,
+        lotes: Mutex<u32>,
+    }
+
+    #[async_trait]
+    impl revisao::Revisor for RevisorDeLote {
+        fn modelo(&self, papel: revisao::Papel) -> String {
+            match papel {
+                revisao::Papel::Autor => "gpt-6-astra".into(),
+                revisao::Papel::Auditor => "claude-opus-5-6".into(),
+                revisao::Papel::Terceiro => "z-ai/glm-5.3".into(),
+            }
+        }
+        fn custo_estimado(&self, _papel: revisao::Papel) -> f64 {
+            0.0
+        }
+        async fn parecer(
+            &self,
+            papel: revisao::Papel,
+            pedido: &PedidoRevisao,
+        ) -> (revisao::Parecer, f64) {
+            let mut resposta = r#"{"revisado":true,"achados":[]}"#;
+            if pedido.numero == 0 {
+                *self.lotes.lock().unwrap() += 1;
+                resposta = &self.resposta;
+            }
+            let leitura = crate::achados::ler_resposta(resposta, crate::achados::Fim::Completo);
+            let parecer = revisao::Parecer::de_leitura(papel, self.modelo(papel), leitura);
+            (parecer, 0.0)
+        }
+    }
+
+    /// Dois PRs que entram por regra e mexem no mesmo `arquivo`; na revisão do lote, os dois
+    /// modelos apontam `evidencia` nele.
+    struct CasoDeLote {
+        forja: ForjaFalsa,
+        revisor: RevisorDeLote,
+        avisos: AvisosFalsos,
+        estado: Estado,
+    }
+
+    impl CasoDeLote {
+        fn novo(arquivo: &str, evidencia: &str) -> Self {
+            let mut forja = base();
+            forja.prs.push(Pr {
+                numero: 2,
+                ramo: "ramo-2".into(),
+                criado_em: "2026-12-12T01:00:00Z".into(),
+                ..pr1("p2")
+            });
+            forja
+                .checks
+                .insert("p2".into(), vec![check(3, "Testes", EstadoCheck::Verde)]);
+            forja
+                .logs
+                .insert(3, "test result: ok. 7 passed; 0 failed".into());
+            forja.arquivos = vec![ArquivoMudado {
+                caminho: arquivo.into(),
+                adicionadas: 1,
+                removidas: 0,
+                status: crate::modelo::StatusArquivo::Modificado,
+            }];
+            let achado = format!(
+                r#"{{"gravidade":"maior","arquivo":"{arquivo}","linha":1,"evidencia":"{evidencia}","texto":"os dois criam a mesma função"}}"#
+            );
+            Self {
+                forja,
+                revisor: RevisorDeLote {
+                    resposta: format!(r#"{{"revisado":true,"achados":[{achado}]}}"#),
+                    lotes: Mutex::new(0),
+                },
+                avisos: AvisosFalsos::default(),
+                estado: Estado::default(),
+            }
+        }
+
+        async fn rodar(&mut self) -> Relatorio {
+            let caminho = &self.forja.arquivos[0].caminho;
+            let mut repo = RepoComDiff(format!(
+                "diff --git a/{caminho} b/{caminho}\n@@ -0,0 +1 @@\n+fn nova() {{}}\n"
+            ));
+            let mut cfg = config();
+            cfg.regras = vec![RegraAutoMerge {
+                nome: "tudo".into(),
+                caminhos: vec!["**".into()],
+                max_linhas: None,
+                origens: vec![],
+                aprovada_em: "2026-12-13".into(),
+            }];
+            let amb = Ambiente {
+                forja: &self.forja,
+                repo: &mut repo,
+                avisos: &self.avisos,
+                investigador: &InvestigadorBasico,
+                revisor: &SemRevisor,
+                revisao: Some(&self.revisor),
+            };
+            rodar(amb, &mut self.estado, &cfg, "2026-12-13T03:00:00Z").await
+        }
+
+        fn mesclados(&self) -> Vec<u64> {
+            self.forja.merges.lock().unwrap().clone()
+        }
+    }
+
+    #[tokio::test]
+    async fn prs_que_quebram_juntos_nao_entram_juntos() {
+        let mut caso = CasoDeLote::novo("src/lib.rs", "fn nova() {}");
+        let r = caso.rodar().await;
+        assert_eq!(caso.mesclados(), [1], "{r:?}");
+        assert!(r.fora_da_fila.iter().any(|(n, _)| *n == 2), "{r:?}");
+        let comentarios = caso.forja.comentarios.lock().unwrap().clone();
+        for numero in [1, 2] {
+            assert!(
+                comentarios
+                    .iter()
+                    .any(|(n, t)| *n == numero && t.contains("os dois criam a mesma função")),
+                "{comentarios:?}"
+            );
+        }
+        assert_eq!(*caso.revisor.lotes.lock().unwrap(), 2);
+        // Mesmo commit: o segundo continua de fora e nada é revisado de novo.
+        caso.forja.prs.remove(0);
+        let r = caso.rodar().await;
+        assert_eq!(caso.mesclados(), [1], "{r:?}");
+        assert_eq!(*caso.revisor.lotes.lock().unwrap(), 2);
+    }
+
+    #[tokio::test]
+    async fn achado_do_lote_sem_evidencia_no_codigo_nao_segura_ninguem() {
+        let mut caso = CasoDeLote::novo("src/lib.rs", "fn inventada() {}");
+        let r = caso.rodar().await;
+        assert_eq!(caso.mesclados(), [1, 2], "{r:?}");
+        assert_eq!(*caso.revisor.lotes.lock().unwrap(), 2);
+    }
+
+    #[tokio::test]
+    async fn lote_sem_codigo_em_comum_nao_gasta_revisao() {
+        let mut caso = CasoDeLote::novo("CHANGELOG.md", "fn nova() {}");
+        let r = caso.rodar().await;
+        assert_eq!(caso.mesclados(), [1, 2], "{r:?}");
+        assert_eq!(*caso.revisor.lotes.lock().unwrap(), 0);
     }
 
     async fn rodada_de_bot(diff: &str) -> Relatorio {
@@ -2009,13 +3571,30 @@ mod testes_trem {
     async fn caminho_feliz_entra() {
         let f = base();
         let mut e = com_sim("p1");
+        // Defeito 108: o #1 entra nesta rodada e o #9 já não está aberto.
+        e.vigiar(1, "2027-01-01T00:00:00Z", true);
+        e.vigiar(9, "2027-01-01T00:00:00Z", false);
         let r = rodada(&f, &mut e, &AvisosFalsos::default()).await;
         assert_eq!(r.mesclados, vec![1]);
         assert!(r.congelada.is_none());
+        assert!(e.vigias.is_empty(), "{:?}", e.vigias);
+        // Defeito 109: o que entrou não pede mais atenção no painel.
+        let mut medida = e.medidas[&1].clone();
+        medida.risco = crate::auditavel::Risco::Alto;
+        assert!(crate::auditavel::avisos(&[(1, medida)].into(), "2026-12-13T03:00:00Z").is_empty());
     }
 
-    /// Repositório verde que devolve a reprodução gravada (54.16).
-    struct RepoComReproducao(Option<String>);
+    #[test]
+    fn corpo_do_carimbo_traz_plano_hash_e_risco() {
+        let arquivos = [("CHANGELOG.md".to_string(), "novo".to_string())];
+        let corpo = corpo_do_carimbo(&[7, 8], &arquivos);
+        let bloco = crate::auditavel::ler(&corpo).expect("bloco completo");
+        assert_eq!(bloco.plano, "carimbo: registro e CHANGELOG de #7, #8");
+        assert_eq!(bloco.hash, crate::auditavel::hash_evidencia(&arquivos));
+    }
+
+    /// Repositório verde que devolve a reprodução gravada (54.16) e a prova do teste (85.7).
+    struct RepoComReproducao(Option<String>, Prova, std::cell::Cell<u32>);
     impl Bancada for RepoComReproducao {
         fn testar(&mut self, _p: &[Pr], _l: &[Pr]) -> fila::ResultadoTeste {
             fila::ResultadoTeste::Verde
@@ -2025,7 +3604,7 @@ mod testes_trem {
         fn atualizar_ramo(&self, _pr: &Pr) -> Result<Atualizacao, ErroGit> {
             Ok(Atualizacao::JaEstava)
         }
-        fn reverter(&self, _s: &str, _n: u64) -> Result<String, ErroGit> {
+        fn reverter(&self, _m: &[(u64, String)]) -> Result<String, ErroGit> {
             Ok(String::new())
         }
         fn trechos_conflito(&self, _pr: &Pr) -> Result<String, ErroGit> {
@@ -2035,6 +3614,10 @@ mod testes_trem {
             (caminho == ".zylos/reproducao/fix-pid.json")
                 .then(|| self.0.clone())
                 .flatten()
+        }
+        fn provar_teste(&self, _pr: &Pr) -> Prova {
+            self.2.set(self.2.get() + 1);
+            self.1.clone()
         }
     }
 
@@ -2046,7 +3629,8 @@ mod testes_trem {
         let quatro = r#"{"antes":[{"comando":"c","codigo":1},{"comando":"c","codigo":1}],
                          "depois":[{"comando":"c","codigo":0},{"comando":"c","codigo":0}]}"#;
         for (registro, barra) in [(None, true), (Some(quatro.to_string()), false)] {
-            let mut repo = RepoComReproducao(registro);
+            let provado = Prova::Provado { testes: vec![] };
+            let mut repo = RepoComReproducao(registro, provado, Default::default());
             let amb = Ambiente {
                 forja: &f,
                 repo: &mut repo,
@@ -2058,6 +3642,45 @@ mod testes_trem {
             let r = rodar(amb, &mut com_sim("p1"), &config(), "2026-12-12T03:00:00Z").await;
             let barrado = r.ci_vermelho.iter().any(|(_, m)| m.contains("54.16"));
             assert_eq!(barrado, barra, "{r:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn conserto_so_entra_com_a_prova_de_que_o_teste_pega_o_defeito() {
+        let quatro = r#"{"antes":[{"comando":"c","codigo":1},{"comando":"c","codigo":1}],
+                         "depois":[{"comando":"c","codigo":0},{"comando":"c","codigo":0}]}"#;
+        let m = || String::from("motivo");
+        // (prova, entra na fila, quantas vezes roda em duas rodadas no mesmo dia e uma no outro)
+        let casos = [
+            (Prova::Provado { testes: vec![] }, true, 1),
+            (Prova::Recusado { motivo: m() }, false, 1),
+            (Prova::NaoRodou { motivo: m() }, false, 2),
+        ];
+        for (prova, entra, vezes) in casos {
+            let mut f = base();
+            f.prs[0].autor = "zylos-bot".into();
+            f.prs[0].ramo = "fix/pid".into();
+            let mut repo = RepoComReproducao(Some(quatro.into()), prova, Default::default());
+            // Sem o sim, um PR provado fica aberto e volta a cada rodada.
+            let mut e = Estado::default();
+            for agora in [
+                "2026-12-12T03:00:00Z",
+                "2026-12-12T04:00:00Z",
+                "2026-12-13T03:00:00Z",
+            ] {
+                let amb = Ambiente {
+                    forja: &f,
+                    repo: &mut repo,
+                    avisos: &AvisosFalsos::default(),
+                    investigador: &InvestigadorBasico,
+                    revisor: &SemRevisor,
+                    revisao: None,
+                };
+                let r = rodar(amb, &mut e, &config(), agora).await;
+                let barrado = r.ci_vermelho.iter().any(|(_, m)| m.contains("85.7"));
+                assert_eq!(barrado, !entra, "{r:?}");
+            }
+            assert_eq!(repo.2.get(), vezes);
         }
     }
 
@@ -2184,6 +3807,52 @@ mod testes_trem {
     }
 
     #[tokio::test]
+    async fn ci_na_fila_cancela_repete_e_avisa() {
+        let mut f = base();
+        f.checks
+            .insert("p1".into(), vec![check(2, "Testes", EstadoCheck::NaFila)]);
+        let mut e = com_sim("p1");
+        let av = AvisosFalsos::default();
+        let r = rodada_em(&f, &mut e, &av, "2026-12-12T03:00:00Z").await;
+        assert!(r.ci_vermelho.is_empty());
+        assert!(r.mesclados.is_empty());
+        assert!(f.cancelados.lock().unwrap().is_empty());
+        let r = rodada_em(&f, &mut e, &av, "2026-12-12T05:01:00Z").await;
+        assert!(r.ci_vermelho.is_empty());
+        assert_eq!(*f.cancelados.lock().unwrap(), vec![102]);
+        assert_eq!(r.ci_parado.len(), 1);
+        // Check cancelado: repete uma vez.
+        f.checks.insert(
+            "p1".into(),
+            vec![check(2, "Testes", EstadoCheck::Cancelado)],
+        );
+        let r = rodada_em(&f, &mut e, &av, "2026-12-12T05:06:00Z").await;
+        assert!(r.ci_vermelho.is_empty());
+        assert_eq!(*f.repetidos.lock().unwrap(), vec![102]);
+        // Check novo (id maior, mesma execução) na fila: não cancela de novo.
+        let novo = Check {
+            execucao: Some(102),
+            ..check(3, "Testes", EstadoCheck::NaFila)
+        };
+        f.checks.insert("p1".into(), vec![novo]);
+        let r = rodada_em(&f, &mut e, &av, "2026-12-12T05:10:00Z").await;
+        assert!(r.ci_vermelho.is_empty());
+        assert_eq!(*f.cancelados.lock().unwrap(), vec![102]);
+        // Vencido de novo: avisa.
+        let r = rodada_em(&f, &mut e, &av, "2026-12-12T07:11:00Z").await;
+        assert!(r.ci_vermelho.is_empty());
+        assert_eq!(av.0.lock().unwrap().len(), 1);
+        assert!(av.0.lock().unwrap()[0].contains("não começou"));
+        // Nada novo depois.
+        let r = rodada_em(&f, &mut e, &av, "2026-12-12T09:30:00Z").await;
+        assert!(r.ci_vermelho.is_empty());
+        assert!(r.mesclados.is_empty());
+        assert_eq!(*f.cancelados.lock().unwrap(), vec![102]);
+        assert_eq!(*f.repetidos.lock().unwrap(), vec![102]);
+        assert_eq!(av.0.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
     async fn codigo_novo_espera_o_ci() {
         let mut f = base();
         let mut e = Estado::default();
@@ -2226,7 +3895,7 @@ mod testes_trem {
         fn atualizar_ramo(&self, _pr: &Pr) -> Result<Atualizacao, ErroGit> {
             Ok(Atualizacao::JaEstava)
         }
-        fn reverter(&self, _s: &str, _n: u64) -> Result<String, ErroGit> {
+        fn reverter(&self, _m: &[(u64, String)]) -> Result<String, ErroGit> {
             Ok(String::new())
         }
         fn trechos_conflito(&self, _pr: &Pr) -> Result<String, ErroGit> {

@@ -21,6 +21,10 @@ const TEMPO_LOGIN: Duration = Duration::from_secs(5 * 60);
 /// Renova quando faltam menos que isto para vencer.
 const FOLGA_S: i64 = 60;
 
+/// A ficha do zylos (93.10), em `docs/oauth/zylos.json`. O endereço dela é o `client_id` nos
+/// servidores que leem a ficha em vez de registrar o cliente; os dois têm de ser iguais.
+pub const FICHA_DO_ZYLOS: &str = "https://vmcosta01.github.io/zylos-next/oauth/zylos.json";
+
 /// Tokens de um servidor, com o que é preciso para renovar.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Tokens {
@@ -34,7 +38,7 @@ pub struct Tokens {
     pub client_id: String,
     #[serde(default)]
     pub client_secret: Option<String>,
-    /// URL canônica do servidor MCP (o `resource` dos pedidos).
+    /// URL canônica do servidor MCP (o `resource` dos pedidos); vazia no login direto.
     pub recurso: String,
     #[serde(default)]
     pub escopo: Option<String>,
@@ -87,7 +91,11 @@ pub struct Metadados {
     pub authorization_endpoint: String,
     pub token_endpoint: String,
     pub registration_endpoint: Option<String>,
+    /// O servidor aceita o endereço de uma ficha como `client_id`.
+    pub aceita_ficha: bool,
     pub escopos: Vec<String>,
+    /// O emissor dos metadados: a volta que trouxer outro é recusada (RFC 9207).
+    pub issuer: Option<String>,
 }
 
 fn agora() -> i64 {
@@ -229,6 +237,42 @@ pub fn estado_aleatorio() -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b)
 }
 
+/// Código de confirmação de 6 caracteres, sem os que se confundem (0/O, 1/I/L).
+fn codigo_confirmacao() -> String {
+    use rand::Rng;
+    const ALFABETO: &[u8] = b"ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+    let mut r = rand::thread_rng();
+    (0..6)
+        .map(|_| ALFABETO[r.gen_range(0..ALFABETO.len())] as char)
+        .collect()
+}
+
+/// Compara ignorando maiúsculas e espaços, sem parar na primeira letra diferente. O tamanho
+/// do código não é segredo.
+fn confirmacao_confere(esperado: &str, dado: &str) -> bool {
+    let dado: String = dado
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .flat_map(char::to_uppercase)
+        .collect();
+    if dado.len() != esperado.len() {
+        return false;
+    }
+    dado.bytes()
+        .zip(esperado.bytes())
+        .fold(0u8, |dif, (a, b)| dif | (a ^ b))
+        == 0
+}
+
+/// Escapa o mínimo para texto dentro de HTML.
+fn escapar_html(texto: &str) -> String {
+    texto
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
 /// O `resource_metadata="..."` do cabeçalho `WWW-Authenticate`, se vier.
 pub fn metadados_do_cabecalho(www_authenticate: &str) -> Option<String> {
     // O nome do parâmetro tem de começar no início ou depois de espaço/vírgula (não vale
@@ -314,7 +358,10 @@ pub async fn descobrir(
             break;
         }
     }
-    let recurso = recurso.ok_or("o servidor MCP não publica os metadados do recurso protegido")?;
+    // Servidor que segue a versão 2025-03-26 do MCP (o da Atlassian) não publica o recurso: nela
+    // o servidor de autorização é a própria origem do MCP.
+    let recurso = recurso
+        .unwrap_or_else(|| json!({"authorization_servers": [mcp.origin().ascii_serialization()]}));
     let emissor = recurso["authorization_servers"][0]
         .as_str()
         .ok_or("os metadados do recurso não dizem o servidor de autorização")?;
@@ -369,7 +416,9 @@ pub async fn descobrir(
         authorization_endpoint,
         token_endpoint,
         registration_endpoint,
+        aceita_ficha: meta["client_id_metadata_document_supported"] == true,
         escopos,
+        issuer: campo("issuer"),
     })
 }
 
@@ -384,6 +433,8 @@ pub async fn registrar(
         .post(registration_endpoint)
         .json(&json!({
             "client_name": "zylos",
+            // Sem isto vale "web", e há servidor que recusa a volta para o próprio computador.
+            "application_type": "native",
             "redirect_uris": [redirect_uri],
             "grant_types": ["authorization_code", "refresh_token"],
             "response_types": ["code"],
@@ -442,8 +493,10 @@ pub fn url_autorizacao(
             .append_pair("redirect_uri", redirect_uri)
             .append_pair("code_challenge", desafio)
             .append_pair("code_challenge_method", "S256")
-            .append_pair("state", estado)
-            .append_pair("resource", recurso);
+            .append_pair("state", estado);
+        if !recurso.is_empty() {
+            q.append_pair("resource", recurso);
+        }
         if let Some(e) = escopo.filter(|e| !e.is_empty()) {
             q.append_pair("scope", e);
         }
@@ -500,8 +553,10 @@ pub async fn trocar_codigo(
         ("redirect_uri", redirect_uri),
         ("client_id", client_id),
         ("code_verifier", verificador),
-        ("resource", recurso),
     ];
+    if !recurso.is_empty() {
+        form.push(("resource", recurso));
+    }
     if let Some(s) = client_secret {
         form.push(("client_secret", s));
     }
@@ -528,8 +583,10 @@ pub async fn renovar(cliente: &reqwest::Client, t: &Tokens) -> Result<Tokens, St
         ("grant_type", "refresh_token"),
         ("refresh_token", refresh),
         ("client_id", t.client_id.as_str()),
-        ("resource", t.recurso.as_str()),
     ];
+    if !t.recurso.is_empty() {
+        form.push(("resource", t.recurso.as_str()));
+    }
     if let Some(s) = &t.client_secret {
         form.push(("client_secret", s.as_str()));
     }
@@ -615,36 +672,92 @@ impl Folga for Option<i64> {
     }
 }
 
-/// Lê um pedido HTTP mínimo e devolve o caminho com a consulta (`/callback?code=...`).
-async fn ler_pedido(s: &mut tokio::net::TcpStream) -> Option<String> {
-    let mut buf = vec![0u8; 8192];
-    let mut n = 0;
-    while n < buf.len() {
-        let lidos = tokio::time::timeout(Duration::from_secs(10), s.read(&mut buf[n..]))
-            .await
-            .ok()?
-            .ok()?;
-        if lidos == 0 {
-            break;
+/// Um pedido HTTP mínimo: método, caminho com a consulta e corpo (só POST).
+struct Pedido {
+    metodo: String,
+    alvo: String,
+    corpo: String,
+}
+
+/// Lê um pedido HTTP mínimo. O prazo é total (cabeçalho e corpo): uma conexão parada não
+/// segura o login.
+async fn ler_pedido(s: &mut tokio::net::TcpStream) -> Option<Pedido> {
+    tokio::time::timeout(Duration::from_secs(10), ler_pedido_sem_prazo(s))
+        .await
+        .ok()?
+}
+
+async fn ler_pedido_sem_prazo(s: &mut tokio::net::TcpStream) -> Option<Pedido> {
+    const MAX_CORPO: usize = 4096;
+    let mut buf = Vec::with_capacity(1024);
+    let fim_cabecalho = loop {
+        if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+            break i + 4;
         }
-        n += lidos;
-        if buf[..n].windows(4).any(|w| w == b"\r\n\r\n") {
-            break;
+        if buf.len() > 8192 || s.read_buf(&mut buf).await.ok()? == 0 {
+            return None;
+        }
+    };
+    let cabecalho = String::from_utf8_lossy(&buf[..fim_cabecalho]).into_owned();
+    let mut linhas = cabecalho.lines();
+    let mut partes = linhas.next()?.split(' ');
+    let metodo = partes.next()?.to_string();
+    let alvo = partes.next()?.to_string();
+    let tamanho: usize = linhas
+        .filter_map(|l| l.split_once(':'))
+        .find(|(nome, _)| nome.eq_ignore_ascii_case("content-length"))
+        .and_then(|(_, valor)| valor.trim().parse().ok())
+        .unwrap_or(0);
+    if tamanho > MAX_CORPO {
+        return None;
+    }
+    let fim = fim_cabecalho + tamanho;
+    while buf.len() < fim {
+        if s.read_buf(&mut buf).await.ok()? == 0 {
+            return None;
         }
     }
-    let texto = String::from_utf8_lossy(&buf[..n]);
-    let linha = texto.lines().next()?;
-    let mut partes = linha.split(' ');
-    (partes.next()? == "GET").then_some(())?;
-    partes.next().map(str::to_string)
+    let corpo = String::from_utf8_lossy(&buf[fim_cabecalho..fim]).into_owned();
+    Some(Pedido {
+        metodo,
+        alvo,
+        corpo,
+    })
+}
+
+/// Formulário de confirmação. O `state` vai num campo escondido; o `code`, não vai.
+fn formulario_confirmacao(estado: &str, errou: bool) -> String {
+    let aviso = if errou {
+        "<p>O código não confere. Tente de novo.</p>"
+    } else {
+        ""
+    };
+    format!(
+        "<p>Digite o código de confirmação que o zylos mostrou.</p>{aviso}\
+         <form method=\"post\" action=\"/callback\">\
+         <input type=\"hidden\" name=\"state\" value=\"{}\">\
+         <input name=\"confirmacao\" autocomplete=\"off\" autofocus>\
+         <button>Confirmar</button></form>",
+        escapar_html(estado)
+    )
 }
 
 async fn responder_html(s: &mut tokio::net::TcpStream, status: &str, texto: &str) {
+    responder_corpo(s, status, &format!("<p>{}</p>", escapar_html(texto))).await;
+}
+
+/// `conteudo` já é HTML: quem chama escapa o que veio de fora.
+async fn responder_corpo(s: &mut tokio::net::TcpStream, status: &str, conteudo: &str) {
     let corpo = format!(
-        "<!doctype html><html lang=\"pt-BR\"><meta charset=\"utf-8\"><title>zylos</title><body style=\"font-family:sans-serif;padding:2em\"><p>{texto}</p></body></html>"
+        "<!doctype html><html lang=\"pt-BR\"><meta charset=\"utf-8\"><title>zylos</title>\
+         <body style=\"font-family:sans-serif;padding:2em\">{conteudo}</body></html>"
     );
     let r = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{corpo}",
+        "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\n\
+         Content-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\n\
+         Referrer-Policy: no-referrer\r\nX-Frame-Options: DENY\r\n\
+         Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; \
+         form-action 'self'; frame-ancestors 'none'\r\n\r\n{corpo}",
         corpo.len()
     );
     let _ = s.write_all(r.as_bytes()).await;
@@ -658,15 +771,12 @@ pub async fn entrar(
     url_mcp: &str,
     opcoes: &OpcoesLogin,
     abrir: impl Fn(&str),
+    mostrar_codigo: impl Fn(&str),
 ) -> Result<Tokens, String> {
     nome_valido(servidor)?;
     // O token iria depois em texto aberto: servidor MCP remoto só por https.
     endpoint_seguro(url_mcp)?;
-    let cliente = reqwest::Client::builder()
-        .timeout(Duration::from_secs(30))
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .map_err(|e| e.to_string())?;
+    let cliente = cliente_do_login()?;
     let recurso = recurso_canonico(url_mcp)?;
     let r = cliente
         .post(url_mcp)
@@ -694,6 +804,29 @@ pub async fn entrar(
         .and_then(|v| v.to_str().ok())
         .map(str::to_string);
     let meta = descobrir(&cliente, url_mcp, www.as_deref()).await?;
+    entrar_em(servidor, &meta, &recurso, opcoes, abrir, mostrar_codigo).await
+}
+
+pub(crate) fn cliente_do_login() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .timeout(Duration::from_secs(30))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|e| e.to_string())
+}
+
+/// O login num servidor de autorização já conhecido. `recurso` vazio = não é um servidor MCP.
+pub async fn entrar_em(
+    servidor: &str,
+    meta: &Metadados,
+    recurso: &str,
+    opcoes: &OpcoesLogin,
+    abrir: impl Fn(&str),
+    mostrar_codigo: impl Fn(&str),
+) -> Result<Tokens, String> {
+    nome_valido(servidor)?;
+    let cliente = cliente_do_login()?;
+    let client_id = opcoes.client_id.as_deref().filter(|c| !c.is_empty());
     let ouvinte = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .map_err(|e| format!("não abri a porta local para a volta do login: {e}"))?;
@@ -703,6 +836,7 @@ pub async fn entrar(
         Some(c) => (c.to_string(), opcoes.client_secret.clone()),
         None => match &meta.registration_endpoint {
             Some(reg) => registrar(&cliente, reg, &redirect_uri).await?,
+            None if meta.aceita_ficha => (FICHA_DO_ZYLOS.to_string(), None),
             None => {
                 return Err(format!(
                     "o servidor de autorização de {servidor} não aceita registro automático: \
@@ -713,6 +847,8 @@ pub async fn entrar(
     };
     let (verificador, desafio) = pkce();
     let estado = estado_aleatorio();
+    let confirmacao = codigo_confirmacao();
+    mostrar_codigo(&confirmacao);
     let escopos = if opcoes.escopos.is_empty() {
         &meta.escopos
     } else {
@@ -720,24 +856,27 @@ pub async fn entrar(
     };
     let escopo = (!escopos.is_empty()).then(|| escopos.join(" "));
     abrir(&url_autorizacao(
-        &meta,
+        meta,
         &client_id,
         &redirect_uri,
         &desafio,
         &estado,
-        &recurso,
+        recurso,
         escopo.as_deref(),
         &opcoes.extras,
     ));
     let codigo = tokio::time::timeout(TEMPO_LOGIN, async {
+        // O primeiro `code` que chega vale; o POST só conclui com o código certo.
+        let mut codigo_oauth: Option<String> = None;
+        let mut tentativas = 0u32;
         loop {
             let Ok((mut s, _)) = ouvinte.accept().await else {
                 continue;
             };
-            let Some(alvo) = ler_pedido(&mut s).await else {
+            let Some(pedido) = ler_pedido(&mut s).await else {
                 continue;
             };
-            let Ok(u) = url::Url::parse(&format!("http://127.0.0.1{alvo}")) else {
+            let Ok(u) = url::Url::parse(&format!("http://127.0.0.1{}", pedido.alvo)) else {
                 responder_html(&mut s, "400 Bad Request", "Pedido estranho.").await;
                 continue;
             };
@@ -745,48 +884,87 @@ pub async fn entrar(
                 responder_html(&mut s, "404 Not Found", "Nada aqui.").await;
                 continue;
             }
-            let q: std::collections::HashMap<String, String> =
-                u.query_pairs().into_owned().collect();
+            // A volta do servidor traz os campos na URL; o formulário, no corpo.
+            let q: std::collections::HashMap<String, String> = match pedido.metodo.as_str() {
+                "GET" => u.query_pairs().into_owned().collect(),
+                "POST" => url::form_urlencoded::parse(pedido.corpo.as_bytes())
+                    .into_owned()
+                    .collect(),
+                _ => {
+                    responder_html(&mut s, "405 Method Not Allowed", "Método não aceito.").await;
+                    continue;
+                }
+            };
             if q.get("state").map(String::as_str) != Some(estado.as_str()) {
-                // Outra página batendo na porta local não derruba o login: só a volta com o
-                // `state` certo conta.
+                // Outra página batendo na porta local não derruba o login nem gasta tentativa:
+                // só conta o pedido com o `state` certo.
                 responder_html(&mut s, "400 Bad Request", "O login não confere.").await;
                 continue;
             }
-            if let Some(e) = q.get("error") {
+            if pedido.metodo == "GET" {
+                // RFC 9207: a volta que diz o emissor tem de dizer o que foi descoberto.
+                if let (Some(esperado), Some(iss)) = (&meta.issuer, q.get("iss")) {
+                    if iss != esperado {
+                        responder_html(&mut s, "400 Bad Request", "O login não confere.").await;
+                        return Err("a volta do login veio de outro emissor".to_string());
+                    }
+                }
+                if let Some(e) = q.get("error") {
+                    responder_html(
+                        &mut s,
+                        "200 OK",
+                        "O login foi recusado. Pode fechar esta aba.",
+                    )
+                    .await;
+                    let e: String = e.chars().filter(|c| !c.is_control()).take(100).collect();
+                    return Err(format!("o servidor de autorização recusou: {e}"));
+                }
+                let Some(c) = q.get("code") else {
+                    responder_html(&mut s, "400 Bad Request", "Faltou o código.").await;
+                    return Err("a volta do login não trouxe o código".to_string());
+                };
+                codigo_oauth.get_or_insert_with(|| c.clone());
+                responder_corpo(&mut s, "200 OK", &formulario_confirmacao(&estado, false)).await;
+                continue;
+            }
+            let Some(codigo) = &codigo_oauth else {
+                responder_html(&mut s, "400 Bad Request", "Confirme depois da volta.").await;
+                continue;
+            };
+            let dado = q.get("confirmacao").map_or("", String::as_str);
+            if confirmacao_confere(&confirmacao, dado) {
                 responder_html(
                     &mut s,
                     "200 OK",
-                    "O login foi recusado. Pode fechar esta aba.",
+                    "Pronto, login feito. Pode fechar esta aba.",
                 )
                 .await;
-                let e: String = e.chars().filter(|c| !c.is_control()).take(100).collect();
-                return Err(format!("o servidor de autorização recusou: {e}"));
+                return Ok(codigo.clone());
             }
-            let Some(c) = q.get("code").cloned() else {
-                responder_html(&mut s, "400 Bad Request", "Faltou o código.").await;
-                return Err("a volta do login não trouxe o código".to_string());
-            };
-            responder_html(
-                &mut s,
-                "200 OK",
-                "Pronto, login feito. Pode fechar esta aba.",
-            )
-            .await;
-            return Ok(c);
+            tentativas += 1;
+            if tentativas >= 5 {
+                responder_html(
+                    &mut s,
+                    "200 OK",
+                    "Muitas tentativas erradas. O login foi encerrado.",
+                )
+                .await;
+                return Err("o código de confirmação não conferiu em 5 tentativas".to_string());
+            }
+            responder_corpo(&mut s, "200 OK", &formulario_confirmacao(&estado, true)).await;
         }
     })
     .await
     .map_err(|_| "o login não terminou em 5 minutos".to_string())??;
     let tokens = trocar_codigo(
         &cliente,
-        &meta,
+        meta,
         &client_id,
         client_secret.as_deref(),
         &codigo,
         &verificador,
         &redirect_uri,
-        &recurso,
+        recurso,
     )
     .await?;
     gravar(servidor, &tokens)?;
@@ -814,6 +992,17 @@ mod tests {
             "https://exemplo.com"
         );
         assert!(recurso_canonico("nada").is_err());
+    }
+
+    /// Quem lê a ficha recusa se o endereço dentro dela não for o mesmo de onde ela veio. A porta
+    /// da volta não conta (RFC 8252), por isso a ficha não traz nenhuma.
+    #[test]
+    fn ficha_publicada_e_a_do_client_id() {
+        let ficha: Value =
+            serde_json::from_str(include_str!("../../../docs/oauth/zylos.json")).unwrap();
+        assert_eq!(ficha["client_id"], FICHA_DO_ZYLOS);
+        assert_eq!(ficha["redirect_uris"], json!(["http://127.0.0.1/callback"]));
+        assert_eq!(ficha["token_endpoint_auth_method"], "none");
     }
 
     #[test]
@@ -908,7 +1097,9 @@ mod tests {
             authorization_endpoint: "https://a/authorize?x=1".into(),
             token_endpoint: "https://a/token".into(),
             registration_endpoint: None,
+            aceita_ficha: false,
             escopos: vec![],
+            issuer: None,
         };
         let u = url::Url::parse(&url_autorizacao(
             &m,
@@ -1084,9 +1275,13 @@ mod tests {
         *est.base.lock().unwrap() = base.clone();
         tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
 
-        // O "navegador": segue o redirecionamento do /authorize até a volta local.
+        // O "navegador": segue o redirecionamento do /authorize até a volta local,
+        // confere que o login ainda não terminou e manda o POST com o código.
+        let codigo = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+        let codigo_navegador = codigo.clone();
         let abrir = |url: &str| {
             let url = url.to_string();
+            let codigo = codigo_navegador.clone();
             tokio::spawn(async move {
                 let c = reqwest::Client::builder()
                     .redirect(reqwest::redirect::Policy::none())
@@ -1096,12 +1291,40 @@ mod tests {
                 let destino = r.headers()["location"].to_str().unwrap().to_string();
                 let r = c.get(&destino).send().await.unwrap();
                 assert!(r.status().is_success());
+                let texto = r.text().await.unwrap();
+                assert!(texto.contains("name=\"confirmacao\""), "{texto}");
+                assert!(!texto.contains("codigo1"), "o code não vai na página");
+                // O login ainda não terminou: o código do terminal é o que falta.
+                let codigo = codigo.lock().unwrap().clone();
+                assert!(!codigo.is_empty());
+                let u = url::Url::parse(&destino).unwrap();
+                let state = u
+                    .query_pairs()
+                    .find(|(k, _)| k == "state")
+                    .map(|(_, v)| v.into_owned())
+                    .unwrap();
+                let r = c
+                    .post(u.join("/callback").unwrap())
+                    .form(&[("state", state.as_str()), ("confirmacao", codigo.as_str())])
+                    .send()
+                    .await
+                    .unwrap();
+                assert!(r.status().is_success());
             });
         };
+        let mostrar_codigo = |c: &str| {
+            *codigo.lock().unwrap() = c.to_string();
+        };
         let url_mcp = format!("{base}/mcp");
-        let t = entrar("teste", &url_mcp, &OpcoesLogin::default(), abrir)
-            .await
-            .unwrap();
+        let t = entrar(
+            "teste",
+            &url_mcp,
+            &OpcoesLogin::default(),
+            abrir,
+            mostrar_codigo,
+        )
+        .await
+        .unwrap();
         assert_eq!(t.access_token, "t1");
         assert_eq!(t.client_id, "cid");
         assert_eq!(ler("teste").unwrap().refresh_token.as_deref(), Some("r1"));
@@ -1130,5 +1353,27 @@ mod tests {
         let e = crate::mcp::ClienteMcp::conectar(&cfg).await.err().unwrap();
         assert!(e.to_string().contains("zylos-cli mcp login teste"), "{e}");
         std::env::remove_var("ZYLOS_MCP_OAUTH_DIR");
+    }
+
+    #[test]
+    fn confirmacao_ignora_maiusculas_e_espacos() {
+        assert!(confirmacao_confere("ABC234", " abc 234 "));
+        assert!(confirmacao_confere("ABC234", "abc234"));
+        assert!(!confirmacao_confere("ABC234", "ABC235"));
+        assert!(!confirmacao_confere("ABC234", "ABC23"));
+        assert!(!confirmacao_confere("ABC234", ""));
+    }
+
+    #[test]
+    fn codigo_confirmacao_tem_seis_caracteres_sem_ambiguos() {
+        for _ in 0..20 {
+            let c = codigo_confirmacao();
+            assert_eq!(c.len(), 6, "{c}");
+            assert!(
+                c.chars()
+                    .all(|ch| "ABCDEFGHJKMNPQRSTUVWXYZ23456789".contains(ch)),
+                "{c}"
+            );
+        }
     }
 }

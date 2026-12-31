@@ -1,0 +1,159 @@
+name: App do celular no emulador Android
+
+# 29.G1 (autorizado pelo Victor em 24/12): compila o app do celular, liga o gateway dentro do
+# próprio teste, pareia pela tela como uma pessoa faria e roda um fluxo de verdade num emulador.
+# O APK de depuração para celular (arm64) fica nos artefatos. Nunca usa o executor do PC.
+
+on:
+  pull_request:
+    paths:
+      - "apps/zylos-celular/**"
+      - "crates/zylos-celular-canal/**"
+      - "crates/zylos-ferramentas/src/mobile/**"
+      - "crates/zylos-ferramentas/src/mobile.rs"
+      - "apps/zylos-gateway/src/celular/**"
+      - "apps/zylos-gateway/src/relay_api.rs"
+      - "xtask/src/celular_android.rs"
+      - ".github/workflows/celular.yml"
+  schedule:
+    - cron: "37 7 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: celular-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+
+jobs:
+  apk:
+    name: APK de depuração (${{ matrix.alvo }})
+    if: github.repository == 'vmcosta01/zylos-next'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - alvo: x86_64 # o emulador
+            rust: x86_64-linux-android
+          - alvo: aarch64 # celular de verdade
+            rust: aarch64-linux-android
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          targets: wasm32-unknown-unknown,${{ matrix.rust }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: ${{ matrix.alvo }}
+          save-if: ${{ github.ref == 'refs/heads/master' }}
+      - name: trunk e tauri-cli
+        run: |
+          command -v trunk || cargo install trunk --version 0.22.2 --locked
+          command -v cargo-tauri || cargo install tauri-cli --version 2.13.1 --locked
+      # O repositório do Maven recusa (429) quando muitos trabalhos baixam tudo de novo.
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: gradle-celular-${{ hashFiles('apps/zylos-celular/plugin-acessibilidade/android/build.gradle.kts', 'Cargo.lock') }}
+          restore-keys: gradle-celular-
+      - name: Projeto Android
+        working-directory: apps/zylos-celular/src-tauri
+        run: |
+          echo "NDK_HOME=$ANDROID_NDK_HOME" >> "$GITHUB_ENV"
+          export NDK_HOME="$ANDROID_NDK_HOME"
+          cargo tauri android init --ci --skip-targets-install
+          cargo tauri icon ../../zylos-desktop/src-tauri/icons/icon.png
+          cargo xtask celular-android
+      - name: Compilar
+        working-directory: apps/zylos-celular/src-tauri
+        shell: bash
+        # O Maven às vezes recusa por excesso de pedidos (429). Só essa recusa é tentada de novo;
+        # o que já baixou fica guardado, e qualquer outro erro para na hora.
+        run: |
+          for espera in 60 120 240 0; do
+            if cargo tauri android build --ci --debug --apk --target ${{ matrix.alvo }} 2>&1 | tee "$RUNNER_TEMP/compilar.txt"; then
+              exit 0
+            fi
+            if [ "$espera" = 0 ] || ! grep -q "Received status code 429" "$RUNNER_TEMP/compilar.txt"; then
+              exit 1
+            fi
+            echo "O Maven recusou por excesso de pedidos; nova tentativa em ${espera}s"
+            sleep "$espera"
+          done
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        if: github.ref == 'refs/heads/master' && matrix.alvo == 'x86_64'
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: gradle-celular-${{ hashFiles('apps/zylos-celular/plugin-acessibilidade/android/build.gradle.kts', 'Cargo.lock') }}
+      - name: Juntar o APK
+        run: |
+          mkdir -p saida
+          cp "$(find apps/zylos-celular/src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | head -1)" saida/zylos-celular-${{ matrix.alvo }}.apk
+          ls -l saida
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: apk-${{ matrix.alvo }}
+          path: saida/
+          if-no-files-found: error
+
+  emulador:
+    name: Pareamento, controle e Parar no emulador
+    needs: [apk]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
+      - name: Dependências do gateway
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*
+          sudo apt-get update
+          sudo apt-get install -y libssl-dev libsqlite3-dev protobuf-compiler libclang-dev libpipewire-0.3-dev libspa-0.2-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev libwayland-dev
+      - name: Compilar o roteiro
+        run: cargo build -p zylos-celular-e2e
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: apk-x86_64
+          path: apk
+      - name: KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Rodar no emulador
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: "34"
+          # Sem os serviços do Google: quando eles se atualizam, o Android fecha o app junto.
+          target: default
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: ./target/debug/zylos-celular-e2e apk/zylos-celular-x86_64.apk capturas
+      - name: Guardar capturas e log do app na falha
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: celular-falha
+          path: capturas/
+          if-no-files-found: warn

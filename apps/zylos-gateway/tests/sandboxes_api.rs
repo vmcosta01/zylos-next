@@ -361,3 +361,55 @@ async fn sdk_rust_conversa_com_o_gateway() {
         zylos_sandbox::cliente::ErroCliente::Api { status: 404, .. }
     ));
 }
+
+/// O primeiro comando pode chegar antes de o programa do contêiner rodar: a pasta de trabalho
+/// tem de existir desde a criação. O `mkdir` lento da imagem deixa essa ordem sempre igual.
+#[tokio::test]
+async fn comando_logo_apos_criar_encontra_a_pasta_de_trabalho() {
+    if !docker_ok().await {
+        return;
+    }
+    let imagem = format!("zylos-teste-mkdir-lento:{}", std::process::id());
+    let mut construir = std::process::Command::new("docker")
+        .args(["build", "-q", "--network", "none", "-t", &imagem, "-"])
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::io::Write::write_all(
+        &mut construir.stdin.take().unwrap(),
+        b"FROM alpine:3.19\n\
+          RUN rm /bin/mkdir && printf '#!/bin/sh\\nsleep 3\\nexec busybox mkdir \"$@\"\\n' \
+          > /bin/mkdir && chmod +x /bin/mkdir\n",
+    )
+    .unwrap();
+    assert!(construir.wait().unwrap().success());
+
+    let g = Gerente::novo(Limites {
+        imagens: vec![imagem.clone()],
+        imagem_padrao: imagem.clone(),
+        ..Default::default()
+    })
+    .unwrap();
+    let pedido = PedidoSandbox {
+        rede: Some(false),
+        ..Default::default()
+    };
+    let a = g.criar("acme", "acme:ana", pedido, None).await.unwrap();
+    let r = g
+        .executar(
+            "acme",
+            &a.id,
+            zylos_sandbox::sandboxes::PedidoComando {
+                comando: "pwd".into(),
+                ..Default::default()
+            },
+        )
+        .await;
+    g.apagar("acme", &a.id).await.unwrap();
+    let _ = std::process::Command::new("docker")
+        .args(["rmi", "-f", &imagem])
+        .output();
+    let r = r.unwrap();
+    assert_eq!(r.codigo, Some(0), "{r:?}");
+    assert_eq!(r.stdout.trim(), "/work");
+}

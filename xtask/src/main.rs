@@ -8,27 +8,42 @@
 mod aneis;
 mod capturas;
 mod casos;
+mod celular_android;
 mod cobertura;
 mod deriva;
 mod docs;
+mod documentos_por_item;
 mod dubles;
+mod estado_real;
+mod extensao;
 mod guardas;
 mod icones;
 mod imagem_diff;
+mod leituras;
 mod manifesto;
+mod novidades;
 mod olhar;
 mod orcamento;
 mod origem;
+#[cfg(test)]
+mod pausas;
+mod piso_elf;
 mod plugins;
 mod proibidos;
 mod provas;
 mod quarentena;
+mod rodaram;
+mod saidas;
 mod simulados;
 mod skills;
+mod soltas;
 mod telas_mobile;
+#[cfg(test)]
+mod temporarios;
 mod trackrecord;
 mod trava_tela;
 mod travas;
+mod variaveis;
 mod wasm_peso;
 
 use std::path::PathBuf;
@@ -74,9 +89,17 @@ cargo xtask <comando>
   orcamento --antes PASTA --depois PASTA [--rodadas N] [--rapido]
       Compara duas versões (F62.8): rodadas alternadas, diferença contra o ruído da máquina.
 
+  extensao [--saida PASTA]
+      Confere e monta a extensão do navegador (F87) em target/extensao/pasta, pronta para
+      instalar. Precisa do wasm-bindgen-cli na versão do Cargo.lock.
+
   plugins [--conferir]
       Compila os plugins de skill de exemplo (crates/zylos-sandbox/plugins/*) para
       wasm32-unknown-unknown e grava o componente em crates/zylos-sandbox/tests/plugins/.
+
+  celular-android
+      Acerta o projeto Android gerado pelo `cargo tauri android init` (29.E1): sem backup, sem
+      tráfego em claro para fora do aparelho, filtros de compartilhar e de assistente.
 
   links
       Procura links relativos quebrados em todos os .md (também roda em `cargo test -p xtask`).
@@ -101,6 +124,11 @@ cargo xtask <comando>
       playbooks/ ou docs/soar/; exceções com motivo em docs/deriva/sem-runbook.txt (catraca).
       Também roda em `cargo test -p xtask`. --base regrava a lista.
 
+  documentos
+      Todo item do TRACKRECORD com código, e todo item entregue em docs/trackrecord.d/, aponta em
+      docs/deriva/documentos-por-item.txt o runbook, playbook, POP, POT ou SOAR que o explica,
+      e o documento cita o item. Também roda em `cargo test -p xtask`.
+
   quarentena --base <Cargo.lock antigo> [--lock Cargo.lock]
       Falha se uma versão de dependência que entrou no Cargo.lock foi publicada no
       crates.io há menos de 72 h (F35.11). Exceções com motivo em quarentena.toml.
@@ -114,6 +142,17 @@ cargo xtask <comando>
       cada trecho do catálogo existe; com --rodar, aplica cada mutação, roda os testes do crate e
       lista as guardas mortas (mutação que nenhum teste pegou).
 
+  piso-elf --alvo NOME [--piso ARQ] BINARIO...
+      O programa de Linux não exige glibc, libstdc++ nem libgcc mais novas que o piso
+      declarado em `deploy/piso-linux.toml`.
+  rodaram --log ARQ [--minimos ARQ] [--sobras PASTA]
+      O log dos testes prova que as suítes de `docs/testes-minimos.toml` rodaram de verdade
+      e, com --sobras, que a rodada não deixou lixo na pasta temporária.
+  estado
+      `docs/estado.toml` aponta código e provas que existem, e nenhuma área diz faltar o
+      que o TRACKRECORD já dá por pronto.
+  novidades [--conferir]
+      Copia as entradas mais novas de `docs/NOVIDADES.md` para o README e o guia inicial.
   simulados [--abertas ARQ]
       Todo `// SIMULADO:` em apps/*/src e crates/*/src cita a issue (#N) que tira a simulação
       (CÓRTEX C9). Com --abertas (um número por linha, do noturno), a issue tem de estar aberta.
@@ -138,10 +177,31 @@ cargo xtask <comando>
       trocados por marcas (`<sid:1>` pela ordem).
 
   travas [--corpo ARQ]
-  provas --base REF    a especificação formal de zylos-provado não fica mais fraca (F58.14)
       Bug em duas fases (F58.10): marcas trava, trava-teste e raiz-teste (prefixo zylos:,
       com o número da issue). Toda trava tem issue e teste; com o corpo do PR, «Mitiga» exige
       a trava e o teste, e «Corrige» exige que a trava saia e o teste vire raiz-teste.
+
+  provas --base REF    a especificação formal de zylos-provado não fica mais fraca (F58.14)
+
+  variaveis [--base]
+      toda ZYLOS_ do código está no registro do que nasce desligado
+      (apps/zylos-gateway/recursos.toml) ou em docs/deriva/variaveis-fora-da-tela.txt
+      com o motivo (90.5). `--base` acrescenta o que falta para você escrever o motivo.
+  leituras [--gravar]
+      Varre os .rs do git fora de tests/, examples/, benches/, arquivo/ e xtask/ e confere as
+      leituras de ambiente e de pasta pessoal contra .github/leituras.txt (75.14). Com
+      --gravar, reescreve a lista com o que há hoje.
+
+  soltas [--base] [--desde REF]
+      Trava de peça que ninguém usa (F90, 90.1): função ou constante pública que só aparece na
+      própria definição, em teste ou em exemplo reprova. As antigas ficam em
+      docs/deriva/pecas-soltas.txt, que só encolhe: --base tira as resolvidas e --desde reprova
+      linha que não estava em REF. De propósito: `// peça solta: motivo` acima dela.
+
+  saidas [--gravar]
+      Função de produção que usa a rede sem deixar recibo reprova, salvo exceção com motivo em
+      crates/zylos-egress/saidas-sem-recibo.txt (54.3 e 90.2). A exceção vale para uma função só.
+      --gravar tira as que sobraram e acrescenta as que faltam para você escrever o motivo.
 
   origem [--diff ARQ]
       Tabelas de porte do assimilador (F59.9): confere os PORTE.toml dos plugins e mostra o
@@ -194,23 +254,34 @@ fn main() -> Result<()> {
         "migrar-skills" => skills::rodar(args),
         "icones" => icones::rodar(args),
         "wasm-peso" => wasm_peso::rodar(args),
+        "piso-elf" => piso_elf::rodar(args),
         "plugins" => plugins::rodar(args),
         "links" => docs::rodar_links(args),
         "indice" => docs::rodar_indice(args),
         "deriva" => deriva::rodar(args),
         "cobertura" => cobertura::rodar(args),
+        "documentos" => documentos_por_item::rodar(),
         "trackrecord" => trackrecord::rodar(args),
         "casos" => casos::rodar(args),
+        "celular-android" => celular_android::rodar(args),
         "quarentena" => quarentena::rodar(args),
         "aneis" => aneis::rodar(args),
         "olhar" => olhar::rodar(args),
         "proibidos" => proibidos::rodar(args),
         "travas" => travas::rodar(args),
+        "leituras" => leituras::rodar(args),
+        "variaveis" => variaveis::rodar(args),
+        "soltas" => soltas::rodar(args),
+        "saidas" => saidas::rodar(args),
         "origem" => origem::rodar(args),
         "provas" => provas::rodar(args),
         "manifesto" => manifesto::rodar(args),
+        "extensao" => extensao::rodar(args),
         "guardas" => guardas::rodar(args),
+        "rodaram" => rodaram::rodar(args),
         "simulados" => simulados::rodar(args),
+        "estado" => estado_real::rodar(args),
+        "novidades" => novidades::rodar(args),
         "telas-mobile" => telas_mobile::rodar(args),
         "trava-tela" => trava_tela::rodar(args),
         "capturas" => tokio::runtime::Runtime::new()

@@ -1,7 +1,7 @@
 # Primeiro agente em 5 minutos
 
 Este guia sobe o gateway, cria um bot que usa ferramentas e acompanha a execução ao vivo.
-Precisa de Rust estável e de uma chave de um provedor (Anthropic, OpenAI, NVIDIA ou qualquer
+Precisa de Rust estável e de uma chave de um provedor (Anthropic, OpenAI, OpenRouter ou qualquer
 serviço no formato OpenAI, como Ollama ou LM Studio).
 
 ## 1. Subir o gateway (1 minuto)
@@ -22,7 +22,7 @@ Sem Rust, use Docker: `docker compose up zylos-gateway` (veja [DEPLOYMENT.md](DE
 O Zylos procura a chave no ambiente ou no `.env` da pasta do Hermes (`HERMES_HOME`):
 
 ```bash
-export ANTHROPIC_API_KEY=...     # ou OPENAI_API_KEY, NVIDIA_API_KEY
+export ANTHROPIC_API_KEY=...     # ou OPENAI_API_KEY, OPENROUTER_API_KEY
 ```
 
 Para um modelo local não precisa de chave nem de arquivo: as fichas `ollama`
@@ -44,7 +44,7 @@ Um bot é uma pasta em `~/.zylos/bots/<nome>/` com `bot.toml` e `ALMA.md`:
 ```bash
 mkdir -p ~/.zylos/bots/pesquisador
 cat > ~/.zylos/bots/pesquisador/bot.toml <<'TOML'
-provedor = "anthropic"            # ou "openai-api", "nvidia", "local"
+provedor = "anthropic"            # ou "openai-api", "openrouter", "ollama"
 modelo = "escolha-um-modelo"      # o nome do modelo no provedor
 
 [ferramentas]
@@ -93,6 +93,21 @@ cargo install trunk && cd apps/zylos-cockpit && trunk serve --port 8080
 Abra `http://127.0.0.1:8080`. A aba **Execuções** mostra o pensamento, as ferramentas, os
 pedidos de aprovação e os gráficos ao vivo, e o rastro e o custo de cada execução. Os rastros
 já abertos continuam legíveis sem rede (o cockpit é um PWA).
+
+## O que chegou há pouco
+
+<!-- novidades:inicio (gerado de docs/NOVIDADES.md) -->
+- **2026-12-23** Contratos em Word: ler marcas de revisão, comparar duas versões e devolver o arquivo com as alterações marcadas (`zylos contrato`).
+- **2026-12-23** Prazo judicial lido da intimação e conferência da peça antes de protocolar.
+- **2026-12-22** [Code mode](codigo-modo.md) visível desde a primeira volta em bots com muitas ferramentas.
+- **2026-12-19** [Sala de reunião](sala-de-reuniao.md) própria, com ata, legendas e cifra de ponta a ponta.
+- **2026-12-15** [Google Workspace](google-workspace.md) pelos servidores MCP oficiais, com um login só e aprovação para tudo que escreve.
+- **2026-12-07** [Mods](mods.md): pacotes pequenos em wasm que mudam o comportamento e a tela, com permissão pedida uma a uma.
+- **2026-12-06** [Agentes externos](acp.md): um bot delega para Claude Code, Codex e outros, e os editores usam o zylos pelo ACP; entre máquinas, [A2A](a2a.md).
+- **2026-12-04** O zylos cuida dos próprios PRs: [fila em lotes](fila-de-prs.md), conflitos e CI, e só junta com o sim de uma pessoa.
+- **2026-12-03** O daemon vira serviço do sistema, liga com o computador e levanta o gateway quando ele cai.
+- **2026-12-02** Resposta a incidentes (SOAR): o playbook é um fluxo com gatilho de incidente.
+<!-- novidades:fim -->
 
 ## Próximos passos
 

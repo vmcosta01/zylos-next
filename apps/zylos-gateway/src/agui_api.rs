@@ -49,6 +49,11 @@ pub fn rotas() -> Router<ExecucoesState> {
         .route("/agui/:bot/run", post(post_run_bot))
 }
 
+/// A pessoa vê o dado, não a etiqueta que o esconde do provedor (F73.6).
+fn para_a_tela(ev: &serde_json::Value) -> String {
+    zylos_egress::pessoal::revelar_json(ev).to_string()
+}
+
 /// Eventos a partir da posição `desde` (0 = do começo), até o fim da execução.
 fn fluxo(entrada: Arc<Entrada>, desde: usize) -> impl Stream<Item = Result<Event, Infallible>> {
     let rx = entrada.aviso.subscribe();
@@ -64,7 +69,7 @@ fn fluxo(entrada: Arc<Entrada>, desde: usize) -> impl Stream<Item = Result<Event
                     let fim = zylos_agente::agui::e_fim(&ev);
                     let sse = Event::default()
                         .id((cur + 1).to_string())
-                        .data(ev.to_string());
+                        .data(para_a_tela(&ev));
                     return Some((Ok(sse), (ent, cur + 1, rx, fim)));
                 }
                 // Nada novo: se já terminou (e o fim já foi), encerra.
@@ -192,7 +197,7 @@ impl Oficial {
         let fluxo = futures_util::stream::unfold(self, |mut o| async move {
             let ev = o.proximo().await?;
             Some((
-                Ok::<_, Infallible>(Event::default().data(ev.to_string())),
+                Ok::<_, Infallible>(Event::default().data(para_a_tela(&ev))),
                 o,
             ))
         });
@@ -244,6 +249,7 @@ async fn retomar(st: ExecucoesState, quem: Identidade, e: EntradaRun) -> Respons
         quem: Some(quem.dono.clone()),
         resposta: None,
         valor_usd: None,
+        pedido: None,
     };
     match agui_oficial::ler_resposta(resposta, pergunta) {
         Ok(Resposta::Aprovar) => {}
@@ -546,10 +552,12 @@ async fn rodar(st: ExecucoesState, quem: Identidade, bot: String, e: EntradaRun)
     if let Err(motivo) = interruptores.conferir() {
         return invalido(motivo);
     }
-    let tarefa = match crate::interruptores::com_estilo(
+    let tarefa = match crate::interruptores::com_estilo_ou_mod(
         interruptores.tarefa(tarefa),
         e.forwarded_props.get("estilo").and_then(|v| v.as_str()),
-    ) {
+    )
+    .await
+    {
         Ok(t) => t,
         Err(motivo) => return invalido(motivo),
     };
@@ -572,10 +580,12 @@ async fn rodar(st: ExecucoesState, quem: Identidade, bot: String, e: EntradaRun)
             quem,
             sistema: None,
             cliente: crate::execucoes_api::DoCliente {
+                origem: None,
                 depois,
                 ferramentas: ferramentas_cliente,
                 estado: estado_cliente,
                 nota_sistema,
+                aninhada: false,
             },
             modo: None,
             escolha,

@@ -86,6 +86,7 @@ pub fn foto(st: &ExecucoesState, quem: &crate::identidade::Identidade) -> Foto {
         if !quem.pode_ver(&e.tenant) {
             continue;
         }
+        let e = e.escondida();
         let pedido = e.pedido.as_ref().map(|p| (p.tipo, p.titulo.clone()));
         let pendencias = if e.estado.aguardando() {
             e.pendentes

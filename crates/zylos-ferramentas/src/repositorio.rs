@@ -23,6 +23,7 @@ use regex::Regex;
 use serde_json::{json, Value};
 
 use crate::arquivos::{raiz, resolver};
+use crate::fora_do_laco::{conferir, fora_do_laco};
 use crate::programador::{git, git_ok, pasta_arg, repositorio, rodar};
 use crate::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 
@@ -215,64 +216,67 @@ impl Ferramenta for Mapa {
             .map(|s| s.trim().to_lowercase())
             .filter(|s| !s.is_empty());
         let max = a.get("max").and_then(Value::as_u64).unwrap_or(600) as usize;
-        let mut por_arquivo: BTreeMap<String, (usize, Vec<Simbolo>)> = BTreeMap::new();
-        let mut arquivos = 0usize;
-        let mut total = 0usize;
-        let mut cortado = false;
-        let andar = walkdir::WalkDir::new(&pasta)
-            .follow_links(false)
-            .sort_by_file_name()
-            .into_iter()
-            .filter_entry(|e| e.depth() == 0 || !ignorada(&e.file_name().to_string_lossy()));
-        for e in andar.flatten() {
-            if ctx.cancelar.is_cancelled() {
-                break;
-            }
-            if !e.file_type().is_file() {
-                continue;
-            }
-            let Some(ext) = e.path().extension().and_then(|x| x.to_str()) else {
-                continue;
-            };
-            let ext = ext.to_ascii_lowercase();
-            if padroes(&ext).is_none() {
-                continue;
-            }
-            arquivos += 1;
-            if arquivos > MAX_ARQUIVOS {
-                cortado = true;
-                break;
-            }
-            if e.metadata().map(|m| m.len()).unwrap_or(0) > MAX_BYTES_ARQUIVO {
-                continue;
-            }
-            let Ok(texto) = std::fs::read_to_string(e.path()) else {
-                continue;
-            };
-            let mut ss = simbolos(&ext, &texto).unwrap_or_default();
-            if let Some(q) = &consulta {
-                ss.retain(|s| s.nome.to_lowercase().contains(q.as_str()));
-                if ss.is_empty() {
+        let filtro = consulta.clone();
+        let (por_arquivo, total, cortado) = fora_do_laco(&ctx.cancelar, move |cancelar| {
+            let mut por_arquivo: BTreeMap<String, (usize, Vec<Simbolo>)> = BTreeMap::new();
+            let mut arquivos = 0usize;
+            let mut total = 0usize;
+            let mut cortado = false;
+            let andar = walkdir::WalkDir::new(&pasta)
+                .follow_links(false)
+                .sort_by_file_name()
+                .into_iter()
+                .filter_entry(|e| e.depth() == 0 || !ignorada(&e.file_name().to_string_lossy()));
+            for e in andar.flatten() {
+                conferir(cancelar)?;
+                if !e.file_type().is_file() {
                     continue;
                 }
+                let Some(ext) = e.path().extension().and_then(|x| x.to_str()) else {
+                    continue;
+                };
+                let ext = ext.to_ascii_lowercase();
+                if padroes(&ext).is_none() {
+                    continue;
+                }
+                arquivos += 1;
+                if arquivos > MAX_ARQUIVOS {
+                    cortado = true;
+                    break;
+                }
+                if e.metadata().map(|m| m.len()).unwrap_or(0) > MAX_BYTES_ARQUIVO {
+                    continue;
+                }
+                let Ok(texto) = std::fs::read_to_string(e.path()) else {
+                    continue;
+                };
+                let mut ss = simbolos(&ext, &texto).unwrap_or_default();
+                if let Some(q) = &filtro {
+                    ss.retain(|s| s.nome.to_lowercase().contains(q.as_str()));
+                    if ss.is_empty() {
+                        continue;
+                    }
+                }
+                let rel = e
+                    .path()
+                    .strip_prefix(&raiz)
+                    .unwrap_or(e.path())
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                if total + ss.len() > max {
+                    ss.truncate(max.saturating_sub(total));
+                    cortado = true;
+                }
+                total += ss.len();
+                por_arquivo.insert(rel, (texto.lines().count(), ss));
+                if total >= max {
+                    cortado = true;
+                    break;
+                }
             }
-            let rel = e
-                .path()
-                .strip_prefix(&raiz)
-                .unwrap_or(e.path())
-                .to_string_lossy()
-                .replace('\\', "/");
-            if total + ss.len() > max {
-                ss.truncate(max.saturating_sub(total));
-                cortado = true;
-            }
-            total += ss.len();
-            por_arquivo.insert(rel, (texto.lines().count(), ss));
-            if total >= max {
-                cortado = true;
-                break;
-            }
-        }
+            Ok((por_arquivo, total, cortado))
+        })
+        .await?;
         let mut t = String::new();
         let mut dados = Vec::new();
         for (arq, (linhas, ss)) in &por_arquivo {
@@ -460,12 +464,22 @@ impl Ferramenta for EditarVarios {
                 .map(|(r, _)| r.as_str())
                 .collect();
             let _ = novos;
-            return Ok(Saida::texto(format!(
+            let diffs: Vec<String> = arquivos
+                .iter()
+                .filter_map(|(rel, (original, novo))| match original {
+                    Some(antes) if antes != novo => {
+                        Some(crate::diff::unificado(rel, Some(antes), novo))
+                    }
+                    _ => None,
+                })
+                .collect();
+            let resumo = format!(
                 "Editei {} arquivo(s): {}.",
                 arquivos.len(),
                 lista.join(", ")
-            ))
-            .com_dados(json!({"arquivos": trocas, "criados": novos_rel})));
+            );
+            return Ok(Saida::texto(crate::diff::anexar(resumo, &diffs))
+                .com_dados(json!({"arquivos": trocas, "criados": novos_rel})));
         }
         // Fallback: disco direto (comportamento anterior).
         let raiz = raiz(ctx)?;
@@ -577,10 +591,22 @@ impl Ferramenta for EditarVarios {
             .filter(|v| v.1.is_none())
             .map(|v| v.0.as_str())
             .collect();
-        let saida = Saida::texto(format!(
-            "Editei {} arquivo(s): {}.",
-            arquivos.len(),
-            lista.join(", ")
+        let diffs: Vec<String> = arquivos
+            .values()
+            .filter_map(|(rel, original, novo)| match original {
+                Some(antes) if antes != novo => {
+                    Some(crate::diff::unificado(rel, Some(antes), novo))
+                }
+                _ => None,
+            })
+            .collect();
+        let saida = Saida::texto(crate::diff::anexar(
+            format!(
+                "Editei {} arquivo(s): {}.",
+                arquivos.len(),
+                lista.join(", ")
+            ),
+            &diffs,
         ))
         .com_dados(json!({"arquivos": trocas, "criados": novos}));
         let gravados: Vec<std::path::PathBuf> = arquivos.keys().cloned().collect();
@@ -627,7 +653,7 @@ impl Ferramenta for Ramo {
                 "nome de ramo {nome:?} inválido"
             )));
         }
-        if repositorio(&pasta, &raiz, ctx).await.is_none() {
+        if repositorio(&pasta, &raiz, ctx).await?.is_none() {
             return Err(ErroFerramenta::falhou("a pasta não é um repositório git"));
         }
         git_ok(&pasta, &raiz, &["check-ref-format", "--branch", nome], ctx).await?;
@@ -651,6 +677,7 @@ impl Ferramenta for Ramo {
         if existe {
             git_ok(&pasta, &raiz, &["switch", "-q", nome], ctx).await?;
         } else {
+            crate::guarda_envio::recusar_outra_tarefa(&pasta, &raiz, nome, ctx).await?;
             git_ok(&pasta, &raiz, &["switch", "-q", "-c", nome], ctx).await?;
         }
         Ok(Saida::texto(format!(
@@ -763,6 +790,30 @@ impl Enviar {
     }
 }
 
+impl Enviar {
+    /// O GitHub diz que o repositório é privado? Sem resposta, trata como público.
+    async fn repositorio_privado(&self, url: &str) -> bool {
+        let (Some(token), Some((dono, repo))) =
+            (&self.op.token, dono_repo(url, self.op.qualquer_servidor))
+        else {
+            return false;
+        };
+        let api = self.op.api.trim_end_matches('/');
+        let resposta = reqwest::Client::new()
+            .get(format!("{api}/repos/{dono}/{repo}"))
+            .header("User-Agent", "zylos-agente")
+            .bearer_auth(token)
+            .timeout(Duration::from_secs(20))
+            .send()
+            .await;
+        let Ok(resposta) = resposta else {
+            return false;
+        };
+        let dados: Value = resposta.json().await.unwrap_or(Value::Null);
+        dados["private"] == true
+    }
+}
+
 #[async_trait]
 impl Ferramenta for Enviar {
     fn perfil(&self) -> &Perfil {
@@ -781,6 +832,8 @@ impl Ferramenta for Enviar {
             .await?
             .trim()
             .to_string();
+        let privado = self.repositorio_privado(&url).await;
+        crate::guarda_envio::conferir_envio(&pasta, &raiz, remoto, &ramo, privado, ctx).await?;
         let mut c = git(&pasta, &raiz, &["push", "-u", remoto, &ramo]);
         if let Some(t) = &self.op.token {
             if url.starts_with("https://") {
@@ -913,12 +966,20 @@ impl Ferramenta for AbrirPr {
                 "o ramo atual já é a base ({base}); crie um ramo com git.ramo"
             )));
         }
+        let titulo = a["titulo"].as_str().unwrap_or("").trim();
+        let texto = a.get("corpo").and_then(Value::as_str).unwrap_or("");
+        crate::guarda_envio::recusar_outra_tarefa(&pasta, &raiz, &ramo, ctx).await?;
+        let conforme =
+            crate::guarda_envio::corpo_conforme(&pasta, &raiz, &base, titulo, texto, ctx).await?;
+        // Onde o documento de conceitos vale, quem tira do rascunho é a fila, depois da revisão.
+        let rascunho =
+            conforme.is_some() || a.get("rascunho").and_then(Value::as_bool).unwrap_or(true);
         let corpo = json!({
-            "title": a["titulo"].as_str().unwrap_or("").trim(),
-            "body": a.get("corpo").and_then(Value::as_str).unwrap_or(""),
+            "title": titulo,
+            "body": conforme.as_deref().unwrap_or(texto),
             "head": ramo,
             "base": base,
-            "draft": a.get("rascunho").and_then(Value::as_bool).unwrap_or(true),
+            "draft": rascunho,
         });
         let url_pr = format!("{api}/repos/{dono}/{repo}/pulls");
         let bytes_corpo =
@@ -941,8 +1002,12 @@ impl Ferramenta for AbrirPr {
             ));
         }
         let link = v["html_url"].as_str().unwrap_or("").to_string();
+        if conforme.is_some() {
+            crate::guarda_envio::marcar_ramo_da_tarefa(&pasta, &raiz, &ramo, ctx).await;
+        }
+        let como = if rascunho { " como rascunho" } else { "" };
         Ok(Saida::texto(format!(
-            "Abri o pull request #{} ({ramo} → {base}): {link}",
+            "Abri o pull request #{}{como} ({ramo} → {base}): {link}",
             v["number"]
         ))
         .com_dados(json!({"numero": v["number"], "url": link, "ramo": ramo, "base": base})))

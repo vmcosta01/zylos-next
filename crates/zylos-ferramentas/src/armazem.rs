@@ -269,6 +269,49 @@ impl Sobreposicao {
         v
     }
 
+    /// Diffs das mudanças pendentes, em ordem de caminho, contra o disco.
+    pub fn diffs(&self) -> Result<Vec<String>, ErroFerramenta> {
+        let m = self.mudancas.lock().expect("mutex envenenado");
+        let mut v: Vec<(&String, &Estado)> = m.iter().collect();
+        v.sort_by(|a, b| a.0.cmp(b.0));
+        let mut saida = Vec::new();
+        for (caminho, estado) in v {
+            match estado {
+                Estado::Modificado(novo) => {
+                    let p = self.resolver(caminho)?;
+                    match std::fs::read(&p) {
+                        Ok(antes) => {
+                            match (String::from_utf8(antes), String::from_utf8(novo.clone())) {
+                                (Ok(antes), Ok(depois)) => {
+                                    if antes != depois {
+                                        saida.push(crate::diff::unificado(
+                                            caminho,
+                                            Some(&antes),
+                                            &depois,
+                                        ));
+                                    }
+                                }
+                                _ => saida.push(format!("{caminho}: arquivo binário mudou")),
+                            }
+                        }
+                        Err(_) => saida.push(crate::diff::unificado(
+                            caminho,
+                            None,
+                            &String::from_utf8_lossy(novo),
+                        )),
+                    }
+                }
+                Estado::Apagado => {
+                    let p = self.resolver(caminho)?;
+                    if p.exists() {
+                        saida.push(format!("apagado: {caminho}"));
+                    }
+                }
+            }
+        }
+        Ok(saida)
+    }
+
     /// Aplica todas as mudanças pendentes ao disco. Sem chamada = nada sai da memória.
     pub fn aplicar(&self) -> Result<ResumoAplicacao, ErroFerramenta> {
         let mut m = self.mudancas.lock().expect("mutex envenenado");
@@ -410,8 +453,6 @@ impl Armazem for Sobreposicao {
     }
 
     fn listar(&self, pasta: &str, recursivo: bool) -> Result<Vec<Entrada>, ErroFerramenta> {
-        // Lista do disco primeiro.
-        let base_disco = self.disco.listar(pasta, recursivo)?;
         let prefixo = if pasta.is_empty() || pasta == "." {
             String::new()
         } else {
@@ -422,6 +463,17 @@ impl Armazem for Sobreposicao {
             p
         };
         let m = self.mudancas.lock().expect("mutex envenenado");
+        // Lista do disco primeiro. A pasta pode existir só aqui, por causa de um arquivo novo.
+        let so_na_memoria = !prefixo.is_empty()
+            && self.disco.metadados(pasta)?.is_none()
+            && m.iter().any(|(chave, estado)| {
+                matches!(estado, Estado::Modificado(_)) && chave.starts_with(&prefixo)
+            });
+        let base_disco = if so_na_memoria {
+            Vec::new()
+        } else {
+            self.disco.listar(pasta, recursivo)?
+        };
         // Remove entradas apagadas e substitui tamanhos dos modificados.
         let mut mapa: BTreeMap<String, Entrada> = BTreeMap::new();
         for e in base_disco {

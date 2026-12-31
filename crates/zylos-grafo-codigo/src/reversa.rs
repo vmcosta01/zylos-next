@@ -11,7 +11,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{ErroGrafo, GrafoCodigo, OpcoesGrafo, TipoSimbolo};
+use crate::{GrafoCodigo, TipoSimbolo};
 
 /// Fração mínima de símbolos em comum para chamar de "mudou de nome".
 pub const PARECIDO: f64 = 0.6;
@@ -53,12 +53,16 @@ fn jaccard(a: &BTreeSet<&str>, b: &BTreeSet<&str>) -> f64 {
 /// comparação usa; o grafo inteiro com arestas seria muito maior).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Retrato {
+    /// Quem leu o código ([`crate::versao_do_leitor`]).
+    #[serde(default)]
+    pub leitor: String,
     pub arquivos: BTreeMap<String, BTreeSet<String>>,
 }
 
 impl Retrato {
     pub fn de(g: &GrafoCodigo) -> Self {
         Retrato {
+            leitor: crate::versao_do_leitor().to_string(),
             arquivos: simbolos_por_arquivo(g)
                 .into_iter()
                 .map(|(a, s)| (a.to_string(), s.into_iter().map(str::to_string).collect()))
@@ -104,6 +108,10 @@ pub fn comparar_retrato(indice: &Retrato, atual: &GrafoCodigo) -> Vec<Achado> {
 
 /// Compara dois [`Retrato`]s: o guardado e o de agora.
 pub fn comparar_retratos(indice: &Retrato, atual: &Retrato) -> Vec<Achado> {
+    // Leitor novo acha símbolos que o antigo não achava: isso não é mudança no código.
+    if indice.leitor != atual.leitor {
+        return Vec::new();
+    }
     let antes: BTreeMap<&str, BTreeSet<&str>> = indice
         .arquivos
         .iter()
@@ -158,19 +166,10 @@ pub fn comparar_retratos(indice: &Retrato, atual: &Retrato) -> Vec<Achado> {
         .collect()
 }
 
-/// Reconstrói o grafo de `raiz` e compara com o índice guardado.
-pub fn varredura_reversa(
-    indice: &GrafoCodigo,
-    raiz: &Path,
-    opcoes: &OpcoesGrafo,
-) -> Result<Vec<Achado>, ErroGrafo> {
-    let atual = GrafoCodigo::construir(raiz, opcoes)?;
-    Ok(comparar(indice, &atual))
-}
-
 #[cfg(test)]
 mod testes {
     use super::*;
+    use crate::OpcoesGrafo;
 
     fn g(arqs: &[(&str, &str)]) -> GrafoCodigo {
         let v: Vec<(String, String)> = arqs
@@ -243,11 +242,14 @@ mod testes {
         std::fs::write(d.path().join("x.rs"), "fn x() {}\n").unwrap();
         let op = OpcoesGrafo::default();
         let indice = GrafoCodigo::construir(d.path(), &op).unwrap();
-        assert!(varredura_reversa(&indice, d.path(), &op)
+        assert!(GrafoCodigo::construir(d.path(), &op)
+            .map(|atual| comparar(&indice, &atual))
             .unwrap()
             .is_empty());
         std::fs::remove_file(d.path().join("x.rs")).unwrap();
-        let a = varredura_reversa(&indice, d.path(), &op).unwrap();
+        let a = GrafoCodigo::construir(d.path(), &op)
+            .map(|atual| comparar(&indice, &atual))
+            .unwrap();
         assert!(
             matches!(&a[..], [Achado::Sumiu { arquivo }] if arquivo.ends_with("x.rs")),
             "{a:?}"

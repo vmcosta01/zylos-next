@@ -125,7 +125,8 @@ pub enum JeitoAnthropic {
 /// protocolo da Anthropic) = `None`: não se sabe se ele pensa, então o pedido sai sem.
 pub fn jeito_anthropic(modelo: &str) -> Option<JeitoAnthropic> {
     let m = modelo.to_lowercase();
-    if !m.contains("claude") {
+    // `claude-gpt-6.3-astra` (GhostCLI) é da OpenAI, apesar do prefixo.
+    if !m.contains("claude") || m.contains("gpt") {
         return None;
     }
     let antigos = [
@@ -236,6 +237,7 @@ mod tests {
             Some(Orcamento)
         );
         assert_eq!(jeito_anthropic("minimax-m3"), None);
+        assert_eq!(jeito_anthropic("claude-gpt-6.3-astra"), None);
         assert!(NivelRaciocinio::Maximo.orcamento_anthropic() + 4_096 <= 32_000);
         assert_eq!(
             NivelRaciocinio::MuitoAlto.esforco_anthropic("claude-opus-5-5"),

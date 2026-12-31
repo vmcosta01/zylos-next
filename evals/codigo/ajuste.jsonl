@@ -1,0 +1,109 @@
+{"pergunta": "Como o coordenador decide sozinho se avisa o dono do projeto quando algo muda?", "arquivos": ["crates/zylos-empresa/src/checkins.rs"]}
+{"pergunta": "Onde ficam as opções de tema, idioma e assistente inicial do aplicativo?", "arquivos": ["apps/zylos-cockpit/src/components/preferencias.rs"]}
+{"pergunta": "Como o sistema comanda vários agentes de código lado a lado pela linha de comando deles?", "arquivos": ["crates/zylos-ferramentas/src/orquestradores.rs"]}
+{"pergunta": "Onde ficam escritas as mudanças aprovadas antes de mexer no código do projeto?", "arquivos": ["crates/zylos-agente/src/especificacao.rs"]}
+{"pergunta": "Como o agente entende um repositório inteiro, edita vários arquivos e abre um pedido de revisão?", "arquivos": ["crates/zylos-ferramentas/src/repositorio.rs"]}
+{"pergunta": "Como fazer o assistente responder direto, sem abertura nem despedida, só com os passos?", "arquivos": ["crates/zylos-agente/src/modo_direto.rs"]}
+{"pergunta": "Como garantir que uma cópia de segurança nunca fique menor que a anterior?", "arquivos": ["crates/zylos-evolucao/src/copia_segura.rs"]}
+{"pergunta": "Como descobrir quem chama quem dentro do código de um projeto?", "arquivos": ["crates/zylos-grafo-codigo/src/lib.rs"]}
+{"pergunta": "Como resumir uma conversa longa sem perder o pedido original nem os erros abertos?", "arquivos": ["crates/zylos-agente/src/estado_compacto.rs"]}
+{"pergunta": "Como baixar e rodar o modelo de busca de textos em português direto no computador?", "arquivos": ["crates/zylos-rag/src/embeddings_onnx.rs"]}
+{"pergunta": "Como controlar quanto dinheiro pode ser gasto por dia com modelos de linguagem?", "arquivos": ["crates/zylos-evolucao/src/orcamento.rs"]}
+{"pergunta": "Como conferir se uma citação de lei existe mesmo no acervo de normas?", "arquivos": ["crates/zylos-juridico/src/verificar.rs"]}
+{"pergunta": "Como enviar os registros do sistema para um serviço externo de monitoramento?", "arquivos": ["apps/zylos-gateway/src/axiom_logging.rs"]}
+{"pergunta": "Como deixar o assistente pensar usando um agente de código já logado, sem chave de API?", "arquivos": ["crates/zylos-agente/src/cerebro_agente.rs"]}
+{"pergunta": "Como o servidor para de aceitar conexões e salva tudo antes de desligar?", "arquivos": ["apps/zylos-gateway/src/encerramento.rs"]}
+{"pergunta": "Como saber quanto tempo o computador passou dormindo e descontar isso dos prazos?", "arquivos": ["crates/zylos-relogio/src/lib.rs"]}
+{"pergunta": "Como conferir a cadeia de evidências do servidor sem confiar na resposta dele?", "arquivos": ["apps/zylos-cli/src/evidencias.rs"]}
+{"pergunta": "Como traduzir os eventos do agente para o formato que painéis externos entendem?", "arquivos": ["crates/zylos-agente/src/agui.rs"]}
+{"pergunta": "Onde fica o ponto de entrada principal do servidor central do sistema?", "arquivos": ["apps/zylos-gateway/src/main.rs"]}
+{"pergunta": "Como o agente indexa documentos do projeto e depois busca neles por significado?", "arquivos": ["crates/zylos-ferramentas/src/documentos.rs"]}
+{"pergunta": "Como rodar várias tarefas juntas seguindo a ordem que elas dependem umas das outras?", "arquivos": ["apps/zylos-gateway/src/orchestrate_api.rs"]}
+{"pergunta": "Como criar um link que só a pessoa certa pode abrir para aprovar algo por e-mail?", "arquivos": ["apps/zylos-gateway/src/link_assinado.rs"]}
+{"pergunta": "Como avaliar a qualidade das respostas e ver quanto custou cada execução?", "arquivos": ["apps/zylos-cli/src/avaliar.rs"]}
+{"pergunta": "Como ligar todos os novos sistemas ao servidor sem derrubar ele se um falhar?", "arquivos": ["apps/zylos-gateway/src/phase2_integration.rs"]}
+{"pergunta": "Como transmitir a tela do computador e permitir controle remoto por vídeo?", "arquivos": ["apps/zylos-gateway/src/webrtc_relay.rs"]}
+{"pergunta": "Como dar uma senha própria para cada pessoa numa sala de reunião de voz?", "arquivos": ["apps/zylos-gateway/src/sala_turn/cota.rs"]}
+{"pergunta": "Como medir se uma mudança realmente melhorou o resultado de um experimento?", "arquivos": ["crates/zylos-evolucao/src/experimento/alvo.rs"]}
+{"pergunta": "Como saber se uma decisão citada realmente sustenta a tese apresentada?", "arquivos": ["crates/zylos-juridico/src/apoio.rs"]}
+{"pergunta": "Como escolher os melhores momentos de um vídeo para amostrar sem perder detalhes?", "arquivos": ["crates/zylos-sandbox/plugins/qwen-mm-video2note/src/tempos.rs"]}
+{"pergunta": "Como montar um grupo de tarefas com identidade fixa que não muda com a ordem?", "arquivos": ["crates/zylos-agente/src/coorte.rs"]}
+{"pergunta": "Como rodar programas já instalados no computador sem Docker nem WSL?", "arquivos": ["crates/zylos-sandbox/src/executor_nativo.rs"]}
+{"pergunta": "Como deixar o modelo escrever um programazinho que chama as ferramentas como funções?", "arquivos": ["crates/zylos-ferramentas/src/programa.rs"]}
+{"pergunta": "Como conduzir um experimento científico com fases obrigatórias e sem pular etapas?", "arquivos": ["crates/zylos-verification/src/rsi.rs"]}
+{"pergunta": "Como mostrar um cartão de agente com todos os estados possíveis de uma tarefa?", "arquivos": ["apps/zylos-cockpit/src/components/agent_card.rs"]}
+{"pergunta": "Como controlar quem entra numa sala de reunião e quando a oferta de vídeo circula?", "arquivos": ["crates/zylos-live-comm/src/salas.rs"]}
+{"pergunta": "Como rodar comandos do GitHub só dentro do repositório da tarefa atual?", "arquivos": ["crates/zylos-ferramentas/src/gh.rs"]}
+{"pergunta": "Como validar se uma habilidade está escrita corretamente antes de usar?", "arquivos": ["crates/zylos-skills/src/schema.rs"]}
+{"pergunta": "Como ler os metadados de um arquivo de imagem médica em formato NIfTI?", "arquivos": ["crates/zylos-sandbox/plugins/qwen-mm-nifti/src/texto.rs"]}
+{"pergunta": "Como separar um PDF de processo em peças e ler os sinais de revisão dele?", "arquivos": ["apps/zylos-cli/src/autos.rs"]}
+{"pergunta": "Como expor a ponte com outro sistema por rotas HTTP para o restante do programa?", "arquivos": ["apps/zylos-gateway/src/hermes_api.rs"]}
+{"pergunta": "Como agrupar estatísticas por hora, dia e semana para relatórios de uso?", "arquivos": ["crates/zylos-analytics/src/aggregations.rs"]}
+{"pergunta": "Como controlar quem pode falar com a porta especial do celular?", "arquivos": ["apps/zylos-gateway/src/celular/acesso.rs"]}
+{"pergunta": "Como mostrar avatares coloridos diferentes para cada divisão de agente?", "arquivos": ["apps/zylos-cockpit/src/components/agent_avatars.rs"]}
+{"pergunta": "Como registrar cada mensagem trocada entre agente e pessoa numa sessão de navegador?", "arquivos": ["crates/zylos-browser-takeover/src/lib.rs"]}
+{"pergunta": "Como aprender como ler um site que não tem API oficial?", "arquivos": ["crates/zylos-rastreador/src/operacoes.rs"]}
+{"pergunta": "Como resolver onde cada nome de função é usado no código inteiro?", "arquivos": ["crates/zylos-grafo-codigo/src/resolver.rs"]}
+{"pergunta": "Como descobrir os momentos certos de um vídeo para analisar o conteúdo?", "arquivos": ["crates/zylos-ferramentas/src/video.rs"]}
+{"pergunta": "Como abrir uma sessão de navegador automatizado e clicar em elementos da página?", "arquivos": ["apps/zylos-cockpit/navegador/src/webdriver.rs"]}
+{"pergunta": "Como isolar programas no Linux sem precisar de contêineres?", "arquivos": ["crates/zylos-sandbox/src/nativo_linux.rs"]}
+{"pergunta": "Como comparar duas medições só quando foram feitas com a mesma régua?", "arquivos": ["crates/zylos-skills/src/regua.rs"]}
+{"pergunta": "Como registrar fatos com prova para depois conferir se as citações batem?", "arquivos": ["crates/zylos-evidence-ledger/src/fatos.rs"]}
+{"pergunta": "Como comparar visualmente um site original com a cópia feita?", "arquivos": ["crates/zylos-visual-qa/src/lib.rs"]}
+{"pergunta": "Como calcular o prazo de prescrição de uma causa sem depender de um modelo?", "arquivos": ["crates/zylos-juridico/src/prescricao.rs"]}
+{"pergunta": "Como isolar programas no macOS usando o mecanismo nativo do sistema?", "arquivos": ["crates/zylos-sandbox/src/nativo_macos.rs"]}
+{"pergunta": "Como tirar um retrato compacto da página acessível para o agente navegar?", "arquivos": ["crates/zylos-browser/src/snapshot.rs"]}
+{"pergunta": "Como as regras do dono podem bloquear ou mudar ações antes e depois do agente?", "arquivos": ["crates/zylos-agente/src/ganchos.rs"]}
+{"pergunta": "Como transformar o que o sistema aprendeu sozinho em uma mudança de página?", "arquivos": ["crates/zylos-evolucao/src/manutencao_wiki.rs"]}
+{"pergunta": "Como ler os elementos de uma janela do Windows só pelo nome, sem ver os valores?", "arquivos": ["apps/zylos-desktop/src-tauri/src/computador/uia.rs"]}
+{"pergunta": "Como medir quanto do conteúdo original sobreviveu depois de um resumo?", "arquivos": ["crates/zylos-tokens/src/fidelidade.rs"]}
+{"pergunta": "Como gravar o comportamento de um programa original para comparar com a cópia?", "arquivos": ["crates/zylos-assimilator/src/record.rs"]}
+{"pergunta": "Como extrair as lições de uma execução que terminou com erro?", "arquivos": ["crates/zylos-evolucao/src/licoes.rs"]}
+{"pergunta": "Como traduzir textos da interface entre português e inglês?", "arquivos": ["apps/zylos-cockpit/src/i18n.rs"]}
+{"pergunta": "Como vários juízes independentes avaliam uma afirmação e chegam a um veredito?", "arquivos": ["crates/zylos-verification/src/judge.rs"]}
+{"pergunta": "Como salvar o estado de documentos compartilhados para recuperar depois?", "arquivos": ["crates/zylos-auth/src/crdt_persistence.rs"]}
+{"pergunta": "Como limitar quantos programas pesados rodam ao mesmo tempo na máquina?", "arquivos": ["crates/zylos-sandbox/src/pesados.rs"]}
+{"pergunta": "Como exportar relatórios de uso para planilha ou documento?", "arquivos": ["crates/zylos-analytics/src/export.rs"]}
+{"pergunta": "Como saber quantas mensagens do começo continuam iguais para economizar chamadas?", "arquivos": ["crates/zylos-agente/src/cache_prefixo.rs"]}
+{"pergunta": "Como conectar o sistema a centenas de serviços externos de uma só vez?", "arquivos": ["crates/zylos-integrations/src/composio.rs"]}
+{"pergunta": "Como guardar o estado de um arquivo antes de editar para poder voltar atrás?", "arquivos": ["crates/zylos-ferramentas/src/pontos.rs"]}
+{"pergunta": "Como simular como pessoas daltônicas veem as cores das capturas de tela?", "arquivos": ["apps/zylos-cockpit/navegador/src/daltonismo.rs"]}
+{"pergunta": "Como decidir se a saída de uma ferramenta entra inteira, cortada ou resumida?", "arquivos": ["crates/zylos-agente/src/retencao.rs"]}
+{"pergunta": "Como saber o que mudou num documento novo sem refazer toda a análise?", "arquivos": ["crates/zylos-juridico/src/impacto.rs"]}
+{"pergunta": "Como manter o computador acordado enquanto uma tarefa longa está rodando?", "arquivos": ["crates/zylos-sandbox/src/acordado.rs"]}
+{"pergunta": "Como escolher o modelo mais barato que já resolveu tarefas parecidas?", "arquivos": ["crates/zylos-agente/src/recompensa.rs"]}
+{"pergunta": "Como comprimir uma saída longa e recuperar o texto inteiro quando precisar?", "arquivos": ["crates/zylos-agente/src/ccr.rs"]}
+{"pergunta": "Como o sandbox acessa a rede quando está isolado no Windows?", "arquivos": ["crates/zylos-sandbox/src/ponte/mod.rs"]}
+{"pergunta": "Como o sistema pesquisa sozinho o que não soube responder quando está livre?", "arquivos": ["crates/zylos-evolucao/src/pesquisador.rs"]}
+{"pergunta": "Como definir os oito papéis de negócio padrão para os funcionários de IA?", "arquivos": ["crates/zylos-personalities/src/roles.rs"]}
+{"pergunta": "Como gerar relatórios prontos de desempenho e custo por semana ou mês?", "arquivos": ["crates/zylos-analytics/src/reports.rs"]}
+{"pergunta": "Como saber quanto custa cada modelo por milhão de tokens usados?", "arquivos": ["apps/zylos-gateway/src/precos.rs"]}
+{"pergunta": "Como fazer backup dos bancos antes de atualizar o servidor embutido?", "arquivos": ["apps/zylos-desktop/src-tauri/src/backup_gateway.rs"]}
+{"pergunta": "Como entregar código entre processos conferindo que nada foi alterado no caminho?", "arquivos": ["crates/zylos-agente/src/pacote_git.rs"]}
+{"pergunta": "Como abrir um navegador sem janela para o agente clicar e digitar sozinho?", "arquivos": ["crates/zylos-ferramentas/src/navegador.rs"]}
+{"pergunta": "Como decidir se o agente está preso num ciclo de falhas repetidas?", "arquivos": ["crates/zylos-agente/src/f52_juiz.rs"]}
+{"pergunta": "Como conversar com servidores de linguagem para achar erros e definições?", "arquivos": ["crates/zylos-ferramentas/src/lsp/cliente.rs"]}
+{"pergunta": "Como medir, resumir e comparar resultados de testes de desempenho?", "arquivos": ["crates/zylos-bancada/src/bin/zylos-bancada.rs"]}
+{"pergunta": "Como cortar um arquivo de código sem partir uma função no meio?", "arquivos": ["crates/zylos-grafo-codigo/src/partes.rs"]}
+{"pergunta": "Como montar um resumo da manhã com agenda, e-mails e o que os bots fizeram?", "arquivos": ["apps/zylos-gateway/src/resumo_manha.rs"]}
+{"pergunta": "Como testar se as defesas do sistema pegam os erros plantados de propósito?", "arquivos": ["crates/zylos-redteam/src/ataques.rs"]}
+{"pergunta": "Como mostrar o que o sistema aprendeu sozinho e o que espera aprovação?", "arquivos": ["apps/zylos-cockpit/src/components/evolucao_panel.rs"]}
+{"pergunta": "Como apagar as atas de reunião depois de um tempo, se a pessoa quiser?", "arquivos": ["apps/zylos-gateway/src/sala_guarda.rs"]}
+{"pergunta": "Como redimensionar imagens para caber num orçamento de pixels?", "arquivos": ["crates/zylos-sandbox/plugins/qwen-mm-shared/src/imagem.rs"]}
+{"pergunta": "Como juntar diagnósticos repetidos de compiladores e linters numa lista só?", "arquivos": ["crates/zylos-ferramentas/src/diagnosticos.rs"]}
+{"pergunta": "Como achar a definição e os usos de um símbolo no código?", "arquivos": ["crates/zylos-ferramentas/src/lsp/ferramentas.rs"]}
+{"pergunta": "Como testar os caminhos perigosos que nunca podem ser destruídos?", "arquivos": ["crates/zylos-risco-comando/src/paths_tests.rs"]}
+{"pergunta": "Como filtrar registros por período, agente, sucesso e latência?", "arquivos": ["crates/zylos-analytics/src/filter.rs"]}
+{"pergunta": "Como matar um comando junto com todos os filhos e netos dele de uma vez?", "arquivos": ["crates/zylos-processos/src/arvore.rs"]}
+{"pergunta": "Como o gateway usa a evolução sem saber dos detalhes internos dela?", "arquivos": ["crates/zylos-evolucao/src/motor.rs"]}
+{"pergunta": "Como vários agentes trabalham no mesmo repositório sem pisar nos arquivos?", "arquivos": ["crates/zylos-agente/src/coordenacao.rs"]}
+{"pergunta": "Como guardar o token de acesso e usá-lo em chamadas e conexões ao vivo?", "arquivos": ["apps/zylos-cockpit/src/auth.rs"]}
+{"pergunta": "Como seguir um documento de passos com pré-condições e validações?", "arquivos": ["crates/zylos-documentos/src/pecas.rs"]}
+{"pergunta": "Como conferir se um desenho em SVG tem letra cortada ou caixas sobrepostas?", "arquivos": ["crates/zylos-ferramentas/src/diagrama/mod.rs"]}
+{"pergunta": "Como criar um token de acesso seguro com tempo de validade e emissor?", "arquivos": ["crates/zylos-auth/src/tokens.rs"]}
+{"pergunta": "Como mostrar quem chama quem no código e o impacto de mudar um símbolo?", "arquivos": ["crates/zylos-ferramentas/src/grafo.rs"]}
+{"pergunta": "Como medir se uma curva desenhada na tela está suave e fechada?", "arquivos": ["crates/zylos-ferramentas/src/edu_render.rs"]}
+{"pergunta": "Onde ficam as configurações do aplicativo e os caminhos dos arquivos dele?", "arquivos": ["apps/zylos-desktop/src-tauri/src/config.rs"]}
+{"pergunta": "Como buscar lembranças parecidas rapidamente numa coleção grande?", "arquivos": ["crates/zylos-memory-system/src/vector_store.rs"]}
+{"pergunta": "Como extrair funções de JavaScript que rodam dentro da página medida?", "arquivos": ["crates/zylos-ferramentas/src/edu_render/pagina.rs"]}
+{"pergunta": "Como transformar uma especificação aprovada numa lista de tarefas executáveis?", "arquivos": ["crates/zylos-agente/src/tarefas_spec.rs"]}

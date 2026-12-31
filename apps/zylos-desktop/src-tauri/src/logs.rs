@@ -269,11 +269,24 @@ pub fn ultimas_linhas(pasta: &Path, prefixo: &str, n: usize) -> Vec<String> {
 /// Códigos de escape de cor do terminal também saem.
 pub fn mascarar(texto: &str, conhecidos: &[String]) -> String {
     let mut t = tirar_cores(texto);
+    // Busca no texto original e une os intervalos: um segredo que é prefixo de outro
+    // não deixa a cauda do mais longo em claro, e ocorrências sobrepostas viram uma.
+    let mut intervalos: Vec<(usize, usize)> = Vec::new();
     for s in conhecidos {
         let s = s.trim();
-        if s.len() >= 8 {
-            t = t.replace(s, "••••");
+        if s.len() < 8 {
+            continue;
         }
+        let mut pos = 0;
+        while let Some(achado) = t[pos..].find(s) {
+            let inicio = pos + achado;
+            intervalos.push((inicio, inicio + s.len()));
+            // Só um caractere adiante, para achar também a ocorrência que se sobrepõe.
+            pos = inicio + s.chars().next().map_or(1, char::len_utf8);
+        }
+    }
+    for (i, f) in unir_intervalos(intervalos).into_iter().rev() {
+        t.replace_range(i..f, "••••");
     }
     t = mascarar_hex_longo(&t);
     let achados = zylos_egress::EgressChecker::new().check(&t).findings;
@@ -282,20 +295,43 @@ pub fn mascarar(texto: &str, conhecidos: &[String]) -> String {
         .filter(|f| serve_para_log(&t, f))
         .map(|f| (f.start, f.end, f.redacted_text))
         .collect();
-    // Do fim para o começo, sem sobrepor (o primeiro que cobre um trecho fica).
+    // Do fim para o começo, unindo sobreposições: fica o texto do primeiro e o fim
+    // estende até o último, para a cauda do segundo não ficar em claro.
     trechos.sort_by_key(|(i, f, _)| (*i, std::cmp::Reverse(*f)));
     let mut escolhidos: Vec<(usize, usize, String)> = Vec::new();
-    let mut fim = 0;
     for (i, f, r) in trechos {
-        if i >= fim && t.is_char_boundary(i) && t.is_char_boundary(f) {
-            fim = f;
-            escolhidos.push((i, f, r));
+        if !t.is_char_boundary(i) || !t.is_char_boundary(f) {
+            continue;
         }
+        if let Some(ultimo) = escolhidos.last_mut() {
+            if i < ultimo.1 {
+                ultimo.1 = ultimo.1.max(f);
+                continue;
+            }
+        }
+        escolhidos.push((i, f, r));
     }
     for (i, f, r) in escolhidos.into_iter().rev() {
         t.replace_range(i..f, &r);
     }
     t
+}
+
+/// Une intervalos sobrepostos ou adjacentes, em ordem de início. Intervalos fora de
+/// ordem ou repetidos também se juntam; o resultado é crescente e sem sobreposição.
+fn unir_intervalos(mut intervalos: Vec<(usize, usize)>) -> Vec<(usize, usize)> {
+    intervalos.sort_unstable();
+    let mut unidos: Vec<(usize, usize)> = Vec::with_capacity(intervalos.len());
+    for (i, f) in intervalos {
+        if let Some(ultimo) = unidos.last_mut() {
+            if i <= ultimo.1 {
+                ultimo.1 = ultimo.1.max(f);
+                continue;
+            }
+        }
+        unidos.push((i, f));
+    }
+    unidos
 }
 
 /// Nem tudo o que o F14 acha é segredo num log. Palavras de saúde ("diagnóstico") e IPs
@@ -449,6 +485,36 @@ mod tests {
     }
 
     #[test]
+    fn prefixo_antes_do_mais_longo_nao_deixa_cauda() {
+        let curto = "abcdefgh";
+        let longo = "abcdefghXYZ123";
+        let m = mascarar("token abcdefghXYZ123 fim", &[curto.into(), longo.into()]);
+        assert_eq!(m, "token •••• fim");
+    }
+
+    #[test]
+    fn mais_longo_antes_do_prefixo_nao_deixa_cauda() {
+        let curto = "abcdefgh";
+        let longo = "abcdefghXYZ123";
+        let m = mascarar("token abcdefghXYZ123 fim", &[longo.into(), curto.into()]);
+        assert_eq!(m, "token •••• fim");
+    }
+
+    #[test]
+    fn segredo_com_acento_repetido_nao_quebra() {
+        assert_eq!(mascarar("ééééééééé", &["éééé".into()]), "••••");
+    }
+
+    #[test]
+    fn dois_segredos_sobrepostos_no_texto() {
+        let m = mascarar(
+            "token abcdefghXYZ123 fim",
+            &["cdefghXYZ123".into(), "abcdefgh".into()],
+        );
+        assert_eq!(m, "token •••• fim");
+    }
+
+    #[test]
     fn caminho_do_diagnostico_continua_legivel() {
         let caminho = "gravado em /tmp/dados/diagnosticos/zylos-diagnostico-1796013974.zip";
         assert_eq!(mascarar(caminho, &[]), caminho);
@@ -458,6 +524,25 @@ mod tests {
         );
         let fone = mascarar("ligue para (11) 98765-4321 amanhã", &[]);
         assert!(!fone.contains("98765-4321"), "{fone}");
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn segredos_nunca_aparecem_na_saida(
+            segredos in proptest::collection::vec("[a-zA-Z0-9]{8,30}", 1..=3),
+            volta in "[a-z ]{0,40}",
+        ) {
+            let texto = format!("{volta} {} {volta}", segredos.join(""));
+            let saida = mascarar(&texto, &segredos);
+            for s in &segredos {
+                proptest::prop_assert!(volta.contains(s) || !saida.contains(s), "{s} em {saida}");
+            }
+        }
+
+        #[test]
+        fn texto_sem_segredo_sai_igual(texto in "[a-z ]{0,40}") {
+            proptest::prop_assert_eq!(mascarar(&texto, &[]), texto);
+        }
     }
 
     #[test]

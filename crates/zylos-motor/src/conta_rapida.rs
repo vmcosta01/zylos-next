@@ -23,6 +23,7 @@ fn bit(tipo: TipoBloco) -> u32 {
     1 << (tipo as u32 % 32)
 }
 
+// peça solta: a medição por formato e os testes ligam a conta rápida só em alguns pesos
 /// Deixa a conta rápida só nos formatos de `tipos` (os outros vão pelo
 /// caminho exato). Serve para medir quanto cada formato muda a resposta.
 /// `None` volta a todos.

@@ -49,8 +49,9 @@ Depois, **antes de reabrir**, edite `<dados>/desktop.json` e ponha `"ligado": fa
 ### Passo 3: Revogar o que liberou a ação (2 min)
 - Se uma aprovação foi dada com "lembrar", revogar a regra: caixa única, `GET /api/v1/aprovacoes/regras` → `POST /api/v1/aprovacoes/regras/:id/revogar` ([`rb-zylos-aprovacao-unica.md` §4.4](../runbooks/rb-zylos-aprovacao-unica.md)). No desktop o gateway exige o token do app: faça pela interface de aprovações.
 - Tirar o app do bot em Preferências → "Controle do computador" (botão "Tirar") e conferir os "Títulos bloqueados".
+- No mesmo lugar, desmarcar "Computador inteiro" e tirar as pastas liberadas do bot, se houver. Um arquivo que o bot apagou está na Lixeira do Windows; a versão anterior de um arquivo editado fica ao lado dele.
 - Se preciso, tirar `computador.*` de `[ferramentas] permitidas` no `bot.toml` do bot.
-**Output esperado:** o bot não tem mais app liberado nem regra ativa para `computador.*`.
+**Output esperado:** o bot não tem mais app nem pasta liberados, nem o modo "Computador inteiro", nem regra ativa para `computador.*`.
 
 ### Passo 4: Preservar evidência (5–10 min)
 Copie, sem editar, para uma pasta de incidente:

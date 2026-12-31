@@ -1,0 +1,24 @@
+|Contrato de Fornecimento
+|Gama Fictícia Ltda. (compradora) e Delta Inventada Ltda. (fornecedora) ajustam o que segue.
+1.|Objeto
+1.1|A fornecedora entrega embalagens de papelão conforme o pedido de cada mês.
+1.2|O pedido mínimo é de 500 (quinhentas) unidades.
+2.|Preço e pagamento
+2.1|O preço é de R$ 12,50 por unidade, com frete incluído.
+2.2|O pagamento vence em 30 dias corridos da entrega.
+2.3|O atraso no pagamento gera multa de 2% e juros de 1% ao mês.
+2.4|O preço é reajustado uma vez por ano, pelo IPCA.
+3.|Entrega
+3.1|A fornecedora entrega em até dez dias úteis depois do pedido.
+3.2|A compradora pode recusar o lote com defeito em até cinco dias.
+3.3|O risco passa à compradora na entrega.
+4.|Responsabilidade
+4.1|A fornecedora não responde por atraso causado por força maior.
+4.2|A responsabilidade de cada parte é limitada ao valor pago nos últimos doze meses.
+4.3|As partes não podem ceder este contrato sem autorização escrita da outra.
+5.|Vigência
+5.1|O contrato vale por 24 meses e não se renova sozinho.
+5.2|Qualquer parte pode encerrar com aviso de 60 dias.
+5.3|O encerramento não afeta os pedidos já aceitos.
+6.|Foro
+6.1|O foro é o da comarca de Cidade Exemplo, domicílio da compradora.

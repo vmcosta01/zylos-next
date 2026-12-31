@@ -90,22 +90,92 @@ fn conta_js(linha: &str, c: &mut Contagem) {
     c.constantes += ocorrencias(linha, "expect(true).toBe(true)");
 }
 
+/// Quem conta uma linha, pela extensão de `caminho`.
+fn contador(caminho: &str) -> Option<fn(&str, &mut Contagem)> {
+    match ext(caminho).as_str() {
+        "rs" => Some(conta_rs),
+        "py" => Some(conta_py),
+        "js" | "ts" | "jsx" | "tsx" => Some(conta_js),
+        _ => None,
+    }
+}
+
 /// Conta testes, asserções e asserções constantes de `texto`, pela extensão de `caminho`.
 /// Extensões desconhecidas devolvem tudo zero.
 pub fn contar(caminho: &str, texto: &str) -> Contagem {
     let mut c = Contagem::default();
-    let ext = ext(caminho);
-    let um = |linha: &str, c: &mut Contagem| conta_rs(linha, c);
-    let f: &dyn Fn(&str, &mut Contagem) = match ext.as_str() {
-        "rs" => &um,
-        "py" => &conta_py,
-        "js" | "ts" | "jsx" | "tsx" => &conta_js,
-        _ => return c,
+    let Some(f) = contador(caminho) else {
+        return c;
     };
     for linha in texto.lines() {
         f(linha, &mut c);
     }
     c
+}
+
+/// Cada teste de `texto` com quantas asserções tem até o teste seguinte.
+fn testes_de(caminho: &str, texto: &str) -> Vec<(String, usize)> {
+    let mut v: Vec<(String, usize)> = Vec::new();
+    let Some(f) = contador(caminho) else {
+        return v;
+    };
+    for linha in texto.lines() {
+        let mut c = Contagem::default();
+        f(linha, &mut c);
+        if c.testes > 0 {
+            v.push((String::new(), 0));
+        }
+        let Some((nome, assercoes)) = v.last_mut() else {
+            continue;
+        };
+        *assercoes += c.assercoes;
+        if nome.is_empty() {
+            // Em Rust o nome vem depois do atributo; nas outras, na própria linha do teste.
+            if let Some((_, resto)) = linha.split_once("fn ") {
+                *nome = resto.split('(').next().unwrap_or(resto).trim().to_string();
+            } else if ext(caminho) != "rs" {
+                *nome = linha.trim().to_string();
+            }
+        }
+    }
+    v
+}
+
+/// Tira de `antes` os testes que sumiram com o aval do verificador de poda, até `saldo`. Se
+/// sumiram mais testes do que ele aprovou, nada é descontado.
+fn descontar_podados(caminho: &str, antes: &str, depois: &str, saldo: &mut usize) -> Contagem {
+    let mut c = contar(caminho, antes);
+    let a_menos = c.testes.saturating_sub(contar(caminho, depois).testes);
+    if a_menos == 0 || a_menos > *saldo {
+        return c;
+    }
+    *saldo -= a_menos;
+    let ficaram = testes_de(caminho, depois);
+    let mut sumidos: Vec<usize> = testes_de(caminho, antes)
+        .into_iter()
+        .filter(|(nome, _)| !ficaram.iter().any(|(f, _)| f == nome))
+        .map(|(_, assercoes)| assercoes)
+        .collect();
+    // Sumiram mais nomes do que testes: os outros foram reescritos com outro nome.
+    sumidos.sort_unstable_by(|a, b| b.cmp(a));
+    c.testes -= a_menos;
+    c.assercoes = c
+        .assercoes
+        .saturating_sub(sumidos.iter().take(a_menos).sum());
+    c
+}
+
+/// Quantos testes o verificador de poda mandou tirar nesta resposta (linhas `PODAR`).
+pub fn aprovados_para_podar(resposta: &str) -> usize {
+    resposta
+        .lines()
+        .filter(|l| {
+            l.trim_start_matches(|c: char| !c.is_alphabetic())
+                .split(|c: char| !c.is_alphabetic())
+                .next()
+                == Some("PODAR")
+        })
+        .count()
 }
 
 /// Começo da nota que a catraca devolve ao modelo.
@@ -143,11 +213,14 @@ pub fn piorou(caminho: &str, antes: Contagem, depois: Contagem) -> Option<String
 
 /// Confere os arquivos que a execução gravou contra a versão do último commit (`git show
 /// HEAD:./<arquivo>` na pasta da execução). Arquivo novo, fora do git ou sem testes não conta.
-/// Devolve um motivo por arquivo que piorou.
+/// `podados` é quantos testes o verificador de poda aprovou tirar. Devolve um motivo por arquivo
+/// que piorou.
 pub fn conferir_editados(
     raiz: &std::path::Path,
     editados: &std::collections::BTreeSet<String>,
+    podados: usize,
 ) -> Vec<String> {
+    let mut saldo = podados;
     let mut motivos = Vec::new();
     for rel in editados {
         if !matches!(ext(rel).as_str(), "rs" | "py" | "js" | "ts" | "jsx" | "tsx") {
@@ -165,7 +238,8 @@ pub fn conferir_editados(
         let Some(antes) = versao_do_commit(raiz, rel) else {
             continue;
         };
-        if let Some(m) = piorou(rel, contar(rel, &antes), contar(rel, &depois)) {
+        let base = descontar_podados(rel, &antes, &depois, &mut saldo);
+        if let Some(m) = piorou(rel, base, contar(rel, &depois)) {
             motivos.push(m);
         }
     }
@@ -240,6 +314,36 @@ mod testes {
             "# comentario\nasync def test_a():\n x = 1\n  assert x == 1\n",
         );
         assert!(piorou("tests/t.py", antes, depois).is_none());
+    }
+
+    #[test]
+    fn poda_aprovada_nao_piora_e_sem_aval_continua_piorando() {
+        let antes = "#[test]\nfn vazio() {}\n\n#[test]\nfn copia() { assert!(a); assert!(b); }\n\n#[test]\nfn fica() { assert_eq!(x, y); }\n";
+        let depois = "#[test]\nfn fica() { assert_eq!(x, y); }\n";
+        let confere = |depois: &str, mut saldo: usize| {
+            let base = descontar_podados("a.rs", antes, depois, &mut saldo);
+            piorou("a.rs", base, contar("a.rs", depois))
+        };
+        assert_eq!(confere(depois, 2), None);
+        // Um aval só não cobre dois testes; sem aval, nada muda.
+        assert!(confere(depois, 1).unwrap().contains("2 teste(s) a menos"));
+        assert!(confere(depois, 0).is_some());
+        // O aval é para tirar o teste, não para enfraquecer o que ficou.
+        let fraco = "#[test]\nfn fica() {}\n";
+        assert_eq!(confere(fraco, 2).unwrap(), "a.rs: 1 asserção(ões) a menos");
+    }
+
+    #[test]
+    fn conta_so_o_veredito_podar() {
+        assert_eq!(
+            aprovados_para_podar("**PODAR**\nO teste confere o tipo."),
+            1
+        );
+        assert_eq!(
+            aprovados_para_podar("1. PODAR: vazio\n2. MANTER\n3. PODAR"),
+            2
+        );
+        assert_eq!(aprovados_para_podar("MANTER\nNão é caso de PODAR."), 0);
     }
 
     #[test]

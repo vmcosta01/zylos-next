@@ -8,6 +8,8 @@
 //! - **slots**: nenhum `{MAIÚSCULO}` de modelo pode sobrar em nenhum texto;
 //! - **fontes**: fonte não verificada entra como `[VERIFICAR] ... [VERIFICAR]` e impede o selo;
 //! - **citações** (com acervo): nenhuma inexistente nem fora do acervo no texto composto;
+//! - **normas** (F82.6): toda norma levantada (em `normas`, nas fontes ou nas evidências) está
+//!   na peça ou tem motivo para não se aplicar;
 //! - **ida e volta**: o .docx gerado é lido de volta e cada objetivo, afirmação e fonte
 //!   verificada tem de estar lá.
 //!
@@ -24,7 +26,7 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 
 use crate::prova::normaliza;
-use crate::verificar::{verificar, Acervo, Veredito};
+use crate::verificar::{verificar_na_data, Acervo, Veredito};
 
 /// Marca do que não foi verificado.
 pub const VERIFICAR: &str = "[VERIFICAR]";
@@ -41,6 +43,9 @@ pub struct Grafo {
     pub afirmacoes: Vec<Afirmacao>,
     #[serde(default)]
     pub fontes: Vec<Fonte>,
+    /// As normas levantadas na análise, com o motivo das que não se aplicam (F82.6).
+    #[serde(default)]
+    pub normas: Vec<crate::normas_levantadas::Norma>,
     #[serde(default)]
     pub contraditorio: crate::contraditorio::Contraditorio,
     /// A peça vai ser protocolada (F66.10): liga o portão mecânico de protocolo.
@@ -49,6 +54,9 @@ pub struct Grafo {
     /// Páginas dos autos, para conferir as remissões a fls.
     #[serde(default)]
     pub paginas_dos_autos: Option<u32>,
+    /// O ano em que os fatos aconteceram: a lei citada é conferida contra ele (F66.7).
+    #[serde(default)]
+    pub ano_fatos: Option<i32>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
@@ -395,6 +403,22 @@ pub struct Produto {
     pub estado: &'static str,
 }
 
+/// O que a ficha do tipo da peça pede e o texto não mostra. É aviso, não falha: a busca é por
+/// termos, e a peça pode dizer a mesma coisa com outras palavras.
+fn prova_da_ficha(peca: &str) -> Option<Prova> {
+    let ficha = crate::fichas::da_peca(peca)?;
+    let faltam = ficha.faltam(peca);
+    Some(Prova {
+        item: format!("ficha da peça ({})", ficha.titulo),
+        estado: if faltam.is_empty() {
+            "observado"
+        } else {
+            "pendente"
+        },
+        detalhe: faltam.join("; "),
+    })
+}
+
 fn prova(item: &str, ok: bool, detalhe: String) -> Prova {
     Prova {
         item: item.into(),
@@ -455,20 +479,51 @@ pub fn produzir(g: &Grafo, acervo: Option<&Acervo>) -> Produto {
         detalhe: a_verificar.join(" | "),
     });
     if let Some(ac) = acervo {
-        let r = verificar(&texto(&blocos), ac);
-        let ruins: Vec<String> = r
+        let r = verificar_na_data(&texto(&blocos), ac, g.ano_fatos);
+        let mut ruins: Vec<String> = r
             .itens
             .iter()
             .filter(|i| !matches!(i.veredito, Veredito::Confirmada { .. }))
-            .map(|i| i.citacao.texto.clone())
+            .map(|i| match &i.veredito {
+                Veredito::ForaDaVigencia { motivo } => format!("{}: {motivo}", i.citacao.texto),
+                _ => i.citacao.texto.clone(),
+            })
             .collect();
         let ok = ruins.is_empty() && r.nao_classificadas.is_empty() && !r.acervo_degradado;
+        // Não derruba a peça, mas o certificado não pode calar o que não conferiu.
+        if g.ano_fatos.is_none() && r.itens.iter().any(|i| i.citacao.artigo.is_some()) {
+            ruins.push("vigência não conferida: falta `ano_fatos` no grafo".into());
+        }
         provas.push(Prova {
             item: "citações conferidas no acervo".into(),
             estado: if ok { "observado" } else { "verificar" },
             detalhe: ruins.join(" | "),
         });
     }
+    let analise: Vec<&str> = g
+        .fontes
+        .iter()
+        .map(|f| f.citacao.as_str())
+        .chain(
+            g.afirmacoes
+                .iter()
+                .flat_map(|a| [Some(&a.texto), a.evidencia.as_ref().map(|e| &e.detalhe)])
+                .flatten()
+                .map(String::as_str),
+        )
+        .collect();
+    let vazio = Acervo::de_memoria(Vec::new());
+    let esquecidas = crate::normas_levantadas::esquecidas(
+        &g.normas,
+        &analise,
+        &texto(&blocos),
+        acervo.unwrap_or(&vazio),
+    );
+    provas.push(prova(
+        "normas levantadas usadas ou afastadas com motivo",
+        esquecidas.is_empty(),
+        esquecidas.join(", "),
+    ));
     let mut apoios: Vec<String> = Vec::new();
     for a in &g.afirmacoes {
         // A afirmação em si não apoia o próprio número: só a evidência dela.
@@ -499,6 +554,7 @@ pub fn produzir(g: &Grafo, acervo: Option<&Acervo>) -> Produto {
             p.join("; "),
         ));
     }
+    provas.extend(prova_da_ficha(&texto(&blocos)));
     let voz = crate::voz::avaliar(&texto(&blocos));
     provas.push(prova(
         "voz sem marca de máquina",

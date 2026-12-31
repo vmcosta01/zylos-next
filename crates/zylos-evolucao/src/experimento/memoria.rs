@@ -8,7 +8,6 @@
 //! O relatório da manhã ([`relatorio_manha`]) lista primeiro o que foi palpite (tentativa sem
 //! porquê ou sem previsão), para a pessoa ver o que não tinha hipótese antes do que tinha.
 
-use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -43,6 +42,9 @@ pub struct Tentativa {
     /// Como terminou (texto curto do diário).
     pub desfecho: String,
     pub descricao: String,
+    /// Selo da medição que deu a nota (70.5). Vazio nas tentativas de antes de ele existir.
+    #[serde(default)]
+    pub selo: String,
 }
 
 impl Tentativa {
@@ -68,15 +70,22 @@ pub fn ler(pasta: &Path) -> Vec<Tentativa> {
         .collect()
 }
 
+/// Regra de migração (70.5): nota medida com outra régua não se compara com a de agora. A ideia
+/// tentada continua na pergunta, sem os números; o arquivo não muda.
+pub fn tirar_notas_de_outra_medicao(memoria: &mut [Tentativa], selo: &str) {
+    for t in memoria.iter_mut().filter(|t| t.selo != selo) {
+        t.previsao = None;
+        t.medido = None;
+        t.desfecho = "tentada com outra medição: a nota não se compara".into();
+    }
+}
+
 /// Acrescenta uma tentativa (uma linha JSON).
 pub fn anotar(pasta: &Path, t: &Tentativa) -> Result<(), String> {
     let linha = serde_json::to_string(t).map_err(|e| e.to_string())?;
-    let mut f = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(arquivo(pasta))
-        .map_err(|e| format!("não deu para abrir a memória: {e}"))?;
-    writeln!(f, "{linha}").map_err(|e| format!("não deu para gravar a memória: {e}"))
+    zylos_egress::jsonl::anexar_linhas(&arquivo(pasta), &[linha])
+        .map(|_| ())
+        .map_err(|e| format!("não deu para gravar a memória: {e}"))
 }
 
 fn numero(v: Option<f64>) -> String {
@@ -178,6 +187,7 @@ mod testes {
 
     #[test]
     fn grava_le_e_pula_linha_estragada() {
+        use std::io::Write;
         let d = tempfile::tempdir().unwrap();
         anotar(d.path(), &t(1, "cache quente", Some(8.0))).unwrap();
         std::fs::OpenOptions::new()
@@ -191,6 +201,21 @@ mod testes {
         assert_eq!(m.len(), 2);
         assert_eq!(m[0].previsao, Some(8.0));
         assert!(m[1].palpite());
+    }
+
+    #[test]
+    fn nota_de_outra_medicao_nao_chega_ao_propositor() {
+        let mut antiga = t(1, "cache quente", Some(8.0));
+        antiga.selo = "regua-velha".into();
+        antiga.desfecho = "aceita: 9".into();
+        let mut atual = t(2, "menos cópias", Some(7.0));
+        atual.selo = "regua-nova".into();
+        let mut m = vec![antiga, atual.clone()];
+        tirar_notas_de_outra_medicao(&mut m, "regua-nova");
+        assert_eq!((m[0].medido, m[0].previsao), (None, None));
+        assert!(!para_a_pergunta(&m[..1]).contains('9'));
+        assert!(para_a_pergunta(&m[..1]).contains("cache quente"));
+        assert_eq!(m[1], atual);
     }
 
     #[test]

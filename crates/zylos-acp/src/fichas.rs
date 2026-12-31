@@ -6,14 +6,15 @@
 //! [[agente]]
 //! nome = "claude"
 //! comando = "npx"
-//! args = ["-y", "@agentclientprotocol/claude-agent-acp@0.73.0"]
+//! args = ["--no", "@agentclientprotocol/claude-agent-acp@0.73.0"]
 //! env = { }
 //! ```
 //!
 //! As de fábrica seguem o registro oficial do ACP (cdn.agentclientprotocol.com, versão de
 //! 2026-09-03): Claude Agent 0.73.0 e Codex 1.8.0 por `npx`, e o Gemini CLI com `--acp`.
 //! Uma ficha do arquivo com o mesmo nome substitui a de fábrica. Os adaptadores são
-//! programas de terceiros que o usuário instala; o zylos não traz código deles.
+//! programas de terceiros que o usuário instala; o zylos não traz código deles nem baixa: com
+//! `--no` o `npx` só roda o que já está na máquina. Quem quer que ele baixe põe `-y` na ficha.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -35,10 +36,23 @@ pub struct FichaAgente {
     /// Nome para pessoas.
     #[serde(default)]
     pub titulo: Option<String>,
-    /// Prefixos de variáveis secretas do ambiente que o agente pode herdar (as outras com
-    /// cara de segredo são tiradas). Ex.: `["GEMINI_", "GOOGLE_"]`.
+    /// Começos de nome das variáveis de ambiente que o agente pode herdar além do básico do
+    /// sistema; nenhuma outra passa. Ex.: `["GEMINI_", "GOOGLE_"]`.
     #[serde(default)]
     pub herdar_env: Vec<String>,
+}
+
+impl FichaAgente {
+    /// O pacote que o `npx` da ficha roda, e se ela deixa baixar (`-y`). `None` = não é `npx`.
+    pub fn pacote_npx(&self) -> Option<(&str, bool)> {
+        let programa = Path::new(&self.comando).file_stem()?.to_str()?;
+        if programa != "npx" {
+            return None;
+        }
+        let pacote = self.args.iter().find(|a| !a.starts_with('-'))?;
+        let baixa = self.args.iter().any(|a| a == "-y" || a == "--yes");
+        Some((pacote, baixa))
+    }
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -59,7 +73,7 @@ pub fn de_fabrica() -> Vec<FichaAgente> {
             nome: "claude".into(),
             comando: npx(),
             args: vec![
-                "-y".into(),
+                "--no".into(),
                 "@agentclientprotocol/claude-agent-acp@0.73.0".into(),
             ],
             env: BTreeMap::new(),
@@ -70,7 +84,7 @@ pub fn de_fabrica() -> Vec<FichaAgente> {
         FichaAgente {
             nome: "codex".into(),
             comando: npx(),
-            args: vec!["-y".into(), "@agentclientprotocol/codex-acp@1.8.0".into()],
+            args: vec!["--no".into(), "@agentclientprotocol/codex-acp@1.8.0".into()],
             env: BTreeMap::new(),
             pasta: None,
             titulo: Some("Codex (ACP)".into()),
@@ -190,6 +204,16 @@ env = { MODO = "x" }
         let m = f.iter().find(|x| x.nome == "meu-agente").unwrap();
         assert_eq!(m.env["MODO"], "x");
         assert_eq!(carregar(&d.path().join("nada.toml")).unwrap().len(), 5);
+    }
+
+    #[test]
+    fn nenhuma_ficha_de_fabrica_baixa_programa() {
+        let npx: Vec<_> = de_fabrica()
+            .iter()
+            .filter_map(|f| f.pacote_npx().map(|(p, baixa)| (p.to_string(), baixa)))
+            .collect();
+        assert_eq!(npx.len(), 2);
+        assert!(npx.iter().all(|(p, baixa)| p.starts_with('@') && !baixa));
     }
 
     #[test]

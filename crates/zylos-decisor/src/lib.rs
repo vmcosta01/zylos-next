@@ -7,9 +7,16 @@
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use std::fmt;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::OnceLock;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 pub mod chat;
+pub mod especialistas;
+pub mod exemplos;
+pub mod exemplos_textos;
 pub mod portao;
+pub mod previsao;
 pub mod registro;
 pub mod sombra;
 
@@ -54,6 +61,23 @@ impl Ponto {
     pub fn pode_mandar(&self) -> bool {
         !matches!(self, Self::Juiz | Self::Injecao | Self::RiscoComando)
     }
+}
+
+/// Id de um caso novo: o ponto, a partida do programa e um número.
+///
+/// A partida entra porque o número recomeça a cada vez que o programa sobe, e o desfecho é
+/// ligado ao caso só pelo id.
+pub fn novo_id(ponto: Ponto) -> String {
+    static PARTIDA: OnceLock<u128> = OnceLock::new();
+    static NUMERO: AtomicU64 = AtomicU64::new(0);
+    let partida = PARTIDA.get_or_init(|| {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_micros())
+            .unwrap_or(0)
+    });
+    let numero = NUMERO.fetch_add(1, Ordering::Relaxed);
+    format!("{}-{partida:x}-{numero}", ponto.rotulo())
 }
 
 /// Uma opção fixa oferecida a um [`Caso`].
@@ -264,5 +288,17 @@ impl Modo {
             "sombra" => Some(Self::Sombra),
             _ => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    #[test]
+    fn id_novo_nunca_repete() {
+        let (a, b) = (novo_id(Ponto::Juiz), novo_id(Ponto::Juiz));
+        assert!(a.starts_with("juiz-"));
+        assert_ne!(a, b);
     }
 }

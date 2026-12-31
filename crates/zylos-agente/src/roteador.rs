@@ -18,12 +18,9 @@
 //! tempo esgotar de novo). Se todos estiverem de lado, tenta assim mesmo.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
-
-/// Numera os casos de sombra do roteador (F77).
-static CONTADOR_SOMBRA: AtomicU64 = AtomicU64::new(0);
 
 use async_trait::async_trait;
 use zylos_pensar::conversa::{DefinicaoFerramenta, Mensagem, Parte, RespostaConversa};
@@ -219,6 +216,31 @@ pub struct CerebroRoteado {
     politica: Politica,
     ultimo: AtomicUsize,
     rota: Option<Arc<Rota>>,
+    /// Os que o laço deixou para trás por resposta vazia ou cortada (79.3): vão para o fim.
+    preteridos: Mutex<std::collections::HashSet<usize>>,
+}
+
+/// O estado do caso de sombra do roteador.
+pub fn estado_de_sombra(politica: Politica, leve: bool) -> String {
+    format!("política: {}; volta leve: {leve}", politica.rotulo())
+}
+
+/// Uma opção (modelo) do caso de sombra do roteador.
+pub fn opcao_de_sombra(
+    id: String,
+    custo_volta: Option<f64>,
+    latencia_ms: Option<f64>,
+) -> zylos_decisor::Opcao {
+    let custo = custo_volta
+        .map(|c| format!("custo de volta: US$ {c:.4}"))
+        .unwrap_or_else(|| "custo desconhecido".to_string());
+    let latencia = latencia_ms
+        .map(|ms| format!("latência média: {ms:.0} ms"))
+        .unwrap_or_else(|| "latência desconhecida".to_string());
+    zylos_decisor::Opcao {
+        id,
+        descricao: format!("{custo}; {latencia}"),
+    }
 }
 
 impl CerebroRoteado {
@@ -230,6 +252,7 @@ impl CerebroRoteado {
             politica,
             ultimo: AtomicUsize::new(0),
             rota: None,
+            preteridos: Mutex::default(),
         }
     }
 
@@ -274,13 +297,17 @@ impl CerebroRoteado {
                 });
             }
         }
-        // Quem caiu há pouco vai para o fim (estável: mantém a ordem entre os de lado).
+        // Quem caiu há pouco vai para o fim (estável: mantém a ordem entre os de lado), e
+        // depois dele quem respondeu mal nesta execução.
         let agora = Instant::now();
+        let preteridos = self.preteridos.lock().unwrap_or_else(|e| e.into_inner());
         idx.sort_by_key(|i| {
-            saude(&chave(&*self.opcoes[*i].cerebro))
+            let fora = saude(&chave(&*self.opcoes[*i].cerebro))
                 .fora_ate
-                .is_some_and(|t| t > agora)
+                .is_some_and(|t| t > agora);
+            (preteridos.contains(i), fora)
         });
+        drop(preteridos);
         if zylos_decisor::sombra::ativa() && idx.len() >= 2 {
             let (caso, escolha) = self.caso_para_sombra(&idx, mensagens);
             zylos_decisor::sombra::observar(caso, &escolha);
@@ -307,32 +334,17 @@ impl CerebroRoteado {
                 base.clone()
             };
             vistos.push(id.clone());
-            let custo = self.opcoes[i]
-                .custo_volta
-                .map(|c| format!("custo de volta: US$ {c:.4}"))
-                .unwrap_or_else(|| "custo desconhecido".to_string());
-            let latencia = saude(&base)
-                .latencia_ms
-                .map(|ms| format!("latência média: {ms:.0} ms"))
-                .unwrap_or_else(|| "latência desconhecida".to_string());
-            opcoes.push(zylos_decisor::Opcao {
+            opcoes.push(opcao_de_sombra(
                 id,
-                descricao: format!("{custo}; {latencia}"),
-            });
+                self.opcoes[i].custo_volta,
+                saude(&base).latencia_ms,
+            ));
         }
         let escolha = opcoes.first().map(|o| o.id.clone()).unwrap_or_default();
-        let estado = format!(
-            "política: {}; volta leve: {}",
-            self.politica.rotulo(),
-            volta_leve(mensagens)
-        );
         let caso = zylos_decisor::Caso {
-            id: format!(
-                "roteador-{}",
-                CONTADOR_SOMBRA.fetch_add(1, Ordering::Relaxed)
-            ),
+            id: zylos_decisor::novo_id(zylos_decisor::Ponto::Roteador),
             ponto: zylos_decisor::Ponto::Roteador,
-            estado: estado.chars().take(2000).collect(),
+            estado: estado_de_sombra(self.politica, volta_leve(mensagens)),
             opcoes,
         };
         (caso, escolha)
@@ -402,6 +414,21 @@ impl Cerebro for CerebroRoteado {
 
     fn modelo(&self) -> &str {
         self.atual().modelo()
+    }
+
+    /// Local só se todos forem: quem responde muda de uma volta para a outra.
+    fn local(&self) -> bool {
+        self.opcoes.iter().all(|o| o.cerebro.local())
+    }
+
+    fn aumentar_saida(&self) -> bool {
+        self.atual().aumentar_saida()
+    }
+
+    fn trocar_modelo(&self) -> bool {
+        let mut p = self.preteridos.lock().unwrap_or_else(|e| e.into_inner());
+        p.insert(self.ultimo.load(Ordering::Relaxed));
+        p.len() < self.opcoes.len()
     }
 
     async fn pensar(

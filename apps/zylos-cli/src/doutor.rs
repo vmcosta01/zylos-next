@@ -233,6 +233,27 @@ fn formatar_bancos(v: &Value) -> String {
 }
 
 /// F57.4: o que sobrou de instalações do zylos (só lê).
+fn cerebro() -> Vec<zylos_agente::degradacao::Queda> {
+    let ambiente = |n: &str| std::env::var(n).ok();
+    let pasta = zylos_pensar::casa_zylos(&ambiente);
+    zylos_agente::degradacao::gravadas(&pasta)
+}
+
+fn formatar_cerebro(quedas: &[zylos_agente::degradacao::Queda]) -> String {
+    if quedas.is_empty() {
+        return "cérebro: tudo no ar\n".to_string();
+    }
+    quedas
+        .iter()
+        .map(|q| {
+            format!(
+                "cérebro: {} caiu ({}) desde {} ({} vez(es))\n",
+                q.modulo, q.motivo, q.desde, q.vezes
+            )
+        })
+        .collect()
+}
+
 fn restos() -> Vec<crate::desinstalar::Resto> {
     let ambiente = |k: &str| std::env::var(k).ok();
     crate::desinstalar::restos(
@@ -312,6 +333,82 @@ fn formatar_provas(v: &Value) -> String {
                 p["detalhe"].as_str().unwrap_or("?")
             ));
         }
+    }
+    s
+}
+
+/// F39.30: em que pé está cada servidor de modelo desta máquina ou da rede (os provedores sem
+/// chave). Só consulta, com prazo curto: não acorda nem interrompe quem está carregando.
+async fn modelos_locais(
+    cfg: &zylos_pensar::Config,
+    ambiente: &(dyn Fn(&str) -> Option<String> + Sync),
+) -> Value {
+    use zylos_pensar::ciclo_local;
+    let lista = match zylos_pensar::listar_provedores(cfg, ambiente) {
+        Ok(l) => l,
+        Err(e) => return serde_json::json!({"erro": e.to_string()}),
+    };
+    // Cliente próprio: o da CLI leva o token do gateway, que não é para estes servidores.
+    let cliente = reqwest::Client::new();
+    // Todos ao mesmo tempo: no Windows, uma porta fechada leva uns 2 s para responder.
+    let consultas: Vec<_> = lista
+        .into_iter()
+        .filter(|p| p.nome_chave.is_none())
+        .map(|p| {
+            let cliente = cliente.clone();
+            tokio::spawn(async move {
+                let motor = ciclo_local::motor_do_provedor(&p.nome, &p.endereco);
+                let estado = ciclo_local::estado(&cliente, &p.endereco, motor, None).await;
+                let mut item = serde_json::to_value(estado).unwrap_or_default();
+                item["provedor"] = p.nome.into();
+                item["endereco"] = p.endereco.into();
+                item
+            })
+        })
+        .collect();
+    let mut estados = Vec::new();
+    for c in consultas {
+        estados.extend(c.await);
+    }
+    Value::Array(estados)
+}
+
+fn formatar_modelos_locais(v: &Value) -> String {
+    let mut s = String::from("\nModelos locais\n");
+    if let Some(e) = v["erro"].as_str() {
+        s.push_str(&format!("  [!!] não consegui ler os provedores: {e}\n"));
+        return s;
+    }
+    let mut desligados = Vec::new();
+    for p in v.as_array().into_iter().flatten() {
+        let nome = p["provedor"].as_str().unwrap_or("?");
+        let (marca, texto) = match p["estado"].as_str().unwrap_or("?") {
+            "desligado" => {
+                desligados.push(nome);
+                continue;
+            }
+            "pronto" => ("ok", "pronto".to_string()),
+            "carregando" => (
+                "..",
+                "carregando o modelo; espere, não precisa reiniciar".into(),
+            ),
+            "dormindo" => (
+                "ok",
+                "dormindo: carrega o modelo na primeira pergunta".into(),
+            ),
+            "erro" => (
+                "!!",
+                format!("erro: {}", p["detalhe"].as_str().unwrap_or("?")),
+            ),
+            outro => ("??", outro.to_string()),
+        };
+        s.push_str(&format!(
+            "  [{marca}] {nome} ({}): {texto}\n",
+            p["endereco"].as_str().unwrap_or("?")
+        ));
+    }
+    if !desligados.is_empty() {
+        s.push_str(&format!("  [--] desligados: {}\n", desligados.join(", ")));
     }
     s
 }
@@ -407,16 +504,21 @@ pub async fn doutor(
         let ffmpeg = verificar_programa("ffmpeg");
         let ffprobe = verificar_programa("ffprobe");
         mapa.insert("video".into(), video_status_com(&ffmpeg, &ffprobe));
+        let cfg = zylos_pensar::Config::do_ambiente();
+        mapa.insert(
+            "modelos_locais".into(),
+            modelos_locais(&cfg, &ambiente).await,
+        );
         mapa.insert("saude_bancos".into(), bancos(curar));
         mapa.insert("controle_computador".into(), controle_computador());
         mapa.insert("ganchos".into(), ganchos().await);
+        mapa.insert("cerebro".into(), serde_json::to_value(cerebro())?);
         mapa.insert("restos".into(), serde_json::to_value(restos())?);
         mapa.insert(
             "versao".into(),
             serde_json::to_value(crate::versao::situacao().await)?,
         );
         if provar {
-            let cfg = zylos_pensar::Config::do_ambiente();
             mapa.insert("prova_de_vida".into(), provar_bots(&cfg, &ambiente).await);
         }
         println!("{}", serde_json::to_string_pretty(&Value::Object(mapa))?);
@@ -425,16 +527,21 @@ pub async fn doutor(
         let ffprobe = verificar_programa("ffprobe");
         print!("{}", formatar(&v));
         print!("{}", formatar_video_com(&ffmpeg, &ffprobe));
+        let cfg = zylos_pensar::Config::do_ambiente();
+        print!(
+            "{}",
+            formatar_modelos_locais(&modelos_locais(&cfg, &ambiente).await)
+        );
         print!("{}", formatar_bancos(&bancos(curar)));
         print!("{}", formatar_controle(&controle_computador()));
         print!("{}", formatar_ganchos(&ganchos().await));
+        print!("{}", formatar_cerebro(&cerebro()));
         print!("{}", crate::desinstalar::formatar_restos(&restos()));
         print!(
             "{}",
             crate::versao::formatar(&crate::versao::situacao().await)
         );
         if provar {
-            let cfg = zylos_pensar::Config::do_ambiente();
             print!("{}", formatar_provas(&provar_bots(&cfg, &ambiente).await));
         }
     }
@@ -587,6 +694,53 @@ mod tests {
         assert!(t.contains("Gravação de Tela"), "{t}");
         assert!(t.contains("a barra do zylos aparece no print"), "{t}");
         assert!(!t.contains("medidas"), "{t}");
+    }
+
+    /// F39.30: um servidor que ainda carrega aparece como carregando, não como desligado.
+    #[tokio::test]
+    async fn modelos_locais_com_o_estado_de_verdade() {
+        use axum::{http::StatusCode, routing::get, Json, Router};
+        let app = Router::new()
+            .route(
+                "/carrega/models",
+                get(|| async { StatusCode::SERVICE_UNAVAILABLE }),
+            )
+            .route(
+                "/pronto/models",
+                get(|| async { Json(serde_json::json!({"data": []})) }),
+            )
+            .route(
+                "/quebrado/models",
+                get(|| async { StatusCode::INTERNAL_SERVER_ERROR }),
+            );
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let end = format!("http://127.0.0.1:{}", l.local_addr().unwrap().port());
+        tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+        let d = tempfile::tempdir().unwrap();
+        let fichas: String = ["carrega", "pronto", "quebrado"]
+            .iter()
+            .map(|n| {
+                format!("[[provedor]]\nnome = \"{n}\"\nlingua = \"openai_chat\"\nendereco = \"{end}/{n}\"\n")
+            })
+            .collect();
+        std::fs::write(d.path().join("p.toml"), fichas).unwrap();
+        let cfg = zylos_pensar::Config {
+            pasta_bots: d.path().join("bots"),
+            arquivo_chaves: d.path().join(".env"),
+            provedores_extra: Some(d.path().join("p.toml")),
+            tempo_limite: std::time::Duration::from_secs(5),
+        };
+        let s = formatar_modelos_locais(&modelos_locais(&cfg, &|_| None).await);
+        assert!(
+            s.contains("[..] carrega (") && s.contains("carregando"),
+            "{s}"
+        );
+        assert!(s.contains("[ok] pronto ("), "{s}");
+        assert!(
+            s.contains("[!!] quebrado (") && s.contains("HTTP 500"),
+            "{s}"
+        );
+        assert!(!s.contains("openai"), "provedor com chave não entra: {s}");
     }
 
     /// 63.3: só o bot cujo modelo repete a palavra-senha sai "ok"; recusa e eco ausente falham.

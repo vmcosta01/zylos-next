@@ -78,6 +78,11 @@ impl Cron {
 
     /// O minuto de `t` casa com a expressão?
     pub fn casa<T: Datelike + Timelike>(&self, t: &T) -> bool {
+        self.minutos[t.minute() as usize] && self.horas[t.hour() as usize] && self.casa_dia(t)
+    }
+
+    /// Só dia e mês: a regra de dia-do-mês x dia-da-semana, sem hora nem minuto.
+    fn casa_dia<T: Datelike>(&self, t: &T) -> bool {
         let dia = self.dias[t.day() as usize];
         let sem = self.semana[t.weekday().num_days_from_sunday() as usize];
         let dia_ok = match (self.dia_livre, self.semana_livre) {
@@ -86,10 +91,35 @@ impl Cron {
             (false, true) => dia,
             (false, false) => dia || sem,
         };
-        self.minutos[t.minute() as usize]
-            && self.horas[t.hour() as usize]
-            && self.meses[t.month() as usize]
-            && dia_ok
+        self.meses[t.month() as usize] && dia_ok
+    }
+
+    /// Primeiro minuto estritamente depois de `depois` que casa, com segundos zerados.
+    /// Procura até 8 anos à frente; `None` se a data não existe (ex.: 31 de fevereiro).
+    pub fn proxima<Tz: chrono::TimeZone>(
+        &self,
+        depois: chrono::DateTime<Tz>,
+    ) -> Option<chrono::DateTime<Tz>> {
+        let limite = depois
+            .clone()
+            .checked_add_signed(chrono::Duration::days(366 * 8))?;
+        let mut t = depois
+            .with_nanosecond(0)?
+            .with_second(0)?
+            .checked_add_signed(chrono::Duration::minutes(1))?;
+        while t <= limite {
+            if self.casa(&t) {
+                return Some(t);
+            }
+            // Fora do dia ou da hora, nenhum minuto desta hora serve.
+            let passo = if self.casa_dia(&t) && self.horas[t.hour() as usize] {
+                1
+            } else {
+                60 - i64::from(t.minute())
+            };
+            t = t.checked_add_signed(chrono::Duration::minutes(passo))?;
+        }
+        None
     }
 }
 
@@ -104,6 +134,50 @@ mod tests {
             .unwrap()
             .and_hms_opt(h, m, 0)
             .unwrap()
+    }
+
+    #[test]
+    fn proxima_dias_uteis_a_partir_de_sexta() {
+        let c = Cron::ler("0 8 * * 1-5").unwrap();
+        let sexta = t(25, 8, 0);
+        assert_eq!(
+            c.proxima(sexta.and_utc()).unwrap().naive_utc(),
+            NaiveDate::from_ymd_opt(2026, 12, 28)
+                .unwrap()
+                .and_hms_opt(8, 0, 0)
+                .unwrap()
+        );
+    }
+
+    #[test]
+    fn proxima_meio_da_hora_e_estrita() {
+        let c = Cron::ler("*/15 * * * *").unwrap();
+        assert_eq!(
+            c.proxima(t(1, 8, 7).and_utc()).unwrap().naive_utc(),
+            t(1, 8, 15)
+        );
+        assert_eq!(
+            c.proxima(t(1, 8, 15).and_utc()).unwrap().naive_utc(),
+            t(1, 8, 30)
+        );
+    }
+
+    #[test]
+    fn proxima_29_de_fevereiro() {
+        let c = Cron::ler("0 0 29 2 *").unwrap();
+        assert_eq!(
+            c.proxima(t(1, 0, 0).and_utc()).unwrap().naive_utc(),
+            NaiveDate::from_ymd_opt(2028, 2, 29)
+                .unwrap()
+                .and_hms_opt(0, 0, 0)
+                .unwrap()
+        );
+    }
+
+    #[test]
+    fn proxima_data_inexistente() {
+        let c = Cron::ler("0 0 31 2 *").unwrap();
+        assert_eq!(c.proxima(t(1, 0, 0).and_utc()), None);
     }
 
     #[test]

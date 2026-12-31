@@ -145,6 +145,7 @@ pub fn salvar_config_desktop(
     nova.searxng_url = atual.searxng_url.clone();
     nova.controle_computador = atual.controle_computador.clone();
     nova.celular = atual.celular;
+    nova.celular_fora = atual.celular_fora;
     // Token omitido na tela = manter o que já estava.
     if let (Some(n), Some(a)) = (nova.gateway_remoto.as_mut(), atual.gateway_remoto.as_ref()) {
         if n.token.is_none() && n.url == a.url {
@@ -246,6 +247,18 @@ pub fn definir_celular(ligar: bool, state: State<'_, AppState>) -> Result<(), St
     aplicar_ao_gateway(&state, cfg)
 }
 
+/// Liga ou desliga "Usar fora de casa" (32.12) e reinicia o gateway embutido com o túnel
+/// QUIC aberto ou fechado. Só vale com "Permitir acesso do celular" ligado.
+#[tauri::command]
+pub fn definir_celular_fora(ligar: bool, state: State<'_, AppState>) -> Result<(), String> {
+    let mut cfg = state.config();
+    if cfg.celular_fora == ligar {
+        return Ok(());
+    }
+    cfg.celular_fora = ligar;
+    aplicar_ao_gateway(&state, cfg)
+}
+
 /// Nomes das chaves guardadas no cofre do sistema (nunca os valores).
 #[tauri::command]
 pub fn chaves_no_cofre(state: State<'_, AppState>) -> Vec<String> {
@@ -311,12 +324,9 @@ pub fn importar_bots_antigos(
     let origem = achado
         .pasta_bots_antiga
         .ok_or("nenhuma pasta de bots do desktop antigo encontrada")?;
-    crate::importar::copiar_bots(
-        std::path::Path::new(&origem),
-        &casa.join(".zylos").join("bots"),
-        &nomes,
-    )
-    .map_err(|e| format!("não deu para copiar os bots: {e}"))
+    let destino = crate::pastas::pasta_bots().ok_or("pasta de bots não encontrada")?;
+    crate::importar::copiar_bots(std::path::Path::new(&origem), &destino, &nomes)
+        .map_err(|e| format!("não deu para copiar os bots: {e}"))
 }
 
 /// Abre o seletor de pasta do sistema (19.B8). `None` = a pessoa cancelou.
@@ -757,8 +767,30 @@ pub async fn procurar_atualizacao(
 /// (`std::process::exit`), sem passar pelo `RunEvent::Exit`. Se o gateway embutido ainda
 /// estivesse rodando, o instalador não conseguiria trocar o `zylos-gateway.exe` e ficaria
 /// parado; por isso o gateway é encerrado antes.
+async fn aplicar_agora(
+    app: AppHandle,
+    atualizador: std::sync::Arc<crate::atualizacao::Atualizador>,
+) -> Result<(), String> {
+    use tauri::Manager;
+    if let Some(st) = app.try_state::<AppState>() {
+        let g = st.gateway.clone();
+        g.encerrar().await;
+    }
+    if !atualizador.instalar()? {
+        return Err("nenhuma versão nova baixada".into());
+    }
+    crate::andamento::SAIDA_DECIDIDA.store(true, std::sync::atomic::Ordering::SeqCst);
+    app.restart();
+}
+
+/// "Reiniciar agora" com a escolha da pessoa sobre os trabalhos em andamento. Devolve a frase
+/// da pergunta quando falta ela escolher.
 #[tauri::command]
-pub async fn aplicar_atualizacao(app: AppHandle) -> Result<(), String> {
+pub async fn aplicar_atualizacao(
+    app: AppHandle,
+    escolha: Option<crate::andamento::Escolha>,
+) -> Result<Option<String>, String> {
+    use crate::andamento::{decidir, Decisao};
     use tauri::Manager;
     let a = app
         .try_state::<std::sync::Arc<crate::atualizacao::Atualizador>>()
@@ -768,14 +800,39 @@ pub async fn aplicar_atualizacao(app: AppHandle) -> Result<(), String> {
     if !a.tem_pronta() {
         return Err("nenhuma versão nova baixada".into());
     }
-    if let Some(st) = app.try_state::<AppState>() {
-        let g = st.gateway.clone();
-        g.encerrar().await;
+    let leitura = {
+        let st = app.try_state::<AppState>().ok_or("app ainda abrindo")?;
+        crate::andamento::do_app(&st).await
+    };
+    match decidir(&leitura, escolha.unwrap_or_default()) {
+        Decisao::Seguir => {
+            aplicar_agora(app, a).await?;
+            Ok(None)
+        }
+        Decisao::Perguntar(trabalhos) => Ok(Some(crate::andamento::frase(&trabalhos))),
+        Decisao::Esperar => {
+            if a.comecar_espera() {
+                tauri::async_runtime::spawn(async move {
+                    let pode = a.esperar(&app, &app.state::<AppState>()).await;
+                    if pode {
+                        if let Err(mensagem) = aplicar_agora(app.clone(), a.clone()).await {
+                            a.mudar(&app, crate::atualizacao::Estado::Erro { mensagem });
+                        }
+                    }
+                });
+            }
+            Ok(None)
+        }
     }
-    if !a.instalar()? {
-        return Err("nenhuma versão nova baixada".into());
+}
+
+/// Cancela a espera: volta a `Pronta` e a versão entra só com a escolha da pessoa.
+#[tauri::command]
+pub fn cancelar_espera_atualizacao(app: AppHandle) {
+    use tauri::Manager;
+    if let Some(a) = app.try_state::<std::sync::Arc<crate::atualizacao::Atualizador>>() {
+        a.cancelar_espera(&app);
     }
-    app.restart();
 }
 
 /// Diálogo nativo para escolher onde os dados devem morar (19.C2).
@@ -833,6 +890,7 @@ pub async fn mover_dados(app: AppHandle, destino: String) -> Result<(), String> 
     match feito {
         Ok((n, bytes)) => {
             tracing::info!("dados movidos: {n} arquivos, {bytes} bytes; reabrindo");
+            crate::andamento::SAIDA_DECIDIDA.store(true, std::sync::atomic::Ordering::SeqCst);
             app.restart();
         }
         Err(e) => {
@@ -868,6 +926,38 @@ pub fn definir_controle_computador(
         !bot.trim().is_empty() && !apps.is_empty()
     });
     controle.titulos_bloqueados.retain(|t| !t.trim().is_empty());
+    controle.computador_inteiro.retain(|b| !b.trim().is_empty());
+    controle.computador_inteiro.sort();
+    controle.computador_inteiro.dedup();
+    controle
+        .pastas_por_bot
+        .retain(|bot, pastas| !bot.trim().is_empty() && !pastas.is_empty());
+    for (bot, pastas) in &controle.pastas_por_bot {
+        let ja_tinha = cfg.controle_computador.pastas_do_bot(bot);
+        // Uma pasta já liberada pode estar num disco desligado agora: só a nova é conferida.
+        for nova in pastas
+            .iter()
+            .filter(|p| !ja_tinha.iter().any(|j| j.caminho == p.caminho))
+        {
+            let caminho = nova.caminho.display();
+            if !nova.caminho.is_absolute() || !nova.caminho.is_dir() {
+                return Err(format!("a pasta {caminho} não existe neste computador"));
+            }
+            if crate::pastas::larga_demais(&nova.caminho) {
+                return Err(format!(
+                    "{caminho} é larga demais: escolha uma pasta dentro dela ou ligue o computador inteiro para o bot"
+                ));
+            }
+        }
+    }
+    // Desligar passa sempre, mesmo com um nome desses na lista.
+    let amplos = controle.nomes_amplos();
+    if controle.ligado && !amplos.is_empty() {
+        return Err(format!(
+            "não salvei: \"{}\" é só o fabricante e não libera nada. Escreva o nome do programa, como excel ou word",
+            amplos.join("\", \"")
+        ));
+    }
     cfg.controle_computador = controle;
     if mudou_ligado {
         aplicar_ao_gateway(&state, cfg)

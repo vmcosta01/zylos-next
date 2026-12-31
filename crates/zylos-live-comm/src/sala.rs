@@ -3,7 +3,7 @@
 //! Lógica pura (sem I/O nem relógio próprio: `agora` vem de quem chama), para a
 //! sinalização da sala (F49.4) usar. Convites têm 256 bits aleatórios, uso limitado,
 //! validade e limite de tentativas erradas por origem; só o sha256 do token fica guardado.
-//! Toda oferta/resposta SDP passa por [`exigir_dtls_srtp`](crate::sala::exigir_dtls_srtp): mídia sem criptografia,
+//! Toda oferta/resposta SDP passa por [`exigir_dtls_srtp`]: mídia sem criptografia,
 //! fingerprint fraca ou chave SDES em texto são recusadas com erro claro.
 
 use std::collections::HashMap;
@@ -142,6 +142,11 @@ impl Convites {
         }
         let resultado = self.consumir(token, agora);
         if resultado.is_err() {
+            // Sem isto, cada origem nova ficaria na memória até a sala fechar.
+            self.falhas.retain(|_, lista| {
+                lista.retain(|f| *f > agora - janela);
+                !lista.is_empty()
+            });
             self.falhas
                 .entry(origem.to_string())
                 .or_default()
@@ -195,20 +200,6 @@ impl Convites {
         self.por_hash
             .remove(&hash_token(&token.to_ascii_lowercase()))
             .is_some()
-    }
-
-    /// Remove convites vencidos ou esgotados (devolve quantos saíram) e esquece as
-    /// falhas já fora da janela, para o mapa de origens não crescer sem limite.
-    pub fn limpar_vencidos(&mut self, agora: DateTime<Utc>) -> usize {
-        let janela = self.limite.janela;
-        self.falhas.retain(|_, lista| {
-            lista.retain(|f| *f > agora - janela);
-            !lista.is_empty()
-        });
-        let antes = self.por_hash.len();
-        self.por_hash
-            .retain(|_, c| agora < c.expira_em && c.usos < c.usos_max);
-        antes - self.por_hash.len()
     }
 }
 
@@ -350,9 +341,9 @@ mod tests {
             "outra origem passa"
         );
         assert_eq!(c.resgatar(&tk, "x", ate).unwrap(), "s1", "janela acabou");
-        assert_eq!(c.falhas.len(), 1);
-        c.limpar_vencidos(ate);
-        assert!(c.falhas.is_empty(), "falhas fora da janela são esquecidas");
+        // A próxima falha de qualquer um esquece as origens já fora da janela.
+        assert!(c.resgatar("errado", "z", ate).is_err());
+        assert_eq!(c.falhas.keys().collect::<Vec<_>>(), ["z"]);
     }
 
     #[test]
@@ -387,18 +378,11 @@ mod tests {
     }
 
     #[test]
-    fn revogar_e_limpar_vencidos() {
+    fn revogar_tira_o_convite() {
         let mut c = Convites::default();
         let tk = emitir(&mut c, 1, 5);
         assert!(c.revogar(&tk));
         assert!(!c.revogar(&tk));
-        let esgotado = emitir(&mut c, 1, 5);
-        emitir(&mut c, 1, 5);
-        emitir(&mut c, 1, 60);
-        c.resgatar(&esgotado, "o", t0()).unwrap();
-        assert_eq!(c.limpar_vencidos(t0()), 1);
-        assert_eq!(c.limpar_vencidos(t0() + Duration::minutes(5)), 1);
-        assert_eq!(c.limpar_vencidos(t0() + Duration::minutes(5)), 0);
     }
 
     const SDP_CHROME: &str = "v=0\r\no=- 123 2 IN IP4 127.0.0.1\r\ns=-\r\n\

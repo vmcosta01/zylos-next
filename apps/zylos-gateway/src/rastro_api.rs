@@ -6,7 +6,7 @@
 //! - `GET /api/v1/execucoes/:id/contexto/:chave?a_partir_de=N` → a saída guardada `<<ccr:chave>>`
 //!   desta execução, inteira e em ordem, uma página por vez (57.9)
 //! - `GET /api/v1/rastro/otlp/estado` → a fila de envio ao coletor OTLP: na fila, enviados, falhas
-//!   e descartes (F46.5)
+//!   e descartes; `null` sem exportador (F46.5)
 //! - `GET /api/v1/custos?dias=7&bot=x` → custo e tokens por bot, dia, modelo e ferramenta
 //! - `GET /api/v1/fatos/:bot` → fatos do projeto que a F52 aprendeu para o bot (52.1)
 //! - `DELETE /api/v1/fatos/:bot/:id` → esquece um fato; ele não é reaprendido (52.1)
@@ -42,25 +42,17 @@ pub fn rotas() -> Router<ExecucoesState> {
         .route("/fatos/:bot/historico", get(get_historico))
 }
 
-/// F46.5: como vai a fila de envios OTLP (404 se não houver exportador).
+/// F46.5: como vai a fila de envios OTLP; `null` sem exportador configurado, que é o normal.
 /// Os contadores são da instalação, sem dado de execução: basta estar identificado.
 async fn get_rastro_otlp_estado(State(s): State<ExecucoesState>, quem: Identidade) -> Response {
     let _ = quem;
-    match &s.otlp {
-        Some(fila) => Json(fila.estado()).into_response(),
-        None => (
-            StatusCode::NOT_FOUND,
-            Json(json!({ "erro": "sem exportador OTLP configurado" })),
-        )
-            .into_response(),
-    }
+    Json(s.otlp.as_ref().map(|fila| fila.estado())).into_response()
 }
 
 /// A execução, se `quem` pode vê-la (de outro tenant é como se não existisse).
 fn copia(st: &ExecucoesState, quem: &Identidade, id: &str) -> Option<Execucao> {
     let entrada = crate::execucoes_api::visivel(st, quem, id)?;
-    let e = entrada.execucao.lock().ok()?.clone();
-    Some(e)
+    entrada.mostrar()
 }
 
 fn nao_achou(id: &str) -> Response {
@@ -213,23 +205,37 @@ fn tabela(m: BTreeMap<String, Soma>, chave: &str, por_custo: bool) -> Vec<Value>
         .collect()
 }
 
+/// F39.71: o trabalho que um agente pediu não entra na conta da pessoa.
+fn quem_pediu(e: &Execucao) -> &'static str {
+    if e.aninhada || e.pai_id.is_some() {
+        "subagente"
+    } else {
+        "pessoa"
+    }
+}
+
 /// Soma o gasto das execuções criadas desde `desde` (puro, para testar).
 pub fn custos(execucoes: &[Execucao], desde: DateTime<Utc>) -> Value {
     let mut por_bot: BTreeMap<String, Soma> = BTreeMap::new();
     let mut por_dia: BTreeMap<String, Soma> = BTreeMap::new();
     let mut por_modelo: BTreeMap<String, Soma> = BTreeMap::new();
     let mut por_ferramenta: BTreeMap<String, Soma> = BTreeMap::new();
+    let mut por_quem: BTreeMap<String, Soma> = BTreeMap::new();
     let mut total = Soma::default();
     // F40.13: falsas conclusões (disse que terminou sem verificar), no total e por bot.
     let mut conclusoes = zylos_agente::conclusao::Placar::default();
     let mut conclusoes_bot: BTreeMap<String, zylos_agente::conclusao::Placar> = BTreeMap::new();
+    // F70.8: vitórias limpas e sujas; a suja não conta como vitória.
+    let mut vitorias = zylos_agente::julgamento::trapaca::Placar::default();
     for e in execucoes.iter().filter(|e| e.criada_em >= desde) {
         conclusoes.somar(e);
+        vitorias.somar(e, e.foto_espaco.as_ref());
         conclusoes_bot.entry(e.bot.clone()).or_default().somar(e);
         let c = e.gasto.custo_usd.unwrap_or(0.0);
         for s in [
             &mut total,
             por_bot.entry(e.bot.clone()).or_default(),
+            por_quem.entry(quem_pediu(e).to_string()).or_default(),
             por_dia
                 .entry(e.criada_em.format("%Y-%m-%d").to_string())
                 .or_default(),
@@ -289,10 +295,12 @@ pub fn custos(execucoes: &[Execucao], desde: DateTime<Utc>) -> Value {
         "tokens_entrada": total.entrada,
         "tokens_saida": total.saida,
         "por_bot": tabela(por_bot, "bot", true),
+        "por_quem": tabela(por_quem, "quem", true),
         "por_dia": tabela(por_dia, "dia", false),
         "por_modelo": tabela(por_modelo, "modelo", true),
         "por_ferramenta": tabela(por_ferramenta, "ferramenta", false),
         "conclusoes": conclusoes.json(),
+        "vitorias": vitorias,
         // F40.9: sucesso por versão de skill, em todo o histórico (o antes/depois de uma mudança
         // pode ser mais antigo que a janela).
         "skills": skills.json(20),
@@ -457,7 +465,7 @@ async fn get_custos(
     let lista: Vec<Execucao> = st
         .execucoes
         .iter()
-        .filter_map(|kv| kv.value().execucao.lock().ok().map(|e| e.clone()))
+        .filter_map(|kv| kv.value().mostrar())
         .filter(|e| quem.pode_ver(&e.tenant))
         .filter(|e| f.bot.as_deref().is_none_or(|b| b == e.bot))
         .collect();
@@ -488,6 +496,25 @@ mod tests {
         e
     }
 
+    #[tokio::test]
+    async fn sem_exportador_a_fila_responde_null_sem_erro() {
+        let d = tempfile::tempdir().unwrap();
+        let cfg = zylos_pensar::Config {
+            pasta_bots: d.path().to_path_buf(),
+            ..zylos_pensar::Config::do_ambiente()
+        };
+        let mut st = ExecucoesState::novo(
+            cfg,
+            Default::default(),
+            zylos_ferramentas::Registro::com_embutidas(),
+        );
+        st.otlp = None;
+        let r = get_rastro_otlp_estado(State(st), Identidade::local()).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        let corpo = axum::body::to_bytes(r.into_body(), 1024).await.unwrap();
+        assert_eq!(&corpo[..], b"null");
+    }
+
     #[test]
     fn soma_por_bot_e_dia() {
         let agora = Utc::now();
@@ -505,6 +532,31 @@ mod tests {
         assert_eq!(v["por_bot"][0]["bot"], "b");
         assert_eq!(v["por_bot"][1]["execucoes"], 2);
         assert_eq!(v["por_dia"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn o_gasto_do_subagente_sai_da_conta_da_pessoa() {
+        let agora = Utc::now();
+        let mut filha = exec("a", 0.5, agora);
+        filha.pai_id = Some("p".into());
+        let mut aninhada = exec("a", 0.25, agora);
+        aninhada.aninhada = true;
+        let v = custos(
+            &[exec("a", 1.0, agora), filha, aninhada],
+            agora - Duration::days(7),
+        );
+        let quem: Vec<_> = v["por_quem"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|l| {
+                (
+                    l["quem"].as_str().unwrap(),
+                    l["custo_usd"].as_f64().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(quem, [("pessoa", 1.0), ("subagente", 0.75)]);
     }
 
     #[test]

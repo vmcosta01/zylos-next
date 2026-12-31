@@ -52,7 +52,8 @@ fn conferir_tamanho(n_bytes: usize, qual: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn ler(png: &[u8], qual: &str) -> Result<RgbaImage, String> {
+/// Largura e altura, só pelo cabeçalho e já dentro dos limites.
+pub(super) fn dimensoes(png: &[u8], qual: &str) -> Result<(u32, u32), String> {
     conferir_tamanho(png.len(), qual)?;
     // Lê só o cabeçalho: uma imagem enorme é recusada antes de alocar os pixels.
     let (w, h) = image::ImageReader::with_format(Cursor::new(png), ImageFormat::Png)
@@ -63,6 +64,11 @@ fn ler(png: &[u8], qual: &str) -> Result<RgbaImage, String> {
             "a imagem {qual} tem {w}x{h} pixels, acima do limite de {LIMITE_DIMENSAO} por lado"
         ));
     }
+    Ok((w, h))
+}
+
+pub(super) fn ler(png: &[u8], qual: &str) -> Result<RgbaImage, String> {
+    dimensoes(png, qual)?;
     image::load_from_memory_with_format(png, ImageFormat::Png)
         .map(|i| i.to_rgba8())
         .map_err(|e| format!("a imagem {qual} não é um PNG válido: {e}"))

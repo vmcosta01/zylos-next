@@ -20,6 +20,7 @@ use std::sync::Arc;
 use zylos_approval::{ApprovalDecision, ApprovalRequest, ApprovalStore, CreateApprovalRequest};
 use zylos_live_comm::{CustomEvent, EventBus, ZylosEvent};
 
+use crate::caixa_aprovacoes::{status_da_decisao, Avisos};
 use crate::identidade::Identidade;
 
 /// Assinatura ligada quando a variável de ambiente vale "1".
@@ -59,7 +60,7 @@ fn sem_permissao() -> axum::response::Response {
 #[derive(Clone)]
 pub struct ApprovalsState {
     store: Arc<ApprovalStore>,
-    bus: Option<EventBus>,
+    avisos: Avisos,
     /// Pedidos abertos por execuções do agente: decidir aqui destrava a execução.
     ponte: Option<Arc<crate::caixa_aprovacoes::Ponte>>,
     /// Remediações do Sentinela esperando uma pessoa: decidir aqui decide no gate (F15.4).
@@ -78,7 +79,7 @@ impl ApprovalsState {
     pub fn new(store: Arc<ApprovalStore>) -> Self {
         Self {
             store,
-            bus: None,
+            avisos: Avisos::default(),
             ponte: None,
             sentinela: None,
             assinatura: assinatura_ligada().then(|| Arc::new(chaves_cadastradas())),
@@ -94,6 +95,7 @@ impl ApprovalsState {
     }
 
     /// Liga a exigência de assinatura com estas chaves (testes e configuração explícita).
+    #[cfg(test)]
     pub fn com_assinatura(mut self, chaves: Vec<String>) -> Self {
         self.assinatura = Some(Arc::new(chaves));
         self
@@ -136,16 +138,8 @@ impl ApprovalsState {
 
     /// Liga o barramento de eventos: o cockpit recebe aprovações em tempo real pelo SSE.
     pub fn with_event_bus(mut self, bus: EventBus) -> Self {
-        self.bus = Some(bus);
+        self.avisos = Avisos::novo(bus);
         self
-    }
-
-    async fn notify(&self, topic: &str, event: ZylosEvent) {
-        if let Some(bus) = &self.bus {
-            if let Err(e) = bus.publish(topic, event, 1).await {
-                tracing::warn!(error = %e, topic, "failed to publish approval event");
-            }
-        }
     }
 
     /// Vigia os prazos (F15.6): a cada `intervalo`, manda o lembrete dos pedidos que
@@ -169,6 +163,7 @@ impl ApprovalsState {
             Ok(l) => {
                 for p in l {
                     self.notify_custom(
+                        p.tenant.as_deref(),
                         "approvals.reminder",
                         "ApprovalReminder",
                         serde_json::json!({
@@ -188,6 +183,7 @@ impl ApprovalsState {
                     }
                     self.avisar_sentinela(&p, false, None, Some("negado por tempo"));
                     self.notify_custom(
+                        p.tenant.as_deref(),
                         "approvals.timeout",
                         "ApprovalTimeout",
                         serde_json::json!({ "approval_id": p.id, "summary": p.summary }),
@@ -199,26 +195,25 @@ impl ApprovalsState {
                         decidido_por: None,
                         motivo: Some("negado por tempo".into()),
                     };
-                    self.notify(
-                        zylos_live_comm::approval::TOPICO_DECIDIDA,
-                        zylos_live_comm::approval::aprovacao_decidida(&d),
-                    )
-                    .await;
+                    self.avisos.decidido(p.tenant.as_deref(), &d).await;
                 }
             }
             Err(e) => tracing::warn!(error = %e, "expiração de aprovações falhou"),
         }
     }
 
-    async fn notify_custom(&self, topic: &str, name: &str, payload: serde_json::Value) {
-        self.notify(
-            topic,
-            ZylosEvent::Custom(CustomEvent {
-                name: name.to_string(),
-                payload,
-            }),
-        )
-        .await;
+    async fn notify_custom(
+        &self,
+        tenant: Option<&str>,
+        topic: &str,
+        name: &str,
+        payload: serde_json::Value,
+    ) {
+        let evento = ZylosEvent::Custom(CustomEvent {
+            name: name.to_string(),
+            payload,
+        });
+        self.avisos.publicar(tenant, topic, evento).await;
     }
 }
 
@@ -295,6 +290,7 @@ async fn create_approval(
         if state.store.auto_resolve(&id, &rule.id).await.is_ok() {
             state
                 .notify_custom(
+                    Some(&identidade.tenant),
                     "approvals.auto",
                     "ApprovalAutoResolved",
                     serde_json::json!({
@@ -320,14 +316,7 @@ async fn create_approval(
     let created = state.store.get(&id).await.ok();
     let expires_at = created.as_ref().and_then(|r| r.expires_at.clone());
 
-    if let Some(p) = &created {
-        state
-            .notify(
-                zylos_live_comm::approval::TOPICO_CRIADA,
-                zylos_live_comm::approval::aprovacao_criada(p),
-            )
-            .await;
-    }
+    state.avisos.criado(&state.store, &id).await;
 
     // O prazo é vigiado por `iniciar_vigia` (lembrete na metade, expiração no fim).
     (
@@ -355,10 +344,12 @@ struct ApprovalResponse {
     created_at: String,
     decided_at: Option<String>,
     expires_at: Option<String>,
+    por_que: Vec<String>,
 }
 
 impl From<ApprovalRequest> for ApprovalResponse {
     fn from(req: ApprovalRequest) -> Self {
+        let por_que = req.por_que();
         Self {
             id: req.id,
             bot_id: req.bot_id,
@@ -372,6 +363,7 @@ impl From<ApprovalRequest> for ApprovalResponse {
             created_at: req.created_at,
             decided_at: req.decided_at,
             expires_at: req.expires_at,
+            por_que,
         }
     }
 }
@@ -675,19 +667,10 @@ async fn aplicar_decisao_com(
         motivo,
     };
     state
-        .notify(
-            zylos_live_comm::approval::TOPICO_DECIDIDA,
-            zylos_live_comm::approval::aprovacao_decidida(&decidida),
-        )
+        .avisos
+        .decidido(Some(&identidade.tenant), &decidida)
         .await;
     Ok(decided_at)
-}
-
-fn status_da_decisao(d: ApprovalDecision) -> &'static str {
-    match d {
-        ApprovalDecision::Refuse => "refused",
-        _ => "approved",
-    }
 }
 
 /// Cabeçalhos de rota antiga (RFC 9745 e RFC 8594): continua funcionando por uma
@@ -844,6 +827,24 @@ struct FiltroAprovacoes {
     limite: Option<i64>,
 }
 
+/// O pedido como a tela e a linha de comando o leem: os campos do banco, o `por_que` em
+/// linguagem simples (defeito 176) e, quando a ponte sabe, `nesta_execucao` com o escopo
+/// da liberação de sessão que o pedido aceita ("conversa" ou "tarefa").
+fn com_por_que(
+    p: ApprovalRequest,
+    ponte: Option<&crate::caixa_aprovacoes::Ponte>,
+) -> serde_json::Value {
+    let por_que = p.por_que();
+    let mut v = serde_json::json!(p);
+    v["por_que"] = serde_json::json!(por_que);
+    if let Some(ponte) = ponte {
+        if let Some(onde) = ponte.nesta_execucao(&p.id) {
+            v["nesta_execucao"] = serde_json::json!(onde);
+        }
+    }
+    v
+}
+
 /// `GET /aprovacoes?estado=pendente` — a lista única de aprovações, no tipo canônico.
 async fn listar_aprovacoes(
     State(state): State<ApprovalsState>,
@@ -865,7 +866,11 @@ async fn listar_aprovacoes(
         .listar(status, f.limite.unwrap_or(100).clamp(1, 500))
         .await
     {
-        Ok(itens) => Json(serde_json::json!({ "aprovacoes": itens })).into_response(),
+        Ok(itens) => {
+            let ponte = state.ponte.as_deref();
+            let itens: Vec<_> = itens.into_iter().map(|p| com_por_que(p, ponte)).collect();
+            Json(serde_json::json!({ "aprovacoes": itens })).into_response()
+        }
         Err(e) => {
             tracing::error!(error = %e, "failed to list approvals");
             axum::http::StatusCode::INTERNAL_SERVER_ERROR.into_response()
@@ -882,7 +887,7 @@ async fn obter_aprovacao(
     let state = state.do_tenant(&identidade.tenant);
 
     match state.store.get(&id).await {
-        Ok(p) => Json(p).into_response(),
+        Ok(p) => Json(com_por_que(p, state.ponte.as_deref())).into_response(),
         Err(zylos_approval::ApprovalError::NotFound(_)) => {
             axum::http::StatusCode::NOT_FOUND.into_response()
         }
@@ -1876,6 +1881,42 @@ mod tests {
         );
     }
 
+    /// 226: o `/events` é de quem administra a instalação, que não vê os pedidos de outro tenant.
+    #[tokio::test]
+    async fn pedido_de_outro_tenant_vence_sem_avisar() {
+        let (state, bus) = setup_with_bus().await;
+        let mut rx = bus.subscribe_legacy();
+        let mut ids = Vec::new();
+        for tenant in ["acme", "local"] {
+            let pedido = CreateApprovalRequest {
+                bot_id: "b".into(),
+                tool_name: "deploy".into(),
+                action_category: "deploy".into(),
+                summary: "Publicar".into(),
+                arguments_json: "{}".into(),
+                expires_in_seconds: Some(0),
+                tenant: Some(tenant.into()),
+                ..Default::default()
+            };
+            ids.push(state.store.create(pedido).await.unwrap());
+        }
+        state.vigiar_uma_vez().await;
+        for id in &ids {
+            assert_eq!(state.store.get(id).await.unwrap().status, "expired");
+        }
+        for nome in ["ApprovalReminder", "ApprovalTimeout", "ApprovalResolved"] {
+            match next_envelope(&mut rx).await.payload {
+                ZylosEvent::Custom(c) => {
+                    assert_eq!(c.name, nome);
+                    assert_eq!(c.payload["approval_id"], ids[1].as_str());
+                }
+                outro => panic!("{outro:?}"),
+            }
+        }
+        let mais = tokio::time::timeout(std::time::Duration::from_millis(50), rx.next()).await;
+        assert!(mais.is_err(), "{mais:?}");
+    }
+
     async fn pedir_json(
         app: &Router,
         metodo: &str,
@@ -1995,6 +2036,7 @@ mod tests {
                 action_category: "send_message".into(),
                 summary: "Abrir PR".into(),
                 arguments_json: "{\"repo\":\"z\"}".into(),
+                motivos: vec![zylos_approval::MotivoAprovacao::Risco { nivel: 3 }],
                 ..Default::default()
             })
             .await
@@ -2185,6 +2227,7 @@ mod tests {
         let (st, _, v) = pedir_json(&app, "GET", "/aprovacoes?estado=pendente", None).await;
         assert_eq!(st, StatusCode::OK);
         assert_eq!(v["aprovacoes"][0]["id"], id);
+        assert_eq!(v["aprovacoes"][0]["por_que"][0], "manda algo para fora");
         assert_eq!(
             v["aprovacoes"][0]["hash_equivalencia"]
                 .as_str()
@@ -2196,6 +2239,7 @@ mod tests {
         let (st, _, v) = pedir_json(&app, "GET", &format!("/aprovacoes/{id}"), None).await;
         assert_eq!(st, StatusCode::OK);
         assert_eq!(v["bot_id"], "bot-a");
+        assert_eq!(v["por_que"][0], "manda algo para fora");
         let (st, _, _) = pedir_json(&app, "GET", "/aprovacoes/nao-existe", None).await;
         assert_eq!(st, StatusCode::NOT_FOUND);
 

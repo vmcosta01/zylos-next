@@ -26,13 +26,22 @@ use sha2::{Digest, Sha256};
 pub enum Ponta {
     /// Sem a mudança: as chaves valem `0`.
     Sem,
-    /// Com a mudança: as chaves ficam no padrão (não definidas).
+    /// Com a mudança: nenhuma chave vale `0`. Mudança desligada de fábrica precisa da chave em
+    /// `1`: sem valor, as duas pontas rodariam iguais.
     Com,
 }
 
+// peça solta: usada pelos exemplos de medição A/B
 /// Hash (sha256 hex) do texto do plano, sem `\r` (o checkout do Windows não muda o hash).
 pub fn hash_plano(plano: &str) -> String {
     format!("{:x}", Sha256::digest(plano.replace('\r', "").as_bytes()))
+}
+
+// peça solta: usada pelo exemplo `21_compactacao_dura`, que roda a medição
+/// Hash (sha256 hex) do executável que está rodando, para não misturar versões numa medição.
+pub fn hash_programa() -> std::io::Result<String> {
+    let bytes = std::fs::read(std::env::current_exe()?)?;
+    Ok(format!("{:x}", Sha256::digest(bytes)))
 }
 
 /// Gerador pequeno e estável (splitmix64): a mesma semente dá a mesma ordem em qualquer

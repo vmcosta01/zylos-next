@@ -31,6 +31,10 @@ tracing = { workspace = true }
 tempfile = "3"
 hyper = { version = "1", features = ["server", "http1"] }
 tokio = { workspace = true, features = ["full"] }
+proptest = { workspace = true }
 
 [lints]
 workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

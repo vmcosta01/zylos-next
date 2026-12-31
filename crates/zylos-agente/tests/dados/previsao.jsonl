@@ -1,0 +1,70 @@
+{"tarefa": "corrigir o bug de login que trava na tela inicial", "segundos": 420}
+{"tarefa": "arrumar o erro de autenticação ao entrar no sistema", "segundos": 510}
+{"tarefa": "o login falha com senha correta e não abre a página", "segundos": 380}
+{"tarefa": "consertar a sessão que expira logo após o login", "segundos": 460}
+{"tarefa": "o botão entrar não responde quando clicado", "segundos": 390}
+{"tarefa": "usuário não consegue fazer login com e-mail válido", "segundos": 440}
+{"tarefa": "a tela de login fica branca e trava", "segundos": 620}
+{"tarefa": "corrigir falha de login em dispositivos móveis", "segundos": 480}
+{"tarefa": "o login demora muito para responder", "segundos": 350}
+{"tarefa": "revisar o fluxo de login e corrigir o erro de senha", "segundos": 530}
+{"tarefa": "criar uma página de contato com formulário de nome e e-mail", "segundos": 900}
+{"tarefa": "adicionar formulário de contato na página inicial", "segundos": 780}
+{"tarefa": "fazer uma seção de contato com campo de mensagem", "segundos": 860}
+{"tarefa": "criar formulário simples para contato do cliente", "segundos": 720}
+{"tarefa": "implementar página de contato com envio de e-mail", "segundos": 940}
+{"tarefa": "adicionar campo de telefone no formulário de contato", "segundos": 660}
+{"tarefa": "criar formulário de contato com validação de campos", "segundos": 820}
+{"tarefa": "a página de contato não envia o formulário", "segundos": 540}
+{"tarefa": "melhorar o formulário de contato com máscara de telefone", "segundos": 710}
+{"tarefa": "criar página de contato responsiva com formulário", "segundos": 980}
+{"tarefa": "adicionar testes de integração para a API de usuários", "segundos": 1500}
+{"tarefa": "criar testes automatizados da API de cadastro de usuários", "segundos": 1620}
+{"tarefa": "escrever testes de integração para endpoints de usuário", "segundos": 1380}
+{"tarefa": "adicionar testes unitários e de integração da API de usuários", "segundos": 1710}
+{"tarefa": "criar suíte de testes de integração para a API de usuários", "segundos": 1450}
+{"tarefa": "testar a API de usuários com testes de integração completos", "segundos": 1560}
+{"tarefa": "adicionar testes de integração cobrindo cadastro e login de usuários", "segundos": 1290}
+{"tarefa": "criar testes automatizados para a API de usuários e permissões", "segundos": 1680}
+{"tarefa": "escrever testes de integração para a API de usuários com dados reais", "segundos": 1470}
+{"tarefa": "adicionar testes de integração para a API de usuários em produção", "segundos": 2400}
+{"tarefa": "refatorar o módulo de pagamentos para separar responsabilidades", "segundos": 2100}
+{"tarefa": "reorganizar o código de pagamentos em módulos menores", "segundos": 1950}
+{"tarefa": "refatorar a lógica de pagamentos para melhorar a leitura", "segundos": 2280}
+{"tarefa": "dividir o módulo de pagamentos em arquivos menores e mais claros", "segundos": 1840}
+{"tarefa": "refatorar o serviço de pagamentos sem mudar o comportamento", "segundos": 2160}
+{"tarefa": "reestruturar o módulo de pagamentos para facilitar testes", "segundos": 2030}
+{"tarefa": "refatorar pagamentos separando cálculo de cobrança", "segundos": 1890}
+{"tarefa": "organizar o código de pagamentos em camadas distintas", "segundos": 2210}
+{"tarefa": "refatorar o módulo de pagamentos e renomear funções internas", "segundos": 1970}
+{"tarefa": "refatorar pagamentos com grande reescrita do módulo inteiro", "segundos": 3600}
+{"tarefa": "corrigir o vazamento de memória no processamento de arquivos", "segundos": 1200}
+{"tarefa": "arrumar o consumo excessivo de memória ao ler arquivos grandes", "segundos": 1340}
+{"tarefa": "o processamento de arquivos consome muita memória e trava", "segundos": 1120}
+{"tarefa": "corrigir o vazamento de memória durante o upload de arquivos", "segundos": 1280}
+{"tarefa": "reduzir o uso de memória no processamento de arquivos em lote", "segundos": 1450}
+{"tarefa": "o programa usa muita memória ao processar arquivos grandes", "segundos": 1190}
+{"tarefa": "corrigir o vazamento de memória no leitor de arquivos", "segundos": 1310}
+{"tarefa": "arrumar o problema de memória ao processar muitos arquivos", "segundos": 1370}
+{"tarefa": "o processamento de arquivos vaza memória com o tempo", "segundos": 1260}
+{"tarefa": "corrigir o vazamento de memória no processamento de arquivos em produção", "segundos": 2100}
+{"tarefa": "adicionar cache de resultados para acelerar as consultas", "segundos": 1080}
+{"tarefa": "implementar cache para melhorar a performance das consultas", "segundos": 1150}
+{"tarefa": "criar cache de consultas frequentes para acelerar o sistema", "segundos": 990}
+{"tarefa": "adicionar cache em memória para as consultas mais lentas", "segundos": 1230}
+{"tarefa": "implementar cache de resultados das consultas do banco", "segundos": 1060}
+{"tarefa": "criar cache para acelerar as consultas de relatórios", "segundos": 1180}
+{"tarefa": "adicionar cache com expiração para as consultas frequentes", "segundos": 1120}
+{"tarefa": "implementar cache de consultas para melhorar a performance geral", "segundos": 1040}
+{"tarefa": "criar cache de resultados para acelerar as consultas do painel", "segundos": 1210}
+{"tarefa": "adicionar cache distribuído para acelerar as consultas em produção", "segundos": 1800}
+{"tarefa": "atualizar as dependências do projeto para as versões mais recentes", "segundos": 480}
+{"tarefa": "migrar as dependências para as versões mais recentes do ecossistema", "segundos": 540}
+{"tarefa": "atualizar dependências e corrigir os conflitos de versão", "segundos": 620}
+{"tarefa": "migrar o projeto para as dependências mais recentes", "segundos": 470}
+{"tarefa": "atualizar as bibliotecas do projeto para as versões atuais", "segundos": 510}
+{"tarefa": "migrar dependências desatualizadas e ajustar o código", "segundos": 580}
+{"tarefa": "atualizar as dependências do projeto e rodar os testes", "segundos": 530}
+{"tarefa": "migrar as dependências principais para as versões mais recentes", "segundos": 490}
+{"tarefa": "atualizar dependências do projeto sem quebrar a build", "segundos": 560}
+{"tarefa": "migrar todas as dependências do projeto para as versões mais recentes", "segundos": 900}

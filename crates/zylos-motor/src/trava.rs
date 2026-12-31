@@ -90,6 +90,7 @@ impl Trava {
         })
     }
 
+    // peça solta: trava da placa, ainda não ligada ao servidor
     /// Igual a [`Trava::adquirir`]. Mantida para quem pensa em "trava velha":
     /// com a trava do sistema, a de um processo morto já está solta, e a de um
     /// processo vivo nunca é tirada, qualquer que seja a idade do arquivo.
@@ -150,6 +151,7 @@ impl ControlePlaca {
         }
     }
 
+    // peça solta: trava da placa, ainda não ligada ao servidor
     /// Registra uma falha da placa, caindo para a CPU.
     ///
     /// Vale a partir de qualquer estado: uma falha antes de ligar também deixa
@@ -162,6 +164,7 @@ impl ControlePlaca {
         }
     }
 
+    // peça solta: trava da placa, ainda não ligada ao servidor
     /// Devolve `true` somente quando a placa está ligada.
     pub fn usar_placa(&self) -> bool {
         matches!(self.estado, EstadoPlaca::Ligada)

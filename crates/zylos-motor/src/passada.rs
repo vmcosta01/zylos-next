@@ -193,6 +193,7 @@ impl From<crate::produto::ErroProduto> for ErroPassada {
     }
 }
 
+// peça solta: os testes medem o ruído dos 4 bits
 pub fn ida_e_volta_q4k(m: &mut [f32], colunas: usize) -> Result<bool, ErroPassada> {
     if colunas == 0 || !colunas.is_multiple_of(256) || !m.len().is_multiple_of(colunas) {
         return Ok(false);

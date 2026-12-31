@@ -54,6 +54,9 @@ pub struct ConfigDesktop {
     /// "Permitir acesso do celular" (F29): liga a porta do celular no gateway embutido
     /// (`ZYLOS_CELULAR=1`, porta 3918). Desligado de fábrica.
     pub celular: bool,
+    /// "Usar fora de casa" (32.12): liga o túnel QUIC do celular (`ZYLOS_CELULAR_FORA=1`).
+    /// Só vale com `celular` ligado. Desligado de fábrica.
+    pub celular_fora: bool,
 }
 
 /// Canal das atualizações: o estável recebe só as versões finais; o beta recebe também as
@@ -82,6 +85,7 @@ impl Default for ConfigDesktop {
             canal_atualizacao: CanalAtualizacao::Estavel,
             controle_computador: Default::default(),
             celular: false,
+            celular_fora: false,
         }
     }
 }
@@ -169,11 +173,7 @@ pub struct GatewayAnunciado {
 impl GatewayAnunciado {
     pub fn arquivo_padrao() -> Option<PathBuf> {
         // Mesma regra de `zylos_contrato::gateway::env::arquivo_anuncio`.
-        std::env::var_os("ZYLOS_DADOS")
-            .filter(|d| !d.to_string_lossy().trim().is_empty())
-            .map(PathBuf::from)
-            .or_else(|| dirs::home_dir().map(|h| h.join(".zylos")))
-            .map(|d| d.join("gateway.json"))
+        crate::pastas::casa().map(|d| d.join("gateway.json"))
     }
 
     pub fn ler(arquivo: &Path) -> Option<Self> {
@@ -226,8 +226,18 @@ mod tests {
                 apps_por_bot: [("escritor".to_string(), vec!["notepad".to_string()])].into(),
                 titulos_bloqueados: vec!["senha".into()],
                 prazo_min: 15,
+                computador_inteiro: vec!["faz-tudo".into()],
+                pastas_por_bot: [(
+                    "escritor".to_string(),
+                    vec![crate::computador::arquivos_pc::PastaDoPc {
+                        caminho: "/projetos/textos".into(),
+                        escrita: true,
+                    }],
+                )]
+                .into(),
             },
             celular: true,
+            celular_fora: true,
         };
         cfg.salvar(&arq).unwrap();
         assert_eq!(ConfigDesktop::carregar(&arq), cfg);
@@ -244,6 +254,8 @@ mod tests {
         let c = ConfigDesktop::carregar(&arq);
         assert_eq!(c.porta, Some(4000));
         assert!(c.fechar_esconde);
+        // Configuração antiga (sem o campo) continua lendo, desligada.
+        assert!(!c.celular_fora);
     }
 
     #[test]

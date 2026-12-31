@@ -71,6 +71,9 @@ struct BotToml {
 /// verificar_coordenador = true  # F40.5: coordenador de projeto passa por um verificador
 /// simplificar = true       # padrão: depois dos testes verdes, uma passada do simplificador-codigo
 /// podar_testes = true      # padrão: testes criados ou mudados passam pelo verificador-poda
+/// conferir_leitura = true  # padrão: avisa quando sobrou parte de documento grande sem ler
+/// conferir_partes = true   # padrão: pedido com várias partes volta se alguma ficou sem resposta
+/// conferir_fatos = true    # padrão: dado específico sem fonte volta para buscar ou dizer que não sabe
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
@@ -87,6 +90,15 @@ pub struct SecaoEncerrar {
     /// Poda automática de testes (versão zylos do prune-tests da caldoai).
     #[serde(default = "verdadeiro")]
     pub podar_testes: bool,
+    /// 68.15: documento grande lido até o fim, ou aviso do que faltou.
+    #[serde(default = "verdadeiro")]
+    pub conferir_leitura: bool,
+    /// 68.15: todas as partes do pedido respondidas.
+    #[serde(default = "verdadeiro")]
+    pub conferir_partes: bool,
+    /// 68.15: dado específico só com fonte; sem ela, o bot diz que não sabe.
+    #[serde(default = "verdadeiro")]
+    pub conferir_fatos: bool,
 }
 
 fn verdadeiro() -> bool {
@@ -101,6 +113,9 @@ impl Default for SecaoEncerrar {
             verificar_coordenador: true,
             simplificar: true,
             podar_testes: true,
+            conferir_leitura: true,
+            conferir_partes: true,
+            conferir_fatos: true,
         }
     }
 }
@@ -112,6 +127,7 @@ impl Default for SecaoEncerrar {
 /// observacoes_apos_turnos = 2  # resultado de ferramenta com 2+ respostas depois vira começo+fim (0 = desligado)
 /// experiencia = true           # guarda uma nota de experiência ao fim e lembra as parecidas no início
 /// catalogo_memoria = true      # F40.10: começa com os ids e títulos das notas da memória
+/// recuperacao = true           # F71.1: retoma pedido, próximo passo, erros e pendências do trabalho anterior
 /// ```
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
@@ -122,6 +138,8 @@ pub struct SecaoContexto {
     pub experiencia: bool,
     #[serde(default)]
     pub catalogo_memoria: bool,
+    #[serde(default)]
+    pub recuperacao: bool,
     /// F40.12: descreve ao agente os limites do ambiente no começo e liga
     /// `ambiente.relatar_fragilidade` (relatar uma brecha em vez de usá-la).
     #[serde(default)]
@@ -637,6 +655,8 @@ pub struct SecaoLimites {
     pub max_passos: Option<u32>,
     pub max_segundos: Option<u64>,
     pub max_custo_usd: Option<f64>,
+    /// F71.44: tokens que uma execução do bot pode gastar, com os dos subagentes.
+    pub max_tokens: Option<u64>,
     /// Quantos subagentes (`agente.delegar`) uma execução do bot pode criar ao todo
     /// (padrão 10; 0 desliga a delegação).
     pub max_subagentes: Option<u32>,
@@ -671,6 +691,14 @@ pub struct SecaoAprovacao {
     /// `arquivos.escrever(caminho: src/**)`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub negar: Vec<String>,
+    /// Entradas de `sempre` que o gateway acrescentou sozinho por causa da pasta real (19.B8),
+    /// não pela pessoa. Elas não barram o atalho de comando só de leitura (F39.2). Não é para
+    /// escrever no `bot.toml`: o campo nunca é lido nem gravado (nem no `bot.toml` nem no
+    /// checkpoint da execução), só preenchido pelo gateway; sem ele, a leitura volta a pedir
+    /// aprovação. Gravado e não lido, ele quebrava o checkpoint (`deny_unknown_fields`):
+    /// bifurcar e restaurar execução de bot com pasta real davam erro.
+    #[serde(skip)]
+    pub sempre_pasta_real: Vec<String>,
     /// F40.7: chamadas que saem da máquina, não têm volta ou pedem aprovação por padrão
     /// exigem que o agente declare `arriscada` (true/false) e por quê; as declaradas
     /// arriscadas passam por um juiz limpo (o mesmo modelo, sem a conversa) antes da pessoa.
@@ -1031,7 +1059,7 @@ mod testes {
         bot(
             t.path(),
             "vigia",
-            "provedor = \"nvidia\"\nmodelo = \"m\"\n",
+            "provedor = \"groq\"\nmodelo = \"m\"\n",
             Some(b"a"),
         );
         bot(
@@ -1108,7 +1136,7 @@ mod testes {
         bot(
             t.path(),
             "vigia",
-            "provedor = \"nvidia\"\nnome_exibicao = \"  Vigia da Noite \"\n",
+            "provedor = \"groq\"\nnome_exibicao = \"  Vigia da Noite \"\n",
             Some(b"a"),
         );
         bot(t.path(), "arq", "provedor = \"openai\"\n", Some(b"a"));
@@ -1161,11 +1189,11 @@ mod testes {
         bot(
             t.path(),
             "vigia",
-            "\u{feff}provedor = \"nvidia\"\nmodelo = \"m\"\n",
+            "\u{feff}provedor = \"groq\"\nmodelo = \"m\"\n",
             Some(b"\xEF\xBB\xBFVoce vigia."),
         );
         let b = carregar(t.path(), "vigia").unwrap();
-        assert_eq!(b.provedor, "nvidia");
+        assert_eq!(b.provedor, "groq");
         assert_eq!(b.modelo.as_deref(), Some("m"));
         assert_eq!(b.alma, "Voce vigia.");
     }
@@ -1183,14 +1211,14 @@ mod testes {
     fn inexistente_e_mal_feito() {
         let t = tempfile::tempdir().unwrap();
         assert_eq!(carregar(t.path(), "nada"), Err(ErroBot::Inexistente));
-        bot(t.path(), "sem-alma", "provedor = \"nvidia\"\n", None);
+        bot(t.path(), "sem-alma", "provedor = \"groq\"\n", None);
         assert!(
             matches!(carregar(t.path(), "sem-alma"), Err(ErroBot::MalFeito(m)) if m.contains("ALMA.md"))
         );
         bot(
             t.path(),
             "campo",
-            "provedor = \"nvidia\"\nchave = \"sk\"\n",
+            "provedor = \"groq\"\nchave = \"sk\"\n",
             Some(b"a"),
         );
         assert!(matches!(
@@ -1200,7 +1228,7 @@ mod testes {
         bot(
             t.path(),
             "grande",
-            "provedor = \"nvidia\"\n",
+            "provedor = \"groq\"\n",
             Some(&vec![b'a'; LIMITE_ALMA + 1]),
         );
         assert!(
@@ -1209,7 +1237,7 @@ mod testes {
         bot(
             t.path(),
             "utf16",
-            "provedor = \"nvidia\"\n",
+            "provedor = \"groq\"\n",
             Some(b"\xFF\xFEa\0"),
         );
         assert!(
@@ -1372,6 +1400,8 @@ mod testes_agente {
         assert!(bot.agente.encerrar.verificar_coordenador);
         assert!(bot.agente.encerrar.simplificar);
         assert!(bot.agente.encerrar.podar_testes);
+        let e = bot.agente.encerrar;
+        assert!(e.conferir_leitura && e.conferir_partes && e.conferir_fatos);
         std::fs::write(
             b.join("bot.toml"),
             "provedor = \"x\"\n[encerrar]\ntestar = false\nexigir_mudanca = true\nsimplificar = false\npodar_testes = false\n",
@@ -1401,13 +1431,14 @@ mod testes_agente {
         assert_eq!(bot.agente.contexto, SecaoContexto::default());
         std::fs::write(
             b.join("bot.toml"),
-            "provedor = \"x\"\n[contexto]\nobservacoes_apos_turnos = 2\nexperiencia = true\ncatalogo_memoria = true\n",
+            "provedor = \"x\"\n[contexto]\nobservacoes_apos_turnos = 2\nexperiencia = true\ncatalogo_memoria = true\nrecuperacao = true\n",
         )
         .unwrap();
         let bot = carregar(d.path(), "cx").unwrap();
         assert_eq!(bot.agente.contexto.observacoes_apos_turnos, 2);
         assert!(bot.agente.contexto.experiencia);
         assert!(bot.agente.contexto.catalogo_memoria);
+        assert!(bot.agente.contexto.recuperacao);
         std::fs::write(
             b.join("bot.toml"),
             "provedor = \"x\"\n[contexto]\nturnos = 1\n",
@@ -1484,6 +1515,23 @@ mod testes_legendas {
         let modelos: SecaoModelos =
             toml::from_str("legendas = \"openai/gpt-4o-mini\"").expect("parse");
         assert_eq!(modelos.legendas.as_deref(), Some("openai/gpt-4o-mini"));
+    }
+
+    /// Aceite com modelo real: o campo ia para o checkpoint e não voltava (`deny_unknown_fields`),
+    /// e bifurcar uma execução de bot com pasta real dava "não leu o checkpoint".
+    #[test]
+    fn sempre_pasta_real_nao_vai_ao_checkpoint_nem_vem_do_bot_toml() {
+        let a = SecaoAprovacao {
+            sempre: vec!["codigo.executar".into()],
+            sempre_pasta_real: vec!["codigo.executar".into()],
+            ..Default::default()
+        };
+        let json = serde_json::to_string(&a).unwrap();
+        assert!(!json.contains("sempre_pasta_real"), "{json}");
+        let volta: SecaoAprovacao = serde_json::from_str(&json).unwrap();
+        assert!(volta.sempre_pasta_real.is_empty());
+        assert_eq!(volta.sempre, a.sempre);
+        assert!(toml::from_str::<SecaoAprovacao>("sempre_pasta_real = [\"x\"]").is_err());
     }
 }
 

@@ -236,6 +236,7 @@ impl Avaliador for Novo {
             valor: f64::NAN,
             medido: json!({}),
             detalhe: String::new(),
+            nao_medido: false,
         }
     }
 }
@@ -269,6 +270,18 @@ fn minimo_do_avaliador_sobe_o_piso() {
         .falhas
         .iter()
         .any(|f| matches!(f, FalhaGate::FerramentasFalhando { .. })));
+}
+
+/// 96.7: sem nenhuma chamada não há taxa de sucesso: nem acerto, nem erro, e o relatório diz.
+#[test]
+fn sem_ferramenta_nao_conta_como_acerto() {
+    let e = exec("vazia", vec![], Some(0.10));
+    let v = avaliar_portao(&[e], &avaliadores_padrao(), &Politica::default());
+    assert!(v.passou(), "{:?}", v.falhas);
+    assert_eq!(v.nao_medidos.len(), 1);
+    let texto = v.relatorio();
+    assert!(texto.contains("=não medido"), "{texto}");
+    assert!(texto.contains("na execução vazia"), "{texto}");
 }
 
 #[test]
@@ -315,4 +328,70 @@ fn avaliador_esperado_que_nao_rodou_reprova() {
     // Com todos, a mesma execução passa.
     let v = avaliar_portao(&[e], &avaliadores_padrao(), &Politica::default());
     assert!(v.passou(), "{}", v.relatorio());
+}
+
+/// Defeito 241: a pessoa pede uma conta sobre as 10 páginas e o modelo roda dois programas
+/// diferentes (a conta e a conferência). As leituras de dentro são as mesmas, mas não é laço.
+#[test]
+fn paginas_relidas_por_outro_programa_nao_sao_repeticao() {
+    let rodar = |codigos: &[&str], paginas: &[u32]| {
+        let mut passos = Vec::new();
+        for codigo in codigos {
+            let pai = passos.len() as u32 + 1;
+            let args = json!({ "codigo": codigo });
+            passos.push(passo_ferramenta(pai, "programa.executar", args, false));
+            for pagina in paginas {
+                let numero = passos.len() as u32 + 1;
+                let args = json!({ "pagina": pagina });
+                let mut p = passo_ferramenta(numero, "loja.listar", args, false);
+                p["detalhe"]["pai"] = json!(pai);
+                passos.push(p);
+            }
+        }
+        let mut e = exec("programas", vec![], Some(0.10));
+        e.passos = serde_json::from_value(json!(passos)).expect("passos válidos");
+        avaliar_portao(&[e], &avaliadores_padrao(), &Politica::default())
+    };
+    let todas: Vec<u32> = (1..=10).collect();
+
+    let v = rodar(&["conta()", "confere()"], &todas);
+    assert!(v.passou(), "falhas: {:?}", v.falhas);
+
+    let repetiu = |v: &zylos_avaliacao::Veredito| {
+        v.falhas
+            .iter()
+            .any(|f| matches!(f, FalhaGate::TrabalhoRepetido { .. }))
+    };
+    // O mesmo programa de novo, ou a mesma página dentro de um programa só, continua reprovando.
+    assert!(repetiu(&rodar(&["conta()", "conta()"], &todas)));
+    assert!(repetiu(&rodar(&["conta()"], &[1; 10])));
+}
+
+/// Defeito 241: um programa que errou, com as chamadas que ele fez por dentro, é um tropeço só;
+/// quatro programas errados seguidos continuam reprovando.
+#[test]
+fn programa_que_errou_conta_uma_vez_no_sem_progresso() {
+    let rodar = |errados: usize| {
+        let mut passos = Vec::new();
+        for i in 0..errados {
+            let pai = passos.len() as u32 + 1;
+            let args = json!({ "codigo": format!("tentativa {i}") });
+            passos.push(passo_ferramenta(pai, "programa.executar", args, true));
+            for pagina in 0..4 {
+                let numero = passos.len() as u32 + 1;
+                let args = json!({ "pag": pagina });
+                let mut p = passo_ferramenta(numero, "loja.listar", args, true);
+                p["detalhe"]["pai"] = json!(pai);
+                passos.push(p);
+            }
+        }
+        let mut e = exec("programas", vec![], Some(0.10));
+        e.passos = serde_json::from_value(json!(passos)).expect("passos válidos");
+        avaliar_portao(&[e], &avaliadores_padrao(), &Politica::default())
+            .falhas
+            .iter()
+            .any(|f| matches!(f, FalhaGate::SemProgresso { .. }))
+    };
+    assert!(!rodar(1));
+    assert!(rodar(4));
 }

@@ -377,11 +377,6 @@ impl TokenService {
 
         Ok(data.claims)
     }
-
-    /// Get the configured default TTL.
-    pub fn default_ttl(&self) -> i64 {
-        self.config.default_ttl_secs
-    }
 }
 
 #[cfg(test)]

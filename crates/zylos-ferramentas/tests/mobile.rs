@@ -25,10 +25,13 @@ case "$1 $2" in
   "devices ")
     if [ -f "$D/devices" ]; then printf 'List of devices attached\n'; cat "$D/devices"; else printf 'List of devices attached\nemulator-5554\tdevice\n'; fi ;;
   "exec-out uiautomator")
+    if [ -f "$D/sem-arvore" ]; then echo "ERROR: could not get idle state."; exit 0; fi
     cat "$D/tela-$(cat "$D/atual").xml"
     echo "UI hierchary dumped to: /dev/tty" ;;
   "exec-out screencap")
-    printf '\211PNG\r\n\032\nfalso' ;;
+    if [ -f "$D/captura.png" ]; then cat "$D/captura.png"; else printf '\211PNG\r\n\032\nfalso'; fi ;;
+  "shell dumpsys window | grep mCurrentFocus")
+    echo "  mCurrentFocus=Window{abc u0 com.exemplo.app/com.exemplo.app.$(cat "$D/atual")}" ;;
   "shell monkey")
     if [ -f "$D/sem-monkey" ]; then echo "  bash arg: -p"; echo "args: [-p, $4]"; echo "** No activities found to run, monkey aborted."; exit 252; fi
     echo login > "$D/atual" ;;
@@ -36,7 +39,8 @@ case "$1 $2" in
     if [ "$3" = "list" ]; then printf 'package:com.google.android.contacts\npackage:com.android.providers.contacts\npackage:com.android.settings\n'; else echo Success; fi ;;
   "shell am")
     echo Success ;;
-  "shell wm")
+  "shell dumpsys window displays | grep cur=; wm size")
+    if [ -f "$D/deitada" ]; then echo "    init=1080x1920 420dpi cur=1920x1080 app=1920x1017 rng=1080x1017-1920x1857"; fi
     echo "Physical size: 1080x1920" ;;
   "shell input")
     if [ "$3" = "text" ]; then echo "$4" > "$D/digitado"; fi
@@ -319,7 +323,7 @@ async fn wifi_pareia_e_celular_real_pede_aprovacao() {
         None
     );
 
-    // `cel:` (o app no celular) ainda não existe, mas já conta como real.
+    // `cel:` (o app no celular) só anda pelo gateway, e conta como real.
     let e = reg
         .chamar(
             "mobile.tocar",
@@ -328,7 +332,7 @@ async fn wifi_pareia_e_celular_real_pede_aprovacao() {
         )
         .await
         .unwrap_err();
-    assert!(e.to_string().contains("29.F"), "{e}");
+    assert!(e.to_string().contains("só funciona pelo gateway"), "{e}");
     assert!(alvo(
         "mobile.tocar",
         json!({"x": 1, "y": 1, "aparelho": "cel:abc"})
@@ -622,6 +626,106 @@ async fn painel_rapido_puxa_duas_vezes_da_borda_de_cima() {
 }
 
 #[tokio::test]
+async fn com_a_tela_deitada_o_deslize_segue_a_rotacao() {
+    let d = tempfile::tempdir().unwrap();
+    let (reg, ctx) = no_login(d.path());
+    std::fs::write(d.path().join("deitada"), "").unwrap();
+    let deslizar = |a: serde_json::Value| reg.chamar("mobile.deslizar", a, &ctx);
+    deslizar(json!({"direcao": "cima"})).await.unwrap();
+    deslizar(json!({"direcao": "esquerda", "x": 1800, "y": 500}))
+        .await
+        .unwrap();
+    let l = log(d.path());
+    assert!(l.contains("input swipe 960 756 960 324 300"), "{l}");
+    assert!(l.contains("input swipe 1800 500 1032 500 300"), "{l}");
+}
+
+/// O aparelho na tela de login, sem e-mail digitado: tocar em "Entrar" não muda nada.
+fn no_login(d: &Path) -> (Registro, Contexto) {
+    let dv = adb_falso(d);
+    std::fs::write(d.join("atual"), "login").unwrap();
+    let mut reg = Registro::novo();
+    for f in zylos_ferramentas::mobile::ferramentas(dv) {
+        reg.registrar_arc(f).unwrap();
+    }
+    let ctx = Contexto {
+        id_execucao: "t".into(),
+        cancelar: Cancelamento::new(),
+        pasta_trabalho: Some(d.join("espaco")),
+        bot: None,
+        ..Default::default()
+    };
+    (reg, ctx)
+}
+
+#[tokio::test]
+async fn segurar_e_deslizar_parado_e_vale_depois_de_dois_toques_inuteis() {
+    let d = tempfile::tempdir().unwrap();
+    let (reg, ctx) = no_login(d.path());
+    for _ in 0..2 {
+        reg.chamar("mobile.tocar", json!({"texto": "Entrar"}), &ctx)
+            .await
+            .unwrap();
+    }
+    let s = reg
+        .chamar(
+            "mobile.tocar",
+            json!({"texto": "Entrar", "segurar": true}),
+            &ctx,
+        )
+        .await
+        .unwrap();
+    assert!(
+        format!("{:?}", s.partes[0]).contains("Segurei em"),
+        "{:?}",
+        s.partes[0]
+    );
+    let l = log(d.path());
+    assert!(l.contains("input swipe 540 1050 540 1050 800"), "{l}");
+    assert_eq!(l.matches("input tap").count(), 2, "segurar não toca: {l}");
+}
+
+#[tokio::test]
+async fn deslizar_com_alvo_comeca_nele() {
+    let d = tempfile::tempdir().unwrap();
+    let (reg, ctx) = no_login(d.path());
+    let deslizar = |a: serde_json::Value| reg.chamar("mobile.deslizar", a, &ctx);
+    deslizar(json!({"direcao": "esquerda", "texto": "Entrar"}))
+        .await
+        .unwrap();
+    // Sem alvo, segue no meio da tela.
+    deslizar(json!({"direcao": "esquerda"})).await.unwrap();
+    let l = log(d.path());
+    assert!(l.contains("input swipe 540 1050 108 1050 300"), "{l}");
+    assert!(l.contains("input swipe 864 960 216 960 300"), "{l}");
+    let e = deslizar(json!({"direcao": "esquerda", "x": 100, "y": 1050}))
+        .await
+        .unwrap_err();
+    assert!(e.to_string().contains("perto demais da borda"), "{e}");
+    let e = deslizar(json!({"direcao": "baixo", "x": 2000, "y": 500}))
+        .await
+        .unwrap_err();
+    assert!(e.to_string().contains("fora da tela"), "{e}");
+    for ponto in [
+        json!({"direcao": "esquerda", "x": 900}),
+        json!({"direcao": "esquerda", "y": 900}),
+    ] {
+        let e = deslizar(ponto).await.unwrap_err();
+        assert!(e.to_string().contains("x e y juntos"), "{e}");
+    }
+    let e = deslizar(json!({"direcao": "painel_rapido", "texto": "Entrar"}))
+        .await
+        .unwrap_err();
+    assert!(e.to_string().contains("não aceita alvo"), "{e}");
+    let depois = log(d.path());
+    assert_eq!(
+        depois.matches("input swipe").count(),
+        2,
+        "o recusado não chega ao aparelho: {depois}"
+    );
+}
+
+#[tokio::test]
 async fn depois_do_ok_mostra_a_tela_e_avisa_do_dialogo_aberto() {
     let d = tempfile::tempdir().unwrap();
     let dv = adb_falso(d.path());
@@ -689,4 +793,128 @@ async fn tela_contendo_traz_o_valor_junto_do_rotulo() {
         .unwrap();
     let t = format!("{:?}", s.partes[0]);
     assert!(t.contains("valor: \\\"14\\\""), "{t}");
+}
+
+fn registro(d: &Path) -> (Registro, Contexto) {
+    let mut reg = Registro::novo();
+    for f in zylos_ferramentas::mobile::ferramentas(adb_falso(d)) {
+        reg.registrar_arc(f).unwrap();
+    }
+    let ctx = Contexto {
+        id_execucao: "t".into(),
+        cancelar: Cancelamento::new(),
+        pasta_trabalho: Some(d.join("espaco")),
+        ..Default::default()
+    };
+    (reg, ctx)
+}
+
+fn texto_de(s: &zylos_ferramentas::Saida) -> String {
+    match &s.partes[0] {
+        zylos_pensar::conversa::Parte::Texto { texto } => texto.clone(),
+        _ => String::new(),
+    }
+}
+
+fn tem_imagem(s: &zylos_ferramentas::Saida) -> bool {
+    s.partes
+        .iter()
+        .any(|p| matches!(p, zylos_pensar::conversa::Parte::Imagem { .. }))
+}
+
+fn captura_de_verdade(d: &Path) {
+    image::RgbImage::from_pixel(1080, 1920, image::Rgb([40, 90, 160]))
+        .save(d.join("captura.png"))
+        .unwrap();
+}
+
+/// 53.8 e 53.9: tela sem árvore útil vem com a grade, e a célula toca no centro dela.
+#[tokio::test]
+async fn tela_cega_vem_com_grade_e_a_celula_toca() {
+    let d = tempfile::tempdir().unwrap();
+    let (reg, ctx) = registro(d.path());
+    // Captura que não abre: a resposta continua só com o texto.
+    let s = reg.chamar("mobile.tela", json!({}), &ctx).await.unwrap();
+    assert!(!tem_imagem(&s));
+
+    captura_de_verdade(d.path());
+    let s = reg.chamar("mobile.tela", json!({}), &ctx).await.unwrap();
+    assert!(tem_imagem(&s));
+    assert!(texto_de(&s).contains("Grade de 6×11"), "{}", texto_de(&s));
+    let s = reg
+        .chamar("mobile.captura", json!({"grade": true}), &ctx)
+        .await
+        .unwrap();
+    assert!(tem_imagem(&s) && texto_de(&s).starts_with("Grade de 6×11"));
+
+    let s = reg
+        .chamar("mobile.tocar", json!({"celula": 7}), &ctx)
+        .await
+        .unwrap();
+    assert!(texto_de(&s).contains("pela grade"), "{}", texto_de(&s));
+    assert_eq!(s.dados.unwrap()["fonte"], "grade");
+    let log = std::fs::read_to_string(d.path().join("log")).unwrap();
+    assert!(log.contains("shell input tap 90 261"), "{log}");
+
+    for (args, motivo) in [
+        (json!({"celula": 67}), "de 1 a 66"),
+        (json!({"celula": 1, "texto": "Entrar"}), "só a celula"),
+    ] {
+        let e = reg.chamar("mobile.tocar", args, &ctx).await.unwrap_err();
+        assert!(e.to_string().contains(motivo), "{e}");
+    }
+
+    // Tela com árvore boa não gasta imagem.
+    std::fs::write(d.path().join("atual"), "login").unwrap();
+    let s = reg.chamar("mobile.tela", json!({}), &ctx).await.unwrap();
+    assert!(!tem_imagem(&s));
+}
+
+/// 53.3: a árvore que não saiu é trocada pela de instantes atrás, com aviso, só na mesma
+/// tela, dentro da validade e sem ação no meio.
+#[tokio::test]
+async fn arvore_que_falha_usa_a_de_instantes_atras() {
+    let d = tempfile::tempdir().unwrap();
+    let (reg, ctx) = registro(d.path());
+    let tela = |n: &str| std::fs::write(d.path().join("atual"), n).unwrap();
+    let falhar = || std::fs::write(d.path().join("sem-arvore"), "").unwrap();
+    let voltar = || std::fs::remove_file(d.path().join("sem-arvore")).unwrap();
+
+    tela("login");
+    reg.chamar("mobile.tela", json!({}), &ctx).await.unwrap();
+    falhar();
+    let s = reg.chamar("mobile.tela", json!({}), &ctx).await.unwrap();
+    let t = texto_de(&s);
+    assert!(t.starts_with("Atenção: árvore de "), "{t}");
+    assert!(t.contains("Entrar"), "{t}");
+
+    // Outra tela em foco: a árvore velha não vale.
+    voltar();
+    reg.chamar("mobile.tela", json!({}), &ctx).await.unwrap();
+    falhar();
+    tela("inicio");
+    reg.chamar("mobile.tela", json!({}), &ctx)
+        .await
+        .unwrap_err();
+
+    // Depois de um toque, também não.
+    voltar();
+    tela("login");
+    reg.chamar("mobile.tela", json!({}), &ctx).await.unwrap();
+    reg.chamar("mobile.tocar", json!({"x": 5, "y": 5}), &ctx)
+        .await
+        .unwrap();
+    falhar();
+    reg.chamar("mobile.tela", json!({}), &ctx)
+        .await
+        .unwrap_err();
+
+    // Vencida, também não.
+    voltar();
+    reg.chamar("mobile.tela", json!({}), &ctx).await.unwrap();
+    falhar();
+    tokio::time::sleep(std::time::Duration::from_millis(800)).await;
+    reg.chamar("mobile.tela", json!({}), &ctx)
+        .await
+        .unwrap_err();
 }

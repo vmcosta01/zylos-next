@@ -7,7 +7,6 @@
 //! ideia aprovada da trilha D). Antes disso, nada é construído por palpite.
 
 use std::collections::BTreeSet;
-use std::io::Write;
 use std::path::PathBuf;
 
 use chrono::{DateTime, Utc};
@@ -108,17 +107,8 @@ pub fn registrar(
         quem: quem.to_string(),
         quando: agora,
     };
-    let mut f = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&a)
-        .map_err(|e| e.to_string())?;
-    writeln!(
-        f,
-        "{}",
-        serde_json::to_string(&ped).map_err(|e| e.to_string())?
-    )
-    .map_err(|e| e.to_string())?;
+    let linha = serde_json::to_string(&ped).map_err(|e| e.to_string())?;
+    zylos_egress::jsonl::anexar_linhas(&a, &[linha]).map_err(|e| e.to_string())?;
     let n = vezes(&ler(p)?, &chave);
     if n < N_PEDIDOS {
         return Ok(Andamento::Contando { vezes: n });

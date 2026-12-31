@@ -8,8 +8,8 @@
 //! 2048 bytes; linha maior que 640 bytes vira ponteiro, nada é cortado no meio. O mesmo
 //! histórico gera o mesmo bloco byte a byte.
 //!
-//! Desligado por padrão (`ZYLOS_ESTADO_COMPACTO=1` liga): só liga depois de passar no teste
-//! duro de compactação (57.7) no PC.
+//! Ligado de fábrica desde que passou na medição de mudança da régua 57.7 (960 perguntas por
+//! ponta, "não piora"); `ZYLOS_ESTADO_COMPACTO=0` desliga.
 
 use std::collections::BTreeMap;
 
@@ -29,16 +29,16 @@ pub const MAX_LINHA: usize = 640;
 /// Turnos (respostas do modelo) para a nota cair pela metade.
 pub const MEIA_VIDA: u32 = 4;
 
-/// `ZYLOS_ESTADO_COMPACTO`: `1`, `ligado` ou `sim` liga. Padrão desligado.
+/// Ligado de fábrica; `ZYLOS_ESTADO_COMPACTO=0` (ou `desligado`, `nao`, `off`) desliga.
 pub fn ligado() -> bool {
-    std::env::var("ZYLOS_ESTADO_COMPACTO")
-        .map(|v| {
-            matches!(
-                v.trim().to_ascii_lowercase().as_str(),
-                "1" | "ligado" | "sim"
-            )
-        })
-        .unwrap_or(false)
+    !desliga(&std::env::var("ZYLOS_ESTADO_COMPACTO").unwrap_or_default())
+}
+
+fn desliga(valor: &str) -> bool {
+    matches!(
+        valor.trim().to_lowercase().as_str(),
+        "0" | "desligado" | "nao" | "não" | "off" | "false"
+    )
 }
 
 /// Seções do bloco, na ordem em que aparecem.
@@ -99,7 +99,7 @@ fn sha16(s: &str) -> String {
         .collect()
 }
 
-fn normalizar_caminho(c: &str) -> String {
+pub fn normalizar_caminho(c: &str) -> String {
     let c = c.trim().replace('\\', "/");
     c.strip_prefix("./").unwrap_or(&c).to_string()
 }
@@ -133,6 +133,83 @@ fn nota(peso: u32, idade: u32, n: u32) -> u32 {
     let decaida = base * FATOR[(idade % MEIA_VIDA) as usize] / 1000;
     let log2n = u32::BITS - 1 - n.max(1).leading_zeros();
     decaida + 50 * log2n
+}
+
+/// As decisões reconhecidas pela forma (F57.10), com a posição da mensagem que decidiu.
+pub(crate) fn decisoes(msgs: &[Mensagem]) -> Vec<(usize, Escolha)> {
+    let mut v = Vec::new();
+    // A oferta pendente e, se veio de `humano.perguntar`, o id da chamada cuja resposta vale.
+    let mut oferta: Option<(Oferta, Option<String>)> = None;
+    for (i, m) in msgs.iter().enumerate() {
+        match m {
+            Mensagem::Assistente { partes, chamadas } => {
+                // Mais de uma pergunta na mesma resposta: vale a última.
+                let pergunta = chamadas
+                    .iter()
+                    .rev()
+                    .filter(|c| c.nome == "humano.perguntar")
+                    .find_map(|c| {
+                        Oferta::de_pergunta(&c.argumentos, &c.id).map(|o| (o, Some(c.id.clone())))
+                    });
+                oferta = pergunta.or_else(|| {
+                    Oferta::de_texto(&texto_de(partes), &format!("msg{i}")).map(|o| (o, None))
+                });
+            }
+            Mensagem::ResultadoFerramenta {
+                id_chamada,
+                partes,
+                erro,
+                ..
+            } => {
+                if matches!(&oferta, Some((_, Some(id))) if id == id_chamada) {
+                    // Com erro, ninguém respondeu: o texto é do zylos.
+                    let e = oferta.take().filter(|_| !erro).and_then(|(o, _)| {
+                        o.reconhecer(crate::decisao_forma::so_a_resposta(&texto_de(partes)))
+                    });
+                    v.extend(e.map(|e| (i, e)));
+                }
+            }
+            Mensagem::Usuario { partes } => {
+                let t = texto_de(partes);
+                if t.trim_start().starts_with('[') {
+                    continue;
+                }
+                let e = oferta.take().and_then(|(o, _)| o.reconhecer(&t));
+                v.extend(e.map(|e| (i, e)));
+            }
+        }
+    }
+    v
+}
+
+pub(crate) fn texto_decisao(e: &Escolha) -> String {
+    match &e.pergunta {
+        Some(p) => format!("decidido: {} (pergunta: {p}, origem {})", e.opcao, e.origem),
+        None => format!("decidido: {} (origem {})", e.opcao, e.origem),
+    }
+}
+
+/// A decisão como vai para a memória, onde outra conversa a lê: o texto e a origem.
+pub(crate) fn decisao_para_memoria(e: &Escolha, m: &Mensagem) -> (String, &'static str) {
+    let outro_agente = matches!(m, Mensagem::ResultadoFerramenta { partes, .. }
+        if crate::decisao_forma::de_outro_agente(&texto_de(partes)));
+    let (quem, origem) = if outro_agente {
+        ("outro agente", "fonte")
+    } else {
+        ("a pessoa", "pessoa")
+    };
+    let texto = match &e.pergunta {
+        Some(p) => format!("{quem} escolheu: {} (pergunta: {p})", e.opcao),
+        None => format!("{quem} escolheu: {}", e.opcao),
+    };
+    (texto, origem)
+}
+
+/// Posição da última mensagem que a pessoa escreveu (as que começam com `[` são do zylos).
+pub(crate) fn inicio_do_turno(msgs: &[Mensagem]) -> Option<usize> {
+    msgs.iter().rposition(|m| {
+        matches!(m, Mensagem::Usuario { partes } if !texto_de(partes).trim_start().starts_with('['))
+    })
 }
 
 fn texto_de(partes: &[Parte]) -> String {
@@ -230,7 +307,7 @@ pub fn candidatos(msgs: &[Mensagem], arquivo: &ArquivoContexto) -> Vec<Candidato
             continue;
         }
         erros.remove(&k);
-        for caminho in caminhos_editados(c) {
+        for caminho in caminhos_editados(&c.nome, &c.argumentos) {
             let e = editados.entry(caminho).or_insert((i, 0));
             e.0 = i;
             e.1 += 1;
@@ -256,68 +333,24 @@ pub fn candidatos(msgs: &[Mensagem], arquivo: &ArquivoContexto) -> Vec<Candidato
     }
 
     // Decisões (F57.10): a última vence por chave.
-    let mut decisoes: BTreeMap<String, Candidato> = BTreeMap::new();
-    let mut guardar = |i: usize, e: Escolha| {
+    let mut por_chave: BTreeMap<String, Candidato> = BTreeMap::new();
+    for (i, e) in decisoes(msgs) {
         let chave = format!(
             "decisao:{}",
             e.pergunta.clone().unwrap_or_else(|| e.origem.clone())
         );
-        let texto = match &e.pergunta {
-            Some(p) => format!("decidido: {} (pergunta: {p}, origem {})", e.opcao, e.origem),
-            None => format!("decidido: {} (origem {})", e.opcao, e.origem),
-        };
-        decisoes.insert(
+        por_chave.insert(
             chave.clone(),
             Candidato {
                 secao: Secao::Decisao,
                 chave,
-                texto,
+                texto: texto_decisao(&e),
                 nota: nota(400, idade(i), 1),
                 ordem: i,
             },
         );
-    };
-    // A oferta pendente e, se veio de `humano.perguntar`, o id da chamada cuja resposta vale.
-    let mut oferta: Option<(Oferta, Option<String>)> = None;
-    for (i, m) in msgs.iter().enumerate() {
-        match m {
-            Mensagem::Assistente { partes, chamadas } => {
-                // Mais de uma pergunta na mesma resposta: vale a última.
-                let pergunta = chamadas
-                    .iter()
-                    .rev()
-                    .filter(|c| c.nome == "humano.perguntar")
-                    .find_map(|c| {
-                        Oferta::de_pergunta(&c.argumentos, &c.id).map(|o| (o, Some(c.id.clone())))
-                    });
-                oferta = pergunta.or_else(|| {
-                    Oferta::de_texto(&texto_de(partes), &format!("msg{i}")).map(|o| (o, None))
-                });
-            }
-            Mensagem::ResultadoFerramenta {
-                id_chamada, partes, ..
-            } => {
-                if matches!(&oferta, Some((_, Some(id))) if id == id_chamada) {
-                    if let Some(e) = oferta
-                        .take()
-                        .and_then(|(o, _)| o.reconhecer(&texto_de(partes)))
-                    {
-                        guardar(i, e);
-                    }
-                }
-            }
-            Mensagem::Usuario { partes } => {
-                let t = texto_de(partes);
-                if t.trim_start().starts_with('[') {
-                    continue;
-                }
-                if let Some(e) = oferta.take().and_then(|(o, _)| o.reconhecer(&t)) {
-                    guardar(i, e);
-                }
-            }
-        }
     }
-    v.extend(decisoes.into_values());
+    v.extend(por_chave.into_values());
 
     // Fontes: o que a compactação arquivou (F39.18).
     for item in &arquivo.itens {
@@ -339,13 +372,13 @@ pub fn candidatos(msgs: &[Mensagem], arquivo: &ArquivoContexto) -> Vec<Candidato
 }
 
 /// Caminhos que uma chamada de edição grava.
-fn caminhos_editados(c: &ChamadaFerramenta) -> Vec<String> {
-    match c.nome.as_str() {
-        "arquivos.escrever" | "arquivos.editar" => c.argumentos["caminho"]
+pub fn caminhos_editados(nome: &str, argumentos: &Value) -> Vec<String> {
+    match nome {
+        "arquivos.escrever" | "arquivos.editar" => argumentos["caminho"]
             .as_str()
             .map(|p| vec![normalizar_caminho(p)])
             .unwrap_or_default(),
-        "arquivos.editar_varios" => c.argumentos["edicoes"]
+        "arquivos.editar_varios" => argumentos["edicoes"]
             .as_array()
             .map(|a| {
                 let mut v: Vec<String> = a
@@ -635,7 +668,7 @@ mod testes {
                 "humano.perguntar",
                 json!({"pergunta": "Qual?", "opcoes": ["A", "B"]}),
             ),
-            resultado("p", "2", false),
+            resultado("p", "Resposta de ana: 2", false),
             Mensagem::usuario("decidi fazer X"),
         ];
         let b = bloco(&h, &sem_arquivo());
@@ -673,9 +706,12 @@ mod testes {
     }
 
     #[test]
-    fn desligado_por_padrao() {
-        if std::env::var("ZYLOS_ESTADO_COMPACTO").is_err() {
-            assert!(!ligado());
+    fn ligado_de_fabrica_e_com_jeito_de_desligar() {
+        for v in ["", "1", "ligado", "sim"] {
+            assert!(!desliga(v), "{v:?}");
+        }
+        for v in ["0", " 0 ", "desligado", "Não", "nao", "off", "false"] {
+            assert!(desliga(v), "{v:?}");
         }
     }
 }

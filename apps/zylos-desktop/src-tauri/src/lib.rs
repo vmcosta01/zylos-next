@@ -9,6 +9,7 @@
 
 #![deny(clippy::undocumented_unsafe_blocks)]
 
+pub mod andamento;
 pub mod apps_artefato;
 pub mod atalhos;
 pub mod atualizacao;
@@ -23,8 +24,11 @@ pub mod diagnostico;
 pub mod estado;
 pub mod eventos;
 pub mod gateway;
+pub mod gravacao;
 pub mod importar;
 pub mod inicio;
+#[cfg(windows)]
+pub mod janelas_internas;
 pub mod logs;
 pub mod menu_app;
 pub mod mover;
@@ -103,14 +107,18 @@ fn decidir_origem(
     )
 }
 
-/// Variáveis extras do gateway embutido: as chaves do cofre do sistema (19.B9) e as pastas
-/// ligadas a bots (19.B8).
+/// Variáveis extras do gateway embutido: as chaves do cofre do sistema (19.B9), as pastas
+/// ligadas a bots (19.B8) e onde ficam os bots e as fichas de provedor.
 pub fn ambiente_do_gateway(cfg: &ConfigDesktop) -> Vec<(String, String)> {
     let (mut vars, faltando) = segredos::ambiente(&segredos::CofreSistema, &cfg.chaves_no_cofre);
     if !faltando.is_empty() {
         tracing::warn!("chaves anotadas mas fora do cofre: {faltando:?}");
     }
     vars.extend(pastas::ambiente(&cfg.pastas_ligadas));
+    vars.extend(pastas::ambiente_da_casa(
+        pastas::pasta_bots(),
+        pastas::provedores(),
+    ));
     if let Some(u) = cfg.searxng_url.as_deref() {
         vars.push(("ZYLOS_SEARXNG_URL".to_string(), u.to_string()));
     }
@@ -122,6 +130,9 @@ pub fn ambiente_do_gateway(cfg: &ConfigDesktop) -> Vec<(String, String)> {
     }
     if cfg.celular {
         vars.push(("ZYLOS_CELULAR".to_string(), "1".to_string()));
+        if cfg.celular_fora {
+            vars.push(("ZYLOS_CELULAR_FORA".to_string(), "1".to_string()));
+        }
     }
     vars
 }
@@ -158,6 +169,18 @@ fn ouvir_avisos(app: AppHandle, gateway: Arc<GatewayControle>) {
                     // A tela de erro está na janela: mostra para a pessoa ver a causa.
                     mostrar_principal(&app);
                     tracing::error!("gateway não subiu: {msg}");
+                }
+                Aviso::SemSinal(msg) => {
+                    bandeja::dica(&app, "Zylos: sem resposta");
+                    let _ = app
+                        .notification()
+                        .builder()
+                        .title("Zylos parou de responder")
+                        .body(msg)
+                        .show();
+                }
+                Aviso::SinalVoltou => {
+                    bandeja::dica(&app, "Zylos: pronto");
                 }
             }
         }
@@ -292,7 +315,8 @@ fn preparar_links(app: &mut tauri::App) {
                 let (destino, id) = d.para_evento();
                 notificacoes::abrir_no_cockpit(&handle, destino, id);
             }
-            None => tracing::warn!("link recusado: {urls:?}"),
+            // Sem o texto: o link vem de fora e pode trazer segredo.
+            None => tracing::warn!("link recusado ({} recebido(s))", urls.len()),
         }
     });
 }
@@ -403,6 +427,13 @@ pub fn run() {
                 std::thread::spawn(move || c.conferir_captura());
             }
             app.manage(controle);
+            if let (Some(bots), Some(fichas)) = (pastas::pasta_bots(), pastas::provedores()) {
+                match pastas::trazer_do_app(&caminhos.dados, &bots, &fichas) {
+                    Ok(v) if v.is_empty() => {}
+                    Ok(v) => tracing::info!("bots da pasta do app copiados para a casa: {v:?}"),
+                    Err(e) => tracing::warn!("não deu para trazer os bots da pasta do app: {e}"),
+                }
+            }
             let vars = ambiente_do_gateway(&cfg);
             let controle = GatewayControle::iniciar_com_ambiente(
                 origem,
@@ -426,6 +457,9 @@ pub fn run() {
                 caminhos,
                 token: token.clone(),
             });
+            app.manage(Arc::new(gravacao::Gravador::novo(
+                app.state::<AppState>().caminhos.dados.join("gravacoes"),
+            )));
 
             let script = script_inicial(&url, token.as_deref());
             let minimizado = inicio::minimizado(std::env::args());
@@ -467,6 +501,13 @@ pub fn run() {
 
             preparar_links(app);
             bandeja::criar(app.handle())?;
+            // Depois da bandeja e do atalho: as janelas internas já existem (defeito 211).
+            #[cfg(windows)]
+            for classe in
+                janelas_internas::proteger(&janelas_internas::classes(&app.config().identifier))
+            {
+                tracing::warn!("janela interna sem proteção contra fechar por fora: {classe}");
+            }
             ouvir_avisos(app.handle().clone(), controle);
             ouvir_painel(app.handle().clone(), ouvinte, http, url, token);
             let atualizador = atualizacao::Atualizador::novo();
@@ -509,6 +550,7 @@ pub fn run() {
             comandos::status,
             comandos::reiniciar_gateway,
             comandos::definir_celular,
+            comandos::definir_celular_fora,
             comandos::aprovar_pr,
             comandos::abrir_pasta_logs,
             comandos::abrir_pasta_dados,
@@ -539,6 +581,7 @@ pub fn run() {
             comandos::estado_atualizacao,
             comandos::procurar_atualizacao,
             comandos::aplicar_atualizacao,
+            comandos::cancelar_espera_atualizacao,
             comandos::escolher_pasta_dados,
             comandos::mover_dados,
             comandos::definir_controle_computador,
@@ -549,23 +592,55 @@ pub fn run() {
             apps_artefato::meu_app_artefato,
             apps_artefato::pedido_app_artefato,
             apps_artefato::responder_permissao_app,
+            gravacao::gravacao_estado,
+            gravacao::gravacao_microfones,
+            gravacao::gravacoes,
+            gravacao::gravacao_comecar,
+            gravacao::gravacao_ordem,
+            gravacao::gravacao_montar,
+            gravacao::gravacao_abrir,
+            gravacao::gravacao_foto,
+            gravacao::gravacao_quadro,
+            gravacao::gravacao_cobrir,
+            gravacao::gravacao_conferir,
+            gravacao::gravacao_aceitar_fotos,
+            gravacao::gravacao_cortar,
+            gravacao::gravacao_texto,
+            gravacao::gravacao_salvar_guia,
+            gravacao::gravacao_documento,
+            gravacao::gravacao_apagar,
         ])
         .build(tauri::generate_context!())
         .expect("erro ao montar o app Tauri")
         .run(|app, ev| {
-            if let RunEvent::Exit = ev {
-                if let Some(st) = app.try_state::<AppState>() {
-                    let g = st.gateway.clone();
-                    tauri::async_runtime::block_on(async move { g.encerrar().await });
+            match ev {
+                RunEvent::ExitRequested { api, code, .. } => {
+                    if andamento::SAIDA_DECIDIDA.load(std::sync::atomic::Ordering::SeqCst)
+                        || code == Some(tauri::RESTART_EXIT_CODE)
+                    {
+                        return;
+                    }
+                    api.prevent_exit();
+                    andamento::perguntar_e_sair(app.clone(), code.unwrap_or(0));
                 }
-                // Versão nova já baixada entra ao sair (19.E1), com o gateway já parado.
-                if let Some(a) = app.try_state::<Arc<atualizacao::Atualizador>>() {
-                    match a.instalar() {
-                        Ok(true) => tracing::info!("versão nova instalada ao sair"),
-                        Ok(false) => {}
-                        Err(e) => tracing::warn!("{e}"),
+                RunEvent::Exit => {
+                    if let Some(g) = app.try_state::<Arc<gravacao::Gravador>>() {
+                        g.encerrar();
+                    }
+                    if let Some(st) = app.try_state::<AppState>() {
+                        let g = st.gateway.clone();
+                        tauri::async_runtime::block_on(async move { g.encerrar().await });
+                    }
+                    // Versão nova já baixada entra ao sair (19.E1), com o gateway já parado.
+                    if let Some(a) = app.try_state::<Arc<atualizacao::Atualizador>>() {
+                        match a.instalar() {
+                            Ok(true) => tracing::info!("versão nova instalada ao sair"),
+                            Ok(false) => {}
+                            Err(e) => tracing::warn!("{e}"),
+                        }
                     }
                 }
+                _ => {}
             }
         });
 }
@@ -588,6 +663,17 @@ mod tests {
     }
 
     #[test]
+    fn gateway_embutido_usa_os_bots_e_as_fichas_da_casa() {
+        let vars = ambiente_do_gateway(&ConfigDesktop::default());
+        let tem = |nome: &str, caminho: std::path::PathBuf| {
+            vars.iter()
+                .any(|(k, v)| k == nome && std::path::Path::new(v) == caminho)
+        };
+        assert!(tem("ZYLOS_BOTS_DIR", pastas::pasta_bots().unwrap()));
+        assert!(tem("ZYLOS_PROVEDORES", pastas::provedores().unwrap()));
+    }
+
+    #[test]
     fn chave_do_celular_liga_a_porta_no_gateway_embutido() {
         let tem = |c: &ConfigDesktop| {
             ambiente_do_gateway(c)
@@ -601,5 +687,23 @@ mod tests {
         // Configuração antiga (sem o campo) continua lendo, desligada.
         let velha: ConfigDesktop = serde_json::from_str(r#"{"porta": 3917}"#).unwrap();
         assert!(!velha.celular);
+    }
+
+    #[test]
+    fn fora_de_casa_so_vale_com_celular_ligado() {
+        let tem_fora = |c: &ConfigDesktop| {
+            ambiente_do_gateway(c)
+                .iter()
+                .any(|(k, v)| k == "ZYLOS_CELULAR_FORA" && v == "1")
+        };
+        let mut cfg = ConfigDesktop::default();
+        assert!(!tem_fora(&cfg), "desligada de fábrica");
+        cfg.celular_fora = true;
+        assert!(!tem_fora(&cfg), "só vale com celular ligado");
+        cfg.celular = true;
+        assert!(tem_fora(&cfg));
+        // Configuração antiga (sem o campo) continua lendo, desligada.
+        let velha: ConfigDesktop = serde_json::from_str(r#"{"porta": 3917}"#).unwrap();
+        assert!(!velha.celular_fora);
     }
 }

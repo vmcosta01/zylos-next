@@ -26,6 +26,7 @@ use crate::skills_varredura as varredura_skill;
 use crate::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 use zylos_egress::varredura::{self, Segredos};
 use zylos_skills::escolha;
+use zylos_skills::evolution::{SkillEvolutionGraph, SkillNode, SkillStatus};
 
 const MAX_COPIA: u64 = 5 * 1024 * 1024;
 const MAX_LEITURA: usize = 60_000;
@@ -87,6 +88,8 @@ pub struct Extra {
     pub subagente: bool,
     /// Skill aprendida que ainda não provou valor (54.6): aparece marcada e não é copiada.
     pub quarentena: bool,
+    /// Padrões da wiki que motivaram a skill (F71.30), lidos de `padroes:`.
+    pub padroes: Vec<String>,
 }
 
 /// `[a, b]`, `a, b` ou `a b` → lista.
@@ -130,7 +133,88 @@ pub fn cabecalho_completo(md: &str) -> (Option<String>, Option<String>, Extra) {
             }
         }
     }
+    extra.padroes = padroes_da_skill(md);
     (nome, desc, extra)
+}
+
+/// Lê os padrões de `padroes:` do cabeçalho YAML do `SKILL.md`, aceitando
+/// lista inline (`[a, b]` ou `a, b`) e lista YAML com itens `- nome`.
+pub fn padroes_da_skill(texto: &str) -> Vec<String> {
+    let mut linhas = texto.lines();
+    if linhas.next().map(str::trim) != Some("---") {
+        return Vec::new();
+    }
+    let mut padroes = Vec::new();
+    let mut em_lista = false;
+    for l in linhas {
+        if l.trim() == "---" {
+            break;
+        }
+        if let Some(item) = l.trim().strip_prefix('-') {
+            if em_lista {
+                let item = item.trim().trim_matches('"').trim_matches('\'');
+                if !item.is_empty() && padroes.len() < 10 {
+                    padroes.push(item.to_string());
+                }
+            }
+            continue;
+        }
+        em_lista = false;
+        let Some((k, v)) = l.split_once(':') else {
+            continue;
+        };
+        if k.trim() == "padroes" || k.trim() == "padrões" {
+            let v = v.trim();
+            if v.is_empty() {
+                em_lista = true;
+            } else {
+                padroes = lista(v).into_iter().take(10).collect();
+            }
+        }
+    }
+    padroes
+}
+
+/// Monta o grafo de proveniência das skills de uma pasta: uma skill ativa por
+/// `SKILL.md` legível, com as arestas `MotivatedBy` dos `padroes:` do cabeçalho.
+pub fn grafo_de_proveniencia(pasta: &Path) -> SkillEvolutionGraph {
+    let mut grafo = SkillEvolutionGraph::new();
+    let Ok(entradas) = std::fs::read_dir(pasta) else {
+        return grafo;
+    };
+    let mut pastas: Vec<PathBuf> = entradas
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| p.is_dir())
+        .collect();
+    pastas.sort();
+    for sub in pastas {
+        let md = sub.join("SKILL.md");
+        let Ok(texto) = std::fs::read_to_string(&md) else {
+            continue;
+        };
+        let (nome, _, _) = cabecalho_completo(&texto);
+        let id = nome.unwrap_or_else(|| {
+            sub.file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_default()
+        });
+        if id.is_empty() || id.starts_with("padrao:") {
+            continue;
+        }
+        grafo.add_skill(SkillNode {
+            skill_id: id.clone(),
+            name: id.clone(),
+            contract: None,
+            status: SkillStatus::Active,
+            version: "1.0".into(),
+        });
+        let padroes = padroes_da_skill(&texto);
+        if !padroes.is_empty() {
+            let _ = grafo.add_motivation(&id, &padroes);
+        }
+    }
+    grafo
 }
 
 /// O texto do `SKILL.md` sem o cabeçalho `---`.
@@ -157,6 +241,9 @@ pub fn achar(raizes: &[PathBuf], nome: &str, inquilino: Option<&str>) -> Option<
 /// Índice curto para a mensagem de sistema (F37.12: só nome e descrição ficam no contexto;
 /// o corpo carrega com `skills.ler`). `None` sem skills.
 /// Só lista o que o `inquilino` enxerga (ver [`descobrir`]).
+/// Quando não cabe tudo em `max_bytes`, a descrição encurta antes de a skill sumir: primeiro
+/// 200 caracteres, depois a primeira frase, depois só o nome (34.21). A marca de quarentena
+/// fica nos três casos.
 pub fn indice(
     raizes: &[PathBuf],
     inquilino: Option<&str>,
@@ -167,32 +254,64 @@ pub fn indice(
     if todas.is_empty() {
         return None;
     }
-    let mut t = String::from(
-        "\n\nSkills disponíveis (procedimentos prontos; leia com skills.ler antes de usar; as marcadas [subagente] rodam isoladas com agente.delegar e skill=<nome>):",
-    );
-    for s in todas.iter().take(max_itens) {
-        let marca = format!(
-            "{}{}",
-            if s.extra.subagente {
-                " [subagente]"
-            } else {
-                ""
-            },
-            if s.extra.quarentena {
-                " [quarentena: aprendida há pouco, confira cada passo antes de seguir]"
-            } else {
-                ""
+    let cabecalho = "\n\nSkills disponíveis (procedimentos prontos; leia com skills.ler antes de usar; as marcadas [subagente] rodam isoladas com agente.delegar e skill=<nome>):";
+    let com_descricao = |descricao: fn(&str) -> String| {
+        let linhas = todas
+            .iter()
+            .map(|s| format!("\n- {}: {}", nome_marcado(s), descricao(&s.descricao)));
+        format!("{cabecalho}{}", linhas.collect::<String>())
+    };
+    if todas.len() <= max_itens {
+        for descricao in [descricao_longa, primeira_frase] {
+            let t = com_descricao(descricao);
+            if t.len() <= max_bytes {
+                return Some(t);
             }
-        );
-        let d: String = s.descricao.chars().take(200).collect();
-        let linha = format!("\n- {}{marca}: {d}", s.nome);
-        if t.len() + linha.len() > max_bytes {
-            t.push_str("\n- (mais em skills.listar)");
+        }
+    }
+    let mut t = format!("{cabecalho}\n- só os nomes (descrição em skills.listar): ");
+    // Folga para o aviso do fim, que diz quantas ficaram de fora.
+    let teto = max_bytes.saturating_sub(40);
+    let mut listadas = 0;
+    for s in &todas {
+        let nome = nome_marcado(s);
+        if t.len() + nome.len() + 2 > teto {
             break;
         }
-        t.push_str(&linha);
+        if listadas > 0 {
+            t.push_str(", ");
+        }
+        t.push_str(&nome);
+        listadas += 1;
+    }
+    if listadas < todas.len() {
+        t.push_str(&format!(
+            " (mais {} em skills.listar)",
+            todas.len() - listadas
+        ));
     }
     Some(t)
+}
+
+/// Nome da skill com as marcas que o modelo precisa ver antes de usá-la.
+fn nome_marcado(s: &Skill) -> String {
+    let mut n = s.nome.clone();
+    if s.extra.subagente {
+        n.push_str(" [subagente]");
+    }
+    if s.extra.quarentena {
+        n.push_str(" [quarentena: aprendida há pouco, confira cada passo antes de seguir]");
+    }
+    n
+}
+
+fn descricao_longa(d: &str) -> String {
+    d.chars().take(200).collect()
+}
+
+fn primeira_frase(d: &str) -> String {
+    let frase = d.split_inclusive(['.', '!', '?', '\n']).next();
+    frase.unwrap_or(d).trim_end().chars().take(80).collect()
 }
 
 fn cabecalho(md: &str) -> (Option<String>, Option<String>) {
@@ -472,6 +591,25 @@ fn arquivos_da(pasta: &Path) -> Vec<String> {
     v
 }
 
+/// Todos os arquivos da pasta, sem teto de quantidade nem de profundidade e sem seguir
+/// links. `arquivos_da` continua com os tetos para quem só lista.
+fn todos_arquivos(pasta: &Path) -> Vec<String> {
+    let mut v: Vec<String> = walkdir::WalkDir::new(pasta)
+        .follow_links(false)
+        .into_iter()
+        .flatten()
+        .filter(|e| e.file_type().is_file())
+        .filter_map(|e| {
+            e.path()
+                .strip_prefix(pasta)
+                .ok()
+                .map(|p| p.to_string_lossy().replace('\\', "/"))
+        })
+        .collect();
+    v.sort();
+    v
+}
+
 /// Versão da skill (F40.9): os 12 primeiros dígitos hex do SHA-256 dos arquivos da pasta, na
 /// ordem de `arquivos_da`; para cada um entram o caminho relativo, um byte 0, o conteúdo e
 /// outro byte 0. Lê no máximo `MAX_COPIA` bytes no total; arquivo ilegível entra só pelo
@@ -483,13 +621,28 @@ pub fn versao(pasta: &Path) -> String {
 }
 
 /// O SHA-256 inteiro (hex) que [`versao`] corta: a impressão digital da pasta no
-/// `skills.lock` (F51.4).
+/// `skills.lock` (F51.4). Cobre todos os arquivos da pasta, sem teto de quantidade nem de
+/// profundidade; lê no máximo `MAX_COPIA` bytes no total, e arquivo além do teto entra pelo
+/// caminho e pelo tamanho.
 pub fn impressao(pasta: &Path) -> String {
+    impressao_com_filtro(pasta, |_| true)
+}
+
+/// Como [`impressao`], mas sem o `zylos-origem.json` da raiz da pasta: a marca é gravada
+/// depois da cópia, então a impressão dela não pode depender da própria marca. O `__pycache__`
+/// também fica fora: o Python o cria quando a skill roda, e ela pareceria mudada.
+pub(crate) fn impressao_sem_origem(pasta: &Path) -> String {
+    impressao_com_filtro(pasta, |rel| {
+        rel != ARQUIVO_ORIGEM && !rel.split('/').any(|p| p == "__pycache__")
+    })
+}
+
+fn impressao_com_filtro(pasta: &Path, incluir: impl Fn(&str) -> bool) -> String {
     use sha2::{Digest, Sha256};
     use std::io::Read;
     let mut h = Sha256::new();
     let mut lidos = 0u64;
-    for rel in arquivos_da(pasta) {
+    for rel in todos_arquivos(pasta).into_iter().filter(|r| incluir(r)) {
         h.update(rel.as_bytes());
         h.update([0u8]);
         let restante = MAX_COPIA.saturating_sub(lidos);
@@ -499,6 +652,8 @@ pub fn impressao(pasta: &Path) -> String {
                     lidos += n;
                 }
             }
+        } else if let Ok(m) = std::fs::symlink_metadata(pasta.join(&rel)) {
+            h.update(m.len().to_le_bytes());
         }
         h.update([0u8]);
     }
@@ -566,7 +721,7 @@ impl Ferramenta for FerramentaSkill {
                 }
                 let texto = achadas
                     .iter()
-                    .map(|s| format!("- {}: {}", s.nome, s.descricao))
+                    .map(|s| format!("- {}: {}", nome_marcado(s), s.descricao))
                     .collect::<Vec<_>>()
                     .join("\n");
                 Ok(Saida::texto(texto).com_dados(json!({
@@ -876,6 +1031,10 @@ fn conferir_escolha(
         .collect())
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "o rascunho recebe cada campo da skill, já validado por quem chama"
+)]
 fn escrever_rascunho(
     raizes: &[PathBuf],
     ctx: &Contexto,
@@ -884,6 +1043,7 @@ fn escrever_rascunho(
     markdown: &str,
     arquivos: &[(String, String)],
     melhorando: Option<&str>,
+    padroes: &[String],
 ) -> Result<(PathBuf, String), ErroFerramenta> {
     validar_nome(nome)?;
     if markdown.is_empty() {
@@ -973,7 +1133,15 @@ fn escrever_rascunho(
 
     // SKILL.md com frontmatter obrigatório.
     let desc_limpa = descricao.replace('\n', " ");
-    let md = format!("---\nname: {nome}\ndescription: {desc_limpa}\n---\n\n{markdown}");
+    let mut md = format!("---\nname: {nome}\ndescription: {desc_limpa}");
+    if !padroes.is_empty() {
+        md.push_str("\npadroes:");
+        for padrao in padroes.iter().take(10) {
+            md.push_str(&format!("\n - {}", padrao.replace('\n', " ")));
+        }
+    }
+    md.push_str("\n---\n\n");
+    md.push_str(markdown);
     std::fs::write(pasta.join("SKILL.md"), md.as_bytes())
         .map_err(|e| ErroFerramenta::falhou(format!("não escrevi SKILL.md: {e}")))?;
 
@@ -1042,6 +1210,17 @@ impl Ferramenta for FerramentaRascunho {
     }
 }
 
+/// Os padrões da wiki que o pedido diz terem motivado a skill.
+fn padroes_pedidos(a: &Value) -> Vec<String> {
+    a["padroes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_str().map(str::to_string))
+        .take(10)
+        .collect()
+}
+
 fn executar_propor(raizes: &[PathBuf], ctx: &Contexto, a: &Value) -> Result<Saida, ErroFerramenta> {
     let nome = a["nome"].as_str().unwrap_or_default();
     let descricao = a["descricao"].as_str().unwrap_or_default();
@@ -1059,8 +1238,10 @@ fn executar_propor(raizes: &[PathBuf], ctx: &Contexto, a: &Value) -> Result<Said
                 .collect()
         })
         .unwrap_or_default();
-    let (pasta, avisos) =
-        escrever_rascunho(raizes, ctx, nome, descricao, markdown, &arquivos, None)?;
+    let padroes = padroes_pedidos(a);
+    let (pasta, avisos) = escrever_rascunho(
+        raizes, ctx, nome, descricao, markdown, &arquivos, None, &padroes,
+    )?;
     Ok(Saida::texto(format!(
         "Rascunho '{}' criado em {}. Chame skills.publicar para enviar à aprovação humana.{avisos}",
         nome,
@@ -1087,7 +1268,8 @@ fn executar_da_entrevista(
         .unwrap_or_default();
     let markdown = zylos_skills::entrevista::montar(&respostas)
         .map_err(ErroFerramenta::ArgumentosInvalidos)?;
-    let (pasta, avisos) = escrever_rascunho(raizes, ctx, nome, descricao, &markdown, &[], None)?;
+    let (pasta, avisos) =
+        escrever_rascunho(raizes, ctx, nome, descricao, &markdown, &[], None, &[])?;
     Ok(Saida::texto(format!(
         "Rascunho '{nome}' (entrevista) criado em {}. Mostre o texto à pessoa; só vira skill \
          com skills.publicar e a aprovação dela.{avisos}",
@@ -1121,7 +1303,7 @@ fn executar_despedida(
             recusadas.push(format!("- {}: é o nome do índice", k.nome));
             continue;
         }
-        match escrever_rascunho(raizes, ctx, &k.nome, &k.descricao, &k.corpo, &[], None) {
+        match escrever_rascunho(raizes, ctx, &k.nome, &k.descricao, &k.corpo, &[], None, &[]) {
             Ok(_) => feitas.push(k.clone()),
             Err(e) => recusadas.push(format!("- {}: {e}", k.nome)),
         }
@@ -1134,6 +1316,7 @@ fn executar_despedida(
         &despedida::indice(modelo, &feitas),
         &[],
         None,
+        &[],
     );
     let mut msg = match indice {
         Ok(_) => format!(
@@ -1194,6 +1377,13 @@ fn executar_melhorar(
     let mut arquivos_com_backup = arquivos;
     let md_anterior = std::fs::read_to_string(&_original.arquivo)
         .map_err(|e| ErroFerramenta::falhou(format!("não li a skill atual: {e}")))?;
+    // A melhoria não apaga de onde a skill veio: os padrões novos se juntam aos antigos.
+    let mut padroes = padroes_da_skill(&md_anterior);
+    for p in padroes_pedidos(a) {
+        if !padroes.contains(&p) {
+            padroes.push(p);
+        }
+    }
     arquivos_com_backup.push(("versao-anterior/SKILL.md".into(), md_anterior));
 
     let (pasta, avisos) = escrever_rascunho(
@@ -1204,6 +1394,7 @@ fn executar_melhorar(
         markdown,
         &arquivos_com_backup,
         Some(nome),
+        &padroes,
     )?;
     Ok(Saida::texto(format!(
         "Rascunho de melhoria para '{}' criado em {}. A versão anterior está em versao-anterior/. Chame skills.publicar para enviar à aprovação.{avisos}",
@@ -1369,6 +1560,11 @@ fn ferramentas_rascunho(raizes: Vec<PathBuf>) -> Vec<Arc<dyn Ferramenta>> {
                     "required": ["caminho", "conteudo"],
                     "additionalProperties": false
                 }
+            },
+            "padroes": {
+                "type": "array", "maxItems": 10,
+                "items": {"type": "string", "minLength": 1, "maxLength": 200},
+                "description": "Padrões da wiki que motivaram a skill (F71.30); gravados no cabeçalho como padroes:."
             }
         },
         "required": ["nome", "descricao", "instrucoes"],
@@ -1474,6 +1670,43 @@ mod tests {
     }
 
     #[test]
+    fn padroes_da_skill_le_inline_e_lista_yaml() {
+        let inline = "---\nname: x\ndescription: d\npadroes: [a, b]\n---\ncorpo";
+        assert_eq!(
+            padroes_da_skill(inline),
+            vec!["a".to_string(), "b".to_string()]
+        );
+        let lista =
+            "---\nname: x\ndescription: d\npadroes:\n - padrao-um\n - padrao-dois\n---\ncorpo";
+        assert_eq!(
+            padroes_da_skill(lista),
+            vec!["padrao-um".to_string(), "padrao-dois".to_string()]
+        );
+        assert!(padroes_da_skill("---\nname: x\n---\ncorpo").is_empty());
+    }
+
+    #[test]
+    fn grafo_de_proveniencia_liga_skill_a_dois_padroes() {
+        let d = tempfile::tempdir().unwrap();
+        let pasta = d.path().join("skills");
+        let skill = pasta.join("resumo");
+        std::fs::create_dir_all(&skill).unwrap();
+        std::fs::write(
+            skill.join("SKILL.md"),
+            "---\nname: resumo\ndescription: resume textos\npadroes:\n - padrao-um\n - padrao-dois\n---\ncorpo",
+        )
+        .unwrap();
+        let grafo = grafo_de_proveniencia(&pasta);
+        assert_eq!(grafo.skill_count(), 1);
+        assert_eq!(grafo.active_skills().len(), 1);
+        assert_eq!(
+            grafo.motivations("resumo").unwrap(),
+            vec!["padrao-um".to_string(), "padrao-dois".to_string()]
+        );
+        assert!(grafo.orphans().is_empty());
+    }
+
+    #[test]
     fn quarentena_no_cabecalho_marca_o_indice() {
         let md = "---\nname: x\ndescription: d\nquarentena: sim\n---\ncorpo";
         assert!(cabecalho_completo(md).2.quarentena);
@@ -1483,6 +1716,32 @@ mod tests {
         std::fs::write(dir.path().join("x/SKILL.md"), md).unwrap();
         let idx = indice(&[dir.path().to_path_buf()], None, 10, 10_000).unwrap();
         assert!(idx.contains("x [quarentena"), "{idx}");
+    }
+
+    #[test]
+    fn indice_encurta_a_descricao_antes_de_sumir_com_a_skill() {
+        let dir = tempfile::tempdir().unwrap();
+        for i in 0..30 {
+            let d = dir.path().join(format!("s{i:02}"));
+            std::fs::create_dir_all(&d).unwrap();
+            let quarentena = if i == 0 { "quarentena: sim\n" } else { "" };
+            let md = format!(
+                "---\nname: s{i:02}\ndescription: Faz a coisa {i}. {}\n{quarentena}---\ncorpo",
+                "Detalhe. ".repeat(20)
+            );
+            std::fs::write(d.join("SKILL.md"), md).unwrap();
+        }
+        let com = |itens, bytes| indice(&[dir.path().into()], None, itens, bytes).unwrap();
+        assert!(com(40, 20_000).contains("s29: Faz a coisa 29. Detalhe."));
+        let frase = com(40, 3_000);
+        assert!(frase.contains("s29: Faz a coisa 29.") && !frase.contains("Detalhe"));
+        let nomes = com(40, 900);
+        assert!(nomes.contains("s29") && !nomes.contains("Faz a coisa"));
+        let poucos = com(20, 500);
+        assert!(poucos.len() <= 500 && poucos.contains(" em skills.listar)"));
+        for t in [frase, nomes, poucos] {
+            assert!(t.contains("s00 [quarentena"), "{t}");
+        }
     }
 
     #[test]
@@ -1624,6 +1883,13 @@ mod tests {
             "#!/bin/sh\necho oi\n",
         );
 
+        std::fs::create_dir_all(r.join("em-prova")).unwrap();
+        std::fs::write(
+            r.join("em-prova/SKILL.md"),
+            "---\nname: em-prova\ndescription: w\nquarentena: sim\n---\nPasso.\n",
+        )
+        .unwrap();
+
         let fs = ferramentas(vec![r.clone()]);
         let por_nome = |n: &str| fs.iter().find(|f| f.perfil().nome == n).unwrap().clone();
         let espaco = d.path().join("espaco");
@@ -1638,7 +1904,9 @@ mod tests {
                 .unwrap(),
         );
         assert!(!t.contains("envenenada"), "{t}");
-        assert!(t.contains("importada") && t.contains("propria"), "{t}");
+        assert!(t.contains("- importada: y") && t.contains("propria"), "{t}");
+        // 326: a lista diz o que ainda está em prova.
+        assert!(t.contains("- em-prova [quarentena"), "{t}");
 
         let copiar = por_nome("skills.copiar");
         assert!(copiar
@@ -2202,6 +2470,7 @@ mod tests {
             "# n",
             &[("C:/fora.txt".to_string(), "x".to_string())],
             None,
+            &[],
         )
         .unwrap_err();
         assert!(format!("{e:?}").contains("inválido"));

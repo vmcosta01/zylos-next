@@ -28,6 +28,7 @@ pub struct Estatisticas {
 }
 
 impl Estatisticas {
+    // peça solta: os testes do cache conferem a conta
     /// Taxa de acerto entre 0.0 e 1.0; 0.0 quando não houve pedidos.
     pub fn taxa_de_acerto(&self) -> f64 {
         let total = self.acertos.saturating_add(self.faltas);
@@ -170,6 +171,7 @@ impl<V: Clone> CacheEspecialistas<V> {
         self.entradas.contains_key(&chave)
     }
 
+    // peça solta: os testes do cache conferem o orçamento de memória
     /// Remove todas as entradas, zerando `bytes_em_uso` e mantendo os
     /// contadores de acertos, faltas e despejos.
     pub fn esvaziar(&mut self) {

@@ -397,6 +397,7 @@ impl Leitura {
     }
 }
 
+// peça solta: leitura de uma vez só, para os testes e a medição; o servidor lê em partes com `Leitura`
 /// Lê `prompt` numa conversa nova usando o cache: retoma do ponto mais fundo que serve,
 /// lê o resto em blocos e guarda um ponto em cada parada.
 ///

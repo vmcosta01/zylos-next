@@ -90,3 +90,120 @@ Saída: gateway compilando ou backup restaurado.
 - Integração no gateway: `apps/zylos-gateway/Cargo.toml` (dependência `zylos-egress`) e `apps/zylos-gateway/src/`
 - Runbook pai e documentos relacionados citados em `crates/zylos-egress/src/lib.rs`: `playbooks/pb-egress-rules-management.md`, `playbooks/pop-egress-false-positive.md`, `docs/soar/soar-egress-block-response.md` — confirme que existem antes de linkar; na dúvida, trate como caminho em crases (como acima)
 - Índice de documentos: `docs/INDICE.md` (atualizar com `cargo xtask indice` e conferir com `cargo xtask links`)
+
+## Complemento de 2026-12-25: filtro de saída de rede
+
+### Como usar (passo a passo simples)
+
+1. Entenda o que o filtro faz: antes de uma chamada de ferramenta sair da máquina, o
+  `varredura` percorre o JSON dos argumentos e devolve só o tipo e o caminho de
+  cada achado. O texto achado nunca é devolvido, então o próprio resultado não
+ vira um vazamento.
+2. Se um envio foi barrado, leia o tipo e o caminho do achado no rastro. Se o dado
+era sensível, o bloqueio está certo: tire o dado da tarefa e envie de novo.
+3. Se o dado era legítimo, reescreva a tarefa sem o trecho que parecia segredo.
+O código não oferece um comando para isso.
+4. Para o proxy de saída, o código do sandbox só tem marcadores. O proxy troca o
+marcador pela chave real só nos hosts que a política manda injetar. Nos
+ demais hosts, o pedido é negado ou passa sem chave.
+5. No Windows, o código dentro do sandbox escuta numa porta local e leva cada
+conexão pelo cano nomeado até a porta do proxy. As variáveis `HTTPS_PROXY` e
+afins já chegam com essa porta de dentro.
+6. Para testar o proxy de saída, rode o exemplo com `ZYLOS_PROXY_REAL=1`:
+`ZYLOS_PROXY_REAL=1 cargo run -p zylos-exemplos --example 20_proxy_saida`
+Sem variáveis, ele roda local, em `127.0.0.1`, como no CI.
+
+### Comandos, variáveis e falhas
+
+| Comando | O que faz |
+|---|---|
+| `cargo test -p zylos-egress` | Roda os testes do crate de egress |
+| `cargo build -p zylos-gateway` | Confere se o gateway continua integrando o crate |
+| `ZYLOS_PROXY_REAL=1 cargo run -p zylos-exemplos --example 20_proxy_saida` | Teste real do proxy de saída no PC em que a chave funciona |
+
+| Variável | Papel |
+|---|---|
+| `ZYLOS_PROXY_REAL` | Liga o teste real do proxy de saída |
+| `ZYLOS_PONTE_CANO` | Cano nomeado da ponte no Windows |
+| `ZYLOS_PONTE_PORTA` | Porta da ponte no Windows |
+| `ZYLOS_GITHUB_TOKEN` | Token do GitHub entre os segredos do operador |
+| `GHOSTCLI_API_KEY` | Chave usada no teste real do proxy de saída |
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| Envio barrado com tipo e caminho | Achado de PII, segredo ou dado sensível | Tire o dado da tarefa e envie de novo |
+| Achado sem texto | O resultado nunca devolve o texto achado | Use o caminho JSON para achar o trecho |
+| Chave real não chega ao host | Host fora da lista de injetar | Confira a política de hosts |
+| Pedido negado no proxy | Host fora da política | Deixe o host passar sem chave ou ajuste a política |
+| Rede não funciona no Windows | Prelúdio desligado, como `python -S` | O código só perde a rede; ligue o prelúdio de novo |
+| Teste real não roda | `ZYLOS_PROXY_REAL=1` não foi posto | Rode com `ZYLOS_PROXY_REAL=1` |
+
+### Limites e riscos
+
+- Segredos conhecidos entram só como hash SHA-256 com o tamanho. O detector nunca
+guarda o texto puro.
+- Segredos com menos de 8 caracteres são ignorados por `Segredos::MINIMO`.
+- Os segredos do operador vêm das variáveis de ambiente e das linhas do `.env` do
+Hermes cujo nome termina em `_KEY`, `_TOKEN`, `_SECRET`, `_PASSWORD` ou `_PASS`.
+- O proxy de saída registra cada pedido com a versão da política.
+- No Linux, o código conecta em qualquer IP na mesma porta do proxy. O Landlock
+filtra por porta, não por IP.
+- No Windows, se o prelúdio for desligado, o código só perde a rede.
+- O item 14.3 tem código pronto e está marcado como concluído. O item 56.12
+  tem código pronto e está marcado como concluído.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| C12 | `[modelos] sigilo = true` recusa provedor de modelo fora da máquina e da rede de casa (desligado por padrão) | `crates/zylos-pensar/src/sigilo.rs` |
+| C13 | Roteador por classificador: ainda não liga à marca de sigilo | — |
+| 14.3 | Egress de verdade: varre o JSON dos argumentos, devolve tipo e caminho de cada achado, nunca o texto; detecta chaves de API, segredos do operador por hash, CPF/CNPJ com dígito, cartão com Luhn, e-mail, telefone BR e IBAN | `crates/zylos-egress/src/varredura.rs` |
+| 56.12 | Proxy de saída que injeta a credencial real: liga o cofre de marcadores, troca o marcador pela chave só nos hosts da política e registra cada pedido com a versão da política | `crates/zylos-egress/src/proxy_saida.rs` |
+
+## Complemento de 2026-12-25: endereço de internet conferido antes de sair
+
+### Como usar (passo a passo simples)
+
+1. Entenda o que o item faz: antes de uma conexão sair, o nome é resolvido uma vez.
+  O endereço conferido é o endereço usado na conexão. Endereço interno é recusado.
+2. Cada redirecionamento é julgado de novo. Se o novo endereço for interno, ele é recusado.
+3. O código não oferece um comando para isso. Não há comando de terminal nem rota
+  para conferir um endereço à mão. A conferência acontece dentro do proxy de saída.
+4. Para conferir se o crate compila e testa, rode `cargo test -p zylos-egress` na raiz
+  do repositório. Esperado: `test result: ok`, nenhum falhado.
+5. Se o gateway não subir depois de mexer no egress, rode `cargo build -p zylos-gateway`
+  para ver o erro. A partida falha fechada é intencional.
+
+### Comandos, variáveis e falhas
+
+| Comando | O que faz |
+|---|---|
+| `cargo test -p zylos-egress` | Roda os testes do crate de egress |
+| `cargo build -p zylos-gateway` | Confere se o gateway continua integrando o crate |
+
+| Variável | Papel |
+|---|---|
+| (nenhuma `ZYLOS_*` dedicada ao egress existe na lista de fatos) | A configuração de egress vem do `[egress]` do bot e do cofre, lida pelo gateway |
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| Conexão recusada para endereço interno | O endereço conferido é interno e foi recusado | Use um endereço público; o código não oferece um comando para isso |
+| Redirecionamento recusado | O novo endereço é interno e foi julgado de novo | Confira o destino do redirecionamento; o código não oferece um comando para isso |
+| Gateway não sobe | Erro de compilação ou partida falha fechada | Rode `cargo build -p zylos-gateway` e veja o erro |
+
+### Limites e riscos
+
+- O item 72.10 está 🟡: a aceitação é navegação real no PC. Não diga que foi
+testado, medido ou está em produção.
+- O nome é resolvido uma vez e a conexão vai para o endereço conferido. Se o nome
+ mudar de endereço depois da conferência, o código não oferece um comando para isso.
+- Endereço interno recusado vale para a conexão e para cada redirecionamento.
+- O código do sandbox só tem marcadores; a chave real só é injetada nos hosts que a
+ política manda injetar. O resto é negado ou passa sem chave.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 72.10 | Saída para a internet sem truque de DNS: resolve uma vez, confere (nega privado… | `crates/zylos-egress/src/proxy_saida.rs` |

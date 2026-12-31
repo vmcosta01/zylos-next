@@ -20,6 +20,9 @@ rand = { workspace = true }
 zylos-egress = { path = "../../../crates/zylos-egress" }
 # Aprovação assinada com a chave deste computador (F39.48).
 zylos-approval = { path = "../../../crates/zylos-approval" }
+# Gravar uma tarefa na tela e fazer o guia (65.17).
+zylos-gravacao = { workspace = true }
+tempfile = { workspace = true }
 chrono = { workspace = true }
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 tauri-plugin-notification = "2"
@@ -38,13 +41,15 @@ tauri-plugin-dialog = "2"
 tauri-plugin-updater = "2"
 toml_edit = "0.22"
 # Cofre do sistema (Credential Manager, Keychain, Secret Service) para as chaves (19.B9).
-keyring = { version = "3", features = ["apple-native", "windows-native", "async-secret-service", "tokio", "crypto-rust"] }
+keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
 # Controle do computador pelo agente (19.G): tela e janelas, mouse e teclado, canal local.
 xcap = "0.9"
 enigo = { version = "0.3", default-features = false, features = ["x11rb"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
 axum = { workspace = true }
 base64 = "0.22"
+# F76: hash do plano aceito e cursor assinado dos elementos da tela.
+sha2 = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
@@ -52,15 +57,35 @@ libc = "0.2"
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = [
   "Win32_Foundation",
+  # Só pelos testes de `janelas_internas`: `WNDCLASSW` fica atrás deste recurso.
+  "Win32_Graphics_Gdi",
   "Win32_Security",
+  "Win32_Storage_FileSystem",
+  "Win32_Storage_Packaging_Appx",
+  "Win32_System_Com",
+  "Win32_System_DataExchange",
   "Win32_System_JobObjects",
+  "Win32_System_Memory",
+  "Win32_System_Registry",
+  "Win32_System_SystemInformation",
   "Win32_System_Threading",
   "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_Shell",
   "Win32_UI_WindowsAndMessaging",
+] }
+# F76.6: elementos da tela pela acessibilidade, e a Lixeira (88.6): são COM, fora do
+# windows-sys.
+windows = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Com",
+  "Win32_System_Threading",
+  "Win32_UI_Accessibility",
+  "Win32_UI_Shell",
 ] }
 
 [dev-dependencies]
-tempfile = "3"
+proptest = "1.5"
 # Runtime falso do Tauri: confere as capabilities (19.D2) sem abrir janela.
 tauri = { version = "2", features = ["test"] }
 

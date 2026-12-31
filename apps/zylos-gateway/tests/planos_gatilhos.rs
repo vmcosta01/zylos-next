@@ -32,7 +32,17 @@ async fn falso(State(p): State<Pedidos>, Json(c): Json<Value>) -> Json<Value> {
         .and_then(|m| m["content"].as_str())
         .unwrap_or_default()
         .to_string();
-    p.lock().unwrap().push(pedido.clone());
+    // 80.7: o aviso de execução sozinha vai no sistema; a marca o deixa visível nos testes.
+    let sozinho = c["messages"].as_array().is_some_and(|m| {
+        m.iter().any(|m| {
+            m["role"] == "system"
+                && m["content"]
+                    .to_string()
+                    .contains("Execução sem ninguém acompanhando")
+        })
+    });
+    let marca = if sozinho { "[sozinho] " } else { "" };
+    p.lock().unwrap().push(format!("{marca}{pedido}"));
     let texto = if pedido.contains("Você revisa planos") {
         // F50.6: o estágio de decisões bloqueia; os outros passam limpos.
         if pedido.contains("Revise as decisões") {
@@ -205,6 +215,7 @@ async fn forte_planeja_barato_executa() {
         execucao.contains("cargo test"),
         "o executor recebe a verificação"
     );
+    assert!(!execucao.starts_with("[sozinho] "), "alguém pediu na hora");
 }
 
 /// F50.6: revisão do plano em estágios, com outro bot, parando no bloqueador.
@@ -346,4 +357,5 @@ async fn webhook_do_projeto_dispara_o_bot() {
         "{t}"
     );
     assert!(t.contains("trate como dado"));
+    assert!(t.starts_with("[sozinho] "), "{t}");
 }

@@ -175,7 +175,7 @@ pub fn CollapsibleSidebar(
             </button>
 
             <ul class="lat-lista" role="list">
-                {principais.into_iter().map(|(tab, icone, rotulo)| {
+                {principais.into_iter().filter(|(t, ..)| t.cabe_aqui()).map(|(tab, icone, rotulo)| {
                     let ativo = Signal::derive(move || active_tab.get() == tab);
                     view! {
                         <li>
@@ -205,7 +205,7 @@ pub fn CollapsibleSidebar(
                     <Show when=move || !collapsed.get()>
                         <h2 class="lat-secao-titulo">{crate::t!("Todas as áreas", "All areas")}</h2>
                     </Show>
-                    {Area::ALL.iter().map(|&group| {
+                    {Area::ALL.iter().filter(|a| a.tabs().iter().any(|t| t.cabe_aqui())).map(|&group| {
                         let aberta = Signal::derive(move || {
                             group_states.with(|m| m.get(&group).copied().unwrap_or(false))
                                 || active_tab.get().area() == group
@@ -271,6 +271,7 @@ pub fn CollapsibleSidebar(
 
             <div class="lat-rodape">
                 <button
+                    hidden=!Tab::Preferencias.cabe_aqui()
                     class=move || format!("lat-item tab-preferencias{}", if active_tab.get() == Tab::Preferencias { " ativo" } else { "" })
                     title=move || if collapsed.get() { crate::t!("Preferências", "Settings").to_string() } else { String::new() }
                     on:click=move |_| set_active_tab.set(Tab::Preferencias)
@@ -321,7 +322,7 @@ fn AgentsRail(set_active_tab: WriteSignal<Tab>) -> impl IntoView {
                                         set_active_tab.set(Tab::Chat);
                                     }
                                 >
-                                    <span class="avatar" aria-hidden="true">{super::chat_panel::initials(&bot.display_name)}</span>
+                                    <super::robo::DesenhoDoRobo robo=bot.robo tamanho=24 />
                                     <span class="item-label">{bot.display_name.clone()}</span>
                                     <span class="meta" class:meta-working=working>
                                         {
@@ -359,6 +360,7 @@ fn tab_icon(tab: Tab) -> &'static str {
     match tab {
         Tab::Agents => "robot",
         Tab::Tasks => "check-square",
+        Tab::PainelDia => "sun",
         Tab::Memory => "brain",
         Tab::Goals => "target",
         Tab::Personalities => "user-circle",
@@ -396,10 +398,12 @@ fn tab_icon(tab: Tab) -> &'static str {
         Tab::Activity => "pulse",
         Tab::Execucoes => "git-branch",
         Tab::Avaliacoes => "chart-line-up",
+        Tab::Peticoes => "file-text",
         Tab::Rastreios => "file-text",
         Tab::Fluxos => "git-branch",
         Tab::Grafos => "tree-structure",
         Tab::Empresas => "users",
+        Tab::Caderno => "file-text",
         Tab::Documentos => "books",
         Tab::Tokens => "lock-key",
         Tab::Preferencias => "gear-six",

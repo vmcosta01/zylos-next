@@ -6,11 +6,13 @@
 //! 100% dos gravados, 100% do fuzz, os mesmos efeitos, nenhum processo e nenhuma leitura da
 //! gravação.
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
 use crate::diff::{rodar, Conjunto, Mismatch};
+use crate::forca::{Evidencia, Livro, NivelProva, Status};
 use crate::porte::{Porte, Violacao};
 use crate::record::Recording;
 use crate::rules::KnownDiff;
@@ -30,6 +32,8 @@ pub struct GateOpts {
     pub proibidos: Vec<PathBuf>,
     /// Diferenças aceitas com motivo (`known-diffs.jsonl`).
     pub conhecidas: Vec<KnownDiff>,
+    /// Livro de prova com a força certa. `None` = como hoje.
+    pub livro: Option<Livro>,
 }
 
 impl Default for GateOpts {
@@ -41,6 +45,7 @@ impl Default for GateOpts {
             comparar_mensagem_erro: true,
             proibidos: Vec::new(),
             conhecidas: Vec::new(),
+            livro: None,
         }
     }
 }
@@ -57,6 +62,8 @@ pub struct GateResult {
     pub checks: Vec<Check>,
     pub mismatches: Vec<Mismatch>,
     pub violacoes: Vec<Violacao>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub livro: Option<Livro>,
 }
 
 impl GateResult {
@@ -134,6 +141,7 @@ pub fn gate(rec: &Recording, porte: &dyn Porte, opts: &GateOpts) -> GateResult {
             checks,
             mismatches: Vec::new(),
             violacoes: Vec::new(),
+            livro: None,
         };
     }
 
@@ -150,9 +158,10 @@ pub fn gate(rec: &Recording, porte: &dyn Porte, opts: &GateOpts) -> GateResult {
             .iter()
             .filter(|m| m.conjunto == conj && campo.is_none_or(|c| m.campo == c))
             .map(|m| m.caso.as_str())
-            .collect::<std::collections::BTreeSet<_>>()
+            .collect::<BTreeSet<_>>()
             .len()
     };
+    let inicio_da_rodada = checks.len();
     let (g, f) = (conta(Conjunto::Gravado, None), conta(Conjunto::Fuzz, None));
     checks.push(check(
         "casos_gravados",
@@ -198,9 +207,78 @@ pub fn gate(rec: &Recording, porte: &dyn Porte, opts: &GateOpts) -> GateResult {
         leituras == 0,
         format!("{leituras} leituras da gravação"),
     ));
+    let mut livro = opts.livro.clone();
+    if let Some(livro) = &mut livro {
+        for c in &checks[inicio_da_rodada..] {
+            livro.exigir(&c.nome, NivelProva::Teste);
+            if let Some(comportamento) = livro.comportamentos.get_mut(&c.nome) {
+                comportamento.evidencias.push(Evidencia {
+                    nivel: NivelProva::Teste,
+                    favoravel: c.passou,
+                    fonte: c.detalhe.clone(),
+                    porte: None,
+                });
+            }
+        }
+        let existentes: BTreeSet<&str> = rec
+            .cases
+            .iter()
+            .chain(&rec.heldout)
+            .map(|c| c.id.as_str())
+            .collect();
+        let diferentes: BTreeSet<&str> =
+            rodada.mismatches.iter().map(|m| m.caso.as_str()).collect();
+        for c in livro.comportamentos.values_mut() {
+            // Caso que saiu da gravação não prova nada: o comportamento segue pendente.
+            if c.casos.is_empty() || c.casos.iter().any(|id| !existentes.contains(id.as_str())) {
+                continue;
+            }
+            let falhou: Vec<&str> = c
+                .casos
+                .iter()
+                .map(String::as_str)
+                .filter(|id| diferentes.contains(id))
+                .collect();
+            let fonte = if falhou.is_empty() {
+                format!("casos {} batem", c.casos.join(", "))
+            } else {
+                format!("casos {} não batem", falhou.join(", "))
+            };
+            c.evidencias.push(Evidencia {
+                nivel: NivelProva::Teste,
+                favoravel: falhou.is_empty(),
+                fonte,
+                porte: None,
+            });
+        }
+        let pendentes = livro.pendentes().len();
+        let mut motivos: Vec<String> = livro
+            .comportamentos
+            .values()
+            .filter(|c| c.status() != Status::Provado)
+            .take(5)
+            .map(|c| match c.status() {
+                Status::Refutado => format!("{} refutado", c.nome),
+                _ => format!("{} sem prova de nível suficiente", c.nome),
+            })
+            .collect();
+        if pendentes > motivos.len() {
+            motivos.push(format!("e mais {}", pendentes - motivos.len()));
+        }
+        checks.push(check(
+            "forca_da_prova",
+            motivos.is_empty(),
+            if motivos.is_empty() {
+                format!("{} comportamentos provados", livro.comportamentos.len())
+            } else {
+                motivos.join("; ")
+            },
+        ));
+    }
     GateResult {
         checks,
         mismatches: rodada.mismatches,
         violacoes: rodada.violacoes,
+        livro,
     }
 }

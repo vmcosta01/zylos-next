@@ -1,0 +1,326 @@
+# Variáveis ZYLOS_ que não são recurso desligado de fábrica (90.5): NOME motivo.
+# Recurso que nasce desligado vai em apps/zylos-gateway/recursos.toml, para aparecer na tela.
+ZYLOS_A2A_URL_PUBLICA endereço ou regra de rede de quem hospeda
+ZYLOS_ACP_BOT qual bot, modelo ou pessoa um recurso usa
+ZYLOS_ADB programa que o zylos chama
+ZYLOS_ADB_SERIAL escolha de jeito, com um padrão que já funciona
+ZYLOS_AGENTES_ACP pasta ou arquivo que o zylos usa
+ZYLOS_AMBIENTES já nasce ligada; a variável desliga ou ajusta
+ZYLOS_AMBIENTE_CONGELAR_S limite, tempo ou quantidade
+ZYLOS_AMBIENTE_DIAS limite, tempo ou quantidade
+ZYLOS_AMBIENTE_PARAR_S limite, tempo ou quantidade
+ZYLOS_AMBIENTE_QUENTES limite, tempo ou quantidade
+ZYLOS_ANALYTICS_DB pasta ou arquivo que o zylos usa
+ZYLOS_ANALYTICS_RETENTION_DAYS limite, tempo ou quantidade
+ZYLOS_APIS_DIR pasta ou arquivo que o zylos usa
+ZYLOS_APPROVALS_DB pasta ou arquivo que o zylos usa
+ZYLOS_APROVACAO_CHAVE_ARQUIVO pasta ou arquivo que o zylos usa
+ZYLOS_APROVACAO_LOCAL já nasce ligada; a variável desliga ou ajusta
+ZYLOS_APROVACAO_VIGIA_MS limite, tempo ou quantidade
+ZYLOS_ARQUIVOS_MAX_MB_POR_TENANT limite, tempo ou quantidade
+ZYLOS_ATUALIZACAO_URL endereço ou porta
+ZYLOS_AUDITORIA_DB pasta ou arquivo que o zylos usa
+ZYLOS_AUTH_BOOTSTRAP_TOKEN segredo ou chave de outro recurso
+ZYLOS_AUTH_SECRET segredo ou chave de outro recurso
+ZYLOS_AUTOINICIO_SEGUNDOS limite, tempo ou quantidade
+ZYLOS_AUTOR_MARCAS escolha de jeito, com um padrão que já funciona
+ZYLOS_AVALIACOES_DIR pasta ou arquivo que o zylos usa
+ZYLOS_AVISOS_PRESENCA já nasce ligada; a variável desliga ou ajusta
+ZYLOS_AVISO_PARADA já nasce ligada; a variável desliga ou ajusta
+ZYLOS_BACKUP_A_CADA_HORAS limite, tempo ou quantidade
+ZYLOS_BACKUP_MANTER limite, tempo ou quantidade
+ZYLOS_BARREIRA_MEMORIA já nasce ligada; a variável desliga ou ajusta
+ZYLOS_BOT qual bot, modelo ou pessoa um recurso usa
+ZYLOS_BOTS_DIR pasta ou arquivo que o zylos usa
+ZYLOS_BREAK_EVEN já nasce ligada; a variável desliga ou ajusta
+ZYLOS_BUSCA_CONVERSAS_DB pasta ou arquivo que o zylos usa
+ZYLOS_BUSCA_PROVEDORES escolha de jeito, com um padrão que já funciona
+ZYLOS_BUSCA_SENTIDO já nasce ligada; a variável desliga ou ajusta
+ZYLOS_CACHE já nasce ligada; a variável desliga ou ajusta
+ZYLOS_CACHE_PEDIDOS já nasce ligada; a variável desliga ou ajusta
+ZYLOS_CACHE_TTL limite, tempo ou quantidade
+ZYLOS_CANAIS_PREEMPCAO já nasce ligada; a variável desliga ou ajusta
+ZYLOS_CANAIS_SEGREDO segredo ou chave de outro recurso
+ZYLOS_CAPABILITY_TOKEN_KEY segredo ou chave de outro recurso
+ZYLOS_CASA pasta ou arquivo que o zylos usa
+ZYLOS_CELULAR_DIR pasta ou arquivo que o zylos usa
+ZYLOS_CELULAR_ENDERECO endereço ou porta
+ZYLOS_CELULAR_ENDERECOS endereço ou porta
+ZYLOS_CELULAR_MAX_APARELHOS limite, tempo ou quantidade
+ZYLOS_CELULAR_PONTES escolha de jeito, com um padrão que já funciona
+ZYLOS_CEREBRO_DIR pasta ou arquivo que o zylos usa
+ZYLOS_CHANNELS_DB pasta ou arquivo que o zylos usa
+ZYLOS_CHAVES_CONFIAVEIS pasta ou arquivo que o zylos usa
+ZYLOS_CHECKINS já nasce ligada; a variável desliga ou ajusta
+ZYLOS_CHROME programa que o zylos chama
+ZYLOS_CHROME_SEM_SANDBOX desliga algo para diagnóstico ou instalação especial
+ZYLOS_CLASSIFICADOR_INJECAO já nasce ligada; a variável desliga ou ajusta
+ZYLOS_CLAUDE_BIN programa que o zylos chama
+ZYLOS_CLI_CONFIG pasta ou arquivo que o zylos usa
+ZYLOS_COCKPIT_DIR pasta ou arquivo que o zylos usa
+ZYLOS_CODEX_BIN programa que o zylos chama
+ZYLOS_CODIGO_EXECUTORES escolha de jeito, com um padrão que já funciona
+ZYLOS_CODIGO_IMAGEM_BASH programa que o zylos chama
+ZYLOS_CODIGO_IMAGEM_NODE programa que o zylos chama
+ZYLOS_CODIGO_IMAGEM_PYTHON programa que o zylos chama
+ZYLOS_CODIGO_MAX_ARTEFATO_MB limite, tempo ou quantidade
+ZYLOS_CODIGO_MEMORIA_MB limite, tempo ou quantidade
+ZYLOS_COFRES_DIR pasta ou arquivo que o zylos usa
+ZYLOS_COFRE_DB pasta ou arquivo que o zylos usa
+ZYLOS_COFRE_SENHA segredo ou chave de outro recurso
+ZYLOS_COMPACTAR_OCIOSO_MIN limite, tempo ou quantidade
+ZYLOS_COMPACTAR_PISO_CASAMENTO escolha de jeito, com um padrão que já funciona
+ZYLOS_COMPACTAR_TETO_VARIACAO escolha de jeito, com um padrão que já funciona
+ZYLOS_COMPOSIO_API_URL endereço ou porta
+ZYLOS_COMPOSIO_ARQUIVO pasta ou arquivo que o zylos usa
+ZYLOS_COMPUTADOR_TOKEN segredo ou chave de outro recurso
+ZYLOS_COMPUTER_VIEW_CAPTURE_MS limite, tempo ou quantidade
+ZYLOS_COMPUTER_VIEW_SESSOES_POR_TENANT limite, tempo ou quantidade
+ZYLOS_CONFIG pasta ou arquivo que o zylos usa
+ZYLOS_CONVERSA_TRAVADA_MIN limite, tempo ou quantidade
+ZYLOS_CORPUS_LEIS pasta ou arquivo que o zylos usa
+ZYLOS_CORRECAO_JUIZ_BOT qual bot, modelo ou pessoa um recurso usa
+ZYLOS_CORS_ORIGINS endereço ou regra de rede de quem hospeda
+ZYLOS_COTAS_ARQUIVO pasta ou arquivo que o zylos usa
+ZYLOS_COTA_SANDBOXES escolha de jeito, com um padrão que já funciona
+ZYLOS_COTA_SIMULTANEAS escolha de jeito, com um padrão que já funciona
+ZYLOS_CRDT_DB pasta ou arquivo que o zylos usa
+ZYLOS_CRDT_DOCS_POR_TENANT limite, tempo ou quantidade
+ZYLOS_CURADOR_HORA limite, tempo ou quantidade
+ZYLOS_DADOS pasta ou arquivo que o zylos usa
+ZYLOS_DADOS_PG_ começo do nome das conexões de banco que a pessoa cadastra
+ZYLOS_DAEMON_BIN programa que o zylos chama
+ZYLOS_DAEMON_CONFIG pasta ou arquivo que o zylos usa
+ZYLOS_DAEMON_PORTA_ESTADO pasta ou arquivo que o zylos usa
+ZYLOS_DATAJUD_CHAVE segredo ou chave de outro recurso
+ZYLOS_DECISOR_ATUAL o próprio zylos passa ao programa de treino do decisor; a pessoa não define
+ZYLOS_DELEGACOES_DIR pasta ou arquivo que o zylos usa
+ZYLOS_DESKTOP_DADOS pasta ou arquivo que o zylos usa
+ZYLOS_DESKTOP_GATEWAY_URL endereço ou porta
+ZYLOS_DESKTOP_PORTA_DEPURACAO desliga algo para diagnóstico ou instalação especial
+ZYLOS_DIARIO_RECUSAS já nasce ligada; a variável desliga ou ajusta
+ZYLOS_DISCORD_API endereço ou porta
+ZYLOS_DISCORD_APP_ID endereço ou regra de rede de quem hospeda
+ZYLOS_DISCORD_CHAVE_PUBLICA segredo ou chave de outro recurso
+ZYLOS_DISCORD_USUARIOS qual bot, modelo ou pessoa um recurso usa
+ZYLOS_DISCO_MIN_PCT limite, tempo ou quantidade
+ZYLOS_DJEN_ESTADO pasta ou arquivo que o zylos usa
+ZYLOS_DJEN_FERIADOS pasta ou arquivo que o zylos usa
+ZYLOS_DJEN_SUFIXOS qual bot, modelo ou pessoa um recurso usa
+ZYLOS_DOBRAS já nasce ligada; a variável desliga ou ajusta
+ZYLOS_DOBRAS_FATOS já nasce ligada; a variável desliga ou ajusta
+ZYLOS_DOCUMENTOS_DIR pasta ou arquivo que o zylos usa
+ZYLOS_ECONOMIA_TOKENS já nasce ligada; a variável desliga ou ajusta
+ZYLOS_EMBEDDED o zylos preenche para os próprios programas
+ZYLOS_EMBEDDINGS escolha de jeito, com um padrão que já funciona
+ZYLOS_EMBEDDINGS_CHAVE segredo ou chave de outro recurso
+ZYLOS_EMBEDDINGS_MODELO qual bot, modelo ou pessoa um recurso usa
+ZYLOS_EMBEDDINGS_URL endereço ou porta
+ZYLOS_EMPRESAS_DIR pasta ou arquivo que o zylos usa
+ZYLOS_ENTRADA o zylos preenche para os próprios programas
+ZYLOS_ESPACOS_DIR pasta ou arquivo que o zylos usa
+ZYLOS_ESTADO_COMPACTO já nasce ligada; a variável desliga ou ajusta
+ZYLOS_ESTIMADOR já nasce ligada; a variável desliga ou ajusta
+ZYLOS_EVENT_BUS_CAPACITY limite, tempo ou quantidade
+ZYLOS_EVIDENCIAS_DB pasta ou arquivo que o zylos usa
+ZYLOS_EVOLUCAO já nasce ligada; a variável desliga ou ajusta
+ZYLOS_EVOLUCAO_JUIZ qual bot, modelo ou pessoa um recurso usa
+ZYLOS_EVOLUCAO_LACO já nasce ligada; a variável desliga ou ajusta
+ZYLOS_EVOLUCAO_PROPONENTE escolha de jeito, com um padrão que já funciona
+ZYLOS_EXECUCOES_DB pasta ou arquivo que o zylos usa
+ZYLOS_EXIGIR_DOCKER só em teste ou medição
+ZYLOS_F39_GRAFO já nasce ligada; a variável desliga ou ajusta
+ZYLOS_FAILURES_DB pasta ou arquivo que o zylos usa
+ZYLOS_FALA_CHAVE segredo ou chave de outro recurso
+ZYLOS_FALA_MODELO qual bot, modelo ou pessoa um recurso usa
+ZYLOS_FALA_VOZ qual bot, modelo ou pessoa um recurso usa
+ZYLOS_FFMPEG programa que o zylos chama
+ZYLOS_FILES_DIR pasta ou arquivo que o zylos usa
+ZYLOS_FLUXOS_DIR pasta ou arquivo que o zylos usa
+ZYLOS_GANCHO_EVENTO o zylos preenche para os próprios programas
+ZYLOS_GANCHO_FERRAMENTA o zylos preenche para os próprios programas
+ZYLOS_GATEWAY_BIN programa que o zylos chama
+ZYLOS_GATEWAY_URL endereço ou porta
+ZYLOS_GATILHOS_DIR pasta ou arquivo que o zylos usa
+ZYLOS_GATILHOS_EVENTO já nasce ligada; a variável desliga ou ajusta
+ZYLOS_GITHUB_API endereço ou porta
+ZYLOS_GITHUB_TOKEN segredo ou chave de outro recurso
+ZYLOS_GOALS_DB pasta ou arquivo que o zylos usa
+ZYLOS_GRAFO_TRABALHO já nasce ligada; a variável desliga ou ajusta
+ZYLOS_GRAVAR_VARREDURA só em teste ou medição
+ZYLOS_HERDR_BIN programa que o zylos chama
+ZYLOS_HERMES_TOKEN segredo ou chave de outro recurso
+ZYLOS_HIBERNAR_OCIOSO_S limite, tempo ou quantidade
+ZYLOS_HOST_MEMORY_LIMIT_MB limite, tempo ou quantidade
+ZYLOS_HTTP_DUBLE só em teste ou medição
+ZYLOS_IMAGEM_BYTES_MAX limite, tempo ou quantidade
+ZYLOS_IMAGEM_LADO_MAX limite, tempo ou quantidade
+ZYLOS_IMAGEM_MAX limite, tempo ou quantidade
+ZYLOS_INSTRUCOES já nasce ligada; a variável desliga ou ajusta
+ZYLOS_INTENCAO já nasce ligada; a variável desliga ou ajusta
+ZYLOS_JWT_SECRET segredo ou chave de outro recurso
+ZYLOS_LANCAMENTO o zylos preenche para os próprios programas
+ZYLOS_LEIS_CLONE pasta ou arquivo que o zylos usa
+ZYLOS_LEMBRANCA_PERCENTIL limite, tempo ou quantidade
+ZYLOS_LIMPEZA_MEMORIA já nasce ligada; a variável desliga ou ajusta
+ZYLOS_LINEAR_API_URL endereço ou porta
+ZYLOS_LINKS_SEGREDO segredo ou chave de outro recurso
+ZYLOS_LISTEN endereço ou porta
+ZYLOS_LIVRO_CABECAS pasta ou arquivo que o zylos usa
+ZYLOS_LOGIN_RATE_PER_MIN limite, tempo ou quantidade
+ZYLOS_LSP já nasce ligada; a variável desliga ou ajusta
+ZYLOS_LSP_APOS_EDITAR já nasce ligada; a variável desliga ou ajusta
+ZYLOS_LSP_ESPERA_EDICAO_S limite, tempo ou quantidade
+ZYLOS_MANIFESTO_DIR pasta ou arquivo que o zylos usa
+ZYLOS_MAPA_CODIGO já nasce ligada; a variável desliga ou ajusta
+ZYLOS_MASCARAR_PROVEDOR já nasce ligada; a variável desliga ou ajusta
+ZYLOS_MAX_RELAY_SESSIONS limite, tempo ou quantidade
+ZYLOS_MCP_API_KEY segredo ou chave de outro recurso
+ZYLOS_MCP_APROVAR_NO_CLIENTE já nasce ligada; a variável desliga ou ajusta
+ZYLOS_MCP_FILE pasta ou arquivo que o zylos usa
+ZYLOS_MCP_OAUTH_DIR pasta ou arquivo que o zylos usa
+ZYLOS_MCP_PRAZO_APROVACAO limite, tempo ou quantidade
+ZYLOS_MCP_PRAZO_BOT limite, tempo ou quantidade
+ZYLOS_MCP_PROJETOS_FILE pasta ou arquivo que o zylos usa
+ZYLOS_MCP_TOKEN segredo ou chave de outro recurso
+ZYLOS_MEMORIA_DIR pasta ou arquivo que o zylos usa
+ZYLOS_MEMORIA_MIN_PCT limite, tempo ou quantidade
+ZYLOS_MEMORIA_SIMILARIDADE limite, tempo ou quantidade
+ZYLOS_MEMORY_DB pasta ou arquivo que o zylos usa
+ZYLOS_META_SESSAO_MB limite, tempo ou quantidade
+ZYLOS_META_TECLA_MS limite, tempo ou quantidade
+ZYLOS_MINIFICAR já nasce ligada; a variável desliga ou ajusta
+ZYLOS_MODELOS_BAIXAR já nasce ligada; a variável desliga ou ajusta
+ZYLOS_MODELOS_DIR pasta ou arquivo que o zylos usa
+ZYLOS_MODELOS_URL endereço ou porta
+ZYLOS_MODELO_EMBEDDINGS escolha de jeito, com um padrão que já funciona
+ZYLOS_MODELO_FALSO_CARGA_MS só em teste ou medição
+ZYLOS_MODS_MODO_SEGURO desliga algo para diagnóstico ou instalação especial
+ZYLOS_NATIVO_NODE programa que o zylos chama
+ZYLOS_NATIVO_PYTHON programa que o zylos chama
+ZYLOS_NAVEGADOR_JANELA escolha de jeito, com um padrão que já funciona
+ZYLOS_NAVEGADOR_PARALELO limite, tempo ou quantidade
+ZYLOS_NAVEGADOR_PERFIL pasta ou arquivo que o zylos usa
+ZYLOS_NINHADA o zylos preenche para os próprios programas
+ZYLOS_NONCE_CAPTURA o zylos preenche para os próprios programas
+ZYLOS_NOTION_API_URL endereço ou porta
+ZYLOS_OAUTH_MCP_FILE pasta ou arquivo que o zylos usa
+ZYLOS_OCR_MODELOS pasta ou arquivo que o zylos usa
+ZYLOS_OPERACOES_PRAZO_APROVACAO limite, tempo ou quantidade
+ZYLOS_ORCA_BIN programa que o zylos chama
+ZYLOS_OSV_EXIGIR já nasce ligada; a variável desliga ou ajusta
+ZYLOS_OSV_NPM_URL endereço ou porta
+ZYLOS_OSV_PYPI_URL endereço ou porta
+ZYLOS_OSV_URL endereço ou porta
+ZYLOS_PACIENCIA_COTA_S limite, tempo ou quantidade
+ZYLOS_PACIENCIA_PROVEDOR_S limite, tempo ou quantidade
+ZYLOS_PASTAS_APROVADAS pasta ou arquivo que o zylos usa
+ZYLOS_PASTAS_DESCARTAVEIS pasta ou arquivo que o zylos usa
+ZYLOS_PENSAR_TEMPO_LIMITE_S limite, tempo ou quantidade
+ZYLOS_PENSAR_TETO_RESPOSTA_MB limite, tempo ou quantidade
+ZYLOS_PERSONALITIES_DB pasta ou arquivo que o zylos usa
+ZYLOS_PESADOS_DIR pasta ou arquivo que o zylos usa
+ZYLOS_PESADOS_MAX limite, tempo ou quantidade
+ZYLOS_PONTE_CANO o zylos preenche para os próprios programas
+ZYLOS_PONTE_PORTA endereço ou porta
+ZYLOS_PONTOS já nasce ligada; a variável desliga ou ajusta
+ZYLOS_PORTAO_WEBHOOK endereço ou porta
+ZYLOS_PRECOS já nasce ligada; a variável desliga ou ajusta
+ZYLOS_PRECOS_FILE pasta ou arquivo que o zylos usa
+ZYLOS_PRECOS_URL endereço ou porta
+ZYLOS_PREVIA_APOS_EDITAR já nasce ligada; a variável desliga ou ajusta
+ZYLOS_PROCESSOS_ESTADO pasta ou arquivo que o zylos usa
+ZYLOS_PROVEDORES pasta ou arquivo que o zylos usa
+ZYLOS_PRS_BASE escolha de jeito, com um padrão que já funciona
+ZYLOS_PRS_GITHUB_TOKEN segredo ou chave de outro recurso
+ZYLOS_PRS_SEGREDO_JANELA segredo ou chave de outro recurso
+ZYLOS_PR_INTERVALO_MIN limite, tempo ou quantidade
+ZYLOS_RAG_CORTE escolha de jeito, com um padrão que já funciona
+ZYLOS_RAG_CORTE_BOT qual bot, modelo ou pessoa um recurso usa
+ZYLOS_RAG_PESOS_U8 escolha de jeito, com um padrão que já funciona
+ZYLOS_RAG_REGRAS escolha de jeito, com um padrão que já funciona
+ZYLOS_RAIZ_REPO pasta ou arquivo que o zylos usa
+ZYLOS_RASCUNHO o zylos preenche para os próprios programas
+ZYLOS_RASTREIOS_DIR pasta ou arquivo que o zylos usa
+ZYLOS_RASTREIOS_POR_TENANT limite, tempo ou quantidade
+ZYLOS_RASTREIO_BOT qual bot, modelo ou pessoa um recurso usa
+ZYLOS_RATE_LIMIT_RPS limite, tempo ou quantidade
+ZYLOS_REACTIONS_DB pasta ou arquivo que o zylos usa
+ZYLOS_RECIBOS_CHAVE_ARQUIVO pasta ou arquivo que o zylos usa
+ZYLOS_RECURSOS_ESPERA_S limite, tempo ou quantidade
+ZYLOS_REGRAS_TAREFA já nasce ligada; a variável desliga ou ajusta
+ZYLOS_RELAY_DB pasta ou arquivo que o zylos usa
+ZYLOS_REORDENADOR já nasce ligada; a variável desliga ou ajusta
+ZYLOS_RESUMO_ANTES já nasce ligada; a variável desliga ou ajusta
+ZYLOS_RESUMO_QUIETO_MIN limite, tempo ou quantidade
+ZYLOS_RETENCAO já nasce ligada; a variável desliga ou ajusta
+ZYLOS_REVOKED_DB pasta ou arquivo que o zylos usa
+ZYLOS_RUNTIMES_ATRASO_S limite, tempo ou quantidade
+ZYLOS_RUNTIMES_DIR pasta ou arquivo que o zylos usa
+ZYLOS_RUNTIMES_DOWNLOAD já nasce ligada; a variável desliga ou ajusta
+ZYLOS_RUNTIME_JS_URL endereço ou porta
+ZYLOS_RUNTIME_PYTHON_URL endereço ou porta
+ZYLOS_SAIDA o zylos preenche para os próprios programas
+ZYLOS_SAIR_COM_ENTRADA o zylos preenche para os próprios programas
+ZYLOS_SALA_AGENTE_NOME qual bot, modelo ou pessoa um recurso usa
+ZYLOS_SALA_GRAVACAO_MAX_MB limite, tempo ou quantidade
+ZYLOS_SANDBOX_API endereço ou porta
+ZYLOS_SANDBOX_HOST endereço ou porta
+ZYLOS_SANDBOX_IMAGENS escolha de jeito, com um padrão que já funciona
+ZYLOS_SANDBOX_MAX_POR_TENANT limite, tempo ou quantidade
+ZYLOS_SANDBOX_TTL_MAX_S limite, tempo ou quantidade
+ZYLOS_SEED escolha de jeito, com um padrão que já funciona
+ZYLOS_SEM_AUTOINICIO desliga algo para diagnóstico ou instalação especial
+ZYLOS_SEM_REDE desliga algo para diagnóstico ou instalação especial
+ZYLOS_SEM_TELA desliga algo para diagnóstico ou instalação especial
+ZYLOS_SFU_IP endereço ou porta
+ZYLOS_SFU_PORTA endereço ou porta
+ZYLOS_SHIELD_DB pasta ou arquivo que o zylos usa
+ZYLOS_SHUTDOWN_TIMEOUT_SECS limite, tempo ou quantidade
+ZYLOS_SIGILO_NOMES escolha de jeito, com um padrão que já funciona
+ZYLOS_SKILLS_CLONE_MAX_MB limite, tempo ou quantidade
+ZYLOS_SKILLS_DIR pasta ou arquivo que o zylos usa
+ZYLOS_SKILLS_HOSTS escolha de jeito, com um padrão que já funciona
+ZYLOS_SKILLS_PATH pasta ou arquivo que o zylos usa
+ZYLOS_SLACK_API_URL endereço ou porta
+ZYLOS_SMTP_DUBLE só em teste ou medição
+ZYLOS_SOAR_DIR pasta ou arquivo que o zylos usa
+ZYLOS_SOFFICE programa que o zylos chama
+ZYLOS_SPACES_DB pasta ou arquivo que o zylos usa
+ZYLOS_SWARM_DB pasta ou arquivo que o zylos usa
+ZYLOS_TAKEOVER_DB pasta ou arquivo que o zylos usa
+ZYLOS_TELEGRAM_API endereço ou porta
+ZYLOS_TENANT_INSTALACAO escolha de jeito, com um padrão que já funciona
+ZYLOS_TESSERACT programa que o zylos chama
+ZYLOS_TESTE_SAIDA só em teste ou medição
+ZYLOS_TESTE_SEM_CONSOLE só em teste ou medição
+ZYLOS_THREADS_DB pasta ou arquivo que o zylos usa
+ZYLOS_TOKEN segredo ou chave de outro recurso
+ZYLOS_TOKENS_DB pasta ou arquivo que o zylos usa
+ZYLOS_TOKEN_PROCESSO o zylos preenche para os próprios programas
+ZYLOS_TRANSCRICAO_CHAVE segredo ou chave de outro recurso
+ZYLOS_TRANSCRICAO_IDIOMA qual bot, modelo ou pessoa um recurso usa
+ZYLOS_TRANSCRICAO_MODELO qual bot, modelo ou pessoa um recurso usa
+ZYLOS_TRUST_PROXY endereço ou regra de rede de quem hospeda
+ZYLOS_TURN_PORTA endereço ou porta
+ZYLOS_TURN_PORTAS endereço ou porta
+ZYLOS_TURN_SO_RETRANSMISSAO endereço ou regra de rede de quem hospeda
+ZYLOS_TURN_TLS_CERT pasta ou arquivo que o zylos usa
+ZYLOS_TURN_TLS_CHAVE segredo ou chave de outro recurso
+ZYLOS_TURN_TLS_DOMINIO endereço ou regra de rede de quem hospeda
+ZYLOS_TURN_TLS_PORTA endereço ou porta
+ZYLOS_TUS_MAX_MB limite, tempo ou quantidade
+ZYLOS_URL_PUBLICA endereço ou regra de rede de quem hospeda
+ZYLOS_VAULT_KEY segredo ou chave de outro recurso
+ZYLOS_VIGIA_SEGUNDOS limite, tempo ou quantidade
+ZYLOS_VINCULOS_DB pasta ou arquivo que o zylos usa
+ZYLOS_VLM_OCR_CHAVE segredo ou chave de outro recurso
+ZYLOS_VNC_ALLOW_HOSTS endereço ou regra de rede de quem hospeda
+ZYLOS_WHATSAPP_API endereço ou porta
+ZYLOS_WHATSAPP_BOT qual bot, modelo ou pessoa um recurso usa
+ZYLOS_WHATSAPP_NUMEROS qual bot, modelo ou pessoa um recurso usa
+ZYLOS_WHATSAPP_SEGREDO_APP segredo ou chave de outro recurso
+ZYLOS_WHATSAPP_VERIFICAR segredo ou chave de outro recurso
+ZYLOS_WHISPER programa que o zylos chama
+ZYLOS_WHISPER_MODELO qual bot, modelo ou pessoa um recurso usa
+ZYLOS_WORK o zylos preenche para os próprios programas

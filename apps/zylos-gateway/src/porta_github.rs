@@ -9,6 +9,10 @@
 //! Texto citado ou encaminhado nunca é pedido (43.3). Cada decisão vai, com o motivo, para
 //! `<dados>/porta-github/decisoes.jsonl`.
 //!
+//! 57.15: o resultado edita o "Recebi" do mesmo pedido, em vez de publicar um segundo
+//! comentário. Não se usa `conversa::falar`: a regra "quieto se o dono falou" calaria a
+//! resposta, porque o pedido é sempre a última fala do dono.
+//!
 //! ```toml
 //! intervalo_s = 60      # mínimo 20
 //! [[repo]]
@@ -18,15 +22,14 @@
 //! ```
 
 use std::collections::{BTreeMap, VecDeque};
-use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use zylos_empresa::projeto::Autor;
 use zylos_pensar::config_inteira::UltimaValida;
-use zylos_prs::forja::Forja;
+use zylos_prs::forja::{ErroForja, Forja};
 use zylos_prs::pedido::{self, Evento, Separado};
 use zylos_prs::quem_pode::{Decisao, ModoProativo, Nivel, Pedinte, QuemPode};
 
@@ -35,6 +38,8 @@ use crate::identidade::{Identidade, Papel};
 
 /// Ids vistos guardados por repositório (sai o mais antigo).
 const MAX_VISTOS: usize = 2000;
+/// Tamanho máximo, em caracteres, do resultado que vai para a issue.
+const MAX_RESULTADO: usize = 4000;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -80,6 +85,9 @@ pub(crate) struct Resposta {
     id: String,
     numero: u64,
     texto: String,
+    /// 57.15: resultado do pedido deste login, que entra no lugar do "Recebi" dele.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    troca_o_recebi_de: Option<String>,
 }
 
 /// Uma decisão de 43.2 com o evento que a provocou.
@@ -97,10 +105,15 @@ pub(crate) struct Registro {
 pub(crate) type CriarTarefa<'a> = dyn FnMut(&Evento, &Separado) -> Result<(), String> + Send + 'a;
 
 fn texto_resposta(autor: &str, id: &str) -> String {
+    format!("{}\n\n{}", texto_recebi(autor), pedido::marcador(id))
+}
+
+/// O texto do "Recebi" de um pedido, sem o marcador: é o que se procura no fio para
+/// editar o comentário em vez de publicar um segundo.
+fn texto_recebi(autor: &str) -> String {
     format!(
         "Recebi o pedido de @{autor}: virou uma tarefa do zylos. Respondo aqui quando houver \
-         resultado.\n\n{}",
-        pedido::marcador(id)
+         resultado."
     )
 }
 
@@ -115,16 +128,161 @@ fn marcar_visto(estado: &mut EstadoRepo, id: &str) {
 async fn responder_pendentes(forja: &dyn Forja, estado: &mut EstadoRepo) {
     let mut restantes = Vec::new();
     for r in std::mem::take(&mut estado.a_responder) {
-        let entregue = match forja.comentarios(r.numero).await {
-            Ok(fio) if pedido::ja_respondido(&fio, &r.id) => true,
-            Ok(_) => forja.comentar(r.numero, &r.texto).await.is_ok(),
-            Err(_) => false,
-        };
-        if !entregue {
+        if !entregar(forja, &r).await {
             restantes.push(r);
         }
     }
     estado.a_responder = restantes;
+}
+
+/// Entrega uma resposta: um resultado edita o "Recebi" do mesmo pedido, quando há um;
+/// senão, publica um comentário novo. `false` = tenta de novo na próxima rodada.
+async fn entregar(forja: &dyn Forja, r: &Resposta) -> bool {
+    let Ok(fio) = forja.comentarios(r.numero).await else {
+        return false;
+    };
+    if pedido::ja_respondido(&fio, &r.id) {
+        return true;
+    }
+    if let Some(autor) = &r.troca_o_recebi_de {
+        if let Ok(Some((id, marcador))) = achar_recebi(forja, r.numero, autor).await {
+            let texto = format!("{}\n{marcador}", r.texto);
+            if forja.editar_comentario(id, &texto).await.is_ok() {
+                return true;
+            }
+        }
+    }
+    forja.comentar(r.numero, &r.texto).await.is_ok()
+}
+
+/// O "Recebi" mais antigo de `autor` no fio, com o marcador escondido que ele levava.
+/// O que é do próprio `autor` não conta: quem pediu pode ter colado o texto.
+async fn achar_recebi(
+    forja: &dyn Forja,
+    numero: u64,
+    autor: &str,
+) -> Result<Option<(u64, String)>, ErroForja> {
+    let esperado = texto_recebi(autor);
+    for c in forja.comentarios_com_autor(numero).await? {
+        if c.autor.eq_ignore_ascii_case(autor) {
+            continue;
+        }
+        if !c.corpo.starts_with(&esperado) {
+            continue;
+        }
+        let Some((_, marcador)) = c.corpo.rsplit_once('\n') else {
+            continue;
+        };
+        if marcador.starts_with("<!-- zylos-pedido:") {
+            return Ok(Some((c.id, marcador.to_string())));
+        }
+    }
+    Ok(None)
+}
+
+/// O resultado de um pedido, à espera de ir para a issue (defeito 104).
+#[derive(Serialize, Deserialize)]
+struct Resultado {
+    origem: String,
+    execucao: String,
+    texto: String,
+}
+
+/// `github:dono/repo#7 @ana` em (`dono/repo`, 7, `ana`).
+fn partes_da_origem(origem: &str) -> Option<(&str, u64, &str)> {
+    let (lugar, login) = origem.strip_prefix("github:")?.rsplit_once(" @")?;
+    let (repo, numero) = lugar.rsplit_once('#')?;
+    (!login.is_empty()).then_some((repo, numero.parse().ok()?, login))
+}
+
+/// Defeito 104: guarda o resultado de um pedido do GitHub para a próxima rodada levar à issue.
+/// Origem de outro lugar não faz nada.
+pub(crate) fn guardar_resultado(origem: &str, execucao: &str, texto: &str) {
+    let pasta = crate::dados::caminho("porta-github").join("resultados");
+    if let Err(e) = guardar_resultado_em(&pasta, origem, execucao, texto) {
+        tracing::warn!(erro = %e, "porta do GitHub: resultado não guardado");
+    }
+}
+
+fn guardar_resultado_em(
+    pasta: &Path,
+    origem: &str,
+    execucao: &str,
+    texto: &str,
+) -> std::io::Result<()> {
+    if partes_da_origem(origem).is_none() {
+        return Ok(());
+    }
+    let nome: String = execucao
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+        .collect();
+    let r = Resultado {
+        origem: origem.to_string(),
+        execucao: nome.clone(),
+        texto: texto.to_string(),
+    };
+    std::fs::create_dir_all(pasta)?;
+    let novo = pasta.join(format!("{nome}.novo"));
+    std::fs::write(&novo, serde_json::to_vec(&r)?)?;
+    std::fs::rename(&novo, pasta.join(format!("{nome}.json")))
+}
+
+/// O comentário é público: segredos saem, o tamanho é limitado e só quem pediu é avisado.
+fn texto_do_resultado(autor: &str, id: &str, texto: &str) -> String {
+    let limpo = zylos_egress::publicar::limpo(texto).replace('@', "@\u{200B}");
+    let mut curto: String = limpo.trim().chars().take(MAX_RESULTADO).collect();
+    if curto.len() < limpo.trim().len() {
+        curto.push_str("\n\n[cortado: o texto inteiro está no projeto]");
+    }
+    format!(
+        "Resultado do pedido de @{autor}:\n\n{curto}\n\n{}",
+        pedido::marcador(id)
+    )
+}
+
+/// Põe na fila de respostas os resultados guardados de `repo`. Devolve os arquivos que podem
+/// sair do disco depois que o estado for gravado.
+fn recolher_resultados(
+    pasta: &Path,
+    repo: &str,
+    estado: &mut EstadoRepo,
+    pode: &dyn Fn(&str) -> Result<(), String>,
+) -> Vec<PathBuf> {
+    let mut usados = Vec::new();
+    for arquivo in std::fs::read_dir(pasta).into_iter().flatten().flatten() {
+        let caminho = arquivo.path();
+        if caminho.extension().is_none_or(|e| e != "json") {
+            continue;
+        }
+        let lido = std::fs::read(&caminho)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Resultado>(&b).ok());
+        let Some(r) = lido else {
+            tracing::warn!(arquivo = %caminho.display(), "porta do GitHub: resultado ilegível");
+            continue;
+        };
+        let Some((_, numero, autor)) =
+            partes_da_origem(&r.origem).filter(|(de, ..)| de.eq_ignore_ascii_case(repo))
+        else {
+            continue;
+        };
+        usados.push(caminho);
+        if let Err(motivo) = pode(&r.origem) {
+            tracing::info!(motivo, "porta do GitHub: resultado não vai para a issue");
+            continue;
+        }
+        let id = format!("resultado:{}", r.execucao);
+        if estado.a_responder.iter().all(|x| x.id != id) {
+            estado.a_responder.push(Resposta {
+                numero,
+                texto: texto_do_resultado(autor, &id, &r.texto),
+                id,
+                troca_o_recebi_de: Some(autor.to_string()),
+            });
+        }
+    }
+    usados
 }
 
 /// Uma consulta a um repositório. Devolve as decisões a registrar.
@@ -220,6 +378,7 @@ async fn aceitar(
         id: ev.id.clone(),
         numero: ev.numero,
         texto: texto_resposta(&ev.autor, &ev.id),
+        troca_o_recebi_de: None,
     });
     true
 }
@@ -272,26 +431,29 @@ fn carregar_estado() -> Estado {
 
 fn gravar_estado(pasta: &Path, estado: &Estado) -> std::io::Result<()> {
     std::fs::create_dir_all(pasta)?;
-    let novo = pasta.join("estado.json.novo");
-    std::fs::write(&novo, serde_json::to_vec_pretty(estado)?)?;
-    std::fs::rename(&novo, pasta.join("estado.json"))
+    zylos_pensar::escrita_segura::gravar_atomico(
+        &pasta.join("estado.json"),
+        &serde_json::to_vec_pretty(estado)?,
+        5,
+    )
+    .map_err(std::io::Error::other)
 }
 
 fn registrar(pasta: &Path, linhas: &[String]) -> std::io::Result<()> {
     if linhas.is_empty() {
         return Ok(());
     }
-    std::fs::create_dir_all(pasta)?;
-    let mut f = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(pasta.join("decisoes.jsonl"))?;
-    f.write_all(linhas.concat().as_bytes())
+    // Um estado gravado por uma versão anterior guarda as linhas com a quebra no fim.
+    let linhas: Vec<String> = linhas.iter().map(|l| l.trim_end().to_string()).collect();
+    zylos_egress::jsonl::anexar_linhas(&pasta.join("decisoes.jsonl"), &linhas)
+        .map(|_| ())
+        .map_err(std::io::Error::other)
 }
 
 /// Grava as decisões e depois o estado. Decisão que não entrou no registro fica no estado e
-/// é gravada na rodada seguinte (refazer os eventos criaria a tarefa duas vezes).
-fn fechar_rodada(pasta: &Path, estado: &mut Estado, registros: &[Registro]) {
+/// é gravada na rodada seguinte (refazer os eventos criaria a tarefa duas vezes). Devolve se o
+/// estado foi gravado.
+fn fechar_rodada(pasta: &Path, estado: &mut Estado, registros: &[Registro]) -> bool {
     let mut linhas = std::mem::take(&mut estado.registros_pendentes);
     linhas.extend(
         registros
@@ -302,16 +464,15 @@ fn fechar_rodada(pasta: &Path, estado: &mut Estado, registros: &[Registro]) {
                         tracing::warn!(erro = %e, evento = %r.evento, "porta do GitHub: decisão ilegível")
                     })
                     .ok()
-            })
-            .map(|l| l + "\n"),
+            }),
     );
     if let Err(e) = registrar(pasta, &linhas) {
         tracing::warn!(erro = %e, "porta do GitHub: decisões ficam para a próxima rodada");
         estado.registros_pendentes = linhas;
     }
-    if let Err(e) = gravar_estado(pasta, estado) {
-        tracing::warn!(erro = %e, "porta do GitHub: estado não gravado");
-    }
+    gravar_estado(pasta, estado)
+        .inspect_err(|e| tracing::warn!(erro = %e, "porta do GitHub: estado não gravado"))
+        .is_ok()
 }
 
 fn hora_de_consultar(intervalo: Duration) -> bool {
@@ -399,8 +560,9 @@ fn criar_no_projeto(
     };
     let motivo = format!(
         "Chegou um pedido do GitHub de @{} na issue/PR #{} de {repo}: abra uma conversa para \
-         ele com origem \"{}\" e, quando houver resultado, responda na própria issue/PR #{}.",
-        ev.autor, ev.numero, origem, ev.numero
+         ele com origem \"{origem}\". O resultado dela volta sozinho para a issue/PR, que é \
+         pública; não comente lá por conta própria.",
+        ev.autor, ev.numero
     );
     crate::coordenador::acordar(st, &quem, projeto, motivo);
     Ok(())
@@ -418,13 +580,16 @@ pub async fn relogio(st: &ExecucoesState, agora: chrono::DateTime<chrono::Utc>) 
         return;
     };
     let op = zylos_ferramentas::repositorio::OpcoesGithub::do_ambiente(&|k| std::env::var(k).ok());
-    let Some(token) = op.token.as_deref() else {
-        tracing::warn!("porta do GitHub sem token (ZYLOS_GITHUB_TOKEN)");
+    let token = crate::prs_api::token_github();
+    let Some(token) = token.as_deref() else {
+        tracing::warn!("porta do GitHub sem token (ZYLOS_PRS_GITHUB_TOKEN)");
         return;
     };
     let mut estado = carregar_estado();
     let agora = agora.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
     let mut registros = Vec::new();
+    let pasta = crate::dados::caminho("porta-github");
+    let mut enviados = Vec::new();
     for r in &config.repos {
         let Some((dono, nome)) = r
             .nome
@@ -440,14 +605,21 @@ pub async fn relogio(st: &ExecucoesState, agora: chrono::DateTime<chrono::Utc>) 
             criar_no_projeto(st, tenant, &r.nome, &r.projeto, ev, sep)
         };
         let estado_repo = estado.repos.entry(r.nome.clone()).or_default();
+        enviados.extend(recolher_resultados(
+            &pasta.join("resultados"),
+            &r.nome,
+            estado_repo,
+            &|origem| autorizacao(&quem_pode, origem),
+        ));
         registros
             .extend(uma_rodada(&r.nome, &forja, &quem_pode, estado_repo, &agora, &mut criar).await);
     }
-    fechar_rodada(
-        &crate::dados::caminho("porta-github"),
-        &mut estado,
-        &registros,
-    );
+    // Sem o estado gravado os arquivos ficam; o marcador no fio impede o comentário repetido.
+    if fechar_rodada(&pasta, &mut estado, &registros) {
+        for caminho in enviados {
+            let _ = std::fs::remove_file(caminho);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -464,7 +636,6 @@ mod testes {
         let repo_ruim = "[[repo]]\nnome = \"a/b\"\nprojeto = \"p\"\ntenat = \"x\"\n";
         assert!(toml::from_str::<Config>(repo_ruim).is_err());
     }
-    use zylos_prs::forja::ErroForja;
     use zylos_prs::modelo::{ArquivoMudado, Check, Pr};
 
     #[test]
@@ -493,9 +664,21 @@ mod testes {
     #[derive(Default)]
     struct ForjaFalsa {
         eventos: Vec<Evento>,
-        /// Comentários da issue 7.
-        fio: Mutex<Vec<String>>,
+        /// Comentários da issue 7, em ordem de criação.
+        fio: Mutex<Vec<zylos_prs::conversa::Comentario>>,
         falhar_comentar: AtomicBool,
+    }
+
+    impl ForjaFalsa {
+        /// Só os textos do fio, na ordem em que foram publicados.
+        fn textos(&self) -> Vec<String> {
+            self.fio
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|c| c.corpo.clone())
+                .collect()
+        }
     }
 
     #[async_trait::async_trait]
@@ -525,7 +708,27 @@ mod testes {
             if self.falhar_comentar.load(Ordering::SeqCst) {
                 return Err(ErroForja::Rede("caiu".into()));
             }
-            self.fio.lock().unwrap().push(texto.to_string());
+            let mut fio = self.fio.lock().unwrap();
+            let id = fio.iter().map(|c| c.id).max().unwrap_or(0) + 1;
+            fio.push(zylos_prs::conversa::Comentario {
+                id,
+                autor: "zylos".to_string(),
+                corpo: texto.to_string(),
+            });
+            Ok(())
+        }
+        async fn comentarios_com_autor(
+            &self,
+            _: u64,
+        ) -> Result<Vec<zylos_prs::conversa::Comentario>, ErroForja> {
+            Ok(self.fio.lock().unwrap().clone())
+        }
+        async fn editar_comentario(&self, id: u64, texto: &str) -> Result<(), ErroForja> {
+            let mut fio = self.fio.lock().unwrap();
+            let Some(c) = fio.iter_mut().find(|c| c.id == id) else {
+                return Err(ErroForja::Rede("sem comentário".into()));
+            };
+            c.corpo = texto.to_string();
             Ok(())
         }
         async fn merge(&self, _: u64, _: &str, _: &str) -> Result<String, ErroForja> {
@@ -544,7 +747,7 @@ mod testes {
             Ok(self.eventos.clone())
         }
         async fn comentarios(&self, _: u64) -> Result<Vec<String>, ErroForja> {
-            Ok(self.fio.lock().unwrap().clone())
+            Ok(self.textos())
         }
     }
 
@@ -620,13 +823,13 @@ mod testes {
         for _ in 0..2 {
             assert_eq!(rodada(&f, &mut e).await.1, 0);
         }
-        let fio = f.fio.lock().unwrap().clone();
+        let fio = f.textos();
         assert_eq!(fio.len(), 1);
         assert!(fio[0].ends_with(&pedido::marcador("comentario:1")));
 
         // Reinício sem o estado: o marcador no fio impede tarefa e resposta novas.
         assert_eq!(rodada(&f, &mut estado()).await.1, 0);
-        assert_eq!(f.fio.lock().unwrap().len(), 1);
+        assert_eq!(f.textos().len(), 1);
     }
 
     #[tokio::test]
@@ -638,7 +841,7 @@ mod testes {
         ]);
         let (registros, criadas) = rodada(&f, &mut estado()).await;
         assert_eq!(criadas, 0);
-        assert!(f.fio.lock().unwrap().is_empty());
+        assert!(f.textos().is_empty());
         // A citação não chamou o zylos no texto próprio: nem entra no registro.
         let vistos: Vec<_> = registros
             .iter()
@@ -658,7 +861,7 @@ mod testes {
         )]);
         let (registros, criadas) = rodada_com(&f, &mut estado(), inferida).await;
         assert_eq!(criadas, 0);
-        assert!(f.fio.lock().unwrap().is_empty());
+        assert!(f.textos().is_empty());
         assert_eq!(registros.len(), 1);
         assert!(registros[0].decisao.motivo.contains("aceitaria"));
 
@@ -693,10 +896,93 @@ mod testes {
         f.falhar_comentar.store(true, Ordering::SeqCst);
         let mut e = estado();
         assert_eq!(rodada(&f, &mut e).await.1, 1);
-        assert!(f.fio.lock().unwrap().is_empty());
+        assert!(f.textos().is_empty());
         f.falhar_comentar.store(false, Ordering::SeqCst);
         assert_eq!(rodada(&f, &mut e).await.1, 0);
-        assert_eq!(f.fio.lock().unwrap().len(), 1);
+        assert_eq!(f.textos().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn resultado_edita_o_recebi_do_mesmo_pedido() {
+        let f = forja(vec![evento(
+            "comentario:1",
+            "victor",
+            "@zylos corrija o teste",
+        )]);
+        let mut e = estado();
+        assert_eq!(rodada(&f, &mut e).await.1, 1);
+        assert_eq!(f.textos().len(), 1);
+
+        let d = tempfile::tempdir().unwrap();
+        guardar_resultado_em(d.path(), "github:d/r#7 @victor", "e1", "feito").unwrap();
+        let usados = recolher_resultados(d.path(), "d/r", &mut e, &|_| Ok(()));
+        assert_eq!(usados, [d.path().join("e1.json")]);
+        responder_pendentes(&f, &mut e).await;
+
+        let fio = f.textos();
+        assert_eq!(fio.len(), 1);
+        assert!(
+            fio[0].starts_with("Resultado do pedido de @victor"),
+            "{}",
+            fio[0]
+        );
+        assert!(pedido::ja_respondido(&fio, "comentario:1"));
+        assert!(pedido::ja_respondido(&fio, "resultado:e1"));
+    }
+
+    #[tokio::test]
+    async fn recebi_colado_pelo_proprio_victor_nao_e_editado() {
+        let f = forja(vec![evento(
+            "comentario:1",
+            "victor",
+            "@zylos corrija o teste",
+        )]);
+        let mut e = estado();
+        assert_eq!(rodada(&f, &mut e).await.1, 1);
+        // O único "Recebi" do fio é um que o próprio victor colou.
+        f.fio.lock().unwrap()[0].autor = "Victor".into();
+
+        let d = tempfile::tempdir().unwrap();
+        guardar_resultado_em(d.path(), "github:d/r#7 @victor", "e1", "feito").unwrap();
+        let usados = recolher_resultados(d.path(), "d/r", &mut e, &|_| Ok(()));
+        assert_eq!(usados, [d.path().join("e1.json")]);
+        responder_pendentes(&f, &mut e).await;
+
+        let fio = f.textos();
+        assert_eq!(fio.len(), 2);
+        assert!(fio[0].starts_with("Recebi o pedido de @victor"));
+        assert!(fio[1].starts_with("Resultado do pedido de @victor"));
+        assert!(pedido::ja_respondido(&fio, "resultado:e1"));
+    }
+
+    /// Defeito 104: só a confirmação chegava à issue.
+    #[tokio::test]
+    async fn resultado_do_pedido_vai_uma_vez_para_a_issue() {
+        let d = tempfile::tempdir().unwrap();
+        let chave = format!("ghp_{}", "a1B2".repeat(9));
+        let texto = format!("Pronto, @outra. {chave} {}", "é".repeat(MAX_RESULTADO));
+        guardar_resultado_em(d.path(), "chat:ana", "e0", "x").unwrap();
+        guardar_resultado_em(d.path(), "github:d/outro#7 @victor", "e2", "x").unwrap();
+        guardar_resultado_em(d.path(), "github:d/r#7 @victor", "e1", &texto).unwrap();
+        let f = forja(vec![]);
+        let mut e = estado();
+        // A segunda volta é a de quando o estado não gravou e o arquivo ficou.
+        for _ in 0..2 {
+            let usados = recolher_resultados(d.path(), "d/r", &mut e, &|_| Ok(()));
+            assert_eq!(usados, [d.path().join("e1.json")]);
+            responder_pendentes(&f, &mut e).await;
+        }
+        let fio = f.textos();
+        assert_eq!(fio.len(), 1);
+        assert!(fio[0].starts_with("Resultado do pedido de @victor:\n\nPronto, @\u{200B}outra."));
+        assert!(!fio[0].contains(&chave), "{}", fio[0]);
+        assert!(fio[0].contains("[cortado"));
+        assert!(!d.path().join("e0.json").exists());
+
+        // Quem saiu da lista não recebe mais, e o arquivo também sai.
+        let usados = recolher_resultados(d.path(), "d/outro", &mut e, &|_| Err("saiu".into()));
+        assert_eq!(usados.len(), 1);
+        assert!(e.a_responder.is_empty());
     }
 
     #[test]

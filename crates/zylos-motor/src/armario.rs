@@ -303,6 +303,7 @@ impl Armario {
     }
 }
 
+// peça solta: armário de especialistas (68.4 e 81.8), ainda não ligado ao servidor, que lê o GGUF direto
 pub fn conferir_tudo(destino: &Path) -> Result<(), ErroArmario> {
     let mut armario = abrir(destino)?;
     let mut h = Sha256::new();
@@ -331,6 +332,7 @@ pub fn conferir_tudo(destino: &Path) -> Result<(), ErroArmario> {
     Ok(())
 }
 
+// peça solta: armário de especialistas (68.4 e 81.8), ainda não ligado ao servidor, que lê o GGUF direto
 pub fn limpar_sobras(destino: &Path) -> io::Result<usize> {
     let Some(pai) = destino.parent() else {
         return Ok(0);

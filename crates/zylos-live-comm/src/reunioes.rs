@@ -5,7 +5,7 @@
 //! guardada em arquivo pelo gateway, para a reunião sobreviver a um reinício: na subida, a
 //! sala é refeita com os mesmos convites ([`crate::salas::Salas::restaurar`]).
 //!
-//! O relógio da agenda é [`Agenda::vencidos`](crate::reunioes::Agenda::vencidos): devolve, uma vez só, cada passo cuja hora
+//! O relógio da agenda é [`Agenda::vencidos`]: devolve, uma vez só, cada passo cuja hora
 //! chegou (lembretes, acordar os agentes com a pauta 5 minutos antes e o fim). Um lembrete
 //! perdido com o gateway desligado é pulado em silêncio (lembrete atrasado mais confunde do
 //! que ajuda); os agentes ainda são acordados se a reunião não acabou.

@@ -66,6 +66,8 @@ pub fn App() -> impl IntoView {
     stream_ctx.connect(); // abre o SSE em /api/v1/events
     #[cfg(target_arch = "wasm32")]
     zylos_cockpit::presenca::ligar(); // F56.10: segura o Telegram enquanto há gente aqui
+    #[cfg(target_arch = "wasm32")]
+    zylos_cockpit::anotar::ligar(); // F89.12: manda o que foi anotado sem conexão
     let _spaces_ctx = crate::spaces::provide_spaces();
     let chat_ctx = provide_chat();
     let _assistente = crate::components::assistente_inicial::provide_assistente();
@@ -78,11 +80,15 @@ pub fn App() -> impl IntoView {
     let aba = Memo::new(move |_| active_tab.get());
     let palette_open = RwSignal::new(false);
     let atalhos_open = RwSignal::new(false);
-    // Celular: a lateral abre por cima da tela pelo botão "Menu" da barra de baixo.
-    let menu_celular = RwSignal::new(false);
+    // Celular: a lateral é um popover do navegador, que o botão "Menu" da barra de baixo abre
+    // (`popovertarget`). Escolher uma tela o fecha.
+    let lateral = NodeRef::<leptos::html::Aside>::new();
     Effect::new(move |_| {
-        let _ = active_tab.get();
-        menu_celular.set(false);
+        active_tab.track();
+        if let Some(l) = lateral.get() {
+            // Falha só em navegador sem popover, onde não há o que fechar.
+            let _ = l.hide_popover();
+        }
     });
 
     // Derive gateway status from stream connection state
@@ -183,6 +189,14 @@ pub fn App() -> impl IntoView {
                 pedido.set(None);
                 set_active_tab.set(Tab::Chat);
                 let chat = crate::components::chat_panel::use_chat();
+                // 79.9: `<sessão>/<milissegundos>` abre a sessão já naquela mensagem.
+                let (id, mensagem) = match id.split_once('/') {
+                    Some((sessao, ms)) => (sessao.to_string(), ms.parse().ok()),
+                    None => (id, None),
+                };
+                if let Some(c) = chat {
+                    c.ir_para.set(mensagem);
+                }
                 spawn_local(async move {
                     match crate::chat_store::abrir_sessao(&id).await {
                         Ok(Some(t)) if !t.bot_id.is_empty() => {
@@ -216,8 +230,15 @@ pub fn App() -> impl IntoView {
                 set_active_tab.set(Tab::Chat);
                 preencher_campo_do_chat(id);
             }
+            // Sem id, o pedido veio de fora do chat (barra lateral, Ctrl+N): ele cria a conversa.
+            // `foco` é o próprio chat, que já a criou.
             "nova-conversa" => {
                 pedido.set(None);
+                if id.is_empty() {
+                    if let Some(c) = crate::components::chat_panel::use_chat() {
+                        c.pediu_nova.set(true);
+                    }
+                }
                 set_active_tab.set(Tab::Chat);
                 focar_campo_do_chat();
             }
@@ -249,6 +270,10 @@ pub fn App() -> impl IntoView {
         }
     });
 
+    if crate::nativo::no_celular() {
+        crate::nativo::ouvir_celular();
+    }
+
     // Fetch health on mount
     Effect::new(move |_| {
         zylos_cockpit::contrato::carregar();
@@ -269,17 +294,15 @@ pub fn App() -> impl IntoView {
                 active_tab=active_tab
                 set_active_tab=set_active_tab
                 open_palette=palette_open.write_only()
-                menu_celular=menu_celular
             />
 
             <div class="shell-body">
-                <div class="menu-fundo" class:aberto=move || menu_celular.get()
-                    on:click=move |_| menu_celular.set(false)></div>
-                <aside class="shell-sidebar-wrapper" class:aberta=move || menu_celular.get()>
+                <aside id="lateral" class="shell-sidebar-wrapper" popover="auto" node_ref=lateral>
                     <CollapsibleSidebar active_tab=active_tab set_active_tab=set_active_tab />
                 </aside>
 
                 <main id="main-content" class="shell-main" role="main" tabindex="0">
+                    <crate::components::protocolos_aviso::HospedeDoAviso active_tab=active_tab />
                     {move || match &*state.read() {
                         DashboardState::Loading => view! {
                             <div class="skeleton-grid">
@@ -429,6 +452,7 @@ fn TabContent(tab: Tab) -> impl IntoView {
         }
         .into_any(),
         Tab::Tasks => view! { <ExtraHost tab=Tab::Tasks /> }.into_any(),
+        Tab::PainelDia => view! { <ExtraHost tab=Tab::PainelDia /> }.into_any(),
         Tab::Memory => view! { <SpaceScopedHost tab=Tab::Memory /> }.into_any(),
         Tab::Goals => view! { <ExtraHost tab=Tab::Goals /> }.into_any(),
         Tab::Personalities => view! { <ExtraHost tab=Tab::Personalities /> }.into_any(),
@@ -444,7 +468,9 @@ fn TabContent(tab: Tab) -> impl IntoView {
         Tab::Skills => view! { <ExtraHost tab=Tab::Skills /> }.into_any(),
         Tab::Logs => view! {
             <div class="tab-panel tab-panel-logs">
-                <crate::components::logs_do_app::LogsDoApp />
+                // Os logs do desktop ficam no módulo extras (limite de 1 MB do principal).
+                // No navegador não há logs do desktop: nada é carregado.
+                {crate::nativo::no_desktop().then(|| view! { <crate::components::extra_host::ExtraPorChave chave="logs-do-app" /> })}
                 <LiveEventFeed />
             </div>
         }
@@ -484,6 +510,7 @@ fn TabContent(tab: Tab) -> impl IntoView {
         }
         .into_any(),
         Tab::Avaliacoes => view! { <ExtraHost tab=Tab::Avaliacoes /> }.into_any(),
+        Tab::Peticoes => view! { <ExtraHost tab=Tab::Peticoes /> }.into_any(),
         Tab::Rastreios => view! { <ExtraHost tab=Tab::Rastreios /> }.into_any(),
         Tab::Fluxos => view! { <ExtraHost tab=Tab::Fluxos /> }.into_any(),
         Tab::Grafos => view! { <ExtraHost tab=Tab::Grafos /> }.into_any(),
@@ -508,6 +535,7 @@ fn TabContent(tab: Tab) -> impl IntoView {
         }
         .into_any(),
         Tab::Tokens => view! { <ExtraHost tab=Tab::Tokens /> }.into_any(),
+        Tab::Caderno => view! { <ExtraHost tab=Tab::Caderno /> }.into_any(),
         Tab::Documentos => view! { <ExtraHost tab=Tab::Documentos /> }.into_any(),
         Tab::Chat => view! {
         <div class="tab-panel tab-panel-chat h-full">
@@ -516,6 +544,11 @@ fn TabContent(tab: Tab) -> impl IntoView {
         }
         .into_any(),
         Tab::Channels => view! { <ExtraHost tab=Tab::Channels /> }.into_any(),
+        // No próprio celular, a aba mostra o controle dele, não a lista de aparelhos do PC.
+        Tab::PhoneRelay if crate::nativo::no_celular() => view! {
+            <crate::components::extra_host::ExtraPorChave chave="celular-controle" />
+        }
+        .into_any(),
         Tab::PhoneRelay => view! { <ExtraHost tab=Tab::PhoneRelay /> }.into_any(),
         Tab::Integrations => view! { <ExtraHost tab=Tab::Integrations /> }.into_any(),
         Tab::SwarmTopology => view! { <ExtraHost tab=Tab::SwarmTopology /> }.into_any(),

@@ -8,7 +8,7 @@ use axum::http::{Method, Request, StatusCode};
 use axum::Router;
 use serde_json::{json, Value};
 use tower::ServiceExt;
-use zylos_empresa::projeto::{Aviso, EstadoConversa, FilaAvisos};
+use zylos_empresa::projeto::{Autor, Aviso, EstadoConversa, FilaAvisos};
 use zylos_empresa::Loja;
 use zylos_ferramentas::Registro;
 use zylos_gateway::execucoes_api::{create_execucoes_router, ExecucoesState};
@@ -87,6 +87,68 @@ async fn criar(app: &Router) -> u64 {
     v["id"].as_u64().unwrap()
 }
 
+#[tokio::test]
+async fn biblioteca_diz_de_que_conversa_veio_o_arquivo() {
+    let (d, app) = montar();
+    let id = criar(&app).await;
+    let loja = Loja::nova(d.path().join("empresas"));
+    for caminho in ["relatorios/fim.md", "solto.md"] {
+        loja.guardar_na_biblioteca("site", caminho, b"# Fim\n")
+            .unwrap();
+    }
+    let m = loja
+        .postar_com_anexos(
+            "site",
+            Autor::Conversa { tarefa: id },
+            "Relatório pronto.",
+            Some(id),
+            vec!["relatorios/fim.md".into()],
+        )
+        .unwrap();
+
+    let (s, v) = pedir(&app, Method::GET, "/api/v1/projetos/site/biblioteca", None).await;
+    assert_eq!(s, StatusCode::OK);
+    let arquivos = v["arquivos"].as_array().unwrap();
+    assert_eq!(arquivos.len(), 2);
+    assert_eq!(
+        arquivos[0]["origem"],
+        json!({"mensagem": m.id, "conversa": id, "titulo": "Consertar o login", "em": m.em})
+    );
+    assert_eq!(arquivos[1]["caminho"], "solto.md");
+    assert!(arquivos[1]["origem"].is_null());
+}
+
+#[tokio::test]
+async fn biblioteca_mostra_e_baixa_nome_com_espaco_e_acento() {
+    let (d, app) = montar();
+    criar(&app).await;
+    let loja = Loja::nova(d.path().join("empresas"));
+    loja.guardar_na_biblioteca("site", "Petição João.txt", b"conteudo")
+        .unwrap();
+    let (s, v) = pedir(&app, Method::GET, "/api/v1/projetos/site/biblioteca", None).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(v["recusados"], json!(0));
+    let arquivos = v["arquivos"].as_array().unwrap();
+    assert_eq!(arquivos.len(), 1);
+    assert_eq!(arquivos[0]["caminho"], "Petição João.txt");
+    let b = Request::builder()
+        .uri("/api/v1/projetos/site/biblioteca/Peti%C3%A7%C3%A3o%20Jo%C3%A3o.txt");
+    let r = app
+        .clone()
+        .oneshot(b.body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    assert_eq!(
+        r.headers()
+            .get(axum::http::header::CONTENT_DISPOSITION)
+            .unwrap()
+            .to_str()
+            .unwrap(),
+        "inline; filename=\"Peti__o Jo_o.txt\"; filename*=UTF-8''Peti%C3%A7%C3%A3o%20Jo%C3%A3o.txt"
+    );
+}
+
 fn cartao(tarefa: u64, sem_volta: bool) -> Value {
     json!({
         "pergunta": "Trocar a biblioteca de login?",
@@ -102,6 +164,57 @@ fn cartao(tarefa: u64, sem_volta: bool) -> Value {
 }
 
 #[tokio::test]
+async fn arquivar_e_desarquivar_conversa() {
+    let (_d, app) = montar();
+    let id = criar(&app).await;
+    let uri = format!("/api/v1/projetos/site/conversas/{id}/arquivar");
+    let (status, _) = pedir(&app, Method::POST, &uri, Some(json!({}))).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (status, corpo) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/projetos/site/conversas/{id}/concluir"),
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(corpo["estado"], "concluida");
+    let (status, corpo) = pedir(&app, Method::POST, &uri, Some(json!({}))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(corpo["estado"], "arquivada");
+    assert!(corpo["arquivada_em"].is_string());
+    let (status, corpo) = pedir(
+        &app,
+        Method::GET,
+        "/api/v1/projetos/site?arquivadas=true",
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(corpo["conversas"].as_array().map(Vec::len), Some(1));
+    assert_eq!(corpo["contagem"], json!({"arquivada": 1}));
+    let (status, corpo) = pedir(
+        &app,
+        Method::GET,
+        "/api/v1/projetos/site?arquivadas=false",
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(corpo["conversas"].as_array().map(Vec::len), Some(0));
+    let (status, corpo) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/projetos/site/conversas/{id}/desarquivar"),
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(corpo["estado"], "concluida");
+    assert!(corpo["arquivada_em"].is_null());
+}
+
+#[tokio::test]
 async fn projeto_mostra_conversas_com_estado_e_cartoes() {
     let (_d, app) = montar();
     let t = criar(&app).await;
@@ -110,16 +223,13 @@ async fn projeto_mostra_conversas_com_estado_e_cartoes() {
     assert_eq!(s, StatusCode::OK);
     assert_eq!(v["projetos"][0]["nome"], "site");
     assert_eq!(v["projetos"][0]["coordenador"], "coordenador");
-    assert_eq!(v["projetos"][0]["conversas"]["trabalhando"], 1, "{v}");
+    assert_eq!(v["projetos"][0]["conversas"]["na_fila"], 1, "{v}");
 
     let (s, v) = pedir(&app, Method::GET, "/api/v1/projetos/site", None).await;
     assert_eq!(s, StatusCode::OK);
     assert_eq!(v["projeto"]["instrucoes"], "Responda em português.");
-    assert_eq!(
-        v["conversas"][0]["estado"],
-        json!(EstadoConversa::Trabalhando)
-    );
-    assert_eq!(v["conversas"][0]["rotulo"], "trabalhando");
+    assert_eq!(v["conversas"][0]["estado"], json!(EstadoConversa::NaFila));
+    assert_eq!(v["conversas"][0]["rotulo"], "na fila");
     // 43.10: aberta e sem execução rodando = ociosa.
     assert_eq!(v["conversas"][0]["estagio"], "ociosa", "{v}");
     assert_eq!(v["conversas"][0]["estagio_rotulo"], "ociosa");
@@ -211,10 +321,7 @@ async fn projeto_mostra_conversas_com_estado_e_cartoes() {
     .await;
     assert_eq!(v["cartoes"], json!([]));
     let (_, v) = pedir(&app, Method::GET, "/api/v1/projetos/site", None).await;
-    assert_eq!(
-        v["conversas"][0]["estado"],
-        json!(EstadoConversa::Trabalhando)
-    );
+    assert_eq!(v["conversas"][0]["estado"], json!(EstadoConversa::NaFila));
 }
 
 #[tokio::test]
@@ -366,7 +473,7 @@ async fn parar_com_lembrete_e_retomar() {
 
     let (s, v) = pedir(&app, Method::POST, &retomar, None).await;
     assert_eq!(s, StatusCode::OK, "{v}");
-    assert_eq!(v["estado"], json!(EstadoConversa::Trabalhando));
+    assert_eq!(v["estado"], json!(EstadoConversa::NaFila));
     let (s, _) = pedir(&app, Method::POST, &retomar, None).await;
     assert_eq!(s, StatusCode::CONFLICT);
 
@@ -382,7 +489,7 @@ async fn parar_com_lembrete_e_retomar() {
     let (_, v) = pedir(&app, Method::GET, "/api/v1/projetos/site", None).await;
     assert_eq!(
         v["conversas"][0]["estado"],
-        json!(EstadoConversa::Trabalhando),
+        json!(EstadoConversa::NaFila),
         "{v}"
     );
     assert_eq!(v["conversas"][0]["lembrar_em"], Value::Null);
@@ -428,6 +535,17 @@ async fn memoria_por_assunto() {
     )
     .await;
     assert_eq!(v["texto"], "# Tom\nFrases curtas.");
+
+    // 75.9: sem versão só cria; por cima de outro texto, precisa dizer a versão lida.
+    let versao = v["versao"].clone();
+    let estilo = "/api/v1/projetos/site/memoria/estilo";
+    let gravar = |corpo| pedir(&app, Method::PUT, estilo, Some(corpo));
+    let (s, v) = gravar(json!({"texto": "# Outro"})).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{v}");
+    let (s, v) = gravar(json!({"texto": "# Tom\nFrases curtas."})).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let (s, v) = gravar(json!({"texto": "# Tom\nFrases longas.", "versao": versao})).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
     let (_, v) = pedir(&app, Method::GET, "/api/v1/projetos/site", None).await;
     assert_eq!(v["memoria"].as_array().unwrap().len(), 1);
 
@@ -788,6 +906,39 @@ async fn artefato_abre_isolado_e_comentario_vai_para_a_conversa() {
         Some(json!({"texto": "  "})),
     )
     .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+/// F79.7: três conversas pedem algo que só a pessoa faz; nada notifica e a lista sai completa.
+#[tokio::test]
+async fn pendencias_de_tres_conversas_sem_notificar() {
+    let (d, app) = montar();
+    criar(&app).await;
+    let loja = Loja::nova(d.path().join("empresas"));
+    for (tarefa, pedido) in [(1, "Aprovar o deploy"), (2, "Pagar"), (3, "Assinar")] {
+        let autor = zylos_empresa::projeto::Autor::Conversa { tarefa };
+        loja.pedir_a_pessoa("site", autor, pedido, "o lançamento")
+            .unwrap();
+    }
+    assert!(loja.avisos("site").pendentes.is_empty());
+    assert!(loja.chat("site", None).is_empty());
+
+    let lista = "/api/v1/projetos/site/pendencias";
+    let (s, v) = pedir(&app, Method::GET, lista, None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let ps = v["pendencias"].as_array().unwrap();
+    assert_eq!(ps.len(), 3, "{v}");
+    assert_eq!(ps[0]["pedido"], "Aprovar o deploy");
+    assert_eq!(ps[0]["destrava"], "o lançamento");
+    assert_eq!(ps[2]["autor"], json!({"tipo": "conversa", "tarefa": 3}));
+
+    let (s, v) = pedir(&app, Method::POST, &format!("{lista}/1/concluir"), None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let (_, v) = pedir(&app, Method::GET, lista, None).await;
+    assert_eq!(v["pendencias"][0]["id"], 2, "as abertas vêm primeiro: {v}");
+    assert_eq!(v["pendencias"][2]["id"], 1);
+    assert!(v["pendencias"][2]["feito_em"].is_string());
+    let (s, _) = pedir(&app, Method::POST, &format!("{lista}/9/concluir"), None).await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
 }
 

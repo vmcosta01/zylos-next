@@ -1,0 +1,19 @@
+Capítulo I Capítulo inicial
+Art. 1 Artigo a
+1.1.1 Inciso a
+1.1.2 Inciso b
+Capítulo II Capítulo seguinte
+Art. 1 Artigo b
+2.1.1 Inciso c
+Sem número
+01) Item do estilo filho
+02) Item do estilo
+02-i Item de dentro
+5. Lista recomeça em 5
+6. Segue em 6
+Z) Alínea AA
+AA) Alínea seguinte
+1.1 Direto no nível de dentro
+1.2 E mais um
+2. Volta para fora
+Texto comum

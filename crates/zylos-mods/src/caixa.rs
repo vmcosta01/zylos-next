@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use wasmtime::component::{Component, HasSelf, Linker};
 use wasmtime::{Config, Engine, Store, StoreLimits, StoreLimitsBuilder};
+use zylos_egress::recibo;
 
 wasmtime::component::bindgen!({
     path: "wit/mod.wit",
@@ -82,6 +83,14 @@ impl ClienteHttp for RedeReal {
         corpo: &str,
     ) -> Result<(u16, String), String> {
         let m = reqwest::Method::from_bytes(metodo.as_bytes()).map_err(|e| e.to_string())?;
+        recibo::registrar(
+            &recibo::Destino::de_url(recibo::TipoDestino::Conector, url),
+            format!("{url}\n{corpo}").as_bytes(),
+            recibo::Consentimento::Configuracao {
+                chave: "mods:rede".into(),
+            },
+        )
+        .map_err(|b| format!("saída bloqueada antes do envio: {b:?}"))?;
         let mut req = self.cliente.request(m, url);
         for (nome, valor) in cabecalhos {
             req = req.header(nome, valor);

@@ -72,7 +72,7 @@ async fn subir_modelo_falso() -> Result<String> {
 pub struct Gateway {
     pub url: String,
     _filho: Child,
-    _dados: tempfile::TempDir,
+    pub dados: tempfile::TempDir,
 }
 
 impl Gateway {
@@ -105,6 +105,8 @@ impl Gateway {
             "provedor = \"falso\"\nmodelo = \"m\"\n\n[ferramentas]\npermitidas = [\"matematica.*\"]\n",
         )?;
         std::fs::write(bot.join("ALMA.md"), "Bot do teste de navegador.")?;
+        let projeto = dados.path().join("projeto");
+        std::fs::create_dir_all(&projeto)?;
         let porta = porta_livre()?;
         let log = std::fs::File::create(saida.join("gateway.log"))?;
         let filho = Command::new(binario)
@@ -124,6 +126,8 @@ impl Gateway {
             // WASM (26 MB, build debug) na casa temporária a cada rodada, disputando CPU
             // com o Chrome.
             .env("ZYLOS_RUNTIMES_DOWNLOAD", "0")
+            // A pasta dos gatilhos do teste de Preferências.
+            .env("ZYLOS_PASTAS_APROVADAS", &projeto)
             // As 49 abas abrem no mesmo navegador (um só IP) e as consultas periódicas das
             // abas anteriores somam com a rajada da aba nova: com o limite padrão (100 por
             // segundo) uma aba chegou a levar 429 em tudo no CI.
@@ -156,7 +160,7 @@ impl Gateway {
         Ok(Self {
             url,
             _filho: filho,
-            _dados: dados,
+            dados,
         })
     }
 }

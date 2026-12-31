@@ -15,7 +15,7 @@
 use std::panic::AssertUnwindSafe;
 
 use futures::FutureExt;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use async_trait::async_trait;
@@ -31,9 +31,11 @@ use crate::erro::Resultado;
 use crate::evolucao::Evolucao;
 use crate::modos::{self, ModoLaco};
 use crate::orcamento::OrcamentoLaco;
-use crate::portao::{Avaliador, Candidato, CasoAval, Decisao, Laco, Placar, Regras};
+use crate::portao::{self, Avaliador, Candidato, CasoAval, Decisao, Laco, Placar, Regras};
 use crate::refletor;
 use crate::retomada::{self, Checkpoint};
+use crate::seletor;
+use crate::superficie;
 
 /// Quem propõe os candidatos de uma rodada.
 #[async_trait]
@@ -102,12 +104,18 @@ pub async fn rodar_laco(
         Some(cp) => (cp.laco, cp.placar_base, true),
         None => (Laco::default(), None, false),
     };
+    // 71.33: o conjunto sem a skill é medido uma vez; a retomada traz a medida pronta.
+    if cfg.regras.exigir_ganho_sobre_vazio && laco.vazio.is_none() {
+        laco.vazio = portao::medir_vazio(av, casos, &cfg.regras).await;
+    }
 
     let mut prejudiciais = BTreeSet::new();
     if let Some(md) = ev.conhecimento().ler(&refletor::caminho(&cfg.dominio))? {
         prejudiciais = refletor::prejudiciais(&md);
         refletor::carregar_no_laco(&mut laco, &md);
     }
+    // 36.7: a superfície editável vale para o laço inteiro; erro no manifesto para o laço.
+    let manifesto = superficie::carregar(&ev.pastas().superficie())?;
 
     let mut orc = OrcamentoLaco::abrir(ev.orcamento(), cfg.sub_teto_usd, hoje)?;
     let mut estado = Estado {
@@ -126,6 +134,7 @@ pub async fn rodar_laco(
         casos,
         &pasta,
         &hash,
+        &manifesto,
         &mut estado,
         &mut orc,
         adotar,
@@ -173,44 +182,79 @@ async fn rodadas(
     casos: &[CasoAval],
     pasta: &Path,
     hash: &str,
+    manifesto: &superficie::ManifestoSuperficie,
     e: &mut Estado,
     orc: &mut OrcamentoLaco,
     adotar: &mut (dyn FnMut(&Candidato) + Send),
 ) -> Resultado<FimLaco> {
     while !e.laco.deve_parar(&cfg.regras) {
+        // 71.33: com todos os casos passando não há o que ganhar.
+        if cfg.regras.exigir_ganho_sobre_vazio
+            && e.base
+                .as_ref()
+                .is_some_and(|b| !b.passou.is_empty() && b.taxa(|_| true) >= 1.0)
+        {
+            retomada::encerrar(pasta, &cfg.id)?;
+            return Ok(FimLaco::Parou);
+        }
         let rodada = e.laco.rodada;
         let cands = prop.propor(rodada, &e.prejudiciais).await;
         if cands.is_empty() {
             break;
         }
+        // 36.7: fora da superfície editável, o candidato nem é avaliado.
+        let cands: Vec<Candidato> = cands
+            .into_iter()
+            .filter(|c| match superficie::validar(manifesto, c) {
+                Ok(()) => true,
+                Err(motivo) => {
+                    tracing::warn!(id = %c.id, %motivo, "candidato fora da superfície editável");
+                    false
+                }
+            })
+            .collect();
+        if cands.is_empty() {
+            // A rodada conta (o portão para por paciência/rodadas); sem isso, travaria.
+            e.laco.rodada += 1;
+            continue;
+        }
+        // 36.1: o avaliador só vê ids anônimos e proponente "cego"; a ordem é a embaralhada.
+        let (cegos, por_id) = as_cegas(&cands, &seletor::semente(&cfg.id, rodada, &cfg.dominio));
         let res = modos::rodar_com_base(
             cfg.modo,
             e.base.take(),
             av,
-            &cands,
+            &cegos,
             casos,
             cfg.suporte_do_alvo,
             &mut e.laco,
             &cfg.regras,
             orc,
             cfg.usd_por_milhao,
-            adotar,
+            &mut |c: &Candidato| {
+                if let Some(original) = por_id.get(&c.id) {
+                    adotar(original);
+                }
+            },
         )
         .await;
+        // Volta aos ids originais antes de contabilidade, lições e relatório.
+        let res = de_volta(res, &por_id);
 
         // 36.6: todos os candidatos decididos, sem rótulo repetido, heldout intacto.
+        // A contabilidade conta quem foi à avaliação (o cego tira repetidos).
         let composicoes = match cfg.modo {
             ModoLaco::Paralelo => 1,
-            ModoLaco::Sequencial => cands.len() as u32,
+            ModoLaco::Sequencial => cegos.len() as u32,
         };
         let esperado = EsperadoLaco {
-            candidatos: cands.len() as u32,
+            candidatos: cegos.len() as u32,
             composicoes,
             heldout_hash: hash.to_string(),
         };
         let feito = RelatorioLaco {
             rotulos: res.decisoes.iter().map(|(id, _)| id.clone()).collect(),
-            composicoes: if res.decisoes.len() == cands.len() {
+            composicoes: if res.decisoes.len() == cegos.len() {
                 composicoes
             } else {
                 0
@@ -284,6 +328,51 @@ async fn rodadas(
     Ok(FimLaco::Parou)
 }
 
+/// 36.1: anonimiza os candidatos para a avaliação e guarda o original por id cego.
+fn as_cegas(
+    cands: &[Candidato],
+    semente: &[u8; 32],
+) -> (Vec<Candidato>, BTreeMap<String, Candidato>) {
+    let originais: BTreeMap<String, &Candidato> =
+        cands.iter().map(|c| (portao::chave(c), c)).collect();
+    let mut por_id = BTreeMap::new();
+    let mut cegos = Vec::new();
+    for (id, cego) in seletor::anonimizar(cands, None, semente) {
+        if let Some(original) = originais.get(&portao::chave(&cego)) {
+            por_id.insert(id.0, (*original).clone());
+            cegos.push(cego);
+        }
+    }
+    (cegos, por_id)
+}
+
+/// Devolve os ids originais a um resultado avaliado com ids cegos.
+fn de_volta(
+    res: modos::ResultadoModo,
+    por_id: &BTreeMap<String, Candidato>,
+) -> modos::ResultadoModo {
+    let voltar = |id: &str| {
+        por_id
+            .get(id)
+            .map(|c| c.id.clone())
+            .unwrap_or_else(|| id.to_string())
+    };
+    modos::ResultadoModo {
+        aceitos: res.aceitos.iter().map(|id| voltar(id)).collect(),
+        decisoes: res
+            .decisoes
+            .into_iter()
+            .map(|(id, d)| (voltar(&id), d))
+            .collect(),
+        placares: res
+            .placares
+            .into_iter()
+            .map(|(id, b, n)| (voltar(&id), b, n))
+            .collect(),
+        ..res
+    }
+}
+
 #[cfg(test)]
 mod testes {
     use super::*;
@@ -327,6 +416,12 @@ mod testes {
         }
     }
 
+    /// Candidato de skill válido no manifesto padrão: frontmatter com name e description.
+    fn cand_skill(id: &str, rodada: u32) -> Candidato {
+        let texto = format!("---\nname: relatorio\ndescription: gera relatórios\n---\n{id}");
+        cand(id, &texto, rodada)
+    }
+
     /// Volta v (rodada 2v, o portão conta uma rodada por candidato): "conserta-2v" conserta
     /// c{v+3} (c3, c4); "quebra" quebra c1.
     struct Prop;
@@ -334,16 +429,8 @@ mod testes {
     impl Proponente for Prop {
         async fn propor(&self, rodada: u32, _p: &BTreeSet<String>) -> Vec<Candidato> {
             vec![
-                cand(
-                    &format!("conserta-{rodada}"),
-                    &format!("passo novo {rodada}"),
-                    rodada,
-                ),
-                cand(
-                    &format!("quebra-{rodada}"),
-                    "corta a verificação final",
-                    rodada,
-                ),
+                cand_skill(&format!("conserta-{rodada}"), rodada),
+                cand_skill(&format!("quebra-{rodada}"), rodada),
             ]
         }
     }
@@ -352,6 +439,7 @@ mod testes {
     struct Aval {
         adotados: Arc<Mutex<BTreeSet<String>>>,
         sem_candidato: AtomicUsize,
+        sem_skill: AtomicUsize,
     }
 
     impl Aval {
@@ -359,6 +447,7 @@ mod testes {
             Self {
                 adotados: Arc::new(Mutex::new(BTreeSet::new())),
                 sem_candidato: AtomicUsize::new(0),
+                sem_skill: AtomicUsize::new(0),
             }
         }
         fn conserta(id: &str) -> Option<String> {
@@ -384,17 +473,195 @@ mod testes {
                 None => {
                     self.sem_candidato.fetch_add(1, Ordering::SeqCst);
                 }
-                Some(c) if c.id.starts_with("quebra") => {
-                    passa.remove("c1");
+                Some(c) => {
+                    // O avaliador só vê o id cego: o que conserta é o texto, não o id.
+                    if c.texto.contains("quebra") {
+                        passa.remove("c1");
+                    }
+                    passa.extend(c.texto.lines().last().and_then(Self::conserta));
                 }
-                Some(c) => passa.extend(Self::conserta(&c.id)),
             }
             Ok(Rodagem {
                 passou: passa.contains(&caso.id),
                 tokens: 10,
                 pronto_sem_prova: false,
+                contaminada: false,
             })
         }
+        async fn rodar_vazio(&self, _: &CasoAval) -> Result<Rodagem, AvaliadorIndisponivel> {
+            self.sem_skill.fetch_add(1, Ordering::SeqCst);
+            Ok(Rodagem {
+                passou: true,
+                tokens: 10,
+                pronto_sem_prova: false,
+                contaminada: false,
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn avaliador_so_ve_id_cego_e_proponente_cego() {
+        struct Espiao {
+            vistos: Arc<Mutex<Vec<(String, String)>>>,
+        }
+        #[async_trait]
+        impl Avaliador for Espiao {
+            fn nome(&self) -> &str {
+                "espiao"
+            }
+            async fn rodar(
+                &self,
+                _caso: &CasoAval,
+                c: Option<&Candidato>,
+            ) -> Result<Rodagem, AvaliadorIndisponivel> {
+                if let Some(c) = c {
+                    self.vistos
+                        .lock()
+                        .expect("trava")
+                        .push((c.id.clone(), c.proponente.clone()));
+                }
+                Ok(rodagem_falsa())
+            }
+            async fn rodar_vazio(&self, _: &CasoAval) -> Result<Rodagem, AvaliadorIndisponivel> {
+                Ok(rodagem_falsa())
+            }
+        }
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let ev = abrir(dir.path());
+        let vistos = Arc::new(Mutex::new(Vec::new()));
+        let av = Espiao {
+            vistos: vistos.clone(),
+        };
+        let mut adotar = |_c: &Candidato| {};
+        rodar_laco(
+            &ev,
+            &cfg("cego", 1, 0.25),
+            &Prop,
+            &av,
+            &casos(),
+            hoje(),
+            &mut adotar,
+        )
+        .await
+        .expect("laço");
+        let vistos = vistos.lock().expect("trava");
+        assert!(!vistos.is_empty());
+        for (id, proponente) in vistos.iter() {
+            assert!(id.starts_with("c-"), "id não cego: {id}");
+            assert_eq!(proponente, "cego");
+        }
+    }
+
+    /// Defeito 271: pelo laço inteiro, o ganho que só aparece nos casos comuns é aceito com o
+    /// portão anti-sorte desligado e recusado com ele ligado.
+    #[tokio::test]
+    async fn anti_sorte_recusa_o_ganho_so_nos_casos_comuns() {
+        for ligado in [false, true] {
+            let dir = tempfile::tempdir().expect("tempdir");
+            let ev = abrir(dir.path());
+            let av = Aval::novo();
+            let mut casos = casos();
+            casos[1].separado = true;
+            let mut c = cfg("s", 2, 0.25);
+            c.regras.anti_sorte = ligado.then(Default::default);
+            let adotados = av.adotados.clone();
+            let mut adotar = |c: &Candidato| {
+                let linha = c.texto.lines().last().unwrap().into();
+                adotados.lock().expect("trava").insert(linha);
+            };
+            let r = rodar_laco(&ev, &c, &Prop, &av, &casos, hoje(), &mut adotar)
+                .await
+                .expect("laço");
+            assert_eq!(r.aceitos.is_empty(), ligado);
+        }
+    }
+
+    fn rodagem_falsa() -> Rodagem {
+        Rodagem {
+            passou: false,
+            tokens: 10,
+            pronto_sem_prova: false,
+            contaminada: false,
+        }
+    }
+
+    #[tokio::test]
+    async fn candidato_acima_do_limite_do_manifesto_nao_e_avaliado() {
+        struct PropGrande;
+        #[async_trait]
+        impl Proponente for PropGrande {
+            async fn propor(&self, rodada: u32, _p: &BTreeSet<String>) -> Vec<Candidato> {
+                let mut c = cand_skill(&format!("grande-{rodada}"), rodada);
+                c.texto.push_str(&"x".repeat(12_001));
+                vec![c]
+            }
+        }
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let ev = abrir(dir.path());
+        let av = Aval::novo();
+        let mut adotar = |_c: &Candidato| {};
+        let r = rodar_laco(
+            &ev,
+            &cfg("grande", 2, 0.25),
+            &PropGrande,
+            &av,
+            &casos(),
+            hoje(),
+            &mut adotar,
+        )
+        .await
+        .expect("laço");
+        assert_eq!(r.fim, FimLaco::Parou);
+        assert_eq!(r.rodadas, 2);
+        assert!(r.aceitos.is_empty());
+        assert_eq!(av.sem_candidato.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn todos_recusados_termina_sem_travar() {
+        struct PropVazia;
+        #[async_trait]
+        impl Proponente for PropVazia {
+            async fn propor(&self, _rodada: u32, _p: &BTreeSet<String>) -> Vec<Candidato> {
+                vec![cand("sem-frontmatter", "texto sem frontmatter", 0)]
+            }
+        }
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let ev = abrir(dir.path());
+        let av = Aval::novo();
+        let mut adotar = |_c: &Candidato| {};
+        let r = rodar_laco(
+            &ev,
+            &cfg("recusados", 3, 0.25),
+            &PropVazia,
+            &av,
+            &casos(),
+            hoje(),
+            &mut adotar,
+        )
+        .await
+        .expect("laço");
+        assert_eq!(r.fim, FimLaco::Parou);
+        assert_eq!(r.rodadas, 3);
+        assert!(r.aceitos.is_empty());
+    }
+
+    #[tokio::test]
+    async fn quem_nao_supera_o_vazio_e_recusado_e_nada_e_adotado() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let ev = abrir(dir.path());
+        let av = Aval::novo();
+        let mut c = cfg("vazio", 4, 0.25);
+        c.regras.exigir_ganho_sobre_vazio = true;
+        let r = rodar(&ev, &c, &av).await;
+        assert!(r.aceitos.is_empty(), "{:?}", r.aceitos);
+        assert!(av.adotados.lock().expect("trava").is_empty());
+        // O vazio é medido uma vez por laço, não uma por rodada.
+        assert!(r.rodadas > 1);
+        assert_eq!(av.sem_skill.load(Ordering::SeqCst), casos().len());
     }
 
     fn cfg(id: &str, rodadas: u32, sub_teto: f64) -> ConfigLaco {
@@ -455,7 +722,7 @@ mod testes {
             .expect("lições gravadas");
         assert!(md.contains("[atrapalhou]"), "{md}");
         // A edição que atrapalhou na rodada 0 vai para a próxima volta como prejudicial.
-        let chave = crate::portao::chave(&cand("quebra-0", "corta a verificação final", 0));
+        let chave = crate::portao::chave(&cand_skill("quebra-0", 0));
         assert!(refletor::prejudiciais(&md).contains(&chave));
         // E o gasto confirmado saiu do diário, com a sobra do sub-teto devolvida.
         let s = ev.orcamento().situacao(hoje()).expect("situação");

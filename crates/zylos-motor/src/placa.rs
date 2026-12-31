@@ -4,6 +4,7 @@
 /// Até quantos itens válidos o planejador testa todas as combinações.
 pub const LIMITE_EXATO: usize = 16;
 
+// peça solta: planejador da placa (81.4), ainda não ligado ao servidor
 /// Folga padrão deixada livre na placa (512 MiB).
 pub const FOLGA_PADRAO: u64 = 512 * 1024 * 1024;
 
@@ -27,6 +28,7 @@ pub struct Plano {
     pub ganho: f64,
 }
 
+// peça solta: planejador da placa (81.4), ainda não ligado ao servidor
 /// Planeja quais itens cabem na memória da placa, maximizando o ganho.
 ///
 /// A soma de bytes não pode passar de `memoria_placa.saturating_sub(folga)`.

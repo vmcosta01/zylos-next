@@ -151,6 +151,7 @@ fn aprovar(valor: Option<f64>) -> Decisao {
         aprovar: true,
         quem: Some("victor".into()),
         valor_usd: valor,
+        pedido: None,
         ..Default::default()
     }
 }

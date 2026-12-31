@@ -82,6 +82,9 @@ pub struct ResumoTarefa {
 pub struct Relatorio {
     pub tarefas: Vec<ResumoTarefa>,
     pub incompletas: Vec<String>,
+    /// Tarefas em que algum braço ficou abaixo do limiar de acerto: aparecem na tabela, mas não
+    /// entram nos totais (errar gastando pouco não é economia).
+    pub falharam: Vec<String>,
     pub total_vanilla_tokens: u64,
     pub total_zylos_tokens: u64,
     pub total_reducao_pct: f64,
@@ -94,7 +97,7 @@ impl Relatorio {
     pub fn markdown(&self) -> String {
         let mut s = String::new();
         s.push_str("# Relatorio de Medicao\n\n");
-        // Os totais cobrem apenas as tarefas completas (ambos os bracos presentes).
+        // Os totais cobrem apenas as tarefas que os dois bracos acertaram.
         s.push_str("| Tarefa | Vanilla Tokens | Zylos Tokens | Reducao % | Vanilla Custo | Zylos Custo | Vanilla Recall | Zylos Recall |\n");
         s.push_str("|---|---|---|---|---|---|---|---|\n");
         for r in &self.tarefas {
@@ -113,9 +116,15 @@ impl Relatorio {
             ));
         }
         s.push_str(&format!(
-            "\n**Totais (somente tarefas completas):** Vanilla {} tokens, Zylos {} tokens, Reducao {:.2}%\n\n",
+            "\n**Totais (somente tarefas que os dois lados acertaram):** Vanilla {} tokens, Zylos {} tokens, Reducao {:.2}%\n\n",
             self.total_vanilla_tokens, self.total_zylos_tokens, self.total_reducao_pct
         ));
+        if !self.falharam.is_empty() {
+            s.push_str(&format!(
+                "**Fora dos totais, por erro em algum lado:** {}\n\n",
+                self.falharam.join(", ")
+            ));
+        }
         s.push_str("Medido em sessao completa a partir do usage devolvido pelo provedor; tarefas incompletas ficam de fora.\n");
         s
     }
@@ -203,6 +212,7 @@ pub fn relatorio(
 
     let mut resumos = Vec::new();
     let mut incompletas = Vec::new();
+    let mut falharam = Vec::new();
     let mut tv_tokens = 0u64;
     let mut tz_tokens = 0u64;
     let mut tv_custo = None;
@@ -242,10 +252,14 @@ pub fn relatorio(
             0.0
         };
 
-        tv_tokens += lv.tokens_total;
-        tz_tokens += lz.tokens_total;
-        somar_custo(&mut tv_custo, lv.custo);
-        somar_custo(&mut tz_custo, lz.custo);
+        if lv.recall < limiar_recall || lz.recall < limiar_recall {
+            falharam.push(t.clone());
+        } else {
+            tv_tokens += lv.tokens_total;
+            tz_tokens += lz.tokens_total;
+            somar_custo(&mut tv_custo, lv.custo);
+            somar_custo(&mut tz_custo, lz.custo);
+        }
 
         resumos.push(ResumoTarefa {
             tarefa: t,
@@ -264,6 +278,7 @@ pub fn relatorio(
     Ok(Relatorio {
         tarefas: resumos,
         incompletas,
+        falharam,
         total_vanilla_tokens: tv_tokens,
         total_zylos_tokens: tz_tokens,
         total_reducao_pct: red_total,
@@ -313,10 +328,12 @@ mod testes {
         assert!((t2.vanilla.recall - 0.0).abs() < 1e-9);
         assert!((t2.zylos.recall - 1.0).abs() < 1e-9);
 
-        // totais cobrem apenas tarefas completas
-        assert_eq!(r.total_vanilla_tokens, 450);
-        assert_eq!(r.total_zylos_tokens, 350);
-        assert!((r.total_reducao_pct - 100.0 / 4.5).abs() < 1e-9);
+        // 165: o vanilla errou a t2, entao so a t1 entra nos totais
+        assert_eq!(r.falharam, ["t2"]);
+        assert_eq!(r.total_vanilla_tokens, 150);
+        assert_eq!(r.total_zylos_tokens, 120);
+        assert!((r.total_reducao_pct - 20.0).abs() < 1e-9);
+        assert!(r.markdown().contains("por erro em algum lado:** t2"));
     }
 
     #[test]

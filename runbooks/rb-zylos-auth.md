@@ -105,3 +105,137 @@ Passo a passo executável (pela pessoa ou pelo agente zylos). Entrada: gateway n
 - Consumidor principal: `apps/zylos-gateway` (rotas `/auth/*` e `/crdt/*`), frontend `apps/zylos-cockpit` para edição colaborativa
 - Contrato compartilhado: `crates/zylos-contrato`
 - Playbook pai: não existe ainda um `playbooks/pop-*.md` dedicado a autenticação; workflow SOAR correspondente: não existe ainda.
+
+## Complemento de 2026-12-25: login, tenant e isolamento
+
+Este complemento cobre o login, o tenant e o isolamento entre pessoas.
+Ele não repete o que o documento já diz sobre o JWT do `zylos-auth`.
+
+### Como usar (passo a passo simples)
+
+1. Conferir o gateway.
+   Comando: `curl -s http://127.0.0.1:3000/api/v1/health`
+   Esperado: resposta de saúde. Se não responder, o problema não é de login.
+
+2. Entrar com o login do navegador.
+Use `POST /auth/login` e guarde o token devolvido.
+Sem `ZYLOS_AUTH_SECRET`, o serviço falha fechado: não há segredo padrão.
+
+3. Criar um token pessoal para a CLI.
+No cockpit, na aba Tokens, crie o token com nome, escopos e validade.
+O valor aparece uma vez só. Guarde-o em um lugar seguro.
+O código não oferece um comando para criar o token pela CLI.
+
+4. Guardar o token na CLI.
+Comando: `zylos-cli login`
+O token fica em `~/.zylos/cli.toml` (ou em `ZYLOS_CLI_CONFIG`).
+O comando lê o valor da entrada padrão, nunca da linha de comando.
+
+5. Usar a CLI com o token guardado.
+Comando: `zylos-cli bot executar <NOME> <TAREFA>`
+Se houver `--token` ou `ZYLOS_TOKEN`, eles valem antes do arquivo.
+
+6. Sair.
+Comando: `zylos-cli logout`
+Isso apaga o token guardado pelo login.
+
+7. Conferir o isolamento.
+Uma execução de outro tenant responde 404, não 403.
+Isso vale para ver, cancelar, decidir, responder e bifurcar.
+O mesmo vale para os eventos em `/execucoes/:id/eventos`.
+
+8. Guardar uma chave no cofre do tenant.
+Use `PUT /api/v1/cofre/:nome` com o valor no corpo.
+Só dono ou admin do tenant pode guardar ou apagar.
+A lista em `GET /api/v1/cofre` mostra só os nomes, nunca os valores.
+
+9. Conferir a cota do tenant.
+Use `GET /api/v1/cotas` para ver a cota e o uso do seu tenant.
+Quem administra a instalação ajusta com `PUT /api/v1/cotas/:tenant`.
+
+10. Conferir a auditoria.
+Use `GET /api/v1/auditoria` para ver o que foi registrado.
+Dono ou admin do tenant veem o tenant. Quem administra a instalação
+vê todos com `?todos=1`.
+
+### Comandos, variáveis e falhas
+
+| Comando | Para que serve |
+|---|---|
+| `zylos-cli login` | Guarda um token pessoal em `~/.zylos/cli.toml` |
+| `zylos-cli logout` | Apaga o token guardado pelo login |
+| `zylos-cli bot executar <NOME> <TAREFA>` | Dá uma tarefa ao bot |
+| `zylos-cli bot decidir <EXECUCAO>` | Aprova ou recusa o que uma execução espera |
+| `zylos-cli bot responder <EXECUCAO> <RESPOSTA>` | Responde a pergunta de uma execução |
+| `zylos-cli task status <ID>` | Mostra o estado de uma execução |
+| `zylos-cli task cancel <ID>` | Cancela uma execução |
+
+| Variável | Para que serve | Padrão |
+|---|---|---|
+| `ZYLOS_AUTH_SECRET` | Segredo HMAC dos JWT (mínimo 32 bytes) | sem padrão; vazio = falha fechada |
+| `ZYLOS_TOKENS_DB` | Banco dos tokens pessoais | `~/.zylos/tokens.db` |
+| `ZYLOS_CLI_CONFIG` | Arquivo do token da CLI | `~/.zylos/cli.toml` |
+| `ZYLOS_COFRES_DIR` | Pasta dos cofres por tenant | não definido no pacote |
+| `ZYLOS_COFRE_SENHA` | Senha da instalação para derivar as chaves | não definido no pacote |
+| `ZYLOS_COTAS_ARQUIVO` | Arquivo das cotas por tenant | `~/.zylos/cotas.json` |
+| `ZYLOS_COTA_SIMULTANEAS` | Padrão de execuções simultâneas por tenant | sem ela, sem cota |
+| `ZYLOS_COTA_CUSTO_DIARIO_USD` | Padrão de custo diário por tenant | sem ela, sem cota |
+| `ZYLOS_COTA_SANDBOXES` | Padrão de sandboxes por tenant | sem ela, sem cota |
+| `ZYLOS_AUDITORIA_DB` | Banco da auditoria de acesso | `~/.zylos/auditoria.db` |
+| `ZYLOS_TENANT_INSTALACAO` | Tenant da instalação | não definido no pacote |
+
+| Rota | Para que serve |
+|---|---|
+| `POST /api/v1/tokens` | Cria um token pessoal; devolve o valor uma vez |
+| `GET /api/v1/tokens` | Lista os seus tokens; dono ou admin veem os do tenant |
+| `DELETE /api/v1/tokens/:id` | Revoga um token pessoal |
+| `GET /api/v1/cofre` | Lista só os nomes do cofre do tenant |
+| `PUT /api/v1/cofre/:nome` | Guarda uma chave no cofre do tenant |
+| `DELETE /api/v1/cofre/:nome` | Apaga uma chave do cofre do tenant |
+| `GET /api/v1/cotas` | Mostra a cota e o uso do tenant |
+| `PUT /api/v1/cotas/:tenant` | Ajusta a cota de um tenant |
+| `GET /api/v1/auditoria` | Mostra a auditoria de acesso |
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| `401` em todas as rotas | Sem `ZYLOS_AUTH_SECRET`, ou segredo curto ou trocado | Corrigir a variável e reiniciar o gateway |
+| `401` com token pessoal | Token expirado, revogado ou de outro tenant | Criar um token novo na aba Tokens |
+| `404` ao abrir uma execução | A execução é de outro tenant | Abrir uma execução do seu próprio tenant |
+| `403` ao alterar uma execução | Papel sem permissão, ou não é o dono | Usar uma conta com papel amplo ou o dono |
+| `422` ao guardar no cofre | A chave foi recusada pelo provedor (HTTP 401 ou 403) | Conferir a chave e guardar de novo |
+| `404` ao revogar um token | O token é de outro tenant | Revogar um token do seu próprio tenant |
+| Execução nova não começa | Cota de simultâneas ou de custo diário esgotada | Esperar uma execução terminar ou ajustar a cota |
+| Cofre de um tenant não abre com a senha de outro | Comportamento esperado: a senha é derivada por tenant | Usar a senha derivada do próprio tenant |
+
+### Limites e riscos
+
+- Sem `ZYLOS_AUTH_SECRET`, o serviço falha fechado. Não há segredo padrão.
+- O token pessoal aparece uma vez só. Se perder, crie outro.
+- O token pessoal não cria outro token. Isso pede o login de verdade.
+- Um token pessoal tem no máximo os papéis de quem o criou.
+- O máximo é 50 tokens ativos por pessoa, com validade de 1 a 365 dias.
+- Só o SHA-256 do segredo fica no banco. O valor completo não fica guardado.
+- Ler é só do mesmo tenant. Alterar pede mesmo tenant e papel ou dono.
+- Recurso de outro tenant responde 404, para não revelar que ele existe.
+- O cofre guarda só nomes na lista. Os valores nunca saem na listagem.
+- A auditoria guarda só ação, caminho e status. Nunca corpo nem segredo.
+- A cota de custo soma as execuções do tenant criadas hoje, em UTC.
+- Subagentes não ocupam vaga de simultâneas, mas contam no custo diário.
+- O item 29.B5 tem código pronto, mas ainda sem prova em uso real.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 16.1 | Migração do banco de execuções para `user_version = 2`, com colunas `tenant` e `dono` | `crates/zylos-agente/src/duravel.rs` |
+| 16.2 | Extrator único de identidade com papéis e regra de visibilidade por tenant | `apps/zylos-gateway/src/identidade.rs` |
+| 16.3 | Filtro por tenant em todas as stores de execuções | `apps/zylos-gateway/src/execucoes_api.rs` |
+| 16.4 | Arquivos por tenant, com pasta separada para os outros tenants | `apps/zylos-gateway/src/execucoes_api.rs` |
+| 16.5 | Cofre por tenant, com senha derivada por HMAC-SHA256 | `apps/zylos-gateway/src/cofre_tenant.rs` |
+| 16.6 | Tokens pessoais com escopos, papéis e validade | `apps/zylos-gateway/src/tokens_pessoais.rs` |
+| 16.7 | Cotas por tenant de simultâneas, custo diário e sandboxes | `apps/zylos-gateway/src/cotas.rs` |
+| 16.8 | Auditoria de acesso com tenant, ator, ação e status | `apps/zylos-gateway/src/auditoria.rs` |
+| 16.9 | Eventos SSE filtrados por visibilidade de tenant | `apps/zylos-gateway/src/agui_api.rs` |
+| 16.10 | Achados das auditorias pós-merge, com sessão por tenant | `apps/zylos-gateway/src/execucoes_api.rs` |
+| 16.11 | Tetos e ciclo de vida: mapa de execuções, espaço e rastreios por tenant | `apps/zylos-gateway/src/execucoes_api.rs` |
+| 29.B5 | `exigir_auth` aceita o aparelho; autoria e aparelho na evidência | `apps/zylos-gateway/src/api_auth.rs` |

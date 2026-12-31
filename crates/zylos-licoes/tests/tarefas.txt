@@ -1,0 +1,20 @@
+push-por-lote|programa|Manda o PR com as 12 mudanças pequenas de formatação e renomeação de variáveis no `src/utils.rs` e no `src/config.rs` em um único envio, em vez de abrir um PR separado para cada uma.|src/utils.rs,src/config.rs
+nao-juntar-principal-na-fila|programa|O PR #482 de correção de timeout no `src/network.rs` está parado na fila de merge há 6 horas sem avançar, dá uma olhada no que está travando.|src/network.rs
+trackrecord-por-arquivo|programa|Anota no `PROGRESS.md` que o módulo de cache foi entregue hoje com os testes passando.|PROGRESS.md
+check-cancelado-nao-e-falha|coordena|Olha por que a verificação do PR #517 de refatoração do parser em `src/parser.rs` não ficou verde no CI.|src/parser.rs
+revisao-outra-familia|coordena|Confere o código que o modelo acabou de escrever no `src/auth.rs` e aponta o que precisa ajustar antes de abrir o PR.|src/auth.rs
+erro-502-524-conversa-nova|coordena|A conversa com o modelo que estava trabalhando no `src/queue.rs` começou a dar erro 500 do servidor, tenta de novo com um prompt mais curto.|src/queue.rs
+pedir-blocos-de-edicao|coordena|Pede ao agente que faça as mudanças de nomenclatura no `src/legacy.rs`, que tem 2.000 linhas, sem reescrever o arquivo inteiro.|src/legacy.rs
+conferir-achado-no-codigo|programa|Aplica no PR #530 o que o revisor automático escreveu como sugestão de correção no `src/validation.rs`.|src/validation.rs
+ligar-peca-no-programa|programa|Constrói a funcionalidade de exportação CSV no `crates/export/src/lib.rs` seguindo o padrão dos módulos existentes.|crates/export/src/lib.rs
+regras-barrar-no-programa|programa|Faz os bots seguirem a norma da casa de sempre abrir PR pequeno e com descrição, como está escrito no `CONTRIBUTING.md`.|CONTRIBUTING.md
+excecao-so-para-o-trecho|programa|O verificador de segurança está reclamando da linha 42 do `src/crypto.rs`, que é uma chave de teste legítima, e está bloqueando o merge.|src/crypto.rs
+procurar-padrao-nos-irmaos|programa|Conserta o defeito que apareceu na tela de login em `src/ui/login.rs`, onde o botão de entrar não responde ao clique.|src/ui/login.rs
+conferencia-tabelas-em-pr-de-documentacao|programa|Muda os passos automáticos do CI que rodam em PR de documentação no `.github/workflows/docs.yml`, para pular a compilação completa.|.github/workflows/docs.yml
+conferir-commit-revisado-no-merge|coordena|Coloca no ramo principal o PR #541 já revisado e aprovado, que adiciona o endpoint de busca em `src/api/search.rs`.|src/api/search.rs
+teste-flaky-causa|programa|O teste `test_retry_queue` em `tests/integration.rs` ora passa, ora falha, e precisa ser investigado.|tests/integration.rs
+medir-tempo-antes-de-subir-limite|programa|A etapa de testes do CI no PR #552 está passando do tempo limite de 30 minutos e cancelando o PR.|.github/workflows/ci.yml
+dizer-quanto-leu|coordena|Avalia o projeto de terceiros `ratatui` para copiar ideias de renderização de interface no nosso `src/ui/mod.rs`.|src/ui/mod.rs
+disco-cheio-tempo-esgotado|programa|A compilação no computador local parou no meio sem explicação alguma no `src/main.rs`, dá uma olhada.|src/main.rs
+nao-saber-quando-faltar-prova|coordena|Compara a ideia de cache em memória do projeto `dashmap` com o que o nosso sistema já faz em `src/cache.rs`.|src/cache.rs
+dividir-trabalho-grande|coordena|Executa a fase inteira do plano de migração para o novo formato de configuração, com doze itens, no `src/config/migration.rs`.|src/config/migration.rs

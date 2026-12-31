@@ -71,6 +71,20 @@ impl ArquivoContexto {
         )
     }
 
+    fn chave_desconhecida(&self, chave: &str) -> String {
+        let conhecidas: Vec<&str> = self
+            .itens
+            .iter()
+            .take(5)
+            .map(|i| i.chave.as_str())
+            .collect();
+        format!(
+            "chave desconhecida: {chave}; chaves existentes: {}. {}",
+            conhecidas.join(", "),
+            crate::ccr::DICA_OMITIDO
+        )
+    }
+
     pub fn novo_turno(&mut self) {
         self.pedidos_no_turno = 0;
         self.caracteres_no_turno = 0;
@@ -93,19 +107,7 @@ impl ArquivoContexto {
         }
         let item = match self.itens.iter().find(|i| i.chave == chave_busca) {
             Some(i) => i,
-            None => {
-                let conhecidas: Vec<&str> = self
-                    .itens
-                    .iter()
-                    .take(5)
-                    .map(|i| i.chave.as_str())
-                    .collect();
-                return Err(format!(
-                    "chave desconhecida: {}; chaves existentes: {}",
-                    chave_busca,
-                    conhecidas.join(", ")
-                ));
-            }
+            None => return Err(self.chave_desconhecida(chave_busca)),
         };
         let todas_linhas: Vec<&str> = item.texto.lines().collect();
         let total = todas_linhas.len().max(1);
@@ -157,19 +159,7 @@ impl ArquivoContexto {
         }
         let item = match self.itens.iter().find(|i| i.chave == chave_busca) {
             Some(i) => i,
-            None => {
-                let conhecidas: Vec<&str> = self
-                    .itens
-                    .iter()
-                    .take(5)
-                    .map(|i| i.chave.as_str())
-                    .collect();
-                return Err(format!(
-                    "chave desconhecida: {}; chaves existentes: {}",
-                    chave_busca,
-                    conhecidas.join(", ")
-                ));
-            }
+            None => return Err(self.chave_desconhecida(chave_busca)),
         };
         let termo_lower = termo.to_lowercase();
         let todas_linhas: Vec<&str> = item.texto.lines().collect();
@@ -373,6 +363,7 @@ mod testes {
         let msg = res.unwrap_err();
         assert!(msg.contains("chave desconhecida"));
         assert!(msg.contains("chaves existentes"));
+        assert!(msg.contains("arquivos.ler"));
     }
 
     #[test]

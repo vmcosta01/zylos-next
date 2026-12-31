@@ -44,7 +44,7 @@ O limite honesto é que o ginásio simula a política da tarefa 34.20 com um mod
 
 Para quem usa, isso garante que as medições de custo e consumo de tokens do sistema sejam reais e precisas, sem estimativas inventadas.
 
-O código está na crate `zylos-medicao`, nos arquivos `sessao.rs` e `recall.rs`. O comando é `zylos-medicao sessao --entrada ARQ.jsonl [--precos precos.json] [--limiar 0.8]`. O sistema lê o campo `usage` devolvido pelo provedor e nunca estima valores. Ele compara o braço "puro" com o zylos por tarefa. O recall é medido por fronteira de palavra, então "log" não pontua dentro de "login". Se um modelo não tiver preço cadastrado, aparece como "sem preço". Tarefas que só têm um dos braços ficam de fora da comparação.
+O código está na crate `zylos-medicao`, nos arquivos `sessao.rs` e `recall.rs`. O comando é `zylos-medicao sessao --entrada ARQ.jsonl [--precos precos.json] [--limiar 0.8]`. O sistema lê o campo `usage` devolvido pelo provedor e nunca estima valores. Ele compara o braço "puro" com o zylos por tarefa. O recall é medido por fronteira de palavra, então "log" não pontua dentro de "login". Se um modelo não tiver preço cadastrado, aparece como "sem preço". Tarefas que só têm um dos braços ficam de fora da comparação. Tarefa que algum lado errou (acerto abaixo do limiar) aparece na tabela e numa lista à parte, mas não entra nos totais.
 
 Para testar, prepare um arquivo JSONL de entrada e rode o comando acima.
 

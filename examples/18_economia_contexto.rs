@@ -100,12 +100,21 @@ fn roteiro(msgs: &[Mensagem]) -> Volta {
             argumentos: json!({}),
         };
     }
+    // A busca devolve no máximo um tanto de caracteres (75.x): pede o erro e os avisos em
+    // buscas separadas, que cabem, em vez de todas as linhas de uma vez.
     let chave = zylos_agente::ccr::marcadores_em(&t).into_iter().next();
-    if let (Some(chave), 1) = (chave.as_ref(), n) {
-        return Volta::Ferramenta {
-            nome: "contexto.recuperar".into(),
-            argumentos: json!({"chave": chave, "busca": "Z ", "max_linhas": 2000}),
+    if let Some(chave) = chave.as_ref() {
+        let busca = match n {
+            1 => Some("Z ERROR "),
+            2 => Some("Z WARN "),
+            _ => None,
         };
+        if let Some(busca) = busca {
+            return Volta::Ferramenta {
+                nome: "contexto.recuperar".into(),
+                argumentos: json!({"chave": chave, "busca": busca, "max_linhas": 2000}),
+            };
+        }
     }
     // As linhas de molde do resumo de forma (F44.4) trocam dígitos por `#`: não são do log.
     let t: String = t

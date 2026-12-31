@@ -105,6 +105,109 @@ pub struct Assinatura {
     /// Linha de comando (Linux: `/proc/<pid>/cmdline` com `\0` trocado por espaço, sem espaço no fim).
     /// Windows: o caminho do executável (QueryFullProcessImageNameW).
     pub linha: String,
+    /// Grupo do processo (Linux: pgrp de `/proc/<pid>/stat`). Só informa: um processo pode
+    /// mudar de grupo com `setpgid` logo ao nascer, então não entra em `mesma`. None no Windows.
+    #[serde(default)]
+    pub grupo: Option<u32>,
+}
+
+impl Assinatura {
+    /// Mesma identidade: pid, boot, início e linha. O grupo é ignorado: ele pode mudar com
+    /// `setpgid` logo ao nascer, sem ser outro processo.
+    fn mesma(&self, atual: &Assinatura) -> bool {
+        self.pid == atual.pid
+            && self.boot == atual.boot
+            && self.inicio == atual.inicio
+            && self.linha == atual.linha
+    }
+}
+
+/// Estado de um processo assinado, conferido agora.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Situacao {
+    Rodando,
+    Pausado,
+    Terminado,
+    Substituido,
+}
+
+/// Confere a situação do processo da assinatura. None quando o SO não dá para saber (macOS e
+/// outros sem `/proc`): aí `Terminado` seria mentira.
+pub fn situacao(esperada: &Assinatura) -> Option<Situacao> {
+    #[cfg(target_os = "linux")]
+    {
+        Some(situacao_linux(esperada))
+    }
+    #[cfg(windows)]
+    {
+        Some(situacao_windows(esperada))
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
+    {
+        let _ = esperada;
+        None
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn situacao_linux(esperada: &Assinatura) -> Situacao {
+    let Ok(stat) = std::fs::read_to_string(format!("/proc/{}/stat", esperada.pid)) else {
+        return Situacao::Terminado;
+    };
+    let Some(depois) = stat.rsplit_once(')').map(|(_, d)| d) else {
+        return Situacao::Terminado;
+    };
+    let Some(estado) = depois.split_whitespace().next() else {
+        return Situacao::Terminado;
+    };
+    if estado == "Z" || estado == "X" {
+        return Situacao::Terminado;
+    }
+    // Zumbi tem cmdline vazia: a identidade é pid + boot + início, sem a linha.
+    let Some(atual) = assinar(esperada.pid) else {
+        return Situacao::Terminado;
+    };
+    if atual.pid != esperada.pid || atual.boot != esperada.boot || atual.inicio != esperada.inicio {
+        return Situacao::Substituido;
+    }
+    if estado == "T" || estado == "t" {
+        return Situacao::Pausado;
+    }
+    if atual.linha != esperada.linha {
+        return Situacao::Substituido;
+    }
+    Situacao::Rodando
+}
+
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn situacao_windows(esperada: &Assinatura) -> Situacao {
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::System::Threading::{
+        GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    // SAFETY: OpenProcess com flag válida e PID numérico é seguro; handle nulo indica falha.
+    let handle: HANDLE = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, esperada.pid) };
+    if handle.is_null() {
+        return Situacao::Terminado;
+    }
+    let mut codigo: u32 = 0;
+    // SAFETY: Handle válido; a função só preenche o código de saída.
+    let ok = unsafe { GetExitCodeProcess(handle, &mut codigo) };
+    // SAFETY: Sempre fechar o handle após uso.
+    unsafe { CloseHandle(handle) };
+    if ok == 0 {
+        return Situacao::Terminado;
+    }
+    // Processo que já saiu mas ainda tem handle aberto: código != STILL_ACTIVE (259).
+    if codigo != 259 {
+        return Situacao::Terminado;
+    }
+    match assinar(esperada.pid) {
+        None => Situacao::Terminado,
+        Some(atual) if atual.mesma(esperada) => Situacao::Rodando,
+        Some(_) => Situacao::Substituido,
+    }
 }
 
 /// Assina o processo: identidade completa para detectar reaproveitamento de PID.
@@ -146,13 +249,25 @@ pub fn encerrar_se_mesmo(esperada: &Assinatura) -> ResultadoSinal {
 
     match assinar(esperada.pid) {
         None => ResultadoSinal::JaAusente,
-        Some(atual) if atual != *esperada => ResultadoSinal::Recusado {
+        Some(atual) if !esperada.mesma(&atual) => ResultadoSinal::Recusado {
             motivo: format!(
                 "o PID {} agora é de outro processo (assinatura mudou); não mexo nele",
                 esperada.pid
             ),
         },
-        Some(_) => enviar_sinal_encerramento(esperada.pid),
+        Some(_) => {
+            let r = enviar_sinal_encerramento(esperada.pid);
+            if matches!(r, ResultadoSinal::Encerrado) {
+                // Um processo parado (SIGSTOP) não atende ao SIGTERM até continuar.
+                #[cfg(unix)]
+                #[allow(unsafe_code, reason = "sinal a um pid já conferido")]
+                {
+                    // SAFETY: mesmo pid já conferido acima; SIGCONT só retoma o processo.
+                    unsafe { libc::kill(esperada.pid as libc::pid_t, libc::SIGCONT) };
+                }
+            }
+            r
+        }
     }
 }
 
@@ -169,6 +284,8 @@ fn assinar_linux(pid: u32) -> Option<Assinatura> {
     let depois = stat.rsplit_once(')')?.1;
     let campos: Vec<&str> = depois.split_whitespace().collect();
     let inicio: u64 = campos.get(19)?.parse().ok()?;
+    // Grupo do processo: 3º campo depois do último ')' (estado, pai, grupo).
+    let grupo: Option<u32> = campos.get(2).and_then(|c| c.parse().ok());
 
     let linha = std::fs::read_to_string(format!("/proc/{}/cmdline", pid))
         .ok()?
@@ -181,6 +298,7 @@ fn assinar_linux(pid: u32) -> Option<Assinatura> {
         boot,
         inicio,
         linha,
+        grupo,
     })
 }
 
@@ -230,6 +348,7 @@ fn assinar_windows(pid: u32) -> Option<Assinatura> {
         boot: String::new(),
         inicio,
         linha,
+        grupo: None,
     })
 }
 
@@ -680,6 +799,121 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "linux")]
+    #[allow(
+        unsafe_code,
+        reason = "o teste mexe só no processo que ele mesmo abriu"
+    )]
+    #[test]
+    fn filho_pausado_e_pausado_e_encerrado() {
+        struct Filho(std::process::Child);
+        impl Drop for Filho {
+            fn drop(&mut self) {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+            }
+        }
+        let mut filho = Filho(
+            Command::new("sleep")
+                .arg("30")
+                .spawn()
+                .expect("spawn sleep"),
+        );
+        let pid = filho.0.id();
+        let mut sig = None;
+        for _ in 0..100 {
+            if let Some(s) = assinar(pid).filter(|s| s.linha.contains("sleep")) {
+                sig = Some(s);
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let sig = sig.expect("assinatura do filho");
+        // SAFETY: pid do filho recém-assinado; SIGSTOP só pausa ele.
+        unsafe { libc::kill(pid as libc::pid_t, libc::SIGSTOP) };
+        let inicio = Instant::now();
+        loop {
+            if situacao(&sig) == Some(Situacao::Pausado) {
+                break;
+            }
+            assert!(
+                inicio.elapsed() < Duration::from_secs(5),
+                "filho não pausou"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(encerrar_se_mesmo(&sig), ResultadoSinal::Encerrado);
+        let inicio = Instant::now();
+        while filho.0.try_wait().unwrap().is_none() {
+            assert!(inicio.elapsed() < Duration::from_secs(5), "filho não saiu");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn filho_morto_e_nao_colhido_e_terminado() {
+        struct Filho(std::process::Child);
+        impl Drop for Filho {
+            fn drop(&mut self) {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+            }
+        }
+        let mut filho = Filho(
+            Command::new("sleep")
+                .arg("30")
+                .spawn()
+                .expect("spawn sleep"),
+        );
+        let pid = filho.0.id();
+        let mut sig = None;
+        for _ in 0..100 {
+            if let Some(s) = assinar(pid).filter(|s| s.linha.contains("sleep")) {
+                sig = Some(s);
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let sig = sig.expect("assinatura do filho");
+        let _ = filho.0.kill();
+        // Sem wait(): o filho vira zumbi e a situação é Terminado.
+        let inicio = Instant::now();
+        loop {
+            if situacao(&sig) == Some(Situacao::Terminado) {
+                break;
+            }
+            assert!(
+                inicio.elapsed() < Duration::from_secs(5),
+                "filho não terminou"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn inicio_trocado_e_substituido() {
+        let mut sig = assinar(std::process::id()).expect("assinar o próprio processo");
+        sig.inicio += 1;
+        assert_eq!(situacao(&sig), Some(Situacao::Substituido));
+    }
+
+    #[test]
+    fn json_antigo_sem_grupo_ainda_desserializa_e_bate() {
+        let json = r#"{"pid":42,"boot":"b","inicio":7,"linha":"sleep 30"}"#;
+        let sig: Assinatura = serde_json::from_str(json).expect("JSON antigo");
+        assert_eq!(sig.grupo, None);
+        let atual = Assinatura {
+            pid: 42,
+            boot: "b".to_string(),
+            inicio: 7,
+            linha: "sleep 30".to_string(),
+            grupo: Some(42),
+        };
+        assert!(sig.mesma(&atual));
+    }
+
     #[test]
     fn pid_inexistente_na_assinatura_da_ja_ausente() {
         let s = Assinatura {
@@ -687,6 +921,7 @@ mod tests {
             boot: String::new(),
             inicio: 1,
             linha: String::new(),
+            grupo: None,
         };
         assert_eq!(encerrar_se_mesmo(&s), ResultadoSinal::JaAusente);
     }

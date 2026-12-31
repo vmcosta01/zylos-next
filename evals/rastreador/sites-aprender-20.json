@@ -1,0 +1,22 @@
+[
+  {"nome": "books_categoria", "url": "https://books.toscrape.com/catalogue/category/books/{{categoria}}/index.html", "exemplos": [{"categoria": "travel_2"}, {"categoria": "mystery_3"}], "nova": {"categoria": "poetry_23"}},
+  {"nome": "quotes_etiqueta", "url": "https://quotes.toscrape.com/tag/{{etiqueta}}/", "exemplos": [{"etiqueta": "love"}, {"etiqueta": "books"}], "nova": {"etiqueta": "life"}},
+  {"nome": "quotes_js", "url": "https://quotes.toscrape.com/js/page/{{pagina}}/", "exemplos": [{"pagina": 1}, {"pagina": 2}], "nova": {"pagina": 3}},
+  {"nome": "hockey_times", "url": "https://www.scrapethissite.com/pages/forms/?q={{time}}", "exemplos": [{"time": "boston"}, {"time": "chicago"}], "nova": {"time": "detroit"}},
+  {"nome": "filmes_ano", "url": "https://www.scrapethissite.com/pages/ajax-javascript/#{{ano}}", "exemplos": [{"ano": "2015"}, {"ano": "2012"}], "nova": {"ano": "2010"}},
+  {"nome": "loja_teste", "url": "https://webscraper.io/test-sites/e-commerce/allinone/computers/{{tipo}}", "exemplos": [{"tipo": "laptops"}, {"tipo": "tablets"}], "nova": {"tipo": "tablets"}},
+  {"nome": "wikipedia_verbete", "url": "https://pt.wikipedia.org/wiki/{{verbete}}", "exemplos": [{"verbete": "Vitória"}, {"verbete": "Guarapari"}], "nova": {"verbete": "Colatina"}},
+  {"nome": "hn_busca", "url": "https://hn.algolia.com/?q={{termo}}", "exemplos": [{"termo": "tokio"}, {"termo": "postgres"}], "nova": {"termo": "sqlite"}},
+  {"nome": "openlibrary_busca", "url": "https://openlibrary.org/search?q={{termo}}", "exemplos": [{"termo": "machado de assis"}, {"termo": "clarice lispector"}], "nova": {"termo": "graciliano ramos"}},
+  {"nome": "gutenberg_livro", "url": "https://www.gutenberg.org/ebooks/{{numero}}", "exemplos": [{"numero": 1342}, {"numero": 84}], "nova": {"numero": 11}},
+  {"nome": "docs_rs", "url": "https://docs.rs/{{pacote}}/latest/{{pacote}}/", "exemplos": [{"pacote": "serde"}, {"pacote": "tokio"}], "nova": {"pacote": "axum"}},
+  {"nome": "crates_io", "url": "https://crates.io/crates/{{pacote}}", "exemplos": [{"pacote": "serde"}, {"pacote": "tokio"}], "nova": {"pacote": "axum"}},
+  {"nome": "pypi_pacote", "url": "https://pypi.org/project/{{pacote}}/", "exemplos": [{"pacote": "requests"}, {"pacote": "flask"}], "nova": {"pacote": "numpy"}},
+  {"nome": "npm_pacote", "url": "https://www.npmjs.com/package/{{pacote}}", "exemplos": [{"pacote": "express"}, {"pacote": "lodash"}], "nova": {"pacote": "react"}},
+  {"nome": "mdn_metodo", "url": "https://developer.mozilla.org/pt-BR/docs/Web/JavaScript/Reference/Global_Objects/{{objeto}}", "exemplos": [{"objeto": "Array"}, {"objeto": "Map"}], "nova": {"objeto": "Set"}},
+  {"nome": "rfc", "url": "https://www.rfc-editor.org/info/{{documento}}", "exemplos": [{"documento": "rfc9110"}, {"documento": "rfc8259"}], "nova": {"documento": "rfc6455"}},
+  {"nome": "arxiv_resumo", "url": "https://arxiv.org/abs/{{codigo}}", "exemplos": [{"codigo": "1706.03762"}, {"codigo": "1810.04805"}], "nova": {"codigo": "2005.14165"}},
+  {"nome": "ibge_cidade", "url": "https://cidades.ibge.gov.br/brasil/es/{{cidade}}/panorama", "exemplos": [{"cidade": "vitoria"}, {"cidade": "vila-velha"}], "nova": {"cidade": "serra"}},
+  {"nome": "camara_busca", "url": "https://www.camara.leg.br/busca-portal?contextoBusca=BuscaGeral&termo={{termo}}", "exemplos": [{"termo": "moradia"}, {"termo": "energia"}], "nova": {"termo": "transporte"}},
+  {"nome": "wikcionario", "url": "https://pt.wiktionary.org/wiki/{{palavra}}", "exemplos": [{"palavra": "casa"}, {"palavra": "livro"}], "nova": {"palavra": "mesa"}}
+]

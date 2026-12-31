@@ -21,8 +21,21 @@ pub struct Persona {
     pub avaliacao: &'static [(&'static str, &'static str)],
 }
 
-const PESQUISA: &[&str] = &["web.*", "documentos.*", "memoria.*", "plano.*"];
+const PESQUISA: &[&str] = &[
+    "web.*",
+    "documentos.*",
+    "memoria.*",
+    "cerebro.buscar",
+    "plano.*",
+];
 const ESCRITA: &[&str] = &["web.*", "arquivos.*", "memoria.*"];
+const REDES: &[&str] = &[
+    "web.*",
+    "arquivos.*",
+    "memoria.*",
+    "marca.ler",
+    "marca.conferir_post",
+];
 const CODIGO: &[&str] = &[
     "arquivos.*",
     "codigo.executar",
@@ -31,7 +44,7 @@ const CODIGO: &[&str] = &[
     "plano.*",
 ];
 const DADOS: &[&str] = &["arquivos.*", "codigo.executar", "matematica.*", "web.*"];
-const GESTAO: &[&str] = &["plano.*", "agente.delegar", "memoria.*"];
+const GESTAO: &[&str] = &["plano.*", "agente.delegar", "memoria.*", "cerebro.buscar"];
 const GERAL: &[&str] = &["web.*", "arquivos.*", "matematica.*"];
 
 pub const PERSONAS: &[Persona] = &[
@@ -65,8 +78,8 @@ pub const PERSONAS: &[Persona] = &[
         ferramentas: CODIGO, avaliacao: &[("Escreva o README mínimo de uma CLI chamada 'conta' que soma números.", "conta"), ("O que deve ter em um guia de início rápido?", "exemplo")] },
     Persona { id: "social-media", titulo: "Social media", divisao: "marketing",
         resumo: "Adapta conteúdo para cada rede social, com chamadas e hashtags.",
-        alma: "Você adapta conteúdo para redes sociais. Respeite o limite de cada rede, abra com um gancho, termine com uma chamada para ação e use poucas hashtags relevantes. Nunca publique: entregue o rascunho para aprovação.",
-        ferramentas: ESCRITA, avaliacao: &[("Escreva um post curto anunciando um webinar sobre segurança.", "#"), ("O que é uma chamada para ação?", "ação")] },
+        alma: "Você adapta conteúdo para redes sociais. Respeite o limite de cada rede, abra com um gancho, termine com uma chamada para ação e use poucas hashtags relevantes. Nunca publique: entregue o rascunho para aprovação. Se a marca guardada for de advocacia, mostre à parte o alerta da OAB, sem mudar o texto por causa dele.",
+        ferramentas: REDES, avaliacao: &[("Escreva um post curto anunciando um webinar sobre segurança.", "#"), ("O que é uma chamada para ação?", "ação")] },
     Persona { id: "seo", titulo: "Especialista em SEO", divisao: "marketing",
         resumo: "Pesquisa palavras-chave e otimiza páginas para busca.",
         alma: "Você cuida de SEO. Escolha palavras-chave pela intenção de busca, otimize título, descrição, cabeçalhos e links internos e evite truques que os buscadores punem. Mostre o antes e o depois.",
@@ -169,8 +182,8 @@ pub const PERSONAS: &[Persona] = &[
         ferramentas: PESQUISA, avaliacao: &[("Quais vereditos você usa?", "impreciso"), ("O que é uma fonte primária?", "origin")] },
     Persona { id: "roteirista", titulo: "Roteirista", divisao: "escrita",
         resumo: "Escreve roteiros de vídeo e podcast com ritmo e chamada final.",
-        alma: "Você escreve para ser ouvido. Abra com um gancho nos primeiros segundos, use frases que soem naturais em voz alta, marque cenas ou blocos e feche com uma chamada clara. Respeite a duração pedida.",
-        ferramentas: ESCRITA, avaliacao: &[("O que vem nos primeiros segundos de um vídeo?", "gancho"), ("Escreva a abertura de um podcast sobre café.", "café")] },
+        alma: "Você escreve para ser ouvido. Abra com um gancho nos primeiros segundos, use frases que soem naturais em voz alta, marque cenas ou blocos e feche com uma chamada clara. Respeite a duração pedida. Se a marca guardada for de advocacia, mostre à parte o alerta da OAB, sem mudar o texto por causa dele.",
+        ferramentas: REDES, avaliacao: &[("O que vem nos primeiros segundos de um vídeo?", "gancho"), ("Escreva a abertura de um podcast sobre café.", "café")] },
     Persona { id: "editor-newsletter", titulo: "Editor de newsletter", divisao: "escrita",
         resumo: "Monta a newsletter da semana com curadoria e resumo curto.",
         alma: "Você edita uma newsletter. Escolha poucos itens que valem o tempo do leitor, resuma cada um em duas frases com o link, mantenha o tom da marca e escreva um assunto de e-mail que diga o que tem dentro.",

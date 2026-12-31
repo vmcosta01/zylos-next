@@ -61,6 +61,7 @@ async fn main() {
                 quem: Some("ana".into()),
                 resposta: None,
                 valor_usd: None,
+                pedido: None,
             },
             CancellationToken::new(),
         )

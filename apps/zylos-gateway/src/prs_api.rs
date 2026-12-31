@@ -50,6 +50,31 @@ pub fn ler_segredo_janela() {
     let _ = SEGREDO_JANELA.set(segredo);
 }
 
+/// O acesso ao GitHub só da fila de PRs, da trilha D e da porta do GitHub (`None` = não há).
+static ACESSO_PROPRIO: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+
+/// Defeito 107: lê `ZYLOS_PRS_GITHUB_TOKEN` uma vez e apaga a variável do ambiente, para as
+/// ferramentas dos agentes e os processos filhos não a verem. O `main` chama junto com
+/// [`ler_segredo_janela`].
+pub fn ler_acesso_ao_github() {
+    let t = arquivo::acesso_proprio(&|k| std::env::var(k).ok());
+    std::env::remove_var(arquivo::VAR_ACESSO_PROPRIO);
+    let _ = ACESSO_PROPRIO.set(t);
+}
+
+pub(crate) fn acesso_proprio() -> Option<&'static str> {
+    ACESSO_PROPRIO.get().and_then(|s| s.as_deref())
+}
+
+/// O acesso de quem abre e mescla PR em nome do zylos: o próprio ou, sem ele, o comum.
+pub(crate) fn token_github() -> Option<String> {
+    acesso_proprio()
+        .map(str::to_string)
+        .or_else(|| arquivo::token(&|k| std::env::var(k).ok()))
+}
+
+const FALTA_TOKEN: &str = "defina ZYLOS_PRS_GITHUB_TOKEN com um token do GitHub";
+
 fn segredo_janela() -> Option<&'static str> {
     SEGREDO_JANELA.get().and_then(|s| s.as_deref())
 }
@@ -63,13 +88,8 @@ pub fn forja_e_git() -> Option<Result<(zylos_prs::forja::Github, zylos_prs::git:
         Ok(c) => c,
         Err(e) => return Some(Err(e)),
     };
-    let token = match arquivo::token(&|k| std::env::var(k).ok()) {
-        Some(t) => t,
-        None => {
-            return Some(Err(
-                "defina ZYLOS_GITHUB_TOKEN com um token do GitHub".to_string()
-            ))
-        }
+    let Some(token) = token_github() else {
+        return Some(Err(FALTA_TOKEN.to_string()));
     };
     Some(arquivo::montar(&cfg, &g.pasta, &token))
 }
@@ -94,22 +114,40 @@ pub fn do_ambiente() -> Option<Arc<PrsGateway>> {
         .then(|| Arc::new(PrsGateway { pasta }))
 }
 
+/// O intervalo da rodada automática: `None` com a fila sem configuração, com
+/// `ZYLOS_PRS_INTERVALO_MIN` faltando ou abaixo do mínimo de 5 minutos.
+pub fn intervalo_automatico() -> Option<Duration> {
+    do_ambiente()?;
+    let valor = std::env::var("ZYLOS_PRS_INTERVALO_MIN").ok()?;
+    let minutos = valor.trim().parse::<u64>().ok().filter(|m| *m >= 5)?;
+    Some(Duration::from_secs(minutos * 60))
+}
+
 /// Rodada em segundo plano a cada `ZYLOS_PRS_INTERVALO_MIN` minutos (mínimo 5).
 pub fn ligar_laco(g: Arc<PrsGateway>) {
-    let Ok(valor) = std::env::var("ZYLOS_PRS_INTERVALO_MIN") else {
-        return;
-    };
-    let Some(minutos) = valor.trim().parse::<u64>().ok().filter(|m| *m >= 5) else {
-        tracing::warn!(valor = %valor, "fila de PRs: ZYLOS_PRS_INTERVALO_MIN precisa ser 5 ou mais; rodada automática desligada");
+    let Some(intervalo) = intervalo_automatico() else {
+        if let Ok(valor) = std::env::var("ZYLOS_PRS_INTERVALO_MIN") {
+            tracing::warn!(valor = %valor, "fila de PRs: ZYLOS_PRS_INTERVALO_MIN precisa ser 5 ou mais; rodada automática desligada");
+        }
         return;
     };
     let Ok(h) = tokio::runtime::Handle::try_current() else {
         tracing::warn!("fila de PRs: sem runtime do tokio; rodada automática desligada");
         return;
     };
-    tracing::info!(minutos, "fila de PRs: rodada automática ligada");
+    tracing::info!(
+        minutos = intervalo.as_secs() / 60,
+        "fila de PRs: rodada automática ligada"
+    );
     h.spawn(async move {
-        let mut t = tokio::time::interval(Duration::from_secs(minutos * 60));
+        crate::saude::anotar_verificacao(
+            crate::saude::FILA_PRS,
+            zylos_sentinel::marcador::Estado::NaoVerificou {
+                motivo: "a rodada automática ainda não aconteceu desde que o zylos ligou"
+                    .to_string(),
+            },
+        );
+        let mut t = tokio::time::interval(intervalo);
         t.tick().await;
         loop {
             t.tick().await;
@@ -117,10 +155,20 @@ pub fn ligar_laco(g: Arc<PrsGateway>) {
                 tracing::info!("fila de PRs: rodada automática pulada, outra está em curso");
                 continue;
             };
-            if let Err(e) = rodada(&g, false).await {
-                let e = zylos_prs::seguranca::mascarar(&e, &[]);
-                tracing::warn!(erro = %e, "fila de PRs: rodada falhou");
-                crate::canais_api::avisar(&format!("A fila de PRs não rodou: {e}")).await;
+            match rodada(&g, false).await {
+                Ok(_) => crate::saude::anotar_verificacao(
+                    crate::saude::FILA_PRS,
+                    zylos_sentinel::marcador::Estado::Verificou { ok: true },
+                ),
+                Err(e) => {
+                    let e = zylos_prs::seguranca::mascarar(&e, &[]);
+                    tracing::warn!(erro = %e, "fila de PRs: rodada falhou");
+                    crate::canais_api::avisar(&format!("A fila de PRs não rodou: {e}")).await;
+                    crate::saude::anotar_verificacao(
+                        crate::saude::FILA_PRS,
+                        zylos_sentinel::marcador::Estado::NaoVerificou { motivo: e },
+                    );
+                }
             }
         }
     });
@@ -130,8 +178,7 @@ pub fn ligar_laco(g: Arc<PrsGateway>) {
 async fn rodada(g: &PrsGateway, simular: bool) -> Result<Relatorio, String> {
     let mut cfg = arquivo::ler(&g.pasta)?;
     cfg.fila.simular |= simular;
-    let token = arquivo::token(&|k| std::env::var(k).ok())
-        .ok_or("defina ZYLOS_GITHUB_TOKEN com um token do GitHub")?;
+    let token = token_github().ok_or(FALTA_TOKEN)?;
     let (forja, mut repo) = arquivo::montar(&cfg, &g.pasta, &token)?;
     let caminho = g.estado_arq();
     let mut estado = Estado::ler(&caminho).map_err(|e| format!("estado.json: {e}"))?;
@@ -231,8 +278,8 @@ pub async fn sim_por_botao(numero: u64, sha_prefixo: &str, canal: &str) -> Strin
         Ok(c) => c,
         Err(e) => return e,
     };
-    let Some(token) = arquivo::token(&|k| std::env::var(k).ok()) else {
-        return "Falta o token do GitHub (ZYLOS_GITHUB_TOKEN).".into();
+    let Some(token) = token_github() else {
+        return "Falta o token do GitHub (ZYLOS_PRS_GITHUB_TOKEN).".into();
     };
     let forja = match arquivo::montar(&cfg, &g.pasta, &token) {
         Ok((f, _)) => f,

@@ -1,0 +1,32 @@
+[
+ {
+  "acao": "trocar",
+  "trecho": "A multa por atraso é de 20% do valor",
+  "texto": "A multa por atraso é de 5% do valor",
+  "comentario": "20% passa do razoável.\nSugestão: 5%."
+ },
+ {
+  "acao": "trocar",
+  "trecho": "O reajuste é mensal, pelo índice que a contratada escolher.",
+  "texto": "O reajuste é anual, pelo IPCA."
+ },
+ {
+  "acao": "trocar",
+  "trecho": "A multa da cláusula 3.1 não se soma a perdas e danos.",
+  "texto": "A multa da cláusula 3.1 se soma a perdas e danos, até o teto."
+ },
+ {
+  "acao": "trocar",
+  "trecho": "serviços de manutenção",
+  "texto": "serviços de manutenção predial"
+ },
+ {
+  "acao": "excluir",
+  "trecho": "software de terceiros"
+ },
+ {
+  "acao": "incluir",
+  "trecho": "O foro é o da comarca",
+  "texto": "As partes tentam acordo antes.\nPrazo do acordo: 15 dias."
+ }
+]

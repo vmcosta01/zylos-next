@@ -18,6 +18,10 @@
 //!   **apenas crido** (estava no evento a que a declaração se refere), que nunca é gravado:
 //!   é calculado na hora da consulta.
 
+pub mod ligacoes;
+mod quadro;
+pub mod resumo;
+
 use std::collections::HashSet;
 use std::path::Path;
 
@@ -51,6 +55,16 @@ CREATE TABLE IF NOT EXISTS declaracoes (
     refere_se_a TEXT,
     trecho TEXT NOT NULL,
     pagina INTEGER
+);
+CREATE TABLE IF NOT EXISTS conclusoes (
+    id TEXT PRIMARY KEY,
+    texto TEXT NOT NULL,
+    a_rever TEXT
+);
+CREATE TABLE IF NOT EXISTS conclusao_apoios (
+    conclusao_id TEXT NOT NULL REFERENCES conclusoes(id),
+    declaracao_id TEXT NOT NULL REFERENCES declaracoes(id),
+    PRIMARY KEY (conclusao_id, declaracao_id)
 );
 CREATE TABLE IF NOT EXISTS arestas (
     id INTEGER PRIMARY KEY,
@@ -86,6 +100,8 @@ pub struct Lote {
     pub participacoes: Vec<Participacao>,
     #[serde(default)]
     pub sabia_de: Vec<SabiaDe>,
+    #[serde(default)]
+    pub conclusoes: Vec<Conclusao>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
@@ -285,6 +301,24 @@ fn canonico(s: &str) -> Option<String> {
     })
 }
 
+/// Uma conclusão do lote: o que se concluiu e em quais declarações se apoia.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct Conclusao {
+    pub id: String,
+    pub texto: String,
+    #[serde(default)]
+    pub apoios: Vec<String>,
+}
+
+/// Uma conclusão vista: texto, apoios e o aviso de rever, se houver.
+#[derive(Debug, Clone, Serialize)]
+pub struct ConclusaoVista {
+    pub id: String,
+    pub texto: String,
+    pub apoios: Vec<String>,
+    pub a_rever: Option<String>,
+}
+
 /// O valor aparece no trecho? Compara com cada janela de palavras do trecho (até
 /// max(8, palavras do valor)), já normalizadas: "R$ 1.000" casa com "a quantia de R$ 1.000,00".
 pub fn valor_no_trecho(valor: &str, trecho: &str) -> bool {
@@ -327,6 +361,7 @@ impl Caso {
         db.pragma_update(None, "foreign_keys", "ON")?;
         db.busy_timeout(std::time::Duration::from_secs(5))?;
         db.execute_batch(ESQUEMA)?;
+        db.execute_batch(quadro::ESQUEMA)?;
         Ok(Self { db })
     }
 
@@ -468,6 +503,60 @@ impl Caso {
                 params![p.pessoa_id, p.evento_id, lote.fonte.id],
             )?;
         }
+        for c in &lote.conclusoes {
+            if c.apoios.is_empty() {
+                r.recusadas
+                    .push((c.id.clone(), "conclusão sem apoio".into()));
+                continue;
+            }
+            let mut apoio_falta = None;
+            for apoio in &c.apoios {
+                let existe: Option<String> = self
+                    .db
+                    .query_row("SELECT id FROM declaracoes WHERE id = ?1", [apoio], |row| {
+                        row.get(0)
+                    })
+                    .optional()?;
+                if existe.is_none() {
+                    apoio_falta = Some(apoio.clone());
+                    break;
+                }
+            }
+            if let Some(apoio) = apoio_falta {
+                r.recusadas
+                    .push((c.id.clone(), format!("apoio '{apoio}' não existe")));
+                continue;
+            }
+            let mut apoios = c.apoios.clone();
+            apoios.sort();
+            apoios.dedup();
+            // Reler o mesmo lote não conta como revisão: o aviso só sai se algo mudou.
+            if self
+                .conclusoes()?
+                .iter()
+                .any(|v| v.id == c.id && v.texto == c.texto && v.apoios == apoios)
+            {
+                r.gravadas.push(c.id.clone());
+                continue;
+            }
+            self.db.execute(
+                "INSERT INTO conclusoes (id, texto, a_rever) VALUES (?1, ?2, NULL)
+                 ON CONFLICT(id) DO UPDATE SET texto = excluded.texto, a_rever = NULL",
+                params![c.id, c.texto],
+            )?;
+            self.db.execute(
+                "DELETE FROM conclusao_apoios WHERE conclusao_id = ?1",
+                [&c.id],
+            )?;
+            for apoio in &apoios {
+                self.db.execute(
+                    "INSERT INTO conclusao_apoios (conclusao_id, declaracao_id)
+                     VALUES (?1, ?2)",
+                    params![c.id, apoio],
+                )?;
+            }
+            r.gravadas.push(c.id.clone());
+        }
         for s in &lote.sabia_de {
             let id = format!("sabia:{}:{}", s.pessoa_id, s.declaracao_id);
             let Some(nome) = self.nome_da_pessoa(&s.pessoa_id)? else {
@@ -515,6 +604,111 @@ impl Caso {
               AND a.id < b.id",
             [],
         )?)
+    }
+
+    /// Corrige o valor de uma declaração e avisa as conclusões que se apoiavam nela.
+    pub fn corrigir(
+        &mut self,
+        declaracao: &str,
+        valor: &str,
+        trecho: &str,
+        motivo: &str,
+    ) -> Result<Vec<ConclusaoVista>, ErroCaso> {
+        if motivo.trim().is_empty() {
+            return Err(ErroCaso::Contrato(
+                "motivo da correção é obrigatório".into(),
+            ));
+        }
+        if !valor_no_trecho(valor, trecho) {
+            return Err(ErroCaso::Contrato(
+                "o valor não aparece no trecho citado".into(),
+            ));
+        }
+        let atual: Option<(String, String)> = self
+            .db
+            .query_row(
+                "SELECT valor, valor_normalizado FROM declaracoes WHERE id = ?1",
+                [declaracao],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let Some((valor_antigo, norm_antigo)) = atual else {
+            return Err(ErroCaso::Contrato(format!(
+                "declaração '{declaracao}' não existe"
+            )));
+        };
+        let norm_novo = valor_normalizado(valor);
+        let tx = self.db.transaction()?;
+        tx.execute(
+            "UPDATE declaracoes SET valor = ?2, valor_normalizado = ?3, trecho = ?4
+             WHERE id = ?1",
+            params![declaracao, valor, norm_novo, trecho],
+        )?;
+        if norm_antigo == norm_novo {
+            tx.commit()?;
+            return Ok(Vec::new());
+        }
+        let aviso = format!("{declaracao} mudou de \"{valor_antigo}\" para \"{valor}\": {motivo}");
+        tx.execute(
+            "UPDATE conclusoes SET a_rever = ?2
+             WHERE id IN (SELECT conclusao_id FROM conclusao_apoios
+                          WHERE declaracao_id = ?1)",
+            params![declaracao, aviso],
+        )?;
+        // A contradição que a correção desfez volta se outra correção a refizer; a que a pessoa
+        // desfez à mão continua desfeita.
+        tx.execute(
+            "UPDATE arestas SET
+               invalida_em = CASE WHEN difere THEN NULL ELSE datetime('now') END,
+               motivo = CASE WHEN difere THEN NULL ELSE 'corrigida: ' || ?2 END
+             FROM (SELECT e.id AS aresta, a.valor_normalizado <> b.valor_normalizado AS difere
+                   FROM arestas e JOIN declaracoes a ON a.id = e.origem
+                                  JOIN declaracoes b ON b.id = e.alvo
+                   WHERE e.tipo = 'contradiz' AND ?1 IN (e.origem, e.alvo)) AS par
+             WHERE id = par.aresta
+               AND (invalida_em IS NULL OR motivo LIKE 'corrigida: %')",
+            params![declaracao, motivo],
+        )?;
+        tx.commit()?;
+        self.varrer_contradicoes()?;
+        let mut ligadas = self.conclusoes()?;
+        ligadas.retain(|c| c.apoios.iter().any(|a| a == declaracao));
+        Ok(ligadas)
+    }
+
+    /// A conclusão foi revista e continua valendo. `false` quando não havia o que rever.
+    pub fn revisar(&self, conclusao: &str) -> Result<bool, ErroCaso> {
+        Ok(self.db.execute(
+            "UPDATE conclusoes SET a_rever = NULL WHERE id = ?1 AND a_rever IS NOT NULL",
+            [conclusao],
+        )? == 1)
+    }
+
+    /// As conclusões gravadas, com apoios e aviso de rever.
+    pub fn conclusoes(&self) -> Result<Vec<ConclusaoVista>, ErroCaso> {
+        let mut st = self
+            .db
+            .prepare("SELECT c.id, c.texto, c.a_rever FROM conclusoes c ORDER BY c.id")?;
+        let mut apoios = self.db.prepare(
+            "SELECT declaracao_id FROM conclusao_apoios
+             WHERE conclusao_id = ?1 ORDER BY declaracao_id",
+        )?;
+        let mut v = st
+            .query_map([], |r| {
+                Ok(ConclusaoVista {
+                    id: r.get(0)?,
+                    texto: r.get(1)?,
+                    a_rever: r.get(2)?,
+                    apoios: Vec::new(),
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        for c in &mut v {
+            c.apoios = apoios
+                .query_map([&c.id], |r| r.get(0))?
+                .collect::<Result<_, _>>()?;
+        }
+        Ok(v)
     }
 
     /// As contradições vivas de uma chave (ou de todas).
@@ -757,6 +951,51 @@ mod tests {
             c.quem_sabia("d2")?.confirmados,
             [("ana".to_string(), "2026-01-05".to_string())]
         );
+        Ok(())
+    }
+
+    /// 96.9: a conclusão ligada ao fato corrigido fica a rever; a outra não.
+    #[test]
+    fn fato_corrigido_marca_so_a_conclusao_ligada() -> Result<(), ErroCaso> {
+        let mut c = caso()?;
+        c.ingerir(&lote(LOTE))?;
+        let conclusoes = r#"{"fonte": {"id": "f1", "data": "2026-03-01"}, "conclusoes": [
+            {"id": "c1", "texto": "cabe cobrar mil", "apoios": ["d1"]},
+            {"id": "c2", "texto": "houve proposta maior", "apoios": ["d2"]},
+            {"id": "c3", "texto": "solta"},
+            {"id": "c4", "texto": "x", "apoios": ["nao-existe"]}]}"#;
+        let r = c.ingerir(&lote(conclusoes))?;
+        assert_eq!(r.gravadas, ["c1", "c2"]);
+        assert_eq!(r.recusadas.len(), 2);
+
+        // Mesmo valor escrito de outro jeito não muda o fato.
+        assert!(c
+            .corrigir("d1", "1 mil reais", "foi 1 mil reais", "grafia")?
+            .is_empty());
+        assert!(c.corrigir("d1", "R$ 9", "foi mil", "engano").is_err());
+        assert!(c.corrigir("d1", "R$ 9", "foi R$ 9", " ").is_err());
+
+        let ligadas = c.corrigir("d1", "2 mil reais", "eram 2 mil reais", "leitura errada")?;
+        assert_eq!(ligadas.len(), 1);
+        assert_eq!(ligadas[0].id, "c1");
+        assert!(ligadas[0]
+            .a_rever
+            .as_deref()
+            .is_some_and(|m| m.contains("leitura errada")));
+        assert!(c.conclusoes()?[1].a_rever.is_none());
+        // d1 e d2 passaram a concordar; se d1 voltar a diferir, a contradição volta.
+        assert!(c.contradicoes(None)?.is_empty());
+        c.corrigir("d1", "R$ 3.000", "eram R$ 3.000", "conferido")?;
+        assert_eq!(c.contradicoes(None)?.len(), 1);
+
+        // Reler o mesmo lote não tira o aviso; rever tira, e mudar o texto também.
+        c.ingerir(&lote(conclusoes))?;
+        assert!(c.conclusoes()?[0].a_rever.is_some());
+        assert!(c.revisar("c1")?);
+        assert!(!c.revisar("c1")?);
+        c.corrigir("d1", "R$ 4.000", "eram R$ 4.000", "outra vez")?;
+        c.ingerir(&lote(&conclusoes.replace("cobrar mil", "cobrar 4 mil")))?;
+        assert!(c.conclusoes()?[0].a_rever.is_none());
         Ok(())
     }
 

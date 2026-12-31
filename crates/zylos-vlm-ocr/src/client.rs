@@ -96,7 +96,6 @@ impl VlmOcrClient {
 
     /// Send an OCR request with retry logic
     pub async fn ocr(&self, request: OcrRequest) -> OcrResult<OcrResponse> {
-        let mut _last_err = None;
         for attempt in 0..=self.config.max_retries {
             if attempt > 0 {
                 tokio::time::sleep(Duration::from_millis(500 * attempt as u64)).await;
@@ -105,7 +104,9 @@ impl VlmOcrClient {
                 Ok(resp) => return Ok(resp),
                 Err(e) => {
                     tracing::warn!("OCR attempt {} failed: {}", attempt + 1, e);
-                    _last_err = Some(e);
+                    if definitivo(&e) {
+                        return Err(e);
+                    }
                 }
             }
         }
@@ -162,9 +163,48 @@ impl VlmOcrClient {
     }
 }
 
+/// O serviço recusou de vez (permissão, pedido errado, falta de saldo): repetir não muda nada.
+fn definitivo(e: &OcrError) -> bool {
+    let OcrError::ServiceError { status, message } = e else {
+        return false;
+    };
+    match status {
+        408 => false,
+        429 => {
+            let m = message.to_lowercase();
+            ["insufficient_quota", "quota exceeded", "billing"]
+                .iter()
+                .any(|t| m.contains(t))
+        }
+        _ => (400..500).contains(status),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 96.7: só repete o que pode dar certo na próxima vez.
+    #[test]
+    fn erro_definitivo_nao_repete() {
+        let servico = |status, message: &str| OcrError::ServiceError {
+            status,
+            message: message.into(),
+        };
+        for (erro, esperado) in [
+            (servico(400, ""), true),
+            (servico(401, ""), true),
+            (servico(402, "sem saldo"), true),
+            (servico(429, "{\"code\":\"insufficient_quota\"}"), true),
+            (servico(429, "devagar"), false),
+            (servico(408, ""), false),
+            (servico(503, ""), false),
+            (OcrError::Network("nome não resolvido".into()), false),
+            (OcrError::ParseError("x".into()), false),
+        ] {
+            assert_eq!(definitivo(&erro), esperado, "{erro}");
+        }
+    }
 
     #[test]
     fn test_default_config() {

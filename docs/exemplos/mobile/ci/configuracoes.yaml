@@ -9,7 +9,8 @@ passos:
   - captura: inicio
   - deslizar_ate: {texto: About emulated device, direcao: cima, vezes: 10}
   - tocar: About emulated device
-  - ver: {texto: Android version, segundos: 10}
+  - esperar: {texto: Device name, segundos: 10}
+  - deslizar_ate: {texto: Android version, direcao: cima, vezes: 5}
   - captura: sobre
   - tecla: voltar
   - deslizar_ate: {texto: Network & internet, direcao: baixo, vezes: 10}

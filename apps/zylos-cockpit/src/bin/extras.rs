@@ -9,8 +9,10 @@
 
 use leptos::prelude::*;
 use wasm_bindgen::prelude::*;
+use wasm_bindgen::JsCast;
 
 use zylos_cockpit::components::analytics_panel::AnalyticsPanel;
+use zylos_cockpit::components::telas_do_chat;
 use zylos_cockpit::components::{
     provide_theme, provide_toast_store, AgentAvatarsGrid, AgentAwarenessPanel, ApisOpenApiPanel,
     ChannelPanel, CollabPanel, EmployeeGovernancePanel, EvidenceLedgerPanel, FederationDashboard,
@@ -49,7 +51,20 @@ fn panel_for(key: &str) -> AnyView {
         return view! { <zylos_cockpit::components::planilha_grade::PlanilhasDoProjeto projeto=projeto /> }
             .into_any();
     }
+    // 31.10 e 31.11: as outras abas do projeto aberto.
+    if let Some(projeto) = key.strip_prefix("biblioteca:") {
+        let projeto = projeto.to_string();
+        return view! { <zylos_cockpit::components::projeto_biblioteca::BibliotecaDoProjeto projeto=projeto /> }
+            .into_any();
+    }
+    if let Some(projeto) = key.strip_prefix("agendadas:") {
+        let projeto = projeto.to_string();
+        return view! { <zylos_cockpit::components::projeto_agendadas::AgendadasDoProjeto projeto=projeto /> }
+            .into_any();
+    }
     match key {
+        // 31.13: o formulário de projeto novo, montado pela aba Projetos.
+        "projeto-novo" => view! { <zylos_cockpit::components::projeto_novo::NovoProjeto /> }.into_any(),
         // F47.7 e F47.2: "Meu mês" e o mapa do que automatizar, montados pela aba Análises.
         // F47.9: artefato instalado como app, montado pelo `main` do cockpit.
         "app-artefato" => view! { <zylos_cockpit::components::app_artefato::AppArtefato /> }.into_any(),
@@ -73,9 +88,36 @@ fn panel_for(key: &str) -> AnyView {
         // Modelo padrão das preferências, com a carta de despedida (F47.4): fora do módulo
         // principal pelo limite de 1 MB.
         "modelo-padrao" => view! { <zylos_cockpit::components::configuracao::ModeloPadrao /> }.into_any(),
+        // Ajustes automáticos e limites de uso das preferências (F45.13, F16).
+        "config-ajustes" => view! { <zylos_cockpit::components::ajustes_automaticos::AjustesAutomaticos /> }.into_any(),
+        "config-recursos" => view! { <zylos_cockpit::components::recursos_desligados::RecursosDesligados /> }.into_any(),
+        // F87: a seção da extensão nas Preferências (fora do módulo principal pelo limite de 1 MB).
+        "config-extensao" => view! { <zylos_cockpit::components::extensao_painel::ExtensaoDoNavegador /> }.into_any(),
+        // F32.14: o login de um site que a pessoa dá a um bot.
+        "config-logins" => view! { <zylos_cockpit::components::logins_painel::LoginsDosBots /> }.into_any(),
+        "config-cotas" => view! { <zylos_cockpit::components::cotas_painel::PainelCotas /> }.into_any(),
+        // F49.20: escolher a forma e a cor do robô de cada bot.
+        // Logs do desktop da aba Logs: fora do módulo principal pelo limite de 1 MB (lote 81).
+        "logs-do-app" => view! { <zylos_cockpit::components::logs_do_app::LogsDoApp /> }.into_any(),
+        "config-robos" => view! { <zylos_cockpit::components::robos_painel::RobosDosBots /> }.into_any(),
         "config-mods" => view! { <zylos_cockpit::components::mods_painel::ConfigMods /> }.into_any(),
+        // Busca na web e execução de código das preferências: fora do módulo principal pelo
+        // limite de 1 MB (lotes 68 e 69).
+        "config-busca" => view! { <zylos_cockpit::components::configuracao::ConfigBusca /> }.into_any(),
+        "config-executores" => view! { <zylos_cockpit::components::configuracao::ConfigExecutores /> }.into_any(),
+        // Preferências que só existem no programa instalado: fora do principal pelo limite de 1 MB.
+        "config-desktop" => view! { <zylos_cockpit::components::preferencias::PreferenciasDoDesktop /> }.into_any(),
         // Fora do módulo principal pelo limite de 1 MB (lote 48).
         "config-ganchos" => view! { <zylos_cockpit::components::ganchos_painel::ConfigGanchos /> }.into_any(),
+        // F85.6: prazos, publicações novas e processos parados.
+        "tab-painel-dia" => view! {
+            <div class="tab-panel tab-panel-dia">
+                <zylos_cockpit::components::painel_dia::PainelDia />
+            </div>
+        }
+        .into_any(),
+        "config-gatilhos" => view! { <zylos_cockpit::components::gatilhos_painel::ConfigGatilhos /> }.into_any(),
+        "config-desempenho" => view! { <zylos_cockpit::components::desempenho_painel::ConfigDesempenho /> }.into_any(),
         "tab-tasks" => view! {
             <div class="tab-panel tab-panel-tasks">
                 <TasksDag />
@@ -103,15 +145,38 @@ fn panel_for(key: &str) -> AnyView {
             </div>
         }
         .into_any(),
+        "tab-caderno" if zylos_cockpit::nativo::no_celular() => view! {
+            <div class="tab-panel tab-panel-caderno">
+                <zylos_cockpit::components::caderno_panel::CadernoNoCelular />
+            </div>
+        }
+        .into_any(),
+        "tab-caderno" => view! {
+            <div class="tab-panel tab-panel-caderno">
+                <zylos_cockpit::components::caderno_panel::PainelCaderno />
+            </div>
+        }
+        .into_any(),
         "tab-documentos" => view! {
             <div class="tab-panel tab-panel-documentos">
                 <zylos_cockpit::components::documentos_panel::PainelDocumentos />
+                <zylos_cockpit::components::gravador::GravadorDeTela />
             </div>
         }
         .into_any(),
         "tab-avaliacoes" => view! {
             <div class="tab-panel tab-panel-avaliacoes">
                 <zylos_cockpit::components::avaliacoes_panel::PainelAvaliacoes />
+            </div>
+        }
+        .into_any(),
+        // Montado pelo app principal, em qualquer aba, enquanto houver petição sem confirmação.
+        "aviso-peticoes" => {
+            view! { <zylos_cockpit::components::protocolos_aviso::AvisoNaoConfirmado /> }.into_any()
+        }
+        "tab-peticoes" => view! {
+            <div class="tab-panel tab-panel-peticoes">
+                <zylos_cockpit::components::protocolos_panel::PainelProtocolos />
             </div>
         }
         .into_any(),
@@ -131,6 +196,9 @@ fn panel_for(key: &str) -> AnyView {
         "tab-goals" => view! {
             <div class="tab-panel tab-panel-goals">
                 <GoalsPanel />
+                // F34.22 e F34.11: plano forte com execução barata, e o conselho de modelos.
+                <zylos_cockpit::components::plano_forte::PlanoForte />
+                <zylos_cockpit::components::conselho::Conselho />
             </div>
         }
         .into_any(),
@@ -149,6 +217,7 @@ fn panel_for(key: &str) -> AnyView {
         "tab-sentinel" => view! {
             <div class="tab-panel tab-panel-sentinel">
                 <SentinelPanel />
+                <zylos_cockpit::components::fila_rastro::FilaRastro />
             </div>
         }
         .into_any(),
@@ -257,6 +326,19 @@ fn panel_for(key: &str) -> AnyView {
         </div>
         }
         .into_any(),
+        // Primeira abertura no celular e a folha do PIN, montadas por `PartidaCelular`.
+        "celular-primeira" => {
+            view! { <zylos_cockpit::components::celular_primeira::PrimeiraTela /> }.into_any()
+        }
+        "celular-confirmar" => {
+            view! { <zylos_cockpit::components::celular_primeira::FolhaConfirmar /> }.into_any()
+        }
+        "celular-controle" => view! {
+        <div class="tab-panel tab-panel-celular">
+        <zylos_cockpit::components::celular_controle::CelularControle />
+        </div>
+        }
+        .into_any(),
         "tab-phone-relay" => view! {
         <div class="tab-panel tab-panel-phone-relay">
         <PhoneRelayPanel />
@@ -265,7 +347,9 @@ fn panel_for(key: &str) -> AnyView {
         .into_any(),
         "tab-integrations" => view! {
         <div class="tab-panel tab-panel-integrations">
+        <zylos_cockpit::components::conectores_painel::PainelConectores />
         <IntegrationsPanel />
+        <zylos_cockpit::components::composio_painel::PainelComposio />
         <ApisOpenApiPanel />
         </div>
         }
@@ -322,12 +406,20 @@ pub struct ExtraHandle {
 pub fn mount_extra(key: &str, parent: web_sys::HtmlElement) -> ExtraHandle {
     console_error_panic_hook::set_once();
     let key = key.to_string();
+    // F85.8: a tela ao vivo lê o programa no elemento que a conversa guarda para ela.
+    let lugar = (key == telas_do_chat::CHAVE)
+        .then(|| parent.closest("[data-bot]").ok().flatten())
+        .flatten()
+        .and_then(|l| l.dyn_into::<web_sys::HtmlElement>().ok());
     let handle = leptos::mount::mount_to(parent, move || {
         let _ = provide_theme();
         let _ = provide_toast_store();
         let _ = provide_i18n(Locale::salvo());
         view! {
-            {panel_for(&key)}
+            {match lugar {
+                Some(l) => zylos_cockpit::components::tela_viva::tela_do_lugar(l),
+                None => panel_for(&key),
+            }}
             <ToastContainer />
         }
     });

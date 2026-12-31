@@ -5,6 +5,7 @@
 //! pessoa, pergunta no terminal (aprovar? qual a resposta?). Fora de um terminal, imprime o
 //! comando `bot decidir` / `bot responder` e sai com código 2.
 
+use crate::http::Falar;
 use std::io::{BufRead, Write};
 use std::time::Duration;
 
@@ -128,9 +129,8 @@ pub async fn executar(
     let r = c
         .post(url(base, &format!("bots/{bot}/executar")))
         .json(&corpo)
-        .send()
-        .await
-        .context("não deu para falar com o gateway")?;
+        .falar()
+        .await?;
     let v = ler(r).await?;
     let id = v["execucao_id"]
         .as_str()
@@ -145,7 +145,8 @@ pub async fn executar(
     }
     let mut vistas = 0usize;
     loop {
-        let e = ler(c.get(url(base, &format!("execucoes/{id}"))).send().await?).await?;
+        let e = ler(crate::http::acompanhar(&c, url(base, &format!("execucoes/{id}")), &id).await?)
+            .await?;
         let msgs = e["mensagens"].as_array().cloned().unwrap_or_default();
         if !json_saida {
             for m in msgs.iter().skip(vistas) {
@@ -176,18 +177,33 @@ pub async fn executar(
                 }
                 return Ok(());
             }
-            "aguardando_aprovacao" => esperar_pessoa(base, &id, &e, true).await?,
+            // "travada" (F72.2): o livro não anotou uma ação; a pessoa manda tentar ou encerra.
+            "aguardando_aprovacao" | "travada" => esperar_pessoa(base, &id, &e, true).await?,
             "aguardando_resposta" => esperar_pessoa(base, &id, &e, false).await?,
             _ => tokio::time::sleep(INTERVALO).await,
         }
     }
 }
 
+/// As ações que a pessoa decide: as pendentes ou, numa execução travada (F72.2), a que ficou
+/// sem anotação.
+pub(crate) fn a_decidir(e: &Value) -> Vec<Value> {
+    if e["trava"]["chamada"].is_object() {
+        return vec![e["trava"]["chamada"].clone()];
+    }
+    e["pendentes"].as_array().cloned().unwrap_or_default()
+}
+
 /// Pergunta no terminal (ou explica como seguir, se não há terminal) e manda a decisão.
 async fn esperar_pessoa(base: &str, id: &str, e: &Value, aprovacao: bool) -> Result<()> {
-    let pend = e["pendentes"].as_array().cloned().unwrap_or_default();
+    let pend = a_decidir(e);
     let terminal = crate::pergunta::ha_tela();
     if aprovacao {
+        if e["trava"].is_object() {
+            if let Some(por_que) = e["pedido"]["detalhe"].as_str() {
+                eprintln!("\n{}", tela::limpar(por_que));
+            }
+        }
         for c in &pend {
             eprintln!(
                 "\nO agente quer usar {} com {}",
@@ -233,9 +249,8 @@ pub async fn trocar_modo(base: &str, id: &str, modo: &str) -> Result<()> {
     let r = cliente()?
         .post(url(base, &format!("execucoes/{id}/modo")))
         .json(&json!({ "modo": modo }))
-        .send()
-        .await
-        .context("não deu para falar com o gateway")?;
+        .falar()
+        .await?;
     let v = ler(r).await?;
     eprintln!(
         "modo agora: {} ({})",
@@ -253,9 +268,8 @@ pub async fn decidir(base: &str, id: &str, aprovar: bool, motivo: Option<String>
     let r = cliente()?
         .post(url(base, &format!("execucoes/{id}/decidir")))
         .json(&corpo)
-        .send()
-        .await
-        .context("não deu para falar com o gateway")?;
+        .falar()
+        .await?;
     ler(r).await?;
     eprintln!("{}", if aprovar { "aprovado" } else { "recusado" });
     Ok(())
@@ -265,9 +279,8 @@ pub async fn responder(base: &str, id: &str, resposta: &str) -> Result<()> {
     let r = cliente()?
         .post(url(base, &format!("execucoes/{id}/responder")))
         .json(&json!({ "resposta": resposta }))
-        .send()
-        .await
-        .context("não deu para falar com o gateway")?;
+        .falar()
+        .await?;
     ler(r).await?;
     eprintln!("resposta enviada");
     Ok(())

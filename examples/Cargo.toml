@@ -16,8 +16,12 @@ zylos-rag = { workspace = true }
 zylos-fluxos = { workspace = true }
 zylos-evolucao = { workspace = true }
 zylos-avaliacao = { path = "../crates/zylos-avaliacao" }
+zylos-cerebro = { workspace = true }
+zylos-empresa = { workspace = true }
+zylos-regua-cerebro = { path = "../crates/zylos-regua-cerebro" }
 serde = { workspace = true }
 zylos-gateway = { path = "../apps/zylos-gateway" }
+parquet = { version = "58.1", default-features = false, features = ["snap", "zstd"] }
 tokio = { workspace = true, features = ["full"] }
 tokio-util = "0.7"
 async-trait = "0.1"
@@ -81,6 +85,7 @@ path = "11_codigo_modo.rs"
 workspace = true
 
 [dev-dependencies]
+chrono = { workspace = true }
 toml = "0.8"
 
 [[example]]
@@ -110,6 +115,11 @@ path = "13_revisor_de_aprovacoes.rs"
 [[example]]
 name = "14_coordenador_de_projeto"
 path = "14_coordenador_de_projeto.rs"
+
+[[example]]
+name = "26_coordenador_tres_bracos"
+path = "26_coordenador_tres_bracos.rs"
+test = true
 
 [[example]]
 name = "15_ablacoes"
@@ -158,3 +168,15 @@ path = "23_harness_minimo.rs"
 [[example]]
 name = "24_f52_ab"
 path = "24_f52_ab.rs"
+
+[[example]]
+name = "25_respostas_ferramentas"
+path = "25_respostas_ferramentas.rs"
+
+[[example]]
+name = "busca_conversas"
+path = "busca_conversas.rs"
+
+[[example]]
+name = "segundo_cerebro"
+path = "segundo_cerebro.rs"

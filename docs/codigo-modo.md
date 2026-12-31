@@ -72,7 +72,8 @@ classificar ou extrair dados em lote. Os modelos permitidos ficam no `bot.toml`:
 
 ```toml bot
 [modelos]
-ajudantes = ["ghostcli/zai-org/GLM-5.3-Flash", "ghostcli/deepseek-ai/DeepSeek-V4.1-Flash-1017"]
+# Os nomes mudam: veja os de hoje com `zylos-cli provedores modelos ghostcli`.
+ajudantes = ["ghostcli/claude-sonnet-5-5"]
 ```
 
 Com isso, o bot ganha a ferramenta `modelo.perguntar { prompt, sistema?, modelo? }`, que
@@ -109,6 +110,17 @@ evidência no livro. No rastro da execução, cada uma vira um passo filho do pa
 (campo `pai`), e o cockpit mostra o código do programa e, abaixo, as chamadas dele. Os
 argumentos bloqueados aparecem redigidos. Se o programa usou a rede, o resultado volta
 marcado como conteúdo externo, como acontece com `web.*`.
+
+### Documento enorme como variável (68.15)
+
+`documentos.ler` chamado direto traz até 11 mil caracteres por vez. De dentro de um programa, traz de uma vez todas as partes pedidas, sem gastar conversa com o texto:
+
+```js
+const t = await zylos.documentos.ler({ caminho: "autos.pdf" });
+return t.split("\n").filter(l => /multa di[áa]ria/i.test(l));
+```
+
+Lê PDF, DOCX, HTML, planilha e texto de até 200 MB. Num PDF, as páginas vêm separadas por `\f`: `t.split("\f")[7]` é a página 8. O que o programa recebeu conta como lido na conferência da resposta (`docs/agente.md`).
 
 ## Como o programa roda
 

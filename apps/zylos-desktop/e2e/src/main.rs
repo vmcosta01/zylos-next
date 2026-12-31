@@ -327,7 +327,8 @@ async fn primeira_vez(
         if !processos::vivo(app_pid) || !gateways.iter().all(|p| processos::vivo(*p)) {
             bail!("fechar a janela derrubou o app ou o gateway");
         }
-        "X escondeu a janela; app e gateway vivos"
+        reabrir_depois_de_fechar_por_fora(app, app_pid, pastas).await?;
+        "X escondeu a janela; app e gateway vivos; depois de um pedido de fechar vindo de fora, abrir de novo trouxe a janela"
     } else {
         "X da janela não conferido (só no Windows)"
     };
@@ -343,6 +344,42 @@ async fn primeira_vez(
     Ok(format!(
         "assistente com o provedor falso, \"Dá 42.\" com matematica.calcular, aprovação pelo cartão, {bandeja}, sair sem gateway sobrando"
     ))
+}
+
+/// Defeito 211: um `taskkill` sem `/F` pede para fechar todas as janelas do app, também as
+/// internas. O app continua vivo, e abri-lo de novo (o atalho do menu Iniciar) traz a janela.
+async fn reabrir_depois_de_fechar_por_fora(app: &Path, pid: u32, pastas: &Pastas) -> Result<()> {
+    let saida = tokio::process::Command::new("taskkill")
+        .args(["/PID", &pid.to_string()])
+        .output()
+        .await
+        .context("taskkill não rodou")?;
+    if !saida.status.success() {
+        bail!(
+            "taskkill recusou: {}",
+            String::from_utf8_lossy(&saida.stderr)
+        );
+    }
+    // O pedido vai para a fila de cada janela: dá tempo de ele ser atendido.
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    if !processos::vivo(pid) {
+        bail!("o pedido de fechar vindo de fora derrubou o app");
+    }
+    let mut segunda = tokio::process::Command::new(app)
+        .envs(pastas.ambiente(&[]))
+        .kill_on_drop(true)
+        .spawn()
+        .context("abrir o app de novo")?;
+    tokio::time::timeout(Duration::from_secs(30), segunda.wait())
+        .await
+        .context("a segunda abertura não terminou")??;
+    esperar_ate(
+        "abrir de novo não trouxe a janela depois de um pedido de fechar vindo de fora",
+        Duration::from_secs(10),
+        Duration::from_millis(100),
+        || janela::visivel(pid) == Some(true),
+    )
+    .await
 }
 
 /// `[aprovacao] sempre = ["matematica.*"]` no `bot.toml`, mantendo o resto.
@@ -854,6 +891,34 @@ fn liberar_computador(arquivo: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Faz o que `zylos-cli politicas aceitar --bot` faria depois de [`liberar_computador`]: a
+/// permissão nova num `bot.toml` já visto para a execução até a pessoa aceitar (F96.3), e
+/// aqui quem aceita é o teste. Sem registro ou sem o bot nele, nada a fazer: na primeira vez
+/// o gateway aceita sozinho.
+fn aceitar_permissao_nova(dados: &Path, bot: &str) -> Result<()> {
+    let registro = dados.join("presenca-politicas.json");
+    let Ok(txt) = std::fs::read_to_string(&registro) else {
+        return Ok(());
+    };
+    let mut mapa: serde_json::Map<String, serde_json::Value> = serde_json::from_str(&txt)
+        .with_context(|| format!("registro ilegível: {}", registro.display()))?;
+    let fim = format!("/{bot}/bot.toml").to_lowercase();
+    for (caminho, campos) in mapa.iter_mut() {
+        if !caminho.replace('\\', "/").to_lowercase().ends_with(&fim) {
+            continue;
+        }
+        let lista = campos
+            .as_array_mut()
+            .with_context(|| format!("campos de {caminho} não são lista"))?;
+        let campo = serde_json::json!("aprovacao.nunca:computador.*");
+        if !lista.contains(&campo) {
+            lista.push(campo);
+        }
+    }
+    std::fs::write(&registro, serde_json::to_string_pretty(&mapa)?)?;
+    Ok(())
+}
+
 /// Os prints que o desktop guardou em `<dados>/computador/<execução>/` nesta corrida: print
 /// sem o nonce dela (de outra corrida, copiado) não conta (CÓRTEX C20).
 fn prints_do_controle(dados: &Path, nonce: &str) -> usize {
@@ -930,6 +995,11 @@ impl GuardaDeAvisos {
                 janela::fechar_janela(h);
                 donos.push(pid);
                 pids.push(pid);
+            } else if processos::nome(pid).as_deref() == Some("windowsterminal") {
+                // O terminal do runner às vezes pula para a frente no meio do cenário. Ele pode
+                // hospedar o próprio job, então só sai da frente, sem fechar.
+                println!("(terminal do runner na frente; minimizando)");
+                janela::minimizar(h);
             }
         }
         pids.sort_unstable();
@@ -1727,7 +1797,8 @@ async fn main() -> Result<()> {
 
                 let r = pastas.bot().and_then(|bot| {
                     ligar_controle(&pastas.dados, &bot)?;
-                    liberar_computador(&pastas.bots.join(&bot).join("bot.toml"))
+                    liberar_computador(&pastas.bots.join(&bot).join("bot.toml"))?;
+                    aceitar_permissao_nova(&pastas.dados, &bot)
                 });
                 let r = match r {
                     Ok(()) => {
@@ -1816,6 +1887,36 @@ mod tests {
         assert!(t.starts_with("# meu bot\nprovedor = \"lmstudio\""));
         assert!(t.contains("nunca = [\"arquivos.*\"]"));
         assert!(t.contains("sempre = [\"matematica.*\"]"));
+    }
+
+    #[test]
+    fn permissao_nova_do_computador_fica_aceita_so_no_bot_certo() {
+        let d = tempfile::tempdir().unwrap();
+        let reg = d.path().join("presenca-politicas.json");
+        std::fs::write(
+            &reg,
+            r#"{"D:\\x/bots\\analista\\bot.toml": ["aprovacao", "permissoes.vistas"],
+                "D:\\x/bots\\outro\\bot.toml": ["permissoes.vistas"]}"#,
+        )
+        .unwrap();
+        aceitar_permissao_nova(d.path(), "analista").unwrap();
+        aceitar_permissao_nova(d.path(), "analista").unwrap();
+        let v: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&reg).unwrap()).unwrap();
+        assert_eq!(
+            v["D:\\x/bots\\analista\\bot.toml"],
+            serde_json::json!([
+                "aprovacao",
+                "permissoes.vistas",
+                "aprovacao.nunca:computador.*"
+            ])
+        );
+        assert_eq!(
+            v["D:\\x/bots\\outro\\bot.toml"],
+            serde_json::json!(["permissoes.vistas"])
+        );
+        // Sem registro, nada a fazer.
+        aceitar_permissao_nova(&d.path().join("nada"), "analista").unwrap();
     }
 
     #[test]

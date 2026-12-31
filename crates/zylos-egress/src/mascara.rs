@@ -8,6 +8,7 @@
 //!
 //! A tabela marca → valor vive só na memória do processo e nunca é serializada.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::LazyLock;
 
@@ -15,6 +16,7 @@ use regex::Regex;
 
 use serde_json::Value;
 
+use crate::pessoal::{etiquetas, Categoria};
 use crate::varredura::{trechos_no_texto, Segredos, Tipo};
 
 /// Tipos mascarados por padrão: segredos e documentos. E-mail e telefone ficam de fora
@@ -32,9 +34,13 @@ pub const TIPOS_PADRAO: [Tipo; 6] = [
 /// texto antes de mascarar (`529.982.2…`). O dígito verificador não dá para conferir, então
 /// a forma tem de ser bem de documento: três grupos com ponto, barra do CNPJ, ou 9-10 e 12-13
 /// dígitos seguidos. Uma reticência de corte depois do pedaço é aceita.
+///
+/// A forma pontuada com barra do CNPJ aceita dígito ou letra MAIÚSCULA nas 12 primeiras
+/// posições (CNPJ com letras); minúscula não, para não confundir com o fim de um endereço
+/// de site (`veja ab.abc.com/foto`).
 static PEDACO_NO_FIM: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?:^|[^\d.\-/])((?:\d{3}\.\d{3}\.\d{1,3}(?:-\d{0,2})?)|(?:\d{2}\.\d{3}\.\d{3}/\d{0,4}(?:-\d{0,2})?)|\d{12,13}|\d{9,10})(?:…|\.\.\.)?$",
+        r"(?:^|[^\d.\-/])((?:\d{3}\.\d{3}\.\d{1,3}(?:-\d{0,2})?)|(?:[0-9A-Z]{2}\.[0-9A-Z]{3}\.[0-9A-Z]{3}/[0-9A-Z]{0,4}(?:-\d{0,2})?)|\d{12,13}|\d{9,10})(?:…|\.\.\.)?$",
     )
     .unwrap()
 });
@@ -47,6 +53,11 @@ pub struct Mascara {
     de_valor: HashMap<String, String>,
     de_marca: HashMap<String, String>,
     contadores: BTreeMap<Tipo, u32>,
+    /// Dados pessoais aprendidos das etiquetas: valor em minúsculas e a marca dele.
+    pessoais: HashMap<String, String>,
+    contadores_pessoais: BTreeMap<Categoria, u32>,
+    /// Os que também são procurados fora das etiquetas, pelo [`comeco`].
+    pessoais_no_texto: HashMap<String, Vec<String>>,
 }
 
 fn prefixo(t: Tipo) -> &'static str {
@@ -79,7 +90,7 @@ impl Mascara {
 
     /// Quantos valores diferentes já foram mascarados.
     pub fn quantos(&self) -> usize {
-        self.de_valor.len()
+        self.de_marca.len()
     }
 
     fn marca_para(&mut self, tipo: Tipo, valor: &str) -> String {
@@ -94,8 +105,87 @@ impl Mascara {
         marca
     }
 
+    /// Marca de um valor pessoal. O mesmo valor em outra caixa ganha a mesma marca e volta
+    /// escrito como da primeira vez.
+    fn marca_pessoal(&mut self, categoria: Categoria, valor: &str) -> String {
+        let chave = valor.to_lowercase();
+        if let Some(m) = self.pessoais.get(&chave) {
+            return m.clone();
+        }
+        let n = self.contadores_pessoais.entry(categoria).or_insert(0);
+        *n += 1;
+        let marca = format!("[[{}_{}]]", categoria.prefixo(), n);
+        self.de_marca.insert(marca.clone(), valor.to_string());
+        // Valor curto apareceria em todo canto: "Ana" ou "12345" só saem na etiqueta.
+        let letras = chave.chars().count();
+        if letras >= 6 || (letras >= 4 && !chave.chars().all(|c| c.is_ascii_digit())) {
+            self.pessoais_no_texto
+                .entry(comeco(&chave))
+                .or_default()
+                .push(chave.clone());
+        }
+        self.pessoais.insert(chave, marca.clone());
+        marca
+    }
+
+    /// Aprende os dados pessoais etiquetados no texto, sem trocar nada.
+    pub fn aprender(&mut self, texto: &str) {
+        for (_, categoria, valor) in etiquetas(texto) {
+            self.marca_pessoal(categoria, valor);
+        }
+    }
+
+    /// Troca as etiquetas e as outras ocorrências (palavra inteira, qualquer caixa) dos
+    /// valores já aprendidos.
+    fn mascarar_pessoais<'a>(&mut self, texto: &'a str) -> Cow<'a, str> {
+        self.aprender(texto);
+        if self.pessoais.is_empty() {
+            return Cow::Borrowed(texto);
+        }
+        let mut saida = String::with_capacity(texto.len());
+        let mut pos = 0;
+        for (r, categoria, valor) in etiquetas(texto) {
+            self.trocar_soltos(&texto[pos..r.start], &mut saida);
+            saida.push_str(&self.marca_pessoal(categoria, valor));
+            pos = r.end;
+        }
+        self.trocar_soltos(&texto[pos..], &mut saida);
+        Cow::Owned(saida)
+    }
+
+    fn trocar_soltos(&self, texto: &str, saida: &mut String) {
+        let mut resto = texto;
+        let mut anterior = ' ';
+        while let Some(c) = resto.chars().next() {
+            let achado = (!anterior.is_alphanumeric() || !c.is_alphanumeric())
+                .then(|| self.pessoais_no_texto.get(&comeco(resto)))
+                .flatten()
+                .and_then(|valores| {
+                    valores
+                        .iter()
+                        .filter_map(|v| Some((tamanho_igual(resto, v)?, v)))
+                        .max_by_key(|(n, _)| *n)
+                })
+                .and_then(|(n, v)| Some((n, self.pessoais.get(v)?)));
+            let n = match achado {
+                Some((n, marca)) => {
+                    saida.push_str(marca);
+                    n
+                }
+                None => {
+                    saida.push(c);
+                    c.len_utf8()
+                }
+            };
+            anterior = resto[..n].chars().next_back().unwrap_or(' ');
+            resto = &resto[n..];
+        }
+    }
+
     /// Troca os trechos sensíveis por marcas.
     pub fn mascarar(&mut self, texto: &str) -> String {
+        let texto = self.mascarar_pessoais(texto);
+        let texto = texto.as_ref();
         let mut trechos: Vec<(Tipo, usize, usize)> = trechos_no_texto(texto, &self.segredos)
             .into_iter()
             .filter(|(t, _, _)| self.tipos.contains(t))
@@ -120,14 +210,23 @@ impl Mascara {
         if trechos.is_empty() {
             return texto.to_string();
         }
-        // Início crescente; no empate, o mais longo primeiro. Sobrepostos: fica o primeiro.
+        // Início crescente; no empate, o mais longo primeiro. Sobrepostos: junta num só,
+        // do menor início ao maior fim, para a cauda do segundo não sair em claro.
         trechos.sort_by(|a, b| a.1.cmp(&b.1).then(b.2.cmp(&a.2)));
+        let mut unidos: Vec<(Tipo, usize, usize)> = Vec::new();
+        for trecho in trechos {
+            if let Some(ultimo) = unidos.last_mut() {
+                if trecho.1 < ultimo.2 {
+                    // Sobreposto: estende o fim, mantém o tipo do primeiro.
+                    ultimo.2 = ultimo.2.max(trecho.2);
+                    continue;
+                }
+            }
+            unidos.push(trecho);
+        }
         let mut saida = String::with_capacity(texto.len());
         let mut pos = 0;
-        for (tipo, i, f) in trechos {
-            if i < pos {
-                continue;
-            }
+        for (tipo, i, f) in unidos {
             saida.push_str(&texto[pos..i]);
             let marca = self.marca_para(tipo, &texto[i..f]);
             saida.push_str(&marca);
@@ -149,7 +248,11 @@ impl Mascara {
             let depois = &resto[i..];
             match depois.find("]]") {
                 Some(f) => {
-                    let marca = &depois[..f + 2];
+                    // A marca começa no último `[[`: em `[valor]` o colchete do texto encosta
+                    // nela (`[[[SEGREDO_1]]]`).
+                    let j = depois[..f].rfind("[[").unwrap_or(0);
+                    saida.push_str(&depois[..j]);
+                    let marca = &depois[j..f + 2];
                     match self.de_marca.get(marca) {
                         Some(v) => saida.push_str(v),
                         None => saida.push_str(marca),
@@ -166,7 +269,21 @@ impl Mascara {
         saida
     }
 
+    /// Aprende as etiquetas de todas as strings de um JSON (chaves incluídas).
+    pub fn aprender_json(&mut self, v: &Value) {
+        match v {
+            Value::String(s) => self.aprender(s),
+            Value::Array(a) => a.iter().for_each(|x| self.aprender_json(x)),
+            Value::Object(o) => o.iter().for_each(|(k, x)| {
+                self.aprender(k);
+                self.aprender_json(x);
+            }),
+            _ => {}
+        }
+    }
+
     /// [`Self::mascarar`] em todas as strings de um JSON (chaves dos objetos incluídas).
+    /// Quem tem etiquetas espalhadas chama [`Self::aprender_json`] antes.
     pub fn mascarar_json(&mut self, v: &Value) -> Value {
         match v {
             Value::String(s) => Value::String(self.mascarar(s)),
@@ -195,9 +312,153 @@ impl Mascara {
     }
 }
 
+/// As 3 primeiras letras em minúsculas: o índice dos valores pessoais.
+fn comeco(texto: &str) -> String {
+    texto
+        .chars()
+        .take(3)
+        .flat_map(char::to_lowercase)
+        .take(3)
+        .collect()
+}
+
+/// Bytes de `texto` que são `valor` (já em minúsculas), se terminar em fim de palavra.
+fn tamanho_igual(texto: &str, valor: &str) -> Option<usize> {
+    let mut esperado = valor.chars();
+    let mut letras = texto.char_indices();
+    let mut ultima = ' ';
+    while !esperado.as_str().is_empty() {
+        let (_, c) = letras.next()?;
+        for m in c.to_lowercase() {
+            if esperado.next() != Some(m) {
+                return None;
+            }
+        }
+        ultima = c;
+    }
+    let resto = letras.as_str();
+    let meio_de_palavra =
+        ultima.is_alphanumeric() && resto.chars().next().is_some_and(char::is_alphanumeric);
+    (!meio_de_palavra).then(|| texto.len() - resto.len())
+}
+
+#[cfg(test)]
+mod testes_pessoais {
+    use super::*;
+    use crate::pessoal::etiquetar;
+
+    fn nova() -> Mascara {
+        Mascara::nova(Segredos::novo())
+    }
+
+    #[test]
+    fn etiqueta_vira_marca_e_volta_sem_etiqueta() {
+        let mut m = nova();
+        let texto = etiquetar(Categoria::Nome, "Maria Souza");
+        let mascarado = m.mascarar(&texto);
+        assert_eq!(mascarado, "[[NOME_1]]");
+        assert_eq!(m.desmascarar(&mascarado), "Maria Souza");
+    }
+
+    #[test]
+    fn nome_solto_ao_lado_da_etiqueta_tambem_sai() {
+        let mut m = nova();
+        let texto = "Olá, Maria Souza! Ficha: [[pessoal:nome|Maria Souza]], tel \
+                     [[pessoal:telefone|(27) 9999-0000]]. MARIA SOUZA: (27) 9999-0000.";
+        assert_eq!(
+            m.mascarar(texto),
+            "Olá, [[NOME_1]]! Ficha: [[NOME_1]], tel [[TEL_1]]. [[NOME_1]]: [[TEL_1]]."
+        );
+    }
+
+    #[test]
+    fn so_palavra_inteira_e_com_acento() {
+        let mut m = nova();
+        m.aprender("[[pessoal:nome|João Ávila]] [[pessoal:nome|João Ávila Neto]]");
+        assert_eq!(m.mascarar("JOÃO ÁVILA neto e ção"), "[[NOME_2]] e ção");
+        assert_eq!(
+            m.mascarar("xJoão Ávila, João Ávilar"),
+            "xJoão Ávila, João Ávilar"
+        );
+    }
+
+    #[test]
+    fn etiqueta_cortada_ao_meio_nao_vaza() {
+        let mut m = nova();
+        let t = m.mascarar("a [[pessoal:nome|Maria Sou\n[cortado] [[pessoal:nome|Rui Barbosa]]");
+        assert_eq!(t, "a [[NOME_1]]\n[cortado] [[NOME_2]]");
+    }
+
+    #[test]
+    fn nome_curto_so_na_etiqueta() {
+        let mut m = nova();
+        let _ = m.mascarar(&etiquetar(Categoria::Nome, "Ana"));
+        assert_eq!(m.mascarar("Ana foi ao mercado"), "Ana foi ao mercado");
+        assert_eq!(m.mascarar(&etiquetar(Categoria::Nome, "Ana")), "[[NOME_1]]");
+    }
+
+    #[test]
+    fn valor_com_fechamento() {
+        let mut m = nova();
+        let texto = etiquetar(Categoria::Nome, "Maria ]] Souza");
+        let mascarado = m.mascarar(&texto);
+        assert_eq!(mascarado, "[[NOME_1]]");
+        assert_eq!(m.desmascarar(&mascarado), "Maria ] ] Souza");
+    }
+
+    #[test]
+    fn mesma_marca_em_outra_caixa() {
+        let mut m = nova();
+        let _ = m.mascarar(&etiquetar(Categoria::Nome, "Maria Souza"));
+        assert_eq!(m.mascarar("maria souza"), "[[NOME_1]]");
+        assert_eq!(m.mascarar("MARIA SOUZA"), "[[NOME_1]]");
+        assert_eq!(m.desmascarar("[[NOME_1]]"), "Maria Souza");
+    }
+
+    #[test]
+    fn texto_sem_etiqueta_nao_muda() {
+        let mut m = nova();
+        assert_eq!(m.mascarar("texto comum"), "texto comum");
+    }
+
+    #[test]
+    fn aprender_so_aprende() {
+        let mut m = nova();
+        m.aprender(&etiquetar(Categoria::Nome, "Maria Souza"));
+        assert_eq!(m.mascarar("Maria Souza"), "[[NOME_1]]");
+    }
+
+    #[test]
+    fn digitos_curto_nao_entra_na_varredura() {
+        let mut m = nova();
+        let _ = m.mascarar(&etiquetar(Categoria::Documento, "12345"));
+        assert_eq!(m.mascarar("12345"), "12345");
+        assert_eq!(
+            m.mascarar(&etiquetar(Categoria::Documento, "12345")),
+            "[[DOCUMENTO_1]]"
+        );
+    }
+}
+
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    #[test]
+    fn colchete_encostado_na_marca_nao_atrapalha_a_volta() {
+        let mut segredos = Segredos::novo();
+        segredos.acrescentar("chave-bem-comprida");
+        let mut m = Mascara::nova(segredos);
+        for t in [
+            "[chave-bem-comprida]",
+            "[[chave-bem-comprida]]",
+            "[[ x [chave-bem-comprida",
+        ] {
+            let mascarado = m.mascarar(t);
+            assert!(!mascarado.contains("chave"), "{mascarado}");
+            assert_eq!(m.desmascarar(&mascarado), t);
+        }
+    }
 
     #[test]
     fn mesma_marca_para_o_mesmo_valor_e_volta_igual() {
@@ -218,6 +479,17 @@ mod testes {
     }
 
     #[test]
+    fn segredos_sobrepostos_viram_uma_marca_so() {
+        let mut s = Segredos::novo();
+        s.acrescentar("ABCDEFGHIJ");
+        s.acrescentar("HIJKLMNOP");
+        let mut m = Mascara::nova(s);
+        let x = m.mascarar("a ABCDEFGHIJKLMNOP b");
+        assert_eq!(x, "a [[SEGREDO_1]] b");
+        assert_eq!(m.desmascarar(&x), "a ABCDEFGHIJKLMNOP b");
+    }
+
+    #[test]
     fn email_fica_por_padrao() {
         let mut m = Mascara::nova(Segredos::novo());
         assert_eq!(m.mascarar("fale com a@b.com"), "fale com a@b.com");
@@ -230,6 +502,30 @@ mod testes {
             m.desmascarar("[[CPF_9]] e [[ aberto"),
             "[[CPF_9]] e [[ aberto"
         );
+    }
+
+    /// 91.2: o CNPJ novo, com letras, não vai em claro ao modelo.
+    #[test]
+    fn cnpj_com_letras_e_mascarado() {
+        let mut m = Mascara::nova(Segredos::novo());
+        for cnpj in [
+            "12.ABC.345/01DE-35",
+            "12.abc.345/01de-35",
+            "12ABC34501DE35",
+            "12abc34501de35",
+        ] {
+            let texto = format!("ré Alfa Ltda., CNPJ {cnpj}, citada");
+            let saida = m.mascarar(&texto);
+            assert!(
+                !saida.contains(cnpj) && saida.contains("[[CNPJ_"),
+                "{saida}"
+            );
+            assert_eq!(m.desmascarar(&saida), texto);
+        }
+        assert_eq!(m.mascarar("empresa 12.ABC.345/01"), "empresa [[CNPJ_5]]");
+        for normal in ["pedido 12ABC34501DE36", "veja ab.abc.com/foto"] {
+            assert_eq!(m.mascarar(normal), normal);
+        }
     }
 
     /// 63.9: texto cortado no meio de um CPF não deixa o pedaço sair; a volta é byte a byte.

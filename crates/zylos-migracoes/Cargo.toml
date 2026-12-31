@@ -18,5 +18,6 @@ rusqlite = { workspace = true }
 sqlx = { version = "0.9", features = ["runtime-tokio", "sqlite"], optional = true }
 
 [dev-dependencies]
+proptest = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true }

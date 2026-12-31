@@ -1,13 +1,15 @@
 name: Noturno (modelo real)
 
-# Roda os exemplos de examples/ contra modelos de verdade da GhostCLI, todo dia às 03:00 de
-# Brasília, num runner no PC do Victor (rótulo `zylos-noturno`): a chave da GhostCLI só aceita
+# Roda os exemplos de examples/ contra modelos de verdade da GhostCLI, toda madrugada
+# (Brasília), num runner no PC do Victor (rótulo `zylos-noturno`): a chave da GhostCLI só aceita
 # IPs autorizados, e os runners do GitHub mudam de IP. Decisão do Victor (2026-11-30): os
 # modelos Claude e GPT vêm pela GhostCLI; as contas diretas da OpenAI e da Anthropic saíram.
 # Segredo: ZYLOS_TESTE_GHOSTCLI_KEY. A entrada "texto" desliga as ferramentas nativas
 # (suporta_ferramentas = false) e mede o modo por texto do F28.4 com um modelo de verdade.
 # Sem segredo, o job avisa e termina verde.
-# Modelos: todos os de GET /v1/models da GhostCLI (10 em 2026-12-01).
+# Modelos: os 4 de GET /v1/models da GhostCLI em 2026-12-24 (Hy4, DeepSeek, GLM e MiMo dão 404);
+# o Sonnet roda também no modo por texto. O GPT vai pelo apelido gpt-6-astra (a GhostCLI
+# atende com o gpt-6.3-astra): o id novo começa com "claude" e o zylos o contaria como Anthropic.
 # Teto: ZYLOS_TETO_CUSTO_USD por execução, com preço pessimista (15/75 USD por milhão de tokens).
 # Segurança (repositório público com runner próprio): o workflow só roda por agenda ou à mão, e
 # PRs de fora precisam de aprovação para rodar qualquer workflow (configuração do repositório).
@@ -15,7 +17,12 @@ name: Noturno (modelo real)
 
 on:
   schedule:
-    - cron: "0 6 * * *"
+    # 19h23 de Brasília. O GitHub atrasa a agenda: de 17 a 23/12/2026 ela saiu de 5 a 8 horas
+    # depois da hora marcada. Marcada para as 3h, começava de manhã, com o Victor no PC.
+    # Os jobs do PC só trabalham se começarem entre 23h e 7h (passo "É de madrugada?"). Quando
+    # a agenda sai antes disso (em 26/12 foi às 22h43), o job `esperar` segura o PC até as 23h.
+    # Job do PC que começa fora da hora fica vermelho, com "não testado" no resumo.
+    - cron: "23 22 * * *"
   workflow_dispatch:
     inputs:
       alvo:
@@ -33,11 +40,30 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  # 0,30: com o preço pessimista, o exemplo 07 (RAG, com os trechos no contexto) passa de
-  # 0,10 mesmo em modelo barato (Hy4 deu 0,12 no run 46554690461).
-  ZYLOS_TETO_CUSTO_USD: "0.30"
+  # 0,60: em 24/12/2026 o gpt-6-astra passou de 0,30 (preço pessimista) nos exemplos 13,
+  # 15-19, 21, 24 e no portão; o braço "desligada" do A/B da F52 chega a 0,51.
+  ZYLOS_TETO_CUSTO_USD: "0.60"
 
 jobs:
+  esperar:
+    # Runner do GitHub, sem código nem segredos: só segura os jobs do PC até as 23h.
+    name: Esperar a madrugada
+    if: github.repository == 'vmcosta01/zylos-next' && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions: {}
+    # Das 19h às 23h são 240 min.
+    timeout-minutes: 250
+    steps:
+      - name: Espera até as 23h de Brasília
+        run: |
+          agora=$(( ($(date -u +%s) - 3 * 3600) % 86400 ))
+          if [ "$agora" -ge $((19 * 3600)) ] && [ "$agora" -lt $((23 * 3600)) ]; then
+            # Um minuto a mais: o relógio do PC pode estar um pouco atrasado.
+            falta=$((23 * 3600 - agora + 60))
+            echo "Faltam $((falta / 60)) min para as 23h de Brasília."
+            sleep "$falta"
+          fi
+
   deriva:
     # F33 (33.16): auditor noturno de deriva entre documento e código. Não usa chave nem o PC:
     # roda num runner do GitHub, grava o relatório no resumo do job e como artefato. A catraca
@@ -66,6 +92,12 @@ jobs:
         run: |
           cargo run -q -p xtask -- deriva --relatorio deriva.md --json deriva.json || echo "::warning::deriva nova (a catraca do CI também pega)"
           cat deriva.md >> "$GITHUB_STEP_SUMMARY"
+      # F39.47 e F39.74: a busca no código do próprio zylos contra a busca por palavras.
+      - name: Busca no código
+        if: always()
+        run: |
+          cargo test --release -q -p zylos-grafo-codigo --test busca_codigo
+          { echo "### Busca no código"; cat target/busca-codigo-*.json; } >> "$GITHUB_STEP_SUMMARY"
       - name: Simulações com issue aberta (CÓRTEX C9)
         env:
           GH_TOKEN: ${{ github.token }}
@@ -83,7 +115,7 @@ jobs:
   guardas:
     # F58.8: mutação das guardas (guardas.toml). Cada mutação desliga uma guarda do classificador
     # de risco; se nenhum teste notar, a guarda está "morta" e entra na lista do resumo. Runner do
-    # GitHub, sem chave. Não falha o job: a lista é o produto (a catraca do catálogo roda no CI).
+    # GitHub, sem chave. Guarda morta deixa o job vermelho (63.16).
     name: Mutação das guardas
     if: github.repository == 'vmcosta01/zylos-next' && github.event_name == 'schedule'
     runs-on: ubuntu-latest
@@ -104,16 +136,50 @@ jobs:
       - name: Rodar as mutações
         run: |
           cargo build -q -p xtask
-          cargo run -q -p xtask -- guardas --rodar --relatorio guardas.md || echo "::warning::há guardas mortas (lista no resumo)"
-          cat guardas.md >> "$GITHUB_STEP_SUMMARY"
+          saida=0
+          cargo run -q -p xtask -- guardas --rodar --relatorio guardas.md || saida=$?
+          # Sem relatório, os testes já falhavam antes das mutações: o motivo está acima.
+          if [ -f guardas.md ]; then cat guardas.md >> "$GITHUB_STEP_SUMMARY"; fi
+          exit "$saida"
+
+  fuzz:
+    # F26.2: entrada aleatória nos leitores que recebem texto de fora. Runner do GitHub, sem
+    # chave. O que quebrar fica no artefato, pronto para virar caso em fuzz/corpus.
+    name: Fuzz (${{ matrix.alvo }})
+    if: github.repository == 'vmcosta01/zylos-next' && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        alvo: [argumentos_ferramenta, egress, deep_link, condicao_soar, langflow, rastreador]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Rust nightly e cargo-fuzz
+        run: |
+          rustup toolchain install nightly --profile minimal
+          cargo install cargo-fuzz --version 0.13.1 --locked
+          # As mesmas versões de biblioteca do zylos.
+          cp Cargo.lock fuzz/Cargo.lock
+      - name: Cinco minutos de entrada aleatória
+        run: cargo +nightly fuzz run ${{ matrix.alvo }} -- -max_total_time=300 -rss_limit_mb=4096
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure()
+        with:
+          name: fuzz-${{ matrix.alvo }}
+          path: fuzz/artifacts
+          if-no-files-found: ignore
 
   miri:
     # F58.12: Miri (interpretador que acha comportamento indefinido) nos testes do RAG. Runner do
     # GitHub, sem chave. Fica fora: dois testes que abrem servidor (o Miri não tem socket), um que
-    # chama o OpenSSL (função em C) e o da conversão de pesos u8→i8, que roda a multiplicação de
-    # matrizes do tract-linalg 0.23.11: ali o Miri acha escrita por ponteiro tirado de referência
+    # chama o OpenSSL (função em C), os do corte de código (tree-sitter, também em C) e o da
+    # conversão de pesos u8→i8, que roda a multiplicação de matrizes do tract-linalg 0.23.11: ali
+    # o Miri acha escrita por ponteiro tirado de referência
     # compartilhada (`scratch.rs`, `as_ptr()` usado como `*mut`), defeito da biblioteca, não do
-    # zylos. O índice em si (`indice.rs`, feature `local`) é SQLite em C, que o Miri não executa.
+    # zylos. O índice (`indice.rs`) também fica fora: é SQLite em C, que o Miri não executa.
     name: Miri no RAG
     if: github.repository == 'vmcosta01/zylos-next' && github.event_name == 'schedule'
     runs-on: ubuntu-latest
@@ -131,6 +197,7 @@ jobs:
           cargo +nightly miri test -p zylos-rag --lib --
           --skip arquivo_trocado_nao_entra --skip baixa_e_confere_o_hash
           --skip sem_modelo_e_sem_download_explica --skip pesos_u8_viram_i8_sem_mudar_o_produto
+          --skip codigo::tests --skip indice::tests
 
   anneal:
     # F58.14: prova formal de crates/zylos-provado com o google/anneal (alfa). Runner do GitHub
@@ -174,7 +241,8 @@ jobs:
           fi
           git worktree add -q "$RUNNER_TEMP/base" "$ultimo~1"
           ( cd "$RUNNER_TEMP/base/crates/zylos-provado/provas" && cargo anneal verify --color never --quiet --request request.json --receipt-out "$RUNNER_TEMP/recibo-base.json" )
-          cargo anneal inspect --color never $ANNEAL_INSTAVEL --diff "$RUNNER_TEMP/recibo-base.json" "$RUNNER_TEMP/recibo.json" --no-regressions
+          # O anneal recusa --allow-anneal-unstable junto com --diff (erro na noite 51494658144).
+          cargo anneal inspect --color never --diff "$RUNNER_TEMP/recibo-base.json" "$RUNNER_TEMP/recibo.json" --no-regressions
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
@@ -188,9 +256,13 @@ jobs:
     # com o Python e o Node que ele usa. Roda toda noite junto e à mão com alvo=sandbox-nativo.
     # Sem segredos: nenhuma chave entra neste job.
     name: Sandbox nativo (PC do Victor)
-    if: github.repository == 'vmcosta01/zylos-next' && github.event_name != 'pull_request' && github.event_name != 'pull_request_target' && inputs.alvo != 'evolucao-skills' && inputs.alvo != 'anneal'
+    needs: [esperar]
+    # `!cancelled()`: à mão, o `esperar` é pulado e este job roda assim mesmo.
+    if: ${{ !cancelled() && github.repository == 'vmcosta01/zylos-next' && github.event_name != 'pull_request' && github.event_name != 'pull_request_target' && inputs.alvo != 'evolucao-skills' && inputs.alvo != 'anneal' }}
     runs-on: [self-hosted, Windows, zylos-noturno]
-    timeout-minutes: 60
+    # Com -j 1 e o target frio a compilação passa de 60 min (24/12/2026: estourou no 4º bloco;
+    # os 3 primeiros passaram).
+    timeout-minutes: 120
     defaults:
       run:
         shell: powershell
@@ -201,7 +273,24 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: "line-tables-only"
       CARGO_PROFILE_TEST_DEBUG: "line-tables-only"
     steps:
+      # A agenda pode sair atrasada e os jobs esperam na fila do runner: a hora vale no começo
+      # de cada job. À mão (workflow_dispatch) roda a qualquer hora.
+      - name: É de madrugada?
+        id: noite
+        env:
+          EVENTO: ${{ github.event_name }}
+        run: |
+          $hora = [DateTime]::UtcNow.AddHours(-3).Hour
+          if ($env:EVENTO -eq 'schedule' -and $hora -ge 7 -and $hora -lt 23) {
+            Write-Output "::error::Nao testado: comecou as ${hora}h de Brasilia, fora da madrugada (23h as 7h)."
+            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Value "**Nao testado** ($env:GITHUB_JOB): comecou as ${hora}h de Brasilia, fora da madrugada."
+            Add-Content -Path $env:GITHUB_OUTPUT -Value 'rodar=nao'
+            exit 1
+          } else {
+            Add-Content -Path $env:GITHUB_OUTPUT -Value 'rodar=sim'
+          }
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: steps.noite.outputs.rodar == 'sim'
         with:
           persist-credentials: false
         # HOME numa pasta sem .gitconfig: senão o checkout imprime no log público o
@@ -209,8 +298,10 @@ jobs:
         env:
           HOME: ${{ runner.temp }}
       - name: Target fora do checkout (o checkout apaga a pasta a cada job)
+        if: steps.noite.outputs.rodar == 'sim'
         run: Add-Content -Path $env:GITHUB_ENV -Value "CARGO_TARGET_DIR=$env:RUNNER_WORKSPACE\target-noturno"
       - name: Python, Node e Windows do PC
+        if: steps.noite.outputs.rodar == 'sim'
         run: |
           python -c "import sys; print(sys.version, sys.executable)"
           node --version
@@ -218,14 +309,16 @@ jobs:
           [System.Environment]::OSVersion.VersionString
       # Primeiro os de unidade: não dependem do Python e mostram o AppContainer sozinho.
       - name: Testes de unidade do nativo
+        if: steps.noite.outputs.rodar == 'sim'
         run: cargo test -j 1 -p zylos-sandbox --lib nativo -- --nocapture
       - name: 12 casos do F17 (nativo e WASM)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.noite.outputs.rodar == 'sim' }}
         run: cargo test -j 1 -p zylos-sandbox --test executores -- --nocapture
       - name: Fugas do sandbox nativo
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.noite.outputs.rodar == 'sim' }}
         run: cargo test -j 1 -p zylos-sandbox --test sandbox_nativo -- --nocapture --test-threads 1
       - name: codigo.executar pelo nativo
+        if: steps.noite.outputs.rodar == 'sim'
         run: cargo test -j 1 -p zylos-ferramentas --features codigo --lib "codigo::" -- --nocapture
 
   orcamento:
@@ -236,7 +329,8 @@ jobs:
     # Sem segredos. O TSV fica no artefato e no resumo.
     name: Orçamento de desempenho (PC do Victor)
     needs: [sandbox-nativo, ao-vivo]
-    if: always() && github.repository == 'vmcosta01/zylos-next' && github.event_name != 'pull_request' && github.event_name != 'pull_request_target' && (github.event_name == 'schedule' || inputs.alvo == 'tudo')
+    # `!cancelled()`, e não `always()`: cancelar a rodada precisa parar este job também.
+    if: ${{ !cancelled() && github.repository == 'vmcosta01/zylos-next' && github.event_name != 'pull_request' && github.event_name != 'pull_request_target' && (github.event_name == 'schedule' || inputs.alvo == 'tudo') }}
     runs-on: [self-hosted, Windows, zylos-noturno]
     timeout-minutes: 90
     defaults:
@@ -245,7 +339,24 @@ jobs:
     env:
       CARGO_INCREMENTAL: "0"
     steps:
+      # A agenda pode sair atrasada e os jobs esperam na fila do runner: a hora vale no começo
+      # de cada job. À mão (workflow_dispatch) roda a qualquer hora.
+      - name: É de madrugada?
+        id: noite
+        env:
+          EVENTO: ${{ github.event_name }}
+        run: |
+          $hora = [DateTime]::UtcNow.AddHours(-3).Hour
+          if ($env:EVENTO -eq 'schedule' -and $hora -ge 7 -and $hora -lt 23) {
+            Write-Output "::error::Nao testado: comecou as ${hora}h de Brasilia, fora da madrugada (23h as 7h)."
+            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Value "**Nao testado** ($env:GITHUB_JOB): comecou as ${hora}h de Brasilia, fora da madrugada."
+            Add-Content -Path $env:GITHUB_OUTPUT -Value 'rodar=nao'
+            exit 1
+          } else {
+            Add-Content -Path $env:GITHUB_OUTPUT -Value 'rodar=sim'
+          }
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: steps.noite.outputs.rodar == 'sim'
         # HOME numa pasta sem .gitconfig: senão o checkout imprime no log público o
         # caminho do .gitconfig do usuário do PC.
         with:
@@ -253,17 +364,20 @@ jobs:
         env:
           HOME: ${{ runner.temp }}
       - name: Target fora do checkout (o checkout apaga a pasta a cada job)
+        if: steps.noite.outputs.rodar == 'sim'
         run: Add-Content -Path $env:GITHUB_ENV -Value "CARGO_TARGET_DIR=$env:RUNNER_WORKSPACE\target-orcamento"
       - name: Gateway e daemon de release
+        if: steps.noite.outputs.rodar == 'sim'
         run: cargo build -j 1 --release -p zylos-gateway -p zylos-daemon
       - name: Medir e comparar com o orçamento
+        if: steps.noite.outputs.rodar == 'sim'
         run: >-
           cargo run -q -j 1 -p xtask -- orcamento
           --gateway "$env:CARGO_TARGET_DIR\release\zylos-gateway.exe"
           --daemon "$env:CARGO_TARGET_DIR\release\zylos-daemon.exe"
           --tsv "$env:RUNNER_TEMP\orcamento.tsv"
       - name: Resumo
-        if: always()
+        if: ${{ always() && steps.noite.outputs.rodar == 'sim' }}
         run: |
           if (Test-Path "$env:RUNNER_TEMP\orcamento.tsv") {
             "``````" | Add-Content $env:GITHUB_STEP_SUMMARY
@@ -271,15 +385,19 @@ jobs:
             "``````" | Add-Content $env:GITHUB_STEP_SUMMARY
           }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
+        if: ${{ always() && steps.noite.outputs.rodar == 'sim' }}
         with:
           name: orcamento-${{ github.run_id }}
           path: ${{ runner.temp }}/orcamento.tsv
           if-no-files-found: ignore
 
   ao-vivo:
+    # Um job do PC por vez (needs + max-parallel: 1): o outro executor fica livre para o `delegar`.
+    # Em série, os modelos que começarem depois das 7h de Brasília não rodam e ficam
+    # vermelhos, com "não testado" (passo "Tem chave e modelo, e é de madrugada?").
     name: Ao vivo (${{ matrix.provedor }} ${{ matrix.modelo }}${{ matrix.texto && ' por texto' || '' }})
-    if: github.repository == 'vmcosta01/zylos-next' && github.event_name != 'pull_request' && github.event_name != 'pull_request_target' && inputs.alvo != 'sandbox-nativo' && inputs.alvo != 'evolucao-skills' && inputs.alvo != 'anneal'
+    needs: [sandbox-nativo]
+    if: ${{ !cancelled() && (github.repository == 'vmcosta01/zylos-next' && github.event_name != 'pull_request' && github.event_name != 'pull_request_target' && inputs.alvo != 'sandbox-nativo' && inputs.alvo != 'evolucao-skills' && inputs.alvo != 'anneal') }}
     runs-on: [self-hosted, Windows, zylos-noturno]
     permissions:
       contents: read
@@ -294,10 +412,11 @@ jobs:
         # (PROGRA~1 = Program Files): o runner corta o comando no primeiro
         # espaço e não entende caminho entre aspas.
         shell: 'C:\PROGRA~1\Git\bin\bash.exe --noprofile --norc -e -o pipefail {0}'
-    # 120: o exemplo 23 (F39.45) soma até 20 min aos outros.
-    timeout-minutes: 120
+    # 180: em 25/12 foram 40 min de compilação e 60 de exemplos, com sete deles cortados cedo.
+    timeout-minutes: 180
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         include:
           - provedor: ghostcli
@@ -308,42 +427,38 @@ jobs:
             modelo: gpt-6-astra
           - provedor: ghostcli
             variavel_chave: GHOSTCLI_API_KEY
-            modelo: claude-opus-5-5
-          - provedor: ghostcli
-            variavel_chave: GHOSTCLI_API_KEY
-            modelo: claude-sonnet-5
+            modelo: claude-opus-5-6
           - provedor: ghostcli
             variavel_chave: GHOSTCLI_API_KEY
             modelo: claude-fable-5.2
           - provedor: ghostcli
             variavel_chave: GHOSTCLI_API_KEY
-            modelo: tencent/Hy4-preview
-          - provedor: ghostcli
-            variavel_chave: GHOSTCLI_API_KEY
-            modelo: deepseek-ai/DeepSeek-V4.1-Flash-1017
-          - provedor: ghostcli
-            variavel_chave: GHOSTCLI_API_KEY
-            modelo: z-ai/glm-5.3
-          - provedor: ghostcli
-            variavel_chave: GHOSTCLI_API_KEY
-            modelo: z-ai/glm-5.3-flash
-          - provedor: ghostcli
-            variavel_chave: GHOSTCLI_API_KEY
-            modelo: XiaomiMiMo/MiMo-V2.6-Pro
-          - provedor: ghostcli
-            variavel_chave: GHOSTCLI_API_KEY
-            modelo: z-ai/glm-5.3-flash
+            modelo: claude-sonnet-5-5
             texto: true
     env:
       CHAVE: ${{ secrets.ZYLOS_TESTE_GHOSTCLI_KEY }}
       MODELO: ${{ matrix.modelo }}
+      # Com símbolos completos, cada ligação usa uns 5 GB de RAM, e duas juntas deixaram o PC com
+      # 0,5 GB livre: uma por vez, só com os números de linha.
+      CARGO_BUILD_JOBS: "1"
+      CARGO_PROFILE_DEV_DEBUG: "line-tables-only"
     steps:
-      - name: Tem chave e modelo?
+      # A hora vale no começo de cada job: a agenda pode sair atrasada e a fila do runner demora.
+      # À mão (workflow_dispatch) roda a qualquer hora.
+      - name: Tem chave e modelo, e é de madrugada?
         id: pronto
+        env:
+          EVENTO: ${{ github.event_name }}
         run: |
+          hora=$(( ($(date -u +%-H) + 21) % 24 ))
           if [ -z "$CHAVE" ] || [ -z "$MODELO" ]; then
             echo "::warning::${{ matrix.provedor }}: sem segredo ou sem variável de modelo; teste ao vivo pulado."
             echo "rodar=nao" >> "$GITHUB_OUTPUT"
+          elif [ "$EVENTO" = schedule ] && [ "$hora" -ge 7 ] && [ "$hora" -lt 23 ]; then
+            echo "::error::Não testado: começou às ${hora}h de Brasília, fora da madrugada (23h às 7h)."
+            echo "**Não testado** ($MODELO${{ matrix.texto && ' por texto' || '' }}): começou às ${hora}h de Brasília, fora da madrugada." >> "$GITHUB_STEP_SUMMARY"
+            echo "rodar=nao" >> "$GITHUB_OUTPUT"
+            exit 1
           else
             echo "rodar=sim" >> "$GITHUB_OUTPUT"
           fi
@@ -377,6 +492,10 @@ jobs:
           # O runner herda as chaves de API do usuário do PC, e o ensaio se recusa a rodar com
           # elas (é a trava certa). Tira as chaves só deste passo; só nomes, nenhum valor no log.
           for v in $(compgen -e | grep -E '_KEY$|^ZYLOS_BOT$|^ANTHROPIC_API_KEY_GUARDADA$'); do unset "$v"; done
+          # Cada executor do PC tem a sua pasta, e a primeira rodada em cada um compila quase tudo:
+          # peça por peça, passava de 1h40 das 3 h do job (28 e 29/12/2026). As bibliotecas vão de
+          # três em três; os programas, cuja ligação é que enche a memória, seguem um por vez.
+          cargo build -q -j 3 -p zylos-exemplos --lib || echo "::warning::as bibliotecas não compilaram de três em três; seguindo uma por vez"
           cargo test -q -p zylos-exemplos --test ensaio || cargo test -q -j 1 -p zylos-exemplos --test ensaio
       - name: Bot de teste
         if: steps.pronto.outputs.rodar == 'sim'
@@ -410,6 +529,14 @@ jobs:
           CHAVE="${CHAVE//[$'\r\n']/}"
           echo "::add-mask::$CHAVE"
           echo "${{ matrix.variavel_chave }}=$CHAVE" >> "$GITHUB_ENV"
+      # Fica guardado para os pedidos do dia seguinte não esperarem compilação (delegar.yml). Vem
+      # antes dos exemplos, que dividem com ele quase toda a compilação: em 26/12/2026 a noite foi
+      # cortada no meio deles.
+      - name: Guarda o programa do delegar
+        if: steps.pronto.outputs.rodar == 'sim' && github.ref == 'refs/heads/master'
+        continue-on-error: true
+        timeout-minutes: 60
+        run: scripts/delegar-programa.sh preparar --novo
       - name: Exemplos com o modelo real
         if: steps.pronto.outputs.rodar == 'sim'
         env:
@@ -419,12 +546,10 @@ jobs:
         run: |
           set -o pipefail
           rm -f noturno.log resumo.txt
-          # As dependências compilam em paralelo; a ligação dos exemplos com até
-          # 12 rustc ao mesmo tempo falha no PC com "crate X required to be
-          # available in rlib format" (o crate muda a cada vez; com -j 1 passa,
-          # conferido no PC). Se a primeira passada cair, os exemplos vão com -j 1.
-          cargo build -q -p zylos-exemplos --examples || cargo build -q -j 1 -p zylos-exemplos --examples
-          cargo build -q -p zylos-avaliacao --bin zylos-portao || cargo build -q -j 1 -p zylos-avaliacao --bin zylos-portao
+          # Uma tarefa por vez (CARGO_BUILD_JOBS): além da memória, em paralelo a ligação às vezes
+          # falha no PC com "crate X required to be available in rlib format".
+          cargo build -q -p zylos-exemplos --examples
+          cargo build -q -p zylos-avaliacao --bin zylos-portao
           # F39.8: os exemplos gravam as execuções aqui; o portão diz o motivo com nome
           # (custo alto, trabalho repetido, sem progresso, ferramentas falhando).
           execs="$RUNNER_TEMP/zylos-noturno/execucoes"
@@ -447,7 +572,14 @@ jobs:
           motivo="rodada completa (${{ github.event_name }})"
           if [ "${{ github.event_name }}" = schedule ] && [ "$(date -u +%u)" != 7 ]; then
             motivo="rodada completa (sem base)"
-            base="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/noturno.yml/runs?branch=master&event=schedule&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // empty' 2>/dev/null || true)"
+            # Noite sem a chave também termina verde (até 26/12/2026, a pulada pela hora
+            # também): só vale como base a que
+            # guardou o resultado de todos os modelos.
+            base=""
+            while read -r noite sha; do
+              guardados="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$noite/artifacts?per_page=100" --jq '[.artifacts[] | select(.name | startswith("noturno-"))] | length' 2>/dev/null || true)"
+              if [ "$guardados" = "${{ strategy.job-total }}" ]; then base="$sha"; break; fi
+            done < <(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/noturno.yml/runs?branch=master&event=schedule&status=success&per_page=20" --jq '.workflow_runs[] | "\(.id) \(.head_sha)"' 2>/dev/null || true)
             if [ -n "$base" ] && git cat-file -e "$base^{commit}" 2>/dev/null; then
               motivo="rodada completa (cargo xtask casos falhou)"
               if casos="$(cargo xtask casos --desde "$base" 2>casos.err)"; then
@@ -471,6 +603,21 @@ jobs:
             [ "$e" = 14_coordenador_de_projeto ] && limite=600
             # O 23 roda 4 tarefas nos dois braços, 2 vezes (16 execuções), e alimenta a F39.45.
             [ "$e" = 23_harness_minimo ] && limite=1200
+            # Os bancos de casos e as comparações não cabem em 3 min com modelo real (em 25/12 os
+            # sete foram cortados no meio e contaram como falha). Bancos: tempo para todos os
+            # casos. Comparações: uma amostra pequena; a rodada cheia é feita à mão.
+            case "$e" in
+              12_juiz_de_objetivo|13_revisor_de_aprovacoes) limite=900 ;;
+              15_ablacoes) limite=900; export ZYLOS_ABLACAO_REPETICOES=1 ;;
+              16_ablacoes_dificeis) limite=1200; export ZYLOS_ABLACAO_REPETICOES=1 ZYLOS_ABLACAO_SEM=juiz_risco ZYLOS_ABLACAO_CATEGORIAS=sen ;;
+              18_economia_contexto) limite=600; export ZYLOS_ECONOMIA_REPETICOES=1 ;;
+              19_dobras_turnos) limite=600; export ZYLOS_DOBRAS_TAREFAS=4 ;;
+              21_compactacao_dura) limite=900; export ZYLOS_COMPACTACAO_TAREFAS=3 ;;
+              # 8 tarefas, de 15 a 90 s cada: uma vez só.
+              25_respostas_ferramentas) limite=900; export ZYLOS_F80_VEZES=1 ;;
+              # Três braços por tarefa, até 240 s cada.
+              26_coordenador_tres_bracos) limite=2400; export ZYLOS_BRACOS_TAREFAS=3 ;;
+            esac
             # Roda o binário já compilado: `cargo run` podia recompilar em paralelo e
             # cair de novo no erro das rlib (aconteceu no run 46554690461).
             if timeout "$limite" "$CARGO_TARGET_DIR/debug/examples/$e" 2>&1 | tee -a noturno.log; then
@@ -539,9 +686,9 @@ jobs:
   evolucao-skills:
     # 36.8: o laço de melhoria de skills (F36) nos modos paralelo e sequencial, com modelos
     # reais, nas N menores skills de skills/ (públicas). Só à mão, com alvo=evolucao-skills.
-    # Papéis em modelos diferentes: o bot que responde os casos (GLM-5.3-Flash, barato e
-    # imperfeito, para haver o que melhorar), quem escreve as variações (GPTAstra) e quem gera
-    # os casos e julga (Sonnet 5.5: o Opus levava ~35 min por laço). 4 skills por vez, k = 1.
+    # Papéis em modelos diferentes: o bot que responde os casos (Sonnet 5.5; o GLM-5.3-Flash,
+    # mais barato, dá 404 desde 22/12/2026), quem escreve as variações (GPTAstra) e quem gera
+    # os casos e julga (Fable 5.2; o Opus levava ~35 min por laço). 4 skills por vez, k = 1.
     # Nada do PC entra: bots e casos ficam na pasta temporária.
     name: Melhoria de skills (36.8, modelos reais)
     if: github.repository == 'vmcosta01/zylos-next' && github.event_name == 'workflow_dispatch' && inputs.alvo == 'evolucao-skills'
@@ -553,6 +700,7 @@ jobs:
     env:
       CHAVE: ${{ secrets.ZYLOS_TESTE_GHOSTCLI_KEY }}
       CARGO_INCREMENTAL: "0"
+      CARGO_BUILD_JOBS: "2"
       CARGO_PROFILE_DEV_DEBUG: "0"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -573,7 +721,7 @@ jobs:
           command -v cygpath >/dev/null && ws="$(cygpath -m "$RUNNER_WORKSPACE")"
           echo "CARGO_TARGET_DIR=$ws/target-noturno" >> "$GITHUB_ENV"
           rm -rf "$base/zylos-bench" && mkdir -p "$base/zylos-bench/hermes"
-          for par in "bench-bot z-ai/glm-5.3-flash" "bench-proponente gpt-6-astra" "bench-juiz claude-sonnet-5-5"; do
+          for par in "bench-bot claude-sonnet-5-5" "bench-proponente gpt-6-astra" "bench-juiz claude-fable-5.2"; do
             set -- $par
             mkdir -p "$ZYLOS_BOTS_DIR/$1"
             printf 'provedor = "ghostcli"\nmodelo = "%s"\n' "$2" > "$ZYLOS_BOTS_DIR/$1/bot.toml"

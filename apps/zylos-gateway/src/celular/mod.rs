@@ -3,6 +3,9 @@
 //! Desenho em `docs/f29-celular/ARQUITETURA.md`; ameaças em `docs/f29-celular/SEGURANCA.md`.
 
 pub mod acesso;
+pub mod aparelhos;
+pub mod canal;
+pub mod fora;
 pub mod porta;
 pub mod tls;
 pub mod visao;

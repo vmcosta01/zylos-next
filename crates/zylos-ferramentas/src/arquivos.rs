@@ -9,12 +9,66 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use serde_json::{json, Value};
 
+use crate::arquivos_indice::{self, ordenar, Achado, Busca, ErroBusca, Procura};
+use crate::fora_do_laco::{conferir, fora_do_laco};
 use crate::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 
 /// Maior arquivo lido ou escrito de uma vez.
 pub const MAX_BYTES: usize = 5 * 1024 * 1024;
 const MAX_ITENS_LISTA: usize = 500;
 const MAX_ACHADOS: usize = 200;
+
+/// Tamanho e data de cada arquivo de uma pasta, para saber o que um código mudou nela.
+pub type Retrato = std::collections::BTreeMap<String, (u64, std::time::SystemTime)>;
+
+/// Pastas que mudam sozinhas (compilação, dependências, git) e não são conteúdo do projeto.
+const PASTAS_DE_FORA: &[&str] = &[".git", "node_modules", "target", ".venv", "__pycache__"];
+
+/// O [`Retrato`] de `raiz`, sem a pasta interna `.zylos` e sem seguir links.
+pub fn retrato(raiz: &Path) -> Retrato {
+    retrato_filtrado(raiz, |_| true)
+}
+
+/// Como [`retrato`], só do conteúdo do projeto (sem `PASTAS_DE_FORA`).
+pub fn retrato_do_conteudo(raiz: &Path) -> Retrato {
+    retrato_filtrado(raiz, |nome| !PASTAS_DE_FORA.contains(&nome))
+}
+
+fn retrato_filtrado(raiz: &Path, entra: impl Fn(&str) -> bool) -> Retrato {
+    walkdir::WalkDir::new(raiz)
+        .follow_links(false)
+        .into_iter()
+        .filter_entry(|e| {
+            e.depth() == 0 || !e.file_type().is_dir() || e.file_name().to_str().is_none_or(&entra)
+        })
+        .filter_map(Result::ok)
+        .filter(|e| e.file_type().is_file())
+        .filter_map(|e| {
+            let rel = e
+                .path()
+                .strip_prefix(raiz)
+                .ok()?
+                .to_string_lossy()
+                .replace('\\', "/");
+            if rel.starts_with(".zylos/") {
+                return None;
+            }
+            let md = e.metadata().ok()?;
+            Some((rel, (md.len(), md.modified().ok()?)))
+        })
+        .collect()
+}
+
+/// O conteúdo do projeto mudou entre dois retratos (arquivo novo, mudado ou apagado)?
+pub fn conteudo_mudou(antes: &Retrato, depois: &Retrato) -> bool {
+    let do_projeto = |r: &Retrato| -> Retrato {
+        r.iter()
+            .filter(|(c, _)| !c.split('/').any(|p| PASTAS_DE_FORA.contains(&p)))
+            .map(|(c, v)| (c.clone(), *v))
+            .collect()
+    };
+    do_projeto(antes) != do_projeto(depois)
+}
 
 /// Todas as ferramentas de arquivo.
 pub fn todas() -> Vec<Arc<dyn Ferramenta>> {
@@ -25,6 +79,7 @@ pub fn todas() -> Vec<Arc<dyn Ferramenta>> {
         Arc::new(Editar::default()),
         Arc::new(Procurar::default()),
         Arc::new(Aplicar::default()),
+        Arc::new(crate::copiar::Copiar::default()),
     ]
 }
 
@@ -33,7 +88,7 @@ const RESERVADOS: [&str; 22] = [
     "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
 ];
 
-fn nome_ok(nome: &str) -> Result<(), String> {
+pub(crate) fn nome_ok(nome: &str) -> Result<(), String> {
     let base = nome.split('.').next().unwrap_or("").to_ascii_lowercase();
     if RESERVADOS.contains(&base.as_str()) {
         return Err(format!("{nome:?} é um nome reservado do Windows"));
@@ -114,6 +169,11 @@ pub fn resolver(raiz: &Path, relativo: &str) -> Result<PathBuf, ErroFerramenta> 
     // Links simbólicos: o ancestral que existe precisa continuar dentro da raiz.
     let mut existente = destino.as_path();
     while !existente.exists() {
+        // Link quebrado: escrever nele criaria o alvo, que pode estar fora (um repositório
+        // clonado traz links prontos).
+        if existente.is_symlink() {
+            return Err(invalido(format!("{rel:?} é um link quebrado")));
+        }
         match existente.parent() {
             Some(p) => existente = p,
             None => break,
@@ -175,12 +235,17 @@ macro_rules! ferramenta {
 ferramenta!(
     Listar,
     "arquivos.listar",
-    "Lista arquivos e pastas do espaço de trabalho.",
+    "Lista arquivos e pastas do espaço de trabalho. Com \"nome\", acha pelo nome em \"caminho\" e \
+     em todas as pastas dela, na hora mesmo numa pasta enorme.",
     json!({
         "type": "object",
         "properties": {
             "caminho": {"type": "string", "description": "Pasta relativa ao espaço. Padrão: raiz."},
-            "recursivo": {"type": "boolean"}
+            "recursivo": {"type": "boolean"},
+            "nome": {
+                "type": "string", "minLength": 1, "maxLength": 200,
+                "description": "Pedaços do nome, em qualquer ordem, sem diferença de maiúsculas e acentos, ou um curinga como *.pdf."
+            }
         },
         "additionalProperties": false
     }),
@@ -193,10 +258,19 @@ impl Ferramenta for Listar {
         &self.perfil
     }
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
+        if let Some(nome) = a.get("nome").and_then(Value::as_str) {
+            return achar_pelo_nome(caminho_arg(&a), nome, ctx).await;
+        }
         let recursivo = a.get("recursivo").and_then(Value::as_bool).unwrap_or(false);
         let pasta = caminho_arg(&a);
         if let Some(arm) = &ctx.armazem {
-            let entradas = arm.listar(pasta, recursivo)?;
+            let (arm, pasta) = (arm.clone(), pasta.to_string());
+            let entradas = fora_do_laco(&ctx.cancelar, move |_| {
+                let mut entradas = arm.listar(&pasta, recursivo)?;
+                entradas.retain(|e| da_casa(&pasta) || !da_casa(&e.caminho));
+                Ok(entradas)
+            })
+            .await?;
             let mut itens: Vec<Value> = entradas
                 .iter()
                 .take(MAX_ITENS_LISTA)
@@ -233,32 +307,39 @@ impl Ferramenta for Listar {
         // Fallback: disco direto (comportamento anterior).
         let raiz = raiz(ctx)?;
         let pasta_path = resolver(&raiz, pasta)?;
-        let mut itens = Vec::new();
-        let profundidade = if recursivo { 20 } else { 1 };
-        for e in walkdir::WalkDir::new(&pasta_path)
-            .min_depth(1)
-            .max_depth(profundidade)
-            .follow_links(false)
-            .sort_by_file_name()
-        {
-            let e = e.map_err(|e| ErroFerramenta::falhou(e.to_string()))?;
-            if itens.len() >= MAX_ITENS_LISTA {
-                break;
+        let itens = fora_do_laco(&ctx.cancelar, move |cancelar| {
+            let mut itens = Vec::new();
+            let profundidade = if recursivo { 20 } else { 1 };
+            for e in walkdir::WalkDir::new(&pasta_path)
+                .min_depth(1)
+                .max_depth(profundidade)
+                .follow_links(false)
+                .sort_by_file_name()
+                .into_iter()
+                .filter_entry(|e| e.depth() == 0 || e.file_name() != CASA)
+            {
+                conferir(cancelar)?;
+                let e = e.map_err(|e| ErroFerramenta::falhou(e.to_string()))?;
+                if itens.len() >= MAX_ITENS_LISTA {
+                    break;
+                }
+                let md = e.metadata().ok();
+                let tipo = if e.file_type().is_dir() {
+                    "pasta"
+                } else if e.file_type().is_symlink() {
+                    "link"
+                } else {
+                    "arquivo"
+                };
+                itens.push(json!({
+                    "caminho": relativo_a(&raiz, e.path()),
+                    "tipo": tipo,
+                    "bytes": md.filter(|m| m.is_file()).map(|m| m.len()),
+                }));
             }
-            let md = e.metadata().ok();
-            let tipo = if e.file_type().is_dir() {
-                "pasta"
-            } else if e.file_type().is_symlink() {
-                "link"
-            } else {
-                "arquivo"
-            };
-            itens.push(json!({
-                "caminho": relativo_a(&raiz, e.path()),
-                "tipo": tipo,
-                "bytes": md.filter(|m| m.is_file()).map(|m| m.len()),
-            }));
-        }
+            Ok(itens)
+        })
+        .await?;
         let texto = if itens.is_empty() {
             "(vazio)".to_string()
         } else {
@@ -278,10 +359,107 @@ impl Ferramenta for Listar {
     }
 }
 
+/// 34.16: `arquivos.listar` com `nome`.
+/// A pasta em que o zylos guarda o que é dele (sessões de código, travas). Não é arquivo da
+/// pessoa: a lista só a mostra a quem pede por ela em "caminho".
+const CASA: &str = ".zylos";
+
+fn da_casa(caminho: &str) -> bool {
+    caminho.split(['/', '\\']).any(|p| p == CASA)
+}
+
+async fn achar_pelo_nome(pasta: &str, nome: &str, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
+    let procura = Procura::nova(nome).ok_or_else(|| {
+        ErroFerramenta::ArgumentosInvalidos("diga em \"nome\" um pedaço do nome".into())
+    })?;
+    let armazem = ctx.armazem.clone();
+    let raiz = if armazem.is_some() {
+        None
+    } else {
+        Some(raiz(ctx)?)
+    };
+    let pasta = pasta.to_string();
+    let busca = fora_do_laco(&ctx.cancelar, move |cancelar| {
+        if let Some(arm) = armazem {
+            return achar_no_armazem(arm.as_ref(), &pasta, &procura);
+        }
+        let raiz = raiz.ok_or_else(|| ErroFerramenta::falhou("sem espaço de trabalho"))?;
+        let base = resolver(&raiz, &pasta)?;
+        let mut busca =
+            arquivos_indice::achar(&base, &procura, MAX_ACHADOS, &|| cancelar.is_cancelled())
+                .map_err(|e| match e {
+                    ErroBusca::Cancelada => ErroFerramenta::Cancelada,
+                    outro => ErroFerramenta::falhou(outro.to_string()),
+                })?;
+        for a in &mut busca.achados {
+            a.caminho = relativo_a(&raiz, &base.join(&a.caminho));
+        }
+        Ok(busca)
+    })
+    .await?;
+    let mut linhas: Vec<String> = busca
+        .achados
+        .iter()
+        .map(|a| match a.pasta {
+            true => format!("{}/", a.caminho),
+            false => a.caminho.clone(),
+        })
+        .collect();
+    if linhas.is_empty() {
+        linhas.push(format!("nada com o nome {nome:?}"));
+    }
+    if busca.total > busca.achados.len() {
+        linhas.push(format!(
+            "[AMOSTRA: {} de {}; diga mais do nome ou uma pasta em \"caminho\"]",
+            busca.achados.len(),
+            busca.total
+        ));
+    }
+    if !busca.completa {
+        linhas.push(
+            "[INCOMPLETO: a pasta é grande e ainda falta ler uma parte. Repita daqui a pouco ou \
+             diga uma pasta mais funda em \"caminho\"]"
+                .into(),
+        );
+    }
+    let itens: Vec<Value> = busca
+        .achados
+        .iter()
+        .map(|a| json!({"caminho": a.caminho, "tipo": if a.pasta { "pasta" } else { "arquivo" }}))
+        .collect();
+    Ok(Saida::texto(linhas.join("\n"))
+        .com_dados(json!({"itens": itens, "total": busca.total, "completa": busca.completa})))
+}
+
+/// O rascunho em memória não está no disco: a busca olha a lista do armazém.
+fn achar_no_armazem(
+    arm: &dyn crate::armazem::Armazem,
+    pasta: &str,
+    procura: &Procura,
+) -> Result<Busca, ErroFerramenta> {
+    let mut achados: Vec<Achado> = arm
+        .listar(pasta, true)?
+        .into_iter()
+        .filter(|e| procura.casa(e.caminho.rsplit('/').next().unwrap_or(&e.caminho)))
+        .map(|e| Achado {
+            pasta: e.tipo == crate::armazem::TipoEntrada::Pasta,
+            caminho: e.caminho,
+        })
+        .collect();
+    ordenar(&mut achados, procura);
+    let total = achados.len();
+    achados.truncate(MAX_ACHADOS);
+    Ok(Busca {
+        achados,
+        total,
+        completa: true,
+    })
+}
+
 ferramenta!(
     Ler,
     "arquivos.ler",
-    "Lê um arquivo de texto do espaço de trabalho. Use inicio_linha e max_linhas para arquivos grandes.",
+    "Lê um arquivo de texto do espaço de trabalho, ou mostra uma imagem (PNG, JPEG, GIF ou WebP). Use inicio_linha e max_linhas para arquivos grandes.",
     json!({
         "type": "object",
         "properties": {
@@ -295,6 +473,57 @@ ferramenta!(
     }),
     Efeito::Leitura
 );
+
+/// As linhas pedidas. Se a última é vazia, ganha a quebra dela: sem isso, quem separa o trecho em
+/// linhas conta uma a menos e pensa que o arquivo acabou.
+fn faixa_de_linhas(texto: &str, inicio: usize, max: usize) -> String {
+    let linhas: Vec<&str> = texto
+        .lines()
+        .skip(inicio.saturating_sub(1))
+        .take(max)
+        .collect();
+    let mut trecho = linhas.join("\n");
+    if linhas.last().is_some_and(|l| l.is_empty()) {
+        trecho.push('\n');
+    }
+    trecho
+}
+
+/// Maior imagem mostrada ao modelo: em base64 dá os 5 MB que os provedores aceitam.
+const MAX_IMAGEM: usize = 3_750_000;
+
+/// O tipo da imagem pelos primeiros bytes: a extensão do nome pode mentir.
+fn mime_de_imagem(b: &[u8]) -> Option<&'static str> {
+    if b.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("image/png")
+    } else if b.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        Some("image/jpeg")
+    } else if b.starts_with(b"GIF87a") || b.starts_with(b"GIF89a") {
+        Some("image/gif")
+    } else if b.starts_with(b"RIFF") && b.get(8..12) == Some(b"WEBP") {
+        Some("image/webp")
+    } else {
+        None
+    }
+}
+
+/// 80.10: a imagem com o nome do arquivo na frente, para o modelo saber qual é.
+fn imagem(rel: &str, mime: &str, bytes: &[u8]) -> Result<Saida, ErroFerramenta> {
+    use base64::Engine;
+    if bytes.len() > MAX_IMAGEM {
+        return Err(ErroFerramenta::falhou(format!(
+            "a imagem tem {} bytes e o limite é {MAX_IMAGEM}; reduza com codigo.executar e leia \
+             a cópia",
+            bytes.len()
+        )));
+    }
+    let mut s = Saida::texto(format!("Imagem {rel} ({mime}, {} bytes):", bytes.len()));
+    s.partes.push(crate::Parte::Imagem {
+        mime: mime.into(),
+        base64: base64::engine::general_purpose::STANDARD.encode(bytes),
+    });
+    Ok(s.com_dados(json!({"mime": mime, "bytes": bytes.len()})))
+}
 
 #[async_trait]
 impl Ferramenta for Ler {
@@ -330,8 +559,17 @@ impl Ferramenta for Ler {
                     md.len()
                 )));
             }
-            std::fs::read(&p).map_err(io)?
+            let alvo = p.canonicalize().map_err(io)?;
+            if !alvo.starts_with(&raiz) {
+                return Err(ErroFerramenta::falhou(
+                    "o arquivo aponta para fora do espaço de trabalho",
+                ));
+            }
+            zylos_egress::abrir_seguro::ler_sem_atalho(&alvo, MAX_BYTES as u64).map_err(io)?
         };
+        if let Some(mime) = mime_de_imagem(&bytes) {
+            return imagem(rel, mime, &bytes);
+        }
         let texto = String::from_utf8(bytes)
             .map_err(|_| ErroFerramenta::falhou("o arquivo não é texto UTF-8"))?;
         let inicio = a.get("inicio_linha").and_then(Value::as_u64).unwrap_or(1) as usize;
@@ -348,12 +586,7 @@ impl Ferramenta for Ler {
                 crate::recorte_leitura::MAX_LEITURA_SEM_FAIXA,
             )
             .unwrap_or_else(|| texto.clone()),
-            _ => texto
-                .lines()
-                .skip(inicio.saturating_sub(1))
-                .take(max.unwrap_or(usize::MAX))
-                .collect::<Vec<_>>()
-                .join("\n"),
+            _ => faixa_de_linhas(&texto, inicio, max.unwrap_or(usize::MAX)),
         };
         Ok(Saida::texto(trecho).com_dados(json!({"linhas": total})))
     }
@@ -389,7 +622,7 @@ impl Ferramenta for Escrever {
         }
         if let Some(arm) = &ctx.armazem {
             // Validação de caminho via armazém (resolver dentro dele).
-            arm.escrever(rel, conteudo.as_bytes())?;
+            let antes = arm.ler(rel).ok().and_then(|b| String::from_utf8(b).ok());
             let existia = matches!(
                 arm.metadados(rel)?,
                 Some(crate::armazem::Metadados {
@@ -397,12 +630,21 @@ impl Ferramenta for Escrever {
                     ..
                 })
             );
-            let saida = Saida::texto(format!(
-                "{} {rel} ({} bytes)",
-                if existia { "Substituí" } else { "Criei" },
-                conteudo.len()
-            ))
-            .com_dados(json!({"caminho": rel, "bytes": conteudo.len(), "novo": !existia}));
+            arm.escrever(rel, conteudo.as_bytes())?;
+            let diff = match &antes {
+                Some(antes) => crate::diff::unificado(rel, Some(antes), conteudo),
+                None => String::new(),
+            };
+            let texto = crate::diff::anexar(
+                format!(
+                    "{} {rel} ({} bytes)",
+                    if existia { "Substituí" } else { "Criei" },
+                    conteudo.len()
+                ),
+                &[diff],
+            );
+            let saida = Saida::texto(texto)
+                .com_dados(json!({"caminho": rel, "bytes": conteudo.len(), "novo":!existia}));
             return Ok(crate::diagrama::anexar_nota(saida, rel, conteudo));
         }
         // Fallback: disco direto.
@@ -425,12 +667,21 @@ impl Ferramenta for Escrever {
         gravar(&p, conteudo.as_bytes()).map_err(io)?;
         let rel = relativo_a(&raiz, &p);
         let diff = crate::diff::unificado(&rel, antes.as_deref(), conteudo);
-        let saida = Saida::texto(format!(
-            "{} {rel} ({} bytes)",
-            if existia { "Substituí" } else { "Criei" },
-            conteudo.len()
-        ))
-        .com_dados(
+        // Arquivo novo: o modelo acabou de escrever o conteúdo, repetir só gasta.
+        let para_o_modelo: &[String] = if antes.is_some() {
+            std::slice::from_ref(&diff)
+        } else {
+            &[]
+        };
+        let texto = crate::diff::anexar(
+            format!(
+                "{} {rel} ({} bytes)",
+                if existia { "Substituí" } else { "Criei" },
+                conteudo.len()
+            ),
+            para_o_modelo,
+        );
+        let saida = Saida::texto(texto).com_dados(
             json!({"caminho": rel, "bytes": conteudo.len(), "novo": !existia, "diff": diff}),
         );
         let saida = crate::diagrama::anexar_nota(saida, &rel, conteudo);
@@ -533,13 +784,15 @@ impl Ferramenta for Editar {
                 .map_err(|_| ErroFerramenta::falhou("o arquivo não é texto UTF-8"))?;
             let (resultado, trocas) = editado(&texto, &a)?;
             arm.escrever(rel, resultado.as_bytes())?;
-            let saida =
-                Saida::texto(format!("Editei {rel}: {trocas} troca(s).")).com_dados(json!({
-                    "caminho": rel,
-                    "trocas": trocas,
-                    "antigo": a["antigo"],
-                    "novo": a["novo"],
-                }));
+            let diff = crate::diff::unificado(rel, Some(&texto), &resultado);
+            let texto_saida =
+                crate::diff::anexar(format!("Editei {rel}: {trocas} troca(s)."), &[diff]);
+            let saida = Saida::texto(texto_saida).com_dados(json!({
+            "caminho": rel,
+            "trocas": trocas,
+            "antigo": a["antigo"],
+            "novo": a["novo"],
+            }));
             return Ok(crate::diagrama::anexar_nota(saida, rel, &resultado));
         }
         let raiz = raiz(ctx)?;
@@ -550,14 +803,17 @@ impl Ferramenta for Editar {
         gravar(&p, resultado.as_bytes()).map_err(io)?;
         let rel_path = relativo_a(&raiz, &p);
         let diff = crate::diff::unificado(&rel_path, Some(&texto), &resultado);
-        let saida =
-            Saida::texto(format!("Editei {rel_path}: {trocas} troca(s).")).com_dados(json!({
-                "caminho": rel_path,
-                "trocas": trocas,
-                "antigo": a["antigo"],
-                "novo": a["novo"],
-                "diff": diff,
-            }));
+        let texto_saida = crate::diff::anexar(
+            format!("Editei {rel_path}: {trocas} troca(s)."),
+            std::slice::from_ref(&diff),
+        );
+        let saida = Saida::texto(texto_saida).com_dados(json!({
+        "caminho": rel_path,
+        "trocas": trocas,
+        "antigo": a["antigo"],
+        "novo": a["novo"],
+        "diff": diff,
+        }));
         let saida = crate::diagrama::anexar_nota(saida, &rel_path, &resultado);
         let saida = crate::lsp::anexar_nota(saida, &raiz, std::slice::from_ref(&p)).await;
         Ok(crate::previa::anexar_nota(saida, ctx).await)
@@ -573,10 +829,11 @@ ferramenta!(
         "type": "object",
         "properties": {
             "padrao": {"type": "string", "minLength": 1},
-            "regex": {"type": "boolean"},
-            "caminho": {"type": "string"}
-        },
-        "required": ["padrao"],
+        "regex": {"type": "boolean"},
+        "caminho": {"type": "string"},
+        "pular": {"type": "integer", "minimum": 0}
+    },
+    "required": ["padrao"],
         "additionalProperties": false
     }),
     Efeito::Leitura
@@ -589,6 +846,9 @@ impl Ferramenta for Procurar {
     }
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
         let base = caminho_arg(&a);
+        let pular = a.get("pular").and_then(Value::as_u64).unwrap_or(0) as usize;
+        // Um a mais que a página: diz se há mais sem contar tudo.
+        let teto = pular.saturating_add(MAX_ACHADOS + 1);
         let padrao = a["padrao"].as_str().unwrap_or("");
         let re = if a.get("regex").and_then(Value::as_bool).unwrap_or(false) {
             regex::Regex::new(padrao)
@@ -596,54 +856,73 @@ impl Ferramenta for Procurar {
             regex::Regex::new(&regex::escape(padrao))
         }
         .map_err(|e| ErroFerramenta::ArgumentosInvalidos(format!("regex inválida: {e}")))?;
-        let resultados = if let Some(arm) = &ctx.armazem {
-            arm.procurar(base, &re, MAX_ACHADOS)?
+        let mut resultados = if let Some(arm) = &ctx.armazem {
+            let (arm, base) = (arm.clone(), base.to_string());
+            fora_do_laco(&ctx.cancelar, move |_| arm.procurar(&base, &re, teto)).await?
         } else {
             let raiz = raiz(ctx)?;
             let base_path = resolver(&raiz, base)?;
-            let mut v = Vec::new();
-            'fora: for e in walkdir::WalkDir::new(&base_path)
-                .follow_links(false)
-                .sort_by_file_name()
-                .into_iter()
-                .filter_map(Result::ok)
-                .filter(|e| e.file_type().is_file())
-            {
-                if e.metadata()
-                    .map(|m| m.len() as usize > MAX_BYTES)
-                    .unwrap_or(true)
+            fora_do_laco(&ctx.cancelar, move |cancelar| {
+                let mut v = Vec::new();
+                'fora: for e in walkdir::WalkDir::new(&base_path)
+                    .follow_links(false)
+                    .sort_by_file_name()
+                    .into_iter()
+                    .filter_map(Result::ok)
                 {
-                    continue;
-                }
-                let Ok(texto) = std::fs::read_to_string(e.path()) else {
-                    continue;
-                };
-                for (i, linha) in texto.lines().enumerate() {
-                    if re.is_match(linha) {
-                        let trecho: String = linha.chars().take(300).collect();
-                        v.push(crate::armazem::Achado {
-                            caminho: relativo_a(&raiz, e.path()),
-                            linha: i + 1,
-                            trecho,
-                        });
-                        if v.len() >= MAX_ACHADOS {
-                            break 'fora;
+                    conferir(cancelar)?;
+                    if !e.file_type().is_file() {
+                        continue;
+                    }
+                    if e.metadata()
+                        .map(|m| m.len() as usize > MAX_BYTES)
+                        .unwrap_or(true)
+                    {
+                        continue;
+                    }
+                    let Ok(texto) = std::fs::read_to_string(e.path()) else {
+                        continue;
+                    };
+                    for (i, linha) in texto.lines().enumerate() {
+                        if re.is_match(linha) {
+                            let trecho: String = linha.chars().take(300).collect();
+                            v.push(crate::armazem::Achado {
+                                caminho: relativo_a(&raiz, e.path()),
+                                linha: i + 1,
+                                trecho,
+                            });
+                            if v.len() >= teto {
+                                break 'fora;
+                            }
                         }
                     }
                 }
-            }
-            v
+                Ok(v)
+            })
+            .await?
         };
+        resultados.drain(..pular.min(resultados.len()));
+        let ha_mais = resultados.len() > MAX_ACHADOS;
+        resultados.truncate(MAX_ACHADOS);
         let n = resultados.len();
-        let texto = if resultados.is_empty() {
-            "nada encontrado".to_string()
-        } else {
-            resultados
+        let mut texto = match (n, pular) {
+            (0, 0) => "nada encontrado".to_string(),
+            (0, _) => format!("nada depois dos primeiros {pular} resultados"),
+            _ => resultados
                 .iter()
                 .map(|a| format!("{}:{}: {}", a.caminho, a.linha, a.trecho))
                 .collect::<Vec<_>>()
-                .join("\n")
+                .join("\n"),
         };
+        if ha_mais {
+            let mut proxima = a.clone();
+            proxima["pular"] = json!(pular + n);
+            texto.push_str(&format!(
+                "\n[AMOSTRA: resultados {} a {}; há mais. Continue com arquivos.procurar {proxima}]",
+                pular + 1,
+                pular + n
+            ));
+        }
         Ok(Saida::texto(texto).com_dados(json!({"achados": n})))
     }
 }
@@ -694,26 +973,52 @@ impl Ferramenta for Aplicar {
         if resumo.is_empty() {
             return Ok(Saida::texto("nada pendente para aplicar"));
         }
+        let diffs = sobre.diffs()?;
         let r = sobre.aplicar()?;
         let linhas: Vec<String> = resumo.iter().map(|(c, a)| format!("{a}: {c}")).collect();
-        Ok(Saida::texto(format!(
+        let texto = format!(
             "Aplicado: {} criado(s), {} alterado(s), {} apagado(s).\n{}",
             r.criados,
             r.alterados,
             r.apagados,
             linhas.join("\n")
-        ))
-        .com_dados(json!({
-            "criados": r.criados,
-            "alterados": r.alterados,
-            "apagados": r.apagados,
-        })))
+        );
+        Ok(
+            Saida::texto(crate::diff::anexar(texto, &diffs)).com_dados(json!({
+                "criados": r.criados,
+                "alterados": r.alterados,
+                "apagados": r.apagados,
+            })),
+        )
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn faixa_terminada_em_linha_vazia_tem_todas_as_linhas() {
+        let t = "a\n\nb\n\n";
+        assert_eq!(faixa_de_linhas(t, 1, 2).lines().count(), 2);
+        assert_eq!(faixa_de_linhas(t, 2, 1).lines().count(), 1);
+        assert_eq!(faixa_de_linhas(t, 1, 3), "a\n\nb");
+        // Só depois do fim vem vazio.
+        assert_eq!(faixa_de_linhas(t, 5, 2), "");
+    }
+
+    /// F26.4: link que aponta para um arquivo de fora que ainda não existe.
+    #[cfg(unix)]
+    #[test]
+    fn link_quebrado_nao_leva_para_fora() {
+        let fora = tempfile::tempdir().unwrap();
+        let d = tempfile::tempdir().unwrap();
+        let raiz = d.path().canonicalize().unwrap();
+        std::os::unix::fs::symlink(fora.path().join("novo.txt"), raiz.join("atalho")).unwrap();
+        assert!(resolver(&raiz, "atalho").is_err());
+        assert!(resolver(&raiz, "atalho/dentro.txt").is_err());
+        assert!(resolver(&raiz, "novo.txt").is_ok());
+    }
     use crate::Registro;
 
     fn ctx(d: &tempfile::TempDir) -> Contexto {
@@ -729,6 +1034,167 @@ mod tests {
             r.registrar_arc(f).unwrap();
         }
         r
+    }
+
+    /// 34.16: pelo nome, em todas as pastas, no disco e no rascunho em memória.
+    #[tokio::test]
+    async fn listar_so_mostra_a_pasta_do_zylos_a_quem_pede() {
+        for sobreposto in [false, true] {
+            let d = tempfile::tempdir().unwrap();
+            let c = if sobreposto {
+                ctx_sobreposicao(&d)
+            } else {
+                ctx(&d)
+            };
+            let raiz = c.pasta_trabalho.clone().unwrap();
+            std::fs::create_dir_all(raiz.join(".zylos/sessoes")).unwrap();
+            std::fs::write(raiz.join(".zylos/sessoes/a.json"), "1").unwrap();
+            std::fs::write(raiz.join("contrato.txt"), "1").unwrap();
+            for (args, espera) in [
+                (json!({}), "contrato.txt"),
+                (json!({"recursivo": true}), "contrato.txt"),
+                (
+                    json!({"caminho": ".zylos/sessoes"}),
+                    ".zylos/sessoes/a.json",
+                ),
+            ] {
+                let s = reg().chamar("arquivos.listar", args, &c).await.unwrap();
+                let itens = s.dados.unwrap()["itens"].clone();
+                let tem = |c: &str| itens.as_array().unwrap().iter().any(|i| i["caminho"] == c);
+                assert!(tem(espera), "{itens}");
+                assert_eq!(
+                    tem("contrato.txt"),
+                    !tem(".zylos/sessoes/a.json"),
+                    "{itens}"
+                );
+                assert!(!tem("contrato.txt") || !tem(".zylos"), "{itens}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn listar_com_nome_acha_nas_subpastas() {
+        for sobreposto in [false, true] {
+            let d = tempfile::tempdir().unwrap();
+            let c = if sobreposto {
+                ctx_sobreposicao(&d)
+            } else {
+                ctx(&d)
+            };
+            let r = reg();
+            for caminho in [
+                "casos/2026/Petição inicial.txt",
+                "casos/recurso.txt",
+                "peticao.md",
+            ] {
+                r.chamar(
+                    "arquivos.escrever",
+                    json!({"caminho": caminho, "conteudo": "x"}),
+                    &c,
+                )
+                .await
+                .unwrap();
+            }
+            let achar = |args: Value| {
+                let (r, c) = (&r, &c);
+                async move {
+                    let s = r.chamar("arquivos.listar", args, c).await.unwrap();
+                    let itens = s.dados.unwrap()["itens"].clone();
+                    itens
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|i| i["caminho"].as_str().unwrap().to_string())
+                        .collect::<Vec<_>>()
+                }
+            };
+            assert_eq!(
+                achar(json!({"nome": "peticao"})).await,
+                ["peticao.md", "casos/2026/Petição inicial.txt"]
+            );
+            assert_eq!(
+                achar(json!({"nome": "*.txt", "caminho": "casos"})).await,
+                ["casos/recurso.txt", "casos/2026/Petição inicial.txt"]
+            );
+            let vazio = r
+                .chamar("arquivos.listar", json!({"nome": " * "}), &c)
+                .await;
+            assert!(vazio.is_err());
+        }
+    }
+
+    #[tokio::test]
+    async fn editar_mostra_diff_no_texto() {
+        let d = tempfile::tempdir().unwrap();
+        let c = ctx(&d);
+        let r = reg();
+        r.chamar(
+            "arquivos.escrever",
+            json!({"caminho": "notas/a.txt", "conteudo": "olá\nmundo\n"}),
+            &c,
+        )
+        .await
+        .unwrap();
+        let s = r
+            .chamar(
+                "arquivos.editar",
+                json!({"caminho": "notas/a.txt", "antigo": "mundo", "novo": "zylos"}),
+                &c,
+            )
+            .await
+            .unwrap();
+        let texto = &s.partes[0];
+        assert!(
+            matches!(texto, crate::Parte::Texto { texto: t } if t.contains("-mundo") && t.contains("+zylos")),
+            "{texto:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn escrever_novo_na_sobreposicao_sem_diff() {
+        let d = tempfile::tempdir().unwrap();
+        let c = ctx_sobreposicao(&d);
+        let r = reg();
+        let s = r
+            .chamar(
+                "arquivos.escrever",
+                json!({"caminho": "novo.txt", "conteudo": "conteúdo\n"}),
+                &c,
+            )
+            .await
+            .unwrap();
+        let texto = &s.partes[0];
+        assert!(
+            matches!(texto, crate::Parte::Texto { texto: t } if t.starts_with("Criei novo.txt") && !t.contains("O que mudou")),
+            "{texto:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn escrever_por_cima_mostra_diff() {
+        let d = tempfile::tempdir().unwrap();
+        let c = ctx(&d);
+        let r = reg();
+        r.chamar(
+            "arquivos.escrever",
+            json!({"caminho": "a.txt", "conteudo": "um\ndois\n"}),
+            &c,
+        )
+        .await
+        .unwrap();
+        let s = r
+            .chamar(
+                "arquivos.escrever",
+                json!({"caminho": "a.txt", "conteudo": "um\ntrês\n"}),
+                &c,
+            )
+            .await
+            .unwrap();
+        let texto = &s.partes[0];
+        assert!(
+            matches!(texto, crate::Parte::Texto { texto: t } if t.contains("-dois") && t.contains("+três")),
+            "{texto:?}"
+        );
     }
 
     #[tokio::test]
@@ -971,6 +1437,7 @@ mod tests {
             _ => unreachable!(),
         };
         assert!(t.contains("Aplicado"), "{t}");
+        assert!(t.contains("+sim"), "{t}");
         // Agora o disco tem o arquivo.
         assert_eq!(
             std::fs::read_to_string(d.path().join("exec-1/ok.txt")).unwrap(),
@@ -1030,5 +1497,33 @@ mod tests {
             );
         }
         assert!(!d.path().join("fora.txt").exists());
+    }
+
+    #[tokio::test]
+    async fn ler_imagem_devolve_a_imagem_com_o_nome() {
+        let d = tempfile::tempdir().unwrap();
+        let c = Contexto {
+            pasta_trabalho: Some(d.path().canonicalize().unwrap()),
+            ..Default::default()
+        };
+        // A extensão mente: vale o conteúdo.
+        std::fs::write(d.path().join("foto.txt"), b"\xFF\xD8\xFFresto").unwrap();
+        let s = reg()
+            .chamar("arquivos.ler", json!({"caminho": "foto.txt"}), &c)
+            .await
+            .unwrap();
+        assert!(
+            matches!(&s.partes[0], crate::Parte::Texto { texto } if texto.contains("foto.txt"))
+        );
+        assert!(matches!(&s.partes[1], crate::Parte::Imagem { mime, .. } if mime == "image/jpeg"));
+
+        let mut grande = b"\x89PNG\r\n\x1a\n".to_vec();
+        grande.resize(MAX_IMAGEM + 1, 0);
+        std::fs::write(d.path().join("grande.png"), grande).unwrap();
+        let e = reg()
+            .chamar("arquivos.ler", json!({"caminho": "grande.png"}), &c)
+            .await
+            .unwrap_err();
+        assert!(e.to_string().contains("limite"), "{e}");
     }
 }

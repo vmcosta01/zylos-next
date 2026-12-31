@@ -34,7 +34,7 @@ case "$1 $2" in
     cat "$D/tela-$(cat "$E/atual" 2>/dev/null || echo nada).png" ;;
   "shell monkey")
     echo login > "$E/atual" ;;
-  "shell wm")
+  "shell dumpsys window displays | grep cur=; wm size")
     echo "Physical size: 1080x1920" ;;
   "shell dumpsys")
     if [ "$3" = "window" ]; then echo "  mFrame=[0,1200][1080,1920]"; else echo "mInputShown=true"; fi ;;
@@ -145,7 +145,9 @@ async fn grava_o_fluxo_pelos_toques_e_ele_roda() {
             Passo::Abrir(None),
             Passo::Digitar {
                 texto: "ana@x.com".into(),
-                em: Some(Alvo::Id("email".into()))
+                em: Some(Alvo::Id("email".into())),
+                limpar: false,
+                enter: false,
             },
             Passo::Tocar(Alvo::Texto("Entrar".into())),
             Passo::Tecla("voltar".into()),

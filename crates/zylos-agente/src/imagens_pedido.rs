@@ -155,6 +155,7 @@ mod testes {
                         texto: "analiso".to_string(),
                         assinatura: Some("a".to_string()),
                         cifrado: None,
+                        origem: None,
                     },
                     Parte::Imagem {
                         mime: "image/jpeg".to_string(),

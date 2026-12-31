@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use crate::saida::{ler_ate_o_fim, MAX_GUARDADA};
+use crate::saida::{ler_ate_o_fim_com, AoVivo, MAX_GUARDADA};
 
 use super::{Lancamento, SaidaBruta, MAX_ARQUIVO_BYTES};
 
@@ -75,10 +75,15 @@ pub fn perfil(l: &Lancamento) -> String {
          (allow file-ioctl (literal \"/dev/null\"))\n\
          (deny network*)\n{rede}",
         // F56.12: só o proxy de saída, por TCP em 127.0.0.1 (a regra posterior vale).
-        rede = l
-            .porta_proxy
-            .map(|p| format!("(allow network-outbound (remote ip \"localhost:{p}\"))\n"))
-            .unwrap_or_default(),
+        // F80.5: o serviço só escuta, e só em 127.0.0.1.
+        rede = match (&l.servico, l.porta_proxy) {
+            (Some(s), _) => format!(
+                "(allow network-bind network-inbound (local ip \"localhost:{}\"))\n",
+                s.porta
+            ),
+            (None, Some(p)) => format!("(allow network-outbound (remote ip \"localhost:{p}\"))\n"),
+            (None, None) => String::new(),
+        },
         le = le.join(" "),
         pasta = aspas(&l.pasta),
         tmp = aspas(&l.temporaria),
@@ -189,8 +194,11 @@ fn memoria_de(pids: &[libc::pid_t]) -> u64 {
         .fold(0u64, |t, &p| t.saturating_add(memoria_do_processo(p)))
 }
 
-fn ler_em_thread<R: Read + Send + 'static>(r: R) -> std::thread::JoinHandle<String> {
-    std::thread::spawn(move || ler_ate_o_fim(r, MAX_GUARDADA))
+fn ler_em_thread<R: Read + Send + 'static>(
+    r: R,
+    ao_vivo: Option<AoVivo>,
+) -> std::thread::JoinHandle<String> {
+    std::thread::spawn(move || ler_ate_o_fim_com(r, MAX_GUARDADA, ao_vivo))
 }
 
 pub(crate) fn rodar(l: &Lancamento) -> Result<SaidaBruta, String> {
@@ -229,11 +237,13 @@ pub(crate) fn rodar(l: &Lancamento) -> Result<SaidaBruta, String> {
     }
     let mut filho = c.spawn().map_err(|e| format!("sandbox-exec: {e}"))?;
     let pid = filho.id() as i32;
-    let le_saida = ler_em_thread(filho.stdout.take().ok_or("sem stdout")?);
-    let le_erros = ler_em_thread(filho.stderr.take().ok_or("sem stderr")?);
+    let ao_vivo = l.servico.as_ref().map(|s| s.ao_vivo.clone());
+    let le_saida = ler_em_thread(filho.stdout.take().ok_or("sem stdout")?, ao_vivo.clone());
+    let le_erros = ler_em_thread(filho.stderr.take().ok_or("sem stderr")?, ao_vivo);
     let fim = Instant::now() + l.tempo_limite;
     let mut morto_tempo = false;
     let mut morto_memoria = false;
+    let mut parado = None;
     let mut vistos: Vec<libc::pid_t> = vec![pid];
     loop {
         acompanhar(pid, &mut vistos);
@@ -250,6 +260,10 @@ pub(crate) fn rodar(l: &Lancamento) -> Result<SaidaBruta, String> {
         };
         // SAFETY: `waitid` devolveu 0, então o kernel preencheu `info` e `si_pid()` lê um campo válido.
         if r == 0 && unsafe { info.si_pid() } == pid {
+            break;
+        }
+        parado = l.servico.as_ref().and_then(|s| s.parou());
+        if parado.is_some() {
             break;
         }
         if Instant::now() >= fim {
@@ -279,7 +293,7 @@ pub(crate) fn rodar(l: &Lancamento) -> Result<SaidaBruta, String> {
         _ => -1,
     };
     Ok(SaidaBruta {
-        codigo: if morto_tempo || morto_memoria {
+        codigo: if morto_tempo || morto_memoria || parado.is_some() {
             137
         } else {
             codigo
@@ -288,5 +302,6 @@ pub(crate) fn rodar(l: &Lancamento) -> Result<SaidaBruta, String> {
         erros,
         morto_tempo,
         morto_memoria,
+        parado,
     })
 }

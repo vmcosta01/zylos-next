@@ -125,6 +125,8 @@ e os dois pipes de saída. O bloco de ambiente é montado do zero com `SystemRoo
   kernel 6.18, o Landlock **não** impede ler `/proc/<pid>/environ` de outro processo do
   mesmo usuário, e é lá que ficariam as chaves do daemon. Leitura e escrita só na pasta de
   trabalho e em `/dev/null`. A pasta pessoal e o `/tmp` do sistema não aparecem.
+  Um programa instalado (`rodar_programa`: Blender, Godot) também vê os nomes do `/dev`,
+  sem abrir nada, porque o editor do Godot quebra se não puder; o código do bot não vê.
 - **seccomp-bpf** montado à mão (sem dependência), arquitetura conferida (ABIs de 32 bits
   matam o processo): `socket()` recusado para qualquer família (sem rede e sem socket Unix
   para o Docker ou o gateway; `socketpair` continua), `ptrace`, `mount`, `unshare`,
@@ -193,12 +195,27 @@ da política. Cada sistema prende a conexão de um jeito:
   `127.0.0.1` de dentro, que o AppContainer permite, e leva cada conexão pelo cano. As
   variáveis `HTTPS_PROXY` e afins já chegam com essa porta.
 
-Risco residual: no Linux, o código conecta em qualquer IP na mesma porta do proxy (o
-Landlock filtra por porta, não por IP). No Windows, o prelúdio é código da linguagem; se o
+Risco residual: no Linux, o Landlock filtra por porta, não por IP. O zylos confere a tabela de
+conexões do sistema a cada volta da espera (15 ms) e mata o código que tentar falar com outro
+computador, mas uma conexão muito curta pode passar antes do corte. No Windows, o prelúdio é código da linguagem; se o
 bot o desligar (`python -S`, apagar o `sitecustomize`), ele só perde a rede. A porta de
 dentro é escolhida pelo zylos um instante antes de o sandbox abrir: se outro programa a
 tomar nesse meio-tempo, o bot também só fica sem rede (de dentro do AppContainer ele não
 alcança o programa que tomou a porta).
+
+## Serviço que fica de pé (F80.5)
+
+`servico.iniciar` sobe um servidor (uma API, um banco) que continua rodando entre os passos.
+Sempre pede aprovação, só existe no executor nativo e tem os limites de tempo, memória e
+processos de qualquer código. Morre no fim da execução, salvo quando a aprovação trouxe
+`manter`. O serviço escuta em `127.0.0.1`, só na porta pedida, e não conecta em lugar nenhum;
+quem conecta nele é outro código da execução, por `codigo.executar` com `servico`.
+
+- **Linux**: o Landlock (ABI 4) libera só o `bind` na porta. O endereço ele não olha: o zylos
+  confere a cada 15 ms onde o serviço escuta e o mata se não for só `127.0.0.1`.
+- **macOS**: o Seatbelt libera escutar só em `localhost:PORTA`.
+- **Windows**: os códigos do zylos usam o mesmo AppContainer e se alcançam por `127.0.0.1`.
+  De fora dele ninguém alcança a porta, nem o navegador da pessoa.
 
 ## Teste de fumaça antes de usar
 
@@ -290,6 +307,9 @@ do Victor.
   Não vaza nada, só atrasa; isolar de verdade pediria um cgroup `pids` por execução.
 - **Root no Linux** ignora `RLIMIT_NPROC`: a fork bomb só é contida pelo tempo limite e
   pela morte do grupo no fim. Rode o zylos como usuário comum.
+- **Windows Server do GitHub**: um datagrama UDP para `127.0.0.1` sai do AppContainer, mesmo
+  com os três perfis do firewall ligados (29/12/2026); o teste de fumaça detecta e desliga o
+  executor.
 - **Windows com o serviço de firewall parado**: o bloqueio de rede do AppContainer depende
   dele; o teste de fumaça detecta e desliga o executor.
 - **Linux sem Landlock** (kernel antigo ou desligado): executor indisponível.

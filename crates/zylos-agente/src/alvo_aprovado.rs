@@ -60,6 +60,19 @@ pub fn impressao(raiz: &std::path::Path, caminhos: &[String]) -> String {
     hex::encode(hash.finalize())
 }
 
+/// Os alvos que existem e não puderam ser lidos (presos por outro programa ou sem permissão):
+/// a impressão deles não diz se mudaram.
+pub fn ilegiveis(raiz: &std::path::Path, caminhos: &[String]) -> Vec<String> {
+    let raiz = std::fs::canonicalize(raiz).unwrap_or_else(|_| raiz.to_path_buf());
+    let preso = |c: &&String| {
+        zylos_ferramentas::arquivos::resolver(&raiz, c).is_ok_and(|alvo| {
+            !alvo.is_dir()
+                && std::fs::read(&alvo).is_err_and(|e| e.kind() != std::io::ErrorKind::NotFound)
+        })
+    };
+    caminhos.iter().filter(preso).cloned().collect()
+}
+
 /// Quais chamadas aprovadas tiveram o alvo mudado.
 ///
 /// `guardadas` liga o id da chamada à impressão registrada no momento do pedido de
@@ -84,6 +97,18 @@ pub fn mudaram(
 mod testes {
     use super::*;
     use std::collections::BTreeMap;
+
+    #[cfg(unix)]
+    #[test]
+    fn so_o_arquivo_que_existe_e_nao_abre_e_ilegivel() {
+        // Um socket existe e `read` falha nele até para o root, como o arquivo preso no Windows.
+        let d = tempfile::tempdir().unwrap();
+        let _preso = std::os::unix::net::UnixListener::bind(d.path().join("preso")).unwrap();
+        std::fs::write(d.path().join("livre"), "x").unwrap();
+        std::fs::create_dir(d.path().join("pasta")).unwrap();
+        let caminhos = ["preso", "livre", "pasta", "ausente", "../fora"].map(s);
+        assert_eq!(ilegiveis(d.path(), &caminhos), ["preso"]);
+    }
 
     fn s(texto: &str) -> String {
         texto.to_string()

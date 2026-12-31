@@ -6,16 +6,20 @@ license.workspace = true
 
 [dependencies]
 zylos-agente = { path = "../zylos-agente" }
+async-trait = "0.1"
+tokio = { workspace = true }
 zylos-pensar = { workspace = true }
 rusqlite = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
+tempfile = { workspace = true }
 thiserror = { workspace = true }
+zylos-prs = { workspace = true }
 
 [dev-dependencies]
 zylos-egress = { workspace = true }
-zylos-prs = { workspace = true }
+zylos-evolucao = { workspace = true }
 
 [[bin]]
 name = "zylos-portao"

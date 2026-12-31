@@ -25,8 +25,10 @@
 pub mod diff;
 pub mod effects;
 pub mod entrada;
+pub mod forca;
 pub mod fuzz;
 pub mod gate;
+pub mod inventario;
 pub mod original;
 pub mod porte;
 #[cfg(feature = "wasm")]
@@ -38,6 +40,7 @@ pub mod valor;
 
 pub use diff::{diff, Conjunto, Mismatch};
 pub use effects::{Efeito, HttpResponseRule, SinkHttp, SinkSmtp};
+pub use forca::{Comportamento, Evidencia, Livro, NivelProva, Status};
 pub use gate::{gate, Check, GateOpts, GateResult};
 pub use original::{ComandoOriginal, Original, OriginalEmProcesso};
 pub use porte::{Ambiente, Porte, Violacao};

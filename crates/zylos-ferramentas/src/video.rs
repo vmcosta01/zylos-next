@@ -1,3 +1,5 @@
+mod editar;
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -148,6 +150,18 @@ pub fn ler_ffprobe(json_str: &str) -> Result<InfoVideo, String> {
     let altura = video_stream["height"]
         .as_u64()
         .ok_or_else(|| "altura ausente".to_string())? as u32;
+    // Vídeo de celular em pé é gravado deitado, com a rotação anotada: vale como aparece na tela.
+    let de_lado = video_stream["side_data_list"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|d| d["rotation"].as_i64())
+        .any(|graus| graus % 180 != 0);
+    let (largura, altura) = if de_lado {
+        (altura, largura)
+    } else {
+        (largura, altura)
+    };
 
     let fps = parse_r_frame_rate(video_stream["r_frame_rate"].as_str().unwrap_or("0/1"))?;
 
@@ -554,7 +568,11 @@ fn truncar(s: &str, max: usize) -> String {
 
 /// Retorna todas as ferramentas de vídeo registradas.
 pub fn todas() -> Vec<Arc<dyn Ferramenta>> {
-    vec![Arc::new(VideoInfo), Arc::new(VideoQuadros)]
+    vec![
+        Arc::new(VideoInfo),
+        Arc::new(VideoQuadros),
+        Arc::new(editar::VideoEditar),
+    ]
 }
 
 // ---------------------------------------------------------------------------
@@ -595,6 +613,16 @@ mod tests {
         assert!((info.fps - 29.97002997).abs() < 0.001);
         assert_eq!(info.codec, "h264");
         assert!(info.tem_audio);
+    }
+
+    #[test]
+    fn video_de_celular_em_pe_troca_largura_e_altura() {
+        let girado = FFPROBE_JSON_EXEMPLO.replace(
+            "\"height\": 1080,",
+            "\"height\": 1080, \"side_data_list\": [{ \"rotation\": -90 }],",
+        );
+        let info = ler_ffprobe(&girado).unwrap();
+        assert_eq!((info.largura, info.altura), (1080, 1920));
     }
 
     #[test]

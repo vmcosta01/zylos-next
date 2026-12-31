@@ -82,6 +82,7 @@ async fn main() {
                 quem: Some("bruno".into()),
                 resposta: None,
                 valor_usd: None,
+                pedido: None,
             },
             CancellationToken::new(),
         )

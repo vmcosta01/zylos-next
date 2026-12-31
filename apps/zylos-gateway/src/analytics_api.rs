@@ -35,14 +35,20 @@
 //!   `ts` do evento.
 //! - Regra servida: evento com a dimensão `regra.servida` = a causa
 //!   (texto). O gateway compara pela `causa_normalizada` dos dois lados.
+//!
+//! Estes eventos são para quem está fora do gateway. As falhas das próprias execuções e as
+//! regras servidas aos robôs ficam com a evolução (`zylos_evolucao::regras_vigor`), fora desta
+//! base: só falhas aqui estragariam a taxa de sucesso dos painéis. `GET /analytics/regras`
+//! junta as duas fontes.
 
+use crate::evolucao_api::EvolucaoGateway;
 use crate::identidade::IdentidadeAdmin;
 use axum::{
     extract::{Path, Query, State},
     http::{header, StatusCode},
     response::{IntoResponse, Response},
     routing::get,
-    Json, Router,
+    Extension, Json, Router,
 };
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
@@ -55,6 +61,7 @@ use zylos_analytics::{
     Granularity, GroupBy, PresetReport, RetentionPolicy,
 };
 use zylos_evolucao::regras_com_prova::{self, Artefato, Ocorrencia};
+use zylos_evolucao::regras_vigor::{self, Regra};
 
 /// Handle compartilhado do store de analytics.
 #[derive(Clone)]
@@ -539,14 +546,61 @@ fn ocorrencia_do_evento(ev: &AnalyticsEvent) -> Option<Ocorrencia> {
         porque: dim(ev, "licao.porque").unwrap_or_default(),
         artefato: artefato_do_evento(ev),
         arquivo: dim(ev, "licao.arquivo"),
+        execucao: None,
+        // Só o gateway confere arquivo na hora da falha; de fora, vale a raiz do repositório.
+        arquivo_conferido: false,
     })
 }
 
-/// Parte pura de `GET /analytics/regras`: separa ocorrências e servidas,
-/// roda `filtrar` e calcula o `efeito` de cada regra candidata.
-fn montar_regras(eventos: Vec<AnalyticsEvent>, raiz: &Caminho, agora: DateTime<Utc>) -> Value {
-    let mut ocorrencias: Vec<Ocorrencia> = Vec::new();
-    let mut servidas: Vec<(String, DateTime<Utc>)> = Vec::new();
+/// O que a evolução gravou das execuções do gateway.
+#[derive(Default)]
+struct DaEvolucao {
+    ocorrencias: Vec<Ocorrencia>,
+    /// Causa servida e quando.
+    servidas: Vec<(String, DateTime<Utc>)>,
+    em_vigor: Vec<Regra>,
+}
+
+/// Lê as falhas, as regras servidas e as em vigor da evolução.
+fn da_evolucao(
+    evo: &EvolucaoGateway,
+    agora: DateTime<Utc>,
+) -> zylos_evolucao::Resultado<DaEvolucao> {
+    let ev = evo.evolucao();
+    let estado = &ev.pastas().estado;
+    Ok(DaEvolucao {
+        ocorrencias: regras_vigor::ocorrencias(estado, agora)?,
+        servidas: regras_vigor::servidas(estado, agora)?
+            .into_iter()
+            .flat_map(|s| {
+                let quando = s.quando;
+                s.causas.into_iter().map(move |c| (c, quando))
+            })
+            .collect(),
+        em_vigor: regras_vigor::em_vigor(ev, zylos_agente::TENANT_LOCAL)?
+            .into_iter()
+            .map(|(_, r)| r)
+            .collect(),
+    })
+}
+
+/// Parte pura de `GET /analytics/regras`: separa ocorrências e servidas, roda `filtrar` e
+/// calcula o `efeito` de cada regra candidata e de cada regra em vigor.
+fn montar_regras(
+    eventos: Vec<AnalyticsEvent>,
+    da_evolucao: DaEvolucao,
+    raiz: &Caminho,
+    agora: DateTime<Utc>,
+) -> Value {
+    let DaEvolucao {
+        mut ocorrencias,
+        servidas,
+        em_vigor,
+    } = da_evolucao;
+    let mut servidas: Vec<(String, DateTime<Utc>)> = servidas
+        .into_iter()
+        .map(|(c, d)| (regras_com_prova::causa_normalizada(&c), d))
+        .collect();
     for ev in eventos {
         // Um evento pode trazer as duas coisas; cada uma conta do seu lado.
         if let Some(causa) = dim(&ev, "regra.servida") {
@@ -557,9 +611,9 @@ fn montar_regras(eventos: Vec<AnalyticsEvent>, raiz: &Caminho, agora: DateTime<U
         }
     }
     let (regras, descartes) = regras_com_prova::filtrar(&ocorrencias, raiz, agora);
-    let mut lista = Vec::with_capacity(regras.len());
-    for r in regras {
-        let norm = regras_com_prova::causa_normalizada(&r.causa);
+    // Quantas vezes a causa foi servida e o que aconteceu com o erro depois.
+    let medir = |causa: &str| {
+        let norm = regras_com_prova::causa_normalizada(causa);
         let servida: Vec<DateTime<Utc>> = servidas
             .iter()
             .filter(|(c, _)| *c == norm)
@@ -570,17 +624,37 @@ fn montar_regras(eventos: Vec<AnalyticsEvent>, raiz: &Caminho, agora: DateTime<U
             .filter(|o| regras_com_prova::causa_normalizada(&o.causa) == norm)
             .map(|o| o.quando)
             .collect();
-        lista.push(json!({
-            "causa": r.causa,
-            "vezes": r.vezes,
-            "arquivos": r.arquivos,
-            "porques": r.porques,
-            "servida": servida.len(),
-            "efeito": regras_com_prova::efeito(&servida, &erros, agora),
-        }));
-    }
+        (
+            servida.len(),
+            regras_com_prova::efeito(&servida, &erros, agora),
+        )
+    };
+    let lista: Vec<Value> = regras
+        .iter()
+        .map(|r| {
+            let (servida, efeito) = medir(&r.causa);
+            json!({
+                "causa": r.causa,
+                "vezes": r.vezes,
+                "arquivos": r.arquivos,
+                "porques": r.porques,
+                "servida": servida,
+                "efeito": efeito,
+            })
+        })
+        .collect();
+    // Uma regra que funciona some das candidatas (o erro parou): por isso a lista própria.
+    let em_vigor: Vec<Value> = em_vigor
+        .iter()
+        .map(|r| {
+            let (servida, efeito) = medir(&r.causa);
+            json!({ "regra": r, "servida": servida, "efeito": efeito })
+        })
+        .collect();
     json!({
+        "ocorrencias": ocorrencias.len(),
         "regras": lista,
+        "em_vigor": em_vigor,
         "descartes": serde_json::to_value(&descartes).unwrap_or(Value::Null),
         "raiz_conferida": true,
     })
@@ -604,10 +678,18 @@ fn raiz_repo() -> Result<PathBuf, ApiError> {
 async fn regras(
     State(h): State<AnalyticsHandle>,
     _quem: IdentidadeAdmin,
+    evo: Option<Extension<Arc<EvolucaoGateway>>>,
     Query(p): Query<Params>,
 ) -> Result<Json<Value>, ApiError> {
     let at = parse_num::<i64>(&p, "now")?.unwrap_or_else(now);
     let agora = epoca(at);
+    let gravadas = match evo {
+        Some(Extension(evo)) => tokio::task::spawn_blocking(move || da_evolucao(&evo, agora))
+            .await
+            .map_err(|e| ApiError::internal(&e.to_string()))?
+            .map_err(|e| ApiError::internal(&e.to_string()))?,
+        None => DaEvolucao::default(),
+    };
     let raiz = raiz_repo()?;
     let eventos = h
         .run(move |s| {
@@ -621,7 +703,7 @@ async fn regras(
             Ok(out)
         })
         .await?;
-    Ok(Json(montar_regras(eventos, &raiz, agora)))
+    Ok(Json(montar_regras(eventos, gravadas, &raiz, agora)))
 }
 
 /// Router de analytics (estado já resolvido → `Router<()>`).
@@ -773,7 +855,7 @@ mod tests {
                 Some("src/sumiu.rs"),
             ),
         ]);
-        let r = montar_regras(evs, &raiz, agora);
+        let r = montar_regras(evs, DaEvolucao::default(), &raiz, agora);
         assert_eq!(r["raiz_conferida"], Value::Bool(true));
         assert_eq!(r["descartes"]["sem_arquivo"], json!(1));
         let regras = r["regras"].as_array().unwrap();
@@ -803,7 +885,7 @@ mod tests {
                 "timeout no passo 3",
             ));
         }
-        let r = montar_regras(eventos(v), &raiz, agora);
+        let r = montar_regras(eventos(v), DaEvolucao::default(), &raiz, agora);
         let regras = r["regras"].as_array().unwrap();
         assert_eq!(regras.len(), 1);
         assert_eq!(regras[0]["servida"], json!(12));

@@ -60,12 +60,16 @@ pub struct Previa {
     pub substitui: bool,
     /// A impressão da origem quando a prévia foi feita: a instalação recusa se mudou.
     pub impressao: String,
+    /// Dependências declaradas na pasta (lidas sem rede).
+    pub dependencias: Vec<zylos_assimilator::entrada::Dependencia>,
+    /// Decisão do OSV, preenchida por `conferir_dependencias`.
+    pub osv: zylos_assimilator::entrada::Decisao,
 }
 
 impl Previa {
-    /// Pode instalar? Skill bloqueada pela varredura nunca.
+    /// Pode instalar? Skill bloqueada pela varredura ou por `MAL-*` no OSV nunca.
     pub fn bloqueada(&self) -> bool {
-        self.varredura.veredito == Veredito::Bloqueado
+        self.varredura.veredito == Veredito::Bloqueado || self.osv.bloqueada
     }
 
     /// Avisos que a pessoa precisa ler antes de aprovar.
@@ -90,6 +94,7 @@ impl Previa {
                 self.varredura.scripts.join(", ")
             ));
         }
+        v.extend(self.osv.linhas());
         v.extend(
             self.varredura
                 .achados
@@ -340,7 +345,16 @@ pub fn previa(origem: &Path, raiz: &Path, hosts_extra: &[String]) -> Result<Prev
         substitui: destino.exists(),
         destino,
         impressao: skills::impressao(origem),
+        dependencias: zylos_assimilator::entrada::dependencias_da_pasta(origem)
+            .map_err(|e| e.to_string())?,
+        osv: zylos_assimilator::entrada::Decisao::default(),
     })
+}
+
+/// Confere as dependências da prévia no OSV (rede). Nunca falha: problema de rede vira
+/// `nao_conferidas` na decisão.
+pub async fn conferir_dependencias(p: &mut Previa, osv: &crate::osv::Osv) {
+    p.osv = osv.conferir(&p.dependencias).await;
 }
 
 fn copiar(de: &Path, para: &Path) -> Result<(), String> {
@@ -348,8 +362,11 @@ fn copiar(de: &Path, para: &Path) -> Result<(), String> {
     for e in walkdir::WalkDir::new(de).follow_links(false) {
         let e = e.map_err(|e| e.to_string())?;
         let rel = e.path().strip_prefix(de).map_err(|e| e.to_string())?;
-        // O `.git` de um clone e a marca de origem antiga não vêm junto.
-        if rel.components().any(|c| c.as_os_str() == ".git") || rel == Path::new(ARQUIVO_ORIGEM) {
+        // O `.git` de um clone, o cache do Python (código que ninguém revisa) e a marca de origem
+        // antiga não vêm junto.
+        let de_fora =
+            |c: std::path::Component| c.as_os_str() == ".git" || c.as_os_str() == "__pycache__";
+        if rel.components().any(de_fora) || rel == Path::new(ARQUIVO_ORIGEM) {
             continue;
         }
         let alvo = para.join(rel);
@@ -399,6 +416,7 @@ pub fn instalar(p: &Previa, fonte: &str, raiz: &Path) -> Result<(), String> {
         "verificada": false,
         "licenca": p.licenca,
         "importada_em": chrono::Utc::now().to_rfc3339(),
+        "impressao": skills::impressao_sem_origem(&novo),
     });
     std::fs::write(
         novo.join(ARQUIVO_ORIGEM),
@@ -417,8 +435,15 @@ pub fn instalar(p: &Previa, fonte: &str, raiz: &Path) -> Result<(), String> {
         let _ = std::fs::remove_dir_all(&novo);
         return Err(e.to_string());
     }
+    // Sem o registro (lock ilegível) a instalação falhou: volta tudo a como estava.
+    crate::skills_lock::registrar(raiz, &p.destino).inspect_err(|_| {
+        let _ = std::fs::remove_dir_all(&p.destino);
+        if tinha {
+            let _ = std::fs::rename(&antiga, &p.destino);
+        }
+    })?;
     let _ = std::fs::remove_dir_all(&antiga);
-    crate::skills_lock::registrar(raiz, &p.destino)
+    Ok(())
 }
 
 /// Teto padrão de um clone de catálogo (MB); `ZYLOS_SKILLS_CLONE_MAX_MB` muda.
@@ -537,6 +562,24 @@ mod testes {
     }
 
     #[test]
+    fn lock_ilegivel_nao_deixa_a_skill_pela_metade() {
+        let d = tempfile::tempdir().unwrap();
+        let (origem, raiz) = (d.path().join("nova"), d.path().join("skills"));
+        let skill = |t: &str| format!("---\nname: resumir\ndescription: Resume\n---\n{t}\n");
+        escrever(&origem, &skill("nova"), &[]);
+        std::fs::create_dir_all(&raiz).unwrap();
+        std::fs::write(raiz.join("skills.lock"), "{ quebrado").unwrap();
+        let p = previa(&origem, &raiz, &[]).unwrap();
+        assert!(instalar(&p, "x", &raiz).is_err());
+        assert!(!p.destino.exists());
+        // Com uma versão já instalada, ela volta.
+        escrever(&p.destino, &skill("antiga"), &[]);
+        assert!(instalar(&p, "x", &raiz).is_err());
+        let ficou = std::fs::read_to_string(p.destino.join("SKILL.md")).unwrap();
+        assert!(ficou.contains("antiga"), "{ficou}");
+    }
+
+    #[test]
     fn importa_do_catalogo_como_nao_verificada_e_com_lock() {
         let d = tempfile::tempdir().unwrap();
         let catalogo = d.path().join("catalogo");
@@ -618,6 +661,24 @@ mod testes {
         assert!(!raiz.join(".importando-resumir").exists());
     }
 
+    #[test]
+    fn previa_com_decisao_bloqueada_nao_instala() {
+        let d = tempfile::tempdir().unwrap();
+        let origem = d.path().join("bloq");
+        escrever(
+            &origem,
+            "---\nname: bloq\ndescription: x\n---\n# Bloq\n",
+            &[],
+        );
+        let raiz = d.path().join("instaladas");
+        let mut p = previa(&origem, &raiz, &[]).unwrap();
+        p.osv.bloqueada = true;
+        p.osv.maliciosos.push("x: MAL-1".into());
+        assert!(p.bloqueada());
+        assert!(p.avisos().iter().any(|a| a.contains("pacote malicioso")));
+        assert!(instalar(&p, "x", &raiz).is_err());
+        assert!(!raiz.join("bloq").exists());
+    }
     #[test]
     fn envenenada_nao_instala_e_copyleft_avisa() {
         let d = tempfile::tempdir().unwrap();

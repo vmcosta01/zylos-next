@@ -18,6 +18,9 @@
 //! - `zylos-daemon instalar/remover/iniciar/parar/estado`: subcomandos de
 //!   gerenciamento do serviço do sistema.
 
+mod desfecho;
+use desfecho::{Desfecho, ErroDesfecho};
+mod aviso_sistema;
 mod local_guard;
 mod terminais_api;
 // F39.53: guarda de identidade antes de sinalizar um PID; o supervisor passa a usá-la ao
@@ -27,6 +30,7 @@ mod terminais_api;
     reason = "guarda de identidade usada só em parte dos sistemas"
 )]
 mod processo;
+mod sentinela;
 mod servico;
 #[cfg(windows)]
 mod servico_windows;
@@ -322,6 +326,7 @@ fn vigia_json() -> serde_json::Value {
         serde_json::json!({
             "voltas": r.voltas,
             "travamentos": r.travamentos,
+            "sem_folego": r.sem_folego,
             "pior_atraso_ms": r.pior.map(|t| t.atraso.as_millis() as u64),
             "dormido_s": r.dormido.as_secs(),
         })
@@ -431,10 +436,14 @@ async fn travar_pasta(dados: &Path, prazo: Duration) -> Result<std::fs::File> {
             Ok(()) => return Ok(arquivo),
             Err(std::fs::TryLockError::WouldBlock) => {
                 if std::time::Instant::now() >= fim {
-                    anyhow::bail!(
-                        "já há um zylos-daemon usando {}: pare o outro ou aponte ZYLOS_DADOS para outra pasta",
-                        dados.display()
-                    );
+                    return Err(anyhow::Error::new(ErroDesfecho::novo(
+                        Desfecho::Conflito,
+                        format!(
+                            "já há um zylos-daemon usando {}: pare o outro ou aponte \
+                             ZYLOS_DADOS para outra pasta",
+                            dados.display()
+                        ),
+                    )));
                 }
                 tokio::time::sleep(Duration::from_millis(250)).await;
             }
@@ -506,7 +515,25 @@ async fn rodar_bloqueante(
             None
         }
     };
+    // C17: dois ciclos sem batimento do gateway viram um aviso na tela.
+    let dados = cfg_supervisor.dados.clone();
+    let sentinela = tokio::spawn(sentinela::rodar(
+        sentinela::Sentinela::nova(&dados),
+        estado.clone(),
+        cfg_supervisor.intervalo_saude,
+        parar_rx.clone(),
+        |texto| {
+            // Fora do laço: o programa de aviso pode levar segundos.
+            let texto = texto.to_string();
+            std::thread::spawn(move || avisar_na_tela(&texto));
+        },
+    ));
     let resultado = supervisor::rodar(cfg_supervisor, estado.clone(), parar_rx).await;
+    sentinela.abort();
+    let _ = sentinela.await;
+    if resultado.is_err() {
+        sentinela::ao_desistir(&dados, &*estado.read().await, avisar_na_tela);
+    }
     if let Some(h) = vigia {
         h.abort();
     }
@@ -520,6 +547,16 @@ async fn rodar_bloqueante(
         Err(e) => error!("zylos-daemon parou com erro: {e:#}"),
     }
     resultado
+}
+
+/// Mostra o aviso da sentinela, salvo com `ZYLOS_AVISO_PARADA=0`. Falhar só vai para o log.
+fn avisar_na_tela(texto: &str) {
+    if std::env::var("ZYLOS_AVISO_PARADA").is_ok_and(|v| v.trim() == "0") {
+        return;
+    }
+    if let Err(e) = aviso_sistema::mostrar("Zylos parou de responder", texto) {
+        warn!("sentinela: o aviso não apareceu na tela: {e}");
+    }
 }
 
 /// F57.4: a cada 2 s olha `<dados>/parar-daemon`; achou, apaga e pede a parada. Um marcador
@@ -568,6 +605,10 @@ async fn rodar_em_primeiro_plano(cli: &Cli) -> Result<()> {
     let _guarda = configurar_log(&dados, cfg.dias_de_log, true)?;
 
     info!("zylos-daemon iniciando em primeiro plano");
+    // 133: no Windows, sem console próprio, cada programa aberto daqui deixaria o dele para trás.
+    if let Err(e) = zylos_processos::console::garantir_invisivel() {
+        warn!("sem console invisível: {e}");
+    }
     info!(pasta_dados = ?dados, "pasta de dados");
 
     let cfg_sup = montar_supervisor(&cfg, &dados)?;
@@ -832,7 +873,7 @@ fn main() -> Result<()> {
         Comando::Rodar => {
             if let Err(e) = runtime()?.block_on(rodar_em_primeiro_plano(&cli)) {
                 eprintln!("zylos-daemon: {e:#}");
-                std::process::exit(1);
+                std::process::exit(Desfecho::de_erro(&e).codigo());
             }
         }
         Comando::ServicoWindows => {
@@ -921,6 +962,7 @@ mod tests {
         let primeiro = travar_pasta(tmp.path(), curto).await.unwrap();
         let e = travar_pasta(tmp.path(), curto).await.unwrap_err();
         assert!(e.to_string().contains("já há um zylos-daemon"), "{e}");
+        assert_eq!(Desfecho::de_erro(&e), Desfecho::Conflito);
         travar_pasta(&tmp.path().join("outra"), curto)
             .await
             .unwrap();

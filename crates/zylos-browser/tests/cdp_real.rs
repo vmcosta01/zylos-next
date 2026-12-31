@@ -74,6 +74,49 @@ async fn rele_o_campo_e_redigita_uma_vez() {
     aba.fechar().await.unwrap();
 }
 
+const PAGINA_CAMPOS: &str = r##"<html><body>
+<a id="link" href="#x">Search</a>
+<input id="fixo" value="1" readonly>
+<input id="texto">
+<textarea id="area"></textarea>
+<div id="editavel" contenteditable="true">&nbsp;</div>
+</body></html>"##;
+
+/// Aceite de 23/12 (F78.7): digitar num link dizia "Digitei 32 caracteres em a Search".
+#[tokio::test]
+async fn digitar_fora_de_campo_da_erro() {
+    if achar_executavel().is_none() {
+        eprintln!("sem navegador; pulando");
+        return;
+    }
+    let nav = Navegador::abrir(&OpcoesNavegador::default()).await.unwrap();
+    let aba = nav.nova_aba().await.unwrap();
+    let url = format!(
+        "data:text/html;charset=utf-8,{}",
+        urlencoding(PAGINA_CAMPOS)
+    );
+    aba.navegar(&url).await.unwrap();
+    for alvo in ["#link", "#fixo"] {
+        let el = aba.localizar(Some(alvo), None).await.unwrap();
+        let erro = aba.digitar_conferindo(&el, "Ana").await.unwrap_err();
+        assert!(
+            erro.to_string().contains("não é um campo"),
+            "{alvo}: {erro}"
+        );
+    }
+    for (alvo, ler) in [
+        ("#texto", "value"),
+        ("#area", "value"),
+        ("#editavel", "textContent"),
+    ] {
+        let el = aba.localizar(Some(alvo), None).await.unwrap();
+        aba.digitar_conferindo(&el, "Ana").await.unwrap();
+        let js = format!("document.querySelector('{alvo}').{ler}.trim()");
+        assert_eq!(aba.avaliar(&js).await.unwrap(), "Ana", "{alvo}");
+    }
+    aba.fechar().await.unwrap();
+}
+
 fn urlencoding(s: &str) -> String {
     s.bytes()
         .map(|b| match b {

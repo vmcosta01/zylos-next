@@ -16,13 +16,13 @@ use serde_json::Value;
 use zylos_ferramentas::programa::{
     valor_para_programa, Atendente, PROGRAMA, PROGRAMA_API, PROGRAMA_SALVAR,
 };
-use zylos_ferramentas::programa_api;
+use zylos_ferramentas::{interface, programa_api};
 use zylos_ferramentas::{Contexto, Efeito, ErroFerramenta, Perfil, Registro, Saida};
 use zylos_pensar::bots::SecaoAprovacao;
 use zylos_pensar::conversa::{ChamadaFerramenta, Parte};
 
 use crate::governanca::{self, Governanca};
-use crate::{precisa_aprovacao, Execucao};
+use crate::{barreira_memoria, documentos_lidos, precisa_aprovacao, texto_de, Execucao};
 use zylos_ferramentas::DELEGAR;
 
 /// Uma chamada feita de dentro do programa, guardada para virar passo filho.
@@ -38,6 +38,10 @@ pub struct Filho {
     /// (execução filha e custo, F37.15).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dados: Option<Value>,
+    /// Os campos que uma `Query` desta ferramenta recebe, quando o agente monta uma tela: o
+    /// programa só vê o texto da resposta.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub campos_na_tela: Option<String>,
 }
 
 /// O que o programa não pode chamar: o que o laço trata por dentro. `agente.delegar` é a
@@ -64,14 +68,42 @@ pub(crate) struct DelegacaoPrograma {
     orcamento: crate::LimitesPedidos,
     vagas: tokio::sync::Semaphore,
     abertas: AtomicU32,
-    /// Custo das filhas que já terminaram e o teto reservado às que ainda rodam.
     contas: Mutex<Contas>,
 }
 
-#[derive(Default)]
-struct Contas {
+/// O que as filhas já gastaram e o que está reservado às que ainda rodam.
+#[derive(Default, Clone, Copy)]
+struct Conta {
     gasto: f64,
     reservado: f64,
+}
+
+impl Conta {
+    /// A fatia da próxima filha: no máximo um quarto do que sobra e nunca mais que o livre,
+    /// dividido por ela e pelas `vagas` ainda livres. Zero ou menos: não sobrou.
+    fn fatia(&self, total: f64, vagas: usize) -> f64 {
+        let sobra = total - self.gasto;
+        let livre = (sobra - self.reservado) / (vagas + 1) as f64;
+        livre.min(sobra / PARALELAS_NO_PROGRAMA as f64)
+    }
+
+    fn devolver(&mut self, fatia: f64, gasto: f64) {
+        self.reservado = (self.reservado - fatia).max(0.0);
+        self.gasto += gasto;
+    }
+}
+
+/// Dólares e tokens (F71.44), com a mesma regra.
+#[derive(Default)]
+struct Contas {
+    custo: Conta,
+    tokens: Conta,
+}
+
+/// O que uma filha reservou das [`Contas`].
+struct Fatia {
+    custo: f64,
+    tokens: f64,
 }
 
 impl DelegacaoPrograma {
@@ -94,33 +126,59 @@ impl DelegacaoPrograma {
         self.contas.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    /// Limites de uma filha que já tem vaga: os do pai, com o custo livre (o que sobra menos
-    /// o reservado às filhas que ainda rodam) dividido por ela e pelas vagas ainda livres.
-    /// A fatia fica reservada até a filha terminar, então as filhas somadas nunca passam do
-    /// que o pai tinha. `None` quando não sobra orçamento.
-    fn reservar(&self) -> Option<(crate::LimitesPedidos, f64)> {
+    /// Limites de uma filha que já tem vaga: os do pai, com o que sobra dividido. A fatia fica
+    /// reservada até a filha terminar, então as filhas somadas nunca passam do que o pai tinha.
+    /// `None` quando não sobra orçamento.
+    fn reservar(&self) -> Option<(crate::LimitesPedidos, Fatia)> {
         let mut l = self.orcamento.clone();
-        let Some(m) = l.max_custo_usd else {
-            return Some((l, 0.0));
-        };
         let mut c = self.contas();
-        let livre = m - c.gasto - c.reservado;
-        // No máximo um quarto do que sobra, como antes; e nunca mais que o livre.
-        let fatia = (livre / (self.vagas.available_permits() + 1) as f64)
-            .min((m - c.gasto) / PARALELAS_NO_PROGRAMA as f64);
-        if fatia <= 0.0 {
+        let vagas = self.vagas.available_permits();
+        let custo = l.max_custo_usd.map(|m| c.custo.fatia(m, vagas));
+        let tokens = l
+            .max_tokens
+            .map(|m| c.tokens.fatia(m as f64, vagas).floor());
+        if custo.is_some_and(|f| f <= 0.0) || tokens.is_some_and(|f| f < 1.0) {
             return None;
         }
-        c.reservado += fatia;
-        l.max_custo_usd = Some(fatia);
-        Some((l, fatia))
+        l.max_custo_usd = custo;
+        l.max_tokens = tokens.map(|t| t as u64);
+        let f = Fatia {
+            custo: custo.unwrap_or(0.0),
+            tokens: tokens.unwrap_or(0.0),
+        };
+        c.custo.reservado += f.custo;
+        c.tokens.reservado += f.tokens;
+        Some((l, f))
     }
 
-    fn devolver(&self, fatia: f64, custo: f64) {
+    fn devolver(&self, f: Fatia, custo: f64, tokens: u64) {
         let mut c = self.contas();
-        c.reservado = (c.reservado - fatia).max(0.0);
-        c.gasto += custo;
+        c.custo.devolver(f.custo, custo);
+        c.tokens.devolver(f.tokens, tokens as f64);
     }
+}
+
+/// O formato de cada ferramenta que o programa leu, uma vez por ferramenta. O nome dela vai na
+/// frente, porque um programa pode ler várias. Entre leituras da mesma ferramenta vale a linha
+/// mais longa: uma lista vazia não mostra os campos do item.
+pub fn campos_na_tela(filhos: &[Filho]) -> Option<String> {
+    const FERRAMENTAS: usize = 4;
+    let mut linhas: Vec<(&str, &str)> = Vec::new();
+    for f in filhos {
+        let Some(campos) = f.campos_na_tela.as_deref() else {
+            continue;
+        };
+        let nome = f.chamada.nome.as_str();
+        let cabe = linhas.len() < FERRAMENTAS;
+        match linhas.iter_mut().find(|(n, _)| *n == nome) {
+            Some((_, antes)) if campos.len() > antes.len() => *antes = campos,
+            Some(_) => {}
+            None if cabe => linhas.push((nome, campos)),
+            None => {}
+        }
+    }
+    let linhas: Vec<String> = linhas.iter().map(|(n, c)| format!("{n}: {c}")).collect();
+    (!linhas.is_empty()).then(|| linhas.join("\n"))
 }
 
 /// As ferramentas que um programa pode chamar: não internas e sem aprovação humana (pela
@@ -172,6 +230,8 @@ pub(crate) struct PonteAgente {
     pub ctx: Contexto,
     pub execucao_id: String,
     pub bot: String,
+    /// A conversa da execução: a barreira de memória (F35.6) vale também no programa.
+    pub conversa_id: Option<String>,
     pub aprovacao: SecaoAprovacao,
     /// Id da chamada `programa.executar`; os filhos ganham `<pai>.<n>`.
     pub pai: String,
@@ -179,6 +239,8 @@ pub(crate) struct PonteAgente {
     pub filhos: Mutex<Vec<Filho>>,
     /// `None` quando o bot não delega.
     pub delegacao: Option<DelegacaoPrograma>,
+    /// O agente monta uma tela ao vivo: cada leitura guarda os campos que a tela receberia.
+    pub monta_tela: bool,
 }
 
 impl PonteAgente {
@@ -237,13 +299,13 @@ impl PonteAgente {
                                     self.ctx.cancelar.clone(),
                                 )
                                 .await;
-                            let custo = r
+                            let k = r
                                 .as_ref()
                                 .ok()
                                 .and_then(|s| s.dados.as_ref())
-                                .and_then(|d| d["custo_usd"].as_f64())
-                                .unwrap_or(0.0);
-                            dp.devolver(fatia, custo);
+                                .map(zylos_ferramentas::Comuns::de)
+                                .unwrap_or_default();
+                            dp.devolver(fatia, k.custo_usd.unwrap_or(0.0), k.tokens.unwrap_or(0));
                             r
                         }
                     },
@@ -267,6 +329,7 @@ impl PonteAgente {
                     duracao_s,
                     efeito,
                     dados: s.dados,
+                    campos_na_tela: None,
                 });
                 match (falhou, valor) {
                     (false, v) => Ok(v),
@@ -287,6 +350,7 @@ impl PonteAgente {
                     duracao_s,
                     efeito,
                     dados: None,
+                    campos_na_tela: None,
                 });
                 Err(m)
             }
@@ -319,6 +383,8 @@ impl Atendente for PonteAgente {
             ));
         }
         let n = self.seq.fetch_add(1, Ordering::Relaxed) + 1;
+        let mut argumentos = argumentos;
+        self.registro.traduzir_argumentos(nome, &mut argumentos);
         let chamada = ChamadaFerramenta {
             id: format!("{}.{n}", self.pai),
             nome: nome.to_string(),
@@ -341,12 +407,14 @@ impl Atendente for PonteAgente {
                 duracao_s: 0.0,
                 efeito,
                 dados: None,
+                campos_na_tela: None,
             });
             return Err(m);
         }
         let ctx_gov = governanca::CtxGov {
             execucao_id: &self.execucao_id,
             bot: &self.bot,
+            custo_execucao_usd: None,
         };
         let decisao = self.governanca.antes(&chamada, perfil, &ctx_gov).await;
         let negar = match &decisao.veredito {
@@ -368,13 +436,14 @@ impl Atendente for PonteAgente {
                 duracao_s: t.elapsed().as_secs_f64(),
                 efeito,
                 dados: None,
+                campos_na_tela: None,
             });
             return Err(m);
         }
-        let r = self
-            .registro
-            .chamar(nome, chamada.argumentos.clone(), &self.ctx)
-            .await;
+        let escopo = self.conversa_id.as_deref();
+        let argumentos = barreira_memoria::antes(nome, &chamada.argumentos, escopo);
+        let r = self.registro.chamar(nome, argumentos, &self.ctx).await;
+        let r = barreira_memoria::depois(nome, r, escopo);
         let duracao_s = t.elapsed().as_secs_f64();
         match r {
             Ok(s) => {
@@ -384,7 +453,23 @@ impl Atendente for PonteAgente {
                     .and_then(|d| d["falhou"].as_bool())
                     .unwrap_or(false);
                 let valor = valor_para_programa(&s);
-                let dados = s.dados.filter(|_| nome == crate::ajudantes::PERGUNTAR);
+                let campos_na_tela = (self.monta_tela && !falhou && perfil.efeito.so_le())
+                    .then(|| interface::campos_na_tela(&s.partes, s.dados.as_ref()));
+                // Do documento fica só o rastro do que foi lido, sem o texto inteiro.
+                // Do arquivo de texto, só quais linhas foram lidas.
+                let dados = match s.dados {
+                    Some(d) if nome == crate::ajudantes::PERGUNTAR => Some(d),
+                    Some(d) if nome.starts_with("documentos.") => {
+                        d.get("rastro").map(|r| serde_json::json!({ "rastro": r }))
+                    }
+                    Some(d) if nome == "arquivos.ler" => documentos_lidos::rastro_de_linhas(
+                        &chamada.argumentos,
+                        &d,
+                        &texto_de(&s.partes),
+                    )
+                    .map(|r| serde_json::json!({ "rastro": r })),
+                    _ => None,
+                };
                 self.guardar(Filho {
                     chamada,
                     decisao,
@@ -393,6 +478,7 @@ impl Atendente for PonteAgente {
                     duracao_s,
                     efeito,
                     dados,
+                    campos_na_tela,
                 });
                 if falhou {
                     Err(match valor {
@@ -416,6 +502,7 @@ impl Atendente for PonteAgente {
                     duracao_s,
                     efeito,
                     dados: None,
+                    campos_na_tela: None,
                 });
                 Err(m)
             }

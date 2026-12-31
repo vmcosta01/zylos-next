@@ -16,7 +16,7 @@ use zylos_pensar::conversa::ChamadaFerramenta;
 /// Tamanho da fila de impressões.
 pub const JANELA: usize = 8;
 /// Quantas impressões iguais na fila disparam o aviso.
-pub const IGUAIS: usize = 5;
+pub const IGUAIS: usize = 4;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Circulo {
@@ -94,10 +94,10 @@ mod testes {
                 avisos += 1;
             }
         }
-        // A/B alternando: 4 de cada em 8 não chega a 5.
-        assert_eq!(avisos, 0);
+        // A/B alternando: 4 de cada em 8 voltas.
+        assert_eq!(avisos, 1);
         let mut c = Circulo::default();
-        // A, A, B, A, A, B, A: A aparece 5 vezes em 7 voltas, sem nunca 5 seguidas.
+        // A, A, B, A, A, B, A: a 4ª vez de A é a 5ª volta, sem nunca 4 seguidas.
         let seq = [&a, &a, &b, &a, &a, &b, &a, &b, &a];
         let avisos: Vec<usize> = seq
             .iter()
@@ -106,8 +106,8 @@ mod testes {
             .collect();
         assert_eq!(
             avisos,
-            vec![6],
-            "avisa na 5ª e não repete enquanto o círculo dura"
+            vec![4],
+            "avisa na 4ª e não repete enquanto o círculo dura"
         );
         assert_eq!(c.avisos, 1);
     }

@@ -1,0 +1,39 @@
+[package]
+name = "zylos-celular-app"
+description = "App Android do zylos (F29): o cockpit no celular, pareado com o PC"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+name = "zylos_celular_app"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-zylos-celular = { path = "../plugin-acessibilidade" }
+zylos-celular-nucleo = { path = "../nucleo" }
+zylos-celular-canal = { path = "../../../crates/zylos-celular-canal" }
+async-trait = "0.1"
+serde = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+
+# O cofre do Android (Keystore), a biometria e a câmera só existem lá.
+[target.'cfg(target_os = "android")'.dependencies]
+android-native-keyring-store = "2"
+keyring-core = "1"
+tauri-plugin-barcode-scanner = "2"
+tauri-plugin-biometric = "2"
+
+[features]
+# Ligada pelo `cargo tauri build`: a janela usa o cockpit embutido em vez do servidor do trunk.
+custom-protocol = ["tauri/custom-protocol"]
+
+[lints]
+workspace = true

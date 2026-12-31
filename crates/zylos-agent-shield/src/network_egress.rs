@@ -139,7 +139,8 @@ impl NetworkEgressFilter {
             Err(reason) => {
                 let config = self.config.read().await;
                 if config.log_blocked {
-                    warn!(agent = agent_id, url = url, %reason, "Egress blocked (url)");
+                    // O motivo já traz a URL, sem a parte que pode ter chave.
+                    warn!(agent = agent_id, %reason, "Egress blocked (url)");
                 }
                 EgressDecision::Blocked { reason }
             }
@@ -552,12 +553,20 @@ fn evaluate(config: &EgressConfig, agent_id: &str, host: &str, port: u16) -> Egr
     EgressDecision::Allowed
 }
 
+/// A URL como aparece em mensagens e no log: sem a consulta, o fragmento e o que vem antes do
+/// `@`, onde costumam ir chaves (F26.4).
+fn url_para_mensagem(url: &str) -> &str {
+    let url = url.split(['?', '#']).next().unwrap_or_default();
+    url.rsplit('@').next().unwrap_or_default()
+}
+
 /// Extrai (host, porta) de uma URL http(s). Rejeita userinfo e outros esquemas.
 pub fn parse_url_target(url: &str) -> Result<(String, u16), String> {
+    let mostrada = url_para_mensagem(url.trim());
     let u = url.trim();
     let (scheme, rest) = u
         .split_once("://")
-        .ok_or_else(|| format!("URL '{}' has no scheme", url))?;
+        .ok_or_else(|| format!("URL '{}' has no scheme", mostrada))?;
     let default_port = match scheme.to_ascii_lowercase().as_str() {
         "https" => 443,
         "http" => 80,
@@ -569,24 +578,24 @@ pub fn parse_url_target(url: &str) -> Result<(String, u16), String> {
     if authority.contains('@') {
         return Err(format!(
             "URL '{}' contains userinfo (user@host) — rejected",
-            url
+            mostrada
         ));
     }
     if authority.is_empty() {
-        return Err(format!("URL '{}' has empty host", url));
+        return Err(format!("URL '{}' has empty host", mostrada));
     }
     let (host, port) = if let Some(after) = authority.strip_prefix('[') {
         let close = after
             .find(']')
-            .ok_or_else(|| format!("URL '{}' has unbalanced IPv6 brackets", url))?;
+            .ok_or_else(|| format!("URL '{}' has unbalanced IPv6 brackets", mostrada))?;
         let host = &authority[..close + 2];
         let tail = &after[close + 1..];
         let port = match tail.strip_prefix(':') {
             Some(p) => p
                 .parse::<u16>()
-                .map_err(|_| format!("URL '{}' has invalid port", url))?,
+                .map_err(|_| format!("URL '{}' has invalid port", mostrada))?,
             None if tail.is_empty() => default_port,
-            None => return Err(format!("URL '{}' has garbage after IPv6 host", url)),
+            None => return Err(format!("URL '{}' has garbage after IPv6 host", mostrada)),
         };
         (host.to_string(), port)
     } else if let Some((h, p)) = authority.rsplit_once(':') {
@@ -594,7 +603,7 @@ pub fn parse_url_target(url: &str) -> Result<(String, u16), String> {
             default_port
         } else {
             p.parse::<u16>()
-                .map_err(|_| format!("URL '{}' has invalid port", url))?
+                .map_err(|_| format!("URL '{}' has invalid port", mostrada))?
         };
         (h.to_string(), port)
     } else {
@@ -612,6 +621,18 @@ pub fn parse_url_target(url: &str) -> Result<(String, u16), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mensagem_de_erro_nao_leva_chave() {
+        for u in [
+            "https://ana:SEGREDO@exemplo.com/",
+            "https://exemplo.com:porta/?token=SEGREDO",
+            "exemplo.com/?token=SEGREDO",
+        ] {
+            let e = parse_url_target(u).unwrap_err();
+            assert!(!e.contains("SEGREDO"), "{e}");
+        }
+    }
 
     #[tokio::test]
     async fn test_default_allows_localhost() {

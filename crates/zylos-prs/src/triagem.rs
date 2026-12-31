@@ -58,7 +58,7 @@ pub fn classificar(s: &Situacao) -> Precisa {
         Precisa::CiVermelho
     } else if s.conflito {
         Precisa::Conflito
-    } else if algum(&[EstadoCheck::Rodando]) {
+    } else if algum(&[EstadoCheck::Rodando, EstadoCheck::NaFila]) {
         Precisa::CiRodando
     } else if s.revisao_pendente {
         Precisa::RevisaoPendente
@@ -74,7 +74,7 @@ pub fn classificar(s: &Situacao) -> Precisa {
 }
 
 /// Id da opção de sombra de cada variante (o mesmo das opções de [`caso_para_sombra`]).
-fn id_sombra(p: Precisa) -> &'static str {
+pub fn id_sombra(p: Precisa) -> &'static str {
     match p {
         Precisa::CiVermelho => "ci_vermelho",
         Precisa::Conflito => "conflito",
@@ -87,7 +87,7 @@ fn id_sombra(p: Precisa) -> &'static str {
 }
 
 /// Monta o caso de sombra da triagem de um PR, sem mudar a decisão.
-fn caso_para_sombra(s: &Situacao) -> Caso {
+pub fn caso_para_sombra(s: &Situacao) -> Caso {
     let mut checks = Vec::with_capacity(s.checks.len());
     for c in &s.checks {
         checks.push(format!("{}={:?}", c.nome, c.estado));

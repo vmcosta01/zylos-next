@@ -15,7 +15,8 @@
 #![deny(clippy::undocumented_unsafe_blocks)]
 
 pub mod acordado;
-pub mod arvore;
+pub mod ambientes;
+pub use zylos_processos::arvore;
 pub mod canario;
 pub mod cliente;
 pub mod docker_sandbox;
@@ -29,9 +30,11 @@ pub mod niveis_docker;
 pub mod pesados;
 pub mod plugin_skill;
 pub mod programa;
+pub mod recursos;
 pub mod saida;
 pub mod sandboxes;
 pub mod segredos;
+pub mod servico;
 pub mod testes;
 pub mod wasm_sandbox;
 

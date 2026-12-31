@@ -42,6 +42,48 @@ fn ferramentas_como_vec() -> Vec<Arc<dyn zylos_ferramentas::Ferramenta>> {
     plugins_wasm::ferramentas()
 }
 
+/// 155: a descrição diz ao modelo todo dado que cada função recebeu nas gravações do original.
+#[test]
+fn descricao_diz_os_dados_de_cada_funcao() {
+    let ferramentas = ferramentas_como_vec();
+    let descricao = |nome: &str| {
+        let f = ferramentas.iter().find(|f| f.perfil().nome == nome);
+        f.unwrap().perfil().descricao.clone()
+    };
+    for (ferramenta, gravacao) in [
+        ("multimodal.utilidades", "qwen_mm_shared"),
+        ("multimodal.legendas", "qwen_mm_core"),
+        ("multimodal.mhs", "qwen_mm_mhs"),
+        ("multimodal.nifti", "qwen_mm_nifti"),
+        ("multimodal.nifti", "qwen_mm_nifti_leitor"),
+        ("multimodal.video_nota", "qwen_mm_video2note"),
+    ] {
+        let texto = descricao(ferramenta);
+        for caso in fixture(gravacao)["cases"].as_array().unwrap() {
+            let entrada = caso["entrada"].as_object().unwrap();
+            let funcao = entrada["funcao"].as_str().unwrap();
+            // `media_info` tem ferramenta própria, `multimodal.midia_info`.
+            if caso["resultado"]["tipo"] != "ok" || funcao == "media_info" {
+                continue;
+            }
+            let pede = texto
+                .split_once(&format!(" {funcao}("))
+                .and_then(|(_, r)| r.split_once(')'))
+                .map_or("", |(campos, _)| campos);
+            for campo in entrada.keys() {
+                if ["funcao", "arquivo", "arquivos"].contains(&campo.as_str()) {
+                    continue;
+                }
+                assert!(
+                    pede.split(", ")
+                        .any(|c| c.split([':', '?']).next() == Some(campo)),
+                    "{ferramenta}: {funcao} não diz que pede `{campo}` ({pede})"
+                );
+            }
+        }
+    }
+}
+
 #[tokio::test]
 async fn registra_as_seis_ferramentas() {
     let lista = ferramentas_como_vec();

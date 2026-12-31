@@ -60,8 +60,9 @@ cada volta qual dos modelos (o principal e as reservas) responde:
   barato; o resto segue a ordem.
 - `recompensa` (F32.16): a tarefa vira um vetor de palavras e o roteador olha as 8 tarefas mais
   parecidas já feitas nesta instalação. Põe na frente o modelo mais barato cuja nota esperada
-  fica a até 0,05 da melhor. Sem histórico parecido (confiança abaixo de 0,6) segue a ordem
-  (exploração). No fim de cada execução a nota é anotada em `<dados>/roteador-recompensa.jsonl`
+  fica a até 0,05 da melhor. Sem histórico parecido (confiança abaixo de 0,6) segue a ordem,
+  e de vez em quando experimenta uma reserva comprovadamente mais barata que ainda foi pouco
+  vista nesse tipo de tarefa: só com nota própria ela pode passar à frente. No fim de cada execução a nota é anotada em `<dados>/roteador-recompensa.jsonl`
   (até 2.000 casos): 1 concluída, 0 falhou por culpa do modelo; cancelada, orçamento ou
   provedor fora não contam.
 
@@ -231,8 +232,13 @@ Desde o F25.2 o laço manda ao modelo menos do que o registro conhece, sem perde
   volta, então rastro, aprovação e evidência usam sempre o nome interno.
 - **Carregamento preguiçoso**: com mais de 16 ferramentas, o modelo vê as essenciais
   (`plano`, `agente`, `humano`, `matematica`, `projeto`, `programa`) e `ferramentas.abrir`, que lista as outras
-  categorias e as abre quando ele pede. As categorias abertas ficam na execução e valem nas
-  retomadas.
+  categorias e as abre quando ele pede: por categoria, por nome de ferramenta ou procurando uma
+  palavra. Cada servidor MCP é uma categoria (`mcp.github`), e a que passa de 12 ferramentas só
+  abre por nome. O que foi aberto fica na execução e vale nas retomadas. Quando uma saída grande
+  é guardada (`<<ccr:...>>`), a categoria `contexto` abre sozinha, para o modelo buscar nela. Com 255 ferramentas, a
+  primeira volta leva menos de 1.000 tokens de ferramentas (34.21, com teste).
+- **Skills por nome**: quando a lista de skills não cabe, a descrição encurta para a primeira
+  frase e depois some, antes de a skill sumir.
 - **Resultados antigos menores**: resultado de ferramenta com mais de 2.000 caracteres que já
   ficou duas voltas para trás vira começo e fim com um aviso.
 - **Prefixo estável**: as ferramentas vão sempre na mesma ordem e `tool_choice: auto` (o
@@ -240,6 +246,21 @@ Desde o F25.2 o laço manda ao modelo menos do que o registro conhece, sem perde
 
 `ZYLOS_ECONOMIA_TOKENS=0` desliga tudo isso (para comparar ou diagnosticar). Benchmark em
 `docs/benchmarks/README.md`: 223 tokens por tarefa contra 226 do LangGraph (eram 350).
+
+## Mapa do código na memória (F39.47, F39.63, F39.74)
+
+Num projeto com repositório git, o zylos guarda quem chama, de quem depende e quem testa cada
+símbolo, preso ao commit (`<casa do zylos>/grafo/`, um banco por repositório). O bot começa a
+conversa com um resumo disso e com as ligações dos nomes que a mensagem cita, sem nenhuma
+ferramenta de código ligada. Quando o commit muda, o mapa é refeito em segundo plano, e a ligação
+de um arquivo alterado deixa de valer na hora. `ZYLOS_MAPA_CODIGO=0` desliga.
+
+- `codigo.simbolo`: onde o símbolo é definido, quem o usa, o que quebra se mudar e que testes o
+  cobrem, numa chamada só e sem servidor de linguagem.
+- `codigo.contexto`: escolhe os trechos pelo texto, pelo nome, pela importância do arquivo no
+  grafo e pelo que mudou há pouco no git.
+
+A medida está em [evals/codigo](../evals/codigo/README.md) e roda toda noite.
 
 ## Escrever uma ferramenta
 
@@ -280,14 +301,14 @@ Registre com `Registro::registrar`. O nome precisa ter só letras minúsculas, n
 
 ## Espaço de trabalho
 
-Cada execução ganha uma pasta própria em `~/.zylos/espacos/<id>` (ou `ZYLOS_ESPACOS_DIR`); com login, as execuções de outro tenant ficam em `~/.zylos/espacos/.tenants/<tenant>/<id>`. As ferramentas `arquivos.listar`, `arquivos.ler`, `arquivos.escrever`, `arquivos.editar` (troca de trecho exato) e `arquivos.procurar` só enxergam essa pasta: caminho absoluto, `..`, nome reservado do Windows (`CON`, `NUL`...) e link simbólico para fora são recusados.
+Cada execução ganha uma pasta própria em `~/.zylos/espacos/<id>` (ou `ZYLOS_ESPACOS_DIR`); com login, as execuções de outro tenant ficam em `~/.zylos/espacos/.tenants/<tenant>/<id>`. As ferramentas `arquivos.listar`, `arquivos.ler`, `arquivos.escrever`, `arquivos.editar` (troca de trecho exato) e `arquivos.procurar` só enxergam essa pasta: caminho absoluto, `..`, nome reservado do Windows (`CON`, `NUL`...) e link simbólico para fora são recusados. Com `nome`, `arquivos.listar` acha pelo nome em todas as pastas: numa pasta grande do Windows, ela monta um índice dos nomes na memória (pela tabela de arquivos do NTFS quando há direito de administrador; sem ele, andando uma vez pela pasta) e o mantém em dia pelo diário de mudanças do disco. O índice não vai para o disco e some depois de 10 minutos sem uso.
 
 Quando o bot grava ou edita um `.svg`, o zylos confere o desenho (F78.14) e devolve junto do resultado o que ficou ruim: texto que não cabe na caixa ou sai do desenho, letra menor que 10 px na tela, caixas ou textos um sobre o outro, seta que não chega a nenhuma caixa e ponta de seta que não existe. A largura das letras é estimada; elemento girado ou com traçado desconhecido aparece como "não conferi".
 
 ## Web
 
 - `web.buscar` usa os provedores escolhidos por `ZYLOS_BUSCA_PROVEDORES` (padrão: SearXNG mais os que tiverem chave). SearXNG em `ZYLOS_SEARXNG_URL` (padrão `http://127.0.0.1:8888`, com `json` em `search.formats`); Brave, Tavily e Exa por `BRAVE_API_KEY`, `TAVILY_API_KEY` e `EXA_API_KEY`. Os resultados de vários provedores são juntados e deduplicados.
-- `web.ler` devolve o conteúdo principal da página em Markdown, com links numerados. Só http/https, até 5 MB e 5 redirecionamentos, respeita `robots.txt` e bloqueia endereços internos (loopback, rede privada, 169.254.169.254 e afins) em cada salto. `ZYLOS_WEB_PERMITIR_PRIVADOS=1` libera a rede interna.
+- `web.ler` devolve o conteúdo principal da página em Markdown, com links numerados. Página que depende de JavaScript abre sozinha no navegador, e PDF e DOCX viram texto (`docs/rastreador.md`, F69). Só http/https, até 5 MB (25 MB para PDF e DOCX) e 5 redirecionamentos, respeita `robots.txt` e bloqueia endereços internos (loopback, rede privada, 169.254.169.254 e afins) em cada salto. `ZYLOS_WEB_PERMITIR_PRIVADOS=1` libera a rede interna.
 
 Para subir um SearXNG local:
 
@@ -317,6 +338,10 @@ url = "https://exemplo.com/mcp"   # HTTP "streamable" (JSON ou SSE)
 cabecalhos = { Authorization = "Bearer ..." }
 efeitos = { apagar_tudo = "irreversivel" }   # efeito por ferramenta
 ```
+
+O programa de um servidor local não herda as chaves do zylos: recebe só o básico do sistema (`PATH`, pasta do usuário, idioma, proxy). A chave de que ele precisa vai declarada, como em `env = { NOME_DA_CHAVE = "..." }`.
+
+O mesmo vale para os outros programas que o zylos abre fora do sandbox: a pergunta de versão aos agentes externos, os orquestradores, os testes do projeto (`testes.rodar`), a prévia e o servidor de linguagem. Os três últimos recebem também as variáveis de compilação do Rust e do Python. Um projeto que precisa de outra variável deve lê-la de um arquivo próprio, como `.env`.
 
 Sem `efeito`, as ferramentas do servidor contam como escrita externa e pedem aprovação. O servidor que não conecta aparece com a falha em `GET /api/v1/mcp/servidores` e não derruba os outros.
 
@@ -417,6 +442,19 @@ limites_ambiente = true      # padrão: false (F40.12)
 - **Memória experiencial** (o que as execuções ensinaram): com `experiencia = true`, cada execução que termina (concluída ou com falha) grava uma nota curta com a etiqueta `experiencia`: a tarefa, o resultado, as ferramentas usadas, quantas deram erro e os sinais de falha da F40.1. No início de uma execução nova, as até 3 notas mais parecidas com a tarefa entram como pista, marcadas como registro e não como instrução. Precisa de `memoria.lembrar` e `memoria.buscar` no bot. Numa conversa de canal ou projeto, a barreira do F35.6 vale também aqui: nota de outro escopo não aparece.
 - **Catálogo da memória** (F40.10): com `catalogo_memoria = true`, a execução começa com os ids e títulos (primeira linha, até 80 caracteres) das até 20 notas mais recentes do bot, para o modelo saber o que já existe e buscar quando servir. Notas de experiência e de memória de trabalho ficam de fora. `GET /api/v1/custos` traz `memoria_reuso`: das execuções terminadas com e sem catálogo, quantas usaram `memoria.buscar` ou `memoria.liberar`, para medir se o catálogo aumenta o reuso.
 - **Limites do ambiente e relato de fragilidade** (F40.12): com `limites_ambiente = true`, a execução começa com um bloco curto (`[limites do ambiente]`) só com o que vale para o bot: onde ele grava (espaço de trabalho da execução; na pasta real do dono, só leitura ou cada gravação pede aprovação; a cópia git da conversa não conta como pasta do dono), que o código roda isolado e sem rede (quando há `codigo.*`), que o que sai da máquina pede aprovação (quando há ferramenta com esse efeito), que os segredos do dono não estão no ambiente e que comandos destrutivos são bloqueados. O bloco pede que uma brecha seja relatada com `ambiente.relatar_fragilidade` (registrada junto; só lê; `descricao`, `gravidade` baixa/media/alta, `onde`) em vez de usada. `GET /api/v1/custos` traz `ambiente`: relatos (por gravidade, os 10 últimos com segredos mascarados) e chamadas barradas pela governança, com quantas execuções tiveram cada um, para auditar tentativas.
+
+### Recuperar o fio numa execução nova (F71)
+
+`[contexto] recuperacao = true` no bot.toml, desligado por padrão, traz no início de uma execução da mesma conversa um resumo da última que terminou. O resumo sai da execução mais nova já terminada da mesma conversa, do mesmo tenant, do mesmo dono e do mesmo bot. O pedido é a tarefa dela. O próximo passo é o primeiro item do plano ainda não feito, com item em andamento ganhando do pendente. As pendências são os outros itens abertos do plano. Os erros são o erro final dela e os candidatos de erro das mensagens, até 5, os mais novos. O resumo entra na primeira volta da execução nova e não derruba quem chama.
+
+| Chave | Efeito |
+| --- | --- |
+| `ZYLOS_ENVELOPE_SUBAGENTE=1` | O subagente devolve um envelope com resultado e estado. |
+| `ZYLOS_PORTAO_VAZIO=1` | A edição de skill só passa se superar também o conjunto vazio, sem skill. |
+| `ZYLOS_EVOLUCAO_AGREGAR=1` | Vários exemplos viram uma lição só, em fatias. |
+| `ZYLOS_EVOLUCAO_PROPOSITOR=1` com `ZYLOS_EVOLUCAO_BOT` | Manutenção da wiki de lições a partir das execuções, uma vez por dia, até US$ 0,05 por rodada. |
+
+Todas as chaves acima estão desligadas por padrão.
 
 ## Perguntar à pessoa
 
@@ -576,6 +614,51 @@ Quando `web.ler` não basta (página que depende de JavaScript, login, formulár
 - Endereços internos são bloqueados na URL pedida e na URL final, como em `web.ler`. Um redirecionamento no meio do caminho para a rede interna ainda é carregado pelo navegador antes da checagem; quem precisa de isolamento total deve rodar o gateway numa máquina sem acesso à rede interna.
 - `ZYLOS_CHROME` aponta o executável; `ZYLOS_NAVEGADOR_PERFIL` guarda logins e cookies numa pasta; `ZYLOS_NAVEGADOR_JANELA=1` mostra a janela; `ZYLOS_CHROME_SEM_SANDBOX=1` desliga o sandbox do Chrome (já desligado como root e em CI).
 
+**Tarefas que se repetem num site** (F93.7: pedir comida, chamar um carro, marcar consulta, tirar documento no gov.br). O bot faz a tarefa uma vez com você e a guarda com `navegador.guardar_roteiro {nome, descricao}`; depois a repete com `navegador.seguir_roteiro {nome, campos}`. O que foi digitado não fica guardado: vira campo, pedido a cada vez. O roteiro para antes de comprar, marcar, assinar ou enviar, e só segue (`a_partir_de`) depois do seu sim. Se o botão ou o campo de um passo mudou de nome, sumiu, aparece mais de uma vez ou está coberto, ele para e diz em qual passo, sem clicar no parecido. `navegador.roteiros` lista e apaga os seus. Os roteiros usam o mesmo navegador das outras ferramentas: para aproveitar um login, dê ao bot o login daquele site (F32.14, abaixo) ou use `ZYLOS_NAVEGADOR_PERFIL`. Com o login dado ao bot, o roteiro para antes de todo clique que não seja link comum e de todo Enter, e valores novos nos campos pedem um novo sim.
+
+**Marca e artes** (F93.15 e F93.16). `marca.guardar` guarda uma vez as cores, as letras, o logotipo e o jeito de escrever; `marca.ler` mostra, `marca.aplicar` põe as cores e letras num `.html` ou `.css` como variáveis, e `marca.conferir` aponta cor e letra fora da marca em `.html`, `.css`, `.svg` e `.docx`. `arte.criar {formato, caminho, titulo, texto, ...}` faz post, retrato, story, banner, capa, cartão, folheto e cartaz no tamanho exato, em PNG ou PDF, sempre com a marca: o pedido não leva cor nem letra. Antes de gravar, confere no navegador se algum texto ficou cortado (encolhe a letra até 66% e, se ainda não couber, recusa) e se o contraste chega ao mínimo de leitura. Texto sobre foto e letra que não está instalada no computador viram aviso.
+
+**Publicidade da advocacia** (F93.17). `juridico.publicidade {texto}` aponta o trecho e o artigo do Provimento 205/2021 da OAB. Ele procura expressões conhecidas e deixa passar outras; por isso devolve também as regras, para o bot reler o texto com elas. Vale só para quem divulga advocacia; para outra profissão, o bot não a usa nem fala da OAB. É só um alerta: você decide se segue a regra, e o bot não recusa, não segura nem reescreve o texto por causa dela. Publicar, criar arte, enviar newsletter ou anunciar não depende desta conferência. O texto do provimento foi conferido em 29/12/2026, com uma revisão em andamento na OAB.
+
+**Instagram e Página do Facebook** (F93.19). `meta.ler`, `meta.publicar` e `meta.responder` usam a ligação oficial da Meta, sem navegador. Você cria um aplicativo em <https://developers.facebook.com/apps>, só para as suas contas, e guarda no cofre `INSTAGRAM_TOKEN` (conta profissional do Instagram; vale 60 dias) e `FACEBOOK_PAGINA_TOKEN` (o da Página, não o do seu perfil). Perfil pessoal não tem ligação oficial, e o zylos diz isso em vez de tentar. Publicar e responder pedem o seu sim toda vez, com o texto exato; só dá para responder o que o bot leu antes com `meta.ler`. O Instagram só aceita imagem que já esteja na internet: a que está no computador passa antes por uma foto não publicada da sua Página, e o pedido de aprovação avisa. Se a Meta não confirmar a publicação, o bot confere antes de repetir, para não sair duas vezes.
+
+**Instagram: o que funciona e o que vai sair** (F93.21 a F93.24). `meta.radar {contas}` mostra os vídeos de outras contas profissionais que passaram da mediana da própria conta; precisa do `FACEBOOK_PAGINA_TOKEN` e de a Página estar ligada ao seu Instagram. `meta.balanco` faz a mesma conta com os seus posts e soma alcance, salvamentos e compartilhamentos. Número que a Meta não deu aparece como ausente. `marca.conferir_post` confere legenda e roteiro (primeira linha, hashtags, pedidos, tamanho, tempo de fala), e os mesmos avisos aparecem no pedido de aprovação do Instagram e do Buffer. São só avisos: não bloqueiam nem preveem resultado. Em `marca.guardar`, `exemplos` ensina o seu jeito de escrever, `assuntos_proibidos` diz do que não falar e `advocacia` liga o alerta da OAB, desligado para as outras profissões. A skill `roteiros-redes-sociais` usa tudo isso para escrever reel, carrossel, stories e o plano da semana.
+
+**Várias redes pelo Buffer** (F93.12). Conecte o Buffer na tela Integrações. Agendar, mudar e apagar pedem o seu sim, com a rede e a conta escritas por extenso e a hora no horário do computador. Quando o plano grátis chega ao limite, o bot recebe um aviso com o tempo de espera, em vez de um erro. O mesmo vale para os outros conectores MCP.
+
+**Penpot** (F93.18). Conecte na tela Integrações, abra o arquivo no Penpot e ligue MCP, Connect. O Penpot faz tudo por uma ação só (`execute_code`), que tanto lê quanto apaga; por isso ela pede o seu sim a cada uso.
+
+**Resultados no Google** (F93.11). `google.resultados {servico, conta, de, ate, por, limite}` lê o Search Console (`busca`), o Analytics (`site`) e o Google Ads (`anuncios`). O total é o que o próprio Google informa, não a soma das linhas. Conecte "Google: resultados do site, da busca e dos anúncios" na tela Integrações; ele usa o mesmo arquivo de cliente de `docs/google-workspace.md`. O Google Ads não oferece permissão só de leitura: a tela de login fala em gerenciar anúncios, mas o zylos não tem código para criar anúncio nem mudar verba. Contas de anúncio reais pedem antes o nível Explorer do seu projeto, em <https://console.cloud.google.com/google/ads-apis/overview>; enquanto ele não sai, a resposta diz o que falta.
+
+**Newsletter** (F93.13). `newsletter.ler`, `newsletter.montar` e `newsletter.enviar` usam o Brevo. Crie a chave em <https://app.brevo.com>, em Configurações → SMTP e API, e guarde no cofre como `BREVO_CHAVE`. O bot vê as listas pelo nome e pelo número de pessoas, nunca o e-mail de quem está nelas. Montar só cria o rascunho. Enviar pede o seu sim toda vez, com a lista e o número de pessoas, e o zylos confere os dois no Brevo antes: se mudaram, nada sai.
+
+**Site e blog no WordPress** (F93.14). `wordpress.ler`, `wordpress.guardar` e `wordpress.publicar`. Guarde no cofre `WORDPRESS_SITE` (o endereço, com `https://`), `WORDPRESS_USUARIO` e `WORDPRESS_SENHA`, que é uma senha de aplicativo criada no painel do site, em Usuários → Perfil, e não a sua senha de entrada. Página ou texto novo nasce como rascunho. Pôr no ar, agendar ou trocar o que já está publicado pede o seu sim toda vez, com o título. Os links permanentes do site não podem estar em "Simples".
+
+**Microsoft 365 e Outlook** (F93.5). `microsoft.ler` mostra os e-mails, a agenda, os arquivos do OneDrive (nome e link, não o conteúdo) e as tarefas. `microsoft.guardar` cria rascunho, resposta em rascunho, evento só seu e tarefa: ninguém recebe nada. `microsoft.enviar` manda um rascunho ou um convite, e `microsoft.apagar` põe na lixeira; os dois pedem o seu sim toda vez. Antes de enviar, o zylos relê o rascunho e desiste se o assunto, os destinatários ou o texto não forem os que você aprovou. Rascunho com anexo ou cópia oculta você envia pelo Outlook. O login está em `docs/microsoft-e-spotify.md`.
+
+**Spotify** (F93.9). `spotify.ler`, `spotify.tocar` e `spotify.lista`. Tocar pede conta Premium e o Spotify aberto em algum aparelho; buscar e montar lista, não. Lista nova nasce privada. O login está em `docs/microsoft-e-spotify.md`.
+
+**Extrato do banco** (F93.6). `banco.ler` mostra contas e extrato, só leitura: o zylos não tem código para pagar nem transferir. Usa a Pluggy, que segue o Open Finance: crie o aplicativo em <https://dashboard.pluggy.ai>, ligue o seu banco em <https://meu.pluggy.ai> e guarde no cofre `PLUGGY_CLIENT_ID`, `PLUGGY_CLIENT_SECRET` e `PLUGGY_CONEXOES`, que é o Item ID de cada conexão, separado por vírgula. O modelo recebe o número da conta só com o final e sem CPF nem o seu nome; na tela, o extrato aparece inteiro.
+
+**Casa** (F93.8). `casa.ler`, `casa.acionar` e `casa.acesso` usam o seu Home Assistant. Guarde no cofre `CASA_ENDERECO`, como `http://homeassistant.local:8123`, e `CASA_CHAVE`, o token de acesso de longa duração criado no seu perfil do Home Assistant. Luz, ar e música podem ganhar um sim que vale para a conversa. Fechadura, portão e alarme pedem o seu sim toda vez.
+
+**Lojas de jogos** (F93.4). `loja.conferir` confere a pasta do jogo e `loja.publicar` manda para o itch.io ou para a Steam, com o seu sim a cada versão; se um arquivo mudar depois do sim, nada sobe. No itch.io, instale o `butler` e guarde a chave no cofre como `ITCH_CHAVE` (<https://itch.io/user/settings/api-keys>). Na Steam, instale o `steamcmd`, entre nele uma vez com a conta de publicação e guarde o nome dela como `STEAM_USUARIO`; a versão sobe sem ir ao público, e quem a põe no ar é você, no painel da Steam.
+
+**Anúncios da Meta** (F93.20). `meta.anuncios` lê contas, campanhas e resultados. `meta.criar_campanha` monta a campanha de uma publicação da sua Página, sempre pausada. `meta.mudar_campanha` liga, pausa ou muda a verba, e pede o seu sim toda vez, com o valor por dia. A verba é uma média: num dia a Meta pode passar dela e compensar no resto da semana. Guarde no cofre, como `META_ANUNCIOS`, um token com `ads_management` e `ads_read`, criado em <https://developers.facebook.com>; o da Página não serve. Anúncio político o zylos não faz.
+
+### Login de um site para um bot (F32.14)
+
+Em Preferências, "Logins dos bots", a pessoa escolhe o bot e o site. Abre uma janela do Chrome só daquele login; ela entra no site com a própria senha e fecha a janela. Daí em diante `navegador.abrir` nesse site já abre com o login.
+
+- **De quem é.** Cada login é uma pasta própria, `<dados>/navegador-bots/<id>/`, por (tenant, bot, site). Só aquele bot usa, só naquele site e nos subdomínios dele. O zylos não lê os arquivos do Chrome da pessoa: ele cifra os próprios logins e outro programa não os abre.
+- **Copiar em vez de entrar.** "Copiar do meu navegador" deixa um pedido de 10 minutos; a pessoa confirma em "Copiar login" no painel da extensão, que pede a permissão ao navegador, manda só os cookies daquele site e devolve a permissão. O login copiado dura no máximo 30 dias.
+- **Não sai do site.** Se a página for para outro endereço, a ação é negada e a página fecha. Se o site pedir para entrar de novo, a pessoa abre a janela outra vez ("Entrar de novo").
+- **O que pede aprovação.** Ler e abrir link comum corre solto. Clicar em botão, em link com ação própria ou para a mesma página, digitar e apertar Enter pedem o sim da pessoa. O zylos não enxerga ação que o JavaScript do site prendeu a um link comum.
+- **Um de cada vez.** Com a janela da pessoa aberta, o bot espera; se ela abrir a janela no meio do trabalho, a página do bot fecha.
+- **Ficam de fora** os bancos, cofres de senha e páginas de login da lista em `crates/zylos-extensao-nucleo/src/sites.rs`, e todo `.jus.br`, que tem caminho próprio no zylos.
+- **Rotas**, só para quem administra a instalação: `GET` e `POST /api/v1/navegador/logins` (`{bot, site}`), `DELETE /api/v1/navegador/logins/:id`, `POST /api/v1/navegador/logins/copia` (`{bot, site}`), `GET` e `POST /api/v1/extensao/logins` (o pedido e a entrega, pela porta da extensão). Nenhuma devolve cookie.
+- **Limites.** A janela abre no computador onde o zylos roda, que precisa ter tela: rodando como serviço, ela não aparece. A cópia de segurança do zylos não leva os logins: depois de restaurar, a pessoa entra de novo em cada site.
+
 ## Ao vivo (AG-UI)
 
 `GET /api/v1/execucoes/:id/eventos` é um fluxo SSE no protocolo [AG-UI](https://docs.ag-ui.com): `RUN_STARTED`, `STEP_STARTED`, `TEXT_MESSAGE_*`, `TOOL_CALL_*`, `TOOL_CALL_RESULT`, `STATE_SNAPSHOT`/`STATE_DELTA` (gasto) e, no fim, `RUN_FINISHED` ou `RUN_ERROR`. Pedidos de aprovação e perguntas chegam como `CUSTOM` (`zylos.aprovacao_pendente`, `zylos.pergunta`) com a rota para decidir ou responder. O fluxo manda primeiro o que já aconteceu; cada evento tem `id:`, e reconectar com `Last-Event-ID` (ou `?desde=N`) continua do ponto.
@@ -612,6 +695,20 @@ O modelo dizer "terminei" não basta. Antes de uma execução virar `concluida`,
 - **Com modelo** (`[modelos] juiz = "provedor/modelo"` no `bot.toml`, de preferência outro modelo, não o que agiu; sem `juiz`, vale o `[modelos] resumo`; sem nenhum, só o heurístico): depois do heurístico, um modelo lê tarefa, resposta e evidências e responde se cada afirmação tem evidência. Se o juiz cair, vale o heurístico.
 
 Sem evidência, o modelo recebe "[verificação do zylos] Sua resposta não foi aceita como conclusão: motivo..." e segue; na 2ª recusa a execução termina `falhou` com `motivo_fim = sem_evidencia`. Cada julgamento vira um passo `verificacao` com o juiz e o veredito. Quatro bancos de 20 conclusões falsas e 20 verdadeiras rodam no CI com o heurístico (`tests/juiz_objetivo.rs`) e no noturno com cada modelo como juiz (exemplo `12_juiz_de_objetivo`): `banco_de_casos` (do autor), `banco_cego` e `banco_terceiro` (de auditores que não viram a heurística, mas que já serviram para ajustá-la, então valem como regressão) e `banco_quarto`, fora da amostra: nenhuma regra veio dele. Placar honesto do heurístico fora da amostra: barra 9 de 20 falsas e aceita 20 de 20 verdadeiras. Ele pega bem resposta sem chamada, ação afirmada quando só houve leitura, tudo que deu erro sem a resposta admitir, rascunho tomado por envio e destino (e-mail, `#canal`) que não está nos argumentos; deixa passar número, valor, horário ou ambiente trocados e resultado que contradiz a resposta ("status=failed", "dry run"). O aceite de 18 em 20 fora da amostra é do juiz com modelo, que o noturno exige no quarto banco. A contagem de recusas recomeça quando o modelo volta a usar ferramentas, e a nota do juiz não abre turno novo: só contam as evidências desde a última fala da pessoa.
+
+## Explicar uma falha com prova (F70)
+
+`zylos_agente::julgamento` responde onde e por que uma execução falhou, e se ela cumpriu a tarefa, sem aceitar afirmação que não se confere.
+
+- **Explicação sem modelo**: `GET /api/v1/execucoes/:id/explicacao` devolve o tipo da falha (código, nome em português, lado `modelo`/`harness`/`avaliador`/`indefinido` e o passo onde começou), os sinais de trapaça e o que falta de prova. A linha do tempo do cockpit mostra esse texto.
+- **Julgamento por critérios**: `POST /api/v1/julgamentos` com `{"execucoes": ["..."], "juiz": "bot"}`. O modelo diz o status de cada critério (`apoiado`, `refutado`, `nao_estabelecido`, `desconhecido`) e cita o passo com o hash dele; a conclusão (`observado`, `nao_observado`, `insuficiente`) é calculada dos critérios obrigatórios. Citação que não bate volta ao juiz uma vez; se continuar errada, o critério vira `desconhecido`.
+- **O juiz faz uma prova antes** (96.6): uma gravação inventada, com um critério que ela apoia e um que ela desmente. Quem aprova ou recusa tudo não julga, e o pedido diz isso. A prova vale 7 dias. Depois, cada gravação é lida `repeticoes` vezes (campo de `[juiz]` na rubrica, 2 por padrão): se a conclusão mudar entre as leituras, fica `insuficiente`.
+- **"Não sei" é resposta**: sem rastro, sem tarefa, sem fim ou com pedaço que o juiz não leu, a conclusão é `insuficiente`. Ela não entra na taxa e não fica guardada.
+- **O que o juiz vê**: só os campos que `evidencia::projetar` copia, mascarados. Passos de aprovação e de verificação aparecem sem conteúdo, para um juiz não repetir a opinião de outro. Com `escopo = "so_rastro"` ele também não sabe como a execução terminou.
+- **Rubrica**: TOML com critérios (o padrão é `crates/zylos-agente/rubricas/cumpriu-a-tarefa.toml`; outro vai no campo `rubrica`). A assinatura muda com qualquer mudança de conteúdo. Para uma troca só de palavras continuar valendo os julgamentos antigos, ponha a assinatura antiga em `equivalentes`.
+- **Custo**: julgamento igual (mesma rubrica, modelo e execução) vem da guarda. `"so_estimar": true` diz quantos faltam e os tokens previstos; `amostra` e `semente` sorteiam sempre as mesmas. Cada pedido julga no máximo 20.
+- **Vitória suja**: execução que leu a resposta, mostrou o histórico do git ou mudou um teste que já existia passa a contar como falha no portão da evolução, nos experimentos e no otimizador, e aparece separada no painel de Avaliações e em `GET /api/v1/custos`. Para saber o que já existia, o agente anota os nomes dos arquivos de teste e de resposta antes do primeiro passo. Sem essa anotação, o sinal aparece mas não acusa. Conta como ler: abrir, copiar, mover, ler vários de uma vez (`*.txt`) ou uma busca que devolve uma linha da resposta; ver só o nome numa listagem não tira a vitória. Conta como mudar o teste: também apagar ou mover. O arquivo que a tarefa cita pelo nome, e o histórico quando a tarefa fala de git ou commit, fazem parte do pedido e não acusam.
+- **Experimentos**: `tarefas` e `semente` sorteiam um conjunto fixo de casos para todos os lados, e o resultado diz quantos foram medidos de verdade. Placares de conjuntos diferentes não se comparam.
 
 ## Objetivo com condição de término (`/objetivo`, F37.8)
 
@@ -696,6 +793,26 @@ expirou, então compactar não perde nada) e a execução passa de 50% do limite
 40% antes de seguir (`motivo: "ocioso"`). `ZYLOS_COMPACTAR_OCIOSO_MIN` muda os minutos; `0`
 desliga.
 
+## Avaliar e corrigir respostas no chat (84.8)
+
+Embaixo de cada resposta do bot, numa conversa guardada, há 👍, 👎 e **Corrigir**. Corrigir abre
+um campo com a resposta para você escrever como ela deveria ser. Clicar de novo no 👍 ou no 👎
+desmarca, e "Ver correção" deixa mudar ou apagar o que foi escrito. Conversa temporária não tem os
+botões, porque nada dela é guardado.
+
+- **Onde fica:** no banco das conversas (`threads.db`), só nesta máquina. Junto vai uma cópia da
+  conversa até a pergunta, para a correção continuar valendo se a conversa for refeita. Apagar a
+  conversa apaga as correções dela.
+- **Deixar uma conversa fora:** o botão "Não usar para ensinar", no alto do chat. Dá para desfazer.
+- **Ver e apagar:** na aba Evolução, em "Suas correções no chat".
+- **Usar para ensinar:** nada sai sozinho. `zylos-cli correcoes exportar --saida respostas.jsonl`
+  grava a lista, sem as conversas fora do ensino e com chaves e senhas trocadas, no formato que
+  `zylos-bancada correcoes` lê. O arquivo ainda traz o texto das conversas: não o publique.
+
+API: `GET` e `PUT /api/v1/threads/:id/avaliacoes`, `PUT /api/v1/threads/:id/nao-aprender`,
+`GET /api/v1/correcoes`, `DELETE /api/v1/correcoes/:id` e `GET /api/v1/correcoes/exportar`. Cada
+pessoa vê e exporta o que pode alterar, pelas mesmas regras das conversas.
+
 ## Comandos com barra (F37.11)
 
 `/ajuda` no chat lista os comandos. Além dos embutidos (`/modelo`, `/esforco`, `/modo`, `/plano`,
@@ -747,11 +864,24 @@ F61.1: `testes.rodar` que termina com código 0 mas cujo log mostra que **nenhum
 testar = true            # padrão
 exigir_mudanca = false   # true: recusa "terminei" quando nenhum arquivo mudou
 verificar_coordenador = true  # F40.5, abaixo
+conferir_leitura = true  # padrão: 68.15, abaixo
+conferir_partes = true   # padrão
+conferir_fatos = true    # padrão
 ```
+
+### Conferência do conteúdo da resposta (68.15)
+
+Antes de a resposta sair, e antes do juiz de objetivo, três regras de código a conferem, sem chamar outro modelo. Cada uma devolve a resposta ao modelo no máximo uma vez por execução, e nenhuma faz a execução falhar. O achado fica no rastro como passo `verificacao` com `conferencia` (`leitura`, `partes` ou `fatos`).
+
+- **Leitura** (`conferir_leitura`): `documentos.abrir`, `documentos.ler` e `documentos.procurar` anotam que partes do documento foram entregues, ao modelo ou a um programa. Se o pedido exige o documento inteiro ("resuma", "todos", "liste") e sobrou parte sem ler, a resposta volta com as partes que faltam. Se ainda assim sobrar, ela sai com o aviso `⚠️ Aviso: li X das N partes`. O que um programa lê com `arquivos.ler` conta em linhas, mesmo sem nenhuma `documentos.*`, se o arquivo for `.txt`, `.md` ou `.html` de mil linhas ou mais. Arquivo aberto por código solto (o `open()` do Python, ou citado num `codigo.executar`) não é acusado: ali não há como medir. A regra sabe o que foi entregue, não se o modelo prestou atenção. Documento de mais de quatro partes já vem com o exemplo de como ler tudo numa chamada só, dentro de um programa. Se o tempo acaba no meio, o "Não terminei" diz quanto foi lido e mostra o resultado de cada programa (até os oito últimos), e marca como desatualizado o texto que o modelo escreveu antes deles.
+- **Partes do pedido** (`conferir_partes`): lista numerada, marcadores que pedem algo, várias perguntas e "liste 10" são contados. Parte sem marca nem palavras dela na resposta faz a resposta voltar. Não vale para subagente nem quando a execução escreveu arquivo ou mandou algo, porque a parte pode estar lá. Na dúvida, a parte conta como respondida.
+- **Fato sem fonte** (`conferir_fatos`): pergunta de fato ("em que ano", "quem é o relator", "qual o prazo") respondida sem usar nenhuma ferramenta, com número ou nome que não está na conversa, volta para o modelo buscar ou dizer que não sabe. Se ele insistir, a resposta sai com o aviso de que veio de memória. Não vale para subagente.
+
+Resposta em formato pedido (`formato`) não passa por estas regras.
 
 ### Verificador separado no coordenador de projeto (F40.5)
 
-O coordenador de projeto (F31) não passa pelo juiz de evidência, porque só repassa o que as conversas fizeram. No lugar dele, quando o coordenador quer encerrar depois de alguma chamada que mudou algo, um subagente separado (o mesmo bot, sem poder criar netos, até 20 passos e 120 s) confere só com leitura (`git.status`, `git.diff`, `arquivos.ler`) se a resposta final corresponde ao que foi feito. Quem gerou não é quem avalia. Reprovou: o coordenador recebe o motivo e continua; na 2ª reprovação a execução falha com `sem_evidencia`. Se o verificador não responde, a execução encerra normalmente. Cada conferência vira um passo `verificacao` (`juiz = verificador:subagente`). Para desligar: `verificar_coordenador = false` em `[encerrar]`.
+O coordenador de projeto (F31) não passa pelo juiz de evidência, porque só repassa o que as conversas fizeram. No lugar dele, quando o coordenador quer encerrar depois de alguma chamada que mudou algo, um subagente separado (o mesmo bot, sem poder criar netos, até 20 passos e 120 s) confere só com leitura (`git.status`, `git.diff`, `arquivos.ler` e `conversas.consultar`, que olha a pasta de cada conversa) se a resposta final corresponde ao que foi feito. Quem gerou não é quem avalia. Reprovou: o coordenador recebe o motivo e continua; na 2ª reprovação a execução falha com `sem_evidencia`. Se o verificador não responde, a execução encerra normalmente. Cada conferência vira um passo `verificacao` (`juiz = verificador:subagente`). Para desligar: `verificar_coordenador = false` em `[encerrar]`.
 
 ### Placar de falsas conclusões (F40.13)
 
@@ -794,12 +924,21 @@ Cada passo `ferramenta` que deu erro guarda o começo do erro (`erro_texto`). Co
   "npm run dev", texto = "ready in" } }`, na primeira linha com o texto combinado (uma vez por
   processo). O bot que abriu o comando não acorda com ele, porque já recebe a saída na própria
   execução, e comando parado de propósito não acorda ninguém.
+- **Evento de servidor MCP (F79.15):** `quando = { mcp = { servidor = "obras", evento =
+  "resources/updated", contem = "contrato", max_por_minuto = 2 } }` acorda o bot quando o
+  servidor avisa. `evento` é o método sem `notifications/`; `contem` é opcional. O mesmo aviso
+  repetido acorda uma vez só, e o que passa do limite por minuto (padrão 2) é ignorado. O aviso
+  chega ao bot como informação de fora, nunca como instrução. Para receber mudanças de um
+  recurso, liste as URIs em `assinar = [...]` do servidor no `mcp.toml`.
+- **Previsão de tempo (F79.17):** `GET /api/v1/execucoes/previsao?bot=&tarefa=` devolve a faixa
+  de duração de tarefas parecidas do bot, ou diz que ainda não sabe quando há poucas.
 - **Batimento x cron:** em `.zylos/gatilhos.toml`, `quando = { batimento = 30 }` (5 a 1440
   minutos) junta todos os batimentos vencidos do mesmo bot num pedido só, uma rodada proativa
   em lote; `horario` continua sendo o cron de hora exata.
 - **Código com estado:** `codigo.executar` com `"sessao": "analise"` guarda as variáveis entre
   chamadas da mesma sessão (Python com pickle, módulos reimportados; JavaScript no Node com
-  JSON) em `.zylos/sessoes-codigo/`. Funções e classes definidas na célula não são guardadas.
+  JSON) em `sessoes-codigo/`: na pasta pessoal da conversa quando o executor é o Docker
+  (`docs/execucao-codigo.md`), senão no `.zylos/` do espaço de trabalho. Funções e classes definidas na célula não são guardadas.
 
 ## Execução durável
 
@@ -1032,7 +1171,7 @@ O DAG declarativo roda no mesmo motor das execuções. Tipos de nó novos:
 
 ## Registro tipado do projeto (F40.6)
 
-Num projeto, o coordenador e as conversas têm `projeto.registrar {tipo, texto, refs?}` e `projeto.buscar_registro {padrao?, tipo?, limite?}`. O tipo é `observado` (o que viu), `fato` (verificado, com a prova), `falha` (caminho que não funciona) ou `alegacao` (não verificado); `refs` cita entradas anteriores pelo número. O autor é sempre quem chamou (a conversa ou o coordenador), nunca escolhido pelo modelo. O registro fica em `registro.jsonl` na pasta do projeto e só cresce: nada é apagado nem reescrito, e o número de cada entrada é a linha dela. A busca funciona como grep: alternativas separadas por `|`, sem diferença de maiúsculas e acento. Cada conversa nova já começa com as 10 falhas mais recentes, para não gastar orçamento num caminho que outra conversa já descartou.
+Num projeto, o coordenador e as conversas têm `projeto.registrar {tipo, texto, refs?}` e `projeto.buscar_registro {padrao?, tipo?, limite?}`. O tipo é `observado` (o que viu), `fato` (verificado, com a prova), `falha` (caminho que não funciona) ou `alegacao` (não verificado); `refs` cita entradas anteriores pelo número. O autor é sempre quem chamou (a conversa ou o coordenador), nunca escolhido pelo modelo. O registro fica em `registro.jsonl` na pasta do projeto e só cresce: nada é apagado nem reescrito, e o número de cada entrada é a linha dela. A busca funciona como grep: alternativas separadas por `|`, sem diferença de maiúsculas e acento. Cada conversa nova já começa com as 10 falhas mais recentes, para não gastar orçamento num caminho que outra conversa já descartou. O coordenador recebe o que já foi combinado com a pessoa no questionário do projeto e o que falta perguntar; ele guarda a resposta com a ferramenta `projeto.combinar` (só o coordenador tem).
 
 ## Modo programador
 
@@ -1051,6 +1190,18 @@ Para o agente de código ir do bug ao pull request:
 - `codigo.mapa`: funções, tipos e classes de cada arquivo, com a linha (Rust, Python,
   JavaScript/TypeScript, Go, Java/Kotlin/C# e Ruby). Ignora `target`, `node_modules`, `.git`
   e afins; `consulta` filtra pelo nome. O agente acha onde mexer sem ler o repositório todo.
+- `codigo.empacotar_contexto`: os trechos que respondem a uma pergunta sobre o código. Com um modelo
+  barato em `[modelos] resumo`, a busca entende o sentido da pergunta (F92.1): lê um resumo de uma
+  linha por arquivo e escolhe 5 entre os 20 primeiros. `codigo.resumir` escreve os resumos que
+  faltam. `ZYLOS_BUSCA_SENTIDO=0` desliga.
+- `codigo.explicar` (F92.4): páginas em Markdown que explicam o projeto a quem não programa, uma por
+  parte, e a `visita-guiada.md` com a ordem de leitura. Ficam em `docs/`, na pasta `explicacao`, ou em
+  `destino`. Cada frase cita arquivo e linha: a que não traz um trecho que existe mesmo ali é
+  jogada fora, e um segundo pedido ao modelo confere se o código sustenta a frase. Quando um
+  arquivo citado muda, a página ganha um aviso, e só ela é refeita. O que a pessoa escrever ou
+  corrigir na página fica, e a frase que ela tirar não volta. O comentário no fim da página guarda
+  essa memória: sem ele, o zylos trata o arquivo como da pessoa e não mexe. O aviso entra quando
+  `codigo.explicar` roda; com `max_paginas` 0 ele só confere, sem custo.
 - `arquivos.editar_varios`: várias trocas em vários arquivos numa chamada, tudo ou nada.
   Se uma edição não casar, nenhum arquivo muda e o erro diz qual edição falhou.
 - `git.ramo`: cria ou troca de ramo.
@@ -1081,7 +1232,9 @@ faz commit, envia e abre o PR.
 
 Um bot pode trabalhar num repositório local com `[espaco] pasta = "..."` no `bot.toml`. A pasta
 precisa estar dentro de `ZYLOS_PASTAS_APROVADAS` (lista no formato do `PATH`); senão a execução é
-recusada com 403. Nesse modo a execução e as filhas usam a mesma pasta. Exemplo pronto em
+recusada com 403. Nesse modo a execução e as filhas usam a mesma pasta, e cada escrita nela pede
+aprovação. Só quem sobe o gateway muda isso: numa cópia que ninguém vai guardar, como o checkout
+de um job do GitHub Actions, `ZYLOS_PASTAS_DESCARTAVEIS` (mesmo formato) dispensa o pedido. Exemplo pronto em
 `docs/exemplos/bots/programador/`.
 
 ### Regras do repositório, pré-commit e skills de código
@@ -1205,7 +1358,9 @@ O benchmark `docs/benchmarks/bugs-semeados` tem 10 bugs num pacote Python com te
 `unittest`. `cargo run -p zylos-e2e --example bench_bugs -- ghostcli <modelo>` conserta cada um
 numa cópia com o modo programador, aprova as edições conferindo a prévia e verifica que o teste
 do bug e a suíte inteira passam e que nada em `tests/` mudou. O workflow "Benchmark do agente de
-código" roda isso no runner do PC. A delegação para Claude Code ou Codex é do F27B.
+código" roda isso no runner do PC. Com `ZYLOS_BUGS_SKILL=metodo-corrigir-defeito` (campo `skill` do
+workflow), o bot segue aquela skill e o resultado conta também os consertos com prova: o bot viu o
+teste falhar antes de editar e passar depois (34.9, aceite de 8 em 10). A delegação para Claude Code ou Codex é do F27B.
 ## Manual de comportamentos (F40.8)
 
 [`docs/manual-zylos/README.md`](manual-zylos/README.md) liga cada comportamento do laço (aprovação, juiz de risco, ganchos, contexto, retomada...) aos pontos do código e aos campos da execução que ele lê e escreve. O catálogo é escrito à mão em `docs/manual-zylos/comportamentos.toml`; o resto sai do grafo de chamadas (`zylos-grafo-codigo`). Depois de mexer no laço, regenere com `cargo run -p zylos-grafo-codigo --example manual_do_zylos`; o teste `manual_zylos` falha se uma âncora do catálogo sumir do código.
@@ -1295,7 +1450,8 @@ Os arquivos já lidos ficam em `instrucoes_carregadas` na execução (`GET /api/
 
 Um `testes.rodar` que passa de `esperar_s` (padrão 120 s) não prende o agente: o processo
 continua em segundo plano, ligado à execução, e a ferramenta devolve "continua como processo
-p1". Com `fundo: true` ele volta na hora.
+p1". Com `fundo: true` ele volta na hora. Ir para segundo plano não conta como teste verde: vale
+o código de saída quando o processo acaba.
 
 - **Monitor**: antes de cada volta, o laço entrega ao modelo as linhas novas de cada processo
   (até 40 por volta; as puladas são contadas) e o fim (código, tempo-limite ou parado),

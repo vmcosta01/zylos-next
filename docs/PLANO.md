@@ -2,6 +2,9 @@
 
 29/11/2026 · baseado no `master` (commit `ac34505`, CI verde) e no relatório [gap-analysis-zylos-next-2026-11-29.md](historico/gap-analysis-2026-11-29.md)
 
+
+> **Plano antigo, já cumprido (F0 a F12, versão 1.0.0).** O plano em vigor é o [PLANO-100](PLANO-100.md) e o andamento está no [TRACKRECORD](TRACKRECORD.md). Este texto fica como registro do desenho original.
+
 ---
 
 ## 0. Resumo em uma página

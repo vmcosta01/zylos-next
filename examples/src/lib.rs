@@ -123,6 +123,14 @@ pub fn resultados(mensagens: &[Mensagem]) -> usize {
 
 /// O cérebro do exemplo: o provedor real do bot `ZYLOS_BOT`, se definido, senão o roteiro.
 pub fn cerebro(roteiro: Arc<CerebroRoteiro>) -> Arc<dyn Cerebro> {
+    cerebro_com_saida(roteiro, None)
+}
+
+/// Como [`cerebro`], pedindo até `max_tokens` de saída por volta (`None` = padrão do provedor).
+pub fn cerebro_com_saida(
+    roteiro: Arc<CerebroRoteiro>,
+    max_tokens: Option<u32>,
+) -> Arc<dyn Cerebro> {
     match std::env::var("ZYLOS_BOT") {
         Ok(nome) if !nome.trim().is_empty() => {
             let cfg = zylos_pensar::Config::do_ambiente();
@@ -132,10 +140,14 @@ pub fn cerebro(roteiro: Arc<CerebroRoteiro>) -> Arc<dyn Cerebro> {
                 "(usando o modelo real {}/{})",
                 bot.provedor.nome, bot.modelo
             );
-            Arc::new(CerebroProvedor::novo(
+            let c = CerebroProvedor::novo(
                 zylos_pensar::cliente_provedor().expect("cliente HTTP do provedor"),
                 &bot,
-            ))
+            );
+            match max_tokens {
+                Some(n) => c.com_max_tokens(n).em_arc(),
+                None => c.em_arc(),
+            }
         }
         _ => roteiro,
     }

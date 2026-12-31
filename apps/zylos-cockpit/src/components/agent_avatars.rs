@@ -391,7 +391,7 @@ mod tests {
     fn agentes_reais_vem_de_bots_e_swarm_sem_inventar_tarefa() {
         let bots: BotsResp = serde_json::from_str(
             r#"{"bots":[
-                {"nome":"vigia","provedor":"nvidia","nome_exibicao":"Vigia da Noite","problema":null,"estado":"trabalhando"},
+                {"nome":"vigia","provedor":"anthropic","nome_exibicao":"Vigia da Noite","problema":null,"estado":"trabalhando"},
                 {"nome":"arq","provedor":"openai","problema":null,"estado":"ocioso"},
                 {"nome":"quebrado","provedor":null,"problema":"falta ALMA.md"}
             ]}"#,

@@ -480,6 +480,7 @@ async fn rodar(sem: Option<Componente>, texto: &str, raiz: &Path, falsas: &Falsa
             quem: Some("pessoa-simulada".into()),
             resposta: None,
             valor_usd: None,
+            pedido: None,
         };
         if a.retomar(&mut e, decisao, CancellationToken::new())
             .await

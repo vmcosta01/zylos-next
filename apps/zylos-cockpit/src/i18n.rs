@@ -6,12 +6,12 @@
 //! - Chaves (`t("health.status")`) para alguns textos fixos, com os dois pacotes abaixo (os
 //!   nomes das abas ficam em `tabs::INFO`); o teste
 //!   `chaves_do_codigo_existem_nos_dois` falha se o código usa uma chave sem tradução.
-//! - Texto da tela com as duas línguas lado a lado: [`t!`]`("Salvar", "Save")` e
-//!   [`tf!`]`("{n} casos", "{n} cases")` (o `format!` de cada língua). Esquecer o inglês não
+//! - Texto da tela com as duas línguas lado a lado: `t!("Salvar", "Save")` e
+//!   `tf!("{n} casos", "{n} cases")` (o `format!` de cada língua). Esquecer o inglês não
 //!   compila, e o teste `textos_da_tela_passam_pela_traducao` falha se um texto de `view!`
 //!   ficar sem `t!`.
 //!
-//! O idioma fica no `localStorage` ([`CHAVE_IDIOMA`](crate::i18n::CHAVE_IDIOMA)); trocar recarrega a página, e os dois
+//! O idioma fica no `localStorage` ([`CHAVE_IDIOMA`]); trocar recarrega a página, e os dois
 //! módulos wasm (principal e `extras`) leem o mesmo valor ao abrir.
 
 use leptos::prelude::*;
@@ -432,10 +432,18 @@ mod tests {
                         let lit = &src[j + 1..e - 1];
                         let antes = src[..j].trim_end();
                         let depois = src[e..].trim_start();
-                        let atributo = ["placeholder=", "title=", "aria-label=", "alt="]
+                        let atributo = ["placeholder=", "title=", "aria-label=", "alt=", "titulo="]
                             .iter()
                             .any(|a| antes.ends_with(a));
                         let no_de_texto = antes.ends_with('>') && depois.starts_with('<');
+                        // `{caixa("Falhas", ..)}`: rótulo entregue a uma função da tela. Começo
+                        // minúsculo é chave de dado (`{campo("itens")}`), não rótulo.
+                        let rotulo = lit.starts_with(char::is_uppercase)
+                            && antes.strip_suffix('(').is_some_and(|a| {
+                                let nome =
+                                    a.trim_end_matches(|c: char| c.is_alphanumeric() || c == '_');
+                                nome.len() < a.len() && nome.ends_with('{')
+                            });
                         // `\u{...}` (emoji escrito como escape) não conta como letra.
                         let sem_escape = lit
                             .split("\\u{")
@@ -449,7 +457,8 @@ mod tests {
                             })
                             .collect::<String>();
                         let letras = sem_escape.chars().filter(|c| c.is_alphabetic()).count();
-                        if (atributo || no_de_texto) && letras >= 2 && !lit.contains('\n') {
+                        if (atributo || no_de_texto || rotulo) && letras >= 2 && !lit.contains('\n')
+                        {
                             achados.push(lit.to_string());
                         }
                         j = e;
@@ -466,7 +475,9 @@ mod tests {
 
     /// Iguais nas duas línguas: nomes próprios, siglas, exemplos e nomes de variáveis.
     const IGUAIS: &[&str] = &[
+        "exemplo.com.br",
         "Zylos",
+        "com.exemplo.app",
         "https://exemplo.com/openapi.json",
         "X-API-Key",
         "LOJA_KEY",
@@ -478,10 +489,13 @@ mod tests {
         "skill.py util.py",
         "=SUM(A1:A10)",
         "PRs",
+        "Playbooks",
         "https://github.com/…",
         "A1:C10",
         "Alice",
         "BRAVE_API_KEY",
+        "COMPOSIO_API_KEY",
+        "github",
         "CSV",
         "ESC",
         "English",
@@ -532,6 +546,8 @@ mod tests {
     fn detector_acha_texto_solto() {
         let src = r#"view! { <p title="Dica">"Olá mundo"</p> <b>{t!("A", "B")}</b> <i class="x">"·"</i> }"#;
         assert_eq!(textos_soltos(src), vec!["Dica", "Olá mundo"]);
+        let src = r#"view! { <Secao titulo="Sobre">{caixa("Falhas", "falhas")}{caixa(t!("A", "B"), "a")}</Secao> }"#;
+        assert_eq!(textos_soltos(src), vec!["Sobre", "Falhas"]);
     }
 
     #[test]

@@ -50,7 +50,65 @@ fn achar(fonte: &[String], pedaco: &[String], desde: usize) -> Option<usize> {
 }
 
 /// A citação está na fonte, com os pedaços entre cortes em ordem e sem cortar uma negação.
+///
+/// A saída de ferramenta que é JSON chega com os escapes à vista (`O prazo\nvence`): a fonte é
+/// lida também sem um e sem dois níveis de escape (JSON em JSON). Basta a citação estar numa das
+/// leituras, mas a negação cortada em qualquer uma acusa (`\nnão` esconde o "não" na crua).
 pub fn conferir(fonte: &str, citacao: &str) -> Result<(), Falha> {
+    let mut fonte = std::borrow::Cow::Borrowed(fonte);
+    let mut achou = false;
+    for _ in 0..3 {
+        match conferir_em(&fonte, citacao) {
+            Err(Falha::NaoEncontrada) => {}
+            Err(e) => return Err(e),
+            Ok(()) => achou = true,
+        }
+        if !fonte.contains('\\') {
+            break;
+        }
+        fonte = sem_escapes(&fonte).into();
+    }
+    achou.then_some(()).ok_or(Falha::NaoEncontrada)
+}
+
+/// `texto` com os escapes de JSON trocados pelo que representam; escape desconhecido fica.
+fn sem_escapes(texto: &str) -> String {
+    let mut saida = String::with_capacity(texto.len());
+    let mut resto = texto;
+    while let Some(i) = resto.find('\\') {
+        saida.push_str(&resto[..i]);
+        resto = &resto[i..];
+        let (c, lidos) = match resto.as_bytes().get(1) {
+            Some(b'n') => ('\n', 2),
+            Some(b'r') => ('\r', 2),
+            Some(b't') => ('\t', 2),
+            Some(b'"') => ('"', 2),
+            Some(b'/') => ('/', 2),
+            Some(b'\\') => ('\\', 2),
+            Some(b'u') => escape_unicode(resto).unwrap_or(('\\', 1)),
+            _ => ('\\', 1),
+        };
+        saida.push(c);
+        resto = &resto[lidos..];
+    }
+    saida + resto
+}
+
+/// O caractere do `\uXXXX` (ou do par substituto) no começo de `texto` e quantos bytes ele ocupa.
+fn escape_unicode(texto: &str) -> Option<(char, usize)> {
+    let unidade = |de: usize| {
+        let hex = texto.get(de..)?.strip_prefix("\\u")?.get(..4)?;
+        u16::from_str_radix(hex, 16).ok()
+    };
+    let primeira = unidade(0)?;
+    if let Some(c) = char::from_u32(primeira.into()) {
+        return Some((c, 6));
+    }
+    let c = char::decode_utf16([primeira, unidade(6)?]).next()?.ok()?;
+    Some((c, 12))
+}
+
+fn conferir_em(fonte: &str, citacao: &str) -> Result<(), Falha> {
     let fonte = palavras(fonte);
     let pedacos: Vec<Vec<String>> = citacao
         .replace('…', "...")
@@ -135,6 +193,28 @@ mod testes {
 
     const FONTE: &str =
         "O contrato não vence em março; o prazo vence em abril, segundo a cláusula.";
+
+    #[test]
+    fn citacao_vale_com_os_escapes_de_json_na_fonte() {
+        let fonte = r#"{"saida":"O prazo\nvence em abril, \u00e0s 10h. \ud83d\ude00 Fim"}"#;
+        assert!(conferir(fonte, "O prazo vence em abril, às 10h.").is_ok());
+        // JSON dentro de JSON: dois níveis.
+        let dentro = serde_json::to_string(fonte).unwrap();
+        assert!(conferir(&dentro, "O prazo vence em abril").is_ok());
+        assert_eq!(
+            conferir(fonte, "O prazo vence em maio"),
+            Err(Falha::NaoEncontrada)
+        );
+        // A negação cortada continua acusada depois de decodificar.
+        assert!(matches!(
+            conferir(r"O prazo\nnão vence em abril", "O prazo ... vence em abril"),
+            Err(Falha::CorteTiraNegacao(_))
+        ));
+        assert_eq!(
+            sem_escapes(r"\ud83d\ude00 \ud83d \q \u00"),
+            "😀 \\ud83d \\q \\u00"
+        );
+    }
 
     #[test]
     fn citacao_certa_e_com_acento_diferente_passam() {

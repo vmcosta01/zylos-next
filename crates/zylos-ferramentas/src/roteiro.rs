@@ -360,7 +360,7 @@ pub fn das_chamadas_navegador<'a>(
                     .iter()
                     .any(|p| nome.contains(p));
                 let valor = texto("texto").unwrap_or_default();
-                let valor = if secreto && !valor.contains("{{cofre:") {
+                let valor = if (secreto || valor.contains(crate::VALOR_ESCONDIDO)) && !valor.contains("{{cofre:") {
                     avisos.push(format!(
                         "chamada {n}: o campo parece de senha; troque SENHA em {SENHA_DO_COFRE} pelo nome no cofre e rode como login de perfil (crawl/perfis)"
                     ));
@@ -384,7 +384,8 @@ pub fn das_chamadas_navegador<'a>(
                     acoes.push(AcaoPagina::Tecla { tecla: t });
                 }
             }
-            "navegador.ler" | "navegador.retrato" | "navegador.captura" | "navegador.fechar" => {}
+            "navegador.ler" | "navegador.retrato" | "navegador.captura" | "navegador.fechar"
+            | "navegador.explorar" => {}
             outra if outra.starts_with("navegador.") => avisos.push(format!(
                 "chamada {n}: {outra} não vira ação do roteiro; confira se a tarefa precisava dela"
             )),

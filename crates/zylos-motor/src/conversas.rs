@@ -189,6 +189,7 @@ impl ArmazemConversas {
         Ok(a_gravar)
     }
 
+    // peça solta: os testes e as medições leem a última conversa guardada
     /// Estado e texto do ponto mais novo da conversa que passar em toda a conferência.
     ///
     /// `None` quer dizer que não há o que retomar, e o motor relê o texto.

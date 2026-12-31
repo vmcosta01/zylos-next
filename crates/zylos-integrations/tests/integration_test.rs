@@ -7,8 +7,12 @@ use chrono::{Duration, Utc};
 use std::path::Path;
 use zylos_integrations::db::TokenStore;
 use zylos_integrations::error::IntegrationError;
-use zylos_integrations::manifest::{load_specs, SpecRegistry};
+use zylos_integrations::manifest::{load_specs, ActionSpec, SpecRegistry};
 use zylos_integrations::oauth::TokenBundle;
+
+/// Os testes do cofre trocam a variável `ZYLOS_DADOS` do processo: um de cada vez, senão um
+/// abre o banco na pasta que outro já apagou ("disk I/O error", "database is locked").
+static DADOS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 // ---------------------------------------------------------------------------
 // Manifest / Spec Loading Tests
@@ -170,6 +174,7 @@ fn test_token_bundle_expires_within_buffer() {
 #[tokio::test]
 async fn test_token_store_encrypt_decrypt_round_trip() {
     // Use a temp dir so we don't pollute the real data dir
+    let _vez = DADOS.lock().await;
     let tmp = tempfile::tempdir().unwrap();
     std::env::set_var("ZYLOS_DADOS", tmp.path());
     // Use a known test key
@@ -210,6 +215,7 @@ async fn test_token_store_encrypt_decrypt_round_trip() {
 
 #[tokio::test]
 async fn test_token_store_overwrite_on_duplicate() {
+    let _vez = DADOS.lock().await;
     let tmp = tempfile::tempdir().unwrap();
     std::env::set_var("ZYLOS_DADOS", tmp.path());
     std::env::set_var(
@@ -250,6 +256,7 @@ async fn test_token_store_overwrite_on_duplicate() {
 
 #[tokio::test]
 async fn test_token_store_delete_tokens() {
+    let _vez = DADOS.lock().await;
     let tmp = tempfile::tempdir().unwrap();
     std::env::set_var("ZYLOS_DADOS", tmp.path());
     std::env::set_var(
@@ -287,6 +294,7 @@ async fn test_token_store_delete_tokens() {
 
 #[tokio::test]
 async fn test_token_store_get_nonexistent_returns_none() {
+    let _vez = DADOS.lock().await;
     let tmp = tempfile::tempdir().unwrap();
     std::env::set_var("ZYLOS_DADOS", tmp.path());
     std::env::set_var(
@@ -308,6 +316,7 @@ async fn test_token_store_get_nonexistent_returns_none() {
 
 #[tokio::test]
 async fn test_audit_log_records_action() {
+    let _vez = DADOS.lock().await;
     let tmp = tempfile::tempdir().unwrap();
     std::env::set_var("ZYLOS_DADOS", tmp.path());
     std::env::set_var(
@@ -375,4 +384,13 @@ fn test_rate_limited_error_display() {
     let msg = format!("{}", err);
     assert!(msg.contains("shopify"));
     assert!(msg.contains("30"));
+}
+
+/// 85.11: ação sem tipo não carrega.
+#[test]
+fn acao_sem_tipo_nao_carrega() {
+    let acao = "id: a\ndescription: b\nmethod: GET\nurl_template: https://exemplo.com\n";
+    assert!(serde_yaml::from_str::<ActionSpec>(acao).is_err());
+    let com_tipo = format!("{acao}tipo: le\n");
+    assert!(serde_yaml::from_str::<ActionSpec>(&com_tipo).is_ok());
 }

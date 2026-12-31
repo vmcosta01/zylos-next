@@ -3,7 +3,9 @@
 //! Ideia emprestada do KNNModelRouter do raven: cada tarefa vira um vetor barato
 //! (palavras jogadas em caixas por hash) e o roteador olha as tarefas parecidas do
 //! passado para escolher o modelo mais barato que costuma acertar. Abaixo da
-//! confiança 0,6 ele se abstém e a escolha cai na ordem normal ("exploração").
+//! confiança 0,6 ele se abstém e a escolha cai na ordem normal ("exploração"). De tempos em
+//! tempos ele experimenta um modelo mais barato ainda sem histórico, e muda para ele se a nota
+//! for igual.
 //!
 //! Persistência em JSONL: um `Caso` por linha, gravado por arquivo temporário + rename.
 
@@ -22,6 +24,9 @@ pub const CONFIANCA_MINIMA: f32 = 0.6;
 pub const LIMITE_CASOS: usize = 2000;
 /// Folga de nota: um modelo mais barato vence se a nota esperada dele for >= melhor - FOLGA.
 pub const FOLGA: f32 = 0.05;
+
+/// Uma em cada quantas escolhas experimenta um modelo mais barato ainda pouco visto.
+pub const PASSO_EXPLORACAO: usize = 8;
 
 /// FNV-1a de 64 bits, escrito à mão para ser estável entre execuções.
 fn fnv1a(texto: &str) -> u64 {
@@ -179,7 +184,9 @@ impl Memoria {
         self.casos.is_empty()
     }
 
-    /// Escolhe um candidato olhando os VIZINHOS casos mais parecidos.
+    /// Escolhe um candidato olhando os VIZINHOS casos mais parecidos. Uma em cada
+    /// [`PASSO_EXPLORACAO`] escolhas vai para um modelo mais barato ainda pouco visto em tarefas
+    /// assim; senão ele nunca teria histórico e o principal ficaria para sempre.
     /// Sem base (confiança < CONFIANCA_MINIMA ou menos de VIZINHOS_MINIMOS vizinhos) → Exploracao.
     pub fn escolher(&self, vetor: &[f32], candidatos: &[(String, Option<f64>)]) -> Escolha {
         if vetor.len() != DIMENSOES || vetor.iter().all(|x| *x == 0.0) {
@@ -198,27 +205,45 @@ impl Memoria {
             .filter(|(_, s)| *s > 0.0)
             .collect();
         pareados.sort_by(|a, b| b.1.total_cmp(&a.1));
-        pareados.truncate(VIZINHOS);
-        let confianca = if pareados.is_empty() {
-            0.0
-        } else {
-            pareados.iter().map(|(_, s)| *s).sum::<f32>() / pareados.len() as f32
-        };
-        if confianca < CONFIANCA_MINIMA || pareados.len() < VIZINHOS_MINIMOS {
+        let normal = Self::pelo_historico(&pareados, candidatos);
+        if (self.casos.len() + 1).is_multiple_of(PASSO_EXPLORACAO) {
+            let atual = normal
+                .modelo
+                .as_ref()
+                .and_then(|m| candidatos.iter().find(|(nome, _)| nome == m))
+                .or(candidatos.first());
+            if let Some(modelo) = atual.and_then(|a| pouco_visto(&pareados, candidatos, a)) {
+                return Escolha {
+                    modelo: Some(modelo),
+                    ..Escolha::exploracao(normal.confianca)
+                };
+            }
+        }
+        normal
+    }
+
+    /// O mais barato entre os que costumam acertar nos casos parecidos (`pareados`, do mais ao
+    /// menos parecido).
+    fn pelo_historico(pareados: &[(&Caso, f32)], candidatos: &[(String, Option<f64>)]) -> Escolha {
+        let vizinhos = &pareados[..pareados.len().min(VIZINHOS)];
+        if vizinhos.is_empty() {
+            return Escolha::exploracao(0.0);
+        }
+        let confianca = vizinhos.iter().map(|(_, s)| *s).sum::<f32>() / vizinhos.len() as f32;
+        if confianca < CONFIANCA_MINIMA || vizinhos.len() < VIZINHOS_MINIMOS {
             return Escolha::exploracao(confianca);
         }
-        // Nota esperada de cada candidato, ponderada pela similaridade dos vizinhos dele.
+        // Nota esperada de cada candidato pelos vizinhos dele (os do modelo mais usado não
+        // escondem os do outro), ponderada pela similaridade.
         let mut esperadas: Vec<(f32, &str, f64)> = Vec::new();
         for (nome, custo) in candidatos {
-            let (peso, soma) = pareados
-                .iter()
-                .filter(|(c, _)| c.modelo == *nome)
-                .fold((0.0f32, 0.0f32), |(p, s), (c, sim)| {
-                    (p + sim, s + sim * c.nota)
-                });
-            if peso > 0.0 {
-                esperadas.push((soma / peso, nome.as_str(), custo.unwrap_or(f64::INFINITY)));
+            let dele: Vec<_> = parecidos(pareados, nome).take(VIZINHOS).collect();
+            if dele.len() < VIZINHOS_MINIMOS {
+                continue;
             }
+            let peso: f32 = dele.iter().map(|(_, sim)| sim).sum();
+            let soma: f32 = dele.iter().map(|(c, sim)| sim * c.nota).sum();
+            esperadas.push((soma / peso, nome.as_str(), custo.unwrap_or(f64::INFINITY)));
         }
         let Some(topo) = esperadas.iter().map(|(n, _, _)| *n).reduce(f32::max) else {
             return Escolha::exploracao(confianca);
@@ -236,6 +261,35 @@ impl Memoria {
             fonte: Fonte::Historico,
         }
     }
+}
+
+/// Os casos de `modelo` parecidos o bastante com a tarefa.
+fn parecidos<'a>(
+    pareados: &'a [(&'a Caso, f32)],
+    modelo: &'a str,
+) -> impl Iterator<Item = &'a (&'a Caso, f32)> {
+    pareados
+        .iter()
+        .filter(move |(c, sim)| c.modelo == modelo && *sim >= CONFIANCA_MINIMA)
+}
+
+/// O candidato mais barato que `atual` com menos de [`VIZINHOS_MINIMOS`] casos parecidos (o
+/// menos visto; empate: o mais barato). Sem custo conhecido não dá para dizer que é mais barato.
+fn pouco_visto(
+    pareados: &[(&Caso, f32)],
+    candidatos: &[(String, Option<f64>)],
+    atual: &(String, Option<f64>),
+) -> Option<String> {
+    let teto = atual.1?;
+    candidatos
+        .iter()
+        .filter_map(|(nome, custo)| {
+            let custo = custo.filter(|c| *c < teto)?;
+            let vistos = parecidos(pareados, nome).count();
+            (vistos < VIZINHOS_MINIMOS).then_some((vistos, custo, nome))
+        })
+        .min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)))
+        .map(|(_, _, nome)| nome.clone())
 }
 
 #[cfg(test)]
@@ -313,6 +367,51 @@ mod tests {
         assert_eq!(escolha.fonte, Fonte::Historico);
         assert_eq!(escolha.modelo.as_deref(), Some("barato"));
         assert!(escolha.confianca >= CONFIANCA_MINIMA);
+    }
+
+    /// Aceite de 23/12: 80 de 80 tarefas no modelo caro, porque a reserva nunca tinha histórico.
+    fn oitenta_tarefas(nota_do_barato: f32) -> usize {
+        let candidatos = [
+            ("caro".to_string(), Some(0.01)),
+            ("barato".to_string(), Some(0.001)),
+        ];
+        let mut memoria = Memoria::nova();
+        (0..80)
+            .filter(|_| {
+                let vetor = assinatura("resumir este texto curto");
+                let modelo = memoria.escolher(&vetor, &candidatos).modelo;
+                let modelo = modelo.unwrap_or("caro".into());
+                let nota = if modelo == "caro" {
+                    1.0
+                } else {
+                    nota_do_barato
+                };
+                memoria.registrar(vetor, &modelo, nota, None);
+                modelo == "barato"
+            })
+            .count()
+    }
+
+    #[test]
+    fn experimenta_a_reserva_barata_e_migra_so_se_ela_acerta() {
+        let acertou = oitenta_tarefas(1.0);
+        assert!(acertou > 50, "barato em {acertou} de 80");
+        let errou = oitenta_tarefas(0.0);
+        assert_eq!(errou, VIZINHOS_MINIMOS, "só as experiências");
+    }
+
+    #[test]
+    fn so_experimenta_quem_e_comprovadamente_mais_barato() {
+        let mut memoria = Memoria::nova();
+        let texto = "resumir este texto curto";
+        registrar_pares(&mut memoria, texto, PASSO_EXPLORACAO - 1, &[("atual", 1.0)]);
+        for outro in [None, Some(0.02)] {
+            let escolha = memoria.escolher(
+                &assinatura(texto),
+                &[("atual".into(), Some(0.01)), ("outro".into(), outro)],
+            );
+            assert_eq!(escolha.modelo.as_deref(), Some("atual"));
+        }
     }
 
     #[test]

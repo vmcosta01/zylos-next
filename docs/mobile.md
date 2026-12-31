@@ -37,9 +37,9 @@ Ative a família `mobile.*` no `[ferramentas]` do bot. Há um exemplo pronto em
 | `mobile.dispositivos` | Lista os aparelhos ligados, com `conexao` (`emulador`, `usb`, `wifi`) e `real`. |
 | `mobile.parear_wifi` | Pareia (`endereco_pareamento` + `codigo`) e conecta (`endereco`) um celular por Wi-Fi. |
 | `mobile.tela` | A tela como texto: `[3] Button "Entrar" id=entrar (540,1050) clicável`. `{contendo}` filtra e traz o valor junto do rótulo (`"Android version" ... → valor: "14"`), pela árvore e pelo OCR. |
-| `mobile.tocar` | Toca pelo `texto`, `id`, `elemento` (o número da tela) ou `x` e `y`. Espera até 3 s o elemento aparecer; sem ele na árvore, procura pelo OCR. `esperar_ver` confere o que devia aparecer. Antes de tocar, espera a tela parar de mudar (3 leituras iguais, até 6 s). Num rótulo com interruptor na mesma linha, toca no interruptor. Depois de OK/Salvar/Confirmar, mostra a tela nova e avisa se ainda há diálogo aberto. O terceiro toque no mesmo alvo sem a tela mudar é recusado. |
+| `mobile.tocar` | Toca pelo `texto`, `id`, `elemento` (o número da tela) ou `x` e `y`. Espera até 3 s o elemento aparecer; sem ele na árvore, procura pelo OCR. `esperar_ver` confere o que devia aparecer. Antes de tocar, espera a tela parar de mudar (3 leituras iguais, até 6 s). Num rótulo com interruptor na mesma linha, toca no interruptor. Depois de OK/Salvar/Confirmar, mostra a tela nova e avisa se ainda há diálogo aberto. O terceiro toque no mesmo alvo sem a tela mudar é recusado. `segurar: true` é o toque longo (0,8 s), que seleciona itens de uma lista ou abre o menu deles. |
 | `mobile.digitar` | `{valor}` no campo em foco, ou toca antes no campo indicado. `enter: true` confirma. `limpar: true` apaga o que já estava escrito antes. Só ASCII. |
-| `mobile.deslizar` | `cima` (o dedo sobe e a lista desce), `baixo`, `esquerda`, `direita`; `painel_rapido` abre o painel de cima (Wi-Fi, rotação, Não perturbe). |
+| `mobile.deslizar` | `cima` (o dedo sobe e a lista desce), `baixo`, `esquerda`, `direita`; `painel_rapido` abre o painel de cima (Wi-Fi, rotação, Não perturbe). Com `texto`, `id`, `elemento` ou `x` e `y`, o dedo começa ali, para rolar uma fileira ou lista fora do meio da tela. |
 | `mobile.tecla` | `voltar`, `inicio`, `enter`, `apagar`, `tab`, `menu`, `recentes` ou `KEYCODE_*`. |
 | `mobile.abrir` | `{app}` pelo pacote (com `reiniciar` ou `limpar`) ou `{url}` para um deep link. Se o pacote não existe, o erro lista os parecidos. |
 | `mobile.captura` | Foto da tela, que o modelo vê. |
@@ -60,6 +60,20 @@ escrito para elas, como `mobile.*`, dispensa. Ler a tela (`tela`, `captura`) nã
 serial, o Zylos olha o `adb devices`: só um emulador ligado conta como emulador; qualquer
 outra situação conta como celular de verdade.
 
+### Celular com o app do zylos
+
+O [app do celular](celular.md) dispensa cabo e `adb`: com o controle ligado nos dois lados, o aparelho
+aparece em `mobile.dispositivos` como `cel:<id>` e serve para as mesmas ferramentas. O que muda é que
+apagar os dados e encerrar outro app não funcionam por ele.
+
+## Comandos instantâneos, sem modelo
+
+Uma mensagem que é só um comando conhecido vira ação sem chamar o modelo: "rolar", "subir", "voltar",
+"início", "recentes", "painel rápido", "deslizar para a esquerda" ou "direita", "enter" e "digitar X". Com
+"no celular" ou "no computador" no fim, você escolhe o alvo; sem isso, vale o computador quando o bot tem os
+dois. A ação passa pela mesma aprovação de sempre. Qualquer outra frase, ou um erro na ação, segue o fluxo
+normal com o modelo. A tabela está em `crates/zylos-agente/src/comando_rapido.rs`.
+
 ## Quando o alvo não está na árvore
 
 `mobile.tocar` e `mobile.digitar` acham o alvo em três passos, e o resultado diz qual
@@ -79,6 +93,10 @@ ocupado), `tocar` e `digitar` não param: acham o alvo só pelo OCR e conferem o
 comparando a captura de antes com a de depois. Se a conferência falhar, o toque continua
 valendo e o texto pede para olhar com `mobile.captura` antes de repetir. Quando `mobile.tela`
 falha, o erro diz o motivo (OCR desligado, captura que falhou ou OCR que falhou).
+
+Numa falha logo depois de uma leitura boa, `mobile.tela` devolve a árvore de instantes atrás com um
+aviso. Quando a árvore sai mas não mostra o conteúdo (WebView fechada, jogo), ela vem junto da captura
+com uma **grade numerada** por cima, e `mobile.tocar` aceita `celula: <número>`.
 
 O OCR roda no próprio computador (biblioteca `ocrs`, sem mandar a tela para fora). Ele
 vem no build com a feature `ocr` e precisa dos dois modelos, `text-detection.onnx` e
@@ -173,7 +191,7 @@ passos:
 | --- | --- |
 | `abrir`, `parar`, `limpar` | Abre, fecha ou apaga os dados do app. Sem valor, usa o `app` do fluxo. `abrir` aceita uma URL. |
 | `tocar: alvo` | Espera o alvo (até 10 s) e toca. |
-| `digitar: texto` ou `{em: alvo, texto}` | Digita, tocando antes no campo quando há `em`. |
+| `digitar: texto` ou `{em: alvo, texto, limpar, enter}` | Digita, tocando antes no campo quando há `em`. `limpar: true` apaga o que estava no campo e `enter: true` confirma no fim. |
 | `tecla: nome` | Uma tecla do sistema. |
 | `esperar: alvo` | Espera aparecer (10 s, ou `segundos`). |
 | `ver: alvo` / `nao_ver: alvo` | Confere que está (ou sumiu) em até 5 s. |
@@ -186,6 +204,23 @@ passos:
 
 O alvo é um texto, ou `{texto}`, `{id}`, `{elemento}` ou `{x, y}`. O fluxo para no primeiro
 passo que falha: o erro diz o que havia na tela, e a tela é gravada em `falha-N.png`.
+
+Depois de cada passo que mexe na tela, o fluxo espera ela parar de mudar antes do próximo.
+
+### Vários passos numa chamada só
+
+O bot também usa `mobile.fluxo` para trabalhar: em `passos` vai uma lista de 1 a 30 passos, com as
+mesmas chaves do YAML, e o modelo não é chamado entre eles. O resultado termina com a tela em que
+parou, tanto no fim quanto no erro, então não precisa de outra chamada para olhar. O relatório gravado
+não leva a tela.
+
+```json
+{"passos": [
+  {"abrir": "com.exemplo.app"},
+  {"digitar": {"em": "E-mail", "texto": "ana@exemplo.com", "limpar": true}},
+  {"tocar": "Entrar"}
+]}
+```
 
 ## Tarefas no emulador (29.D4)
 

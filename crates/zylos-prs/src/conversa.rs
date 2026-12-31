@@ -169,6 +169,12 @@ pub fn correcao(commits: &[Commit], n: u64) -> Correcao {
         })
 }
 
+/// A correção da issue está na lista e foi desfeita por um `Revert`.
+pub fn revertida(commits: &[Commit], n: u64) -> bool {
+    let corrigiu = |c: &Commit| !c.mensagem.starts_with("Revert ") && corrige(&c.mensagem, n);
+    commits.iter().any(corrigiu) && correcao(commits, n) == Correcao::Aberta
+}
+
 /// Fecha só com a correção no master **e** numa versão instalável. `em_versao` responde se
 /// alguma tag de versão contém o sha (por exemplo `git tag --contains <sha> 'v*'`).
 pub fn pode_fechar(c: &Correcao, em_versao: impl Fn(&str) -> bool) -> bool {

@@ -187,6 +187,7 @@ impl Adivinho {
         Ok(())
     }
 
+    // peça solta: adivinhador de especialistas por tabelas (68.6), ainda não ligado ao servidor
     /// Registra a escolha real da camada para o token atual.
     ///
     /// Atualiza a tabela (A) com a escolha da camada anterior do mesmo
@@ -255,6 +256,7 @@ impl Adivinho {
         }
     }
 
+    // peça solta: adivinhador de especialistas por tabelas (68.6), ainda não ligado ao servidor
     /// Avança para o próximo token: o que era "atual" vira "anterior" e
     /// o atual fica vazio.
     pub fn proximo_token(&mut self) {
@@ -274,6 +276,7 @@ impl Adivinho {
         self.repeticoes[camada][e] as f32 / vistos as f32
     }
 
+    // peça solta: adivinhador de especialistas por tabelas (68.6), ainda não ligado ao servidor
     /// Prevê os especialistas da camada `camada` do token atual.
     ///
     /// A nota de cada especialista é a soma, sobre os `e_anterior`
@@ -349,6 +352,7 @@ impl Adivinho {
         }
     }
 
+    // peça solta: adivinhador de especialistas por tabelas (68.6), ainda não ligado ao servidor
     /// Limpa só o token atual/anterior; as tabelas ficam.
     pub fn zerar_conversa(&mut self) {
         for camada in self.atual.iter_mut() {

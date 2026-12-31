@@ -1,5 +1,6 @@
 //! Aprovações assinadas com a chave deste computador (F39.48).
 
+use crate::http::Falar;
 use anyhow::{bail, Context, Result};
 use clap::Subcommand;
 use serde::Deserialize;
@@ -32,10 +33,11 @@ struct AprovacaoResposta {
     status: String,
     action_category: String,
     summary: String,
+    #[serde(default)]
+    por_que: Vec<String>,
 }
 
 pub async fn rodar(cli: &reqwest::Client, base: &str, acao: AprovacoesAcao) -> Result<()> {
-    let falar = "não deu para falar com o gateway";
     match acao {
         AprovacoesAcao::Chave => {
             let caminho = caminho_chave_padrao(|k| std::env::var(k).ok())
@@ -53,7 +55,7 @@ pub async fn rodar(cli: &reqwest::Client, base: &str, acao: AprovacoesAcao) -> R
         }
         AprovacoesAcao::Assinar { id } => {
             let url = format!("{base}/api/v1/aprovacoes/{id}");
-            let r = cli.get(&url).send().await.context(falar)?;
+            let r = cli.get(&url).falar().await?;
             let v = json(r).await?;
             let aprovacao: AprovacaoResposta =
                 serde_json::from_value(v).context("resposta inesperada do gateway")?;
@@ -68,6 +70,9 @@ pub async fn rodar(cli: &reqwest::Client, base: &str, acao: AprovacoesAcao) -> R
 
             println!("Resumo: {}", aprovacao.summary);
             println!("Categoria: {}", aprovacao.action_category);
+            if !aprovacao.por_que.is_empty() {
+                println!("Por quê: {}", aprovacao.por_que.join("; "));
+            }
 
             let caminho = caminho_chave_padrao(|k| std::env::var(k).ok())
                 .context("não foi possível determinar o diretório home (HOME ou USERPROFILE)")?;
@@ -83,12 +88,7 @@ pub async fn rodar(cli: &reqwest::Client, base: &str, acao: AprovacoesAcao) -> R
                 "assinada": assinada,
             });
             let url_decidir = format!("{base}/api/v1/aprovacoes/{id}/decidir");
-            let resp = cli
-                .post(&url_decidir)
-                .json(&corpo)
-                .send()
-                .await
-                .context(falar)?;
+            let resp = cli.post(&url_decidir).json(&corpo).falar().await?;
 
             let status = resp.status();
             if status == reqwest::StatusCode::FORBIDDEN {

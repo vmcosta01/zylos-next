@@ -32,7 +32,7 @@ pub fn ligado_no_ambiente() -> bool {
 pub struct CerebroMascarado {
     dentro: Arc<dyn Cerebro>,
     mascara: Mutex<Mascara>,
-    /// F66.11: em processo que corre em segredo, também número, partes e OAB.
+    /// 89.6: o número de processo, sempre. F66.11: em segredo, também partes e OAB.
     anonimizador: Mutex<Anonimizador>,
     /// `false` com `ZYLOS_MASCARAR_PROVEDOR=0`: não troca nada, mas a trava do número de
     /// processo (63.10) continua valendo.
@@ -99,6 +99,7 @@ impl CerebroMascarado {
     }
 
     /// Quantos valores diferentes já foram escondidos do provedor nesta execução.
+    #[cfg(test)]
     pub fn quantos_mascarados(&self) -> usize {
         self.mascara.lock().map(|m| m.quantos()).unwrap_or(0)
     }
@@ -115,10 +116,12 @@ fn mascarar_partes(m: &mut dyn Mascarador, partes: &[Parte]) -> Vec<Parte> {
                 texto,
                 assinatura,
                 cifrado,
+                origem,
             } => Parte::Raciocinio {
                 texto: m.texto(texto),
                 assinatura: assinatura.clone(),
                 cifrado: cifrado.clone(),
+                origem: origem.clone(),
             },
             outra => outra.clone(),
         })
@@ -167,6 +170,14 @@ impl Cerebro for CerebroMascarado {
         self.dentro.local()
     }
 
+    fn aumentar_saida(&self) -> bool {
+        self.dentro.aumentar_saida()
+    }
+
+    fn trocar_modelo(&self) -> bool {
+        self.dentro.trocar_modelo()
+    }
+
     async fn pensar(
         &self,
         sistema: &str,
@@ -179,6 +190,10 @@ impl Cerebro for CerebroMascarado {
         }
         let (sistema, mensagens) = {
             let mut m = self.mascara.lock().unwrap_or_else(|e| e.into_inner());
+            // Aprende as etiquetas de tudo antes de mascarar: uma etiqueta pode vir
+            // numa mensagem posterior à que repete o nome.
+            m.aprender(sistema);
+            m.aprender_json(&serde_json::to_value(mensagens).unwrap_or_default());
             let s = m.mascarar(sistema);
             let ms: Vec<Mensagem> = mensagens
                 .iter()
@@ -186,36 +201,44 @@ impl Cerebro for CerebroMascarado {
                 .collect();
             (s, ms)
         };
-        // F66.11: processo em segredo também esconde número, partes e OAB; a barreira final
-        // recusa o envio se algum valor original reaparecer.
+        // 89.6: o número de processo vira marca para todo modelo de fora. F66.11: em segredo,
+        // também partes e OAB, até para o modelo local, e a barreira final recusa o envio se
+        // algum valor original reaparecer.
         let (sistema, mensagens) = {
             let mut a = self.anonimizador.lock().unwrap_or_else(|e| e.into_inner());
+            // No JSON a quebra de linha vira `\n`, e o "n" colado em "Autor:" esconderia o rótulo.
             let tudo = format!(
                 "{sistema}\n{}",
                 serde_json::to_string(&mensagens).unwrap_or_default()
-            );
-            if a.observar(&tudo) {
+            )
+            .replace("\\n", "\n")
+            .replace("\\r", "\n")
+            .replace("\\t", "\t");
+            let em_segredo = a.observar(&tudo);
+            if em_segredo || !self.dentro.local() {
                 let s = a.mascarar(&sistema);
                 let ms: Vec<Mensagem> = mensagens
                     .iter()
                     .map(|x| mascarar_mensagem(&mut *a, x))
                     .collect();
                 let saindo = format!("{s}\n{}", serde_json::to_string(&ms).unwrap_or_default());
-                if a.vazou(&saindo) {
+                if em_segredo && a.vazou(&saindo) {
                     return Err(ErroProvedor::RespostaEstranha {
                         motivo: "processo em segredo: um dado da parte ia sair sem máscara; \
                                  o envio foi recusado"
                             .into(),
                     });
                 }
-                tracing::info!(mascarados = ?a.registro(), "processo em segredo: anonimizado");
+                if em_segredo {
+                    tracing::info!(mascarados = ?a.registro(), "processo em segredo: anonimizado");
+                }
                 (s, ms)
             } else {
                 (sistema, mensagens)
             }
         };
-        // 63.10 depois das máscaras: o número que a 66.11 trocou por marca já não sai; o que
-        // sobrou (processo que não corre em segredo) só vai a modelo local.
+        // 63.10 depois das máscaras: o que sobrou sem marca (num bloco que volta ao provedor
+        // como veio, por exemplo) só vai a modelo local.
         self.exigir_local(&sistema, &mensagens)?;
         let mut r = self
             .dentro
@@ -319,6 +342,7 @@ mod testes {
                     texto: format!("raciocinei sobre {marca}"),
                     assinatura: None,
                     cifrado: None,
+                    origem: None,
                 }],
                 chamadas: vec![],
                 motivo_parada: MotivoParada::Ferramenta,
@@ -452,6 +476,30 @@ mod testes {
     }
 
     #[tokio::test]
+    async fn nome_etiquetado_pela_ponte_nao_chega_ao_provedor() {
+        let falso = Arc::new(Gravador {
+            visto: Mutex::new(vec![]),
+        });
+        let c = CerebroMascarado::novo(falso.clone(), Segredos::novo());
+        let msgs = vec![
+            Mensagem::usuario("procure a Maria Souza".to_string()),
+            Mensagem::ResultadoFerramenta {
+                id_chamada: "r".into(),
+                partes: vec![Parte::texto("paciente: [[pessoal:nome|Maria Souza]]")],
+                erro: false,
+            },
+        ];
+        let r = c.pensar("", &msgs, &[]).await.unwrap();
+        let visto = falso.visto.lock().unwrap()[0].clone();
+        assert!(!visto.contains("Maria"), "{visto}");
+        assert_eq!(visto.matches("[[NOME_1]]").count(), 2);
+        // A pessoa lê o nome de verdade, sem etiqueta.
+        assert!(
+            matches!(&r.partes[0], Parte::Texto { texto } if texto == "vou usar Maria Souza Maria Souza")
+        );
+    }
+
+    #[tokio::test]
     async fn processo_em_segredo_nao_leva_numero_partes_nem_oab_ao_provedor() {
         let falso = Arc::new(Gravador {
             visto: Mutex::new(vec![]),
@@ -473,18 +521,39 @@ mod testes {
         // A resposta volta com os valores de verdade.
         let volta = serde_json::to_string(&r.chamadas[0].argumentos).unwrap();
         assert!(volta.contains("0000000-00.2026.8.99.0000"), "{volta}");
-        // Processo comum (sem segredo) segue sem essa camada.
+        // Processo comum: só o número vira marca (89.6), e volta na resposta.
         let c = CerebroMascarado::novo(falso.clone(), Segredos::novo());
-        c.pensar(
-            "",
-            &[Mensagem::usuario(
-                "Processo 0000000-00.2026.8.99.0000.".to_string(),
-            )],
-            &[],
-        )
-        .await
-        .unwrap();
-        assert!(falso.visto.lock().unwrap()[1].contains("0000000-00.2026.8.99.0000"));
+        let r = c
+            .pensar(
+                "",
+                &[Mensagem::usuario(
+                    "Processo 0000000-00.2026.8.99.0000. Autora: Maria Exemplo da Silva",
+                )],
+                &[],
+            )
+            .await
+            .unwrap();
+        let visto = falso.visto.lock().unwrap()[1].clone();
+        assert!(!visto.contains("0000000-00.2026"), "{visto}");
+        assert!(visto.contains("Maria Exemplo da Silva"), "{visto}");
+        assert_eq!(r.texto(), "vou usar 0000000-00.2026.8.99.0000");
+    }
+
+    /// F85: na saída de uma ferramenta, cada parte vem no começo de uma linha.
+    #[tokio::test]
+    async fn partes_uma_por_linha_tambem_sao_escondidas() {
+        let falso = Arc::new(Gravador {
+            visto: Mutex::new(vec![]),
+        });
+        let c = CerebroMascarado::novo(falso.clone(), Segredos::novo());
+        let capa = "Processo em segredo de justiça.\nAutor: MARIA EXEMPLO\nAdvogado: Ana Fictícia (OAB XX12345)\nRéu: João Inventado\n\tParte: Rita Suposta\n";
+        c.pensar("", &[Mensagem::usuario(capa.to_string())], &[])
+            .await
+            .unwrap();
+        let visto = falso.visto.lock().unwrap()[0].clone();
+        for nome in ["MARIA", "Fictícia", "Inventado", "Suposta"] {
+            assert!(!visto.contains(nome), "{nome} chegou ao provedor: {visto}");
+        }
     }
 
     #[tokio::test]
@@ -563,6 +632,37 @@ mod testes {
         }
     }
 
+    /// A reserva e o teto de saída continuam funcionando por trás da máscara.
+    #[test]
+    fn repassa_troca_de_modelo_e_aumento_de_saida() {
+        struct Aceita;
+        #[async_trait]
+        impl Cerebro for Aceita {
+            fn provedor(&self) -> &str {
+                "falso"
+            }
+            fn modelo(&self) -> &str {
+                "falso"
+            }
+            async fn pensar(
+                &self,
+                _: &str,
+                _: &[Mensagem],
+                _: &[DefinicaoFerramenta],
+            ) -> Result<RespostaConversa, ErroProvedor> {
+                unreachable!()
+            }
+            fn aumentar_saida(&self) -> bool {
+                true
+            }
+            fn trocar_modelo(&self) -> bool {
+                true
+            }
+        }
+        let c = CerebroMascarado::novo(Arc::new(Aceita), Segredos::novo());
+        assert!(c.aumentar_saida() && c.trocar_modelo());
+    }
+
     #[tokio::test]
     async fn numero_de_processo_so_vai_para_modelo_local() {
         // 0001234-??.2024.8.26.0100 com o dígito calculado.
@@ -578,7 +678,17 @@ mod testes {
             visto: Mutex::new(vec![]),
         });
         let remoto = CerebroMascarado::novo(falso.clone(), Segredos::novo());
-        let e = remoto.pensar("", &msgs, &[]).await.unwrap_err();
+        // Em texto, sai com a marca no lugar (89.6).
+        let r = remoto.pensar("", &msgs, &[]).await.unwrap();
+        assert!(r.texto().contains(&processo));
+        assert!(!falso.visto.lock().unwrap().remove(0).contains(&processo));
+        // Num bloco que a máscara não abre, o envio é recusado.
+        let bloco = [Mensagem::Usuario {
+            partes: vec![Parte::Bloco {
+                bruto: json!({ "x": format!("linha\n{processo}") }),
+            }],
+        }];
+        let e = remoto.pensar("", &bloco, &[]).await.unwrap_err();
         assert!(format!("{e:?}").contains("63.10"), "{e:?}");
         assert!(falso.visto.lock().unwrap().is_empty(), "nada saiu");
         // Máscara desligada não desliga a trava.

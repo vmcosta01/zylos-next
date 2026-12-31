@@ -319,6 +319,7 @@ impl Tokenizador {
         bytes
     }
 
+    // peça solta: os testes comparam com o gabarito; o servidor escreve palavra por palavra
     /// Texto dos ids, com bytes inválidos trocados por `�`.
     pub fn decodificar(&self, ids: &[u32], pular_especiais: bool) -> String {
         let mut bytes = Vec::new();

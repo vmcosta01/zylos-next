@@ -18,6 +18,7 @@ use crate::sob_demanda::{ArquivoEspecialistas, FonteArquivo, LocalEspecialista, 
 use crate::tronco::{CamadaMotor, EmbedNoArquivo, MisturaMotor, ModeloMotor};
 use std::sync::Arc;
 
+// peça solta: modelo inteiro na memória, para os testes contra o gabarito; o servidor usa `montar_no_disco`
 /// Monta o `ModeloMotor` completo a partir do leitor e da configuração.
 pub fn montar<R: std::io::Read + std::io::Seek>(
     l: &mut Leitor<R>,

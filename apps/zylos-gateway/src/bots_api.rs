@@ -15,7 +15,7 @@ use axum::{
     extract::{Path, State},
     http::{header, StatusCode},
     response::{IntoResponse, Response},
-    routing::{get, post},
+    routing::{get, post, put},
     Json, Router,
 };
 use serde::{Deserialize, Serialize};
@@ -188,6 +188,8 @@ struct BotComEstado {
     #[serde(flatten)]
     info: zylos_pensar::bots::InfoBot,
     estado: &'static str,
+    /// F49.20: forma e cor do robô dele.
+    robo: serde_json::Value,
 }
 
 #[derive(Debug, Deserialize)]
@@ -195,17 +197,8 @@ pub struct PedidoPergunta {
     pub pergunta: String,
 }
 
-/// Roteador já com estado próprio (vira `Router<()>` para o `.merge`).
-pub fn create_bots_router(cfg: Config) -> Router {
-    create_bots_router_with_bus(cfg, None)
-}
-
-/// Como [`create_bots_router`], publicando falhas do bot no barramento de eventos.
-pub fn create_bots_router_with_bus(cfg: Config, bus: Option<zylos_live_comm::EventBus>) -> Router {
-    create_bots_router_with_precos(cfg, bus, crate::precos::Precos::default())
-}
-
-/// Como [`create_bots_router_with_bus`], com a tabela de preços do operador para o custo da Frota.
+/// Roteador já com estado próprio (vira `Router<()>` para o `.merge`), publicando falhas do
+/// bot no barramento de eventos e com a tabela de preços do operador para o custo da Frota.
 pub fn create_bots_router_with_precos(
     cfg: Config,
     bus: Option<zylos_live_comm::EventBus>,
@@ -219,10 +212,8 @@ pub fn create_bots_router_with_precos(
             allowed_hosts: vec![
                 "api.anthropic.com".into(),
                 "api.openai.com".into(),
-                "integrate.api.nvidia.com".into(),
                 "*.anthropic.com".into(),
                 "*.openai.com".into(),
-                "*.nvidia.com".into(),
             ],
             allowed_ports: vec![443],
             deny_all: false,
@@ -238,6 +229,8 @@ pub fn create_bots_router_with_precos(
         .route("/fleet/metrics", get(get_fleet_metrics))
         .route("/bots/:nome/perguntar", post(post_perguntar))
         .route("/bots/:nome/provar", post(post_provar))
+        // F49.20: a forma e a cor do robô do bot.
+        .route("/bots/:nome/robo", put(crate::robos::put_robo))
         .route("/provedores", get(get_provedores).post(post_provedor))
         .route("/provedores/descobrir", get(get_descobrir))
         .route("/provedores/padrao", get(get_padrao).put(put_padrao))
@@ -330,6 +323,11 @@ pub fn status_e_tipo(e: &ErroPensar) -> (StatusCode, &'static str, &'static str)
             StatusCode::UNPROCESSABLE_ENTITY,
             "provedor-desconhecido",
             "Provedor desconhecido",
+        ),
+        ProvedorRetirado(_) => (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "provedor-retirado",
+            "Provedor saiu do zylos",
         ),
         ProvedorNaoExiste { .. } => (
             StatusCode::NOT_FOUND,
@@ -546,18 +544,28 @@ fn avisa_falha(st: &BotsState, nome: &str, e: &ErroPensar) {
 async fn get_bots(State(st): State<BotsState>, _quem: Identidade) -> Response {
     let pasta = st.cfg.pasta_bots.clone();
     // Lê o disco fora do executor async.
-    match tokio::task::spawn_blocking(move || zylos_pensar::bots::listar(&pasta)).await {
-        Ok(bots) => {
+    let lista = tokio::task::spawn_blocking(move || {
+        let bots = zylos_pensar::bots::listar(&pasta);
+        let robos = crate::robos::dos_bots(&pasta, &bots);
+        (bots, robos)
+    });
+    match lista.await {
+        Ok((bots, robos)) => {
             let ativos = st.ativos.lock().map(|m| m.clone()).unwrap_or_default();
             let bots: Vec<BotComEstado> = bots
                 .into_iter()
-                .map(|info| {
+                .zip(robos)
+                .map(|(info, robo)| {
                     let estado = if ativos.contains_key(&info.nome) {
                         "trabalhando"
                     } else {
                         "ocioso"
                     };
-                    BotComEstado { info, estado }
+                    BotComEstado {
+                        info,
+                        estado,
+                        robo: crate::robos::json(robo),
+                    }
                 })
                 .collect();
             Json(serde_json::json!({ "bots": bots })).into_response()
@@ -782,6 +790,16 @@ async fn get_descobrir(
         ..Default::default()
     };
     let achados = zylos_pensar::descoberta::descobrir(&op).await;
+    // Detectar chama programas do sistema (wmic, nvidia-smi): fora do executor assíncrono.
+    let maquina = tokio::task::spawn_blocking(|| {
+        let m = zylos_pensar::hardware::detectar();
+        zylos_pensar::hardware::texto(&m, &zylos_pensar::hardware::sugerir(&m))
+    })
+    .await
+    .unwrap_or_else(|e| {
+        tracing::warn!(erro = %e, "a detecção da máquina falhou");
+        String::new()
+    });
     let cadastrados: Vec<String> = zylos_pensar::listar_provedores(&st.cfg, &ambiente)
         .map(|l| l.into_iter().map(|p| p.endereco).collect())
         .unwrap_or_default();
@@ -798,7 +816,8 @@ async fn get_descobrir(
             v
         })
         .collect();
-    Json(serde_json::json!({ "rede": q.rede, "achados": lista })).into_response()
+    Json(serde_json::json!({ "rede": q.rede, "achados": lista, "maquina": maquina }))
+        .into_response()
 }
 
 /// `POST /api/v1/provedores` — grava uma ficha nova no `provedores.toml` (o corpo é a ficha:

@@ -33,11 +33,10 @@ async fn main() {
     let d = tempfile::tempdir().unwrap();
     let amb = |k: &str| std::env::var(k).ok();
     let web = zylos_ferramentas::web::OpcoesWeb::do_ambiente(&amb);
-    let nav = zylos_ferramentas::navegador::Sessoes::do_ambiente_com(&amb, web.clone());
-    let r = Arc::new(
-        Rastreador::novo(d.path(), web)
-            .com_renderizador(Arc::new(zylos_gateway::crawl_api::PeloNavegador(nav))),
-    );
+    let nav = zylos_ferramentas::navegador::Sessoes::travadas_do_ambiente(&amb, web.clone());
+    let r = Arc::new(Rastreador::novo(d.path(), web).com_renderizador(Arc::new(
+        zylos_ferramentas::renderizar::PeloNavegador::novo(nav),
+    )));
     let vagas = Arc::new(tokio::sync::Semaphore::new(8));
     let t = Instant::now();
     let tarefas: Vec<_> = urls

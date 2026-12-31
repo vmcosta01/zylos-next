@@ -154,6 +154,8 @@ struct Cel {
     formula: Option<String>,
 }
 
+type Linhas = Vec<Vec<Cel>>;
+
 fn ler_linha(l: &Value) -> Vec<Cel> {
     l.as_array()
         .map(|cs| {
@@ -185,6 +187,36 @@ pub const CONGELAR: [(&str, &str, i32, i32); 6] = [
     ("2 linhas e 1ª coluna", "Top 2 rows and first column", 2, 1),
 ];
 
+/// A grade depois de congelar `novas` linhas, só com o que a tela já tem: (primeira linha da
+/// janela, janela, linhas do topo). `None` quando falta alguma linha do topo (grade rolada).
+/// Gravar o arquivo de uma planilha grande leva segundos; a tela não espera por isso.
+fn recongelar(
+    inicio: i32,
+    grade: &[Vec<Cel>],
+    fixas: &[Vec<Cel>],
+    novas: i32,
+) -> Option<(i32, Linhas, Linhas)> {
+    let antigas = fixas.len() as i32;
+    // A janela logo abaixo do topo congelado: com ele na frente, ela começa na linha 1.
+    let (inicio, grade) = if inicio > 1 && inicio <= antigas + 1 {
+        let antes = &fixas[..(inicio - 1) as usize];
+        (1, [antes, grade].concat())
+    } else {
+        (inicio, grade.to_vec())
+    };
+    let topo = (1..=novas)
+        .map(|r| {
+            let linha = if r <= antigas {
+                fixas.get((r - 1) as usize)
+            } else {
+                usize::try_from(r - inicio).ok().and_then(|k| grade.get(k))
+            };
+            linha.cloned()
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some((inicio, grade, topo))
+}
+
 /// Estilo que prende a coluna `c` à esquerda quando ela está entre as `congeladas`
 /// (logo depois da coluna dos números, que tem 48 px; cada coluna tem 96 px).
 pub fn estilo_fixa(c: i32, congeladas: i32) -> Option<String> {
@@ -194,6 +226,20 @@ pub fn estilo_fixa(c: i32, congeladas: i32) -> Option<String> {
             48 + (c - 1) * LARGURA_COLUNA
         )
     })
+}
+
+/// Onde fica a caixa da célula escolhida no corpo da grade. Some quando a célula está
+/// numa linha ou coluna congelada: essas células mostram a seleção nelas mesmas.
+pub fn caixa_da_selecao(r: i32, c: i32, linhas_congeladas: i32, colunas_congeladas: i32) -> String {
+    if r <= linhas_congeladas || c <= colunas_congeladas {
+        "display:none".to_string()
+    } else {
+        format!(
+            "top:{}px;left:{}px",
+            f64::from(r - 1 - linhas_congeladas) * ALTURA_LINHA,
+            48 + (c - 1) * LARGURA_COLUNA
+        )
+    }
 }
 
 /// Seção "Planilhas" do projeto: lista, cria e abre.
@@ -299,6 +345,11 @@ pub fn PlanilhaGrade(projeto: String, planilha: String) -> impl IntoView {
     let grade = RwSignal::new(Vec::<Vec<Cel>>::new());
     let total = RwSignal::new(linhas_totais(0));
     let sel = RwSignal::new((1i32, 1i32));
+    // O que o corpo da grade desenha: (primeira linha, linha depois da última, versão).
+    // Muda uma vez por resposta, depois de `inicio` e `grade` já estarem certos. A versão
+    // sobe nas recargas (abrir, aba, gravar, congelar): aí todas as linhas são refeitas;
+    // na rolagem ela fica igual e as linhas que continuam na tela são reaproveitadas.
+    let desenho = RwSignal::new((1i32, 1i32, 0u64));
     let barra = RwSignal::new(String::new());
     let falha = RwSignal::new(None::<String>);
     let ocupado = RwSignal::new(false);
@@ -333,6 +384,7 @@ pub fn PlanilhaGrade(projeto: String, planilha: String) -> impl IntoView {
         let mut n = pedido.get_value() + 1;
         pedido.set_value(n);
         let mut linha = linha;
+        let mut recarga = !rolagem;
         wasm_bindgen_futures::spawn_local(async move {
             loop {
                 let mut url = format!(
@@ -367,6 +419,15 @@ pub fn PlanilhaGrade(projeto: String, planilha: String) -> impl IntoView {
                             cong[1].as_i64().unwrap_or(0) as i32,
                         ));
                         fixas.set(ler_grade(&v["fixas"]));
+                        let l = congeladas.get_untracked().0;
+                        let n_lidas = grade.with_untracked(Vec::len) as i32;
+                        let tot = total.get_untracked();
+                        let versao = desenho.get_untracked().2 + u64::from(recarga);
+                        desenho.set((
+                            linha.max(l + 1),
+                            linha + n_lidas.max(LINHAS_JANELA).min(tot - linha + 1),
+                            versao,
+                        ));
                         // Na primeira leitura, a barra mostra a célula já escolhida (A1), em vez
                         // do texto de exemplo da caixa vazia.
                         if n == 1 {
@@ -386,6 +447,7 @@ pub fn PlanilhaGrade(projeto: String, planilha: String) -> impl IntoView {
                 match pendente.try_update_value(Option::take).flatten() {
                     Some(l) if l != linha => {
                         linha = l;
+                        recarga = false;
                         n = pedido.get_value() + 1;
                         pedido.set_value(n);
                     }
@@ -400,15 +462,33 @@ pub fn PlanilhaGrade(projeto: String, planilha: String) -> impl IntoView {
     let carregar = move |linha: i32| buscar(linha, false);
     carregar(1);
 
+    // O conteúdo da célula (r, c) que a tela já tem: nas linhas congeladas ele está em
+    // `fixas`, no corpo em `grade` e, fora da janela, pode estar na lista do filtro.
+    // Sem isso, escolher uma célula congelada com a grade rolada deixava a barra vazia.
     let celula = move |r: i32, c: i32| -> Cel {
-        let i = inicio.get();
-        grade.with(|g| {
-            g.get((r - i).max(0) as usize)
-                .filter(|_| r >= i)
-                .and_then(|l| l.get((c - 1) as usize))
-                .cloned()
-                .unwrap_or_default()
-        })
+        let col = (c - 1) as usize;
+        let pegar = |cs: &Vec<Cel>| cs.get(col).cloned();
+        if r <= congeladas.get_untracked().0 {
+            return fixas
+                .with_untracked(|f| f.get((r - 1) as usize).and_then(pegar))
+                .unwrap_or_default();
+        }
+        let i = inicio.get_untracked();
+        grade
+            .with_untracked(|g| {
+                usize::try_from(r - i)
+                    .ok()
+                    .and_then(|k| g.get(k))
+                    .and_then(pegar)
+            })
+            .or_else(|| {
+                filtradas.with_untracked(|f| {
+                    f.as_ref()
+                        .and_then(|(ls, _)| ls.iter().find(|(n, _)| *n == r))
+                        .and_then(|(_, cs)| pegar(cs))
+                })
+            })
+            .unwrap_or_default()
     };
 
     let gravar = move |cels: Vec<(String, String)>| {
@@ -434,7 +514,8 @@ pub fn PlanilhaGrade(projeto: String, planilha: String) -> impl IntoView {
         barra.set(cel.formula.unwrap_or(cel.valor));
     };
 
-    let rolou = move |ev: leptos::ev::Event| {
+    let area = NodeRef::<leptos::html::Div>::new();
+    super::rolagem_chat::ouvir_rolagem(area, move |ev| {
         use wasm_bindgen::JsCast;
         let Some(el) = ev
             .target()
@@ -448,7 +529,7 @@ pub fn PlanilhaGrade(projeto: String, planilha: String) -> impl IntoView {
         if precisa_buscar(inicio.get_untracked(), visivel) {
             buscar(primeira_da_janela(topo) + fixas_n, true);
         }
-    };
+    });
 
     let colou = move |ev: leptos::ev::Event| {
         use wasm_bindgen::JsCast;
@@ -593,45 +674,123 @@ pub fn PlanilhaGrade(projeto: String, planilha: String) -> impl IntoView {
             corpo["aba"] = json!(a);
         }
         wasm_bindgen_futures::spawn_local(async move {
+            let ja = |topo: &[Vec<Cel>]| {
+                grade.with_untracked(|g| recongelar(inicio.get_untracked(), g, topo, linhas))
+            };
+            let mut nova = ja(&fixas.get_untracked());
+            if nova.is_none() {
+                // Grade rolada: lê só as linhas do topo, que é rápido, antes de gravar.
+                let mut url = format!(
+                    "{}/janela?linha=1&linhas={linhas}&coluna=1&colunas={COLUNAS}",
+                    base.get_value()
+                );
+                if let Some(a) = aba.get_untracked() {
+                    url.push_str(&format!("&aba={}", enc(&a)));
+                }
+                if let Ok(v) = crate::gateway_http::get_json::<Value>(&url).await {
+                    nova = ja(&ler_grade(&v["grade"]));
+                }
+            }
+            let antes = (
+                inicio.get_untracked(),
+                grade.get_untracked(),
+                congeladas.get_untracked(),
+                fixas.get_untracked(),
+                desenho.get_untracked(),
+            );
+            if let Some((de, g, topo)) = nova {
+                // Uma resposta que ainda está a caminho traria o congelamento antigo.
+                pedido.set_value(pedido.get_value() + 1);
+                em_voo.set_value(false);
+                let ate = antes.4 .1.max(de + g.len() as i32);
+                inicio.set(de);
+                grade.set(g);
+                congeladas.set((linhas, colunas));
+                fixas.set(topo);
+                desenho.set((de.max(linhas + 1), ate, antes.4 .2 + 1));
+            }
+            let meu = pedido.get_value();
             match crate::gateway_http::post_json::<_, Value>(&url, &corpo).await {
                 Ok(_) => {
-                    carregar(inicio.get_untracked());
+                    // Rolada, a janela conta as linhas congeladas antigas: tira para não faltar
+                    // linha em cima.
+                    carregar((inicio.get_untracked() - antes.2 .0).max(1));
                     // O filtro aberto pula o novo cabeçalho: refaz a busca.
                     if filtradas.get_untracked().is_some() {
                         filtrar(());
                     }
                 }
-                Err(e) => falha.set(Some(e)),
+                Err(e) => {
+                    // Só volta ao que era se nada mudou na tela desde então (rolagem, outra
+                    // escolha): o que veio depois vale mais.
+                    if pedido.get_value() == meu {
+                        let versao = desenho.get_untracked().2 + 1;
+                        inicio.set(antes.0);
+                        grade.set(antes.1);
+                        congeladas.set(antes.2);
+                        fixas.set(antes.3);
+                        desenho.set((antes.4 .0, antes.4 .1, versao));
+                    }
+                    falha.set(Some(e));
+                }
             }
         });
     };
 
-    // Uma célula da grade; as colunas congeladas ficam presas à esquerda.
-    let span_celula = move |r: i32, c: i32, cel: Cel| {
-        let escolhida = move || sel.get() == (r, c);
-        let fixa = move || estilo_fixa(c, congeladas.get().1);
-        view! {
-            <span class="planilha-cel" class:planilha-sel=escolhida
-                class:planilha-presa=move || fixa().is_some()
-                style=move || fixa().unwrap_or_default()
-                title=cel.formula.clone().unwrap_or_default()
-                on:click=move |_| escolher(r, c)>
-                {cel.valor}
-            </span>
+    // Uma célula da grade; as colunas congeladas ficam presas à esquerda. Para desenhar
+    // rápido, a célula comum não acompanha nada: a seleção dela é a caixa única
+    // (`planilha-sel-caixa`) por cima da grade. Só as células presas (linhas e colunas
+    // congeladas, `acompanha`) e as da lista do filtro acompanham a seleção, porque a
+    // caixa não fica presa junto com elas.
+    let span_celula = move |r: i32, c: i32, cel: Cel, presa_c: i32, acompanha: bool| {
+        let fixa = estilo_fixa(c, presa_c);
+        let presa = fixa.is_some();
+        let titulo = cel.formula.clone().unwrap_or_default();
+        if acompanha || presa {
+            view! {
+                <span class="planilha-cel" class:planilha-sel=move || sel.get() == (r, c)
+                    class:planilha-presa=presa
+                    style=fixa.unwrap_or_default()
+                    title=titulo
+                    on:click=move |_| escolher(r, c)>
+                    {cel.valor}
+                </span>
+            }
+            .into_any()
+        } else {
+            view! {
+                <span class="planilha-cel" title=titulo on:click=move |_| escolher(r, c)>
+                    {cel.valor}
+                </span>
+            }
+            .into_any()
         }
     };
 
     let linha_da_grade = move |r: i32| {
         // As linhas congeladas ficam no topo fixo; o corpo começa logo depois delas.
+        let (l, presa_c) = congeladas.get_untracked();
         let topo = format!(
             "top:{}px;height:{}px",
-            f64::from(r - 1 - congeladas.get_untracked().0) * ALTURA_LINHA,
+            f64::from(r - 1 - l) * ALTURA_LINHA,
             ALTURA_LINHA
         );
+        let i = inicio.get_untracked();
+        let cels: Vec<Cel> = grade.with_untracked(|g| {
+            let linha = usize::try_from(r - i).ok().and_then(|k| g.get(k));
+            (1..=COLUNAS)
+                .map(|c| {
+                    linha
+                        .and_then(|cs| cs.get((c - 1) as usize))
+                        .cloned()
+                        .unwrap_or_default()
+                })
+                .collect()
+        });
         view! {
             <div class="planilha-linha" style=topo>
                 <span class="planilha-num">{r}</span>
-                {(1..=COLUNAS).map(|c| span_celula(r, c, celula(r, c))).collect_view()}
+                {cels.into_iter().enumerate().map(|(j, cel)| span_celula(r, j as i32 + 1, cel, presa_c, false)).collect_view()}
             </div>
         }
     };
@@ -699,38 +858,45 @@ pub fn PlanilhaGrade(projeto: String, planilha: String) -> impl IntoView {
                     {linhas.into_iter().map(|(r, cels)| view! {
                         <div class="planilha-cabecalho planilha-achada">
                             <span class="planilha-num">{r}</span>
-                            {cels.into_iter().enumerate().map(|(i, cel)| span_celula(r, i as i32 + 1, cel)).collect_view()}
+                            {cels.into_iter().enumerate().map(|(i, cel)| span_celula(r, i as i32 + 1, cel, congeladas.get_untracked().1, true)).collect_view()}
                         </div>
                     }).collect_view()}
                 </div>
             })}
-            <div class="planilha-area" tabindex="0"
+            <div node_ref=area class="planilha-area" tabindex="0"
                 style=format!("height:{ALTURA_AREA}px;overflow:auto;position:relative")
-                on:scroll=rolou on:paste=colou
+                on:paste=colou
                 aria-label={crate::t!("Grade da planilha (cole aqui um bloco copiado)", "Spreadsheet grid (paste a copied block here)")}>
-                <div class="planilha-cabecalho" style="position:sticky;top:0;z-index:1">
+                <div class="planilha-cabecalho" style="position:sticky;top:0;z-index:3">
                     <span class="planilha-num"></span>
                     {(1..=COLUNAS).map(|c| view! {
-                        <span class="planilha-cel" style=move || estilo_fixa(c, congeladas.get().1).unwrap_or_default()>{letras(c)}</span>
+                        <span class="planilha-cel" class:planilha-presa=move || c <= congeladas.get().1 style=move || estilo_fixa(c, congeladas.get().1).unwrap_or_default()>{letras(c)}</span>
                     }).collect_view()}
                 </div>
                 {move || fixas.get().into_iter().enumerate().map(|(i, cels)| {
                     let r = i as i32 + 1;
                     view! {
                         <div class="planilha-cabecalho planilha-fixa"
-                            style=format!("position:sticky;top:{}px;z-index:1", f64::from(r) * ALTURA_LINHA)>
+                            style=format!("position:sticky;top:{}px;z-index:2", f64::from(r) * ALTURA_LINHA)>
                             <span class="planilha-num">{r}</span>
-                            {cels.into_iter().enumerate().map(|(j, cel)| span_celula(r, j as i32 + 1, cel)).collect_view()}
+                            {cels.into_iter().enumerate().map(|(j, cel)| span_celula(r, j as i32 + 1, cel, congeladas.get_untracked().1, true)).collect_view()}
                         </div>
                     }
                 }).collect_view()}
                 <div style=move || format!("position:relative;height:{}px", f64::from(total.get() - congeladas.get().0) * ALTURA_LINHA)>
-                    {move || {
-                        let i = inicio.get();
-                        let n = grade.with(Vec::len) as i32;
-                        let l = congeladas.get().0;
-                        (i.max(l + 1)..i + n.max(LINHAS_JANELA).min(total.get() - i + 1)).map(linha_da_grade).collect_view()
-                    }}
+                    <For
+                        each=move || {
+                            let (de, ate, versao) = desenho.get();
+                            (de..ate).map(move |r| (r, versao))
+                        }
+                        key=|par| *par
+                        children=move |(r, _)| linha_da_grade(r)
+                    />
+                    <div class="planilha-sel-caixa" style=move || {
+                        let (r, c) = sel.get();
+                        let (l, lc) = congeladas.get();
+                        caixa_da_selecao(r, c, l, lc)
+                    }></div>
                 </div>
             </div>
             <div class="timeline-row planilha-grafico">
@@ -757,6 +923,45 @@ pub fn PlanilhaGrade(projeto: String, planilha: String) -> impl IntoView {
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    fn linhas(de: i32, ate: i32) -> Vec<Vec<Cel>> {
+        (de..=ate)
+            .map(|r| {
+                vec![Cel {
+                    valor: format!("L{r}"),
+                    formula: None,
+                }]
+            })
+            .collect()
+    }
+
+    fn valores(ls: &[Vec<Cel>]) -> Vec<&str> {
+        ls.iter().map(|l| l[0].valor.as_str()).collect()
+    }
+
+    #[test]
+    fn congelar_mostra_as_linhas_sem_esperar_a_gravacao() {
+        // No topo, a linha 1 já está na tela.
+        let (de, g, topo) = recongelar(1, &linhas(1, 5), &[], 1).expect("linha 1 na tela");
+        assert_eq!((de, g.len()), (1, 5));
+        assert_eq!(valores(&topo), ["L1"]);
+
+        // A janela começava depois da linha congelada: soltar traz a linha 1 de volta.
+        let (de, g, topo) = recongelar(2, &linhas(2, 5), &linhas(1, 1), 0).expect("solta");
+        assert_eq!(de, 1);
+        assert_eq!(valores(&g), ["L1", "L2", "L3", "L4", "L5"]);
+        assert!(topo.is_empty());
+
+        // De 1 para 2 linhas, sem reler.
+        let (_, _, topo) = recongelar(2, &linhas(2, 5), &linhas(1, 1), 2).expect("mais uma");
+        assert_eq!(valores(&topo), ["L1", "L2"]);
+
+        // Rolada, a linha 1 não está na tela: precisa ler; com ela lida, a janela fica igual.
+        assert!(recongelar(40, &linhas(40, 45), &[], 1).is_none());
+        let (de, g, topo) = recongelar(40, &linhas(40, 45), &linhas(1, 1), 1).expect("lida");
+        assert_eq!((de, g.len()), (40, 6));
+        assert_eq!(valores(&topo), ["L1"]);
+    }
 
     #[test]
     fn coluna_congelada_fica_presa_a_esquerda() {
@@ -798,6 +1003,14 @@ mod testes {
         assert!(precisa_buscar(961, 970));
         // Logo depois de buscar a partir da posição 1001, não busca de novo.
         assert!(!precisa_buscar(961, 1001));
+    }
+
+    #[test]
+    fn caixa_da_selecao_no_corpo() {
+        assert_eq!(caixa_da_selecao(1, 1, 0, 0), "top:0px;left:48px");
+        assert_eq!(caixa_da_selecao(3, 2, 1, 0), "top:24px;left:144px");
+        assert_eq!(caixa_da_selecao(1, 5, 1, 0), "display:none");
+        assert_eq!(caixa_da_selecao(9, 1, 1, 1), "display:none");
     }
 
     #[test]

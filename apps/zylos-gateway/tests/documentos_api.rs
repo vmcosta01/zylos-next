@@ -105,6 +105,23 @@ async fn indexa_busca_e_apaga() {
     let (s, v) = pedir(&app, Method::POST, &format!("{base}/reindexar"), None).await;
     assert_eq!(s, StatusCode::OK, "{v}");
     assert_eq!(v["documentos"], 2);
+    assert_eq!((&v["refeitos"], &v["sem_texto"]), (&json!(0), &json!([])));
+
+    // F74.11: como o documento foi cortado.
+    let pedacos = format!("{base}/pedacos?nome=ferias.md");
+    let (s, v) = pedir(&app, Method::GET, &pedacos, None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let p = &v["pedacos"][0];
+    assert_eq!((&p["posicao"], &p["repete"]), (&json!(0), &json!(0)));
+    assert!(p["tokens"].as_u64().unwrap() > 0 && !p["texto"].as_str().unwrap().is_empty());
+    let (s, _) = pedir(
+        &app,
+        Method::GET,
+        &format!("{base}/pedacos?nome=nada"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
 
     let (s, _) = pedir(
         &app,
@@ -154,6 +171,35 @@ async fn indexa_busca_e_apaga() {
     assert_eq!(s, StatusCode::NO_CONTENT);
     let (s, _) = pedir(&app, Method::GET, base, None).await;
     assert_eq!(s, StatusCode::NOT_FOUND);
+}
+
+/// Um HTML com um comentário de `kb` KB, em base64: grande no envio, pequeno no índice.
+fn html_de(kb: usize) -> Value {
+    let html = format!(
+        "<!--{}--><p>O elevador comporta 8 pessoas.</p>",
+        "x".repeat(kb * 1024)
+    );
+    json!({
+        "nome": "elevador.html",
+        "base64": base64::engine::general_purpose::STANDARD.encode(html),
+    })
+}
+
+#[tokio::test]
+async fn aceita_documento_ate_o_limite_e_explica_o_que_passa() {
+    let d = tempfile::tempdir().unwrap();
+    let app = app(d.path());
+    let uri = "/api/v1/documentos/colecoes/manual/documentos";
+    for kb in [3 * 1024, 30 * 1024 - 1] {
+        let (s, v) = pedir(&app, Method::POST, uri, Some(html_de(kb))).await;
+        assert!(s.is_success(), "{kb} KB: {s} {v}");
+    }
+    // 30,5 MB cabem no corpo e são recusados depois de decodificar; 40 MB nem cabem no corpo.
+    for kb in [30 * 1024 + 512, 40 * 1024] {
+        let (s, v) = pedir(&app, Method::POST, uri, Some(html_de(kb))).await;
+        assert_eq!(s, StatusCode::PAYLOAD_TOO_LARGE, "{kb} KB");
+        assert_eq!(v["detail"], "o limite é 30 MB", "{kb} KB");
+    }
 }
 
 async fn site() -> String {

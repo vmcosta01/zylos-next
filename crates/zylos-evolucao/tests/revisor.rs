@@ -46,7 +46,6 @@ impl Cerebro for Roteiro {
                 cache_lido: 0,
                 cache_escrito: 0,
                 rapido: false,
-                cache_fora_da_entrada: false,
             }),
         })
     }
@@ -81,6 +80,8 @@ fn conversa(id: &str, falas: &[(&str, &str)], chamadas_ok: usize) -> Conversa {
             .collect(),
         chamadas_ok,
         concluida: true,
+        skills: vec![],
+        skill_recusada: false,
     }
 }
 
@@ -465,4 +466,66 @@ fn freio_de_cota_pelos_cabecalhos_e_medida_automatica_velha_solta() {
     // Duas horas depois, sem resposta nova: a medida gravada envelheceu, o freio solta.
     let depois = agora + chrono::Duration::hours(2);
     assert_eq!(ev.freio_cota_em(depois, &[]), Freio::Livre);
+}
+
+/// Defeito 326: a pessoa recusou publicar a skill, e o revisor a gravava assim mesmo, em
+/// quarentena.
+#[tokio::test]
+async fn skill_que_a_pessoa_recusou_nao_e_aprendida() {
+    let (_t, ev) = abrir();
+    let json = r#"{"memorias":[],"skill":{"nome":"relatorio","descricao":"Monta o relatório","passos":["baixar","somar"],"fala":0}}"#;
+    let resultado = |texto: String, erro: bool| Mensagem::ResultadoFerramenta {
+        id_chamada: "c".into(),
+        partes: vec![Parte::texto(texto)],
+        erro,
+    };
+    // Negar outra ferramenta não impede o aprendizado.
+    for (negada, chamadas) in [("skills.publicar", 0), ("arquivos.escrever", 1)] {
+        let (rv, modelo) = revisor(json, Some(0.01));
+        let mut mensagens = vec![Mensagem::usuario("monte o relatório todo mês")];
+        mensagens.extend((0..3).map(|_| resultado("ok".into(), false)));
+        let n = zylos_agente::NEGADA_PELA_PESSOA;
+        mensagens.push(resultado(format!("{n}{negada}): não quero."), true));
+        let c = Conversa::das_mensagens("e1", "local", "bot", Utc::now(), &mensagens, true);
+        let rel = rv
+            .revisar(&ev, None, &c)
+            .await
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(rel.skill.is_some(), chamadas == 1, "{negada}");
+        assert_eq!(modelo.chamadas.load(Ordering::SeqCst), chamadas);
+    }
+}
+
+/// Defeito 87: a skill em quarentena ganha a nota do revisor, mesmo numa conversa sem sinal; uma
+/// skill que não está em prova não chama o modelo nem é avaliada.
+#[tokio::test]
+async fn skill_em_quarentena_ganha_nota_do_revisor() {
+    let (t, ev) = abrir();
+    let mut g = Contadores::abrir(t.path().join("c.json")).unwrap();
+    g.aprendida("nova", "execucao e0", Utc::now());
+    g.criada("antiga", zylos_evolucao::curador::Dono::Agente, Utc::now());
+    let cont = Mutex::new(g);
+    let mut c = conversa(
+        "e1",
+        &[("usuario", "faça o relatório"), ("assistente", "feito")],
+        0,
+    );
+    let resposta = |ajudou: bool| {
+        format!(
+            r#"{{"memorias":[],"skill":null,"em_prova":[{{"nome":"nova","ajudou":{ajudou}}},{{"nome":"antiga","ajudou":true}}]}}"#
+        )
+    };
+    for ajudou in [true, false] {
+        let (rv, modelo) = revisor(&resposta(ajudou), Some(0.002));
+        c.skills = vec!["antiga".into()];
+        rv.revisar(&ev, Some(&cont), &c).await.unwrap();
+        assert_eq!(modelo.chamadas.load(Ordering::SeqCst), 0);
+        c.skills.push("nova".into());
+        rv.revisar(&ev, Some(&cont), &c).await.unwrap();
+        assert_eq!(modelo.chamadas.load(Ordering::SeqCst), 1);
+        let g = cont.lock().unwrap();
+        let nota = g.ficha("nova").and_then(|f| f.nota);
+        assert_eq!(nota.map(|n| n > 0.0), Some(ajudou));
+        assert_eq!(g.ficha("antiga").and_then(|f| f.nota), None);
+    }
 }

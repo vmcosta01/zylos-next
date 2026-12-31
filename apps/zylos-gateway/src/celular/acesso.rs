@@ -12,12 +12,13 @@
 //! [`crate::relay_api::RelayStore`].
 
 use std::collections::{HashMap, VecDeque};
-use std::net::IpAddr;
+use std::hash::Hash;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Mutex;
 use std::time::Duration;
 
 use axum::{
-    extract::{Request, State},
+    extract::{ConnectInfo, Request, State},
     http::{header, Method, StatusCode},
     middleware::Next,
     response::{IntoResponse, Response},
@@ -27,7 +28,7 @@ use axum::{
 use futures_util::StreamExt;
 
 use crate::identidade::Identidade;
-use crate::relay_api::{Autenticacao, RelayState, RelayStore};
+use crate::relay_api::{agora, Autenticacao, RelayState, RelayStore};
 
 /// Única rota da porta do celular que não pede token (o código é o segredo).
 pub const ROTA_PAREAR: &str = "/api/v1/celular/parear";
@@ -62,8 +63,11 @@ pub fn papel_permite(metodo: &Method, caminho: &str, quem: &Identidade) -> bool 
         .split('/')
         .collect();
     match partes.as_slice() {
-        // Desparear a si mesmo e parear valem para qualquer papel.
-        ["celular", "eu"] | ["celular", "parear"] => true,
+        // Desparear a si mesmo, parear, travar e registrar a chave do túnel valem para qualquer papel.
+        ["celular", "eu"]
+        | ["celular", "parear"]
+        | ["celular", "eu", "travar"]
+        | ["celular", "eu", "fora"] => true,
         ["execucoes", _, "decidir"] | ["aprovacoes", _, "decidir"] => quem.pode_aprovar(),
         _ => quem.pode_executar(),
     }
@@ -93,13 +97,22 @@ pub fn rota_do_celular(metodo: &Method, caminho: &str) -> bool {
         ["threads", t] => (get || post) && id(t) && *t != "importar",
         ["threads", t, "messages"] => (get || post) && id(t),
         ["execucoes"] => get,
-        ["execucoes", e] => get && id(e),
+        ["execucoes", e] => get && id(e) && *e != "previsao",
         ["execucoes", e, "eventos"] => get && id(e),
         ["execucoes", e, "cancelar" | "decidir" | "responder"] => post && id(e),
         ["aprovacoes"] => get,
         ["aprovacoes", a] => get && id(a) && *a != "regras" && *a != "grupos" && *a != "tratadas",
         ["aprovacoes", a, "decidir"] => post && id(a) && *a != "grupos",
+        // Só anotar: ler e mudar o caderno continua no PC.
+        ["cerebro", "anotar"] => post,
         ["celular", "eu"] => get || metodo == Method::DELETE,
+        // Só o envio retomável: ler, listar ou apagar arquivos do PC fica de fora.
+        ["files", "tus"] => post,
+        ["files", "tus", e] => {
+            id(e) && [Method::PATCH, Method::HEAD, Method::DELETE].contains(metodo)
+        }
+        ["celular", "eu", "fora"] => post,
+        ["celular", "eu", "travar"] => post,
         ["celular", "parear"] => post,
         _ => false,
     }
@@ -163,6 +176,9 @@ pub async fn so_celular(State(st): State<RelayState>, mut req: Request, next: Ne
     }
     req.extensions_mut().insert(PelaPortaDoCelular);
     if caminho == ROTA_PAREAR {
+        if req.extensions().get::<super::fora::PeloTunel>().is_some() {
+            return recusar(StatusCode::FORBIDDEN, "rede", "pareie na mesma rede do PC");
+        }
         return next.run(req).await;
     }
     let Some(token) = token_do_aparelho(&req) else {
@@ -175,6 +191,41 @@ pub async fn so_celular(State(st): State<RelayState>, mut req: Request, next: Ne
     let aut = conferir(st.store.clone(), token.clone()).await;
     match aut {
         Autenticacao::Ativo(a) => {
+            if !st
+                .limite_aparelho
+                .permitir(a.id.clone(), PEDIDOS_DO_APARELHO, agora())
+            {
+                return recusar(
+                    StatusCode::TOO_MANY_REQUESTS,
+                    "limite",
+                    "pedidos demais em um minuto; espere um pouco",
+                );
+            }
+            let tunel = req.extensions().get::<super::fora::PeloTunel>().cloned();
+            if let Some(t) = &tunel {
+                // 403, e não 401: o app entende 401 como aparelho revogado e apaga o pareamento.
+                if t.aparelho != a.id {
+                    tracing::warn!(target: "auditoria", aparelho = %a.id, tunel = %t.aparelho, "celular: token de outro aparelho no túnel");
+                    return recusar(
+                        StatusCode::FORBIDDEN,
+                        "aparelho",
+                        "token só vale no túnel do próprio aparelho",
+                    );
+                }
+            }
+            // Pelo túnel a porta não está exposta: não marca origem pública nem avisa.
+            if tunel.is_none() {
+                let ip = req
+                    .extensions()
+                    .get::<ConnectInfo<SocketAddr>>()
+                    .map(|c| c.0.ip());
+                if let Some(ip) = ip.filter(|ip| !origem_privada(*ip)) {
+                    let mut de_fora = st.origem_publica.lock().unwrap_or_else(|p| p.into_inner());
+                    if de_fora.insert(a.id.clone()) {
+                        tracing::warn!(target: "auditoria", aparelho = %a.id, %ip, "celular: conexão de endereço da internet");
+                    }
+                }
+            }
             // O token do aparelho não segue adiante: as camadas de dentro usam a extensão.
             req.headers_mut().remove(header::AUTHORIZATION);
             if !papel_permite(req.method(), &caminho, &a.identidade) {
@@ -183,6 +234,14 @@ pub async fn so_celular(State(st): State<RelayState>, mut req: Request, next: Ne
                     StatusCode::FORBIDDEN,
                     "papel",
                     "o papel deste aparelho não permite; mude no PC",
+                );
+            }
+            // Antes de passar adiante: recusar depois deixaria a decisão gravada.
+            if a.travado && eh_decidir(req.method(), &caminho) {
+                return recusar(
+                    StatusCode::FORBIDDEN,
+                    "travado",
+                    "aprovações por este celular travadas por PINs errados; destrave no PC",
                 );
             }
             let metodo = req.method().clone();
@@ -194,6 +253,13 @@ pub async fn so_celular(State(st): State<RelayState>, mut req: Request, next: Ne
         Autenticacao::Pendente { id, conferencia }
             if caminho == ROTA_EU && req.method() == Method::GET =>
         {
+            if req.extensions().get::<super::fora::PeloTunel>().is_some() {
+                return recusar(
+                    StatusCode::FORBIDDEN,
+                    "aparelho",
+                    "pendente não entra pelo túnel",
+                );
+            }
             req.extensions_mut()
                 .insert(AparelhoPendente { id, conferencia });
             next.run(req).await
@@ -209,6 +275,13 @@ pub async fn so_celular(State(st): State<RelayState>, mut req: Request, next: Ne
             "token do aparelho inválido, revogado ou vencido",
         ),
     }
+}
+
+/// Rota `decidir` (execução ou aprovação): a única que o travado não pode usar.
+fn eh_decidir(metodo: &Method, caminho: &str) -> bool {
+    metodo == Method::POST
+        && caminho.ends_with("/decidir")
+        && (caminho.contains("/execucoes/") || caminho.contains("/aprovacoes/"))
 }
 
 /// Confere o token no banco fora do executor (o SQLite bloqueia).
@@ -327,26 +400,38 @@ pub fn origem_privada(ip: IpAddr) -> bool {
     }
 }
 
-/// Janela deslizante de pedidos por origem, em memória.
-#[derive(Debug, Default)]
-pub struct LimitePorOrigem {
-    pedidos: Mutex<HashMap<IpAddr, VecDeque<u64>>>,
+/// Teto por aparelho pareado: folgado para as telas que se atualizam sozinhas, curto para um
+/// celular com defeito não ocupar o PC.
+pub const PEDIDOS_DO_APARELHO: usize = 1200;
+
+/// Janela deslizante de um minuto por quem pede (endereço ou aparelho), em memória.
+#[derive(Debug)]
+pub struct LimitePorMinuto<K> {
+    pedidos: Mutex<HashMap<K, VecDeque<u64>>>,
 }
 
-impl LimitePorOrigem {
-    /// Registra um pedido de `ip` em `agora` (segundos). `false` se passou do limite; o
-    /// pedido recusado não conta, para quem espera um minuto voltar a passar.
-    pub fn permitir(&self, ip: IpAddr, agora: u64) -> bool {
+impl<K> Default for LimitePorMinuto<K> {
+    fn default() -> Self {
+        Self {
+            pedidos: Mutex::default(),
+        }
+    }
+}
+
+impl<K: Eq + Hash> LimitePorMinuto<K> {
+    /// Registra um pedido em `agora` (segundos). `false` se passou de `teto`; o pedido
+    /// recusado não conta, para quem espera um minuto voltar a passar.
+    pub fn permitir(&self, quem: K, teto: usize, agora: u64) -> bool {
         let mut mapa = self.pedidos.lock().unwrap_or_else(|p| p.into_inner());
         // Limpa origens paradas para o mapa não crescer sem fim.
         if mapa.len() > 1024 {
             mapa.retain(|_, v| v.back().is_some_and(|t| t + 60 > agora));
         }
-        let fila = mapa.entry(ip.to_canonical()).or_default();
+        let fila = mapa.entry(quem).or_default();
         while fila.front().is_some_and(|t| t + 60 <= agora) {
             fila.pop_front();
         }
-        if fila.len() >= PEDIDOS_POR_MINUTO {
+        if fila.len() >= teto {
             return false;
         }
         fila.push_back(agora);
@@ -432,6 +517,11 @@ mod tests {
             (&d, "/api/v1/celular/eu"),
             (&g, "/api/v1/celular/canal"),
             (&p, "/api/v1/celular/parear"),
+            (&p, "/api/v1/files/tus"),
+            (&Method::PATCH, "/api/v1/files/tus/e1"),
+            (&Method::HEAD, "/api/v1/files/tus/e1"),
+            (&d, "/api/v1/files/tus/e1"),
+            (&p, "/api/v1/cerebro/anotar"),
         ] {
             assert!(rota_do_celular(m, c), "{m} {c} devia passar");
         }
@@ -459,6 +549,15 @@ mod tests {
             (&g, "/api/v1/bots/calc/perguntar"),
             (&p, "/api/v1/bots//executar"),
             (&g, "/api/v1/celular/parear"),
+            (&g, "/api/v1/files"),
+            (&p, "/api/v1/files"),
+            (&d, "/api/v1/files"),
+            (&g, "/api/v1/files/content"),
+            (&Method::PATCH, "/api/v1/files/tus"),
+            (&p, "/api/v1/files/tus/e1"),
+            (&g, "/api/v1/cerebro/paginas"),
+            (&g, "/api/v1/cerebro/caixa"),
+            (&p, "/api/v1/cerebro/esquecer"),
         ] {
             assert!(!rota_do_celular(m, c), "{m} {c} devia dar 403");
         }
@@ -502,25 +601,19 @@ mod tests {
 
     #[test]
     fn pareamento_limite_por_ip() {
-        let l = LimitePorOrigem::default();
+        let l = LimitePorMinuto::default();
+        let permitir = |ip, agora| l.permitir(ip, PEDIDOS_POR_MINUTO, agora);
         let a = ip("192.168.0.5");
         for i in 0..PEDIDOS_POR_MINUTO as u64 {
-            assert!(l.permitir(a, 100 + i));
+            assert!(permitir(a, 100 + i));
         }
+        assert!(!permitir(a, 110), "o sexto no mesmo minuto passa do limite");
         assert!(
-            !l.permitir(a, 110),
-            "o sexto no mesmo minuto passa do limite"
-        );
-        assert!(
-            l.permitir(ip("192.168.0.6"), 110),
+            permitir(ip("192.168.0.6"), 110),
             "outra origem tem a própria conta"
         );
-        assert!(
-            !l.permitir(ip("::ffff:192.168.0.5"), 110),
-            "IPv4 mapeado conta como o mesmo"
-        );
-        assert!(l.permitir(a, 160), "o primeiro pedido saiu da janela");
-        assert!(!l.permitir(a, 160));
+        assert!(permitir(a, 160), "o primeiro pedido saiu da janela");
+        assert!(!permitir(a, 160));
     }
 
     /// Roteador mínimo com um SSE sem fim (um evento por segundo) atrás de [`so_celular`],

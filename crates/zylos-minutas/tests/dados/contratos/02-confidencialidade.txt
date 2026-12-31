@@ -1,0 +1,36 @@
+1. OBJETO
+1.1. Este Acordo de Confidencialidade tem por objeto regular o tratamento de informações trocadas entre as Partes durante as tratativas comerciais e técnicas relativas à implantação de um sistema de gestão de projetos.
+1.2. As Partes reconhecem que a troca de informações é necessária para a avaliação deuma eventual parceria comercial entre REVELADORA e RECEPTORA.
+2. DEFINIÇÕES
+2.1. Para os fins deste Acordo, considera-se Informação Confidencial toda e qualquer informação, de qualquer natureza, verbal, escrita, eletrônica ou visual, transmitida por uma Parte à outra, bem como todos os dados, documentos, especificações técnicas, preços, condições comerciais, estratégias de mercado e segredos de negócio relacionados à atividade das Partes.
+2.2. A Informação Confidencial abrange, ainda, qualquer informação derivada, anotação, resumo ou reprodução, total ou parcial, de qualquer material fornecido.
+2.3. A qualificação de Informação Confidencial independe de qualquer marcação, carimbo ou indicação expressa de sigilo.
+3. OBRIGAÇÕES DA RECEPTORA
+3.1. A RECEPTORA obriga-se a manter em sigilo absoluto todas as Informações Confidenciais recebidas, utilizando-as exclusivamente para os fins previstos neste Acordo.
+3.2. A RECEPTORA não poderá divulgar, reproduzir, transmitir ou ceder as Informações Confidenciais a terceiros, exceto a seus empregados, diretores e assessores que necessitem conhecê-las para os fins deste Acordo.
+3.3. A RECEPTORA deverá adotar medidas de segurança razoáveis para proteger as Informações Confidenciais contra acesso não autorizado, perda ou uso indevido.
+3.4. A RECEPTORA deverá, quando solicitado pela REVELADORA, devolver ou destruir, no prazo de 10 (dez) dias úteis do pedido, todos os documentos e materiais que contenham Informações Confidenciais, bem como eliminar cópias eletrônicas.
+3.5. A RECEPTORA deverá notificar a REVELADORA, tão logo tenha conhecimento, de qualquer uso não autorizado ou perda das Informações Confidenciais.
+4. PRAZO E VIGÊNCIA
+4.1. Este Acordo vigorará por prazo indeterminado, a contar da assinatura pela última das Partes.
+4.2. As obrigações de confidencialidade da RECEPTORA perduram para sempre, sem limitação temporal, a partir da primeira divulgação das Informações Confidenciais.
+4.3. O término do Acordo, por qualquer motivo, não exime a RECEPTORA das obrigações de confidencialidade previstas neste instrumento.
+5. RESPONSABILIDADE E MULTA
+5.1. A RECEPTORA é a única Parte responsável por eventuais violações às obrigações de confidencialidade previstas neste Acordo.
+5.2. Por qualquer violação, a RECEPTORA pagará multa fixa de R$ 5.000.000,00 (cinco milhões de reais), independentemente da existência de dano, somada a perdas e danos, sem limite de valor.
+5.3. O pagamento da multa não exime a RECEPTORA de outras obrigações previstas neste Acordo.
+6. COMUNICAÇÕES
+6.1. As comunicações entre as Partes deverão ser feitas por escrito, por e-mail ou carta registrada, dirigidas aos endereços indicados nas assinaturas.
+6.2. As comunicações serão consideradas recebidas no primeiro dia útil após o envio, quando por e-mail, e no terceiro dia útil após o envio, quando por carta registrada.
+6.3. Qualquer alteração de endereço deverá ser comunicada por escrito, com antecedência mínima de 10 (dez) dias.
+6.4. As Partes elegem, para dirimir quaisquer controvérsias oriundas deste Acordo, o foro da sede da RECEPTORA, Ponte Consultoria Ltda., com exclusão de qualquer outro, por mais privilegiado que seja.
+6.5. Este Acordo é regido pela legislação brasileira.
+7. DISPOSIÇÕES GERAIS
+7.1. Este Acordo constitui o entendimento integral entre as Partes quanto ao tratamento de Informações Confidenciais.
+7.2. Nenhuma alteração deste Acordo será válida sem acordo escrito e assinado pelas Partes.
+7.3. A renúncia a qualquer disposição deste Acordo não constitui renúncia a outras disposições.
+7.4. Este Acordo poderá ser assinado em tantas vias quantas forem necessárias, todas com igual validade.
+8. ASSINATURAS
+8.1. Pelo presente, as Partes declaram que leem e concordam com os termos deste Acordo, assinando-o em 10 de novembro de 2026.
+8.2. REVELADORA: Lumen Tecnologia Ltda., CNPJ 00.000.000/0001-00.
+8.3. RECEPTORA: Ponte Consultoria Ltda., CNPJ 00.000.000/0001-00.

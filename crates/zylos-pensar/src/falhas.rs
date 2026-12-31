@@ -2,6 +2,8 @@
 //! uso, contexto cheio, rede...) em vez de só quebrar, e os argumentos de ferramenta que um
 //! modelo fraco manda cortados ou sujos são consertados quando dá.
 
+use std::collections::BTreeSet;
+
 use serde::Serialize;
 use serde_json::Value;
 
@@ -23,7 +25,15 @@ pub enum ClasseFalha {
     Autenticacao,
     PedidoRecusado,
     RespostaEstranha,
+    ModeloDesconhecido,
 }
+
+const SINAIS_MODELO: &[&str] = &[
+    "model_not_found",
+    "unknown model",
+    "invalid model",
+    "modelo não existe",
+];
 
 const SINAIS_LIMITE: &[&str] = &[
     "rate limit",
@@ -57,6 +67,8 @@ pub fn classificar(e: &ErroProvedor) -> ClasseFalha {
                 ClasseFalha::LimiteUso
             } else if *status == 413 || tem(SINAIS_CONTEXTO) {
                 ClasseFalha::ContextoCheio
+            } else if matches!(status, 400 | 404 | 422) && modelo_desconhecido(&t) {
+                ClasseFalha::ModeloDesconhecido
             } else if matches!(status, 401 | 403) {
                 ClasseFalha::Autenticacao
             } else if (500..=599).contains(status) {
@@ -69,17 +81,6 @@ pub fn classificar(e: &ErroProvedor) -> ClasseFalha {
 }
 
 impl ClasseFalha {
-    /// Tentar de novo (com espera) pode resolver.
-    pub fn repetir_vale(self) -> bool {
-        matches!(
-            self,
-            ClasseFalha::LimiteUso
-                | ClasseFalha::Indisponivel
-                | ClasseFalha::Rede
-                | ClasseFalha::TempoEsgotado
-        )
-    }
-
     /// Frase curta para a pessoa.
     pub fn em_texto(self) -> &'static str {
         match self {
@@ -90,6 +91,7 @@ impl ClasseFalha {
             ClasseFalha::TempoEsgotado => "o provedor demorou demais para responder",
             ClasseFalha::Autenticacao => "o provedor recusou a chave (autenticação)",
             ClasseFalha::PedidoRecusado => "o provedor recusou o pedido",
+            ClasseFalha::ModeloDesconhecido => "o provedor não conhece este modelo; confira o nome",
             ClasseFalha::RespostaEstranha => {
                 "o provedor devolveu uma resposta que não deu para ler"
             }
@@ -144,10 +146,38 @@ pub fn trecho_com_pedido(texto: &str, chave: &Segredo, cab: &HeaderMap) -> Strin
     }
 }
 
+/// Começo das chaves que o `serde_json` reserva para si (`raw_value`, `arbitrary_precision`).
+const CHAVE_INTERNA: &str = "$serde_json::private::";
+
+/// O campo que guarda, como texto, argumentos que não dá para usar.
+pub const ARGUMENTOS_INVALIDOS: &str = "_argumentos_invalidos";
+
+/// O valor tem, em algum nível, uma chave que o `serde_json` reserva para si? Ao reler um
+/// objeto que começa por ela, ele falha (a execução gravada não abre mais) ou, com a chave
+/// sozinha, troca o objeto inteiro pelo conteúdo dela (defeito 231).
+pub fn tem_chave_interna(v: &Value) -> bool {
+    match v {
+        Value::Object(m) => m
+            .iter()
+            .any(|(k, v)| k.starts_with(CHAVE_INTERNA) || tem_chave_interna(v)),
+        Value::Array(a) => a.iter().any(tem_chave_interna),
+        _ => false,
+    }
+}
+
+/// Troca argumentos com chave interna do `serde_json` pelo texto deles, que se grava e se relê
+/// igual. A ferramenta recusa a chamada, e o modelo recebe o erro.
+pub fn conter_chave_interna(argumentos: &mut Value) {
+    if tem_chave_interna(argumentos) {
+        *argumentos = serde_json::json!({ ARGUMENTOS_INVALIDOS: argumentos.to_string() });
+    }
+}
+
 const LIMITE_REPARO: usize = 1 << 20;
 
 /// Conserta argumentos de ferramenta que vieram cortados ou sujos (cerca markdown, texto em
-/// volta, vírgula sobrando, string ou chaves sem fechar). Só devolve um objeto JSON.
+/// volta, vírgula sobrando, string ou chaves sem fechar). Só devolve um objeto JSON, e nunca um
+/// com chave interna do `serde_json` ([`tem_chave_interna`]).
 pub fn reparar_json(bruto: &str) -> Option<Value> {
     if bruto.len() > LIMITE_REPARO {
         return None;
@@ -163,7 +193,7 @@ pub fn reparar_json(bruto: &str) -> Option<Value> {
     let objeto = |t: &str| {
         serde_json::from_str::<Value>(t)
             .ok()
-            .filter(Value::is_object)
+            .filter(|v| v.is_object() && !tem_chave_interna(v))
     };
     if let Some(v) = objeto(s) {
         return Some(v);
@@ -234,6 +264,70 @@ fn tirar_virgula(s: &mut String) {
     }
 }
 
+/// A recusa diz que o provedor não tem o modelo pedido. `t` já em minúsculas.
+fn modelo_desconhecido(t: &str) -> bool {
+    SINAIS_MODELO.iter().any(|s| t.contains(s))
+        || (t.contains("model") && (t.contains("does not exist") || t.contains("not found")))
+}
+
+/// Os nomes da lista mais parecidos com `modelo`, do mais parecido para o menos (até 3).
+pub fn nomes_parecidos(modelo: &str, lista: &[String]) -> Vec<String> {
+    let alvo = pedacos(modelo);
+    let mut achados: Vec<(usize, &String)> = lista
+        .iter()
+        .filter_map(|nome| {
+            let outro = pedacos(nome);
+            let comum = alvo.intersection(&outro).count();
+            let total = alvo.union(&outro).count();
+            let pontos = (comum * 100).checked_div(total)?;
+            (pontos >= 40).then_some((pontos, nome))
+        })
+        .collect();
+    achados.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(b.1)));
+    achados
+        .into_iter()
+        .take(3)
+        .map(|(_, n)| n.clone())
+        .collect()
+}
+
+/// `anthropic/claude-sonnet-5.5[1m]` → {claude, sonnet, 5}.
+fn pedacos(nome: &str) -> BTreeSet<String> {
+    let nome = nome.rsplit('/').next().unwrap_or(nome);
+    nome.trim_end_matches("[1m]")
+        .to_lowercase()
+        .split(['-', '.', '_', ':'])
+        .filter(|p| !p.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// Depois de cada um destes textos vem o limite de contexto do modelo, em tokens.
+const ANTES_DO_LIMITE: &[(&str, &str)] = &[
+    ("maximum context length is", ""),
+    ("prompt is too long:", ">"),
+    ("exceeds the context window of", ""),
+    ("n_ctx", ""),
+    ("context size", ""),
+];
+
+/// O limite de contexto (em tokens) que a recusa anuncia, quando há um número claro.
+pub fn limite_de_contexto(trecho: &str) -> Option<u32> {
+    let t = trecho.to_lowercase();
+    let resto = ANTES_DO_LIMITE.iter().find_map(|(frase, separador)| {
+        let (_, resto) = t.split_once(frase)?;
+        Some(resto.split_once(separador)?.1)
+    })?;
+    let inicio = resto.find(|c: char| c.is_ascii_digit())?;
+    let numero: String = resto[inicio..]
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == ',')
+        .filter(|c| *c != ',')
+        .collect();
+    let n: u32 = numero.parse().ok()?;
+    (1024..=10_000_000).contains(&n).then_some(n)
+}
+
 #[cfg(test)]
 mod testes {
     use super::*;
@@ -275,7 +369,6 @@ mod testes {
             classificar(&ErroProvedor::TempoEsgotado { segundos: 1 }),
             TempoEsgotado
         );
-        assert!(LimiteUso.repetir_vale() && !ContextoCheio.repetir_vale());
     }
 
     #[test]
@@ -301,6 +394,32 @@ mod testes {
         for (bruto, esperado) in casos {
             assert_eq!(reparar_json(bruto), Some(esperado), "{bruto}");
         }
+    }
+
+    #[test]
+    fn chave_interna_do_serde_json_nao_passa() {
+        // A entrada que o fuzz achou (defeito 231), e a mesma chave mais para dentro.
+        for bruto in [
+            r#"{"o":"r","$serde_json::private::RawValue":"[0E2,2222"#,
+            r#"{"o":[{"a":1,"$serde_json::private::RawValue":"{}"}]}"#,
+            r#"{"o":{"a":1,"\u0024serde_json::private::Number":"1"}}"#,
+        ] {
+            assert_eq!(reparar_json(bruto), None, "{bruto}");
+        }
+        // No texto de um valor ela é só texto.
+        let v = json!({"texto": "$serde_json::private::RawValue"});
+        assert_eq!(reparar_json(&v.to_string()), Some(v));
+    }
+
+    #[test]
+    fn argumentos_contidos_se_releem_iguais() {
+        let mut v = json!({"a": 1, "$serde_json::private::RawValue": "{\"caminho\":\"outro\"}"});
+        conter_chave_interna(&mut v);
+        assert!(v[ARGUMENTOS_INVALIDOS].is_string());
+        assert_eq!(serde_json::from_str::<Value>(&v.to_string()).unwrap(), v);
+        let mut bom = json!({"a": {"b": [1]}});
+        conter_chave_interna(&mut bom);
+        assert_eq!(bom, json!({"a": {"b": [1]}}));
     }
 
     #[test]
@@ -399,5 +518,55 @@ mod testes_46_1 {
             HeaderValue::from_bytes("ré".as_bytes()).unwrap(),
         );
         assert_eq!(id_pedido(&cab, &chave_bot()), None);
+    }
+
+    #[test]
+    fn modelo_que_nao_existe_tem_classe_propria() {
+        let recusa = |status, trecho: &str| ErroProvedor::Recusou {
+            status,
+            trecho: trecho.into(),
+            espera_s: None,
+            repetir: None,
+        };
+        let e = recusa(404, "The model `gpt-9` does not exist");
+        assert_eq!(classificar(&e), ClasseFalha::ModeloDesconhecido);
+        let e = recusa(404, "page not found");
+        assert_eq!(classificar(&e), ClasseFalha::PedidoRecusado);
+    }
+
+    #[test]
+    fn sugere_os_nomes_parecidos() {
+        let lista: Vec<String> = ["claude-opus-5-6", "claude-sonnet-5-5", "gpt-6-astra"]
+            .map(String::from)
+            .into();
+        assert_eq!(
+            nomes_parecidos("anthropic/claude-sonnet-5.6", &lista),
+            ["claude-sonnet-5-5", "claude-opus-5-6"]
+        );
+        assert!(nomes_parecidos("mimo", &lista).is_empty());
+    }
+
+    #[test]
+    fn le_o_limite_na_recusa() {
+        let casos = [
+            (
+                "This model's maximum context length is 128,000 tokens",
+                Some(128_000),
+            ),
+            (
+                "prompt is too long: 210000 tokens > 200000 maximum",
+                Some(200_000),
+            ),
+            (
+                "request (9000 tokens) exceeds the context window of 8192",
+                Some(8192),
+            ),
+            ("exceeds n_ctx (4096)", Some(4096)),
+            ("context size is 12", None),
+            ("prompt is too long", None),
+        ];
+        for (trecho, limite) in casos {
+            assert_eq!(limite_de_contexto(trecho), limite, "{trecho}");
+        }
     }
 }

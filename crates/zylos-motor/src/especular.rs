@@ -236,6 +236,7 @@ fn ler_prompt(
     Ok((ultimo, fluxos))
 }
 
+// peça solta: geração sem rascunho, a referência dos testes do rascunho
 /// Geração greedy sem rascunho: a referência das outras duas.
 pub fn gerar_simples(
     m: &ModeloMotor,
@@ -318,6 +319,7 @@ type Conferencia = (Vec<usize>, Vec<Vec<f32>>, Vec<f32>);
     clippy::too_many_arguments,
     reason = "busca e regulador são do chamador"
 )]
+// peça solta: rascunho por repetição (78.12), ainda não ligado ao servidor
 pub fn gerar_com_ngramas(
     m: &ModeloMotor,
     e: &mut EstadoMotor,
@@ -363,6 +365,7 @@ pub fn gerar_com_ngramas(
     Ok((saida, contas))
 }
 
+// peça solta: laço do rascunho dos testes; o servidor usa `Adiante`
 /// Geração greedy com rascunho da camada MTP (68.8), `k` palavras por vez.
 /// Mesmo texto que [`gerar_simples`].
 ///

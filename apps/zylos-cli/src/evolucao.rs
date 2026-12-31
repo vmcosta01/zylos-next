@@ -6,6 +6,7 @@
 //! (`lacos`, `lacos --descartar <id>`, F36 36.9) e o minerador de erros (`minerar` grava falhas
 //! repetidas como casos herméticos; `rodar` mostra quais ainda acontecem).
 
+use crate::http::Falar;
 use anyhow::{bail, Context, Result};
 use clap::Subcommand;
 use serde_json::{json, Value};
@@ -191,9 +192,8 @@ async fn resposta(r: reqwest::Response) -> Result<Value> {
 async fn get(base: &str, caminho: &str) -> Result<Value> {
     let r = crate::http::cliente(std::time::Duration::from_secs(60))?
         .get(url(base, caminho))
-        .send()
-        .await
-        .context("não deu para falar com o gateway")?;
+        .falar()
+        .await?;
     resposta(r).await
 }
 
@@ -201,9 +201,8 @@ async fn post(base: &str, caminho: &str, corpo: Value) -> Result<Value> {
     let r = crate::http::cliente(std::time::Duration::from_secs(120))?
         .post(url(base, caminho))
         .json(&corpo)
-        .send()
-        .await
-        .context("não deu para falar com o gateway")?;
+        .falar()
+        .await?;
     resposta(r).await
 }
 

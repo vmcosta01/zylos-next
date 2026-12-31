@@ -20,6 +20,8 @@ Código: `crates/zylos-prs`. Comando: `zylos prs`.
    usam modelo. No gateway, o investigador é o do F34.5 (`ci_repair`): diz se é erro de
    código ou instabilidade, onde está (`arquivo:linha`) e o que fazer, sem modelo e sem custo.
    A CLI continua com o investigador básico.
+   PR de conserto do próprio zylos ainda precisa da **prova do teste** (85.7): o teste novo falha
+   sem o conserto e passa com ele. Prova que não rodou barra o PR, como a recusada.
 4. **Rascunho.** PR do zylos com CI verde sai do rascunho sozinho. PR do Victor em rascunho
    fica como está.
 5. **Sim ou regra.** O PR entra no lote se tem o sim do Victor **para o commit atual** (um commit
@@ -37,6 +39,30 @@ Código: `crates/zylos-prs`. Comando: `zylos prs`.
    junta direto porque outro do lote mexeu no mesmo arquivo de lista, o zylos faz merge do
    master no ramo do PR (nunca rebase nem push forçado), o sim passa para esse commit e o merge
    é refeito. Depois apaga o ramo.
+
+## As regras do documento de conceitos, impostas pelo programa
+
+Num repositório cujo master tem `docs/CONCEITOS-DESENVOLVIMENTO-IA.md`, o PR de um bot (aberto com o
+login do zylos, ou com a linha `Execucao:` que o programa põe nos commits dos bots) só anda se cumprir o que o documento manda. O bot não precisa lembrar: quem confere é o programa.
+
+| O que se exige | Onde é barrado |
+|---|---|
+| Não enviar direto para o ramo principal | `git.enviar` recusa (em qualquer repositório) |
+| Compilar e testar antes de publicar | `git.enviar` e `github.abrir_pr` não executam enquanto a última mudança não tem teste rodado (em qualquer repositório, quando o bot tem `testes.rodar` e há o que testar) |
+| Nenhuma chave nos commits | `git.enviar` recusa e a fila deixa o PR fora (em qualquer repositório). Caminho pessoal, e-mail e id interno barram quando o repositório é público |
+| Bloco "o que o Victor precisa olhar" no corpo | `github.abrir_pr` escreve o bloco; a fila deixa fora o PR sem ele |
+| Registro novo em `docs/trackrecord.d/` | `github.abrir_pr` recusa; a fila deixa o PR fora |
+| Revisão por outro modelo | a fila revisa todo PR de bot, também o que precisa do sim. Se um revisor é o modelo que escreveu (linha `Modelo:` do commit), o PR é bloqueado. Sem `revisao_codigo` configurado, nada entra por regra, e o pedido do sim diz que ninguém revisou |
+| Código novo em Rust | a fila pede o sim e diz o motivo |
+| Resumo aprovado antes de tarefa grande | o bot que programa começa no modo plano e não muda nada até a pessoa aprovar (em Preferências > Ajustes automáticos dá para valer em todos os bots ou desligar; `ZYLOS_RESUMO_ANTES`, com `1` ou `0`, manda por cima da tela; "teste rápido" na tarefa passa direto) |
+| Plano escrito em toda tarefa de programação | o bot que programa não grava arquivo antes de `plano.tarefa` (o que muda, os arquivos e como provar), que outro modelo confere; arquivo fora do plano é recusado ao gravar e ao abrir o PR. Na terceira recusa do outro modelo quem decide é a pessoa. Sem outro modelo configurado o plano vale, e a fila pede o sim (`ZYLOS_REGRAS_TAREFA=0` desliga esta e as duas linhas seguintes no bot) |
+| Simplificação antes do PR | `github.abrir_pr` recusa enquanto o `simplificador-codigo` não rodar depois da última mudança. Só documento não precisa; bot que não pode chamar o simplificador abre, e a fila pede o sim |
+| Uma conversa nova por tarefa | depois de abrir um PR, a mesma conversa não cria outro ramo nem abre outro PR (continuar o mesmo pode). A fila pede o sim quando a mesma `Execucao:` aparece em dois PRs. Subagente não abre PR |
+| Fase só fecha com auditoria | o CI recusa (`cargo xtask trackrecord`); PR de bot que acrescenta exceção em `docs/deriva/trackrecord-base.txt` pede o sim |
+| Saber que modelo escreveu | sem a linha `Modelo:` nos commits, a fila pede o sim e diz o motivo |
+
+O sim dado antes de a pessoa saber que não houve revisão, ou que ela bloqueou, não vale; o que vem
+depois do aviso vale. PRs do Victor e as reversões abertas pela fila não passam por esta tabela.
 
 ## Regras de merge sem perguntar
 
@@ -69,11 +95,17 @@ caminho com cofre, vault, aprovação, permissão, orçamento, limites, segredo 
   "tamanho_lote": 5,
   "max_testes": 24,
   "max_prs_por_autor": 3,
-  "teto_dia_usd": 2.0
+  "teto_dia_usd": 2.0,
+  "exigir_prova_do_teste": true
 }
 ```
 
-O token do GitHub vem de `ZYLOS_GITHUB_TOKEN` (ou `GITHUB_TOKEN`) e nunca vai para arquivo.
+O `git push` não recebe o token do zylos: usa o login do GitHub que o git do computador já tem. Sem esse login, o envio do ramo falha.
+
+O token do GitHub vem de `ZYLOS_PRS_GITHUB_TOKEN` e nunca vai para arquivo. O gateway lê essa
+variável uma vez, ao subir, e a apaga do ambiente: só a fila, a trilha D e a porta do GitHub usam
+o acesso, e as ferramentas dos agentes não o veem. Sem ela, vale `ZYLOS_GITHUB_TOKEN` (ou
+`GITHUB_TOKEN`), que também é o das ferramentas `github.*` dos agentes.
 
 ## Comandos
 
@@ -84,8 +116,26 @@ O token do GitHub vem de `ZYLOS_GITHUB_TOKEN` (ou `GITHUB_TOKEN`) e nunca vai pa
 | `zylos prs rodar` | Uma rodada de verdade. Com `--jornadas`, repete depois a jornada (48.6) dos PRs prontos que ainda não têm prova no commit atual. |
 | `zylos prs sim <n>` | Dá o sim para o PR no commit atual dele. |
 | `zylos prs nao <n>` | Retira o sim. |
+| `zylos prs conceder <prefixo>... --horas <n>` | Permite publicar só em ramos com esses prefixos, por 1 a 720 horas (padrão 24). |
+| `zylos prs concessoes` | Mostra as permissões e se cada uma está valendo, vencida ou revogada. `--desligar` volta a publicar sem prazo. |
+| `zylos prs revogar <id>` | Tira a permissão na hora. |
 | `zylos prs estado` | Sims, merges conferidos e gasto do dia. |
 | `zylos prs jornada <n>` | Repete na sandbox os passos da jornada descritos no PR e comenta a prova (48.6); sai 2 se um passo falha. `--sem-comentar` só grava e mostra; `--tempo` limita cada passo (padrão 600 s). |
+
+## Permissão de publicar com prazo (46.9)
+
+De fábrica a fila publica os ramos dela sem prazo. O primeiro `zylos prs conceder zylos/ --horas 24`
+liga a exigência (`<pasta de dados>/prs/concessoes.json`), e daí em diante:
+
+- criar ramo, atualizar o ramo de um PR com o master e abrir a reversão só acontecem em ramo com
+  um dos prefixos e dentro do prazo. As reversões usam `zylos/reverte-...`: sem permissão para
+  `zylos/`, a fila não abre a reversão quando o master fica vermelho;
+- o merge de vários PRs num envio só fica desligado, e cada PR aprovado entra um a um pelo GitHub.
+  O merge em si segue dependendo do sim ou da regra, não desta permissão;
+- arquivo estragado barra os envios, em vez de liberar.
+
+Depois de `revogar`, ou quando o prazo vence, a exigência continua ligada. Para voltar ao jeito de
+fábrica, use `zylos prs concessoes --desligar`.
 
 ## Jornada do PR (48.6)
 
@@ -175,7 +225,8 @@ No `config.json` (API compatível com OpenAI, terminando em `/v1`):
 
 ## Revisão de código por dois modelos (F58, F50)
 
-Com `"revisao_codigo"` na configuração, cada PR que entraria por regra passa antes por dois
+Com `"revisao_codigo"` na configuração, cada PR que entraria por regra (e todo PR de bot, onde há o
+documento de conceitos) passa antes por dois
 revisores de modelos diferentes (autor e auditor), às cegas: só o diff, sem a conversa de quem
 escreveu (um teste planta um marcador na conversa e prova que ele não chega ao revisor, 50.9).
 
@@ -193,7 +244,15 @@ escreveu (um teste planta um marcador na conversa e prova que ele não chega ao 
 ```
 
 - **Gravidade (50.1):** cada achado é bloqueador, maior ou detalhe; só detalhe aprova. Elogio ou
-  desculpa sem achado é descartado (50.10).
+  desculpa sem achado é descartado, e o elogio dentro de um achado sai do texto (50.10).
+- **Duas rodadas limpas (50.4):** o PR só entra depois de duas rodadas seguidas sem nada que
+  bloqueie. Se o teto do dia não cobrir a segunda, ela fica para quando houver saldo.
+- **Revisão cega (58.9):** o revisor recebe o título e o diff, nunca a defesa do autor. Uma escolha
+  que parece erro deve ser explicada num comentário do próprio código, que ele lê.
+- **Rascunho do próprio zylos (D.10):** o PR de uma melhoria que o zylos abriu (linha
+  `Melhoria: <id>` no corpo) só sai de rascunho com três revisões limpas do commit atual, de duas
+  famílias de modelo, ou com o seu sim. A terceira usa `"modelo_terceiro"`; sem ele, o rascunho
+  espera o sim.
 - **Cópias (50.7):** `"copias": 2` pede duas revisões independentes de cada papel e junta os
   achados (cada cópia custa uma revisão; o teto do dia precisa cobrir as duas, senão o papel é
   pulado sem gastar). Uma cópia que não revisou não deixa a outra aprovar sozinha.
@@ -219,7 +278,16 @@ escreveu (um teste planta um marcador na conversa e prova que ele não chega ao 
 - **Carimbo na hora do merge (54.11):** depois de um lote, a fila abre o PR
   `zylos/carimbo/<commit>` que junta os `docs/trackrecord.d/<n>.md` no TRACKRECORD (apagando os
   copiados) e põe `- #n título` em `## [Não lançado]` do CHANGELOG. Ele passa pela fila como
-  qualquer PR (precisa do sim). `"carimbar_no_merge": false` desliga.
+  qualquer PR (precisa do sim). Se ele não sair (permissão vencida, forja fora do ar), os PRs ficam
+  em `sem_carimbo` no estado e a rodada seguinte tenta de novo. `"carimbar_no_merge": false` desliga.
+- **CI que não começa (79.2):** check que passa de 120 minutos na fila sem nenhuma máquina
+  pegá-lo é cancelado e rodado de novo uma vez; se a fila vencer outra vez, vira aviso
+  ("não é teste reprovado, é falta de máquina") e nada entra. Muda com
+  `"prazo_ci_fila_min"`; 0 desliga.
+- **Issues (57.15):** com `"cuidar_issues": true`, a cada commit novo do master a fila aponta a
+  issue repetida, avisa a que foi corrigida (`fix: #N`) e a fecha quando a correção sai numa
+  versão. Um comentário só, editado no lugar; se o dono falou depois, ela não mexe. Desligado por
+  padrão, porque fala e fecha em público.
 - **Trem vermelho (54.12):** com os nomes dos testes que falharam, uma nova tentativa só com
   eles; passou = instável (vai para `instaveis` no estado); falhou de novo = prefixos do lote
   apontam o culpado. Uma vez por dia o pior instável é avisado e, com 2 falhas ou mais, entra

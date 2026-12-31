@@ -11,7 +11,7 @@
 //! lote 2, junto com o plugin `wasm32-wasip2`.
 
 use std::io::{Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -64,8 +64,9 @@ impl<P: Porte> Original for OriginalEmProcesso<P> {
 pub struct ComandoOriginal {
     pub programa: String,
     pub args: Vec<String>,
-    /// Arquivos que o programa precisa (o script da skill). Copiados para a pasta temporária.
-    pub arquivos: Vec<PathBuf>,
+    /// Arquivos que o programa precisa (o script da skill): de onde vêm e onde ficam na pasta
+    /// temporária.
+    arquivos: Vec<(PathBuf, PathBuf)>,
     pub tempo_limite: Duration,
     /// Variáveis extras (a skill pode precisar de uma configuração fixa).
     pub env: Vec<(String, String)>,
@@ -82,10 +83,32 @@ impl ComandoOriginal {
         }
     }
 
-    pub fn com_arquivo(mut self, caminho: impl Into<PathBuf>) -> Self {
-        self.arquivos.push(caminho.into());
+    /// Copia o arquivo para a raiz da pasta temporária, só com o nome dele.
+    pub fn com_arquivo(self, caminho: impl Into<PathBuf>) -> Self {
+        let caminho = caminho.into();
+        let nome = caminho.file_name().map(PathBuf::from).unwrap_or_default();
+        self.com_arquivo_em(caminho, nome)
+    }
+
+    /// Copia o arquivo para `destino`, relativo à pasta temporária, com as subpastas dele.
+    pub fn com_arquivo_em(
+        mut self,
+        caminho: impl Into<PathBuf>,
+        destino: impl Into<PathBuf>,
+    ) -> Self {
+        self.arquivos.push((caminho.into(), destino.into()));
         self
     }
+}
+
+/// `true` quando o caminho aponta um arquivo abaixo da pasta em que for aplicado: sem `..`, sem
+/// raiz e sem unidade de disco.
+pub fn caminho_interno(caminho: &Path) -> bool {
+    use std::path::Component;
+    caminho.file_name().is_some()
+        && caminho
+            .components()
+            .all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
 }
 
 /// Variáveis do sistema que um interpretador precisa para subir.
@@ -101,9 +124,43 @@ const ENV_BASE: &[&str] = &[
     "LANG",
 ];
 
+/// O último pedaço do caminho. Olha as duas barras, porque a gravação do Windows pode ser lida em
+/// outro sistema.
+fn so_o_nome(caminho: &str) -> &str {
+    caminho
+        .trim_end_matches(['/', '\\'])
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(caminho)
+}
+
+/// Troca um argumento que aponta um lugar do computador (`C:\pasta\a.py`, `/home/x/a.py`,
+/// `--dados=C:\pasta`) só pelo nome final. O resto fica como está.
+fn sem_pasta_do_computador(arg: &str) -> String {
+    let (antes, valor) = match arg.split_once('=') {
+        Some((chave, valor)) if chave.starts_with('-') => (&arg[..=chave.len()], valor),
+        _ => ("", arg),
+    };
+    let b = valor.as_bytes();
+    let do_windows =
+        b.len() > 2 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'\\' | b'/');
+    // `/c` é opção de programa do Windows, não caminho.
+    let da_raiz = valor.starts_with(['/', '\\']) && valor[1..].contains(['/', '\\']);
+    if do_windows || da_raiz {
+        format!("{antes}{}", so_o_nome(valor))
+    } else {
+        arg.to_string()
+    }
+}
+
 impl Original for ComandoOriginal {
     fn descricao(&self) -> String {
-        format!("processo: {} {}", self.programa, self.args.join(" "))
+        let args: Vec<String> = self
+            .args
+            .iter()
+            .map(|a| sem_pasta_do_computador(a))
+            .collect();
+        format!("processo: {} {}", so_o_nome(&self.programa), args.join(" "))
     }
 
     fn executar(
@@ -114,11 +171,18 @@ impl Original for ComandoOriginal {
         let http = SinkHttp::iniciar(regras.to_vec())?;
         let smtp = SinkSmtp::iniciar()?;
         let pasta = tempfile::tempdir()?;
-        for a in &self.arquivos {
-            let nome = a.file_name().ok_or_else(|| {
-                ErroAssimilador::Original(format!("arquivo sem nome: {}", a.display()))
-            })?;
-            std::fs::copy(a, pasta.path().join(nome))?;
+        for (origem, destino) in &self.arquivos {
+            if !caminho_interno(destino) {
+                return Err(ErroAssimilador::Original(format!(
+                    "destino fora da pasta de trabalho: {}",
+                    origem.display()
+                )));
+            }
+            let alvo = pasta.path().join(destino);
+            if let Some(sub) = alvo.parent() {
+                std::fs::create_dir_all(sub)?;
+            }
+            std::fs::copy(origem, alvo)?;
         }
 
         let mut cmd = Command::new(&self.programa);
@@ -246,6 +310,40 @@ pub fn ler_erro(stderr: &str) -> Option<(String, String)> {
 mod testes {
     use super::*;
 
+    /// A descrição vai para o `recording.json`, que a promoção publica (defeito 305).
+    #[test]
+    fn descricao_nao_leva_pasta_do_computador() {
+        for (programa, args, esperado) in [
+            (
+                "python3",
+                &["adaptador.py"][..],
+                "processo: python3 adaptador.py",
+            ),
+            (
+                r"C:\Users\fulana\Python312\python.exe",
+                &["adaptador.py"],
+                "processo: python.exe adaptador.py",
+            ),
+            (
+                r"C:\Python312\python.exe",
+                &[r"D:\proj\a.py", r"--dados=C:/x/y.json", "-u"],
+                "processo: python.exe a.py --dados=y.json -u",
+            ),
+            (
+                "/home/fulana/venv/bin/python",
+                &["/opt/s/a.py"],
+                "processo: python a.py",
+            ),
+            (
+                "cmd",
+                &["/c", "sub/a.bat", "https://a.b/c"],
+                "processo: cmd /c sub/a.bat https://a.b/c",
+            ),
+        ] {
+            assert_eq!(ComandoOriginal::novo(programa, args).descricao(), esperado);
+        }
+    }
+
     #[test]
     fn le_ultima_linha_do_traceback() {
         let tb = "Traceback (most recent call last):\n  File \"x.py\", line 3\nZeroDivisionError: division by zero\n";
@@ -256,5 +354,19 @@ mod testes {
         assert_eq!(ler_erro("nada aqui"), None);
         assert_eq!(ler_saida(" {\"a\":1} \n"), serde_json::json!({"a": 1}));
         assert_eq!(ler_saida("oi\n"), serde_json::json!("oi"));
+    }
+
+    #[test]
+    fn caminho_interno_recusa_o_que_sai_da_pasta() {
+        for bom in ["a.py", "scripts/a.py", "./scripts/a.py"] {
+            assert!(caminho_interno(Path::new(bom)), "{bom}");
+        }
+        for ruim in ["", ".", "..", "../a.py", "scripts/../../a.py", "/etc/a.py"] {
+            assert!(!caminho_interno(Path::new(ruim)), "{ruim}");
+        }
+        #[cfg(windows)]
+        for ruim in ["C:a.py", "C:\\a.py", "\\a.py"] {
+            assert!(!caminho_interno(Path::new(ruim)), "{ruim}");
+        }
     }
 }

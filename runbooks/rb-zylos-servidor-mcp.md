@@ -151,3 +151,87 @@ curl -s -X POST http://127.0.0.1:3000/api/v1/aprovacoes/<id>/decidir \
 - Código: `crates/zylos-mcp-servidor/src/{lib,stdio}.rs`, `apps/zylos-gateway/src/{mcp_servidor_api,oauth_mcp,api_auth,caixa_aprovacoes,tokens_pessoais}.rs`, `apps/zylos-cli/src/mcp.rs`
 - Testes: `apps/zylos-gateway/tests/{mcp_servidor,mcp_prazo,mcp_stdio_binario,oauth_mcp}.rs`, `apps/zylos-cli/tests/mcp_cli.rs`, `crates/zylos-mcp-servidor/tests/protocolo.rs`
 - Aprovação: [`rb-zylos-aprovacao-unica.md`](./rb-zylos-aprovacao-unica.md) · Egress e livro: [`rb-zylos-governanca-agente.md`](./rb-zylos-governanca-agente.md)
+
+## Complemento de 2026-12-25: zylos como servidor MCP
+
+### Como usar (passo a passo simples)
+
+1. Suba o provedor falso na porta 8790:
+
+`cargo run -p zylos-e2e --example modelo_falso -- 8790 &`
+
+2. Suba o exemplo do gateway na porta 8791, apontando para o provedor falso:
+
+`cargo run -p zylos-e2e --example servidor_agui -- http://127.0.0.1:8790/v1 8791`
+
+3. Espere a linha `pronto http://127.0.0.1:8791`. Isso quer dizer que o gateway aceita pedidos.
+
+4. Aponte o cliente CopilotKit para `POST /api/v1/agui/run` ou para `POST /api/v1/agui/:bot/run`.
+
+5. Sem o bot no caminho, o bot vem de `forwardedProps.bot`.
+
+6. O cliente pode mandar `tools`, `state` e `context` no pedido.
+
+7. O cliente lê os eventos que chegam em SSE.
+
+8. Se a execução esperar aprovação ou resposta, o fluxo fica aberto.
+
+9. O fluxo acaba em `RUN_FINISHED` ou `RUN_ERROR`.
+
+### Comandos, variáveis e falhas
+
+| Comando | O que faz |
+|---|---|
+| `cargo run -p zylos-e2e --example modelo_falso -- 8790 &` | Sobe o provedor falso na porta 8790 |
+| `cargo run -p zylos-e2e --example servidor_agui -- http://127.0.0.1:8790/v1 8791` | Sobe o gateway de exemplo na porta 8791 |
+
+| Rota | O que faz |
+|---|---|
+| `POST /api/v1/agui/run` | Executa um bot com o `RunAgentInput` do AG-UI |
+| `POST /api/v1/agui/:bot/run` | Executa o bot indicado no caminho |
+| `GET /api/v1/execucoes/:id/eventos` | Manda os eventos já emitidos e depois os novos, em SSE |
+
+| Campo do pedido | O que faz |
+|---|---|
+| `threadId` | Vira a conversa |
+| `runId` | Vira o id da execução |
+| `messages` | Mensagens da conversa |
+| `forwardedProps` | Propriedades repassadas; `forwardedProps.bot` escolhe o bot sem o bot no caminho |
+| `state` | Estado compartilhado com o cliente |
+| `tools` | Ferramentas que o cliente executa |
+| `context` | Vai para o prompt de sistema |
+
+| Constante | Valor |
+|---|---|
+| `ESTADO_ATUALIZAR` | `estado.atualizar` |
+| `MAX_CHAVES` | 50 |
+| `MAX_BYTES` | 64 * 1024 |
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| A linha `pronto http://127.0.0.1:8791` não aparece | O gateway de exemplo não subiu | Confira o comando e a porta 8791 |
+| O cliente não vê as ferramentas do cliente | O pedido não trouxe `tools` | Mande `tools` no pedido |
+| O estado não muda no cliente | O modelo não chamou `estado.atualizar` | Confira se o pedido trouxe `state` |
+| O fluxo fica aberto sem acabar | A execução espera aprovação ou resposta | Decida a aprovação ou responda a pergunta |
+| O fluxo acaba com `RUN_ERROR` | A execução falhou | Confira o pedido e o provedor |
+| Eventos repetidos ou perdidos ao reconectar | Reconexão sem ponto de partida | Reconecte com `Last-Event-ID` ou `?desde=N` |
+
+### Limites e riscos
+
+- O estado compartilhado tem no máximo 50 chaves.
+- O estado compartilhado tem no máximo 64 * 1024 bytes.
+- As ferramentas do cliente terminam a execução com `TOOL_CALL_START/ARGS/END` e `RUN_FINISHED`.
+- O cliente roda a ferramenta e manda o resultado no próximo pedido, como mensagem `tool`.
+- O `state` vai no `STATE_SNAPSHOT` do começo e no prompt de sistema.
+- O modelo muda o estado com `estado.atualizar` e cada mudança sai num `STATE_DELTA`.
+- O `context` vai para o prompt de sistema.
+- O fluxo fica aberto enquanto espera aprovação ou resposta.
+- O cliente AG-UI 1.0 manda `protocolVersion`.
+- Para o cliente AG-UI 1.0, a pausa acaba o fluxo e o pedido seguinte traz a resposta em `resume`.
+- O código não oferece um comando para isso: ligar o cliente CopilotKit oficial.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 25.1j | CopilotKit/OpenMausBot: teste com cliente CopilotKit oficial, pacote `@zylos/agui`, STATE_DELTA do cliente | `crates/zylos-agente/src/cliente.rs` (ferramentas do cliente que terminam a execução com a chamada, estado compartilhado com `estado.atualizar` → `STATE_DELTA`, contexto da tela no sistema), `agui.rs` (snapshot com o estado do cliente), `apps/zylos-gateway/src/agui_api.rs` (`tools`, `state`, `context`), `apps/zylos-gateway/tests/agui_cliente.rs`, `tests/zylos-e2e/examples/servidor_agui.rs` |

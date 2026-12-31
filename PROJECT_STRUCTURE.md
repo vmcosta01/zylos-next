@@ -83,8 +83,8 @@ dos cinco apps.
 `zylos-search-mcp`, `zylos-sentinel`, `zylos-skills`, `zylos-soar`, `zylos-swarm-orchestrator`,
 `zylos-vault`, `zylos-verification`, `zylos-vlm-ocr`.
 
-**Reservados (2), sem dono mas com tarefa que vai ligá-los:** `zylos-mobile` (25.3 e F29),
-`zylos-visual-qa` (F39.102). `zylos-hermes-adapter` foi apagado na F27.7 (perfil Hermes do
+**Reservado (1), sem dono mas com tarefa que vai ligá-lo:** `zylos-mobile` (25.3 e F29).
+`zylos-hermes-adapter` foi apagado na F27.7 (perfil Hermes do
 servidor MCP).
 `zylos-independent-verifier` tem dono por ser o binário `zylos-verificar` (14.10).
 

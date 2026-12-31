@@ -4,12 +4,15 @@
 //! (`GET /api/v1/health/detalhada`) conta o que existe na instalação, então só quem a
 //! administra lê: `{versao, uptime_s, pasta_dados, bancos: {nome: "ok" | "erro: ..."},
 //! executores, provedores_configurados, pendentes_aprovacao, vigia}`. Provedores saem só pelo nome.
-//! `vigia` (F62.4) diz se o laço do gateway travou: `{voltas, travamentos, pior_atraso_ms, dormido_s}`.
+//! `vigia` (F62.4) diz se o laço do gateway travou: `{voltas, travamentos, sem_folego,
+//! pior_atraso_ms, dormido_s}`; `sem_folego` são os atrasos do computador inteiro, não do gateway.
 
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
-use std::time::Instant;
+use std::time::{Duration, Instant};
+use zylos_sentinel::honesto::{self, sem_dados, Componente, EstadoComponente};
+use zylos_sentinel::{HealthCheck, Severity};
 
 use axum::{extract::State, routing::get, Json, Router};
 use serde_json::{json, Value};
@@ -35,6 +38,7 @@ pub fn vigia_json() -> Value {
         json!({
             "voltas": r.voltas,
             "travamentos": r.travamentos,
+            "sem_folego": r.sem_folego,
             "pior_atraso_ms": r.pior.map(|t| t.atraso.as_millis() as u64),
             "dormido_s": r.dormido.as_secs(),
         })
@@ -47,10 +51,18 @@ pub fn marcar_inicio() {
 }
 
 /// Cada `.db` direto na pasta de dados: abre só para leitura e lê o esquema.
-pub fn bancos_da_pasta(pasta: &Path) -> BTreeMap<String, String> {
+/// Erro de leitura da pasta vira um componente `bancos` falhou (não lista vazia silenciosa).
+pub fn bancos_da_pasta(pasta: &Path) -> (BTreeMap<String, String>, Option<Componente>) {
     let mut v = BTreeMap::new();
     let Ok(ls) = std::fs::read_dir(pasta) else {
-        return v;
+        return (
+            v,
+            Some(Componente::com_detalhe(
+                "bancos",
+                EstadoComponente::Falhou,
+                "não foi possível ler a pasta de dados",
+            )),
+        );
     };
     for e in ls.flatten() {
         let p = e.path();
@@ -68,10 +80,10 @@ pub fn bancos_da_pasta(pasta: &Path) -> BTreeMap<String, String> {
             })
         })
         .map(|_| "ok".to_string())
-        .unwrap_or_else(|e| format!("erro: {e}"));
+        .unwrap_or_else(|e| format!("erro: {}", sem_dados(&e.to_string())));
         v.insert(nome, estado);
     }
-    v
+    (v, None)
 }
 
 #[derive(Clone)]
@@ -82,25 +94,101 @@ struct Estado {
 /// Idade máxima do marcador do backup antes de virar alerta.
 pub const BACKUP_IDADE_MAXIMA_DIAS: i64 = 8;
 
-/// 63.18: situação de cada verificação que grava marcador.
-pub fn verificacoes(pasta: &Path, agora: chrono::DateTime<chrono::Utc>) -> Value {
-    let c = zylos_sentinel::marcador::checar(
-        &crate::backup::pasta_marcadores(pasta),
-        crate::backup::VERIFICACAO_BACKUP,
-        std::time::Duration::from_secs(BACKUP_IDADE_MAXIMA_DIAS as u64 * 86_400),
-        agora,
+/// 63.18: nome da verificação dos recibos de saída.
+pub const RECIBOS_SAIDA: &str = "recibos_saida";
+/// 63.18: nome da verificação da sentinela.
+pub const SENTINELA: &str = "sentinela";
+/// 63.18: nome da verificação da fila de PRs.
+pub const FILA_PRS: &str = "fila_prs";
+/// 63.18: nome da verificação da limpeza de memória.
+pub const LIMPEZA_MEMORIA: &str = "limpeza_memoria";
+
+/// 63.18: grava o marcador de uma verificação na pasta de marcadores da casa.
+pub fn anotar_verificacao(nome: &str, estado: zylos_sentinel::marcador::Estado) {
+    let casa = zylos_pensar::casa_zylos(&|n| std::env::var(n).ok());
+    if let Err(e) =
+        zylos_sentinel::marcador::gravar(&crate::backup::pasta_marcadores(&casa), nome, estado)
+    {
+        tracing::warn!(nome, erro = %e, "não foi possível gravar o marcador da verificação");
+    }
+}
+
+/// 63.18: situação de cada verificação ligada que grava marcador.
+pub fn verificacoes(
+    pasta: &Path,
+    agora: chrono::DateTime<chrono::Utc>,
+) -> BTreeMap<String, HealthCheck> {
+    let marcadores = crate::backup::pasta_marcadores(pasta);
+    let mut saida = BTreeMap::new();
+    let checar = |nome: &str, idade_maxima: Duration| {
+        zylos_sentinel::marcador::checar(&marcadores, nome, idade_maxima, agora)
+    };
+    saida.insert(
+        crate::backup::VERIFICACAO_BACKUP.to_string(),
+        checar(
+            crate::backup::VERIFICACAO_BACKUP,
+            Duration::from_secs(BACKUP_IDADE_MAXIMA_DIAS as u64 * 86_400),
+        ),
     );
-    json!({ crate::backup::VERIFICACAO_BACKUP: c })
+    saida.insert(
+        RECIBOS_SAIDA.to_string(),
+        checar(RECIBOS_SAIDA, Duration::from_secs(15 * 60)),
+    );
+    saida.insert(
+        SENTINELA.to_string(),
+        checar(SENTINELA, Duration::from_secs(15 * 60)),
+    );
+    if crate::limpeza_memoria::ligada() {
+        saida.insert(
+            LIMPEZA_MEMORIA.to_string(),
+            checar(LIMPEZA_MEMORIA, Duration::from_secs(3 * 86_400)),
+        );
+    }
+    if let Some(intervalo) = crate::prs_api::intervalo_automatico() {
+        saida.insert(
+            FILA_PRS.to_string(),
+            checar(FILA_PRS, intervalo * 3 + Duration::from_secs(2 * 3_600)),
+        );
+    }
+    saida
+}
+
+fn estado_da_verificacao(severidade: Severity) -> EstadoComponente {
+    match severidade {
+        Severity::Healthy => EstadoComponente::Ok,
+        Severity::Warning => EstadoComponente::Degradado,
+        Severity::Critical => EstadoComponente::Falhou,
+    }
 }
 
 /// A trava fica na rota (`so_admin_da_instalacao`); a identidade aqui só confirma que há login.
+/// Ok com ao menos um executor disponível; todos fora é degradado; sem dado, desconhecido.
+fn estado_executores(diagnostico: &Value) -> EstadoComponente {
+    let disponiveis: Vec<bool> = diagnostico["executores"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|e| e["disponivel"].as_bool())
+        .collect();
+    if disponiveis.is_empty() {
+        EstadoComponente::Desconhecido
+    } else if disponiveis.contains(&true) {
+        EstadoComponente::Ok
+    } else {
+        EstadoComponente::Degradado
+    }
+}
+
 async fn detalhada(_quem: crate::identidade::Identidade, State(st): State<Estado>) -> Json<Value> {
     let amb = |n: &str| std::env::var(n).ok();
     let pasta = zylos_pensar::casa_zylos(&amb);
     let p = pasta.clone();
-    let bancos = tokio::task::spawn_blocking(move || bancos_da_pasta(&p))
+    let (bancos, bancos_erro) = tokio::task::spawn_blocking(move || bancos_da_pasta(&p))
         .await
-        .unwrap_or_default();
+        .unwrap_or_else(|_| {
+            let sem_dado = Componente::novo("bancos", EstadoComponente::Desconhecido);
+            (BTreeMap::new(), Some(sem_dado))
+        });
     let op = zylos_ferramentas::codigo::OpcoesCodigo::do_ambiente(&amb);
     let executores = zylos_ferramentas::codigo::diagnostico(&op).await;
     let cfg = zylos_pensar::Config::de(&amb);
@@ -115,6 +203,62 @@ async fn detalhada(_quem: crate::identidade::Identidade, State(st): State<Estado
     let verificacoes = tokio::task::spawn_blocking(move || verificacoes(&p, chrono::Utc::now()))
         .await
         .unwrap_or_default();
+    let mut componentes: Vec<Componente> = Vec::new();
+    if let Some(c) = bancos_erro {
+        componentes.push(c);
+    }
+    for (nome, estado) in &bancos {
+        let est = if estado == "ok" {
+            EstadoComponente::Ok
+        } else {
+            EstadoComponente::Falhou
+        };
+        componentes.push(Componente::com_detalhe(
+            format!("banco:{nome}"),
+            est,
+            estado.clone(),
+        ));
+    }
+    // aprovacoes: falhou se a lista não pôde ser lida.
+    componentes.push(match pendentes {
+        Some(_) => Componente::novo("aprovacoes", EstadoComponente::Ok),
+        None => Componente::com_detalhe(
+            "aprovacoes",
+            EstadoComponente::Falhou,
+            "não foi possível ler as aprovações pendentes",
+        ),
+    });
+    // vigia: degradado se houve travamento; sem vigia no ar, desconhecido.
+    let vigia = vigia_json();
+    componentes.push(Componente::novo(
+        "vigia",
+        match vigia.get("travamentos").and_then(Value::as_u64) {
+            Some(0) => EstadoComponente::Ok,
+            Some(_) => EstadoComponente::Degradado,
+            None => EstadoComponente::Desconhecido,
+        },
+    ));
+    // cérebro (F39.20): o módulo que caiu fica degradado; os outros seguem.
+    let quedas = zylos_agente::degradacao::quedas();
+    if quedas.is_empty() {
+        componentes.push(Componente::novo("cerebro", EstadoComponente::Ok));
+    }
+    for q in quedas {
+        componentes.push(Componente::com_detalhe(
+            format!("cerebro:{}", q.modulo),
+            EstadoComponente::Degradado,
+            q.motivo,
+        ));
+    }
+    // 63.18: uma componente por verificação, conforme verificacoes.
+    for (nome, v) in &verificacoes {
+        componentes.push(Componente::novo(nome, estado_da_verificacao(v.severity)));
+    }
+    componentes.push(Componente::novo(
+        "executores",
+        estado_executores(&executores),
+    ));
+    let geral = honesto::geral(&componentes);
     Json(json!({
         "versao": env!("CARGO_PKG_VERSION"),
         "uptime_s": INICIO.get().map(|i| i.elapsed().as_secs()),
@@ -123,8 +267,10 @@ async fn detalhada(_quem: crate::identidade::Identidade, State(st): State<Estado
         "executores": executores,
         "provedores_configurados": provedores,
         "pendentes_aprovacao": pendentes,
-        "vigia": vigia_json(),
+        "vigia": vigia,
         "verificacoes": verificacoes,
+        "geral": geral,
+        "componentes": componentes,
     }))
 }
 
@@ -156,9 +302,54 @@ mod testes {
         )
         .unwrap();
         std::fs::write(d.path().join("notas.txt"), b"x").unwrap();
-        let b = bancos_da_pasta(d.path());
+        let (b, erro) = bancos_da_pasta(d.path());
         assert_eq!(b.len(), 2, "{b:?}");
         assert_eq!(b["bom.db"], "ok");
         assert!(b["quebrado.db"].starts_with("erro"), "{b:?}");
+        assert!(erro.is_none());
+    }
+
+    #[test]
+    fn pasta_inexistente_vira_componente_bancos_falhou() {
+        let d = tempfile::tempdir().unwrap();
+        let (b, erro) = bancos_da_pasta(&d.path().join("nao-existe"));
+        assert!(b.is_empty());
+        let c = erro.expect("pasta ilegível deve virar componente");
+        assert_eq!(c.nome, "bancos");
+        assert_eq!(c.estado, EstadoComponente::Falhou);
+    }
+
+    #[test]
+    fn executores_so_ficam_ok_com_um_disponivel() {
+        let com = |v: Value| estado_executores(&json!({ "executores": v }));
+        let item = |d: bool| json!({"nome": "x", "disponivel": d});
+        assert_eq!(com(json!([item(false), item(true)])), EstadoComponente::Ok);
+        assert_eq!(com(json!([item(false)])), EstadoComponente::Degradado);
+        assert_eq!(com(json!([])), EstadoComponente::Desconhecido);
+        assert_eq!(
+            estado_executores(&Value::Null),
+            EstadoComponente::Desconhecido
+        );
+    }
+
+    #[test]
+    fn verificacao_que_parou_vira_alerta() {
+        let d = tempfile::tempdir().unwrap();
+        zylos_sentinel::marcador::gravar(
+            &crate::backup::pasta_marcadores(d.path()),
+            RECIBOS_SAIDA,
+            zylos_sentinel::marcador::Estado::Verificou { ok: true },
+        )
+        .unwrap();
+        let agora = chrono::Utc::now();
+        let v = verificacoes(d.path(), agora);
+        assert_eq!(v["recibos_saida"].severity, Severity::Healthy);
+        assert_eq!(v["sentinela"].reason, "marcador_ausente");
+        let v = verificacoes(d.path(), agora + chrono::Duration::minutes(16));
+        assert_eq!(v["recibos_saida"].reason, "verificacao_parou");
+        assert_eq!(
+            estado_da_verificacao(v["recibos_saida"].severity),
+            EstadoComponente::Falhou
+        );
     }
 }

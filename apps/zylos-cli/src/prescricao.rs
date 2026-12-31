@@ -26,9 +26,13 @@ pub fn rodar(a: ArgsPrescricao, json: bool) -> anyhow::Result<()> {
         for r in regras() {
             let prazo = match r.prazo {
                 Prazo::Anos(n) => format!("{n} ano(s)"),
+                Prazo::Meses(n) => format!("{n} meses"),
                 Prazo::Dias(n) => format!("{n} dias"),
             };
-            println!("{}: {} — {prazo}, {}", r.id, r.nome, r.artigo);
+            println!(
+                "{}: {} — {prazo}, {}; conta {}",
+                r.id, r.nome, r.artigo, r.conta_de
+            );
         }
         return Ok(());
     };

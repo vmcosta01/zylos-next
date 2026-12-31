@@ -45,6 +45,11 @@ pub struct Veredito {
 }
 
 impl Veredito {
+    /// Não pode sair: algo impróprio num repositório público, ou uma chave em qualquer um.
+    pub fn barra(&self) -> bool {
+        self.recusar || self.achados.iter().any(|a| a.tipo == Tipo::Segredo)
+    }
+
     pub fn relatorio(&self) -> String {
         let mut out = String::new();
         for a in &self.achados {
@@ -396,6 +401,25 @@ pub fn varrer_texto(arquivo: &str, texto: &str) -> Vec<Achado> {
             });
         }
     }
+    achados
+}
+
+/// Varre o conteúdo de um arquivo. Num binário, olha os trechos legíveis, um por linha: o
+/// compilador guarda no `.wasm` o caminho das bibliotecas, com o nome da pessoa no meio. E-mail não
+/// conta ali, porque as interfaces do componente têm a mesma cara (`zylos:skill/host@1.0.0`)
+/// e bytes soltos também (`Mx7@…` num plugin que já está no repositório).
+pub fn varrer_bytes(arquivo: &str, bytes: &[u8]) -> Vec<Achado> {
+    if let Ok(texto) = std::str::from_utf8(bytes) {
+        return varrer_texto(arquivo, texto);
+    }
+    let legivel = bytes
+        .split(|b| !(b' '..=b'~').contains(b))
+        .filter(|trecho| trecho.len() >= 8)
+        .map(String::from_utf8_lossy)
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut achados = varrer_texto(arquivo, &legivel);
+    achados.retain(|a| a.tipo != Tipo::Email);
     achados
 }
 
@@ -888,6 +912,16 @@ mod tests {
         assert_eq!(achados[0].linha, 6);
         assert_eq!(achados[0].arquivo, "arquivo.txt");
         assert_eq!(achados[0].commit, "abc123");
+    }
+
+    #[test]
+    fn binario_ignora_email_e_barra_o_resto() {
+        let tipos = |meio: &[u8]| -> Vec<Tipo> {
+            let b = [b"\0asm\xff\0".as_slice(), meio, b"\0\xfe"].concat();
+            varrer_bytes("x.wasm", &b).iter().map(|a| a.tipo).collect()
+        };
+        assert!(tipos(b"zylos:skill/host@0.1.0-http").is_empty());
+        assert_eq!(tipos(b"/home/fulana/.cargo/x"), [Tipo::CaminhoPessoal]);
     }
 
     #[test]

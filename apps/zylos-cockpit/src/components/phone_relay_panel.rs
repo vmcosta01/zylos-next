@@ -43,6 +43,24 @@ pub struct PairedDevice {
     /// Número de conferência (só pendente).
     #[serde(default)]
     pub conferencia: Option<String>,
+    /// O app está aberto e ligado a este PC agora.
+    #[serde(default)]
+    pub online: bool,
+    /// Controle ligado no próprio celular.
+    #[serde(default)]
+    pub controle_ligado: bool,
+    /// Este PC deixa os bots usarem o celular.
+    #[serde(default)]
+    pub controle_permitido: bool,
+    /// Aprovações travadas por PIN errado no celular.
+    #[serde(default)]
+    pub travado: bool,
+    /// Já conectou de um endereço da internet: a porta do celular pode estar exposta.
+    #[serde(default)]
+    pub origem_publica: bool,
+    /// O que o celular pode fazer no zylos: `leitor`, `aprovador` ou `operador`.
+    #[serde(default)]
+    pub papel: String,
 }
 
 fn estado_ativo() -> String {
@@ -93,9 +111,30 @@ pub struct EstadoPorta {
     pub enderecos: Vec<String>,
     #[serde(default)]
     pub erro: Option<String>,
+    /// SHA-256 do certificado, em hexadecimal.
+    #[serde(default)]
+    pub impressao: Option<String>,
+    #[serde(default)]
+    pub fora: bool,
+    #[serde(default)]
+    pub erro_fora: Option<String>,
 }
 
 impl EstadoPorta {
+    /// Igual ao que o app do celular mostra antes de enviar um código digitado:
+    /// 20 dígitos em grupos de 4.
+    pub fn impressao_curta(&self) -> Option<String> {
+        let letras: Vec<char> = self
+            .impressao
+            .as_ref()?
+            .to_ascii_uppercase()
+            .chars()
+            .take(20)
+            .collect();
+        let grupos: Vec<String> = letras.chunks(4).map(String::from_iter).collect();
+        Some(grupos.join("-"))
+    }
+
     /// Por que o botão Parear está desabilitado; `None` quando pode parear.
     pub fn motivo_sem_parear(&self) -> Option<String> {
         if self.ligada {
@@ -114,7 +153,8 @@ impl EstadoPorta {
             .rsplit_once(':')
             .map(|(h, _)| h.trim_matches(|c| c == '[' || c == ']'))
             .unwrap_or(primeiro);
-        Some(format!("Acesso ligado em {ip}"))
+        let fora = if self.fora { " e fora de casa" } else { "" };
+        Some(format!("Acesso ligado em {ip}{fora}"))
     }
 }
 
@@ -143,10 +183,18 @@ fn now_secs() -> u64 {
     (js_sys::Date::now() / 1000.0) as u64
 }
 
-/// Chave "Permitir acesso do celular" (só no desktop): reinicia o gateway embutido.
+/// Uma chave de preferência do desktop: reinicia o gateway embutido ao mudar.
 #[component]
-pub fn ChaveDoCelular() -> impl IntoView {
-    let ligada = RwSignal::new(false);
+fn Chave(
+    nome: &'static str,
+    campo_config: &'static str,
+    comando: &'static str,
+    teste: &'static str,
+    ligada: RwSignal<bool>,
+    /// A chave só pode ser mexida com esta outra ligada.
+    #[prop(optional)]
+    depende_de: Option<RwSignal<bool>>,
+) -> impl IntoView {
     let ocupado = RwSignal::new(false);
     let msg = RwSignal::new(None::<String>);
     spawn_local(async move {
@@ -154,7 +202,7 @@ pub fn ChaveDoCelular() -> impl IntoView {
             crate::nativo::invocar::<serde_json::Value>("config_desktop", serde_json::json!({}))
                 .await
         {
-            ligada.set(v["config"]["celular"].as_bool().unwrap_or(false));
+            ligada.set(v["config"][campo_config].as_bool().unwrap_or(false));
         }
     });
     let mudar = move |ev: leptos::ev::Event| {
@@ -166,11 +214,7 @@ pub fn ChaveDoCelular() -> impl IntoView {
             "Desligando…".into()
         }));
         spawn_local(async move {
-            match crate::nativo::invocar::<()>(
-                "definir_celular",
-                serde_json::json!({ "ligar": ligar }),
-            )
-            .await
+            match crate::nativo::invocar::<()>(comando, serde_json::json!({ "ligar": ligar })).await
             {
                 Ok(()) => {
                     crate::nativo::esperar_gateway_voltar().await;
@@ -184,17 +228,49 @@ pub fn ChaveDoCelular() -> impl IntoView {
     };
     view! {
         <label style="display:flex;gap:8px;align-items:center;min-height:44px">
-            <input type="checkbox" data-teste="chave-celular" aria-label=crate::t!("Permitir acesso do celular", "Allow phone access")
-                prop:checked=move || ligada.get() disabled=move || ocupado.get() on:change=mudar />
-            {crate::t!("Permitir acesso do celular", "Allow phone access")}
+            <input type="checkbox" data-teste=teste aria-label=nome
+                prop:checked=move || ligada.get()
+                disabled=move || ocupado.get() || depende_de.is_some_and(|d| !d.get())
+                on:change=mudar />
+            {nome}
         </label>
+        {move || msg.get().map(|m| view! { <p role="status" style="margin:0">{m}</p> })}
+    }
+}
+
+/// Chaves "Permitir acesso do celular" e "Usar fora de casa" (só no desktop).
+#[component]
+pub fn ChaveDoCelular() -> impl IntoView {
+    let em_casa = RwSignal::new(false);
+    let fora = RwSignal::new(false);
+    view! {
+        <Chave
+            nome=crate::t!("Permitir acesso do celular", "Allow phone access")
+            campo_config="celular"
+            comando="definir_celular"
+            teste="chave-celular"
+            ligada=em_casa
+        />
         <p style="color:var(--ink-2);margin:0">
             {crate::t!(
-                "Abre a porta 3918 com conexão cifrada só para celulares pareados. Fora de casa, use o Tailscale.",
-                "Opens port 3918 with an encrypted connection for paired phones only. Away from home, use Tailscale."
+                "Abre a porta 3918 com conexão cifrada só para celulares pareados, na rede de casa.",
+                "Opens port 3918 with an encrypted connection for paired phones only, on the home network."
             )}
         </p>
-        {move || msg.get().map(|m| view! { <p role="status" style="margin:0">{m}</p> })}
+        <Chave
+            nome=crate::t!("Usar fora de casa", "Use away from home")
+            campo_config="celular_fora"
+            comando="definir_celular_fora"
+            teste="chave-celular-fora"
+            ligada=fora
+            depende_de=em_casa
+        />
+        <p style="color:var(--ink-2);margin:0">
+            {crate::t!(
+                "Liga o celular ao PC pela internet, sem abrir porta no roteador. A ligação passa cifrada por uma ponte pública do projeto iroh, que vê os endereços de internet e o volume, mas não o conteúdo. Abra o app em casa uma vez depois de ligar.",
+                "Connects the phone to the PC over the internet, without opening a port on the router. The connection is encrypted through a public iroh relay, which sees the internet addresses and the volume, but not the content. Open the app at home once after turning it on."
+            )}
+        </p>
     }
 }
 
@@ -312,6 +388,58 @@ pub fn PhoneRelayPanel() -> impl IntoView {
         });
     };
 
+    let mudar_controle = move |id: String, ev: leptos::ev::Event| {
+        let permitido = event_target_checked(&ev);
+        let chave = event_target::<web_sys::HtmlInputElement>(&ev);
+        spawn_local(async move {
+            match post_json::<_, serde_json::Value>(
+                &format!("{BASE}/devices/{id}/controle"),
+                &serde_json::json!({ "permitido": permitido }),
+            )
+            .await
+            {
+                Ok(_) => reload(),
+                Err(e) => {
+                    chave.set_checked(!permitido);
+                    show_err(e);
+                }
+            }
+        });
+    };
+
+    let mudar_papel = move |id: String, de: String, ev: leptos::ev::Event| {
+        let papel = event_target_value(&ev);
+        let campo = event_target::<web_sys::HtmlSelectElement>(&ev);
+        spawn_local(async move {
+            match post_json::<_, serde_json::Value>(
+                &format!("{BASE}/devices/{id}/papel"),
+                &serde_json::json!({ "papel": papel }),
+            )
+            .await
+            {
+                Ok(_) => reload(),
+                Err(e) => {
+                    campo.set_value(&de);
+                    show_err(e);
+                }
+            }
+        });
+    };
+
+    let destravar = move |id: String| {
+        spawn_local(async move {
+            match post_json::<_, serde_json::Value>(
+                &format!("{BASE}/devices/{id}/destravar"),
+                &serde_json::json!({}),
+            )
+            .await
+            {
+                Ok(_) => reload(),
+                Err(e) => show_err(e),
+            }
+        });
+    };
+
     let trocar = move |_| {
         trocar_confirma.set(false);
         enviando.set(Some("identidade".into()));
@@ -357,6 +485,9 @@ pub fn PhoneRelayPanel() -> impl IntoView {
                 </div>
             })}
             {move || aviso.get().map(|a| view! { <div class="relay-ok" role="status">{a}</div> })}
+            {move || porta.get().erro_fora.map(|e| view! {
+                <p role="status" style="margin:0">{crate::t!("O acesso fora de casa não ligou: ", "Away-from-home access did not turn on: ")}{e}</p>
+            })}
 
             <section class="qr-section">
                 <h3>{crate::t!("Parear um celular", "Pair a phone")}</h3>
@@ -373,6 +504,13 @@ pub fn PhoneRelayPanel() -> impl IntoView {
                                         <p class="qr-hint">
                                             {crate::tf!("Leia com o app zylos no celular ou digite o código — vence em {}:{:02}", "Scan with the zylos app on your phone or type the code — expires in {}:{:02}", left / 60, left % 60)}
                                         </p>
+                                        {porta.get().impressao_curta().map(|i| view! {
+                                            <p class="qr-hint">
+                                                {crate::t!("Ao digitar o código, confira se o celular mostra esta impressão:", "When typing the code, check that the phone shows this fingerprint:")}
+                                                <br/>
+                                                <code data-teste="impressao">{i}</code>
+                                            </p>
+                                        })}
                                     </div>
                                 </div>
                             }.into_any()
@@ -414,7 +552,7 @@ pub fn PhoneRelayPanel() -> impl IntoView {
                 }}
                 <div class="device-list">
                     <For each=move || devices.get()
-                         key=|d| (d.id.clone(), d.estado.clone())
+                         key=|d| (d.id.clone(), d.estado.clone(), d.online, d.controle_ligado, d.controle_permitido, d.travado, d.origem_publica, d.papel.clone())
                          children=move |dev| {
                              let id = dev.id.clone();
                              let last_seen = dev.last_seen;
@@ -448,7 +586,57 @@ pub fn PhoneRelayPanel() -> impl IntoView {
                                          <span class="device-last-seen">
                                              {move || crate::tf!("Última vez: {}", "Last seen: {}", relative_time(last_seen, now.get()))}
                                          </span>
+                                         {(dev.estado == "ativo").then(|| view! {
+                                             <span>{if dev.online {
+                                                 crate::t!("Conectado agora", "Connected now")
+                                             } else {
+                                                 crate::t!("Sem conexão", "Not connected")
+                                             }}</span>
+                                         })}
                                      </div>
+                                     {(dev.estado == "ativo").then(|| {
+                                         let id = dev.id.clone();
+                                         let (id_papel, papel) = (dev.id.clone(), dev.papel.clone());
+                                         view! {
+                                             <label style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;min-height:44px">
+                                                 {crate::t!("Este celular pode", "This phone can")}
+                                                 <select data-teste="papel" on:change=move |ev| mudar_papel(id_papel.clone(), papel.clone(), ev)>
+                                                     {[
+                                                         ("leitor", crate::t!("só ver", "only view")),
+                                                         ("aprovador", crate::t!("ver e aprovar pedidos", "view and approve requests")),
+                                                         ("operador", crate::t!("ver, aprovar e mandar trabalho", "view, approve and send work")),
+                                                     ].map(|(valor, texto)| view! {
+                                                         <option value=valor selected=dev.papel == valor>{texto}</option>
+                                                     }).collect_view()}
+                                                 </select>
+                                             </label>
+                                             <label style="display:flex;gap:8px;align-items:center;min-height:44px">
+                                                 <input type="checkbox" data-teste="controle-permitido"
+                                                     prop:checked=dev.controle_permitido
+                                                     on:change=move |ev| mudar_controle(id.clone(), ev) />
+                                                 {crate::t!("Bots podem usar este celular", "Bots can use this phone")}
+                                             </label>
+                                             <p style="color:var(--ink-2);margin:0">{
+                                                 if dev.controle_permitido && !dev.controle_ligado {
+                                                     crate::t!("Falta ligar o controle na aba Celular do app, no próprio celular.", "Control still has to be turned on in the app's Phone tab, on the phone itself.")
+                                                 } else {
+                                                     crate::t!("Os bots veem a tela e tocam nela. O botão Parar fica no celular.", "Bots see the screen and tap on it. The Stop button is on the phone.")
+                                                 }
+                                             }</p>
+                                         }
+                                     })}
+                                     {dev.origem_publica.then(|| view! {
+                                         <p role="alert">{crate::t!("Este celular já conectou de um endereço da internet. Se a porta do zylos foi aberta no roteador, feche: fora de casa, use uma VPN.", "This phone has connected from an internet address. If the zylos port was opened on the router, close it: away from home, use a VPN.")}</p>
+                                     })}
+                                     {dev.travado.then(|| {
+                                         let id = dev.id.clone();
+                                         view! {
+                                             <p role="status">{crate::t!("Aprovações travadas: o PIN foi errado várias vezes neste celular.", "Approvals locked: the PIN was entered wrong several times on this phone.")}</p>
+                                             <button class="pair-btn" data-teste="destravar" on:click=move |_| destravar(id.clone())>
+                                                 {crate::t!("Destravar", "Unlock")}
+                                             </button>
+                                         }
+                                     })}
                                      <div class="device-actions">
                                          <Show when=move || !mostrar() fallback=move || {
                                              let f = fazer.clone();
@@ -532,6 +720,17 @@ mod tests {
         .unwrap();
         assert!(p.motivo_sem_parear().is_none());
         assert_eq!(p.resumo().unwrap(), "Acesso ligado em 192.168.0.10");
+        // Sem `fora`/`erro_fora` no JSON, os campos novos leem como desligado.
+        assert!(!p.fora);
+        assert_eq!(p.erro_fora, None);
+        let p: EstadoPorta = serde_json::from_str(
+            r#"{"ligada":true,"enderecos":["192.168.0.10:3918"],"fora":true}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            p.resumo().unwrap(),
+            "Acesso ligado em 192.168.0.10 e fora de casa"
+        );
     }
 
     #[test]
@@ -544,6 +743,19 @@ mod tests {
     }
 
     #[test]
+    fn impressao_curta_em_grupos() {
+        let porta = |i: Option<&str>| EstadoPorta {
+            impressao: i.map(str::to_string),
+            ..Default::default()
+        };
+        assert_eq!(
+            porta(Some(&"ab12".repeat(16))).impressao_curta().as_deref(),
+            Some("AB12-AB12-AB12-AB12-AB12")
+        );
+        assert_eq!(porta(None).impressao_curta(), None);
+    }
+
+    #[test]
     fn test_platform_icons() {
         let mut d = PairedDevice {
             id: "x".into(),
@@ -553,6 +765,12 @@ mod tests {
             last_seen: 0,
             estado: "ativo".into(),
             conferencia: None,
+            online: false,
+            controle_ligado: false,
+            controle_permitido: false,
+            travado: false,
+            origem_publica: false,
+            papel: "leitor".into(),
         };
         assert_eq!(d.icon(), "\u{1f4f1}");
         d.platform = "other".into();

@@ -174,20 +174,11 @@ pub fn analisar(html: &str, url: &Url) -> Documento {
     }
 
     let titulo_html = limpo(&doc.select("title").text());
-    let texto_corpo = limpo(&doc.select("body").text());
-    let tem_noscript = doc.select("noscript").exists();
-    let raiz_spa = doc
-        .select("#root, #app, #__next, #__nuxt, [data-reactroot], [ng-app]")
-        .exists();
-    let scripts = doc.select("script[src]").length();
     drop(doc);
 
     let (titulo, markdown) = zylos_ferramentas::web::html_para_markdown(html, url.as_str());
     let palavras = markdown.split_whitespace().count();
-    // Pouco texto e sinal de aplicação de página única (raiz vazia de framework, aviso
-    // <noscript> ou muitos scripts com o corpo quase vazio).
-    let corpo_vazio = texto_corpo.split_whitespace().count() < 50;
-    let precisa_js = palavras < 50 && (raiz_spa || tem_noscript || (scripts >= 3 && corpo_vazio));
+    let precisa_js = zylos_ferramentas::renderizar::precisa_js(html, palavras);
 
     Documento {
         url: url.to_string(),
@@ -231,7 +222,7 @@ pub struct Campo {
 
 impl Campo {
     /// O XPath do campo, se ele for um.
-    fn caminho(&self) -> Option<&str> {
+    pub(crate) fn caminho(&self) -> Option<&str> {
         self.xpath
             .as_deref()
             .or_else(|| eh_xpath(&self.seletor).then_some(self.seletor.as_str()))
@@ -248,6 +239,14 @@ pub struct EsquemaSeletores {
     pub campos: BTreeMap<String, Campo>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub esquema: Option<Value>,
+    /// Quando o site muda e o seletor CSS não acha mais nada, procura o elemento parecido com
+    /// o da última vez e avisa a troca (69.4).
+    #[serde(default = "ligado")]
+    pub adaptativo: bool,
+}
+
+fn ligado() -> bool {
+    true
 }
 
 /// XPath começa com `/`, `./`, `..` ou `(`; CSS nunca começa assim.

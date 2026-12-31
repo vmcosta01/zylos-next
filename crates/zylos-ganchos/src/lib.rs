@@ -349,6 +349,7 @@ impl Ganchos {
     }
 
     /// Troca o teto do fim de turno (testes).
+    #[cfg(test)]
     pub fn com_teto_fim_turno(mut self, d: std::time::Duration) -> Self {
         self.teto_fim_turno = d;
         self
@@ -367,6 +368,7 @@ impl Ganchos {
                         "{}: ganchos não aprovados (não valem); aprove com `zylos-cli ganchos aprovar`",
                         e.fonte
                     ));
+                    avisos.extend(e.erro);
                     continue;
                 }
                 Situacao::Mudou => avisos.push(format!(

@@ -3,6 +3,8 @@
 //! - `grafico.criar`: monta um gráfico Vega-Lite (barras, linhas, área, dispersão ou pizza) a
 //!   partir de linhas JSON, de um CSV no texto ou de um CSV do espaço de trabalho.
 //! - `interface.tabela`: mostra linhas como tabela.
+//! - `interface.tela`: o guia da linguagem das telas ao vivo (F85.8). A tela mesma o agente
+//!   escreve na resposta, para aparecer aos poucos.
 //!
 //! O resultado traz `dados.interface`; o laço do agente repassa como evento `Interface`
 //! (AG-UI `CUSTOM zylos.interface`). Para pedir dados num formulário, use `humano.perguntar`
@@ -13,8 +15,13 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use serde_json::{json, Map, Value};
 
+use zylos_pensar::conversa::Parte;
+
 use crate::arquivos::{raiz, resolver};
 use crate::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
+
+/// A ferramenta que dá o guia das telas ao vivo.
+pub const TELA: &str = "interface.tela";
 
 /// Mais linhas que isto não vão para a tela.
 pub const MAX_LINHAS: usize = 5000;
@@ -364,8 +371,123 @@ impl Ferramenta for Tabela {
     }
 }
 
+pub fn texto(partes: &[Parte]) -> String {
+    let textos = partes.iter().filter_map(|p| match p {
+        Parte::Texto { texto } => Some(texto.as_str()),
+        _ => None,
+    });
+    textos.collect()
+}
+
+/// O que uma `Query` da tela recebe: o JSON do texto da ferramenta. Sem JSON no texto, vão o
+/// texto e, se houver, o estruturado, cada um com o seu nome.
+pub fn para_a_tela(partes: &[Parte], dados: Option<&Value>) -> Value {
+    let texto = texto(partes);
+    match (serde_json::from_str::<Value>(&texto), dados) {
+        (Ok(v @ (Value::Object(_) | Value::Array(_))), _) => v,
+        (_, Some(d)) => json!({ "texto": texto, "dados": d }),
+        _ => json!({ "texto": texto }),
+    }
+}
+
+/// Os campos do que uma `Query` recebe, sem os valores. O agente só vê o texto da ferramenta, e
+/// a tela lê também o estruturado: sem isto, ele teria de adivinhar os nomes.
+pub fn campos_na_tela(partes: &[Parte], dados: Option<&Value>) -> String {
+    const MAXIMO: usize = 1500;
+    let mut campos = String::new();
+    desenhar_campos(&para_a_tela(partes, dados), 0, &mut campos);
+    if let Some((corte, _)) = campos.char_indices().nth(MAXIMO) {
+        campos.truncate(corte);
+        campos.push('…');
+    }
+    format!("Numa Query chega assim: {campos}")
+}
+
+fn desenhar_campos(v: &Value, fundo: usize, s: &mut String) {
+    const FUNDO: usize = 5;
+    const CAMPOS: usize = 30;
+    const NOME: usize = 60;
+    match v {
+        Value::Object(_) | Value::Array(_) if fundo >= FUNDO => s.push('…'),
+        Value::Object(o) => {
+            s.push('{');
+            for (i, (nome, v)) in o.iter().take(CAMPOS).enumerate() {
+                s.push_str(if i > 0 { ", " } else { "" });
+                let simples = nome.chars().all(|c| c.is_alphanumeric() || c == '_');
+                if simples && nome.len() <= NOME {
+                    s.push_str(nome);
+                } else {
+                    let curto: String = nome.chars().take(NOME).collect();
+                    s.push_str(&Value::String(curto).to_string());
+                }
+                s.push_str(": ");
+                desenhar_campos(v, fundo + 1, s);
+            }
+            s.push_str(if o.len() > CAMPOS { ", …}" } else { "}" });
+        }
+        Value::Array(l) => {
+            s.push('[');
+            // Um item pode não ter um campo que o outro tem: vale a soma dos primeiros.
+            let mut soma = Map::new();
+            for (nome, v) in l.iter().take(200).filter_map(Value::as_object).flatten() {
+                let visto = soma.entry(nome).or_insert(Value::Null);
+                if visto.is_null() {
+                    *visto = v.clone();
+                }
+            }
+            if soma.is_empty() {
+                if let Some(v) = l.first() {
+                    desenhar_campos(v, fundo + 1, s);
+                }
+            } else {
+                desenhar_campos(&Value::Object(soma), fundo + 1, s);
+            }
+            s.push(']');
+        }
+        Value::String(_) => s.push_str("texto"),
+        Value::Number(_) => s.push_str("número"),
+        Value::Bool(_) => s.push_str("sim ou não"),
+        Value::Null => s.push_str("nulo"),
+    }
+}
+
+/// O guia só entra na conversa quando o agente vai montar uma tela.
+pub struct Tela {
+    perfil: Perfil,
+}
+
+impl Default for Tela {
+    fn default() -> Self {
+        Tela {
+            perfil: Perfil::novo(
+                TELA,
+                "Mostra como escrever uma tela ao vivo na sua resposta: painel com números, \
+                 tabelas, gráficos, filtros, formulário e botões que chamam as suas ferramentas. \
+                 Leia uma vez antes da primeira tela da conversa. Para uma tabela ou um gráfico \
+                 sozinho, use interface.tabela ou grafico.criar.",
+                json!({"type": "object", "properties": {}, "additionalProperties": false}),
+                Efeito::Leitura,
+            ),
+        }
+    }
+}
+
+#[async_trait]
+impl Ferramenta for Tela {
+    fn perfil(&self) -> &Perfil {
+        &self.perfil
+    }
+    async fn executar(&self, _: Value, _: &Contexto) -> Result<Saida, ErroFerramenta> {
+        Ok(Saida::texto(zylos_telas::catalogo::guia()))
+    }
+}
+
 pub fn todas() -> Vec<Arc<dyn Ferramenta>> {
-    vec![Arc::new(Grafico::default()), Arc::new(Tabela::default())]
+    vec![
+        Arc::new(Grafico::default()),
+        Arc::new(Tabela::default()),
+        Arc::new(Tela::default()),
+    ]
 }
 
 #[cfg(test)]
@@ -427,5 +549,36 @@ mod tests {
         let i = &t.dados.unwrap()["interface"];
         assert_eq!(i["colunas"], json!(["a", "b", "c"]));
         assert_eq!(i["linhas"][1], json!([3, null, 4]));
+    }
+
+    /// Defeito 244: o agente via só o texto e adivinhava os nomes que a tela lê.
+    #[test]
+    fn os_campos_da_tela_saem_sem_os_valores() {
+        let partes = [Parte::texto("contrato.pdf")];
+        let dados = json!({"itens": [
+            {"caminho": "contrato.pdf"},
+            {"caminho": "b.pdf", "bytes": 3, "Data de entrada": null},
+        ]});
+        let campos = campos_na_tela(&partes, Some(&dados));
+        for certo in [
+            "texto: texto",
+            "itens: [{",
+            "caminho: texto",
+            "bytes: número",
+            "\"Data de entrada\": nulo",
+        ] {
+            assert!(campos.contains(certo), "faltou {certo} em {campos}");
+        }
+        assert!(!campos.contains("contrato.pdf"), "{campos}");
+        // Texto que já é JSON vai como está, sem o estruturado.
+        let partes = [Parte::texto(r#"{"valor": 12}"#)];
+        assert_eq!(
+            campos_na_tela(&partes, Some(&dados)),
+            "Numa Query chega assim: {valor: número}"
+        );
+        assert_eq!(
+            para_a_tela(&[Parte::texto("oi")], None),
+            json!({"texto": "oi"})
+        );
     }
 }

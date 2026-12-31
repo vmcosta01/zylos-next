@@ -65,9 +65,11 @@ pub fn ExtraPorChave(#[prop(into)] chave: String) -> impl IntoView {
         };
         set_state.set(HostState::Loading);
         let parent: web_sys::HtmlElement = (*parent).clone();
+        // Lida antes do pedido: quem sai da tela no meio da carga descarta `chave`.
+        let chave = chave.get_value();
         spawn_local(async move {
-            match mount_panel(&chave.get_value(), parent).await {
-                Ok(h) if disposed.get_value() => free(&h),
+            match mount_panel(&chave, parent).await {
+                Ok(h) if disposed.try_get_value() != Some(false) => free(&h),
                 Ok(h) => {
                     handle.set_value(Some(h));
                     set_state.set(HostState::Ready);

@@ -1,5 +1,5 @@
 use crate::leitura::Tempos;
-use crate::medicao::{contexto_de_agente, enviar_corpo, Alvo};
+use crate::medicao::{contexto_de_agente, enviar_corpo, Alvo, Ligacao};
 use serde::{Deserialize, Serialize};
 use std::fs;
 
@@ -170,8 +170,7 @@ pub fn raiz_do_servidor(endereco: &str) -> String {
     reason = "função interna de passo; cada campo vai para o Passo"
 )]
 async fn enviar_e_registrar(
-    cliente: &zylos_pensar::reqwest::Client,
-    alvo: &Alvo,
+    ligacao: &Ligacao,
     cenario: Cenario,
     conversa: &str,
     pergunta: u32,
@@ -179,8 +178,8 @@ async fn enviar_e_registrar(
     mensagens: &[Mensagem],
     slot: Option<u32>,
 ) -> (Passo, Option<Tempos>) {
-    let corpo = corpo_conversa(alvo, mensagens, 256, slot);
-    match enviar_corpo(cliente, alvo, &corpo).await {
+    let corpo = corpo_conversa(&ligacao.alvo, mensagens, 256, slot);
+    match enviar_corpo(ligacao, &corpo).await {
         Ok((tempos, erro_fluxo)) => {
             let passo = Passo {
                 cenario,
@@ -213,18 +212,9 @@ async fn enviar_e_registrar(
 }
 
 /// Faz uma requisição POST simples e devolve o erro, se houver.
-async fn post_simples(
-    cliente: &zylos_pensar::reqwest::Client,
-    url: &str,
-    alvo: &Alvo,
-    corpo: &serde_json::Value,
-) -> Option<String> {
-    let mut requisicao = cliente.post(url).json(corpo);
-    if let Some(chave) = alvo.chave.as_deref().filter(|c| !c.is_empty()) {
-        requisicao = requisicao.bearer_auth(chave);
-    }
-    match requisicao.send().await {
-        Ok(resposta) => {
+async fn post_simples(ligacao: &Ligacao, url: &str, corpo: &serde_json::Value) -> Option<String> {
+    match ligacao.enviar(url, corpo).await {
+        Ok((_, resposta)) => {
             let estado = resposta.status();
             if estado.is_success() {
                 None
@@ -240,52 +230,35 @@ async fn post_simples(
                 Some(format!("HTTP {estado}: {texto}"))
             }
         }
-        Err(erro) => Some(erro.to_string()),
+        Err(erro) => Some(erro),
     }
 }
 
 /// Roda um cenário e devolve os passos registrados.
 pub async fn rodar(
-    cliente: &zylos_pensar::reqwest::Client,
-    alvo: &Alvo,
+    ligacao: &Ligacao,
     cenario: Cenario,
     contexto_tokens: usize,
     arquivo_slot: &str,
 ) -> Vec<Passo> {
     match cenario {
-        Cenario::A | Cenario::B => rodar_a_b(cliente, alvo, cenario, contexto_tokens).await,
-        Cenario::C => rodar_c(cliente, alvo, contexto_tokens).await,
-        Cenario::DSalvar => rodar_d_salvar(cliente, alvo, contexto_tokens, arquivo_slot).await,
-        Cenario::DRestaurar => {
-            rodar_d_restaurar(cliente, alvo, contexto_tokens, arquivo_slot).await
-        }
+        Cenario::A | Cenario::B => rodar_a_b(ligacao, cenario, contexto_tokens).await,
+        Cenario::C => rodar_c(ligacao, contexto_tokens).await,
+        Cenario::DSalvar => rodar_d_salvar(ligacao, contexto_tokens, arquivo_slot).await,
+        Cenario::DRestaurar => rodar_d_restaurar(ligacao, contexto_tokens, arquivo_slot).await,
         // Dois agentes por padrão; para outro número use `rodar_simultaneas`.
-        Cenario::E => rodar_simultaneas(cliente, alvo, 2, contexto_tokens).await.0,
+        Cenario::E => rodar_simultaneas(ligacao, 2, contexto_tokens).await.0,
     }
 }
 
 /// Roda os cenários A e B: primeira pergunta, depois a segunda com ou sem raciocínio.
-async fn rodar_a_b(
-    cliente: &zylos_pensar::reqwest::Client,
-    alvo: &Alvo,
-    cenario: Cenario,
-    contexto_tokens: usize,
-) -> Vec<Passo> {
+async fn rodar_a_b(ligacao: &Ligacao, cenario: Cenario, contexto_tokens: usize) -> Vec<Passo> {
     let mut passos = Vec::new();
     // Semente própria por cenário: A e B não aproveitam o cache um do outro.
     let semente = if cenario == Cenario::A { "A" } else { "B" };
     let historico = primeira(contexto_tokens, semente);
-    let (passo1, primeira_resposta) = enviar_e_registrar(
-        cliente,
-        alvo,
-        cenario,
-        "X",
-        1,
-        contexto_tokens,
-        &historico,
-        None,
-    )
-    .await;
+    let (passo1, primeira_resposta) =
+        enviar_e_registrar(ligacao, cenario, "X", 1, contexto_tokens, &historico, None).await;
     passos.push(passo1);
     match primeira_resposta {
         Some(tempos) => {
@@ -297,17 +270,9 @@ async fn rodar_a_b(
             };
             historico2.push(Mensagem::assistente(&tempos.texto, raciocinio));
             historico2.push(segunda_pergunta());
-            let (passo2, _) = enviar_e_registrar(
-                cliente,
-                alvo,
-                cenario,
-                "X",
-                2,
-                contexto_tokens,
-                &historico2,
-                None,
-            )
-            .await;
+            let (passo2, _) =
+                enviar_e_registrar(ligacao, cenario, "X", 2, contexto_tokens, &historico2, None)
+                    .await;
             passos.push(passo2);
         }
         None => passos.push(Passo {
@@ -326,11 +291,7 @@ async fn rodar_a_b(
 }
 
 /// Roda o cenário C: conversas X e Y alternando no mesmo motor.
-async fn rodar_c(
-    cliente: &zylos_pensar::reqwest::Client,
-    alvo: &Alvo,
-    contexto_tokens: usize,
-) -> Vec<Passo> {
+async fn rodar_c(ligacao: &Ligacao, contexto_tokens: usize) -> Vec<Passo> {
     let mut passos = Vec::new();
     let mut historicos: std::collections::HashMap<&str, Vec<Mensagem>> =
         std::collections::HashMap::new();
@@ -339,8 +300,7 @@ async fn rodar_c(
     for (conversa, semente) in [("X", "X"), ("Y", "Y")] {
         let historico = primeira(contexto_tokens, semente);
         let (passo, resposta) = enviar_e_registrar(
-            cliente,
-            alvo,
+            ligacao,
             Cenario::C,
             conversa,
             1,
@@ -363,8 +323,7 @@ async fn rodar_c(
                 historico2.push(Mensagem::assistente(&tempos.texto, None));
                 historico2.push(segunda_pergunta());
                 let (passo, _) = enviar_e_registrar(
-                    cliente,
-                    alvo,
+                    ligacao,
                     Cenario::C,
                     conversa,
                     2,
@@ -393,16 +352,14 @@ async fn rodar_c(
 
 /// Roda o cenário D-salvar: envia a primeira pergunta e salva o slot.
 async fn rodar_d_salvar(
-    cliente: &zylos_pensar::reqwest::Client,
-    alvo: &Alvo,
+    ligacao: &Ligacao,
     contexto_tokens: usize,
     arquivo_slot: &str,
 ) -> Vec<Passo> {
     let mut passos = Vec::new();
     let historico = primeira(contexto_tokens, "X");
     let (mut passo, resposta) = enviar_e_registrar(
-        cliente,
-        alvo,
+        ligacao,
         Cenario::DSalvar,
         "X",
         1,
@@ -419,12 +376,11 @@ async fn rodar_d_salvar(
             Ok(texto) => fs::write(&caminho, texto).err().map(|e| e.to_string()),
             Err(e) => Some(e.to_string()),
         };
-        let raiz = raiz_do_servidor(&alvo.endereco);
+        let raiz = raiz_do_servidor(&ligacao.alvo.endereco);
         let url = format!("{}/slots/0?action=save", raiz);
         let erro_post = post_simples(
-            cliente,
+            ligacao,
             &url,
-            alvo,
             &serde_json::json!({ "filename": arquivo_slot }),
         )
         .await;
@@ -441,8 +397,7 @@ async fn rodar_d_salvar(
 
 /// Roda o cenário D-restaurar: restaura o slot salvo e envia a segunda pergunta.
 async fn rodar_d_restaurar(
-    cliente: &zylos_pensar::reqwest::Client,
-    alvo: &Alvo,
+    ligacao: &Ligacao,
     contexto_tokens: usize,
     arquivo_slot: &str,
 ) -> Vec<Passo> {
@@ -481,20 +436,18 @@ async fn rodar_d_restaurar(
             return passos;
         }
     };
-    let raiz = raiz_do_servidor(&alvo.endereco);
+    let raiz = raiz_do_servidor(&ligacao.alvo.endereco);
     let url = format!("{}/slots/0?action=restore", raiz);
     let erro_restore = post_simples(
-        cliente,
+        ligacao,
         &url,
-        alvo,
         &serde_json::json!({ "filename": arquivo_slot }),
     )
     .await;
     let mut historico2 = historico;
     historico2.push(segunda_pergunta());
     let (mut passo, _) = enviar_e_registrar(
-        cliente,
-        alvo,
+        ligacao,
         Cenario::DRestaurar,
         "X",
         2,
@@ -590,8 +543,7 @@ pub fn resumo_markdown(passos: &[Passo]) -> String {
 /// A variante `E` da enum `Cenario` (pedidos ao mesmo tempo) deve ser
 /// acrescentada ao módulo antes de usar esta função.
 pub async fn rodar_simultaneas(
-    cliente: &zylos_pensar::reqwest::Client,
-    alvo: &Alvo,
+    ligacao: &Ligacao,
     n: usize,
     contexto_tokens: usize,
 ) -> (Vec<Passo>, f64) {
@@ -602,11 +554,9 @@ pub async fn rodar_simultaneas(
     for i in 1..=n {
         let semente = format!("agente-{i}");
         let mensagens = primeira(contexto_tokens, &semente);
-        let corpo = corpo_conversa(alvo, &mensagens, 256, Some((i - 1) as u32));
-        let cliente = cliente.clone();
-        let alvo = alvo.clone();
+        let corpo = corpo_conversa(&ligacao.alvo, &mensagens, 256, Some((i - 1) as u32));
         futures.push(async move {
-            let resultado = enviar_corpo(&cliente, &alvo, &corpo).await;
+            let resultado = enviar_corpo(ligacao, &corpo).await;
             (i, resultado)
         });
     }
@@ -661,11 +611,9 @@ pub async fn rodar_simultaneas(
         mensagens.push(Mensagem::usuario(
             "Agora diga em uma frase qual ferramenta vem depois da ferramenta_002.",
         ));
-        let corpo = corpo_conversa(alvo, &mensagens, 256, Some((i - 1) as u32));
-        let cliente = cliente.clone();
-        let alvo = alvo.clone();
+        let corpo = corpo_conversa(&ligacao.alvo, &mensagens, 256, Some((i - 1) as u32));
         futures.push(async move {
-            let resultado = enviar_corpo(&cliente, &alvo, &corpo).await;
+            let resultado = enviar_corpo(ligacao, &corpo).await;
             (i, resultado)
         });
     }
@@ -743,6 +691,8 @@ mod testes {
             endereco: "http://h:8080/v1".to_string(),
             modelo: "modelo-teste".to_string(),
             chave: None,
+            temperatura: 0.0,
+            semente: 7,
         }
     }
 

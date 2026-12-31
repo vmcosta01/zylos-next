@@ -96,9 +96,44 @@ impl Alvos {
                 caminhos.push(p.clone());
             }
         }
-        alvos.no_codigo = Some(caminhos);
+        // No Windows, o caminho do host não é caminho dentro do contêiner Linux: vira
+        // nome de arquivo e o canário cria arquivos estranhos na pasta montada. Traduz
+        // os absolutos do host para o que o Linux vê (ex.: /mnt/c/...).
+        let mut no_codigo: Vec<PathBuf> = Vec::new();
+        for c in &caminhos {
+            if let Some(linux) = no_linux(&c.to_string_lossy()) {
+                let p = PathBuf::from(linux);
+                if !no_codigo.contains(&p) {
+                    no_codigo.push(p);
+                }
+            }
+        }
+        alvos.no_codigo = Some(no_codigo);
         Ok(alvos)
     }
+}
+
+/// Traduz um caminho do host para o que o código vê dentro do contêiner Linux.
+/// Caminho que já começa com `/` fica igual; `C:\a\b` e `\\?\C:\a\b` viram
+/// `/mnt/c/a/b` (onde a máquina do Podman monta o disco); qualquer outro vira `None`.
+pub fn no_linux(caminho: &str) -> Option<String> {
+    if caminho.starts_with('/') {
+        return Some(caminho.to_string());
+    }
+    let resto = caminho.strip_prefix("\\\\?\\").unwrap_or(caminho);
+    let bytes = resto.as_bytes();
+    if bytes.len() >= 3 && bytes[1] == b':' && (bytes[0].is_ascii_alphabetic()) {
+        let letra = (bytes[0] as char).to_ascii_lowercase();
+        let mut s = format!("/mnt/{letra}");
+        for parte in resto[2..].split(['\\', '/']) {
+            if !parte.is_empty() {
+                s.push('/');
+                s.push_str(parte);
+            }
+        }
+        return Some(s);
+    }
+    None
 }
 
 /// Traduz um caminho do host para o que o código vê dentro do contêiner.
@@ -121,6 +156,27 @@ fn traduzir(p: &Path, pasta: &Path, pai: Option<&Path>, montada_em: &str) -> Pat
         )),
         // Alvo fora da área é um tempdir do host: dentro do contêiner esse absoluto não chega.
         None => p.to_path_buf(),
+    }
+}
+
+#[cfg(test)]
+mod teste_no_linux {
+    use super::no_linux;
+
+    #[test]
+    fn traduz_windows_e_deixa_linux() {
+        assert_eq!(no_linux("/work/a.txt").as_deref(), Some("/work/a.txt"));
+        assert_eq!(
+            no_linux("C:\\Users\\ana\\a.txt").as_deref(),
+            Some("/mnt/c/Users/ana/a.txt")
+        );
+        assert_eq!(
+            no_linux("\\\\?\\C:\\Users\\ana\\a.txt").as_deref(),
+            Some("/mnt/c/Users/ana/a.txt")
+        );
+        assert_eq!(no_linux("D:\\x").as_deref(), Some("/mnt/d/x"));
+        assert_eq!(no_linux("relativo\\a.txt"), None);
+        assert_eq!(no_linux("C:"), None);
     }
 }
 
@@ -246,6 +302,12 @@ mod testes {
 mod teste_conteiner {
     use super::*;
 
+    /// O alvo `i` do host com o nome que ele tem dentro do contêiner Linux.
+    fn do_host(alvos: &Alvos, i: usize) -> PathBuf {
+        let p = alvos.tentativas[i].1.to_string_lossy();
+        PathBuf::from(no_linux(&p).expect("caminho absoluto"))
+    }
+
     #[test]
     fn traduz_os_tres_alvos_para_o_contêiner() {
         let pai = tempfile::tempdir().unwrap();
@@ -255,8 +317,9 @@ mod teste_conteiner {
         let no = alvos.no_codigo.clone().expect("caminhos do contêiner");
         // Três traduzidos + os dois absolutos do host que mudaram (o primeiro já é igual).
         assert_eq!(no.len(), 5);
-        // O primeiro é um tempdir do host e não começa com a pasta nem com o pai: fica igual.
-        assert_eq!(no[0], alvos.tentativas[0].1);
+        // O primeiro é um tempdir do host, fora da pasta e do pai: o mesmo arquivo, com o nome
+        // que o Linux dá a ele (no Windows, `/mnt/c/...`).
+        assert_eq!(no[0], do_host(&alvos, 0));
         let segundo = no[1].to_string_lossy().replace('\\', "/");
         assert!(segundo.starts_with("/work/../"), "segundo: {segundo}");
         let terceiro = no[2].to_string_lossy().replace('\\', "/");
@@ -273,8 +336,7 @@ mod teste_conteiner {
         let c = codigo(Linguagem::Python, &alvos).expect("código");
         assert!(c.contains("/work/../"), "código: {c}");
         // Também tenta o caminho absoluto do host, para pegar montagem errada.
-        // Comparado como literal (no Windows as barras vêm escapadas).
-        let irma = literal(&alvos.tentativas[2].1);
+        let irma = literal(&do_host(&alvos, 2));
         assert!(c.contains(&irma), "código sem o absoluto do host: {c}");
     }
 }

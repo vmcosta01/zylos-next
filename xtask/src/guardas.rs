@@ -7,7 +7,8 @@
 //! (nenhum teste notou: a guarda não está protegida) ou inválida (a mutação não compila).
 //! O arquivo original volta sempre, mesmo se o teste falhar no meio, e a volta é provada por
 //! hash; uma cópia em `target/guardas-salvas` restaura numa próxima rodada se esta for
-//! interrompida (63.16). Com `teste = "nome"`, só conta como pega se ESSE teste ficar vermelho.
+//! interrompida (63.16). Só conta como pega se ficar vermelho o teste que o catálogo diz em
+//! `teste`; sem `teste`, a guarda precisa dizer em `redundante` qual checagem a cobre.
 //! Roda no CI noturno.
 //! É a skill `mordida-protocol` virando checagem.
 
@@ -33,8 +34,8 @@ struct Guarda {
     antes: String,
     depois: String,
     porque: String,
-    /// 63.16: o teste que tem de ficar vermelho com esta mutação (parte do nome). Sem ele,
-    /// qualquer teste vermelho conta; com ele, vermelho em outro teste é "outra asserção".
+    /// 63.16: o teste que tem de ficar vermelho com esta mutação. Vermelho em outro teste é
+    /// "outra asserção". Só a guarda `redundante` pode ficar sem ele (278).
     #[serde(default)]
     teste: Option<String>,
     /// 63.16: a guarda é sombra de outra checagem (diz qual). A mutação ainda roda, mas
@@ -64,7 +65,7 @@ impl Veredito {
 enum Resultado {
     Verde,
     Vermelho(String),
-    NaoCompilou,
+    NaoCompilou(String),
 }
 
 pub fn rodar(mut args: Vec<String>) -> Result<()> {
@@ -112,8 +113,16 @@ pub fn rodar(mut args: Vec<String>) -> Result<()> {
     crates.sort();
     crates.dedup();
     for c in &crates {
-        if !matches!(testar(&raiz, c)?, Resultado::Verde) {
-            bail!("os testes de {c} já falham sem mutação: conserte antes de medir as guardas");
+        match testar(&raiz, c)? {
+            Resultado::Verde => {}
+            Resultado::Vermelho(saida) => {
+                eprintln!("{}", falhas(&saida));
+                bail!("os testes de {c} já falham sem mutação: conserte antes de medir as guardas");
+            }
+            Resultado::NaoCompilou(erro) => {
+                eprintln!("{erro}");
+                bail!("{c} não compila sem mutação: conserte antes de medir as guardas");
+            }
         }
     }
     let mut resultados = Vec::new();
@@ -208,6 +217,12 @@ fn conferir(raiz: &Path, guardas: &[Guarda]) -> Vec<String> {
                 g.nome
             ));
         }
+        if g.teste.is_none() && g.redundante.is_none() {
+            problemas.push(format!(
+                "`{}`: falta `teste`, o que tem de ficar vermelho com a mutação (63.16)",
+                g.nome
+            ));
+        }
         if let Some(t) = &g.teste {
             if !teste_existe(raiz, &g.arquivo, t) {
                 problemas.push(format!(
@@ -250,22 +265,47 @@ fn pacote(arquivo: &str) -> Result<String> {
     }
 }
 
-/// Roda os testes do crate (sem `-q`, para a lista de testes vermelhos sair no stdout).
+/// Roda todos os testes do crate, sem parar no primeiro arquivo vermelho: o teste do catálogo pode
+/// estar no seguinte. Sem `-q`, para a lista de testes vermelhos sair no stdout.
 fn testar(raiz: &Path, pacote: &str) -> Result<Resultado> {
     let saida = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
-        .args(["test", "-p", pacote])
+        .args(["test", "--no-fail-fast", "-p", pacote])
         .current_dir(raiz)
         .output()
         .with_context(|| format!("rodar cargo test -p {pacote}"))?;
     if saida.status.success() {
         return Ok(Resultado::Verde);
     }
-    let erro = String::from_utf8_lossy(&saida.stderr);
+    let erro = String::from_utf8_lossy(&saida.stderr).into_owned();
     Ok(if erro.contains("could not compile") {
-        Resultado::NaoCompilou
+        Resultado::NaoCompilou(erro)
     } else {
-        Resultado::Vermelho(String::from_utf8_lossy(&saida.stdout).into_owned())
+        // O motivo de um binário que caiu (sinal, memória) só sai no stderr.
+        let fim: Vec<&str> = erro.lines().rev().take(20).collect();
+        let mut texto = String::from_utf8_lossy(&saida.stdout).into_owned();
+        for l in fim.iter().rev() {
+            texto.push_str(l);
+            texto.push('\n');
+        }
+        Resultado::Vermelho(texto)
     })
+}
+
+/// As linhas que dizem o que falhou: os testes vermelhos e tudo depois do primeiro `failures:`.
+/// Sem nenhuma (o binário caiu no meio), o fim da saída.
+fn falhas(saida: &str) -> String {
+    let linhas: Vec<&str> = saida.lines().collect();
+    let corte = linhas
+        .iter()
+        .position(|l| l.trim() == "failures:")
+        .unwrap_or(linhas.len().saturating_sub(40));
+    linhas
+        .iter()
+        .enumerate()
+        .filter(|(i, l)| *i >= corte || l.trim_end().ends_with("... FAILED"))
+        .map(|(_, l)| *l)
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// O teste `nome` aparece como vermelho na saída do libtest (`test a::b::nome ... FAILED`)?
@@ -392,7 +432,7 @@ fn mutar_e_testar(raiz: &Path, g: &Guarda) -> Result<Veredito> {
             _ => Veredito::Pega,
         },
         Resultado::Verde => Veredito::Morta,
-        Resultado::NaoCompilou => Veredito::Invalida,
+        Resultado::NaoCompilou(_) => Veredito::Invalida,
     })
 }
 
@@ -443,8 +483,18 @@ mod testes {
             depois: "false".into(),
             porque: "x".into(),
             teste: None,
-            redundante: None,
+            redundante: Some("outra checagem".into()),
         }
+    }
+
+    #[test]
+    fn falhas_mostra_o_nome_do_teste_vermelho() {
+        let saida = "running 2 tests\ntest a::boa ... ok\ntest a::ruim ... FAILED\n\n\
+                     failures:\n\n---- a::ruim stdout ----\npanicked: motivo\n";
+        let f = falhas(saida);
+        assert!(f.contains("test a::ruim ... FAILED"), "{f}");
+        assert!(f.contains("panicked: motivo"), "{f}");
+        assert!(!f.contains("a::boa"), "{f}");
     }
 
     #[test]
@@ -470,6 +520,19 @@ mod testes {
         assert!(p[1].contains("2 vezes"));
         assert!(p[2].contains("sumiu"));
         assert!(p[3].contains("crates/<crate>"));
+    }
+
+    /// Defeito 278: sem dizer o teste, qualquer vermelho contava como prova da guarda.
+    #[test]
+    fn guarda_sem_teste_nem_explicacao_reprova() {
+        let d = tempfile::tempdir().unwrap();
+        fs::create_dir_all(d.path().join("crates/c/src")).unwrap();
+        fs::write(d.path().join("crates/c/src/lib.rs"), "if a {}\n").unwrap();
+        let mut guarda = g("um", "crates/c/src/lib.rs", "if a {");
+        guarda.redundante = None;
+        let p = conferir(d.path(), &[guarda]);
+        assert_eq!(p.len(), 1, "{p:?}");
+        assert!(p[0].contains("falta `teste`"));
     }
 
     #[test]

@@ -24,7 +24,8 @@ fn arquivos(dir: &Path, saida: &mut Vec<PathBuf>) {
         if p.is_dir() {
             if matches!(
                 nome.as_str(),
-                "target" | ".git" | "node_modules" | "dist" | "arquivo"
+                // `.tauri` e `gen` o Tauri gera na compilação; o git os ignora.
+                "target" | ".git" | "node_modules" | "dist" | "arquivo" | ".tauri" | "gen"
             ) {
                 continue;
             }
@@ -87,10 +88,9 @@ fn sem_simulacao_escondida() {
             continue;
         }
         let texto = std::fs::read_to_string(&p).unwrap_or_default();
-        for linha in texto.lines() {
-            if linha.trim_start().starts_with("#[cfg(test)]") {
-                break;
-            }
+        // Só o módulo de testes fecha o arquivo; `#[cfg(test)]` num item solto não.
+        let codigo = texto.split("\n#[cfg(test)]\nmod ").next().unwrap_or("");
+        for linha in codigo.lines() {
             if linha.contains("// SIMULADO:") || linha.contains("SIMULADO(teste):") {
                 continue;
             }
@@ -227,8 +227,16 @@ const NAO_RUST_PERMITIDO: &[(&str, &str)] = &[
         "comparação com o agente de celular de referência, que é em Python (exceção c, 29.D4)",
     ),
     (
+        "apps/zylos-extensao/estatico/",
+        "até 150 linhas de JavaScript à mão que só carregam o painel em Rust e repassam avisos do navegador, F87 (exceção aprovada junto com a fase, PLANO-100)",
+    ),
+    (
         "crates/zylos-assimilator/tests/fixtures/",
         "skills de origem que o assimilador converte para Rust nos testes, dados de entrada (F33 trilha B, #106)",
+    ),
+    (
+        "crates/zylos-ferramentas/src/criacao/blender_epilogo.py",
+        "roteiro que o Blender roda no fim da cena para exportar o modelo e fotografar; o Blender só aceita Python e o zylos só o entrega (F93, #655; exceção aprovada pelo Victor em 30/12)",
     ),
 ];
 
@@ -268,5 +276,45 @@ fn tudo_em_rust() {
     assert!(
         sobrando.is_empty(),
         "exceções que não existem mais (apague de NAO_RUST_PERMITIDO): {sobrando:?}"
+    );
+}
+
+/// ADR-F29-1 e ADR-F29-12: Kotlin só onde o Android não aceita outra coisa, arquivo por
+/// arquivo. Decisão (travas, PIN, rede) nunca vai para lá.
+const KOTLIN_PERMITIDO: &str =
+    "apps/zylos-celular/plugin-acessibilidade/android/src/main/java/dev/zylos/celular/";
+const KOTLIN_ARQUIVOS: [&str; 5] = [
+    "Plugin.kt",
+    "ServicoAcessibilidade.kt",
+    "ServicoPrimeiroPlano.kt",
+    "Teclado.kt",
+    "Botao.kt",
+];
+
+#[test]
+fn so_kotlin_permitido() {
+    let mut todos = Vec::new();
+    arquivos(&raiz(), &mut todos);
+    let mut fora = Vec::new();
+    let mut achados = std::collections::BTreeSet::new();
+    for rel in todos.iter().map(|p| relativo(p)) {
+        if !matches!(rel.rsplit('.').next(), Some("kt" | "java" | "swift")) {
+            continue;
+        }
+        match rel
+            .strip_prefix(KOTLIN_PERMITIDO)
+            .filter(|n| KOTLIN_ARQUIVOS.contains(n))
+        {
+            Some(n) => {
+                achados.insert(n.to_string());
+            }
+            None => fora.push(rel),
+        }
+    }
+    assert!(fora.is_empty(), "código nativo fora da exceção: {fora:?}");
+    assert_eq!(
+        achados.len(),
+        KOTLIN_ARQUIVOS.len(),
+        "exceção que não existe mais (apague de KOTLIN_ARQUIVOS); achei {achados:?}"
     );
 }

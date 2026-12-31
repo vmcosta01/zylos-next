@@ -267,7 +267,7 @@ async fn soar_de_ponta_a_ponta() {
     let (_, v) = pedir(app, Method::GET, "/api/v1/soar/playbooks", None).await;
     assert_eq!(v["playbooks"], json!([]));
     let (_, v) = pedir(app, Method::GET, "/api/v1/soar/modelos", None).await;
-    assert_eq!(v["modelos"].as_array().unwrap().len(), 3);
+    assert_eq!(v["modelos"].as_array().unwrap().len(), 4);
 
     // --- 21.2: webhook com assinatura certa e errada -------------------------------------
     let segredo = origem(app, "monitor").await;
@@ -475,6 +475,8 @@ async fn soar_de_ponta_a_ponta() {
             dono: None,
             instante: chrono::Utc::now(),
             segredos: vec!["SLACK_TOKEN".into()],
+            detalhe: None,
+            custo_execucao_usd: None,
         })
         .await
         .unwrap();
@@ -1032,4 +1034,53 @@ async fn incidente_com_login_e_validacao() {
     assert_eq!(s, StatusCode::NO_CONTENT);
     let (_, o) = pedir(&a.app, Method::GET, "/api/v1/soar/origens", None).await;
     assert_eq!(o["origens"], json!([]));
+}
+
+/// O alerta grave do Sentinel chega ao Telegram pelo playbook instalado; o leve não.
+#[tokio::test]
+async fn alerta_de_saude_do_sentinel_avisa_no_telegram() {
+    use zylos_gateway::sentinel_runtime::SoarForwarder;
+    use zylos_sentinel::remediation::SoarRemediationEvent;
+
+    let a = ambiente().await;
+    instalar(&a.app, "soar-alerta-de-saude").await;
+    let ligado = soar_api::ParaIncidentes::default();
+    assert!(ligado.0.set(a.st.clone()).is_ok());
+    let evento = |severidade: &str, titulo: &str| SoarRemediationEvent {
+        source: "zylos-sentinel".into(),
+        severity: severidade.into(),
+        category: "anomaly".into(),
+        title: titulo.into(),
+        description: "Regra 'memoria' disparou".into(),
+        affected_assets: vec!["gateway".into()],
+        raw_payload: Value::Null,
+    };
+    ligado.forward(vec![
+        evento("medium", "Sentinel: leve"),
+        evento("high", "Sentinel: grave"),
+    ]);
+
+    let mut incidentes = Vec::new();
+    for _ in 0..100 {
+        let (_, v) = pedir(&a.app, Method::GET, "/api/v1/soar/events", None).await;
+        incidentes = v["incidentes"].as_array().cloned().unwrap_or_default();
+        if incidentes.len() == 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(incidentes.len(), 2, "{incidentes:?}");
+    for i in &incidentes {
+        let i = esperar_incidente(&a.app, i["id"].as_str().unwrap()).await;
+        let grave = i["severidade"] == "alta";
+        assert_eq!(
+            i["execucoes"].as_array().map_or(0, Vec::len),
+            usize::from(grave),
+            "{i}"
+        );
+    }
+    let recebido = a.caixa.lock().unwrap();
+    assert_eq!(recebido.telegram.len(), 1);
+    let texto = recebido.telegram[0]["text"].as_str().unwrap();
+    assert!(texto.contains("Sentinel: grave"), "{texto}");
 }

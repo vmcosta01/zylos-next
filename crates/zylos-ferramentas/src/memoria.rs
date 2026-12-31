@@ -8,15 +8,18 @@
 //! `multilingual-e5-small` quando ele está instalado (F22), com o limiar de similaridade
 //! do próprio modelo.
 
-use std::collections::BTreeSet;
-use std::sync::Arc;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::time::Duration;
 
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use zylos_egress::varredura::{self, Segredos, Tipo};
 use zylos_memory_system::{
-    forca, origem, ContextGraph, ContextNode, ContextQuery, ContradictionDetector, MemoryScope,
-    NodeId,
+    forca, origem,
+    tempo::{self, Veredito},
+    ContextGraph, ContextNode, ContextQuery, ContradictionDetector, MemoryScope, NodeId,
 };
 use zylos_rag::Indice;
 
@@ -28,13 +31,21 @@ const MAX_TEXTO: usize = 4000;
 /// significado fica de fora.
 const CORTE_RELATIVO: f32 = 0.7;
 
+/// Quanto `memoria.lembrar` espera pelo vetor. O fato já está gravado: passado isto, o vetor
+/// termina por trás, porque o modelo local pode levar dezenas de segundos.
+const ESPERA_VETOR: Duration = Duration::from_secs(2);
+
+/// Quanto `memoria.buscar` espera pela busca por significado antes de seguir só com as
+/// palavras. Menor que o prazo que o agente dá à busca automática (10 s).
+const ESPERA_SIGNIFICADO: Duration = Duration::from_secs(8);
+
 fn colecao(dono: &str) -> String {
     format!("memoria:{dono}")
 }
 
 /// Dono da memória: o bot; fora do tenant local, `t:<tenant>/<bot>` (F16: dois tenants que
 /// rodam o mesmo bot não leem as notas um do outro). O tenant local segue como antes.
-fn dono(ctx: &Contexto) -> String {
+pub fn dono(ctx: &Contexto) -> String {
     let bot = ctx.bot.clone().unwrap_or_else(|| "geral".to_string());
     match ctx.tenant.as_deref() {
         None | Some("local") => bot,
@@ -131,6 +142,63 @@ pub struct Vetores {
     pub minimo: f32,
 }
 
+impl Vetores {
+    /// Calcula o vetor da lembrança já gravada, sem segurar quem gravou além de
+    /// [`ESPERA_VETOR`].
+    async fn indexar(&self, grafo: &Arc<ContextGraph>, id: NodeId, colecao: String) {
+        let tarefa = indexar_atual(grafo.clone(), self.indice.clone(), id, colecao);
+        let tarefa = tokio::spawn(async move {
+            if let Err(e) = tarefa.await {
+                tracing::warn!(erro = %e, "memória sem vetor");
+            }
+        });
+        if tokio::time::timeout(ESPERA_VETOR, tarefa).await.is_err() {
+            tracing::info!("o vetor da memória continua sendo calculado");
+        }
+    }
+
+    /// Busca por significado, em até [`ESPERA_SIGNIFICADO`].
+    async fn buscar(
+        &self,
+        colecao: &str,
+        consulta: &str,
+    ) -> Result<Vec<zylos_rag::Achado>, String> {
+        let busca = self
+            .indice
+            .buscar_com_minimo(colecao, consulta, 20, self.minimo);
+        tokio::time::timeout(ESPERA_SIGNIFICADO, busca)
+            .await
+            .unwrap_or_else(|_| Err("não respondeu no prazo".to_string()))
+    }
+}
+
+/// Põe no índice o texto que a lembrança tem agora. Enquanto o vetor é calculado ela pode mudar
+/// ou ser esquecida, então confere de novo depois: texto esquecido não fica no índice.
+async fn indexar_atual(
+    grafo: Arc<ContextGraph>,
+    indice: Arc<Indice>,
+    id: NodeId,
+    colecao: String,
+) -> Result<(), String> {
+    let nome = id.as_str();
+    let mut feito: Option<String> = None;
+    loop {
+        let Some(no) = grafo.get_node(id).await.map_err(|e| e.to_string())? else {
+            indice.remover(&colecao, &nome)?;
+            return Ok(());
+        };
+        let texto = texto_de(&no).to_string();
+        if feito.as_ref() == Some(&texto) {
+            return Ok(());
+        }
+        // Texto que já tem vetor não é calculado de novo.
+        indice
+            .adicionar_sem_titulo(&colecao, &nome, "memoria", &texto)
+            .await?;
+        feito = Some(texto);
+    }
+}
+
 struct Lembrar {
     perfil: Perfil,
     grafo: Arc<ContextGraph>,
@@ -160,6 +228,19 @@ impl Ferramenta for Lembrar {
                     .collect()
             })
             .unwrap_or_default();
+        let vale_de = match a.get("vale_de").and_then(Value::as_str) {
+            None => None,
+            Some(txt) => match tempo::data(txt) {
+                // Só o dia: vale desde o começo dele (`tempo::data` devolve o fim).
+                Some(d) if !txt.contains(':') => Some(d - chrono::Duration::seconds(86_399)),
+                Some(d) => Some(d),
+                None => {
+                    return Err(ErroFerramenta::ArgumentosInvalidos(format!(
+                        "vale_de: use AAAA-MM-DD (veio {txt})"
+                    )))
+                }
+            },
+        };
         let dono = dono(ctx);
         let existentes = self
             .grafo
@@ -192,10 +273,18 @@ impl Ferramenta for Lembrar {
             .unwrap_or_default();
         if let Some(n) = existentes.iter().filter(|_| substitui.is_none()).find(|n| {
             mesma_chave(n)
-                && (texto_de(n) == texto || (chave.is_none() && quase_iguais(texto_de(n), &texto)))
+                && (texto_de(n) == texto
+                    || (chave.is_none()
+                        && (quase_iguais(texto_de(n), &texto)
+                            || contem_o_fato(&texto, texto_de(n))
+                            || contem_o_fato(texto_de(n), &texto))))
         }) {
             let mut n = n.clone();
             forca::repetir(&mut n.content, agora);
+            // O mesmo fato com algo a mais: fica o texto mais completo, numa lembrança só.
+            if texto_de(&n) != texto && contem_o_fato(&texto, texto_de(&n)) {
+                n.content["texto"] = json!(texto);
+            }
             // A repetição ensina a chave e soma as fontes que vieram junto.
             if let (Some(c), None) = (&chave, n.content.get("claim_key")) {
                 n.content["claim_key"] = json!(c);
@@ -211,6 +300,10 @@ impl Ferramenta for Lembrar {
             }
             let provas = forca::provas(&n.content);
             self.grafo.update_node(n.clone()).await.map_err(falha)?;
+            // O texto pode ter crescido, ou o vetor não ter ficado pronto da outra vez.
+            if let Some(v) = &self.vetores {
+                v.indexar(&self.grafo, n.id, colecao(&dono)).await;
+            }
             return Ok(Saida::texto(format!(
                 "Já estava guardado (id {}); contei mais uma prova ({provas} ao todo).{aviso}",
                 n.id
@@ -220,6 +313,7 @@ impl Ferramenta for Lembrar {
         let mut conteudo = json!({"texto": texto, "execucao": ctx.id_execucao});
         let (o, prazo) = origem_pedida(&a);
         origem::marcar(&mut conteudo, o, prazo);
+        tempo::anotar(&mut conteudo, agora, vale_de);
         if let Some(c) = &chave {
             conteudo["claim_key"] = json!(c);
         }
@@ -246,7 +340,9 @@ impl Ferramenta for Lembrar {
                 existentes
                     .iter()
                     .find(|n| n.id.as_str() == id_txt)
-                    .ok_or_else(|| ErroFerramenta::falhou(format!("não há memória {id_txt}")))?,
+                    .ok_or_else(|| {
+                        ErroFerramenta::ArgumentosInvalidos(format!("não há memória {id_txt}"))
+                    })?,
             ),
             None => existentes
                 .iter()
@@ -260,6 +356,8 @@ impl Ferramenta for Lembrar {
                 campos.remove(origem::CAMPO_VALIDA_ATE);
                 campos.remove(origem::CAMPO_DESATUALIZADO);
                 campos.remove(origem::CAMPO_FONTES);
+                campos.remove(tempo::CAMPO_VALE_DE);
+                campos.remove(tempo::CAMPO_INVALIDADA_EM);
                 for (k, v) in no.content.as_object().into_iter().flatten() {
                     if k != "texto" {
                         campos.insert(k.clone(), v.clone());
@@ -269,15 +367,7 @@ impl Ferramenta for Lembrar {
             n.tags = no.tags;
             self.grafo.update_node(n.clone()).await.map_err(falha)?;
             if let Some(v) = &self.vetores {
-                let col = colecao(&dono);
-                let _ = v.indice.remover(&col, &n.id.as_str());
-                if let Err(e) = v
-                    .indice
-                    .adicionar_sem_titulo(&col, &n.id.as_str(), "memoria", &texto)
-                    .await
-                {
-                    tracing::warn!(erro = %e, "memória sem vetor");
-                }
+                v.indexar(&self.grafo, n.id, colecao(&dono)).await;
             }
             return Ok(Saida::texto(format!(
                 "Atualizado (id {}): antes \"{antes}\", agora \"{texto}\". A versão antiga ficou no histórico.{aviso}",
@@ -287,13 +377,7 @@ impl Ferramenta for Lembrar {
         }
         let id = self.grafo.add_node(no).await.map_err(falha)?;
         if let Some(v) = &self.vetores {
-            if let Err(e) = v
-                .indice
-                .adicionar_sem_titulo(&colecao(&dono), &id.as_str(), "memoria", &texto)
-                .await
-            {
-                tracing::warn!(erro = %e, "memória sem vetor");
-            }
+            v.indexar(&self.grafo, id, colecao(&dono)).await;
         }
         Ok(Saida::texto(format!("Guardado (id {id}).{aviso}"))
             .com_dados(json!({"id": id.as_str(), "novo": true, "removidos": removidos})))
@@ -328,6 +412,29 @@ fn quase_iguais(a: &str, b: &str) -> bool {
     !muda_sentido && comuns as f64 >= 0.8 * total as f64
 }
 
+/// `maior` traz `menor` inteiro, palavra por palavra e em sequência, e diz algo a mais. Fato
+/// curto demais ("deploy às 22h") não conta: aparece dentro de frase que fala de outra coisa.
+fn contem_o_fato(maior: &str, menor: &str) -> bool {
+    let palavras = |s: &str| -> Vec<String> {
+        normalizar(s)
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|p| !p.is_empty())
+            .map(str::to_string)
+            .collect()
+    };
+    let (maior, menor) = (palavras(maior), palavras(menor));
+    if menor.len() < 5 {
+        return false;
+    }
+    let Some(inicio) = maior.windows(menor.len()).position(|j| j == menor) else {
+        return false;
+    };
+    // "Não é verdade que ..." e "..., mas nunca mais" mudam o fato em vez de completá-lo.
+    let (antes, depois) = (&maior[..inicio], &maior[inicio + menor.len()..]);
+    let muda = |p: &String| VIRA_SENTIDO.contains(&p.as_str());
+    !antes.iter().any(muda) && !depois.iter().take(3).any(muda)
+}
+
 struct Buscar {
     perfil: Perfil,
     grafo: Arc<ContextGraph>,
@@ -351,6 +458,20 @@ impl Ferramenta for Buscar {
             .get("etiqueta")
             .and_then(Value::as_str)
             .map(|s| normalizar(s.trim()));
+        let agora = chrono::Utc::now();
+        // F72.9: "o que você sabia em tal dia?".
+        let em = match a.get("em").and_then(Value::as_str) {
+            None => None,
+            Some(txt) => match tempo::data(txt) {
+                // Pelo dia, porque a data sem hora vale até o fim dele: hoje pode.
+                Some(d) if d.date_naive() <= agora.date_naive() => Some(d),
+                _ => {
+                    return Err(ErroFerramenta::ArgumentosInvalidos(format!(
+                        "em: use AAAA-MM-DD, sem data futura (veio {txt})"
+                    )))
+                }
+            },
+        };
         let todos = self
             .grafo
             .query(ContextQuery {
@@ -361,21 +482,19 @@ impl Ferramenta for Buscar {
             })
             .await
             .map_err(falha)?;
+        if let Some(em) = em {
+            return Ok(como_era(&todos, &consulta, em, limite));
+        }
         let mut por_palavras: Vec<(usize, usize)> = todos
             .iter()
             .enumerate()
             .filter_map(|(i, n)| {
-                let p = palavras(texto_de(n));
-                let pontos = consulta
-                    .iter()
-                    .filter(|q| p.iter().any(|w| w.starts_with(q.as_str())))
-                    .count();
+                let pontos = pontos(texto_de(n), &consulta);
                 (consulta.is_empty() || pontos > 0).then_some((pontos, i))
             })
             .collect();
         // F61.4: no empate, a lembrança mais forte (mais usada e repetida, usada há menos
         // tempo) vem antes; depois, a mais recente.
-        let agora = chrono::Utc::now();
         let forcas: Vec<f64> = todos
             .iter()
             .map(|n| forca::forca(&n.content, &n.created_at, agora))
@@ -390,11 +509,7 @@ impl Ferramenta for Buscar {
         let texto_consulta = a["consulta"].as_str().unwrap_or_default();
         let mut lista_vetor: Vec<usize> = Vec::new();
         if let (Some(v), false) = (&self.vetores, texto_consulta.trim().is_empty()) {
-            match v
-                .indice
-                .buscar_com_minimo(&colecao(&dono(ctx)), texto_consulta, 20, v.minimo)
-                .await
-            {
+            match v.buscar(&colecao(&dono(ctx)), texto_consulta).await {
                 Ok(achados) => {
                     // Além do limiar, só entra o que fica perto do melhor achado: com o
                     // e5, textos sem relação passam do limiar por pouco (F22.5).
@@ -495,6 +610,36 @@ impl Ferramenta for Buscar {
     }
 }
 
+/// Tira a lembrança do grafo e do índice, e marca os resumos feitos dela para serem refeitos
+/// (F61.5). Devolve o id desses resumos.
+pub async fn esquecer(
+    grafo: &ContextGraph,
+    indice: Option<&Indice>,
+    no: &ContextNode,
+) -> Result<Vec<String>, ErroFerramenta> {
+    let id = no.id.as_str();
+    grafo.remove_node(no.id).await.map_err(falha)?;
+    if let Some(i) = indice {
+        i.remover(&colecao(&no.owner_id), &id).map_err(falha)?;
+    }
+    let outros = grafo
+        .query(ContextQuery {
+            scope: Some(MemoryScope::Agent),
+            owner_id: Some(no.owner_id.clone()),
+            ..Default::default()
+        })
+        .await
+        .map_err(falha)?;
+    let mut resumos = Vec::new();
+    for mut r in outros {
+        if origem::marcar_desatualizado(&mut r.content, &id) {
+            resumos.push(r.id.as_str().to_string());
+            grafo.update_node(r).await.map_err(falha)?;
+        }
+    }
+    Ok(resumos)
+}
+
 struct Esquecer {
     perfil: Perfil,
     grafo: Arc<ContextGraph>,
@@ -516,27 +661,8 @@ impl Ferramenta for Esquecer {
         // Só apaga memória do próprio bot.
         match no {
             Some(n) if n.scope == MemoryScope::Agent && n.owner_id == dono(ctx) => {
-                self.grafo.remove_node(id).await.map_err(falha)?;
-                if let Some(v) = &self.vetores {
-                    let _ = v.indice.remover(&colecao(&dono(ctx)), id_txt);
-                }
-                // F61.5: resumo feito desta lembrança fica marcado para ser refeito sem ela.
-                let outros = self
-                    .grafo
-                    .query(ContextQuery {
-                        scope: Some(MemoryScope::Agent),
-                        owner_id: Some(dono(ctx)),
-                        ..Default::default()
-                    })
-                    .await
-                    .map_err(falha)?;
-                let mut resumos = Vec::new();
-                for mut r in outros {
-                    if origem::marcar_desatualizado(&mut r.content, id_txt) {
-                        resumos.push(r.id.as_str());
-                        self.grafo.update_node(r).await.map_err(falha)?;
-                    }
-                }
+                let indice = self.vetores.as_ref().map(|v| v.indice.as_ref());
+                let resumos = esquecer(&self.grafo, indice, &n).await?;
                 if resumos.is_empty() {
                     return Ok(Saida::texto("Esquecido."));
                 }
@@ -554,6 +680,8 @@ impl Ferramenta for Esquecer {
 
 /// Nome da ferramenta que libera lembranças retidas pela barreira entre escopos (F35.6).
 pub const LIBERAR: &str = "memoria.liberar";
+/// Nome da busca nos fatos guardados.
+pub const BUSCAR: &str = "memoria.buscar";
 
 struct Liberar {
     perfil: Perfil,
@@ -611,7 +739,7 @@ pub fn ferramentas_com(
         Arc::new(Lembrar {
             perfil: Perfil::novo(
                 "memoria.lembrar",
-                "Guarda um fato para lembrar em conversas futuras (preferências, decisões, nomes). Uma frase curta e autossuficiente por chamada. `origem` diz de onde veio: pessoa (a pessoa disse), fonte (documento, site, ferramenta), deduzido (você concluiu; é o padrão) ou resumo. Se o fato perde a validade, `validade_horas`: depois disso a busca o devolve com aviso de vencido. Repetir um fato já guardado conta mais uma prova. Quando o fato muda (ex.: o horário do deploy), use a mesma `chave` curta do assunto, ou `substitui` com o id do antigo: o antigo fica no histórico (\"antes X, agora Y\"). Num resumo, `fontes` lista os ids resumidos.",
+"Guarda um fato para lembrar em conversas futuras (preferências, decisões, nomes). Uma frase curta e autossuficiente por chamada. `origem` diz de onde veio: pessoa (a pessoa disse), fonte (documento, site, ferramenta), deduzido (você concluiu; é o padrão) ou resumo. Se o fato perde a validade, `validade_horas`: depois disso a busca o devolve com aviso de vencido. Repetir um fato já guardado conta mais uma prova. Quando o fato muda (ex.: o horário do deploy), use a mesma `chave` curta do assunto, ou `substitui` com o id do antigo: o antigo fica no histórico (\"antes X, agora Y\"). Num resumo, `fontes` lista os ids resumidos. Se o fato só passa a valer numa data, `vale_de` (AAAA-MM-DD).",
                 json!({
                     "type": "object",
                     "properties": {
@@ -620,8 +748,9 @@ pub fn ferramentas_com(
                         "origem": {"enum": origem::Origem::TODAS},
                         "validade_horas": {"type": "integer", "minimum": 1, "maximum": origem::MAX_VALIDADE_HORAS},
                         "chave": {"type": "string", "minLength": 1, "maxLength": 80},
-                        "substitui": {"type": "string"},
-                        "fontes": {"type": "array", "items": {"type": "string"}, "maxItems": 50}
+  "substitui": {"type": "string"},
+ "fontes": {"type": "array", "items": {"type": "string"}, "maxItems": 50},
+  "vale_de": {"type": "string", "maxLength": 40}
                     },
                     "required": ["texto"],
                     "additionalProperties": false
@@ -633,15 +762,16 @@ pub fn ferramentas_com(
         }),
         Arc::new(Buscar {
             perfil: Perfil::novo(
-                "memoria.buscar",
-                "Procura nos fatos guardados com memoria.lembrar, por palavras e por significado. Consulta vazia lista os mais recentes. Fatos sem uso há muito tempo ficam arquivados e só voltam com `incluir_arquivadas`.",
+                BUSCAR,
+"Procura nos fatos guardados com memoria.lembrar, por palavras e por significado. Consulta vazia lista os mais recentes. Fatos sem uso há muito tempo ficam arquivados e só voltam com `incluir_arquivadas`. `em` (AAAA-MM-DD) responde o que estava guardado naquele dia, com o texto que valia.",
                 json!({
                     "type": "object",
                     "properties": {
                         "consulta": {"type": "string", "maxLength": 500},
                         "etiqueta": {"type": "string"},
                         "limite": {"type": "integer", "minimum": 1, "maximum": 20},
-                        "incluir_arquivadas": {"type": "boolean"}
+"incluir_arquivadas": {"type": "boolean"},
+"em": {"type": "string", "maxLength": 40}
                     },
                     "required": ["consulta"],
                     "additionalProperties": false
@@ -684,32 +814,160 @@ pub fn ferramentas_com(
     ]
 }
 
+/// Os fatos do bot que combinam com a tarefa, para o agente externo que vai fazê-la
+/// (F39.70). Usa a própria `memoria.buscar`: mesmo dono, mesma máscara, mesmo ranking.
+pub struct FatosDoBot(Arc<dyn Ferramenta>);
+
+impl FatosDoBot {
+    pub fn das(ferramentas: &[Arc<dyn Ferramenta>]) -> Option<Self> {
+        ferramentas
+            .iter()
+            .find(|f| f.perfil().nome == BUSCAR)
+            .map(|f| Self(f.clone()))
+    }
+}
+
+#[async_trait]
+impl crate::agentes_externos::envelope::FonteContexto for FatosDoBot {
+    async fn contexto(&self, tarefa: &str, ctx: &Contexto) -> Option<String> {
+        if !ctx.le_memoria {
+            return None;
+        }
+        let s = self
+            .0
+            .executar(json!({ "consulta": tarefa, "limite": 8 }), ctx)
+            .await
+            .inspect_err(|e| tracing::warn!(erro = %e, "memória fora do pedido ao agente externo"))
+            .ok()?;
+        let fatos: Vec<String> = s.dados.as_ref()?["itens"]
+            .as_array()?
+            .iter()
+            .filter_map(|i| i["texto"].as_str())
+            .map(|t| format!("- {t}"))
+            .collect();
+        (!fatos.is_empty()).then(|| fatos.join("\n"))
+    }
+}
+
+/// O arquivo do índice de vetores, na pasta da memória.
+pub const VETORES: &str = "vetores.db";
+
+/// Onde os bots guardam as lembranças: `ZYLOS_MEMORIA_DIR`, senão `<pasta de dados>/memoria`.
+pub fn pasta_do_ambiente(ambiente: &dyn Fn(&str) -> Option<String>) -> PathBuf {
+    ambiente("ZYLOS_MEMORIA_DIR")
+        .filter(|v| !v.trim().is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| zylos_pensar::casa_zylos(ambiente).join("memoria"))
+}
+
+/// O grafo de `pasta`, o mesmo para todos neste processo: ele fica inteiro na memória, e outra
+/// cópia não veria o que os bots lembram e esquecem.
+pub fn grafo_da_pasta(pasta: &Path) -> Result<Arc<ContextGraph>, String> {
+    static ABERTOS: Mutex<BTreeMap<PathBuf, Weak<ContextGraph>>> = Mutex::new(BTreeMap::new());
+    std::fs::create_dir_all(pasta).map_err(|e| e.to_string())?;
+    let arquivo = pasta
+        .canonicalize()
+        .map_err(|e| e.to_string())?
+        .join("memoria.db");
+    let mut abertos = ABERTOS.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(g) = abertos.get(&arquivo).and_then(Weak::upgrade) {
+        return Ok(g);
+    }
+    let g = Arc::new(ContextGraph::open(&arquivo).map_err(|e| e.to_string())?);
+    abertos.insert(arquivo, Arc::downgrade(&g));
+    Ok(g)
+}
+
 /// Abre (ou cria) `memoria.db` e `vetores.db` em `pasta` e devolve as ferramentas.
 /// `emb` escolhe os embeddings (veja `zylos_rag::do_ambiente`); `None` = só palavras.
 pub fn do_arquivo_com(
-    pasta: &std::path::Path,
+    pasta: &Path,
     emb: Option<Arc<dyn zylos_rag::Embeddings>>,
     minimo: Option<f32>,
 ) -> Result<Vec<Arc<dyn Ferramenta>>, String> {
     std::fs::create_dir_all(pasta).map_err(|e| e.to_string())?;
-    let g = ContextGraph::open(pasta.join("memoria.db")).map_err(|e| e.to_string())?;
+    let g = grafo_da_pasta(pasta)?;
     let vetores = match emb {
         Some(e) => {
             // Cada modelo tem a sua escala de similaridade (veja `Embeddings::limiar`).
             let minimo = minimo.unwrap_or_else(|| e.limiar());
             Some(Vetores {
-                indice: Arc::new(Indice::abrir(&pasta.join("vetores.db"), e)?),
+                indice: Arc::new(Indice::abrir(&pasta.join(VETORES), e)?),
                 minimo,
             })
         }
         None => None,
     };
-    Ok(ferramentas_com(Arc::new(g), vetores))
+    Ok(ferramentas_com(g, vetores))
 }
 
 /// Como [`do_arquivo_com`] com os embeddings locais.
 pub fn do_arquivo(pasta: &std::path::Path) -> Result<Vec<Arc<dyn Ferramenta>>, String> {
     do_arquivo_com(pasta, Some(Arc::new(zylos_rag::Hash::default())), None)
+}
+
+/// O que estava guardado em `em`: só os fatos visíveis naquele dia, com o texto que valia
+/// então. Não conta como uso: é uma pergunta sobre o passado.
+fn como_era(
+    todos: &[ContextNode],
+    consulta: &[String],
+    em: chrono::DateTime<chrono::Utc>,
+    limite: usize,
+) -> Saida {
+    let mut achados: Vec<(usize, &ContextNode, String, bool)> = Vec::new();
+    for n in todos {
+        let Veredito::Visivel {
+            texto,
+            versao_antiga,
+        } = tempo::visivel(&n.content, &n.created_at, em)
+        else {
+            continue;
+        };
+        let pontos = pontos(&texto, consulta);
+        if consulta.is_empty() || pontos > 0 {
+            achados.push((pontos, n, mascarar_texto(&texto), versao_antiga));
+        }
+    }
+    achados.sort_by(|a, b| {
+        b.0.cmp(&a.0)
+            .then_with(|| b.1.created_at.cmp(&a.1.created_at))
+    });
+    achados.truncate(limite);
+    let dia = em.format("%Y-%m-%d").to_string();
+    let linhas: Vec<String> = achados
+        .iter()
+        .map(|(_, n, texto, antiga)| {
+            let data = n.created_at.get(..10).unwrap_or(&n.created_at);
+            let mudou = if *antiga { " [depois mudou]" } else { "" };
+            format!("- {texto} ({data}, id {}){mudou}", n.id)
+        })
+        .collect();
+    let itens: Vec<Value> = achados
+        .iter()
+        .map(|(_, n, texto, antiga)| {
+            json!({
+                "id": n.id.as_str(),
+                "texto": texto,
+                "criada_em": n.created_at,
+                "versao_antiga": antiga,
+            })
+        })
+        .collect();
+    let texto = if linhas.is_empty() {
+        format!("Em {dia} não havia nada guardado sobre isso.")
+    } else {
+        linhas.join("\n")
+    };
+    Saida::texto(texto).com_dados(json!({ "em": dia, "itens": itens }))
+}
+
+/// Quantas palavras da consulta começam alguma palavra do texto.
+fn pontos(texto: &str, consulta: &[String]) -> usize {
+    let p = palavras(texto);
+    consulta
+        .iter()
+        .filter(|q| p.iter().any(|w| w.starts_with(q.as_str())))
+        .count()
 }
 
 #[cfg(test)]
@@ -780,6 +1038,18 @@ mod tests {
             .await
             .unwrap();
         assert!(texto(&s).starts_with("Guardado"), "{}", texto(&s));
+        // Rodada 6 (93): o mesmo fato com uma frase a mais não vira outra lembrança.
+        let s = lembrar(
+            "O deploy do projeto B roda toda noite depois do backup completo. Quem cuida é a Bia.",
+        )
+        .await
+        .unwrap();
+        assert!(texto(&s).contains("2 ao todo"), "{}", texto(&s));
+        let b = fs[1]
+            .executar(json!({"consulta": "deploy projeto B Bia"}), &a)
+            .await
+            .unwrap();
+        assert!(texto(&b).contains("Quem cuida é a Bia"), "{}", texto(&b));
         lembrar("Deploy às 22h").await.unwrap();
         let s = lembrar("Deploy às 23h").await.unwrap();
         assert!(texto(&s).starts_with("Guardado"), "{}", texto(&s));
@@ -1211,7 +1481,7 @@ mod tests {
         consulta: &str,
     ) -> (String, tempfile::TempDir, Vec<Arc<dyn Ferramenta>>) {
         let d = tempfile::tempdir().unwrap();
-        let fs = do_arquivo_com(d.path(), Some(emb), minimo).unwrap();
+        let fs = do_arquivo_com(d.path(), Some(emb.clone()), minimo).unwrap();
         let a = ctx("ana");
         fs[0]
             .executar(
@@ -1224,6 +1494,15 @@ mod tests {
             .executar(json!({"texto": "O time joga futebol na quinta"}), &a)
             .await
             .unwrap();
+        // Na primeira conta o modelo de verdade ainda está carregando e passa de `ESPERA_VETOR`:
+        // o vetor termina por trás. Sem esperar por ele, a busca só veria as palavras.
+        let indice = Indice::abrir(&d.path().join(VETORES), emb).unwrap();
+        let col = colecao(&dono(&a));
+        let inicio = std::time::Instant::now();
+        while indice.documentos(&col).unwrap().len() < 2 {
+            assert!(inicio.elapsed() < Duration::from_secs(120), "sem vetor");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
         let s = fs[1]
             .executar(json!({"consulta": consulta}), &a)
             .await
@@ -1305,5 +1584,85 @@ mod tests {
         let (t, _d, _fs) = significado(l, None, "partida de bola no fim da semana").await;
         assert!(t.contains("futebol"), "{t}");
         assert!(!t.contains("aluguel"), "{t}");
+    }
+
+    /// F72.9: a pergunta sobre o passado devolve o texto que valia naquele dia.
+    #[test]
+    fn como_era_devolve_a_versao_do_dia() {
+        let dia = |s: &str| tempo::data(s).unwrap();
+        let mut n = ContextNode::new(
+            json!({"texto": "O deploy é na sexta"}),
+            MemoryScope::Agent,
+            "ana",
+        );
+        n.created_at = "2026-03-01T10:00:00Z".into();
+        forca::trocar(&mut n.content, "O deploy é na segunda", dia("2026-03-20"));
+        let todos = [n];
+        let busca = |q: &str, em: &str| como_era(&todos, &palavras(q), dia(em), 5);
+
+        let antes = busca("deploy", "2026-03-12");
+        assert!(texto(&antes).contains("sexta"), "{}", texto(&antes));
+        assert!(texto(&antes).contains("depois mudou"));
+        assert!(texto(&busca("deploy", "2026-03-25")).contains("segunda"));
+        // A palavra só existe na versão nova: naquele dia ele não sabia.
+        assert!(texto(&busca("segunda", "2026-03-12")).contains("não havia nada"));
+        assert!(texto(&busca("", "2026-02-01")).contains("não havia nada"));
+    }
+
+    /// Um modelo que leva um minuto por texto.
+    struct Lento;
+
+    #[async_trait]
+    impl zylos_rag::Embeddings for Lento {
+        fn nome(&self) -> String {
+            "lento".into()
+        }
+        async fn vetores(&self, textos: &[String]) -> Result<Vec<Vec<f32>>, String> {
+            tokio::time::sleep(Duration::from_secs(60)).await;
+            Ok(textos.iter().map(|_| vec![1.0, 0.0]).collect())
+        }
+    }
+
+    /// Defeito 228: com o modelo lento, gravar e buscar respondem no prazo, o vetor chega
+    /// depois, e o que foi esquecido no meio do cálculo não volta ao índice.
+    #[tokio::test(start_paused = true)]
+    async fn modelo_lento_nao_segura_a_memoria() {
+        let d = tempfile::tempdir().unwrap();
+        let grafo = Arc::new(ContextGraph::open(d.path().join("memoria.db")).unwrap());
+        let indice = Arc::new(Indice::abrir(&d.path().join(VETORES), Arc::new(Lento)).unwrap());
+        let vetores = Vetores {
+            indice: indice.clone(),
+            minimo: 0.5,
+        };
+        let fs = ferramentas_com(grafo, Some(vetores));
+        let ctx = Contexto::default();
+        let col = colecao(&dono(&ctx));
+        let inicio = tokio::time::Instant::now();
+        let mut ids = Vec::new();
+        for t in ["O deploy é na sexta à noite", "A cor preferida é verde"] {
+            let s = fs[0].executar(json!({"texto": t}), &ctx).await.unwrap();
+            ids.push(s.dados.unwrap()["id"].as_str().unwrap().to_string());
+        }
+        assert!(inicio.elapsed() < Duration::from_secs(5));
+        assert!(indice.documentos(&col).unwrap().is_empty());
+
+        let achou = fs[1].executar(json!({"consulta": "deploy"}), &ctx).await;
+        assert!(texto(&achou.unwrap()).contains("sexta"));
+        assert!(inicio.elapsed() < Duration::from_secs(15));
+
+        fs[2].executar(json!({"id": ids[1]}), &ctx).await.unwrap();
+        let nomes = || -> Vec<String> {
+            let docs = indice.documentos(&col).unwrap();
+            docs.into_iter().map(|x| x.nome).collect()
+        };
+        tokio::time::sleep(Duration::from_secs(600)).await;
+        assert_eq!(nomes(), [ids[0].clone()]);
+
+        // Lembrança que ficou sem vetor ganha um quando o fato é repetido.
+        indice.remover(&col, &ids[0]).unwrap();
+        let repetido = json!({"texto": "O deploy é na sexta à noite"});
+        fs[0].executar(repetido, &ctx).await.unwrap();
+        tokio::time::sleep(Duration::from_secs(600)).await;
+        assert_eq!(nomes(), [ids[0].clone()]);
     }
 }

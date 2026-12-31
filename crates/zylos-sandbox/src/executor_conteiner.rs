@@ -5,14 +5,19 @@
 //! do sistema fora do alcance, tempo-limite com `KILL` e contêiner destruído no fim, mesmo
 //! se a chamada for cancelada.
 
+use std::collections::HashMap;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
 
-use crate::docker_sandbox::{DockerConfig, DockerSandbox, NetworkMode, VolumeMount};
+use crate::ambientes::{Alugado, Ambientes};
+use crate::docker_sandbox::{
+    DockerConfig, DockerError, DockerSandbox, ExecResult, NetworkMode, VolumeMount,
+};
 use crate::executor::{
-    achar_no_path, caminho_simples, gravar_codigo, id_curto, Capacidades, Disponibilidade,
+    achar_no_path, caminho_simples, gravar_codigo_em, id_curto, Capacidades, Disponibilidade,
     ErroExecucao, Executor, Isolamento, Linguagem, PedidoExecucao, ResultadoExecucao,
 };
 use crate::saida::{ler_ate_o_fim, limitar, MAX_GUARDADA};
@@ -70,6 +75,18 @@ fn usuario_do(_: &Path) -> Option<String> {
     None
 }
 
+/// Onde o contêiner vê o código do pedido e a saída dele. Fica fora de `/work` para um
+/// `grep -r` na pasta do projeto não achar os arquivos do próprio zylos (defeito 264).
+const PASTA_EXEC: &str = "/zylos-exec";
+
+/// Pasta do computador, fora da do projeto, para o código e a saída de uma execução.
+fn pasta_exec() -> Result<tempfile::TempDir, ErroExecucao> {
+    tempfile::Builder::new()
+        .prefix("zylos-exec-")
+        .tempdir()
+        .map_err(|e| ErroExecucao::Falha(format!("a pasta da execução não abriu: {e}")))
+}
+
 fn ler_e_apagar(p: &Path) -> String {
     let t = std::fs::File::open(p)
         .map(|f| ler_ate_o_fim(f, MAX_GUARDADA))
@@ -94,6 +111,8 @@ fn morte(codigo: i64, tempo: u64) -> (bool, Option<String>) {
 #[derive(Debug, Clone, Default)]
 pub struct ExecutorDocker {
     pub imagens: Imagens,
+    /// 34.23: o ambiente de cada conversa; `None` = contêiner descartável sempre.
+    pub ambientes: Option<Arc<Ambientes>>,
 }
 
 #[async_trait]
@@ -137,64 +156,162 @@ impl Executor for ExecutorDocker {
 
     async fn executar(&self, p: &PedidoExecucao) -> Result<ResultadoExecucao, ErroExecucao> {
         crate::executor::recusar_rede(p, "docker")?;
-        provar_no_conteiner(p, |q| async move { self.rodar_pedido(&q).await }).await?;
-        self.rodar_pedido(p).await
+        self.rodar_descartavel(p, None).await
+    }
+
+    async fn executar_na_conversa(
+        &self,
+        p: &PedidoExecucao,
+        conversa: &str,
+    ) -> Result<ResultadoExecucao, ErroExecucao> {
+        let Some(ambientes) = &self.ambientes else {
+            return self.executar(p).await;
+        };
+        crate::executor::recusar_rede(p, "docker")?;
+        let casa = ambientes.casa(conversa).map_err(|e| {
+            ErroExecucao::Falha(format!("a pasta do ambiente da conversa não abriu: {e}"))
+        })?;
+        // O contêiner da conversa vive entre as chamadas: a pasta montada nele também.
+        let exec = casa.with_file_name("exec");
+        std::fs::create_dir_all(&exec).map_err(|e| {
+            ErroExecucao::Falha(format!("a pasta da execução da conversa não abriu: {e}"))
+        })?;
+        let alugado = ambientes
+            .alugar(conversa, self.config(p, &exec, Some(&casa)))
+            .await
+            .map_err(|e| ErroExecucao::Falha(format!("falha no contêiner: {e}")))?;
+        let Some(alugado) = alugado else {
+            // Outra chamada desta conversa está no contêiner: roda ao lado, com a mesma casa.
+            return self.rodar_descartavel(p, Some(&casa)).await;
+        };
+        // Numa tarefa própria: se a chamada for cancelada, o contêiner é devolvido mesmo assim.
+        let (executor, pedido) = (self.clone(), p.clone());
+        let tarefa = tokio::spawn(async move {
+            let r = executor.rodar_no_alugado(&alugado, &exec, &pedido).await;
+            alugado.devolver().await;
+            r
+        });
+        tarefa
+            .await
+            .map_err(|e| ErroExecucao::Falha(e.to_string()))?
     }
 }
 
 impl ExecutorDocker {
-    async fn rodar_pedido(&self, p: &PedidoExecucao) -> Result<ResultadoExecucao, ErroExecucao> {
-        crate::executor::recusar_rede(p, "docker")?;
-        let (imagem, interpretador) = self.imagens.para(p.linguagem);
-        let tempo = p.tempo_limite.as_secs().max(1);
-        let id = id_curto();
-        let arquivo = gravar_codigo(p, &id)?;
-        let cfg = DockerConfig {
+    fn config(&self, p: &PedidoExecucao, exec: &Path, casa: Option<&Path>) -> DockerConfig {
+        let (imagem, _) = self.imagens.para(p.linguagem);
+        let mut env_vars = HashMap::from([("HOME".to_string(), "/tmp".to_string())]);
+        let montar = |host: &Path, em: &str| VolumeMount {
+            host: caminho_simples(host),
+            container: em.into(),
+            read_only: false,
+        };
+        let mut volumes = vec![montar(&p.pasta_trabalho, "/work"), montar(exec, PASTA_EXEC)];
+        if let Some(casa) = casa {
+            volumes.push(montar(casa, "/casa"));
+            env_vars.insert("HOME".into(), "/casa".into());
+            env_vars.insert("ZYLOS_CASA".into(), "/casa".into());
+        }
+        DockerConfig {
             image: imagem.to_string(),
             cpu_limit: self.imagens.cpus,
             memory_limit: p.memoria_bytes,
             network_mode: NetworkMode::None,
             auto_remove: false,
-            volumes: vec![VolumeMount {
-                host: caminho_simples(&p.pasta_trabalho),
-                container: "/work".into(),
-                read_only: false,
-            }],
+            volumes,
             command: Some(vec!["sleep".into(), "infinity".into()]),
             working_dir: Some("/work".into()),
             user: usuario_do(&p.pasta_trabalho),
             pids_limit: Some(self.imagens.max_processos),
-            env_vars: [("HOME".to_string(), "/tmp".to_string())].into(),
+            env_vars,
             endurecido: true,
+            // `sleep` como processo 1 ignora o pedido de parar: com espera, cada execução
+            // pagava o prazo inteiro só para fechar (17.13).
+            stop_timeout_secs: 0,
             ..Default::default()
-        };
-        let sandbox = DockerSandbox::new(cfg).map_err(|e| ErroExecucao::Indisponivel {
-            executor: "docker".into(),
-            detalhe: e.to_string(),
-        })?;
-        let comando = format!(
-            "timeout -s KILL {tempo} {interpretador} /work/{arquivo} \
-             > /work/.zylos/out-{id} 2> /work/.zylos/err-{id}"
-        );
-        // Numa tarefa própria: se a chamada for cancelada, o contêiner é destruído mesmo assim.
-        let tarefa = tokio::spawn(async move {
-            let r = async {
-                sandbox.start().await?;
-                sandbox.exec(&["sh", "-c", &comando]).await
-            }
-            .await;
-            let _ = sandbox.destroy().await;
-            r
-        });
-        let r = tarefa
+        }
+    }
+
+    /// Canário e código, cada um num contêiner que nasce e morre com ele.
+    async fn rodar_descartavel(
+        &self,
+        p: &PedidoExecucao,
+        casa: Option<&Path>,
+    ) -> Result<ResultadoExecucao, ErroExecucao> {
+        let rodar = |q: PedidoExecucao| async move {
+            let exec = pasta_exec()?;
+            let sandbox = DockerSandbox::new(self.config(&q, exec.path(), casa)).map_err(|e| {
+                ErroExecucao::Indisponivel {
+                    executor: "docker".into(),
+                    detalhe: e.to_string(),
+                }
+            })?;
+            self.rodar_por(&q, exec.path(), |comando| async move {
+                // Numa tarefa própria: se a chamada for cancelada, o contêiner é destruído
+                // mesmo assim.
+                let tarefa = tokio::spawn(async move {
+                    let r = async {
+                        sandbox.start().await?;
+                        sandbox.exec(&["sh", "-c", &comando]).await
+                    }
+                    .await;
+                    let _ = sandbox.destroy().await;
+                    r
+                });
+                tarefa
+                    .await
+                    .map_err(|e| DockerError::ExecutionFailed(e.to_string()))?
+            })
             .await
-            .map_err(|e| ErroExecucao::Falha(e.to_string()))?
-            .map_err(|e| ErroExecucao::Falha(format!("falha no contêiner: {e}")))?;
-        let int = p.pasta_trabalho.join(".zylos");
-        let saida = ler_e_apagar(&int.join(format!("out-{id}")));
-        let erros = ler_e_apagar(&int.join(format!("err-{id}")));
-        let _ = std::fs::remove_file(p.pasta_trabalho.join(&arquivo));
-        let codigo = r.exit_code;
+        };
+        provar_no_conteiner(p, rodar).await?;
+        rodar(p.clone()).await
+    }
+
+    /// Canário e código no contêiner da conversa.
+    async fn rodar_no_alugado(
+        &self,
+        alugado: &Alugado,
+        exec: &Path,
+        p: &PedidoExecucao,
+    ) -> Result<ResultadoExecucao, ErroExecucao> {
+        let rodar = |q: PedidoExecucao| async move {
+            self.rodar_por(&q, exec, |comando| async move {
+                alugado.exec(&["sh", "-c", &comando]).await
+            })
+            .await
+        };
+        provar_no_conteiner(p, rodar).await?;
+        rodar(p.clone()).await
+    }
+
+    /// Grava o código em `pasta` (o [`PASTA_EXEC`] do contêiner), roda o comando por `exec` e
+    /// recolhe a saída dos arquivos.
+    async fn rodar_por<F, Fut>(
+        &self,
+        p: &PedidoExecucao,
+        pasta: &Path,
+        exec: F,
+    ) -> Result<ResultadoExecucao, ErroExecucao>
+    where
+        F: FnOnce(String) -> Fut,
+        Fut: std::future::Future<Output = Result<ExecResult, DockerError>>,
+    {
+        let (_, interpretador) = self.imagens.para(p.linguagem);
+        let tempo = p.tempo_limite.as_secs().max(1);
+        let id = id_curto();
+        let arquivo = gravar_codigo_em(pasta, p, &id)?;
+        let r = exec(format!(
+            "timeout -s KILL {tempo} {interpretador} {PASTA_EXEC}/{arquivo} \
+             > {PASTA_EXEC}/out-{id} 2> {PASTA_EXEC}/err-{id}"
+        ))
+        .await;
+        let saida = ler_e_apagar(&pasta.join(format!("out-{id}")));
+        let erros = ler_e_apagar(&pasta.join(format!("err-{id}")));
+        let _ = std::fs::remove_file(pasta.join(&arquivo));
+        let codigo = r
+            .map_err(|e| ErroExecucao::Falha(format!("falha no contêiner: {e}")))?
+            .exit_code;
         let (morto, motivo_morte) = morte(codigo, tempo);
         Ok(ResultadoExecucao {
             executor: "docker".into(),
@@ -214,11 +331,12 @@ pub struct ExecutorPodman {
     pub imagens: Imagens,
 }
 
-/// Argumentos de `podman run` (separado para teste).
+/// Argumentos de `podman run` (separado para teste). `exec` tem o `arquivo` com o código.
 pub fn argumentos_podman(
     imagens: &Imagens,
     p: &PedidoExecucao,
     nome: &str,
+    exec: &Path,
     arquivo: &str,
 ) -> Vec<String> {
     let (imagem, interpretador) = imagens.para(p.linguagem);
@@ -247,6 +365,8 @@ pub fn argumentos_podman(
         "HOME=/tmp".into(),
         "-v".into(),
         format!("{}:/work:rw", caminho_simples(&p.pasta_trabalho)),
+        "-v".into(),
+        format!("{}:{PASTA_EXEC}:ro", caminho_simples(exec)),
         "-w".into(),
         "/work".into(),
     ];
@@ -261,9 +381,14 @@ pub fn argumentos_podman(
         "KILL".into(),
         tempo.to_string(),
         interpretador.into(),
-        format!("/work/{arquivo}"),
+        format!("{PASTA_EXEC}/{arquivo}"),
     ]);
     a
+}
+
+/// O programa fixado na primeira chamada; o erro diz que ele mudou desde então (72.13).
+fn conferir(prog: &Path) -> Result<std::path::PathBuf, String> {
+    zylos_egress::programa_fixo::conferido(&prog.to_string_lossy())
 }
 
 async fn rodar(
@@ -274,7 +399,7 @@ async fn rodar(
     // O conmon do Podman grava um arquivo `oom` na pasta atual quando o contêiner estoura a
     // memória: roda numa pasta temporária para não sujar a pasta de quem chamou.
     let pasta = tempfile::tempdir().map_err(|e| e.to_string())?;
-    let mut c = tokio::process::Command::new(prog);
+    let mut c = tokio::process::Command::new(conferir(prog)?);
     c.current_dir(pasta.path());
     c.args(args);
     // F65.1: filhos e netos morrem junto; a leitura não espera neto que segura a saída.
@@ -300,6 +425,12 @@ impl Executor for ExecutorPodman {
                 "instale o Podman (https://podman.io) ou o Podman Desktop",
             );
         };
+        if let Err(e) = conferir(&podman) {
+            return Disponibilidade::nao(
+                e,
+                "se você não atualizou o Podman, confira quem trocou o programa antes de usá-lo",
+            );
+        }
         match rodar(
             &podman,
             &["info", "--format", "{{.Host.Security.Rootless}}"],
@@ -346,15 +477,19 @@ impl ExecutorPodman {
             executor: "podman".into(),
             detalhe: "`podman` não está no PATH".into(),
         })?;
+        conferir(&podman).map_err(|detalhe| ErroExecucao::Indisponivel {
+            executor: "podman".into(),
+            detalhe,
+        })?;
         let id = id_curto();
-        let arquivo = gravar_codigo(p, &id)?;
+        let exec = pasta_exec()?;
+        let arquivo = gravar_codigo_em(exec.path(), p, &id)?;
         let nome = format!("zylos-run-{id}");
-        let args = argumentos_podman(&self.imagens, p, &nome, &arquivo);
+        let args = argumentos_podman(&self.imagens, p, &nome, exec.path(), &arquivo);
         let args_ref: Vec<&str> = args.iter().map(String::as_str).collect();
         // Folga para baixar a imagem na primeira vez.
         let limite = p.tempo_limite + Duration::from_secs(240);
         let r = rodar(&podman, &args_ref, limite).await;
-        let _ = std::fs::remove_file(p.pasta_trabalho.join(&arquivo));
         let o = match r {
             Ok(o) => o,
             Err(e) => {
@@ -411,7 +546,33 @@ where
             r.motivo_morte.as_deref().unwrap_or("morto")
         )));
     }
+    // O `podman run` pode falhar antes de rodar o código (ex.: sem limite de memória):
+    // aí não há marca e nenhum alvo foi escrito, mas a contenção não furou.
+    if !r.saida.contains(crate::canario::FIM) && alvos.furos().is_empty() && r.codigo_saida != 0 {
+        let mut msg = format!(
+            "o contêiner não rodou (código {}): {}",
+            r.codigo_saida,
+            ultimas_letras(&r.erros, 500)
+        );
+        let min = r.erros.to_lowercase();
+        if min.contains("memory") || min.contains("cgroup") {
+            msg.push_str(
+                "\nO Podman sem root não consegue limitar a memória: rode `podman machine stop`, \
+                 `podman machine set --rootful` e `podman machine start`.",
+            );
+        }
+        return Err(ErroExecucao::Falha(msg));
+    }
     crate::canario::conferir(&r.saida, &alvos).map_err(ErroExecucao::ContencaoFurou)
+}
+
+/// Últimas `n` letras de `s`, cortando por caractere (não por byte).
+fn ultimas_letras(s: &str, n: usize) -> String {
+    let total = s.chars().count();
+    if total <= n {
+        return s.to_string();
+    }
+    s.chars().skip(total - n).collect()
 }
 
 #[cfg(test)]
@@ -439,6 +600,26 @@ mod teste_canario_conteiner {
             morto: false,
             motivo_morte: None,
         }
+    }
+
+    #[tokio::test]
+    async fn canario_falha_comum_quando_podman_nao_roda() {
+        let d = tempfile::tempdir().unwrap();
+        let p = pedido(&d.path().join("app"));
+        let r = provar_no_conteiner(&p, |_q| async {
+            Ok(ResultadoExecucao {
+                codigo_saida: 125,
+                erros: "Error: memory cgroup not available".into(),
+                ..resultado("")
+            })
+        })
+        .await;
+        let Err(ErroExecucao::Falha(msg)) = r else {
+            panic!("esperava Falha, veio {r:?}");
+        };
+        assert!(msg.contains("código 125"), "{msg}");
+        assert!(msg.contains("memory cgroup"), "{msg}");
+        assert!(msg.contains("podman machine set --rootful"), "{msg}");
     }
 
     #[tokio::test]
@@ -499,13 +680,39 @@ mod tests {
             memoria_bytes: 256 * 1024 * 1024,
             rede: None,
         };
-        let a = argumentos_podman(&Imagens::default(), &p, "zylos-run-x", ".zylos/run-x.py");
+        let a = argumentos_podman(
+            &Imagens::default(),
+            &p,
+            "zylos-run-x",
+            Path::new("/tmp/x"),
+            "run-x.py",
+        );
         let s = a.join(" ");
         assert!(s.contains("--network none"), "{s}");
         assert!(s.contains("--memory 268435456"), "{s}");
         assert!(s.contains("--cap-drop ALL"), "{s}");
         assert!(s.contains("-v /tmp/e:/work:rw"), "{s}");
-        assert!(s.ends_with("python:3.12-slim timeout -s KILL 7 python3 /work/.zylos/run-x.py"));
-        assert_eq!(a.iter().filter(|x| *x == "-v").count(), 1);
+        assert!(s.ends_with("python:3.12-slim timeout -s KILL 7 python3 /zylos-exec/run-x.py"));
+        assert!(s.contains("-v /tmp/x:/zylos-exec:ro"), "{s}");
+        assert_eq!(a.iter().filter(|x| *x == "-v").count(), 2);
+    }
+    /// Defeito 263: com o Podman trocado, o aviso mandava ligar a máquina do Podman.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn podman_trocado_diz_que_o_programa_mudou() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let podman = d.path().join("podman");
+        let gravar = |t: &str| {
+            std::fs::write(&podman, t).unwrap();
+            std::fs::set_permissions(&podman, std::fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        gravar("#!/bin/sh\n");
+        conferir(&podman).unwrap();
+        gravar("#!/bin/sh\necho trocado\n");
+        let e = rodar(&podman, &["info"], Duration::from_secs(5))
+            .await
+            .unwrap_err();
+        assert!(e.contains("mudou desde que o zylos abriu"), "{e}");
     }
 }

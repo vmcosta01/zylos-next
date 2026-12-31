@@ -7,10 +7,14 @@ auth_api::login_handler  # login: ainda não há identidade
 auth_api::refresh_handler  # troca o token pelo próprio token
 auth_api::register_handler  # cria a conta; o tenant vem do pedido
 auth_api::logout_handler  # só revoga o token de quem chama
+moldura_app::get_moldura  # página fixa e vazia (159); o HTML do app chega por postMessage
 fluxos_api::get_esquemas  # esquemas fixos dos blocos
 relay_api::post_celular_parear  # F29: pareamento pelo código de 6 dígitos; ainda não há aparelho
 relay_api::get_celular_eu  # F29: lê só o próprio aparelho (AparelhoAtivo/Pendente da porta do celular)
 relay_api::delete_celular_eu  # F29: o aparelho revoga só o próprio token
+relay_api::post_celular_eu_travar  # F29: o aparelho trava só as próprias aprovações (AparelhoAtivo da porta do celular)
+relay_api::post_celular_eu_fora  # F29: o aparelho registra só a própria chave do túnel (AparelhoAtivo da porta do celular), e só pela rede privada
+relay_api::canal  # F29: canal do próprio aparelho; exige AparelhoAtivo da porta do celular; a permissão de controle é conferida em cada ação
 fluxos_api::post_validar  # valida o corpo do pedido, não lê nada guardado
 mcp_servidor_api::get_mcp  # só responde 405 (sem fluxo SSE solto), não lê nada
 oauth_mcp::get_recurso  # metadados públicos do recurso (RFC 9728)
@@ -26,6 +30,14 @@ approvals_api::ver_link  # link assinado (15.8): o tenant e o dono vêm da assin
 approvals_api::decidir_link  # link assinado (15.8): o tenant e o dono vêm da assinatura
 execucoes_api::post_evento  # link assinado de eventos (37.19): a execução e o tenant vêm da assinatura
 execucoes_api::get_ver  # link de visitante (F61.14): a execução e o tenant vêm da assinatura; só leitura, revogável
+extensao/mod::post_desinstalar  # F87: a camada so_quem_administra pede a identidade antes de chegar aqui
+extensao/mod::get_ligacao  # F87: a camada so_quem_administra pede a identidade antes de chegar aqui
+extensao/mod::get_registro  # F87: a camada so_quem_administra pede a identidade antes de chegar aqui
+extensao/mod::get_sites  # F87: a camada so_quem_administra pede a identidade antes de chegar aqui
+extensao/mod::post_desligar_extensao  # F87: a camada so_quem_administra pede a identidade antes de chegar aqui
+extensao/mod::post_liberar  # F87: a camada so_quem_administra pede a identidade antes de chegar aqui
+extensao/mod::post_pedir  # F87: a camada so_quem_administra pede a identidade antes de chegar aqui
+extensao/mod::post_remover_site  # F87: a camada so_quem_administra pede a identidade antes de chegar aqui
 
 # Fora do gateway (o teste varre todos os crates e apps). Rotas de outros crates que o gateway
 # monta ficam atrás de uma trava no lib.rs do gateway, e o teste `eventos_e_skills_da_instalacao`
@@ -42,12 +54,14 @@ zylos-live-comm/gateway::health_ready  # idem; prontidão
 zylos-live-comm/gateway::openapi_json  # idem; documento OpenAPI público
 zylos-live-comm/gateway::openapi_yaml  # idem; documento OpenAPI público
 zylos-daemon/main::handler_estado  # daemon local (sem tenant), só leitura, trava só desta máquina (local_guard)
+zylos-daemon/terminais_api::visto  # daemon local (sem tenant), trava só desta máquina (local_guard); o gateway repassa só com IdentidadeAdmin
 zylos-daemon/terminais_api::tamanho  # daemon local (sem tenant), trava só desta máquina (local_guard); o gateway repassa só com IdentidadeAdmin
 zylos-daemon/terminais_api::saida  # daemon local (sem tenant), trava só desta máquina (local_guard); o gateway repassa só com IdentidadeAdmin
 zylos-daemon/terminais_api::listar  # daemon local (sem tenant), trava só desta máquina (local_guard); o gateway repassa só com IdentidadeAdmin
 zylos-daemon/terminais_api::fechar  # daemon local (sem tenant), trava só desta máquina (local_guard); o gateway repassa só com IdentidadeAdmin
 zylos-daemon/terminais_api::entrada  # daemon local (sem tenant), trava só desta máquina (local_guard); o gateway repassa só com IdentidadeAdmin
 zylos-daemon/terminais_api::abrir  # daemon local (sem tenant), trava só desta máquina (local_guard); o gateway repassa só com IdentidadeAdmin
+zylos-daemon/terminais_api::rodar  # daemon local (sem tenant), trava só desta máquina (local_guard); o gateway não repassa esta rota
 zylos-desktop/computador/mod::rota  # servidor do app desktop em 127.0.0.1: token por sessão no Authorization (Controle::atender)
 
 # Ainda sem filtro por tenant: o restante do 16.3 (lotes seguintes da F16).
@@ -78,3 +92,19 @@ zylos-modelo-falso/lib::rota_models  # F39 E: servidor de modelo falso só para 
 zylos-modelo-falso/lib::rota_sleep  # F39 E: servidor de modelo falso só para testes (imita a API OpenAI e o dormir/acordar do llama-server); não faz parte do gateway
 zylos-modelo-falso/lib::rota_wake_up  # F39 E: servidor de modelo falso só para testes (imita a API OpenAI e o dormir/acordar do llama-server); não faz parte do gateway
 sala_api::sinal  # F49.4: WebSocket público da sala; quem entra se identifica pelo convite (256 bits, uso limitado) na primeira mensagem, e só o dono aprova
+zylos-pje-simulado/rotas::anexo  # F86.7: PJe de mentira só para testes, em 127.0.0.1; não faz parte do gateway
+zylos-pje-simulado/rotas::assinar  # F86.7: PJe de mentira só para testes, em 127.0.0.1; não faz parte do gateway
+zylos-pje-simulado/rotas::assinar_outro  # F86.7: PJe de mentira só para testes, em 127.0.0.1; não faz parte do gateway
+zylos-pje-simulado/rotas::autos  # F86.7: PJe de mentira só para testes, em 127.0.0.1; não faz parte do gateway
+zylos-pje-simulado/rotas::campo  # F86.7: PJe de mentira só para testes, em 127.0.0.1; não faz parte do gateway
+zylos-pje-simulado/rotas::ciencia  # F86.7: PJe de mentira só para testes, em 127.0.0.1; não faz parte do gateway
+zylos-pje-simulado/rotas::clique  # F86.7: PJe de mentira só para testes, em 127.0.0.1; não faz parte do gateway
+zylos-pje-simulado/rotas::comprovante  # F86.7: PJe de mentira só para testes, em 127.0.0.1; não faz parte do gateway
+zylos-pje-simulado/rotas::entrar  # F86.7: PJe de mentira só para testes, em 127.0.0.1; não faz parte do gateway
+zylos-pje-simulado/rotas::juntada  # F86.7: PJe de mentira só para testes, em 127.0.0.1; não faz parte do gateway
+zylos-pje-simulado/rotas::login  # F86.7: PJe de mentira só para testes, em 127.0.0.1; não faz parte do gateway
+zylos-pje-simulado/rotas::painel  # F86.7: PJe de mentira só para testes, em 127.0.0.1; não faz parte do gateway
+zylos-pje-simulado/rotas::principal  # F86.7: PJe de mentira só para testes, em 127.0.0.1; não faz parte do gateway
+zylos-pje-simulado/rotas::processo  # F86.7: PJe de mentira só para testes, em 127.0.0.1; não faz parte do gateway
+zylos-pje-simulado/rotas::recibo_pdf  # F86.7: PJe de mentira só para testes, em 127.0.0.1; não faz parte do gateway
+zylos-pje-simulado/rotas::retirar  # F86.7: PJe de mentira só para testes, em 127.0.0.1; não faz parte do gateway

@@ -16,6 +16,7 @@ actions:
   - id: send_message
     description: Send a message to a channel or user
     method: POST
+    tipo: escreve
     url_template: https://slack.com/api/chat.postMessage
     requires_approval: true
     body_schema:
@@ -30,17 +31,20 @@ actions:
   - id: list_channels
     description: List all channels in the workspace
     method: GET
+    tipo: le
     url_template: https://slack.com/api/conversations.list?types={types}&limit={limit}
     requires_approval: false
 
   - id: upload_file
     description: Upload a file to a channel
     method: POST
+    tipo: escreve
     url_template: https://slack.com/api/files.uploadV2
     requires_approval: true
 
   - id: search_messages
     description: Search for messages across channels
     method: GET
+    tipo: le
     url_template: https://slack.com/api/search.messages?query={query}&count={count}
     requires_approval: false

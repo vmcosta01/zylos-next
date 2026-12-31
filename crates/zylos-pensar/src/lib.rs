@@ -19,6 +19,8 @@ pub mod donos;
 pub mod escrita_segura;
 pub mod espera;
 pub mod falhas;
+pub mod ficha_modelo;
+pub mod governo;
 pub mod hardware;
 pub mod limites;
 pub mod linguas;
@@ -26,6 +28,7 @@ pub mod memoria_prompt;
 pub mod permissoes;
 pub mod politicas;
 pub mod precos;
+pub mod presenca;
 pub mod prova_vida;
 pub mod provedores;
 pub mod raciocinio;
@@ -170,6 +173,8 @@ pub enum ErroPensar {
         provedor: String,
         existentes: String,
     },
+    #[error("o provedor \"{0}\" é da NVIDIA, que saiu do zylos; escolha outro no bot.toml ou em Preferências → Modelo padrão")]
+    ProvedorRetirado(String),
     #[error("o bot não diz o modelo e o provedor \"{0}\" não tem modelo padrão; ponha modelo = \"...\" no bot.toml")]
     SemModelo(String),
     #[error("o bot usa o modelo padrão, mas nenhum foi escolhido (Preferências → Modelo padrão, ou padrao = \"provedor/modelo\" no provedores.toml)")]
@@ -186,6 +191,20 @@ pub enum ErroPensar {
     Rede(String),
     #[error("resposta inesperada do provedor: {0}")]
     RespostaEstranha(String),
+}
+
+impl ErroPensar {
+    /// O erro de carregar o bot `nome`.
+    pub fn do_bot(nome: &str, e: bots::ErroBot) -> Self {
+        match e {
+            bots::ErroBot::NomeInvalido => Self::NomeInvalido,
+            bots::ErroBot::Inexistente => Self::BotInexistente(nome.to_string()),
+            bots::ErroBot::MalFeito(motivo) => Self::BotMalFeito {
+                bot: nome.to_string(),
+                motivo,
+            },
+        }
+    }
 }
 
 /// Fichas de fábrica + `provedores.toml` (se existir).
@@ -222,6 +241,14 @@ pub fn provedores_com_chave(
         .collect()
 }
 
+/// Recusa, dizendo o que fazer, um provedor que saiu do zylos.
+fn conferir_retirado(catalogo: &Catalogo, nome: &str) -> Result<(), ErroPensar> {
+    match catalogo.retirado(nome) {
+        Some(p) => Err(ErroPensar::ProvedorRetirado(p.to_string())),
+        None => Ok(()),
+    }
+}
+
 /// A ficha e o modelo de `nome` (com `"padrao"`, os do modelo padrão global): o modelo dado
 /// vence o do padrão, que vence o da ficha.
 fn resolver<'a>(
@@ -229,6 +256,7 @@ fn resolver<'a>(
     nome: &str,
     modelo: Option<&str>,
 ) -> Result<(&'a Provedor, String), ErroPensar> {
+    conferir_retirado(catalogo, nome)?;
     let (provedor, modelo) = match catalogo.resolver(nome, modelo) {
         Some(r) => r,
         None if nome == provedores::PADRAO => return Err(ErroPensar::SemModeloPadrao),
@@ -245,6 +273,18 @@ fn resolver<'a>(
         .or_else(|| provedor.lingua.e_agente().then(|| "padrao".to_string()))
         .ok_or_else(|| ErroPensar::SemModelo(provedor.nome.clone()))?;
     Ok((provedor, modelo))
+}
+
+/// O `provedor/modelo` que o bot usa com este modelo do provedor dele (`None` = o padrão), sem
+/// precisar da chave.
+pub fn alvo_do_bot(
+    cfg: &Config,
+    bot: &bots::Bot,
+    modelo: Option<&str>,
+) -> Result<String, ErroPensar> {
+    let catalogo = carregar_catalogo(cfg)?;
+    let (provedor, modelo) = resolver(&catalogo, &bot.provedor, modelo)?;
+    Ok(format!("{}/{modelo}", provedor.nome))
 }
 
 /// Fichas `agente_cli`/`agente_acp` só valem com `ZYLOS_ASSINATURA_COMO_CEREBRO=1` (F27 27.13).
@@ -444,6 +484,23 @@ pub fn listar_provedores(
         .collect())
 }
 
+/// Guarda a janela de contexto aprendida de `provedor`/`modelo` no `provedores.toml`.
+pub fn guardar_janela(
+    cfg: &Config,
+    provedor: &str,
+    modelo: &str,
+    limite: u32,
+) -> Result<(), ErroPensar> {
+    let caminho = caminho_extra(cfg)?;
+    let atual = ler_extra(&caminho)?;
+    let Some(novo) = provedores::com_janela(atual.as_deref(), provedor, modelo, limite)
+        .map_err(ErroPensar::Catalogo)?
+    else {
+        return Ok(());
+    };
+    gravar_extra(&caminho, &novo)
+}
+
 /// Grava mais uma ficha no `provedores.toml` (o assistente de provedores locais). Valida o
 /// arquivo inteiro antes de gravar; grava num temporário e troca, para não deixar o arquivo
 /// pela metade.
@@ -462,6 +519,7 @@ pub async fn listar_modelos(
     nome_provedor: &str,
 ) -> Result<Vec<String>, ErroPensar> {
     let catalogo = carregar_catalogo(cfg)?;
+    conferir_retirado(&catalogo, nome_provedor)?;
     let provedor = catalogo
         .achar(nome_provedor)
         .ok_or_else(|| ErroPensar::ProvedorNaoExiste {
@@ -571,14 +629,8 @@ pub async fn perguntar(
     if pergunta.len() > LIMITE_PERGUNTA {
         return Err(ErroPensar::PerguntaGrande);
     }
-    let bot = bots::carregar(&cfg.pasta_bots, nome_bot).map_err(|e| match e {
-        bots::ErroBot::NomeInvalido => ErroPensar::NomeInvalido,
-        bots::ErroBot::Inexistente => ErroPensar::BotInexistente(nome_bot.to_string()),
-        bots::ErroBot::MalFeito(m) => ErroPensar::BotMalFeito {
-            bot: nome_bot.to_string(),
-            motivo: m,
-        },
-    })?;
+    let bot =
+        bots::carregar(&cfg.pasta_bots, nome_bot).map_err(|e| ErroPensar::do_bot(nome_bot, e))?;
 
     let catalogo = carregar_catalogo(cfg)?;
     let (provedor, modelo) = resolver(&catalogo, &bot.provedor, bot.modelo.as_deref())?;
@@ -643,17 +695,11 @@ pub fn preparar_com_cofre(
     if !bots::nome_valido(nome_bot) {
         return Err(ErroPensar::NomeInvalido);
     }
-    let bot = bots::carregar(&cfg.pasta_bots, nome_bot).map_err(|e| match e {
-        bots::ErroBot::NomeInvalido => ErroPensar::NomeInvalido,
-        bots::ErroBot::Inexistente => ErroPensar::BotInexistente(nome_bot.to_string()),
-        bots::ErroBot::MalFeito(m) => ErroPensar::BotMalFeito {
-            bot: nome_bot.to_string(),
-            motivo: m,
-        },
-    })?;
+    let bot =
+        bots::carregar(&cfg.pasta_bots, nome_bot).map_err(|e| ErroPensar::do_bot(nome_bot, e))?;
     let catalogo = carregar_catalogo(cfg)?;
     let (provedor, modelo) = resolver(&catalogo, &bot.provedor, bot.modelo.as_deref())?;
-    let provedor = provedor.clone();
+    let provedor = catalogo.com_janela_aprendida(provedor, &modelo);
     conferir_agente_ligado(&bot.nome, &provedor, ambiente)?;
     sigilo::conferir(&bot, &provedor)?;
     let chave = chave_do_provedor(cfg, &provedor, ambiente, cofre)?;
@@ -668,18 +714,7 @@ pub fn preparar_com_cofre(
     })
 }
 
-/// O mesmo bot com outro provedor e modelo (`"provedor"` ou `"provedor/modelo"`), para a
-/// reserva e o modelo de resumo de `[modelos]`.
-pub fn preparar_alvo(
-    cfg: &Config,
-    ambiente: &(dyn Fn(&str) -> Option<String> + Sync),
-    base: &BotPronto,
-    alvo: &str,
-) -> Result<BotPronto, ErroPensar> {
-    preparar_alvo_com_cofre(cfg, ambiente, &|_| None, base, alvo)
-}
-
-/// [`preparar_alvo`] com a chave vindo primeiro de `cofre` (ver [`preparar_com_cofre`]).
+/// O alvo de uma chamada, com a chave vindo primeiro de `cofre` (ver [`preparar_com_cofre`]).
 pub fn preparar_alvo_com_cofre(
     cfg: &Config,
     ambiente: &(dyn Fn(&str) -> Option<String> + Sync),
@@ -693,7 +728,7 @@ pub fn preparar_alvo_com_cofre(
     })?;
     let catalogo = carregar_catalogo(cfg)?;
     let (provedor, modelo) = resolver(&catalogo, &nome, modelo.as_deref())?;
-    let provedor = provedor.clone();
+    let provedor = catalogo.com_janela_aprendida(provedor, &modelo);
     conferir_agente_ligado(&base.bot.nome, &provedor, ambiente)?;
     sigilo::conferir(&base.bot, &provedor)?;
     let chave = chave_do_provedor(cfg, &provedor, ambiente, cofre)?;

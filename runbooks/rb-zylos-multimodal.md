@@ -1,0 +1,100 @@
+# Runbook: imagem, vídeo, voz, OCR, checagens de material (zylos)
+**Versão:** 1.0.0 · **Data:** 2026-12-25 · **Pacotes:** `crates/zylos-rag`, `crates/zylos-ferramentas`
+
+## 1. O que é
+
+Este runbook reúne o que o zylos faz com imagem, vídeo, voz e texto de documentos. O RAG
+multimodal lê figuras, tabelas e equações de DOCX, PDF e HTML e guarda cada uma num trecho próprio,
+com a legenda, a seção e a página ([`docs/documentos.md`](../docs/documentos.md)). O orçamento de
+imagem reduz imagens grandes antes de elas entrarem no contexto do modelo, para a sessão não
+estourar o limite nem o custo.
+
+O pacote traz um comando de terminal para transcrição de audiência, `zylos-cli audiencia <ARQUIVO>`,
+com o whisper.cpp, só no processador e só nesta máquina. Não há comando de terminal para OCR
+nem para transcrição de vídeo.
+
+## 2. Nível Júnior: passo a passo
+
+Para quem não programa: você não precisa rodar comando para o RAG multimodal nem para o
+orçamento de imagem. Eles trabalham dentro do zylos quando um documento é lido ou quando
+uma ferramenta devolve uma imagem.
+
+1. Se o modelo não enxergar imagem, ele recebe uma legenda automática, quando a opção
+estiver ligada. Se a legenda não aparecer, o código não oferece um comando para isso.
+Peça ajuda.
+2. Se a sessão tiver muitas capturas de tela, as imagens grandes são reduzidas. Se a
+ resposta ficar estranha, pare e peça ajuda. Não tente corrigir variável.
+3. Para transcrever uma audiência, use o comando abaixo. Ele roda só no processador e só
+nesta máquina.
+
+`zylos-cli audiencia <ARQUIVO>`
+
+O que deve aparecer: a transcrição do arquivo. Se não aparecer, pare e peça ajuda.
+
+## 3. Nível Pleno: comandos, variáveis e falhas
+
+### Comandos
+
+| Comando | Para que serve |
+| --- | --- |
+| `zylos-cli audiencia <ARQUIVO>` | Transcreve uma audiência com o whisper.cpp, só no processador e só nesta máquina. |
+
+O pacote traz um comando para imagem, vídeo, voz, OCR ou checagem de material: `zylos-cli audiencia <ARQUIVO>`.
+
+### Variáveis de ambiente
+
+| Variável | Para que serve |
+| --- | --- |
+| `ZYLOS_RAG_FIGURAS_BOT` | Bot que descreve as figuras na importação. As imagens vão para o provedor dele. Sem a variável, só a leitura local. |
+| `ZYLOS_IMAGEM_BYTES_MAX` | Teto de bytes das imagens que entram no contexto. |
+| `ZYLOS_IMAGEM_LADO_MAX` | Lado máximo das imagens redimensionadas. |
+| `ZYLOS_IMAGEM_MAX` | Quantidade máxima de imagens mantidas. |
+
+### Comportamento do orçamento de imagem
+
+- Imagens em base64 devolvidas por ferramentas entram inteiras no contexto do modelo.
+- Aqui elas são redimensionadas para a grade de patch.
+- Quando são muitas, são reduzidas uniformemente, mantendo a primeira e a última.
+- Um resumo do que foi cortado acompanha a redução.
+- A constante `MAX_PIXELS: u64 = 40_000_000` limita os pixels.
+
+### Falhas e consertos
+
+| Sintoma | Causa provável | Conserto |
+| --- | --- | --- |
+| Tabela ou figura do PDF não vira trecho | Falta o `pdftohtml` (poppler), ou o documento foi importado antes da 34.7 | Instalar o poppler e importar o arquivo de novo |
+| "o pdftotext deste computador não serve" | Só há um leitor de PDF de outro programa, que não deu conta do arquivo | Instalar o poppler |
+| Figura sem o texto que há nela | Falta o `tesseract` | Instalar o tesseract com o português e importar de novo |
+| Modelo não vê a imagem | O modelo não tem visão | Legenda automática, quando ligada |
+| Sessão com muitas capturas fica cara | Imagens grandes no contexto | Redução do orçamento de imagem |
+| Imagem sumiu da sessão | Redução uniforme manteve só a primeira e a última | Ver o resumo do que foi cortado |
+| Transcrição não aparece | Arquivo de entrada errado | Rodar de novo com o arquivo certo |
+
+## 4. Nível Sênior: decisões, limites e riscos
+
+- No PDF, tabelas e figuras saem da posição na página (`pdftohtml -xml`), com ordem de leitura por
+  cortes XY. Página sem tabela nem figura fica com o texto do `pdftotext`, sem mudança.
+- Se a página remontada perde mais de 10% das palavras, vale o texto original.
+- Equação do Word vira LaTeX. Equação de PDF fica como texto comum.
+- Descrição por bot tem teto de 20 imagens e US$ 0,05 por documento.
+- O orçamento de imagem segue a ideia do Qwen-MM-Plugins (Apache-2.0).
+- A legenda automática é opcional. Sem ela, o modelo que não vê imagem recebe `[imag`.
+- O pacote traz um comando de terminal para transcrição de audiência, `zylos-cli audiencia <ARQUIVO>`,
+com o whisper.cpp, só no processador e só nesta máquina. Não há comando de terminal para OCR
+nem para transcrição de vídeo.
+
+## 5. Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+| --- | --- | --- |
+| F39.93 | `video.info` e `video.quadros`: dados e quadros de um vídeo local (precisam do ffmpeg) | `crates/zylos-ferramentas/src/video.rs` |
+| F39.96 | Sem ffmpeg ou ffprobe, o erro diz o que falta | `crates/zylos-ferramentas/src/video.rs` |
+| 93.2 | `video.editar`: corta, junta, legenda, troca o som e muda formato ou tamanho; grava sempre um arquivo novo | `crates/zylos-ferramentas/src/video/editar.rs` |
+| 93.3 | `blender.criar` (roteiro vira imagem e arquivo 3D) e `godot.rodar` (roda o jogo sem janela, mostra os erros com a linha e exporta), presos e sem rede | `crates/zylos-ferramentas/src/criacao.rs`, `criacao/` |
+| 34.7 | RAG multimodal: figuras, tabelas e equações ligadas à seção, cada uma num trecho próprio | `crates/zylos-rag/src/marcar.rs`, `modal.rs`, `pdf_pagina.rs`; `crates/zylos-word/src/equacao.rs` |
+| F39.91 | Modelo que não vê imagem passa a "enxergar por texto" (legenda automática, opcional), em vez de receber `[imag` | — |
+| F39.92 | Sessão com muitas capturas de tela não estoura o limite de contexto nem o custo: imagens grandes são reduzidas | `zylos-ferramentas/src/orcamento_imagem.rs` |
+
+Itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real: 34.7, F39.91, 93.2 e 93.3.
+
+**Blender e Godot.** O zylos procura o programa no PATH ou em `ZYLOS_BLENDER` e `ZYLOS_GODOT` (e, no Windows, na pasta de instalação do Blender). Exportar para Windows, Linux ou web pede os modelos de exportação, baixados uma vez no próprio Godot, em Editor > Gerenciar modelos de exportação; `pacote` dispensa. A ferramenta do Godot não mostra a tela do jogo. No macOS ela não foi testada.

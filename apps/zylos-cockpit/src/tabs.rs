@@ -46,6 +46,7 @@ pub enum Tab {
     Activity,
     Execucoes,
     Avaliacoes,
+    Peticoes,
     Rastreios,
     Fluxos,
     Grafos,
@@ -53,6 +54,8 @@ pub enum Tab {
     Documentos,
     Tokens,
     Preferencias,
+    Caderno,
+    PainelDia,
 }
 
 /// Tudo o que identifica e nomeia uma aba, num lugar só (desembaraço C3): a classe CSS (que
@@ -68,7 +71,7 @@ struct InfoAba {
 }
 
 #[rustfmt::skip]
-const INFO: [InfoAba; 46] = [
+const INFO: [InfoAba; 49] = [
     InfoAba { tab: Tab::Agents, css: "tab-agents", chave: "tab.agents", nome: ("Agentes", "Agents"), descricao: ("Agentes", "Agents") },
     InfoAba { tab: Tab::Tasks, css: "tab-tasks", chave: "tab.tasks", nome: ("Tarefas", "Tasks"), descricao: ("Tarefas", "Tasks") },
     InfoAba { tab: Tab::Memory, css: "tab-memory", chave: "tab.memory", nome: ("Memória", "Memory"), descricao: ("Memória", "Memory") },
@@ -98,7 +101,7 @@ const INFO: [InfoAba; 46] = [
     InfoAba { tab: Tab::Federation, css: "tab-federation", chave: "tab.federation", nome: ("Federação", "Federation"), descricao: ("Federação", "Federation") },
     InfoAba { tab: Tab::Chat, css: "tab-chat", chave: "tab.chat", nome: ("Chat", "Chat"), descricao: ("Chat", "Chat") },
     InfoAba { tab: Tab::Channels, css: "tab-channels", chave: "tab.channels", nome: ("Canais", "Channels"), descricao: ("Canais", "Channels") },
-    InfoAba { tab: Tab::PhoneRelay, css: "tab-phone-relay", chave: "tab.phone_relay", nome: ("Phone Relay", "Phone Relay"), descricao: ("Celular (VNC)", "Phone relay (VNC)") },
+    InfoAba { tab: Tab::PhoneRelay, css: "tab-phone-relay", chave: "tab.phone_relay", nome: ("Celular", "Phone"), descricao: ("Parear o celular e aprovar por ele", "Pair your phone and approve from it") },
     InfoAba { tab: Tab::Integrations, css: "tab-integrations", chave: "tab.integrations", nome: ("Integrações", "Integrations"), descricao: ("Integrações", "Integrations") },
     InfoAba { tab: Tab::SwarmTopology, css: "tab-swarm-topology", chave: "tab.swarm_topology", nome: ("Topologia Swarm", "Swarm Topology"), descricao: ("Topologia do Swarm", "Swarm topology") },
     InfoAba { tab: Tab::SkillEditor, css: "tab-skill-editor", chave: "tab.skill_editor", nome: ("Editor de Skills", "Skill Editor"), descricao: ("Editor de Skills", "Skill editor") },
@@ -108,6 +111,7 @@ const INFO: [InfoAba; 46] = [
     InfoAba { tab: Tab::Activity, css: "tab-activity", chave: "tab.activity", nome: ("Activity", "Activity"), descricao: ("Atividade", "Activity") },
     InfoAba { tab: Tab::Execucoes, css: "tab-execucoes", chave: "tab.execucoes", nome: ("Execuções", "Agent runs"), descricao: ("Execuções do agente", "Agent runs") },
     InfoAba { tab: Tab::Avaliacoes, css: "tab-avaliacoes", chave: "tab.avaliacoes", nome: ("Avaliações", "Evaluations"), descricao: ("Avaliações (datasets e experimentos)", "Evaluations (datasets and experiments)") },
+    InfoAba { tab: Tab::Peticoes, css: "tab-peticoes", chave: "tab.peticoes", nome: ("Protocolos", "Court filings"), descricao: ("Petições para o PJe: arquivos, conferência, roteiro e recibo", "Petitions for PJe: files, checks, copy script and receipt") },
     InfoAba { tab: Tab::Rastreios, css: "tab-rastreios", chave: "tab.rastreios", nome: ("Rastreamentos", "Crawls"), descricao: ("Rastreamento de sites (crawler)", "Website crawling (crawler)") },
     InfoAba { tab: Tab::Fluxos, css: "tab-fluxos", chave: "tab.fluxos", nome: ("Fluxos", "Flows"), descricao: ("Editor visual de fluxos", "Visual flow editor") },
     InfoAba { tab: Tab::Grafos, css: "tab-grafos", chave: "tab.grafos", nome: ("Grafos", "Graphs"), descricao: ("Grafos com time-travel (voltar a um passo, editar e seguir)", "Graphs with time travel (go back to a step, edit and continue)") },
@@ -115,12 +119,14 @@ const INFO: [InfoAba; 46] = [
     InfoAba { tab: Tab::Documentos, css: "tab-documentos", chave: "tab.documentos", nome: ("Documentos", "Documents"), descricao: ("Documentos e busca por significado (RAG)", "Documents and search by meaning (RAG)") },
     InfoAba { tab: Tab::Tokens, css: "tab-tokens", chave: "tab.tokens", nome: ("Tokens e cofre", "Tokens and vault"), descricao: ("Tokens pessoais e cofre do tenant", "Personal tokens and tenant vault") },
     InfoAba { tab: Tab::Preferencias, css: "tab-preferencias", chave: "tab.preferencias", nome: ("Preferências", "Preferences"), descricao: ("Provedores, chaves, busca, atalho, notificações e assistente inicial", "Providers, keys, search, shortcut, notifications and setup wizard") },
+    InfoAba { tab: Tab::Caderno, css: "tab-caderno", chave: "tab.caderno", nome: ("Caderno", "Notebook"), descricao: ("Suas notas, ligadas umas às outras", "Your notes, linked to each other") },
+    InfoAba { tab: Tab::PainelDia, css: "tab-painel-dia", chave: "tab.painel_dia", nome: ("Painel do dia", "Today"), descricao: ("Prazos, publicações novas e processos parados", "Deadlines, new notices and stalled cases") },
 ];
 
 impl Tab {
     /// Todas as abas, na ordem exibida na barra de navegação (a do `enum` e de `INFO`).
-    pub const ALL: [Tab; 46] = {
-        let mut todas = [Tab::Agents; 46];
+    pub const ALL: [Tab; 49] = {
+        let mut todas = [Tab::Agents; 49];
         let mut i = 0;
         while i < todas.len() {
             todas[i] = INFO[i].tab;
@@ -238,6 +244,7 @@ impl Area {
                 Tab::Avatars,
             ],
             Area::Trabalho => &[
+                Tab::PainelDia,
                 Tab::Execucoes,
                 Tab::HitlApproval,
                 Tab::Fluxos,
@@ -250,8 +257,10 @@ impl Area {
                 Tab::Activity,
             ],
             Area::Conhecimento => &[
+                Tab::Caderno,
                 Tab::Documentos,
                 Tab::Memory,
+                Tab::Peticoes,
                 Tab::Rastreios,
                 Tab::Files,
                 Tab::Skills,
@@ -320,12 +329,33 @@ impl Tab {
             .collect()
     }
 
+    /// O que a porta do celular atende (29.E3, `rota_do_celular` no gateway): no app do
+    /// celular, as outras telas só mostrariam erro.
+    pub fn no_celular(self) -> bool {
+        matches!(
+            self,
+            Tab::Chat
+                | Tab::Threads
+                | Tab::Inbox
+                | Tab::Activity
+                | Tab::Execucoes
+                | Tab::HitlApproval
+                | Tab::PhoneRelay
+                | Tab::Caderno
+        )
+    }
+
+    /// Dá para abrir esta tela onde o cockpit está rodando?
+    pub fn cabe_aqui(self) -> bool {
+        !crate::nativo::no_celular() || self.no_celular()
+    }
+
     /// Abas visíveis de uma área, conforme o modo avançado.
     pub fn visiveis(area: Area, avancado: bool) -> Vec<Tab> {
         area.tabs()
             .iter()
             .copied()
-            .filter(|t| avancado || !t.experimental())
+            .filter(|t| (avancado || !t.experimental()) && t.cabe_aqui())
             .collect()
     }
 }

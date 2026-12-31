@@ -39,6 +39,20 @@ pub enum ErroCiclo {
     Recusou { status: u16, corpo: String },
 }
 
+/// Deduz o motor a partir do nome do provedor ou da porta do endereço.
+/// Case-insensitive; porta 11434 ou nome contendo "ollama" → Ollama;
+/// nome contendo "vllm" → Vllm; senão Nenhum.
+pub fn motor_do_provedor(nome: &str, endereco: &str) -> Motor {
+    let nome_lc = nome.to_lowercase();
+    if nome_lc.contains("ollama") || endereco.ends_with(":11434") || endereco.contains(":11434/") {
+        return Motor::Ollama;
+    }
+    if nome_lc.contains("vllm") {
+        return Motor::Vllm;
+    }
+    Motor::Nenhum
+}
+
 /// Raiz do servidor a partir do endereço da ficha: tira um "/v1" do fim (e barra final).
 pub fn raiz(endereco: &str) -> String {
     let mut s = endereco.trim_end_matches('/').to_string();

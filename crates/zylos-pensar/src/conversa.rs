@@ -23,6 +23,15 @@ use crate::linguas::{
 use crate::provedores::{Lingua, Provedor};
 use crate::raciocinio::{jeito_anthropic, separar_think, JeitoAnthropic};
 
+/// Quem escreveu um raciocínio e em qual campo do JSON ele veio. Só volta para o mesmo
+/// provedor e modelo.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OrigemRaciocinio {
+    pub provedor: String,
+    pub modelo: String,
+    pub campo: String,
+}
+
 /// Um pedaço de conteúdo.
 ///
 /// Sem `Eq`: a variante [`Parte::Bloco`] guarda um `serde_json::Value`, e `Value` não
@@ -46,6 +55,8 @@ pub enum Parte {
         assinatura: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cifrado: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        origem: Option<OrigemRaciocinio>,
     },
     /// Bloco da resposta que o zylos não conhece (tipo novo da API, ferramenta do
     /// servidor etc.). Volta ao provedor Anthropic com o mesmo conteúdo (a ordem das chaves pode mudar, o que a API ignora); não é texto
@@ -140,9 +151,6 @@ pub struct UsoConversa {
     pub cache_lido: u64,
     /// Escritos no cache de prompt.
     pub cache_escrito: u64,
-    /// O cache vem fora de `entrada` (Anthropic) em vez de dentro (OpenAI).
-    #[serde(default)]
-    pub cache_fora_da_entrada: bool,
     /// A resposta saiu no modo rápido ou de prioridade (F37.25), que custa mais.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub rapido: bool,
@@ -151,11 +159,7 @@ pub struct UsoConversa {
 impl UsoConversa {
     /// Todos os tokens de entrada que o modelo leu, com ou sem cache.
     pub fn entrada_total(&self) -> u64 {
-        if self.cache_fora_da_entrada {
-            self.entrada + self.cache_lido + self.cache_escrito
-        } else {
-            self.entrada
-        }
+        self.entrada + self.cache_lido + self.cache_escrito
     }
 }
 
@@ -210,6 +214,8 @@ pub struct PedidoConversa<'a> {
     pub tempo_limite: Duration,
     /// Quanto o modelo pensa (F37.24). `None` = padrão do provedor.
     pub raciocinio: Option<crate::raciocinio::NivelRaciocinio>,
+    /// Devolve o raciocínio guardado de volta ao provedor, no campo em que veio.
+    pub devolver_raciocinio: bool,
     /// Modo rápido ou de prioridade (F37.25), quando o provedor oferece ([`aceita_rapido`]).
     /// Custa mais por token.
     pub rapido: bool,
@@ -322,12 +328,57 @@ fn partes_anthropic(partes: &[Parte]) -> Vec<Value> {
         .collect()
 }
 
+/// Imagens de resultados de ferramenta à espera de sair numa mensagem `user` (OpenAI).
+fn soltar_imagens(msgs: &mut Vec<Value>, pendentes: &mut Vec<Value>) {
+    if !pendentes.is_empty() {
+        msgs.push(json!({"role": "user", "content": std::mem::take(pendentes)}));
+    }
+}
+
+fn campo_raciocinio<'a>(
+    partes: &'a [Parte],
+    provedor: &str,
+    modelo: &str,
+) -> Option<(&'a str, &'a str)> {
+    partes.iter().find_map(|parte| match parte {
+        Parte::Raciocinio {
+            texto,
+            origem: Some(o),
+            ..
+        } if o.provedor == provedor
+            && o.modelo == modelo
+            && matches!(o.campo.as_str(), "reasoning_content" | "reasoning") =>
+        {
+            Some((o.campo.as_str(), texto.as_str()))
+        }
+        _ => None,
+    })
+}
+pub fn tem_raciocinio_a_devolver(mensagens: &[Mensagem], provedor: &str, modelo: &str) -> bool {
+    mensagens.iter().any(|m| match m {
+        Mensagem::Assistente { partes, .. } => campo_raciocinio(partes, provedor, modelo).is_some(),
+        _ => false,
+    })
+}
+
 fn corpo_openai(p: &PedidoConversa<'_>) -> Value {
+    let ficha = crate::ficha_modelo::do_provedor(p.provedor, p.modelo);
+    // A DeepSeek recusa (400) o pedido com ferramentas em que o raciocínio não volta.
+    let devolver_raciocinio =
+        !p.ferramentas.is_empty() && ficha.is_some_and(|f| f.devolver_raciocinio);
     let mut msgs = Vec::new();
     if !p.sistema.trim().is_empty() {
         msgs.push(json!({"role": "system", "content": p.sistema}));
     }
+    // O papel `tool` do Chat Completions só leva texto: as imagens de um resultado (quadros de
+    // vídeo, capturas de tela) iam embora como "[imagem]" e o modelo inventava o que havia
+    // nelas (aceite com modelo real). Elas saem numa mensagem `user` logo depois da última
+    // `tool` da sequência, nunca entre duas `tool`.
+    let mut imagens: Vec<Value> = Vec::new();
     for m in p.mensagens {
+        if !matches!(m, Mensagem::ResultadoFerramenta { .. }) {
+            soltar_imagens(&mut msgs, &mut imagens);
+        }
         match m {
             Mensagem::Usuario { partes } => {
                 msgs.push(json!({"role": "user", "content": partes_openai(partes)}))
@@ -340,6 +391,13 @@ fn corpo_openai(p: &PedidoConversa<'_>) -> Value {
                     a["content"] = json!(t);
                 } else if chamadas.is_empty() {
                     a["content"] = Value::Null;
+                }
+                if p.devolver_raciocinio {
+                    if let Some((campo, texto)) =
+                        campo_raciocinio(partes, &p.provedor.nome, p.modelo)
+                    {
+                        a[campo] = json!(texto);
+                    }
                 }
                 if !chamadas.is_empty() {
                     a["tool_calls"] = Value::Array(
@@ -358,6 +416,26 @@ fn corpo_openai(p: &PedidoConversa<'_>) -> Value {
                             .collect(),
                     );
                 }
+                if devolver_raciocinio && a.get("reasoning_content").is_none() {
+                    // Só o raciocínio deste provedor e modelo (ou sem origem gravada): o de
+                    // outro modelo, depois de uma troca, não volta (origem do #511).
+                    let raciocinio: Vec<&str> = partes
+                        .iter()
+                        .filter_map(|parte| match parte {
+                            Parte::Raciocinio { texto, origem, .. }
+                                if origem.as_ref().is_none_or(|o| {
+                                    o.provedor == p.provedor.nome && o.modelo == p.modelo
+                                }) =>
+                            {
+                                Some(texto.as_str())
+                            }
+                            _ => None,
+                        })
+                        .collect();
+                    if !raciocinio.is_empty() {
+                        a["reasoning_content"] = json!(raciocinio.join("\n"));
+                    }
+                }
                 msgs.push(a);
             }
             Mensagem::ResultadoFerramenta {
@@ -370,9 +448,19 @@ fn corpo_openai(p: &PedidoConversa<'_>) -> Value {
                     t = format!("ERRO: {t}");
                 }
                 msgs.push(json!({"role": "tool", "tool_call_id": id_chamada, "content": t}));
+                if partes.iter().any(|x| matches!(x, Parte::Imagem { .. })) {
+                    imagens.push(json!({
+                        "type": "text",
+                        "text": format!("Imagens do resultado de {id_chamada}:")
+                    }));
+                    if let Value::Array(itens) = partes_openai(partes) {
+                        imagens.extend(itens.into_iter().filter(|i| i["type"] == "image_url"));
+                    }
+                }
             }
         }
     }
+    soltar_imagens(&mut msgs, &mut imagens);
     let mut corpo = json!({"model": p.modelo, "messages": msgs});
     if !p.ferramentas.is_empty() {
         corpo["tools"] = Value::Array(
@@ -401,7 +489,10 @@ fn corpo_openai(p: &PedidoConversa<'_>) -> Value {
         }
     }
     if let Some(m) = p.max_tokens {
-        corpo["max_tokens"] = json!(m);
+        let (campo, teto) = ficha.map_or(("max_tokens", m), |f| {
+            (f.campo_saida.nome(), f.saida_maxima)
+        });
+        corpo[campo] = json!(m.min(teto));
     }
     match p.raciocinio {
         // Os modelos de raciocínio da OpenAI recusam temperatura: com nível, ela sai.
@@ -564,6 +655,12 @@ fn corpo_anthropic(p: &PedidoConversa<'_>) -> Value {
             }
         },
     }
+    if let (Some(f), Some(m)) = (
+        crate::ficha_modelo::do_provedor(p.provedor, p.modelo),
+        corpo["max_tokens"].as_u64(),
+    ) {
+        corpo["max_tokens"] = json!(m.min(u64::from(f.saida_maxima)));
+    }
     if p.rapido && aceita_rapido(&p.provedor.nome, p.modelo) {
         corpo["speed"] = json!("fast");
     }
@@ -635,14 +732,32 @@ pub fn extrair_conversa(lingua: Lingua, v: &Value) -> Result<RespostaConversa, E
             // e Ollama: `reasoning`) ou entre <think> no começo do texto.
             let campo = msg["reasoning_content"]
                 .as_str()
-                .or_else(|| msg["reasoning"].as_str())
-                .filter(|r| !r.trim().is_empty());
+                .filter(|r| !r.trim().is_empty())
+                .map(|r| ("reasoning_content", r.to_string()))
+                .or_else(|| {
+                    msg["reasoning"]
+                        .as_str()
+                        .filter(|r| !r.trim().is_empty())
+                        .map(|r| ("reasoning", r.to_string()))
+                });
             let (think, texto) = separar_think(msg["content"].as_str().unwrap_or(""));
-            if let Some(r) = campo.map(str::to_string).or(think) {
+            if let Some((nome_campo, r)) = campo {
                 partes.push(Parte::Raciocinio {
                     texto: r,
                     assinatura: None,
                     cifrado: None,
+                    origem: Some(OrigemRaciocinio {
+                        provedor: String::new(),
+                        modelo: String::new(),
+                        campo: nome_campo.into(),
+                    }),
+                });
+            } else if let Some(r) = think {
+                partes.push(Parte::Raciocinio {
+                    texto: r,
+                    assinatura: None,
+                    cifrado: None,
+                    origem: None,
                 });
             }
             if !texto.is_empty() {
@@ -664,8 +779,9 @@ pub fn extrair_conversa(lingua: Lingua, v: &Value) -> Result<RespostaConversa, E
                         // F39.13: JSON quebrado (cerca markdown, vírgula sobrando, corte no meio)
                         // é consertado; o que não tem conserto vai como está e o agente devolve
                         // o erro ao modelo.
-                        crate::falhas::reparar_json(bruto)
-                            .unwrap_or_else(|| json!({"_argumentos_invalidos": bruto}))
+                        crate::falhas::reparar_json(bruto).unwrap_or_else(
+                            || json!({ crate::falhas::ARGUMENTOS_INVALIDOS: bruto }),
+                        )
                     };
                     chamadas.push(ChamadaFerramenta {
                         id: id.to_string(),
@@ -691,7 +807,6 @@ pub fn extrair_conversa(lingua: Lingua, v: &Value) -> Result<RespostaConversa, E
                 cache_lido: numero(&u["prompt_tokens_details"]["cached_tokens"]),
                 // O formato OpenAI não informa escrita de cache (não cobra à parte).
                 cache_escrito: 0,
-                cache_fora_da_entrada: false,
                 rapido: matches!(v["service_tier"].as_str(), Some("priority" | "fast")),
             });
             Ok(RespostaConversa {
@@ -733,12 +848,18 @@ pub fn extrair_conversa(lingua: Lingua, v: &Value) -> Result<RespostaConversa, E
                         texto: b["thinking"].as_str().unwrap_or("").to_string(),
                         assinatura: b["signature"].as_str().map(str::to_string),
                         cifrado: None,
+                        origem: None,
                     }),
                     Some("redacted_thinking") => partes.push(Parte::Raciocinio {
                         texto: String::new(),
                         assinatura: None,
                         cifrado: b["data"].as_str().map(str::to_string),
+                        origem: None,
                     }),
+                    // Com chave interna do `serde_json`, o bloco gravado não se releria.
+                    Some(tipo) if crate::falhas::tem_chave_interna(b) => {
+                        tracing::warn!(tipo, "bloco da Anthropic com chave reservada descartado");
+                    }
                     // Tipo que o zylos não conhece (tipo novo da API, ferramenta do
                     // servidor etc.): fica guardado como veio, para voltar igual ao
                     // provedor. Não é texto da resposta.
@@ -765,7 +886,6 @@ pub fn extrair_conversa(lingua: Lingua, v: &Value) -> Result<RespostaConversa, E
                 saida: numero(&u["output_tokens"]),
                 cache_lido: numero(&u["cache_read_input_tokens"]),
                 cache_escrito: numero(&u["cache_creation_input_tokens"]),
-                cache_fora_da_entrada: true,
                 rapido: u["speed"].as_str() == Some("fast"),
             });
             Ok(RespostaConversa {
@@ -776,6 +896,18 @@ pub fn extrair_conversa(lingua: Lingua, v: &Value) -> Result<RespostaConversa, E
             })
         }
     }
+}
+
+/// Quantas vezes o prazo normal vale para uma resposta em stream: 10 min com os 2 de fábrica,
+/// como nos SDKs oficiais.
+const FATOR_STREAM: u32 = 5;
+
+/// O prazo em stream, sem passar de 10 min, a menos que o pedido já peça mais.
+fn prazo_em_stream(prazo: Duration) -> Duration {
+    prazo
+        .saturating_mul(FATOR_STREAM)
+        .min(Duration::from_secs(600))
+        .max(prazo)
 }
 
 /// Uma volta da conversa com o provedor.
@@ -792,6 +924,13 @@ pub async fn conversar(
         corpo["stream"] = json!(true);
         corpo["stream_options"] = json!({"include_usage": true});
     }
+    // O prazo cobre a resposta inteira. Em stream o servidor segue mandando enquanto escreve, e
+    // cortar em 2 min perdia resposta longa ou de serviço lento (F80.9).
+    let tempo_limite = if em_stream {
+        prazo_em_stream(p.tempo_limite)
+    } else {
+        p.tempo_limite
+    };
     let cliente = cliente_da_ficha(cliente, p.provedor).await?;
     // F54.3: o recibo de saída é gravado antes de o pedido sair; sem recibo, não sai.
     let bytes = serde_json::to_vec(&corpo).map_err(|e| estranha(e.to_string()))?;
@@ -816,7 +955,7 @@ pub async fn conversar(
             url: &url,
             cab,
             corpo: Some(bytes),
-            tempo_limite: p.tempo_limite,
+            tempo_limite,
             consentimento,
         },
         |trecho| ErroProvedor::Recusou {
@@ -825,7 +964,7 @@ pub async fn conversar(
             espera_s: None,
             repetir: None,
         },
-        |e| erro_de_rede_com(e, p.chave, p.tempo_limite),
+        |e| erro_de_rede_com(e, p.chave, tempo_limite),
     )
     .await?;
     let status = resp.status();
@@ -836,7 +975,7 @@ pub async fn conversar(
     let texto = match crate::corpo::ler_resposta(&mut resp, status.is_success()).await {
         Ok(t) => t,
         Err(crate::corpo::Falha::Rede(e)) => {
-            return Err(erro_de_rede_com(e, p.chave, p.tempo_limite))
+            return Err(erro_de_rede_com(e, p.chave, tempo_limite))
         }
         Err(crate::corpo::Falha::Grande(mb)) => return Err(crate::corpo::grande_demais(mb)),
     };
@@ -864,7 +1003,21 @@ pub async fn conversar(
         }
         Err(_) => return Err(estranha("a resposta do provedor não é JSON")),
     };
-    extrair_conversa(p.provedor.lingua, &v)
+    let mut resposta = extrair_conversa(p.provedor.lingua, &v)?;
+    carimbar_origem(&mut resposta, &p.provedor.nome, p.modelo);
+    Ok(resposta)
+}
+fn carimbar_origem(resposta: &mut RespostaConversa, provedor: &str, modelo: &str) {
+    for parte in &mut resposta.partes {
+        if let Parte::Raciocinio {
+            origem: Some(origem),
+            ..
+        } = parte
+        {
+            origem.provedor = provedor.into();
+            origem.modelo = modelo.into();
+        }
+    }
 }
 
 #[cfg(test)]
@@ -922,7 +1075,107 @@ mod tests {
             tempo_limite: Duration::from_secs(5),
             raciocinio: None,
             rapido: false,
+            devolver_raciocinio: false,
         }
+    }
+
+    /// F39.15: sem rede, o pedido já sai com o campo, o teto e o raciocínio que o modelo exige.
+    #[test]
+    fn o_corpo_segue_a_ficha_do_modelo() {
+        let chave = tests_segredo("k");
+        let msgs = vec![
+            Mensagem::usuario("oi"),
+            Mensagem::Assistente {
+                partes: vec![Parte::Raciocinio {
+                    texto: "pensei".into(),
+                    assinatura: None,
+                    cifrado: None,
+                    origem: None,
+                }],
+                chamadas: vec![],
+            },
+        ];
+        let corpo = |host: &str, modelo: &str, f: &[DefinicaoFerramenta]| {
+            let p = Provedor::novo("p", Lingua::OpenaiChat, &format!("https://{host}/v1"), None);
+            corpo_openai(&PedidoConversa {
+                modelo,
+                max_tokens: Some(500_000),
+                ..pedido(&p, &chave, &msgs, f)
+            })
+        };
+        let openai = corpo("api.openai.com", "gpt-5.4", &ferramentas());
+        assert_eq!(openai["max_completion_tokens"], 128_000);
+        assert!(openai.get("max_tokens").is_none());
+        let deepseek = corpo("api.deepseek.com", "deepseek-flash", &ferramentas());
+        assert_eq!(deepseek["max_tokens"], 384_000);
+        assert_eq!(deepseek["messages"][2]["reasoning_content"], "pensei");
+        let sem_ferramentas = corpo("api.deepseek.com", "deepseek-flash", &[]);
+        assert!(!sem_ferramentas.to_string().contains("reasoning_content"));
+        let desconhecido = corpo("exemplo.invalid", "m", &ferramentas());
+        assert_eq!(desconhecido["max_tokens"], 500_000);
+    }
+
+    /// Junção do lote 75: o raciocínio gravado de outro modelo (troca no meio da conversa)
+    /// não volta pela ficha da DeepSeek.
+    #[test]
+    fn raciocinio_de_outro_modelo_nao_volta_pela_ficha() {
+        let chave = tests_segredo("k");
+        let msgs = vec![
+            Mensagem::usuario("oi"),
+            Mensagem::Assistente {
+                partes: vec![Parte::Raciocinio {
+                    texto: "pensei em outro".into(),
+                    assinatura: None,
+                    cifrado: None,
+                    origem: Some(OrigemRaciocinio {
+                        provedor: "outro".into(),
+                        modelo: "outro-modelo".into(),
+                        campo: "reasoning_content".into(),
+                    }),
+                }],
+                chamadas: vec![],
+            },
+        ];
+        let f = ferramentas();
+        let p = Provedor::novo("p", Lingua::OpenaiChat, "https://api.deepseek.com/v1", None);
+        let corpo = corpo_openai(&PedidoConversa {
+            modelo: "deepseek-flash",
+            ..pedido(&p, &chave, &msgs, &f)
+        });
+        assert!(!corpo.to_string().contains("pensei em outro"), "{corpo}");
+    }
+
+    /// Um provedor que leva `demora` para acabar de responder.
+    async fn provedor_lento(demora: Duration) -> String {
+        let app = axum::Router::new().fallback(move || async move {
+            tokio::time::sleep(demora).await;
+            json!({"choices": [{"message": {"content": "oi"}, "finish_reason": "stop"}]})
+                .to_string()
+        });
+        let ouvinte = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endereco = ouvinte.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(ouvinte, app).await.unwrap() });
+        format!("http://{endereco}/v1")
+    }
+
+    #[tokio::test]
+    async fn stream_tem_prazo_maior_que_o_pedido_comum() {
+        let mut p = prov(Lingua::OpenaiChat);
+        p.endereco = provedor_lento(Duration::from_millis(600)).await;
+        let (c, m) = (tests_segredo("k"), conversa());
+        let cliente = reqwest::Client::new();
+        let mut pedir = pedido(&p, &c, &m, &[]);
+        pedir.tempo_limite = Duration::from_millis(300);
+        let sem_stream = conversar(&cliente, pedir).await;
+        assert!(
+            matches!(sem_stream, Err(ErroProvedor::TempoEsgotado { .. })),
+            "{sem_stream:?}"
+        );
+        p.suporta_streaming = Some(true);
+        let mut pedir = pedido(&p, &c, &m, &[]);
+        pedir.tempo_limite = Duration::from_millis(300);
+        let r = conversar(&cliente, pedir).await.unwrap();
+        assert_eq!(r.texto(), "oi");
     }
 
     #[test]
@@ -935,6 +1188,65 @@ mod tests {
             assert!(!nome_ferramenta_valido(ruim), "{ruim:?}");
         }
         assert!(!nome_ferramenta_valido(&"a".repeat(65)));
+    }
+
+    /// Aceite com modelo real: os quadros de `video.quadros` saíam como "[imagem]" no papel
+    /// `tool` e o modelo inventava as cores. Agora vão numa mensagem `user` depois das `tool`.
+    #[test]
+    fn openai_imagens_de_resultado_vao_depois_das_tools() {
+        let p = prov(Lingua::OpenaiChat);
+        let c = tests_segredo("sk-x");
+        let chamada = |id: &str| ChamadaFerramenta {
+            id: id.into(),
+            nome: "video.quadros".into(),
+            argumentos: json!({}),
+        };
+        let m = vec![
+            Mensagem::usuario("que cor tem o vídeo?"),
+            Mensagem::Assistente {
+                partes: vec![],
+                chamadas: vec![chamada("c1"), chamada("c2")],
+            },
+            Mensagem::ResultadoFerramenta {
+                id_chamada: "c1".into(),
+                partes: vec![
+                    Parte::texto("[00:00:00.000]"),
+                    Parte::Imagem {
+                        mime: "image/png".into(),
+                        base64: "AAAA".into(),
+                    },
+                ],
+                erro: false,
+            },
+            Mensagem::ResultadoFerramenta {
+                id_chamada: "c2".into(),
+                partes: vec![Parte::texto("sem quadro")],
+                erro: false,
+            },
+            Mensagem::usuario("e então?"),
+        ];
+        let f = ferramentas();
+        let (_, _, corpo) = montar_conversa(&pedido(&p, &c, &m, &f)).unwrap();
+        let msgs = corpo["messages"].as_array().unwrap();
+        let papeis: Vec<&str> = msgs.iter().filter_map(|x| x["role"].as_str()).collect();
+        assert_eq!(
+            papeis,
+            [
+                "system",
+                "user",
+                "assistant",
+                "tool",
+                "tool",
+                "user",
+                "user"
+            ]
+        );
+        assert_eq!(msgs[3]["content"], "[00:00:00.000]\n[imagem]");
+        let imagens = msgs[5]["content"].as_array().unwrap();
+        assert_eq!(imagens[0]["text"], "Imagens do resultado de c1:");
+        assert_eq!(imagens[1]["image_url"]["url"], "data:image/png;base64,AAAA");
+        assert_eq!(imagens.len(), 2);
+        assert_eq!(msgs[6]["content"], "e então?");
     }
 
     #[test]
@@ -1256,6 +1568,21 @@ mod tests {
         );
     }
 
+    /// Um bloco com chave interna do `serde_json` deixaria a execução gravada sem releitura.
+    #[test]
+    fn bloco_desconhecido_com_chave_interna_fica_de_fora() {
+        let a = json!({
+            "content": [
+                {"type": "server_tool_use", "id": "s1", "name": "web_search",
+                 "input": {"q": "x", "$serde_json::private::RawValue": "{}"}},
+                {"type": "text", "text": "achei"}
+            ],
+            "stop_reason": "end_turn"
+        });
+        let r = extrair_conversa(Lingua::AnthropicMessages, &a).unwrap();
+        assert_eq!(r.partes, vec![Parte::texto("achei")]);
+    }
+
     /// O raciocínio da Anthropic volta com a assinatura (exigido no meio do uso de
     /// ferramenta); o dos provedores OpenAI nunca volta.
     #[test]
@@ -1269,16 +1596,19 @@ mod tests {
                         texto: "penso".into(),
                         assinatura: Some("sig".into()),
                         cifrado: None,
+                        origem: None,
                     },
                     Parte::Raciocinio {
                         texto: String::new(),
                         assinatura: None,
                         cifrado: Some("dado".into()),
+                        origem: None,
                     },
                     Parte::Raciocinio {
                         texto: "sem assinatura".into(),
                         assinatura: None,
                         cifrado: None,
+                        origem: None,
                     },
                     Parte::texto("olá"),
                 ],
@@ -1362,6 +1692,7 @@ mod tests {
                     texto: "x".into(),
                     assinatura: None,
                     cifrado: None,
+                    origem: None,
                 }],
                 chamadas: vec![],
             },

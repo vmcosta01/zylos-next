@@ -136,6 +136,7 @@ fn delegado_gravado(
         erro,
         gasto: Default::default(),
         segundos_parado: 0.0,
+        sem_testar: false,
         fontes_lidas: Vec::new(),
     }
 }
@@ -292,11 +293,24 @@ pub async fn repetir(caso: &Caso) -> Execucao {
     e
 }
 
-/// Repete e confere o contrato.
+/// Começo da falha que aponta um controle negativo acusado pelo contrato.
+pub const CONTROLE_ACUSADO: &str = "o contrato acusou o controle";
+
+/// Repete e confere o contrato, também contra os controles negativos: o contrato que acusa uma
+/// execução sem a falha está largo demais (ou o harness estragou o que dava certo).
 pub async fn rodar_caso(caso: &Caso) -> Resultado {
     let t = Instant::now();
     let execucao = repetir(caso).await;
-    let veredito = avaliar_contrato(&caso.contrato, &execucao);
+    let mut veredito = avaliar_contrato(&caso.contrato, &execucao);
+    for controle in &caso.controles {
+        let v = avaliar_contrato(&caso.contrato, &repetir(controle).await);
+        veredito.falhas.extend(
+            v.falhas
+                .into_iter()
+                .map(|f| format!("{CONTROLE_ACUSADO} {}: {f}", controle.id)),
+        );
+    }
+    veredito.passou = veredito.falhas.is_empty();
     Resultado {
         execucao,
         veredito,

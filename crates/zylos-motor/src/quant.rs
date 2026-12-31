@@ -18,6 +18,7 @@ pub enum TipoQuant {
 }
 
 impl TipoQuant {
+    // peça solta: os testes do quantizador convertem o código do formato
     /// Converte o código numérico do ggml para o tipo correspondente.
     ///
     /// Códigos aceitos: 8 (Q8_0), 12 (Q4_K) e 14 (Q6_K). Qualquer outro

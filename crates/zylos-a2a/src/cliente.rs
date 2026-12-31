@@ -77,6 +77,7 @@ fn http(tempo: Duration) -> Result<reqwest::Client, ErroCliente> {
     reqwest::Client::builder()
         .connect_timeout(tempo)
         .redirect(reqwest::redirect::Policy::none())
+        .dns_resolver(Arc::new(crate::enderecos::ResolvedorSeguro))
         .build()
         .map_err(ErroCliente::from)
 }
@@ -99,6 +100,11 @@ impl ClienteA2a {
             ));
         }
         conferir_transporte(&origem, token.is_some())?;
+        if crate::enderecos::ip_literal_proibido(&origem) {
+            return Err(ErroCliente::Protocolo(format!(
+                "{url_cartao}: endereço link-local ou de metadados"
+            )));
+        }
         let cliente = http(tempo)?;
         let mut r = cliente
             .get(origem.clone())
@@ -378,6 +384,13 @@ where
 mod tests {
     use super::*;
     use crate::EstadoTarefa;
+
+    #[tokio::test]
+    async fn nao_alcanca_metadados_de_nuvem() {
+        let r = ClienteA2a::descobrir("http://169.254.169.254", None, Duration::from_secs(1)).await;
+        let e = r.err().expect("devia recusar").to_string();
+        assert!(e.contains("link-local"), "{e}");
+    }
 
     #[test]
     fn token_so_vai_por_https_ou_localhost() {

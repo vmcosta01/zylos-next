@@ -9,15 +9,23 @@
 //! próximas conversas fica na **memória do projeto**: um arquivo markdown por assunto.
 //!
 //! Arquivos na pasta da empresa (ver [`Loja`]): `chat.jsonl`, `cartoes.json`,
-//! `avisos.json` e `memoria/<assunto>.md`.
+//! `avisos.json`, `memoria/<assunto>.md` e `biblioteca/` (servida em `/biblioteca`).
 
-use std::io::Write as _;
-use std::path::PathBuf;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+use zylos_licoes::Papel;
+
+use crate::versao::{self, ErroEscrita, Esperada};
 use crate::{agora, gravar, Loja, Situacao, Tarefa};
+
+/// Conferir a versão da memória e gravar são um passo só: duas conversas não se sobrescrevem
+/// sem aviso.
+static TRAVA_MEMORIA: Mutex<()> = Mutex::new(());
 
 // ---------------------------------------------------------------------------
 // Estado da conversa
@@ -27,52 +35,75 @@ use crate::{agora, gravar, Loja, Situacao, Tarefa};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EstadoConversa {
+    /// Só está no plano: ninguém começou a trabalhar nela.
+    NaFila,
     Trabalhando,
     PrecisaDeVoce,
     ProntaParaRevisao,
     Concluida,
     Falhou,
     Parada,
+    Arquivada,
 }
 
 impl EstadoConversa {
     /// A ordem da barra de conversas: primeiro o que espera a pessoa, por último o que acabou
     /// (o cockpit a lê de `GET /api/v1/contrato`).
-    pub const ORDEM_DA_BARRA: [EstadoConversa; 6] = [
+    pub const ORDEM_DA_BARRA: [EstadoConversa; 8] = [
         EstadoConversa::PrecisaDeVoce,
         EstadoConversa::ProntaParaRevisao,
         EstadoConversa::Trabalhando,
+        EstadoConversa::NaFila,
         EstadoConversa::Falhou,
         EstadoConversa::Parada,
         EstadoConversa::Concluida,
+        EstadoConversa::Arquivada,
     ];
 
     /// O nome como vai no JSON (`precisa_de_voce`).
     pub fn chave(self) -> &'static str {
         match self {
+            EstadoConversa::NaFila => "na_fila",
             EstadoConversa::Trabalhando => "trabalhando",
             EstadoConversa::PrecisaDeVoce => "precisa_de_voce",
             EstadoConversa::ProntaParaRevisao => "pronta_para_revisao",
             EstadoConversa::Concluida => "concluida",
             EstadoConversa::Falhou => "falhou",
             EstadoConversa::Parada => "parada",
+            EstadoConversa::Arquivada => "arquivada",
         }
     }
 
     pub fn rotulo(self) -> &'static str {
         match self {
+            EstadoConversa::NaFila => "na fila",
             EstadoConversa::Trabalhando => "trabalhando",
             EstadoConversa::PrecisaDeVoce => "precisa de você",
             EstadoConversa::ProntaParaRevisao => "pronta para revisão",
             EstadoConversa::Concluida => "concluída",
             EstadoConversa::Falhou => "falhou",
             EstadoConversa::Parada => "parada",
+            EstadoConversa::Arquivada => "arquivada",
         }
     }
 
     /// Ainda há algo a fazer (por alguém)?
     pub fn em_aberto(self) -> bool {
-        !matches!(self, EstadoConversa::Concluida | EstadoConversa::Parada)
+        !matches!(
+            self,
+            EstadoConversa::Concluida | EstadoConversa::Parada | EstadoConversa::Arquivada
+        )
+    }
+
+    /// Pode ser arquivada: o trabalho já terminou, sem esperar a pessoa.
+    pub fn pode_arquivar(self) -> bool {
+        matches!(
+            self,
+            EstadoConversa::Concluida
+                | EstadoConversa::Falhou
+                | EstadoConversa::Parada
+                | EstadoConversa::ProntaParaRevisao
+        )
     }
 }
 
@@ -87,15 +118,20 @@ pub struct Espera {
 /// O estado visível de uma conversa.
 ///
 /// - Aberta ou fazendo: "precisa de você" se a execução ou um cartão espera a pessoa;
-///   senão "trabalhando".
+///   senão, a aberta está "na fila" e a que alguém faz, "trabalhando".
 /// - Aguardando (o trabalho terminou e espera aceite): "pronta para revisão", ou "precisa
 ///   de você" se ainda tem cartão aberto.
 /// - Recusada conta como falha: o resultado não serviu.
 pub fn estado_conversa(t: &Tarefa, espera: Espera) -> EstadoConversa {
+    if t.arquivada_em.is_some() {
+        return EstadoConversa::Arquivada;
+    }
     match t.situacao {
         Situacao::Aberta | Situacao::Fazendo => {
             if espera.execucao_esperando_pessoa || espera.cartao_aberto {
                 EstadoConversa::PrecisaDeVoce
+            } else if t.situacao == Situacao::Aberta {
+                EstadoConversa::NaFila
             } else {
                 EstadoConversa::Trabalhando
             }
@@ -120,6 +156,7 @@ pub enum Estagio {
     Trabalhando,
     Ociosa,
     Concluida,
+    Arquivada,
 }
 
 impl Estagio {
@@ -132,6 +169,7 @@ impl Estagio {
             Estagio::Trabalhando => "trabalhando",
             Estagio::Ociosa => "ociosa",
             Estagio::Concluida => "concluída",
+            Estagio::Arquivada => "arquivada",
         }
     }
 }
@@ -146,16 +184,18 @@ pub fn estagio(estado: EstadoConversa, execucao_rodando: bool) -> Estagio {
         EstadoConversa::Parada => Estagio::Bloqueada,
         EstadoConversa::Falhou => Estagio::Falhou,
         EstadoConversa::Concluida => Estagio::Concluida,
+        EstadoConversa::Arquivada => Estagio::Arquivada,
         EstadoConversa::Trabalhando if execucao_rodando => Estagio::Trabalhando,
-        EstadoConversa::Trabalhando => Estagio::Ociosa,
+        EstadoConversa::Trabalhando | EstadoConversa::NaFila => Estagio::Ociosa,
     }
 }
 
-/// Conversas paradas cujo lembrete venceu (voltam para a lista).
+/// Conversas paradas cujo lembrete venceu (voltam para a lista). O lembrete da arquivada fica
+/// guardado e só volta a valer se ela for desarquivada.
 pub fn lembretes_vencidos(tarefas: &[Tarefa], agora: DateTime<Utc>) -> Vec<&Tarefa> {
     tarefas
         .iter()
-        .filter(|t| t.situacao == Situacao::Parada)
+        .filter(|t| t.situacao == Situacao::Parada && t.arquivada_em.is_none())
         .filter(|t| {
             t.lembrar_em
                 .as_deref()
@@ -776,7 +816,7 @@ pub fn resumo(avisos: &[Aviso]) -> Option<String> {
         .filter(|a| {
             matches!(
                 a.estado,
-                EstadoConversa::Trabalhando | EstadoConversa::Parada
+                EstadoConversa::Trabalhando | EstadoConversa::NaFila | EstadoConversa::Parada
             )
         })
         .count();
@@ -799,6 +839,19 @@ pub const MAX_MEMORIA: usize = 4096;
 /// Assunto válido: o mesmo formato dos ids (`a-z`, `0-9`, `-`, `_`).
 pub fn assunto_valido(a: &str) -> bool {
     zylos_fluxos::id_valido(a)
+}
+
+/// Onde ficam as versões anteriores da memória, na pasta do projeto.
+const HISTORICO_DA_MEMORIA: &str = "memoria/.historico";
+
+/// Deixa no arquivo só o que `resta`; sem nada, apaga o arquivo.
+pub fn deixar_so(arquivo: &Path, resta: &str) -> Result<(), String> {
+    if resta.trim().is_empty() {
+        std::fs::remove_file(arquivo)
+    } else {
+        gravar(arquivo, resta.as_bytes())
+    }
+    .map_err(|x| x.to_string())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -852,6 +905,14 @@ fn quem_falou(a: &Autor) -> String {
     }
 }
 
+/// F45.14: o que a pessoa combinou no questionário, ou nada se ela não respondeu.
+fn bloco_combinado(q: &crate::questionario::Questionario) -> String {
+    if q.respostas.is_empty() {
+        return String::new();
+    }
+    format!("\n\n{}", q.bloco_para_prompt().trim_end())
+}
+
 /// O pedido de uma volta do coordenador. Ele acorda por eventos (`motivos`: a pessoa
 /// escreveu, uma conversa mudou de estado, um cartão foi respondido) e recebe o que precisa
 /// para decidir sem perguntar de novo: instruções do projeto, memória, conversas e o fim do
@@ -860,8 +921,10 @@ pub fn pedido_do_coordenador(
     e: &crate::Empresa,
     motivos: &[String],
     conversas: &[ConversaVista],
+    marcados: &[Despertar],
     chat: &[Mensagem],
     memoria: &str,
+    questionario: &crate::questionario::Questionario,
 ) -> String {
     let mut s = format!(
         "Você coordena o projeto {}. A pessoa conversa com você no chat do projeto.",
@@ -886,13 +949,32 @@ pub fn pedido_do_coordenador(
          use projeto.dividir_lote e abra só as da primeira onda; as outras, quando a onda \
          anterior terminar.",
     );
-    s.push_str(&bloco_entrevista());
+    if quer_entrevista(chat, memoria) {
+        s.push_str(&bloco_entrevista());
+    } else {
+        // 256: com as 8 perguntas sempre à vista, ele as fazia sem ninguém pedir.
+        s.push_str(
+            "\n\nEntrevista de tarefa: só se a pessoa pedir para ensinar uma tarefa que se \
+             repete. Nunca comece uma por conta própria.",
+        );
+    }
     s.push_str(&bloco_regras_de_trabalho(e));
+    let pedido_da_pessoa = chat
+        .iter()
+        .rev()
+        .find(|m| matches!(m.autor, Autor::Pessoa { .. }))
+        .map_or("", |m| m.texto.as_str());
+    s.push_str(&bloco_de_licoes(Papel::Coordena, pedido_da_pessoa));
     if !e.instrucoes.trim().is_empty() {
         s.push_str(&format!(
             "\n\nInstruções do projeto (valem sempre):\n{}",
             e.instrucoes.trim()
         ));
+    }
+    s.push_str(&bloco_combinado(questionario));
+    let pendencias = questionario.pendencias_para_prompt();
+    if !pendencias.is_empty() {
+        s.push_str(&format!("\n\n{}", pendencias.trim_end()));
     }
     let outros: Vec<_> = e.cargos.iter().filter(|c| c.chefe.is_some()).collect();
     if !outros.is_empty() {
@@ -904,6 +986,10 @@ pub fn pedido_do_coordenador(
     if !memoria.trim().is_empty() {
         s.push_str(&format!("\n\nMemória do projeto:\n{}", memoria.trim()));
     }
+    let conversas: Vec<_> = conversas
+        .iter()
+        .filter(|c| c.estado != EstadoConversa::Arquivada)
+        .collect();
     if conversas.is_empty() {
         s.push_str("\n\nConversas: nenhuma ainda.");
     } else {
@@ -918,12 +1004,21 @@ pub fn pedido_do_coordenador(
             ));
         }
     }
+    if !marcados.is_empty() {
+        s.push_str("\n\nRetornos que você já marcou (não marque de novo o mesmo):");
+        for m in marcados {
+            s.push_str(&format!("\n- #{} em {}: {}", m.id, m.quando, m.motivo));
+        }
+    }
     let inicio = chat.len().saturating_sub(CHAT_DO_COORDENADOR);
     if inicio < chat.len() {
         s.push_str("\n\nFim do chat do projeto:");
         for m in &chat[inicio..] {
             let texto: String = m.texto.chars().take(2_000).collect();
-            s.push_str(&format!("\n[{}] {texto}", quem_falou(&m.autor)));
+            // O número vai junto: projeto.reagir e projeto.editar_mensagem pedem a mensagem
+            // pelo número, e sem ele o coordenador editou a mensagem errada (aceite com
+            // modelo real).
+            s.push_str(&format!("\n#{} [{}] {texto}", m.id, quem_falou(&m.autor)));
         }
     }
     if let Some(regra) = regra_de_silencio(chat, chrono::Utc::now()) {
@@ -934,6 +1029,27 @@ pub fn pedido_do_coordenador(
         s.push_str(&format!("\n- {m}"));
     }
     s
+}
+
+/// Se a pessoa falou em ensinar uma tarefa, ou se uma entrevista já está no meio (256).
+fn quer_entrevista(chat: &[Mensagem], memoria: &str) -> bool {
+    const SINAIS: [&str; 7] = [
+        "entrevist",
+        "ensin",
+        "aprend",
+        "gravei",
+        "gravação",
+        "gravacao",
+        "skill",
+    ];
+    memoria.contains("entrevista-")
+        || chat[chat.len().saturating_sub(CHAT_DO_COORDENADOR)..]
+            .iter()
+            .filter(|m| matches!(m.autor, Autor::Pessoa { .. }))
+            .any(|m| {
+                let t = m.texto.to_lowercase();
+                SINAIS.iter().any(|s| t.contains(s))
+            })
 }
 
 /// F47.1: como o coordenador conduz a entrevista que vira skill. As perguntas são as de
@@ -950,7 +1066,9 @@ pub fn bloco_entrevista() -> String {
     s.push_str(&format!(
         "\nGrave cada resposta com projeto.memoria.gravar (assunto entrevista-<tarefa>) para não \
          perder. Com as {n}, abra uma conversa que chame skills.da_entrevista com as {n} \
-         respostas na ordem: a skill nasce em rascunho e só vale depois que a pessoa aprovar."
+         respostas na ordem: a skill nasce em rascunho e só vale depois que a pessoa aprovar.\n\
+         Se ela mandou uma gravação da tela fazendo a tarefa, abra antes uma conversa que chame \
+         gravacao.roteiro com o arquivo e pergunte só o que a gravação não responde."
     ));
     s
 }
@@ -1012,7 +1130,8 @@ pub const REGRAS_DE_TRABALHO: &str = "Regras de trabalho:\n\
      - Sem novidade (resultado, bloqueio ou pergunta), não fale; progresso vai no checklist.\n\
      - Passo que dá para desfazer depois que a pessoa vê (criar branch, abrir PR, editar arquivo, rodar consulta): faça e diga o que fez. Passo sem volta (produção, apagar em massa, mensagem para fora): só com o ok da pessoa.\n\
      - O pedido da pessoa vale inteiro, como aprovação de todos os passos dele; pergunte no máximo uma vez.\n\
-     - Pedido que dá para ler de mais de um jeito: siga a leitura mais provável e diga qual escolheu. Dúvida de escopo ou de segurança e privacidade nunca se adivinha: pergunte, com uma opção recomendada e resposta por letra.\n\
+     - Pedido que dá para ler de mais de um jeito: siga a leitura mais provável e escreva na resposta qual foi, numa frase como \"Entendi que a data é a da entrega (era 10 de janeiro); se era outra, me diga\". Vale também quando você completou algo que faltava no pedido (qual item, qual data, qual lugar). Dúvida de escopo ou de segurança e privacidade nunca se adivinha: pergunte, com uma opção recomendada e resposta por letra.\n\
+     - Antes de dizer que falta um texto, um arquivo ou um dado, liste a pasta de trabalho e os anexos e abra o que tiver nome parecido. Achou um candidato, trabalhe nele e diga qual usou; só pergunte se não há nenhum, ou se dois servem igualmente.\n\
      - Cada afirmação vem com a evidência (o que conferiu: arquivo, teste, link) ou marcada como palpite.\n\
      - Não exponha bastidores (ids internos, acordar, sessões); fale do trabalho.\n\
      - No máximo uma sugestão de próximo passo, numa frase, no fim.\n\
@@ -1028,16 +1147,40 @@ pub const REGRAS_DE_TRABALHO: &str = "Regras de trabalho:\n\
 /// O bloco comum (`REGRAS_DE_TRABALHO` + fuso) anexado ao pedido do coordenador e das conversas.
 fn bloco_regras_de_trabalho(e: &crate::Empresa) -> String {
     let mut s = format!("\n\n{REGRAS_DE_TRABALHO}");
-    if let Some(l) = linha_do_fuso(e, Utc::now()) {
-        s.push_str(&format!("\n\n{l}"));
-    }
+    let agora = Utc::now();
+    let l = linha_do_fuso(e, agora).unwrap_or_else(|| linha_da_hora_utc(agora));
+    s.push_str(&format!("\n\n{l}"));
     s
 }
 
+/// 90.3: as lições da construção que servem para esta tarefa; vazio quando nenhuma serve.
+fn bloco_de_licoes(papel: Papel, tarefa: &str) -> String {
+    zylos_licoes::bloco(papel, tarefa, &[]).map_or_else(String::new, |b| format!("\n\n{b}"))
+}
+
+/// Sem fuso no projeto, a hora em UTC: sem ela o coordenador não sabia que horas eram,
+/// marcava `projeto.acordar_em` "daqui a 2 minutos" para 13 h depois e não respondia "que
+/// horas são" (aceite com modelo real).
+pub fn linha_da_hora_utc(agora: DateTime<Utc>) -> String {
+    format!(
+        "Agora são {} UTC. O projeto não tem fuso: diga horários em UTC e, em datas RFC 3339 \
+         (lembretes, projeto.acordar_em), use Z.",
+        agora.format("%d/%m/%Y %H:%M")
+    )
+}
+
 /// O pedido de uma conversa: o de trabalho da empresa mais as instruções do projeto.
-pub fn pedido_da_conversa(e: &crate::Empresa, q: &crate::Quadro, t: &Tarefa) -> String {
+pub fn pedido_da_conversa(
+    e: &crate::Empresa,
+    q: &crate::Quadro,
+    t: &Tarefa,
+    questionario: &crate::questionario::Questionario,
+) -> String {
     let mut s = crate::pedido_de_trabalho(e, q, t);
+    s.push_str(&bloco_combinado(questionario));
     s.push_str(&bloco_regras_de_trabalho(e));
+    let tarefa = format!("{}\n{}", t.titulo, t.descricao);
+    s.push_str(&bloco_de_licoes(Papel::Programa, &tarefa));
     if !e.instrucoes.trim().is_empty() {
         s.push_str(&format!(
             "\n\nInstruções do projeto (valem sempre):\n{}",
@@ -1050,6 +1193,21 @@ pub fn pedido_da_conversa(e: &crate::Empresa, q: &crate::Quadro, t: &Tarefa) -> 
 // ---------------------------------------------------------------------------
 // Artefatos publicados (42.14)
 // ---------------------------------------------------------------------------
+
+/// O papel de uma publicação (F71.36): só a autoritativa vale para quem vem depois.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PapelArtefato {
+    /// Versão de trabalho.
+    Rascunho,
+    /// Crítica do próprio autor.
+    Autocritica,
+    /// Observação de ferramenta.
+    Observacao,
+    /// A saída que vale.
+    #[default]
+    Autoritativo,
+}
 
 /// Uma página HTML que uma conversa (ou o coordenador) publicou para a pessoa ver no cockpit.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -1065,6 +1223,12 @@ pub struct Artefato {
     pub versao: u32,
     #[serde(default)]
     pub comentarios: Vec<Comentario>,
+    /// O papel desta publicação; artefato antigo vale como autoritativo (F71.36).
+    #[serde(default)]
+    pub papel: PapelArtefato,
+    /// O nó, papel ou tarefa que produziu (F71.36).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub no: Option<String>,
 }
 
 /// Um comentário da pessoa num artefato.
@@ -1206,26 +1370,44 @@ pub const VERSAO_EXPORTACAO: u32 = 1;
 /// Tamanho máximo de um anexo guardado na biblioteca do projeto (42.7).
 pub const MAX_ANEXO: u64 = 20 * 1024 * 1024;
 
-/// Um caminho relativo é válido se usa `/`, tem 1 a 4 segmentos de 1..=100 bytes
-/// com só ASCII alfanumérico, `-`, `_`, `.`; sem segmento `.` ou `..`; não começa
-/// com `.`; total ≤ 200 bytes (42.7).
+/// Um caminho relativo é válido se usa `/`, tem 1 a 4 segmentos de 1..=240 bytes
+/// (ver `segmento_de_anexo_valido`) e total de até 500 bytes (42.7).
 pub fn caminho_de_anexo_valido(c: &str) -> bool {
-    if c.is_empty() || c.len() > 200 || c.starts_with('.') || c.starts_with('/') || c.ends_with('/')
-    {
+    c.len() <= 500 && c.split('/').count() <= 4 && c.split('/').all(segmento_de_anexo_valido)
+}
+
+/// Um nome comum de escritório, com espaço e acento. Fica de fora o que o Windows não grava,
+/// o que esconde ou inverte o texto na tela e o que começa com ponto (oculto ou temporário).
+fn segmento_de_anexo_valido(s: &str) -> bool {
+    if !(1..=240).contains(&s.len()) || s.starts_with(['.', ' ']) || s.ends_with(['.', ' ']) {
         return false;
     }
-    let segmentos: Vec<&str> = c.split('/').collect();
-    if segmentos.len() > 4 {
+    let proibido = |c: char| {
+        c.is_control()
+            || matches!(c, '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
+            || matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}')
+            || matches!(c, '\u{2060}'..='\u{2069}' | '\u{feff}')
+    };
+    if s.chars().any(proibido) {
         return false;
     }
-    segmentos.iter().all(|s| {
-        let n = s.len();
-        (1..=100).contains(&n)
-            && s.bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'.')
-            && *s != "."
-            && *s != ".."
-    })
+    // Nomes reservados do Windows, com ou sem extensão: `nul.txt` não é um arquivo lá.
+    let base = s
+        .split('.')
+        .next()
+        .unwrap_or(s)
+        .trim_end()
+        .to_ascii_uppercase();
+    let porta = base
+        .strip_prefix("COM")
+        .or_else(|| base.strip_prefix("LPT"))
+        .is_some_and(|n| {
+            let mut algarismos = n.chars();
+            // O Windows também reserva as portas com 1, 2 e 3 sobrescritos.
+            matches!(algarismos.next(), Some('1'..='9' | '¹' | '²' | '³'))
+                && algarismos.next().is_none()
+        });
+    !porta && !matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL")
 }
 
 /// Arquivo da biblioteca de um projeto (42.7). `em` é a hora de modificação em
@@ -1235,6 +1417,37 @@ pub struct ArquivoBiblioteca {
     pub caminho: String,
     pub tamanho: u64,
     pub em: String,
+}
+
+/// De onde veio um arquivo da biblioteca: a mensagem mais recente que o levou.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OrigemDoArquivo {
+    pub mensagem: u64,
+    pub conversa: Option<u64>,
+    pub em: String,
+}
+
+/// Para cada anexo, a mensagem mais recente (maior id) que o levou.
+pub fn origem_dos_arquivos(chat: &[Mensagem]) -> HashMap<&str, OrigemDoArquivo> {
+    let mut origens: HashMap<&str, OrigemDoArquivo> = HashMap::new();
+    for m in chat {
+        for caminho in &m.anexos {
+            let mais_nova = origens
+                .get(caminho.as_str())
+                .is_none_or(|o| m.id > o.mensagem);
+            if mais_nova {
+                origens.insert(
+                    caminho.as_str(),
+                    OrigemDoArquivo {
+                        mensagem: m.id,
+                        conversa: m.tarefa,
+                        em: m.em.clone(),
+                    },
+                );
+            }
+        }
+    }
+    origens
 }
 
 /// Quantos comandos de teste seguidos disparam o cartão de pergunta (42.12).
@@ -1264,6 +1477,9 @@ const COMANDOS_DE_TESTE: [&str; 18] = [
 
 /// Diz se a chamada é de uma ferramenta que roda comandos e está executando testes (42.12).
 pub fn comando_de_teste(ferramenta: &str, argumentos: &serde_json::Value) -> bool {
+    if matches!(ferramenta, "testes.rodar" | "testes.rodar_isolado") {
+        return true;
+    }
     let roda_comandos = ferramenta == "codigo.executar"
         || ferramenta == "codigo.executar_wsl"
         || ferramenta == "programa.executar"
@@ -1293,11 +1509,13 @@ pub fn comando_de_teste(ferramenta: &str, argumentos: &serde_json::Value) -> boo
         .any(|c| texto.contains(&format!(" {c} ")))
 }
 
+const RODOU_TESTES: &str = "já rodou os testes";
+
 /// Cartão que pergunta como seguir depois de vários testes seguidos (42.12).
 pub fn cartao_de_testes(tarefa: u64, vezes: u32) -> CartaoNovo {
     CartaoNovo {
         pergunta: format!(
-            "A conversa #{tarefa} já rodou os testes {vezes} vezes desde a sua última mensagem. Como seguir?"
+            "A conversa #{tarefa} {RODOU_TESTES} {vezes} vezes desde a sua última mensagem. Como seguir?"
         ),
         opcoes: vec![
             Opcao {
@@ -1309,7 +1527,7 @@ pub fn cartao_de_testes(tarefa: u64, vezes: u32) -> CartaoNovo {
                 consequencia: "Segue rodando todos os testes a cada tentativa.".to_string(),
             },
             Opcao {
-                rotulo: "Parar e mostrar o que falha".to_string(),
+                rotulo: PARAR_TESTES.to_string(),
                 consequencia: "Para e mostra quais testes ainda falham e por quê.".to_string(),
             },
         ],
@@ -1318,6 +1536,25 @@ pub fn cartao_de_testes(tarefa: u64, vezes: u32) -> CartaoNovo {
         tarefa: Some(tarefa),
         sem_volta: false,
     }
+}
+
+/// Assunto da memória que guarda a resposta ao [`cartao_de_testes`].
+pub const ASSUNTO_TESTES: &str = "testes-repetidos";
+const PARAR_TESTES: &str = "Parar e mostrar o que falha";
+
+/// O que lembrar da resposta a um [`cartao_de_testes`], para as próximas conversas (42.12).
+/// "Parar" vale só para aquela hora e não vira memória.
+pub fn memoria_do_cartao_de_testes(c: &Cartao) -> Option<String> {
+    if !c.pergunta.contains(RODOU_TESTES) || !c.opcoes.iter().any(|o| o.rotulo == PARAR_TESTES) {
+        return None;
+    }
+    let o = c.opcoes.get(c.opcao_em_vigor()?)?;
+    (o.rotulo != PARAR_TESTES).then(|| {
+        format!(
+            "Quando os testes se repetem muito, a pessoa escolheu \"{}\": {}",
+            o.rotulo, o.consequencia
+        )
+    })
 }
 
 /// A frase que o coordenador e a pessoa recebem quando uma conversa muda de estado.
@@ -1330,12 +1567,14 @@ pub fn frase_de_mudanca(t: &Tarefa, estado: EstadoConversa) -> String {
     .map(|d| format!(": {d}"))
     .unwrap_or_default();
     let verbo = match estado {
+        EstadoConversa::NaFila => "está na fila",
         EstadoConversa::Trabalhando => "voltou a trabalhar",
         EstadoConversa::PrecisaDeVoce => "precisa de você",
         EstadoConversa::ProntaParaRevisao => "está pronta para revisão",
         EstadoConversa::Concluida => "está concluída",
         EstadoConversa::Falhou => "falhou",
         EstadoConversa::Parada => "está parada",
+        EstadoConversa::Arquivada => "está arquivada",
     };
     format!("A conversa #{} ({}) {verbo}{detalhe}", t.id, t.titulo)
 }
@@ -1351,7 +1590,11 @@ impl Loja {
             .ok_or_else(|| "nome inválido".to_string())
     }
 
-    fn ler_json<T: Default + for<'de> Deserialize<'de>>(&self, nome: &str, f: &str) -> T {
+    pub(crate) fn ler_json<T: Default + for<'de> Deserialize<'de>>(
+        &self,
+        nome: &str,
+        f: &str,
+    ) -> T {
         self.arquivo(nome, f)
             .ok()
             .and_then(|p| std::fs::read(p).ok())
@@ -1359,37 +1602,43 @@ impl Loja {
             .unwrap_or_default()
     }
 
-    fn gravar_json<T: Serialize>(&self, nome: &str, f: &str, v: &T) -> Result<(), String> {
+    pub(crate) fn gravar_json<T: Serialize>(
+        &self,
+        nome: &str,
+        f: &str,
+        v: &T,
+    ) -> Result<(), String> {
         let p = self.arquivo(nome, f)?;
         let b = serde_json::to_vec_pretty(v).map_err(|x| x.to_string())?;
         gravar(&p, &b).map_err(|x| x.to_string())
+    }
+
+    /// Muda quando o chat do projeto muda (tamanho e data do arquivo); `None` sem chat.
+    pub fn marca_do_chat(&self, nome: &str) -> Option<String> {
+        let m = std::fs::metadata(self.arquivo(nome, "chat.jsonl").ok()?).ok()?;
+        let em = m.modified().ok()?.duration_since(std::time::UNIX_EPOCH);
+        Some(format!("{}:{}", m.len(), em.ok()?.as_nanos()))
     }
 
     /// Mensagens do chat, mais velhas primeiro. `tarefa`: `None` = todas.
     /// O arquivo é só de acréscimo: a versão que vale é a última linha de cada
     /// id, e a ordem é a da primeira aparição do id.
     pub fn chat(&self, nome: &str, tarefa: Option<Option<u64>>) -> Vec<Mensagem> {
+        self.chat_pagina(nome, tarefa, crate::indice_chat::Pagina::default())
+    }
+
+    /// Mensagens do chat, mais velhas primeiro, conforme a página pedida.
+    /// `tarefa`: `None` = todas.
+    pub fn chat_pagina(
+        &self,
+        nome: &str,
+        tarefa: Option<Option<u64>>,
+        pagina: crate::indice_chat::Pagina,
+    ) -> Vec<Mensagem> {
         let Ok(p) = self.arquivo(nome, "chat.jsonl") else {
             return Vec::new();
         };
-        let mut msgs: Vec<Mensagem> = Vec::new();
-        let mut pos: std::collections::HashMap<u64, usize> = std::collections::HashMap::new();
-        for m in std::fs::read_to_string(p)
-            .unwrap_or_default()
-            .lines()
-            .filter_map(|l| serde_json::from_str::<Mensagem>(l).ok())
-        {
-            match pos.entry(m.id) {
-                std::collections::hash_map::Entry::Occupied(e) => msgs[*e.get()] = m,
-                std::collections::hash_map::Entry::Vacant(e) => {
-                    e.insert(msgs.len());
-                    msgs.push(m);
-                }
-            }
-        }
-        msgs.into_iter()
-            .filter(|m| tarefa.is_none_or(|t| m.tarefa == t))
-            .collect()
+        crate::indice_chat::ler(&p, tarefa, pagina)
     }
 
     /// Guarda `bytes` em `biblioteca/<caminho>` do projeto (42.7). Gravação atômica:
@@ -1427,13 +1676,20 @@ impl Loja {
 
     /// Lista recursiva (até 4 níveis) dos arquivos válidos de `biblioteca/`, ordenada por caminho.
     pub fn biblioteca(&self, nome: &str) -> Vec<ArquivoBiblioteca> {
+        self.biblioteca_e_recusados(nome).0
+    }
+
+    /// Como [`Loja::biblioteca`], com quantos arquivos ficaram de fora por causa do nome. Os
+    /// que começam com ponto (temporários, `.DS_Store`) não contam.
+    pub fn biblioteca_e_recusados(&self, nome: &str) -> (Vec<ArquivoBiblioteca>, usize) {
         let mut saida = Vec::new();
+        let mut recusados = 0usize;
         if !self.existe(nome) {
-            return saida;
+            return (saida, recusados);
         }
         let raiz = match self.arquivo(nome, "biblioteca") {
             Ok(p) => p,
-            Err(_) => return saida,
+            Err(_) => return (saida, recusados),
         };
         let mut fila: Vec<(PathBuf, usize)> = vec![(raiz.clone(), 0)];
         while let Some((dir, nivel)) = fila.pop() {
@@ -1463,6 +1719,9 @@ impl Loja {
                     Err(_) => continue,
                 };
                 if !caminho_de_anexo_valido(&relativo) {
+                    if !relativo.split('/').any(|seg| seg.starts_with('.')) {
+                        recusados += 1;
+                    }
                     continue;
                 }
                 let meta = match entrada.metadata() {
@@ -1483,7 +1742,7 @@ impl Loja {
             }
         }
         saida.sort_by(|a, b| a.caminho.cmp(&b.caminho));
-        saida
+        (saida, recusados)
     }
 
     /// Publica (ou republica) um artefato HTML (42.14). Na republicação os comentários ficam
@@ -1495,6 +1754,25 @@ impl Loja {
         titulo: &str,
         tarefa: Option<u64>,
         html: &str,
+    ) -> Result<Artefato, String> {
+        let papel = PapelArtefato::Autoritativo;
+        self.publicar_artefato_com(nome, slug, titulo, tarefa, html, papel, None)
+    }
+
+    /// Como [`Loja::publicar_artefato`], com o papel e o nó de origem (F71.36).
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "os campos da publicação, já com nome em quem chama"
+    )]
+    pub fn publicar_artefato_com(
+        &self,
+        nome: &str,
+        slug: &str,
+        titulo: &str,
+        tarefa: Option<u64>,
+        html: &str,
+        papel: PapelArtefato,
+        no: Option<&str>,
     ) -> Result<Artefato, String> {
         if !self.existe(nome) {
             return Err(format!("não há o projeto {nome}"));
@@ -1515,6 +1793,8 @@ impl Loja {
         });
         a.titulo = titulo.to_string();
         a.tarefa = tarefa;
+        a.papel = papel;
+        a.no = no.map(str::to_string);
         a.publicado_em = agora();
         a.versao += 1;
         let p = self.arquivo(nome, &format!("artefatos/{slug}.html"))?;
@@ -1561,6 +1841,14 @@ impl Loja {
             .collect();
         v.sort_by(|a, b| b.publicado_em.cmp(&a.publicado_em));
         v
+    }
+
+    /// A saída do nó que vale para quem vem depois: a publicação autoritativa mais nova dele.
+    pub fn saida_do_no(&self, nome: &str, no: &str) -> Option<Artefato> {
+        self.artefatos(nome)
+            .into_iter()
+            .filter(|a| a.papel == PapelArtefato::Autoritativo && a.no.as_deref() == Some(no))
+            .max_by_key(|a| a.publicado_em.clone())
     }
 
     /// Guarda um comentário num artefato e devolve o artefato com ele. Lê e grava o `.json`
@@ -1721,7 +2009,7 @@ impl Loja {
         t.pr = x.tarefa.pr.clone();
         t.erro = x.tarefa.erro.clone();
         self.gravar_quadro(nome, &q)?;
-        let ultimo = self.chat(nome, None).last().map(|m| m.id).unwrap_or(0);
+        let ultimo = crate::indice_chat::ultimo_id(&self.arquivo(nome, "chat.jsonl")?);
         let mut proximo = ultimo + 1;
         for m in &x.mensagens {
             let nova = Mensagem {
@@ -1814,7 +2102,7 @@ impl Loja {
         if texto.trim().is_empty() && cartao.is_none() && anexos.is_empty() {
             return Err("mensagem vazia".into());
         }
-        let id = self.chat(nome, None).last().map(|m| m.id).unwrap_or(0) + 1;
+        let id = crate::indice_chat::ultimo_id(&self.arquivo(nome, "chat.jsonl")?) + 1;
         let m = Mensagem {
             id,
             autor,
@@ -1834,12 +2122,7 @@ impl Loja {
     fn acrescentar(&self, nome: &str, m: &Mensagem) -> Result<(), String> {
         let p = self.arquivo(nome, "chat.jsonl")?;
         let linha = serde_json::to_string(m).map_err(|x| x.to_string())?;
-        let mut f = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(p)
-            .map_err(|x| x.to_string())?;
-        writeln!(f, "{linha}").map_err(|x| x.to_string())?;
+        zylos_egress::jsonl::anexar_linhas(&p, &[linha]).map_err(|x| x.to_string())?;
         Ok(())
     }
 
@@ -1965,24 +2248,56 @@ impl Loja {
         self.gravar_json(nome, "propostas_memoria.json", &v)
     }
 
-    /// Grava uma memória aceita pela pessoa guardando antes a versão anterior em
-    /// `memoria/.historico/<assunto>-<data>.md`: nada se perde.
-    pub fn aplicar_memoria(&self, nome: &str, assunto: &str, texto: &str) -> Result<(), String> {
-        // O assunto vira nome de arquivo também no histórico: confere antes de montar caminho.
-        if !assunto_valido(assunto) {
-            return Err(format!("assunto inválido: {assunto}"));
-        }
-        if let Some(antes) = self.ler_memoria(nome, assunto) {
+    /// Troca o arquivo de um assunto guardando antes a versão anterior em
+    /// `memoria/.historico/<assunto>-<data>.md`: nada se perde. Quem chama segura a trava.
+    fn trocar_memoria(
+        &self,
+        nome: &str,
+        assunto: &str,
+        antes: Option<&str>,
+        texto: &str,
+    ) -> Result<String, String> {
+        // Confere o assunto antes de ele virar nome de arquivo também no histórico.
+        let p = self.arquivo_memoria(nome, assunto)?;
+        if let Some(antes) = antes.filter(|a| *a != texto) {
+            let quando = Utc::now().format("%Y%m%dT%H%M%S%6f");
             let h = self
-                .arquivo(nome, "memoria")?
-                .join(".historico")
-                .join(format!(
-                    "{assunto}-{}.md",
-                    Utc::now().format("%Y%m%dT%H%M%S%3f")
-                ));
+                .arquivo(nome, HISTORICO_DA_MEMORIA)?
+                .join(format!("{assunto}-{quando}.md"));
             gravar(&h, antes.as_bytes()).map_err(|x| x.to_string())?;
         }
-        self.gravar_memoria(nome, assunto, texto)
+        gravar(&p, texto.as_bytes()).map_err(|x| x.to_string())?;
+        Ok(versao::de(texto))
+    }
+
+    /// As versões anteriores da memória: arquivo, assunto e texto.
+    pub fn memoria_antiga(&self, nome: &str) -> Vec<(PathBuf, String, String)> {
+        let Ok(dir) = self.arquivo(nome, HISTORICO_DA_MEMORIA) else {
+            return Vec::new();
+        };
+        std::fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|e| {
+                let f = e.file_name().into_string().ok()?;
+                let (assunto, _) = f.strip_suffix(".md")?.rsplit_once('-')?;
+                let texto = std::fs::read_to_string(e.path()).ok()?;
+                Some((e.path(), assunto.to_string(), texto))
+            })
+            .collect()
+    }
+
+    /// Deixa num assunto só o que `resta`, sem guardar o que saiu: é o pedido de esquecer.
+    /// Sem nada, o assunto some.
+    pub fn esquecer_na_memoria(
+        &self,
+        nome: &str,
+        assunto: &str,
+        resta: &str,
+    ) -> Result<(), String> {
+        let _trava = TRAVA_MEMORIA.lock().unwrap_or_else(|e| e.into_inner());
+        deixar_so(&self.arquivo_memoria(nome, assunto)?, resta)
     }
 
     /// Quando o curador olhou este projeto pela última vez (RFC 3339).
@@ -2060,21 +2375,64 @@ impl Loja {
     }
 
     /// Grava (substitui) o arquivo de um assunto. Um assunto por arquivo, até
-    /// [`MAX_MEMORIA`] bytes.
+    /// [`MAX_MEMORIA`] bytes. A versão anterior fica no histórico.
     pub fn gravar_memoria(&self, nome: &str, assunto: &str, texto: &str) -> Result<(), String> {
+        self.gravar_memoria_se(nome, assunto, texto, &Esperada::Qualquer)
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+    /// Grava conferindo a versão lida. Devolve a versão nova do texto.
+    pub fn gravar_memoria_se(
+        &self,
+        nome: &str,
+        assunto: &str,
+        texto: &str,
+        esperada: &Esperada,
+    ) -> Result<String, ErroEscrita> {
+        let _trava = TRAVA_MEMORIA.lock().unwrap_or_else(|e| e.into_inner());
         if !self.existe(nome) {
-            return Err(format!("não há o projeto {nome}"));
+            return Err(ErroEscrita::Outro(format!("não há o projeto {nome}")));
         }
         if texto.trim().is_empty() {
-            return Err("memória vazia: para apagar use apagar_memoria".into());
-        }
-        if texto.len() > MAX_MEMORIA {
-            return Err(format!(
-                "a memória de {assunto} passa de {MAX_MEMORIA} bytes: divida em assuntos"
+            return Err(ErroEscrita::Outro(
+                "memória vazia: para apagar use apagar_memoria".into(),
             ));
         }
-        let p = self.arquivo_memoria(nome, assunto)?;
-        gravar(&p, texto.as_bytes()).map_err(|x| x.to_string())
+        if texto.len() > MAX_MEMORIA {
+            return Err(ErroEscrita::Outro(format!(
+                "a memória de {assunto} passa de {MAX_MEMORIA} bytes: divida em assuntos"
+            )));
+        }
+        let atual = self.ler_memoria(nome, assunto);
+        versao::conferir(esperada, atual.as_deref())?;
+        self.trocar_memoria(nome, assunto, atual.as_deref(), texto)
+            .map_err(ErroEscrita::Outro)
+    }
+    /// Troca uma seção do assunto conferindo a versão da seção lida.
+    /// Devolve a versão nova do texto inteiro.
+    pub fn editar_secao_memoria(
+        &self,
+        nome: &str,
+        assunto: &str,
+        titulo: &str,
+        versao_da_secao: &str,
+        nova: &str,
+    ) -> Result<String, ErroEscrita> {
+        let _trava = TRAVA_MEMORIA.lock().unwrap_or_else(|e| e.into_inner());
+        if !self.existe(nome) {
+            return Err(ErroEscrita::Outro(format!("não há o projeto {nome}")));
+        }
+        let atual = self
+            .ler_memoria(nome, assunto)
+            .ok_or_else(|| ErroEscrita::SecaoAusente(titulo.to_string()))?;
+        let novo = versao::trocar_secao(&atual, titulo, versao_da_secao, nova)?;
+        if novo.len() > MAX_MEMORIA {
+            return Err(ErroEscrita::Outro(format!(
+                "a memória de {assunto} passa de {MAX_MEMORIA} bytes: divida em assuntos"
+            )));
+        }
+        self.trocar_memoria(nome, assunto, Some(&atual), &novo)
+            .map_err(ErroEscrita::Outro)
     }
 
     pub fn apagar_memoria(&self, nome: &str, assunto: &str) -> bool {
@@ -2377,27 +2735,32 @@ struct VoltaNoturna {
 }
 
 /// A volta noturna do curador cabe agora? Uma por dia (no fuso de `agora`), a partir da
-/// `hora`, e só se o projeto teve novidade no chat desde a última.
-pub fn volta_noturna_devida(
+/// `hora`, e só se o chat (`mensagens_em`) teve novidade entre a última volta e a `hora` de
+/// hoje. O que chegou depois fica para a próxima noite: senão, um projeto criado de manhã
+/// ganhava a volta na primeira mensagem.
+pub fn volta_noturna_devida<'a>(
     ultima: Option<&str>,
-    ultima_novidade: Option<&str>,
+    mensagens_em: impl IntoIterator<Item = &'a str>,
     agora: chrono::DateTime<chrono::FixedOffset>,
     hora: u32,
 ) -> bool {
-    use chrono::Timelike;
-    if agora.hour() < hora {
-        return false;
-    }
     let ler = |t: &str| chrono::DateTime::parse_from_rfc3339(t).ok();
-    let Some(novidade) = ultima_novidade.and_then(ler) else {
+    let Some(corte) = agora
+        .date_naive()
+        .and_hms_opt(hora, 0, 0)
+        .and_then(|t| t.and_local_timezone(*agora.offset()).single())
+    else {
         return false;
     };
-    match ultima.and_then(ler) {
-        None => true,
-        Some(u) => {
-            u.with_timezone(agora.offset()).date_naive() < agora.date_naive() && novidade > u
-        }
-    }
+    let ultima = ultima.and_then(ler);
+    let ja_rodou_hoje =
+        ultima.is_some_and(|u| u.with_timezone(agora.offset()).date_naive() >= agora.date_naive());
+    agora >= corte
+        && !ja_rodou_hoje
+        && mensagens_em
+            .into_iter()
+            .filter_map(ler)
+            .any(|em| em < corte && ultima.is_none_or(|u| em > u))
 }
 
 /// Diferença linha a linha (`-` saiu, `+` entrou, ` ` igual), para o cartão do curador.
@@ -2461,7 +2824,7 @@ pub fn aparelho_valido(s: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | ':' | '-' | '_'))
 }
 
-/// Revisão por outro modelo depois de cada conversa de código (42.5): `modelo` é o da revisora (precisa ser diferente do da conversa); `cargo`, se dado, é quem revisa (senão o mesmo cargo da conversa).
+/// Revisão por outro modelo depois de cada conversa de código (42.5): `modelo` é o da revisora (o primeiro candidato; ver `papeis::revisores`); `cargo`, se dado, é quem revisa (senão o mesmo cargo da conversa).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Revisao {
     pub modelo: String,
@@ -2470,8 +2833,11 @@ pub struct Revisao {
 }
 
 /// Título e texto da tarefa da revisora, ou None quando a conversa não cabe revisão (42.5).
+/// Quem decide o modelo é `papeis::revisores` (79.11).
 pub fn pedido_de_revisao(e: &crate::Empresa, t: &crate::Tarefa) -> Option<(String, String)> {
-    let rev = e.revisao.as_ref()?;
+    if e.revisao.is_none() && e.modelos.revisar.is_empty() {
+        return None;
+    }
     if t.revisa.is_some() {
         return None;
     }
@@ -2479,10 +2845,6 @@ pub fn pedido_de_revisao(e: &crate::Empresa, t: &crate::Tarefa) -> Option<(Strin
         return None;
     }
     if t.situacao != crate::Situacao::Feita {
-        return None;
-    }
-    let modelo = rev.modelo.trim();
-    if modelo.is_empty() || t.modelo.as_deref().map(str::trim) == Some(modelo) {
         return None;
     }
     let titulo = format!("Revisar a conversa #{}", t.id);
@@ -2538,7 +2900,66 @@ mod tests {
             .collect();
         chaves.sort();
         chaves.dedup();
-        assert_eq!(chaves.len(), 6);
+        assert_eq!(chaves.len(), 8);
+    }
+
+    #[test]
+    fn arquivada_tira_da_barra_e_mudar_desarquiva() {
+        let mut t = tarefa(Situacao::Feita);
+        t.arquivada_em = Some("2026-01-01T00:00:00Z".into());
+        let espera = Espera::default();
+        assert_eq!(estado_conversa(&t, espera), EstadoConversa::Arquivada);
+        assert_eq!(
+            estagio(EstadoConversa::Arquivada, false),
+            Estagio::Arquivada
+        );
+        assert!(!EstadoConversa::Arquivada.em_aberto());
+        assert!(EstadoConversa::Concluida.pode_arquivar());
+        assert!(EstadoConversa::Falhou.pode_arquivar());
+        assert!(EstadoConversa::Parada.pode_arquivar());
+        assert!(EstadoConversa::ProntaParaRevisao.pode_arquivar());
+        assert!(!EstadoConversa::Trabalhando.pode_arquivar());
+        assert!(!EstadoConversa::PrecisaDeVoce.pode_arquivar());
+        assert!(!EstadoConversa::Arquivada.pode_arquivar());
+
+        let e = crate::tests::redacao();
+        let mut q = Quadro::default();
+        let id = q
+            .adicionar(
+                &e,
+                TarefaNova {
+                    titulo: "Escrever o post".into(),
+                    descricao: String::new(),
+                    cargo: "pesquisador".into(),
+                    precisa_aprovacao: false,
+                    depende_de: vec![],
+                },
+                None,
+            )
+            .unwrap();
+        q.mudar(id, Situacao::Feita);
+        q.tarefa_mut(id).unwrap().arquivada_em = Some("2026-01-01T00:00:00Z".into());
+        q.mudar(id, Situacao::Aberta);
+        assert_eq!(q.tarefa(id).unwrap().arquivada_em, None);
+    }
+
+    #[test]
+    fn pedido_do_coordenador_nao_lista_arquivada() {
+        let vista = |id, titulo: &str, estado| ConversaVista {
+            id,
+            titulo: titulo.into(),
+            cargo: "redator".into(),
+            estado,
+        };
+        let e = crate::tests::redacao();
+        let mut conversas = vec![vista(1, "Post antigo", EstadoConversa::Arquivada)];
+        let pedido = pedido_do_coordenador(&e, &[], &conversas, &[], &[], "", &Default::default());
+        assert!(pedido.contains("Conversas: nenhuma ainda."));
+
+        conversas.push(vista(2, "Post novo", EstadoConversa::Concluida));
+        let pedido = pedido_do_coordenador(&e, &[], &conversas, &[], &[], "", &Default::default());
+        assert!(pedido.contains("#2 Post novo"));
+        assert!(!pedido.contains("Post antigo"));
     }
 
     fn tarefa(s: Situacao) -> Tarefa {
@@ -2562,6 +2983,32 @@ mod tests {
     }
 
     #[test]
+    fn origem_dos_arquivos_vale_a_mensagem_mais_nova() {
+        let mensagem = |id, tarefa, anexos: &[&str]| Mensagem {
+            id,
+            autor: Autor::Coordenador,
+            texto: String::new(),
+            em: format!("2026-01-01T1{id}:00:00Z"),
+            tarefa,
+            cartao: None,
+            reacoes: vec![],
+            editada_em: None,
+            anexos: anexos.iter().map(|a| a.to_string()).collect(),
+        };
+        let chat = [
+            mensagem(1, Some(7), &["a.md", "b.md"]),
+            mensagem(2, None, &["a.md"]),
+        ];
+        let origens = origem_dos_arquivos(&chat);
+        let origem = |caminho: &str| origens.get(caminho).map(|o| (o.mensagem, o.conversa));
+        assert_eq!(origem("a.md"), Some((2, None)));
+        assert_eq!(origem("b.md"), Some((1, Some(7))));
+        assert_eq!(origens["a.md"].em, "2026-01-01T12:00:00Z");
+        assert_eq!(origens.len(), 2);
+    }
+
+    #[test]
+
     fn estados_da_conversa() {
         let nada = Espera::default();
         let pessoa = Espera {
@@ -2575,7 +3022,8 @@ mod tests {
         use EstadoConversa as E;
         assert_eq!(
             estado_conversa(&tarefa(Situacao::Aberta), nada),
-            E::Trabalhando
+            E::NaFila,
+            "254: a que só está no plano não está trabalhando"
         );
         assert_eq!(
             estado_conversa(&tarefa(Situacao::Fazendo), nada),
@@ -2624,6 +3072,8 @@ mod tests {
         let v = vec![t.clone(), tarefa(Situacao::Fazendo)];
         assert!(lembretes_vencidos(&v, antes).is_empty());
         assert_eq!(lembretes_vencidos(&v, depois).len(), 1);
+        t.arquivada_em = Some("2026-12-01T00:00:00Z".into());
+        assert!(lembretes_vencidos(&[t], depois).is_empty());
     }
 
     #[test]
@@ -2763,6 +3213,22 @@ mod tests {
     }
 
     #[test]
+    fn segunda_gravacao_com_a_mesma_versao_da_conflito() {
+        let (_d, l) = loja();
+        l.gravar_memoria("redacao", "estilo", "primeira").unwrap();
+        let lida = l.ler_memoria("redacao", "estilo").unwrap();
+        let esperada = Esperada::Versao(versao::de(&lida));
+        l.gravar_memoria_se("redacao", "estilo", "segunda", &esperada)
+            .unwrap();
+        let r = l.gravar_memoria_se("redacao", "estilo", "terceira", &esperada);
+        assert!(matches!(r, Err(ErroEscrita::Conflito { .. })), "{r:?}");
+        assert_eq!(
+            l.ler_memoria("redacao", "estilo").as_deref(),
+            Some("segunda")
+        );
+    }
+
+    #[test]
     fn chat_guarda_em_ordem_e_separa_conversas() {
         let (_d, l) = loja();
         let victor = Autor::Pessoa {
@@ -2897,8 +3363,10 @@ mod tests {
             &e,
             &["ana escreveu no chat: e o post?".into()],
             &conversas,
+            &[],
             &chat,
             "## estilo\nCurto.",
+            &Default::default(),
         );
         assert!(p.starts_with(&format!("Você coordena o projeto {}", e.nome)));
         assert!(p.contains("Responda em português."));
@@ -2907,6 +3375,7 @@ mod tests {
         // Só as últimas mensagens do chat entram.
         assert!(p.contains("[ana (pessoa)] msg 29"));
         assert!(p.contains("[você (coordenador)] msg 30"));
+        assert!(p.contains("\n#29 [ana (pessoa)] msg 29"), "{p}");
         assert!(!p.contains("] msg 10\n"));
         assert!(p.ends_with("- ana escreveu no chat: e o post?"));
         // Os cargos abaixo do topo aparecem para abrir conversa.
@@ -2914,9 +3383,50 @@ mod tests {
     }
 
     #[test]
+    fn questionario_vai_no_pedido_e_so_se_pergunta_uma_vez() {
+        let e = crate::tests::redacao();
+        let mut q = crate::questionario::Questionario::default();
+        q.responder("voz", "Formal e direta.").unwrap();
+        let p = pedido_do_coordenador(&e, &[], &[], &[], &[], "", &q);
+        assert!(p.contains("Como os textos devem soar? Formal e direta."));
+        assert!(p.contains("numa mensagem só"));
+        assert!(p.contains("- pronto: "));
+        assert!(!p.contains("- voz: "), "resposta dada não se pergunta");
+
+        q.perguntado_em = Some("2026-12-25T12:00:00Z".into());
+        let p = pedido_do_coordenador(&e, &[], &[], &[], &[], "", &q);
+        assert!(!p.contains("numa mensagem só"));
+        assert!(p.contains("Não as repita"));
+        assert!(!p.contains("O que é 'pronto' aqui?"), "{p}");
+
+        // A conversa recebe o combinado, nunca as perguntas.
+        let c = pedido_da_conversa(
+            &e,
+            &crate::Quadro::default(),
+            &tarefa(Situacao::Fazendo),
+            &q,
+        );
+        assert!(c.contains("Formal e direta."));
+        assert!(!c.contains("projeto.combinar"));
+    }
+
+    #[test]
     fn coordenador_conduz_a_entrevista_e_divide_o_lote() {
         let e = crate::tests::redacao();
-        let c = pedido_do_coordenador(&e, &[], &[], &[], "");
+        let pedido = |chat: &[Mensagem], memoria: &str| {
+            pedido_do_coordenador(&e, &[], &[], &[], chat, memoria, &Default::default())
+        };
+        // 256: sem a pessoa pedir, as perguntas nem aparecem.
+        let c = pedido(&[], "");
+        assert!(c.contains("Nunca comece uma por conta própria"));
+        assert!(!c.contains("skills.da_entrevista"));
+        assert!(pedido(&[], "- entrevista-nota (hoje): notas").contains("skills.da_entrevista"));
+        let pediu: Mensagem = serde_json::from_value(serde_json::json!({
+            "id": 1, "em": "2026-12-29T00:00:00Z", "texto": "Aprenda a fazer a nota do mês",
+            "autor": {"tipo": "pessoa", "nome": "ana"},
+        }))
+        .unwrap();
+        let c = pedido(&[pediu], "");
         assert!(c.contains("projeto.dividir_lote"));
         assert!(c.contains("skills.da_entrevista"));
         let mut ultima = 0;
@@ -2933,11 +3443,13 @@ mod tests {
         e.instrucoes = "Sem emojis.".into();
         let q = crate::Quadro::default();
         let t = tarefa(Situacao::Fazendo);
-        let conversa = pedido_da_conversa(&e, &q, &t);
-        let coordenador = pedido_do_coordenador(&e, &[], &[], &[], "");
+        let conversa = pedido_da_conversa(&e, &q, &t, &Default::default());
+        let coordenador = pedido_do_coordenador(&e, &[], &[], &[], &[], "", &Default::default());
         for p in [&conversa, &coordenador] {
             assert!(p.contains("Regras de trabalho:"));
             assert!(p.contains("leitura mais provável"));
+            // Aceite de 23/12 (42.2): sem a frase pronta, a leitura escolhida não aparecia.
+            assert!(p.contains("Entendi que"));
             assert!(p.contains("escopo ou de segurança e privacidade nunca se adivinha"));
             assert!(p.contains("palpite"));
             assert!(p.contains("nunca aprovação"));
@@ -3070,10 +3582,12 @@ mod tests {
         assert!(texto.contains("APROVADO"));
         assert!(texto.contains("https://github.com/a/b/pull/7"));
 
-        t.modelo = Some("claude-opus-5-5".into());
-        assert_eq!(pedido_de_revisao(&e, &t), None);
+        // Quem escreveu não revisa: sem outro modelo, não há revisor.
+        let autores = ["claude-opus-5-5".to_string()];
+        assert!(crate::papeis::revisores(&e, &autores).is_empty());
+        e.modelos.revisar = vec!["x/claude-opus-5-5".into(), "glm".into()];
+        assert_eq!(crate::papeis::revisores(&e, &autores), ["glm"]);
 
-        t.modelo = None;
         t.revisa = Some(3);
         assert_eq!(pedido_de_revisao(&e, &t), None);
 
@@ -3125,6 +3639,96 @@ mod tests {
             ),
             "gravada hoje; confira antes de usar"
         );
+    }
+
+    #[test]
+    fn caminho_de_anexo_valido_aceita_e_recusa_nomes() {
+        for ok in [
+            "Petição inicial (versão 2).docx",
+            "Contrato João.docx",
+            "relatorios/vendas.md",
+            "a/b/c/d.txt",
+            "COM10.txt",
+            "contas.txt",
+        ] {
+            assert!(caminho_de_anexo_valido(ok), "deveria aceitar {ok}");
+        }
+        for ruim in [
+            "nul.txt",
+            "com¹.txt",
+            "LPT³",
+            "Con.txt",
+            "NUL",
+            "com1",
+            "LPT9.docx",
+            "a\\b",
+            "a:b",
+            "a*b",
+            "a?b",
+            "a\"b",
+            "a<b",
+            "a>b",
+            "a|b",
+            " nome",
+            "nome ",
+            "nome.",
+            "a\u{200b}b",
+            "a\u{202a}b",
+            "a\u{2060}b",
+            "a\u{feff}b",
+            "a\u{1}b",
+            "a/b/c/d/e.txt",
+            "a//b",
+            ".oculto",
+            "a/../b",
+            "a/.oculto",
+            "../x",
+            "/x",
+            "x/",
+            "",
+        ] {
+            assert!(!caminho_de_anexo_valido(ruim), "deveria recusar {ruim}");
+        }
+        let longo = "a".repeat(241);
+        assert!(!caminho_de_anexo_valido(&longo));
+        let total = format!("{}/{}", "a".repeat(240), "b".repeat(260));
+        assert!(!caminho_de_anexo_valido(&total));
+    }
+
+    #[test]
+    fn biblioteca_e_recusados_conta_nome_recusado() {
+        let (_tmp, loja) = loja();
+        let pasta = loja.pasta("redacao").expect("pasta do projeto");
+        let bib = pasta.join("biblioteca");
+        std::fs::create_dir_all(&bib).expect("cria biblioteca");
+        // Recusado aqui, mas que o Windows grava: o teste roda lá também.
+        std::fs::write(bib.join("a\u{200b}b.txt"), b"x").expect("escreve o recusado");
+        std::fs::write(bib.join(".DS_Store"), b"x").expect("escreve .DS_Store");
+        std::fs::write(bib.join("Contrato João.docx"), b"x").expect("escreve contrato");
+        let (lista, recusados) = loja.biblioteca_e_recusados("redacao");
+        assert_eq!(recusados, 1);
+        assert_eq!(lista.len(), 1);
+        assert_eq!(lista[0].caminho, "Contrato João.docx");
+    }
+
+    #[test]
+    fn pedido_do_coordenador_lista_retornos_marcados() {
+        let e = crate::tests::redacao();
+        let marcados = vec![Despertar {
+            id: 7,
+            quando: "2026-01-02T03:04:05Z".into(),
+            motivo: "revisar o post".into(),
+            dono: "ana".into(),
+            tentativas: 0,
+            ultimo_erro: String::new(),
+            criado_em: "2026-01-01T00:00:00Z".into(),
+        }];
+        let p = pedido_do_coordenador(&e, &[], &[], &marcados, &[], "", &Default::default());
+        assert!(p.contains(
+            "\n\nRetornos que você já marcou (não marque de novo o mesmo):\n- #7 em 2026-01-02T03:04:05Z: revisar o post"
+        ));
+        let sem = pedido_do_coordenador(&e, &[], &[], &[], &[], "", &Default::default());
+        assert!(!sem.contains("Retornos que você já marcou"));
     }
 
     #[test]
@@ -3257,6 +3861,11 @@ mod tests {
         assert!(!comando_de_teste("arquivos.ler", &ler));
         let digest = serde_json::json!({"codigo": "sha256 digest > jester.txt"});
         assert!(!comando_de_teste("codigo.executar", &digest));
+        // As ferramentas próprias de teste contam sem precisar do comando nos argumentos.
+        let vazio = serde_json::json!({});
+        assert!(comando_de_teste("testes.rodar", &vazio));
+        assert!(comando_de_teste("testes.rodar_isolado", &vazio));
+        assert!(!comando_de_teste("testes.listar", &vazio));
         let py = serde_json::json!({"comando": "python -m pytest -q"});
         assert!(comando_de_teste("programa.executar", &py));
         let cargo = serde_json::json!({"codigo": "cd x && cargo test -p y"});
@@ -3267,13 +3876,39 @@ mod tests {
     }
 
     #[test]
+    fn a_escolha_do_cartao_de_testes_vira_memoria_menos_a_de_parar() {
+        let memoria = |pergunta: Option<&str>, opcao: usize| {
+            let n = cartao_de_testes(3, 5);
+            let mut c = serde_json::to_value(&n).unwrap();
+            c["id"] = 1.into();
+            c["criado_em"] = "2026-01-01T00:00:00Z".into();
+            c["escolha"] =
+                serde_json::json!({"opcao": opcao, "por": "ana", "em": "2026-01-01T00:00:00Z"});
+            if let Some(p) = pergunta {
+                c["pergunta"] = p.into();
+            }
+            memoria_do_cartao_de_testes(&serde_json::from_value(c).unwrap())
+        };
+        assert!(memoria(None, 1)
+            .unwrap()
+            .contains("Seguir com a suíte toda"));
+        assert!(memoria(None, 0)
+            .unwrap()
+            .contains("Só os testes que falham"));
+        assert_eq!(memoria(None, 2), None);
+        assert_eq!(memoria(Some("Qual cor usar?"), 1), None);
+    }
+
+    #[test]
     fn pedido_da_conversa_leva_as_instrucoes() {
         let mut e = crate::tests::redacao();
         let t = tarefa(Situacao::Fazendo);
         let q = Quadro::default();
-        assert!(!pedido_da_conversa(&e, &q, &t).contains("Instruções do projeto"));
+        assert!(
+            !pedido_da_conversa(&e, &q, &t, &Default::default()).contains("Instruções do projeto")
+        );
         e.instrucoes = "Sem emojis.".into();
-        let p = pedido_da_conversa(&e, &q, &t);
+        let p = pedido_da_conversa(&e, &q, &t, &Default::default());
         assert!(p.contains("Tarefa #1: Escrever o post"));
         assert!(p.ends_with("Instruções do projeto (valem sempre):\nSem emojis."));
     }
@@ -3451,6 +4086,13 @@ mod tests {
             !volta_noturna_devida(None, novidade, agora, 4),
             "antes da hora"
         );
+        // Aceite de 23/12: projeto criado às 10h53 ganhava a volta na primeira mensagem.
+        let manha = t("2026-12-03T10:53:00-03:00");
+        let criado_hoje = "2026-12-03T10:52:00-03:00";
+        assert!(!volta_noturna_devida(None, Some(criado_hoje), manha, 3));
+        // A novidade da véspera não some atrás da mensagem de agora.
+        let desde_ontem = ["2026-12-02T20:00:00-03:00", criado_hoje];
+        assert!(volta_noturna_devida(None, desde_ontem, manha, 3));
         // Já rodou hoje (no fuso local, mesmo que em UTC seja outro dia).
         assert!(!volta_noturna_devida(
             Some("2026-12-03T06:00:00Z"),
@@ -3474,19 +4116,32 @@ mod tests {
     }
 
     #[test]
-    fn aplicar_memoria_guarda_a_versao_anterior() {
+    fn toda_troca_de_memoria_guarda_a_versao_anterior() {
         let d = tempfile::tempdir().unwrap();
         let loja = Loja::nova(d.path());
         loja.gravar(&crate::tests::redacao()).unwrap();
         loja.gravar_memoria("redacao", "deploy", "v1").unwrap();
-        loja.aplicar_memoria("redacao", "deploy", "v2").unwrap();
-        assert_eq!(loja.ler_memoria("redacao", "deploy").unwrap(), "v2");
-        let h: Vec<_> = std::fs::read_dir(d.path().join("redacao/memoria/.historico"))
-            .unwrap()
-            .flatten()
-            .collect();
-        assert_eq!(h.len(), 1);
-        assert_eq!(std::fs::read_to_string(h[0].path()).unwrap(), "v1");
+        loja.gravar_memoria("redacao", "deploy", "# a\nv2").unwrap();
+        // Texto igual não vira cópia.
+        loja.gravar_memoria("redacao", "deploy", "# a\nv2").unwrap();
+        // O bot com a versão lida (272) e a troca de uma seção também guardam.
+        let lida = Esperada::de_texto(Some(&versao::de("# a\nv2")));
+        loja.gravar_memoria_se("redacao", "deploy", "# a\nv3\n# b\nv4", &lida)
+            .unwrap();
+        let (titulo, v) = versao::secoes("# a\nv3\n# b\nv4").remove(0);
+        loja.editar_secao_memoria("redacao", "deploy", &titulo, &v, "# a\nv5")
+            .unwrap();
+        let mut h = loja.memoria_antiga("redacao");
+        h.sort();
+        let textos: Vec<_> = h.iter().map(|(_, a, t)| (a.as_str(), t.as_str())).collect();
+        assert_eq!(
+            textos,
+            [
+                ("deploy", "v1"),
+                ("deploy", "# a\nv2"),
+                ("deploy", "# a\nv3\n# b\nv4")
+            ]
+        );
         // O índice da memória não lista o histórico.
         assert_eq!(loja.memoria("redacao").len(), 1);
     }
@@ -3638,6 +4293,8 @@ mod tests {
         assert!(e.validar().iter().any(|p| p.starts_with("fuso")));
         e.fuso = None;
         assert!(linha_do_fuso(&e, agora).is_none());
+        assert!(linha_da_hora_utc(agora).contains("08/12/2026 15:30 UTC"));
+        assert!(bloco_regras_de_trabalho(&e).contains(" UTC. O projeto não tem fuso"));
     }
 
     #[test]
@@ -3683,5 +4340,32 @@ mod tests {
         );
         assert_eq!(l.artefatos("redacao").len(), 1);
         assert!(l.html_do_artefato("redacao", "../redacao").is_none());
+    }
+
+    #[test]
+    fn quem_vem_depois_so_ve_a_saida_autoritativa_do_no() {
+        // F71.36
+        let (_d, l) = loja();
+        let publicar = |slug: &str, papel| {
+            l.publicar_artefato_com("redacao", slug, slug, None, "<p>x</p>", papel, Some("n1"))
+                .unwrap();
+        };
+        publicar("rascunho", PapelArtefato::Rascunho);
+        assert_eq!(l.saida_do_no("redacao", "n1"), None);
+        publicar("final", PapelArtefato::Autoritativo);
+        publicar("critica", PapelArtefato::Autocritica);
+        assert_eq!(l.saida_do_no("redacao", "n1").unwrap().slug, "final");
+        assert_eq!(l.saida_do_no("redacao", "outro"), None);
+    }
+
+    #[test]
+    fn artefato_antigo_sem_papel_le_como_autoritativo() {
+        // F71.36
+        let a: Artefato = serde_json::from_str(
+            r#"{"slug":"plano","titulo":"Plano","publicado_em":"2026-01-01T00:00:00Z"}"#,
+        )
+        .unwrap();
+        assert_eq!(a.papel, PapelArtefato::Autoritativo);
+        assert_eq!(a.no, None);
     }
 }

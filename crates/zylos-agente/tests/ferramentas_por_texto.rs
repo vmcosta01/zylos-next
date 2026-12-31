@@ -228,6 +228,54 @@ async fn sondagem_aceita_chamada_nativa_de_outra_ferramenta() {
     assert_eq!(c.modo_ferramentas(), "nativo");
 }
 
+/// Na primeira sondagem responde em texto; na segunda chama a ferramenta.
+async fn chama_na_segunda(
+    State(s): State<Estado>,
+    Json(corpo): Json<Value>,
+) -> (StatusCode, Json<Value>) {
+    let vez = {
+        let mut c = s.corpos.lock().unwrap();
+        c.push(corpo.clone());
+        c.len()
+    };
+    if vez == 1 {
+        return texto("ok");
+    }
+    nativo_desobediente(Json(corpo)).await
+}
+
+#[tokio::test]
+async fn uma_sondagem_em_texto_nao_condena_o_modelo() {
+    // Rodada 6, item 73: uma resposta em texto por acaso deixava o modelo no modo por texto
+    // até reiniciar o gateway.
+    let s = Estado::default();
+    let app = Router::new()
+        .route("/v1/chat/completions", post(chama_na_segunda))
+        .with_state(s.clone());
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let end = format!("http://{}/v1", l.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+    let c = Arc::new(CerebroProvedor::novo(reqwest::Client::new(), &bot(&end)));
+    let a = Agente::novo(c.clone(), Registro::com_embutidas());
+    let e = a
+        .executar(
+            PedidoExecucao {
+                bot: "calc".into(),
+                sistema: "Você calcula.".into(),
+                tarefa: "1+1?".into(),
+                historico: vec![],
+                limites: Limites::default(),
+                aprovacao: SecaoAprovacao::default(),
+                conversa_id: None,
+                espaco_modo: Default::default(),
+            },
+            CancellationToken::new(),
+        )
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    assert_eq!(c.modo_ferramentas(), "nativo");
+}
+
 /// Modelo que raciocina: na sondagem gasta o teto de saída pensando e para por limite, sem
 /// chamar a ferramenta. Isso não prova falta de suporte: a execução segue no nativo e a
 /// sondagem não fica guardada (sonda de novo na próxima).

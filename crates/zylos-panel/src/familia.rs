@@ -15,12 +15,9 @@ pub fn familia_do_modelo(id: &str) -> String {
     let partes: Vec<&str> = nome.split(['-', '_', '.', ' ']).collect();
     let contem = |s: &str| partes.iter().any(|x| x.starts_with(s));
     let parte_comeca = |p: &str| partes.iter().any(|x| x.starts_with(p));
-    let familia = if ["claude", "fable", "opus", "sonnet", "haiku"]
-        .iter()
-        .any(|s| contem(s))
-    {
-        "anthropic"
-    } else if contem("gpt")
+    // A família da Anthropic fica por último: a GhostCLI põe "claude-" na frente de modelo de
+    // outro dono (`claude-gpt-6.3-astra`).
+    let familia = if contem("gpt")
         || contem("astra")
         || partes
             .iter()
@@ -46,6 +43,11 @@ pub fn familia_do_modelo(id: &str) -> String {
         "meta"
     } else if parte_comeca("mistral") {
         "mistral"
+    } else if ["claude", "fable", "opus", "sonnet", "haiku"]
+        .iter()
+        .any(|s| contem(s))
+    {
+        "anthropic"
     } else {
         return nome;
     };
@@ -92,6 +94,7 @@ mod testes {
             ("tencent/Hy4-preview", "hunyuan"),
             ("gpt-6-astra", "openai"),
             ("o3-mini", "openai"),
+            ("claude-gpt-6.3-astra", "openai"),
             ("claude-fable-5.2[1m]", "anthropic"),
             ("modelo-x", "modelo-x"),
             ("Dono/Modelo-Y[1m]", "modelo-y"),

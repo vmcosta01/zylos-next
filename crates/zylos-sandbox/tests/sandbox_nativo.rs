@@ -10,6 +10,8 @@ use std::time::Duration;
 
 use zylos_sandbox::executor::{Executor, Linguagem, PedidoExecucao, ResultadoExecucao};
 use zylos_sandbox::executor_nativo::ExecutorNativo;
+#[cfg(target_os = "linux")]
+use zylos_sandbox::executor_nativo::PedidoPrograma;
 
 /// Um teste por vez. No Linux e no macOS o `RLIMIT_NPROC` é do usuário, não da execução: o
 /// teto de cada sandbox é o que o usuário já tem mais `MAX_PROCESSOS`, medido na largada.
@@ -530,6 +532,7 @@ async fn rede_so_pela_porta_do_proxy() {
             memoria_bytes: 256 * 1024 * 1024,
             rede: Some(zylos_sandbox::executor::RedeProxy {
                 porta: pp,
+                direta: false,
                 ambiente: vec![("HTTPS_PROXY".into(), format!("http://127.0.0.1:{pp}"))],
             }),
         })
@@ -559,4 +562,39 @@ async fn rede_so_pela_porta_do_proxy() {
     // Sem `rede`, nem a porta do proxy.
     let r = py(&e, pasta.path(), &format!("import socket\ntry:\n    s = socket.socket(); s.settimeout(5); s.connect(('127.0.0.1', {pp})); s.sendall(b'ping'); print(s.recv(4).decode() or 'nao')\nexcept OSError:\n    print('nao')\n"), 20).await;
     assert_eq!(r.saida.trim(), "nao", "{r:?}");
+}
+
+/// 93.3: um programa instalado roda com as mesmas travas do código do bot.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn programa_instalado_fica_preso_na_pasta() {
+    let Some((e, _g)) = nativo("programa").await else {
+        return;
+    };
+    let pasta = tempfile::tempdir().unwrap();
+    let fora = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(fora.path(), "segredo").unwrap();
+    let roteiro = format!(
+        "echo dentro > novo.txt; cat {0}; echo x > {0}; exec 3<>/dev/tcp/127.0.0.1/9",
+        fora.path().display()
+    );
+    let r = e
+        .rodar_programa(&PedidoPrograma {
+            programa: "/bin/bash".into(),
+            argumentos: vec!["-c".into(), roteiro.into()],
+            pasta_trabalho: pasta.path().into(),
+            tempo_limite: Duration::from_secs(20),
+            memoria_bytes: 512 * 1024 * 1024,
+        })
+        .await
+        .unwrap();
+    assert_ne!(r.codigo_saida, 0);
+    assert!(!r.saida.contains("segredo"), "{}", r.saida);
+    assert_eq!(std::fs::read_to_string(fora.path()).unwrap(), "segredo");
+    let novo = std::fs::read_to_string(pasta.path().join("novo.txt")).unwrap();
+    assert_eq!(novo, "dentro\n");
+    let sobras = std::fs::read_dir(pasta.path().join(".zylos"))
+        .unwrap()
+        .count();
+    assert_eq!(sobras, 0);
 }

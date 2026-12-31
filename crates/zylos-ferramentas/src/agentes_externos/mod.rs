@@ -22,7 +22,9 @@
 pub mod acp;
 pub mod claude;
 pub mod codex;
+pub mod envelope;
 pub mod fotografia;
+mod sessoes;
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -37,6 +39,7 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 use tokio::process::Command;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
+use zylos_posse::dono;
 
 use crate::arquivos::{raiz, resolver};
 use crate::programador::{git, repositorio, rodar};
@@ -250,19 +253,26 @@ pub(crate) fn programa_padrao(nome: &str, ambiente: &dyn Fn(&str) -> Option<Stri
     if !cfg!(windows) {
         return nome.into();
     }
-    let Some(path) = ambiente("PATH") else {
-        return nome.into();
-    };
+    no_path_do_windows(nome, ambiente).unwrap_or_else(|| nome.into())
+}
+
+/// O caminho completo do programa, varrendo o `PATH` com as extensões do `PATHEXT`.
+fn no_path_do_windows(nome: &str, ambiente: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+    // Com pasta no nome, quem configurou já disse onde está.
+    if nome.contains(['/', '\\', ':']) {
+        return None;
+    }
+    let path = ambiente("PATH")?;
     let exts = ambiente("PATHEXT").unwrap_or_else(|| ".COM;.EXE;.BAT;.CMD".into());
     for dir in std::env::split_paths(&path) {
         for ext in exts.split(';').map(str::trim).filter(|e| !e.is_empty()) {
             let p = dir.join(format!("{nome}{}", ext.to_ascii_lowercase()));
             if p.is_file() {
-                return p.to_string_lossy().into_owned();
+                return Some(p.to_string_lossy().into_owned());
             }
         }
     }
-    nome.into()
+    None
 }
 
 impl OpcoesAgentes {
@@ -316,15 +326,31 @@ impl OpcoesAgentes {
 
 /// As ferramentas `codigo.delegar_*` e `codigo.aplicar_delegacao`.
 pub fn ferramentas(op: &OpcoesAgentes) -> Vec<Arc<dyn Ferramenta>> {
+    ferramentas_com_contexto(op, None)
+}
+
+/// Como `ferramentas`, mas com uma fonte de contexto para injetar na
+/// primeira delegação de cada sessão.
+pub fn ferramentas_com_contexto(
+    op: &OpcoesAgentes,
+    fonte: Option<Arc<dyn envelope::FonteContexto>>,
+) -> Vec<Arc<dyn Ferramenta>> {
     let mut v: Vec<Arc<dyn Ferramenta>> = op
         .agentes()
         .into_iter()
-        .map(|a| Arc::new(DelegarCodigo::novo(a, op.pasta_delegacoes.clone())) as _)
+        .map(|a| {
+            let mut d = DelegarCodigo::novo(a, op.pasta_delegacoes.clone());
+            if let Some(f) = &fonte {
+                d = d.com_contexto(f.clone());
+            }
+            Arc::new(d) as Arc<dyn Ferramenta>
+        })
         .collect();
-    v.push(Arc::new(DelegarCodigo::acp(
-        op.agentes_acp(),
-        op.pasta_delegacoes.clone(),
-    )));
+    let mut acp = DelegarCodigo::acp(op.agentes_acp(), op.pasta_delegacoes.clone());
+    if let Some(f) = &fonte {
+        acp = acp.com_contexto(f.clone());
+    }
+    v.push(Arc::new(acp));
     v.push(Arc::new(AplicarDelegacao::novo(
         op.pasta_delegacoes.clone(),
     )));
@@ -366,9 +392,16 @@ pub(crate) async fn rodar_jsonl(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
+    zylos_processos::arvore::preparar(&mut cmd);
+    zylos_processos::ninhada::marcar(&mut cmd);
     let mut filho = cmd
         .spawn()
         .map_err(|e| format!("não deu para iniciar o agente: {e}"))?;
+    // Solta em qualquer saída daqui (até com a tarefa abortada) e leva os netos: a CLI abre
+    // outros programas, que continuavam vivos (defeito 97).
+    let arvore = zylos_processos::arvore::Arvore::prender(&filho)
+        .inspect_err(|e| tracing::warn!("não deu para prender os filhos do agente: {e}"))
+        .ok();
     let stdout = filho.stdout.take().ok_or("sem stdout do agente")?;
     let mut stderr = filho.stderr.take().ok_or("sem stderr do agente")?;
     let erro_tarefa = tokio::spawn(async move {
@@ -412,6 +445,8 @@ pub(crate) async fn rodar_jsonl(
         return Err(e);
     }
     let status = tokio::time::timeout(Duration::from_secs(10), filho.wait()).await;
+    // Um neto vivo segura a saída de erro aberta, e a linha de baixo esperaria por ele.
+    drop(arvore);
     let erro_saida = erro_tarefa.await.unwrap_or_default();
     match status {
         Ok(Ok(s)) if s.success() => Ok(res),
@@ -434,24 +469,26 @@ pub(crate) async fn rodar_jsonl(
     }
 }
 
-/// `<programa> --version` (até 10 s). `None` = não achou ou não respondeu.
-pub(crate) async fn versao(programa: &str) -> Result<String, String> {
+/// A primeira linha de um comando de versão (até 10 s). Erro = não achou ou não respondeu.
+pub(crate) async fn versao(programa: &str, args: &[&str]) -> Result<String, String> {
     let mut c = Command::new(programa);
-    c.arg("--version")
+    // Perguntar a versão já roda o programa: sem as chaves do zylos (defeito 121).
+    zylos_acp::limpar_ambiente(&mut c, &[]);
+    c.args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
     let saida = tokio::time::timeout(Duration::from_secs(10), c.output())
         .await
-        .map_err(|_| "não respondeu ao --version em 10 s".to_string())?
+        .map_err(|_| "não respondeu em 10 s".to_string())?
         .map_err(|e| e.to_string())?;
     let t = String::from_utf8_lossy(&saida.stdout);
     let t = t.lines().next().unwrap_or("").trim().to_string();
     if saida.status.success() && !t.is_empty() {
         Ok(t)
     } else {
-        Err(format!("--version saiu com {}", saida.status))
+        Err(format!("saiu com {}", saida.status))
     }
 }
 
@@ -512,23 +549,39 @@ struct Arvore {
     repo: PathBuf,
     raiz: PathBuf,
     caminho: PathBuf,
+    dir: PathBuf,
+    id: String,
 }
 
 impl Drop for Arvore {
     fn drop(&mut self) {
+        if let Err(e) = dono::conferir(&self.dir, "delegacao", &self.id) {
+            tracing::warn!("não apago a árvore de {}: {e}", self.id);
+            return;
+        }
+        // O agente (ou o git) cancelado pode levar um instante para morrer, e no Windows a
+        // pasta em uso não sai: insiste por até 2 s. Só depois vem a
+        // lista do git: com a pasta em uso, o `worktree remove` falharia.
+        for _ in 0..40 {
+            if std::fs::remove_dir_all(&self.caminho).is_ok() || !self.caminho.exists() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
         let sem_hooks = self.raiz.join(".zylos").join("sem-hooks");
         let _ = std::process::Command::new("git")
             .current_dir(&self.repo)
             .env("GIT_TERMINAL_PROMPT", "0")
             .arg("-c")
             .arg(format!("core.hooksPath={}", sem_hooks.display()))
-            .args(["worktree", "remove", "--force"])
+            // Duas vezes: o `worktree add` cortado no meio deixa a cópia trancada, e o `prune`
+            // não tira da lista do git uma cópia trancada.
+            .args(["worktree", "remove", "--force", "--force"])
             .arg(&self.caminho)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status();
-        let _ = std::fs::remove_dir_all(&self.caminho);
         let _ = std::process::Command::new("git")
             .current_dir(&self.repo)
             .args(["worktree", "prune"])
@@ -536,6 +589,55 @@ impl Drop for Arvore {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status();
+        tirar_sem_endereco(&self.repo, &self.caminho);
+    }
+}
+
+/// Cortado bem no começo, o `worktree add` deixa em `.git/worktrees` uma entrada trancada e sem o
+/// arquivo `gitdir`, que diz onde fica a cópia: o `remove` não a acha e o `prune` pula a trancada.
+/// Só tira entrada com o nome das nossas cópias, e que passe 1 s assim: um git vivo grava o
+/// `gitdir` logo em seguida.
+fn tirar_sem_endereco(repo: &Path, copia: &Path) {
+    let Some(nome) = copia.file_name().and_then(|n| n.to_str()) else {
+        return;
+    };
+    let Ok(saida) = std::process::Command::new("git")
+        .current_dir(repo)
+        .args(["rev-parse", "--git-common-dir"])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+    else {
+        return;
+    };
+    let comum = String::from_utf8_lossy(&saida.stdout);
+    if !saida.status.success() || comum.trim().is_empty() {
+        return;
+    }
+    let lista = repo.join(comum.trim()).join("worktrees");
+    let sem_endereco = |e: &Path| e.join("locked").exists() && !e.join("gitdir").exists();
+    let mut sobras: Vec<PathBuf> = std::fs::read_dir(lista)
+        .into_iter()
+        .flatten()
+        .flatten()
+        // O git põe um número no fim quando o nome já existe.
+        .filter(|e| {
+            let e = e.file_name();
+            let numero = e.to_str().and_then(|e| e.strip_prefix(nome));
+            numero.is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()))
+        })
+        .map(|e| e.path())
+        .filter(|e| sem_endereco(e))
+        .collect();
+    if sobras.is_empty() {
+        return;
+    }
+    std::thread::sleep(Duration::from_secs(1));
+    sobras.retain(|e| sem_endereco(e));
+    for e in sobras {
+        if let Err(erro) = std::fs::remove_dir_all(&e) {
+            tracing::warn!("não tirei da lista do git a cópia cortada no começo: {erro}");
+        }
     }
 }
 
@@ -570,6 +672,7 @@ pub struct DelegarCodigo {
     agentes: Vec<Arc<dyn AgenteExterno>>,
     multiplo: bool,
     pasta_delegacoes: PathBuf,
+    contexto: Option<Arc<dyn envelope::FonteContexto>>,
     perfil: Perfil,
 }
 
@@ -598,6 +701,13 @@ impl DelegarCodigo {
         d
     }
 
+    /// Liga uma fonte de contexto: na primeira delegação da sessão, o
+    /// `ZYLOS.md` da pasta e os fatos do bot vão junto com a tarefa.
+    pub fn com_contexto(mut self, f: Arc<dyn envelope::FonteContexto>) -> Self {
+        self.contexto = Some(f);
+        self
+    }
+
     pub fn novo(agente: Arc<dyn AgenteExterno>, pasta_delegacoes: PathBuf) -> Self {
         let nome = format!("codigo.delegar_{}", agente.nome());
         let titulo = format!("ao {} instalado nesta máquina", agente.titulo());
@@ -615,7 +725,8 @@ impl DelegarCodigo {
              Com permissão de edição, ele trabalha numa cópia (git worktree) do repositório e o \
              resultado traz o diff com um id; nada muda na pasta real até \
              `codigo.aplicar_delegacao` com esse id. Use `so_leitura` para perguntas sobre o \
-             código. `retomar` continua a sessão de uma delegação anterior.",
+             código. `retomar` continua a sessão de uma delegação anterior. \
+             O ZYLOS.md da pasta e os fatos do bot vão junto com a tarefa.",
             titulo
         );
         let perfil = Perfil::novo(
@@ -651,6 +762,7 @@ impl DelegarCodigo {
             agentes,
             multiplo: false,
             pasta_delegacoes,
+            contexto: None,
             perfil,
         }
     }
@@ -712,6 +824,21 @@ impl Ferramenta for DelegarCodigo {
         } else {
             self.agentes[0].clone()
         };
+        let resolvedor = crate::retomada::Resolvedor::padrao();
+        let (retomar, tarefa) = match (opcao(&a, "retomar")?, resolvedor.extrair(&tarefa)) {
+            (Some(s), _) => (Some(s), tarefa),
+            (None, Some(t)) if t.motor == agente.nome() => {
+                (Some(t.sessao), resolvedor.limpar_pedido(&tarefa))
+            }
+            (None, Some(t)) => {
+                return Err(ErroFerramenta::ArgumentosInvalidos(format!(
+                    "a sessão é de {} e o agente pedido foi {}",
+                    t.motor,
+                    agente.nome()
+                )))
+            }
+            (None, None) => (None, tarefa),
+        };
         let disp = agente.disponivel().await;
         if !disp.instalado {
             return Err(ErroFerramenta::falhou(format!(
@@ -728,7 +855,7 @@ impl Ferramenta for DelegarCodigo {
         let id = novo_id(agente.nome());
         let mut arvore: Option<(Arvore, PathBuf, String)> = None;
         let pasta_agente = if permissoes.edita() {
-            let repo = repositorio(&pasta, &raiz, ctx).await.ok_or_else(|| {
+            let repo = repositorio(&pasta, &raiz, ctx).await?.ok_or_else(|| {
                 ErroFerramenta::falhou(
                     "para editar, a pasta precisa estar num repositório git (é assim que o diff \
                      é mostrado antes de mudar a pasta real); use permissoes = so_leitura para \
@@ -745,8 +872,19 @@ impl Ferramenta for DelegarCodigo {
             std::fs::create_dir_all(&dir).map_err(|e| {
                 ErroFerramenta::falhou(format!("não deu para criar {}: {e}", dir.display()))
             })?;
+            dono::marcar(&dir, "delegacao", &id).map_err(|e| {
+                ErroFerramenta::falhou(format!("não deu para marcar {}: {e}", dir.display()))
+            })?;
             let caminho = dir.join("arvore");
             let caminho_txt = caminho.to_string_lossy().into_owned();
+            // Antes do `worktree add`: cancelar no meio dele deixava a cópia pela metade no disco.
+            let guarda = Arvore {
+                repo: repo.clone(),
+                raiz: raiz.clone(),
+                caminho: caminho.clone(),
+                dir: dir.clone(),
+                id: id.clone(),
+            };
             git_ou_erro(
                 &repo,
                 &raiz,
@@ -754,11 +892,6 @@ impl Ferramenta for DelegarCodigo {
                 ctx,
             )
             .await?;
-            let guarda = Arvore {
-                repo: repo.clone(),
-                raiz: raiz.clone(),
-                caminho: caminho.clone(),
-            };
             let dentro = pasta.strip_prefix(&repo).unwrap_or(Path::new(""));
             let rel_repo = repo
                 .strip_prefix(&raiz)
@@ -772,13 +905,46 @@ impl Ferramenta for DelegarCodigo {
             pasta.clone()
         };
 
+        // `retomar` já veio acima: do argumento ou da resposta a uma tarefa antiga (F39.37).
+        // Uma vez por sessão: só na primeira delegação, sem `retomar`.
+        let mut contexto_injetado = 0;
+        let mut tarefa = tarefa;
+        if retomar.is_none() {
+            let mut partes: Vec<String> = Vec::new();
+            // Da pasta verdadeira: a cópia de trabalho fica fora do espaço do bot.
+            let instrucoes = envelope::instrucoes_da_pasta(&raiz, &pasta);
+            if !instrucoes.trim().is_empty() {
+                partes.push(instrucoes);
+            }
+            if let Some(fonte) = &self.contexto {
+                if let Some(fatos) = envelope::buscar_contexto(fonte.as_ref(), &tarefa, ctx).await {
+                    partes.push(fatos);
+                }
+            }
+            if !partes.is_empty() {
+                let contexto = envelope::preparar(&partes.join("\n\n"));
+                contexto_injetado = contexto.chars().count();
+                tarefa = envelope::juntar(&contexto, &tarefa);
+            }
+        }
         let pedido = PedidoAgente {
             tarefa,
             pasta: pasta_agente,
             permissoes,
             orcamento_tempo: Duration::from_secs(minutos * 60),
             modelo: opcao(&a, "modelo")?,
-            retomar: opcao(&a, "retomar")?,
+            retomar,
+        };
+        // F39.38: a guarda vale até o fim da chamada.
+        let _sessao_retomada = match &pedido.retomar {
+            Some(s) => Some(sessoes::ocupar(agente.nome(), s).ok_or_else(|| {
+                ErroFerramenta::falhou(format!(
+                    "a sessão {s} do {} já está sendo usada por outra conversa; espere ela \
+                     terminar ou comece uma sessão nova (sem `retomar`)",
+                    agente.titulo()
+                ))
+            })?),
+            None => None,
         };
         // 63.1: fotografia antes e depois para provar se o agente mexeu ou não na pasta.
         let pasta_foto = pedido.pasta.clone();
@@ -798,7 +964,15 @@ impl Ferramenta for DelegarCodigo {
             ..Default::default()
         };
         let registro = tokio::spawn(async move {
+            // Numa sessão nova o id só aparece aqui. Na retomada ela já é desta chamada.
+            let mut _sessao_nova = None;
             while let Some(ev) = rx.recv().await {
+                if let EventoAgente::Inicio {
+                    sessao: Some(s), ..
+                } = &ev
+                {
+                    _sessao_nova = _sessao_nova.or_else(|| sessoes::ocupar(&nome_agente, s));
+                }
                 if let EventoAgente::Ferramenta { nome, .. } = &ev {
                     tracing::info!(agente = %nome_agente, execucao = %execucao, ferramenta = %nome, "agente externo");
                     progresso.avisar(format!("{nome_agente}: {nome}"));
@@ -840,6 +1014,7 @@ impl Ferramenta for DelegarCodigo {
             "passos_cortados": res.passos_cortados,
             "permissoes": permissoes,
             "nada_tocado": nada_tocado,
+            "contexto_injetado": contexto_injetado,
         });
         if !permissoes.edita() && !mexidos.is_empty() {
             dados["mexeu_em_so_leitura"] = json!(mexidos.iter().take(50).collect::<Vec<_>>());
@@ -863,6 +1038,12 @@ impl Ferramenta for DelegarCodigo {
             texto.push_str(&format!(
                 "\n\nSessão: {s} (use em `retomar` para continuar)."
             ));
+            if let Some(linha) = resolvedor.formatar(&crate::retomada::TokenRetomada {
+                motor: agente.nome().to_string(),
+                sessao: s.clone(),
+            }) {
+                dados["linha_retomada"] = json!(linha);
+            }
         }
 
         if let Some((guarda, dir, rel_repo)) = arvore {
@@ -885,7 +1066,9 @@ impl Ferramenta for DelegarCodigo {
             drop(guarda);
             let arquivos: Vec<String> = nomes.lines().map(str::to_string).collect();
             if diff.trim().is_empty() {
-                let _ = std::fs::remove_dir_all(&dir);
+                if let Err(e) = dono::apagar(&dir, "delegacao", &id) {
+                    tracing::warn!("a pasta da delegação {id} ficou: {e}");
+                }
                 // 63.1: terminou "com sucesso" sem mudar nada numa tarefa que podia editar.
                 if res.erro.is_none() {
                     return Err(ErroFerramenta::falhou(format!(
@@ -922,6 +1105,9 @@ impl Ferramenta for DelegarCodigo {
                 // O diff inteiro fica no arquivo; no rastro vai até um limite.
                 dados["diff"] = json!(cortar(&diff, MAX_DIFF_DADOS));
             }
+        }
+        if let Some(linha) = dados["linha_retomada"].as_str() {
+            texto = crate::retomada::com_linha_de_retomada(&texto, linha);
         }
         Ok(Saida::texto(texto).com_dados(dados))
     }
@@ -1041,6 +1227,31 @@ mod tests {
         assert_eq!(programa_padrao("nao-existe-xyz", &amb), "nao-existe-xyz");
     }
 
+    /// Defeito 309: `comando = "npx"` do manual não abria no Windows.
+    #[test]
+    fn no_path_do_windows_acha_o_npx() {
+        let pasta = tempfile::tempdir().unwrap();
+        std::fs::write(pasta.path().join("npx"), "#!/bin/sh").unwrap();
+        std::fs::write(pasta.path().join("npx.cmd"), "@echo off").unwrap();
+        let path = pasta.path().to_string_lossy().into_owned();
+        let amb = move |k: &str| (k == "PATH").then(|| path.clone());
+        let achado = no_path_do_windows("npx", &amb).unwrap();
+        assert!(achado.ends_with("npx.cmd"), "{achado}");
+        for fica in ["npx.cmd", "nao-existe-xyz", "./npx", r"C:\node\npx"] {
+            assert_eq!(no_path_do_windows(fica, &amb), None, "{fica}");
+        }
+    }
+
+    /// Defeito 121: a pergunta de versão entregava as chaves do zylos ao programa. O próprio
+    /// cargo põe `CARGO_PKG_NAME` no ambiente do teste, e ela não está na lista do que passa.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_pergunta_de_versao_nao_leva_as_chaves() {
+        assert!(std::env::var_os("CARGO_PKG_NAME").is_some());
+        let v = versao("sh", &["-c", "echo \"v1 [$CARGO_PKG_NAME]\""]).await;
+        assert_eq!(v.as_deref(), Ok("v1 []"));
+    }
+
     #[test]
     fn juntar_guarda_ultimo_texto_e_fim() {
         let mut r = ResultadoAgente::default();
@@ -1072,6 +1283,55 @@ mod tests {
     fn tarefa_com_traco_nao_vira_opcao() {
         assert_eq!(tarefa_segura("--help"), " --help");
         assert_eq!(tarefa_segura("corrija"), "corrija");
+    }
+
+    /// Resto do 233: o corte antes do `gitdir`, que nem o `remove` nem o `prune` tiram.
+    #[test]
+    fn copia_cortada_antes_do_endereco_sai_da_lista_do_git() {
+        let d = tempfile::tempdir().unwrap();
+        let git = |args: &[&str]| {
+            let s = std::process::Command::new("git")
+                .current_dir(d.path())
+                .args(args)
+                .status()
+                .unwrap();
+            assert!(s.success(), "{args:?}");
+        };
+        git(&["init", "-q"]);
+        let lista = d.path().join(".git/worktrees");
+        let entrada = |nome: &str| {
+            std::fs::create_dir_all(lista.join(nome)).unwrap();
+            std::fs::write(lista.join(nome).join("locked"), "initializing").unwrap();
+        };
+        for nome in [
+            "arvore",
+            "arvore1",
+            "arvore2",
+            "arvore3",
+            "arvore-da-pessoa",
+        ] {
+            entrada(nome);
+        }
+        // Uma cópia pronta, e outra que um git vivo está criando agora.
+        std::fs::write(lista.join("arvore2/gitdir"), "/x/.git").unwrap();
+        let vivo = lista.join("arvore3/gitdir");
+        let grava = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            std::fs::write(vivo, "/y/.git").unwrap();
+        });
+        git(&["worktree", "prune"]);
+        assert!(
+            lista.join("arvore").exists(),
+            "o git passou a tirar sozinho"
+        );
+        tirar_sem_endereco(d.path(), Path::new("/z/arvore"));
+        grava.join().unwrap();
+        let mut ficaram: Vec<_> = std::fs::read_dir(&lista)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        ficaram.sort();
+        assert_eq!(ficaram, ["arvore-da-pessoa", "arvore2", "arvore3"]);
     }
 
     #[test]

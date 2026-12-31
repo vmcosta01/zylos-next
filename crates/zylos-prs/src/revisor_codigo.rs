@@ -6,8 +6,8 @@
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
-use crate::achados::{self, Achado, Leitura};
-use crate::exclusoes::{self, Excluido};
+use crate::achados::{self, Achado, Gravidade, Leitura, Recusa};
+use crate::exclusoes::{self, Excluido, MotivoExclusao};
 use crate::releitura;
 use crate::revisao::{MotivoPulo, Papel, Parecer, PedidoRevisao, Veredito};
 use crate::seguranca::{cortar_fim, mascarar};
@@ -41,6 +41,10 @@ pub struct ConfigRevisaoCodigo {
     pub modelo_autor: String,
     /// Modelo que faz o papel de auditor (tem de ser diferente do `modelo_autor`).
     pub modelo_auditor: String,
+    /// D.10: terceiro modelo, para o rascunho de melhoria do próprio zylos. Sem ele, o rascunho
+    /// espera o sim.
+    #[serde(default)]
+    pub modelo_terceiro: Option<String>,
     /// Custo estimado de uma revisão, em dólares.
     #[serde(default = "custo_padrao")]
     pub custo_por_revisao_usd: f64,
@@ -102,6 +106,7 @@ impl RevisorCodigoHttp {
         match papel {
             Papel::Autor => self.cfg.lente_autor.as_deref(),
             Papel::Auditor => self.cfg.lente_auditor.as_deref(),
+            Papel::Terceiro => None,
         }
     }
 
@@ -229,14 +234,15 @@ impl RevisorCodigoHttp {
     }
 }
 
-/// 54.7: tira os achados com âncora falsa ou citação que não está no código (vão para o log).
-fn ancorar(pedido: &PedidoRevisao, leitura: Leitura) -> Leitura {
+/// 54.7: tira os achados com âncora falsa ou citação que não está no código. Devolve à parte, com
+/// o motivo, o que saiu e o que o `tipo` rebaixou, para o comentário do PR mostrar (defeito 124).
+fn ancorar(pedido: &PedidoRevisao, leitura: Leitura) -> (Leitura, Vec<Excluido>) {
     let Leitura::Revisado {
         achados,
         resolvidos,
     } = leitura
     else {
-        return leitura;
+        return (leitura, Vec::new());
     };
     let caminhos: Vec<String> = pedido.arquivos.iter().map(|a| a.caminho.clone()).collect();
     let conteudo = |c: &str| {
@@ -244,17 +250,40 @@ fn ancorar(pedido: &PedidoRevisao, leitura: Leitura) -> Leitura {
         Some(t.clone())
     };
     let (achados, descartados) = achados::ancorar(achados, &caminhos, &pedido.diff, &conteudo);
-    for (a, recusa) in descartados {
-        tracing::info!(
-            "revisão #{}: achado descartado ({}): {}",
-            pedido.numero,
-            recusa.nome(),
-            achados::resumo(&a)
-        );
-    }
-    Leitura::Revisado {
-        achados,
-        resolvidos,
+    let proibidos = zylos_documentos::proibidos::Lista::ler(&pedido.proibidos);
+    let achados = achados::tirar_proibidos(achados, &proibidos);
+    let (saem, motivos): (Vec<_>, Vec<_>) = descartados
+        .into_iter()
+        .map(|(a, r)| match r {
+            Recusa::AncoraFalsa => (a, MotivoExclusao::AncoraFalsa),
+            _ => (a, MotivoExclusao::CitacaoInexistente),
+        })
+        .unzip();
+    let mut fora: Vec<Excluido> = achados::tirar_proibidos(saem, &proibidos)
+        .into_iter()
+        .zip(motivos)
+        .map(|(a, motivo)| excluido(a, motivo))
+        .collect();
+    fora.extend(
+        achados
+            .iter()
+            .filter(|a| a.recusa.is_some())
+            .map(|a| excluido(a.clone(), MotivoExclusao::TipoSemProva)),
+    );
+    (
+        Leitura::Revisado {
+            achados,
+            resolvidos,
+        },
+        fora,
+    )
+}
+
+fn excluido(achado: Achado, motivo: MotivoExclusao) -> Excluido {
+    Excluido {
+        achado,
+        motivo,
+        explicacao: String::new(),
     }
 }
 
@@ -279,7 +308,12 @@ impl crate::revisao::Revisor for RevisorCodigoHttp {
         match papel {
             Papel::Autor => self.cfg.modelo_autor.clone(),
             Papel::Auditor => self.cfg.modelo_auditor.clone(),
+            Papel::Terceiro => self.cfg.modelo_terceiro.clone().unwrap_or_default(),
         }
+    }
+
+    fn tem_terceiro(&self) -> bool {
+        self.cfg.modelo_terceiro.is_some()
     }
 
     fn custo_estimado(&self, _papel: Papel) -> f64 {
@@ -317,18 +351,39 @@ impl crate::revisao::Revisor for RevisorCodigoHttp {
                     custo += self.cfg.custo_por_revisao_usd;
                     match achados::conferir_arvore(&texto, &pedido.arvore) {
                         Ok(resto) => {
-                            let mut leitura =
+                            let (mut leitura, mut descartados) =
                                 ancorar(pedido, achados::ler_resposta(&self.limpar(resto), fim));
-                            let mut descartados = Vec::new();
                             if let Leitura::Revisado { achados, .. } = &mut leitura {
-                                crate::lentes::aplicar_teto(self.lente(papel), achados);
+                                let lente = self.lente(papel);
+                                let pode_impedir = lente
+                                    .and_then(crate::lentes::teto)
+                                    .is_none_or(|t| t >= Gravidade::Maior);
+                                let bloqueio_sem_prova = pode_impedir
+                                    && descartados
+                                        .iter()
+                                        .any(|e| e.achado.gravidade == Gravidade::Bloqueador);
+                                descartados.extend(
+                                    crate::lentes::aplicar_teto(lente, achados)
+                                        .into_iter()
+                                        .map(|a| excluido(a, MotivoExclusao::TetoDaLente)),
+                                );
                                 let (ficam, fixos) = exclusoes::separar(std::mem::take(achados));
                                 let (ficam, relidos, gasto) =
                                     self.reler(&modelo, ficam, pedido).await;
                                 *achados = ficam;
-                                descartados = fixos;
+                                descartados.extend(fixos);
                                 descartados.extend(relidos);
                                 custo += gasto;
+                                // Defeito 124: quem disse "bloqueador" não aprova, nem quando a
+                                // citação está errada. Uma pessoa confere.
+                                if bloqueio_sem_prova && !achados::impede(achados) {
+                                    leitura = Leitura::NaoRevisado {
+                                        motivo:
+                                            "o revisor apontou bloqueador, mas o trecho citado \
+                                                 não confere com o código: precisa de uma pessoa"
+                                                .into(),
+                                    };
+                                }
                             }
                             let parecer = Parecer {
                                 descartados,
@@ -397,6 +452,9 @@ fn instrucoes(papel: Papel, lente: Option<&str>) -> String {
         Papel::Auditor => {
             "Olhe primeiro segurança, perda de dados, erro escondido e testes que não testam."
         }
+        Papel::Terceiro => {
+            "Olhe primeiro o que os outros deixam passar: caso de borda, dado antigo e efeito fora do arquivo mudado."
+        }
     };
     let lente = lente
         .and_then(crate::lentes::texto)
@@ -460,6 +518,13 @@ fn pedido_em_texto(p: &PedidoRevisao) -> String {
             s.push_str(&format!("- {i}\n"));
         }
     }
+    // 90.3: o que já deu errado em mudança parecida.
+    let caminhos: Vec<&str> = p.arquivos.iter().map(|a| a.caminho.as_str()).collect();
+    if let Some(b) = zylos_licoes::bloco(zylos_licoes::Papel::Revisa, &p.titulo, &caminhos) {
+        s.push_str(&format!(
+            "\n{b}\nSe o diff repete um desses erros, aponte e cite a lição no achado.\n"
+        ));
+    }
     s.push_str("\nDiff:\n");
     s.push_str(&p.diff);
     s
@@ -522,6 +587,7 @@ mod testes {
             variavel_chave: "CHAVE_REVISOR_CODIGO".into(),
             modelo_autor: "modelo-autor-x".into(),
             modelo_auditor: "modelo-auditor-y".into(),
+            modelo_terceiro: None,
             custo_por_revisao_usd: 0.10,
             copias: 1,
             lente_autor: None,
@@ -548,6 +614,7 @@ mod testes {
             diff: "+let x = 1;\n-let y = 2;\n".into(),
             instrucoes: vec![],
             conteudos: Vec::new(),
+            proibidos: String::new(),
             abertos: vec![(
                 "id-1".into(),
                 Achado {
@@ -812,6 +879,20 @@ mod testes {
     }
 
     #[test]
+    fn o_revisor_recebe_a_licao_do_erro_conhecido() {
+        let mut p = pedido();
+        p.titulo = "Libera a pasta de testes no verificador de segurança".into();
+        let t = pedido_em_texto(&p);
+        assert!(
+            t.contains("Limitar a exceção ao trecho, com motivo."),
+            "{t}"
+        );
+        assert!(t.contains("cite a lição"));
+        p.titulo = "Muda a cor do botão".into();
+        assert!(!pedido_em_texto(&p).contains("cite a lição"));
+    }
+
+    #[test]
     fn sem_instrucoes_nao_ha_secao() {
         assert!(!pedido_em_texto(&pedido()).contains("Instruções do repositório"));
     }
@@ -867,5 +948,55 @@ mod testes {
         assert_eq!(com, Veredito::Aprova, "{com:?}");
         let sem = parecer_com_lente("application/json", BLOQUEADOR, None).await;
         assert!(matches!(sem, Veredito::Reprova { .. }), "{sem:?}");
+    }
+
+    async fn parecer_com_um_achado(gravidade: &str, evidencia: &str) -> Parecer {
+        let achado = serde_json::json!({"achados": [{
+            "gravidade": gravidade, "arquivo": "src/lib.rs", "linha": 1,
+            "evidencia": evidencia, "texto": "grava a senha no log", "tipo": "low_confidence",
+        }]});
+        let corpo = serde_json::json!({"choices": [{
+            "message": {"content": achado.to_string()}, "finish_reason": "stop",
+        }]});
+        let mut c = cfg();
+        c.api = servidor_falso("application/json", corpo.to_string().leak());
+        let rev = RevisorCodigoHttp::novo(c, &|_| Some("sk-teste".into())).expect("revisor");
+        rev.parecer(Papel::Auditor, &pedido()).await.0
+    }
+
+    /// Defeito 124: a fila mesclou um PR que os dois revisores bloquearam, porque o `tipo` do
+    /// achado apagava o bloqueio.
+    #[tokio::test]
+    async fn bloqueador_com_citacao_certa_reprova_mesmo_com_tipo() {
+        let p = parecer_com_um_achado("bloqueador", "let x = 1;").await;
+        assert!(matches!(p.veredito, Veredito::Reprova { .. }), "{p:?}");
+    }
+
+    #[tokio::test]
+    async fn bloqueador_com_citacao_errada_nao_vira_aprovacao_e_aparece() {
+        let p = parecer_com_um_achado("bloqueador", "isto não está no código").await;
+        assert!(
+            matches!(
+                p.veredito,
+                Veredito::Pulado {
+                    motivo: MotivoPulo::NaoRevisado { .. }
+                }
+            ),
+            "{p:?}"
+        );
+        let linha = p.descartados[0].resumo();
+        assert!(
+            linha.starts_with("descartado (o trecho citado não está no código)")
+                && linha.contains("grava a senha no log"),
+            "{linha}"
+        );
+    }
+
+    #[tokio::test]
+    async fn maior_sem_prova_rebaixado_pelo_tipo_aparece_com_o_motivo() {
+        let p = parecer_com_um_achado("maior", "").await;
+        assert_eq!(p.veredito, Veredito::Aprova);
+        let linha = p.descartados[0].resumo();
+        assert!(linha.starts_with("rebaixado (sem prova"), "{linha}");
     }
 }

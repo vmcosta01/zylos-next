@@ -96,6 +96,7 @@ pub async fn rodar_comando_com(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
+    let _ = zylos_egress::ambiente_filho::proteger(c.as_std_mut(), pasta);
     let mut filho = match c.spawn() {
         Ok(f) => f,
         Err(e) => return Saida::Falhou(format!("não consegui rodar `{cmd}`: {e}")),

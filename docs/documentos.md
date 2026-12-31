@@ -14,10 +14,13 @@ Cada busca roda duas listas e junta as duas:
 ## Formatos
 
 Markdown, texto, reStructuredText, HTML, DOCX e PDF. O PDF precisa do comando `pdftotext`
-(pacote `poppler-utils`). Os documentos são partidos em pedaços de até 800 caracteres
-(~200 tokens) com 120 de sobreposição, seguindo a estrutura: títulos de Markdown (um
+(pacote `poppler-utils`); no Windows sem o Poppler, vale o que vem no Git para Windows, só para
+PDF com texto. Os documentos são partidos em pedaços de até 800 caracteres
+(~270 tokens do e5) com 120 de sobreposição, seguindo a estrutura: títulos de Markdown (um
 `# comentário` dentro de bloco de código não conta), parágrafos e páginas de PDF. Cada
 pedaço sabe a seção (`Instalação > Docker`) e a página de onde veio, para a citação.
+
+O jeito de cortar pode mudar: veja [Como os documentos são cortados](#como-os-documentos-são-cortados).
 
 A busca por palavras usa as raízes (stemmer Snowball do português): "cancelamento",
 "cancelar" e "cancelado" casam entre si.
@@ -63,6 +66,7 @@ divididos entre os núcleos). Para buscas mais rápidas, `ZYLOS_REORDENADOR=nenh
 | `ZYLOS_EMBEDDINGS_MODELO` | O modelo, por exemplo `text-embedding-3-small` ou `nomic-embed-text`. |
 | `ZYLOS_EMBEDDINGS_CHAVE` | A chave, quando o serviço pede. |
 | `ZYLOS_DOCUMENTOS_DIR` | Onde fica o índice (padrão `~/.zylos/documentos`). |
+| `ZYLOS_RAG_ENXUGAR` | `1` manda ao modelo só as frases dos trechos que respondem à pergunta; um número entre 0,1 e 0,9 diz quanto do texto fica (padrão: desligado). |
 | `ZYLOS_MEMORIA_SIMILARIDADE` | Similaridade mínima para a memória achar por significado (padrão: a do modelo, 0,80 no e5 e 0,45 no hashing). |
 
 Com `URL` e `MODELO`, os vetores vêm do serviço remoto. O *hashing* (`ZYLOS_EMBEDDINGS=hash`)
@@ -80,9 +84,12 @@ os vetores.
 Ative a família `memoria` no `[ferramentas]` do bot:
 
 - `documentos.importar {caminho, colecao}`: indexa um arquivo ou uma pasta do espaço de trabalho.
-- `documentos.buscar {consulta, colecao, limite}`: devolve os trechos, com documento, seção e
+- `documentos.buscar {consulta, colecao, limite, enxugar}`: devolve os trechos, com documento, seção e
   página. No chat do cockpit, a resposta mostra essas **fontes** (abrem o trecho) e a
   conversa guarda a lista `Fontes: [1] manual.pdf › Garantia · p. 3`.
+  Com `enxugar`, o modelo recebe só as frases que respondem, em cerca de metade do tamanho, e
+  a fonte continua com o trecho inteiro. Compensa com muitos trechos: com 10, a resposta se
+  perde em 1 de cada 100 perguntas; com 5, em 4 (`docs/benchmarks/texto-enxugado.md`).
 - `memoria.buscar` passa a achar também por significado o que o bot guardou com `memoria.lembrar`.
 
 ## API
@@ -95,7 +102,8 @@ Ative a família `memoria` no `[ferramentas]` do bot:
 | `POST /api/v1/documentos/colecoes/:col/documentos` | `{nome, texto}` ou `{nome, base64}`; o formato vem do nome. Texto igual não reindexa. |
 | `DELETE /api/v1/documentos/colecoes/:col/documentos?nome=...` | Tira um documento. |
 | `POST /api/v1/documentos/colecoes/:col/buscar` | `{consulta, limite}`. |
-| `POST /api/v1/documentos/colecoes/:col/reindexar` | Refaz os vetores. |
+| `GET /api/v1/documentos/colecoes/:col/pedacos?nome=...` | Como um documento foi cortado: texto, seção, tokens, contexto e quantos caracteres repetem o pedaço anterior. |
+| `POST /api/v1/documentos/colecoes/:col/reindexar` | Corta de novo os documentos feitos com outra receita; se não há nenhum, refaz os vetores. |
 | `POST /api/v1/documentos/colecoes/:col/importar-rastreio` | `{crawl_id}`: indexa as páginas de um rastreamento, uma por URL. |
 
 Exemplo: rastrear a documentação de um produto e perguntar a ela.
@@ -107,7 +115,76 @@ curl -X POST localhost:3000/api/v1/documentos/colecoes/produto/buscar -d '{"cons
 ```
 
 No cockpit, a aba **Documentos** faz o mesmo: escolher a coleção, colar um documento,
-importar um rastreamento, reindexar e buscar.
+importar um rastreamento, reindexar e buscar. Clicar no nome de um documento mostra os
+pedaços dele, uma cor para cada um.
+
+## Figuras, tabelas e equações
+
+Em DOCX, PDF e HTML, cada tabela, figura e equação vira um trecho próprio, com a legenda, a
+seção e a página. A citação diz o que é: `contas.pdf › Receitas · p. 2 · tabela`.
+
+| O que | Word | PDF |
+| --- | --- | --- |
+| Tabela | Sim | Sim, pela posição do texto na página |
+| Figura | Legenda, texto alternativo e o texto escrito na imagem | Legenda e o texto escrito na imagem |
+| Gráfico e diagrama do Word | Os números e os textos, lidos do próprio arquivo | Como figura, se for imagem; senão, só a legenda |
+| Equação | Em LaTeX | Não: fica como o PDF a escreve, no meio do texto |
+
+De páginas HTML saem só as tabelas e as legendas. PowerPoint continua só com o texto.
+
+O texto escrito na imagem vem do `tesseract`, no próprio computador; sem ele instalado, ficam a
+legenda e o texto alternativo. As tabelas e figuras do PDF precisam do `pdftohtml` do poppler;
+sem ele, o PDF entra como texto corrido, com as páginas.
+
+Para um bot também descrever as figuras, ponha o nome dele em `ZYLOS_RAG_FIGURAS_BOT`. O modelo
+dele precisa enxergar imagens. **As imagens do documento vão para o provedor desse bot**, até 20 por
+documento e US$ 0,05, sem a máscara que os textos sigilosos ganham. Sem a variável nada sai do computador.
+
+Documento importado antes desta versão continua como estava: importe o arquivo de novo.
+
+## Como os documentos são cortados
+
+A receita do corte é um texto curto em `ZYLOS_RAG_CORTE`: a unidade, o tamanho máximo e a
+sobreposição, e depois o que mais ligar, separado por `;`. Sem a variável vale
+`caracteres:800/120`.
+
+```bash
+ZYLOS_RAG_CORTE="tokens:270/40;tabelas;codigo"
+```
+
+| Parte | O que faz |
+| --- | --- |
+| `caracteres:800/120` | Pedaços de até 800 caracteres, repetindo até 120 do anterior. |
+| `tokens:270/40` | O mesmo em tokens do modelo de busca (de 32 a 480), só em frases inteiras. |
+| `frases=2` | O fim de uma seção não fica com menos de 2 frases sozinhas. |
+| `tabelas` | Tabela dividida repete a legenda e o cabeçalho em cada pedaço (Markdown, HTML, planilha). |
+| `codigo` | Código (Rust, Python, TypeScript, JavaScript, Go) cortado por função e classe; o pedaço do meio começa com a assinatura de onde saiu. |
+| `vizinho=ambos:40` | Cada pedaço é achado também pelo fim do anterior e pelo começo do próximo (`antes`, `depois` ou `ambos`, até 40 da unidade). O texto mostrado não muda. |
+| `semantico` | Fecha o pedaço onde o assunto muda, comparando os vetores das frases. Indexar custa um vetor a mais por frase. |
+| `tardio` | O vetor de cada pedaço sai da leitura da seção inteira (*late chunking*). Só com o modelo local. |
+| `modelo` | Um modelo de linguagem diz onde o assunto muda. **O texto vai para o provedor do bot** de `ZYLOS_RAG_CORTE_BOT`, com teto de US$ 0,05 por documento. |
+
+Nas 200 perguntas de avaliação nenhum destes cortes venceu o padrão com o reordenador ligado;
+os números estão em [`evals/rag/CORTES.md`](../evals/rag/CORTES.md).
+
+Frase maior que o tamanho é cortada em pausas e palavras; nada passa do limite.
+`ZYLOS_RAG_REGRAS` aponta um TOML com outras abreviações e delimitadores (o padrão, em
+português, é `crates/zylos-rag/src/regras_pt_br.toml`).
+
+Cada documento guarda a receita com que foi cortado e o texto original (comprimido). Depois
+de trocar a receita, os antigos continuam na busca e o zylos avisa no log e na tela; refazer é
+com você, porque custa vetores. Documento indexado antes desta versão não tem o original
+guardado: importe o arquivo de novo.
+
+```bash
+zylos-cli rag pedacos manual.pdf                       # como o arquivo seria cortado
+zylos-cli rag pedacos manual.pdf --corte "tokens:200/30;tabelas" --ver pedacos.html
+zylos-cli rag colecoes                                 # quem está com corte antigo
+zylos-cli rag reindexar contratos                      # corta de novo
+```
+
+`--corte` com `modelo` também usa o bot de `ZYLOS_RAG_CORTE_BOT`; sem ele, o comando avisa que
+ignorou o `modelo`.
 
 ## Qualidade
 
@@ -131,3 +208,7 @@ Medido no CI (top 5, 200 perguntas):
 
 `crates/zylos-rag/tests/busca.rs` cobre o resto: migração do índice antigo, reindexação
 parcial, página no PDF e a busca na pasta `docs/`.
+
+`evals/rag-figuras/` tem outras 40 perguntas, sobre 8 documentos inventados, em que a resposta
+está numa tabela, figura ou equação. A meta é 80% no top 5 com os modelos locais; roda no mesmo
+job do CI.

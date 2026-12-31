@@ -33,6 +33,13 @@ pub struct MergeFeito {
     pub quando: String,
     /// Já foi conferido (verde) ou já teve reversão aberta.
     pub conferido: bool,
+    /// Defeito 111: PR que entrou no trem. O CI do master só roda no último commit do envio, e o
+    /// resultado dele vale para o trem inteiro.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit_do_ci: Option<String>,
+    /// Ramo a apagar quando a forja reconhecer que o PR do trem entrou.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ramo_a_apagar: Option<String>,
 }
 
 /// PR verde esperando o sim do Victor.
@@ -77,6 +84,9 @@ pub struct Estado {
     /// Revisões duplas (autor + auditor) por `numero:sha` (F39.9).
     #[serde(default)]
     pub revisoes: BTreeMap<String, crate::revisao::RegistroRevisao>,
+    /// D.10: a terceira revisão dos rascunhos do próprio zylos, pela mesma chave.
+    #[serde(default)]
+    pub terceiras: BTreeMap<String, crate::revisao::Parecer>,
     /// PRs verdes esperando o sim, refeito a cada rodada (o cockpit lista daqui).
     #[serde(default)]
     pub pedidos: BTreeMap<u64, Pedido>,
@@ -112,6 +122,21 @@ pub struct Estado {
     /// 51.6: vida de cada PR na fila de revisão (abertura, 1º comentário, fila, rodadas).
     #[serde(default)]
     pub medidas: BTreeMap<u64, crate::auditavel::Medida>,
+    /// 79.2: CI parado na fila sem começar, por chave `"{sha}:{execucao}"`.
+    #[serde(default)]
+    pub ci_parado: BTreeMap<String, crate::ci_parado::Parado>,
+    /// 79.2: `"{sha}:{execucao}"` de execuções que a fila cancelou por prazo e vai repetir uma vez.
+    #[serde(default)]
+    pub canceladas: BTreeSet<String>,
+    /// Reversões que a própria fila abriu: não trazem registro, para o master voltar logo ao verde.
+    #[serde(default)]
+    pub reversoes: BTreeSet<u64>,
+    /// Execução → o primeiro PR que ela fez.
+    #[serde(default)]
+    pub execucoes: BTreeMap<String, u64>,
+    /// 54.11: PRs que entraram e ainda não têm PR de carimbo, com o título (defeito 251).
+    #[serde(default)]
+    pub sem_carimbo: BTreeMap<u64, String>,
 }
 
 impl Estado {
@@ -142,6 +167,19 @@ impl Estado {
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
         std::fs::write(&tmp, t)?;
         std::fs::rename(tmp, caminho)
+    }
+
+    /// Registra a execução no primeiro PR que ela fez. Devolve o PR anterior quando a execução
+    /// já tinha outro PR; `None` na primeira vez ou quando é o mesmo PR.
+    pub fn outro_pr_da_execucao(&mut self, execucao: &str, pr: u64) -> Option<u64> {
+        match self.execucoes.get(execucao) {
+            Some(&anterior) if anterior != pr => Some(anterior),
+            Some(_) => None,
+            None => {
+                self.execucoes.insert(execucao.to_string(), pr);
+                None
+            }
+        }
     }
 
     /// Registra o sim do Victor para o commit atual do PR.

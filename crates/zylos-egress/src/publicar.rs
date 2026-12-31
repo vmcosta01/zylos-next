@@ -33,7 +33,8 @@ pub fn instalar(segredos: Arc<Segredos>) {
     }
 }
 
-fn instalados() -> Arc<Segredos> {
+/// Os segredos [`instalar`]ados neste processo.
+pub fn instalados() -> Arc<Segredos> {
     INSTALADOS
         .read()
         .map(|g| g.clone())

@@ -25,13 +25,17 @@ use serde_json::json;
 use tokio::sync::OnceCell;
 use zylos_audit_log::{AcessoStore, NovoAcesso};
 
+/// Quanto tempo entre dois logs de falha ao abrir o banco da auditoria.
+const LOG_FALHA_MS: u128 = 60_000;
+
 use crate::execucoes_api::ExecucoesState;
 use crate::identidade::Identidade;
 
 /// O banco da auditoria, aberto (e criado) só no primeiro registro ou leitura.
 pub struct Auditoria {
     arquivo: PathBuf,
-    loja: OnceCell<Option<AcessoStore>>,
+    loja: OnceCell<AcessoStore>,
+    ultimo_log_falha: std::sync::Mutex<Option<std::time::Instant>>,
 }
 
 impl std::fmt::Debug for Auditoria {
@@ -47,6 +51,7 @@ impl Auditoria {
         Auditoria {
             arquivo: arquivo.into(),
             loja: OnceCell::new(),
+            ultimo_log_falha: std::sync::Mutex::new(None),
         }
     }
 
@@ -62,32 +67,46 @@ impl Auditoria {
     }
 
     async fn loja(&self) -> Option<&AcessoStore> {
-        self.loja
-            .get_or_init(|| async {
-                let abrir = async {
-                    if let Some(p) = self.arquivo.parent() {
-                        std::fs::create_dir_all(p).map_err(|e| e.to_string())?;
-                    }
-                    let opcoes = sqlx::sqlite::SqliteConnectOptions::new()
-                        .filename(&self.arquivo)
-                        .create_if_missing(true);
-                    let pool = sqlx::SqlitePool::connect_with(opcoes)
-                        .await
-                        .map_err(|e| e.to_string())?;
-                    let l = AcessoStore::new(pool);
-                    l.migrar().await.map_err(|e| e.to_string())?;
-                    Ok::<_, String>(l)
-                };
-                match abrir.await {
-                    Ok(l) => Some(l),
-                    Err(e) => {
-                        tracing::error!(erro = %e, arquivo = %self.arquivo.display(), "auditoria de acesso indisponível");
-                        None
-                    }
+        if let Some(l) = self.loja.get() {
+            return Some(l);
+        }
+        match self
+            .loja
+            .get_or_try_init(|| async {
+                if let Some(p) = self.arquivo.parent() {
+                    std::fs::create_dir_all(p).map_err(|e| e.to_string())?;
                 }
+                let opcoes = sqlx::sqlite::SqliteConnectOptions::new()
+                    .filename(&self.arquivo)
+                    .create_if_missing(true);
+                let pool = sqlx::SqlitePool::connect_with(opcoes)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                let l = AcessoStore::new(pool);
+                l.migrar().await.map_err(|e| e.to_string())?;
+                Ok::<_, String>(l)
             })
             .await
-            .as_ref()
+        {
+            Ok(l) => Some(l),
+            Err(e) => {
+                self.log_falha(&e);
+                None
+            }
+        }
+    }
+
+    /// Loga a falha de abertura no máximo uma vez por minuto.
+    fn log_falha(&self, e: &str) {
+        let agora = std::time::Instant::now();
+        let mut ultimo = self
+            .ultimo_log_falha
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        if ultimo.is_none_or(|u| agora.duration_since(u).as_millis() >= LOG_FALHA_MS) {
+            *ultimo = Some(agora);
+            tracing::error!(erro = %e, arquivo = %self.arquivo.display(), "auditoria de acesso indisponível");
+        }
     }
 
     /// Para testes: (ação, alvo) dos registros do tenant, mais novos primeiro.
@@ -142,7 +161,13 @@ pub fn acao(metodo: &Method, caminho: &str) -> Option<&'static str> {
         ("POST", ["approvals", "rules", "revoke"]) => "regra.revogar",
         ("PUT", ["cofre", _]) => "cofre.guardar",
         ("DELETE", ["cofre", _]) => "cofre.apagar",
+        // F85.1: quem liberou processo sigiloso e quem mandou repetir a senha recusada.
+        ("POST", ["pje", "tentar-de-novo"]) => "pje.tentar_de_novo",
+        ("PUT", ["pje", "liberacoes", _]) => "pje.liberar_sigiloso",
+        ("DELETE", ["pje", "liberacoes", _]) => "pje.revogar_sigiloso",
         ("PUT", ["cotas", _]) => "cota.definir",
+        // 90.5: ligar ou desligar o que nasce desligado.
+        ("PUT", ["recursos", _]) => "recurso.mudar",
         // F29: pareamento de celulares.
         ("POST", ["hermes", "desktop", "relay", "pair-code"]) => "celular.codigo",
         ("POST", ["hermes", "desktop", "relay", "pair"]) | ("POST", ["celular", "parear"]) => {
@@ -268,6 +293,10 @@ mod tests {
         assert_eq!(
             acao(&Method::PUT, "/api/v1/cotas/acme"),
             Some("cota.definir")
+        );
+        assert_eq!(
+            acao(&Method::PUT, "/api/v1/recursos/x"),
+            Some("recurso.mudar")
         );
         assert_eq!(acao(&Method::GET, "/api/v1/tokens"), None);
         assert_eq!(acao(&p, "/api/v1/bots/x/executar"), None);

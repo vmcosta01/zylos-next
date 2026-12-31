@@ -15,7 +15,7 @@ metadata:
 ## When to Use
 - Aplicar os 6 templates de revisão obrigatórios antes de aprovar artefatos
 - Validar PRD, APP_FLOW, Fase, Spec, Handoff ou Benchmark com prompt estruturado
-- Garantir conformidade com Camada 6 do Manifesto v3.1
+- Garantir conformidade com Camada 6 do Manifesto v4.0
 - Padronizar reviews entre agentes e sessões
 
 ## Os 6 Templates Obrigatórios

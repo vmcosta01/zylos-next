@@ -506,3 +506,86 @@ async fn frase_com_numero_fora_do_resultado_citado_e_avisada() {
     );
     assert!(r.sem_apoio[0].motivo.contains('7'), "{:?}", r.sem_apoio);
 }
+
+/// Aceite de 23/12 (35.1, C14): a leitura longa que o próprio zylos encurta depois saía
+/// `alterado`, e a citação certa dela, `citacao_inventada`. Mudança de verdade continua acusada.
+#[tokio::test]
+async fn resultado_encurtado_pelo_zylos_nao_e_adulterado() {
+    let chave = Arc::new(ChaveRecibos::aleatoria());
+    let conta = |id: &str| chamada(id, "matematica.calcular", json!({"expressao": "2+2"}));
+    let mut cita = conta("c2");
+    cita.partes = vec![Parte::texto("Li tudo [{recibo}].")];
+    let e = rodar(
+        &chave,
+        vec![
+            chamada("c1", "web.buscar", json!({"q": "linha 7 ".repeat(1_000)})),
+            cita,
+            conta("c3"),
+            conta("c4"),
+            texto("Pronto."),
+        ],
+        vec![],
+    )
+    .await;
+    let longo = |e: &Execucao| {
+        e.mensagens
+            .iter()
+            .position(|m| {
+                matches!(m, Mensagem::ResultadoFerramenta { id_chamada, .. } if id_chamada == "c1")
+            })
+            .unwrap()
+    };
+    let i = longo(&e);
+    let Mensagem::ResultadoFerramenta { partes, .. } = &e.mensagens[i] else {
+        unreachable!()
+    };
+    assert!(
+        matches!(&partes[0], Parte::Texto { texto } if texto.contains("[dobrado d1")),
+        "o resultado longo devia ter sido encurtado: {partes:?}"
+    );
+    let r = conferir(&chave, &e);
+    assert!(!r.marcado(), "{:?}", r.marcas);
+    assert_eq!(r.validos, 4);
+
+    // Texto trocado no que ficou à vista, e no original guardado.
+    let mut visto = e.clone();
+    if let Mensagem::ResultadoFerramenta { partes, .. } = &mut visto.mensagens[i] {
+        if let Parte::Texto { texto } = &mut partes[0] {
+            *texto = texto.replacen("3 resultados", "9 resultados", 1);
+        }
+    }
+    let mut guardado = e.clone();
+    guardado.dobras.itens[0].originais[0].partes[0] = Parte::texto("9 resultados");
+    for adulterada in [visto, guardado] {
+        let r = conferir(&chave, &adulterada);
+        assert!(
+            r.marcas
+                .iter()
+                .any(|m| matches!(m, Marca::Alterado { id_chamada } if id_chamada == "c1")),
+            "{:?}",
+            r.marcas
+        );
+    }
+}
+
+/// O aviso que o zylos junta a um resultado entra na assinatura; num resultado alterado, não.
+#[test]
+fn aviso_do_zylos_entra_na_assinatura() {
+    let chave = ChaveRecibos::aleatoria();
+    let mut partes = vec![Parte::texto("4")];
+    let r = recibos::assinar(&chave, "e", "c1", "x.y", &json!({}), &partes, false);
+    partes.push(recibos::parte(&r));
+    let mut alterado = partes.clone();
+    let novo = recibos::com_aviso(&chave, "e", &r, &mut partes, "aviso").unwrap();
+    assert!(recibos::mac_valido(&chave, "e", &novo));
+    assert_eq!(
+        partes,
+        [
+            Parte::texto("4"),
+            Parte::texto("aviso"),
+            recibos::parte(&novo)
+        ]
+    );
+    alterado[0] = Parte::texto("5");
+    assert!(recibos::com_aviso(&chave, "e", &r, &mut alterado, "aviso").is_none());
+}

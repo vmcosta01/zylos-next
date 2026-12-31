@@ -1,41 +1,6 @@
-//! F65.15: dado extraído por LLM só fica se estiver na página; página de desafio anti-robô
-//! vira erro em vez de conteúdo.
+//! F65.15: dado extraído por LLM só fica se estiver na página.
 
 use serde_json::{Map, Number, Value};
-
-pub const ERRO_DESAFIO: &str = "página de desafio anti-robô: o site bloqueou a leitura automática";
-
-/// Marcadores fortes: sozinhos já indicam desafio.
-const FORTES: [&str; 6] = [
-    "cf-chl-",
-    "challenge-platform",
-    "_incapsula_resource",
-    "px-captcha",
-    "ddos-guard",
-    "/cdn-cgi/challenge",
-];
-
-/// Marcadores fracos: só valem com status suspeito ou página curta.
-const FRACOS: [&str; 6] = [
-    "just a moment...",
-    "checking your browser",
-    "verify you are human",
-    "attention required! | cloudflare",
-    "enable javascript and cookies to continue",
-    "captcha",
-];
-
-/// Detecta página de desafio anti-robô (Cloudflare, Incapsula etc.).
-pub fn desafio_anti_robo(status: u16, html: &str) -> bool {
-    let minusculo = html.to_lowercase();
-    if FORTES.iter().any(|m| minusculo.contains(m)) {
-        return true;
-    }
-    if !FRACOS.iter().any(|m| minusculo.contains(m)) {
-        return false;
-    }
-    matches!(status, 403 | 429 | 503) || html.len() < 20_000
-}
 
 /// Minúsculas, espaços colapsados e pontas aparadas.
 fn normalizar(s: &str) -> String {
@@ -144,22 +109,6 @@ fn milhar(digitos: &str, sep: char) -> String {
 mod testes {
     use super::*;
     use serde_json::json;
-
-    #[test]
-    fn desafio_com_marcadores_da_verdadeiro() {
-        let curta = "<html><head><title>Just a moment...</title></head><body>…</body></html>";
-        assert!(desafio_anti_robo(503, curta));
-        let forte = "<div data-ray=\"cf-chl-abc123\">consulte /cdn-cgi/challenge</div>";
-        assert!(desafio_anti_robo(200, forte));
-    }
-
-    #[test]
-    fn pagina_normal_grande_e_produto_limpo_dao_falso() {
-        let html = format!("{}captcha{}", "a".repeat(15_000), "a".repeat(15_000));
-        assert!(!desafio_anti_robo(200, &html));
-        let produto = "<html><body><h1>Caneta</h1><p>R$ 3,50</p></body></html>";
-        assert!(!desafio_anti_robo(200, produto));
-    }
 
     #[test]
     fn ancorar_anula_ausentes_e_mantem_ancorados() {

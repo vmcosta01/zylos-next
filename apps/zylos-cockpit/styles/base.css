@@ -278,6 +278,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  padding-top: env(safe-area-inset-top);
   padding-bottom: var(--space-4);
   border-bottom: 1px solid var(--color-border-default);
   background: var(--color-bg-translucent);
@@ -461,6 +462,12 @@ body {
   gap: var(--space-3);
   align-items: flex-start;
 }
+
+/* Aviso de petição sem confirmação: na própria aba, o botão que leva a ela não serve. */
+/* O recuo de cima tira o aviso de baixo do "Online" e do "Login", que flutuam no canto. */
+.aviso-peticoes { margin: 64px var(--space-4) var(--space-4); }
+.aviso-peticoes ul { margin: 0; padding-left: var(--space-5); }
+.aviso-peticoes.na-aba .cta-retry { display: none; }
 
 /* ── Status Indicators ── */
 .status-dot {
@@ -928,31 +935,31 @@ body {
 }
 
 /* ── Command Palette (Fase 6, ADR-009) ── */
-.cmd-palette-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 1000;
-  background: var(--scrim);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  padding-top: 20vh;
-}
-
-.cmd-palette-overlay {
-  width: 100%;
-  max-width: 600px;
-  background: var(--color-bg-secondary);
-  border: 1px solid var(--color-border-default);
+/* Janela por cima da tela (`components/janela.rs`). */
+dialog.janela {
+  width: min(480px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--border);
   border-radius: var(--radius-xl);
   box-shadow: var(--shadow-xl);
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  max-height: 60vh;
+  overflow: auto;
 }
+dialog.janela::backdrop { background: var(--scrim); backdrop-filter: blur(4px); }
+.janela-corpo { padding: var(--space-4); }
+.janela-fechar { float: right; }
+
+dialog.janela.cmd-palette-overlay {
+  width: min(600px, calc(100% - 32px));
+  max-height: 60vh;
+  margin-top: 20vh;
+  overflow: hidden;
+  background: var(--color-bg-secondary);
+  border-color: var(--color-border-default);
+}
+.cmd-palette-overlay > .janela-corpo { display: flex; flex-direction: column; max-height: 60vh; padding: 0; }
 
 .cmd-palette-input-wrap {
   display: flex;
@@ -1083,9 +1090,8 @@ body {
 }
 
 @media (prefers-reduced-transparency: reduce) {
-  .cmd-palette-backdrop {
+  dialog.janela::backdrop {
     backdrop-filter: none;
-    -webkit-backdrop-filter: none;
     background: var(--scrim-strong);
   }
 }
@@ -1271,6 +1277,8 @@ body {
 @media (max-width: 767px) {
   /* No celular a barra de cima é fixa: o aviso aparece logo abaixo dela. */
   .toast-container { top: 4rem; left: var(--space-4); width: auto; }
+  /* Nenhum aviso pode cobrir o botão Parar do controle. */
+  :root:has(.cel-controle) .toast-container { top: auto; bottom: calc(5rem + env(safe-area-inset-bottom)); }
 }
 
 @keyframes toast-enter {
@@ -1344,18 +1352,6 @@ body {
   color: var(--color-text-primary);
 }
 .approval-risk.risk-alto { color: var(--signal); }
-
-.approval-always-confirm {
-  display: grid;
-  gap: var(--space-2);
-  padding: var(--space-3);
-  margin-top: var(--space-3);
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-md);
-  background: var(--color-bg-secondary);
-  font-size: var(--text-sm);
-}
-.approval-always-confirm .approval-actions { margin-top: 0; }
 
 .approval-hint {
   margin-top: var(--space-2);
@@ -1469,6 +1465,9 @@ body {
     grid-template-columns: repeat(3, 1fr);
     grid-column: span 3;
   }
+  /* App do celular: a aba Celular entra na barra (29.E3). */
+  .bottom-tabs.com-celular { grid-template-columns: repeat(5, 1fr); }
+  .com-celular .bottom-tabs-list { grid-template-columns: repeat(4, 1fr); grid-column: span 4; }
   .bottom-tabs .primary-tab {
     flex-direction: column;
     justify-content: center;
@@ -1533,8 +1532,7 @@ body {
   .version-badge { display: none; }
   .inline-approval-card { width: 100%; box-sizing: border-box; }
   .approval-actions { flex-direction: column; align-items: stretch; }
-  .approval-actions button,
-  .approval-always-confirm button {
+  .approval-actions button {
     width: 100%;
     min-height: 44px;
     justify-content: center;
@@ -1858,12 +1856,6 @@ body {
 @media (hover: hover) and (pointer: fine) {
   .rail-item:hover, .spaces-item:hover { background: var(--color-bg-secondary); color: var(--color-text-primary); }
 }
-.avatar {
-  width: 28px; height: 28px; flex: none; border-radius: var(--radius-full);
-  display: grid; place-items: center;
-  background: var(--color-bg-secondary); color: var(--color-text-primary);
-  font-size: 13px; font-weight: 600; box-shadow: 0 0 0 1px var(--outline-image);
-}
 .collapsible-sidebar .sidebar-item { border-radius: var(--radius-md); min-height: 36px; }
 .collapsible-sidebar .sidebar-item.active { background: var(--color-bg-secondary); color: var(--color-text-primary); font-weight: 560; box-shadow: 0 0 0 1px var(--color-border-default); }
 @media (hover: hover) and (pointer: fine) {
@@ -2161,6 +2153,7 @@ body {
 /* Fontes da resposta (F22.7) */
 .agent-sources { margin: .4rem 0; padding: .4rem .6rem; border-left: 3px solid var(--accent, #6b8afd); font-size: .9em; }
 .agent-sources ol { margin: .2rem 0 0; padding-left: 1.2rem; }
+.origens-lista { list-style: none; margin: .2rem 0 0; padding: 0; }
 .agent-sources summary { cursor: pointer; }
 .source-excerpt { margin: .3rem 0 .5rem; padding-left: .6rem; border-left: 2px solid var(--border, #ccc); white-space: pre-wrap; opacity: .85; }
 
@@ -2214,6 +2207,15 @@ body {
 /* F10: documentos (RAG) */
 .doc-achados { padding-left: 1.2rem; display: grid; gap: .6rem; }
 .doc-trecho { white-space: pre-wrap; margin: .25rem 0 0; font-size: .9em; max-height: 12em; overflow: auto; }
+/* F74.11: uma cor por pedaço do documento */
+.doc-pedaco { --cor: hsl(var(--h) 60% 50%); border-left: .3rem solid var(--cor); background: hsl(var(--h) 60% 50% / .1); margin: .5rem 0; padding: .4rem .7rem; border-radius: 4px; }
+.doc-pedaco mark { background: hsl(var(--h) 80% 50% / .35); color: inherit; }
+.doc-pedaco.cor-0 { --h: 210; }
+.doc-pedaco.cor-1 { --h: 30; }
+.doc-pedaco.cor-2 { --h: 140; }
+.doc-pedaco.cor-3 { --h: 280; }
+.doc-pedaco.cor-4 { --h: 350; }
+.doc-pedaco.cor-5 { --h: 180; }
 .run-item.ativo { outline: 2px solid var(--accent, #4b7bec); }
 
 /* F11: interface gerada pelo agente */
@@ -2387,6 +2389,8 @@ body {
 .projeto-reacao-nova { opacity: .4; }
 .projeto-reacao-nova:hover { opacity: 1; }
 .projeto-msg-editada { margin-left: .5rem; font-size: .8rem; }
+.cartao-previa { min-width: 0; overflow-wrap: anywhere; }
+.cartao-previa pre { max-height: 28rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .projeto-resumo pre { white-space: pre-wrap; margin: .5rem 0; }
 /* F47.11: grade da planilha do projeto. */
 .planilha { margin: .5rem 0; }
@@ -2401,6 +2405,7 @@ body {
 .planilha-num { width: 48px; flex: none; text-align: right; color: var(--color-text-tertiary); background: var(--color-bg-secondary); position: sticky; left: 0; }
 .planilha-cel { width: 96px; flex: none; color: var(--color-text-primary); cursor: cell; }
 .planilha-sel { outline: 2px solid var(--color-accent-primary); outline-offset: -2px; }
+.planilha-sel-caixa { position: absolute; width: 96px; height: 24px; box-sizing: border-box; outline: 2px solid var(--color-accent-primary); outline-offset: -2px; pointer-events: none; }
 .planilha-presa { background: var(--color-bg-secondary); }
 .planilha-fixa { border-bottom: 2px solid var(--color-border-default); }
 .planilha-fixa .planilha-cel { color: var(--color-text-primary); background: var(--color-bg-secondary); }
@@ -2457,6 +2462,24 @@ body {
 .projeto-anexos:empty { display: none; }
 .projeto-anexo { font-size: 0.85em; }
 .projeto-filtro { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 4px 0; }
+/* 31.10 a 31.13: abas do projeto, arquivadas e formulário. */
+.projetos-panel .runs-list { align-items: start; }
+.projetos-panel .runs-head { grid-column: 1 / -1; justify-content: flex-start; }
+.projeto-abas { display: flex; flex-wrap: wrap; gap: 6px; margin: .5rem 0; }
+.projeto-abas [aria-pressed="true"] { border-color: var(--accent, #7aa2f7); }
+.projeto-aba-conversas[hidden] { display: none; }
+.projeto-conversa-acoes { float: right; display: flex; gap: 6px; }
+.projeto-estado-arquivada { opacity: .6; }
+.projeto-tabela { width: 100%; border-collapse: collapse; font-size: .9rem; }
+.projeto-tabela th, .projeto-tabela td { text-align: left; vertical-align: top; padding: .4rem .5rem; border-bottom: 1px solid var(--color-border-default); overflow-wrap: anywhere; }
+.projeto-novo { grid-column: 1 / -1; max-width: 40rem; }
+.projeto-novo form { display: grid; gap: .75rem; margin: .5rem 0; }
+.projeto-novo form label { display: grid; gap: .25rem; }
+.projeto-novo fieldset { display: grid; gap: .5rem; margin: 0; padding: 0; border: 0; }
+.projeto-novo textarea { min-height: 4.5rem; }
+.projeto-novo form .projeto-novo-equipe label { display: flex; align-items: center; gap: .5rem; }
+.projeto-novo-equipe input { width: auto; margin: 0; }
+.projeto-novo-equipe { display: grid; gap: 4px; max-height: 16rem; overflow: auto; }
 .projeto-artefatos ul { margin: 4px 0; padding-left: 18px; }
 .projeto-artefatos li { margin: 2px 0; }
 /* F47.7 e F47.2: "Meu mês" e o mapa do que automatizar, na tela de Análises. */
@@ -2467,3 +2490,80 @@ body {
 .meu-mes-barras li { display: grid; grid-template-columns: 8rem 1fr 4rem; align-items: center; gap: .5rem; }
 .meu-mes-barra { display: block; height: 8px; border-radius: var(--radius-md); background: var(--color-accent-primary); }
 .mapa-form td, .mapa-resultado td, .mapa-resultado th { padding: 2px 4px; font-size: var(--text-sm); }
+
+/* F85.8: telas ao vivo do agente */
+.tela-viva h3, .tela-viva h4 { margin: 0; }
+.tela-coluna, .tela-cartao { display: grid; gap: var(--space-3); }
+.tela-linha { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: end; }
+.tela-linha > .tela-cartao, .tela-linha > .gen-ui, .tela-linha > .gen-tabela { flex: 1 1 14rem; }
+.tela-cartao { padding: var(--space-3); border: 1px solid var(--color-border, currentColor); border-radius: 8px; align-content: start; }
+.tela-cartao > .btn { justify-self: start; }
+.tela-numero { display: grid; }
+.tela-numero strong { font-size: 1.4rem; }
+.tela-texto { margin: 0; }
+.tela-texto.suave { opacity: .75; }
+.tela-texto.alerta, .tela-erro { color: var(--color-status-error); }
+.tela-tom-bom { border-color: var(--color-status-success); }
+.tela-tom-atencao { border-color: var(--color-status-warning); }
+.tela-tom-ruim { border-color: var(--color-status-error); }
+
+/* ── App do celular (29.E a 29.F): parear, PIN e controle ── */
+.cel-tela {
+  min-height: 100dvh; max-width: 480px; margin: 0 auto; box-sizing: border-box;
+  display: flex; flex-direction: column; justify-content: center; gap: var(--space-4);
+  padding: calc(var(--space-6) + env(safe-area-inset-top)) var(--space-4) calc(var(--space-6) + env(safe-area-inset-bottom));
+}
+.cel-tela h1 { font-size: var(--text-xl); font-weight: 600; }
+.cel-form { display: grid; gap: var(--space-3); }
+.cel-tela .cel-campo, .cel-folha .cel-campo, .cel-controle .cel-campo {
+  display: grid; gap: var(--space-1); font-size: var(--text-sm); color: var(--color-text-secondary);
+}
+.cel-campo input {
+  /* 16px: abaixo disso o Android aproxima a página ao focar o campo. */
+  font: inherit; font-size: 16px; min-height: 44px; width: 100%; box-sizing: border-box; padding: 8px 10px;
+  color: var(--color-text-primary); background: var(--color-bg-secondary);
+  border: 1px solid var(--color-border-strong); border-radius: var(--radius-md);
+}
+.cel-campo .cel-pin { letter-spacing: 0.4em; }
+.cel-tela .btn, .cel-folha .btn, .cel-controle .btn { min-height: 44px; justify-content: center; }
+:is(.cel-tela, .cel-folha, .cel-controle) .btn[disabled] { opacity: 0.5; cursor: not-allowed; }
+.cel-codigo {
+  font-size: var(--text-2xl); font-weight: 600; text-align: center;
+  font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+}
+.cel-erro { color: var(--color-status-error); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.cel-faixa {
+  padding: var(--space-2) var(--space-4); font-size: var(--text-sm);
+  background: var(--color-bg-tertiary); color: var(--color-status-error);
+}
+.cel-folha-fundo {
+  position: fixed; inset: 0; z-index: 1200; /* acima dos avisos */ display: flex; align-items: flex-end; justify-content: center;
+  background: color-mix(in oklch, var(--ink) 40%, transparent);
+}
+.cel-folha {
+  width: 100%; max-width: 480px; max-height: 100%; overflow-y: auto; box-sizing: border-box;
+  display: grid; gap: var(--space-4); background: var(--color-bg-primary);
+  padding: var(--space-4) var(--space-4) calc(var(--space-4) + env(safe-area-inset-bottom));
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+}
+/* A folha do PIN carrega em silêncio, junto com o cockpit. */
+.cel-folha-host .skeleton-grid { display: none; }
+.cel-folha h2 { font-size: var(--text-lg); font-weight: 600; }
+.cel-controle { display: grid; gap: var(--space-4); max-width: 640px; }
+.cel-controle h3 { font-size: var(--text-base); font-weight: 600; }
+.cel-controle .cel-grande { width: 100%; min-height: 56px; font-size: var(--text-base); }
+.cel-controle .cel-parar { color: var(--color-status-error); border-color: currentColor; }
+.cel-lista { list-style: none; padding: 0; margin: 0; }
+.cel-lista li {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3);
+  min-height: 44px; padding: var(--space-2) 0; border-bottom: 1px solid var(--color-border-default);
+}
+.cel-lista li > span { flex: 1 1 12rem; overflow-wrap: anywhere; }
+.cel-lista small { font-size: var(--text-xs); color: var(--color-text-secondary); }
+.cel-marca { min-width: 2.5em; font-size: var(--text-sm); color: var(--color-status-error); }
+.cel-marca.cel-certo { color: var(--color-status-success); }
+.cel-desparear { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; }
+/* A câmera aparece atrás da página enquanto o QR é lido. */
+.cel-lendo-qr, .cel-lendo-qr body { background: transparent !important; }
+.cel-lendo-qr .cel-parear { justify-content: flex-end; }
+.cel-lendo-qr .cel-parear > :not(h1) { background: var(--color-bg-primary); }

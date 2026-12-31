@@ -19,6 +19,9 @@ regex = "1"
 chrono = { workspace = true }
 reqwest = { version = "0.12", features = ["json"] }
 wasmparser = "0.236"
+# `cargo xtask soltas` (F90, 90.1): lê o código em Rust e diz a linha de cada peça.
+syn = { version = "2", features = ["full", "visit", "parsing"] }
+proc-macro2 = { version = "1", features = ["span-locations"] }
 # `cargo xtask telas-mobile`: desenha as telas de avaliação do F29 (29.D1).
 image = { version = "0.25", default-features = false, features = ["png"] }
 # `cargo xtask orcamento` (F59.2): memória e CPU dos processos medidos, de fora.
@@ -41,6 +44,8 @@ fontcull-skrifa = "0.39"
 ttf2woff2 = { version = "0.14", default-features = false }
 
 [dev-dependencies]
+# F87: a chave do manifesto da extensão tem de dar o ID que a ponte aceita.
+zylos-extensao-nucleo = { workspace = true }
 tempfile = { workspace = true }
 
 [lints]

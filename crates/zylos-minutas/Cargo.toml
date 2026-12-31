@@ -1,0 +1,24 @@
+[package]
+name = "zylos-minutas"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Contratos de ponta a ponta (F83): revisão cláusula por cláusula a partir de um lado, conferência das bases e da proposta comercial ao contrato."
+
+[dependencies]
+async-trait = "0.1"
+chrono.workspace = true
+regex = "1"
+serde.workspace = true
+serde_json.workspace = true
+zylos-ferramentas.workspace = true
+zylos-juridico.workspace = true
+zylos-word.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

@@ -4,7 +4,7 @@
 //! - cada banco (`*.db`) copiado com `VACUUM INTO` (cópia consistente com o gateway rodando);
 //! - os outros arquivos da pasta (bots, fluxos, `cofre.senha`, configurações), menos o que é
 //!   cache ou se baixa de novo (`modelos/`, `runtimes/`, `espacos/`, `backups/`, `atualizacao/`, logs, `-wal`
-//!   e `-shm`);
+//!   e `-shm`) e menos os logins dos bots (`navegador-bots/`);
 //! - `manifesto.json`: formato, versão do zylos, data e o `user_version` de cada banco.
 //!
 //! O `.zip` leva o `cofre.senha` (sem ela o cofre não abre na restauração): guarde o backup
@@ -29,10 +29,15 @@ const PASTAS_FORA: &[&str] = &[
     "backups",
     "logs",
     "tmp",
+    // Pasta pessoal do código dos bots (34.23): pode ser refeita e pode ser grande.
+    "ambientes",
     // F20.6: binários novos que o zylos-daemon vai instalar (centenas de MB, se baixam de novo).
     "atualizacao",
     // Arquivo que o zylos-daemon segura travado: no Windows nem dá para ler.
     "daemon.trava",
+    // F32.14: sessões abertas de sites. O Chrome trava os arquivos em uso, e quem tivesse o
+    // `.zip` entraria nos sites; depois de restaurar, a pessoa entra de novo.
+    "navegador-bots",
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -91,8 +96,23 @@ pub fn destino_padrao(pasta: &Path) -> PathBuf {
     pasta.join("backups").join(format!("zylos-{ts}.zip"))
 }
 
-/// Cria o backup de `pasta` em `destino` (um `.zip`).
+/// Cria o backup de `pasta` em `destino` (um `.zip`). Escreve em `<destino>.parcial` na
+/// mesma pasta e só renomeia no fim: um erro no meio não deixa um `.zip` quebrado com nome
+/// válido, que contaria como cópia recente.
 pub fn fazer(pasta: &Path, destino: &Path) -> Result<Manifesto, String> {
+    let parcial = PathBuf::from(format!("{}.parcial", destino.display()));
+    let m = match escrever(pasta, &parcial, destino) {
+        Ok(m) => m,
+        Err(e) => {
+            let _ = std::fs::remove_file(&parcial);
+            return Err(e);
+        }
+    };
+    std::fs::rename(&parcial, destino).map_err(|e| format!("{}: {e}", destino.display()))?;
+    Ok(m)
+}
+
+fn escrever(pasta: &Path, destino: &Path, destino_final: &Path) -> Result<Manifesto, String> {
     let mut lista = Vec::new();
     arquivos(pasta, pasta, &mut lista).map_err(|e| format!("{}: {e}", pasta.display()))?;
     lista.sort();
@@ -110,7 +130,7 @@ pub fn fazer(pasta: &Path, destino: &Path) -> Result<Manifesto, String> {
     for rel in &lista {
         let origem = pasta.join(rel);
         // O próprio destino pode estar dentro da pasta (backups/ fica fora, mas por garantia).
-        if origem == destino {
+        if origem == destino_final {
             continue;
         }
         let eh_banco = rel.extension().is_some_and(|x| x == "db");
@@ -206,6 +226,54 @@ pub fn manifesto(arquivo: &Path) -> Result<Manifesto, String> {
     serde_json::from_str(&s).map_err(|e| format!("manifesto inválido: {e}"))
 }
 
+fn com_conteudo(pasta: &Path) -> bool {
+    std::fs::read_dir(pasta).is_ok_and(|mut d| d.next().is_some())
+}
+
+/// Para onde a pasta atual vai quando um backup toma o lugar dela.
+fn nome_do_anterior(pasta: &Path) -> PathBuf {
+    PathBuf::from(format!(
+        "{}.antes-{}",
+        pasta.display(),
+        chrono::Utc::now().format("%Y%m%d-%H%M%S")
+    ))
+}
+
+/// No Windows, renomear uma pasta com arquivo aberto dá 5 (acesso negado) ou 32 (violação de
+/// compartilhamento), e o texto do sistema não diz o que fazer.
+fn motivo_da_troca(windows: bool, e: &std::io::Error) -> String {
+    let em_uso = windows && matches!(e.raw_os_error(), Some(5 | 32));
+    if em_uso {
+        format!(
+            "a pasta de dados está em uso: feche o zylos e os programas que usam essa pasta e \
+             tente de novo. Nada foi mudado ({e})"
+        )
+    } else {
+        format!("guardar a pasta atual: {e}")
+    }
+}
+
+/// Põe `nova` no lugar de `pasta` e devolve onde a anterior ficou. Se a segunda renomeação
+/// falhar, a anterior volta (F39.51).
+fn trocar_pasta(nova: &Path, pasta: &Path) -> Result<Option<PathBuf>, String> {
+    let mut troca = zylos_posse::troca::Troca::nova();
+    let antes = if com_conteudo(pasta) {
+        let a = nome_do_anterior(pasta);
+        troca
+            .mover(pasta, &a)
+            .map_err(|e| motivo_da_troca(cfg!(windows), &e))?;
+        Some(a)
+    } else {
+        let _ = std::fs::remove_dir(pasta);
+        None
+    };
+    troca
+        .mover(nova, pasta)
+        .map_err(|e| format!("pôr a pasta restaurada no lugar: {e}"))?;
+    troca.concluir();
+    Ok(antes)
+}
+
 /// Restaura `arquivo` em `pasta`. A pasta atual (se existir e não estiver vazia) vai para
 /// `<pasta>.antes-<data>`; devolve esse caminho.
 pub fn restaurar(arquivo: &Path, pasta: &Path) -> Result<(Manifesto, Option<PathBuf>), String> {
@@ -249,32 +317,18 @@ pub fn restaurar(arquivo: &Path, pasta: &Path) -> Result<(Manifesto, Option<Path
         let mut w = std::fs::File::create(&alvo).map_err(|e| e.to_string())?;
         std::io::copy(&mut e, &mut w).map_err(|e| e.to_string())?;
     }
-    let antes = if pasta.exists()
-        && std::fs::read_dir(pasta)
-            .map(|mut d| d.next().is_some())
-            .unwrap_or(false)
-    {
-        let a = PathBuf::from(format!(
-            "{}.antes-{}",
-            pasta.display(),
-            chrono::Utc::now().format("%Y%m%d-%H%M%S")
-        ));
-        std::fs::rename(pasta, &a).map_err(|e| format!("guardar a pasta atual: {e}"))?;
-        Some(a)
-    } else {
-        let _ = std::fs::remove_dir(pasta);
-        None
-    };
-    let nova = nova.keep();
-    std::fs::rename(&nova, pasta).map_err(|e| format!("pôr a pasta restaurada no lugar: {e}"))?;
+    let antes = trocar_pasta(nova.path(), pasta)?;
+    // A pasta saiu de onde estava: não há mais nada temporário para apagar.
+    let _ = nova.keep();
     Ok((m, antes))
 }
 
-/// 63.11: backup agendado e espelho num segundo lugar que se recusa a encolher. Desligado até
-/// `ZYLOS_BACKUP_A_CADA_HORAS` (1 a 720); `ZYLOS_BACKUP_MANTER` (padrão 7) é quantos `.zip`
-/// ficam em `<pasta>/backups`; com `ZYLOS_COPIA_SEGURA_DESTINO`, a pasta de backups é
-/// espelhada lá por [`zylos_evolucao::copia_segura::espelhar`] (pasta de backups que encolheu
-/// ou voltou no tempo não substitui a cópia boa).
+/// 63.11: backup agendado e espelho num segundo lugar que se recusa a encolher. A variável
+/// `ZYLOS_BACKUP_A_CADA_HORAS` (1 a 720) manda por cima do ajuste guardado; sem ela, vale
+/// `copia` (ligada por padrão). `ZYLOS_BACKUP_MANTER` (padrão 7) é quantos `.zip` ficam em
+/// `<pasta>/backups`; com `ZYLOS_COPIA_SEGURA_DESTINO`, a pasta de backups é espelhada lá por
+/// [`zylos_evolucao::copia_segura::espelhar`] (pasta de backups que encolheu ou voltou no
+/// tempo não substitui a cópia boa).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Agenda {
     pub horas: u64,
@@ -282,25 +336,41 @@ pub struct Agenda {
     pub espelho: Option<PathBuf>,
 }
 
-pub fn agenda_do_ambiente(var: &dyn Fn(&str) -> Option<String>) -> Option<Agenda> {
-    let bruto = var("ZYLOS_BACKUP_A_CADA_HORAS")?;
-    let Some(horas) = bruto
-        .trim()
-        .parse::<u64>()
-        .ok()
-        .filter(|h| (1..=720).contains(h))
-    else {
-        // Definida mas inválida: avisa, senão a pessoa acha que há cópias.
-        tracing::warn!(
-            valor = %bruto,
-            "ZYLOS_BACKUP_A_CADA_HORAS inválida (use horas de 1 a 720); cópia agendada desligada"
-        );
-        return None;
+pub fn agenda(
+    var: &dyn Fn(&str) -> Option<String>,
+    copia: &crate::ajustes::Copia,
+) -> Option<Agenda> {
+    let horas = match var("ZYLOS_BACKUP_A_CADA_HORAS") {
+        Some(bruto) if !bruto.trim().is_empty() => {
+            // A variável manda: "0" ou inválida desliga.
+            let Some(horas) = bruto
+                .trim()
+                .parse::<u64>()
+                .ok()
+                .filter(|h| (1..=720).contains(h))
+            else {
+                if bruto.trim() != "0" {
+                    // Definida mas inválida: avisa, senão a pessoa acha que há cópias.
+                    tracing::warn!(
+                        valor = %bruto,
+                        "ZYLOS_BACKUP_A_CADA_HORAS inválida (use horas de 1 a 720); cópia agendada desligada"
+                    );
+                }
+                return None;
+            };
+            horas
+        }
+        _ => {
+            if !copia.ligada {
+                return None;
+            }
+            copia.horas
+        }
     };
     let manter = var("ZYLOS_BACKUP_MANTER")
         .and_then(|v| v.trim().parse::<usize>().ok())
         .filter(|n| *n >= 1)
-        .unwrap_or(7);
+        .unwrap_or(copia.manter);
     let espelho = var("ZYLOS_COPIA_SEGURA_DESTINO")
         .map(|v| v.trim().to_string())
         .filter(|v| !v.is_empty())
@@ -342,13 +412,7 @@ pub fn rodada(
     agora: chrono::DateTime<chrono::Utc>,
 ) -> Result<String, String> {
     let pasta_backups = pasta.join("backups");
-    let ultimo = zips_de_backup(&pasta_backups).last().and_then(|p| {
-        let n = p.file_name()?.to_str()?;
-        let ts = n.strip_prefix("zylos-")?.strip_suffix(".zip")?;
-        chrono::NaiveDateTime::parse_from_str(ts, "%Y%m%d-%H%M%S")
-            .ok()
-            .map(|d| d.and_utc())
-    });
+    let ultimo = ultima_copia(&pasta_backups);
     // Relógio que voltou (zip "do futuro") não pode travar a agenda: aí faz a cópia.
     if ultimo.is_some_and(|u| {
         let d = agora - u;
@@ -387,24 +451,92 @@ pub fn rodada(
     Ok(feito)
 }
 
-/// Roda a agenda enquanto o gateway estiver de pé (confere a cada hora).
+/// A data do `.zip` mais novo de `pasta_backups`, ou `None` se não há cópia.
+pub fn ultima_copia(pasta_backups: &Path) -> Option<chrono::DateTime<chrono::Utc>> {
+    zips_de_backup(pasta_backups).last().and_then(|p| {
+        let n = p.file_name()?.to_str()?;
+        let ts = n.strip_prefix("zylos-")?.strip_suffix(".zip")?;
+        chrono::NaiveDateTime::parse_from_str(ts, "%Y%m%d-%H%M%S")
+            .ok()
+            .map(|d| d.and_utc())
+    })
+}
+
+/// Roda a agenda enquanto o gateway estiver de pé (confere a cada 10 minutos). Relê ambiente
+/// e ajustes a cada volta; só começa 2 minutos depois de o gateway subir, para um gateway de
+/// teste que vive pouco não copiar nada.
 pub async fn manter_agendado(cancelar: tokio_util::sync::CancellationToken) {
-    let Some(a) = agenda_do_ambiente(&|n| std::env::var(n).ok()) else {
-        return;
-    };
     let pasta = zylos_pensar::casa_zylos(&|n| std::env::var(n).ok());
+    tokio::select! {
+        _ = cancelar.cancelled() => return,
+        _ = tokio::time::sleep(std::time::Duration::from_secs(120)) => {}
+    }
     loop {
-        let (p, a2) = (pasta.clone(), a.clone());
-        match tokio::task::spawn_blocking(move || rodada(&p, &a2, chrono::Utc::now())).await {
-            Ok(Ok(m)) => tracing::info!("{m}"),
-            Ok(Err(e)) => tracing::warn!(erro = %e, "backup agendado falhou"),
-            Err(e) => tracing::warn!(erro = %e, "backup agendado caiu"),
+        let ajustes = crate::ajustes::ler_ou_padrao();
+        let a = agenda(&|n| std::env::var(n).ok(), &ajustes.copia);
+        if let Some(a) = a {
+            let p = pasta.clone();
+            match tokio::task::spawn_blocking(move || rodada(&p, &a, chrono::Utc::now())).await {
+                Ok(Ok(m)) => tracing::info!("{m}"),
+                Ok(Err(e)) => tracing::warn!(erro = %e, "backup agendado falhou"),
+                Err(e) => tracing::warn!(erro = %e, "backup agendado caiu"),
+            }
         }
         tokio::select! {
             _ = cancelar.cancelled() => return,
-            _ = tokio::time::sleep(std::time::Duration::from_secs(3600)) => {}
+            _ = tokio::time::sleep(std::time::Duration::from_secs(600)) => {}
         }
     }
+}
+
+/// Há um gateway respondendo na porta anunciada em `gateway.json`?
+fn gateway_no_ar(pasta: &Path) -> bool {
+    let porta = std::fs::read_to_string(pasta.join("gateway.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .and_then(|v| v["porta"].as_u64())
+        .and_then(|p| u16::try_from(p).ok());
+    porta.is_some_and(|p| {
+        std::net::TcpStream::connect_timeout(
+            &std::net::SocketAddr::from(([127, 0, 0, 1], p)),
+            std::time::Duration::from_millis(500),
+        )
+        .is_ok()
+    })
+}
+
+/// `dados restaurar`: sem `sim`, só conta o que faria (F39.51).
+fn restaurar_comando(pasta: &Path, arquivo: &Path, sim: bool) -> Result<String, String> {
+    if !sim {
+        let m = manifesto(arquivo)?;
+        let anterior = if com_conteudo(pasta) {
+            format!(
+                "\n  a pasta atual ficaria em {}",
+                nome_do_anterior(pasta).display()
+            )
+        } else {
+            String::new()
+        };
+        return Err(format!(
+            "restauraria {} com o backup de {} (versão {}){anterior}\n\
+             nada foi mudado; rode de novo com --sim",
+            pasta.display(),
+            m.criado_em,
+            m.versao_zylos
+        ));
+    }
+    if gateway_no_ar(pasta) {
+        return Err("o gateway está no ar; feche o zylos antes de restaurar".into());
+    }
+    let (m, antes) = restaurar(arquivo, pasta)?;
+    let antes = antes
+        .map(|a| format!("; a pasta anterior ficou em {}", a.display()))
+        .unwrap_or_default();
+    Ok(format!(
+        "restaurado em {} (backup da versão {}){antes}",
+        pasta.display(),
+        m.versao_zylos
+    ))
 }
 
 /// F18.4: `zylos-gateway dados backup [saida.zip]` e `zylos-gateway dados restaurar <arquivo.zip>`.
@@ -429,18 +561,14 @@ pub fn linha_de_comando(args: &[String]) -> Option<i32> {
                 )
             })
         }
-        (Some("restaurar"), Some(arq)) => restaurar(Path::new(arq), &pasta).map(|(m, antes)| {
-            let antes = antes
-                .map(|a| format!("; a pasta anterior ficou em {}", a.display()))
-                .unwrap_or_default();
-            format!(
-                "restaurado em {} (backup da versão {}){antes}",
-                pasta.display(),
-                m.versao_zylos
-            )
-        }),
+        (Some("restaurar"), Some(arq)) => restaurar_comando(
+            &pasta,
+            Path::new(arq),
+            args.get(3).map(String::as_str) == Some("--sim"),
+        ),
         _ => Err(
-            "uso: zylos-gateway dados backup [saida.zip] | dados restaurar <arquivo.zip>".into(),
+            "uso: zylos-gateway dados backup [saida.zip] | dados restaurar <arquivo.zip> --sim"
+                .into(),
         ),
     };
     Some(match r {
@@ -459,6 +587,53 @@ pub fn linha_de_comando(args: &[String]) -> Option<i32> {
 mod testes {
     use super::*;
 
+    #[test]
+    fn troca_que_falha_devolve_a_pasta_anterior() {
+        let mae = tempfile::tempdir().unwrap();
+        let pasta = mae.path().join(".zylos");
+        std::fs::create_dir_all(&pasta).unwrap();
+        std::fs::write(pasta.join("marcador"), "original").unwrap();
+        assert!(trocar_pasta(&mae.path().join("nao-existe"), &pasta).is_err());
+        assert_eq!(
+            std::fs::read_to_string(pasta.join("marcador")).unwrap(),
+            "original"
+        );
+    }
+
+    #[test]
+    fn restaurar_sem_sim_nao_muda_nada() {
+        let mae = tempfile::tempdir().unwrap();
+        let (origem, pasta) = (mae.path().join("origem"), mae.path().join("atual"));
+        for p in [&origem, &pasta] {
+            std::fs::create_dir_all(p).unwrap();
+        }
+        pasta_com_dados(&origem);
+        std::fs::write(pasta.join("marcador"), "original").unwrap();
+        let zip = mae.path().join("b.zip");
+        fazer(&origem, &zip).unwrap();
+        let recusa = restaurar_comando(&pasta, &zip, false).unwrap_err();
+        assert!(recusa.contains("rode de novo com --sim"), "{recusa}");
+        assert_eq!(
+            std::fs::read_to_string(pasta.join("marcador")).unwrap(),
+            "original"
+        );
+        assert!(!pasta.join("metas.db").exists());
+    }
+
+    #[test]
+    fn pasta_em_uso_diz_para_fechar_o_zylos() {
+        let erro = std::io::Error::from_raw_os_error;
+        for codigo in [5, 32] {
+            let m = motivo_da_troca(true, &erro(codigo));
+            assert!(
+                m.contains("feche o zylos") && m.contains("tente de novo"),
+                "{m}"
+            );
+        }
+        assert!(!motivo_da_troca(true, &erro(2)).contains("feche o zylos"));
+        assert!(!motivo_da_troca(false, &erro(5)).contains("feche o zylos"));
+    }
+
     fn pasta_com_dados(d: &Path) {
         let c = rusqlite::Connection::open(d.join("metas.db")).unwrap();
         c.query_row("PRAGMA journal_mode=WAL", [], |_| Ok(()))
@@ -471,6 +646,8 @@ mod testes {
         std::fs::write(d.join("bots/analista/bot.toml"), "provedor = \"x\"\n").unwrap();
         std::fs::create_dir_all(d.join("modelos")).unwrap();
         std::fs::write(d.join("modelos/grande.onnx"), vec![0u8; 1024]).unwrap();
+        std::fs::create_dir_all(d.join("navegador-bots/x")).unwrap();
+        std::fs::write(d.join("navegador-bots/x/Cookies"), "falso").unwrap();
         // A conexão fica aberta (com o -wal cheio) durante o backup, como no gateway.
         std::mem::forget(c);
     }
@@ -482,13 +659,13 @@ mod testes {
         let agora = chrono::Utc::now();
         // Sem backup ainda: sem prova, alerta.
         let v = crate::saude::verificacoes(a.path(), agora);
-        assert_eq!(v["backup"]["reason"], "marcador_ausente", "{v}");
+        assert_eq!(v["backup"].reason, "marcador_ausente", "{v:?}");
         fazer_e_marcar(a.path(), &a.path().join("backups/z.zip")).unwrap();
         let v = crate::saude::verificacoes(a.path(), agora + chrono::Duration::minutes(1));
-        assert_eq!(v["backup"]["reason"], "verificou", "{v}");
+        assert_eq!(v["backup"].reason, "verificou", "{v:?}");
         let velho = agora + chrono::Duration::days(crate::saude::BACKUP_IDADE_MAXIMA_DIAS + 1);
         let v = crate::saude::verificacoes(a.path(), velho);
-        assert_eq!(v["backup"]["reason"], "verificacao_parou", "{v}");
+        assert_eq!(v["backup"].reason, "verificacao_parou", "{v:?}");
         // Backup que falha deixa marcador de falha.
         // Destino dentro de um arquivo comum: falha em qualquer sistema (no Windows,
         // `/proc/...` vira `C:\proc\...` e pode ser criado).
@@ -496,7 +673,43 @@ mod testes {
         std::fs::write(&arquivo, b"x").unwrap();
         assert!(fazer_e_marcar(a.path(), &arquivo.join("z.zip")).is_err());
         let v = crate::saude::verificacoes(a.path(), agora + chrono::Duration::minutes(2));
-        assert_eq!(v["backup"]["reason"], "verificacao_falhou", "{v}");
+        assert_eq!(v["backup"].reason, "verificacao_falhou", "{v:?}");
+    }
+
+    /// F89.11: as páginas, os textos anteriores e o índice da busca voltam da cópia.
+    #[tokio::test]
+    async fn o_caderno_entra_na_copia_de_seguranca() {
+        use zylos_cerebro::cabecalho::Tipo;
+        use zylos_cerebro::cofre::{Autor, Cerebro, Nova};
+
+        let a = tempfile::tempdir().unwrap();
+        let cadernos = crate::caderno_api::Cadernos::novo(a.path().join("cerebro"));
+        let caderno = cadernos.do_tenant("local").unwrap();
+        let nova = Nova {
+            autor: Autor::Pessoa,
+            tipo: Tipo::Nota,
+            cliente: Some("Alfa"),
+            caderno: "",
+            titulo: "Prazo",
+            corpo: "um",
+        };
+        let id = caderno.criar(&nova).unwrap().id;
+        let pagina = caderno.gravar(&id, "dois", 1, Autor::Pessoa).unwrap();
+        cadernos
+            .busca("local")
+            .unwrap()
+            .atualizar_tudo()
+            .await
+            .unwrap();
+        let zip = a.path().join("backups/z.zip");
+        fazer(a.path(), &zip).unwrap();
+
+        let destino = a.path().join("voltou");
+        restaurar(&zip, &destino).unwrap();
+        assert!(destino.join("cerebro/.zylos/busca.db").is_file());
+        let voltou = Cerebro::abrir(&destino.join("cerebro")).unwrap();
+        assert_eq!(voltou.ler(&id).unwrap().corpo, pagina.corpo);
+        assert_eq!(voltou.versoes(&id).unwrap().len(), 2);
     }
 
     #[test]
@@ -513,7 +726,10 @@ mod testes {
                 user_version: 3
             }]
         );
-        assert_eq!(m.arquivos, 2, "banco e bot; modelos/ e backups/ ficam fora");
+        assert_eq!(
+            m.arquivos, 2,
+            "banco e bot; modelos/, backups/ e os logins ficam fora"
+        );
         assert_eq!(manifesto(&zip).unwrap(), m);
 
         let b = tempfile::tempdir().unwrap();
@@ -589,7 +805,7 @@ mod testes {
     }
 
     #[test]
-    fn agenda_so_liga_com_horas_validas() {
+    fn agenda_com_padrao_ligado() {
         let amb = |pares: &'static [(&'static str, &'static str)]| {
             move |n: &str| {
                 pares
@@ -598,13 +814,64 @@ mod testes {
                     .map(|(_, v)| v.to_string())
             }
         };
-        assert_eq!(agenda_do_ambiente(&amb(&[])), None);
+        let padrao = crate::ajustes::Copia {
+            ligada: true,
+            horas: 24,
+            manter: 7,
+        };
+        let a = agenda(&amb(&[]), &padrao).unwrap();
+        assert_eq!((a.horas, a.manter, a.espelho), (24, 7, None));
+        // A variável vence o ajuste.
+        let a = agenda(
+            &amb(&[("ZYLOS_BACKUP_A_CADA_HORAS", "12")]),
+            &crate::ajustes::Copia {
+                ligada: false,
+                horas: 24,
+                manter: 3,
+            },
+        )
+        .unwrap();
+        assert_eq!((a.horas, a.manter), (12, 3));
+        // "0" desliga, mesmo com o ajuste ligado.
         assert_eq!(
-            agenda_do_ambiente(&amb(&[("ZYLOS_BACKUP_A_CADA_HORAS", "0")])),
+            agenda(&amb(&[("ZYLOS_BACKUP_A_CADA_HORAS", "0")]), &padrao),
             None
         );
-        let a = agenda_do_ambiente(&amb(&[("ZYLOS_BACKUP_A_CADA_HORAS", "24")])).unwrap();
-        assert_eq!((a.horas, a.manter, a.espelho), (24, 7, None));
+        // Ajustes desligados, sem variável: desligado.
+        assert_eq!(
+            agenda(
+                &amb(&[]),
+                &crate::ajustes::Copia {
+                    ligada: false,
+                    horas: 24,
+                    manter: 7,
+                }
+            ),
+            None
+        );
+        // Variável vazia não manda: vale o ajuste.
+        let a = agenda(
+            &amb(&[("ZYLOS_BACKUP_A_CADA_HORAS", "  ")]),
+            &crate::ajustes::Copia {
+                ligada: true,
+                horas: 48,
+                manter: 2,
+            },
+        )
+        .unwrap();
+        assert_eq!((a.horas, a.manter), (48, 2));
+    }
+
+    #[test]
+    fn falha_no_meio_nao_deixa_zip_nem_parcial() {
+        let a = tempfile::tempdir().unwrap();
+        std::fs::write(a.path().join("dado.txt"), "x").unwrap();
+        std::fs::write(a.path().join("quebrado.db"), "isto nao e um banco sqlite").unwrap();
+        let destino = a.path().join("saida.zip");
+        let r = fazer(a.path(), &destino);
+        assert!(r.is_err());
+        assert!(!destino.exists());
+        assert!(!Path::new(&format!("{}.parcial", destino.display())).exists());
     }
 
     #[test]

@@ -2,7 +2,7 @@
 
 **Versão:** 1.0.0
 **Data:** 2026-11-12
-**Manifesto:** [CONCEITOS-DESENVOLVIMENTO-IA.md](./docs/CONCEITOS-DESENVOLVIMENTO-IA.md) v3.1
+**Manifesto:** [CONCEITOS-DESENVOLVIMENTO-IA.md](./docs/CONCEITOS-DESENVOLVIMENTO-IA.md) v4.0
 
 ---
 
@@ -27,7 +27,7 @@ Todo agente DEVE ler nesta ordem antes de iniciar qualquer tarefa:
 
 1. `AGENTS.md` — Regras de comportamento e auto-invocação
 2. `RULES.md` — Este documento (convenções e boundaries)
-3. `docs/CONCEITOS-DESENVOLVIMENTO-IA.md` — Manifesto v3.1 (10 camadas)
+3. `docs/CONCEITOS-DESENVOLVIMENTO-IA.md` — Manifesto v4.0 (11 camadas)
 4. `IMPLEMENTATION_PLAN.md` ou plano da fase corrente — Tasks e gates
 5. `docs/DESIGN_SYSTEM.md` — Se tarefa envolve UI
 6. `SECURITY.md` — Se tarefa envolve segurança/auth/rede

@@ -1,0 +1,2 @@
+```json
+{"acao":"ler","caminho":"/tmp/x",

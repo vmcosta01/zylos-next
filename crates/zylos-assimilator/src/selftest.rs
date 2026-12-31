@@ -50,11 +50,16 @@ pub struct RelatorioSelftest {
     pub plantas: Vec<(Plant, bool)>,
     /// `true` = o portão aprovou o oráculo (o esperado).
     pub oraculo_aprovado: bool,
+    /// Nenhum caso deu certo: a gravação não mostra o que a skill faz (193).
+    #[serde(default)]
+    pub tudo_falhou: bool,
 }
 
 impl RelatorioSelftest {
     pub fn confiavel(&self) -> bool {
-        self.oraculo_aprovado && self.plantas.iter().all(|(_, recusou)| *recusou)
+        !self.tudo_falhou
+            && self.oraculo_aprovado
+            && self.plantas.iter().all(|(_, recusou)| *recusou)
     }
 }
 
@@ -160,6 +165,7 @@ pub fn selftest(rec: &Recording, opts: &GateOpts) -> RelatorioSelftest {
     RelatorioSelftest {
         plantas,
         oraculo_aprovado,
+        tudo_falhou: rec.tudo_falhou(),
     }
 }
 
@@ -286,6 +292,20 @@ mod testes {
         rec.fingerprint = rec.calcular_fingerprint();
         let r = selftest(&rec, &GateOpts::default());
         assert!(r.plantas.contains(&(Plant::WrongErrorType, false)));
+        assert!(!r.confiavel());
+    }
+
+    #[test]
+    fn gravacao_em_que_tudo_falha_nao_e_confiavel() {
+        let mut rec = gravacao_de_referencia();
+        assert!(!rec.tudo_falhou());
+        for c in rec.cases.iter_mut().chain(&mut rec.heldout) {
+            c.resultado = Resultado::erro("saida:2", "");
+            c.efeitos.clear();
+        }
+        rec.fingerprint = rec.calcular_fingerprint();
+        let r = selftest(&rec, &GateOpts::default());
+        assert!(r.tudo_falhou);
         assert!(!r.confiavel());
     }
 

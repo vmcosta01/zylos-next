@@ -18,7 +18,7 @@
       "origem": "nao_verificada"
     },
     "anti-slop-filter": {
-      "impressao": "81a62e3584117229d1048254bdf8868d931364e084d53150511939cce1db58aa",
+      "impressao": "fc9c79e4e2231b6c8d88f88e95beea2e50ca0af269c85501b4e06650a2afbf56",
       "origem": "nao_verificada"
     },
     "app-flow-author": {
@@ -54,11 +54,51 @@
       "origem": "nao_verificada"
     },
     "implementation-plan-author": {
-      "impressao": "0de92ad12e15b4869b2ac289b83e4f5194b89bcb54f0878de46da27f418210cf",
+      "impressao": "5ceb33c789959a65e282c07d795050e85f7b5c346c095d47443052f5f0d5df75",
       "origem": "nao_verificada"
     },
     "isolated-audit": {
       "impressao": "0bc9926ef321338f67e41feff073ac5f3a72d83f16274f24bfc65960a281ebed",
+      "origem": "nao_verificada"
+    },
+    "metodo-abrir-pr": {
+      "impressao": "43ffd352b71a7232c368bb3b5f4f6e0a0797eb77197ea17d6d4f418c91c944f1",
+      "origem": "nao_verificada"
+    },
+    "metodo-arena": {
+      "impressao": "b8a1d9caafa57da12a9d1c2a98587d7c5762a0ec13c0559712758d7b30f2775c",
+      "origem": "nao_verificada"
+    },
+    "metodo-bloco-provado": {
+      "impressao": "66e448aece2194eb71f7552a52c5918a76e0e79491852bbafdbaeabf9d8d8ab5",
+      "origem": "nao_verificada"
+    },
+    "metodo-corrigir-defeito": {
+      "impressao": "f35000d483de019a84144d3fbe05a7574369188f84cfe67db55cbf6abc9780b1",
+      "origem": "nao_verificada"
+    },
+    "metodo-entrevistar-desenho": {
+      "impressao": "b607d2613237f78e5fed8fde3e77b2eb7b8f5d7b7cb6c0547b95600bb2f77483",
+      "origem": "nao_verificada"
+    },
+    "metodo-interrogar": {
+      "impressao": "d1c778e4234d17957d3f0a55f03fb14a79870b08dc5cd6eac40d976334f45b6a",
+      "origem": "nao_verificada"
+    },
+    "metodo-principios": {
+      "impressao": "b7ce173003d3d584e35ffa9f1431e2b6dbfd727fd8b60aa83acc58986faf46bc",
+      "origem": "nao_verificada"
+    },
+    "metodo-raio-de-impacto": {
+      "impressao": "34b01c567b887f7e4eeb8aa356ce02da0c1a77d49ec0ce2cffda7e8175cfeaf9",
+      "origem": "nao_verificada"
+    },
+    "metodo-refatorar": {
+      "impressao": "867fd9102562810d3207235f303cc382666652b2abc994dd55d21715680e111f",
+      "origem": "nao_verificada"
+    },
+    "metodo-registro-decisoes": {
+      "impressao": "ae9b32ee3708f537de78f3e06ff00076bf3f4b8759ecf889ee37718b3c759357",
       "origem": "nao_verificada"
     },
     "mordida-protocol": {
@@ -82,7 +122,7 @@
       "origem": "nao_verificada"
     },
     "professional-loop": {
-      "impressao": "a988fa39b89d0a7a4b2c22780636669c2aa813476b644a666d39406d1ef9642f",
+      "impressao": "a6417b89c934a83bd8cfda4975a7c04ae8135f41bc61e75d9f091130883de2b0",
       "origem": "nao_verificada"
     },
     "project-memory-author": {
@@ -94,7 +134,11 @@
       "origem": "nao_verificada"
     },
     "review-prompts": {
-      "impressao": "a4acf5c9c272fc905ac4190974f694d7836a05d78f8d98e725be2a6235089019",
+      "impressao": "a323fa303f4b9fc307b2563961e3325c0cc85cd8fbf96bb28c8a8e74641eb742",
+      "origem": "nao_verificada"
+    },
+    "roteiros-redes-sociais": {
+      "impressao": "8efebcf21797472e7bfef8c396e1515b1c99bcf290eb5425a293a0973dddcedd",
       "origem": "nao_verificada"
     },
     "runbook-builder": {

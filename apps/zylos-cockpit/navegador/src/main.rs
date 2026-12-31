@@ -72,7 +72,7 @@ async fn main() -> Result<()> {
     let chrome = std::env::var("CHROME_BIN").ok().filter(|c| !c.is_empty());
     let s = Sessao::abrir(driver.porta, chrome.as_deref()).await?;
 
-    let resultado = rodar(&s, &site, &gw.url, &saida).await;
+    let resultado = rodar(&s, &site, &gw.url, gw.dados.path(), &saida).await;
     s.fechar().await;
     let abas = resultado?;
 
@@ -115,7 +115,13 @@ fn raiz_do_repo() -> PathBuf {
         .unwrap_or(aqui)
 }
 
-async fn rodar(s: &Sessao, site: &str, gateway: &str, saida: &std::path::Path) -> Result<Vec<Aba>> {
+async fn rodar(
+    s: &Sessao,
+    site: &str,
+    gateway: &str,
+    dados: &std::path::Path,
+    saida: &std::path::Path,
+) -> Result<Vec<Aba>> {
     // Primeira visita: o assistente inicial abre sozinho. Marca como feito e recarrega,
     // como quem já passou por ele.
     // F23.7: tempo até interativo, medido na própria página (`performance.now()` desde a
@@ -314,7 +320,7 @@ async fn rodar(s: &Sessao, site: &str, gateway: &str, saida: &std::path::Path) -
     }
     if filtro.is_none() {
         abas.push(parado(s, gateway).await?);
-        abas.push(jornadas(s, gateway, axe.as_deref(), saida).await?);
+        abas.push(jornadas(s, gateway, dados, axe.as_deref(), saida).await?);
     }
     Ok(abas)
 }
@@ -460,6 +466,7 @@ async fn esperar_texto(s: &Sessao, texto: &str, tempo: Duration) -> Result<()> {
 async fn jornadas(
     s: &Sessao,
     gateway: &str,
+    dados: &std::path::Path,
     axe: Option<&str>,
     saida: &std::path::Path,
 ) -> Result<Aba> {
@@ -499,6 +506,219 @@ async fn jornadas(
     };
     if let Err(e) = pers.await {
         erros.push(format!("personalidades: {e}"));
+    }
+
+    // Caderno (F89.3): escrever uma nota ligada a outra só pelo teclado; o texto chega ao
+    // gateway e a ligação aparece nos dois lados.
+    let caderno = async {
+        let http = reqwest::Client::new();
+        let base = format!("{gateway}/api/v1/cerebro/paginas");
+        http.post(&base)
+            .json(&json!({"titulo": "Reforma do teste"}))
+            .send()
+            .await?
+            .error_for_status()?;
+        abrir_aba(s, "tab-caderno").await?;
+        let botao = "[data-teste='caderno-nova']";
+        s.esperar(botao, Duration::from_secs(10))
+            .await?
+            .clicar()
+            .await?;
+        let texto = "[data-teste='caderno-texto']";
+        s.esperar(texto, Duration::from_secs(10))
+            .await?
+            .escrever("ver [[refor")
+            .await?;
+        s.esperar("[data-teste='caderno-sugestoes']", Duration::from_secs(5))
+            .await?;
+        s.tecla("\u{E007}").await?;
+        s.tecla("!").await?;
+        esperar_texto(s, "Cita: Reforma do teste", Duration::from_secs(10)).await?;
+        let v: Value = http
+            .get(format!("{base}?q=reforma"))
+            .send()
+            .await?
+            .json()
+            .await?;
+        if !v.to_string().contains("ver [[Reforma do teste]]!") {
+            bail!("a nota não chegou ao gateway: {v}");
+        }
+        // F89.8: o mapa mostra as duas ligadas, a busca acha a nota, e as vistas abrem.
+        s.esperar("[data-teste='vista-mapa']", Duration::from_secs(5))
+            .await?
+            .clicar()
+            .await?;
+        s.esperar(
+            "[data-teste='cerebro-mapa'] circle",
+            Duration::from_secs(10),
+        )
+        .await?;
+        s.esperar("[data-teste='vista-busca']", Duration::from_secs(5))
+            .await?
+            .clicar()
+            .await?;
+        s.esperar("[data-teste='cerebro-pergunta']", Duration::from_secs(5))
+            .await?
+            .escrever("reforma do teste\u{E007}")
+            .await?;
+        s.esperar(
+            "[data-teste='cerebro-achados'] details",
+            Duration::from_secs(20),
+        )
+        .await?;
+        s.esperar("[data-teste='vista-mudancas']", Duration::from_secs(5))
+            .await?
+            .clicar()
+            .await?;
+        s.esperar("[data-teste='cerebro-escrita']", Duration::from_secs(5))
+            .await?;
+        s.esperar("[data-teste='vista-notas']", Duration::from_secs(5))
+            .await?
+            .clicar()
+            .await?;
+        s.esperar("[data-teste='caderno-item']", Duration::from_secs(5))
+            .await?;
+        anyhow::Ok(())
+    };
+    if let Err(e) = caderno.await {
+        erros.push(format!("caderno: {e}"));
+    }
+
+    // Página publicada (42.14): abrir o projeto mostra a lista, com o link.
+    let publicada = async {
+        let r = reqwest::Client::new()
+            .post(format!("{gateway}/api/v1/empresas"))
+            .json(&json!({
+                "nome": "projeto-navegador", "missao": "Teste",
+                "cargos": [{"id": "coord", "titulo": "Coordenador", "bot": servidores::BOT_DO_TESTE}],
+            }))
+            .send()
+            .await?;
+        if !r.status().is_success() {
+            bail!("criar o projeto: {}", r.text().await?);
+        }
+        // Só um bot publica: aqui a página vai direto para a pasta do projeto.
+        let pasta = dados.join("empresas/projeto-navegador/artefatos");
+        std::fs::create_dir_all(&pasta)?;
+        std::fs::write(pasta.join("pagina.html"), "<p>oi</p>")?;
+        let ficha = json!({
+            "slug": "pagina", "titulo": "Página do teste", "versao": 1,
+            "publicado_em": "2026-01-01T00:00:00Z",
+        });
+        std::fs::write(pasta.join("pagina.json"), ficha.to_string())?;
+        abrir_aba(s, "tab-empresas").await?;
+        esperar_texto(s, "projeto-navegador", Duration::from_secs(10)).await?;
+        s.script(
+            "[...document.querySelectorAll('.projetos-panel .run-item')]
+                .find(b => b.innerText.includes('projeto-navegador')).click();",
+            vec![],
+        )
+        .await?;
+        s.esperar(
+            ".projeto-artefatos a[href*='/artefatos/pagina']",
+            Duration::from_secs(10),
+        )
+        .await?;
+        anyhow::Ok(())
+    };
+    if let Err(e) = publicada.await {
+        erros.push(format!("página publicada: {e}"));
+    }
+
+    // Janelas nativas (F85.12): abrir, percorrer e fechar só pelo teclado.
+    for (nome, atalho, janela) in [
+        ("paleta", "\u{E009}k", "dialog.cmd-palette-overlay"),
+        ("atalhos", "\u{E009}/", "dialog.atalhos-painel"),
+    ] {
+        if let Err(e) = janela_pelo_teclado(s, atalho, janela).await {
+            erros.push(format!("janela {nome} pelo teclado: {e}"));
+        }
+    }
+
+    // Anexo com a rede caindo no meio (34.17): continua do pedaço que faltou.
+    let anexo = async {
+        abrir_aba(s, "tab-chat").await?;
+        s.esperar("[data-teste=anexar]", Duration::from_secs(10))
+            .await?;
+        s.script(
+            "const original = window.fetch;
+             window.__pedacos = [];
+             window.fetch = (p, o) => {
+                 if (p.method !== 'PATCH') return original(p, o);
+                 window.__pedacos.push(p.headers.get('Upload-Offset'));
+                 return window.__pedacos.length === 2
+                     ? Promise.reject(new TypeError('rede caiu')) : original(p, o);
+             };
+             const d = new DataTransfer();
+             d.items.add(new File([new Uint8Array(2621440).fill(97)], 'queda.txt'));
+             const c = document.querySelector('[data-teste=anexar]');
+             c.files = d.files;
+             c.dispatchEvent(new Event('change', { bubbles: true }));",
+            vec![],
+        )
+        .await?;
+        s.esperar("[data-teste=anexo]", Duration::from_secs(30))
+            .await?;
+        let pedacos = s.script("return window.__pedacos;", vec![]).await?;
+        if pedacos != json!(["0", "1048576", "1048576", "2097152"]) {
+            bail!("não continuou de onde parou: {pedacos}");
+        }
+        let v: Value = reqwest::get(format!("{gateway}/api/v1/files"))
+            .await?
+            .json()
+            .await?;
+        let inteiro = v["files"].as_array().is_some_and(|l| {
+            l.iter().any(|a| {
+                a["name"].as_str().is_some_and(|n| n.contains("queda"))
+                    && a["size_bytes"] == 2621440
+            })
+        });
+        if !inteiro {
+            bail!("o arquivo não chegou inteiro: {v}");
+        }
+        anyhow::Ok(())
+    };
+    if let Err(e) = anexo.await {
+        erros.push(format!("anexo com queda: {e}"));
+    }
+
+    // Sair da conversa antes de o quadro pedido por ela rodar, e rolar a página depois: a
+    // conversa já fechada não pode dar pânico (os erros do console são cobrados no fim).
+    let saida_rapida = async {
+        abrir_aba(s, "tab-goals").await?;
+        s.script(
+            "window.__original = window.requestAnimationFrame;
+             window.__quadros = [];
+             window.requestAnimationFrame = f => window.__quadros.push(f);",
+            vec![],
+        )
+        .await?;
+        let aberta = async {
+            abrir_aba(s, "tab-chat").await?;
+            s.esperar("[data-teste=anexar]", Duration::from_secs(10))
+                .await?;
+            abrir_aba(s, "tab-goals").await
+        }
+        .await;
+        let quadros = s
+            .script(
+                "window.requestAnimationFrame = window.__original;
+                 const quadros = window.__quadros;
+                 quadros.forEach(f => window.requestAnimationFrame(f));
+                 window.dispatchEvent(new Event('scroll'));
+                 return quadros.length;",
+                vec![],
+            )
+            .await?;
+        aberta?;
+        if quadros == json!(0) {
+            bail!("a conversa não pediu quadro nenhum: o teste não prova nada");
+        }
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        anyhow::Ok(())
+    };
+    if let Err(e) = saida_rapida.await {
+        erros.push(format!("sair da conversa: {e}"));
     }
 
     // Aprovação só pelo teclado (F23.6): Tab até "Permitir uma vez" e Enter.
@@ -769,6 +989,60 @@ async fn jornadas(
         erros.push(format!("livro: {e}"));
     }
 
+    // 90.5: Preferências mostra o que vem desligado; ligar vale na reabertura e dá para voltar.
+    let recursos = async {
+        abrir_aba(s, "tab-preferencias").await?;
+        esperar_texto(s, "O que vem desligado", Duration::from_secs(10)).await?;
+        let clicar_e_conferir = |ligado: bool| async move {
+            s.esperar(
+                "[data-teste='recurso-lembranca-botao']:not([disabled])",
+                Duration::from_secs(10),
+            )
+            .await?;
+            s.script(
+                "document.querySelector(\"[data-teste='recurso-lembranca-botao']\").click();",
+                vec![],
+            )
+            .await?;
+            let fim = std::time::Instant::now() + Duration::from_secs(10);
+            loop {
+                let aviso = s
+                    .script(
+                        "return !!document.querySelector(\"[data-teste='recurso-lembranca-reabrir']\");",
+                        vec![],
+                    )
+                    .await?;
+                if aviso == json!(ligado) {
+                    break;
+                }
+                if std::time::Instant::now() >= fim {
+                    bail!("o aviso de reabrir não acompanhou o botão (ligado: {ligado})");
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            let lista: Value = reqwest::Client::new()
+                .get(format!("{gateway}/api/v1/recursos"))
+                .send()
+                .await?
+                .error_for_status()?
+                .json()
+                .await?;
+            let guardado = lista["recursos"]
+                .as_array()
+                .and_then(|r| r.iter().find(|r| r["id"] == "lembranca"))
+                .map(|r| r["ligado_depois"].clone());
+            if guardado != Some(json!(ligado)) {
+                bail!("o servidor guardou {guardado:?}, e não {ligado}");
+            }
+            Ok::<(), anyhow::Error>(())
+        };
+        clicar_e_conferir(true).await?;
+        clicar_e_conferir(false).await
+    };
+    if let Err(e) = recursos.await {
+        erros.push(format!("recursos: {e}"));
+    }
+
     // F23.8: trocar para inglês em Preferências recarrega a tela em inglês (módulo principal
     // e o `extras`), e voltar deixa tudo em português de novo.
     let idioma = async {
@@ -811,8 +1085,15 @@ async fn jornadas(
         trocar("en-US").await?;
         abrir_aba(s, "tab-preferencias").await?;
         esperar_texto(s, "Language", Duration::from_secs(10)).await?;
+        esperar_texto(s, "Why it is off", Duration::from_secs(10)).await?;
         abrir_aba(s, "tab-goals").await?;
         esperar_texto(s, "Create goal", Duration::from_secs(10)).await?;
+        abrir_aba(s, "tab-caderno").await?;
+        s.esperar("[data-teste='vista-mudancas']", Duration::from_secs(10))
+            .await?
+            .clicar()
+            .await?;
+        esperar_texto(s, "What changed this week", Duration::from_secs(10)).await?;
         trocar("pt-BR").await?;
         abrir_aba(s, "tab-goals").await?;
         esperar_texto(s, "Criar meta", Duration::from_secs(10)).await?;
@@ -822,41 +1103,80 @@ async fn jornadas(
         erros.push(format!("idioma: {e}"));
     }
 
+    // F34.12 e F34.13: criar um gatilho e medir a velocidade, em Preferências.
+    let gatilhos = async {
+        // Escreve num campo como a pessoa: o valor e o aviso que a tela escuta.
+        let preencher = |teste: &'static str, valor: &'static str| async move {
+            let css = format!("[data-teste='{teste}']");
+            s.esperar(&css, Duration::from_secs(10)).await?;
+            s.script(
+                "const c = document.querySelector(arguments[0]); c.value = arguments[1];
+                 c.dispatchEvent(new Event(c.tagName === 'SELECT' ? 'change' : 'input', {bubbles: true}));",
+                vec![json!(css), json!(valor)],
+            )
+            .await
+        };
+        let clicar = |teste: &'static str| async move {
+            let css = format!("[data-teste='{teste}']");
+            s.esperar(&css, Duration::from_secs(10)).await?;
+            s.script(
+                "document.querySelector(arguments[0]).click();",
+                vec![json!(css)],
+            )
+            .await
+        };
+        abrir_aba(s, "tab-preferencias").await?;
+        clicar("gatilho-novo").await?;
+        preencher("gatilho-id", "ronda").await?;
+        preencher("gatilho-tipo", "horario").await?;
+        preencher("gatilho-dias", "*").await?;
+        preencher("gatilho-hora", "08:30").await?;
+        // A lista de bots chega depois do formulário.
+        let opcao = format!(
+            "[data-teste='gatilho-bot'] option[value='{}']",
+            servidores::BOT_DO_TESTE
+        );
+        s.esperar(&opcao, Duration::from_secs(10)).await?;
+        preencher("gatilho-bot", servidores::BOT_DO_TESTE).await?;
+        preencher("gatilho-prompt", "Resuma o que mudou").await?;
+        let rolar = "document.querySelector('[data-teste=\"config-gatilhos\"]').scrollIntoView();";
+        s.script(rolar, vec![]).await?;
+        let _ = std::fs::write(
+            saida.join("gatilho-novo.png"),
+            s.tela().await.unwrap_or_default(),
+        );
+        clicar("gatilho-salvar").await?;
+        s.esperar("[data-teste='gatilho-cartao']", Duration::from_secs(10))
+            .await?;
+        esperar_texto(s, "todo dia às 08:30", Duration::from_secs(5)).await?;
+        esperar_texto(s, "Próxima vez:", Duration::from_secs(5)).await?;
+        let _ = std::fs::write(
+            saida.join("gatilhos.png"),
+            s.tela().await.unwrap_or_default(),
+        );
+        clicar("desempenho-medir").await?;
+        s.esperar("[data-teste='desempenho-tecla']", Duration::from_secs(20))
+            .await?;
+        let rolar = "const d = document.querySelector('[data-teste=\"config-desempenho\"]'); d.scrollIntoView();
+                     return d.innerText;";
+        println!("{}", s.script(rolar, vec![]).await?.as_str().unwrap_or(""));
+        let _ = std::fs::write(
+            saida.join("desempenho.png"),
+            s.tela().await.unwrap_or_default(),
+        );
+        Ok::<(), anyhow::Error>(())
+    };
+    if let Err(e) = gatilhos.await {
+        erros.push(format!("gatilhos: {e}"));
+    }
+
     // F62.6: conversa longa. Com centenas de mensagens o chat desenha só a janela visível
     // (mais uma folga), segura a posição de quem rolou para cima e segue o fim de quem está
     // no fim.
     let longa = async {
         const TOTAL: usize = 300;
         let http = reqwest::Client::new();
-        let bot = servidores::BOT_DO_TESTE;
-        let lista: Value = http
-            .get(format!("{gateway}/api/v1/threads?space=geral"))
-            .send()
-            .await?
-            .error_for_status()?
-            .json()
-            .await?;
-        // A tela abre a thread mais antiga do (Space, bot): usa essa, se já existe.
-        let existente = lista["threads"].as_array().and_then(|ts| {
-            ts.iter()
-                .filter(|t| t["space_id"] == "geral" && t["bot_id"] == bot)
-                .min_by_key(|t| t["position"].as_i64().unwrap_or(i64::MAX))
-                .and_then(|t| t["id"].as_str().map(str::to_string))
-        });
-        let thread = match existente {
-            Some(id) => id,
-            None => http
-                .post(format!("{gateway}/api/v1/threads"))
-                .json(&json!({"name": "Conversa longa", "bot_id": bot, "space_id": "geral"}))
-                .send()
-                .await?
-                .error_for_status()?
-                .json::<Value>()
-                .await?["id"]
-                .as_str()
-                .context("a thread nova não voltou o id")?
-                .to_string(),
-        };
+        let thread = conversa_do_teste(&http, gateway).await?;
         for i in 0..TOTAL {
             let (papel, linhas) = if i % 2 == 0 {
                 ("user", 1)
@@ -966,6 +1286,20 @@ async fn jornadas(
             }
             tokio::time::sleep(Duration::from_millis(150)).await;
         }
+        // Rola e troca de aba no mesmo instante: o navegador só avisa da rolagem no quadro
+        // seguinte, com o Chat já desmontado. Um erro aqui aparece no console, no fim.
+        s.script(
+            &format!(
+                "{ROLADOR} r.scrollTop = 0; document.querySelector('.sidebar-item.tab-goals').click();"
+            ),
+            vec![],
+        )
+        .await?;
+        s.esperar(".sidebar-item.tab-goals.active", Duration::from_secs(5))
+            .await?;
+        esperar_painel(s).await?;
+        abrir_aba(s, "tab-chat").await?;
+        esperar_texto(s, &ultima, Duration::from_secs(15)).await?;
         // Clicar num agente da barra com o Chat já aberto não remonta o painel: remontado, ele
         // perdia a conversa e a tela congelava.
         s.script(
@@ -994,6 +1328,50 @@ async fn jornadas(
         erros.push(format!("conversa longa: {e}"));
     }
 
+    s.cdp(
+        "Emulation.setDeviceMetricsOverride",
+        json!({"width": 390, "height": 800, "deviceScaleFactor": 1, "mobile": true}),
+    )
+    .await?;
+    let menu = menu_do_celular(s).await;
+    s.cdp("Emulation.clearDeviceMetricsOverride", json!({}))
+        .await?;
+    if let Err(e) = menu {
+        erros.push(format!("menu do celular: {e}"));
+    }
+
+    if let Err(e) = tela_viva(s, gateway, saida).await {
+        erros.push(format!("tela viva: {e}"));
+    }
+    if let Err(e) = conversa_continuada(s, gateway, saida).await {
+        erros.push(format!("conversa continuada: {e}"));
+    }
+
+    // Projeto novo pelo formulário (31.13) e as abas dele (31.10, 31.11). Fica no fim porque
+    // instala bots, e as jornadas do chat contam com um bot só.
+    let projeto_novo = async {
+        abrir_aba(s, "tab-empresas").await?;
+        clicar_botao(s, "Novo projeto").await?;
+        s.esperar(".projeto-novo [name='titulo']", Duration::from_secs(10))
+            .await?
+            .escrever("Projeto do formulário")
+            .await?;
+        s.achar(".projeto-novo [name='objetivo']")
+            .await?
+            .escrever("Teste")
+            .await?;
+        clicar_botao(s, "Criar projeto").await?;
+        s.esperar(".projeto-abas", Duration::from_secs(20)).await?;
+        clicar_botao(s, "Biblioteca").await?;
+        esperar_texto(s, "Nenhum arquivo ainda", Duration::from_secs(10)).await?;
+        clicar_botao(s, "Agendadas").await?;
+        esperar_texto(s, "Nada agendado", Duration::from_secs(10)).await?;
+        anyhow::Ok(())
+    };
+    if let Err(e) = projeto_novo.await {
+        erros.push(format!("projeto novo: {e}"));
+    }
+
     let console = s.log("browser").await?;
     let rede = requisicoes(&s.log("performance").await?, gateway);
     Ok(Aba {
@@ -1005,6 +1383,312 @@ async fn jornadas(
         tempo_ms: 0,
         texto: String::new(),
     })
+}
+
+/// A conversa que o chat abre com o bot do teste, criada se ainda não existe.
+async fn conversa_do_teste(http: &reqwest::Client, gateway: &str) -> Result<String> {
+    let bot = servidores::BOT_DO_TESTE;
+    let lista: Value = http
+        .get(format!("{gateway}/api/v1/threads?space=geral"))
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+    // A tela abre a thread mais antiga do (Space, bot): usa essa, se já existe.
+    let existente = lista["threads"].as_array().and_then(|ts| {
+        ts.iter()
+            .filter(|t| t["space_id"] == "geral" && t["bot_id"] == bot)
+            .min_by_key(|t| t["position"].as_i64().unwrap_or(i64::MAX))
+            .and_then(|t| t["id"].as_str().map(str::to_string))
+    });
+    Ok(match existente {
+        Some(id) => id,
+        None => http
+            .post(format!("{gateway}/api/v1/threads"))
+            .json(&json!({"name": "Conversa longa", "bot_id": bot, "space_id": "geral"}))
+            .send()
+            .await?
+            .error_for_status()?
+            .json::<Value>()
+            .await?["id"]
+            .as_str()
+            .context("a thread nova não voltou o id")?
+            .to_string(),
+    })
+}
+
+/// A conversa nova herda o resumo da anterior: `/continuar` troca de conversa e o bot
+/// recebe o resumo com a primeira mensagem (C10); "Nova conversa" troca sem herdar.
+async fn conversa_continuada(s: &Sessao, gateway: &str, saida: &std::path::Path) -> Result<()> {
+    let http = reqwest::Client::new();
+    let antiga = conversa_do_teste(&http, gateway).await?;
+    abrir_aba(s, "tab-chat").await?;
+    esperar_texto(s, "Explique esta conta", Duration::from_secs(10)).await?;
+    // Enquanto o bot responde à jornada anterior, o campo fica desativado.
+    s.esperar(
+        "#main-content textarea.chat2-texto:not(:disabled)",
+        Duration::from_secs(30),
+    )
+    .await?
+    .escrever("/continuar\u{E007}")
+    .await?;
+    esperar_texto(
+        s,
+        "vai receber o resumo da anterior",
+        Duration::from_secs(10),
+    )
+    .await?;
+    std::fs::write(saida.join("conversa-continuada.png"), s.tela().await?)?;
+    let fim = Instant::now() + Duration::from_secs(10);
+    loop {
+        let sumiu = s
+            .script(
+                "const m = document.querySelector('#main-content'); return !!m && !m.innerText.includes(arguments[0]);",
+                vec![json!("Explique esta conta")],
+            )
+            .await
+            .ok()
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        if sumiu {
+            break;
+        }
+        if Instant::now() >= fim {
+            bail!("a conversa antiga ainda está na tela");
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    let nova = loop {
+        let id = conversa_do_teste(&http, gateway).await?;
+        if id != antiga {
+            break id;
+        }
+        if Instant::now() >= fim {
+            bail!("a conversa não mudou de id: ainda é {antiga}");
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    };
+    // Enquanto o bot responde à jornada anterior, o campo fica desativado.
+    s.esperar(
+        "#main-content textarea.chat2-texto:not(:disabled)",
+        Duration::from_secs(30),
+    )
+    .await?
+    .escrever("e o dobro disso?\u{E007}")
+    .await?;
+    let fim = Instant::now() + Duration::from_secs(20);
+    let execucao = loop {
+        let lista: Value = http
+            .get(format!("{gateway}/api/v1/execucoes"))
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
+        let achada = lista["execucoes"].as_array().and_then(|es| {
+            es.iter()
+                .find(|e| e["tarefa"] == "e o dobro disso?")
+                .and_then(|e| e["id"].as_str().map(str::to_string))
+        });
+        if let Some(id) = achada {
+            break id;
+        }
+        if Instant::now() >= fim {
+            bail!("a primeira mensagem da conversa nova não virou execução: {lista}");
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    };
+    let detalhe = loop {
+        let detalhe: Value = http
+            .get(format!("{gateway}/api/v1/execucoes/{execucao}"))
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
+        if detalhe["estado"] == "concluida" {
+            break detalhe;
+        }
+        if Instant::now() >= fim {
+            bail!("a execução {execucao} não concluiu: {detalhe}");
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    };
+    let recuperacao = &detalhe["recuperacao"];
+    let herdou = recuperacao["texto"]
+        .as_str()
+        .is_some_and(|t| t.contains("Explique esta conta"));
+    if recuperacao["situacao"] != "recuperado" || !herdou {
+        bail!("a conversa nova não recebeu o resumo: {recuperacao}");
+    }
+    let fim = Instant::now() + Duration::from_secs(15);
+    loop {
+        s.script("document.querySelector('.lat-nova')?.click();", vec![])
+            .await?;
+        let id = conversa_do_teste(&http, gateway).await?;
+        if id != nova {
+            return Ok(());
+        }
+        if Instant::now() >= fim {
+            bail!("o botão Nova conversa não trocou de conversa: ainda é {nova}");
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+}
+
+/// F85.8: a resposta do bot traz uma tela. Ela pergunta à ferramenta do bot, refaz a pergunta
+/// quando a pessoa digita, sem tirar o foco do campo, e o botão fala com o bot pela pessoa.
+async fn tela_viva(s: &Sessao, gateway: &str, saida: &std::path::Path) -> Result<()> {
+    const TELA: &str = r#"Aqui está a conta.
+
+```openui
+root = Tela([Campo("a", "Primeiro número", "numero", $a), Numero("Vezes três", conta.dados.valor), Tabela([Coluna("Errada", conta.linhas.nome)]), Botao("Explicar", @ToAssistant("Explique esta conta"))], "Conta viva")
+$a = 4
+conta = Query("matematica.calcular", {expressao: "3*" + $a})
+linha estragada = = (
+```"#;
+    let http = reqwest::Client::new();
+    let thread = conversa_do_teste(&http, gateway).await?;
+    http.post(format!("{gateway}/api/v1/threads/{thread}/messages"))
+        .json(&json!({"role": "assistant", "content": TELA}))
+        .send()
+        .await?
+        .error_for_status()?;
+    s.script("location.reload();", vec![]).await?;
+    esperar_painel(s).await?;
+    abrir_aba(s, "tab-chat").await?;
+    let numero = |certo: &'static str| async move {
+        let fim = Instant::now() + Duration::from_secs(10);
+        loop {
+            let v = s
+                .script(
+                    "return document.querySelector('.tela-viva .tela-numero strong')?.innerText;",
+                    vec![],
+                )
+                .await?;
+            if v == json!(certo) {
+                return anyhow::Ok(());
+            }
+            if Instant::now() >= fim {
+                bail!("a conta mostrou {v}, e o certo é {certo}");
+            }
+            tokio::time::sleep(Duration::from_millis(150)).await;
+        }
+    };
+    numero("12").await?;
+    s.script(
+        "window.__campo = document.querySelector('.tela-viva input');
+         window.__campo.focus(); window.__campo.select();",
+        vec![],
+    )
+    .await?;
+    for t in ["1", "5"] {
+        s.tecla(t).await?;
+    }
+    numero("45").await?;
+    let campo = s
+        .script(
+            "const c = document.activeElement; return [c === window.__campo, c.value];",
+            vec![],
+        )
+        .await?;
+    if campo != json!([true, "15"]) {
+        bail!("digitar trocou o campo ou tirou o foco dele: {campo}");
+    }
+    // Defeito 244: a coluna lê um campo que a conta não devolve, e a tela diz isso.
+    esperar_texto(s, "não trouxe o campo `linhas`", Duration::from_secs(5)).await?;
+    std::fs::write(saida.join("tela-viva.png"), s.tela().await?)?;
+    clicar_botao(s, "Explicar").await?;
+    esperar_texto(s, "Explique esta conta", Duration::from_secs(10)).await?;
+    // A mensagem nova redesenha a conversa: a tela é a mesma, com o que a pessoa preencheu.
+    let campo = s
+        .script(
+            "return [window.__campo.isConnected, window.__campo.value];",
+            vec![],
+        )
+        .await?;
+    if campo != json!([true, "15"]) {
+        bail!("a mensagem nova trocou a tela ou apagou o campo: {campo}");
+    }
+    // Enquanto o bot responde à mensagem de cima, a conversa não aceita outra.
+    let fim = Instant::now() + Duration::from_secs(30);
+    loop {
+        clicar_botao(s, "Pedir ao bot para corrigir").await?;
+        match esperar_texto(s, "`linhas` (conta)", Duration::from_secs(2)).await {
+            Err(_) if Instant::now() < fim => {}
+            r => break r?,
+        }
+    }
+    Ok(())
+}
+
+/// F85.12: na tela estreita o menu abre pelo teclado, e o Esc fecha e devolve o foco ao botão.
+async fn menu_do_celular(s: &Sessao) -> Result<()> {
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    s.script(
+        "document.querySelector('[popovertarget=lateral]').focus();",
+        vec![],
+    )
+    .await?;
+    let aberto = "return document.querySelector('#lateral').matches(':popover-open');";
+    s.tecla("\u{E007}").await?;
+    if s.script(aberto, vec![]).await? != json!(true) {
+        bail!("o Enter no botão não abriu o menu");
+    }
+    s.tecla("\u{E004}").await?;
+    let dentro = "return document.querySelector('#lateral').contains(document.activeElement);";
+    if s.script(dentro, vec![]).await? != json!(true) {
+        bail!("o Tab não entrou no menu");
+    }
+    s.tecla("\u{E00C}").await?;
+    let voltou = "return !document.querySelector('#lateral').matches(':popover-open')
+        && document.activeElement.matches('[popovertarget=lateral]');";
+    if s.script(voltou, vec![]).await? != json!(true) {
+        bail!("o Esc não fechou o menu ou o foco não voltou ao botão");
+    }
+    Ok(())
+}
+
+/// Abre a janela pelo atalho com o foco num botão, anda com Tab, fecha com Esc e confere que o
+/// foco nunca foi para a página de trás e voltou ao botão de origem.
+async fn janela_pelo_teclado(s: &Sessao, atalho: &str, janela: &str) -> Result<()> {
+    s.script(
+        "document.querySelector('.collapsible-sidebar button').focus();
+         window.__origem = document.activeElement;",
+        vec![],
+    )
+    .await?;
+    s.tecla(atalho).await?;
+    s.esperar(&format!("{janela}[open]"), Duration::from_secs(5))
+        .await?;
+    for passo in 0..12 {
+        // Passado o último botão, o foco sai para o navegador (`body`) e volta para a janela.
+        let preso = s
+            .script(
+                "const f = document.activeElement;
+                 return (arguments[1] > 0 && f === document.body)
+                    || document.querySelector(arguments[0]).contains(f);",
+                vec![json!(janela), json!(passo)],
+            )
+            .await?;
+        if preso != json!(true) {
+            bail!("com {passo} Tab o foco foi para fora da janela");
+        }
+        s.tecla("\u{E004}").await?;
+    }
+    s.tecla("\u{E00C}").await?;
+    let fechou = s
+        .script(
+            "return !document.querySelector(arguments[0]).open
+                && document.activeElement === window.__origem;",
+            vec![json!(janela)],
+        )
+        .await?;
+    if fechou != json!(true) {
+        bail!("o Esc não fechou a janela ou o foco não voltou ao botão de origem");
+    }
+    Ok(())
 }
 
 /// Clica no botão com este texto exato dentro do conteúdo principal.

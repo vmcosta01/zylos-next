@@ -110,6 +110,7 @@ As peças centrais:
 | `zylos-pensar` | Conversa, bots (`[aprovacao]`, `[egress]`), fichas de provedores, línguas `openai_chat`/`anthropic_messages`, descoberta de provedores locais |
 | `zylos-ferramentas` | Registro de ferramentas com `Perfil` (efeito, se envia dados para fora); `codigo.*`, `computador.*`, web, navegador, memória, documentos, MCP |
 | `zylos-egress` | Varredura de segredos/chaves/dados pessoais nos argumentos; detector de injeção no resultado (`injecao.rs`, limiar de pontos) |
+| `zylos-ponte` | Pontes para programas sem API (F73): autorização, mapa com provas, contrato, consulta e gravação só pelo caminho observado; lê os bancos por `zylos-bancos-locais` |
 | `zylos-evidence-ledger` | Livro append-only, entradas Ed25519 encadeadas por hash, raiz Merkle, persistência SQLite |
 | `zylos-approval` | Tipo canônico de aprovação (ADR-014): store SQLite, `politica` (hash de equivalência, níveis, tri-estado), `regras` |
 | `zylos-sandbox` | Trait `Executor`; `executor_conteiner` (Docker/Podman), `executor_wasm` (wasmtime 36, Python 3.12 WASI e QuickJS), `executor_wsl` |
@@ -129,8 +130,8 @@ hoje em [arquivo/README.md](arquivo/README.md)):
   `zylos-router`, `zylos-soar`, `zylos-spaces`, `zylos-task-durability`, `zylos-templates`,
   `zylos-triage`. Também 7 módulos
   simulados sem uso de `zylos-browser` e `zylos-sandbox` (em `arquivo/modulos/`).
-- **Reservados**, ainda no workspace e sem dono, com tarefa que vai ligá-los (2): `zylos-mobile`
-  (25.3 e F29), `zylos-visual-qa` (F39.102).
+- **Reservados**, ainda no workspace e sem dono, com tarefa que vai ligá-lo (1): `zylos-mobile`
+  (25.3 e F29).
 - **Apagado** na F27.7: `zylos-hermes-adapter` (o perfil Hermes vive no servidor MCP do gateway,
   sobre o `zylos-mcp-servidor`).
 - `zylos-independent-verifier` tem dono: é o binário `zylos-verificar` (14.10).

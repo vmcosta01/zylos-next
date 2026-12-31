@@ -44,14 +44,20 @@ pub fn teto(nome: &str) -> Option<Gravidade> {
     }
 }
 
-/// Rebaixa ao teto da lente todo achado acima dele. Sem lente ou sem teto, nada muda.
-pub fn aplicar_teto(nome: Option<&str>, achados: &mut [Achado]) {
+/// Rebaixa ao teto da lente todo achado acima dele. Sem lente ou sem teto, nada muda. Devolve,
+/// como o revisor escreveu, os que deixaram de impedir o PR.
+pub fn aplicar_teto(nome: Option<&str>, achados: &mut [Achado]) -> Vec<Achado> {
     let Some(teto) = nome.and_then(teto) else {
-        return;
+        return Vec::new();
     };
+    let mut soltos = Vec::new();
     for a in achados.iter_mut().filter(|a| a.gravidade > teto) {
+        if teto < Gravidade::Maior {
+            soltos.push(a.clone());
+        }
         a.gravidade = teto;
     }
+    soltos
 }
 
 #[cfg(test)]

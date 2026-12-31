@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <title>Formulário 9</title>
+</head>
+<body>
+    <form method="post" action="/recebido-9">
+        <label for="comarca">Comarca</label>
+        <input id="comarca" name="comarca" type="text">
+        <button type="submit">Enviar formulário</button>
+    </form>
+    <script>
+        document.getElementById('comarca').addEventListener('change', function (evento) {
+            setTimeout(function () {
+                evento.target.value = 'Vitória';
+            }, 100);
+        });
+    </script>
+</body>
+</html>

@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::desfecho::{Desfecho, ErroDesfecho, EstadoDetector, Sonda, Veredito, REPETICOES_PADRAO};
 use anyhow::{bail, Context as AnyhowContext};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -177,7 +178,11 @@ impl ContadorQuedas {
 
     /// Registra uma nova queda e retorna quantas ocorreram na janela.
     fn registrar(&mut self) -> u32 {
-        let agora = Instant::now();
+        self.registrar_em(Instant::now())
+    }
+
+    /// Registra uma queda em `agora` e retorna quantas ocorreram na janela.
+    fn registrar_em(&mut self, agora: Instant) -> u32 {
         self.instants.push_back(agora);
         self.limpar(agora);
         self.instants.len() as u32
@@ -417,7 +422,10 @@ pub async fn rodar(
             })
             .await;
             remover_anuncio_se_nosso(&cfg.arquivo_anuncio, None).await;
-            bail!("{msg}");
+            return Err(anyhow::Error::new(ErroDesfecho::novo(
+                Desfecho::TentativasEsgotadas,
+                msg,
+            )));
         }
         let espera = escolher_espera(&cfg.esperas, quedas_seguidas);
         info!("reiniciando o gateway em {} ms", espera.as_millis());
@@ -592,6 +600,9 @@ async fn vigiar_gateway(
     );
     let mut falhas: u32 = 0;
     let mut ocupado_logado = false;
+    // Fora da prova: a prova é o /health do gateway, e gravar o estado não a muda.
+    let caminho_detector = cfg.dados.join("detector-gateway.json");
+    let mut detector = EstadoDetector::ler_de(&caminho_detector, &gw.pid.to_string());
     let mut relogio = tokio::time::interval(cfg.intervalo_saude);
     relogio.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     relogio.tick().await;
@@ -610,7 +621,14 @@ async fn vigiar_gateway(
                 if r.is_err() || pediram_parar(parar) { return Fim::Parar; }
             }
             _ = relogio.tick() => {
-                match classificar_saude(&http.get(&url).send().await) {
+                let resposta = http.get(&url).send().await;
+                let saude = classificar_saude(&resposta);
+                let sonda = sonda_do_health(resposta).await;
+                let veredito = detector.observar(&sonda, REPETICOES_PADRAO);
+                if let Err(e) = detector.gravar(&caminho_detector) {
+                    warn!("não gravei o estado do detector de travado: {e}");
+                }
+                match saude {
                     Saude::Ok => {
                         falhas = 0;
                         ocupado_logado = false;
@@ -636,10 +654,20 @@ async fn vigiar_gateway(
                     }
                     Saude::Falhou => {
                         falhas += 1;
-                        if falhas >= 3 {
+                        if let (Veredito::Travado, Sonda::Violacao { evidencia }) =
+                            (veredito, &sonda)
+                        {
                             let _ = gw.filho.kill().await;
                             return Fim::Queda(format!(
-                                "o gateway (pid {}) não respondeu ao health {falhas} vezes seguidas; matei",
+                                "o gateway (pid {}) travou: respondeu {REPETICOES_PADRAO} vezes \
+                                 seguidas o mesmo erro ({evidencia}); matei",
+                                gw.pid
+                            ));
+                        }
+                        if falhas >= limite_de_falhas(&sonda) {
+                            let _ = gw.filho.kill().await;
+                            return Fim::Queda(format!(
+                                "o gateway (pid {}) respondeu com erro ou não respondeu ao health {falhas} vezes seguidas; matei",
                                 gw.pid
                             ));
                         }
@@ -654,6 +682,38 @@ async fn vigiar_gateway(
             }
         }
     }
+}
+
+/// Quantas falhas seguidas derrubam o gateway. Erro que muda a cada resposta é sinal de que
+/// ele ainda trabalha, então ganha o triplo da paciência, mas não a vida toda.
+fn limite_de_falhas(sonda: &Sonda) -> u32 {
+    match sonda {
+        Sonda::Violacao { .. } => 3 * REPETICOES_PADRAO,
+        _ => 3,
+    }
+}
+
+/// O que o health disse, para o detector (71.10): resposta com status de erro é defeito com
+/// prova; prazo estourado ou porta fechada é sonda que falhou, e não prova travamento.
+async fn sonda_do_health(r: Result<reqwest::Response, reqwest::Error>) -> Sonda {
+    match r {
+        Ok(resp) if resp.status().is_success() => Sonda::Livre,
+        Ok(resp) => {
+            let status = resp.status().as_u16();
+            let corpo = resp.text().await.unwrap_or_default();
+            Sonda::Violacao {
+                evidencia: format!("HTTP {status}: {}", inicio_do_corpo(&corpo)),
+            }
+        }
+        Err(e) => Sonda::SemResposta {
+            motivo: e.to_string(),
+        },
+    }
+}
+
+/// Os primeiros 200 caracteres do corpo: bastam para a impressão e não enchem o log.
+fn inicio_do_corpo(texto: &str) -> String {
+    texto.chars().take(200).collect()
 }
 
 /// `POST /api/v1/sistema/encerrar` (F18.7), espera sair; passou do prazo, mata.
@@ -937,14 +997,30 @@ async fn recolher_gateway_orfao(caminho: &Path) {
         return;
     };
     let pid = assinatura.pid;
-    let r =
-        tokio::task::spawn_blocking(move || crate::processo::encerrar_se_mesmo(&assinatura)).await;
+    let r = tokio::task::spawn_blocking(move || {
+        let antes = crate::processo::situacao(&assinatura);
+        let resultado = crate::processo::encerrar_se_mesmo(&assinatura);
+        (antes, resultado)
+    })
+    .await;
     match r {
-        Ok(crate::processo::ResultadoSinal::Encerrado) => {
-            info!("gateway órfão de um daemon anterior encerrado (pid {pid})")
+        Ok((antes, crate::processo::ResultadoSinal::Encerrado)) => {
+            if matches!(antes, Some(crate::processo::Situacao::Pausado)) {
+                info!("gateway órfão pausado de um daemon anterior encerrado (pid {pid})")
+            } else {
+                info!("gateway órfão de um daemon anterior encerrado (pid {pid})")
+            }
         }
-        Ok(crate::processo::ResultadoSinal::JaAusente) => {}
-        Ok(crate::processo::ResultadoSinal::Recusado { motivo }) => warn!("{motivo}"),
+        Ok((antes, crate::processo::ResultadoSinal::JaAusente)) => match antes {
+            Some(crate::processo::Situacao::Terminado) => {
+                info!("gateway anterior já tinha terminado (pid {pid})")
+            }
+            Some(crate::processo::Situacao::Substituido) => {
+                info!("o PID {pid} agora é de outro processo; não mexi nele")
+            }
+            _ => {}
+        },
+        Ok((_, crate::processo::ResultadoSinal::Recusado { motivo })) => warn!("{motivo}"),
         Err(e) => warn!("não deu para conferir o gateway anterior (pid {pid}): {e}"),
     }
 }
@@ -1188,6 +1264,10 @@ mod tests {
 
         let res = rodar(cfg.clone(), estado.clone(), rx).await;
         assert!(res.is_err(), "deve falhar após exceder limite");
+        assert_eq!(
+            Desfecho::de_erro(res.as_ref().unwrap_err()),
+            Desfecho::TentativasEsgotadas
+        );
 
         let est = estado.read().await;
         assert_eq!(est.situacao, Situacao::Falhou);
@@ -1386,6 +1466,25 @@ mod tests {
         std::thread::sleep(Duration::from_millis(250));
         assert_eq!(c.registrar(), 1); // antiga saiu
         assert_eq!(c.quantidade(), 1);
+    }
+
+    #[test]
+    fn contador_quedas_sorteado() {
+        zylos_relogio::semente::para_cada(200, |_, g| {
+            let mut c = ContadorQuedas::novo(Duration::from_secs(60));
+            let mut agora = Instant::now();
+            let mut instantes: Vec<Instant> = Vec::new();
+            let n = g.ate(41);
+            for _ in 0..n {
+                agora += Duration::from_secs(g.ate(91));
+                instantes.push(agora);
+                let esperado = instantes
+                    .iter()
+                    .filter(|i| agora.duration_since(**i) <= Duration::from_secs(60))
+                    .count() as u32;
+                assert_eq!(c.registrar_em(agora), esperado);
+            }
+        });
     }
 
     #[test]

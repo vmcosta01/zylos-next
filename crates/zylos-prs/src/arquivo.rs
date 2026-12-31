@@ -51,9 +51,25 @@ pub fn ler(pasta: &Path) -> Result<ConfigArquivo, String> {
     serde_json::from_str(&texto).map_err(|e| format!("config.json inválido: {e}"))
 }
 
-/// O token do GitHub: `ZYLOS_GITHUB_TOKEN` ou `GITHUB_TOKEN` (vazio não conta).
+/// O acesso ao GitHub só da fila de PRs e da trilha D (defeito 107). As ferramentas dos agentes
+/// usam `ZYLOS_GITHUB_TOKEN` e não leem esta; o gateway a apaga do ambiente ao subir.
+pub const VAR_ACESSO_PROPRIO: &str = "ZYLOS_PRS_GITHUB_TOKEN";
+
+/// O token de [`VAR_ACESSO_PROPRIO`] (vazio não conta).
+pub fn acesso_proprio(ambiente: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+    primeiro(ambiente, &[VAR_ACESSO_PROPRIO])
+}
+
+/// O token do GitHub: [`VAR_ACESSO_PROPRIO`], `ZYLOS_GITHUB_TOKEN` ou `GITHUB_TOKEN`.
 pub fn token(ambiente: &dyn Fn(&str) -> Option<String>) -> Option<String> {
-    ["ZYLOS_GITHUB_TOKEN", "GITHUB_TOKEN"]
+    primeiro(
+        ambiente,
+        &[VAR_ACESSO_PROPRIO, "ZYLOS_GITHUB_TOKEN", "GITHUB_TOKEN"],
+    )
+}
+
+fn primeiro(ambiente: &dyn Fn(&str) -> Option<String>, nomes: &[&str]) -> Option<String> {
+    nomes
         .iter()
         .filter_map(|k| ambiente(k))
         .map(|t| t.trim().to_string())
@@ -73,6 +89,16 @@ pub fn montar(c: &ConfigArquivo, pasta: &Path, token: &str) -> Result<(Github, G
     git.tempo_limite = Duration::from_secs(c.tempo_limite_min.max(1) * 60);
     git.segredos = vec![token.to_string()];
     git.higiene_aceitos = c.higiene_aceitos.clone();
+    let arquivo_concessoes = pasta.join(crate::concessao::ARQUIVO);
+    // Erro ao olhar o arquivo não pode virar "sem exigência".
+    let exige = arquivo_concessoes
+        .try_exists()
+        .map_err(|e| format!("{}: {e}", arquivo_concessoes.display()))?;
+    if exige {
+        git.concessoes = Some(std::sync::Arc::new(crate::concessao::Concessoes::carregar(
+            &arquivo_concessoes,
+        )?));
+    }
     Ok((forja, git))
 }
 
@@ -93,6 +119,36 @@ mod tests {
         assert_eq!(c.fila.tamanho_lote, 5);
         let (_, git) = montar(&c, d.path(), "tok").unwrap();
         assert_eq!(git.segredos, vec!["tok".to_string()]);
+    }
+
+    #[test]
+    fn montar_com_arquivo_de_concessoes_liga_a_exigencia() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("config.json"), MINIMA).unwrap();
+        let c = ler(d.path()).unwrap();
+        let (_, git) = montar(&c, d.path(), "tok").unwrap();
+        assert!(git.concessoes.is_none());
+        std::fs::write(
+            d.path().join(crate::concessao::ARQUIVO),
+            r#"[{"id":"c1-1","prefixos":["zylos/"],"ate_unix":9999999999,"revogada":false}]"#,
+        )
+        .unwrap();
+        let (_, git) = montar(&c, d.path(), "tok").unwrap();
+        assert!(git.concessoes.is_some());
+    }
+
+    /// Defeito 107: o acesso próprio da fila vale antes do que os agentes usam.
+    #[test]
+    fn acesso_proprio_vem_primeiro() {
+        let com = |k: &str| match k {
+            VAR_ACESSO_PROPRIO => Some("da-fila".to_string()),
+            "ZYLOS_GITHUB_TOKEN" => Some("dos-agentes".to_string()),
+            _ => None,
+        };
+        assert_eq!(token(&com).as_deref(), Some("da-fila"));
+        let sem = |k: &str| com(k).filter(|_| k != VAR_ACESSO_PROPRIO);
+        assert_eq!(token(&sem).as_deref(), Some("dos-agentes"));
+        assert_eq!(acesso_proprio(&sem), None);
     }
 
     #[test]

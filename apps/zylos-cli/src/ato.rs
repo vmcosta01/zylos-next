@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use clap::{Args, Subcommand};
 use zylos_juridico::ato::{self, Ato, ErroAto, Secao, Tese};
+use zylos_juridico::normas_levantadas::{afastar, levantar};
 use zylos_juridico::verificar::Acervo;
 
 #[derive(Args)]
@@ -67,7 +68,19 @@ pub enum AcaoAto {
         por: String,
         #[arg(long)]
         nota: String,
+        /// Arquivo consultado (a página da lei ou a decisão salva): se ele mudar depois, a conferência é refeita
+        #[arg(long)]
+        fonte: Option<PathBuf>,
     },
+    /// Levanta uma norma do caso: ela precisa aparecer no documento ou ter --nao-se-aplica com o motivo
+    Norma {
+        /// A citação, com artigo e norma ("art. 186 do Código Civil")
+        citacao: String,
+        #[arg(long, value_name = "MOTIVO")]
+        nao_se_aplica: Option<String>,
+    },
+    /// Diz o ano dos fatos: o `pronto` confere se a lei citada já valia nele
+    Fatos { ano: i32 },
     /// Registra uma rodada do contraditório (F66.10): papel juiz ou adversario, o modelo que rodou e cada objeção como "alvo::objeção" (sem objeção = nada a opor)
     Rodada {
         papel: String,
@@ -160,9 +173,49 @@ pub fn rodar(a: ArgsAto, json: bool) -> Result<i32> {
             })
             .map(|_| true),
         AcaoAto::Enfrentar { secao, tese } => ato.enfrentar(&secao, &tese).map(|_| true),
-        AcaoAto::Conferir { citacao, por, nota } => {
-            ato.conferir(&citacao, &por, &nota).map(|_| true)
+        AcaoAto::Conferir {
+            citacao,
+            por,
+            nota,
+            fonte,
+        } => match fonte {
+            Some(f) => {
+                let onde = std::fs::canonicalize(&f)
+                    .with_context(|| format!("lendo a fonte {}", f.display()))?;
+                let conteudo = std::fs::read(&onde)
+                    .with_context(|| format!("lendo a fonte {}", onde.display()))?;
+                let quando = chrono::Utc::now().to_rfc3339();
+                ato.conferir_na_fonte(
+                    &citacao,
+                    &por,
+                    &nota,
+                    &onde.to_string_lossy(),
+                    &conteudo,
+                    &quando,
+                )
+                .map(|reabertas| {
+                    if !reabertas.is_empty() {
+                        println!("a fonte mudou; confira de novo: {}", reabertas.join(", "));
+                    }
+                    true
+                })
+            }
+            None => ato.conferir(&citacao, &por, &nota).map(|_| true),
+        },
+        AcaoAto::Norma {
+            citacao,
+            nao_se_aplica,
+        } => {
+            // Aqui só se reconhece a citação; a conferência no acervo é do `pronto`.
+            let sem_acervo = Acervo::de_memoria(Vec::new());
+            match nao_se_aplica {
+                Some(m) => afastar(&mut ato.normas, &citacao, &m, &sem_acervo),
+                None => levantar(&mut ato.normas, &citacao, &sem_acervo),
+            }
+            .map(|_| true)
+            .map_err(ErroAto)
         }
+        AcaoAto::Fatos { ano } => ato.fatos(ano).map(|_| true),
         AcaoAto::Rodada {
             papel,
             modelo,
@@ -207,6 +260,9 @@ pub fn rodar(a: ArgsAto, json: bool) -> Result<i32> {
             if json {
                 println!("{}", serde_json::to_string(&ato)?);
             } else {
+                if let Some(ano) = ato.ano_fatos {
+                    println!("fatos de {ano}");
+                }
                 for q in &ato.questoes {
                     println!("questão {}: {}", q.id, q.enunciado);
                     for t in ato.teses.iter().filter(|t| t.questao == q.id) {
@@ -215,6 +271,12 @@ pub fn rodar(a: ArgsAto, json: bool) -> Result<i32> {
                     for d in ato.decisoes.iter().filter(|d| d.questao == q.id) {
                         let marca = if d.corrigida { " (corrigida)" } else { "" };
                         println!("  decisão: {} por {}{marca}", d.resultado, d.por);
+                    }
+                }
+                for n in &ato.normas {
+                    match &n.nao_se_aplica {
+                        Some(m) => println!("norma {}: não se aplica ({m})", n.citacao),
+                        None => println!("norma {}", n.citacao),
                     }
                 }
                 let p = ato.pendencias();
@@ -232,16 +294,42 @@ pub fn rodar(a: ArgsAto, json: bool) -> Result<i32> {
             let doc = std::fs::read_to_string(&documento)
                 .with_context(|| format!("lendo {}", documento.display()))?;
             let acervo = Acervo::carregar(&acervo).context("lendo o acervo de normas")?;
-            let m = match caso {
+            // F66.12: se o arquivo consultado mudou, a conferência feita nele não vale mais.
+            let mut avisos_fonte = Vec::new();
+            let mut atuais = std::collections::HashMap::new();
+            for f in &ato.fontes.fontes {
+                match std::fs::read(&f.onde) {
+                    Ok(bytes) => {
+                        atuais.insert(f.id.clone(), bytes);
+                    }
+                    Err(e) => {
+                        avisos_fonte.push(format!("não consegui reler a fonte {}: {e}", f.onde))
+                    }
+                }
+            }
+            for (onde, citacoes) in ato.reabrir_mudadas(&atuais) {
+                avisos_fonte.push(format!(
+                    "a fonte {onde} mudou desde a conferência: confira de novo {}",
+                    citacoes.join(", ")
+                ));
+            }
+            let mut m = match caso {
                 Some(c) => {
-                    let apoios = zylos_juridico::caso::Caso::abrir(&c)
-                        .context("abrindo o caso")?
-                        .apoios()
-                        .context("lendo o caso")?;
+                    let caso = zylos_juridico::caso::Caso::abrir(&c).context("abrindo o caso")?;
+                    let apoios = caso.apoios().context("lendo o caso")?;
+                    for conclusao in caso.conclusoes().context("lendo o caso")? {
+                        if let Some(motivo) = conclusao.a_rever {
+                            avisos_fonte.push(format!(
+                                "reveja a conclusão \"{}\": {motivo}",
+                                conclusao.texto
+                            ));
+                        }
+                    }
                     ato::manifesto_com_apoios(&ato, &doc, &acervo, Some(&apoios))
                 }
                 None => ato::manifesto(&ato, &doc, &acervo),
             };
+            m.avisos.extend(avisos_fonte);
             if json {
                 println!("{}", serde_json::to_string(&m)?);
             } else if m.pronto {
@@ -250,6 +338,11 @@ pub fn rodar(a: ArgsAto, json: bool) -> Result<i32> {
                 println!("NÃO está pronto. Falta:");
                 for f in &m.falta {
                     println!("  - {f}");
+                }
+            }
+            if !json {
+                for aviso in &m.avisos {
+                    println!("aviso: {aviso}");
                 }
             }
             return Ok(i32::from(!m.pronto));

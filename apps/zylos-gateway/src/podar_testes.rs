@@ -82,6 +82,7 @@ pub fn roteiro(p: &Pedido) -> String {
          \"verificador-poda\", passando só o teste e o motivo, sem a sua opinião. Ele \
          responde PODAR, REESCREVER ou MANTER.\n",
     );
+    s.push_str(crate::simplificacao::SEM_AGENTES_DE_FORA);
     if p.listar {
         s.push_str(
             "\nEntregue a tabela com arquivo:linha, motivo, ação e \
@@ -137,6 +138,7 @@ mod tests {
         let listar = roteiro(&ler("/podar-testes listar").unwrap());
         assert!(listar.contains("verificador-poda") && listar.contains("não edite nada"));
         assert!(!listar.contains("testes.rodar"));
+        assert!(listar.contains(crate::simplificacao::SEM_AGENTES_DE_FORA));
         let padrao = roteiro(&ler("/podar-testes").unwrap());
         assert!(padrao.contains("testes.rodar") && padrao.contains("Nunca apague nem desligue"));
         assert_eq!(expandir("oi".into()), "oi");

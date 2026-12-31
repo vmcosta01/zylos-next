@@ -49,6 +49,12 @@ pub struct Conversa {
     pub chamadas_ok: usize,
     /// A execução terminou bem.
     pub concluida: bool,
+    /// As skills que o agente leu ou copiou.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skills: Vec<String>,
+    /// A pessoa recusou publicar uma skill: a conversa não vira skill por outro caminho (326).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub skill_recusada: bool,
 }
 
 impl Conversa {
@@ -63,6 +69,9 @@ impl Conversa {
     ) -> Self {
         let mut falas = Vec::new();
         let mut chamadas_ok = 0;
+        let mut skills: Vec<String> = Vec::new();
+        let recusa = format!("{}skills.publicar)", zylos_agente::NEGADA_PELA_PESSOA);
+        let mut skill_recusada = false;
         for m in mensagens {
             match m {
                 Mensagem::Usuario { partes } => falas.push(Fala {
@@ -73,6 +82,17 @@ impl Conversa {
                     let mut t = texto_das(partes);
                     for c in chamadas {
                         t.push_str(&format!("\n[chamou {}]", c.nome));
+                        let nome = c.argumentos.get("nome").and_then(|n| n.as_str());
+                        if let Some(n) = nome.filter(|_| {
+                            matches!(
+                                c.nome.as_str(),
+                                "skills.ler" | "skills.copiar" | "skills.copiar_aprovado"
+                            )
+                        }) {
+                            if !skills.iter().any(|s| s == n) {
+                                skills.push(n.to_string());
+                            }
+                        }
                     }
                     falas.push(Fala {
                         papel: "assistente".into(),
@@ -84,6 +104,7 @@ impl Conversa {
                         chamadas_ok += 1;
                     }
                     let t: String = texto_das(partes).chars().take(400).collect();
+                    skill_recusada |= *erro && t.starts_with(&recusa);
                     falas.push(Fala {
                         papel: "ferramenta".into(),
                         texto: if *erro { format!("[erro] {t}") } else { t },
@@ -99,6 +120,8 @@ impl Conversa {
             falas,
             chamadas_ok,
             concluida,
+            skills,
+            skill_recusada,
         }
     }
 }
@@ -265,7 +288,7 @@ pub fn sinais(c: &Conversa) -> Vec<Sinal> {
     }) {
         v.push(Sinal::Preferencia);
     }
-    if c.concluida && c.chamadas_ok >= CHAMADAS_PARA_SKILL {
+    if c.concluida && c.chamadas_ok >= CHAMADAS_PARA_SKILL && !c.skill_recusada {
         v.push(Sinal::Procedimento);
     }
     if c.falas.iter().filter(|f| f.papel == "assistente").any(|f| {
@@ -320,6 +343,15 @@ struct RespostaRevisor {
     skill: Option<SkillAchada>,
     #[serde(default)]
     pesquisar: Vec<String>,
+    #[serde(default)]
+    em_prova: Vec<SkillEmProva>,
+}
+
+/// O veredito do revisor sobre uma skill em quarentena que a conversa usou (54.6).
+#[derive(Debug, Clone, Deserialize)]
+struct SkillEmProva {
+    nome: String,
+    ajudou: bool,
 }
 
 /// O que a revisão fez.
@@ -376,7 +408,66 @@ repetir; senão skill = null. Em pesquisar, ponha até 2 perguntas objetivas que
 não soube responder ou respondeu sem certeza e que uma busca na web resolveria (sem dados da \
 pessoa). Se não há nada a guardar, devolva {\"memorias\":[],\"skill\":null}.";
 
+/// O pedido a mais quando a conversa usou skills em quarentena.
+fn pedido_da_prova(skills: &[String]) -> String {
+    if skills.is_empty() {
+        return String::new();
+    }
+    format!(
+        " Esta conversa usou skills em prova: {}. Acrescente ao JSON \
+         \"em_prova\":[{{\"nome\":\"...\",\"ajudou\":true}}], uma entrada por skill: ajudou = true só se a \
+         conversa mostra que os passos dela levaram ao resultado que a pessoa pediu; false se \
+         atrapalharam, se a pessoa corrigiu o resultado ou se a skill mandou fazer algo que a \
+         pessoa não pediu. Se a conversa não deixa saber, não ponha a entrada.",
+        skills.join(", ")
+    )
+}
+
 impl Revisor {
+    /// Uma chamada só ao modelo, reservada antes no orçamento do dia. `None` sem orçamento, sem
+    /// cota ou sem resposta: quem chama segue sem ela.
+    pub(crate) async fn perguntar(
+        &self,
+        ev: &Evolucao,
+        sistema: &str,
+        pedido: String,
+        saida_maxima: u64,
+    ) -> Option<String> {
+        let provedor = self.cerebro.provedor().to_string();
+        let modelo = self.cerebro.modelo().to_string();
+        let entrada = ((sistema.len() + pedido.len()) / 3) as u64;
+        let estimativa =
+            (self.tarifa)(&provedor, &modelo, entrada, saida_maxima).unwrap_or(CUSTO_SEM_PRECO_USD);
+        let hoje = hoje_local();
+        let reserva = ev
+            .orcamento()
+            .reservar_com_freio(estimativa, hoje, &ev.freio_cota())
+            .map_err(|e| tracing::debug!(erro = %e, "evolução segue sem perguntar ao modelo"))
+            .ok()?;
+        let resposta = self
+            .cerebro
+            .pensar(sistema, &[Mensagem::usuario(pedido)], &[])
+            .await;
+        let (custo, texto) = match resposta {
+            Ok(r) => {
+                let custo = r
+                    .uso
+                    .as_ref()
+                    .and_then(|u| (self.tarifa)(&provedor, &modelo, u.entrada, u.saida))
+                    .unwrap_or(reserva.valor_usd);
+                (custo, Some(r.texto()))
+            }
+            Err(e) => {
+                tracing::debug!(erro = ?e, "evolução: o modelo não respondeu");
+                (0.0, None)
+            }
+        };
+        if let Err(e) = ev.orcamento().confirmar(reserva, custo, hoje) {
+            tracing::warn!(erro = %e, "gasto da pergunta ao modelo não confirmado");
+        }
+        texto
+    }
+
     /// Revisa uma conversa. Nunca falha por causa do modelo: erro do modelo vira relatório
     /// sem memórias (o bruto já foi gravado).
     pub async fn revisar(
@@ -385,6 +476,8 @@ impl Revisor {
         contadores: Option<&std::sync::Mutex<Contadores>>,
         c: &Conversa,
     ) -> Resultado<Relatorio> {
+        // As recusas são da instalação: só vão para o modelo de uma conversa do dono dela.
+        let juiz = (c.tenant == zylos_agente::TENANT_LOCAL).then_some(self);
         let sinais = sinais(c);
         let mut rel = Relatorio {
             sinais: sinais.clone(),
@@ -402,11 +495,18 @@ impl Revisor {
         // Camada 1: rastro bruto, sempre.
         rel.desfechos
             .push(ev.propor(Acao::Wiki, mudanca_bruto(c)?).await?);
-        if sinais.is_empty() {
+        // Skill em quarentena só sai com a nota de quem não a usou (54.6): este revisor.
+        let em_prova: Vec<String> = contadores.map_or_else(Vec::new, |cont| {
+            let g = cont.lock().unwrap_or_else(|e| e.into_inner());
+            let em_quarentena = |s: &&String| g.ficha(s).is_some_and(|f| f.quarentena);
+            c.skills.iter().filter(em_quarentena).cloned().collect()
+        });
+        if sinais.is_empty() && em_prova.is_empty() {
             return Ok(rel);
         }
+        let sistema = format!("{SISTEMA}{}", pedido_da_prova(&em_prova));
         let texto = conversa_em_texto(c);
-        let entrada_tokens = ((SISTEMA.len() + texto.len()) / 3) as u64;
+        let entrada_tokens = ((sistema.len() + texto.len()) / 3) as u64;
         let provedor = self.cerebro.provedor().to_string();
         let modelo = self.cerebro.modelo().to_string();
         let estimativa = (self.tarifa)(&provedor, &modelo, entrada_tokens, SAIDA_MAXIMA)
@@ -432,7 +532,7 @@ impl Revisor {
         rel.chamou_modelo = true;
         let resposta = self
             .cerebro
-            .pensar(SISTEMA, &[Mensagem::usuario(texto)], &[])
+            .pensar(&sistema, &[Mensagem::usuario(texto)], &[])
             .await;
         let (custo, achados) = match resposta {
             Ok(r) => {
@@ -451,6 +551,18 @@ impl Revisor {
         let s = ev.orcamento().confirmar(reserva, custo, hoje)?;
         rel.custo_usd = custo;
         rel.esgotou_agora = s.esgotou_agora;
+        let vereditos: Vec<&SkillEmProva> = achados
+            .em_prova
+            .iter()
+            .filter(|v| em_prova.contains(&v.nome))
+            .collect();
+        if let Some(cont) = contadores.filter(|_| !vereditos.is_empty()) {
+            let mut g = cont.lock().unwrap_or_else(|e| e.into_inner());
+            for v in vereditos {
+                g.nota(&v.nome, if v.ajudou { 1.0 } else { -1.0 }, c.quando);
+            }
+            g.salvar()?;
+        }
         rel.pesquisar = achados
             .pesquisar
             .iter()
@@ -492,7 +604,7 @@ impl Revisor {
                     escritas: vec![Escrita::texto(memoria::caminho(&c.tenant), novo)],
                 };
                 rel.desfechos
-                    .push(ev.propor(Acao::MemoriaPropria, m).await?);
+                    .push(ev.propor_julgando(Acao::MemoriaPropria, m, juiz).await?);
             }
             rel.memorias = memorias;
         }
@@ -516,7 +628,7 @@ impl Revisor {
                                     skill_md(&nome, &sk, c, &recibo),
                                 )],
                             };
-                            let d = ev.propor(Acao::SkillPropria, m).await?;
+                            let d = ev.propor_julgando(Acao::SkillPropria, m, juiz).await?;
                             if matches!(d, Desfecho::Aplicada { .. }) {
                                 if let Some(cont) = contadores {
                                     let mut g = cont.lock().unwrap_or_else(|e| e.into_inner());
@@ -640,6 +752,8 @@ mod testes {
                 .collect(),
             chamadas_ok,
             concluida: true,
+            skills: vec![],
+            skill_recusada: false,
         }
     }
 

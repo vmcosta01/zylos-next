@@ -291,6 +291,7 @@ impl ArquivoEspecialistas {
         }
     }
 
+    // peça solta: os testes esperam a leitura adiantada terminar
     /// Espera terminarem todos os adiantamentos já pedidos. É para testes e
     /// medições, não para a passada.
     pub fn aguardar_adiantamentos(&self) {

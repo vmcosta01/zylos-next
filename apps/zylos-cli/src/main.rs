@@ -18,6 +18,7 @@
 #![forbid(unsafe_code)]
 
 mod acp;
+mod acp_editor;
 mod aprovacoes;
 mod ato;
 mod audiencia;
@@ -25,16 +26,22 @@ mod autoinicio;
 mod automatizar;
 mod autos;
 mod avaliar;
+mod banca_juridica;
 mod canais;
 mod caso;
 mod citacoes;
+mod clonar;
 mod contexto;
+mod contrato;
+mod correcoes;
 mod decisor;
+mod decisor_exemplos;
+mod decisor_noite;
 mod desinstalar;
-mod djen;
 mod djen_parte;
 mod documentos;
 mod doutor;
+mod ensinar;
 mod entrevistar;
 mod evidencias;
 mod evolucao;
@@ -43,10 +50,12 @@ mod executar;
 mod exner;
 mod experimento;
 mod exportar;
+mod furtivo;
 mod ganchos;
+mod github_acao;
+mod honorarios;
 mod http;
 mod instrucoes;
-mod jurisprudencia;
 mod login;
 mod lote;
 mod mcp;
@@ -55,14 +64,18 @@ mod mcp_login;
 mod mobile;
 mod mods;
 mod nfse;
+mod ninhada;
+mod pacote;
+mod peca;
 mod pergunta;
 mod politicas;
+mod ponte;
 mod portao;
 mod prescricao;
 mod problema;
-mod processo;
 mod provas_juridicas;
 mod prs;
+mod rag;
 mod rastrear;
 mod resumo;
 mod rotina;
@@ -73,12 +86,15 @@ mod sessao;
 mod skills;
 mod spec;
 mod sustenta;
+mod telas;
 mod versao;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
+use http::Falar;
 use serde_json::Value;
 use tracing_subscriber::EnvFilter;
+use zylos_juridico_ferramentas::{djen, jurisprudencia, processo};
 
 /// Zylos-Next CLI — manage agents, tasks, and system health from the terminal.
 #[derive(Parser)]
@@ -134,6 +150,9 @@ struct Cli {
     /// `--rapido false` desliga o padrão do bot
     #[arg(long, num_args = 0..=1, default_missing_value = "true")]
     rapido: Option<bool>,
+    /// Começa com o resumo desta execução ou conversa sua que já terminou
+    #[arg(long, value_name = "ID")]
+    a_partir_de: Option<String>,
 
     #[command(subcommand)]
     command: Option<Commands>,
@@ -151,6 +170,11 @@ enum Commands {
     Sessao {
         #[command(subcommand)]
         action: sessao::SessaoAcao,
+    },
+    /// Avaliações e correções feitas no chat: exportar para ensinar o nosso modelo
+    Correcoes {
+        #[command(subcommand)]
+        action: correcoes::CorrecoesAcao,
     },
     /// Telegram e links de aprovação: vincular a conta do canal a você
     Canais {
@@ -209,6 +233,13 @@ enum Commands {
     },
     /// Rastreia um site e grava as páginas em Markdown (roda nesta máquina)
     Crawl(rastrear::ArgsCrawl),
+    /// Domínios em que a leitura de páginas usa o modo furtivo (desligado por padrão)
+    Furtivo {
+        #[command(subcommand)]
+        action: furtivo::FurtivoAcao,
+    },
+    /// Copia um site seu, abre a prévia e compara com o original (roda nesta máquina)
+    Clonar(clonar::ArgsClonar),
     /// Roda fluxos de teste YAML num Android pelo adb (sem modelo)
     Mobile(mobile::ArgsMobile),
     /// Rotina por demonstração: grave um fluxo no navegador e repita sem ninguém
@@ -269,10 +300,25 @@ enum Commands {
         #[arg(long, default_value = "skills-rascunho")]
         pasta: std::path::PathBuf,
     },
+    /// Ensinar uma tarefa gravando a tela (65.17): gravar, microfones, roteiro, cortar, guia
+    Ensinar {
+        #[command(subcommand)]
+        action: ensinar::EnsinarAcao,
+    },
     /// Fila de merge dos PRs do próprio zylos (37.1): rodar, sim, estado
     Prs {
         #[command(subcommand)]
         action: prs::PrsAcao,
+    },
+    /// Levar commits de um repositório a outro num pacote conferido (46.8): exportar, importar
+    Pacote {
+        #[command(subcommand)]
+        action: pacote::PacoteAcao,
+    },
+    /// O zylos dentro do GitHub Actions: responde a `@zylos` e ao CI vermelho (34.5)
+    Github {
+        #[command(subcommand)]
+        action: github_acao::GithubAcao,
     },
     /// Rastros das execuções do agente
     Rastros {
@@ -323,6 +369,9 @@ enum Commands {
         /// Apaga também a pasta de dados (nunca a apontada por ZYLOS_DADOS)
         #[arg(long)]
         apagar_dados: bool,
+        /// Apaga a pasta de dados de verdade, sem guardar uma cópia renomeada
+        #[arg(long)]
+        sem_copia: bool,
     },
     /// Saídas guardadas das execuções (`<<ccr:CHAVE>>`), inteiras e em ordem
     Contexto {
@@ -354,12 +403,20 @@ enum Commands {
     },
     /// Confere as citações de lei de um texto contra o acervo local (sem rede, sem modelo)
     Citacoes(citacoes::ArgsCitacoes),
+    /// Pontes para programas sem API: autorizar, achar os dados, provar, ler e gravar
+    Ponte(ponte::ArgsPonte),
+    /// Lê, compara, revisa e monta contratos em Word (.docx), sem rede e sem modelo
+    Contrato(contrato::ArgsContrato),
     /// Acompanha um processo pelo DataJud: movimentações novas e alertas
     Processo(processo::ArgsProcesso),
     /// Busca decisões do TJES com o inteiro teor, por palavra, processo ou período
     Jurisprudencia(jurisprudencia::ArgsJurisprudencia),
+    /// Compara uma foto de tela com a referência, zona por zona
+    CompararTelas(telas::ArgsCompararTelas),
     /// Provas de comportamento jurídico (exige/proíbe) sobre respostas de um modelo
     ProvasJuridicas(provas_juridicas::ArgsProvasJuridicas),
+    /// Mede respostas de um modelo em processos fictícios com gabarito
+    BancaJuridica(banca_juridica::ArgsBancaJuridica),
     /// Calcula prescrição e decadência do Código Civil a partir de um arquivo de fatos
     Prescricao(prescricao::ArgsPrescricao),
     /// Confere se a decisão citada sustenta a tese, com um segundo modelo e trecho literal
@@ -368,10 +425,14 @@ enum Commands {
     DjenParte(djen_parte::ArgsDjenParte),
     /// NFS-e nacional de honorários: emite e cancela, sempre com a sua confirmação no terminal
     Nfse(nfse::ArgsNfse),
+    /// Contratos de honorários, horas, faturas e pagamentos do escritório
+    Honorarios(honorarios::ArgsHonorarios),
     /// Transcreve uma audiência com o whisper.cpp, só no processador e só nesta máquina
     Audiencia(audiencia::ArgsAudiencia),
     /// Do grafo de argumentos à peça em .docx, com o certificado do que foi provado
     Exner(exner::ArgsExner),
+    /// A peça antes e depois: ficha de cada tipo, estratégia, frentes do caso e documento novo (F82)
+    Peca(peca::ArgsPeca),
     /// O arco do ato judicial: questões, teses, decisão do magistrado, seções e o manifesto
     Ato(ato::ArgsAto),
     /// O caso como grafo: declarações, contradições, quem sabia de quê e desde quando
@@ -384,6 +445,9 @@ enum Commands {
     Portao(portao::ArgsPortao),
     /// Decisor em sombra (F77): portão e exportação
     Decisor(decisor::ArgsDecisor),
+    /// Busca nos documentos: ver os pedaços e refazer coleções (sem gateway)
+    Rag(rag::ArgsRag),
+
     /// Documentos em markdown: links e entradas de contrato quebrados (sem gateway)
     Documentos(documentos::ArgsDocumentos),
     /// Ganchos: regras que rodam antes e depois das ações do agente (listar, aprovar, remover)
@@ -417,8 +481,9 @@ enum Commands {
 
 #[derive(Subcommand)]
 enum ModelosAcao {
-    /// Baixa o multilingual-e5-small (~135 MB) para ~/.zylos/modelos (ou ZYLOS_MODELOS_DIR),
-    /// conferindo o SHA-256 de cada arquivo
+    /// Baixa os modelos da busca (~875 MB) para ~/.zylos/modelos (ou ZYLOS_MODELOS_DIR),
+    /// conferindo o SHA-256 de cada arquivo. São o multilingual-e5-large e o reordenador
+    /// jina-reranker-v2; ZYLOS_MODELO_EMBEDDINGS=e5-small troca o primeiro por um de ~135 MB
     Baixar,
     /// Mostra se o modelo local está instalado e qual embedder o gateway vai usar
     Estado,
@@ -506,8 +571,37 @@ const TEMPO_BOT: std::time::Duration = std::time::Duration::from_secs(130);
 
 #[derive(Subcommand)]
 enum ConfigAction {
-    /// Display current effective configuration
-    Show,
+    /// O modelo, o raciocínio e o modo rápido em uso por bot, e de onde veio cada valor
+    Show {
+        /// Só este bot
+        #[arg(long, conflicts_with = "conversa")]
+        bot: Option<String>,
+        /// Como fica nas conversas deste projeto (com --conversa, numa só)
+        #[arg(long)]
+        projeto: Option<String>,
+        /// O número da conversa no projeto
+        #[arg(long, requires = "projeto")]
+        conversa: Option<u64>,
+        /// Como fica neste canal: telegram ou telegram:123
+        #[arg(long, conflicts_with = "projeto")]
+        canal: Option<String>,
+    },
+    /// Grava o modelo e o raciocínio padrão de um canal, de um projeto ou de todos (só admin).
+    /// Sem --modelo e sem --raciocinio, tira o padrão
+    Padrao {
+        /// telegram (o canal todo) ou telegram:123 (uma conversa)
+        #[arg(long, conflicts_with = "projeto")]
+        canal: Option<String>,
+        /// O projeto; sem --canal e sem --projeto, vale para todos os bots sem modelo próprio
+        #[arg(long)]
+        projeto: Option<String>,
+        /// provedor/modelo
+        #[arg(long)]
+        modelo: Option<String>,
+        /// baixo, medio, alto, muito_alto ou maximo
+        #[arg(long)]
+        raciocinio: Option<String>,
+    },
     /// Validate a config file without applying it
     Validate { path: String },
 }
@@ -566,29 +660,43 @@ fn precisa_gateway(c: &Commands) -> bool {
  | Commands::Portao(_)
  | Commands::Decisor(_)
             | Commands::Citacoes(_)
+            | Commands::Contrato(_)
  | Commands::Processo(_)
             | Commands::Jurisprudencia(_)
             | Commands::ProvasJuridicas(_)
+            | Commands::CompararTelas(_)
+            | Commands::BancaJuridica(_)
             | Commands::Prescricao(_)
             | Commands::Sustenta(_)
   | Commands::DjenParte(_)
             | Commands::Nfse(_)
+            | Commands::Honorarios(_)
             | Commands::Audiencia(_)
+            | Commands::Ensinar { .. }
             | Commands::Exner(_)
+            | Commands::Peca(_)
             | Commands::Ato(_)
             | Commands::Caso(_)
             | Commands::Autos(_)
             | Commands::Djen(_)
             | Commands::Documentos(_)
+            | Commands::Rag(_)
             | Commands::Servico { .. }
             | Commands::Crawl(_)
+            | Commands::Furtivo { .. }
+            | Commands::Clonar(_)
             | Commands::Mobile(_)
             | Commands::Execucao { .. }
             | Commands::Spec { .. }
             | Commands::Exportar(_)
             | Commands::Skills(_)
+            // `mcp` com ação só mexe em arquivos e no próprio conector; sem ação, é o servidor.
+            | Commands::Mcp(mcp::ArgsMcp { acao: Some(_), .. })
             | Commands::Entrevistar { .. }
-            | Commands::Automatizar { .. }
+            | Commands::Automatizar {
+                action: automatizar::AutomatizarAcao::Perguntas
+                    | automatizar::AutomatizarAcao::Mapa { .. },
+            }
             // F60.7/F60.8: ver, revisar e a pilha das regras do projeto só leem a pasta.
             | Commands::Instrucoes {
                 action: instrucoes::InstrucoesAcao::Ver { .. }
@@ -611,6 +719,14 @@ fn precisa_gateway(c: &Commands) -> bool {
 /// clap monta a árvore inteira de subcomandos: já passava de 768 KB, perto do 1 MB que o
 /// Windows dá à linha principal (o ACP fechava na hora no CI). Roda numa linha com folga.
 const PILHA_PRINCIPAL: usize = 16 * 1024 * 1024;
+
+/// Mostra o resultado de uma rotina jurídica e sai com o código dela.
+fn sair_com(r: zylos_juridico_ferramentas::Resultado) -> ! {
+    use std::io::Write;
+    print!("{}", r.texto);
+    let _ = std::io::stdout().flush();
+    std::process::exit(r.codigo)
+}
 
 fn main() -> Result<()> {
     std::thread::Builder::new()
@@ -638,11 +754,14 @@ async fn principal() -> Result<()> {
         .init();
 
     let mut cli = Cli::parse();
+    // F54.3: os recibos da linha de comando vão para o mesmo livro do gateway.
+    let casa = zylos_pensar::casa_zylos(&|k| std::env::var(k).ok());
+    zylos_egress::recibo::instalar_no_primeiro_envio(casa.join(zylos_egress::recibo::ARQUIVO));
     let url_explicita = cli.gateway_url.is_some()
         || std::env::var("ZYLOS_GATEWAY_URL")
             .map(|v| !v.trim().is_empty())
             .unwrap_or(false);
-    let gateway_url = servico::resolver_gateway(cli.gateway_url.take());
+    let mut gateway_url = servico::resolver_gateway(cli.gateway_url.take());
     http::definir_token(cli.token.clone().or_else(login::token_guardado));
     let client = http::cliente(std::time::Duration::from_secs(30))?;
 
@@ -657,6 +776,8 @@ async fn principal() -> Result<()> {
                 Ok(autoinicio::Desfecho::JaDePe(_)) => {}
                 Ok(autoinicio::Desfecho::Iniciado(u)) => {
                     eprintln!("gateway iniciado automaticamente em {u}");
+                    // O serviço anuncia uma porta nova: o comando segue por ela (149).
+                    gateway_url = u;
                 }
                 Ok(autoinicio::Desfecho::Desligado(_)) => {}
                 Err(e) => {
@@ -683,36 +804,46 @@ async fn principal() -> Result<()> {
             modelo: cli.modelo,
             objetivo: cli.objetivo,
             rapido: cli.rapido,
+            a_partir_de: cli.a_partir_de,
+            texto_pronto: false,
         };
         std::process::exit(sem_tela::rodar(&gateway_url, o, cli.saida).await);
     };
     match command {
         Commands::Servico { action } => servico::rodar(&action)?,
         Commands::Status => cmd_status(&client, &gateway_url).await?,
+        Commands::Ponte(a) => ponte::rodar(a, &gateway_url).await?,
         Commands::Portao(a) => portao::rodar(a, &gateway_url, cli.format == "json").await?,
-        Commands::Decisor(a) => decisor::rodar(a, cli.format == "json")?,
+        Commands::Decisor(a) => decisor::rodar(a, cli.format == "json").await?,
+        Commands::Contrato(a) => contrato::rodar(a)?,
         Commands::Citacoes(a) => std::process::exit(citacoes::rodar(a, cli.format == "json")?),
-        Commands::Processo(a) => std::process::exit(processo::rodar(a).await?),
+        Commands::Processo(a) => sair_com(processo::acompanhar(a).await?),
         Commands::Prescricao(a) => prescricao::rodar(a, cli.format == "json")?,
         Commands::Sustenta(a) => {
             std::process::exit(sustenta::rodar(a, cli.format == "json").await?)
         }
+        Commands::BancaJuridica(a) => banca_juridica::rodar(a)?,
+        Commands::CompararTelas(a) => std::process::exit(telas::rodar(a)?),
         Commands::ProvasJuridicas(a) => {
             std::process::exit(provas_juridicas::rodar(a, cli.format == "json")?)
         }
+        Commands::Honorarios(a) => std::process::exit(honorarios::rodar(a)?),
         Commands::Nfse(a) => std::process::exit(nfse::rodar(a).await?),
         Commands::Jurisprudencia(a) => {
-            std::process::exit(jurisprudencia::rodar(a, cli.format == "json").await?)
+            sair_com(jurisprudencia::buscar(a, cli.format == "json").await?)
         }
         Commands::DjenParte(a) => {
             std::process::exit(djen_parte::rodar(a, cli.format == "json").await?)
         }
         Commands::Audiencia(a) => audiencia::rodar(a)?,
+        Commands::Ensinar { action } => ensinar::rodar(action)?,
         Commands::Exner(a) => std::process::exit(exner::rodar(a, cli.format == "json")?),
+        Commands::Peca(a) => std::process::exit(peca::rodar(a, cli.format == "json")?),
         Commands::Ato(a) => std::process::exit(ato::rodar(a, cli.format == "json")?),
         Commands::Caso(a) => std::process::exit(caso::rodar(a, cli.format == "json")?),
         Commands::Autos(a) => std::process::exit(autos::rodar(a, cli.format == "json")?),
-        Commands::Djen(a) => std::process::exit(djen::rodar(a).await?),
+        Commands::Djen(a) => sair_com(djen::varrer(a).await?),
+        Commands::Rag(a) => rag::rodar(a, cli.format == "json").await?,
         Commands::Documentos(a) => documentos::rodar(a, cli.format == "json")?,
         Commands::Login => login::login(&gateway_url).await?,
         Commands::Ganchos(a) => ganchos::rodar(a)?,
@@ -723,6 +854,7 @@ async fn principal() -> Result<()> {
         Commands::Canais { action } => canais::rodar(&client, &gateway_url, action).await?,
         Commands::Aprovacoes { action } => aprovacoes::rodar(&client, &gateway_url, action).await?,
         Commands::Sessao { action } => sessao::rodar(&client, &gateway_url, action).await?,
+        Commands::Correcoes { action } => correcoes::rodar(&client, &gateway_url, action).await?,
         Commands::Agent { action } => match action {
             AgentAction::List => cmd_agent_list(&client, &gateway_url).await?,
             AgentAction::Inspect { id } => cmd_agent_inspect(&client, &gateway_url, &id).await?,
@@ -735,7 +867,41 @@ async fn principal() -> Result<()> {
             TaskAction::Cancel { id } => cmd_task_cancel(&client, &gateway_url, &id).await?,
         },
         Commands::Config { action } => match action {
-            ConfigAction::Show => cmd_config_show(&client, &gateway_url).await?,
+            ConfigAction::Show {
+                bot,
+                projeto,
+                conversa,
+                canal,
+            } => {
+                let formatar = if cli.format == "json" {
+                    |v: &Value| v.to_string()
+                } else {
+                    texto_da_configuracao
+                };
+                let caminho = caminho_da_configuracao(bot, projeto, conversa, canal);
+                cmd_provedores(&gateway_url, &caminho, formatar).await?
+            }
+            ConfigAction::Padrao {
+                canal,
+                projeto,
+                modelo,
+                raciocinio,
+            } => {
+                let (camada, nome) = match (canal, projeto) {
+                    (Some(c), _) => ("canal", c),
+                    (None, Some(p)) => ("projeto", p),
+                    (None, None) => ("padrao", String::new()),
+                };
+                let corpo = serde_json::json!({
+                    "camada": camada,
+                    "nome": nome,
+                    "modelo": modelo,
+                    "raciocinio": raciocinio,
+                });
+                let url = format!("{}/api/v1/configuracao", gateway_url.trim_end_matches('/'));
+                let pedido = http::cliente(TEMPO_BOT)?.put(url).json(&corpo);
+                mostrar_resposta(pedido, |_| "Padrão gravado.".into()).await?
+            }
             ConfigAction::Validate { path } => cmd_config_validate(&path)?,
         },
         Commands::Soar { action } => match action {
@@ -807,7 +973,9 @@ async fn principal() -> Result<()> {
             let token = cli.token.clone().or_else(login::token_guardado);
             mcp::mcp(a, &gateway_url, explicito, token).await?
         }
+        Commands::Clonar(a) => clonar::executar(cli.format == "json", a).await?,
         Commands::Crawl(a) => rastrear::crawl(cli.format == "json", a).await?,
+        Commands::Furtivo { action } => furtivo::rodar(cli.format == "json", action)?,
         Commands::Mobile(a) => mobile::mobile(cli.format == "json", a).await?,
         Commands::Rotina { action } => rotina::rotina(action).await?,
         Commands::Modelos { action } => {
@@ -881,13 +1049,17 @@ async fn principal() -> Result<()> {
             evolucao::evolucao(&gateway_url, cli.format == "json", action).await?
         }
         Commands::Prs { action } => prs::rodar(action, cli.format == "json").await?,
+        Commands::Pacote { action } => pacote::rodar(action, cli.format == "json")?,
+        Commands::Github { action } => github_acao::rodar(&gateway_url, action).await?,
         Commands::Spec { action } => spec::rodar(action, cli.format == "json")?,
         Commands::Exportar(args) => exportar::rodar(args, cli.format == "json")?,
         Commands::Resumo { meses } => {
             resumo::rodar(&gateway_url, cli.format == "json", meses).await?
         }
         Commands::Lote { action } => lote::rodar(action, cli.format == "json")?,
-        Commands::Automatizar { action } => automatizar::rodar(action, cli.format == "json")?,
+        Commands::Automatizar { action } => {
+            automatizar::rodar(&gateway_url, action, cli.format == "json").await?
+        }
         Commands::Entrevistar {
             nome,
             descricao,
@@ -923,9 +1095,11 @@ async fn principal() -> Result<()> {
             )
             .await?
         }
-        Commands::Desinstalar { sim, apagar_dados } => {
-            desinstalar::desinstalar(sim, apagar_dados, cli.format == "json").await?
-        }
+        Commands::Desinstalar {
+            sim,
+            apagar_dados,
+            sem_copia,
+        } => desinstalar::desinstalar(sim, apagar_dados, sem_copia, cli.format == "json").await?,
         Commands::Contexto { acao } => contexto::rodar(&gateway_url, acao).await?,
         Commands::Problema {
             comando,
@@ -980,6 +1154,21 @@ mod testes_gateway {
     }
 
     #[test]
+    fn mcp_so_liga_o_gateway_quando_e_o_servidor() {
+        let comando = |args: &[&str]| Cli::parse_from(args).command.expect("comando");
+        for acao in [
+            &["zylos", "mcp", "verificar", "x"][..],
+            &["zylos", "mcp", "pacotes"],
+            &["zylos", "mcp", "listar"],
+            &["zylos", "mcp", "login", "x"],
+            &["zylos", "mcp", "logout", "x"],
+        ] {
+            assert!(!precisa_gateway(&comando(acao)), "{acao:?}");
+        }
+        assert!(precisa_gateway(&comando(&["zylos", "mcp"])));
+    }
+
+    #[test]
     fn comandos_remotos_precisam_de_gateway() {
         assert!(precisa_gateway(&Commands::Status));
         assert!(precisa_gateway(&Commands::Bot {
@@ -995,11 +1184,15 @@ mod testes_gateway {
 async fn cmd_provedores(base: &str, caminho: &str, formatar: fn(&Value) -> String) -> Result<()> {
     let client = http::cliente(TEMPO_BOT)?;
     let url = format!("{}/api/v1/{}", base.trim_end_matches('/'), caminho);
-    let resp = client
-        .get(&url)
-        .send()
-        .await
-        .context("não deu para falar com o gateway")?;
+    mostrar_resposta(client.get(&url), formatar).await
+}
+
+/// Manda o pedido ao gateway e mostra a resposta, ou o motivo da recusa.
+async fn mostrar_resposta(
+    pedido: reqwest::RequestBuilder,
+    formatar: fn(&Value) -> String,
+) -> Result<()> {
+    let resp = pedido.falar().await?;
     let ok = resp.status().is_success();
     let txt = resp.text().await.context("resposta do gateway ilegível")?;
     match serde_json::from_str::<Value>(&txt) {
@@ -1031,9 +1224,8 @@ async fn cmd_descobrir(base: &str, rede: bool, adicionar: bool) -> Result<()> {
     let base = base.trim_end_matches('/');
     let resp = client
         .get(format!("{base}/api/v1/provedores/descobrir?rede={rede}"))
-        .send()
-        .await
-        .context("não deu para falar com o gateway")?;
+        .falar()
+        .await?;
     let ok = resp.status().is_success();
     let txt = resp.text().await.context("resposta do gateway ilegível")?;
     let v: Value = match serde_json::from_str(&txt) {
@@ -1044,6 +1236,9 @@ async fn cmd_descobrir(base: &str, rede: bool, adicionar: bool) -> Result<()> {
         }
     };
     println!("{}", texto_dos_achados(&v));
+    if let Some(maquina) = v["maquina"].as_str().filter(|m| !m.trim().is_empty()) {
+        println!("\n{maquina}");
+    }
     if !adicionar {
         return Ok(());
     }
@@ -1059,9 +1254,8 @@ async fn cmd_descobrir(base: &str, rede: bool, adicionar: bool) -> Result<()> {
             .post(&url_provedor)
             .header("content-type", "application/json")
             .body(bytes_ficha)
-            .send()
-            .await
-            .context("não deu para falar com o gateway")?;
+            .falar()
+            .await?;
         let nome = a["ficha"]["nome"].as_str().unwrap_or("?");
         if r.status().is_success() {
             println!("ficha {nome} gravada no provedores.toml");
@@ -1170,9 +1364,8 @@ async fn cmd_bot_perguntar(base: &str, nome: &str, pergunta: &str) -> Result<()>
         .post(&url)
         .header("content-type", "application/json")
         .body(bytes)
-        .send()
-        .await
-        .context("não deu para falar com o gateway")?;
+        .falar()
+        .await?;
     let ok = resp.status().is_success();
     let txt = resp.text().await.context("resposta do gateway ilegível")?;
     match texto_do_bot(ok, &txt) {
@@ -1207,11 +1400,7 @@ fn texto_do_bot(ok: bool, txt: &str) -> std::result::Result<String, String> {
 // ---------------------------------------------------------------------------
 
 async fn cmd_status(client: &reqwest::Client, base: &str) -> Result<()> {
-    let resp = client
-        .get(format!("{base}/gateway/health"))
-        .send()
-        .await
-        .context("Failed to reach gateway")?;
+    let resp = client.get(format!("{base}/gateway/health")).falar().await?;
 
     if !resp.status().is_success() {
         println!("Gateway unhealthy: HTTP {}", resp.status());
@@ -1240,11 +1429,7 @@ async fn cmd_status(client: &reqwest::Client, base: &str) -> Result<()> {
 }
 
 async fn cmd_agent_list(client: &reqwest::Client, base: &str) -> Result<()> {
-    let resp = client
-        .get(format!("{base}/api/v1/agents"))
-        .send()
-        .await
-        .context("não deu para falar com o gateway")?;
+    let resp = client.get(format!("{base}/api/v1/agents")).falar().await?;
     if resp.status().is_success() {
         let body: Value = resp.json().await?;
         print_json_or_table(&body, "agents");
@@ -1255,11 +1440,7 @@ async fn cmd_agent_list(client: &reqwest::Client, base: &str) -> Result<()> {
 }
 
 async fn cmd_agent_inspect(client: &reqwest::Client, base: &str, id: &str) -> Result<()> {
-    let resp = client
-        .get(format!("{base}/api/v1/agents"))
-        .send()
-        .await
-        .context("não deu para falar com o gateway")?;
+    let resp = client.get(format!("{base}/api/v1/agents")).falar().await?;
     if !resp.status().is_success() {
         anyhow::bail!("lista de agentes indisponível: HTTP {}", resp.status());
     }
@@ -1343,9 +1524,8 @@ async fn enviar_dag(
         .post(&url)
         .header("content-type", "application/json")
         .body(bytes)
-        .send()
+        .falar()
         .await
-        .context("Failed to submit task")
 }
 
 /// Texto para a pessoa quando o gateway recusou o DAG por etapas inválidas, e se
@@ -1397,9 +1577,8 @@ fn com_parte_valida(payload: &Value) -> Value {
 async fn cmd_task_status(client: &reqwest::Client, base: &str, id: &str) -> Result<()> {
     let resp = client
         .get(format!("{base}/api/v1/execucoes/{id}"))
-        .send()
-        .await
-        .context("não deu para falar com o gateway")?;
+        .falar()
+        .await?;
     if resp.status().is_success() {
         let body: Value = resp.json().await?;
         print_json_or_table(&executar::resumo_da_execucao(&body), "task_status");
@@ -1412,26 +1591,47 @@ async fn cmd_task_status(client: &reqwest::Client, base: &str, id: &str) -> Resu
 async fn cmd_task_cancel(client: &reqwest::Client, base: &str, id: &str) -> Result<()> {
     let resp = client
         .post(format!("{base}/api/v1/execucoes/{id}/cancelar"))
-        .send()
-        .await
-        .context("não deu para falar com o gateway")?;
+        .falar()
+        .await?;
     handle_response(resp, "execução cancelada").await
 }
 
-async fn cmd_config_show(client: &reqwest::Client, base: &str) -> Result<()> {
-    let resp = client
-        .get(format!("{base}/gateway/health"))
-        .send()
-        .await
-        .context("Cannot reach gateway for config inspection")?;
+fn caminho_da_configuracao(
+    bot: Option<String>,
+    projeto: Option<String>,
+    conversa: Option<u64>,
+    canal: Option<String>,
+) -> String {
+    let filtros = [
+        ("bot", bot),
+        ("projeto", projeto),
+        ("conversa", conversa.map(|c| c.to_string())),
+        ("canal", canal),
+    ];
+    let filtros = filtros.iter().filter_map(|(k, v)| Some((k, v.as_ref()?)));
+    // Só para codificar os valores: o endereço é trocado pelo do gateway.
+    let url = reqwest::Url::parse_with_params("http://zylos/", filtros);
+    let consulta = url.ok().and_then(|u| u.query().map(str::to_string));
+    format!("configuracao?{}", consulta.unwrap_or_default())
+}
 
-    if resp.status().is_success() {
-        let body: Value = resp.json().await?;
-        println!("{}", serde_json::to_string_pretty(&body)?);
-    } else {
-        println!("Gateway returned HTTP {}", resp.status());
+/// A resposta de `GET /api/v1/configuracao`: um bloco por bot.
+fn texto_da_configuracao(v: &Value) -> String {
+    let bots = v["bots"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+    if bots.is_empty() {
+        return "Nenhum bot instalado.".into();
     }
-    Ok(())
+    bots.iter()
+        .map(|b| {
+            let nome = b["nome"].as_str().unwrap_or("?");
+            let corpo = match b["problema"].as_str() {
+                Some(p) => format!("problema: {p}"),
+                None => b["texto"].as_str().unwrap_or("?").to_string(),
+            };
+            format!("{nome}\n  {}", corpo.replace('\n', "\n  "))
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n")
 }
 
 fn cmd_config_validate(path: &str) -> Result<()> {
@@ -1462,9 +1662,8 @@ fn cmd_config_validate(path: &str) -> Result<()> {
 async fn cmd_soar_list_playbooks(client: &reqwest::Client, base: &str) -> Result<()> {
     let resp = client
         .get(format!("{base}/api/v1/soar/playbooks"))
-        .send()
-        .await
-        .context("Failed to fetch SOAR playbooks")?;
+        .falar()
+        .await?;
 
     if resp.status().is_success() {
         let body: Value = resp.json().await?;
@@ -1494,9 +1693,8 @@ async fn cmd_soar_submit_event(
         .post(&url)
         .header("content-type", "application/json")
         .body(bytes)
-        .send()
-        .await
-        .context("Failed to submit SOAR event")?;
+        .falar()
+        .await?;
 
     handle_response(resp, "soar event submitted").await
 }
@@ -1507,9 +1705,8 @@ async fn cmd_logs(_client: &reqwest::Client, base: &str, tail: usize) -> Result<
     let mut resp = client
         .get(format!("{base}/api/v1/events"))
         .header("accept", "text/event-stream")
-        .send()
-        .await
-        .context("não deu para falar com o gateway")?;
+        .falar()
+        .await?;
     if !resp.status().is_success() {
         anyhow::bail!("fluxo de eventos indisponível: HTTP {}", resp.status());
     }
@@ -1589,6 +1786,27 @@ fn print_json_or_table(value: &Value, label: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Aceite de 23/12 (F39.39): o comando só mostrava nome, situação e versão do serviço.
+    #[test]
+    fn config_show_diz_de_onde_veio_cada_valor() {
+        assert_eq!(
+            caminho_da_configuracao(None, None, None, None),
+            "configuracao?"
+        );
+        assert_eq!(
+            caminho_da_configuracao(None, Some("a&b".into()), Some(3), None),
+            "configuracao?projeto=a%26b&conversa=3"
+        );
+        let v = serde_json::json!({"bots": [
+            {"nome": "ana", "texto": "modelo: p/m — do bot (bot.toml) (por bot ana)\nrápido: (nenhum definido)"},
+            {"nome": "bia", "problema": "bot.toml ilegível"}
+        ]});
+        assert_eq!(
+            texto_da_configuracao(&v),
+            "ana\n  modelo: p/m — do bot (bot.toml) (por bot ana)\n  rápido: (nenhum definido)\n\nbia\n  problema: bot.toml ilegível"
+        );
+    }
 
     #[test]
     fn erro_mostra_codigo_fixo_e_se_da_para_repetir() {
@@ -1726,16 +1944,16 @@ mod tests {
                 action: ProvedoresAction::Listar
             }
         ));
-        let cli = Cli::try_parse_from(["zylos", "provedores", "modelos", "nvidia"]).unwrap();
+        let cli = Cli::try_parse_from(["zylos", "provedores", "modelos", "groq"]).unwrap();
         assert!(
-            matches!(cli.command.unwrap(), Commands::Provedores { action: ProvedoresAction::Modelos { nome } } if nome == "nvidia")
+            matches!(cli.command.unwrap(), Commands::Provedores { action: ProvedoresAction::Modelos { nome } } if nome == "groq")
         );
     }
 
     #[test]
     fn texto_de_provedores_e_modelos() {
         let v = serde_json::json!({"provedores": [
-            {"nome": "nvidia", "lingua": "openai_chat", "chave_pronta": true},
+            {"nome": "groq", "lingua": "openai_chat", "chave_pronta": true},
             {"nome": "openai-api", "lingua": "openai_chat", "chave_pronta": false, "problema_da_chave": "OPENAI_API_KEY não está"}
         ]});
         let t = texto_dos_provedores(&v);
@@ -1745,9 +1963,8 @@ mod tests {
             .nth(1)
             .unwrap()
             .contains("sem chave: OPENAI_API_KEY não está"));
-        let m =
-            texto_dos_modelos(&serde_json::json!({"provedor": "nvidia", "modelos": ["a", "b"]}));
-        assert_eq!(m, "a\nb\n(2 modelos em nvidia)");
+        let m = texto_dos_modelos(&serde_json::json!({"provedor": "groq", "modelos": ["a", "b"]}));
+        assert_eq!(m, "a\nb\n(2 modelos em groq)");
     }
 
     #[test]
@@ -1806,9 +2023,9 @@ mod tests {
         assert_eq!(
             texto_do_bot(
                 false,
-                r#"{"status":424,"detail":"NVIDIA_API_KEY não está no arquivo"}"#
+                r#"{"status":424,"detail":"GROQ_API_KEY não está no arquivo"}"#
             ),
-            Err("NVIDIA_API_KEY não está no arquivo".to_string())
+            Err("GROQ_API_KEY não está no arquivo".to_string())
         );
         assert_eq!(
             texto_do_bot(false, "Failed to parse the request body\n"),
@@ -1955,6 +2172,30 @@ mod tests {
                 action: SoarAction::ListPlaybooks
             }
         ));
+    }
+
+    /// Defeito 247: a ajuda falava do modelo leve, de 135 MB, e o comando baixava seis vezes mais.
+    #[test]
+    fn ajuda_de_modelos_baixar_diz_o_tamanho_certo() {
+        use zylos_rag::embeddings_onnx::{E5_LARGE, E5_SMALL, JINA_V2};
+        let padrao = [
+            E5_LARGE.onnx,
+            E5_LARGE.tokenizador,
+            JINA_V2.onnx,
+            JINA_V2.tokenizador,
+        ];
+        let leve = [E5_SMALL.onnx, E5_SMALL.tokenizador];
+        let mut cli = <Cli as clap::CommandFactory>::command();
+        let baixar = cli
+            .find_subcommand_mut("modelos")
+            .and_then(|m| m.find_subcommand_mut("baixar"))
+            .unwrap();
+        let ajuda = baixar.render_long_help().to_string();
+        for arquivos in [&padrao[..], &leve[..]] {
+            let bytes: u64 = arquivos.iter().map(|a| a.bytes).sum();
+            let tamanho = format!("~{} MB", bytes / 1_000_000);
+            assert!(ajuda.contains(&tamanho), "{tamanho}: {ajuda}");
+        }
     }
 
     #[test]

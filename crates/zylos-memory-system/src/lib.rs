@@ -17,6 +17,7 @@ pub mod error;
 pub mod forca;
 #[cfg(feature = "lancedb")]
 pub mod lancedb_adapter;
+pub mod lapides;
 pub mod lifecycle;
 pub mod memory_agent;
 pub mod memory_kind;
@@ -27,6 +28,7 @@ pub mod origem;
 pub mod qdrant_adapter;
 pub mod rerank;
 pub mod session_goal;
+pub mod tempo;
 pub mod typed_semantic;
 pub mod types;
 pub mod utils;
@@ -36,6 +38,7 @@ pub mod write_gate;
 pub use context_graph::{ContextGraph, GraphStats};
 pub use contradiction::{Contradiction, ContradictionDetector, ContradictionType, Resolution};
 pub use error::{MemoryError, Result};
+pub use lapides::{Lapide, Restauro};
 pub use memory_agent::{AgentEvent, ConsolidationReport, MemoryAgent, MemoryAgentConfig};
 pub use memory_kind::{
     route_backend, BackendTarget, Completeness, CompressionPipeline, DecayScore, EntityLink,

@@ -32,6 +32,7 @@ use axum::{Json, Router};
 use dashmap::DashMap;
 use serde_json::{json, Value};
 use zylos_agente::{Decisao, EstadoExecucao};
+use zylos_ferramentas::retomada::{com_linha_de_retomada, Resolvedor};
 use zylos_pensar::conversa::{Mensagem, Parte};
 
 use crate::execucoes_api::{
@@ -47,8 +48,9 @@ const ESPERA: Duration = Duration::from_secs(600);
 /// O que fica pendente numa conversa.
 #[derive(Debug, Clone, PartialEq)]
 enum Pendente {
-    Aprovacao(String),
-    Pergunta(String),
+    /// Id da execução e do pedido que a pessoa viu (F72.14).
+    Aprovacao(String, Option<String>),
+    Pergunta(String, Option<String>),
 }
 
 #[derive(Default)]
@@ -78,6 +80,10 @@ pub struct Canais {
     rodando: DashMap<String, (String, String)>,
     /// Execuções canceladas por preempção: terminam sem responder.
     preemptadas: DashMap<String, ()>,
+    /// Última chegada que preempta por conversa: (quem, número). Cobre a janela em que a
+    /// execução ainda prepara (vínculo, `iniciar`) e não está em `rodando` (defeito 117).
+    chegadas: DashMap<String, (String, u64)>,
+    proximo_numero: std::sync::atomic::AtomicU64,
 }
 
 impl Canais {
@@ -98,11 +104,39 @@ fn preempcao_ligada() -> bool {
     )
 }
 
+/// A última mensagem da conversa é da mesma pessoa e chegou depois da `numero`?
+fn chegou_outra_depois(quem: &str, numero: u64, ultima: Option<&(String, u64)>) -> bool {
+    matches!(ultima, Some((dono, n)) if dono == quem && *n > numero)
+}
+
+/// Marca a execução como preemptada e a cancela pelo mesmo caminho de `preemptar`.
+fn cancelar_por_preempcao(st: &ExecucoesState, id: &str) {
+    tracing::info!(execucao = %id, "canal: mensagem nova cancela a anterior");
+    st.areas.canais.preemptadas.insert(id.to_string(), ());
+    let _ = crate::execucoes_api::cancelar(st, id);
+}
+
 /// Mensagem nova da mesma pessoa cancela a execução que ainda roda nesta conversa.
-fn preemptar(st: &ExecucoesState, chave: &str, quem: &str, msg: &str) {
+/// Devolve o número da chegada, que só fica registrada se ela preempta (comando não preempta).
+fn preemptar(st: &ExecucoesState, chave: &str, quem: &str, msg: &str) -> u64 {
+    let canais = &st.areas.canais;
+    let numero = canais
+        .proximo_numero
+        .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+        + 1;
     if msg.starts_with('/') || !preempcao_ligada() {
-        return;
+        return numero;
     }
+    let chegou = (quem.to_string(), numero);
+    canais
+        .chegadas
+        .entry(chave.to_string())
+        .and_modify(|ultima| {
+            if ultima.1 < numero {
+                *ultima = chegou.clone();
+            }
+        })
+        .or_insert(chegou.clone());
     let Some((id, dono)) = st
         .areas
         .canais
@@ -110,10 +144,10 @@ fn preemptar(st: &ExecucoesState, chave: &str, quem: &str, msg: &str) {
         .get(chave)
         .map(|v| v.value().clone())
     else {
-        return;
+        return numero;
     };
     if dono != quem {
-        return;
+        return numero;
     }
     let rodando = st
         .execucoes
@@ -121,10 +155,9 @@ fn preemptar(st: &ExecucoesState, chave: &str, quem: &str, msg: &str) {
         .and_then(|e| e.value().execucao.lock().ok().map(|x| x.estado))
         .is_some_and(|s| matches!(s, EstadoExecucao::Rodando | EstadoExecucao::Pendente));
     if rodando {
-        tracing::info!(execucao = %id, "canal: mensagem nova cancela a anterior");
-        st.areas.canais.preemptadas.insert(id.clone(), ());
-        let _ = crate::execucoes_api::cancelar(st, &id);
+        cancelar_por_preempcao(st, &id);
     }
+    numero
 }
 
 /// Uma resposta para mandar de volta.
@@ -138,6 +171,7 @@ pub enum Resposta {
     Aprovacao {
         texto: String,
         execucao_id: String,
+        pedido: Option<String>,
     },
     /// Pergunta do agente, com as opções (se houver).
     Pergunta {
@@ -150,6 +184,13 @@ pub enum Resposta {
         numero: u64,
         sha: String,
     },
+}
+
+/// O que o botão de aprovar leva: o começo do id do pedido, para um botão velho não responder a
+/// um pedido novo (72.14). Sem pedido, o da execução.
+pub(crate) fn id_do_botao<'a>(execucao_id: &'a str, pedido: Option<&'a str>) -> &'a str {
+    let id = pedido.unwrap_or(execucao_id);
+    id.get(..40).unwrap_or(id)
 }
 
 fn texto(t: impl Into<String>) -> Resposta {
@@ -177,7 +218,9 @@ fn resumo_chamadas(e: &zylos_agente::Execucao) -> String {
         .join("\n")
 }
 
-/// Trata uma mensagem que chegou de um canal e devolve o que responder.
+/// Trata uma mensagem que chegou de um canal e devolve o que responder. A chave da conversa
+/// é `{canal}:{conversa}`: o webhook usa outra chave (ver `post_webhook`), para não
+/// herdar o estado de um canal nativo com o mesmo nome.
 pub async fn receber(
     st: &ExecucoesState,
     canal: &str,
@@ -186,26 +229,46 @@ pub async fn receber(
     quem: &str,
     msg: &str,
 ) -> Vec<Resposta> {
+    receber_com_chave(
+        st,
+        canal,
+        conversa,
+        bot,
+        quem,
+        msg,
+        &format!("{canal}:{conversa}"),
+    )
+    .await
+}
+
+async fn receber_com_chave(
+    st: &ExecucoesState,
+    canal: &str,
+    conversa: &str,
+    bot: &str,
+    quem: &str,
+    msg: &str,
+    chave: &str,
+) -> Vec<Resposta> {
     let msg = msg.trim();
     if msg.is_empty() {
         return Vec::new();
     }
-    let chave = format!("{canal}:{conversa}");
     // F37.19: `/orientar texto` chega à execução que ainda roda, sem cancelar nem esperar.
     if let Some(t) = msg
         .strip_prefix("/orientar")
         .filter(|r| r.starts_with(char::is_whitespace))
     {
         return vec![texto(
-            orientar_pelo_canal(st, &chave, canal, quem, t.trim()).await,
+            orientar_pelo_canal(st, chave, canal, quem, t.trim()).await,
         )];
     }
-    preemptar(st, &chave, quem, msg);
+    let numero = preemptar(st, chave, quem, msg);
     let trava = st
         .areas
         .canais
         .conversas
-        .entry(chave.clone())
+        .entry(chave.to_string())
         .or_default()
         .clone();
     let mut c = trava.lock().await;
@@ -255,7 +318,7 @@ pub async fn receber(
         }
     }
     let entrada = match c.pendente.clone() {
-        Some(Pendente::Aprovacao(id)) => {
+        Some(Pendente::Aprovacao(id, pedido)) => {
             let Some(aprovar) = sim(msg) else {
                 return vec![texto(
                     "Responda \"sim\" para aprovar ou \"não\" para recusar.",
@@ -281,6 +344,7 @@ pub async fn receber(
                 quem: Some(eu.dono.clone()),
                 resposta: None,
                 valor_usd: None,
+                pedido,
             };
             c.pendente = None;
             if decidir(st, &id, d).await.is_err() {
@@ -288,7 +352,7 @@ pub async fn receber(
             }
             st.execucoes.get(&id).map(|e| e.value().clone())
         }
-        Some(Pendente::Pergunta(id)) => {
+        Some(Pendente::Pergunta(id, pedido)) => {
             if !eu.pode_executar() || tenant_da_execucao(st, &id).as_deref() != Some(&eu.tenant) {
                 return vec![texto(format!(
                     "{} não pode responder por esta execução.",
@@ -301,6 +365,7 @@ pub async fn receber(
                 quem: Some(eu.dono.clone()),
                 resposta: Some(msg.to_string()),
                 valor_usd: None,
+                pedido,
             };
             c.pendente = None;
             if decidir(st, &id, d).await.is_err() {
@@ -315,12 +380,25 @@ pub async fn receber(
                     eu.dono
                 ))];
             }
+            // F89.12: "anota isso" vai para o caderno, sem gastar o modelo.
+            if let Some(p) = crate::cerebro_anotar::pedido(msg) {
+                let resposta = crate::cerebro_anotar::responder(
+                    &st.areas.cadernos,
+                    &eu.tenant,
+                    uuid::Uuid::new_v4().to_string(),
+                    canal,
+                    p,
+                    crate::cerebro_anotar::ultima(&c.historico),
+                )
+                .await;
+                return vec![texto(resposta)];
+            }
             let inicio = Inicio {
                 vaga: crate::cotas::Vaga::Pessoa,
                 profundidade_evento: 0,
                 tarefa: msg.to_string(),
                 historico: c.historico.clone(),
-                conversa_id: Some(chave.clone()),
+                conversa_id: Some(chave.to_string()),
                 limites: Default::default(),
                 id: None,
                 pai: None,
@@ -360,7 +438,18 @@ pub async fn receber(
         st.areas
             .canais
             .rodando
-            .insert(chave.clone(), (id, quem.to_string()));
+            .insert(chave.to_string(), (id.clone(), quem.to_string()));
+        // A execução ainda preparava quando a segunda mensagem chegou: se ela é da
+        // mesma pessoa e tem número maior, esta se cancela pelo mesmo caminho.
+        let ultima = st
+            .areas
+            .canais
+            .chegadas
+            .get(chave)
+            .map(|v| v.value().clone());
+        if chegou_outra_depois(quem, numero, ultima.as_ref()) {
+            cancelar_por_preempcao(st, &id);
+        }
     }
     // Dá tempo de a retomada sair de "aguardando" antes de esperar de novo.
     tokio::time::sleep(Duration::from_millis(20)).await;
@@ -369,7 +458,7 @@ pub async fn receber(
     st.areas
         .canais
         .rodando
-        .remove_if(&chave, |_, (id, _)| *id == e.id);
+        .remove_if(chave, |_, (id, _)| *id == e.id);
     if st.areas.canais.preemptadas.remove(&e.id).is_some() {
         // Uma mensagem nova tomou o lugar desta: quem responde é a nova.
         return Vec::new();
@@ -388,9 +477,11 @@ pub async fn receber(
     {
         crate::nao_lidas::anotar_canal(&e.id, canal, conversa);
     }
-    match e.estado {
+    let respostas = match e.estado {
         EstadoExecucao::Concluida => {
             let r = e.resposta.clone().unwrap_or_default();
+            let direta = crate::ajustes::ler_ou_padrao().resposta_direta;
+            let r = if direta { sem_cerimonia(r) } else { r };
             c.historico.push(Mensagem::Assistente {
                 partes: vec![Parte::texto(r.clone())],
                 chamadas: vec![],
@@ -399,17 +490,31 @@ pub async fn receber(
             if n > MAX_HISTORICO {
                 c.historico.drain(..n - MAX_HISTORICO);
             }
+            let r = if r.trim().is_empty() || Resolvedor::padrao().extrair(&r).is_some() {
+                r
+            } else if let Some(linha) = linha_de_retomada(&e.passos) {
+                com_linha_de_retomada(&r, &linha)
+            } else {
+                r
+            };
             vec![texto(if r.trim().is_empty() {
                 "(sem resposta)".into()
             } else {
-                r
+                // F85.8: o canal não desenha a tela ao vivo.
+                zylos_telas::so_texto::em_texto(&r)
             })]
         }
-        EstadoExecucao::AguardandoAprovacao => {
-            c.pendente = Some(Pendente::Aprovacao(e.id.clone()));
+        EstadoExecucao::AguardandoAprovacao | EstadoExecucao::Travada => {
+            let pedido = e.pedido.as_ref().map(|p| p.id.clone());
+            c.pendente = Some(Pendente::Aprovacao(e.id.clone(), pedido.clone()));
+            let texto = match (&e.trava, &e.pedido) {
+                (Some(_), Some(p)) => format!("{}. {}", p.titulo, p.detalhe),
+                _ => format!("Posso fazer isto?\n{}", resumo_chamadas(&e)),
+            };
             vec![Resposta::Aprovacao {
-                texto: format!("Posso fazer isto?\n{}", resumo_chamadas(&e)),
+                texto,
                 execucao_id: e.id.clone(),
+                pedido,
             }]
         }
         EstadoExecucao::AguardandoResposta => {
@@ -450,7 +555,10 @@ pub async fn receber(
                     )
                 }
             };
-            c.pendente = Some(Pendente::Pergunta(e.id.clone()));
+            c.pendente = Some(Pendente::Pergunta(
+                e.id.clone(),
+                e.pedido.as_ref().map(|p| p.id.clone()),
+            ));
             vec![Resposta::Pergunta {
                 texto: pergunta,
                 opcoes,
@@ -469,7 +577,28 @@ pub async fn receber(
         EstadoExecucao::Rodando | EstadoExecucao::Pendente => vec![texto(
             "Ainda estou trabalhando nisso; acompanhe pelo cockpit.",
         )],
+    };
+    sem_segredos(st, &e.id, respostas)
+}
+
+/// F72.3: o canal também não mostra os segredos que esta execução conhece (os do processo e os
+/// do cofre do tenant).
+fn sem_segredos(st: &ExecucoesState, id: &str, mut respostas: Vec<Resposta>) -> Vec<Resposta> {
+    let Some(segredos) = st.execucoes.get(id).map(|e| e.value().segredos()) else {
+        return respostas;
+    };
+    for r in &mut respostas {
+        let texto = match r {
+            Resposta::Texto { texto }
+            | Resposta::Aprovacao { texto, .. }
+            | Resposta::Pergunta { texto, .. }
+            | Resposta::PedidoPr { texto, .. } => texto,
+        };
+        if let Some(limpo) = zylos_egress::redator_fluxo::esconder(texto, &segredos) {
+            *texto = limpo;
+        }
     }
+    respostas
 }
 
 const SEM_VINCULO: &str = "Esta conta ainda não está ligada a ninguém no zylos. No cockpit ou no \
@@ -579,7 +708,11 @@ pub async fn receber_botao(
         None => None,
     };
     match atual {
-        Some(Pendente::Aprovacao(id)) if !execucao.is_empty() && id.starts_with(execucao) => {
+        Some(Pendente::Aprovacao(id, pedido))
+            // O botão leva o começo do id do pedido; sem pedido, o da execução.
+            if !execucao.is_empty()
+                && pedido.as_deref().unwrap_or(&id).starts_with(execucao) =>
+        {
             receber(
                 st,
                 canal,
@@ -591,13 +724,35 @@ pub async fn receber_botao(
             .await
         }
         _ => vec![texto(
-            "Esse botão é de uma aprovação que já não está pendente.",
+            "Esse botão é de um pedido que já passou. Responda ao pedido mais recente.",
         )],
     }
 }
 
 pub fn rotas() -> Router<ExecucoesState> {
     Router::new().route("/canais/webhook/:bot", post(post_webhook))
+}
+
+/// Chave da conversa do webhook: `webhook/{canal}/{bot}:{conversa}`, cada parte codificada.
+/// Assim o corpo não alcança a conversa de um canal nativo nem mistura bots (F34.15).
+fn chave_do_webhook(canal: &str, bot: &str, conversa: &str) -> String {
+    let parte = |t: &str| url::form_urlencoded::byte_serialize(t.as_bytes()).collect::<String>();
+    format!(
+        "webhook/{}/{}:{}",
+        parte(canal),
+        parte(bot),
+        parte(conversa)
+    )
+}
+
+/// Nome do canal que o webhook pode usar: o do corpo, para manter os vínculos já feitos. O
+/// de um canal nativo vira `webhook:telegram`, para não herdar o vínculo de outra pessoa.
+pub(crate) fn canal_do_webhook(canal: &str) -> String {
+    let nome = canal.trim().to_lowercase();
+    match nome.as_str() {
+        "telegram" | "discord" | "whatsapp" => format!("webhook:{nome}"),
+        _ => canal.to_string(),
+    }
 }
 
 async fn post_webhook(
@@ -638,7 +793,17 @@ async fn post_webhook(
     };
     let quem = v["quem"].as_str().unwrap_or(conversa);
     let canal = v["canal"].as_str().unwrap_or("webhook");
-    let r = receber(&st, canal, conversa, &bot, quem, msg).await;
+    if canal.chars().count() > 32 || conversa.chars().count() > 200 {
+        return problema_simples(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "pedido-invalido",
+            "Pedido inválido",
+            "canal até 32 caracteres e conversa até 200".into(),
+        );
+    }
+    let chave = chave_do_webhook(canal, &bot, conversa);
+    let canal = canal_do_webhook(canal);
+    let r = receber_com_chave(&st, &canal, conversa, &bot, quem, msg, &chave).await;
     Json(json!({"respostas": r})).into_response()
 }
 
@@ -848,13 +1013,20 @@ async fn enviar_com(
                 ]]})
             }),
         ),
-        Resposta::Aprovacao { texto, execucao_id } => (
-            texto.clone(),
-            Some(json!({"inline_keyboard": [[
-                {"text": "Aprovar", "callback_data": format!("sim:{}", &execucao_id[..execucao_id.len().min(40)])},
-                {"text": "Recusar", "callback_data": format!("nao:{}", &execucao_id[..execucao_id.len().min(40)])}
-            ]]})),
-        ),
+        Resposta::Aprovacao {
+            texto,
+            execucao_id,
+            pedido,
+        } => {
+            let id = id_do_botao(execucao_id, pedido.as_deref());
+            (
+                texto.clone(),
+                Some(json!({"inline_keyboard": [[
+                    {"text": "Aprovar", "callback_data": format!("sim:{id}")},
+                    {"text": "Recusar", "callback_data": format!("nao:{id}")}
+                ]]})),
+            )
+        }
         Resposta::PedidoPr { texto, numero, sha } => (
             texto.clone(),
             Some(json!({"inline_keyboard": [[
@@ -979,6 +1151,40 @@ fn ligar_entregador(tg: Telegram) {
     });
 }
 
+/// "Anota aí: ..." no Telegram (F89.12): o chat e a resposta. `None`: não é um recado completo, e
+/// a mensagem segue o caminho de sempre.
+async fn anotar_do_telegram(
+    st: &ExecucoesState,
+    tg: &Telegram,
+    u: &Value,
+) -> Option<(i64, String)> {
+    let m = &u["message"];
+    let chat = m["chat"]["id"].as_i64()?;
+    if tg.chats.as_ref().is_some_and(|ok| !ok.contains(&chat)) {
+        return None;
+    }
+    let pedido = crate::cerebro_anotar::pedido(m["text"].as_str()?)?;
+    // "Anota isso" respondendo a uma mensagem: é ela.
+    let citada = m["reply_to_message"]["text"].as_str().map(str::to_string);
+    if pedido.texto.is_none() && citada.is_none() {
+        return None;
+    }
+    let (v, quem) = (st.seguranca.vinculos.clone(), m["from"]["id"].to_string());
+    let eu = tokio::task::spawn_blocking(move || v.de("telegram", &quem))
+        .await
+        .ok()??
+        .identidade();
+    if !eu.pode_executar() {
+        return None;
+    }
+    let chave = format!("telegram:{}:{}", tg.bot, u["update_id"]);
+    let cadernos = &st.areas.cadernos;
+    let resposta =
+        crate::cerebro_anotar::responder(cadernos, &eu.tenant, chave, "telegram", pedido, citada)
+            .await;
+    Some((chat, resposta))
+}
+
 /// Liga o Telegram por long polling. Roda até o processo acabar. O primeiro Telegram
 /// ligado também recebe os cartões dos projetos (F31 31.5).
 pub fn telegram(st: ExecucoesState, tg: Telegram) -> tokio::task::JoinHandle<()> {
@@ -1012,10 +1218,20 @@ pub fn telegram(st: ExecucoesState, tg: Telegram) -> tokio::task::JoinHandle<()>
                 tokio::time::sleep(Duration::from_secs(2)).await;
             }
             for u in lista {
+                // Antes de marcar como lida: depois de uma queda aqui, o Telegram manda de novo, e
+                // a chave não deixa anotar duas vezes.
+                let anotado = anotar_do_telegram(&st, &tg, &u).await;
                 let proximo = offset.max(u["update_id"].as_i64().unwrap_or(0) + 1);
                 if proximo != offset {
                     offset = proximo;
                     gravar_offset(&arquivo, offset);
+                }
+                if let Some((chat, texto)) = anotado {
+                    let (tg, cli) = (tg.clone(), cli.clone());
+                    tokio::spawn(async move {
+                        enviar(&cli, &tg, chat, &Resposta::Texto { texto }).await;
+                    });
+                    continue;
                 }
                 let mut pr_botao = None;
                 let mut cartao = None;
@@ -1051,7 +1267,7 @@ pub fn telegram(st: ExecucoesState, tg: Telegram) -> tokio::task::JoinHandle<()>
                     (
                         m["chat"]["id"].as_i64(),
                         m["from"]["id"].to_string(),
-                        m["text"].as_str().unwrap_or("").to_string(),
+                        com_retomada(m),
                         None,
                     )
                 };
@@ -1548,9 +1764,78 @@ async fn escolher_pelo_telegram(st: &ExecucoesState, numero: u64, opcao: usize) 
     }
 }
 
+/// 65.18: a resposta sem abertura nem despedida; se só havia isso, fica a original.
+fn sem_cerimonia(r: String) -> String {
+    let aparada = zylos_agente::modo_direto::aparar(&r);
+    if aparada.is_empty() {
+        r
+    } else {
+        aparada
+    }
+}
+
+/// Texto da mensagem do Telegram, com a linha de retomada da mensagem
+/// respondida quando ela é do bot e o texto da pessoa não traz linha própria.
+fn com_retomada(m: &Value) -> String {
+    let texto = m["text"].as_str().unwrap_or("");
+    if texto.is_empty() || texto.starts_with('/') {
+        return texto.to_string();
+    }
+    let respondida = &m["reply_to_message"];
+    let do_bot = respondida["from"]["is_bot"].as_bool() == Some(true);
+    let resolvedor = Resolvedor::padrao();
+    let linha = respondida["text"]
+        .as_str()
+        .filter(|_| do_bot && resolvedor.extrair(texto).is_none())
+        .and_then(|r| resolvedor.extrair(r))
+        .and_then(|t| resolvedor.formatar(&t));
+    match linha {
+        Some(l) => format!("{texto}\n\n{l}"),
+        None => texto.to_string(),
+    }
+}
+
+/// Última linha de retomada reconhecida, de baixo para cima, nos passos de
+/// ferramenta; `detalhe` é JSON livre, então a busca visita as strings.
+fn linha_de_retomada(passos: &[zylos_agente::Passo]) -> Option<String> {
+    let resolvedor = Resolvedor::padrao();
+    for passo in passos.iter().rev() {
+        if passo.tipo != zylos_agente::TipoPasso::Ferramenta {
+            continue;
+        }
+        if let Some(linha) = buscar_linha(&resolvedor, &passo.detalhe) {
+            return Some(linha);
+        }
+    }
+    None
+}
+
+fn buscar_linha(resolvedor: &Resolvedor, valor: &Value) -> Option<String> {
+    match valor {
+        Value::String(s) => resolvedor.extrair(s).and_then(|t| resolvedor.formatar(&t)),
+        Value::Array(itens) => itens.iter().find_map(|v| buscar_linha(resolvedor, v)),
+        Value::Object(mapa) => mapa.values().find_map(|v| buscar_linha(resolvedor, v)),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn webhook_tem_chave_e_canal_proprios() {
+        assert_ne!(
+            chave_do_webhook("a/b", "c", "x"),
+            chave_do_webhook("a", "b/c", "x")
+        );
+        assert_ne!(
+            chave_do_webhook("webhook", "um", "x"),
+            chave_do_webhook("webhook", "dois", "x")
+        );
+        assert_eq!(canal_do_webhook(" Telegram "), "webhook:telegram");
+        assert_eq!(canal_do_webhook("intranet"), "intranet");
+    }
 
     #[test]
     fn assinatura_do_webhook_e_hmac_sha256() {
@@ -1564,6 +1849,129 @@ mod tests {
     fn telegram_recebe_texto_limpo() {
         // F58.5: ANSI, retorno de carro e bidi não chegam ao Telegram.
         assert_eq!(partir("ok\x1b[31m\r\u{202E}x"), vec!["ok\nx".to_string()]);
+    }
+
+    #[test]
+    fn sem_cerimonia_tira_a_abertura_mas_nunca_esvazia() {
+        assert_eq!(
+            sem_cerimonia("Claro! O prazo é dia 7.".into()),
+            "O prazo é dia 7."
+        );
+        assert_eq!(sem_cerimonia("Claro!".into()), "Claro!");
+    }
+
+    #[test]
+    fn com_retomada_responde_a_bot_sem_linha_propria() {
+        let m = json!({
+            "text": "e agora?",
+            "reply_to_message": {
+                "from": {"is_bot": true},
+                "text": "feito\n`claude --resume abc123`"
+            }
+        });
+        assert_eq!(com_retomada(&m), "e agora?\n\n`claude --resume abc123`");
+    }
+
+    #[test]
+    fn com_retomada_ignora_resposta_a_pessoa() {
+        let m = json!({
+            "text": "e agora?",
+            "reply_to_message": {
+                "from": {"is_bot": false},
+                "text": "`claude --resume abc123`"
+            }
+        });
+        assert_eq!(com_retomada(&m), "e agora?");
+    }
+
+    #[test]
+    fn com_retomada_ignora_comando() {
+        let m = json!({
+            "text": "/ajuda",
+            "reply_to_message": {
+                "from": {"is_bot": true},
+                "text": "`claude --resume abc123`"
+            }
+        });
+        assert_eq!(com_retomada(&m), "/ajuda");
+    }
+
+    #[test]
+    fn com_retomada_ignora_sem_linha_na_respondida() {
+        let m = json!({
+            "text": "e agora?",
+            "reply_to_message": {
+                "from": {"is_bot": true},
+                "text": "feito"
+            }
+        });
+        assert_eq!(com_retomada(&m), "e agora?");
+    }
+
+    #[test]
+    fn com_retomada_ignora_quando_texto_tem_linha_propria() {
+        let m = json!({
+            "text": "e agora?\n`codex resume xyz789`",
+            "reply_to_message": {
+                "from": {"is_bot": true},
+                "text": "`claude --resume abc123`"
+            }
+        });
+        assert_eq!(com_retomada(&m), "e agora?\n`codex resume xyz789`");
+    }
+
+    #[test]
+    fn com_retomada_texto_vazio_continua_vazio() {
+        let m = json!({
+            "text": "",
+            "reply_to_message": {
+                "from": {"is_bot": true},
+                "text": "`claude --resume abc123`"
+            }
+        });
+        assert_eq!(com_retomada(&m), "");
+    }
+
+    #[test]
+    fn linha_de_retomada_sem_linha() {
+        let passos = vec![zylos_agente::Passo {
+            numero: 1,
+            tipo: zylos_agente::TipoPasso::Ferramenta,
+            inicio: chrono::Utc::now(),
+            fim: None,
+            uso: None,
+            custo_usd: None,
+            detalhe: json!({"saida": "feito"}),
+        }];
+        assert_eq!(linha_de_retomada(&passos), None);
+    }
+
+    #[test]
+    fn linha_de_retomada_a_mais_nova_ganha() {
+        let passos = vec![
+            zylos_agente::Passo {
+                numero: 1,
+                tipo: zylos_agente::TipoPasso::Ferramenta,
+                inicio: chrono::Utc::now(),
+                fim: None,
+                uso: None,
+                custo_usd: None,
+                detalhe: json!({"saida": "`claude --resume velha12`"}),
+            },
+            zylos_agente::Passo {
+                numero: 2,
+                tipo: zylos_agente::TipoPasso::Ferramenta,
+                inicio: chrono::Utc::now(),
+                fim: None,
+                uso: None,
+                custo_usd: None,
+                detalhe: json!({"saida": "`codex resume nova12`"}),
+            },
+        ];
+        assert_eq!(
+            linha_de_retomada(&passos),
+            Some("`codex resume nova12`".to_string())
+        );
     }
 
     #[test]

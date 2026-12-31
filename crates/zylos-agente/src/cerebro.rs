@@ -1,7 +1,7 @@
 //! O "cérebro": quem responde a cada volta. Um trait para os testes poderem usar um roteiro.
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use zylos_pensar::chaves::Segredo;
@@ -9,6 +9,7 @@ use zylos_pensar::conversa::{
     conversar, DefinicaoFerramenta, EscolhaFerramenta, Mensagem, MotivoParada, PedidoConversa,
     RespostaConversa,
 };
+use zylos_pensar::governo;
 use zylos_pensar::linguas::ErroProvedor;
 use zylos_pensar::provedores::{Provedor, SuporteFerramentas};
 use zylos_pensar::raciocinio::NivelRaciocinio;
@@ -34,7 +35,19 @@ pub trait Cerebro: Send + Sync {
         mensagens: &[Mensagem],
         ferramentas: &[DefinicaoFerramenta],
     ) -> Result<RespostaConversa, ErroProvedor>;
+    /// Sobe o teto de saída das próximas chamadas até o máximo da ficha. `false` = já está no
+    /// máximo ou a ficha não diz.
+    fn aumentar_saida(&self) -> bool {
+        false
+    }
+    /// Passa ao próximo modelo da reserva. `false` = não há outro.
+    fn trocar_modelo(&self) -> bool {
+        false
+    }
 }
+
+/// Recebe provedor, modelo e o limite de contexto que uma recusa revelou.
+pub type AoAprenderJanela = Arc<dyn Fn(&str, &str, u32) + Send + Sync>;
 
 /// Política de repetição para erros passageiros (429, 5xx, rede).
 ///
@@ -63,7 +76,17 @@ tokio::task_local! {
     /// Para onde vão os avisos de espera do provedor durante um `pensar` (o laço do agente
     /// liga isto e transforma cada aviso em [`crate::tipos::EventoAgente::EsperandoProvedor`]).
     pub static AVISOS_ESPERA: tokio::sync::mpsc::UnboundedSender<AvisoEspera>;
+    /// Quantas vezes o laço do agente já esperou por esta chamada (34.10); `None` quando ele não
+    /// espera por provedor fora do ar.
+    pub static ESPERAS_DO_LACO: Option<u32>;
+    /// Ligado pelo [`CerebroComReserva`] enquanto ainda há outro modelo para tentar.
+    static HA_RESERVA: ();
 }
+
+/// Quem tem reserva, ou um laço que avisa e espera (34.10), fica no máximo isto na fila de um
+/// provedor que está recusando pedidos de todo mundo. É o recuo da primeira recusa: um tropeço
+/// isolado não troca o modelo.
+const FILA_CURTA: Duration = Duration::from_secs(1);
 
 /// Um aviso de espera: quanto, até que horas e por quê.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -87,11 +110,15 @@ pub struct Capacidades {
     /// (endereço, modelo) que recusaram o nível de raciocínio com 400: dali em diante o pedido
     /// sai sem ele.
     sem_raciocinio: std::sync::Mutex<std::collections::HashSet<ParModelo>>,
+    /// (endereço, modelo) e se a devolução do raciocínio foi aceita: true = aceitou, false = recusou.
+    devolucao: std::sync::Mutex<std::collections::HashMap<ParModelo, bool>>,
     /// (endereço, modelo) que recusaram o modo rápido: dali em diante sai sem ele.
     sem_rapido: std::sync::Mutex<std::collections::HashSet<ParModelo>>,
+    /// (endereço, modelo) que recusaram imagem: dali em diante vai um aviso no lugar dela.
+    sem_visao: std::sync::Mutex<std::collections::HashSet<ParModelo>>,
     /// Sondagens de `suporta_ferramentas = "auto"`: a sondagem custa uma chamada e o modelo
     /// não muda de capacidade.
-    sondagens: std::sync::Mutex<std::collections::HashMap<ParModelo, bool>>,
+    sondagens: std::sync::Mutex<std::collections::HashMap<ParModelo, Sondagem>>,
     /// Provedores que recusaram por falta de saldo e desde quando (F43.13). A próxima
     /// resposta boa do mesmo provedor limpa.
     sem_saldo: std::sync::Mutex<std::collections::HashMap<String, std::time::SystemTime>>,
@@ -157,6 +184,22 @@ impl Capacidades {
         trava(&self.sem_raciocinio).insert(par(endereco, modelo));
     }
 
+    fn devolucao(&self, endereco: &str, modelo: &str) -> Option<bool> {
+        trava(&self.devolucao).get(&par(endereco, modelo)).copied()
+    }
+
+    fn guardar_devolucao(&self, endereco: &str, modelo: &str, aceitou: bool) {
+        trava(&self.devolucao).insert(par(endereco, modelo), aceitou);
+    }
+
+    fn aceita_imagem(&self, endereco: &str, modelo: &str) -> bool {
+        !trava(&self.sem_visao).contains(&par(endereco, modelo))
+    }
+
+    fn recusou_imagem(&self, endereco: &str, modelo: &str) {
+        trava(&self.sem_visao).insert(par(endereco, modelo));
+    }
+
     fn aceita_rapido(&self, endereco: &str, modelo: &str) -> bool {
         !trava(&self.sem_rapido).contains(&par(endereco, modelo))
     }
@@ -168,23 +211,75 @@ impl Capacidades {
     /// O que já se sabe sobre (endereço, modelo): `Some(true)` = nativo, `Some(false)` = por
     /// texto.
     pub fn sondagem(&self, endereco: &str, modelo: &str) -> Option<bool> {
-        trava(&self.sondagens).get(&par(endereco, modelo)).copied()
+        trava(&self.sondagens)
+            .get(&par(endereco, modelo))
+            .filter(|s| s.vale(Instant::now()))
+            .map(|s| s.nativo)
     }
 
-    /// Todas as sondagens feitas neste processo: (endereço, modelo, nativo?).
+    /// As sondagens deste processo que ainda valem: (endereço, modelo, nativo?).
     pub fn sondagens_feitas(&self) -> Vec<(String, String, bool)> {
+        let agora = Instant::now();
         let mut v: Vec<_> = trava(&self.sondagens)
             .iter()
-            .map(|((e, mo), b)| (e.clone(), mo.clone(), *b))
+            .filter(|(_, s)| s.vale(agora))
+            .map(|((e, mo), s)| (e.clone(), mo.clone(), s.nativo))
             .collect();
         v.sort();
         v
     }
 
     fn guardar_sondagem(&self, endereco: &str, modelo: &str, nativo: bool) {
-        trava(&self.sondagens).insert(par(endereco, modelo), nativo);
+        let s = Sondagem {
+            nativo,
+            vence: None,
+        };
+        trava(&self.sondagens).insert(par(endereco, modelo), s);
+    }
+
+    /// O modelo respondeu em texto nas tentativas da sondagem: vale por texto só por um tempo.
+    fn guardar_por_texto_provisorio(&self, endereco: &str, modelo: &str, agora: Instant) {
+        let s = Sondagem {
+            nativo: false,
+            vence: agora.checked_add(VALIDADE_POR_TEXTO),
+        };
+        trava(&self.sondagens).insert(par(endereco, modelo), s);
     }
 }
+
+/// O resultado guardado de uma sondagem de ferramentas.
+#[derive(Debug, Clone, Copy)]
+struct Sondagem {
+    nativo: bool,
+    /// `None` = vale até o processo acabar (chamou uma ferramenta, ou o provedor recusou).
+    vence: Option<Instant>,
+}
+
+impl Sondagem {
+    fn vale(&self, agora: Instant) -> bool {
+        self.vence.is_none_or(|v| agora < v)
+    }
+}
+
+/// O que uma tentativa de sondagem mostrou.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Achado {
+    /// Chamou uma ferramenta.
+    Chamou,
+    /// Cortada no limite de tokens, sem chamada.
+    Cortada,
+    /// O provedor recusou o pedido por causa das ferramentas.
+    Recusou,
+    /// Respondeu sem chamar.
+    EmTexto,
+}
+
+/// Responder em texto não prova que o provedor não aceita ferramentas: o modelo pode só não ter
+/// chamado. Depois deste tempo a sondagem é refeita.
+const VALIDADE_POR_TEXTO: Duration = Duration::from_secs(10 * 60);
+
+/// Quantas vezes a sondagem insiste quando o modelo responde em texto.
+const TENTATIVAS_SONDAGEM: u32 = 3;
 
 /// Teto de saída da sondagem de ferramentas. Modelos que raciocinam gastam os primeiros tokens
 /// pensando; com 64 a resposta era cortada antes da chamada e o modelo caía no modo por texto.
@@ -288,6 +383,26 @@ fn limite_da_chave(e: &ErroProvedor) -> Option<Option<Duration>> {
     .then(|| espera_s.map(Duration::from_secs))
 }
 
+/// Desfecho do pedido para o governo por provedor: `Ok` = certo; recusa de
+/// taxa/cota/sobrecarga = cota; rede, tempo esgotado ou 5xx = transitória; o resto, outro.
+fn desfecho_governo(resposta: &Result<RespostaConversa, ErroProvedor>) -> governo::Desfecho {
+    use zylos_pensar::espera::{classificar, TipoRecusa};
+    match resposta {
+        Ok(_) => governo::Desfecho::Certo,
+        Err(ErroProvedor::Recusou { status, trecho, .. }) => match classificar(*status, trecho) {
+            TipoRecusa::LimiteDeTaxa | TipoRecusa::Sobrecarga | TipoRecusa::CotaEsgotada => {
+                governo::Desfecho::Cota
+            }
+            TipoRecusa::Outra if *status >= 500 => governo::Desfecho::Transitoria,
+            TipoRecusa::Outra => governo::Desfecho::Outro,
+        },
+        Err(ErroProvedor::Rede { .. } | ErroProvedor::TempoEsgotado { .. }) => {
+            governo::Desfecho::Transitoria
+        }
+        Err(_) => governo::Desfecho::Outro,
+    }
+}
+
 /// Erro que vale tentar de novo.
 pub fn passageiro(e: &ErroProvedor) -> bool {
     match e {
@@ -308,6 +423,8 @@ pub struct CerebroProvedor {
     impressoes: Vec<u64>,
     tempo_limite: Duration,
     max_tokens: Option<u32>,
+    teto_maior: std::sync::atomic::AtomicBool,
+    ao_aprender_janela: Option<AoAprenderJanela>,
     temperatura: Option<f32>,
     repeticao: Repeticao,
     /// Do `bot.toml` (vence) ou da ficha do provedor.
@@ -331,6 +448,16 @@ fn recusa_por_raciocinio(e: &ErroProvedor) -> bool {
         }
         _ => false,
     }
+}
+
+fn tem_imagem(mensagens: &[Mensagem]) -> bool {
+    use zylos_pensar::conversa::Parte;
+    mensagens.iter().any(|m| {
+        let (Mensagem::Usuario { partes }
+        | Mensagem::Assistente { partes, .. }
+        | Mensagem::ResultadoFerramenta { partes, .. }) = m;
+        partes.iter().any(|p| matches!(p, Parte::Imagem { .. }))
+    })
 }
 
 /// 400 que fala do campo do modo rápido (`speed`, `service_tier`).
@@ -360,13 +487,32 @@ fn recusa_por_ferramentas(e: &ErroProvedor) -> bool {
     }
 }
 
-/// Imagens viram a palavra `[imagem]` (para modelo sem visão).
+/// O modelo sem visão que recebia só `[imagem]` inventava o que havia nela.
+const IMAGEM_NAO_VISTA: &str = "[imagem que você não consegue ver. Diga isso à pessoa e não \
+descreva o que não viu]";
+
+/// O provedor recusou o pedido por causa de uma imagem.
+fn recusa_por_imagem(e: &ErroProvedor) -> bool {
+    match e {
+        ErroProvedor::Recusou { status, trecho, .. }
+            if matches!(*status, 400 | 404 | 415 | 422) =>
+        {
+            let t = trecho.to_ascii_lowercase();
+            ["image", "vision", "multimodal"]
+                .iter()
+                .any(|k| t.contains(k))
+        }
+        _ => false,
+    }
+}
+
+/// Imagens viram [`IMAGEM_NAO_VISTA`] (para modelo sem visão).
 fn sem_imagens(mensagens: &[Mensagem]) -> Vec<Mensagem> {
     use zylos_pensar::conversa::Parte;
     let tirar = |ps: &[Parte]| -> Vec<Parte> {
         ps.iter()
             .map(|p| match p {
-                Parte::Imagem { .. } => Parte::texto("[imagem]"),
+                Parte::Imagem { .. } => Parte::texto(IMAGEM_NAO_VISTA),
                 outra => outra.clone(),
             })
             .collect()
@@ -405,7 +551,6 @@ fn somar_uso(
             saida: a.saida + b.saida,
             cache_lido: a.cache_lido + b.cache_lido,
             cache_escrito: a.cache_escrito + b.cache_escrito,
-            cache_fora_da_entrada: a.cache_fora_da_entrada || b.cache_fora_da_entrada,
             rapido: a.rapido || b.rapido,
         }),
     }
@@ -424,6 +569,8 @@ impl CerebroProvedor {
             impressoes: chaves.iter().map(rodizio::impressao).collect(),
             tempo_limite: bot.tempo_limite,
             max_tokens: None,
+            teto_maior: Default::default(),
+            ao_aprender_janela: None,
             temperatura: None,
             repeticao: Repeticao::default(),
             suporte: bot
@@ -555,15 +702,25 @@ impl CerebroProvedor {
             .raciocinio
             .filter(|_| cap.aceita_raciocinio(endereco, modelo));
         let mut rapido = self.rapido && cap.aceita_rapido(endereco, modelo);
+        let mut devolver = self.provedor.devolve_raciocinio == Some(true)
+            && cap.devolucao(endereco, modelo) != Some(false)
+            && zylos_pensar::conversa::tem_raciocinio_a_devolver(
+                mensagens,
+                &self.provedor.nome,
+                modelo,
+            );
+        let mut devolucao_recusada = false;
+        let mut mensagens = std::borrow::Cow::Borrowed(mensagens);
+        let mut chaves_no_limite = 0;
         loop {
             let indice = self.escolher_chave()?;
-            self.esperar_o_ritmo(sistema, mensagens, max_tokens).await;
+            self.esperar_o_ritmo(sistema, &mensagens, max_tokens).await;
             let pedido = PedidoConversa {
                 provedor: &self.provedor,
                 modelo: &self.modelo,
                 chave: &self.chaves[indice],
                 sistema,
-                mensagens,
+                mensagens: &mensagens,
                 ferramentas,
                 escolha: escolha.clone(),
                 max_tokens,
@@ -571,13 +728,50 @@ impl CerebroProvedor {
                 tempo_limite: self.tempo_limite,
                 raciocinio,
                 rapido,
+                devolver_raciocinio: devolver,
             };
+            let ha_reserva = HA_RESERVA.try_with(|()| ()).is_ok();
+            let esperas = ESPERAS_DO_LACO.try_with(|n| *n).ok().flatten();
+            let limite = (ha_reserva || esperas.is_some()).then_some(FILA_CURTA);
+            // Quem já esperou, aqui ou no laço, só disputa a vaga.
+            let ja_esperou = tentativa > 0 || esperas.is_some_and(|n| n > 0);
+            let vaga = governo::Governo::global()
+                .entrar_ou_desistir(&self.provedor.nome, ja_esperou, limite)
+                .await
+                .map_err(|falta| ErroProvedor::Recusou {
+                    status: 503,
+                    trecho: format!(
+                        "{} está recusando pedidos; não esperei a vez na fila",
+                        self.provedor.nome
+                    ),
+                    espera_s: ha_reserva.then(|| falta.as_secs().max(1)),
+                    // Sem reserva, quem espera é o laço.
+                    repetir: ha_reserva.then_some(false),
+                })?;
             let resposta = conversar(&self.cliente, pedido).await;
-            // Com reservas, a chave que bateu no limite espera e a próxima entra na hora.
+            drop(vaga);
+            // Com chaves reservas, o limite é da chave (rodízio) e não do provedor.
+            let so_da_chave = self.chaves.len() > 1
+                && resposta.as_ref().err().and_then(limite_da_chave).is_some();
+            if !so_da_chave {
+                governo::Governo::global().anotar(
+                    &self.provedor.nome,
+                    desfecho_governo(&resposta),
+                    std::time::Instant::now(),
+                    governo::sorteio(),
+                );
+            }
+            // Com reservas, a chave que bateu no limite espera e a próxima entra na hora. Uma
+            // volta só: com espera pedida curta, a primeira já está livre quando a última recusa,
+            // e as voltas não teriam fim (273). Daí em diante quem espera é o laço.
             if let Err(e) = &resposta {
                 if let Some(pedida) = limite_da_chave(e).filter(|_| self.chaves.len() > 1) {
                     let agora = std::time::SystemTime::now();
                     rodizio::global().marcar_limite(self.impressoes[indice], pedida, agora);
+                    chaves_no_limite += 1;
+                    if chaves_no_limite > self.chaves.len() {
+                        return resposta;
+                    }
                     tracing::info!(
                         provedor = %self.provedor.nome,
                         chave = indice + 1,
@@ -589,10 +783,37 @@ impl CerebroProvedor {
             match resposta {
                 Ok(r) => {
                     cap.limpar_sem_saldo(&self.provedor.nome);
+                    if devolver {
+                        cap.guardar_devolucao(endereco, modelo, true);
+                    }
+                    if devolucao_recusada {
+                        cap.guardar_devolucao(endereco, modelo, false);
+                    }
                     if self.chaves.len() > 1 {
                         rodizio::global().marcar_ok(self.impressoes[indice]);
                     }
                     return Ok(r);
+                }
+                // Modelo sem visão: lembra e refaz com um aviso no lugar da imagem.
+                Err(e)
+                    if self.provedor.suporta_visao != Some(true)
+                        && recusa_por_imagem(&e)
+                        && tem_imagem(&mensagens) =>
+                {
+                    tracing::warn!(modelo = %self.modelo, "o modelo recusou a imagem; seguindo sem ela");
+                    cap.recusou_imagem(endereco, modelo);
+                    mensagens = std::borrow::Cow::Owned(sem_imagens(&mensagens));
+                }
+                // Devolução do raciocínio recusada: refaz o mesmo pedido sem ela, sem contar tentativa.
+                Err(e)
+                    if devolver
+                        && (recusa_por_raciocinio(&e)
+                            || (cap.devolucao(endereco, modelo).is_none()
+                                && matches!(&e, ErroProvedor::Recusou { status,.. } if *status == 400 || *status == 422))) =>
+                {
+                    tracing::warn!(modelo = %self.modelo, "o provedor recusou a devolução do raciocínio; seguindo sem ela");
+                    devolver = false;
+                    devolucao_recusada = true;
                 }
                 // Modelo ou conta sem modo rápido: lembra e segue no normal.
                 Err(e) if rapido && recusa_por_rapido(&e) => {
@@ -632,10 +853,23 @@ impl CerebroProvedor {
                             avisar_sem_saldo(cap.marcar_sem_saldo(&self.provedor.nome, agora));
                         }
                     }
-                    let Some((agora, motivo)) =
-                        proxima_espera(&self.repeticao, &e, tentativa, espera)
+                    // O laço que já esperou por este excesso de pedidos espera de novo, cada vez
+                    // mais: repetir aqui multiplicaria os pedidos recusados (253).
+                    let repetir_aqui =
+                        esperas.is_none_or(|n| n == 0) || limite_da_chave(&e).is_none();
+                    let Some((agora, motivo)) = repetir_aqui
+                        .then(|| proxima_espera(&self.repeticao, &e, tentativa, espera))
+                        .flatten()
                     else {
-                        return Err(e);
+                        use zylos_pensar::falhas::{classificar, ClasseFalha};
+                        return Err(match classificar(&e) {
+                            ClasseFalha::ModeloDesconhecido => self.com_sugestao(e).await,
+                            ClasseFalha::ContextoCheio => {
+                                self.aprender_janela(&e);
+                                e
+                            }
+                            _ => e,
+                        });
                     };
                     tentativa += 1;
                     tracing::warn!(
@@ -656,8 +890,9 @@ impl CerebroProvedor {
     }
 
     /// Sondagem barata de `"auto"`: uma ferramenta de eco e um pedido para chamá-la. Chamou =
-    /// nativo; respondeu em texto ou recusou por causa das ferramentas = por texto. Outros erros
-    /// (rede, chave) sobem e nada fica guardado.
+    /// nativo; recusou por causa das ferramentas = por texto; respondeu em texto em todas as
+    /// tentativas = por texto, por um tempo. Outros erros (rede, chave) sobem e nada fica
+    /// guardado.
     async fn sondar(&self) -> Result<bool, ErroProvedor> {
         if let Some(b) = capacidades().sondagem(&self.provedor.endereco, &self.modelo) {
             return Ok(b);
@@ -674,39 +909,50 @@ impl CerebroProvedor {
         let msgs = [Mensagem::usuario(
             "Chame a ferramenta eco com texto \"ok\". Não escreva mais nada.",
         )];
-        let (nativo, inconclusiva) = match self
-            .chamar(
-                "",
-                &msgs,
-                &eco,
-                EscolhaFerramenta::Auto,
-                Some(MAX_TOKENS_SONDAGEM),
-            )
-            .await
-        {
-            // Qualquer chamada nativa prova o suporte, mesmo que o modelo escolha outra
-            // ferramenta: só a ausência de chamada (ou a recusa) manda para o modo texto.
-            Ok(r) if !r.chamadas.is_empty() => (true, false),
-            // Cortada no limite sem chamada não prova nada (o modelo pode ter gastado tudo
-            // raciocinando): usa o nativo nesta execução e sonda de novo na próxima.
-            Ok(r) if r.motivo_parada == zylos_pensar::conversa::MotivoParada::LimiteTokens => {
-                (true, true)
+        let (endereco, modelo) = (&self.provedor.endereco, &self.modelo);
+        let mut achado = Achado::EmTexto;
+        for _ in 0..TENTATIVAS_SONDAGEM {
+            achado = match self
+                .chamar(
+                    "",
+                    &msgs,
+                    &eco,
+                    EscolhaFerramenta::Auto,
+                    Some(MAX_TOKENS_SONDAGEM),
+                )
+                .await
+            {
+                // Qualquer chamada nativa prova o suporte, mesmo que o modelo escolha outra
+                // ferramenta.
+                Ok(r) if !r.chamadas.is_empty() => Achado::Chamou,
+                Ok(r) if r.motivo_parada == zylos_pensar::conversa::MotivoParada::LimiteTokens => {
+                    Achado::Cortada
+                }
+                Ok(_) => Achado::EmTexto,
+                Err(e) if recusa_por_ferramentas(&e) => Achado::Recusou,
+                Err(e) => return Err(e),
+            };
+            if achado != Achado::EmTexto {
+                break;
             }
-            Ok(_) => (false, false),
-            Err(e) if recusa_por_ferramentas(&e) => (false, false),
-            Err(e) => return Err(e),
-        };
+        }
         tracing::info!(
             provedor = %self.provedor.nome,
             modelo = %self.modelo,
-            nativo,
-            inconclusiva,
+            ?achado,
             "sondagem de chamada de ferramentas"
         );
-        if !inconclusiva {
-            capacidades().guardar_sondagem(&self.provedor.endereco, &self.modelo, nativo);
+        match achado {
+            Achado::Chamou => capacidades().guardar_sondagem(endereco, modelo, true),
+            Achado::Recusou => capacidades().guardar_sondagem(endereco, modelo, false),
+            Achado::EmTexto => {
+                capacidades().guardar_por_texto_provisorio(endereco, modelo, Instant::now());
+            }
+            // Não prova nada (o modelo pode ter gastado tudo raciocinando): usa o nativo nesta
+            // execução e sonda de novo na próxima.
+            Achado::Cortada => {}
         }
-        Ok(nativo)
+        Ok(matches!(achado, Achado::Chamou | Achado::Cortada))
     }
 
     /// Uma volta no modo por texto, com UMA nova tentativa explicando o erro quando o bloco de
@@ -722,7 +968,7 @@ impl CerebroProvedor {
         ferramentas_texto::lembrar_formato(mensagens, &mut msgs, ferramentas);
         let ja = ferramentas_texto::chamadas_no_historico(mensagens);
         let primeira = self
-            .chamar(&sis, &msgs, &[], EscolhaFerramenta::Auto, self.max_tokens)
+            .chamar(&sis, &msgs, &[], EscolhaFerramenta::Auto, self.teto_saida())
             .await?;
         let uso1 = primeira.uso;
         let bruto = primeira.texto();
@@ -738,7 +984,7 @@ impl CerebroProvedor {
                     &erro,
                 )));
                 let segunda = self
-                    .chamar(&sis, &msgs, &[], EscolhaFerramenta::Auto, self.max_tokens)
+                    .chamar(&sis, &msgs, &[], EscolhaFerramenta::Auto, self.teto_saida())
                     .await?;
                 let uso2 = segunda.uso;
                 let mut r = ferramentas_texto::extrair(segunda, ferramentas, ja).map_err(|e| {
@@ -764,6 +1010,53 @@ impl CerebroProvedor {
         self
     }
 
+    pub fn com_ao_aprender_janela(mut self, f: AoAprenderJanela) -> Self {
+        self.ao_aprender_janela = Some(f);
+        self
+    }
+
+    /// O teto de saída das próximas chamadas: o máximo da ficha quando já subiu, senão o
+    /// valor inicial.
+    fn teto_saida(&self) -> Option<u32> {
+        if self.teto_maior.load(std::sync::atomic::Ordering::Relaxed) {
+            return self.provedor.max_saida;
+        }
+        self.max_tokens
+    }
+
+    /// Avisa o limite de contexto que a recusa disse, para ele ir para a ficha.
+    fn aprender_janela(&self, e: &ErroProvedor) {
+        let (Some(avisar), ErroProvedor::Recusou { trecho, .. }) = (&self.ao_aprender_janela, e)
+        else {
+            return;
+        };
+        if let Some(limite) = zylos_pensar::falhas::limite_de_contexto(trecho) {
+            avisar(&self.provedor.nome, &self.modelo, limite);
+        }
+    }
+
+    /// Junta à recusa os nomes parecidos da lista do provedor, se ele a der em 10 s.
+    async fn com_sugestao(&self, mut e: ErroProvedor) -> ErroProvedor {
+        let lista = zylos_pensar::linguas::listar_modelos(
+            &self.cliente,
+            &self.provedor,
+            &self.chaves[0],
+            Duration::from_secs(10),
+        )
+        .await
+        .unwrap_or_default();
+        let parecidos = zylos_pensar::falhas::nomes_parecidos(&self.modelo, &lista);
+        if let ErroProvedor::Recusou { trecho, .. } = &mut e {
+            if !parecidos.is_empty() {
+                trecho.push_str(&format!(
+                    " Nomes parecidos neste provedor: {}.",
+                    parecidos.join(", ")
+                ));
+            }
+        }
+        e
+    }
+
     pub fn em_arc(self) -> Arc<dyn Cerebro> {
         Arc::new(self)
     }
@@ -781,6 +1074,25 @@ impl Cerebro for CerebroProvedor {
 
     fn modelo(&self) -> &str {
         &self.modelo
+    }
+
+    fn aumentar_saida(&self) -> bool {
+        let Some(maximo) = self.provedor.max_saida else {
+            return false;
+        };
+        // Sem teto pedido, só a Anthropic tem um padrão nosso; nos outros, dizer o máximo ajuda.
+        let padrao = match self.provedor.lingua {
+            zylos_pensar::provedores::Lingua::AnthropicMessages => {
+                zylos_pensar::linguas::MAX_TOKENS_ANTHROPIC
+            }
+            _ => 0,
+        };
+        if maximo <= self.teto_saida().unwrap_or(padrao) {
+            return false;
+        }
+        self.teto_maior
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        true
     }
 
     async fn pensar(
@@ -819,18 +1131,42 @@ impl CerebroProvedor {
         mensagens: &[Mensagem],
         ferramentas: &[DefinicaoFerramenta],
     ) -> Result<RespostaConversa, ErroProvedor> {
-        let limpas;
-        let mensagens = if self.provedor.suporta_visao == Some(false) {
-            if let Some(ref l) = self.legendas {
-                limpas = l.aplicar(mensagens).await;
-                &limpas[..]
-            } else {
-                limpas = sem_imagens(mensagens);
-                &limpas[..]
+        let enxerga = self
+            .provedor
+            .suporta_visao
+            .unwrap_or_else(|| capacidades().aceita_imagem(&self.provedor.endereco, &self.modelo));
+        if !enxerga {
+            let limpas = self.descrever_imagens(mensagens).await;
+            return self.pensar_com(sistema, &limpas, ferramentas).await;
+        }
+        let resposta = self.pensar_com(sistema, mensagens, ferramentas).await;
+        // Sem `suporta_visao` no cadastro, só a recusa conta que o modelo não lê imagens.
+        match &resposta {
+            Err(e)
+                if recusa_por_imagem(e) && crate::imagens_pedido::contar_imagens(mensagens) > 0 =>
+            {
+                tracing::warn!(modelo = %self.modelo, erro = ?e, "o provedor recusou a imagem; seguindo sem ela");
+                let limpas = self.descrever_imagens(mensagens).await;
+                self.pensar_com(sistema, &limpas, ferramentas).await
             }
-        } else {
-            mensagens
-        };
+            _ => resposta,
+        }
+    }
+
+    /// As mensagens para um modelo sem visão: com legenda, se houver quem legende.
+    async fn descrever_imagens(&self, mensagens: &[Mensagem]) -> Vec<Mensagem> {
+        match &self.legendas {
+            Some(l) => l.aplicar(mensagens).await,
+            None => sem_imagens(mensagens),
+        }
+    }
+
+    async fn pensar_com(
+        &self,
+        sistema: &str,
+        mensagens: &[Mensagem],
+        ferramentas: &[DefinicaoFerramenta],
+    ) -> Result<RespostaConversa, ErroProvedor> {
         if ferramentas.is_empty() {
             return self
                 .chamar(
@@ -838,7 +1174,7 @@ impl CerebroProvedor {
                     mensagens,
                     &[],
                     EscolhaFerramenta::Auto,
-                    self.max_tokens,
+                    self.teto_saida(),
                 )
                 .await;
         }
@@ -856,7 +1192,7 @@ impl CerebroProvedor {
                 mensagens,
                 ferramentas,
                 EscolhaFerramenta::Auto,
-                self.max_tokens,
+                self.teto_saida(),
             )
             .await
         {
@@ -934,6 +1270,21 @@ impl Cerebro for CerebroComReserva {
         self.agora().modelo()
     }
 
+    fn aumentar_saida(&self) -> bool {
+        self.agora().aumentar_saida()
+    }
+
+    fn trocar_modelo(&self) -> bool {
+        use std::sync::atomic::Ordering;
+        let i = self.atual.load(Ordering::Relaxed);
+        if i + 1 >= self.cerebros.len() {
+            return false;
+        }
+        self.atual.store(i + 1, Ordering::Relaxed);
+        self.trocas.fetch_add(1, Ordering::Relaxed);
+        true
+    }
+
     async fn pensar(
         &self,
         sistema: &str,
@@ -944,7 +1295,13 @@ impl Cerebro for CerebroComReserva {
         let mut i = self.atual.load(Ordering::Relaxed);
         loop {
             let c = &self.cerebros[i];
-            match c.pensar(sistema, mensagens, ferramentas).await {
+            let pensar = c.pensar(sistema, mensagens, ferramentas);
+            let resposta = if i + 1 < self.cerebros.len() {
+                HA_RESERVA.scope((), pensar).await
+            } else {
+                pensar.await
+            };
+            match resposta {
                 Ok(r) => return Ok(r),
                 Err(e) if vale_trocar(&e) && i + 1 < self.cerebros.len() => {
                     tracing::warn!(
@@ -966,6 +1323,22 @@ impl Cerebro for CerebroComReserva {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn por_texto_por_acaso_vence_e_a_recusa_nao() {
+        let c = capacidades();
+        let end = "http://vence.teste/v1";
+        let antes = Instant::now()
+            .checked_sub(VALIDADE_POR_TEXTO)
+            .expect("relógio com mais de 10 minutos");
+        c.guardar_por_texto_provisorio(end, "novo", Instant::now());
+        assert_eq!(c.sondagem(end, "novo"), Some(false));
+        c.guardar_por_texto_provisorio(end, "velho", antes);
+        assert_eq!(c.sondagem(end, "velho"), None, "sonda de novo");
+        assert!(!c.sondagens_feitas().iter().any(|(_, m, _)| m == "velho"));
+        c.guardar_sondagem(end, "velho", false);
+        assert_eq!(c.sondagem(end, "velho"), Some(false));
+    }
     use zylos_pensar::conversa::{MotivoParada, Parte};
 
     struct Falso {
@@ -1121,6 +1494,41 @@ mod tests {
         assert_eq!(c.trocas(), 2);
         c.pensar("", &[], &[]).await.unwrap();
         assert_eq!(c.trocas(), 2, "não volta ao que caiu");
+    }
+
+    /// 252: um envelope que não repassa a troca deixa o bot sem reserva numa resposta vazia.
+    #[tokio::test]
+    async fn todo_envelope_repassa_a_troca_de_modelo() {
+        use crate::cache_pedidos::{CachePedidos, CerebroComCache};
+        use crate::roteador::{CerebroRoteado, Opcao, Politica};
+        let par = || -> Arc<dyn Cerebro> {
+            Arc::new(CerebroComReserva::novo(vec![f("a", None), f("b", None)]))
+        };
+        let pasta = tempfile::tempdir().unwrap();
+        let cache = Arc::new(CachePedidos::em_memoria().unwrap());
+        let opcao = |nome| Opcao {
+            cerebro: f(nome, None),
+            custo_volta: None,
+        };
+        let envelopes: Vec<Arc<dyn Cerebro>> = vec![
+            Arc::new(crate::comando_rapido::CerebroRapido::novo(par())),
+            Arc::new(CerebroComCache::novo(par(), cache, "t")),
+            Arc::new(crate::rastro_pedidos::CerebroGravado::novo(
+                par(),
+                pasta.path().join("r.jsonl"),
+                "t",
+            )),
+            Arc::new(CerebroRoteado::novo(
+                vec![opcao("a"), opcao("b")],
+                Politica::Ordem,
+            )),
+        ];
+        for c in envelopes {
+            assert_eq!(c.pensar("", &[], &[]).await.unwrap().texto(), "a");
+            assert!(c.trocar_modelo());
+            assert_eq!(c.pensar("", &[], &[]).await.unwrap().texto(), "b");
+            assert!(!c.trocar_modelo(), "acabaram os modelos");
+        }
     }
 
     #[tokio::test]

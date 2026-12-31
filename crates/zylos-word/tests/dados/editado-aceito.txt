@@ -1,0 +1,22 @@
+Contrato de Prestação de Serviços
+Alfa Exemplo Ltda. (contratante) e Beta Modelo Ltda. (contratada) ajustam o que segue.
+1. Objeto
+1.1 A contratada presta serviços de manutenção predial.
+1.2 Ficam fora do objeto:
+(a) obras civis;
+2. Preço
+2.1 O preço é de R$ 10.000,00 por mês, conforme a tabela.
+2.2 O reajuste é anual, pelo IPCA.
+2.3 O pagamento vence no dia 10.
+Serviço | Valor
+Manutenção | R$ 10.000,00
+Taxa de urgência | R$ 3.000,00
+3. Multa
+3.1 A multa por atraso é de 5% do valor do contrato.
+3.2 A multa da cláusula 3.1 se soma a perdas e danos, até o teto.
+4. Disposições finais
+4.1 O foro é o da comarca de Cidade Exemplo.
+As partes tentam acordo antes.
+Prazo do acordo: 15 dias.
+4.2 A contratante pode rescindir com aviso de 30 dias.
+4.3 Este contrato não admite cessão. A contratada pode ceder o crédito sem aviso.

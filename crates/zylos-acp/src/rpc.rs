@@ -20,11 +20,26 @@ pub const MAX_LINHA: usize = 16 * 1024 * 1024;
 
 /// Erro de JSON-RPC (código e mensagem, como vai no fio).
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
-#[error("{mensagem} (código {codigo})")]
+#[error("{mensagem} (código {codigo}){}", detalhe(.dados))]
 pub struct ErroRpc {
     pub codigo: i64,
     pub mensagem: String,
     pub dados: Option<Value>,
+}
+
+/// O detalhe que o agente mandou em `data` (texto, ou `details`/`message` dentro dele). Sem
+/// isso, o modelo só via "Internal error (código -32603)"; o Hermes dizia em `data.details`
+/// por que falhou ("Gateway starting: deadline", aceite com modelo real).
+fn detalhe(dados: &Option<Value>) -> String {
+    let texto = match dados {
+        Some(Value::String(s)) => Some(s.as_str()),
+        Some(v) => ["details", "message"].iter().find_map(|c| v[c].as_str()),
+        None => None,
+    };
+    let Some(texto) = texto.map(str::trim).filter(|t| !t.is_empty()) else {
+        return String::new();
+    };
+    format!(": {}", texto.chars().take(300).collect::<String>())
 }
 
 impl ErroRpc {
@@ -302,6 +317,21 @@ impl Conexao {
 #[cfg(test)]
 mod testes_rpc {
     use super::*;
+
+    #[test]
+    fn erro_mostra_o_detalhe_do_agente() {
+        let mut e = ErroRpc::interno("Internal error");
+        assert_eq!(e.to_string(), "Internal error (código -32603)");
+        e.dados = Some(json!({"details": "Gateway starting: deadline"}));
+        assert_eq!(
+            e.to_string(),
+            "Internal error (código -32603): Gateway starting: deadline"
+        );
+        e.dados = Some(json!({"details": null, "message": "sem cota"}));
+        assert_eq!(e.to_string(), "Internal error (código -32603): sem cota");
+        e.dados = Some(json!({"outra": 1}));
+        assert_eq!(e.to_string(), "Internal error (código -32603)");
+    }
 
     struct Nada;
     #[async_trait]

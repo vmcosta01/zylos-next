@@ -1,7 +1,7 @@
 # POP — Parar bot que controla o celular e revogar o pareamento (Procedimento Operacional Padrão)
 
-**Versão:** 1.1
-**Data:** 2026-12-15
+**Versão:** 1.2
+**Data:** 2026-12-24
 **Playbook Relacionado:** [`playbooks/pb-incidente-seguranca.md`](./pb-incidente-seguranca.md)
 **Runbook Relacionado:** [`runbooks/rb-zylos-celular.md`](../runbooks/rb-zylos-celular.md)
 **Público:** a dona do PC (que não programa) e o próprio agente zylos executando o procedimento
@@ -19,6 +19,11 @@ Antes de começar, confira cada item. Se algum falhar, resolva antes ou pule par
 
 ## Procedimento
 
+### Passo 0: Com o celular na mão, toque em Parar (3 segundos)
+Se o bot usa o celular pelo app do zylos, há uma notificação fixa com o botão **Parar**. Ele desliga o controle na hora, sem PIN, e o bot recebe um erro na próxima ação.
+**Output esperado:** a notificação some e a aba **Celular** do app mostra o controle desligado.
+**Se falhar** (ou se o celular não está com você): no computador, abra a aba do celular no cockpit e desligue **Bots podem usar este celular** no aparelho. Depois siga o Passo 1.
+
 ### Passo 1: Encontrar a execução que o bot está rodando (1 minuto)
 ```bash
 curl -s http://127.0.0.1:3000/execucoes
@@ -33,16 +38,10 @@ curl -X POST http://127.0.0.1:3000/execucoes/:id/cancelar
 **Output esperado:** resposta de sucesso do gateway e a execução passa a estado cancelado. Confirme consultando de novo o Passo 1: a execução não deve mais aparecer como em andamento.
 **Se falhar:** repita o pedido uma vez; persistindo, vá para § Rollback (Passo R1), que desliga a porta do celular e corta o acesso mesmo com a execução viva.
 
-### Passo 3: Revogar o pareamento do aparelho (2 minutos)
-O aparelho pareado é o dono do próprio token `zyl_cel_…`; quem pode desparear por rota é o próprio aparelho:
-```bash
-curl -X DELETE https://127.0.0.1:3918/api/v1/celular/eu --insecure
-```
-(isso só funciona com o token do aparelho, que o PC não tem; na prática, quem desparear assim é o app Android, se você ainda tiver acesso a ele).
-**Output esperado:** confirmação de despareamento no app; o aparelho sai da lista de aparelhos ativos. No PC, os dois jeitos que existem hoje de revogar de longe são:
-- o botão **"Trocar identidade do PC"** no desktop Tauri: ele gera um par TLS novo (`IdentidadeTls::trocar`) e invalida TODOS os aparelhos pareados (SEGURANCA E5). Este é o caminho recomendado para revogar sem o celular na mão.
-- fechar o pareamento matando a porta (Passo R1 abaixo).
-**Se falhar:** se você não tem mais o app e não acha o botão, vá direto para § Rollback (Passo R1) — desligar a porta corta todo acesso do celular imediatamente.
+### Passo 3: Revogar o pareamento do aparelho (1 minuto)
+No computador, abra a aba do celular no cockpit, ache o aparelho na lista e clique em **Revogar**. O app perde a conexão em segundos e volta para a tela de parear. Com o celular na mão, **Desparear do PC** na aba **Celular** do app faz o mesmo.
+**Output esperado:** o aparelho sai da lista de pareados.
+**Se falhar:** use **Trocar identidade do PC**, que invalida TODOS os aparelhos pareados (SEGURANCA E5), ou desligue a porta (Passo R1), que corta todo acesso do celular imediatamente.
 
 ### Passo 4: Conferir que nada mais sai pela porta do celular (1 minuto)
 ```bash

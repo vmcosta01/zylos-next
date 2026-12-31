@@ -11,11 +11,8 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use zylos_decisor::{Caso, Opcao, Ponto};
-
-static CONTADOR_SOMBRA: AtomicU64 = AtomicU64::new(0);
 
 /// Monta o caso de sombra para a etapa 2 (modelo) da triagem.
 ///
@@ -24,13 +21,9 @@ static CONTADOR_SOMBRA: AtomicU64 = AtomicU64::new(0);
 /// começo do corpo (≤ 800 caracteres), já mascarado antes de sair
 /// da máquina. O id é o id do item, ou um contador quando ele é
 /// vazio.
-fn caso_para_sombra(input: &TriageInput) -> Caso {
+pub fn caso_para_sombra(input: &TriageInput) -> Caso {
     let id = if input.id.is_empty() {
-        format!(
-            "{}-{}",
-            Ponto::TriagemMensagens.rotulo(),
-            CONTADOR_SOMBRA.fetch_add(1, Ordering::Relaxed)
-        )
+        zylos_decisor::novo_id(Ponto::TriagemMensagens)
     } else {
         input.id.clone()
     };
@@ -57,20 +50,24 @@ fn caso_para_sombra(input: &TriageInput) -> Caso {
         estado,
         opcoes: vec![
             Opcao {
-                id: TriageVerdict::CanWait.to_db(),
+                id: TriageVerdict::CanWait.id_sombra().to_string(),
                 descricao: "Pode esperar: seguro adiar, sem atenção imediata".to_string(),
             },
             Opcao {
-                id: TriageVerdict::NeedsYou.to_db(),
+                id: TriageVerdict::NeedsYou.id_sombra().to_string(),
                 descricao: "Precisa de você: requer decisão ou atenção humana".to_string(),
             },
             Opcao {
-                id: TriageVerdict::AutoHandle(String::new()).to_db(),
+                id: TriageVerdict::AutoHandle(String::new())
+                    .id_sombra()
+                    .to_string(),
                 descricao: "Tratar automaticamente: ação automática (arquivar, rotular etc.)"
                     .to_string(),
             },
             Opcao {
-                id: TriageVerdict::Escalate(String::new()).to_db(),
+                id: TriageVerdict::Escalate(String::new())
+                    .id_sombra()
+                    .to_string(),
                 descricao: "Escalar: encaminhar para uma pessoa ou equipe específica".to_string(),
             },
         ],
@@ -141,6 +138,17 @@ impl TriageVerdict {
             TriageVerdict::NeedsYou => "needs_you".into(),
             TriageVerdict::AutoHandle(action) => format!("auto_handle:{}", action),
             TriageVerdict::Escalate(target) => format!("escalate:{}", target),
+        }
+    }
+
+    /// Id da opção de sombra (o mesmo das opções de [`caso_para_sombra`]): sem a ação nem o
+    /// destino, que não são opções fixas. Com eles, a escolha da regra nunca casaria.
+    pub fn id_sombra(&self) -> &'static str {
+        match self {
+            TriageVerdict::CanWait => "can_wait",
+            TriageVerdict::NeedsYou => "needs_you",
+            TriageVerdict::AutoHandle(_) => "auto_handle",
+            TriageVerdict::Escalate(_) => "escalate",
         }
     }
 
@@ -386,7 +394,7 @@ impl TriageEngine {
 
         if zylos_decisor::sombra::ativa() {
             let caso = caso_para_sombra(input);
-            zylos_decisor::sombra::observar(caso, &verdict.to_db());
+            zylos_decisor::sombra::observar(caso, verdict.id_sombra());
         }
 
         let decision = TriageDecision {
@@ -692,6 +700,19 @@ impl TriageEval {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn id_de_sombra_esta_sempre_entre_as_opcoes_do_caso() {
+        let caso = caso_para_sombra(&make_input("i1", "assunto", "remetente", &[]));
+        for v in [
+            TriageVerdict::CanWait,
+            TriageVerdict::NeedsYou,
+            TriageVerdict::AutoHandle("arquivar".into()),
+            TriageVerdict::Escalate("suporte".into()),
+        ] {
+            assert!(caso.opcoes.iter().any(|o| o.id == v.id_sombra()), "{v:?}");
+        }
+    }
 
     fn make_input(id: &str, subject: &str, sender: &str, labels: &[&str]) -> TriageInput {
         // Variante TriageInput.

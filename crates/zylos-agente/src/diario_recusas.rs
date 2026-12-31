@@ -10,8 +10,8 @@
 //! arquivo ausente ou linha ilegível não derruba o turno.
 
 use std::collections::HashSet;
-use std::fs::{self, File, OpenOptions};
-use std::io::{BufRead, BufReader, Write};
+use std::fs::File;
+use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
@@ -138,6 +138,8 @@ impl DiarioRecusas {
             }
             match serde_json::from_str::<Registro>(l) {
                 Ok(r) => lidos.push(r),
+                // A marca de uma linha cortada (F72.1) não é uma recusa.
+                Err(_) if zylos_egress::jsonl::e_marca_truncada(l) => {}
                 Err(_) => tracing::warn!("linha ilegível do diário de recusas ignorada"),
             }
         }
@@ -218,25 +220,12 @@ impl DiarioRecusas {
         if novos.is_empty() {
             return;
         }
-        if let Some(pai) = caminho.parent().filter(|p| !p.as_os_str().is_empty()) {
-            if fs::create_dir_all(pai).is_err() {
-                tracing::warn!("não criei a pasta do diário de recusas");
-            }
-        }
-        let mut texto = String::new();
-        for r in novos {
-            if let Ok(l) = serde_json::to_string(r) {
-                texto.push_str(&l);
-                texto.push('\n');
-            }
-        }
-        let gravou = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(caminho)
-            .and_then(|mut f| f.write_all(texto.as_bytes()));
-        if gravou.is_err() {
-            tracing::warn!("diário de recusas não gravado");
+        let linhas: Vec<String> = novos
+            .iter()
+            .filter_map(|r| serde_json::to_string(r).ok())
+            .collect();
+        if let Err(e) = zylos_egress::jsonl::anexar_linhas(caminho, &linhas) {
+            tracing::warn!(erro = %e, "diário de recusas não gravado");
         }
     }
 }
@@ -295,6 +284,7 @@ pub fn global() -> Option<&'static DiarioRecusas> {
 #[cfg(test)]
 mod testes {
     use super::*;
+    use std::fs;
 
     fn tmp(nome: &str) -> PathBuf {
         let p =

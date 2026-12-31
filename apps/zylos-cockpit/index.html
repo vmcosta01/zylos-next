@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Zylos Cockpit</title>
     <meta name="description" content="Zylos Cockpit — painel de orquestração multi-agente do Zylos-Next: agentes, tarefas, memória, aprovações HITL e observabilidade." />
     <meta name="theme-color" content="#f9fafd" media="(prefers-color-scheme: light)" />
@@ -65,6 +65,8 @@
     <link data-trunk rel="inline" type="css" href="styles/casca.css" />
     <link data-trunk rel="inline" type="css" href="styles/chat.css" />
     <link data-trunk rel="inline" type="css" href="styles/paineis.css" />
+    <link data-trunk rel="inline" type="css" href="styles/painel_dia.css" />
+    <link data-trunk rel="inline" type="css" href="styles/gravador.css" />
 
     <!-- T11.5.4 assets estáticos (a seção [[copy]] do Trunk.toml é ignorada pelo Trunk 0.22) -->
     <link data-trunk rel="copy-file" href="manifest.json" />
@@ -101,7 +103,7 @@
         <div class="error-banner" role="alert" id="splash-error">
             <span class="error-title">Conectando ao gateway…</span>
             <p>Aguardando resposta do Zylos Gateway. Se esta mensagem persistir, verifique a conexão.</p>
-            <button class="cta-retry" onclick="location.reload()">Tentar novamente</button>
+            <button class="cta-retry" id="splash-retry" type="button">Tentar novamente</button>
         </div>
         <noscript>
             <div class="error-banner" role="alert">
@@ -115,6 +117,10 @@
             // Fallback JS para esconder splash quando body:has() não é suportado.
             // O Leptos 0.7 CSR monta .shell-layout fora do #app, direto no body.
             (function() {
+                // Sem onclick no HTML: a CSP do gateway (18.6) bloqueia manipulador inline,
+                // e o botão não fazia nada (aceite com modelo real, erro no console).
+                var retry = document.getElementById('splash-retry');
+                if (retry) retry.addEventListener('click', function() { location.reload(); });
                 var checkInterval = setInterval(function() {
                     if (document.querySelector('.shell-layout')) {
                         var splash = document.getElementById('app-splash');

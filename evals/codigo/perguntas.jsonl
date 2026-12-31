@@ -1,0 +1,20 @@
+{"pergunta": "Como testar se uma cópia nova manda os mesmos pedidos de rede que o original?", "arquivos": ["crates/zylos-assimilator/src/effects.rs"]}
+{"pergunta": "Como detectar senhas e dados pessoais escondidos num texto antes de sair para fora?", "arquivos": ["crates/zylos-egress/src/checker.rs"]}
+{"pergunta": "Como um projeto grande continua de onde parou quando começa uma nova sessão?", "arquivos": ["crates/zylos-agente/src/sessao_longa.rs"]}
+{"pergunta": "Como medir a velocidade e os erros das rotas do servidor em tempo real?", "arquivos": ["apps/zylos-gateway/src/sentinel_runtime.rs"]}
+{"pergunta": "Como gerar o arquivo de instruções de uma habilidade nova para o agente usar?", "arquivos": ["crates/zylos-cli-skill-gen/src/emitter.rs"]}
+{"pergunta": "Como guardar e recuperar lembranças com origem e validade sem mudar o banco?", "arquivos": ["crates/zylos-memgym/src/lib.rs"]}
+{"pergunta": "Como saber de onde veio cada lembrança e até quando ela ainda vale?", "arquivos": ["crates/zylos-memory-system/src/origem.rs"]}
+{"pergunta": "Como traduzir o fluxo do agente para o protocolo oficial que clientes externos esperam?", "arquivos": ["crates/zylos-agente/src/agui_oficial.rs"]}
+{"pergunta": "Como achar um botão na tela só pela descrição do que ele faz?", "arquivos": ["crates/zylos-agente/src/achar_na_tela.rs"]}
+{"pergunta": "Como escolher o melhor armazenamento para cada tipo de lembrança do sistema?", "arquivos": ["crates/zylos-memory-system/src/typed_semantic.rs"]}
+{"pergunta": "Como carregar os painéis secundários do aplicativo só quando forem abertos?", "arquivos": ["apps/zylos-cockpit/src/bin/extras.rs"]}
+{"pergunta": "Como saber se uma habilidade instalada mudou sem avisar?", "arquivos": ["crates/zylos-ferramentas/src/skills_lock.rs"]}
+{"pergunta": "Como guardar a saída de um programa grande sem perder o erro que está no fim?", "arquivos": ["crates/zylos-sandbox/src/saida.rs"]}
+{"pergunta": "Como conversar entre agentes diferentes usando o protocolo padrão de agentes?", "arquivos": ["crates/zylos-a2a/src/lib.rs"]}
+{"pergunta": "Como exigir um briefing completo antes de começar uma tarefa nova?", "arquivos": ["crates/zylos-agente/src/briefing.rs"]}
+{"pergunta": "Como conferir se os links dentro de documentos em texto não estão quebrados?", "arquivos": ["crates/zylos-documentos/src/links.rs"]}
+{"pergunta": "Como esconder senhas e códigos digitados na gravação da execução?", "arquivos": ["crates/zylos-agente/src/valores_secretos.rs"]}
+{"pergunta": "Como isolar um subagente num repositório separado para não misturar com o pai?", "arquivos": ["crates/zylos-agente/src/worktree.rs"]}
+{"pergunta": "Como proteger caminhos importantes para nunca serem apagados por engano?", "arquivos": ["crates/zylos-risco-comando/src/paths.rs"]}
+{"pergunta": "Como gerar o índice de uma pasta a partir das notas dela sem editar à mão?", "arquivos": ["crates/zylos-documentos/src/indice_pasta.rs"]}

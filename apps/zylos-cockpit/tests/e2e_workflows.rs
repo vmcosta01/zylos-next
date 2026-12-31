@@ -223,6 +223,12 @@ fn test_workflow_phone_relay_session() {
         last_seen: 1_700_000_120,
         estado: "ativo".to_string(),
         conferencia: None,
+        online: true,
+        controle_ligado: false,
+        controle_permitido: false,
+        travado: false,
+        origem_publica: false,
+        papel: "leitor".to_string(),
     };
     let json = serde_json::to_string(&device).unwrap();
     let back: PairedDevice = serde_json::from_str(&json).unwrap();

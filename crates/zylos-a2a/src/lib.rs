@@ -11,6 +11,7 @@
 #![forbid(unsafe_code)]
 
 pub mod cliente;
+pub mod enderecos;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -29,7 +30,7 @@ pub mod codigos {
     pub const PUSH_NAO_SUPORTADO: i64 = -32003;
     pub const OPERACAO_NAO_SUPORTADA: i64 = -32004;
     pub const CONTEUDO_NAO_SUPORTADO: i64 = -32005;
-    pub const RESPOSTA_INVALIDA: i64 = -32006;
+
     pub const CARTAO_ESTENDIDO_AUSENTE: i64 = -32007;
     pub const VERSAO_NAO_SUPORTADA: i64 = -32009;
     pub const JSON_INVALIDO: i64 = -32700;
@@ -445,6 +446,7 @@ impl Cartao {
     }
 }
 
+// peça solta: teste de conformidade do cartão, aqui e no gateway
 /// Os campos que o `a2a.proto` 1.0 marca como obrigatórios em um cartão, ausentes neste.
 /// (Teste de conformidade: o JSON publicado precisa passar vazio.)
 pub fn faltando_no_cartao(v: &Value) -> Vec<String> {

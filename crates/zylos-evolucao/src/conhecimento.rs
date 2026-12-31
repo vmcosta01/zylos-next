@@ -12,23 +12,28 @@
 //!
 //! Cada mudança é um commit com metadados (`zylos: {json}` no corpo), e só estas camadas são
 //! graváveis: o conjunto `heldout` do portão fica fora daqui de propósito. Não existe
-//! operação de apagar; arquivar é mover para `arquivo/`. Desfazer é `git revert`, de um
+//! operação de apagar, fora o [`Conhecimento::esquecer`] que a pessoa pede; arquivar é mover para
+//! `arquivo/`. Desfazer é `git revert`, de um
 //! commit ou de tudo que mudou sozinho desde uma data ([`Conhecimento::desfazer_automaticas`]).
 //!
 //! As chamadas ao `git` são síncronas e rápidas (milissegundos); quem está num runtime
 //! assíncrono deve chamá-las dentro de `spawn_blocking`.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::erro::{ErroEvolucao, Resultado};
 
+mod esquecer;
+pub use esquecer::{Limpar, Trecho};
+
 /// As camadas graváveis, na ordem em que aparecem no repositório.
-pub const CAMADAS: &[&str] = &["bruto", "wiki", "memoria", "skills", "arquivo"];
+pub const CAMADAS: &[&str] = &["bruto", "wiki", "memoria", "skills", "caderno", "arquivo"];
 
 /// Quem fez a mudança.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -71,6 +76,10 @@ pub enum Conteudo {
     Acrescentar { texto: String },
     /// Move arquivo ou pasta (arquivar). Destino também tem de estar numa camada.
     Mover { para: String },
+    /// Aplica patches de edição mínima sobre o texto atual do arquivo.
+    Patch {
+        patches: Vec<crate::patch_wiki::Patch>,
+    },
 }
 
 /// Uma escrita num caminho relativo à raiz do conhecimento (`/` como separador).
@@ -106,6 +115,14 @@ impl Escrita {
         Self {
             caminho: de.into(),
             conteudo: Conteudo::Mover { para: para.into() },
+        }
+    }
+
+    /// Aplica `patches` de edição mínima sobre o texto atual de `caminho`.
+    pub fn remendar(caminho: impl Into<String>, patches: Vec<crate::patch_wiki::Patch>) -> Self {
+        Self {
+            caminho: caminho.into(),
+            conteudo: Conteudo::Patch { patches },
         }
     }
 }
@@ -145,6 +162,8 @@ pub struct Commit {
 #[derive(Debug, Clone)]
 pub struct Conhecimento {
     raiz: PathBuf,
+    /// Uma mudança por vez: o índice do git é um só, e duas juntas falham ou se misturam no commit.
+    escrita: Arc<Mutex<()>>,
 }
 
 const PREFIXO_META: &str = "zylos: ";
@@ -157,7 +176,10 @@ impl Conhecimento {
     pub fn abrir(raiz: impl Into<PathBuf>) -> Resultado<Self> {
         let raiz = raiz.into();
         std::fs::create_dir_all(&raiz).map_err(|e| ErroEvolucao::io(&raiz, e))?;
-        let c = Self { raiz };
+        let c = Self {
+            raiz,
+            escrita: Arc::default(),
+        };
         if !c.raiz.join(".git").exists() {
             c.git(&["init", "-q"])?;
             // Sem conversão de fim de linha: o hash do conteúdo é o mesmo no Windows e no Linux.
@@ -243,6 +265,25 @@ impl Conhecimento {
                 validar(para)?;
             }
         }
+        let _vez = self.escrita.lock().unwrap_or_else(PoisonError::into_inner);
+        // Os remendos saem antes de qualquer escrita: se um não casar, nada da mudança fica.
+        let mut remendados: BTreeMap<&str, String> = BTreeMap::new();
+        for e in &m.escritas {
+            if let Conteudo::Patch { patches } = &e.conteudo {
+                let atual = match remendados.remove(e.caminho.as_str()) {
+                    Some(t) => t,
+                    None => self.ler(&e.caminho)?.ok_or_else(|| {
+                        ErroEvolucao::CaminhoProibido(format!(
+                            "{} não existe para remendar",
+                            e.caminho
+                        ))
+                    })?,
+                };
+                let novo = crate::patch_wiki::aplicar(&atual, patches)
+                    .map_err(|x| ErroEvolucao::CaminhoProibido(format!("{}: {x}", e.caminho)))?;
+                remendados.insert(&e.caminho, novo);
+            }
+        }
         let mut tocados = Vec::new();
         for e in &m.escritas {
             let rel = validar(&e.caminho)?;
@@ -264,6 +305,12 @@ impl Conhecimento {
                     f.write_all(texto.as_bytes())
                         .map_err(|x| ErroEvolucao::io(&p, x))?;
                     tocados.push(e.caminho.clone());
+                }
+                Conteudo::Patch { .. } => {
+                    if let Some(novo) = remendados.get(e.caminho.as_str()) {
+                        std::fs::write(&p, novo).map_err(|x| ErroEvolucao::io(&p, x))?;
+                        tocados.push(e.caminho.clone());
+                    }
                 }
                 Conteudo::Mover { para } => {
                     let destino = self.raiz.join(validar(para)?);
@@ -303,8 +350,9 @@ impl Conhecimento {
     /// Um commit pelo id (completo ou abreviado).
     pub fn commit(&self, id: &str) -> Resultado<Commit> {
         validar_id(id)?;
+        let hoje = self.id_de_hoje(id)?;
         let saida = self
-            .git(&["show", "-s", "--format=%H%x1f%cI%x1f%B%x1e", id, "--"])
+            .git(&["show", "-s", "--format=%H%x1f%cI%x1f%B%x1e", &hoje, "--"])
             .map_err(|_| ErroEvolucao::CommitDesconhecido(id.to_string()))?;
         let mut c = analisar_log(&saida)
             .into_iter()
@@ -341,11 +389,13 @@ impl Conhecimento {
     /// O diff de um commit, para o cartão de aprovação e o resumo.
     pub fn diff(&self, id: &str) -> Resultado<String> {
         validar_id(id)?;
-        self.git(&["show", "--format=", "--no-color", id, "--"])
+        let hoje = self.id_de_hoje(id)?;
+        self.git(&["show", "--format=", "--no-color", &hoje, "--"])
     }
 
     /// Volta atrás um commit (`git revert`). Devolve o commit novo.
     pub fn desfazer(&self, id: &str) -> Resultado<Commit> {
+        let _vez = self.escrita.lock().unwrap_or_else(PoisonError::into_inner);
         let alvo = self.commit(id)?;
         if let Err(e) = self.git(&["revert", "--no-commit", &alvo.id]) {
             let _ = self.git(&["revert", "--abort"]);
@@ -377,10 +427,10 @@ impl Conhecimento {
         let ja: HashSet<String> = todos
             .iter()
             .filter_map(|c| match c.meta.as_ref().map(|m| &m.origem) {
-                Some(Origem::Desfazer { alvo }) => Some(alvo.clone()),
+                Some(Origem::Desfazer { alvo }) => Some(self.id_de_hoje(alvo)),
                 _ => None,
             })
-            .collect();
+            .collect::<Resultado<_>>()?;
         let mut feitos = Vec::new();
         for c in todos {
             let sozinha = c.meta.as_ref().is_some_and(|m| m.origem.sozinha());
@@ -408,6 +458,31 @@ impl Conhecimento {
         Ok(self.git(&["status", "--porcelain"])?.trim().is_empty())
     }
 
+    /// Registra um padrão no índice de padrões da wiki, gravando só se mudou.
+    pub fn registrar_padrao(
+        &self,
+        p: &crate::indice_padroes::Padrao,
+        origem: Origem,
+    ) -> Resultado<Option<Commit>> {
+        let atual = self
+            .ler(crate::indice_padroes::CAMINHO)?
+            .unwrap_or_default();
+        let registro = crate::indice_padroes::registrar(&atual, p);
+        if registro.indice == atual {
+            return Ok(None);
+        }
+        let mudanca = Mudanca {
+            origem,
+            motivo: format!("Padrão registrado: {}", p.problema),
+            acao: None,
+            escritas: vec![Escrita::texto(
+                crate::indice_padroes::CAMINHO,
+                registro.indice,
+            )],
+        };
+        self.gravar(&mudanca)
+    }
+
     /// Escreve sem validar camada (só para os arquivos da raiz no `abrir`).
     fn gravar_bruto(&self, rel: &str, texto: &str) -> Resultado<()> {
         let p = self.raiz.join(rel);
@@ -416,8 +491,12 @@ impl Conhecimento {
     }
 
     fn git(&self, args: &[&str]) -> Resultado<String> {
-        let saida = Command::new("git")
-            .arg("-C")
+        saida_de(&mut self.comando(args), &args.join(" "))
+    }
+
+    fn comando(&self, args: &[&str]) -> Command {
+        let mut git = Command::new("git");
+        git.arg("-C")
             .arg(&self.raiz)
             .args([
                 "-c",
@@ -435,22 +514,23 @@ impl Conhecimento {
             ])
             .args(args)
             .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .output()
-            .map_err(|e| ErroEvolucao::Git {
-                comando: args.join(" "),
-                saida: format!(
-                    "não deu para rodar o git ({e}); instale o git para ligar a evolução"
-                ),
-            })?;
-        if !saida.status.success() {
-            return Err(ErroEvolucao::Git {
-                comando: args.join(" "),
-                saida: String::from_utf8_lossy(&saida.stderr).trim().to_string(),
-            });
-        }
-        Ok(String::from_utf8_lossy(&saida.stdout).into_owned())
+            .env("GIT_TERMINAL_PROMPT", "0");
+        git
     }
+}
+
+fn saida_de(git: &mut Command, comando: &str) -> Resultado<String> {
+    let saida = git.output().map_err(|e| ErroEvolucao::Git {
+        comando: comando.to_string(),
+        saida: format!("não deu para rodar o git ({e}); instale o git para ligar a evolução"),
+    })?;
+    if !saida.status.success() {
+        return Err(ErroEvolucao::Git {
+            comando: comando.to_string(),
+            saida: String::from_utf8_lossy(&saida.stderr).trim().to_string(),
+        });
+    }
+    Ok(String::from_utf8_lossy(&saida.stdout).into_owned())
 }
 
 fn criar_pai(p: &Path) -> Resultado<()> {
@@ -563,6 +643,133 @@ mod testes {
     }
 
     #[test]
+    fn patch_grava_os_tres_tipos() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let c = Conhecimento::abrir(dir.path().join("conhecimento")).expect("abrir");
+        let base = Mudanca {
+            origem: Origem::automatica("teste"),
+            motivo: "base".into(),
+            acao: None,
+            escritas: vec![Escrita::texto("wiki/pagina.md", "linha um\nlinha dois\n")],
+        };
+        c.gravar(&base).expect("gravar base");
+        let mudanca = Mudanca {
+            origem: Origem::automatica("teste"),
+            motivo: "remendar".into(),
+            acao: None,
+            escritas: vec![Escrita::remendar(
+                "wiki/pagina.md",
+                vec![
+                    crate::patch_wiki::Patch::Replace {
+                        alvo: "linha um".into(),
+                        texto: "linha um corrigida".into(),
+                    },
+                    crate::patch_wiki::Patch::InsertAfter {
+                        alvo: "linha dois".into(),
+                        texto: "\nlinha inserida".into(),
+                    },
+                    crate::patch_wiki::Patch::Append {
+                        texto: "linha final".into(),
+                    },
+                ],
+            )],
+        };
+        c.gravar(&mudanca).expect("gravar patch");
+        let texto = c.ler("wiki/pagina.md").expect("ler").expect("existe");
+        assert_eq!(
+            texto,
+            "linha um corrigida\nlinha dois\nlinha inserida\nlinha final"
+        );
+    }
+
+    #[test]
+    fn mudancas_ao_mesmo_tempo_viram_um_commit_cada() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = Conhecimento::abrir(dir.path().join("conhecimento")).unwrap();
+        let antes = c.historico(100).unwrap().len();
+        std::thread::scope(|s| {
+            for i in 0..8 {
+                let c = &c;
+                s.spawn(move || {
+                    let m = Mudanca {
+                        origem: Origem::Pessoa,
+                        motivo: format!("nota {i}"),
+                        acao: None,
+                        escritas: vec![Escrita::texto(format!("wiki/n{i}.md"), "oi\n")],
+                    };
+                    let feito = c.gravar(&m).unwrap().unwrap();
+                    assert_eq!(feito.arquivos, [format!("wiki/n{i}.md")]);
+                });
+            }
+        });
+        assert_eq!(c.historico(100).unwrap().len(), antes + 8);
+    }
+
+    #[test]
+    fn patch_inexato_rejeita_e_nao_grava_nada() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let c = Conhecimento::abrir(dir.path().join("conhecimento")).expect("abrir");
+        let base = Mudanca {
+            origem: Origem::automatica("teste"),
+            motivo: "base".into(),
+            acao: None,
+            escritas: vec![Escrita::texto("wiki/pagina.md", "conteúdo original")],
+        };
+        c.gravar(&base).expect("gravar base");
+        let antes = c.historico(10).expect("histórico").len();
+        let mudanca = Mudanca {
+            origem: Origem::automatica("teste"),
+            motivo: "remendar".into(),
+            acao: None,
+            escritas: vec![
+                Escrita::texto("wiki/outra.md", "não deve aparecer"),
+                Escrita::remendar(
+                    "wiki/pagina.md",
+                    vec![crate::patch_wiki::Patch::Replace {
+                        alvo: "trecho que não existe".into(),
+                        texto: "novo".into(),
+                    }],
+                ),
+            ],
+        };
+        assert!(c.gravar(&mudanca).is_err());
+        assert_eq!(
+            c.ler("wiki/pagina.md").expect("ler").expect("existe"),
+            "conteúdo original"
+        );
+        assert!(c.ler("wiki/outra.md").expect("ler").is_none());
+        assert_eq!(c.historico(10).expect("histórico").len(), antes);
+    }
+
+    #[test]
+    fn registrar_padrao_duas_vezes_deixa_uma_linha() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let c = Conhecimento::abrir(dir.path().join("conhecimento")).expect("abrir");
+        let padrao = crate::indice_padroes::Padrao {
+            problema: "resumo errado".into(),
+            causa: "falta de contexto".into(),
+            correcao: "incluir contexto".into(),
+            pagina: "wiki/experiencia/resumo.md".into(),
+        };
+        let primeiro = c
+            .registrar_padrao(&padrao, Origem::automatica("teste"))
+            .expect("primeiro");
+        assert!(primeiro.is_some());
+        let segundo = c
+            .registrar_padrao(&padrao, Origem::automatica("teste"))
+            .expect("segundo");
+        assert!(segundo.is_none());
+        let indice = c
+            .ler(crate::indice_padroes::CAMINHO)
+            .expect("ler")
+            .expect("existe");
+        assert_eq!(
+            indice.lines().filter(|l| l.contains("PROBLEMA:")).count(),
+            1
+        );
+    }
+
+    #[test]
     fn mensagem_leva_meta_e_log_le_de_volta() {
         let meta = MetaCommit {
             origem: Origem::automatica("revisor-memoria"),
@@ -575,5 +782,65 @@ mod testes {
         assert_eq!(v.len(), 1);
         assert_eq!(v[0].meta.as_ref(), Some(&meta));
         assert_eq!(v[0].motivo, "Lembra que a pessoa usa vírgula decimal");
+    }
+
+    fn tudo_no_git(c: &Conhecimento) -> String {
+        c.git(&["cat-file", "--batch-all-objects", "--batch"])
+            .unwrap()
+    }
+
+    #[test]
+    fn esquecer_tira_das_versoes_antigas_e_o_desfazer_continua_valendo() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = Conhecimento::abrir(dir.path().join("conhecimento")).unwrap();
+        let gravar = |motivo: &str, caminho: &str, texto: &str| {
+            let m = Mudanca {
+                origem: Origem::automatica("teste"),
+                motivo: motivo.into(),
+                acao: None,
+                escritas: vec![Escrita::texto(caminho, texto)],
+            };
+            c.gravar(&m).unwrap().unwrap()
+        };
+        let um = gravar("Um", "wiki/a.md", "Zebulon paga.\nA luz vence dia 10.\n");
+        let dois = gravar("Sobre o Zebulon", "wiki/a.md", "A luz vence dia 12.\n");
+        let fica = gravar("Fica", "memoria/outro/m.md", "Zebulon é de outro.\n");
+        let tres = gravar("Três", "wiki/b.md", "Nada.\n");
+        let desfeito = c.desfazer(&tres.id).unwrap();
+        assert!(tudo_no_git(&c).contains("Zebulon paga"));
+        std::fs::write(c.raiz().join("wiki/mao.md"), "À mão.\n").unwrap();
+
+        let limpar = |t: Trecho<'_>, texto: &str| {
+            let olha = !matches!(t, Trecho::Arquivo(a) if a.starts_with("memoria/outro/"));
+            let tem = olha && texto.contains("Zebulon");
+            let linhas = texto.lines().filter(|l| !l.contains("Zebulon"));
+            tem.then(|| linhas.map(|l| format!("{l}\n")).collect())
+        };
+        assert_eq!(c.esquecer(&limpar).unwrap(), 2);
+        let tudo = tudo_no_git(&c);
+        assert_eq!(tudo.matches("Zebulon").count(), 1, "só o do outro fica");
+        assert!(tudo.contains("A luz vence dia 10."));
+        assert_eq!(c.ler("wiki/mao.md").unwrap().unwrap(), "À mão.\n");
+        assert!(c.ler("memoria/outro/m.md").unwrap().is_some());
+
+        // O id antigo leva ao novo, inteiro ou abreviado, também depois da segunda vez.
+        let novo = c.commit(&dois.id).unwrap();
+        assert_ne!(novo.id, dois.id);
+        assert_eq!(novo.motivo, "Motivo apagado a pedido");
+        assert_eq!((novo.quando, novo.meta), (dois.quando, dois.meta));
+        assert_eq!(c.esquecer(&limpar).unwrap(), 0);
+        let dia_10 = |_: Trecho<'_>, t: &str| t.contains("dia 10").then(|| "Outra.\n".into());
+        assert_eq!(c.esquecer(&dia_10).unwrap(), 1);
+        assert_eq!(c.commit(&um.id[..10]).unwrap().motivo, "Um");
+        assert_eq!(c.commit(&novo.id).unwrap().quando, dois.quando);
+        assert!(c.diff(&um.id).unwrap().contains("Outra."));
+
+        // O que já estava desfeito não é desfeito de novo.
+        let desfeitos = c.desfazer_automaticas(um.quando).unwrap();
+        assert_eq!(desfeitos.len(), 3);
+        assert_eq!(c.commit(&desfeito.id).unwrap().motivo, "Desfaz: Três");
+        assert!(c.commit(&fica.id).is_ok());
+        assert_eq!(c.ler("wiki/a.md").unwrap(), None);
+        assert!(!c.git(&["fsck"]).unwrap().contains("missing"));
     }
 }

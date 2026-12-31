@@ -15,7 +15,7 @@ metadata:
 ## When to Use
 - Validar qualquer entrega (código, doc, spec) contra os 7 Princípios Anti-Slop
 - Filtrar outputs medíocres antes de promover para review/merge
-- Auditar conformidade com Camada 2 do Manifesto v3.1
+- Auditar conformidade com Camada 2 do Manifesto v4.0
 - Treinar agentes a reconhecer e evitar slop
 
 ## Os 7 Princípios Anti-Slop (Checklist)

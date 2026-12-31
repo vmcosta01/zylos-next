@@ -11,6 +11,7 @@
 //! - `POST   /api/v1/threads/:id/messages` — adiciona (`{"role", "content"}`)
 //! - `GET    /api/v1/threads/:id/exportar` — a sessão num arquivo portátil (F37.21)
 //! - `POST   /api/v1/threads/importar` — abre um arquivo exportado como thread nova, no topo
+//! - avaliações e correções das respostas (84.8): `correcoes_chat.rs`
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -92,7 +93,7 @@ pub struct ThreadsStore {
 }
 
 const MAX_NAME: usize = 200;
-const MAX_CONTENT: usize = 64 * 1024;
+pub const MAX_CONTENT: usize = 64 * 1024;
 
 impl ThreadsStore {
     /// Abre (criando o diretório pai se preciso) e roda as migrações.
@@ -133,7 +134,7 @@ impl ThreadsStore {
         Self::open(&path)
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, Connection> {
+    pub(crate) fn lock(&self) -> std::sync::MutexGuard<'_, Connection> {
         self.conn.lock().unwrap_or_else(|p| p.into_inner())
     }
 
@@ -157,7 +158,7 @@ impl ThreadsStore {
 
     /// Confere se `quem` pode mexer na thread: de outro tenant (ou inexistente) é
     /// `NotFound`; do mesmo tenant sem permissão é `Proibido`.
-    fn checar_alteracao(
+    pub(crate) fn checar_alteracao(
         conn: &Connection,
         quem: &Identidade,
         id: &str,
@@ -179,6 +180,24 @@ impl ThreadsStore {
     /// Lista as threads do tenant de `quem` por posição (todas).
     pub fn list(&self, quem: &Identidade) -> Result<Vec<ThreadView>, ThreadsError> {
         self.list_in_space(quem, None)
+    }
+
+    /// As threads que `quem` pode alterar: as dele, ou todas do tenant com papel amplo.
+    pub fn proprias(&self, quem: &Identidade) -> Result<Vec<ThreadView>, ThreadsError> {
+        let conn = self.lock();
+        let mut st = conn.prepare(
+            r#"SELECT t.id, t.name, t.bot_id, t.position, t.created_at,
+                  (SELECT COUNT(*) FROM chat_messages m WHERE m.thread_id = t.id),
+                  (SELECT MAX(created_at) FROM chat_messages m WHERE m.thread_id = t.id),
+                  t.space_id
+           FROM chat_threads t
+           WHERE t.tenant = ?1 AND (?2 OR t.dono = ?3)"#,
+        )?;
+        let rows = st.query_map(
+            params![quem.tenant, quem.papel_amplo(), quem.dono],
+            row_to_thread,
+        )?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
     /// Lista as threads de um Space; `None` ou `geral` devolve todas (o Geral enxerga tudo).
@@ -302,6 +321,65 @@ impl ThreadsStore {
         } else {
             Ok(())
         }
+    }
+
+    /// Troca o nome e o texto das conversas do tenant, menos as de `manter`, onde `troca` devolver
+    /// o novo. Devolve o id, o nome e quantos textos mudaram em cada uma; com `aplicar` falso, só
+    /// conta.
+    pub(crate) fn reescrever(
+        &self,
+        tenant: &str,
+        manter: &std::collections::HashSet<String>,
+        troca: &dyn Fn(&str) -> Option<String>,
+        aplicar: bool,
+    ) -> Result<Vec<(String, String, usize)>, ThreadsError> {
+        let mut conn = self.lock();
+        let tx = conn.transaction()?;
+        let conversas: Vec<(String, String)> = tx
+            .prepare("SELECT id, name FROM chat_threads WHERE tenant = ?1 ORDER BY position")?
+            .query_map([tenant], |l| Ok((l.get(0)?, l.get(1)?)))?
+            .collect::<Result<_, _>>()?;
+        let mut mudaram = Vec::new();
+        for (id, nome) in conversas {
+            if manter.contains(&id) {
+                continue;
+            }
+            let mut n = 0;
+            if let Some(novo) = troca(&nome) {
+                n += 1;
+                let novo = Some(novo.trim())
+                    .filter(|t| !t.is_empty())
+                    .unwrap_or("Conversa");
+                tx.execute(
+                    "UPDATE chat_threads SET name = ?2 WHERE id = ?1",
+                    [&id, novo],
+                )?;
+            }
+            let mensagens: Vec<(String, String)> = tx
+                .prepare_cached("SELECT id, content FROM chat_messages WHERE thread_id = ?1")?
+                .query_map([&id], |l| Ok((l.get(0)?, l.get(1)?)))?
+                .collect::<Result<_, _>>()?;
+            for (msg, texto) in mensagens {
+                if let Some(novo) = troca(&texto) {
+                    n += 1;
+                    let novo = Some(novo.trim())
+                        .filter(|t| !t.is_empty())
+                        .unwrap_or("(apagado a pedido)");
+                    tx.execute(
+                        "UPDATE chat_messages SET content = ?2 WHERE id = ?1",
+                        [&msg, novo],
+                    )?;
+                }
+            }
+            if n > 0 {
+                mudaram.push((id, nome, n));
+            }
+        }
+        // Sem o commit, a transação se desfaz sozinha.
+        if aplicar {
+            tx.commit()?;
+        }
+        Ok(mudaram)
     }
 
     /// Mensagens da thread em ordem cronológica.
@@ -618,7 +696,7 @@ pub struct AddMessageRequest {
     pub content: String,
 }
 
-fn err_response(e: ThreadsError) -> Response {
+pub(crate) fn err_response(e: ThreadsError) -> Response {
     let (status, msg) = match e {
         ThreadsError::NotFound => (StatusCode::NOT_FOUND, "thread não encontrada".to_string()),
         ThreadsError::Proibido => (
@@ -637,7 +715,7 @@ fn err_response(e: ThreadsError) -> Response {
     (status, Json(serde_json::json!({ "error": msg }))).into_response()
 }
 
-async fn run<T: Send + 'static>(
+pub(crate) async fn run<T: Send + 'static>(
     f: impl FnOnce() -> Result<T, ThreadsError> + Send + 'static,
 ) -> Result<T, ThreadsError> {
     tokio::task::spawn_blocking(f)
@@ -781,11 +859,15 @@ pub fn create_threads_router(store: ThreadsStore) -> Router {
             "/threads/:id/messages/cortar",
             axum::routing::post(cortar_messages),
         )
+        .merge(crate::correcoes_chat::rotas())
         .with_state(store)
 }
 
 /// F18.3: as migrações do esquema `threads`, em ordem (versão na tabela `zylos_migracoes`).
-const MIGRACOES: &[&str] = &[include_str!("../migracoes/threads_api/001_inicial.sql")];
+const MIGRACOES: &[&str] = &[
+    include_str!("../migracoes/threads_api/001_inicial.sql"),
+    include_str!("../migracoes/threads_api/002_avaliacoes.sql"),
+];
 
 #[cfg(test)]
 mod tests {
@@ -793,6 +875,18 @@ mod tests {
     use axum::body::Body;
     use axum::http::Request;
     use tower::ServiceExt;
+
+    impl ThreadsStore {
+        /// Põe as mensagens da thread no passado.
+        pub(crate) fn envelhecer(&self, id: &str) {
+            self.lock()
+                .execute(
+                    "UPDATE chat_messages SET created_at = '2026-01-01T00:00:00+00:00' WHERE thread_id = ?1",
+                    [id],
+                )
+                .unwrap();
+        }
+    }
 
     fn app() -> Router {
         create_threads_router(ThreadsStore::open(":memory:").unwrap())

@@ -100,8 +100,8 @@ const NEGACOES: [&str; 4] = ["não", "nao", "nunca", "sem"];
 /// mais o pedido precisa citar para valer.
 const COMANDOS_NATURAIS: [(&str, &[&str], Exige); 4] = [
     ("/desembaracar", &["desembara"], Exige::Nada),
-    // "pode" não é "podar": só a palavra inteira, e falando de testes.
-    ("/podar-testes", &["podar=", "poda="], Exige::Testes),
+    // "pode" não é "podar": só a palavra inteira, e quando podar testes é o próprio pedido.
+    ("/podar-testes", &["podar=", "poda="], Exige::Poda),
     ("/simplificar", &["simplifi"], Exige::Codigo),
     ("/revisao", &["revis"], Exige::Codigo),
 ];
@@ -110,7 +110,7 @@ const COMANDOS_NATURAIS: [(&str, &[&str], Exige); 4] = [
 enum Exige {
     Nada,
     Codigo,
-    Testes,
+    Poda,
 }
 
 fn casa(palavra: &str, regra: &str) -> bool {
@@ -127,7 +127,7 @@ fn comando_natural(texto: &str) -> Option<(&'static str, String)> {
     let atende = |exige: Exige| match exige {
         Exige::Nada => true,
         Exige::Codigo => ws.iter().any(|w| SOBRE_CODIGO.contains(w)),
-        Exige::Testes => ws.iter().any(|w| ["teste", "testes"].contains(w)),
+        Exige::Poda => crate::intencao::pede_poda(texto),
     };
     // A negação só vale dentro da mesma oração: "não, simplifique o código" é um pedido.
     let mut achado = None;
@@ -310,10 +310,9 @@ mod testes {
             entendido("não, simplifique o código").as_deref(),
             Some("/simplificar")
         );
-        assert_ne!(
-            entendido("pode podar o testemunho").as_deref(),
-            Some("/podar-testes")
-        );
+        for t in ["pode podar o testemunho", "explica a poda de testes"] {
+            assert_ne!(entendido(t).as_deref(), Some("/podar-testes"), "{t}");
+        }
         // Negado não conta.
         assert_ne!(
             entendido("não simplifique o código").as_deref(),

@@ -2,7 +2,7 @@
 //!
 //! Na primeira partida (e nas preferências) o desktop procura o que já existe na máquina:
 //!
-//! - `~/.zylos` com bots e `provedores.toml`: o gateway embutido já usa essa pasta, então só
+//! - `~/.zylos` com bots e `provedores.toml`: o gateway embutido já usa os dois, então só
 //!   avisa o que encontrou;
 //! - o `.env` do Hermes: oferece levar as chaves para o cofre do sistema
 //!   ([`crate::segredos::importar`]);
@@ -62,7 +62,7 @@ pub fn nome_de_bot(n: &str) -> bool {
 }
 
 /// Subpastas com `bot.toml` (pastas de link simbólico não contam).
-fn bots_em(pasta: &Path) -> Vec<String> {
+pub(crate) fn bots_em(pasta: &Path) -> Vec<String> {
     let Ok(ler) = std::fs::read_dir(pasta) else {
         return Vec::new();
     };

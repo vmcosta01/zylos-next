@@ -150,6 +150,17 @@ pub struct Ambiente<'a> {
     pub dono_memoria: String,
     pub pasta: PathBuf,
     pub cancelar: zylos_mcp_servidor::CancellationToken,
+    /// As regras do bot, quando a chamada é em nome dele. Sem elas vale o registro da
+    /// instalação, e só o efeito da ferramenta decide a aprovação.
+    pub regras: Option<Regras<'a>>,
+}
+
+/// O que um bot pode usar e o que ele precisa perguntar.
+#[derive(Clone, Copy)]
+pub struct Regras<'a> {
+    pub ferramentas: &'a zylos_ferramentas::Registro,
+    pub aprovacao: &'a zylos_pensar::bots::SecaoAprovacao,
+    pub egress: &'a zylos_pensar::bots::SecaoEgress,
 }
 
 /// Como a chamada terminou.
@@ -158,6 +169,8 @@ pub enum Fim {
     /// A ferramenta rodou (`erro` = ela mesma falhou).
     Feita {
         partes: Vec<Parte>,
+        /// O estruturado da ferramenta, que não aparece no texto.
+        dados: Option<Value>,
         erro: bool,
         versao: String,
     },
@@ -171,6 +184,14 @@ pub enum Fim {
 
 /// O egress com o `[egress]` padrão e os segredos do operador e do cofre do tenant.
 pub async fn governanca(st: &ExecucoesState, quem: &Identidade) -> GovernancaEgress {
+    governanca_com(st, quem, &Default::default()).await
+}
+
+async fn governanca_com(
+    st: &ExecucoesState,
+    quem: &Identidade,
+    egress: &zylos_pensar::bots::SecaoEgress,
+) -> GovernancaEgress {
     let cofres = st.seguranca.cofres.clone();
     let t = quem.tenant.clone();
     let cofre = tokio::task::spawn_blocking(move || cofres.valores(&t))
@@ -187,7 +208,7 @@ pub async fn governanca(st: &ExecucoesState, quem: &Identidade) -> GovernancaEgr
         }
         _ => st.seguranca.segredos.clone(),
     };
-    let mut g = GovernancaEgress::novo(&Default::default(), segredos);
+    let mut g = GovernancaEgress::novo(egress, segredos);
     if let Some(l) = &st.seguranca.livro {
         g = g.com_livro(l.clone());
     }
@@ -225,9 +246,10 @@ pub async fn chamar(
     if !perfil.efeito.so_le() && !quem.pode_executar() {
         return Fim::Recusada(format!("{nome} muda algo e o seu papel no zylos só lê"));
     }
-    let registro = match st.ferramentas.read() {
-        Ok(r) => r.clone(),
-        Err(_) => return Fim::Recusada("registro de ferramentas indisponível".into()),
+    let registro = match (&amb.regras, st.ferramentas.read()) {
+        (Some(r), _) => r.ferramentas.clone(),
+        (None, Ok(r)) => r.clone(),
+        (None, Err(_)) => return Fim::Recusada("registro de ferramentas indisponível".into()),
     };
     // O perfil pode ter mudado entre a listagem e agora: vale o do registro.
     match registro.perfil(nome) {
@@ -243,7 +265,10 @@ pub async fn chamar(
     if let Err(e) = registro.validar(nome, &args) {
         return Fim::Recusada(e.to_string());
     }
-    let gov = governanca(st, quem).await;
+    let gov = match &amb.regras {
+        Some(r) => governanca_com(st, quem, r.egress).await,
+        None => governanca(st, quem).await,
+    };
     let chamada = ChamadaFerramenta {
         id: format!("v{atual}-{}", uuid::Uuid::new_v4()),
         nome: nome.to_string(),
@@ -252,6 +277,7 @@ pub async fn chamar(
     let cg = CtxGov {
         execucao_id: &amb.execucao_id,
         bot: amb.bot,
+        custo_execucao_usd: None,
     };
     let decisao = gov.antes(&chamada, perfil, &cg).await;
     if let Veredito::Bloquear { motivo } = &decisao.veredito {
@@ -263,6 +289,7 @@ pub async fn chamar(
             decisao: &decisao,
             injecao_suspeita: false,
             aprovacao: None,
+            detalhe: None,
         };
         let _ = gov.depois(&chamada, &feito, &cg).await;
         return Fim::Recusada(format!("bloqueado pelo egress: {motivo}"));
@@ -272,24 +299,52 @@ pub async fn chamar(
         _ => Vec::new(),
     };
     let mut aprovado_por: Option<String> = None;
-    if perfil.pede_aprovacao_por_padrao() || !motivos.is_empty() {
+    let pergunta = match &amb.regras {
+        Some(r) => match zylos_agente::escolha_da_chamada(
+            perfil,
+            &args,
+            r.aprovacao,
+            r.ferramentas,
+            !motivos.is_empty(),
+            Some(&amb.pasta),
+        ) {
+            zylos_agente::modos::Escolha::Rodar => false,
+            zylos_agente::modos::Escolha::Perguntar => true,
+            zylos_agente::modos::Escolha::Negar(motivo) => return Fim::Recusada(motivo),
+        },
+        None => perfil.pede_aprovacao_por_padrao() || !motivos.is_empty(),
+    };
+    if pergunta {
         match aprovador.aprovar(perfil, &args, &motivos).await {
             Ok(q) => aprovado_por = Some(q),
             Err(motivo) => return Fim::Recusada(motivo),
         }
     }
+    // Só a ponte recebe os segredos aqui: o banco do programa pode pedir senha, e ela lê só o
+    // segredo que a pessoa indicou. As outras ferramentas não têm um `[http]` de bot que diga
+    // para onde cada segredo pode ir.
+    let segredos = if perfil.grupo() == "ponte" {
+        match segredos_da_ponte(st, &quem.tenant).await {
+            Ok(s) => s,
+            Err(e) => return Fim::Recusada(e),
+        }
+    } else {
+        Default::default()
+    };
     let contexto = Contexto {
         id_execucao: amb.execucao_id.clone(),
         cancelar: amb.cancelar.clone(),
         pasta_trabalho: Some(amb.pasta),
         bot: Some(amb.dono_memoria),
         tenant: Some(quem.tenant.clone()),
+        dono: Some(quem.dono.clone()),
+        segredos,
         ..Default::default()
     };
-    let (partes, erro) = match registro.chamar(nome, args, &contexto).await {
-        Ok(s) => (s.partes, false),
+    let (partes, dados, erro) = match registro.chamar(nome, args, &contexto).await {
+        Ok(s) => (s.partes, s.dados, false),
         Err(ErroFerramenta::Desconhecida(_)) => return Fim::Desconhecida,
-        Err(e) => (vec![Parte::texto(e.to_string())], true),
+        Err(e) => (vec![Parte::texto(e.to_string())], None, true),
     };
     let feito = Feito {
         passo: 1,
@@ -298,15 +353,28 @@ pub async fn chamar(
         decisao: &decisao,
         injecao_suspeita: false,
         aprovacao: aprovado_por.as_deref().map(|q| (1, Some(q))),
+        detalhe: None,
     };
     if let Some(Err(e)) = gov.depois(&chamada, &feito, &cg).await {
         tracing::warn!(erro = %e, operacao = nome, "evidência da operação não gravada");
     }
     Fim::Feita {
         partes,
+        dados,
         erro,
         versao: atual,
     }
+}
+
+async fn segredos_da_ponte(
+    st: &ExecucoesState,
+    tenant: &str,
+) -> Result<zylos_ferramentas::http::Segredos, String> {
+    let (cofres, t) = (st.seguranca.cofres.clone(), tenant.to_string());
+    let cofre = tokio::task::spawn_blocking(move || cofres.valores(&t))
+        .await
+        .map_err(|e| format!("cofre: {e}"))??;
+    Ok(crate::execucoes_api::segredos_da_execucao(tenant, &cofre))
 }
 
 /// O pedido de aprovação de uma operação na caixa única.
@@ -394,9 +462,13 @@ pub fn prazo_aprovacao() -> Duration {
 }
 
 /// Aprovação pela caixa única (cockpit, desktop, Telegram, CLI), esperando até o prazo.
-struct PelaCaixa<'a> {
-    st: &'a ExecucoesState,
-    quem: &'a Identidade,
+pub(crate) struct PelaCaixa<'a> {
+    pub st: &'a ExecucoesState,
+    pub quem: &'a Identidade,
+    /// O "bot" do pedido (`api`, ou o bot em nome de quem a chamada é feita).
+    pub bot: &'a str,
+    /// De onde veio, para a pessoa ler no pedido (`API`, `tela do bot vendas`).
+    pub origem: String,
 }
 
 #[async_trait]
@@ -416,17 +488,18 @@ impl Aprovador for PelaCaixa<'_> {
         let prazo = prazo_aprovacao();
         let pedido = pedido_de_aprovacao(
             self.quem,
-            BOT_API,
+            self.bot,
             perfil,
             args,
             motivos_egress,
             format!(
-                "{} (API) quer usar {} {}",
+                "{} ({}) quer usar {} {}",
                 self.quem.dono,
+                self.origem,
                 perfil.nome,
                 resumo_args(args)
             ),
-            json!({"origem": "api"}),
+            json!({ "origem": self.origem.to_lowercase() }),
             prazo,
         );
         let (id, rx) = ponte
@@ -461,7 +534,7 @@ pub fn rotas() -> Router<ExecucoesState> {
         .route("/operacoes/:nome", post(post_operacao))
 }
 
-fn problema(status: StatusCode, detalhe: impl Into<String>) -> Response {
+pub(crate) fn problema(status: StatusCode, detalhe: impl Into<String>) -> Response {
     (status, Json(json!({ "detail": detalhe.into() }))).into_response()
 }
 
@@ -511,10 +584,13 @@ async fn post_operacao(
         bot: BOT_API,
         dono_memoria,
         cancelar: Default::default(),
+        regras: None,
     };
     let aprovador = PelaCaixa {
         st: &st,
         quem: &quem,
+        bot: BOT_API,
+        origem: "API".into(),
     };
     let fim = chamar(
         &st,
@@ -532,11 +608,16 @@ async fn post_operacao(
             partes,
             erro,
             versao,
+            ..
         } => {
             let conteudo: Vec<Value> = partes
                 .into_iter()
                 .filter_map(|p| match p {
-                    Parte::Texto { texto } => Some(json!({"tipo": "texto", "texto": texto})),
+                    Parte::Texto { texto } => {
+                        // Fica na máquina: a pessoa vê o dado, não a etiqueta (F73.6).
+                        let texto = zylos_egress::pessoal::revelar(&texto);
+                        Some(json!({"tipo": "texto", "texto": texto}))
+                    }
                     Parte::Imagem { mime, base64 } => {
                         Some(json!({"tipo": "imagem", "mime": mime, "base64": base64}))
                     }

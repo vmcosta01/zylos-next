@@ -24,6 +24,7 @@ use zylos_cockpit::{t, tf};
 
 fn main() {
     console_error_panic_hook::set_once();
+    components::skin_themes::reaplicar_salvo();
 
     #[cfg(feature = "hydrate")]
     {
@@ -62,7 +63,13 @@ fn main() {
                 }
             });
         } else {
-            mount_to_body(|| view! { <nativo::PartidaDesktop><App/></nativo::PartidaDesktop> });
+            mount_to_body(|| {
+                view! {
+                    <nativo::PartidaDesktop>
+                        <components::celular_primeira::PartidaCelular><App/></components::celular_primeira::PartidaCelular>
+                    </nativo::PartidaDesktop>
+                }
+            });
         }
     }
 }

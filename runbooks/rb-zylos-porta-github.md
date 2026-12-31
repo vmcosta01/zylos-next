@@ -119,3 +119,100 @@ Passo a passo para você mesma (ou para o próprio zylos executar). Cada passo d
 - Runbook do crate de PRs: `runbooks/rb-zylos-prs.md`.
 - Índice geral dos documentos: `docs/INDICE.md` (rodar `cargo xtask indice` depois de criar este runbook).
 - Não há playbook pai nem workflow SOAR correspondente a esta porta até agora.
+
+Complemento de 2026-12-25: pedidos vindos do GitHub
+
+### Como usar (passo a passo simples)
+
+1. Abra o arquivo `quem-pode.toml` na pasta de dados.
+2. Escreva uma regra para o repositório, como no exemplo abaixo.
+3. Abra o arquivo `porta-github.toml` na pasta de dados.
+4. Escreva o repositório, o projeto e o intervalo, como no exemplo abaixo.
+5. Defina a variável `ZYLOS_GITHUB_TOKEN` antes de subir o gateway (ela é lida ao iniciar).
+6. Suba o gateway e espere o pulso de 20 segundos rodar a porta a cada `intervalo_s`.
+7. Comente numa issue ou PR com `@zylos` e um pedido simples.
+8. Espere pelo menos `intervalo_s` e confira a tarefa no projeto.
+
+```toml
+[[regra]]
+lugar = "github:dono/repo"
+pessoa = "login"
+nivel = "explicito"
+```
+
+```toml
+intervalo_s = 60
+[[repo]]
+nome = "dono/repo"
+projeto = "zylos"
+tenant = "local"
+```
+
+### Comandos, variáveis e falhas
+
+| Item | O que fazer |
+|---|---|
+| `quem-pode.toml` | lista quem pode pedir, por lugar |
+| `porta-github.toml` | lista os repositórios vigiados e o projeto de cada um |
+| `ZYLOS_GITHUB_TOKEN` | token usado para consultar e responder no GitHub |
+| `ZYLOS_DADOS` | pasta de dados onde ficam os arquivos da porta |
+| `github.gh` | ferramenta presa ao repositório da tarefa |
+| `GET /projetos/:nome/precisa-de-mim` | tela única do que precisa de você |
+| `GET /projetos/:nome/eventos` | eventos ao vivo do projeto |
+| `zylos-cli status` | confere o gateway e os subsistemas |
+| `zylos-cli prs triagem` | mostra o que cada PR aberto precisa agora |
+| `zylos-cli prs rodar` | roda uma rodada da fila de PRs |
+| `zylos-cli prs sim <NUMERO>` | dá o sim para um PR entrar no master |
+| `zylos-cli prs nao <NUMERO>` | retira o sim de um PR |
+| `zylos-cli prs vigiar <NUMERO>` | vigia um PR já aberto, sem dar sim |
+| `zylos-cli prs metricas` | tempo até o 1º comentário e tempo na fila |
+| `zylos-cli soar list-playbooks` | lista os playbooks SOAR |
+| `zylos-cli soar submit-event <EVENT_PATH>` | envia um evento SOAR de um arquivo |
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| Comentário não vira tarefa | pessoa não está em `quem-pode.toml` | acrescentar a pessoa no arquivo |
+| Rodada não acontece | `porta-github.toml` inválido | corrigir o TOML |
+| Resposta não aparece na issue | rede caiu na hora de postar | esperar a rodada seguinte |
+| Respondendo duas vezes | estado perdido | conferir `porta-github/estado.json` |
+| Pedido citado não vira tarefa | texto citado ou encaminhado | escrever o pedido no próprio texto |
+| Tarefa para ao retomar | regra de quem pode pedir mudou | conferir `quem-pode.toml` |
+| Triagem travada | travou na triagem | volta para a fila até 2 vezes |
+| Sem saldo no modelo | modelo sem saldo | conferir o cartão de espera |
+
+### Limites e riscos
+
+- Itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real.
+- A porta não usa webhook. O gateway consulta o GitHub a cada `intervalo_s`.
+- O atraso para ver um comentário novo é de até `intervalo_s`.
+- Sem `quem-pode.toml`, ninguém pede nada.
+- Arquivo inválido para a rodada por segurança.
+- Robôs e CI nunca autorizam, mesmo listados.
+- Texto citado ou encaminhado nunca é pedido.
+- Imagem só vale se veio na própria mensagem.
+- A ferramenta `github.gh` recusa outro repositório, caminho absoluto e `../`.
+- O zylos comenta pouco e só fecha issue quando a correção chegou.
+- A triagem volta para a fila até 2 vezes e depois vira "não atendido".
+- Uma vaga de agente fica livre para mensagem de pessoa.
+- O código não oferece um comando para ligar ou desligar a porta.
+- O código não oferece um comando para listar projetos.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 34.5 | Investigador de CI vermelho e modo GitHub | `apps/zylos-gateway/src/ci_repair.rs` |
+| 43.1 | Pedidos vindos do GitHub | `apps/zylos-gateway/src/porta_github.rs` |
+| 43.2 | Lista de quem pode pedir, por lugar | `crates/zylos-prs/src/quem_pode.rs` |
+| 43.3 | Texto citado ou encaminhado não vale como pedido | `crates/zylos-prs/src/pedido.rs` |
+| 43.4 | Credenciais isoladas para o agente | `crates/zylos-ferramentas/src/gh.rs` |
+| 43.5 | Modo desligado, observar ou automático | `crates/zylos-prs/src/quem_pode.rs` |
+| 43.6 | Cada tarefa guarda a regra que a autorizou | `apps/zylos-gateway/src/porta_github.rs` |
+| 43.7 | Uma vaga de agente sempre livre para mensagem de pessoa | `apps/zylos-gateway/src/cotas.rs` |
+| 43.8 | Nota de retomada injetada na retomada | `crates/zylos-agente/src/duravel.rs` |
+| 43.9 | Prazo na triagem de pedidos | `apps/zylos-gateway/src/coordenador.rs` |
+| 43.10 | Motivo da parada por tarefa | `crates/zylos-empresa/src/projeto.rs` |
+| 43.11 | Tela única "o que precisa de você" | `apps/zylos-cockpit/src/components/projetos_panel.rs` |
+| 43.12 | Avisos agrupados por assunto | `crates/zylos-empresa/src/projeto.rs` |
+| 43.13 | Detector de "sem saldo no modelo" | `crates/zylos-pensar/src/espera.rs` |
+| 57.15 | O zylos comenta pouco e só fecha issue quando a correção chegou | `crates/zylos-prs/src/conversa.rs` |

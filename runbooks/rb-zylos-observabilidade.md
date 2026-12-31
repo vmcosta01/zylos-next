@@ -4,7 +4,7 @@
 **Data:** 15 de dezembro de 2026
 **Escopo:** Como ver se o zylos está saudável, como medir o que ele fez e como investigar quando algo dá errado — no PC local da própria pessoa dona.
 **Gatilho:** algo parece lento, um bot não respondeu, uma execução falhou, o cockpit mostra erro, ou o laço de evolução está travado.
-**Playbook pai:** não existe ainda um playbook de observabilidade no repositório (não há `playbooks/pop-*` de observabilidade citado nos fatos). **Workflow SOAR correspondente:** não existe ainda.
+**Playbook pai:** não existe ainda um playbook de observabilidade no repositório. **Workflow SOAR correspondente:** não existe ainda.
 **Público-alvo:** a pessoa dona do zylos (que não programa) e o próprio agente zylos, que executa os passos.
 
 ---
@@ -170,3 +170,94 @@ Entrada: nada. Comando: `curl http://127.0.0.1:3000/sentinel/stats` e `curl http
 4. O runbook declara que não há playbook pai nem workflow SOAR correspondente ainda. ✓
 5. Todos os comandos e rotas citados existem em `fatos-codigo.md` ou no código; nada inventado. ✓
 6. `runbooks/README.md` precisa ser atualizado na mesma sessão em que este arquivo mudar. ✓
+
+## Complemento de 2026-12-25: logs, custos, métricas e rastros
+
+### Como usar (passo a passo simples)
+
+1. Abra o app desktop. Os logs do dia ficam em `%APPDATA%\Zylos\logs`, em `desktop-AAAA-MM-DD.log` e `gateway-AAAA-MM-DD.log`. As datas são em UTC. Arquivos com mais de 7 dias são apagados na partida e na virada do dia.
+2. Para ver os logs do app sem abrir arquivo, use a aba Logsdo cockpit. Ela mostra as últimas 400 linhas do arquivo do dia do desktop ou do gateway embutido, já mascaradas.
+3. Para acompanhar o gateway ao vivo, rode `zylos-cli logs`. Ele mostra os eventos do gateway ao vivo, como o fluxo do cockpit.
+4. Para ver o rastro de uma execução, rode `zylos-cli rastros ver <ID>`. Para exportar o rastro no formato OTLP/HTTP JSON, rode `zylos-cli rastros exportar <ID>`.
+5. Para ver execuções recentes, rode `zylos-cli rastros listar`. Para ver quanto as execuções gastaram, rode `zylos-cli custo`.
+6. Para conferir o livro de evidências, rode `zylos-cli evidencias verificar`. Para exportar o livro em JSONL, rode `zylos-cli evidencias exportar`.
+7. Para ver o estado da fila de envio ao coletor OTLP, consulte `GET /api/v1/rastro/otlp/estado`. Ele mostra quantos rastros estão na fila, quantos foram enviados, quantas falhas houve e quantos foram descartados.
+8. Para ver o custo por bot, dia, modelo e ferramenta, consulte `GET /api/v1/custos?dias=7&bot=x`. Para ver o rastro de uma execução, consulte `GET /api/v1/execucoes/:id/rastro`. Para ver o mesmo rastro em OTLP, consulte `GET /api/v1/execucoes/:id/rastro/otlp`.
+9. Para ver a trajetória crua de uma execução, consulte `GET /api/v1/execucoes/:id/trajetoria`. Ela devolve os passos com o detalhe inteiro e o texto do resultado de cada ferramenta, até 4.000 caracteres por resultado, com chaves, tokens e documentos pessoais mascarados.
+10. Para ver o estado das verificações, consulte `GET /health/detalhada`. Ele traz `verificacoes.backup`, que mostra se a verificação do backup rodou.
+11. Para gerar um diagnóstico com as últimas 2.000 linhas de cada log, use Ajuda → Gerar diagnóstico no app desktop. O arquivo é um `.zip` na pasta `<dados>/diagnosticos/` e nada é enviado sozinho.
+
+### Comandos, variáveis e falhas
+
+| Comando ou rota | O que faz |
+|---|---|
+| `zylos-cli logs` | Acompanha os eventos do gateway ao vivo |
+| `zylos-cli rastros ver <ID>` | Mostra os spans de uma execução |
+| `zylos-cli rastros exportar <ID>` | Exporta o rastro em OTLP/HTTP JSON |
+| `zylos-cli rastros listar` | Lista execuções recentes |
+| `zylos-cli custo` | Mostra quanto as execuções gastaram |
+| `zylos-cli evidencias verificar` | Confere a cadeia inteira nesta máquina |
+| `zylos-cli evidencias exportar` | Grava o livro em JSONL |
+| `GET /api/v1/rastro/otlp/estado` | Estado da fila de envio ao coletor OTLP |
+| `GET /api/v1/custos?dias=7&bot=x` | Custo e tokens por bot, dia, modelo e ferramenta |
+| `GET /api/v1/execucoes/:id/rastro` | Spans da execução |
+| `GET /api/v1/execucoes/:id/rastro/otlp` | O mesmo rastro em OTLP/HTTP JSON |
+| `GET /api/v1/execucoes/:id/trajetoria` | Trajetória crua por fatia, com `proximo` para a fatia seguinte |
+| `GET /health/detalhada` | Saúde detalhada, com `verificacoes.backup` |
+
+| Variável | Para quê |
+|---|---|
+| `ZYLOS_OTLP_ENDPOINT` | Endereço do coletor OTLP. Sem ela, o rastro fica só no banco local |
+| `ZYLOS_DADOS` | Pasta de dados do zylos |
+| `ZYLOS_DISCO_MIN_PCT` | Limite mínimo de disco livre, em porcentagem |
+| `ZYLOS_MEMORIA_MIN_PCT` | Limite mínimo de memória livre, em porcentagem |
+| `ZYLOS_RECURSOS_ESPERA_S` | Tempo de espera quando o recurso está abaixo do limite |
+| `ZYLOS_PESADOS_MAX` | Limite de processos pesados ao mesmo tempo. Padrão: 3 |
+| `ZYLOS_PESADOS_DIR` | Pasta das vagas de processos pesados |
+| `ZYLOS_BACKUP_A_CADA_HORAS` | Intervalo do backup automático |
+| `ZYLOS_BACKUP_MANTER` | Quantos backups manter |
+| `ZYLOS_COPIA_SEGURA_DESTINO` | Destino da cópia segura |
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| O arquivo de log passou de 10 MB no mesmo dia | Rotação por tamanho | Normal: abre `...-AAAA-MM-DD.1.log`, depois `.2.log` e assim por diante |
+| Arquivos de log antigos sumiram | Arquivos com 7 dias ou mais são apagados na partida e na virada do dia | Normal: a guarda é de 7 dias |
+| O rastro não aparece no coletor | `ZYLOS_OTLP_ENDPOINT` não está definida | Defina a variável com o endereço do coletor |
+| O rastro não aparece no coletor | A fila de envio descartou rastros | Consulte `GET /api/v1/rastro/otlp/estado` e veja o contador de descartes |
+| O custo não aparece | A execução ainda não terminou | O rastro e o custo são gravados quando a execução termina |
+| O livro de evidências não confere | O livro foi cortado no fim ou reescrito | Rode `zylos-verificar` com `--cabecas` para conferir as cabeças assinadas fora do banco |
+| O histórico de decisões parece truncado | O livro foi cortado ou remendado | Confira as cabeças assinadas: um corte aparece mesmo que a cadeia que sobrou esteja íntegra |
+| Uma verificação parou de rodar | O marcador ficou velho, ausente ou ilegível | Confira `GET /health/detalhada` e veja `verificacoes.backup` |
+| Uma verificação diz que não conseguiu verificar | O marcador é novo, mas diz que não verificou de verdade | Silêncio não é sucesso: trate como alerta |
+| O PC ficou lento com vários trabalhos | Muitos processos pesados rodando juntos | Cada processo pede uma vaga antes de começar; o limite padrão é 3 |
+| O trabalho pesado espera | O limite de vagas foi atingido | Aguarde uma vaga livre; o intervalo de espera é de 200 milissegundos |
+| O disco ou a memória está abaixo do limite | Espaço livre ou memória livre abaixo do mínimo | O vigia avisa uma vez quando passa do limite e uma quando volta; nada é apagado sozinho |
+
+### Limites e riscos
+
+- Os logs ficam por 7 dias. Depois disso, são apagados na partida e na virada do dia.
+- Cada arquivo de log tem no máximo 10 MB por dia. Depois disso, abre um arquivo novo com `.1`, `.2` e assim por diante.
+- As datas dos arquivos de log são em UTC. O nome do arquivo não muda com fuso nem horário de verão.
+- O desktop grava no terminal e no arquivo. O gateway embutido grava no seu arquivo diário.
+- O rastro só é enviado ao coletor quando a execução termina. Sem `ZYLOS_OTLP_ENDPOINT`, o rastro fica só no banco local.
+- A fila de envio ao coletor é limitada. Quando ela enche, o rastro é descartado e o contador de descartes aumenta.
+- O histórico de decisões não pode ser truncado ou remendado sem detecção, mesmo após rotação. As cabeças assinadas ficam fora do banco, em `evidencias.cabecas.jsonl`.
+- O registro tipado do projeto só cresce. Cada entrada é uma linha acrescentada em `registro.jsonl` e nunca é reescrito.
+- O vigia de disco e memória avisa uma vez quando passa do limite e uma quando volta. Nada é apagado sozinho.
+- O limite de processos pesados vale entre processos: gateway, daemon e CLI. O padrão é 3 vagas.
+- Os itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| F39.45 | Tokens e custo de uma sessão completa, tirados do `usage` do provedor | `crates/zylos-medicao/src/sessao.rs` |
+| F39.46 | Portão de desempenho contra a baseline da mesma máquina; regressão acima de 5% reprova | `crates/zylos-medicao/src/portao.rs` |
+| 19.E4 | Logs diários do desktop e do gateway embutido, com rotação a cada 10 MB e guarda de 7 dias | `logs.rs` |
+| F39.32 | Evidências e recibos verificáveis por hash por qualquer programa, sem acessar o banco | `zylos_evidence_ledger` |
+| F39.56 | Histórico de decisões não truncável nem remendável sem detecção, mesmo após rotação | `zylos_evidence_ledger` |
+| F40.2 | Acesso estruturado do otimizador a trajetórias cruas por fatia, não só pontuações | `zylos-agente` |
+| F40.6 | Log append-only tipado entre agentes, com busca estilo grep | `zylos-agente` |
+| 46.5 | Escritor de rastro em thread própria com fila limitada e contador de descartes | `crates/zylos-agente/src/rastro.rs` |
+| 63.18 | Aviso quando uma verificação para de rodar | `crates/zylos-sentinel/src/marcador.rs` |
+| 79.6 | Vigia de disco e memória do PC | `crates/zylos-sandbox/src/recursos.rs` e `pesados.rs` |

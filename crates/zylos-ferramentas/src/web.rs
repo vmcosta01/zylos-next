@@ -5,16 +5,24 @@
 //! metadados de nuvem (proteção contra SSRF), inclusive depois de cada redirecionamento, e
 //! fixa o IP resolvido na conexão (sem troca de DNS no meio). Respeita `robots.txt`.
 
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
-use std::sync::Arc;
-use std::time::Duration;
+use std::collections::HashMap;
+use std::net::{IpAddr, SocketAddr};
+use std::path::PathBuf;
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
+use reqwest::header::{self, HeaderMap, HeaderName, HeaderValue};
 use serde_json::{json, Value};
 use url::Url;
 use zylos_search_mcp::engine::{SearchEngine, SearchEngineConfig};
 use zylos_search_mcp::SearchProvider;
 
+use zylos_pensar::governo::{self, Desfecho, Governo};
+
+use crate::documento_web;
+use crate::furtivo::{self, Uso};
+use crate::renderizar::{desafio_anti_robo, precisa_js, Renderizador, ERRO_DESAFIO};
 use crate::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 
 /// Opções de rede de `web.ler`.
@@ -27,6 +35,11 @@ pub struct OpcoesWeb {
     pub max_redirecionamentos: u8,
     pub tempo_limite: Duration,
     pub agente_usuario: String,
+    /// Pasta com a lista de domínios do modo furtivo (F69.3). `None` = nunca usa.
+    pub casa_furtivo: Option<PathBuf>,
+    /// Porta local que o teste faz passar por site público.
+    #[cfg(test)]
+    pub(crate) porta_publica: Option<u16>,
 }
 
 impl Default for OpcoesWeb {
@@ -43,6 +56,9 @@ impl Default for OpcoesWeb {
                 " (+https://github.com/vmcosta01/zylos-next)"
             )
             .to_string(),
+            casa_furtivo: None,
+            #[cfg(test)]
+            porta_publica: None,
         }
     }
 }
@@ -52,42 +68,16 @@ impl OpcoesWeb {
     pub fn do_ambiente(ambiente: &dyn Fn(&str) -> Option<String>) -> Self {
         OpcoesWeb {
             permitir_privados: ambiente("ZYLOS_WEB_PERMITIR_PRIVADOS").as_deref() == Some("1"),
+            casa_furtivo: Some(zylos_pensar::casa_zylos(ambiente)),
             ..Default::default()
         }
     }
 }
 
 /// Endereço que não deve ser alcançado a partir de conteúdo vindo do modelo.
+/// A lista é uma só: a do proxy de saída.
 pub fn endereco_proibido(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(v4) => v4_proibido(v4),
-        IpAddr::V6(v6) => {
-            if let Some(v4) = v6.to_ipv4_mapped() {
-                return v4_proibido(v4);
-            }
-            let s = v6.segments();
-            v6.is_loopback()
-                || v6.is_unspecified()
-                || v6.is_multicast()
-                || (s[0] & 0xfe00) == 0xfc00 // fc00::/7 local único
-                || (s[0] & 0xffc0) == 0xfe80 // fe80::/10 link-local
-                || v6 == Ipv6Addr::new(0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x0254) // metadados AWS IPv6
-        }
-    }
-}
-
-fn v4_proibido(v4: Ipv4Addr) -> bool {
-    let o = v4.octets();
-    v4.is_private()
-        || v4.is_loopback()
-        || v4.is_link_local() // inclui 169.254.169.254
-        || v4.is_unspecified()
-        || v4.is_broadcast()
-        || v4.is_documentation()
-        || v4.is_multicast()
-        || o[0] == 0
-        || (o[0] == 100 && (64..128).contains(&o[1])) // 100.64/10 (CGNAT)
-        || (o[0] == 198 && (o[1] == 18 || o[1] == 19)) // 198.18/15
+    zylos_egress::proxy_saida::ip_interno(ip)
 }
 
 /// Uma resposta HTTP já baixada.
@@ -122,6 +112,10 @@ pub(crate) async fn resolver_seguro(
     let primeiro = *enderecos
         .first()
         .ok_or_else(|| falhou(format!("{host} não tem endereço")))?;
+    #[cfg(test)]
+    if op.porta_publica == Some(porta) {
+        return Ok(primeiro);
+    }
     if !op.permitir_privados && enderecos.iter().any(|a| endereco_proibido(a.ip())) {
         return Err(ErroFerramenta::Negada(format!(
             "{host} aponta para um endereço interno ({}); bloqueado para evitar SSRF",
@@ -158,6 +152,31 @@ pub async fn baixar_com_cookies(
     modificado: Option<&str>,
     cookies: &[crate::roteiro::CookieSimples],
 ) -> Result<Pagina, ErroFerramenta> {
+    baixar_com(url, op, max_bytes, None, etag, modificado, cookies).await
+}
+
+/// Como [`baixar_com_cookies`], aceitando PDF e DOCX até o limite maior deles.
+pub async fn baixar_para_ler(
+    url: &str,
+    op: &OpcoesWeb,
+    etag: Option<&str>,
+    modificado: Option<&str>,
+    cookies: &[crate::roteiro::CookieSimples],
+) -> Result<Pagina, ErroFerramenta> {
+    let documento = Some(documento_web::MAX_BYTES);
+    baixar_com(url, op, op.max_bytes, documento, etag, modificado, cookies).await
+}
+
+/// `max_documento`: o limite quando a resposta parece PDF ou DOCX (senão vale `max_bytes`).
+async fn baixar_com(
+    url: &str,
+    op: &OpcoesWeb,
+    max_bytes: usize,
+    max_documento: Option<usize>,
+    etag: Option<&str>,
+    modificado: Option<&str>,
+    cookies: &[crate::roteiro::CookieSimples],
+) -> Result<Pagina, ErroFerramenta> {
     let mut atual = Url::parse(url)
         .map_err(|e| ErroFerramenta::ArgumentosInvalidos(format!("URL inválida: {e}")))?;
     let host_pedido = atual.host_str().unwrap_or_default().to_string();
@@ -175,25 +194,41 @@ pub async fn baixar_com_cookies(
         }
         let addr = resolver_seguro(&atual, op).await?;
         let host = atual.host_str().unwrap_or_default().to_string();
-        let cliente = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .resolve(&host, addr)
-            .timeout(op.tempo_limite)
-            .user_agent(&op.agente_usuario)
-            .build()
-            .map_err(|e| falhou(e.to_string()))?;
-        let mut pedido = cliente.get(atual.clone()).header(
-            "Accept",
-            "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5",
-        );
-        if let Some(e) = etag {
-            pedido = pedido.header(reqwest::header::IF_NONE_MATCH, e);
+        // Com login (cookies), nunca: o modo furtivo é só para página pública.
+        let furtivo = if cookies.is_empty() {
+            Uso::para(op.casa_furtivo.as_deref(), &atual).map_err(falhou)?
+        } else {
+            None
+        };
+        let mut cabecalhos = HeaderMap::new();
+        if furtivo.is_some() {
+            for (nome, valor) in furtivo::cabecalhos(furtivo::VERSAO_PADRAO) {
+                if let Ok(v) = HeaderValue::from_str(&valor) {
+                    cabecalhos.insert(HeaderName::from_static(nome), v);
+                }
+            }
+        } else {
+            cabecalhos.insert(
+                header::ACCEPT,
+                HeaderValue::from_static(
+                    "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5",
+                ),
+            );
+            if let Ok(v) = HeaderValue::from_str(&op.agente_usuario) {
+                cabecalhos.insert(header::USER_AGENT, v);
+            }
         }
-        if let Some(m) = modificado {
-            pedido = pedido.header(reqwest::header::IF_MODIFIED_SINCE, m);
-        }
-        if let Some(c) = crate::roteiro::cabecalho_cookie(cookies, &atual, &host_pedido) {
-            pedido = pedido.header(reqwest::header::COOKIE, c);
+        for (nome, valor) in [
+            (header::IF_NONE_MATCH, etag),
+            (header::IF_MODIFIED_SINCE, modificado),
+            (
+                header::COOKIE,
+                crate::roteiro::cabecalho_cookie(cookies, &atual, &host_pedido).as_deref(),
+            ),
+        ] {
+            if let Some(v) = valor.and_then(|v| HeaderValue::from_str(v).ok()) {
+                cabecalhos.insert(nome, v);
+            }
         }
         // F54.3: a URL pode levar texto da pessoa (busca, parâmetros): recibo antes de sair.
         zylos_egress::recibo::registrar(
@@ -207,10 +242,16 @@ pub async fn baixar_com_cookies(
             },
         )
         .map_err(|b| falhou(format!("saída bloqueada antes do envio: {b:?}")))?;
-        let mut r = pedido
-            .send()
-            .await
-            .map_err(|e| ErroFerramenta::passageiro(format!("falha ao baixar {atual}: {e}")))?;
+        // Documento grande demora mais; `read_timeout` ainda corta servidor parado.
+        let montar = || {
+            reqwest::Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .resolve(&host, addr)
+                .timeout(op.tempo_limite * if max_documento.is_some() { 3 } else { 1 })
+                .read_timeout(op.tempo_limite)
+                .default_headers(cabecalhos.clone())
+        };
+        let mut r = enviar(&atual, montar, furtivo.as_ref()).await?;
         let status = r.status();
         if status.is_redirection() && status != reqwest::StatusCode::NOT_MODIFIED {
             let destino = r
@@ -223,6 +264,16 @@ pub async fn baixar_com_cookies(
                 .map_err(|e| falhou(format!("redirecionamento inválido: {e}")))?;
             continue;
         }
+        let tipo = r
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let max_bytes = match max_documento {
+            Some(m) if documento_web::parece_documento(&tipo, &atual) => m,
+            _ => max_bytes,
+        };
         if r.content_length().is_some_and(|n| n as usize > max_bytes) {
             return Err(falhou(format!(
                 "a página passa do limite de {max_bytes} bytes"
@@ -236,12 +287,6 @@ pub async fn baixar_com_cookies(
         };
         let etag = cabecalho(reqwest::header::ETAG);
         let modificado = cabecalho(reqwest::header::LAST_MODIFIED);
-        let tipo = r
-            .headers()
-            .get(reqwest::header::CONTENT_TYPE)
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or("")
-            .to_ascii_lowercase();
         let mut corpo = Vec::new();
         while let Some(pedaco) = r
             .chunk()
@@ -270,34 +315,175 @@ pub async fn baixar_com_cookies(
     )))
 }
 
+/// Tentativas quando o que falha é o proxy.
+const TENTATIVAS_PROXY: usize = 3;
+
+/// Manda o GET; com proxies, passa ao próximo quando o defeito é do proxy.
+async fn enviar(
+    url: &Url,
+    montar: impl Fn() -> reqwest::ClientBuilder,
+    furtivo: Option<&Uso>,
+) -> Result<reqwest::Response, ErroFerramenta> {
+    if let Some(uso) = furtivo {
+        uso.registrar(url, "http");
+    }
+    let mut tentativa = 1;
+    loop {
+        let proxy = furtivo.and_then(Uso::escolher_proxy);
+        let mut cliente = montar();
+        if let Some(p) = &proxy {
+            let mut fora =
+                reqwest::Proxy::all(format!("http://{}", p.endereco)).map_err(sem_url)?;
+            if let Some(usuario) = &p.usuario {
+                fora = fora.basic_auth(usuario, p.senha.as_deref().unwrap_or_default());
+            }
+            cliente = cliente.proxy(fora);
+        }
+        let r = cliente
+            .build()
+            .map_err(sem_url)?
+            .get(url.clone())
+            .send()
+            .await;
+        let Some((uso, p)) = furtivo.zip(proxy) else {
+            return r.map_err(|e| {
+                // Conectou e o site fechou sem responder: há os que fazem isso com robô.
+                let dica = if e.is_request() && !e.is_connect() && !e.is_timeout() {
+                    furtivo::dica(url)
+                } else {
+                    String::new()
+                };
+                ErroFerramenta::passageiro(format!(
+                    "falha ao baixar {url}: {}{dica}",
+                    e.without_url()
+                ))
+            });
+        };
+        let defeito = match &r {
+            Ok(r) => r.status() == reqwest::StatusCode::PROXY_AUTHENTICATION_REQUIRED,
+            Err(e) => e.is_connect(),
+        };
+        uso.rodizio
+            .anotar(&p.nome, !defeito, std::time::Instant::now());
+        if defeito && tentativa < TENTATIVAS_PROXY {
+            tentativa += 1;
+            continue;
+        }
+        if defeito {
+            return Err(ErroFerramenta::passageiro(format!(
+                "nenhum proxy abriu {url} (o último foi {})",
+                p.nome
+            )));
+        }
+        return r.map_err(|e| {
+            ErroFerramenta::passageiro(format!("falha ao baixar {url}: {}", e.without_url()))
+        });
+    }
+}
+
+/// O endereço do proxy não vai para a mensagem.
+fn sem_url(e: reqwest::Error) -> ErroFerramenta {
+    falhou(e.without_url().to_string())
+}
+
+/// Por quanto tempo as regras de um site valem sem baixar de novo (a RFC 9309 aceita até 24 h).
+const VALIDADE_ROBOTS: Duration = Duration::from_secs(3600);
+const MAX_ROBOTS: usize = 200;
+
+/// O `robots.txt` de cada site já lido; `None` quando o site não tem um.
+type Robots = HashMap<String, (Instant, Option<Arc<Vec<u8>>>)>;
+static ROBOTS: LazyLock<Mutex<Robots>> = LazyLock::new(Mutex::default);
+
+fn robots_guardados() -> std::sync::MutexGuard<'static, Robots> {
+    ROBOTS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+// peça solta: usada pelo exemplo `medir_aprender` do zylos-rastreador, entre uma medida e outra
+/// Faz a próxima leitura baixar os `robots.txt` de novo.
+pub fn esquecer_robots() {
+    robots_guardados().clear();
+}
+
 pub async fn robots_permite(url: &Url, op: &OpcoesWeb) -> bool {
     let Ok(robots) = url.join("/robots.txt") else {
         return true;
     };
-    match baixar(robots.as_str(), op, 512 * 1024).await {
-        Ok(p) if p.status == 200 => {
-            match texting_robots::Robot::new(&op.agente_usuario, &p.corpo) {
-                Ok(r) => r.allowed(url.as_str()),
-                Err(_) => true,
+    let guardado = robots_guardados()
+        .get(robots.as_str())
+        .filter(|(quando, _)| quando.elapsed() < VALIDADE_ROBOTS)
+        .map(|(_, regras)| regras.clone());
+    let regras = match guardado {
+        Some(r) => r,
+        None => {
+            // Falha passageira não vira regra: a próxima leitura tenta de novo.
+            let Ok(p) = baixar(robots.as_str(), op, 512 * 1024).await else {
+                return true;
+            };
+            let regras = (p.status == 200).then(|| Arc::new(p.corpo));
+            if p.status < 500 && p.status != 429 {
+                let mut todos = robots_guardados();
+                if todos.len() >= MAX_ROBOTS {
+                    todos.clear();
+                }
+                todos.insert(robots.to_string(), (Instant::now(), regras.clone()));
             }
+            regras
         }
-        _ => true,
-    }
+    };
+    let Some(regras) = regras else {
+        return true;
+    };
+    texting_robots::Robot::new(&op.agente_usuario, &regras)
+        .map_or(true, |r| r.allowed(url.as_str()))
 }
 
 /// HTML → (título, Markdown do conteúdo principal com links numerados).
 pub fn html_para_markdown(html: &str, url: &str) -> (String, String) {
     let (titulo, conteudo) =
-        match dom_smoothie::Readability::new(html, Some(url), None).and_then(|mut r| r.parse()) {
-            Ok(a) if !a.text_content.trim().is_empty() => (a.title, a.content.to_string()),
-            _ => (String::new(), html.to_string()),
-        };
+        conteudo_principal(html, url).unwrap_or_else(|| (String::new(), html.to_string()));
     let md = htmd::HtmlToMarkdown::builder()
         .skip_tags(vec!["script", "style", "noscript", "iframe", "svg", "form"])
         .build()
-        .convert(&conteudo)
+        .convert(ficha_sem_cabecalho(&conteudo))
         .unwrap_or_default();
     (titulo.trim().to_string(), numerar_links(&md))
+}
+
+/// (título, HTML) da parte principal da página; `None` quando não dá para separar.
+fn conteudo_principal(html: &str, url: &str) -> Option<(String, String)> {
+    // A página vem de fora: um `unwrap` da biblioteca perde só a separação, não a execução.
+    std::panic::catch_unwind(|| {
+        let mut r = dom_smoothie::Readability::new(html, Some(url), None).ok()?;
+        // Página de quadros (`frameset`) não tem `body`, e a biblioteca conta com ele (defeito 237).
+        if !r.doc.select_single("body").exists() {
+            return None;
+        }
+        let a = r.parse().ok()?;
+        (!a.text_content.trim().is_empty()).then(|| (a.title, a.content.to_string()))
+    })
+    .ok()
+    .flatten()
+}
+
+/// Numa tabela de ficha (`<tr><th>Código</th><td>X1</td></tr>`), o conversor toma a primeira
+/// linha por cabeçalho e joga fora as células `td` dela: a linha que mistura as duas vira só `td`.
+fn ficha_sem_cabecalho(html: &str) -> String {
+    use std::sync::LazyLock;
+    static LINHA: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"(?is)<tr\b.*?</tr>").expect("regex fixa"));
+    static TITULO: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"(?i)<(/?)th\b").expect("regex fixa"));
+    static CELULA: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"(?i)<td\b").expect("regex fixa"));
+    LINHA
+        .replace_all(html, |c: &regex::Captures| {
+            if CELULA.is_match(&c[0]) {
+                TITULO.replace_all(&c[0], "<${1}td").into_owned()
+            } else {
+                c[0].to_string()
+            }
+        })
+        .into_owned()
 }
 
 /// `[texto](url)` vira `texto [n]`, com a lista de links no fim.
@@ -333,6 +519,19 @@ fn numerar_links(md: &str) -> String {
     s
 }
 
+/// Quanto o navegador pode levar para desenhar uma página do `web.ler`.
+const TEMPO_NAVEGADOR: Duration = Duration::from_secs(90);
+
+/// O último pedaço do caminho (`edital.pdf`), ou o host.
+pub fn nome_do_arquivo(url: &Url) -> String {
+    url.path_segments()
+        .and_then(|mut s| s.next_back())
+        .filter(|s| !s.is_empty())
+        .or(url.host_str())
+        .unwrap_or_default()
+        .to_string()
+}
+
 /// `web.ler`.
 pub struct Ler {
     perfil: Perfil,
@@ -340,6 +539,8 @@ pub struct Ler {
     /// Leituras iguais ao mesmo tempo baixam a página uma vez só (F62.7).
     /// O resultado vai num `Arc` para quem espera não copiar a página inteira.
     em_voo: crate::em_voo::EmVoo<String, std::sync::Arc<Result<Pagina, ErroFerramenta>>>,
+    /// O navegador, para a página que só se monta com JavaScript (F69.1).
+    renderizador: Option<Arc<dyn Renderizador>>,
 }
 
 impl Ler {
@@ -348,19 +549,82 @@ impl Ler {
             perfil: Perfil::novo(
                 "web.ler",
                 "Baixa uma página da web e devolve o conteúdo principal em Markdown, com os \
-                 links numerados no fim. Use para ler uma URL que você já tem.",
+                 links numerados no fim. Abre sozinha o navegador quando a página depende de \
+                 JavaScript e lê PDF (com texto) e DOCX. Use para ler uma URL que você já tem.",
                 json!({
                     "type": "object",
-                    "properties": {"url": {"type": "string", "format": "uri"}},
+                    "properties": {
+                        "url": {"type": "string", "format": "uri"},
+                        "pagina_inicial": {
+                            "type": "integer", "minimum": 1,
+                            "description": "Só para PDF longo: a página de onde continuar a leitura."
+                        }
+                    },
                     "required": ["url"],
                     "additionalProperties": false
                 }),
                 Efeito::Rede,
             )
-            .com_tempo_limite(op.tempo_limite + Duration::from_secs(10)),
+            .com_tempo_limite(op.tempo_limite * 3 + TEMPO_NAVEGADOR),
             op,
             em_voo: Default::default(),
+            renderizador: None,
         }
+    }
+
+    pub fn com_renderizador(mut self, r: Option<Arc<dyn Renderizador>>) -> Self {
+        self.renderizador = r;
+        self
+    }
+
+    /// O HTML desenhado pelo navegador, com o Markdown dele.
+    async fn pelo_navegador(&self, url: &Url) -> Result<(String, String), String> {
+        let r = self
+            .renderizador
+            .as_ref()
+            .ok_or("sem navegador nesta instalação")?;
+        let html = tokio::time::timeout(TEMPO_NAVEGADOR, r.renderizar(url.as_str()))
+            .await
+            .map_err(|_| "o navegador demorou demais".to_string())??;
+        if desafio_anti_robo(200, &html) {
+            return Err(ERRO_DESAFIO.to_string());
+        }
+        Ok(html_para_markdown(&html, url.as_str()))
+    }
+
+    /// PDF ou DOCX já baixado.
+    async fn documento(
+        &self,
+        p: &Pagina,
+        formato: documento_web::Formato,
+        pagina_inicial: usize,
+    ) -> Result<Saida, ErroFerramenta> {
+        let d = documento_web::ler(p.corpo.clone(), formato, pagina_inicial)
+            .await
+            .map_err(falhou)?;
+        let titulo = if d.titulo.is_empty() {
+            nome_do_arquivo(&p.url)
+        } else {
+            d.titulo.clone()
+        };
+        let mut texto = format!("# {titulo}\n\nFonte: {} ({})\n", p.url, formato.nome());
+        for a in &d.avisos {
+            texto.push_str(&format!("Aviso: {a}\n"));
+        }
+        texto.push_str(&format!("\n{}", d.texto));
+        Ok(Saida::texto(texto).com_dados(json!({
+            "url": p.url.as_str(),
+            "titulo": titulo,
+            "tipo": p.tipo,
+            "bytes": p.corpo.len(),
+            "caminho": "http",
+            "formato": formato.nome(),
+            "paginas": d.paginas,
+            "primeira": d.primeira,
+            "ultima": d.ultima,
+            "avisos": d.avisos,
+            "procedencia": crate::procedencia::Procedencia::Local,
+        })))
     }
 }
 
@@ -383,47 +647,167 @@ impl Ferramenta for Ler {
         let baixada = self
             .em_voo
             .obter(url.to_string(), || async {
-                std::sync::Arc::new(baixar(url, &self.op, self.op.max_bytes).await)
+                std::sync::Arc::new(baixar_para_ler(url, &self.op, None, None, &[]).await)
             })
             .await;
         let p = baixada.as_ref().as_ref().map_err(Clone::clone)?;
-        if p.status >= 400 {
+        let desafio = desafio_anti_robo(p.status, &String::from_utf8_lossy(&p.corpo));
+        if desafio
+            && Uso::para(self.op.casa_furtivo.as_deref(), &p.url)
+                .map_err(falhou)?
+                .is_none()
+        {
+            return Err(falhou(format!("{ERRO_DESAFIO}{}", furtivo::dica(&p.url))));
+        }
+        if p.status >= 400 && !desafio {
+            let desligado =
+                Uso::para(self.op.casa_furtivo.as_deref(), &p.url).is_ok_and(|uso| uso.is_none());
+            let dica = if p.status == 403 && desligado {
+                furtivo::dica(&p.url)
+            } else {
+                String::new()
+            };
             return Err(ErroFerramenta::Falhou {
-                mensagem: format!("a página respondeu HTTP {}", p.status),
+                mensagem: format!("a página respondeu HTTP {}{dica}", p.status),
                 repetivel: p.status == 429 || p.status >= 500,
             });
         }
+        if let Some(formato) = documento_web::formato(&p.corpo) {
+            let inicial = a["pagina_inicial"].as_u64().unwrap_or(1) as usize;
+            return self.documento(p, formato, inicial).await;
+        }
         let texto = String::from_utf8_lossy(&p.corpo).to_string();
-        let (titulo, md) = if p.tipo.contains("html") || p.tipo.is_empty() {
+        let eh_html = p.tipo.contains("html") || p.tipo.is_empty();
+        let (mut titulo, mut md) = if eh_html {
             html_para_markdown(&texto, p.url.as_str())
         } else if p.tipo.starts_with("text/")
             || p.tipo.contains("json")
             || p.tipo.contains("xml")
             || p.tipo.contains("markdown")
         {
-            (String::new(), texto)
+            (String::new(), texto.clone())
         } else {
             return Err(falhou(format!(
-                "tipo {} ainda não é lido (PDF e outros chegam com o crawler, fase F7)",
+                "tipo {} não é lido (leio HTML, texto, JSON, XML, PDF e DOCX)",
                 p.tipo
             )));
         };
+        let mut procedencia = crate::procedencia::Procedencia::Local;
+        let mut caminho = "http";
+        let mut aviso = String::new();
+        if desafio {
+            (titulo, md) = self.pelo_navegador(&p.url).await.map_err(falhou)?;
+            caminho = "navegador furtivo";
+            procedencia = crate::procedencia::Procedencia::NavegadorLocal;
+            aviso = "Lida pelo navegador em modo furtivo (domínio ligado pela pessoa).\n".into();
+        } else if eh_html && precisa_js(&texto, md.split_whitespace().count()) {
+            match self.pelo_navegador(&p.url).await {
+                // O navegador só ganha se trouxe mais texto.
+                Ok((t, m)) if m.split_whitespace().count() >= md.split_whitespace().count() => {
+                    (titulo, md) = (t, m);
+                    caminho = "navegador";
+                    procedencia = crate::procedencia::Procedencia::NavegadorLocal;
+                    aviso = "Lida pelo navegador (a página depende de JavaScript).\n".into();
+                }
+                Ok(_) => {}
+                Err(e) if md.trim().is_empty() => {
+                    return Err(falhou(format!(
+                        "a página depende de JavaScript e o navegador não a abriu: {e}"
+                    )));
+                }
+                Err(e) => {
+                    aviso = format!(
+                        "Aviso: a página parece depender de JavaScript e o navegador não a abriu \
+                         ({e}); o texto pode estar incompleto.\n"
+                    );
+                }
+            }
+        }
         if md.trim().is_empty() {
-            return Err(falhou(
-                "a página veio sem texto (pode depender de JavaScript; tente o navegador)",
-            ));
+            return Err(falhou("a página veio sem texto"));
         }
         let cabecalho = if titulo.is_empty() {
-            format!("Fonte: {}\n\n", p.url)
+            format!("Fonte: {}\n{aviso}\n", p.url)
         } else {
-            format!("# {titulo}\n\nFonte: {}\n\n", p.url)
+            format!("# {titulo}\n\nFonte: {}\n{aviso}\n", p.url)
         };
         Ok(Saida::texto(format!("{cabecalho}{md}")).com_dados(json!({
             "url": p.url.as_str(),
             "titulo": titulo,
             "tipo": p.tipo,
             "bytes": p.corpo.len(),
+            "caminho": caminho,
+            "procedencia": procedencia,
         })))
+    }
+}
+
+/// Fonte de busca com castigo (75.4): 3 falhas passageiras seguidas tiram a fonte por um
+/// tempo. Fora, ela responde erro na hora, sem rede, se alguma irmã ainda está dentro; com
+/// todas fora, tenta assim mesmo.
+struct ComCastigo {
+    fonte: Arc<dyn SearchProvider>,
+    irmas: Vec<String>,
+}
+
+fn nome_no_governo(fonte: &str) -> String {
+    format!("busca:{fonte}")
+}
+
+fn de_castigo(fonte: &str) -> bool {
+    Governo::global()
+        .fora_ate(&nome_no_governo(fonte), std::time::Instant::now())
+        .is_some()
+}
+
+#[async_trait]
+impl SearchProvider for ComCastigo {
+    fn name(&self) -> &str {
+        self.fonte.name()
+    }
+
+    async fn search(
+        &self,
+        consulta: &str,
+        max_resultados: usize,
+    ) -> zylos_search_mcp::error::Result<Vec<zylos_search_mcp::SearchResult>> {
+        use zylos_search_mcp::error::SearchError;
+        let fonte = self.fonte.name();
+        if de_castigo(fonte) && self.irmas.iter().any(|irma| !de_castigo(irma)) {
+            return Err(SearchError::ProviderFailed(
+                fonte.to_string(),
+                "de castigo depois de falhas seguidas".to_string(),
+            ));
+        }
+        let mut anotacao = Anotacao {
+            nome: nome_no_governo(fonte),
+            desfecho: Desfecho::Transitoria,
+        };
+        let r = self.fonte.search(consulta, max_resultados).await;
+        anotacao.desfecho = match &r {
+            Ok(_) => Desfecho::Certo,
+            Err(SearchError::InvalidQuery(_)) => Desfecho::Outro,
+            Err(_) => Desfecho::Transitoria,
+        };
+        r
+    }
+}
+
+/// Anota o desfecho no `Drop`: o motor corta a fonte lenta largando a futura, e isso também
+/// é uma falha passageira.
+struct Anotacao {
+    nome: String,
+    desfecho: Desfecho,
+}
+
+impl Drop for Anotacao {
+    fn drop(&mut self) {
+        Governo::global().anotar(
+            &self.nome,
+            self.desfecho,
+            std::time::Instant::now(),
+            governo::sorteio(),
+        );
     }
 }
 
@@ -436,15 +820,20 @@ pub struct Buscar {
 
 impl Buscar {
     pub fn com_provedores(provedores: Vec<Arc<dyn SearchProvider>>) -> Self {
-        let nomes = provedores.iter().map(|p| p.name().to_string()).collect();
+        let nomes: Vec<String> = provedores.iter().map(|p| p.name().to_string()).collect();
         let mut motor = SearchEngine::new(SearchEngineConfig {
             provider_timeout_ms: 12_000,
             global_timeout_ms: 20_000,
             max_results: 10,
             ..Default::default()
         });
-        for p in provedores {
-            motor.add_provider(p);
+        for fonte in provedores {
+            let irmas: Vec<String> = nomes
+                .iter()
+                .filter(|n| *n != fonte.name())
+                .cloned()
+                .collect();
+            motor.add_provider(Arc::new(ComCastigo { fonte, irmas }));
         }
         Buscar {
             perfil: Perfil::novo(
@@ -516,8 +905,11 @@ pub fn resultados_da_busca(s: &Saida) -> Vec<zylos_search_mcp::SearchResult> {
 
 /// `web.ler` e `web.buscar` configurados pelo ambiente.
 pub fn todas_do_ambiente(ambiente: &dyn Fn(&str) -> Option<String>) -> Vec<Arc<dyn Ferramenta>> {
+    let op = OpcoesWeb::do_ambiente(ambiente);
     vec![
-        Arc::new(Ler::novo(OpcoesWeb::do_ambiente(ambiente))),
+        Arc::new(
+            Ler::novo(op.clone()).com_renderizador(crate::renderizar::do_ambiente(ambiente, &op)),
+        ),
         Arc::new(Buscar::do_ambiente(ambiente)),
     ]
 }
@@ -536,6 +928,14 @@ mod tests {
         end
     }
 
+    /// Pelo nome, porque o modo furtivo vale por domínio; escuta no mesmo endereço que o nome dá.
+    async fn subir_localhost(app: Router) -> String {
+        let l = tokio::net::TcpListener::bind("localhost:0").await.unwrap();
+        let porta = l.local_addr().unwrap().port();
+        tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+        format!("http://localhost:{porta}")
+    }
+
     const ARTIGO: &str = r#"<html><head><title>Notícia</title></head><body>
         <nav><a href="/menu">Menu</a> | propaganda propaganda</nav>
         <div class="ad">COMPRE AGORA</div>
@@ -547,6 +947,34 @@ mod tests {
         recomenda que todos os projetos atualizem com cuidado, lendo o guia de migração.</p>
         <p>Mais informações estão disponíveis na <a href="https://docs.rs/tokio">documentação</a>.</p>
         </article><footer>rodapé</footer></body></html>"#;
+
+    /// 145: a ficha do produto perdia a primeira linha, e o código saía nulo na extração.
+    #[test]
+    fn pagina_de_quadros_sem_body_nao_derruba() {
+        let ler = |h: &str| html_para_markdown(h, "https://antigo.example/");
+        // A entrada que o fuzz achou (defeito 237) e páginas de quadros comuns.
+        ler("<htm;</script><frameset/p></body>crmptml>");
+        ler("<html><frameset></frameset></html>");
+        let (titulo, md) = ler(
+            r#"<html><head><title>Loja</title></head><frameset cols="20%,80%">
+            <frame src="menu.html"><frame src="centro.html"></frameset></html>"#,
+        );
+        assert_eq!(titulo, "");
+        assert!(md.contains("Loja"), "volta ao HTML bruto: {md}");
+    }
+
+    #[test]
+    fn tabela_de_ficha_mantem_todas_as_celulas() {
+        let html = "<html><body><main><h1>Caneca</h1><table>\
+            <tr><th>Código</th><td>CNC-881</td></tr>\
+            <tr><th>Preço</th><td>30 reais</td></tr></table>\
+            <table><tr><th>Cor</th><th>Estoque</th></tr><tr><td>azul</td><td>7</td></tr></table>\
+            </main></body></html>";
+        let (_, md) = html_para_markdown(html, "https://loja.example/p/1");
+        for t in ["Código", "CNC-881", "Preço", "30 reais", "| Cor", "azul"] {
+            assert!(md.contains(t), "{t}: {md}");
+        }
+    }
 
     fn liberado() -> OpcoesWeb {
         OpcoesWeb {
@@ -563,6 +991,49 @@ mod tests {
             crate::Parte::Texto { texto } => texto.clone(),
             _ => unreachable!(),
         })
+    }
+
+    /// Fonte que sempre falha e conta as chamadas.
+    struct Fora(&'static str, std::sync::atomic::AtomicUsize);
+
+    #[async_trait]
+    impl SearchProvider for Fora {
+        fn name(&self) -> &str {
+            self.0
+        }
+        async fn search(
+            &self,
+            _: &str,
+            _: usize,
+        ) -> zylos_search_mcp::error::Result<Vec<zylos_search_mcp::SearchResult>> {
+            self.1.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Err(zylos_search_mcp::error::SearchError::ProviderFailed(
+                self.0.into(),
+                "fora do ar".into(),
+            ))
+        }
+    }
+
+    async fn chamadas_em_quatro_buscas(nome: &'static str, irmas: Vec<String>) -> usize {
+        let fonte = Arc::new(Fora(nome, Default::default()));
+        let com_castigo = ComCastigo {
+            fonte: fonte.clone(),
+            irmas,
+        };
+        for _ in 0..4 {
+            let _ = com_castigo.search("x", 1).await;
+        }
+        fonte.1.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    #[tokio::test]
+    async fn fonte_que_falha_tres_vezes_fica_de_castigo_se_ha_outra() {
+        let irma = vec!["boa-75".to_string()];
+        assert_eq!(chamadas_em_quatro_buscas("fora-com-irma-75", irma).await, 3);
+        assert_eq!(
+            chamadas_em_quatro_buscas("fora-sozinha-75", vec![]).await,
+            4
+        );
     }
 
     fn servidor() -> Router {
@@ -591,6 +1062,46 @@ mod tests {
                     ([("content-type", "application/pdf")], "%PDF-1.4").into_response()
                 }),
             )
+            .route(
+                "/edital",
+                get(|| async {
+                    let pdf = crate::documento_web::testes::pdf(&["Prazo de dez dias"], "Edital 7");
+                    ([("content-type", "application/octet-stream")], pdf).into_response()
+                }),
+            )
+            .route(
+                "/zip",
+                get(|| async { ([("content-type", "application/zip")], "xx").into_response() }),
+            )
+            .route("/app", get(|| async { Html(APP) }))
+            .route(
+                "/desafio",
+                get(|headers: axum::http::HeaderMap| async move {
+                    let agente = headers["user-agent"]
+                        .to_str()
+                        .unwrap_or_default()
+                        .to_string();
+                    let (status, corpo) = if agente.contains("Chrome/") {
+                        (axum::http::StatusCode::OK, ARTIGO)
+                    } else {
+                        (
+                            axum::http::StatusCode::FORBIDDEN,
+                            "<title>Just a moment...</title>",
+                        )
+                    };
+                    (status, Html(corpo)).into_response()
+                }),
+            )
+            .route(
+                "/desafio-firme",
+                get(|| async {
+                    (
+                        axum::http::StatusCode::FORBIDDEN,
+                        Html("<title>Just a moment...</title>"),
+                    )
+                        .into_response()
+                }),
+            )
     }
 
     #[tokio::test]
@@ -602,6 +1113,128 @@ mod tests {
         assert!(t.contains("notas de lançamento [1]"), "{t}");
         assert!(t.contains("[1] https://tokio.rs/blog"), "{t}");
         assert!(t.contains(&format!("Fonte: {end}/artigo")));
+    }
+
+    /// Página que só se monta com JavaScript.
+    const APP: &str =
+        r#"<html><body><div id="root"></div><script src="/a.js"></script></body></html>"#;
+
+    /// Navegador de mentira: responde sempre o mesmo e conta as chamadas.
+    struct Falso(Result<String, String>, std::sync::atomic::AtomicUsize);
+
+    #[async_trait]
+    impl Renderizador for Falso {
+        async fn renderizar(&self, _: &str) -> Result<String, String> {
+            self.1.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            self.0.clone()
+        }
+    }
+
+    async fn ler_com(
+        op: OpcoesWeb,
+        navegador: Result<&str, &str>,
+        url: &str,
+    ) -> (Result<Saida, ErroFerramenta>, usize) {
+        let falso = Arc::new(Falso(
+            navegador.map(str::to_string).map_err(str::to_string),
+            Default::default(),
+        ));
+        let r = Ler::novo(op)
+            .com_renderizador(Some(falso.clone()))
+            .executar(json!({ "url": url }), &Contexto::default())
+            .await;
+        (r, falso.1.load(std::sync::atomic::Ordering::SeqCst))
+    }
+
+    #[tokio::test]
+    async fn navegador_so_quando_a_pagina_precisa_e_diz_o_caminho() {
+        let end = subir(servidor()).await;
+        let (s, vezes) = ler_com(liberado(), Ok(ARTIGO), &format!("{end}/artigo")).await;
+        assert_eq!(s.unwrap().dados.unwrap()["caminho"], "http");
+        assert_eq!(vezes, 0);
+
+        let (s, vezes) = ler_com(liberado(), Ok(ARTIGO), &format!("{end}/app")).await;
+        let dados = s.unwrap().dados.unwrap();
+        assert_eq!(dados["caminho"], "navegador");
+        assert_eq!(dados["titulo"], "Notícia");
+        assert_eq!(vezes, 1);
+
+        let (s, _) = ler_com(liberado(), Err("sem Chrome"), &format!("{end}/app")).await;
+        assert!(s.unwrap_err().to_string().contains("sem Chrome"));
+    }
+
+    /// Lista escrita à mão, porque `ligar` recusa `localhost`.
+    fn casa_com(dominio: &str) -> tempfile::TempDir {
+        let casa = tempfile::tempdir().unwrap();
+        let agora = chrono::Utc::now();
+        let lista = json!({"dominios": [{
+            "dominio": dominio,
+            "motivo": "teste do modo furtivo",
+            "ligado_em": agora,
+            "rever_em": agora + chrono::Duration::days(1),
+        }]});
+        std::fs::write(casa.path().join("furtivo.json"), lista.to_string()).unwrap();
+        casa
+    }
+
+    #[tokio::test]
+    async fn modo_furtivo_so_no_dominio_ligado_e_com_registro() {
+        let end = subir_localhost(servidor()).await;
+        let desligado = casa_com("outro.com.br");
+        let op = |casa: &tempfile::TempDir| OpcoesWeb {
+            casa_furtivo: Some(casa.path().to_path_buf()),
+            ..liberado()
+        };
+        let url = format!("{end}/desafio");
+        let (s, vezes) = ler_com(op(&desligado), Ok(ARTIGO), &url).await;
+        let e = s.unwrap_err().to_string();
+        assert!(
+            e.contains("anti-robô") && e.contains("furtivo ligar localhost"),
+            "{e}"
+        );
+        assert_eq!(vezes, 0);
+        assert!(!desligado.path().join("furtivo-uso.jsonl").exists());
+
+        let ligado = casa_com("localhost");
+        let (s, vezes) = ler_com(op(&ligado), Ok(ARTIGO), &url).await;
+        assert_eq!(s.unwrap().dados.unwrap()["caminho"], "http");
+        assert_eq!(vezes, 0);
+        let uso = std::fs::read_to_string(ligado.path().join("furtivo-uso.jsonl")).unwrap();
+        assert!(uso.contains("teste do modo furtivo"), "{uso}");
+        assert!(!uso.contains("/desafio"), "{uso}");
+
+        let firme = format!("{end}/desafio-firme");
+        let (s, vezes) = ler_com(op(&ligado), Ok(ARTIGO), &firme).await;
+        assert_eq!(s.unwrap().dados.unwrap()["caminho"], "navegador furtivo");
+        assert_eq!(vezes, 1);
+    }
+
+    #[tokio::test]
+    async fn com_cookies_nunca_usa_o_modo_furtivo() {
+        let end = subir_localhost(servidor()).await;
+        let ligado = casa_com("localhost");
+        let op = OpcoesWeb {
+            casa_furtivo: Some(ligado.path().to_path_buf()),
+            ..liberado()
+        };
+        let cookie = crate::roteiro::CookieSimples {
+            nome: "s".into(),
+            valor: "1".into(),
+            dominio: None,
+            caminho: "/".into(),
+        };
+        let p = baixar_com_cookies(
+            &format!("{end}/desafio"),
+            &op,
+            10_000,
+            None,
+            None,
+            &[cookie],
+        )
+        .await
+        .unwrap();
+        assert_eq!(p.status, 403);
+        assert!(!ligado.path().join("furtivo-uso.jsonl").exists());
     }
 
     #[tokio::test]
@@ -635,6 +1268,42 @@ mod tests {
         assert!(!endereco_proibido("93.184.216.34".parse().unwrap()));
     }
 
+    /// F34.15: faixas que faltavam, inclusive o IPv4 escondido em IPv6.
+    #[test]
+    fn faixas_reservadas_e_ipv4_embutido() {
+        for (ip, esperado) in [
+            ("::127.0.0.1", true),
+            ("64:ff9b::169.254.169.254", true),
+            ("64:ff9b:1::10.0.0.1", true),
+            ("2002:7f00:1::", true),
+            ("fec0::1", true),
+            ("2001:db8::1", true),
+            ("192.0.0.1", true),
+            ("240.0.0.1", true),
+            ("64:ff9b::93.184.216.34", false),
+            ("192.0.1.1", false),
+            ("2606:4700::1", false),
+        ] {
+            assert_eq!(endereco_proibido(ip.parse().unwrap()), esperado, "{ip}");
+        }
+    }
+
+    /// F72.10: o site é público, mas manda para dentro; o segundo salto é barrado.
+    #[tokio::test]
+    async fn redirecionamento_para_dentro_e_barrado() {
+        let end = subir(servidor()).await;
+        let op = OpcoesWeb {
+            porta_publica: Url::parse(&end).unwrap().port(),
+            ..Default::default()
+        };
+        assert!(ler(op.clone(), &format!("{end}/volta")).await.is_ok());
+        let e = ler(op, &format!("{end}/para-dentro")).await.unwrap_err();
+        assert!(
+            matches!(&e, ErroFerramenta::Negada(m) if m.contains("169.254.169.254")),
+            "{e:?}"
+        );
+    }
+
     #[tokio::test]
     async fn esquemas_estranhos_recusados() {
         for u in [
@@ -660,14 +1329,54 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn robots_e_baixado_uma_vez_e_falha_nao_fica() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let vezes = Arc::new(AtomicUsize::new(0));
+        let v = vezes.clone();
+        // A primeira resposta é um erro do servidor; depois vêm as regras.
+        let end = subir(Router::new().route(
+            "/robots.txt",
+            get(move || async move {
+                if v.fetch_add(1, Ordering::SeqCst) == 0 {
+                    return (axum::http::StatusCode::SERVICE_UNAVAILABLE, "");
+                }
+                (
+                    axum::http::StatusCode::OK,
+                    "User-agent: *\nDisallow: /proibido",
+                )
+            }),
+        ))
+        .await;
+        let op = OpcoesWeb {
+            permitir_privados: true,
+            ..Default::default()
+        };
+        let permite = |c: &str| {
+            let (u, op) = (Url::parse(&format!("{end}{c}")).unwrap(), op.clone());
+            async move { robots_permite(&u, &op).await }
+        };
+        assert!(permite("/proibido").await);
+        assert!(!permite("/proibido").await);
+        assert!(!permite("/proibido/x").await);
+        assert!(permite("/livre").await);
+        assert_eq!(vezes.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
     async fn limites_e_tipos() {
         let end = subir(servidor()).await;
         let e = ler(liberado(), &format!("{end}/grande")).await.unwrap_err();
         assert!(e.to_string().contains("limite"), "{e}");
         let e = ler(liberado(), &format!("{end}/404")).await.unwrap_err();
         assert!(e.to_string().contains("404"));
+        // Vale o começo do arquivo, não o tipo que o servidor diz.
+        let s = ler(liberado(), &format!("{end}/edital")).await.unwrap();
+        assert!(s.contains("Prazo de dez dias"), "{s}");
+        assert!(s.contains("Edital 7"), "{s}");
         let e = ler(liberado(), &format!("{end}/pdf")).await.unwrap_err();
-        assert!(e.to_string().contains("application/pdf"));
+        assert!(e.to_string().contains("PDF"), "{e}");
+        let e = ler(liberado(), &format!("{end}/zip")).await.unwrap_err();
+        assert!(e.to_string().contains("application/zip"), "{e}");
         let t = ler(liberado(), &format!("{end}/texto")).await.unwrap();
         assert!(t.ends_with("só texto"));
     }

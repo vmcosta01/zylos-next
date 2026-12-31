@@ -30,6 +30,13 @@ pub struct RevisorBot {
 }
 
 impl PropositorBot {
+    /// Uma pergunta solta ao bot, repetida se a falha for passageira.
+    pub async fn perguntar(&self, pergunta: &str) -> Result<String, String> {
+        perguntar_repetindo(&self.cfg, &self.cliente, &self.bot, pergunta)
+            .await
+            .map(|r| r.resposta)
+    }
+
     /// Cria um propositor com cliente HTTP pronto.
     pub fn novo(cfg: Config, bot: &str) -> Self {
         Self {

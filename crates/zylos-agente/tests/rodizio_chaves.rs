@@ -11,6 +11,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::routing::post;
 use axum::{Json, Router};
 use serde_json::{json, Value};
+use zylos_agente::cerebro::CerebroComReserva;
 use zylos_agente::{Cerebro, CerebroProvedor};
 use zylos_pensar::chaves::{ler_chave, Segredo};
 use zylos_pensar::conversa::Mensagem;
@@ -22,8 +23,9 @@ use zylos_pensar::BotPronto;
 #[derive(Clone, Default)]
 struct Vistas(Arc<Mutex<Vec<String>>>);
 
-/// Chave com "limite" no nome recebe 429; as outras, uma resposta normal.
-async fn servidor(State(v): State<Vistas>, cab: HeaderMap) -> (StatusCode, Json<Value>) {
+/// Chave com "limite" no nome recebe 429; as outras, uma resposta normal. Com "volte0", o 429 pede
+/// zero segundos de espera; com "volte1", pede 1 s e demora mais do que isso para chegar.
+async fn servidor(State(v): State<Vistas>, cab: HeaderMap) -> (StatusCode, HeaderMap, Json<Value>) {
     let chave = cab
         .get("authorization")
         .and_then(|h| h.to_str().ok())
@@ -31,15 +33,25 @@ async fn servidor(State(v): State<Vistas>, cab: HeaderMap) -> (StatusCode, Json<
         .trim_start_matches("Bearer ")
         .to_string();
     let limite = chave.contains("limite");
+    let mut volta = HeaderMap::new();
+    if let Some((_, s)) = chave.split_once("volte") {
+        volta.insert("retry-after", s.parse().unwrap());
+    }
+    let demora = chave.contains("volte1");
     v.0.lock().unwrap().push(chave);
+    if demora {
+        tokio::time::sleep(Duration::from_millis(1100)).await;
+    }
     if limite {
         return (
             StatusCode::TOO_MANY_REQUESTS,
+            volta,
             Json(json!({"error": "devagar"})),
         );
     }
     (
         StatusCode::OK,
+        volta,
         Json(json!({
             "choices": [{"message": {"role": "assistant", "content": "ok"}, "finish_reason": "stop"}],
             "usage": {"prompt_tokens": 1, "completion_tokens": 1}
@@ -62,12 +74,16 @@ fn segredo(v: &str) -> Segredo {
 }
 
 fn cerebro(endereco: &str, chaves: &[&str]) -> CerebroProvedor {
-    let mut provedor = Provedor::novo("falso-rodizio", Lingua::OpenaiChat, endereco, Some("K"));
+    cerebro_de("falso-rodizio", endereco, chaves)
+}
+
+fn cerebro_de(nome: &str, endereco: &str, chaves: &[&str]) -> CerebroProvedor {
+    let mut provedor = Provedor::novo(nome, Lingua::OpenaiChat, endereco, Some("K"));
     provedor.suporta_ferramentas = zylos_pensar::provedores::SuporteFerramentas::Sim;
     let bot = BotPronto {
         bot: zylos_pensar::bots::Bot {
             nome: "rodizio".into(),
-            provedor: "falso-rodizio".into(),
+            provedor: nome.into(),
             modelo: Some("m".into()),
             nome_exibicao: None,
             alma: "a".into(),
@@ -118,4 +134,53 @@ async fn tres_chaves_esgotadas_param_sem_cascata() {
     // De novo, logo em seguida: nenhum pedido sai.
     assert!(pensar(&c).await.is_err());
     assert_eq!(v.0.lock().unwrap().len(), 3);
+}
+
+/// Defeito 273: "espere zero segundos" fazia o pedido insistir na mesma chave sem parar.
+#[tokio::test]
+async fn espera_zero_passa_a_proxima_chave_e_para() {
+    let v = Vistas::default();
+    let end = subir(&v).await;
+    let c = cerebro(&end, &["t3-limite-volte0", "t3-ok-b"]);
+    assert_eq!(pensar(&c).await.unwrap(), "ok");
+    assert_eq!(v.0.lock().unwrap().len(), 2);
+
+    let c = cerebro(&end, &["t4-limite-volte0", "t4-outra-limite-volte0"]);
+    let r = tokio::time::timeout(Duration::from_secs(4), pensar(&c)).await;
+    assert!(r.expect("não parou").is_err());
+    assert_eq!(v.0.lock().unwrap().len(), 4, "um pedido por chave");
+}
+
+/// O mesmo sem fim, com provedor lento: quando a última chave recusa, a primeira já voltou.
+#[tokio::test]
+async fn espera_mais_curta_que_a_resposta_nao_da_voltas_sem_fim() {
+    let v = Vistas::default();
+    let end = subir(&v).await;
+    let c = cerebro(&end, &["t5-limite-volte1", "t5-outra-limite-volte1"]);
+    let r = tokio::time::timeout(Duration::from_secs(10), pensar(&c)).await;
+    assert!(r.expect("não parou").is_err());
+    assert!(v.0.lock().unwrap().len() <= 3);
+}
+
+/// Outros pedidos já ouviram várias recusas do provedor, e a fila dele passa de 1 s. Quem tem
+/// modelo reserva vai direto a ele, sem mandar nada ao que está fora do ar.
+#[tokio::test]
+async fn com_reserva_nao_fica_na_fila_do_provedor_fora_do_ar() {
+    use zylos_pensar::governo::{Desfecho, Governo};
+    let v = Vistas::default();
+    let end = subir(&v).await;
+    for _ in 0..4 {
+        Governo::global().anotar("fora-fila", Desfecho::Cota, std::time::Instant::now(), 1.0);
+    }
+    let c = CerebroComReserva::novo(vec![
+        Arc::new(cerebro_de("fora-fila", &end, &["principal"])),
+        Arc::new(cerebro_de("reserva-fila", &end, &["reserva"])),
+    ]);
+    let pergunta = [Mensagem::usuario("oi")];
+    tokio::time::timeout(Duration::from_secs(5), c.pensar("", &pergunta, &[]))
+        .await
+        .expect("não esperou a fila")
+        .unwrap();
+    assert_eq!(c.provedor(), "reserva-fila");
+    assert_eq!(*v.0.lock().unwrap(), ["reserva"]);
 }

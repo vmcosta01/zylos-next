@@ -10,17 +10,49 @@
 
 #[cfg(feature = "local")]
 pub mod cache_modelos;
+pub mod codigo;
+pub mod contexto;
+pub mod corte;
+pub mod descrever;
+#[cfg(feature = "local")]
 pub mod embeddings_onnx;
+pub mod enxugar;
 pub mod formatos;
 mod indice;
-pub mod multimodal;
+pub mod marcar;
+mod modal;
+#[cfg(feature = "local")]
+mod nucleos_tract;
+pub mod pdf_pagina;
+pub mod pdf_tabela;
+pub mod pdf_xml;
+pub mod por_modelo;
+pub mod regras;
+pub mod semantico;
+pub mod tabela;
+pub mod ver;
 
-pub use indice::{nome_ok, Achado, Colecao, DocumentoInfo, Indice, OpcoesBusca, Variante};
+pub use indice::{
+    nome_ok, Achado, Colecao, DocumentoInfo, Indice, OpcoesBusca, Reindexacao, Variante,
+};
+
+pub use modal::Modalidade;
 
 use std::sync::Arc;
 
 use async_trait::async_trait;
 use serde_json::{json, Value};
+
+/// Partes vizinhas de uma seção, para [`Embeddings::vetores_tardios`].
+#[derive(Debug, Clone)]
+pub struct SecaoTardia {
+    /// Nome do documento e da seção, lidos antes das partes.
+    pub prefixo: String,
+    pub partes: Vec<String>,
+}
+
+/// Um vetor por parte de cada seção, ou `None` se o modelo não sabe fazer.
+pub type VetoresTardios = Result<Option<Vec<Vec<Vec<f32>>>>, String>;
 
 /// Transforma textos em vetores (um por texto, todos do mesmo tamanho).
 #[async_trait]
@@ -34,10 +66,19 @@ pub trait Embeddings: Send + Sync {
     async fn vetores_consulta(&self, textos: &[String]) -> Result<Vec<Vec<f32>>, String> {
         self.vetores(textos).await
     }
+    /// Vetores de partes vizinhas lidas juntas (F74.8, "late chunking"): cada parte sai com o
+    /// contexto da seção. `None` = este modelo não dá vetor por token.
+    async fn vetores_tardios(&self, _: &[SecaoTardia]) -> VetoresTardios {
+        Ok(None)
+    }
     /// Similaridade (cosseno) a partir da qual dois textos "falam da mesma coisa" para
     /// este modelo. Cada modelo tem a sua escala: o e5 dá 0,75 a textos sem relação.
     fn limiar(&self) -> f32 {
         0.45
+    }
+    /// Se o texto sai desta máquina para virar vetor.
+    fn de_fora(&self) -> bool {
+        false
     }
 }
 
@@ -204,6 +245,10 @@ impl Embeddings for Remoto {
         self.modelo.clone()
     }
 
+    fn de_fora(&self) -> bool {
+        true
+    }
+
     async fn vetores(&self, textos: &[String]) -> Result<Vec<Vec<f32>>, String> {
         let mut out = Vec::with_capacity(textos.len());
         for lote in textos.chunks(self.lote.max(1)) {
@@ -322,6 +367,35 @@ pub fn do_ambiente(ambiente: &dyn Fn(&str) -> Option<String>) -> Arc<dyn Embeddi
     Arc::new(Hash::default())
 }
 
+/// Como [`do_ambiente`], mas sempre nesta máquina: para o que não pode ir a um serviço de fora
+/// nem como vetor (o caderno, F89.6).
+pub fn desta_maquina(ambiente: &dyn Fn(&str) -> Option<String>) -> Arc<dyn Embeddings> {
+    do_ambiente(&|nome| ambiente(nome).filter(|_| nome != "ZYLOS_EMBEDDINGS_URL"))
+}
+
+/// O contador de tokens do modelo de busca do ambiente (F74.1): o tokenizador do modelo quando
+/// ele está na pasta de modelos; senão a conta aproximada por caracteres, com aviso no log.
+pub fn contador_do_ambiente(
+    ambiente: &dyn Fn(&str) -> Option<String>,
+) -> Arc<dyn zylos_tokens::Contador> {
+    #[cfg(feature = "local")]
+    {
+        let e = embeddings_onnx::especificacao_do_ambiente(ambiente);
+        let arquivo = embeddings_onnx::pasta_modelos(ambiente)
+            .join(e.id)
+            .join(e.tokenizador.nome);
+        if arquivo.is_file() {
+            match zylos_tokens::Tokenizador::abrir(&arquivo) {
+                Ok(t) => return Arc::new(t),
+                Err(e) => tracing::warn!("{e}; contando tokens por caracteres"),
+            }
+        }
+    }
+    #[cfg(not(feature = "local"))]
+    let _ = ambiente;
+    Arc::new(zylos_tokens::Aproximado)
+}
+
 /// `ZYLOS_MODELOS_URL/<id>`: um espelho com uma pasta por modelo.
 #[cfg(feature = "local")]
 fn espelho(ambiente: &dyn Fn(&str) -> Option<String>, id: &str) -> Option<String> {
@@ -411,7 +485,7 @@ pub async fn baixar_modelo_local(
 }
 
 /// Um pedaço de documento.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Pedaco {
     pub posicao: usize,
     /// Caminho de títulos (do Markdown) em que o pedaço está: `"Instalação > Windows"`.
@@ -419,6 +493,10 @@ pub struct Pedaco {
     pub texto: String,
     /// Página (começando em 1) quando o texto veio de um PDF (páginas separadas por `\x0c`).
     pub pagina: Option<usize>,
+    /// Texto dos vizinhos que entra no vetor e na busca, mas não no texto mostrado (F74.6).
+    pub contexto: String,
+    /// Figura, tabela ou equação ganham um pedaço só delas (34.7).
+    pub modalidade: Modalidade,
 }
 
 /// Corta um parágrafo longo em partes de até `max` caracteres, preferindo o fim de
@@ -434,9 +512,11 @@ fn partir(p: &str, max: usize) -> Vec<String> {
             .unwrap_or(resto.len());
         let janela = &resto[..corte_bytes];
         let fim = janela
-            .rfind(['.', '!', '?', '\n'])
-            .filter(|i| *i > corte_bytes / 3)
-            .map(|i| i + 1)
+            .rmatch_indices(['.', '!', '?', '\n'])
+            .map(|(i, _)| i + 1)
+            // O ponto de `R$ 1.480,00` ou do número do processo não termina frase.
+            .find(|f| janela[..*f].ends_with('\n') || resto[*f..].starts_with(char::is_whitespace))
+            .filter(|f| *f > corte_bytes / 3)
             .or_else(|| janela.rfind(' ').filter(|i| *i > 0))
             .unwrap_or(corte_bytes);
         out.push(resto[..fim].trim().to_string());
@@ -726,6 +806,7 @@ pub fn pedacos(texto: &str, tamanho: usize, sobreposicao: usize) -> Vec<Pedaco> 
                 secao: sec_atual.clone(),
                 texto: atual.clone(),
                 pagina: pag_atual,
+                ..Default::default()
             });
             // A sobreposição só fica dentro da mesma seção e página (a citação aponta a página
             // certa) e longe de código (não abre nem fecha cerca pela metade).
@@ -749,6 +830,7 @@ pub fn pedacos(texto: &str, tamanho: usize, sobreposicao: usize) -> Vec<Pedaco> 
             secao: sec_atual,
             texto: atual,
             pagina: pag_atual,
+            ..Default::default()
         });
     }
     out
@@ -832,6 +914,18 @@ mod tests {
         assert!(cosseno(&a, &b) > 0.6, "{}", cosseno(&a, &b));
         assert!(cosseno(&a, &c) < 0.3, "{}", cosseno(&a, &c));
         assert!((cosseno(&a, &a) - 1.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn o_corte_nao_parte_numero() {
+        for n in ["1.480,00", "0001234-56.2026.8.08.0024"] {
+            // O limite cai em cada posição dentro do número.
+            for folga in 0..n.len() + 2 {
+                let t = format!("{}. Vale {n} desde então.", "a".repeat(80 - folga));
+                let ps = partir(&t, 90);
+                assert!(ps.iter().any(|p| p.contains(n)), "{ps:?}");
+            }
+        }
     }
 
     #[test]

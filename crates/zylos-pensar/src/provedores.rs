@@ -11,6 +11,8 @@
 //! `rede_interna = true` explícito, e o nome é conferido de novo na hora da conexão
 //! ([`cliente_para`]): um nome "interno" que resolve para fora é recusado.
 
+use std::collections::BTreeMap;
+
 use std::net::{IpAddr, SocketAddr};
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -100,7 +102,7 @@ pub struct Provedor {
     pub lingua: Lingua,
     /// Endereço base, já com `/v1` (sem barra no fim).
     pub endereco: String,
-    /// Nome da variável no arquivo de chaves do Hermes (ex.: `NVIDIA_API_KEY`).
+    /// Nome da variável no arquivo de chaves do Hermes (ex.: `GROQ_API_KEY`).
     /// `None` = provedor sem chave (servidor local): o pedido vai sem `Authorization`.
     #[serde(default)]
     pub nome_chave: Option<String>,
@@ -122,10 +124,17 @@ pub struct Provedor {
     /// em stream e remonta os pedaços (evita o corte de ~100 s de proxies como o Cloudflare).
     #[serde(default)]
     pub suporta_streaming: Option<bool>,
+    /// Devolve o raciocínio guardado ao provedor. Só com `true`: na medição da F80.8 o bot
+    /// acertou menos com ele ligado. Se o modelo recusar, o pedido é refeito sem ele.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub devolve_raciocinio: Option<bool>,
     /// Tamanho da janela de contexto em tokens. Quando dito, o laço compacta antes de passar
     /// dele (em vez do padrão de 100 mil).
     #[serde(default)]
     pub janela_contexto: Option<u32>,
+    /// Teto de saída (max_tokens) máximo que o provedor aceita. `None` = sem teto dito.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_saida: Option<u32>,
     /// Quantos pedidos por minuto o provedor aceita (F61.7). Dito, o zylos espera do lado de
     /// cá em vez de levar 429.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -161,7 +170,9 @@ impl Provedor {
             suporta_ferramentas: SuporteFerramentas::Auto,
             suporta_visao: None,
             suporta_streaming: None,
+            devolve_raciocinio: None,
             janela_contexto: None,
+            max_saida: None,
             pedidos_por_minuto: None,
             tokens_por_minuto: None,
             chave_em_x_api_key: false,
@@ -213,19 +224,16 @@ pub fn de_fabrica() -> Vec<Provedor> {
             Some("OPENAI_API_KEY"),
         )
         .nativo(),
-        Provedor::novo(
-            "nvidia",
-            Openai,
-            "https://integrate.api.nvidia.com/v1",
-            Some("NVIDIA_API_KEY"),
-        ),
-        Provedor::novo(
-            "anthropic",
-            Anthropic,
-            "https://api.anthropic.com/v1",
-            Some("ANTHROPIC_API_KEY"),
-        )
-        .nativo(),
+        Provedor {
+            max_saida: Some(32_000),
+            ..Provedor::novo(
+                "anthropic",
+                Anthropic,
+                "https://api.anthropic.com/v1",
+                Some("ANTHROPIC_API_KEY"),
+            )
+            .nativo()
+        },
         // Servidores locais, sem chave.
         Provedor::novo("ollama", Openai, "http://localhost:11434/v1", None),
         Provedor::novo("lmstudio", Openai, "http://localhost:1234/v1", None),
@@ -267,20 +275,38 @@ pub fn de_fabrica() -> Vec<Provedor> {
         // GhostCLI: compatível com OpenAI (e com Anthropic em /v1/messages). Conferido em
         // 2026-11-30: Hy4, DeepSeek V4.1 Flash, GLM-5.3 (e Flash) e MiMo-V2.6-Pro chamam
         // ferramentas de forma nativa.
-        Provedor::novo(
-            "ghostcli",
-            Openai,
-            "https://ghostcli.cloud/v1",
-            Some("GHOSTCLI_API_KEY"),
-        )
-        .nativo()
-        // Desde 2026-12-16 a GhostCLI devolve 401 para `Authorization: Bearer` e 200 para a
-        // mesma chave em `x-api-key` (nas duas rotas).
-        .chave_x_api_key()
-        // Atrás do Cloudflare: sem stream, resposta que passa de ~100 s volta 502 (medido em
-        // 2026-12-09: 2 de 2 sem stream caíram aos 110 s; 2 de 2 com stream chegaram aos 142 s).
-        .em_stream(),
+        Provedor {
+            // Resposta cortada: com o máximo dito, o laço pede de novo com teto maior (F80.9).
+            max_saida: Some(32_000),
+            ..Provedor::novo(
+                "ghostcli",
+                Openai,
+                "https://ghostcli.cloud/v1",
+                Some("GHOSTCLI_API_KEY"),
+            )
+            .nativo()
+            // Desde 2026-12-16 a GhostCLI devolve 401 para `Authorization: Bearer` e 200 para a
+            // mesma chave em `x-api-key` (nas duas rotas).
+            .chave_x_api_key()
+            // Atrás do Cloudflare: sem stream, resposta que passa de ~100 s volta 502 (medido em
+            // 2026-12-09: 2 de 2 sem stream caíram aos 110 s; 2 de 2 com stream chegaram aos 142 s).
+            .em_stream()
+        },
     ]
+}
+
+/// Provedores que já vieram de fábrica e saíram do zylos.
+const RETIRADOS: [&str; 1] = ["nvidia"];
+
+/// O endereço é da API de modelos da NVIDIA, que saiu do zylos.
+fn endereco_retirado(endereco: &str) -> bool {
+    reqwest::Url::parse(endereco)
+        .ok()
+        .and_then(|u| u.host_str().map(str::to_ascii_lowercase))
+        .is_some_and(|h| {
+            let h = h.trim_end_matches('.');
+            h == "nvidia.com" || h.ends_with(".nvidia.com")
+        })
 }
 
 #[derive(Deserialize, Serialize)]
@@ -292,6 +318,9 @@ struct ArquivoExtra {
     padrao: Option<String>,
     #[serde(default)]
     provedor: Vec<Provedor>,
+    /// Limites de contexto aprendidos das recusas, por `"provedor/modelo"`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    janelas: BTreeMap<String, u32>,
 }
 
 /// Nome reservado: no `bot.toml`, `provedor = "padrao"` usa o modelo padrão global.
@@ -300,6 +329,12 @@ pub const PADRAO: &str = "padrao";
 /// `extra_toml` com mais uma ficha no fim, validado como um todo. Recusa se o arquivo já tem
 /// uma ficha com o mesmo nome (para trocar, edite o arquivo). Devolve o texto novo.
 pub fn com_ficha_nova(extra_toml: Option<&str>, ficha: &Provedor) -> Result<String, String> {
+    if endereco_retirado(&ficha.endereco) {
+        return Err(format!(
+            "ficha \"{}\": os modelos da NVIDIA saíram do zylos; use outro provedor",
+            ficha.nome
+        ));
+    }
     let atual = extra_toml.unwrap_or("");
     let existentes: ArquivoExtra =
         toml::from_str(atual).map_err(|e| format!("provedores.toml inválido: {}", e.message()))?;
@@ -312,6 +347,7 @@ pub fn com_ficha_nova(extra_toml: Option<&str>, ficha: &Provedor) -> Result<Stri
     let bloco = toml::to_string(&ArquivoExtra {
         padrao: None,
         provedor: vec![ficha.clone()],
+        janelas: BTreeMap::new(),
     })
     .map_err(|e| format!("ficha não vira TOML: {e}"))?;
     let mut novo = atual.trim_end().to_string();
@@ -331,6 +367,9 @@ pub fn com_ficha_nova(extra_toml: Option<&str>, ficha: &Provedor) -> Result<Stri
 pub struct Catalogo {
     provedores: Vec<Provedor>,
     padrao: Option<String>,
+    janelas: BTreeMap<String, u32>,
+    /// Nomes que não valem mais: os [`RETIRADOS`] e as fichas do arquivo que apontam para eles.
+    retirados: Vec<String>,
 }
 
 /// `extra_toml` com o modelo padrão trocado (`None` tira), validado como um todo. Só a
@@ -352,10 +391,47 @@ pub fn com_padrao(extra_toml: Option<&str>, alvo: Option<&str>) -> Result<String
     let novo = doc.to_string();
     let cat = Catalogo::carregar(Some(&novo))?;
     if let Some(a) = alvo.map(str::trim).filter(|a| !a.is_empty()) {
+        if let Some(p) = cat.retirado(PADRAO) {
+            return Err(format!(
+                "modelo padrão \"{a}\": o provedor \"{p}\" saiu do zylos; escolha outro"
+            ));
+        }
         cat.resolver(PADRAO, None)
             .ok_or_else(|| format!("modelo padrão \"{a}\": o provedor não existe"))?;
     }
     Ok(novo)
+}
+
+/// `extra_toml` com a janela aprendida de `provedor`/`modelo` guardada. `None` se já guarda
+/// um valor menor ou igual (não sobe). Preserva comentários e o resto do arquivo.
+pub fn com_janela(
+    extra_toml: Option<&str>,
+    provedor: &str,
+    modelo: &str,
+    limite: u32,
+) -> Result<Option<String>, String> {
+    if limite == 0 {
+        return Err("janela precisa ser maior que zero".into());
+    }
+    let atual = extra_toml.unwrap_or("");
+    let mut doc: toml_edit::DocumentMut = atual
+        .parse()
+        .map_err(|e: toml_edit::TomlError| format!("provedores.toml inválido: {}", e.message()))?;
+    let chave = format!("{provedor}/{modelo}");
+    let tabela = doc
+        .entry("janelas")
+        .or_insert(toml_edit::table())
+        .as_table_mut()
+        .ok_or("provedores.toml: [janelas] não é uma tabela")?;
+    if let Some(ja) = tabela.get(&chave).and_then(|v| v.as_integer()) {
+        if ja <= limite as i64 {
+            return Ok(None);
+        }
+    }
+    tabela.insert(&chave, toml_edit::value(limite as i64));
+    let novo = doc.to_string();
+    Catalogo::carregar(Some(&novo))?;
+    Ok(Some(novo))
 }
 
 pub fn nome_simples(s: &str) -> bool {
@@ -419,11 +495,17 @@ fn host_desta_maquina(endereco: &str) -> bool {
 /// nome interno) quando a ficha diz `rede_interna = true`.
 fn conferir_endereco(s: &str, rede_interna: bool) -> Result<(), String> {
     if let Some(resto) = s.strip_prefix("https://") {
-        return if resto.is_empty() {
-            Err("endereço https:// sem host".into())
-        } else {
-            Ok(())
-        };
+        if resto.is_empty() {
+            return Err("endereço https:// sem host".into());
+        }
+        let url = reqwest::Url::parse(s).map_err(|e| format!("endereço inválido: {e}"))?;
+        if !url.username().is_empty() || url.password().is_some() {
+            return Err("o endereço não pode levar usuário ou senha; use nome_chave".into());
+        }
+        if host_interno(&url) && !rede_interna && !host_desta_maquina(s) {
+            return Err("https:// para outro computador da rede só com rede_interna = true na ficha (o nome é resolvido e conferido)".into());
+        }
+        return Ok(());
     }
     if !s.starts_with("http://") {
         return Err("endereço precisa começar com https:// (ou http:// para esta máquina ou para a rede interna)".into());
@@ -452,10 +534,13 @@ impl Catalogo {
     /// Fichas de fábrica + `extra_toml` (conteúdo de um `provedores.toml`, com tabelas
     /// `[[provedor]]`). Uma ficha do arquivo com o nome de uma de fábrica SUBSTITUI a de
     /// fábrica (ex.: um `ollama` em outro computador). Nome repetido dentro do arquivo,
-    /// nome/endereço/chave inválidos → erro.
+    /// nome/endereço/chave inválidos → erro. Ficha que aponta para um provedor retirado não é
+    /// carregada nem dá erro: só quem a usa recebe o aviso (ver [`Catalogo::retirado`]).
     pub fn carregar(extra_toml: Option<&str>) -> Result<Self, String> {
         let mut provedores = de_fabrica();
         let mut padrao = None;
+        let mut janelas = BTreeMap::new();
+        let mut retirados: Vec<String> = RETIRADOS.map(String::from).to_vec();
         if let Some(txt) = extra_toml {
             let extra: ArquivoExtra = toml::from_str(txt)
                 .map_err(|e| format!("provedores.toml inválido: {}", e.message()))?;
@@ -463,12 +548,24 @@ impl Catalogo {
                 .padrao
                 .map(|p| p.trim().to_string())
                 .filter(|p| !p.is_empty());
+            if let Some((chave, _)) = extra.janelas.iter().find(|(_, limite)| **limite == 0) {
+                return Err(format!("janela \"{chave}\" precisa ser maior que zero"));
+            }
+            janelas = extra.janelas;
             for (i, p) in extra.provedor.iter().enumerate() {
                 if extra.provedor[..i].iter().any(|q| q.nome == p.nome) {
                     return Err(format!("ficha \"{}\" aparece mais de uma vez", p.nome));
                 }
             }
             for p in extra.provedor {
+                retirados.retain(|n| *n != p.nome);
+                if endereco_retirado(&p.endereco) {
+                    // Sai também a de fábrica com este nome: o bot não pode ir, em silêncio,
+                    // para outro provedor.
+                    provedores.retain(|q| q.nome != p.nome);
+                    retirados.push(p.nome);
+                    continue;
+                }
                 match provedores.iter_mut().find(|q| q.nome == p.nome) {
                     Some(q) => *q = p,
                     None => provedores.push(p),
@@ -503,6 +600,12 @@ impl Catalogo {
                     p.nome
                 ));
             }
+            if p.max_saida == Some(0) {
+                return Err(format!(
+                    "ficha \"{}\": max_saida precisa ser maior que zero",
+                    p.nome
+                ));
+            }
             if p.lingua.e_agente() {
                 if !nome_de_agente_ok(&p.endereco) {
                     return Err(format!(
@@ -522,7 +625,25 @@ impl Catalogo {
                 "\"{PADRAO}\" é reservado para o modelo padrão; dê outro nome à ficha"
             ));
         }
-        Ok(Self { provedores, padrao })
+        Ok(Self {
+            provedores,
+            padrao,
+            janelas,
+            retirados,
+        })
+    }
+
+    /// O provedor de `nome` (com `"padrao"`, o do modelo padrão global), se ele saiu do zylos.
+    pub fn retirado(&self, nome: &str) -> Option<&str> {
+        let do_padrao = match nome {
+            PADRAO => Some(crate::bots::separar_alvo(self.padrao.as_deref()?)?.0),
+            _ => None,
+        };
+        let nome = do_padrao.as_deref().unwrap_or(nome);
+        self.retirados
+            .iter()
+            .find(|n| *n == nome)
+            .map(String::as_str)
     }
 
     pub fn achar(&self, nome: &str) -> Option<&Provedor> {
@@ -532,6 +653,21 @@ impl Catalogo {
     /// O modelo padrão global, como está no arquivo (`"provedor/modelo"`).
     pub fn padrao(&self) -> Option<&str> {
         self.padrao.as_deref()
+    }
+
+    /// A ficha com a janela de contexto já aprendida para `modelo`, se for menor que a dita.
+    pub fn com_janela_aprendida(&self, ficha: &Provedor, modelo: &str) -> Provedor {
+        let mut ficha = ficha.clone();
+        let aprendida = self
+            .janelas
+            .get(&format!("{}/{}", ficha.nome, modelo))
+            .copied()
+            .filter(|&aprendida| aprendida > 0);
+        let dita = ficha
+            .janela_contexto
+            .or_else(|| crate::ficha_modelo::do_provedor(&ficha, modelo).map(|f| f.janela));
+        ficha.janela_contexto = dita.into_iter().chain(aprendida).min();
+        ficha
     }
 
     /// A ficha e o modelo de `nome`. Com `nome = "padrao"`, os do modelo padrão global (o
@@ -558,9 +694,19 @@ impl Catalogo {
     }
 }
 
+/// O host do endereço é um IP ou um nome da rede interna.
+fn host_interno(url: &reqwest::Url) -> bool {
+    match url.host() {
+        Some(url::Host::Ipv4(v)) => ip_interno(IpAddr::V4(v)),
+        Some(url::Host::Ipv6(v)) => ip_interno(IpAddr::V6(v)),
+        Some(url::Host::Domain(d)) => nome_interno(d),
+        None => false,
+    }
+}
+
 /// O cliente HTTP para falar com `p`.
 ///
-/// Para uma ficha `rede_interna` com `http://` e NOME (não IP), resolve o nome agora, confere
+/// Para uma ficha `rede_interna` com NOME interno (não IP), resolve o nome agora, confere
 /// que TODOS os IPs são da rede interna e prende a conexão nesses IPs (evita o nome que
 /// resolve para fora e a troca de DNS entre a conferência e a conexão). Para a rede interna o
 /// cliente vai sem proxy: um proxy corporativo não alcança a casa e veria a conversa.
@@ -574,10 +720,14 @@ async fn cliente_para_com(
     p: &Provedor,
     redirecionar: fn() -> reqwest::redirect::Policy,
 ) -> Result<reqwest::Client, String> {
-    if !p.rede_interna || !p.endereco.starts_with("http://") || host_desta_maquina(&p.endereco) {
+    if !p.rede_interna || p.lingua.e_agente() || host_desta_maquina(&p.endereco) {
         return Ok(base.clone());
     }
     let url = reqwest::Url::parse(&p.endereco).map_err(|e| format!("endereço inválido: {e}"))?;
+    // A marca numa ficha https:// de fora não muda nada: segue o cliente comum.
+    if url.scheme() == "https" && !host_interno(&url) {
+        return Ok(base.clone());
+    }
     let porta = url.port_or_known_default().unwrap_or(80);
     let construtor = reqwest::Client::builder()
         .no_proxy()
@@ -629,15 +779,11 @@ mod testes {
         let c = Catalogo::carregar(None).unwrap();
         assert_eq!(
             &c.nomes()[..5],
-            &["openai-api", "nvidia", "anthropic", "ollama", "lmstudio"]
+            &["openai-api", "anthropic", "ollama", "lmstudio", "vllm"]
         );
         assert_eq!(
             c.achar("openai-api").unwrap().endereco,
             "https://api.openai.com/v1"
-        );
-        assert_eq!(
-            c.achar("nvidia").unwrap().endereco,
-            "https://integrate.api.nvidia.com/v1"
         );
         assert_eq!(
             c.achar("anthropic").unwrap().endereco,
@@ -646,10 +792,6 @@ mod testes {
         assert_eq!(
             c.achar("anthropic").unwrap().lingua,
             Lingua::AnthropicMessages
-        );
-        assert_eq!(
-            c.achar("nvidia").unwrap().nome_chave.as_deref(),
-            Some("NVIDIA_API_KEY")
         );
         assert!(
             c.achar("openai").is_none(),
@@ -681,6 +823,85 @@ mod testes {
             assert!(p.endereco.starts_with("https://"), "{nuvem}");
             assert!(p.nome_chave.is_some(), "{nuvem} pede chave");
         }
+    }
+
+    #[test]
+    fn ghostcli_deixa_pedir_resposta_maior() {
+        let fichas = de_fabrica();
+        let g = fichas.iter().find(|p| p.nome == "ghostcli").unwrap();
+        assert!(g.max_saida.is_some());
+    }
+
+    const NVIDIA: &str = "https://integrate.api.nvidia.com/v1";
+
+    fn ficha_de(nome: &str, endereco: &str) -> String {
+        format!("[[provedor]]\nnome = \"{nome}\"\nlingua = \"openai_chat\"\nendereco = \"{endereco}\"\n")
+    }
+
+    #[test]
+    fn so_o_host_da_nvidia_e_retirado() {
+        for sim in [
+            NVIDIA,
+            "https://NVIDIA.com./v1",
+            "https://ai.api.nvidia.com",
+        ] {
+            assert!(endereco_retirado(sim), "{sim}");
+        }
+        for nao in [
+            "https://nvidia.com.exemplo.com/v1",
+            "https://minhanvidia.com/v1",
+            "https://exemplo.com/nvidia.com",
+            "http://localhost:8000/v1",
+            "claude",
+        ] {
+            assert!(!endereco_retirado(nao), "{nao}");
+        }
+    }
+
+    #[test]
+    fn nvidia_saiu_e_so_quem_a_usa_e_avisado() {
+        let c = Catalogo::carregar(None).unwrap();
+        assert!(c.achar("nvidia").is_none());
+        assert_eq!(c.retirado("nvidia"), Some("nvidia"));
+        assert_eq!(c.retirado("anthropic"), None);
+        assert_eq!(c.retirado(PADRAO), None, "sem padrão escolhido");
+
+        // Arquivo antigo: o padrão, uma ficha própria e uma que trocava a de fábrica.
+        let velho = format!(
+            "padrao = \"nvidia/a/b\"\n{}{}{}",
+            ficha_de("minha", NVIDIA),
+            ficha_de("groq", NVIDIA),
+            ficha_de("boa", "https://exemplo.com/v1"),
+        );
+        let c = Catalogo::carregar(Some(&velho)).unwrap();
+        assert!(c.achar("boa").is_some() && c.achar("anthropic").is_some());
+        for n in ["minha", "groq"] {
+            assert!(c.achar(n).is_none(), "{n}");
+            assert_eq!(c.retirado(n), Some(n));
+        }
+        assert_eq!(c.retirado(PADRAO), Some("nvidia"));
+        assert!(
+            com_padrao(Some(&velho), Some("anthropic/x")).is_ok(),
+            "dá para sair do padrão antigo"
+        );
+    }
+
+    #[test]
+    fn ficha_local_chamada_nvidia_vale() {
+        let c = Catalogo::carregar(Some(&ficha_de("nvidia", "http://localhost:8000/v1"))).unwrap();
+        assert!(c.achar("nvidia").is_some());
+        assert_eq!(c.retirado("nvidia"), None);
+    }
+
+    #[test]
+    fn nao_grava_ficha_nem_padrao_da_nvidia() {
+        let f = Provedor::novo("minha", Lingua::OpenaiChat, NVIDIA, None);
+        assert!(com_ficha_nova(None, &f)
+            .unwrap_err()
+            .contains("saíram do zylos"));
+        assert!(com_padrao(None, Some("nvidia/x"))
+            .unwrap_err()
+            .contains("saiu do zylos"));
     }
 
     #[test]
@@ -772,8 +993,19 @@ mod testes {
                 "{fora} não é rede interna"
             );
         }
-        // https para a rede interna dispensa o opt-in (já vai criptografado).
-        assert!(Catalogo::carregar(Some(&ficha("https://192.168.0.10/v1", ""))).is_ok());
+        // O https também pede o opt-in: sem ele, o IP do nome interno não seria conferido.
+        for end in ["https://192.168.0.10/v1", "https://nas.local/v1"] {
+            let e = Catalogo::carregar(Some(&ficha(end, ""))).unwrap_err();
+            assert!(e.contains("rede_interna = true"), "{end}: {e}");
+            assert!(Catalogo::carregar(Some(&ficha(end, "rede_interna = true\n"))).is_ok());
+        }
+        for livre in ["https://api.openai.com/v1", "https://localhost:8443/v1"] {
+            assert!(
+                Catalogo::carregar(Some(&ficha(livre, ""))).is_ok(),
+                "{livre}"
+            );
+        }
+        assert!(Catalogo::carregar(Some(&ficha("https://a:b@exemplo.com/v1", ""))).is_err());
     }
 
     #[test]
@@ -863,5 +1095,27 @@ mod testes {
         let mut q = Provedor::novo("y", Lingua::OpenaiChat, "http://192.168.0.10:1/v1", None);
         q.rede_interna = true;
         assert!(cliente_para(&reqwest::Client::new(), &q).await.is_ok());
+    }
+
+    #[test]
+    fn janela_aprendida_so_desce_e_preserva_o_arquivo() {
+        let toml = com_janela(
+            Some("# meu\npadrao = \"openrouter/a\"\n"),
+            "groq",
+            "m.1",
+            8192,
+        )
+        .unwrap()
+        .unwrap();
+        assert!(
+            toml.starts_with("# meu\npadrao = \"openrouter/a\"\n"),
+            "{toml}"
+        );
+        assert_eq!(com_janela(Some(&toml), "groq", "m.1", 9000).unwrap(), None);
+        let catalogo = Catalogo::carregar(Some(&toml)).unwrap();
+        let ficha = catalogo.achar("groq").unwrap();
+        let janela = |modelo| catalogo.com_janela_aprendida(ficha, modelo).janela_contexto;
+        assert_eq!(janela("m.1"), Some(8192));
+        assert_eq!(janela("outro"), None);
     }
 }

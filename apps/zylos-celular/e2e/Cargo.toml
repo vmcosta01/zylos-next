@@ -1,0 +1,22 @@
+[package]
+name = "zylos-celular-e2e"
+description = "Teste do app do celular num emulador Android (29.G1): o gateway de verdade de um lado, o APK do outro"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+anyhow = { workspace = true }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["full"] }
+tokio-util = "0.7"
+zylos-celular-canal = { path = "../../../crates/zylos-celular-canal" }
+zylos-celular-nucleo = { path = "../nucleo" }
+zylos-ferramentas = { path = "../../../crates/zylos-ferramentas" }
+zylos-gateway = { path = "../../zylos-gateway" }
+zylos-live-comm = { workspace = true }
+zylos-skills = { workspace = true }
+
+[lints]
+workspace = true

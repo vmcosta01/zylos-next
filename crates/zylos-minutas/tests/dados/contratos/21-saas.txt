@@ -1,0 +1,32 @@
+CONTRATO DE LICENÇA DE SOFTWARE POR ASSINATURA
+1. DAS PARTES
+1.1 A FORNECEDORA é Vetor Sistemas Ltda., inscrita no CNPJ sob nº 00.000.000/0001-00, com sede em São Paulo/SP, representada por seu diretor.
+1.2 O CLIENTE é Padaria Bela Ltda., inscrita no CNPJ sob nº 00.000.000/0001-00, com sede em Belo Horizonte/MG, representada por seu sócio administrador.
+1.3 Este contrato é celebrado em 10 de novembro de 2026, entre as partes acima identificadas, para reger a licença do software descrito abaixo.
+2. DO OBJETO
+2.1 A FORNECEDORA concede ao CLIENTE licença não exclusiva, não transferível e por tempo determinado, para uso do software de gestão de vendas, conforme especificações do Anexo I.
+2.2 O CLIENTE pagará mensalidade de R$ 500,00, devida no dia 10 de cada mês, por meio de boleto ou débito automático, com reajuste anual pelo IPCA.
+2.3 A FORNECEDORA prestará suporte técnico em horário comercial, por e-mail e telefone, com resposta em até 2 dias úteis.
+3. DAS OBRIGAÇÕES
+3.1 A FORNECEDORA manterá o software disponível e atualizado, com backups diários dos dados do CLIENTE.
+3.2 O CLIENTE usará o software apenas para suas atividades comerciais, sem ceder direitos a terceiros.
+3.3 As comunicações entre as partes serão feitas por e-mail ou carta registrada, com confirmação de recebimento.
+4. DO PREÇO E PAGAMENTO
+4.1 A mensalidade é de R$ 500,00, devida no dia 10 de cada mês, por meio de boleto ou débito automático.
+4.2 A FORNECEDORA poderá alterar o preço da mensalidade quando entender necessário, mediante comunicação ao CLIENTE.
+4.3 Em caso de atraso, serão cobrados juros de 1% ao mês e multa de 2% sobre o valor devido.
+4.4 O CLIENTE poderá rescindir o contrato a qualquer tempo, mediante aviso prévio de 30 dias, sem penalidade.
+4.5 Sem o aviso prévio, o CLIENTE pagará uma mensalidade adicional como compensação.
+5. DA RESCISÃO
+5.1 O contrato poderá ser rescindido por qualquer das partes, nos termos do Anexo III.
+5.2 O contrato terá vigência inicial de 12 meses, com renovação automática por iguais períodos.
+6. DA RESPONSABILIDADE
+6.1 A responsabilidade da FORNECEDORA fica limitada ao valor pago pelo CLIENTE nos últimos 12 meses, salvo dolo, culpa grave e violação de dados pessoais.
+6.2 O CLIENTE é responsável por manter senhas e acessos em segurança.
+7. DO TRATAMENTO DE DADOS
+7.1 A FORNECEDORA tratará os dados do CLIENTE apenas para execução do contrato.
+7.2 Ao fim do contrato, os dados do CLIENTE serão apagados imediatamente, sem prazo para cópia ou exportação.
+8. DO FORO
+8.1 Fica eleito o foro da Comarca de São Paulo/SP, com exclusão de qualquer outro, por ser a sede da FORNECEDORA.
+9. DAS ASSINATURAS
+9.1 As partes assinam este contrato em duas vias, na data de 10 de novembro de 2026.

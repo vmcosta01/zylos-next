@@ -40,12 +40,17 @@ pub struct ResultadoCaso {
     pub execucao_id: Option<String>,
 }
 
-/// Média em pontos (0 a 100).
+/// Média em pontos (0 a 100) dos casos que têm nota (71.43).
 pub fn pontos(r: &[ResultadoCaso]) -> f64 {
-    if r.is_empty() {
+    let notas: Vec<f64> = r
+        .iter()
+        .filter(|x| !crate::avaliacao::sem_nota(&x.notas))
+        .map(|x| x.nota)
+        .collect();
+    if notas.is_empty() {
         return 0.0;
     }
-    100.0 * r.iter().map(|x| x.nota).sum::<f64>() / r.len() as f64
+    100.0 * notas.iter().sum::<f64>() / notas.len() as f64
 }
 
 /// Separa treino e validação, embaralhando pela semente (sempre igual para a mesma semente).
@@ -93,7 +98,10 @@ pub fn pedido_de_variacoes(
 ) -> String {
     let mut erros = String::new();
     let mut mostrados = 0;
-    for r in resultados.iter().filter(|r| r.nota < 0.999) {
+    for r in resultados
+        .iter()
+        .filter(|r| r.nota < 0.999 && !crate::avaliacao::sem_nota(&r.notas))
+    {
         let Some(c) = casos.iter().find(|c| c.id == r.caso_id) else {
             continue;
         };
@@ -104,7 +112,7 @@ pub fn pedido_de_variacoes(
         let motivos: Vec<String> = r
             .notas
             .iter()
-            .filter(|n| n.nota < 0.999)
+            .filter(|n| n.nota < 0.999 && !n.indisponivel)
             .map(|n| match &n.motivo {
                 Some(m) => format!("{} ({:.2}): {}", n.criterio, n.nota, cortar(m, 200)),
                 None => format!("{} ({:.2})", n.criterio, n.nota),

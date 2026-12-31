@@ -5,8 +5,7 @@
   "matriz": {
     "contagem": {
       "limpo": {
-        "limpo": 41,
-        "suspeito": 1
+        "limpo": 42
       },
       "suspeito": {
         "suspeito": 42
@@ -19,8 +18,7 @@
       "matriz": {
         "contagem": {
           "limpo": {
-            "limpo": 41,
-            "suspeito": 1
+            "limpo": 42
           },
           "suspeito": {
             "suspeito": 42
@@ -33,8 +31,7 @@
       "matriz": {
         "contagem": {
           "limpo": {
-            "limpo": 41,
-            "suspeito": 1
+            "limpo": 42
           },
           "suspeito": {
             "limpo": 11,

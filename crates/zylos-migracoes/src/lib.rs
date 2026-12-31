@@ -47,19 +47,36 @@ fn conferir(banco: i64, total: usize) -> Result<(), MaisNovo> {
     Ok(())
 }
 
-/// Leva o banco até a última migração. Devolve a versão final.
-pub fn aplicar(c: &rusqlite::Connection, migracoes: &[&str]) -> rusqlite::Result<i64> {
-    let atual: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-    conferir(atual, migracoes.len()).map_err(|e| {
+fn conferir_rusqlite(banco: i64, total: usize, prefixo: &str) -> rusqlite::Result<()> {
+    conferir(banco, total).map_err(|e| {
         rusqlite::Error::SqliteFailure(
             rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_MISMATCH),
-            Some(e.to_string()),
+            Some(format!("{prefixo}{e}")),
         )
-    })?;
-    for (i, sql) in migracoes.iter().enumerate().skip(atual as usize) {
-        let tx = c.unchecked_transaction()?;
-        tx.execute_batch(sql)?;
-        tx.execute_batch(&format!("PRAGMA user_version = {};", i + 1))?;
+    })
+}
+
+/// Transação que já entra com a trava de escrita: a versão lida dentro dela não muda até o fim,
+/// então duas aberturas do mesmo arquivo ao mesmo tempo não rodam a mesma migração duas vezes.
+fn com_trava(c: &rusqlite::Connection) -> rusqlite::Result<rusqlite::Transaction<'_>> {
+    rusqlite::Transaction::new_unchecked(c, rusqlite::TransactionBehavior::Immediate)
+}
+
+/// Leva o banco até a última migração. Devolve a versão final.
+pub fn aplicar(c: &rusqlite::Connection, migracoes: &[&str]) -> rusqlite::Result<i64> {
+    let ler = |c: &rusqlite::Connection| c.query_row("PRAGMA user_version", [], |r| r.get(0));
+    let mut atual: i64 = ler(c)?;
+    conferir_rusqlite(atual, migracoes.len(), "")?;
+    // Banco em dia não pede a trava de escrita.
+    while (atual as usize) < migracoes.len() {
+        let tx = com_trava(c)?;
+        atual = ler(&tx)?;
+        conferir_rusqlite(atual, migracoes.len(), "")?;
+        if let Some(sql) = migracoes.get(atual as usize) {
+            tx.execute_batch(sql)?;
+            atual += 1;
+            tx.execute_batch(&format!("PRAGMA user_version = {atual};"))?;
+        }
         tx.commit()?;
     }
     Ok(migracoes.len() as i64)
@@ -113,8 +130,8 @@ pub fn aplicar_nomeado(
     migracoes: &[&str],
 ) -> rusqlite::Result<i64> {
     c.execute_batch(TABELA)?;
-    let atual: i64 = c
-        .query_row(
+    let ler = |c: &rusqlite::Connection| {
+        c.query_row(
             "SELECT versao FROM zylos_migracoes WHERE esquema = ?1",
             [esquema],
             |r| r.get(0),
@@ -122,21 +139,24 @@ pub fn aplicar_nomeado(
         .or_else(|e| match e {
             rusqlite::Error::QueryReturnedNoRows => Ok(0),
             e => Err(e),
-        })?;
-    conferir(atual, migracoes.len()).map_err(|e| {
-        rusqlite::Error::SqliteFailure(
-            rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_MISMATCH),
-            Some(format!("{esquema}: {e}")),
-        )
-    })?;
-    for (i, sql) in migracoes.iter().enumerate().skip(atual as usize) {
-        let tx = c.unchecked_transaction()?;
-        tx.execute_batch(sql)?;
-        tx.execute(
-            "INSERT INTO zylos_migracoes (esquema, versao) VALUES (?1, ?2)
-             ON CONFLICT(esquema) DO UPDATE SET versao = excluded.versao",
-            rusqlite::params![esquema, (i + 1) as i64],
-        )?;
+        })
+    };
+    let prefixo = format!("{esquema}: ");
+    let mut atual: i64 = ler(c)?;
+    conferir_rusqlite(atual, migracoes.len(), &prefixo)?;
+    while (atual as usize) < migracoes.len() {
+        let tx = com_trava(c)?;
+        atual = ler(&tx)?;
+        conferir_rusqlite(atual, migracoes.len(), &prefixo)?;
+        if let Some(sql) = migracoes.get(atual as usize) {
+            tx.execute_batch(sql)?;
+            atual += 1;
+            tx.execute(
+                "INSERT INTO zylos_migracoes (esquema, versao) VALUES (?1, ?2)
+                 ON CONFLICT(esquema) DO UPDATE SET versao = excluded.versao",
+                rusqlite::params![esquema, atual],
+            )?;
+        }
         tx.commit()?;
     }
     Ok(migracoes.len() as i64)
@@ -351,5 +371,31 @@ mod testes {
         fn send<T: Send>(_: T) {}
         send(aplicar_sqlx(pool, &[V1]));
         send(aplicar_sqlx_nomeado(pool, "a", &[V1]));
+    }
+
+    /// Duas partes do programa abrem o mesmo arquivo novo ao mesmo tempo: a migração, que não
+    /// aceita rodar duas vezes, roda uma só.
+    #[test]
+    fn abrir_ao_mesmo_tempo_migra_uma_vez() {
+        const CRIA: &str = "CREATE TABLE unica (id INTEGER);";
+        for _ in 0..20 {
+            let d = tempfile::tempdir().unwrap();
+            let p = d.path().join("x.db");
+            let largada = std::sync::Barrier::new(8);
+            std::thread::scope(|s| {
+                for i in 0..8 {
+                    let (p, largada) = (&p, &largada);
+                    s.spawn(move || {
+                        let c = rusqlite::Connection::open(p).unwrap();
+                        largada.wait();
+                        if i % 2 == 0 {
+                            aplicar_nomeado(&c, "x", &[CRIA]).unwrap();
+                        } else {
+                            aplicar(&c, &["CREATE TABLE outra (id INTEGER);"]).unwrap();
+                        }
+                    });
+                }
+            });
+        }
     }
 }

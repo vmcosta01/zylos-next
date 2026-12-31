@@ -133,3 +133,115 @@ Entrada: terminal como administrador. Comando: `zylos-daemon remover`. Saída es
 - Arquivo de máquina executável: [runbooks/zylos-daemon.md](zylos-daemon.md), no formato de `crates/zylos-documentos/src/runbook.rs` (o caminho `runbooks/zylos-daemon.runbook.yaml` não existe; o arquivo executável vive em `docs/soar/runbooks/`).
 - Workflow SOAR correspondente: [docs/soar/runbooks/live-comm-gateway.runbook.yaml](../docs/soar/runbooks/live-comm-gateway.runbook.yaml) (estado do gateway para o painel).
 - Índice: atualizar `runbooks/README.md` e `docs/INDICE.md` (`cargo xtask indice`; conferir links com `cargo xtask links`).
+
+## Complemento de 2026-12-25: daemon, serviço e processos
+
+### Como usar (passo a passo simples)
+
+1. Verifique o estado do serviço com `zylos-cli servico estado`. Se o serviço não estiver instalado, instale com `zylos-cli servico instalar` (no Windows, rode o terminal como administrador).
+2. Se o serviço estiver parado, inicie com `zylos-cli servico iniciar`. Para parar, use `zylos-cli servico parar`. Para remover, use `zylos-cli servico remover`.
+3. Confira o gateway com `curl http://127.0.0.1:3000/api/v1/health`. A resposta esperada é `ok`.
+4. Se o gateway cair, o supervisor tenta de novo com esperas de 1, 2, 4, 8, 16 e 30 segundos. Se houver mais de 5 quedas em 10 minutos, o supervisor desiste e fica em `falhou`.
+5. Para atualizar o gateway, coloque o binário novo em `<dados>/atualizacao/`. O supervisor faz backup, encerra limpo, guarda o atual como `.anterior`, troca e sobe. Se o novo não subir, o anterior volta sozinho.
+6. Para desligar tudo de forma limpa, use `zylos-cli desinstalar`. Ele desliga o daemon depois da resposta em curso e tira só as entradas do zylos das configurações de outros programas.
+
+### Comandos, variáveis e falhas
+
+| Comando | O que faz |
+|---|---|
+| `zylos-cli servico estado` | Mostra se o serviço está instalado e rodando, e como está o gateway |
+| `zylos-cli servico instalar` | Instala o zylos como serviço do sistema |
+| `zylos-cli servico iniciar` | Inicia o serviço já instalado |
+| `zylos-cli servico parar` | Para o serviço |
+| `zylos-cli servico remover` | Para e remove o serviço |
+| `zylos-cli desinstalar` | Tira o zylos desta máquina |
+| `zylos-cli doutor` | Diagnóstico desta máquina e integridade dos bancos |
+| `zylos-cli mcp inscrever <CLIENTE>` | Põe o zylos como servidor MCP na config de outro programa |
+
+| Variável | Papel |
+|---|---|
+| `ZYLOS_DADOS` | Pasta de dados (padrão `~/.zylos`) |
+| `ZYLOS_DAEMON_BIN` | Caminho do binário `zylos-daemon` |
+| `ZYLOS_PESADOS_MAX` | Máximo de processos pesados ao mesmo tempo (padrão 3) |
+| `ZYLOS_GATEWAY_URL` | Endereço do gateway, quando não há `--gateway-url` |
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| Serviço parado | Serviço não instalado ou sem permissão | Rode o terminal como administrador e use `zylos-cli servico iniciar` |
+| Supervisor em `falhou` | Mais de 5 quedas em 10 minutos | Corrija a causa da queda do gateway e inicie o serviço de novo |
+| Gateway sobe, mas o health não responde | Gateway lento ou travado na inicialização | Confira o log do daemon e corrija a causa antes de reiniciar |
+| Execução terminada ainda segura | Execução terminada ainda segura | Confira o estado da execução com `zylos-cli execucao listar` |
+| Filhos vivos ao encerrar | Filho trabalhando quando o agente para | O daemon dá mais prazo; aguarde o encerramento |
+
+### Limites e riscos
+
+- O serviço do Windows roda na conta do usuário, não em `LocalSystem`, para ler as chaves no Gerenciador de Credenciais.
+- O supervisor desiste após 5 quedas em 10 minutos e fica em `falhou`.
+- A atualização coordenada só troca se houver backup; sem backup, o novo binário vira `.recusado`.
+- O orçamento de processos pesados é de 3 por padrão; builds e testes juntos podem esperar vaga.
+- O encerramento limpo distingue parada limpa, interrupção por sinal e prazo estourado (códigos 0, 4 e 5).
+- Itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 20.1 | Supervisor sobe o gateway, vigia o health e reinicia com espera crescente | `apps/zylos-daemon/src/supervisor.rs` |
+| 20.2 | Serviço do Windows com partida automática atrasada e ações de falha | `apps/zylos-daemon/src/servico_windows.rs` |
+| 20.3 | systemd de usuário e LaunchAgent do macOS | `apps/zylos-daemon/src/servico.rs` |
+| 20.4 | Rotação de log diária, guarda 14 dias | `apps/zylos-daemon/src/supervisor.rs` |
+| 20.6 | Atualização coordenada com backup e volta ao anterior | `apps/zylos-daemon/src/supervisor.rs` |
+| F39.50 | Parada limpa, interrupção e prazo estourado com códigos distintos | `apps/zylos-gateway/src/encerramento.rs` |
+| 57.1 | Escrita segura em arquivos de config de outros programas | `apps/zylos-cli/src/mcp_inscrever.rs` |
+| 57.2 | `zylos-cli doutor` confere bancos com `PRAGMA integrity_check` | `crates/zylos-migracoes/src/saude.rs` |
+| 57.4 | Remoção limpa com marcador `parar-daemon` | `apps/zylos-cli/src/desinstalar.rs` |
+| 62.12 | Detector de vazamento de execuções terminadas | `apps/zylos-gateway/src/execucoes_api.rs` |
+| 63.19 | Não encerrar agente com filho trabalhando | `apps/zylos-daemon/src/processo.rs` |
+| 65.1 | Árvore de processos some inteira no Windows e no unix | `crates/zylos-processos/src/arvore.rs` |
+| 65.2 | Orçamento único de processos pesados | `crates/zylos-sandbox/src/pesados.rs` |
+
+## Complemento de 2026-12-25: identidade do processo no supervisor
+
+### Como usar (passo a passo simples)
+
+1. Rode `zylos-daemon estado` para ver o serviço e o supervisor.
+2. Se o supervisor estiver em `Falhou`, corrija a causa da queda do gateway antes de reiniciar o serviço.
+3. Com o terminal como administrador, rode `zylos-daemon parar` e depois `zylos-daemon iniciar`.
+4. Confira de novo com `zylos-daemon estado`.
+
+O encerramento do gateway é feito pelo supervisor, não por você. O supervisor
+só envia sinais a um processo que ele reconhece como zylos, comparando o
+executável com os nomes esperados. Se o PID foi reaproveitado por outro
+programa, o supervisor não envia sinal a ele.
+
+### Comandos, variáveis e falhas
+
+| Comando | O que faz |
+|---|---|
+| `zylos-daemon estado` | Mostra o estado do serviço e do supervisor |
+| `zylos-daemon parar` | Para o serviço |
+| `zylos-daemon iniciar` | Liga o serviço |
+
+| Variável | O que faz |
+|---|---|
+| `ZYLOS_TESTE_DORMIR` | Variável de teste do módulo de processo |
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| O supervisor não encerra o gateway | O processo não foi reconhecido como zylos | Confira o executável do PID e rode `zylos-daemon estado` |
+| O supervisor não envia sinal a um processo | O PID foi reaproveitado por outro programa | Não force o encerramento; deixe o supervisor vigiar |
+| O gateway não sobe | O binário não foi encontrado | Confira `ZYLOS_GATEWAY_BIN` |
+
+### Limites e riscos
+
+- O código não oferece um comando para pausar ou retomar o processo.
+- O código não oferece um comando para encerrar um processo pelo grupo.
+- O encerramento seguro depende de ler o executável do processo.
+- Se o executável não puder ser lido, o supervisor não envia sinal.
+- Itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 75.7 | Identidade de processo no supervisor: pid + marca de início + grupo do processo, pausado e retomada antes de encerrar | `apps/zylos-daemon/src/processo.rs` |

@@ -2,14 +2,15 @@
 //! os sinais de revisão do PDF (F64.4). O texto vem do `pdftotext` (poppler), página por
 //! página; a análise está em `zylos_juridico::{autos, prova}`. Nada sai da máquina.
 
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::path::PathBuf;
 
 use anyhow::{bail, Context, Result};
 use clap::Args;
 use serde::Serialize;
 use zylos_juridico::autos::{self, Confianca, Peca, Remissao, Sistema};
 use zylos_juridico::prova::{self, Revisao};
+
+use zylos_juridico_ferramentas::pdf::paginas;
 
 use zylos_juridico::hashes::{comparar, hashes_dos_autos, Diferenca, HashesAutos};
 use zylos_juridico::indice_autos;
@@ -151,35 +152,6 @@ pub fn rodar(a: ArgsAutos, json: bool) -> Result<i32> {
         }
     }
     Ok(i32::from(mudou))
-}
-
-/// O texto de cada página (o `pdftotext` separa as páginas com form feed).
-fn paginas(arquivo: &Path) -> Result<Vec<String>> {
-    // Nome começando com "-" seria lido como opção do pdftotext.
-    let arquivo = if arquivo.is_relative() {
-        Path::new(".").join(arquivo)
-    } else {
-        arquivo.to_path_buf()
-    };
-    let saida = Command::new("pdftotext")
-        .args(["-layout", "-enc", "UTF-8"])
-        .arg(&arquivo)
-        .arg("-")
-        .output()
-        .context("não achei o pdftotext: instale o poppler")?;
-    if !saida.status.success() {
-        bail!(
-            "o pdftotext falhou: {}",
-            String::from_utf8_lossy(&saida.stderr).trim()
-        );
-    }
-    let texto = String::from_utf8_lossy(&saida.stdout);
-    let mut v: Vec<String> = texto.split('\u{c}').map(str::to_string).collect();
-    // O form feed final deixa uma "página" vazia no fim.
-    if v.last().is_some_and(|p| p.trim().is_empty()) {
-        v.pop();
-    }
-    Ok(v)
 }
 
 /// O resumo de sempre: peças, remissões e sinais do PDF.

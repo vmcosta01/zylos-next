@@ -15,6 +15,7 @@ actions:
   - id: send_email
     description: Send an email message via Gmail API
     method: POST
+    tipo: escreve
     url_template: https://gmail.googleapis.com/gmail/v1/users/me/messages/send
     requires_approval: true
     body_schema:
@@ -31,17 +32,20 @@ actions:
   - id: list_messages
     description: List messages in the user's mailbox
     method: GET
+    tipo: le
     url_template: https://gmail.googleapis.com/gmail/v1/users/me/messages?q={query}&maxResults={max}
     requires_approval: false
 
   - id: read_message
     description: Read a specific message by ID
     method: GET
+    tipo: le
     url_template: https://gmail.googleapis.com/gmail/v1/users/me/messages/{message_id}?format=full
     requires_approval: false
 
   - id: list_calendar_events
     description: List upcoming calendar events
     method: GET
+    tipo: le
     url_template: https://www.googleapis.com/calendar/v3/calendars/primary/events?timeMin={time_min}&maxResults={max}&singleEvents=true&orderBy=startTime
     requires_approval: false

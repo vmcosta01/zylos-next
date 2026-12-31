@@ -613,35 +613,34 @@ fn validate_cron_expression(expr: &str) -> SchedulerResult<()> {
     Ok(())
 }
 
-/// Cria uma rotina de exemplo para testes
-#[cfg(test)]
-fn sample_routine(id: &str, name: &str) -> Routine {
-    let now = chrono::Utc::now().to_rfc3339();
-    // Variante Routine.
-    Routine {
-        id: id.to_string(),
-        name: name.to_string(),
-        description: format!("Rotina de teste: {}", name),
-        trigger: TriggerType::Cron {
-            expression: "0 */6 * * *".to_string(),
-        },
-        action: "hermes eval run".to_string(),
-        args: vec!["--all".to_string()],
-        status: RoutineStatus::Active,
-        last_run: None,
-        next_run: None,
-        consecutive_failures: 0,
-        max_retries: 3,
-        timeout_seconds: 300,
-        tags: vec!["test".to_string()],
-        created_at: now.clone(),
-        updated_at: now,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Cria uma rotina de exemplo para testes
+    fn sample_routine(id: &str, name: &str) -> Routine {
+        let now = chrono::Utc::now().to_rfc3339();
+        // Variante Routine.
+        Routine {
+            id: id.to_string(),
+            name: name.to_string(),
+            description: format!("Rotina de teste: {}", name),
+            trigger: TriggerType::Cron {
+                expression: "0 */6 * * *".to_string(),
+            },
+            action: "hermes eval run".to_string(),
+            args: vec!["--all".to_string()],
+            status: RoutineStatus::Active,
+            last_run: None,
+            next_run: None,
+            consecutive_failures: 0,
+            max_retries: 3,
+            timeout_seconds: 300,
+            tags: vec!["test".to_string()],
+            created_at: now.clone(),
+            updated_at: now,
+        }
+    }
 
     #[test]
     fn test_add_and_get_routine() {

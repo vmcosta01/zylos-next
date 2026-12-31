@@ -1,0 +1,19 @@
+[package]
+name = "zylos-posse"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Posse do que o zylos cria no disco: marca de dono antes de apagar (F39.31) e trocas que voltam atrás (F39.51)."
+
+[dependencies]
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+chrono = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

@@ -7,10 +7,11 @@
 //! e importar configuração antiga → "faça sua primeira pergunta", com um exemplo que usa
 //! ferramenta.
 
+use super::janela::Janela;
 use leptos::prelude::*;
 use serde::Deserialize;
 
-use super::configuracao::{self, ConfigBusca, ConfigExecutores, Escolha, ListaProvedores};
+use super::configuracao::{self, Escolha, ListaProvedores};
 use crate::gateway_http::{get_json_detalhado, post_json_detalhado};
 use crate::i18n::{use_i18n, Locale};
 
@@ -191,8 +192,8 @@ pub fn AssistenteInicial(ao_terminar: Callback<Option<(String, String)>>) -> imp
     let bot_criado = RwSignal::new(None::<String>);
     let erro = RwSignal::new(None::<String>);
 
-    // Primeira vez: abre sozinho se não há nenhum bot.
-    if !ja_feito() {
+    // Primeira vez: abre sozinho se não há nenhum bot. No celular, o PC é que se configura.
+    if !ja_feito() && !crate::nativo::no_celular() {
         leptos::task::spawn_local(async move {
             if let Ok(b) = super::chat_panel::fetch_bots().await {
                 if abre_sozinho(false, b.len()) {
@@ -319,12 +320,12 @@ pub fn AssistenteInicial(ao_terminar: Callback<Option<(String, String)>>) -> imp
             Passo::Modelo => view! { <EscolherModelo escolha=escolha modelo=modelo barato=barato /> }.into_any(),
             Passo::Execucao => view! {
                 <p>{crate::t!("Onde o código que os bots escrevem vai rodar:", "Where the code the bots write will run:")}</p>
-                <ConfigExecutores />
+                <super::extra_host::ExtraPorChave chave="config-executores" />
             }
             .into_any(),
             Passo::Busca => view! {
                 <p>{crate::t!("A busca na web usa o SearXNG (sem chave, roda na sua máquina). O Brave é opcional.", "Web search uses SearXNG (no key, runs on your machine). Brave is optional.")}</p>
-                <ConfigBusca />
+                <super::extra_host::ExtraPorChave chave="config-busca" />
             }
             .into_any(),
             Passo::PrimeiroBot => view! {
@@ -368,12 +369,16 @@ pub fn AssistenteInicial(ao_terminar: Callback<Option<(String, String)>>) -> imp
     let titulo = passo.clone();
 
     view! {
-        <Show when=move || aberto.get()>
-            <div class="assistente-fundo" role="dialog" aria-modal="true" aria-labelledby="assistente-titulo" data-teste="assistente"
-                style="position:fixed;inset:0;z-index:1200;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px">
-                <section style="background:var(--paper);color:var(--ink);border:1px solid var(--border);border-radius:12px;width:min(760px,100%);max-height:calc(100vh - 32px);display:flex;flex-direction:column">
+        <Janela
+            aberta=aberto
+            ao_fechar=move || fechar()
+            rotulo=crate::t!("Primeiros passos", "Getting started")
+            classe="assistente"
+            clique_fora=false
+            teste="assistente"
+        >
                     <header style="padding:16px 20px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:12px">
-                        <h2 id="assistente-titulo" style="margin:0;font-size:18px;flex:1">{
+                        <h2 style="margin:0;font-size:18px;flex:1">{
                             let titulo = titulo.clone();
                             move || titulo().titulo()
                         }</h2>
@@ -392,9 +397,7 @@ pub fn AssistenteInicial(ao_terminar: Callback<Option<(String, String)>>) -> imp
                             style=move || if ultimo() { "visibility:hidden" } else { "" }
                             disabled={let pode = pode.clone(); move || !pode()}>{crate::t!("Continuar", "Continue")}</button>
                     </footer>
-                </section>
-            </div>
-        </Show>
+        </Janela>
     }
 }
 

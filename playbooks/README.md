@@ -1,6 +1,6 @@
 # 📚 Playbooks Estratégicos — Zylos-Next
 
-**Última Atualização:** 15 de dezembro de 2026
+**Última Atualização:** 25 de dezembro de 2026
 **Versão:** 2.0.1
 **Escopo:** Índice e regras de decisão dos playbooks do zylos-next
 **Público:** a pessoa dona do sistema (que não programa) e o próprio agente zylos, que executa os procedimentos
@@ -48,6 +48,26 @@ Playbooks e procedimentos vivem nesta pasta (`playbooks/`). O índice completo d
 | POP Trocar modelo e reindexar | `playbooks/pop-memoria-trocar-modelo-reindexar.md` | Trocar embeddings/reordenador e reindexar coleções |
 | POP Conectar cliente MCP | `playbooks/pop-mcp-conectar-cliente.md` | Ligar Claude Code, Codex, Cursor, VS Code, Zed ou Hermes ao zylos, com rollback |
 | POP Decidir aprovação | `playbooks/pop-approval-decide.md` | Passos de API em `/aprovacoes` (decidir por `/aprovacoes/:id/decidir`) |
+| POP | `playbooks/pop-conversa-parada.md` | conversa parou, cortou ou repete |
+| POP | `playbooks/pop-projeto-acompanhar.md` | abrir projeto e acompanhar |
+| POP | `playbooks/pop-mcp-servidor-adicionar.md` | adicionar servidor MCP de terceiro |
+| POP | `playbooks/pop-fluxo-falhou.md` | fluxo ou rotina falhou |
+| POP | `playbooks/pop-skill-quarentena.md` | liberar ou recusar skill |
+| POP | `playbooks/pop-prazo-conferir.md` | conferir prazo processual |
+| POP | `playbooks/pop-peca-conferir.md` | conferir peça e citações antes de protocolar |
+| POP | `playbooks/pop-contrato-revisar.md` | revisar contrato em Word |
+| POP | `playbooks/pop-sala-abrir.md` | abrir sala e convidar |
+| POP | `playbooks/pop-raspagem-bloqueada.md` | página não veio ou bloqueou |
+| POP | `playbooks/pop-evolucao-desfazer.md` | desfazer algo que o zylos aprendeu ou mudou |
+| POT | `playbooks/pot-juizes-calibrar.md` | medir e calibrar juízes |
+| POT | `playbooks/pot-economia-de-contexto.md` | medir economia de tokens |
+| POT | `playbooks/pot-celular-acerto.md` | medir acerto no celular |
+| POT | `playbooks/pot-motor-local-medir.md` | medir motor local |
+| POT | `playbooks/pot-busca-medir.md` | medir qualidade da busca |
+| Playbook | `playbooks/pb-escolher-modelo.md` | qual modelo, quanto gastar, quando parar |
+| Playbook | `playbooks/pb-autonomia-do-agente.md` | quanta liberdade dar ao agente, modos e aprovações |
+| Playbook | `playbooks/pb-fila-de-merge.md` | o que entra no lote, quando congelar |
+| Playbook | `playbooks/pb-uso-juridico.md` | o que a IA pode fazer no jurídico, sigilo e conferência humana |
 
 **Status de cada documento:** ✅ completo e conferido contra o código · ⏳ rascunho · ❌ bloqueado (dependência não resolvida).
 

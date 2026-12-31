@@ -110,7 +110,12 @@ pub fn das_chamadas<'a>(
                 } else {
                     valor
                 };
-                passos.push(Passo::Digitar { texto, em });
+                passos.push(Passo::Digitar {
+                    texto,
+                    em,
+                    limpar: sim("limpar"),
+                    enter: false,
+                });
                 if sim("enter") {
                     passos.push(Passo::Tecla("enter".into()));
                 }

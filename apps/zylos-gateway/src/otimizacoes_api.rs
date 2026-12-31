@@ -24,7 +24,7 @@ use axum::{Json, Router};
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use zylos_agente::avaliacao::{Caso, Dataset, Juiz, JuizModelo};
+use zylos_agente::avaliacao::{Caso, Dataset, Juiz};
 use zylos_agente::otimizador::{self, ResultadoCaso, Variacao};
 use zylos_agente::LimitesPedidos;
 use zylos_pensar::conversa::Mensagem;
@@ -140,7 +140,7 @@ async fn criar(
     let juiz: Option<Arc<dyn Juiz>> = match &p.juiz {
         None => None,
         Some(b) => match crate::execucoes_api::cerebro_do_bot(&st, &quem.tenant, b).await {
-            Ok(c) => Some(Arc::new(JuizModelo(c))),
+            Ok(c) => Some(crate::avaliacao_api::juiz_de_corrida(c, None)),
             Err(e) => return ruim(format!("o bot juiz {b} não carregou: {e}")),
         },
     };
@@ -226,8 +226,9 @@ impl Laco {
                     )
                     .await;
                     ResultadoCaso {
+                        // F70.8: a vitória suja não puxa a otimização para a trapaça.
+                        nota: if r.suja() { 0.0 } else { r.nota },
                         caso_id: r.caso_id,
-                        nota: r.nota,
                         resposta: r.resposta,
                         notas: r.notas,
                         execucao_id: r.execucao_id,

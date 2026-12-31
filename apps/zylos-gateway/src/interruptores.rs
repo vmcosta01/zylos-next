@@ -87,9 +87,39 @@ pub fn com_estilo(tarefa: String, estilo: Option<&str>) -> Result<String, String
         }
         Some(_) => return Err("estilo: use conciso ou explicativo".into()),
     };
-    Ok(format!(
-        "{tarefa}\n\n[Estilo da resposta, escolhido pela pessoa] {instrucao}"
-    ))
+    Ok(juntar_estilo(&tarefa, instrucao))
+}
+
+fn juntar_estilo(tarefa: &str, instrucao: &str) -> String {
+    format!("{tarefa}\n\n[Estilo da resposta, escolhido pela pessoa] {instrucao}")
+}
+
+/// Como [`com_estilo`], mas aceita também os estilos dos mods da instalação (41.13), pelo nome.
+pub(crate) async fn com_estilo_ou_mod(
+    tarefa: String,
+    estilo: Option<&str>,
+) -> Result<String, String> {
+    let recusa = match com_estilo(tarefa.clone(), estilo) {
+        Ok(t) => return Ok(t),
+        Err(e) => e,
+    };
+    let pedido = estilo.unwrap_or_default().trim().to_lowercase();
+    let Some((gerente, _)) = crate::mods_api::gerente(None).await else {
+        return Err(recusa);
+    };
+    let dos_mods = tokio::task::spawn_blocking(move || gerente.estilos())
+        .await
+        .unwrap_or_default();
+    let achado = dos_mods
+        .iter()
+        .find(|e| e.estilo.nome.to_lowercase() == pedido);
+    match achado {
+        Some(e) => Ok(juntar_estilo(&tarefa, &e.estilo.instrucoes)),
+        None => {
+            let nomes = dos_mods.iter().map(|e| format!(", {}", e.estilo.nome));
+            Err(recusa + &nomes.collect::<String>())
+        }
+    }
 }
 
 #[cfg(test)]

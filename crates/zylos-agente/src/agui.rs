@@ -25,6 +25,9 @@ use zylos_egress::tela;
 
 use crate::{EstadoExecucao, EventoAgente, Execucao, MotivoFim};
 
+/// O evento que pede aprovação. As prévias dele só vivem na memória (F39.105).
+pub const APROVACAO_PENDENTE: &str = "zylos.aprovacao_pendente";
+
 /// O que o tradutor precisa lembrar entre um evento e outro.
 #[derive(Debug, Clone, Default)]
 pub struct Tradutor {
@@ -171,11 +174,11 @@ impl Tradutor {
             ],
             EventoAgente::AguardandoAprovacao { chamadas } => vec![json!({
                 "type": "CUSTOM",
-                "name": "zylos.aprovacao_pendente",
+                "name": APROVACAO_PENDENTE,
                 "value": {
                     "execucaoId": run,
                     "chamadas": chamadas,
-                    "previas": e.previas,
+                    "previas": *e.previas,
                     "pedido": e.pedido,
                     "decidir": format!("/api/v1/execucoes/{run}/decidir"),
                 },

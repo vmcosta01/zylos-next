@@ -72,6 +72,7 @@ impl Adiante {
         (self.propostas, self.aceitas)
     }
 
+    // peça solta: os testes do rascunho conferem quantos palpites estão abertos
     /// Propostas lidas e ainda não confirmadas, na ordem.
     pub fn propostas_abertas(&self) -> Vec<u32> {
         self.aberto

@@ -285,9 +285,11 @@ fn executar(tipo: Tipo, a: &Value, ctx: &Contexto) -> Result<Saida, ErroFerramen
                 return Err(invalido("nenhuma célula para escrever"));
             }
             let n = p.escrever(&pares).map_err(invalido)?;
+            let erros = p.erros().map_err(invalido)?;
             guardar(&p)?;
             Ok(Saida::texto(format!(
-                "{n} célula(s) escritas em {nome}. planilha.desfazer tira esta mudança inteira."
+                "{n} célula(s) escritas em {nome}. planilha.desfazer tira esta mudança inteira.{}",
+                aviso_de_erros(&erros)
             )))
         }
         Tipo::Formatar => {
@@ -348,10 +350,18 @@ fn executar(tipo: Tipo, a: &Value, ctx: &Contexto) -> Result<Saida, ErroFerramen
                 std::fs::create_dir_all(pai).map_err(falhou)?;
             }
             std::fs::write(&destino, &svg).map_err(falhou)?;
-            Ok(
-                Saida::texto(format!("Gráfico gravado em {rel} ({} bytes).", svg.len()))
-                    .com_dados(json!({"arquivo": rel, "svg": svg})),
-            )
+            let maximo = zylos_planilha::grafico::MAX_TITULO;
+            let corte = if titulo.chars().count() > maximo {
+                format!(" O título passou de {maximo} letras e saiu cortado.")
+            } else {
+                String::new()
+            };
+            let saida = Saida::texto(format!(
+                "Gráfico gravado em {rel} ({} bytes).{corte}",
+                svg.len()
+            ));
+            Ok(crate::diagrama::anexar_nota(saida, &rel, &svg)
+                .com_dados(json!({"arquivo": rel, "svg": svg})))
         }
         Tipo::Desfazer => {
             abrir()?;
@@ -396,6 +406,26 @@ impl Ferramenta for FerramentaPlanilha {
         .await
         .map_err(|e| ErroFerramenta::falhou(e.to_string()))?
     }
+}
+
+/// Quantas células com erro a resposta mostra.
+const MAX_ERROS: usize = 15;
+
+fn aviso_de_erros(erros: &[zylos_planilha::CelulaComErro]) -> String {
+    if erros.is_empty() {
+        return String::new();
+    }
+    let mut aviso = "\nHá célula com erro na planilha. Corrija:".to_string();
+    for e in erros.iter().take(MAX_ERROS) {
+        aviso.push_str(&format!("\n- {}: {}", e.endereco, e.celula.valor));
+        if let Some(formula) = &e.celula.formula {
+            aviso.push_str(&format!(", da fórmula {formula}"));
+        }
+    }
+    if erros.len() > MAX_ERROS {
+        aviso.push_str(&format!("\ne mais {}", erros.len() - MAX_ERROS));
+    }
+    aviso
 }
 
 #[cfg(test)]
@@ -495,6 +525,72 @@ mod tests {
         )
         .await
         .is_err());
+    }
+
+    #[tokio::test]
+    async fn escrever_avisa_das_formulas_com_erro() {
+        let d = tempfile::tempdir().unwrap();
+        chamar(Tipo::Criar, &d, json!({"nome": "v"})).await.unwrap();
+        let certo = json!({"nome": "v", "celulas": [{"celula": "A1", "valor": "10"}]});
+        let s = chamar(Tipo::Escrever, &d, certo).await.unwrap();
+        assert!(!texto(&s).contains("erro"), "{}", texto(&s));
+
+        let celulas: Vec<Value> = (1..=17)
+            .map(|i| json!({"celula": format!("B{i}"), "valor": "=A1/0"}))
+            .collect();
+        let s = chamar(Tipo::Escrever, &d, json!({"nome": "v", "celulas": celulas}))
+            .await
+            .unwrap();
+        let t = texto(&s);
+        assert!(t.contains("'Sheet1'!B1: #DIV/0!, da fórmula =A1/0"), "{t}");
+        assert!(t.contains("e mais 2") && !t.contains("!B16:"), "{t}");
+    }
+
+    #[tokio::test]
+    async fn grafico_passa_pela_conferencia_do_desenho() {
+        let d = tempfile::tempdir().unwrap();
+        chamar(Tipo::Criar, &d, json!({"nome": "v"})).await.unwrap();
+        let celulas: Vec<Value> = (1..=23)
+            .flat_map(|i| {
+                [
+                    json!({"celula": format!("A{i}"), "valor": format!("Categoria {i} de despesas")}),
+                    json!({"celula": format!("B{i}"), "valor": format!("{}", i * 10)}),
+                ]
+            })
+            .collect();
+        chamar(Tipo::Escrever, &d, json!({"nome": "v", "celulas": celulas}))
+            .await
+            .unwrap();
+        let grafico = |tipo: &str, ate: usize, titulo: &str| json!({"nome": "v", "intervalo": format!("A1:B{ate}"), "tipo": tipo, "titulo": titulo});
+        for tipo in ["barras", "linhas", "pizza"] {
+            for ate in [1, 4, 8, 12, 23] {
+                let s = chamar(Tipo::Grafico, &d, grafico(tipo, ate, "Despesas"))
+                    .await
+                    .unwrap();
+                assert_eq!(s.partes.len(), 1, "{tipo} {ate}: {}", texto(&s));
+                assert!(!texto(&s).contains("cortado"), "{}", texto(&s));
+            }
+        }
+        let comprido = "DESPESAS".repeat(9);
+        let s = chamar(Tipo::Grafico, &d, grafico("barras", 4, &comprido))
+            .await
+            .unwrap();
+        assert_eq!(s.partes.len(), 1, "{}", texto(&s));
+        assert!(texto(&s).contains("saiu cortado"), "{}", texto(&s));
+        assert!(s.dados.unwrap()["svg"].as_str().unwrap().contains('…'));
+
+        // Só letras largas, mais que a média com que o gráfico conta.
+        let largas: Vec<Value> = (1..=23)
+            .map(|i| json!({"celula": format!("A{i}"), "valor": "WWWWWWWWWWWW"}))
+            .collect();
+        chamar(Tipo::Escrever, &d, json!({"nome": "v", "celulas": largas}))
+            .await
+            .unwrap();
+        let s = chamar(Tipo::Grafico, &d, grafico("barras", 23, "Despesas"))
+            .await
+            .unwrap();
+        assert!(texto(&s).contains("Conferi o desenho"), "{}", texto(&s));
+        assert!(s.dados.is_some());
     }
 
     #[tokio::test]

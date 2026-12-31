@@ -19,12 +19,12 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use zylos_agente::{DONO_LOCAL, TENANT_LOCAL};
 use zylos_auth::Claims;
 
 /// Papel dentro do tenant.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Papel {
     DonoTenant,
@@ -63,7 +63,7 @@ impl Papel {
 }
 
 /// Quem faz o pedido.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Identidade {
     pub tenant: String,
     pub dono: String,
@@ -259,6 +259,7 @@ pub fn colunas_de_tenant(conn: &rusqlite::Connection, tabela: &str) -> rusqlite:
     Ok(())
 }
 
+// peça solta: os testes e exemplos montam pedaços do roteador com ela
 /// Middleware que põe a identidade do modo local quando nenhuma veio. Serve para montar só
 /// um pedaço do roteador (testes, ferramentas embutidas) sem o [`crate::api_auth::exigir_auth`].
 pub async fn modo_local(mut req: Request, next: Next) -> Response {

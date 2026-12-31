@@ -5,52 +5,90 @@
 //! - `codigo.impacto`: raio de impacto de uma mudança. Parte de nomes de símbolos, de um diff
 //!   ou de uma ref git (`desde`), e lista quem é afetado, com a distância em chamadas.
 //! - `codigo.empacotar_contexto` (F39.73): pacote de contexto de código que cabe num orçamento
-//!   de tokens, com os símbolos mais relevantes para a pergunta (ranking F39.72).
+//!   de tokens, com os símbolos mais relevantes para a pergunta (texto, importância no grafo e o que
+//!   mudou no git, F39.74). Com o modelo barato do bot, acha pelo sentido da pergunta (F92.1).
+//! - `codigo.resumir` (F92.1, em [`crate::busca_sentido`]): os resumos de que essa busca precisa.
 //!
-//! As três montam o grafo na hora (cerca de 2 s num repositório de 700 arquivos) numa
-//! thread separada, e só leem: nada é escrito.
+//! - `codigo.simbolo` (F39.47, em `grafo_simbolo`): definição, usos e testes numa chamada.
+//!
+//! Todas montam o grafo na hora (cerca de 2 s num repositório de 700 arquivos) numa
+//! thread separada, e não escrevem nada no repositório; o que foi lido fica guardado como
+//! memória do código (ver [`crate::mapa_codigo`]).
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
 use serde_json::{json, Value};
-use zylos_grafo_codigo::empacotar::{empacotar, Candidato, FonteDisco, NOME_FERRAMENTA};
-use zylos_grafo_codigo::ranking::ranquear;
+use zylos_grafo_codigo::empacotar::{empacotar, tokens, Candidato, FonteDisco, NOME_FERRAMENTA};
+use zylos_grafo_codigo::relevancia::{mudancas_do_log, Pesos, Relevancia};
 use zylos_grafo_codigo::reversa::{comparar_retratos, Achado, Retrato};
-use zylos_grafo_codigo::{linhas_do_diff, ArestaEvidencia, GrafoCodigo, OpcoesGrafo, RaioImpacto};
+use zylos_grafo_codigo::{
+    linhas_do_diff, ArestaEvidencia, ErroGrafo, GrafoCodigo, OpcoesGrafo, RaioImpacto,
+};
 
-use crate::programador::{git, pasta_arg, rodar};
+use crate::busca_sentido;
+use crate::mapa_codigo;
+use crate::programador::{git, git_ok, pasta_arg, rodar};
 use crate::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 
 /// Ligações mostradas por lado (chamadores e chamados) em `codigo.ligacoes`.
 const MAX_POR_LADO: usize = 60;
 
-async fn montar(pasta: &Path) -> Result<GrafoCodigo, ErroFerramenta> {
+/// O grafo da pasta e o texto de cada arquivo lido.
+pub(crate) type Lido = (GrafoCodigo, Vec<(String, String)>);
+
+pub(crate) async fn ler_codigo(pasta: &Path) -> Result<Lido, ErroFerramenta> {
     let pasta = pasta.to_path_buf();
-    tokio::task::spawn_blocking(move || GrafoCodigo::construir(&pasta, &OpcoesGrafo::default()))
-        .await
-        .map_err(|e| ErroFerramenta::falhou(format!("montagem do grafo parou: {e}")))?
-        .map_err(|e| ErroFerramenta::falhou(format!("grafo: {e}")))
+    tokio::task::spawn_blocking(move || {
+        let lido = GrafoCodigo::construir_com_textos(&pasta, &OpcoesGrafo::default())?;
+        lembrar(&pasta, &lido);
+        Ok(lido)
+    })
+    .await
+    .map_err(|e| ErroFerramenta::falhou(format!("montagem do grafo parou: {e}")))?
+    .map_err(|e: ErroGrafo| ErroFerramenta::falhou(format!("grafo: {e}")))
+}
+
+pub(crate) async fn montar(pasta: &Path) -> Result<GrafoCodigo, ErroFerramenta> {
+    ler_codigo(pasta).await.map(|(g, _)| g)
+}
+
+/// F39.63: o que foi lido vira a memória do código, se a guardada ficou para trás. Falha aqui
+/// não atrapalha a ferramenta.
+fn lembrar(pasta: &Path, (g, textos): &Lido) {
+    let casa = casa();
+    if !mapa_codigo::ligado() || mapa_codigo::em_dia(&casa, pasta) {
+        return;
+    }
+    if let Err(e) = mapa_codigo::gravar(&casa, pasta, g, textos) {
+        tracing::warn!(%e, "não guardei o mapa do código");
+    }
+}
+
+pub(crate) fn casa() -> std::path::PathBuf {
+    zylos_pensar::casa_zylos(&|n| std::env::var(n).ok())
+}
+
+/// Nome curto e estável de uma pasta, para o que o zylos guarda sobre ela em `<casa>/grafo/`.
+pub(crate) fn chave_da_pasta(pasta: &Path) -> String {
+    use sha2::{Digest, Sha256};
+    let inteira = pasta.canonicalize().unwrap_or_else(|_| pasta.to_path_buf());
+    let mut chave = hex::encode(Sha256::digest(inteira.to_string_lossy().as_bytes()));
+    chave.truncate(16);
+    chave
 }
 
 /// 63.20: compara o mapa de agora com o retrato guardado da última leitura desta pasta
 /// (em `<casa>/grafo/`, fora do repositório) e guarda o novo. Falha aqui não atrapalha a
 /// ferramenta: só não há aviso.
 async fn desde_a_ultima_leitura(pasta: &Path, g: &GrafoCodigo) -> Vec<Achado> {
-    use sha2::{Digest, Sha256};
     let agora = Retrato::de(g);
-    let chave = hex::encode(Sha256::digest(
-        pasta
-            .canonicalize()
-            .unwrap_or_else(|_| pasta.to_path_buf())
-            .to_string_lossy()
-            .as_bytes(),
-    ));
-    let caminho = zylos_pensar::casa_zylos(&|n| std::env::var(n).ok())
+    let caminho = casa()
         .join("grafo")
-        .join(format!("{}.json", &chave[..16]));
+        .join(format!("{}.json", chave_da_pasta(pasta)));
     tokio::task::spawn_blocking(move || {
         let achados = match Retrato::ler(&caminho) {
             Ok(Some(_)) if agora.arquivos.is_empty() => vec![],
@@ -93,7 +131,7 @@ fn texto_desde(achados: &[Achado]) -> String {
     t
 }
 
-fn confianca(c: &impl serde::Serialize) -> String {
+pub(crate) fn confianca(c: &impl serde::Serialize) -> String {
     serde_json::to_value(c)
         .ok()
         .and_then(|v| v.as_str().map(str::to_string))
@@ -141,12 +179,14 @@ impl Default for Ligacoes {
                 "codigo.ligacoes",
                 "Quem chama um símbolo e o que ele chama, com arquivo, linha e trecho de cada \
                  ligação. Aceita 'nome' ou 'Dono::nome'. Confiança alta/média é ligação firme; \
-                 baixa é possível (nome repetido em vários lugares).",
+                 baixa é possível (nome repetido em vários lugares). Com 'ate', responde o \
+                 caminho de chamadas de 'simbolo' até ela.",
                 json!({
                     "type": "object",
                     "properties": {
                         "caminho": {"type": "string", "description": "Pasta. Padrão: raiz do espaço."},
                         "simbolo": {"type": "string", "minLength": 1, "maxLength": 200},
+                        "ate": {"type": "string", "minLength": 1, "maxLength": 200, "description": "Outra função: responde o caminho de chamadas de 'simbolo' até ela."},
                         "so_firmes": {"type": "boolean", "description": "Só ligações de confiança alta ou média. Padrão: false."}
                     },
                     "required": ["simbolo"],
@@ -174,6 +214,12 @@ impl Ferramenta for Ligacoes {
             .ok_or_else(|| ErroFerramenta::ArgumentosInvalidos("falta 'simbolo'".into()))?
             .to_string();
         let so_firmes = a.get("so_firmes").and_then(Value::as_bool).unwrap_or(false);
+        let ate = a
+            .get("ate")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
         let g = montar(&pasta).await?;
         let desde = desde_a_ultima_leitura(&pasta, &g).await;
         let achados: Vec<usize> = g.buscar(&nome).iter().map(|s| s.id).collect();
@@ -184,6 +230,18 @@ impl Ferramenta for Ligacoes {
                 texto_desde(&desde).trim_end()
             ))
             .com_dados(json!({"simbolos": [], "desde_a_ultima_leitura": desde})));
+        }
+        if let Some(ate) = &ate {
+            let alvos: Vec<usize> = g.buscar(ate).iter().map(|s| s.id).collect();
+            if alvos.is_empty() {
+                return Ok(Saida::texto(format!(
+                    "Nenhum símbolo chamado {ate:?} no código lido ({} arquivos).{}",
+                    g.arquivos_lidos,
+                    texto_desde(&desde).trim_end()
+                ))
+                .com_dados(json!({"simbolos": [], "desde_a_ultima_leitura": desde})));
+            }
+            return Ok(caminho_ate(&g, &achados, &alvos, so_firmes, &desde));
         }
         let firme = |x: &&ArestaEvidencia| !so_firmes || confianca(&x.confianca) != "baixa";
         let mut t = String::new();
@@ -236,6 +294,44 @@ impl Ferramenta for Ligacoes {
         Ok(Saida::texto(t.trim_end().to_string())
             .com_dados(json!({"simbolos": dados, "desde_a_ultima_leitura": desde})))
     }
+}
+
+/// O caminho de chamadas de um dos `de` até um dos `ate`, um passo por linha.
+fn caminho_ate(
+    g: &GrafoCodigo,
+    de: &[usize],
+    ate: &[usize],
+    so_firmes: bool,
+    desde: &[zylos_grafo_codigo::reversa::Achado],
+) -> Saida {
+    let passos = zylos_grafo_codigo::caminho::caminho(g, de, ate)
+        .filter(|p| !so_firmes || p.iter().all(|x| confianca(&x.confianca) != "baixa"));
+    let Some(passos) = passos else {
+        return Saida::texto(format!(
+            "Sem caminho de chamadas entre os dois no código lido. Função passada como valor \
+             ou chamada por reflexão não aparece no mapa.\n{}",
+            texto_desde(desde)
+        ))
+        .com_dados(json!({"caminho": [], "desde_a_ultima_leitura": desde}));
+    };
+    let mut t = String::new();
+    let mut dados = Vec::new();
+    for p in &passos {
+        let (de, para) = (exibir(g, p.de), exibir(g, p.para));
+        t.push_str(&format!(
+            "{de} → {para}  {}:{} ({}) {}\n",
+            p.arquivo,
+            p.linha,
+            confianca(&p.confianca),
+            p.trecho
+        ));
+        dados.push(json!({
+            "de": de, "para": para, "arquivo": p.arquivo, "linha": p.linha,
+            "trecho": p.trecho, "confianca": p.confianca,
+        }));
+    }
+    t.push_str(&texto_desde(desde));
+    Saida::texto(t.trim_end()).com_dados(json!({"caminho": dados, "desde_a_ultima_leitura": desde}))
 }
 
 /// Ref git aceita em `desde`: sem traço no início e só caracteres de ref.
@@ -441,7 +537,7 @@ impl Ferramenta for EmpacotarContexto {
     }
 
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
-        let (_raiz, pasta) = pasta_arg(&a, ctx)?;
+        let (raiz, pasta) = pasta_arg(&a, ctx)?;
         let pergunta = a
             .get("pergunta")
             .and_then(Value::as_str)
@@ -464,25 +560,47 @@ impl Ferramenta for EmpacotarContexto {
                     .collect()
             })
             .unwrap_or_default();
-        let g = montar(&pasta).await?;
+        let mut mudancas = o_que_mudou(&pasta, &raiz, ctx).await;
+        mudancas.extend(recentes.into_iter().map(|a| (a, 1.0)));
+        let mudancas = Arc::new(mudancas);
+        let lido = Arc::new(ler_codigo(&pasta).await?);
+        let achado = busca_sentido::procurar(ctx, &pasta, &lido, &mudancas, &pergunta).await?;
+        // O que vai antes do pacote: os arquivos escolhidos ou o aviso.
+        let (cands, cabeca, arquivos, gasto) = match achado {
+            busca_sentido::Achado::Sentido {
+                candidatos,
+                arquivos,
+                gasto,
+            } => {
+                let cabeca = format!("Arquivos mais prováveis: {}\n\n", arquivos.join(", "));
+                (Some(candidatos), cabeca, arquivos, Some(gasto))
+            }
+            busca_sentido::Achado::Nada(aviso) => {
+                let cabeca = aviso.map(|a| format!("{a}\n\n")).unwrap_or_default();
+                (None, cabeca, vec![], None)
+            }
+        };
+        let orcamento_pacote = orcamento.saturating_sub(tokens(&cabeca));
         let pacote = tokio::task::spawn_blocking(move || {
-            let cands: Vec<Candidato> = ranquear(&g, &pergunta, &recentes, 80)
-                .into_iter()
-                .map(|s| Candidato {
-                    nome: s.nome,
-                    arquivo: s.arquivo,
-                    linha: s.linha,
-                    linha_fim: s.linha_fim,
-                    nota: s.nota,
-                })
-                .collect();
-            (!cands.is_empty()).then(|| empacotar(&cands, &FonteDisco { raiz: pasta }, orcamento))
+            let cands: Vec<Candidato> = cands.unwrap_or_else(|| {
+                let (g, textos) = &*lido;
+                Relevancia::nova(g, textos, &mudancas, &[&pergunta])
+                    .simbolos(&pergunta, &Pesos::default(), 80)
+                    .into_iter()
+                    .map(Candidato::from)
+                    .collect()
+            });
+            let fonte = FonteDisco { raiz: pasta };
+            (!cands.is_empty()).then(|| empacotar(&cands, &fonte, orcamento_pacote))
         })
         .await
         .map_err(|e| ErroFerramenta::falhou(format!("empacotamento parou: {e}")))?;
         let Some(pacote) = pacote else {
-            return Ok(Saida::texto("Nenhum símbolo relevante no código lido.")
-                .com_dados(json!({"itens": []})));
+            let mut dados = json!({"itens": []});
+            if let Some(g) = gasto {
+                g.nos_dados(&mut dados);
+            }
+            return Ok(Saida::texto("Nenhum símbolo relevante no código lido.").com_dados(dados));
         };
         let itens: Vec<Value> = pacote
             .itens
@@ -498,21 +616,51 @@ impl Ferramenta for EmpacotarContexto {
                 })
             })
             .collect();
-        Ok(Saida::texto(pacote.texto).com_dados(json!({
-            "tokens": pacote.tokens,
-            "orcamento": pacote.orcamento,
+        let texto = cabeca + &pacote.texto;
+        let mut dados = json!({
+            "tokens": tokens(&texto),
+            "orcamento": orcamento,
             "omitidos": pacote.omitidos,
             "itens": itens,
-        })))
+        });
+        if let Some(g) = gasto {
+            dados["arquivos"] = json!(arquivos);
+            g.nos_dados(&mut dados);
+        }
+        Ok(Saida::texto(texto).com_dados(dados))
     }
 }
 
-/// `codigo.ligacoes`, `codigo.impacto` e `codigo.empacotar_contexto`.
+/// F39.74: quanto cada arquivo mudou nos últimos 60 dias, de 0 a 1; o que ainda não foi para um
+/// commit vale 1. Sem git, vazio: a busca segue sem esse sinal.
+async fn o_que_mudou(pasta: &Path, raiz: &Path, ctx: &Contexto) -> HashMap<String, f64> {
+    let log = [
+        "log",
+        "--since=60.days",
+        "--max-count=2000",
+        "--no-merges",
+        "--relative",
+        "--name-only",
+        "--format=@%ct",
+    ];
+    let log = git_ok(pasta, raiz, &log, ctx).await.unwrap_or_default();
+    let mut mudou = mudancas_do_log(&log, chrono::Utc::now().timestamp());
+    let abertos = ["diff", "--relative", "--name-only", "HEAD"];
+    let abertos = git_ok(pasta, raiz, &abertos, ctx).await.unwrap_or_default();
+    mudou.extend(abertos.lines().map(|a| (a.to_string(), 1.0)));
+    mudou
+}
+
+/// `codigo.ligacoes`, `codigo.impacto`, `codigo.empacotar_contexto`, `codigo.simbolo`,
+/// `codigo.resumir` e `codigo.explicar`.
 pub fn ferramentas() -> Vec<Arc<dyn Ferramenta>> {
     vec![
         Arc::new(Ligacoes::default()),
         Arc::new(Impacto::default()),
         Arc::new(EmpacotarContexto::default()),
+        Arc::new(crate::grafo_simbolo::Simbolo::default()),
+        Arc::new(busca_sentido::Resumir::default()),
+        Arc::new(crate::explicar::Explicar::default()),
     ]
 }
 
@@ -571,6 +719,20 @@ mod testes {
         assert_eq!(x["chamadores"][0]["simbolo"], "topo", "{dados}");
         assert_eq!(x["chamados"][0]["simbolo"], "base", "{dados}");
         assert_eq!(x["chamados"][0]["linha"], 6);
+    }
+
+    #[tokio::test]
+    async fn ligacoes_com_ate_mostra_o_caminho() {
+        let d = repo();
+        let s = Ligacoes::default()
+            .executar(json!({"simbolo": "topo", "ate": "base"}), &ctx(d.path()))
+            .await
+            .unwrap();
+        let dados = s.dados.unwrap();
+        let c = dados["caminho"].as_array().unwrap();
+        let passo = |i: usize| (c[i]["de"].as_str().unwrap(), c[i]["para"].as_str().unwrap());
+        assert_eq!(c.len(), 2, "{dados}");
+        assert_eq!((passo(0), passo(1)), (("topo", "meio"), ("meio", "base")));
     }
 
     #[tokio::test]

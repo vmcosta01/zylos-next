@@ -52,7 +52,11 @@ pub const EVIDENCIA_EXECUCAO: &str = "soar_execucao";
 pub const EVIDENCIA_ACAO: &str = "soar_acao";
 
 /// Os playbooks de exemplo (21.7), embutidos no binário.
-pub const MODELOS: [(&str, &str); 3] = [
+pub const MODELOS: [(&str, &str); 4] = [
+    (
+        "soar-alerta-de-saude",
+        include_str!("../../../playbooks/soar/alerta-de-saude.json"),
+    ),
     (
         "soar-ci-falhou",
         include_str!("../../../playbooks/soar/ci-falhou.json"),
@@ -805,6 +809,7 @@ fn repo_valido(r: &str) -> bool {
 /// `soar.abrir_issue {repo, titulo, corpo}`: abre uma issue no GitHub com o token
 /// `GITHUB_TOKEN` do cofre do tenant (ou do ambiente no tenant local).
 async fn abrir_issue(st: &ExecucoesState, tenant: &str, args: &Value) -> Result<Value, String> {
+    use zylos_egress::recibo::{registrar, Consentimento, Destino, TipoDestino};
     let repo = args["repo"]
         .as_str()
         .filter(|r| repo_valido(r))
@@ -833,13 +838,27 @@ async fn abrir_issue(st: &ExecucoesState, tenant: &str, args: &Value) -> Result<
         })
         .ok_or("sem GITHUB_TOKEN no cofre do tenant")?;
     let api = std::env::var("ZYLOS_GITHUB_API").unwrap_or_else(|_| "https://api.github.com".into());
+    let url = format!("{}/repos/{repo}/issues", api.trim_end_matches('/'));
+    let rotulos = args
+        .get("rotulos")
+        .cloned()
+        .unwrap_or(json!(["zylos-soar"]));
+    let issue = json!({"title": titulo, "body": corpo, "labels": rotulos});
+    registrar(
+        &Destino::de_url(TipoDestino::Conector, &url),
+        issue.to_string().as_bytes(),
+        Consentimento::Configuracao {
+            chave: "soar:abrir_issue".into(),
+        },
+    )
+    .map_err(|b| format!("saída bloqueada antes do envio: {b:?}"))?;
     let r = st
         .cliente
-        .post(format!("{}/repos/{repo}/issues", api.trim_end_matches('/')))
+        .post(url)
         .bearer_auth(token)
         .header("user-agent", "zylos-soar")
         .header("accept", "application/vnd.github+json")
-        .json(&json!({"title": titulo, "body": corpo, "labels": args.get("rotulos").cloned().unwrap_or(json!(["zylos-soar"]))}))
+        .json(&issue)
         .send()
         .await
         .map_err(|e| format!("GitHub: {}", e.without_url()))?;
@@ -908,7 +927,7 @@ pub fn assinar(segredo: &str, corpo: &[u8]) -> String {
     format!("sha256={}", hex::encode(m.finalize().into_bytes()))
 }
 
-fn assinatura_confere(segredo: &str, corpo: &[u8], cabecalho: &str) -> bool {
+pub(crate) fn assinatura_confere(segredo: &str, corpo: &[u8], cabecalho: &str) -> bool {
     let hexa = cabecalho
         .trim()
         .strip_prefix("sha256=")

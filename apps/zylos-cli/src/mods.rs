@@ -85,7 +85,8 @@ enum AcaoMods {
     /// Sem arquivo, mostra todas as fontes de `mods-fontes.toml`, da maior prioridade para a menor
     Catalogo { arquivo: Option<PathBuf> },
     /// Instala ou atualiza um mod de um catálogo assinado (depois você aprova as permissões).
-    /// Sem `--catalogo`, procura nas fontes; de fonte comunitária, pede confirmação
+    /// Sem `--catalogo`, procura nas fontes; de fonte comunitária, pede confirmação.
+    /// Atualização que pede permissão nova também pergunta: sem o seu sim, a versão atual fica.
     Instalar {
         nome: String,
         #[arg(long)]
@@ -93,7 +94,15 @@ enum AcaoMods {
         /// Não pergunta ao instalar de uma fonte comunitária
         #[arg(long)]
         sim: bool,
+        /// Aceita as permissões novas que uma atualização pedir, sem perguntar
+        #[arg(long)]
+        aceitar_permissoes: bool,
+        /// Troca também os arquivos que você editou ou criou na pasta do mod
+        #[arg(long)]
+        trocar_editados: bool,
     },
+    /// Desinstala um mod do catálogo: apaga só o que o zylos gravou; o que você editou fica
+    Desinstalar { nome: String },
 }
 
 /// Carrega o gerente de mods sem rede (a CLI nunca roda rede real).
@@ -270,6 +279,33 @@ fn absoluto(p: &Path) -> Result<PathBuf> {
     Ok(std::env::current_dir()?.join(p))
 }
 
+/// O mod que a pessoa apontou: o caminho da pasta dele ou só o nome (do projeto antes do da casa,
+/// como na hora de carregar).
+fn pasta_do_mod(casa: &Path, projeto: Option<&Path>, alvo: &Path) -> Result<PathBuf> {
+    if alvo.is_dir() {
+        return absoluto(alvo);
+    }
+    let so_nome = alvo.file_name() == Some(alvo.as_os_str());
+    if !so_nome {
+        bail!("a pasta {} não existe", alvo.display());
+    }
+    let candidatas: Vec<PathBuf> = projeto
+        .map(|p| p.join(".zylos").join("mods"))
+        .into_iter()
+        .chain([casa.join("mods")])
+        .map(|mods| mods.join(alvo))
+        .collect();
+    if let Some(achada) = candidatas.iter().find(|p| p.is_dir()) {
+        return absoluto(achada);
+    }
+    let onde: Vec<String> = candidatas.iter().map(|p| p.display().to_string()).collect();
+    bail!(
+        "não achei o mod {}: não existe {}",
+        alvo.display(),
+        onde.join(" nem ")
+    );
+}
+
 fn ler_chave_privada(casa: &Path) -> Result<Option<Chave>> {
     let caminho = casa.join("mods-chave-privada.hex");
     if !caminho.exists() {
@@ -330,7 +366,7 @@ fn adicionar_chave_publica(casa: &Path, chave: &Chave) -> Result<bool> {
     Ok(true)
 }
 
-fn obter_ou_criar_chave(casa: &Path) -> Result<Chave> {
+pub(crate) fn obter_ou_criar_chave(casa: &Path) -> Result<Chave> {
     if let Some(chave) = ler_chave_privada(casa)? {
         return Ok(chave);
     }
@@ -349,12 +385,16 @@ fn texto_lista(infos: &[InfoMod], avisos: &[String], seguro: bool, casa: &Path) 
         saida.push_str("Modo seguro LIGADO: nenhum mod roda (desligue com `zylos-cli mods modo-seguro desligar`)\n");
     }
 
-    if infos.is_empty() {
+    if infos.is_empty() && avisos.is_empty() {
         saida.push_str(&format!(
             "Nenhum mod instalado. Mods ficam em {}/mods/<nome>/ ou <projeto>/.zylos/mods/<nome>/.\n",
             casa.display()
         ));
         return saida;
+    }
+
+    if infos.is_empty() {
+        saida.push_str("Nenhum mod em uso.\n");
     }
 
     for info in infos {
@@ -396,7 +436,10 @@ fn texto_validacao(r: &Relatorio) -> String {
     }
 
     if let Some(erro) = &r.pacote {
+        // Sem pacote não há o que conferir no resto.
         saida.push_str(&format!("  Erro no pacote: {}\n", erro));
+        saida.push_str("Assinatura, código wasm e aprovação: não conferidos\n");
+        return saida;
     }
 
     if let Some(erro) = &r.assinatura {
@@ -438,7 +481,7 @@ pub fn rodar(a: ArgsMods) -> Result<()> {
         }
 
         AcaoMods::Validar { pasta } => {
-            let pasta = absoluto(&pasta)?;
+            let pasta = pasta_do_mod(&casa, a.projeto.as_deref(), &pasta)?;
             let relatorio = zylos_mods::validar_pasta(&pasta, &casa);
             let texto = texto_validacao(&relatorio);
             print!("{}", texto);
@@ -449,7 +492,7 @@ pub fn rodar(a: ArgsMods) -> Result<()> {
         }
 
         AcaoMods::Aprovar { pasta, sim } => {
-            let pasta = absoluto(&pasta)?;
+            let pasta = pasta_do_mod(&casa, a.projeto.as_deref(), &pasta)?;
             let pacote = zylos_mods::ler_pasta(&pasta).map_err(|e| anyhow!("{}", e))?;
 
             println!("Mod: {} v{}", pacote.nome, pacote.versao);
@@ -533,7 +576,7 @@ pub fn rodar(a: ArgsMods) -> Result<()> {
         }
 
         AcaoMods::Assinar { pasta } => {
-            let pasta = absoluto(&pasta)?;
+            let pasta = pasta_do_mod(&casa, a.projeto.as_deref(), &pasta)?;
             let pacote = zylos_mods::ler_pasta(&pasta).map_err(|e| anyhow!("{}", e))?;
 
             let chave = obter_ou_criar_chave(&casa)?;
@@ -617,10 +660,10 @@ pub fn rodar(a: ArgsMods) -> Result<()> {
             };
             let pasta = zylos_mods::criar::novo(&destino, &m).map_err(|e| anyhow!(e))?;
             println!("Mod criado em {}.", pasta.display());
-            println!("Próximos passos: edite src/lib.rs, depois `zylos-cli mods compilar {}`, `zylos-cli mods assinar` e `zylos-cli mods aprovar`.", pasta.display());
+            println!("Próximos passos: edite src/lib.rs, depois `zylos-cli mods compilar {0}`, `zylos-cli mods assinar {0}` e `zylos-cli mods aprovar {0}`.", pasta.display());
         }
         AcaoMods::Compilar { pasta } => {
-            let pasta = absoluto(&pasta)?;
+            let pasta = pasta_do_mod(&casa, a.projeto.as_deref(), &pasta)?;
             let wasm = zylos_mods::criar::compilar(&pasta).map_err(|e| anyhow!(e))?;
             println!("Compilado: {}", wasm.display());
         }
@@ -683,10 +726,24 @@ pub fn rodar(a: ArgsMods) -> Result<()> {
             nome,
             catalogo,
             sim,
+            aceitar_permissoes,
+            trocar_editados,
         } => {
             let lidos = catalogos(&casa, catalogo.as_deref())?;
             let (fonte, entrada) = zylos_mods::fontes::escolher(&lidos, &nome)
                 .ok_or_else(|| anyhow!("nenhum catálogo tem o mod {nome}"))?;
+            let dono = dono_do_mod(&nome);
+            let pasta = format!("mods/{nome}");
+            if !trocar_editados {
+                let mexidos =
+                    zylos_pensar::donos::mexidos(&casa, &dono, &pasta).map_err(|e| anyhow!(e))?;
+                if !mexidos.is_empty() {
+                    bail!(
+                        "o mod {nome} tem arquivos que você editou ou criou:\n{}\n\num mod assinado não pode misturar arquivos de versões diferentes, então nada foi trocado.\nCopie o que quer guardar e rode com --trocar-editados.",
+                        mexidos.join("\n")
+                    );
+                }
+            }
             if !fonte.pode_instalar() {
                 println!(
                     "O mod {nome} vem da fonte comunitária {}: ela serve para descobrir, \
@@ -708,14 +765,45 @@ pub fn rodar(a: ArgsMods) -> Result<()> {
             for p in entrada.permissoes.resumo() {
                 println!("  {p}");
             }
+            let a_mais = zylos_mods::catalogo::permissoes_a_mais(entrada, &casa);
+            if !a_mais.is_empty() {
+                println!("Permissões que a versão instalada não tinha:");
+                for p in &a_mais {
+                    println!("  {p}");
+                }
+                if !aceitar_permissoes
+                    && !crate::pergunta::confirmar(
+                        "Atualizar com essas permissões novas? [s/N] ",
+                        "use --aceitar-permissoes para atualizar",
+                    )?
+                {
+                    return Err(anyhow!(
+                        "não atualizado: a versão instalada do mod {nome} continua como estava"
+                    ));
+                }
+            }
             let baixar = |url: &str| -> std::result::Result<Vec<u8>, String> { baixar_https(url) };
-            let pasta =
-                zylos_mods::catalogo::instalar(entrada, &casa, &baixar).map_err(|e| anyhow!(e))?;
+            let pasta = zylos_mods::catalogo::instalar(entrada, &casa, true, &baixar)
+                .map_err(|e| anyhow!(e))?;
+            registrar_arquivos(&casa, &dono, &pasta)?;
             println!(
                 "Instalado em {}. Ele só roda depois que você aprovar: `zylos-cli mods aprovar {}`.",
                 pasta.display(),
                 pasta.display()
             );
+        }
+        AcaoMods::Desinstalar { nome } => {
+            if nome.is_empty() || nome.contains('/') || nome.contains('\\') || nome.contains("..") {
+                bail!("nome de mod inválido: {nome}");
+            }
+            let relatorio = desinstalar(&casa, &nome)?;
+            println!(
+                "Desinstalado: {} arquivo(s) apagado(s).",
+                relatorio.apagados.len()
+            );
+            for aviso in &relatorio.avisos {
+                println!("aviso: {aviso}");
+            }
         }
         AcaoMods::ModoSeguro { acao } => {
             let arquivo = casa.join("mods-modo-seguro");
@@ -746,6 +834,57 @@ pub fn rodar(a: ArgsMods) -> Result<()> {
     Ok(())
 }
 
+/// O dono do mod `nome` no manifesto de arquivos.
+fn dono_do_mod(nome: &str) -> String {
+    format!("mod:{nome}")
+}
+
+/// Lê os arquivos da pasta instalada e registra com `donos::instalar`.
+fn registrar_arquivos(casa: &Path, dono: &str, pasta: &Path) -> Result<()> {
+    let mut arquivos: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut pilha = vec![pasta.to_path_buf()];
+    while let Some(dir) = pilha.pop() {
+        let mut entradas: Vec<_> = std::fs::read_dir(&dir)
+            .map_err(|e| anyhow!("lendo {}: {e}", dir.display()))?
+            .collect::<std::io::Result<Vec<_>>>()?;
+        entradas.sort_by_key(|e| e.file_name());
+        for entrada in entradas {
+            let tipo = entrada.file_type().map_err(|e| anyhow!(e))?;
+            let caminho = entrada.path();
+            if tipo.is_dir() {
+                pilha.push(caminho);
+            } else if tipo.is_file() {
+                let relativo = caminho
+                    .strip_prefix(casa)
+                    .map_err(|e| anyhow!(e))?
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                let conteudo = std::fs::read(&caminho).map_err(|e| anyhow!(e))?;
+                arquivos.push((relativo, conteudo));
+            }
+        }
+    }
+    zylos_pensar::donos::instalar(casa, dono, &arquivos).map_err(|e| anyhow!(e))?;
+    Ok(())
+}
+
+/// Desinstala o mod: retira o dono do manifesto e revoga a aprovação.
+fn desinstalar(casa: &Path, nome: &str) -> Result<zylos_pensar::donos::Relatorio> {
+    let relatorio =
+        zylos_pensar::donos::desinstalar(casa, &dono_do_mod(nome)).map_err(|e| anyhow!(e))?;
+    if relatorio.apagados.is_empty() && relatorio.avisos.is_empty() {
+        bail!(
+            "o zylos não tem registro dos arquivos do mod {nome}; a pasta pode ser apagada à mão"
+        );
+    }
+    let arquivo_ap = casa.join(ARQUIVO_APROVACOES);
+    let mut aprovacoes = Aprovacoes::do_arquivo(&arquivo_ap);
+    aprovacoes
+        .revogar(nome)
+        .map_err(|e| anyhow!("os arquivos saíram, mas a aprovação ficou: {e}"))?;
+    Ok(relatorio)
+}
+
 #[cfg(test)]
 mod testes {
     use super::nome_nativo;
@@ -767,6 +906,21 @@ mod testes {
     #[test]
     fn nativo_inexistente_devolve_erro() {
         assert!(nome_nativo("nativo:nao_existe").is_err());
+    }
+
+    #[test]
+    fn registrar_e_desinstalar_deixa_o_editado() {
+        let d = tempfile::tempdir().unwrap();
+        let pasta = d.path().join("mods/clima");
+        std::fs::create_dir_all(&pasta).unwrap();
+        std::fs::write(pasta.join("a.md"), "v1").unwrap();
+        std::fs::write(pasta.join("b.md"), "v1").unwrap();
+        super::registrar_arquivos(d.path(), "mod:clima", &pasta).unwrap();
+        std::fs::write(pasta.join("b.md"), "meu").unwrap();
+        let r = super::desinstalar(d.path(), "clima").unwrap();
+        assert_eq!(r.apagados, vec!["mods/clima/a.md"]);
+        assert!(!pasta.join("a.md").exists());
+        assert_eq!(std::fs::read_to_string(pasta.join("b.md")).unwrap(), "meu");
     }
     use super::*;
     use std::path::PathBuf;
@@ -834,5 +988,45 @@ mod testes {
         assert!(texto.contains("Permissões pedidas:"));
         assert!(texto.contains("acesso a arquivos"));
         assert!(texto.contains("Aprovação: aprovado"));
+    }
+
+    /// Aceite de 23/12: pasta que não existe mostrava "Assinatura: ok" antes de falhar.
+    #[test]
+    fn sem_pacote_nada_aparece_como_conferido() {
+        let d = tempfile::tempdir().unwrap();
+        let texto = texto_validacao(&zylos_mods::validar_pasta(&d.path().join("nada"), d.path()));
+        // Só no fim da linha: o nome sorteado da pasta temporária pode ter "ok" no meio.
+        assert!(!texto.lines().any(|l| l.ends_with(" ok")), "{texto}");
+        assert!(texto.contains("não conferidos"), "{texto}");
+    }
+
+    #[test]
+    fn lista_mostra_por_que_o_mod_nao_entrou() {
+        let avisos = ["mod clima: sem assinatura".to_string()];
+        let texto = texto_lista(&[], &avisos, false, Path::new("/casa"));
+        assert!(!texto.contains("Nenhum mod instalado"), "{texto}");
+        assert!(texto.contains("- mod clima: sem assinatura"), "{texto}");
+    }
+
+    #[test]
+    fn mod_se_acha_pelo_nome_ou_pela_pasta() {
+        let d = tempfile::tempdir().unwrap();
+        let (casa, projeto) = (d.path().join("casa"), d.path().join("projeto"));
+        let da_casa = casa.join("mods").join("clima-de-teste");
+        std::fs::create_dir_all(&da_casa).unwrap();
+        let nome = Path::new("clima-de-teste");
+        assert_eq!(pasta_do_mod(&casa, Some(&projeto), nome).unwrap(), da_casa);
+        assert_eq!(pasta_do_mod(&casa, None, &da_casa).unwrap(), da_casa);
+
+        let do_projeto = projeto.join(".zylos").join("mods").join("clima-de-teste");
+        std::fs::create_dir_all(&do_projeto).unwrap();
+        assert_eq!(
+            pasta_do_mod(&casa, Some(&projeto), nome).unwrap(),
+            do_projeto
+        );
+
+        let erro = pasta_do_mod(&casa, None, Path::new("nao-ha")).unwrap_err();
+        assert!(erro.to_string().contains("casa"), "{erro}");
+        assert!(pasta_do_mod(&casa, None, Path::new("x/clima-de-teste")).is_err());
     }
 }

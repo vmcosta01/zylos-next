@@ -5,6 +5,7 @@
 # GET /api/v1/rotas/abas quais faltam; o cockpit esconde essas abas.
 tab-agents /api/v1/agents
 tab-tasks /api/v1/empresas
+tab-painel-dia /api/v1/painel-dia
 tab-memory /api/v1/memory/entries
 tab-goals /api/v1/goals
 tab-personalities /api/v1/personalities
@@ -42,10 +43,12 @@ tab-inbox /api/v1/aprovacoes
 tab-activity /api/v1/approvals/handled
 tab-execucoes /api/v1/execucoes
 tab-avaliacoes /api/v1/experimentos
+tab-peticoes /api/v1/peticoes
 tab-rastreios /api/v1/crawl
 tab-fluxos /api/v1/fluxos
 tab-grafos /api/v1/grafos
 tab-empresas /api/v1/empresas
+tab-caderno /api/v1/cerebro/paginas
 tab-documentos /api/v1/documentos/colecoes
 tab-tokens /api/v1/tokens
 tab-preferencias /api/v1/provedores

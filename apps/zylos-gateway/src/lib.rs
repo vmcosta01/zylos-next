@@ -7,10 +7,14 @@ pub mod acordar_api;
 pub mod agentes_arquivo;
 pub mod agents_api;
 pub mod agui_api;
+pub mod ajustes;
+pub mod ajustes_api;
+pub mod ambientes;
 pub mod analytics_api;
 pub mod api_auth;
 pub mod apis_api;
 pub mod approvals_api;
+pub mod aprendidos_api;
 pub mod assimilador_api;
 pub mod atalhos_pr;
 pub mod auditoria;
@@ -19,11 +23,22 @@ pub mod avaliacao_api;
 pub mod axiom_logging;
 pub mod backup;
 pub mod bots_api;
+pub mod busca_conversas;
+pub mod caderno_api;
+pub mod caderno_importar;
 pub mod caixa_aprovacoes;
 pub mod canais_api;
 pub mod canais_nativos;
 pub mod catalogo_operacoes;
 pub mod celular;
+pub(crate) mod cerebro_anotar;
+pub(crate) mod cerebro_arrumar;
+pub(crate) mod cerebro_busca;
+pub(crate) mod cerebro_clientes;
+pub mod cerebro_escrita;
+pub mod cerebro_esquecer;
+pub mod cerebro_ficha;
+pub mod cerebro_levar;
 pub mod channels_api;
 pub mod ci_api;
 pub mod ci_repair;
@@ -32,10 +47,13 @@ pub mod cofre_tenant;
 pub mod comandos_api;
 pub mod composio_api;
 pub mod computer_view_api;
+pub mod conectores_api;
 pub mod config;
+mod configuracao_api;
 pub mod contrato_api;
 pub mod coordenador;
 pub mod correcao_api;
+pub mod correcoes_chat;
 pub mod cotas;
 pub mod crawl_api;
 pub mod crawl_perfis;
@@ -45,6 +63,7 @@ pub mod decisor_sombra;
 pub mod desembaracar;
 pub mod desempenho_api;
 pub mod documentos_api;
+pub mod editor;
 pub mod empresas_api;
 pub mod encerramento;
 pub mod erros_contrato;
@@ -53,14 +72,17 @@ pub mod eventos_painel;
 pub mod evidence_api;
 pub mod evolucao_api;
 pub mod execucoes_api;
+pub mod extensao;
 pub mod failures_api;
 pub mod federation_api;
 pub mod ferramentas_api;
 pub mod ferramentas_integracoes;
 pub mod files_api;
+mod filtro_eventos;
 pub mod fluxos;
 pub mod fluxos_api;
 pub mod fundo_api;
+pub mod furtivo_api;
 pub mod ganchos_api;
 pub mod gatilhos_api;
 pub mod gatilhos_evento;
@@ -76,9 +98,13 @@ pub mod instantaneos_api;
 pub mod integrations_api;
 pub mod intencao;
 pub mod interruptores;
+pub mod julgamento_api;
+pub mod limpeza_memoria;
+pub mod linhagem_nos;
 pub mod link_assinado;
 pub mod livro;
 pub mod local_guard;
+pub mod logins_dos_bots;
 pub mod manifesto_api;
 pub mod mcp_perguntas;
 pub mod mcp_projetos;
@@ -86,34 +112,50 @@ pub mod mcp_prompts;
 pub mod mcp_servidor_api;
 pub mod memory_api;
 pub mod meu_mes;
+pub mod midia_api;
 pub mod modelo_local_api;
 pub mod modelos_api;
 pub mod mods_api;
+pub mod moldura_app;
 pub mod nao_lidas;
 pub mod notification_router;
 pub mod oauth_mcp;
 pub mod operacoes;
 pub mod orchestrate_api;
 pub mod otimizacoes_api;
+mod padroes;
+pub mod painel_dia_api;
 pub mod password_masking;
 pub mod personalities_api;
 pub mod phase2_integration;
+pub mod pje_api;
 pub mod planilhas_api;
 pub mod planos_api;
 pub mod podar_testes;
+pub mod pontes;
 pub mod porta_github;
 pub mod precos;
 pub mod presenca;
+mod proibidos;
+pub mod projeto_agenda;
+mod projeto_novo;
 pub mod projetos_api;
+pub mod promocao_nucleo;
+pub mod protocolos_api;
 pub mod prs_api;
 pub mod prs_investigador;
 pub mod quadros_api;
 pub mod rastro_api;
 pub mod rate_limit;
 pub mod reactions_api;
+mod recuperacao_fonte;
+pub mod recursos;
+pub mod recursos_api;
 pub mod relay_api;
 pub mod remote_input;
+pub mod resumo_manha;
 pub mod revisao;
+pub mod robos;
 pub mod rotas_abas;
 pub mod sala_agenda;
 /// F49.4: sala de reunião (criar sala, convites, WebSocket de sinalização).
@@ -138,6 +180,7 @@ pub mod skills_api;
 pub mod soar_api;
 pub mod spaces_api;
 pub mod subagents_api;
+mod telas_api;
 pub mod telemetria_api;
 pub mod tempo_constante;
 pub mod terminais_api;
@@ -145,6 +188,7 @@ pub mod threads_api;
 pub mod token_processo;
 pub mod tokens_pessoais;
 pub mod trajetorias_api;
+pub mod tus_api;
 pub mod vinculos;
 pub mod visitante_api;
 pub mod webrtc_relay;
@@ -238,13 +282,6 @@ fn arquivo_do_banco(url: &str) -> &str {
     caminho.split('?').next().unwrap_or(caminho)
 }
 
-/// Abre o grafo de memória a partir da URL de `ZYLOS_MEMORY_DB` (ou do padrão da pasta de dados).
-fn abrir_grafo_de_memoria(
-    url: &str,
-) -> zylos_memory_system::Result<zylos_memory_system::ContextGraph> {
-    zylos_memory_system::ContextGraph::open(arquivo_do_banco(url))
-}
-
 /// Span de cada requisição HTTP para o log: método e CAMINHO, nunca a query string. Nos WebSockets o
 /// navegador manda o JWT em `?access_token=`, e o span padrão do `tower-http` gravaria a URL inteira.
 pub fn span_sem_query<B>(req: &axum::http::Request<B>) -> tracing::Span {
@@ -272,17 +309,22 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
     build_roteadores(state, handles).principal
 }
 
-/// Os dois roteadores do gateway, com os mesmos estados por dentro (F29).
+/// Os roteadores do gateway, com os mesmos estados por dentro (F29).
 pub struct Roteadores {
     /// Porta principal: por fora, `local_guard::so_desta_maquina`.
     pub principal: Router,
     /// Porta do celular: as mesmas rotas, com `celular::acesso::so_celular` por fora.
     pub celular: Router,
+    /// Porta da extensão do navegador: as mesmas rotas, com `extensao::acesso::so_extensao`
+    /// por fora.
+    pub extensao: Router,
+    /// O que a pessoa decidiu sobre a extensão (o `main` abre a porta com ele).
+    pub extensao_estado: extensao::estado::ExtensaoState,
     /// Pareamento compartilhado (o `main` põe os dados do QR quando liga a porta).
     pub relay: relay_api::RelayState,
 }
 
-/// Monta a porta principal e a do celular sobre o mesmo roteador.
+/// Monta a porta principal, a do celular e a da extensão sobre o mesmo roteador.
 pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
     // Sub-routers that consume their own state internally return Router<()>
     let cockpit = create_cockpit_router(state.event_bus.clone());
@@ -315,7 +357,11 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
             .with_aprovacoes(approval_sqlite_store.clone()),
     );
     // Pausas do agente aparecem na caixa de aprovações (e decidir lá destrava a execução).
-    let ponte_aprovacoes = caixa_aprovacoes::Ponte::nova(approval_sqlite_store.clone());
+    let avisos_aprovacoes = caixa_aprovacoes::Avisos::novo(state.event_bus.clone());
+    let ponte_aprovacoes = caixa_aprovacoes::Ponte::com_avisos(
+        approval_sqlite_store.clone(),
+        avisos_aprovacoes.clone(),
+    );
     let approval_sqlite_store_skills = approval_sqlite_store.clone();
     // F18.8: saúde detalhada (só quem administra a instalação).
     let saude_detalhada = saude::rotas(approval_sqlite_store.clone());
@@ -353,7 +399,7 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
             .await
         })
     });
-    let spaces = spaces_api::create_spaces_router(spaces_store);
+    let spaces = spaces_api::create_spaces_router(spaces_store.clone());
     // Falhas de agentes: o gravador assina o barramento e guarda o que virou toast (`ZYLOS_FAILURES_DB`).
     let failures_store = tokio::task::block_in_place(|| {
         tokio::runtime::Handle::current().block_on(async {
@@ -381,13 +427,16 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
     // Registro de contratos de skills: pasta `ZYLOS_SKILLS_DIR` (padrão `data/skills`).
     // F33: o assimilador pede aprovação na mesma caixa para instalar plugins portados.
     let skills_registry = skills_api::create_skills_router(
-        skills_api::SkillsState::do_ambiente().com_aprovacoes(approval_sqlite_store_skills),
+        skills_api::SkillsState::do_ambiente()
+            .com_aprovacoes(approval_sqlite_store_skills)
+            .com_avisos(avisos_aprovacoes),
     );
     // Federação: nós de `ZYLOS_FEDERATION_PEERS`, sondados pelo health de cada um.
     let federation =
         federation_api::create_federation_router(federation_api::FederationState::do_ambiente());
     // Arquivos do cockpit: pasta `ZYLOS_FILES_DIR` (padrão `data/files`).
     let files = files_api::create_files_router(files_api::FilesState::do_ambiente());
+    let tus = tus_api::create_tus_router(files_api::FilesState::do_ambiente());
     // F16: `/events`, `/ws` e o catálogo de skills do zylos-live-comm, com as travas.
     let sse = rotas_do_barramento(state.event_bus.clone(), state.skills_state.clone());
     let orchestrate = orchestrate_api::create_orchestrate_router().with_state(state.clone());
@@ -410,12 +459,62 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
         Some(state.event_bus.clone()),
         precos::Precos::do_ambiente(),
     );
+    // F87: extensão do navegador, com porta própria.
+    let extensao_estado = extensao::estado::ExtensaoState::carregar(dados::caminho("extensao"));
+    let logins_dos_bots = logins_dos_bots::rotas(logins_dos_bots::Estado {
+        logins: zylos_ferramentas::navegador::logins::Logins::do_ambiente(&bots_api::ambiente),
+        pasta_bots: zylos_pensar::Config::do_ambiente().pasta_bots,
+        extensao: extensao_estado.clone(),
+        copias: Default::default(),
+    });
     // F1: o agente com ferramentas (POST /bots/:nome/executar, /execucoes).
+    ambientes::preparar();
     let mut registro = zylos_ferramentas::Registro::padrao_do_ambiente(&bots_api::ambiente);
-    if let Err(e) = registro.registrar(zylos_rastreador::Rastrear::novo(
+    if let Err(e) = registro.registrar(zylos_rastreador::Rastrear::do_ambiente(&bots_api::ambiente))
+    {
+        tracing::warn!(erro = %e, "web.rastrear recusada");
+    }
+    // 75.15: uma página pela API oficial do site.
+    if let Err(e) = registro.registrar(zylos_rastreador::ExtrairSite::novo(
         zylos_ferramentas::web::OpcoesWeb::do_ambiente(&bots_api::ambiente),
     )) {
-        tracing::warn!(erro = %e, "web.rastrear recusada");
+        tracing::warn!(erro = %e, "web.extrair recusada");
+    }
+    // F34.6: aprender a consultar um site que não tem API.
+    for f in zylos_rastreador::ferramenta_aprender::do_ambiente(&bots_api::ambiente) {
+        if let Err(e) = registro.registrar_arc(f) {
+            tracing::warn!(erro = %e, "ferramenta de aprender sites recusada");
+        }
+    }
+    // F39.98 a F39.103: copiar um site da própria pessoa, com prévia e comparação.
+    if let Err(e) = registro.registrar(zylos_rastreador::Clonar::novo(
+        zylos_ferramentas::web::OpcoesWeb::do_ambiente(&bots_api::ambiente),
+        zylos_ferramentas::navegador::Sessoes::do_ambiente(&bots_api::ambiente),
+        zylos_rastreador::clone_cache::pasta_do_ambiente(&bots_api::ambiente),
+    )) {
+        tracing::warn!(erro = %e, "web.clonar recusada");
+    }
+    // F83: ler, comparar, marcar e montar contratos em Word.
+    for f in zylos_minutas::ferramentas::do_ambiente(&bots_api::ambiente) {
+        if let Err(e) = registro.registrar_arc(f) {
+            tracing::warn!(erro = %e, "ferramenta de contrato recusada");
+        }
+    }
+    // F82.7: citações, prazo, prescrição, fichas, autos, caso e consultas aos tribunais.
+    for f in zylos_juridico_ferramentas::do_ambiente(&bots_api::ambiente) {
+        if let Err(e) = registro.registrar_arc(f) {
+            tracing::warn!(erro = %e, "ferramenta jurídica recusada");
+        }
+    }
+    // F73: pontes para programas sem API.
+    for f in pontes::ferramentas(
+        &zylos_pensar::casa_zylos(&bots_api::ambiente),
+        bots_api::ambiente("ZYLOS_COFRE_SENHA"),
+        handles.evidence.clone(),
+    ) {
+        if let Err(e) = registro.registrar_arc(f) {
+            tracing::warn!(erro = %e, "ferramenta de ponte recusada");
+        }
     }
     for f in ferramentas_integracoes::do_ambiente(&bots_api::ambiente) {
         if let Err(e) = registro.registrar_arc(f) {
@@ -436,10 +535,9 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
     // usamos `block_in_place` para não segurar o worker; em current_thread (testes padrão do
     // `#[tokio::test]`) `block_in_place` entra em pânico, então abrimos direto.
     let memoria_grafo = {
-        let path = crate::dados::sqlite_ou("ZYLOS_MEMORY_DB", "memoria.db");
-        criar_pasta_do_banco(&path);
-        let abrir = || match abrir_grafo_de_memoria(&path) {
-            Ok(g) => Some(Arc::new(g)),
+        let pasta = zylos_ferramentas::memoria::pasta_do_ambiente(&bots_api::ambiente);
+        let abrir = || match zylos_ferramentas::memoria::grafo_da_pasta(&pasta) {
+            Ok(g) => Some(g),
             Err(e) => {
                 tracing::warn!(
                     erro = %e,
@@ -462,6 +560,11 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
         .com_evolucao(evolucao.clone())
         // Toda execução (rotas, agendas, gatilhos) publica TaskCompleted no barramento ao fim.
         .com_event_bus(state.event_bus.clone());
+    // 72.7: a limpeza diária da memória e as rotas que devolvem o que ela apagou.
+    let limpeza_memoria = memoria_grafo.clone().map(|grafo| {
+        limpeza_memoria::ligar(grafo.clone());
+        limpeza_memoria::rotas(grafo)
+    });
     let estado_execucoes = match memoria_grafo {
         Some(grafo) => estado_execucoes.com_memoria_prompt(grafo, handles.personalities.clone()),
         None => estado_execucoes,
@@ -497,6 +600,9 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
     if apis > 0 {
         tracing::info!(apis, "APIs importadas ligadas");
     }
+    for aviso in execucoes_api::avisos_dos_ganchos(&estado_execucoes.cfg.pasta_bots) {
+        tracing::warn!("{aviso}");
+    }
     if let Ok(h) = tokio::runtime::Handle::try_current() {
         let e = estado_execucoes.clone();
         h.spawn(async move {
@@ -518,7 +624,7 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
     let hermes = hermes.layer(axum::Extension(estado_execucoes.clone()));
     // F33 33.5: o minerador de erros lê as execuções terminadas.
     let evolucao_rotas =
-        evolucao_api::router(evolucao).layer(axum::Extension(estado_execucoes.clone()));
+        evolucao_api::router(evolucao.clone()).layer(axum::Extension(estado_execucoes.clone()));
     // F7: rastreamentos que pararam no meio continuam.
     if tokio::runtime::Handle::try_current().is_ok() {
         let n = crawl_api::retomar(&estado_execucoes.areas);
@@ -529,7 +635,13 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
         fluxos_api::agendar(estado_execucoes.clone());
         // F34.12: gatilhos do projeto (.zylos/gatilhos.toml nas pastas aprovadas).
         gatilhos_api::ligar(estado_execucoes.clone());
-        desempenho_api::ligar();
+        let execucoes = Arc::downgrade(&estado_execucoes.execucoes);
+        desempenho_api::ligar(move |id| {
+            execucoes
+                .upgrade()
+                .and_then(|m| m.get(id).map(|x| x.value().clone()))
+                .is_some_and(|x| x.execucao.lock().is_ok_and(|e| !e.estado.terminou()))
+        });
         // Gatilhos por eventos internos do barramento (ZylosEvent).
         gatilhos_evento::iniciar(
             estado_execucoes.clone(),
@@ -542,6 +654,23 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
         canais_api::ligar(&estado_execucoes);
         // F25.1f: sandboxes vencidos e sobras de antes são apagados.
         sandboxes_api::ligar(&estado_execucoes);
+        // F34.23: ambientes por conversa: varre os contêineres e limpa as sobras.
+        ambientes::vigiar();
+        // F79.6: disco e memória do PC.
+        zylos_sandbox::recursos::vigiar(|m| {
+            use zylos_sandbox::recursos::Mudanca;
+            let texto = match m {
+                Mudanca::Baixou(faltas) => format!(
+                    "O computador está com pouco espaço: {}. Trabalho pesado novo vai esperar \
+                     até liberar. Não apaguei nada.",
+                    faltas.join("; ")
+                ),
+                Mudanca::Voltou => {
+                    "O computador voltou a ter espaço; o trabalho pesado segue.".to_string()
+                }
+            };
+            tokio::spawn(async move { canais_api::avisar(&texto).await });
+        });
         // F77.2: decisor em sombra (só com ZYLOS_DECISOR=sombra).
         decisor_sombra::ligar(&estado_execucoes);
     }
@@ -557,6 +686,40 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
         estado_execucoes.cliente.clone(),
         estado_execucoes.clone(),
     );
+    let threads = threads_api::ThreadsStore::from_env().expect("threads store");
+    // F79.9: a busca da pessoa em todas as conversas dela.
+    let busca = busca_conversas::BuscaConversas::from_env()
+        .expect("índice das conversas")
+        .com_sentido(zylos_rag::desta_maquina(&bots_api::ambiente));
+    let conversas =
+        busca_conversas::router(estado_execucoes.clone(), threads.clone(), busca.clone()).merge(
+            cerebro_busca::router(estado_execucoes.clone(), threads.clone(), busca.clone()),
+        );
+    let conversas = conversas.merge(cerebro_ficha::rotas(cerebro_ficha::Fichario {
+        execucoes: estado_execucoes.clone(),
+        threads: threads.clone(),
+        busca: busca.clone(),
+        casa: zylos_pensar::casa_zylos(&bots_api::ambiente),
+        ambiente: std::sync::Arc::new(bots_api::ambiente),
+    }));
+    let conversas = conversas.merge(cerebro_esquecer::rotas(cerebro_esquecer::Esquecedor {
+        st: estado_execucoes.clone(),
+        threads: threads.clone(),
+        busca,
+        dados: zylos_pensar::casa_zylos(&bots_api::ambiente),
+        memoria: zylos_ferramentas::memoria::pasta_do_ambiente(&bots_api::ambiente),
+    }));
+    let conversas = conversas.merge(limpeza_memoria.unwrap_or_default());
+    // F89.7: as páginas que se escrevem, quando a pessoa liga.
+    let escrita = cerebro_escrita::Escrita::novo(estado_execucoes.clone(), threads.clone());
+    tokio::spawn(cerebro_escrita::manter(escrita.clone()));
+    let conversas = conversas.merge(cerebro_escrita::rotas(escrita));
+    let importar_espacos = caderno_importar::rotas(caderno_importar::Importacao {
+        notas: handles.memory.clone(),
+        espacos: spaces_store,
+        cadernos: estado_execucoes.areas.cadernos.clone(),
+    });
+    let execucoes_da_extensao = estado_execucoes.clone();
     let execucoes = execucoes_api::create_execucoes_router(estado_execucoes);
 
     // Dedicated API routers with Send+Sync handles
@@ -743,6 +906,11 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
     );
     let analytics =
         analytics_api::create_analytics_router(analytics_api::AnalyticsHandle::from_env());
+    // 63.12: as regras com prova juntam as falhas que a evolução gravou das execuções.
+    let analytics = match &evolucao {
+        Some(evo) => analytics.layer(axum::Extension(evo.clone())),
+        None => analytics,
+    };
     let crdt_state = crdt_sync::CrdtSyncState::with_store_path(std::path::Path::new(
         &dados::caminho_ou("ZYLOS_CRDT_DB", "crdt.db"),
     ))
@@ -769,6 +937,13 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
     sala_guarda::ligar(salas.clone());
     let abas_que_faltam = rotas_abas::Faltam::default();
     let relay = relay_api::RelayState::from_env();
+    // As `mobile.*` alcançam os celulares pareados pelos canais abertos aqui.
+    zylos_ferramentas::mobile::remoto::instalar(Arc::new(
+        crate::celular::aparelhos::PonteCelular {
+            canais: relay.canais.clone(),
+            store: relay.store.clone(),
+        },
+    ));
     let rotas = Router::new()
         .merge(root_health)
         .merge(oauth)
@@ -791,6 +966,7 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
                 .merge(a2a)
                 .merge(goals)
                 .merge(memory)
+                .merge(importar_espacos)
                 .merge(personalities)
                 .merge(sentinel)
                 .merge(sentinel_runtime_routes)
@@ -812,11 +988,18 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
                 .merge(skills_registry)
                 .merge(federation)
                 .merge(files)
+                .merge(tus)
+                .merge(protocolos_api::rotas())
                 .merge(agents_api::create_agents_router(state.swarm.clone()))
                 .merge(subagents_api::create_subagents_router(state.swarm.clone()))
-                .merge(threads_api::create_threads_router(
-                    threads_api::ThreadsStore::from_env().expect("threads store"),
+                .merge(conversas)
+                .merge(threads_api::create_threads_router(threads))
+                .merge(extensao::rotas(
+                    extensao_estado.clone(),
+                    execucoes_da_extensao,
                 ))
+                // F32.14: os logins que a pessoa dá aos bots no navegador.
+                .merge(logins_dos_bots)
                 .merge(relay_api::create_relay_router(relay.clone()))
                 .merge(reactions_api::create_reactions_router(
                     reactions_api::ReactionsState::from_env(),
@@ -841,6 +1024,7 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
     }
     let _ = abas_que_faltam.set(faltam);
     let base = rotas
+        .merge(moldura_app::rotas())
         // F18.5: o cockpit na própria origem, quando há uma pasta com ele (reserva: só o que
         // nenhuma rota acima atende).
         .merge(
@@ -901,6 +1085,15 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
                     // F39.77: o cockpit manda a chave de operação em todo envio do chat;
                     // sem ela aqui, o preflight do app desktop (outra origem) barra o fetch.
                     HeaderName::from_static(operacoes::CABECALHO_CHAVE),
+                    // 34.17: o envio que continua de onde parou.
+                    HeaderName::from_static("tus-resumable"),
+                    HeaderName::from_static("upload-offset"),
+                    HeaderName::from_static("upload-length"),
+                    HeaderName::from_static("upload-metadata"),
+                ])
+                .expose_headers([
+                    axum::http::header::LOCATION,
+                    HeaderName::from_static("upload-offset"),
                 ]);
             if let Ok(origins_env) = std::env::var("ZYLOS_CORS_ORIGINS") {
                 let origins: Vec<_> = origins_env
@@ -933,10 +1126,15 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
             .layer(axum::middleware::from_fn(local_guard::so_desta_maquina)),
         // A do celular troca o `local_guard` pela própria trava (token de aparelho, lista de
         // rotas, sem `Origin`).
-        celular: base.layer(axum::middleware::from_fn_with_state(
+        celular: base.clone().layer(axum::middleware::from_fn_with_state(
             relay.clone(),
             celular::acesso::so_celular,
         )),
+        extensao: base.layer(axum::middleware::from_fn_with_state(
+            extensao_estado.clone(),
+            extensao::acesso::so_extensao,
+        )),
+        extensao_estado,
         relay,
     }
 }
@@ -961,50 +1159,11 @@ mod testes_de_log {
         }
     }
 
-    /// Regressão: `block_in_place` entra em pânico em runtime `current_thread` (padrão do
-    /// `#[tokio::test]`). A abertura do grafo de memória agora verifica o runtime flavor e
-    /// abre de forma síncrona direta nesse caso; este teste garante que essa parte não panica.
-    #[tokio::test]
-    async fn abertura_do_grafo_de_memoria_nao_panica_em_runtime_current_thread() {
-        let path = super::dados::sqlite_ou("ZYLOS_MEMORY_DB", "memoria_test_ct.db");
-        super::criar_pasta_do_banco(&path);
-        // Replica a lógica de `build_router`: em current_thread abre direto, senão
-        // `block_in_place`. Se a guarda for removida, este teste falha com panic.
-        let resultado = if tokio::runtime::Handle::current().runtime_flavor()
-            == tokio::runtime::RuntimeFlavor::CurrentThread
-        {
-            super::abrir_grafo_de_memoria(&path)
-        } else {
-            tokio::task::block_in_place(|| super::abrir_grafo_de_memoria(&path))
-        };
-        // O grafo pode falhar por disco/permissão, mas NÃO deve panicar.
-        let _ = resultado;
-        // Limpa o banco de teste.
-        let _ = std::fs::remove_file(path.trim_start_matches("sqlite:"));
-    }
-
-    /// Regressão: o grafo recebia a URL `sqlite:<arquivo>` do sqlx e o rusqlite tomava o
-    /// prefixo como parte do nome; no Windows (`sqlite:E:/...`) não abria nunca.
     #[test]
-    fn o_grafo_de_memoria_abre_a_partir_da_url_sqlite() {
-        let pasta = tempfile::tempdir().expect("pasta temporária");
-        let arquivo = pasta.path().join("memoria.db");
-        for url in [
-            format!("sqlite:{}", arquivo.display()),
-            format!("sqlite://{}?mode=rwc", arquivo.display()),
-        ] {
-            // No Linux o rusqlite abriria um arquivo chamado `sqlite:...`: o nome tem de bater.
-            assert_eq!(super::arquivo_do_banco(&url), arquivo.display().to_string());
-            assert!(
-                super::abrir_grafo_de_memoria(&url).is_ok(),
-                "o grafo devia abrir com {url}"
-            );
+    fn a_url_sqlite_vira_o_caminho_do_arquivo() {
+        for url in ["sqlite:/d/memoria.db", "sqlite:///d/memoria.db?mode=rwc"] {
+            assert_eq!(super::arquivo_do_banco(url), "/d/memoria.db");
         }
-        assert!(
-            arquivo.is_file(),
-            "o banco devia estar em {}",
-            arquivo.display()
-        );
         assert_eq!(super::arquivo_do_banco("data/x.db"), "data/x.db");
     }
 

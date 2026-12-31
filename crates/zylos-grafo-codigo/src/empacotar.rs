@@ -20,6 +20,18 @@ pub struct Candidato {
     pub nota: f64,
 }
 
+impl From<crate::ranking::SimboloRanqueado> for Candidato {
+    fn from(s: crate::ranking::SimboloRanqueado) -> Self {
+        Self {
+            nome: s.nome,
+            arquivo: s.arquivo,
+            linha: s.linha,
+            linha_fim: s.linha_fim,
+            nota: s.nota,
+        }
+    }
+}
+
 pub trait Fonte {
     fn linhas(&self, arquivo: &str) -> Option<Vec<String>>;
 }
@@ -116,6 +128,7 @@ pub fn marcador_omissao(arquivo: &str, de: usize, ate: usize) -> String {
     )
 }
 
+#[cfg(test)]
 pub fn resolver_marcador(texto: &str) -> Vec<(String, usize, usize)> {
     let mut resultados = Vec::new();
     let mut restante = texto;
@@ -147,7 +160,7 @@ pub fn resolver_marcador(texto: &str) -> Vec<(String, usize, usize)> {
 }
 
 pub fn tokens(t: &str) -> usize {
-    t.chars().count().div_ceil(4)
+    zylos_tokens::estimar(t)
 }
 
 pub fn empacotar(cands: &[Candidato], fonte: &dyn Fonte, orcamento_tokens: usize) -> Pacote {

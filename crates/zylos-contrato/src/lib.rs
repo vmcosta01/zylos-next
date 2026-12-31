@@ -15,6 +15,44 @@ pub mod crdt {
 }
 
 pub mod erros;
+pub mod robo;
+
+/// Projetos.
+pub mod projetos {
+    /// O nome (id) de um projeto a partir do título que a pessoa digitou: minúsculas, sem os
+    /// acentos do português, e o resto vira um só `-`; até 40 caracteres. Vazio quando o
+    /// título não tem letra nem número.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use zylos_contrato::projetos::nome_de_projeto;
+    /// assert_eq!(nome_de_projeto("AÇÃO de Cobrança (2026)"), "acao-de-cobranca-2026");
+    /// assert_eq!(nome_de_projeto("!!!"), "");
+    /// ```
+    pub fn nome_de_projeto(titulo: &str) -> String {
+        const MAX: usize = 40;
+        let mut nome = String::new();
+        for c in titulo.to_lowercase().chars() {
+            let c = match c {
+                'á' | 'à' | 'â' | 'ã' => 'a',
+                'é' | 'ê' => 'e',
+                'í' => 'i',
+                'ó' | 'ô' | 'õ' => 'o',
+                'ú' | 'ü' => 'u',
+                'ç' => 'c',
+                _ => c,
+            };
+            if c.is_ascii_alphanumeric() {
+                nome.push(c);
+            } else if !nome.is_empty() && !nome.ends_with('-') {
+                nome.push('-');
+            }
+        }
+        nome.truncate(MAX);
+        nome.trim_end_matches('-').to_string()
+    }
+}
 
 /// Aprovações (HITL).
 pub mod aprovacoes {
@@ -59,6 +97,12 @@ pub mod historico {
     pub const PAPEL_USUARIO: &str = "usuario";
     /// `papel` de uma resposta do bot.
     pub const PAPEL_ASSISTENTE: &str = "assistente";
+    /// Quantas mensagens o gateway aceita num pedido.
+    pub const MAX_TURNOS: usize = 100;
+    /// Caracteres por mensagem.
+    pub const MAX_TEXTO: usize = 40_000;
+    /// Caracteres somando todas as mensagens.
+    pub const MAX_TOTAL: usize = 400_000;
 }
 
 /// Arquivos que a instalação, o daemon e a CLI combinam (F57.4).

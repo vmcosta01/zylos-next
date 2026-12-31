@@ -49,12 +49,13 @@ pub fn tirar_comentarios(texto: &str) -> String {
                     antes = c;
                 }
             }
-            (',', _) => {
-                // Vírgula final: a próxima coisa que não é espaço fecha o bloco.
-                let proxima = cs.clone().find(|c| !c.is_whitespace());
-                if !matches!(proxima, Some('}' | ']')) {
-                    sem.push(c);
+            ('}' | ']', _) => {
+                // Vírgula final: os comentários entre ela e o fecho já saíram de `sem`.
+                let fim = sem.trim_end().len();
+                if sem[..fim].ends_with(',') {
+                    sem.remove(fim - 1);
                 }
+                sem.push(c);
             }
             _ => sem.push(c),
         }
@@ -104,16 +105,19 @@ fn entradas_zylos(cliente: Cliente, texto: &str) -> Result<Vec<(String, Option<S
         .collect())
 }
 
-/// Configs dos clientes MCP que existem nesta máquina.
+/// Configs dos clientes MCP que existem nesta máquina, com o texto ou por que não abriu.
 fn configs(
     ambiente: &dyn Fn(&str) -> Option<String>,
     pasta_atual: &Path,
-) -> Vec<(Cliente, PathBuf, String)> {
+) -> Vec<(Cliente, PathBuf, Result<String, String>)> {
     Cliente::value_variants()
         .iter()
         .filter_map(|&c| {
             let p = arquivo(c, ambiente, pasta_atual).ok()?;
-            let texto = std::fs::read_to_string(&p).ok()?;
+            let texto = match std::fs::read_to_string(&p) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+                r => r.map_err(|e| format!("não deu para abrir: {e}")),
+            };
             Some((c, p, texto))
         })
         .collect()
@@ -146,7 +150,7 @@ pub fn restos(
         })
     };
     for (cliente, caminho, texto) in configs(ambiente, pasta_atual) {
-        match entradas_zylos(cliente, &texto) {
+        match texto.and_then(|t| entradas_zylos(cliente, &t)) {
             Err(motivo) => achar(&caminho, motivo, false),
             Ok(entradas) => {
                 for (nome, cmd) in entradas {
@@ -262,9 +266,14 @@ pub struct Plano {
     pub parar_daemon: bool,
     /// (cliente, arquivo de config, entradas do zylos)
     pub entradas_mcp: Vec<(String, PathBuf, Vec<String>)>,
+    /// (cliente, arquivo, motivo) das configs que podem ter o zylos e não deu para ler.
+    pub nao_lidas: Vec<(String, PathBuf, String)>,
     pub apagar_pasta: Option<PathBuf>,
     /// Por que a pasta de dados fica.
     pub pasta_mantida: Option<String>,
+    /// Com `--sem-copia`, a pasta é apagada de verdade; sem ele, é renomeada para
+    /// `<pasta>.apagada-<AAAAMMDD-HHMMSS>`.
+    pub sem_copia: bool,
 }
 
 fn comando_do_zylos(cmd: &str) -> bool {
@@ -284,20 +293,29 @@ pub fn planejar(
     pasta_atual: &Path,
     dados: &Path,
     apagar_dados: bool,
+    sem_copia: bool,
 ) -> Plano {
-    let entradas_mcp = configs(ambiente, pasta_atual)
-        .into_iter()
-        .filter_map(|(c, p, texto)| {
-            // Só as que o `mcp inscrever` gravaria: comando é um programa do zylos.
-            let nomes: Vec<String> = entradas_zylos(c, &texto)
-                .ok()?
-                .into_iter()
-                .filter(|(_, cmd)| cmd.as_deref().is_some_and(comando_do_zylos))
-                .map(|(n, _)| n)
-                .collect();
-            (!nomes.is_empty()).then(|| (nome_cliente(c), p, nomes))
-        })
-        .collect();
+    let mut entradas_mcp = Vec::new();
+    let mut nao_lidas = Vec::new();
+    for (c, p, texto) in configs(ambiente, pasta_atual) {
+        // Arquivo quebrado que nem cita o zylos não tem entrada para tirar.
+        let cita = texto.as_ref().map_or(true, |t| t.contains("zylos"));
+        match texto.and_then(|t| entradas_zylos(c, &t)) {
+            Ok(entradas) => {
+                // Só as que o `mcp inscrever` gravaria: comando é um programa do zylos.
+                let nomes: Vec<String> = entradas
+                    .into_iter()
+                    .filter(|(_, cmd)| cmd.as_deref().is_some_and(comando_do_zylos))
+                    .map(|(n, _)| n)
+                    .collect();
+                if !nomes.is_empty() {
+                    entradas_mcp.push((nome_cliente(c), p, nomes));
+                }
+            }
+            Err(motivo) if cita => nao_lidas.push((nome_cliente(c), p, motivo)),
+            Err(_) => {}
+        }
+    }
     let (apagar_pasta, pasta_mantida) = match (apagar_dados, dados.exists()) {
         (_, false) => (None, None),
         (false, true) => (None, Some("use --apagar-dados para apagar".into())),
@@ -309,8 +327,10 @@ pub fn planejar(
     Plano {
         parar_daemon: dados.exists(),
         entradas_mcp,
+        nao_lidas,
         apagar_pasta,
         pasta_mantida,
+        sem_copia,
     }
 }
 
@@ -326,12 +346,41 @@ fn formatar_plano(p: &Plano) -> String {
             arquivo.display()
         ));
     }
+    for (cliente, arquivo, motivo) in &p.nao_lidas {
+        s.push_str(&format!(
+            "  [atenção] {cliente} ({}): {motivo}; se o zylos estiver lá, tire à mão\n",
+            arquivo.display()
+        ));
+    }
     match (&p.apagar_pasta, &p.pasta_mantida) {
-        (Some(pasta), _) => s.push_str(&format!("  apagar {}\n", pasta.display())),
+        (Some(pasta), _) if p.sem_copia => {
+            s.push_str(&format!("  apagar {} de vez, sem cópia\n", pasta.display()));
+        }
+        (Some(pasta), _) => s.push_str(&format!(
+            "  guardar {} em {}.apagada-<AAAAMMDD-HHMMSS> (pode apagar à mão depois)\n",
+            pasta.display(),
+            pasta.display()
+        )),
         (None, Some(motivo)) => s.push_str(&format!("  a pasta de dados fica: {motivo}\n")),
         (None, None) => {}
     }
     s
+}
+
+/// Tira a pasta de dados: renomeia para o irmão `<pasta>.apagada-<AAAAMMDD-HHMMSS>` e
+/// devolve o novo caminho, ou apaga de verdade se `sem_copia`.
+fn tirar_pasta(pasta: &Path, sem_copia: bool) -> std::io::Result<Option<PathBuf>> {
+    if sem_copia {
+        std::fs::remove_dir_all(pasta)?;
+        return Ok(None);
+    }
+    let guardada = PathBuf::from(format!(
+        "{}.apagada-{}",
+        pasta.display(),
+        chrono::Utc::now().format("%Y%m%d-%H%M%S")
+    ));
+    std::fs::rename(pasta, &guardada)?;
+    Ok(Some(guardada))
 }
 
 /// Espera até `prazo` o anúncio do gateway sumir (o daemon apaga ao sair).
@@ -346,11 +395,11 @@ fn esperar_sumir(anuncio: &Path, prazo: Duration) -> bool {
     true
 }
 
-pub async fn desinstalar(sim: bool, apagar_dados: bool, json: bool) -> Result<()> {
+pub async fn desinstalar(sim: bool, apagar_dados: bool, sem_copia: bool, json: bool) -> Result<()> {
     let ambiente = |k: &str| std::env::var(k).ok();
     let pasta_atual = std::env::current_dir()?;
     let dados = zylos_pensar::casa_zylos(&ambiente);
-    let plano = planejar(&ambiente, &pasta_atual, &dados, apagar_dados);
+    let plano = planejar(&ambiente, &pasta_atual, &dados, apagar_dados, sem_copia);
     if json {
         println!("{}", serde_json::to_string_pretty(&plano)?);
     } else {
@@ -374,6 +423,11 @@ pub async fn desinstalar(sim: bool, apagar_dados: bool, json: bool) -> Result<()
         }
         println!("daemon desligado");
     }
+    let mut ficaram: Vec<String> = plano
+        .nao_lidas
+        .iter()
+        .map(|(_, arq, _)| arq.display().to_string())
+        .collect();
     for (nome_c, arq, nomes) in &plano.entradas_mcp {
         let Some(&cliente) = Cliente::value_variants()
             .iter()
@@ -388,6 +442,7 @@ pub async fn desinstalar(sim: bool, apagar_dados: bool, json: bool) -> Result<()
                     "[aviso] não deu para tirar {nome} de {}: {e}",
                     arq.display()
                 );
+                ficaram.push(arq.display().to_string());
             }
         }
     }
@@ -409,8 +464,13 @@ pub async fn desinstalar(sim: bool, apagar_dados: bool, json: bool) -> Result<()
     if let Some(pasta) = &plano.apagar_pasta {
         // Confere de novo: entre o plano e agora a pasta pode ter mudado.
         pasta_e_do_zylos(pasta, &ambiente).map_err(anyhow::Error::msg)?;
-        std::fs::remove_dir_all(pasta)?;
-        println!("apagada {}", pasta.display());
+        match tirar_pasta(pasta, plano.sem_copia)? {
+            Some(guardada) => println!(
+                "pasta guardada em {} (pode apagar à mão)",
+                guardada.display()
+            ),
+            None => println!("apagada {}", pasta.display()),
+        }
     }
     print!(
         "{}",
@@ -421,6 +481,12 @@ pub async fn desinstalar(sim: bool, apagar_dados: bool, json: bool) -> Result<()
             &|p| p.exists(),
             &pid_vivo
         ))
+    );
+    ficaram.dedup();
+    anyhow::ensure!(
+        ficaram.is_empty(),
+        "a desinstalação não terminou: o zylos pode continuar em {}. Tire a entrada à mão",
+        ficaram.join(", ")
     );
     Ok(())
 }
@@ -445,6 +511,66 @@ mod testes {
             tirar_comentarios(r#"{"a":"x\"//,}"}"#),
             r#"{"a":"x\"//,}"}"#
         );
+        // Defeito 214: comentário entre a vírgula final e o fecho.
+        for t in [
+            "{\"a\": [1, /* x */ ], /* y */\n}",
+            "{\"a\": [1, // x\n], // y\n /* z */ }",
+        ] {
+            let v: Value = serde_json::from_str(&tirar_comentarios(t)).unwrap();
+            assert_eq!(v, serde_json::json!({"a": [1]}), "{t}");
+        }
+    }
+
+    #[test]
+    fn tira_o_zylos_com_virgula_final_e_comentario() {
+        // Defeito 214: o arquivo era dado como ilegível e o zylos ficava lá.
+        let tmp = TempDir::new().unwrap();
+        let cfg = tmp.path().join(".cursor/mcp.json");
+        fs::create_dir_all(cfg.parent().unwrap()).unwrap();
+        fs::write(
+            &cfg,
+            "{\n  \"mcpServers\": {\n    \"meu\": {\"command\": \"y\"},\n    \"zylos\": {\"command\": \"/bin/zylos-cli\"}, /* fim */\n  }, /* outro */\n}\n",
+        )
+        .unwrap();
+        let p = planejar(
+            &casa(&tmp),
+            tmp.path(),
+            &tmp.path().join("nada"),
+            false,
+            false,
+        );
+        assert!(p.nao_lidas.is_empty(), "{p:?}");
+        assert_eq!(p.entradas_mcp[0].2, ["zylos"]);
+        crate::mcp_inscrever::inscrever(Cliente::Cursor, None, true, Some(cfg.clone())).unwrap();
+        let depois = fs::read_to_string(&cfg).unwrap();
+        assert!(entradas_zylos(Cliente::Cursor, &depois).unwrap().is_empty());
+        assert!(
+            !depois.contains("zylos-cli") && depois.contains("\"meu\""),
+            "{depois}"
+        );
+    }
+
+    #[test]
+    fn config_quebrada_que_cita_o_zylos_entra_no_plano() {
+        let tmp = TempDir::new().unwrap();
+        let cfg = tmp.path().join(".cursor/mcp.json");
+        fs::create_dir_all(cfg.parent().unwrap()).unwrap();
+        let plano = |texto: &[u8]| {
+            fs::write(&cfg, texto).unwrap();
+            planejar(
+                &casa(&tmp),
+                tmp.path(),
+                &tmp.path().join("nada"),
+                false,
+                false,
+            )
+        };
+        let p = plano(b"{\"mcpServers\": {\"zylos\": ");
+        assert_eq!(p.nao_lidas.len(), 1, "{p:?}");
+        assert!(formatar_plano(&p).contains("[atenção] cursor"));
+        // Nem é texto: não dá para saber, então avisa.
+        assert_eq!(plano(b"\xff\xfe").nao_lidas.len(), 1);
+        assert!(plano(b"{\"mcpServers\": ").nao_lidas.is_empty());
     }
 
     #[test]
@@ -537,7 +663,7 @@ mod testes {
         let dados = tmp.path().join(".zylos");
         fs::create_dir_all(&dados).unwrap();
         fs::write(dados.join(SENTINELA_PASTA), "").unwrap();
-        let p = planejar(&casa(&tmp), tmp.path(), &dados, true);
+        let p = planejar(&casa(&tmp), tmp.path(), &dados, true, false);
         assert_eq!(p.entradas_mcp.len(), 1);
         assert_eq!(p.entradas_mcp[0].0, "cursor");
         assert_eq!(p.entradas_mcp[0].2, ["zylos", "zylos-b1"]);
@@ -548,11 +674,24 @@ mod testes {
             "ZYLOS_DADOS" => Some(dados.display().to_string()),
             _ => None,
         };
-        let p = planejar(&var, tmp.path(), &dados, true);
+        let p = planejar(&var, tmp.path(), &dados, true, false);
         assert!(p.apagar_pasta.is_none());
         assert!(p.pasta_mantida.unwrap().contains("ZYLOS_DADOS"));
-        let p = planejar(&casa(&tmp), tmp.path(), &dados, false);
+        let p = planejar(&casa(&tmp), tmp.path(), &dados, false, false);
         assert!(p.pasta_mantida.unwrap().contains("--apagar-dados"));
+    }
+
+    #[test]
+    fn a_pasta_de_dados_e_guardada_ao_lado_salvo_com_sem_copia() {
+        let tmp = TempDir::new().unwrap();
+        let dados = tmp.path().join(".zylos");
+        fs::create_dir_all(&dados).unwrap();
+        fs::write(dados.join("a.db"), "dados").unwrap();
+        let guardada = tirar_pasta(&dados, false).unwrap().unwrap();
+        assert!(!dados.exists());
+        assert_eq!(fs::read_to_string(guardada.join("a.db")).unwrap(), "dados");
+        assert_eq!(tirar_pasta(&guardada, true).unwrap(), None);
+        assert!(!guardada.exists());
     }
 
     #[test]
@@ -569,5 +708,58 @@ mod testes {
         let depois = fs::read_to_string(&cfg).unwrap();
         assert!(depois.contains("// meu comentário") && depois.contains("\"meu\""));
         assert!(entradas_zylos(Cliente::Cursor, &depois).unwrap().is_empty());
+    }
+
+    // F39.55: a desinstalação tira só a entrada do zylos, em todo cliente.
+    // Cada caso: arquivo com comentário (onde o formato aceita), outro servidor
+    // MCP e uma preferência da pessoa; inscreve o zylos, desinstala e confere
+    // que só a entrada do zylos sumiu.
+    #[test]
+    fn desinstalar_tira_so_o_zylos_em_todos_os_clientes() {
+        // (cliente, chave onde ficam os servidores)
+        let casos = [
+            (Cliente::ClaudeCode, "mcpServers"),
+            (Cliente::ClaudeDesktop, "mcpServers"),
+            (Cliente::Cursor, "mcpServers"),
+            (Cliente::Vscode, "servers"),
+            (Cliente::Zed, "context_servers"),
+        ];
+        for (cliente, raiz) in casos {
+            let tmp = TempDir::new().unwrap();
+            let cfg = tmp.path().join("config.json");
+            let original = format!(
+                "{{\n  // minha preferência\n  \"tema\": \"meu-valor\",\n  \"{raiz}\": {{\n    \"meu-servidor\": {{\"command\": \"meu-bin\"}}\n  }}\n}}\n"
+            );
+            fs::write(&cfg, &original).unwrap();
+
+            crate::mcp_inscrever::inscrever(cliente, None, false, Some(cfg.clone())).unwrap();
+            let inscrito = fs::read_to_string(&cfg).unwrap();
+            assert!(inscrito.contains("\"zylos\""), "{cliente:?}: {inscrito}");
+
+            crate::mcp_inscrever::inscrever(cliente, None, true, Some(cfg.clone())).unwrap();
+            let depois = fs::read_to_string(&cfg).unwrap();
+            assert!(!depois.contains("\"zylos\""), "{cliente:?}: {depois}");
+            assert!(depois.contains("\"meu-servidor\""), "{cliente:?}: {depois}");
+            assert!(depois.contains("\"meu-valor\""), "{cliente:?}: {depois}");
+            assert!(
+                depois.contains("// minha preferência"),
+                "{cliente:?}: {depois}"
+            );
+            assert!(
+                entradas_zylos(cliente, &depois).unwrap().is_empty(),
+                "{cliente:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn desinstalar_sem_zylos_deixa_o_arquivo_byte_a_byte() {
+        // F39.55: arquivo que nunca teve o zylos não muda nem um byte.
+        let tmp = TempDir::new().unwrap();
+        let cfg = tmp.path().join("mcp.json");
+        let original = "{\n // meu comentário\n \"mcpServers\": {\n \"meu\": {\"command\": \"y\"}\n },\n \"tema\": \"meu-valor\"\n}\n";
+        fs::write(&cfg, original).unwrap();
+        crate::mcp_inscrever::inscrever(Cliente::Cursor, None, true, Some(cfg.clone())).unwrap();
+        assert_eq!(fs::read(&cfg).unwrap(), original.as_bytes());
     }
 }

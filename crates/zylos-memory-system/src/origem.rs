@@ -57,8 +57,7 @@ impl Origem {
 pub const CAMPO_ORIGEM: &str = "origem";
 /// Campo JSON onde gravamos a validade (RFC 3339).
 pub const CAMPO_VALIDA_ATE: &str = "valida_ate";
-/// Aviso usado quando a memoria venceu.
-pub const AVISO_VENCIDA: &str = "vencida: confira antes de usar";
+
 /// Teto da validade pedida: 10 anos em horas.
 pub const MAX_VALIDADE_HORAS: u64 = 87_600;
 

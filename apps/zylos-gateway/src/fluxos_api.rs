@@ -435,6 +435,7 @@ async fn chamar_dentro(
         profundidade_evento: ctx.profundidade_evento,
         passo_a_passo: None,
         profundidade_chamada: ctx.profundidade_chamada + 1,
+        sozinho: ctx.sozinho,
     };
     let r = executar_fluxo_com(motor, &nodes, false, &filho)
         .await
@@ -515,6 +516,7 @@ pub fn lancar_com(
         let _ = gravar_json(a, &registro);
     }
     let st = st.clone();
+    let sozinho = origem != "manual";
     let id_exec = eid.clone();
     let fl2 = fl.clone();
     let fim = tokio::spawn(async move {
@@ -550,6 +552,7 @@ pub fn lancar_com(
             profundidade_evento: prof_evento,
             passo_a_passo: passo,
             profundidade_chamada: 0,
+            sozinho,
         };
         // Fluxo derivado: roda a base com os encaixes dele (F60.11).
         // A base pode ter mudado depois de o derivado ser gravado: confere de novo.
@@ -771,11 +774,16 @@ fn ler_fluxo(corpo: Value) -> Result<Fluxo, Box<Response>> {
 }
 
 /// O fluxo com o que o cockpit precisa: resumo e endereço do webhook.
-fn com_extras(fl: &Fluxos, f: &Fluxo) -> Value {
+fn com_extras(fl: &Fluxos, f: &Fluxo, quem: &Identidade) -> Value {
     let mut v = serde_json::to_value(f).unwrap_or_default();
     if f.webhook {
         if let Some(s) = fl.segredo(&f.id) {
-            v["webhook_caminho"] = json!(format!("/api/v1/fluxos/{}/gatilho/{s}", f.id));
+            let segredo = if quem.pode_executar() {
+                s
+            } else {
+                "<segredo>".to_string()
+            };
+            v["webhook_caminho"] = json!(format!("/api/v1/fluxos/{}/gatilho/{segredo}", f.id));
         }
     }
     v["resumo"] = zylos_fluxos::resumo(f);
@@ -844,7 +852,7 @@ async fn post_fluxo(
         return sem_permissao();
     }
     match fl.gravar(f, true, &quem.dono) {
-        Ok(f) => (StatusCode::CREATED, Json(com_extras(&fl, &f))).into_response(),
+        Ok(f) => (StatusCode::CREATED, Json(com_extras(&fl, &f, &quem))).into_response(),
         Err((s, d)) => invalido(s, d),
     }
 }
@@ -873,7 +881,7 @@ async fn put_fluxo(
         return r;
     }
     match fl.gravar(f, false, &quem.dono) {
-        Ok(f) => Json(com_extras(&fl, &f)).into_response(),
+        Ok(f) => Json(com_extras(&fl, &f, &quem)).into_response(),
         Err((StatusCode::NOT_FOUND, _)) => nao_achou(&id),
         Err((s, d)) => invalido(s, d),
     }
@@ -893,7 +901,7 @@ async fn get_fluxo(
 ) -> Response {
     let fl = st.areas.fluxos.do_tenant(&quem.tenant);
     match fl.ler(&id, q.versao) {
-        Some(f) => Json(com_extras(&fl, &f)).into_response(),
+        Some(f) => Json(com_extras(&fl, &f, &quem)).into_response(),
         None => nao_achou(&id),
     }
 }
@@ -1096,7 +1104,7 @@ async fn post_importar(
     match fl.gravar(f, true, &quem.dono) {
         Ok(f) => (
             StatusCode::CREATED,
-            Json(json!({"fluxo": com_extras(&fl, &f), "avisos": avisos, "problemas": [], "gravado": true, "bots": bots, "bots_criados": criados})),
+            Json(json!({"fluxo": com_extras(&fl, &f, &quem), "avisos": avisos, "problemas": [], "gravado": true, "bots": bots, "bots_criados": criados})),
         )
             .into_response(),
         Err((s, d)) => invalido(s, d),
@@ -1371,7 +1379,7 @@ async fn get_api(
     let Some(f) = fl.ler(&id, None) else {
         return nao_achou(&id);
     };
-    let doc = documentar_api(&fl, &f);
+    let doc = documentar_api(&fl, &f, &quem);
     if q.formato.as_deref() == Some("html") {
         return Html(api_em_html(&doc)).into_response();
     }
@@ -1379,7 +1387,7 @@ async fn get_api(
 }
 
 /// A descrição da API do fluxo, com exemplos prontos.
-fn documentar_api(fl: &Fluxos, f: &Fluxo) -> Value {
+fn documentar_api(fl: &Fluxos, f: &Fluxo, quem: &Identidade) -> Value {
     use zylos_fluxos::TipoNo;
     let entradas: Vec<Value> = f
         .nos
@@ -1424,7 +1432,12 @@ fn documentar_api(fl: &Fluxos, f: &Fluxo) -> Value {
     });
     if f.webhook {
         if let Some(s) = fl.segredo(&f.id) {
-            let caminho = format!("/api/v1/fluxos/{}/gatilho/{s}", f.id);
+            let segredo = if quem.pode_executar() {
+                s
+            } else {
+                "<segredo>".to_string()
+            };
+            let caminho = format!("/api/v1/fluxos/{}/gatilho/{segredo}", f.id);
             doc["webhook"] = json!({
                 "metodo": "POST",
                 "caminho": caminho,

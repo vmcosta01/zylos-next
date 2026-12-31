@@ -11,6 +11,7 @@
 //! - [`git`]: clone dedicado e worktree da fila; nunca força push.
 //! - [`forja`]: GitHub (REST) atrás de um trait.
 //! - [`ciclo`]: a rodada completa que o daemon chama.
+//! - [`conformidade`]: o PR do bot segue as regras do documento de conceitos, conferido sem modelo.
 //! - [`eco`]: PR de bot que afrouxa teste pede o sim (F58.11).
 //! - [`revisao`], [`revisor_codigo`] e [`achados`]: revisão de código por dois modelos, às
 //!   cegas, com achados por gravidade e evidência; não revisado nunca libera (F58.9/58.13).
@@ -25,6 +26,7 @@
 //! - [`triagem_autor`] e [`laco`]: o autor tria cada achado (consertar, contestar, escalar,
 //!   recusar; nunca rebaixa) e o laço para em 2 rodadas limpas ou pergunta ao Victor (F50.3/50.4).
 //! - [`estado`]: o "sim" do Victor (preso ao commit aprovado), reruns, gasto do dia e merges.
+//! - [`ci_parado`]: CI que fica na fila sem começar (79.2): prazo, cancelamento e aviso.
 
 #![forbid(unsafe_code)]
 
@@ -34,17 +36,21 @@ pub mod auditavel;
 pub mod aviso;
 pub mod carimbo;
 pub mod ci;
+pub mod ci_parado;
 pub mod ciclo;
 pub mod concessao;
 pub mod conflitos;
+pub mod conformidade;
 pub mod conversa;
 pub mod eco;
 pub mod estado;
+pub mod excecoes;
 pub mod exclusoes;
 pub mod fila;
 pub mod forja;
 pub mod git;
 pub mod instrucoes;
+pub mod issues;
 pub mod jornada;
 pub mod laco;
 pub mod lentes;
@@ -54,11 +60,13 @@ pub mod modelo;
 pub mod olhar;
 pub mod pedido;
 pub mod portao;
+pub mod prova_do_teste;
 pub mod quem_pode;
 pub mod regras;
 pub mod releitura;
 pub mod reproducao;
 pub mod revisao;
+pub mod revisao_lote;
 pub mod revisor;
 pub mod revisor_codigo;
 pub mod seguranca;

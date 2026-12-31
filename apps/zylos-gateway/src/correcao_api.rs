@@ -343,9 +343,8 @@ async fn abrir_pedido(
         "motivo": rel.veredito.as_ref().map(|v| v.motivo.clone()),
         (crate::orchestrate_api::EXIGE_PAPEL_AMPLO): true,
     });
-    caixa
-        .store
-        .do_tenant(tenant)
+    let store = caixa.store.do_tenant(tenant);
+    let id = store
         .create(zylos_approval::CreateApprovalRequest {
             bot_id: "zylos-documentos".into(),
             tool_name: FERRAMENTA_CORRECAO.into(),
@@ -357,7 +356,9 @@ async fn abrir_pedido(
             ..Default::default()
         })
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    caixa.avisos.criado(&store, &id).await;
+    Ok(id)
 }
 
 /// Confere e grava uma correção aprovada na caixa. Recusa se algum arquivo mudou desde a

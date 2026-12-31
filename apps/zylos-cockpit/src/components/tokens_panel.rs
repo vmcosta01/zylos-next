@@ -273,6 +273,7 @@ pub fn PainelTokens() -> impl IntoView {
                         </div>
                     }
                 }).collect_view()}
+                <crate::components::pje_cartao::CartaoPje />
                 <div class="runs-head">
                     <h2>{crate::t!("Telegram e outros canais", "Telegram and other channels")}</h2>
                 </div>

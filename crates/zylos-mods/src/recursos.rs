@@ -103,16 +103,6 @@ pub fn ler_tema(texto: &str) -> Result<Tema, String> {
     Ok(tema)
 }
 
-/// Estima a quantidade de tokens de um texto: teto de caracteres / 4,
-/// mínimo 1 para texto não vazio e 0 para texto vazio.
-pub fn estimar_tokens(texto: &str) -> u32 {
-    let chars = texto.chars().count() as u32;
-    if chars == 0 {
-        return 0;
-    }
-    chars.div_ceil(4).max(1)
-}
-
 /// Lê e valida o conteúdo de um arquivo de estilo (Markdown com cabeçalho TOML).
 pub fn ler_estilo(texto: &str) -> Result<Estilo, String> {
     let Some(resto) = texto.strip_prefix("+++") else {
@@ -145,7 +135,7 @@ pub fn ler_estilo(texto: &str) -> Result<Estilo, String> {
         return Err(format!("instrucoes muito longas (>8000): {inst_len}"));
     }
 
-    let tokens_por_turno = estimar_tokens(instrucoes);
+    let tokens_por_turno = zylos_tokens::estimar(instrucoes) as u32;
     Ok(Estilo {
         nome: cab.nome,
         descricao: cab.descricao,

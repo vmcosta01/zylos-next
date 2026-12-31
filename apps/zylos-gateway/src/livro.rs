@@ -9,8 +9,6 @@
 //! - Troca de chave: a entrada `rotacao_chave` traz a chave anterior, a nova e a assinatura
 //!   da anterior sobre a nova; a verificação aceita as duas.
 
-use std::fs::OpenOptions;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 
@@ -25,7 +23,7 @@ use zylos_evidence_ledger::{
 
 /// Nome da chave de assinatura dentro do cofre.
 /// F54.3: arquivo (na pasta de dados) com os recibos de saída gravados antes de cada envio.
-pub const RECIBOS_SAIDA: &str = "recibos-saida.jsonl";
+pub const RECIBOS_SAIDA: &str = zylos_egress::recibo::ARQUIVO;
 
 /// Onde o espelhamento dos recibos de saída parou (ver `espelhar_recibos_saida_desde`).
 #[derive(Debug, Default, Clone)]
@@ -79,6 +77,7 @@ impl LivroGateway {
         let _ = self.ao_barrar_segredo.set(f);
     }
 
+    // peça solta: livro dos testes de integração
     /// Só para testes e para quem desliga a persistência.
     pub async fn em_memoria() -> Self {
         Self::abrir(":memory:", LedgerKeys::generate())
@@ -147,16 +146,19 @@ impl LivroGateway {
     }
 
     /// F54.3: copia para o livro os recibos de saída do JSONL que ainda não estão nele
-    /// (um por recibo, marcado `recibo:<hash>`). Confere a cadeia antes; cadeia quebrada = erro,
-    /// nada é copiado. Devolve quantos entraram.
+    /// (um por recibo), sem lembrar nada entre chamadas.
+    #[cfg(test)]
     pub async fn espelhar_recibos_saida(&self, caminho: &std::path::Path) -> Result<usize, String> {
         self.espelhar_recibos_saida_desde(caminho, &mut CursorRecibos::default())
             .await
     }
 
-    /// Igual a [`Self::espelhar_recibos_saida`], mas lembra entre chamadas o tamanho do
-    /// arquivo e o último `seq` copiado: arquivo sem mudança não é relido, e só a primeira
-    /// chamada consulta o livro para saber o que já estava lá.
+    /// F54.3: copia para o livro os recibos de saída do JSONL que ainda não estão nele
+    /// (um por recibo, marcado `recibo:<hash>`). Confere a cadeia antes; cadeia quebrada = erro,
+    /// nada é copiado. Devolve quantos entraram.
+    ///
+    /// Lembra entre chamadas o tamanho do arquivo e o último `seq` copiado: arquivo sem mudança
+    /// não é relido, e só a primeira chamada consulta o livro para saber o que já estava lá.
     pub async fn espelhar_recibos_saida_desde(
         &self,
         caminho: &std::path::Path,
@@ -241,7 +243,9 @@ impl LivroGateway {
         let anterior = self.chaves_atuais();
         let nova = LedgerKeys::generate();
         let prova = anterior.sign(&mensagem_rotacao(&nova.public_hex()));
-        if let (Some(cofre), Some(senha)) = (&self.cofre, &self.senha) {
+        let cofre = self.cofre.clone();
+        let senha = self.senha.clone();
+        if let (Some(cofre), Some(senha)) = (&cofre, &senha) {
             let v = zylos_vault::Vault::open(cofre, senha).map_err(|e| format!("cofre: {e}"))?;
             v.store_secret(
                 CHAVE_NO_COFRE,
@@ -262,11 +266,34 @@ impl LivroGateway {
             }),
             tags: vec![],
         };
-        let e = self
-            .ledger
-            .append(&pedido, &nova)
-            .await
-            .map_err(|e| e.to_string())?;
+        let e = match self.ledger.append(&pedido, &nova).await {
+            Ok(e) => e,
+            Err(e) => {
+                // O cofre já tem a nova; sem a entrada no livro, a próxima subida
+                // abriria com a chave errada. Devolve a anterior e avisa se falhar.
+                let erro = match (&cofre, &senha) {
+                    (Some(cofre), Some(senha)) => {
+                        let v = zylos_vault::Vault::open(cofre, senha);
+                        match v {
+                            Ok(v) => v.store_secret(
+                                CHAVE_NO_COFRE,
+                                anterior.secret_hex().as_bytes(),
+                                &["livro"],
+                                "gateway",
+                            ),
+                            Err(e) => Err(e),
+                        }
+                    }
+                    _ => Ok(()),
+                };
+                return Err(match erro {
+                    Ok(()) => e.to_string(),
+                    Err(e2) => format!(
+                        "{e}; e não deu para regravá-la no cofre: {e2} — o livro pode não abrir com a chave certa na próxima subida"
+                    ),
+                });
+            }
+        };
         self.gravar_cabeca(&nova, &e);
         *self.chaves.write().unwrap_or_else(|e| e.into_inner()) = Arc::new(nova);
         Ok(e)
@@ -278,24 +305,17 @@ impl LivroGateway {
             return;
         };
         let cabeca = emitir(chaves_usadas, entrada, Utc::now());
-        let linha = format!("{}\n", para_jsonl(&cabeca));
+        // O arquivo nasce só para o dono; o anexo não muda a permissão de um que já existe.
         #[cfg(unix)]
-        let res = {
+        {
             use std::os::unix::fs::OpenOptionsExt;
-            OpenOptions::new()
+            let _ = std::fs::OpenOptions::new()
                 .create(true)
                 .append(true)
                 .mode(0o600)
-                .open(caminho)
-                .and_then(|mut f| f.write_all(linha.as_bytes()))
-        };
-        #[cfg(not(unix))]
-        let res = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(caminho)
-            .and_then(|mut f| f.write_all(linha.as_bytes()));
-        if let Err(e) = res {
+                .open(caminho);
+        }
+        if let Err(e) = zylos_egress::jsonl::anexar_linhas(caminho, &[para_jsonl(&cabeca)]) {
             tracing::error!(erro = %e, "falha ao gravar cabeça de evidência: o livro segue, mas sem recibo externo deste ponto");
         }
     }
@@ -421,6 +441,8 @@ mod testes {
             dono: None,
             instante: chrono::Utc::now(),
             segredos: Vec::new(),
+            detalhe: None,
+            custo_execucao_usd: None,
         }
     }
 

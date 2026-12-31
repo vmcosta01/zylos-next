@@ -7,47 +7,88 @@
 //! - [`embutidas`]: ferramentas que não dependem de nada externo (`relogio.agora`,
 //!   `matematica.calcular`).
 
-#![forbid(unsafe_code)]
+// Só `arquivos_indice::ntfs`, que fala com o Windows, abre exceção.
+#![deny(unsafe_code)]
 
 pub mod a2a;
 pub mod acordar;
 pub mod agentes_externos;
 pub mod ambiente;
+pub mod anuncios;
+pub mod argumentos;
 pub mod armazem;
 pub mod arquivos;
+mod arquivos_indice;
+#[cfg(feature = "navegador")]
+pub mod arte;
 pub mod auditoria_externa;
+pub mod busca_sentido;
 #[cfg(feature = "codigo")]
 pub mod codigo;
 pub mod computador;
+pub mod copiar;
 pub mod corte;
+#[cfg(feature = "memoria")]
+pub mod corte_por_bot;
+#[cfg(feature = "codigo")]
+pub mod criacao;
 pub mod dados;
 pub mod design;
+pub mod diagnosticos;
 mod diagrama;
 pub mod diff;
+pub mod editor;
 pub mod em_voo;
 pub mod embutidas;
+pub mod estudos;
+pub mod explicar;
+mod fora_do_laco;
 pub mod fundo;
+pub mod furtivo;
 pub mod gh;
 pub mod grafo;
+mod grafo_simbolo;
+pub mod gravacao;
+mod guarda_envio;
 pub mod http;
 pub mod idempotencia;
+#[cfg(feature = "codigo")]
+mod leitura_office;
 pub mod lsp;
+pub mod mapa_codigo;
 pub mod orcamento_imagem;
 pub mod orquestradores;
+pub mod pastas_protegidas;
+#[cfg(feature = "codigo")]
+pub mod plugins_instalados;
+#[cfg(feature = "codigo")]
+pub mod plugins_promovidos;
 #[cfg(feature = "codigo")]
 pub mod plugins_wasm;
+pub mod procedencia;
 pub mod retomada;
 pub mod video;
 pub use embutidas::{
     interna, pedido_humano, CONTEXTO_BUSCAR, CONTEXTO_RECUPERAR, CONTEXTO_RECUPERAR_FAIXA,
     CONTROLE, DELEGAR, LOGIN, PEDIDOS, PERGUNTA, PLANO_APRESENTAR, PLANO_ATUALIZAR, PLANO_ESCREVER,
-    SEGREDO,
+    PLANO_TAREFA, SEGREDO,
 };
+pub mod conectores;
+mod conta;
+#[cfg(feature = "memoria")]
+pub mod documento_inteiro;
+pub mod documento_web;
 #[cfg(feature = "memoria")]
 pub mod documentos;
 pub mod interface;
+pub mod marca;
 pub mod mcp;
+pub mod mcp_alvo;
+pub mod mcp_lacre;
+pub mod mcp_lancamento;
+pub mod mcp_laudo;
 pub mod mcp_oauth;
+pub mod mcp_pacote;
 pub mod mcp_projeto;
 pub mod mcp_skills;
 #[cfg(feature = "memoria")]
@@ -56,29 +97,53 @@ pub mod normaliza;
 pub mod politica_mcp;
 
 /// Começo do texto de `memoria.liberar` (F35.6): o agente não regrava isto na memória.
+/// O que fica no lugar do valor digitado em campo de senha, cartão ou código (F78.7).
+pub const VALOR_ESCONDIDO: &str = "[valor escondido]";
 pub const MEMORIA_LIBERADA: &str = "Liberado com aprovação:";
 #[cfg(all(feature = "codigo", feature = "navegador"))]
 pub mod edu_render;
+pub mod guardados;
+pub mod meta;
+pub mod microsoft;
+pub mod midia;
 pub mod mobile;
 #[cfg(feature = "navegador")]
 pub mod navegador;
 pub mod openapi;
+pub mod osv;
 pub mod patch;
+pub mod pedido_web;
 pub mod planilha;
 pub mod pontos;
+pub mod post;
 pub mod previa;
 pub mod programa;
 pub mod programa_api;
 pub mod programador;
+pub mod tarefa;
+pub use guarda_envio::eh_documento;
+pub use zylos_prs::conformidade::mesmo_modelo;
+pub mod banco;
+pub mod casa;
+pub mod loja;
+pub mod newsletter;
 pub mod recorte_leitura;
+pub mod renderizar;
 pub mod repositorio;
+pub mod resultados;
 pub mod roteiro;
+#[cfg(feature = "codigo")]
+pub mod servico;
 pub mod skills;
 pub mod skills_importar;
 pub mod skills_lock;
 pub mod skills_varredura;
+pub mod spotify;
 pub mod trailer;
+#[cfg(feature = "navegador")]
+pub mod trava_navegador;
 pub mod web;
+pub mod wordpress;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -227,6 +292,61 @@ pub struct Perfil {
     /// O que a ferramenta faz de fato (ver [`Capacidades`]).
     #[serde(default, skip_serializing_if = "capacidades_vazias")]
     pub capacidades: Capacidades,
+    /// Impressão da configuração do servidor MCP de origem (F76.4): muda quando o que
+    /// recebe a chamada ou o poder dela muda. `None` fora de servidor MCP.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub impressao_config: Option<String>,
+    /// O que só a pessoa pode declarar antes de a chamada rodar (ver [`DeclaracaoPessoa`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub declaracao: Option<DeclaracaoPessoa>,
+    /// `dados.evidencia` do resultado vai inteiro para o livro de evidências, junto dos
+    /// hashes da chamada. Só para ferramenta do zylos: o texto fica guardado para sempre.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub evidencia: bool,
+}
+
+/// Uma pergunta que o laço do agente faz à pessoa depois da aprovação e antes de rodar a
+/// chamada. O modelo não responde por ela: a resposta não é argumento, chega à ferramenta em
+/// [`Contexto::declaracao`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeclaracaoPessoa {
+    /// `{campo}` vira o valor desse argumento da chamada.
+    pub pergunta: String,
+    /// (valor entregue à ferramenta, texto do botão).
+    pub opcoes: Vec<(String, String)>,
+    /// O botão de quem não declara; a chamada não roda.
+    pub recusa: String,
+}
+
+impl DeclaracaoPessoa {
+    pub fn pergunta_de(&self, argumentos: &Value) -> String {
+        let mut t = self.pergunta.clone();
+        for (k, v) in argumentos.as_object().into_iter().flatten() {
+            if let Some(v) = v.as_str() {
+                t = t.replace(&format!("{{{k}}}"), v);
+            }
+        }
+        t
+    }
+
+    pub fn rotulos(&self) -> Vec<String> {
+        let mut r: Vec<String> = self.opcoes.iter().map(|(_, r)| r.clone()).collect();
+        r.push(self.recusa.clone());
+        r
+    }
+
+    /// O valor da opção escolhida, pelo texto do botão ou pelo número dela. Qualquer outra
+    /// resposta não declara nada.
+    pub fn valor(&self, resposta: &str) -> Option<&str> {
+        let r = resposta.trim();
+        self.opcoes
+            .iter()
+            .enumerate()
+            .find(|(i, (_, rotulo))| {
+                rotulo.to_lowercase() == r.to_lowercase() || (i + 1).to_string() == r
+            })
+            .map(|(_, (valor, _))| valor.as_str())
+    }
 }
 
 fn capacidades_vazias(c: &Capacidades) -> bool {
@@ -235,6 +355,24 @@ fn capacidades_vazias(c: &Capacidades) -> bool {
 
 fn verdadeiro() -> bool {
     true
+}
+
+/// O que o código de um projeto recebe do ambiente quando roda fora do sandbox (testes, prévia,
+/// servidor de linguagem): o básico do sistema e o que o Rust e o Python usam para
+/// compilar e testar. As chaves do zylos ficam de fora (defeito 121).
+pub(crate) fn ambiente_de_projeto(c: &mut tokio::process::Command) {
+    let manter = [
+        "CARGO_TARGET_DIR",
+        "CARGO_BUILD_",
+        "CARGO_PROFILE_",
+        "CARGO_INCREMENTAL",
+        "RUSTFLAGS",
+        "RUSTC",
+        "RUSTUP_TOOLCHAIN",
+        "VIRTUAL_ENV",
+        "PYTHON",
+    ];
+    zylos_acp::limpar_ambiente(c, &manter.map(String::from));
 }
 
 /// O grupo de um nome de ferramenta: até o primeiro ponto (`git` em `git.status`).
@@ -262,7 +400,10 @@ impl Perfil {
             custo_por_chamada_usd: None,
             idempotente: false,
             aprovacao_obrigatoria: false,
+            declaracao: None,
+            evidencia: false,
             capacidades: Capacidades::default(),
+            impressao_config: None,
         }
     }
 
@@ -322,6 +463,17 @@ impl Perfil {
     }
 
     /// Marca a aprovação como obrigatória: `[aprovacao] nunca` do bot é ignorado.
+    pub fn com_declaracao(mut self, d: DeclaracaoPessoa) -> Self {
+        self.declaracao = Some(d);
+        self
+    }
+
+    /// Ver [`Perfil::evidencia`].
+    pub fn com_evidencia(mut self) -> Self {
+        self.evidencia = true;
+        self
+    }
+
     pub fn com_aprovacao_obrigatoria(mut self, obriga: bool) -> Self {
         self.aprovacao_obrigatoria = obriga;
         self
@@ -354,7 +506,7 @@ impl Perfil {
     pub fn assinatura(&self, argumentos: &Value) -> String {
         // Enviar, pagar ou apagar pela tela não fica lembrado: cada um pede o seu sim (F78.6).
         let grave = computador::intencao_grave(&self.nome, argumentos).is_some();
-        if self.campos_equivalencia.is_empty() || grave {
+        let base = if self.campos_equivalencia.is_empty() || grave {
             format!("{}|{}", self.nome, argumentos)
         } else {
             let vals: Vec<String> = self
@@ -363,7 +515,18 @@ impl Perfil {
                 .map(|c| argumentos.get(c).map(|v| v.to_string()).unwrap_or_default())
                 .collect();
             format!("{}|{}", self.nome, vals.join("|"))
+        };
+        // A aprovação vale para a configuração que a deu: se o servidor mudou, não vale (F76.4).
+        match &self.impressao_config {
+            Some(cfg) => format!("{base}|cfg:{cfg}"),
+            None => base,
         }
+    }
+
+    /// Liga a impressão da configuração do servidor MCP de origem (F76.4).
+    pub fn com_impressao_config(mut self, h: impl Into<String>) -> Self {
+        self.impressao_config = Some(h.into());
+        self
     }
 
     pub fn com_tempo_limite(mut self, t: Duration) -> Self {
@@ -422,6 +585,22 @@ pub struct Contexto {
     /// Armazém virtual de arquivos. Quando presente, as ferramentas `arquivos.*` usam
     /// esta camada em vez de tocar o disco direto. `None` = disco direto (padrão).
     pub armazem: Option<std::sync::Arc<dyn armazem::Armazem>>,
+    /// O que a pessoa declarou para esta chamada ([`Perfil::declaracao`]). Só o laço do
+    /// agente preenche; `None` = ninguém declarou.
+    pub declaracao: Option<String>,
+    /// Modelo que está respondendo: vai no commit, para outro modelo revisar o que este escreveu.
+    pub modelo: Option<String>,
+    /// A execução pode ler a memória do bot: ele tem `memoria.buscar` e a conversa não é
+    /// temporária. Quem leva fatos para fora ([`agentes_externos`]) confere antes.
+    pub le_memoria: bool,
+    /// Conversa a que a execução pertence; `None` em execução avulsa ou conversa temporária.
+    /// O ambiente do código (34.23) é por conversa.
+    pub conversa: Option<String>,
+    /// A tarefa que o laço está fazendo; `None` = as regras de tarefa não valem.
+    pub tarefa: Option<std::sync::Arc<tarefa::Tarefa>>,
+    /// Modelo barato que uma ferramenta pode consultar (F92.1). Só o laço do agente preenche,
+    /// quando o bot tem um.
+    pub apoio: Option<std::sync::Arc<dyn busca_sentido::ModeloDeApoio>>,
 }
 
 /// Canal de progresso de uma chamada (texto curto por aviso).
@@ -448,6 +627,7 @@ impl std::fmt::Debug for Contexto {
             .field("dono", &self.dono)
             .field("progresso", &self.progresso.as_ref().map(|_| "<Progresso>"))
             .field("armazem", &self.armazem.as_ref().map(|_| "<dyn Armazem>"))
+            .field("apoio", &self.apoio.as_ref().map(|_| "<ModeloDeApoio>"))
             .finish()
     }
 }
@@ -477,6 +657,23 @@ impl Saida {
     pub fn com_completa(mut self, t: impl Into<String>) -> Self {
         self.completa = Some(t.into());
         self
+    }
+
+    /// O objeto JSON que a ferramenta devolveu: o estruturado ou o texto lido como JSON.
+    pub fn json(&self) -> Option<Value> {
+        let texto = || -> String {
+            self.partes
+                .iter()
+                .filter_map(|p| match p {
+                    Parte::Texto { texto } => Some(texto.as_str()),
+                    _ => None,
+                })
+                .collect()
+        };
+        self.dados
+            .clone()
+            .or_else(|| serde_json::from_str(&texto()).ok())
+            .filter(Value::is_object)
     }
 
     pub fn com_dados(mut self, d: Value) -> Self {
@@ -511,6 +708,8 @@ pub struct Comuns {
     pub fontes_lidas: Vec<String>,
     /// Segundos que um subagente ficou parado esperando uma pessoa.
     pub segundos_parado: Option<f64>,
+    /// Tokens que um subagente gastou (F71.44).
+    pub tokens: Option<u64>,
     /// Execução filha que a chamada abriu.
     pub execucao_id: Option<String>,
     /// Nome e versão da skill usada (`skills.*`).
@@ -536,6 +735,7 @@ impl Comuns {
                 })
                 .unwrap_or_default(),
             segundos_parado: d["segundos_parado"].as_f64(),
+            tokens: d["tokens"].as_u64(),
             execucao_id: texto("execucao_id"),
             skill: texto("nome").zip(texto("versao")),
         }
@@ -557,7 +757,7 @@ pub enum ErroFerramenta {
     ArgumentosInvalidos(String),
     #[error("negada: {0}")]
     Negada(String),
-    #[error("tempo esgotado depois de {0:.1} s")]
+    #[error("tempo esgotado depois de {0:.1} s, o limite desta ferramenta; divida o trabalho em partes menores")]
     TempoEsgotado(f64),
     #[error("cancelada")]
     Cancelada,
@@ -613,6 +813,24 @@ pub trait Ferramenta: Send + Sync {
     ) -> Option<String> {
         self.aprovacao_pelo_alvo(argumentos, cancelar).await
     }
+
+    /// O texto desta chamada que não pode ficar gravado, porque o alvo é um campo de senha,
+    /// cartão ou código (F78.7).
+    async fn valor_secreto(&self, _execucao: &str, _argumentos: &Value) -> Option<String> {
+        None
+    }
+
+    /// O que esta ferramenta acrescenta à resposta final, conferido por código e não pelo modelo
+    /// (F92.2: as peças dos autos que ficaram sem leitura). `rastros` são os `dados["rastro"]`
+    /// das chamadas dela que deram certo nesta execução, em ordem.
+    async fn ao_concluir(
+        &self,
+        _resposta: &str,
+        _rastros: &[Value],
+        _ctx: &Contexto,
+    ) -> Option<String> {
+        None
+    }
 }
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -643,6 +861,7 @@ impl Clone for Entrada {
 #[derive(Clone, Default)]
 pub struct Registro {
     entradas: BTreeMap<String, Entrada>,
+    marcas: Option<marca::Marcas>,
 }
 
 impl std::fmt::Debug for Registro {
@@ -710,6 +929,41 @@ impl Registro {
         for f in video::todas() {
             r.registrar_arc(f).expect("video é válida");
         }
+        // F65.17: gravacao.roteiro e gravacao.guia (precisa do ffmpeg e do whisper.cpp; sem eles, erro claro).
+        for f in gravacao::todas() {
+            r.registrar_arc(f).expect("gravacao é válida");
+        }
+        for f in meta::ferramentas(meta::graph::Meta::default()) {
+            r.registrar_arc(f).expect("meta é válida");
+        }
+        r.registrar_arc(resultados::ferramenta(resultados::Enderecos::default()))
+            .expect("google.resultados é válida");
+        for f in newsletter::ferramentas(newsletter::Brevo::default()) {
+            r.registrar_arc(f).expect("newsletter é válida");
+        }
+        for f in wordpress::ferramentas(conta::rede_do_servico()) {
+            r.registrar_arc(f).expect("wordpress é válida");
+        }
+        r.registrar_arc(banco::ferramenta(banco::Pluggy::default()))
+            .expect("banco.ler é válida");
+        for f in loja::ferramentas() {
+            r.registrar_arc(f).expect("loja é válida");
+        }
+        for f in casa::ferramentas() {
+            r.registrar_arc(f).expect("casa é válida");
+        }
+        for f in spotify::ferramentas(spotify::Enderecos::default()) {
+            r.registrar_arc(f).expect("spotify é válida");
+        }
+        for f in microsoft::ferramentas(microsoft::Enderecos::default()) {
+            r.registrar_arc(f).expect("microsoft é válida");
+        }
+        for f in anuncios::ferramentas(anuncios::Enderecos::default()) {
+            r.registrar_arc(f).expect("anuncios é válida");
+        }
+        for f in midia::do_ambiente(ambiente) {
+            r.registrar_arc(f).expect("midia é válida");
+        }
         for f in mobile::ferramentas(mobile::Dispositivo::do_ambiente(ambiente)) {
             r.registrar_arc(f).expect("mobile é válida");
         }
@@ -725,22 +979,66 @@ impl Registro {
         for f in codigo::ferramentas(codigo::OpcoesCodigo::do_ambiente(ambiente)) {
             r.registrar_arc(f).expect("codigo é válida");
         }
+        #[cfg(feature = "codigo")]
+        for f in criacao::ferramentas() {
+            r.registrar_arc(f).expect("criacao é válida");
+        }
         // F39.109: plugins portados do Qwen-MM-Plugins (wasm no sandbox, sem rede).
         #[cfg(feature = "codigo")]
         for f in plugins_wasm::ferramentas() {
             r.registrar_arc(f).expect("plugins wasm são válidos");
         }
-        #[cfg(feature = "navegador")]
-        for f in navegador::ferramentas(navegador::Sessoes::do_ambiente(ambiente)) {
-            r.registrar_arc(f).expect("navegador é válida");
+        // 33.17: leitura de Word, PowerPoint e Excel portada das skills do Hermes.
+        #[cfg(feature = "codigo")]
+        for f in leitura_office::ferramentas() {
+            r.registrar_arc(f).expect("leitura_office é válida");
         }
+        #[cfg(feature = "codigo")]
+        r.registrar(plugins_instalados::PluginsInstalados::novo(
+            skills::raizes_do_ambiente(ambiente),
+        ))
+        .expect("skills.plugin é válida");
+        #[cfg(feature = "navegador")]
+        {
+            let sessoes = navegador::Sessoes::dos_bots(ambiente);
+            let roteiros = zylos_pensar::casa_zylos(ambiente).join("roteiros-de-sites");
+            for f in navegador::ferramentas(sessoes.clone())
+                .into_iter()
+                .chain(navegador::roteiros_de_site(sessoes, roteiros))
+            {
+                r.registrar_arc(f).expect("navegador é válida");
+            }
+        }
+        let marcas = marca::Marcas::nova(zylos_pensar::casa_zylos(ambiente).join("marcas"));
+        for f in marca::ferramentas(&marcas) {
+            r.registrar_arc(f).expect("marca é válida");
+        }
+        r.registrar_arc(post::ferramenta(&marcas))
+            .expect("post é válida");
+        r.marcas = Some(marcas.clone());
+        #[cfg(feature = "navegador")]
+        r.registrar_arc(arte::ferramenta(
+            // Página escrita pelo bot não alcança a rede nem o perfil com logins.
+            navegador::Sessoes::travadas_do_ambiente(
+                &|n| {
+                    (n != "ZYLOS_NAVEGADOR_PERFIL")
+                        .then(|| ambiente(n))
+                        .flatten()
+                },
+                web::OpcoesWeb::do_ambiente(ambiente),
+            ),
+            marcas,
+        ))
+        .expect("arte é válida");
         for f in a2a::ferramentas(ambiente, Arc::new(|k: &str| std::env::var(k).ok())) {
             r.registrar_arc(f).expect("agentes A2A são válidos");
         }
-        for f in
-            agentes_externos::ferramentas(&agentes_externos::OpcoesAgentes::do_ambiente(ambiente))
-        {
-            r.registrar_arc(f).expect("agentes externos são válidos");
+        // 90.4: estudo de repositório que conta o que foi lido.
+        for f in estudos::ferramentas(
+            &zylos_pensar::casa_zylos(ambiente),
+            skills_importar::teto_do_clone(ambiente),
+        ) {
+            r.registrar_arc(f).expect("estudos são válidos");
         }
         for f in orquestradores::ferramentas(ambiente) {
             r.registrar_arc(f).expect("orquestradores são válidos");
@@ -751,16 +1049,20 @@ impl Registro {
         for f in skills::ferramentas(skills::raizes_do_ambiente(ambiente)) {
             r.registrar_arc(f).expect("skills é válida");
         }
+        // F39.70: os fatos do bot acompanham a tarefa que vai para um agente externo.
+        #[cfg_attr(
+            not(feature = "memoria"),
+            allow(unused_mut, reason = "sem a feature `memoria` não há de onde ler")
+        )]
+        let mut fatos: Option<Arc<dyn agentes_externos::envelope::FonteContexto>> = None;
         #[cfg(feature = "memoria")]
         {
-            let pasta = ambiente("ZYLOS_MEMORIA_DIR")
-                .filter(|v| !v.trim().is_empty())
-                .map(PathBuf::from)
-                .unwrap_or_else(|| zylos_pensar::casa_zylos(ambiente).join("memoria"));
+            let pasta = memoria::pasta_do_ambiente(ambiente);
             let emb = zylos_rag::do_ambiente(ambiente);
             let minimo = ambiente("ZYLOS_MEMORIA_SIMILARIDADE").and_then(|v| v.trim().parse().ok());
             match memoria::do_arquivo_com(&pasta, Some(emb.clone()), minimo) {
                 Ok(fs) => {
+                    fatos = memoria::FatosDoBot::das(&fs).map(|f| Arc::new(f) as _);
                     for f in fs {
                         r.registrar_arc(f).expect("memoria é válida");
                     }
@@ -773,6 +1075,7 @@ impl Registro {
             let caminho = pasta_documentos(ambiente).join("indice.db");
             match zylos_rag::Indice::abrir(&caminho, emb) {
                 Ok(i) => {
+                    let i = i.com_receita(corte_por_bot::receita_do_ambiente(ambiente));
                     let i = match zylos_rag::reordenador_do_ambiente(ambiente) {
                         Some(r) => i.com_reordenador(r),
                         None => i,
@@ -783,6 +1086,12 @@ impl Registro {
                 }
                 Err(e) => tracing::warn!(erro = %e, "documentos indisponíveis"),
             }
+        }
+        for f in agentes_externos::ferramentas_com_contexto(
+            &agentes_externos::OpcoesAgentes::do_ambiente(ambiente),
+            fatos,
+        ) {
+            r.registrar_arc(f).expect("agentes externos são válidos");
         }
         r
     }
@@ -840,6 +1149,14 @@ impl Registro {
         self.entradas.get(nome).map(|e| e.ferramenta.perfil())
     }
 
+    /// Traduz os nomes dos argumentos de quem recebe a chamada do modelo,
+    /// antes da checagem de risco e da aprovação. `chamar` não traduz.
+    pub fn traduzir_argumentos(&self, nome: &str, argumentos: &mut Value) {
+        if let Some(e) = self.entradas.get(nome) {
+            argumentos::traduzir(&e.ferramenta.perfil().esquema, argumentos);
+        }
+    }
+
     /// Veja [`Ferramenta::aprovacao_pelo_alvo`].
     pub async fn aprovacao_pelo_alvo(
         &self,
@@ -853,6 +1170,41 @@ impl Registro {
             .await
     }
 
+    /// Os avisos do texto que vai sair, para o pedido de aprovação (93.22). `dono` é a chave
+    /// de [`guardados::dono_de`].
+    pub fn avisos_do_texto_publicado(&self, nome: &str, a: &Value, dono: &str) -> Option<String> {
+        let advocacia = || self.marcas.as_ref().is_some_and(|m| m.advocacia(dono));
+        post::avisos_da_publicacao(nome, a, advocacia)
+    }
+
+    /// Veja [`Ferramenta::valor_secreto`].
+    pub async fn valor_secreto(
+        &self,
+        nome: &str,
+        execucao: &str,
+        argumentos: &Value,
+    ) -> Option<String> {
+        let f = self.entradas.get(nome)?.ferramenta.clone();
+        f.valor_secreto(execucao, argumentos).await
+    }
+
+    /// Veja [`Ferramenta::ao_concluir`]. Quem demora demais fica sem acréscimo.
+    pub async fn ao_concluir(
+        &self,
+        nome: &str,
+        resposta: &str,
+        rastros: &[Value],
+        ctx: &Contexto,
+    ) -> Option<String> {
+        let f = self.entradas.get(nome)?.ferramenta.clone();
+        let limite = std::time::Duration::from_secs(120);
+        let acrescimo = tokio::time::timeout(limite, f.ao_concluir(resposta, rastros, ctx)).await;
+        if acrescimo.is_err() {
+            tracing::warn!(ferramenta = nome, "o acréscimo da resposta passou do tempo");
+        }
+        acrescimo.ok().flatten()
+    }
+
     /// Só as ferramentas que `permite` aceita.
     pub fn filtrar(&self, permite: impl Fn(&str) -> bool) -> Registro {
         Registro {
@@ -862,6 +1214,7 @@ impl Registro {
                 .filter(|(n, _)| permite(n))
                 .map(|(n, e)| (n.clone(), e.clone()))
                 .collect(),
+            marcas: self.marcas.clone(),
         }
     }
 
@@ -883,7 +1236,12 @@ impl Registro {
             .entradas
             .get(nome)
             .ok_or_else(|| ErroFerramenta::Desconhecida(nome.to_string()))?;
-        validar_com(&e.validador, argumentos)
+        validar_chamada(
+            nome,
+            &e.validador,
+            &e.ferramenta.perfil().esquema,
+            argumentos,
+        )
     }
 
     /// Valida, executa com tempo-limite e respeita o cancelamento.
@@ -898,7 +1256,12 @@ impl Registro {
             .get(nome)
             .ok_or_else(|| ErroFerramenta::Desconhecida(nome.to_string()))?;
         booleanos_em_texto(&e.ferramenta.perfil().esquema, &mut argumentos);
-        validar_com(&e.validador, &argumentos)?;
+        validar_chamada(
+            nome,
+            &e.validador,
+            &e.ferramenta.perfil().esquema,
+            &argumentos,
+        )?;
         if ctx.cancelar.is_cancelled() {
             return Err(ErroFerramenta::Cancelada);
         }
@@ -1024,20 +1387,38 @@ fn booleanos_em_texto(esquema: &Value, argumentos: &mut Value) {
     }
 }
 
-fn validar_com(v: &JSONSchema, argumentos: &Value) -> Result<(), ErroFerramenta> {
+/// Num servidor MCP, um arquivo por referência (F47.6) chega como texto: o esquema confere isso.
+fn validar_chamada(
+    nome: &str,
+    v: &JSONSchema,
+    esquema: &Value,
+    argumentos: &Value,
+) -> Result<(), ErroFerramenta> {
+    // Também quando o esquema aceita qualquer campo: o texto guardado não é argumento, e a chave
+    // interna do `serde_json` não se relê igual (defeito 231).
+    if argumentos
+        .get(zylos_pensar::falhas::ARGUMENTOS_INVALIDOS)
+        .is_some()
+        || zylos_pensar::falhas::tem_chave_interna(argumentos)
+    {
+        return Err(ErroFerramenta::ArgumentosInvalidos(
+            "os argumentos não são um objeto JSON que dê para usar; mande de novo".into(),
+        ));
+    }
+    if nome.starts_with("mcp.") && mcp_skills::tem_referencia(argumentos) {
+        return validar_com(v, esquema, &mcp_skills::como_texto(argumentos));
+    }
+    validar_com(v, esquema, argumentos)
+}
+
+fn validar_com(v: &JSONSchema, esquema: &Value, argumentos: &Value) -> Result<(), ErroFerramenta> {
+    if let Some(mensagem) = argumentos::conflito(esquema, argumentos) {
+        return Err(ErroFerramenta::ArgumentosInvalidos(mensagem));
+    }
     if let Err(erros) = v.validate(argumentos) {
-        let msgs: Vec<String> = erros
-            .take(5)
-            .map(|e| {
-                let caminho = e.instance_path.to_string();
-                if caminho.is_empty() {
-                    e.to_string()
-                } else {
-                    format!("{caminho}: {e}")
-                }
-            })
-            .collect();
-        return Err(ErroFerramenta::ArgumentosInvalidos(msgs.join("; ")));
+        return Err(ErroFerramenta::ArgumentosInvalidos(argumentos::explicar(
+            esquema, erros,
+        )));
     }
     Ok(())
 }
@@ -1143,6 +1524,20 @@ pub fn referencia_markdown(reg: &Registro) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn o_codigo_do_projeto_nao_recebe_o_resto_do_ambiente() {
+        // O próprio cargo põe `CARGO_PKG_NAME` no ambiente do teste.
+        let mut c = tokio::process::Command::new("true");
+        ambiente_de_projeto(&mut c);
+        let nomes: Vec<_> = c
+            .as_std()
+            .get_envs()
+            .map(|(n, _)| n.to_string_lossy().to_ascii_uppercase())
+            .collect();
+        assert!(nomes.iter().any(|n| n == "PATH"));
+        assert!(!nomes.iter().any(|n| n == "CARGO_PKG_NAME"), "{nomes:?}");
+    }
 
     #[test]
     fn booleano_em_texto_vira_booleano_so_onde_o_esquema_pede() {
@@ -1353,6 +1748,20 @@ mod tests {
         let r = Registro::com_embutidas();
         let so = r.filtrar(|n| casa_padrao("matematica.*", n));
         assert_eq!(so.nomes().collect::<Vec<_>>(), vec!["matematica.calcular"]);
+    }
+
+    #[test]
+    fn argumentos_que_nao_dao_para_usar_sao_recusados_mesmo_com_esquema_aberto() {
+        let esquema = json!({"type": "object"});
+        let v = JSONSchema::compile(&esquema).unwrap();
+        for a in [
+            json!({"_argumentos_invalidos": "{"}),
+            json!({"x": {"$serde_json::private::RawValue": "1"}}),
+        ] {
+            let e = validar_chamada("mcp.x.y", &v, &esquema, &a).unwrap_err();
+            assert!(matches!(e, ErroFerramenta::ArgumentosInvalidos(_)), "{e:?}");
+        }
+        assert!(validar_chamada("mcp.x.y", &v, &esquema, &json!({"x": 1})).is_ok());
     }
 
     #[tokio::test]

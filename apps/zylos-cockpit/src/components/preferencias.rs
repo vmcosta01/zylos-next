@@ -5,11 +5,12 @@
 //! chaves no cofre, pastas ligadas aos bots, gateway (o embutido, um já rodando ou um remoto)
 //! e a pasta de dados. O Zylos não manda telemetria.
 
+use super::janela::Janela;
 use leptos::prelude::*;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::configuracao::{self, ConfigBusca, ConfigExecutores, Escolha, ListaProvedores};
+use super::configuracao::{self, Escolha, ListaProvedores};
 use crate::i18n::{use_i18n, Locale};
 use crate::nativo::invocar;
 
@@ -65,31 +66,39 @@ pub fn PainelPreferencias() -> impl IntoView {
                     <p>{crate::t!("Provedores, modelo padrão, busca, execução de código e aparência.", "Providers, default model, search, code execution and appearance.")}</p>
                 </div>
             </header>
-            <Secao titulo="Assistente inicial">
+            <Secao titulo={crate::t!("Assistente inicial", "Setup wizard")}>
                 <p>{crate::t!("Passa de novo por provedor, modelo, busca e primeiro bot.", "Goes through provider, model, search and first bot again.")}</p>
                 <button class="btn btn-sm" data-teste="abrir-assistente" style="align-self:flex-start"
                     on:click=move |_| {
                         if let Some(a) = assistente { a.0.set(true) }
-                    }>{crate::t!("Abrir o assistente", "Open the assistant")}</button>
+                    }>{crate::t!("Abrir o assistente", "Open the wizard")}</button>
             </Secao>
-            <Secao titulo="Aparência e idioma"><Aparencia /></Secao>
-            <Secao titulo="Provedores e chaves"><ListaProvedores escolha=escolha /></Secao>
-            <Secao titulo="Modelo padrão"><super::extra_host::ExtraPorChave chave="modelo-padrao" /></Secao>
-            <Secao titulo="Busca na web"><ConfigBusca /></Secao>
-            <Secao titulo="Execução de código"><ConfigExecutores /></Secao>
-            <Secao titulo="Regras automáticas (ganchos)"><super::extra_host::ExtraPorChave chave="config-ganchos" /></Secao>
-            <Secao titulo="Mods"><super::extra_host::ExtraPorChave chave="config-mods" /></Secao>
-            {desktop.then(|| view! { <PreferenciasDoDesktop /> })}
+            <Secao titulo={crate::t!("Aparência e idioma", "Appearance and language")}><Aparencia /></Secao>
+            <Secao titulo={crate::t!("Robôs dos bots", "Bots' robots")}><super::extra_host::ExtraPorChave chave="config-robos" /></Secao>
+            <Secao titulo={crate::t!("Provedores e chaves", "Providers and keys")}><ListaProvedores escolha=escolha /></Secao>
+            <Secao titulo={crate::t!("Modelo padrão", "Default model")}><super::extra_host::ExtraPorChave chave="modelo-padrao" /></Secao>
+            <Secao titulo={crate::t!("Busca na web", "Web search")}><super::extra_host::ExtraPorChave chave="config-busca" /></Secao>
+            <Secao titulo={crate::t!("Execução de código", "Code execution")}><super::extra_host::ExtraPorChave chave="config-executores" /></Secao>
+            <Secao titulo={crate::t!("Regras automáticas (ganchos)", "Automatic rules (hooks)")}><super::extra_host::ExtraPorChave chave="config-ganchos" /></Secao>
+            <Secao titulo={crate::t!("Cópia de segurança e resumo da manhã", "Backup and morning summary")}><super::extra_host::ExtraPorChave chave="config-ajustes" /></Secao>
+            <Secao titulo={crate::t!("O que vem desligado", "Off by default")}><super::extra_host::ExtraPorChave chave="config-recursos" /></Secao>
+            <Secao titulo={crate::t!("Limites de uso", "Usage limits")}><super::extra_host::ExtraPorChave chave="config-cotas" /></Secao>
+            <Secao titulo={crate::t!("Extensão do navegador", "Browser extension")}><super::extra_host::ExtraPorChave chave="config-extensao" /></Secao>
+            <Secao titulo={crate::t!("Logins dos bots", "Bots' logins")}><super::extra_host::ExtraPorChave chave="config-logins" /></Secao>
+            <Secao titulo={crate::t!("Gatilhos", "Triggers")}><super::extra_host::ExtraPorChave chave="config-gatilhos" /></Secao>
+            <Secao titulo={crate::t!("Memória e velocidade", "Memory and speed")}><super::extra_host::ExtraPorChave chave="config-desempenho" /></Secao>
+            <Secao titulo={crate::t!("Mods", "Mods")}><super::extra_host::ExtraPorChave chave="config-mods" /></Secao>
+            {desktop.then(|| view! { <super::extra_host::ExtraPorChave chave="config-desktop" /> })}
             {desktop.then(|| view! {
-                <Secao titulo="Celular">
+                <Secao titulo={crate::t!("Celular", "Phone")}>
                     <super::phone_relay_panel::ChaveDoCelular />
                     <super::extra_host::ExtraHost tab=crate::tabs::Tab::PhoneRelay />
                 </Secao>
             })}
-            <Secao titulo="Privacidade">
+            <Secao titulo={crate::t!("Privacidade", "Privacy")}>
                 <p>{crate::t!("O Zylos não envia telemetria. Os dados ficam neste computador (ou no seu gateway).", "Zylos sends no telemetry. The data stays on this computer (or on your gateway).")}</p>
             </Secao>
-            <Secao titulo="Sobre"><Sobre /></Secao>
+            <Secao titulo={crate::t!("Sobre", "About")}><Sobre /></Secao>
         </div>
     }
 }
@@ -168,6 +177,109 @@ struct PastaLigada {
     escrita: bool,
 }
 
+/// O modo "computador inteiro" e as pastas do computador de um bot (F88).
+#[component]
+fn AlcanceDoBot(
+    bot: String,
+    inteiros: RwSignal<Vec<String>>,
+    pastas: RwSignal<Vec<PastaLigada>>,
+    salvar: Callback<()>,
+) -> impl IntoView {
+    let bot = StoredValue::new(bot);
+    let confirmando = RwSignal::new(false);
+    let ligado = move || inteiros.with(|l| bot.with_value(|b| l.contains(b)));
+    let desligar = move || {
+        inteiros.update(|l| l.retain(|b| *b != bot.get_value()));
+        salvar.run(());
+    };
+    let ligar = move |_| {
+        confirmando.set(false);
+        inteiros.update(|l| l.push(bot.get_value()));
+        salvar.run(());
+    };
+    let liberar = move |_| {
+        leptos::task::spawn_local(async move {
+            let Ok(Some(caminho)) = invocar::<Option<String>>("escolher_pasta", json!({})).await
+            else {
+                return;
+            };
+            let nova = PastaLigada {
+                bot: bot.get_value(),
+                caminho,
+                escrita: false,
+            };
+            let repetida = pastas.with_untracked(|l| {
+                l.iter()
+                    .any(|p| p.bot == nova.bot && p.caminho == nova.caminho)
+            });
+            if repetida {
+                return;
+            }
+            pastas.update(|l| l.push(nova));
+            salvar.run(());
+        });
+    };
+    view! {
+        <div style="display:flex;flex-direction:column;gap:4px;margin:0 0 8px 16px">
+            <label style="display:flex;gap:8px;align-items:center">
+                <input type="checkbox" data-teste=format!("inteiro-{}", bot.get_value())
+                    prop:checked=ligado
+                    on:change=move |ev| {
+                        if event_target_checked(&ev) {
+                            // Só liga depois do segundo botão.
+                            event_target::<web_sys::HtmlInputElement>(&ev).set_checked(false);
+                            confirmando.set(true);
+                        } else {
+                            desligar();
+                        }
+                    } />
+                {crate::t!("Computador inteiro", "Whole computer")}
+            </label>
+            <small style="color:var(--ink-2)">
+                {crate::t!("Pode usar qualquer programa e as pastas dos discos, menos senhas, bancos, terminais e pastas do Windows. O Esc para tudo, e apagar pede seu sim.", "Can use any program and the folders on the disks, except passwords, banks, terminals and Windows folders. Esc stops everything, and deleting asks for your yes.")}
+            </small>
+            {move || confirmando.get().then(|| view! {
+                <div role="alert" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                    <span>{crate::t!("As fotos da tela que o bot tira mostram ao modelo de IA o que estiver à vista, até nomes de pastas que ele não pode abrir. Ligar para este bot?", "The screenshots the bot takes show the AI model whatever is in view, even names of folders it cannot open. Turn it on for this bot?")}</span>
+                    <button class="btn btn-sm" data-teste=format!("inteiro-ligar-{}", bot.get_value()) on:click=ligar>
+                        {crate::t!("Ligar mesmo assim", "Turn on anyway")}
+                    </button>
+                    <button class="btn btn-sm" on:click=move |_| confirmando.set(false)>{crate::t!("Cancelar", "Cancel")}</button>
+                </div>
+            })}
+            {move || pastas.get().into_iter().enumerate().filter(|(_, p)| p.bot == bot.get_value()).map(|(i, p)| view! {
+                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                    <code style="word-break:break-all">{p.caminho}</code>
+                    <label style="display:flex;gap:4px;align-items:center">
+                        <input type="checkbox" prop:checked=p.escrita
+                            on:change=move |ev| {
+                                let escrita = event_target_checked(&ev);
+                                pastas.update(|l| {
+                                    if let Some(p) = l.get_mut(i) {
+                                        p.escrita = escrita;
+                                    }
+                                });
+                                salvar.run(());
+                            } />
+                        {crate::t!("pode escrever", "can write")}
+                    </label>
+                    <button class="btn btn-sm" on:click=move |_| {
+                        pastas.update(|l| {
+                            l.remove(i);
+                        });
+                        salvar.run(());
+                    }>{crate::t!("Tirar", "Remove")}</button>
+                </div>
+            }).collect_view()}
+            <div>
+                <button class="btn btn-sm" data-teste=format!("pasta-{}", bot.get_value()) on:click=liberar>
+                    {crate::t!("Liberar pasta", "Allow folder")}
+                </button>
+            </div>
+        </div>
+    }
+}
+
 /// Controle do computador pelo agente (19.G): ligar, apps por bot e títulos bloqueados.
 /// Ligar ou desligar reinicia o gateway; o resto vale na hora.
 #[component]
@@ -175,6 +287,9 @@ fn ControleDoComputador(inicial: Signal<Value>) -> impl IntoView {
     let ligado = RwSignal::new(false);
     let apps = RwSignal::new(Vec::<(String, String)>::new());
     let bloqueados = RwSignal::new(String::new());
+    let prazo_min = RwSignal::new(30u64);
+    let inteiros = RwSignal::new(Vec::<String>::new());
+    let pastas = RwSignal::new(Vec::<PastaLigada>::new());
     let bots = RwSignal::new(Vec::<String>::new());
     let novo_bot = RwSignal::new(String::new());
     let msg = RwSignal::new(None::<(bool, String)>);
@@ -201,8 +316,34 @@ fn ControleDoComputador(inicial: Signal<Value>) -> impl IntoView {
                     .collect()
             })
             .unwrap_or_default();
+        inteiros.set(serde_json::from_value(v["computador_inteiro"].clone()).unwrap_or_default());
+        pastas.set(
+            v["pastas_por_bot"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .flat_map(|(bot, l)| {
+                    l.as_array().into_iter().flatten().map(|p| PastaLigada {
+                        bot: bot.clone(),
+                        caminho: p["caminho"].as_str().unwrap_or_default().to_string(),
+                        escrita: p["escrita"].as_bool().unwrap_or(false),
+                    })
+                })
+                .collect(),
+        );
+        // O bot que só tem pasta ou o modo inteiro também aparece.
+        let bots_sem_apps = inteiros
+            .get_untracked()
+            .into_iter()
+            .chain(pastas.get_untracked().into_iter().map(|p| p.bot));
+        for b in bots_sem_apps {
+            if !lista.iter().any(|(x, _)| *x == b) {
+                lista.push((b, String::new()));
+            }
+        }
         lista.sort();
         apps.set(lista);
+        prazo_min.set(v["prazo_min"].as_u64().unwrap_or(30));
         let t: Vec<&str> = v["titulos_bloqueados"]
             .as_array()
             .map(|x| x.iter().filter_map(Value::as_str).collect())
@@ -224,9 +365,19 @@ fn ControleDoComputador(inicial: Signal<Value>) -> impl IntoView {
             .into_iter()
             .map(|(b, a)| (b, json!(configuracao::separar_lista(&a))))
             .collect();
+        let mut pastas_por_bot = std::collections::BTreeMap::<String, Vec<Value>>::new();
+        for p in pastas.get_untracked() {
+            pastas_por_bot
+                .entry(p.bot)
+                .or_default()
+                .push(json!({ "caminho": p.caminho, "escrita": p.escrita }));
+        }
         let corpo = json!({ "controle": {
             "ligado": ligado.get_untracked(),
             "apps_por_bot": por_bot,
+            "prazo_min": prazo_min.get_untracked(),
+            "computador_inteiro": inteiros.get_untracked(),
+            "pastas_por_bot": pastas_por_bot,
             "titulos_bloqueados": configuracao::separar_lista(&bloqueados.get_untracked()),
         }});
         ocupado.set(true);
@@ -247,7 +398,7 @@ fn ControleDoComputador(inicial: Signal<Value>) -> impl IntoView {
     };
     view! {
         <p style="margin:4px 0 8px;color:var(--ink-2)">
-            {crate::t!("Deixa um bot usar mouse, teclado e tela deste computador (ferramentas computador.*), só nos aplicativos liberados para ele. ", "Lets a bot use this computer's mouse, keyboard and screen (computador.* tools), only in the apps allowed for it. ")}
+            {crate::t!("Deixa um bot usar mouse, teclado e tela deste computador (ferramentas computador.*), só nos aplicativos e nas pastas liberados para ele. ", "Lets a bot use this computer's mouse, keyboard and screen (computador.* tools), only in the apps and folders allowed for it. ")}
             {crate::t!("Cada ferramenta pede sua aprovação na primeira vez em cada execução, uma barra vermelha fica à vista enquanto o agente controla e ", "Each tool asks for your approval the first time in each run, a red bar stays visible while the agent is in control and ")}
             <kbd>"Esc"</kbd>{crate::t!(" para tudo. Janelas de senha e banco nunca são tocadas.", " stops everything. Password and banking windows are never touched.")}
         </p>
@@ -262,6 +413,7 @@ fn ControleDoComputador(inicial: Signal<Value>) -> impl IntoView {
                     let bot = item.0.clone();
                     let bot_tirar = bot.clone();
                     let bot_campo = bot.clone();
+                    let do_bot = bot.clone();
                     view! {
                         <label style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
                             <strong style="min-width:120px">{bot.clone()}</strong>
@@ -275,9 +427,12 @@ fn ControleDoComputador(inicial: Signal<Value>) -> impl IntoView {
                                 } />
                             <button class="btn btn-sm" on:click=move |_| {
                                 apps.update(|l| l.retain(|(b, _)| *b != bot_tirar));
+                                inteiros.update(|l| l.retain(|b| *b != bot_tirar));
+                                pastas.update(|l| l.retain(|p| p.bot != bot_tirar));
                                 salvar();
                             }>{crate::t!("Tirar", "Remove")}</button>
                         </label>
+                        <AlcanceDoBot bot=do_bot inteiros pastas salvar=Callback::new(move |()| salvar()) />
                     }
                 }
             </For>
@@ -286,7 +441,7 @@ fn ControleDoComputador(inicial: Signal<Value>) -> impl IntoView {
                     prop:value=move || novo_bot.get() on:change=move |ev| novo_bot.set(event_target_value(&ev))>
                     {move || bots.get().into_iter().map(|b| view! { <option value=b.clone()>{b.clone()}</option> }).collect_view()}
                 </select>
-                <button class="btn btn-sm" data-teste="controle-adicionar" on:click=adicionar>{crate::t!("Liberar apps para este bot", "Allow apps for this bot")}</button>
+                <button class="btn btn-sm" data-teste="controle-adicionar" on:click=adicionar>{crate::t!("Liberar o computador para este bot", "Allow the computer for this bot")}</button>
             </div>
         </div>
         <label style="display:flex;flex-direction:column;gap:4px;margin-top:8px">
@@ -365,8 +520,9 @@ fn MoverDados(pasta: Signal<String>) -> impl IntoView {
 
 /// Seções que só existem no desktop. A configuração é lida como JSON e gravada inteira pelo
 /// `salvar_config_desktop` (que mantém chaves, pastas e busca, que têm comandos próprios).
+/// Montada pelo módulo `extras` (fora do principal pelo limite de 1 MB).
 #[component]
-fn PreferenciasDoDesktop() -> impl IntoView {
+pub fn PreferenciasDoDesktop() -> impl IntoView {
     let cfg = RwSignal::new(None::<Value>);
     let msg = RwSignal::new(None::<(bool, String)>);
     let inicio = RwSignal::new(false);
@@ -493,7 +649,7 @@ fn PreferenciasDoDesktop() -> impl IntoView {
     };
 
     view! {
-        <Secao titulo="Pergunta rápida">
+        <Secao titulo={crate::t!("Pergunta rápida", "Quick question")}>
             <label style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
                 {crate::t!("Atalho global", "Global shortcut")}
                 <input class="input" data-teste="atalho" style="max-width:260px"
@@ -502,14 +658,14 @@ fn PreferenciasDoDesktop() -> impl IntoView {
             </label>
             <small style="color:var(--ink-2)">{crate::t!("Exemplos: CmdOrCtrl+Shift+Space, Alt+Space. Vazio desliga.", "Examples: CmdOrCtrl+Shift+Space, Alt+Space. Empty turns it off.")}</small>
         </Secao>
-        <Secao titulo="Notificações">
-            {caixa("Aprovações pendentes", "aprovacoes")}
-            {caixa("Perguntas do agente", "perguntas")}
-            {caixa("Execuções concluídas (com a janela fora de foco)", "concluidas")}
-            {caixa("Falhas", "falhas")}
-            {caixa("Não perturbe (nenhuma notificação)", "nao_perturbe")}
+        <Secao titulo={crate::t!("Notificações", "Notifications")}>
+            {caixa(crate::t!("Aprovações pendentes", "Pending approvals"), "aprovacoes")}
+            {caixa(crate::t!("Perguntas do agente", "Questions from the agent"), "perguntas")}
+            {caixa(crate::t!("Execuções concluídas (com a janela fora de foco)", "Finished runs (when the window is not in focus)"), "concluidas")}
+            {caixa(crate::t!("Falhas", "Failures"), "falhas")}
+            {caixa(crate::t!("Não perturbe (nenhuma notificação)", "Do not disturb (no notifications)"), "nao_perturbe")}
         </Secao>
-        <Secao titulo="Inicialização">
+        <Secao titulo={crate::t!("Inicialização", "Startup")}>
             <label style="display:flex;gap:8px;align-items:center">
                 <input type="checkbox" data-teste="inicio" prop:checked=move || inicio.get() on:change=trocar_inicio />
                 {configuracao::rotulo_inicio()} {crate::t!(" (abre minimizado na bandeja)", " (opens minimized to the tray)")}
@@ -521,12 +677,12 @@ fn PreferenciasDoDesktop() -> impl IntoView {
                 {crate::t!("Fechar a janela deixa o Zylos na bandeja", "Closing the window keeps Zylos in the tray")}
             </label>
         </Secao>
-        <Secao titulo="Chaves no cofre do sistema"><ChavesNoCofre /></Secao>
-        <Secao titulo="Pastas de trabalho dos bots"><PastasLigadas /></Secao>
-        <Secao titulo="Controle do computador">
+        <Secao titulo={crate::t!("Chaves no cofre do sistema", "Keys in the system vault")}><ChavesNoCofre /></Secao>
+        <Secao titulo={crate::t!("Pastas de trabalho dos bots", "Bot work folders")}><PastasLigadas /></Secao>
+        <Secao titulo={crate::t!("Controle do computador", "Computer control")}>
             <ControleDoComputador inicial=Signal::derive(move || campo("controle_computador", None)) />
         </Secao>
-        <Secao titulo="Gateway">
+        <Secao titulo={crate::t!("Gateway", "Gateway")}>
             <label style="display:flex;gap:8px;align-items:center">
                 <input type="checkbox"
                     prop:checked=move || campo("usar_gateway_existente", None).as_bool().unwrap_or(true)
@@ -547,7 +703,7 @@ fn PreferenciasDoDesktop() -> impl IntoView {
                 <button class="btn btn-sm" on:click=salvar_gateway>{crate::t!("Salvar", "Save")}</button>
             </label>
         </Secao>
-        <Secao titulo="Pasta de dados">
+        <Secao titulo={crate::t!("Pasta de dados", "Data folder")}>
             <div style="display:flex;gap:8px;flex-wrap:wrap">
                 <button class="btn btn-sm" on:click=move |_| leptos::task::spawn_local(async {
                     let _: Result<(), String> = invocar("abrir_pasta_dados", json!({})).await;
@@ -558,7 +714,7 @@ fn PreferenciasDoDesktop() -> impl IntoView {
             </div>
             <MoverDados pasta=Signal::derive(move || campo("pasta_dados", None).as_str().unwrap_or("").to_string()) />
         </Secao>
-        <Secao titulo="Atualizações">
+        <Secao titulo={crate::t!("Atualizações", "Updates")}>
             <label style="display:flex;gap:8px;align-items:center">
                 <input type="checkbox" data-teste="procurar-atualizacoes"
                     prop:checked=move || campo("procurar_atualizacoes", None).as_bool().unwrap_or(true)
@@ -576,7 +732,7 @@ fn PreferenciasDoDesktop() -> impl IntoView {
             </label>
             <Atualizacoes />
         </Secao>
-        <Secao titulo="Ajuda"><GerarDiagnostico /></Secao>
+        <Secao titulo={crate::t!("Ajuda", "Help")}><GerarDiagnostico /></Secao>
         {move || msg.get().map(|(ok, t)| view! {
             <p role="status" data-teste="msg-prefs" style=if ok { "color:var(--ok)" } else { "color:var(--err)" }>{t}</p>
         })}
@@ -837,6 +993,13 @@ pub fn texto_atualizacao(estado: &Value) -> String {
             "A versão {versao} está pronta. Ela entra quando você fechar o Zylos, ou agora:",
             "Version {versao} is ready. It takes effect when you close Zylos, or now:"
         ),
+        "esperando" => {
+            let n = estado["trabalhos"].as_u64().unwrap_or(0);
+            crate::tf!(
+                "A versão {versao} entra quando os trabalhos terminarem (agora: {n}).",
+                "Version {versao} takes effect when the running work finishes (now: {n})."
+            )
+        }
         "erro" => estado["mensagem"].as_str().unwrap_or("erro").to_string(),
         _ => String::new(),
     }
@@ -847,6 +1010,7 @@ pub fn texto_atualizacao(estado: &Value) -> String {
 fn Atualizacoes() -> impl IntoView {
     let info = RwSignal::new(None::<Value>);
     let erro = RwSignal::new(None::<String>);
+    let pergunta = RwSignal::new(None::<String>);
     let ler = move || {
         leptos::task::spawn_local(async move {
             if let Ok(v) = invocar::<Value>("estado_atualizacao", json!({})).await {
@@ -868,9 +1032,23 @@ fn Atualizacoes() -> impl IntoView {
             ler();
         });
     };
-    let aplicar = move |_| {
+    let aplicar = move |escolha: &'static str| {
         leptos::task::spawn_local(async move {
-            if let Err(e) = invocar::<()>("aplicar_atualizacao", json!({})).await {
+            match invocar::<Option<String>>("aplicar_atualizacao", json!({ "escolha": escolha }))
+                .await
+            {
+                Ok(frase) => {
+                    let _ = pergunta.try_set(frase);
+                }
+                Err(e) => {
+                    let _ = erro.try_set(Some(e));
+                }
+            }
+        });
+    };
+    let cancelar_espera = move |_| {
+        leptos::task::spawn_local(async move {
+            if let Err(e) = invocar::<()>("cancelar_espera_atualizacao", json!({})).await {
                 let _ = erro.try_set(Some(e));
             }
         });
@@ -896,13 +1074,31 @@ fn Atualizacoes() -> impl IntoView {
             .map(|n| view! { <pre data-teste="notas-versao" style="white-space:pre-wrap;max-height:160px;overflow:auto;background:var(--bg-2);padding:8px;border-radius:8px">{n}</pre> })}
         <div style="display:flex;gap:8px">
             <button class="btn btn-sm" data-teste="procurar-agora" on:click=procurar
-                prop:disabled=move || matches!(fase().as_str(), "desligado" | "procurando" | "baixando" | "pronta")>
+                prop:disabled=move || matches!(fase().as_str(), "desligado" | "procurando" | "baixando" | "pronta" | "esperando")>
                 {crate::t!("Procurar agora", "Check now")}
             </button>
             {move || (fase() == "pronta").then(|| view! {
-                <button class="btn btn-sm btn-primary" data-teste="reiniciar-agora" on:click=aplicar>{crate::t!("Reiniciar agora", "Restart now")}</button>
+                <button class="btn btn-sm btn-primary" data-teste="reiniciar-agora" on:click=move |_| aplicar("perguntar")>{crate::t!("Reiniciar agora", "Restart now")}</button>
+            })}
+            {move || (fase() == "esperando").then(|| view! {
+                <button class="btn btn-sm" data-teste="cancelar-espera" on:click=cancelar_espera>{crate::t!("Cancelar a espera", "Cancel the wait")}</button>
             })}
         </div>
+        <Janela
+            aberta=Signal::derive(move || pergunta.with(Option::is_some))
+            ao_fechar=move || pergunta.set(None)
+            rotulo=crate::t!("Atualizar com trabalho em andamento", "Update with work in progress")
+            papel="alertdialog"
+            clique_fora=false
+            teste="atualizar-com-trabalho"
+        >
+                <p>{move || pergunta.get()}</p>
+                <div style="display:flex;gap:8px">
+                    <button class="btn btn-sm btn-primary" on:click=move |_| aplicar("esperar")>{crate::t!("Esperar terminar", "Wait for it to finish")}</button>
+                    <button class="btn btn-sm" on:click=move |_| aplicar("mesmo_assim")>{crate::t!("Reiniciar assim mesmo", "Restart anyway")}</button>
+                    <button class="btn btn-sm" autofocus on:click=move |_| pergunta.set(None)>{crate::t!("Agora não", "Not now")}</button>
+                </div>
+        </Janela>
         {move || erro.get().map(|e| view! { <p role="alert" style="color:var(--err)">{e}</p> })}
     }
 }
@@ -924,6 +1120,10 @@ mod tests {
         );
         assert!(t(json!({"fase": "pronta", "versao": "1.1.0"})).contains("1.1.0 está pronta"));
         assert!(t(json!({"fase": "desligado", "motivo": "pacote .deb"})).ends_with("pacote .deb"));
+        assert_eq!(
+            t(json!({"fase": "esperando", "versao": "1.1.0", "trabalhos": 2})),
+            "A versão 1.1.0 entra quando os trabalhos terminarem (agora: 2)."
+        );
     }
 
     #[test]

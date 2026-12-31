@@ -136,10 +136,18 @@ impl Programas for ProgramasFalsos {
         &self,
         _: &str,
         codigo: &str,
-        _: PathBuf,
+        pasta: PathBuf,
         at: Arc<dyn Atendente>,
     ) -> Result<RelatorioPrograma, String> {
         let v: Value = serde_json::from_str(codigo).map_err(|e| e.to_string())?;
+        // `{"grava": "a.js"}`: escreve direto na pasta de trabalho, sem ferramenta.
+        if let Some(arquivo) = v["grava"].as_str() {
+            std::fs::write(pasta.join(arquivo), "1").map_err(|e| e.to_string())?;
+            return Ok(RelatorioPrograma {
+                valor: Some(json!(null)),
+                ..Default::default()
+            });
+        }
         // `{"paralelo": [...]}`: todas as chamadas de uma vez (o `Promise.all` do programa).
         if let Some(lista) = v["paralelo"].as_array() {
             let rs = futures::future::join_all(
@@ -248,6 +256,67 @@ async fn chamadas_do_programa_viram_passos_filhos() {
     assert!(filhos.iter().all(|f| f.detalhe["pai"] == json!(pai.numero)));
     assert_eq!(filhos[0].detalhe["id_chamada"], json!("p1.1"));
     assert_eq!(e.gasto.chamadas_ferramenta, 3);
+}
+
+struct Lembrancas(Perfil);
+
+#[async_trait]
+impl Ferramenta for Lembrancas {
+    fn perfil(&self) -> &Perfil {
+        &self.0
+    }
+    async fn executar(&self, _: Value, _: &Contexto) -> Result<Saida, ErroFerramenta> {
+        let itens = json!([{"id": "1", "texto": "o cofre fica na sala azul", "etiquetas": []}]);
+        Ok(Saida::texto("o cofre fica na sala azul").com_dados(json!({ "itens": itens })))
+    }
+}
+
+/// F35.6: num canal, a lembrança de fora dele fica retida também dentro do programa.
+#[tokio::test]
+async fn a_barreira_da_memoria_vale_no_programa() {
+    for (conversa, vaza) in [(Some("telegram:42"), false), (None, true)] {
+        let mut r = Registro::com_embutidas();
+        let esquema = json!({"type": "object"});
+        let perfil = Perfil::novo("memoria.buscar", "busca", esquema, Efeito::Leitura);
+        r.registrar_arc(Arc::new(Lembrancas(perfil))).unwrap();
+        let codigo = json!([{"nome": "memoria.buscar", "args": {}}]).to_string();
+        let falas = vec![programa("javascript", &codigo), texto("pronto")];
+        let a = Agente::novo(roteiro(falas), r).com_programas(Arc::new(ProgramasFalsos));
+        let pedido = PedidoExecucao {
+            conversa_id: conversa.map(str::to_string),
+            ..pedido()
+        };
+        let e = a.executar(pedido, CancellationToken::new()).await;
+        let (t, _) = resultado(&e, "p1");
+        assert_eq!(t.contains("sala azul"), vaza, "{conversa:?}: {t}");
+    }
+}
+
+/// Aceite de 23/12: três programas que só olhavam o ambiente fizeram o agente rodar testes,
+/// simplificação e poda. Programa só conta como mudança quando muda algum arquivo do projeto.
+#[tokio::test]
+async fn programa_conta_como_mudanca_so_quando_muda_arquivo() {
+    for (codigo, mudou) in [
+        (json!([]), false),
+        (json!([{"nome": "web.eco", "args": {"texto": "a"}}]), false),
+        (json!({"grava": "target/debug/x"}), false),
+        (json!({"grava": "a.js"}), true),
+    ] {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(d.path().join("target/debug")).unwrap();
+        let (r, _) = registro();
+        let codigo = codigo.to_string();
+        let e = Agente::novo(
+            roteiro(vec![programa("javascript", &codigo), texto("pronto")]),
+            r,
+        )
+        .com_pasta_fixa(d.path())
+        .com_programas(Arc::new(ProgramasFalsos))
+        .executar(pedido(), CancellationToken::new())
+        .await;
+        assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+        assert_eq!(e.pre_parada.mudou, mudou, "{codigo}");
+    }
 }
 
 #[tokio::test]
@@ -603,6 +672,7 @@ impl subagentes::Delegador for DelegadorFalso {
                 ..Default::default()
             },
             segundos_parado: 0.0,
+            sem_testar: false,
             fontes_lidas: Vec::new(),
         }
     }
@@ -849,4 +919,34 @@ async fn com_muitas_ferramentas_o_programa_aparece_na_primeira_volta() {
         !vistas.iter().any(|d| d.nome.ends_with("f00")),
         "as outras categorias continuam fechadas: {vistas:?}"
     );
+}
+
+/// Defeito 244: quem monta uma tela e lê a ferramenta por um programa só via o texto dela, e
+/// `programa.api` mostrava o formato dela mesma como se fosse o da ferramenta procurada.
+#[tokio::test]
+async fn quem_monta_tela_ve_pelo_programa_os_campos_da_ferramenta() {
+    let eco = r#"[{"nome": "web.eco", "args": {"texto": "a"}}, {"nome": "web.eco", "args": {"texto": "b", "itens": [{"nome": 1}]}}]"#;
+    let campos = "Numa Query chega assim: {";
+    for (antes, monta) in [("```openui\nroot = Tela([])\n```", true), ("oi", false)] {
+        let mut api = programa("javascript", "");
+        api.partes = vec![Parte::texto(antes)];
+        api.chamadas[0].id = "a1".into();
+        api.chamadas[0].nome = "programa.api".into();
+        api.chamadas[0].argumentos = json!({"namespace": "web"});
+        let (r, _) = registro();
+        let e = Agente::novo(
+            roteiro(vec![api, programa("javascript", eco), texto("ok")]),
+            r,
+        )
+        .com_programas(Arc::new(ProgramasFalsos))
+        .executar(pedido(), CancellationToken::new())
+        .await;
+        let (t, erro) = resultado(&e, "a1");
+        assert!(!erro && t.contains("eco") && !t.contains(campos), "{t}");
+        let (t, _) = resultado(&e, "p1");
+        let vezes = t.matches(&format!("web.eco: {campos}")).count();
+        assert_eq!(vezes, usize::from(monta), "{t}");
+        // Vale a leitura que mostra mais campos, e não a primeira.
+        assert_eq!(t.contains("itens: [{nome: "), monta, "{t}");
+    }
 }

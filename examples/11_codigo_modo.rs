@@ -524,7 +524,7 @@ async fn main() {
                 let (e, s) = rodar(&a, &t.texto).await;
                 let m = medir(i, t, modo, &e, s);
                 println!(
-                    "{:>2}. [{}] {modo}: {} · {} tokens de entrada · {} voltas · {:.1} s · {:?}",
+                    "{:>2}. [{}] {modo}: {} · {} tokens de entrada · {} voltas · {:.1} s · {:?} · {}",
                     i + 1,
                     t.grupo,
                     if m.ok { "ok" } else { "ERRO" },
@@ -536,7 +536,9 @@ async fn main() {
                         .unwrap_or_else(|| e.erro.as_deref().unwrap_or(""))
                         .chars()
                         .take(100)
-                        .collect::<String>()
+                        .collect::<String>(),
+                    // O portão do noturno acusa pelo id da execução.
+                    e.id
                 );
                 ms.push(m);
             }

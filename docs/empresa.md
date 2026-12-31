@@ -109,8 +109,9 @@ As duas respostas trazem o custo total.
 Desde a F31 toda empresa também é um projeto, no jeito dos projetos do Claude Code. O chefe
 geral é o **coordenador**: conversa com você no chat do projeto, responde sozinho o que é
 rápido e abre **conversas** (tarefas do quadro, cada uma com sua execução) para o que dá
-trabalho. Cada conversa mostra um estado: trabalhando, precisa de você, pronta para revisão,
-concluída, falhou ou parada.
+trabalho. Cada conversa mostra um estado: na fila (só está no plano), trabalhando, precisa de você, pronta para revisão,
+concluída, falhou, parada ou arquivada. Arquivar (31.12) só tira da vista a conversa que já
+parou; desarquivar devolve o estado que ela tinha.
 
 Arquivos novos na pasta da empresa (o núcleo está em `zylos-empresa::projeto`, a API em
 `/api/v1/projetos` e o coordenador em `zylos-gateway::coordenador`; a aba Projetos chega
@@ -133,7 +134,11 @@ Empresas criadas antes da F31 abrem sem mudança: os campos novos são opcionais
 | Rota | O que faz |
 |---|---|
 | `GET /api/v1/projetos` | Os projetos, com as conversas contadas por estado e os cartões abertos |
-| `GET /api/v1/projetos/:nome` | O projeto, as conversas (estado e checklist), os cartões abertos e o índice da memória |
+| `POST /api/v1/projetos` | O formulário (31.13): `{titulo, objetivo, coordenador?, equipe, orcamento_mensal_usd?, instrucoes?, pastas?, fuso?}`. Instala os bots que faltam e devolve `{nome, bots_criados}` (409 se o projeto existe, 422 com os problemas) |
+| `GET /api/v1/projetos/:nome` | O projeto, as conversas (estado e checklist), os cartões abertos e o índice da memória; `?estado=`, `?concluidas=false` e `?arquivadas=false` filtram as conversas |
+| `GET /api/v1/projetos/:nome/biblioteca` | Os arquivos do projeto, com a mensagem e a conversa de onde cada um veio (31.10) |
+| `GET /api/v1/projetos/:nome/agenda` | O que está agendado (31.11): retornos do coordenador, lembretes das conversas, pulso dos cargos, fluxos com agenda e gatilhos das pastas do projeto (estes só para quem administra) |
+| `DELETE /api/v1/projetos/:nome/agenda/:id` | Cancela um retorno do coordenador |
 | `GET/POST /api/v1/projetos/:nome/chat` | Mensagens; `?conversa=principal` (padrão), `todas` ou o número da conversa |
 | `GET/POST /api/v1/projetos/:nome/cartoes` | Cartões; `?abertos=true`; abrir pede papel que executa |
 | `POST /api/v1/projetos/:nome/cartoes/:id/escolher` | `{opcao}`; só a pessoa, com papel que aprova, e uma vez só |
@@ -142,8 +147,10 @@ Empresas criadas antes da F31 abrem sem mudança: os campos novos são opcionais
 | `POST /api/v1/projetos/:nome/conversas/:id/retomar` | Volta a conversa parada |
 | `POST /api/v1/projetos/:nome/conversas/:id/renomear` | `{titulo}` (1 a 80 caracteres) |
 | `POST /api/v1/projetos/:nome/conversas/:id/concluir` | Resolve a conversa que já parou (409 se ainda trabalha); a cópia git sem mudança é apagada com o ramo |
+| `POST /api/v1/projetos/:nome/conversas/:id/arquivar`, `.../desarquivar` | Tira da vista a conversa que já parou (409 se ainda trabalha ou espera você) e a devolve como estava |
 | `POST /api/v1/projetos/:nome/conversas/:id/ajustar` | `{modelo?, esforco?}`: modelo e esforço (`baixo`: 8 voltas e 3 min; `medio`: 15 voltas; `alto`: os limites do bot) da próxima execução; texto vazio volta ao do bot (422 se inválido) |
 | `POST /api/v1/projetos/:nome/conversas/:id/voltar` | `{passo, mensagem?}`: a conversa volta ao checkpoint daquele passo (o mais próximo abaixo) e continua dali numa execução nova, com a mensagem nova se houver (409 se ainda trabalha). Os arquivos não voltam |
+| `GET/PUT /api/v1/projetos/:nome/ordens` | As ordens permanentes (`manter`, `resumo`, `limite_usd`, `pausada`); PUT muda só o que veio |
 | `GET /api/v1/projetos/:nome/memoria`, `GET/PUT/DELETE .../memoria/:assunto` | Memória do projeto, um arquivo por assunto |
 | `POST /api/v1/projetos/:nome/presenca` | Marca que você está olhando; se estava fora há 30 minutos ou mais, devolve o resumo dos avisos |
 | `GET /api/v1/projetos/:nome/eventos` | SSE: `mensagem`, `cartao`, `conversa`, `aviso` e `memoria` assim que mudam |
@@ -162,6 +169,9 @@ estado, o fim do chat e o que aconteceu. Só ele tem estas ferramentas:
 | Ferramenta | O que faz |
 |---|---|
 | `projeto.abrir_conversa` | Cria a conversa (tarefa do quadro) com um cargo e põe para rodar, sem esperar |
+| `projeto.planejar` | Põe tarefas no plano sem abrir nenhuma; as ordens permanentes abrem as próximas |
+| `projeto.ordens` | Mostra ou muda as ordens permanentes |
+| `projeto.mandar_recado` | Pede para mandar um texto a outro projeto seu; só chega com o seu sim no cartão |
 | `projeto.mensagem_conversa` | Manda mensagem a uma conversa que já parou; ela volta com o histórico |
 | `projeto.listar_conversas`, `projeto.ler_conversa` | Estado, checklist, resultado e últimas mensagens |
 | `projeto.decidir` | Abre um cartão: 2 a 4 opções, uma recomendada; só você escolhe |
@@ -171,6 +181,7 @@ estado, o fim do chat e o que aconteceu. Só ele tem estas ferramentas:
 | `projeto.concluir` | Marca a conversa como concluída |
 | `projeto.renomear_conversa` | Troca o título quando o objetivo da conversa mudou |
 | `projeto.ajustar_conversa` | Troca o modelo (do mesmo provedor do bot) ou o esforço de uma conversa; vale na próxima execução dela |
+| `projeto.propor_licao` | Propõe uma lição da construção para o caderno (90.3); só entra se você aprovar na tela da Evolução |
 | `projeto.propor_memoria` | Propõe o texto novo de um assunto da memória num cartão com a diferença; só muda se você aplicar |
 | `projeto.perfil` | Grava fatos fixos seus (fuso, idioma, linguagem, editor, formato de resposta) no perfil do projeto, com a execução de origem; valor com cara de senha é recusado |
 | `projeto.aparelhos` | Lista os Android ligados (USB ou adb por Wi-Fi); o serial vai em `projeto.abrir_conversa {aparelho}` |
@@ -183,6 +194,30 @@ coordenador), `projeto.falar_com_conversa` (para outra conversa: se ela trabalha
 próximo passo dela; se parou, fica no chat dela e o coordenador decide se ela volta),
 `projeto.acompanhar_pr`, `projeto.conectores` e `projeto.sugerir_conector`. Elas não abrem
 conversas, não decidem pelo projeto e não mexem na memória.
+
+**Ordens permanentes (F79.10).** Diga ao coordenador, por exemplo, "mantenha 3 conversas
+abertas e me avise só no fim". Quando uma conversa acaba, a próxima do plano começa sozinha, e
+sai um resumo só quando todas acabam. "Pare de abrir" pausa, e um limite de gasto também para.
+Se uma conversa não consegue começar, as ordens pausam e o chat diz por quê.
+
+**Modelo por papel (F79.11).** No `empresa.toml`, cada papel tem os modelos em ordem de
+preferência; se o primeiro cai, vale o seguinte. Quem escreveu na conversa nunca a revisa.
+
+```toml
+[modelos]
+escrever = ["modelo-a", "outro-provedor/modelo-b"]
+revisar = ["modelo-c", "modelo-d"]
+auditar = ["modelo-e"]
+simples = ["modelo-f"]
+```
+
+**Antes de desistir (F79.12).** A conversa que falha ou diz que não conseguiu procura nos
+relatórios da biblioteca, na memória e no registro do projeto. Se acha algo parecido, tenta mais
+uma vez, só uma, e cita a fonte. Cancelamento, falta de orçamento e provedor fora do ar não
+contam.
+
+**Recado entre projetos (F79.13).** Só o texto do cartão atravessa, e ele chega marcado como
+informação de fora. Os dois projetos são da mesma pessoa, então um sim vale para mandar e receber.
 
 **Regra de silêncio.** Quem volta ao projeto lê por cima, então cada mensagem do
 coordenador precisa valer a atenção. Depois de 2 mensagens dele no chat principal sem a

@@ -427,10 +427,11 @@ impl Gerente {
             cmd: Some(vec![
                 "sh".to_string(),
                 "-c".to_string(),
-                "mkdir -p /work; trap 'exit 0' TERM; while :; do sleep 3600 & wait $!; done"
-                    .to_string(),
+                "trap 'exit 0' TERM; while :; do sleep 3600 & wait $!; done".to_string(),
             ]),
-            working_dir: Some("/".to_string()),
+            // O Docker cria a pasta antes de ligar o contêiner; feita pelo `sh`, um comando
+            // que chegasse logo depois da criação não a encontrava.
+            working_dir: Some("/work".to_string()),
             env: (!env.is_empty()).then_some(env),
             labels: Some(rotulos),
             exposed_ports: (!expostas.is_empty()).then_some(expostas),

@@ -114,6 +114,9 @@ Limites: 30 blocos, 2000 caracteres por texto, 100 itens, 10 colunas, 200
 linhas, 500 pontos, 8 botões; `acao` só com `[a-z0-9_-]`, até 40 caracteres.
 Campos desconhecidos são recusados.
 
+No cockpit, o painel se atualiza sozinho a cada 10 s enquanto a página está à
+vista; o evento `tela` precisa ser rápido e não pode mudar nada.
+
 Rotas do gateway: `GET /api/v1/mods/telas?lugar=painel`,
 `POST /api/v1/mods/telas/acao` (`{"mod","lugar","acao"}`).
 
@@ -161,7 +164,9 @@ uma chave listada em `<casa>/mods-chaves.txt`.
 
 `zylos-cli mods catalogo <arquivo>` mostra o que há e o que mudou (inclusive
 permissões novas); `zylos-cli mods instalar <nome> --catalogo <arquivo>` baixa
-por HTTPS, confere cada sha256 e troca a pasta de uma vez. Depois da
+por HTTPS, confere cada sha256 e troca a pasta de uma vez. Atualização que pede
+permissão nova mostra o que mudou e espera o seu sim; sem ele, a versão
+instalada continua como estava (`--aceitar-permissoes` responde sem perguntar). Depois da
 instalação ou atualização, o mod só roda quando você aprovar as permissões.
 
 ### Fontes de catálogo (60.9)
@@ -192,6 +197,15 @@ tipo = "comunitaria"                  # só para descobrir
   esconde.
 - Campo desconhecido, nome de fonte inválido ou repetido recusam o arquivo
   inteiro. Uma fonte que falha vira aviso e as outras seguem.
+
+## Atualizar e desinstalar sem perder o que você mudou (60.5)
+
+- Cada arquivo instalado do catálogo fica anotado em `<casa>/.zylos/arquivos.json`, com o
+  SHA-256 de quando chegou.
+- `mods instalar` de um mod que já existe para se você mudou algum arquivo dele, e lista quais.
+  `--trocar-editados` troca mesmo assim, e a sua mudança se perde.
+- `zylos-cli mods desinstalar <nome>` tira só o que continua como foi instalado, revoga a
+  aprovação e diz o que ficou.
 
 ## Site vira mod (F56.1)
 

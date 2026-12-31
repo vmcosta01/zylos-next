@@ -73,7 +73,8 @@ pub fn declarar(arquivos: &[String]) -> Result<Entrega, String> {
 }
 
 /// Acha uma linha `Entrega:` (ou `Entregas:`) no texto da tarefa ou do objetivo. `None` =
-/// não há linha assim; `Some(Err)` = há, mas a lista foi recusada (mensagem para a pessoa).
+/// não há linha assim, ou ela não fala de arquivos ("Entrega: em até 30 dias", numa proposta
+/// colada na conversa); `Some(Err)` = há, mas a lista foi recusada (mensagem para a pessoa).
 pub fn do_texto(texto: &str) -> Option<Result<Entrega, String>> {
     texto.lines().find_map(|linha| {
         let l = linha.trim_start();
@@ -86,8 +87,20 @@ pub fn do_texto(texto: &str) -> Option<Result<Entrega, String>> {
             .map(|s| s.trim().trim_matches('`').trim().to_string())
             .filter(|s| !s.is_empty())
             .collect();
-        Some(declarar(&itens))
+        (itens.is_empty() || itens.iter().all(|i| parece_arquivo(i))).then(|| declarar(&itens))
     })
+}
+
+/// Uma palavra só (arquivo ou pasta), ou um nome com espaço que termina numa extensão.
+fn parece_arquivo(item: &str) -> bool {
+    let palavra = !item.contains(' ') && item.chars().any(char::is_alphabetic);
+    let extensao = item.rsplit_once('.').is_some_and(|(nome, fim)| {
+        !nome.is_empty()
+            && (1..=8).contains(&fim.len())
+            && fim.starts_with(|c: char| c.is_ascii_alphabetic())
+            && fim.chars().all(|c| c.is_ascii_alphanumeric())
+    });
+    palavra || extensao
 }
 
 /// O que ainda falta na pasta: ausente, arquivo vazio ou pasta sem nada dentro.
@@ -186,6 +199,12 @@ mod testes {
         let e = do_texto("  ENTREGAS: x; y").unwrap().unwrap();
         assert_eq!(e.arquivos, s(&["x", "y"]));
         assert!(do_texto("sem declaração; a entrega é amanhã").is_none());
+        for proposta in [
+            "Entrega: relatório com diagnóstico e achados, em até 30 dias após o início.",
+            "Entrega: 30/12/2026",
+        ] {
+            assert!(do_texto(proposta).is_none(), "{proposta}");
+        }
         assert!(do_texto("Entrega: ../fora").unwrap().is_err());
     }
 

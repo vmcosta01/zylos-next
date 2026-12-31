@@ -13,10 +13,14 @@ pub enum Acao {
     Tela(Tab),
     /// Limpa a caixa e começa uma conversa nova.
     NovaConversa,
+    /// Começa uma conversa nova herdando o resumo da atual.
+    ContinuarEmNova,
     /// Abre a busca (Ctrl+K).
     Buscar,
     /// Abre o painel de atalhos (Ctrl+/).
     Atalhos,
+    /// Pedido ao bot: põe o comando na caixa, para completar e enviar.
+    Escrever,
 }
 
 /// Um comando com barra.
@@ -55,6 +59,12 @@ pub const COMANDOS: &[Comando] = &[
         "Começa uma conversa nova",
         "Starts a new conversation",
         Acao::NovaConversa,
+    ),
+    c(
+        "continuar",
+        "Começa uma conversa nova com o resumo desta",
+        "Starts a new conversation with a summary of this one",
+        Acao::ContinuarEmNova,
     ),
     c(
         "buscar",
@@ -99,6 +109,12 @@ pub const COMANDOS: &[Comando] = &[
         Acao::Tela(Tab::Execucoes),
     ),
     c(
+        "dia",
+        "Abre o painel do dia",
+        "Opens today's panel",
+        Acao::Tela(Tab::PainelDia),
+    ),
+    c(
         "tarefas",
         "Abre as tarefas",
         "Opens tasks",
@@ -115,6 +131,12 @@ pub const COMANDOS: &[Comando] = &[
         "Abre a memória",
         "Opens memory",
         Acao::Tela(Tab::Memory),
+    ),
+    c(
+        "caderno",
+        "Abre as suas notas",
+        "Opens your notes",
+        Acao::Tela(Tab::Caderno),
     ),
     c(
         "documentos",
@@ -147,6 +169,24 @@ pub const COMANDOS: &[Comando] = &[
         "Opens preferences",
         Acao::Tela(Tab::Preferencias),
     ),
+    c(
+        "enviar",
+        "Faz o commit, abre o PR e leva até o merge",
+        "Commits, opens the PR and takes it to the merge",
+        Acao::Escrever,
+    ),
+    c(
+        "vigiar",
+        "Vigia um PR já aberto (diga o número)",
+        "Watches an open PR (give its number)",
+        Acao::Escrever,
+    ),
+    c(
+        "conselheiro",
+        "Faz a tarefa com outro modelo de conselheiro (diga o modelo e a tarefa)",
+        "Does the task with another model as adviser (give the model and the task)",
+        Acao::Escrever,
+    ),
 ];
 
 /// Se o texto da caixa é um comando sendo digitado (`/` no começo, sem espaço nem quebra de
@@ -167,10 +207,13 @@ pub fn filtrar(prefixo: &str) -> Vec<&'static Comando> {
     COMANDOS.iter().filter(|c| c.nome.contains(&p)).collect()
 }
 
-/// O comando cujo nome é exatamente o texto (ex.: `/projetos` digitado inteiro e Enter).
+/// O comando de tela cujo nome é exatamente o texto (ex.: `/projetos` digitado inteiro e Enter).
+/// Os [`Acao::Escrever`] vão para o bot.
 pub fn exato(texto: &str) -> Option<&'static Comando> {
     let nome = sem_acento(&prefixo_digitado(texto.trim())?.to_lowercase());
-    COMANDOS.iter().find(|c| c.nome == nome)
+    COMANDOS
+        .iter()
+        .find(|c| c.nome == nome && c.acao != Acao::Escrever)
 }
 
 fn sem_acento(s: &str) -> String {
@@ -219,6 +262,10 @@ mod testes {
         assert_eq!(nomes("Aprovações"), vec!["aprovacoes"]);
         assert_eq!(nomes("cuc"), vec!["execucoes"]);
         assert_eq!(nomes("").len(), COMANDOS.len());
+        // 47.10: os atalhos de PR e o conselheiro também aparecem.
+        assert_eq!(nomes("env"), vec!["enviar"]);
+        assert_eq!(nomes("vig"), vec!["vigiar"]);
+        assert_eq!(nomes("cons"), vec!["conselheiro"]);
         assert!(nomes("xyz").is_empty());
     }
 
@@ -233,6 +280,8 @@ mod testes {
             Some(Acao::Tela(Tab::Memory))
         );
         assert_eq!(exato("/proj"), None);
+        // Vai para o bot: não pode ficar preso na caixa.
+        assert_eq!(exato("/enviar "), None);
         assert_eq!(exato("projetos"), None);
     }
 }

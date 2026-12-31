@@ -1,5 +1,5 @@
 //! Navegador real como ferramentas: `navegador.abrir`, `.ler`, `.retrato`, `.clicar`, `.digitar`,
-//! `.tecla`, `.captura` e `.fechar`.
+//! `.tecla`, `.captura`, `.preencher_codigo` (`codigo`) e `.fechar`.
 //!
 //! Um Chrome (ou Edge, ou Chromium) sem janela é aberto na primeira chamada e reaproveitado;
 //! cada execução tem a sua aba. Use quando `web.ler` não basta: página que depende de
@@ -10,8 +10,21 @@
 //! - `digitar` é escrita externa e pede aprovação (equivalência pelo seletor).
 //! - `clicar` e `tecla` contam como rede: podem enviar formulário já preenchido, mas o
 //!   preenchimento já passou por aprovação.
+//! - Login que a pessoa deu ao bot (F32.14, [`logins`]): o site abre no navegador só daquele
+//!   login, e a página não sai do site escolhido. Clicar em algo que não é link e apertar Enter
+//!   pedem aprovação ali.
 //! - Perfil persistente (logins guardados): `ZYLOS_NAVEGADOR_PERFIL`. Executável:
 //!   `ZYLOS_CHROME`. Com janela: `ZYLOS_NAVEGADOR_JANELA=1`.
+
+mod codigo;
+mod desenhar;
+mod explorar;
+mod furtivo;
+mod leve;
+pub mod logins;
+mod observar;
+mod segredo_na_tela;
+mod site;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -19,13 +32,20 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
+use base64::Engine;
 use serde_json::{json, Value};
 use tokio::sync::Mutex;
 use url::Url;
 use zylos_browser::cdp::{Aba, ErroCdp, Navegador, OpcoesNavegador};
 use zylos_pensar::conversa::Parte;
 
+pub use desenhar::{Desenho, Papel};
+pub use observar::{Observacao, PedidoNaPagina};
+pub use site::ferramentas as roteiros_de_site;
+
+use crate::furtivo::Uso;
 use crate::roteiro::{validar_acoes, AcaoPagina, CookieSimples, Roteiro};
+use crate::trava_navegador::TravaNavegador;
 use crate::web::{html_para_markdown, resolver_seguro, OpcoesWeb};
 use crate::{Cancelamento, Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 
@@ -56,23 +76,127 @@ pub fn todas() -> Vec<Arc<Sessoes>> {
     vivas
 }
 
+/// Fecha os navegadores abertos, para um programa que vai terminar.
+pub async fn encerrar_todos() {
+    for s in todas() {
+        s.fechar_navegador_se(|| true).await;
+        let perfis = std::mem::take(&mut *s.perfis.lock().await);
+        for nav in perfis.into_values().filter_map(Arc::into_inner) {
+            nav.encerrar().await;
+        }
+    }
+    logins::encerrar_robos().await;
+}
+
+/// Testes com navegador de verdade, um por vez: vários abrindo juntos numa máquina fria (CI do
+/// Windows) passam do tempo-limite dos comandos.
+#[cfg(test)]
+pub(crate) static UM_CHROME: Mutex<()> = Mutex::const_new(());
+
+/// A página aberta de uma execução.
+struct AbaAberta {
+    aba: Arc<Aba>,
+    usada: Instant,
+    /// Aberta com um login que a pessoa deu ao bot.
+    login: Option<(logins::Login, logins::Uso)>,
+}
+
+impl AbaAberta {
+    async fn fechar(self) {
+        if let Some((_, uso)) = &self.login {
+            // O navegador do login já fechou: pedir algo a ele só esperaria o tempo-limite.
+            if !logins::vale(uso).await {
+                return;
+            }
+        }
+        // Ignora erro de fechamento: a aba já pode ter sido encerrada.
+        let _ = self.aba.fechar().await;
+        if let Some((_, uso)) = &self.login {
+            logins::soltar(uso).await;
+        }
+    }
+}
+
 /// O navegador compartilhado e as abas por execução.
 pub struct Sessoes {
     opcoes: OpcoesNavegador,
     web: OpcoesWeb,
     navegador: Mutex<Option<Navegador>>,
-    abas: Mutex<HashMap<String, (Arc<Aba>, Instant)>>,
+    abas: Mutex<HashMap<String, AbaAberta>>,
     /// Um navegador por pasta de perfil (login guardado), aberto quando preciso.
     perfis: Mutex<HashMap<PathBuf, Arc<Navegador>>>,
     /// Refs `@eN` do último retrato de cada execução (F34.24): duráveis entre retratos.
     refs: Mutex<HashMap<String, zylos_browser::snapshot::Refs>>,
+    /// Códigos de verificação preenchidos em cada execução (F79.14), para nenhuma leitura da
+    /// página os devolver ao modelo.
+    codigos: Mutex<HashMap<String, Vec<String>>>,
+    /// O que cada execução fez no site aberto, para virar roteiro (F93.7).
+    passos: Mutex<HashMap<String, site::Gravacao>>,
+    /// Toda conexão do navegador passa por uma trava que confere e fixa o IP (F69.1).
+    travado: bool,
+    trava: Mutex<Option<TravaNavegador>>,
+    /// O motor leve (F34.24), se a pessoa ligou.
+    leve: Option<leve::Leve>,
+    /// Os logins que a pessoa deu aos bots (F32.14).
+    logins: Option<logins::Logins>,
 }
+
+/// O que [`Sessoes::foto_da_pagina`] traz.
+pub struct FotoPagina {
+    /// A página inteira, em PNG, até [`ALTURA_MAXIMA_FOTO`].
+    pub png: Vec<u8>,
+    /// A página era mais alta que a foto?
+    pub cortada: bool,
+    /// O conteúdo ainda mudava sozinho, ou havia busca em aberto, quando a espera acabou?
+    pub mudando: bool,
+    /// O que o script pedido devolveu.
+    pub dados: Value,
+    /// O HTML já desenhado pelo JavaScript da página.
+    pub html: String,
+    /// Endereço final.
+    pub url: String,
+}
+
+/// Altura máxima, em pixels, da foto da página inteira.
+pub const ALTURA_MAXIMA_FOTO: u32 = 8000;
+
+/// Desce a página aos poucos, para acordar imagem que só carrega ao aparecer, e volta ao topo.
+const ROLAR_TUDO: &str = "(async () => { const dorme = (ms) => new Promise((r) => setTimeout(r, ms)); \
+    for (let i = 0; i < 40 && scrollY + innerHeight < document.documentElement.scrollHeight - 1; i++) { \
+    scrollBy({top: innerHeight, behavior: 'instant'}); await dorme(80); } \
+    scrollTo({top: 0, behavior: 'instant'}); })()";
+/// Conta o que muda no conteúdo da página, para [`esperar_montar`] saber quando ela parou.
+const CONTAR_MUDANCAS: &str = "(() => { window.__zylosMudou = 0; \
+    new MutationObserver((l) => { window.__zylosMudou += l.length; }) \
+    .observe(document, {childList: true, characterData: true, subtree: true}); })()";
+/// Página que se monta depois de carregar: o mínimo que se olha (ela pode parecer pronta e
+/// completar por temporizador), quanto tempo parada conta como pronta, e o máximo.
+const MONTAR_NO_MINIMO: Duration = Duration::from_secs(8);
+const PARADA: Duration = Duration::from_millis(2500);
+const PARADA_DEPOIS_DE_ROLAR: Duration = Duration::from_millis(800);
+const MONTAR_NO_MAXIMO: Duration = Duration::from_secs(15);
+/// Espera imagens e fontes (até 5 s) e o próximo desenho da tela.
+const ESPERAR_DESENHO: &str = "(async () => { const dorme = (ms) => new Promise((r) => setTimeout(r, ms)); \
+    const fim = Date.now() + 5000; \
+    while (Date.now() < fim && (document.fonts.status !== 'loaded' || \
+    [...document.images].some((i) => !i.complete))) await dorme(100); \
+    await Promise.race([dorme(500), new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))]); })()";
 
 /// Navegadores de perfil abertos ao mesmo tempo; o mais antigo fecha quando passa disto.
 const MAX_PERFIS: usize = 3;
 
 impl Sessoes {
     pub fn nova(opcoes: OpcoesNavegador, web: OpcoesWeb) -> Arc<Self> {
+        Self::montar(opcoes, web, false, None, None)
+    }
+
+    fn montar(
+        opcoes: OpcoesNavegador,
+        web: OpcoesWeb,
+        travado: bool,
+        leve: Option<leve::Leve>,
+        logins: Option<logins::Logins>,
+    ) -> Arc<Self> {
         let sessao = Arc::new(Sessoes {
             opcoes,
             web,
@@ -80,6 +204,12 @@ impl Sessoes {
             abas: Mutex::new(HashMap::new()),
             perfis: Mutex::new(HashMap::new()),
             refs: Mutex::new(HashMap::new()),
+            codigos: Mutex::default(),
+            passos: Mutex::default(),
+            travado,
+            trava: Mutex::default(),
+            leve,
+            logins,
         });
         if let Ok(mut guarda) = TODAS.lock() {
             guarda.push(Arc::downgrade(&sessao));
@@ -91,62 +221,189 @@ impl Sessoes {
         Self::do_ambiente_com(ambiente, OpcoesWeb::do_ambiente(ambiente))
     }
 
-    /// Navegador do ambiente com outras regras de rede (por exemplo, rede local liberada).
-    pub fn do_ambiente_com(ambiente: &dyn Fn(&str) -> Option<String>, web: OpcoesWeb) -> Arc<Self> {
-        let v = |n: &str| ambiente(n).filter(|s| !s.trim().is_empty());
-        Self::nova(
-            OpcoesNavegador {
-                executavel: v("ZYLOS_CHROME").map(Into::into),
-                perfil: v("ZYLOS_NAVEGADOR_PERFIL").map(Into::into),
-                sem_janela: v("ZYLOS_NAVEGADOR_JANELA").as_deref() != Some("1"),
-                ..Default::default()
-            },
+    /// Como [`Self::do_ambiente`], com os logins que a pessoa deu aos bots: é o navegador das
+    /// ferramentas deles.
+    pub fn dos_bots(ambiente: &dyn Fn(&str) -> Option<String>) -> Arc<Self> {
+        let web = OpcoesWeb::do_ambiente(ambiente);
+        let logins = logins::Logins::do_ambiente(ambiente);
+        Self::montar(
+            Self::opcoes_do_ambiente(ambiente),
             web,
+            false,
+            None,
+            Some(logins),
         )
     }
 
-    async fn aba(&self, id: &str) -> Result<Arc<Aba>, ErroFerramenta> {
-        let mut abas = self.abas.lock().await;
-        if let Some((a, uso)) = abas.get_mut(id) {
-            *uso = Instant::now();
-            return Ok(a.clone());
+    /// Navegador do ambiente com outras regras de rede (por exemplo, rede local liberada).
+    pub fn do_ambiente_com(ambiente: &dyn Fn(&str) -> Option<String>, web: OpcoesWeb) -> Arc<Self> {
+        Self::nova(Self::opcoes_do_ambiente(ambiente), web)
+    }
+
+    /// Como [`Self::do_ambiente_com`], com a rede inteira do navegador (imagens, scripts,
+    /// redirecionamentos) presa às regras de `web`, sem troca de DNS no meio.
+    pub fn travadas_do_ambiente(
+        ambiente: &dyn Fn(&str) -> Option<String>,
+        web: OpcoesWeb,
+    ) -> Arc<Self> {
+        let leve = leve::Leve::do_ambiente(ambiente);
+        Self::montar(Self::opcoes_do_ambiente(ambiente), web, true, leve, None)
+    }
+
+    fn opcoes_do_ambiente(ambiente: &dyn Fn(&str) -> Option<String>) -> OpcoesNavegador {
+        let v = |n: &str| ambiente(n).filter(|s| !s.trim().is_empty());
+        OpcoesNavegador {
+            executavel: v("ZYLOS_CHROME").map(Into::into),
+            perfil: v("ZYLOS_NAVEGADOR_PERFIL").map(Into::into),
+            sem_janela: v("ZYLOS_NAVEGADOR_JANELA").as_deref() != Some("1"),
+            ..Default::default()
         }
+    }
+
+    async fn abrir(&self, mut op: OpcoesNavegador) -> Result<Navegador, ErroFerramenta> {
+        if self.travado {
+            let mut trava = self.trava.lock().await;
+            if trava.is_none() {
+                *trava = Some(
+                    TravaNavegador::iniciar(self.web.clone(), None)
+                        .await
+                        .map_err(|e| ErroFerramenta::falhou(format!("trava de rede: {e}")))?,
+                );
+            }
+            op.argumentos = trava.iter().flat_map(TravaNavegador::argumentos).collect();
+        }
+        Navegador::abrir(&op).await.map_err(falha)
+    }
+
+    /// Fecha o navegador compartilhado se `ocioso` ainda valer com ele travado.
+    pub(crate) async fn fechar_navegador_se(&self, ocioso: impl Fn() -> bool) {
         let mut nav = self.navegador.lock().await;
-        // Navegador que caiu (ou foi fechado) é aberto de novo.
-        let vivo = match nav.as_ref() {
-            Some(n) => n.versao().await.is_ok(),
-            None => false,
-        };
-        if !vivo {
-            abas.clear();
-            *nav = Some(Navegador::abrir(&self.opcoes).await.map_err(falha)?);
-        }
-        let n = nav.as_ref().expect("acabou de abrir");
-        if abas.len() >= MAX_ABAS {
-            if let Some(velha) = abas
-                .iter()
-                .min_by_key(|(_, (_, uso))| *uso)
-                .map(|(k, _)| k.clone())
-            {
-                if let Some((a, _)) = abas.remove(&velha) {
-                    let _ = a.fechar().await;
-                }
+        if ocioso() {
+            if let Some(n) = nav.take() {
+                n.encerrar().await;
+            }
+            if let Some(leve) = &self.leve {
+                leve.fechar().await;
             }
         }
-        let a = Arc::new(n.nova_aba().await.map_err(falha)?);
-        abas.insert(id.to_string(), (a.clone(), Instant::now()));
-        Ok(a)
+    }
+
+    async fn aba(&self, id: &str) -> Result<Arc<Aba>, ErroFerramenta> {
+        self.aba_com(id, None).await
+    }
+
+    /// A aba da execução, no navegador compartilhado ou no do login pedido. Trocar de um para o
+    /// outro fecha a página de antes.
+    async fn aba_com(
+        &self,
+        id: &str,
+        login: Option<logins::Login>,
+    ) -> Result<Arc<Aba>, ErroFerramenta> {
+        let mut abas = self.abas.lock().await;
+        if let Some(a) = abas.get_mut(id) {
+            let serve = match (&a.login, &login) {
+                (None, None) => true,
+                (Some((atual, uso)), Some(l)) => {
+                    atual == l && logins::vale(uso).await && a.aba.url().await.is_ok()
+                }
+                _ => false,
+            };
+            if serve {
+                a.usada = Instant::now();
+                return Ok(a.aba.clone());
+            }
+        }
+        if let Some(a) = abas.remove(id) {
+            a.fechar().await;
+            self.refs.lock().await.remove(id);
+        }
+        if abas.len() >= MAX_ABAS {
+            let velha = abas.iter().min_by_key(|(_, a)| a.usada);
+            if let Some(a) = velha.map(|(k, _)| k.clone()).and_then(|k| abas.remove(&k)) {
+                a.fechar().await;
+            }
+        }
+        let (aba, login) = match login.zip(self.logins.as_ref()) {
+            Some((l, logins)) => {
+                let (aba, uso) = logins.abrir_aba(&l, self.opcoes.clone()).await?;
+                (aba, Some((l, uso)))
+            }
+            None => {
+                let mut nav = self.navegador.lock().await;
+                // Navegador que caiu (ou foi fechado) é aberto de novo.
+                let vivo = match nav.as_ref() {
+                    Some(n) => n.versao().await.is_ok(),
+                    None => false,
+                };
+                if !vivo {
+                    abas.retain(|_, a| a.login.is_some());
+                    *nav = Some(self.abrir(self.opcoes.clone()).await?);
+                }
+                let n = nav.as_ref().expect("acabou de abrir");
+                (n.nova_aba().await.map_err(falha)?, None)
+            }
+        };
+        let aba = Arc::new(aba);
+        let aberta = AbaAberta {
+            aba: aba.clone(),
+            usada: Instant::now(),
+            login,
+        };
+        abas.insert(id.to_string(), aberta);
+        Ok(aba)
     }
 
     async fn aba_existente(&self, id: &str) -> Result<Arc<Aba>, ErroFerramenta> {
-        self.abas
+        let aba = self
+            .abas
             .lock()
             .await
-            .get(id)
-            .map(|(a, _)| a.clone())
+            .get_mut(id)
+            .map(|a| {
+                a.usada = Instant::now();
+                a.aba.clone()
+            })
             .ok_or_else(|| {
                 ErroFerramenta::falhou("nenhuma página aberta; use navegador.abrir antes")
-            })
+            })?;
+        self.conferir_login(id).await?;
+        Ok(aba)
+    }
+
+    /// O site do login em que a página da execução está aberta, se for o caso.
+    async fn site_do_login(&self, id: &str) -> Option<String> {
+        let abas = self.abas.lock().await;
+        abas.get(id)?.login.as_ref().map(|(l, _)| l.site.clone())
+    }
+
+    /// Página aberta com login não sai do site escolhido, e para quando a pessoa pega o login de
+    /// volta.
+    async fn conferir_login(&self, id: &str) -> Result<(), ErroFerramenta> {
+        let (aba, (login, uso)) = match self.abas.lock().await.get(id) {
+            Some(AbaAberta {
+                aba,
+                login: Some(l),
+                ..
+            }) => (aba.clone(), l.clone()),
+            _ => return Ok(()),
+        };
+        let site = &login.site;
+        if !logins::vale(&uso).await {
+            return Err(ErroFerramenta::falhou(format!(
+                "a pessoa abriu ou apagou o login de {site}, e esta página fechou; use \
+                 navegador.abrir de novo quando ela terminar"
+            )));
+        }
+        let url = aba.url().await.map_err(falha)?;
+        let fora = Url::parse(&url).is_ok_and(|u| u.has_host() && !login.cobre(&u));
+        if fora {
+            let _ = aba.navegar("about:blank").await;
+            return Err(ErroFerramenta::Negada(format!(
+                "este login só vale em {site}, e a página saiu dele. Se o site pediu para entrar \
+                 de novo, peça à pessoa para abrir a janela de login em Preferências"
+            )));
+        }
+        Ok(())
     }
 
     async fn checar_url(&self, texto: &str) -> Result<Url, ErroFerramenta> {
@@ -195,7 +452,7 @@ impl Sessoes {
             perfil: Some(perfil.to_path_buf()),
             ..self.opcoes.clone()
         };
-        let n = Arc::new(Navegador::abrir(&op).await.map_err(falha)?);
+        let n = Arc::new(self.abrir(op).await?);
         m.insert(perfil.to_path_buf(), n.clone());
         Ok(n)
     }
@@ -209,7 +466,7 @@ impl Sessoes {
         };
         if !vivo {
             self.abas.lock().await.clear();
-            *nav = Some(Navegador::abrir(&self.opcoes).await.map_err(falha)?);
+            *nav = Some(self.abrir(self.opcoes.clone()).await?);
         }
         nav.as_ref()
             .expect("acabou de abrir")
@@ -223,9 +480,31 @@ impl Sessoes {
     /// URL pedida e a final passam pela mesma proteção contra endereços internos.
     pub async fn html_com_roteiro(&self, url: &str, r: &Roteiro) -> Result<String, ErroFerramenta> {
         let u = self.checar_url(url).await?;
+        let mut motivo_leve = None;
+        // Nunca com login (perfil ou cookies) nem com ações na página.
+        if r.vazio() {
+            let uso =
+                Uso::para(self.web.casa_furtivo.as_deref(), &u).map_err(ErroFerramenta::falhou)?;
+            if let Some(uso) = uso {
+                uso.registrar(&u, "navegador");
+                return furtivo::html_furtivo(&self.opcoes, &self.web, &uso.rodizio, &u).await;
+            }
+            if let Some(leve) = &self.leve {
+                match leve.html(self, &u).await {
+                    Ok(html) => return Ok(html),
+                    Err(motivo) => {
+                        tracing::info!(%motivo, "motor leve não serviu; abrindo o Chrome");
+                        motivo_leve = Some(motivo);
+                    }
+                }
+            }
+        }
         let aba = match &r.perfil {
             Some(p) => self.do_perfil(p).await?.nova_aba().await.map_err(falha)?,
-            None => self.aba_isolada().await?,
+            None => self.aba_isolada().await.map_err(|e| match &motivo_leve {
+                Some(m) => ErroFerramenta::falhou(format!("{e} (antes, o motor leve: {m})")),
+                None => e,
+            })?,
         };
         let resultado = async {
             aba.definir_cookies(cookies_cdp(&r.cookies, &u))
@@ -234,6 +513,7 @@ impl Sessoes {
             aba.navegar(u.as_str()).await.map_err(falha)?;
             self.conferir_final(&aba).await?;
             fazer_acoes(&aba, &r.acoes).await?;
+            assentar(&aba).await;
             self.conferir_final(&aba).await?;
             aba.html().await.map_err(falha)
         }
@@ -300,6 +580,98 @@ impl Sessoes {
         Ok(final_)
     }
 
+    /// Foto da página inteira na largura pedida e o valor de `script`, avaliado na mesma
+    /// página depois de `preparar`. `local` é a única origem do próprio computador aceita (a
+    /// prévia do clone, `http://127.0.0.1:PORTA`), e com ela a página não pode ir para outro
+    /// lugar; sem ela vale a proteção contra endereços internos.
+    pub async fn foto_da_pagina(
+        &self,
+        url: &str,
+        local: Option<&str>,
+        largura: u32,
+        preparar: &str,
+        script: &str,
+    ) -> Result<FotoPagina, ErroFerramenta> {
+        let origem = |t: &str| Url::parse(t).ok().map(|u| u.origin());
+        let conferir = |u: String| async move {
+            match local {
+                Some(l) if origem(l).is_some() && origem(l) == origem(&u) => Ok(()),
+                Some(_) => Err(ErroFerramenta::falhou("a página saiu da prévia local")),
+                None => self.checar_url(&u).await.map(|_| ()),
+            }
+        };
+        conferir(url.to_string()).await?;
+        let aba = self.aba_isolada().await?;
+        let resultado = async {
+            aba.comando(
+                "Emulation.setDeviceMetricsOverride",
+                json!({"width": largura, "height": 900, "deviceScaleFactor": 1, "mobile": false}),
+            )
+            .await
+            .map_err(falha)?;
+            // A prévia não roda script: o que ela mostra já veio pronto.
+            let mut rede = None;
+            if local.is_none() {
+                rede = Some(aba.eventos());
+                aba.comando("Network.enable", json!({}))
+                    .await
+                    .map_err(falha)?;
+            }
+            conferir(aba.navegar(url).await.map_err(falha)?).await?;
+            let mut mudando = false;
+            if let Some(rede) = &mut rede {
+                aba.avaliar(CONTAR_MUDANCAS).await.map_err(falha)?;
+                mudando = !esperar_montar(&aba, rede, MONTAR_NO_MINIMO, PARADA).await?;
+            }
+            aba.avaliar(ROLAR_TUDO).await.map_err(falha)?;
+            if let Some(rede) = &mut rede {
+                mudando |=
+                    !esperar_montar(&aba, rede, Duration::ZERO, PARADA_DEPOIS_DE_ROLAR).await?;
+            }
+            aba.avaliar(preparar).await.map_err(falha)?;
+            aba.avaliar(ESPERAR_DESENHO).await.map_err(falha)?;
+            // De novo: a página pode ter ido a outro endereço enquanto rolava.
+            let final_ = aba.url().await.map_err(falha)?;
+            conferir(final_.clone()).await?;
+            if local.is_none() && self.segredo_na_tela(&aba).await? {
+                return Err(ErroFerramenta::Negada(
+                    "a página mostra uma senha ou chave; a foto não foi tirada. Leia com navegador.retrato ou esconda o campo".into(),
+                ));
+            }
+            let html = aba.html().await.map_err(falha)?;
+            let dados = aba.avaliar(script).await.map_err(falha)?;
+            let inteira = aba.altura().await.map_err(falha)?.max(1.0);
+            let altura = inteira.min(f64::from(ALTURA_MAXIMA_FOTO));
+            let r = aba
+                .comando(
+                    "Page.captureScreenshot",
+                    json!({
+                        "format": "png",
+                        "captureBeyondViewport": true,
+                        "clip": {"x": 0, "y": 0, "width": largura, "height": altura, "scale": 1}
+                    }),
+                )
+                .await
+                .map_err(falha)?;
+            let png = base64::engine::general_purpose::STANDARD
+                .decode(r["data"].as_str().unwrap_or_default())
+                .ok()
+                .filter(|b| !b.is_empty())
+                .ok_or_else(|| ErroFerramenta::falhou("o navegador não devolveu a foto"))?;
+            Ok(FotoPagina {
+                png,
+                cortada: inteira > altura,
+                mudando,
+                dados,
+                html,
+                url: final_,
+            })
+        }
+        .await;
+        let _ = aba.fechar().await;
+        resultado
+    }
+
     /// Título e Markdown da página atual, conferindo a URL final.
     async fn ler(&self, aba: &Aba) -> Result<Saida, ErroFerramenta> {
         let url = aba.url().await.map_err(falha)?;
@@ -323,6 +695,61 @@ impl Sessoes {
         Ok(Saida::texto(format!("# {titulo}\n{url}\n\n{md}"))
             .com_dados(json!({"url": url, "titulo": titulo})))
     }
+}
+
+/// Espera a página ficar `parada` tempo sem mudar o conteúdo e sem pedido de rede em aberto,
+/// por pelo menos `minimo` e até [`MONTAR_NO_MAXIMO`]: site que busca os dados depois de
+/// carregar ainda está vazio no `load`. `false` = o tempo acabou e ela ainda mudava.
+async fn esperar_montar(
+    aba: &Aba,
+    rede: &mut tokio::sync::broadcast::Receiver<zylos_browser::cdp::Evento>,
+    minimo: Duration,
+    parada: Duration,
+) -> Result<bool, ErroFerramenta> {
+    use tokio::sync::broadcast::error::TryRecvError;
+    let inicio = Instant::now();
+    let mut desde = inicio;
+    let mut antes = Value::Null;
+    let mut abertos = std::collections::HashSet::new();
+    while inicio.elapsed() < MONTAR_NO_MAXIMO {
+        loop {
+            let (sessao, metodo, p) = match rede.try_recv() {
+                Ok(e) => e,
+                // Perdeu eventos: a conta de pedidos em aberto não vale mais.
+                Err(TryRecvError::Lagged(_)) => {
+                    abertos.clear();
+                    desde = Instant::now();
+                    continue;
+                }
+                Err(_) => break,
+            };
+            if sessao.as_deref() != Some(aba.sessao()) {
+                continue;
+            }
+            let id = p["requestId"].as_str().unwrap_or_default().to_string();
+            match metodo.as_str() {
+                // Só o que traz conteúdo: conexão que fica aberta de propósito não conta.
+                "Network.requestWillBeSent"
+                    if matches!(p["type"].as_str(), Some("Fetch" | "XHR" | "Script")) =>
+                {
+                    abertos.insert(id);
+                }
+                "Network.loadingFinished" | "Network.loadingFailed" => {
+                    abertos.remove(&id);
+                }
+                _ => {}
+            }
+        }
+        let agora = aba.avaliar("window.__zylosMudou").await.map_err(falha)?;
+        if agora != antes || !abertos.is_empty() {
+            antes = agora;
+            desde = Instant::now();
+        } else if desde.elapsed() >= parada && inicio.elapsed() >= minimo {
+            return Ok(true);
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    Ok(false)
 }
 
 /// Cookies simples no formato do `Network.setCookies`.
@@ -352,6 +779,26 @@ fn cookies_simples(cs: &[Value]) -> Vec<CookieSimples> {
             })
         })
         .collect()
+}
+
+/// Espera a página parar de se montar: depois do `load`, muito site ainda busca os dados.
+/// Pronta = texto e pedidos de rede parados por 1 s (3 s se quase não há texto), até 10 s.
+async fn assentar(aba: &Aba) {
+    const OLHAR: &str = "[document.body ? document.body.innerText.length : 0, \
+                         performance.getEntriesByType('resource').length]";
+    let inicio = Instant::now();
+    let mut ultima = (Value::Null, Instant::now());
+    while inicio.elapsed() < Duration::from_secs(10) {
+        // Página que trocou de endereço no meio só não responde a este olhar.
+        let agora = aba.avaliar(OLHAR).await.unwrap_or_default();
+        let parada = if agora[0].as_u64() >= Some(300) { 1 } else { 3 };
+        if agora != ultima.0 {
+            ultima = (agora, Instant::now());
+        } else if ultima.1.elapsed() >= Duration::from_secs(parada) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
 }
 
 async fn esperar_seletor(aba: &Aba, sel: &str, limite: Duration) -> Result<bool, ErroFerramenta> {
@@ -459,6 +906,7 @@ enum Acao {
     Digitar,
     Tecla,
     Captura,
+    PreencherCodigo,
     Fechar,
 }
 
@@ -544,18 +992,27 @@ const RISCO_JS: &str = r#"(el, modo) => {
     if (/senha|password|passcode|\bpin\b/.test(r)) return 'campo de senha';
     return null;
   };
+  // Marcar, pedir ou contratar (F93.7). Link que só leva a outra página não conta: o menu
+  // "Agendar consulta" abre o formulário, quem marca é o botão dele.
+  const compromisso = (x) => !(x.matches('a[href]') && /^https?:/.test(x.href) && !x.getAttribute('href').startsWith('#') && !x.onclick && x.getAttribute('role') !== 'button')
+    && /\b(agendar|agende|reservar|reserve|marcar (a |o )?(consulta|horario|exame|sessao|visita|retorno)|confirmar|confirme|confirm|fazer pedido|enviar pedido|pedir|peca (agora|ja)|encomendar|solicitar|solicite|chamar|chame|contratar|contrate|protocolar|autorizar|autorizo|assine|assinatura|sign(?! (in|up|out|on)\b)|order now|book now|book (an )?appointment|request (a )?ride)\b/.test(tira(texto(x)));
   if (modo === 'digitar') return sensivel(el);
   const alvo = (el.closest && el.closest('button,a,input,[role=button],[role=link]')) || el;
   if (modo === 'clicar') {
     const t = tira(texto(alvo) + ' ' + nomes(alvo));
     if (/\b(pagar|pague|pagamento|pay|payment|comprar|compre|buy|checkout|finalizar compra|finalizar pedido|completar compra|confirmar compra|confirmar pedido|confirmar pagamento|place (your )?order|assinar|subscribe|excluir|exclua|deletar|delete|apagar|apague|remover|remova|remove|publicar|publique|publish|postar|poste|post|transferir|transfer|enviar pix|doar|donate)\b/.test(t))
       return 'botão "' + texto(alvo).slice(0, 40) + '"';
+    if (compromisso(alvo)) return 'botão "' + texto(alvo).slice(0, 40) + '"';
   }
   // Qualquer botão dentro de formulário com cartão ou senha (checkout com botão JS também).
   // Fora de campo, clique dentro de formulário sensível também conta (div com onclick).
   const envia = modo === 'enter' || (alvo.matches && (alvo.matches('button:not([type=reset]),input[type=submit],input[type=image],input[type=button],[role=button]') || !alvo.matches('input,textarea,select,option,label')));
   const form = (modo === 'enter' ? el.form : alvo.form) || (el.closest && el.closest('form'));
   if (form && envia) {
+    if (modo === 'enter') {
+      const b = form.querySelector('button:not([type=button]):not([type=reset]),input[type=submit]');
+      if (b && compromisso(b)) return 'botão "' + texto(b).slice(0, 40) + '"';
+    }
     for (const c of form.querySelectorAll('input,textarea,select')) {
       const s = sensivel(c);
       if (s) return 'envio de formulário com ' + s;
@@ -564,36 +1021,91 @@ const RISCO_JS: &str = r#"(el, modo) => {
   return null;
 }"#;
 
+/// O elemento é só um link comum para outra página? Link com botão dentro, com ação própria ou
+/// para a mesma página (`#`) costuma agir em vez de abrir.
+const SO_LINK_JS: &str = r#"(el) => {
+  const a = el && el.closest && el.closest('a[href]');
+  const age = 'button,input,select,textarea,label,[role=button],[onclick]';
+  const sem_ancora = (u) => u.split('#')[0];
+  return !!a && /^https?:$/.test(a.protocol) && sem_ancora(a.href) !== sem_ancora(location.href)
+    && !el.closest(age) && !a.querySelector(age);
+}"#;
+
 impl Sessoes {
     /// Por que esta ação na página pede confirmação (F65.14), olhando o elemento de verdade.
     /// `None` também quando não dá para olhar: a própria ação vai falhar e dizer por quê.
     async fn risco_do_alvo(&self, id: &str, acao: Acao, a: &Value) -> Option<String> {
+        let v = self.olhar_alvo(id, acao, a, RISCO_JS).await?;
+        v.as_str()
+            .map(|m| format!("a página pede confirmação: {m}"))
+    }
+
+    /// Com o login da pessoa aberto (F32.14), só abrir link corre solto: o resto age em nome
+    /// dela. Na dúvida, pede.
+    async fn risco_no_login(&self, id: &str, acao: Acao, a: &Value) -> Option<String> {
+        let site = self.site_do_login(id).await?;
+        let o_que = match acao {
+            Acao::Clicar if self.olhar_alvo(id, acao, a, SO_LINK_JS).await == Some(json!(true)) => {
+                return None
+            }
+            Acao::Clicar => "clicar",
+            Acao::Tecla if aperta_enter(a) => "apertar Enter",
+            _ => return None,
+        };
+        Some(format!(
+            "{o_que} em {site}, com o login que você deu ao bot"
+        ))
+    }
+
+    /// O valor de `funcao(elemento, modo)`, avaliada no elemento desta ação.
+    async fn olhar_alvo(&self, id: &str, acao: Acao, a: &Value, funcao: &str) -> Option<Value> {
         let aba = self.aba_existente(id).await.ok()?;
         let modo = match acao {
             Acao::Clicar => "clicar",
             Acao::Digitar => "digitar",
-            Acao::Tecla
-                if a["tecla"]
-                    .as_str()
-                    .is_some_and(|t| t.trim().eq_ignore_ascii_case("enter")) =>
-            {
-                "enter"
-            }
+            Acao::Tecla if aperta_enter(a) => "enter",
             _ => return None,
         };
+        self.no_alvo(id, &aba, a, funcao, modo).await
+    }
+
+    /// Abre o endereço na aba da execução, com o login que a pessoa deu ao bot, se houver.
+    async fn abrir_pagina(
+        &self,
+        id: &str,
+        u: &Url,
+        ctx: &Contexto,
+    ) -> Result<Arc<Aba>, ErroFerramenta> {
+        let login = self.logins.as_ref().zip(ctx.bot.as_deref());
+        let tenant = ctx.tenant.as_deref().unwrap_or("local");
+        let login = login.and_then(|(l, bot)| l.para(tenant, bot, u));
+        let aba = self.aba_com(id, login).await?;
+        aba.navegar(u.as_str()).await.map_err(falha)?;
+        Ok(aba)
+    }
+
+    /// Chama a função JS `(el, modo) => valor` com o elemento da chamada; no modo "enter", com
+    /// o que está em foco.
+    async fn no_alvo(
+        &self,
+        id: &str,
+        aba: &Aba,
+        a: &Value,
+        funcao: &str,
+        modo: &str,
+    ) -> Option<Value> {
         let js = |v: &str| serde_json::to_string(v).unwrap_or_else(|_| "\"\"".into());
         let ref_no = a
             .get("ref")
             .and_then(Value::as_str)
-            .filter(|_| modo != "enter")
-            .map(str::to_string);
-        let v = if let Some(r) = ref_no {
+            .filter(|_| modo != "enter");
+        if let Some(r) = ref_no {
             let no = self
                 .refs
                 .lock()
                 .await
                 .get(id)
-                .and_then(|m| m.no_da_ref(&r))?;
+                .and_then(|m| m.no_da_ref(r))?;
             let obj = aba
                 .comando("DOM.resolveNode", json!({"backendNodeId": no}))
                 .await
@@ -604,20 +1116,20 @@ impl Sessoes {
                     "Runtime.callFunctionOn",
                     json!({
                         "objectId": objeto,
-                        "functionDeclaration": format!("function() {{ return ({RISCO_JS})(this, {}); }}", js(modo)),
+                        "functionDeclaration": format!("function() {{ return ({funcao})(this, {}); }}", js(modo)),
                         "returnByValue": true
                     }),
                 )
                 .await
                 .ok()?;
-            r["result"]["value"].clone()
+            return Some(r["result"]["value"].clone());
+        }
+        let (sel, txt) = alvo(a);
+        let achar = if modo == "enter" {
+            "document.activeElement".to_string()
         } else {
-            let (sel, txt) = alvo(a);
-            let achar = if modo == "enter" {
-                "document.activeElement".to_string()
-            } else {
-                format!(
-                    r#"(() => {{
+            format!(
+                r#"(() => {{
   const sel = {sel}, txt = {txt};
   if (sel) return document.querySelector(sel);
   if (!txt) return null;
@@ -628,17 +1140,54 @@ impl Sessoes {
   if (el && el.tagName === 'LABEL' && el.control) el = el.control;
   return el || null;
 }})()"#,
-                    sel = sel.map(js).unwrap_or_else(|| "null".into()),
-                    txt = txt.map(js).unwrap_or_else(|| "null".into()),
-                )
-            };
-            aba.avaliar(&format!("({RISCO_JS})({achar}, {})", js(modo)))
-                .await
-                .ok()?
+                sel = sel.map(js).unwrap_or_else(|| "null".into()),
+                txt = txt.map(js).unwrap_or_else(|| "null".into()),
+            )
         };
-        v.as_str()
-            .map(|m| format!("a página pede confirmação: {m}"))
+        aba.avaliar(&format!("({funcao})({achar}, {})", js(modo)))
+            .await
+            .ok()
     }
+
+    /// Aperta a tecla e anota se, com ela, a página pedia confirmação.
+    async fn apertar(&self, id: &str, aba: &Aba, tecla: &str) -> Result<(), ErroFerramenta> {
+        let para = tecla.eq_ignore_ascii_case("enter")
+            && self
+                .no_alvo(id, aba, &Value::Null, RISCO_JS, "enter")
+                .await
+                .is_some_and(|r| !r.is_null());
+        let origem = aba.avaliar("location.origin").await.unwrap_or_default();
+        let origem = origem.as_str().unwrap_or_default().to_string();
+        aba.tecla(tecla).await.map_err(falha)?;
+        self.anotar(id, |g| g.apertou(tecla, origem, para)).await;
+        Ok(())
+    }
+
+    async fn anotar(&self, id: &str, f: impl FnOnce(&mut site::Gravacao)) {
+        if let Some(g) = self.passos.lock().await.get_mut(id) {
+            f(g);
+        }
+    }
+
+    /// O passo que a chamada vai dar, para anotar se ela der certo. Vem antes da ação porque
+    /// depois dela o elemento pode ter saído da página.
+    async fn passo_do_alvo(&self, id: &str, aba: &Aba, a: &Value, modo: &str) -> site::PassoLido {
+        let marca = self
+            .no_alvo(id, aba, a, site::MARCA_JS, modo)
+            .await
+            .unwrap_or_default();
+        let risco = self
+            .no_alvo(id, aba, a, RISCO_JS, modo)
+            .await
+            .unwrap_or_default();
+        site::PassoLido::novo(marca, !risco.is_null())
+    }
+}
+
+fn aperta_enter(a: &Value) -> bool {
+    a["tecla"]
+        .as_str()
+        .is_some_and(|t| t.trim().eq_ignore_ascii_case("enter"))
 }
 
 fn alvo(a: &Value) -> (Option<&str>, Option<&str>) {
@@ -665,7 +1214,24 @@ impl Ferramenta for FerramentaNavegador {
         } else {
             execucao
         };
-        self.sessoes.risco_do_alvo(id, self.acao, a).await
+        match self.sessoes.risco_do_alvo(id, self.acao, a).await {
+            Some(motivo) => Some(motivo),
+            None => self.sessoes.risco_no_login(id, self.acao, a).await,
+        }
+    }
+
+    async fn valor_secreto(&self, execucao: &str, a: &Value) -> Option<String> {
+        if !matches!(self.acao, Acao::Digitar) {
+            return None;
+        }
+        let id = if execucao.is_empty() {
+            "sem-execucao"
+        } else {
+            execucao
+        };
+        // Ao digitar, o único risco que a página aponta é o campo ser de senha, cartão ou código.
+        self.sessoes.risco_do_alvo(id, self.acao, a).await?;
+        a["texto"].as_str().map(str::to_string)
     }
 
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
@@ -675,12 +1241,28 @@ impl Ferramenta for FerramentaNavegador {
         } else {
             ctx.id_execucao.as_str()
         };
+        let mut r = self.agir(id, a, ctx).await;
+        // De novo no fim: a página pode ter saído do site do login durante a ação.
+        if r.is_ok() {
+            r = s.conferir_login(id).await.and(r);
+        }
+        s.sem_codigos(id, r).await
+    }
+}
+
+impl FerramentaNavegador {
+    async fn agir(&self, id: &str, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
+        let s = &self.sessoes;
         match self.acao {
             Acao::Abrir => {
                 let u = s.checar_url(a["url"].as_str().unwrap_or_default()).await?;
-                let aba = s.aba(id).await?;
-                aba.navegar(u.as_str()).await.map_err(falha)?;
-                s.ler(&aba).await
+                let aba = s.abrir_pagina(id, &u, ctx).await?;
+                let lida = s.ler(&aba).await?;
+                s.passos
+                    .lock()
+                    .await
+                    .insert(id.to_string(), site::Gravacao::nova(u.as_str()));
+                Ok(lida)
             }
             Acao::Ler => {
                 let aba = s.aba_existente(id).await?;
@@ -697,7 +1279,9 @@ impl Ferramenta for FerramentaNavegador {
             Acao::Clicar => {
                 let aba = s.aba_existente(id).await?;
                 let el = s.elemento(id, &aba, &a).await?;
+                let passo = s.passo_do_alvo(id, &aba, &a, "clicar").await;
                 aba.clicar(&el).await.map_err(falha)?;
+                s.anotar(id, |g| g.clicou(passo)).await;
                 let url = aba.url().await.map_err(falha)?;
                 Ok(Saida::texto(format!(
                     "Cliquei em {}. Agora em {url}. Use navegador.ler para ver a página.",
@@ -708,6 +1292,12 @@ impl Ferramenta for FerramentaNavegador {
                 let aba = s.aba_existente(id).await?;
                 let el = s.elemento(id, &aba, &a).await?;
                 let texto = a["texto"].as_str().unwrap_or_default();
+                if texto.contains(crate::VALOR_ESCONDIDO) {
+                    return Err(ErroFerramenta::falhou(
+                        "o valor deste campo foi escondido e não está mais disponível; peça de novo à pessoa",
+                    ));
+                }
+                let passo = s.passo_do_alvo(id, &aba, &a, "digitar").await;
                 let limpar = a.get("limpar").and_then(Value::as_bool).unwrap_or(true);
                 let aviso = if limpar {
                     aba.digitar_conferindo(&el, texto).await.map_err(falha)?
@@ -715,8 +1305,9 @@ impl Ferramenta for FerramentaNavegador {
                     aba.digitar(&el, texto, false).await.map_err(falha)?;
                     None
                 };
+                s.anotar(id, |g| g.digitou(passo)).await;
                 if a.get("enter").and_then(Value::as_bool).unwrap_or(false) {
-                    aba.tecla("Enter").await.map_err(falha)?;
+                    s.apertar(id, &aba, "Enter").await?;
                 }
                 Ok(Saida::texto(format!(
                     "Digitei {} caracteres em {}. {}",
@@ -727,13 +1318,22 @@ impl Ferramenta for FerramentaNavegador {
             }
             Acao::Tecla => {
                 let aba = s.aba_existente(id).await?;
-                aba.tecla(a["tecla"].as_str().unwrap_or_default())
-                    .await
-                    .map_err(falha)?;
+                s.apertar(id, &aba, a["tecla"].as_str().unwrap_or_default())
+                    .await?;
                 Ok(Saida::texto("Feito."))
             }
             Acao::Captura => {
                 let aba = s.aba_existente(id).await?;
+                if s.codigo_na_tela(id, &aba).await? {
+                    return Err(ErroFerramenta::Negada(
+                        "a página mostra o código de verificação; use navegador.retrato".into(),
+                    ));
+                }
+                if s.segredo_na_tela(&aba).await? {
+                    return Err(ErroFerramenta::Negada(
+                        "a página mostra uma senha ou chave; a foto não foi tirada. Leia com navegador.retrato ou esconda o campo".into(),
+                    ));
+                }
                 let png = aba.captura().await.map_err(falha)?;
                 Ok(Saida {
                     partes: vec![Parte::Imagem {
@@ -744,11 +1344,15 @@ impl Ferramenta for FerramentaNavegador {
                     completa: None,
                 })
             }
+            Acao::PreencherCodigo => s.preencher_codigo(id, &a, ctx).await,
             Acao::Fechar => {
-                if let Some((aba, _)) = s.abas.lock().await.remove(id) {
-                    let _ = aba.fechar().await;
+                let aberta = s.abas.lock().await.remove(id);
+                if let Some(a) = aberta {
+                    a.fechar().await;
                 }
                 s.refs.lock().await.remove(id);
+                s.codigos.lock().await.remove(id);
+                s.passos.lock().await.remove(id);
                 Ok(Saida::texto("Página fechada."))
             }
         }
@@ -793,7 +1397,7 @@ pub fn ferramentas(sessoes: Arc<Sessoes>) -> Vec<Arc<dyn Ferramenta>> {
     vec![
         f(
             "navegador.abrir",
-            "Abre a URL num navegador de verdade (executa JavaScript) e devolve o texto da página em Markdown. Prefira web.ler para páginas simples.",
+            "Abre a URL num navegador de verdade (executa JavaScript) e devolve o texto da página em Markdown. Prefira web.ler para páginas simples. Se a pessoa deu ao bot o login do site, a página já abre com ele.",
             json!({
                 "type": "object",
                 "properties": {"url": {"type": "string", "minLength": 1, "maxLength": 4000}},
@@ -869,6 +1473,21 @@ pub fn ferramentas(sessoes: Arc<Sessoes>) -> Vec<Arc<dyn Ferramenta>> {
             Efeito::Leitura,
             Acao::Captura,
         ),
+        {
+            let mut p = Perfil::novo(
+                "navegador.preencher_codigo",
+                "Preenche um campo com o código de verificação que o site acabou de mandar por e-mail. Procura no e-mail autorizado e pergunta à pessoa antes; você não vê o código. Use no lugar de ler o código no e-mail.",
+                esquema_alvo(json!({}), &[]),
+                Efeito::Rede,
+            );
+            // A pergunta à pessoa tem prazo próprio.
+            p.tempo_limite = crate::mcp::TEMPO_PERGUNTA + std::time::Duration::from_secs(120);
+            Arc::new(FerramentaNavegador {
+                perfil: p,
+                sessoes: sessoes.clone(),
+                acao: Acao::PreencherCodigo,
+            })
+        },
         f(
             "navegador.fechar",
             "Fecha a página aberta desta execução.",
@@ -876,6 +1495,7 @@ pub fn ferramentas(sessoes: Arc<Sessoes>) -> Vec<Arc<dyn Ferramenta>> {
             Efeito::Leitura,
             Acao::Fechar,
         ),
+        explorar::ferramenta(sessoes.clone()),
     ]
 }
 
@@ -887,8 +1507,8 @@ impl Sessoes {
         let guarda = self.abas.lock().await;
         let mut lista: Vec<(String, u64)> = guarda
             .iter()
-            .map(|(id, (_, ultimo))| {
-                let secs = agora.saturating_duration_since(*ultimo).as_secs();
+            .map(|(id, a)| {
+                let secs = agora.saturating_duration_since(a.usada).as_secs();
                 (id.clone(), secs)
             })
             .collect();
@@ -903,9 +1523,8 @@ impl Sessoes {
             let mut guarda = self.abas.lock().await;
             guarda.remove(id)
         };
-        if let Some((aba, _)) = opt {
-            // Ignora erro de fechamento: a aba já pode ter sido encerrada.
-            let _ = aba.fechar().await;
+        if let Some(a) = opt {
+            a.fechar().await;
             true
         } else {
             false
@@ -949,6 +1568,7 @@ mod tests {
             eprintln!("sem navegador; pulando");
             return;
         }
+        let _um = crate::navegador::UM_CHROME.lock().await;
         use axum::routing::get;
         let app = axum::Router::new()
             .route(

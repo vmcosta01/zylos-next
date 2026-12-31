@@ -14,10 +14,9 @@
 //! (`/work` nos que montam; `ZYLOS_WORK` no nativo) e o que o código criar lá volta como
 //! artefato (17.9).
 
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use async_trait::async_trait;
 use serde_json::{json, Value};
@@ -31,6 +30,7 @@ use zylos_sandbox::executor_nativo::ExecutorNativo;
 use zylos_sandbox::executor_wasm::{self, Entrada, ExecutorWasm, OpcoesWasm};
 use zylos_sandbox::executor_wsl::ExecutorWsl;
 
+use crate::arquivos::{conteudo_mudou, retrato, Retrato};
 use crate::{arquivos, corte, Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 
 /// Executores conhecidos, na ordem padrão. `wsl` só entra se pedido (pede aprovação).
@@ -57,6 +57,8 @@ pub struct OpcoesCodigo {
     /// Tamanho máximo de um artefato devolvido na lista (o arquivo fica no espaço de qualquer
     /// jeito; acima disto ele só aparece marcado como grande).
     pub max_artefato_bytes: u64,
+    /// Ambientes por conversa (34.23); `None` = cada execução roda do zero.
+    pub ambientes: Option<Arc<zylos_sandbox::ambientes::Ambientes>>,
 }
 
 impl Default for OpcoesCodigo {
@@ -74,6 +76,7 @@ impl Default for OpcoesCodigo {
             atraso_preparo: std::time::Duration::from_secs(60),
             casa,
             max_artefato_bytes: 50 * 1024 * 1024,
+            ambientes: None,
         }
     }
 }
@@ -133,6 +136,7 @@ impl OpcoesCodigo {
         );
         o.wasm.url_python = var("ZYLOS_RUNTIME_PYTHON_URL");
         o.wasm.url_quickjs = var("ZYLOS_RUNTIME_JS_URL");
+        o.ambientes = zylos_sandbox::ambientes::Ambientes::ligados();
         if let Some(v) = var("ZYLOS_RUNTIMES_ATRASO_S") {
             match v.trim().parse::<u64>() {
                 Ok(s) => o.atraso_preparo = std::time::Duration::from_secs(s),
@@ -149,6 +153,7 @@ impl OpcoesCodigo {
         Some(match nome {
             "docker" => Arc::new(ExecutorDocker {
                 imagens: self.imagens.clone(),
+                ambientes: self.ambientes.clone(),
             }),
             "podman" => Arc::new(ExecutorPodman {
                 imagens: self.imagens.clone(),
@@ -248,30 +253,6 @@ pub async fn diagnostico(op: &OpcoesCodigo) -> Value {
 
 // ------------------------------------------------------------ artefatos (17.9)
 
-type Retrato = BTreeMap<String, (u64, SystemTime)>;
-
-fn retrato(raiz: &Path) -> Retrato {
-    walkdir::WalkDir::new(raiz)
-        .follow_links(false)
-        .into_iter()
-        .filter_map(Result::ok)
-        .filter(|e| e.file_type().is_file())
-        .filter_map(|e| {
-            let rel = e
-                .path()
-                .strip_prefix(raiz)
-                .ok()?
-                .to_string_lossy()
-                .replace('\\', "/");
-            if rel.starts_with(".zylos/") {
-                return None;
-            }
-            let md = e.metadata().ok()?;
-            Some((rel, (md.len(), md.modified().ok()?)))
-        })
-        .collect()
-}
-
 fn artefatos(antes: &Retrato, depois: &Retrato, max: u64) -> Vec<Value> {
     depois
         .iter()
@@ -329,16 +310,19 @@ const MAX_TESTES: usize = 12_000;
 /// F80.1: o resultado com o começo e o fim de cada fluxo; `None` se já cabe inteiro. O fluxo
 /// que usa menos da metade do espaço cede a sobra ao outro, e o fim dos dois sempre aparece.
 fn encurtado(r: &ResultadoExecucao, max: usize) -> Option<ResultadoExecucao> {
-    let (saida, erros) = (r.saida.chars().count(), r.erros.chars().count());
-    if saida + erros <= max {
+    if r.saida.chars().count() + r.erros.chars().count() <= max {
         return None;
     }
+    // Diagnóstico repetido ocupa espaço sem dizer nada novo: junta antes de cortar.
+    let juntar = |t: &str| crate::diagnosticos::juntar(t).unwrap_or_else(|| t.to_string());
+    let (texto_saida, texto_erros) = (juntar(&r.saida), juntar(&r.erros));
+    let (saida, erros) = (texto_saida.chars().count(), texto_erros.chars().count());
     let cortar = |t: &str, outro: usize| {
         corte::meio(t, max - outro.min(max / 2)).unwrap_or_else(|| t.to_string())
     };
     Some(ResultadoExecucao {
-        saida: cortar(&r.saida, erros),
-        erros: cortar(&r.erros, saida),
+        saida: cortar(&texto_saida, erros),
+        erros: cortar(&texto_erros, saida),
         ..r.clone()
     })
 }
@@ -455,6 +439,7 @@ mod rede {
                 log: Log::novo(500),
                 raizes_destino_pem: vec![],
                 max_corpo: 32 * 1024 * 1024,
+                max_resposta: 512 * 1024 * 1024,
             })
             .await
             .map_err(|e| ErroFerramenta::falhou(format!("proxy de saída: {e}")))?;
@@ -471,6 +456,7 @@ mod rede {
             ambiente.extend(marcadores);
             let rede = RedeProxy {
                 porta: proxy.endereco().port(),
+                direta: false,
                 ambiente,
             };
             Ok(Saida { proxy, ca, rede })
@@ -529,11 +515,34 @@ fn esquema_codigo() -> Value {
             "tempo_limite_s": {"type": "integer", "minimum": 1, "maximum": 300},
             "sessao": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"},
             "rede": {"type": "boolean"},
+            "servico": {"type": "string", "maxLength": 20, "description": "Id de um serviço aberto com servico.iniciar: o código conecta em 127.0.0.1, só na porta dele."},
             "intencao": {"type": "string", "maxLength": 500, "description": "Opcional: o que você procura na saída. Saída grande traz junto os trechos que mais casam."}
         },
         "required": ["linguagem", "codigo"],
         "additionalProperties": false
     })
+}
+
+/// O que destruiria a pasta pessoal, o sistema ou credenciais não roda nem com aprovação.
+pub fn recusar_catastrofico(
+    linguagem: &str,
+    codigo: &str,
+    raiz: &Path,
+) -> Result<(), ErroFerramenta> {
+    let risco = zylos_risco_comando::avaliar_codigo(
+        linguagem,
+        codigo,
+        &zylos_risco_comando::ContextoRisco::do_ambiente(Some(raiz.to_path_buf()))
+            .com_pasta_extra("/work"),
+    );
+    if risco.nivel.negado_sempre() {
+        return Err(ErroFerramenta::Negada(format!(
+            "comando destruiria o que não tem volta (pasta pessoal, sistema ou credenciais) e \
+             não roda nem com aprovação:\n{}",
+            risco.explicacao().trim_end()
+        )));
+    }
+    Ok(())
 }
 
 impl Executar {
@@ -547,8 +556,11 @@ impl Executar {
              dentro do sandbox do sistema (executor nativo, com pacotes como numpy); senão \
              WebAssembly (Python só com a biblioteca padrão, JavaScript sem os módulos do \
              Node, sem Bash). Devolve o executor usado, a saída, \
-             o código de saída e os arquivos criados. Com sessao, as variáveis (que dão para \
-             salvar) ficam entre chamadas da mesma sessão. Com rede=true, o código alcança só \
+             o código de saída e os arquivos criados. Tudo que o código abrir em segundo \
+             plano (nohup, &, Popen) morre quando a chamada termina: para um programa demorado, \
+             espere por ele na mesma chamada com tempo_limite_s maior. Com sessao, as variáveis (que dão para \
+             salvar) ficam entre chamadas da mesma sessão. No executor docker, o que for gravado \
+             em ~ (a pasta pessoal) fica para as próximas respostas desta conversa. Com rede=true, o código alcança só \
              os hosts de `[http] hosts` do bot, por um proxy local: as chaves de `[http] \
              segredos` aparecem no ambiente como marcadores e viram a chave real só a caminho \
              desses hosts (sandbox nativo do Linux, macOS ou Windows). Mande um User-Agent próprio: alguns sites recusam o do urllib do Python.",
@@ -557,6 +569,15 @@ impl Executar {
         )
         .com_tempo_limite(Duration::from_secs(op.tempo_maximo_s + 240));
         Self::com(perfil, op, escada)
+    }
+
+    // peça solta: usada pela bancada do Terminal-Bench (`tests/zylos-terminal-bench`)
+    /// `codigo.executar` num executor que quem chama escolhe, sem a escada do computador: o
+    /// contêiner de uma tarefa do Terminal-Bench já é o isolamento (F80.9).
+    pub fn com_executor(op: OpcoesCodigo, executor: Arc<dyn Executor>) -> Self {
+        let mut f = Self::novo(op);
+        f.escada = Escada::nova(vec![executor]);
+        f
     }
 
     /// `codigo.executar_wsl`: só a distro WSL, com aprovação humana por padrão.
@@ -573,6 +594,17 @@ impl Executar {
         )
         .com_tempo_limite(Duration::from_secs(op.tempo_maximo_s + 120));
         Self::com(perfil, op, escada)
+    }
+
+    fn nativo(&self) -> Result<Arc<dyn Executor>, ErroFerramenta> {
+        self.op
+            .executor("nativo")
+            .filter(|_| self.escada.nomes().contains(&"nativo"))
+            .ok_or_else(|| {
+                ErroFerramenta::Negada(
+                    "rede no código só pelo executor nativo, que esta ferramenta não usa".into(),
+                )
+            })
     }
 
     fn com(perfil: Perfil, op: OpcoesCodigo, escada: Escada) -> Self {
@@ -601,19 +633,7 @@ impl Ferramenta for Executar {
         let sessao = a["sessao"].as_str();
         // 34.1: piso que vale em todo caminho (laço do agente, servidor MCP, code mode). O
         // catastrófico nunca roda; o "confirmar" é decidido antes, pela governança do laço.
-        let risco = zylos_risco_comando::avaliar_codigo(
-            linguagem.nome(),
-            &codigo,
-            &zylos_risco_comando::ContextoRisco::do_ambiente(Some(raiz.clone()))
-                .com_pasta_extra("/work"),
-        );
-        if risco.nivel.negado_sempre() {
-            return Err(ErroFerramenta::Negada(format!(
-                "comando destruiria o que não tem volta (pasta pessoal, sistema ou credenciais) e \
-                 não roda nem com aprovação:\n{}",
-                risco.explicacao().trim_end()
-            )));
-        }
+        recusar_catastrofico(linguagem.nome(), &codigo, &raiz)?;
         let tempo = a
             .get("tempo_limite_s")
             .and_then(Value::as_u64)
@@ -634,20 +654,25 @@ impl Ferramenta for Executar {
             codigo = com_sessao(linguagem, &codigo, id)?;
         }
         // F56.12: com rede, só o executor nativo sabe prender a rede na porta do proxy.
-        let (executor, saida_rede) = if a["rede"].as_bool() == Some(true) {
-            let nativo = self
-                .op
-                .executor("nativo")
-                .filter(|_| self.escada.nomes().contains(&"nativo"))
-                .ok_or_else(|| {
-                    ErroFerramenta::Negada(
-                        "rede no código só pelo executor nativo, que esta ferramenta não usa"
-                            .into(),
-                    )
-                })?;
-            (nativo, Some(rede::Saida::preparar(ctx, &raiz).await?))
+        let com_rede = a["rede"].as_bool() == Some(true);
+        let servico = a["servico"].as_str();
+        if com_rede && servico.is_some() {
+            return Err(ErroFerramenta::ArgumentosInvalidos(
+                "use `rede` ou `servico`, não os dois".into(),
+            ));
+        }
+        let porta = servico
+            .map(|id| crate::servico::porta_do(ctx, id))
+            .transpose()?;
+        let executor = if com_rede || porta.is_some() {
+            self.nativo()?
         } else {
-            (executor, None)
+            executor
+        };
+        let saida_rede = if com_rede {
+            Some(rede::Saida::preparar(ctx, &raiz).await?)
+        } else {
+            None
         };
         let antes = retrato(&raiz);
         let pedido = PedidoExecucao {
@@ -656,12 +681,20 @@ impl Ferramenta for Executar {
             pasta_trabalho: raiz.clone(),
             tempo_limite: Duration::from_secs(tempo),
             memoria_bytes: self.op.memoria_bytes,
-            rede: saida_rede.as_ref().map(|s| s.rede.clone()),
+            rede: saida_rede
+                .as_ref()
+                .map(|s| s.rede.clone())
+                .or(porta.map(crate::servico::rede_do)),
         };
         // F65.2: código do bot conta no orçamento de processos pesados da máquina.
         let vaga = crate::fundo::vaga_pesada(format!("codigo.executar ({})", executor.nome()), ctx)
             .await?;
-        let r = executor.executar(&pedido).await;
+        let inicio = std::time::Instant::now();
+        let r = match chave_da_conversa(ctx) {
+            Some(chave) => executor.executar_na_conversa(&pedido, &chave).await,
+            None => executor.executar(&pedido).await,
+        };
+        let decorrido = inicio.elapsed().as_secs();
         drop(vaga);
         let registros = match saida_rede {
             Some(s) => Some(s.encerrar().await),
@@ -677,23 +710,61 @@ impl Ferramenta for Executar {
                 None => erro_ferramenta(e),
             },
         })?;
-        let arts = artefatos(&antes, &retrato(&raiz), self.op.max_artefato_bytes);
+        let depois = retrato(&raiz);
+        let arts = artefatos(&antes, &depois, self.op.max_artefato_bytes);
         let resumo_rede = registros.as_deref().map(rede::resumo).unwrap_or_default();
-        Ok(saida_de(&r, &arts, &resumo_rede).com_dados(json!({
-            "rede": registros,
-            "executor": r.executor,
-            "codigo_saida": r.codigo_saida,
-            "linguagem": linguagem.nome(),
-            "artefatos": arts,
-            "morto": r.morto,
-            "falhou": falhou(&r),
-            "sessao": sessao,
-        })))
+        let dica = if r.morto && decorrido >= tempo {
+            dica_de_tempo(tempo, self.op.tempo_maximo_s)
+        } else {
+            String::new()
+        };
+        Ok(
+            saida_de(&r, &arts, &format!("{resumo_rede}{dica}")).com_dados(json!({
+                "rede": registros,
+                "executor": r.executor,
+                "codigo_saida": r.codigo_saida,
+                "linguagem": linguagem.nome(),
+                "artefatos": arts,
+                "mudou_arquivos": conteudo_mudou(&antes, &depois),
+                "morto": r.morto,
+                "falhou": falhou(&r),
+                "sessao": sessao,
+            })),
+        )
     }
 }
 
+fn dica_de_tempo(tempo: u64, maximo: u64) -> String {
+    if tempo >= maximo {
+        format!(
+            "\nO tempo acabou, e {maximo} s é o máximo: divida o trabalho em partes que gravam \
+             o andamento num arquivo."
+        )
+    } else {
+        format!(
+            "\nO tempo acabou. Se precisar de mais, repita com tempo_limite_s maior (máximo \
+             {maximo}), sem segundo plano, que morre junto com a chamada; o que não couber, \
+             divida em partes que gravam o andamento num arquivo."
+        )
+    }
+}
+
+/// Chave do ambiente por conversa (34.23): JSON da tupla (tenant, dono, bot, conversa), para
+/// nenhum texto se confundir com outro. `None` sem conversa.
+fn chave_da_conversa(ctx: &Contexto) -> Option<String> {
+    let conversa = ctx.conversa.as_deref()?;
+    serde_json::to_string(&(
+        ctx.tenant.as_deref().unwrap_or(""),
+        ctx.dono.as_deref().unwrap_or(""),
+        ctx.bot.as_deref().unwrap_or(""),
+        conversa,
+    ))
+    .ok()
+}
+
 /// F56.16 (ideia do agent-infra/sandbox): embrulha o código para guardar as variáveis entre
-/// chamadas da mesma sessão em `.zylos/sessoes-codigo/` (fica fora dos artefatos). Vale em
+/// chamadas da mesma sessão em `sessoes-codigo/`, dentro da pasta pessoal da conversa
+/// (`ZYLOS_CASA`) ou, sem ela, do `.zylos/` do espaço de trabalho (fica fora dos artefatos). Vale em
 /// qualquer executor, porque o espaço de trabalho persiste: Python guarda com pickle (módulos
 /// são reimportados; funções e o que não dá para salvar ficam de fora), JavaScript com JSON
 /// (só no Node; sem `require`, roda sem sessão e avisa).
@@ -713,7 +784,7 @@ fn com_sessao(linguagem: Linguagem, codigo: &str, sessao: &str) -> Result<String
     match linguagem {
         Linguagem::Python => Ok(format!(
             r#"import os as _zo, pickle as _zp, importlib as _zi, types as _zt
-_zc = ".zylos/sessoes-codigo/{sessao}.pkl"
+_zc = _zo.environ.get("ZYLOS_CASA", ".zylos") + "/sessoes-codigo/{sessao}.pkl"
 if _zo.path.exists(_zc):
     try:
         with open(_zc, "rb") as _zf:
@@ -743,7 +814,7 @@ finally:
         except Exception:
             pass
     _zd["__zylos_modulos__"] = _zm
-    _zo.makedirs(".zylos/sessoes-codigo", exist_ok=True)
+    _zo.makedirs(_zo.environ.get("ZYLOS_CASA", ".zylos") + "/sessoes-codigo", exist_ok=True)
     with open(_zc, "wb") as _zf:
         _zp.dump(_zd, _zf)
 "#
@@ -754,7 +825,7 @@ finally:
   (0, eval)({literal});
 }} else {{
   const _zfs = require("fs");
-  const _zc = ".zylos/sessoes-codigo/{sessao}.json";
+  const _zc = (process.env.ZYLOS_CASA || ".zylos") + "/sessoes-codigo/{sessao}.json";
   if (_zfs.existsSync(_zc)) Object.assign(globalThis, JSON.parse(_zfs.readFileSync(_zc, "utf8")));
   const _zantes = new Set(Object.keys(globalThis));
   const _zsalvas = new Set(_zfs.existsSync(_zc) ? Object.keys(JSON.parse(_zfs.readFileSync(_zc, "utf8"))) : []);
@@ -766,7 +837,7 @@ finally:
       if (_zantes.has(k) && !_zsalvas.has(k)) continue;
       try {{ JSON.stringify(globalThis[k]); _zd[k] = globalThis[k]; }} catch (e) {{}}
     }}
-    _zfs.mkdirSync(".zylos/sessoes-codigo", {{ recursive: true }});
+    _zfs.mkdirSync((process.env.ZYLOS_CASA || ".zylos") + "/sessoes-codigo", {{ recursive: true }});
     _zfs.writeFileSync(_zc, JSON.stringify(_zd));
   }}
 }}
@@ -859,7 +930,8 @@ impl Ferramenta for ExecutarWasm {
         )
         .await
         .map_err(erro_ferramenta)?;
-        let arts = artefatos(&antes, &retrato(&raiz), self.op.max_artefato_bytes);
+        let depois = retrato(&raiz);
+        let arts = artefatos(&antes, &depois, self.op.max_artefato_bytes);
         let r = ResultadoExecucao {
             executor: "wasm".into(),
             codigo_saida: s.codigo_saida,
@@ -878,6 +950,7 @@ impl Ferramenta for ExecutarWasm {
             "codigo_saida": r.codigo_saida,
             "retorno": s.retorno,
             "artefatos": arts,
+            "mudou_arquivos": conteudo_mudou(&antes, &depois),
             "morto": r.morto,
             "falhou": falhou(&r),
             "duracao_ms": s.duracao.as_millis() as u64,
@@ -892,6 +965,7 @@ pub fn ferramentas(op: OpcoesCodigo) -> Vec<Arc<dyn Ferramenta>> {
         Arc::new(Executar::novo(op.clone())),
         Arc::new(ExecutarWasm::novo(op.clone())),
         Arc::new(TestesIsolados::novo(op.clone())),
+        Arc::new(crate::servico::Iniciar::novo(op.clone())),
     ];
     if cfg!(windows) && !op.executores.iter().any(|n| n == "wsl") {
         v.push(Arc::new(Executar::wsl(op)));
@@ -991,7 +1065,7 @@ impl Ferramenta for TestesIsolados {
             .map_err(erro_ferramenta)?;
         let passou = r.codigo_saida == 0 && !r.morto;
         let cabecalho = format!(
-            "{} no {} ({}) em {:.1} s, código {}.{}",
+            "{} no {} ({}) em {:.1} s, código {}.{}{}",
             if passou { "Passou" } else { "Falhou" },
             r.executor,
             cr.nome,
@@ -1000,7 +1074,12 @@ impl Ferramenta for TestesIsolados {
             r.motivo_morte
                 .as_deref()
                 .map(|m| format!(" Cortado: {m}."))
-                .unwrap_or_default()
+                .unwrap_or_default(),
+            if r.morto && inicio.elapsed().as_secs() >= tempo {
+                dica_de_tempo(tempo, 1800)
+            } else {
+                String::new()
+            }
         );
         // Cada fluxo guarda o seu fim: avisos longos em stderr não escondem o teste que falhou.
         let com_cabecalho = |r: &ResultadoExecucao| {
@@ -1036,9 +1115,129 @@ pub async fn verificar(op: &OpcoesCodigo, nome: &str) -> Option<Disponibilidade>
     Some(op.executor(nome)?.verificar().await)
 }
 
+// ------------------------------------------------------------ code mode (F30)
+
+/// [`crate::programa::Programas`] no executor WASM: JavaScript (QuickJS) e Python (CPython),
+/// sem rede, com a ponte para as ferramentas.
+#[derive(Debug, Clone)]
+pub struct ProgramasWasm {
+    pub wasm: OpcoesWasm,
+    pub limites: zylos_sandbox::programa::LimitesPrograma,
+    /// Pastas de skills para `programa.salvar` e `{ skill }`.
+    pub skills: Vec<PathBuf>,
+}
+
+impl ProgramasWasm {
+    pub fn novo(wasm: OpcoesWasm) -> Self {
+        ProgramasWasm {
+            wasm,
+            limites: Default::default(),
+            skills: Vec::new(),
+        }
+    }
+}
+
+struct PonteAtendente(Arc<dyn crate::programa::Atendente>);
+
+#[async_trait]
+impl zylos_sandbox::programa::Ponte for PonteAtendente {
+    async fn chamar(&self, nome: &str, argumentos: Value) -> Result<Value, String> {
+        self.0.chamar(nome, argumentos).await
+    }
+}
+
+#[async_trait]
+impl crate::programa::Programas for ProgramasWasm {
+    fn linguagens(&self) -> Vec<&'static str> {
+        vec!["javascript", "python"]
+    }
+
+    fn skills(&self) -> Vec<PathBuf> {
+        self.skills.clone()
+    }
+
+    async fn executar(
+        &self,
+        linguagem: &str,
+        codigo: &str,
+        pasta_trabalho: PathBuf,
+        atendente: Arc<dyn crate::programa::Atendente>,
+    ) -> Result<crate::programa::RelatorioPrograma, String> {
+        let l = match Linguagem::de_nome(linguagem) {
+            Some(l @ (Linguagem::Javascript | Linguagem::Python)) => l,
+            _ => {
+                return Err(format!(
+                    "linguagem {linguagem} não serve: use javascript ou python"
+                ))
+            }
+        };
+        std::fs::create_dir_all(&pasta_trabalho).map_err(|e| e.to_string())?;
+        let r = zylos_sandbox::programa::executar_programa(
+            &self.wasm,
+            zylos_sandbox::programa::PedidoPrograma {
+                linguagem: l,
+                codigo: codigo.to_string(),
+                pasta_trabalho,
+                limites: self.limites.clone(),
+            },
+            Arc::new(PonteAtendente(atendente)),
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+        Ok(crate::programa::RelatorioPrograma {
+            valor: r.valor,
+            saida: r.saida,
+            saida_cortada: r.saida_cortada,
+            erro: r.erro.map(|e| {
+                let mut t = format!("{}: {}", e.nome, e.mensagem);
+                if !e.pilha.trim().is_empty() && !e.pilha.contains(&e.mensagem) {
+                    t.push('\n');
+                    t.push_str(e.pilha.trim_end());
+                } else if !e.pilha.trim().is_empty() {
+                    t = e.pilha.trim_end().to_string();
+                }
+                t
+            }),
+            erros: r.erros,
+            morto: if r.morto {
+                Some(r.motivo_morte.unwrap_or_else(|| "morto".into()))
+            } else {
+                None
+            },
+            chamadas: r
+                .chamadas
+                .into_iter()
+                .map(|c| crate::programa::ChamadaVista {
+                    nome: c.nome,
+                    ok: c.ok,
+                    ms: c.ms,
+                })
+                .collect(),
+            duracao_ms: r.duracao_ms,
+            ferramentas_ms: r.ferramentas_ms,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dica_de_tempo_abaixo_do_maximo() {
+        assert_eq!(
+ dica_de_tempo(30, 1800),
+"\nO tempo acabou. Se precisar de mais, repita com tempo_limite_s maior (máximo 1800), sem segundo plano, que morre junto com a chamada; o que não couber, divida em partes que gravam o andamento num arquivo."
+);
+    }
+
+    #[test]
+    fn dica_de_tempo_no_maximo() {
+        assert_eq!(
+dica_de_tempo(1800, 1800),
+"\nO tempo acabou, e 1800 s é o máximo: divida o trabalho em partes que gravam o andamento num arquivo."
+ );
+    }
 
     fn op_wasm(d: &Path) -> OpcoesCodigo {
         let pasta = std::env::var_os("ZYLOS_RUNTIMES_DIR")
@@ -1608,6 +1807,36 @@ mod tests {
         Some(String::from_utf8_lossy(&saida.stdout).into_owned())
     }
 
+    /// No Windows, `python3` pode ser só o atalho da Microsoft Store: abre, mas sai com erro.
+    fn python_instalado() -> Option<&'static str> {
+        ["python3", "python"].into_iter().find(|p| {
+            std::process::Command::new(p)
+                .arg("--version")
+                .output()
+                .is_ok_and(|s| s.status.success())
+        })
+    }
+
+    #[test]
+    fn chave_da_conversa_none_sem_conversa_e_distinta_por_tenant_dono_e_bot() {
+        let mut ctx = Contexto::default();
+        assert_eq!(chave_da_conversa(&ctx), None);
+        ctx.conversa = Some("c1".to_string());
+        ctx.tenant = Some("t1".to_string());
+        ctx.dono = Some("d1".to_string());
+        ctx.bot = Some("b1".to_string());
+        let base = chave_da_conversa(&ctx).unwrap();
+        for (campo, valor) in [("tenant", "t2"), ("dono", "d2"), ("bot", "b2")] {
+            let mut outra = ctx.clone();
+            match campo {
+                "tenant" => outra.tenant = Some(valor.to_string()),
+                "dono" => outra.dono = Some(valor.to_string()),
+                _ => outra.bot = Some(valor.to_string()),
+            }
+            assert_ne!(chave_da_conversa(&outra).unwrap(), base, "{campo}");
+        }
+    }
+
     #[test]
     fn sessao_recusa_id_invalido_e_bash() {
         for id in ["", "com espaço", "../fora", &"x".repeat(65)] {
@@ -1622,25 +1851,26 @@ mod tests {
     fn sessao_python_guarda_variaveis_e_modulos() {
         let d = tempfile::tempdir().unwrap();
         let um = com_sessao(Linguagem::Python, "x = 41\nimport math as m", "s1").unwrap();
-        if rodar("python3", "-c", &um, d.path()).is_none() {
-            return; // sem python3 nesta máquina
-        }
+        let Some(python) = python_instalado() else {
+            return; // sem Python nesta máquina
+        };
+        rodar(python, "-c", &um, d.path()).unwrap();
         // Função e objeto de classe da célula não são guardados (não voltariam) e não quebram.
         let defs = "def f():\n    return 1\nclass C:\n    pass\nc = C()";
         let defs = com_sessao(Linguagem::Python, defs, "s1").unwrap();
-        rodar("python3", "-c", &defs, d.path()).unwrap();
+        rodar(python, "-c", &defs, d.path()).unwrap();
         let dois = com_sessao(
             Linguagem::Python,
             "print(x + 1, m.floor(2.5), 'ação')",
             "s1",
         )
         .unwrap();
-        let saida = rodar("python3", "-c", &dois, d.path()).unwrap();
+        let saida = rodar(python, "-c", &dois, d.path()).unwrap();
         assert_eq!(saida.trim(), "42 2 ação");
         // Outra sessão não enxerga as variáveis.
         let outra = com_sessao(Linguagem::Python, "print('x' in globals())", "s2").unwrap();
         assert_eq!(
-            rodar("python3", "-c", &outra, d.path()).unwrap().trim(),
+            rodar(python, "-c", &outra, d.path()).unwrap().trim(),
             "False"
         );
     }
@@ -1664,109 +1894,5 @@ mod tests {
         );
         let tres = com_sessao(Linguagem::Javascript, "console.log(y)", "s1").unwrap();
         assert_eq!(rodar("node", "-e", &tres, d.path()).unwrap().trim(), "42");
-    }
-}
-
-// ------------------------------------------------------------ code mode (F30)
-
-/// [`crate::programa::Programas`] no executor WASM: JavaScript (QuickJS) e Python (CPython),
-/// sem rede, com a ponte para as ferramentas.
-#[derive(Debug, Clone)]
-pub struct ProgramasWasm {
-    pub wasm: OpcoesWasm,
-    pub limites: zylos_sandbox::programa::LimitesPrograma,
-    /// Pastas de skills para `programa.salvar` e `{ skill }`.
-    pub skills: Vec<PathBuf>,
-}
-
-impl ProgramasWasm {
-    pub fn novo(wasm: OpcoesWasm) -> Self {
-        ProgramasWasm {
-            wasm,
-            limites: Default::default(),
-            skills: Vec::new(),
-        }
-    }
-}
-
-struct PonteAtendente(Arc<dyn crate::programa::Atendente>);
-
-#[async_trait]
-impl zylos_sandbox::programa::Ponte for PonteAtendente {
-    async fn chamar(&self, nome: &str, argumentos: Value) -> Result<Value, String> {
-        self.0.chamar(nome, argumentos).await
-    }
-}
-
-#[async_trait]
-impl crate::programa::Programas for ProgramasWasm {
-    fn linguagens(&self) -> Vec<&'static str> {
-        vec!["javascript", "python"]
-    }
-
-    fn skills(&self) -> Vec<PathBuf> {
-        self.skills.clone()
-    }
-
-    async fn executar(
-        &self,
-        linguagem: &str,
-        codigo: &str,
-        pasta_trabalho: PathBuf,
-        atendente: Arc<dyn crate::programa::Atendente>,
-    ) -> Result<crate::programa::RelatorioPrograma, String> {
-        let l = match Linguagem::de_nome(linguagem) {
-            Some(l @ (Linguagem::Javascript | Linguagem::Python)) => l,
-            _ => {
-                return Err(format!(
-                    "linguagem {linguagem} não serve: use javascript ou python"
-                ))
-            }
-        };
-        std::fs::create_dir_all(&pasta_trabalho).map_err(|e| e.to_string())?;
-        let r = zylos_sandbox::programa::executar_programa(
-            &self.wasm,
-            zylos_sandbox::programa::PedidoPrograma {
-                linguagem: l,
-                codigo: codigo.to_string(),
-                pasta_trabalho,
-                limites: self.limites.clone(),
-            },
-            Arc::new(PonteAtendente(atendente)),
-        )
-        .await
-        .map_err(|e| e.to_string())?;
-        Ok(crate::programa::RelatorioPrograma {
-            valor: r.valor,
-            saida: r.saida,
-            saida_cortada: r.saida_cortada,
-            erro: r.erro.map(|e| {
-                let mut t = format!("{}: {}", e.nome, e.mensagem);
-                if !e.pilha.trim().is_empty() && !e.pilha.contains(&e.mensagem) {
-                    t.push('\n');
-                    t.push_str(e.pilha.trim_end());
-                } else if !e.pilha.trim().is_empty() {
-                    t = e.pilha.trim_end().to_string();
-                }
-                t
-            }),
-            erros: r.erros,
-            morto: if r.morto {
-                Some(r.motivo_morte.unwrap_or_else(|| "morto".into()))
-            } else {
-                None
-            },
-            chamadas: r
-                .chamadas
-                .into_iter()
-                .map(|c| crate::programa::ChamadaVista {
-                    nome: c.nome,
-                    ok: c.ok,
-                    ms: c.ms,
-                })
-                .collect(),
-            duracao_ms: r.duracao_ms,
-            ferramentas_ms: r.ferramentas_ms,
-        })
     }
 }

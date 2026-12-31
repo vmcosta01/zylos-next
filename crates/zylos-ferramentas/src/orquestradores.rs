@@ -265,6 +265,7 @@ async fn rodar(
     ctx: &Contexto,
 ) -> Result<Rodada, ErroFerramenta> {
     let mut c = Command::new(bin);
+    zylos_acp::limpar_ambiente(&mut c, &["HERDR_".into(), "ORCA_".into()]);
     c.args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

@@ -326,6 +326,7 @@ pub fn instalar(placa: Arc<dyn Placa>, plano: Plano) -> Result<(), ErroPlaca> {
     Ok(())
 }
 
+// peça solta: só os testes trocam a placa no mesmo processo
 /// Deixa de usar a placa: as matrizes dela são soltas e tudo volta à CPU.
 pub fn desinstalar() {
     *escrever_registro() = None;

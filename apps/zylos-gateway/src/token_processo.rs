@@ -49,11 +49,12 @@ impl TokenProcesso {
     }
 }
 
-/// Rotas que respondem sem token: só a saúde (o desktop e o supervisor perguntam por ela).
+/// Rotas que respondem sem token: a saúde (o desktop e o supervisor perguntam por ela) e a
+/// moldura vazia dos apps (um `iframe` não manda cabeçalho).
 fn livre(path: &str) -> bool {
     matches!(
         path,
-        "/api/v1/health" | "/api/v1/cockpit/health" | "/health"
+        "/api/v1/health" | "/api/v1/cockpit/health" | "/health" | crate::moldura_app::CAMINHO
     )
 }
 
@@ -65,12 +66,16 @@ pub async fn exigir_token_processo(
     let Some(esperado) = st.0.as_deref() else {
         return next.run(req).await;
     };
-    // A porta do celular tem a própria camada (`so_celular`, token do aparelho).
+    // As portas do celular e da extensão têm a própria camada (`so_celular`, `so_extensao`).
     if req.method() == Method::OPTIONS
         || livre(req.uri().path())
         || req
             .extensions()
             .get::<crate::celular::acesso::PelaPortaDoCelular>()
+            .is_some()
+        || req
+            .extensions()
+            .get::<crate::extensao::acesso::PelaPortaDaExtensao>()
             .is_some()
     {
         return next.run(req).await;

@@ -309,6 +309,7 @@ impl Gravador {
             if let Some(Passo::Digitar {
                 em: Some(e),
                 texto: t,
+                ..
             }) = self.passos.last_mut()
             {
                 if *e == em || self.campo.as_ref().is_some_and(|(_, c)| mesmo_campo(c, d)) {
@@ -328,6 +329,8 @@ impl Gravador {
                         self.passos[*i] = Passo::Digitar {
                             texto,
                             em: Some(em),
+                            limpar: false,
+                            enter: false,
                         };
                         continue;
                     }
@@ -336,6 +339,8 @@ impl Gravador {
             self.passos.push(Passo::Digitar {
                 texto,
                 em: Some(em),
+                limpar: false,
+                enter: false,
             });
         }
     }
@@ -396,10 +401,31 @@ impl Passo {
             Passo::Parar(a) => opcional("parar", a),
             Passo::Limpar(a) => opcional("limpar", a),
             Passo::Tocar(a) => format!("tocar: {}", alvo_yaml(a)),
-            Passo::Digitar { texto, em } => match em {
-                Some(a) => format!("digitar: {{em: {}, texto: {}}}", alvo_yaml(a), q(texto)),
-                None => format!("digitar: {}", q(texto)),
-            },
+            Passo::Digitar {
+                texto,
+                em: None,
+                limpar: false,
+                enter: false,
+            } => format!("digitar: {}", q(texto)),
+            Passo::Digitar {
+                texto,
+                em,
+                limpar,
+                enter,
+            } => {
+                let mut campos = Vec::new();
+                if let Some(a) = em {
+                    campos.push(format!("em: {}", alvo_yaml(a)));
+                }
+                campos.push(format!("texto: {}", q(texto)));
+                if *limpar {
+                    campos.push("limpar: true".into());
+                }
+                if *enter {
+                    campos.push("enter: true".into());
+                }
+                format!("digitar: {{{}}}", campos.join(", "))
+            }
             Passo::Tecla(t) => format!("tecla: {}", q(t)),
             Passo::Esperar { alvo, segundos } if segundos.is_some() => {
                 format!("esperar: {}", alvo_com(alvo, &segs(segundos)))
@@ -755,11 +781,15 @@ mod tests {
                 Passo::Abrir(None),
                 Passo::Digitar {
                     texto: "ana@x.com".into(),
-                    em: Some(Alvo::Id("email".into()))
+                    em: Some(Alvo::Id("email".into())),
+                    limpar: false,
+                    enter: false,
                 },
                 Passo::Digitar {
                     texto: SENHA.into(),
-                    em: Some(Alvo::Id("senha".into()))
+                    em: Some(Alvo::Id("senha".into())),
+                    limpar: false,
+                    enter: false,
                 },
                 Passo::Tocar(Alvo::Texto("Entrar".into())),
                 Passo::Tecla("voltar".into()),

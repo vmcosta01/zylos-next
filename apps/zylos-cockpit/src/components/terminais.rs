@@ -16,14 +16,16 @@ pub struct Linha {
     pub pasta: String,
     pub estado: String,
     pub codigo_saida: Option<i64>,
+    pub visto: bool,
 }
 
-fn prioridade(estado: &str) -> usize {
+fn prioridade(estado: &str, visto: bool) -> usize {
     match estado {
         "esperando_voce" => 0,
         "trabalhando" => 1,
         "ocioso" => 2,
-        "terminou" => 3,
+        "terminou" if !visto => 3,
+        "terminou" => 5,
         _ => 4,
     }
 }
@@ -45,12 +47,13 @@ pub fn ler(v: &Value) -> Vec<Linha> {
                 pasta: texto(item, "pasta"),
                 estado: texto(item, "estado"),
                 codigo_saida: item["codigo_saida"].as_i64(),
+                visto: item["visto"].as_bool().unwrap_or(false),
             })
         })
         .collect();
     linhas.sort_by(|a, b| {
-        prioridade(&a.estado)
-            .cmp(&prioridade(&b.estado))
+        prioridade(&a.estado, a.visto)
+            .cmp(&prioridade(&b.estado, b.visto))
             .then_with(|| a.id.cmp(&b.id))
     });
     linhas
@@ -100,6 +103,17 @@ pub fn Terminais() -> impl IntoView {
             }
         });
     };
+    let marcar_visto = move |id: String| {
+        spawn_local(async move {
+            let url = format!("/api/v1/terminais/{}/visto", crate::auth::url_encode(&id));
+            if crate::gateway_http::post_json_http::<_, Value>(&url, &Value::Null)
+                .await
+                .is_ok()
+            {
+                carregar();
+            }
+        });
+    };
     view! {
         <section class="terminais">
             <h4>{crate::t!("Terminais ao vivo", "Live terminals")}</h4>
@@ -130,6 +144,7 @@ pub fn Terminais() -> impl IntoView {
                                     let classe = if l.estado == "esperando_voce" { "linha-esperando" } else { "" };
                                     let terminou = l.estado == "terminou";
                                     let id = l.id.clone();
+                                    let id_visto = l.id.clone();
                                     view! {
                                         <tr class=classe>
                                             <td>{l.programa}</td>
@@ -139,6 +154,11 @@ pub fn Terminais() -> impl IntoView {
                                                 <button type="button" disabled=terminou on:click=move |_| fechar(id.clone())>
                                                     {crate::t!("Fechar", "Close")}
                                                 </button>
+                                                {(terminou && !l.visto).then(|| view! {
+                                                    <button type="button" on:click=move |_| marcar_visto(id_visto.clone())>
+                                                        {crate::t!("Já vi", "Seen it")}
+                                                    </button>
+                                                })}
                                             </td>
                                         </tr>
                                     }
@@ -164,6 +184,7 @@ mod tests {
             pasta: "/p".into(),
             estado: estado.into(),
             codigo_saida: None,
+            visto: false,
         }
     }
 
@@ -182,6 +203,18 @@ mod tests {
         assert_eq!(ids, ["t-1", "t-0", "t-2", "t-4", "t-3", "t-5"]);
         assert_eq!(linhas[4].codigo_saida, Some(0));
         assert_eq!(linhas[0].programa, "A");
+    }
+
+    #[test]
+    fn terminou_visto_fica_por_ultimo() {
+        let v = json!([
+            {"id": "t-1", "programa": "A", "pasta": "/a", "estado": "terminou", "visto": true},
+            {"id": "t-2", "programa": "B", "pasta": "/b", "estado": "terminou", "visto": false},
+            {"id": "t-3", "programa": "C", "pasta": "/c", "estado": "ocioso"}
+        ]);
+        let linhas = ler(&v);
+        let ids: Vec<&str> = linhas.iter().map(|l| l.id.as_str()).collect();
+        assert_eq!(ids, ["t-3", "t-2", "t-1"]);
     }
 
     #[test]

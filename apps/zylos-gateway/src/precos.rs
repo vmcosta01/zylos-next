@@ -340,28 +340,6 @@ impl Precos {
     }
 }
 
-impl Precos {
-    /// Como [`Precos::custo_usd`], com o modo rápido (F37.25) multiplicando o preço.
-    pub fn custo_usd_modo(
-        &self,
-        provedor: &str,
-        modelo: &str,
-        entrada: u64,
-        saida: u64,
-        rapido: bool,
-    ) -> Option<f64> {
-        let base = self.custo_usd(provedor, modelo, entrada, saida)?;
-        if !rapido {
-            return Some(base);
-        }
-        let m = self
-            .preco(provedor, modelo)
-            .and_then(|p| p.multiplicador_rapido)
-            .unwrap_or(MULTIPLICADOR_RAPIDO_PADRAO);
-        Some(base * m)
-    }
-}
-
 #[cfg(test)]
 mod tests {
 
@@ -581,10 +559,11 @@ mod tests {
             }}"#,
         )
         .unwrap();
-        assert_eq!(t.custo_usd_modo("p", "a", 1_000_000, 0, false), Some(1.0));
-        assert_eq!(t.custo_usd_modo("p", "a", 1_000_000, 0, true), Some(2.0));
-        assert_eq!(t.custo_usd_modo("p", "b", 1_000_000, 0, true), Some(6.0));
-        assert_eq!(t.custo_usd_modo("p", "c", 1, 1, true), None);
+        let custo = |modelo, rapido| t.custo_usd_uso("p", modelo, &uso(MILHAO, 0, 0, 0, rapido));
+        assert_eq!(custo("a", false), Some(1.0));
+        assert_eq!(custo("a", true), Some(2.0));
+        assert_eq!(custo("b", true), Some(6.0));
+        assert_eq!(custo("c", true), None);
     }
 
     fn uso(entrada: u64, saida: u64, lido: u64, escrito: u64, rapido: bool) -> UsoConversa {
@@ -594,7 +573,6 @@ mod tests {
             cache_lido: lido,
             cache_escrito: escrito,
             rapido,
-            ..Default::default()
         }
     }
 
@@ -633,7 +611,7 @@ mod tests {
             Some(25.0)
         );
         assert_eq!(
-            t.custo_usd_modo("anthropic", "claude-opus-5-5", MILHAO, 0, true),
+            t.custo_usd_uso("anthropic", "claude-opus-5-5", &uso(MILHAO, 0, 0, 0, true)),
             Some(10.0)
         );
     }

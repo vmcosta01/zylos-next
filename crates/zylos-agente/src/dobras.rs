@@ -537,6 +537,7 @@ impl Dobras {
         Some(marcador(&chave, RESUMO_COMPACTADO))
     }
 
+    // peça solta: usada pelo exemplo `21_compactacao_dura`, que roda a medição
     /// Conversa com todas as dobras abertas: para levar as mensagens desta execução como
     /// histórico de outra (as dobras não vão junto, então os marcadores ficariam órfãos).
     pub fn conversa_desdobrada(&self, msgs: &[Mensagem]) -> Vec<Mensagem> {
@@ -552,6 +553,28 @@ impl Dobras {
     /// Retorna referencia para a dobra com a chave informada.
     pub fn originais(&self, chave: &str) -> Option<&Dobra> {
         self.itens.iter().find(|d| d.chave == chave)
+    }
+
+    /// O resultado como era antes de o próprio zylos o dobrar ou encurtar, se `partes` é
+    /// exatamente o que uma das dobras desta chamada deixou no lugar.
+    pub fn original_do_resultado(&self, id_chamada: &str, partes: &[Parte]) -> Option<&[Parte]> {
+        self.itens.iter().find_map(|d| {
+            let o = d
+                .originais
+                .iter()
+                .find(|o| o.papel == Papel::Resultado && o.id_chamada == id_chamada)?;
+            let dobrado = matches!(partes, [Parte::Texto { texto }]
+                if *texto == marcador(&d.chave, &d.resumo) || *texto == marcador_curto(&d.chave));
+            let encurtado = || {
+                partes.len() == o.partes.len()
+                    && partes.iter().zip(&o.partes).all(|(p, orig)| {
+                        p == orig || matches!((p, orig), (Parte::Texto { texto }, Parte::Texto { texto: orig })
+                            if [true, false].iter().any(|fatos|
+                                encurtado_com_marca(orig, &d.chave, *fatos).as_ref() == Some(texto)))
+                    })
+            };
+            (dobrado || encurtado()).then_some(o.partes.as_slice())
+        })
     }
 
     /// Verifica se nao ha dobras.
@@ -798,6 +821,7 @@ mod tests {
                         texto: "pensando sobre isso".into(),
                         assinatura: None,
                         cifrado: None,
+                        origem: None,
                     },
                     Parte::texto("resposta do assistente"),
                 ],
@@ -1222,6 +1246,20 @@ pub fn fatos_cortados(original: &str, curto: &str) -> Option<String> {
     Some(format!("fatos do trecho cortado: {juntas}"))
 }
 
+/// O texto de um resultado antigo encurtado, com a dobra `chave` guardando o inteiro.
+fn encurtado_com_marca(texto: &str, chave: &str, com_fatos: bool) -> Option<String> {
+    let curto = crate::economia::encurtar_texto(texto)?;
+    let fatos = com_fatos
+        .then(|| fatos_cortados(texto, &curto))
+        .flatten()
+        .map(|f| format!("{f}\n"))
+        .unwrap_or_default();
+    Some(format!(
+        "{curto}\n{fatos}{}",
+        marcador(chave, RESUMO_ENCURTADO)
+    ))
+}
+
 /// F56.4 + F25.2: encurta os resultados antigos como a economia, mas guarda o texto
 /// inteiro numa dobra e põe o marcador no fim, para o modelo pedir `contexto.desdobrar`
 /// em vez de reler a fonte (o que a trava de F56.16 contava como volta sem fato novo).
@@ -1247,10 +1285,11 @@ pub fn encurtar_reversivel(e: &mut crate::Execucao) -> usize {
         if e.dobras.abertos.contains(id_chamada) || tem_marcador(partes) {
             continue;
         }
+        let chave = format!("d{}", e.dobras.proxima + 1);
         let curtos: Vec<Option<String>> = partes
             .iter()
             .map(|p| match p {
-                Parte::Texto { texto } => crate::economia::encurtar_texto(texto),
+                Parte::Texto { texto } => encurtado_com_marca(texto, &chave, fatos_ligados()),
                 _ => None,
             })
             .collect();
@@ -1258,19 +1297,10 @@ pub fn encurtar_reversivel(e: &mut crate::Execucao) -> usize {
             continue;
         }
         e.dobras.proxima += 1;
-        let chave = format!("d{}", e.dobras.proxima);
         let original = partes.clone();
-        for ((p, curto), orig) in partes.iter_mut().zip(curtos).zip(&original) {
+        for (p, curto) in partes.iter_mut().zip(curtos) {
             if let Some(curto) = curto {
-                let fatos = match orig {
-                    Parte::Texto { texto } if fatos_ligados() => fatos_cortados(texto, &curto),
-                    _ => None,
-                };
-                let fatos = fatos.map(|f| format!("{f}\n")).unwrap_or_default();
-                *p = Parte::texto(format!(
-                    "{curto}\n{fatos}{}",
-                    marcador(&chave, RESUMO_ENCURTADO)
-                ));
+                *p = Parte::texto(curto);
             }
         }
         e.dobras.itens.push(Dobra {

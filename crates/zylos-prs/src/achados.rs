@@ -84,7 +84,8 @@ pub struct Achado {
     /// true quando era Bloqueador sem local ou evidência e virou Maior.
     #[serde(default)]
     pub rebaixado: bool,
-    /// 54.7: o próprio revisor marcou como especulação, estilo, etc. (virou detalhe).
+    /// 54.7: era Maior sem prova, o próprio revisor marcou como especulação, estilo etc., e virou
+    /// detalhe.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recusa: Option<Recusa>,
 }
@@ -210,8 +211,14 @@ pub fn ler_resposta(texto: &str, fim: Fim) -> Leitura {
         let arquivo = b.arquivo.filter(|s| !s.trim().is_empty());
         let sem_prova = arquivo.is_none() || b.evidencia.trim().is_empty();
         let rebaixado = gravidade == Gravidade::Bloqueador && sem_prova;
-        // 54.7: o que o revisor marcou como especulação, estilo etc. não impede.
-        let recusa = b.tipo.as_deref().and_then(Recusa::de_tipo);
+        // 54.7: o maior sem prova que o revisor marcou como especulação, estilo etc. não impede.
+        // Com arquivo e citação, quem decide é a conferência no código ([`ancorar`]): os modelos
+        // preenchem `tipo` até em bloqueador provado (defeito 124).
+        let recusa = b
+            .tipo
+            .as_deref()
+            .filter(|_| gravidade == Gravidade::Maior && sem_prova)
+            .and_then(Recusa::de_tipo);
         achados.push(Achado {
             gravidade: if recusa.is_some() {
                 Gravidade::Detalhe
@@ -485,19 +492,78 @@ fn palavras_sem(texto: &str, termos: &[&str]) -> usize {
     resto.split_whitespace().count()
 }
 
-/// Tira os achados Detalhe que são só elogio ou desculpa (sobram menos de
-/// `PALAVRAS_DE_ACHADO` palavras sem os termos); Maior e Bloqueador ficam sempre.
-/// Devolve os achados que ficaram e os termos achados nos que saíram.
+/// O texto sem as frases que são só elogio ou desculpa. O elogio que abre uma frase de verdade
+/// ("ótimo trabalho, mas falta...") sai até o "mas". Termo no meio de uma frase com conteúdo fica:
+/// pode ser o próprio assunto do achado.
+fn sem_bajulacao(texto: &str) -> String {
+    let mut partes: Vec<&str> = Vec::new();
+    let mut inicio = 0;
+    let mut letras = texto.char_indices().peekable();
+    while let Some((i, c)) = letras.next() {
+        let acaba = letras.peek().is_none_or(|(_, p)| p.is_whitespace());
+        if c == '\n' || (matches!(c, '.' | '!' | '?' | ';' | ',' | ':') && acaba) {
+            let fim = i + c.len_utf8();
+            partes.push(&texto[inicio..fim]);
+            inicio = fim;
+        }
+    }
+    partes.push(&texto[inicio..]);
+    let mut fica = String::new();
+    let mut tirou = false;
+    for parte in partes {
+        let termos = bajulacao(parte);
+        let mut parte = parte;
+        if !termos.is_empty() {
+            let abre = termos.iter().any(|t| {
+                format!("{} ", normalizar(parte)).starts_with(&format!("{} ", normalizar(t)))
+            });
+            let depois_do_mas = [" mas ", " porém ", " but "]
+                .iter()
+                .find_map(|m| parte.split_once(m).map(|(_, d)| d));
+            match depois_do_mas {
+                Some(d) if abre => parte = d,
+                _ if abre || palavras_sem(parte, &termos) < PALAVRAS_DE_ACHADO => {
+                    tirou = true;
+                    continue;
+                }
+                _ => {}
+            }
+        }
+        if std::mem::take(&mut tirou) {
+            let p = parte.trim_start();
+            parte = ["mas ", "Mas ", "porém ", "but ", "But "]
+                .iter()
+                .find_map(|m| p.strip_prefix(m))
+                .unwrap_or(parte);
+        }
+        if !fica.is_empty()
+            && !fica.ends_with(char::is_whitespace)
+            && !parte.starts_with(char::is_whitespace)
+        {
+            fica.push(' ');
+        }
+        fica.push_str(parte);
+    }
+    fica.trim().to_string()
+}
+
+/// Tira o elogio e a desculpa do texto dos achados. O Detalhe em que não sobra nada sai; Maior e
+/// Bloqueador ficam sempre. Devolve os achados que ficaram e os termos achados nos que saíram.
 pub fn tirar_bajulacao(achados: Vec<Achado>) -> (Vec<Achado>, Vec<&'static str>) {
     let mut termos: Vec<&'static str> = Vec::new();
     let mut ficam = Vec::with_capacity(achados.len());
-    for a in achados {
-        let achou = if a.gravidade == Gravidade::Detalhe {
-            bajulacao(&a.texto)
-        } else {
-            Vec::new()
-        };
-        if achou.is_empty() || palavras_sem(&a.texto, &achou) >= PALAVRAS_DE_ACHADO {
+    for mut a in achados {
+        let achou = bajulacao(&a.texto);
+        if achou.is_empty() {
+            ficam.push(a);
+            continue;
+        }
+        let texto = sem_bajulacao(&a.texto);
+        if !texto.is_empty() {
+            a.texto = texto;
+            ficam.push(a);
+        } else if a.gravidade != Gravidade::Detalhe {
+            a.texto = "(o revisor não descreveu o problema)".into();
             ficam.push(a);
         } else {
             for t in achou {
@@ -508,6 +574,26 @@ pub fn tirar_bajulacao(achados: Vec<Achado>) -> (Vec<Achado>, Vec<&'static str>)
         }
     }
     (ficam, termos)
+}
+
+/// F50.10: nada do que o revisor escreveu sai com um termo da lista geral (F45.7). O texto é
+/// trocado, e não o achado tirado: um bloqueador continua bloqueando.
+pub fn tirar_proibidos(
+    mut achados: Vec<Achado>,
+    lista: &zylos_documentos::proibidos::Lista,
+) -> Vec<Achado> {
+    if lista.vazia() {
+        return achados;
+    }
+    for texto in achados
+        .iter_mut()
+        .flat_map(|a| [&mut a.texto, &mut a.evidencia])
+    {
+        if !lista.conferir(texto).is_empty() {
+            *texto = "(texto tirado: tinha um termo da lista de proibidos do repositório)".into();
+        }
+    }
+    achados
 }
 
 /// 54.8: a resposta é deste pedido e deste estado do código? A primeira linha não vazia tem de
@@ -546,8 +632,32 @@ fn linha_limpa(l: &str) -> &str {
     l.strip_prefix(['+', '-', ' ']).unwrap_or(l).trim()
 }
 
+/// Menos letras que isto (sem espaço) só vale como linha inteira: `}` está em todo lugar.
+const MINIMO_DO_TRECHO: usize = 8;
+
+/// A citação está em `palheiro`, em linhas seguidas. O revisor costuma citar só um pedaço da
+/// linha (defeito 83): a primeira linha citada pode ser o fim da de verdade, a última o começo, e
+/// uma citação de uma linha só pode ser um trecho do meio.
 fn em_sequencia(agulha: &[&str], palheiro: &[&str]) -> bool {
-    !agulha.is_empty() && palheiro.windows(agulha.len()).any(|j| j == agulha)
+    if agulha.is_empty() {
+        return false;
+    }
+    if palheiro.windows(agulha.len()).any(|j| j == agulha) {
+        return true;
+    }
+    let letras = |l: &&str| l.chars().filter(|c| !c.is_whitespace()).count();
+    if agulha.iter().map(letras).sum::<usize>() < MINIMO_DO_TRECHO {
+        return false;
+    }
+    match agulha {
+        [so] => palheiro.iter().any(|l| l.contains(so)),
+        [primeira, meio @ .., ultima] => palheiro.windows(agulha.len()).any(|j| {
+            j[0].ends_with(primeira)
+                && j[1..j.len() - 1] == *meio
+                && j[j.len() - 1].starts_with(ultima)
+        }),
+        [] => false,
+    }
 }
 
 /// 54.7: confere a âncora (arquivo e linha) e a citação (evidência literal) de cada achado que
@@ -612,7 +722,7 @@ Gravidades: \"bloqueador\" (quebra, falha de segurança, perda de dados, teste q
 \"maior\" (erro provável ou regra do projeto violada), \"detalhe\" (o resto). \
 Todo bloqueador precisa de arquivo, linha e evidência copiada exatamente do diff; sem isso ele conta como maior. \
 Arquivo, linha e evidência são conferidos no código: achado maior ou bloqueador com linha que não existe ou citação que não está lá é descartado. \
-Se o achado é especulação, estilo, checagem defensiva de nulo ou de baixa confiança, marque \"tipo\": \"speculative_what_if\", \"style_or_nit\", \"defensive_null_paranoia\" ou \"low_confidence\" (vira detalhe). \
+Só no achado que NÃO deve impedir o PR (especulação, estilo, checagem defensiva de nulo ou baixa confiança), use gravidade \"detalhe\" e marque \"tipo\": \"speculative_what_if\", \"style_or_nit\", \"defensive_null_paranoia\" ou \"low_confidence\"; em bloqueador, ou em maior com citação, o tipo não vale nada. \
 Se não conseguiu ler ou revisar o diff inteiro, responda {\"revisado\": false, \"achados\": []}. \
 Responda só o JSON (depois da linha da árvore, se o pedido trouxer uma), neste formato: \
 {\"revisado\": true, \"achados\": [{\"gravidade\": \"bloqueador|maior|detalhe\", \"arquivo\": \"caminho\", \"linha\": 12, \"evidencia\": \"trecho do diff\", \"texto\": \"o problema em uma frase\", \"tipo\": \"opcional\"}], \"resolvidos\": [\"id de achado anterior que este commit corrigiu\"]}";
@@ -1023,6 +1133,32 @@ mod testes {
     }
 
     #[test]
+    fn termo_da_lista_geral_nao_sai_no_achado() {
+        let lista = zylos_documentos::proibidos::Lista::ler("Fulana de Tal\n");
+        let entrada = vec![
+            ach(
+                Gravidade::Bloqueador,
+                "src/a.rs",
+                1,
+                "let x = 1;",
+                "chave da FULANA de tal",
+            ),
+            ach(
+                Gravidade::Maior,
+                "src/a.rs",
+                2,
+                "let y = 2;",
+                "falta conferir",
+            ),
+        ];
+        let ficam = tirar_proibidos(entrada, &lista);
+        assert_eq!(ficam.len(), 2);
+        assert!(!ficam[0].texto.to_lowercase().contains("fulana"));
+        assert_eq!(ficam[0].evidencia, "let x = 1;");
+        assert_eq!(ficam[1].texto, "falta conferir");
+    }
+
+    #[test]
     fn tirar_bajulacao_tira_so_o_detalhe_elogioso() {
         let (ficam, termos) = tirar_bajulacao(vec![
             achado_texto(Gravidade::Detalhe, "Ótimo trabalho, parabéns!"),
@@ -1034,9 +1170,37 @@ mod testes {
             achado_texto(Gravidade::Detalhe, "renomear variável para clareza"),
         ]);
         assert_eq!(ficam.len(), 3);
-        assert!(ficam[0].texto.starts_with("Desculpe"));
+        assert_eq!(ficam[0].texto, "falta testar o caso vazio");
         assert_eq!(ficam[1].gravidade, Gravidade::Maior);
+        assert_eq!(ficam[1].texto, "o erro é real");
         assert_eq!(termos, vec!["ótimo trabalho", "parabéns"]);
+    }
+
+    #[test]
+    fn elogio_sai_do_texto_e_o_achado_fica() {
+        for (veio, fica) in [
+            (
+                "Excelente trabalho na organização geral do módulo! O laço em `a.rs` não termina.",
+                "O laço em `a.rs` não termina.",
+            ),
+            (
+                "O laço não termina quando a lista é vazia. De resto, muito bem feito.",
+                "O laço não termina quando a lista é vazia. De resto,",
+            ),
+            (
+                "Ótimo trabalho mas a senha vai para o log",
+                "a senha vai para o log",
+            ),
+            (
+                "O texto do botão diz \"parabéns\" mesmo quando o pagamento falha",
+                "O texto do botão diz \"parabéns\" mesmo quando o pagamento falha",
+            ),
+        ] {
+            assert_eq!(sem_bajulacao(veio), fica);
+        }
+        let (ficam, _) = tirar_bajulacao(vec![achado_texto(Gravidade::Bloqueador, "Parabéns!")]);
+        assert_eq!(ficam.len(), 1);
+        assert!(!ficam[0].texto.contains("Parabéns"));
     }
 
     #[test]
@@ -1083,7 +1247,7 @@ mod testes {
 
     #[test]
     fn ancorar_confere_a_citacao_no_arquivo_ou_no_diff() {
-        let diff = "+    let x = 1;\n-let y = 2;\n contexto\n";
+        let diff = "+    let x = 1;\n-let y = 2;\n let velho = 1;\n contexto\n";
         let arqs = ["src/a.rs".to_string()];
         let nada = |_: &str| None;
         for ev in [
@@ -1091,6 +1255,9 @@ mod testes {
             "+    let x = 1;",
             "let y = 2;",
             "```\nlet x = 1;\n```",
+            // Só um pedaço da linha, e duas linhas começando no meio da primeira (defeito 83).
+            "t velho = 1",
+            "velho = 1;\n contexto",
         ] {
             let (m, _) = ancorar(
                 vec![ach(Gravidade::Bloqueador, "src/a.rs", 1, ev, "x")],
@@ -1106,6 +1273,10 @@ mod testes {
             diff,
             &nada,
         );
+        assert_eq!(d[0].1, Recusa::CitacaoInexistente);
+        // Um pedaço curto demais está em todo lugar: não prova nada.
+        let curto = vec![ach(Gravidade::Bloqueador, "src/a.rs", 1, "= 1;", "x")];
+        let (_, d) = ancorar(curto, &arqs, diff, &nada);
         assert_eq!(d[0].1, Recusa::CitacaoInexistente);
         // Fora de ordem não vale.
         let (_, d) = ancorar(
@@ -1162,14 +1333,23 @@ mod testes {
         assert_eq!(m.len(), 1);
     }
 
+    /// Defeito 124: o `tipo` só solta o maior que veio sem prova.
     #[test]
-    fn tipo_de_recusa_do_revisor_vira_detalhe() {
-        let j = r#"{"achados":[{"gravidade":"bloqueador","arquivo":"a.rs","linha":1,"evidencia":"e","texto":"t","tipo":"speculative_what_if"},{"gravidade":"bloqueador","arquivo":"a.rs","linha":1,"evidencia":"e","texto":"t","tipo":"outra"}]}"#;
-        let a = revisado(ler_resposta(j, Fim::Completo));
+    fn tipo_do_revisor_so_rebaixa_maior_sem_prova() {
+        let ler = |gravidade: &str, evidencia: &str| {
+            let j = format!(
+                r#"{{"achados":[{{"gravidade":"{gravidade}","arquivo":"a.rs","linha":1,"evidencia":"{evidencia}","texto":"t","tipo":"low_confidence"}}]}}"#
+            );
+            let a = revisado(ler_resposta(&j, Fim::Completo)).remove(0);
+            (a.gravidade, a.rebaixado, a.recusa)
+        };
+        assert_eq!(ler("bloqueador", "e"), (Gravidade::Bloqueador, false, None));
+        assert_eq!(ler("bloqueador", ""), (Gravidade::Maior, true, None));
+        assert_eq!(ler("maior", "e"), (Gravidade::Maior, false, None));
         assert_eq!(
-            (a[0].gravidade, a[0].recusa),
-            (Gravidade::Detalhe, Some(Recusa::SpeculativeWhatIf))
+            ler("maior", ""),
+            (Gravidade::Detalhe, false, Some(Recusa::LowConfidence))
         );
-        assert_eq!((a[1].gravidade, a[1].recusa), (Gravidade::Bloqueador, None));
+        assert_eq!(ler("detalhe", "e"), (Gravidade::Detalhe, false, None));
     }
 }

@@ -163,6 +163,13 @@ fn gravar_um(
 }
 
 impl Recording {
+    /// Todos os casos gravados deram erro: quase sempre é o programa que nem começou (script ou
+    /// módulo que não foi junto), e não o comportamento da skill.
+    pub fn tudo_falhou(&self) -> bool {
+        let mut casos = self.cases.iter().chain(&self.heldout).peekable();
+        casos.peek().is_some() && casos.all(|c| c.resultado.e_erro())
+    }
+
     pub fn calcular_fingerprint(&self) -> String {
         let corpo = serde_json::json!({
             "skill": self.skill,

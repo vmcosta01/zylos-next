@@ -3,6 +3,7 @@
 //! Indexa telas (tabs), comandos e histórico recente. Busca fuzzy pura em Rust
 //! sem dependências externas. Abre e fecha sem animação (uso muito frequente).
 
+use super::janela::Janela;
 use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::closure::Closure;
@@ -21,6 +22,8 @@ pub enum Category {
     Page,
     Agent,
     Command,
+    /// Mensagem achada em qualquer conversa (79.9).
+    Mensagem,
 }
 
 impl Category {
@@ -30,6 +33,7 @@ impl Category {
             Category::Page => "PAGES",
             Category::Agent => "AGENTS",
             Category::Command => "COMMANDS",
+            Category::Mensagem => crate::t!("MENSAGENS", "MESSAGES"),
         }
     }
 }
@@ -197,7 +201,7 @@ fn build_static_index(avancado: bool) -> Vec<PaletteItem> {
     for tab in Tab::ALL
         .iter()
         .copied()
-        .filter(|t| avancado || !t.experimental())
+        .filter(|t| (avancado || !t.experimental()) && t.cabe_aqui())
     {
         let label = tab.descricao();
         items.push(PaletteItem {
@@ -258,6 +262,56 @@ fn agent_items(agents: Vec<PaletteAgent>) -> Vec<PaletteItem> {
         .collect()
 }
 
+/// Uma mensagem achada por `GET /api/v1/conversas/buscar`.
+#[derive(Debug, Clone, Deserialize)]
+struct Achado {
+    projeto: Option<String>,
+    titulo: String,
+    conversa: Option<u64>,
+    thread: Option<String>,
+    mensagem: String,
+    em: String,
+    trecho: String,
+}
+
+#[derive(Deserialize)]
+struct Achados {
+    achados: Vec<Achado>,
+}
+
+/// O item da paleta que abre a conversa já na mensagem.
+fn item_do_achado(a: Achado) -> PaletteItem {
+    let em = chrono::DateTime::parse_from_rfc3339(&a.em).ok();
+    let destino = match (&a.projeto, &a.thread) {
+        (Some(p), _) => {
+            let conversa = a.conversa.map(|c| c.to_string()).unwrap_or_default();
+            format!("projeto:{p}/{conversa}/{}", a.mensagem)
+        }
+        (None, t) => format!(
+            "sessao:{}/{}",
+            t.as_deref().unwrap_or_default(),
+            em.map(|e| e.timestamp_millis()).unwrap_or_default()
+        ),
+    };
+    let dia = em
+        .map(|e| e.format("%d/%m/%Y").to_string())
+        .unwrap_or_default();
+    PaletteItem {
+        id: format!("mensagem-{destino}-{}", a.mensagem),
+        label: format!("{} · {dia}: {}", a.titulo, a.trecho),
+        category: Category::Mensagem,
+        tab: None,
+        command: Some(format!("abrir:{destino}")),
+    }
+}
+
+async fn fetch_mensagens(q: &str) -> Result<Vec<PaletteItem>, String> {
+    let q = crate::auth::url_encode(q);
+    let caminho = format!("/api/v1/conversas/buscar?q={q}&limite=8");
+    let r = crate::gateway_http::get_json::<Achados>(&caminho).await?;
+    Ok(r.achados.into_iter().map(item_do_achado).collect())
+}
+
 async fn fetch_palette_agents() -> Result<Vec<PaletteItem>, String> {
     let base = crate::gateway_config::gateway_base().ok_or("Gateway não configurado")?;
     let url = crate::gateway_config::join_url(&base, "/api/v1/agents");
@@ -293,6 +347,10 @@ fn notify(
 /// Executa um comando do palette. Comandos sem efeito real não existem no índice.
 fn run_command(cmd: &str, env: &CommandEnv, set_active_tab: WriteSignal<Tab>) {
     use crate::components::toast_container::ToastVariant;
+    if let Some((destino, id)) = cmd.strip_prefix("abrir:").and_then(|r| r.split_once(':')) {
+        crate::nativo::pedir_abertura(destino, id);
+        return;
+    }
     match cmd {
         "cmd-toggle-theme" => {
             if let Some(t) = &env.theme {
@@ -389,12 +447,6 @@ fn run_command(cmd: &str, env: &CommandEnv, set_active_tab: WriteSignal<Tab>) {
 pub fn CommandPalette(open: RwSignal<bool>, set_active_tab: WriteSignal<Tab>) -> impl IntoView {
     let query = RwSignal::new(String::new());
     let selected_idx = RwSignal::new(0usize);
-    let input_ref = NodeRef::<leptos::html::Input>::new();
-
-    // Sem animação: o palette abre e fecha dezenas de vezes por dia (DESIGN_SYSTEM v2.1 §6.7).
-    let opacity_val = RwSignal::new(0.0_f64);
-    let scale_val = RwSignal::new(1.0_f64);
-
     // Index estático (construído uma vez) + agentes dinâmicos (carregados ao abrir)
     let static_items = StoredValue::new_local(build_static_index(modo_avancado()));
     let agents = RwSignal::new(Vec::<PaletteItem>::new());
@@ -410,6 +462,28 @@ pub fn CommandPalette(open: RwSignal<bool>, set_active_tab: WriteSignal<Tab>) ->
         let mut items = static_items.with_value(|items| items.clone());
         items.extend(agents.get());
         search_items(&items, &q)
+    });
+
+    // 79.9: mensagens antigas, achadas pelo gateway, depois dos outros resultados.
+    let achados = RwSignal::new(Vec::<PaletteItem>::new());
+    Effect::new(move |_| {
+        let q = query.get();
+        achados.set(Vec::new());
+        if q.trim().chars().count() < 3 {
+            return;
+        }
+        wasm_bindgen_futures::spawn_local(async move {
+            // Espera a pessoa parar de digitar; resposta de uma busca velha não aparece.
+            gloo_timers::future::sleep(std::time::Duration::from_millis(250)).await;
+            if query.get_untracked() != q {
+                return;
+            }
+            if let Ok(itens) = fetch_mensagens(&q).await {
+                if query.get_untracked() == q {
+                    achados.set(itens);
+                }
+            }
+        });
     });
 
     // Histórico (recarregado quando a paleta abre)
@@ -450,14 +524,15 @@ pub fn CommandPalette(open: RwSignal<bool>, set_active_tab: WriteSignal<Tab>) ->
             all.truncate(MAX_VISIBLE);
             all
         } else {
-            filt
+            let mut all = filt;
+            all.extend(achados.get().into_iter().map(|item| (item, 0)));
+            all
         }
     });
 
-    // Animação de entrada/saída
+    // Ao abrir, começa do zero
     Effect::new(move |_| {
         if open.get() {
-            opacity_val.set(1.0);
             // Recarrega histórico e agentes (erro de rede mantém a lista anterior)
             history.set(load_history());
             wasm_bindgen_futures::spawn_local(async move {
@@ -467,19 +542,6 @@ pub fn CommandPalette(open: RwSignal<bool>, set_active_tab: WriteSignal<Tab>) ->
             });
             query.set(String::new());
             selected_idx.set(0);
-        } else {
-            opacity_val.set(0.0);
-        }
-    });
-
-    // Focus no input quando abre
-    Effect::new(move |_| {
-        if open.get() {
-            // Pequeno delay para garantir que o DOM existe
-            let input = input_ref.get();
-            if let Some(el) = input {
-                let _ = el.focus();
-            }
         }
     });
 
@@ -490,7 +552,10 @@ pub fn CommandPalette(open: RwSignal<bool>, set_active_tab: WriteSignal<Tab>) ->
     });
 
     let execute_item = move |item: &PaletteItem| {
-        add_to_history(item);
+        // Trecho de conversa não fica guardado no navegador.
+        if item.category != Category::Mensagem {
+            add_to_history(item);
+        }
         if let Some(tab) = item.tab {
             set_active_tab.set(tab);
         }
@@ -504,10 +569,6 @@ pub fn CommandPalette(open: RwSignal<bool>, set_active_tab: WriteSignal<Tab>) ->
     let item_count = Memo::new(move |_| combined.get().len());
 
     let on_keydown = move |ev: leptos::ev::KeyboardEvent| match ev.key().as_str() {
-        "Escape" => {
-            ev.prevent_default();
-            open.set(false);
-        }
         // F56.17: ↓ ↑ dão a volta; Home/End vão às pontas (o mesmo padrão de toda lista).
         t @ ("ArrowDown" | "ArrowUp" | "Home" | "End") => {
             if let Some(n) = crate::teclado::proximo(
@@ -595,26 +656,15 @@ pub fn CommandPalette(open: RwSignal<bool>, set_active_tab: WriteSignal<Tab>) ->
     let is_selected = move |flat_idx: usize| -> bool { selected_idx.get() == flat_idx };
 
     view! {
-        <Show when=move || { open.get() || opacity_val.get() > 0.01 }>
-            <div
-                class="cmd-palette-backdrop"
-                style:opacity=move || format!("{:.3}", opacity_val.get())
-                style:pointer-events=move || if open.get() { "auto" } else { "none" }
-                on:click=move |_| open.set(false)
-            >
-                <div
-                    class="cmd-palette-overlay"
-                    role="dialog"
-                    aria-modal="true"
-                    aria-label={crate::t!("Paleta de comandos", "Command Palette")}
-                    style:transform=move || format!("scale({:.4})", scale_val.get())
-                    style:opacity=move || format!("{:.3}", opacity_val.get())
-                    on:click=|ev| ev.stop_propagation()
-                >
+        <Janela
+            aberta=open
+            ao_fechar=move || open.set(false)
+            rotulo=crate::t!("Paleta de comandos", "Command Palette")
+            classe="cmd-palette-overlay"
+        >
                     <div class="cmd-palette-input-wrap">
                         <span class="cmd-palette-icon">"⌘"</span>
                         <input
-                            node_ref=input_ref
                             type="search"
                             class="cmd-palette-input"
                             role="combobox"
@@ -627,6 +677,7 @@ pub fn CommandPalette(open: RwSignal<bool>, set_active_tab: WriteSignal<Tab>) ->
                             prop:value=move || query.get()
                             on:input=on_input
                             on:keydown=on_keydown
+                            autofocus
                             autocomplete="off"
                         />
                         <kbd class="cmd-palette-kbd">"ESC"</kbd>
@@ -662,6 +713,7 @@ pub fn CommandPalette(open: RwSignal<bool>, set_active_tab: WriteSignal<Tab>) ->
                                                     Category::Page => "file-text",
                                                     Category::Agent => "robot",
                                                     Category::Command => "lightning",
+                                                    Category::Mensagem => "chat-text",
                                                 };
                                                 view! {
                                                     <button
@@ -682,7 +734,7 @@ pub fn CommandPalette(open: RwSignal<bool>, set_active_tab: WriteSignal<Tab>) ->
                                                         <span class="cmd-palette-item-icon"><i class=format!("ph ph-{}", icon) aria-hidden="true"></i></span>
                                                         <span class="cmd-palette-item-label">{item.label.clone()}</span>
                                                         {match item.category {
-                                                            Category::Page | Category::Agent => view! {
+                                                            Category::Page | Category::Agent | Category::Mensagem => view! {
                                                                 <kbd class="cmd-palette-item-hint">"↵"</kbd>
                                                             }.into_any(),
                                                             Category::Command => view! {
@@ -714,9 +766,7 @@ pub fn CommandPalette(open: RwSignal<bool>, set_active_tab: WriteSignal<Tab>) ->
                             {crate::t!("↑↓ navegar · ↵ selecionar · esc fechar", "↑↓ navigate · ↵ select · esc close")}
                         </span>
                     </div>
-                </div>
-            </div>
-        </Show>
+        </Janela>
     }
 }
 
@@ -737,6 +787,25 @@ mod tests {
     fn fuzzy_partial_match_works() {
         let s = fuzzy_score("ag", "Agentes");
         assert!(s > 0, "partial match 'ag' em 'Agentes' deve pontuar");
+    }
+
+    #[test]
+    fn achado_abre_a_conversa_na_mensagem() {
+        let achado = |v: serde_json::Value| item_do_achado(serde_json::from_value(v).unwrap());
+        let item = achado(serde_json::json!({
+            "projeto": "site", "titulo": "site", "conversa": 3, "thread": null,
+            "mensagem": "12", "em": "2026-01-02T03:04:05Z", "trecho": "a reunião"
+        }));
+        assert_eq!(item.command.as_deref(), Some("abrir:projeto:site/3/12"));
+        assert_eq!(item.label, "site · 02/01/2026: a reunião");
+        let item = achado(serde_json::json!({
+            "projeto": null, "titulo": "compras", "conversa": null, "thread": "t-1",
+            "mensagem": "m", "em": "2026-01-02T03:04:05Z", "trecho": "x"
+        }));
+        assert_eq!(
+            item.command.as_deref(),
+            Some("abrir:sessao:t-1/1767323045000")
+        );
     }
 
     #[test]

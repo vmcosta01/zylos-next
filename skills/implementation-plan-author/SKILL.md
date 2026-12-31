@@ -33,7 +33,7 @@ Cada fase DEVE conter:
 - Cada fase gera artefato provável (teste, screenshot, log)
 - Gate usa verificar-gate hook quando disponível
 - Cross-link: IMPLEMENTATION_PLAN.md → PRD.md, → TASKS.md, → HANDOFF_[fase].md
-- Planos multi-fase unificados DEVEM incluir: tabela de compliance Manifesto (10 camadas), matriz de documentos obrigatórios por fase/tipo, apêndice de skills auto-invocadas por gatilho, timeline com paralelismo explícito, riscos e mitigações, decisões arquiteturais pendentes (ADRs)
+- Planos multi-fase unificados DEVEM incluir: tabela de compliance Manifesto (11 camadas), matriz de documentos obrigatórios por fase/tipo, apêndice de skills auto-invocadas por gatilho, timeline com paralelismo explícito, riscos e mitigações, decisões arquiteturais pendentes (ADRs)
 - Todo documento operacional (playbook, POP, runbook, SOAR, POT) listado na matriz DEVE ser gerado via a skill documental correspondente (pasta `skills/` do zylos) — write_file direto viola Layer 9 do Manifesto
 - TrackRecord e DecisionsLog criados junto com o plano, não depois
 

@@ -203,6 +203,15 @@ async fn zylos_fala_a2a_com_zylos() {
     )
     .await;
     assert_eq!(lista["result"]["tasks"][0]["id"], t.id.as_str(), "{lista}");
+    // Um agente de fora não se passa pela conversa da tela (que vê toda a memória).
+    let r = rpc(
+        &format!("{base}/api/v1/a2a/calc"),
+        "SendMessage",
+        json!({"message": {"messageId": "m-tela", "contextId": "tela:x", "role": "ROLE_USER",
+                           "parts": [{"text": "oi"}]}}),
+    )
+    .await;
+    assert_eq!(r["error"]["code"], -32602, "{r}");
     let r = rpc(
         &format!("{base}/api/v1/a2a/calc"),
         "GetExtendedAgentCard",

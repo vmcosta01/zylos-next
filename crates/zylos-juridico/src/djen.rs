@@ -7,17 +7,17 @@
 //! - a intimação só vira "lida" depois que o relatório foi gravado (quem chama garante);
 //! - a janela de busca cresce sozinha depois de dias sem consulta, para não perder nada;
 //! - o teor é texto de terceiros: entra no relatório cercado, como citação, nunca como instrução;
-//! - publicação, início do prazo e vencimento típico são ESTIMATIVAS pelo calendário forense
-//!   (F66.1), sempre marcadas assim.
+//! - publicação, início do prazo e vencimento são ESTIMATIVAS pelo calendário forense (F66.1),
+//!   sempre marcadas assim; o prazo escrito no teor vale mais que a regra geral (F82.1).
 
 use std::collections::HashSet;
 
-use chrono::{Datelike, NaiveDate, Weekday};
+use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 
-use crate::calendario::{prazo_tipico, Calendario};
+use crate::calendario::Calendario;
 use crate::extrair::primeiros;
-use crate::normas::sem_acento;
+use crate::prazo_teor::{calcular, Origem, Prazo};
 
 /// Endereço da consulta pública de comunicações do DJEN.
 pub const URL_API: &str = "https://comunicaapi.pje.jus.br/api/v1/comunicacao";
@@ -53,6 +53,20 @@ pub struct Comunicacao {
     pub nome_classe: Option<String>,
     #[serde(default, rename = "tipoDocumento")]
     pub tipo_documento: Option<String>,
+    /// O código que abre a certidão oficial desta publicação.
+    #[serde(default)]
+    pub hash: Option<String>,
+    #[serde(default)]
+    pub ativo: Option<bool>,
+    #[serde(default)]
+    pub data_cancelamento: Option<String>,
+}
+
+impl Comunicacao {
+    /// O tribunal cancelou a publicação.
+    pub fn cancelada(&self) -> bool {
+        self.ativo == Some(false) || campo(&self.data_cancelamento).is_some()
+    }
 }
 
 /// O corpo da resposta de `GET /api/v1/comunicacao`.
@@ -106,20 +120,6 @@ pub fn janela_efetiva(minima: u32, hoje: NaiveDate, ultima_ok: Option<NaiveDate>
     dias.saturating_add(1).max(minima).min(JANELA_MAXIMA)
 }
 
-/// O primeiro dia útil depois de `d` (pula sábado e domingo; não conhece feriados).
-pub fn proximo_dia_util(d: NaiveDate) -> NaiveDate {
-    let mut p = d;
-    loop {
-        p = match p.succ_opt() {
-            Some(s) => s,
-            None => return p,
-        };
-        if !matches!(p.weekday(), Weekday::Sat | Weekday::Sun) {
-            return p;
-        }
-    }
-}
-
 /// As datas de uma comunicação. Publicação e início do prazo são ESTIMATIVAS: seguem a regra
 /// do Diário eletrônico (publicação no primeiro dia útil seguinte à disponibilização; prazo a
 /// partir do primeiro dia útil seguinte à publicação) sobre o [`Calendario`] forense, que só
@@ -131,9 +131,24 @@ pub struct Datas {
     pub inicio_prazo: NaiveDate,
 }
 
+/// As datas do prazo que corre no recesso (CPP, art. 798-A, I a III). Disponibilizada na véspera
+/// do recesso ou dentro dele, não se sabe se a publicação espera o expediente voltar: a primeira
+/// conta diz que não, a segunda diz que sim.
+pub fn datas_sem_suspensao(disponibilizacao: NaiveDate, cal: &Calendario) -> [Datas; 2] {
+    [
+        cal.proximo_mesmo_no_recesso(disponibilizacao),
+        cal.proximo_expediente(disponibilizacao),
+    ]
+    .map(|publicacao| Datas {
+        disponibilizacao,
+        publicacao,
+        inicio_prazo: cal.proximo_mesmo_no_recesso(publicacao),
+    })
+}
+
 /// As datas estimadas a partir da disponibilização.
 pub fn datas(disponibilizacao: NaiveDate, cal: &Calendario) -> Datas {
-    let publicacao = cal.proximo_util(disponibilizacao);
+    let publicacao = cal.proximo_expediente(disponibilizacao);
     Datas {
         disponibilizacao,
         publicacao,
@@ -141,40 +156,56 @@ pub fn datas(disponibilizacao: NaiveDate, cal: &Calendario) -> Datas {
     }
 }
 
-fn data_iso(s: &str) -> Option<NaiveDate> {
+pub fn data_iso(s: &str) -> Option<NaiveDate> {
     NaiveDate::parse_from_str(s.trim().get(..10)?, "%Y-%m-%d").ok()
 }
 
-/// A peça que o teor pede, só quando ele a nomeia. Na dúvida, `None` (o relatório marca
-/// `[VERIFICAR]`).
-pub fn peca_sugerida(texto: &str) -> Option<&'static str> {
-    let t = sem_acento(texto);
-    // As mais específicas primeiro: "manifestar-se sobre a contestação" é réplica.
-    const REGRAS: &[(&[&str], &str)] = &[
-        (&["embargos de declaracao"], "embargos de declaração"),
-        (&["contrarrazoes", "contra-razoes"], "contrarrazões"),
-        (
-            &["replica", "impugnar a contestacao", "sobre a contestacao"],
-            "réplica",
-        ),
-        (
-            &[
-                "para contestar",
-                "apresentar contestacao",
-                "oferecer contestacao",
-            ],
-            "contestação",
-        ),
-        (
-            &["especificar provas", "especificacao de provas"],
-            "especificação de provas",
-        ),
-        (&["manifestar", "manifeste", "manifestacao"], "manifestação"),
-    ];
-    REGRAS
-        .iter()
-        .find(|(termos, _)| termos.iter().any(|t2| t.contains(t2)))
-        .map(|(_, peca)| *peca)
+/// As linhas do relatório com os vencimentos e o que confirmar.
+fn linhas_do_prazo(p: &Prazo) -> String {
+    let mut s = String::new();
+    if p.contas.is_empty() {
+        s.push_str("- **Vencimento estimado:** [VERIFICAR] não sei o prazo: o teor não o escreve e a peça não tem prazo certo na lei\n");
+    } else {
+        for (i, c) in p.contas.iter().enumerate() {
+            let rotulo = if c.terceiro.is_some() {
+                "- **Prazo dado a outro:**"
+            } else if i == 0 {
+                "- **Vencimento estimado:**"
+            } else {
+                "- **Outra conta possível:**"
+            };
+            s.push_str(&format!(
+                "{} {} ({})\n",
+                rotulo,
+                c.vencimento.format("%d/%m/%Y"),
+                c.como
+            ));
+            if let Some(d) = &c.datas_proprias {
+                s.push_str(&format!(
+                    "  - **Começo desta conta:** {}, com a publicação em {}\n",
+                    d.inicio_prazo.format("%d/%m/%Y"),
+                    d.publicacao.format("%d/%m/%Y")
+                ));
+            }
+            if let Some(m) = &c.mais_cedo {
+                s.push_str(&format!(
+                    "  - **Data mais segura:** {}, se o ponto facultativo contar como dia útil ({})\n",
+                    m.vencimento.format("%d/%m/%Y"),
+                    m.dias.join("; ")
+                ));
+            }
+        }
+    }
+    if !p.sem_prazo.is_empty() {
+        s.push_str(&format!(
+            "- **Dias sem prazo na conta:** {}\n",
+            p.sem_prazo.join("; ")
+        ));
+    }
+    for a in &p.avisos {
+        s.push_str(&format!("- **Atenção ao prazo:** {}\n", a));
+    }
+    s
 }
 
 /// As comunicações ainda não avisadas, sem repetir a mesma dentro do lote.
@@ -230,6 +261,58 @@ fn campo(v: &Option<String>) -> Option<String> {
     (!s.is_empty()).then_some(s)
 }
 
+/// As datas e o prazo estimados de uma intimação, em Markdown, e a peça que o teor pede.
+pub fn prazo_do_teor(
+    origem: &Origem<'_>,
+    disponibilizacao: NaiveDate,
+    cal: &Calendario,
+) -> (String, Option<&'static str>) {
+    let cal = cal.do_tribunal(origem.tribunal, origem.orgao);
+    let ds = datas(disponibilizacao, &cal);
+    let mut prazo = calcular(origem, &ds, &cal);
+    if let Some(maior) = prazo.contas.iter().map(|c| c.vencimento).max() {
+        let dias = cal.facultativos(disponibilizacao, maior);
+        if !dias.is_empty() {
+            let cal_util = cal.com_facultativo_util();
+            let ds_util = datas(disponibilizacao, &cal_util);
+            let outras = calcular(origem, &ds_util, &cal_util);
+            let outras: Vec<(&str, bool, NaiveDate)> = outras
+                .contas
+                .iter()
+                .map(|c| (c.como.as_str(), c.terceiro.is_some(), c.vencimento))
+                .collect();
+            for conta in &mut prazo.contas {
+                let ate = conta.vencimento;
+                let dias_conta = cal.facultativos(disponibilizacao, ate);
+                conta.mais_cedo = crate::prazo_teor::mais_cedo(
+                    &conta.como,
+                    conta.terceiro.is_some(),
+                    conta.vencimento,
+                    outras.iter().copied(),
+                    &dias_conta,
+                );
+            }
+        }
+    }
+    let md = format!(
+        "- **Disponibilizada em:** {}\n- **Publicação (estimada):** {}\n\
+- **Início do prazo (estimado):** {}{}\n{}\
+- **Atenção:** estimativa pelo calendário forense e, quando existe, pelo do tribunal; \
+feriado do município e suspensão só de uma vara ou de um tipo de processo não entram; \
+não conta prazo em dobro nem regra de juizado. Confira no PJe.\n",
+        ds.disponibilizacao.format("%d/%m/%Y"),
+        ds.publicacao.format("%d/%m/%Y"),
+        ds.inicio_prazo.format("%d/%m/%Y"),
+        if prazo.contas.iter().any(|c| c.datas_proprias.is_some()) {
+            " (a conta que começa em outro dia diz o dela)"
+        } else {
+            ""
+        },
+        linhas_do_prazo(&prazo),
+    );
+    (md, prazo.peca)
+}
+
 /// O resumo de uma comunicação, em Markdown.
 pub fn resumo(c: &Comunicacao, cal: &Calendario) -> String {
     let processo = campo(&c.numeroprocessocommascara)
@@ -248,28 +331,18 @@ pub fn resumo(c: &Comunicacao, cal: &Calendario) -> String {
             campo(valor).unwrap_or_else(|| "[VERIFICAR] não informado".into())
         ));
     }
-    let peca = c.texto.as_deref().and_then(peca_sugerida);
+    let mut peca = None;
     match c.data_disponibilizacao.as_deref().and_then(data_iso) {
         Some(d) => {
-            let ds = datas(d, cal);
-            md.push_str(&format!(
-                "- **Disponibilizada em:** {}\n- **Publicação (estimada):** {}\n\
-                 - **Início do prazo (estimado):** {}\n",
-                ds.disponibilizacao.format("%d/%m/%Y"),
-                ds.publicacao.format("%d/%m/%Y"),
-                ds.inicio_prazo.format("%d/%m/%Y"),
-            ));
-            if let Some(dias) = peca.and_then(prazo_tipico) {
-                md.push_str(&format!(
-                    "- **Vencimento estimado:** {} ({dias} dias úteis, prazo típico da peça)\n",
-                    cal.vencimento(ds.inicio_prazo, dias).format("%d/%m/%Y"),
-                ));
-            }
-            md.push_str(
-                "- **Atenção:** estimativa pelo calendário forense (feriados nacionais e recesso; \
-                 feriado local e suspensão só se informados; não conta prazo em dobro nem regra \
-                 de juizado). Confira no PJe.\n",
-            );
+            let origem = Origem {
+                texto: c.texto.as_deref().unwrap_or_default(),
+                tribunal: c.sigla_tribunal.as_deref().unwrap_or_default(),
+                orgao: c.nome_orgao.as_deref().unwrap_or_default(),
+                classe: c.nome_classe.as_deref().unwrap_or_default(),
+            };
+            let (linhas, sugerida) = prazo_do_teor(&origem, d, cal);
+            md.push_str(&linhas);
+            peca = sugerida;
         }
         None => md.push_str("- **Datas:** [VERIFICAR] data de disponibilização não informada\n"),
     }
@@ -354,6 +427,7 @@ mod tests {
             link: Some("https://exemplo.invalid/teor/42".into()),
             nome_classe: Some("Procedimento Comum Cível".into()),
             tipo_documento: Some("Despacho".into()),
+            ..Default::default()
         }
     }
 
@@ -404,24 +478,43 @@ mod tests {
     }
 
     #[test]
-    fn peca_so_quando_o_teor_nomeia() {
-        assert_eq!(
-            peca_sugerida("intimada para contestar"),
-            Some("contestação")
+    fn publicacao_vale_na_suspensao_e_o_prazo_comeca_em_21_de_janeiro() {
+        let casos = [
+            (dia(2026, 12, 17), dia(2026, 12, 18), dia(2027, 1, 21)),
+            (dia(2026, 12, 18), dia(2027, 1, 7), dia(2027, 1, 21)),
+            (dia(2027, 1, 7), dia(2027, 1, 8), dia(2027, 1, 21)),
+            (dia(2027, 1, 11), dia(2027, 1, 12), dia(2027, 1, 21)),
+            (dia(2027, 1, 19), dia(2027, 1, 20), dia(2027, 1, 21)),
+            (dia(2027, 1, 20), dia(2027, 1, 21), dia(2027, 1, 22)),
+        ];
+        for (disponibilizacao, publicacao, inicio) in casos {
+            let d = datas(disponibilizacao, &Calendario::default());
+            assert_eq!((d.publicacao, d.inicio_prazo), (publicacao, inicio));
+        }
+        // AgInt no AREsp 1.955.924/AL: intimação em 16/01/2017, prazo de 23/01 a 10/02/2017.
+        let cal = Calendario::default();
+        let inicio = cal.proximo_util(dia(2017, 1, 16));
+        assert_eq!(inicio, dia(2017, 1, 23));
+        assert_eq!(cal.vencimento(inicio, 15), dia(2017, 2, 10));
+    }
+
+    #[test]
+    fn prazo_do_juiz_aparece_no_relatorio() {
+        let mut c = exemplo();
+        c.texto = Some("Manifeste-se o autor no prazo de 15 (quinze) dias.".into());
+        let r = resumo(&c, &Calendario::default());
+        assert!(
+            r.contains("Vencimento estimado:** 30/03/2026 (15 dias úteis, prazo escrito"),
+            "{r}"
         );
-        assert_eq!(
-            peca_sugerida("Manifeste-se sobre a contestação."),
-            Some("réplica")
+        assert!(!r.contains("Outra conta possível"), "{r}");
+        c.texto = Some("Rejeito os embargos de declaração. Intimem-se.".into());
+        let r = resumo(&c, &Calendario::default());
+        assert!(
+            r.contains("Vencimento estimado:** [VERIFICAR] não sei o prazo"),
+            "{r}"
         );
-        assert_eq!(
-            peca_sugerida("Manifeste-se sobre o laudo."),
-            Some("manifestação")
-        );
-        assert_eq!(
-            peca_sugerida("Opostos EMBARGOS DE DECLARAÇÃO..."),
-            Some("embargos de declaração")
-        );
-        assert_eq!(peca_sugerida("Cumpra-se."), None);
+        assert!(r.contains("art. 1.026"), "{r}");
     }
 
     #[test]

@@ -7,7 +7,7 @@
 //! Segredos conhecidos (chaves de provedor, tokens do operador, valores do cofre) entram
 //! só como hash SHA-256 com o tamanho ([`Segredos`]): o detector nunca guarda o texto puro.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -94,13 +94,19 @@ pub struct Achado {
 }
 
 /// Valores que nunca podem sair, guardados como (tamanho, SHA-256).
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct Segredos {
     hashes: HashSet<(usize, [u8; 32])>,
     tamanhos: BTreeSet<usize>,
+    /// Os 3 primeiros bytes de cada segredo, por tamanho: permite descartar posições sem
+    /// calcular o hash e saber se o fim do texto pode ser o começo de um segredo.
+    inicios: HashSet<(usize, [u8; 3])>,
     /// O nome de quem tem nome (a chave no cofre, a variável de ambiente), para o SOAR saber
     /// qual segredo revogar quando o egress barra um vazamento (F21.7). Nunca o valor.
     nomes: std::collections::HashMap<(usize, [u8; 32]), String>,
+    /// Filtro barato por tamanho: 16 bits de um hash rolante de cada segredo. Só decide se vale
+    /// pagar o SHA-256, que continua sendo a prova; 16 bits não ajudam a adivinhar o valor.
+    filtro: BTreeMap<usize, HashSet<u16>>,
 }
 
 impl Segredos {
@@ -119,6 +125,13 @@ impl Segredos {
         }
         self.hashes.insert((v.len(), hash(v.as_bytes())));
         self.tamanhos.insert(v.len());
+        self.filtro
+            .entry(v.len())
+            .or_default()
+            .insert(resumo(rolante(v.as_bytes())));
+        let mut ini = [0u8; 3];
+        ini.copy_from_slice(&v.as_bytes()[..3]);
+        self.inicios.insert((v.len(), ini));
         true
     }
 
@@ -137,8 +150,12 @@ impl Segredos {
     pub fn juntar(&mut self, outro: &Segredos) {
         self.hashes.extend(outro.hashes.iter().copied());
         self.tamanhos.extend(outro.tamanhos.iter().copied());
+        self.inicios.extend(outro.inicios.iter().copied());
         for (k, v) in &outro.nomes {
             self.nomes.insert(*k, v.clone());
+        }
+        for (n, r) in &outro.filtro {
+            self.filtro.entry(*n).or_default().extend(r);
         }
     }
 
@@ -150,11 +167,8 @@ impl Segredos {
             return v;
         }
         for &n in &self.tamanhos {
-            if n > b.len() {
-                continue;
-            }
-            for w in b.windows(n) {
-                if let Some(nome) = self.nomes.get(&(n, hash(w))) {
+            for (_, h) in self.achados(b, n) {
+                if let Some(nome) = self.nomes.get(&(n, h)) {
                     v.insert(nome.clone());
                 }
             }
@@ -194,35 +208,96 @@ impl Segredos {
         let b = texto.as_bytes();
         self.tamanhos
             .iter()
-            .any(|&n| n <= b.len() && b.windows(n).any(|w| self.hashes.contains(&(n, hash(w)))))
+            .any(|&n| self.achados(b, n).next().is_some())
+    }
+
+    /// Onde (e com que hash) há um segredo de `n` bytes em `b`. O hash rolante anda um byte por
+    /// vez, então o SHA-256 só é calculado onde o filtro bate (defeito 70).
+    fn achados<'a>(
+        &'a self,
+        b: &'a [u8],
+        n: usize,
+    ) -> impl Iterator<Item = (usize, [u8; 32])> + 'a {
+        let filtro = self.filtro.get(&n).filter(|_| n <= b.len());
+        let sai = BASE.wrapping_pow(n as u32);
+        let mut r = filtro.map_or(0, |_| rolante(&b[..n]));
+        let ate = filtro.map_or(0, |_| b.len() - n + 1);
+        (0..ate).filter_map(move |i| {
+            if i > 0 {
+                r = r
+                    .wrapping_mul(BASE)
+                    .wrapping_add(u32::from(b[i + n - 1]))
+                    .wrapping_sub(sai.wrapping_mul(u32::from(b[i - 1])));
+            }
+            if !filtro?.contains(&resumo(r)) {
+                return None;
+            }
+            let h = hash(&b[i..i + n]);
+            self.hashes.contains(&(n, h)).then_some((i, h))
+        })
+    }
+}
+
+impl std::fmt::Debug for Segredos {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // Só a quantidade: os 3 primeiros bytes ficam na memória, mas não saem no Debug.
+        f.debug_struct("Segredos")
+            .field("quantidade", &self.hashes.len())
+            .finish()
     }
 }
 
 impl Segredos {
-    /// Onde os segredos aparecem em `texto` (início, fim), só em limites de caractere.
+    /// Primeira posição de `texto` em que pode começar um segredo que ainda não acabou
+    /// (o resto viria no próximo pedaço). Só em limite de caractere.
+    pub fn comeco_possivel(&self, texto: &str) -> Option<usize> {
+        let b = texto.as_bytes();
+        let pode_comecar = |n: usize, i: usize| {
+            let resto = &b[i..];
+            let k = resto.len().min(3);
+            self.inicios
+                .iter()
+                .any(|(t, ini)| *t == n && ini[..k] == resto[..k])
+        };
+        self.tamanhos
+            .iter()
+            .filter_map(|&n| {
+                // Antes disso o segredo caberia inteiro: quem acha é `trechos`.
+                (b.len().saturating_sub(n.saturating_sub(1))..b.len())
+                    .find(|&i| texto.is_char_boundary(i) && pode_comecar(n, i))
+            })
+            .min()
+    }
+
+    /// Onde os segredos aparecem em `texto` (início, fim), só em limites de caractere. Os
+    /// trechos podem se sobrepor: quem troca o texto precisa uni-los.
     pub fn trechos(&self, texto: &str) -> Vec<(usize, usize)> {
         let b = texto.as_bytes();
         let mut r = Vec::new();
         // Do maior para o menor: um segredo que contém outro vence.
         for &n in self.tamanhos.iter().rev() {
-            if n > b.len() {
-                continue;
-            }
-            let mut i = 0;
-            while i + n <= b.len() {
-                if texto.is_char_boundary(i)
-                    && texto.is_char_boundary(i + n)
-                    && self.hashes.contains(&(n, hash(&b[i..i + n])))
-                {
+            // Filtro rolante do #545; toda posição conta, porque dois segredos podem se
+            // sobrepor (F72, #541).
+            for (i, _) in self.achados(b, n) {
+                if texto.is_char_boundary(i) && texto.is_char_boundary(i + n) {
                     r.push((i, i + n));
-                    i += n;
-                } else {
-                    i += 1;
                 }
             }
         }
         r
     }
+}
+
+/// Multiplicador ímpar do hash rolante polinomial.
+const BASE: u32 = 0x0100_0193;
+
+fn rolante(b: &[u8]) -> u32 {
+    b.iter()
+        .fold(0, |r, &x| r.wrapping_mul(BASE).wrapping_add(u32::from(x)))
+}
+
+fn resumo(r: u32) -> u16 {
+    (r >> 16) as u16
 }
 
 fn hash(b: &[u8]) -> [u8; 32] {
@@ -240,6 +315,10 @@ static CHAVES_API: LazyLock<Vec<Regex>> = LazyLock::new(|| {
         r"\b[rs]k_live_[A-Za-z0-9]{16,}",             // Stripe
         r"AIza[A-Za-z0-9_\-]{35}",                    // Google
         r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----",
+        r"\bops_eyJ[A-Za-z0-9_\-+/=]{20,}", // 1Password (conta de serviço)
+        r"\bA3-[A-Z0-9]{6}-(?:[A-Z0-9]{11}|[A-Z0-9]{6}-[A-Z0-9]{5})(?:-[A-Z0-9]{5}){3}\b", // 1Password (Secret Key)
+        r"(?i)otpauth://[a-z]+/\S*[?&]secret=[a-z2-7]{8,}", // semente de código de 6 dígitos
+        r"(?i)otpauth-migration://offline\?data=\S{8,}",    // a mesma, exportada
     ]
     .iter()
     .map(|p| Regex::new(p).expect("padrão de chave"))
@@ -256,6 +335,21 @@ static CPF: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b").unwrap());
 static CNPJ: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\b\d{2}\.?\d{3}\.?\d{3}/?\d{4}-?\d{2}\b").unwrap());
+/// O formato de 31/07/2026, com letras. É outra busca para não engolir o começo de um CNPJ
+/// numérico: em "identificado-11.222..." ela casaria até o "11".
+static CNPJ_COM_LETRAS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\b[0-9A-Z]{2}\.?[0-9A-Z]{3}\.?[0-9A-Z]{3}/?[0-9A-Z]{4}-?[0-9]{2}\b").unwrap()
+});
+
+fn cnpjs(texto: &str) -> impl Iterator<Item = regex::Match<'_>> {
+    let com_letras = CNPJ_COM_LETRAS
+        .find_iter(texto)
+        .filter(|m| m.as_str().contains(|c: char| c.is_ascii_alphabetic()));
+    CNPJ.find_iter(texto)
+        .chain(com_letras)
+        .filter(|m| validate_cnpj(m.as_str()))
+}
+
 static CARTAO: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\b(?:\d[ \-]?){12,18}\d\b").unwrap());
 static TELEFONE: LazyLock<Regex> = LazyLock::new(|| {
@@ -294,8 +388,10 @@ static SENHA: LazyLock<Regex> = LazyLock::new(|| {
     .expect("padrão de senha")
 });
 
-/// Palavras que vêm depois de "senha é" sem serem a senha ("a senha é forte").
-const NAO_SENHA: [&str; 22] = [
+/// Palavras que vêm depois de "senha é" ou "senha:" sem serem a senha: "a senha é forte", e as
+/// de código em comentário de PR ("o token: const X"). É lista fechada de propósito: uma palavra
+/// comum fora dela continua escondida, porque pode ser a senha.
+const NAO_SENHA: &[&str] = &[
     "forte",
     "fraca",
     "segura",
@@ -318,6 +414,54 @@ const NAO_SENHA: [&str; 22] = [
     "o",
     "um",
     "uma",
+    "rápida",
+    "rápido",
+    "rapida",
+    "rapido",
+    "lenta",
+    "lento",
+    "curta",
+    "curto",
+    "longa",
+    "longo",
+    "válida",
+    "válido",
+    "valida",
+    "valido",
+    "inválida",
+    "inválido",
+    "invalida",
+    "invalido",
+    "vazia",
+    "vazio",
+    "igual",
+    "diferente",
+    "correta",
+    "correto",
+    "incorreta",
+    "incorreto",
+    "opcional",
+    "temporário",
+    "const",
+    "static",
+    "async",
+    "await",
+    "match",
+    "struct",
+    "enum",
+    "impl",
+    "self",
+    "none",
+    "some",
+    "null",
+    "true",
+    "false",
+    "string",
+    "option",
+    "result",
+    "bool",
+    "usize",
+    "vec",
 ];
 
 /// Trechos de `texto` que são senhas anunciadas. `rigoroso` só aceita valores com cara de
@@ -364,22 +508,12 @@ pub fn mascarar(texto: &str, segredos: &Segredos) -> (String, BTreeSet<Tipo>) {
         trechos.extend(r.find_iter(texto).map(|m| (m.range(), Tipo::ChaveApi)));
     }
     trechos.extend(senhas(texto, false).into_iter().map(|r| (r, Tipo::Senha)));
-    // Segredos conhecidos: procura a janela exata (só por hash).
-    let b = texto.as_bytes();
-    for &n in &segredos.tamanhos {
-        let mut i = 0;
-        while n <= b.len() && i + n <= b.len() {
-            if texto.is_char_boundary(i)
-                && texto.is_char_boundary(i + n)
-                && segredos.hashes.contains(&(n, hash(&b[i..i + n])))
-            {
-                trechos.push((i..i + n, Tipo::Segredo));
-                i += n;
-            } else {
-                i += 1;
-            }
-        }
-    }
+    trechos.extend(
+        segredos
+            .trechos(texto)
+            .into_iter()
+            .map(|(i, f)| (i..f, Tipo::Segredo)),
+    );
     if trechos.is_empty() {
         return (texto.to_string(), BTreeSet::new());
     }
@@ -421,7 +555,7 @@ pub fn tipos_no_texto(texto: &str, segredos: &Segredos) -> BTreeSet<Tipo> {
     if CPF.find_iter(texto).any(|m| validate_cpf(m.as_str())) {
         t.insert(Tipo::Cpf);
     }
-    if CNPJ.find_iter(texto).any(|m| validate_cnpj(m.as_str())) {
+    if cnpjs(texto).next().is_some() {
         t.insert(Tipo::Cnpj);
     }
     if CARTAO.find_iter(texto).any(|m| {
@@ -471,11 +605,7 @@ pub fn trechos_no_texto(texto: &str, segredos: &Segredos) -> Vec<(Tipo, usize, u
             .filter(|m| validate_cpf(m.as_str()))
             .map(|m| (Tipo::Cpf, m.start(), m.end())),
     );
-    t.extend(
-        CNPJ.find_iter(texto)
-            .filter(|m| validate_cnpj(m.as_str()))
-            .map(|m| (Tipo::Cnpj, m.start(), m.end())),
-    );
+    t.extend(cnpjs(texto).map(|m| (Tipo::Cnpj, m.start(), m.end())));
     t.extend(
         CARTAO
             .find_iter(texto)
@@ -595,6 +725,81 @@ mod tests {
             .collect()
     }
 
+    /// Defeito 70: o hash rolante só poupa SHA-256; o que é achado, e onde, não muda.
+    #[test]
+    fn chaves_do_1password_e_sementes_de_codigo() {
+        let casos = [
+            (format!("ops_{}{}", "eyJ", "a1B2".repeat(8)), true),
+            (
+                ["A3", "ASWWYB", "798JRYLJVD4", "23DC2", "86TVM", "H43EB"].join("-"),
+                true,
+            ),
+            (
+                ["A3", "ASWWYB", "798JRY", "LJVD4", "23DC2", "86TVM", "H43EB"].join("-"),
+                true,
+            ),
+            (
+                format!(
+                    "otpauth://totp/Banco:ana?{}=JBSWY3DPEHPK3PXP&issuer=Banco",
+                    "secret"
+                ),
+                true,
+            ),
+            (
+                format!("otpauth-migration://offline?{}=CjEKCkhlbGxv", "data"),
+                true,
+            ),
+            ("papel A3-297X420 e folha A3-PAISAGEM".into(), false),
+            ("prefixo ops_ sozinho".into(), false),
+            ("otpauth://totp/Banco:ana?issuer=Banco".into(), false),
+        ];
+        for (texto, eh) in casos {
+            let tipos = tipos_no_texto(&texto, &Segredos::novo());
+            assert_eq!(tipos.contains(&Tipo::ChaveApi), eh, "{texto}");
+        }
+    }
+
+    #[test]
+    fn o_filtro_acha_o_mesmo_que_a_comparacao_direta() {
+        let segredos = ["segredo-um", "segredo-dois", "çedilha-ção", "aaaaaaaa"];
+        let mut s = Segredos::novo();
+        s.acrescentar_nomeado("UM", segredos[0]);
+        let mut outro = Segredos::novo();
+        segredos[1..].iter().for_each(|v| {
+            outro.acrescentar(v);
+        });
+        s.juntar(&outro);
+        for texto in [
+            "segredo-um no começo e no fim segredo-dois",
+            "aaaaaaaaaaaaaaaaa",
+            "xçedilha-çãox segredo-u segredo-tres",
+            "curto",
+            "",
+        ] {
+            let mut esperado = Vec::new();
+            let mut tamanhos: Vec<_> = segredos.iter().map(|v| v.len()).collect();
+            tamanhos.sort_unstable_by(|a, b| b.cmp(a));
+            tamanhos.dedup();
+            for n in tamanhos {
+                let mut i = 0;
+                while i + n <= texto.len() {
+                    let igual = texto.get(i..i + n).is_some_and(|t| segredos.contains(&t));
+                    if igual {
+                        esperado.push((i, i + n));
+                    }
+                    // Toda posição: dois segredos podem se sobrepor (F72, #541).
+                    i += 1;
+                }
+            }
+            assert_eq!(s.trechos(texto), esperado, "{texto}");
+            assert_eq!(s.contido_em(texto), !esperado.is_empty(), "{texto}");
+            assert_eq!(
+                s.nomes_em(texto).contains("UM"),
+                texto.contains("segredo-um")
+            );
+        }
+    }
+
     #[test]
     fn url_com_usuario_e_senha_e_credencial() {
         for u in [
@@ -628,6 +833,16 @@ mod tests {
     fn cnpj_valido_e_invalido() {
         assert_eq!(tipos("11.222.333/0001-81"), ["cnpj"]);
         assert!(tipos("11.222.333/0001-82").is_empty());
+        // CNPJ com letras nas 12 primeiras posições, com e sem pontuação.
+        assert_eq!(tipos("12.ABC.345/01DE-35"), ["cnpj"]);
+        assert_eq!(tipos("12.abc.345/01de-35"), ["cnpj"]);
+        assert_eq!(tipos("12ABC34501DE35"), ["cnpj"]);
+        assert_eq!(tipos("12abc34501de35"), ["cnpj"]);
+        // Dígito verificador errado.
+        assert!(tipos("12.ABC.345/01DE-36").is_empty());
+        assert!(tipos("código 12ABC34501DE36").is_empty());
+        // O numérico colado numa palavra continua achado.
+        assert_eq!(tipos("identificado-11.222.333/0001-81"), ["cnpj"]);
     }
 
     #[test]
@@ -703,6 +918,10 @@ mod tests {
         let (t, ti) = mascarar("a senha é forte e o pin é novo", &s);
         assert_eq!(t, "a senha é forte e o pin é novo");
         assert!(ti.is_empty());
+        // Comentário de PR: adjetivo e palavra de código não são senha; o resto continua sendo.
+        let codigo = "o teste de senha é rápido; no token: const LIMITE, senha: String.";
+        assert_eq!(mascarar(codigo, &s).0, codigo);
+        assert!(!mascarar("senha: girassol", &s).0.contains("girassol"));
     }
 
     #[test]

@@ -5,14 +5,15 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use serde_json::{json, Value};
+use zylos_rag::contexto::{self, FRACAO_PADRAO};
 use zylos_rag::Indice;
 
+use crate::fora_do_laco::{conferir, fora_do_laco};
 use crate::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 
 /// Coleção quando o agente não diz qual.
 pub const COLECAO_PADRAO: &str = "documentos";
 const MAX_ARQUIVO: u64 = 30 * 1024 * 1024;
-const MAX_RESPOSTA: usize = 8000;
 
 fn colecao_de(a: &Value) -> String {
     a.get("colecao")
@@ -23,8 +24,15 @@ fn colecao_de(a: &Value) -> String {
         .to_string()
 }
 
-/// O que a importação de um arquivo deixou: pedaços e se o documento era novo.
-type Importado = Arc<Result<(usize, bool), String>>;
+/// O que a importação de um arquivo deixou.
+struct Importacao {
+    pedacos: usize,
+    novo: bool,
+    /// Alterações marcadas, comentários e texto oculto de um arquivo do Word (F83.1).
+    avisos: Vec<String>,
+}
+
+type Importado = Arc<Result<Importacao, String>>;
 
 struct Importar {
     perfil: Perfil,
@@ -48,29 +56,36 @@ impl Ferramenta for Importar {
         let meta = std::fs::metadata(&alvo)
             .map_err(|e| ErroFerramenta::falhou(format!("{caminho}: {e}")))?;
         let arquivos: Vec<std::path::PathBuf> = if meta.is_dir() {
-            walkdir::WalkDir::new(&alvo)
-                .max_depth(6)
-                .into_iter()
-                .flatten()
-                .filter(|e| e.file_type().is_file())
-                .map(|e| e.into_path())
-                .filter(|p| {
-                    let n = p.to_string_lossy().to_ascii_lowercase();
-                    [
-                        ".md", ".txt", ".html", ".htm", ".docx", ".pdf", ".rst", ".csv", ".tsv",
-                        ".xlsx", ".xlsm", ".pptx",
-                    ]
-                    .iter()
-                    .any(|x| n.ends_with(x))
-                })
-                .take(500)
-                .collect()
+            fora_do_laco(&ctx.cancelar, move |cancelar| {
+                let v = walkdir::WalkDir::new(&alvo)
+                    .max_depth(6)
+                    .into_iter()
+                    .take_while(|_| !cancelar.is_cancelled())
+                    .flatten()
+                    .filter(|e| e.file_type().is_file())
+                    .map(|e| e.into_path())
+                    .filter(|p| {
+                        let n = p.to_string_lossy().to_ascii_lowercase();
+                        [
+                            ".md", ".txt", ".html", ".htm", ".docx", ".pdf", ".rst", ".csv",
+                            ".tsv", ".xlsx", ".xlsm", ".pptx",
+                        ]
+                        .iter()
+                        .any(|x| n.ends_with(x))
+                    })
+                    .take(500)
+                    .collect();
+                conferir(cancelar)?;
+                Ok(v)
+            })
+            .await?
         } else {
-            vec![alvo.clone()]
+            vec![alvo]
         };
         let col = colecao_de(&a);
         let mut feitos = Vec::new();
         let mut erros = Vec::new();
+        let mut avisos = Vec::new();
         for p in arquivos {
             if ctx.cancelar.is_cancelled() {
                 break;
@@ -88,23 +103,31 @@ impl Ferramenta for Importar {
             let importado = self
                 .em_voo
                 .obter((col.clone(), p.clone()), || async {
-                    let lido = std::fs::read(&p)
-                        .map_err(|e| e.to_string())
-                        .and_then(|b| zylos_rag::formatos::ler(&rel, &b));
+                    let (nome, arquivo) = (rel.clone(), p.clone());
+                    let olhos = self.indice.receita().olhos.as_deref();
+                    let lido = match tokio::fs::read(&arquivo).await {
+                        Ok(b) => zylos_rag::formatos::ler_documento(&nome, b, olhos).await,
+                        Err(e) => Err(e.to_string()),
+                    };
                     Arc::new(match lido {
                         Ok(t) => self
                             .indice
                             .adicionar(&col, &rel, "arquivo", &t)
                             .await
-                            .map(|d| (d.pedacos, d.novo))
+                            .map(|d| Importacao {
+                                pedacos: d.pedacos,
+                                novo: d.novo,
+                                avisos: zylos_rag::formatos::avisos(&t),
+                            })
                             .map_err(|e| e.to_string()),
                         Err(e) => Err(e),
                     })
                 })
                 .await;
             match importado.as_ref() {
-                Ok((pedacos, novo)) => {
-                    feitos.push(json!({"nome": rel, "pedacos": pedacos, "novo": novo}))
+                Ok(i) => {
+                    feitos.push(json!({"nome": rel, "pedacos": i.pedacos, "novo": i.novo}));
+                    avisos.extend(i.avisos.iter().map(|a| format!("{rel}: {a}")));
                 }
                 Err(e) => erros.push(format!("{rel}: {e}")),
             }
@@ -124,6 +147,10 @@ impl Ferramenta for Importar {
         );
         if !erros.is_empty() {
             t.push_str(&format!("\nNão deu: {}", erros.join("; ")));
+        }
+        for aviso in &avisos {
+            t.push('\n');
+            t.push_str(aviso);
         }
         if feitos.is_empty() && !erros.is_empty() {
             return Err(ErroFerramenta::falhou(t));
@@ -191,47 +218,50 @@ impl Ferramenta for Buscar {
         }
         let (cols_dos_achados, achados): (Vec<String>, Vec<zylos_rag::Achado>) =
             com_colecao.into_iter().unzip();
-        let mut t = String::new();
-        for (i, x) in achados.iter().enumerate() {
-            let onde = onde(x);
-            let bloco = format!("[{}] {onde}\n{}\n\n", i + 1, x.texto);
-            if t.len() + bloco.len() > MAX_RESPOSTA {
-                break;
-            }
-            t.push_str(&bloco);
-        }
+        let fracao = match a.get("enxugar").and_then(Value::as_bool) {
+            Some(false) => None,
+            Some(true) => Some(contexto::fracao_do_ambiente(&ambiente).unwrap_or(FRACAO_PADRAO)),
+            None => contexto::fracao_do_ambiente(&ambiente),
+        };
+        let enviado = contexto::para_o_modelo(
+            consulta,
+            &achados,
+            contexto::MAX_ENVIADO,
+            fracao,
+            self.indice.juiz(),
+        )
+        .await;
         // As fontes vão para o chat citar (F22.7); o trecho vai curto, o modelo já leu tudo.
         let fontes: Vec<Value> = achados
             .iter()
             .zip(&cols_dos_achados)
             .map(|(x, c)| {
-                json!({
+                let mut fonte = json!({
                     "colecao": c,
                     "documento": x.documento,
                     "secao": x.secao,
                     "pagina": x.pagina,
                     "trecho": curto(&x.texto, TRECHO_FONTE),
-                })
+                });
+                if !x.modalidade.e_texto() {
+                    fonte["modalidade"] = json!(x.modalidade);
+                }
+                fonte
             })
             .collect();
-        Ok(Saida::texto(t.trim_end().to_string())
-            .com_dados(json!({"colecao": col, "itens": achados, "fontes": fontes})))
+        let mut dados = json!({"colecao": col, "itens": achados, "fontes": fontes});
+        if let Some(f) = enviado.fator {
+            dados["ficou"] = json!(f);
+        }
+        Ok(Saida::texto(enviado.texto).com_dados(dados))
     }
 }
 
 /// Quantos caracteres do trecho a citação mostra.
 const TRECHO_FONTE: usize = 600;
 
-/// `manual.pdf › Garantia · p. 3`.
-fn onde(x: &zylos_rag::Achado) -> String {
-    let mut s = x.documento.clone();
-    if !x.secao.is_empty() {
-        s.push_str(&format!(" › {}", x.secao));
-    }
-    if let Some(p) = x.pagina {
-        s.push_str(&format!(" · p. {p}"));
-    }
-    s
+fn ambiente(nome: &str) -> Option<String> {
+    std::env::var(nome).ok()
 }
 
 fn curto(t: &str, max: usize) -> String {
@@ -244,7 +274,7 @@ fn curto(t: &str, max: usize) -> String {
 }
 
 pub fn ferramentas(indice: Arc<Indice>) -> Vec<Arc<dyn Ferramenta>> {
-    vec![
+    let mut v: Vec<Arc<dyn Ferramenta>> = vec![
         Arc::new(Importar {
             perfil: Perfil::novo(
                 "documentos.importar",
@@ -273,7 +303,8 @@ pub fn ferramentas(indice: Arc<Indice>) -> Vec<Arc<dyn Ferramenta>> {
                     "properties": {
                         "consulta": {"type": "string", "minLength": 1, "maxLength": 1000},
                         "colecao": {"type": "string", "maxLength": 100},
-                        "limite": {"type": "integer", "minimum": 1, "maximum": 20}
+                        "limite": {"type": "integer", "minimum": 1, "maximum": 20},
+                        "enxugar": {"type": "boolean", "description": "Só as frases que respondem à consulta, em vez do trecho inteiro. Padrão: não."}
                     },
                     "required": ["consulta"],
                     "additionalProperties": false
@@ -282,7 +313,10 @@ pub fn ferramentas(indice: Arc<Indice>) -> Vec<Arc<dyn Ferramenta>> {
             ),
             indice,
         }),
-    ]
+    ];
+    // 68.15: o documento inteiro, em partes, sem passar pelo índice.
+    v.extend(crate::documento_inteiro::ferramentas());
+    v
 }
 
 #[cfg(test)]
@@ -344,6 +378,79 @@ mod tests {
             .executar(json!({"caminho": "../fora"}), &ctx)
             .await
             .is_err());
+    }
+
+    /// 34.7: a fonte diz que a resposta está numa figura ou tabela, e onde. Dois arquivos com a
+    /// mesma figura ficam cada um com a sua.
+    #[tokio::test]
+    async fn figura_e_tabela_sao_citadas_na_resposta() {
+        let d = tempfile::tempdir().unwrap();
+        let laudo = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../evals/rag-figuras/documentos/laudo-engenharia.docx"
+        );
+        for nome in ["laudo.docx", "copia.docx"] {
+            std::fs::copy(laudo, d.path().join(nome)).unwrap();
+        }
+        let ind = Arc::new(Indice::em_memoria(Arc::new(zylos_rag::Hash::default())).unwrap());
+        let fs = ferramentas(ind);
+        let ctx = Contexto {
+            pasta_trabalho: Some(d.path().to_path_buf()),
+            ..Default::default()
+        };
+        fs[0].executar(json!({"caminho": "."}), &ctx).await.unwrap();
+        for (consulta, modalidade, secao, comeco) in [
+            (
+                "figura com a distribuição de manchas de umidade por pavimento",
+                "figura",
+                "6. Cobertura e impermeabilização",
+                "[Figura] Figura 3: Distribuição de manchas",
+            ),
+            (
+                "tabela com o estado dos circuitos elétricos das áreas comuns",
+                "tabela",
+                "4. Instalações elétricas",
+                "[Tabela] Tabela 3: Estado dos circuitos",
+            ),
+        ] {
+            let s = fs[1]
+                .executar(json!({"consulta": consulta, "limite": 2}), &ctx)
+                .await
+                .unwrap();
+            let fontes = s.dados.as_ref().unwrap()["fontes"].as_array().unwrap();
+            let mut de: Vec<&str> = Vec::new();
+            for f in fontes {
+                assert_eq!(f["modalidade"], modalidade, "{f}");
+                assert_eq!(f["secao"], secao);
+                assert!(f["trecho"].as_str().unwrap().starts_with(comeco), "{f}");
+                de.push(f["documento"].as_str().unwrap());
+            }
+            de.sort_unstable();
+            assert_eq!(de, ["copia.docx", "laudo.docx"]);
+        }
+    }
+
+    /// F39.27: a pedido, só a frase que responde vai ao modelo; a citação guarda o trecho todo.
+    #[tokio::test]
+    async fn enxugar_encolhe_o_texto_e_guarda_o_trecho_inteiro() {
+        let ind = Arc::new(Indice::em_memoria(Arc::new(zylos_rag::Hash::default())).unwrap());
+        let resposta = "Cada pessoa tem 30 dias de férias por ano.";
+        let resto = "O refeitório abre cedo. A portaria fica no térreo. O estacionamento é pago. As salas têm projetor.";
+        ind.adicionar("c", "manual.md", "", &format!("{resto} {resposta} {resto}"))
+            .await
+            .unwrap();
+        let s = ferramentas(ind)[1]
+            .executar(
+                json!({"consulta": "quantos dias de férias por ano", "enxugar": true}),
+                &Contexto::default(),
+            )
+            .await
+            .unwrap();
+        let dados = s.dados.as_ref().unwrap();
+        assert!(format!("{:?}", s.partes).contains(resposta), "{s:?}");
+        assert!(dados["ficou"].as_f64().unwrap() < 0.6, "{dados}");
+        let inteiro = dados["itens"][0]["texto"].as_str().unwrap();
+        assert!(inteiro.contains("projetor") && inteiro.contains("refeitório"));
     }
 
     /// Embeddings lentos que contam quantos trechos viraram vetor.

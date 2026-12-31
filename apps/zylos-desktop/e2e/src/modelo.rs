@@ -114,6 +114,9 @@ pub fn resultado(saida: &str) -> String {
 /// O texto digitado no cenário do Bloco de Notas.
 pub const TEXTO_NO_BLOCO: &str = "Olá do Zylos";
 
+/// Quantas vezes o roteiro foca o Bloco de Notas antes de desistir por falta de print.
+const FOCOS_MAX: usize = 3;
+
 /// O id da janela do Bloco de Notas no resultado de `computador.listar_janelas`
 /// (`[123] Notepad "Sem título - Bloco de Notas" ...`).
 pub fn id_do_bloco(saida: &str) -> Option<u64> {
@@ -152,6 +155,23 @@ fn roteiro_computador(msgs: &[Value], devagar: bool, modelo: &Value) -> Resposta
         .unwrap_or("")
         .to_string();
     let baixo = saida.to_lowercase();
+    // Se outra janela tomou a frente logo depois do foco (o terminal do runner, no ARM64), o app
+    // não mostra o print e recusa a digitação. Como faria um modelo, recomeça e foca de novo.
+    let focos = msgs
+        .iter()
+        .filter(|m| m["tool_calls"][0]["function"]["name"] == "computador__focar_janela")
+        .count();
+    let print_velho = baixo.contains("nenhum print aceito nesta execução")
+        || baixo.contains("a tela mudou desde o último print");
+    if print_velho
+        && matches!(
+            anterior.as_str(),
+            "computador__digitar" | "computador__tecla"
+        )
+        && focos < FOCOS_MAX
+    {
+        return chamada("computador__listar_janelas", json!({}));
+    }
     // Qualquer erro de ferramenta encerra o roteiro com o texto dele, para o teste mostrar
     // o motivo em vez de seguir para o passo seguinte.
     if baixo.starts_with("erro")
@@ -217,10 +237,20 @@ fn conversa(conteudo: Value, ferramentas: Option<Value>, modelo: &Value) -> Valu
 /// Começo de `zylos_agente::duravel::NOTA_RETOMADA`.
 const NOTA_RETOMADA: &str = "O zylos caiu no meio desta execução";
 
+fn so_imagens_do_resultado(m: &Value) -> bool {
+    m["role"] == "user"
+        && m["content"]
+            .as_array()
+            .is_some_and(|ps| ps.iter().any(|p| p["type"] == "image_url"))
+}
+
 /// O que responder a um pedido de `/chat/completions`.
 pub fn responder(pedido: &Value) -> Resposta {
-    let vazio = Vec::new();
-    let msgs = pedido["messages"].as_array().unwrap_or(&vazio);
+    let mut msgs = pedido["messages"].as_array().cloned().unwrap_or_default();
+    // As imagens de um resultado chegam numa mensagem `user` logo depois da `tool`: são parte
+    // do resultado, não uma pergunta da pessoa.
+    msgs.dedup_by(|m, antes| antes["role"] == "tool" && so_imagens_do_resultado(m));
+    let msgs = msgs.as_slice();
     let modelo = pedido.get("model").cloned().unwrap_or_else(|| json!("m"));
     // O juiz de objetivo (F32.3) usa o mesmo modelo falso: responde o veredito em JSON. Sem isto,
     // o juiz sem veredito (CÓRTEX C3) recusaria toda conclusão.
@@ -325,6 +355,7 @@ async fn atender(
         Resposta::Depois(t, v) => {
             contagem.esperando.fetch_add(1, Ordering::SeqCst);
             let _em_andamento = EmAndamento(contagem.esperando.clone());
+            // A demora é o próprio teste: o modelo de mentira responde depois de `t`.
             tokio::time::sleep(t).await;
             Json(v).into_response()
         }
@@ -438,6 +469,12 @@ mod tests {
             nome(responder(&passo("computador__focar_janela", "Foquei"))),
             "computador__digitar"
         );
+        let mut com_imagem = passo("computador__focar_janela", "Foquei");
+        com_imagem["messages"].as_array_mut().unwrap().push(json!({"role": "user", "content": [
+            {"type": "text", "text": "[imagens dos resultados das ferramentas acima, na ordem em que aparecem]"},
+            {"type": "image_url", "image_url": {"url": "data:image/png;base64,aa"}}
+        ]}));
+        assert_eq!(nome(responder(&com_imagem)), "computador__digitar");
         assert_eq!(
             nome(responder(&passo("computador__digitar", "Digitei"))),
             "computador__capturar_tela"
@@ -446,6 +483,34 @@ mod tests {
             nome(responder(&passo("computador__capturar_tela", "Tela"))),
             "Escrevi no Bloco de Notas."
         );
+        // Sem print aceito, foca de novo; depois de três focos, para e mostra o motivo.
+        let sem_print =
+            "ERRO: negada: nenhum print aceito nesta execução: use computador.capturar_tela";
+        let mut recusada = passo("computador__digitar", sem_print);
+        assert_eq!(nome(responder(&recusada)), "computador__listar_janelas");
+        let tela_mudou =
+            "ERRO: negada: a tela mudou desde o último print: use computador.capturar_tela";
+        assert_eq!(
+            nome(responder(&passo("computador__tecla", tela_mudou))),
+            "computador__listar_janelas"
+        );
+        let foco = passo("computador__focar_janela", "Foquei")["messages"][1].clone();
+        for _ in 0..3 {
+            recusada["messages"]
+                .as_array_mut()
+                .unwrap()
+                .insert(1, foco.clone());
+        }
+        assert!(nome(responder(&recusada)).starts_with("Parei"));
+        // Focar devolve também a foto da janela, numa mensagem `user` à parte.
+        let mut com_foto = passo("computador__focar_janela", "Foquei");
+        com_foto["messages"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"role": "user", "content": [
+            {"type": "text", "text": "Imagens do resultado de k3:"},
+            {"type": "image_url", "image_url": {"url": "data:image/png;base64,AA=="}}]}));
+        assert_eq!(nome(responder(&com_foto)), "computador__digitar");
         assert!(
             nome(responder(&passo("computador__digitar", "negada: senha"))).starts_with("Parei")
         );

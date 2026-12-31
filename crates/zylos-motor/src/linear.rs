@@ -48,6 +48,7 @@ impl Linear {
         })
     }
 
+    // peça solta: os testes montam matrizes pequenas em 4 bits
     /// Cria uma projeção quantizada em Q4K quando as colunas são múltiplas de 256;
     /// caso contrário, guarda os pesos em `f32`.
     pub fn quantizando(pesos: &[f32], linhas: usize, colunas: usize) -> Result<Self, ErroPassada> {
@@ -76,6 +77,7 @@ impl Linear {
         }
     }
 
+    // peça solta: os testes conferem o formato escolhido
     /// `true` quando os pesos estão quantizados em Q4K.
     pub fn eh_q4k(&self) -> bool {
         matches!(self, Self::Q4k(_))

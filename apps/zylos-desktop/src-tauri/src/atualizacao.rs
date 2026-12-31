@@ -56,6 +56,11 @@ pub enum Estado {
         versao: String,
         notas: Option<String>,
     },
+    /// Versão pronta, esperando os trabalhos terminarem (79.8).
+    Esperando {
+        versao: String,
+        trabalhos: usize,
+    },
     Erro {
         mensagem: String,
     },
@@ -110,6 +115,7 @@ pub struct Atualizador {
     estado: Mutex<Estado>,
     pronta: Mutex<Option<(Update, Vec<u8>)>>,
     ocupado: AtomicBool,
+    esperando: AtomicBool,
 }
 
 impl Atualizador {
@@ -127,6 +133,7 @@ impl Atualizador {
             }),
             pronta: Mutex::new(None),
             ocupado: AtomicBool::new(false),
+            esperando: AtomicBool::new(false),
         })
     }
 
@@ -137,11 +144,54 @@ impl Atualizador {
             .unwrap_or(Estado::Parado)
     }
 
+    /// Cancela a espera: volta a `Pronta` com a versão e as notas guardadas.
+    pub fn cancelar_espera<R: Runtime>(&self, app: &AppHandle<R>) {
+        self.esperando.store(false, Ordering::SeqCst);
+        if let Some((versao, notas)) = self.versao_pronta() {
+            self.mudar(app, Estado::Pronta { versao, notas });
+        }
+    }
+
+    /// Marca a espera; `false` se já havia uma.
+    pub fn comecar_espera(&self) -> bool {
+        !self.esperando.swap(true, Ordering::SeqCst)
+    }
+
+    /// Volta `true` quando os trabalhos terminarem e `false` se a espera for cancelada.
+    pub async fn esperar<R: Runtime>(
+        &self,
+        app: &AppHandle<R>,
+        st: &crate::estado::AppState,
+    ) -> bool {
+        use crate::andamento::{do_app, Leitura};
+        while self.esperando.load(Ordering::SeqCst) {
+            // Sem resposta do gateway a espera segue, sem número.
+            let trabalhos = match do_app(st).await {
+                Leitura::Livre => return self.esperando.swap(false, Ordering::SeqCst),
+                Leitura::Ativos(t) => t.len(),
+                Leitura::NaoSei(_) => 0,
+            };
+            if let (true, Some((versao, _))) =
+                (self.esperando.load(Ordering::SeqCst), self.versao_pronta())
+            {
+                self.mudar(app, Estado::Esperando { versao, trabalhos });
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+        }
+        false
+    }
+
+    fn versao_pronta(&self) -> Option<(String, Option<String>)> {
+        let pronta = self.pronta.lock().ok()?;
+        let (u, _) = pronta.as_ref()?;
+        Some((u.version.clone(), u.body.clone()))
+    }
+
     fn desligado(&self) -> bool {
         matches!(self.estado(), Estado::Desligado { .. })
     }
 
-    fn mudar<R: Runtime>(&self, app: &AppHandle<R>, novo: Estado) {
+    pub(crate) fn mudar<R: Runtime>(&self, app: &AppHandle<R>, novo: Estado) {
         if let Ok(mut e) = self.estado.lock() {
             *e = novo.clone();
         }
@@ -154,7 +204,12 @@ impl Atualizador {
         app: &AppHandle<R>,
         canal: CanalAtualizacao,
     ) -> Estado {
-        if self.desligado() || matches!(self.estado(), Estado::Pronta { .. }) {
+        if self.desligado()
+            || matches!(
+                self.estado(),
+                Estado::Pronta { .. } | Estado::Esperando { .. }
+            )
+        {
             return self.estado();
         }
         if self.ocupado.swap(true, Ordering::SeqCst) {
