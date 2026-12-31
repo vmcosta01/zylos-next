@@ -4080,6 +4080,22 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn sete_dias_guarda_a_de_seis_e_apaga_a_de_oito() {
+        // `montar` escolhe 7 dias.
+        let (c, _, _, d) = montar(false, true);
+        let pasta = d.path().join("exec-velha");
+        std::fs::create_dir_all(&pasta).unwrap();
+        for dias in [6, 8] {
+            let arq = std::fs::File::create(pasta.join(format!("{dias}.png"))).unwrap();
+            let quando = std::time::SystemTime::now() - Duration::from_secs(dias * 24 * 60 * 60);
+            arq.set_modified(quando).unwrap();
+        }
+        c.apagar_imagens_antigas();
+        assert!(pasta.join("6.png").exists());
+        assert!(!pasta.join("8.png").exists());
+    }
+
+    #[tokio::test]
     async fn imagens_de_tela_somem_no_prazo_e_o_diario_fica() {
         let (c, _, _, d) = montar(false, true);
         c.atender(Some(&aut(&c)), pedido("digitar", json!({"texto": "oi"})))
