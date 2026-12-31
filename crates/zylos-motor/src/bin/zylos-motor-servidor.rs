@@ -58,7 +58,7 @@ struct Opcoes {
     placa_max_mb: Option<usize>,
     /// Especialistas mais usados (pelo perfil) fixos na placa, em MB (0: não).
     placa_especialistas_mb: usize,
-    /// Só para medida: placa ocupada por N µs por camada sem especialista nela.
+    /// Só para medida: placa ocupada por mais N µs em cada camada.
     placa_ocupar_us: u64,
     /// Só para medida: a espera pela placa dorme em vez de girar um núcleo.
     placa_esperar_dormindo: bool,

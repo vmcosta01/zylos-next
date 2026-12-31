@@ -371,8 +371,9 @@ pub fn oferecer_especialistas(
             total = total.saturating_add(m.bytes());
         }
     }
-    // A memória livre de verdade também conta: os vivos (GDN, HC, MoE)
-    // gastam placa sem passar por `restante`, e a folga nunca é tocada.
+    // A memória livre de verdade também conta: o driver gasta mais do que os
+    // bytes somados em `restante` (no PC, uns 280 MB), e outro programa pode
+    // ter ocupado a placa depois da instalação.
     let livre_de_verdade = r
         .placa
         .memoria()
@@ -655,8 +656,8 @@ static OCUPAR_US: AtomicU64 = AtomicU64::new(0);
 
 /// Só para medida (`--placa-ocupar-us`): enquanto a CPU calcula os
 /// especialistas de uma camada, a placa fica ocupada por mais `micros`
-/// microssegundos (depois dos especialistas dela, se houver), para ver se o ritmo dela muda o
-/// tempo das outras partes. 0 desliga (o padrão).
+/// microssegundos (depois dos especialistas dela, se houver), para ver se o
+/// ritmo dela muda o tempo das outras partes. 0 desliga (o padrão).
 pub fn manter_ocupada(micros: u64) {
     OCUPAR_US.store(micros, Ordering::Relaxed);
 }

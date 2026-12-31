@@ -148,8 +148,8 @@ fn registro_sobe_respeita_plano_e_desvia_a_conta() {
     assert!(oferecer(&pequena));
     desinstalar();
 
-    // Especialistas: a memória livre de verdade também conta (os vivos de
-    // GDN, HC e MoE gastam placa sem passar pelo registro).
+    // Especialistas: a memória livre de verdade também conta (o driver e
+    // outros programas gastam placa sem passar pelo registro).
     let livre = Arc::new(AtomicUsize::new(512 + 3 * 4096 + 100));
     let placa = PlacaEncolhe {
         livre: Arc::clone(&livre),
