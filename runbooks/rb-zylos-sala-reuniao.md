@@ -23,7 +23,7 @@ O link tem a forma `/sala/<id>#convite=<token>`.
 O token fica depois do `#`. O navegador não manda esse token ao servidor.
 
 Dê seu nome. Libere câmera e microfone quando o navegador pedir.
-A permissão de câmera e microfone só vale na rota da sala.
+A câmera só pode ser pedida na rota da sala. O microfone também pode ser pedido no chat, para o ditado.
 Em outras páginas do zylos, a permissão fica desligada.
 
 Se aparecer a sala de espera, espere o dono aprovar.
@@ -75,7 +75,7 @@ O código não oferece um comando de terminal para criar sala, convite ou agenda
 | `ZYLOS_TURN_TLS_CERT` | Certificado PEM do domínio. |
 | `ZYLOS_TURN_TLS_CHAVE` | Chave PEM do domínio. |
 | `ZYLOS_TURN_TLS_PORTA` | Porta do TURN por TLS. Padrão 443. |
-| `ZYLOS_TRANSCRICAO_URL` | Endereço do provedor de transcrição. |
+| `ZYLOS_TRANSCRICAO_URL` | Endereço do provedor de transcrição. Sem ela, a fala é transcrita no próprio PC, depois de `zylos fala baixar`. |
 | `ZYLOS_TRANSCRICAO_MODELO` | Modelo de transcrição. |
 | `ZYLOS_TRANSCRICAO_IDIOMA` | Idioma da transcrição. |
 | `ZYLOS_TRANSCRICAO_CHAVE` | Chave do provedor de transcrição. |
@@ -106,6 +106,14 @@ O código não oferece um comando de terminal para criar sala, convite ou agenda
 | O agente não ouve | O dono não ligou o agente | O dono liga pela tela da sala |
 | A ata não aparece | O dono não pediu a ata | O dono pede com `{"tipo":"gerar_ata"}` |
 | O controle remoto não funciona | `ZYLOS_SALA_CONTROLE` não está `1` | Defina `ZYLOS_SALA_CONTROLE=1` |
+
+### Transcrição no próprio PC
+
+O motor de fala é `crates/zylos-fala`, sobre a cópia do reconhecedor em `crates/tinyasr`. A sala, o ditado do chat e os rascunhos usam o mesmo modelo.
+
+1. Rode `zylos-cli fala baixar` uma vez. São 34 MB, conferidos pelo SHA-256.
+2. Rode `zylos-cli fala estado` para ver se o modelo está pronto e em que pasta.
+3. Trecho em que o motor teve dúvida e todo valor em dinheiro saem com `«?revisar»`: confira no áudio.
 
 ## 4. Nível Sênior: decisões, limites e riscos
 Convites têm 256 bits. Só o sha256 do token fica guardado.
@@ -161,7 +169,7 @@ Também entram transcrição por minuto, GPU por hora, gravação por GB por mê
 ## 5. Itens cobertos
 | Item | O que entrega | Onde está no código |
 |---|---|---|
-| 49.1 | Câmera e microfone só na rota da sala | `apps/zylos-gateway/src/security_headers.rs`, `crates/zylos-live-comm/src/security.rs` |
+| 49.1 | Câmera só na rota da sala; microfone nela e na página do cockpit, para o ditado (97.4) | `apps/zylos-gateway/src/security_headers.rs`, `crates/zylos-live-comm/src/security.rs` |
 | 49.3 | Convites fortes e DTLS-SRTP obrigatório | `crates/zylos-live-comm/src/sala.rs` |
 | 49.4 | Sinalização, página da sala, sala de espera e aprovação do dono | `crates/zylos-live-comm/src/salas.rs`, `apps/zylos-gateway/src/sala_api.rs`, `apps/zylos-cockpit/src/components/sala.rs` |
 | 49.5 | Consentimento para gravar, com registro de quem aceitou | `crates/zylos-live-comm/src/salas.rs`, `apps/zylos-cockpit/src/components/sala.rs` |

@@ -1501,6 +1501,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .merge(crate::recursos_api::rotas())
         .merge(crate::supervisao_api::rotas())
         .merge(crate::presenca::rotas())
+        .merge(crate::ouvir_api::rotas())
         .merge(crate::voz_api::rotas())
         .merge(crate::auditoria::rotas())
         .merge(crate::vinculos::rotas())

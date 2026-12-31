@@ -23,6 +23,7 @@ pub mod guia;
 pub mod marcas;
 pub mod midia;
 pub mod processar;
+pub mod rapida;
 pub mod roteiro;
 pub mod tarja;
 pub mod transcricao;

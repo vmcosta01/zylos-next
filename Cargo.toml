@@ -54,6 +54,8 @@ members = [
     "crates/zylos-pje-simulado",
     "crates/zylos-planilha",
     "crates/zylos-gravacao",
+    "crates/zylos-fala",
+    "crates/tinyasr",
     "crates/zylos-grafo",
     "crates/zylos-browser-persistent",
     "crates/zylos-fluxos",
@@ -226,6 +228,7 @@ zylos-ganchos = { path = "crates/zylos-ganchos" }
 zylos-mods = { path = "crates/zylos-mods" }
 zylos-fluxos = { path = "crates/zylos-fluxos" }
 zylos-grafo = { path = "crates/zylos-grafo" }
+zylos-fala = { path = "crates/zylos-fala" }
 zylos-gravacao = { path = "crates/zylos-gravacao" }
 zylos-empresa = { path = "crates/zylos-empresa" }
 zylos-rag = { path = "crates/zylos-rag" }
@@ -267,6 +270,9 @@ opt-level = 3
 opt-level = 3
 # Os núcleos de conta que o zylos-rag dá ao tract (`nucleos_tract.rs`).
 [profile.dev.package.zylos-rag]
+opt-level = 3
+# O reconhecedor de fala: sem otimizar, leva mais tempo que o próprio áudio.
+[profile.dev.package.tinyasr]
 opt-level = 3
 
 # O sandbox compila os plugins wasm ao carregar: sem otimizar o compilador, cada peça grande da

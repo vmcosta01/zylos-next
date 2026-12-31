@@ -1,0 +1,20 @@
+[package]
+name = "zylos-fala"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Fala para texto nesta máquina, sem internet: motor TinyASR, trecho duvidoso marcado e valores em reais bem escritos."
+
+[dependencies]
+flate2 = "1"
+serde = { workspace = true }
+thiserror = { workspace = true }
+tinyasr = { path = "../tinyasr" }
+
+[dev-dependencies]
+serde_json = { workspace = true }
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

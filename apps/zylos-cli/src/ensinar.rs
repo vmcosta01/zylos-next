@@ -11,7 +11,7 @@ use zylos_gravacao::capturar::{self, Ordem};
 use zylos_gravacao::cortar::cortar as cortar_trecho;
 use zylos_gravacao::guia::Guia;
 use zylos_gravacao::midia::{achar_ffmpeg, achar_tesseract, Programas};
-use zylos_gravacao::processar::{processar, Pedido};
+use zylos_gravacao::processar::{processar, Ouvinte, Pedido};
 use zylos_gravacao::tarja;
 
 #[derive(Subcommand)]
@@ -40,6 +40,9 @@ pub enum EnsinarAcao {
         /// Modelo ggml do whisper.cpp (padrão: ZYLOS_WHISPER_MODELO)
         #[arg(long)]
         modelo: Option<PathBuf>,
+        /// Rascunho rápido, sem o whisper: use para achar trechos, não como versão final
+        #[arg(long)]
+        rascunho: bool,
     },
     /// Tira um pedaço da gravação que mostrou o que não devia
     Cortar {
@@ -66,7 +69,7 @@ pub enum EnsinarAcao {
     },
 }
 
-pub fn rodar(acao: EnsinarAcao) -> Result<()> {
+pub fn rodar(acao: EnsinarAcao, ambiente: &dyn Fn(&str) -> Option<String>) -> Result<()> {
     match acao {
         EnsinarAcao::Gravar {
             pasta,
@@ -84,7 +87,8 @@ pub fn rodar(acao: EnsinarAcao) -> Result<()> {
             saida,
             titulo,
             modelo,
-        } => roteiro(&entrada, saida, titulo, modelo),
+            rascunho,
+        } => roteiro(&entrada, saida, titulo, modelo, rascunho, ambiente),
         EnsinarAcao::Cortar { pasta, de, ate } => cortar(&pasta, &de, &ate),
         EnsinarAcao::Guia {
             pasta,
@@ -169,14 +173,24 @@ fn roteiro(
     saida: Option<PathBuf>,
     titulo: Option<String>,
     modelo: Option<PathBuf>,
+    rascunho: bool,
+    ambiente: &dyn Fn(&str) -> Option<String>,
 ) -> Result<()> {
+    let ouvinte = if rascunho {
+        Ouvinte::Rapida {
+            ffmpeg: achar_ffmpeg(),
+            modelos: zylos_rag::fala::pasta(ambiente),
+        }
+    } else {
+        Ouvinte::Whisper(Programas::do_ambiente(modelo)?)
+    };
     let feito = processar(
         &Pedido {
             entrada,
             saida: &saida.unwrap_or_else(|| saida_padrao(entrada)),
             titulo: &titulo.unwrap_or_else(|| nome(entrada)),
         },
-        &Programas::do_ambiente(modelo)?,
+        &ouvinte,
         &|| false,
     )?;
     println!("Roteiro em {}", feito.arquivo.display());
