@@ -80,6 +80,7 @@ members = [
     "crates/zylos-tokens",
     "crates/zylos-juridico",
     "crates/zylos-telas",
+    "crates/zylos-pdf",
     "crates/zylos-word",
     "crates/zylos-minutas",
     "crates/zylos-juridico-ferramentas",
@@ -226,6 +227,7 @@ zylos-rag = { path = "crates/zylos-rag" }
 zylos-tokens = { path = "crates/zylos-tokens" }
 zylos-juridico = { path = "crates/zylos-juridico" }
 zylos-telas = { path = "crates/zylos-telas" }
+zylos-pdf = { path = "crates/zylos-pdf" }
 zylos-word = { path = "crates/zylos-word" }
 zylos-minutas = { path = "crates/zylos-minutas" }
 zylos-bancos-locais = { path = "crates/zylos-bancos-locais" }
@@ -260,6 +262,23 @@ opt-level = 3
 opt-level = 3
 # Os núcleos de conta que o zylos-rag dá ao tract (`nucleos_tract.rs`).
 [profile.dev.package.zylos-rag]
+opt-level = 3
+
+# O sandbox compila os plugins wasm ao carregar: sem otimizar o compilador, cada peça grande da
+# F94 (Word, slides) leva minutos nos testes.
+[profile.dev.package.cranelift-codegen]
+opt-level = 3
+[profile.dev.package.cranelift-frontend]
+opt-level = 3
+[profile.dev.package.cranelift-entity]
+opt-level = 3
+[profile.dev.package.cranelift-bforest]
+opt-level = 3
+[profile.dev.package.regalloc2]
+opt-level = 3
+[profile.dev.package.wasmtime-internal-cranelift]
+opt-level = 3
+[profile.dev.package.wasmtime-environ]
 opt-level = 3
 
 # Perfil do cockpit WASM (Trunk: index.html `data-cargo-profile="wasm-release"`).

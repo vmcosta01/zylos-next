@@ -41,7 +41,7 @@ impl Entrada {
         self.id == id || self.iguais.iter().any(|i| i == id)
     }
 
-    /// PDF que o pdftotext não leu.
+    /// PDF que o leitor não abriu.
     pub fn sem_paginas(&self) -> bool {
         self.paginado && self.paginas == 0
     }
@@ -257,7 +257,7 @@ async fn guardar(
     Ok(Guardou::Novo)
 }
 
-/// PDF que o pdftotext não lê fica sem página nenhuma, e o índice mostra isso.
+/// PDF que o leitor não abre fica sem página nenhuma, e o índice mostra isso.
 async fn paginas_do_pdf(caminho: PathBuf) -> Result<Vec<String>> {
     Ok(
         tokio::task::spawn_blocking(move || crate::pdf::paginas(&caminho))
@@ -266,8 +266,8 @@ async fn paginas_do_pdf(caminho: PathBuf) -> Result<Vec<String>> {
     )
 }
 
-/// Tenta de novo, do arquivo guardado, o PDF que ficou sem página (o pdftotext podia não estar
-/// instalado). Diz se algum mudou.
+/// Tenta de novo, do arquivo guardado, o PDF que ficou sem página (o leitor de antes podia
+/// não abri-lo). Diz se algum mudou.
 async fn reler_sem_paginas(pasta: &Path, indice: &mut Indice) -> Result<bool> {
     let mut mudou = false;
     for e in &mut indice.entradas {

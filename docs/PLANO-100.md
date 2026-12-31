@@ -2788,3 +2788,22 @@ Em 2026-12-27 o Victor incluiu quatro itens tirados da releitura de 82 repositó
 **Ordem.** 96.1 a 96.5 num PR; depois 96.6 a 96.9.
 
 **Fora da fase.** Conferir cada chamada de todo conector contra o servidor (só quando ele avisa que mudou ou ao conectar) e borrar a senha na foto em vez de recusar.
+
+## F94. PDF, Word e apresentações sem programa instalado (aprovada pelo Victor em 2026-12-29, 6 itens, ~21 dias)
+
+**Objetivo.** Ler e criar os documentos do dia a dia sem depender do Poppler, do Word ou do LibreOffice. A fase aproveita peças dos programas Craft, da storytold (Rust, licença MIT ou Apache-2.0), e o que o zylos já tem.
+
+| # | Tarefa | Prioridade | Dias |
+|---|---|---|---|
+| 94.1 | **Ler PDF sem o Poppler.** Texto, posições e a página como imagem, nos autos, na busca e no leitor de documentos. Aceite: num conjunto de PDFs públicos, o texto bate com o do Poppler nas palavras, nos acentos e na ordem de leitura; a página vira imagem que o OCR lê; arquivo-bomba e PDF com senha dão o motivo, sem travar. | P1 | 4 |
+| 94.2 | **Word para PDF sem o Word nem o LibreOffice.** Aceite: em petições de exemplo, o número de páginas e as quebras batem com os do Word; o que a peça não souber desenhar vira aviso, e nunca some calado. | P1 | 4 |
+| 94.3 | **Tarja que apaga de verdade.** Aceite: outro leitor não acha o trecho apagado em lugar nenhum do arquivo, incluindo marcadores, anexos, comentários, metadados e versões antigas; se sobrar algo, o arquivo não é entregue. | P1 | 3 |
+| 94.4 | **Criar apresentações.** Arquivo .pptx com a imagem de cada slide para conferir. Aceite: o arquivo abre no PowerPoint e no LibreOffice sem pedir reparo; texto que não cabe no slide é apontado. | P1 | 4 |
+| 94.5 | **Ler os formatos antigos.** .doc, .xls, .ppt, .rtf e .odt. Aceite: num conjunto de arquivos públicos, o texto bate com o do LibreOffice; arquivo com senha ou estragado dá o motivo. | P2 | 3 |
+| 94.6 | **Ler Photoshop e InDesign.** PSD, INDD e IDML: textos, camadas e a imagem do conjunto. Aceite: em arquivos públicos, textos e nomes de camadas batem com o esperado; o que não foi lido é listado. | P2 | 3 |
+
+**Regra da fase.** O que falhar no próprio aceite não entra. Peça de fora entra em versão fixa e revisada, com o crédito e a licença guardados.
+
+**Ordem.** 94.1, 94.3, 94.2 e 94.4; depois 94.5 e 94.6. As imagens e os gráficos dos documentos (33.17) são a base do 94.4.
+
+**Fora da fase.** O OCR da storytold, que não lê acentos (o zylos fica com o dele), a marca ArtCraft e os projetos deles sem licença clara ou em AGPL.

@@ -1,7 +1,7 @@
 //! Banco de 40 perguntas cuja resposta está numa tabela, numa figura ou numa equação (34.7).
 //!
 //! `evals/rag-figuras/documentos/` tem 4 DOCX e 4 PDF inventados, e `lido/` o texto que o zylos
-//! tirou deles (o CI não tem poppler nem tesseract). Acerto = algum dos 5 primeiros trechos é do
+//! tirou deles (o CI não tem tesseract). Acerto = algum dos 5 primeiros trechos é do
 //! documento certo e contém tudo o que a pergunta pede. A meta com os modelos de verdade é 80%.
 
 use std::path::PathBuf;
@@ -151,8 +151,8 @@ async fn toda_resposta_virou_trecho() {
 #[tokio::test]
 async fn leitura_continua_igual() {
     let tem = |p: &str| std::process::Command::new(p).arg("-v").output().is_ok();
-    if !tem("pdftohtml") || !tem("tesseract") {
-        eprintln!("pulei: faltam o poppler e o tesseract");
+    if !tem("tesseract") {
+        eprintln!("pulei: falta o tesseract");
         return;
     }
     for arquivo in std::fs::read_dir(pasta().join("documentos"))

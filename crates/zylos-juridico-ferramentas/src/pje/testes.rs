@@ -163,7 +163,7 @@ async fn consultar_de_novo_so_traz_o_documento_novo_com_a_pagina_certa() {
     assert!(t.contains("mesmo conteúdo: 1003"), "{t}");
 }
 
-/// O pdftotext podia não estar instalado na primeira leitura.
+/// O leitor podia não dar conta do PDF na primeira leitura.
 #[tokio::test]
 async fn pdf_que_ficou_sem_paginas_e_relido_do_disco() {
     let lista = doc("1001", "Petição", None);
@@ -191,12 +191,6 @@ async fn pdf_que_ficou_sem_paginas_e_relido_do_disco() {
     assert!(t.contains("documento 1g-1001 (Petição), página 1"), "{t}");
     assert!(!t.contains("ATENÇÃO"), "{t}");
     assert_eq!(b.tribunal.pedidos().len(), 3);
-}
-
-#[test]
-fn sem_o_pdftotext_o_aviso_diz_o_que_instalar() {
-    assert!(aviso_do_leitor(false).contains("pdftotext (poppler)"));
-    assert_eq!(aviso_do_leitor(true), "");
 }
 
 #[tokio::test]

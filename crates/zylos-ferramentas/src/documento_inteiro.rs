@@ -110,9 +110,12 @@ pub async fn abrir(caminho: &str, ctx: &Contexto) -> Result<Arc<Aberto>, ErroFer
     if bytes.len() as u64 > MAX_ARQUIVO {
         return Err(grande_demais(bytes.len() as u64));
     }
-    let texto = zylos_rag::formatos::ler_documento(caminho, bytes, None)
+    let (mut texto, avisos) = crate::documentos::ler(caminho, bytes, None, &ctx.cancelar)
         .await
         .map_err(ErroFerramenta::falhou)?;
+    for aviso in avisos.iter().rev() {
+        texto.insert_str(0, &format!("[aviso: {aviso}]\n\n"));
+    }
     let aberto = tokio::task::spawn_blocking(move || montar(texto))
         .await
         .map_err(|e| ErroFerramenta::falhou(format!("a leitura parou: {e}")))??;
@@ -843,14 +846,6 @@ mod testes {
 
     #[tokio::test]
     async fn pdf_de_340_paginas_chega_inteiro_ao_programa() {
-        if std::process::Command::new("pdftotext")
-            .arg("-v")
-            .output()
-            .is_err()
-        {
-            eprintln!("sem o pdftotext nesta máquina: teste pulado");
-            return;
-        }
         let pasta = tempfile::tempdir().unwrap();
         std::fs::write(pasta.path().join("autos.pdf"), pdf_de(340)).unwrap();
         let ctx = contexto(pasta.path().to_path_buf());

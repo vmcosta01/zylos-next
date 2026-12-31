@@ -1,0 +1,16 @@
+[package]
+name = "zylos-pdf"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Lê PDF em Rust puro (F94.1): texto com a posição de cada trecho, figuras e a página como imagem, sem o Poppler."
+
+[dependencies]
+flate2 = "1"
+hayro = "0.10"
+memchr = "2"
+unicode-normalization = "0.1"
+
+[lints]
+workspace = true
