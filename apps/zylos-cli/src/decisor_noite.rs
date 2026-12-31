@@ -134,16 +134,6 @@ pub async fn rodar(pasta: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Solta a trava na hora. Só fechar o arquivo não basta: um processo filho que está nascendo
-/// herda a cópia dele e segura a trava por mais um instante.
-struct Trava(fs::File);
-
-impl Drop for Trava {
-    fn drop(&mut self) {
-        let _ = self.0.unlock();
-    }
-}
-
 /// Uma noite inteira. Devolve o relatório, que também fica em `manha.md`.
 async fn noite(
     pasta: &Path,
@@ -157,10 +147,16 @@ async fn noite(
     fs::create_dir_all(pasta)?;
     // Duas noites ao mesmo tempo leriam os mesmos erros e trocariam a versão uma por cima da outra.
     let trava = fs::File::create(pasta.join("noite.trava"))?;
-    if trava.try_lock().is_err() {
-        bail!("já há uma noite do decisor rodando");
+    // Um programa que este processo acabou de abrir herda a trava por um instante, até trocar de
+    // imagem; por isso a segunda chance antes de dizer que há outra noite.
+    let mut tentativas = 0;
+    while trava.try_lock().is_err() {
+        tentativas += 1;
+        if tentativas > 20 {
+            bail!("já há uma noite do decisor rodando");
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
-    let _trava = Trava(trava);
     let caminho_estado = pasta.join("noite.json");
     let mut estado: Estado = if caminho_estado.exists() {
         serde_json::from_str(&ler(&caminho_estado)?).context("noite.json ilegível")?

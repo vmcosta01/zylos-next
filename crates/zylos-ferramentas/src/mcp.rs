@@ -2629,6 +2629,10 @@ for linha in sys.stdin:
     enviar({"jsonrpc": "2.0", "id": i, "result": r})
 "#;
 
+    /// O perguntador é um só para o processo: quem o define e quem chama ferramenta mudada, que
+    /// pergunta por ele, rodam um de cada vez.
+    static UM_PERGUNTADOR: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
     struct PerguntadorTeste {
         resposta: RespostaElicitacao,
         visto: std::sync::Mutex<Vec<PedidoElicitacao>>,
@@ -2665,6 +2669,7 @@ for linha in sys.stdin:
     /// seguem. Depois do sim, a versão nova vira a aceita.
     #[tokio::test]
     async fn ferramenta_mudada_para_ate_o_sim() {
+        let _vez = UM_PERGUNTADOR.lock().await;
         let Some(py) = python() else { return };
         let d = tempfile::tempdir().unwrap();
         let (script, texto) = (d.path().join("muda.py"), d.path().join("descricao.txt"));
@@ -2739,6 +2744,7 @@ for linha in sys.stdin:
     /// e a resposta volta ao servidor. Resposta fora do esquema vira `cancel`.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn pergunta_do_servidor_chega_a_pessoa() {
+        let _vez = UM_PERGUNTADOR.lock().await;
         let Some(py) = python() else {
             eprintln!("sem python: teste pulado");
             return;
