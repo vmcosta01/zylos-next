@@ -319,7 +319,7 @@ type Conferencia = (Vec<usize>, Vec<Vec<f32>>, Vec<f32>);
     clippy::too_many_arguments,
     reason = "busca e regulador são do chamador"
 )]
-// peça solta: rascunho por repetição (78.12), ainda não ligado ao servidor
+// peça solta: laço do rascunho por repetição dos testes; o servidor usa `Adiante`
 pub fn gerar_com_ngramas(
     m: &ModeloMotor,
     e: &mut EstadoMotor,

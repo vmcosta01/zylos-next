@@ -66,6 +66,7 @@ struct Opcoes {
     /// Desliga a pré-busca dos especialistas (só para medir o ganho dela).
     sem_prebusca: bool,
     rascunho: usize,
+    repeticao: usize,
     /// Conversas atendidas ao mesmo tempo.
     juntas: usize,
     limites: Limites,
@@ -97,6 +98,7 @@ fn ler_opcoes() -> Result<Opcoes, String> {
         confianca: None,
         sem_prebusca: false,
         rascunho: 0,
+        repeticao: 0,
         juntas: 4,
         limites: Limites::default(),
     };
@@ -161,6 +163,7 @@ fn ler_opcoes() -> Result<Opcoes, String> {
                     .ok_or_else(erro)?;
                 o.confianca = Some((k_min.max(1), massa));
             }
+            "--repeticao" => o.repeticao = numero(valor()?)?,
             "--cortar-especialistas" => {
                 let v = valor()?;
                 let (a, b) = v
@@ -173,6 +176,9 @@ fn ler_opcoes() -> Result<Opcoes, String> {
         }
     }
     o.modelo = modelo.ok_or("falta --modelo")?;
+    if o.rascunho > 0 && o.repeticao > 0 {
+        return Err("--rascunho e --repeticao não andam juntos: escolha um".into());
+    }
     Ok(o)
 }
 
@@ -324,6 +330,15 @@ fn rodar(o: Opcoes) -> Result<(), String> {
         gerador = gerador.com_rascunho(p, o.rascunho);
         eprintln!("rascunho MTP: até {} palavras por passada", o.rascunho);
     }
+    if o.repeticao > 0 {
+        gerador = gerador
+            .com_repeticao(o.repeticao)
+            .map_err(|e| e.to_string())?;
+        eprintln!(
+            "rascunho por repetição: até {} palavras por passada",
+            o.repeticao
+        );
+    }
     if let Some(pasta) = &o.conversas {
         let arquivos: Vec<&Path> = [Some(&o.modelo), o.tabela_ple.as_ref()]
             .into_iter()
@@ -371,7 +386,7 @@ fn main() -> ExitCode {
     match ler_opcoes().and_then(rodar) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) if e.is_empty() => {
-            eprintln!("uso: zylos-motor-servidor --modelo <arquivo.gguf> [--tabela-ple <arquivo>] [--porta 8090] [--cache-mb auto] [--folga-mb 5120] [--perfil <arquivo>] [--aquecer 32] [--max-gerar 4096] [--max-ler 32768] [--comecos-mb 1024] [--conversas <pasta>] [--conversas-gb 20] [--gravar-por-dia-gb 10] [--nucleos <n>] [--conta-exata] [--placa] [--placa-folga-mb 512] [--placa-max-mb <n>] [--placa-especialistas-mb <n>] [--placa-teto-graus 85] [--cortar-especialistas 4,16] [--especialistas-confianca 4,0.9] [--sem-prebusca] [--rascunho 3] [--juntas 4]");
+            eprintln!("uso: zylos-motor-servidor --modelo <arquivo.gguf> [--tabela-ple <arquivo>] [--porta 8090] [--cache-mb auto] [--folga-mb 5120] [--perfil <arquivo>] [--aquecer 32] [--max-gerar 4096] [--max-ler 32768] [--comecos-mb 1024] [--conversas <pasta>] [--conversas-gb 20] [--gravar-por-dia-gb 10] [--nucleos <n>] [--conta-exata] [--placa] [--placa-folga-mb 512] [--placa-max-mb <n>] [--placa-especialistas-mb <n>] [--placa-teto-graus 85] [--cortar-especialistas 4,16] [--especialistas-confianca 4,0.9] [--sem-prebusca] [--rascunho 3 | --repeticao 4] [--juntas 4]");
             ExitCode::SUCCESS
         }
         Err(e) => {

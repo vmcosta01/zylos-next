@@ -458,6 +458,39 @@ fn rascunho_mtp_nao_muda_os_logits_nem_o_que_fica_guardado() {
     assert_eq!(com.reaproveitadas(), sem.reaproveitadas());
 }
 
+/// Com o rascunho por repetição, o gerador devolve os mesmos logits num texto que se
+/// repete, e retoma igual a conversa fechada no meio das propostas.
+#[test]
+fn rascunho_por_repeticao_nao_muda_os_logits_nem_a_retomada() {
+    let (bytes, config, tok) = abrir();
+    let novo = || {
+        let mut leitor = Leitor::novo(Cursor::new(bytes.clone())).unwrap();
+        let modelo = montar(&mut leitor, &config).unwrap();
+        let ple = FontePle::Constante(vec![0.25f32; config.ple_dim]);
+        GeradorTronco::novo(modelo, ple, usize::MAX).unwrap()
+    };
+    let (mut com, mut sem) = (novo().com_repeticao(4).unwrap(), novo());
+    let refrao = tok.codificar("um dois tres quatro ", false).unwrap();
+    let mut conversa = refrao.repeat(3);
+    let a = com.comecar(Some("ana"), &conversa).unwrap();
+    assert_eq!(a, sem.comecar(Some("ana"), &conversa).unwrap());
+    // Copia o refrão, erra uma palavra no meio e volta a copiar.
+    for i in 0..2 * refrao.len() + 1 {
+        let palavra = refrao[(i + usize::from(i == refrao.len())) % refrao.len()];
+        conversa.push(palavra);
+        let a = com.avancar(palavra).unwrap();
+        assert_eq!(a, sem.avancar(palavra).unwrap(), "palavra {i}");
+    }
+    let (propostas, aceitas) = com.rascunho();
+    assert!(aceitas > 0 && aceitas <= propostas);
+    com.terminar("ana", None);
+    sem.terminar("ana", None);
+    conversa.extend(tok.codificar("E agora?", false).unwrap());
+    let a = com.comecar(Some("ana"), &conversa).unwrap();
+    assert_eq!(a, sem.comecar(Some("ana"), &conversa).unwrap());
+    assert_eq!(com.reaproveitadas(), sem.reaproveitadas());
+}
+
 /// Pedidos ao mesmo tempo, mais que as vagas, recebem a mesma resposta que cada um teria
 /// sozinho, com as mesmas probabilidades.
 #[test]

@@ -75,6 +75,7 @@ cargo run --release -p zylos-motor --bin zylos-motor-servidor -- --modelo <arqui
 | `--placa`, `--placa-folga-mb`, `--placa-max-mb` | Usa a placa NVIDIA, com a folga e o teto dados. Pede o motor compilado com `--features cuda`. | desligada; 512; sem teto |
 | `--placa-especialistas-mb` | Sobe para a placa os especialistas mais usados do perfil, até este tamanho. Pede `--placa` e `--perfil`. | nenhum |
 | `--rascunho` | Palpites adiantados por palavra. | 0 |
+| `--repeticao` | Palpites por passada tirados do próprio texto, quando ele se repete. Desliga sozinho quando não compensa. Não anda junto com `--rascunho`. | 0 |
 
 | Rota | Para que serve |
 |---|---|

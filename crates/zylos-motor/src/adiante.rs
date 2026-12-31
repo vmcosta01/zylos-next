@@ -1,22 +1,25 @@
-//! Rascunho MTP para quem gera uma palavra por vez, como o servidor (68.8).
+//! Rascunho para quem gera uma palavra por vez, como o servidor (68.8).
 //!
-//! A cada palavra `t` dada pelo amostrador, a camada MTP propõe as `k`
-//! seguintes, e uma passada em lote ([`lote::passo_lote_com`]) lê `t` e as
+//! A cada palavra `t` dada pelo amostrador, o rascunho propõe as seguintes
+//! (pela camada MTP ou pela repetição do próprio texto, item 78.12 do
+//! plano), e uma passada em lote ([`lote::passo_lote_com`]) lê `t` e as
 //! propostas de uma vez. Os logits de cada posição ficam guardados: se o
-//! amostrador escolher em seguida a palavra proposta, os logits dela já estão
-//! prontos e nenhuma conta é feita. Na primeira palavra diferente,
+//! amostrador escolher em seguida a palavra proposta, os logits dela já
+//! estão prontos e nenhuma conta é feita. Na primeira palavra diferente,
 //! [`lote::aceitar`] deixa o estado só com as palavras confirmadas. Os logits
 //! devolvidos são sempre os da passada exata, para qualquer amostrador.
 //!
-//! O cache da camada MTP começa vazio a cada conversa (a leitura do pedido não
-//! passa por ela): as propostas das primeiras palavras saem piores, mas nunca
-//! mudam o resultado.
+//! O cache da camada MTP começa vazio a cada conversa (a leitura do pedido
+//! não passa por ela): as propostas das primeiras palavras saem piores, mas
+//! nunca mudam o resultado.
 
 use std::collections::VecDeque;
 
 use crate::especular::{maior, passo_mtp_com, EstadoMtpMotor, PesosMtpMotor};
+use crate::leitura;
 use crate::lote::{self, Desfazer};
 use crate::passada::ErroPassada;
+use crate::rascunho::{BuscaNgrama, Regulador};
 use crate::tronco::{EstadoMotor, ModeloMotor, SaidaMotor};
 
 /// Passada em lote ainda aberta: as propostas que o amostrador pode confirmar.
@@ -24,17 +27,38 @@ struct Aberto {
     desfazer: Desfazer,
     /// Palavras do lote já confirmadas (a primeira, dada, conta).
     confirmadas: usize,
+    /// Propostas feitas neste lote, para o regulador da repetição.
+    propostas: usize,
     /// Propostas ainda não confirmadas, com a saída do tronco de cada uma.
     pendentes: VecDeque<(u32, SaidaMotor)>,
 }
 
-/// Rascunho MTP sobre o estado de um gerador. Veja o módulo.
-pub struct Adiante {
+/// De onde saem as propostas do rascunho.
+enum Fonte {
+    Mtp(Box<FonteMtp>),
+    Repeticao(FonteRepeticao),
+}
+
+/// Propostas pela camada MTP.
+struct FonteMtp {
     pesos: PesosMtpMotor,
     mtp: EstadoMtpMotor,
     k: usize,
     /// Fluxos do tronco na última posição confirmada.
     h_ant: Option<Vec<f32>>,
+}
+
+/// Propostas pela repetição do próprio texto.
+struct FonteRepeticao {
+    busca: BuscaNgrama,
+    regulador: Regulador,
+    /// O regulador como recebido, para voltar a ele a cada conversa.
+    molde: Regulador,
+}
+
+/// Rascunho sobre o estado de um gerador. Veja o módulo.
+pub struct Adiante {
+    fonte: Fonte,
     aberto: Option<Aberto>,
     propostas: u64,
     aceitas: u64,
@@ -45,10 +69,27 @@ impl Adiante {
     pub fn novo(pesos: PesosMtpMotor, k: usize) -> Self {
         let mtp = EstadoMtpMotor::novo(&pesos);
         Self {
-            pesos,
-            mtp,
-            k,
-            h_ant: None,
+            fonte: Fonte::Mtp(Box::new(FonteMtp {
+                pesos,
+                mtp,
+                k,
+                h_ant: None,
+            })),
+            aberto: None,
+            propostas: 0,
+            aceitas: 0,
+        }
+    }
+
+    /// Rascunho pela repetição do próprio texto: a busca propõe o que já
+    /// apareceu antes, e o regulador desliga quando as propostas erram.
+    pub fn por_repeticao(busca: BuscaNgrama, regulador: Regulador) -> Self {
+        Self {
+            fonte: Fonte::Repeticao(FonteRepeticao {
+                molde: regulador.clone(),
+                regulador,
+                busca,
+            }),
             aberto: None,
             propostas: 0,
             aceitas: 0,
@@ -60,8 +101,15 @@ impl Adiante {
     /// eles, a primeira palavra gerada sai sem rascunho. O estado do tronco
     /// deve estar fechado (veja [`Self::fechar`]).
     pub fn comecar(&mut self, h_ultimo: Option<Vec<f32>>) {
-        self.mtp.zerar();
-        self.h_ant = h_ultimo;
+        match &mut self.fonte {
+            Fonte::Mtp(f) => {
+                f.mtp.zerar();
+                f.h_ant = h_ultimo;
+            }
+            Fonte::Repeticao(f) => {
+                f.regulador = f.molde.clone();
+            }
+        }
         self.aberto = None;
         self.propostas = 0;
         self.aceitas = 0;
@@ -122,50 +170,79 @@ impl Adiante {
                 self.aceitas += 1;
                 // A posição anterior agora é certa: refaz a entrada MTP dela
                 // com os fluxos verdadeiros.
-                if let Some(h) = &self.h_ant {
-                    passo_mtp_com(
-                        m,
-                        &self.pesos,
-                        &mut self.mtp,
-                        token as usize,
-                        h,
-                        pos - 1,
-                        false,
-                        tarefas,
-                    )?;
+                if let Fonte::Mtp(f) = &mut self.fonte {
+                    if let Some(h) = &f.h_ant {
+                        passo_mtp_com(
+                            m,
+                            &f.pesos,
+                            &mut f.mtp,
+                            token as usize,
+                            h,
+                            pos - 1,
+                            false,
+                            tarefas,
+                        )?;
+                    }
+                    f.h_ant = Some(saida.h_nextn);
                 }
-                self.h_ant = Some(saida.h_nextn);
                 if a.pendentes.is_empty() {
+                    if let Fonte::Repeticao(f) = &mut self.fonte {
+                        f.regulador.registrar(a.propostas, a.confirmadas - 1);
+                    }
                     self.fechar(m, e)?;
                 }
                 return Ok(saida.logits);
             }
         }
         // Palavra nova: volta o estado ao confirmado e lê de novo.
+        if let (Fonte::Repeticao(f), Some(a)) = (&mut self.fonte, &self.aberto) {
+            f.regulador.registrar(a.propostas, a.confirmadas - 1);
+        }
         self.fechar(m, e)?;
         let mut lote_tokens: Vec<u32> = vec![token];
-        if let (Some(h), true) = (self.h_ant.clone(), self.k > 0 && pos > 0) {
-            // Entrada exata da posição anterior, depois as propostas
-            // encadeadas, que saem do cache logo em seguida.
-            let base = self.mtp.posicoes();
-            let (mut tok, mut h) = (token as usize, h);
-            for j in 0..self.k {
-                let s = passo_mtp_com(
-                    m,
-                    &self.pesos,
-                    &mut self.mtp,
-                    tok,
-                    &h,
-                    pos - 1 + j,
-                    true,
-                    tarefas,
-                )?;
-                tok = maior(s.logits.as_deref().unwrap_or_default());
-                lote_tokens.push(u32::try_from(tok).unwrap_or(u32::MAX));
-                h = s.h_nextn;
+        match &mut self.fonte {
+            Fonte::Mtp(f) => {
+                if let (Some(h), true) = (f.h_ant.clone(), f.k > 0 && pos > 0) {
+                    // Entrada exata da posição anterior, depois as propostas
+                    // encadeadas, que saem do cache logo em seguida.
+                    let base = f.mtp.posicoes();
+                    let (mut tok, mut h) = (token as usize, h);
+                    for j in 0..f.k {
+                        let s = passo_mtp_com(
+                            m,
+                            &f.pesos,
+                            &mut f.mtp,
+                            tok,
+                            &h,
+                            pos - 1 + j,
+                            true,
+                            tarefas,
+                        )?;
+                        tok = maior(s.logits.as_deref().unwrap_or_default());
+                        lote_tokens.push(u32::try_from(tok).unwrap_or(u32::MAX));
+                        h = s.h_nextn;
+                    }
+                    f.mtp.cortar(base + 1);
+                    self.propostas += f.k as u64;
+                }
             }
-            self.mtp.cortar(base + 1);
-            self.propostas += self.k as u64;
+            Fonte::Repeticao(f) => {
+                if f.regulador.ligado() || f.regulador.sondar() {
+                    let propostas = f.busca.propor(tokens);
+                    self.propostas += propostas.len() as u64;
+                    lote_tokens.extend(propostas);
+                }
+            }
+        }
+        if lote_tokens.len() == 1 {
+            // Sem propostas, nada a desfazer: a escrita comum não copia o estado a cada
+            // palavra e deixa o GDN na placa.
+            let emb = ple(tokens, pos)?;
+            let fim = leitura::escrever(m, e, token as usize, pos, emb.as_deref(), tarefas)?;
+            if let Fonte::Mtp(f) = &mut self.fonte {
+                f.h_ant = Some(fim.h_nextn);
+            }
+            return Ok(fim.logits);
         }
         let mut com_propostas = tokens.to_vec();
         com_propostas.extend_from_slice(&lote_tokens[1..]);
@@ -182,15 +259,15 @@ impl Adiante {
         })?;
         let pendentes: VecDeque<(u32, SaidaMotor)> =
             lote_tokens[1..].iter().copied().zip(saidas).collect();
-        self.h_ant = Some(primeira.h_nextn);
+        if let Fonte::Mtp(f) = &mut self.fonte {
+            f.h_ant = Some(primeira.h_nextn);
+        }
         self.aberto = Some(Aberto {
             desfazer,
             confirmadas: 1,
+            propostas: pendentes.len(),
             pendentes,
         });
-        if self.aberto.as_ref().is_some_and(|a| a.pendentes.is_empty()) {
-            self.fechar(m, e)?;
-        }
         Ok(primeira.logits)
     }
 }
@@ -271,5 +348,88 @@ mod testes {
                 assert!(aceitas > 0, "k = {k}: nenhuma proposta foi usada");
             }
         }
+    }
+
+    #[test]
+    fn repeticao_da_os_mesmos_logits_e_acerta_texto_repetido() {
+        let mut g = miniatura_teste();
+        quantizar(&mut g);
+        let m = do_gabarito(&g);
+        let ple = ple_emb_fixo();
+        let ple_de = |_: &[u32], _: usize| Ok::<_, ErroPassada>(Some(ple.clone()));
+        for k in [1usize, 4] {
+            let prompt = [3u32, 17, 5, 3, 17, 5, 3, 17];
+            // Referência: uma palavra por vez.
+            let mut e_ref = EstadoMotor::novo(&m);
+            let mut ultimo = Vec::new();
+            for (pos, &t) in prompt.iter().enumerate() {
+                ultimo = passo(&m, &mut e_ref, t as usize, pos, Some(&ple))
+                    .unwrap()
+                    .logits;
+            }
+            // Com rascunho: lê o pedido igual e gera pelo Adiante.
+            let mut e = EstadoMotor::novo(&m);
+            for (pos, &t) in prompt.iter().enumerate() {
+                passo(&m, &mut e, t as usize, pos, Some(&ple)).unwrap();
+            }
+            let mut ad = Adiante::por_repeticao(
+                BuscaNgrama::nova(1, 3, k).unwrap(),
+                Regulador::novo(8, 0.5).unwrap(),
+            );
+            ad.comecar(None);
+            let (mut tokens, mut ultimo_ad) = (prompt.to_vec(), ultimo.clone());
+            for i in 0..10 {
+                let abertas = ad.propostas_abertas();
+                let t = amostrar(&ultimo, i, &abertas);
+                assert_eq!(t, amostrar(&ultimo_ad, i, &abertas));
+                let pos = tokens.len();
+                tokens.push(t);
+                ultimo = passo(&m, &mut e_ref, t as usize, pos, Some(&ple))
+                    .unwrap()
+                    .logits;
+                ultimo_ad = ad.avancar(&m, &mut e, &tokens, 1 + i % 4, ple_de).unwrap();
+                assert_eq!(bits(&ultimo), bits(&ultimo_ad), "k = {k}, palavra {i}");
+            }
+            ad.fechar(&m, &mut e).unwrap();
+            for (a, b) in e.kv.iter().zip(e_ref.kv.iter()) {
+                match (a, b) {
+                    (Some(a), Some(b)) => assert_eq!(a.posicoes(), b.posicoes(), "k = {k}"),
+                    (None, None) => {}
+                    _ => panic!("camadas diferentes"),
+                }
+            }
+            let (propostas, aceitas) = ad.contas();
+            assert!(aceitas > 0 && aceitas <= propostas, "k = {k}");
+        }
+    }
+
+    #[test]
+    fn repeticao_desliga_quando_erra() {
+        let mut g = miniatura_teste();
+        quantizar(&mut g);
+        let m = do_gabarito(&g);
+        let ple = ple_emb_fixo();
+        let ple_de = |_: &[u32], _: usize| Ok::<_, ErroPassada>(Some(ple.clone()));
+        let mut e = EstadoMotor::novo(&m);
+        let mut ad = Adiante::por_repeticao(
+            BuscaNgrama::nova(1, 3, 4).unwrap(),
+            Regulador::novo(8, 0.5).unwrap(),
+        );
+        ad.comecar(None);
+        let mut tokens = vec![3u32, 17, 5, 3, 17, 5, 3, 17];
+        for (pos, &t) in tokens.iter().enumerate() {
+            passo(&m, &mut e, t as usize, pos, Some(&ple)).unwrap();
+        }
+        for i in 0..40 {
+            let abertas = ad.propostas_abertas();
+            let t = match abertas.first() {
+                Some(&p) => (p + 1) % 32,
+                None => (i % 3) as u32,
+            };
+            tokens.push(t);
+            ad.avancar(&m, &mut e, &tokens, 1, ple_de).unwrap();
+        }
+        let (propostas, _) = ad.contas();
+        assert!(propostas < 40, "propostas = {propostas}");
     }
 }

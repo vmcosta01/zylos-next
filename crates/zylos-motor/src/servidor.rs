@@ -15,6 +15,7 @@ use crate::guarda::Guarda;
 use crate::leitura::{self, Opcoes};
 use crate::passada::ErroPassada;
 use crate::prefixo::{CachePrefixo, Fim, Leitura, ESPACO_PADRAO, PASSO_PADRAO};
+use crate::rascunho::{BuscaNgrama, Regulador};
 use crate::tabela_ple::TabelaPle;
 use crate::tokenizador::Tokenizador;
 use crate::tronco::{EstadoMotor, ModeloMotor};
@@ -171,7 +172,8 @@ pub struct GeradorTronco {
     comecos: CachePrefixo,
     guarda: Option<Guarda>,
     opcoes: Opcoes,
-    /// Rascunho MTP (desligado sem [`GeradorTronco::com_rascunho`]).
+    /// Rascunho MTP ou por repetição (desligado sem [`GeradorTronco::com_rascunho`]
+    /// ou [`GeradorTronco::com_repeticao`]).
     adiante: Option<Adiante>,
 }
 
@@ -202,6 +204,18 @@ impl GeradorTronco {
     pub fn com_rascunho(mut self, pesos: PesosMtpMotor, k: usize) -> Self {
         self.adiante = Some(Adiante::novo(pesos, k));
         self
+    }
+
+    /// Liga o rascunho tirado do próprio texto repetido, com até `k` palavras por
+    /// passada (78.12). As respostas não mudam, e ele se desliga quando não compensa.
+    /// Troca o rascunho MTP, se havia um.
+    pub fn com_repeticao(mut self, k: usize) -> Result<Self, ErroServidor> {
+        let erro = |e| ErroServidor::Motor(format!("rascunho por repetição: {e}"));
+        let busca = BuscaNgrama::nova(2, 4, k).map_err(erro)?;
+        // Conferir uma palavra a mais custou de 34% a 40% de uma passada (nuvem, 29/12).
+        let regulador = Regulador::novo(16, 0.4).map_err(erro)?;
+        self.adiante = Some(Adiante::por_repeticao(busca, regulador));
+        Ok(self)
     }
 
     /// Atende até `n` conversas ao mesmo tempo, escrevendo uma palavra de cada por
