@@ -63,7 +63,7 @@ curl http://127.0.0.1:3000/api/v1/health
 Antes de religar, veja o que causou a parada:
 
 - Se foi conteúdo sensível: verifique que o que estava na tela era o que você queria compartilhar com o relay (o relay mostra a tela inteira).
-- Se foi entrada remota indesejada: o injetor de mouse/teclado fica atrás da feature `input-injection` no `apps/zylos-gateway/Cargo.toml` e é desligado por padrão — confira que a compilação não a ligou.
+- Se foi entrada remota indesejada: o injetor de mouse/teclado só age pelo cockpit com `ZYLOS_COMPUTER_VIEW_INPUT` ligada, e pelo celular com a permissão "ver e mexer" dada na tela Celular do PC — confira as duas.
 - Se foi latência ou travamento: anote o horário; se voltar a acontecer, registre um caso de regressão (crate `crates/zylos-regressao`).
 
 **Output esperado:** você consegue dizer em uma frase o motivo da parada (vai no registro do fim).
@@ -123,7 +123,7 @@ Anote no seu caderno de manutenção (não existe ainda um log de incidentes ded
 - `apps/zylos-gateway/src/computer_view_api.rs` — rotas REST do computer view no gateway.
 - `apps/zylos-gateway/src/lib.rs` — rota do WebSocket `/ws/computer-view/:session_id` e montagem do roteador.
 - `crates/zylos-computer-view` — gerenciamento das sessões de visualização remota.
-- `apps/zylos-gateway/src/relay_api.rs` e `apps/zylos-gateway/src/remote_input.rs` — relay e entrada remota (feature `input-injection`, desligada por padrão).
+- `apps/zylos-gateway/src/relay_api.rs` e `apps/zylos-gateway/src/remote_input.rs` — relay e entrada remota (desligada por variável) e `celular/tela.rs` (tela do PC no celular).
 - `apps/zylos-cockpit/src/components/phone_relay_panel.rs` — painel do relay no cockpit.
 - `apps/zylos-daemon` — supervisor que mantém o gateway vivo e reinicia após queda.
 - `scripts/zylos-start.sh`, `scripts/zylos-stop.sh` — scripts de religar/parar do repositório.

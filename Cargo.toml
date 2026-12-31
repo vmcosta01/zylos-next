@@ -35,6 +35,7 @@ members = [
     "crates/zylos-cerebro",
     "crates/zylos-channels",
     "crates/zylos-celular-canal",
+    "crates/zylos-tela",
     "crates/zylos-celular-tunel",
     "crates/zylos-cli-skill-gen",
     "crates/zylos-computer-view",

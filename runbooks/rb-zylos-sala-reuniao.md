@@ -145,7 +145,7 @@ Um membro poderia forjar quadros em nome de outro.
 Contra troca do pacote de chaves, todos comparam o `codigo_de_seguranca` em voz alta.
 
 O controle remoto é desligado por padrão.
-Ele precisa de `ZYLOS_SALA_CONTROLE=1` e do gateway com `--features input-injection`.
+Ele precisa de `ZYLOS_SALA_CONTROLE=1` e do gateway com a feature `input-injection`, que vem ligada.
 O dono aprova por até 30 minutos. O padrão é 5 minutos.
 Mexer no mouse devolve o controle ao dono na hora.
 

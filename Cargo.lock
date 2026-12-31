@@ -481,6 +481,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bc62ac97cc33321f50863d514c3bc38a453947a8f9e781137e47c7401020aed"
 
 [[package]]
+name = "arboard"
+version = "3.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "aeb9553e62312c8756a5979254fc6d7da8bbeb5986a1e17037fab932f7037917"
+dependencies = [
+ "clipboard-win",
+ "log",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "parking_lot",
+ "percent-encoding",
+ "windows-sys 0.61.2",
+ "x11rb",
+]
+
+[[package]]
 name = "arc-swap"
 version = "1.9.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1942,6 +1959,15 @@ name = "clap_lex"
 version = "1.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1c133bc6a41be0d194c306b5506d15e6feeea7b1d6604bd3f8310dfb2ca96486"
+
+[[package]]
+name = "clipboard-win"
+version = "5.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6972a9d60fcd316c19fb3fd476a164a844692b6941f705552e4787a66217f44c"
+dependencies = [
+ "error-code",
+]
 
 [[package]]
 name = "cmake"
@@ -3864,6 +3890,12 @@ dependencies = [
  "libc",
  "windows-sys 0.61.2",
 ]
+
+[[package]]
+name = "error-code"
+version = "3.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "95ed5e28ad74ffc073f621053b6e5e3e71a105add6990d4a060a455a52a53057"
 
 [[package]]
 name = "esaxx-rs"
@@ -8579,6 +8611,7 @@ dependencies = [
  "block2 0.6.2",
  "objc2 0.6.5",
  "objc2-core-foundation",
+ "objc2-core-graphics",
  "objc2-foundation 0.3.2",
  "objc2-quartz-core 0.3.2",
 ]
@@ -18481,6 +18514,8 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-barcode-scanner",
  "tauri-plugin-biometric",
+ "tauri-plugin-dialog",
+ "tauri-plugin-fs",
  "tauri-plugin-zylos-celular",
  "tracing",
  "tracing-subscriber",
@@ -18510,6 +18545,7 @@ dependencies = [
  "zylos-gateway",
  "zylos-live-comm",
  "zylos-skills",
+ "zylos-tela",
 ]
 
 [[package]]
@@ -18691,6 +18727,7 @@ dependencies = [
  "yrs",
  "zylos-contrato",
  "zylos-sala-cripto",
+ "zylos-tela",
  "zylos-telas",
 ]
 
@@ -19235,6 +19272,7 @@ name = "zylos-gateway"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "arboard",
  "async-stream",
  "async-trait",
  "axum 0.7.9",
@@ -19342,6 +19380,7 @@ dependencies = [
  "zylos-sentinel",
  "zylos-skills",
  "zylos-swarm-orchestrator",
+ "zylos-tela",
  "zylos-telas",
  "zylos-vault",
  "zylos-verification",
@@ -20180,6 +20219,15 @@ dependencies = [
  "tokio",
  "uuid",
  "zylos-migracoes",
+]
+
+[[package]]
+name = "zylos-tela"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "serde_json",
+ "windows 0.61.3",
 ]
 
 [[package]]

@@ -1,3 +1,4 @@
+pub mod arquivos;
 pub mod canal;
 pub mod cofre;
 pub mod espera;

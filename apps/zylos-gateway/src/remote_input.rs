@@ -88,9 +88,33 @@ pub fn pode_injetar(c: Option<&zylos_auth::Claims>) -> bool {
 pub trait InjetorEntrada: Send + Sync {
     fn clique(&self, x: i32, y: i32, botao: &str) -> Result<(), String>;
     fn tecla(&self, tecla: &str, apertada: bool) -> Result<(), String>;
+    /// Move o mouse para o ponto da imagem capturada (pixels físicos).
+    fn mover(&self, x: i32, y: i32) -> Result<(), String> {
+        let _ = (x, y);
+        Err("não suportado".into())
+    }
+    /// Pressiona ou solta um botão do mouse.
+    fn botao(&self, botao: &str, apertado: bool) -> Result<(), String> {
+        let _ = (botao, apertado);
+        Err("não suportado".into())
+    }
+    /// Rola `passos` (positivo = para cima).
+    fn rolar(&self, passos: i32) -> Result<(), String> {
+        let _ = passos;
+        Err("não suportado".into())
+    }
+    /// Digita o texto.
+    fn texto(&self, texto: &str) -> Result<(), String> {
+        let _ = texto;
+        Err("não suportado".into())
+    }
     /// Onde o mouse está agora (coordenadas do sistema), se o injetor sabe ler. A sala usa
     /// para notar que o dono mexeu no mouse (F49.15).
     fn posicao(&self) -> Option<(i32, i32)> {
+        None
+    }
+    /// Onde o mouse está, de 0 a 1 na tela principal; fora dela ou sem leitura, `None`.
+    fn posicao_na_tela(&self) -> Option<(f64, f64)> {
         None
     }
 }
@@ -198,7 +222,7 @@ struct Estado {
 }
 
 /// `true` se apertar `tecla` agora, com `apertadas` já seguradas, abriria um atalho do sistema.
-fn forma_atalho_bloqueado(apertadas: &[String], tecla: &str) -> bool {
+pub(crate) fn atalho_bloqueado(apertadas: &[String], tecla: &str) -> bool {
     let tem = |t: &str| apertadas.iter().any(|a| a == t);
     match tecla {
         "Escape" => tem("Control") || tem("Alt"),
@@ -323,7 +347,7 @@ impl Entrada {
         }
         self.tomar_a_vez(session_id, usuario)?;
         let mut st = self.estado();
-        if apertada && forma_atalho_bloqueado(&st.apertadas, tecla) {
+        if apertada && atalho_bloqueado(&st.apertadas, tecla) {
             return Err(Recusa::AtalhoBloqueado);
         }
         self.injetor.tecla(tecla, apertada).map_err(Recusa::Falha)?;
@@ -421,6 +445,27 @@ pub struct InjetorReal {
     enigo: std::sync::Mutex<enigo::Enigo>,
 }
 
+/// Botão do enigo para o nome do contrato.
+#[cfg(feature = "input-injection")]
+fn botao_enigo(botao: &str) -> enigo::Button {
+    use enigo::Button;
+    match botao {
+        "right" => Button::Right,
+        "middle" => Button::Middle,
+        _ => Button::Left,
+    }
+}
+
+/// Converte o ponto da imagem capturada para o espaço do sistema, medindo a tela agora.
+#[cfg(feature = "input-injection")]
+fn ponto_do_sistema(e: &enigo::Enigo, x: i32, y: i32) -> Result<(i32, i32), String> {
+    let captura = zylos_computer_view::session::tamanho_do_monitor_primario()?;
+    use enigo::Mouse as _;
+    let sistema = e.main_display().map_err(|e| e.to_string())?;
+    escalar_para_o_sistema((x, y), captura, sistema)
+        .ok_or_else(|| "não consegui medir a tela para posicionar o mouse".to_string())
+}
+
 #[cfg(feature = "input-injection")]
 impl InjetorReal {
     pub fn novo() -> Result<Self, String> {
@@ -434,12 +479,7 @@ impl InjetorReal {
 #[cfg(feature = "input-injection")]
 impl InjetorEntrada for InjetorReal {
     fn clique(&self, x: i32, y: i32, botao: &str) -> Result<(), String> {
-        use enigo::{Button, Coordinate, Direction, Mouse};
-        let b = match botao {
-            "right" => Button::Right,
-            "middle" => Button::Middle,
-            _ => Button::Left,
-        };
+        use enigo::{Coordinate, Direction, Mouse};
         let mut e = self
             .enigo
             .lock()
@@ -448,13 +488,55 @@ impl InjetorEntrada for InjetorReal {
         // (que difere com escala de DPI). Medido a cada clique: a resolução pode mudar.
         // ATALHO: enumera os monitores a cada clique (cliques humanos, no máximo 60/s); se pesar,
         // guardar o tamanho e refazer só quando o `main_display` mudar.
-        let captura = zylos_computer_view::session::tamanho_do_monitor_primario()?;
-        let sistema = e.main_display().map_err(|e| e.to_string())?;
-        let (x, y) = escalar_para_o_sistema((x, y), captura, sistema)
-            .ok_or_else(|| "não consegui medir a tela para posicionar o clique".to_string())?;
+        let (x, y) = ponto_do_sistema(&e, x, y)?;
         e.move_mouse(x, y, Coordinate::Abs)
             .map_err(|e| e.to_string())?;
-        e.button(b, Direction::Click).map_err(|e| e.to_string())
+        e.button(botao_enigo(botao), Direction::Click)
+            .map_err(|e| e.to_string())
+    }
+
+    fn mover(&self, x: i32, y: i32) -> Result<(), String> {
+        use enigo::{Coordinate, Mouse};
+        let mut e = self
+            .enigo
+            .lock()
+            .map_err(|_| "injetor travado".to_string())?;
+        let (x, y) = ponto_do_sistema(&e, x, y)?;
+        e.move_mouse(x, y, Coordinate::Abs)
+            .map_err(|e| e.to_string())
+    }
+
+    fn botao(&self, botao: &str, apertado: bool) -> Result<(), String> {
+        use enigo::{Direction, Mouse};
+        let dir = if apertado {
+            Direction::Press
+        } else {
+            Direction::Release
+        };
+        let mut e = self
+            .enigo
+            .lock()
+            .map_err(|_| "injetor travado".to_string())?;
+        e.button(botao_enigo(botao), dir).map_err(|e| e.to_string())
+    }
+
+    fn rolar(&self, passos: i32) -> Result<(), String> {
+        use enigo::{Axis, Mouse};
+        let mut e = self
+            .enigo
+            .lock()
+            .map_err(|_| "injetor travado".to_string())?;
+        // O enigo rola para baixo com valor positivo; o contrato é o contrário.
+        e.scroll(-passos, Axis::Vertical).map_err(|e| e.to_string())
+    }
+
+    fn texto(&self, texto: &str) -> Result<(), String> {
+        use enigo::Keyboard;
+        let mut e = self
+            .enigo
+            .lock()
+            .map_err(|_| "injetor travado".to_string())?;
+        e.text(texto).map_err(|e| e.to_string())
     }
 
     fn tecla(&self, tecla: &str, apertada: bool) -> Result<(), String> {
@@ -476,6 +558,7 @@ impl InjetorEntrada for InjetorReal {
             "Shift" => Key::Shift,
             "Control" => Key::Control,
             "Alt" => Key::Alt,
+            "Meta" => Key::Meta,
             c => Key::Unicode(c.chars().next().ok_or("tecla vazia")?),
         };
         let dir = if apertada {
@@ -493,6 +576,14 @@ impl InjetorEntrada for InjetorReal {
     fn posicao(&self) -> Option<(i32, i32)> {
         use enigo::Mouse;
         self.enigo.lock().ok()?.location().ok()
+    }
+
+    fn posicao_na_tela(&self) -> Option<(f64, f64)> {
+        use enigo::Mouse;
+        let e = self.enigo.lock().ok()?;
+        let ((x, y), (l, a)) = (e.location().ok()?, e.main_display().ok()?);
+        ((0..l).contains(&x) && (0..a).contains(&y))
+            .then(|| (f64::from(x) / f64::from(l), f64::from(y) / f64::from(a)))
     }
 }
 

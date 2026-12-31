@@ -214,7 +214,11 @@ fn acompanhar_vinculo() -> (
 #[component]
 pub fn PartidaCelular(children: ChildrenFn) -> impl IntoView {
     if !no_celular() {
-        return children().into_any();
+        return view! {
+            <super::aviso_tela_celular::AvisoTelaCelular />
+            {children()}
+        }
+        .into_any();
     }
     tirar_splash();
 
