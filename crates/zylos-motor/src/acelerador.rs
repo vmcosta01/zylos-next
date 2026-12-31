@@ -75,6 +75,11 @@ pub trait Placa: Send + Sync {
     /// Sobe `quantos` especialistas, descritos por `partes` (índice e as
     /// três matrizes: porta, cima e baixo). Devolve `Err` se a placa não
     /// tem conta para isso.
+    /// Só para medida: deixa a placa ocupada por ~`micros` microssegundos,
+    /// sem conta nenhuma. O padrão não faz nada.
+    fn ocupar(&self, _micros: u64) -> Result<(), ErroPlaca> {
+        Ok(())
+    }
     fn subir_especialistas(
         &self,
         quantos: usize,
@@ -637,6 +642,32 @@ pub(crate) fn tentar_juntas(contas: &[(&MatrizBlocos, &[&[f32]])]) -> Option<Vec
         (Arc::clone(&r.placa), na)
     };
     contar(1, || placa.matmat_juntas(&na_placa).ok())
+}
+
+static OCUPAR_US: AtomicU64 = AtomicU64::new(0);
+
+/// Só para medida (`--placa-ocupar-us`): enquanto a CPU calcula os
+/// especialistas de uma camada sem nenhum deles na placa, a placa fica
+/// ocupada por `micros` microssegundos, para ver se o ritmo dela muda o
+/// tempo das outras partes. 0 desliga (o padrão).
+pub fn manter_ocupada(micros: u64) {
+    OCUPAR_US.store(micros, Ordering::Relaxed);
+}
+
+/// Com [`manter_ocupada`] ligado e a placa instalada, manda a placa girar
+/// na linha dela, sem esperar. Não muda nenhuma conta.
+pub(crate) fn ocupar_se_pedido() {
+    let micros = OCUPAR_US.load(Ordering::Relaxed);
+    if micros == 0 {
+        return;
+    }
+    let Some(placa) = ler_registro().as_ref().map(|r| Arc::clone(&r.placa)) else {
+        return;
+    };
+    // Sem esperar a resposta: a CPU segue com os especialistas.
+    drop(na_linha_da_placa(move || {
+        let _ = placa.ocupar(micros);
+    }));
 }
 
 /// Trabalho para a linha fixa da placa.

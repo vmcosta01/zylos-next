@@ -9,6 +9,8 @@
 //   moe_ativar  grid ceil(n/128), block 128: a = silu(g) * u
 //   baixo·a -> y (matvec)
 //   moe_somar   grid ceil(n/128), block 128: acc += peso * y
+//
+// moe_ocupar (grid 1, block 1) só existe na placa: não há conta a emular.
 
 #ifdef ZYLOS_EMULA
 #include <math.h>
@@ -35,6 +37,15 @@ DISPOSITIVO void corpo_moe_somar(int bloco, int thread, float* acc, const float*
 }
 
 #ifndef ZYLOS_EMULA
+// Só para medida: um fio gira por `ciclos` do relógio da placa, para ela
+// não baixar o ritmo enquanto a CPU calcula (--placa-ocupar-us).
+extern "C" __global__ void moe_ocupar(long long ciclos)
+{
+    long long inicio = clock64();
+    while (clock64() - inicio < ciclos) {
+    }
+}
+
 extern "C" __global__ void moe_ativar(const float* g, const float* u, float* a, int n)
 {
     corpo_moe_ativar(blockIdx.x, threadIdx.x, g, u, a, n);

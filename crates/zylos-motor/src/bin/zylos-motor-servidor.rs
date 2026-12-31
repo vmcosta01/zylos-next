@@ -58,6 +58,8 @@ struct Opcoes {
     placa_max_mb: Option<usize>,
     /// Especialistas mais usados (pelo perfil) fixos na placa, em MB (0: não).
     placa_especialistas_mb: usize,
+    /// Só para medida: placa ocupada por N µs por camada sem especialista nela.
+    placa_ocupar_us: u64,
     cortar: Option<(usize, usize)>,
     rascunho: usize,
     /// Conversas atendidas ao mesmo tempo.
@@ -86,6 +88,7 @@ fn ler_opcoes() -> Result<Opcoes, String> {
         placa_folga_mb: 512,
         placa_max_mb: None,
         placa_especialistas_mb: 0,
+        placa_ocupar_us: 0,
         cortar: None,
         rascunho: 0,
         juntas: 4,
@@ -126,6 +129,11 @@ fn ler_opcoes() -> Result<Opcoes, String> {
             "--placa-folga-mb" => o.placa_folga_mb = numero(valor()?)?,
             "--placa-max-mb" => o.placa_max_mb = Some(numero(valor()?)?),
             "--placa-especialistas-mb" => o.placa_especialistas_mb = numero(valor()?)?,
+            "--placa-ocupar-us" => {
+                o.placa_ocupar_us = valor()?
+                    .parse()
+                    .map_err(|e| format!("--placa-ocupar-us: {e}"))?
+            }
             "--juntas" => o.juntas = numero(valor()?)?,
             "--rascunho" => o.rascunho = numero(valor()?)?,
             "--cortar-especialistas" => {
@@ -233,6 +241,9 @@ fn rodar(o: Opcoes) -> Result<(), String> {
         perfil.aquecer(&modelo, o.aquecer);
         eprintln!("cache aquecido em {:.1} s", t.elapsed().as_secs_f64());
     }
+    if o.placa {
+        zylos_motor::acelerador::manter_ocupada(o.placa_ocupar_us);
+    }
     if o.placa && !perfil.is_empty() && o.placa_especialistas_mb > 0 {
         let fixos = perfil.fixar_na_placa(&modelo, o.placa_especialistas_mb);
         eprintln!("placa: {fixos} especialistas fixos");
@@ -294,7 +305,7 @@ fn main() -> ExitCode {
     match ler_opcoes().and_then(rodar) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) if e.is_empty() => {
-            eprintln!("uso: zylos-motor-servidor --modelo <arquivo.gguf> [--tabela-ple <arquivo>] [--porta 8090] [--cache-mb auto] [--folga-mb 5120] [--perfil <arquivo>] [--aquecer 32] [--max-gerar 4096] [--max-ler 32768] [--comecos-mb 1024] [--conversas <pasta>] [--conversas-gb 20] [--gravar-por-dia-gb 10] [--nucleos <n>] [--conta-exata] [--placa] [--placa-folga-mb 512] [--placa-max-mb <n>] [--placa-especialistas-mb <n>] [--cortar-especialistas 4,16] [--rascunho 3] [--juntas 4]");
+            eprintln!("uso: zylos-motor-servidor --modelo <arquivo.gguf> [--tabela-ple <arquivo>] [--porta 8090] [--cache-mb auto] [--folga-mb 5120] [--perfil <arquivo>] [--aquecer 32] [--max-gerar 4096] [--max-ler 32768] [--comecos-mb 1024] [--conversas <pasta>] [--conversas-gb 20] [--gravar-por-dia-gb 10] [--nucleos <n>] [--conta-exata] [--placa] [--placa-folga-mb 512] [--placa-max-mb <n>] [--placa-especialistas-mb <n>] [--placa-ocupar-us <n>] [--cortar-especialistas 4,16] [--rascunho 3] [--juntas 4]");
             ExitCode::SUCCESS
         }
         Err(e) => {
