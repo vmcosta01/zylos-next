@@ -5,7 +5,7 @@ Rodada no PC do zylos com o Claude Sonnet fazendo os pedidos, sobre o master 8de
 - 94.1 ✅ PDF de 60 páginas: achou a folha 37 e somou a coluna certa; o PDF escaneado respondeu certo.
 - 94.2 🟡 PDFs certos, com e sem as alterações à vista. O bot não contou que havia alterações sem aceitar (344); consertado aqui, falta repetir no PC.
 - 94.3 ✅ três lugares tarjados, nome fora do texto e dos bytes, original intacto, foto lida.
-- 94.4 🟡 `.pptx` de 4 slides aprovado pela conferência de estrutura e visto no LibreOffice; falta abrir no PowerPoint.
+- 94.4 ✅ `.pptx` de 4 slides aprovado pela conferência de estrutura; o Victor abriu no PowerPoint em 31/12, tudo correto.
 - 94.5 ✅ `.doc`, `.xls` e `.ppt`: os seis arquivos certos.
 - 94.6 ✅ Photoshop e InDesign certos.
 
