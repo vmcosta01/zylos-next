@@ -228,9 +228,6 @@ pub const LIMITE_TRUNCADAS: u32 = 2;
 /// Voltas extras que o laço dá só para entregar orientações que chegaram no fim (F39.12).
 pub const MAX_VOLTAS_ORIENTACAO: u32 = 20;
 
-/// O começo do resultado de uma chamada que a pessoa negou; depois vem o nome da ferramenta e `)`.
-pub const NEGADA_PELA_PESSOA: &str = "A pessoa negou esta chamada (";
-
 /// O lembrete quando a resposta final vem vazia.
 const AVISO_VAZIA: &str = "[aviso do zylos] Sua última resposta veio vazia. Escreva agora a \
      resposta final para a pessoa: o resultado do que você fez ou, se não conseguiu, o que \
@@ -3175,7 +3172,7 @@ impl Agente {
                 e.mensagens.push(Mensagem::ResultadoFerramenta {
                     id_chamada: c.id.clone(),
                     partes: vec![Parte::texto(format!(
-                        "{NEGADA_PELA_PESSOA}{}): {motivo}. Não tente de novo, nem obter o mesmo efeito por outra ferramenta ou comando; se ainda precisar, pergunte à pessoa ou termine dizendo o que faltou.",
+                        "A pessoa negou esta chamada ({}): {motivo}. Não tente de novo, nem obter o mesmo efeito por outra ferramenta ou comando; se ainda precisar, pergunte à pessoa ou termine dizendo o que faltou.",
                         c.nome
                     ))],
                     erro: true,

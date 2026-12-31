@@ -1721,6 +1721,7 @@ pub(crate) fn escolha_do_pedido(
         rapido,
         temporaria: false,
         texto_de_fora: false,
+        so_o_pedido: None,
         conselheiro: None,
         editor: None,
     })

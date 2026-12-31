@@ -448,8 +448,13 @@ async fn cancelar_durante_a_copia_nao_deixa_sobra() {
             .into_iter()
             .flatten()
             .flatten()
-            .any(|e| e.path().join("arvore").exists());
-        assert!(!sobrou, "sobrou cópia ao cancelar em {ms} ms");
+            .map(|e| e.file_name())
+            .collect::<Vec<_>>();
+        // Nem a cópia, nem a pasta vazia da delegação, nem a marca de dono dela.
+        assert!(
+            sobrou.is_empty(),
+            "sobrou {sobrou:?} ao cancelar em {ms} ms"
+        );
     }
 }
 

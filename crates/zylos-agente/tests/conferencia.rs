@@ -89,6 +89,16 @@ async fn rodar(
     cfg: conferencia::Config,
     falas: Vec<RespostaConversa>,
 ) -> (Execucao, Vec<String>) {
+    rodar_com(pasta, tarefa, None, cfg, falas).await
+}
+
+async fn rodar_com(
+    pasta: &Path,
+    tarefa: &str,
+    so_o_pedido: Option<&str>,
+    cfg: conferencia::Config,
+    falas: Vec<RespostaConversa>,
+) -> (Execucao, Vec<String>) {
     let mut r = Registro::com_embutidas();
     let arquivos = zylos_ferramentas::arquivos::todas();
     for f in zylos_ferramentas::documento_inteiro::ferramentas()
@@ -111,14 +121,15 @@ async fn rodar(
         conversa_id: None,
         espaco_modo: Default::default(),
     };
-    let e = Agente::novo(modelo.clone(), r)
+    let a = Agente::novo(modelo.clone(), r)
         .com_pasta_fixa(pasta)
         .com_programas(Arc::new(zylos_ferramentas::codigo::ProgramasWasm::novo(
             zylos_sandbox::executor_wasm::OpcoesWasm::em(runtimes()),
         )))
-        .com_conferencia(cfg)
-        .executar(pedido, CancellationToken::new())
-        .await;
+        .com_conferencia(cfg);
+    let mut e = Execucao::nova(pedido);
+    e.escolha.so_o_pedido = so_o_pedido.map(Into::into);
+    a.recuperar(&mut e, CancellationToken::new()).await;
     let recebidas = modelo.recebidas.lock().unwrap().clone();
     (e, recebidas)
 }
@@ -328,6 +339,34 @@ async fn parte_esquecida_do_pedido_volta_uma_vez() {
     )
     .await;
     assert_eq!(e.estado, EstadoExecucao::Concluida);
+}
+
+/// Defeito 325: a volta do coordenador traz o fim do chat na tarefa, e as perguntas que ele já
+/// tinha feito viravam partes do pedido: o "(sem resposta)" dele voltava, e ele as repetia.
+#[tokio::test(flavor = "multi_thread")]
+async fn perguntas_do_chat_em_volta_nao_sao_partes_do_pedido() {
+    let d = tempfile::tempdir().unwrap();
+    let tarefa = "Você coordena o projeto.\n\nFim do chat:\n#7 [você] Quando puder:\n\
+                  - Como os textos devem soar?\n- Para quem é o resultado?\n\n\
+                  O que aconteceu agora:\n- a conversa #1 terminou";
+    for (so_o_pedido, voltas_ao_modelo) in [
+        (None, 2),
+        (Some(""), 1),
+        (
+            Some("1. Explique a penhora\n2. Compare arresto e sequestro"),
+            2,
+        ),
+    ] {
+        let falas = vec![texto("(sem resposta)"); voltas_ao_modelo];
+        let (e, recebidas) = rodar_com(d.path(), tarefa, so_o_pedido, TUDO, falas).await;
+        assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+        assert_eq!(recebidas.len(), voltas_ao_modelo, "{so_o_pedido:?}");
+        if so_o_pedido.is_some_and(|p| !p.is_empty()) {
+            assert!(recebidas[1].contains("Compare arresto e sequestro"));
+            let nota = recebidas[1].split("não apareceram na resposta").nth(1);
+            assert!(!nota.unwrap().contains("Como os textos devem soar"));
+        }
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
