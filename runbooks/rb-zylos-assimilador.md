@@ -161,7 +161,7 @@ Saída: skill instalada, com a origem (repositório e licença) citada na docume
 **Passo 9 — Promover ao núcleo (opcional).**
 Entrada: o plugin já instalado e a pasta do código-fonte dele, com `Cargo.toml`, `Cargo.lock` e `src/lib.rs`.
 O que fazer: no painel do assimilador, escolha essa pasta no passo 5 da tela, aprove o pedido e clique em "6. Abrir o PR aprovado".
-O que esperar: um PR em rascunho. O CI recompila o plugin e repete o portão. Se a tela disser que o pacote tem dado que não pode ir para o repositório, tire o dado; quando for caminho do computador dentro do `.wasm`, compile de novo com `--remap-path-prefix`, instale e recomece este passo.
+O que esperar: um PR em rascunho. O CI recompila o plugin e repete o portão. Repetir o passo com o mesmo código, o mesmo plugin instalado e a mesma gravação devolve o PR já aberto, mesmo que ele esteja fechado. Se a tela disser que o pacote tem dado que não pode ir para o repositório, tire o dado; quando for caminho do computador dentro do `.wasm`, compile de novo com `--remap-path-prefix`, instale e recomece este passo.
 Saída: plugin embutido no programa depois que o PR entrar.
 
 ## Referências Cruzadas
