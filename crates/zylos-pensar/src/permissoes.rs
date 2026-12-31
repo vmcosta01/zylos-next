@@ -29,15 +29,18 @@ pub enum ModoPermissao {
     Automatico,
     /// Testes automáticos: nunca espera ninguém; o que pediria aprovação é negado.
     SemPerguntar,
+    /// Sem supervisão: só os passos graves que não foram liberados pedem o sim.
+    SemSupervisao,
 }
 
 impl ModoPermissao {
-    pub const TODOS: [ModoPermissao; 5] = [
+    pub const TODOS: [ModoPermissao; 6] = [
         ModoPermissao::Manual,
         ModoPermissao::AceitarEdicoes,
         ModoPermissao::Plano,
         ModoPermissao::Automatico,
         ModoPermissao::SemPerguntar,
+        ModoPermissao::SemSupervisao,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -47,6 +50,7 @@ impl ModoPermissao {
             ModoPermissao::Plano => "plano",
             ModoPermissao::Automatico => "automatico",
             ModoPermissao::SemPerguntar => "sem_perguntar",
+            ModoPermissao::SemSupervisao => "sem_supervisao",
         }
     }
 
@@ -62,6 +66,9 @@ impl ModoPermissao {
             "plano" | "plan" => ModoPermissao::Plano,
             "automatico" | "automático" | "auto" => ModoPermissao::Automatico,
             "sem_perguntar" | "dontask" | "dont_ask" => ModoPermissao::SemPerguntar,
+            "sem_supervisao" | "sem_supervisão" | "bypasspermissions" | "bypass_permissions" => {
+                ModoPermissao::SemSupervisao
+            }
             _ => return None,
         })
     }
@@ -74,6 +81,7 @@ impl ModoPermissao {
             ModoPermissao::Plano => "Só planejar",
             ModoPermissao::Automatico => "Automático",
             ModoPermissao::SemPerguntar => "Sem perguntar",
+            ModoPermissao::SemSupervisao => "Sem supervisão",
         }
     }
 
@@ -95,6 +103,9 @@ impl ModoPermissao {
             ModoPermissao::SemPerguntar => {
                 "Para testes automáticos: nunca para esperando alguém; o que precisaria de aprovação é negado."
             }
+            ModoPermissao::SemSupervisao => {
+                "Trabalha sem perguntar; só os passos graves que você não liberou ainda pedem o seu sim."
+            }
         }
     }
 
@@ -110,13 +121,14 @@ impl ModoPermissao {
     /// Quanto o modo segura sem uma pessoa: quanto maior, menos coisa roda sozinha. Plano
     /// (só leitura) > manual (leitura e regras `nunca`) > sem perguntar (também grava na pasta
     /// de trabalho, mas nega o resto) > aceitar edições e automático (também o que o revisor
-    /// libera).
+    /// libera) > sem supervisão (só os passos graves não liberados pedem o sim).
     pub fn restricao(self) -> u8 {
         match self {
-            ModoPermissao::Plano => 3,
-            ModoPermissao::Manual => 2,
-            ModoPermissao::SemPerguntar => 1,
-            ModoPermissao::AceitarEdicoes | ModoPermissao::Automatico => 0,
+            ModoPermissao::Plano => 4,
+            ModoPermissao::Manual => 3,
+            ModoPermissao::SemPerguntar => 2,
+            ModoPermissao::AceitarEdicoes | ModoPermissao::Automatico => 1,
+            ModoPermissao::SemSupervisao => 0,
         }
     }
 

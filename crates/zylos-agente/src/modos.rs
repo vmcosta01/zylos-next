@@ -61,9 +61,9 @@ pub fn escolher(
         ModoPermissao::Manual if exige_pessoa => Escolha::Perguntar,
         ModoPermissao::Manual if so_le => pergunta_ou_roda(base_pede),
         ModoPermissao::Manual => pergunta_ou_roda(base_pede || !permitida_por_regra),
-        ModoPermissao::AceitarEdicoes | ModoPermissao::Automatico => {
-            pergunta_ou_roda(exige_pessoa || base_pede)
-        }
+        ModoPermissao::AceitarEdicoes
+        | ModoPermissao::Automatico
+        | ModoPermissao::SemSupervisao => pergunta_ou_roda(exige_pessoa || base_pede),
     }
 }
 
@@ -73,6 +73,7 @@ pub fn aviso_sistema(modo: ModoPermissao) -> Option<&'static str> {
     match modo {
         ModoPermissao::Plano => Some(AVISO_PLANO),
         ModoPermissao::SemPerguntar => Some(AVISO_SEM_PERGUNTAR),
+        ModoPermissao::SemSupervisao => Some(crate::supervisao::AVISO),
         _ => None,
     }
 }

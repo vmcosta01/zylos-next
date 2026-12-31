@@ -73,6 +73,7 @@ pub fn PainelPreferencias() -> impl IntoView {
                         if let Some(a) = assistente { a.0.set(true) }
                     }>{crate::t!("Abrir o assistente", "Open the wizard")}</button>
             </Secao>
+            <Secao titulo={crate::t!("Supervisão humana", "Human supervision")}><super::extra_host::ExtraPorChave chave="config-supervisao" /></Secao>
             <Secao titulo={crate::t!("Aparência e idioma", "Appearance and language")}><Aparencia /></Secao>
             <Secao titulo={crate::t!("Robôs dos bots", "Bots' robots")}><super::extra_host::ExtraPorChave chave="config-robos" /></Secao>
             <Secao titulo={crate::t!("Provedores e chaves", "Providers and keys")}><ListaProvedores escolha=escolha /></Secao>

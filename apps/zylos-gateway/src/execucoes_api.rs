@@ -1497,6 +1497,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .merge(crate::cotas::rotas())
         .merge(crate::ajustes_api::rotas())
         .merge(crate::recursos_api::rotas())
+        .merge(crate::supervisao_api::rotas())
         .merge(crate::presenca::rotas())
         .merge(crate::auditoria::rotas())
         .merge(crate::vinculos::rotas())
@@ -3999,6 +4000,12 @@ pub(crate) async fn iniciar_ajustado(
         limites,
         aprovacao: {
             let mut a = m.pronto.bot.agente.aprovacao.clone();
+            crate::supervisao_api::aplicar(
+                &crate::supervisao_api::ler_ou_com_supervisao(),
+                nome,
+                &pedido.quem,
+                &mut a,
+            );
             if let Some(modo) = pedido.modo {
                 if pedido.pai.is_some() {
                     // Subagente: fica com o mais restrito entre o modo do pai e o do bot.

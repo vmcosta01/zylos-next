@@ -137,7 +137,7 @@ struct Cli {
     /// Teto de tempo, em segundos
     #[arg(long)]
     max_segundos: Option<u64>,
-    /// Modo de permissão (manual, aceitar_edicoes, plano, automatico, sem_perguntar)
+    /// Modo de permissão (manual, aceitar_edicoes, plano, automatico, sem_perguntar, sem_supervisao)
     #[arg(long)]
     modo: Option<String>,
     /// Modelo só para este pedido (`provedor/modelo`)
@@ -527,7 +527,7 @@ enum BotAction {
         /// Só inicia e imprime o id, sem acompanhar
         #[arg(long)]
         sem_esperar: bool,
-        /// Modo de permissão: manual, aceitar_edicoes, plano, automatico ou sem_perguntar
+        /// Modo de permissão: manual, aceitar_edicoes, plano, automatico, sem_perguntar ou sem_supervisao
         /// (para testes automáticos). Sem ele, vale o do bot.toml.
         #[arg(long)]
         modo: Option<String>,
