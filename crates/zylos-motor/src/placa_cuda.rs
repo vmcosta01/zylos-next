@@ -90,6 +90,14 @@ fn garantir(
 }
 
 impl PlacaCuda {
+    /// Só para medida (`--placa-esperar-dormindo`): cada espera pela placa
+    /// dorme em vez de girar um núcleo da CPU. Girando, a linha que espera
+    /// disputa núcleo com a equipe que calcula os especialistas; dormindo,
+    /// cada volta pode demorar um pouco mais para acordar.
+    pub fn esperar_dormindo(&self) -> Result<(), ErroPlaca> {
+        self.ctx.set_blocking_synchronize().map_err(driver)
+    }
+
     /// Abre a placa `ordinal` (0 = a primeira) e carrega os kernels.
     ///
     /// Sem driver NVIDIA, devolve `Indisponivel` em vez de derrubar o

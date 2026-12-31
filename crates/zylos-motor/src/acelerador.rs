@@ -371,7 +371,13 @@ pub fn oferecer_especialistas(
             total = total.saturating_add(m.bytes());
         }
     }
-    if total > r.restante {
+    // A memória livre de verdade também conta: os vivos (GDN, HC, MoE)
+    // gastam placa sem passar por `restante`, e a folga nunca é tocada.
+    let livre_de_verdade = r
+        .placa
+        .memoria()
+        .map_or(0, |(livre, _)| livre.saturating_sub(r.plano.folga_bytes));
+    if total > r.restante || total > livre_de_verdade {
         r.ocupacao.recusadas += partes.len();
         return None;
     }
@@ -648,8 +654,8 @@ pub(crate) fn tentar_juntas(contas: &[(&MatrizBlocos, &[&[f32]])]) -> Option<Vec
 static OCUPAR_US: AtomicU64 = AtomicU64::new(0);
 
 /// Só para medida (`--placa-ocupar-us`): enquanto a CPU calcula os
-/// especialistas de uma camada sem nenhum deles na placa, a placa fica
-/// ocupada por `micros` microssegundos, para ver se o ritmo dela muda o
+/// especialistas de uma camada, a placa fica ocupada por mais `micros`
+/// microssegundos (depois dos especialistas dela, se houver), para ver se o ritmo dela muda o
 /// tempo das outras partes. 0 desliga (o padrão).
 pub fn manter_ocupada(micros: u64) {
     OCUPAR_US.store(micros, Ordering::Relaxed);

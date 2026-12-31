@@ -60,6 +60,8 @@ struct Opcoes {
     placa_especialistas_mb: usize,
     /// Só para medida: placa ocupada por N µs por camada sem especialista nela.
     placa_ocupar_us: u64,
+    /// Só para medida: a espera pela placa dorme em vez de girar um núcleo.
+    placa_esperar_dormindo: bool,
     cortar: Option<(usize, usize)>,
     rascunho: usize,
     /// Conversas atendidas ao mesmo tempo.
@@ -89,6 +91,7 @@ fn ler_opcoes() -> Result<Opcoes, String> {
         placa_max_mb: None,
         placa_especialistas_mb: 0,
         placa_ocupar_us: 0,
+        placa_esperar_dormindo: false,
         cortar: None,
         rascunho: 0,
         juntas: 4,
@@ -129,6 +132,7 @@ fn ler_opcoes() -> Result<Opcoes, String> {
             "--placa-folga-mb" => o.placa_folga_mb = numero(valor()?)?,
             "--placa-max-mb" => o.placa_max_mb = Some(numero(valor()?)?),
             "--placa-especialistas-mb" => o.placa_especialistas_mb = numero(valor()?)?,
+            "--placa-esperar-dormindo" => o.placa_esperar_dormindo = true,
             "--placa-ocupar-us" => {
                 o.placa_ocupar_us = valor()?
                     .parse()
@@ -153,9 +157,12 @@ fn ler_opcoes() -> Result<Opcoes, String> {
 
 /// Abre a placa NVIDIA e a instala no motor.
 #[cfg(feature = "cuda")]
-fn instalar_placa(folga_mb: usize, max_mb: Option<usize>) -> Result<String, String> {
+fn instalar_placa(folga_mb: usize, max_mb: Option<usize>, dormir: bool) -> Result<String, String> {
     use zylos_motor::acelerador::{instalar, Placa, Plano};
     let placa = zylos_motor::placa_cuda::PlacaCuda::abrir(0).map_err(|e| e.to_string())?;
+    if dormir {
+        placa.esperar_dormindo().map_err(|e| e.to_string())?;
+    }
     let nome = placa.nome();
     let plano = Plano {
         folga_bytes: folga_mb.saturating_mul(1 << 20),
@@ -168,7 +175,11 @@ fn instalar_placa(folga_mb: usize, max_mb: Option<usize>) -> Result<String, Stri
 }
 
 #[cfg(not(feature = "cuda"))]
-fn instalar_placa(_folga_mb: usize, _max_mb: Option<usize>) -> Result<String, String> {
+fn instalar_placa(
+    _folga_mb: usize,
+    _max_mb: Option<usize>,
+    _dormir: bool,
+) -> Result<String, String> {
     Err("--placa pede o motor compilado com --features cuda".into())
 }
 
@@ -190,7 +201,10 @@ fn rodar(o: Opcoes) -> Result<(), String> {
     if o.placa {
         // A placa entra antes de montar: as matrizes que todo token usa sobem
         // para ela enquanto o modelo é montado.
-        eprintln!("{}", instalar_placa(o.placa_folga_mb, o.placa_max_mb)?);
+        eprintln!(
+            "{}",
+            instalar_placa(o.placa_folga_mb, o.placa_max_mb, o.placa_esperar_dormindo)?
+        );
         // Com a placa, as matrizes do tronco saem do arquivo mapeado: as que
         // sobem para ela deixam de ocupar RAM.
         let aberto = File::open(&o.modelo).map_err(|e| format!("abrir o modelo: {e}"))?;
@@ -305,7 +319,7 @@ fn main() -> ExitCode {
     match ler_opcoes().and_then(rodar) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) if e.is_empty() => {
-            eprintln!("uso: zylos-motor-servidor --modelo <arquivo.gguf> [--tabela-ple <arquivo>] [--porta 8090] [--cache-mb auto] [--folga-mb 5120] [--perfil <arquivo>] [--aquecer 32] [--max-gerar 4096] [--max-ler 32768] [--comecos-mb 1024] [--conversas <pasta>] [--conversas-gb 20] [--gravar-por-dia-gb 10] [--nucleos <n>] [--conta-exata] [--placa] [--placa-folga-mb 512] [--placa-max-mb <n>] [--placa-especialistas-mb <n>] [--placa-ocupar-us <n>] [--cortar-especialistas 4,16] [--rascunho 3] [--juntas 4]");
+            eprintln!("uso: zylos-motor-servidor --modelo <arquivo.gguf> [--tabela-ple <arquivo>] [--porta 8090] [--cache-mb auto] [--folga-mb 5120] [--perfil <arquivo>] [--aquecer 32] [--max-gerar 4096] [--max-ler 32768] [--comecos-mb 1024] [--conversas <pasta>] [--conversas-gb 20] [--gravar-por-dia-gb 10] [--nucleos <n>] [--conta-exata] [--placa] [--placa-folga-mb 512] [--placa-max-mb <n>] [--placa-especialistas-mb <n>] [--placa-ocupar-us <n>] [--placa-esperar-dormindo] [--cortar-especialistas 4,16] [--rascunho 3] [--juntas 4]");
             ExitCode::SUCCESS
         }
         Err(e) => {
