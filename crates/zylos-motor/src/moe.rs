@@ -405,7 +405,13 @@ impl CamadaMoeQ4k {
     /// os leia antes. Não muda nenhum resultado: só o que já está no cache.
     pub fn adiantar(&self, x: &[f32], tarefas: usize) -> Result<(), ErroPassada> {
         let escolhidos = self.escolher_com(x, tarefas)?;
-        let indices: Vec<usize> = escolhidos.iter().map(|&(i, _)| i).collect();
+        let placa = self.placa();
+        let na_placa = |i: usize| placa.as_ref().is_some_and(|p| p.tem(i));
+        let indices: Vec<usize> = escolhidos
+            .iter()
+            .map(|&(i, _)| i)
+            .filter(|&i| !na_placa(i))
+            .collect();
         self.especialistas.adiantar(&indices);
         Ok(())
     }
@@ -571,6 +577,10 @@ impl CamadaMoeQ4k {
     /// uma vez só para todos os tokens que o escolheram. As somas de cada token são
     /// feitas na mesma ordem de [`Self::aplicar`], então cada resultado é idêntico,
     /// bit a bit, ao de `aplicar` com o mesmo `x`.
+    ///
+    /// Com poucas palavras, os escolhidos que moram na placa vão para ela, uma ida e
+    /// volta por palavra, enquanto a CPU faz os outros. Num bloco de leitura tudo fica
+    /// na CPU, que divide as palavras entre os núcleos.
     pub fn aplicar_lote_com(
         &self,
         xs: &[&[f32]],
@@ -583,13 +593,17 @@ impl CamadaMoeQ4k {
             let escolher = |x: &&[f32]| self.escolher_com(x, na_conta);
             parte.iter().map(escolher).collect()
         })?;
+        let placa = self.placa().filter(|_| na_fila || xs.len() == 1);
+        let mora_na_placa = |i: usize| placa.as_ref().is_some_and(|p| p.tem(i));
         // Para cada especialista, os tokens que o escolheram (em ordem).
         let n = self.especialistas.quantos();
         // A posição `n` é do compartilhado, que todos usam.
         let mut tokens_de: Vec<Vec<usize>> = vec![Vec::new(); n + 1];
         for (t, escolha) in escolhas.iter().enumerate() {
             for &(indice, _) in escolha {
-                tokens_de[indice].push(t);
+                if !mora_na_placa(indice) {
+                    tokens_de[indice].push(t);
+                }
             }
         }
         // Com poucas palavras, o compartilhado é mais um na fila dos especialistas; com
@@ -597,7 +611,16 @@ impl CamadaMoeQ4k {
         if na_fila {
             tokens_de[n].extend(0..xs.len());
         }
-        let mut parciais = self.parciais(xs, &tokens_de, tarefas)?;
+        let (parciais, da_placa) = std::thread::scope(|escopo| {
+            let tarefa = placa
+                .as_deref()
+                .map(|p| escopo.spawn(|| somas_da_placa(p, xs, &escolhas)));
+            let parciais = self.parciais(xs, &tokens_de, tarefas);
+            // Sem resposta da placa, a CPU refaz os dela.
+            let somas = tarefa.and_then(|t| t.join().ok());
+            (parciais, somas.unwrap_or_else(|| vec![None; xs.len()]))
+        });
+        let mut parciais = parciais?;
         let compartilhadas = if na_fila {
             std::mem::take(&mut parciais[n])
         } else {
@@ -606,14 +629,27 @@ impl CamadaMoeQ4k {
         // Quantas saídas de cada especialista já foram usadas.
         let mut usados = vec![0usize; n];
         let mut saidas = Vec::with_capacity(xs.len());
-        for ((x, escolha), compartilhada) in xs.iter().zip(&escolhas).zip(&compartilhadas) {
+        for (((x, escolha), compartilhada), soma) in
+            xs.iter().zip(&escolhas).zip(&compartilhadas).zip(&da_placa)
+        {
             let mut saida = vec![0.0f32; self.dim];
             for &(indice, peso) in escolha {
-                let parcial = &parciais[indice][usados[indice]];
-                usados[indice] += 1;
+                let refeito;
+                let parcial = if !mora_na_placa(indice) {
+                    usados[indice] += 1;
+                    &parciais[indice][usados[indice] - 1]
+                } else if soma.is_some() {
+                    continue;
+                } else {
+                    refeito = self.especialistas.especialista(indice)?.aplicar(x)?;
+                    &refeito
+                };
                 for (s, &v) in saida.iter_mut().zip(parcial.iter()) {
                     *s += peso * v;
                 }
+            }
+            for (s, &v) in saida.iter_mut().zip(soma.iter().flatten()) {
+                *s += v;
             }
             let mut logit = 0.0f32;
             for (&p, &v) in self.portao.iter().zip(x.iter()) {
@@ -677,6 +713,27 @@ impl CamadaMoeQ4k {
         }
         Ok(parciais)
     }
+}
+
+/// Para cada palavra, a soma pesada dos escolhidos que moram na placa; `None` onde ela
+/// não tem nenhum deles ou falhou.
+fn somas_da_placa(
+    placa: &dyn EspecialistasNaPlaca,
+    xs: &[&[f32]],
+    escolhas: &[Vec<(usize, f32)>],
+) -> Vec<Option<Vec<f32>>> {
+    let uma = |(x, escolha): (&&[f32], &Vec<(usize, f32)>)| {
+        let dela: Vec<(usize, f32)> = escolha
+            .iter()
+            .copied()
+            .filter(|&(i, _)| placa.tem(i))
+            .collect();
+        if dela.is_empty() {
+            return None;
+        }
+        placa.aplicar(x, &dela).ok()
+    };
+    xs.iter().zip(escolhas).map(uma).collect()
 }
 
 #[cfg(test)]
@@ -897,6 +954,54 @@ mod testes {
         }
     }
 
+<<<<<<< Updated upstream
+=======
+    /// O servidor passa por `aplicar_lote_com`, também com uma palavra só.
+    #[test]
+    fn lote_pequeno_usa_a_placa_e_bloco_de_leitura_nao() {
+        let (_, sem_placa) = montar();
+        let mut lcg = Lcg::novo(0x0f1e_2d3c_4b5a_6978);
+        let xs: Vec<Vec<f32>> = (0..8)
+            .map(|_| (0..DIM).map(|_| lcg.proximo() / 4.0).collect())
+            .collect();
+        let refs: Vec<&[f32]> = xs.iter().map(Vec::as_slice).collect();
+        let com_par = |xs: &[&[f32]]| {
+            xs.iter()
+                .filter(|x| {
+                    let escolha = sem_placa.escolher(x).unwrap();
+                    escolha.iter().any(|&(i, _)| i.is_multiple_of(2))
+                })
+                .count()
+        };
+        assert!(com_par(&refs[..3]) > 0);
+        for falhar in [false, true] {
+            // (palavras, tarefas, se a placa entra)
+            for (n, tarefas, usa) in [(1, 1, true), (1, 4, true), (3, 4, true), (8, 4, false)] {
+                let com_placa = CamadaMoeQ4k {
+                    na_placa: Arc::default(),
+                    ..sem_placa.clone()
+                };
+                let falsa = Arc::new(PlacaFalsa {
+                    fonte: Arc::clone(&com_placa.especialistas),
+                    chamadas: std::sync::atomic::AtomicUsize::new(0),
+                    falhar,
+                });
+                com_placa.instalar_placa(Arc::clone(&falsa) as Arc<dyn EspecialistasNaPlaca>);
+                let esperado = sem_placa.aplicar_lote_com(&refs[..n], tarefas).unwrap();
+                let obtido = com_placa.aplicar_lote_com(&refs[..n], tarefas).unwrap();
+                if falhar || !usa {
+                    assert_eq!(obtido, esperado);
+                }
+                for (o, e) in obtido.iter().zip(&esperado) {
+                    assert!(erro_relativo(o, e) <= 1e-5);
+                }
+                let chamadas = falsa.chamadas.load(std::sync::atomic::Ordering::Relaxed);
+                assert_eq!(chamadas, if usa { com_par(&refs[..n]) } else { 0 });
+            }
+        }
+    }
+
+>>>>>>> Stashed changes
     #[test]
     fn aplicar_e_escolher_batem_com_gabarito() {
         let (gabarito, motor) = montar();
