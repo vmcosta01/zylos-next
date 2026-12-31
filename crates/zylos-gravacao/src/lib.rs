@@ -10,16 +10,22 @@
 //! - [`marcas`]: o arquivo `marcas.jsonl`, uma marca por linha.
 //! - [`roteiro`]: monta o Markdown.
 //! - [`processar`]: junta tudo.
+//! - [`guia`]: o passo a passo com fotos, para outra pessoa seguir, em Word.
+//! - [`tarja`]: cobre dados sigilosos nas fotos e nos textos.
+//! - [`cortar`]: tira um trecho do vídeo.
 //!
 //! Tudo roda nesta máquina: não há aqui caminho para mandar vídeo, áudio ou foto para fora.
 
 pub mod capturar;
+pub mod cortar;
 pub mod fotos;
+pub mod guia;
 pub mod marcas;
 pub mod midia;
 pub mod processar;
 pub mod rapida;
 pub mod roteiro;
+pub mod tarja;
 pub mod transcricao;
 
 /// O que pode dar errado ao gravar ou ao transformar a gravação em roteiro.

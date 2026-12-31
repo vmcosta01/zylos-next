@@ -2734,6 +2734,61 @@ Em 2026-12-27 o Victor incluiu quatro itens tirados da releitura de 82 repositó
 
 **Fora da fase.** Código que ninguém usa (F90), Java, C#, Kotlin, PHP e caminho entre funções (85.10), aviso de mapa velho (o zylos já faz) e arquivos que mudam juntos (medido, ganho pequeno).
 
+## F93. Criar mídia e jogos, cuidar da vida pessoal e fazer marketing (aprovada pelo Victor em 2026-12-28, 20 itens, e mais 4 em 2026-12-29, ~60 dias)
+
+**Objetivo.** Cobrir as áreas que os conectores da 85.11 não alcançam. Tudo em Rust; programas de fora, como FFmpeg, Blender e Godot, são chamados e não entram no zylos. Conta nova, gasto e programa a instalar esperam o sim da pessoa, um por um.
+
+| # | Tarefa | Prioridade | Dias |
+|---|---|---|---|
+| 93.1 | **Criar imagem, vídeo, voz e música, com teto de gasto.** Ferramentas próprias sobre os serviços que a pessoa ligar. O preço previsto aparece antes de gerar, e o teto por dia vale para todos os bots juntos. Aceite: num servidor simulado, o pedido que passaria do teto não sai; o arquivo gerado fica na pasta do trabalho, com o serviço, o pedido e o custo anotados; serviço sem preço conhecido sempre pergunta. | P1 | 4 |
+| 93.2 | **Editar vídeo com FFmpeg.** Cortar, juntar, legendar, trocar o som e mudar o formato. Aceite: cada operação roda num vídeo gerado no teste e a duração, o tamanho e as faixas do resultado conferem; o arquivo original não muda; sem FFmpeg na máquina, a resposta diz o que instalar. | P1 | 4 |
+| 93.3 | **Peças no Blender e jogos no Godot.** O bot escreve a cena, o programa roda sem janela e a resposta traz a imagem do resultado e os erros. Aceite: uma cena simples vira imagem e arquivo 3D; um jogo de exemplo abre, roda alguns segundos sem erro e é exportado; erro de roteiro volta com a linha. | P1 | 5 |
+| 93.4 | **Publicar no itch.io e na Steam.** Enviar a versão pronta pelos programas oficiais das lojas. Aceite: com o programa da loja simulado, nada é enviado sem o sim dado àquela versão, e o recibo guarda a loja, a versão e o resumo do arquivo. | P2 | 2 |
+| 93.5 | **Microsoft 365.** E-mail, agenda e arquivos. Aceite: num servidor simulado, ler passa, e enviar ou apagar pede aprovação pelas regras da 85.11. | P2 | 2 |
+| 93.6 | **Extrato do banco, só leitura.** Pelo Pluggy (Open Finance). Aceite: o código não tem caminho de pagamento; número de conta e CPF saem mascarados para o modelo e inteiros na tela; valores em centavos batem com o simulado. | P2 | 3 |
+| 93.7 | **Roteiros para sites comuns.** Comida, transporte, consultas e gov.br, no navegador do zylos com o login da pessoa. Aceite: em páginas simuladas, o roteiro para antes de comprar, marcar ou assinar e pede o sim; página que mudou faz o roteiro parar e avisar, sem palpite. | P1 | 6 |
+| 93.8 | **Casa com o Home Assistant.** Aceite: num servidor simulado, ler o estado passa; ligar e desligar pede aprovação, que pode valer para a conversa; fechadura, portão e alarme pedem a cada uso. | P2 | 2 |
+| 93.9 | **Música no Spotify** (o controle exige Premium). Aceite: num servidor simulado, buscar, tocar e montar lista funcionam, e conta sem Premium recebe o motivo. | P2 | 1 |
+| 93.10 | **Login por documento de identificação do cliente.** O jeito mais novo de login do MCP, para serviços que não aceitam o registro automático. Aceite: num servidor simulado que só anuncia esse jeito, o login completa; os servidores com registro automático continuam entrando como antes. | P1 | 2 |
+| 93.11 | **Resultados no Google.** Search Console, Analytics e relatórios do Ads, só leitura. Aceite: num servidor simulado, os números do relatório batem com os do serviço; o código não tem caminho para criar anúncio nem mudar verba; acesso ainda não liberado pelo Google volta com o que a pessoa precisa pedir. | P1 | 3 |
+| 93.12 | **Publicar nas redes pelo Buffer.** Aceite: num servidor simulado, agendar pede o sim com a rede, a hora e o texto exato; o limite do plano grátis vira aviso, e não erro. | P1 | 2 |
+| 93.13 | **Newsletter pelo Brevo.** Montar, escolher a lista e ver quem abriu. Aceite: num servidor simulado, o envio pede aprovação a cada uso, com a lista e o número de pessoas; os e-mails dos contatos não vão ao modelo. | P2 | 1 |
+| 93.14 | **Site e blog no WordPress.** Aceite: num servidor simulado, página nova nasce como rascunho, e publicar pede o sim. | P2 | 1 |
+| 93.15 | **Marca guardada.** Cores, letras, logotipo e jeito de escrever num lugar só, usados em arte, página e documento. Aceite: a marca trocada muda a próxima arte sem mudar o pedido; a conferência aponta cor e letra fora da marca. | P1 | 3 |
+| 93.16 | **Artes feitas no zylos.** Post, banner, cartão e folheto, em imagem ou PDF. Aceite: cada formato sai no tamanho pedido, sem texto cortado e com o contraste da `design.conferir`. | P1 | 3 |
+| 93.17 | **Conferência das regras de publicidade da OAB** (Provimento 205/2021). Aceite: num conjunto de textos com e sem problema, aponta o trecho e o artigo; não bloqueia nem aprova: a decisão é da pessoa. | P1 | 2 |
+| 93.18 | **Penpot.** Criar e alterar telas. Aceite: num servidor simulado, ler passa e apagar pede aprovação pelas regras da 85.11. | P2 | 1 |
+| 93.19 | **Instagram e Página do Facebook pela ligação oficial da Meta.** Publicar, responder comentários e mensagens e ver os números. Aceite: num servidor simulado, publicar e responder pedem o sim com o texto e a mídia; conta pessoal recebe o motivo; nenhum caminho usa senha nem o site no navegador. | P1 | 4 |
+| 93.20 | **Anúncios da Meta.** Ver resultados e montar campanhas. Aceite: num servidor simulado, a campanha nasce pausada; ligar ou mudar verba pede aprovação a cada uso, com o valor. | P2 | 2 |
+| 93.21 | **Radar do nicho.** Os vídeos de outras contas profissionais do Instagram que passaram da mediana da própria conta, pela leitura oficial da Meta. Aceite: num servidor simulado, a ordem bate com a conta feita à mão; vídeo sem o número fica fora e é contado; conta que a Meta recusa volta com o motivo; amostra pequena vira aviso. | P1 | 2 |
+| 93.22 | **Conferência antes de publicar.** Legenda e roteiro conferidos, e os mesmos avisos no pedido de aprovação da 93.12 e da 93.19. O alerta da OAB só aparece na marca de advocacia. Aceite: "cláusula" e "R$ 18.000" contam como uma palavra; nada é bloqueado; sem marca de advocacia, a OAB não é citada. | P1 | 2 |
+| 93.23 | **Roteiros no jeito da pessoa.** A marca guarda exemplos de texto e assuntos de que a pessoa não fala, e uma skill escreve reel, carrossel, stories, plano da semana e perfil. Aceite: os exemplos e os assuntos chegam ao bot pela `marca.ler`; número que falta fica marcado, sem invenção. | P1 | 2 |
+| 93.24 | **O que deu certo na própria conta.** Cada post contra a mediana da conta, com compartilhamentos por mil pessoas alcançadas. Aceite: num servidor simulado, os números batem e a medida que a Meta não deu aparece como ausente, não como zero. | P1 | 1 |
+
+**Ordem.** 93.10, 93.1, 93.2, 93.3 e 93.7; depois 93.15, 93.16, 93.17, 93.19, 93.11 e 93.12; depois os outros.
+
+**Fora da fase.** WhatsApp, que espera a parte do celular (F29), e perfil pessoal do Instagram e do Facebook pelo navegador, que a Meta não permite automatizar.
+
+## F96. Travas mais firmes e resultado em que dá para confiar (aprovada pelo Victor em 2026-12-30, 9 itens, ~27 dias)
+
+**Objetivo.** Fechar cinco lacunas nas travas que protegem o computador e os segredos da pessoa, e quatro pontos em que o zylos pode dar por certo o que não conferiu. Vem do primeiro lote da releitura, no código, dos repositórios do catálogo. Tudo em Rust. Nos testes, comando perigoso é só classificado como texto, nunca executado.
+
+| # | Tarefa | Prioridade | Dias |
+|---|---|---|---|
+| 96.1 | **Conector que muda ferramenta para e pergunta.** O zylos guarda o nome, a descrição e o esquema de cada ferramenta na primeira vez que o conector é usado. Se mudarem, a ferramenta para até a pessoa ver o que mudou e aceitar. Completa a 32.9. Aceite: num servidor de teste, a descrição trocada para a ferramenta, o texto novo não chega ao modelo antes do sim, e as outras ferramentas seguem funcionando. | P1 | 3 |
+| 96.2 | **Página com senha ou chave não vira foto.** Antes da captura, o texto e os campos visíveis da página passam pela mesma varredura do que sai do computador. Aceite: página com chave ou senha à vista não é fotografada; página de login vazia é. | P1 | 3 |
+| 96.3 | **O bot não afrouxa as próprias regras.** Os arquivos de regras entram nos protegidos contra escrita do bot, e regra que ficou mais solta faz o zylos parar até a pessoa aceitar, como já acontece com regra apagada. Regra que aperta não pede nada. Aceite: tabela de mudanças, de cada lado. | P1 | 2 |
+| 96.4 | **Arquivo de senha reconhecido pelo destino, e mais formatos de chave.** A leitura livre passa a olhar para onde o caminho leva de verdade. A varredura reconhece também os formatos do 1Password e o endereço do segundo fator. Aceite: testes com atalhos de verdade em pasta temporária e com chaves inventadas. | P1 | 4 |
+| 96.5 | **Comandos que destroem disco.** O classificador passa a conhecer os programas do Windows, do macOS e do Linux que apagam disco, partição ou cópia de segurança do sistema. Consultar disco continua livre. Aceite: tabela de comandos e níveis, com guarda no `guardas.toml`. | P1 | 1 |
+| 96.6 | **Juiz testado na hora de julgar.** Antes de valer, o juiz recebe uma resposta sabidamente ruim, e o julgamento é repetido para medir a concordância. Estende os juízes medidos que já existem. Aceite: juiz que aprova a resposta ruim não decide a entrega. | P2 | 4 |
+| 96.7 | **O que não foi medido não conta como acerto.** A nota de uso de ferramentas sai como não medida quando nenhuma foi usada, e a leitura de imagens não repete o pedido quando o erro é falta de saldo ou de permissão. Aceite: quem usa a nota trata o caso sem medida; erro definitivo gera um pedido só. | P2 | 4 |
+| 96.8 | **Tarefa que falha avisa as que dependem dela.** As dependentes aparecem como travadas, com o nome da tarefa que falhou. Aceite: cadeia de três tarefas em que a primeira falha. | P2 | 2 |
+| 96.9 | **Fato corrigido marca as conclusões que o usaram.** Ao mudar um fato do caso, o que foi concluído a partir dele aparece como a rever. Aceite: caso inventado com duas conclusões, uma delas ligada ao fato. | P2 | 4 |
+
+**Ordem.** 96.1 a 96.5 num PR; depois 96.6 a 96.9.
+
+**Fora da fase.** Conferir cada chamada de todo conector contra o servidor (só quando ele avisa que mudou ou ao conectar) e borrar a senha na foto em vez de recusar.
+
 ---
 
 ## F97. O zylos entende a fala na própria máquina (aprovada pelo Victor em 2026-12-30, 4 itens)

@@ -160,8 +160,17 @@ impl Drop for Navegador {
     fn drop(&mut self) {
         if let Some(p) = self.processo.as_mut() {
             let _ = p.start_kill();
+            // Espera um pouco o processo morrer, para a pasta sair já aqui: a thread de baixo
+            // morre junto se o programa acabar logo depois (o teste deixava o perfil em /tmp).
+            let fim = std::time::Instant::now() + Duration::from_millis(500);
+            while matches!(p.try_wait(), Ok(None)) && std::time::Instant::now() < fim {
+                std::thread::sleep(Duration::from_millis(10));
+            }
         }
         for d in std::mem::take(&mut self.perfil_temporario) {
+            if std::fs::remove_dir_all(&d).is_ok() || !d.exists() {
+                continue;
+            }
             // O Chrome pode demorar a soltar os arquivos; tenta e segue.
             std::thread::spawn(move || {
                 for _ in 0..20 {
@@ -316,9 +325,13 @@ impl Navegador {
         if sem_sandbox() {
             cmd.arg("--no-sandbox");
         }
-        let processo = cmd
-            .spawn()
-            .map_err(|e| ErroCdp::NaoAbriu(format!("{}: {e}", exe.display())))?;
+        let processo = cmd.spawn().map_err(|e| {
+            // Sem processo não há `Navegador` para apagar as pastas ao sair.
+            for d in temporario.iter().chain(&lixo_do_chrome) {
+                let _ = std::fs::remove_dir_all(d);
+            }
+            ErroCdp::NaoAbriu(format!("{}: {e}", exe.display()))
+        })?;
         let mut nav_parcial = Navegador {
             conexao: Arc::new(Conexao {
                 envio: mpsc::unbounded_channel().0,

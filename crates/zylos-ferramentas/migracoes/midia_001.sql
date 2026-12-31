@@ -1,0 +1,17 @@
+CREATE TABLE IF NOT EXISTS tetos (
+  tenant TEXT PRIMARY KEY,
+  usd REAL NOT NULL
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS pedidos (
+  id TEXT PRIMARY KEY,
+  tenant TEXT NOT NULL,
+  tipo TEXT NOT NULL,
+  modelo TEXT NOT NULL,
+  entrada TEXT NOT NULL,
+  preco TEXT NOT NULL,
+  criado_em INTEGER NOT NULL,
+  dia TEXT,
+  bot TEXT,
+  usd REAL
+) STRICT;

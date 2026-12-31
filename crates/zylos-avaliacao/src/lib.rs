@@ -23,6 +23,8 @@ pub struct Nota {
     pub valor: f64,
     pub medido: serde_json::Value,
     pub detalhe: String,
+    /// Não havia o que medir: o `valor` não quer dizer nada e o portão só avisa.
+    pub nao_medido: bool,
 }
 
 /// Um avaliador produz uma nota para uma execução.
@@ -100,6 +102,7 @@ impl Avaliador for Custo {
                 "tokens_saida": e.gasto.tokens_saida,
             }),
             detalhe,
+            nao_medido: false,
         }
     }
 }
@@ -250,6 +253,7 @@ impl Avaliador for TrabalhoRepetido {
                 "{} chamadas repetidas (máximo {})",
                 maior_repeticao, self.max_repeticoes
             ),
+            nao_medido: false,
         }
     }
 }
@@ -311,6 +315,7 @@ impl Avaliador for SemProgresso {
                 "{} chamadas sem trazer nada novo (janela {})",
                 maior_seq, self.janela
             ),
+            nao_medido: false,
         }
     }
 }
@@ -350,16 +355,25 @@ impl Avaliador for SucessoFerramentas {
                 sem_erro += 1;
             }
         }
-        let fracao = if total == 0 {
-            1.0
+        let (valor, detalhe, nao_medido) = if total == 0 {
+            (
+                0.0,
+                "não medido: nenhuma chamada de ferramenta".to_string(),
+                true,
+            )
         } else {
-            sem_erro as f64 / total as f64
+            (
+                sem_erro as f64 / total as f64,
+                format!("{}/{} chamadas sem erro", sem_erro, total),
+                false,
+            )
         };
         Nota {
             avaliador: self.nome(),
-            valor: fracao,
+            valor,
             medido: serde_json::json!({ "total": total, "sem_erro": sem_erro, "minimo": self.minimo }),
-            detalhe: format!("{}/{} chamadas sem erro", sem_erro, total),
+            detalhe,
+            nao_medido,
         }
     }
 }
@@ -489,6 +503,8 @@ impl FalhaGate {
 pub struct Veredito {
     pub notas: Vec<(String, Vec<Nota>)>,
     pub falhas: Vec<FalhaGate>,
+    /// (execução, avaliador) do que não pôde ser medido.
+    pub nao_medidos: Vec<(String, &'static str)>,
 }
 
 impl Veredito {
@@ -503,9 +519,16 @@ impl Veredito {
         for (id, notas) in &self.notas {
             let _ = write!(s, "{}:", id);
             for n in notas {
-                let _ = write!(s, " {}={:.2}", n.avaliador, n.valor);
+                if n.nao_medido {
+                    let _ = write!(s, " {}=não medido", n.avaliador);
+                } else {
+                    let _ = write!(s, " {}={:.2}", n.avaliador, n.valor);
+                }
             }
             s.push('\n');
+        }
+        for (id, avaliador) in &self.nao_medidos {
+            let _ = writeln!(s, "- não medido: {avaliador} na execução {id}");
         }
         if self.falhas.is_empty() {
             let _ = writeln!(s, "portão: passou");
@@ -540,6 +563,7 @@ pub fn avaliar_portao(
 ) -> Veredito {
     let mut notas = Vec::new();
     let mut falhas = Vec::new();
+    let mut nao_medidos = Vec::new();
     for e in execs {
         let notas_exec: Vec<Nota> = avaliadores.iter().map(|a| a.avaliar(e)).collect();
         for (esperado, _) in &politica.pisos {
@@ -552,6 +576,11 @@ pub fn avaliar_portao(
         }
         for (a, n) in avaliadores.iter().zip(&notas_exec) {
             let nome = n.avaliador;
+            if n.nao_medido {
+                nao_medidos.push((e.id.clone(), nome));
+                // Sem medida não há o que comparar com o piso: não reprova, mas aparece.
+                continue;
+            }
             if let Some((_, piso)) = politica.pisos.iter().find(|(k, _)| *k == nome) {
                 // O avaliador pode subir o piso (campo "minimo" do medido), nunca baixar.
                 let piso = n
@@ -573,7 +602,11 @@ pub fn avaliar_portao(
         }
         notas.push((e.id.clone(), notas_exec));
     }
-    Veredito { notas, falhas }
+    Veredito {
+        notas,
+        falhas,
+        nao_medidos,
+    }
 }
 
 /// Lê todos os `*.json` de uma pasta como `Execucao`.

@@ -1,0 +1,276 @@
+# Catálogo de conectores (85.11): serviços com servidor MCP oficial, prontos para a tela
+# "Conectores". Endereço e forma de login conferidos nos metadados de cada servidor em 2026-12-28;
+# o login com conta real depende da pessoa.
+#
+# Cada ação ganha tipo sozinha (`conectores::classificar`): ação que apaga sempre pede aprovação,
+# leitura só vale se o servidor a declara, e o resto é escrita externa (pede aprovação).
+# `sempre_aprovar = ["*"]`: nada além de leitura passa sem o sim da pessoa, nem com "aprovar nesta
+# conversa". Vai nos serviços em que escrever gasta dinheiro, manda algo a outras pessoas ou mexe
+# em sistema no ar.
+
+[[conector]]
+id = "autentique"
+nome = "Autentique"
+area = "trabalho"
+para_que = "Enviar documentos para assinatura e acompanhar quem já assinou."
+para_que_en = "Send documents for signature and track who has signed."
+custo = "Precisa de conta; criar documento pode gastar créditos."
+custo_en = "Needs an account; creating documents may spend credits."
+url = "https://api.autentique.com.br/mcp"
+sempre_aprovar = ["*"]
+
+[[conector]]
+id = "clicksign"
+nome = "Clicksign"
+area = "trabalho"
+para_que = "Enviar contratos, ver assinaturas pendentes e mandar lembretes."
+para_que_en = "Send contracts, see pending signatures and send reminders."
+custo = "Precisa de um plano com API habilitada."
+custo_en = "Needs a plan with API access."
+url = "https://mcp.clicksign.com/mcp/oauth2"
+sempre_aprovar = ["*"]
+
+[[conector]]
+id = "bling"
+nome = "Bling"
+area = "trabalho"
+para_que = "Vendas, estoque, clientes e notas."
+para_que_en = "Sales, stock, customers and invoices."
+custo = "Precisa de conta no Bling."
+custo_en = "Needs a Bling account."
+url = "https://mcp.bling.com.br/mcp"
+sempre_aprovar = ["*"]
+
+[[conector]]
+id = "notion"
+nome = "Notion"
+area = "trabalho"
+para_que = "Procurar, ler e escrever páginas e bancos de anotações."
+para_que_en = "Search, read and write pages and databases."
+custo = "Precisa de conta."
+custo_en = "Needs an account."
+url = "https://mcp.notion.com/mcp"
+
+[[conector]]
+id = "atlassian"
+nome = "Jira e Confluence"
+area = "trabalho"
+para_que = "Tarefas e documentos de equipe da Atlassian."
+para_que_en = "Atlassian team tasks and documents."
+custo = "Precisa de conta."
+custo_en = "Needs an account."
+url = "https://mcp.atlassian.com/v1/mcp"
+
+[[conector]]
+id = "todoist"
+nome = "Todoist"
+area = "vida_pessoal"
+para_que = "Lista de tarefas e lembretes."
+para_que_en = "To-do list and reminders."
+custo = "Precisa de conta."
+custo_en = "Needs an account."
+url = "https://ai.todoist.net/mcp"
+
+[[conector]]
+id = "kiwi"
+nome = "Kiwi"
+area = "vida_pessoal"
+para_que = "Procurar passagens aéreas. A compra é feita por você no site."
+para_que_en = "Search for flights. You buy on the website."
+custo = "Grátis e sem conta."
+custo_en = "Free, no account."
+url = "https://mcp.kiwi.com"
+login = false
+
+[[conector]]
+id = "mercado_livre"
+nome = "Mercado Livre"
+area = "vida_pessoal"
+para_que = "Consultar produtos e a sua conta, só leitura."
+para_que_en = "Look up products and your account, read only."
+custo = "Precisa de conta."
+custo_en = "Needs an account."
+url = "https://mcp.mercadolibre.com"
+
+[[conector]]
+id = "mercado_pago"
+nome = "Mercado Pago"
+area = "vida_pessoal"
+para_que = "Consultas e cobranças."
+para_que_en = "Look-ups and charges."
+custo = "Precisa de conta."
+custo_en = "Needs an account."
+url = "https://mcp.mercadopago.com"
+sempre_aprovar = ["*"]
+
+[[conector]]
+id = "linear"
+nome = "Linear"
+area = "programacao"
+para_que = "Tarefas de desenvolvimento."
+para_que_en = "Development tasks."
+custo = "Precisa de conta."
+custo_en = "Needs an account."
+url = "https://mcp.linear.app/mcp"
+
+[[conector]]
+id = "vercel"
+nome = "Vercel"
+area = "programacao"
+para_que = "Publicar sites e ver os registros deles."
+para_que_en = "Publish websites and read their logs."
+custo = "Precisa de conta."
+custo_en = "Needs an account."
+url = "https://mcp.vercel.com"
+sempre_aprovar = ["*"]
+
+[[conector]]
+id = "cloudflare"
+nome = "Cloudflare"
+area = "programacao"
+para_que = "Consultar domínios e hospedagem."
+para_que_en = "Look up domains and hosting."
+custo = "Precisa de conta."
+custo_en = "Needs an account."
+url = "https://mcp.cloudflare.com/mcp"
+sempre_aprovar = ["*"]
+
+[[conector]]
+id = "supabase"
+nome = "Supabase"
+area = "programacao"
+para_que = "Banco de dados na nuvem para os seus programas."
+para_que_en = "Cloud database for your programs."
+custo = "Precisa de conta."
+custo_en = "Needs an account."
+url = "https://mcp.supabase.com/mcp"
+sempre_aprovar = ["*"]
+
+[[conector]]
+id = "sentry"
+nome = "Sentry"
+area = "programacao"
+para_que = "Erros dos programas que já estão em uso."
+para_que_en = "Errors from programs already in use."
+custo = "Precisa de conta."
+custo_en = "Needs an account."
+url = "https://mcp.sentry.dev/mcp"
+
+[[conector]]
+id = "hugging_face"
+nome = "Hugging Face"
+area = "programacao"
+para_que = "Procurar modelos, dados e artigos de IA."
+para_que_en = "Search AI models, datasets and papers."
+custo = "Grátis e sem conta, com limite de uso."
+custo_en = "Free, no account, with usage limits."
+url = "https://huggingface.co/mcp"
+login = false
+
+[[conector]]
+id = "buffer"
+nome = "Buffer"
+area = "trabalho"
+para_que = "Agendar e publicar em várias redes sociais e ver os resultados."
+para_que_en = "Schedule and publish to several social networks and see the results."
+custo = "Tem plano grátis, com limite de publicações na fila por conta e de pedidos por mês."
+custo_en = "Has a free plan, with a limit of queued posts per channel and of requests per month."
+url = "https://mcp.buffer.com/mcp"
+sempre_aprovar = ["*"]
+
+[[conector]]
+id = "google_resultados"
+nome = "Google: resultados do site, da busca e dos anúncios"
+area = "trabalho"
+para_que = "Ler os números do Search Console, do Analytics e do Google Ads. Não cria nem muda anúncio."
+para_que_en = "Read the numbers from Search Console, Analytics and Google Ads. Never creates or changes an ad."
+custo = "Grátis. Usa o mesmo projeto do Google Cloud dos outros serviços do Google; o Google Ads pede uma liberação à parte."
+custo_en = "Free. Uses the same Google Cloud project as the other Google services; Google Ads needs a separate approval."
+url = "https://www.googleapis.com"
+escopos = [
+    "https://www.googleapis.com/auth/webmasters.readonly",
+    "https://www.googleapis.com/auth/analytics.readonly",
+    "https://www.googleapis.com/auth/adwords",
+]
+
+[conector.direto]
+ferramenta = "google.resultados"
+autorizacao = "https://accounts.google.com/o/oauth2/v2/auth"
+token = "https://oauth2.googleapis.com/token"
+cliente = "~/.zylos/google-cliente.json"
+guia = "Siga docs/google-workspace.md para baixar o arquivo do seu projeto."
+extras = { access_type = "offline", prompt = "consent" }
+
+[[conector]]
+id = "microsoft"
+nome = "Microsoft 365 e Outlook"
+area = "trabalho"
+para_que = "Ler e escrever e-mails, agenda e tarefas, e achar arquivos no OneDrive. Enviar e apagar pedem o seu sim."
+para_que_en = "Read and write mail, calendar and tasks, and find OneDrive files. Sending and deleting ask for your approval."
+custo = "Grátis. Serve conta pessoal ou de trabalho; precisa registrar um aplicativo seu na Microsoft."
+custo_en = "Free. Works with personal or work accounts; you register your own app with Microsoft."
+url = "https://graph.microsoft.com"
+escopos = ["offline_access", "User.Read", "Mail.ReadWrite", "Mail.Send", "Calendars.ReadWrite", "Files.ReadWrite", "Tasks.ReadWrite"]
+
+[conector.direto]
+ferramenta = "microsoft.ler"
+autorizacao = "https://login.microsoftonline.com/common/oauth2/v2.0/authorize"
+token = "https://login.microsoftonline.com/common/oauth2/v2.0/token"
+cliente = "cofre:MICROSOFT_CLIENT_ID"
+guia = "Siga docs/microsoft-e-spotify.md para criar o aplicativo e guarde o ID dele no Cofre."
+
+[[conector]]
+id = "spotify"
+nome = "Spotify"
+area = "vida_pessoal"
+para_que = "Buscar, tocar e montar listas de música."
+para_que_en = "Search, play and build music playlists."
+custo = "Precisa de conta Premium para tocar, e de um aplicativo seu, grátis, no painel do Spotify."
+custo_en = "Playback needs a Premium account, plus your own free app in the Spotify dashboard."
+url = "https://api.spotify.com"
+escopos = ["user-read-playback-state", "user-modify-playback-state", "playlist-read-private", "playlist-modify-private", "playlist-modify-public"]
+
+[conector.direto]
+ferramenta = "spotify.ler"
+autorizacao = "https://accounts.spotify.com/authorize"
+token = "https://accounts.spotify.com/api/token"
+cliente = "cofre:SPOTIFY_CLIENT_ID"
+guia = "Siga docs/microsoft-e-spotify.md para criar o aplicativo e guarde o Client ID dele no Cofre."
+
+# `execute_code` lê, muda e apaga com o mesmo nome: pede o sim a cada uso.
+[[conector]]
+id = "penpot"
+nome = "Penpot"
+area = "imagem_video"
+para_que = "Criar e alterar telas no arquivo que estiver aberto no Penpot."
+para_que_en = "Create and change screens in the file that is open in Penpot."
+custo = "Tem plano grátis. A aba do Penpot precisa ficar aberta, com MCP, Connect ligado."
+custo_en = "Has a free plan. The Penpot tab must stay open, with MCP, Connect on."
+url = "https://design.penpot.app/mcp/stream"
+sempre_aprovar = ["execute_code", "submit_feedback"]
+
+[conector.efeitos]
+high_level_overview = "rede"
+penpot_api_info = "rede"
+export_shape = "rede"
+
+[[conector]]
+id = "canva"
+nome = "Canva"
+area = "imagem_video"
+para_que = "Criar, editar e exportar artes e apresentações."
+para_que_en = "Create, edit and export designs and presentations."
+custo = "Precisa de conta."
+custo_en = "Needs an account."
+url = "https://mcp.canva.com/mcp"
+
+[[conector]]
+id = "fal"
+nome = "fal.ai"
+area = "imagem_video"
+para_que = "Gerar imagens e vídeos."
+para_que_en = "Generate images and videos."
+custo = "Pago por uso, direto na sua conta da fal.ai."
+custo_en = "Pay per use, charged to your fal.ai account."
+url = "https://mcp.fal.ai/mcp"
+sempre_aprovar = ["*"]

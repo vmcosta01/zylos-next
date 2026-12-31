@@ -92,7 +92,8 @@ fn voltou(achados: &[Achado]) -> bool {
     achados.iter().any(|a| matches!(a.acao, Acao::Voltar(_)))
 }
 
-fn leitura(e: &mut Execucao) -> Option<Achado> {
+/// O que a execução leu de cada documento, pelos rastros dos passos.
+pub(crate) fn documentos(e: &Execucao) -> Vec<documentos_lidos::Documento> {
     let leituras: Vec<_> = e
         .passos
         .iter()
@@ -120,6 +121,11 @@ fn leitura(e: &mut Execucao) -> Option<Achado> {
     for d in &mut docs {
         d.por_fora = lido_por_fora(&ferramentas, d.arquivo());
     }
+    docs
+}
+
+fn leitura(e: &mut Execucao) -> Option<Achado> {
+    let docs = documentos(e);
     let acao = match documentos_lidos::decidir(&docs, &e.tarefa, &mut e.conferencia.leitura) {
         documentos_lidos::Decisao::Entregar(None) => return None,
         documentos_lidos::Decisao::Entregar(Some(a)) => Acao::Avisar(a),

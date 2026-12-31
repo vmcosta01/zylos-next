@@ -21,6 +21,10 @@ const TEMPO_LOGIN: Duration = Duration::from_secs(5 * 60);
 /// Renova quando faltam menos que isto para vencer.
 const FOLGA_S: i64 = 60;
 
+/// A ficha do zylos (93.10), em `docs/oauth/zylos.json`. O endereço dela é o `client_id` nos
+/// servidores que leem a ficha em vez de registrar o cliente; os dois têm de ser iguais.
+pub const FICHA_DO_ZYLOS: &str = "https://vmcosta01.github.io/zylos-next/oauth/zylos.json";
+
 /// Tokens de um servidor, com o que é preciso para renovar.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Tokens {
@@ -34,7 +38,7 @@ pub struct Tokens {
     pub client_id: String,
     #[serde(default)]
     pub client_secret: Option<String>,
-    /// URL canônica do servidor MCP (o `resource` dos pedidos).
+    /// URL canônica do servidor MCP (o `resource` dos pedidos); vazia no login direto.
     pub recurso: String,
     #[serde(default)]
     pub escopo: Option<String>,
@@ -87,6 +91,8 @@ pub struct Metadados {
     pub authorization_endpoint: String,
     pub token_endpoint: String,
     pub registration_endpoint: Option<String>,
+    /// O servidor aceita o endereço de uma ficha como `client_id`.
+    pub aceita_ficha: bool,
     pub escopos: Vec<String>,
     /// O emissor dos metadados: a volta que trouxer outro é recusada (RFC 9207).
     pub issuer: Option<String>,
@@ -352,7 +358,10 @@ pub async fn descobrir(
             break;
         }
     }
-    let recurso = recurso.ok_or("o servidor MCP não publica os metadados do recurso protegido")?;
+    // Servidor que segue a versão 2025-03-26 do MCP (o da Atlassian) não publica o recurso: nela
+    // o servidor de autorização é a própria origem do MCP.
+    let recurso = recurso
+        .unwrap_or_else(|| json!({"authorization_servers": [mcp.origin().ascii_serialization()]}));
     let emissor = recurso["authorization_servers"][0]
         .as_str()
         .ok_or("os metadados do recurso não dizem o servidor de autorização")?;
@@ -407,6 +416,7 @@ pub async fn descobrir(
         authorization_endpoint,
         token_endpoint,
         registration_endpoint,
+        aceita_ficha: meta["client_id_metadata_document_supported"] == true,
         escopos,
         issuer: campo("issuer"),
     })
@@ -423,6 +433,8 @@ pub async fn registrar(
         .post(registration_endpoint)
         .json(&json!({
             "client_name": "zylos",
+            // Sem isto vale "web", e há servidor que recusa a volta para o próprio computador.
+            "application_type": "native",
             "redirect_uris": [redirect_uri],
             "grant_types": ["authorization_code", "refresh_token"],
             "response_types": ["code"],
@@ -481,8 +493,10 @@ pub fn url_autorizacao(
             .append_pair("redirect_uri", redirect_uri)
             .append_pair("code_challenge", desafio)
             .append_pair("code_challenge_method", "S256")
-            .append_pair("state", estado)
-            .append_pair("resource", recurso);
+            .append_pair("state", estado);
+        if !recurso.is_empty() {
+            q.append_pair("resource", recurso);
+        }
         if let Some(e) = escopo.filter(|e| !e.is_empty()) {
             q.append_pair("scope", e);
         }
@@ -539,8 +553,10 @@ pub async fn trocar_codigo(
         ("redirect_uri", redirect_uri),
         ("client_id", client_id),
         ("code_verifier", verificador),
-        ("resource", recurso),
     ];
+    if !recurso.is_empty() {
+        form.push(("resource", recurso));
+    }
     if let Some(s) = client_secret {
         form.push(("client_secret", s));
     }
@@ -567,8 +583,10 @@ pub async fn renovar(cliente: &reqwest::Client, t: &Tokens) -> Result<Tokens, St
         ("grant_type", "refresh_token"),
         ("refresh_token", refresh),
         ("client_id", t.client_id.as_str()),
-        ("resource", t.recurso.as_str()),
     ];
+    if !t.recurso.is_empty() {
+        form.push(("resource", t.recurso.as_str()));
+    }
     if let Some(s) = &t.client_secret {
         form.push(("client_secret", s.as_str()));
     }
@@ -715,7 +733,7 @@ fn formulario_confirmacao(estado: &str, errou: bool) -> String {
         ""
     };
     format!(
-        "<p>Digite o código de confirmação que o zylos mostrou no terminal.</p>{aviso}\
+        "<p>Digite o código de confirmação que o zylos mostrou.</p>{aviso}\
          <form method=\"post\" action=\"/callback\">\
          <input type=\"hidden\" name=\"state\" value=\"{}\">\
          <input name=\"confirmacao\" autocomplete=\"off\" autofocus>\
@@ -758,11 +776,7 @@ pub async fn entrar(
     nome_valido(servidor)?;
     // O token iria depois em texto aberto: servidor MCP remoto só por https.
     endpoint_seguro(url_mcp)?;
-    let cliente = reqwest::Client::builder()
-        .timeout(Duration::from_secs(30))
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .map_err(|e| e.to_string())?;
+    let cliente = cliente_do_login()?;
     let recurso = recurso_canonico(url_mcp)?;
     let r = cliente
         .post(url_mcp)
@@ -790,6 +804,29 @@ pub async fn entrar(
         .and_then(|v| v.to_str().ok())
         .map(str::to_string);
     let meta = descobrir(&cliente, url_mcp, www.as_deref()).await?;
+    entrar_em(servidor, &meta, &recurso, opcoes, abrir, mostrar_codigo).await
+}
+
+pub(crate) fn cliente_do_login() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .timeout(Duration::from_secs(30))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|e| e.to_string())
+}
+
+/// O login num servidor de autorização já conhecido. `recurso` vazio = não é um servidor MCP.
+pub async fn entrar_em(
+    servidor: &str,
+    meta: &Metadados,
+    recurso: &str,
+    opcoes: &OpcoesLogin,
+    abrir: impl Fn(&str),
+    mostrar_codigo: impl Fn(&str),
+) -> Result<Tokens, String> {
+    nome_valido(servidor)?;
+    let cliente = cliente_do_login()?;
+    let client_id = opcoes.client_id.as_deref().filter(|c| !c.is_empty());
     let ouvinte = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .map_err(|e| format!("não abri a porta local para a volta do login: {e}"))?;
@@ -799,6 +836,7 @@ pub async fn entrar(
         Some(c) => (c.to_string(), opcoes.client_secret.clone()),
         None => match &meta.registration_endpoint {
             Some(reg) => registrar(&cliente, reg, &redirect_uri).await?,
+            None if meta.aceita_ficha => (FICHA_DO_ZYLOS.to_string(), None),
             None => {
                 return Err(format!(
                     "o servidor de autorização de {servidor} não aceita registro automático: \
@@ -818,12 +856,12 @@ pub async fn entrar(
     };
     let escopo = (!escopos.is_empty()).then(|| escopos.join(" "));
     abrir(&url_autorizacao(
-        &meta,
+        meta,
         &client_id,
         &redirect_uri,
         &desafio,
         &estado,
-        &recurso,
+        recurso,
         escopo.as_deref(),
         &opcoes.extras,
     ));
@@ -920,13 +958,13 @@ pub async fn entrar(
     .map_err(|_| "o login não terminou em 5 minutos".to_string())??;
     let tokens = trocar_codigo(
         &cliente,
-        &meta,
+        meta,
         &client_id,
         client_secret.as_deref(),
         &codigo,
         &verificador,
         &redirect_uri,
-        &recurso,
+        recurso,
     )
     .await?;
     gravar(servidor, &tokens)?;
@@ -954,6 +992,17 @@ mod tests {
             "https://exemplo.com"
         );
         assert!(recurso_canonico("nada").is_err());
+    }
+
+    /// Quem lê a ficha recusa se o endereço dentro dela não for o mesmo de onde ela veio. A porta
+    /// da volta não conta (RFC 8252), por isso a ficha não traz nenhuma.
+    #[test]
+    fn ficha_publicada_e_a_do_client_id() {
+        let ficha: Value =
+            serde_json::from_str(include_str!("../../../docs/oauth/zylos.json")).unwrap();
+        assert_eq!(ficha["client_id"], FICHA_DO_ZYLOS);
+        assert_eq!(ficha["redirect_uris"], json!(["http://127.0.0.1/callback"]));
+        assert_eq!(ficha["token_endpoint_auth_method"], "none");
     }
 
     #[test]
@@ -1048,6 +1097,7 @@ mod tests {
             authorization_endpoint: "https://a/authorize?x=1".into(),
             token_endpoint: "https://a/token".into(),
             registration_endpoint: None,
+            aceita_ficha: false,
             escopos: vec![],
             issuer: None,
         };

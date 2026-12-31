@@ -306,6 +306,7 @@ pub async fn chamar(
             r.aprovacao,
             r.ferramentas,
             !motivos.is_empty(),
+            Some(&amb.pasta),
         ) {
             zylos_agente::modos::Escolha::Rodar => false,
             zylos_agente::modos::Escolha::Perguntar => true,

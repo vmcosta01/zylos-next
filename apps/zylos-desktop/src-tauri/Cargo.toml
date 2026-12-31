@@ -20,6 +20,9 @@ rand = { workspace = true }
 zylos-egress = { path = "../../../crates/zylos-egress" }
 # Aprovação assinada com a chave deste computador (F39.48).
 zylos-approval = { path = "../../../crates/zylos-approval" }
+# Gravar uma tarefa na tela e fazer o guia (65.17).
+zylos-gravacao = { workspace = true }
+tempfile = { workspace = true }
 chrono = { workspace = true }
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 tauri-plugin-notification = "2"
@@ -83,7 +86,6 @@ windows = { version = "0.61", features = [
 
 [dev-dependencies]
 proptest = "1.5"
-tempfile = "3"
 # Runtime falso do Tauri: confere as capabilities (19.D2) sem abrir janela.
 tauri = { version = "2", features = ["test"] }
 

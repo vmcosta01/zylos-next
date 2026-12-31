@@ -194,6 +194,7 @@ mod testes {
             chamadas_ok: 1,
             concluida: true,
             skills: vec![],
+            skill_recusada: false,
         }
     }
 

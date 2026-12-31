@@ -49,6 +49,17 @@ pub enum McpAcao {
         #[arg(long)]
         sim: bool,
     },
+    /// Mostra as ferramentas que um servidor mudou depois de aceitas (elas ficam paradas)
+    Ferramentas {
+        /// Só este servidor
+        nome: Option<String>,
+        /// Aceita as ferramentas como estão agora
+        #[arg(long)]
+        aceitar: bool,
+        /// Aceita sem perguntar
+        #[arg(long)]
+        sim: bool,
+    },
     /// Verifica um servidor MCP do mcp.toml: só lê a lista e chama
     /// um nome inexistente; nunca usa as ferramentas dele. Funciona mesmo com `ligado = false`.
     Verificar {
@@ -84,6 +95,9 @@ pub async fn rodar(acao: McpAcao) -> Result<()> {
         } => crate::mcp_inscrever::inscrever(cliente, bot.as_deref(), desfazer, arquivo),
         McpAcao::Listar => listar(),
         McpAcao::Pacotes { nome, aceitar, sim } => pacotes(nome.as_deref(), aceitar, sim).await,
+        McpAcao::Ferramentas { nome, aceitar, sim } => {
+            ferramentas(nome.as_deref(), aceitar, sim).await
+        }
         McpAcao::Verificar { nome, prazo, json } => verificar(&nome, prazo, json).await,
         McpAcao::Preset {
             nome,
@@ -166,6 +180,64 @@ async fn pacotes(nome: Option<&str>, aceitar: bool, sim: bool) -> Result<()> {
     }
     if !achou {
         println!("nenhum servidor aberto por npx ou uvx");
+    }
+    Ok(())
+}
+
+async fn ferramentas(nome: Option<&str>, aceitar: bool, sim: bool) -> Result<()> {
+    use zylos_ferramentas::mcp::ClienteMcp;
+    use zylos_ferramentas::mcp_lacre::{self, Situacao};
+    if aceitar && nome.is_none() {
+        bail!("--aceitar precisa de um servidor: `zylos-cli mcp ferramentas <servidor> --aceitar`");
+    }
+    let casa = zylos_pensar::casa_zylos(&|k| std::env::var(k).ok());
+    let mut achou = false;
+    for cfg in servidores()? {
+        if nome.map_or(!cfg.ligado, |n| n != cfg.nome) {
+            continue;
+        }
+        achou = true;
+        let lista = match ClienteMcp::conectar(&cfg).await {
+            Ok(c) => c.listar().await,
+            Err(e) => Err(e),
+        };
+        let lista = match lista {
+            Ok(l) => l,
+            Err(e) => {
+                println!("{}: não consegui ver ({e})", cfg.nome);
+                continue;
+            }
+        };
+        let situacoes = mcp_lacre::conferir(&casa, &cfg.nome, &lista).map_err(|e| anyhow!(e))?;
+        let mudaram: Vec<_> = lista
+            .iter()
+            .filter_map(|f| match situacoes.get(&f.name) {
+                Some(Situacao::Mudou(antes)) => Some((f, antes)),
+                _ => None,
+            })
+            .collect();
+        if mudaram.is_empty() {
+            println!("{}: {} ferramentas, nenhuma mudou", cfg.nome, lista.len());
+            continue;
+        }
+        for (f, antes) in &mudaram {
+            println!("{}: {}", cfg.nome, mcp_lacre::explicar(&f.name, antes, f));
+        }
+        if aceitar
+            && (sim
+                || crate::pergunta::confirmar(
+                    "Aceitar como estão agora? [s/N] ",
+                    "use --sim para aceitar sem perguntar",
+                )?)
+        {
+            for (f, _) in &mudaram {
+                mcp_lacre::aceitar(&casa, &cfg.nome, f).map_err(|e| anyhow!(e))?;
+            }
+            println!("aceito; vale na próxima vez que o servidor abrir");
+        }
+    }
+    if !achou {
+        println!("nenhum servidor para conferir");
     }
     Ok(())
 }

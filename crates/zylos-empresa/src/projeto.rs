@@ -3396,7 +3396,8 @@ mod tests {
         q.perguntado_em = Some("2026-12-25T12:00:00Z".into());
         let p = pedido_do_coordenador(&e, &[], &[], &[], &[], "", &q);
         assert!(!p.contains("numa mensagem só"));
-        assert!(p.contains("não as repita"));
+        assert!(p.contains("Não as repita"));
+        assert!(!p.contains("O que é 'pronto' aqui?"), "{p}");
 
         // A conversa recebe o combinado, nunca as perguntas.
         let c = pedido_da_conversa(

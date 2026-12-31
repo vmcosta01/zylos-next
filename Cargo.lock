@@ -21006,6 +21006,7 @@ dependencies = [
  "zip",
  "zylos-approval",
  "zylos-egress",
+ "zylos-gravacao",
 ]
 
 [[package]]
@@ -21371,7 +21372,9 @@ dependencies = [
  "zylos-fatos",
  "zylos-grafo-codigo",
  "zylos-gravacao",
+ "zylos-juridico",
  "zylos-memory-system",
+ "zylos-migracoes",
  "zylos-pensar",
  "zylos-planilha",
  "zylos-posse",
@@ -21610,13 +21613,18 @@ dependencies = [
 name = "zylos-gravacao"
 version = "1.0.0"
 dependencies = [
+ "image",
+ "regex",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tempfile",
  "thiserror 2.0.21",
  "unicode-normalization",
  "windows-sys 0.59.0",
+ "zylos-egress",
  "zylos-fala",
+ "zylos-word",
 ]
 
 [[package]]
@@ -21709,6 +21717,7 @@ dependencies = [
  "zylos-juridico",
  "zylos-pensar",
  "zylos-planilha",
+ "zylos-word",
 ]
 
 [[package]]
@@ -22474,8 +22483,10 @@ dependencies = [
 name = "zylos-word"
 version = "1.0.0"
 dependencies = [
+ "anyhow",
  "quick-xml 0.41.0",
  "serde",
  "serde_json",
+ "tempfile",
  "zip",
 ]

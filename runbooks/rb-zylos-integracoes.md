@@ -240,7 +240,7 @@ A descoberta varre no máximo 254 hosts e 128 conexões simultâneas. A especifi
 | 65.13 | Navegador acha o botão mesmo quando a página muda | `reproduzir_aprendendo` (navegador) |
 | 65.14 | Pedir aprovação pelo campo, não pelo nome da ação | `aprovacao_pelo_alvo_na_execucao` (navegador) |
 | 65.15 | Extração de página conferida na fonte | `crates/zylos-rastreador/src/ancoragem.rs` |
-| 65.17 | Gravação de tela vira roteiro, e o roteiro vira skill | `crates/zylos-gravacao`, `zylos-cli ensinar`, ferramenta `gravacao.roteiro` |
+| 65.17 | Gravação de tela vira roteiro, e o roteiro vira skill | `crates/zylos-gravacao`, `zylos-cli ensinar`, ferramentas `gravacao.roteiro` e `gravacao.guia`, tela em Documentos no app |
 | 47.11 | Planilha própria completa com motor IronCalc em Rust | `crates/zylos-planilha`, `crates/zylos-ferramentas/src/planilha.rs`, `apps/zylos-gateway/src/planilhas_api.rs` |
 
 Itens 🟡 com código pronto, mas ainda sem prova em uso real: 55.6, 61.9, 61.10, 65.15 e 65.17.
@@ -258,6 +258,22 @@ Itens 🟡 com código pronto, mas ainda sem prova em uso real: 55.6, 61.9, 61.1
 
 A gravação, a transcrição e as fotos ficam nesta máquina. Quando o bot lê o roteiro, o texto vai para o modelo dele. O que é digitado não é anotado, mas aparece no vídeo se a tela mostrar. Nenhum bot consegue começar uma gravação: ela exige uma pessoa no terminal. Os cliques só são anotados no Windows.
 
+### Fazer um guia com prints para outra pessoa
+
+No app, em Documentos, use "Gravar uma tarefa e fazer o guia":
+
+1. Dê um nome e aperte Gravar. O app pergunta antes de começar.
+2. Antes de senha ou dado de cliente, pause com Ctrl+Shift+F9: na pausa nada é gravado. Termine com Ctrl+Shift+F10.
+3. Escapou algo? Abra a gravação e use "Cortar um trecho". O vídeo perde o trecho de vez, e o texto, os prints e o guia são montados de novo.
+4. Aperte "Montar o guia". Escreva os nomes que devem sumir dos prints e do texto.
+5. Olhe cada print. CPF, CNPJ, cartão, senha, e-mail, telefone, número de processo e os nomes já vêm cobertos; o que faltou, cubra arrastando. O preto é pintado na imagem, não dá para tirar.
+6. Corrija o texto ou peça a um bot que escreva. O que ele não souber vira pergunta: responda, e a resposta entra no guia.
+7. Faça o Word ou o PDF.
+
+Pelo terminal: `zylos-cli ensinar gravar`, `ensinar roteiro`, `ensinar cortar PASTA --de 1:05 --ate 1:20` e `ensinar guia PASTA --nome "Fulano" --pdf`. No `gravar`, `p` e Enter pausa e volta.
+
+A leitura automática dos prints usa o tesseract e pode deixar passar algo: olhe antes de mandar. Sem o tesseract, o app pede que a pessoa olhe e confirme cada gravação. E-mail e telefone ficam no texto do guia, porque quem segue a tarefa precisa do contato.
+
 ### Comandos, variáveis e falhas
 
 | Comando ou variável | Para que serve |
@@ -265,12 +281,17 @@ A gravação, a transcrição e as fotos ficam nesta máquina. Quando o bot lê 
 | `zylos-cli ensinar microfones` | Lista os microfones para `--microfone NOME` |
 | `zylos-cli ensinar gravar PASTA` | Grava `gravacao.mkv` e `marcas.jsonl`; `--sem-microfone` grava só a tela |
 | `zylos-cli ensinar roteiro ENTRADA` | Aceita a pasta, um vídeo ou um áudio; `--saida`, `--titulo`, `--modelo` |
+| `zylos-cli ensinar cortar PASTA --de T --ate T` | Tira o trecho do vídeo; o roteiro, as fotos e o guia antigos são apagados |
+| `zylos-cli ensinar guia PASTA` | Cobre os prints e faz `guia.docx`; `--nome`, `--pdf`, `--prints-conferidos` (só com uma pessoa) |
+| `ZYLOS_TESSERACT` | Outro executável do tesseract, que lê os prints para a tarja |
 | `ZYLOS_FFMPEG`, `ZYLOS_WHISPER` | Outro executável do ffmpeg e do `whisper-cli` |
 | `ZYLOS_WHISPER_MODELO` | Modelo ggml do whisper.cpp |
 
 | Sinal | O que fazer |
 |---|---|
 | "falta o modelo ggml do whisper.cpp" | Baixe um modelo ggml e aponte em `ZYLOS_WHISPER_MODELO` |
+| "outro programa já usa Ctrl+Shift+F9 ou F10" | Feche o outro programa: sem o atalho não haveria como pausar antes de uma senha |
+| "confira os prints antes" | Olhe os prints e aperte "Já olhei todos", ou procure os dados sigilosos de novo |
 | "já existe" | O zylos não escreve por cima: use outra pasta |
 | "nenhum microfone encontrado" | Ligue o microfone ou use `--sem-microfone` |
 | "não gravou nenhum quadro" | Rode de novo e espere uns segundos antes de terminar |

@@ -213,5 +213,6 @@ Medido em 29/12/2026 com o mesmo código em duas máquinas (perguntas certas ent
 |---|---|---|---|
 | nuvem, processador com AVX-512 | 33 de 36 (MRR 0,707) | 33 de 36 (0,578) | 829 s |
 | CI, máquina lenta | 32 de 36 (MRR 0,661) | 31 de 36 (0,540) | 4.390 s |
+| CI, com o PR #660 (lote 81, 30/12) | 33 de 36 (MRR 0,707) | 33 de 36 (0,578) | 432 s |
 
-Na primeira, tirar a nota mínima não perdeu nenhuma pergunta: são as mesmas contagens de 27 e 28/12. O 31 do CI fica abaixo do aceite (32). A causa provável é o processador sorteado: sem AVX-512 o motor do modelo arredonda diferente e os vetores mudam, defeito que o PR #660 conserta. Falta repetir no CI com ele. As perguntas curtas deram 39 de 40 no CI e 38 de 40 na outra máquina.
+Na primeira, tirar a nota mínima não perdeu nenhuma pergunta: são as mesmas contagens de 27 e 28/12. O 31 do CI fica abaixo do aceite (32). A causa provável é o processador sorteado: sem AVX-512 o motor do modelo arredonda diferente e os vetores mudam, defeito que o PR #660 conserta. Com ele, no lote 81 (#679), o CI deu 33 e 33, acima do aceite. O registro da medida não diz o processador, e ela foi rápida; por isso não prova que uma máquina lenta daria o mesmo. As perguntas curtas deram 39 de 40 no CI e 38 de 40 na outra máquina.

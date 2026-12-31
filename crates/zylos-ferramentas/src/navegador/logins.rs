@@ -710,7 +710,11 @@ mod tests {
             ..Default::default()
         };
         let s = Sessoes::montar(op, web, false, None, Some(g.clone()));
-        let fs = ferramentas(s);
+        let mut fs = ferramentas(s.clone());
+        fs.extend(crate::navegador::site::ferramentas(
+            s,
+            dir.path().join("sites"),
+        ));
         let usar = |nome: &'static str, bot: &'static str, a: Value| {
             let f = fs.iter().find(|f| f.perfil().nome == nome).unwrap().clone();
             async move {
@@ -721,7 +725,7 @@ mod tests {
                     ..Default::default()
                 };
                 let r: Result<Saida, _> = f.executar(a, &ctx).await;
-                r.map(|s| format!("{:?}", s.partes))
+                r.map(|s| format!("{:?} {}", s.partes, s.dados.unwrap_or_default()))
                     .map_err(|e| e.to_string())
             }
         };
@@ -768,7 +772,36 @@ mod tests {
                 "{nome} {a}"
             );
         }
-        usar("navegador.clicar", "vendas", link).await.unwrap();
+        // No roteiro guardado também: com o login, para antes do que age e segue pelo link.
+        for a in [json!({"seletor": "#ancora"}), link.clone()] {
+            usar("navegador.clicar", "vendas", a).await.unwrap();
+        }
+        let r = json!({"nome": "pedidos", "descricao": "Ver os pedidos"});
+        usar("navegador.guardar_roteiro", "vendas", r)
+            .await
+            .unwrap();
+        let seguir = "navegador.seguir_roteiro";
+        let r = json!({"nome": "pedidos", "campos": {}});
+        // O sim lembrado não vale para outros valores.
+        let p = fs.iter().find(|f| f.perfil().nome == seguir).unwrap();
+        let outro = json!({"nome": "pedidos", "campos": {"rua": "B"}});
+        let adiante = json!({"nome": "pedidos", "campos": {}, "a_partir_de": 2});
+        for a in [&outro, &adiante] {
+            assert_ne!(p.perfil().assinatura(&r), p.perfil().assinatura(a));
+        }
+        let t = usar(seguir, "vendas", r.clone()).await.unwrap();
+        assert!(t.contains("\"parou_em\":1"), "{t}");
+        assert!(t.contains("com o login da pessoa"), "{t}");
+        let t = usar("navegador.ler", "vendas", json!({})).await.unwrap();
+        assert!(t.contains("Olá, Maria"), "{t}");
+        let resto = json!({"nome": "pedidos", "campos": {}, "a_partir_de": 2});
+        let t = usar(seguir, "vendas", resto).await.unwrap();
+        assert!(t.contains("\"concluido\":true"), "{t}");
+        // Sem login, nada muda.
+        let t = usar(seguir, "suporte", r).await.unwrap();
+        assert!(t.contains("\"concluido\":true"), "{t}");
+        // E o que sai do site do login não segue.
+        usar("navegador.abrir", "vendas", abrir()).await.unwrap();
 
         // Fechar e abrir de novo mantém o login, e a página não sai do site.
         usar("navegador.fechar", "vendas", json!({})).await.unwrap();
