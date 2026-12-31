@@ -362,6 +362,10 @@ no PC, com autorização.
 
 ## Complemento de 2026-12-30: tela do PC no celular (F95)
 
+Itens: 95.1 (ver a tela do PC, com PIN, prazo e Parar na barra), 95.2 (mexer: clique, rolagem,
+teclas e texto), 95.3 (vídeo H.264 pela placa de vídeo, com volta para JPEG) e 95.4 (baixar
+arquivos de uma pasta escolhida pelo dono e copiar texto do PC).
+
 ### Comandos, variáveis e falhas
 
 | O que aparece | Causa | O que fazer |

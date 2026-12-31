@@ -1219,3 +1219,7 @@ F39.108 runbooks/rb-zylos-documentos.md
 96.7 runbooks/rb-zylos-avaliacao-juizes.md
 96.8 runbooks/zylos-swarm-orchestrator.md
 96.9 runbooks/rb-zylos-juridico.md
+95.1 runbooks/rb-zylos-celular.md
+95.2 runbooks/rb-zylos-celular.md
+95.3 runbooks/rb-zylos-celular.md
+95.4 runbooks/rb-zylos-celular.md
