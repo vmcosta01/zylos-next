@@ -21,7 +21,6 @@ use tracing::debug;
 #[derive(Clone)]
 /// Estrutura CompiledFilter.
 pub struct CompiledFilter {
-    source: String,
     kind: FilterKind,
 }
 
@@ -67,11 +66,6 @@ impl CompiledFilter {
                 resolve_field(envelope, path).is_some_and(|v| v == *expected)
             }
         }
-    }
-
-    /// Função source.
-    pub fn source(&self) -> &str {
-        &self.source
     }
 }
 
@@ -155,7 +149,6 @@ pub fn parse_expression(expr: &str) -> Result<CompiledFilter, String> {
     let trimmed = expr.trim();
     if trimmed.is_empty() || trimmed == "*" {
         return Ok(CompiledFilter {
-            source: trimmed.to_string(),
             kind: FilterKind::All,
         });
     }
@@ -165,7 +158,6 @@ pub fn parse_expression(expr: &str) -> Result<CompiledFilter, String> {
         let left = parse_expression(&trimmed[..pos])?;
         let right = parse_expression(&trimmed[pos + 2..])?;
         return Ok(CompiledFilter {
-            source: trimmed.to_string(),
             kind: FilterKind::And(vec![left, right]),
         });
     }
@@ -173,7 +165,6 @@ pub fn parse_expression(expr: &str) -> Result<CompiledFilter, String> {
         let left = parse_expression(&trimmed[..pos])?;
         let right = parse_expression(&trimmed[pos + 2..])?;
         return Ok(CompiledFilter {
-            source: trimmed.to_string(),
             kind: FilterKind::Or(vec![left, right]),
         });
     }
@@ -182,7 +173,6 @@ pub fn parse_expression(expr: &str) -> Result<CompiledFilter, String> {
     if trimmed.starts_with("!(") && trimmed.ends_with(')') {
         let inner = parse_expression(&trimmed[2..trimmed.len() - 1])?;
         return Ok(CompiledFilter {
-            source: trimmed.to_string(),
             kind: FilterKind::Not(Box::new(inner)),
         });
     }
@@ -197,10 +187,7 @@ pub fn parse_expression(expr: &str) -> Result<CompiledFilter, String> {
             "event_type" => FilterKind::EventType(value),
             _ => FilterKind::FieldEq(field.to_string(), value),
         };
-        return Ok(CompiledFilter {
-            source: trimmed.to_string(),
-            kind,
-        });
+        return Ok(CompiledFilter { kind });
     }
 
     // Variante Err.
@@ -396,7 +383,16 @@ mod tests {
         let cache = FilterCache::new();
         let f1 = cache.get_or_compile(r#"topic == "agents.**""#).unwrap();
         let f2 = cache.get_or_compile(r#"topic == "agents.**""#).unwrap();
-        assert_eq!(f1.source(), f2.source());
+        let e = make_envelope(
+            "agents.a1.state",
+            ZylosEvent::AgentStateChanged(AgentStateChanged {
+                agent_id: "a1".into(),
+                previous_state: "i".into(),
+                new_state: "r".into(),
+                reason: None,
+            }),
+        );
+        assert!(f1.matches(&e) && f2.matches(&e));
         assert_eq!(cache.len(), 1);
     }
 }

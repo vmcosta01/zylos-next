@@ -326,6 +326,7 @@ impl SkillRegistry {
     }
 
     /// Habilita modo dry-run (operações não modificam estado)
+    #[cfg(test)]
     pub fn set_dry_run(&mut self, dry_run: bool) {
         self.dry_run = dry_run;
     }
@@ -378,14 +379,6 @@ impl SkillRegistry {
         self.entries
             .values()
             .filter(|e| e.tags.iter().any(|t| t == tag))
-            .collect()
-    }
-
-    /// Busca skills por categoria
-    pub fn search_by_category(&self, category: &str) -> Vec<&SkillEntry> {
-        self.entries
-            .values()
-            .filter(|e| e.category.as_deref() == Some(category))
             .collect()
     }
 

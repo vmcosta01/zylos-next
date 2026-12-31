@@ -106,6 +106,7 @@ pub struct Base {
 }
 
 /// Quantas perguntas de cada tipo o conjunto completo tem.
+// peça solta: régua de medição, usada pelos testes e pelo exemplo segundo_cerebro
 pub const CONTAGEM: [(TipoPergunta, usize); 5] = [
     (TipoPergunta::UmAssunto, 35),
     (TipoPergunta::Varios, 35),
@@ -116,6 +117,7 @@ pub const CONTAGEM: [(TipoPergunta, usize); 5] = [
 
 impl Base {
     /// Carrega `fatos.json`, `fontes/*.txt` e `perguntas.jsonl` de `dir`.
+    // peça solta: régua de medição, usada pelos testes e pelo exemplo segundo_cerebro
     pub fn carregar(dir: impl AsRef<Path>) -> Result<Self, String> {
         let dir = dir.as_ref();
         let fatos = carregar_fatos(&dir.join("fatos.json"))?;
@@ -151,6 +153,7 @@ impl Base {
     }
 
     /// Devolve as fontes já com `{{fato}}` trocado, na ordem de entrada.
+    // peça solta: régua de medição, usada pelos testes e pelo exemplo segundo_cerebro
     pub fn fontes_prontas(&self) -> Result<Vec<Fonte>, String> {
         let mut prontas = Vec::with_capacity(self.fontes.len());
         for fonte in &self.fontes {
@@ -163,6 +166,7 @@ impl Base {
     }
 
     /// Devolve as perguntas já com `{{fato}}` trocado em `resposta` e `origens`.
+    // peça solta: régua de medição, usada pelos testes e pelo exemplo segundo_cerebro
     pub fn perguntas_prontas(&self) -> Result<Vec<Pergunta>, String> {
         let mut prontas = Vec::with_capacity(self.perguntas.len());
         for pergunta in &self.perguntas {
@@ -179,6 +183,7 @@ impl Base {
     }
 
     /// Confere se há a quantidade combinada de perguntas de cada tipo.
+    // peça solta: régua de medição, usada pelos testes e pelo exemplo segundo_cerebro
     pub fn validar_contagem(&self, esperado: &[(TipoPergunta, usize)]) -> Vec<Problema> {
         let mut problemas = Vec::new();
         for (tipo, esperado) in esperado {
@@ -194,6 +199,7 @@ impl Base {
     }
 
     /// Lista todos os problemas de uma vez.
+    // peça solta: régua de medição, usada pelos testes e pelo exemplo segundo_cerebro
     pub fn validar(&self) -> Vec<Problema> {
         let mut problemas = Vec::new();
         let por_id: HashMap<&str, &Fonte> =

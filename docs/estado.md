@@ -15,7 +15,7 @@ Gerado de [`estado.toml`](estado.toml) por `cargo test -p zylos-exemplos --test 
 | Vários usuários (tenants) | 🟢 estável | Execuções, memória, documentos e cofre separados por tenant; toda rota pede a identidade | — |
 | Rastro, custo e avaliação | 🟢 estável | Spans GenAI, OTLP, custos, datasets, A/B e otimizador de prompt | — |
 | Rastreador de sites | 🟡 beta | BFS/DFS, robots, sitemap, cache e área logada com senha do cofre; sites que bloqueiam robôs ainda falham | F69 do [plano](PLANO-100.md) |
-| Documentos (RAG) | 🟡 beta | Busca híbrida com modelo semântico local e reordenador; lento em processador sem AVX-512 | 22.9 do [plano](PLANO-100.md) |
+| Documentos (RAG) | 🟡 beta | Busca híbrida com modelo semântico local e reordenador; uns 6 s por consulta em processador sem AVX-512 (EPYC 7763, 22.9) | 74.11 do [plano](PLANO-100.md) |
 | Fluxos visuais | 🟢 estável | Editor, versões, webhook, agenda, importação do langflow | — |
 | Projetos e empresa de bots | 🟡 beta | Coordenador, conversas por tarefa, organograma, metas, orçamento e 31 personas; telas novas ainda em teste de uso | F31 do [plano](PLANO-100.md) |
 | Canais | 🟡 beta | Telegram, Discord e WhatsApp nativos; os demais por webhook genérico | F25 do [plano](PLANO-100.md) |

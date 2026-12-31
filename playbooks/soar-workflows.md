@@ -36,12 +36,12 @@ O crate `crates/zylos-sentinel` usa três níveis (`Severity`): `Healthy`, `Warn
 
 - **Gate 1 — pode automatizar?** O modo do gate é lido da variável `SENTINEL_REMEDIATION_MODE` (`dry_run` | `require_approval` | `auto`). Valor ausente ou inválido volta para `dry_run` (à prova de falha).
 - **Gate 2 — ação destrutiva?** `restart` e `scale` nunca executam sem aprovação, em nenhum modo.
-- **Gate 3 — já foi decidido antes?** O `EquivalenceApprovalService` (`crates/zylos-live-comm/src/equivalence_approval.rs`) calcula um hash BLAKE3 da ação; pedido equivalente e ainda válido reusa a aprovação existente em vez de perguntar de novo. No `zylos-approval` (ADR-014) o mesmo pedido tem o `hash_equivalencia` em SHA-256, e pedidos iguais ficam agrupados.
+- **Gate 3 — já foi decidido antes?** O `EquivalenceApprovalService` (`arquivo/modulos/zylos-live-comm/equivalence_approval.rs`) calcula um hash BLAKE3 da ação; pedido equivalente e ainda válido reusa a aprovação existente em vez de perguntar de novo. No `zylos-approval` (ADR-014) o mesmo pedido tem o `hash_equivalencia` em SHA-256, e pedidos iguais ficam agrupados.
 
 ### Trade-offs
 
 - Prefere-se `dry_run` como padrão porque o custo de perder um incidente é menor que o de executar uma correção errada sozinho.
-- A escalação (`EscalationTool` em `crates/zylos-live-comm/src/equivalence_approval.rs`) é o único caminho sempre aberto: funciona mesmo sem nenhuma permissão configurada, como saída de emergência.
+- A escalação (`EscalationTool` em `arquivo/modulos/zylos-live-comm/equivalence_approval.rs`) é o único caminho sempre aberto: funciona mesmo sem nenhuma permissão configurada, como saída de emergência.
 
 ---
 
@@ -126,16 +126,16 @@ Aqui o executor é o próprio agente zylos, seguindo o passo a passo. A dona só
 ## Referências Cruzadas
 
 - **Runbooks e POPs:** `runbooks/rb-zylos-approval.md` — como decidir aprovações; `playbooks/pop-approval-decide.md` — procedimento de decisão. Os dois apontam de volta para este playbook.
-- **SOAR:** o `soar_bridge` (`crates/zylos-live-comm/src/soar_bridge.rs`) e os `SoarRemediationEvent` do gate conectam este documento ao orquestrador SOAR.
+- **SOAR:** o `soar_bridge` (`arquivo/modulos/zylos-live-comm/soar_bridge.rs`) e os `SoarRemediationEvent` do gate conectam este documento ao orquestrador SOAR.
 - **Componentes:**
 - `crates/zylos-sentinel/src/lib.rs` — scanner, incidentes, limitador de taxa, log JSONL.
 - `crates/zylos-sentinel/src/alert_rules.rs` — regras YAML, severidade, cooldown.
 - `crates/zylos-sentinel/src/metrics.rs` — métricas canônicas e detecção de anomalia por Z-score.
 - `crates/zylos-sentinel/src/remediation.rs` — gate HITL de remediação.
-- `crates/zylos-live-comm/src/sentinel.rs` — integração do Sentinel com o gateway.
+- `arquivo/modulos/zylos-live-comm/sentinel.rs` — integração do Sentinel com o gateway.
 - `crates/zylos-live-comm/src/triage.rs` — motor de triagem.
-- `crates/zylos-live-comm/src/equivalence_approval.rs` — hash de equivalência e escalação.
-- `crates/zylos-live-comm/src/task_durability.rs` — tarefas duráveis.
+- `arquivo/modulos/zylos-live-comm/equivalence_approval.rs` — hash de equivalência e escalação.
+- `arquivo/modulos/zylos-live-comm/task_durability.rs` — tarefas duráveis.
 - `crates/zylos-live-comm/src/outcome.rs` — classificação de resultado.
 - `crates/zylos-approval/src/store.rs` — store de aprovações e grupos equivalentes.
 - **Dashboards:** não existe Grafana nem monitoração externa. A visão é o cockpit web local (`apps/zylos-cockpit`) e as rotas `/sentinel/metrics`, `/sentinel/stats` e `/eventos/painel`.

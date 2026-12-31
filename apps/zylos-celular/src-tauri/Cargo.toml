@@ -30,6 +30,9 @@ android-native-keyring-store = "2"
 keyring-core = "1"
 tauri-plugin-barcode-scanner = "2"
 tauri-plugin-biometric = "2"
+# F95: escolher onde guardar o arquivo do PC. Só o Rust usa; a página não tem permissão.
+tauri-plugin-dialog = "2"
+tauri-plugin-fs = "2"
 
 [features]
 # Ligada pelo `cargo tauri build`: a janela usa o cockpit embutido em vez do servidor do trunk.

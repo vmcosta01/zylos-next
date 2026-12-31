@@ -272,7 +272,10 @@ pub(crate) async fn start_run_com(
         anotar: false,
         a_partir_de: None,
     };
-    match iniciar_tarefa(bot_name, task, anexos, escolha, modo, extras).await? {
+    let comecou = iniciar_tarefa(bot_name, task, anexos, escolha, modo, extras)
+        .await
+        .map_err(|r| r.motivo)?;
+    match comecou {
         Comecou::Execucao(id) => Ok(id),
         Comecou::Pronta(_) => Err("resposta sem execucao_id".into()),
     }
@@ -297,6 +300,27 @@ enum Comecou {
     Pronta(String),
 }
 
+/// Recusa do envio: o motivo para a tela e, quando o gateway manda, as regras mudadas.
+struct Recusa {
+    motivo: String,
+    regras: Option<super::regras_mudadas::RegrasMudadas>,
+}
+
+impl Recusa {
+    fn de(motivo: impl Into<String>) -> Self {
+        Self {
+            motivo: motivo.into(),
+            regras: None,
+        }
+    }
+}
+
+impl From<String> for Recusa {
+    fn from(motivo: String) -> Self {
+        Self::de(motivo)
+    }
+}
+
 async fn iniciar_tarefa(
     bot_name: &str,
     task: &str,
@@ -304,7 +328,7 @@ async fn iniciar_tarefa(
     escolha: Option<&super::seletor_modelo::EscolhaFixa>,
     modo: Option<&str>,
     extras: Extras<'_>,
-) -> Result<Comecou, String> {
+) -> Result<Comecou, Recusa> {
     let url = crate::gateway_http::api_url(&format!(
         "/api/v1/bots/{}/executar",
         crate::auth::url_encode(bot_name)
@@ -344,21 +368,23 @@ async fn iniciar_tarefa(
         .await
         .map_err(|e| format!("fetch error: {e}"))?;
     if resp.status() == 404 {
-        return Err(crate::tf!(
+        return Err(Recusa::de(crate::tf!(
             "o bot {bot_name} não existe (mais) neste gateway",
             "the bot {bot_name} does not exist (anymore) on this gateway"
-        ));
+        )));
     }
     if resp.status() == 409 {
         let text = resp.text().await.unwrap_or_default();
         if text.contains("operacao-em-andamento") {
-            return Err(crate::t!(
-                "este envio já está em andamento",
-                "this send is already in progress"
-            )
-            .to_string());
+            return Err(Recusa::de(
+                crate::t!(
+                    "este envio já está em andamento",
+                    "this send is already in progress"
+                )
+                .to_string(),
+            ));
         }
-        return Err(format!("HTTP 409: {text}"));
+        return Err(Recusa::de(format!("HTTP 409: {text}")));
     }
     if resp.ok() {
         // Aceito: o próximo envio, mesmo com o texto igual, é outro.
@@ -367,16 +393,23 @@ async fn iniciar_tarefa(
     if !resp.ok() {
         let status = resp.status();
         let text = resp.text().await.unwrap_or_default();
-        return Err(motivo_da_recusa(status, &text));
+        let regras = super::regras_mudadas::ler(&text);
+        return Err(Recusa {
+            motivo: motivo_da_recusa(status, &text),
+            regras,
+        });
     }
-    let json: serde_json::Value = resp.json().await.map_err(|e| format!("json parse: {e}"))?;
+    let json: serde_json::Value = resp
+        .json()
+        .await
+        .map_err(|e| Recusa::de(format!("json parse: {e}")))?;
     if let Some(resposta) = json["resposta"].as_str() {
         return Ok(Comecou::Pronta(resposta.to_string()));
     }
     json["execucao_id"]
         .as_str()
         .map(|id| Comecou::Execucao(id.to_string()))
-        .ok_or_else(|| "resposta sem execucao_id".into())
+        .ok_or_else(|| Recusa::de("resposta sem execucao_id"))
 }
 
 /// O que mostrar quando o gateway recusa o envio: o `detail` do problem+json, ou a resposta crua.
@@ -621,6 +654,7 @@ pub fn ChatPanel() -> impl IntoView {
         .map(|c| c.bots)
         .unwrap_or_else(|| RwSignal::new(Vec::new()));
     let error_msg = RwSignal::new(None::<String>);
+    let regras_mudadas = RwSignal::new(None::<super::regras_mudadas::RegrasMudadas>);
     // Conversa guardada no gateway: uma por (Space, bot).
     let thread_id = RwSignal::new(None::<String>);
     let save_warning = RwSignal::new(false);
@@ -707,6 +741,7 @@ pub fn ChatPanel() -> impl IntoView {
         let agora = (selected_bot.get(), spaces.map(|s| s.active_id.get()));
         if antes.is_some_and(|a| a != agora) {
             error_msg.set(None);
+            regras_mudadas.set(None);
         }
         agora
     });
@@ -1110,6 +1145,7 @@ pub fn ChatPanel() -> impl IntoView {
         };
         state.set(ChatState::Loading);
         error_msg.set(None);
+        regras_mudadas.set(None);
         let space = active_space();
         let display = bots
             .get_untracked()
@@ -1257,10 +1293,11 @@ pub fn ChatPanel() -> impl IntoView {
                         state.set(ChatState::Error(e));
                     }
                 }
-                Err(e) => {
+                Err(recusa) => {
                     if ainda_atual() {
-                        error_msg.set(Some(e.clone()));
-                        state.set(ChatState::Error(e));
+                        error_msg.set(Some(recusa.motivo.clone()));
+                        regras_mudadas.set(recusa.regras);
+                        state.set(ChatState::Error(recusa.motivo));
                     }
                 }
             }
@@ -1799,8 +1836,24 @@ pub fn ChatPanel() -> impl IntoView {
                         <div class="chat2-aviso" role="alert">
                             <i class="ph ph-warning-circle" aria-hidden="true"></i>
                             <span>{erro}</span>
+                            {move || regras_mudadas.get().map(|regras| view! {
+                                <super::regras_mudadas::BotaoAceitarRegras
+                                    regras=regras
+                                    aceitou=Callback::new(move |_| {
+                                        error_msg.set(None);
+                                        regras_mudadas.set(None);
+                                        state.set(ChatState::Active);
+                                    })
+                                    falhou=Callback::new(move |e: String| {
+                                        error_msg.set(Some(e));
+                                        // O que foi visto não vale mais: o próximo envio mostra de novo.
+                                        regras_mudadas.set(None);
+                                    })
+                                />
+                            })}
                             <button class="chat2-link" on:click=move |_| {
                                 error_msg.set(None);
+                                regras_mudadas.set(None);
                             }>{crate::t!("Fechar", "Close")}</button>
                         </div>
                     })}

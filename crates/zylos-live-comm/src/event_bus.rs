@@ -68,10 +68,6 @@ pub struct TopicMetrics {
 }
 
 impl TopicMetrics {
-    /// Função publish rate.
-    pub fn publish_rate(&self) -> u64 {
-        self.publish_count.load(Ordering::Relaxed)
-    }
     /// Função subscribers.
     pub fn subscribers(&self) -> u64 {
         self.subscriber_count.load(Ordering::Relaxed)
@@ -177,20 +173,6 @@ impl EventBus {
     }
 
     // -- configuration ------------------------------------------------------
-
-    /// Função with strategy.
-    pub fn with_strategy(mut self, s: BackpressureStrategy) -> Self {
-        Arc::get_mut(&mut self.inner).unwrap().default_strategy = s;
-        self
-    }
-
-    /// Função with max retries.
-    pub fn with_max_retries(mut self, n: u32) -> Self {
-        Arc::get_mut(&mut self.inner)
-            .unwrap()
-            .max_retries_before_dlq = n;
-        self
-    }
 
     /// Define a capacidade do diário em memória (padrão: max(capacity * 4, 1024)).
     pub fn with_diario(mut self, n: usize) -> Self {
@@ -459,12 +441,6 @@ impl EventBus {
     }
 
     // -- observability ------------------------------------------------------
-
-    /// Função topic metrics.
-    pub async fn topic_metrics(&self, topic: &str) -> Option<Arc<TopicMetrics>> {
-        let map = self.inner.metrics.read().await;
-        map.get(topic).cloned()
-    }
 
     /// Função receiver count.
     pub fn receiver_count(&self) -> usize {

@@ -83,7 +83,7 @@ Notas do diagrama, conferidas no código:
 
 | App | Pacote | Papel hoje |
 |---|---|---|
-| `apps/zylos-gateway` | `zylos-gateway` | Servidor Axum com todas as rotas `/api/v1`, o laço do agente, governança, aprovação e ferramentas. Feature opcional `input-injection` (enigo) para entrada remota |
+| `apps/zylos-gateway` | `zylos-gateway` | Servidor Axum com todas as rotas `/api/v1`, o laço do agente, governança, aprovação e ferramentas. Feature `input-injection` (enigo), ligada, para a tela do PC no celular e a entrada remota |
 | `apps/zylos-cockpit` | `zylos-cockpit` | Frontend Leptos 0.7 em WASM (`csr`), construído com Trunk |
 | `apps/zylos-desktop/src-tauri` | `zylos-desktop-app` (binário `zylos-desktop`) | App Tauri v2, identificador `dev.zylos.desktop`, gateway embutido como sidecar |
 | `apps/zylos-cli` | `zylos-cli` | CLI por HTTP: `status`, `bot`, `provedores`, `eval`, `crawl`, `mobile`, `custo`, `evidencias`, `rastros`, `modelos`, `doutor`, `sandbox`, `logs`, entre outros |
@@ -254,7 +254,7 @@ documento afirmava que existia). [VERIFICAR] se algum crate expõe formato Prome
   respondem com cabeçalho `Deprecation`; a rota canônica é `/aprovacoes`.
 - **Limite de taxa:** balde por IP, `ZYLOS_RATE_LIMIT_RPS` (padrão 100).
 - **Paginação/cache:** não há padrão único documentado entre as rotas. [VERIFICAR] por rota.
-- **Feature flags:** `input-injection` (gateway, desligada por padrão), `local` (`zylos-rag`,
+- **Feature flags:** `input-injection` (gateway, ligada por padrão; quem libera o uso é a permissão do celular ou a variável), `local` (`zylos-rag`,
   ligada por padrão), interruptores por ambiente como `ZYLOS_APROVACAO_LOCAL=0`,
   `ZYLOS_CODIGO_EXECUTORES`, `ZYLOS_EMBEDDINGS`, `ZYLOS_MODELO_EMBEDDINGS`; o controle do
   computador é ligado nas Preferências do desktop (`desktop.json`, desligado de fábrica).

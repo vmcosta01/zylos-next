@@ -1,10 +1,13 @@
 //! Os comandos que a página chama. Cada um é uma chamada do núcleo mais o texto do erro.
 
-use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_zylos_celular::CelularExt;
+use zylos_celular_nucleo::pareamento::TelaAberta;
 use zylos_celular_nucleo::sessao::{
     Celular, ConviteLido, EstadoControle, EstadoVinculo, Pareado, PinConferido, Sondagem,
 };
@@ -126,7 +129,7 @@ pub async fn biometria(app: AppHandle, nucleo: Nucleo<'_>) -> Result<Value, Stri
         };
         let passou = app
             .biometric()
-            .authenticate("Confirme a aprovação".into(), opcoes);
+            .authenticate("Confirme que é você".into(), opcoes);
         if let Err(erro) = &passou {
             tracing::info!(%erro, "sem biometria");
         }
@@ -159,6 +162,64 @@ pub async fn controle_ligar(nucleo: Nucleo<'_>, ligar: bool) -> Result<EstadoCon
 #[tauri::command]
 pub async fn controle_parar(nucleo: Nucleo<'_>) -> Result<EstadoControle, String> {
     nucleo.controle_parar().await.map_err(texto_do_erro)
+}
+
+/// Abre a tela do PC com a liberação que o PIN ou a digital acabou de dar (95.1).
+#[tauri::command]
+pub async fn tela_abrir(nucleo: Nucleo<'_>, modo: String) -> Result<TelaAberta, String> {
+    nucleo.tela_abrir(&modo).await.map_err(texto_do_erro)
+}
+
+/// Baixa um arquivo da pasta liberada no PC e pergunta onde guardar (95.4). `false` quando a
+/// pessoa desiste de guardar. A cópia privada some nos dois casos.
+#[tauri::command]
+pub async fn arquivo_baixar(
+    app: AppHandle,
+    nucleo: Nucleo<'_>,
+    arquivo: String,
+) -> Result<bool, String> {
+    let nome = arquivo.rsplit('/').next().unwrap_or_default().to_string();
+    let falhou = |e: &dyn std::fmt::Display| {
+        tracing::error!(erro = %e, "guardar o arquivo do PC");
+        "Não consegui guardar o arquivo no celular.".to_string()
+    };
+    let pasta = app.path().app_cache_dir().map_err(|e| falhou(&e))?;
+    std::fs::create_dir_all(&pasta).map_err(|e| falhou(&e))?;
+    // Um nome por pedido: dois downloads juntos não se misturam.
+    static VEZ: AtomicU32 = AtomicU32::new(0);
+    let privado = Privado(pasta.join(format!("do-pc-{}", VEZ.fetch_add(1, Ordering::Relaxed))));
+
+    let ultimo = Mutex::new(None::<Instant>);
+    let avisar = |feito: u64, total: u64| {
+        let Ok(mut ultimo) = ultimo.lock() else {
+            return;
+        };
+        if feito < total && ultimo.is_some_and(|u| u.elapsed() < Duration::from_millis(300)) {
+            return;
+        }
+        *ultimo = Some(Instant::now());
+        let andamento = json!({ "feito": feito, "total": total });
+        let _ = app.emit_to("main", "zylos:baixando", andamento);
+    };
+    nucleo
+        .arquivo_baixar(&arquivo, &privado.0, avisar)
+        .await
+        .map_err(texto_do_erro)?;
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::android::guardar(&app, &nome, &privado.0).map_err(|e| falhou(&e))
+    })
+    .await
+    .map_err(|_| "O app parou no meio de guardar o arquivo.".to_string())?
+}
+
+/// Arquivo privado que some quando o pedido acaba, bem ou mal.
+struct Privado(std::path::PathBuf);
+
+impl Drop for Privado {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
 }
 
 #[tauri::command]

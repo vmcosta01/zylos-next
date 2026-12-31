@@ -359,3 +359,23 @@ no PC, com autorização.
 | 53.9 | Detectar árvore "cega" (só contêineres sem texto) e mandar captura anotada | `crates/zylos-ferramentas/src/mobile/grade.rs` |
 | 53.14 | Rodar as 116 tarefas do android_world contra o zylos, pontuadas pelos avaliadores | `crates/zylos-ferramentas/examples/android_world.rs` |
 | 53.15 | Ações em lote com espera interna (no `mobile.fluxo`), sem o modelo entre passos | `crates/zylos-ferramentas/src/mobile` |
+
+## Complemento de 2026-12-30: tela do PC no celular (F95)
+
+Itens: 95.1 (ver a tela do PC, com PIN, prazo e Parar na barra), 95.2 (mexer: clique, rolagem,
+teclas e texto), 95.3 (vídeo H.264 pela placa de vídeo, com volta para JPEG) e 95.4 (baixar
+arquivos de uma pasta escolhida pelo dono e copiar texto do PC).
+
+### Comandos, variáveis e falhas
+
+| O que aparece | Causa | O que fazer |
+|---|---|---|
+| O app diz que o dono precisa liberar | a permissão do aparelho é `nenhuma` | no PC, em Celular, escolher "só ver" ou "ver e mexer" |
+| "Outro celular está com a tela" | há uma sessão aberta (409 `ocupada`) | tocar em Parar na barra do PC, ou esperar o prazo |
+| "O PC está sem imagem agora" | tela bloqueada, tela de senha do Windows ou monitor desligado | desbloquear o PC; o zylos não entra na tela de bloqueio |
+| Passou a só ver | alguém mexeu no mouse do PC | fechar e abrir de novo em "Ver e mexer" |
+| Não deixa mexer (503 `maos`) | o sistema não deu o mouse ao gateway (Linux com Wayland, por exemplo) | usar "só ver" |
+| Janela de administrador não obedece | o Windows não aceita cliques de um programa comum nela | é um limite do Windows; não rode o zylos como administrador por causa disso |
+
+Rotas, stream e ritmo: `docs/f95-pc-no-celular/CONTRATOS.md`. O log do gateway diz aparelho, modo,
+começo, fim e motivo. A auditoria não guarda o que foi digitado.

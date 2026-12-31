@@ -1,0 +1,10 @@
+[package]
+name = "sys-locale"
+version = "0.3.999"
+edition = "2021"
+publish = false
+
+[features]
+js = []
+
+[workspace]

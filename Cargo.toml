@@ -35,6 +35,7 @@ members = [
     "crates/zylos-cerebro",
     "crates/zylos-channels",
     "crates/zylos-celular-canal",
+    "crates/zylos-tela",
     "crates/zylos-celular-tunel",
     "crates/zylos-cli-skill-gen",
     "crates/zylos-computer-view",
@@ -80,6 +81,7 @@ members = [
     "crates/zylos-tokens",
     "crates/zylos-juridico",
     "crates/zylos-telas",
+    "crates/zylos-pdf",
     "crates/zylos-word",
     "crates/zylos-minutas",
     "crates/zylos-juridico-ferramentas",
@@ -95,6 +97,7 @@ members = [
     "crates/zylos-risco-comando",
     "crates/zylos-decisor",
     "crates/zylos-gabarito",
+    "crates/zylos-motor",
     "crates/zylos-ganchos",
     "crates/zylos-mods",
     "crates/zylos-processos",
@@ -123,6 +126,9 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/vmcosta/zylos-next"
 
 [workspace.dependencies]
+# Placa NVIDIA do motor próprio (tarefa 9; escolha do Victor em 29/12: "CUDA agora e Vulkan depois").
+# Carrega o driver na hora (dynamic-loading): não exige o kit CUDA instalado.
+cudarc = { version = "=0.19.10", default-features = false, features = ["std", "driver", "nvrtc", "dynamic-loading", "cuda-12040"] }
 zylos-adapters = { path = "crates/zylos-adapters" }
 zylos-grafo-codigo = { path = "crates/zylos-grafo-codigo" }
 zylos-planilha = { path = "crates/zylos-planilha" }
@@ -226,6 +232,7 @@ zylos-rag = { path = "crates/zylos-rag" }
 zylos-tokens = { path = "crates/zylos-tokens" }
 zylos-juridico = { path = "crates/zylos-juridico" }
 zylos-telas = { path = "crates/zylos-telas" }
+zylos-pdf = { path = "crates/zylos-pdf" }
 zylos-word = { path = "crates/zylos-word" }
 zylos-minutas = { path = "crates/zylos-minutas" }
 zylos-bancos-locais = { path = "crates/zylos-bancos-locais" }
@@ -260,6 +267,23 @@ opt-level = 3
 opt-level = 3
 # Os núcleos de conta que o zylos-rag dá ao tract (`nucleos_tract.rs`).
 [profile.dev.package.zylos-rag]
+opt-level = 3
+
+# O sandbox compila os plugins wasm ao carregar: sem otimizar o compilador, cada peça grande da
+# F94 (Word, slides) leva minutos nos testes.
+[profile.dev.package.cranelift-codegen]
+opt-level = 3
+[profile.dev.package.cranelift-frontend]
+opt-level = 3
+[profile.dev.package.cranelift-entity]
+opt-level = 3
+[profile.dev.package.cranelift-bforest]
+opt-level = 3
+[profile.dev.package.regalloc2]
+opt-level = 3
+[profile.dev.package.wasmtime-internal-cranelift]
+opt-level = 3
+[profile.dev.package.wasmtime-environ]
 opt-level = 3
 
 # Perfil do cockpit WASM (Trunk: index.html `data-cargo-profile="wasm-release"`).

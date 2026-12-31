@@ -13,11 +13,6 @@ use zylos_extensao_nucleo::acao::{montar_tela, ControleBruto, Desfecho};
 
 const NUMERO: &str = "1234567-48.2024.8.08.0024";
 
-fn tem_pdftotext() -> bool {
-    let feito = std::process::Command::new("pdftotext").arg("-v").output();
-    feito.is_ok_and(|s| s.status.success())
-}
-
 fn pdf(linhas: &[&str]) -> Vec<u8> {
     let mut doc = Document::with_version("1.5");
     let fonte = doc.add_object(dictionary! {
@@ -246,10 +241,6 @@ impl Aba {
 
 #[tokio::test]
 async fn preenche_pede_o_sim_assina_uma_vez_e_guarda_o_recibo() {
-    if !tem_pdftotext() {
-        eprintln!("sem pdftotext: teste pulado");
-        return;
-    }
     let z = Zylos::com_peticao_conferida().await;
     let mut aba = Aba::default();
     let pronta = z.preencher(&mut aba).await;
@@ -289,10 +280,6 @@ async fn preenche_pede_o_sim_assina_uma_vez_e_guarda_o_recibo() {
 
 #[tokio::test]
 async fn sim_cai_se_a_tela_ou_a_pasta_muda() {
-    if !tem_pdftotext() {
-        eprintln!("sem pdftotext: teste pulado");
-        return;
-    }
     let z = Zylos::com_peticao_conferida().await;
     let mut aba = Aba::default();
     let sim = z.preencher(&mut aba).await.sim.unwrap();

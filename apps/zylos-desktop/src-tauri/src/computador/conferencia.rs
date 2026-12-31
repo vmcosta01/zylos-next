@@ -11,8 +11,8 @@ use sha2::{Digest, Sha256};
 
 use super::regras::Janela;
 
-/// Teto do prazo de um pedido: 55 s, mesmo que o campo peça mais.
-const PRAZO_TETO: Duration = Duration::from_secs(55);
+/// Teto do prazo de um pedido, mesmo que o campo peça mais: cobre `digitar` com 4.000 caracteres.
+const PRAZO_TETO: Duration = Duration::from_secs(178);
 /// Sem `prazo_unix_ms`, o pedido vale 25 s.
 const PRAZO_PADRAO: Duration = Duration::from_secs(25);
 
@@ -51,7 +51,7 @@ pub struct Prazo {
 }
 
 impl Prazo {
-    /// `prazo_unix_ms` vira `fim` a partir de `agora_unix_ms`, limitado a 55 s;
+    /// `prazo_unix_ms` vira `fim` a partir de `agora_unix_ms`, limitado a 178 s;
     /// sem o campo, 25 s. Um prazo já passado nasce vencido.
     pub fn novo(prazo_unix_ms: Option<u64>, agora_unix_ms: u64) -> Self {
         let duracao = prazo_unix_ms.map_or(PRAZO_PADRAO, |p| {
@@ -188,9 +188,9 @@ mod testes {
     #[test]
     fn prazo_tem_teto_e_padrao() {
         let agora = 1_000_000;
-        // 10 minutos pedidos: teto de 55 s.
+        // 10 minutos pedidos: teto de 178 s.
         let p = Prazo::novo(Some(agora + 600_000), agora);
-        assert!(p.falta() <= Duration::from_secs(55));
+        assert!(p.falta() <= Duration::from_secs(178));
         assert!(p.falta() > Duration::from_secs(54));
         // Sem o campo: 25 s.
         let p = Prazo::novo(None, agora);

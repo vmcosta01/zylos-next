@@ -55,4 +55,5 @@ pub mod prova;
 pub mod rascunho;
 pub mod relatorio;
 pub mod segredo;
+pub mod segunda_pergunta;
 pub mod troca;

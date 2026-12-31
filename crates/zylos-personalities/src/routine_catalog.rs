@@ -95,6 +95,7 @@ impl RoutineDefinition {
     }
 
     /// Builder: marca como requiring approval.
+    // peça solta: o catálogo de rotinas ainda espera quem o ligue; por ora só os testes chamam
     pub fn requires_approval(mut self) -> Self {
         self.requires_approval = true;
         self

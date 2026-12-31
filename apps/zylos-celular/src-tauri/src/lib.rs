@@ -38,7 +38,9 @@ pub fn rodar() {
     #[cfg(target_os = "android")]
     let app = app
         .plugin(tauri_plugin_biometric::init())
-        .plugin(tauri_plugin_barcode_scanner::init());
+        .plugin(tauri_plugin_barcode_scanner::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_fs::init());
     let r = app
         .manage(PedidoPendente::default())
         .invoke_handler(tauri::generate_handler![
@@ -53,6 +55,8 @@ pub fn rodar() {
             comandos::controle_estado,
             comandos::controle_ligar,
             comandos::controle_parar,
+            comandos::tela_abrir,
+            comandos::arquivo_baixar,
             comandos::proibidos_mudar,
             comandos::abrir_ajustes,
             comandos::rascunho_pegar,
