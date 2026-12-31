@@ -451,12 +451,20 @@ impl CamadaMoeQ4k {
             self.especialistas.contar_usos(&dela);
         }
         let (compartilhado, parciais, soma_placa) = match &placa {
-            Some(p) if !da_placa.is_empty() => std::thread::scope(|escopo| {
-                let tarefa = escopo.spawn(|| p.aplicar(x, &da_placa));
-                let cpu = self.parte_da_cpu(x, &escolhidos, |i| p.tem(i));
-                let soma = tarefa.join().ok().and_then(Result::ok);
-                cpu.map(|(c, parc)| (c, parc, soma))
-            })?,
+            Some(p) if !da_placa.is_empty() => {
+                let tarefa = {
+                    let (p, x, dela) = (Arc::clone(p), x.to_vec(), da_placa.clone());
+                    crate::acelerador::na_linha_da_placa(move || {
+                        crate::acelerador::contar_se(
+                            |r: &Option<Vec<f32>>| u64::from(r.is_some()),
+                            || p.aplicar(&x, &dela).ok(),
+                        )
+                    })
+                };
+                let (c, parc) = self.parte_da_cpu(x, &escolhidos, |i| p.tem(i))?;
+                // Sem resposta da placa, a CPU refaz os dela.
+                (c, parc, tarefa.recv().ok().flatten())
+            }
             _ => {
                 let (c, parc) = self.parte_da_cpu(x, &escolhidos, |_| false)?;
                 (c, parc, None)
@@ -633,15 +641,20 @@ impl CamadaMoeQ4k {
         if na_fila {
             tokens_de[n].extend(0..xs.len());
         }
-        let (parciais, da_placa) = std::thread::scope(|escopo| {
-            let tarefa = placa
-                .as_deref()
-                .map(|p| escopo.spawn(|| somas_da_placa(p, xs, &escolhas)));
-            let parciais = self.parciais(xs, &tokens_de, tarefas);
-            // Sem resposta da placa, a CPU refaz os dela.
-            let somas = tarefa.and_then(|t| t.join().ok());
-            (parciais, somas.unwrap_or_else(|| vec![None; xs.len()]))
+        let tarefa = placa.as_ref().map(|p| {
+            let p = Arc::clone(p);
+            let xs: Vec<Vec<f32>> = xs.iter().map(|x| x.to_vec()).collect();
+            let escolhas = escolhas.clone();
+            crate::acelerador::na_linha_da_placa(move || {
+                let refs: Vec<&[f32]> = xs.iter().map(Vec::as_slice).collect();
+                somas_da_placa(p.as_ref(), &refs, &escolhas)
+            })
         });
+        let parciais = self.parciais(xs, &tokens_de, tarefas);
+        // Sem resposta da placa, a CPU refaz os dela.
+        let da_placa = tarefa
+            .and_then(|t| t.recv().ok())
+            .unwrap_or_else(|| vec![None; xs.len()]);
         let mut parciais = parciais?;
         let compartilhadas = if na_fila {
             std::mem::take(&mut parciais[n])
@@ -753,7 +766,10 @@ fn somas_da_placa(
         if dela.is_empty() {
             return None;
         }
-        placa.aplicar(x, &dela).ok()
+        crate::acelerador::contar_se(
+            |r: &Option<Vec<f32>>| u64::from(r.is_some()),
+            || placa.aplicar(x, &dela).ok(),
+        )
     };
     xs.iter().zip(escolhas).map(uma).collect()
 }

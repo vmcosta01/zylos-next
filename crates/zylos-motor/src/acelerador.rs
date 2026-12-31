@@ -639,6 +639,51 @@ pub(crate) fn tentar_juntas(contas: &[(&MatrizBlocos, &[&[f32]])]) -> Option<Vec
     contar(1, || placa.matmat_juntas(&na_placa).ok())
 }
 
+/// Trabalho para a linha fixa da placa.
+type Trabalho = Box<dyn FnOnce() + Send>;
+
+static LINHA_DA_PLACA: std::sync::Mutex<Option<std::sync::mpsc::Sender<Trabalho>>> =
+    std::sync::Mutex::new(None);
+
+/// Roda `f` na linha de execução fixa que conversa com a placa (criada no
+/// primeiro uso), sem criar uma linha nova por camada. O resultado chega
+/// pelo canal devolvido; se a linha não puder ser criada, `f` roda aqui
+/// mesmo, antes de devolver.
+pub(crate) fn na_linha_da_placa<T: Send + 'static>(
+    f: impl FnOnce() -> T + Send + 'static,
+) -> std::sync::mpsc::Receiver<T> {
+    let (resposta, recebe) = std::sync::mpsc::sync_channel(1);
+    let trabalho: Trabalho = Box::new(move || {
+        // Quem pediu pode ter desistido: a resposta se perde, sem problema.
+        let _ = resposta.send(f());
+    });
+    let mut linha = LINHA_DA_PLACA
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if linha.is_none() {
+        let (envia, chega) = std::sync::mpsc::channel::<Trabalho>();
+        let criada = std::thread::Builder::new()
+            .name("zylos-placa".into())
+            .spawn(move || {
+                for trabalho in chega {
+                    trabalho();
+                }
+            });
+        if criada.is_ok() {
+            *linha = Some(envia);
+        }
+    }
+    let sobrou = match linha.as_ref() {
+        Some(envia) => envia.send(trabalho).err().map(|e| e.0),
+        None => Some(trabalho),
+    };
+    drop(linha);
+    if let Some(trabalho) = sobrou {
+        trabalho();
+    }
+    recebe
+}
+
 /// Roda `f`, que faz `idas` idas e voltas à placa, e soma isso e o tempo
 /// dela em [`contagem`].
 pub(crate) fn contar<T>(idas: u64, f: impl FnOnce() -> T) -> T {
@@ -675,3 +720,24 @@ pub fn contagem() -> (u64, u64) {
 
 // O teste do registro fica em tests/acelerador.rs, num binário à parte: o
 // registro vale para o processo inteiro e mudaria os outros testes do crate.
+
+#[cfg(test)]
+mod testes {
+    #[test]
+    fn linha_da_placa_e_uma_so_e_devolve_cada_resultado() {
+        let nomes: Vec<(usize, Option<String>)> = (0..4)
+            .map(|i| {
+                super::na_linha_da_placa(move || {
+                    (i, std::thread::current().name().map(String::from))
+                })
+            })
+            .collect::<Vec<_>>()
+            .into_iter()
+            .map(|r| r.recv().unwrap())
+            .collect();
+        for (i, (j, nome)) in nomes.iter().enumerate() {
+            assert_eq!(i, *j);
+            assert_eq!(nome.as_deref(), Some("zylos-placa"));
+        }
+    }
+}
