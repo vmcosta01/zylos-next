@@ -184,6 +184,10 @@ pub trait FonteEspecialistas: Send + Sync + std::fmt::Debug {
     fn pronto(&self, _i: usize) -> bool {
         true
     }
+    /// Conta um pedido de cada especialista de `indices` sem lê-lo (os que
+    /// a placa calculou), para o perfil dos mais usados. O padrão não faz
+    /// nada.
+    fn contar_usos(&self, _indices: &[usize]) {}
 }
 
 /// Saída do compartilhado e parciais dos escolhidos (`None` nos da placa).
@@ -442,6 +446,10 @@ impl CamadaMoeQ4k {
                 .collect(),
             None => Vec::new(),
         };
+        if !da_placa.is_empty() {
+            let dela: Vec<usize> = da_placa.iter().map(|&(i, _)| i).collect();
+            self.especialistas.contar_usos(&dela);
+        }
         let (compartilhado, parciais, soma_placa) = match &placa {
             Some(p) if !da_placa.is_empty() => std::thread::scope(|escopo| {
                 let tarefa = escopo.spawn(|| p.aplicar(x, &da_placa));
@@ -595,6 +603,20 @@ impl CamadaMoeQ4k {
         })?;
         let placa = self.placa().filter(|_| na_fila || xs.len() == 1);
         let mora_na_placa = |i: usize| placa.as_ref().is_some_and(|p| p.tem(i));
+        if let Some(p) = &placa {
+            // Como na CPU, um pedido por especialista por lote.
+            let mut dela: Vec<usize> = escolhas
+                .iter()
+                .flatten()
+                .map(|&(i, _)| i)
+                .filter(|&i| p.tem(i))
+                .collect();
+            dela.sort_unstable();
+            dela.dedup();
+            if !dela.is_empty() {
+                self.especialistas.contar_usos(&dela);
+            }
+        }
         // Para cada especialista, os tokens que o escolheram (em ordem).
         let n = self.especialistas.quantos();
         // A posição `n` é do compartilhado, que todos usam.
