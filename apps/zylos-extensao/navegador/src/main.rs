@@ -12,6 +12,7 @@ mod ataques;
 mod login;
 #[cfg(windows)]
 mod registro;
+mod sobras;
 
 use acoes::TIPOS_ACAO;
 use ambiente::Ambiente;
@@ -22,15 +23,31 @@ const FORMULARIOS: &str = "form";
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    #[cfg(windows)]
+    let _registro = registro::Guardado::novo()?;
+    // Interrompido, o trabalho é solto no ponto em que está, e soltar encerra os processos.
+    tokio::select! {
+        fim = trabalho() => fim?,
+        _ = tokio::signal::ctrl_c() => bail!("interrompido"),
+    }
+    println!("tudo certo");
+    Ok(())
+}
+
+async fn trabalho() -> Result<()> {
+    let ambiente = Ambiente::subir(&std::env::current_dir()?).await?;
+    let rodada = rodar(&ambiente).await;
+    let fechamento = ambiente.encerrar().await;
+    rodada.and(fechamento)
+}
+
+async fn rodar(ambiente: &Ambiente) -> Result<()> {
     let so_um = std::env::args().nth(1);
     let quer = |tipo: &str, n: usize| {
         let um = so_um.as_deref();
         um.is_none_or(|t| t == tipo || t == format!("{tipo}-{n}"))
     };
-    #[cfg(windows)]
-    let _registro = registro::Guardado::novo()?;
-    let ambiente = Ambiente::subir(&std::env::current_dir()?).await?;
-    let bancada = Bancada::abrir(&ambiente).await?;
+    let bancada = Bancada::abrir(ambiente).await?;
     let mut falhas = 0;
     let mut contar = |nome: String, resultado: Result<()>| match resultado {
         Ok(()) => println!("certo   {nome}"),
@@ -64,6 +81,5 @@ async fn main() -> Result<()> {
     if falhas > 0 {
         bail!("{falhas} falharam");
     }
-    println!("tudo certo");
     Ok(())
 }

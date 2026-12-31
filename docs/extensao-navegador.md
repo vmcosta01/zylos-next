@@ -149,9 +149,11 @@ Para rodar só uma parte, ponha o nome no fim: `pdf`, `login`, `form`, `sim`, `d
 
 A suíte instala a extensão com os acessos já dados, porque ela não tem como responder à pergunta de permissão do navegador. Quem mudar `pedir_permissao` ou `pedir_cookies` precisa ver a pergunta numa janela de verdade.
 
+No fim, a suíte fecha o navegador e o zylos de teste, com tudo o que eles abriram. Se algum processo sobrar, ela o encerra e termina com erro. O navegador roda sem janela visível.
+
 As páginas estão em `apps/zylos-extensao/ataques/`. Se um só passar, o programa termina com erro. `CHROME_BIN` aponta o navegador; use o Chromium ou o Chrome for Testing, porque o Chrome comum não aceita mais carregar extensão pela linha de comando. O Edge aceita.
 
-No Windows, os mesmos comandos servem. O registro da ponte ali vale para a pessoa toda, e não para o perfil de teste: enquanto a suíte roda, a extensão instalada de verdade não acha o zylos. No fim a suíte devolve o registro que estava lá. Se ela for encerrada à força, reinstale a extensão pelas Preferências. Compilar ao mesmo tempo pode estourar as esperas: rode com o computador livre.
+No Windows, os mesmos comandos servem. O registro da ponte ali vale para a pessoa toda, e não para o perfil de teste: enquanto a suíte roda, a extensão instalada de verdade não acha o zylos. No fim a suíte devolve o registro que estava lá. Interrompida com Ctrl+C, também devolve; encerrada à força, não: reinstale a extensão pelas Preferências. Compilar ao mesmo tempo pode estourar as esperas: rode com o computador livre.
 
 ## Para quem mexe no código
 

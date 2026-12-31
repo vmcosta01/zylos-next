@@ -11,9 +11,11 @@ anyhow = { workspace = true }
 axum = { workspace = true }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 serde_json = { workspace = true }
+sysinfo = { version = "0.37", default-features = false, features = ["system"] }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["full"] }
 zylos-browser = { path = "../../../crates/zylos-browser" }
+zylos-processos = { path = "../../../crates/zylos-processos" }
 
 [lints]
 workspace = true
