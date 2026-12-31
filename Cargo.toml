@@ -96,6 +96,7 @@ members = [
     "crates/zylos-risco-comando",
     "crates/zylos-decisor",
     "crates/zylos-gabarito",
+    "crates/zylos-motor",
     "crates/zylos-ganchos",
     "crates/zylos-mods",
     "crates/zylos-processos",
@@ -124,6 +125,9 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/vmcosta/zylos-next"
 
 [workspace.dependencies]
+# Placa NVIDIA do motor próprio (tarefa 9; escolha do Victor em 29/12: "CUDA agora e Vulkan depois").
+# Carrega o driver na hora (dynamic-loading): não exige o kit CUDA instalado.
+cudarc = { version = "=0.19.10", default-features = false, features = ["std", "driver", "nvrtc", "dynamic-loading", "cuda-12040"] }
 zylos-adapters = { path = "crates/zylos-adapters" }
 zylos-grafo-codigo = { path = "crates/zylos-grafo-codigo" }
 zylos-planilha = { path = "crates/zylos-planilha" }

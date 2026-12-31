@@ -141,52 +141,63 @@ fn sem_sucesso(
     }
 }
 
-/// Manda o pedido ao alvo e cronometra a chegada de cada pedaço da resposta.
-pub async fn medir(
-    cliente: &zylos_pensar::reqwest::Client,
-    alvo: &Alvo,
-    tarefa: &Tarefa,
-    enchimento_tokens: usize,
-    rodada: u32,
-    aquecimento: bool,
-) -> Medida {
+/// Cliente HTTP e servidor medido, que andam sempre juntos.
+#[derive(Debug, Clone)]
+pub struct Ligacao {
+    pub cliente: zylos_pensar::reqwest::Client,
+    pub alvo: Alvo,
+}
+
+impl Ligacao {
+    /// Anota os bytes de `corpo` no livro de recibos e os manda por POST. Se o livro
+    /// recusar, nada sai. Devolve a hora do envio, sem o tempo gasto no livro.
+    pub(crate) async fn enviar(
+        &self,
+        url: &str,
+        corpo: &serde_json::Value,
+    ) -> Result<(std::time::Instant, zylos_pensar::reqwest::Response), String> {
+        use zylos_egress::recibo::{self, Consentimento, Destino, TipoDestino};
+        let bytes = serde_json::to_vec(corpo).map_err(|e| e.to_string())?;
+        recibo::registrar(
+            &Destino::de_url(TipoDestino::ProvedorIa, url),
+            &bytes,
+            Consentimento::Configuracao {
+                chave: "zylos-bancada --endereco".into(),
+            },
+        )
+        .map_err(|b| format!("saída bloqueada antes do envio: {b:?}"))?;
+        let pedido = self
+            .cliente
+            .post(url)
+            .header("content-type", "application/json")
+            .body(bytes);
+        let pedido = match self.alvo.chave.as_deref() {
+            Some(chave) if !chave.is_empty() => pedido.bearer_auth(chave),
+            _ => pedido,
+        };
+        let desde = std::time::Instant::now();
+        let resposta = pedido.send().await.map_err(|e| e.to_string())?;
+        Ok((desde, resposta))
+    }
+}
+
+/// Envia um corpo JSON já montado ao alvo e cronometra a resposta em fluxo.
+/// `Err` quando a rodada nem chegou a bom termo (rede ou HTTP ruim); no `Ok`,
+/// o segundo campo traz o erro que apareceu no meio do fluxo, se houve.
+pub async fn enviar_corpo(
+    ligacao: &Ligacao,
+    corpo: &serde_json::Value,
+) -> Result<(Tempos, Option<String>), String> {
     let url = format!(
-        "{}{}",
-        alvo.endereco.trim_end_matches('/'),
-        "/chat/completions"
+        "{}/chat/completions",
+        ligacao.alvo.endereco.trim_end_matches('/')
     );
-    let corpo = corpo_do_pedido(alvo, tarefa, &contexto_de_agente(enchimento_tokens), rodada);
-    let pedido = cliente.post(&url);
-    let pedido = match alvo.chave.as_deref() {
-        Some(chave) if !chave.is_empty() => pedido.bearer_auth(chave),
-        _ => pedido,
-    };
-    let desde = std::time::Instant::now();
-    let mut resposta = match pedido.json(&corpo).send().await {
-        Ok(enviada) => enviada,
-        Err(reves) => {
-            return sem_sucesso(
-                alvo,
-                tarefa,
-                enchimento_tokens,
-                rodada,
-                aquecimento,
-                &reves.to_string(),
-            );
-        }
-    };
+    let (desde, mut resposta) = ligacao.enviar(&url, corpo).await?;
     if !resposta.status().is_success() {
         let estado = resposta.status().as_u16();
         let texto = resposta.text().await.unwrap_or_default();
         let motivo = format!("{estado}: {texto}");
-        return sem_sucesso(
-            alvo,
-            tarefa,
-            enchimento_tokens,
-            rodada,
-            aquecimento,
-            &motivo,
-        );
+        return Err(motivo);
     }
     let mut leitor = Leitor::novo();
     let mut erro: Option<String> = None;
@@ -224,6 +235,32 @@ pub async fn medir(
     if erro.is_none() && tempos.texto.trim().is_empty() && tempos.raciocinio.trim().is_empty() {
         erro = Some("resposta vazia: o servidor fechou sem mandar texto".to_string());
     }
+    Ok((tempos, erro))
+}
+
+/// Manda o pedido ao alvo e cronometra a chegada de cada pedaço da resposta.
+pub async fn medir(
+    ligacao: &Ligacao,
+    tarefa: &Tarefa,
+    enchimento_tokens: usize,
+    rodada: u32,
+    aquecimento: bool,
+) -> Medida {
+    let alvo = &ligacao.alvo;
+    let corpo = corpo_do_pedido(alvo, tarefa, &contexto_de_agente(enchimento_tokens), rodada);
+    let (tempos, erro) = match enviar_corpo(ligacao, &corpo).await {
+        Ok(par) => par,
+        Err(motivo) => {
+            return sem_sucesso(
+                alvo,
+                tarefa,
+                enchimento_tokens,
+                rodada,
+                aquecimento,
+                &motivo,
+            );
+        }
+    };
     let acertou = erro.is_none() && tarefa.verificador.confere(&tempos.texto);
     Medida {
         tarefa: tarefa.id.clone(),
