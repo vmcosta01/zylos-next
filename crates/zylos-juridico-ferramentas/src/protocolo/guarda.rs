@@ -17,7 +17,7 @@ use zylos_juridico::pasta_protocolo::{
 use zylos_juridico::recibo_pje::{ler, ErroRecibo, Recibo};
 
 use super::pdf_tribunal::{examinar, preparar};
-use super::word::{conversores, para_pdf};
+use zylos_word::pdf::{conversores, para_pdf};
 
 use crate::pdf::paginas;
 

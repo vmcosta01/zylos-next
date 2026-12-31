@@ -161,6 +161,7 @@ fn panel_for(key: &str) -> AnyView {
         "tab-documentos" => view! {
             <div class="tab-panel tab-panel-documentos">
                 <zylos_cockpit::components::documentos_panel::PainelDocumentos />
+                <zylos_cockpit::components::gravador::GravadorDeTela />
             </div>
         }
         .into_any(),
@@ -347,6 +348,7 @@ fn panel_for(key: &str) -> AnyView {
         .into_any(),
         "tab-integrations" => view! {
         <div class="tab-panel tab-panel-integrations">
+        <zylos_cockpit::components::conectores_painel::PainelConectores />
         <IntegrationsPanel />
         <zylos_cockpit::components::composio_painel::PainelComposio />
         <ApisOpenApiPanel />

@@ -7,6 +7,7 @@
 //! 5. [`janelas`]: corta a execução longa e diz o que ficou de fora (70.3).
 //! 6. [`rubrica`]: os critérios, num arquivo com assinatura (70.5).
 //! 7. [`veredito`]: confere as citações e deriva o resultado dos critérios (70.6 e 70.9).
+//! 8. [`sonda`]: testa o juiz antes de confiar nele (96.6).
 //!
 //! [`tipos_falha`] dá nome e lado a cada falha (70.11).
 //!
@@ -22,6 +23,7 @@ pub mod janelas;
 pub mod juiz;
 pub mod prova;
 pub mod rubrica;
+pub mod sonda;
 pub mod tipos_falha;
 pub mod trapaca;
 pub mod veredito;

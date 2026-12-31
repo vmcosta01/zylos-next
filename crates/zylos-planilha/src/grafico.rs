@@ -178,9 +178,12 @@ impl Planilha {
     }
 }
 
+/// Letras do título que cabem no desenho; o resto é cortado.
+pub const MAX_TITULO: usize = 70;
+
 /// Desenha os dados.
 pub fn svg(d: &Dados, tipo: TipoGrafico, titulo: &str) -> String {
-    let titulo = curto(titulo, 70);
+    let titulo = curto(titulo, MAX_TITULO);
     // Título comprido encolhe a letra para caber, contando negrito e maiúsculas.
     let letras = titulo.chars().count().max(1) as f64;
     let tamanho = (LARGURA * 0.95 / (letras * 0.72)).min(16.0);

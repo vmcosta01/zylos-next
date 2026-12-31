@@ -12,6 +12,7 @@ zylos-ferramentas = { workspace = true }
 zylos-juridico = { workspace = true }
 zylos-pensar = { workspace = true }
 zylos-planilha = { workspace = true }
+zylos-word = { workspace = true }
 anyhow = { workspace = true }
 async-trait = "0.1"
 chrono = { workspace = true }

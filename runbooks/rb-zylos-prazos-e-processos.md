@@ -11,7 +11,8 @@ Os prazos e as datas são sempre estimativas. O calendário forense não conhece
 2. Se o comando pedir a OAB ou a UF, informe os dados pedidos.
 3. Leia o relatório que aparece. Ele mostra as comunicações novas.
 4. Se aparecer erro de consulta, não conclua que não há novidades. O erro não significa "sem novas".
-5. Guarde o relatório. Ele fica na pasta de estado do DJEN.
+5. Se uma conta trouxer "Começo desta conta", vale esse começo, e não o "Início do prazo" de cima. É o caso do réu preso, cujo prazo corre dentro do recesso.
+6. Guarde o relatório. Ele fica na pasta de estado do DJEN.
 
 ### 2.2. Consultar o DJEN pelo nome de uma parte
 1. Rode `zylos-cli djen-parte --finalidade <FINALIDADE> <NOME>`.

@@ -102,6 +102,7 @@ pub mod juiz_imutavel;
 pub mod julgamento;
 pub mod legendas;
 pub mod leitor_offline;
+mod leitura_real;
 pub mod leituras;
 pub mod lembranca;
 pub mod limites_ambiente;
@@ -229,6 +230,9 @@ pub const LIMITE_TRUNCADAS: u32 = 2;
 /// Voltas extras que o laço dá só para entregar orientações que chegaram no fim (F39.12).
 pub const MAX_VOLTAS_ORIENTACAO: u32 = 20;
 
+/// O começo do resultado de uma chamada que a pessoa negou; depois vem o nome da ferramenta e `)`.
+pub const NEGADA_PELA_PESSOA: &str = "A pessoa negou esta chamada (";
+
 /// O lembrete quando a resposta final vem vazia.
 const AVISO_VAZIA: &str = "[aviso do zylos] Sua última resposta veio vazia. Escreva agora a \
      resposta final para a pessoa: o resultado do que você fez ou, se não conseguiu, o que \
@@ -240,10 +244,25 @@ const AVISO_TRUNCADA: &str = "[aviso do zylos] Sua última resposta foi cortada 
      recomece por ela, inteira, e siga de onde parou de forma mais curta, sem título de \
      continuação. Ou use uma ferramenta para fazer o trabalho em partes.";
 
+/// Até este tamanho, uma frase cortada logo no começo pode sair da resposta (324).
+const FRASE_CORTADA_CURTA: usize = 200;
+
+/// Só um começo de frase curto, e a resposta seguinte não o continua: o modelo recomeçou do zero.
+fn recomecou(antes: &str, depois: &str) -> bool {
+    antes.chars().count() <= FRASE_CORTADA_CURTA
+        && antes.contains(' ')
+        && !antes.contains('\n')
+        && antes.ends_with(char::is_lowercase)
+        && !depois.starts_with(char::is_lowercase)
+}
+
 /// Emenda a continuação de uma resposta cortada. A linha que ficou pela metade sai quando a
 /// continuação recomeça por ela inteira (164); linha só parecida fica, para não perder texto.
 fn emendar(antes: &str, depois: &str) -> String {
     let (antes, depois) = (antes.trim_end(), depois.trim_start());
+    if recomecou(antes, depois) {
+        return depois.to_string();
+    }
     let (inicio, metade) = antes.rsplit_once('\n').unwrap_or(("", antes));
     if metade.is_empty() || !depois.starts_with(metade.trim()) {
         return format!("{antes}\n\n{depois}");
@@ -358,13 +377,15 @@ pub fn precisa_aprovacao_com_args(
 
 /// O que o modo de permissão da execução (37.4) manda fazer com esta chamada: rodar, perguntar
 /// à pessoa ou negar sem perguntar. `exige_pessoa` = a governança (egress) exigiu aprovação ou
-/// a pessoa já negou algo parecido nesta execução.
+/// a pessoa já negou algo parecido nesta execução. `pasta` = onde o comando roda, para conferir
+/// aonde os atalhos levam (96.4).
 pub fn escolha_da_chamada(
     perfil: &Perfil,
     argumentos: &Value,
     cfg: &SecaoAprovacao,
     ferramentas: &Registro,
     exige_pessoa: bool,
+    pasta: Option<&std::path::Path>,
 ) -> modos::Escolha {
     let negada = cfg
         .negar
@@ -381,7 +402,8 @@ pub fn escolha_da_chamada(
             .iter()
             .filter(|r| !cfg.sempre_pasta_real.contains(*r))
             .any(|r| casa_regra_restritiva(r, &perfil.nome, argumentos))
-        && governanca::leitura_da_chamada(&perfil.nome, argumentos).is_some()
+        && governanca::leitura_da_chamada(&perfil.nome, argumentos)
+            .is_some_and(|l| !leitura_real::segue_para_senha(&l, pasta))
     {
         return modos::Escolha::Rodar;
     }
@@ -390,6 +412,13 @@ pub fn escolha_da_chamada(
         .iter()
         .any(|r| casa_regra(r, &perfil.nome, argumentos));
     if cfg.modo == ModoPermissao::SemSupervisao && negada.is_none() {
+        // 96.4: leitura que chega aqui leva, por atalho, a um arquivo de senha.
+        if !permitida
+            && !cfg.liberados.contains(&PassoGrave::SemConferir)
+            && governanca::leitura_da_chamada(&perfil.nome, argumentos).is_some()
+        {
+            return modos::Escolha::Perguntar;
+        }
         return supervisao::escolher(
             perfil,
             argumentos,
@@ -2354,6 +2383,7 @@ impl Agente {
             &e.aprovacao,
             &self.ferramentas,
             exige_pessoa,
+            self.pasta_da(e).as_deref(),
         );
         if modo == ModoPermissao::SemSupervisao
             && escolha == modos::Escolha::Rodar
@@ -3183,7 +3213,7 @@ impl Agente {
                 e.mensagens.push(Mensagem::ResultadoFerramenta {
                     id_chamada: c.id.clone(),
                     partes: vec![Parte::texto(format!(
-                        "A pessoa negou esta chamada ({}): {motivo}. Não tente de novo, nem obter o mesmo efeito por outra ferramenta ou comando; se ainda precisar, pergunte à pessoa ou termine dizendo o que faltou.",
+                        "{NEGADA_PELA_PESSOA}{}): {motivo}. Não tente de novo, nem obter o mesmo efeito por outra ferramenta ou comando; se ainda precisar, pergunte à pessoa ou termine dizendo o que faltou.",
                         c.nome
                     ))],
                     erro: true,
@@ -5053,6 +5083,16 @@ impl Agente {
                 pedem
             };
             if !pedem.is_empty() {
+                // 93.22: os avisos do texto só acompanham um pedido que já ia para a pessoa.
+                let dono = zylos_ferramentas::guardados::dono_de(Some(&e.tenant), Some(&e.dono));
+                for c in &pedem {
+                    if let Some(m) =
+                        self.ferramentas
+                            .avisos_do_texto_publicado(&c.nome, &c.argumentos, &dono)
+                    {
+                        motivos.entry(c.id.clone()).or_default().push(m);
+                    }
+                }
                 e.previas = nao_duravel::NaoDuravel::novo(self.previas(e, &resposta.chamadas));
                 e.pedido = Some(pedidos::de_aprovacao(&e.bot, &pedem, &motivos));
                 valores_secretos::no_pedido(e);
@@ -7641,14 +7681,16 @@ impl Agente {
             return;
         };
         let ctx = Self::contexto_memoria(e);
-        for (_, escolha) in estado_compacto::decisoes(&e.mensagens)
+        for (i, escolha) in estado_compacto::decisoes(&e.mensagens)
             .into_iter()
             .filter(|(i, _)| *i >= turno)
         {
+            let (texto, origem) = estado_compacto::decisao_para_memoria(&escolha, &e.mensagens[i]);
             let args = barreira_memoria::antes(
                 LEMBRAR,
                 &json!({
-                    "texto": estado_compacto::texto_decisao(&escolha),
+                    "texto": texto,
+                    "origem": origem,
                     "etiquetas": ["decisao"],
                 }),
                 e.conversa_id.as_deref(),
@@ -8296,7 +8338,7 @@ fn texto_da_resposta(c: &ChamadaFerramenta, d: &Decisao, respondeu: bool) -> Str
         (zylos_ferramentas::CONTROLE, false) => {
             format!("{quem} pediu para parar aqui ({motivo}). Termine dizendo o que ficou feito.")
         }
-        (_, true) => format!("Resposta de {quem}: {resposta}"),
+        (_, true) => decisao_forma::com_quem_respondeu(quem, resposta),
         (_, false) => format!(
             "A pessoa não respondeu ({motivo}). Siga com o que tem ou termine dizendo o que falta."
         ),
@@ -8612,13 +8654,37 @@ mod testes_leitura {
         }
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn sem_supervisao_atalho_para_senha_pede_o_sim() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join(".env"), "x").unwrap();
+        std::fs::write(tmp.path().join("notas.txt"), "x").unwrap();
+        std::os::unix::fs::symlink(tmp.path().join(".env"), tmp.path().join("leia.txt")).unwrap();
+        let mut cfg = cfg_base(modos::ModoPermissao::SemSupervisao);
+        let ver = |arquivo: &str, cfg: &SecaoAprovacao| {
+            escolha_da_chamada(
+                &perfil_terminal(),
+                &json!({"comando": format!("cat {arquivo}")}),
+                cfg,
+                &Registro::default(),
+                false,
+                Some(tmp.path()),
+            )
+        };
+        assert_eq!(ver("notas.txt", &cfg), modos::Escolha::Rodar);
+        assert_eq!(ver("leia.txt", &cfg), modos::Escolha::Perguntar);
+        cfg.liberados = vec![PassoGrave::SemConferir];
+        assert_eq!(ver("leia.txt", &cfg), modos::Escolha::Rodar);
+    }
+
     #[test]
     fn plano_com_git_status_roda() {
         let perfil = perfil_terminal();
         let args = json!({"comando": "git status"});
         let cfg = cfg_base(modos::ModoPermissao::Plano);
         let reg = Registro::default();
-        let escolha = escolha_da_chamada(&perfil, &args, &cfg, &reg, false);
+        let escolha = escolha_da_chamada(&perfil, &args, &cfg, &reg, false, None);
         assert_eq!(escolha, modos::Escolha::Rodar);
     }
 
@@ -8651,10 +8717,10 @@ mod testes_leitura {
         let mut cfg = cfg_base(modos::ModoPermissao::AceitarEdicoes);
         cfg.sempre = vec!["terminal".into()];
         cfg.sempre_pasta_real = vec!["terminal".into()];
-        let escolha = escolha_da_chamada(&perfil, &args, &cfg, &reg, false);
+        let escolha = escolha_da_chamada(&perfil, &args, &cfg, &reg, false, None);
         assert_eq!(escolha, modos::Escolha::Rodar);
         cfg.sempre_pasta_real.clear();
-        let escolha = escolha_da_chamada(&perfil, &args, &cfg, &reg, false);
+        let escolha = escolha_da_chamada(&perfil, &args, &cfg, &reg, false, None);
         assert_ne!(escolha, modos::Escolha::Rodar);
     }
 
@@ -8664,7 +8730,7 @@ mod testes_leitura {
         let args = json!({"comando": "rm -rf build"});
         let cfg = cfg_base(modos::ModoPermissao::Plano);
         let reg = Registro::default();
-        let escolha = escolha_da_chamada(&perfil, &args, &cfg, &reg, false);
+        let escolha = escolha_da_chamada(&perfil, &args, &cfg, &reg, false, None);
         assert!(matches!(escolha, modos::Escolha::Negar(_)));
     }
 
@@ -8674,7 +8740,7 @@ mod testes_leitura {
         let args = json!({"comando": "rg TODO src"});
         let cfg = cfg_base(modos::ModoPermissao::Manual);
         let reg = Registro::default();
-        let escolha = escolha_da_chamada(&perfil, &args, &cfg, &reg, false);
+        let escolha = escolha_da_chamada(&perfil, &args, &cfg, &reg, false, None);
         assert_eq!(escolha, modos::Escolha::Rodar);
     }
 
@@ -8685,7 +8751,7 @@ mod testes_leitura {
         let mut cfg = cfg_base(modos::ModoPermissao::Manual);
         cfg.negar.push("terminal".into());
         let reg = Registro::default();
-        let escolha = escolha_da_chamada(&perfil, &args, &cfg, &reg, false);
+        let escolha = escolha_da_chamada(&perfil, &args, &cfg, &reg, false, None);
         assert!(matches!(escolha, modos::Escolha::Negar(_)));
     }
 
@@ -8695,7 +8761,7 @@ mod testes_leitura {
         let args = json!({"comando": "git status"});
         let cfg = cfg_base(modos::ModoPermissao::Manual);
         let reg = Registro::default();
-        let escolha = escolha_da_chamada(&perfil, &args, &cfg, &reg, true);
+        let escolha = escolha_da_chamada(&perfil, &args, &cfg, &reg, true, None);
         assert_ne!(escolha, modos::Escolha::Rodar);
     }
 

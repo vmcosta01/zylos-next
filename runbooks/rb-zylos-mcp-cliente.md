@@ -126,6 +126,9 @@ Pare e peça ajuda se:
 | `POST /api/v1/mcp/perguntas/:id` | Responde uma pergunta: `{acao: "aceitar"\|"recusar"\|"cancelar", conteudo}` |
 | `GET /api/v1/mcp/projetos` | Pedidos pendentes de aprovação de repositório |
 | `POST /api/v1/mcp/projetos/decidir` | Decide: `{pasta, hash, aprovar}` |
+| `GET /api/v1/conectores` | Serviços do catálogo, o estado de cada um e quantas ações leem, escrevem e apagam |
+| `POST /api/v1/conectores/:id` | Conecta um serviço; se ele pede login, devolve o endereço e o código |
+| `DELETE /api/v1/conectores/:id` | Desconecta o serviço e esquece o login |
 | `GET /api/v1/ferramentas` | Catálogo de ferramentas, com efeito e origem |
 
 ### 3.3. Variáveis
@@ -148,6 +151,8 @@ Campos de um `[[servidor]]`:
 - `cabecalhos`: cabeçalhos fixos, por exemplo `Authorization`. Um `Authorization` fixo tem prioridade sobre o login.
 - `efeito`: efeito padrão das ferramentas do servidor.
 - `efeitos`: efeito por ferramenta, pela chave do nome original do servidor.
+- `sempre_aprovar`: ferramentas que pedem aprovação a cada uso; `["*"]` são todas as que não só leem.
+- `confiar_leitura`: aceita a dica `readOnlyHint` do servidor, e a ação só de leitura passa sem aprovação. Padrão: não.
 - `oauth_client_id`: só se o servidor não aceitar registro automático.
 - `oauth_grupo`: servidores do mesmo grupo dividem um login.
 
@@ -337,3 +342,81 @@ Itens 🟡 (47.6, 65.20, 82.7) têm código pronto, mas ainda sem prova em uso r
 | F39.35 | Servidor de identidade falso para testes: mais confiança na identidade por tenant sem depender de serviço externo | `crates/zylos-ferramentas/tests/idp_falso.rs` e `crates/zylos-ferramentas/tests/comum/idp_falso.rs` |
 | F39.60 | Login no desktop/CLI não pode ser sequestrado por outro processo local | `crates/zylos-ferramentas/src/mcp_oauth.rs` |
 | F39.97 | O usuário confia num servidor MCP novo depois de um laudo de inspeção, não no escuro | `crates/zylos-ferramentas/src/mcp_laudo.rs` e `apps/zylos-cli/src/mcp_login.rs` |
+
+## Complemento de 2026-12-28: conectores prontos e o tipo de cada ação (85.11)
+
+### Como usar (passo a passo simples)
+
+1. Abra a tela **Integrações** no zylos. Os conectores aparecem no começo, separados por área.
+2. Escolha o serviço e clique em **Conectar**.
+3. Se o serviço pede login, clique em **Abra a página de login**, no mesmo computador em que o zylos roda, e entre na sua conta.
+4. No fim, a página pede um código. Digite o que a tela do zylos mostra. O prazo é de 5 minutos.
+5. Quando a tela mostrar **Conectado**, os bots já podem usar o serviço.
+6. Para desligar, clique em **Desconectar** e confirme. O zylos esquece o login.
+
+### Como cada ação ganha o tipo
+
+Vale a primeira regra que se aplica:
+
+| Ordem | Regra | Tipo |
+|---|---|---|
+| 1 | A ação está em `efeitos` no `mcp.toml` | O que foi escrito |
+| 2 | O nome tem palavra como `delete`, `remove`, `refund` ou `pagar`, ou o servidor manda `destructiveHint` | Apaga: pede aprovação a cada uso |
+| 3 | O servidor tem `efeito` no `mcp.toml` | O que foi escrito |
+| 4 | O servidor tem `confiar_leitura` e manda `readOnlyHint` | Lê: passa sem aprovação |
+| 5 | Nenhuma das anteriores | Escreve: pede aprovação |
+
+### Falhas e consertos
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| "já tem um servidor com outro endereço" | O `mcp.toml` tem um servidor com o mesmo nome | Renomeie ou tire o servidor antigo |
+| "o login parou no meio" ou prazo vencido | A página ficou aberta mais de 5 minutos, ou o zylos fechou | Clique em **Conectar** de novo |
+| Página de login não volta ao zylos | Ela foi aberta em outro aparelho | Abra no computador em que o zylos roda |
+| Ação que só lê pede aprovação | O servidor não mandou `readOnlyHint` | Escreva a ação em `efeitos` com `leitura` |
+
+### Limites e riscos
+
+- Os 17 serviços foram testados contra um servidor simulado. O login com conta real ainda falta em todos.
+- O tipo depende do nome e das dicas do servidor. Ação que apaga com nome neutro e sem dica conta como escrita: pede aprovação, mas aceita "aprovar nesta conversa".
+- GitHub e ElevenLabs ficaram fora do catálogo porque não aceitam o registro automático de login.
+- Servidor sem registro automático que aceita ficha (`client_id_metadata_document_supported`) recebe o endereço da ficha do zylos (93.10). A ficha é `docs/oauth/zylos.json`, publicada pelo GitHub Pages a partir da pasta `docs` do `master`. Se o Pages for desligado, ou o arquivo mudar de lugar, esse login para de funcionar.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 85.11 | Conectores prontos e o tipo de cada ação | `crates/zylos-ferramentas/src/conectores.rs`, `apps/zylos-gateway/src/conectores_api.rs`, `apps/zylos-cockpit/src/components/conectores_painel.rs` e `crates/zylos-integrations/specs` |
+| 93.10 | Login pela ficha do zylos em servidor sem registro automático | `crates/zylos-ferramentas/src/mcp_oauth.rs` e `docs/oauth/zylos.json` |
+
+## Complemento de 2026-12-28: criar imagem, vídeo, voz e música (93.1)
+
+### Como usar (passo a passo simples)
+
+1. Crie uma conta em fal.ai. O serviço é pago: cada criação tem um preço.
+2. Guarde a chave da conta em **Preferências → Cofre**, com o nome `FAL_KEY`.
+3. Na tela **Integrações**, confira o limite por dia. O de fábrica é US$ 1,00, e vale para todos os bots juntos.
+4. Permita `midia.*` no bot e peça a criação na conversa. O zylos mostra o preço e espera o seu sim.
+5. O arquivo fica na pasta `midia` do trabalho. Ao lado dele, um arquivo `.json` guarda o serviço, o modelo, o pedido e o custo.
+
+### Falhas e consertos
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| "falta a chave do fal.ai" | O Cofre não tem `FAL_KEY` | Guarde a chave com esse nome |
+| "passaria do teto de hoje" | O gasto do dia mais este pedido passa do limite | Aumente o limite em Integrações ou espere o dia seguinte |
+| "esta cotação não existe, venceu ou já foi usada" | A cotação vale 24 horas e uma vez só | Peça o preço de novo |
+| "já pode ter sido cobrado" | O zylos perdeu o contato depois de enviar o pedido | Confira o painel do fal.ai antes de repetir |
+
+### Limites e riscos
+
+- Só foi testado com um serviço simulado. Falta uma criação de cada tipo com conta real.
+- O limite usa o preço que o serviço anuncia: o máximo, quando o preço é aproximado. A cobrança de verdade é a do painel do fal.ai.
+- Criação sem preço máximo conhecido não entra na conta do limite. O zylos avisa isso no pedido de aprovação.
+- O sim vale para uma criação só: não existe "aprovar nesta conversa".
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 93.1 | Criar mídia com preço antes e limite por dia | `crates/zylos-ferramentas/src/midia.rs`, `apps/zylos-gateway/src/midia_api.rs` e `apps/zylos-cockpit/src/components/midia_cartao.rs` |

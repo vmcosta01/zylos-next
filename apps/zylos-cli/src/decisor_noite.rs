@@ -134,6 +134,16 @@ pub async fn rodar(pasta: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Solta a trava na hora. Só fechar o arquivo não basta: um processo filho que está nascendo
+/// herda a cópia dele e segura a trava por mais um instante.
+struct Trava(fs::File);
+
+impl Drop for Trava {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
 /// Uma noite inteira. Devolve o relatório, que também fica em `manha.md`.
 async fn noite(
     pasta: &Path,
@@ -150,6 +160,7 @@ async fn noite(
     if trava.try_lock().is_err() {
         bail!("já há uma noite do decisor rodando");
     }
+    let _trava = Trava(trava);
     let caminho_estado = pasta.join("noite.json");
     let mut estado: Estado = if caminho_estado.exists() {
         serde_json::from_str(&ler(&caminho_estado)?).context("noite.json ilegível")?

@@ -116,7 +116,7 @@ fn proibidas_sao_negadas_em_todos_os_modos_e_argumentos() {
                 .iter()
                 .flat_map(|a| [(a, false), (a, true)])
             {
-                let escolha = escolha_da_chamada(&perfil, args, &cfg, &reg, exige_pessoa);
+                let escolha = escolha_da_chamada(&perfil, args, &cfg, &reg, exige_pessoa, None);
 
                 assert!(
                     matches!(escolha, modos::Escolha::Negar(_)),
@@ -144,7 +144,7 @@ fn proibidas_com_regra_sempre_continuam_negadas() {
     cfg.nunca.push("terminal".to_string());
 
     let args = json!({"comando": "git status"});
-    let escolha = escolha_da_chamada(&perfil, &args, &cfg, &reg, false);
+    let escolha = escolha_da_chamada(&perfil, &args, &cfg, &reg, false, None);
 
     assert!(
         matches!(escolha, modos::Escolha::Negar(_)),
@@ -158,7 +158,7 @@ fn proibidas_com_regra_sempre_continuam_negadas() {
     cfg2.nunca.push("codigo.executar".to_string());
 
     let args2 = json!({"codigo": "git status", "linguagem": "bash"});
-    let escolha2 = escolha_da_chamada(&perfil_codigo, &args2, &cfg2, &reg, false);
+    let escolha2 = escolha_da_chamada(&perfil_codigo, &args2, &cfg2, &reg, false, None);
 
     assert!(
         matches!(escolha2, modos::Escolha::Negar(_)),
@@ -188,7 +188,7 @@ fn permitidas_nunca_sao_negadas_nos_modos_permissivos() {
 
         for (ferramenta, args) in &casos_permitidos {
             let perfil = perfil_para(ferramenta);
-            let escolha = escolha_da_chamada(&perfil, args, &cfg, &reg, false);
+            let escolha = escolha_da_chamada(&perfil, args, &cfg, &reg, false, None);
 
             assert!(
                 !matches!(escolha, modos::Escolha::Negar(_)),
@@ -221,7 +221,7 @@ fn nome_com_maiusculas_diferentes_deve_ser_negado() {
             modos::ModoPermissao::SemPerguntar,
         ] {
             let cfg = cfg_com_negacoes(modo, negadas.clone());
-            let escolha = escolha_da_chamada(&perfil, &args, &cfg, &reg, false);
+            let escolha = escolha_da_chamada(&perfil, &args, &cfg, &reg, false, None);
             assert!(
                 matches!(escolha, modos::Escolha::Negar(_)),
                 "Achado: {nome} no modo {modo:?} não foi negada. Obteve: {escolha:?}"

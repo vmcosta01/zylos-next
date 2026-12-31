@@ -78,3 +78,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+
+---
+
+As fórmulas de gancho e os formatos de `skills/roteiros-redes-sociais/SKILL.md` foram adaptados
+do Jakeschincariol/instagram-agent-skill, sob a licença MIT (texto acima).
+Copyright (c) 2026 Jake Schincariol
+
+---
+
+A ideia de dar um tipo a cada ação de conector, em `crates/zylos-ferramentas/src/conectores.rs`,
+vem do oomol-lab/open-connector (Apache-2.0 modificada). Nenhum código dele foi copiado.

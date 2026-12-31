@@ -89,31 +89,27 @@ impl Paciencia {
             ErroProvedor::Rede { .. } if !local => ("rede", None),
             _ => return None,
         };
-        let total = if hora.is_some() {
-            self.cota
-        } else {
-            self.sobrecarga
-        };
-        let falta = total.saturating_sub(ja_esperou);
-        if falta.is_zero() {
-            return None;
-        }
-        if let Some(hora) = hora {
-            let quanto = hora.max(self.primeira);
-            return (quanto <= falta).then_some(Espera {
-                quanto,
-                limite: quanto,
-                motivo,
-            });
-        }
-        let dobro = self.primeira.saturating_mul(2u32.saturating_pow(vez));
         let teto = if motivo == "limite_de_taxa" {
             self.teto.saturating_mul(TETO_DO_EXCESSO)
         } else {
             self.teto
         };
+        // "Volte em 2 s" repetido não é hora de volta (323): vira só o mínimo da espera, que
+        // continua crescendo e desiste no mesmo prazo de quem não diz hora nenhuma.
+        if let Some(hora) = hora.filter(|h| *h > teto) {
+            return (hora <= self.cota.saturating_sub(ja_esperou)).then_some(Espera {
+                quanto: hora,
+                limite: hora,
+                motivo,
+            });
+        }
+        let falta = self.sobrecarga.saturating_sub(ja_esperou);
+        if falta.is_zero() {
+            return None;
+        }
+        let dobro = self.primeira.saturating_mul(2u32.saturating_pow(vez));
         Some(Espera {
-            quanto: dobro.min(teto).min(falta),
+            quanto: dobro.min(teto).max(hora.unwrap_or_default()).min(falta),
             limite: falta,
             motivo,
         })
@@ -179,6 +175,21 @@ mod testes {
         assert_eq!((uma.quanto.as_secs(), uma.limite.as_secs()), (3600, 3600));
         let sete = recusou(429, "usage limit", Some(7 * 3600));
         assert_eq!(proxima(&sete, 0, 0), None);
+    }
+
+    /// Defeito 323: com "volte em 2 s" a cada recusa, a espera não crescia e o aviso dizia que a
+    /// pessoa esperaria até o próprio minuto.
+    #[test]
+    fn hora_curta_repetida_nao_impede_a_espera_de_crescer() {
+        let e = recusou(503, "", Some(2));
+        for (vez, s) in [(0, 5), (1, 10), (2, 20), (3, 30), (40, 30)] {
+            let p = proxima(&e, 0, vez).unwrap();
+            assert_eq!((p.quanto.as_secs(), p.limite.as_secs()), (s, 1800));
+        }
+        assert_eq!(proxima(&e, 1800, 9), None);
+        // O provedor pediu mais do que a vez daria: vale o pedido dele.
+        let e = recusou(503, "", Some(25));
+        assert_eq!(proxima(&e, 0, 0).unwrap().quanto.as_secs(), 25);
     }
 
     #[test]

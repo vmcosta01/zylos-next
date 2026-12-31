@@ -58,6 +58,11 @@ consulta esse pacote no OSV, a lista pública de vulnerabilidades: com aviso de 
 fixado e se há versão nova, use `zylos-cli mcp pacotes`; para trocar,
 `zylos-cli mcp pacotes NOME --aceitar`.
 
+O zylos também guarda a descrição e os campos de cada ferramenta de um conector. Se o conector
+mudar uma delas depois, o texto novo não vai ao modelo e a ferramenta só roda com o seu sim: o
+zylos mostra o que mudou e pergunta. Pelo terminal, `zylos-cli mcp ferramentas` lista as que
+mudaram e `zylos-cli mcp ferramentas NOME --aceitar` aceita.
+
 O que essa conferência não cobre: os pacotes que o conector puxa por conta própria, e os que vêm de
 git, de uma pasta ou de um registro particular. Esses, e a consulta que falhar por falta de internet,
 seguem com um aviso no log. Com `ZYLOS_OSV_EXIGIR=1`, são recusados.

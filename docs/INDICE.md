@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-1259 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+1261 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -14,8 +14,8 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 | Memória do projeto | 73 | tarefas 1, decisões (ADR) 5, memória 2, changelog 1, handoff 64 |
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
 | Plano e prova | 92 | plano 8, trackrecord 8, testes 1, avaliação 14, benchmark 10, auditoria 51 |
-| Manifesto | 47 | manifesto 1, regras do agente 2, skill 44 |
-| Referência (fora das famílias) | 836 | guias, README de pacote, pesquisa, histórico |
+| Manifesto | 48 | manifesto 1, regras do agente 2, skill 45 |
+| Referência (fora das famílias) | 837 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -32,8 +32,8 @@ Obrigatórios da camada 5: todos presentes.
 - [Operação: playbooks e SOPs](#operação-playbooks-e-sops) (27)
 - [Operação: POPs e POTs](#operação-pops-e-pots) (64)
 - [Operação: SOAR](#operação-soar) (13)
-- [Guias por tema](#guias-por-tema) (44)
-- [Skills documentais](#skills-documentais) (44)
+- [Guias por tema](#guias-por-tema) (45)
+- [Skills documentais](#skills-documentais) (45)
 - [Crates, apps e exemplos](#crates-apps-e-exemplos) (178)
 - [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (411)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
@@ -545,6 +545,7 @@ Documentação de referência de cada área do produto.
 - [Testes de Integração Sandbox — Slack / Notion / Linear (T11.8.7)](integrations-sandbox-tests.md) · `docs/integrations-sandbox-tests.md`
 - [O zylos como servidor MCP (F27A)](mcp.md) · `docs/mcp.md`
 - [Memória e medição (F39, grupo D)](memoria-e-medicao.md) · `docs/memoria-e-medicao.md`
+- [Ligar a Microsoft e o Spotify](microsoft-e-spotify.md) · `docs/microsoft-e-spotify.md`
 - [Testes de app móvel](mobile.md) · `docs/mobile.md`
 - [Modelo e raciocínio no chat (F37.23 e F37.24)](modelo-e-raciocinio.md) · `docs/modelo-e-raciocinio.md`
 - [Mods do zylos (F41)](mods.md) · `docs/mods.md`
@@ -597,6 +598,7 @@ As skills que os bots carregam antes de escrever cada tipo de documento.
 - [Project Memory Author Skill](../skills/project-memory-author/SKILL.md) · `skills/project-memory-author/SKILL.md`
 - [Project Structure Author Skill](../skills/project-structure-author/SKILL.md) · `skills/project-structure-author/SKILL.md`
 - [Review Prompts Skill](../skills/review-prompts/SKILL.md) · `skills/review-prompts/SKILL.md`
+- [Roteiros para redes sociais](../skills/roteiros-redes-sociais/SKILL.md) · `skills/roteiros-redes-sociais/SKILL.md`
 - [Runbook Builder Skill](../skills/runbook-builder/SKILL.md) · `skills/runbook-builder/SKILL.md`
 - [SOAR Orchestration Skill](../skills/soar-orchestration/SKILL.md) · `skills/soar-orchestration/SKILL.md`
 - [SOP Author Skill](../skills/sop-author/SKILL.md) · `skills/sop-author/SKILL.md`

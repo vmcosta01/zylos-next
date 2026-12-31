@@ -113,15 +113,19 @@ impl Questionario {
         if self.completo() {
             return String::new();
         }
-        let mut bloco = String::from(if self.a_perguntar() {
+        // Com as perguntas inteiras à vista, ele as repetia no fim de cada resposta (325).
+        if !self.a_perguntar() {
+            return "Questionário do projeto: a pessoa já recebeu as perguntas e responde se \
+                    quiser. Não as repita, não cobre e não diga que faltam. Se ela responder \
+                    alguma, grave as palavras dela com projeto.combinar."
+                .into();
+        }
+        let mut bloco = String::from(
             "Questionário do projeto, ainda sem resposta. Faça estas perguntas à pessoa numa \
              mensagem só, na próxima resposta sua, e siga trabalhando sem esperar. Quem responde \
              é a pessoa, nunca você. Grave cada resposta dela, com as palavras dela, com \
-             projeto.combinar:\n"
-        } else {
-            "Questionário do projeto: você já fez estas perguntas, não as repita. Se a pessoa \
-             responder alguma, grave as palavras dela com projeto.combinar:\n"
-        });
+             projeto.combinar:\n",
+        );
         for (chave, texto) in PERGUNTAS {
             if !self.respostas.contains_key(chave) {
                 bloco.push_str(&format!("- {chave}: {texto}\n"));

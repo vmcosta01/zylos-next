@@ -15,6 +15,7 @@ actions:
   - id: create_issue
     description: Create a new Jira issue
     method: POST
+    tipo: escreve
     url_template: https://api.atlassian.com/ex/jira/{cloud_id}/rest/api/3/issue
     requires_approval: false
     body_schema:
@@ -35,6 +36,7 @@ actions:
   - id: search_issues
     description: Search issues using JQL
     method: POST
+    tipo: le
     url_template: https://api.atlassian.com/ex/jira/{cloud_id}/rest/api/3/search
     requires_approval: false
     body_schema:
@@ -48,11 +50,13 @@ actions:
   - id: transition_issue
     description: Transition an issue to a new status
     method: POST
+    tipo: escreve
     url_template: https://api.atlassian.com/ex/jira/{cloud_id}/rest/api/3/issue/{issue_id}/transitions
     requires_approval: true
 
   - id: list_projects
     description: List all accessible projects
     method: GET
+    tipo: le
     url_template: https://api.atlassian.com/ex/jira/{cloud_id}/rest/api/3/project/search
     requires_approval: false

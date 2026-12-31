@@ -12,7 +12,7 @@
 use serde_json::{json, Map, Value};
 
 use crate::error::{IntegrationError, Result};
-use crate::manifest::{ActionSpec, IntegrationSpec};
+use crate::manifest::{ActionSpec, IntegrationSpec, TipoAcao};
 
 const METODOS: [&str; 5] = ["get", "post", "put", "patch", "delete"];
 
@@ -170,6 +170,11 @@ pub fn de_openapi(doc: &Value, slug: &str) -> Result<IntegrationSpec> {
             acoes.push(ActionSpec {
                 id,
                 description: descricao,
+                tipo: match m {
+                    "get" => TipoAcao::Le,
+                    "delete" => TipoAcao::Apaga,
+                    _ => TipoAcao::Escreve,
+                },
                 method: m.to_uppercase(),
                 url_template: format!("{base}{caminho}"),
                 body_schema: esquema_da_operacao(doc, item, op),
@@ -284,6 +289,8 @@ paths:
         let lista = &s.actions[0];
         assert!(!lista.requires_approval);
         assert_eq!(lista.url_template, "https://api.pets.example/v1/pets");
+        let tipos: Vec<TipoAcao> = s.actions.iter().map(|a| a.tipo).collect();
+        assert_eq!(tipos, [TipoAcao::Le, TipoAcao::Escreve, TipoAcao::Apaga]);
         let criar = &s.actions[1];
         assert!(criar.requires_approval);
         let esquema = criar.body_schema.as_ref().unwrap();

@@ -92,6 +92,13 @@ pub(crate) struct Lancamento {
         allow(dead_code, reason = "a reserva virtual só vale no Linux")
     )]
     pub reserva_virtual_bytes: u64,
+    /// Ver os nomes do `/dev`, sem abrir nada: o editor do Godot quebra se não puder. O
+    /// código do bot não ganha isto.
+    #[cfg_attr(
+        not(target_os = "linux"),
+        allow(dead_code, reason = "só o Landlock tem essa regra")
+    )]
+    pub listar_dev: bool,
     /// F56.12: única porta TCP em que o código pode conectar (o proxy de saída). Linux
     /// (Landlock) e macOS (Seatbelt) prendem a rede assim; o Windows usa a ponte por cano
     /// (`ponte/`), porque o AppContainer já não alcança o 127.0.0.1 de fora.
@@ -145,6 +152,16 @@ impl Interpretadores {
             Linguagem::Bash => self.bash.as_ref(),
         }
     }
+}
+
+/// Um programa instalado, com os argumentos, para [`ExecutorNativo::rodar_programa`].
+#[derive(Debug, Clone)]
+pub struct PedidoPrograma {
+    pub programa: PathBuf,
+    pub argumentos: Vec<OsString>,
+    pub pasta_trabalho: PathBuf,
+    pub tempo_limite: Duration,
+    pub memoria_bytes: u64,
 }
 
 #[derive(Debug, Clone)]
@@ -677,18 +694,30 @@ async fn rodar_com(
             Linguagem::Javascript => RESERVA_VIRTUAL_NODE,
             _ => 0,
         },
+        listar_dev: false,
     };
+    concluir(l, Some(arquivo)).await
+}
+
+/// Roda o que foi preparado, apaga os temporários e traduz o fim.
+async fn concluir(
+    l: Lancamento,
+    arquivo: Option<PathBuf>,
+) -> Result<ResultadoExecucao, ErroExecucao> {
+    let (pasta, temporaria) = (l.pasta.clone(), l.temporaria.clone());
+    let (tempo, memoria_bytes) = (l.tempo_limite.as_secs(), l.memoria_bytes);
     let r = tokio::task::spawn_blocking(move || plataforma::rodar(&l))
         .await
         .map_err(|e| ErroExecucao::Falha(format!("tarefa: {e}")));
     // O código pode ter trocado `.zylos` por um link durante a execução: só apaga se ela
     // ainda for uma pasta comum (senão `pasta_zylos_segura` tira o link).
     if crate::executor::pasta_zylos_segura(&pasta).is_ok() {
-        let _ = std::fs::remove_file(&arquivo);
+        if let Some(arquivo) = arquivo {
+            let _ = std::fs::remove_file(arquivo);
+        }
         let _ = std::fs::remove_dir_all(&temporaria);
     }
     let s = r?.map_err(ErroExecucao::Falha)?;
-    let tempo = p.tempo_limite.as_secs().max(1);
     let morto = s.morto_tempo || s.morto_memoria || s.parado.is_some();
     Ok(ResultadoExecucao {
         executor: NOME.into(),
@@ -701,7 +730,7 @@ async fn rodar_com(
         } else if s.morto_memoria {
             Some(format!(
                 "passou do limite de memória ({} MB)",
-                p.memoria_bytes / (1024 * 1024)
+                memoria_bytes / (1024 * 1024)
             ))
         } else {
             s.parado
@@ -750,6 +779,71 @@ impl ExecutorNativo {
             ));
         }
         self.lancar(p, Some(servico)).await
+    }
+
+    /// Roda um programa instalado (Blender, Godot) com as mesmas travas do código do bot:
+    /// sem rede, gravando só na pasta de trabalho, com o canário antes.
+    pub async fn rodar_programa(
+        &self,
+        p: &PedidoPrograma,
+    ) -> Result<ResultadoExecucao, ErroExecucao> {
+        let preparo = self
+            .preparo()
+            .await
+            .map_err(|(d, _)| ErroExecucao::Indisponivel {
+                executor: NOME.into(),
+                detalhe: d,
+            })?;
+        let interpretadores = &preparo.interpretadores;
+        let (linguagem, i) = [Linguagem::Python, Linguagem::Javascript]
+            .into_iter()
+            .find_map(|l| Some((l, interpretadores.de(l)?)))
+            .ok_or_else(|| ErroExecucao::Falha("sem Python nem Node para o canário".into()))?;
+        let canario = PedidoExecucao {
+            linguagem,
+            codigo: String::new(),
+            pasta_trabalho: p.pasta_trabalho.clone(),
+            tempo_limite: p.tempo_limite,
+            memoria_bytes: 512 * 1024 * 1024,
+            rede: None,
+        };
+        provar_contencao(i, &canario).await?;
+
+        let programa = descrever_programa(&p.programa).ok_or_else(|| {
+            ErroExecucao::Falha(format!(
+                "{} está solto na pasta pessoal: ponha o programa numa pasta só dele",
+                p.programa.display()
+            ))
+        })?;
+        let pasta = canonico(&p.pasta_trabalho).ok_or_else(|| {
+            ErroExecucao::Falha(format!(
+                "pasta de trabalho {} não existe",
+                p.pasta_trabalho.display()
+            ))
+        })?;
+        let falha = |e: std::io::Error| ErroExecucao::Falha(e.to_string());
+        let temporaria = crate::executor::pasta_zylos_segura(&pasta)
+            .map_err(falha)?
+            .join(format!("tmp-{}", id_curto()));
+        std::fs::create_dir(&temporaria).map_err(falha)?;
+        concluir(
+            Lancamento {
+                ambiente: ambiente(&pasta, &temporaria, &programa),
+                programa: programa.programa,
+                leitura: programa.raizes,
+                argumentos: p.argumentos.clone(),
+                pasta,
+                temporaria,
+                tempo_limite: p.tempo_limite.max(Duration::from_secs(1)),
+                memoria_bytes: p.memoria_bytes,
+                reserva_virtual_bytes: 0,
+                listar_dev: true,
+                porta_proxy: None,
+                servico: None,
+            },
+            None,
+        )
+        .await
     }
 
     async fn lancar(

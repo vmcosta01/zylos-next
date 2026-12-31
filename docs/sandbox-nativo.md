@@ -125,6 +125,8 @@ e os dois pipes de saída. O bloco de ambiente é montado do zero com `SystemRoo
   kernel 6.18, o Landlock **não** impede ler `/proc/<pid>/environ` de outro processo do
   mesmo usuário, e é lá que ficariam as chaves do daemon. Leitura e escrita só na pasta de
   trabalho e em `/dev/null`. A pasta pessoal e o `/tmp` do sistema não aparecem.
+  Um programa instalado (`rodar_programa`: Blender, Godot) também vê os nomes do `/dev`,
+  sem abrir nada, porque o editor do Godot quebra se não puder; o código do bot não vê.
 - **seccomp-bpf** montado à mão (sem dependência), arquitetura conferida (ABIs de 32 bits
   matam o processo): `socket()` recusado para qualquer família (sem rede e sem socket Unix
   para o Docker ou o gateway; `socketpair` continua), `ptrace`, `mount`, `unshare`,
@@ -305,6 +307,9 @@ do Victor.
   Não vaza nada, só atrasa; isolar de verdade pediria um cgroup `pids` por execução.
 - **Root no Linux** ignora `RLIMIT_NPROC`: a fork bomb só é contida pelo tempo limite e
   pela morte do grupo no fim. Rode o zylos como usuário comum.
+- **Windows Server do GitHub**: um datagrama UDP para `127.0.0.1` sai do AppContainer, mesmo
+  com os três perfis do firewall ligados (29/12/2026); o teste de fumaça detecta e desliga o
+  executor.
 - **Windows com o serviço de firewall parado**: o bloqueio de rede do AppContainer depende
   dele; o teste de fumaça detecta e desliga o executor.
 - **Linux sem Landlock** (kernel antigo ou desligado): executor indisponível.

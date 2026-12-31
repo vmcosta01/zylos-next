@@ -2,7 +2,7 @@
 
 use crate::db::TokenStore;
 use crate::error::{IntegrationError, Result};
-use crate::manifest::{ActionSpec, IntegrationSpec};
+use crate::manifest::{ActionSpec, IntegrationSpec, TipoAcao};
 use crate::oauth::{OAuthFlow, TokenBundle};
 use serde_json::Value;
 use tracing::{debug, info, warn};
@@ -163,7 +163,7 @@ impl ActionExecutor {
         params: &Value,
     ) -> Result<Value> {
         // Check HITL approval requirement
-        if action.requires_approval || spec.requires_approval {
+        if action.requires_approval || spec.requires_approval || action.tipo == TipoAcao::Apaga {
             return Err(IntegrationError::ApprovalRequired {
                 provider: spec.slug.clone(),
                 action: action.id.clone(),

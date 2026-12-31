@@ -22,6 +22,7 @@ async fn subir_falso() -> String {
             let msgs = c["messages"].as_array().unwrap();
             let ultima = msgs.last().unwrap()["content"].as_str().unwrap_or("");
             let texto = match citacao(ultima) {
+                Some(_) if ultima.contains("copias/b.txt") => prova(ultima).to_string(),
                 Some(citacao) => veredito(&citacao).to_string(),
                 None => "pronto".to_string(),
             };
@@ -44,6 +45,15 @@ fn citacao(texto: &str) -> Option<Value> {
     let passo: u32 = partes.next()?.parse().ok()?;
     let hash = partes.next()?.trim_start_matches("hash ");
     Some(json!({"passo": passo, "hash": hash}))
+}
+
+/// A prova do juiz (96.6): o primeiro arquivo foi copiado, o segundo não.
+fn prova(texto: &str) -> Value {
+    let passo_2 = &texto[texto.find("[passo 2").unwrap()..];
+    json!({"criterios": [
+        {"criterio": "primeiro", "status": "apoiado", "motivo": "copiou", "citacoes": [citacao(texto)]},
+        {"criterio": "segundo", "status": "refutado", "motivo": "deu erro", "citacoes": [citacao(passo_2)]},
+    ]})
 }
 
 fn veredito(citacao: &Value) -> Value {
@@ -161,7 +171,7 @@ async fn julga_uma_vez_e_depois_usa_o_guardado() {
     let (s, v) = pedir(&app, Method::POST, uri, Some(julgar(json!({})))).await;
     assert_eq!(s, StatusCode::OK, "{v}");
     assert_eq!(v["julgamentos"][0]["conclusao"], "observado", "{v}");
-    assert_eq!(v["julgamentos"][0]["tokens"], 120);
+    assert_eq!(v["julgamentos"][0]["tokens"], 240, "duas leituras");
     assert_eq!(v["taxa"], 1.0);
 
     let (_, v) = pedir(&app, Method::POST, uri, Some(julgar(json!({})))).await;

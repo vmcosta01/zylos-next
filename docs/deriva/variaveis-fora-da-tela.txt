@@ -291,6 +291,7 @@ ZYLOS_SWARM_DB pasta ou arquivo que o zylos usa
 ZYLOS_TAKEOVER_DB pasta ou arquivo que o zylos usa
 ZYLOS_TELEGRAM_API endereço ou porta
 ZYLOS_TENANT_INSTALACAO escolha de jeito, com um padrão que já funciona
+ZYLOS_TESSERACT programa que o zylos chama
 ZYLOS_TESTE_SAIDA só em teste ou medição
 ZYLOS_TESTE_SEM_CONSOLE só em teste ou medição
 ZYLOS_THREADS_DB pasta ou arquivo que o zylos usa
