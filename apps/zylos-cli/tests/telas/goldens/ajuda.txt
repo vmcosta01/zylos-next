@@ -91,7 +91,7 @@ Options:
       --max-usd <MAX_USD>            Teto de gasto em dólares
       --max-passos <MAX_PASSOS>      Teto de passos (chamadas ao modelo)
       --max-segundos <MAX_SEGUNDOS>  Teto de tempo, em segundos
-      --modo <MODO>                  Modo de permissão (manual, aceitar_edicoes, plano, automatico, sem_perguntar)
+      --modo <MODO>                  Modo de permissão (manual, aceitar_edicoes, plano, automatico, sem_perguntar, sem_supervisao)
       --modelo <MODELO>              Modelo só para este pedido (`provedor/modelo`)
       --objetivo <OBJETIVO>          Condição de término (como `/objetivo`)
       --rapido [<RAPIDO>]            Modo rápido/prioridade do provedor (Anthropic e OpenAI): custa mais por token. `--rapido false` desliga o padrão do bot [possible values: true, false]

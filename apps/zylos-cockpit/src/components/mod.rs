@@ -118,6 +118,7 @@ pub mod skill_evolution_panel;
 pub mod skill_importar;
 pub mod skills_panel;
 pub mod soar_dashboard;
+pub mod supervisao_painel;
 pub mod swarm_dag_panel;
 pub mod task_triage_panel;
 pub mod vivo;

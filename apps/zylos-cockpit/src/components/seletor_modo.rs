@@ -43,6 +43,7 @@ pub fn achar_modo(pedido: &str) -> Option<&'static str> {
         "plano" | "plan" | "so_planejar" | "planejar" => "plano",
         "automatico" | "auto" => "automatico",
         "sem_perguntar" | "dontask" | "dont_ask" => "sem_perguntar",
+        "sem_supervisao" | "sem_supervisao_humana" => "sem_supervisao",
         _ => return None,
     };
     Some(chave)
@@ -113,6 +114,11 @@ pub fn aviso(chave: &str) -> Option<&'static str> {
         "sem_perguntar" => Some(
             "Neste modo o zylos não para para te perguntar: o que pediria aprovação é negado. \
              Só o dono ou um admin pode escolher este modo.",
+        ),
+        "sem_supervisao" => Some(
+            "Neste modo os bots trabalham sem te perguntar. Os passos graves que você não \
+             liberou em Preferências ainda pedem o seu sim. Só o dono ou um admin pode \
+             escolher este modo.",
         ),
         _ => None,
     }
@@ -271,7 +277,7 @@ pub async fn trocar_modo_da_execucao(id: &str, modo: &str) -> Result<String, Str
         .to_string())
 }
 
-/// O seletor compacto no chat: "Padrão do bot" e os 5 modos, com o aviso embaixo.
+/// O seletor compacto no chat: "Padrão do bot" e os modos, com o aviso embaixo.
 #[component]
 pub fn SeletorModo(escolha: EscolhaModo) -> impl IntoView {
     let opcoes = move || {

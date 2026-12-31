@@ -182,6 +182,7 @@ pub mod skills_api;
 pub mod soar_api;
 pub mod spaces_api;
 pub mod subagents_api;
+pub mod supervisao_api;
 mod telas_api;
 pub mod telemetria_api;
 pub mod tempo_constante;
