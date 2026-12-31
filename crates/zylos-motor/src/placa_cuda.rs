@@ -365,6 +365,7 @@ impl Placa for PlacaCuda {
         self.stream
             .memcpy_dtoh(&y_dev.slice(0..total_y), &mut y)
             .map_err(driver)?;
+        self.stream.synchronize().map_err(driver)?;
         let mut resto = y.as_slice();
         let mut saidas = Vec::with_capacity(contas.len());
         for (mc, (_, xs)) in matrizes.iter().zip(contas) {
@@ -544,7 +545,9 @@ impl GdnNaPlaca for GdnCuda {
         self.stream
             .memcpy_dtoh(&v.historico, historico)
             .map_err(driver)?;
-        self.stream.memcpy_dtoh(&v.s, s).map_err(driver)
+        self.stream.memcpy_dtoh(&v.s, s).map_err(driver)?;
+        // A descida para memória comum pode voltar antes de terminar: espera.
+        self.stream.synchronize().map_err(driver)
     }
 
     fn descarregar(
@@ -579,6 +582,7 @@ impl GdnNaPlaca for GdnCuda {
         self.lancar(v)?;
         let mut y = vec![0.0f32; dim];
         self.stream.memcpy_dtoh(&v.y, &mut y).map_err(driver)?;
+        self.stream.synchronize().map_err(driver)?;
         Ok(y)
     }
 
@@ -628,6 +632,7 @@ impl GdnNaPlaca for GdnCuda {
         st.memcpy_dtoh(&vf.fluxos, fluxos).map_err(driver)?;
         st.memcpy_dtoh(&vf.cur, &mut cur).map_err(driver)?;
         st.memcpy_dtoh(&vf.inject, &mut inject).map_err(driver)?;
+        st.synchronize().map_err(driver)?;
         Ok(Some((cur, inject)))
     }
 }
@@ -780,6 +785,7 @@ impl HcNaPlaca for HcCuda {
         let mut inject = vec![0.0f32; hc];
         st.memcpy_dtoh(&v.cur, &mut cur).map_err(driver)?;
         st.memcpy_dtoh(&v.inject, &mut inject).map_err(driver)?;
+        st.synchronize().map_err(driver)?;
         Ok((cur, inject))
     }
 
@@ -832,6 +838,7 @@ impl HcNaPlaca for HcCuda {
         let mut desceu = vec![0.0f32; n * por];
         st.memcpy_dtoh(&saidas.slice(0..n * por), &mut desceu)
             .map_err(driver)?;
+        st.synchronize().map_err(driver)?;
         Ok(desceu
             .chunks_exact(por)
             .map(|c| (c[..dim].to_vec(), c[dim..].to_vec()))
@@ -909,6 +916,7 @@ impl HcNaPlaca for HcCuda {
             st.memcpy_dtoh(b, &mut y).map_err(driver)?;
             feitas.push(y);
         }
+        st.synchronize().map_err(driver)?;
         let Some(meio_feito) = meio(&cur, &feitas) else {
             return Err(ErroPlaca::Indisponivel("a conta do meio falhou".into()));
         };
@@ -936,6 +944,7 @@ impl HcNaPlaca for HcCuda {
         st.memcpy_dtoh(&vf.fluxos, fluxos).map_err(driver)?;
         st.memcpy_dtoh(&vf.cur, &mut cur).map_err(driver)?;
         st.memcpy_dtoh(&vf.inject, &mut inject).map_err(driver)?;
+        st.synchronize().map_err(driver)?;
         Ok(Some((cur, inject)))
     }
 }
@@ -1165,6 +1174,7 @@ impl MatrizNaPlaca for MatrizCuda {
         self.stream
             .memcpy_dtoh(&y_dev.slice(0..total_y), &mut y)
             .map_err(driver)?;
+        self.stream.synchronize().map_err(driver)?;
         Ok(y.chunks(self.linhas).map(<[f32]>::to_vec).collect())
     }
 }
