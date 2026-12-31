@@ -120,7 +120,9 @@ fn ler_blocos(
         .chunks(opcoes.bloco)
         .zip(ple_embs.chunks(opcoes.bloco))
     {
-        h_nextn = ler_bloco(m, e, bloco, posicao, embs, opcoes.tarefas)?;
+        h_nextn = ler_bloco(m, e, bloco, posicao, embs, opcoes.tarefas)?
+            .pop()
+            .ok_or(erro(1, 0))?;
         posicao += bloco.len();
     }
     let cabeca = Instant::now();
@@ -131,7 +133,30 @@ fn ler_blocos(
     Ok(FimDaLeitura { logits, h_nextn })
 }
 
-/// Passa um bloco por todas as camadas e devolve os fluxos da última palavra.
+// peça solta: só a medição de qualidade (exemplo medir_formatos) precisa de todas as palavras
+/// Lê `tokens` num bloco só e devolve os logits de cada palavra, e não só da última.
+///
+/// Em erro, o estado fica pela metade.
+pub fn logits_de_cada(
+    m: &ModeloMotor,
+    e: &mut EstadoMotor,
+    tokens: &[usize],
+    posicao0: usize,
+    ple_embs: &[Option<&[f32]>],
+    tarefas: usize,
+) -> Result<Vec<Vec<f32>>, ErroPassada> {
+    if ple_embs.len() != tokens.len() {
+        return Err(erro(tokens.len(), ple_embs.len()));
+    }
+    let mut entradas = Vec::with_capacity(tokens.len());
+    for fluxos in ler_bloco(m, e, tokens, posicao0, ple_embs, tarefas)? {
+        entradas.push(hiperconexoes::misturar_entrada_com(&m.hc_saida, &fluxos, tarefas)?.0);
+    }
+    let entradas: Vec<&[f32]> = entradas.iter().map(Vec::as_slice).collect();
+    m.lm_head.matmat_com(&entradas, tarefas)
+}
+
+/// Passa um bloco por todas as camadas e devolve os fluxos de cada palavra.
 fn ler_bloco(
     m: &ModeloMotor,
     e: &mut EstadoMotor,
@@ -139,7 +164,7 @@ fn ler_bloco(
     posicao0: usize,
     ple_embs: &[Option<&[f32]>],
     tarefas: usize,
-) -> Result<Vec<f32>, ErroPassada> {
+) -> Result<Vec<Vec<f32>>, ErroPassada> {
     let mut res = Vec::with_capacity(tokens.len());
     for &t in tokens {
         res.push(m.embedding(t)?.repeat(m.hc));
@@ -207,7 +232,7 @@ fn ler_bloco(
         })?;
         por_camada(&camada.hc_ffn, &mut res, tarefas, moe)?;
     }
-    res.pop().ok_or(erro(1, 0))
+    Ok(res)
 }
 
 /// A mistura da atenção, o GDN e a mistura dos especialistas da `camada`
@@ -401,6 +426,22 @@ pub(crate) mod testes {
 
     fn texto(n: usize) -> Vec<usize> {
         (0..n).map(|i| (i * 7 + 3) % 60).collect()
+    }
+
+    #[test]
+    fn logits_de_cada_iguais_aos_da_leitura_palavra_a_palavra() {
+        let m = modelo_com_qsa();
+        let (tokens, ples) = (texto(20), ples(20));
+        let embs = refs(&ples);
+        let mut lote = EstadoMotor::novo(&m);
+        let todos = logits_de_cada(&m, &mut lote, &tokens, 0, &embs, 2).unwrap();
+        assert_eq!(todos.len(), tokens.len());
+        let mut um = EstadoMotor::novo(&m);
+        for (i, logits) in todos.iter().enumerate() {
+            let fim = escrever(&m, &mut um, tokens[i], i, embs[i], 2).unwrap();
+            assert_eq!(bits(logits), bits(&fim.logits), "palavra {i}");
+        }
+        assert_eq!(bits_do_estado(&lote), bits_do_estado(&um));
     }
 
     /// Lê palavra a palavra com `tronco::passo` e devolve os bits de logits e fluxos.
