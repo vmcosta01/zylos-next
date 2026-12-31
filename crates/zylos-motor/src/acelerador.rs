@@ -648,14 +648,17 @@ static LINHA_DA_PLACA: std::sync::Mutex<Option<std::sync::mpsc::Sender<Trabalho>
 /// Roda `f` na linha de execução fixa que conversa com a placa (criada no
 /// primeiro uso), sem criar uma linha nova por camada. O resultado chega
 /// pelo canal devolvido; se a linha não puder ser criada, `f` roda aqui
-/// mesmo, antes de devolver.
+/// mesmo, antes de devolver. Se `f` entrar em pânico, o canal fecha sem
+/// resposta, e a linha segue viva para os próximos.
 pub(crate) fn na_linha_da_placa<T: Send + 'static>(
     f: impl FnOnce() -> T + Send + 'static,
 ) -> std::sync::mpsc::Receiver<T> {
     let (resposta, recebe) = std::sync::mpsc::sync_channel(1);
     let trabalho: Trabalho = Box::new(move || {
-        // Quem pediu pode ter desistido: a resposta se perde, sem problema.
-        let _ = resposta.send(f());
+        if let Ok(r) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
+            // Quem pediu pode ter desistido: a resposta se perde, sem problema.
+            let _ = resposta.send(r);
+        }
     });
     let mut linha = LINHA_DA_PLACA
         .lock()
@@ -739,5 +742,13 @@ mod testes {
             assert_eq!(i, *j);
             assert_eq!(nome.as_deref(), Some("zylos-placa"));
         }
+    }
+
+    #[test]
+    fn panico_na_linha_da_placa_nao_derruba_os_proximos() {
+        let quebrado = super::na_linha_da_placa(|| -> u8 { panic!("de propósito") });
+        assert!(quebrado.recv().is_err());
+        let nome = super::na_linha_da_placa(|| std::thread::current().name().map(String::from));
+        assert_eq!(nome.recv().unwrap().as_deref(), Some("zylos-placa"));
     }
 }

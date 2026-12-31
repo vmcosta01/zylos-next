@@ -641,7 +641,9 @@ impl CamadaMoeQ4k {
         if na_fila {
             tokens_de[n].extend(0..xs.len());
         }
-        let tarefa = placa.as_ref().map(|p| {
+        // Se nenhum dos escolhidos mora na placa, nem acorda a linha dela.
+        let ha_da_placa = escolhas.iter().flatten().any(|&(i, _)| mora_na_placa(i));
+        let tarefa = placa.as_ref().filter(|_| ha_da_placa).map(|p| {
             let p = Arc::clone(p);
             let xs: Vec<Vec<f32>> = xs.iter().map(|x| x.to_vec()).collect();
             let escolhas = escolhas.clone();
