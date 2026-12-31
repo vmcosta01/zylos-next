@@ -99,6 +99,7 @@ pub mod integrations_api;
 pub mod intencao;
 pub mod interruptores;
 pub mod julgamento_api;
+pub mod limpeza_imagens;
 pub mod limpeza_memoria;
 pub mod linhagem_nos;
 pub mod link_assinado;
@@ -576,6 +577,7 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
         Some(b) => estado_execucoes.com_banco(b),
         None => estado_execucoes,
     };
+    limpeza_imagens::ligar(&estado_execucoes);
     // F33: curador e pesquisador trabalham quando o zylos fica ocioso.
     if let Some(evo) = &estado_execucoes.memoria.evolucao {
         evolucao_api::ligar_laco_ocioso(evo.clone(), estado_execucoes.clone());

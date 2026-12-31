@@ -2676,8 +2676,10 @@ async fn montar(
         .com_espacos(st.espacos_do_tenant(tenant))
         .com_instantaneos(st.espacos_do_tenant(tenant).join(".instantaneos"))
         .com_fatos_projeto(crate::rastro_api::pasta_fatos(st, tenant))
-        .com_capturas(st.espacos_do_tenant(tenant).join(".capturas"))
         .com_avaliador_condicao(avaliador_condicao);
+    if crate::limpeza_imagens::guarda_quadros() {
+        agente = agente.com_capturas(st.espacos_do_tenant(tenant).join(".capturas"));
+    }
     // Grava antes de mostrar: o `GET` e o SSE leem do Espelho, então quem vê um estado (por
     // exemplo "aguardando aprovação" com o motivo do egress) sabe que ele já está no banco e
     // sobrevive a um `kill -9` logo em seguida (o teste de caos do CPF pegou essa janela).

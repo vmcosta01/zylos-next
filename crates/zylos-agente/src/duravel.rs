@@ -135,6 +135,8 @@ pub struct Banco {
     /// Há versão antiga com senha no `-wal`, e o último [`Banco::apagar_rastros`] não
     /// conseguiu (outro programa lia o banco). A próxima gravação tenta de novo.
     rastros: AtomicBool,
+    /// 334: tira as imagens das ferramentas quando a execução termina.
+    sem_imagens_no_fim: AtomicBool,
 }
 
 const ESQUEMA: &str = "
@@ -291,6 +293,7 @@ impl Banco {
         let banco = Banco {
             conn: Mutex::new(c),
             rastros: AtomicBool::new(false),
+            sem_imagens_no_fim: AtomicBool::new(false),
         };
         if tirou {
             banco.apagar_rastros();
@@ -311,6 +314,7 @@ impl Banco {
         Ok(Banco {
             conn: Mutex::new(c),
             rastros: AtomicBool::new(false),
+            sem_imagens_no_fim: AtomicBool::new(false),
         })
     }
 
@@ -344,10 +348,20 @@ impl Banco {
         Ok(())
     }
 
-    /// `true` quando uma versão já gravada tinha a senha e foi trocada.
+    /// 334: daqui em diante, as imagens que as ferramentas devolvem saem do banco quando a
+    /// execução termina. As das execuções que já tinham terminado ficam.
+    pub fn nao_guardar_imagens(&self) {
+        self.sem_imagens_no_fim.store(true, Ordering::Relaxed);
+    }
+
+    /// `true` quando uma versão já gravada tinha a senha, ou imagens, e foi trocada.
     fn gravar(&self, e: &Execucao) -> Result<bool, ErroBanco> {
         // O JSON da execução já sai sem o que foi digitado em campo de senha.
-        let corpo = serde_json::to_string(e)?;
+        let mut corpo = serde_json::to_string(e)?;
+        let tirar_imagens = e.estado.terminou() && self.sem_imagens_no_fim.load(Ordering::Relaxed);
+        if tirar_imagens {
+            corpo = sem_imagens(&corpo)?.unwrap_or(corpo);
+        }
         let estado = serde_json::to_value(e.estado)?;
         let c = self.conn();
         let tx = c.unchecked_transaction()?;
@@ -388,7 +402,10 @@ impl Banco {
             });
         }
         // Antes do checkpoint de agora, que pode ficar no lugar de um com a senha.
-        let trocou = esconder_nos_antigos(&tx, &e.id, &e.valores_secretos)?;
+        let mut trocou = esconder_nos_antigos(&tx, &e.id, &e.valores_secretos)?;
+        if tirar_imagens {
+            trocou |= tirar_imagens_dos_passos(&tx, &e.id)?;
+        }
         tx.execute(
             "INSERT OR REPLACE INTO checkpoints (execucao_id, passo, corpo_json, criado_em) VALUES (?1, ?2, ?3, ?4)",
             params![e.id, e.passos.len() as i64, corpo, chrono::Utc::now().to_rfc3339()],
@@ -405,6 +422,66 @@ impl Banco {
         }
         tx.commit()?;
         Ok(trocou)
+    }
+
+    /// Tira as imagens que as ferramentas devolveram das execuções terminadas entre `desde` e
+    /// `ate`: a conversa e cada checkpoint guardam uma cópia. O que a pessoa anexou fica.
+    /// Devolve quantas execuções mudaram.
+    pub fn apagar_imagens(
+        &self,
+        desde: Option<chrono::DateTime<chrono::Utc>>,
+        ate: chrono::DateTime<chrono::Utc>,
+    ) -> Result<usize, ErroBanco> {
+        let ids: Vec<String> = {
+            let c = self.conn();
+            let mut q = c.prepare(
+                "SELECT id, estado FROM execucoes WHERE atualizada_em >= ?1 AND atualizada_em < ?2",
+            )?;
+            let linhas = q.query_map(
+                params![
+                    desde.map(|d| d.to_rfc3339()).unwrap_or_default(),
+                    ate.to_rfc3339()
+                ],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+            )?;
+            linhas
+                .filter_map(Result::ok)
+                .filter(|(_, estado)| estado_terminou(estado))
+                .map(|(id, _)| id)
+                .collect()
+        };
+        let mut mudaram = 0;
+        for id in ids {
+            // A trava é por execução, para não segurar quem está trabalhando.
+            let c = self.conn();
+            let tx = c.unchecked_transaction()?;
+            let mut mudou = false;
+            // Pode ter sido retomada depois da lista.
+            let lida: Option<(String, String)> = tx
+                .query_row(
+                    "SELECT corpo_json, estado FROM execucoes WHERE id = ?1 AND atualizada_em < ?2",
+                    params![id, ate.to_rfc3339()],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?;
+            let Some((corpo, _)) = lida.filter(|(_, estado)| estado_terminou(estado)) else {
+                continue;
+            };
+            if let Some(limpo) = sem_imagens(&corpo)? {
+                tx.execute(
+                    "UPDATE execucoes SET corpo_json = ?2 WHERE id = ?1",
+                    params![id, limpo],
+                )?;
+                mudou = true;
+            }
+            mudou |= tirar_imagens_dos_passos(&tx, &id)?;
+            tx.commit()?;
+            mudaram += usize::from(mudou);
+        }
+        if mudaram > 0 {
+            self.apagar_rastros();
+        }
+        Ok(mudaram)
     }
 
     /// A conexão com `synchronous=FULL` enquanto a trava está presa (72.2). No WAL o normal
@@ -933,6 +1010,62 @@ impl crate::efeitos::LivroEfeitos for Banco {
     }
 }
 
+fn estado_terminou(estado: &str) -> bool {
+    serde_json::from_value::<crate::EstadoExecucao>(serde_json::json!(estado))
+        .is_ok_and(|e| e.terminou())
+}
+
+/// Tira as imagens das ferramentas dos checkpoints da execução. Devolve se algum mudou.
+fn tirar_imagens_dos_passos(c: &Connection, id: &str) -> Result<bool, ErroBanco> {
+    let passos: Vec<i64> = c
+        .prepare("SELECT passo FROM checkpoints WHERE execucao_id = ?1")?
+        .query_map(params![id], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    let mut mudou = false;
+    for passo in passos {
+        let corpo: String = c.query_row(
+            "SELECT corpo_json FROM checkpoints WHERE execucao_id = ?1 AND passo = ?2",
+            params![id, passo],
+            |r| r.get(0),
+        )?;
+        if let Some(limpo) = sem_imagens(&corpo)? {
+            c.execute(
+                "UPDATE checkpoints SET corpo_json = ?3 WHERE execucao_id = ?1 AND passo = ?2",
+                params![id, passo, limpo],
+            )?;
+            mudou = true;
+        }
+    }
+    Ok(mudou)
+}
+
+/// O JSON da execução com um aviso no lugar de cada imagem devolvida por ferramenta; `None` se
+/// não há nenhuma. Mexe só no JSON, para não perder campo que esta versão não conhece.
+fn sem_imagens(corpo: &str) -> Result<Option<String>, ErroBanco> {
+    if !corpo.contains(r#""base64""#) {
+        return Ok(None);
+    }
+    let mut v: serde_json::Value = serde_json::from_str(corpo)?;
+    let mut mudou = false;
+    let mensagens = v["mensagens"].as_array_mut().into_iter().flatten();
+    for m in mensagens.filter(|m| m["papel"] == "resultado_ferramenta") {
+        for parte in m["partes"].as_array_mut().into_iter().flatten() {
+            if parte["tipo"] == "imagem" {
+                *parte = serde_json::json!({
+                    "tipo": "texto",
+                    "texto": "[imagem apagada: passou do prazo de guarda]",
+                });
+                mudou = true;
+            }
+        }
+    }
+    Ok(if mudou {
+        Some(serde_json::to_string(&v)?)
+    } else {
+        None
+    })
+}
+
 /// F78.7: os checkpoints de antes de o zylos ver que o campo era de senha.
 /// Devolve se algum foi trocado.
 fn esconder_nos_antigos(c: &Connection, id: &str, segredos: &[String]) -> Result<bool, ErroBanco> {
@@ -1288,6 +1421,61 @@ mod tests {
             conversa_id: None,
             espaco_modo: Default::default(),
         })
+    }
+
+    #[test]
+    fn imagens_antigas_somem_do_banco_e_dos_checkpoints() {
+        let banco = Banco::em_memoria().unwrap();
+        let imagem = |b: &str| Parte::Imagem {
+            mime: "image/png".into(),
+            base64: b.into(),
+        };
+        let mut e = execucao();
+        e.mensagens = vec![
+            Mensagem::Usuario {
+                partes: vec![imagem("ANEXO")],
+            },
+            Mensagem::ResultadoFerramenta {
+                id_chamada: "c1".into(),
+                partes: vec![Parte::texto("print 1"), imagem("TELA")],
+                erro: false,
+            },
+        ];
+        let mut aberta = e.clone();
+        aberta.id = "aberta".into();
+        aberta.estado = crate::EstadoExecucao::Rodando;
+        banco.salvar(&aberta).unwrap();
+        e.estado = crate::EstadoExecucao::Concluida;
+        banco.salvar(&e).unwrap();
+        let tem = |id: &str, o_que: &str| -> i64 {
+            banco
+                .conn()
+                .query_row(
+                    "SELECT (SELECT count(*) FROM execucoes WHERE id = ?1 AND instr(corpo_json, ?2))
+                          + (SELECT count(*) FROM checkpoints WHERE execucao_id = ?1 AND instr(corpo_json, ?2))",
+                    params![id, o_que],
+                    |r| r.get(0),
+                )
+                .unwrap()
+        };
+        let depois = e.atualizada_em + chrono::Duration::hours(1);
+        assert_eq!(banco.apagar_imagens(None, e.atualizada_em).unwrap(), 0);
+        assert_eq!(tem(&e.id, "TELA"), 2);
+        assert_eq!(banco.apagar_imagens(None, depois).unwrap(), 1);
+        assert_eq!(tem(&e.id, "TELA"), 0);
+        assert_eq!(tem(&e.id, "ANEXO"), 2, "o anexo da pessoa fica");
+        assert_eq!(tem("aberta", "TELA"), 2, "a que não terminou fica");
+        assert_eq!(banco.apagar_imagens(None, depois).unwrap(), 0);
+
+        // Sem guardar: a imagem vale enquanto a tarefa roda e sai quando ela termina.
+        banco.nao_guardar_imagens();
+        banco.salvar(&aberta).unwrap();
+        assert_eq!(tem("aberta", "TELA"), 2);
+        aberta.novo_passo(crate::TipoPasso::Ferramenta, serde_json::json!({}));
+        aberta.estado = crate::EstadoExecucao::Cancelada;
+        banco.salvar(&aberta).unwrap();
+        assert_eq!(tem("aberta", "TELA"), 0);
+        assert_eq!(tem("aberta", "ANEXO"), 3);
     }
 
     #[test]
