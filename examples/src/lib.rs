@@ -265,7 +265,7 @@ const APROVACOES: usize = 3;
 
 /// A pessoa aprova o que a execução parada pede e ela continua. O modelo de verdade pode pedir a
 /// ferramenta de novo (conferir a conta, por exemplo), e cada pedido precisa de um sim: mostra
-/// cada um e para em [`APROVACOES`]. O roteiro pede uma vez só, então ali um sim tem de bastar.
+/// cada um e para no terceiro sim. O roteiro pede uma vez só, então ali um sim tem de bastar.
 pub async fn aprovar_ate_o_fim(
     agente: &Agente,
     e: &mut Execucao,
