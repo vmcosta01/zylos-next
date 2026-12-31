@@ -219,7 +219,8 @@ fn relato(r: &Resposta, destino: &str, marcas: bool) -> Saida {
     let mut texto = format!("Gravei {destino}, com {} página(s).", r.paginas);
     if r.alteracoes > 0 {
         texto.push_str(&format!(
-            " O documento tem {} alteração(ões) controlada(s) sem aceitar nem recusar: ",
+            " AVISE A PESSOA na resposta: o documento tem {} alteração(ões) controlada(s) sem \
+             aceitar nem recusar; no PDF, ",
             r.alteracoes
         ));
         texto.push_str(if marcas {
@@ -294,6 +295,7 @@ mod testes {
             .unwrap();
             let aviso = format!("{:?}", saida.partes);
             assert!(aviso.contains("controlada"), "{aviso}");
+            assert!(aviso.contains("AVISE A PESSOA"), "{aviso}");
             assert_eq!(aviso.contains("texto final"), !marcas, "{aviso}");
             let pdf = Pdf::abrir(std::fs::read(d.path().join("a.pdf")).unwrap()).unwrap();
             let texto = pdf.pagina(0).unwrap().corrido();

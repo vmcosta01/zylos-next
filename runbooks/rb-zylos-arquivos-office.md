@@ -27,11 +27,14 @@ O zylos lê e cria documentos sem o Poppler, o Word, o PowerPoint ou o LibreOffi
   algum lugar, nada é gravado. Cada foto é lida pelo OCR duas vezes, uma com a página e outra sozinha,
   porque texto escrito por cima dela esconde do OCR o que há embaixo.
 - **Formatos antigos.** São convertidos para o formato novo e lidos pelo leitor de sempre. Assim só há
-  um leitor de Word, um de Excel e um de PowerPoint para manter.
+  um leitor de Word, um de Excel e um de PowerPoint para manter. `documentos.ler_word`, `ler_excel` e
+  `ler_powerpoint` também os aceitam e convertem antes.
+- **Tabela com bordas em PDF.** O leitor segue os riscos da página: cada texto vai para a célula em que
+  está. Tabela sem bordas continua sendo achada pelo alinhamento dos textos.
 - **Fontes.** A peça do Word não vê as fontes do computador: pede pelo nome, e o zylos as entrega. Se
   faltar, usa uma livre de mesma medida (Liberation, Carlito, Caladea) ou avisa qual trocou.
-- **Alterações controladas.** O PDF sai com o texto final, sem o que foi excluído, e o resultado avisa
-  que havia alterações sem aceitar. Com `mostrar_alteracoes`, elas saem riscadas e sublinhadas, como o
+- **Alterações controladas.** O PDF sai com o texto final, sem o que foi excluído, e o resultado manda o
+  bot contar que havia alterações sem aceitar. Com `mostrar_alteracoes`, elas saem riscadas e sublinhadas, como o
   Word faz por padrão. Comentários da margem ficam de fora, com aviso.
 
 ## Nível Pleno

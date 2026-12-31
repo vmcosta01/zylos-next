@@ -4,6 +4,8 @@
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 
+use crate::pdf_grade::{self, Grade};
+
 /// Um retângulo na página; `y` cresce para baixo.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Caixa {
@@ -67,6 +69,7 @@ pub struct Pagina {
     pub altura: f32,
     pub linhas: Vec<Linha>,
     pub imagens: Vec<Imagem>,
+    pub grades: Vec<Grade>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -83,15 +86,17 @@ const ESCALA: f32 = 1.5;
 /// A página do leitor de PDF, só com o texto em pé.
 pub fn de(p: &zylos_pdf::Pagina) -> Pagina {
     let retos = p.trechos.iter().filter(|t| t.giro == 0);
+    let riscos: Vec<Caixa> = p.riscos.iter().map(|c| caixa_de(*c)).collect();
+    let grades = pdf_grade::achar(&riscos);
     Pagina {
         largura: p.largura * ESCALA,
         altura: p.altura * ESCALA,
         linhas: retos
-            .map(|t| Linha {
-                caixa: caixa_de(t.caixa),
-                texto: junto(&t.texto),
-                tamanho: (t.tamanho * ESCALA).round(),
-                negrito: t.negrito,
+            .flat_map(|t| {
+                let caixa = caixa_de(t.caixa);
+                let grade = grades.iter().find(|g| g.contem(&caixa));
+                let cortes = grade.map_or(Vec::new(), |g| g.cortes(&caixa));
+                pedacos(t, caixa, &cortes)
             })
             .collect(),
         imagens: p
@@ -102,7 +107,47 @@ pub fn de(p: &zylos_pdf::Pagina) -> Pagina {
                 original: *c,
             })
             .collect(),
+        grades,
     }
+}
+
+/// O trecho, partido onde um risco em pé passa entre as letras: são células vizinhas.
+fn pedacos(t: &zylos_pdf::Trecho, caixa: Caixa, cortes: &[f32]) -> Vec<Linha> {
+    let linha = |caixa: Caixa, texto: &str| Linha {
+        caixa,
+        texto: junto(texto),
+        tamanho: (t.tamanho * ESCALA).round(),
+        negrito: t.negrito,
+    };
+    let letras: Vec<char> = t.texto.chars().collect();
+    if cortes.is_empty() || letras.len() != t.letras.len() {
+        return vec![linha(caixa, &t.texto)];
+    }
+    let lado = |x: f32| caixa.x0 + x * ESCALA;
+    let mut out: Vec<(usize, Caixa, String)> = Vec::new();
+    let mut comeca = true;
+    for (letra, (de, ate)) in letras.iter().zip(&t.letras) {
+        if letra.is_whitespace() {
+            if let Some(u) = out.last_mut() {
+                u.2.push(' ');
+            }
+            comeca = true;
+            continue;
+        }
+        let (x0, x1) = (lado(*de), lado(*ate));
+        let celula = cortes.partition_point(|x| *x < (x0 + x1) / 2.0);
+        // Palavra não se parte: risco no meio dela é de outra coisa, ou ela vazou da célula.
+        let comeca = std::mem::take(&mut comeca);
+        match out.last_mut().filter(|u| !comeca || u.0 == celula) {
+            Some(u) => {
+                // Escrita da direita para a esquerda vem com o x descendo.
+                u.1 = u.1.unir(&Caixa { x0, x1, ..caixa });
+                u.2.push(*letra);
+            }
+            None => out.push((celula, Caixa { x0, x1, ..caixa }, letra.to_string())),
+        }
+    }
+    out.iter().map(|(_, c, texto)| linha(*c, texto)).collect()
 }
 
 fn caixa_de(c: zylos_pdf::Caixa) -> Caixa {
@@ -316,6 +361,7 @@ pub(crate) mod testes {
                 ..linha(texto, 0.0, 90.0, y)
             };
             Pagina {
+                grades: Vec::new(),
                 largura: 100.0,
                 altura: 200.0,
                 linhas: vec![
