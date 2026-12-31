@@ -565,6 +565,7 @@ impl EvidenceLedger {
     }
 
     /// Verifies the entire chain from genesis to the latest entry.
+    // peça solta: testes do gateway e do zylos-documentos; o programa confere com `verificar_cadeia`
     pub async fn verify_full_chain(&self) -> Result<Vec<VerificationResult>, LedgerError> {
         let entries = self.list_entries(0, u64::MAX).await?;
         let mut results = Vec::new();

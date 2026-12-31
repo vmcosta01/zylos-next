@@ -329,6 +329,28 @@ pub fn ouvir_celular() {
     ouvir("rascunho", pegar_rascunho);
 }
 
+/// F95: bytes que já chegaram e o total do arquivo que o app está baixando do PC.
+pub fn baixando() -> ArcRwSignal<Option<(u64, u64)>> {
+    thread_local! {
+        static BAIXANDO: std::cell::OnceCell<ArcRwSignal<Option<(u64, u64)>>> =
+            const { std::cell::OnceCell::new() };
+    }
+    BAIXANDO.with(|c| {
+        c.get_or_init(|| {
+            let sinal = ArcRwSignal::new(None);
+            let s = sinal.clone();
+            ouvir_tauri("zylos:baixando", move |v| {
+                let p = v.get("payload").unwrap_or(&v);
+                if let (Some(feito), Some(total)) = (p["feito"].as_u64(), p["total"].as_u64()) {
+                    s.set(Some((feito, total)));
+                }
+            });
+            sinal
+        })
+        .clone()
+    })
+}
+
 /// Chama `ao_chegar` a cada evento do Tauri com esse nome, enquanto a página viver.
 fn ouvir_tauri(evento: &str, ao_chegar: impl Fn(serde_json::Value) + 'static) {
     #[cfg(not(target_arch = "wasm32"))]

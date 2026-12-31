@@ -10,11 +10,11 @@
 **Cenário coberto:** um bot (AI employee) tentou fazer algo que uma regra de segurança proíbe, e o sistema precisa decidir entre deixar passar, bloquear ou pedir aprovação — e conter o bot quando a regra foi violada de verdade.
 
 **Gatilhos de ativação:**
-- Uma decisão `Block` ou `RequireApproval` do `GuardrailEnforcer` (`crates/zylos-personalities/src/guardrails.rs`), que avalia cada ação contra regras por papel, rotina e recurso, em ordem de prioridade; a primeira regra que casa decide, e sem regra nenhuma a ação é permitida.
+- Uma decisão `Block` ou `RequireApproval` do `GuardrailEnforcer` (`arquivo/modulos/zylos-personalities/guardrails.rs`), que avalia cada ação contra regras por papel, rotina e recurso, em ordem de prioridade; a primeira regra que casa decide, e sem regra nenhuma a ação é permitida.
 - Uso de um capability token revogado ou expirado (`crates/zylos-agent-shield/src/capability_token.rs`).
 - Saída de bot com secrets ou PII detectados (`output_sanitizer` e `AgentShield::check_outbound` em `crates/zylos-agent-shield`).
 - Conexão outbound para host não autorizado (`NetworkEgressFilter` em `crates/zylos-agent-shield/src/network_egress.rs`).
-- Pedido de execução de rotina sem plano aprovado (`PlanFirstGate` em `crates/zylos-personalities/src/plan_first_gate.rs`).
+- Pedido de execução de rotina sem plano aprovado (`PlanFirstGate` em `arquivo/modulos/zylos-personalities/plan_first_gate.rs`).
 
 **SLA/RTO:** contenção automática em segundos (os módulos rodam no mesmo processo do gateway, sem fila externa). Não existe RPO aplicável: os eventos ficam no log de auditoria do shield (SQLite) e no livro de evidências. Não existe ainda um SLA formal medido por ferramenta.
 
@@ -72,7 +72,7 @@
 
 **Checklist de comunicação:** não existe canal externo integrado; a notificação ao dono é pela tela (cockpit/desktop) e pelas entradas de auditoria. Não existe ainda envio automático de mensagem para o dono em todos os casos.
 
-**Procedimentos por fase:** diagnóstico e contenção usando os módulos de `crates/zylos-agent-shield`; ajuste de regras de personalidade/guardrail em `crates/zylos-personalities/src/guardrails.rs` (adicionar/remover regra via `GuardrailEnforcer::add_rule` / `remove_rule`, detalhado em `playbooks/pop-guardrail-rule-update.md`); revisão de bloqueios de egress em `playbooks/pop-egress-false-positive.md` e detalhes de runtime em `runbooks/rb-zylos-egress.md`. A contenção automática em caso de incidente maior segue o fluxo de `runbooks/rb-zylos-soar.md`.
+**Procedimentos por fase:** diagnóstico e contenção usando os módulos de `crates/zylos-agent-shield`; ajuste de regras de personalidade/guardrail em `arquivo/modulos/zylos-personalities/guardrails.rs` (adicionar/remover regra via `GuardrailEnforcer::add_rule` / `remove_rule`, detalhado em `playbooks/pop-guardrail-rule-update.md`); revisão de bloqueios de egress em `playbooks/pop-egress-false-positive.md` e detalhes de runtime em `runbooks/rb-zylos-egress.md`. A contenção automática em caso de incidente maior segue o fluxo de `runbooks/rb-zylos-soar.md`.
 
 **Métricas de sucesso:** taxa de falsos positivos abaixo de 5% (revisão pelo dono a cada mês); zero `Allow` após um `Block` confirmado para o mesmo recurso. Não existe ainda coleta automática dessas métricas para este fluxo.
 
@@ -97,9 +97,9 @@
 ## 5. Referências Cruzadas
 
 - **Runbooks:** `runbooks/rb-zylos-egress.md`, `runbooks/rb-zylos-approval.md`, `runbooks/rb-zylos-audit-log.md`, `runbooks/rb-zylos-governanca-agente.md`, `runbooks/rb-zylos-soar.md`, `runbooks/zylos-gateway.md`. Não existe ainda um runbook dedicado só a este cenário; quando for criado (padrão de `docs/soar/runbook-schema.yaml`), deve linkar de volta para cá.
-- **SOAR/automação:** os módulos `crates/zylos-personalities/src/guardrails.rs`, `crates/zylos-personalities/src/plan_first_gate.rs`, `crates/zylos-personalities/src/rate_limiter.rs` e `crates/zylos-agent-shield/src/{capability_token,output_sanitizer,network_egress}.rs` executam a contenção dentro do gateway. Não existe ainda um workflow SOAR persistido no banco que orquestre estes passos sozinho (ver `playbooks/soar-workflows.md` e `docs/soar/SOAR_ARCHITECTURE.md`).
+- **SOAR/automação:** os módulos `arquivo/modulos/zylos-personalities/guardrails.rs`, `arquivo/modulos/zylos-personalities/plan_first_gate.rs`, `arquivo/modulos/zylos-personalities/rate_limiter.rs` e `crates/zylos-agent-shield/src/{capability_token,output_sanitizer,network_egress}.rs` executam a contenção dentro do gateway. Não existe ainda um workflow SOAR persistido no banco que orquestre estes passos sozinho (ver `playbooks/soar-workflows.md` e `docs/soar/SOAR_ARCHITECTURE.md`).
 - **SOP/POP:** `playbooks/pop-guardrail-rule-update.md` (mudança de regras), `playbooks/pop-egress-false-positive.md` (bloqueio enganado), `playbooks/pop-approval-decide.md` (decidir aprovação), `playbooks/pop-audit-log-export.md` (exportar auditoria) e `playbooks/pop-relay-token-revoke.md` (revogar tokens).
 - **Monitoramento:** `GET /evidence/stats`, `GET /evidence/entries`, `GET /auditoria`, `GET /hermes/security/egress/rules`. Não há dashboard externo; a visualização é pelo cockpit.
-- **Código:** `crates/zylos-agent-shield/src/lib.rs` (`AgentShield`, log de auditoria em SQLite), `crates/zylos-personalities/src/guardrails.rs` (`GuardrailEnforcer`, `GuardrailRule`, `GuardrailDecision`).
+- **Código:** `crates/zylos-agent-shield/src/lib.rs` (`AgentShield`, log de auditoria em SQLite), `arquivo/modulos/zylos-personalities/guardrails.rs` (`GuardrailEnforcer`, `GuardrailRule`, `GuardrailDecision`).
 - **Índice:** este documento está listado em `docs/INDICE.md` (`cargo xtask indice`; checagem de links por `cargo xtask links`).
 - **Última revisão:** 2026-12-15 (2.2: substituída a referência a `runbooks/soar-guardrail-enforcement.md`, que não existe, por runbooks e POPs que existem; a 2.1 já descartara integrações inexistentes como Jira, Linear, Slack e rotas `POST /api/v1/soar/workflows/...`).

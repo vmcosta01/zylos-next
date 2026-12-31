@@ -16,7 +16,7 @@ O fluxo é simples: uma **origem** manda um evento → o gateway guarda o evento
 ## 2. Componentes (caminhos reais no código)
 
 - `crates/zylos-sentinel` — o scanner de saúde (AIOps). Detectores são funções puras; métricas canônicas em `crates/zylos-sentinel/src/metrics.rs` (`cpu_percent`, `memory_percent`, `latency_p95_ms`, `error_rate_percent`, `queue_depth`); regras de alerta em YAML em `crates/zylos-sentinel/src/alert_rules.rs`; remediação em `crates/zylos-sentinel/src/remediation.rs`. Log append-only em JSONL (`sentinel.jsonl`), com limite de incidentes por assinatura (padrão: 5 por hora) e sanitização de dados sensíveis (`sanitize_for_output`, `privacy_hash`).
-- `crates/zylos-live-comm/src/soar_bridge.rs` — a ponte entre o barramento de eventos (`EventBus`) e o SOAR. O mesmo barramento publica eventos de aprovação (`approvals.requested`, `approvals.resolved`) que o cockpit e o desktop acompanham.
+- `arquivo/modulos/zylos-live-comm/soar_bridge.rs` — a ponte entre o barramento de eventos (`EventBus`) e o SOAR. O mesmo barramento publica eventos de aprovação (`approvals.requested`, `approvals.resolved`) que o cockpit e o desktop acompanham.
 - `crates/zylos-panel` — painel adversarial determinístico: votação de juízes com filtro de auto-julgamento, detector de falso-sucesso, guardrail e `aggregate_votes` (uma refutação aterrada derruba a maioria).
 - `crates/zylos-approval` — os pedidos de aprovação (HITL). Um único tipo e um único store; cada pedido tem prazo (`expires_at`) e decisão.
 - `apps/zylos-gateway` — as rotas SOAR (seção 4 abaixo).

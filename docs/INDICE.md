@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-1261 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+1274 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -10,12 +10,12 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 
 | Família | Documentos | Tipos |
 |---|---|---|
-| Operacionais | 221 | runbook 101, runbook YAML 7, playbook 26, playbook SOAR (fluxo) 4, POP 56, POT 13, SOAR 14 |
+| Operacionais | 222 | runbook 102, runbook YAML 7, playbook 26, playbook SOAR (fluxo) 4, POP 56, POT 13, SOAR 14 |
 | Memória do projeto | 73 | tarefas 1, decisões (ADR) 5, memória 2, changelog 1, handoff 64 |
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
 | Plano e prova | 92 | plano 8, trackrecord 8, testes 1, avaliação 14, benchmark 10, auditoria 51 |
 | Manifesto | 48 | manifesto 1, regras do agente 2, skill 45 |
-| Referência (fora das famílias) | 837 | guias, README de pacote, pesquisa, histórico |
+| Referência (fora das famílias) | 849 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -28,17 +28,17 @@ Obrigatórios da camada 5: todos presentes.
 - [Testes, avaliação e benchmarks](#testes-avaliação-e-benchmarks) (16)
 - [Planos, tarefas, memória e trackrecord](#planos-tarefas-memória-e-trackrecord) (18)
 - [Handoffs e auditorias](#handoffs-e-auditorias) (137)
-- [Operação: runbooks](#operação-runbooks) (106)
+- [Operação: runbooks](#operação-runbooks) (107)
 - [Operação: playbooks e SOPs](#operação-playbooks-e-sops) (27)
 - [Operação: POPs e POTs](#operação-pops-e-pots) (64)
 - [Operação: SOAR](#operação-soar) (13)
 - [Guias por tema](#guias-por-tema) (45)
 - [Skills documentais](#skills-documentais) (45)
-- [Crates, apps e exemplos](#crates-apps-e-exemplos) (178)
+- [Crates, apps e exemplos](#crates-apps-e-exemplos) (181)
 - [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (411)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
 - [Histórico (arquivado)](#histórico-arquivado) (108)
-- [Outros documentos](#outros-documentos) (30)
+- [Outros documentos](#outros-documentos) (39)
 
 ## Manifesto e regras do agente
 
@@ -131,7 +131,7 @@ O plano em vigor (fases F1 a F32), o board de tarefas e o histórico de entregas
 - [Plano Detalhado de Correção de Gaps — Zylos-Next v6](PLANO_CORRECAO_GAPS_FINAL.md) · `docs/PLANO_CORRECAO_GAPS_FINAL.md`
 - [Zylos-Next Retrospective (50 Weeks)](RETROSPECTIVE.md) · `docs/RETROSPECTIVE.md`
 - [Zylos-Next Roadmap v2.0 (Next 12 Months)](ROADMAP-v2.md) · `docs/ROADMAP-v2.md`
-- [TRACKRECORD — Plano zylos 100% (F13 a F92)](TRACKRECORD.md) · `docs/TRACKRECORD.md`
+- [TRACKRECORD — Plano zylos 100% (F13 a F96)](TRACKRECORD.md) · `docs/TRACKRECORD.md`
 - [Track Record — Fase 10 (Evolução do Cockpit v2)](TRACKRECORD_FASE10.md) · `docs/TRACKRECORD_FASE10.md`
 - [TRACKRECORD_FASE11.md](TRACKRECORD_FASE11.md) · `docs/TRACKRECORD_FASE11.md`
 - [Track Record — Fase 9 (Cockpit v2)](TRACKRECORD_FASE9.md) · `docs/TRACKRECORD_FASE9.md`
@@ -315,6 +315,7 @@ Procedimentos técnicos passo a passo para operar e recuperar o sistema.
 - [Runbook: delegar a Claude/Codex, ACP nas duas direções, A2A, coordenação de agentes no mesmo repositório (zylos)](../runbooks/rb-zylos-agentes-externos.md) · `runbooks/rb-zylos-agentes-externos.md`
 - [RB-zylos-approval: Runbook Operacional](../runbooks/rb-zylos-approval.md) · `runbooks/rb-zylos-approval.md`
 - [RB-zylos-aprovacao-unica: Caixa Única de Aprovações (F15)](../runbooks/rb-zylos-aprovacao-unica.md) · `runbooks/rb-zylos-aprovacao-unica.md`
+- [Runbook: PDF, Word, apresentações e arquivos antigos sem programa instalado (F94)](../runbooks/rb-zylos-arquivos-office.md) · `runbooks/rb-zylos-arquivos-office.md`
 - [Runbook: o assimilador (zylos-assimilator)](../runbooks/rb-zylos-assimilador.md) · `runbooks/rb-zylos-assimilador.md`
 - [RB-zylos-audit-log: Runbook Operacional](../runbooks/rb-zylos-audit-log.md) · `runbooks/rb-zylos-audit-log.md`
 - [Runbook: zylos-auth (rb-zylos-auth)](../runbooks/rb-zylos-auth.md) · `runbooks/rb-zylos-auth.md`
@@ -690,6 +691,8 @@ README de cada pacote do workspace.
 - [zylos-evidence-ledger](../crates/zylos-evidence-ledger/README.md) · `crates/zylos-evidence-ledger/README.md`
 - [zylos-evolucao](../crates/zylos-evolucao/README.md) · `crates/zylos-evolucao/README.md`
 - [NOTICE.md](../crates/zylos-ferramentas/src/edu_render/NOTICE.md) · `crates/zylos-ferramentas/src/edu_render/NOTICE.md`
+- [LEIAME.md](../crates/zylos-ferramentas/tests/dados/antigos/LEIAME.md) · `crates/zylos-ferramentas/tests/dados/antigos/LEIAME.md`
+- [LEIAME.md](../crates/zylos-ferramentas/tests/dados/design/LEIAME.md) · `crates/zylos-ferramentas/tests/dados/design/LEIAME.md`
 - [zylos-goals](../crates/zylos-goals/README.md) · `crates/zylos-goals/README.md`
 - [zylos-gravacao](../crates/zylos-gravacao/README.md) · `crates/zylos-gravacao/README.md`
 - [zylos-independent-verifier](../crates/zylos-independent-verifier/README.md) · `crates/zylos-independent-verifier/README.md`
@@ -762,6 +765,7 @@ README de cada pacote do workspace.
 - [zoom_out.md](../crates/zylos-prs/lentes/zoom_out.md) · `crates/zylos-prs/lentes/zoom_out.md`
 - [zylos-redteam](../crates/zylos-redteam/README.md) · `crates/zylos-redteam/README.md`
 - [zylos-sandbox](../crates/zylos-sandbox/README.md) · `crates/zylos-sandbox/README.md`
+- [Peças da storytold](../crates/zylos-sandbox/plugins/creditos-storytold/LEIAME.md) · `crates/zylos-sandbox/plugins/creditos-storytold/LEIAME.md`
 - [NOTICE.md](../crates/zylos-sandbox/plugins/qwen-mm-core/NOTICE.md) · `crates/zylos-sandbox/plugins/qwen-mm-core/NOTICE.md`
 - [NOTICE.md](../crates/zylos-sandbox/plugins/qwen-mm-edu-render/NOTICE.md) · `crates/zylos-sandbox/plugins/qwen-mm-edu-render/NOTICE.md`
 - [NOTICE.md](../crates/zylos-sandbox/plugins/qwen-mm-edu/NOTICE.md) · `crates/zylos-sandbox/plugins/qwen-mm-edu/NOTICE.md`
@@ -1377,13 +1381,22 @@ Arquivos que ainda não têm seção própria.
 - [F29 etapas E, F e G, F53 (resto) e 35.12: tarefas pequenas e contratos](f29-celular/TAREFAS-EFG.md) · `docs/f29-celular/TAREFAS-EFG.md`
 - [32.12: o celular fora de casa (túnel pela internet)](f29-celular/TAREFAS-FORA.md) · `docs/f29-celular/TAREFAS-FORA.md`
 - [TESTES — F29 Celular](f29-celular/TESTES.md) · `docs/f29-celular/TESTES.md`
+- [F95: contratos entre o PC e o app](f95-pc-no-celular/CONTRATOS.md) · `docs/f95-pc-no-celular/CONTRATOS.md`
 - [Como conferir o livro de evidências sem o zylos (F39.32)](formatos/evidencias-verificacao.md) · `docs/formatos/evidencias-verificacao.md`
 - [Manual de comportamentos do zylos](manual-zylos/README.md) · `docs/manual-zylos/README.md`
+- [O que a comunidade já fez com o Qwen4-35B-A3B em poucos bits (24/12/2026)](motor-local/comunidade-poucos-bits.md) · `docs/motor-local/comunidade-poucos-bits.md`
 - [F68: lista de tarefas pequenas (itens 68.1 a 68.3)](motor-local/f68-tarefas.md) · `docs/motor-local/f68-tarefas.md`
 - [F81.1: gabarito do Qwen4 em Rust (Fase 1 do plano)](motor-local/f81-1-tarefas.md) · `docs/motor-local/f81-1-tarefas.md`
 - [F81.2, F81.3 e F81.5: alarmes do motor (Fase 2 do plano do nosso Qwen4)](motor-local/f81-2-3-tarefas.md) · `docs/motor-local/f81-2-3-tarefas.md`
+- [Fase 3 do nosso Qwen4: o motor em Rust (F81.4, F81.8, 68.4, 68.5)](motor-local/f81-fase3-tarefas.md) · `docs/motor-local/f81-fase3-tarefas.md`
 - [Fase 0 do plano do Qwen4: a conta de memória (23/12/2026)](motor-local/fase0-conta-memoria.md) · `docs/motor-local/fase0-conta-memoria.md`
+- [Loyal 6GB e Pack of Pups: o que a Loyal fez com o Qwen e o que serve ao nosso Qwen4](motor-local/loyal-pack-of-pups.md) · `docs/motor-local/loyal-pack-of-pups.md`
 - [Medições da 68.2: a régua (llama.cpp) no PC do projeto](motor-local/medicoes-68-2.md) · `docs/motor-local/medicoes-68-2.md`
+- [Formatos de compressão sobre os pesos do Qwen4 (24/12/2026)](motor-local/medicoes/2026-12-24-formatos/README.md) · `docs/motor-local/medicoes/2026-12-24-formatos/README.md`
+- [Medições da 68.2 com a placa de vídeo](motor-local/medicoes/2026-12-24/README.md) · `docs/motor-local/medicoes/2026-12-24/README.md`
+- [Motor do Qwen4 com o modelo real no PC, 29/12 (d631789e, Q4_K_M, só processador)](motor-local/medicoes/2026-12-29/motor-proprio-q4km.md) · `docs/motor-local/medicoes/2026-12-29/motor-proprio-q4km.md`
+- [Primeiro teste da placa de vídeo no motor próprio (29/12, 21h57 BRT)](motor-local/medicoes/2026-12-30/placa-cuda.md) · `docs/motor-local/medicoes/2026-12-30/placa-cuda.md`
+- [4ª medida no PC (11e43fa9), 29/12 à noite, parte A, sem nada ao lado](motor-local/medicoes/2026-12-30/rodada-placa-motor.md) · `docs/motor-local/medicoes/2026-12-30/rodada-placa-motor.md`
 - [PLANO FINAL — O nosso Qwen4-35B-A3B em 4 bits](motor-local/plano-qwen4-conselho-2026-12-23.md) · `docs/motor-local/plano-qwen4-conselho-2026-12-23.md`
 - [84.7: teste curto de ensino do Qwen4](motor-local/treino-84-7.md) · `docs/motor-local/treino-84-7.md`
 - [Pós-incidentes](pos-incidentes/README.md) · `docs/pos-incidentes/README.md`

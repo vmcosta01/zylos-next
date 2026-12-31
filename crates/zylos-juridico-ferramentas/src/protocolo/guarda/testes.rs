@@ -2,21 +2,10 @@ use super::*;
 use chrono::{Duration, NaiveDate};
 use lopdf::{dictionary, Document, Object, Stream};
 use std::fs;
-use std::process::Command;
 use zylos_juridico::limites_pje::Limites;
 use zylos_juridico::recibo_pje::ErroRecibo;
 
 const CERTO: &str = "1234567-48.2024.8.08.0024";
-
-fn tem_pdftotext() -> bool {
-    Command::new("pdftotext")
-        .arg("-v")
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false)
-}
 
 fn pdf(linhas: &[&str]) -> Vec<u8> {
     let mut doc = Document::with_version("1.5");
@@ -241,10 +230,6 @@ fn audio_acima_do_limite_e_recusado() {
 
 #[test]
 fn nomes_das_partes_numerados_e_sem_acento() {
-    if !tem_pdftotext() {
-        eprintln!("sem pdftotext; teste pulado");
-        return;
-    }
     let (_dir, g) = guarda();
     let p = criar_ok(&g);
     let p = juntar_pdf(
@@ -296,10 +281,6 @@ fn reordenar_renomeia_os_arquivos_em_prontos() {
 
 #[test]
 fn segunda_peticao_e_recusada() {
-    if !tem_pdftotext() {
-        eprintln!("sem pdftotext; teste pulado");
-        return;
-    }
     let (_dir, g) = guarda();
     let p = criar_ok(&g);
     let _ = juntar_pdf(
@@ -327,10 +308,6 @@ fn segunda_peticao_e_recusada() {
 
 #[test]
 fn mudar_arquivo_de_prontos_por_fora_derruba_a_conferencia() {
-    if !tem_pdftotext() {
-        eprintln!("sem pdftotext; teste pulado");
-        return;
-    }
     let (_dir, g) = guarda();
     let p = criar_ok(&g);
     let p = juntar_pdf(
@@ -356,10 +333,6 @@ fn mudar_arquivo_de_prontos_por_fora_derruba_a_conferencia() {
 
 #[test]
 fn apagar_arquivo_de_prontos_por_fora_derruba_a_conferencia() {
-    if !tem_pdftotext() {
-        eprintln!("sem pdftotext; teste pulado");
-        return;
-    }
     let (_dir, g) = guarda();
     let p = criar_ok(&g);
     let p = juntar_pdf(
@@ -463,10 +436,6 @@ fn depois_de_enviei_nada_pode_mudar() {
 
 #[test]
 fn recibo_ilegivel_guarda_o_arquivo_e_continua_nao_confirmado() {
-    if !tem_pdftotext() {
-        eprintln!("sem pdftotext; teste pulado");
-        return;
-    }
     let (_dir, g) = guarda();
     let p = criar_ok(&g);
     confirmar(&g);
@@ -487,10 +456,6 @@ fn recibo_ilegivel_guarda_o_arquivo_e_continua_nao_confirmado() {
 
 #[test]
 fn recibo_certo_vira_protocolado() {
-    if !tem_pdftotext() {
-        eprintln!("sem pdftotext; teste pulado");
-        return;
-    }
     let (_dir, g) = guarda();
     let p = criar_ok(&g);
     confirmar(&g);
@@ -512,10 +477,6 @@ fn recibo_certo_vira_protocolado() {
 
 #[test]
 fn recibo_anterior_a_conferencia_e_recusado() {
-    if !tem_pdftotext() {
-        eprintln!("sem pdftotext; teste pulado");
-        return;
-    }
     let (_dir, g) = guarda();
     let p = criar_ok(&g);
     confirmar(&g);
@@ -568,10 +529,6 @@ fn esta_la_com_observacao_vazia_e_recusada() {
 
 #[test]
 fn protocolar_de_novo_apaga_o_recibo_guardado() {
-    if !tem_pdftotext() {
-        eprintln!("sem pdftotext; teste pulado");
-        return;
-    }
     let (_dir, g) = guarda();
     let p = criar_ok(&g);
     confirmar(&g);
@@ -600,10 +557,6 @@ fn caminho_da_parte_recusa_nome_com_pontos() {
 
 #[test]
 fn marcar_conferido_recusa_quando_arquivo_mudou_por_fora() {
-    if !tem_pdftotext() {
-        eprintln!("sem pdftotext; teste pulado");
-        return;
-    }
     let (_dir, g) = guarda();
     let p = criar_ok(&g);
     let p = juntar_pdf(
@@ -694,7 +647,7 @@ fn pdf_gera_bytes_validos() {
 }
 
 #[test]
-fn juntar_mp3_sem_pdftotext_funciona() {
+fn juntar_mp3_funciona() {
     let (_dir, g) = guarda();
     let p = criar_ok(&g);
     let p = juntar_mp3(&g, &p.id, "gravacao");
@@ -728,10 +681,6 @@ fn reordenar_com_ids_errados_e_recusado() {
 
 #[test]
 fn reordenar_com_peticao_fora_da_primeira_e_recusado() {
-    if !tem_pdftotext() {
-        eprintln!("sem pdftotext; teste pulado");
-        return;
-    }
     let (_dir, g) = guarda();
     let p = criar_ok(&g);
     let p = juntar_pdf(
@@ -765,10 +714,6 @@ fn recibo_sem_envio_e_recusado() {
 
 #[test]
 fn esta_la_depois_de_recibo_certo_e_recusado() {
-    if !tem_pdftotext() {
-        eprintln!("sem pdftotext; teste pulado");
-        return;
-    }
     let (_dir, g) = guarda();
     let p = criar_ok(&g);
     confirmar(&g);

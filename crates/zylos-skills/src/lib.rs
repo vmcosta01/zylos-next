@@ -25,13 +25,9 @@ pub mod export;
 pub mod glossary;
 /// Módulo hierarchy — SkillHierarchy 3-tier Planning/Functional/Atomic (T8.4.5).
 pub mod hierarchy;
-/// Módulo miner — SkillMiner automático a partir de logs (T8.4.3).
-pub mod miner;
 /// Módulo registry.
 pub mod registry;
 pub mod regua;
-/// Módulo scheduler.
-pub mod scheduler;
 /// Módulo schema.
 pub mod schema;
 /// Módulo trajectory — TrajectoryCompiler para HANDOFF/playbook → SkillContract (T8.4.4).
@@ -59,9 +55,5 @@ pub use glossary::{
 pub use registry::{
     PruningPolicy, RegistryError, RegistryMetrics, RegistryResult, SearchResult, SkillEntry,
     SkillRegistry, SkillsIndex, UsageStats,
-};
-pub use scheduler::{
-    ExecutionLog, Routine, RoutineScheduler, RoutineStatus, SchedulerError, SchedulerResult,
-    SchedulerState, SchedulerStats, TriggerType,
 };
 pub use schema::{SchemaError, SchemaResult, SkillValidator, DEFAULT_SKILL_SCHEMA};

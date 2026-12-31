@@ -92,14 +92,15 @@ pub fn PainelPreferencias() -> impl IntoView {
             {desktop.then(|| view! { <super::extra_host::ExtraPorChave chave="config-desktop" /> })}
             {desktop.then(|| view! {
                 <Secao titulo={crate::t!("Celular", "Phone")}>
-                    <super::phone_relay_panel::ChaveDoCelular />
+                    // No módulo extras, pelo limite de 1 MB do principal.
+                    <super::extra_host::ExtraPorChave chave="config-celular" />
                     <super::extra_host::ExtraHost tab=crate::tabs::Tab::PhoneRelay />
                 </Secao>
             })}
             <Secao titulo={crate::t!("Privacidade", "Privacy")}>
                 <p>{crate::t!("O Zylos não envia telemetria. Os dados ficam neste computador (ou no seu gateway).", "Zylos sends no telemetry. The data stays on this computer (or on your gateway).")}</p>
             </Secao>
-            <Secao titulo={crate::t!("Sobre", "About")}><Sobre /></Secao>
+            <Secao titulo={crate::t!("Sobre", "About")}><super::extra_host::ExtraPorChave chave="config-sobre" /></Secao>
         </div>
     }
 }
@@ -107,7 +108,7 @@ pub fn PainelPreferencias() -> impl IntoView {
 /// Versão do Zylos (a do gateway, que é a que importa) e o atalho do painel de atalhos.
 /// Antes ficava no cabeçalho; no layout novo o cabeçalho só tem o status e o login.
 #[component]
-fn Sobre() -> impl IntoView {
+pub fn Sobre() -> impl IntoView {
     // None = ainda lendo; Some(None) = o gateway não respondeu.
     let versao = RwSignal::new(None::<Option<String>>);
     leptos::task::spawn_local(async move {

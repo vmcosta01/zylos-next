@@ -46,7 +46,7 @@
 - Gate 2 → liberar uso: captura de tela devolve PNG válido (tamanho igual a `tamanho_do_monitor_primario()`) e o lease expira sozinho no teste.
 - Gate 3 → bloquear: qualquer SEV-1/SEV-2 desliga o recurso até correção.
 
-**Trade-offs documentados:** o `rfb.rs` é cliente VNC **só de leitura** (RFB 3.3/3.7/3.8, sem senha, codificação Raw) — escolheu-se segurança e simplicidade: ele nunca envia mouse/teclado. A entrada real de mouse/teclado vive no gateway, atrás da feature `input-injection` (desligada por padrão), governada por `ZYLOS_COMPUTER_VIEW_INPUT`. A captura local via `xcap` substitui VNC na maioria dos casos nesta máquina.
+**Trade-offs documentados:** o `rfb.rs` é cliente VNC **só de leitura** (RFB 3.3/3.7/3.8, sem senha, codificação Raw) — escolheu-se segurança e simplicidade: ele nunca envia mouse/teclado. A entrada real de mouse/teclado vive no gateway, atrás da feature `input-injection` (compilada por padrão desde a F95), governada por `ZYLOS_COMPUTER_VIEW_INPUT`. A captura local via `xcap` substitui VNC na maioria dos casos nesta máquina.
 
 ## 3. Nível Pleno (o agente zylos executando a configuração)
 
@@ -63,7 +63,7 @@
 **Variáveis de configuração reais (todas em `fatos-codigo.md`):**
 - `ZYLOS_COMPUTER_VIEW_CAPTURE` — liga/desliga a captura.
 - `ZYLOS_COMPUTER_VIEW_CAPTURE_MS` — intervalo de captura.
-- `ZYLOS_COMPUTER_VIEW_INPUT` — governa a entrada remota (a feature `input-injection` do gateway é opcional e desligada por padrão).
+- `ZYLOS_COMPUTER_VIEW_INPUT` — governa a entrada remota (desligada por padrão; a feature `input-injection` do gateway vem compilada).
 - `ZYLOS_COMPUTER_VIEW_SESSOES_POR_TENANT` — limite de sessões por tenant.
 
 **Métricas de sucesso:** sessão de teste criada e encerrada sem erro; lease expira no prazo configurado (máximo absoluto `MAX_LEASE_MINUTES` = 8 h, definido no código); zero SEV-1.

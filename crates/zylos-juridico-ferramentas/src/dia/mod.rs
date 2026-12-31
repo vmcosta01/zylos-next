@@ -31,8 +31,8 @@ mod processos;
 mod republicacao;
 
 const TEMPO_DA_CONSULTA: Duration = Duration::from_secs(600);
-/// Até onde a consulta volta: cabe um prazo de 15 dias úteis que atravessa o recesso.
-const JANELA_MAXIMA: i64 = 75;
+/// Até onde a consulta volta, igual à do `zylos djen`.
+const JANELA_MAXIMA: i64 = zylos_juridico::djen::JANELA_MAXIMA as i64;
 /// Do teor, para a tela.
 const TEOR_MAX: usize = 30_000;
 

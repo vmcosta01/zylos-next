@@ -19,7 +19,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`contexto`](#contexto) | 3 |
 | [`dados`](#dados) | 1 |
 | [`design`](#design) | 1 |
-| [`documentos`](#documentos) | 8 |
+| [`documentos`](#documentos) | 12 |
 | [`estudo`](#estudo) | 6 |
 | [`git`](#git) | 5 |
 | [`github`](#github) | 3 |
@@ -136,7 +136,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `computador.clicar` | escrita local, pede aprovação | `botao`, `duplo`, `elemento`, `espera`*, `intencao`*, `print`, `x`, `y` | Clica na tela. Use o "elemento" que veio com o print (ou de computador.ler_elementos) sempre que o alvo estiver na lista: acerta mesmo quando a leitura da imagem erra o lugar. Só sem ele use as coordenadas x e y da imagem de computador.capturar_tela. Para escrever números ou texto, digite em vez de clicar tecla por tecla, e confira na tela o que entrou. Devolve um print depois do clique e diz se a tela mudou (se não mudou, o clique pode não ter pegado). Diga em "espera" o que deve acontecer ("texto" é parte do título, em abre_janela e titulo_muda): se acontecer outra coisa, nada mais mexe na máquina até capturar a tela. Diga em "intencao" para que serve: enviar, pagar e apagar pedem um sim a cada vez. |
 | `computador.colar` | escrita local, pede aprovação | `espera`, `print`, `texto`* | Cola um texto na janela em foco (nunca em campo de senha): mais rápido que computador.digitar para textos longos. Devolve um print. |
 | `computador.copiar` | escrita local, pede aprovação | `print` | Copia o que está selecionado na janela em foco (Ctrl+C) e devolve o texto. Selecione antes. O que a pessoa já tinha copiado não aparece e volta no fim. |
-| `computador.digitar` | escrita local, pede aprovação | `print`, `texto`* | Digita um texto na janela em foco (nunca em campo de senha). Devolve um print depois. Ao renomear um arquivo cuja extensão não aparece na tela, digite só o nome: o Windows guarda a extensão, e "lista.txt" viraria "lista.txt.txt". Confira o nome no fim. |
+| `computador.digitar` | escrita local, pede aprovação | `print`, `texto`* | Digita um texto na janela em foco (nunca em campo de senha), relê o campo e diz se saiu igual. Devolve um print depois. Vai letra por letra: para mais de uns 500 caracteres, prefira computador.colar. Ao renomear um arquivo cuja extensão não aparece na tela, digite só o nome: o Windows guarda a extensão, e "lista.txt" viraria "lista.txt.txt". Confira o nome no fim. |
 | `computador.editar_arquivo` | escrita local, pede aprovação | `antes`*, `caminho`*, `depois`* | Troca, num arquivo de texto do computador, o trecho "antes" (que tem de aparecer uma vez só) por "depois". A versão antiga fica guardada ao lado. |
 | `computador.escrever_arquivo` | escrita local, pede aprovação | `caminho`*, `do_espaco`, `texto` | Cria um arquivo no computador, em "caminho": com o "texto", ou copiando de "do_espaco" (caminho no espaço de trabalho). Nunca substitui um que já existe. |
 | `computador.focar_janela` | escrita local, pede aprovação | `id`* | Traz para a frente uma janela de computador.listar_janelas, pelo id. |
@@ -176,13 +176,17 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
 | `documentos.abrir` | leitura | `caminho`* | Abre um documento grande (PDF, DOCX, HTML, planilha, texto) sem trazer o conteúdo: mostra tamanho, quantas partes tem e as seções. Depois leia com documentos.ler. Para ler, contar ou somar o documento todo, vá direto a programa.executar, se existir: ali uma chamada só de documentos.ler, sem de nem ate, traz o texto inteiro. |
+| `documentos.abrir_design` | leitura | `arquivo`* | Abre um arquivo do Photoshop (.psd, .psb) ou do InDesign (.indd, .idml) sem o programa: devolve as camadas, os textos e a imagem do conjunto, quando o arquivo a guarda. Não altera o arquivo. |
 | `documentos.buscar` | leitura | `colecao`, `consulta`*, `enxugar`, `limite` | Busca nos documentos indexados (por palavras e por significado) e devolve os trechos mais relevantes, com o documento e a seção de cada um. Sem `colecao`, busca em todas. |
-| `documentos.importar` | escrita local | `caminho`*, `colecao` | Indexa um arquivo ou uma pasta do espaço de trabalho (Markdown, texto, HTML, DOCX, PDF) para buscar depois com documentos.buscar. |
+| `documentos.criar_apresentacao` | escrita local | `arquivo`*, `slides`*, `tema`, `titulo` | Cria uma apresentação .pptx (PowerPoint, LibreOffice, Google) e devolve a imagem de cada slide para conferir. Cada slide leva título, tópicos e, se preciso, uma tabela, um gráfico ou uma imagem; com tópicos, ela fica na metade da direita. Avisa quando um texto não cabe: divida ou encurte, e chame de novo. |
+| `documentos.importar` | escrita local | `caminho`*, `colecao` | Indexa um arquivo ou uma pasta do espaço de trabalho (Markdown, texto, HTML, PDF, Office novo e antigo, OpenDocument, Photoshop, InDesign) para buscar depois com documentos.buscar. |
 | `documentos.ler` | leitura | `ate`, `caminho`*, `de` | Lê partes de um documento aberto. Chamado direto, vem até 11 mil caracteres por vez; dentro de um programa, vem tudo o que foi pedido, e sem de nem ate vem o documento inteiro como texto, numa chamada só. |
 | `documentos.ler_excel` | leitura | `aba`, `caminho`*, `modo`, `so_valores` | Lê uma pasta de trabalho do Excel (.xlsx) do espaço de trabalho. `modo`: folhas (padrão; abas, tamanhos, tabelas e quantos gráficos), json ou csv (as linhas de uma aba), formulas, notas (comentários das células) ou nomes (nomes definidos). `aba` escolhe a aba (sem ela, a ativa) e `so_valores` troca as fórmulas pelos resultados guardados no arquivo. |
 | `documentos.ler_powerpoint` | leitura | `caminho`*, `modo` | Lê uma apresentação do PowerPoint (.pptx) do espaço de trabalho e devolve JSON. `modo`: padrao (cada slide com textos, tabelas, notas, dados dos gráficos e lista de imagens) ou notas (só as notas do apresentador). |
 | `documentos.ler_word` | leitura | `caminho`*, `modo` | Lê um documento do Word (.docx) do espaço de trabalho e devolve JSON. `modo`: texto (padrão; parágrafos, tabelas, cabeçalhos e rodapés), estrutura (títulos, tabelas e contagens) ou estilos (estilos usados). |
 | `documentos.procurar` | leitura | `caminho`*, `regex`, `texto`* | Procura texto no documento inteiro, linha por linha. Sem regex, ignora maiúsculas e acentos; com regex, usa expressão regular. |
+| `documentos.tarjar_pdf` | escrita local | `aceitar_imagem_sem_leitura`, `areas`, `arquivo`*, `destino`, `termos` | Apaga nomes, números ou áreas de um PDF e grava uma cópia com tarja preta no lugar. O texto some do arquivo inteiro (páginas, imagens, marcadores, anexos, comentários, metadados, versões antigas); se sobrar em algum canto, nada é gravado. Cada termo vale com ou sem acento, ponto e espaço; mande também os apelidos e as formas curtas do nome. O original não muda. |
+| `documentos.word_para_pdf` | escrita local | `arquivo`*, `destino`, `mostrar_alteracoes` | Faz o PDF de um documento de texto (.docx, .doc, .rtf ou .odt), sem precisar do Word. Diz quantas páginas saíram e que fontes faltavam no computador: com fonte trocada, as linhas e as páginas podem mudar de lugar. |
 
 ## estudo
 

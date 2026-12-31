@@ -135,6 +135,7 @@ impl IndependentVerifier {
     }
 
     /// Cria um verificador com limite customizado de tamanho.
+    #[cfg(test)]
     pub fn with_max_bytes(max_bytes: usize) -> Self {
         Self {
             default_max_bytes: max_bytes,

@@ -10,7 +10,7 @@ Sistema de memória estruturada para agentes Zylos, inspirado no Memanto/LICOES.
 | 1.1.2 | SQLite ContextGraph WAL | ✅ Implementado |
 | 1.1.3 | 4-Scope Isolation (Global/Team/Agent/Task) | ✅ Implementado |
 | 1.2.1 | MemoryAgent (Memanto-inspired) | ✅ Implementado |
-| 1.2.2 | BriefAwareRerank (PaperRadar) | ✅ Implementado |
+| 1.2.2 | BriefAwareRerank (PaperRadar) | Arquivado: a reordenação vive em `zylos-rag` |
 | 1.2.3 | TypedSemanticMemory (OKF) | ✅ Implementado — wrapper typed com routing automático |
 | 1.3.1 | ContradictionDetection | ✅ Implementado |
 | 1.3.2 | LICOES ProceduralMemory (MemoryKind/ProvenanceTriple/CompressionPipeline/WriteGate/SessionGoals) | ✅ Implementado |
@@ -20,18 +20,14 @@ Sistema de memória estruturada para agentes Zylos, inspirado no Memanto/LICOES.
 ## Features Implementadas
 
 - **VectorStore**: trait async com insert/search/delete/count/get; InMemoryVectorStore brute-force cosine
-- **Qdrant Adapter**: feature-gated (`qdrant`), backend real usando qdrant-client
-- **LanceDB Adapter**: feature-gated (`lancedb`), backend real usando lancedb crate
 - **ContextGraph**: petgraph DiGraph + rusqlite WAL, A* shortest_path, checkpoint
 - **MemoryScope**: Global, Team, Agent, Task com isolamento por owner_id
 - **TypedSemanticMemory**: wrapper OKF-inspired com routing automático por tipo (Working/Episodic/Semantic/Procedural/Meta), provenance tracking, factory pattern
 - **MemoryAgent**: consolidation cycle, decay, conflict detection via CancellationToken
-- **BriefAwareReranker**: 4-component scoring (semantic/keyword/tag/recency), extract_key_concepts PT+EN
 - **ContradictionDetector**: direct/implicit/temporal detection, political_weight resolution
 - **MemoryKind**: Working/Episodic/Semantic/Procedural/Meta com route_backend()
 - **CompressionPipeline**: extract_facts → link_entities → score_decay → schedule_gc (pure stages)
 - **WriteGate**: disposition-based validation (Approved/Rejected/PendingReview)
-- **SessionGoal**: criteria tracking with evidence marking
 - **MigrationAdapter**: JSON/JSONL Hermes import com integrity validation
 - **EvidenceCapsule**: finding/evidence/decision/disposition struct
 

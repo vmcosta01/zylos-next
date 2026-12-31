@@ -19,7 +19,9 @@ use std::time::{Duration, Instant};
 use serde::Deserialize;
 use zylos_live_comm::controle::{ponto_na_tela, Controle, Recusa, Situacao};
 
-use crate::remote_input::{botao_valido, tecla_permitida, InjetorEntrada, LimiteDeTaxa};
+use crate::remote_input::{
+    atalho_bloqueado, botao_valido, tecla_permitida, InjetorEntrada, LimiteDeTaxa,
+};
 
 /// Variável que liga o controle remoto na sala (padrão: desligado).
 pub const CONTROLE_ENV: &str = "ZYLOS_SALA_CONTROLE";
@@ -101,18 +103,6 @@ pub enum Mudanca {
 
 fn travar<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-/// `true` se apertar `tecla` com `apertadas` já seguradas abriria um atalho do sistema.
-fn atalho_bloqueado(apertadas: &[String], tecla: &str) -> bool {
-    let tem = |t: &str| apertadas.iter().any(|a| a == t);
-    match tecla {
-        "Escape" => tem("Control") || tem("Alt"),
-        "Tab" => tem("Alt"),
-        "Control" => tem("Escape"),
-        "Alt" => tem("Escape") || tem("Tab"),
-        _ => false,
-    }
 }
 
 impl ControleDaSala {

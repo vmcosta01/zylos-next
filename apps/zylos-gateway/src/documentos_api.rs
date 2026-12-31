@@ -302,10 +302,15 @@ async fn post_documento(
     }
     let i = indice!(st, quem);
     let olhos = i.receita().olhos.as_deref();
-    let texto = match zylos_rag::formatos::ler_documento(&d.nome, bytes, olhos).await {
-        Ok(t) => t,
+    // Quando quem pediu desiste, a conversão de um formato antigo para também.
+    let cancelar = tokio_util::sync::CancellationToken::new();
+    let _para = cancelar.clone().drop_guard();
+    let lido = zylos_ferramentas::documentos::ler(&d.nome, bytes, olhos, &cancelar).await;
+    let (texto, mut avisos) = match lido {
+        Ok(l) => l,
         Err(e) => return invalido(e),
     };
+    avisos.extend(zylos_rag::formatos::avisos(&texto));
     let origem = d.origem.as_deref().unwrap_or("api");
     match i.adicionar(&col, &d.nome, origem, &texto).await {
         Ok(info) => {
@@ -315,7 +320,7 @@ async fn post_documento(
                 StatusCode::OK
             };
             let mut corpo = json!(info);
-            corpo["avisos"] = json!(zylos_rag::formatos::avisos(&texto));
+            corpo["avisos"] = json!(avisos);
             (s, Json(corpo)).into_response()
         }
         Err(e) => do_indice(e),

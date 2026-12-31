@@ -52,7 +52,7 @@ Exibir toast no cockpit: "Conflito resolvido — revisão automática aplicada" 
 - Renderizar indicador visual quando >2 usuários editam mesma região
 
 ## Referências
-- `crates/zylos-auth/src/crdt.rs`
+- `arquivo/modulos/zylos-auth/crdt.rs`
 - `pb-crdt-onboarding`
 - `pot-crdt-sync-tuning`
 

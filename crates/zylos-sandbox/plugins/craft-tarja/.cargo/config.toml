@@ -1,0 +1,3 @@
+# No sandbox não há sorteio de verdade: quem pedir recebe erro, em vez de chamar o navegador.
+[target.wasm32-unknown-unknown]
+rustflags = ['--cfg=getrandom_backend="unsupported"']

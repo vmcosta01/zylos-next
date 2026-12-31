@@ -13,6 +13,7 @@ pub mod andamento;
 pub mod apps_artefato;
 pub mod atalhos;
 pub mod atualizacao;
+pub mod aviso_celular;
 pub mod backup_gateway;
 pub mod bandeja;
 pub mod comandos;
@@ -513,6 +514,7 @@ pub fn run() {
             let atualizador = atualizacao::Atualizador::novo();
             app.manage(atualizador.clone());
             atualizacao::iniciar(app.handle().clone(), atualizador);
+            aviso_celular::vigiar(app.handle().clone());
             Ok(())
         })
         .on_window_event(|janela, ev| {

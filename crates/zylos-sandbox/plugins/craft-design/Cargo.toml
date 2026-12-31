@@ -1,0 +1,37 @@
+# O que há num arquivo do Photoshop (.psd, .psb) ou do InDesign (.indd, .idml): textos, camadas e a
+# imagem do conjunto (F94.6). Quem lê são as peças da storytold (MIT ou Apache-2.0), em versão fixa e
+# dentro do sandbox, sem rede nem pastas. Fora do workspace: `cargo xtask plugins` compila.
+[package]
+name = "zylos-plugin-craft-design"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+base64 = "0.22"
+png = "0.18"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+craft-idml = { git = "https://github.com/storytold/craft-libs", rev = "c3a2bfb70bcb4b9e8776a28b73b8624aaf4f673b" }
+craft-indd = { git = "https://github.com/storytold/craft-libs", rev = "c3a2bfb70bcb4b9e8776a28b73b8624aaf4f673b" }
+craft-psd = { git = "https://github.com/storytold/craft-libs", rev = "c3a2bfb70bcb4b9e8776a28b73b8624aaf4f673b" }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wit-bindgen = "0.57"
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true
+codegen-units = 1
+panic = "abort"
+
+[workspace]
+
+[patch.crates-io]
+# No sandbox não há navegador: ver sem-navegador/.
+getrandom = { path = "../sem-navegador/getrandom" }

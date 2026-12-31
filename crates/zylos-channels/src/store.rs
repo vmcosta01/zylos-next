@@ -29,11 +29,6 @@ pub struct ChannelsStore {
 }
 
 impl ChannelsStore {
-    /// Cria store com pool existente.
-    pub fn from_pool(pool: SqlitePool) -> Self {
-        Self { pool }
-    }
-
     /// Cria store conectando a uma URL SQLite.
     pub async fn connect(url: &str) -> Result<Self> {
         // Garante que o diretório do arquivo exista (ex.: `sqlite://data/channels.db`

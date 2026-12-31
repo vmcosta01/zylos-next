@@ -282,8 +282,7 @@ Quando algo parece errado:
    o anterior. Crie outra tabela, com outro nome.
 4. **"As págs. 1, 2 não são de nenhuma peça".** Em geral é o índice dos autos. Se for conteúdo que
    importa, separe essas páginas num PDF à parte.
-5. **"Não achei o pdftotext".** Instale o poppler na máquina do zylos.
-6. **Erro que começa com "d1, pergunta 2: ...".** Alguém escreveu direto no `tabelas/<nome>.json`, e a
+5. **Erro que começa com "d1, pergunta 2: ...".** Alguém escreveu direto no `tabelas/<nome>.json`, e a
    célula não passa na conferência. Crie outra tabela.
 
 ## 8. Protocolo assistido no PJe (F86)
@@ -411,3 +410,24 @@ Quando algo parece errado:
    conferência trata tudo como uma peça só.
 5. **Resposta em formato pedido (JSON) ou leitura delegada a outro bot.** A conferência não é
    acrescentada à resposta final.
+
+## Complemento de 2026-12-30: fato corrigido num caso (96.9)
+
+### Como usar (passo a passo simples)
+
+1. Corrija o valor, com o trecho que o prova: `zylos-cli caso corrigir <declaração> <valor> --trecho "..." --motivo "..."`.
+2. O zylos lista as conclusões que se apoiavam no valor antigo e as marca como "a rever".
+3. Veja todas com `zylos-cli caso conclusoes`.
+4. Se uma delas continua valendo, tire a marca com `zylos-cli caso revisar <conclusão>`.
+
+### Limites e riscos
+
+- O valor novo precisa aparecer no trecho citado.
+- Só é marcada a conclusão que foi gravada com os apoios dela.
+- `zylos-cli ato pronto` avisa quando há conclusão a rever.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 96.9 | Fato corrigido marca as conclusões que o usaram | `crates/zylos-juridico/src/caso.rs` |

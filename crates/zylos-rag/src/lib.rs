@@ -31,6 +31,8 @@ pub mod regras;
 pub mod semantico;
 pub mod tabela;
 pub mod ver;
+#[cfg(feature = "local")]
+pub mod voz;
 
 pub use indice::{
     nome_ok, Achado, Colecao, DocumentoInfo, Indice, OpcoesBusca, Reindexacao, Variante,

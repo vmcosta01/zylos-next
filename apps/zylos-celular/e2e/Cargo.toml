@@ -17,6 +17,7 @@ zylos-ferramentas = { path = "../../../crates/zylos-ferramentas" }
 zylos-gateway = { path = "../../zylos-gateway" }
 zylos-live-comm = { workspace = true }
 zylos-skills = { workspace = true }
+zylos-tela = { path = "../../../crates/zylos-tela" }
 
 [lints]
 workspace = true

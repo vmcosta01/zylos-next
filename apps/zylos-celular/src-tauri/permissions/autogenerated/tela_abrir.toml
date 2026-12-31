@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-tela-abrir"
+description = "Enables the tela_abrir command without any pre-configured scope."
+commands.allow = ["tela_abrir"]
+
+[[permission]]
+identifier = "deny-tela-abrir"
+description = "Denies the tela_abrir command without any pre-configured scope."
+commands.deny = ["tela_abrir"]

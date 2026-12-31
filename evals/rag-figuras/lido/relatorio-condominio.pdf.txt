@@ -28,13 +28,13 @@ Categoria de despesa
 
 Valor anual
 
-Percentual
-
-Observação
-
 Pessoal e vigilância
 
 R$ 198.000,00
+
+Percentual
+
+Observação
 
 41,2%
 
