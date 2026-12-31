@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-1261 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+1270 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -10,12 +10,12 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 
 | Família | Documentos | Tipos |
 |---|---|---|
-| Operacionais | 221 | runbook 101, runbook YAML 7, playbook 26, playbook SOAR (fluxo) 4, POP 56, POT 13, SOAR 14 |
+| Operacionais | 222 | runbook 102, runbook YAML 7, playbook 26, playbook SOAR (fluxo) 4, POP 56, POT 13, SOAR 14 |
 | Memória do projeto | 73 | tarefas 1, decisões (ADR) 5, memória 2, changelog 1, handoff 64 |
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
 | Plano e prova | 92 | plano 8, trackrecord 8, testes 1, avaliação 14, benchmark 10, auditoria 51 |
 | Manifesto | 48 | manifesto 1, regras do agente 2, skill 45 |
-| Referência (fora das famílias) | 837 | guias, README de pacote, pesquisa, histórico |
+| Referência (fora das famílias) | 845 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -28,17 +28,17 @@ Obrigatórios da camada 5: todos presentes.
 - [Testes, avaliação e benchmarks](#testes-avaliação-e-benchmarks) (16)
 - [Planos, tarefas, memória e trackrecord](#planos-tarefas-memória-e-trackrecord) (18)
 - [Handoffs e auditorias](#handoffs-e-auditorias) (137)
-- [Operação: runbooks](#operação-runbooks) (106)
+- [Operação: runbooks](#operação-runbooks) (107)
 - [Operação: playbooks e SOPs](#operação-playbooks-e-sops) (27)
 - [Operação: POPs e POTs](#operação-pops-e-pots) (64)
 - [Operação: SOAR](#operação-soar) (13)
 - [Guias por tema](#guias-por-tema) (45)
 - [Skills documentais](#skills-documentais) (45)
-- [Crates, apps e exemplos](#crates-apps-e-exemplos) (178)
+- [Crates, apps e exemplos](#crates-apps-e-exemplos) (181)
 - [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (411)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
 - [Histórico (arquivado)](#histórico-arquivado) (108)
-- [Outros documentos](#outros-documentos) (30)
+- [Outros documentos](#outros-documentos) (35)
 
 ## Manifesto e regras do agente
 
@@ -315,6 +315,7 @@ Procedimentos técnicos passo a passo para operar e recuperar o sistema.
 - [Runbook: delegar a Claude/Codex, ACP nas duas direções, A2A, coordenação de agentes no mesmo repositório (zylos)](../runbooks/rb-zylos-agentes-externos.md) · `runbooks/rb-zylos-agentes-externos.md`
 - [RB-zylos-approval: Runbook Operacional](../runbooks/rb-zylos-approval.md) · `runbooks/rb-zylos-approval.md`
 - [RB-zylos-aprovacao-unica: Caixa Única de Aprovações (F15)](../runbooks/rb-zylos-aprovacao-unica.md) · `runbooks/rb-zylos-aprovacao-unica.md`
+- [Runbook: PDF, Word, apresentações e arquivos antigos sem programa instalado (F94)](../runbooks/rb-zylos-arquivos-office.md) · `runbooks/rb-zylos-arquivos-office.md`
 - [Runbook: o assimilador (zylos-assimilator)](../runbooks/rb-zylos-assimilador.md) · `runbooks/rb-zylos-assimilador.md`
 - [RB-zylos-audit-log: Runbook Operacional](../runbooks/rb-zylos-audit-log.md) · `runbooks/rb-zylos-audit-log.md`
 - [Runbook: zylos-auth (rb-zylos-auth)](../runbooks/rb-zylos-auth.md) · `runbooks/rb-zylos-auth.md`
@@ -690,6 +691,8 @@ README de cada pacote do workspace.
 - [zylos-evidence-ledger](../crates/zylos-evidence-ledger/README.md) · `crates/zylos-evidence-ledger/README.md`
 - [zylos-evolucao](../crates/zylos-evolucao/README.md) · `crates/zylos-evolucao/README.md`
 - [NOTICE.md](../crates/zylos-ferramentas/src/edu_render/NOTICE.md) · `crates/zylos-ferramentas/src/edu_render/NOTICE.md`
+- [LEIAME.md](../crates/zylos-ferramentas/tests/dados/antigos/LEIAME.md) · `crates/zylos-ferramentas/tests/dados/antigos/LEIAME.md`
+- [LEIAME.md](../crates/zylos-ferramentas/tests/dados/design/LEIAME.md) · `crates/zylos-ferramentas/tests/dados/design/LEIAME.md`
 - [zylos-goals](../crates/zylos-goals/README.md) · `crates/zylos-goals/README.md`
 - [zylos-gravacao](../crates/zylos-gravacao/README.md) · `crates/zylos-gravacao/README.md`
 - [zylos-independent-verifier](../crates/zylos-independent-verifier/README.md) · `crates/zylos-independent-verifier/README.md`
@@ -762,6 +765,7 @@ README de cada pacote do workspace.
 - [zoom_out.md](../crates/zylos-prs/lentes/zoom_out.md) · `crates/zylos-prs/lentes/zoom_out.md`
 - [zylos-redteam](../crates/zylos-redteam/README.md) · `crates/zylos-redteam/README.md`
 - [zylos-sandbox](../crates/zylos-sandbox/README.md) · `crates/zylos-sandbox/README.md`
+- [Peças da storytold](../crates/zylos-sandbox/plugins/creditos-storytold/LEIAME.md) · `crates/zylos-sandbox/plugins/creditos-storytold/LEIAME.md`
 - [NOTICE.md](../crates/zylos-sandbox/plugins/qwen-mm-core/NOTICE.md) · `crates/zylos-sandbox/plugins/qwen-mm-core/NOTICE.md`
 - [NOTICE.md](../crates/zylos-sandbox/plugins/qwen-mm-edu-render/NOTICE.md) · `crates/zylos-sandbox/plugins/qwen-mm-edu-render/NOTICE.md`
 - [NOTICE.md](../crates/zylos-sandbox/plugins/qwen-mm-edu/NOTICE.md) · `crates/zylos-sandbox/plugins/qwen-mm-edu/NOTICE.md`
@@ -1388,5 +1392,10 @@ Arquivos que ainda não têm seção própria.
 - [84.7: teste curto de ensino do Qwen4](motor-local/treino-84-7.md) · `docs/motor-local/treino-84-7.md`
 - [Pós-incidentes](pos-incidentes/README.md) · `docs/pos-incidentes/README.md`
 - [Rodada do red-team — 2026-12-13 (F58.15)](redteam/rodada-2026-12-13.md) · `docs/redteam/rodada-2026-12-13.md`
+- [668.md](trackrecord.d/668.md) · `docs/trackrecord.d/668.md`
+- [686.md](trackrecord.d/686.md) · `docs/trackrecord.d/686.md`
+- [692.md](trackrecord.d/692.md) · `docs/trackrecord.d/692.md`
+- [693.md](trackrecord.d/693.md) · `docs/trackrecord.d/693.md`
 - [Registros de trilha por PR](trackrecord.d/README.md) · `docs/trackrecord.d/README.md`
+- [f82-prazos-condicao-e-janela.md](trackrecord.d/f82-prazos-condicao-e-janela.md) · `docs/trackrecord.d/f82-prazos-condicao-e-janela.md`
 - [ALMA.md](../integracoes/github-action/ALMA.md) · `integracoes/github-action/ALMA.md`

@@ -1204,3 +1204,9 @@ F39.108 runbooks/rb-zylos-documentos.md
 96.7 pendente # a F96 ainda não tem documento de operação para a nota não medida
 96.8 pendente # a F96 ainda não tem documento de operação para a tarefa travada
 96.9 pendente # a F96 ainda não tem documento de operação para o fato corrigido
+94.1 runbooks/rb-zylos-arquivos-office.md
+94.2 runbooks/rb-zylos-arquivos-office.md
+94.3 runbooks/rb-zylos-arquivos-office.md
+94.4 runbooks/rb-zylos-arquivos-office.md
+94.5 runbooks/rb-zylos-arquivos-office.md
+94.6 runbooks/rb-zylos-arquivos-office.md
