@@ -348,6 +348,10 @@ fn e_numero(palavra: &str) -> bool {
         "milhões",
         "bilhão",
         "bilhões",
+        // "um milhão e meio de reais", "mil e poucos reais", "trinta e tantos reais".
+        "meio",
+        "poucos",
+        "tantos",
     ];
     algarismo(palavra) || POR_EXTENSO.contains(&palavra)
 }
@@ -442,6 +446,8 @@ mod testes {
             "sai por 35 centavos",
             "um centavo",
             "de R150 mil",
+            "1 milhão e meio de reais",
+            "mil e poucos reais",
         ] {
             assert!(tem_valor(sim), "{sim}");
         }
