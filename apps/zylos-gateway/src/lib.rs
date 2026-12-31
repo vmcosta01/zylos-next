@@ -191,6 +191,7 @@ pub mod trajetorias_api;
 pub mod tus_api;
 pub mod vinculos;
 pub mod visitante_api;
+pub mod voz_api;
 pub mod webrtc_relay;
 
 use axum::{routing::get, Router};
