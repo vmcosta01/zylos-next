@@ -1500,6 +1500,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .merge(crate::ajustes_api::rotas())
         .merge(crate::recursos_api::rotas())
         .merge(crate::presenca::rotas())
+        .merge(crate::voz_api::rotas())
         .merge(crate::auditoria::rotas())
         .merge(crate::vinculos::rotas())
         .merge(crate::agui_api::rotas())
@@ -2829,12 +2830,40 @@ async fn montar(
     match politicas_do_bot(&st.cfg.pasta_bots, nome, pasta_projeto.as_deref()) {
         Ok(p) => p.aplicar(&mut pronto.bot.agente.aprovacao),
         Err(m) => {
+            let casa = zylos_pensar::casa_zylos(&crate::bots_api::ambiente);
+            if let Ok(sit) = crate::regras_api::situacao(
+                &casa,
+                &st.cfg.pasta_bots,
+                nome,
+                pasta_projeto.as_deref(),
+            ) {
+                if !sit.mudancas.is_empty() {
+                    let frases = sit.mudancas.join("; ");
+                    return Err(Box::new((
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        [(axum::http::header::CONTENT_TYPE, "application/problem+json")],
+                        Json(json!({
+                            "type": "https://zylos.dev/errors/regras-mudaram",
+                            "title": "As regras deste bot mudaram",
+                            "status": 422,
+                            "detail": format!("o bot {nome} está parado por segurança, porque as regras dele mudaram: {frases}. Se foi você quem mudou, aceite e envie a mensagem de novo; se não foi, não aceite e confira o arquivo do bot"),
+                            "regras_mudadas": {
+                                "bot": nome,
+                                "projeto": pasta_projeto.as_deref().map(|p| p.display().to_string()),
+                                "mudancas": sit.mudancas,
+                                "hash": sit.hash,
+                            },
+                        })),
+                    )
+                        .into_response()));
+                }
+            }
             return Err(Box::new(problema_simples(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "politicas-invalidas",
                 "Políticas inválidas",
                 format!("{m}; confira com `zylos-cli politicas testar`"),
-            )))
+            )));
         }
     }
     // F37.3: ganchos do dono (geral, do bot e do projeto), só os aprovados na instalação.

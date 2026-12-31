@@ -420,3 +420,31 @@ Vale a primeira regra que se aplica:
 | Item | O que entrega | Onde está no código |
 |---|---|---|
 | 93.1 | Criar mídia com preço antes e limite por dia | `crates/zylos-ferramentas/src/midia.rs`, `apps/zylos-gateway/src/midia_api.rs` e `apps/zylos-cockpit/src/components/midia_cartao.rs` |
+
+## Complemento de 2026-12-30: conector que muda uma ferramenta (96.1)
+
+O zylos guarda o nome, a descrição e o formato de cada ferramenta na primeira vez que o conector é usado. Se o conector mudar uma delas depois, só essa ferramenta para. O bot não recebe o texto novo, e as outras seguem funcionando.
+
+### Como usar (passo a passo simples)
+
+1. Quando o bot quiser usar a ferramenta mudada, aparece um cartão com o que mudou. Aceite só se você confia no conector.
+2. Para ver a lista: `zylos-cli mcp ferramentas`.
+3. Para aceitar pelo terminal: `zylos-cli mcp ferramentas <servidor> --aceitar`.
+
+### Falhas e consertos
+
+| O que você vê | O que é | O que fazer |
+|---|---|---|
+| A ferramenta parou depois de uma atualização do conector | O texto ou o formato dela mudou | Leia a mudança e aceite, ou tire o conector |
+| Você não atualizou nada e ela mudou | O dono do conector mudou por conta própria | Não aceite antes de saber o motivo |
+
+### Limites e riscos
+
+- A conferência acontece ao conectar e quando o conector avisa que mudou, não a cada chamada.
+- Um bot não pode aceitar no seu lugar.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 96.1 | Ferramenta mudada para e pergunta | `crates/zylos-ferramentas/src/mcp_lacre.rs` |

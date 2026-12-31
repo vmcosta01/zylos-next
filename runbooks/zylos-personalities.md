@@ -168,7 +168,7 @@ Comando: `curl http://127.0.0.1:3000/personalities/<slug>` (troque `<slug>` por 
 
 ## 5. Referências Cruzadas
 
-- **Código:** `crates/zylos-personalities/src/lib.rs`, `crates/zylos-personalities/src/roles.rs`, `crates/zylos-personalities/src/guardrails.rs`, `crates/zylos-personalities/src/plan_first_gate.rs`, `crates/zylos-personalities/src/rate_limiter.rs`, `crates/zylos-personalities/src/routine_catalog.rs`
+- **Código:** `crates/zylos-personalities/src/lib.rs`, `crates/zylos-personalities/src/roles.rs`, `arquivo/modulos/zylos-personalities/guardrails.rs`, `arquivo/modulos/zylos-personalities/plan_first_gate.rs`, `arquivo/modulos/zylos-personalities/rate_limiter.rs`, `crates/zylos-personalities/src/routine_catalog.rs`
 - **Rotas no gateway:** `apps/zylos-gateway/src/personalities_api.rs`
 - **Migrações:** `crates/zylos-migracoes`
 - **Contrato com o cockpit:** `crates/zylos-contrato` (divisões em `GET /api/v1/contrato`)

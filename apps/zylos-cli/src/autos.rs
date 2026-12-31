@@ -1,5 +1,5 @@
 //! `zylos autos`: separa o PDF de um processo em peças, classifica as remissões internas e lê
-//! os sinais de revisão do PDF (F64.4). O texto vem do `pdftotext` (poppler), página por
+//! os sinais de revisão do PDF (F64.4). O texto vem do leitor do próprio zylos, página por
 //! página; a análise está em `zylos_juridico::{autos, prova}`. Nada sai da máquina.
 
 use std::path::PathBuf;

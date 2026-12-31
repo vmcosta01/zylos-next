@@ -277,18 +277,6 @@ impl ApprovalRequest {
         self.status == "pending"
     }
 
-    pub fn action_category_enum(&self) -> Option<ActionCategory> {
-        ActionCategory::parse(&self.action_category)
-    }
-
-    pub fn status_enum(&self) -> Option<ApprovalStatus> {
-        ApprovalStatus::parse(&self.status)
-    }
-
-    pub fn decision_enum(&self) -> Option<ApprovalDecision> {
-        self.decision.as_deref().and_then(ApprovalDecision::parse)
-    }
-
     /// Motivos do pedido (lista vazia quando não há ou o JSON é inválido).
     pub fn motivos(&self) -> Vec<MotivoAprovacao> {
         self.motivos_json

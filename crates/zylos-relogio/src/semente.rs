@@ -31,6 +31,7 @@ impl Gerador {
     }
 
     /// Verdadeiro com probabilidade `p` (de 0,0 a 1,0).
+    // peça solta: sorteio dos testes com sementes
     pub fn chance(&mut self, p: f64) -> bool {
         // 53 bits viram um f64 em [0, 1) sem perder precisão.
         ((self.proximo_u64() >> 11) as f64 / (1u64 << 53) as f64) < p

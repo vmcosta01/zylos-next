@@ -106,6 +106,7 @@ fn de_outro_cliente(fontes: &HashMap<&str, &Fonte>, id: &str, cliente: &str) -> 
 }
 
 /// Mede um buscador. `fontes` e `perguntas` já com os fatos trocados.
+// peça solta: régua de medição, usada pelos testes e pelo exemplo segundo_cerebro
 pub async fn medir_busca(
     buscador: &dyn Buscador,
     fontes: &[Fonte],
@@ -152,6 +153,7 @@ pub async fn medir_busca(
 }
 
 /// Mede um respondedor. `fontes` e `perguntas` já com os fatos trocados.
+// peça solta: régua de medição, usada pelos testes e pelo exemplo segundo_cerebro
 pub async fn medir_resposta(
     respondedor: &dyn Respondedor,
     fontes: &[Fonte],

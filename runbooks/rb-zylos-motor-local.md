@@ -163,5 +163,14 @@ Limites: os itens marcados 🟡 têm código pronto, mas ainda sem prova em uso 
 | 62.8 | Medir desempenho sem ruído: contadores de instruções, trocas de contexto e alocações | `xtask/src/orcamento.rs`; `xtask/src/orcamento/comparar.rs` |
 | 68.1 | Bancada de medição e planejador "cabe ou não cabe" para modelos locais | `crates/zylos-bancada` |
 | 81.1 | Gabarito do Qwen 4. Portar para Rust as contas de conferência do LiteRT | `crates/zylos-gabarito` |
+| 68.4 | Leitor de GGUF e armário de especialistas com manifesto e SHA-256 | `crates/zylos-motor` (carregador, armário) |
+| 68.5 | Cache de especialistas com orçamento de RAM; `--cache-mb auto` usa a RAM que sobra | `crates/zylos-motor/src/memoria_livre.rs` |
+| 68.6 | Adivinhar os especialistas da próxima camada e lê-los do disco antes da conta | `crates/zylos-motor/src/adivinho.rs`, `sob_demanda.rs` |
+| 68.8 | Rascunho MTP (`--rascunho k`, desligado por padrão) | `crates/zylos-motor/src/especular.rs`, `adiante.rs` |
+| 68.9 | Foto do estado, cache KV em páginas, começo comum e conversas no SSD (`--conversas`) | `crates/zylos-motor/src/foto.rs`, `paginas.rs`, `prefixo.rs`, `conversas.rs`, `guarda.rs` |
+| 78.12 | Rascunho pelo próprio texto repetido, com regulador | `crates/zylos-motor/src/rascunho.rs` |
+| 81.4 | Planejador do que vai para a placa, com folga de 512 MB | `crates/zylos-motor` (planejador) |
+| 81.7 | Leitura em blocos de até 256 palavras | `crates/zylos-motor/src/leitura.rs` |
+| 81.8 | Troca de especialistas numa única operação | `crates/zylos-motor` (armário) |
 
-Itens 🟡 têm código pronto, mas ainda sem prova em uso real: 34.13, 34.17b, F39.29, F39.109, 68.1 e 81.1.
+Itens 🟡 têm código pronto, mas ainda sem prova em uso real: 34.13, 34.17b, F39.29, F39.109, 68.1, 68.4, 68.5, 68.6, 68.8, 68.9, 78.12, 81.1, 81.4, 81.7 e 81.8.

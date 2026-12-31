@@ -90,9 +90,14 @@ async fn pedacos(
 ) -> Result<()> {
     let bytes = std::fs::read(arquivo).with_context(|| format!("ler {}", arquivo.display()))?;
     let nome = arquivo.file_name().unwrap_or_default().to_string_lossy();
-    let texto = zylos_rag::formatos::ler_documento(&nome, bytes, receita.olhos.as_deref())
+    let cancelar = tokio_util::sync::CancellationToken::new();
+    let olhos = receita.olhos.as_deref();
+    let (texto, avisos) = zylos_ferramentas::documentos::ler(&nome, bytes, olhos, &cancelar)
         .await
         .map_err(anyhow::Error::msg)?;
+    for aviso in avisos {
+        eprintln!("{nome}: {aviso}");
+    }
     let ps = receita
         .cortar(&nome, &texto, emb)
         .await

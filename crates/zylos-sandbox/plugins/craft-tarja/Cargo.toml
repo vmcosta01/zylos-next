@@ -1,0 +1,44 @@
+# Tarja de PDF: apaga de verdade o que está debaixo das marcas (F94.3). Quem apaga é o PdfCraft,
+# da storytold (MIT ou Apache-2.0), em versão fixa e dentro do sandbox, sem rede nem pastas.
+# Fora do workspace: `cargo xtask plugins` compila para wasm32-unknown-unknown.
+[package]
+name = "zylos-plugin-craft-tarja"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+base64 = "0.22"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+pdfcraft-cos = { git = "https://github.com/storytold/pdfcraft", rev = "143423786dfe0ea89304ea6385f5c6698b84ec45" }
+pdfcraft-model = { git = "https://github.com/storytold/pdfcraft", rev = "143423786dfe0ea89304ea6385f5c6698b84ec45" }
+pdfcraft-redact = { git = "https://github.com/storytold/pdfcraft", rev = "143423786dfe0ea89304ea6385f5c6698b84ec45" }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wit-bindgen = "0.57"
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true
+codegen-units = 1
+panic = "abort"
+
+[workspace]
+
+[patch.crates-io]
+# No sandbox não há navegador: ver sem-navegador/.
+js-sys = { path = "../sem-navegador/js-sys" }
+wasm-bindgen = { path = "../sem-navegador/wasm-bindgen" }
+# As versões do hayro que o PdfCraft usa (as da storytold, com os consertos deles).
+hayro = { git = "https://github.com/storytold/craft-libs", rev = "6dc4623c5cd93888bba2a22743e715eee46ae3df" }
+hayro-cmap = { git = "https://github.com/storytold/craft-libs", rev = "6dc4623c5cd93888bba2a22743e715eee46ae3df" }
+hayro-interpret = { git = "https://github.com/storytold/craft-libs", rev = "6dc4623c5cd93888bba2a22743e715eee46ae3df" }
+hayro-jbig2 = { git = "https://github.com/storytold/craft-libs", rev = "6dc4623c5cd93888bba2a22743e715eee46ae3df" }
+hayro-postscript = { git = "https://github.com/storytold/craft-libs", rev = "6dc4623c5cd93888bba2a22743e715eee46ae3df" }
+hayro-syntax = { git = "https://github.com/storytold/craft-libs", rev = "6dc4623c5cd93888bba2a22743e715eee46ae3df" }

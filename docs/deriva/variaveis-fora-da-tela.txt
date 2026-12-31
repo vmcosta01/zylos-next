@@ -119,6 +119,7 @@ ZYLOS_EMBEDDINGS_URL endereço ou porta
 ZYLOS_EMPRESAS_DIR pasta ou arquivo que o zylos usa
 ZYLOS_ENTRADA o zylos preenche para os próprios programas
 ZYLOS_ESPACOS_DIR pasta ou arquivo que o zylos usa
+ZYLOS_ESPEAK programa que o zylos chama
 ZYLOS_ESTADO_COMPACTO já nasce ligada; a variável desliga ou ajusta
 ZYLOS_ESTIMADOR já nasce ligada; a variável desliga ou ajusta
 ZYLOS_EVENT_BUS_CAPACITY limite, tempo ou quantidade
@@ -158,7 +159,6 @@ ZYLOS_IMAGEM_LADO_MAX limite, tempo ou quantidade
 ZYLOS_IMAGEM_MAX limite, tempo ou quantidade
 ZYLOS_INSTRUCOES já nasce ligada; a variável desliga ou ajusta
 ZYLOS_INTENCAO já nasce ligada; a variável desliga ou ajusta
-ZYLOS_JWT_SECRET segredo ou chave de outro recurso
 ZYLOS_LANCAMENTO o zylos preenche para os próprios programas
 ZYLOS_LEIS_CLONE pasta ou arquivo que o zylos usa
 ZYLOS_LEMBRANCA_PERCENTIL limite, tempo ou quantidade

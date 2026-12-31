@@ -69,6 +69,7 @@ fn test_paired_device_serialization_roundtrip() {
         travado: false,
         origem_publica: false,
         papel: "aprovador".to_string(),
+        tela: "ver".to_string(),
     };
     let json = serde_json::to_string(&dev).unwrap();
     let deserialized: PairedDevice = serde_json::from_str(&json).unwrap();

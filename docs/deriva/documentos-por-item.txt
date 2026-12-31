@@ -785,6 +785,11 @@ F40.13 runbooks/rb-zylos-chat.md
 67.11 runbooks/rb-zylos-controle-computador.md
 67.12 runbooks/rb-zylos-controle-computador.md
 68.1 runbooks/rb-zylos-motor-local.md, playbooks/pot-motor-local-medir.md
+68.4 runbooks/rb-zylos-motor-local.md
+68.5 runbooks/rb-zylos-motor-local.md
+68.6 runbooks/rb-zylos-motor-local.md
+68.8 runbooks/rb-zylos-motor-local.md
+68.9 runbooks/rb-zylos-motor-local.md
 68.15 runbooks/rb-zylos-governanca-agente.md
 75.1 runbooks/rb-zylos-retomada.md
 C0 runbooks/rb-zylos-chat.md
@@ -817,6 +822,7 @@ C22 runbooks/rb-zylos-chat.md
 78.9 runbooks/rb-zylos-skills.md
 78.10 runbooks/rb-zylos-sala-reuniao.md, runbooks/rb-zylos-celular.md
 78.11 runbooks/rb-zylos-memoria-semantica.md
+78.12 runbooks/rb-zylos-motor-local.md
 78.13 runbooks/rb-zylos-fluxos.md, playbooks/pop-fluxo-falhou.md
 78.14 runbooks/rb-zylos-verificacao-visual.md
 78.15 runbooks/rb-zylos-skills.md
@@ -834,7 +840,10 @@ C22 runbooks/rb-zylos-chat.md
 81.1 runbooks/rb-zylos-motor-local.md
 81.2 runbooks/rb-zylos-bancada.md
 81.3 runbooks/rb-zylos-chat.md
+81.4 runbooks/rb-zylos-motor-local.md
 81.5 runbooks/rb-zylos-bancada.md
+81.7 runbooks/rb-zylos-motor-local.md
+81.8 runbooks/rb-zylos-motor-local.md
 82.1 runbooks/rb-zylos-prazos-e-processos.md, playbooks/pop-prazo-conferir.md
 82.2 runbooks/rb-zylos-juridico.md, playbooks/pop-peca-conferir.md, playbooks/pb-uso-juridico.md
 82.3 runbooks/rb-zylos-juridico.md, runbooks/rb-zylos-avaliacao-juizes.md
@@ -1195,12 +1204,22 @@ F39.108 runbooks/rb-zylos-documentos.md
 92.4 runbooks/rb-zylos-mapa-codigo.md
 92.5 runbooks/rb-zylos-mapa-codigo.md
 92.6 runbooks/rb-paginas-do-cerebro.md
-96.1 pendente # a F96 ainda não tem documento de operação para o conector que muda
-96.2 pendente # a F96 ainda não tem documento de operação para a foto sem senha
-96.3 pendente # a F96 ainda não tem documento de operação para as regras protegidas
-96.4 pendente # a F96 ainda não tem documento de operação para o destino real do caminho
-96.5 pendente # a F96 ainda não tem documento de operação para os comandos que apagam disco
-96.6 pendente # explicado em docs/agente.md (julgamento da F70); falta o runbook
-96.7 pendente # a F96 ainda não tem documento de operação para a nota não medida
-96.8 pendente # a F96 ainda não tem documento de operação para a tarefa travada
-96.9 pendente # a F96 ainda não tem documento de operação para o fato corrigido
+94.1 runbooks/rb-zylos-arquivos-office.md
+94.2 runbooks/rb-zylos-arquivos-office.md
+94.3 runbooks/rb-zylos-arquivos-office.md
+94.4 runbooks/rb-zylos-arquivos-office.md
+94.5 runbooks/rb-zylos-arquivos-office.md
+94.6 runbooks/rb-zylos-arquivos-office.md
+96.1 runbooks/rb-zylos-mcp-cliente.md
+96.2 runbooks/rb-zylos-risco-e-vazamento.md
+96.3 runbooks/rb-zylos-ganchos-modos.md
+96.4 runbooks/rb-zylos-risco-e-vazamento.md
+96.5 runbooks/rb-zylos-risco-e-vazamento.md
+96.6 runbooks/rb-zylos-avaliacao-juizes.md
+96.7 runbooks/rb-zylos-avaliacao-juizes.md
+96.8 runbooks/zylos-swarm-orchestrator.md
+96.9 runbooks/rb-zylos-juridico.md
+95.1 runbooks/rb-zylos-celular.md
+95.2 runbooks/rb-zylos-celular.md
+95.3 runbooks/rb-zylos-celular.md
+95.4 runbooks/rb-zylos-celular.md

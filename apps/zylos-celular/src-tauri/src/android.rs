@@ -55,6 +55,31 @@ pub fn servico_mudou<R: Runtime>(app: &AppHandle<R>, v: &Value) {
     }
 }
 
+/// Pergunta onde guardar e copia para lá. `false` se a pessoa desistiu. Segura a thread.
+#[cfg(target_os = "android")]
+pub fn guardar(app: &AppHandle, nome: &str, de: &std::path::Path) -> Result<bool, String> {
+    use tauri_plugin_dialog::DialogExt;
+    use tauri_plugin_fs::{FsExt, OpenOptions};
+
+    let Some(onde) = app.dialog().file().set_file_name(nome).blocking_save_file() else {
+        return Ok(false);
+    };
+    let mut opcoes = OpenOptions::new();
+    opcoes.write(true).truncate(true);
+    let copiar = || {
+        let mut de = std::fs::File::open(de)?;
+        let mut para = app.fs().open(onde, opcoes)?;
+        std::io::copy(&mut de, &mut para)?;
+        para.sync_all()
+    };
+    copiar().map(|()| true).map_err(|e| e.to_string())
+}
+
+#[cfg(not(target_os = "android"))]
+pub fn guardar(_: &AppHandle, _: &str, _: &std::path::Path) -> Result<bool, String> {
+    Err("só existe no Android".into())
+}
+
 /// Janela de tipo desconhecido é erro: sem saber o que está na tela, nada é tocado.
 fn janela(v: JanelaVista) -> Result<Janela, String> {
     let tipo = match v.tipo.as_str() {

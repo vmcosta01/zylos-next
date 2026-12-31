@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Zylos: um celular está com a tela deste PC</title>
+<!-- Barra da tela aberta no celular (95.1), mostrada pelo app desktop em qualquer programa. Sem
+     script: o botão Parar é um link que o app barra e trata como parada. -->
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
+  .barra {
+    box-sizing: border-box; height: 100%; display: flex; align-items: center; gap: 12px;
+    padding: 0 10px 0 14px; border-radius: 10px; background: #b42318; color: #fff;
+    font: 600 14px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif;
+    user-select: none; -webkit-user-select: none;
+  }
+  .ponto { width: 10px; height: 10px; border-radius: 50%; background: #fff; animation: pisca 1s infinite; flex: none; }
+  .texto { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  a { color: #b42318; background: #fff; text-decoration: none; padding: 6px 12px; border-radius: 6px; flex: none; }
+  @keyframes pisca { 50% { opacity: .3; } }
+  @media (prefers-reduced-motion: reduce) { .ponto { animation: none; } }
+</style>
+</head>
+<body>
+  <div class="barra" role="status" aria-live="polite">
+    <span class="ponto" aria-hidden="true"></span>
+    <span class="texto">Um celular está com a tela deste PC aberta.</span>
+    <a href="https://parar.zylos.invalid/">Parar</a>
+  </div>
+</body>
+</html>

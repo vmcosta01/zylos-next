@@ -14,6 +14,15 @@ relay_api::get_celular_eu  # F29: lê só o próprio aparelho (AparelhoAtivo/Pen
 relay_api::delete_celular_eu  # F29: o aparelho revoga só o próprio token
 relay_api::post_celular_eu_travar  # F29: o aparelho trava só as próprias aprovações (AparelhoAtivo da porta do celular)
 relay_api::post_celular_eu_fora  # F29: o aparelho registra só a própria chave do túnel (AparelhoAtivo da porta do celular), e só pela rede privada
+celular/tela::get_tela  # F95: lê só a permissão do próprio aparelho (AparelhoAtivo da porta do celular)
+celular/tela::post_abrir  # F95: abre só com a permissão que o dono deu a este aparelho no PC
+celular/tela::get_quadros  # F95: exige a sessão aberta por este mesmo aparelho
+celular/tela::post_acoes  # F95: exige a sessão deste aparelho no modo mexer
+celular/tela::post_fechar  # F95: fecha só a sessão deste aparelho
+celular/tela::get_copiado  # F95: exige a sessão deste aparelho no modo mexer
+celular/tela::post_copiado  # F95: exige a sessão deste aparelho no modo mexer
+celular/pasta::get_arquivos  # F95: só a pasta que o dono escolheu, no tenant do aparelho (AparelhoAtivo)
+celular/pasta::get_baixar  # F95: só a pasta que o dono escolheu, no tenant do aparelho (AparelhoAtivo)
 relay_api::canal  # F29: canal do próprio aparelho; exige AparelhoAtivo da porta do celular; a permissão de controle é conferida em cada ação
 fluxos_api::post_validar  # valida o corpo do pedido, não lê nada guardado
 mcp_servidor_api::get_mcp  # só responde 405 (sem fluxo SSE solto), não lê nada
@@ -49,10 +58,6 @@ zylos-live-comm/skills_api::get_skill  # catálogo: route_layer admin_da_instala
 zylos-live-comm/skills_api::run_eval  # POST: route_layer admin_da_instalacao_para_mudar (só quem administra a instalação)
 zylos-live-comm/cockpit::health_handler  # saúde, sem dados de tenant
 # Servidores que não são o gateway nem são montados nele:
-zylos-live-comm/gateway::health_live  # servidor avulso do zylos-live-comm (não usado pelos apps); saúde
-zylos-live-comm/gateway::health_ready  # idem; prontidão
-zylos-live-comm/gateway::openapi_json  # idem; documento OpenAPI público
-zylos-live-comm/gateway::openapi_yaml  # idem; documento OpenAPI público
 zylos-daemon/main::handler_estado  # daemon local (sem tenant), só leitura, trava só desta máquina (local_guard)
 zylos-daemon/terminais_api::visto  # daemon local (sem tenant), trava só desta máquina (local_guard); o gateway repassa só com IdentidadeAdmin
 zylos-daemon/terminais_api::tamanho  # daemon local (sem tenant), trava só desta máquina (local_guard); o gateway repassa só com IdentidadeAdmin

@@ -192,44 +192,6 @@ fn bench_vector_store_search(c: &mut Criterion) {
     group.finish();
 }
 
-fn bench_brief_aware_reranker(c: &mut Criterion) {
-    use zylos_memory_system::{
-        BriefAwareReranker, ContextNode, MemoryScope, RerankConfig, ResearchBrief,
-    };
-
-    let reranker = BriefAwareReranker::new(RerankConfig {
-        max_results: 50,
-        ..RerankConfig::default()
-    });
-
-    let brief = ResearchBrief::new("bench-brief", "optimize vector search performance")
-        .with_embedding((0..384).map(|i| (i as f32) * 0.001).collect())
-        .with_tags(vec!["performance".into(), "vector".into()]);
-
-    // Generate 1k candidate nodes (target scale per EVALUATION.md)
-    let candidates: Vec<ContextNode> = (0..1_000)
-        .map(|i| {
-            let emb: Vec<f32> = (0..384).map(|d| ((i * 384 + d) as f32) * 0.0005).collect();
-            ContextNode::new(
-                serde_json::json!({"text": format!("memory node {} about search optimization", i)}),
-                MemoryScope::Agent,
-                "bench-agent",
-            )
-            .with_embedding(emb)
-            .with_tags(vec!["search".into()])
-        })
-        .collect();
-
-    let mut group = c.benchmark_group("brief_aware_reranker");
-    group.throughput(Throughput::Elements(1_000));
-
-    group.bench_function("rerank_1k_candidates", |b| {
-        b.iter(|| reranker.rerank(&brief, candidates.clone()).unwrap())
-    });
-
-    group.finish();
-}
-
 criterion_group!(
     benches,
     bench_add_node,
@@ -238,6 +200,5 @@ criterion_group!(
     bench_get_neighbors,
     bench_cosine_similarity,
     bench_vector_store_search,
-    bench_brief_aware_reranker,
 );
 criterion_main!(benches);

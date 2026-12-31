@@ -11,9 +11,9 @@ use wasm_bindgen_futures::spawn_local;
 use crate::components::linha_do_tempo::PainelExecucoes;
 use crate::components::projetos_panel::PainelProjetos;
 use crate::components::{
-    provide_chat, provide_theme, provide_toast_store, ActivityPanel, AgentsPanel, ChatPanel,
-    CollapsibleSidebar, CommandPalette, ExtraHost, GatewayStatus, HitlApprovalPanel, InboxPanel,
-    SpaceScopedHost, ToastContainer, TranslucentHeader,
+    provide_chat, provide_theme, provide_toast_store, ActivityPanel, ChatPanel, CollapsibleSidebar,
+    CommandPalette, ExtraHost, GatewayStatus, HitlApprovalPanel, InboxPanel, SpaceScopedHost,
+    ToastContainer, TranslucentHeader,
 };
 use crate::i18n::{provide_i18n, use_i18n, Locale};
 use crate::streaming::{provide_stream, LiveEventFeed, StreamConfig};
@@ -445,12 +445,7 @@ fn EmptyCtaText() -> impl IntoView {
 #[component]
 fn TabContent(tab: Tab) -> impl IntoView {
     match tab {
-        Tab::Agents => view! {
-            <div class="tab-panel tab-panel-agents">
-                <AgentsPanel />
-            </div>
-        }
-        .into_any(),
+        Tab::Agents => view! { <ExtraHost tab=Tab::Agents /> }.into_any(),
         Tab::Tasks => view! { <ExtraHost tab=Tab::Tasks /> }.into_any(),
         Tab::PainelDia => view! { <ExtraHost tab=Tab::PainelDia /> }.into_any(),
         Tab::Memory => view! { <SpaceScopedHost tab=Tab::Memory /> }.into_any(),

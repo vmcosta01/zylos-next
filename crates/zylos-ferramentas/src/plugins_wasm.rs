@@ -59,6 +59,11 @@ impl Pacote {
         }
     }
 
+    /// Para quem abre documentos inteiros: 2 GB de memória e uns cinco minutos de trabalho.
+    pub(crate) const fn grande(nome: &'static str, bytes: &'static [u8]) -> Self {
+        Self::novo(nome, bytes).com_limites(400_000_000_000, 2 * 1024 * 1024 * 1024)
+    }
+
     /// Troca os limites de cada chamada, para plugin que recebe arquivo grande.
     pub(crate) const fn com_limites(mut self, combustivel: u64, memoria: usize) -> Self {
         self.combustivel = combustivel;
@@ -82,6 +87,19 @@ impl Pacote {
             Err(msg) => Err(ErroFerramenta::falhou(msg.clone())),
         }
     }
+}
+
+/// Chama uma peça de `Pacote::grande`, que responde com os próprios campos.
+pub(crate) async fn chamar_grande(
+    pacote: &'static Pacote,
+    entrada: &Value,
+    cancelar: &CancellationToken,
+) -> Result<Value, ErroFerramenta> {
+    // A primeira vez compila a peça, o que leva segundos.
+    let plugin = spawn_blocking(|| pacote.plugin())
+        .await
+        .map_err(|e| ErroFerramenta::falhou(e.to_string()))??;
+    rodar(pacote.nome, plugin, entrada, cancelar).await
 }
 
 /// Chama a função pedida no plugin, respeitando o cancelamento da execução.

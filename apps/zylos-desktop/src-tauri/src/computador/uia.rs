@@ -1,5 +1,6 @@
 //! Elementos de uma janela pela acessibilidade do Windows (UI Automation), para clicar pelo
-//! nome (76.6). Só papel, nome e lugar: o valor dos campos nunca é lido.
+//! nome (76.6). Só papel, nome e lugar: o valor dos campos não é lido. A exceção é
+//! [`antes_do_cursor`], que relê o que o agente acabou de digitar; o texto não sai do app.
 #![cfg_attr(
     windows,
     allow(
@@ -61,6 +62,68 @@ fn ler_windows(janela_id: u32, pid: u32) -> Result<(Geracao, Vec<Elemento>), Str
     let elementos =
         coletar(&automacao, janela).map_err(|e| format!("falha ao ler os elementos: {e}"))?;
     Ok((geracao(pid)?, elementos))
+}
+
+/// Até `quantos` caracteres logo antes do cursor de texto do programa `pid`, quando ele tem o
+/// foco. `None` = não dá para ler, demorou, ou é campo de senha.
+#[cfg(windows)]
+pub fn antes_do_cursor(pid: u32, quantos: usize) -> Option<String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(antes_do_cursor_windows(pid, quantos).ok().flatten());
+    });
+    rx.recv_timeout(std::time::Duration::from_secs(2))
+        .ok()
+        .flatten()
+}
+
+#[cfg(not(windows))]
+pub fn antes_do_cursor(_pid: u32, _quantos: usize) -> Option<String> {
+    None
+}
+
+#[cfg(windows)]
+fn antes_do_cursor_windows(pid: u32, quantos: usize) -> windows::core::Result<Option<String>> {
+    use windows::Win32::System::Com::{
+        CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED,
+    };
+    use windows::Win32::UI::Accessibility::{
+        CUIAutomation, IUIAutomation, IUIAutomationTextPattern, TextPatternRangeEndpoint_End,
+        TextPatternRangeEndpoint_Start, TextUnit_Character, UIA_TextPatternId,
+    };
+    let quantos = i32::try_from(quantos).unwrap_or(i32::MAX);
+    // SAFETY: a thread é nova e só nossa; S_OK e S_FALSE são desfeitos pela guarda.
+    unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.ok()?;
+    // Declarada antes dos objetos COM: eles são soltos antes do CoUninitialize.
+    let _com = ComGuarda;
+    // SAFETY: COM já inicializado nesta thread, de onde nenhum objeto sai; um campo que sumiu
+    // vira erro.
+    unsafe {
+        let automacao: IUIAutomation =
+            CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)?;
+        let campo = automacao.GetFocusedElement()?;
+        if campo.CurrentProcessId()? as u32 != pid || campo.CurrentIsPassword()?.as_bool() {
+            return Ok(None);
+        }
+        let padrao: IUIAutomationTextPattern = campo.GetCurrentPatternAs(UIA_TextPatternId)?;
+        let selecao = padrao.GetSelection()?;
+        if selecao.Length()? < 1 {
+            return Ok(None);
+        }
+        let cursor = selecao.GetElement(0)?;
+        let trecho = cursor.Clone()?;
+        trecho.MoveEndpointByRange(
+            TextPatternRangeEndpoint_End,
+            &cursor,
+            TextPatternRangeEndpoint_Start,
+        )?;
+        trecho.MoveEndpointByUnit(
+            TextPatternRangeEndpoint_Start,
+            TextUnit_Character,
+            quantos.saturating_neg(),
+        )?;
+        Ok(Some(trecho.GetText(-1)?.to_string()))
+    }
 }
 
 #[cfg(windows)]

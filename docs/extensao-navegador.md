@@ -53,7 +53,7 @@ Guardar de novo a mesma página não duplica.
 
 ## PDF aberto no navegador
 
-"Anexar esta página" e "Guardar esta página" também valem para um PDF aberto na aba, de até 5 MB. O zylos tira o texto com o `pdftotext` (poppler); PDF escaneado passa pelo `tesseract`. Sem esses programas no computador, o painel diz o que falta. Num PDF não dá para usar só o trecho selecionado.
+"Anexar esta página" e "Guardar esta página" também valem para um PDF aberto na aba, de até 5 MB. O zylos tira o texto sozinho; só o PDF escaneado precisa do `tesseract`, e sem ele o painel diz o que falta. Num PDF não dá para usar só o trecho selecionado.
 
 ## Preencher e clicar
 

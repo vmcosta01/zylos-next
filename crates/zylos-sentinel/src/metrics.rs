@@ -59,6 +59,7 @@ impl MetricKind {
     }
 
     /// Converte a chave textual de volta para o enum.
+    #[cfg(test)]
     pub fn from_key(key: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|k| k.key() == key)
     }

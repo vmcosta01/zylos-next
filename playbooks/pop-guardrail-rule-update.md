@@ -10,7 +10,7 @@
 Este procedimento padroniza como adicionar, alterar ou remover regras de guardrail do `GuardrailEnforcer` (crate `zylos-personalities`, módulo `guardrails`), mantendo o gateway funcionando e com teste de regressão verde.
 
 ## 2. O que o código faz hoje
-As regras de guardrail moram em `crates/zylos-personalities/src/guardrails.rs`. Uma regra (`GuardrailRule`) tem: nome único, descrição, roles aplicáveis (vazio = todos), padrão de rotina com curinga `*`, padrão de recurso opcional (ex.: `filesystem:/etc/*`), ação (`Permitir`, `Bloquear` com razão ou `PedirAprovacao`), prioridade (maior avalia primeiro) e o sinal de ativa.
+As regras de guardrail moram em `arquivo/modulos/zylos-personalities/guardrails.rs`. Uma regra (`GuardrailRule`) tem: nome único, descrição, roles aplicáveis (vazio = todos), padrão de rotina com curinga `*`, padrão de recurso opcional (ex.: `filesystem:/etc/*`), ação (`Permitir`, `Bloquear` com razão ou `PedirAprovacao`), prioridade (maior avalia primeiro) e o sinal de ativa.
 
 O `GuardrailEnforcer` avalia as regras em ordem de prioridade: a primeira que casa decide. Se nenhuma casa, permite. Existe `with_defaults()` que cria regras de segurança padrão, `add_rule`/`remove_rule`, `list_rules`, `evaluate`, `stats` e `recent_decisions` para auditoria.
 
@@ -29,7 +29,7 @@ Se qualquer pré-condição falhar, resolva antes de começar. Não inicie com o
 
 ### Passo 1: Abrir o arquivo das regras (2 minutos)
 ```bash
-code crates/zylos-personalities/src/guardrails.rs
+code arquivo/modulos/zylos-personalities/guardrails.rs
 ```
 **Output esperado:** o arquivo abre no editor. Localize o construtor `with_defaults()` e as chamadas a `GuardrailRule::block(...)`, `allow(...)` e `require_approval(...)`.
 **Se falhar:** confirme que está na pasta certa com `git status`.
@@ -57,7 +57,7 @@ E registre a regra no `with_defaults()` com `enforcer.add_rule_sync(regra)`.
 ### Passo 3: Remover ou desativar uma regra (se for o caso) (2 minutos)
 Para remover: apague o bloco da regra no `with_defaults()`. Para desativar sem apagar: acrescente `.disabled()` ao final da cadeia de builders.
 **Output esperado:** a regra some (ou ganha `.disabled()`) e o resto do arquivo não muda.
-**Se falhar:** reverta com `git checkout -- crates/zylos-personalities/src/guardrails.rs`.
+**Se falhar:** reverta com `git checkout -- arquivo/modulos/zylos-personalities/guardrails.rs`.
 
 ### Passo 4: Compilar e rodar os testes do crate (5-10 minutos)
 ```bash
@@ -104,7 +104,7 @@ curl http://127.0.0.1:3000/api/v1/health
 
 1. Desfaça a mudança no código:
 ```bash
-git checkout -- crates/zylos-personalities/src/guardrails.rs
+git checkout -- arquivo/modulos/zylos-personalities/guardrails.rs
 ```
 **Output esperado:** o arquivo volta ao conteúdo anterior.
 
@@ -121,14 +121,14 @@ cargo build --release
 **Notificação:** registre o motivo do rollback no livro de evidências do dia (ou anote na sua documentação), porque este POP precisa ser revisado após toda execução que terminou em rollback.
 
 ## 7. Quando NÃO Usar Este POP
-- Ajustar limites de taxa por employee → isso é o `rate_limiter` (`crates/zylos-personalities/src/rate_limiter.rs`), não guardrail
-- Exigir plano aprovado antes de uma rotina → use o `plan_first_gate` (`crates/zylos-personalities/src/plan_first_gate.rs`)
+- Ajustar limites de taxa por employee → isso é o `rate_limiter` (`arquivo/modulos/zylos-personalities/rate_limiter.rs`), não guardrail
+- Exigir plano aprovado antes de uma rotina → use o `plan_first_gate` (`arquivo/modulos/zylos-personalities/plan_first_gate.rs`)
 - Bloquear envio de dados sensíveis para fora → use `crates/zylos-egress` ou `crates/zylos-agent-shield`
 - Regra que vira ação externa (deploy, pagamento) exigindo aprovação → veja `crates/zylos-approval`
 - Classificar risco de comando de shell → use `crates/zylos-risco-comando`
 
 ## 8. Componentes
-- `crates/zylos-personalities/src/guardrails.rs` — `GuardrailRule`, `GuardrailAction`, `GuardrailEnforcer`
+- `arquivo/modulos/zylos-personalities/guardrails.rs` — `GuardrailRule`, `GuardrailAction`, `GuardrailEnforcer`
 - `crates/zylos-personalities/src/roles.rs` — os 8 `EmployeeRole` que as regras podem mirar
 - `crates/zylos-personalities/src/routine_catalog.rs` — catálogo de rotinas referenciadas pelos padrões das regras
 - `crates/zylos-personalities/src/lib.rs` — carrega o módulo `guardrails`
@@ -140,13 +140,13 @@ titulo: Atualização de regras de guardrail
 documento: playbooks/pop-guardrail-rule-update.md
 passos:
 - descrever a regra desejada
-- editar crates/zylos-personalities/src/guardrails.rs (with_defaults)
+- editar arquivo/modulos/zylos-personalities/guardrails.rs (with_defaults)
 - rodar cargo test -p zylos-personalities
 - rodar cargo build --release
 - rodar scripts/zylos-stop.sh e scripts/zylos-start.sh
 - conferir GET /api/v1/health
 rollback:
-- git checkout -- crates/zylos-personalities/src/guardrails.rs
+- git checkout -- arquivo/modulos/zylos-personalities/guardrails.rs
 - recompilar e reiniciar
 - reconferir GET /api/v1/health
 ```
