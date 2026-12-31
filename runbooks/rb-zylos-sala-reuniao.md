@@ -82,11 +82,11 @@ O código não oferece um comando de terminal para criar sala, convite ou agenda
 | `ZYLOS_SALA_ATA_BOT` | Bot que escreve a ata. |
 | `ZYLOS_SALA_AGENTE_BOT` | Bot que responde por voz. |
 | `ZYLOS_SALA_AGENTE_NOME` | Nome pelo qual o agente é chamado. Padrão `zylos`. |
-| `ZYLOS_FALA_URL` | Endereço da API de voz. Sem ele, fala a voz do próprio zylos, se baixada com `zylos voz baixar`. O painel só usa este endereço se for desta máquina. |
+| `ZYLOS_FALA_URL` | Endereço da API de voz. Sem ele, fala a voz escolhida para o bot nas Preferências (F49.21), se baixada ali ou com `zylos voz baixar`; se não, outra que já esteja baixada. O painel só usa este endereço se for desta máquina. |
 | `ZYLOS_FALA_MODELO` | Modelo de voz. Padrão `tts-1`. |
-| `ZYLOS_FALA_VOZ` | Voz usada. Padrão `alloy`. |
+| `ZYLOS_FALA_VOZ` | Voz pedida a `ZYLOS_FALA_URL`, a mesma para todos os bots. Padrão `alloy`. |
 | `ZYLOS_FALA_CHAVE` | Chave da API de voz. |
-| `ZYLOS_ESPEAK` | Programa `espeak-ng` que dá a pronúncia à voz do zylos. Padrão: o instalado no Windows ou o do PATH. |
+| `ZYLOS_ESPEAK` | Programa `espeak-ng` que dá a pronúncia às vozes Faber, Grace e Thiago. Padrão: o instalado no Windows ou o do PATH. |
 | `ZYLOS_SALA_CONTROLE` | Com `1`, liga o controle remoto. |
 | `ZYLOS_SALA_GUARDA_DIAS` | Prazo de guarda em dias, de 1 a 3650. |
 | `ZYLOS_SALA_PRECO_BANDA_GB` | Preço por GB de banda. |
@@ -179,9 +179,10 @@ Também entram transcrição por minuto, GPU por hora, gravação por GB por mê
 | 49.18 | Sala cifrada de ponta a ponta: o servidor repassa sem conseguir ver nem ouvir | `crates/zylos-sala-cripto/src/sframe.rs`, `crates/zylos-sala-cripto/src/grupo.rs`, `apps/zylos-gateway/src/sala_api.rs`, `apps/zylos-cockpit/src/components/sala_cifra.rs` |
 | 49.19 | Rosto do agente, com a boca no ritmo da voz | `apps/zylos-cockpit/src/components/sala_rosto.rs`, `apps/zylos-cockpit/src/components/sala.rs` |
 | 49.20 | Um robô para cada bot, com forma e cor que se troca | `crates/zylos-contrato/src/robo.rs`, `apps/zylos-gateway/src/robos.rs`, `apps/zylos-cockpit/src/components/robo.rs`, `apps/zylos-cockpit/src/components/robos_painel.rs` |
+| 49.21 | Uma voz para cada bot, com amostra e download na tela | `crates/zylos-contrato/src/voz.rs`, `crates/zylos-rag/src/voz/locutor.rs`, `apps/zylos-gateway/src/vozes.rs`, `apps/zylos-gateway/src/voz_api.rs`, `apps/zylos-cockpit/src/components/voz_do_bot.rs` |
 | 61.14 | Link de visitante: mostrar uma execução a alguém sem conta, só leitura, que expira | `apps/zylos-gateway/src/execucoes_api.rs` |
 | 78.10 | Laboratório de internet ruim: sala de reunião e celular testados em redes simuladas | `crates/zylos-live-comm/src/salas.rs`, `apps/zylos-cockpit/src/components/sala.rs`, `tests/zylos-rede-ruim` |
 
 Itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real.
-Os itens 🟡 são 49.6, 49.7, 49.8, 49.9, 49.10, 49.11, 49.12, 49.13, 49.14, 49.15, 49.16, 49.18, 49.19 e 49.20.
+Os itens 🟡 são 49.6, 49.7, 49.8, 49.9, 49.10, 49.11, 49.12, 49.13, 49.14, 49.15, 49.16, 49.18, 49.19, 49.20 e 49.21.
 Os itens ✅ são 49.1, 49.3, 49.4, 49.5, 61.14 e 78.10.

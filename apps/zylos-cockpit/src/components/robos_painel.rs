@@ -1,4 +1,4 @@
-//! F49.20: escolher a forma e a cor do robô de cada bot.
+//! F49.20: escolher a forma e a cor do robô de cada bot, e a voz dele (F49.21).
 //!
 //! Fica nas Preferências e grava na hora (`PUT /api/v1/bots/:nome/robo`); a barra lateral e a
 //! conversa trocam o desenho em seguida.
@@ -10,6 +10,7 @@ use zylos_contrato::robo::{Robo, CORES, FORMAS};
 
 use super::chat_panel::{fetch_bots, BotEntry};
 use super::robo::{avisar_troca, DesenhoDoRobo};
+use super::voz_do_bot::VozDoBot;
 
 /// Lista dos bots e, embaixo, as formas e as cores para o escolhido.
 #[component]
@@ -81,6 +82,14 @@ pub fn RobosDosBots() -> impl IntoView {
             }
         };
         let ingles = crate::i18n::ingles();
+        // Guarda a voz nova na lista sem redesenhar o editor.
+        let trocou_voz = Callback::new(move |voz: String| {
+            bots.update_untracked(|l| {
+                if let Some(b) = l.iter_mut().flatten().flatten().nth(atual) {
+                    b.voz = voz;
+                }
+            });
+        });
         view! {
             <div class="robos-fila" role="group" aria-label=crate::t!("Bots", "Bots")>
                 {lista.iter().enumerate().map(|(i, b)| view! {
@@ -108,14 +117,15 @@ pub fn RobosDosBots() -> impl IntoView {
                 on:click={let nome = bot.name.clone(); move |_| gravar(nome.clone(), None)}>
                 {crate::t!("Voltar ao robô automático", "Back to the automatic robot")}
             </button>
+            <VozDoBot nome=bot.name.clone() mostrado=bot.display_name.clone() voz=bot.voz.clone() trocou=trocou_voz />
         }
     };
 
     view! {
         <div class="robos-painel" data-teste="robos-dos-bots">
             <p>{crate::t!(
-                "Cada bot já tem o seu robô. Escolha um bot e troque a forma e a cor dele.",
-                "Each bot already has its robot. Pick a bot and change its shape and color."
+                "Cada bot já tem o seu robô. Escolha um bot e troque a forma, a cor e a voz dele.",
+                "Each bot already has its robot. Pick a bot and change its shape, color and voice."
             )}</p>
             {move || erro.get().map(|e| view! { <p class="error-banner" role="alert">{e}</p> })}
             {move || match bots.get() {

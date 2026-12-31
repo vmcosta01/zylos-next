@@ -95,6 +95,7 @@ pub mod tokens_panel;
 pub mod versoes;
 pub mod visao_diff;
 pub mod visitante;
+pub mod voz_do_bot;
 pub use agents_panel::AgentsPanel;
 pub mod assimilador_panel;
 pub mod comandos_contexto;

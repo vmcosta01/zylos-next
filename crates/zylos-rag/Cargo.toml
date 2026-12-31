@@ -29,11 +29,21 @@ rust-stemmers = "1.2"
 # Modelo local (F22): ONNX em Rust puro (sem DLL do ONNX Runtime) e o tokenizador da Hugging Face.
 tract-onnx = { version = "0.23", optional = true }
 tokenizers = { version = "0.23", default-features = false, features = ["onig"], optional = true }
+# As vozes dos bots. O `ort` abre a biblioteca do ONNX Runtime que a pessoa baixa: nada dela vem
+# na compilação. A versão é a que o `loudkit` pede.
+zylos-contrato = { workspace = true, optional = true }
+ort = { version = "=2.0.0-rc.13", default-features = false, features = ["load-dynamic", "ndarray", "api-27", "std"], optional = true }
+loudkit = { version = "0.2.0", default-features = false, optional = true }
+# Não está no crates.io. A versão é a v1.2.0, presa pelo commit.
+pokka-core = { git = "https://github.com/bgub/pokka", rev = "0b9e0c77776c071e608eb56df92588c1d5aa7214", default-features = false, features = ["parallel"], optional = true }
+tar = { version = "0.4", default-features = false, optional = true }
 
 [features]
 default = ["local"]
 # Embeddings locais (multilingual-e5-large ou -small) e o reordenador (ONNX).
 local = ["dep:tract-onnx", "dep:tokenizers", "zylos-tokens/tokenizador"]
+# As outras seis vozes dos bots (a Faber vem em `local`).
+vozes = ["local", "dep:zylos-contrato", "dep:ort", "dep:loudkit", "dep:pokka-core", "dep:tar"]
 
 [dev-dependencies]
 tempfile = { workspace = true }
