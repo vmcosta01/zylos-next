@@ -58,7 +58,13 @@ struct Opcoes {
     placa_max_mb: Option<usize>,
     /// Especialistas mais usados (pelo perfil) fixos na placa, em MB (0: não).
     placa_especialistas_mb: usize,
+    /// Temperatura em que o vigia pausa a placa (volta 10 graus abaixo).
+    placa_teto_graus: f32,
     cortar: Option<(usize, usize)>,
+    /// Menos especialistas quando o roteador está seguro: `(k_min, massa)`.
+    confianca: Option<(usize, f32)>,
+    /// Desliga a pré-busca dos especialistas (só para medir o ganho dela).
+    sem_prebusca: bool,
     rascunho: usize,
     /// Conversas atendidas ao mesmo tempo.
     juntas: usize,
@@ -86,7 +92,10 @@ fn ler_opcoes() -> Result<Opcoes, String> {
         placa_folga_mb: 512,
         placa_max_mb: None,
         placa_especialistas_mb: 0,
+        placa_teto_graus: 85.0,
         cortar: None,
+        confianca: None,
+        sem_prebusca: false,
         rascunho: 0,
         juntas: 4,
         limites: Limites::default(),
@@ -123,11 +132,35 @@ fn ler_opcoes() -> Result<Opcoes, String> {
             "--max-ler" => o.limites.max_ler = numero(valor()?)?,
             "--conta-exata" => o.conta_exata = true,
             "--placa" => o.placa = true,
+            "--sem-prebusca" => o.sem_prebusca = true,
             "--placa-folga-mb" => o.placa_folga_mb = numero(valor()?)?,
             "--placa-max-mb" => o.placa_max_mb = Some(numero(valor()?)?),
             "--placa-especialistas-mb" => o.placa_especialistas_mb = numero(valor()?)?,
+            "--placa-teto-graus" => {
+                let v = valor()?;
+                o.placa_teto_graus = v
+                    .parse::<f32>()
+                    .ok()
+                    .filter(|g| (40.0..=95.0).contains(g))
+                    .ok_or_else(|| format!("--placa-teto-graus: {v} fora de 40 a 95"))?;
+            }
             "--juntas" => o.juntas = numero(valor()?)?,
             "--rascunho" => o.rascunho = numero(valor()?)?,
+            "--especialistas-confianca" => {
+                let v = valor()?;
+                let erro = || {
+                    format!("--especialistas-confianca espera k_min,massa (ex.: 4,0.9) e veio {v}")
+                };
+                let (a, b) = v.split_once(',').ok_or_else(erro)?;
+                let k_min = a.trim().parse::<usize>().map_err(|_| erro())?;
+                let massa = b
+                    .trim()
+                    .parse::<f32>()
+                    .ok()
+                    .filter(|m| *m > 0.0 && *m <= 1.0)
+                    .ok_or_else(erro)?;
+                o.confianca = Some((k_min.max(1), massa));
+            }
             "--cortar-especialistas" => {
                 let v = valor()?;
                 let (a, b) = v
@@ -164,12 +197,49 @@ fn instalar_placa(_folga_mb: usize, _max_mb: Option<usize>) -> Result<String, St
     Err("--placa pede o motor compilado com --features cuda".into())
 }
 
+/// Liga o vigia da placa (68.10): quente demais, energia alta ou sem leitura,
+/// as contas vão para a CPU até ela esfriar; sem memória livre (outro
+/// programa precisou), a placa é solta até reiniciar.
+fn vigiar_placa(teto_graus: f32) -> Result<zylos_motor::vigia::Vigia, String> {
+    use zylos_motor::vigia::{Acao, NvidiaSmi, Regras, Vigia};
+    let regras = Regras {
+        teto_graus,
+        volta_graus: teto_graus - 10.0,
+        ..Regras::default()
+    };
+    let agir = |acao: &Acao| match acao {
+        Acao::Pausar(motivo) => {
+            zylos_motor::acelerador::pausar_placa();
+            eprintln!("placa pausada, contas na CPU: {motivo}");
+        }
+        Acao::Retomar => {
+            zylos_motor::acelerador::retomar_placa();
+            eprintln!("placa de volta");
+        }
+        Acao::Soltar(motivo) => {
+            zylos_motor::acelerador::soltar_placa();
+            eprintln!("placa solta até reiniciar: {motivo}");
+        }
+        Acao::Nada => {}
+    };
+    Vigia::iniciar(
+        Box::new(NvidiaSmi::novo()),
+        regras,
+        std::time::Duration::from_secs(2),
+        Box::new(agir),
+    )
+    .map_err(|e| format!("vigia da placa: {e}"))
+}
+
 fn rodar(o: Opcoes) -> Result<(), String> {
     // Conta direto nos pesos quantizados, como o llama.cpp; --conta-exata
     // volta ao caminho do gabarito (mais lento, igual bit a bit).
     zylos_motor::conta_rapida::ligar(!o.conta_exata);
     // Corte sem treino de especialistas (desligado por padrão; muda respostas).
     zylos_motor::moe::cortar_especialistas_em(o.cortar);
+    // Menos especialistas quando o roteador está seguro (desligado por padrão).
+    zylos_motor::moe::especialistas_por_confianca_em(o.confianca);
+    zylos_motor::moe::prebusca_em(!o.sem_prebusca);
     let mut leitor = Leitor::novo(BufReader::new(
         File::open(&o.modelo).map_err(|e| format!("abrir o modelo: {e}"))?,
     ))
@@ -191,6 +261,12 @@ fn rodar(o: Opcoes) -> Result<(), String> {
             Err(e) => eprintln!("sem arquivo mapeado ({e}); as matrizes vão para a RAM"),
         }
     }
+    // Fica vivo até o servidor fechar: lê a placa a cada 2 s.
+    let _vigia = if o.placa {
+        Some(vigiar_placa(o.placa_teto_graus)?)
+    } else {
+        None
+    };
     let modelo = montar_no_disco(&mut leitor, &config, Arc::clone(&arquivo))
         .map_err(|e| format!("montar o modelo: {e:?}"))?;
     // Rascunho MTP (desligado por padrão): a camada extra do modelo propõe as
@@ -295,7 +371,7 @@ fn main() -> ExitCode {
     match ler_opcoes().and_then(rodar) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) if e.is_empty() => {
-            eprintln!("uso: zylos-motor-servidor --modelo <arquivo.gguf> [--tabela-ple <arquivo>] [--porta 8090] [--cache-mb auto] [--folga-mb 5120] [--perfil <arquivo>] [--aquecer 32] [--max-gerar 4096] [--max-ler 32768] [--comecos-mb 1024] [--conversas <pasta>] [--conversas-gb 20] [--gravar-por-dia-gb 10] [--nucleos <n>] [--conta-exata] [--placa] [--placa-folga-mb 512] [--placa-max-mb <n>] [--placa-especialistas-mb <n>] [--cortar-especialistas 4,16] [--rascunho 3] [--juntas 4]");
+            eprintln!("uso: zylos-motor-servidor --modelo <arquivo.gguf> [--tabela-ple <arquivo>] [--porta 8090] [--cache-mb auto] [--folga-mb 5120] [--perfil <arquivo>] [--aquecer 32] [--max-gerar 4096] [--max-ler 32768] [--comecos-mb 1024] [--conversas <pasta>] [--conversas-gb 20] [--gravar-por-dia-gb 10] [--nucleos <n>] [--conta-exata] [--placa] [--placa-folga-mb 512] [--placa-max-mb <n>] [--placa-especialistas-mb <n>] [--placa-teto-graus 85] [--cortar-especialistas 4,16] [--especialistas-confianca 4,0.9] [--sem-prebusca] [--rascunho 3] [--juntas 4]");
             ExitCode::SUCCESS
         }
         Err(e) => {

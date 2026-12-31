@@ -4,9 +4,10 @@
 //! ```text
 //! cargo run --release -p zylos-motor --example medir_real -- \
 //!     --modelo <arquivo.gguf> --tabela-ple <arquivo.gguf> --texto <arquivo.txt> \
-//!     [--ler 256] [--escrever 32] [--cache-mb 2048] [--folga-mb <n>] [--nucleos <n>] [--perfil <arquivo>] [--traco <arquivo>] [--k1 4 --k2 16]
+//!     [--ler 256] [--bloco 256] [--escrever 32] [--cache-mb 2048] [--folga-mb <n>] [--nucleos <n>] [--perfil <arquivo>] [--traco <arquivo>] [--k1 4 --k2 16]
 //! ```
 //!
+//! `--bloco` diz quantas palavras passam juntas pelas camadas na leitura (1: uma por vez).
 //! `--folga-mb` liga o cache automático, que deixa essa memória livre, no lugar de
 //! `--cache-mb`. `--perfil` usa e depois atualiza o perfil dos especialistas mais usados. `--traco` grava,
 //! por bloco lido ou palavra escrita, os especialistas pedidos (`camada:especialista`).
@@ -119,12 +120,14 @@ fn rodar() -> Result<(), String> {
     let mut e = EstadoMotor::novo(&m);
     let op = Opcoes {
         tarefas: nucleos,
-        ..Opcoes::default()
+        bloco: numero("--bloco", Opcoes::default().bloco)?,
     };
+    // As partes são iguais com qualquer `--bloco`: só muda o que passa junto pelas camadas.
+    let parte = Opcoes::default().bloco;
     let inicio = Instant::now();
     let mut logits = Vec::new();
-    for (i, bloco) in tokens.chunks(op.bloco).enumerate() {
-        let base = i * op.bloco;
+    for (i, bloco) in tokens.chunks(parte).enumerate() {
+        let base = i * parte;
         let embs = (base..base + bloco.len())
             .map(|pos| ple.entrada(&tokens, pos))
             .collect::<Result<Vec<_>, _>>()

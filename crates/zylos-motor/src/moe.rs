@@ -40,6 +40,87 @@ pub fn cortar_especialistas() -> Option<(usize, usize)> {
     (k1 > 0).then_some((k1, k2))
 }
 
+/// Menos especialistas quando o roteador está seguro (68.7, ideia do MoBiLE,
+/// arXiv 2510.12357): `(k_min, massa)` empacotados; 0 = desligado.
+static CONFIANCA: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Liga, para o processo inteiro, a escolha de quantos especialistas usar
+/// palavra a palavra: dos `k` do modelo, usa só os primeiros que somam
+/// `massa` (de 0 a 1) do peso dos `k`, e nunca menos de `k_min`. Os pesos
+/// continuam divididos pela soma dos `k`. Como a pré-busca usa a mesma
+/// escolha, ela também pede menos ao disco quando o roteador está seguro.
+/// Muda as respostas: vem desligado. O [`cortar_especialistas_em`], se
+/// ligado, vale no lugar deste. `None` desliga.
+pub fn especialistas_por_confianca_em(opcao: Option<(usize, f32)>) {
+    let v = opcao
+        .filter(|&(k_min, massa)| k_min > 0 && massa > 0.0 && massa <= 1.0)
+        .map_or(0, |(k_min, massa)| {
+            ((k_min.min(u32::MAX as usize) as u64) << 32) | u64::from(massa.to_bits())
+        });
+    CONFIANCA.store(v, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// A escolha por confiança ligada agora, se houver.
+pub fn especialistas_por_confianca() -> Option<(usize, f32)> {
+    let v = CONFIANCA.load(std::sync::atomic::Ordering::Relaxed);
+    let k_min = (v >> 32) as usize;
+    (k_min > 0).then(|| (k_min, f32::from_bits((v & 0xFFFF_FFFF) as u32)))
+}
+
+/// Quantos dos primeiros (em ordem de peso) usar: o menor número, entre
+/// `k_min` e `k`, cujos pesos somam ao menos `massa` da soma dos `k`.
+fn quantos_pela_confianca(probs_ordenadas: &[f32], k: usize, k_min: usize, massa: f32) -> usize {
+    let k = k.min(probs_ordenadas.len());
+    let alvo = massa * probs_ordenadas[..k].iter().sum::<f32>();
+    let mut soma = 0.0f32;
+    for (i, &p) in probs_ordenadas[..k].iter().enumerate() {
+        soma += p;
+        if i + 1 >= k_min && soma >= alvo {
+            return i + 1;
+        }
+    }
+    k
+}
+
+/// Pré-busca desligada (para medir quanto ela ganha, 68.6).
+static SEM_PREBUSCA: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Liga ou desliga, para o processo inteiro, a pré-busca dos especialistas
+/// da camada seguinte. Não muda resultado, só o tempo; vem ligada.
+pub fn prebusca_em(ligada: bool) {
+    SEM_PREBUSCA.store(!ligada, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Palavras e especialistas roteados usados desde o último zerar (só nas
+/// contas de verdade, não na pré-busca), para medir a média por palavra.
+static PALAVRAS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static USADOS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// Palpites da pré-busca (68.6) conferidos e quantos deles foram escolhidos.
+static PREVISTOS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static PREVISTOS_CERTOS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// `(palavras, especialistas)` usados nas contas desde o último
+/// [`zerar_contagem_de_especialistas`], somando todas as camadas.
+pub fn contagem_de_especialistas() -> (u64, u64) {
+    use std::sync::atomic::Ordering::Relaxed;
+    (PALAVRAS.load(Relaxed), USADOS.load(Relaxed))
+}
+
+/// `(previstos, certos)` da pré-busca: dos especialistas que ela adivinhou
+/// para a camada seguinte, quantos o roteador escolheu de fato.
+pub fn acerto_da_prebusca() -> (u64, u64) {
+    use std::sync::atomic::Ordering::Relaxed;
+    (PREVISTOS.load(Relaxed), PREVISTOS_CERTOS.load(Relaxed))
+}
+
+/// Zera [`contagem_de_especialistas`] e [`acerto_da_prebusca`].
+pub fn zerar_contagem_de_especialistas() {
+    use std::sync::atomic::Ordering::Relaxed;
+    for c in [&PALAVRAS, &USADOS, &PREVISTOS, &PREVISTOS_CERTOS] {
+        c.store(0, Relaxed);
+    }
+}
+
 /// Especialista SwiGLU; as matrizes podem estar em Q4_K ou no bloco em
 /// que vieram do GGUF (por exemplo IQ4_XS na porta e Q4_K no baixo).
 ///
@@ -220,6 +301,8 @@ pub struct CamadaMoeQ4k {
     portao: Vec<f32>,
     dim: usize,
     na_placa: Arc<std::sync::RwLock<Option<Arc<dyn EspecialistasNaPlaca>>>>,
+    /// Último palpite da pré-busca para esta camada, conferido na conta.
+    palpite: std::sync::Mutex<Vec<usize>>,
 }
 
 impl std::fmt::Debug for CamadaMoeQ4k {
@@ -243,6 +326,7 @@ impl Clone for CamadaMoeQ4k {
             portao: self.portao.clone(),
             dim: self.dim,
             na_placa: Arc::clone(&self.na_placa),
+            palpite: std::sync::Mutex::default(),
         }
     }
 }
@@ -342,6 +426,7 @@ impl CamadaMoeQ4k {
             portao,
             dim,
             na_placa: Arc::default(),
+            palpite: std::sync::Mutex::default(),
         })
     }
 
@@ -378,9 +463,10 @@ impl CamadaMoeQ4k {
         for p in &mut probs {
             *p /= soma;
         }
-        let (k, k_soma) = match cortar_especialistas() {
-            Some((k1, k2)) if k1 < self.k => (k1, k2.max(k1).min(n)),
-            _ => (self.k, self.k),
+        let corte = cortar_especialistas().filter(|&(k1, _)| k1 < self.k);
+        let (mut k, k_soma) = match corte {
+            Some((k1, k2)) => (k1, k2.max(k1).min(n)),
+            None => (self.k, self.k),
         };
         // Basta ordenar os primeiros: ninguém olha o resto.
         let mut ordem: Vec<usize> = (0..n).collect();
@@ -389,6 +475,10 @@ impl CamadaMoeQ4k {
             ordem.select_nth_unstable_by(k_soma, antes);
         }
         ordem[..k_soma].sort_unstable_by(antes);
+        if let (None, Some((k_min, massa))) = (corte, especialistas_por_confianca()) {
+            let ordenadas: Vec<f32> = ordem[..k_soma].iter().map(|&i| probs[i]).collect();
+            k = quantos_pela_confianca(&ordenadas, k_soma, k_min, massa);
+        }
         let escolhidos = &ordem[..k];
         let soma_escolhidos: f32 = ordem[..k_soma].iter().map(|&i| probs[i]).sum();
         let denominador = soma_escolhidos.max(2f32.powi(-14));
@@ -408,7 +498,15 @@ impl CamadaMoeQ4k {
     /// camada anterior, como o RouterLookahead do Tundra) e pede à fonte que
     /// os leia antes. Não muda nenhum resultado: só o que já está no cache.
     pub fn adiantar(&self, x: &[f32], tarefas: usize) -> Result<(), ErroPassada> {
+        if SEM_PREBUSCA.load(std::sync::atomic::Ordering::Relaxed) {
+            return Ok(());
+        }
         let escolhidos = self.escolher_com(x, tarefas)?;
+        *self
+            .palpite
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            escolhidos.iter().map(|&(i, _)| i).collect();
         let placa = self.placa();
         let na_placa = |i: usize| placa.as_ref().is_some_and(|p| p.tem(i));
         let indices: Vec<usize> = escolhidos
@@ -433,6 +531,7 @@ impl CamadaMoeQ4k {
             });
         }
         let escolhidos = self.escolher(x)?;
+        self.contar_escolha(&escolhidos);
         // Os escolhidos que moram na placa vão para ela numa thread, enquanto
         // a CPU faz o compartilhado e os outros. Se a placa falhar, a CPU
         // refaz os dela na ordem de `escolher` (a resposta nunca cai). Sem
@@ -535,8 +634,40 @@ impl CamadaMoeQ4k {
         Ok((compartilhado, parciais))
     }
 
-    /// A peça desta camada na placa, se houver.
+    /// Soma uma palavra à [`contagem_de_especialistas`] e confere o palpite da
+    /// pré-busca, se houver um (ele vale só para a primeira palavra que chega).
+    fn contar_escolha(&self, escolhidos: &[(usize, f32)]) {
+        use std::sync::atomic::Ordering::Relaxed;
+        PALAVRAS.fetch_add(1, Relaxed);
+        USADOS.fetch_add(escolhidos.len() as u64, Relaxed);
+        let palpite = std::mem::take(
+            &mut *self
+                .palpite
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
+        if !palpite.is_empty() {
+            let certos = palpite
+                .iter()
+                .filter(|i| escolhidos.iter().any(|(e, _)| e == *i))
+                .count();
+            PREVISTOS.fetch_add(palpite.len() as u64, Relaxed);
+            PREVISTOS_CERTOS.fetch_add(certos as u64, Relaxed);
+        }
+    }
+
+    /// A peça desta camada na placa, se houver. Com a placa pausada, nenhuma;
+    /// com a placa solta, a peça é largada aqui, para a memória dela voltar.
     fn placa(&self) -> Option<Arc<dyn EspecialistasNaPlaca>> {
+        if !crate::acelerador::placa_em_uso() {
+            if crate::acelerador::placa_solta() {
+                self.na_placa
+                    .write()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .take();
+            }
+            return None;
+        }
         self.na_placa
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -609,6 +740,9 @@ impl CamadaMoeQ4k {
             let escolher = |x: &&[f32]| self.escolher_com(x, na_conta);
             parte.iter().map(escolher).collect()
         })?;
+        for escolhidos in &escolhas {
+            self.contar_escolha(escolhidos);
+        }
         let placa = self.placa().filter(|_| na_fila || xs.len() == 1);
         let mora_na_placa = |i: usize| placa.as_ref().is_some_and(|p| p.tem(i));
         if let Some(p) = &placa {
@@ -957,6 +1091,7 @@ mod testes {
             // O clone compartilha a peça da placa: esta camada começa sem nenhuma.
             let com_placa = CamadaMoeQ4k {
                 na_placa: Arc::default(),
+                palpite: std::sync::Mutex::default(),
                 ..com_placa
             };
             let falsa = Arc::new(PlacaFalsa {
@@ -1017,6 +1152,7 @@ mod testes {
             for (n, tarefas, usa) in [(1, 1, true), (1, 4, true), (3, 4, true), (8, 4, false)] {
                 let com_placa = CamadaMoeQ4k {
                     na_placa: Arc::default(),
+                    palpite: std::sync::Mutex::default(),
                     ..sem_placa.clone()
                 };
                 let falsa = Arc::new(PlacaFalsa {
@@ -1134,6 +1270,22 @@ mod testes {
         assert!(motor.aplicar_lote(&[]).unwrap().is_empty());
         let curto = vec![0.0f32; DIM - 1];
         assert!(motor.aplicar_lote(&[refs[0], &curto]).is_err());
+    }
+
+    #[test]
+    fn quantos_pela_confianca_respeita_massa_e_minimo() {
+        let iguais = [0.125f32; 8];
+        assert_eq!(quantos_pela_confianca(&iguais, 8, 1, 1.0), 8);
+        assert_eq!(quantos_pela_confianca(&iguais, 8, 1, 0.5), 4);
+        let segura = [0.9f32, 0.05, 0.03, 0.02];
+        assert_eq!(quantos_pela_confianca(&segura, 4, 1, 0.9), 1);
+        assert_eq!(quantos_pela_confianca(&segura, 4, 2, 0.9), 2);
+        assert_eq!(quantos_pela_confianca(&segura, 4, 1, 0.99), 4);
+        assert_eq!(
+            quantos_pela_confianca(&segura, 4, 9, 0.5),
+            4,
+            "k_min acima de k"
+        );
     }
 
     /// Fonte com metade dos especialistas "prontos", que anota a ordem dos

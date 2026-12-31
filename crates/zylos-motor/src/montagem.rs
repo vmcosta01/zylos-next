@@ -486,6 +486,19 @@ fn montar_moe<R: std::io::Read + std::io::Seek>(
     )?)
 }
 
+/// Onde estão, no arquivo, as três matrizes de cada especialista roteado da
+/// camada `camada` (`blk.{camada}.`), sem ler os pesos. Serve para copiar os
+/// especialistas do GGUF para outro arquivo (o armário, 68.4).
+pub fn locais_dos_especialistas<R: std::io::Read + std::io::Seek>(
+    l: &mut Leitor<R>,
+    c: &ConfigQwen4,
+    camada: usize,
+) -> Result<Vec<LocalEspecialista>, ErroCarregar> {
+    let p = format!("blk.{camada}.");
+    let fusos = l.tem(&format!("{p}ffn_gate_up_exps.weight"));
+    locais_especialistas(l, &p, c, fusos)
+}
+
 /// Onde estão, no arquivo, as três matrizes de cada especialista roteado.
 /// Mesmo recorte de linhas de [`montar_especialistas_fusos`] e
 /// [`montar_especialistas_separados`], sem ler os pesos.

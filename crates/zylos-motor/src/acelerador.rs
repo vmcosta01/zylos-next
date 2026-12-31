@@ -330,6 +330,45 @@ impl Registro {
 
 static REGISTRO: std::sync::RwLock<Option<Registro>> = std::sync::RwLock::new(None);
 
+/// Placa pausada pelo vigia (quente demais, energia alta ou sem leitura):
+/// as contas seguem na CPU, mas os pesos continuam lá para a volta.
+static PAUSADA: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Placa solta de vez (pedido de quem usa o PC ou falta de memória nela):
+/// só volta reiniciando o motor.
+static SOLTA: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// `true` enquanto o motor pode mandar contas para a placa.
+pub fn placa_em_uso() -> bool {
+    !PAUSADA.load(Ordering::Acquire) && !SOLTA.load(Ordering::Acquire)
+}
+
+/// `true` depois de [`soltar_placa`].
+pub fn placa_solta() -> bool {
+    SOLTA.load(Ordering::Acquire)
+}
+
+/// Para de mandar contas para a placa, sem soltar a memória dela. As contas
+/// em andamento terminam; as próximas vão para a CPU, que traz de volta para
+/// a RAM o estado das conversas que morava na placa antes de usá-lo.
+pub fn pausar_placa() {
+    PAUSADA.store(true, Ordering::Release);
+}
+
+/// Volta a usar a placa depois de [`pausar_placa`]. Não faz nada depois de
+/// [`soltar_placa`].
+pub fn retomar_placa() {
+    PAUSADA.store(false, Ordering::Release);
+}
+
+/// Solta a placa até reiniciar: pausa, esquece as matrizes do registro e, a
+/// partir daí, cada peça que ainda estiver presa a uma camada ou conversa é
+/// solta no próximo uso (a memória da placa volta quando a última sair).
+pub fn soltar_placa() {
+    SOLTA.store(true, Ordering::Release);
+    PAUSADA.store(true, Ordering::Release);
+    desinstalar();
+}
+
 fn ler_registro() -> std::sync::RwLockReadGuard<'static, Option<Registro>> {
     REGISTRO
         .read()
@@ -343,9 +382,13 @@ fn escrever_registro() -> std::sync::RwLockWriteGuard<'static, Option<Registro>>
 }
 
 /// Passa a usar `placa` para as matrizes oferecidas depois. Troca a placa
-/// anterior, se houver, e esquece as matrizes dela.
+/// anterior, se houver, e esquece as matrizes dela. Também desfaz
+/// [`pausar_placa`] e [`soltar_placa`]: só a partida do motor e os testes
+/// instalam.
 pub fn instalar(placa: Arc<dyn Placa>, plano: Plano) -> Result<(), ErroPlaca> {
     let (livre, _) = placa.memoria()?;
+    SOLTA.store(false, Ordering::Release);
+    PAUSADA.store(false, Ordering::Release);
     *escrever_registro() = Some(Registro {
         placa,
         plano,
@@ -601,6 +644,9 @@ pub fn hc_na_placa(p: &crate::hiperconexoes::PesosHcMotor) -> Option<Arc<dyn HcN
     let crate::linear::Linear::Blocos(m) = &p.down else {
         return None;
     };
+    if !placa_em_uso() {
+        return None;
+    }
     let guarda = ler_registro();
     guarda.as_ref()?.hcs.get(&m.id()).cloned()
 }
@@ -610,6 +656,9 @@ pub fn matriz_na_placa(l: &crate::linear::Linear) -> Option<Arc<dyn MatrizNaPlac
     let crate::linear::Linear::Blocos(m) = l else {
         return None;
     };
+    if !placa_em_uso() {
+        return None;
+    }
     let guarda = ler_registro();
     guarda.as_ref()?.matrizes.get(&m.id()).cloned()
 }
@@ -619,6 +668,9 @@ pub fn gdn_na_placa(p: &crate::gdn::PesosGdnMotor) -> Option<Arc<dyn GdnNaPlaca>
     let crate::linear::Linear::Blocos(m) = &p.w_qkv else {
         return None;
     };
+    if !placa_em_uso() {
+        return None;
+    }
     let guarda = ler_registro();
     guarda.as_ref()?.gdns.get(&m.id()).cloned()
 }
@@ -626,15 +678,19 @@ pub fn gdn_na_placa(p: &crate::gdn::PesosGdnMotor) -> Option<Arc<dyn GdnNaPlaca>
 /// `true` quando `m` está na placa (o chamador não precisa dividir a conta
 /// entre núcleos: a placa faz tudo de uma vez).
 pub fn na_placa(m: &MatrizBlocos) -> bool {
-    ler_registro()
-        .as_ref()
-        .is_some_and(|r| r.matrizes.contains_key(&m.id()))
+    placa_em_uso()
+        && ler_registro()
+            .as_ref()
+            .is_some_and(|r| r.matrizes.contains_key(&m.id()))
 }
 
 /// Produto de `m` por cada `x` na placa, quando `m` está lá. `None`: o
 /// chamador segue na CPU. Um erro do driver também devolve `None` (a CPU
 /// refaz a conta), para que uma falha da placa nunca derrube a resposta.
 pub(crate) fn tentar(m: &MatrizBlocos, xs: &[&[f32]]) -> Option<Vec<Vec<f32>>> {
+    if !placa_em_uso() {
+        return None;
+    }
     let na_placa = {
         let guarda = ler_registro();
         Arc::clone(guarda.as_ref()?.matrizes.get(&m.id())?)
@@ -645,6 +701,9 @@ pub(crate) fn tentar(m: &MatrizBlocos, xs: &[&[f32]]) -> Option<Vec<Vec<f32>>> {
 /// Várias matrizes numa ida e volta só, quando todas estão na placa. `None`:
 /// alguma está na CPU, ou o driver falhou (o chamador refaz na CPU).
 pub(crate) fn tentar_juntas(contas: &[(&MatrizBlocos, &[&[f32]])]) -> Option<Vec<Vec<Vec<f32>>>> {
+    if !placa_em_uso() {
+        return None;
+    }
     let (placa, na_placa) = {
         let guarda = ler_registro();
         let r = guarda.as_ref()?;

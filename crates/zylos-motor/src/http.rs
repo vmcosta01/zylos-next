@@ -4,7 +4,7 @@
 //! `POST /esquecer` (`{"user": "...", "conversa": "..."}`, tira da memória o que
 //! foi lido para esse dono e do SSD essa conversa, ou todas as dele),
 //! `POST /descansar` (grava no SSD o que só está na RAM, antes de fechar o
-//! motor), `GET /health` e `GET /v1/models`.
+//! motor), `GET /health`, `GET /v1/models`, `GET /placa` e `POST /placa/soltar`.
 //!
 //! Com `"stream": true`, a resposta sai aos pedaços (`text/event-stream`), no formato da
 //! OpenAI, e fechar a conexão faz o motor parar de escrever.
@@ -139,10 +139,19 @@ fn atender_com(
         )
     };
     match (pedido.metodo.as_str(), pedido.caminho.as_str()) {
-        ("GET", "/health") => (
-            200,
-            json!({ "status": "ok", "ssd": gerador.conversas_no_ssd() }),
-        ),
+        ("GET", "/health") => {
+            let (palavras, usados) = crate::moe::contagem_de_especialistas();
+            let (previstos, certos) = crate::moe::acerto_da_prebusca();
+            (
+                200,
+                json!({
+                    "status": "ok",
+                    "ssd": gerador.conversas_no_ssd(),
+                    "especialistas": { "contas": palavras, "usados": usados },
+                    "prebusca": { "previstos": previstos, "certos": certos },
+                }),
+            )
+        }
         ("GET", "/v1/models" | "/models") => (
             200,
             json!({ "object": "list", "data": [{ "id": limites.nome_modelo, "object": "model" }] }),
@@ -165,6 +174,13 @@ fn atender_com(
             },
             Err(e) => erro(400, format!("JSON: {e}")),
         },
+        ("GET", "/placa") => (200, estado_da_placa()),
+        ("POST", "/placa/soltar") => {
+            // Pedido de quem usa o PC (por exemplo, para um jogo): a placa só
+            // volta reiniciando o motor; as contas seguem na CPU.
+            crate::acelerador::soltar_placa();
+            (200, estado_da_placa())
+        }
         ("POST", "/descansar") => {
             gerador.descansar();
             (
@@ -180,10 +196,23 @@ fn atender_com(
             | "/v1/chat/completions"
             | "/chat/completions"
             | "/esquecer"
+            | "/placa"
+            | "/placa/soltar"
             | "/descansar",
         ) => erro(405, "método não aceito".into()),
         _ => erro(404, format!("rota {}", pedido.caminho)),
     }
+}
+
+/// Se a placa de vídeo está em uso, pausada ou solta, e quanto ocupa.
+fn estado_da_placa() -> Value {
+    let ocupacao = crate::acelerador::ocupacao();
+    json!({
+        "em_uso": crate::acelerador::placa_em_uso() && ocupacao.is_some(),
+        "solta": crate::acelerador::placa_solta(),
+        "instalada": ocupacao.is_some(),
+        "bytes": ocupacao.map_or(0, |o| o.bytes),
+    })
 }
 
 /// Escreve a resposta HTTP com corpo JSON e fecha a conversa.

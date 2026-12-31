@@ -5,8 +5,8 @@
 use std::sync::Arc;
 use zylos_motor::acelerador::{
     desinstalar, espaco_para_especialistas, instalar, na_placa, ocupacao, oferecer,
-    oferecer_especialistas, ErroPlaca, EspecialistasNaPlaca, MatrizNaPlaca, Ocupacao, Placa, Plano,
-    TIPOS_DA_PLACA,
+    oferecer_especialistas, pausar_placa, placa_em_uso, placa_solta, retomar_placa, soltar_placa,
+    ErroPlaca, EspecialistasNaPlaca, MatrizNaPlaca, Ocupacao, Placa, Plano, TIPOS_DA_PLACA,
 };
 use zylos_motor::blocos::{MatrizBlocos, TipoBloco};
 use zylos_motor::linear::{varias, Linear};
@@ -129,6 +129,27 @@ fn registro_sobe_respeita_plano_e_desvia_a_conta() {
     let mistas = varias(&[(&lg, &xs), (&lo, &xs)], 2).unwrap();
     assert_eq!(mistas[1], vec![cpu.clone()]);
     assert_eq!(chamadas.load(Ordering::Relaxed), 6, "só a da placa foi lá");
+
+    // Pausada pelo vigia: a conta vai para a CPU, mas a matriz fica lá.
+    pausar_placa();
+    assert!(!placa_em_uso() && !na_placa(&grande));
+    assert_eq!(grande.matvec(&x).unwrap(), cpu);
+    assert_eq!(varias(&[(&lg, &xs)], 2).unwrap(), vec![vec![cpu.clone()]]);
+    assert_eq!(
+        chamadas.load(Ordering::Relaxed),
+        6,
+        "nada foi à placa pausada"
+    );
+    retomar_placa();
+    assert_eq!(grande.matvec(&x).unwrap(), placa_y);
+    assert_eq!(chamadas.load(Ordering::Relaxed), 7);
+    // Solta: esquece tudo, e retomar não traz de volta.
+    soltar_placa();
+    retomar_placa();
+    assert!(placa_solta() && !placa_em_uso());
+    assert_eq!(ocupacao(), None);
+    assert_eq!(grande.matvec(&x).unwrap(), cpu);
+    assert_eq!(chamadas.load(Ordering::Relaxed), 7);
 
     desinstalar();
     assert!(!na_placa(&grande));
