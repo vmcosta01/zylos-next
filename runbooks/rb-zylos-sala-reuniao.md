@@ -115,6 +115,8 @@ O motor de fala é `crates/zylos-fala`, sobre a cópia do reconhecedor em `crate
 2. Rode `zylos-cli fala estado` para ver se o modelo está pronto e em que pasta.
 3. Trecho em que o motor teve dúvida e todo valor em dinheiro saem com `«?revisar»`: confira no áudio.
 
+Itens da F97: 97.1 (motor de fala, que baixa e confere o modelo e marca o que precisa de revisão), 97.2 (rascunho rápido em `zylos-cli audiencia --rascunho` e `zylos-cli ensinar roteiro --rascunho`; a versão final continua sendo a do whisper), 97.3 (sala de reunião sem serviço de fora quando `ZYLOS_TRANSCRICAO_URL` não está definida) e 97.4 (ditado no chat).
+
 ## 4. Nível Sênior: decisões, limites e riscos
 Convites têm 256 bits. Só o sha256 do token fica guardado.
 O convite do dono vale até 20 usos. Convite de convidado vale até 5 usos.
