@@ -954,8 +954,6 @@ mod testes {
         }
     }
 
-<<<<<<< Updated upstream
-=======
     /// O servidor passa por `aplicar_lote_com`, também com uma palavra só.
     #[test]
     fn lote_pequeno_usa_a_placa_e_bloco_de_leitura_nao() {
@@ -1001,7 +999,6 @@ mod testes {
         }
     }
 
->>>>>>> Stashed changes
     #[test]
     fn aplicar_e_escolher_batem_com_gabarito() {
         let (gabarito, motor) = montar();
