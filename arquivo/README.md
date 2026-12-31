@@ -53,6 +53,30 @@ para a F24.
 | `zylos-sandbox/screen_share.rs` | VNC que rodava `echo` no lugar do servidor | Ver o computador: `zylos-computer-view` |
 | `zylos-sandbox/secure_input.rs` | Digitação de credencial simulada | Segredos: `zylos-vault` e cofre por tenant do gateway |
 
+Arquivados em 2026-12-30, na limpeza das peças soltas (`docs/deriva/pecas-soltas.txt`). Vieram do
+código inicial, e nenhum programa os usava:
+
+| Arquivo | O que era | Onde está a função hoje |
+|---|---|---|
+| `zylos-agent-shield/output_sanitizer.rs` | Limpeza de segredos na saída | `zylos-egress` (`varredura` e `mascara`) |
+| `zylos-agent-shield/resource_limiter.rs` | Limites de CPU, memória e processos | `zylos-sandbox` (`executor_conteiner` e `docker_sandbox`) |
+| `zylos-auth/crdt.rs` e `presence.rs` | Edição a várias mãos e quem está na página | `zylos-gateway::crdt_sync` |
+| `zylos-live-comm/gateway.rs`, `auth.rs`, `openapi.rs` e `rate_limit.rs` | Um segundo gateway, com login por JWT de senha padrão no código, limite de pedidos e descrição da API | `zylos-gateway`, com `zylos-auth` no login; cada rota cara tem o seu teto, sem um limite geral de pedidos |
+| `zylos-live-comm/equivalence_approval.rs` | Aprovação reaproveitada por ação igual | `zylos-approval` (ADR-014) |
+| `zylos-live-comm/sentinel.rs` e `soar_bridge.rs` | Alertas e ponte com o SOAR | `zylos-sentinel` e `zylos-gateway::soar_api` |
+| `zylos-live-comm/task_durability.rs` | Fila de tarefas com posse por prazo (lease) e heartbeat | Retomar execução: `zylos-agente::duravel`. A posse por prazo, para várias réplicas, é a 26.5: ver também o crate `zylos-task-durability` acima |
+| `zylos-memory-system/task_store.rs` | Fila de tarefas em SQLite; nem era compilada | `zylos-agente::duravel` |
+| `zylos-memory-system/auto_improvement.rs` | Laço de melhoria | `zylos-evolucao` |
+| `zylos-memory-system/lancedb_adapter.rs` e `qdrant_adapter.rs` | Bancos de vetores de fora, atrás de opções nunca ligadas | O índice local de `zylos-rag` |
+| `zylos-memory-system/rerank.rs` | Reordenação por pesos fixos, a partir de um resumo da pesquisa | `zylos-rag` reordena com um modelo, sem pesos nem resumo |
+| `zylos-memory-system/session_goal.rs` | Meta da sessão com critérios e provas | `zylos-agente::objetivo` |
+| `zylos-personalities/guardrails.rs` | Regras por papel e recurso | `zylos-agente::governanca` |
+| `zylos-personalities/plan_first_gate.rs` | Plano aprovado antes de agir | `plano.apresentar` e o modo de plano de `zylos-agente` (`modos` e `plano_tarefa`) |
+| `zylos-personalities/rate_limiter.rs` | Limite por papel | `zylos-gateway::cotas` |
+| `zylos-skills/scheduler.rs` | Rotinas por horário ou gatilho, em memória | Os gatilhos do zylos: `zylos-gateway::gatilhos_api` |
+| `zylos-skills/miner.rs` | Mineração de skills nos registros | O minerador de `zylos-evolucao` |
+| `zylos-verification/ground_adapter.rs` | Ponte com o `zylos-proof`, já arquivado | Sem uso |
+
 ## Ficaram no workspace sem dono, reservados
 
 Ver `RESERVADOS` em `examples/tests/arquitetura.rs`: `zylos-mobile` (25.3 e F29).

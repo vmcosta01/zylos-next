@@ -57,7 +57,7 @@ Para UMA pessoa que não programa, com o agente zylos executando os passos:
 2. **Ver o que foi feito durante a violação:** capturas quadro a quadro pela rota `/execucoes/:id/quadros` (e `/execucoes/:id/quadros/:arquivo` para cada imagem).
 3. **Ver o histórico:** `/execucoes/:id/eventos` e a auditoria geral em `/auditoria`.
 4. **Classificar a causa:**
-- **Credencial comprometida:** token do cockpit vazado → trocar `ZYLOS_JWT_SECRET`/`ZYLOS_AUTH_SECRET` e reautenticar (`/auth/login`).
+- **Credencial comprometida:** token do cockpit vazado → trocar `ZYLOS_AUTH_SECRET` e reautenticar (`/auth/login`).
 - **Bug de autorização:** lease concedido sem conferir quem pediu → corrigir `take_control` em `crates/zylos-computer-view/src/session.rs` e virar teste em `crates/zylos-regressao`.
 - **Ação da própria pessoa sem lembrar:** lease sem release → ajustar o hábito; o `expire_leases` já corta no teto de 8 h.
 

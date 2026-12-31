@@ -54,7 +54,7 @@ Renderize indicadores visuais (avatars coloridos) baseados nos eventos `Presence
 - **Updates não chegam**: verificar se `CrdtSyncServer` foi inicializado no AppState
 
 ## Referências
-- `crates/zylos-auth/src/crdt.rs`
+- `arquivo/modulos/zylos-auth/crdt.rs`
 - `pop-crdt-conflict-resolve`
 - `pot-crdt-sync-tuning`
 

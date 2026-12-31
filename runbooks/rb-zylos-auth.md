@@ -100,7 +100,7 @@ Passo a passo executável (pela pessoa ou pelo agente zylos). Entrada: gateway n
 - Não existe ainda endpoint para purgar presença obsoleta ou gerenciar usuários por HTTP; o `PresenceTracker::prune_stale` é chamado pelo próprio código, não por rota.
 
 ## Referências Cruzadas
-- Código: `crates/zylos-auth/src/lib.rs`, `crates/zylos-auth/src/tokens.rs`, `crates/zylos-auth/src/claims.rs`, `crates/zylos-auth/src/middleware.rs`, `crates/zylos-auth/src/revocation_store.rs`, `crates/zylos-auth/src/crdt.rs`, `crates/zylos-auth/src/crdt_persistence.rs`, `crates/zylos-auth/src/presence.rs`, `crates/zylos-auth/src/roles.rs`, `crates/zylos-auth/src/permissions.rs`
+- Código: `crates/zylos-auth/src/lib.rs`, `crates/zylos-auth/src/tokens.rs`, `crates/zylos-auth/src/claims.rs`, `crates/zylos-auth/src/middleware.rs`, `crates/zylos-auth/src/revocation_store.rs`, `arquivo/modulos/zylos-auth/crdt.rs`, `crates/zylos-auth/src/crdt_persistence.rs`, `arquivo/modulos/zylos-auth/presence.rs`, `crates/zylos-auth/src/roles.rs`, `crates/zylos-auth/src/permissions.rs`
 - Migrações: `crates/zylos-auth/migracoes/revocation_store/001_inicial.sql` (e as do esquema `crdt` em `crates/zylos-auth/src/crdt_persistence.rs`), aplicadas pelo padrão de `crates/zylos-migracoes`
 - Consumidor principal: `apps/zylos-gateway` (rotas `/auth/*` e `/crdt/*`), frontend `apps/zylos-cockpit` para edição colaborativa
 - Contrato compartilhado: `crates/zylos-contrato`
