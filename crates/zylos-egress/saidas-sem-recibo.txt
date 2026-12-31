@@ -97,6 +97,7 @@ crates/zylos-extensao-ponte/src/repasse.rs :: situacao  # F87: guarda ou repassa
 crates/zylos-ferramentas/src/acordar.rs :: enviar  # F61.15: só manda o pacote de ligar o computador pela rede de casa; não leva dado da pessoa.
 crates/zylos-ferramentas/src/computador.rs :: Canal::novo  # Só monta o cliente HTTP; não manda nada.
 crates/zylos-ferramentas/src/computador.rs :: Canal::pedir  # Manda a ação ao computador do bot, neste computador.
+crates/zylos-ferramentas/src/conta.rs :: cliente  # Só monta o cliente HTTP que renova o token do login (mcp_oauth.rs, abaixo); o pedido ao serviço sai de http.rs, com recibo.
 crates/zylos-ferramentas/src/furtivo.rs :: tunel_por  # F69.3: só abre o túnel até o proxy que a pessoa configurou; o pedido sai de web.rs, com recibo, ou do navegador. O uso vai para furtivo-uso.jsonl.
 crates/zylos-ferramentas/src/previa.rs :: conferir_http  # Confere a prévia do bot; recusa endereço que não é local.
 crates/zylos-ferramentas/src/servico.rs :: Iniciar::responde  # F80.5: só abre e fecha uma conexão em 127.0.0.1 para saber se o serviço do bot subiu.
@@ -122,6 +123,7 @@ apps/zylos-gateway/src/coordenador.rs :: foto_do_github  # Lê do GitHub o estad
 apps/zylos-gateway/src/federation_api.rs :: FederationState::new  # Só monta o cliente HTTP; não manda nada.
 apps/zylos-gateway/src/federation_api.rs :: FederationState::sondar  # GET do estado e da versão de outro zylos que a pessoa cadastrou.
 apps/zylos-gateway/src/precos.rs :: manter_tabela_semanal  # F56.14: agenda o GET público semanal da tabela de preços.
+crates/zylos-ferramentas/src/mcp_oauth.rs :: cliente_do_login  # Só monta o cliente HTTP do login; não manda nada.
 crates/zylos-ferramentas/src/mcp_oauth.rs :: buscar_json  # Login OAuth do servidor MCP que a pessoa cadastrou: só troca código e token do próprio login.
 crates/zylos-ferramentas/src/mcp_oauth.rs :: descobrir  # Login OAuth do servidor MCP que a pessoa cadastrou: só troca código e token do próprio login.
 crates/zylos-ferramentas/src/mcp_oauth.rs :: entrar  # Login OAuth do servidor MCP que a pessoa cadastrou: só troca código e token do próprio login.

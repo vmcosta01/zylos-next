@@ -1,0 +1,220 @@
+//! `blender.criar`: o roteiro do bot monta a cena; o epílogo exporta e fotografa.
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use async_trait::async_trait;
+use base64::Engine as _;
+use serde_json::{json, Value};
+use zylos_sandbox::executor::{caminho_simples, pasta_zylos_segura};
+
+use super::{
+    arquivo_novo, criado, falha_de_arquivo, impresso, invalido, raiz, rodar, ultimas_linhas,
+};
+use crate::{arquivos, Contexto, Efeito, ErroFerramenta, Ferramenta, Parte, Perfil, Saida};
+
+const EPILOGO: &str = include_str!("blender_epilogo.py");
+const CENA_VAZIA: &str = "import bpy; bpy.ops.wm.read_factory_settings(use_empty=True)";
+const MAX_IMAGEM: usize = 5 * 1024 * 1024;
+
+pub struct Blender {
+    perfil: Perfil,
+}
+
+impl Blender {
+    pub fn nova() -> Self {
+        let lado = json!({ "type": "integer", "minimum": 64, "maximum": 4096 });
+        let mut perfil = Perfil::novo(
+            "blender.criar",
+            "Cria peças e imagens 3D com o Blender desta máquina. Escreva antes um roteiro .py que \
+             só monta a cena com `bpy` (ela começa vazia, em metros, com Z para cima); a ferramenta \
+             exporta o modelo e faz a imagem. Sem câmera ou luz no roteiro, ela enquadra e ilumina \
+             sozinha. Erro volta com a linha do roteiro.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "roteiro": { "type": "string", "description": "Arquivo .py na pasta da execução" },
+                    "imagem": { "type": "string", "description": "Imagem .png nova" },
+                    "modelo": { "type": "string", "description": "Arquivo 3D novo: .glb, .stl (impressão 3D), .obj, .fbx ou .blend" },
+                    "largura": lado,
+                    "altura": lado
+                },
+                "required": ["roteiro"],
+                "additionalProperties": false
+            }),
+            Efeito::EscritaLocal,
+        );
+        perfil.tempo_limite = Duration::from_secs(30 * 60);
+        Self { perfil }
+    }
+}
+
+#[async_trait]
+impl Ferramenta for Blender {
+    fn perfil(&self) -> &Perfil {
+        &self.perfil
+    }
+
+    async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
+        let raiz = raiz(ctx)?;
+        let nome = a["roteiro"]
+            .as_str()
+            .ok_or_else(|| invalido("falta `roteiro`"))?;
+        let roteiro = arquivos::resolver(&raiz, nome)?;
+        if !roteiro.is_file() || roteiro.extension().is_none_or(|e| e != "py") {
+            return Err(invalido(format!("não achei um roteiro .py em {nome}")));
+        }
+        let novo = |campo: &str, extensoes: &[&str]| {
+            a[campo]
+                .as_str()
+                .map(|r| arquivo_novo(&raiz, r, extensoes))
+                .transpose()
+        };
+        let imagem = novo("imagem", &["png"])?;
+        let modelo = novo("modelo", &["glb", "stl", "obj", "fbx", "blend"])?;
+        if imagem.is_none() && modelo.is_none() {
+            return Err(invalido("peça uma `imagem`, um `modelo` ou os dois"));
+        }
+        let lado = |campo: &str, padrao: u64| match &a[campo] {
+            Value::Null => Ok(padrao),
+            v => v
+                .as_u64()
+                .filter(|v| (64..=4096).contains(v))
+                .ok_or_else(|| invalido(format!("`{campo}` precisa ser de 64 a 4096"))),
+        };
+        let pedido = json!({
+            "imagem": imagem.as_deref().map(caminho_simples),
+            "modelo": modelo.as_deref().map(caminho_simples),
+            "largura": lado("largura", 1280)?,
+            "altura": lado("altura", 720)?,
+        });
+        let blender = achar().ok_or_else(|| {
+            ErroFerramenta::falhou(
+                "Blender não encontrado: instale de https://www.blender.org/download/ ou aponte \
+                 ZYLOS_BLENDER para o executável",
+            )
+        })?;
+
+        let epilogo = tempfile::Builder::new()
+            .prefix("blender-")
+            .suffix(".py")
+            .tempfile_in(pasta_zylos_segura(&raiz).map_err(falha_de_arquivo)?)
+            .map_err(falha_de_arquivo)?
+            .into_temp_path();
+        std::fs::write(&epilogo, EPILOGO).map_err(falha_de_arquivo)?;
+        let mut args: Vec<_> = [
+            "--background",
+            "--factory-startup",
+            "--disable-autoexec",
+            "--threads",
+            "4",
+            "--python-exit-code",
+            "1",
+            "--python-expr",
+            CENA_VAZIA,
+            "--python",
+        ]
+        .map(Into::into)
+        .into();
+        args.extend([
+            caminho_simples(&roteiro).into(),
+            "--python".into(),
+            caminho_simples(&epilogo).into(),
+            "--".into(),
+            pedido.to_string().into(),
+        ]);
+        let _vaga = crate::fundo::vaga_pesada("blender.criar".into(), ctx).await?;
+        let r = rodar(&blender, args, &raiz, 25, 8).await?;
+        let pedidos = [&a["imagem"], &a["modelo"]].map(Value::as_str);
+        let [imagem, modelo] = pedidos.map(|p| p.map(|p| criado(&raiz, p)));
+        let faltou = imagem == Some(None) || modelo == Some(None);
+        if r.codigo_saida != 0 || faltou {
+            let erro = erro_do_roteiro(&r.erros, &roteiro).unwrap_or_else(|| ultimas_linhas(&r));
+            return Err(ErroFerramenta::falhou(format!("o Blender parou: {erro}")));
+        }
+
+        let nomes = json!({ "imagem": a["imagem"], "modelo": a["modelo"] });
+        let criados: Vec<&str> = pedidos.into_iter().flatten().collect();
+        let do_programa = ["Blender ", "Fra:", "Saved:", " Time:", "Read prefs"];
+        let mut saida = Saida::texto(format!(
+            "Pronto: {}.{}",
+            criados.join(" e "),
+            impresso(&r.saida, &do_programa)
+        ))
+        .com_dados(nomes);
+        if let Some(png) = imagem.flatten().and_then(|p| std::fs::read(p).ok()) {
+            if png.len() <= MAX_IMAGEM {
+                saida.partes.push(Parte::Imagem {
+                    mime: "image/png".into(),
+                    base64: base64::engine::general_purpose::STANDARD.encode(png),
+                });
+            }
+        }
+        Ok(saida)
+    }
+}
+
+/// O erro do Python com a última linha do roteiro que participou dele.
+fn erro_do_roteiro(texto: &str, roteiro: &Path) -> Option<String> {
+    let nome = roteiro.file_name()?.to_str()?;
+    let marca = format!("{nome}\", line ");
+    let linhas: Vec<&str> = texto.lines().collect();
+    let (onde, numero) = linhas.iter().enumerate().rev().find_map(|(i, l)| {
+        let resto = l.trim_start().strip_prefix("File ")?.split_once(&marca)?.1;
+        Some((i, resto.split(',').next()?.trim()))
+    })?;
+    let erro = linhas[onde + 1..].iter().find(|l| {
+        !l.is_empty() && !l.starts_with(' ') && !l.contains("Traceback (most recent call last)")
+    })?;
+    Some(format!("{nome}, linha {numero}: {erro}"))
+}
+
+fn achar() -> Option<PathBuf> {
+    crate::video::achar("blender").or_else(|| {
+        // O instalador do Windows não põe o Blender no PATH.
+        let pasta = PathBuf::from(std::env::var_os("ProgramFiles")?).join("Blender Foundation");
+        std::fs::read_dir(pasta)
+            .ok()?
+            .flatten()
+            .filter(|e| e.path().join("blender.exe").is_file())
+            .max_by_key(|e| versao(&e.file_name().to_string_lossy()))
+            .map(|e| e.path().join("blender.exe"))
+    })
+}
+
+/// "Blender 4.10" vira [4, 10], que é maior que [4, 9].
+fn versao(pasta: &str) -> Vec<u32> {
+    pasta
+        .split(|c: char| !c.is_ascii_digit())
+        .filter_map(|n| n.parse().ok())
+        .collect()
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    #[test]
+    fn erro_aponta_a_linha_do_roteiro() {
+        let texto = "Traceback (most recent call last):\n  File \"/w/cena.py\", line 9, in <module>\n    bpy.ops.x()\n  File \"/usr/ops.py\", line 109, in __call__\n    ret = f()\nRuntimeError: Error: Python: Traceback (most recent call last):\n  File \"/usr/b.py\", line 7, in <module>\n    import numpy\nModuleNotFoundError: No module named 'numpy'\n";
+        assert_eq!(
+            erro_do_roteiro(texto, Path::new("/w/cena.py")).as_deref(),
+            Some("cena.py, linha 9: ModuleNotFoundError: No module named 'numpy'")
+        );
+        let sintaxe = "  File \"C:\\w\\cena.py\", line 3\n    x = (\n        ^\nSyntaxError: '(' was never closed\n";
+        assert_eq!(
+            erro_do_roteiro(sintaxe, Path::new("cena.py")).as_deref(),
+            Some("cena.py, linha 3: SyntaxError: '(' was never closed")
+        );
+        assert_eq!(
+            erro_do_roteiro("Segmentation fault", Path::new("cena.py")),
+            None
+        );
+    }
+
+    #[test]
+    fn versao_mais_nova_compara_numeros() {
+        assert!(versao("Blender 4.10") > versao("Blender 4.9"));
+        assert!(versao("Blender 5.0") > versao("Blender 4.10"));
+    }
+}

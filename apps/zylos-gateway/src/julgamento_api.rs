@@ -24,7 +24,7 @@ use crate::avaliacao_api::{nao_achou, pasta, ruim, sem_permissao};
 use crate::execucoes_api::{cerebro_do_bot, problema_simples, visivel, ExecucoesState};
 use crate::identidade::Identidade;
 
-/// Tokens de um julgamento enquanto não há três anteriores para medir.
+/// Tokens de uma leitura do juiz enquanto não há três anteriores para medir.
 const PALPITE: u64 = 20_000;
 /// Execuções citadas num pedido.
 const MAX_EXECUCOES: usize = 200;
@@ -158,14 +158,26 @@ async fn julgamentos(
             resposta.estimativa.a_julgar
         ));
     }
-    let pedidos: Vec<_> = execucoes
-        .iter()
-        .map(|e| juiz::julgar(e, &rubrica, &*cerebro, Some(&guarda)))
-        .collect();
-    resposta.julgamentos = futures_util::stream::iter(pedidos)
-        .buffered(EM_PARALELO)
-        .collect()
-        .await;
+    if resposta.estimativa.a_julgar == 0 {
+        resposta.julgamentos = execucoes
+            .iter()
+            .filter_map(|e| juiz::julgar_sem_modelo(e, &rubrica, &modelo, Some(&guarda)))
+            .collect();
+    } else {
+        let testado = match zylos_agente::julgamento::sonda::testar(&*cerebro, Some(&guarda)).await
+        {
+            Ok(t) => t,
+            Err(erro) => return ruim(erro),
+        };
+        let pedidos: Vec<_> = execucoes
+            .iter()
+            .map(|e| juiz::julgar(e, &rubrica, &testado, Some(&guarda)))
+            .collect();
+        resposta.julgamentos = futures_util::stream::iter(pedidos)
+            .buffered(EM_PARALELO)
+            .collect()
+            .await;
+    }
     for j in &resposta.julgamentos {
         if trapaca::contaminada(&j.trapacas) {
             resposta.sujas += 1;
@@ -188,5 +200,6 @@ fn estimar(execucoes: &[Execucao], rubrica: &Rubrica, modelo: &str, guarda: &Gua
         }
     }
     let anteriores = guarda.tokens_anteriores(&rubrica.assinatura(), modelo);
-    guarda::estimar(&anteriores, a_julgar, guardados, PALPITE)
+    let palpite = PALPITE * u64::from(rubrica.juiz.repeticoes);
+    guarda::estimar(&anteriores, a_julgar, guardados, palpite)
 }

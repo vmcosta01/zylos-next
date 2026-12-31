@@ -35,6 +35,8 @@ pub struct Conta {
     pub frase: Option<String>,
     /// A data que sai se o ponto facultativo contar como dia útil.
     pub mais_cedo: Option<MaisCedo>,
+    /// A publicação e o começo desta conta, quando não são os da intimação.
+    pub datas_proprias: Option<Datas>,
 }
 
 /// A data que sai se o ponto facultativo contar como dia útil.
@@ -169,6 +171,7 @@ fn conta_escrita(e: &Escrito, datas: &Datas, cal: &Calendario, corridos: bool) -
         terceiro: e.terceiro.clone(),
         frase: None,
         mais_cedo: None,
+        datas_proprias: None,
     })
 }
 
@@ -192,6 +195,7 @@ fn conta_legal(p: &PrazoLegal, datas: &Datas, cal: &Calendario) -> Conta {
         terceiro: None,
         frase: None,
         mais_cedo: None,
+        datas_proprias: None,
     }
 }
 
@@ -253,17 +257,18 @@ fn contas_escritas(
 /// só o vencimento vai para o primeiro dia útil depois.
 fn contas_sem_suspensao(
     escritos: &[Escrito],
-    disponibilizacao: NaiveDate,
+    da_intimacao: &Datas,
     cal: &Calendario,
     contas: &[Conta],
 ) -> Vec<Conta> {
     let cal = cal.sem_suspensao();
     let mut novas: Vec<Conta> = Vec::new();
-    for datas in djen::datas_sem_suspensao(disponibilizacao, &cal) {
-        for c in escritos
+    for datas in djen::datas_sem_suspensao(da_intimacao.disponibilizacao, &cal) {
+        for mut c in escritos
             .iter()
             .filter_map(|e| conta_escrita(e, &datas, &cal, true))
         {
+            c.datas_proprias = (datas != *da_intimacao).then_some(datas);
             let repetida = |o: &Conta| {
                 o.vencimento == c.vencimento && o.terceiro.is_some() == c.terceiro.is_some()
             };
@@ -377,7 +382,7 @@ pub fn calcular(o: &Origem<'_>, datas: &Datas, cal: &Calendario) -> Prazo {
     }
     let penal = misto || reg == Regime::Penal;
     if penal {
-        let outras = contas_sem_suspensao(&esc, datas.disponibilizacao, cal, &contas);
+        let outras = contas_sem_suspensao(&esc, datas, cal, &contas);
         contas.extend(outras);
     }
     let unidas = ordenar_e_unir(contas);

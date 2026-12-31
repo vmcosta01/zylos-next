@@ -36,6 +36,16 @@ pub struct IntegrationSpec {
     pub rate_limit_rpm: u64,
 }
 
+/// O que uma ação faz no serviço (85.11).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TipoAcao {
+    Le,
+    Escreve,
+    /// Não dá para desfazer (apagar, devolver dinheiro): sempre pede aprovação.
+    Apaga,
+}
+
 /// Describes a callable action on an integration.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ActionSpec {
@@ -43,6 +53,8 @@ pub struct ActionSpec {
     pub id: String,
     /// Human-readable description.
     pub description: String,
+    /// O que a ação faz (85.11). Obrigatório: ação sem tipo não carrega.
+    pub tipo: TipoAcao,
     /// HTTP method for the API call.
     pub method: String,
     /// URL template with `{token}` placeholder for bearer auth.

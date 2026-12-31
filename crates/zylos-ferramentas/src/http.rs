@@ -105,6 +105,19 @@ pub enum Corpo {
     Json(Value),
     Formulario(Vec<(String, String)>),
     Texto(String),
+    Multipart {
+        campos: Vec<(String, String)>,
+        arquivo: Anexo,
+    },
+}
+
+/// O arquivo de um [`Corpo::Multipart`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct Anexo {
+    pub campo: String,
+    pub nome: String,
+    pub tipo: String,
+    pub bytes: Vec<u8>,
 }
 
 /// Um pedido ainda com `{{cofre:...}}`.
@@ -185,6 +198,21 @@ fn nomes_no_json(v: &Value, nomes: &mut BTreeSet<String>) {
         Value::Object(o) => o.values().for_each(|x| nomes_no_json(x, nomes)),
         _ => {}
     }
+}
+
+/// O texto da pessoa não pode puxar um segredo: a credencial sairia publicada.
+pub(crate) fn puxa_segredo(c: &Corpo) -> bool {
+    match c {
+        Corpo::Json(v) => cita_segredo(&v.to_string()),
+        Corpo::Formulario(campos) | Corpo::Multipart { campos, .. } => {
+            campos.iter().any(|(_, v)| cita_segredo(v))
+        }
+        Corpo::Texto(t) => cita_segredo(t),
+    }
+}
+
+pub(crate) fn cita_segredo(t: &str) -> bool {
+    padrao_cofre().is_match(t)
 }
 
 fn trocar(t: &str, valores: &[(String, String)], codificar: bool) -> String {
@@ -308,6 +336,9 @@ pub async fn enviar(
         Some(Corpo::Json(v)) => nomes_no_json(v, &mut nomes),
         Some(Corpo::Formulario(f)) => f.iter().for_each(|(_, v)| nomes_no_texto(v, &mut nomes)),
         Some(Corpo::Texto(t)) => nomes_no_texto(t, &mut nomes),
+        Some(Corpo::Multipart { campos, .. }) => campos
+            .iter()
+            .for_each(|(_, v)| nomes_no_texto(v, &mut nomes)),
         None => {}
     }
     let mut valores = Vec::new();
@@ -383,9 +414,28 @@ pub async fn enviar(
             let b = trocar(t, &valores, false).into_bytes();
             (pedido.body(b.clone()), b)
         }
+        Some(Corpo::Multipart { campos, arquivo }) => {
+            let campos: Vec<(String, String)> = campos
+                .iter()
+                .map(|(k, v)| (k.clone(), trocar(v, &valores, false)))
+                .collect();
+            let divisa = format!("zylos-{}", uuid::Uuid::new_v4().simple());
+            let b = multipart(&campos, arquivo, &divisa);
+            let tipo = format!("multipart/form-data; boundary={divisa}");
+            (
+                pedido
+                    .header(reqwest::header::CONTENT_TYPE, tipo)
+                    .body(b.clone()),
+                b,
+            )
+        }
         None => {
             // Sem corpo: usa os bytes da URL completa (inclui consulta) como dado de saída.
             let b = url.as_str().as_bytes().to_vec();
+            // Sem dizer que o corpo é vazio, a Microsoft e o Spotify recusam POST e PUT.
+            if matches!(p.metodo.as_str(), "POST" | "PUT" | "PATCH") {
+                pedido = pedido.header(reqwest::header::CONTENT_LENGTH, 0);
+            }
             (pedido, b)
         }
     };
@@ -460,6 +510,29 @@ pub async fn enviar(
         cortado,
         segredos_usados: nomes.into_iter().collect(),
     })
+}
+
+fn multipart(campos: &[(String, String)], a: &Anexo, divisa: &str) -> Vec<u8> {
+    // Aspas e quebra de linha fechariam o nome e deixariam escrever outro cabeçalho.
+    let limpo = |t: &str| t.replace(['"', '\r', '\n'], "_");
+    let mut b = Vec::with_capacity(a.bytes.len() + 512);
+    for (nome, valor) in campos {
+        let parte = format!(
+            "--{divisa}\r\nContent-Disposition: form-data; name=\"{}\"\r\n\r\n{valor}\r\n",
+            limpo(nome)
+        );
+        b.extend_from_slice(parte.as_bytes());
+    }
+    let cabeca = format!(
+        "--{divisa}\r\nContent-Disposition: form-data; name=\"{}\"; filename=\"{}\"\r\nContent-Type: {}\r\n\r\n",
+        limpo(&a.campo),
+        limpo(&a.nome),
+        limpo(&a.tipo)
+    );
+    b.extend_from_slice(cabeca.as_bytes());
+    b.extend_from_slice(&a.bytes);
+    b.extend_from_slice(format!("\r\n--{divisa}--\r\n").as_bytes());
+    b
 }
 
 /// A resposta como saída para o modelo. Status ≥ 400 vira erro (com o corpo, que costuma

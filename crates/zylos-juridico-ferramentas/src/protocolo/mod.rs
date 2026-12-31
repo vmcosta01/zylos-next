@@ -4,4 +4,3 @@
 pub mod ferramenta;
 pub mod guarda;
 pub mod pdf_tribunal;
-pub mod word;

@@ -15,30 +15,35 @@ actions:
   - id: get_file
     description: Get a Figma file by key
     method: GET
+    tipo: le
     url_template: https://api.figma.com/v1/files/{file_key}
     requires_approval: false
 
   - id: get_file_nodes
     description: Get specific nodes from a file
     method: GET
+    tipo: le
     url_template: https://api.figma.com/v1/files/{file_key}/nodes?ids={node_ids}
     requires_approval: false
 
   - id: get_images
     description: Render images of file nodes
     method: GET
+    tipo: le
     url_template: https://api.figma.com/v1/images/{file_key}?ids={node_ids}&format={format}&scale={scale}
     requires_approval: false
 
   - id: get_comments
     description: Get comments on a file
     method: GET
+    tipo: le
     url_template: https://api.figma.com/v1/files/{file_key}/comments
     requires_approval: false
 
   - id: post_comment
     description: Add a comment to a file
     method: POST
+    tipo: escreve
     url_template: https://api.figma.com/v1/files/{file_key}/comments
     requires_approval: true
     body_schema:
@@ -51,11 +56,13 @@ actions:
   - id: get_styles
     description: Get published styles from a file
     method: GET
+    tipo: le
     url_template: https://api.figma.com/v1/files/{file_key}/styles
     requires_approval: false
 
   - id: get_components
     description: Get published components from a file
     method: GET
+    tipo: le
     url_template: https://api.figma.com/v1/files/{file_key}/components
     requires_approval: false

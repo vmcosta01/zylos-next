@@ -5,6 +5,8 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use serde_json::{json, Value};
+pub use zylos_ferramentas::guardados::dono_de;
+pub(crate) use zylos_ferramentas::guardados::dono_do_contexto;
 use zylos_ferramentas::procedencia::Procedencia;
 use zylos_ferramentas::web::OpcoesWeb;
 use zylos_ferramentas::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
@@ -180,17 +182,6 @@ impl Ferramenta for ExtrairSite {
             "objeto": dados,
         })))
     }
-}
-
-/// Cada tenant e usuário só reencontra o que ele mesmo já leu.
-/// De quem é o que fica guardado entre execuções.
-pub(crate) fn dono_do_contexto(ctx: &Contexto) -> String {
-    dono_de(ctx.tenant.as_deref(), ctx.dono.as_deref())
-}
-
-/// A mesma chave de dono, para quem não está numa execução (as telas).
-pub fn dono_de(tenant: Option<&str>, dono: Option<&str>) -> String {
-    json!([tenant, dono]).to_string()
 }
 
 fn dono_das_impressoes(ctx: &Contexto) -> DonoDe {

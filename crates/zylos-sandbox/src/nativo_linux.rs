@@ -187,6 +187,9 @@ fn criar_ruleset(abi: u32, l: &Lancamento) -> Result<OwnedFd, String> {
     for p in &l.leitura {
         regras.push((p.clone(), FS_LEITURA));
     }
+    if l.listar_dev {
+        regras.push((PathBuf::from("/dev"), FS_READ_DIR));
+    }
     let gravar = fs & !(FS_MAKE_CHAR | FS_MAKE_BLOCK);
     regras.push((l.pasta.clone(), gravar));
     regras.push((l.temporaria.clone(), gravar));

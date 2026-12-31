@@ -234,6 +234,10 @@ const NAO_RUST_PERMITIDO: &[(&str, &str)] = &[
         "crates/zylos-assimilator/tests/fixtures/",
         "skills de origem que o assimilador converte para Rust nos testes, dados de entrada (F33 trilha B, #106)",
     ),
+    (
+        "crates/zylos-ferramentas/src/criacao/blender_epilogo.py",
+        "roteiro que o Blender roda no fim da cena para exportar o modelo e fotografar; o Blender só aceita Python e o zylos só o entrega (F93, #655; exceção aprovada pelo Victor em 30/12)",
+    ),
 ];
 
 #[test]

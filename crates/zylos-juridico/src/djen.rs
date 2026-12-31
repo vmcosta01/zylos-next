@@ -180,6 +180,13 @@ fn linhas_do_prazo(p: &Prazo) -> String {
                 c.vencimento.format("%d/%m/%Y"),
                 c.como
             ));
+            if let Some(d) = &c.datas_proprias {
+                s.push_str(&format!(
+                    "  - **Começo desta conta:** {}, com a publicação em {}\n",
+                    d.inicio_prazo.format("%d/%m/%Y"),
+                    d.publicacao.format("%d/%m/%Y")
+                ));
+            }
             if let Some(m) = &c.mais_cedo {
                 s.push_str(&format!(
                     "  - **Data mais segura:** {}, se o ponto facultativo contar como dia útil ({})\n",
@@ -289,13 +296,18 @@ pub fn prazo_do_teor(
     }
     let md = format!(
         "- **Disponibilizada em:** {}\n- **Publicação (estimada):** {}\n\
-- **Início do prazo (estimado):** {}\n{}\
+- **Início do prazo (estimado):** {}{}\n{}\
 - **Atenção:** estimativa pelo calendário forense e, quando existe, pelo do tribunal; \
 feriado do município e suspensão só de uma vara ou de um tipo de processo não entram; \
 não conta prazo em dobro nem regra de juizado. Confira no PJe.\n",
         ds.disponibilizacao.format("%d/%m/%Y"),
         ds.publicacao.format("%d/%m/%Y"),
         ds.inicio_prazo.format("%d/%m/%Y"),
+        if prazo.contas.iter().any(|c| c.datas_proprias.is_some()) {
+            " (a conta que começa em outro dia diz o dela)"
+        } else {
+            ""
+        },
         linhas_do_prazo(&prazo),
     );
     (md, prazo.peca)

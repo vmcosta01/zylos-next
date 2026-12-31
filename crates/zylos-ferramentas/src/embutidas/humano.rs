@@ -70,7 +70,7 @@ impl Default for Perguntar {
                         "campos": {
                             "type": "array",
                             "maxItems": 20,
-                            "description": "Para pedir vários dados de uma vez: a tela mostra um formulário e a resposta chega como JSON {nome: valor}.",
+                            "description": "Pede vários dados num formulário; a resposta chega como JSON {nome: valor}.",
                             "items": {
                                 "type": "object",
                                 "properties": {

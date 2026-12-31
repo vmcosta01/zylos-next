@@ -236,6 +236,7 @@ impl Avaliador for Novo {
             valor: f64::NAN,
             medido: json!({}),
             detalhe: String::new(),
+            nao_medido: false,
         }
     }
 }
@@ -269,6 +270,18 @@ fn minimo_do_avaliador_sobe_o_piso() {
         .falhas
         .iter()
         .any(|f| matches!(f, FalhaGate::FerramentasFalhando { .. })));
+}
+
+/// 96.7: sem nenhuma chamada não há taxa de sucesso: nem acerto, nem erro, e o relatório diz.
+#[test]
+fn sem_ferramenta_nao_conta_como_acerto() {
+    let e = exec("vazia", vec![], Some(0.10));
+    let v = avaliar_portao(&[e], &avaliadores_padrao(), &Politica::default());
+    assert!(v.passou(), "{:?}", v.falhas);
+    assert_eq!(v.nao_medidos.len(), 1);
+    let texto = v.relatorio();
+    assert!(texto.contains("=não medido"), "{texto}");
+    assert!(texto.contains("na execução vazia"), "{texto}");
 }
 
 #[test]

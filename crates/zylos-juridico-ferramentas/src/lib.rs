@@ -17,6 +17,7 @@ pub mod pdf;
 pub mod pje;
 pub mod processo;
 pub mod protocolo;
+pub mod publicidade;
 pub mod rede;
 pub mod tabela;
 
@@ -63,6 +64,7 @@ pub fn do_ambiente(ambiente: &dyn Fn(&str) -> Option<String>) -> Vec<Arc<dyn Fer
             ambiente("ZYLOS_DJEN_UF"),
         )),
         Arc::new(rede::Jurisprudencia),
+        Arc::new(publicidade::Publicidade::nova()),
         Arc::new(honorarios::Honorarios::novo(casa.clone())),
         Arc::new(honorarios::Horas::novo(casa.clone())),
         Arc::new(honorarios::FaturaDoBot::novo(casa.clone())),

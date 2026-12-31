@@ -10,6 +10,10 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | --- | --- |
 | [`agente`](#agente) | 2 |
 | [`arquivos`](#arquivos) | 9 |
+| [`arte`](#arte) | 1 |
+| [`banco`](#banco) | 1 |
+| [`blender`](#blender) | 1 |
+| [`casa`](#casa) | 3 |
 | [`codigo`](#codigo) | 17 |
 | [`computador`](#computador) | 22 |
 | [`contexto`](#contexto) | 3 |
@@ -19,16 +23,24 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`estudo`](#estudo) | 6 |
 | [`git`](#git) | 5 |
 | [`github`](#github) | 3 |
+| [`godot`](#godot) | 1 |
+| [`google`](#google) | 1 |
 | [`grafico`](#grafico) | 1 |
-| [`gravacao`](#gravacao) | 1 |
+| [`gravacao`](#gravacao) | 2 |
 | [`http`](#http) | 2 |
 | [`humano`](#humano) | 4 |
 | [`interface`](#interface) | 2 |
+| [`loja`](#loja) | 2 |
+| [`marca`](#marca) | 5 |
 | [`matematica`](#matematica) | 1 |
 | [`memoria`](#memoria) | 4 |
+| [`meta`](#meta) | 8 |
+| [`microsoft`](#microsoft) | 4 |
+| [`midia`](#midia) | 2 |
 | [`mobile`](#mobile) | 11 |
 | [`multimodal`](#multimodal) | 8 |
-| [`navegador`](#navegador) | 10 |
+| [`navegador`](#navegador) | 13 |
+| [`newsletter`](#newsletter) | 3 |
 | [`orquestrador`](#orquestrador) | 4 |
 | [`planilha`](#planilha) | 7 |
 | [`plano`](#plano) | 3 |
@@ -37,16 +49,18 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`relogio`](#relogio) | 1 |
 | [`servico`](#servico) | 1 |
 | [`skills`](#skills) | 10 |
+| [`spotify`](#spotify) | 3 |
 | [`testes`](#testes) | 2 |
-| [`video`](#video) | 2 |
+| [`video`](#video) | 3 |
 | [`web`](#web) | 2 |
+| [`wordpress`](#wordpress) | 3 |
 
 ## agente
 
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
 | `agente.a2a` | rede, sai (egress), pede aprovação | `contexto`, `minutos`, `tarefa`*, `tarefa_id`, `url`* | Delega uma tarefa a um agente remoto pelo protocolo A2A (Agent2Agent): lê o cartão do agente na URL, manda a tarefa e devolve a resposta. A tarefa sai desta máquina. Se o agente pedir mais informação, chame de novo com `tarefa_id`. |
-| `agente.delegar` | leitura | `briefing`, `depende_de`, `destino`, `escopo`, `herdar`, `isolar`, `material`, `max_custo_usd`, `max_passos`, `max_tokens`, `perfil`, `skill`, `tarefa`*, `verificar` | Passa uma parte do trabalho a um subagente, que começa com a conversa limpa (ou, com `herdar: true`, com um resumo do que esta execução já fez: o pedido original, o que você respondeu e as ferramentas que chamou) e devolve só o resultado final. `depende_de` (lista de recibos `r-xxxxxxxx` de resultados desta execução) entrega ao subagente esses resultados e só um pedaço curto dos outros, com aviso do que ficou de fora. Escreva a tarefa completa, com todo o contexto que ele precisa. Várias delegações na mesma resposta rodam em paralelo. `perfil` é o nome do bot ou do agente declarado que faz o papel (pesquisador, revisor...); sem ele, uma cópia de você mesmo. `skill` faz o subagente seguir uma skill (as marcadas [subagente]). `isolar: true` dá ao subagente uma cópia própria do repositório (pasta e branch só dele): use para dividir uma mudança grande entre vários subagentes sem conflito; no fim o trabalho passa por uma quarentena (sem merge, sem link, sem mexer em configuração de build) e você recebe a branch para juntar com git merge. Com `isolar`, `escopo` (lista de pastas) limita onde ele pode mexer; fora dela o trabalho é recusado. Com `isolar`, `verificar` (só um corredor de testes: `cargo test ...`, `npm test`, `go test ./...`, `make test`, `pytest`, `python -m pytest`) pede o juiz imutável: se o dono o ligou, a entrega que só passa porque mexeu nos testes ou na configuração deles é recusada; se a verificação falhar mesmo com os arquivos do subagente, a entrega entra e você é avisado. `briefing` (estado_inicial, estado_alvo, arquivos que pode mudar e pronto_quando = um comando que sai com 0 quando está pronto, ex.: `cargo test --lib`) é conferido antes de começar e o pronto_quando roda de novo no fim. `material` (caminhos no seu espaço de trabalho) entrega arquivos grandes sem copiar o conteúdo na tarefa: o subagente recebe o tamanho, o tipo e como fatiar, e lê o que precisar. `max_custo_usd` e `max_tokens` apertam o teto do subagente. `destino = "acp:<agente>"` (ex.: acp:claude, acp:gemini, acp:hermes, acp:antigravity) entrega a tarefa, só leitura, a um agente ACP desta máquina. |
+| `agente.delegar` | leitura | `briefing`, `depende_de`, `destino`, `escopo`, `herdar`, `isolar`, `material`, `max_custo_usd`, `max_passos`, `max_tokens`, `perfil`, `skill`, `tarefa`*, `verificar` | Passa uma parte do trabalho a um subagente, que começa com a conversa limpa ou, com `herdar: true`, com um resumo desta. O resumo traz o pedido original, o que você respondeu e as ferramentas que chamou. Só o resultado final volta. `depende_de` (lista de recibos `r-xxxxxxxx` de resultados desta execução) entrega ao subagente esses resultados e só um pedaço curto dos outros, com aviso do que ficou de fora. Escreva a tarefa completa, com todo o contexto que ele precisa. Várias delegações na mesma resposta rodam em paralelo. `perfil` é o nome do bot ou do agente declarado que faz o papel (pesquisador, revisor...); sem ele, uma cópia de você mesmo. `skill` faz o subagente seguir uma skill (as marcadas [subagente]). `isolar: true` dá ao subagente uma cópia própria do repositório (pasta e branch só dele): use para dividir uma mudança grande entre vários subagentes sem conflito; no fim o trabalho passa por uma quarentena (sem merge, sem link, sem mexer em configuração de build) e você recebe a branch para juntar com git merge. Com `isolar`, `escopo` (lista de pastas) limita onde ele pode mexer; fora dela o trabalho é recusado. Com `isolar`, `verificar` (só um corredor de testes: `cargo test ...`, `npm test`, `go test ./...`, `make test`, `pytest`, `python -m pytest`) pede o juiz imutável: se o dono o ligou, a entrega que só passa porque mexeu nos testes ou na configuração deles é recusada; se a verificação falhar mesmo com os arquivos do subagente, a entrega entra e você é avisado. `briefing` (estado_inicial, estado_alvo, arquivos que pode mudar e pronto_quando = um comando que sai com 0 quando está pronto, ex.: `cargo test --lib`) é conferido antes de começar e o pronto_quando roda de novo no fim. `material` (caminhos no seu espaço de trabalho) entrega arquivos grandes sem copiar o conteúdo na tarefa: o subagente recebe o tamanho, o tipo e como fatiar, e lê o que precisar. `max_custo_usd` e `max_tokens` apertam o teto do subagente. `destino = "acp:<agente>"` (ex.: acp:claude, acp:gemini, acp:hermes, acp:antigravity) entrega a tarefa, só leitura, a um agente ACP desta máquina. |
 
 ## arquivos
 
@@ -61,6 +75,32 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `arquivos.ler` | leitura | `caminho`*, `inicio_linha`, `intencao`, `max_linhas` | Lê um arquivo de texto do espaço de trabalho, ou mostra uma imagem (PNG, JPEG, GIF ou WebP). Use inicio_linha e max_linhas para arquivos grandes. |
 | `arquivos.listar` | leitura | `caminho`, `nome`, `recursivo` | Lista arquivos e pastas do espaço de trabalho. Com "nome", acha pelo nome em "caminho" e em todas as pastas dela, na hora mesmo numa pasta enorme. |
 | `arquivos.procurar` | leitura | `caminho`, `padrao`*, `pular`, `regex` | Procura um texto (ou expressão regular) nos arquivos do espaço de trabalho e devolve caminho:linha: conteúdo. |
+
+## arte
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `arte.criar` | escrita local | `caminho`*, `chamada`, `contato`, `formato`*, `html`, `imagem`, `marca`, `modelo`, `texto`, `titulo` | Cria uma arte pronta (post, story, banner, cartão, folheto, cartaz) no tamanho exato, com as cores, letras e logotipo da marca guardada. Confere texto cortado e contraste antes de gravar. Para um desenho próprio, passe html, com as variáveis var(--marca-...) e {{logotipo}}. |
+
+## banco
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `banco.ler` | rede, sai (egress) | `ate`, `conta`, `de`, `o_que`* | Lê o banco da pessoa, sem nunca mover dinheiro: as contas e cartões com o saldo, o extrato de uma conta, ou o resumo do período com o gasto por categoria. Números de conta e documentos vêm mascarados; a pessoa vê os inteiros na tela. |
+
+## blender
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `blender.criar` | escrita local | `altura`, `imagem`, `largura`, `modelo`, `roteiro`* | Cria peças e imagens 3D com o Blender desta máquina. Escreva antes um roteiro .py que só monta a cena com `bpy` (ela começa vazia, em metros, com Z para cima); a ferramenta exporta o modelo e faz a imagem. Sem câmera ou luz no roteiro, ela enquadra e ilumina sozinha. Erro volta com a linha do roteiro. |
+
+## casa
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `casa.acesso` | escrita externa, sai (egress), aprovação obrigatória | `acao`*, `entidade`*, `nome`* | Mexe no que pode abrir a casa: fechadura (trancar, destrancar, abrir), portão (abrir, fechar), alarme (armar, armar_em_casa, desarmar), cena (ligar), script e automação (executar), botão (apertar). A pessoa aprova cada uso. Alarme que pede código numérico não funciona por aqui. |
+| `casa.acionar` | escrita externa, sai (egress) | `acao`*, `entidade`*, `nome`*, `valor` | Mexe num aparelho da casa: ligar, desligar, temperatura, tocar, pausar, volume, abrir e fechar cortina, limpar, parar, voltar. Fechadura, portão, alarme, cena, script, automação e botão vão por casa.acesso. |
+| `casa.ler` | rede, sai (egress) | `busca`, `entidade`, `tipo` | Lê a casa no Home Assistant: a lista do que existe e o estado de cada coisa, ou os detalhes de uma entidade. |
 
 ## codigo
 
@@ -135,10 +175,10 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
-| `documentos.abrir` | leitura | `caminho`* | Abre um documento grande (PDF, DOCX, HTML, planilha, texto) sem trazer o conteúdo: mostra tamanho, quantas partes tem e as seções. Depois leia com documentos.ler; num programa, o texto vem inteiro para uma variável. |
+| `documentos.abrir` | leitura | `caminho`* | Abre um documento grande (PDF, DOCX, HTML, planilha, texto) sem trazer o conteúdo: mostra tamanho, quantas partes tem e as seções. Depois leia com documentos.ler. Para ler, contar ou somar o documento todo, vá direto a programa.executar, se existir: ali uma chamada só de documentos.ler, sem de nem ate, traz o texto inteiro. |
 | `documentos.buscar` | leitura | `colecao`, `consulta`*, `enxugar`, `limite` | Busca nos documentos indexados (por palavras e por significado) e devolve os trechos mais relevantes, com o documento e a seção de cada um. Sem `colecao`, busca em todas. |
 | `documentos.importar` | escrita local | `caminho`*, `colecao` | Indexa um arquivo ou uma pasta do espaço de trabalho (Markdown, texto, HTML, DOCX, PDF) para buscar depois com documentos.buscar. |
-| `documentos.ler` | leitura | `ate`, `caminho`*, `de` | Lê partes de um documento aberto. Chamado direto, vem até 11 mil caracteres por vez; dentro de um programa, vem tudo o que foi pedido. |
+| `documentos.ler` | leitura | `ate`, `caminho`*, `de` | Lê partes de um documento aberto. Chamado direto, vem até 11 mil caracteres por vez; dentro de um programa, vem tudo o que foi pedido, e sem de nem ate vem o documento inteiro como texto, numa chamada só. |
 | `documentos.ler_excel` | leitura | `aba`, `caminho`*, `modo`, `so_valores` | Lê uma pasta de trabalho do Excel (.xlsx) do espaço de trabalho. `modo`: folhas (padrão; abas, tamanhos, tabelas e quantos gráficos), json ou csv (as linhas de uma aba), formulas, notas (comentários das células) ou nomes (nomes definidos). `aba` escolhe a aba (sem ela, a ativa) e `so_valores` troca as fórmulas pelos resultados guardados no arquivo. |
 | `documentos.ler_powerpoint` | leitura | `caminho`*, `modo` | Lê uma apresentação do PowerPoint (.pptx) do espaço de trabalho e devolve JSON. `modo`: padrao (cada slide com textos, tabelas, notas, dados dos gráficos e lista de imagens) ou notas (só as notas do apresentador). |
 | `documentos.ler_word` | leitura | `caminho`*, `modo` | Lê um documento do Word (.docx) do espaço de trabalho e devolve JSON. `modo`: texto (padrão; parágrafos, tabelas, cabeçalhos e rodapés), estrutura (títulos, tabelas e contagens) ou estilos (estilos usados). |
@@ -173,6 +213,18 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `github.comentar_pr` | escrita externa, sai (egress) | `caminho`, `comentarios`, `corpo`*, `numero` | Publica uma revisão no pull request do ramo atual (ou no número dado): um resumo e, se quiser, comentários em linhas do diff. |
 | `github.gh` | escrita externa, sai (egress) | `args`*, `caminho` | Roda a CLI gh do GitHub só no repositório da tarefa (o origin da pasta): api repos/<dono>/<repo>/..., issue, pr, run, workflow, release, label, repo view. Outro repositório, caminho absoluto, ../, pr merge e pr create (use github.abrir_pr) são recusados. Opção curta separada do valor: -R dono/repo. |
 
+## godot
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `godot.rodar` | escrita local | `exportar`, `projeto`, `saida`, `segundos` | Roda um jogo do Godot desta máquina, sem janela, por alguns segundos, e devolve o que ele imprimiu e os erros com arquivo e linha. Com `exportar`, gera também a versão pronta. Escreva antes o projeto (project.godot, cenas .tscn e roteiros .gd). Não mostra a tela do jogo. |
+
+## google
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `google.resultados` | rede, sai (egress) | `ate`, `conta`, `de`, `limite`, `por`, `servico`* | Lê os resultados da pessoa no Google: a busca (Search Console), o site (Analytics) e os anúncios (Google Ads). Só lê: não cria anúncio nem muda verba. Sem `conta`, lista as contas; sem datas, os últimos 28 dias até ontem. |
+
 ## grafico
 
 | Ferramenta | Efeito | Argumentos | O que faz |
@@ -183,6 +235,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
+| `gravacao.guia` | escrita local | `guia`*, `nomes`, `pasta`*, `pdf` | Faz do roteiro de uma gravação um guia passo a passo com prints, em Word e, se pedido, em PDF, para outra pessoa seguir sozinha. Cobre senhas, documentos e contatos nos prints e nos textos. Antes, rode gravacao.roteiro. Tudo é processado nesta máquina. |
 | `gravacao.roteiro` | escrita local | `caminho`*, `saida`*, `titulo`* | Transforma a gravação de uma tarefa (pasta do `ensinar gravar`, vídeo ou áudio) num roteiro em Markdown com o que a pessoa disse, onde clicou e fotos da tela. É o primeiro passo para escrever uma skill a partir de uma gravação. Tudo é processado nesta máquina. |
 
 ## http
@@ -208,6 +261,23 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `interface.tabela` | leitura | `arquivo`, `colunas`, `csv`, `dados`, `titulo` | Mostra linhas como uma tabela no chat. Use 'dados' (lista de objetos), 'csv' ou 'arquivo'; 'colunas' escolhe e ordena as colunas. |
 | `interface.tela` | leitura | — | Mostra como escrever uma tela ao vivo na sua resposta: painel com números, tabelas, gráficos, filtros, formulário e botões que chamam as suas ferramentas. Leia uma vez antes da primeira tela da conversa. Para uma tabela ou um gráfico sozinho, use interface.tabela ou grafico.criar. |
 
+## loja
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `loja.conferir` | leitura | `pasta`* | Confere a pasta de um jogo antes de publicar e devolve o resumo dos arquivos, que loja.publicar pede. Recusa atalhos e arquivos que não deviam sair, como chaves. |
+| `loja.publicar` | escrita externa, sai (egress), aprovação obrigatória | `destino`*, `loja`*, `pasta`*, `resumo`*, `versao`* | Publica um jogo no itch.io ou manda para a Steam. Use antes loja.conferir: a pessoa aprova cada versão, e só sobe o que bate com o resumo aprovado. |
+
+## marca
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `marca.aplicar` | escrita local | `caminho`*, `nome` | Põe as cores e letras da marca, como variáveis CSS (--marca-primaria, --marca-letra-titulo...), num .html ou .css, ou troca as que já estão lá. |
+| `marca.conferir` | leitura | `caminho`*, `nome` | Aponta cor e letra fora da marca num .html, .css, .svg ou .docx. |
+| `marca.conferir_post` | leitura | `advocacia`, `corte`, `palavras_por_minuto`, `texto`*, `tipo`* | Confere a legenda ou o roteiro falado de um post do Instagram antes de mostrar à pessoa: primeira linha, hashtags, pedidos, tamanho, tempo de fala e abertura. Só avisa; não mede se o post vai dar certo. |
+| `marca.guardar` | escrita local | `advocacia`, `assuntos_proibidos`, `cores`*, `escrita`, `exemplos`, `letra_texto`*, `letra_titulo`*, `logotipo`, `nome` | Guarda a marca da pessoa (cores, letras, logotipo e jeito de escrever), usada depois em artes, páginas e documentos. O mesmo nome substitui; sem logotipo, exemplos, assuntos_proibidos ou advocacia, fica o que já havia. |
+| `marca.ler` | leitura | `nome` | Mostra a marca guardada: cores, letras, jeito de escrever e o CSS dela. Leia antes de escrever ou desenhar algo em nome da pessoa ou do escritório. |
+
 ## matematica
 
 | Ferramenta | Efeito | Argumentos | O que faz |
@@ -222,6 +292,35 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `memoria.esquecer` | escrita local | `id`* | Apaga um fato guardado, pelo id que memoria.buscar mostra. |
 | `memoria.lembrar` | escrita local | `chave`, `etiquetas`, `fontes`, `origem`, `substitui`, `texto`*, `vale_de`, `validade_horas` | Guarda um fato para lembrar em conversas futuras (preferências, decisões, nomes). Uma frase curta e autossuficiente por chamada. `origem` diz de onde veio: pessoa (a pessoa disse), fonte (documento, site, ferramenta), deduzido (você concluiu; é o padrão) ou resumo. Se o fato perde a validade, `validade_horas`: depois disso a busca o devolve com aviso de vencido. Repetir um fato já guardado conta mais uma prova. Quando o fato muda (ex.: o horário do deploy), use a mesma `chave` curta do assunto, ou `substitui` com o id do antigo: o antigo fica no histórico ("antes X, agora Y"). Num resumo, `fontes` lista os ids resumidos. Se o fato só passa a valer numa data, `vale_de` (AAAA-MM-DD). |
 | `memoria.liberar` | leitura, pede aprovação | `ids`* | Usa lembranças que a busca reteve por serem de outro projeto ou canal. Sempre pede aprovação de uma pessoa antes, porque quem está nesta conversa pode não ter acesso a elas. |
+
+## meta
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `meta.anuncios` | rede, sai (egress) | `busca`, `campanha`, `conta`, `o_que`*, `periodo` | Lê os anúncios da Meta: as contas de anúncio da pessoa, as campanhas de uma conta, os resultados de uma conta ou campanha, e os lugares para o público. |
+| `meta.balanco` | rede, sai (egress) | `quantos` | Mostra quais posts da conta profissional do Instagram da pessoa passaram da mediana dela, com alcance, salvamentos e compartilhamentos. |
+| `meta.criar_campanha` | escrita externa, sai (egress) | `categoria`*, `cidades`, `conta`*, `estados`, `idade_ate`, `idade_de`, `moeda`*, `nome`*, `objetivo`*, `paises`, `publicacao`*, `termina_em`, `verba_por_dia_centavos`* | Monta uma campanha que anuncia uma publicação da Página do Facebook. Ela nasce pausada e não gasta nada até meta.mudar_campanha ligar. |
+| `meta.ler` | rede, sai (egress) | `depois`, `id`, `limite`, `o_que`*, `rede`* | Lê a conta profissional do Instagram ou a Página do Facebook da pessoa: dados da conta, publicações, comentários, conversas, mensagens e números. |
+| `meta.mudar_campanha` | escrita externa, sai (egress), aprovação obrigatória | `acao`*, `campanha`*, `moeda`, `nome`*, `verba_por_dia_centavos` | Liga, pausa ou muda a verba de uma campanha da Meta. Cada uso espera o sim. Em ligar, informe a verba atual, lida antes em meta.anuncios; em verba, a nova. Pausar não pede verba. |
+| `meta.publicar` | irreversível, sai (egress), aprovação obrigatória | `imagens`, `link`, `rede`*, `texto`*, `video` | Publica no Instagram (conta profissional) ou na Página do Facebook da pessoa. O Instagram exige imagem ou vídeo. A pessoa aprova cada publicação. |
+| `meta.radar` | rede, sai (egress) | `contas`*, `por_conta` | Mostra os vídeos de outras contas profissionais do Instagram que passaram da mediana da própria conta. A pessoa diz as contas do nicho dela. Precisa da credencial da Página do Facebook. |
+| `meta.responder` | irreversível, sai (egress), aprovação obrigatória | `id`*, `rede`*, `texto`*, `tipo`* | Responde um comentário ou uma mensagem que meta.ler trouxe. Mensagem só até 24 horas depois da última da pessoa. Cada resposta espera o sim. |
+
+## microsoft
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `microsoft.apagar` | escrita externa, sai (egress), aprovação obrigatória | `id`*, `o_que`*, `titulo`* | Põe na lixeira um e-mail, um evento ou um arquivo do OneDrive da pessoa. Cada uso espera o sim. |
+| `microsoft.enviar` | irreversível, sai (egress), aprovação obrigatória | `assunto`*, `cc`, `fim`, `id`, `inicio`, `lugar`, `o_que`*, `para`*, `texto`* | Envia um rascunho guardado ou cria um evento com convidados, que recebem o convite. Cada envio espera o sim. No rascunho, mande assunto, para, cc e texto iguais aos que microsoft.ler mostra: é o que a pessoa aprova. |
+| `microsoft.guardar` | escrita externa, sai (egress) | `assunto`, `cc`, `fim`, `id`, `inicio`, `lugar`, `o_que`*, `para`, `texto` | Guarda na conta Microsoft da pessoa um rascunho de e-mail, o rascunho de uma resposta, um evento só dela ou uma tarefa. Ninguém recebe nada; evento com convidados é microsoft.enviar. |
+| `microsoft.ler` | rede, sai (egress) | `ate`, `busca`, `de`, `id`, `o_que`* | Lê a conta Microsoft da pessoa: os e-mails, um e-mail inteiro, a agenda, a lista de arquivos do OneDrive, as listas de tarefas e as tarefas de uma lista. |
+
+## midia
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `midia.criar` | irreversível, sai (egress), aprovação obrigatória | `cotacao`*, `nome` | Cria a imagem, o vídeo, a voz ou a música de uma cotação de midia.preco e guarda o arquivo na pasta midia do trabalho. É pago: a pessoa aprova cada criação. |
+| `midia.preco` | rede, sai (egress) | `entrada`*, `modelo`*, `tipo`* | Diz o preço de criar uma imagem, um vídeo, uma voz ou uma música, sem criar nem cobrar nada. Devolve o id da cotação, que midia.criar usa. |
 
 ## mobile
 
@@ -262,10 +361,21 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `navegador.digitar` | escrita externa, sai (egress) | `enter`, `limpar`, `ref`, `seletor`, `texto`*, `texto_visivel` | Digita num campo da página aberta. Pede aprovação. enter=true aperta Enter no fim. |
 | `navegador.explorar` | rede, sai (egress) | `max_telas`, `url`* | Percorre um site ou sistema web e devolve o manual dele: as telas, os campos e botões de cada uma e para onde levam. Só abre links do mesmo site; não clica em botão nem preenche nada. Use antes de trabalhar num sistema desconhecido. |
 | `navegador.fechar` | leitura | — | Fecha a página aberta desta execução. |
+| `navegador.guardar_roteiro` | escrita local | `descricao`*, `nome`* | Guarda com um nome o que você fez no site desde o último navegador.abrir, para repetir depois com navegador.seguir_roteiro. O que foi digitado não é guardado: vira campo. O mesmo nome substitui o anterior. |
 | `navegador.ler` | rede, sai (egress) | — | Lê de novo a página aberta (depois de clicar ou digitar). |
 | `navegador.preencher_codigo` | rede, sai (egress) | `ref`, `seletor`, `texto_visivel` | Preenche um campo com o código de verificação que o site acabou de mandar por e-mail. Procura no e-mail autorizado e pergunta à pessoa antes; você não vê o código. Use no lugar de ler o código no e-mail. |
 | `navegador.retrato` | rede, sai (egress) | `so_interativos` | Retrato da página aberta como árvore de acessibilidade: cada botão, link e campo ganha uma ref @eN para clicar ou digitar. Gasta bem menos que navegador.ler; so_interativos=true encolhe mais. |
+| `navegador.roteiros` | escrita local | `apagar` | Lista os roteiros de site guardados, com os campos de cada um, e o endereço oficial de sites comuns de comida, transporte, consultas e governo. Com apagar, apaga um roteiro. |
+| `navegador.seguir_roteiro` | escrita externa, sai (egress) | `a_partir_de`, `campos`, `nome`* | Repete num site um roteiro guardado (veja navegador.roteiros), com os valores de campos. Para antes de comprar, marcar, assinar ou enviar, e também se a página mudou. |
 | `navegador.tecla` | rede, sai (egress) | `tecla`* | Aperta uma tecla na página aberta. |
+
+## newsletter
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `newsletter.enviar` | irreversível, sai (egress), aprovação obrigatória | `assunto`*, `campanha`*, `lista`*, `pessoas`* | Envia um rascunho do Brevo agora. A pessoa aprova cada envio, e o que ela aprova é conferido no serviço antes de disparar. |
+| `newsletter.ler` | rede, sai (egress) | `campanha` | Lê as listas, os remetentes e as campanhas do Brevo. Com campanha, traz só os números dela: quantos receberam, abriram e clicaram. Nunca traz e-mail de contato. |
+| `newsletter.montar` | escrita externa, sai (egress) | `arquivo`, `assunto`*, `html`, `lista`*, `previa`, `remetente`* | Cria um rascunho de campanha no Brevo, sem enviar. O conteúdo é o html ou um arquivo .html da pasta de trabalho: exatamente um dos dois. |
 
 ## orquestrador
 
@@ -293,7 +403,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
 | `plano.apresentar` | leitura | `resumo`* | Só no modo plano: mostra o plano à pessoa e espera ela aprovar. Escreva antes os passos com plano.escrever; aqui vai um resumo curto, em português simples, do que vai mudar e por quê. Aprovado, você sai do modo plano e pode executar; recusado, você recebe o motivo e ajusta o plano. |
-| `plano.atualizar` | leitura | `descricao`, `estado`*, `id`* | Muda o estado de um item do plano (pendente, fazendo, feito, cancelado) e, se quiser, a descrição. |
+| `plano.atualizar` | leitura | `descricao`, `estado`*, `id`* | Muda o estado de um item do plano e, se quiser, a descrição. |
 | `plano.escrever` | leitura | `itens`* | Escreve (ou reescreve) o plano da tarefa: uma lista curta de passos. Use no começo de tarefas com várias etapas e mantenha atualizado com plano.atualizar. |
 
 ## previa
@@ -339,6 +449,14 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `skills.propor` | escrita local | `arquivos`, `descricao`*, `instrucoes`*, `nome`*, `padroes` | Cria um RASCUNHO de skill (não publica). O rascunho fica isolado por inquilino e só vira skill após skills.publicar com aprovação humana. |
 | `skills.publicar` | escrita local, aprovação obrigatória | `nome`* | Publica um rascunho criado por skills.propor/skills.melhorar, tornando-o visível em skills.listar. Aprovação humana obrigatória (não pode ser desligada por [aprovacao] nunca). |
 
+## spotify
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `spotify.ler` | rede, sai (egress) | `busca`, `id`, `o_que`*, `tipo` | Lê o Spotify da pessoa: busca, os aparelhos, o que está tocando, as listas dela e as faixas de uma lista. |
+| `spotify.lista` | escrita externa, sai (egress) | `id`, `nome`, `uris`* | Cria uma lista privada com o nome dado e põe as faixas, ou acrescenta as faixas a uma lista que já existe, pelo id. Mande nome ou id, um só. |
+| `spotify.tocar` | escrita externa, sai (egress) | `acao`*, `aparelho`, `uris`, `volume` | Controla o que toca no Spotify. Tocar sem uris continua de onde parou; com uris, toca as faixas, ou um só álbum, artista ou lista. |
+
 ## testes
 
 | Ferramenta | Efeito | Argumentos | O que faz |
@@ -350,6 +468,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
+| `video.editar` | escrita local | `altura`, `entradas`*, `fim`, `fixa`, `inicio`, `largura`, `legenda`, `misturar`, `operacao`*, `saida`*, `som` | Edita vídeo nesta máquina: corta, junta, legenda, troca o som ou muda o formato e o tamanho. Grava sempre um arquivo novo; o original não muda. |
 | `video.info` | leitura | `caminho`* | Obtém metadados de um arquivo de vídeo local (duração, resolução, fps, codec, áudio). |
 | `video.quadros` | leitura | `caminho`*, `fim`, `inicio`, `lado_max`, `momentos`, `quadros` | Extrai quadros de um vídeo em momentos específicos e retorna como imagens JPEG com marca de tempo. |
 
@@ -359,5 +478,13 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | --- | --- | --- | --- |
 | `web.buscar` | rede, sai (egress) | `consulta`*, `max_resultados` | Busca na web e devolve título, URL e trecho de cada resultado. Depois use web.ler nas URLs mais promissoras e cite as fontes. |
 | `web.ler` | rede, sai (egress) | `pagina_inicial`, `url`* | Baixa uma página da web e devolve o conteúdo principal em Markdown, com os links numerados no fim. Abre sozinha o navegador quando a página depende de JavaScript e lê PDF (com texto) e DOCX. Use para ler uma URL que você já tem. |
+
+## wordpress
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `wordpress.guardar` | escrita externa, sai (egress) | `conteudo`, `descricao_da_imagem`, `id`, `imagem`, `resumo`, `tipo`*, `titulo` | Cria ou muda um rascunho no WordPress. Ao criar, título e conteúdo são obrigatórios. Com id, só muda o que ainda é rascunho; o que já está no ar ou agendado vai por wordpress.publicar. |
+| `wordpress.ler` | rede, sai (egress) | `busca`, `id`, `tipo`* | Lê o site da pessoa no WordPress: lista publicações ou páginas, ou lê uma inteira pelo id. |
+| `wordpress.publicar` | escrita externa, sai (egress), aprovação obrigatória | `conteudo`, `id`*, `quando`, `tipo`*, `titulo`* | Põe no ar ou agenda uma publicação ou página do WordPress. O título precisa ser exatamente o do site; a pessoa aprova cada vez. |
 
 `*` obrigatório.

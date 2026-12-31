@@ -721,7 +721,7 @@ impl Ferramenta for FerramentaSkill {
                 }
                 let texto = achadas
                     .iter()
-                    .map(|s| format!("- {}: {}", s.nome, s.descricao))
+                    .map(|s| format!("- {}: {}", nome_marcado(s), s.descricao))
                     .collect::<Vec<_>>()
                     .join("\n");
                 Ok(Saida::texto(texto).com_dados(json!({
@@ -1883,6 +1883,13 @@ mod tests {
             "#!/bin/sh\necho oi\n",
         );
 
+        std::fs::create_dir_all(r.join("em-prova")).unwrap();
+        std::fs::write(
+            r.join("em-prova/SKILL.md"),
+            "---\nname: em-prova\ndescription: w\nquarentena: sim\n---\nPasso.\n",
+        )
+        .unwrap();
+
         let fs = ferramentas(vec![r.clone()]);
         let por_nome = |n: &str| fs.iter().find(|f| f.perfil().nome == n).unwrap().clone();
         let espaco = d.path().join("espaco");
@@ -1897,7 +1904,9 @@ mod tests {
                 .unwrap(),
         );
         assert!(!t.contains("envenenada"), "{t}");
-        assert!(t.contains("importada") && t.contains("propria"), "{t}");
+        assert!(t.contains("- importada: y") && t.contains("propria"), "{t}");
+        // 326: a lista diz o que ainda está em prova.
+        assert!(t.contains("- em-prova [quarentena"), "{t}");
 
         let copiar = por_nome("skills.copiar");
         assert!(copiar

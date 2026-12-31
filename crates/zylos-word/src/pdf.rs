@@ -1,3 +1,5 @@
+//! PDF de um documento pelo programa que há no computador: Word no Windows, ou LibreOffice.
+
 use std::ffi::OsStr;
 use std::fs;
 use std::io::Read;

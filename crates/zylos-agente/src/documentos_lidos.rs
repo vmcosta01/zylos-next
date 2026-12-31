@@ -380,6 +380,34 @@ pub fn decidir(docs: &[Documento], tarefa: &str, ja_voltou: &mut bool) -> Decisa
     Decisao::Entregar(Some(aviso(&pendentes)))
 }
 
+/// Quanto foi lido de cada documento, para o resumo de quem parou no meio. Vazio se nada foi
+/// lido ou se não dá para medir.
+pub fn situacao(docs: &[Documento]) -> Vec<String> {
+    docs.iter()
+        .filter(|d| !d.por_fora)
+        .filter_map(|d| {
+            let c = d.conta();
+            let nome = nome_limpo(&d.nome);
+            let plural = c.unidade[1];
+            if c.lidas == 0 {
+                None
+            } else if d.completo() {
+                Some(format!(
+                    "\"{nome}\" foi lido inteiro ({} {plural})",
+                    c.total
+                ))
+            } else {
+                Some(format!(
+                    "de \"{nome}\" foram lidas {} de {} {plural}; faltam {}",
+                    c.lidas,
+                    c.total,
+                    c.texto()
+                ))
+            }
+        })
+        .collect()
+}
+
 fn nota(docs: &[&Documento]) -> String {
     let mut s = String::from(NOTA);
     s.push_str(" A pessoa pediu o documento inteiro, e sobrou parte sem leitura:\n");
@@ -395,7 +423,7 @@ fn nota(docs: &[&Documento]) -> String {
         ));
     }
     s.push_str(
-        "Leia o que falta com documentos.ler (de, ate, em partes) ou, se a conta é em linhas, com arquivos.ler (inicio_linha, max_linhas). Num programa, documentos.ler traz tudo de uma vez, e dá para mandar pedaços a modelo.perguntar, se existir. O que não der para ler, diga na resposta. Devolva a resposta inteira de novo, sem comentar esta conferência.",
+        "Leia o que falta com documentos.ler (de, ate, em partes) ou, se a conta é em linhas, com arquivos.ler (inicio_linha, max_linhas). Num programa, uma chamada só de documentos.ler, sem de nem ate, traz o documento inteiro, e dá para mandar pedaços a modelo.perguntar, se existir. O que não der para ler, diga na resposta. Devolva a resposta inteira de novo, sem comentar esta conferência.",
     );
     s
 }
@@ -579,6 +607,20 @@ mod testes {
             Decisao::Entregar(None) => {}
             _ => panic!("esperava Entregar(None)"),
         }
+    }
+
+    #[test]
+    fn situacao_diz_o_que_foi_lido_e_cala_sobre_o_que_so_foi_aberto() {
+        let de = |acao: &str, ate: Option<u64>| {
+            let r = rastro("ab12", 40, acao, 1, 40, ate, None);
+            situacao(&juntar(&[Leitura {
+                rastro: &r,
+                no_programa: false,
+            }]))
+        };
+        assert!(de("ler", Some(40))[0].contains("foi lido inteiro (40 partes)"));
+        assert!(de("ler", Some(2))[0].contains("lidas 2 de 40 partes; faltam 3 a 40"));
+        assert!(de("abrir", None).is_empty());
     }
 
     #[test]

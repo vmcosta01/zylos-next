@@ -65,8 +65,16 @@ fn relogio(ms: u64) -> String {
     format!("{:02}:{:02}", ms / 60_000, (ms % 60_000) / 1000)
 }
 
-fn em_uma_linha(texto: &str) -> String {
+pub(crate) fn em_uma_linha(texto: &str) -> String {
     texto.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Índice do passo que recebe uma marca: o último que começou antes dela; antes do primeiro, o primeiro.
+pub(crate) fn passo_da_marca(passos: &[&Trecho], em_ms: u64) -> usize {
+    passos
+        .iter()
+        .rposition(|p| p.inicio_ms <= em_ms)
+        .unwrap_or(0)
 }
 
 /// Linha Markdown de uma marca; `passo` é o número usado no texto da foto.
@@ -109,13 +117,9 @@ pub fn roteiro(titulo: &str, trechos: &[Trecho], marcas: &[Marca]) -> String {
         }
         return saida;
     }
-    // A marca vai ao último passo que começou antes dela; antes do primeiro, ao primeiro.
     let mut por_passo: Vec<Vec<&Marca>> = vec![Vec::new(); passos.len()];
     for marca in ordenadas {
-        let alvo = passos
-            .iter()
-            .rposition(|p| p.inicio_ms <= marca.em_ms())
-            .unwrap_or(0);
+        let alvo = passo_da_marca(&passos, marca.em_ms());
         por_passo[alvo].push(marca);
     }
     for (i, (passo, do_passo)) in passos.iter().zip(&por_passo).enumerate() {

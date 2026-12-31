@@ -48,6 +48,8 @@ pub struct EstadoMcp {
     pub status: BTreeMap<String, StatusServidor>,
     /// Mantém as conexões vivas (o processo filho morre quando o cliente cai).
     pub clientes: Vec<Arc<ClienteMcp>>,
+    /// Logins de conectores em andamento ou que falharam (85.11).
+    pub logins: BTreeMap<String, crate::conectores_api::Login>,
 }
 
 pub fn rotas() -> Router<ExecucoesState> {
@@ -180,7 +182,7 @@ fn publico(s: &ConfigServidor) -> Value {
     })
 }
 
-fn caminho(st: &ExecucoesState) -> std::path::PathBuf {
+pub(crate) fn caminho(st: &ExecucoesState) -> std::path::PathBuf {
     st.mcp
         .read()
         .ok()
@@ -188,7 +190,7 @@ fn caminho(st: &ExecucoesState) -> std::path::PathBuf {
         .unwrap_or_else(|| mcp::caminho_do_ambiente(&crate::bots_api::ambiente))
 }
 
-fn problema(status: StatusCode, detalhe: impl Into<String>) -> Response {
+pub(crate) fn problema(status: StatusCode, detalhe: impl Into<String>) -> Response {
     (
         status,
         [(axum::http::header::CONTENT_TYPE, "application/problem+json")],
@@ -274,7 +276,7 @@ async fn post_recarregar(State(st): State<ExecucoesState>, _quem: IdentidadeAdmi
     }
 }
 
-async fn alterar_arquivo(
+pub(crate) async fn alterar_arquivo(
     st: &ExecucoesState,
     mudar: impl FnOnce(&mut ArquivoMcp) -> Result<(), (StatusCode, String)> + Send + 'static,
 ) -> Result<(), (StatusCode, String)> {

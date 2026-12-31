@@ -29,7 +29,8 @@ pub struct Resultado {
     pub duvidosos: usize,
 }
 
-/// Escreve `roteiro.md` e a pasta `fotos` em `saida`. Nunca escreve por cima de um roteiro.
+/// Escreve `roteiro.md`, o rascunho `guia.json` e a pasta `fotos` em `saida`.
+/// Nunca escreve por cima de um roteiro nem de um guia já corrigido.
 pub fn processar(
     p: &Pedido,
     programas: &Programas,
@@ -69,6 +70,11 @@ pub fn processar(
     }
     let texto = roteiro(p.titulo, &trechos, &marcas);
     std::fs::write(&destino, &texto).map_err(Erro::arquivo(&destino))?;
+    let guia_destino = p.saida.join("guia.json");
+    if !guia_destino.exists() {
+        let guia = crate::guia::Guia::rascunho(p.titulo, &trechos, &marcas);
+        guia.gravar(p.saida)?;
+    }
     let passos = trechos
         .iter()
         .filter(|t| !t.texto.trim().is_empty())

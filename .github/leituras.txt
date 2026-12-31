@@ -149,6 +149,8 @@ ambiente crates/zylos-agente/src/estado_compacto.rs
 ambiente crates/zylos-agente/src/f52_armazem.rs
 ambiente crates/zylos-agente/src/f52_sombra.rs
 ambiente crates/zylos-agente/src/juiz_imutavel.rs
+ambiente crates/zylos-agente/src/leitura_real.rs
+pasta crates/zylos-agente/src/leitura_real.rs
 ambiente crates/zylos-agente/src/lembranca.rs
 ambiente crates/zylos-agente/src/lib.rs
 ambiente crates/zylos-agente/src/mapa_codigo.rs
@@ -187,6 +189,10 @@ ambiente crates/zylos-ferramentas/src/agentes_externos/codex.rs
 pasta crates/zylos-ferramentas/src/agentes_externos/mod.rs
 ambiente crates/zylos-ferramentas/src/bin/zylos-agente-falso.rs
 ambiente crates/zylos-ferramentas/src/corte_por_bot.rs
+ambiente crates/zylos-ferramentas/src/criacao.rs
+ambiente crates/zylos-ferramentas/src/criacao/blender.rs
+ambiente crates/zylos-ferramentas/src/criacao/godot.rs
+pasta crates/zylos-ferramentas/src/criacao/godot.rs
 ambiente crates/zylos-ferramentas/src/dados.rs
 ambiente crates/zylos-ferramentas/src/documentos.rs
 ambiente crates/zylos-ferramentas/src/furtivo/uso.rs
@@ -194,6 +200,8 @@ ambiente crates/zylos-ferramentas/src/gh.rs
 pasta crates/zylos-ferramentas/src/gh.rs
 ambiente crates/zylos-ferramentas/src/grafo.rs
 ambiente crates/zylos-ferramentas/src/lib.rs
+ambiente crates/zylos-ferramentas/src/loja.rs
+pasta crates/zylos-ferramentas/src/loja.rs
 ambiente crates/zylos-ferramentas/src/lsp/ferramentas.rs
 ambiente crates/zylos-ferramentas/src/lsp/servidores.rs
 ambiente crates/zylos-ferramentas/src/mapa_codigo.rs
@@ -224,7 +232,6 @@ pasta crates/zylos-juridico-ferramentas/src/jurisprudencia.rs
 ambiente crates/zylos-juridico-ferramentas/src/processo.rs
 pasta crates/zylos-juridico-ferramentas/src/processo.rs
 ambiente crates/zylos-juridico-ferramentas/src/protocolo/guarda.rs
-ambiente crates/zylos-juridico-ferramentas/src/protocolo/word.rs
 ambiente crates/zylos-live-comm/src/auth.rs
 ambiente crates/zylos-mcp-servidor/src/lib.rs
 ambiente crates/zylos-medicao/src/portao.rs
@@ -257,3 +264,4 @@ ambiente crates/zylos-sandbox/src/pesados.rs
 pasta crates/zylos-sandbox/src/programa/mod.rs
 ambiente crates/zylos-sandbox/src/recursos.rs
 ambiente crates/zylos-sandbox/src/testes.rs
+ambiente crates/zylos-word/src/pdf.rs
