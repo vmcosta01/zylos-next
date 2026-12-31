@@ -1,5 +1,5 @@
 //! Vários pedidos ao mesmo tempo num motor só. O motor fica numa linha de execução,
-//! em [`rodar`], e cada pedido fala com ele por um [`Remoto`], que é um [`Gerador`] como
+//! em `rodar`, e cada pedido fala com ele por um `Remoto`, que é um [`Gerador`] como
 //! outro qualquer. A cada passada, a fila junta as palavras que os pedidos em andamento
 //! querem escrever, e os pesos saem da RAM uma vez para todos.
 //!
