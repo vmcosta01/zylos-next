@@ -16,7 +16,10 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use serde_json::Value;
-use zylos_agente::{Cerebro, CerebroProvedor};
+use tokio_util::sync::CancellationToken;
+use zylos_agente::{
+    Agente, Cerebro, CerebroProvedor, Decisao, ErroAgente, EstadoExecucao, Execucao,
+};
 use zylos_pensar::conversa::{
     ChamadaFerramenta, DefinicaoFerramenta, Mensagem, MotivoParada, Parte, RespostaConversa,
 };
@@ -255,6 +258,38 @@ pub fn limites() -> zylos_agente::Limites {
         l.max_custo_usd = Some(numero("ZYLOS_TETO_CUSTO_USD", 0.10));
     }
     l
+}
+
+/// Quantas vezes [`aprovar_ate_o_fim`] diz sim com um modelo de verdade.
+const APROVACOES: usize = 3;
+
+/// A pessoa aprova o que a execução parada pede e ela continua. O modelo de verdade pode pedir a
+/// ferramenta de novo (conferir a conta, por exemplo), e cada pedido precisa de um sim: mostra
+/// cada um e para em [`APROVACOES`]. O roteiro pede uma vez só, então ali um sim tem de bastar.
+pub async fn aprovar_ate_o_fim(
+    agente: &Agente,
+    e: &mut Execucao,
+    quem: &str,
+) -> Result<(), ErroAgente> {
+    let vezes = if modelo_real() { APROVACOES } else { 1 };
+    for _ in 0..vezes {
+        for c in &e.pendentes {
+            println!("pedido de aprovação: {} {}", c.nome, c.argumentos);
+        }
+        let sim = Decisao {
+            aprovar: true,
+            motivo: Some("conferido".into()),
+            quem: Some(quem.into()),
+            resposta: None,
+            valor_usd: None,
+            pedido: None,
+        };
+        agente.retomar(e, sim, CancellationToken::new()).await?;
+        if e.estado != EstadoExecucao::AguardandoAprovacao {
+            break;
+        }
+    }
+    Ok(())
 }
 
 /// F39.8: com `ZYLOS_NOTURNO_EXECUCOES=<pasta>`, grava a execução em JSON para o portão do
