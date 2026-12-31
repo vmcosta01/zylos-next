@@ -141,8 +141,8 @@ fn ler_opcoes() -> Result<Opcoes, String> {
                 o.placa_teto_graus = v
                     .parse::<f32>()
                     .ok()
-                    .filter(|g| (40.0..=95.0).contains(g))
-                    .ok_or_else(|| format!("--placa-teto-graus: {v} fora de 40 a 95"))?;
+                    .filter(|g| (50.0..=95.0).contains(g))
+                    .ok_or_else(|| format!("--placa-teto-graus: {v} fora de 50 a 95"))?;
             }
             "--juntas" => o.juntas = numero(valor()?)?,
             "--rascunho" => o.rascunho = numero(valor()?)?,

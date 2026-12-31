@@ -147,20 +147,12 @@ fn ler_trecho(arquivo: &mut File, t: &Trecho) -> Result<Vec<u8>, String> {
     };
     arquivo
         .seek(SeekFrom::Start(t.posicao))
-        .map_err(|e| format!("buscar em {}: {e}", nome_arquivo(&arquivo_path(arquivo))))?;
+        .map_err(|e| format!("buscar a posição {} no modelo: {e}", t.posicao))?;
     let mut buf = vec![0u8; tamanho];
-    arquivo.read_exact(&mut buf).map_err(|e| {
-        format!(
-            "ler {} bytes em {}: {e}",
-            tamanho,
-            nome_arquivo(&arquivo_path(arquivo))
-        )
-    })?;
+    arquivo
+        .read_exact(&mut buf)
+        .map_err(|e| format!("ler {tamanho} bytes do modelo: {e}"))?;
     Ok(buf)
-}
-
-fn arquivo_path(_arquivo: &File) -> PathBuf {
-    PathBuf::new()
 }
 
 fn ler_bloco_especialista(
@@ -185,19 +177,41 @@ fn gravar_armario(opcoes: &Opcoes) -> Result<Manifesto, String> {
         .map_err(|e| format!("abrir {}: {e}", nome_arquivo(&opcoes.modelo)))?;
 
     let inicio = Instant::now();
-    let mut blocos: Vec<(u16, u16, Vec<u8>)> = Vec::new();
+    // Só as posições vão para a memória; cada especialista é lido do modelo
+    // quando a gravação chega nele (o modelo inteiro não cabe na RAM, e a
+    // interrupção pega a gravação de verdade, não só a leitura).
+    let mut locais = Vec::with_capacity(camadas);
     for camada in 0..camadas {
-        let locais = locais_dos_especialistas(&mut leitor, &config, camada)
+        let da_camada = locais_dos_especialistas(&mut leitor, &config, camada)
             .map_err(|e| format!("camada {camada}: {e:?}"))?;
-        for (especialista, local) in locais.into_iter().enumerate() {
-            let bloco =
-                ler_bloco_especialista(&mut arquivo, &local.porta, &local.cima, &local.baixo)
-                    .map_err(|e| format!("camada {camada}, especialista {especialista}: {e}"))?;
-            blocos.push((camada as u16, especialista as u16, bloco));
-        }
+        locais.push(da_camada);
     }
+    let mut falha: Option<String> = None;
+    let blocos = locais
+        .iter()
+        .enumerate()
+        .flat_map(|(c, da_camada)| da_camada.iter().enumerate().map(move |(e, l)| (c, e, l)))
+        .map_while(|(camada, especialista, local)| {
+            if falha.is_some() {
+                return None;
+            }
+            match ler_bloco_especialista(&mut arquivo, &local.porta, &local.cima, &local.baixo) {
+                Ok(bloco) => Some((camada as u16, especialista as u16, bloco)),
+                Err(e) => {
+                    falha = Some(format!("camada {camada}, especialista {especialista}: {e}"));
+                    None
+                }
+            }
+        });
     let manifesto = armario::gravar(&opcoes.saida, FORMATO, blocos, ALINHAMENTO)
         .map_err(|e| format!("gravar {}: {e}", nome_arquivo(&opcoes.saida)))?;
+    if let Some(e) = falha {
+        return Err(format!(
+            "armário {} ficou incompleto ({} partes): {e}",
+            nome_arquivo(&opcoes.saida),
+            manifesto.partes.len()
+        ));
+    }
     let decorrido = inicio.elapsed();
     let mb = manifesto.tamanho_arquivo as f64 / 1_048_576.0;
     let segundos = decorrido.as_secs_f64();
@@ -321,8 +335,12 @@ fn interromper(opcoes: &Opcoes) -> Result<(), String> {
         .spawn()
         .map_err(|e| format!("disparar gravar: {e}"))?;
     std::thread::sleep(Duration::from_millis(apos_ms));
+    let ja_terminou = matches!(filho.try_wait(), Ok(Some(_)));
     let _ = filho.kill();
     let _ = filho.wait();
+    if ja_terminou {
+        println!("aviso: a gravação terminou antes de {apos_ms} ms; nada foi interrompido");
+    }
 
     let depois = fs::metadata(&opcoes.saida)
         .map_err(|e| format!("ler metadados de {}: {e}", nome_arquivo(&opcoes.saida)))?

@@ -190,6 +190,8 @@ impl Juiz {
             }
             Err(erro) => {
                 self.falhas = self.falhas.saturating_add(1);
+                // Sem leitura, não dá para dizer que esfriou.
+                self.boas = 0;
                 if self.falhas >= regras.falhas_para_pausar && !self.pausada {
                     self.pausada = true;
                     self.boas = 0;
