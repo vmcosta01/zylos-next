@@ -270,7 +270,8 @@ pub fn achar(limpo: &str) -> Vec<Escrito> {
     let (Some(prazo), Some(data)) = (regex_prazo(), regex_data()) else {
         return Vec::new();
     };
-    for (i, frase) in frases(limpo).iter().enumerate() {
+    let todas = frases(limpo);
+    for (i, frase) in todas.iter().enumerate() {
         for cap in prazo.captures_iter(frase) {
             let Some(m) = cap.get(0) else { continue };
             let modo = cap.name("mod").map_or("", |x| x.as_str());
@@ -324,7 +325,37 @@ pub fn achar(limpo: &str) -> Vec<Escrito> {
             }
         }
     }
+    herdar_condicao(&todas, &mut saida);
     saida
+}
+/// "Pague em 15 dias. Não havendo pagamento, anote-se. Ao credor em 5 dias.": a condição está na
+/// frase anterior, e a do credor continua o que ela disse. Só vale quando o ato esperado também
+/// tem prazo no texto; sem ele, "decorrido o prazo" conta o que já passou.
+fn herdar_condicao(frases: &[String], saida: &mut [Escrito]) {
+    static CONDICAO: OnceLock<Option<Regex>> = OnceLock::new();
+    static CONTINUA: OnceLock<Option<Regex>> = OnceLock::new();
+    let (Some(condicao), Some(continua)) = (
+        CONDICAO
+            .get_or_init(|| Regex::new(r"^(?:nao (?:havendo|efetuado|realizado|ocorrendo|sendo) (?:o |a )?(?:pag|manifest|cumpr|respost|deposit)|decorrido|transcorrido|findo)").ok())
+            .as_ref(),
+        CONTINUA
+            .get_or_init(|| Regex::new(r"^(?:vista )?(?:ao|a parte|a) (?:credor|exequente|autor|requerente)").ok())
+            .as_ref(),
+    ) else {
+        return;
+    };
+    let com_prazo: Vec<usize> = saida
+        .iter()
+        .filter(|e| !e.relato)
+        .map(|e| e.frase)
+        .collect();
+    for e in saida.iter_mut() {
+        let anterior = e.frase.checked_sub(1).and_then(|i| frases.get(i));
+        let herda = anterior.is_some_and(|f| condicao.is_match(f))
+            && frases.get(e.frase).is_some_and(|f| continua.is_match(f))
+            && com_prazo.iter().any(|f| f + 1 < e.frase);
+        e.depois |= herda && !matches!(e.unidade, Unidade::Ate(_));
+    }
 }
 /// A data dos grupos 1 a 6 de [`DATA`].
 fn data_de(cap: &Captures<'_>) -> Option<NaiveDate> {

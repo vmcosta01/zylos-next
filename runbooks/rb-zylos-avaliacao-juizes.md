@@ -383,3 +383,31 @@ ZYLOS_BOT=meu-bot cargo run -p zylos-exemplos --example 26_coordenador_tres_brac
 | 80.9 | Amostra do Terminal-Bench 2.1 | `tests/zylos-terminal-bench/src/main.rs` |
 | F39.86 | O ganho do coordenador comparado com um agente só | `examples/26_coordenador_tres_bracos.rs` |
 | F39.87 | Curva da nota por commit | `crates/zylos-avaliacao/src/curva.rs`, `apps/zylos-cli/src/avaliar.rs` |
+
+## Complemento de 2026-12-30: juiz testado e nota não medida (96.6 e 96.7)
+
+### Como usar (passo a passo simples)
+
+1. Antes de julgar, o juiz faz uma prova com uma execução inventada, em que um critério é verdadeiro e outro é falso. Se errar, ele não decide.
+2. O juiz lê cada entrega duas vezes. Se mudar de conclusão, o resultado fica sem decisão.
+3. A nota de uso de ferramentas sai como "não medido" quando nenhuma foi usada. Ela não conta como acerto nem reprova, só aparece na lista.
+
+### Falhas e consertos
+
+| O que você vê | O que é | O que fazer |
+|---|---|---|
+| O juiz não passou na prova | O modelo aprova ou recusa tudo | Troque o modelo do juiz |
+| As duas leituras discordam | O critério está vago ou o caso é difícil | Escreva o critério com mais detalhe ou decida você |
+| A leitura de imagem para no primeiro erro | Falta de saldo ou de permissão | Confira a conta do provedor; repetir não resolve |
+
+### Limites e riscos
+
+- Ler duas vezes dobra os tokens de cada julgamento. A estimativa mostrada antes já conta isso, e `repeticoes` na rubrica aceita de 1 a 5.
+- A prova do juiz vale por 7 dias para o mesmo modelo.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 96.6 | Juiz testado e leitura repetida | `crates/zylos-agente/src/julgamento/sonda.rs` |
+| 96.7 | O que não foi medido não conta como acerto | `crates/zylos-avaliacao/src/lib.rs` e `crates/zylos-vlm-ocr/src/client.rs` |

@@ -73,7 +73,7 @@ O F29 só fecha com **todos** estes itens auditados (build, testes e execução 
 
 - **Firebase/FCM e qualquer servidor nosso na nuvem.** Notificação só com o app pareado e o serviço em primeiro plano. Fora de casa = Tailscale, VPN do Victor ou a chave "Usar fora de casa" (ADR-F29-13).
 - **Controlar o iPhone.** A Apple não permite. iPhone fica só com conversar e aprovar.
-- **Ver/controlar a tela do PC pelo celular** (computer-view no celular). Possível depois sobre o `webrtc_relay.rs`; não entra agora.
+- **Ver/controlar a tela do PC pelo celular** (computer-view no celular). Virou a F95 (`docs/f95-pc-no-celular/CONTRATOS.md`), aprovada em 2026-12-30.
 - **Publicar nas lojas** (Play Store/App Store). APK assinado no release do GitHub; iOS sem instalação até a conta Apple.
 - **Vários usuários por aparelho** e pareamento de um celular com vários PCs ao mesmo tempo.
 - **Acesso root**, desbloquear tela com senha, mexer em apps de banco/senhas (lista de apps proibidos padrão).

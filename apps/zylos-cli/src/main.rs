@@ -89,6 +89,7 @@ mod spec;
 mod sustenta;
 mod telas;
 mod versao;
+mod voz;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
@@ -335,6 +336,11 @@ enum Commands {
     Fala {
         #[command(subcommand)]
         action: fala::FalaAcao,
+    },
+    /// A voz do zylos: texto em português vira áudio nesta máquina
+    Voz {
+        #[command(subcommand)]
+        action: voz::VozAcao,
     },
     /// Acorda um computador da rede local (Wake-on-LAN): um nome de `ZYLOS_ACORDAR` ou um MAC
     Acordar {
@@ -845,6 +851,9 @@ async fn principal() -> Result<()> {
         Commands::Audiencia(a) => audiencia::rodar(a, &|n| std::env::var(n).ok())?,
         Commands::Fala { action } => {
             fala::rodar(cli.format == "json", action, &|n| std::env::var(n).ok()).await?
+        }
+        Commands::Voz { action } => {
+            voz::rodar(cli.format == "json", action, &|n| std::env::var(n).ok()).await?
         }
         Commands::Ensinar { action } => ensinar::rodar(action, &|n| std::env::var(n).ok())?,
         Commands::Exner(a) => std::process::exit(exner::rodar(a, cli.format == "json")?),

@@ -1,5 +1,5 @@
 //! `documentos.importar` e `documentos.buscar`: o agente indexa arquivos do espaço de
-//! trabalho (Markdown, texto, HTML, DOCX, PDF) e busca neles por palavras e significado.
+//! trabalho (texto, PDF, Office novo e antigo, Photoshop, InDesign) e busca neles por palavras e significado.
 
 use std::sync::Arc;
 
@@ -72,6 +72,7 @@ impl Ferramenta for Importar {
                         ]
                         .iter()
                         .any(|x| n.ends_with(x))
+                            || antigo(&n)
                     })
                     .take(500)
                     .collect();
@@ -106,18 +107,21 @@ impl Ferramenta for Importar {
                     let (nome, arquivo) = (rel.clone(), p.clone());
                     let olhos = self.indice.receita().olhos.as_deref();
                     let lido = match tokio::fs::read(&arquivo).await {
-                        Ok(b) => zylos_rag::formatos::ler_documento(&nome, b, olhos).await,
+                        Ok(b) => ler(&nome, b, olhos, &ctx.cancelar).await,
                         Err(e) => Err(e.to_string()),
                     };
                     Arc::new(match lido {
-                        Ok(t) => self
+                        Ok((t, mut avisos)) => self
                             .indice
                             .adicionar(&col, &rel, "arquivo", &t)
                             .await
                             .map(|d| Importacao {
                                 pedacos: d.pedacos,
                                 novo: d.novo,
-                                avisos: zylos_rag::formatos::avisos(&t),
+                                avisos: {
+                                    avisos.extend(zylos_rag::formatos::avisos(&t));
+                                    avisos
+                                },
                             })
                             .map_err(|e| e.to_string()),
                         Err(e) => Err(e),
@@ -160,6 +164,42 @@ impl Ferramenta for Importar {
                 .com_dados(json!({"colecao": col, "documentos": feitos, "erros": erros})),
         )
     }
+}
+
+/// O texto do documento, também de formato antigo do Office, e o que a conversão deixou de fora.
+#[cfg(feature = "codigo")]
+pub async fn ler(
+    nome: &str,
+    bytes: Vec<u8>,
+    olhos: Option<&dyn zylos_rag::descrever::Enxergar>,
+    cancelar: &tokio_util::sync::CancellationToken,
+) -> Result<(String, Vec<String>), String> {
+    let m = crate::antigos::modernizar(nome, bytes, cancelar).await?;
+    let texto = zylos_rag::formatos::ler_documento(&m.nome, m.bytes, olhos).await?;
+    Ok((texto, m.avisos))
+}
+
+#[cfg(not(feature = "codigo"))]
+pub async fn ler(
+    nome: &str,
+    bytes: Vec<u8>,
+    olhos: Option<&dyn zylos_rag::descrever::Enxergar>,
+    _: &tokio_util::sync::CancellationToken,
+) -> Result<(String, Vec<String>), String> {
+    let texto = zylos_rag::formatos::ler_documento(nome, bytes, olhos).await?;
+    Ok((texto, Vec::new()))
+}
+
+/// Se o nome, em minúsculas, é de um formato que [`ler`] converte.
+#[cfg(feature = "codigo")]
+fn antigo(nome: &str) -> bool {
+    nome.rsplit_once('.')
+        .is_some_and(|(_, e)| crate::antigos::converte(e))
+}
+
+#[cfg(not(feature = "codigo"))]
+fn antigo(_: &str) -> bool {
+    false
 }
 
 struct Buscar {
@@ -278,7 +318,7 @@ pub fn ferramentas(indice: Arc<Indice>) -> Vec<Arc<dyn Ferramenta>> {
         Arc::new(Importar {
             perfil: Perfil::novo(
                 "documentos.importar",
-                "Indexa um arquivo ou uma pasta do espaço de trabalho (Markdown, texto, HTML, DOCX, PDF) para buscar depois com documentos.buscar.",
+                "Indexa um arquivo ou uma pasta do espaço de trabalho (Markdown, texto, HTML, PDF, Office novo e antigo, OpenDocument, Photoshop, InDesign) para buscar depois com documentos.buscar.",
                 json!({
                     "type": "object",
                     "properties": {

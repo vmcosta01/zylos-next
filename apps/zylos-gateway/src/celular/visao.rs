@@ -196,6 +196,24 @@ fn lista(metodo: &Method, caminho: &str) -> Option<(&'static str, &'static [&'st
             ],
         ),
         ["celular", "eu", "fora"] if post => ("", &["id", "pontes"]),
+        ["celular", "tela"] if get => ("", &["permissao", "ocupada"]),
+        ["celular", "tela", "abrir"] if post => ("", &["sessao", "modo", "segundos"]),
+        ["celular", "tela", "acoes"] if post => ("", &["modo", "segundos"]),
+        ["celular", "tela", "fechar"] if post => ("", &["fechada"]),
+        ["celular", "tela", "copiado"] if get => ("", &["texto"]),
+        ["celular", "tela", "copiado"] if post => ("", &["copiado"]),
+        ["celular", "arquivos"] if get => (
+            "",
+            &[
+                "escolhida",
+                "pasta",
+                "cortada",
+                "itens[].nome",
+                "itens[].pasta",
+                "itens[].tamanho",
+                "itens[].mudou_em",
+            ],
+        ),
         ["celular", "parear"] if post => (
             "",
             &[

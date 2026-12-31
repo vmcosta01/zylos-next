@@ -207,13 +207,14 @@ pub async fn varrer(a: ArgsDjen) -> Result<Resultado> {
         .filter(char::is_ascii_digit)
         .collect();
     let uf = a.uf.as_deref().unwrap_or_default().trim().to_uppercase();
+    let ultima_ok = ler_ultima_ok(&pasta);
     let mut todas = Vec::new();
     let estado = if let Some(e) = erro_lidas {
         Estado::ErroVarredura(e)
     } else if oab.is_empty() || uf.chars().count() != 2 {
         Estado::OabAusente
     } else {
-        let janela = djen::janela_efetiva(a.janela_minima, hoje, ler_ultima_ok(&pasta));
+        let janela = djen::janela_efetiva(a.janela_minima, hoje, ultima_ok);
         let inicio = hoje - chrono::Duration::days(i64::from(janela));
         let api = consulta_djen::Api::oficial()?;
         match consultar(&api, &a.sufixos, &oab, &uf, inicio, hoje).await {
@@ -248,7 +249,8 @@ pub async fn varrer(a: ArgsDjen) -> Result<Resultado> {
         .com_datas(informados)
         .com_tjes(calendario_tjes::salvo(&pasta));
     let mut texto = djen::relatorio(&estado, hoje, &novas, &cal);
-    if let Some(a) = aviso {
+    let sem_leitura = djen::dias_sem_leitura(hoje, ultima_ok);
+    for a in [sem_leitura, aviso].into_iter().flatten() {
         texto.push_str(&format!("\n**Atenção:** {a}.\n"));
     }
     if do_tjes {

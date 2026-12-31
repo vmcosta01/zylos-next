@@ -264,6 +264,10 @@ pub fn create_bots_router_with_precos(
         )
         .route("/ganchos/aprovar", post(crate::ganchos_api::post_aprovar))
         .route("/ganchos/remover", post(crate::ganchos_api::post_remover))
+        .route(
+            "/ganchos/regras/aceitar",
+            post(crate::regras_api::post_aceitar),
+        )
         // F41: mods (lista, comandos com barra, status, ligar/desligar, modo seguro).
         .route("/mods", get(crate::mods_api::get_mods))
         .route("/mods/comandos", get(crate::mods_api::get_comandos))

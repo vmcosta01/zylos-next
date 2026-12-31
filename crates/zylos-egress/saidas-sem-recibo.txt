@@ -167,7 +167,6 @@ crates/zylos-pensar/src/provedores.rs :: cliente_sem_redirecionar  # Só monta o
 crates/zylos-bancada/src/bin/zylos-bancada.rs :: cliente_http  # F68.1 e F81.2: só monta o cliente da medição e da captura.
 crates/zylos-bancada/src/captura.rs :: Sessao::enviar  # F81.2: manda só as tarefas inventadas da bancada ao modelo que está sendo medido.
 crates/zylos-bancada/src/captura.rs :: capturar  # F81.2: só repassa o cliente; quem envia é Sessao::enviar.
-crates/zylos-bancada/src/medicao.rs :: medir  # F68.1: manda só as 36 tarefas inventadas da bancada ao modelo que está sendo medido.
 
 # == Sala de reunião (F49): soquetes do próprio gateway para quem está na chamada.
 apps/zylos-gateway/src/sala_sfu.rs :: Sfu::iniciar  # F49.6: repassa a mídia só entre as pessoas da mesma sala.

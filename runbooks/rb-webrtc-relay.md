@@ -107,7 +107,7 @@ A rota do relay é `GET /api/v1/ws/computer-view/:session_id` (WebSocket). Não 
 
 **Entrada:** painel aberto. **Saída:** clique/teclado chega ao desktop.
 
-A entrada remota depende da feature `input-injection` do gateway (`remote_input.rs`, via `enigo`) e das variáveis `ZYLOS_COMPUTER_VIEW_INPUT` e `ZYLOS_COMPUTER_VIEW_CAPTURE`. Se o binário foi compilado sem a feature, cliques no painel não chegam: não existe ainda nesse binário. Se as variáveis estão desligadas, ligue-as e reinicie o gateway. O relay WS não encaminha cliques por si só — o caminho de entrada é o `remote_input.rs`.
+A entrada remota depende da feature `input-injection` do gateway (`remote_input.rs`, via `enigo`) e das variáveis `ZYLOS_COMPUTER_VIEW_INPUT` e `ZYLOS_COMPUTER_VIEW_CAPTURE`. A feature vem ligada desde a F95; só um binário feito com `--no-default-features` fica sem ela. Se as variáveis estão desligadas, ligue-as e reinicie o gateway. O relay WS não encaminha cliques por si só — o caminho de entrada é o `remote_input.rs`.
 
 ### 7. Sessões órfãs (limpeza)
 

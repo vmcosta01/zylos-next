@@ -45,16 +45,6 @@ impl EvidenceCapsule {
             disposition,
         }
     }
-
-    /// Returns true if the capsule has at least one piece of evidence
-    pub fn has_evidence(&self) -> bool {
-        !self.evidence.is_empty()
-    }
-
-    /// Returns true if the disposition is Approved
-    pub fn is_approved(&self) -> bool {
-        matches!(self.disposition, Disposition::Approved)
-    }
 }
 
 /// Result of a WriteGate validation check
@@ -90,6 +80,7 @@ impl WriteGate {
     }
 
     /// Set the minimum evidence count required for a capsule to pass
+    #[cfg(test)]
     pub fn with_min_evidence(mut self, count: usize) -> Self {
         self.min_evidence_count = count;
         self

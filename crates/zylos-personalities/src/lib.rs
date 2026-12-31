@@ -13,12 +13,6 @@
 
 #![forbid(unsafe_code)]
 
-/// Módulo guardrails — GuardrailEnforcer com regras declarativas por role/recurso (T8.5.5).
-pub mod guardrails;
-/// Módulo plan_first_gate — Gate de aprovação humana antes de execução (T8.5.3).
-pub mod plan_first_gate;
-/// Módulo rate_limiter — EmployeeRateLimiter com token bucket por role/employee (T8.5.4).
-pub mod rate_limiter;
 pub mod roles;
 /// Módulo routine_catalog — Catálogo indexado de rotinas por employee role (T8.5.2).
 pub mod routine_catalog;
@@ -616,33 +610,6 @@ impl PersonalityRegistry {
             division_counts,
             tag_counts,
         })
-    }
-
-    /// Loads personality profiles from YAML files in a directory.
-    /// Each file should contain a single PersonalityProfile in YAML format.
-    pub async fn load_from_dir(&self, dir: &std::path::Path) -> Result<usize, PersonalityError> {
-        let mut loaded = 0;
-        if !dir.exists() {
-            return Ok(0);
-        }
-        for entry in std::fs::read_dir(dir)? {
-            let entry = entry?;
-            let path = entry.path();
-            if path.extension().and_then(|e| e.to_str()) == Some("yaml")
-                || path.extension().and_then(|e| e.to_str()) == Some("yml")
-            {
-                let content = std::fs::read_to_string(&path)?;
-                let profile: PersonalityProfile = serde_yaml::from_str(&content)?;
-                match self.create(&profile).await {
-                    Ok(()) => loaded += 1,
-                    Err(PersonalityError::DuplicateSlug(_)) => {
-                        tracing::debug!("Skipping duplicate personality: {}", profile.slug);
-                    }
-                    Err(e) => return Err(e),
-                }
-            }
-        }
-        Ok(loaded)
     }
 
     /// Seeds the registry with built-in personality profiles if empty.

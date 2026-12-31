@@ -253,6 +253,43 @@ fn prazo_de_outro_ou_de_outro_ato_sai_com_ressalva() {
 }
 
 #[test]
+fn condicao_na_frase_anterior_marca_o_prazo_que_a_continua() {
+    const CREDOR: &str = "Intime-se o devedor para pagar no prazo de 15 dias úteis. Não havendo o pagamento, façam-se as anotações. Ao credor para atualizar o cálculo no prazo de 05 dias úteis.";
+    let casos = [
+        (CREDOR, vec![(5, true), (15, false)]),
+        ("Pague o executado em 15 dias. Decorrido o prazo, certifique-se. Vista ao exequente em 5 dias.", vec![(5, true), (15, false)]),
+        // Sem prazo antes, a condição conta o que já passou.
+        ("Decorrido o prazo sem resposta, decreto a revelia. Ao autor para dizer as provas em 5 dias.", vec![(5, false)]),
+        ("Intime-se o réu em 15 dias. Não havendo preliminares, dou o feito por saneado. Ao autor para as provas em 5 dias.", vec![(5, false), (15, false)]),
+        ("Intime-se o réu em 15 dias. Não havendo o pagamento, anote-se. Intimem-se as partes da perícia em 5 dias.", vec![(5, false), (15, false)]),
+    ];
+    for (teor, esperado) in casos {
+        let mut achados: Vec<(u32, bool)> =
+            zylos_juridico::prazo_escrito::achar(&zylos_juridico::prazo_escrito::limpar(teor))
+                .iter()
+                .map(|e| (e.quantidade, e.depois))
+                .collect();
+        achados.sort_unstable();
+        assert_eq!(achados, esperado, "{teor}");
+    }
+    let m = Movimentacao {
+        nome: "Despacho",
+        teor: Some(CREDOR),
+        tribunal: "TJES",
+        orgao: "1ª Vara Cível de Exemplo",
+        classe: "Cumprimento de Sentença",
+    };
+    let s = sugerir(&m, data_de("2026-03-06"), &Calendario::default());
+    let tudo = serde_json::to_string(&s).expect("vira JSON");
+    assert_eq!(
+        tudo.matches("só corre depois de outro ato").count(),
+        1,
+        "{tudo}"
+    );
+    assert_eq!(s.contas.len(), 2, "{tudo}");
+}
+
+#[test]
 fn na_frase_que_conta_e_manda_so_o_prazo_antigo_leva_a_ressalva() {
     let casos = [
         ("Foi fixado prazo de 10 dias para a juntada, mas agora intime-se o autor para pagar as custas em 5 dias.", vec![(5, false), (10, true)]),

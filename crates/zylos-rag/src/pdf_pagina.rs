@@ -1,29 +1,27 @@
 //! Remonta a página do PDF com as tabelas e as vagas das figuras no lugar certo (34.7). Página
-//! sem tabela nem figura fica com o texto do `pdftotext`; só ganha os títulos.
+//! sem tabela nem figura fica com o texto corrido; só ganha os títulos.
 
 use crate::marcar::{legenda, vaga};
 use crate::pdf_tabela::{achar, TabelaPdf};
 use crate::pdf_xml::{junto, titulos, Caixa, Imagem, Linha, Pagina, Titulo};
 
-/// O texto novo, com as páginas separadas por `\x0c`, e os arquivos das figuras, na ordem das
-/// vagas. Se as páginas não batem com as do texto, ele volta como veio.
-pub fn compor(texto: &str, paginas: &[Pagina]) -> (String, Vec<String>) {
-    // O `pdftotext` põe `\x0c` no fim de cada página, inclusive da última.
-    let corridos = texto.strip_suffix('\x0c').unwrap_or(texto);
-    let corridos: Vec<&str> = corridos.split('\x0c').collect();
+/// O texto novo, com as páginas separadas por `\x0c`, e a página e o lugar das figuras, na
+/// ordem das vagas. Se as páginas não batem com as do texto, ele volta como veio.
+pub fn compor(texto: &str, paginas: &[Pagina]) -> (String, Vec<(usize, zylos_pdf::Caixa)>) {
+    let corridos: Vec<&str> = texto.split('\x0c').collect();
     if corridos.len() != paginas.len() {
         return (texto.to_string(), Vec::new());
     }
     let titulos = titulos(paginas);
-    let mut arquivos: Vec<String> = Vec::new();
+    let mut achadas = Vec::new();
     let mut out = Vec::with_capacity(paginas.len());
     for (i, (pagina, corrido)) in paginas.iter().zip(corridos).enumerate() {
         let daqui: Vec<&Titulo> = titulos.iter().filter(|t| t.pagina == i).collect();
         let tabelas = achar(&pagina.linhas, pagina.largura);
         let mut figuras = Vec::new();
         for f in pagina.imagens.iter().filter(|f| util(paginas, pagina, f)) {
-            figuras.push((f.caixa, vaga(arquivos.len())));
-            arquivos.push(f.arquivo.clone());
+            figuras.push((f.caixa, vaga(achadas.len())));
+            achadas.push((i, f.original));
         }
         let novo = if tabelas.is_empty() && figuras.is_empty() {
             corrido.to_string()
@@ -32,7 +30,7 @@ pub fn compor(texto: &str, paginas: &[Pagina]) -> (String, Vec<String>) {
         };
         out.push(com_titulos(&novo, &daqui));
     }
-    (out.join("\x0c"), arquivos)
+    (out.join("\x0c"), achadas)
 }
 
 /// Fora: enfeite pequeno, a folha escaneada atrás do texto e o logotipo de toda página.
@@ -85,7 +83,7 @@ fn remontar(
     let mut ordem = Vec::with_capacity(itens.len());
     ordenar(itens, pagina.largura, 0, &mut ordem);
     let novo = paragrafos(ordem);
-    // Se a remontagem perdeu texto, vale o do `pdftotext`, com o que foi achado no fim.
+    // Se a remontagem perdeu texto, vale o corrido, com o que foi achado no fim.
     let letras = |t: &str| t.chars().filter(|c| c.is_alphanumeric()).count();
     if letras(&novo) * 10 >= letras(corrido) * 9 {
         return novo;
@@ -262,6 +260,13 @@ mod testes {
     use super::*;
     use crate::pdf_xml::testes::linha;
 
+    const RECORTE: zylos_pdf::Caixa = zylos_pdf::Caixa {
+        x0: 1.0,
+        y0: 2.0,
+        x1: 3.0,
+        y1: 4.0,
+    };
+
     fn pagina(linhas: Vec<Linha>, imagens: Vec<Imagem>) -> Pagina {
         Pagina {
             largura: 600.0,
@@ -274,14 +279,14 @@ mod testes {
     fn imagem(x0: f32, y0: f32, x1: f32, y1: f32) -> Imagem {
         Imagem {
             caixa: Caixa { x0, y0, x1, y1 },
-            arquivo: "fig.png".into(),
+            original: RECORTE,
         }
     }
 
     #[test]
     fn pagina_sem_nada_sai_identica() {
         let p = pagina(vec![linha("Um só parágrafo.", 10.0, 200.0, 10.0)], vec![]);
-        let (t, a) = compor("Um  só\nparágrafo.\n\n\x0c", &[p]);
+        let (t, a) = compor("Um  só\nparágrafo.\n\n", &[p]);
         assert_eq!(t, "Um  só\nparágrafo.\n\n");
         assert!(a.is_empty());
     }
@@ -305,7 +310,7 @@ mod testes {
             vaga(0)
         );
         assert_eq!(t, esperado);
-        assert_eq!(a, ["fig.png"]);
+        assert_eq!(a, [(0, RECORTE)]);
     }
 
     #[test]

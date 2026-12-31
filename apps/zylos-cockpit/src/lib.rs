@@ -47,6 +47,13 @@ pub mod components;
 /// Cliente CRDT (yrs) do painel de edição colaborativa (Fase 11.9).
 pub mod crdt_client;
 
+/// Gestos do dedo que viram mouse do PC (F95).
+pub mod gestos_pc;
+
+/// Ligação do app com a tela do PC (F95).
+pub mod pc_ligacao;
+pub mod pc_video;
+
 /// Resolução da URL base do gateway.
 pub mod gateway_config;
 

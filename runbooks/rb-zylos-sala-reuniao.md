@@ -82,10 +82,11 @@ O código não oferece um comando de terminal para criar sala, convite ou agenda
 | `ZYLOS_SALA_ATA_BOT` | Bot que escreve a ata. |
 | `ZYLOS_SALA_AGENTE_BOT` | Bot que responde por voz. |
 | `ZYLOS_SALA_AGENTE_NOME` | Nome pelo qual o agente é chamado. Padrão `zylos`. |
-| `ZYLOS_FALA_URL` | Endereço da API de voz. |
+| `ZYLOS_FALA_URL` | Endereço da API de voz. Sem ele, fala a voz do próprio zylos, se baixada com `zylos voz baixar`. O painel só usa este endereço se for desta máquina. |
 | `ZYLOS_FALA_MODELO` | Modelo de voz. Padrão `tts-1`. |
 | `ZYLOS_FALA_VOZ` | Voz usada. Padrão `alloy`. |
 | `ZYLOS_FALA_CHAVE` | Chave da API de voz. |
+| `ZYLOS_ESPEAK` | Programa `espeak-ng` que dá a pronúncia à voz do zylos. Padrão: o instalado no Windows ou o do PATH. |
 | `ZYLOS_SALA_CONTROLE` | Com `1`, liga o controle remoto. |
 | `ZYLOS_SALA_GUARDA_DIAS` | Prazo de guarda em dias, de 1 a 3650. |
 | `ZYLOS_SALA_PRECO_BANDA_GB` | Preço por GB de banda. |
@@ -152,7 +153,7 @@ Um membro poderia forjar quadros em nome de outro.
 Contra troca do pacote de chaves, todos comparam o `codigo_de_seguranca` em voz alta.
 
 O controle remoto é desligado por padrão.
-Ele precisa de `ZYLOS_SALA_CONTROLE=1` e do gateway com `--features input-injection`.
+Ele precisa de `ZYLOS_SALA_CONTROLE=1` e do gateway com a feature `input-injection`, que vem ligada.
 O dono aprova por até 30 minutos. O padrão é 5 minutos.
 Mexer no mouse devolve o controle ao dono na hora.
 

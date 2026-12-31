@@ -122,6 +122,13 @@ pub struct RelayDevice {
     /// rota GET devices preenche (aqui fica falso).
     #[serde(default)]
     pub origem_publica: bool,
+    /// O que o aparelho pode com a tela do PC (95.1): `nenhuma`, `ver` ou `mexer`.
+    #[serde(default = "tela_nenhuma")]
+    pub tela: String,
+}
+
+fn tela_nenhuma() -> String {
+    crate::celular::tela::Permissao::Nenhuma.texto().to_string()
 }
 
 fn papel_leitor() -> String {
@@ -486,6 +493,7 @@ impl RelayStore {
                 online: false,
                 controle_ligado: false,
                 origem_publica: false,
+                tela: tela_nenhuma(),
             },
             token,
             conferencia,
@@ -560,7 +568,7 @@ impl RelayStore {
         )?;
         let mut st = c.prepare(
             "SELECT id, name, platform, paired_at, last_seen, estado, conferencia, papel,
-  controle_permitido, aprovacao_travada
+  controle_permitido, aprovacao_travada, tela_pc
  FROM relay_devices WHERE tenant =?1
  ORDER BY paired_at DESC, id",
         )?;
@@ -584,6 +592,10 @@ impl RelayStore {
                 online: false,
                 controle_ligado: false,
                 origem_publica: false,
+                tela: crate::celular::tela::Permissao::do_texto(&r.get::<_, String>(10)?)
+                    .unwrap_or(crate::celular::tela::Permissao::Nenhuma)
+                    .texto()
+                    .to_string(),
             })
         })?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
@@ -707,6 +719,69 @@ impl RelayStore {
         } else {
             Ok(())
         }
+    }
+
+    /// Permissão da tela do aparelho; texto desconhecido no banco vale `Nenhuma`.
+    pub fn permissao_tela(
+        &self,
+        tenant: &str,
+        id: &str,
+    ) -> Result<crate::celular::tela::Permissao, RelayError> {
+        let v: Option<String> = self
+            .conn()
+            .query_row(
+                "SELECT tela_pc FROM relay_devices WHERE id = ?1 AND tenant = ?2",
+                params![id, tenant],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(
+            v.and_then(|t| crate::celular::tela::Permissao::do_texto(&t))
+                .unwrap_or(crate::celular::tela::Permissao::Nenhuma),
+        )
+    }
+
+    pub fn definir_tela(
+        &self,
+        tenant: &str,
+        id: &str,
+        permissao: crate::celular::tela::Permissao,
+    ) -> Result<(), RelayError> {
+        let n = self.conn().execute(
+            "UPDATE relay_devices SET tela_pc = ?1 WHERE id = ?2 AND tenant = ?3",
+            params![permissao.texto(), id, tenant],
+        )?;
+        if n == 0 {
+            Err(RelayError::NotFound)
+        } else {
+            Ok(())
+        }
+    }
+
+    /// A pasta do PC que os celulares podem ler (95.4); `None` até o dono escolher.
+    pub fn pasta(&self, tenant: &str) -> Result<Option<String>, RelayError> {
+        Ok(self
+            .conn()
+            .query_row(
+                "SELECT pasta FROM relay_pasta WHERE tenant = ?1",
+                params![tenant],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    pub fn definir_pasta(&self, tenant: &str, pasta: Option<&str>) -> Result<(), RelayError> {
+        match pasta {
+            Some(p) => self.conn().execute(
+                "INSERT INTO relay_pasta (tenant, pasta) VALUES (?1, ?2)
+                 ON CONFLICT(tenant) DO UPDATE SET pasta = excluded.pasta",
+                params![tenant, p],
+            )?,
+            None => self
+                .conn()
+                .execute("DELETE FROM relay_pasta WHERE tenant = ?1", params![tenant])?,
+        };
+        Ok(())
     }
 
     /// Trava as aprovações do aparelho (PINs errados).
@@ -862,6 +937,8 @@ pub struct RelayState {
     pub fora: Arc<std::sync::RwLock<Option<zylos_celular_tunel::Destino>>>,
     /// Por que o túnel não ligou (chave, pontes, ouvinte), para o painel.
     pub erro_fora: Arc<std::sync::RwLock<Option<String>>>,
+    /// A tela do PC aberta num celular (F95).
+    pub tela: Arc<crate::celular::tela::TelaDoPc>,
 }
 
 /// O que o QR leva além do código (29.B3).
@@ -909,6 +986,7 @@ impl RelayState {
             erro_porta: Arc::default(),
             fora: Arc::default(),
             erro_fora: Arc::default(),
+            tela: Arc::default(),
         }
     }
 
@@ -924,6 +1002,7 @@ impl RelayState {
             erro_porta: Arc::default(),
             fora: Arc::default(),
             erro_fora: Arc::default(),
+            tela: Arc::default(),
         }
     }
 }
@@ -1141,6 +1220,58 @@ async fn post_confirmar(
 }
 
 #[derive(Deserialize)]
+struct TelaRequest {
+    permissao: String,
+}
+
+/// `POST /hermes/desktop/relay/devices/:id/tela` `{permissao}` — o que o aparelho pode com
+/// a tela do PC (95.1). Baixar a permissão encerra a sessão daquele aparelho.
+async fn post_tela(
+    State(st): State<RelayState>,
+    IdentidadeAdmin(quem): IdentidadeAdmin,
+    Path(id): Path<String>,
+    Json(req): Json<TelaRequest>,
+) -> Response {
+    let Some(permissao) = crate::celular::tela::Permissao::do_texto(&req.permissao) else {
+        return err(StatusCode::UNPROCESSABLE_ENTITY, "permissao_invalida");
+    };
+    let anterior = st.store.permissao_tela(&quem.tenant, &id);
+    match st.store.definir_tela(&quem.tenant, &id, permissao) {
+        Ok(()) => {
+            if anterior.is_ok_and(|a| a > permissao) {
+                st.tela.parar_aparelho(&id, "permissão mudada no PC");
+            }
+            tracing::info!(target: "auditoria", aparelho = %id, permissao = permissao.texto(), por = %quem.dono, "celular: permissão da tela mudou");
+            Json(json!({ "device_id": id, "permissao": permissao.texto() })).into_response()
+        }
+        Err(e) => db_err(e),
+    }
+}
+
+/// `GET /hermes/desktop/relay/tela` — quem está com a tela do PC aberta.
+async fn get_tela(
+    State(st): State<RelayState>,
+    IdentidadeAdmin(_quem): IdentidadeAdmin,
+) -> Response {
+    match st.tela.situacao() {
+        Some(s) => Json(json!({
+            "aberta": true, "aparelho": s.aparelho, "nome": s.nome, "modo": s.modo, "segundos": s.segundos
+        }))
+        .into_response(),
+        None => Json(json!({ "aberta": false })).into_response(),
+    }
+}
+
+/// `POST /hermes/desktop/relay/tela/parar` — encerra a sessão da tela do PC.
+async fn post_tela_parar(
+    State(st): State<RelayState>,
+    IdentidadeAdmin(_quem): IdentidadeAdmin,
+) -> Response {
+    st.tela.parar("parada no PC");
+    Json(json!({ "parada": true })).into_response()
+}
+
+#[derive(Deserialize)]
 struct PapelRequest {
     papel: String,
 }
@@ -1187,6 +1318,7 @@ async fn delete_revoke(
     match st.store.revoke(&quem.tenant, &req.device_id) {
         Ok(()) => {
             st.canais.derrubar(&req.device_id);
+            st.tela.parar_aparelho(&req.device_id, "aparelho revogado");
             Json(json!({ "revoked": true, "device_id": req.device_id })).into_response()
         }
         Err(e) => db_err(e),
@@ -1263,6 +1395,7 @@ async fn delete_celular_eu(
     match st.store.revoke(&a.identidade.tenant, &a.id) {
         Ok(()) => {
             st.canais.derrubar(&a.id);
+            st.tela.parar_aparelho(&a.id, "aparelho revogado");
             tracing::info!(target: "auditoria", aparelho = %a.id, "celular: despareado pelo próprio celular");
             Json(json!({ "revogado": true, "device_id": a.id })).into_response()
         }
@@ -1382,6 +1515,7 @@ async fn post_trocar_identidade(
     match r {
         Ok(Ok((n, impressao))) => {
             canais.derrubar_todos();
+            st.tela.parar("aparelhos revogados");
             tracing::warn!(target: "auditoria", por = %quem.dono, aparelhos = n, "celular: identidade do PC trocada");
             Json(json!({ "impressao": impressao, "aparelhos_revogados": n, "reiniciar": true }))
                 .into_response()
@@ -1414,6 +1548,9 @@ pub fn create_relay_router(state: RelayState) -> Router {
             "/hermes/desktop/relay/devices/:id/destravar",
             post(post_destravar),
         )
+        .route("/hermes/desktop/relay/devices/:id/tela", post(post_tela))
+        .route("/hermes/desktop/relay/tela", get(get_tela))
+        .route("/hermes/desktop/relay/tela/parar", post(post_tela_parar))
         .route("/hermes/desktop/relay/tokens/revoke", delete(delete_revoke))
         .route("/hermes/desktop/relay/celular", get(get_estado_celular))
         .route(
@@ -1425,6 +1562,8 @@ pub fn create_relay_router(state: RelayState) -> Router {
         .route("/celular/eu/fora", post(post_celular_eu_fora))
         .route("/celular/eu/travar", post(post_celular_eu_travar))
         .route("/celular/canal", get(crate::celular::canal::canal))
+        .merge(crate::celular::tela::rotas())
+        .merge(crate::celular::pasta::rotas())
         .with_state(state)
 }
 
@@ -1435,6 +1574,8 @@ const MIGRACOES: &[&str] = &[
     include_str!("../migracoes/relay_api/003_papel.sql"),
     include_str!("../migracoes/relay_api/004_controle.sql"),
     include_str!("../migracoes/relay_api/005_fora.sql"),
+    include_str!("../migracoes/relay_api/006_tela.sql"),
+    include_str!("../migracoes/relay_api/007_pasta.sql"),
 ];
 
 #[cfg(test)]
@@ -1522,6 +1663,7 @@ mod tests {
         let (id, _) = ativo(&s, 100);
         for r in [
             s.definir_controle("outro", &id, true),
+            s.definir_tela("outro", &id, crate::celular::tela::Permissao::Mexer),
             s.travar_aprovacao("outro", &id),
             s.destravar_aprovacao("outro", &id),
         ] {
@@ -1529,6 +1671,10 @@ mod tests {
         }
         assert!(!s.controle_permitido(TENANT_LOCAL, &id).unwrap());
         assert!(!s.controle_permitido("outro", &id).unwrap());
+        assert_eq!(
+            s.permissao_tela(TENANT_LOCAL, &id).unwrap(),
+            crate::celular::tela::Permissao::Nenhuma
+        );
     }
 
     /// `ativo_por_id` não renova o prazo: o aparelho vence no horário original.

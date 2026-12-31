@@ -65,11 +65,13 @@ impl EgressChecker {
         }
     }
 
+    #[cfg(test)]
     pub fn with_custom_rules(mut self, rules: Vec<EgressRule>) -> Self {
         self.custom_rules = rules.into_iter().filter(|r| r.enabled).collect();
         self
     }
 
+    #[cfg(test)]
     pub fn with_blocked_categories(mut self, cats: Vec<SensitiveCategory>) -> Self {
         self.blocked_categories = cats;
         self

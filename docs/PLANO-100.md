@@ -2789,7 +2789,41 @@ Em 2026-12-27 o Victor incluiu quatro itens tirados da releitura de 82 repositó
 
 **Fora da fase.** Conferir cada chamada de todo conector contra o servidor (só quando ele avisa que mudou ou ao conectar) e borrar a senha na foto em vez de recusar.
 
----
+## F94. PDF, Word e apresentações sem programa instalado (aprovada pelo Victor em 2026-12-29, 6 itens, ~21 dias)
+
+**Objetivo.** Ler e criar os documentos do dia a dia sem depender do Poppler, do Word ou do LibreOffice. A fase aproveita peças dos programas Craft, da storytold (Rust, licença MIT ou Apache-2.0), e o que o zylos já tem.
+
+| # | Tarefa | Prioridade | Dias |
+|---|---|---|---|
+| 94.1 | **Ler PDF sem o Poppler.** Texto, posições e a página como imagem, nos autos, na busca e no leitor de documentos. Aceite: num conjunto de PDFs públicos, o texto bate com o do Poppler nas palavras, nos acentos e na ordem de leitura; a página vira imagem que o OCR lê; arquivo-bomba e PDF com senha dão o motivo, sem travar. | P1 | 4 |
+| 94.2 | **Word para PDF sem o Word nem o LibreOffice.** Aceite: em petições de exemplo, o número de páginas e as quebras batem com os do Word; o que a peça não souber desenhar vira aviso, e nunca some calado. | P1 | 4 |
+| 94.3 | **Tarja que apaga de verdade.** Aceite: outro leitor não acha o trecho apagado em lugar nenhum do arquivo, incluindo marcadores, anexos, comentários, metadados e versões antigas; se sobrar algo, o arquivo não é entregue. | P1 | 3 |
+| 94.4 | **Criar apresentações.** Arquivo .pptx com a imagem de cada slide para conferir. Aceite: o arquivo abre no PowerPoint e no LibreOffice sem pedir reparo; texto que não cabe no slide é apontado. | P1 | 4 |
+| 94.5 | **Ler os formatos antigos.** .doc, .xls, .ppt, .rtf e .odt. Aceite: num conjunto de arquivos públicos, o texto bate com o do LibreOffice; arquivo com senha ou estragado dá o motivo. | P2 | 3 |
+| 94.6 | **Ler Photoshop e InDesign.** PSD, INDD e IDML: textos, camadas e a imagem do conjunto. Aceite: em arquivos públicos, textos e nomes de camadas batem com o esperado; o que não foi lido é listado. | P2 | 3 |
+
+**Regra da fase.** O que falhar no próprio aceite não entra. Peça de fora entra em versão fixa e revisada, com o crédito e a licença guardados.
+
+**Ordem.** 94.1, 94.3, 94.2 e 94.4; depois 94.5 e 94.6. As imagens e os gráficos dos documentos (33.17) são a base do 94.4.
+
+**Fora da fase.** O OCR da storytold, que não lê acentos (o zylos fica com o dele), a marca ArtCraft e os projetos deles sem licença clara ou em AGPL.
+
+## F95. Ver e mexer no PC pelo celular (aprovada pelo Victor em 2026-12-30, 4 itens)
+
+**Objetivo.** O app do celular mostra a tela do PC ao vivo e deixa clicar, arrastar e digitar nela. Era a parte que a F29 deixou para depois (`docs/f29-celular/PRD.md`, seção 6). As ideias vêm da leitura do código do Dafenxz0/blooddesk (MIT, @70a46eb), reescritas em Rust; nada do programa deles é instalado. Contratos em `docs/f95-pc-no-celular/CONTRATOS.md`.
+
+| # | Tarefa | Prioridade | Tamanho |
+|---|---|---|---|
+| 95.1 | **Ver a tela do PC no app.** O PC manda só os pedaços que mudaram e, com a tela parada, quase nada. Se a rede enche, a imagem fica mais leve em vez de atrasar. (Origem: `native/platform_win32.c`, `src/net.blood::adapt_h264_bitrate`.) Aceite: aparelho sem a permissão recebe 403, e a permissão nasce desligada; abrir pede PIN ou digital; sem mudança na tela, nenhum pedaço sai; com um celular lento de mentira, nunca há mais de 3 quadros esperando confirmação; no fim do prazo, ao parar no PC ou ao revogar o aparelho, a imagem para em até 5 segundos; nenhum quadro vai para o disco nem para o log. | P1 | ~1.500 linhas |
+| 95.2 | **Mexer no PC com o dedo.** Arrastar como num touchpad, tocar para clicar, segurar para o botão direito, dois toques para arrastar, três dedos para rolar, pinça para ampliar, texto com acento e atalhos. (Origem: `RemoteSurfaceView.java`.) Aceite: a permissão de mexer é separada da de ver; tecla e botão presos são soltos quando a ligação cai, o prazo acaba ou alguém para; mexer no mouse do PC devolve o controle a ele; atalho fora da lista é recusado; o texto digitado não aparece no log; no Android simulado, os gestos chegam ao injetor de teste na ordem e no ponto certos. | P1 | ~1.200 linhas |
+| 95.3 | **Vídeo suave.** No Windows, a placa de vídeo comprime a tela em H.264 e o app mostra como vídeo. (Origem: `native/h264_win32.c`.) Só entra se, medido no PC, gastar menos rede ou atrasar menos que a 95.1. Aceite: medida dos dois modos com a mesma sequência de telas; sem a placa ou com erro nela, volta para os pedaços sozinho; não mexe no driver nem deixa memória da placa presa depois de fechar. | P2 | ~1.500 linhas |
+| 95.4 | **Trazer arquivo e texto do PC para o celular.** O app baixa arquivos de uma pasta escolhida no PC e troca texto copiado nos dois sentidos, só quando a pessoa toca no botão. Aceite: nada fora da pasta escolhida é listado ou baixado, nem por atalho de arquivo ou nome com `..`; download interrompido continua de onde parou; o texto copiado nunca é enviado sozinho. | P2 | ~500 linhas |
+
+**Travas que valem para os quatro.** Permissão por aparelho, desligada de fábrica; PIN ou digital a cada abertura; prazo de 15 minutos, no máximo 30; aviso visível no PC com botão de parar; uma sessão por vez; tudo pela ligação cifrada que o app já usa; nada vai a modelo de IA.
+
+**Ordem.** 95.1, 95.2, 95.4 e, por último, 95.3, que depende da medida da 95.1.
+
+**Fora da fase.** Tela de bloqueio e pedido de administrador do Windows (pediriam um serviço com poder total sobre o PC), iPhone, som, controle de jogo e telas virtuais.
 
 ## F97. O zylos entende a fala na própria máquina (aprovada pelo Victor em 2026-12-30, 4 itens)
 

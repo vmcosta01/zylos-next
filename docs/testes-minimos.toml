@@ -48,7 +48,8 @@ minimo = 258
 
 [[suite]]
 nome = "zylos_memory_system"
-minimo = 160
+# Baixou no #693: auto_improvement, lancedb_adapter, qdrant_adapter, rerank, session_goal e task_store foram para `arquivo/modulos/` com seus testes.
+minimo = 134
 
 [[suite]]
 nome = "zylos_risco_comando"
@@ -60,7 +61,8 @@ minimo = 131
 
 [[suite]]
 nome = "zylos_agent_shield"
-minimo = 111
+# Baixou no #693: output_sanitizer e resource_limiter foram para `arquivo/modulos/` com seus testes.
+minimo = 85
 
 [[suite]]
 nome = "zylos_approval"
@@ -68,7 +70,8 @@ minimo = 46
 
 [[suite]]
 nome = "zylos_auth"
-minimo = 40
+# Baixou no #693: crdt e presence foram para `arquivo/modulos/` com seus testes.
+minimo = 35
 
 [[suite]]
 nome = "zylos_sandbox"

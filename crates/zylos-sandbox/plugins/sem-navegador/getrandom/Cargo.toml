@@ -1,0 +1,12 @@
+[package]
+name = "getrandom"
+version = "0.4.3"
+edition = "2021"
+publish = false
+
+[features]
+std = []
+sys_rng = []
+wasm_js = []
+
+[workspace]

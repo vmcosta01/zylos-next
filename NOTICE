@@ -68,7 +68,16 @@ O reconhecedor de fala em `crates/tinyasr` é cópia do tinyasr, com as mudança
 (https://huggingface.co/datasets/espnet/yodas, CC BY 3.0). O detector de voz é o
 Silero VAD (https://github.com/snakers4/silero-vad, licença MIT).
 
-Texto da licença MIT, que vale para os três projetos acima:
+Craft, da storytold (https://github.com/storytold)
+Copyright (c) 2026 ArtCraft Team e os colaboradores de cada projeto
+Copyright (c) 2026 aiongg and the indd-utils contributors
+Licença MIT ou Apache-2.0
+
+Os plugins `crates/zylos-sandbox/plugins/craft-*` usam peças do pdfcraft, wordcraft, deckcraft,
+gridcraft, indd-utils e craft-libs. Os avisos e as licenças deles, e das fontes que vêm junto, estão
+em `crates/zylos-sandbox/plugins/creditos-storytold`.
+
+Texto da licença MIT, que vale para os projetos acima que a usam:
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

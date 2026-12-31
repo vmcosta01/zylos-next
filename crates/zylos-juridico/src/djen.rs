@@ -23,8 +23,8 @@ use crate::prazo_teor::{calcular, Origem, Prazo};
 pub const URL_API: &str = "https://comunicaapi.pje.jus.br/api/v1/comunicacao";
 /// Itens por página aceitos pela API (os valores válidos são 5 e 100).
 pub const ITENS_POR_PAGINA: u32 = 100;
-/// Maior janela de busca, em dias.
-pub const JANELA_MAXIMA: u32 = 30;
+/// Até onde a busca volta, em dias: cabe um prazo de 15 dias úteis que atravessa o recesso.
+pub const JANELA_MAXIMA: u32 = 75;
 /// Tamanho máximo do teor no relatório.
 const MAX_TEOR: usize = 2000;
 
@@ -118,6 +118,21 @@ pub fn janela_efetiva(minima: u32, hoje: NaiveDate, ultima_ok: Option<NaiveDate>
     };
     let dias = u32::try_from((hoje - ultima).num_days().max(0)).unwrap_or(JANELA_MAXIMA);
     dias.saturating_add(1).max(minima).min(JANELA_MAXIMA)
+}
+
+/// O que dizer quando a última consulta boa é mais antiga do que a busca alcança: há dias que
+/// ninguém leu.
+pub fn dias_sem_leitura(hoje: NaiveDate, ultima_ok: Option<NaiveDate>) -> Option<String> {
+    let ultima = ultima_ok?;
+    let inicio = hoje - chrono::Duration::days(i64::from(JANELA_MAXIMA));
+    (ultima < inicio).then(|| {
+        format!(
+            "a última consulta que deu certo foi em {}, e esta só volta até {}; as intimações \
+             entre as duas datas não foram lidas, então confira esse período no site do DJEN",
+            ultima.format("%d/%m/%Y"),
+            inicio.format("%d/%m/%Y")
+        )
+    })
 }
 
 /// As datas de uma comunicação. Publicação e início do prazo são ESTIMATIVAS: seguem a regra
@@ -457,10 +472,23 @@ mod tests {
     #[test]
     fn janela_cresce_depois_de_dias_sem_consulta() {
         let hoje = dia(2026, 3, 10);
-        assert_eq!(janela_efetiva(2, hoje, None), 30);
+        assert_eq!(janela_efetiva(2, hoje, None), 75);
         assert_eq!(janela_efetiva(2, hoje, Some(dia(2026, 3, 7))), 4);
         assert_eq!(janela_efetiva(2, hoje, Some(dia(2026, 3, 10))), 2);
-        assert_eq!(janela_efetiva(2, hoje, Some(dia(2025, 11, 30))), 30);
+        assert_eq!(janela_efetiva(2, hoje, Some(dia(2026, 1, 20))), 50);
+        assert_eq!(janela_efetiva(2, hoje, Some(dia(2025, 11, 30))), 75);
+    }
+
+    #[test]
+    fn avisa_quando_ficou_dia_sem_ler() {
+        let hoje = dia(2026, 3, 10);
+        assert_eq!(dias_sem_leitura(hoje, None), None);
+        assert_eq!(dias_sem_leitura(hoje, Some(dia(2025, 12, 25))), None);
+        let aviso = dias_sem_leitura(hoje, Some(dia(2025, 12, 24))).unwrap_or_default();
+        assert!(
+            aviso.contains("24/12/2025") && aviso.contains("25/12/2025"),
+            "{aviso}"
+        );
     }
 
     #[test]

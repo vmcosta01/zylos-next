@@ -14,12 +14,13 @@ use wasm_bindgen::JsCast;
 use zylos_cockpit::components::analytics_panel::AnalyticsPanel;
 use zylos_cockpit::components::telas_do_chat;
 use zylos_cockpit::components::{
-    provide_theme, provide_toast_store, AgentAvatarsGrid, AgentAwarenessPanel, ApisOpenApiPanel,
-    ChannelPanel, CollabPanel, EmployeeGovernancePanel, EvidenceLedgerPanel, FederationDashboard,
-    FileManager, FleetAuditorPanel, GoalsPanel, IntegrationsPanel, MemoriaBots, MemoryTimeline,
-    PersonalitiesPanel, PhoneRelayPanel, SecurityPanel, SentinelPanel, SkillEditorPanel,
-    SkillEvolutionPanel, SkinThemesPanel, SoarDashboard, SubagentStatusCards, SwarmDagPanel,
-    SwarmTopologyPanel, TaskTriagePanel, TasksDag, ThreadManager, ToastContainer, VoicePanel,
+    provide_theme, provide_toast_store, AgentAvatarsGrid, AgentAwarenessPanel, AgentsPanel,
+    ApisOpenApiPanel, ChannelPanel, CollabPanel, EmployeeGovernancePanel, EvidenceLedgerPanel,
+    FederationDashboard, FileManager, FleetAuditorPanel, GoalsPanel, IntegrationsPanel,
+    MemoriaBots, MemoryTimeline, PersonalitiesPanel, PhoneRelayPanel, SecurityPanel, SentinelPanel,
+    SkillEditorPanel, SkillEvolutionPanel, SkinThemesPanel, SoarDashboard, SubagentStatusCards,
+    SwarmDagPanel, SwarmTopologyPanel, TaskTriagePanel, TasksDag, ThreadManager, ToastContainer,
+    VoicePanel,
 };
 use zylos_cockpit::i18n::{provide_i18n, Locale};
 
@@ -120,6 +121,16 @@ fn panel_for(key: &str) -> AnyView {
         .into_any(),
         "config-gatilhos" => view! { <zylos_cockpit::components::gatilhos_painel::ConfigGatilhos /> }.into_any(),
         "config-desempenho" => view! { <zylos_cockpit::components::desempenho_painel::ConfigDesempenho /> }.into_any(),
+        // O passo "neste computador" do assistente inicial (lote 83).
+        "assistente-computador" => {
+            view! { <zylos_cockpit::components::assistente_inicial::NesteComputador /> }.into_any()
+        }
+        "tab-agents" => view! {
+            <div class="tab-panel tab-panel-agents">
+                <AgentsPanel />
+            </div>
+        }
+        .into_any(),
         "tab-tasks" => view! {
             <div class="tab-panel tab-panel-tasks">
                 <TasksDag />
@@ -127,12 +138,6 @@ fn panel_for(key: &str) -> AnyView {
         }
         .into_any(),
         // Saíram do módulo principal para ele caber em 1 MB gzip na abertura (F37.26).
-        "tab-agents" => view! {
-            <div class="tab-panel tab-panel-agents">
-                <zylos_cockpit::components::AgentsPanel />
-            </div>
-        }
-        .into_any(),
         "tab-fluxos" => view! {
             <div class="tab-panel tab-panel-fluxos">
                 <zylos_cockpit::components::fluxos_panel::PainelFluxos />
@@ -343,6 +348,8 @@ fn panel_for(key: &str) -> AnyView {
         }
         "celular-controle" => view! {
         <div class="tab-panel tab-panel-celular">
+        <zylos_cockpit::components::pc_tela::PcTela />
+        <zylos_cockpit::components::pc_arquivos::PcArquivos />
         <zylos_cockpit::components::celular_controle::CelularControle />
         </div>
         }
