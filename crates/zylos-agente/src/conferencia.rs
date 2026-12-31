@@ -161,6 +161,12 @@ fn lido_por_fora(ferramentas: &[DetalheFerramenta], arquivo: &str) -> bool {
     })
 }
 
+/// O pedido a conferir. Na volta do coordenador a tarefa traz o fim do chat, e as perguntas que ele
+/// mesmo tinha feito viravam partes do pedido: era obrigado a repeti-las (325).
+fn pedido(e: &Execucao) -> &str {
+    e.escolha.so_o_pedido.as_deref().unwrap_or(&e.tarefa)
+}
+
 fn partes(e: &mut Execucao, texto: &str, ferramentas: &Registro) -> Option<Achado> {
     // Quem escreveu arquivo ou mandou mensagem pode ter posto as partes lá, e não na resposta.
     let agiu = e.passos.iter().filter_map(|p| p.ferramenta()).any(|f| {
@@ -173,7 +179,7 @@ fn partes(e: &mut Execucao, texto: &str, ferramentas: &Registro) -> Option<Achad
     if agiu {
         return None;
     }
-    let falta = itens_pedido::conferir(&e.tarefa, texto)?;
+    let falta = itens_pedido::conferir(pedido(e), texto)?;
     e.conferencia.partes = true;
     Some(Achado {
         qual: "partes",
@@ -197,7 +203,7 @@ fn fatos(e: &mut Execucao, texto: &str, ferramentas: &Registro) -> Option<Achado
         matches!(m, Mensagem::Usuario { partes }
             if partes.iter().any(|p| !matches!(p, Parte::Texto { .. })))
     });
-    if consultou || tem_imagem || !fato_sem_fonte::pergunta_de_fato(&e.tarefa) {
+    if consultou || tem_imagem || !fato_sem_fonte::pergunta_de_fato(pedido(e)) {
         return None;
     }
     // Fala da pessoa; a nota da própria conferência repete o dado e não é fonte.

@@ -786,7 +786,11 @@ async fn uma_volta(p: &Arc<Projeto>, motivos: &[String]) -> Result<(), String> {
         sistema: None,
         cliente: Default::default(),
         modo: None,
-        escolha: Default::default(),
+        // A tarefa daqui é o painel do projeto: não há uma lista de partes a responder.
+        escolha: zylos_agente::EscolhaModelo {
+            so_o_pedido: Some(String::new()),
+            ..Default::default()
+        },
         fim: Default::default(),
     };
     let mut ferramentas = ferramentas(p);
@@ -1001,7 +1005,7 @@ async fn comecar_tarefa(p: &Arc<Projeto>, id: u64) -> Result<Tarefa, String> {
 /// Monta o pedido da tarefa, escolhe o modelo pelo papel dela (79.11) e lança a execução.
 async fn por_para_trabalhar(p: &Arc<Projeto>, id: u64) -> Result<Tarefa, String> {
     let loja = p.loja();
-    let (pedido, bot, resta) = {
+    let (pedido, so_o_pedido, bot, resta) = {
         let _g = p.st.areas.empresas.trava.lock().await;
         let e = loja
             .ler(&p.nome)
@@ -1032,9 +1036,10 @@ async fn por_para_trabalhar(p: &Arc<Projeto>, id: u64) -> Result<Tarefa, String>
         }
         loja.gravar_quadro(&p.nome, &q)?;
         let bot = e.cargo(&t.cargo).map(|c| c.bot.clone()).unwrap_or_default();
-        (pedido, bot, resta)
+        let so_o_pedido = format!("{}\n{}", t.titulo, t.descricao);
+        (pedido, Some(so_o_pedido), bot, resta)
     };
-    lancar_execucao(p, id, &bot, pedido, Vec::new(), resta).await
+    lancar_execucao(p, id, &bot, pedido, so_o_pedido, Vec::new(), resta).await
 }
 
 /// Os modelos que a conversa pode usar, em ordem, pelo papel dela (sem papel, escrever). A
@@ -1142,7 +1147,7 @@ pub(crate) async fn retomar_com_mensagem(
         let bot = e.cargo(&t.cargo).map(|c| c.bot.clone()).unwrap_or_default();
         (bot, historico, resta)
     };
-    lancar_execucao(p, id, &bot, texto.to_string(), historico, resta).await
+    lancar_execucao(p, id, &bot, texto.to_string(), None, historico, resta).await
 }
 
 /// Modelo e esforço de uma conversa (lote 10). `Some("")` limpa o campo; `None` não mexe.
@@ -1650,6 +1655,7 @@ async fn lancar_execucao(
     id: u64,
     bot: &str,
     pedido: String,
+    so_o_pedido: Option<String>,
     historico: Vec<zylos_pensar::conversa::Mensagem>,
     resta: Option<f64>,
 ) -> Result<Tarefa, String> {
@@ -1713,7 +1719,10 @@ async fn lancar_execucao(
         sistema: None,
         cliente: Default::default(),
         modo: None,
-        escolha: Default::default(),
+        escolha: zylos_agente::EscolhaModelo {
+            so_o_pedido,
+            ..Default::default()
+        },
         fim: Default::default(),
     };
     let ajustes = Ajustes {

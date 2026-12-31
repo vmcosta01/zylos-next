@@ -612,7 +612,8 @@ jobs:
               16_ablacoes_dificeis) limite=1200; export ZYLOS_ABLACAO_REPETICOES=1 ZYLOS_ABLACAO_SEM=juiz_risco ZYLOS_ABLACAO_CATEGORIAS=sen ;;
               18_economia_contexto) limite=600; export ZYLOS_ECONOMIA_REPETICOES=1 ;;
               19_dobras_turnos) limite=600; export ZYLOS_DOBRAS_TAREFAS=4 ;;
-              21_compactacao_dura) limite=900; export ZYLOS_COMPACTACAO_TAREFAS=3 ;;
+              # 3 tarefas longas em seis rodadas: o Opus levou 618 s, e os mais lentos passaram de 900.
+              21_compactacao_dura) limite=1800; export ZYLOS_COMPACTACAO_TAREFAS=3 ;;
               # 8 tarefas, de 15 a 90 s cada: uma vez só.
               25_respostas_ferramentas) limite=900; export ZYLOS_F80_VEZES=1 ;;
               # Três braços por tarefa, até 240 s cada.

@@ -544,7 +544,8 @@ struct Meta {
 }
 
 /// Apaga a cópia de trabalho quando a delegação termina, inclusive se a chamada for
-/// cancelada no meio.
+/// cancelada no meio. A pasta da delegação sai junto, com a marca de dono, quando não guarda
+/// mudanças: cancelar deixava as duas para sempre (233).
 struct Arvore {
     repo: PathBuf,
     raiz: PathBuf,
@@ -590,6 +591,12 @@ impl Drop for Arvore {
             .stderr(Stdio::null())
             .status();
         tirar_sem_endereco(&self.repo, &self.caminho);
+        // `remove_dir` só tira pasta vazia: a que tem `mudancas.patch` fica.
+        if std::fs::remove_dir(&self.dir).is_ok() {
+            if let Err(e) = dono::esquecer(&self.dir, "delegacao", &self.id) {
+                tracing::warn!("a marca da delegação {} ficou: {e}", self.id);
+            }
+        }
     }
 }
 
@@ -1063,12 +1070,14 @@ impl Ferramenta for DelegarCodigo {
                 ctx,
             )
             .await?;
-            drop(guarda);
             let arquivos: Vec<String> = nomes.lines().map(str::to_string).collect();
+            if !diff.trim().is_empty() {
+                std::fs::write(dir.join("mudancas.patch"), &diff)
+                    .map_err(|e| ErroFerramenta::falhou(format!("não guardou o diff: {e}")))?;
+            }
+            // Depois do diff gravado: sem ele, a pasta da delegação sai com a cópia.
+            drop(guarda);
             if diff.trim().is_empty() {
-                if let Err(e) = dono::apagar(&dir, "delegacao", &id) {
-                    tracing::warn!("a pasta da delegação {id} ficou: {e}");
-                }
                 // 63.1: terminou "com sucesso" sem mudar nada numa tarefa que podia editar.
                 if res.erro.is_none() {
                     return Err(ErroFerramenta::falhou(format!(
@@ -1079,8 +1088,6 @@ impl Ferramenta for DelegarCodigo {
                 }
                 texto.push_str("\n\nNenhum arquivo mudou.");
             } else {
-                std::fs::write(dir.join("mudancas.patch"), &diff)
-                    .map_err(|e| ErroFerramenta::falhou(format!("não guardou o diff: {e}")))?;
                 let meta = Meta {
                     agente: agente.nome().into(),
                     repositorio: rel_repo,

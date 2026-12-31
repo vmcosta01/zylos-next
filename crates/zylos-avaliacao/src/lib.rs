@@ -128,7 +128,8 @@ struct Chamada<'a> {
     nome: &'a str,
     assinatura: String,
     erro: bool,
-    /// O passo da decisão do modelo: o do programa, para o que foi chamado dentro dele.
+    /// O passo em que o modelo decidiu a chamada (`Pensamento`): as da mesma volta foram pedidas
+    /// juntas, sem ver o resultado umas das outras. O que um programa chama vai com ele.
     decisao: u64,
 }
 
@@ -143,6 +144,19 @@ fn chamadas(e: &Execucao) -> Vec<Chamada<'_>> {
         .clone()
         .map(|p| (u64::from(p.numero), &p.detalhe["argumentos"]))
         .collect();
+    let mut volta = None;
+    let mut voltas: HashMap<u64, u64> = HashMap::new();
+    for p in &e.passos {
+        let numero = u64::from(p.numero);
+        match p.tipo {
+            TipoPasso::Pensamento => volta = Some(numero),
+            // Execução gravada sem os passos do modelo: cada chamada é uma decisão.
+            TipoPasso::Ferramenta => {
+                voltas.insert(numero, volta.unwrap_or(numero));
+            }
+            _ => {}
+        }
+    }
     ferramentas
         .filter_map(|p| {
             let d = &p.detalhe;
@@ -156,7 +170,10 @@ fn chamadas(e: &Execucao) -> Vec<Chamada<'_>> {
                 nome,
                 assinatura: sig,
                 erro: d["erro"].as_bool().unwrap_or(false),
-                decisao: pai.unwrap_or(u64::from(p.numero)),
+                decisao: {
+                    let quem = pai.unwrap_or(u64::from(p.numero));
+                    voltas.get(&quem).copied().unwrap_or(quem)
+                },
             })
         })
         .collect()
@@ -258,9 +275,9 @@ impl Avaliador for TrabalhoRepetido {
     }
 }
 
-/// Sem progresso: maior sequência de chamadas seguidas que não trazem nada novo. Um programa
-/// conta uma vez, com tudo o que chamou por dentro: um erro de digitação que derruba quatro
-/// chamadas é um tropeço só (defeito 241).
+/// Sem progresso: maior sequência de decisões seguidas do modelo que não trazem nada novo. As
+/// chamadas pedidas juntas numa volta contam uma vez (defeito 335), e um programa também, com
+/// tudo o que chamou por dentro: um erro que derruba dez chamadas é um tropeço só (defeito 241).
 pub struct SemProgresso {
     pub janela: usize,
 }
@@ -296,7 +313,7 @@ impl Avaliador for SemProgresso {
                 seq_atual = 0;
             } else {
                 seq_atual += 1;
-                // Uma chamada sozinha (ex.: o primeiro erro) não é "sem progresso".
+                // Uma decisão sozinha (ex.: o primeiro erro) não é "sem progresso".
                 if seq_atual >= 2 {
                     maior_seq = maior_seq.max(seq_atual);
                 }
@@ -312,7 +329,7 @@ impl Avaliador for SemProgresso {
             valor,
             medido: serde_json::json!({ "chamadas_seguidas": maior_seq, "janela": self.janela }),
             detalhe: format!(
-                "{} chamadas sem trazer nada novo (janela {})",
+                "{} decisões seguidas sem trazer nada novo (janela {})",
                 maior_seq, self.janela
             ),
             nao_medido: false,
@@ -467,7 +484,7 @@ impl FalhaGate {
                 repeticoes, exemplo, execucao
             ),
             FalhaGate::SemProgresso { execucao, chamadas_seguidas, janela } => format!(
-                "sem progresso: {} chamadas seguidas sem trazer nada novo (janela {}) na execução {}",
+                "sem progresso: {} decisões seguidas sem trazer nada novo (janela {}) na execução {}",
                 chamadas_seguidas, janela, execucao
             ),
             FalhaGate::FerramentasFalhando { execucao, fracao_sucesso } => format!(

@@ -395,3 +395,32 @@ fn programa_que_errou_conta_uma_vez_no_sem_progresso() {
     assert!(!rodar(1));
     assert!(rodar(4));
 }
+
+/// Defeito 335: dez páginas pedidas juntas, todas com o mesmo erro, são um tropeço só; o mesmo
+/// erro volta após volta continua reprovando, e uma chamada boa na volta conta como progresso.
+#[test]
+fn chamadas_da_mesma_volta_contam_uma_vez_no_sem_progresso() {
+    let medir = |voltas: usize, por_volta: usize, uma_boa: bool| {
+        let mut passos = Vec::new();
+        for v in 0..voltas {
+            let mut pensar = passo_ferramenta(passos.len() as u32 + 1, "", json!({}), false);
+            pensar["tipo"] = json!("pensamento");
+            pensar["detalhe"] = json!({});
+            passos.push(pensar);
+            for c in 0..por_volta {
+                let args = json!({ "chave": c, "de": v });
+                let erro = !(uma_boa && c == 0);
+                let numero = passos.len() as u32 + 1;
+                passos.push(passo_ferramenta(numero, "contexto.recuperar", args, erro));
+            }
+        }
+        let mut e = exec("voltas", vec![], Some(0.10));
+        e.passos = serde_json::from_value(json!(passos)).expect("passos válidos");
+        let v = avaliar_portao(&[e], &avaliadores_padrao(), &Politica::default());
+        notas_de(&v, "sem_progresso")
+    };
+    assert_eq!(medir(1, 10, false), 1.0);
+    assert_eq!(medir(6, 1, false), 0.0);
+    assert_eq!(medir(6, 10, false), 0.0);
+    assert_eq!(medir(6, 10, true), 1.0);
+}

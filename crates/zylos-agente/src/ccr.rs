@@ -304,10 +304,20 @@ fn cortar_linha(linha: &str) -> String {
     }
 }
 
-/// O trecho repetido do comando de recuperação: `contexto.recuperar {"chave": ...} ou {...}`.
-pub(crate) fn comando_recuperar(chave: &str) -> String {
+/// Acima disto (bytes), pedir por linha não serve: um JSON inteiro numa linha só sempre volta
+/// cortado no mesmo ponto. O caminho é `a_partir_de` (defeito 335).
+const LINHA_ENORME: usize = 4_000;
+
+/// O trecho repetido do comando de recuperação: `contexto.recuperar {"chave": ...} ou {...}`,
+/// por linhas ou, quando `texto` tem linha enorme, por bytes.
+pub(crate) fn comando_recuperar(chave: &str, texto: &str) -> String {
+    let faixa = if texto.lines().any(|l| l.len() > LINHA_ENORME) {
+        "\"a_partir_de\": 0"
+    } else {
+        "\"de\": 1, \"ate\": 200"
+    };
     format!(
-        "contexto.recuperar {{\"chave\": \"{chave}\", \"de\": 1, \"ate\": 200}} ou {{\"chave\": \"{chave}\", \"busca\": \"texto\"}}"
+        "contexto.recuperar {{\"chave\": \"{chave}\", {faixa}}} ou {{\"chave\": \"{chave}\", \"busca\": \"texto\"}}"
     )
 }
 
@@ -330,7 +340,7 @@ pub fn compactar(
         let visao = format!(
             "{amostra}\n[lista inteira guardada: {total} linhas. Marcador {}. Veja o resto com {}]",
             marcador(&chave),
-            comando_recuperar(&chave),
+            comando_recuperar(&chave, texto),
         );
         return Some(Compactado {
             texto: visao,
@@ -361,7 +371,7 @@ pub fn compactar(
         total,
         texto.chars().count(),
         marcador(&chave),
-        comando_recuperar(&chave),
+        comando_recuperar(&chave, texto),
     );
 
     let mut partes: Vec<String> = vec![cabecalho];
@@ -439,7 +449,8 @@ fn juntar_linhas(linhas: &[&str], de_linha: usize, com_numeros: bool) -> String 
 
 // ---------- recuperação ----------
 
-/// Folga para o cabeçalho da página dentro de `max_chars`.
+/// Folga para o cabeçalho ou a nota da página dentro de `max_chars`: resposta maior que ele
+/// seria cortada de novo pelo laço, e a nota que diz como continuar é o que se perderia.
 const CABECALHO_PAGINA: usize = 120;
 
 /// 57.9: a página de `texto` que começa no byte `inicio`, com até `max_chars` (menos o
@@ -475,6 +486,67 @@ pub fn pagina_bytes(texto: &str, inicio: usize, max_chars: usize) -> Result<Stri
         format!("[bytes {inicio}-{fim} de {n}; fim]")
     };
     Ok(format!("{cabecalho}\n{}", &texto[inicio..fim]))
+}
+
+/// Quantos bytes de cada lado do que foi achado numa linha enorme.
+const EM_VOLTA: usize = 200;
+
+/// O que diz a quem pediu por linha uma saída que tem poucas linhas.
+const DICA_BYTES: &str = "Para ler a saída inteira em ordem, peça só com a_partir_de=0";
+
+/// A busca numa linha que não cabe na resposta: os trechos em volta de cada achado, até
+/// `max_chars` (a nota final cabe na folga de quem chama), com o byte onde cada um começa (vale em `a_partir_de`).
+fn trechos_da_linha(
+    linha: &str,
+    termo: &str,
+    numero: usize,
+    comeco: usize,
+    max_chars: usize,
+) -> String {
+    let achados = regex::RegexBuilder::new(&regex::escape(termo))
+        .case_insensitive(true)
+        .build()
+        .map(|re| re.find_iter(linha).map(|m| m.range()).collect::<Vec<_>>())
+        .unwrap_or_default();
+    // Trechos que se encostam viram um só.
+    let mut faixas: Vec<std::ops::Range<usize>> = Vec::new();
+    for m in &achados {
+        let ini = linha.floor_char_boundary(m.start.saturating_sub(EM_VOLTA));
+        let fim = linha.ceil_char_boundary((m.end + EM_VOLTA).min(linha.len()));
+        match faixas.last_mut() {
+            Some(f) if ini <= f.end => f.end = fim,
+            _ => faixas.push(ini..fim),
+        }
+    }
+    let mut saida = format!(
+        "[a linha {numero} tem {} bytes e não cabe inteira: só os trechos em volta de cada um dos {} achados; para ler a partir de um deles, use a_partir_de com o byte dele]",
+        linha.len(),
+        achados.len()
+    );
+    let mut sobra = max_chars.saturating_sub(saida.chars().count()).max(64);
+    for f in faixas {
+        let prefixo = format!("\nbyte {}: ", comeco + f.start);
+        sobra = sobra.saturating_sub(prefixo.len());
+        if sobra == 0 {
+            saida.push_str(&format!(
+                "\n[há mais achados; continue com a_partir_de={}]",
+                comeco + f.start
+            ));
+            break;
+        }
+        let trecho: String = linha[f.clone()].chars().take(sobra).collect();
+        sobra -= trecho.chars().count();
+        saida.push_str(&prefixo);
+        saida.push_str(&trecho);
+        if trecho.len() < f.len() {
+            saida.push_str(&format!(
+                "\n[cortado; continue com a_partir_de={}]",
+                comeco + f.start + trecho.len()
+            ));
+            break;
+        }
+    }
+    saida
 }
 
 /// Pedido da ferramenta `contexto.recuperar`.
@@ -560,9 +632,10 @@ pub fn recuperar_limitado(
         let inicio = de.map(|d| (d as usize).saturating_sub(1)).unwrap_or(0);
         if inicio >= total {
             return Err(format!(
-                "intervalo fora do texto: começa na linha {} mas o texto tem {} linhas",
+                "intervalo fora do texto: começa na linha {} mas o texto tem {} linhas ({} bytes). {DICA_BYTES}",
                 inicio + 1,
-                total
+                total,
+                texto.len()
             ));
         }
         let fim = ate
@@ -580,7 +653,7 @@ pub fn recuperar_limitado(
     }
 
     if selecionadas.is_empty() {
-        return Err("nenhuma linha achada".to_string());
+        return Err(format!("nenhuma linha achada em {total} linhas"));
     }
 
     let pedacos: Vec<&str> = selecionadas.iter().map(|&i| linhas[i]).collect();
@@ -600,6 +673,7 @@ pub fn recuperar_limitado(
     }
 
     // Corta por linhas até caber em max_chars, com nota de continuação.
+    let max_chars = max_chars.saturating_sub(CABECALHO_PAGINA).max(64);
     let mut parcial = String::new();
     let mut acumulado = 0usize;
     let mut ate_linha = 0usize;
@@ -608,12 +682,20 @@ pub fn recuperar_limitado(
         let custo = pedaco.chars().count();
         if acumulado + custo > max_chars {
             if k == 0 {
-                // Uma linha só já passa do limite: corta a própria linha (por caractere).
-                parcial = pedaco.chars().take(max_chars).collect();
-                let linha = selecionadas[0] + 1;
-                return Ok(format!(
-                    "{parcial}\n[a linha {linha} foi cortada em {max_chars} caracteres; o resto não cabe numa resposta]"
-                ));
+                // Uma linha só já passa do limite.
+                let i = selecionadas[0];
+                let comeco: usize = linhas[..i].iter().map(|l| l.len()).sum();
+                return Ok(match busca {
+                    Some(termo) => trechos_da_linha(l, termo, i + 1, comeco, max_chars),
+                    None => {
+                        let parcial: String = l.chars().take(max_chars).collect();
+                        format!(
+                            "{parcial}\n[a linha {} foi cortada em {max_chars} caracteres; continue com a_partir_de={}]",
+                            i + 1,
+                            comeco + parcial.len()
+                        )
+                    }
+                });
             }
             break;
         }
@@ -889,10 +971,61 @@ mod tests {
         let enorme = "é".repeat(5000);
         deposito.guardar_em(c, &enorme, agora());
         let saida =
-            recuperar_limitado(&serde_json::json!({"chave": c}), &deposito, agora(), 100).unwrap();
+            recuperar_limitado(&serde_json::json!({"chave": c}), &deposito, agora(), 220).unwrap();
+        assert!(saida.chars().count() <= 220);
         let (corpo, nota) = saida.split_once("\n[").unwrap();
         assert_eq!(corpo.chars().count(), 100);
         assert!(nota.contains("cortada"));
+        // 335: a nota diz por onde continuar, e o número vale.
+        let byte: usize = nota
+            .split_once("a_partir_de=")
+            .and_then(|(_, n)| n.trim_end_matches(']').parse().ok())
+            .expect("o byte de onde continuar");
+        assert_eq!(corpo, &enorme[..byte]);
+        let resto = recuperar_limitado(
+            &serde_json::json!({"chave": c, "a_partir_de": byte}),
+            &deposito,
+            agora(),
+            20_000,
+        )
+        .unwrap();
+        assert!(resto.ends_with(&enorme[byte..]));
+    }
+
+    /// Defeito 335: numa página de JSON numa linha só, o marcador sugeria pedir por linhas, a
+    /// linha 2 não existe e a busca devolvia sempre o começo da página.
+    #[test]
+    fn json_numa_linha_so_se_le_por_bytes_e_a_busca_mostra_o_achado() {
+        let deposito = DepositoMemoria::novo();
+        let itens: Vec<_> = (1..=400)
+            .map(|i| serde_json::json!({"nome": format!("Peça {i}"), "nota": "é boa. ".repeat(10)}))
+            .collect();
+        let texto = format!("cabeçalho\n{}", serde_json::json!({ "itens": itens }));
+        let visao = compactar(&texto, 12_000, &deposito, agora()).expect("compacta");
+        assert!(
+            visao.texto.contains("\"a_partir_de\": 0"),
+            "{}",
+            visao.texto
+        );
+        let pedir = |mut p: serde_json::Value, max: usize| {
+            p["chave"] = serde_json::json!(visao.chave);
+            recuperar_limitado(&p, &deposito, agora(), max)
+        };
+        let fora = pedir(serde_json::json!({"de": 201, "ate": 400}), 12_000).unwrap_err();
+        assert!(fora.contains("a_partir_de=0"), "{fora}");
+
+        let achou = pedir(serde_json::json!({"busca": "PEÇA 350"}), 12_000).unwrap();
+        assert!(achou.contains("\"nome\":\"Peça 350\""), "{achou}");
+        assert!(achou.chars().count() < 1_000, "{achou}");
+        let (_, resto) = achou.split_once("\nbyte ").unwrap();
+        let (byte, trecho) = resto.split_once(": ").unwrap();
+        assert!(texto[byte.parse().unwrap()..].starts_with(trecho));
+
+        // Achados demais: enche a resposta e diz de onde continuar.
+        let muitos = pedir(serde_json::json!({"busca": "peça"}), 2_000).unwrap();
+        assert!(muitos.contains("400 achados"), "{muitos}");
+        assert!(muitos.contains("continue com a_partir_de="), "{muitos}");
+        assert!(muitos.chars().count() <= 2_000);
     }
 
     #[test]
