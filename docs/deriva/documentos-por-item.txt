@@ -785,6 +785,11 @@ F40.13 runbooks/rb-zylos-chat.md
 67.11 runbooks/rb-zylos-controle-computador.md
 67.12 runbooks/rb-zylos-controle-computador.md
 68.1 runbooks/rb-zylos-motor-local.md, playbooks/pot-motor-local-medir.md
+68.4 runbooks/rb-zylos-motor-local.md
+68.5 runbooks/rb-zylos-motor-local.md
+68.6 runbooks/rb-zylos-motor-local.md
+68.8 runbooks/rb-zylos-motor-local.md
+68.9 runbooks/rb-zylos-motor-local.md
 68.15 runbooks/rb-zylos-governanca-agente.md
 75.1 runbooks/rb-zylos-retomada.md
 C0 runbooks/rb-zylos-chat.md
@@ -817,6 +822,7 @@ C22 runbooks/rb-zylos-chat.md
 78.9 runbooks/rb-zylos-skills.md
 78.10 runbooks/rb-zylos-sala-reuniao.md, runbooks/rb-zylos-celular.md
 78.11 runbooks/rb-zylos-memoria-semantica.md
+78.12 runbooks/rb-zylos-motor-local.md
 78.13 runbooks/rb-zylos-fluxos.md, playbooks/pop-fluxo-falhou.md
 78.14 runbooks/rb-zylos-verificacao-visual.md
 78.15 runbooks/rb-zylos-skills.md
@@ -834,7 +840,10 @@ C22 runbooks/rb-zylos-chat.md
 81.1 runbooks/rb-zylos-motor-local.md
 81.2 runbooks/rb-zylos-bancada.md
 81.3 runbooks/rb-zylos-chat.md
+81.4 runbooks/rb-zylos-motor-local.md
 81.5 runbooks/rb-zylos-bancada.md
+81.7 runbooks/rb-zylos-motor-local.md
+81.8 runbooks/rb-zylos-motor-local.md
 82.1 runbooks/rb-zylos-prazos-e-processos.md, playbooks/pop-prazo-conferir.md
 82.2 runbooks/rb-zylos-juridico.md, playbooks/pop-peca-conferir.md, playbooks/pb-uso-juridico.md
 82.3 runbooks/rb-zylos-juridico.md, runbooks/rb-zylos-avaliacao-juizes.md

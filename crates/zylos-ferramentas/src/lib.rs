@@ -14,9 +14,9 @@ pub mod a2a;
 pub mod acordar;
 pub mod agentes_externos;
 pub mod ambiente;
-pub mod anuncios;
 #[cfg(feature = "codigo")]
 pub mod antigos;
+pub mod anuncios;
 #[cfg(feature = "codigo")]
 pub mod apresentacao;
 pub mod argumentos;
@@ -151,9 +151,9 @@ pub mod trailer;
 #[cfg(feature = "navegador")]
 pub mod trava_navegador;
 pub mod web;
-pub mod wordpress;
 #[cfg(feature = "codigo")]
 pub mod word_pdf;
+pub mod wordpress;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
