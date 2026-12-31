@@ -10,10 +10,12 @@ use std::borrow::Cow;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{json, Value};
+use zylos_egress::varredura::segredos_de_tela;
 use zylos_ferramentas::VALOR_ESCONDIDO;
+use zylos_ferramentas::{programa::PROGRAMA, Saida};
 use zylos_pensar::conversa::ChamadaFerramenta;
 
-use crate::Execucao;
+use crate::{programa::Filho, resumo::texto_de, Execucao};
 
 /// Chaves cujo texto é do próprio zylos: trocar ali quebraria a leitura do JSON. Dentro dos
 /// argumentos de uma chamada, que são livres, elas não valem.
@@ -81,6 +83,33 @@ pub fn juntar(segredos: &mut Vec<String>, novo: String) {
     }
     segredos.push(novo);
     segredos.sort_by_key(|s| std::cmp::Reverse(s.len()));
+}
+
+/// 96.2: as chaves e senhas que uma página mostrou. A foto dela é recusada e o modelo recebe um
+/// rótulo no lugar, mas o texto lido também não pode ficar inteiro no registro da execução.
+pub(crate) fn da_pagina(chamada: &ChamadaFerramenta, saida: &Saida) -> Vec<String> {
+    let da_navegacao = |nome: &str| nome.starts_with("navegador.");
+    let mut textos = Vec::new();
+    if da_navegacao(&chamada.nome) {
+        textos.push(texto_de(&saida.partes));
+        textos.extend(saida.completa.clone());
+    } else if chamada.nome == PROGRAMA {
+        let filhos = saida.dados.as_ref().map(|d| d["filhos"].clone());
+        let filhos: Vec<Filho> = filhos
+            .and_then(|f| serde_json::from_value(f).ok())
+            .unwrap_or_default();
+        textos.extend(
+            filhos
+                .iter()
+                .filter(|f| da_navegacao(&f.chamada.nome))
+                .map(|f| texto_de(&f.partes)),
+        );
+    }
+    textos
+        .iter()
+        .flat_map(|t| segredos_de_tela(t))
+        .map(str::to_string)
+        .collect()
 }
 
 pub fn no_json(v: &mut Value, segredos: &[String]) {
@@ -241,6 +270,36 @@ mod testes {
             juntar(&mut v, x.to_string());
         }
         v
+    }
+
+    #[test]
+    fn da_pagina_so_pega_chave_e_senha_do_navegador() {
+        let chave = format!("{}{}", "ghp_", "a1B2".repeat(9));
+        let lido = format!("Sua chave: {chave}");
+        let casos = [
+            ("navegador.ler", lido.as_str(), vec![chave.clone()]),
+            ("arquivos.ler", lido.as_str(), vec![]),
+            ("navegador.ler", "Senha: Esqueci minha senha", vec![]),
+            ("navegador.ler", "CPF 529.982.247-25", vec![]),
+        ];
+        let chamada = |nome: &str| ChamadaFerramenta {
+            id: "c1".into(),
+            nome: nome.into(),
+            argumentos: json!({}),
+        };
+        for (nome, texto, esperado) in casos {
+            assert_eq!(
+                da_pagina(&chamada(nome), &Saida::texto(texto)),
+                esperado,
+                "{nome}"
+            );
+        }
+        // Página lida de dentro de um programa.
+        let filho = json!({"chamada": chamada("navegador.ler"), "decisao": crate::governanca::Decisao::liberar(),
+            "partes": Saida::texto(lido).partes, "erro": false, "duracao_s": 0.1, "efeito": null});
+        let mut programa = Saida::texto("pronto");
+        programa.dados = Some(json!({"filhos": [filho]}));
+        assert_eq!(da_pagina(&chamada(PROGRAMA), &programa), vec![chave]);
     }
 
     #[test]

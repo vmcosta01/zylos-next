@@ -222,9 +222,11 @@ e atualize o índice de runbooks.
 
 Quando uma tarefa falha ou é cancelada, todas as que dependem dela param, com o motivo "parada: depende de", o nome da tarefa e o que houve com ela.
 
+No app, isso aparece na tela Empresas: a tarefa que espera por outra mostra "parada: depende de", o número e o nome da que falhou ou foi recusada. O botão "Trabalhar" na tarefa que falhou a repete, e as outras se soltam quando ela terminar.
+
 1. Leia o motivo e abra a tarefa citada.
 2. Conserte a causa e mande tentar de novo **essa** tarefa. As dependentes voltam para a fila sozinhas.
 
 | Item | O que entrega | Onde está no código |
 |---|---|---|
-| 96.8 | Tarefa que falha avisa as que dependem dela | `crates/zylos-swarm-orchestrator/src/lib.rs` |
+| 96.8 | Tarefa que falha avisa as que dependem dela | `crates/zylos-swarm-orchestrator/src/lib.rs` e `crates/zylos-empresa/src/lib.rs` |

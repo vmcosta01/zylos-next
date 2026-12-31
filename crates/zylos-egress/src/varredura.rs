@@ -536,6 +536,26 @@ pub fn mascarar(texto: &str, segredos: &Segredos) -> (String, BTreeSet<Tipo>) {
     (saida, tipos)
 }
 
+/// Os valores que parecem chave ou senha à vista numa página, sem repetir. Palavra comum depois
+/// de "Senha:" ("Esqueci minha senha") não conta.
+pub fn segredos_de_tela(texto: &str) -> BTreeSet<&str> {
+    CHAVES_API
+        .iter()
+        .flat_map(|r| r.find_iter(texto))
+        .chain(URL_COM_SENHA.find_iter(texto))
+        .map(|m| m.as_str())
+        .chain(
+            senhas(texto, true)
+                .into_iter()
+                .map(|r| &texto[r])
+                .filter(|s| {
+                    s.chars()
+                        .any(|c| c.is_ascii_digit() || c.is_ascii_punctuation())
+                }),
+        )
+        .collect()
+}
+
 fn digitos(s: &str) -> String {
     s.chars().filter(char::is_ascii_digit).collect()
 }

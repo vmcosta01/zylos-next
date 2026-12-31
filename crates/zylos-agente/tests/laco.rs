@@ -6533,6 +6533,51 @@ async fn senha_digitada_nao_fica_na_execucao_gravada() {
     }
 }
 
+/// Imita `navegador.ler` numa página que mostra uma chave.
+struct LerPagina(Perfil, String);
+
+#[async_trait]
+impl Ferramenta for LerPagina {
+    fn perfil(&self) -> &Perfil {
+        &self.0
+    }
+    async fn executar(&self, _: Value, _: &Contexto) -> Result<Saida, ErroFerramenta> {
+        Ok(Saida::texto(format!("Sua chave: {}", self.1)))
+    }
+}
+
+/// 96.2 (defeito 340): a chave que a página mostrou não fica na execução nem no banco.
+#[tokio::test]
+async fn chave_vista_na_pagina_nao_fica_na_execucao_gravada() {
+    let chave = format!("{}{}", "ghp_", "a1B2".repeat(9));
+    let mut r = Registro::com_embutidas();
+    let perfil = Perfil::novo(
+        "navegador.ler",
+        "lê",
+        json!({"type":"object","properties":{}}),
+        Efeito::Leitura,
+    );
+    r.registrar(LerPagina(perfil, chave.clone())).unwrap();
+    let c = Roteiro::com(vec![
+        chamadas(&[("p1", "navegador.ler", json!({}))]),
+        texto(&format!("A página mostra {chave}.")),
+    ]);
+    let pasta = tempfile::tempdir().unwrap();
+    let banco = Arc::new(zylos_agente::duravel::Banco::abrir(&pasta.path().join("e.db")).unwrap());
+    let e = Agente::novo(c, r)
+        .com_observador(Arc::new(zylos_agente::duravel::Gravador(banco.clone())))
+        .executar(pedido("leia a página"), CancellationToken::new())
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    let tudo = serde_json::to_string(&e).unwrap();
+    assert!(!tudo.contains(&chave), "{tudo}");
+    assert!(tudo.contains(zylos_ferramentas::VALOR_ESCONDIDO));
+    for a in std::fs::read_dir(pasta.path()).unwrap() {
+        let b = std::fs::read(a.unwrap().path()).unwrap();
+        assert!(!b.windows(chave.len()).any(|j| j == chave.as_bytes()));
+    }
+}
+
 // ---- F72.2: execução que trava quando o livro de efeitos não grava ----
 
 use std::sync::atomic::{AtomicBool, Ordering};
