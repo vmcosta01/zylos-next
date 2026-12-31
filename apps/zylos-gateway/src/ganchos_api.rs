@@ -45,7 +45,12 @@ pub struct PedidoRemover {
 }
 
 /// Erro problem+json simples.
-fn erro(status: axum::http::StatusCode, tipo: &str, titulo: &str, detalhe: String) -> Response {
+pub(crate) fn erro(
+    status: axum::http::StatusCode,
+    tipo: &str,
+    titulo: &str,
+    detalhe: String,
+) -> Response {
     (
         status,
         Json(json!({"type": tipo, "title": titulo, "detail": detalhe})),
@@ -346,7 +351,7 @@ fn trava_aprovacoes() -> &'static tokio::sync::Mutex<()> {
     T.get_or_init(|| tokio::sync::Mutex::new(()))
 }
 
-fn bot_valido(b: &str) -> bool {
+pub(crate) fn bot_valido(b: &str) -> bool {
     !b.is_empty()
         && b.len() <= 64
         && b.chars()

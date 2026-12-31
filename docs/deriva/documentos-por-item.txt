@@ -1195,18 +1195,18 @@ F39.108 runbooks/rb-zylos-documentos.md
 92.4 runbooks/rb-zylos-mapa-codigo.md
 92.5 runbooks/rb-zylos-mapa-codigo.md
 92.6 runbooks/rb-paginas-do-cerebro.md
-96.1 pendente # a F96 ainda não tem documento de operação para o conector que muda
-96.2 pendente # a F96 ainda não tem documento de operação para a foto sem senha
-96.3 pendente # a F96 ainda não tem documento de operação para as regras protegidas
-96.4 pendente # a F96 ainda não tem documento de operação para o destino real do caminho
-96.5 pendente # a F96 ainda não tem documento de operação para os comandos que apagam disco
-96.6 pendente # explicado em docs/agente.md (julgamento da F70); falta o runbook
-96.7 pendente # a F96 ainda não tem documento de operação para a nota não medida
-96.8 pendente # a F96 ainda não tem documento de operação para a tarefa travada
-96.9 pendente # a F96 ainda não tem documento de operação para o fato corrigido
 94.1 runbooks/rb-zylos-arquivos-office.md
 94.2 runbooks/rb-zylos-arquivos-office.md
 94.3 runbooks/rb-zylos-arquivos-office.md
 94.4 runbooks/rb-zylos-arquivos-office.md
 94.5 runbooks/rb-zylos-arquivos-office.md
 94.6 runbooks/rb-zylos-arquivos-office.md
+96.1 runbooks/rb-zylos-mcp-cliente.md
+96.2 runbooks/rb-zylos-risco-e-vazamento.md
+96.3 runbooks/rb-zylos-ganchos-modos.md
+96.4 runbooks/rb-zylos-risco-e-vazamento.md
+96.5 runbooks/rb-zylos-risco-e-vazamento.md
+96.6 runbooks/rb-zylos-avaliacao-juizes.md
+96.7 runbooks/rb-zylos-avaliacao-juizes.md
+96.8 runbooks/zylos-swarm-orchestrator.md
+96.9 runbooks/rb-zylos-juridico.md

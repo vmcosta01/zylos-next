@@ -151,6 +151,7 @@ pub mod reactions_api;
 mod recuperacao_fonte;
 pub mod recursos;
 pub mod recursos_api;
+pub mod regras_api;
 pub mod relay_api;
 pub mod remote_input;
 pub mod resumo_manha;

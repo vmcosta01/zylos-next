@@ -46,6 +46,32 @@ pub enum ErroPresenca {
     Gravacao { erro: String },
 }
 
+/// Frase simples para um campo, para a pessoa ler na tela.
+pub fn legivel(campo: &str) -> String {
+    if let Some(x) = campo.strip_prefix("aprovacao.nunca:") {
+        return format!("{x} passa a rodar sem perguntar");
+    }
+    if let Some(x) = campo.strip_prefix("regra.permitir:") {
+        return format!("{x} passa a ser permitida pela política");
+    }
+    if let Some(x) = campo.strip_prefix("aprovacao.negar:") {
+        return format!("{x} deixou de ser proibida");
+    }
+    if let Some(x) = campo.strip_prefix("regra.negar:") {
+        return format!("{x} deixou de ser proibida");
+    }
+    if let Some(x) = campo.strip_prefix("aprovacao.sempre:") {
+        return format!("{x} deixou de pedir o seu sim");
+    }
+    if let Some(x) = campo.strip_prefix("regra.perguntar:") {
+        return format!("{x} deixou de pedir o seu sim");
+    }
+    if campo.starts_with("aprovacao.modo>=") {
+        return "o modo de aprovação ficou mais solto".to_string();
+    }
+    format!("a proteção `{campo}` sumiu")
+}
+
 /// Os campos para a pessoa ler; os degraus do modo viram uma frase só.
 fn legiveis(campos: &[String]) -> String {
     let (modo, mut resto): (Vec<_>, Vec<_>) = campos
@@ -216,15 +242,15 @@ fn gravar_registro(registro: &Path, mapa: &Registro) -> Result<(), ErroPresenca>
     })
 }
 
-/// Confere o arquivo contra o registro: campo registrado que sumiu é erro, e permissão nova
-/// num arquivo já visto também. O resto que for novo entra no registro. Nunca tira campo do
-/// registro sozinho.
-pub fn conferir(registro: &Path, arquivo: &Path, tipo: Tipo) -> Result<(), ErroPresenca> {
-    let _trava = TRAVA.lock().unwrap_or_else(|e| e.into_inner());
-    let atuais = ler_campos(arquivo, tipo)?;
-    let mut mapa = ler_registro(registro)?;
-    let chave = arquivo.display().to_string();
-    let registrados = mapa.get(&chave).cloned().unwrap_or_default();
+/// O que mudou entre o registro e o arquivo: campos que sumiram e permissões novas.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Mudancas {
+    pub sumiram: Vec<String>,
+    pub novas: Vec<String>,
+}
+
+/// Compara os campos registrados com os atuais, sem tocar no registro.
+fn comparar(registrados: &BTreeSet<String>, atuais: &BTreeSet<String>) -> Mudancas {
     let segue = |campo: &String| {
         campo == PERMISSOES_VISTAS
             || eh_permissao(campo) // tirar permissão só aperta
@@ -234,24 +260,39 @@ pub fn conferir(registro: &Path, arquivo: &Path, tipo: Tipo) -> Result<(), ErroP
                 .is_some_and(|f| atuais.contains(&format!("regra.negar:{f}")))
     };
     let sumiram: Vec<String> = registrados.iter().filter(|c| !segue(c)).cloned().collect();
-    if !sumiram.is_empty() {
-        return Err(ErroPresenca::Sumiu {
-            arquivo: chave,
-            campos: sumiram,
-        });
-    }
-    if registrados.contains(PERMISSOES_VISTAS) {
-        let novas: Vec<String> = atuais
-            .difference(&registrados)
+    let novas = if registrados.contains(PERMISSOES_VISTAS) {
+        atuais
+            .difference(registrados)
             .filter(|c| eh_permissao(c))
             .cloned()
-            .collect();
-        if !novas.is_empty() {
-            return Err(ErroPresenca::Afrouxou {
-                arquivo: chave,
-                campos: novas,
-            });
-        }
+            .collect()
+    } else {
+        Vec::new()
+    };
+    Mudancas { sumiram, novas }
+}
+
+/// Confere o arquivo contra o registro: campo registrado que sumiu é erro, e permissão nova
+/// num arquivo já visto também. O resto que for novo entra no registro. Nunca tira campo do
+/// registro sozinho.
+pub fn conferir(registro: &Path, arquivo: &Path, tipo: Tipo) -> Result<(), ErroPresenca> {
+    let _trava = TRAVA.lock().unwrap_or_else(|e| e.into_inner());
+    let atuais = ler_campos(arquivo, tipo)?;
+    let mut mapa = ler_registro(registro)?;
+    let chave = arquivo.display().to_string();
+    let registrados = mapa.get(&chave).cloned().unwrap_or_default();
+    let mudancas = comparar(&registrados, &atuais);
+    if !mudancas.sumiram.is_empty() {
+        return Err(ErroPresenca::Sumiu {
+            arquivo: chave,
+            campos: mudancas.sumiram,
+        });
+    }
+    if !mudancas.novas.is_empty() {
+        return Err(ErroPresenca::Afrouxou {
+            arquivo: chave,
+            campos: mudancas.novas,
+        });
     }
     let mut novo = registrados.clone();
     novo.extend(atuais);
@@ -265,11 +306,40 @@ pub fn conferir(registro: &Path, arquivo: &Path, tipo: Tipo) -> Result<(), ErroP
     Ok(())
 }
 
-/// Regrava o registro com os campos do arquivo como estão agora.
-pub fn aceitar(registro: &Path, arquivo: &Path, tipo: Tipo) -> Result<(), ErroPresenca> {
+/// Compara o texto dado com o registro, sem gravar nada.
+pub fn mudancas(
+    registro: &Path,
+    texto: &str,
+    arquivo: &Path,
+    tipo: Tipo,
+) -> Result<Mudancas, ErroPresenca> {
     let _trava = TRAVA.lock().unwrap_or_else(|e| e.into_inner());
-    let mut atuais = ler_campos(arquivo, tipo)?;
-    if arquivo.exists() {
+    let atuais = campos(texto, tipo).map_err(|erro| ErroPresenca::Leitura {
+        arquivo: arquivo.display().to_string(),
+        erro,
+    })?;
+    let mapa = ler_registro(registro)?;
+    let chave = arquivo.display().to_string();
+    let registrados = mapa.get(&chave).cloned().unwrap_or_default();
+    Ok(comparar(&registrados, &atuais))
+}
+
+/// Grava no registro os campos do texto dado. `None` é arquivo ausente: nenhum campo.
+pub fn aceitar_texto(
+    registro: &Path,
+    arquivo: &Path,
+    texto: Option<&str>,
+    tipo: Tipo,
+) -> Result<(), ErroPresenca> {
+    let _trava = TRAVA.lock().unwrap_or_else(|e| e.into_inner());
+    let mut atuais = match texto {
+        Some(texto) => campos(texto, tipo).map_err(|erro| ErroPresenca::Leitura {
+            arquivo: arquivo.display().to_string(),
+            erro,
+        })?,
+        None => BTreeSet::new(),
+    };
+    if texto.is_some() {
         atuais.insert(PERMISSOES_VISTAS.to_string());
     }
     let mut mapa = ler_registro(registro)?;
@@ -279,6 +349,21 @@ pub fn aceitar(registro: &Path, arquivo: &Path, tipo: Tipo) -> Result<(), ErroPr
         gravar_registro(registro, &mapa)?;
     }
     Ok(())
+}
+
+/// Regrava o registro com os campos do arquivo como estão agora.
+pub fn aceitar(registro: &Path, arquivo: &Path, tipo: Tipo) -> Result<(), ErroPresenca> {
+    let texto = match std::fs::read_to_string(arquivo) {
+        Ok(texto) => Some(texto),
+        Err(erro) if erro.kind() == std::io::ErrorKind::NotFound => None,
+        Err(erro) => {
+            return Err(ErroPresenca::Leitura {
+                arquivo: arquivo.display().to_string(),
+                erro: erro.to_string(),
+            })
+        }
+    };
+    aceitar_texto(registro, arquivo, texto.as_deref(), tipo)
 }
 
 #[cfg(test)]

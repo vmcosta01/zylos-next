@@ -308,3 +308,32 @@ discordar.
 | 75.11 | Campo de política que some do `bot.toml` é recusado até alguém rodar `politicas aceitar` | `crates/zylos-pensar/src/presenca.rs` |
 | 75.12 | Frase de proteção ("nunca mostre a senha") não conta como pedido | `crates/zylos-egress/src/negacao.rs` |
 | 75.13 | Decisão de permissão numa função só, com teste-sentinela; `--exigir-permissao` na linha de comando | `crates/zylos-agente/src/permissao.rs` |
+
+## Complemento de 2026-12-30: regra que ficou mais solta (96.3)
+
+O bot não mexe nos arquivos de regras. Se uma regra ficar mais solta ou uma proteção sumir, o bot para até você aceitar. Regra que aperta não pede nada.
+
+### Como usar (passo a passo simples)
+
+1. O chat mostra "o bot está parado por segurança" e diz o que mudou.
+2. Se foi você quem mudou, toque em **Aceitar a mudança** e confirme. Depois envie a mensagem de novo.
+3. Se não foi você, não aceite. Abra o arquivo do bot e confira.
+4. Pelo terminal: `zylos-cli politicas aceitar --bot NOME`.
+
+### Falhas e consertos
+
+| O que você vê | O que é | O que fazer |
+|---|---|---|
+| "as regras mudaram depois que você viu" | O arquivo mudou entre o aviso e o seu toque | Envie a mensagem de novo e leia o aviso novo |
+| O aviso não tem botão | O arquivo de regras está com erro de escrita | Corrija o arquivo; `zylos-cli politicas testar` mostra a linha |
+
+### Limites e riscos
+
+- Só o dono ou admin da instalação aceita. O bot é barrado na rota e no comando.
+- O aceite vale para o conteúdo exato que você viu.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 96.3 | O bot não afrouxa as próprias regras | `crates/zylos-pensar/src/presenca.rs`, `crates/zylos-agente/src/ganchos.rs` e `apps/zylos-gateway/src/regras_api.rs` |
