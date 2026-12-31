@@ -155,10 +155,18 @@ impl Perfil {
         }
     }
 
-    /// Os `quantos` pares camada/especialista de maior contagem no total
-    /// (empate: menor camada, depois menor especialista), agrupados por
-    /// camada em ordem crescente; cada lista na ordem de contagem.
-    pub fn mais_usados_no_geral(&self, quantos: usize) -> Vec<(u16, Vec<usize>)> {
+    /// Os pares camada/especialista de maior contagem no total que cabem em
+    /// `orcamento` bytes (empate: menor camada, depois menor especialista),
+    /// agrupados por camada em ordem crescente; cada lista na ordem de
+    /// contagem. `bytes` diz quanto ocupa um especialista da camada, porque
+    /// o GGUF usa tipos diferentes de uma camada para outra; `None` ou zero
+    /// deixa a camada de fora. O que não cabe é pulado, e um menor pode
+    /// ocupar o lugar.
+    fn mais_usados_que_cabem(
+        &self,
+        orcamento: usize,
+        bytes: impl Fn(u16) -> Option<usize>,
+    ) -> Vec<(u16, Vec<usize>)> {
         let mut todos: Vec<(u16, u16, u64)> = self
             .contagens
             .iter()
@@ -166,9 +174,15 @@ impl Perfil {
             .map(|(&(camada, e), &c)| (camada, e, c))
             .collect();
         todos.sort_by(|a, b| b.2.cmp(&a.2).then(a.0.cmp(&b.0)).then(a.1.cmp(&b.1)));
-        todos.truncate(quantos);
+        let mut tamanhos: BTreeMap<u16, Option<usize>> = BTreeMap::new();
+        let mut resta = orcamento;
         let mut agrupado: BTreeMap<u16, Vec<usize>> = BTreeMap::new();
         for (camada, e, _) in todos {
+            let tamanho = *tamanhos.entry(camada).or_insert_with(|| bytes(camada));
+            let Some(tamanho) = tamanho.filter(|&b| b > 0 && b <= resta) else {
+                continue;
+            };
+            resta -= tamanho;
             agrupado.entry(camada).or_default().push(usize::from(e));
         }
         agrupado.into_iter().collect()
@@ -178,21 +192,16 @@ impl Perfil {
     /// megabytes de pesos. Devolve quantos subiram (cada camada sobe só se
     /// couber inteira no que resta da placa).
     pub fn fixar_na_placa(&self, m: &ModeloMotor, mb: usize) -> usize {
-        let Some(bytes) = m
-            .camadas
-            .first()
-            .and_then(|c| c.moe.bytes_por_especialista())
-            .filter(|&b| b > 0)
-        else {
+        if mb == 0 {
             return 0;
-        };
-        let quantos = mb.saturating_mul(1 << 20) / bytes;
-        self.mais_usados_no_geral(quantos)
-            .into_iter()
-            .filter_map(|(c, indices)| {
-                Some(m.camadas.get(usize::from(c))?.moe.fixar_na_placa(&indices))
-            })
-            .sum()
+        }
+        let moe = |c: u16| m.camadas.get(usize::from(c)).map(|camada| &camada.moe);
+        self.mais_usados_que_cabem(mb.saturating_mul(1 << 20), |c| {
+            moe(c)?.bytes_por_especialista()
+        })
+        .into_iter()
+        .filter_map(|(c, indices)| Some(moe(c)?.fixar_na_placa(&indices)))
+        .sum()
     }
 
     /// Lê para o cache os até `por_camada` especialistas mais usados de
@@ -242,6 +251,25 @@ mod testes {
         assert_eq!(zero.mais_usados(4, 10), vec![2]);
         let volta = Perfil::do_texto(&perfil.para_texto()).unwrap();
         assert_eq!(volta, perfil);
+    }
+
+    #[test]
+    fn o_que_vai_para_a_placa_respeita_o_tamanho_de_cada_camada() {
+        let perfil = Perfil::das_contagens(&[
+            (chave(0, 1), 9),
+            (chave(1, 4), 8),
+            (chave(1, 5), 7),
+            (chave(0, 2), 6),
+            (chave(2, 3), 5),
+        ]);
+        // A camada 1 ocupa mais; a 2 não vai para a placa.
+        let bytes = |c: u16| [Some(10), Some(15), None][usize::from(c)];
+        // 10 + 15 = 25; o 1/5 não cabe nos 10 que restam, e o 0/2 cabe.
+        assert_eq!(
+            perfil.mais_usados_que_cabem(35, bytes),
+            vec![(0, vec![1, 2]), (1, vec![4])]
+        );
+        assert!(perfil.mais_usados_que_cabem(9, bytes).is_empty());
     }
 
     #[test]
