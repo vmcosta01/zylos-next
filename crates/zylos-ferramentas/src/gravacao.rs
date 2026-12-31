@@ -8,7 +8,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use zylos_gravacao::midia::Programas;
-use zylos_gravacao::processar::{processar, Pedido, Resultado};
+use zylos_gravacao::processar::{processar, Ouvinte, Pedido, Resultado};
 
 use crate::{arquivos, Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 
@@ -96,9 +96,11 @@ impl Ferramenta for GravacaoRoteiro {
                 saida: &pasta_saida,
                 titulo: &titulo,
             };
-            processar(&pedido, &Programas::do_ambiente(None)?, &|| {
-                parar.is_cancelled()
-            })
+            processar(
+                &pedido,
+                &Ouvinte::Whisper(Programas::do_ambiente(None)?),
+                &|| parar.is_cancelled(),
+            )
         })
         .await
         .map_err(|e| ErroFerramenta::falhou(format!("o roteiro parou no meio: {e}")))?

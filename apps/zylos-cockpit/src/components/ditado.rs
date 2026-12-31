@@ -1,6 +1,7 @@
 //! Ditado no chat (F37.22): o botão do microfone escreve na caixa de mensagem o que a pessoa
-//! fala (`SpeechRecognition` do navegador, o mesmo do painel de voz). Nada é enviado sozinho:
-//! a pessoa confere e manda.
+//! fala. Quem transcreve é o próprio zylos (F97, [`super::ouvir`]) ou, sem o modelo dele e com o
+//! painel em inglês, o `SpeechRecognition` do navegador, o mesmo do painel de voz. Nada é
+//! enviado sozinho: a pessoa confere e manda.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -8,6 +9,7 @@ use std::rc::Rc;
 use leptos::prelude::*;
 use wasm_bindgen::{closure::Closure, JsCast, JsValue};
 
+use super::ouvir::{Falta, Ouvido};
 use super::voice_panel::{get_prop, recognition_ctor, transcript_of};
 
 /// O texto da caixa com o falado novo no lugar do anterior (`antes`, o último trecho que o
@@ -35,6 +37,7 @@ pub fn juntar(base: &str, falado: &str) -> String {
 struct Escuta {
     reconhecimento: Option<JsValue>,
     callbacks: Vec<Closure<dyn FnMut(JsValue)>>,
+    ouvido: Option<Ouvido>,
 }
 
 impl Escuta {
@@ -50,6 +53,7 @@ impl Escuta {
             }
         }
         self.callbacks.clear();
+        self.ouvido = None;
     }
 }
 
@@ -76,6 +80,8 @@ fn erro_em_palavras(codigo: &str) -> String {
 #[component]
 pub fn Ditado(texto: RwSignal<String>, #[prop(into)] desligado: Signal<bool>) -> impl IntoView {
     let ouvindo = RwSignal::new(false);
+    // Abrindo o microfone ou esperando o último trecho: o botão não aceita outro toque.
+    let ocupado = RwSignal::new(false);
     let erro = RwSignal::new(None::<String>);
     let escuta = StoredValue::new_local(Rc::new(RefCell::new(Escuta::default())));
     on_cleanup(move || {
@@ -84,22 +90,27 @@ pub fn Ditado(texto: RwSignal<String>, #[prop(into)] desligado: Signal<bool>) ->
     let parar = move || {
         escuta.with_value(|e| e.borrow_mut().parar());
         ouvindo.set(false);
+        ocupado.set(false);
     };
     // A caixa desligou (enviando, trocou de bot): o microfone para junto.
     Effect::new(move |_| {
-        if desligado.get() && ouvindo.get_untracked() {
+        if desligado.get() && (ouvindo.get_untracked() || ocupado.get_untracked()) {
             parar();
         }
     });
-    let alternar = move |_| {
-        if ouvindo.get_untracked() {
-            parar();
-            return;
+    // O último trecho que o ditado escreveu: o novo resultado troca só ele.
+    let escrever = move || {
+        let escrito = RefCell::new(String::new());
+        move |falado: &str| {
+            let antes = escrito.replace(falado.trim().to_string());
+            let _ = texto.try_update(|t| *t = trocar_falado(t, &antes, falado));
         }
+    };
+    let pelo_navegador = move || {
         let Some(ctor) = recognition_ctor() else {
             erro.set(Some(
                 crate::t!(
-                    "este navegador não tem ditado",
+                    "para ditar aqui, baixe o modelo de fala no computador: zylos fala baixar",
                     "this browser has no dictation"
                 )
                 .into(),
@@ -120,13 +131,9 @@ pub fn Ditado(texto: RwSignal<String>, #[prop(into)] desligado: Signal<bool>) ->
         set("lang", JsValue::from_str(lingua));
         set("interimResults", JsValue::TRUE);
         set("continuous", JsValue::TRUE);
-        // O último trecho que o ditado escreveu: o novo resultado troca só ele.
-        let escrito = Rc::new(RefCell::new(String::new()));
+        let escreve = escrever();
         let ao_resultado = Closure::<dyn FnMut(JsValue)>::new(move |ev: JsValue| {
-            let falado = transcript_of(&ev);
-            let antes = escrito.borrow().clone();
-            let _ = texto.try_update(|t| *t = trocar_falado(t, &antes, &falado));
-            *escrito.borrow_mut() = falado.trim().to_string();
+            escreve(&transcript_of(&ev));
         });
         let ao_erro = Closure::<dyn FnMut(JsValue)>::new(move |ev: JsValue| {
             let codigo = get_prop(&ev, "error").as_string().unwrap_or_default();
@@ -155,8 +162,55 @@ pub fn Ditado(texto: RwSignal<String>, #[prop(into)] desligado: Signal<bool>) ->
             e.reconhecimento = Some(rec);
             e.callbacks = vec![ao_resultado, ao_erro, ao_fim];
         });
-        erro.set(None);
         ouvindo.set(true);
+    };
+    let pelo_zylos = move || async move {
+        ocupado.set(true);
+        let aberto = Ouvido::abrir(escrever(), move |falha| {
+            let _ = erro.try_set(falha);
+            let _ = ouvindo.try_set(false);
+            let _ = ocupado.try_set(false);
+        })
+        .await;
+        // A tela fechou, ou a caixa desligou, enquanto o microfone abria: ele fecha aqui.
+        if ocupado.try_get_untracked() != Some(true) {
+            return;
+        }
+        ocupado.set(false);
+        match aberto {
+            Ok(o) => {
+                escuta.with_value(|e| e.borrow_mut().ouvido = Some(o));
+                ouvindo.set(true);
+            }
+            Err(Falta::SemMotor) => pelo_navegador(),
+            Err(Falta::Outro(motivo)) => erro.set(Some(motivo)),
+        }
+    };
+    let alternar = move |_| {
+        if ocupado.get_untracked() {
+            return;
+        }
+        if ouvindo.get_untracked() {
+            let do_zylos = escuta.with_value(|e| {
+                let e = e.borrow();
+                e.ouvido.as_ref().map(Ouvido::parar).is_some()
+            });
+            if do_zylos {
+                // O aviso do fim solta o botão, com o último trecho já na caixa.
+                ouvindo.set(false);
+                ocupado.set(true);
+            } else {
+                parar();
+            }
+            return;
+        }
+        erro.set(None);
+        // O modelo do zylos aqui é o de português.
+        if crate::i18n::ingles() {
+            pelo_navegador();
+        } else {
+            leptos::task::spawn_local(pelo_zylos());
+        }
     };
     view! {
         <button
@@ -170,6 +224,7 @@ pub fn Ditado(texto: RwSignal<String>, #[prop(into)] desligado: Signal<bool>) ->
             }
             type="button"
             on:click=alternar
+            aria-busy=move || ocupado.get().to_string()
             disabled=move || desligado.get()
         >
             <i class="ph ph-microphone" aria-hidden="true"></i>

@@ -50,6 +50,7 @@ mod executar;
 mod exner;
 mod experimento;
 mod exportar;
+mod fala;
 mod furtivo;
 mod ganchos;
 mod github_acao;
@@ -329,6 +330,11 @@ enum Commands {
     Modelos {
         #[command(subcommand)]
         action: ModelosAcao,
+    },
+    /// Fala para texto nesta máquina: baixa o modelo e transcreve um áudio
+    Fala {
+        #[command(subcommand)]
+        action: fala::FalaAcao,
     },
     /// Acorda um computador da rede local (Wake-on-LAN): um nome de `ZYLOS_ACORDAR` ou um MAC
     Acordar {
@@ -672,6 +678,7 @@ fn precisa_gateway(c: &Commands) -> bool {
             | Commands::Nfse(_)
             | Commands::Honorarios(_)
             | Commands::Audiencia(_)
+            | Commands::Fala { .. }
             | Commands::Ensinar { .. }
             | Commands::Exner(_)
             | Commands::Peca(_)
@@ -835,8 +842,11 @@ async fn principal() -> Result<()> {
         Commands::DjenParte(a) => {
             std::process::exit(djen_parte::rodar(a, cli.format == "json").await?)
         }
-        Commands::Audiencia(a) => audiencia::rodar(a)?,
-        Commands::Ensinar { action } => ensinar::rodar(action)?,
+        Commands::Audiencia(a) => audiencia::rodar(a, &|n| std::env::var(n).ok())?,
+        Commands::Fala { action } => {
+            fala::rodar(cli.format == "json", action, &|n| std::env::var(n).ok()).await?
+        }
+        Commands::Ensinar { action } => ensinar::rodar(action, &|n| std::env::var(n).ok())?,
         Commands::Exner(a) => std::process::exit(exner::rodar(a, cli.format == "json")?),
         Commands::Peca(a) => std::process::exit(peca::rodar(a, cli.format == "json")?),
         Commands::Ato(a) => std::process::exit(ato::rodar(a, cli.format == "json")?),

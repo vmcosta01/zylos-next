@@ -59,6 +59,15 @@ Licença MIT
 As 12 formas de robô em `apps/zylos-cockpit/src/components/robo.rs` e as cores em
 `crates/zylos-contrato/src/robo.rs` vêm de `web/app.js` do SuperBot, passadas para Rust.
 
+tinyasr (https://github.com/dkaraush/tinyasr)
+Copyright (c) 2026 os autores do tinyasr
+Licença Apache 2.0, em `crates/tinyasr/LICENSE`
+
+O reconhecedor de fala em `crates/tinyasr` é cópia do tinyasr, com as mudanças listadas em
+`crates/tinyasr/LEIA-ME.md`. O modelo, baixado à parte, foi treinado com o YODAS
+(https://huggingface.co/datasets/espnet/yodas, CC BY 3.0). O detector de voz é o
+Silero VAD (https://github.com/snakers4/silero-vad, licença MIT).
+
 Texto da licença MIT, que vale para os três projetos acima:
 
 Permission is hereby granted, free of charge, to any person obtaining a copy

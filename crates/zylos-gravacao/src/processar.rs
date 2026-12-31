@@ -3,6 +3,7 @@
 use crate::fotos::{momentos, tirar};
 use crate::marcas;
 use crate::midia::{faixas, Programas};
+use crate::rapida;
 use crate::roteiro::{pausas, roteiro, Marca, Trecho};
 use crate::transcricao::{juntar_repeticoes, ler_whisper, Segmento, REVISAR};
 use crate::Erro;
@@ -29,10 +30,25 @@ pub struct Resultado {
     pub duvidosos: usize,
 }
 
+/// De onde vem a fala do roteiro: o whisper ou o rascunho rápido.
+pub enum Ouvinte {
+    Whisper(Programas),
+    Rapida { ffmpeg: PathBuf, modelos: PathBuf },
+}
+
+impl Ouvinte {
+    fn ffmpeg(&self) -> &Path {
+        match self {
+            Ouvinte::Whisper(p) => &p.ffmpeg,
+            Ouvinte::Rapida { ffmpeg, .. } => ffmpeg,
+        }
+    }
+}
+
 /// Escreve `roteiro.md` e a pasta `fotos` em `saida`. Nunca escreve por cima de um roteiro.
 pub fn processar(
     p: &Pedido,
-    programas: &Programas,
+    ouvinte: &Ouvinte,
     parar: &dyn Fn() -> bool,
 ) -> Result<Resultado, Erro> {
     let destino = p.saida.join("roteiro.md");
@@ -43,9 +59,9 @@ pub fn processar(
         )));
     }
     let (midia, mut marcas) = achar_entrada(p.entrada)?;
-    let faixas = faixas(&programas.ffmpeg, &midia)?;
+    let faixas = faixas(ouvinte.ffmpeg(), &midia)?;
     let trechos = if faixas.audio {
-        ouvir(programas, &midia, parar)?
+        ouvir(ouvinte, &midia, parar)?
     } else {
         Vec::new()
     };
@@ -57,7 +73,7 @@ pub fn processar(
     // Um áudio sozinho também vira roteiro, só que sem fotos.
     if faixas.video {
         for foto in tirar(
-            &programas.ffmpeg,
+            ouvinte.ffmpeg(),
             &midia,
             &quando,
             &p.saida.join(PASTA_FOTOS),
@@ -113,13 +129,14 @@ fn na_pasta(foto: Marca) -> Marca {
     }
 }
 
-fn ouvir(
-    programas: &Programas,
-    midia: &Path,
-    parar: &dyn Fn() -> bool,
-) -> Result<Vec<Trecho>, Erro> {
-    let json = programas.whisper_json(midia, parar)?;
-    let segmentos = ler_whisper(&json).map_err(|e| Erro::Formato(e.to_string()))?;
+fn ouvir(ouvinte: &Ouvinte, midia: &Path, parar: &dyn Fn() -> bool) -> Result<Vec<Trecho>, Erro> {
+    let segmentos = match ouvinte {
+        Ouvinte::Whisper(programas) => {
+            let json = programas.whisper_json(midia, parar)?;
+            ler_whisper(&json).map_err(|e| Erro::Formato(e.to_string()))?
+        }
+        Ouvinte::Rapida { modelos, .. } => rapida::transcrever(modelos, midia, parar)?,
+    };
     Ok(juntar_repeticoes(segmentos)
         .into_iter()
         .map(segmento_para_trecho)
@@ -166,17 +183,17 @@ mod testes {
     #[test]
     fn pasta_sem_gravacao_e_recusada() {
         let pasta = tempfile::tempdir().unwrap();
-        let programas = Programas {
+        let ouvinte = Ouvinte::Whisper(Programas {
             ffmpeg: PathBuf::from("inexistente"),
             whisper: PathBuf::from("inexistente"),
             modelo: PathBuf::from("inexistente"),
-        };
+        });
         let pedido = Pedido {
             entrada: pasta.path(),
             saida: pasta.path(),
             titulo: "t",
         };
-        let erro = processar(&pedido, &programas, &|| false).unwrap_err();
+        let erro = processar(&pedido, &ouvinte, &|| false).unwrap_err();
         assert!(matches!(erro, Erro::Formato(_)));
     }
 
@@ -185,17 +202,17 @@ mod testes {
         let pasta = tempfile::tempdir().unwrap();
         let destino = pasta.path().join("roteiro.md");
         std::fs::write(&destino, "conteúdo antigo").unwrap();
-        let programas = Programas {
+        let ouvinte = Ouvinte::Whisper(Programas {
             ffmpeg: PathBuf::from("inexistente"),
             whisper: PathBuf::from("inexistente"),
             modelo: PathBuf::from("inexistente"),
-        };
+        });
         let pedido = Pedido {
             entrada: pasta.path(),
             saida: pasta.path(),
             titulo: "t",
         };
-        let erro = processar(&pedido, &programas, &|| false).unwrap_err();
+        let erro = processar(&pedido, &ouvinte, &|| false).unwrap_err();
         assert!(matches!(erro, Erro::Formato(_)));
         assert_eq!(
             std::fs::read_to_string(&destino).unwrap(),

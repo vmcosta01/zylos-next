@@ -16299,6 +16299,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "tinyasr"
+version = "0.1.0"
+
+[[package]]
 name = "tinystr"
 version = "0.8.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -21286,6 +21290,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "zylos-fala"
+version = "1.0.0"
+dependencies = [
+ "flate2",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tinyasr",
+]
+
+[[package]]
 name = "zylos-fatos"
 version = "1.0.0"
 dependencies = [
@@ -21490,6 +21506,7 @@ dependencies = [
  "zylos-evolucao",
  "zylos-extensao-nucleo",
  "zylos-extensao-ponte",
+ "zylos-fala",
  "zylos-fatos",
  "zylos-ferramentas",
  "zylos-fluxos",
@@ -21497,6 +21514,7 @@ dependencies = [
  "zylos-goals",
  "zylos-grafo",
  "zylos-grafo-codigo",
+ "zylos-gravacao",
  "zylos-integrations",
  "zylos-juridico",
  "zylos-juridico-ferramentas",
@@ -21598,6 +21616,7 @@ dependencies = [
  "thiserror 2.0.21",
  "unicode-normalization",
  "windows-sys 0.59.0",
+ "zylos-fala",
 ]
 
 [[package]]

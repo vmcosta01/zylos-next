@@ -180,6 +180,8 @@ Precisa do `ffmpeg` e do `whisper-cli`. O texto sai com o tempo de cada fala.
 | `zylos-cli ato fatos <ANO>` | Guarda o ano dos fatos, para o `ato pronto` ver se a lei citada já valia |
 | `zylos-cli ato pronto --acervo <ACERVO> <DOCUMENTO>` | Manifesto do documento: pronto ou o que falta |
 | `zylos-cli audiencia <ARQUIVO> --modelo <MODELO>` | Transcreve a audiência com o whisper.cpp |
+| `zylos-cli fala baixar` | Baixa o modelo do rascunho rápido (34 MB, uma vez) |
+| `zylos-cli audiencia <ARQUIVO> --rascunho` | Rascunho rápido, sem o whisper, para achar trechos; não é a versão final |
 | `zylos-cli banca-juridica --casos <CASOS> --trabalho <TRABALHO> pedidos` | Gera os pedidos para o modelo avaliado |
 | `zylos-cli nfse --emitente <EMITENTE> emitir <PEDIDO>` | Emite a NFS-e nacional, com confirmação digitada |
 | `zylos-cli provas-juridicas --listar` | Lista as provas de comportamento jurídico |

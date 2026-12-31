@@ -10,7 +10,7 @@ use anyhow::{bail, Context, Result};
 use clap::Subcommand;
 use zylos_gravacao::capturar;
 use zylos_gravacao::midia::{achar_ffmpeg, Programas};
-use zylos_gravacao::processar::{processar, Pedido};
+use zylos_gravacao::processar::{processar, Ouvinte, Pedido};
 
 #[derive(Subcommand)]
 pub enum EnsinarAcao {
@@ -38,10 +38,13 @@ pub enum EnsinarAcao {
         /// Modelo ggml do whisper.cpp (padrão: ZYLOS_WHISPER_MODELO)
         #[arg(long)]
         modelo: Option<PathBuf>,
+        /// Rascunho rápido, sem o whisper: use para achar trechos, não como versão final
+        #[arg(long)]
+        rascunho: bool,
     },
 }
 
-pub fn rodar(acao: EnsinarAcao) -> Result<()> {
+pub fn rodar(acao: EnsinarAcao, ambiente: &dyn Fn(&str) -> Option<String>) -> Result<()> {
     match acao {
         EnsinarAcao::Gravar {
             pasta,
@@ -59,7 +62,8 @@ pub fn rodar(acao: EnsinarAcao) -> Result<()> {
             saida,
             titulo,
             modelo,
-        } => roteiro(&entrada, saida, titulo, modelo),
+            rascunho,
+        } => roteiro(&entrada, saida, titulo, modelo, rascunho, ambiente),
     }
 }
 
@@ -120,14 +124,24 @@ fn roteiro(
     saida: Option<PathBuf>,
     titulo: Option<String>,
     modelo: Option<PathBuf>,
+    rascunho: bool,
+    ambiente: &dyn Fn(&str) -> Option<String>,
 ) -> Result<()> {
+    let ouvinte = if rascunho {
+        Ouvinte::Rapida {
+            ffmpeg: achar_ffmpeg(),
+            modelos: zylos_rag::fala::pasta(ambiente),
+        }
+    } else {
+        Ouvinte::Whisper(Programas::do_ambiente(modelo)?)
+    };
     let feito = processar(
         &Pedido {
             entrada,
             saida: &saida.unwrap_or_else(|| saida_padrao(entrada)),
             titulo: &titulo.unwrap_or_else(|| nome(entrada)),
         },
-        &Programas::do_ambiente(modelo)?,
+        &ouvinte,
         &|| false,
     )?;
     println!("Roteiro em {}", feito.arquivo.display());

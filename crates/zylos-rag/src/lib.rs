@@ -17,6 +17,8 @@ pub mod descrever;
 #[cfg(feature = "local")]
 pub mod embeddings_onnx;
 pub mod enxugar;
+#[cfg(feature = "local")]
+pub mod fala;
 pub mod formatos;
 mod indice;
 pub mod marcar;

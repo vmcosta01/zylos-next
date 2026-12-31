@@ -124,22 +124,9 @@ impl Programas {
         let pasta = tempfile::tempdir()
             .map_err(|e| Erro::Falta(format!("não consegui criar pasta temporária: {e}")))?;
         let audio = pasta.path().join("audio.wav");
-        let mut cmd = Command::new(&self.ffmpeg);
-        cmd.arg("-y")
-            .arg("-loglevel")
-            .arg("error")
-            .arg("-i")
-            .arg(midia)
-            .arg("-vn")
-            .arg("-ar")
-            .arg("16000")
-            .arg("-ac")
-            .arg("1")
-            .arg("-c:a")
-            .arg("pcm_s16le")
-            .arg(&audio);
-        rodar(cmd, "ffmpeg", parar)?;
+        wav16(&self.ffmpeg, midia, &audio, parar)?;
         let base = pasta.path().join("saida");
+
         let mut cmd = Command::new(&self.whisper);
         cmd.arg("-m")
             .arg(&self.modelo)
@@ -158,6 +145,31 @@ impl Programas {
         let bytes = std::fs::read(&json).map_err(Erro::arquivo(&json))?;
         Ok(String::from_utf8_lossy(&bytes).into_owned())
     }
+}
+
+/// Converte `midia` para WAV 16 kHz mono em `destino`, com o ffmpeg.
+pub(crate) fn wav16(
+    ffmpeg: &Path,
+    midia: &Path,
+    destino: &Path,
+    parar: &dyn Fn() -> bool,
+) -> Result<(), Erro> {
+    let mut cmd = Command::new(ffmpeg);
+    cmd.arg("-y")
+        .arg("-loglevel")
+        .arg("error")
+        .arg("-i")
+        .arg(midia)
+        .arg("-vn")
+        .arg("-ar")
+        .arg("16000")
+        .arg("-ac")
+        .arg("1")
+        .arg("-c:a")
+        .arg("pcm_s16le")
+        .arg(destino);
+    rodar(cmd, "ffmpeg", parar)?;
+    Ok(())
 }
 
 /// O ffmpeg de `ZYLOS_FFMPEG` ou o do sistema.

@@ -372,14 +372,16 @@ impl SalasApi {
             .as_ref()
     }
 
-    /// Quem transcreve as falas (F49.7), se configurado.
-    fn transcritor(&self) -> Option<&Arc<dyn Transcritor>> {
+    /// Quem transcreve as falas (F49.7): o serviço configurado ou, sem ele, o motor local (F97),
+    /// se o modelo já foi baixado. O local não fica guardado, para valer logo após o download.
+    fn transcritor(&self) -> Option<Arc<dyn Transcritor>> {
         self.transcritor
             .get_or_init(|| {
                 ConfigTranscricao::do_ambiente()
                     .map(|c| Arc::new(TranscritorHttp::new(c)) as Arc<dyn Transcritor>)
             })
-            .as_ref()
+            .clone()
+            .or_else(crate::fala_local::transcritor)
     }
 
     /// F49.7: o agente ouve a sala enquanto o dono quiser (só ele liga e desliga); a
@@ -415,7 +417,7 @@ impl SalasApi {
             let (salas, sala) = (self.salas.clone(), sala.to_string());
             Arc::new(move || travar(&salas).escutando(&sala))
         };
-        sala_escuta::ouvir(pacotes, transcritor.clone(), liberada, tx_fala);
+        sala_escuta::ouvir(pacotes, transcritor, liberada, tx_fala);
         let (api, sala) = (self.clone(), sala.to_string());
         tokio::spawn(async move {
             while let Some(fala) = falas.recv().await {
