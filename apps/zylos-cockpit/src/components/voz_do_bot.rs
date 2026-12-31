@@ -119,6 +119,7 @@ pub fn VozDoBot(
     let ouvir = StoredValue::new(ouvir);
     let baixar = move |_| {
         let id = escolhida.get_untracked().id;
+        ocupado.set(true);
         erro.set(None);
         spawn_local(async move {
             let url = format!("/api/v1/voz/vozes/{id}/baixar");
@@ -128,6 +129,7 @@ pub fn VozDoBot(
                     let _ = erro.try_set(Some(e));
                 }
             }
+            let _ = ocupado.try_set(false);
         });
     };
 
@@ -166,7 +168,7 @@ pub fn VozDoBot(
                         {crate::t!("O download falhou: ", "The download failed: ")}{e}
                     </p>
                 })}
-                <button type="button" class="btn btn-sm" on:click=baixar>
+                <button type="button" class="btn btn-sm" disabled=move || ocupado.get() on:click=baixar>
                     {crate::tf!("Baixar ({total})", "Download ({total})")}
                 </button>
             }

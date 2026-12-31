@@ -2,7 +2,7 @@
 //! voz e aberta na hora: nada dela vem na compilação.
 
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::Mutex;
 
 use crate::embeddings_onnx::{garantir_arquivos, pasta_modelos, ArquivoModelo};
 use crate::voz::{falhou, gravar, ErroVoz};
@@ -90,27 +90,26 @@ fn arquivo_do_tgz(tgz: &[u8], caminho: &str) -> Result<Vec<u8>, String> {
     Err(format!("{caminho} não veio no pacote do ONNX Runtime"))
 }
 
-/// Abre a biblioteca, uma vez por processo.
+/// Abre a biblioteca, uma vez por processo. Se não abrir, a próxima fala tenta de novo.
 pub fn ligar(pasta: &Path) -> Result<(), ErroVoz> {
-    static LIGADA: OnceLock<Result<(), ErroVoz>> = OnceLock::new();
+    static LIGADA: Mutex<bool> = Mutex::new(false);
     let p = PACOTE.ok_or_else(|| ErroVoz::Falta(SEM_PACOTE.into()))?;
     if !presente(pasta) {
         return Err(super::nao_baixada());
     }
-    LIGADA
-        .get_or_init(|| {
-            let biblioteca = pasta.join(p.biblioteca);
-            // O `loudkit` só acha a biblioteca por esta variável.
-            if std::env::var_os("ORT_DYLIB_PATH").is_none() {
-                std::env::set_var("ORT_DYLIB_PATH", &biblioteca);
-            }
-            // As versões oficiais mandam dados de uso para a Microsoft no Windows.
-            let _ = ort::init_from(&biblioteca)
-                .map_err(falhou)?
-                .with_name("zylos")
-                .with_telemetry(false)
-                .commit();
-            Ok(())
-        })
-        .clone()
+    let mut ligada = LIGADA.lock().unwrap_or_else(|e| e.into_inner());
+    if *ligada {
+        return Ok(());
+    }
+    let biblioteca = pasta.join(p.biblioteca);
+    // As versões oficiais mandam dados de uso para a Microsoft no Windows.
+    let _ = ort::init_from(&biblioteca)
+        .map_err(falhou)?
+        .with_name("zylos")
+        .with_telemetry(false)
+        .commit();
+    // O `loudkit` só acha a biblioteca por esta variável.
+    std::env::set_var("ORT_DYLIB_PATH", &biblioteca);
+    *ligada = true;
+    Ok(())
 }

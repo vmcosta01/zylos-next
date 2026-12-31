@@ -1,6 +1,6 @@
 //! As sete vozes atrás de uma porta só: o que baixar, o que já está pronto e quem fala.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use zylos_contrato::voz::{Programa, Timbre};
 
@@ -51,11 +51,11 @@ pub fn megabytes_no_disco(programa: Programa, ambiente: &dyn Fn(&str) -> Option<
         return 0;
     };
     let pasta = pasta(programa, ambiente);
-    let tamanho = |p: PathBuf| std::fs::metadata(p).ok().map(|m| m.len());
+    let tamanho = |p: &Path| std::fs::metadata(p).ok().map(|m| m.len());
     let bytes: u64 = arquivos
         .iter()
         .map(|a| pasta.join(a.nome))
-        .filter_map(|p| tamanho(p.clone()).or_else(|| tamanho(p.with_extension("parcial"))))
+        .filter_map(|p| tamanho(&p).or_else(|| tamanho(&p.with_extension("parcial"))))
         .sum();
     (bytes / 1_000_000) as u32
 }
