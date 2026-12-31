@@ -1,0 +1,44 @@
+# Apresentações .pptx, sem o PowerPoint: cria, abre (.pptx e .ppt) e desenha cada slide (F94.4 e
+# F94.5). Quem faz é o DeckCraft, da storytold (MIT ou Apache-2.0), em versão fixa e dentro do
+# sandbox, sem rede nem pastas. Fora do workspace: `cargo xtask plugins` compila.
+[package]
+name = "zylos-plugin-craft-slides"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+base64 = "0.22"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+deckcraft-engine = { git = "https://github.com/storytold/deckcraft", rev = "b1698c3d52333bfc46c68ee3eb83fed05958e50c" }
+deckcraft-fonts = { git = "https://github.com/storytold/deckcraft", rev = "b1698c3d52333bfc46c68ee3eb83fed05958e50c" }
+deckcraft-model = { git = "https://github.com/storytold/deckcraft", rev = "b1698c3d52333bfc46c68ee3eb83fed05958e50c" }
+deckcraft-render = { git = "https://github.com/storytold/deckcraft", rev = "b1698c3d52333bfc46c68ee3eb83fed05958e50c" }
+deckcraft-text = { git = "https://github.com/storytold/deckcraft", rev = "b1698c3d52333bfc46c68ee3eb83fed05958e50c" }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wit-bindgen = "0.57"
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true
+codegen-units = 1
+panic = "abort"
+
+[workspace]
+
+[patch.crates-io]
+# No sandbox não há navegador: ver sem-navegador/.
+getrandom = { path = "../sem-navegador/getrandom" }
+js-sys = { path = "../sem-navegador/js-sys" }
+sys-locale = { path = "../sem-navegador/sys-locale" }
+wasm-bindgen = { path = "../sem-navegador/wasm-bindgen" }
+web-time = { path = "../sem-navegador/web-time" }
+# A versão que o DeckCraft usa (a da storytold, com os consertos deles).
+krilla = { git = "https://github.com/storytold/craft-libs", rev = "c7f3ca30aba60683533097983e3a3a18eace6348" }

@@ -151,6 +151,7 @@ pub mod reactions_api;
 mod recuperacao_fonte;
 pub mod recursos;
 pub mod recursos_api;
+pub mod regras_api;
 pub mod relay_api;
 pub mod remote_input;
 pub mod resumo_manha;
@@ -191,6 +192,7 @@ pub mod trajetorias_api;
 pub mod tus_api;
 pub mod vinculos;
 pub mod visitante_api;
+pub mod voz_api;
 pub mod webrtc_relay;
 
 use axum::{routing::get, Router};

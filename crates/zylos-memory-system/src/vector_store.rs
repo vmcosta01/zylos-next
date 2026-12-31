@@ -117,11 +117,13 @@ impl SearchParams {
         }
     }
 
+    #[cfg(test)]
     pub fn with_min_score(mut self, score: f64) -> Self {
         self.min_score = Some(score);
         self
     }
 
+    #[cfg(test)]
     pub fn with_metadata_filter(mut self, filter: HashMap<String, String>) -> Self {
         self.metadata_filter = Some(filter);
         self

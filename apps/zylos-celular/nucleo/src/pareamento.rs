@@ -700,6 +700,44 @@ pub async fn desparear(v: &Vinculo) -> Result<(), ErroNucleo> {
     )))
 }
 
+/// Sessão da tela do PC (95.1): `modo` é `ver` ou `mexer`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TelaAberta {
+    pub sessao: String,
+    pub modo: String,
+    pub segundos: u64,
+}
+
+/// `POST /api/v1/celular/tela/abrir`. A recusa traz a frase do PC.
+pub async fn abrir_tela(v: &Vinculo, modo: &str) -> Result<TelaAberta, ErroNucleo> {
+    let (cliente, base) = v.alcancar().await?;
+    let resp = cliente
+        .post(format!("{base}/api/v1/celular/tela/abrir"))
+        .bearer_auth(&v.token)
+        .json(&serde_json::json!({ "modo": modo }))
+        .timeout(PRAZO)
+        .send()
+        .await
+        .map_err(tls::traduzir)?;
+    if resp.status().is_success() {
+        return resp.json().await.map_err(tls::traduzir);
+    }
+    Err(recusa(resp).await)
+}
+
+/// O erro de uma resposta recusada, com a frase do PC quando ele mandou uma.
+pub(crate) async fn recusa(resp: reqwest::Response) -> ErroNucleo {
+    let status = resp.status().as_u16();
+    if status == 401 {
+        return ErroNucleo::Desconectado;
+    }
+    let corpo: serde_json::Value = resp.json().await.unwrap_or_default();
+    ErroNucleo::Recusado(match corpo["error"].as_str() {
+        Some(frase) => frase.into(),
+        None => format!("o PC recusou (status {status})"),
+    })
+}
+
 /// `POST /api/v1/celular/eu/travar`.
 pub async fn travar_aprovacoes(v: &Vinculo) -> Result<(), ErroNucleo> {
     let (cliente, base) = v.alcancar().await?;

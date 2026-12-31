@@ -217,3 +217,14 @@ arquivo apontado por `ZYLOS_SWARM_DB` antes de qualquer tentativa.
 Não existem ainda: playbook pai em `playbooks/`, workflow SOAR correspondente e
 `docs/soar/runbooks/*.runbook.yaml` para este crate. Quando forem criados, linque-os aqui
 e atualize o índice de runbooks.
+
+## Complemento de 2026-12-30: tarefa travada pela que falhou (96.8)
+
+Quando uma tarefa falha ou é cancelada, todas as que dependem dela param, com o motivo "parada: depende de", o nome da tarefa e o que houve com ela.
+
+1. Leia o motivo e abra a tarefa citada.
+2. Conserte a causa e mande tentar de novo **essa** tarefa. As dependentes voltam para a fila sozinhas.
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 96.8 | Tarefa que falha avisa as que dependem dela | `crates/zylos-swarm-orchestrator/src/lib.rs` |

@@ -154,6 +154,7 @@ impl ChannelRegistry {
     }
 
     /// List all registered platform IDs.
+    #[cfg(test)]
     pub fn list_platforms(&self) -> Vec<&str> {
         self.adapters.keys().map(|k| k.as_str()).collect()
     }

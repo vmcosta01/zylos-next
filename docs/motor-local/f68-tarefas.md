@@ -74,9 +74,67 @@ A medição da 68.2 com a GPU só roda com essa proteção ligada.
 - Roteador do Qwen4: softmax sobre os 256, top-8 e renormalização por max(soma, 2^-14); não é sigmoid (loopy `qwen4_cpu_ref.rs`, qvac-grid `topk_softmax`).
 - GDN: a cabeça V h usa a cabeça K h%16 no GGUF, mas h/2 nos safetensors originais (o conversor reordena). Nosso formato grava o layout de origem, com teste que falha se trocar.
 - Gabarito de paridade: itsthecsguy/loopy (MIT/Apache), spec + referência em CPU (eles não chegaram à paridade). Começar por kernel com GGUF mini-sintético; prompts > 2051 tokens para exercitar o indexador da QSA.
-- Hash da tabela de n-gramas: resto com sinal (i64), EOS reinicia o n-grama, histórico atualizado depois da busca.
+- Hash da tabela de n-gramas: resto **sem sinal** (como llama.cpp, loopy e Seppia; o gabarito ainda tem com sinal como padrão; conferir com o GGUF real na Fase 3), EOS reinicia o n-grama, histórico atualizado depois da busca.
 - GPU (chonk.cpp, MIT): pré-busca dos experts da camada j+1 guiada pelo roteador, cache LRU de dois bancos, expert compartilhado calculado enquanto os faltantes chegam.
 - CPU/SSD (dynamic-engram-engine, Apache): fixar na RAM os 144-152 experts mais usados, frios lidos do NVMe em blocos alinhados, peneira 1-bit do lm_head, threads passivas.
 - Especulação: liga/desliga automático (loopy); a verificação nunca mexe no estado vivo, grava só o aceito (qvac).
 - Quantização: bits por expert com teto de tamanho para caber mais vagas na VRAM (só a técnica); fusão de adaptadores TSV-M sem tocar roteador nem experts.
 
+
+## Ajustes aprovados em 24/12 (estudo de um motor fechado de terceiros; ideias de fonte aberta)
+
+O Victor aprovou em 24/12 medir a segunda pergunta da mesma conversa e levar estes ajustes aos itens
+já aprovados (o programa estudado foi deixado de lado; nada dele entra no código):
+
+| Item | Ajuste |
+| --- | --- |
+| 68.9 memória da conversa | Foto do estado por resposta, guardar as 3 últimas; restaurar só se conversa, modelo, contexto, formato e modelo de conversa forem os mesmos, senão reler. Não gravar com menos de 4 GB livres. A foto contém a conversa: fica na pasta de dados, some junto com a conversa e nunca é criada para conversa que não pode ser guardada. |
+| 68.9 | Aquecer enquanto a pessoa digita: pedido de 1 token fora da conversa, cancelado quando ela envia. |
+| 68.10 proteção da placa | Dizer por que parou: sem sinal do motor por 15 s e menos de 300 MB livres, mostrar "parado por falta de memória" e como sair; o aviso só some com 64 MB de folga. |
+| 68.13 pensar menos | Teto de raciocínio pelo espaço que resta: no máximo 75% do contexto, reservando até 512 tokens para a resposta. |
+| Fase 3 (motor próprio) | Texto de fora nunca vira comando: marcas como `<\|im_end\|>` dentro de páginas são lidas como texto comum, com a mesma separação texto/comando que o llama.cpp faz ao montar a entrada; com teste. |
+
+Medição: subcomando `segunda-pergunta` da bancada (cenários A a D: 2ª pergunta com e sem o raciocínio
+anterior, duas conversas alternando, salvar/reiniciar/restaurar), 8 mil e 16 mil tokens, `--cache-ram 0`
+primeiro, RAM acompanhada. Se a 2ª pergunta reler tudo, isso passa à frente do 81.7.
+Cenário E (pedido do Victor em 24/12: o zylos tem vários agentes usando o mesmo motor): 2 e 4 agentes
+pedindo ao mesmo tempo (`-np 2` e `-np 4`), primeira e segunda pergunta de cada um; mede espera de
+cada um, vazão somada e RAM. O desenho do motor próprio (Fase 3) precisa atender vários pedidos ao
+mesmo tempo, com o estado de cada conversa separado.
+
+
+## Ideias do Seppia aprovadas em 25/12 (card do Victor, 04:31Z)
+
+Estudo: /mnt/project-files/seppia (fora do repositório). Licença do Seppia é BUSL-1.1: só ideias, nenhum código.
+Os números são do Seppia e servem só como ponto de partida; cada um será medido no PC.
+
+| Onde | Ajuste | Por quê |
+| --- | --- | --- |
+| 68.13 (pensar menos) — **novo** | **Cortar o raciocínio em círculos.** Se os últimos 32 tokens do pensamento repetem um trecho igual dos 2.048 anteriores, encerrar o pensamento com uma frase curta e pedir a resposta. Corta na hora se a repetição é colada; se é espaçada, só na terceira ocorrência. | O plano já tem teto de raciocínio por espaço, mas ele só age no fim: um modelo em círculos gasta tudo até lá. O zylos hoje percebe ferramenta repetida, não pensamento repetido. **Aceite:** um pensamento repetido de propósito é cortado, e 20 raciocínios normais, com listas e citações de lei, não são. |
+| Fase 3 (motor próprio), cenário de vários agentes — **novo** | **Dividir o tempo, não os pedidos.** Cada bloco de leitura de um agente dá aos que estão escrevendo o mesmo tempo de escrita, até 250 ms por vez. Uma leitura com menos da metade do tamanho passa à frente, no máximo 2 vezes, para a longa não ficar esperando sempre. | Responde ao pedido de medir vários agentes: sem isso, um agente que lê 16 mil tokens congela os outros. Os 250 ms são da placa deles; no PC, blocos levam segundos e o valor precisa ser medido. |
+| 68.9 (memória da conversa) | **Fotos também no meio da leitura.** Além da foto por resposta, já aprovada, guardar algumas durante a leitura de textos longos. No Seppia, o espaço mínimo entre fotos é de 4 mil tokens, e aumenta em textos grandes, com poucas vagas para fotos ou quando parte do modelo está fora da placa. | O Qwen4 tem camadas que não sabem voltar atrás: sem foto, mudar o fim de um texto longo obriga a reler tudo. O documento deles estima de 63 a 71 MiB por foto, então o número precisa de teto. |
+| 68.5 (quem fica na placa) | Acrescentar uma **terceira regra** à comparação: o especialista só vai para a placa no segundo uso recente; no primeiro, o processador faz a conta. | Evita gastar a ligação com a placa em especialista usado uma vez só. As outras duas (preencher e não trocar; trocar pelo uso recente) vieram do Soup e do Betelgeuse. |
+| 68.5 e 81.4 (planejador) | **Medir a máquina ao ligar:** velocidade da ligação com a placa, da RAM e do processador, e calcular a partir de quantos tokens compensa mandar o especialista para a placa. O Seppia limita o resultado entre 32 e 2.048 e usa 64 quando falta medição ou quando a RAM é lenta demais perto da ligação com a placa. Contar "RAM presa" como orçamento separado da RAM comum. | O plano já prevê escolher entre copiar e calcular. Isto troca um número fixo por um medido em cada computador. |
+
+Teste aprovado junto: menos núcleos no llama.cpp (-t 4, 5 e 6 contra -t 8; -tb só para a leitura), mediana de 3 rodadas; adotar só com ganho de 10% ou mais.
+
+## Regras para o 68.9 vindas do estudo do 3FS (26/12)
+
+Estudo fora do repositório (pasta 3fs dos arquivos do projeto). Só ideias.
+
+1. **Conferir antes de usar:** soma de conferência por bloco do estado salvo; se não bater, o motor relê o texto da conversa (a memória é descartável: usar estragada custa resposta errada).
+2. **Primeiro os dados, depois o índice:** gravar o bloco num lugar novo, forçar para o SSD e só então registrar no índice; a versão antiga vale até lá.
+3. **Separar o que cresce do que muda:** atenção (10 camadas, cresce, blocos de 128 tokens com nome tirado do texto anterior) separada do estado das 30 camadas recorrentes (vale só no ponto salvo). Fica por último: só vale se a medição mostrar que regravar tudo (731 MB em 25/12) atrapalha.
+4. **Descartar com critério:** sai primeiro o mais antigo sem uso; em empate, o fim da conversa antes do começo; quem está lendo segura o bloco; teto de espaço; conversa apagada some do SSD na hora.
+
+Prova: derrubar o programa em pontos aleatórios durante gravação, leitura e limpeza, muitas vezes; toda conversa que voltar passa na conferência, as outras são relidas.
+
+## Notas do estudo do LittleBit (outra frente, 28/12; só ideias, código de uso não comercial)
+
+- 68.3: mais um sinal a favor de girar os pesos antes de comprimir; em 1 bit, girar ao acaso já dá a maior parte
+  do ganho.
+- 81.6: antes de investir em 2 bits, medir nos pesos reais se poucas direções concentram a informação dos
+  especialistas, cada um sozinho e os 256 juntos por camada. É conta só na CPU, sobre os arquivos do Qwen4 original.
+  Fica para quando o PC voltar a ficar livre para testes.
+- Se houver esse padrão, comparar no mesmo tamanho: 3 bits com rotação, 2 bits com rotação e 2 a 3 bits com base
+  dividida (ideia do BitsMoE, arXiv 2606.00079). A base dividida custaria cerca de 1 GB sempre na memória.

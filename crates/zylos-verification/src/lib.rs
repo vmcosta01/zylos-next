@@ -14,7 +14,6 @@ pub mod confronto;
 pub mod finding_validator;
 pub mod goal_contract;
 pub mod ground;
-pub mod ground_adapter;
 pub mod guardrail;
 pub mod judge;
 pub mod proof;

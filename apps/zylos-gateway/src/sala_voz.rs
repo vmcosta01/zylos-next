@@ -6,12 +6,16 @@
 //! falas como dado. A resposta curta vira áudio numa API de voz no formato OpenAI
 //! (`POST {ZYLOS_FALA_URL}/audio/speech`, com `_MODELO` padrão `tts-1`, `_VOZ` padrão
 //! `alloy` e `_CHAVE` opcional) e vai a todos na chamada como `{"tipo":"agente_fala",
-//! "texto", "audio" (base64), "formato":"mp3", "ms"}`. Sem a API de voz, vai só o texto.
+//! "texto", "audio" (base64), "formato":"mp3"|"wav", "ms"}`. Sem `ZYLOS_FALA_URL`, quem fala é
+//! a voz do próprio zylos ([`zylos_rag::voz`]), se ela foi baixada; sem nenhuma, vai só o texto.
 //! Uma resposta por vez em cada sala.
 
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use zylos_rag::voz::{self, ErroVoz, Voz};
 
 /// Maior áudio aceito da API de voz.
 pub const MAX_AUDIO: usize = 2 * 1024 * 1024;
@@ -20,10 +24,76 @@ pub const PRAZO_FALA: Duration = Duration::from_secs(20);
 /// Prazo do modelo que responde.
 pub const PRAZO_RESPOSTA: Duration = Duration::from_secs(30);
 
-/// Transforma texto em áudio (mp3).
+/// Transforma texto em áudio (mp3 ou wav). É aqui que se troca a voz.
 #[async_trait]
 pub trait Falador: Send + Sync {
     async fn falar(&self, texto: &str) -> Result<Vec<u8>, String>;
+}
+
+/// O falador da sala: a API de `ZYLOS_FALA_URL`, senão a voz do zylos, se baixada.
+pub fn falador_da_sala() -> Option<Arc<dyn Falador>> {
+    match ConfigFala::do_ambiente() {
+        Some(c) => Some(Arc::new(FaladorHttp::new(c))),
+        None => voz_do_zylos(),
+    }
+}
+
+/// O falador do painel, que lê as respostas dos bots: elas não saem desta máquina, então a API
+/// de `ZYLOS_FALA_URL` só serve se for local.
+pub fn falador_do_painel() -> Option<Arc<dyn Falador>> {
+    match ConfigFala::do_ambiente().filter(ConfigFala::desta_maquina) {
+        Some(c) => Some(Arc::new(FaladorHttp::new(c))),
+        None => voz_do_zylos(),
+    }
+}
+
+/// `wav` ou `mp3`, pelo começo do arquivo.
+pub fn formato(audio: &[u8]) -> &'static str {
+    if audio.starts_with(b"RIFF") {
+        "wav"
+    } else {
+        "mp3"
+    }
+}
+
+fn voz_do_zylos() -> Option<Arc<dyn Falador>> {
+    let ambiente = |n: &str| std::env::var(n).ok();
+    let pasta = voz::pasta(&ambiente);
+    voz::presente(&pasta).then(|| {
+        Arc::new(FaladorLocal {
+            pasta,
+            programa: voz::programa_espeak(&ambiente),
+        }) as Arc<dyn Falador>
+    })
+}
+
+/// A voz do zylos, sem rede.
+struct FaladorLocal {
+    pasta: PathBuf,
+    programa: PathBuf,
+}
+
+/// Carregada na primeira fala e guardada (uns 200 MB). A trava também põe as falas em fila:
+/// cada uma já usa metade dos núcleos.
+static VOZ: Mutex<Option<Voz>> = Mutex::new(None);
+
+#[async_trait]
+impl Falador for FaladorLocal {
+    async fn falar(&self, texto: &str) -> Result<Vec<u8>, String> {
+        let (pasta, programa) = (self.pasta.clone(), self.programa.clone());
+        let texto = texto.to_string();
+        tokio::task::spawn_blocking(move || {
+            let mut guardada = VOZ.lock().unwrap_or_else(|e| e.into_inner());
+            let voz = match guardada.take() {
+                Some(v) => v,
+                None => Voz::carregar(&pasta, programa)?,
+            };
+            guardada.insert(voz).falar(&texto)
+        })
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e: ErroVoz| e.to_string())
+    }
 }
 
 /// Onde fica a API de voz.
@@ -37,6 +107,17 @@ pub struct ConfigFala {
 }
 
 impl ConfigFala {
+    fn desta_maquina(&self) -> bool {
+        reqwest::Url::parse(&self.url).is_ok_and(|u| match u.host_str() {
+            Some("localhost") => true,
+            Some(h) => h
+                .trim_matches(['[', ']'])
+                .parse::<std::net::IpAddr>()
+                .is_ok_and(|ip| ip.is_loopback()),
+            None => false,
+        })
+    }
+
     /// `ZYLOS_FALA_URL` liga; o resto é opcional.
     pub fn do_ambiente() -> Option<Self> {
         Self::de_valores(|n| std::env::var(n).ok())
@@ -168,5 +249,26 @@ mod tests {
         assert_eq!(c.voz, "nova");
         assert_eq!(c.modelo, "tts-1");
         assert_eq!(c.chave, None);
+    }
+
+    #[test]
+    fn painel_so_usa_api_desta_maquina() {
+        for (url, local) in [
+            ("http://127.0.0.1:4011/v1", true),
+            ("http://localhost:4011/v1", true),
+            ("http://[::1]:4011/v1", true),
+            ("https://api.exemplo.com/v1", false),
+            ("http://127.0.0.1.exemplo.com/v1", false),
+            ("http://192.168.0.9/v1", false),
+        ] {
+            let c = ConfigFala::de_valores(|n| (n == "ZYLOS_FALA_URL").then(|| url.into()));
+            assert_eq!(c.unwrap().desta_maquina(), local, "{url}");
+        }
+    }
+
+    #[test]
+    fn formato_pelo_comeco_do_arquivo() {
+        assert_eq!(formato(b"RIFF....WAVE"), "wav");
+        assert_eq!(formato(b"ID3"), "mp3");
     }
 }

@@ -2629,9 +2629,8 @@ for linha in sys.stdin:
     enviar({"jsonrpc": "2.0", "id": i, "result": r})
 "#;
 
-    /// O perguntador é um só para o processo: quem o define, ou roda uma ferramenta mudada (que
-    /// pergunta por ele), espera a vez, senão a pergunta de um teste cai no perguntador do outro.
-    static VEZ_DO_PERGUNTADOR: Mutex<()> = Mutex::const_new(());
+    /// O perguntador é um só no processo: os testes que passam por ele correm um de cada vez.
+    static VEZ_DO_PERGUNTADOR: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
     struct PerguntadorTeste {
         resposta: RespostaElicitacao,
@@ -2669,8 +2668,8 @@ for linha in sys.stdin:
     /// seguem. Depois do sim, a versão nova vira a aceita.
     #[tokio::test]
     async fn ferramenta_mudada_para_ate_o_sim() {
-        let Some(py) = python() else { return };
         let _vez = VEZ_DO_PERGUNTADOR.lock().await;
+        let Some(py) = python() else { return };
         let d = tempfile::tempdir().unwrap();
         let (script, texto) = (d.path().join("muda.py"), d.path().join("descricao.txt"));
         std::fs::write(&script, SERVIDOR_QUE_MUDA_PY).unwrap();
@@ -2744,11 +2743,11 @@ for linha in sys.stdin:
     /// e a resposta volta ao servidor. Resposta fora do esquema vira `cancel`.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn pergunta_do_servidor_chega_a_pessoa() {
+        let _vez = VEZ_DO_PERGUNTADOR.lock().await;
         let Some(py) = python() else {
             eprintln!("sem python: teste pulado");
             return;
         };
-        let _vez = VEZ_DO_PERGUNTADOR.lock().await;
         let d = tempfile::tempdir().unwrap();
         let script = d.path().join("perg.py");
         std::fs::write(&script, SERVIDOR_PERGUNTA_PY).unwrap();

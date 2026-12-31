@@ -582,12 +582,7 @@ impl SalasApi {
 
     fn falador(&self) -> Option<&Arc<dyn crate::sala_voz::Falador>> {
         self.falador
-            .get_or_init(|| {
-                crate::sala_voz::ConfigFala::do_ambiente().map(|c| {
-                    Arc::new(crate::sala_voz::FaladorHttp::new(c))
-                        as Arc<dyn crate::sala_voz::Falador>
-                })
-            })
+            .get_or_init(crate::sala_voz::falador_da_sala)
             .as_ref()
     }
 
@@ -653,10 +648,7 @@ impl SalasApi {
                 };
             let audio = match &falador {
                 Some(f) => match f.falar(&texto_resposta).await {
-                    Ok(a) => Some(base64::Engine::encode(
-                        &base64::engine::general_purpose::STANDARD,
-                        a,
-                    )),
+                    Ok(a) => Some(a),
                     Err(e) => {
                         tracing::warn!("sala: a voz do agente falhou: {e}");
                         None
@@ -689,8 +681,11 @@ impl SalasApi {
                     "tipo": "agente_fala",
                     "nome": crate::sala_voz::nome_do_agente(),
                     "texto": texto_resposta,
-                    "audio": audio,
-                    "formato": "mp3",
+                    "audio": audio.as_ref().map(|a| base64::Engine::encode(
+                        &base64::engine::general_purpose::STANDARD,
+                        a,
+                    )),
+                    "formato": audio.as_deref().map_or("mp3", crate::sala_voz::formato),
                     "ms": ms,
                 })),
             );

@@ -22,6 +22,7 @@ pub struct NoIndice(Arc<Indice>);
 
 impl NoIndice {
     /// Todas as fontes juntas: a linha de base que o cérebro precisa vencer.
+    // peça solta: régua de medição, usada pelos testes e pelo exemplo segundo_cerebro
     pub async fn tudo(emb: Arc<dyn Embeddings>, fontes: &[Fonte]) -> Result<Self, String> {
         Self::com(emb, fontes.iter()).await
     }
@@ -73,6 +74,7 @@ pub struct Memoria {
 }
 
 impl Memoria {
+    // peça solta: régua de medição, usada pelos testes e pelo exemplo segundo_cerebro
     pub async fn nova(emb: Arc<dyn Embeddings>, fontes: &[Fonte]) -> Result<Self, String> {
         let pasta = tempfile::tempdir().map_err(|e| e.to_string())?;
         let mut memoria = Self {
@@ -106,6 +108,7 @@ impl Memoria {
 
     /// Troca os ids de lembrança citados em `texto` pelo id da fonte. Os ids mudam a cada
     /// montagem; os das fontes, não.
+    // peça solta: régua de medição, usada pelos testes e pelo exemplo segundo_cerebro
     pub fn com_fontes(&self, texto: &str) -> String {
         self.fonte_de
             .iter()

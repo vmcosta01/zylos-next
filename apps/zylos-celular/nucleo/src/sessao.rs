@@ -16,7 +16,7 @@ use crate::canal::{manter_canal, Executor};
 use crate::cofre::{self, Cofre};
 use crate::espera::Espera;
 use crate::notificar::{vigiar, Avisador};
-use crate::pareamento::{self, Convite, EstadoSituacao, ForaDoPc, Situacao, Vinculo};
+use crate::pareamento::{self, Convite, EstadoSituacao, ForaDoPc, Situacao, TelaAberta, Vinculo};
 use crate::pin::{Conferencia, Liberacao, Pin};
 use crate::proxy::{self, EstadoProxy, Proxy};
 use crate::travas::{Proibido, Travas};
@@ -573,6 +573,40 @@ impl Celular {
         })
     }
 
+    /// Abre a tela do PC. Só com PIN ou biometria liberados; a liberação vale uma vez.
+    pub async fn tela_abrir(self: &Arc<Self>, modo: &str) -> Result<TelaAberta, ErroNucleo> {
+        if modo != "ver" && modo != "mexer" {
+            return Err(ErroNucleo::Recusado(format!("modo desconhecido: {modo}")));
+        }
+        let v = self.liberado()?;
+        pareamento::abrir_tela(&v, modo).await
+    }
+
+    /// Baixa um arquivo da pasta liberada no PC para `destino`, na pasta privada do app. Cada
+    /// arquivo gasta uma liberação do PIN ou da biometria.
+    pub async fn arquivo_baixar(
+        self: &Arc<Self>,
+        arquivo: &str,
+        destino: &std::path::Path,
+        andou: impl Fn(u64, u64),
+    ) -> Result<(), ErroNucleo> {
+        let v = self.liberado()?;
+        crate::arquivos::baixar(&v, arquivo, destino, andou).await
+    }
+
+    /// O vínculo, se o PIN ou a biometria acabou de liberar; a liberação vale uma vez.
+    fn liberado(&self) -> Result<Arc<Vinculo>, ErroNucleo> {
+        let Some(v) = self.vinculo() else {
+            return Err(ErroNucleo::Recusado("pareie o celular primeiro".into()));
+        };
+        if !self.liberacao.consumir() {
+            return Err(ErroNucleo::Recusado(
+                "confirme com o PIN ou a digital".into(),
+            ));
+        }
+        Ok(v)
+    }
+
     /// A casca já passou pela biometria do Android. Ela não contorna um PIN travado.
     pub fn biometria_certa(&self) -> Result<bool, ErroNucleo> {
         let pin = Pin::novo(self.cofre.as_ref());
@@ -757,6 +791,43 @@ mod testes {
         })
     }
 
+    /// Manda `0123456789` caindo no meio na primeira vez; depois só o que falta.
+    async fn baixar_aos_pedacos(
+        axum::extract::Query(q): axum::extract::Query<std::collections::HashMap<String, String>>,
+        h: axum::http::HeaderMap,
+    ) -> axum::response::Response {
+        let r = axum::response::Response::builder().header("etag", "\"v1\"");
+        let feito = if q["arquivo"] != "a/b ç.txt" {
+            r.status(404).body(axum::body::Body::from(
+                r#"{"error":"não achei isso no PC"}"#,
+            ))
+        } else if h.get("range").is_none() {
+            let comeco = async { Ok(bytes::Bytes::from_static(b"0123")) };
+            let queda = async {
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                Err(std::io::Error::other("caiu"))
+            };
+            let partes = futures_util::StreamExt::chain(
+                futures_util::stream::once(comeco),
+                futures_util::stream::once(queda),
+            );
+            r.header("content-length", "10")
+                .body(axum::body::Body::from_stream(partes))
+        } else {
+            assert_eq!(
+                (&h["range"], &h["if-range"]),
+                (
+                    &axum::http::HeaderValue::from_static("bytes=4-"),
+                    &axum::http::HeaderValue::from_static("\"v1\"")
+                )
+            );
+            r.status(206)
+                .header("content-range", "bytes 4-9/10")
+                .body(axum::body::Body::from("456789"))
+        };
+        feito.unwrap()
+    }
+
     async fn pc(eu_atual: Eu) -> (SocketAddr, String) {
         let ler = Arc::clone(&eu_atual);
         let travar = Arc::clone(&eu_atual);
@@ -791,7 +862,20 @@ mod testes {
                     }
                     Json(json!({}))
                 }),
-            );
+            )
+            .route(
+                "/api/v1/celular/tela/abrir",
+                post(|Json(c): Json<Value>| async move {
+                    if c["modo"] == "mexer" {
+                        let erro = json!({ "erro": "permissao", "error": "mude no PC" });
+                        return Err((StatusCode::FORBIDDEN, Json(erro)));
+                    }
+                    Ok(Json(
+                        json!({ "sessao": "s1", "modo": "ver", "segundos": 900 }),
+                    ))
+                }),
+            )
+            .route("/api/v1/celular/arquivos/baixar", get(baixar_aos_pedacos));
         pc_tls(app).await
     }
 
@@ -1047,5 +1131,52 @@ mod testes {
         c.rascunho_guardar(&"é".repeat(MAX_RASCUNHO + 1));
         assert_eq!(c.rascunho_pegar().unwrap().chars().count(), MAX_RASCUNHO);
         assert_eq!(c.rascunho_pegar(), None);
+    }
+
+    #[tokio::test]
+    async fn tela_do_pc_pede_o_pin_a_cada_abertura() {
+        let eu_pc: Eu = Arc::new(Mutex::new(Some(eu("ativo", false))));
+        let (c, _) = abrir(guardado(&eu_pc).await);
+        c.iniciar().await.unwrap();
+        ate(&c, |e| e.fase == Fase::Pronto).await;
+
+        let sem_pin = c.tela_abrir("ver").await.unwrap_err();
+        assert_eq!(sem_pin.to_string(), "confirme com o PIN ou a digital");
+
+        assert!(c.pin_conferir("294751").unwrap().certo);
+        assert!(c.tela_abrir("tudo").await.is_err(), "modo inventado");
+        assert_eq!(c.tela_abrir("ver").await.unwrap().segundos, 900);
+        assert!(c.tela_abrir("ver").await.is_err(), "o PIN vale uma vez");
+
+        assert!(c.pin_conferir("294751").unwrap().certo);
+        let recusa = c.tela_abrir("mexer").await.unwrap_err();
+        assert_eq!(recusa.to_string(), "mude no PC");
+    }
+
+    #[tokio::test]
+    async fn arquivo_continua_de_onde_a_rede_caiu() {
+        let eu_pc: Eu = Arc::new(Mutex::new(Some(eu("ativo", false))));
+        let (c, _) = abrir(guardado(&eu_pc).await);
+        c.iniciar().await.unwrap();
+        ate(&c, |e| e.fase == Fase::Pronto).await;
+        let pasta = tempfile::tempdir().unwrap();
+        let destino = pasta.path().join("x");
+
+        let sem_pin = c.arquivo_baixar("a/b ç.txt", &destino, |_, _| {}).await;
+        assert!(sem_pin.is_err() && !destino.exists());
+
+        assert!(c.pin_conferir("294751").unwrap().certo);
+        let ultimo = Mutex::new((0, 0));
+        c.arquivo_baixar("a/b ç.txt", &destino, |f, t| {
+            *abrir_trava(&ultimo) = (f, t);
+        })
+        .await
+        .unwrap();
+        assert_eq!(std::fs::read(&destino).unwrap(), b"0123456789");
+        assert_eq!(*abrir_trava(&ultimo), (10, 10));
+
+        assert!(c.pin_conferir("294751").unwrap().certo);
+        let nada = c.arquivo_baixar("z", &destino, |_, _| {}).await;
+        assert_eq!(nada.unwrap_err().to_string(), "não achei isso no PC");
     }
 }

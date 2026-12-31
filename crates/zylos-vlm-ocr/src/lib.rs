@@ -20,9 +20,11 @@ pub use error::{OcrError, OcrResult};
 pub use types::{ElementType, OcrElement, OcrRequest, OcrResponse};
 
 /// Default benchmark target: dots.mocr 3B Elo 1124.7
+#[cfg(test)]
 pub const BENCHMARK_ELO_TARGET: f64 = 1124.7;
 
 /// Minimum acceptable Elo for production use
+#[cfg(test)]
 pub const MIN_PRODUCTION_ELO: f64 = 1100.0;
 
 #[cfg(test)]

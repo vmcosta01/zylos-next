@@ -1,6 +1,6 @@
 //! Estrutura dos autos (F64.4): separa o PDF do processo em peças e classifica as remissões
 //! internas ("fls. 32", "evento 15", "id 12345678"). Só texto por página: quem extrai o texto do
-//! PDF é quem chama (`pdftotext`, OCR...).
+//! PDF é quem chama (leitor de PDF, OCR...).
 //!
 //! - **PJe**: cada página traz no rodapé `Num. <id> - Pág. <n>`; o índice no começo dá título e
 //!   tipo de cada documento. Peça que o índice perdeu é recuperada pelo rodapé.
