@@ -18,8 +18,8 @@ use cudarc::driver::{
 use cudarc::nvrtc::Ptx;
 
 use crate::acelerador::{
-    ContaNaPlaca, EntradaMisturada, ErroPlaca, GdnNaPlaca, HcNaPlaca, MatrizNaPlaca, Meio,
-    PartesGdn, PartesHc, Placa, TIPOS_DA_PLACA,
+    ContaNaPlaca, EntradaMisturada, ErroPlaca, EspecialistasNaPlaca, GdnNaPlaca, HcNaPlaca,
+    MatrizNaPlaca, Meio, PartesGdn, PartesHc, Placa, TIPOS_DA_PLACA,
 };
 use crate::blocos::{MatrizBlocos, TipoBloco};
 
@@ -27,6 +27,7 @@ use crate::blocos::{MatrizBlocos, TipoBloco};
 const PTX: &str = include_str!("../cuda/matvec.ptx");
 const PTX_GDN: &str = include_str!("../cuda/gdn.ptx");
 const PTX_HC: &str = include_str!("../cuda/hc.ptx");
+const PTX_MOE: &str = include_str!("../cuda/moe.ptx");
 
 /// Linhas da matriz por bloco de lançamento (uma warp por linha).
 const LINHAS_POR_BLOCO: u32 = 4;
@@ -57,6 +58,8 @@ pub struct PlacaCuda {
     kernels_gdn: Option<[CudaFunction; 4]>,
     /// hc_escala, hc_normar, hc_baixo e hc_media (cuda/hc.cu).
     kernels_hc: Option<[CudaFunction; 5]>,
+    /// moe_ativar e moe_somar (cuda/moe.cu).
+    kernels_moe: Option<[CudaFunction; 2]>,
     rascunho: Arc<Mutex<Rascunho>>,
 }
 
@@ -123,11 +126,16 @@ impl PlacaCuda {
                 f("hc_somar")?,
             ])
         });
+        let kernels_moe = ctx.load_module(Ptx::from_src(PTX_MOE)).ok().and_then(|m| {
+            let f = |nome: &str| m.load_function(nome).ok();
+            Some([f("moe_ativar")?, f("moe_somar")?])
+        });
         let stream = ctx.default_stream();
         Ok(Self {
             ctx,
             stream,
             kernels,
+            kernels_moe,
             kernels_gdn,
             kernels_hc,
             rascunho: Arc::default(),
@@ -193,6 +201,23 @@ impl PlacaCuda {
         Ok((ms_comum, ms_fixada))
     }
 
+    /// Sobe `m` e devolve a matriz concreta (os especialistas guardam o tipo).
+    fn subir_cuda(&self, m: &MatrizBlocos) -> Result<Arc<MatrizCuda>, ErroPlaca> {
+        let kernel = self
+            .kernel(m.tipo())
+            .ok_or(ErroPlaca::Tipo(m.tipo()))?
+            .clone();
+        let pesos = self.stream.clone_htod(m.dados()).map_err(driver)?;
+        Ok(Arc::new(MatrizCuda {
+            pesos,
+            linhas: m.linhas(),
+            colunas: m.colunas(),
+            kernel,
+            stream: Arc::clone(&self.stream),
+            rascunho: Arc::clone(&self.rascunho),
+        }))
+    }
+
     fn kernel(&self, tipo: TipoBloco) -> Option<&CudaFunction> {
         self.kernels
             .iter()
@@ -202,6 +227,76 @@ impl PlacaCuda {
 }
 
 impl Placa for PlacaCuda {
+    fn subir_especialistas(
+        &self,
+        quantos: usize,
+        partes: &[(usize, [&MatrizBlocos; 3])],
+    ) -> Result<Arc<dyn EspecialistasNaPlaca>, ErroPlaca> {
+        let kernels = self
+            .kernels_moe
+            .clone()
+            .ok_or_else(|| ErroPlaca::Indisponivel("módulo do MoE não carregou".into()))?;
+        let (_, primeiro) = partes
+            .first()
+            .ok_or_else(|| ErroPlaca::Indisponivel("nenhum especialista".into()))?;
+        let dim = primeiro[0].colunas();
+        let interno = primeiro[0].linhas();
+        if primeiro[1].linhas() != interno
+            || primeiro[1].colunas() != dim
+            || primeiro[2].linhas() != dim
+            || primeiro[2].colunas() != interno
+        {
+            return Err(ErroPlaca::Entrada {
+                esperado: dim,
+                recebido: primeiro[1].colunas(),
+            });
+        }
+        let mut mats: Vec<Option<[Arc<MatrizCuda>; 3]>> = vec![None; quantos];
+        let mut bytes = 0usize;
+        for (i, trio) in partes {
+            if *i >= quantos {
+                return Err(ErroPlaca::Indisponivel(format!(
+                    "índice {i} fora de {quantos}"
+                )));
+            }
+            if trio[0].linhas() != interno
+                || trio[0].colunas() != dim
+                || trio[1].linhas() != interno
+                || trio[1].colunas() != dim
+                || trio[2].linhas() != dim
+                || trio[2].colunas() != interno
+            {
+                return Err(ErroPlaca::Entrada {
+                    esperado: dim,
+                    recebido: trio[0].colunas(),
+                });
+            }
+            let porta = self.subir_cuda(trio[0])?;
+            let cima = self.subir_cuda(trio[1])?;
+            let baixo = self.subir_cuda(trio[2])?;
+            bytes += porta.pesos.len() + cima.pesos.len() + baixo.pesos.len();
+            mats[*i] = Some([porta, cima, baixo]);
+        }
+        let stream = Arc::clone(&self.stream);
+        let vivos = Mutex::new(VivosMoe {
+            x: stream.alloc_zeros::<f32>(dim).map_err(driver)?,
+            g: stream.alloc_zeros::<f32>(interno).map_err(driver)?,
+            u: stream.alloc_zeros::<f32>(interno).map_err(driver)?,
+            a: stream.alloc_zeros::<f32>(interno).map_err(driver)?,
+            y: stream.alloc_zeros::<f32>(dim).map_err(driver)?,
+            acc: stream.alloc_zeros::<f32>(dim).map_err(driver)?,
+        });
+        Ok(Arc::new(EspecialistasCuda {
+            mats,
+            bytes,
+            dim,
+            interno,
+            kernels,
+            stream,
+            vivos,
+        }))
+    }
+
     fn nome(&self) -> String {
         let nome = self.ctx.name().unwrap_or_else(|_| "placa NVIDIA".into());
         format!("{nome} (CUDA)")
@@ -216,19 +311,7 @@ impl Placa for PlacaCuda {
     }
 
     fn subir(&self, m: &MatrizBlocos) -> Result<Arc<dyn MatrizNaPlaca>, ErroPlaca> {
-        let kernel = self
-            .kernel(m.tipo())
-            .ok_or(ErroPlaca::Tipo(m.tipo()))?
-            .clone();
-        let pesos = self.stream.clone_htod(m.dados()).map_err(driver)?;
-        Ok(Arc::new(MatrizCuda {
-            pesos,
-            linhas: m.linhas(),
-            colunas: m.colunas(),
-            kernel,
-            stream: Arc::clone(&self.stream),
-            rascunho: Arc::clone(&self.rascunho),
-        }))
+        Ok(self.subir_cuda(m)?)
     }
 
     fn subir_gdn(&self, p: &PartesGdn<'_>) -> Result<Arc<dyn GdnNaPlaca>, ErroPlaca> {
@@ -1060,6 +1143,105 @@ struct MatrizCuda {
     kernel: CudaFunction,
     stream: Arc<CudaStream>,
     rascunho: Arc<Mutex<Rascunho>>,
+}
+
+struct VivosMoe {
+    x: CudaSlice<f32>,
+    g: CudaSlice<f32>,
+    u: CudaSlice<f32>,
+    a: CudaSlice<f32>,
+    y: CudaSlice<f32>,
+    acc: CudaSlice<f32>,
+}
+
+struct EspecialistasCuda {
+    mats: Vec<Option<[Arc<MatrizCuda>; 3]>>,
+    bytes: usize,
+    dim: usize,
+    interno: usize,
+    kernels: [CudaFunction; 2],
+    stream: Arc<CudaStream>,
+    vivos: Mutex<VivosMoe>,
+}
+
+impl EspecialistasCuda {
+    /// `moe_ativar` (a = silu(g)·u) ou `moe_somar` (acc += peso·y), grid
+    /// ceil(n/128), block 128.
+    fn lancar_pequeno(&self, ativar: bool, v: &mut VivosMoe, peso: f32) -> Result<(), ErroPlaca> {
+        let n = if ativar { self.interno } else { self.dim };
+        let n32 = i32::try_from(n).map_err(driver)?;
+        let blocos = u32::try_from(n.div_ceil(128)).map_err(driver)?;
+        let cfg = LaunchConfig {
+            grid_dim: (blocos, 1, 1),
+            block_dim: (128, 1, 1),
+            shared_mem_bytes: 0,
+        };
+        // kernels = [moe_ativar, moe_somar], na ordem carregada em `abrir`.
+        let k = &self.kernels[usize::from(!ativar)];
+        let mut args = self.stream.launch_builder(k);
+        if ativar {
+            args.arg(&v.g);
+            args.arg(&v.u);
+            args.arg(&mut v.a);
+        } else {
+            args.arg(&mut v.acc);
+            args.arg(&v.y);
+            args.arg(&peso);
+        }
+        args.arg(&n32);
+        #[allow(unsafe_code, reason = "lançamento de kernel CUDA")]
+        // SAFETY: assinaturas de moe_ativar(g, u, a, n) e moe_somar(acc, y,
+        // peso, n) em cuda/moe.cu; os buffers têm `n` floats (alocados em
+        // subir_especialistas com interno e dim).
+        unsafe { args.launch(cfg) }.map_err(driver)?;
+        Ok(())
+    }
+}
+
+impl EspecialistasNaPlaca for EspecialistasCuda {
+    fn bytes(&self) -> usize {
+        self.bytes
+    }
+
+    fn tem(&self, i: usize) -> bool {
+        self.mats.get(i).is_some_and(Option::is_some)
+    }
+
+    fn aplicar(&self, x: &[f32], escolhidos: &[(usize, f32)]) -> Result<Vec<f32>, ErroPlaca> {
+        if x.len() != self.dim {
+            return Err(ErroPlaca::Entrada {
+                esperado: self.dim,
+                recebido: x.len(),
+            });
+        }
+        let mut trios = Vec::with_capacity(escolhidos.len());
+        for &(i, peso) in escolhidos {
+            let trio = self.mats.get(i).and_then(Option::as_ref).ok_or_else(|| {
+                ErroPlaca::Indisponivel(format!("especialista {i} fora da placa"))
+            })?;
+            trios.push((trio, peso));
+        }
+        let mut guarda = self
+            .vivos
+            .lock()
+            .map_err(|_| ErroPlaca::Indisponivel("memória do MoE travada".into()))?;
+        let v = &mut *guarda;
+        let st = &self.stream;
+        st.memset_zeros(&mut v.acc).map_err(driver)?;
+        st.memcpy_htod(x, &mut v.x).map_err(driver)?;
+        for (trio, peso) in trios {
+            trio[0].lancar(&v.x.as_view(), &mut v.g.as_view_mut())?;
+            trio[1].lancar(&v.x.as_view(), &mut v.u.as_view_mut())?;
+            self.lancar_pequeno(true, v, 0.0)?;
+            trio[2].lancar(&v.a.as_view(), &mut v.y.as_view_mut())?;
+            self.lancar_pequeno(false, v, peso)?;
+        }
+        let mut saida = vec![0.0f32; self.dim];
+        st.memcpy_dtoh(&v.acc, &mut saida).map_err(driver)?;
+        // A descida para memória comum pode voltar antes de terminar: espera.
+        st.synchronize().map_err(driver)?;
+        Ok(saida)
+    }
 }
 
 impl MatrizCuda {

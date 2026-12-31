@@ -72,6 +72,17 @@ pub trait Placa: Send + Sync {
     fn matmat_juntas(&self, contas: &[ContaNaPlaca<'_>]) -> Result<Vec<Vec<Vec<f32>>>, ErroPlaca> {
         contas.iter().map(|(m, xs)| m.matmat(xs)).collect()
     }
+    /// Sobe `quantos` especialistas, descritos por `partes` (índice e as
+    /// três matrizes: porta, cima e baixo). Devolve `Err` se a placa não
+    /// tem conta para isso.
+    fn subir_especialistas(
+        &self,
+        quantos: usize,
+        partes: &[(usize, [&MatrizBlocos; 3])],
+    ) -> Result<Arc<dyn EspecialistasNaPlaca>, ErroPlaca> {
+        let _ = (quantos, partes);
+        Err(ErroPlaca::Indisponivel("placa sem especialistas".into()))
+    }
     /// Monta na placa uma mistura de entrada das conexões hiper (norma,
     /// projeções down e up já na placa, porta e média). O padrão: não sabe.
     fn subir_hc(&self, _partes: &PartesHc<'_>) -> Result<Arc<dyn HcNaPlaca>, ErroPlaca> {
@@ -99,6 +110,16 @@ pub struct PartesHc<'a> {
     pub norm: &'a [f32],
     /// Projeções na placa: down (`posto + hc` linhas) e up (`hc * dim`).
     pub projecoes: [Arc<dyn MatrizNaPlaca>; 2],
+}
+
+/// Especialistas de uma camada MoE fixos na placa.
+pub trait EspecialistasNaPlaca: Send + Sync {
+    /// Bytes de pesos na placa.
+    fn bytes(&self) -> usize;
+    /// Se o especialista `i` está na placa.
+    fn tem(&self, i: usize) -> bool;
+    /// Σ peso·especialista_i(x) dos escolhidos, numa ida e volta, na ordem dada.
+    fn aplicar(&self, x: &[f32], escolhidos: &[(usize, f32)]) -> Result<Vec<f32>, ErroPlaca>;
 }
 
 /// Mistura de entrada das conexões hiper na placa. Não guarda estado entre
@@ -291,7 +312,20 @@ struct Registro {
     gdns: std::collections::HashMap<u64, Arc<dyn GdnNaPlaca>>,
     /// Misturas das conexões hiper na placa, pela identidade da projeção down.
     hcs: std::collections::HashMap<u64, Arc<dyn HcNaPlaca>>,
+    /// Peças de especialistas fixas na placa, por camada.
+    especialistas: Vec<Arc<dyn EspecialistasNaPlaca>>,
     ocupacao: Ocupacao,
+}
+
+impl Registro {
+    /// Bytes que ainda podem subir. A memória livre de verdade também conta:
+    /// o driver gasta mais do que os bytes somados em `restante`, e outro
+    /// programa pode ter ocupado a placa depois da instalação.
+    fn espaco_livre(&self) -> usize {
+        let livre = self.placa.memoria().map_or(0, |(livre, _)| livre);
+        self.restante
+            .min(livre.saturating_sub(self.plano.folga_bytes))
+    }
 }
 
 static REGISTRO: std::sync::RwLock<Option<Registro>> = std::sync::RwLock::new(None);
@@ -321,9 +355,58 @@ pub fn instalar(placa: Arc<dyn Placa>, plano: Plano) -> Result<(), ErroPlaca> {
         matrizes: std::collections::HashMap::new(),
         gdns: std::collections::HashMap::new(),
         hcs: std::collections::HashMap::new(),
+        especialistas: Vec::new(),
         ocupacao: Ocupacao::default(),
     });
     Ok(())
+}
+
+/// Bytes de especialistas que ainda cabem na placa, já sem a folga e sem 2%
+/// para o que o driver gasta além dos pesos. Zero sem placa.
+pub fn espaco_para_especialistas() -> usize {
+    let livre = ler_registro().as_ref().map_or(0, Registro::espaco_livre);
+    livre - livre / 50
+}
+
+/// Oferece os especialistas de uma camada para a placa. Soma os bytes das
+/// três matrizes de cada parte; se passar do restante, conta como
+/// recusadas e devolve `None`. Erro do driver: `None`.
+pub fn oferecer_especialistas(
+    quantos: usize,
+    partes: &[(usize, [&MatrizBlocos; 3])],
+) -> Option<Arc<dyn EspecialistasNaPlaca>> {
+    let mut guarda = escrever_registro();
+    let r = guarda.as_mut()?;
+    let mut total = 0usize;
+    for (_, matrizes) in partes {
+        for m in matrizes {
+            total = total.saturating_add(m.bytes());
+        }
+    }
+    if total > r.espaco_livre() {
+        r.ocupacao.recusadas += partes.len();
+        return None;
+    }
+    // Reserva antes de soltar o registro: outra subida não usa o mesmo espaço.
+    r.restante -= total;
+    let placa = Arc::clone(&r.placa);
+    drop(guarda);
+    let subido = placa.subir_especialistas(quantos, partes);
+    let mut guarda = escrever_registro();
+    let r = guarda.as_mut()?;
+    match subido {
+        Ok(subido) => {
+            r.ocupacao.bytes = r.ocupacao.bytes.saturating_add(total);
+            r.ocupacao.matrizes += partes.len() * 3;
+            r.especialistas.push(Arc::clone(&subido));
+            Some(subido)
+        }
+        Err(_) => {
+            r.restante = r.restante.saturating_add(total);
+            r.ocupacao.recusadas += partes.len();
+            None
+        }
+    }
 }
 
 // peça solta: só os testes trocam a placa no mesmo processo
@@ -574,6 +657,54 @@ pub(crate) fn tentar_juntas(contas: &[(&MatrizBlocos, &[&[f32]])]) -> Option<Vec
     contar(1, || placa.matmat_juntas(&na_placa).ok())
 }
 
+/// Trabalho para a linha fixa da placa.
+type Trabalho = Box<dyn FnOnce() + Send>;
+
+static LINHA_DA_PLACA: std::sync::Mutex<Option<std::sync::mpsc::Sender<Trabalho>>> =
+    std::sync::Mutex::new(None);
+
+/// Roda `f` na linha de execução fixa que conversa com a placa (criada no
+/// primeiro uso), sem criar uma linha nova por camada. O resultado chega
+/// pelo canal devolvido; se a linha não puder ser criada, `f` roda aqui
+/// mesmo, antes de devolver. Se `f` entrar em pânico, o canal fecha sem
+/// resposta, e a linha segue viva para os próximos.
+pub(crate) fn na_linha_da_placa<T: Send + 'static>(
+    f: impl FnOnce() -> T + Send + 'static,
+) -> std::sync::mpsc::Receiver<T> {
+    let (resposta, recebe) = std::sync::mpsc::sync_channel(1);
+    let trabalho: Trabalho = Box::new(move || {
+        if let Ok(r) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
+            // Quem pediu pode ter desistido: a resposta se perde, sem problema.
+            let _ = resposta.send(r);
+        }
+    });
+    let mut linha = LINHA_DA_PLACA
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if linha.is_none() {
+        let (envia, chega) = std::sync::mpsc::channel::<Trabalho>();
+        let criada = std::thread::Builder::new()
+            .name("zylos-placa".into())
+            .spawn(move || {
+                for trabalho in chega {
+                    trabalho();
+                }
+            });
+        if criada.is_ok() {
+            *linha = Some(envia);
+        }
+    }
+    let sobrou = match linha.as_ref() {
+        Some(envia) => envia.send(trabalho).err().map(|e| e.0),
+        None => Some(trabalho),
+    };
+    drop(linha);
+    if let Some(trabalho) = sobrou {
+        trabalho();
+    }
+    recebe
+}
+
 /// Roda `f`, que faz `idas` idas e voltas à placa, e soma isso e o tempo
 /// dela em [`contagem`].
 pub(crate) fn contar<T>(idas: u64, f: impl FnOnce() -> T) -> T {
@@ -610,3 +741,32 @@ pub fn contagem() -> (u64, u64) {
 
 // O teste do registro fica em tests/acelerador.rs, num binário à parte: o
 // registro vale para o processo inteiro e mudaria os outros testes do crate.
+
+#[cfg(test)]
+mod testes {
+    #[test]
+    fn linha_da_placa_e_uma_so_e_devolve_cada_resultado() {
+        let nomes: Vec<(usize, Option<String>)> = (0..4)
+            .map(|i| {
+                super::na_linha_da_placa(move || {
+                    (i, std::thread::current().name().map(String::from))
+                })
+            })
+            .collect::<Vec<_>>()
+            .into_iter()
+            .map(|r| r.recv().unwrap())
+            .collect();
+        for (i, (j, nome)) in nomes.iter().enumerate() {
+            assert_eq!(i, *j);
+            assert_eq!(nome.as_deref(), Some("zylos-placa"));
+        }
+    }
+
+    #[test]
+    fn panico_na_linha_da_placa_nao_derruba_os_proximos() {
+        let quebrado = super::na_linha_da_placa(|| -> u8 { panic!("de propósito") });
+        assert!(quebrado.recv().is_err());
+        let nome = super::na_linha_da_placa(|| std::thread::current().name().map(String::from));
+        assert_eq!(nome.recv().unwrap().as_deref(), Some("zylos-placa"));
+    }
+}
