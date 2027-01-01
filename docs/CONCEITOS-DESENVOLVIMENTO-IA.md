@@ -1,4 +1,4 @@
-# 🧬 Conceitos de Desenvolvimento com IA — Manifesto Operacional (v4.1)
+# 🧬 Conceitos de Desenvolvimento com IA — Manifesto Operacional (v4.2)
 
 > **Este arquivo é inviolável.** Todo agente, sessão, workflow ou orquestração que envolva escrita, modificação, revisão ou auditoria de código DEVE cumprir este documento. Violação faz o artefato voltar ao passo violado e ser refeito (camada 4).
 >
@@ -12,7 +12,7 @@
 >
 > CÓRTEX (sistema antigo, em JavaScript) é citado apenas como fonte histórica de ideias. Nenhuma ferramenta dele é usada ou exigida aqui.
 >
-> Última atualização: 2026-12-18 · Versão: 4.0.0
+> Última atualização: 2027-01-01 · Versão: 4.2.0
 
 ---
 
@@ -136,17 +136,17 @@ Os 22 conceitos mantêm a numeração #1..#22. Cada um traz **Regra**, **Arquivo
 **Contra-exemplo:** Merge sem revisão = bug em produção. Revisão pelo mesmo modelo que escreveu = viés confirmado.
 
 ### 10. Análise de Qualidade de Código Escrito por IA
-**Regra:** "Compilou" ≠ "está correto". Código de IA passa por análise estruturada: complexidade, dependências entre crates, cobertura de testes e mordida. Achado de revisor é conferido no código antes de corrigir. Fim de fase exige auditoria isolada que tenta REFUTAR, não confirmar.
+**Regra:** "Compilou" ≠ "está correto". Código de IA passa por análise estruturada: complexidade, dependências entre crates, cobertura de testes e mordida. Parte que atende várias pessoas, bots ou pedidos ao mesmo tempo passa por **teste de carga**: o teste diz quantos pedidos simultâneos usou, a latência p95, a taxa de erro e o limite de aprovação, e o resultado fica em `docs/BENCHMARKS.md`. Achado de revisor é conferido no código antes de corrigir. Fim de fase exige auditoria isolada que tenta REFUTAR, não confirmar.
 **Arquivo:** `evals/audits/fNN-audit.md`
 **Fontes:** F2 Steps 22-23 · Workflow Victor
-**Como se verifica:** `cargo xtask guardas`, `cargo xtask travas` e `cargo xtask provas` (as provas formais não pioram) rodam no CI. Auditoria de fase: skill `isolated-audit` com Fable. **LACUNA:** o AGENTS.md exige duas auditorias por fase e só F17, F21, F22 e F23 têm arquivo em `evals/audits/`.
-**Contra-exemplo:** "Os testes passam" sem auditoria isolada = confiança cega. Corrigir achado sem conferir no código = conserto imaginário.
+**Como se verifica:** `cargo xtask guardas`, `cargo xtask travas` e `cargo xtask provas` (as provas formais não pioram) rodam no CI. Auditoria de fase: skill `isolated-audit` com Fable. **LACUNA:** não há teste de carga. **LACUNA:** o AGENTS.md exige duas auditorias por fase e só F17, F21, F22 e F23 têm arquivo em `evals/audits/`.
+**Contra-exemplo:** "Os testes passam" sem auditoria isolada = confiança cega. Rota que só foi testada com um pedido por vez = trava no primeiro dia cheio. Corrigir achado sem conferir no código = conserto imaginário.
 
 ### 11. Agentes de Monitoramento Contínuo
-**Regra:** Monitoramento não é opcional. Uma rodada noturna automática roda os testes com modelo real e registra o resultado. Se algo não está visível, não existe. Métrica sem alerta é ruído. Sinal repetido vira item numerado em `docs/PLANO-100.md`.
+**Regra:** Monitoramento não é opcional. Uma rodada noturna automática roda os testes com modelo real e registra o resultado. Todo dia o zylos também confere se ele está funcionando, se a cópia de segurança foi feita e abre, se alguma mensagem de usuário ficou sem resposta e se as assinaturas dos serviços que ele usa estão válidas. Tudo sai em **um relatório diário único**, que diz também o que não pôde ser conferido. Se algo não está visível, não existe. Métrica sem alerta é ruído. Sinal repetido vira item numerado em `docs/PLANO-100.md`.
 **Arquivo:** `EVALUATION.md`, `docs/BENCHMARKS.md`; achados em `docs/trackrecord.d/<PR>.md`
 **Fontes:** F2 · Workflow Victor · Requisito Victor
-**Como se verifica:** `noturno.yml` roda todo dia na máquina de testes. **LACUNA:** não há relatório diário consolidado no cockpit.
+**Como se verifica:** `noturno.yml` roda todo dia na máquina de testes. A cópia de segurança agendada já confere o próprio arquivo (`apps/zylos-gateway/src/backup.rs`). **LACUNA:** não há relatório diário único no cockpit, nem conferência diária das respostas a usuários e das assinaturas.
 **Contra-exemplo:** Monitorar só quando quebra = reação tardia. Relatório que ninguém lê = sinal perdido.
 
 ### 12. Segurança como Camada Zero (Não Afterthought)
@@ -338,8 +338,8 @@ Colunas F1–F7 como na v3.1. A última coluna deixou de ser "Diferencial CÓRTE
 | #7 Documentos Vivos | | ✓ | | ✓ | ✓ | | | CI: `trackrecord`, `deriva`, `cobertura`, `documentos` |
 | #8 Orquestração + Handoff | | ✓ | | | | ✓ | ✓ | `cargo xtask trackrecord` (CI) |
 | #9 Review juiz ≠ gerador | | ✓ | | | | | | `revisao.yml` (LACUNA: só relatório) |
-| #10 Qualidade de código IA | | ✓ | | | | | ✓ | CI: `guardas`, `travas`, `provas`; `isolated-audit` |
-| #11 Monitoramento | | ✓ | | | | | ✓ | `noturno.yml`. LACUNA: relatório diário no cockpit |
+| #10 Qualidade de código IA | | ✓ | | | | | ✓ | CI: `guardas`, `travas`, `provas`; `isolated-audit`. LACUNA: teste de carga |
+| #11 Monitoramento | | ✓ | | | | | ✓ | `noturno.yml`. LACUNA: relatório diário único no cockpit |
 | #12 Segurança | | ✓ | ✓ | | | | | CI: `segredos.yml`, `manifesto`, `guardas` |
 | #13 Multiusuário | | | | | | | | CI: testes de isolamento por tenant do gateway (suíte de testes do `ci.yml`) |
 | #14 Cockpit vivo | | | | | | | | `desktop-e2e.yml`, `capturas`. LACUNA: frescor dos dados |
@@ -550,6 +550,8 @@ Todo pacote e todo item com código têm documento de operação (runbook, playb
 | Este documento atualizado | Cumprida em 2026-12-24 | Versão 4.1.0 | Camada 10: atualizar a cada regra nova e conferir todo mês |
 
 **Lacunas de ferramenta:**
+- Não há teste de carga (#10). Ação: virar item do plano, começando pelo gateway.
+- Não há relatório diário único (#11). Ação: virar item do plano, aproveitando a saúde, a cópia de segurança e o resumo da manhã que já existem.
 - `revisao.yml` só gera relatório (`ZYLOS_REVISAO_OBRIGATORIA` não é "sim"). Ação: ligar depois de um lote piloto.
 - `cargo xtask casos` só roda no `noturno.yml`; `trava-tela` e `telas-mobile` estão fora do CI. Ação: avaliar o custo de cada um antes de ligar.
 - Nada confere a linha `mordida:` nem quem escreveu e quem revisou. Ação: criar a checagem no registro do PR.
@@ -588,3 +590,4 @@ Todo pacote e todo item com código têm documento de operação (runbook, playb
 - **3.1.0 (2026-11-10):** 22 conceitos e 10 camadas, escrita para o fluxo antigo (ferramentas do CÓRTEX em JavaScript).
 - **4.0.0 (2026-12-18):** reescrita para o zylos-next. Toda regra ganhou "Como se verifica" com as ferramentas reais (`cargo xtask`, workflows). Precedência explícita (Victor > este documento > AGENTS.md/RULES.md > skills). Penalidade proporcional. Conceitos adaptados ao workspace Rust e ao app de desktop (#2, #16, #21), ao TRACKRECORD como fonte única (#7, #17, #22) e ao PLANO-100 (#19). Nova camada 11 com as regras de trabalho com IA (GhostCLI, escritor ≠ revisor, subagentes, simplificação, fila em lotes, repositório público). Nova seção de conformidade e de lições do projeto. Removidas as citações às ferramentas do sistema antigo.
 - **4.1.0 (2026-12-24):** documento de operação por item vira regra cobrada no CI (#17, 11.17, `cargo xtask documentos`); `deriva`, `cobertura` e `trackrecord` passam a rodar também em PR só de documentação; 11.1 e 11.2 seguem a lista viva da GhostCLI e tiram os modelos da NVIDIA; conformidade refeita.
+- **4.2.0 (2027-01-01):** voltam duas exigências da 3.1.0 que a 4.0.0 tirou do texto: teste de carga (#10) e conferência diária com relatório único (#11), a pedido do Victor. Corrigidas a data e a versão do cabeçalho.
