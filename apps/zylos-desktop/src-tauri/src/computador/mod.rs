@@ -2120,6 +2120,11 @@ impl Controle {
             if prazo.falta() < custo + Duration::from_secs(10) {
                 return Ok(Relido::Diferente);
             }
+            // Só a conta: o texto não vai para o log.
+            tracing::info!(
+                letras = refazer.len(),
+                "uma letra saiu trocada; apagando e redigitando"
+            );
             for _ in &refazer {
                 seguir()?;
                 m.tecla("backspace", &[])
