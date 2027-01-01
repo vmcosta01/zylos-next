@@ -2185,10 +2185,12 @@ async fn erro_de_ferramenta_externa_tambem_vai_cercado() {
         texto("ok"),
     ]);
     let a = Agente::novo(c.clone(), r);
-    let e = a
-        .executar(pedido("consulte"), CancellationToken::new())
-        .await;
+    let mut p = pedido("consulte");
+    p.aprovacao.liberados = vec![zylos_pensar::supervisao::PassoGrave::Enviar];
+    let e = a.executar(p, CancellationToken::new()).await;
     assert_eq!(e.estado, EstadoExecucao::Concluida);
+    // Leu de fora algo com cara de ordem: o passo liberado volta a pedir o sim.
+    assert!(e.aprovacao.liberados.is_empty());
     let passo = e
         .passos
         .iter()

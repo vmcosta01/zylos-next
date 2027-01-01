@@ -1724,6 +1724,7 @@ pub(crate) fn escolha_do_pedido(
         rapido,
         temporaria: false,
         texto_de_fora: false,
+        tarefa_de_fora: false,
         so_o_pedido: None,
         conselheiro: None,
         editor: None,
@@ -3146,7 +3147,7 @@ async fn revisar_se_terminou(
         return;
     };
     // F37.26: conversa temporária não ensina nada à evolução. F87: página da internet também não.
-    if fim.escolha.temporaria || fim.escolha.texto_de_fora {
+    if fim.escolha.temporaria || fim.escolha.texto_de_fora || fim.escolha.tarefa_de_fora {
         return;
     }
     // Cancelada também: o rastro bruto de toda conversa terminada fica gravado.
@@ -4027,6 +4028,8 @@ pub(crate) async fn iniciar_ajustado(
                 .and_then(zylos_pensar::raciocinio::NivelRaciocinio::de_texto);
         }
     }
+    // Trecho de fora com cara de ordem: os passos graves que a pessoa liberou voltam a pedir o sim.
+    let suspeita = escolha.tarefa_de_fora && zylos_egress::injecao::avaliar(&tarefa).suspeita();
     let mut execucao = Execucao::nova(PedidoExecucao {
         bot: nome.to_string(),
         sistema,
@@ -4041,6 +4044,9 @@ pub(crate) async fn iniciar_ajustado(
                 &pedido.quem,
                 &mut a,
             );
+            if suspeita {
+                a.liberados.clear();
+            }
             if let Some(modo) = pedido.modo {
                 if pedido.pai.is_some() {
                     // Subagente: fica com o mais restrito entre o modo do pai e o do bot.

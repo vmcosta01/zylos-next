@@ -80,6 +80,7 @@ pub mod ferramentas_api;
 pub mod ferramentas_integracoes;
 pub mod files_api;
 mod filtro_eventos;
+mod fluxo_de_fora;
 pub mod fluxos;
 pub mod fluxos_api;
 pub mod fundo_api;

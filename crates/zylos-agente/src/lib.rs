@@ -6616,6 +6616,11 @@ impl Agente {
                 }
             }
             let suspeita = injecao.as_ref().is_some_and(|a| a.suspeita());
+            // Depois de ler de fora algo com cara de ordem, os passos graves que a pessoa liberou
+            // voltam a pedir o sim nesta execução.
+            if externo && suspeita {
+                e.aprovacao.liberados.clear();
+            }
             let marcador_cerca = if suspeita {
                 Some(marcar_nao_confiavel(
                     &mut partes,
