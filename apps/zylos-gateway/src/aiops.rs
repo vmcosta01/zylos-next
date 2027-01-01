@@ -356,6 +356,12 @@ struct ReinicioFeito {
     avisado: bool,
 }
 
+impl ReinicioFeito {
+    fn falta_avisar(&self, agora: DateTime<Utc>) -> bool {
+        !self.avisado && agora - self.em < chrono::Duration::hours(24)
+    }
+}
+
 /// Os reinícios sem perguntar das últimas 24 horas, em arquivo: o limite vale depois deles.
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct Reinicios(Vec<ReinicioFeito>);
@@ -421,14 +427,15 @@ pub async fn reiniciar_travado(st: &ExecucoesState) -> Result<Value, String> {
     reiniciar_em_seguida()
 }
 
-/// Conta à pessoa, depois que o zylos voltou, o reinício que ela não aprovou na hora.
+/// Conta à pessoa, depois que o zylos voltou, o reinício que ela não aprovou na hora. Tenta por
+/// 24 horas. Sem Telegram não é defeito: por isso a falha é `info`, que não entra no laudo.
 async fn avisar_reinicios(st: &ExecucoesState) {
     let arquivo = arquivo_reinicios();
     let Ok(mut feitos) = Reinicios::ler(&arquivo) else {
         return;
     };
     let mut mudou = false;
-    for r in feitos.0.iter_mut().filter(|r| !r.avisado) {
+    for r in feitos.0.iter_mut().filter(|r| r.falta_avisar(Utc::now())) {
         let hora = r.em.with_timezone(&chrono::Local).format("%H:%M");
         let texto = format!(
             "O zylos travou, e eu o reiniciei sozinho às {hora}. Ele já voltou.\nCausa provável: {}\nSe travar de novo, reinicio sozinho no máximo {MAX_POR_DIA} vezes em 24 horas; depois disso, pergunto antes.",
@@ -438,7 +445,7 @@ async fn avisar_reinicios(st: &ExecucoesState) {
             .await
         {
             Ok(_) => (r.avisado, mudou) = (true, true),
-            Err(e) => tracing::warn!(erro = %e, "o aviso do reinício não saiu; tento de novo"),
+            Err(e) => tracing::info!(erro = %e, "o aviso do reinício não saiu; tento de novo"),
         }
     }
     if mudou {
@@ -717,6 +724,15 @@ mod testes {
         assert!(cabe(vec![ha(2)]));
         assert!(!cabe(vec![ha(5), ha(2)]), "dois por dia");
         assert!(cabe(vec![ha(30), ha(2)]));
+        let sem_aviso = |horas| ReinicioFeito {
+            avisado: false,
+            ..ha(horas)
+        };
+        assert!(sem_aviso(1).falta_avisar(agora) && !ha(1).falta_avisar(agora));
+        assert!(
+            !sem_aviso(25).falta_avisar(agora),
+            "aviso velho não serve mais"
+        );
         std::fs::write(&arquivo, "lixo").unwrap();
         assert!(Reinicios::ler(&arquivo).is_err());
     }
