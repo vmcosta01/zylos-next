@@ -178,15 +178,22 @@ impl Planilha {
     }
 }
 
+/// Letras do título que cabem no desenho; o resto é cortado.
+pub const MAX_TITULO: usize = 70;
+
 /// Desenha os dados.
 pub fn svg(d: &Dados, tipo: TipoGrafico, titulo: &str) -> String {
+    let titulo = curto(titulo, MAX_TITULO);
+    // Título comprido encolhe a letra para caber, contando negrito e maiúsculas.
+    let letras = titulo.chars().count().max(1) as f64;
+    let tamanho = (LARGURA * 0.95 / (letras * 0.72)).min(16.0);
     let mut s = format!(
         "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {LARGURA} {ALTURA}\" \
          width=\"{LARGURA}\" height=\"{ALTURA}\" font-family=\"sans-serif\" font-size=\"12\">\
          <rect width=\"100%\" height=\"100%\" fill=\"#fff\"/>\
-         <text x=\"{}\" y=\"28\" text-anchor=\"middle\" font-size=\"16\" font-weight=\"bold\">{}</text>",
+         <text x=\"{}\" y=\"28\" text-anchor=\"middle\" font-size=\"{tamanho:.1}\" font-weight=\"bold\">{}</text>",
         LARGURA / 2.0,
-        esc(&curto(titulo, 70))
+        esc(&titulo)
     );
     match tipo {
         TipoGrafico::Pizza => pizza(&mut s, d),

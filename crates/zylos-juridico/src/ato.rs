@@ -10,9 +10,10 @@
 //! 3. **Ancoragem**: cada seção declarada tem de estar no documento, com o marcador abrindo uma
 //!    linha e o trecho literal (pelo menos 24 caracteres) presente.
 //! 4. **Citações**: nenhuma 🔴; cada ⚠️ conferida na fonte, com nota, e também cada ⏳ (o texto que
-//!    podia não valer no ano dos fatos, F66.7); nenhuma menção que o verificador não leu; acervo em
+//!    podia não valer no ano dos fatos, F66.7) e cada menção que o verificador não leu; acervo em
 //!    ordem.
-//! 5. **Voz**: sem marca de texto de máquina ([`crate::voz`]).
+//! 5. **Voz**: sem saudação de assistente nem clichê em inglês. As outras marcas de texto de
+//!    máquina só avisam, porque pessoas também escrevem assim ([`crate::voz`]).
 //! 6. **Contraditório** (F66.10): juiz e adversário, em modelos diferentes, tentam derrubar o ato;
 //!    toda divergência precisa de resposta ([`crate::contraditorio`]).
 //! 7. **Normas** (F82.6): toda norma levantada na análise é citada no ato ou tem um motivo para
@@ -35,6 +36,16 @@ pub struct ErroAto(pub String);
 
 fn erro<T>(m: impl Into<String>) -> Result<T, ErroAto> {
     Err(ErroAto(m.into()))
+}
+
+fn validar_conferencia(por: &str, nota: &str) -> Result<(), ErroAto> {
+    if !identificado(por) {
+        return erro("diga quem conferiu");
+    }
+    if nota.trim().chars().count() < 6 {
+        return erro("diga o que foi conferido (onde, qual redação)");
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -109,6 +120,9 @@ pub struct Ato {
     /// O ano em que os fatos aconteceram: a lei citada é conferida contra ele.
     #[serde(default)]
     pub ano_fatos: Option<i32>,
+    /// As fontes consultadas, com o hash guardado e quem dependia de cada uma.
+    #[serde(default)]
+    pub fontes: crate::hashes::Fontes,
 }
 
 /// Quem registrou está identificado (o modelo, o agente ou uma pessoa): só não pode ser vazio.
@@ -258,18 +272,71 @@ impl Ato {
     }
 
     pub fn conferir(&mut self, citacao: &str, por: &str, nota: &str) -> Result<(), ErroAto> {
-        if !identificado(por) {
-            return erro("diga quem conferiu");
+        validar_conferencia(por, nota)?;
+        // Sem arquivo de fonte: a conferência nova não depende mais de nenhum.
+        self.fontes.soltar(citacao.trim());
+        self.anotar_conferencia(citacao, por, nota);
+        Ok(())
+    }
+
+    /// Como `conferir`, guardando o hash do arquivo consultado (F66.12). Se ele mudou desde
+    /// a última vez, as outras citações que vieram dele perdem a conferência; devolve quais.
+    pub fn conferir_na_fonte(
+        &mut self,
+        citacao: &str,
+        por: &str,
+        nota: &str,
+        onde: &str,
+        conteudo: &[u8],
+        quando: &str,
+    ) -> Result<Vec<String>, ErroAto> {
+        validar_conferencia(por, nota)?;
+        let id = citacao.trim();
+        self.fontes.soltar(id);
+        let mut reabertas = Vec::new();
+        if self
+            .fontes
+            .registrar(onde, onde, conteudo, id, quando)
+            .is_err()
+        {
+            reabertas = self
+                .fontes
+                .reabrir(onde, conteudo, quando)
+                .unwrap_or_default();
+            for r in &reabertas {
+                self.fontes.soltar(r);
+            }
+            self.conferencias
+                .retain(|c| !reabertas.contains(&c.citacao));
+            self.fontes
+                .registrar(onde, onde, conteudo, id, quando)
+                .map_err(ErroAto)?;
         }
-        if nota.trim().chars().count() < 6 {
-            return erro("diga o que foi conferido (onde, qual redação)");
-        }
+        self.anotar_conferencia(citacao, por, nota);
+        Ok(reabertas)
+    }
+
+    /// Tira a conferência do que dependia de fonte que mudou: devolve (fonte, citações).
+    /// O hash guardado fica como estava: só uma conferência nova o troca.
+    pub fn reabrir_mudadas(
+        &mut self,
+        atuais: &std::collections::HashMap<String, Vec<u8>>,
+    ) -> Vec<(String, Vec<String>)> {
+        let mudadas = self.fontes.mudaram(atuais);
+        self.conferencias
+            .retain(|c| !mudadas.iter().any(|(_, d)| d.contains(&c.citacao)));
+        mudadas
+    }
+
+    /// Anota a conferência no lugar da anterior da mesma citação.
+    fn anotar_conferencia(&mut self, citacao: &str, por: &str, nota: &str) {
+        let citacao = citacao.trim();
+        self.conferencias.retain(|c| c.citacao != citacao);
         self.conferencias.push(Conferencia {
-            citacao: citacao.trim().into(),
+            citacao: citacao.into(),
             por: por.trim().into(),
             nota: nota.trim().into(),
         });
-        Ok(())
     }
 
     /// As teses que nenhuma seção enfrenta.
@@ -423,20 +490,37 @@ pub fn manifesto_com_apoios(
             citacoes_fora_da_vigencia.join("; ")
         ));
     }
-    if !r.nao_classificadas.is_empty() {
+    let mencoes: Vec<&String> = r
+        .nao_classificadas
+        .iter()
+        .filter(|m| !conferida(m))
+        .collect();
+    if !mencoes.is_empty() {
+        let trechos: Vec<String> = mencoes
+            .iter()
+            .map(|m| format!("\"{}\"", m.trim()))
+            .collect();
         falta.push(format!(
-            "{} menção(ões) que o verificador não leu",
-            r.nao_classificadas.len()
+            "{} menção(ões) que o verificador não leu; confira cada uma na fonte e registre o \
+             trecho como está aqui (zylos ato conferir): {}",
+            mencoes.len(),
+            trechos.join("; ")
         ));
     }
     if r.acervo_degradado {
         falta.push("acervo de normas degradado: a conferência não vale".to_string());
     }
-    if voz.pontos > 0 {
-        falta.push(format!(
-            "marcas de texto de máquina ({} ponto(s))",
-            voz.pontos
-        ));
+    let trechos = |achados: Vec<&crate::voz::Achado>| {
+        let trechos: Vec<String> = achados
+            .iter()
+            .map(|a| format!("\"{}\"", a.trecho))
+            .collect();
+        trechos.join("; ")
+    };
+    let (certas, duvidosas): (Vec<_>, Vec<_>) =
+        (voz.achados.iter()).partition(|a| voz.de_maquina().any(|m| m == *a));
+    if !certas.is_empty() {
+        falta.push(format!("marcas de texto de máquina: {}", trechos(certas)));
     }
     for f in ato.contraditorio.falta() {
         falta.push(format!("contraditório: {f}"));
@@ -458,6 +542,26 @@ pub fn manifesto_com_apoios(
         ));
     }
     let mut avisos = Vec::new();
+    if !duvidosas.is_empty() {
+        avisos.push(format!(
+            "trechos que parecem texto de máquina, mas que pessoas também escrevem: {}",
+            trechos(duvidosas)
+        ));
+    }
+    // Heurística (F64.6): por isso avisa e não segura o ato.
+    let fonte = ato
+        .teses
+        .iter()
+        .map(|t| t.origem.as_str())
+        .chain(apoios.unwrap_or_default().iter().map(String::as_str))
+        .collect::<Vec<_>>()
+        .join("\n");
+    for achado in crate::voz::perda_de_atribuicao(&fonte, documento) {
+        avisos.push(format!(
+            "a parte alegou, e o documento afirma como fato: \"{}\"",
+            achado.trecho
+        ));
+    }
     if ato.ano_fatos.is_none() && r.itens.iter().any(|i| i.citacao.artigo.is_some()) {
         avisos.push(
             "falta o ano dos fatos: não conferi se as leis citadas já valiam nele \
@@ -481,7 +585,7 @@ pub fn manifesto_com_apoios(
         citacoes_inexistentes,
         citacoes_a_conferir,
         citacoes_fora_da_vigencia,
-        mencoes_nao_lidas: r.nao_classificadas.len(),
+        mencoes_nao_lidas: mencoes.len(),
         acervo_degradado: r.acervo_degradado,
         voz_pontos: voz.pontos,
         numeros_sem_apoio,
@@ -644,7 +748,36 @@ mod tests {
         assert_eq!(manifesto(&a, &sem, &acervo()).secoes_sem_ancora, ["fund"]);
         // Voz de máquina.
         let voz = DOC.replace("Julgo procedente", "Em conclusão, julgo procedente");
-        assert!(manifesto(&a, &voz, &acervo()).voz_pontos > 0);
+        // "Em conclusão" gente também escreve: avisa, e o ato continua pronto (286).
+        let m = manifesto(&a, &voz, &acervo());
+        assert!(m.voz_pontos > 0 && m.pronto, "{:?}", m.falta);
+        assert!(
+            m.avisos.iter().any(|v| v.contains("\"Em conclusão\"")),
+            "{:?}",
+            m.avisos
+        );
+        let m = manifesto(&a, &format!("Claro! Aqui está.\n{doc}"), &acervo());
+        assert!(m
+            .falta
+            .iter()
+            .any(|f| f.contains("marcas de texto de máquina")));
+        // Menção que o verificador não lê: conferida na fonte, deixa de segurar (285).
+        let solta = format!("{doc}\nVale o art. 12 do regimento da casa.");
+        let m = manifesto(&a, &solta, &acervo());
+        assert_eq!(m.mencoes_nao_lidas, 1);
+        let trecho = "art. 12 do regimento da casa.";
+        assert!(
+            m.falta.iter().any(|f| f.contains(&format!("\"{trecho}\""))),
+            "{:?}",
+            m.falta
+        );
+        a.conferir(
+            trecho,
+            "zylos (modelo)",
+            "li o regimento no site do tribunal",
+        )?;
+        let m = manifesto(&a, &solta, &acervo());
+        assert!(m.pronto && m.mencoes_nao_lidas == 0, "{:?}", m.falta);
         // Valor sem apoio no caso (F66.8).
         let valor = format!("{doc}\nCondeno ao pagamento de R$ 7.777,00.");
         let mut apoios = vec![doc.clone()];
@@ -654,6 +787,32 @@ mod tests {
         apoios.push("R$ 7.777,00".into());
         let m = manifesto_com_apoios(&a, &valor, &acervo(), Some(&apoios));
         assert!(m.numeros_sem_apoio.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn alegacao_que_vira_fato_so_avisa() -> Result<(), ErroAto> {
+        const AVISO: &str = "a parte alegou, e o documento afirma como fato: \"O réu alega que o \
+            débito já estava pago em março\"";
+        let relato = "O réu alega que o débito já estava pago em março.";
+        let como_fato = format!("{DOC}\nO débito já estava pago em março.");
+        let mut a = ato()?;
+        let avisou = |a: &Ato, doc: &str, apoios: Option<&[String]>| {
+            let m = manifesto_com_apoios(a, doc, &acervo(), apoios);
+            assert!(m.falta.iter().all(|f| !f.contains("a parte alegou")));
+            m.avisos.iter().filter(|v| *v == AVISO).count()
+        };
+        assert_eq!(avisou(&a, &como_fato, None), 0);
+        // Pelos textos do caso.
+        let apoios = [relato.to_string()];
+        assert_eq!(avisou(&a, &como_fato, Some(&apoios)), 1);
+        // Pela origem da tese; repetida nos apoios, avisa uma vez só.
+        a.teses[0].origem = relato.into();
+        assert_eq!(avisou(&a, &como_fato, None), 1);
+        assert_eq!(avisou(&a, &como_fato, Some(&apoios)), 1);
+        // O documento diz que é alegação: sem aviso.
+        let atribuido = format!("{DOC}\nO réu alegou que o débito já estava pago em março.");
+        assert_eq!(avisou(&a, &atribuido, Some(&apoios)), 0);
         Ok(())
     }
 
@@ -687,6 +846,81 @@ mod tests {
             crate::normas_levantadas::afastar(&mut a.normas, citacao, motivo, &acervo()).is_ok()
         );
         assert!(manifesto(&a, DOC, &acervo()).pronto);
+        Ok(())
+    }
+
+    /// Confere as citações no mesmo arquivo e devolve o que a última reabriu.
+    fn na_fonte(a: &mut Ato, citacao: &str, conteudo: &str) -> Result<Vec<String>, ErroAto> {
+        a.conferir_na_fonte(
+            citacao,
+            "zylos (modelo)",
+            "redação igual à do arquivo",
+            "/fontes/cf.txt",
+            conteudo.as_bytes(),
+            "2026-01-01T00:00:00Z",
+        )
+    }
+
+    fn conferidas(a: &Ato) -> Vec<&str> {
+        a.conferencias.iter().map(|c| c.citacao.as_str()).collect()
+    }
+
+    #[test]
+    fn fonte_que_muda_reabre_so_o_que_veio_dela() -> Result<(), ErroAto> {
+        let mut a = ato()?;
+        na_fonte(&mut a, " art. 5º da CF ", "texto antigo")?;
+        na_fonte(&mut a, "art. 6º da CF", "texto antigo")?;
+        a.conferir("art. 186 do CC", "zylos (modelo)", "conferido no acervo")?;
+        // Igual: nada reabre, e conferir outra vez não duplica.
+        assert!(na_fonte(&mut a, "art. 5º da CF", "texto antigo")?.is_empty());
+        let atuais = |t: &str| {
+            std::collections::HashMap::from([("/fontes/cf.txt".to_string(), t.as_bytes().to_vec())])
+        };
+        assert!(a.reabrir_mudadas(&atuais("texto antigo")).is_empty());
+        assert_eq!(a.conferencias.len(), 3);
+
+        // O arquivo mudou: na hora do `pronto`, só as duas dele caem.
+        let mut b = a.clone();
+        let mudadas = b.reabrir_mudadas(&atuais("texto novo"));
+        assert_eq!(mudadas.len(), 1);
+        assert_eq!(conferidas(&b), ["art. 186 do CC"]);
+
+        // Conferir uma no texto novo derruba a outra, que volta quando for conferida.
+        assert_eq!(
+            na_fonte(&mut a, "art. 5º da CF", "texto novo")?,
+            ["art. 6º da CF"]
+        );
+        assert_eq!(conferidas(&a), ["art. 186 do CC", "art. 5º da CF"]);
+        assert!(na_fonte(&mut a, "art. 6º da CF", "texto novo")?.is_empty());
+        assert_eq!(a.conferencias.len(), 3);
+        Ok(())
+    }
+
+    #[test]
+    fn conferencia_sem_arquivo_larga_a_fonte() -> Result<(), ErroAto> {
+        let mut a = ato()?;
+        na_fonte(&mut a, "art. 5º da CF", "texto")?;
+        a.conferir("art. 5º da CF", "zylos (modelo)", "lido no Planalto")?;
+        assert!(a.fontes.fontes.is_empty());
+        assert_eq!(conferidas(&a), ["art. 5º da CF"]);
+        // Recusada na entrada, não muda nada.
+        let antes = a.clone();
+        assert!(a
+            .conferir_na_fonte("art. 5º da CF", "", "redação igual", "/f", b"x", "agora")
+            .is_err());
+        assert_eq!(a, antes);
+        Ok(())
+    }
+
+    #[test]
+    fn ato_gravado_antes_das_fontes_abre() -> Result<(), Box<dyn std::error::Error>> {
+        let mut valor = serde_json::to_value(ato()?)?;
+        assert!(valor
+            .as_object_mut()
+            .and_then(|o| o.remove("fontes"))
+            .is_some());
+        let a: Ato = serde_json::from_value(valor)?;
+        assert!(a.fontes.fontes.is_empty());
         Ok(())
     }
 

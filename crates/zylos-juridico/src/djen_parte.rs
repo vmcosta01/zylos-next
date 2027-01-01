@@ -111,7 +111,7 @@ pub fn parece_empresa(nome: &str) -> bool {
     })
 }
 
-fn sem_forma(n: &str) -> String {
+pub(crate) fn sem_forma(n: &str) -> String {
     n.split(' ')
         .filter(|p| !FORMAS.contains(p))
         .collect::<Vec<_>>()

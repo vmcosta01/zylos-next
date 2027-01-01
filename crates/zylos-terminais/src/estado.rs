@@ -21,9 +21,9 @@ pub struct Manifesto {
     pub nome: String,
     /// Nomes de programa que casam, sem extensão e em minúsculas.
     pub programas: Vec<String>,
-    /// Regex sobre a cauda da tela que indicam pergunta à pessoa.
+    /// Regex sobre as últimas linhas escritas da tela que indicam pergunta à pessoa.
     pub esperando: Vec<String>,
-    /// Segundos sem saída nova para virar Ocioso.
+    /// Segundos sem o texto da tela mudar para virar Ocioso.
     #[serde(default = "ocioso_padrao")]
     pub ocioso_s: u64,
 }
@@ -64,13 +64,12 @@ impl Detector {
         })
     }
 
-    /// Terminou vence; depois padrões na cauda limpa; depois tempo parado.
-    pub fn estado(&self, cauda: &str, parado_s: u64, terminou: bool) -> Estado {
+    /// Terminou vence; depois padrões no fim da tela; depois tempo parado.
+    pub fn estado(&self, fim_da_tela: &str, parado_s: u64, terminou: bool) -> Estado {
         if terminou {
             return Estado::Terminou;
         }
-        let limpo = sem_ansi(cauda);
-        if self.regexes.iter().any(|r| r.is_match(&limpo)) {
+        if self.regexes.iter().any(|r| r.is_match(fim_da_tela)) {
             return Estado::EsperandoVoce;
         }
         if parado_s >= self.ocioso_s {

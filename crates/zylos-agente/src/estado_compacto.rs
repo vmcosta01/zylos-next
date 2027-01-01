@@ -99,7 +99,7 @@ fn sha16(s: &str) -> String {
         .collect()
 }
 
-fn normalizar_caminho(c: &str) -> String {
+pub fn normalizar_caminho(c: &str) -> String {
     let c = c.trim().replace('\\', "/");
     c.strip_prefix("./").unwrap_or(&c).to_string()
 }
@@ -156,12 +156,16 @@ pub(crate) fn decisoes(msgs: &[Mensagem]) -> Vec<(usize, Escolha)> {
                 });
             }
             Mensagem::ResultadoFerramenta {
-                id_chamada, partes, ..
+                id_chamada,
+                partes,
+                erro,
+                ..
             } => {
                 if matches!(&oferta, Some((_, Some(id))) if id == id_chamada) {
-                    let e = oferta
-                        .take()
-                        .and_then(|(o, _)| o.reconhecer(&texto_de(partes)));
+                    // Com erro, ninguém respondeu: o texto é do zylos.
+                    let e = oferta.take().filter(|_| !erro).and_then(|(o, _)| {
+                        o.reconhecer(crate::decisao_forma::so_a_resposta(&texto_de(partes)))
+                    });
                     v.extend(e.map(|e| (i, e)));
                 }
             }
@@ -183,6 +187,22 @@ pub(crate) fn texto_decisao(e: &Escolha) -> String {
         Some(p) => format!("decidido: {} (pergunta: {p}, origem {})", e.opcao, e.origem),
         None => format!("decidido: {} (origem {})", e.opcao, e.origem),
     }
+}
+
+/// A decisão como vai para a memória, onde outra conversa a lê: o texto e a origem.
+pub(crate) fn decisao_para_memoria(e: &Escolha, m: &Mensagem) -> (String, &'static str) {
+    let outro_agente = matches!(m, Mensagem::ResultadoFerramenta { partes, .. }
+        if crate::decisao_forma::de_outro_agente(&texto_de(partes)));
+    let (quem, origem) = if outro_agente {
+        ("outro agente", "fonte")
+    } else {
+        ("a pessoa", "pessoa")
+    };
+    let texto = match &e.pergunta {
+        Some(p) => format!("{quem} escolheu: {} (pergunta: {p})", e.opcao),
+        None => format!("{quem} escolheu: {}", e.opcao),
+    };
+    (texto, origem)
 }
 
 /// Posição da última mensagem que a pessoa escreveu (as que começam com `[` são do zylos).
@@ -287,7 +307,7 @@ pub fn candidatos(msgs: &[Mensagem], arquivo: &ArquivoContexto) -> Vec<Candidato
             continue;
         }
         erros.remove(&k);
-        for caminho in caminhos_editados(c) {
+        for caminho in caminhos_editados(&c.nome, &c.argumentos) {
             let e = editados.entry(caminho).or_insert((i, 0));
             e.0 = i;
             e.1 += 1;
@@ -352,13 +372,13 @@ pub fn candidatos(msgs: &[Mensagem], arquivo: &ArquivoContexto) -> Vec<Candidato
 }
 
 /// Caminhos que uma chamada de edição grava.
-fn caminhos_editados(c: &ChamadaFerramenta) -> Vec<String> {
-    match c.nome.as_str() {
-        "arquivos.escrever" | "arquivos.editar" => c.argumentos["caminho"]
+pub fn caminhos_editados(nome: &str, argumentos: &Value) -> Vec<String> {
+    match nome {
+        "arquivos.escrever" | "arquivos.editar" => argumentos["caminho"]
             .as_str()
             .map(|p| vec![normalizar_caminho(p)])
             .unwrap_or_default(),
-        "arquivos.editar_varios" => c.argumentos["edicoes"]
+        "arquivos.editar_varios" => argumentos["edicoes"]
             .as_array()
             .map(|a| {
                 let mut v: Vec<String> = a
@@ -648,7 +668,7 @@ mod testes {
                 "humano.perguntar",
                 json!({"pergunta": "Qual?", "opcoes": ["A", "B"]}),
             ),
-            resultado("p", "2", false),
+            resultado("p", "Resposta de ana: 2", false),
             Mensagem::usuario("decidi fazer X"),
         ];
         let b = bloco(&h, &sem_arquivo());

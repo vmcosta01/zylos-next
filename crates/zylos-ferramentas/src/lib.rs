@@ -14,7 +14,11 @@ pub mod a2a;
 pub mod acordar;
 pub mod agentes_externos;
 pub mod ambiente;
+#[cfg(feature = "codigo")]
+pub mod antigos;
 pub mod anuncios;
+#[cfg(feature = "codigo")]
+pub mod apresentacao;
 pub mod argumentos;
 pub mod armazem;
 pub mod arquivos;
@@ -60,6 +64,8 @@ pub mod orcamento_imagem;
 pub mod orquestradores;
 pub mod pastas_protegidas;
 #[cfg(feature = "codigo")]
+pub mod photoshop_indesign;
+#[cfg(feature = "codigo")]
 pub mod plugins_instalados;
 #[cfg(feature = "codigo")]
 pub mod plugins_promovidos;
@@ -84,6 +90,7 @@ pub mod interface;
 pub mod marca;
 pub mod mcp;
 pub mod mcp_alvo;
+pub mod mcp_lacre;
 pub mod mcp_lancamento;
 pub mod mcp_laudo;
 pub mod mcp_oauth;
@@ -114,11 +121,14 @@ pub mod patch;
 pub mod pedido_web;
 pub mod planilha;
 pub mod pontos;
+pub mod post;
 pub mod previa;
 pub mod programa;
 pub mod programa_api;
 pub mod programador;
 pub mod tarefa;
+#[cfg(feature = "codigo")]
+pub mod tarja;
 pub use guarda_envio::eh_documento;
 pub use zylos_prs::conformidade::mesmo_modelo;
 pub mod banco;
@@ -141,6 +151,8 @@ pub mod trailer;
 #[cfg(feature = "navegador")]
 pub mod trava_navegador;
 pub mod web;
+#[cfg(feature = "codigo")]
+pub mod word_pdf;
 pub mod wordpress;
 
 use std::collections::BTreeMap;
@@ -859,6 +871,7 @@ impl Clone for Entrada {
 #[derive(Clone, Default)]
 pub struct Registro {
     entradas: BTreeMap<String, Entrada>,
+    marcas: Option<marca::Marcas>,
 }
 
 impl std::fmt::Debug for Registro {
@@ -926,7 +939,7 @@ impl Registro {
         for f in video::todas() {
             r.registrar_arc(f).expect("video é válida");
         }
-        // F65.17: gravacao.roteiro (precisa do ffmpeg e do whisper.cpp; sem eles, erro claro).
+        // F65.17: gravacao.roteiro e gravacao.guia (precisa do ffmpeg e do whisper.cpp; sem eles, erro claro).
         for f in gravacao::todas() {
             r.registrar_arc(f).expect("gravacao é válida");
         }
@@ -991,6 +1004,18 @@ impl Registro {
             r.registrar_arc(f).expect("leitura_office é válida");
         }
         #[cfg(feature = "codigo")]
+        r.registrar(tarja::TarjarPdf::nova())
+            .expect("documentos.tarjar_pdf é válida");
+        #[cfg(feature = "codigo")]
+        r.registrar(word_pdf::WordParaPdf::nova())
+            .expect("documentos.word_para_pdf é válida");
+        #[cfg(feature = "codigo")]
+        r.registrar(apresentacao::CriarApresentacao::nova())
+            .expect("documentos.criar_apresentacao é válida");
+        #[cfg(feature = "codigo")]
+        r.registrar(photoshop_indesign::AbrirDesign::nova())
+            .expect("documentos.abrir_design é válida");
+        #[cfg(feature = "codigo")]
         r.registrar(plugins_instalados::PluginsInstalados::novo(
             skills::raizes_do_ambiente(ambiente),
         ))
@@ -1010,6 +1035,9 @@ impl Registro {
         for f in marca::ferramentas(&marcas) {
             r.registrar_arc(f).expect("marca é válida");
         }
+        r.registrar_arc(post::ferramenta(&marcas))
+            .expect("post é válida");
+        r.marcas = Some(marcas.clone());
         #[cfg(feature = "navegador")]
         r.registrar_arc(arte::ferramenta(
             // Página escrita pelo bot não alcança a rede nem o perfil com logins.
@@ -1164,6 +1192,13 @@ impl Registro {
             .await
     }
 
+    /// Os avisos do texto que vai sair, para o pedido de aprovação (93.22). `dono` é a chave
+    /// de [`guardados::dono_de`].
+    pub fn avisos_do_texto_publicado(&self, nome: &str, a: &Value, dono: &str) -> Option<String> {
+        let advocacia = || self.marcas.as_ref().is_some_and(|m| m.advocacia(dono));
+        post::avisos_da_publicacao(nome, a, advocacia)
+    }
+
     /// Veja [`Ferramenta::valor_secreto`].
     pub async fn valor_secreto(
         &self,
@@ -1201,6 +1236,7 @@ impl Registro {
                 .filter(|(n, _)| permite(n))
                 .map(|(n, e)| (n.clone(), e.clone()))
                 .collect(),
+            marcas: self.marcas.clone(),
         }
     }
 

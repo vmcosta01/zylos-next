@@ -350,7 +350,16 @@ fn executar(tipo: Tipo, a: &Value, ctx: &Contexto) -> Result<Saida, ErroFerramen
                 std::fs::create_dir_all(pai).map_err(falhou)?;
             }
             std::fs::write(&destino, &svg).map_err(falhou)?;
-            let saida = Saida::texto(format!("Gráfico gravado em {rel} ({} bytes).", svg.len()));
+            let maximo = zylos_planilha::grafico::MAX_TITULO;
+            let corte = if titulo.chars().count() > maximo {
+                format!(" O título passou de {maximo} letras e saiu cortado.")
+            } else {
+                String::new()
+            };
+            let saida = Saida::texto(format!(
+                "Gráfico gravado em {rel} ({} bytes).{corte}",
+                svg.len()
+            ));
             Ok(crate::diagrama::anexar_nota(saida, &rel, &svg)
                 .com_dados(json!({"arquivo": rel, "svg": svg})))
         }
@@ -559,10 +568,25 @@ mod tests {
                     .await
                     .unwrap();
                 assert_eq!(s.partes.len(), 1, "{tipo} {ate}: {}", texto(&s));
+                assert!(!texto(&s).contains("cortado"), "{}", texto(&s));
             }
         }
         let comprido = "DESPESAS".repeat(9);
         let s = chamar(Tipo::Grafico, &d, grafico("barras", 4, &comprido))
+            .await
+            .unwrap();
+        assert_eq!(s.partes.len(), 1, "{}", texto(&s));
+        assert!(texto(&s).contains("saiu cortado"), "{}", texto(&s));
+        assert!(s.dados.unwrap()["svg"].as_str().unwrap().contains('…'));
+
+        // Só letras largas, mais que a média com que o gráfico conta.
+        let largas: Vec<Value> = (1..=23)
+            .map(|i| json!({"celula": format!("A{i}"), "valor": "WWWWWWWWWWWW"}))
+            .collect();
+        chamar(Tipo::Escrever, &d, json!({"nome": "v", "celulas": largas}))
+            .await
+            .unwrap();
+        let s = chamar(Tipo::Grafico, &d, grafico("barras", 23, "Despesas"))
             .await
             .unwrap();
         assert!(texto(&s).contains("Conferi o desenho"), "{}", texto(&s));

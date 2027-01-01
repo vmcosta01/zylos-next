@@ -236,6 +236,7 @@ impl Avaliador for Novo {
             valor: f64::NAN,
             medido: json!({}),
             detalhe: String::new(),
+            nao_medido: false,
         }
     }
 }
@@ -269,6 +270,18 @@ fn minimo_do_avaliador_sobe_o_piso() {
         .falhas
         .iter()
         .any(|f| matches!(f, FalhaGate::FerramentasFalhando { .. })));
+}
+
+/// 96.7: sem nenhuma chamada não há taxa de sucesso: nem acerto, nem erro, e o relatório diz.
+#[test]
+fn sem_ferramenta_nao_conta_como_acerto() {
+    let e = exec("vazia", vec![], Some(0.10));
+    let v = avaliar_portao(&[e], &avaliadores_padrao(), &Politica::default());
+    assert!(v.passou(), "{:?}", v.falhas);
+    assert_eq!(v.nao_medidos.len(), 1);
+    let texto = v.relatorio();
+    assert!(texto.contains("=não medido"), "{texto}");
+    assert!(texto.contains("na execução vazia"), "{texto}");
 }
 
 #[test]
@@ -352,4 +365,62 @@ fn paginas_relidas_por_outro_programa_nao_sao_repeticao() {
     // O mesmo programa de novo, ou a mesma página dentro de um programa só, continua reprovando.
     assert!(repetiu(&rodar(&["conta()", "conta()"], &todas)));
     assert!(repetiu(&rodar(&["conta()"], &[1; 10])));
+}
+
+/// Defeito 241: um programa que errou, com as chamadas que ele fez por dentro, é um tropeço só;
+/// quatro programas errados seguidos continuam reprovando.
+#[test]
+fn programa_que_errou_conta_uma_vez_no_sem_progresso() {
+    let rodar = |errados: usize| {
+        let mut passos = Vec::new();
+        for i in 0..errados {
+            let pai = passos.len() as u32 + 1;
+            let args = json!({ "codigo": format!("tentativa {i}") });
+            passos.push(passo_ferramenta(pai, "programa.executar", args, true));
+            for pagina in 0..4 {
+                let numero = passos.len() as u32 + 1;
+                let args = json!({ "pag": pagina });
+                let mut p = passo_ferramenta(numero, "loja.listar", args, true);
+                p["detalhe"]["pai"] = json!(pai);
+                passos.push(p);
+            }
+        }
+        let mut e = exec("programas", vec![], Some(0.10));
+        e.passos = serde_json::from_value(json!(passos)).expect("passos válidos");
+        avaliar_portao(&[e], &avaliadores_padrao(), &Politica::default())
+            .falhas
+            .iter()
+            .any(|f| matches!(f, FalhaGate::SemProgresso { .. }))
+    };
+    assert!(!rodar(1));
+    assert!(rodar(4));
+}
+
+/// Defeito 335: dez páginas pedidas juntas, todas com o mesmo erro, são um tropeço só; o mesmo
+/// erro volta após volta continua reprovando, e uma chamada boa na volta conta como progresso.
+#[test]
+fn chamadas_da_mesma_volta_contam_uma_vez_no_sem_progresso() {
+    let medir = |voltas: usize, por_volta: usize, uma_boa: bool| {
+        let mut passos = Vec::new();
+        for v in 0..voltas {
+            let mut pensar = passo_ferramenta(passos.len() as u32 + 1, "", json!({}), false);
+            pensar["tipo"] = json!("pensamento");
+            pensar["detalhe"] = json!({});
+            passos.push(pensar);
+            for c in 0..por_volta {
+                let args = json!({ "chave": c, "de": v });
+                let erro = !(uma_boa && c == 0);
+                let numero = passos.len() as u32 + 1;
+                passos.push(passo_ferramenta(numero, "contexto.recuperar", args, erro));
+            }
+        }
+        let mut e = exec("voltas", vec![], Some(0.10));
+        e.passos = serde_json::from_value(json!(passos)).expect("passos válidos");
+        let v = avaliar_portao(&[e], &avaliadores_padrao(), &Politica::default());
+        notas_de(&v, "sem_progresso")
+    };
+    assert_eq!(medir(1, 10, false), 1.0);
+    assert_eq!(medir(6, 1, false), 0.0);
+    assert_eq!(medir(6, 10, false), 0.0);
+    assert_eq!(medir(6, 10, true), 1.0);
 }

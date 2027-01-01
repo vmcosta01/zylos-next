@@ -4,6 +4,7 @@
 //! caminho usa senha nem abre o site no navegador. Publicar e responder pedem o sim a cada vez.
 
 pub mod graph;
+pub mod radar;
 
 use std::collections::{HashMap, VecDeque};
 use std::io::Cursor;
@@ -26,7 +27,7 @@ pub fn ferramentas(meta: Meta) -> Vec<Arc<dyn Ferramenta>> {
     let vistos = Arc::new(Vistos::default());
     let rede = json!({ "type": "string", "enum": ["instagram", "facebook"] });
     let texto = |d: &str| json!({ "type": "string", "minLength": 1, "description": d });
-    vec![
+    let mut v: Vec<Arc<dyn Ferramenta>> = vec![
         Arc::new(Ler {
             perfil: Perfil::novo(
                 "meta.ler",
@@ -106,10 +107,12 @@ pub fn ferramentas(meta: Meta) -> Vec<Arc<dyn Ferramenta>> {
                 Efeito::Irreversivel,
             )
             .com_aprovacao_obrigatoria(true),
-            meta,
+            meta: meta.clone(),
             vistos,
         }),
-    ]
+    ];
+    v.extend(radar::ferramentas(meta));
+    v
 }
 
 fn invalido(m: impl Into<String>) -> ErroFerramenta {

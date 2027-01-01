@@ -15,6 +15,8 @@ pub enum Parte {
     Texto { citado: String, inteiro: String },
     /// O artigo não tem essa parte.
     NaoExiste(String),
+    /// O caput não tem o inciso ou a alínea citada, mas um parágrafo tem: a parte citada e onde ela está.
+    EmOutroLugar { citada: String, onde: String },
     /// A parte, ou o artigo inteiro ("texto"), foi revogada, vetada ou perdeu a vigência.
     SemVigor(String),
     /// A citação tem algo que não sabemos ler, ou o artigo fala dessa parte num lugar em que não a
@@ -27,6 +29,8 @@ enum Nivel {
     Caput,
     Paragrafo(String),
     Inciso(String),
+    /// "§ 6º e inciso XXI": o "e" soma o inciso, que costuma ser do caput, e não desse parágrafo.
+    IncisoSomado(String),
     Alinea(String),
 }
 
@@ -54,8 +58,9 @@ static NIVEIS: LazyLock<Option<Regex>> = LazyLock::new(|| {
         r"|(?:§|(?i:\bpar[áa]grafo))\s*(?P<par>\d+)\s*[ºo°]?(?:\s*-(?P<letra>[A-Z])\b|(?P<ponto>[A-NP-Z])\b)?",
         r"|(?i:\binciso\s+(?P<minusculo>[ivxlc]+))\b",
         r"|(?:(?i:\bincisos?)\s+)?\b(?P<inciso>[IVXLC]+(?:-[A-Z])?)\b",
-        r#"|(?i:\bal[íi]neas?)\s+["“'‘]?(?P<alinea>[a-z])\b["”'’]?\)?"#,
-        r#"|["“'‘](?P<aspas>[a-z])["”'’]|\b(?P<fecha>[a-z])\)|,\s*(?P<solta>[a-z])\s*(?:,|$)"#,
+        r#"|(?i:\bal[íi]neas?)\s+["“'‘]?(?P<alinea>[a-zA-Z])\b["”'’]?\)?"#,
+        // Maiúscula também, menos as que entre aspas podem ser inciso: "I", "V", "X" e "L".
+        r#"|["“'‘](?P<aspas>[a-zA-HJKM-UWYZ])["”'’]|\b(?P<fecha>[a-z])\)|,\s*(?P<solta>[a-z])\s*(?:,|$)"#,
     ))
 });
 /// O que sobra sem ser lido e muda o endereço.
@@ -73,6 +78,8 @@ static ROTULO: LazyLock<Option<Regex>> = LazyLock::new(|| {
         r"|\b(?P<inciso>[IVXLC]+(?:-[A-Z])?)\s*[-–—]\s",
         r"|\b(?P<inciso_ponto>[IVXLC]+-[A-Z])\.\s",
         r"|\b(?P<alinea>[a-z])\)\s",
+        // "IX todos os julgamentos": o acervo traz incisos sem o traço. `proximo` confere o lugar.
+        r"|\b(?P<inciso_nu>[IVXLC]+(?:-[A-Z])?)\s+",
     ))
 });
 
@@ -138,7 +145,7 @@ pub fn parte_citada(citacao: &str, norma: &str, artigo: &str) -> Parte {
     let sem_norma = abrir_paragrafos(&citacao.replacen(norma, " ", 1));
     let varios = artigos
         .captures(&sem_norma)
-        .is_some_and(|c| c[1].contains(" e ") || c[1].contains(','));
+        .is_some_and(|c| c[1].to_lowercase().contains(" e ") || c[1].contains(','));
     let sem_artigo = artigos.replace(&sem_norma, " ");
     let Some((niveis, resto)) = ler_niveis(&sem_artigo) else {
         return Parte::NaoLida;
@@ -174,7 +181,19 @@ pub fn parte_citada(citacao: &str, norma: &str, artigo: &str) -> Parte {
             }
             // Com outro artigo colado ou duas redações, a parte pode ter ficado do lado errado.
             Achado::Falta if tem_mais_de_um_artigo(artigo) => return Parte::NaoLida,
-            Achado::Falta => return Parte::NaoExiste(alvo.nome()),
+            // O inciso somado a um parágrafo pode ser dele, e não do caput.
+            Achado::Falta if niveis.iter().any(|n| matches!(n, Nivel::IncisoSomado(_))) => {
+                return Parte::NaoLida
+            }
+            Achado::Falta => {
+                return match alvo.num_paragrafo(&linhas) {
+                    Some(onde) => Parte::EmOutroLugar {
+                        citada: alvo.nome(),
+                        onde: onde.nome(),
+                    },
+                    None => Parte::NaoExiste(alvo.nome()),
+                }
+            }
         };
         inteiro.extend(contexto(&linhas, &alvo));
         inteiro.push(texto.clone());
@@ -276,7 +295,11 @@ pub(crate) fn mesmo_texto(proprio: &str, colado: &str) -> bool {
         .or_else(|| proprio.strip_prefix(&colado));
     sobra.is_some_and(|sobra| {
         TITULO.as_ref().is_some_and(|r| r.is_match(sobra))
-            || !ROTULO.as_ref().is_none_or(|r| r.is_match(sobra))
+            || ROTULO.as_ref().is_some_and(|r| {
+                // O "I" de um título não é começo de inciso.
+                let mut rotulos = r.captures_iter(sobra);
+                rotulos.all(|c| c.name("inciso_nu").is_some())
+            })
     })
 }
 
@@ -361,9 +384,15 @@ fn ler_niveis(texto: &str) -> Option<(Vec<Nivel>, String)> {
         niveis.push(if nome("caput").is_some() {
             Nivel::Caput
         } else if let Some(inciso) = nome("inciso").or_else(|| nome("minusculo")) {
-            Nivel::Inciso(inciso.to_uppercase())
+            let inciso = inciso.to_uppercase();
+            let somado = entre.trim_matches([' ', ',']).eq_ignore_ascii_case("e");
+            if somado && matches!(niveis.last(), Some(Nivel::Paragrafo(_))) {
+                Nivel::IncisoSomado(inciso)
+            } else {
+                Nivel::Inciso(inciso)
+            }
         } else if let Some(alinea) = alinea {
-            Nivel::Alinea(alinea)
+            Nivel::Alinea(alinea.to_lowercase())
         } else {
             Nivel::Paragrafo(numero_do_paragrafo(&c)?)
         });
@@ -371,6 +400,12 @@ fn ler_niveis(texto: &str) -> Option<(Vec<Nivel>, String)> {
     resto.push_str(&texto[fim..]);
     if do_menor_para_o_maior {
         niveis.reverse();
+        // Ao contrário, o "e" já não diz a que o inciso se soma.
+        for nivel in &mut niveis {
+            if let Nivel::IncisoSomado(i) = nivel {
+                *nivel = Nivel::Inciso(std::mem::take(i));
+            }
+        }
     }
     Some((niveis, resto))
 }
@@ -404,6 +439,10 @@ fn enderecos(niveis: &[Nivel]) -> Vec<Endereco> {
                 inciso: Some(i.clone()),
                 alinea: None,
             },
+            Nivel::IncisoSomado(i) => Endereco {
+                inciso: Some(i.clone()),
+                ..Default::default()
+            },
             Nivel::Alinea(a) => Endereco {
                 alinea: Some(a.clone()),
                 ..anterior.clone()
@@ -413,7 +452,7 @@ fn enderecos(niveis: &[Nivel]) -> Vec<Endereco> {
         let detalha = match nivel {
             Nivel::Inciso(_) => anterior.inciso.is_none() && anterior.alinea.is_none(),
             Nivel::Alinea(_) => anterior.alinea.is_none(),
-            Nivel::Caput | Nivel::Paragrafo(_) => false,
+            Nivel::Caput | Nivel::Paragrafo(_) | Nivel::IncisoSomado(_) => false,
         };
         if detalha {
             lista.pop();
@@ -440,11 +479,23 @@ impl Endereco {
         }
     }
 
+    /// O mesmo inciso ou alínea dentro de um parágrafo, quando a citação não disse o parágrafo: o
+    /// inciso VI do art. 2º da Lei 9.784 é do parágrafo único.
+    fn num_paragrafo<'a>(&self, linhas: &'a [(Endereco, String)]) -> Option<&'a Endereco> {
+        if self.paragrafo.is_some() || *self == Endereco::default() {
+            return None;
+        }
+        linhas
+            .iter()
+            .map(|(e, _)| e)
+            .find(|e| e.paragrafo.is_some() && e.inciso == self.inciso && e.alinea == self.alinea)
+    }
+
     /// Se o artigo traz o rótulo desta parte num lugar que não soubemos separar.
     fn aparece_solta(&self, artigo: &str, linhas: &[(Endereco, String)]) -> bool {
         let rotulo = match (&self.alinea, &self.inciso, &self.paragrafo) {
             (Some(alinea), ..) => format!(r"\b{alinea}\s*[-–—.)]"),
-            (_, Some(inciso), _) => format!(r"\b{inciso}\s*[-–—.)]"),
+            (_, Some(inciso), _) => format!(r"(?m)\b{inciso}\s*[-–—.)]|^\s*{inciso}\s"),
             (_, _, Some(p)) if p == "único" => r"(?i)par[áa]grafo\s+[úu]nico".to_string(),
             (_, _, Some(p)) => match p.split_once('-') {
                 Some((numero, letra)) => {
@@ -554,6 +605,28 @@ fn proximo(atual: &Endereco, c: &regex::Captures, antes: &str, depois: &str) -> 
             > atual.inciso.as_deref().map_or((0, ""), ordem_do_inciso);
         let repete = atual.inciso.as_deref() == Some(inciso.as_str()) && abre && !entre_aspas;
         return (abre_item && cresce || repete).then(|| Endereco {
+            paragrafo: atual.paragrafo.clone(),
+            inciso: Some(inciso.as_str().to_string()),
+            alinea: None,
+        });
+    }
+    if let Some(inciso) = c.name("inciso_nu") {
+        // Sem o traço, só vale o inciso seguinte ao último, depois de ponto e vírgula, ponto ou
+        // dois-pontos: "nos incisos I e II do caput" e "Título I" não abrem nada.
+        let ordem = ordem_do_inciso(inciso.as_str());
+        let ultima = atual.inciso.as_deref().map_or((0, ""), ordem_do_inciso);
+        let seguinte = ordem.0 == ultima.0 + 1 || ordem.0 == ultima.0 && ordem.1 > ultima.1;
+        // "I e II do caput" e "I a IV do art. 2º" falam de incisos; "I a soberania" é um.
+        let mut palavras = depois.split_whitespace();
+        let fala_de_incisos = match palavras.next() {
+            Some("e" | "ou" | "do" | "deste") => true,
+            Some("a" | "ao") => palavras
+                .next()
+                .is_some_and(|p| p.chars().all(|c| "IVXLC".contains(c))),
+            _ => false,
+        };
+        let frase = depois.starts_with(|c: char| c == '(' || c.is_lowercase()) && !fala_de_incisos;
+        return (abre && seguinte && frase).then(|| Endereco {
             paragrafo: atual.paragrafo.clone(),
             inciso: Some(inciso.as_str().to_string()),
             alinea: None,
@@ -765,6 +838,77 @@ mod testes {
         ] {
             assert_eq!(citado(citacao, "CDC", ART_51), esperado, "{citacao}");
         }
+    }
+
+    /// 282: no texto atual do acervo, dezenas de incisos da Constituição vêm sem o traço.
+    /// 295: o inciso VI do art. 2º da Lei 9.784 é do parágrafo único; a alínea pode vir maiúscula.
+    #[test]
+    fn inciso_do_paragrafo_e_alinea_maiuscula() {
+        let art_2 = "Art. 2º A Administração obedecerá aos princípios da legalidade.\n\nParágrafo único. Serão observados os critérios de:\n\nI - atuação conforme a lei;\n\nII - atendimento a fins gerais;";
+        assert_eq!(
+            parte_citada("art. 2°, inciso II", "", art_2),
+            Parte::EmOutroLugar {
+                citada: "inciso II".into(),
+                onde: "parágrafo único, inciso II".into()
+            }
+        );
+        let falta = |c: &str| matches!(parte_citada(c, "", art_2), Parte::NaoExiste(_));
+        assert!(falta("art. 2º, inciso IX"));
+        assert!(falta("art. 2º, § 3º, II"));
+        let art_564 = "Art. 564. A nulidade ocorrerá:\n\nIII - por falta de:\n\na) a denúncia;\n\nb) o exame;\n\nc) a nomeação de defensor;";
+        for citacao in [
+            "art. 564, III, \"C\"",
+            "art. 564, III, alínea C",
+            "art. 564, III, c",
+        ] {
+            assert_eq!(
+                citado(citacao, "", art_564),
+                "c) a nomeação de defensor;",
+                "{citacao}"
+            );
+        }
+    }
+
+    #[test]
+    fn inciso_sem_traco() {
+        let art_93 = "**Art. 93.** Lei complementar disporá sobre o Estatuto da Magistratura, observados os seguintes princípios:\n\nI - ingresso na carreira, mediante concurso, obedecendo-se ao inciso II e às normas;\n\nII promoção de entrância para entrância, atendidas as seguintes normas:\n\na) é obrigatória a promoção do juiz;\n\nb) a promoção pressupõe dois anos;\n\nIII o acesso aos tribunais;\n\nIV (Revogado);";
+        for (citacao, esperado) in [
+            ("art. 93, I", "I - ingresso na carreira, mediante concurso, obedecendo-se ao inciso II e às normas;"),
+            ("art. 93, II, b", "b) a promoção pressupõe dois anos;"),
+            ("art. 93, III", "III o acesso aos tribunais;"),
+            ("art. 93, IV", "SemVigor(\"inciso IV\")"),
+            ("art. 93, V", "NaoExiste(\"inciso V\")"),
+        ] {
+            assert_eq!(citado(citacao, "", art_93), esperado, "{citacao}");
+            // Também com o artigo inteiro numa linha.
+            let linha = art_93.replace("\n\n", " ");
+            assert_eq!(citado(citacao, "", &linha), esperado, "numa linha: {citacao}");
+        }
+        // Falar de incisos não abre nenhum.
+        let fala = "Art. 2º O prazo corre. I e II do art. 1º não se aplicam. I a IV também não.";
+        assert!(matches!(
+            parte_citada("art. 2º, II", "", fala),
+            Parte::NaoExiste(_)
+        ));
+        // Fora da ordem, não dá para ter certeza: duvida, em vez de negar.
+        let salto = "Art. 3º São bens:\n\nI - os lagos;\n\nIX os terrenos;";
+        assert_eq!(parte_citada("art. 3º, IX", "", salto), Parte::NaoLida);
+    }
+
+    /// 284: o "e" soma o inciso do caput, e não do parágrafo.
+    #[test]
+    fn inciso_somado_a_um_paragrafo() {
+        let art_37 = "Art. 37. A administração obedecerá ao seguinte:\n\nI - os cargos são acessíveis;\n\nXXI - as obras serão licitadas;\n\n§ 1º A publicidade é educativa:\n\nII - sem nomes;\n\n§ 6º As pessoas jurídicas responderão.";
+        assert_eq!(
+            citado("art. 37, § 6° e inciso XXI", "", art_37),
+            "§ 6º As pessoas jurídicas responderão.\nXXI - as obras serão licitadas;"
+        );
+        assert_eq!(citado("art. 37, § 1º, II", "", art_37), "II - sem nomes;");
+        // O inciso II só existe no § 1º: pode ser dele.
+        assert_eq!(
+            parte_citada("art. 37, § 1º e inciso II", "", art_37),
+            Parte::NaoLida
+        );
     }
 
     /// Artigos como o acervo do PC os guarda: cada um numa linha só, com links no meio.

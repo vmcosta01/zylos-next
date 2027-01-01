@@ -1,6 +1,9 @@
 //! Voz (F64.6): marcas de texto de máquina que não cabem num ato judicial: abertura com
 //! saudação, transição vazia, palavra-clichê, hedging e excesso de conectivos. Determinístico.
 //! O que está entre aspas é citação de outra pessoa e fica de fora.
+//!
+//! Só a saudação de assistente e o clichê em inglês seguram o ato ([`Voz::de_maquina`]). O resto
+//! também aparece em decisão escrita por gente (46 de 70, no teste do 286), e por isso só avisa.
 
 use std::sync::OnceLock;
 
@@ -20,6 +23,16 @@ pub struct Achado {
 pub struct Voz {
     pub pontos: u32,
     pub achados: Vec<Achado>,
+}
+
+impl Voz {
+    /// As marcas que pessoa nenhuma deixa num ato.
+    pub fn de_maquina(&self) -> impl Iterator<Item = &Achado> {
+        let certas = ["preambulo", "slop", "indisponivel"];
+        self.achados
+            .iter()
+            .filter(move |a| certas.contains(&a.tipo))
+    }
 }
 
 struct Padroes {
@@ -302,13 +315,27 @@ fn normaliza(s: &str) -> String {
     out
 }
 
-const ATRIBUICOES: [&str; 5] = ["alega", "afirma", "sustenta", "aduz", "narra"];
-const VIZINHOS: [&str; 8] = [
+const ATRIBUICOES: [&str; 10] = [
     "alega",
+    "alegou",
     "afirma",
+    "afirmou",
     "sustenta",
+    "sustentou",
     "aduz",
+    "aduziu",
     "narra",
+    "narrou",
+];
+/// Radicais: pegam "alegou", "alegando", "alegação".
+const VIZINHOS: [&str; 10] = [
+    "aleg",
+    "afirm",
+    "sustent",
+    "aduz",
+    "narr",
+    "argument",
+    "defend",
     "segundo",
     "conforme",
     "de acordo com",
@@ -405,6 +432,16 @@ mod testes_atribuicao {
     fn funcao_mantem_atribuicao() {
         let frase = "A autora alega que pagou todas as parcelas do contrato em dia.";
         assert!(perda_de_atribuicao(frase, frase).is_empty());
+    }
+
+    #[test]
+    fn funcao_verbo_no_passado_tambem_e_atribuicao() {
+        let fonte = "O réu alegou que pagou todas as parcelas do contrato.";
+        assert!(perda_de_atribuicao(fonte, fonte).is_empty());
+        assert_eq!(
+            perda_de_atribuicao(fonte, "O réu pagou todas as parcelas do contrato.").len(),
+            1
+        );
     }
 
     #[test]

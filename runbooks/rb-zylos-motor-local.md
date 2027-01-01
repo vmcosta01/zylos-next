@@ -1,5 +1,5 @@
 # Runbook: modelo local e motor próprio, medições na placa (zylos)
-**Versão:** 1.0.0 · **Data:** 2026-12-25 · **Pacotes:** `crates/zylos-agente`, `crates/zylos-pensar`, `crates/zylos-assimilator`, `crates/zylos-bancada`, `crates/zylos-gabarito`, `xtask`
+**Versão:** 1.0.0 · **Data:** 2026-12-25 · **Pacotes:** `crates/zylos-agente`, `crates/zylos-pensar`, `crates/zylos-assimilator`, `crates/zylos-bancada`, `crates/zylos-gabarito`, `crates/zylos-motor`, `xtask`
 
 ## 1. O que é
 
@@ -33,7 +33,7 @@ Não rode comandos de medição de desenvolvedor se o passo 8 falhar. O código 
 | `zylos-cli provedores listar` | Lista os provedores e se a chave de cada um está pronta. |
 | `zylos-cli provedores modelos <NOME>` | Lista os modelos que o provedor oferece, perguntando a ele. |
 | `zylos-cli modelos estado` | Mostra se o modelo local está instalado e qual embedder o gateway vai usar. |
-| `zylos-cli modelos baixar` | Baixa o multilingual-e5-small, cerca de 135 MB, para `~/.zylos/modelos`, conferindo o SHA-256 de cada arquivo. |
+| `zylos-cli modelos baixar` | Baixa os modelos da busca (multilingual-e5-large e o reordenador), cerca de 875 MB, para `~/.zylos/modelos`, conferindo o SHA-256 de cada arquivo. |
 | `zylos-cli status` | Confere o gateway e a saúde dos subsistemas. |
 | `zylos-cli doutor` | Diagnóstico desta máquina: executores de código, agentes de código externos e integridade dos bancos do zylos. |
 
@@ -48,6 +48,41 @@ Não rode comandos de medição de desenvolvedor se o passo 8 falhar. O código 
 | `cargo run -p zylos-assimilator --example gravar_qwen_mm_edu` | Grava os checks de texto do `edu-agent`. Precisa de `python3`. |
 | `cargo run -p zylos-assimilator --example gravar_qwen_mm_edu2` | Grava mais 5 checks de texto do `edu-agent`. Precisa de `python3`. |
 | `cargo run -p zylos-assimilator --example gravar_qwen_mm_edu3` | Grava mais 15 checks de texto do `edu-agent`. Precisa de `python3`. |
+
+### Servidor do motor próprio
+
+`crates/zylos-motor` abre o Qwen4 em GGUF e responde no formato do llama-server. Ouve só nesta máquina, em `127.0.0.1`. Hoje é ligado à mão; o aplicativo ainda não o liga sozinho.
+
+```text
+cargo run --release -p zylos-motor --bin zylos-motor-servidor -- --modelo <arquivo.gguf>
+```
+
+| Opção | Para que serve | Sem ela |
+|---|---|---|
+| `--modelo` | Arquivo GGUF do modelo. | obrigatória |
+| `--tabela-ple` | Arquivo GGUF com a tabela de n-gramas, quando ela vem separada. | sem arquivo à parte |
+| `--porta` | Porta do servidor. | 8090 |
+| `--cache-mb` | RAM para os especialistas mais usados. Em `auto`, usa a que sobra e encolhe quando outro programa precisa. | `auto` |
+| `--folga-mb` | RAM que o `auto` tenta deixar livre. | 5120 |
+| `--comecos-mb` | RAM para os começos de conversa já lidos. | 1024 |
+| `--conversas` | Pasta onde as conversas ficam no SSD. | nada é gravado |
+| `--conversas-gb`, `--gravar-por-dia-gb` | Tamanho da pasta e limite de gravação por dia, para poupar o SSD. | 20 e 10 |
+| `--juntas` | Conversas atendidas ao mesmo tempo. | 4 |
+| `--nucleos` | Linhas de execução. | uma por núcleo físico |
+| `--perfil`, `--aquecer` | Arquivo com os especialistas mais usados e quantos por camada ler antes do primeiro pedido. | sem perfil; 32 |
+| `--max-ler`, `--max-gerar` | Limites de palavras (tokens) por pedido. | 32768 e 4096 |
+| `--conta-exata` | Troca a conta rápida pela exata. Serve para conferir. | conta rápida |
+| `--placa`, `--placa-folga-mb`, `--placa-max-mb` | Usa a placa NVIDIA, com a folga e o teto dados. Pede o motor compilado com `--features cuda`. | desligada; 512; sem teto |
+| `--placa-especialistas-mb` | Sobe para a placa os especialistas mais usados do perfil, até este tamanho. Pede `--placa` e `--perfil`. | nenhum |
+| `--rascunho` | Palpites adiantados por palavra. | 0 |
+
+| Rota | Para que serve |
+|---|---|
+| `GET /health` | Diz se o servidor está no ar. |
+| `GET /v1/models` | Nome do modelo aberto. |
+| `POST /v1/chat/completions` | Conversa. O campo `user` separa os donos. |
+| `POST /esquecer` | Apaga o que o motor guardou de um dono. |
+| `POST /descansar` | Grava no SSD as conversas que só estão na RAM. Pede `--conversas`. |
 
 ### Variáveis
 
@@ -88,6 +123,10 @@ Não rode comandos de medição de desenvolvedor se o passo 8 falhar. O código 
 | `modelos estado` mostra modelo não instalado | O modelo local ainda não foi baixado | Rode `zylos-cli modelos baixar` |
 | `status` não responde | O gateway não está no ar | Rode `zylos-cli doutor` e veja o diagnóstico |
 | `cargo xtask orcamento` reprova sem motivo claro | A máquina estava ocupada por outros programas | Rode de novo; a rodada é repetida sozinha quando a máquina está ocupada |
+| `zylos-motor-servidor` não abre a porta | Outro programa usa a mesma porta | Use `--porta` com outro número |
+| `zylos-motor-servidor` diz que `--placa` pede `--features cuda` | O motor foi compilado sem a placa | Compile com `--features cuda` ou tire `--placa` |
+| O PC fica com pouca RAM durante a conversa | A folga do cache automático é pequena para o que está aberto | Aumente `--folga-mb` ou fixe `--cache-mb 2048` |
+| Uma resposta parece errada | Conta rápida, placa ou defeito novo | Repita com `--conta-exata` e sem `--placa`, e compare |
 | Comparação mostra "dentro do ruído" | A diferença é menor que o dobro da variação, e nunca menos que 10.0 | Não conclua que houve melhora ou piora |
 | Comparação avisa que os binários são idênticos | As duas pastas têm o mesmo binário | Use pastas de versões diferentes |
 | `gravar_qwen_mm_*` falha | Falta `python3` | Instale o `python3` e rode de novo |
@@ -107,6 +146,8 @@ A medição sem ruído em `xtask/src/orcamento.rs` e `xtask/src/orcamento/compar
 
 O gabarito em `crates/zylos-gabarito` usa contas lentas e simples, em f32, para conferir o motor próprio camada por camada. Clareza vale mais que velocidade. A maior diferença por camada contra a referência em CPU do loopy foi 0,0000022, com limite 0,001. O hash de n-gramas usa contexto de até 3 tokens cortado no EOS, mistura por multiplicação e XOR em u64 com wrapping, 8 linhas para 2-gramas e 8 para 3-gramas.
 
+O motor em `crates/zylos-motor` deixa os especialistas no arquivo e os lê sob demanda, com um cache na RAM. Dividir as contas entre núcleos não muda a resposta. A placa, na última medida, empatou com o processador; por isso vem desligada. Conversas guardadas no SSD ficam em 16 bits, e a conversa retomada pode diferir da original em detalhes.
+
 Os portes Rust nativos das lógicas puras do Qwen-MM-Plugins usam plugin wasm32-wasip2. Os lotes 1 e 4 passam no portão 100%. Os lotes 2 e 3 estão gravados e faltam passar. O lote 5 e o lote 6 têm exemplos de gravação com `python3`.
 
 Limites: os itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real. Não se afirma que algo foi testado, medido ou está em produção. O repositório é público: nada de nomes de pessoas, caminhos de disco de alguém, chaves ou dados pessoais.
@@ -122,5 +163,14 @@ Limites: os itens marcados 🟡 têm código pronto, mas ainda sem prova em uso 
 | 62.8 | Medir desempenho sem ruído: contadores de instruções, trocas de contexto e alocações | `xtask/src/orcamento.rs`; `xtask/src/orcamento/comparar.rs` |
 | 68.1 | Bancada de medição e planejador "cabe ou não cabe" para modelos locais | `crates/zylos-bancada` |
 | 81.1 | Gabarito do Qwen 4. Portar para Rust as contas de conferência do LiteRT | `crates/zylos-gabarito` |
+| 68.4 | Leitor de GGUF e armário de especialistas com manifesto e SHA-256 | `crates/zylos-motor` (carregador, armário) |
+| 68.5 | Cache de especialistas com orçamento de RAM; `--cache-mb auto` usa a RAM que sobra | `crates/zylos-motor/src/memoria_livre.rs` |
+| 68.6 | Adivinhar os especialistas da próxima camada e lê-los do disco antes da conta | `crates/zylos-motor/src/adivinho.rs`, `sob_demanda.rs` |
+| 68.8 | Rascunho MTP (`--rascunho k`, desligado por padrão) | `crates/zylos-motor/src/especular.rs`, `adiante.rs` |
+| 68.9 | Foto do estado, cache KV em páginas, começo comum e conversas no SSD (`--conversas`) | `crates/zylos-motor/src/foto.rs`, `paginas.rs`, `prefixo.rs`, `conversas.rs`, `guarda.rs` |
+| 78.12 | Rascunho pelo próprio texto repetido, com regulador | `crates/zylos-motor/src/rascunho.rs` |
+| 81.4 | Planejador do que vai para a placa, com folga de 512 MB | `crates/zylos-motor` (planejador) |
+| 81.7 | Leitura em blocos de até 256 palavras | `crates/zylos-motor/src/leitura.rs` |
+| 81.8 | Troca de especialistas numa única operação | `crates/zylos-motor` (armário) |
 
-Itens 🟡 têm código pronto, mas ainda sem prova em uso real: 34.13, 34.17b, F39.29, F39.109, 68.1 e 81.1.
+Itens 🟡 têm código pronto, mas ainda sem prova em uso real: 34.13, 34.17b, F39.29, F39.109, 68.1, 68.4, 68.5, 68.6, 68.8, 68.9, 78.12, 81.1, 81.4, 81.7 e 81.8.

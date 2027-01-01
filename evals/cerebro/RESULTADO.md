@@ -191,3 +191,28 @@ Medido no CI em 27/12/2026, com as mesmas perguntas. O vetor é do pedido com a 
 | palavras e sentido, reordenados | 35 de 36 | 0,810 | 5,7 s |
 
 A reordenação acha mais duas e ficou de fora pela espera. Esses números são da lista de conversas, antes de ela se juntar aos outros lugares na lista única. Na ordem da lista única, o caminho que a pessoa usa, também são 33 de 36 entre os 8 primeiros, com menos acertos no primeiro lugar (14 contra 21; MRR 0,579), medido no CI em 28/12/2026.
+
+### Conversas curtas (defeito 249)
+
+No PC do dono, em 28/12/2026, a busca achou 0 de 5 perguntas curtas e 2 de 5 frases em cinco conversas inventadas. A causa era a nota mínima de semelhança: ela escondia a conversa certa. Sem a nota mínima, a lista só ordena.
+
+Medido no mesmo PC em 29/12/2026, com o modelo de verdade, na lista fechada de `conversas-curtas.json` (20 conversas inventadas, duas perguntas cada, com outras palavras):
+
+| pergunta | no primeiro | nos 3 primeiros | nos 5 primeiros |
+|---|---|---|---|
+| curta | 19 de 20 | 19 | 20 |
+| frase | 5 de 20 | 17 | 19 |
+
+As dez perguntas do teste que tinha falhado passaram: a conversa certa ficou entre as 3 primeiras em todas, e em primeiro em 8. O ponto fraco são as frases: qualquer palavra em comum com outra conversa põe essa outra na frente.
+
+### As 36 perguntas públicas, sem a nota mínima
+
+Medido em 29/12/2026 com o mesmo código em duas máquinas (perguntas certas entre os 8 primeiros):
+
+| máquina | busca de conversas | lista única | vetores das 1.242 trocas |
+|---|---|---|---|
+| nuvem, processador com AVX-512 | 33 de 36 (MRR 0,707) | 33 de 36 (0,578) | 829 s |
+| CI, máquina lenta | 32 de 36 (MRR 0,661) | 31 de 36 (0,540) | 4.390 s |
+| CI, com o PR #660 (lote 81, 30/12) | 33 de 36 (MRR 0,707) | 33 de 36 (0,578) | 432 s |
+
+Na primeira, tirar a nota mínima não perdeu nenhuma pergunta: são as mesmas contagens de 27 e 28/12. O 31 do CI fica abaixo do aceite (32). A causa provável é o processador sorteado: sem AVX-512 o motor do modelo arredonda diferente e os vetores mudam, defeito que o PR #660 conserta. Com ele, no lote 81 (#679), o CI deu 33 e 33, acima do aceite. O registro da medida não diz o processador, e ela foi rápida; por isso não prova que uma máquina lenta daria o mesmo. As perguntas curtas deram 39 de 40 no CI e 38 de 40 na outra máquina.

@@ -62,7 +62,21 @@ pub trait Maquina: Send + Sync {
         ate: (i32, i32),
         seguir: &dyn Fn() -> bool,
     ) -> Result<(), FalhaEntrada>;
-    fn digitar(&self, texto: &str) -> Result<(), FalhaEntrada>;
+    /// `seguir` é perguntado antes de cada pedaço: um erro dele para a digitação no meio.
+    fn digitar(
+        &self,
+        texto: &str,
+        seguir: &dyn Fn() -> Result<(), String>,
+    ) -> Result<(), FalhaEntrada>;
+    /// A janela da frente agora (`None` quando o sistema não diz).
+    fn na_frente(&self) -> Option<u32> {
+        None
+    }
+    /// Até `quantos` caracteres logo antes do cursor de texto do programa em foco, para
+    /// conferir o que foi digitado. `None` = não dá para ler, ou é campo de senha.
+    fn antes_do_cursor(&self, _janela: &Janela, _quantos: usize) -> Option<String> {
+        None
+    }
     fn tecla(&self, tecla: &str, modificadores: &[String]) -> Result<(), FalhaEntrada>;
     fn focar(&self, janela: &Janela) -> Result<(), String>;
     /// O foco do teclado está num campo de senha? (`false` quando o sistema não diz.)
@@ -115,6 +129,55 @@ pub trait Maquina: Send + Sync {
     ) -> Result<(super::elementos::Geracao, Vec<super::elementos::Elemento>), String> {
         Err("a leitura de elementos não existe neste sistema".into())
     }
+}
+
+/// O que se manda de uma vez ao digitar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Pedaco<'a> {
+    Texto(&'a str),
+    Enter,
+    Tab,
+}
+
+/// Divide o texto e manda cada pedaço. `uma_a_uma` (Windows): cada letra vai sozinha, porque lá
+/// o programa pergunta qual é a letra só quando trata a tecla, e a resposta é a da última
+/// enviada. Com a frase inteira de uma vez, o Bloco de Notas repetia uma letra no lugar das
+/// outras (defeito 330).
+fn em_pedacos(
+    texto: &str,
+    uma_a_uma: bool,
+    seguir: &dyn Fn() -> Result<(), String>,
+    mut mandar: impl FnMut(Pedaco) -> Result<(), String>,
+) -> Result<(), FalhaEntrada> {
+    let pedacos: Vec<Pedaco> = if uma_a_uma {
+        texto
+            .char_indices()
+            .filter_map(|(i, c)| match c {
+                // Vem sempre com o `\n`, que já é o Enter.
+                '\r' => None,
+                '\n' => Some(Pedaco::Enter),
+                '\t' => Some(Pedaco::Tab),
+                _ => texto.get(i..i + c.len_utf8()).map(Pedaco::Texto),
+            })
+            .collect()
+    } else {
+        vec![Pedaco::Texto(texto)]
+    };
+    let total = pedacos.len();
+    for (n, pedaco) in pedacos.into_iter().enumerate() {
+        if let Err(motivo) = seguir() {
+            return Err(if n == 0 {
+                FalhaEntrada::nao_enviado(motivo)
+            } else {
+                FalhaEntrada::incerto(format!(
+                    "a digitação parou depois de {n} de {total} caracteres: {motivo}"
+                ))
+            });
+        }
+        // Com erro, uma parte do texto pode ter saído.
+        mandar(pedaco).map_err(FalhaEntrada::incerto)?;
+    }
+    Ok(())
 }
 
 /// Teclas que o modelo pode pedir.
@@ -394,13 +457,41 @@ impl Maquina for Real {
         })
     }
 
-    fn digitar(&self, texto: &str) -> Result<(), FalhaEntrada> {
-        use enigo::Keyboard;
-        // Com erro, uma parte do texto pode ter saído.
-        self.com_enigo(|e| {
-            e.text(texto)
-                .map_err(|e| FalhaEntrada::incerto(e.to_string()))
+    fn digitar(
+        &self,
+        texto: &str,
+        seguir: &dyn Fn() -> Result<(), String>,
+    ) -> Result<(), FalhaEntrada> {
+        use enigo::{Direction, Key, Keyboard};
+        em_pedacos(texto, cfg!(windows), seguir, |pedaco| {
+            // A trava é por pedaço: `seguir` também usa o `Enigo`, para achar o mouse.
+            self.com_enigo(|e| {
+                match pedaco {
+                    Pedaco::Enter => e.key(Key::Return, Direction::Click),
+                    Pedaco::Tab => e.key(Key::Tab, Direction::Click),
+                    Pedaco::Texto(t) => e.text(t),
+                }
+                .map_err(|e| e.to_string())
+            })?;
+            #[cfg(windows)]
+            sistema::esperar_a_tecla();
+            Ok(())
         })
+    }
+
+    fn na_frente(&self) -> Option<u32> {
+        #[cfg(windows)]
+        {
+            sistema::na_frente()
+        }
+        #[cfg(not(windows))]
+        {
+            None
+        }
+    }
+
+    fn antes_do_cursor(&self, janela: &Janela, quantos: usize) -> Option<String> {
+        super::uia::antes_do_cursor(janela.pid, quantos)
     }
 
     fn tecla(&self, tecla: &str, modificadores: &[String]) -> Result<(), FalhaEntrada> {
@@ -1151,6 +1242,50 @@ mod sistema {
         }
     }
 
+    pub fn na_frente() -> Option<u32> {
+        // SAFETY: não recebe ponteiro; sem janela na frente devolve nulo.
+        let frente = unsafe { GetForegroundWindow() };
+        (!frente.is_null()).then_some(frente as usize as u32)
+    }
+
+    /// Dá ao programa em foco tempo de tratar a tecla que acabou de sair. A mensagem vazia só
+    /// volta quando ele está atendendo: se ele engasga, a próxima letra espera (até 1 s).
+    pub fn esperar_a_tecla() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            SendMessageTimeoutW, SMTO_ABORTIFHUNG, WM_NULL,
+        };
+        let pausa = || std::thread::sleep(std::time::Duration::from_millis(8));
+        pausa();
+        // SAFETY: estrutura zerada com o tamanho certo; WM_NULL não leva ponteiro, e uma janela
+        // que já fechou só faz a chamada falhar.
+        unsafe {
+            let frente = GetForegroundWindow();
+            let thread = GetWindowThreadProcessId(frente, std::ptr::null_mut());
+            let mut info: GUITHREADINFO = std::mem::zeroed();
+            info.cbSize = std::mem::size_of::<GUITHREADINFO>() as u32;
+            let foco = if thread != 0
+                && GetGUIThreadInfo(thread, &mut info) != 0
+                && !info.hwndFocus.is_null()
+            {
+                info.hwndFocus
+            } else {
+                frente
+            };
+            if !foco.is_null() {
+                SendMessageTimeoutW(
+                    foco,
+                    WM_NULL,
+                    0,
+                    0,
+                    SMTO_ABORTIFHUNG,
+                    1_000,
+                    std::ptr::null_mut(),
+                );
+            }
+        }
+        pausa();
+    }
+
     pub fn campo_senha_em_foco() -> bool {
         // SAFETY: estruturas zeradas com o tamanho certo, como a API pede.
         unsafe {
@@ -1373,6 +1508,46 @@ mod tests {
         assert_eq!(pontos.len(), 20);
         assert_eq!(*pontos.last().unwrap(), (30, 15));
         assert_eq!(pontos[0], (-8, -4));
+    }
+
+    #[test]
+    fn digitar_no_windows_manda_uma_letra_por_vez_e_para_no_meio() {
+        let ver = |texto: &str, uma: bool, para_em: usize| {
+            let vistos = std::cell::RefCell::new(Vec::new());
+            let r = em_pedacos(
+                texto,
+                uma,
+                &|| {
+                    if vistos.borrow().len() >= para_em {
+                        return Err("a janela mudou".into());
+                    }
+                    Ok(())
+                },
+                |p| {
+                    vistos.borrow_mut().push(match p {
+                        Pedaco::Texto(t) => t.to_string(),
+                        outro => format!("{outro:?}"),
+                    });
+                    Ok(())
+                },
+            );
+            (vistos.into_inner(), r)
+        };
+        let (v, r) = ver("é 😀\r\nb\t", true, 99);
+        assert_eq!(v, ["é", " ", "😀", "Enter", "b", "Tab"]);
+        assert!(r.is_ok());
+        assert_eq!(ver("a\nb", false, 99).0, ["a\nb"]);
+
+        let (v, r) = ver("abc", true, 2);
+        assert_eq!(v, ["a", "b"]);
+        let e = r.unwrap_err();
+        assert_eq!(e.estado, super::super::entrada::EstadoEntrada::Incerto);
+        assert!(e.erro.contains("2 de 3"), "{}", e.erro);
+        // Parou antes da primeira letra: nada saiu.
+        assert_eq!(
+            ver("abc", true, 0).1.unwrap_err().estado,
+            super::super::entrada::EstadoEntrada::NaoEnviado
+        );
     }
 
     #[test]

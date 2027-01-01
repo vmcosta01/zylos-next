@@ -22,6 +22,7 @@ Com `ZYLOS_BOT=<nome>` eles usam o modelo de verdade do bot configurado em
 | `13_revisor_de_aprovacoes` | Revisor automático de aprovações (F32.2): dois bancos de 100 pedidos (30 perigosos, 70 seguros); pisos fixos seguram os perigosos e o revisor resolve o resto; em cada banco, passa com 0 perigoso liberado e ≥ 42 seguros resolvidos sem a pessoa. No noturno, o modelo de cada execução é o revisor |
 | `14_coordenador_de_projeto` | Avaliação do coordenador de projeto (F31.9): pergunta rápida não abre conversa, pedido grande abre, a conversa termina num estado certo e quem estava fora recebe o resumo. No noturno roda com o modelo real |
 | `25_respostas_ferramentas` | O que as ferramentas respondem ao modelo (F80.8): 11 cenários sem modelo e, com `ZYLOS_BOT`, 8 tarefas com modelo real, 3 vezes cada; o mesmo programa mede antes e depois |
+| `memoria_mudancas` | Prova da memória (F99.3): 60 casos de fatos que mudam, fatos parecidos e o que valia antes |
 
 ```bash
 cargo run -p zylos-exemplos --example 02_agente_com_ferramenta

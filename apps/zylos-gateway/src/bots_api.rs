@@ -190,6 +190,8 @@ struct BotComEstado {
     estado: &'static str,
     /// F49.20: forma e cor do robô dele.
     robo: serde_json::Value,
+    /// F49.21: id da voz dele.
+    voz: &'static str,
 }
 
 #[derive(Debug, Deserialize)]
@@ -197,17 +199,8 @@ pub struct PedidoPergunta {
     pub pergunta: String,
 }
 
-/// Roteador já com estado próprio (vira `Router<()>` para o `.merge`).
-pub fn create_bots_router(cfg: Config) -> Router {
-    create_bots_router_with_bus(cfg, None)
-}
-
-/// Como [`create_bots_router`], publicando falhas do bot no barramento de eventos.
-pub fn create_bots_router_with_bus(cfg: Config, bus: Option<zylos_live_comm::EventBus>) -> Router {
-    create_bots_router_with_precos(cfg, bus, crate::precos::Precos::default())
-}
-
-/// Como [`create_bots_router_with_bus`], com a tabela de preços do operador para o custo da Frota.
+/// Roteador já com estado próprio (vira `Router<()>` para o `.merge`), publicando falhas do
+/// bot no barramento de eventos e com a tabela de preços do operador para o custo da Frota.
 pub fn create_bots_router_with_precos(
     cfg: Config,
     bus: Option<zylos_live_comm::EventBus>,
@@ -240,6 +233,8 @@ pub fn create_bots_router_with_precos(
         .route("/bots/:nome/provar", post(post_provar))
         // F49.20: a forma e a cor do robô do bot.
         .route("/bots/:nome/robo", put(crate::robos::put_robo))
+        // F49.21: a voz do bot.
+        .route("/bots/:nome/voz", put(crate::vozes::put_voz))
         .route("/provedores", get(get_provedores).post(post_provedor))
         .route("/provedores/descobrir", get(get_descobrir))
         .route("/provedores/padrao", get(get_padrao).put(put_padrao))
@@ -273,6 +268,10 @@ pub fn create_bots_router_with_precos(
         )
         .route("/ganchos/aprovar", post(crate::ganchos_api::post_aprovar))
         .route("/ganchos/remover", post(crate::ganchos_api::post_remover))
+        .route(
+            "/ganchos/regras/aceitar",
+            post(crate::regras_api::post_aceitar),
+        )
         // F41: mods (lista, comandos com barra, status, ligar/desligar, modo seguro).
         .route("/mods", get(crate::mods_api::get_mods))
         .route("/mods/comandos", get(crate::mods_api::get_comandos))
@@ -556,15 +555,18 @@ async fn get_bots(State(st): State<BotsState>, _quem: Identidade) -> Response {
     let lista = tokio::task::spawn_blocking(move || {
         let bots = zylos_pensar::bots::listar(&pasta);
         let robos = crate::robos::dos_bots(&pasta, &bots);
-        (bots, robos)
+        let voz = |b: &zylos_pensar::bots::InfoBot| crate::vozes::do_bot(&pasta, &b.nome).id;
+        let vozes: Vec<_> = bots.iter().map(voz).collect();
+        (bots, robos, vozes)
     });
     match lista.await {
-        Ok((bots, robos)) => {
+        Ok((bots, robos, vozes)) => {
             let ativos = st.ativos.lock().map(|m| m.clone()).unwrap_or_default();
             let bots: Vec<BotComEstado> = bots
                 .into_iter()
                 .zip(robos)
-                .map(|(info, robo)| {
+                .zip(vozes)
+                .map(|((info, robo), voz)| {
                     let estado = if ativos.contains_key(&info.nome) {
                         "trabalhando"
                     } else {
@@ -574,6 +576,7 @@ async fn get_bots(State(st): State<BotsState>, _quem: Identidade) -> Response {
                         info,
                         estado,
                         robo: crate::robos::json(robo),
+                        voz,
                     }
                 })
                 .collect();

@@ -124,9 +124,43 @@ const ENV_BASE: &[&str] = &[
     "LANG",
 ];
 
+/// O último pedaço do caminho. Olha as duas barras, porque a gravação do Windows pode ser lida em
+/// outro sistema.
+fn so_o_nome(caminho: &str) -> &str {
+    caminho
+        .trim_end_matches(['/', '\\'])
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(caminho)
+}
+
+/// Troca um argumento que aponta um lugar do computador (`C:\pasta\a.py`, `/home/x/a.py`,
+/// `--dados=C:\pasta`) só pelo nome final. O resto fica como está.
+fn sem_pasta_do_computador(arg: &str) -> String {
+    let (antes, valor) = match arg.split_once('=') {
+        Some((chave, valor)) if chave.starts_with('-') => (&arg[..=chave.len()], valor),
+        _ => ("", arg),
+    };
+    let b = valor.as_bytes();
+    let do_windows =
+        b.len() > 2 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'\\' | b'/');
+    // `/c` é opção de programa do Windows, não caminho.
+    let da_raiz = valor.starts_with(['/', '\\']) && valor[1..].contains(['/', '\\']);
+    if do_windows || da_raiz {
+        format!("{antes}{}", so_o_nome(valor))
+    } else {
+        arg.to_string()
+    }
+}
+
 impl Original for ComandoOriginal {
     fn descricao(&self) -> String {
-        format!("processo: {} {}", self.programa, self.args.join(" "))
+        let args: Vec<String> = self
+            .args
+            .iter()
+            .map(|a| sem_pasta_do_computador(a))
+            .collect();
+        format!("processo: {} {}", so_o_nome(&self.programa), args.join(" "))
     }
 
     fn executar(
@@ -275,6 +309,40 @@ pub fn ler_erro(stderr: &str) -> Option<(String, String)> {
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    /// A descrição vai para o `recording.json`, que a promoção publica (defeito 305).
+    #[test]
+    fn descricao_nao_leva_pasta_do_computador() {
+        for (programa, args, esperado) in [
+            (
+                "python3",
+                &["adaptador.py"][..],
+                "processo: python3 adaptador.py",
+            ),
+            (
+                r"C:\Users\fulana\Python312\python.exe",
+                &["adaptador.py"],
+                "processo: python.exe adaptador.py",
+            ),
+            (
+                r"C:\Python312\python.exe",
+                &[r"D:\proj\a.py", r"--dados=C:/x/y.json", "-u"],
+                "processo: python.exe a.py --dados=y.json -u",
+            ),
+            (
+                "/home/fulana/venv/bin/python",
+                &["/opt/s/a.py"],
+                "processo: python a.py",
+            ),
+            (
+                "cmd",
+                &["/c", "sub/a.bat", "https://a.b/c"],
+                "processo: cmd /c sub/a.bat https://a.b/c",
+            ),
+        ] {
+            assert_eq!(ComandoOriginal::novo(programa, args).descricao(), esperado);
+        }
+    }
 
     #[test]
     fn le_ultima_linha_do_traceback() {

@@ -13,7 +13,8 @@ const ID_OUTRA: &str = "olaocjjmcgjnijjfnkmdnennkeifnfik";
 
 pub const TIPOS: [&str; 6] = ["ordem", "quadro", "link", "muda", "outra", "alterado"];
 
-pub(crate) const PRAZO: Duration = Duration::from_secs(15);
+/// Folga para um computador ocupado: quem dá certo não espera isto.
+pub(crate) const PRAZO: Duration = Duration::from_secs(30);
 const TEM_ANEXO: &str = r#"!!document.querySelector('button[aria-label="Tirar esta página"]')"#;
 const PODE_ENVIAR: &str =
     "[...document.querySelectorAll('button')].some(b => b.textContent === 'Enviar')";
@@ -279,7 +280,12 @@ impl<'a> Bancada<'a> {
             let texto = self.texto().await?;
             Ok(trechos.iter().any(|t| texto.contains(t)))
         });
-        if let Err(erro) = espera.await {
+        self.com_o_painel(espera.await).await
+    }
+
+    /// Junta ao erro o fim do que o painel mostra.
+    async fn com_o_painel(&self, espera: Result<()>) -> Result<()> {
+        if let Err(erro) = espera {
             let texto = self.texto().await?;
             let sobra = texto.chars().count().saturating_sub(600);
             let fim: String = texto.chars().skip(sobra).collect();
@@ -289,10 +295,10 @@ impl<'a> Bancada<'a> {
     }
 
     pub(crate) async fn esperar_no_painel(&self, js: &str) -> Result<()> {
-        esperar(js, PRAZO, || async {
+        let espera = esperar(js, PRAZO, || async {
             Ok(self.painel.avaliar(js).await? == json!(true))
-        })
-        .await
+        });
+        self.com_o_painel(espera.await).await
     }
 }
 

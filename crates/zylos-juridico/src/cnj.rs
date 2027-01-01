@@ -117,7 +117,8 @@ impl Numero {
             5 if (1..=24).contains(&tr) => format!("TRT{tr}"),
             6 if tr == 0 => "TSE".into(),
             6 => format!("TRE-{}", uf()?),
-            7 if tr == 0 => "STM".into(),
+            // 1 a 12 são as circunscrições do 1º grau, que é da Justiça Militar da União, como o STM.
+            7 if tr <= 12 => "STM".into(),
             8 => match uf()? {
                 "DF" => "TJDFT".into(),
                 u => format!("TJ{u}"),
@@ -177,6 +178,11 @@ mod tests {
         assert_eq!(sigla(6, "13").as_deref(), Some("TRE-MG"));
         assert_eq!(sigla(9, "26").as_deref(), Some("TJMSP"));
         assert_eq!(sigla(9, "05"), None);
+        // 281: a 1ª instância da Justiça Militar da União.
+        assert_eq!(sigla(7, "00").as_deref(), Some("STM"));
+        assert_eq!(sigla(7, "01").as_deref(), Some("STM"));
+        assert_eq!(sigla(7, "12").as_deref(), Some("STM"));
+        assert_eq!(sigla(7, "13"), None);
         assert_eq!(sigla(8, "28"), None);
         assert_eq!(
             ler(&numero("0000001", "2026", 8, "26", "0001")).and_then(|n| n.indice_datajud()),

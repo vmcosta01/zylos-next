@@ -9,6 +9,9 @@ pub struct Tempos {
     pub tokens_saida: Option<u64>,
     pub prefill_ms: Option<f64>,
     pub geracao_ms: Option<f64>,
+    /// Tokens da entrada reaproveitados do cache do servidor (`timings.cache_n` do llama.cpp).
+    #[serde(default)]
+    pub tokens_cache: Option<u64>,
     pub texto: String,
     pub raciocinio: String,
     /// Erro que o próprio servidor mandou no fluxo (`{"error": ...}`).
@@ -133,6 +136,9 @@ impl Leitor {
         if let Some(t) = valor.get("timings") {
             if let Some(n) = t.get("prompt_n").and_then(Value::as_u64) {
                 self.tempos.tokens_entrada = Some(n);
+            }
+            if let Some(n) = t.get("cache_n").and_then(Value::as_u64) {
+                self.tempos.tokens_cache = Some(n);
             }
             if let Some(ms) = t.get("prompt_ms").and_then(Value::as_f64) {
                 self.tempos.prefill_ms = Some(ms);

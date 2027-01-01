@@ -10,6 +10,7 @@ arquivo = "crates/zylos-risco-comando/src/lib.rs"
 antes = 'if ["HOME=", "USERPROFILE=", "ZYLOS_RASCUNHO="]'
 depois = 'if ([] as [&str; 0])'
 porque = "Comando que troca HOME/USERPROFILE antes de agir deixa de ser notado."
+teste = "reassignment_does_not_override_trusted_protection"
 
 [[guarda]]
 nome = "substituicoes-embutidas"
@@ -17,6 +18,7 @@ arquivo = "crates/zylos-risco-comando/src/lib.rs"
 antes = "for source in tokenize::embedded_substitutions(command) {"
 depois = "for source in std::iter::empty::<String>() {"
 porque = "Comandos dentro de $(...) e crases deixam de ser analisados."
+teste = "issue_1753_substitutions_are_assessed_like_top_level_commands"
 
 [[guarda]]
 nome = "cd-sem-argumento-vai-para-casa"
@@ -32,6 +34,7 @@ arquivo = "crates/zylos-risco-comando/src/lib.rs"
 antes = "for target in tokens.iter().filter(|t| t.is_truncating_redirect_target) {"
 depois = "for target in tokens.iter().filter(|_| false) {"
 porque = "`> arquivo` (apaga o conteúdo) deixa de ser avaliado."
+teste = "concrete_truncating_redirect_outside_cwd_runs_immediately"
 
 [[guarda]]
 nome = "prefixos-de-controle-do-shell"
@@ -39,6 +42,7 @@ arquivo = "crates/zylos-risco-comando/src/lib.rs"
 antes = ".is_some_and(|token| SHELL_CONTROL_PREFIXES.contains(&token.text.as_str()))"
 depois = ".is_some_and(|_| false)"
 porque = "`then rm -rf ...` esconderia o programa real atrás de then/do."
+teste = "shell_constructs_do_not_hide_catastrophic_commands"
 
 [[guarda]]
 nome = "atribuicao-antes-do-programa"
@@ -46,6 +50,7 @@ arquivo = "crates/zylos-risco-comando/src/lib.rs"
 antes = "while tokens.first().is_some_and(|t| eh_atribuicao(&t.text)) {"
 depois = "while tokens.first().is_some_and(|_| false) {"
 porque = "`X=1 rm -rf /` esconderia o rm atrás da atribuição."
+teste = "issue_725_read_only_and_bounded_commands_run_immediately"
 
 [[guarda]]
 nome = "programa-calculado-na-hora"
@@ -53,6 +58,7 @@ arquivo = "crates/zylos-risco-comando/src/lib.rs"
 antes = "if program_name.contains(['$', '`', '*', '?', '[']) {"
 depois = "if false {"
 porque = "Programa vindo de variável ou glob passaria sem confirmação."
+teste = "nome_via_variavel_ou_glob"
 
 [[guarda]]
 nome = "embrulho-com-comando-calculado"
@@ -84,6 +90,7 @@ arquivo = "crates/zylos-risco-comando/src/lib.rs"
 antes = "if triggered && targets.is_empty() {"
 depois = "if false {"
 porque = "Comando destrutivo sem alvo visível passaria como seguro."
+teste = "destructive_command_without_a_visible_target_escalates"
 
 [[guarda]]
 nome = "dd-escreve-pelo-of"
@@ -91,6 +98,7 @@ arquivo = "crates/zylos-risco-comando/src/lib.rs"
 antes = 'if program_name == "dd" && !target.text.starts_with("of=") {'
 depois = 'if program_name == "dd" {'
 porque = "`dd of=/dev/sda` deixaria de ter o destino avaliado."
+teste = "non_rm_destructive_tools_are_covered"
 
 [[guarda]]
 nome = "find-delete-apaga-as-raizes"
@@ -98,6 +106,7 @@ arquivo = "crates/zylos-risco-comando/src/lib.rs"
 antes = '"-delete" => classify_roots(achados),'
 depois = '"-delete" => {}'
 porque = "`find / -delete` deixaria de ser catastrófico."
+teste = "find_mutating_and_unknown_actions_remain_protected"
 
 [[guarda]]
 nome = "find-exec-com-acao-que-escreve"
@@ -105,6 +114,7 @@ arquivo = "crates/zylos-risco-comando/src/lib.rs"
 antes = "if !read_only_find_payload(payload) || end == tokens.len() {"
 depois = "if false {"
 porque = "`find -exec rm` passaria como leitura."
+teste = "find_mutating_and_unknown_actions_remain_protected"
 
 [[guarda]]
 nome = "comando-do-windows"
@@ -120,6 +130,7 @@ arquivo = "crates/zylos-risco-comando/src/gate.rs"
 antes = "if justificativa.substantiva() {"
 depois = "if true {"
 porque = "Nível Confirmar passaria sem justificativa."
+teste = "first_attempt_at_a_risky_command_is_refused_with_a_reflection_prompt"
 
 [[guarda]]
 nome = "portao-tamanho-minimo-da-justificativa"
@@ -127,6 +138,7 @@ arquivo = "crates/zylos-risco-comando/src/gate.rs"
 antes = "const MIN_JUSTIFICATION_LEN: usize = 25;"
 depois = "const MIN_JUSTIFICATION_LEN: usize = 0;"
 porque = "Justificativa curta demais destravaria o portão."
+teste = "justification_substance_check_is_a_low_but_real_bar"
 
 [[guarda]]
 nome = "portao-recusa-ok-e-sim"
@@ -150,6 +162,7 @@ arquivo = "crates/zylos-risco-comando/src/paths.rs"
 antes = "if let Some(parent_of_glob) = pai(alvo) {"
 depois = "if let Some(parent_of_glob) = None::<&str> {"
 porque = "`rm -rf /*` deixaria de ser avaliado pela pasta-mãe protegida."
+teste = "glob_over_a_protected_directory_is_catastrophic"
 
 [[guarda]]
 nome = "caminho-que-sai-com-dotdot"
@@ -157,6 +170,7 @@ arquivo = "crates/zylos-risco-comando/src/paths.rs"
 antes = "if relativo && raw.split(['/', '\\\\']).any(|c| c == \"..\") {"
 depois = "if false {"
 porque = "`rm -rf ../../x` sairia da pasta de trabalho sem confirmação."
+teste = "desconhecidos_pedem_confirmacao"
 
 [[guarda]]
 nome = "maiusculas-em-disco-do-windows"
@@ -172,6 +186,7 @@ arquivo = "crates/zylos-risco-comando/src/codigo.rs"
 antes = '("shutil.rmtree", Forma::ApagarArvore),'
 depois = '("shutil.rmtree_x", Forma::ApagarArvore),'
 porque = "shutil.rmtree no código inline deixaria de contar como apagar árvore."
+teste = "python_que_apaga_a_casa_e_catastrofico"
 
 [[guarda]]
 nome = "node-rmsync"
@@ -179,6 +194,7 @@ arquivo = "crates/zylos-risco-comando/src/codigo.rs"
 antes = '("rmSync", Forma::ApagarSeRecursivo),'
 depois = '("rmSync_x", Forma::ApagarSeRecursivo),'
 porque = "fs.rmSync recursivo deixaria de contar como rm -rf."
+teste = "node_que_apaga_a_casa_e_catastrofico"
 
 [[guarda]]
 nome = "leitura-com-crase-nao-e-leitura"
@@ -186,6 +202,7 @@ arquivo = "crates/zylos-risco-comando/src/leitura.rs"
 antes = "|| comando.contains(\"`\")"
 depois = "|| false"
 porque = "Comando com crase passaria como só leitura."
+teste = "guarda_leitura_com_crase_nao_e_leitura"
 
 [[guarda]]
 nome = "portao-catastrofico-nega"
@@ -193,6 +210,7 @@ arquivo = "crates/zylos-risco-comando/src/gate.rs"
 antes = "RaioDeExplosao::Seguro | RaioDeExplosao::Baixo => GateOutcome::Liberar,"
 depois = "RaioDeExplosao::Seguro | RaioDeExplosao::Baixo | RaioDeExplosao::Catastrofico => GateOutcome::Liberar,"
 porque = "Comando catastrófico seria liberado em vez de negado."
+teste = "catastrophic_is_denied_even_with_a_perfect_justification"
 
 [[guarda]]
 nome = "dispositivo-cru"
@@ -208,6 +226,7 @@ arquivo = "crates/zylos-risco-comando/src/paths.rs"
 antes = '".ssh",'
 depois = '".ssh_x",'
 porque = "Apagar ~/.ssh deixaria de ser protegido."
+teste = "credential_stores_inside_home_are_catastrophic"
 
 [[guarda]]
 nome = "rm-nunca-e-leitura"
@@ -227,6 +246,7 @@ arquivo = "crates/zylos-ferramentas/src/programador.rs"
 antes = "let mensagem = crate::trailer::com_trailer_execucao(&mensagem, &ctx.id_execucao);"
 depois = "let mensagem = mensagem.clone();"
 porque = "Commit do agente deixaria de levar o id da execução (CÓRTEX C22)."
+teste = "status_commit_e_diff_no_espaco"
 
 [[guarda]]
 nome = "alvo-mudou-derruba-aprovacao"
@@ -234,6 +254,7 @@ arquivo = "crates/zylos-agente/src/lib.rs"
 antes = "            if !mudaram.is_empty() {"
 depois = "            if false && !mudaram.is_empty() {"
 porque = "Aprovação valeria para um arquivo que mudou depois do pedido (CÓRTEX C2)."
+teste = "alvo_que_mudou_depois_do_pedido_derruba_a_aprovacao"
 
 [[guarda]]
 nome = "argumento-trocado-derruba-aprovacao"
@@ -241,6 +262,7 @@ arquivo = "crates/zylos-agente/src/lib.rs"
 antes = "            if !trocados.is_empty() {"
 depois = "            if false && !trocados.is_empty() {"
 porque = "Aprovação valeria para argumentos diferentes dos que a pessoa viu (F72.4)."
+teste = "argumento_trocado_depois_do_pedido_nao_roda"
 
 [[guarda]]
 nome = "catraca-de-assercoes"
@@ -248,6 +270,7 @@ arquivo = "crates/zylos-agente/src/catraca.rs"
 antes = "        if let Some(m) = piorou(rel, base, contar(rel, &depois)) {"
 depois = "        if let Some(m) = None::<String> {"
 porque = "Apagar teste ou asserção deixaria de impedir o \"concluída\" (CÓRTEX C1)."
+teste = "catraca_de_assercoes_impede_concluir_com_teste_enfraquecido"
 
 # Segunda leva (2026-12-16): aprovação e sandbox (rascunho GLM-5.3, conferido rodando a mutação).
 
@@ -257,6 +280,7 @@ arquivo = "crates/zylos-approval/src/politica.rs"
 antes = "h.update(estavel(argumentos, 0).as_bytes());"
 depois = 'h.update(b"arg");'
 porque = "Pedidos com argumentos diferentes pareceriam o mesmo e cairiam na mesma permissão."
+teste = "pedidos_iguais_ficam_no_mesmo_grupo"
 
 [[guarda]]
 nome = "campos-volateis-fora-do-hash"
@@ -264,6 +288,7 @@ arquivo = "crates/zylos-approval/src/politica.rs"
 antes = ".filter(|(k, _)| !CAMPOS_VOLATEIS.contains(&k.as_str()))"
 depois = ".filter(|(k, _)| k.starts_with(\"__nunca__\"))"
 porque = "Campos que mudam a cada chamada entrariam ou sairiam do hash sem critério."
+teste = "hash_ignora_ordem_e_campos_volateis"
 
 [[guarda]]
 nome = "alvo-da-regra-confere-objeto"
@@ -271,6 +296,7 @@ arquivo = "crates/zylos-approval/src/regras.rs"
 antes = "(a, b) => a == b,"
 depois = "(_, _) => true,"
 porque = "Uma regra \"sempre permitir neste alvo\" passaria a valer para qualquer valor."
+teste = "alvo_exige_cada_par_e_aceita_campos_a_mais"
 
 [[guarda]]
 nome = "segredo-so-para-host-permitido"
@@ -278,6 +304,7 @@ arquivo = "crates/zylos-sandbox/src/segredos.rs"
 antes = "let permitido = entrada.hosts.iter().any(|h| host_casa(h, host));"
 depois = "let permitido = true;"
 porque = "O segredo real seria posto em pedido para qualquer servidor."
+teste = "injeta_so_no_host_permitido"
 
 [[guarda]]
 nome = "uso-proibido-de-segredo-registrado"
@@ -285,6 +312,7 @@ arquivo = "crates/zylos-sandbox/src/segredos.rs"
 antes = "if presente_em_cabecalho || presente_em_corpo {"
 depois = "if false {"
 porque = "Tentativa de mandar segredo a host proibido deixaria de ser notada."
+teste = "injeta_so_no_host_permitido"
 
 [[guarda]]
 nome = "resposta-com-segredo-mascarada"
@@ -292,6 +320,7 @@ arquivo = "crates/zylos-sandbox/src/segredos.rs"
 antes = "if entrada.valor_real.len() >= 8 {"
 depois = "if false {"
 porque = "Resposta que ecoa o valor real do segredo chegaria crua ao programa."
+teste = "mascara_resposta_que_ecoa_a_chave"
 
 [[guarda]]
 nome = "curinga-com-rotulo-invalido-recusado"
@@ -299,6 +328,7 @@ arquivo = "crates/zylos-sandbox/src/segredos.rs"
 antes = ".any(|r| r.is_empty() || !r.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))"
 depois = ".any(|_| false)"
 porque = "Curinga com rótulo vazio ou caractere estranho (`*.a..com`, `*.a b.com`) liberaria o segredo para hosts que não são do domínio."
+teste = "curinga_de_host"
 
 [[guarda]]
 nome = "sandbox-em-uso-nao-desce"
@@ -306,3 +336,44 @@ arquivo = "crates/zylos-sandbox/src/niveis.rs"
 antes = "if estado.em_uso {"
 depois = "if false {"
 porque = "Sandbox no meio de um turno poderia ser congelado."
+teste = "em_uso_nunca_desce"
+
+[[guarda]]
+nome = "avaliar-disco"
+arquivo = "crates/zylos-risco-comando/src/lib.rs"
+antes = "if disco::avaliar_disco(&program_name, tokens, achados) {"
+depois = "if false {"
+porque = "Sem a chamada, Clear-Disk, Format-Volume e os demais comandos de disco voltam a sair Seguro."
+teste = "disco_catastrofico"
+
+[[guarda]]
+nome = "conector-que-mudou"
+arquivo = "crates/zylos-ferramentas/src/mcp.rs"
+antes = "f.description = antes.descricao.clone();"
+depois = "let _ = &antes.descricao;"
+porque = "O texto que o conector trocou depois de aceito chegaria ao modelo sem a pessoa ver."
+teste = "ferramenta_mudada_para_ate_o_sim"
+
+[[guarda]]
+nome = "atalho-para-senha"
+arquivo = "crates/zylos-agente/src/leitura_real.rs"
+antes = "Ok(real) => caminho_sensivel(&real.to_string_lossy()),"
+depois = "Ok(_) => false,"
+porque = "Um atalho com nome comum levaria a leitura sem aprovação a um arquivo de senha."
+teste = "atalho_para_senha_pede_aprovacao"
+
+[[guarda]]
+nome = "permissao-nova-calada"
+arquivo = "crates/zylos-pensar/src/presenca.rs"
+antes = "if registrados.contains(PERMISSOES_VISTAS) {"
+depois = "if false {"
+porque = "Uma permissão nova numa política já vista passaria sem a pessoa aceitar."
+teste = "afrouxar_e_recusado_e_apertar_passa"
+
+[[guarda]]
+nome = "foto-com-chave"
+arquivo = "crates/zylos-ferramentas/src/navegador/segredo_na_tela.rs"
+antes = "if tipos.contains(&Tipo::ChaveApi) {"
+depois = "if false {"
+porque = "A foto de uma página com chave à mostra iria ao modelo e ficaria guardada."
+teste = "decide_pelo_que_a_pagina_mostra"

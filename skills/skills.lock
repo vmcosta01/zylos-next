@@ -29,6 +29,10 @@
       "impressao": "401898ed1bee398006cee08e706819a77be284449c35f4eff4f7f9412e5dbea7",
       "origem": "nao_verificada"
     },
+    "conferir-pronto": {
+      "impressao": "5ed69d7bb6b34b9796457661889d8cdef7096385f1fc9b0d6b005dc6c0176fb4",
+      "origem": "nao_verificada"
+    },
     "continuous-monitoring": {
       "impressao": "e6637a267d28a411a85ce2fea1d735244a25d46c3852d00f2e0a4142cab5d107",
       "origem": "nao_verificada"
@@ -143,6 +147,10 @@
     },
     "review-prompts": {
       "impressao": "a323fa303f4b9fc307b2563961e3325c0cc85cd8fbf96bb28c8a8e74641eb742",
+      "origem": "nao_verificada"
+    },
+    "roteiros-redes-sociais": {
+      "impressao": "8efebcf21797472e7bfef8c396e1515b1c99bcf290eb5425a293a0973dddcedd",
       "origem": "nao_verificada"
     },
     "runbook-builder": {

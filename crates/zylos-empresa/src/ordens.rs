@@ -101,7 +101,7 @@ impl Ordens {
 }
 
 fn gasto(q: &Quadro) -> f64 {
-    q.tarefas.iter().map(|t| t.custo_usd).sum()
+    q.tarefas.iter().fold(0.0, |soma, t| soma + t.custo_usd)
 }
 
 /// Todas as conversas acabaram: há ao menos uma tarefa que terminou e nenhuma
@@ -120,6 +120,25 @@ pub fn acabou_tudo(q: &Quadro) -> bool {
                 Situacao::Aberta | Situacao::Fazendo | Situacao::Aguardando
             )
         })
+}
+
+/// O que o coordenador precisa saber quando a pessoa pediu um resumo só no fim (254): quem o
+/// manda é o zylos, e o dele sairia repetido.
+pub fn lembrete_do_resumo(o: &Ordens, q: &Quadro) -> Option<String> {
+    if !o.resumo || q.tarefas.is_empty() {
+        return None;
+    }
+    let quando = if acabou_tudo(q) {
+        "as conversas acabaram e o zylos manda sozinho esse resumo, com o resultado de cada uma"
+    } else {
+        "ainda há conversas por acabar"
+    };
+    Some(format!(
+        "A pessoa pediu um resumo só, no fim: {quando}. Não escreva outro resumo nem conte o que \
+         cada conversa entregou. Fale só para responder à pessoa, avisar de um bloqueio ou \
+         perguntar; fora isso, responda só \"{}\"",
+        crate::projeto::SEM_RESPOSTA
+    ))
 }
 
 /// O resumo das conversas que acabaram: uma linha por tarefa atualizada depois
@@ -284,6 +303,22 @@ mod testes {
         assert!(s.starts_with("Todas as conversas do projeto acabaram."));
         assert!(s.contains("#1 a: feita (pronto)"));
         assert!(s.contains("Custo total: US$ 1.50"));
+    }
+
+    #[test]
+    fn lembrete_do_resumo_so_quando_a_pessoa_pediu() {
+        let mut q = Quadro::default();
+        let mut o = Ordens {
+            resumo: true,
+            ..Default::default()
+        };
+        assert_eq!(lembrete_do_resumo(&o, &q), None, "projeto vazio");
+        let a = nova(&mut q, "a", vec![]);
+        assert!(lembrete_do_resumo(&o, &q).unwrap().contains("ainda há"));
+        q.mudar(a, Situacao::Feita);
+        assert!(lembrete_do_resumo(&o, &q).unwrap().contains("acabaram"));
+        o.resumo = false;
+        assert_eq!(lembrete_do_resumo(&o, &q), None);
     }
 
     #[test]

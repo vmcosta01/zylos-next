@@ -13,6 +13,7 @@ pub mod andamento;
 pub mod apps_artefato;
 pub mod atalhos;
 pub mod atualizacao;
+pub mod aviso_celular;
 pub mod backup_gateway;
 pub mod bandeja;
 pub mod comandos;
@@ -24,6 +25,7 @@ pub mod diagnostico;
 pub mod estado;
 pub mod eventos;
 pub mod gateway;
+pub mod gravacao;
 pub mod importar;
 pub mod inicio;
 #[cfg(windows)]
@@ -126,6 +128,15 @@ pub fn ambiente_do_gateway(cfg: &ConfigDesktop) -> Vec<(String, String)> {
             vars.push(("ZYLOS_COMPUTADOR_URL".to_string(), url.clone()));
             vars.push(("ZYLOS_COMPUTADOR_TOKEN".to_string(), token.clone()));
         }
+    }
+    // Sem escolha da pessoa, vai o padrão do gateway: não guarda as novas nem apaga as antigas.
+    if cfg.controle_computador.imagens_escolhidas {
+        vars.push((
+            "ZYLOS_GUARDAR_IMAGENS_DIAS".to_string(),
+            cfg.controle_computador
+                .guardar_imagens_dias
+                .map_or_else(|| "sempre".to_string(), |d| d.to_string()),
+        ));
     }
     if cfg.celular {
         vars.push(("ZYLOS_CELULAR".to_string(), "1".to_string()));
@@ -420,6 +431,7 @@ pub fn run() {
                 Err(e) => tracing::warn!("controle do computador indisponível: {e}"),
             }
             controle.vigiar_pessoa();
+            controle.apagar_imagens_de_tempos_em_tempos();
             {
                 // F67.11: uma captura de teste (permissão de gravação de tela) para o doutor.
                 let c = controle.clone();
@@ -456,6 +468,9 @@ pub fn run() {
                 caminhos,
                 token: token.clone(),
             });
+            app.manage(Arc::new(gravacao::Gravador::novo(
+                app.state::<AppState>().caminhos.dados.join("gravacoes"),
+            )));
 
             let script = script_inicial(&url, token.as_deref());
             let minimizado = inicio::minimizado(std::env::args());
@@ -509,6 +524,7 @@ pub fn run() {
             let atualizador = atualizacao::Atualizador::novo();
             app.manage(atualizador.clone());
             atualizacao::iniciar(app.handle().clone(), atualizador);
+            aviso_celular::vigiar(app.handle().clone());
             Ok(())
         })
         .on_window_event(|janela, ev| {
@@ -588,6 +604,23 @@ pub fn run() {
             apps_artefato::meu_app_artefato,
             apps_artefato::pedido_app_artefato,
             apps_artefato::responder_permissao_app,
+            gravacao::gravacao_estado,
+            gravacao::gravacao_microfones,
+            gravacao::gravacoes,
+            gravacao::gravacao_comecar,
+            gravacao::gravacao_ordem,
+            gravacao::gravacao_montar,
+            gravacao::gravacao_abrir,
+            gravacao::gravacao_foto,
+            gravacao::gravacao_quadro,
+            gravacao::gravacao_cobrir,
+            gravacao::gravacao_conferir,
+            gravacao::gravacao_aceitar_fotos,
+            gravacao::gravacao_cortar,
+            gravacao::gravacao_texto,
+            gravacao::gravacao_salvar_guia,
+            gravacao::gravacao_documento,
+            gravacao::gravacao_apagar,
         ])
         .build(tauri::generate_context!())
         .expect("erro ao montar o app Tauri")
@@ -603,6 +636,9 @@ pub fn run() {
                     andamento::perguntar_e_sair(app.clone(), code.unwrap_or(0));
                 }
                 RunEvent::Exit => {
+                    if let Some(g) = app.try_state::<Arc<gravacao::Gravador>>() {
+                        g.encerrar();
+                    }
                     if let Some(st) = app.try_state::<AppState>() {
                         let g = st.gateway.clone();
                         tauri::async_runtime::block_on(async move { g.encerrar().await });
@@ -647,6 +683,22 @@ mod tests {
         };
         assert!(tem("ZYLOS_BOTS_DIR", pastas::pasta_bots().unwrap()));
         assert!(tem("ZYLOS_PROVEDORES", pastas::provedores().unwrap()));
+    }
+
+    #[test]
+    fn prazo_das_imagens_chega_ao_gateway() {
+        let prazo = |dias, escolhidas| {
+            let mut cfg = ConfigDesktop::default();
+            cfg.controle_computador.guardar_imagens_dias = dias;
+            cfg.controle_computador.imagens_escolhidas = escolhidas;
+            ambiente_do_gateway(&cfg)
+                .into_iter()
+                .find(|(k, _)| k == "ZYLOS_GUARDAR_IMAGENS_DIAS")
+                .map(|(_, v)| v)
+        };
+        assert_eq!(prazo(Some(7), true).as_deref(), Some("7"));
+        assert_eq!(prazo(None, true).as_deref(), Some("sempre"));
+        assert_eq!(prazo(Some(0), false), None);
     }
 
     #[test]

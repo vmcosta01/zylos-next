@@ -25,6 +25,14 @@ pub enum ErroRubrica {
 pub struct ConfigJuiz {
     /// Máximo de caracteres da janela de evidência enviada ao juiz.
     pub max_caracteres_janela: usize,
+    /// Quantas vezes o juiz lê a evidência; só vale se todas concordarem.
+    #[serde(default = "repeticoes_padrao")]
+    pub repeticoes: u8,
+}
+
+/// O número padrão de leituras do juiz.
+fn repeticoes_padrao() -> u8 {
+    2
 }
 
 impl Default for ConfigJuiz {
@@ -32,6 +40,7 @@ impl Default for ConfigJuiz {
     fn default() -> Self {
         Self {
             max_caracteres_janela: 60_000,
+            repeticoes: repeticoes_padrao(),
         }
     }
 }
@@ -160,6 +169,12 @@ impl Rubrica {
             return Err(ErroRubrica::Invalida(format!(
                 "max_caracteres_janela fora de 2_000..=400_000: {}",
                 self.juiz.max_caracteres_janela
+            )));
+        }
+        if !(1..=5).contains(&self.juiz.repeticoes) {
+            return Err(ErroRubrica::Invalida(format!(
+                "repeticoes fora de 1..=5: {}",
+                self.juiz.repeticoes
             )));
         }
         for equivalente in &self.equivalentes {

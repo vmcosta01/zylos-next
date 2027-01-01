@@ -11,9 +11,9 @@ use wasm_bindgen_futures::spawn_local;
 use crate::components::linha_do_tempo::PainelExecucoes;
 use crate::components::projetos_panel::PainelProjetos;
 use crate::components::{
-    provide_chat, provide_theme, provide_toast_store, ActivityPanel, AgentsPanel, ChatPanel,
-    CollapsibleSidebar, CommandPalette, ExtraHost, GatewayStatus, HitlApprovalPanel, InboxPanel,
-    SpaceScopedHost, ToastContainer, TranslucentHeader,
+    provide_chat, provide_theme, provide_toast_store, ActivityPanel, ChatPanel, CollapsibleSidebar,
+    CommandPalette, ExtraHost, GatewayStatus, HitlApprovalPanel, InboxPanel, SpaceScopedHost,
+    ToastContainer, TranslucentHeader,
 };
 use crate::i18n::{provide_i18n, use_i18n, Locale};
 use crate::streaming::{provide_stream, LiveEventFeed, StreamConfig};
@@ -230,8 +230,15 @@ pub fn App() -> impl IntoView {
                 set_active_tab.set(Tab::Chat);
                 preencher_campo_do_chat(id);
             }
+            // Sem id, o pedido veio de fora do chat (barra lateral, Ctrl+N): ele cria a conversa.
+            // `foco` é o próprio chat, que já a criou.
             "nova-conversa" => {
                 pedido.set(None);
+                if id.is_empty() {
+                    if let Some(c) = crate::components::chat_panel::use_chat() {
+                        c.pediu_nova.set(true);
+                    }
+                }
                 set_active_tab.set(Tab::Chat);
                 focar_campo_do_chat();
             }
@@ -438,12 +445,7 @@ fn EmptyCtaText() -> impl IntoView {
 #[component]
 fn TabContent(tab: Tab) -> impl IntoView {
     match tab {
-        Tab::Agents => view! {
-            <div class="tab-panel tab-panel-agents">
-                <AgentsPanel />
-            </div>
-        }
-        .into_any(),
+        Tab::Agents => view! { <ExtraHost tab=Tab::Agents /> }.into_any(),
         Tab::Tasks => view! { <ExtraHost tab=Tab::Tasks /> }.into_any(),
         Tab::PainelDia => view! { <ExtraHost tab=Tab::PainelDia /> }.into_any(),
         Tab::Memory => view! { <SpaceScopedHost tab=Tab::Memory /> }.into_any(),
@@ -461,7 +463,9 @@ fn TabContent(tab: Tab) -> impl IntoView {
         Tab::Skills => view! { <ExtraHost tab=Tab::Skills /> }.into_any(),
         Tab::Logs => view! {
             <div class="tab-panel tab-panel-logs">
-                <crate::components::logs_do_app::LogsDoApp />
+                // Os logs do desktop ficam no módulo extras (limite de 1 MB do principal).
+                // No navegador não há logs do desktop: nada é carregado.
+                {crate::nativo::no_desktop().then(|| view! { <crate::components::extra_host::ExtraPorChave chave="logs-do-app" /> })}
                 <LiveEventFeed />
             </div>
         }

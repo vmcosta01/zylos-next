@@ -22,7 +22,7 @@ Plataforma de agentes em Rust: gateway HTTP (Axum), cockpit web (Leptos), daemon
 | Vários usuários (tenants) | 🟢 estável | Execuções, memória, documentos e cofre separados por tenant; toda rota pede a identidade | — |
 | Rastro, custo e avaliação | 🟢 estável | Spans GenAI, OTLP, custos, datasets, A/B e otimizador de prompt | — |
 | Rastreador de sites | 🟡 beta | BFS/DFS, robots, sitemap, cache e área logada com senha do cofre; sites que bloqueiam robôs ainda falham | F69 do [plano](docs/PLANO-100.md) |
-| Documentos (RAG) | 🟡 beta | Busca híbrida com modelo semântico local e reordenador; lento em processador sem AVX-512 | 22.9 do [plano](docs/PLANO-100.md) |
+| Documentos (RAG) | 🟡 beta | Busca híbrida com modelo semântico local e reordenador; uns 6 s por consulta em processador sem AVX-512 (EPYC 7763, 22.9) | 74.11 do [plano](docs/PLANO-100.md) |
 | Fluxos visuais | 🟢 estável | Editor, versões, webhook, agenda, importação do langflow | — |
 | Projetos e empresa de bots | 🟡 beta | Coordenador, conversas por tarefa, organograma, metas, orçamento e 31 personas; telas novas ainda em teste de uso | F31 do [plano](docs/PLANO-100.md) |
 | Canais | 🟡 beta | Telegram, Discord e WhatsApp nativos; os demais por webhook genérico | F25 do [plano](docs/PLANO-100.md) |
@@ -34,7 +34,7 @@ Plataforma de agentes em Rust: gateway HTTP (Axum), cockpit web (Leptos), daemon
 | Sala de reunião | 🟡 beta | Vídeo, ata, legendas e cifra de ponta a ponta; falta uso com várias pessoas | F49 do [plano](docs/PLANO-100.md) |
 | Cockpit web | 🟡 beta | Todas as abas ligadas ao gateway; layout de celular e telas de projeto em andamento | F31 do [plano](docs/PLANO-100.md) |
 | App desktop | 🟡 beta | O mesmo cockpit com bandeja, notificações, atualização e controle do computador; instalador de macOS sem assinatura | F19 do [plano](docs/PLANO-100.md) |
-| Daemon | 🟡 beta | Serviço do sistema que levanta o gateway quando ele cai; serviço do Windows em teste de uso | F20 do [plano](docs/PLANO-100.md) |
+| Daemon | 🟢 estável | Serviço do sistema que levanta o gateway quando ele cai; F20 toda provada e auditada (evals/audits/f20-audit.md, 2027-01-01) | — |
 | Imagem Docker | 🟢 estável | Sobe a API e o cockpit na mesma porta, com os dados num volume | — |
 | Provedores locais | 🟢 estável | Ollama, LM Studio e outros achados sozinhos, sem chave | — |
 | Agentes de código, ACP e A2A | 🟡 beta | Delega para Claude Code e Codex, ACP nas duas direções e A2A; falta conferir com cada editor | F27 do [plano](docs/PLANO-100.md) |

@@ -12,7 +12,7 @@
 //! `avisos.json`, `memoria/<assunto>.md` e `biblioteca/` (servida em `/biblioteca`).
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use chrono::{DateTime, Utc};
@@ -35,6 +35,8 @@ static TRAVA_MEMORIA: Mutex<()> = Mutex::new(());
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EstadoConversa {
+    /// Só está no plano: ninguém começou a trabalhar nela.
+    NaFila,
     Trabalhando,
     PrecisaDeVoce,
     ProntaParaRevisao,
@@ -47,10 +49,11 @@ pub enum EstadoConversa {
 impl EstadoConversa {
     /// A ordem da barra de conversas: primeiro o que espera a pessoa, por último o que acabou
     /// (o cockpit a lê de `GET /api/v1/contrato`).
-    pub const ORDEM_DA_BARRA: [EstadoConversa; 7] = [
+    pub const ORDEM_DA_BARRA: [EstadoConversa; 8] = [
         EstadoConversa::PrecisaDeVoce,
         EstadoConversa::ProntaParaRevisao,
         EstadoConversa::Trabalhando,
+        EstadoConversa::NaFila,
         EstadoConversa::Falhou,
         EstadoConversa::Parada,
         EstadoConversa::Concluida,
@@ -60,6 +63,7 @@ impl EstadoConversa {
     /// O nome como vai no JSON (`precisa_de_voce`).
     pub fn chave(self) -> &'static str {
         match self {
+            EstadoConversa::NaFila => "na_fila",
             EstadoConversa::Trabalhando => "trabalhando",
             EstadoConversa::PrecisaDeVoce => "precisa_de_voce",
             EstadoConversa::ProntaParaRevisao => "pronta_para_revisao",
@@ -72,6 +76,7 @@ impl EstadoConversa {
 
     pub fn rotulo(self) -> &'static str {
         match self {
+            EstadoConversa::NaFila => "na fila",
             EstadoConversa::Trabalhando => "trabalhando",
             EstadoConversa::PrecisaDeVoce => "precisa de você",
             EstadoConversa::ProntaParaRevisao => "pronta para revisão",
@@ -113,7 +118,7 @@ pub struct Espera {
 /// O estado visível de uma conversa.
 ///
 /// - Aberta ou fazendo: "precisa de você" se a execução ou um cartão espera a pessoa;
-///   senão "trabalhando".
+///   senão, a aberta está "na fila" e a que alguém faz, "trabalhando".
 /// - Aguardando (o trabalho terminou e espera aceite): "pronta para revisão", ou "precisa
 ///   de você" se ainda tem cartão aberto.
 /// - Recusada conta como falha: o resultado não serviu.
@@ -125,6 +130,8 @@ pub fn estado_conversa(t: &Tarefa, espera: Espera) -> EstadoConversa {
         Situacao::Aberta | Situacao::Fazendo => {
             if espera.execucao_esperando_pessoa || espera.cartao_aberto {
                 EstadoConversa::PrecisaDeVoce
+            } else if t.situacao == Situacao::Aberta {
+                EstadoConversa::NaFila
             } else {
                 EstadoConversa::Trabalhando
             }
@@ -179,7 +186,7 @@ pub fn estagio(estado: EstadoConversa, execucao_rodando: bool) -> Estagio {
         EstadoConversa::Concluida => Estagio::Concluida,
         EstadoConversa::Arquivada => Estagio::Arquivada,
         EstadoConversa::Trabalhando if execucao_rodando => Estagio::Trabalhando,
-        EstadoConversa::Trabalhando => Estagio::Ociosa,
+        EstadoConversa::Trabalhando | EstadoConversa::NaFila => Estagio::Ociosa,
     }
 }
 
@@ -809,7 +816,7 @@ pub fn resumo(avisos: &[Aviso]) -> Option<String> {
         .filter(|a| {
             matches!(
                 a.estado,
-                EstadoConversa::Trabalhando | EstadoConversa::Parada
+                EstadoConversa::Trabalhando | EstadoConversa::NaFila | EstadoConversa::Parada
             )
         })
         .count();
@@ -832,6 +839,19 @@ pub const MAX_MEMORIA: usize = 4096;
 /// Assunto válido: o mesmo formato dos ids (`a-z`, `0-9`, `-`, `_`).
 pub fn assunto_valido(a: &str) -> bool {
     zylos_fluxos::id_valido(a)
+}
+
+/// Onde ficam as versões anteriores da memória, na pasta do projeto.
+const HISTORICO_DA_MEMORIA: &str = "memoria/.historico";
+
+/// Deixa no arquivo só o que `resta`; sem nada, apaga o arquivo.
+pub fn deixar_so(arquivo: &Path, resta: &str) -> Result<(), String> {
+    if resta.trim().is_empty() {
+        std::fs::remove_file(arquivo)
+    } else {
+        gravar(arquivo, resta.as_bytes())
+    }
+    .map_err(|x| x.to_string())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -929,7 +949,15 @@ pub fn pedido_do_coordenador(
          use projeto.dividir_lote e abra só as da primeira onda; as outras, quando a onda \
          anterior terminar.",
     );
-    s.push_str(&bloco_entrevista());
+    if quer_entrevista(chat, memoria) {
+        s.push_str(&bloco_entrevista());
+    } else {
+        // 256: com as 8 perguntas sempre à vista, ele as fazia sem ninguém pedir.
+        s.push_str(
+            "\n\nEntrevista de tarefa: só se a pessoa pedir para ensinar uma tarefa que se \
+             repete. Nunca comece uma por conta própria.",
+        );
+    }
     s.push_str(&bloco_regras_de_trabalho(e));
     let pedido_da_pessoa = chat
         .iter()
@@ -1001,6 +1029,27 @@ pub fn pedido_do_coordenador(
         s.push_str(&format!("\n- {m}"));
     }
     s
+}
+
+/// Se a pessoa falou em ensinar uma tarefa, ou se uma entrevista já está no meio (256).
+fn quer_entrevista(chat: &[Mensagem], memoria: &str) -> bool {
+    const SINAIS: [&str; 7] = [
+        "entrevist",
+        "ensin",
+        "aprend",
+        "gravei",
+        "gravação",
+        "gravacao",
+        "skill",
+    ];
+    memoria.contains("entrevista-")
+        || chat[chat.len().saturating_sub(CHAT_DO_COORDENADOR)..]
+            .iter()
+            .filter(|m| matches!(m.autor, Autor::Pessoa { .. }))
+            .any(|m| {
+                let t = m.texto.to_lowercase();
+                SINAIS.iter().any(|s| t.contains(s))
+            })
 }
 
 /// F47.1: como o coordenador conduz a entrevista que vira skill. As perguntas são as de
@@ -1518,6 +1567,7 @@ pub fn frase_de_mudanca(t: &Tarefa, estado: EstadoConversa) -> String {
     .map(|d| format!(": {d}"))
     .unwrap_or_default();
     let verbo = match estado {
+        EstadoConversa::NaFila => "está na fila",
         EstadoConversa::Trabalhando => "voltou a trabalhar",
         EstadoConversa::PrecisaDeVoce => "precisa de você",
         EstadoConversa::ProntaParaRevisao => "está pronta para revisão",
@@ -2198,24 +2248,56 @@ impl Loja {
         self.gravar_json(nome, "propostas_memoria.json", &v)
     }
 
-    /// Grava uma memória aceita pela pessoa guardando antes a versão anterior em
-    /// `memoria/.historico/<assunto>-<data>.md`: nada se perde.
-    pub fn aplicar_memoria(&self, nome: &str, assunto: &str, texto: &str) -> Result<(), String> {
-        // O assunto vira nome de arquivo também no histórico: confere antes de montar caminho.
-        if !assunto_valido(assunto) {
-            return Err(format!("assunto inválido: {assunto}"));
-        }
-        if let Some(antes) = self.ler_memoria(nome, assunto) {
+    /// Troca o arquivo de um assunto guardando antes a versão anterior em
+    /// `memoria/.historico/<assunto>-<data>.md`: nada se perde. Quem chama segura a trava.
+    fn trocar_memoria(
+        &self,
+        nome: &str,
+        assunto: &str,
+        antes: Option<&str>,
+        texto: &str,
+    ) -> Result<String, String> {
+        // Confere o assunto antes de ele virar nome de arquivo também no histórico.
+        let p = self.arquivo_memoria(nome, assunto)?;
+        if let Some(antes) = antes.filter(|a| *a != texto) {
+            let quando = Utc::now().format("%Y%m%dT%H%M%S%6f");
             let h = self
-                .arquivo(nome, "memoria")?
-                .join(".historico")
-                .join(format!(
-                    "{assunto}-{}.md",
-                    Utc::now().format("%Y%m%dT%H%M%S%3f")
-                ));
+                .arquivo(nome, HISTORICO_DA_MEMORIA)?
+                .join(format!("{assunto}-{quando}.md"));
             gravar(&h, antes.as_bytes()).map_err(|x| x.to_string())?;
         }
-        self.gravar_memoria(nome, assunto, texto)
+        gravar(&p, texto.as_bytes()).map_err(|x| x.to_string())?;
+        Ok(versao::de(texto))
+    }
+
+    /// As versões anteriores da memória: arquivo, assunto e texto.
+    pub fn memoria_antiga(&self, nome: &str) -> Vec<(PathBuf, String, String)> {
+        let Ok(dir) = self.arquivo(nome, HISTORICO_DA_MEMORIA) else {
+            return Vec::new();
+        };
+        std::fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|e| {
+                let f = e.file_name().into_string().ok()?;
+                let (assunto, _) = f.strip_suffix(".md")?.rsplit_once('-')?;
+                let texto = std::fs::read_to_string(e.path()).ok()?;
+                Some((e.path(), assunto.to_string(), texto))
+            })
+            .collect()
+    }
+
+    /// Deixa num assunto só o que `resta`, sem guardar o que saiu: é o pedido de esquecer.
+    /// Sem nada, o assunto some.
+    pub fn esquecer_na_memoria(
+        &self,
+        nome: &str,
+        assunto: &str,
+        resta: &str,
+    ) -> Result<(), String> {
+        let _trava = TRAVA_MEMORIA.lock().unwrap_or_else(|e| e.into_inner());
+        deixar_so(&self.arquivo_memoria(nome, assunto)?, resta)
     }
 
     /// Quando o curador olhou este projeto pela última vez (RFC 3339).
@@ -2293,7 +2375,7 @@ impl Loja {
     }
 
     /// Grava (substitui) o arquivo de um assunto. Um assunto por arquivo, até
-    /// [`MAX_MEMORIA`] bytes.
+    /// [`MAX_MEMORIA`] bytes. A versão anterior fica no histórico.
     pub fn gravar_memoria(&self, nome: &str, assunto: &str, texto: &str) -> Result<(), String> {
         self.gravar_memoria_se(nome, assunto, texto, &Esperada::Qualquer)
             .map(|_| ())
@@ -2323,11 +2405,8 @@ impl Loja {
         }
         let atual = self.ler_memoria(nome, assunto);
         versao::conferir(esperada, atual.as_deref())?;
-        let p = self
-            .arquivo_memoria(nome, assunto)
-            .map_err(ErroEscrita::Outro)?;
-        gravar(&p, texto.as_bytes()).map_err(|x| ErroEscrita::Outro(x.to_string()))?;
-        Ok(versao::de(texto))
+        self.trocar_memoria(nome, assunto, atual.as_deref(), texto)
+            .map_err(ErroEscrita::Outro)
     }
     /// Troca uma seção do assunto conferindo a versão da seção lida.
     /// Devolve a versão nova do texto inteiro.
@@ -2352,11 +2431,8 @@ impl Loja {
                 "a memória de {assunto} passa de {MAX_MEMORIA} bytes: divida em assuntos"
             )));
         }
-        let p = self
-            .arquivo_memoria(nome, assunto)
-            .map_err(ErroEscrita::Outro)?;
-        gravar(&p, novo.as_bytes()).map_err(|x| ErroEscrita::Outro(x.to_string()))?;
-        Ok(versao::de(&novo))
+        self.trocar_memoria(nome, assunto, Some(&atual), &novo)
+            .map_err(ErroEscrita::Outro)
     }
 
     pub fn apagar_memoria(&self, nome: &str, assunto: &str) -> bool {
@@ -2824,7 +2900,7 @@ mod tests {
             .collect();
         chaves.sort();
         chaves.dedup();
-        assert_eq!(chaves.len(), 7);
+        assert_eq!(chaves.len(), 8);
     }
 
     #[test]
@@ -2946,7 +3022,8 @@ mod tests {
         use EstadoConversa as E;
         assert_eq!(
             estado_conversa(&tarefa(Situacao::Aberta), nada),
-            E::Trabalhando
+            E::NaFila,
+            "254: a que só está no plano não está trabalhando"
         );
         assert_eq!(
             estado_conversa(&tarefa(Situacao::Fazendo), nada),
@@ -3319,7 +3396,8 @@ mod tests {
         q.perguntado_em = Some("2026-12-25T12:00:00Z".into());
         let p = pedido_do_coordenador(&e, &[], &[], &[], &[], "", &q);
         assert!(!p.contains("numa mensagem só"));
-        assert!(p.contains("não as repita"));
+        assert!(p.contains("Não as repita"));
+        assert!(!p.contains("O que é 'pronto' aqui?"), "{p}");
 
         // A conversa recebe o combinado, nunca as perguntas.
         let c = pedido_da_conversa(
@@ -3335,7 +3413,20 @@ mod tests {
     #[test]
     fn coordenador_conduz_a_entrevista_e_divide_o_lote() {
         let e = crate::tests::redacao();
-        let c = pedido_do_coordenador(&e, &[], &[], &[], &[], "", &Default::default());
+        let pedido = |chat: &[Mensagem], memoria: &str| {
+            pedido_do_coordenador(&e, &[], &[], &[], chat, memoria, &Default::default())
+        };
+        // 256: sem a pessoa pedir, as perguntas nem aparecem.
+        let c = pedido(&[], "");
+        assert!(c.contains("Nunca comece uma por conta própria"));
+        assert!(!c.contains("skills.da_entrevista"));
+        assert!(pedido(&[], "- entrevista-nota (hoje): notas").contains("skills.da_entrevista"));
+        let pediu: Mensagem = serde_json::from_value(serde_json::json!({
+            "id": 1, "em": "2026-12-29T00:00:00Z", "texto": "Aprenda a fazer a nota do mês",
+            "autor": {"tipo": "pessoa", "nome": "ana"},
+        }))
+        .unwrap();
+        let c = pedido(&[pediu], "");
         assert!(c.contains("projeto.dividir_lote"));
         assert!(c.contains("skills.da_entrevista"));
         let mut ultima = 0;
@@ -4025,19 +4116,32 @@ mod tests {
     }
 
     #[test]
-    fn aplicar_memoria_guarda_a_versao_anterior() {
+    fn toda_troca_de_memoria_guarda_a_versao_anterior() {
         let d = tempfile::tempdir().unwrap();
         let loja = Loja::nova(d.path());
         loja.gravar(&crate::tests::redacao()).unwrap();
         loja.gravar_memoria("redacao", "deploy", "v1").unwrap();
-        loja.aplicar_memoria("redacao", "deploy", "v2").unwrap();
-        assert_eq!(loja.ler_memoria("redacao", "deploy").unwrap(), "v2");
-        let h: Vec<_> = std::fs::read_dir(d.path().join("redacao/memoria/.historico"))
-            .unwrap()
-            .flatten()
-            .collect();
-        assert_eq!(h.len(), 1);
-        assert_eq!(std::fs::read_to_string(h[0].path()).unwrap(), "v1");
+        loja.gravar_memoria("redacao", "deploy", "# a\nv2").unwrap();
+        // Texto igual não vira cópia.
+        loja.gravar_memoria("redacao", "deploy", "# a\nv2").unwrap();
+        // O bot com a versão lida (272) e a troca de uma seção também guardam.
+        let lida = Esperada::de_texto(Some(&versao::de("# a\nv2")));
+        loja.gravar_memoria_se("redacao", "deploy", "# a\nv3\n# b\nv4", &lida)
+            .unwrap();
+        let (titulo, v) = versao::secoes("# a\nv3\n# b\nv4").remove(0);
+        loja.editar_secao_memoria("redacao", "deploy", &titulo, &v, "# a\nv5")
+            .unwrap();
+        let mut h = loja.memoria_antiga("redacao");
+        h.sort();
+        let textos: Vec<_> = h.iter().map(|(_, a, t)| (a.as_str(), t.as_str())).collect();
+        assert_eq!(
+            textos,
+            [
+                ("deploy", "v1"),
+                ("deploy", "# a\nv2"),
+                ("deploy", "# a\nv3\n# b\nv4")
+            ]
+        );
         // O índice da memória não lista o histórico.
         assert_eq!(loja.memoria("redacao").len(), 1);
     }

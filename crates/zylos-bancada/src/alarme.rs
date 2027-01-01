@@ -140,6 +140,39 @@ fn tem_repeticao(passos: &[Passo], n: usize, vezes: usize) -> bool {
     false
 }
 
+pub(crate) fn conferir_custo(
+    queda_velocidade: f64,
+    memoria_extra_bytes: i64,
+    lim: &Limites,
+    motivos: &mut Vec<String>,
+    avisos: &mut Vec<String>,
+) {
+    if queda_velocidade > lim.queda_velocidade {
+        motivos.push(format!(
+            "queda_velocidade {:.2} > limite {:.2}",
+            queda_velocidade, lim.queda_velocidade
+        ));
+    }
+    if memoria_extra_bytes > lim.memoria_extra_bytes as i64 {
+        motivos.push(format!(
+            "memória extra {} > limite {}",
+            memoria_extra_bytes, lim.memoria_extra_bytes
+        ));
+    }
+    if queda_velocidade > lim.queda_velocidade / 2.0 {
+        avisos.push(format!(
+            "queda_velocidade {:.2} acima da metade do limite {:.2}",
+            queda_velocidade, lim.queda_velocidade
+        ));
+    }
+    if memoria_extra_bytes > lim.memoria_extra_bytes as i64 / 2 {
+        avisos.push(format!(
+            "memória extra {} acima da metade do limite {}",
+            memoria_extra_bytes, lim.memoria_extra_bytes
+        ));
+    }
+}
+
 pub fn comparar(antes: &Execucao, depois: &Execucao, lim: &Limites) -> Relatorio {
     if antes.passos.is_empty() || depois.passos.is_empty() {
         return Relatorio {
@@ -160,10 +193,20 @@ pub fn comparar(antes: &Execucao, depois: &Execucao, lim: &Limites) -> Relatorio
     let mut kl_soma = 0.0;
     let mut comum_soma = 0.0;
     let mut comparados = 0usize;
+    let mut motivos: Vec<String> = Vec::new();
 
     for i in 0..antes.passos.len().min(depois.passos.len()) {
         let a = &antes.passos[i];
         let d = &depois.passos[i];
+        if a.top
+            .iter()
+            .chain(d.top.iter())
+            .any(|(_, l)| !l.is_finite())
+        {
+            motivos.push(format!("número inválido (NaN ou infinito) no passo {i}"));
+            separou_em = Some(i);
+            break;
+        }
         let kl = kl_passo(a, d);
         kl_soma += kl;
         let mut comum = 0usize;
@@ -185,6 +228,9 @@ pub fn comparar(antes: &Execucao, depois: &Execucao, lim: &Limites) -> Relatorio
             separou_em = Some(i);
             break;
         }
+    }
+    if separou_em.is_none() && antes.passos.len() != depois.passos.len() {
+        separou_em = Some(antes.passos.len().min(depois.passos.len()));
     }
 
     let kl_inicio = if comparados > 0 {
@@ -213,7 +259,6 @@ pub fn comparar(antes: &Execucao, depois: &Execucao, lim: &Limites) -> Relatorio
     };
     let memoria_extra_bytes = depois.memoria_pico_bytes as i64 - antes.memoria_pico_bytes as i64;
 
-    let mut motivos: Vec<String> = Vec::new();
     if logit_max > lim.logit_max {
         motivos.push(format!(
             "logit_max {:.2} > limite {:.2}",
@@ -243,72 +288,53 @@ pub fn comparar(antes: &Execucao, depois: &Execucao, lim: &Limites) -> Relatorio
     if repeticao {
         motivos.push("repetição detectada no depois".to_string());
     }
-    if queda_velocidade > lim.queda_velocidade {
-        motivos.push(format!(
-            "queda_velocidade {:.2} > limite {:.2}",
-            queda_velocidade, lim.queda_velocidade
+    let mut avisos: Vec<String> = Vec::new();
+    if logit_max > lim.logit_max / 2.0 {
+        avisos.push(format!(
+            "logit_max {:.2} acima da metade do limite {:.2}",
+            logit_max, lim.logit_max
         ));
     }
-    if memoria_extra_bytes > lim.memoria_extra_bytes as i64 {
-        motivos.push(format!(
-            "memória extra {} > limite {}",
-            memoria_extra_bytes, lim.memoria_extra_bytes
+    if kl_inicio > lim.kl_inicio / 2.0 {
+        avisos.push(format!(
+            "kl_inicio {:.4} acima da metade do limite {:.4}",
+            kl_inicio, lim.kl_inicio
         ));
     }
+    if kl_media > lim.kl_media / 2.0 {
+        avisos.push(format!(
+            "kl_media {:.4} acima da metade do limite {:.4}",
+            kl_media, lim.kl_media
+        ));
+    }
+    if comum < 1.0 - (1.0 - lim.comum_min) / 2.0 {
+        avisos.push(format!(
+            "comum {:.2} abaixo da metade do limite {:.2}",
+            comum, lim.comum_min
+        ));
+    }
+    if let Some(s) = separou_em {
+        if s >= lim.separa_antes_de {
+            avisos.push(format!("separou em {}", s));
+        }
+    }
+    if repeticao {
+        avisos.push("repetição detectada no depois".to_string());
+    }
+    conferir_custo(
+        queda_velocidade,
+        memoria_extra_bytes,
+        lim,
+        &mut motivos,
+        &mut avisos,
+    );
 
     let veredito = if !motivos.is_empty() {
         Veredito::Reprovado(motivos)
+    } else if avisos.is_empty() {
+        Veredito::Passou
     } else {
-        let mut avisos: Vec<String> = Vec::new();
-        if logit_max > lim.logit_max / 2.0 {
-            avisos.push(format!(
-                "logit_max {:.2} acima da metade do limite {:.2}",
-                logit_max, lim.logit_max
-            ));
-        }
-        if kl_inicio > lim.kl_inicio / 2.0 {
-            avisos.push(format!(
-                "kl_inicio {:.4} acima da metade do limite {:.4}",
-                kl_inicio, lim.kl_inicio
-            ));
-        }
-        if kl_media > lim.kl_media / 2.0 {
-            avisos.push(format!(
-                "kl_media {:.4} acima da metade do limite {:.4}",
-                kl_media, lim.kl_media
-            ));
-        }
-        if comum < 1.0 - (1.0 - lim.comum_min) / 2.0 {
-            avisos.push(format!(
-                "comum {:.2} abaixo da metade do limite {:.2}",
-                comum, lim.comum_min
-            ));
-        }
-        if let Some(s) = separou_em {
-            if s >= lim.separa_antes_de {
-                avisos.push(format!("separou em {}", s));
-            }
-        }
-        if repeticao {
-            avisos.push("repetição detectada no depois".to_string());
-        }
-        if queda_velocidade > lim.queda_velocidade / 2.0 {
-            avisos.push(format!(
-                "queda_velocidade {:.2} acima da metade do limite {:.2}",
-                queda_velocidade, lim.queda_velocidade
-            ));
-        }
-        if memoria_extra_bytes > lim.memoria_extra_bytes as i64 / 2 {
-            avisos.push(format!(
-                "memória extra {} acima da metade do limite {}",
-                memoria_extra_bytes, lim.memoria_extra_bytes
-            ));
-        }
-        if avisos.is_empty() {
-            Veredito::Passou
-        } else {
-            Veredito::Aviso(avisos)
-        }
+        Veredito::Aviso(avisos)
     };
 
     Relatorio {
@@ -444,6 +470,37 @@ mod tests {
         let depois = execucao(&escolhidos, 100.0, 1024 * 1024 + 300 * 1024 * 1024);
         let r = comparar(&antes, &depois, &Limites::default());
         assert!(matches!(r.veredito, Veredito::Reprovado(_)));
+    }
+
+    #[test]
+    fn logit_nan_reprovado() {
+        let escolhidos: Vec<u32> = (0..12).map(|i| i % 32).collect();
+        let antes = execucao(&escolhidos, 100.0, 1024 * 1024);
+        let mut depois = execucao(&escolhidos, 100.0, 1024 * 1024);
+        depois.passos[2].top[0].1 = f32::NAN;
+        let r = comparar(&antes, &depois, &Limites::default());
+        assert!(matches!(r.veredito, Veredito::Reprovado(_)));
+        assert_eq!(r.separou_em, Some(2));
+    }
+
+    #[test]
+    fn tamanhos_diferentes_reprovado() {
+        let escolhidos: Vec<u32> = (0..12).map(|i| i % 32).collect();
+        let antes = execucao(&escolhidos, 100.0, 1024 * 1024);
+        let depois = execucao(&escolhidos[..6], 100.0, 1024 * 1024);
+        let r = comparar(&antes, &depois, &Limites::default());
+        assert!(matches!(r.veredito, Veredito::Reprovado(_)));
+        assert_eq!(r.separou_em, Some(6));
+    }
+
+    #[test]
+    fn tamanhos_diferentes_depois_do_limite_aviso() {
+        let escolhidos: Vec<u32> = (0..12).map(|i| i % 32).collect();
+        let antes = execucao(&escolhidos, 100.0, 1024 * 1024);
+        let depois = execucao(&escolhidos[..10], 100.0, 1024 * 1024);
+        let r = comparar(&antes, &depois, &Limites::default());
+        assert!(matches!(r.veredito, Veredito::Aviso(_)));
+        assert_eq!(r.separou_em, Some(10));
     }
 
     #[test]

@@ -861,6 +861,9 @@ fn ligar_controle(dados: &Path, bot: &str) -> Result<()> {
     cfg["controle_computador"] = serde_json::json!({
         "ligado": true,
         "apps_por_bot": { bot: ["notepad"] },
+        // De fábrica as imagens não ficam (334); o cenário escolhe guardar para conferi-las.
+        "guardar_imagens_dias": 7,
+        "imagens_escolhidas": true,
     });
     std::fs::write(&arq, serde_json::to_string_pretty(&cfg)?)?;
     Ok(())
@@ -888,6 +891,34 @@ fn liberar_computador(arquivo: &Path) -> Result<()> {
         }
     }
     std::fs::write(arquivo, doc.to_string())?;
+    Ok(())
+}
+
+/// Faz o que `zylos-cli politicas aceitar --bot` faria depois de [`liberar_computador`]: a
+/// permissão nova num `bot.toml` já visto para a execução até a pessoa aceitar (F96.3), e
+/// aqui quem aceita é o teste. Sem registro ou sem o bot nele, nada a fazer: na primeira vez
+/// o gateway aceita sozinho.
+fn aceitar_permissao_nova(dados: &Path, bot: &str) -> Result<()> {
+    let registro = dados.join("presenca-politicas.json");
+    let Ok(txt) = std::fs::read_to_string(&registro) else {
+        return Ok(());
+    };
+    let mut mapa: serde_json::Map<String, serde_json::Value> = serde_json::from_str(&txt)
+        .with_context(|| format!("registro ilegível: {}", registro.display()))?;
+    let fim = format!("/{bot}/bot.toml").to_lowercase();
+    for (caminho, campos) in mapa.iter_mut() {
+        if !caminho.replace('\\', "/").to_lowercase().ends_with(&fim) {
+            continue;
+        }
+        let lista = campos
+            .as_array_mut()
+            .with_context(|| format!("campos de {caminho} não são lista"))?;
+        let campo = serde_json::json!("aprovacao.nunca:computador.*");
+        if !lista.contains(&campo) {
+            lista.push(campo);
+        }
+    }
+    std::fs::write(&registro, serde_json::to_string_pretty(&mapa)?)?;
     Ok(())
 }
 
@@ -1769,7 +1800,8 @@ async fn main() -> Result<()> {
 
                 let r = pastas.bot().and_then(|bot| {
                     ligar_controle(&pastas.dados, &bot)?;
-                    liberar_computador(&pastas.bots.join(&bot).join("bot.toml"))
+                    liberar_computador(&pastas.bots.join(&bot).join("bot.toml"))?;
+                    aceitar_permissao_nova(&pastas.dados, &bot)
                 });
                 let r = match r {
                     Ok(()) => {
@@ -1858,6 +1890,36 @@ mod tests {
         assert!(t.starts_with("# meu bot\nprovedor = \"lmstudio\""));
         assert!(t.contains("nunca = [\"arquivos.*\"]"));
         assert!(t.contains("sempre = [\"matematica.*\"]"));
+    }
+
+    #[test]
+    fn permissao_nova_do_computador_fica_aceita_so_no_bot_certo() {
+        let d = tempfile::tempdir().unwrap();
+        let reg = d.path().join("presenca-politicas.json");
+        std::fs::write(
+            &reg,
+            r#"{"D:\\x/bots\\analista\\bot.toml": ["aprovacao", "permissoes.vistas"],
+                "D:\\x/bots\\outro\\bot.toml": ["permissoes.vistas"]}"#,
+        )
+        .unwrap();
+        aceitar_permissao_nova(d.path(), "analista").unwrap();
+        aceitar_permissao_nova(d.path(), "analista").unwrap();
+        let v: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&reg).unwrap()).unwrap();
+        assert_eq!(
+            v["D:\\x/bots\\analista\\bot.toml"],
+            serde_json::json!([
+                "aprovacao",
+                "permissoes.vistas",
+                "aprovacao.nunca:computador.*"
+            ])
+        );
+        assert_eq!(
+            v["D:\\x/bots\\outro\\bot.toml"],
+            serde_json::json!(["permissoes.vistas"])
+        );
+        // Sem registro, nada a fazer.
+        aceitar_permissao_nova(&d.path().join("nada"), "analista").unwrap();
     }
 
     #[test]

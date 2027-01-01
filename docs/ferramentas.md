@@ -19,22 +19,22 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`contexto`](#contexto) | 3 |
 | [`dados`](#dados) | 1 |
 | [`design`](#design) | 1 |
-| [`documentos`](#documentos) | 8 |
+| [`documentos`](#documentos) | 12 |
 | [`estudo`](#estudo) | 6 |
 | [`git`](#git) | 5 |
 | [`github`](#github) | 3 |
 | [`godot`](#godot) | 1 |
 | [`google`](#google) | 1 |
 | [`grafico`](#grafico) | 1 |
-| [`gravacao`](#gravacao) | 1 |
+| [`gravacao`](#gravacao) | 2 |
 | [`http`](#http) | 2 |
 | [`humano`](#humano) | 4 |
 | [`interface`](#interface) | 2 |
 | [`loja`](#loja) | 2 |
-| [`marca`](#marca) | 4 |
+| [`marca`](#marca) | 5 |
 | [`matematica`](#matematica) | 1 |
 | [`memoria`](#memoria) | 4 |
-| [`meta`](#meta) | 6 |
+| [`meta`](#meta) | 8 |
 | [`microsoft`](#microsoft) | 4 |
 | [`midia`](#midia) | 2 |
 | [`mobile`](#mobile) | 11 |
@@ -138,7 +138,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `computador.clicar` | escrita local, pede aprovação | `botao`, `duplo`, `elemento`, `espera`*, `intencao`*, `print`, `x`, `y` | Clica na tela. Use o "elemento" que veio com o print (ou de computador.ler_elementos) sempre que o alvo estiver na lista: acerta mesmo quando a leitura da imagem erra o lugar. Só sem ele use as coordenadas x e y da imagem de computador.capturar_tela. Para escrever números ou texto, digite em vez de clicar tecla por tecla, e confira na tela o que entrou. Devolve um print depois do clique e diz se a tela mudou (se não mudou, o clique pode não ter pegado). Diga em "espera" o que deve acontecer ("texto" é parte do título, em abre_janela e titulo_muda): se acontecer outra coisa, nada mais mexe na máquina até capturar a tela. Diga em "intencao" para que serve: enviar, pagar e apagar pedem um sim a cada vez. |
 | `computador.colar` | escrita local, pede aprovação | `espera`, `print`, `texto`* | Cola um texto na janela em foco (nunca em campo de senha): mais rápido que computador.digitar para textos longos. Devolve um print. |
 | `computador.copiar` | escrita local, pede aprovação | `print` | Copia o que está selecionado na janela em foco (Ctrl+C) e devolve o texto. Selecione antes. O que a pessoa já tinha copiado não aparece e volta no fim. |
-| `computador.digitar` | escrita local, pede aprovação | `print`, `texto`* | Digita um texto na janela em foco (nunca em campo de senha). Devolve um print depois. |
+| `computador.digitar` | escrita local, pede aprovação | `print`, `texto`* | Digita um texto na janela em foco (nunca em campo de senha), relê o campo e diz se saiu igual. Devolve um print depois. Vai letra por letra: para mais de uns 500 caracteres, prefira computador.colar. Ao renomear um arquivo cuja extensão não aparece na tela, digite só o nome: o Windows guarda a extensão, e "lista.txt" viraria "lista.txt.txt". Confira o nome no fim. |
 | `computador.editar_arquivo` | escrita local, pede aprovação | `antes`*, `caminho`*, `depois`* | Troca, num arquivo de texto do computador, o trecho "antes" (que tem de aparecer uma vez só) por "depois". A versão antiga fica guardada ao lado. |
 | `computador.escrever_arquivo` | escrita local, pede aprovação | `caminho`*, `do_espaco`, `texto` | Cria um arquivo no computador, em "caminho": com o "texto", ou copiando de "do_espaco" (caminho no espaço de trabalho). Nunca substitui um que já existe. |
 | `computador.focar_janela` | escrita local, pede aprovação | `id`* | Traz para a frente uma janela de computador.listar_janelas, pelo id. |
@@ -177,14 +177,18 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
-| `documentos.abrir` | leitura | `caminho`* | Abre um documento grande (PDF, DOCX, HTML, planilha, texto) sem trazer o conteúdo: mostra tamanho, quantas partes tem e as seções. Depois leia com documentos.ler; num programa, o texto vem inteiro para uma variável. |
+| `documentos.abrir` | leitura | `caminho`* | Abre um documento grande (PDF, DOCX, HTML, planilha, texto) sem trazer o conteúdo: mostra tamanho, quantas partes tem e as seções. Depois leia com documentos.ler. Para ler, contar ou somar o documento todo, vá direto a programa.executar, se existir: ali uma chamada só de documentos.ler, sem de nem ate, traz o texto inteiro. |
+| `documentos.abrir_design` | leitura | `arquivo`* | Abre um arquivo do Photoshop (.psd, .psb) ou do InDesign (.indd, .idml) sem o programa: devolve as camadas, os textos e a imagem do conjunto, quando o arquivo a guarda. Não altera o arquivo. |
 | `documentos.buscar` | leitura | `colecao`, `consulta`*, `enxugar`, `limite` | Busca nos documentos indexados (por palavras e por significado) e devolve os trechos mais relevantes, com o documento e a seção de cada um. Sem `colecao`, busca em todas. |
-| `documentos.importar` | escrita local | `caminho`*, `colecao` | Indexa um arquivo ou uma pasta do espaço de trabalho (Markdown, texto, HTML, DOCX, PDF) para buscar depois com documentos.buscar. |
-| `documentos.ler` | leitura | `ate`, `caminho`*, `de` | Lê partes de um documento aberto. Chamado direto, vem até 11 mil caracteres por vez; dentro de um programa, vem tudo o que foi pedido. |
-| `documentos.ler_excel` | leitura | `aba`, `caminho`*, `modo`, `so_valores` | Lê uma pasta de trabalho do Excel (.xlsx) do espaço de trabalho. `modo`: folhas (padrão; abas, tamanhos, tabelas e quantos gráficos), json ou csv (as linhas de uma aba), formulas, notas (comentários das células) ou nomes (nomes definidos). `aba` escolhe a aba (sem ela, a ativa) e `so_valores` troca as fórmulas pelos resultados guardados no arquivo. |
-| `documentos.ler_powerpoint` | leitura | `caminho`*, `modo` | Lê uma apresentação do PowerPoint (.pptx) do espaço de trabalho e devolve JSON. `modo`: padrao (cada slide com textos, tabelas, notas, dados dos gráficos e lista de imagens) ou notas (só as notas do apresentador). |
-| `documentos.ler_word` | leitura | `caminho`*, `modo` | Lê um documento do Word (.docx) do espaço de trabalho e devolve JSON. `modo`: texto (padrão; parágrafos, tabelas, cabeçalhos e rodapés), estrutura (títulos, tabelas e contagens) ou estilos (estilos usados). |
+| `documentos.criar_apresentacao` | escrita local | `arquivo`*, `slides`*, `tema`, `titulo` | Cria uma apresentação .pptx (PowerPoint, LibreOffice, Google) e devolve a imagem de cada slide para conferir. Cada slide leva título, tópicos e, se preciso, uma tabela, um gráfico ou uma imagem; com tópicos, ela fica na metade da direita. Avisa quando um texto não cabe: divida ou encurte, e chame de novo. |
+| `documentos.importar` | escrita local | `caminho`*, `colecao` | Indexa um arquivo ou uma pasta do espaço de trabalho (Markdown, texto, HTML, PDF, Office novo e antigo, OpenDocument, Photoshop, InDesign) para buscar depois com documentos.buscar. |
+| `documentos.ler` | leitura | `ate`, `caminho`*, `de` | Lê partes de um documento aberto. Chamado direto, vem até 11 mil caracteres por vez; dentro de um programa, vem tudo o que foi pedido, e sem de nem ate vem o documento inteiro como texto, numa chamada só. |
+| `documentos.ler_excel` | leitura | `aba`, `caminho`*, `modo`, `so_valores` | Lê uma pasta de trabalho do Excel (.xlsx, .xls, .xlsb ou .ods) do espaço de trabalho. `modo`: folhas (padrão; abas, tamanhos, tabelas e quantos gráficos), json ou csv (as linhas de uma aba), formulas, notas (comentários das células) ou nomes (nomes definidos). `aba` escolhe a aba (sem ela, a ativa) e `so_valores` troca as fórmulas pelos resultados guardados no arquivo. |
+| `documentos.ler_powerpoint` | leitura | `caminho`*, `modo` | Lê uma apresentação do PowerPoint (.pptx ou .ppt) do espaço de trabalho e devolve JSON. `modo`: padrao (cada slide com textos, tabelas, notas, dados dos gráficos e lista de imagens) ou notas (só as notas do apresentador). |
+| `documentos.ler_word` | leitura | `caminho`*, `modo` | Lê um documento do Word (.docx, .doc, .rtf ou .odt) do espaço de trabalho e devolve JSON. `modo`: texto (padrão; parágrafos, tabelas, cabeçalhos e rodapés), estrutura (títulos, tabelas e contagens) ou estilos (estilos usados). |
 | `documentos.procurar` | leitura | `caminho`*, `regex`, `texto`* | Procura texto no documento inteiro, linha por linha. Sem regex, ignora maiúsculas e acentos; com regex, usa expressão regular. |
+| `documentos.tarjar_pdf` | escrita local | `aceitar_imagem_sem_leitura`, `areas`, `arquivo`*, `destino`, `termos` | Apaga nomes, números ou áreas de um PDF e grava uma cópia com tarja preta no lugar. O texto some do arquivo inteiro (páginas, imagens, marcadores, anexos, comentários, metadados, versões antigas); se sobrar em algum canto, nada é gravado. Cada termo vale com ou sem acento, ponto e espaço; mande também os apelidos e as formas curtas do nome. O original não muda. |
+| `documentos.word_para_pdf` | escrita local | `arquivo`*, `destino`, `mostrar_alteracoes` | Faz o PDF de um documento de texto (.docx, .doc, .rtf ou .odt), sem precisar do Word. Diz quantas páginas saíram e que fontes faltavam no computador: com fonte trocada, as linhas e as páginas podem mudar de lugar. |
 
 ## estudo
 
@@ -237,6 +241,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
+| `gravacao.guia` | escrita local | `guia`*, `nomes`, `pasta`*, `pdf` | Faz do roteiro de uma gravação um guia passo a passo com prints, em Word e, se pedido, em PDF, para outra pessoa seguir sozinha. Cobre senhas, documentos e contatos nos prints e nos textos. Antes, rode gravacao.roteiro. Tudo é processado nesta máquina. |
 | `gravacao.roteiro` | escrita local | `caminho`*, `saida`*, `titulo`* | Transforma a gravação de uma tarefa (pasta do `ensinar gravar`, vídeo ou áudio) num roteiro em Markdown com o que a pessoa disse, onde clicou e fotos da tela. É o primeiro passo para escrever uma skill a partir de uma gravação. Tudo é processado nesta máquina. |
 
 ## http
@@ -275,7 +280,8 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | --- | --- | --- | --- |
 | `marca.aplicar` | escrita local | `caminho`*, `nome` | Põe as cores e letras da marca, como variáveis CSS (--marca-primaria, --marca-letra-titulo...), num .html ou .css, ou troca as que já estão lá. |
 | `marca.conferir` | leitura | `caminho`*, `nome` | Aponta cor e letra fora da marca num .html, .css, .svg ou .docx. |
-| `marca.guardar` | escrita local | `cores`*, `escrita`, `letra_texto`*, `letra_titulo`*, `logotipo`, `nome` | Guarda a marca da pessoa (cores, letras, logotipo e jeito de escrever), usada depois em artes, páginas e documentos. O mesmo nome substitui; sem logotipo, fica o que já havia. |
+| `marca.conferir_post` | leitura | `advocacia`, `corte`, `palavras_por_minuto`, `texto`*, `tipo`* | Confere a legenda ou o roteiro falado de um post do Instagram antes de mostrar à pessoa: primeira linha, hashtags, pedidos, tamanho, tempo de fala e abertura. Só avisa; não mede se o post vai dar certo. |
+| `marca.guardar` | escrita local | `advocacia`, `assuntos_proibidos`, `cores`*, `escrita`, `exemplos`, `letra_texto`*, `letra_titulo`*, `logotipo`, `nome` | Guarda a marca da pessoa (cores, letras, logotipo e jeito de escrever), usada depois em artes, páginas e documentos. O mesmo nome substitui; sem logotipo, exemplos, assuntos_proibidos ou advocacia, fica o que já havia. |
 | `marca.ler` | leitura | `nome` | Mostra a marca guardada: cores, letras, jeito de escrever e o CSS dela. Leia antes de escrever ou desenhar algo em nome da pessoa ou do escritório. |
 
 ## matematica
@@ -298,10 +304,12 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
 | `meta.anuncios` | rede, sai (egress) | `busca`, `campanha`, `conta`, `o_que`*, `periodo` | Lê os anúncios da Meta: as contas de anúncio da pessoa, as campanhas de uma conta, os resultados de uma conta ou campanha, e os lugares para o público. |
+| `meta.balanco` | rede, sai (egress) | `quantos` | Mostra quais posts da conta profissional do Instagram da pessoa passaram da mediana dela, com alcance, salvamentos e compartilhamentos. |
 | `meta.criar_campanha` | escrita externa, sai (egress) | `categoria`*, `cidades`, `conta`*, `estados`, `idade_ate`, `idade_de`, `moeda`*, `nome`*, `objetivo`*, `paises`, `publicacao`*, `termina_em`, `verba_por_dia_centavos`* | Monta uma campanha que anuncia uma publicação da Página do Facebook. Ela nasce pausada e não gasta nada até meta.mudar_campanha ligar. |
 | `meta.ler` | rede, sai (egress) | `depois`, `id`, `limite`, `o_que`*, `rede`* | Lê a conta profissional do Instagram ou a Página do Facebook da pessoa: dados da conta, publicações, comentários, conversas, mensagens e números. |
 | `meta.mudar_campanha` | escrita externa, sai (egress), aprovação obrigatória | `acao`*, `campanha`*, `moeda`, `nome`*, `verba_por_dia_centavos` | Liga, pausa ou muda a verba de uma campanha da Meta. Cada uso espera o sim. Em ligar, informe a verba atual, lida antes em meta.anuncios; em verba, a nova. Pausar não pede verba. |
 | `meta.publicar` | irreversível, sai (egress), aprovação obrigatória | `imagens`, `link`, `rede`*, `texto`*, `video` | Publica no Instagram (conta profissional) ou na Página do Facebook da pessoa. O Instagram exige imagem ou vídeo. A pessoa aprova cada publicação. |
+| `meta.radar` | rede, sai (egress) | `contas`*, `por_conta` | Mostra os vídeos de outras contas profissionais do Instagram que passaram da mediana da própria conta. A pessoa diz as contas do nicho dela. Precisa da credencial da Página do Facebook. |
 | `meta.responder` | irreversível, sai (egress), aprovação obrigatória | `id`*, `rede`*, `texto`*, `tipo`* | Responde um comentário ou uma mensagem que meta.ler trouxe. Mensagem só até 24 horas depois da última da pessoa. Cada resposta espera o sim. |
 
 ## microsoft

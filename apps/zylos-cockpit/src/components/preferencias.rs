@@ -73,8 +73,9 @@ pub fn PainelPreferencias() -> impl IntoView {
                         if let Some(a) = assistente { a.0.set(true) }
                     }>{crate::t!("Abrir o assistente", "Open the wizard")}</button>
             </Secao>
+            <Secao titulo={crate::t!("Supervisão humana", "Human supervision")}><super::extra_host::ExtraPorChave chave="config-supervisao" /></Secao>
             <Secao titulo={crate::t!("Aparência e idioma", "Appearance and language")}><Aparencia /></Secao>
-            <Secao titulo={crate::t!("Robôs dos bots", "Bots' robots")}><super::extra_host::ExtraPorChave chave="config-robos" /></Secao>
+            <Secao titulo={crate::t!("Robôs e vozes dos bots", "Bots' robots and voices")}><super::extra_host::ExtraPorChave chave="config-robos" /></Secao>
             <Secao titulo={crate::t!("Provedores e chaves", "Providers and keys")}><ListaProvedores escolha=escolha /></Secao>
             <Secao titulo={crate::t!("Modelo padrão", "Default model")}><super::extra_host::ExtraPorChave chave="modelo-padrao" /></Secao>
             <Secao titulo={crate::t!("Busca na web", "Web search")}><super::extra_host::ExtraPorChave chave="config-busca" /></Secao>
@@ -91,14 +92,15 @@ pub fn PainelPreferencias() -> impl IntoView {
             {desktop.then(|| view! { <super::extra_host::ExtraPorChave chave="config-desktop" /> })}
             {desktop.then(|| view! {
                 <Secao titulo={crate::t!("Celular", "Phone")}>
-                    <super::phone_relay_panel::ChaveDoCelular />
+                    // No módulo extras, pelo limite de 1 MB do principal.
+                    <super::extra_host::ExtraPorChave chave="config-celular" />
                     <super::extra_host::ExtraHost tab=crate::tabs::Tab::PhoneRelay />
                 </Secao>
             })}
             <Secao titulo={crate::t!("Privacidade", "Privacy")}>
                 <p>{crate::t!("O Zylos não envia telemetria. Os dados ficam neste computador (ou no seu gateway).", "Zylos sends no telemetry. The data stays on this computer (or on your gateway).")}</p>
             </Secao>
-            <Secao titulo={crate::t!("Sobre", "About")}><Sobre /></Secao>
+            <Secao titulo={crate::t!("Sobre", "About")}><super::extra_host::ExtraPorChave chave="config-sobre" /></Secao>
         </div>
     }
 }
@@ -106,7 +108,7 @@ pub fn PainelPreferencias() -> impl IntoView {
 /// Versão do Zylos (a do gateway, que é a que importa) e o atalho do painel de atalhos.
 /// Antes ficava no cabeçalho; no layout novo o cabeçalho só tem o status e o login.
 #[component]
-fn Sobre() -> impl IntoView {
+pub fn Sobre() -> impl IntoView {
     // None = ainda lendo; Some(None) = o gateway não respondeu.
     let versao = RwSignal::new(None::<Option<String>>);
     leptos::task::spawn_local(async move {
@@ -288,6 +290,8 @@ fn ControleDoComputador(inicial: Signal<Value>) -> impl IntoView {
     let apps = RwSignal::new(Vec::<(String, String)>::new());
     let bloqueados = RwSignal::new(String::new());
     let prazo_min = RwSignal::new(30u64);
+    let imagens_dias = RwSignal::new("0".to_string());
+    let imagens_escolhidas = RwSignal::new(false);
     let inteiros = RwSignal::new(Vec::<String>::new());
     let pastas = RwSignal::new(Vec::<PastaLigada>::new());
     let bots = RwSignal::new(Vec::<String>::new());
@@ -344,6 +348,11 @@ fn ControleDoComputador(inicial: Signal<Value>) -> impl IntoView {
         lista.sort();
         apps.set(lista);
         prazo_min.set(v["prazo_min"].as_u64().unwrap_or(30));
+        imagens_dias.set(match &v["guardar_imagens_dias"] {
+            Value::Null => "sempre".to_string(),
+            d => d.to_string(),
+        });
+        imagens_escolhidas.set(v["imagens_escolhidas"].as_bool().unwrap_or(false));
         let t: Vec<&str> = v["titulos_bloqueados"]
             .as_array()
             .map(|x| x.iter().filter_map(Value::as_str).collect())
@@ -376,6 +385,9 @@ fn ControleDoComputador(inicial: Signal<Value>) -> impl IntoView {
             "ligado": ligado.get_untracked(),
             "apps_por_bot": por_bot,
             "prazo_min": prazo_min.get_untracked(),
+            // "sempre" não é número: vai como nulo.
+            "guardar_imagens_dias": imagens_dias.get_untracked().parse::<u32>().ok(),
+            "imagens_escolhidas": imagens_escolhidas.get_untracked(),
             "computador_inteiro": inteiros.get_untracked(),
             "pastas_por_bot": pastas_por_bot,
             "titulos_bloqueados": configuracao::separar_lista(&bloqueados.get_untracked()),
@@ -450,7 +462,26 @@ fn ControleDoComputador(inicial: Signal<Value>) -> impl IntoView {
                 prop:value=move || bloqueados.get()
                 on:change=move |ev| { bloqueados.set(event_target_value(&ev)); salvar(); }></textarea>
         </label>
-        <small style="color:var(--ink-2)">{crate::t!("Os prints de cada passo ficam na pasta de dados, em computador/.", "The screenshots of each step stay in the data folder, under computador/.")}</small>
+        <label style="display:flex;flex-direction:column;gap:4px;margin-top:8px">
+            {crate::t!("Guardar as imagens de tela dos bots por", "Keep the bots' screenshots for")}
+            <select class="input" style="max-width:260px" data-teste="controle-imagens"
+                prop:value=move || imagens_dias.get()
+                on:change=move |ev| { imagens_dias.set(event_target_value(&ev)); imagens_escolhidas.set(true); salvar(); }>
+                <option value="0">{crate::t!("Só durante a tarefa", "Only during the task")}</option>
+                <option value="1">{crate::t!("1 dia", "1 day")}</option>
+                <option value="7">{crate::t!("7 dias", "7 days")}</option>
+                <option value="30">{crate::t!("30 dias", "30 days")}</option>
+                <option value="sempre">{crate::t!("Para sempre", "Forever")}</option>
+            </select>
+        </label>
+        <small style="color:var(--ink-2)">{crate::t!("Vale para as imagens do computador, do navegador e do celular. Depois do prazo elas são apagadas sozinhas, e não há como trazer de volta. Mudar o prazo reinicia o gateway.", "Applies to images from the computer, browser and phone. After that they are deleted automatically and cannot be recovered. Changing it restarts the gateway.")}</small>
+        {move || (!imagens_escolhidas.get()).then(|| view! {
+            <div style="display:flex;flex-direction:column;gap:4px;align-items:flex-start">
+                <small>{crate::t!("As imagens de antes desta versão continuam guardadas até você escolher.", "Images from before this version stay stored until you choose.")}</small>
+                <button class="btn btn-sm" data-teste="controle-imagens-antigas"
+                    on:click=move |_| { imagens_escolhidas.set(true); salvar(); }>{crate::t!("Apagar também as antigas", "Delete the old ones too")}</button>
+            </div>
+        })}
         {move || ocupado.get().then(|| view! { <small>{crate::t!(" salvando…", " saving…")}</small> })}
         {move || msg.get().map(|(ok, t)| view! {
             <p role="status" data-teste="msg-controle" style=if ok { "color:var(--ok)" } else { "color:var(--err)" }>{t}</p>

@@ -7,7 +7,8 @@
 /// Mensagem genérica quando o erro não é reconhecido.
 pub const GENERIC_MSG: &str = "Não foi possível falar com o gateway.";
 
-const MAX_LEN: usize = 120;
+/// Cabe o motivo que o gateway dá; um texto maior que isso é despejo, e não frase.
+const MAX_LEN: usize = 300;
 
 /// `true` se o texto parece stack trace / dump de `JsValue`.
 fn looks_technical(raw: &str) -> bool {

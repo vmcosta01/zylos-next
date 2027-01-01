@@ -33,12 +33,14 @@ Commands:
   lote              Divisor de lote sem conflito (47.3): em que ondas rodar tarefas em paralelo
   automatizar       Mapa do que automatizar (47.2): as 4 perguntas e a ordem por ganho
   entrevistar       Entrevista de tarefa (47.1): 8 perguntas, uma por vez, viram um rascunho de skill
-  ensinar           Ensinar uma tarefa gravando a tela (65.17): gravar, microfones, roteiro
+  ensinar           Ensinar uma tarefa gravando a tela (65.17): gravar, microfones, roteiro, cortar, guia
   prs               Fila de merge dos PRs do próprio zylos (37.1): rodar, sim, estado
   pacote            Levar commits de um repositório a outro num pacote conferido (46.8): exportar, importar
   github            O zylos dentro do GitHub Actions: responde a `@zylos` e ao CI vermelho (34.5)
   rastros           Rastros das execuções do agente
   modelos           Modelos locais (embeddings e reordenador da busca por significado)
+  fala              Fala para texto nesta máquina: baixa o modelo e transcreve um áudio
+  voz               A voz do zylos: texto em português vira áudio nesta máquina
   acordar           Acorda um computador da rede local (Wake-on-LAN): um nome de `ZYLOS_ACORDAR` ou um MAC
   doutor            Diagnóstico desta máquina: executores de código, agentes de código externos e a integridade dos bancos do zylos
   desinstalar       Tira o zylos desta máquina (57.4): desliga o daemon depois da resposta em curso, tira só as entradas do zylos das configs de outros programas e, com --apagar-dados, apaga a pasta de dados se ela for provadamente do zylos. Sem --sim só mostra o plano
@@ -90,9 +92,10 @@ Options:
       --max-usd <MAX_USD>            Teto de gasto em dólares
       --max-passos <MAX_PASSOS>      Teto de passos (chamadas ao modelo)
       --max-segundos <MAX_SEGUNDOS>  Teto de tempo, em segundos
-      --modo <MODO>                  Modo de permissão (manual, aceitar_edicoes, plano, automatico, sem_perguntar)
+      --modo <MODO>                  Modo de permissão (manual, aceitar_edicoes, plano, automatico, sem_perguntar, sem_supervisao)
       --modelo <MODELO>              Modelo só para este pedido (`provedor/modelo`)
       --objetivo <OBJETIVO>          Condição de término (como `/objetivo`)
       --rapido [<RAPIDO>]            Modo rápido/prioridade do provedor (Anthropic e OpenAI): custa mais por token. `--rapido false` desliga o padrão do bot [possible values: true, false]
+      --a-partir-de <ID>             Começa com o resumo desta execução ou conversa sua que já terminou
   -h, --help                         Print help
   -V, --version                      Print version

@@ -14,6 +14,7 @@ mod marcar;
 pub mod novo;
 pub mod numeracao;
 pub mod pacote;
+pub mod pdf;
 pub mod resolver;
 pub mod texto;
 pub mod vista;

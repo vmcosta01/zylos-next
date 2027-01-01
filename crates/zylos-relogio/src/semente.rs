@@ -31,6 +31,7 @@ impl Gerador {
     }
 
     /// Verdadeiro com probabilidade `p` (de 0,0 a 1,0).
+    // peça solta: sorteio dos testes com sementes
     pub fn chance(&mut self, p: f64) -> bool {
         // 53 bits viram um f64 em [0, 1) sem perder precisão.
         ((self.proximo_u64() >> 11) as f64 / (1u64 << 53) as f64) < p
@@ -58,6 +59,7 @@ pub fn iteracoes(padrao: u32) -> u32 {
         .unwrap_or(padrao)
 }
 
+// peça solta: laço dos testes com sementes, usado por zylos-prs
 /// Roda `teste` com as sementes `inicial, inicial+1, ...` (`iteracoes(padrao)` vezes).
 /// Se uma rodada falhar, diz em stderr como repetir só ela e propaga a falha.
 pub fn para_cada(padrao: u32, mut teste: impl FnMut(u64, &mut Gerador)) {

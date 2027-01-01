@@ -537,22 +537,6 @@ impl EvalStore {
         Ok(reports)
     }
 
-    /// Função query by date range.
-    pub fn query_by_date_range(&self, from: &str, to: &str) -> EvalResult<Vec<EvalReport>> {
-        let __conn = self.conn.lock().unwrap();
-        let mut stmt = __conn.prepare(
-            "SELECT report_json FROM eval_runs WHERE evaluated_at >= ?1 AND evaluated_at <= ?2 ORDER BY evaluated_at",
-        )?;
-        let rows = stmt.query_map(rusqlite::params![from, to], |row| row.get::<_, String>(0))?;
-        let mut reports = Vec::new();
-        for row in rows {
-            let json = row?;
-            reports.push(serde_json::from_str(&json)?);
-        }
-        // Variante Ok.
-        Ok(reports)
-    }
-
     /// Função query by tag.
     pub fn query_by_tag(&self, tag: &str) -> EvalResult<Vec<EvalReport>> {
         let pattern = format!("%{}%", tag);
@@ -623,28 +607,6 @@ impl EvalStore {
         )?;
         // Variante Ok.
         Ok(())
-    }
-
-    /// Função latest benchmark.
-    pub fn latest_benchmark(&self, skill_name: &str) -> EvalResult<Option<BenchmarkResult>> {
-        let __conn = self.conn.lock().unwrap();
-        let mut stmt = __conn.prepare(
-            "SELECT latency_json, measured_at FROM benchmark_data WHERE skill_name = ?1 ORDER BY measured_at DESC LIMIT 1",
-        )?;
-        let mut rows = stmt.query(rusqlite::params![skill_name])?;
-        if let Some(row) = rows.next()? {
-            let lj: String = row.get(0)?;
-            let ma: String = row.get(1)?;
-            // Variante Ok.
-            Ok(Some(BenchmarkResult {
-                skill_name: skill_name.to_string(),
-                latency: serde_json::from_str(&lj)?,
-                measured_at: ma,
-            }))
-        } else {
-            // Variante Ok.
-            Ok(None)
-        }
     }
 }
 
@@ -717,6 +679,7 @@ impl EvalFlywheel {
     }
 
     /// Função with store.
+    #[cfg(test)]
     pub fn with_store(mut self, store: EvalStore) -> Self {
         self.store = Some(store);
         self
@@ -913,6 +876,7 @@ Seja rigoroso mas justo. Penalize alucinações, incompletude e instruções amb
     }
 
     /// Função get benchmark.
+    #[cfg(test)]
     pub fn get_benchmark(&self, skill_name: &str) -> Option<&BenchmarkLatency> {
         self.metrics.benchmark_latencies.get(skill_name)
     }
@@ -1304,6 +1268,7 @@ Seja rigoroso mas justo. Penalize alucinações, incompletude e instruções amb
     }
 
     /// Função metrics to json.
+    #[cfg(test)]
     pub fn metrics_to_json(&self) -> EvalResult<String> {
         serde_json::to_string_pretty(&self.metrics).map_err(EvalError::ParseError)
     }

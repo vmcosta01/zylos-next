@@ -402,3 +402,34 @@ Pare o bot, guarde o número da execução e siga "Reportar uma falha", no fim d
 |---|---|---|
 | 26.1 | Modelo de ameaças atualizado | `SECURITY.md` e `docs/seguranca.md` |
 | 26.4 | Revisão de segurança dirigida | `crates/zylos-ferramentas/src/arquivos.rs`, `crates/zylos-agent-shield/src/network_egress.rs` e `apps/zylos-desktop/src-tauri/src/lib.rs` |
+
+## Complemento de 2026-12-30: foto sem senha, destino do caminho e comandos de disco (96.2, 96.4 e 96.5)
+
+### Como usar (passo a passo simples)
+
+Não há nada para ligar. As três proteções valem para todos os bots.
+
+1. **Foto de página.** Antes da foto, o zylos lê o texto e os campos visíveis. Com senha ou chave à vista, a foto não é tirada. Página de login vazia pode ser fotografada.
+2. **Leitura de arquivo.** O zylos confere no disco aonde o caminho leva de verdade. Se o destino for arquivo de senha, a leitura deixa de ser livre e passa pela aprovação normal.
+3. **Comando de disco.** Apagar ou formatar disco, partição ou ponto de restauração é sempre perigoso. Consultar disco continua livre.
+
+### Falhas e consertos
+
+| O que você vê | O que é | O que fazer |
+|---|---|---|
+| "a foto não foi tirada" numa página sem senha | Um texto parecido com chave está à vista | Feche ou esconda esse trecho e peça de novo |
+| Um comando de disco pede aprovação | É o esperado | Aprove só se foi você quem pediu |
+
+### Limites e riscos
+
+- A foto é recusada inteira. O zylos não borra o trecho.
+- Chave ou senha lida numa página pelo navegador aparece como valor escondido no registro da execução e na resposta. Para usá-la, copie da própria página.
+- Os comandos de disco foram só classificados nos testes, nunca executados.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 96.2 | Página com senha ou chave não vira foto, e o valor não fica no registro | `crates/zylos-ferramentas/src/navegador/segredo_na_tela.rs` e `crates/zylos-agente/src/valores_secretos.rs` |
+| 96.4 | Leitura olha o destino real; mais formatos de chave | `crates/zylos-agente/src/leitura_real.rs` e `crates/zylos-egress/src/varredura.rs` |
+| 96.5 | Comandos que destroem disco | `crates/zylos-risco-comando/src/disco.rs` |

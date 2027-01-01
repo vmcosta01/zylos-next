@@ -5,7 +5,8 @@
 //! - Transcrição: `SpeechRecognition` / `webkitSpeechRecognition` (via `js_sys::Reflect`,
 //!   a API não é estável no `web-sys`)
 //! - Resposta: opcionalmente envia a transcrição para `POST /api/v1/bots/:nome/perguntar`
-//!   e lê a resposta com `speechSynthesis`
+//!   e lê a resposta com a voz do zylos (`POST /api/v1/voz/falar`) ou, sem ela, com o
+//!   `speechSynthesis` do navegador
 //!
 //! Sem suporte a reconhecimento de voz, o painel mostra
 //! [`UNSUPPORTED_MSG`] e não inicia nada.
@@ -210,7 +211,148 @@ fn speak(text: &str, rate: f32) -> Result<web_sys::SpeechSynthesisUtterance, Str
     Ok(u)
 }
 
+/// O `data:` de um áudio em base64: `UklG` é o "RIFF" do começo de um wav.
+pub(crate) fn endereco_do_audio(base64: &str) -> String {
+    let tipo = if base64.starts_with("UklG") {
+        "wav"
+    } else {
+        "mpeg"
+    };
+    format!("data:audio/{tipo};base64,{base64}")
+}
+
+/// Tamanho a partir do qual uma parte da fala termina na próxima frase.
+const PARTE_DA_FALA: usize = 200;
+
+/// Corta a resposta em partes curtas, no fim de frase ou, numa frase enorme, num espaço: a
+/// primeira começa a tocar enquanto a próxima é feita.
+fn partes_da_fala(texto: &str) -> Vec<String> {
+    let mut partes = Vec::new();
+    let mut parte = String::new();
+    let mut n = 0;
+    let mut anterior = ' ';
+    for c in texto.chars() {
+        parte.push(c);
+        n += 1;
+        let fim_de_frase = c == '\n' || (c == ' ' && matches!(anterior, '.' | '!' | '?'));
+        if (n >= PARTE_DA_FALA && fim_de_frase) || (n >= 3 * PARTE_DA_FALA && c == ' ') {
+            partes.push(std::mem::take(&mut parte));
+            n = 0;
+        }
+        anterior = c;
+    }
+    partes.push(parte);
+    partes.retain(|p| p.contains(char::is_alphanumeric));
+    partes
+}
+
+#[derive(Deserialize)]
+struct AudioDaVoz {
+    audio: String,
+}
+
+/// Quem fala: a voz de um bot, ou uma voz pelo id (F49.21).
+#[derive(Clone, Copy)]
+enum Quem<'a> {
+    Bot(&'a str),
+    Voz(&'a str),
+}
+
+async fn pedir_audio(texto: &str, quem: Quem<'_>) -> Result<web_sys::HtmlMediaElement, String> {
+    let corpo = match quem {
+        Quem::Bot(b) => serde_json::json!({ "texto": texto, "bot": b }),
+        Quem::Voz(v) => serde_json::json!({ "texto": texto, "voz": v }),
+    };
+    let r: AudioDaVoz =
+        crate::gateway_http::post_json_detalhado("/api/v1/voz/falar", &corpo).await?;
+    let el = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.create_element("audio").ok())
+        .and_then(|e| e.dyn_into::<web_sys::HtmlMediaElement>().ok())
+        .ok_or("sem áudio")?;
+    el.set_src(&endereco_do_audio(&r.audio));
+    Ok(el)
+}
+
+thread_local! {
+    /// O áudio que toca agora e o número da fala: ao cancelar, o número muda e a fala antiga para.
+    static TOCANDO: RefCell<Option<web_sys::HtmlMediaElement>> = const { RefCell::new(None) };
+    static FALA: Cell<u32> = const { Cell::new(0) };
+}
+
+/// Toca uma frase curta com a voz `voz`, no lugar do que estiver tocando.
+pub(crate) async fn tocar_amostra(voz: &str, texto: &str) -> Result<(), String> {
+    cancel_speech();
+    falar_com_a_voz_do_zylos(texto, Quem::Voz(voz), 1.0, || {}).await
+}
+
+/// Lê o texto com a voz do zylos. `Err` só antes de a fala começar: aí vale a voz do navegador.
+async fn falar_com_a_voz_do_zylos(
+    texto: &str,
+    quem: Quem<'_>,
+    velocidade: f32,
+    comecou: impl Fn(),
+) -> Result<(), String> {
+    use wasm_bindgen_futures::JsFuture;
+    let esta = FALA.with(Cell::get);
+    let atual = || FALA.with(Cell::get) == esta;
+    let partes = partes_da_fala(texto);
+    let Some(primeira) = partes.first() else {
+        return Ok(());
+    };
+    let mut audio = pedir_audio(primeira, quem).await?;
+    for i in 0..partes.len() {
+        if !atual() {
+            return Ok(());
+        }
+        audio.set_playback_rate(velocidade as f64);
+        // `pause` vem no cancelamento e também logo antes do fim.
+        let fim = js_sys::Promise::new(&mut |pronto, _| {
+            audio.set_onpause(Some(&pronto));
+            audio.set_onended(Some(&pronto));
+            audio.set_onerror(Some(&pronto));
+        });
+        let tocou = match audio.play() {
+            Ok(p) => JsFuture::from(p).await.is_ok(),
+            Err(_) => false,
+        };
+        if !atual() {
+            let _ = audio.pause();
+            return Ok(());
+        }
+        if !tocou {
+            return if i == 0 {
+                Err("o áudio não tocou".into())
+            } else {
+                Ok(())
+            };
+        }
+        TOCANDO.with(|t| *t.borrow_mut() = Some(audio.clone()));
+        if i == 0 {
+            comecou();
+        }
+        let proximo = match partes.get(i + 1) {
+            Some(p) => Some(pedir_audio(p, quem).await),
+            None => None,
+        };
+        let _ = JsFuture::from(fim).await;
+        match proximo {
+            Some(Ok(a)) => audio = a,
+            Some(Err(e)) => {
+                web_sys::console::warn_1(&format!("voz: {e}").into());
+                return Ok(());
+            }
+            None => {}
+        }
+    }
+    Ok(())
+}
+
 fn cancel_speech() {
+    FALA.with(|f| f.set(f.get().wrapping_add(1)));
+    if let Some(a) = TOCANDO.with(|t| t.borrow_mut().take()) {
+        let _ = a.pause();
+    }
     if let Some(s) = web_sys::window().and_then(|w| w.speech_synthesis().ok()) {
         s.cancel();
     }
@@ -344,6 +486,7 @@ pub fn VoicePanel() -> impl IntoView {
             return;
         }
         phase.set(VoicePhase::Processing);
+        let esta = FALA.with(Cell::get);
         spawn_local(async move {
             let path = format!("/api/v1/bots/{}/perguntar", crate::auth::url_encode(&name));
             let body = serde_json::json!({ "pergunta": text });
@@ -354,7 +497,30 @@ pub fn VoicePanel() -> impl IntoView {
                         phase.set(VoicePhase::Idle);
                         return;
                     }
-                    match speak(&r.resposta, speed.get_untracked().rate()) {
+                    let velocidade = speed.get_untracked().rate();
+                    let falou =
+                        falar_com_a_voz_do_zylos(&r.resposta, Quem::Bot(&name), velocidade, || {
+                            phase.set(VoicePhase::Speaking)
+                        })
+                        .await;
+                    match falou {
+                        // Parada ou trocada no meio, a fase já é de outra fala.
+                        Ok(()) => {
+                            if FALA.with(Cell::get) == esta
+                                && phase.get_untracked() != VoicePhase::Listening
+                            {
+                                phase.set(VoicePhase::Idle);
+                            }
+                            return;
+                        }
+                        Err(e) => {
+                            web_sys::console::info_1(&format!("voz do zylos: {e}").into());
+                            if phase.get_untracked() != VoicePhase::Processing {
+                                return;
+                            }
+                        }
+                    }
+                    match speak(&r.resposta, velocidade) {
                         Ok(u) => {
                             phase.set(VoicePhase::Speaking);
                             let on_end = Closure::<dyn FnMut(JsValue)>::new(move |_| {
@@ -542,6 +708,26 @@ mod tests {
         assert_eq!(bars_from_spectrum(&spec, 4), vec![5, 25, 45, 65]);
         assert_eq!(bars_from_spectrum(&[], 3), vec![0, 0, 0]);
         assert_eq!(bars_from_spectrum(&[255; 5], 8).len(), 8);
+    }
+
+    #[test]
+    fn fala_em_partes_sem_perder_texto() {
+        let texto = "Uma frase curta. ".repeat(40) + &"palavra ".repeat(200);
+        let partes = partes_da_fala(&texto);
+        assert_eq!(partes.concat(), texto);
+        assert!(partes.len() > 3);
+        assert!(partes
+            .iter()
+            .all(|p| p.chars().count() <= 3 * PARTE_DA_FALA + 10));
+        assert!(partes[0].ends_with("curta. "));
+        assert_eq!(partes_da_fala("oi"), ["oi"]);
+        assert!(partes_da_fala(" ... ").is_empty());
+    }
+
+    #[test]
+    fn tipo_do_audio() {
+        assert!(endereco_do_audio("UklGRg==").starts_with("data:audio/wav;"));
+        assert!(endereco_do_audio("SUQz").starts_with("data:audio/mpeg;"));
     }
 
     #[test]

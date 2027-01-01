@@ -1,6 +1,9 @@
 //! Mapa do que automatizar (F47.2): rubrica de 4 perguntas (0, 1 ou 2 cada) e o tempo gasto
 //! por mês ordenam as tarefas por ganho (nota/8 × minutos). Tarefa em que errar é caro nunca
 //! fica no topo sem aviso; a primeira segura vira a sugestão de próxima skill (47.1).
+//! `sugerir` propõe tarefas e minutos a partir do uso real, agrupando usos parecidos.
+
+use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
@@ -38,6 +41,158 @@ pub struct Linha {
     pub ganho: f64,
     pub aviso: Option<String>,
     pub proxima_skill: String,
+}
+
+/// Uma execução terminada, com o tempo em que o zylos trabalhou nela.
+pub struct Uso {
+    pub tarefa: String,
+    pub conversa: Option<String>,
+    /// segundos desde 1970
+    pub inicio: i64,
+    pub minutos: f64,
+}
+
+/// Uma tarefa que se repete no uso. "Tem regra clara?" e "errar é barato?" só a pessoa sabe responder.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Sugestao {
+    pub nome: String,
+    pub vezes: usize,
+    pub minutos_por_mes: f64,
+    pub repete: u8,
+    pub digital: u8,
+}
+
+/// Palavras significativas: minúsculas, separadas por tudo que não é letra, 4 letras ou mais, só as primeiras 60.
+fn palavras_significativas(tarefa: &str) -> BTreeSet<String> {
+    tarefa
+        .to_lowercase()
+        .split(|c: char| !c.is_alphabetic())
+        .filter(|p| p.chars().count() >= 4)
+        .take(60)
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Minutos não finitos ou negativos contam 0.
+fn minutos_validos(minutos: f64) -> f64 {
+    if minutos.is_finite() && minutos >= 0.0 {
+        minutos
+    } else {
+        0.0
+    }
+}
+
+/// Jaccard >= 0,5, em conta inteira: comuns*2 >= união.
+fn parecidas(a: &BTreeSet<String>, b: &BTreeSet<String>) -> bool {
+    let comuns = a.intersection(b).count();
+    let uniao = a.len() + b.len() - comuns;
+    comuns * 2 >= uniao
+}
+
+/// Primeira linha não vazia, espaços repetidos juntados, até 80 caracteres, com "…" no fim se cortou.
+fn nome_do_grupo(tarefa: &str) -> String {
+    let linha = tarefa.lines().find(|l| !l.trim().is_empty()).unwrap_or("");
+    let nome: String = linha.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut chars = nome.chars();
+    let mut cortado = String::new();
+    for _ in 0..79 {
+        match chars.next() {
+            Some(c) => cortado.push(c),
+            None => break,
+        }
+    }
+    if chars.next().is_some() {
+        cortado.push('…');
+    }
+    cortado
+}
+
+struct Grupo {
+    palavras: BTreeSet<String>,
+    vezes: usize,
+    minutos: f64,
+    dias: BTreeSet<i64>,
+    tarefa_recente: String,
+}
+
+pub fn sugerir(usos: &[Uso], dias: u32) -> Vec<Sugestao> {
+    let mut ordenados: Vec<&Uso> = usos.iter().collect();
+    ordenados.sort_by_key(|u| u.inicio);
+    let mut grupos: Vec<Grupo> = Vec::new();
+    // Último uso de cada conversa: (início, índice do grupo ou None).
+    let mut ultimo: std::collections::HashMap<&str, (i64, Option<usize>)> =
+        std::collections::HashMap::new();
+    for uso in ordenados {
+        let palavras = palavras_significativas(&uso.tarefa);
+        if palavras.len() < 2 {
+            // Continuação: soma os minutos no grupo do último uso da mesma conversa.
+            if let Some(conversa) = &uso.conversa {
+                if let Some((inicio_anterior, grupo)) = ultimo.get(conversa.as_str()) {
+                    if uso.inicio - *inicio_anterior <= 1800 {
+                        if let Some(i) = grupo {
+                            grupos[*i].minutos += minutos_validos(uso.minutos);
+                        }
+                        ultimo.insert(conversa.as_str(), (uso.inicio, *grupo));
+                    }
+                }
+            }
+            continue;
+        }
+        let indice = grupos
+            .iter()
+            .position(|g| parecidas(&g.palavras, &palavras));
+        let indice = match indice {
+            Some(i) => i,
+            None => {
+                grupos.push(Grupo {
+                    palavras: palavras.clone(),
+                    vezes: 0,
+                    minutos: 0.0,
+                    dias: BTreeSet::new(),
+                    tarefa_recente: String::new(),
+                });
+                grupos.len() - 1
+            }
+        };
+        let g = &mut grupos[indice];
+        g.vezes += 1;
+        g.minutos += minutos_validos(uso.minutos);
+        g.dias.insert(uso.inicio.div_euclid(86_400));
+        g.tarefa_recente = uso.tarefa.clone();
+        if let Some(conversa) = &uso.conversa {
+            ultimo.insert(conversa.as_str(), (uso.inicio, Some(indice)));
+        }
+    }
+    let dias = dias.max(1);
+    let mut sugestoes: Vec<Sugestao> = grupos
+        .into_iter()
+        .filter(|g| g.vezes >= 2)
+        .map(|g| {
+            let por_mes = g.minutos * 30.0 / f64::from(dias);
+            let dias_por_mes = g.dias.len() as f64 * 30.0 / f64::from(dias);
+            let repete = if dias_por_mes >= 4.0 {
+                2
+            } else if g.dias.len() >= 2 && dias_por_mes >= 1.0 {
+                1
+            } else {
+                0
+            };
+            Sugestao {
+                nome: nome_do_grupo(&g.tarefa_recente),
+                vezes: g.vezes,
+                minutos_por_mes: (por_mes * 10.0).round() / 10.0,
+                repete,
+                digital: 2,
+            }
+        })
+        .collect();
+    sugestoes.sort_by(|a, b| {
+        b.minutos_por_mes
+            .total_cmp(&a.minutos_por_mes)
+            .then_with(|| a.nome.cmp(&b.nome))
+    });
+    sugestoes.truncate(20);
+    sugestoes
 }
 
 pub fn validar(t: &Tarefa) -> Result<(), String> {
@@ -192,6 +347,103 @@ mod tests {
             .contains("regra = 3"));
         assert!(mapa(&[t("Ruim", [2, 2, 2, 2], -1.0)]).is_err());
         assert!(mapa(&[t(" ", [0, 0, 0, 0], 0.0)]).is_err());
+    }
+
+    fn uso(tarefa: &str, conversa: Option<&str>, inicio: i64, minutos: f64) -> Uso {
+        Uso {
+            tarefa: tarefa.into(),
+            conversa: conversa.map(str::to_owned),
+            inicio,
+            minutos,
+        }
+    }
+
+    #[test]
+    fn parecidas_com_numero_diferente_se_juntam_e_vez_unica_sai() {
+        let s = sugerir(
+            &[
+                uso("relatorio de vendas 2024", None, 0, 10.0),
+                uso("relatorio de vendas 2025", None, 86_400, 20.0),
+                uso("pagar fornecedor mensal", None, 172_800, 5.0),
+            ],
+            30,
+        );
+        assert_eq!(s.len(), 1);
+        assert_eq!(s[0].nome, "relatorio de vendas 2025");
+        assert_eq!(s[0].vezes, 2);
+        assert_eq!(s[0].minutos_por_mes, 30.0);
+        assert_eq!(s[0].repete, 1);
+        assert_eq!(s[0].digital, 2);
+    }
+
+    #[test]
+    fn continuacao_soma_sem_contar_vez() {
+        let s = sugerir(
+            &[
+                uso("relatorio de vendas mensal", Some("a"), 0, 10.0),
+                uso("continue", Some("a"), 600, 5.0),
+                uso("relatorio de vendas mensal", Some("a"), 86_400, 10.0),
+            ],
+            30,
+        );
+        assert_eq!(s.len(), 1);
+        assert_eq!(s[0].vezes, 2);
+        assert_eq!(s[0].minutos_por_mes, 25.0);
+    }
+
+    #[test]
+    fn continuacao_fora_do_prazo_ou_de_outra_conversa_nao_soma() {
+        let s = sugerir(
+            &[
+                uso("relatorio de vendas mensal", Some("a"), 0, 10.0),
+                uso("continue", Some("a"), 31 * 60, 5.0),
+                uso("relatorio de vendas mensal", Some("a"), 86_400, 10.0),
+                uso("continue", Some("b"), 86_400 + 600, 7.0),
+            ],
+            30,
+        );
+        assert_eq!(s.len(), 1);
+        assert_eq!(s[0].vezes, 2);
+        assert_eq!(s[0].minutos_por_mes, 20.0);
+    }
+
+    #[test]
+    fn repete_1_e_0_e_minutos_nao_finitos_contam_zero() {
+        let s = sugerir(
+            &[
+                uso("relatorio de vendas mensal", None, 0, f64::NAN),
+                uso("relatorio de vendas mensal", None, 86_400, -3.0),
+                uso("relatorio de vendas mensal", None, 172_800, 10.0),
+            ],
+            30,
+        );
+        assert_eq!(s.len(), 1);
+        assert_eq!(s[0].vezes, 3);
+        assert_eq!(s[0].minutos_por_mes, 10.0);
+        assert_eq!(s[0].repete, 1);
+        let s = sugerir(
+            &[
+                uso("relatorio de vendas mensal", None, 0, 10.0),
+                uso("relatorio de vendas mensal", None, 86_400, 10.0),
+            ],
+            90,
+        );
+        assert_eq!(s[0].repete, 0);
+    }
+
+    #[test]
+    fn nome_cortado_em_80_com_acento() {
+        let tarefa = format!("relatorio de vendas mensal {}", "ç".repeat(100));
+        let s = sugerir(
+            &[
+                uso(&tarefa, None, 0, 10.0),
+                uso(&tarefa, None, 86_400, 10.0),
+            ],
+            30,
+        );
+        assert_eq!(s.len(), 1);
+        assert_eq!(s[0].nome.chars().count(), 80);
+        assert!(s[0].nome.ends_with('…'));
     }
 
     #[test]

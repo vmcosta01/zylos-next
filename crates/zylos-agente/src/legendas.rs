@@ -83,6 +83,7 @@ impl Legendas {
         }
     }
 
+    #[cfg(test)]
     pub fn com_maximo(mut self, n: usize) -> Self {
         self.max_por_chamada = n;
         self

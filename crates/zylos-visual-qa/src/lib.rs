@@ -597,6 +597,7 @@ pub fn pintar_caixas(png: &[u8], caixas: &[[f64; 4]]) -> Result<Vec<u8>, String>
     Ok(saida.into_inner())
 }
 
+// peça solta: usada pelo teste que grava o relatório das telas
 /// Gera relatório em Markdown (português do Brasil).
 pub fn relatorio_markdown(r: &Relatorio) -> String {
     let mut md = String::new();

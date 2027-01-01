@@ -28,7 +28,7 @@ Violação de qualquer parte do manifesto = trabalho inválido, independente de 
 
 ## Skills Documentais — Invocação Automática e Obrigatória
 
-**REGRA DE AUTO-INVOCAÇÃO:** As 29 skills abaixo são invocadas **AUTOMATICAMENTE** pelo agente sempre que o gatilho correspondente for detectado. O agente NUNCA deve esperar solicitação explícita do usuário para carregar uma skill. A detecção do gatilho é responsabilidade do agente; a omissão = violação do manifesto.
+**REGRA DE AUTO-INVOCAÇÃO:** As 30 skills abaixo são invocadas **AUTOMATICAMENTE** pelo agente sempre que o gatilho correspondente for detectado. O agente NUNCA deve esperar solicitação explícita do usuário para carregar uma skill. A detecção do gatilho é responsabilidade do agente; a omissão = violação do manifesto.
 
 ### Gatilhos de Auto-Invocação por Tipo de Trabalho
 
@@ -61,6 +61,7 @@ Violação de qualquer parte do manifesto = trabalho inválido, independente de 
 | Iniciar nova tarefa ou feature | `professional-loop` | NO INÍCIO de todo ciclo de trabalho |
 | Revisar PRD/spec/fase/handoff/benchmark | `review-prompts` | ANTES de aprovar artefato crítico |
 | Teste verde obtido, antes de declarar pronto | `mordida-protocol` | APÓS teste verde, ANTES de declarar completo |
+| Antes de dizer "pronto", tirar PR do rascunho ou marcar ✅ | `conferir-pronto` | COM o zylos aberto; não vale para mudança só de texto |
 | Final de fase ou declaração de "pronto" | `isolated-audit` | AO FINAL de cada fase, contexto-zero |
 | Tarefa >15 turnos ou >5 arquivos | `subagent-driven-dev` | AO DETECTAR complexidade que excede janela |
 
@@ -73,7 +74,7 @@ Violação de qualquer parte do manifesto = trabalho inválido, independente de 
 5. **Cross-linking:** Garantir que todos os links cruzados definidos na skill estejam funcionais.
 6. **Penalidade:** Produzir documento sem carregar a skill correspondente = trabalho inválido, artefato descartado.
 
-### Tabela Completa de Skills (29)
+### Tabela Completa de Skills (30)
 
 | Documento / Camada | Skill | Conceito / Camada |
 |--------------------|-------|-------------------|
@@ -104,6 +105,7 @@ Violação de qualquer parte do manifesto = trabalho inválido, independente de 
 | Loop profissional | `professional-loop` | Camada 3 |
 | Templates de revisão | `review-prompts` | Camada 6 |
 | Prova por mutação (mordida) | `mordida-protocol` | Orquestração Avançada |
+| Conferência com o zylos aberto | `conferir-pronto` | Camada 3 |
 | Auditoria isolada contexto-zero | `isolated-audit` | Orquestração Avançada |
 | Decomposição em subagentes | `subagent-driven-dev` | Orquestração Avançada |
 | Criar/editar approval gate ou regra HITL | `prd-author` + `access-control-author` | ANTES de implementar approval gates |

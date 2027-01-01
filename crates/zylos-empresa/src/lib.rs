@@ -38,7 +38,7 @@ pub mod relatorio;
 pub mod versao;
 pub mod worktree;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -486,6 +486,49 @@ impl Quadro {
         })
     }
 
+    /// A tarefa que trava `t`: uma dependência (direta ou indireta) que
+    /// falhou ou foi recusada. Busca em largura, então uma dependência
+    /// direta ganha das indiretas. Só para tarefas abertas; dependência
+    /// já feita não é seguida.
+    pub fn travada_por(&self, t: &Tarefa) -> Option<&Tarefa> {
+        if t.situacao != Situacao::Aberta {
+            return None;
+        }
+        let mut fila: VecDeque<u64> = t.depende_de.iter().copied().collect();
+        let mut vistos: HashSet<u64> = HashSet::new();
+        while let Some(id) = fila.pop_front() {
+            if !vistos.insert(id) {
+                continue;
+            }
+            let Some(dep) = self.tarefa(id) else {
+                continue;
+            };
+            if dep.situacao == Situacao::Falhou || dep.situacao == Situacao::Recusada {
+                return Some(dep);
+            }
+            if dep.situacao == Situacao::Feita {
+                continue;
+            }
+            fila.extend(dep.depende_de.iter().copied());
+        }
+        None
+    }
+
+    /// Aviso de que `t` está parada por uma dependência que falhou ou foi
+    /// recusada, ou `None` se não houver.
+    pub fn aviso_travada(&self, t: &Tarefa) -> Option<String> {
+        let dep = self.travada_por(t)?;
+        let motivo = match dep.situacao {
+            Situacao::Falhou => "falhou",
+            Situacao::Recusada => "foi recusada",
+            _ => return None,
+        };
+        Some(format!(
+            "parada: depende de \"#{} {}\", que {}",
+            dep.id, dep.titulo, motivo
+        ))
+    }
+
     /// A próxima tarefa aberta e pronta do cargo (a mais velha).
     pub fn proxima(&self, cargo: &str) -> Option<u64> {
         self.tarefas
@@ -556,7 +599,8 @@ impl Gastos {
             .iter()
             .filter(|l| l.mes == mes && cargo.is_none_or(|c| l.cargo == c))
             .map(|l| l.usd)
-            .sum()
+            // A soma vazia de `f64` é -0.0, e a tela mostrava "US$ -0.0000".
+            .fold(0.0, |soma, usd| soma + usd)
     }
 
     /// `{total, por_cargo}` do mês.
@@ -886,6 +930,8 @@ chefe = "editor"
         let e = redacao();
         let mut g = Gastos::default();
         assert_eq!(e.pode_gastar(&g, "redator", "2026-11").unwrap(), Some(2.0));
+        // Sem gasto é 0, e não -0: a tela mostrava "US$ -0.0000".
+        assert!(g.total("2026-11", None).is_sign_positive());
         g.lancar("2026-11", "redator", 2.5, Some(1));
         assert!(e
             .pode_gastar(&g, "redator", "2026-11")
@@ -899,6 +945,40 @@ chefe = "editor"
             .unwrap_err()
             .contains("empresa"));
         assert_eq!(g.resumo("2026-11")["total"], 10.5);
+    }
+
+    #[test]
+    fn travada_por_cadeia_de_tres() {
+        let e = redacao();
+        let nova = |titulo: &str, cargo: &str, depende_de| TarefaNova {
+            titulo: titulo.into(),
+            descricao: String::new(),
+            cargo: cargo.into(),
+            precisa_aprovacao: false,
+            depende_de,
+        };
+        let mut q = Quadro::default();
+        let plano = vec![
+            nova("Pesquisar", "pesquisador", vec![]),
+            nova("Escrever", "redator", vec![0]),
+            nova("Revisar", "revisor", vec![1]),
+        ];
+        let ids = q.adicionar_plano(&e, plano, None).unwrap();
+        let avisos = |q: &Quadro| {
+            let aviso = |id: u64| q.aviso_travada(q.tarefa(id).unwrap());
+            [aviso(ids[0]), aviso(ids[1]), aviso(ids[2])]
+        };
+        let casos = [
+            (Situacao::Falhou, Some("falhou")),
+            (Situacao::Aberta, None),
+            (Situacao::Feita, None),
+            (Situacao::Recusada, Some("foi recusada")),
+        ];
+        for (situacao, fim) in casos {
+            q.mudar(ids[0], situacao);
+            let texto = fim.map(|f| format!("parada: depende de \"#1 Pesquisar\", que {f}"));
+            assert_eq!(avisos(&q), [None, texto.clone(), texto], "{situacao:?}");
+        }
     }
 
     #[test]

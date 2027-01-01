@@ -5,6 +5,7 @@
 //! como uma pessoa tocaria. Na falha, a captura, a árvore e o log do app ficam em `PASTA`.
 
 mod adb;
+mod tela;
 
 use std::future::Future;
 use std::path::Path;
@@ -61,6 +62,8 @@ async fn roteiro(apk: &str, saida: &Path) -> Result<()> {
         passo("instalar e abrir", instalar(apk)).await?;
         passo("parear digitando o código", pc.parear(porta, &impressao)).await?;
         passo("criar o PIN", criar_pin()).await?;
+        passo("ver e mexer no PC", pc.ver_o_pc()).await?;
+        passo("baixar um arquivo do PC", pc.baixar_arquivo()).await?;
         passo("ligar o controle", pc.ligar_controle()).await?;
         // Um não depende do outro: a rodada é longa, então mostra todas as falhas de uma vez.
         let soltos = [
@@ -314,12 +317,16 @@ impl Pc {
 
     /// Com um gesto de 10 s em curso, o Parar da notificação devolve o controle em até 3 s.
     async fn parar(&self) -> Result<()> {
-        adb::shell("cmd statusbar expand-notifications").await?;
-        // Sem abrir a notificação: o botão tem de estar à vista.
-        let botao = na_tela(&self.aparelho()?, "o Parar da notificação", |t| {
+        let (d, c) = (self.aparelho()?, CancellationToken::new());
+        // Pede de novo a cada olhada: a ida para o início, no passo anterior, fecha o painel se
+        // terminar depois do pedido. Sem abrir a notificação: o botão tem de estar à vista.
+        let botao = ate("o Parar da notificação", LENTO, || async {
+            adb::shell("cmd statusbar expand-notifications").await?;
+            let t = d.tela(&c).await?;
             t.iter()
                 .find(|e| e.visivel() && e.texto.eq_ignore_ascii_case("Parar"))
-                .map(Elemento::centro)
+                .map(|e| Some(e.centro()))
+                .ok_or_else(|| anyhow!("na tela: {}", adb::textos(&t)))
         })
         .await?;
         let gesto = Acao::Deslizar {

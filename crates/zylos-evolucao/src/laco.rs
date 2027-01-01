@@ -553,6 +553,30 @@ mod testes {
         }
     }
 
+    /// Defeito 271: pelo laço inteiro, o ganho que só aparece nos casos comuns é aceito com o
+    /// portão anti-sorte desligado e recusado com ele ligado.
+    #[tokio::test]
+    async fn anti_sorte_recusa_o_ganho_so_nos_casos_comuns() {
+        for ligado in [false, true] {
+            let dir = tempfile::tempdir().expect("tempdir");
+            let ev = abrir(dir.path());
+            let av = Aval::novo();
+            let mut casos = casos();
+            casos[1].separado = true;
+            let mut c = cfg("s", 2, 0.25);
+            c.regras.anti_sorte = ligado.then(Default::default);
+            let adotados = av.adotados.clone();
+            let mut adotar = |c: &Candidato| {
+                let linha = c.texto.lines().last().unwrap().into();
+                adotados.lock().expect("trava").insert(linha);
+            };
+            let r = rodar_laco(&ev, &c, &Prop, &av, &casos, hoje(), &mut adotar)
+                .await
+                .expect("laço");
+            assert_eq!(r.aceitos.is_empty(), ligado);
+        }
+    }
+
     fn rodagem_falsa() -> Rodagem {
         Rodagem {
             passou: false,

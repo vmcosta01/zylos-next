@@ -15,6 +15,7 @@ Portadas do Hermes Agent em 01/12/2026 (`AppData/Local/hermes/skills/software-de
 | [anti-slop-filter](anti-slop-filter/SKILL.md) | Valida entregas contra os 7 princípios anti-slop. |
 | [app-flow-author](app-flow-author/SKILL.md) | Cria APP_FLOW.md com jornada e estados de UI. |
 | [architecture-author](architecture-author/SKILL.md) | Cria ARCHITECTURE.md com UML e decisões técnicas. |
+| [conferir-pronto](conferir-pronto/SKILL.md) | Confere a mudança com o zylos aberto antes de dizer que está pronta. |
 | [continuous-monitoring](continuous-monitoring/SKILL.md) | Configura agentes sentinelas de monitoramento diário. |
 | [dashboard-author](dashboard-author/SKILL.md) | Cria dashboards como SO vivo com métricas em tempo real. |
 | [design-system-author](design-system-author/SKILL.md) | Cria DESIGN_SYSTEM.md com tokens e estados de UI. |

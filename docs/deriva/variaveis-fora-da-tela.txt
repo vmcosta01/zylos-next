@@ -119,6 +119,7 @@ ZYLOS_EMBEDDINGS_URL endereço ou porta
 ZYLOS_EMPRESAS_DIR pasta ou arquivo que o zylos usa
 ZYLOS_ENTRADA o zylos preenche para os próprios programas
 ZYLOS_ESPACOS_DIR pasta ou arquivo que o zylos usa
+ZYLOS_ESPEAK programa que o zylos chama
 ZYLOS_ESTADO_COMPACTO já nasce ligada; a variável desliga ou ajusta
 ZYLOS_ESTIMADOR já nasce ligada; a variável desliga ou ajusta
 ZYLOS_EVENT_BUS_CAPACITY limite, tempo ou quantidade
@@ -148,6 +149,7 @@ ZYLOS_GITHUB_TOKEN segredo ou chave de outro recurso
 ZYLOS_GOALS_DB pasta ou arquivo que o zylos usa
 ZYLOS_GRAFO_TRABALHO já nasce ligada; a variável desliga ou ajusta
 ZYLOS_GRAVAR_VARREDURA só em teste ou medição
+ZYLOS_GUARDAR_IMAGENS_DIAS limite, tempo ou quantidade
 ZYLOS_HERDR_BIN programa que o zylos chama
 ZYLOS_HERMES_TOKEN segredo ou chave de outro recurso
 ZYLOS_HIBERNAR_OCIOSO_S limite, tempo ou quantidade
@@ -158,7 +160,6 @@ ZYLOS_IMAGEM_LADO_MAX limite, tempo ou quantidade
 ZYLOS_IMAGEM_MAX limite, tempo ou quantidade
 ZYLOS_INSTRUCOES já nasce ligada; a variável desliga ou ajusta
 ZYLOS_INTENCAO já nasce ligada; a variável desliga ou ajusta
-ZYLOS_JWT_SECRET segredo ou chave de outro recurso
 ZYLOS_LANCAMENTO o zylos preenche para os próprios programas
 ZYLOS_LEIS_CLONE pasta ou arquivo que o zylos usa
 ZYLOS_LEMBRANCA_PERCENTIL limite, tempo ou quantidade
@@ -291,6 +292,7 @@ ZYLOS_SWARM_DB pasta ou arquivo que o zylos usa
 ZYLOS_TAKEOVER_DB pasta ou arquivo que o zylos usa
 ZYLOS_TELEGRAM_API endereço ou porta
 ZYLOS_TENANT_INSTALACAO escolha de jeito, com um padrão que já funciona
+ZYLOS_TESSERACT programa que o zylos chama
 ZYLOS_TESTE_SAIDA só em teste ou medição
 ZYLOS_TESTE_SEM_CONSOLE só em teste ou medição
 ZYLOS_THREADS_DB pasta ou arquivo que o zylos usa

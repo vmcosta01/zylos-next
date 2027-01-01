@@ -70,7 +70,7 @@ impl Pje {
             acervo::atualizar(&estado, &endereco, &credencial, grau, numero).await?;
         let mut texto = cabecalho(&processo, grau);
         if novidades.sem_paginas > 0 {
-            texto.push_str(aviso_do_leitor(crate::pdf::instalado()));
+            texto.push_str(AVISO_SEM_PAGINAS);
         }
         texto.push_str(&novidades_em_texto(&processo, &novidades));
         Ok(cortar(texto))
@@ -286,7 +286,7 @@ pub fn autos(casa: &Path, tenant: &str, numero: &str, achar: Option<&str>) -> Re
         .flat_map(|g| &g.entradas)
         .any(|e| e.sem_paginas())
     {
-        texto.push_str(aviso_do_leitor(crate::pdf::instalado()));
+        texto.push_str(AVISO_SEM_PAGINAS);
     }
     let mut achou = false;
     for g in &guardados {
@@ -331,14 +331,8 @@ pub fn autos(casa: &Path, tenant: &str, numero: &str, achar: Option<&str>) -> Re
     Ok(cortar(texto))
 }
 
-/// Sem o programa, todo PDF pareceria digitalização.
-fn aviso_do_leitor(instalado: bool) -> &'static str {
-    if instalado {
-        ""
-    } else {
-        "ATENÇÃO: falta o programa pdftotext (poppler) neste computador, e sem ele nenhum PDF é lido. Depois de instalar, chame juridico.pje de novo: os PDFs guardados são relidos sem baixar outra vez.\n"
-    }
-}
+const AVISO_SEM_PAGINAS: &str =
+    "ATENÇÃO: há PDF que não pôde ser aberto (estragado ou com senha): confira pelo próprio PJe.\n";
 
 fn dia(data: &str) -> &str {
     data.split('T').next().unwrap_or(data)

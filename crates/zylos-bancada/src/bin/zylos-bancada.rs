@@ -4,18 +4,23 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
+use zylos_bancada::alarme::Limites;
+use zylos_bancada::alarme_lote;
 use zylos_bancada::aprendizado::{
     julgar_aprendizado, ler_vereditos, para_o_juiz, prova_das_correcoes,
 };
 use zylos_bancada::aula;
+use zylos_bancada::autos::Autos;
 use zylos_bancada::boletim::{Boletim, Versao, LIMITE_DE_QUEDA};
+use zylos_bancada::captura::{capturar, Captura, Pedido};
 use zylos_bancada::conversa_qwen4::Trecho;
 use zylos_bancada::corpus::{ler_corpus, Tarefa};
 use zylos_bancada::correcoes::{aulas_em_jsonl, ler_respostas, Caderno, Plano, Resposta};
 use zylos_bancada::freio::{impressao_do_treino, Decisao, Freio, Receita};
 use zylos_bancada::margem::{julgar_ganho, medir_margem, Margem};
-use zylos_bancada::medicao::{Alvo, Medida};
+use zylos_bancada::medicao::{Alvo, Ligacao, Medida};
 use zylos_bancada::prova::{corrigir, impressao_do_corpus, Condicoes, Correcao};
+use zylos_bancada::rascunho::{self, Variacao};
 use zylos_bancada::relatorio::resumir;
 use zylos_bancada::segredo;
 use zylos_bancada::troca::Vitrine;
@@ -43,6 +48,8 @@ enum Comando {
         #[arg(long)]
         b: PathBuf,
     },
+    /// Mede quanto o servidor relê na 2ª pergunta da conversa (cenários A a E)
+    SegundaPergunta(ArgsSegunda),
     /// Planeja camadas e cabeças de KV a partir de JSON
     Planejar {
         #[arg(long)]
@@ -53,6 +60,23 @@ enum Comando {
         contexto: u32,
         #[arg(long, default_value_t = 16.0)]
         bits_kv: f64,
+    },
+    /// Inventa autos longos, cheios de números, para conferir a memória da conversa (68.9)
+    Autos {
+        #[arg(long, default_value_t = 2026)]
+        semente: u64,
+        /// Cada evento tem uns 80 tokens
+        #[arg(long)]
+        eventos: usize,
+        /// Perguntas de cada tipo: valor, data, processo e transcrição
+        #[arg(long, default_value_t = 10)]
+        perguntas: usize,
+        /// Só os autos, para o llama-perplexity
+        #[arg(long)]
+        texto: PathBuf,
+        /// Corpus para `medir` e `capturar`
+        #[arg(long)]
+        corpus: PathBuf,
     },
     /// Confere os exemplos de treino e recusa o lote ruim (84.1)
     ConferirAula {
@@ -113,6 +137,79 @@ enum Comando {
     /// Mostra e troca a versão do modelo que está valendo (84.6)
     #[command(subcommand)]
     Versao(ComandoVersao),
+    /// Guarda as respostas do modelo palavra por palavra e confere se cada conversa começa limpa (81.2, 81.3)
+    Capturar(ArgsCapturar),
+    /// Compara duas capturas: diz se a mudança no motor piorou o modelo (81.2)
+    Alarme {
+        #[arg(long)]
+        antes: PathBuf,
+        #[arg(long)]
+        depois: PathBuf,
+    },
+    /// Rascunho rápido: se piorou e se vale ligá-lo (81.5)
+    #[command(subcommand)]
+    Rascunho(ComandoRascunho),
+}
+
+#[derive(clap::Args)]
+struct ArgsCapturar {
+    #[arg(long)]
+    endereco: String,
+    #[arg(long)]
+    modelo: String,
+    /// Nome da variável de ambiente com a chave (nunca a chave em si)
+    #[arg(long)]
+    chave_env: Option<String>,
+    #[arg(long)]
+    corpus: PathBuf,
+    /// Nome desta versão do motor ou do modelo
+    #[arg(long)]
+    rotulo: String,
+    #[arg(long, default_value = "0")]
+    enchimentos: String,
+    /// Repetições sem a lista de palavras prováveis, que medem a velocidade
+    #[arg(long, default_value_t = 3)]
+    rodadas: u32,
+    #[arg(long, default_value_t = 128)]
+    max_palavras: u32,
+    #[arg(long)]
+    limite: Option<usize>,
+    /// Deixa o servidor reaproveitar o começo da conversa, como no uso de verdade
+    #[arg(long)]
+    com_cache: bool,
+    /// Número do processo do servidor, para medir a memória
+    #[arg(long)]
+    pid: Option<u32>,
+    #[arg(long)]
+    saida: PathBuf,
+}
+
+#[derive(Subcommand)]
+enum ComandoRascunho {
+    /// Mede a variação normal entre capturas de versões equivalentes
+    Variacao {
+        #[arg(long = "captura", required = true)]
+        capturas: Vec<PathBuf>,
+        #[arg(long)]
+        saida: PathBuf,
+    },
+    /// Diz se a fração aproveitada caiu mais que a variação normal
+    Conferir {
+        #[arg(long)]
+        antes: PathBuf,
+        #[arg(long)]
+        depois: PathBuf,
+        /// Arquivo gravado por `rascunho variacao`
+        #[arg(long)]
+        variacao: Option<PathBuf>,
+    },
+    /// Diz se vale ligar o rascunho, pela velocidade, em cada tamanho de contexto
+    Ligar {
+        #[arg(long)]
+        sem: PathBuf,
+        #[arg(long)]
+        com: PathBuf,
+    },
 }
 
 #[derive(Subcommand)]
@@ -431,10 +528,111 @@ struct ArgsMedir {
     saida: PathBuf,
 }
 
+#[derive(clap::Args)]
+struct ArgsSegunda {
+    #[arg(long)]
+    endereco: String,
+    #[arg(long)]
+    modelo: String,
+    /// Nome da variável de ambiente com a chave (nunca a chave em si)
+    #[arg(long)]
+    chave_env: Option<String>,
+    /// Tamanhos de contexto em tokens, separados por vírgula
+    #[arg(long, default_value = "8000,16000")]
+    contextos: String,
+    /// Cenários: A, B, C, D-salvar, D-restaurar, E
+    #[arg(long, default_value = "A,B,C")]
+    cenarios: String,
+    /// Número de agentes ao mesmo tempo no cenário E (o servidor precisa de `-np` igual)
+    #[arg(long, default_value_t = 2)]
+    agentes: usize,
+    /// Nome do arquivo do slot salvo no cenário D (dentro de --slot-save-path do servidor)
+    #[arg(long, default_value = "zylos-d.bin")]
+    arquivo_slot: String,
+    #[arg(long)]
+    saida: PathBuf,
+}
+
+/// Roda o subcomando `segunda-pergunta`: grava cada passo em JSONL e imprime o resumo.
+async fn cmd_segunda(args: &ArgsSegunda) -> Result<(), String> {
+    use std::io::Write;
+    use zylos_bancada::segunda_pergunta::{resumo_markdown, rodar, rodar_simultaneas, Cenario};
+    let contextos = lista_usize(&args.contextos)?;
+    let mut cenarios = Vec::new();
+    for parte in args
+        .cenarios
+        .split(',')
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+    {
+        cenarios.push(
+            Cenario::de_texto(parte).ok_or_else(|| format!("cenário desconhecido: {parte}"))?,
+        );
+    }
+    let alvo = Alvo {
+        endereco: args.endereco.clone(),
+        modelo: args.modelo.clone(),
+        chave: ler_chave(args.chave_env.as_deref())?,
+        // O corpo da segunda pergunta já vai com temperatura 0 e semente 7.
+        temperatura: 0.0,
+        semente: 7,
+    };
+    let ligacao = Ligacao {
+        cliente: cliente_http()?,
+        alvo,
+    };
+    livro_ao_lado(&args.saida);
+    let mut arquivo = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&args.saida)
+        .map_err(|e| format!("não abri {}: {e}", args.saida.display()))?;
+    let mut todos = Vec::new();
+    for &contexto in &contextos {
+        for &cenario in &cenarios {
+            eprintln!("cenário {cenario:?}, contexto {contexto}");
+            let passos = if cenario == Cenario::E {
+                let (passos, vazao) = rodar_simultaneas(&ligacao, args.agentes, contexto).await;
+                eprintln!(
+                    "  vazão somada na 2ª rodada: {vazao:.1} tokens/s com {} agentes",
+                    args.agentes
+                );
+                passos
+            } else {
+                rodar(&ligacao, cenario, contexto, &args.arquivo_slot).await
+            };
+            for passo in &passos {
+                let linha = serde_json::to_string(passo).map_err(|e| e.to_string())?;
+                writeln!(arquivo, "{linha}").map_err(|e| e.to_string())?;
+            }
+            todos.extend(passos);
+        }
+    }
+    println!("{}", resumo_markdown(&todos));
+    Ok(())
+}
+
+fn ler_chave(variavel: Option<&str>) -> Result<Option<String>, String> {
+    variavel
+        .map(|nome| std::env::var(nome).map_err(|_| format!("a variável {nome} não está definida")))
+        .transpose()
+}
+
+/// Guarda os recibos de envio num arquivo ao lado do resultado da medição.
+fn livro_ao_lado(saida: &std::path::Path) {
+    zylos_egress::recibo::instalar_no_primeiro_envio(saida.with_extension("recibos.jsonl"));
+}
+
+fn cliente_http() -> Result<zylos_pensar::reqwest::Client, String> {
+    zylos_pensar::reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(1800))
+        .build()
+        .map_err(|e| format!("não deu para criar o cliente HTTP: {e}"))
+}
+
 /// Roda o subcomando `medir`: grava cada `Medida` em JSONL assim que ela termina.
 async fn cmd_medir(args: &ArgsMedir) -> Result<(), String> {
     use std::io::Write;
-    use std::time::Duration;
     let enchimentos = lista_usize(&args.enchimentos)?;
     if enchimentos.is_empty() {
         return Err("informe ao menos um enchimento".to_string());
@@ -463,12 +661,7 @@ async fn cmd_medir(args: &ArgsMedir) -> Result<(), String> {
     if tarefas.is_empty() {
         return Err("o corpus não tem tarefas para essas categorias".to_string());
     }
-    let chave = match args.chave_env.as_deref() {
-        Some(nome) => Some(
-            std::env::var(nome).map_err(|_| format!("a variável {} não está definida", nome))?,
-        ),
-        None => None,
-    };
+    let chave = ler_chave(args.chave_env.as_deref())?;
     let alvo = Alvo {
         endereco: args.endereco.clone(),
         modelo: args.modelo.clone(),
@@ -476,11 +669,12 @@ async fn cmd_medir(args: &ArgsMedir) -> Result<(), String> {
         temperatura: args.temperatura,
         semente: args.semente,
     };
-    let cliente = zylos_pensar::reqwest::Client::builder()
-        .timeout(Duration::from_secs(1800))
-        .build()
-        .map_err(|e| format!("não deu para criar o cliente HTTP: {e}"))?;
+    let ligacao = Ligacao {
+        cliente: cliente_http()?,
+        alvo,
+    };
     let caminho = std::path::Path::new(&args.saida);
+    livro_ao_lado(caminho);
     let mut arquivo = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
@@ -500,8 +694,7 @@ async fn cmd_medir(args: &ArgsMedir) -> Result<(), String> {
                 };
                 for i in 0..rodadas {
                     let medida = zylos_bancada::medicao::medir(
-                        &cliente,
-                        &alvo,
+                        &ligacao,
                         tarefa,
                         *enchimento,
                         i + 1,
@@ -546,6 +739,7 @@ async fn main() -> ExitCode {
 async fn rodar(comando: Comando) -> Result<bool, String> {
     match comando {
         Comando::Medir(m) => cmd_medir(&m).await.map(|()| true),
+        Comando::SegundaPergunta(a) => cmd_segunda(&a).await.map(|()| true),
         Comando::Resumir { entrada } => cmd_resumir(&entrada).map(|()| true),
         Comando::Comparar { a, b } => cmd_comparar(&a, &b).map(|()| true),
         Comando::Planejar {
@@ -578,9 +772,123 @@ async fn rodar(comando: Comando) -> Result<bool, String> {
             condicoes,
         } => cmd_ganho(&margem, &medidas, &condicoes),
         Comando::Correcoes(comando) => cmd_correcoes(comando),
+        Comando::Autos {
+            semente,
+            eventos,
+            perguntas,
+            texto,
+            corpus,
+        } => {
+            let autos = Autos::sortear(semente, eventos)?;
+            let tarefas = autos.corpus(perguntas)?;
+            let linhas = tarefas
+                .iter()
+                .map(|t| serde_json::to_string(t).map(|l| l + "\n"))
+                .collect::<Result<String, _>>()
+                .map_err(|e| e.to_string())?;
+            gravar_arquivo(&texto, &autos.texto())?;
+            gravar_arquivo(&corpus, &linhas)?;
+            println!("{eventos} eventos e {} perguntas.", tarefas.len());
+            Ok(true)
+        }
         Comando::Segredo(comando) => cmd_segredo(comando),
         Comando::Freio(comando) => cmd_freio(comando),
         Comando::Versao(comando) => cmd_versao(comando),
+        Comando::Capturar(args) => cmd_capturar(&args).await,
+        Comando::Alarme { antes, depois } => {
+            let (antes, depois) = (Captura::abrir(&antes)?, Captura::abrir(&depois)?);
+            let laudo = alarme_lote::conferir(&antes, &depois, &Limites::default())?;
+            println!("{}", laudo.em_markdown());
+            Ok(laudo.aprovado())
+        }
+        Comando::Rascunho(comando) => cmd_rascunho(comando),
+    }
+}
+
+/// Devolve se todas as conversas começaram limpas.
+async fn cmd_capturar(args: &ArgsCapturar) -> Result<bool, String> {
+    let mut tarefas = ler_corpus(&ler_arquivo(&args.corpus)?)?;
+    tarefas.truncate(args.limite.unwrap_or(usize::MAX));
+    let alvo = Alvo {
+        endereco: args.endereco.clone(),
+        modelo: args.modelo.clone(),
+        chave: ler_chave(args.chave_env.as_deref())?,
+        temperatura: 0.0,
+        semente: 7,
+    };
+    let pedido = Pedido {
+        alvo: &alvo,
+        tarefas: &tarefas,
+        enchimentos: &lista_usize(&args.enchimentos)?,
+        rodadas: args.rodadas,
+        max_palavras: args.max_palavras,
+        com_cache: args.com_cache,
+        pid: args.pid,
+    };
+    let captura = capturar(&cliente_http()?, &args.rotulo, &pedido).await?;
+    captura.gravar(&args.saida)?;
+    let mut limpa = true;
+    for p in &captura.perguntas {
+        for sobra in &p.sobras {
+            limpa = false;
+            println!(
+                "{} (contexto {}): a resposta mudou na rodada {}, a partir da palavra {}.",
+                p.tarefa, p.enchimento_tokens, sobra.rodada, sobra.palavra
+            );
+        }
+    }
+    if limpa {
+        println!(
+            "Conversa limpa: {} perguntas repetidas deram a mesma resposta.",
+            captura.perguntas.len()
+        );
+    } else {
+        println!("Reprovado: a mesma pergunta mudou de resposta em outra conversa.");
+    }
+    Ok(limpa)
+}
+
+fn cmd_rascunho(comando: ComandoRascunho) -> Result<bool, String> {
+    match comando {
+        ComandoRascunho::Variacao { capturas, saida } => {
+            let capturas = capturas
+                .iter()
+                .map(|caminho| Captura::abrir(caminho))
+                .collect::<Result<Vec<_>, _>>()?;
+            let variacao = rascunho::medir_variacao(&capturas)?;
+            let json = serde_json::to_string_pretty(&variacao).map_err(|e| e.to_string())?;
+            gravar_arquivo(&saida, &json)?;
+            println!(
+                "Variação normal: {:.1} pontos por pergunta, em {} perguntas.",
+                variacao.desvio * 100.0,
+                variacao.perguntas
+            );
+            Ok(true)
+        }
+        ComandoRascunho::Conferir {
+            antes,
+            depois,
+            variacao,
+        } => {
+            let variacao: Option<Variacao> = variacao
+                .map(|caminho| {
+                    serde_json::from_str(&ler_arquivo(&caminho)?)
+                        .map_err(|e| format!("variação inválida em {}: {e}", caminho.display()))
+                })
+                .transpose()?;
+            let aceitacao = rascunho::conferir_aceitacao(
+                &Captura::abrir(&antes)?,
+                &Captura::abrir(&depois)?,
+                variacao.as_ref(),
+            )?;
+            println!("{}", aceitacao.em_markdown());
+            Ok(aceitacao.aprovado())
+        }
+        ComandoRascunho::Ligar { sem, com } => {
+            let decisoes = rascunho::decidir(&Captura::abrir(&sem)?, &Captura::abrir(&com)?)?;
+            println!("{}", rascunho::decisoes_em_markdown(&decisoes));
+            Ok(true)
+        }
     }
 }
 

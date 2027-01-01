@@ -11,7 +11,8 @@
 //! `target/busca-entre-saidas.jsonl`), com as chamadas por ferramenta.
 //!
 //! Sem `ZYLOS_BOT`, um roteiro faz o papel do modelo e o CI confere o caminho. Com `ZYLOS_BOT`,
-//! `ZYLOS_BUSCA_REPETICOES` (padrão 3) repete cada braço.
+//! `ZYLOS_BUSCA_REPETICOES` (padrão 1) repete cada braço, e o exemplo falha se o braço com busca
+//! não acertar a cadeia inteira nenhuma vez.
 
 use std::io::Write;
 
@@ -174,7 +175,7 @@ async fn main() {
         std::env::var("ZYLOS_BUSCA_REPETICOES")
             .ok()
             .and_then(|v| v.parse().ok())
-            .unwrap_or(3)
+            .unwrap_or(1)
     } else {
         1
     };
@@ -200,12 +201,10 @@ async fn main() {
             }
             let sistema = if busca {
                 "Use as ferramentas para responder. Saídas grandes voltam compactadas: para achar \
-                 algo em qualquer uma delas, abra a categoria contexto (ferramentas.abrir) e use \
-                 contexto.buscar com palavras do que procura."
+                 algo em qualquer uma delas, use contexto.buscar com palavras do que procura."
             } else {
                 "Use as ferramentas para responder. Saídas grandes voltam compactadas com um \
-                 marcador <<ccr:...>>: abra a categoria contexto (ferramentas.abrir) e use \
-                 contexto.recuperar com a chave para ler o que falta."
+                 marcador <<ccr:...>>: use contexto.recuperar com a chave para ler o que falta."
             };
             let e = agente(CerebroRoteiro::novo(roteiro(busca)), reg)
                 .executar(
@@ -289,6 +288,14 @@ async fn main() {
             soma("custo_usd"),
             soma("voltas") / n
         );
+    }
+    // Defeito 335: todas as execuções paravam no teto de custo e o exemplo terminava "ok".
+    if !linhas
+        .iter()
+        .any(|l| l["braco"] == "com_busca" && l["acertos"] == 3)
+    {
+        eprintln!("FALHOU: com busca, nenhuma execução acertou a cadeia inteira");
+        std::process::exit(1);
     }
     if !modelo_real() {
         let braco = |b: &str| {

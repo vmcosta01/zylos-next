@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-1261 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+1283 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -10,12 +10,12 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 
 | Família | Documentos | Tipos |
 |---|---|---|
-| Operacionais | 221 | runbook 101, runbook YAML 7, playbook 26, playbook SOAR (fluxo) 4, POP 56, POT 13, SOAR 14 |
-| Memória do projeto | 72 | tarefas 1, decisões (ADR) 5, memória 2, changelog 1, handoff 63 |
+| Operacionais | 222 | runbook 102, runbook YAML 7, playbook 26, playbook SOAR (fluxo) 4, POP 56, POT 13, SOAR 14 |
+| Memória do projeto | 73 | tarefas 1, decisões (ADR) 5, memória 2, changelog 1, handoff 64 |
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
-| Plano e prova | 89 | plano 8, trackrecord 8, testes 1, avaliação 14, benchmark 10, auditoria 48 |
-| Manifesto | 50 | manifesto 1, regras do agente 2, skill 47 |
-| Referência (fora das famílias) | 839 | guias, README de pacote, pesquisa, histórico |
+| Plano e prova | 96 | plano 8, trackrecord 8, testes 1, avaliação 14, benchmark 10, auditoria 55 |
+| Manifesto | 49 | manifesto 1, regras do agente 2, skill 46 |
+| Referência (fora das famílias) | 853 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -27,18 +27,18 @@ Obrigatórios da camada 5: todos presentes.
 - [Segurança e contratos](#segurança-e-contratos) (6)
 - [Testes, avaliação e benchmarks](#testes-avaliação-e-benchmarks) (16)
 - [Planos, tarefas, memória e trackrecord](#planos-tarefas-memória-e-trackrecord) (18)
-- [Handoffs e auditorias](#handoffs-e-auditorias) (133)
-- [Operação: runbooks](#operação-runbooks) (106)
+- [Handoffs e auditorias](#handoffs-e-auditorias) (141)
+- [Operação: runbooks](#operação-runbooks) (107)
 - [Operação: playbooks e SOPs](#operação-playbooks-e-sops) (27)
 - [Operação: POPs e POTs](#operação-pops-e-pots) (64)
 - [Operação: SOAR](#operação-soar) (13)
 - [Guias por tema](#guias-por-tema) (45)
-- [Skills documentais](#skills-documentais) (47)
-- [Crates, apps e exemplos](#crates-apps-e-exemplos) (178)
+- [Skills documentais](#skills-documentais) (46)
+- [Crates, apps e exemplos](#crates-apps-e-exemplos) (182)
 - [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (411)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
 - [Histórico (arquivado)](#histórico-arquivado) (108)
-- [Outros documentos](#outros-documentos) (32)
+- [Outros documentos](#outros-documentos) (42)
 
 ## Manifesto e regras do agente
 
@@ -131,7 +131,7 @@ O plano em vigor (fases F1 a F32), o board de tarefas e o histórico de entregas
 - [Plano Detalhado de Correção de Gaps — Zylos-Next v6](PLANO_CORRECAO_GAPS_FINAL.md) · `docs/PLANO_CORRECAO_GAPS_FINAL.md`
 - [Zylos-Next Retrospective (50 Weeks)](RETROSPECTIVE.md) · `docs/RETROSPECTIVE.md`
 - [Zylos-Next Roadmap v2.0 (Next 12 Months)](ROADMAP-v2.md) · `docs/ROADMAP-v2.md`
-- [TRACKRECORD — Plano zylos 100% (F13 a F92)](TRACKRECORD.md) · `docs/TRACKRECORD.md`
+- [TRACKRECORD — Plano zylos 100% (F13 a F99)](TRACKRECORD.md) · `docs/TRACKRECORD.md`
 - [Track Record — Fase 10 (Evolução do Cockpit v2)](TRACKRECORD_FASE10.md) · `docs/TRACKRECORD_FASE10.md`
 - [TRACKRECORD_FASE11.md](TRACKRECORD_FASE11.md) · `docs/TRACKRECORD_FASE11.md`
 - [Track Record — Fase 9 (Cockpit v2)](TRACKRECORD_FASE9.md) · `docs/TRACKRECORD_FASE9.md`
@@ -195,6 +195,7 @@ Handoff de cada fase e as auditorias (juiz diferente do gerador).
 - [HANDOFF F65 — Robusto no PC, entrega sem duplicar, navegador e juízes medidos](handoffs/HANDOFF_F65.md) · `docs/handoffs/HANDOFF_F65.md`
 - [HANDOFF F66 — Jurídico mais seguro: prazos, processos e peças](handoffs/HANDOFF_F66.md) · `docs/handoffs/HANDOFF_F66.md`
 - [HANDOFF F67 — Controle do computador seguro e rápido](handoffs/HANDOFF_F67.md) · `docs/handoffs/HANDOFF_F67.md`
+- [HANDOFF F70 — Explicar falhas com prova](handoffs/HANDOFF_F70.md) · `docs/handoffs/HANDOFF_F70.md`
 - [HANDOFF F76 — Agir na tela sem susto](handoffs/HANDOFF_F76.md) · `docs/handoffs/HANDOFF_F76.md`
 - [HANDOFF F82 — Peça certa, prazo certo, caso testado](handoffs/HANDOFF_F82.md) · `docs/handoffs/HANDOFF_F82.md`
 - [HANDOFF F83 — Contratos de ponta a ponta](handoffs/HANDOFF_F83.md) · `docs/handoffs/HANDOFF_F83.md`
@@ -215,6 +216,7 @@ Handoff de cada fase e as auditorias (juiz diferente do gerador).
 - [Auditoria isolada da F16 "Isolamento por tenant"](../evals/audits/f16-audit.md) · `evals/audits/f16-audit.md`
 - [Auditoria adversarial — F17 Executar código sem Docker](../evals/audits/f17-audit.md) · `evals/audits/f17-audit.md`
 - [Auditoria isolada da F18 "Estado persistente"](../evals/audits/f18-audit.md) · `evals/audits/f18-audit.md`
+- [Auditoria isolada da F20 "Daemon real: serviço do sistema"](../evals/audits/f20-audit.md) · `evals/audits/f20-audit.md`
 - [Auditoria isolada da F21 (SOAR real de ponta a ponta), segunda rodada](../evals/audits/f21-audit-v2.md) · `evals/audits/f21-audit-v2.md`
 - [Auditoria F21 v3 (juiz isolado, sem ter escrito o código)](../evals/audits/f21-audit-v3.md) · `evals/audits/f21-audit-v3.md`
 - [Auditoria adversarial da F21 (SOAR real de ponta a ponta)](../evals/audits/f21-audit.md) · `evals/audits/f21-audit.md`
@@ -225,7 +227,13 @@ Handoff de cada fase e as auditorias (juiz diferente do gerador).
 - [Segunda conferência da F29 etapas E a G](../evals/audits/f29-audit-v2.md) · `evals/audits/f29-audit-v2.md`
 - [Auditoria da F29 etapas E a G (app do celular)](../evals/audits/f29-audit.md) · `evals/audits/f29-audit.md`
 - [Auditoria isolada da F36 "Laço de melhoria"](../evals/audits/f36-audit.md) · `evals/audits/f36-audit.md`
+- [Auditoria isolada da F38 "Lições da rodada de repositórios de 2026-12-03"](../evals/audits/f38-audit.md) · `evals/audits/f38-audit.md`
+- [Auditoria isolada da F45 "Ideias do icm-architect: etapas com contrato e checagem"](../evals/audits/f45-audit.md) · `evals/audits/f45-audit.md`
 - [Auditoria isolada da F48 "Ideias do CodeRabbit para a revisão de PRs"](../evals/audits/f48-audit.md) · `evals/audits/f48-audit.md`
+- [Auditoria isolada da F56 "Ideias da rodada de 40 repositórios"](../evals/audits/f56-audit.md) · `evals/audits/f56-audit.md`
+- [Auditoria isolada da F60 "Especificar antes de programar"](../evals/audits/f60-audit.md) · `evals/audits/f60-audit.md`
+- [Auditoria isolada da F63 "Lições do CÓRTEX"](../evals/audits/f63-audit.md) · `evals/audits/f63-audit.md`
+- [Auditoria isolada da F70 "Julgar com prova"](../evals/audits/f70-audit.md) · `evals/audits/f70-audit.md`
 - [Auditoria isolada da F76 "Agir na tela sem susto"](../evals/audits/f76-audit.md) · `evals/audits/f76-audit.md`
 - [Auditoria Adversarial v2 — Fases 0 e 1 (Zylos-Next)](../evals/audits/fase0-fase1-audit-v2.md) · `evals/audits/fase0-fase1-audit-v2.md`
 - [Auditoria Adversarial v3 — Zylos-Next Fases 0 e 1 (GLM-5.3-Flash)](../evals/audits/fase0-fase1-audit-v3-glm.md) · `evals/audits/fase0-fase1-audit-v3-glm.md`
@@ -311,6 +319,7 @@ Procedimentos técnicos passo a passo para operar e recuperar o sistema.
 - [Runbook: delegar a Claude/Codex, ACP nas duas direções, A2A, coordenação de agentes no mesmo repositório (zylos)](../runbooks/rb-zylos-agentes-externos.md) · `runbooks/rb-zylos-agentes-externos.md`
 - [RB-zylos-approval: Runbook Operacional](../runbooks/rb-zylos-approval.md) · `runbooks/rb-zylos-approval.md`
 - [RB-zylos-aprovacao-unica: Caixa Única de Aprovações (F15)](../runbooks/rb-zylos-aprovacao-unica.md) · `runbooks/rb-zylos-aprovacao-unica.md`
+- [Runbook: PDF, Word, apresentações e arquivos antigos sem programa instalado (F94)](../runbooks/rb-zylos-arquivos-office.md) · `runbooks/rb-zylos-arquivos-office.md`
 - [Runbook: o assimilador (zylos-assimilator)](../runbooks/rb-zylos-assimilador.md) · `runbooks/rb-zylos-assimilador.md`
 - [RB-zylos-audit-log: Runbook Operacional](../runbooks/rb-zylos-audit-log.md) · `runbooks/rb-zylos-audit-log.md`
 - [Runbook: zylos-auth (rb-zylos-auth)](../runbooks/rb-zylos-auth.md) · `runbooks/rb-zylos-auth.md`
@@ -568,6 +577,7 @@ As skills que os bots carregam antes de escrever cada tipo de documento.
 - [Anti-Slop Filter Skill](../skills/anti-slop-filter/SKILL.md) · `skills/anti-slop-filter/SKILL.md`
 - [APP_FLOW Author Skill](../skills/app-flow-author/SKILL.md) · `skills/app-flow-author/SKILL.md`
 - [Architecture Author Skill](../skills/architecture-author/SKILL.md) · `skills/architecture-author/SKILL.md`
+- [Conferir pronto](../skills/conferir-pronto/SKILL.md) · `skills/conferir-pronto/SKILL.md`
 - [Continuous Monitoring Skill](../skills/continuous-monitoring/SKILL.md) · `skills/continuous-monitoring/SKILL.md`
 - [Coordenar subagentes](../skills/coordenar-subagentes/SKILL.md) · `skills/coordenar-subagentes/SKILL.md`
 - [Dashboard Author Skill](../skills/dashboard-author/SKILL.md) · `skills/dashboard-author/SKILL.md`
@@ -596,6 +606,7 @@ As skills que os bots carregam antes de escrever cada tipo de documento.
 - [Project Memory Author Skill](../skills/project-memory-author/SKILL.md) · `skills/project-memory-author/SKILL.md`
 - [Project Structure Author Skill](../skills/project-structure-author/SKILL.md) · `skills/project-structure-author/SKILL.md`
 - [Review Prompts Skill](../skills/review-prompts/SKILL.md) · `skills/review-prompts/SKILL.md`
+- [Roteiros para redes sociais](../skills/roteiros-redes-sociais/SKILL.md) · `skills/roteiros-redes-sociais/SKILL.md`
 - [Runbook Builder Skill](../skills/runbook-builder/SKILL.md) · `skills/runbook-builder/SKILL.md`
 - [Sculta](../skills/sculta/SKILL.md) · `skills/sculta/SKILL.md`
 - [SOAR Orchestration Skill](../skills/soar-orchestration/SKILL.md) · `skills/soar-orchestration/SKILL.md`
@@ -617,6 +628,7 @@ README de cada pacote do workspace.
 - [zylos-daemon](../apps/zylos-daemon/README.md) · `apps/zylos-daemon/README.md`
 - [Zylos desktop](../apps/zylos-desktop/README.md) · `apps/zylos-desktop/README.md`
 - [zylos-gateway](../apps/zylos-gateway/README.md) · `apps/zylos-gateway/README.md`
+- [tinyasr (cópia)](../crates/tinyasr/LEIA-ME.md) · `crates/tinyasr/LEIA-ME.md`
 - [zylos-adapters](../crates/zylos-adapters/README.md) · `crates/zylos-adapters/README.md`
 - [zylos-agent-shield](../crates/zylos-agent-shield/README.md) · `crates/zylos-agent-shield/README.md`
 - [zylos-approval](../crates/zylos-approval/README.md) · `crates/zylos-approval/README.md`
@@ -688,6 +700,8 @@ README de cada pacote do workspace.
 - [zylos-evidence-ledger](../crates/zylos-evidence-ledger/README.md) · `crates/zylos-evidence-ledger/README.md`
 - [zylos-evolucao](../crates/zylos-evolucao/README.md) · `crates/zylos-evolucao/README.md`
 - [NOTICE.md](../crates/zylos-ferramentas/src/edu_render/NOTICE.md) · `crates/zylos-ferramentas/src/edu_render/NOTICE.md`
+- [LEIAME.md](../crates/zylos-ferramentas/tests/dados/antigos/LEIAME.md) · `crates/zylos-ferramentas/tests/dados/antigos/LEIAME.md`
+- [LEIAME.md](../crates/zylos-ferramentas/tests/dados/design/LEIAME.md) · `crates/zylos-ferramentas/tests/dados/design/LEIAME.md`
 - [zylos-goals](../crates/zylos-goals/README.md) · `crates/zylos-goals/README.md`
 - [zylos-gravacao](../crates/zylos-gravacao/README.md) · `crates/zylos-gravacao/README.md`
 - [zylos-independent-verifier](../crates/zylos-independent-verifier/README.md) · `crates/zylos-independent-verifier/README.md`
@@ -760,6 +774,7 @@ README de cada pacote do workspace.
 - [zoom_out.md](../crates/zylos-prs/lentes/zoom_out.md) · `crates/zylos-prs/lentes/zoom_out.md`
 - [zylos-redteam](../crates/zylos-redteam/README.md) · `crates/zylos-redteam/README.md`
 - [zylos-sandbox](../crates/zylos-sandbox/README.md) · `crates/zylos-sandbox/README.md`
+- [Peças da storytold](../crates/zylos-sandbox/plugins/creditos-storytold/LEIAME.md) · `crates/zylos-sandbox/plugins/creditos-storytold/LEIAME.md`
 - [NOTICE.md](../crates/zylos-sandbox/plugins/qwen-mm-core/NOTICE.md) · `crates/zylos-sandbox/plugins/qwen-mm-core/NOTICE.md`
 - [NOTICE.md](../crates/zylos-sandbox/plugins/qwen-mm-edu-render/NOTICE.md) · `crates/zylos-sandbox/plugins/qwen-mm-edu-render/NOTICE.md`
 - [NOTICE.md](../crates/zylos-sandbox/plugins/qwen-mm-edu/NOTICE.md) · `crates/zylos-sandbox/plugins/qwen-mm-edu/NOTICE.md`
@@ -1358,6 +1373,7 @@ Documentos de fases antigas, mantidos para consulta.
 
 Arquivos que ainda não têm seção própria.
 
+- [SKILL.md](../.claude/skills/conferir-pronto/SKILL.md) · `.claude/skills/conferir-pronto/SKILL.md`
 - [O que o CÓRTEX tem que o zylos-next deveria ter](../analises/cortex-2026-12-01.md) · `analises/cortex-2026-12-01.md`
 - [Como o CÓRTEX auditava e orquestrava, e o que levar para o zylos](../analises/cortex-auditoria-orquestracao-2026-12-02.md) · `analises/cortex-auditoria-orquestracao-2026-12-02.md`
 - [APP_FLOW — F29 Celular](f29-celular/APP_FLOW.md) · `docs/f29-celular/APP_FLOW.md`
@@ -1375,13 +1391,24 @@ Arquivos que ainda não têm seção própria.
 - [F29 etapas E, F e G, F53 (resto) e 35.12: tarefas pequenas e contratos](f29-celular/TAREFAS-EFG.md) · `docs/f29-celular/TAREFAS-EFG.md`
 - [32.12: o celular fora de casa (túnel pela internet)](f29-celular/TAREFAS-FORA.md) · `docs/f29-celular/TAREFAS-FORA.md`
 - [TESTES — F29 Celular](f29-celular/TESTES.md) · `docs/f29-celular/TESTES.md`
+- [F95: contratos entre o PC e o app](f95-pc-no-celular/CONTRATOS.md) · `docs/f95-pc-no-celular/CONTRATOS.md`
 - [Como conferir o livro de evidências sem o zylos (F39.32)](formatos/evidencias-verificacao.md) · `docs/formatos/evidencias-verificacao.md`
 - [Manual de comportamentos do zylos](manual-zylos/README.md) · `docs/manual-zylos/README.md`
+- [O alarme de piora no Qwen4 de verdade](motor-local/alarme-qwen4-real.md) · `docs/motor-local/alarme-qwen4-real.md`
+- [O que a comunidade já fez com o Qwen4-35B-A3B em poucos bits (24/12/2026)](motor-local/comunidade-poucos-bits.md) · `docs/motor-local/comunidade-poucos-bits.md`
 - [F68: lista de tarefas pequenas (itens 68.1 a 68.3)](motor-local/f68-tarefas.md) · `docs/motor-local/f68-tarefas.md`
 - [F81.1: gabarito do Qwen4 em Rust (Fase 1 do plano)](motor-local/f81-1-tarefas.md) · `docs/motor-local/f81-1-tarefas.md`
-- [F81.2 e F81.3: alarmes do motor (Fase 2 do plano do nosso Qwen4)](motor-local/f81-2-3-tarefas.md) · `docs/motor-local/f81-2-3-tarefas.md`
+- [F81.2, F81.3 e F81.5: alarmes do motor (Fase 2 do plano do nosso Qwen4)](motor-local/f81-2-3-tarefas.md) · `docs/motor-local/f81-2-3-tarefas.md`
+- [Fase 3 do nosso Qwen4: o motor em Rust (F81.4, F81.8, 68.4, 68.5)](motor-local/f81-fase3-tarefas.md) · `docs/motor-local/f81-fase3-tarefas.md`
 - [Fase 0 do plano do Qwen4: a conta de memória (23/12/2026)](motor-local/fase0-conta-memoria.md) · `docs/motor-local/fase0-conta-memoria.md`
+- [Duas lições do kev-gpt no nosso Qwen4](motor-local/licoes-kev-gpt.md) · `docs/motor-local/licoes-kev-gpt.md`
+- [Loyal 6GB e Pack of Pups: o que a Loyal fez com o Qwen e o que serve ao nosso Qwen4](motor-local/loyal-pack-of-pups.md) · `docs/motor-local/loyal-pack-of-pups.md`
 - [Medições da 68.2: a régua (llama.cpp) no PC do projeto](motor-local/medicoes-68-2.md) · `docs/motor-local/medicoes-68-2.md`
+- [Formatos de compressão sobre os pesos do Qwen4 (24/12/2026)](motor-local/medicoes/2026-12-24-formatos/README.md) · `docs/motor-local/medicoes/2026-12-24-formatos/README.md`
+- [Medições da 68.2 com a placa de vídeo](motor-local/medicoes/2026-12-24/README.md) · `docs/motor-local/medicoes/2026-12-24/README.md`
+- [Motor do Qwen4 com o modelo real no PC, 29/12 (d631789e, Q4_K_M, só processador)](motor-local/medicoes/2026-12-29/motor-proprio-q4km.md) · `docs/motor-local/medicoes/2026-12-29/motor-proprio-q4km.md`
+- [Primeiro teste da placa de vídeo no motor próprio (29/12, 21h57 BRT)](motor-local/medicoes/2026-12-30/placa-cuda.md) · `docs/motor-local/medicoes/2026-12-30/placa-cuda.md`
+- [4ª medida no PC (11e43fa9), 29/12 à noite, parte A, sem nada ao lado](motor-local/medicoes/2026-12-30/rodada-placa-motor.md) · `docs/motor-local/medicoes/2026-12-30/rodada-placa-motor.md`
 - [PLANO FINAL — O nosso Qwen4-35B-A3B em 4 bits](motor-local/plano-qwen4-conselho-2026-12-23.md) · `docs/motor-local/plano-qwen4-conselho-2026-12-23.md`
 - [84.7: teste curto de ensino do Qwen4](motor-local/treino-84-7.md) · `docs/motor-local/treino-84-7.md`
 - [Pós-incidentes](pos-incidentes/README.md) · `docs/pos-incidentes/README.md`

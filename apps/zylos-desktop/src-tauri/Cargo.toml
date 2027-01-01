@@ -20,6 +20,9 @@ rand = { workspace = true }
 zylos-egress = { path = "../../../crates/zylos-egress" }
 # Aprovação assinada com a chave deste computador (F39.48).
 zylos-approval = { path = "../../../crates/zylos-approval" }
+# Gravar uma tarefa na tela e fazer o guia (65.17).
+zylos-gravacao = { workspace = true }
+tempfile = { workspace = true }
 chrono = { workspace = true }
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 tauri-plugin-notification = "2"
@@ -38,7 +41,7 @@ tauri-plugin-dialog = "2"
 tauri-plugin-updater = "2"
 toml_edit = "0.22"
 # Cofre do sistema (Credential Manager, Keychain, Secret Service) para as chaves (19.B9).
-keyring = { version = "3", features = ["apple-native", "windows-native", "async-secret-service", "tokio", "crypto-rust"] }
+keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
 # Controle do computador pelo agente (19.G): tela e janelas, mouse e teclado, canal local.
 xcap = "0.9"
 enigo = { version = "0.3", default-features = false, features = ["x11rb"] }
@@ -83,7 +86,6 @@ windows = { version = "0.61", features = [
 
 [dev-dependencies]
 proptest = "1.5"
-tempfile = "3"
 # Runtime falso do Tauri: confere as capabilities (19.D2) sem abrir janela.
 tauri = { version = "2", features = ["test"] }
 

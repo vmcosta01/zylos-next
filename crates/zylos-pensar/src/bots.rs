@@ -716,6 +716,9 @@ pub struct SecaoAprovacao {
     /// ```
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub custos: std::collections::BTreeMap<String, f64>,
+    /// Passos graves liberados sem o sim, com a supervisão desligada.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub liberados: Vec<crate::supervisao::PassoGrave>,
 }
 
 impl SecaoAprovacao {

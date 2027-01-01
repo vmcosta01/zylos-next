@@ -1499,7 +1499,10 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .merge(crate::cotas::rotas())
         .merge(crate::ajustes_api::rotas())
         .merge(crate::recursos_api::rotas())
+        .merge(crate::supervisao_api::rotas())
         .merge(crate::presenca::rotas())
+        .merge(crate::ouvir_api::rotas())
+        .merge(crate::voz_api::rotas())
         .merge(crate::auditoria::rotas())
         .merge(crate::vinculos::rotas())
         .merge(crate::agui_api::rotas())
@@ -1545,6 +1548,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
             "/automatizar/mapa",
             get(crate::meu_mes::get_perguntas).post(crate::meu_mes::post_mapa),
         )
+        .route("/automatizar/uso", get(crate::meu_mes::get_uso))
         .route("/eventos/painel", get(crate::eventos_painel::get_painel))
         .route("/execucoes/previsao", get(get_previsao))
         .route(
@@ -1684,6 +1688,11 @@ pub(crate) struct PedidoExecutar {
     /// volta `{"resposta": "..."}` no lugar da execução.
     #[serde(default)]
     anotar: bool,
+    /// Começar a partir de uma execução terminada (por id) ou de uma conversa
+    /// (a execução terminada mais nova dela): a nova execução herda o envelope
+    /// dos pedidos e arquivos daquela.
+    #[serde(default)]
+    a_partir_de: Option<String>,
 }
 
 /// Lê o modelo e o raciocínio pedidos no chat. Erro = mensagem para a pessoa.
@@ -1715,6 +1724,7 @@ pub(crate) fn escolha_do_pedido(
         rapido,
         temporaria: false,
         texto_de_fora: false,
+        so_o_pedido: None,
         conselheiro: None,
         editor: None,
     })
@@ -1962,6 +1972,8 @@ pub(crate) struct DoCliente {
     pub(crate) nota_sistema: Option<String>,
     /// O pedido veio de um programa que um bot abriu (F39.71).
     pub(crate) aninhada: bool,
+    /// A execução de origem pedida com `a_partir_de`, já resolvida em `post_executar`.
+    pub(crate) origem: Option<crate::recuperacao_fonte::UltimaExecucao>,
 }
 
 /// O bot carregado e o agente pronto para uma execução.
@@ -2180,6 +2192,9 @@ pub(crate) struct Ajustes {
     /// `[contexto] recuperacao = true`. Preenchida por `iniciar_ajustado` antes de
     /// `montar`; `None` = sem recuperação.
     pub(crate) recuperacao: Option<Arc<dyn zylos_agente::recuperacao::Fonte>>,
+    /// A pessoa pediu para continuar de outra conversa: vale mesmo com
+    /// `[contexto] recuperacao` desligado no bot.
+    pub(crate) recuperacao_pedida: bool,
     /// O projeto da conversa, que pode ter modelo e raciocínio padrão (F39.39).
     pub(crate) projeto: Option<String>,
 }
@@ -2302,6 +2317,7 @@ async fn montar(
         modelo,
         so_leitura,
         recuperacao,
+        recuperacao_pedida,
         reservas,
         projeto: _,
     } = ajustes;
@@ -2662,8 +2678,10 @@ async fn montar(
         .com_espacos(st.espacos_do_tenant(tenant))
         .com_instantaneos(st.espacos_do_tenant(tenant).join(".instantaneos"))
         .com_fatos_projeto(crate::rastro_api::pasta_fatos(st, tenant))
-        .com_capturas(st.espacos_do_tenant(tenant).join(".capturas"))
         .com_avaliador_condicao(avaliador_condicao);
+    if crate::limpeza_imagens::guarda_quadros() {
+        agente = agente.com_capturas(st.espacos_do_tenant(tenant).join(".capturas"));
+    }
     // Grava antes de mostrar: o `GET` e o SSE leem do Espelho, então quem vê um estado (por
     // exemplo "aguardando aprovação" com o motivo do egress) sabe que ele já está no banco e
     // sobrevive a um `kill -9` logo em seguida (o teste de caos do CPF pegou essa janela).
@@ -2778,8 +2796,9 @@ async fn montar(
         .com_observacoes_antigas(pronto.bot.agente.contexto.observacoes_apos_turnos as usize)
         .com_memoria_experiencial(pronto.bot.agente.contexto.experiencia)
         .com_catalogo_memoria(pronto.bot.agente.contexto.catalogo_memoria);
-    // F71.1: a fonte de recuperação só entra quando o interruptor do bot está ligado.
-    if pronto.bot.agente.contexto.recuperacao {
+    // F71.1: a fonte de recuperação só entra quando o interruptor do bot está ligado,
+    // ou quando a pessoa pediu para continuar de outra conversa.
+    if pronto.bot.agente.contexto.recuperacao || recuperacao_pedida {
         agente = agente.com_recuperacao(recuperacao);
     }
     if pronto.bot.agente.contexto.limites_ambiente {
@@ -2816,12 +2835,40 @@ async fn montar(
     match politicas_do_bot(&st.cfg.pasta_bots, nome, pasta_projeto.as_deref()) {
         Ok(p) => p.aplicar(&mut pronto.bot.agente.aprovacao),
         Err(m) => {
+            let casa = zylos_pensar::casa_zylos(&crate::bots_api::ambiente);
+            if let Ok(sit) = crate::regras_api::situacao(
+                &casa,
+                &st.cfg.pasta_bots,
+                nome,
+                pasta_projeto.as_deref(),
+            ) {
+                if !sit.mudancas.is_empty() {
+                    let frases = sit.mudancas.join("; ");
+                    return Err(Box::new((
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        [(axum::http::header::CONTENT_TYPE, "application/problem+json")],
+                        Json(json!({
+                            "type": "https://zylos.dev/errors/regras-mudaram",
+                            "title": "As regras deste bot mudaram",
+                            "status": 422,
+                            "detail": format!("o bot {nome} está parado por segurança, porque as regras dele mudaram: {frases}. Se foi você quem mudou, aceite e envie a mensagem de novo; se não foi, não aceite e confira o arquivo do bot"),
+                            "regras_mudadas": {
+                                "bot": nome,
+                                "projeto": pasta_projeto.as_deref().map(|p| p.display().to_string()),
+                                "mudancas": sit.mudancas,
+                                "hash": sit.hash,
+                            },
+                        })),
+                    )
+                        .into_response()));
+                }
+            }
             return Err(Box::new(problema_simples(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "politicas-invalidas",
                 "Políticas inválidas",
                 format!("{m}; confira com `zylos-cli politicas testar`"),
-            )))
+            )));
         }
     }
     // F37.3: ganchos do dono (geral, do bot e do projeto), só os aprovados na instalação.
@@ -3835,7 +3882,12 @@ pub(crate) async fn iniciar_ajustado(
     // execução mais nova já terminada da mesma conversa, do mesmo tenant, dono e bot.
     // Subagente (`pai`) não recebe recuperação.
     if pedido.pai.is_none() {
-        ajustes.recuperacao = Some(fonte_recuperacao(st, nome, &pedido));
+        if let Some(fonte) = pedido.cliente.origem.take() {
+            ajustes.recuperacao = Some(Arc::new(fonte));
+            ajustes.recuperacao_pedida = true;
+        } else {
+            ajustes.recuperacao = Some(fonte_recuperacao(st, nome, &pedido));
+        }
     }
     let mut m = montar(
         st,
@@ -3983,6 +4035,12 @@ pub(crate) async fn iniciar_ajustado(
         limites,
         aprovacao: {
             let mut a = m.pronto.bot.agente.aprovacao.clone();
+            crate::supervisao_api::aplicar(
+                &crate::supervisao_api::ler_ou_com_supervisao(),
+                nome,
+                &pedido.quem,
+                &mut a,
+            );
             if let Some(modo) = pedido.modo {
                 if pedido.pai.is_some() {
                     // Subagente: fica com o mais restrito entre o modo do pai e o do bot.
@@ -5158,6 +5216,13 @@ pub(crate) async fn post_executar(
         tarefa.push_str(&pedido.dados_de_fora);
         negar.push("*".to_string());
     }
+    let origem = match pedido.a_partir_de.as_deref().map(str::trim) {
+        Some(chave) if !chave.is_empty() => match origem_do_pedido(&st, &quem, chave).await {
+            Ok(o) => Some(o),
+            Err(r) => return *r,
+        },
+        _ => None,
+    };
     let inicio = Inicio {
         vaga: crate::cotas::Vaga::Pessoa,
         profundidade_evento: 0,
@@ -5174,6 +5239,7 @@ pub(crate) async fn post_executar(
         cliente: DoCliente {
             nota_sistema: nota_entendido,
             aninhada: pedido.aninhada,
+            origem,
             ..Default::default()
         },
         modo: pedido.modo,
@@ -5289,6 +5355,81 @@ fn resumo(e: &Execucao) -> Value {
         "criada_em": e.criada_em,
         "atualizada_em": e.atualizada_em,
     })
+}
+
+/// Resolve `a_partir_de`: primeiro nas execuções em memória, depois no banco.
+/// Devolve a fonte de recuperação da execução terminada achada.
+async fn origem_do_pedido(
+    st: &ExecucoesState,
+    quem: &Identidade,
+    chave: &str,
+) -> Result<crate::recuperacao_fonte::UltimaExecucao, Box<Response>> {
+    let mut melhor: Option<(chrono::DateTime<chrono::Utc>, Execucao)> = None;
+    for entrada in st.execucoes.iter() {
+        let Ok(e) = entrada.execucao.lock() else {
+            continue;
+        };
+        if !e.estado.terminou()
+            || e.tenant != quem.tenant
+            || e.dono != quem.dono
+            || (e.id != chave && e.conversa_id.as_deref() != Some(chave))
+        {
+            continue;
+        }
+        if melhor
+            .as_ref()
+            .is_none_or(|(data, _)| e.atualizada_em > *data)
+        {
+            melhor = Some((e.atualizada_em, e.clone()));
+        }
+    }
+    let achada = match (melhor, st.banco.clone()) {
+        (Some((_, e)), _) => Some(e),
+        (None, None) => None,
+        (None, Some(banco)) => {
+            let (tenant, dono) = (quem.tenant.clone(), quem.dono.clone());
+            let chave = chave.to_string();
+            tokio::task::spawn_blocking(move || banco.ultima_de(&tenant, &dono, &chave))
+                .await
+                .map_err(|e| e.to_string())
+                .and_then(|r| r.map_err(|e| e.to_string()))
+                .map_err(|erro| {
+                    tracing::warn!(%erro, "não leu a execução de origem");
+                    Box::new(erro_interno())
+                })?
+        }
+    };
+    let Some(e) = achada else {
+        return Err(Box::new(origem_inexistente()));
+    };
+    if e.escolha.temporaria || e.escolha.texto_de_fora {
+        return Err(Box::new(problema_simples(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "origem-nao-continua",
+            "Origem não continua",
+            "a conversa de origem é temporária ou leu um texto de fora, e por isso não passa adiante"
+                .into(),
+        )));
+    }
+    Ok(crate::recuperacao_fonte::UltimaExecucao::origem(&e))
+}
+
+fn origem_inexistente() -> Response {
+    problema_simples(
+        StatusCode::NOT_FOUND,
+        "origem-inexistente",
+        "Conversa anterior não encontrada",
+        "não há execução terminada sua com esse id".into(),
+    )
+}
+
+fn erro_interno() -> Response {
+    problema_simples(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "erro-interno",
+        "Erro interno",
+        "não foi possível buscar a execução de origem".into(),
+    )
 }
 
 pub(crate) fn nao_encontrada(id: &str) -> Response {
@@ -5487,6 +5628,44 @@ impl ExecucoesState {
                     custo_usd: e.gasto.custo_usd.unwrap_or(0.0),
                 };
                 por_id.insert(e.id.clone(), r);
+            }
+        }
+        por_id.into_values().collect()
+    }
+
+    /// O tempo de cada tarefa que quem pede mandou fazer desde `desde`: banco e memória (F47.2).
+    pub(crate) fn usos_da_pessoa(
+        &self,
+        quem: &Identidade,
+        desde: chrono::DateTime<chrono::Utc>,
+    ) -> Vec<zylos_skills::automatizar::Uso> {
+        let uso = |t: zylos_agente::duravel::Tempo| zylos_skills::automatizar::Uso {
+            tarefa: t.tarefa,
+            conversa: t.conversa,
+            inicio: t.criada_em.timestamp(),
+            minutos: t.segundos / 60.0,
+        };
+        let mut por_id = std::collections::HashMap::new();
+        if let Some(b) = &self.banco {
+            let guardados = b
+                .tempos_desde(&quem.tenant, &quem.dono, desde)
+                .unwrap_or_else(|erro| {
+                    tracing::warn!(%erro, "uso só com as execuções da memória");
+                    Vec::new()
+                });
+            for t in guardados {
+                por_id.insert(t.id.clone(), uso(t));
+            }
+        }
+        for kv in self.execucoes.iter() {
+            let Ok(e) = kv.value().execucao.lock() else {
+                continue;
+            };
+            if e.tenant == quem.tenant && e.dono == quem.dono && e.criada_em >= desde {
+                let Some(t) = zylos_agente::duravel::Tempo::de(&e) else {
+                    continue;
+                };
+                por_id.insert(t.id.clone(), uso(t));
             }
         }
         por_id.into_values().collect()

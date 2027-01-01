@@ -33,6 +33,7 @@
 
 pub mod bancada;
 mod codigo;
+mod disco;
 mod enxuto;
 mod gate;
 mod leitura;
@@ -41,7 +42,7 @@ mod tokenize;
 
 pub use codigo::{avaliar_codigo, comandos_do_codigo};
 pub use gate::{gate as portao, GateOutcome as DecisaoPortao, Justification as Justificativa};
-pub use leitura::{somente_leitura, Leitura};
+pub use leitura::{caminho_sensivel, somente_leitura, Leitura};
 pub use paths::{
     is_catastrophic_target as alvo_catastrofico, ProtectedPaths as CaminhosProtegidos,
 };
@@ -222,6 +223,8 @@ const WRAPPER_COMMANDS: &[&str] = &[
     "su",
     "watch",
     "eval",
+    "iex",
+    "invoke-expression",
     "wsl",
     "start-process",
     "busybox",
@@ -652,7 +655,10 @@ fn assess_segment(tokens: &[Token], ctx: &ContextoRisco, achados: &mut Vec<Achad
             return;
         }
         // `eval 'rm -rf ~'`: as palavras juntas são um script novo.
-        if name == "eval" && tokens.len() > 1 && !tokens[1].text.contains(['$', '`']) {
+        if matches!(name.as_str(), "eval" | "iex" | "invoke-expression")
+            && tokens.len() > 1
+            && !tokens[1].text.contains(['$', '`'])
+        {
             let script = tokens[1..]
                 .iter()
                 .map(|t| t.text.as_str())
@@ -815,6 +821,10 @@ fn assess_segment(tokens: &[Token], ctx: &ContextoRisco, achados: &mut Vec<Achad
                 alvo: Some(program.text.clone()),
             });
         }
+        return;
+    }
+
+    if disco::avaliar_disco(&program_name, tokens, achados) {
         return;
     }
 
@@ -1247,6 +1257,8 @@ mod sombra_tests {
     }
 }
 
+#[cfg(test)]
+mod disco_tests;
 #[cfg(test)]
 mod disfarces_54_4_tests;
 #[cfg(test)]

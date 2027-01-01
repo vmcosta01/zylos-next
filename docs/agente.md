@@ -133,6 +133,13 @@ Cada execução roda num modo, que diz o que pode acontecer sem perguntar. O pad
 | `plano` | Lê e pesquisa à vontade, mas nada que escreve roda (nem dentro de um programa do code mode). O agente escreve os passos com `plano.escrever` e chama `plano.apresentar` com um resumo: a execução para e a pessoa aprova ou recusa. Aprovado, o modo vira `aceitar_edicoes` e o agente executa; recusado, o motivo volta para o agente, que continua no modo plano. Chamadas de escrita que vieram junto do `plano.apresentar` não rodam com a aprovação do plano. |
 | `automatico` | Igual a `aceitar_edicoes`, pensado para ser usado com o revisor automático ligado (`[aprovacao] revisor`). Sem revisor, se comporta como `aceitar_edicoes`. |
 | `sem_perguntar` | Para testes automáticos e CI: nunca para esperando alguém. O que pediria aprovação volta negado para o agente (que segue sem aquilo), e `humano.perguntar` também. |
+| `sem_supervisao` | Trabalha até o fim sem perguntar. Só param os passos graves que a pessoa não liberou em Preferências > Supervisão humana: enviar, apagar, pagar, mudar o próprio zylos e o que o zylos não consegue conferir (senhas, sistema, comando desconhecido, código que o próprio agente gravou). `humano.perguntar` volta para o agente decidir. Regras `sempre` e `negar` escritas pela pessoa continuam valendo. |
+
+**Com ou sem supervisão.** A escolha geral e a de cada bot ficam em `supervisao.json`
+(`GET`/`PUT /api/v1/supervisao`, só quem administra a instalação). Ela manda no `bot.toml`:
+`modo = "sem_supervisao"` e `liberados` escritos lá não afrouxam nada. A escolha geral não mexe
+nos bots em `plano` ou `sem_perguntar`. Vale para as execuções que começam depois da troca.
+Juntar pull request e aceitar propostas da evolução têm o próprio sim, fora desta escolha.
 
 Os pisos de segurança continuam valendo em todos os modos: o egress (segredo ou dado pessoal
 saindo) sempre pede uma pessoa (no `sem_perguntar`, nega), e o bloqueio da governança de
@@ -147,7 +154,8 @@ troca vira um passo `modo` no rastro, com `de`, `para` e `quem`.
 
 **Quem pode afrouxar.** Pedir um modo mais solto que o do bot (ao começar) ou que o atual (no
 meio) só vale para o dono do tenant ou um admin; os outros papéis levam 403. A ordem, do mais
-restrito ao mais solto: `plano`, `manual`, `sem_perguntar`, `aceitar_edicoes`/`automatico`.
+restrito ao mais solto: `plano`, `manual`, `sem_perguntar`, `aceitar_edicoes`/`automatico`,
+`sem_supervisao`.
 Apertar o modo qualquer um que mexe na execução pode. O `quem` do passo é sempre quem fez o
 pedido (a identidade do login), não um campo do corpo.
 
@@ -234,7 +242,8 @@ Desde o F25.2 o laço manda ao modelo menos do que o registro conhece, sem perde
   (`plano`, `agente`, `humano`, `matematica`, `projeto`, `programa`) e `ferramentas.abrir`, que lista as outras
   categorias e as abre quando ele pede: por categoria, por nome de ferramenta ou procurando uma
   palavra. Cada servidor MCP é uma categoria (`mcp.github`), e a que passa de 12 ferramentas só
-  abre por nome. O que foi aberto fica na execução e vale nas retomadas. Com 255 ferramentas, a
+  abre por nome. O que foi aberto fica na execução e vale nas retomadas. Quando uma saída grande
+  é guardada (`<<ccr:...>>`), a categoria `contexto` abre sozinha, para o modelo buscar nela. Com 255 ferramentas, a
   primeira volta leva menos de 1.000 tokens de ferramentas (34.21, com teste).
 - **Skills por nome**: quando a lista de skills não cabe, a descrição encurta para a primeira
   frase e depois some, antes de a skill sumir.
@@ -621,6 +630,8 @@ Quando `web.ler` não basta (página que depende de JavaScript, login, formulár
 
 **Instagram e Página do Facebook** (F93.19). `meta.ler`, `meta.publicar` e `meta.responder` usam a ligação oficial da Meta, sem navegador. Você cria um aplicativo em <https://developers.facebook.com/apps>, só para as suas contas, e guarda no cofre `INSTAGRAM_TOKEN` (conta profissional do Instagram; vale 60 dias) e `FACEBOOK_PAGINA_TOKEN` (o da Página, não o do seu perfil). Perfil pessoal não tem ligação oficial, e o zylos diz isso em vez de tentar. Publicar e responder pedem o seu sim toda vez, com o texto exato; só dá para responder o que o bot leu antes com `meta.ler`. O Instagram só aceita imagem que já esteja na internet: a que está no computador passa antes por uma foto não publicada da sua Página, e o pedido de aprovação avisa. Se a Meta não confirmar a publicação, o bot confere antes de repetir, para não sair duas vezes.
 
+**Instagram: o que funciona e o que vai sair** (F93.21 a F93.24). `meta.radar {contas}` mostra os vídeos de outras contas profissionais que passaram da mediana da própria conta; precisa do `FACEBOOK_PAGINA_TOKEN` e de a Página estar ligada ao seu Instagram. `meta.balanco` faz a mesma conta com os seus posts e soma alcance, salvamentos e compartilhamentos. Número que a Meta não deu aparece como ausente. `marca.conferir_post` confere legenda e roteiro (primeira linha, hashtags, pedidos, tamanho, tempo de fala), e os mesmos avisos aparecem no pedido de aprovação do Instagram e do Buffer. São só avisos: não bloqueiam nem preveem resultado. Em `marca.guardar`, `exemplos` ensina o seu jeito de escrever, `assuntos_proibidos` diz do que não falar e `advocacia` liga o alerta da OAB, desligado para as outras profissões. A skill `roteiros-redes-sociais` usa tudo isso para escrever reel, carrossel, stories e o plano da semana.
+
 **Várias redes pelo Buffer** (F93.12). Conecte o Buffer na tela Integrações. Agendar, mudar e apagar pedem o seu sim, com a rede e a conta escritas por extenso e a hora no horário do computador. Quando o plano grátis chega ao limite, o bot recebe um aviso com o tempo de espera, em vez de um erro. O mesmo vale para os outros conectores MCP.
 
 **Penpot** (F93.18). Conecte na tela Integrações, abra o arquivo no Penpot e ligue MCP, Connect. O Penpot faz tudo por uma ação só (`execute_code`), que tanto lê quanto apaga; por isso ela pede o seu sim a cada uso.
@@ -699,6 +710,7 @@ Sem evidência, o modelo recebe "[verificação do zylos] Sua resposta não foi 
 
 - **Explicação sem modelo**: `GET /api/v1/execucoes/:id/explicacao` devolve o tipo da falha (código, nome em português, lado `modelo`/`harness`/`avaliador`/`indefinido` e o passo onde começou), os sinais de trapaça e o que falta de prova. A linha do tempo do cockpit mostra esse texto.
 - **Julgamento por critérios**: `POST /api/v1/julgamentos` com `{"execucoes": ["..."], "juiz": "bot"}`. O modelo diz o status de cada critério (`apoiado`, `refutado`, `nao_estabelecido`, `desconhecido`) e cita o passo com o hash dele; a conclusão (`observado`, `nao_observado`, `insuficiente`) é calculada dos critérios obrigatórios. Citação que não bate volta ao juiz uma vez; se continuar errada, o critério vira `desconhecido`.
+- **O juiz faz uma prova antes** (96.6): uma gravação inventada, com um critério que ela apoia e um que ela desmente. Quem aprova ou recusa tudo não julga, e o pedido diz isso. A prova vale 7 dias. Depois, cada gravação é lida `repeticoes` vezes (campo de `[juiz]` na rubrica, 2 por padrão): se a conclusão mudar entre as leituras, fica `insuficiente`.
 - **"Não sei" é resposta**: sem rastro, sem tarefa, sem fim ou com pedaço que o juiz não leu, a conclusão é `insuficiente`. Ela não entra na taxa e não fica guardada.
 - **O que o juiz vê**: só os campos que `evidencia::projetar` copia, mascarados. Passos de aprovação e de verificação aparecem sem conteúdo, para um juiz não repetir a opinião de outro. Com `escopo = "so_rastro"` ele também não sabe como a execução terminou.
 - **Rubrica**: TOML com critérios (o padrão é `crates/zylos-agente/rubricas/cumpriu-a-tarefa.toml`; outro vai no campo `rubrica`). A assinatura muda com qualquer mudança de conteúdo. Para uma troca só de palavras continuar valendo os julgamentos antigos, ponha a assinatura antiga em `equivalentes`.
@@ -869,7 +881,7 @@ conferir_fatos = true    # padrão
 
 Antes de a resposta sair, e antes do juiz de objetivo, três regras de código a conferem, sem chamar outro modelo. Cada uma devolve a resposta ao modelo no máximo uma vez por execução, e nenhuma faz a execução falhar. O achado fica no rastro como passo `verificacao` com `conferencia` (`leitura`, `partes` ou `fatos`).
 
-- **Leitura** (`conferir_leitura`): `documentos.abrir`, `documentos.ler` e `documentos.procurar` anotam que partes do documento foram entregues, ao modelo ou a um programa. Se o pedido exige o documento inteiro ("resuma", "todos", "liste") e sobrou parte sem ler, a resposta volta com as partes que faltam. Se ainda assim sobrar, ela sai com o aviso `⚠️ Aviso: li X das N partes`. O que um programa lê com `arquivos.ler` conta em linhas, mesmo sem nenhuma `documentos.*`, se o arquivo for `.txt`, `.md` ou `.html` de mil linhas ou mais. Arquivo aberto por código solto (o `open()` do Python, ou citado num `codigo.executar`) não é acusado: ali não há como medir. A regra sabe o que foi entregue, não se o modelo prestou atenção.
+- **Leitura** (`conferir_leitura`): `documentos.abrir`, `documentos.ler` e `documentos.procurar` anotam que partes do documento foram entregues, ao modelo ou a um programa. Se o pedido exige o documento inteiro ("resuma", "todos", "liste") e sobrou parte sem ler, a resposta volta com as partes que faltam. Se ainda assim sobrar, ela sai com o aviso `⚠️ Aviso: li X das N partes`. O que um programa lê com `arquivos.ler` conta em linhas, mesmo sem nenhuma `documentos.*`, se o arquivo for `.txt`, `.md` ou `.html` de mil linhas ou mais. Arquivo aberto por código solto (o `open()` do Python, ou citado num `codigo.executar`) não é acusado: ali não há como medir. A regra sabe o que foi entregue, não se o modelo prestou atenção. Documento de mais de quatro partes já vem com o exemplo de como ler tudo numa chamada só, dentro de um programa. Se o tempo acaba no meio, o "Não terminei" diz quanto foi lido e mostra o resultado de cada programa (até os oito últimos), e marca como desatualizado o texto que o modelo escreveu antes deles.
 - **Partes do pedido** (`conferir_partes`): lista numerada, marcadores que pedem algo, várias perguntas e "liste 10" são contados. Parte sem marca nem palavras dela na resposta faz a resposta voltar. Não vale para subagente nem quando a execução escreveu arquivo ou mandou algo, porque a parte pode estar lá. Na dúvida, a parte conta como respondida.
 - **Fato sem fonte** (`conferir_fatos`): pergunta de fato ("em que ano", "quem é o relator", "qual o prazo") respondida sem usar nenhuma ferramenta, com número ou nome que não está na conversa, volta para o modelo buscar ou dizer que não sabe. Se ele insistir, a resposta sai com o aviso de que veio de memória. Não vale para subagente.
 

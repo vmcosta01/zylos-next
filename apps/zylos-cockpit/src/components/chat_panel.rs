@@ -87,6 +87,8 @@ pub struct BotEntry {
     pub working: bool,
     /// F49.20: o robô dele.
     pub robo: Robo,
+    /// F49.21: id da voz dele.
+    pub voz: String,
 }
 
 /// Resposta de `GET /api/v1/bots`.
@@ -109,6 +111,9 @@ struct BotInfo {
     /// F49.20: `{"forma", "cor"}`; ausente em gateway antigo (vira o automático do nome).
     #[serde(default)]
     robo: serde_json::Value,
+    /// F49.21: ausente em gateway antigo.
+    #[serde(default)]
+    voz: String,
 }
 
 /// Bots que podem responder: os com `problema` (sem ALMA.md, sem provedor...) ficam de fora.
@@ -121,6 +126,7 @@ fn bots_prontos(r: BotsResp) -> Vec<BotEntry> {
                 robo: super::robo::ler(&b.robo).unwrap_or_else(|| Robo::automatico(&b.nome)),
                 display_name: b.nome_exibicao.unwrap_or_else(|| b.nome.clone()),
                 name: b.nome,
+                voz: b.voz,
                 provider: b.provedor?,
                 working: b.estado.as_deref() == Some("trabalhando"),
             })
@@ -141,6 +147,8 @@ pub struct ChatCtx {
     pub selected_bot: RwSignal<Option<String>>,
     /// Hora (ms) da mensagem a mostrar quando a conversa carregar (79.9).
     pub ir_para: RwSignal<Option<u64>>,
+    /// O botão "Nova conversa" ou o Ctrl+N: o chat começa outra quando terminar de carregar.
+    pub pediu_nova: RwSignal<bool>,
     pub bots: RwSignal<Vec<BotEntry>>,
     /// Enquanto a lista não chegou (a tela mostra "carregando", não "nenhum bot").
     pub bots_loading: RwSignal<bool>,
@@ -154,6 +162,7 @@ pub fn provide_chat() -> ChatCtx {
     let ctx = ChatCtx {
         selected_bot: RwSignal::new(None),
         ir_para: RwSignal::new(None),
+        pediu_nova: RwSignal::new(false),
         bots: RwSignal::new(Vec::new()),
         bots_loading: RwSignal::new(true),
         bots_error: RwSignal::new(None),
@@ -267,8 +276,12 @@ pub(crate) async fn start_run_com(
         temporaria,
         conversa,
         anotar: false,
+        a_partir_de: None,
     };
-    match iniciar_tarefa(bot_name, task, anexos, escolha, modo, extras).await? {
+    let comecou = iniciar_tarefa(bot_name, task, anexos, escolha, modo, extras)
+        .await
+        .map_err(|r| r.motivo)?;
+    match comecou {
         Comecou::Execucao(id) => Ok(id),
         Comecou::Pronta(_) => Err("resposta sem execucao_id".into()),
     }
@@ -282,6 +295,8 @@ struct Extras<'a> {
     conversa: Option<(&'a str, bool)>,
     /// O "anota isso" vai para o caderno, sem chamar modelo (F89.12).
     anotar: bool,
+    /// De onde a primeira mensagem herda o resumo (C10).
+    a_partir_de: Option<String>,
 }
 
 /// Como o gateway recebeu o envio.
@@ -291,6 +306,27 @@ enum Comecou {
     Pronta(String),
 }
 
+/// Recusa do envio: o motivo para a tela e, quando o gateway manda, as regras mudadas.
+struct Recusa {
+    motivo: String,
+    regras: Option<super::regras_mudadas::RegrasMudadas>,
+}
+
+impl Recusa {
+    fn de(motivo: impl Into<String>) -> Self {
+        Self {
+            motivo: motivo.into(),
+            regras: None,
+        }
+    }
+}
+
+impl From<String> for Recusa {
+    fn from(motivo: String) -> Self {
+        Self::de(motivo)
+    }
+}
+
 async fn iniciar_tarefa(
     bot_name: &str,
     task: &str,
@@ -298,7 +334,7 @@ async fn iniciar_tarefa(
     escolha: Option<&super::seletor_modelo::EscolhaFixa>,
     modo: Option<&str>,
     extras: Extras<'_>,
-) -> Result<Comecou, String> {
+) -> Result<Comecou, Recusa> {
     let url = crate::gateway_http::api_url(&format!(
         "/api/v1/bots/{}/executar",
         crate::auth::url_encode(bot_name)
@@ -316,6 +352,9 @@ async fn iniciar_tarefa(
     }
     if extras.anotar {
         body["anotar"] = serde_json::json!(true);
+    }
+    if let Some(de) = &extras.a_partir_de {
+        body["a_partir_de"] = serde_json::json!(de);
     }
     if let Some((t, refeita)) = extras.conversa {
         body["conversa_id"] = serde_json::json!(format!("tela:{t}"));
@@ -335,21 +374,23 @@ async fn iniciar_tarefa(
         .await
         .map_err(|e| format!("fetch error: {e}"))?;
     if resp.status() == 404 {
-        return Err(crate::tf!(
+        return Err(Recusa::de(crate::tf!(
             "o bot {bot_name} não existe (mais) neste gateway",
             "the bot {bot_name} does not exist (anymore) on this gateway"
-        ));
+        )));
     }
     if resp.status() == 409 {
         let text = resp.text().await.unwrap_or_default();
         if text.contains("operacao-em-andamento") {
-            return Err(crate::t!(
-                "este envio já está em andamento",
-                "this send is already in progress"
-            )
-            .to_string());
+            return Err(Recusa::de(
+                crate::t!(
+                    "este envio já está em andamento",
+                    "this send is already in progress"
+                )
+                .to_string(),
+            ));
         }
-        return Err(format!("HTTP 409: {text}"));
+        return Err(Recusa::de(format!("HTTP 409: {text}")));
     }
     if resp.ok() {
         // Aceito: o próximo envio, mesmo com o texto igual, é outro.
@@ -358,16 +399,23 @@ async fn iniciar_tarefa(
     if !resp.ok() {
         let status = resp.status();
         let text = resp.text().await.unwrap_or_default();
-        return Err(motivo_da_recusa(status, &text));
+        let regras = super::regras_mudadas::ler(&text);
+        return Err(Recusa {
+            motivo: motivo_da_recusa(status, &text),
+            regras,
+        });
     }
-    let json: serde_json::Value = resp.json().await.map_err(|e| format!("json parse: {e}"))?;
+    let json: serde_json::Value = resp
+        .json()
+        .await
+        .map_err(|e| Recusa::de(format!("json parse: {e}")))?;
     if let Some(resposta) = json["resposta"].as_str() {
         return Ok(Comecou::Pronta(resposta.to_string()));
     }
     json["execucao_id"]
         .as_str()
         .map(|id| Comecou::Execucao(id.to_string()))
-        .ok_or_else(|| "resposta sem execucao_id".into())
+        .ok_or_else(|| Recusa::de("resposta sem execucao_id"))
 }
 
 /// O que mostrar quando o gateway recusa o envio: o `detail` do problem+json, ou a resposta crua.
@@ -612,6 +660,7 @@ pub fn ChatPanel() -> impl IntoView {
         .map(|c| c.bots)
         .unwrap_or_else(|| RwSignal::new(Vec::new()));
     let error_msg = RwSignal::new(None::<String>);
+    let regras_mudadas = RwSignal::new(None::<super::regras_mudadas::RegrasMudadas>);
     // Conversa guardada no gateway: uma por (Space, bot).
     let thread_id = RwSignal::new(None::<String>);
     let save_warning = RwSignal::new(false);
@@ -629,6 +678,8 @@ pub fn ChatPanel() -> impl IntoView {
     // Muda a cada edição e a cada troca de Temporária: resposta de antes da mudança não entra
     // na tela nem na thread.
     let geracao = RwSignal::new(0u64);
+    // Conversa `tela:<thread>` de onde a primeira mensagem da nova conversa parte (C10).
+    let herdar_de = RwSignal::new(None::<String>);
     // Modelo e raciocínio escolhidos no chat (F37.23, F37.24), por bot.
     let escolha = super::seletor_modelo::Escolha::nova();
     Effect::new(move |_| escolha.trocar_bot(selected_bot.get()));
@@ -651,6 +702,7 @@ pub fn ChatPanel() -> impl IntoView {
     Effect::new(move |_| {
         selected_bot.track();
         ultima_execucao.set(None);
+        herdar_de.set(None);
     });
     // F37.11: comandos com barra do usuário e do bot selecionado.
     let comandos_usuario = RwSignal::new(Vec::<super::comandos_contexto::ComandoUsuario>::new());
@@ -695,6 +747,7 @@ pub fn ChatPanel() -> impl IntoView {
         let agora = (selected_bot.get(), spaces.map(|s| s.active_id.get()));
         if antes.is_some_and(|a| a != agora) {
             error_msg.set(None);
+            regras_mudadas.set(None);
         }
         agora
     });
@@ -710,6 +763,7 @@ pub fn ChatPanel() -> impl IntoView {
         save_warning.set(false);
         ao_voltar.set(None);
         carregada.set(None);
+        herdar_de.set(None);
         carregando.set(bot.is_some());
         let Some(bot) = bot else { return };
         let era_temporaria = temporaria.get_untracked();
@@ -756,9 +810,10 @@ pub fn ChatPanel() -> impl IntoView {
                                 }
                             });
                             live.set(None);
-                            // Só mostra se a conversa continua em tela: mesmo bot e Space.
+                            // Só mostra se a conversa continua em tela: mesmo bot, Space e thread.
                             if selected_bot.get_untracked().as_deref() == Some(nome.as_str())
                                 && active_space() == espaco
+                                && thread_id.get_untracked().as_deref() == Some(id_run.as_str())
                             {
                                 messages.update(|m| {
                                     m.push(ChatMessage {
@@ -798,6 +853,7 @@ pub fn ChatPanel() -> impl IntoView {
         geracao.update(|g| *g += 1);
         live.set(None);
         error_msg.set(None);
+        herdar_de.set(None);
         temporaria.set(true);
         carregando.set(false);
         messages.set(Vec::new());
@@ -983,13 +1039,85 @@ pub fn ChatPanel() -> impl IntoView {
             .map(crate::comandos::filtrar)
             .unwrap_or_default()
     });
+    // Começa uma conversa nova; com `herdar`, a primeira mensagem leva o resumo da atual.
+    let comecar_nova = move |herdar: bool| {
+        if carregando.get_untracked() {
+            return;
+        }
+        if matches!(state.get_untracked(), ChatState::Loading) {
+            error_msg.set(Some(
+                crate::t!(
+                    "Espere a resposta terminar para começar outra conversa.",
+                    "Wait for the answer to finish before starting another conversation."
+                )
+                .to_string(),
+            ));
+            return;
+        }
+        let focar = || crate::nativo::pedir_abertura("nova-conversa", "foco");
+        let (Some(bot_name), Some(antiga)) =
+            (selected_bot.get_untracked(), thread_id.get_untracked())
+        else {
+            return focar();
+        };
+        if temporaria.get_untracked() || messages.with_untracked(Vec::is_empty) {
+            return focar();
+        }
+        let space = active_space();
+        let display = bots
+            .get_untracked()
+            .iter()
+            .find(|b| b.name == bot_name)
+            .map(|b| b.display_name.clone())
+            .unwrap_or_else(|| bot_name.clone());
+        // Nada é enviado enquanto a conversa nova não existe.
+        carregando.set(true);
+        let minha_geracao = geracao.get_untracked();
+        spawn_local(async move {
+            let nova = crate::chat_store::thread_nova_no_topo(&space, &bot_name, &display).await;
+            // Trocou de bot ou de Space no meio: a tela já é de outra conversa.
+            if geracao.get_untracked() != minha_geracao
+                || selected_bot.get_untracked().as_deref() != Some(bot_name.as_str())
+                || active_space() != space
+            {
+                return;
+            }
+            carregando.set(false);
+            match nova {
+                Ok(nova) => {
+                    geracao.update(|g| *g += 1);
+                    thread_id.set(Some(nova.id));
+                    messages.set(Vec::new());
+                    ao_voltar.set(None);
+                    ultima_execucao.set(None);
+                    error_msg.set(None);
+                    live.set(None);
+                    save_warning.set(false);
+                    herdar_de.set(herdar.then(|| format!("tela:{antiga}")));
+                }
+                Err(e) => error_msg.set(Some(e)),
+            }
+            focar();
+        });
+    };
+
+    if let Some(pediu_nova) = shared.map(|c| c.pediu_nova) {
+        Effect::new(move |_| {
+            if pediu_nova.get() && !carregando.get() {
+                pediu_nova.set(false);
+                comecar_nova(false);
+            }
+        });
+    }
+
     let executar = move |cmd: &crate::comandos::Comando| {
         use crate::comandos::Acao;
         input_text.set(String::new());
         sugestao.set(0);
         match cmd.acao {
             Acao::Tela(tab) => crate::nativo::pedir_abertura("tela", tab.chave()),
-            Acao::NovaConversa => crate::nativo::pedir_abertura("nova-conversa", ""),
+            Acao::NovaConversa => comecar_nova(false),
+            Acao::ContinuarEmNova => comecar_nova(true),
             Acao::Buscar => crate::nativo::pedir_abertura("paleta", ""),
             Acao::Atalhos => crate::nativo::pedir_abertura("atalhos", ""),
             Acao::Escrever => input_text.set(format!("/{} ", cmd.nome)),
@@ -1023,6 +1151,7 @@ pub fn ChatPanel() -> impl IntoView {
         };
         state.set(ChatState::Loading);
         error_msg.set(None);
+        regras_mudadas.set(None);
         let space = active_space();
         let display = bots
             .get_untracked()
@@ -1067,6 +1196,9 @@ pub fn ChatPanel() -> impl IntoView {
                 temporaria: temporario,
                 conversa: tid.as_deref().map(|t| (t, manter.is_some())),
                 anotar: matches!(alvo, Alvo::Nova) && !temporario,
+                a_partir_de: herdar_de
+                    .get_untracked()
+                    .filter(|_| matches!(alvo, Alvo::Nova)),
             };
             let comecou = iniciar_tarefa(
                 &bot_name,
@@ -1096,6 +1228,7 @@ pub fn ChatPanel() -> impl IntoView {
                     }
                 }
                 Ok(Comecou::Execucao(run_id)) => {
+                    herdar_de.set(None);
                     ultima_execucao.set(Some(run_id.clone()));
                     // F46.6: marca a execução em andamento, para religar o fluxo se o
                     // app fechar antes da resposta terminar.
@@ -1166,10 +1299,11 @@ pub fn ChatPanel() -> impl IntoView {
                         state.set(ChatState::Error(e));
                     }
                 }
-                Err(e) => {
+                Err(recusa) => {
                     if ainda_atual() {
-                        error_msg.set(Some(e.clone()));
-                        state.set(ChatState::Error(e));
+                        error_msg.set(Some(recusa.motivo.clone()));
+                        regras_mudadas.set(recusa.regras);
+                        state.set(ChatState::Error(recusa.motivo));
                     }
                 }
             }
@@ -1500,6 +1634,20 @@ pub fn ChatPanel() -> impl IntoView {
                             )}</span>
                         </div>
                     })}
+                    {move || herdar_de.get().map(|_| view! {
+                        <div class="chat2-aviso" role="status">
+                            <span>{crate::t!(
+                                "Conversa nova. O bot vai receber o resumo da anterior com a sua primeira mensagem.",
+                                "New conversation. The bot will get a summary of the previous one with your first message."
+                            )}</span>
+                            <button
+                                type="button"
+                                on:click=move |_| herdar_de.set(None)
+                            >
+                                {crate::t!("Começar sem o resumo", "Start without the summary")}
+                            </button>
+                        </div>
+                    })}
                     {move || {
                         let msgs = messages.get();
                         let (bot_display, robo) = selected_bot
@@ -1694,8 +1842,24 @@ pub fn ChatPanel() -> impl IntoView {
                         <div class="chat2-aviso" role="alert">
                             <i class="ph ph-warning-circle" aria-hidden="true"></i>
                             <span>{erro}</span>
+                            {move || regras_mudadas.get().map(|regras| view! {
+                                <super::regras_mudadas::BotaoAceitarRegras
+                                    regras=regras
+                                    aceitou=Callback::new(move |_| {
+                                        error_msg.set(None);
+                                        regras_mudadas.set(None);
+                                        state.set(ChatState::Active);
+                                    })
+                                    falhou=Callback::new(move |e: String| {
+                                        error_msg.set(Some(e));
+                                        // O que foi visto não vale mais: o próximo envio mostra de novo.
+                                        regras_mudadas.set(None);
+                                    })
+                                />
+                            })}
                             <button class="chat2-link" on:click=move |_| {
                                 error_msg.set(None);
+                                regras_mudadas.set(None);
                             }>{crate::t!("Fechar", "Close")}</button>
                         </div>
                     })}

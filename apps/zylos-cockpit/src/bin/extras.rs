@@ -14,12 +14,13 @@ use wasm_bindgen::JsCast;
 use zylos_cockpit::components::analytics_panel::AnalyticsPanel;
 use zylos_cockpit::components::telas_do_chat;
 use zylos_cockpit::components::{
-    provide_theme, provide_toast_store, AgentAvatarsGrid, AgentAwarenessPanel, ApisOpenApiPanel,
-    ChannelPanel, CollabPanel, EmployeeGovernancePanel, EvidenceLedgerPanel, FederationDashboard,
-    FileManager, FleetAuditorPanel, GoalsPanel, IntegrationsPanel, MemoriaBots, MemoryTimeline,
-    PersonalitiesPanel, PhoneRelayPanel, SecurityPanel, SentinelPanel, SkillEditorPanel,
-    SkillEvolutionPanel, SkinThemesPanel, SoarDashboard, SubagentStatusCards, SwarmDagPanel,
-    SwarmTopologyPanel, TaskTriagePanel, TasksDag, ThreadManager, ToastContainer, VoicePanel,
+    provide_theme, provide_toast_store, AgentAvatarsGrid, AgentAwarenessPanel, AgentsPanel,
+    ApisOpenApiPanel, ChannelPanel, CollabPanel, EmployeeGovernancePanel, EvidenceLedgerPanel,
+    FederationDashboard, FileManager, FleetAuditorPanel, GoalsPanel, IntegrationsPanel,
+    MemoriaBots, MemoryTimeline, PersonalitiesPanel, PhoneRelayPanel, SecurityPanel, SentinelPanel,
+    SkillEditorPanel, SkillEvolutionPanel, SkinThemesPanel, SoarDashboard, SubagentStatusCards,
+    SwarmDagPanel, SwarmTopologyPanel, TaskTriagePanel, TasksDag, ThreadManager, ToastContainer,
+    VoicePanel,
 };
 use zylos_cockpit::i18n::{provide_i18n, Locale};
 
@@ -91,12 +92,15 @@ fn panel_for(key: &str) -> AnyView {
         // Ajustes automáticos e limites de uso das preferências (F45.13, F16).
         "config-ajustes" => view! { <zylos_cockpit::components::ajustes_automaticos::AjustesAutomaticos /> }.into_any(),
         "config-recursos" => view! { <zylos_cockpit::components::recursos_desligados::RecursosDesligados /> }.into_any(),
+        "config-supervisao" => view! { <zylos_cockpit::components::supervisao_painel::SupervisaoHumana /> }.into_any(),
         // F87: a seção da extensão nas Preferências (fora do módulo principal pelo limite de 1 MB).
         "config-extensao" => view! { <zylos_cockpit::components::extensao_painel::ExtensaoDoNavegador /> }.into_any(),
         // F32.14: o login de um site que a pessoa dá a um bot.
         "config-logins" => view! { <zylos_cockpit::components::logins_painel::LoginsDosBots /> }.into_any(),
         "config-cotas" => view! { <zylos_cockpit::components::cotas_painel::PainelCotas /> }.into_any(),
         // F49.20: escolher a forma e a cor do robô de cada bot.
+        // Logs do desktop da aba Logs: fora do módulo principal pelo limite de 1 MB (lote 81).
+        "logs-do-app" => view! { <zylos_cockpit::components::logs_do_app::LogsDoApp /> }.into_any(),
         "config-robos" => view! { <zylos_cockpit::components::robos_painel::RobosDosBots /> }.into_any(),
         "config-mods" => view! { <zylos_cockpit::components::mods_painel::ConfigMods /> }.into_any(),
         // Busca na web e execução de código das preferências: fora do módulo principal pelo
@@ -104,8 +108,10 @@ fn panel_for(key: &str) -> AnyView {
         "config-busca" => view! { <zylos_cockpit::components::configuracao::ConfigBusca /> }.into_any(),
         "config-executores" => view! { <zylos_cockpit::components::configuracao::ConfigExecutores /> }.into_any(),
         // Preferências que só existem no programa instalado: fora do principal pelo limite de 1 MB.
+        "config-celular" => view! { <zylos_cockpit::components::phone_relay_panel::ChaveDoCelular /> }.into_any(),
         "config-desktop" => view! { <zylos_cockpit::components::preferencias::PreferenciasDoDesktop /> }.into_any(),
         // Fora do módulo principal pelo limite de 1 MB (lote 48).
+        "config-sobre" => view! { <zylos_cockpit::components::preferencias::Sobre /> }.into_any(),
         "config-ganchos" => view! { <zylos_cockpit::components::ganchos_painel::ConfigGanchos /> }.into_any(),
         // F85.6: prazos, publicações novas e processos parados.
         "tab-painel-dia" => view! {
@@ -116,6 +122,16 @@ fn panel_for(key: &str) -> AnyView {
         .into_any(),
         "config-gatilhos" => view! { <zylos_cockpit::components::gatilhos_painel::ConfigGatilhos /> }.into_any(),
         "config-desempenho" => view! { <zylos_cockpit::components::desempenho_painel::ConfigDesempenho /> }.into_any(),
+        // O passo "neste computador" do assistente inicial (lote 83).
+        "assistente-computador" => {
+            view! { <zylos_cockpit::components::assistente_inicial::NesteComputador /> }.into_any()
+        }
+        "tab-agents" => view! {
+            <div class="tab-panel tab-panel-agents">
+                <AgentsPanel />
+            </div>
+        }
+        .into_any(),
         "tab-tasks" => view! {
             <div class="tab-panel tab-panel-tasks">
                 <TasksDag />
@@ -158,6 +174,7 @@ fn panel_for(key: &str) -> AnyView {
         "tab-documentos" => view! {
             <div class="tab-panel tab-panel-documentos">
                 <zylos_cockpit::components::documentos_panel::PainelDocumentos />
+                <zylos_cockpit::components::gravador::GravadorDeTela />
             </div>
         }
         .into_any(),
@@ -332,6 +349,8 @@ fn panel_for(key: &str) -> AnyView {
         }
         "celular-controle" => view! {
         <div class="tab-panel tab-panel-celular">
+        <zylos_cockpit::components::pc_tela::PcTela />
+        <zylos_cockpit::components::pc_arquivos::PcArquivos />
         <zylos_cockpit::components::celular_controle::CelularControle />
         </div>
         }

@@ -32,6 +32,19 @@ pub struct ArquivoModelo {
     pub bytes: u64,
 }
 
+impl ArquivoModelo {
+    /// Um arquivo com o mesmo nome aqui e lá.
+    #[cfg(feature = "vozes")]
+    pub(crate) const fn igual(nome: &'static str, sha256: &'static str, bytes: u64) -> Self {
+        ArquivoModelo {
+            nome,
+            remoto: nome,
+            sha256,
+            bytes,
+        }
+    }
+}
+
 /// Um modelo de embeddings local.
 #[derive(Debug, Clone, Copy)]
 pub struct Especificacao {
@@ -379,7 +392,10 @@ fn carregar_plano(caminho: &Path) -> Result<(Plano, Vec<Entrada>), String> {
         .collect();
     let plano = modelo
         .into_optimized()
-        .and_then(|m| m.into_runnable())
+        .and_then(|mut m| {
+            crate::nucleos_tract::alinhar_softmax(&mut m)?;
+            m.into_runnable()
+        })
         .map_err(|x| format!("modelo ONNX: {x}"))?;
     Ok((plano, entradas))
 }

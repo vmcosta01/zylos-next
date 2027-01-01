@@ -3,15 +3,14 @@
 //! erro ou aviso, nunca silêncio.
 
 use std::fmt::Display;
-use std::io::Read;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
-use flate2::read::DeflateDecoder;
 use pdf_extract::{output_doc_page, Document, Object, PlainTextOutput};
 use tokio::sync::Semaphore;
 use url::Url;
+use zylos_pdf::bomba::{achar, Medida};
 
 /// Páginas de PDF por leitura.
 pub const MAX_PAGINAS: usize = 100;
@@ -19,13 +18,6 @@ pub const MAX_BYTES: usize = 25 * 1024 * 1024;
 const TEMPO_LIMITE: Duration = Duration::from_secs(40);
 /// Soma do que os blocos comprimidos de um PDF podem virar.
 const TETO_EXPANDIDO: u64 = 200 * 1024 * 1024;
-/// O máximo que um byte comprimido vira (Flate).
-const PIOR_EXPANSAO: u64 = 1032;
-/// Camadas de compressão medidas num bloco; mais que isto não é documento.
-const MAX_CAMADAS: usize = 8;
-/// Soma dos blocos cifrados que a biblioteca expande ao abrir, ainda comprimidos.
-const TETO_CIFRADO: usize = 2 * 1024 * 1024;
-const BOMBA: &str = "PDF com conteúdo comprimido grande demais (possível arquivo-bomba)";
 /// Leituras ao mesmo tempo. A licença vai com a tarefa: uma presa segura a sua vaga.
 static VAGAS: LazyLock<Arc<Semaphore>> = LazyLock::new(|| Arc::new(Semaphore::new(2)));
 
@@ -42,10 +34,6 @@ impl Formato {
             Formato::Docx => "DOCX",
         }
     }
-}
-
-fn achar(onde: &[u8], o_que: &[u8]) -> Option<usize> {
-    onde.windows(o_que.len()).position(|j| j == o_que)
 }
 
 /// Pelos bytes, porque o tipo declarado e o endereço mentem.
@@ -133,8 +121,7 @@ fn ler_docx(corpo: &[u8]) -> Result<Lido, String> {
 }
 
 fn ler_pdf(corpo: &[u8], primeira: usize, prazo: Instant) -> Result<Lido, String> {
-    let mut expandido = 0;
-    conferir_blocos(corpo, &mut expandido)?;
+    Medida::nova(TETO_EXPANDIDO).conferir(corpo)?;
     let mut doc = sem_panico(|| Document::load_mem(corpo))
         .map_err(|e| format!("não consegui abrir o PDF: {e}"))?;
     if doc.is_encrypted() && sem_panico(|| doc.decrypt("")).is_err() {
@@ -143,7 +130,7 @@ fn ler_pdf(corpo: &[u8], primeira: usize, prazo: Instant) -> Result<Lido, String
     // As imagens não foram medidas: sem conteúdo, ninguém as expande por engano, nem quando
     // uma página diz que a "imagem" é o texto dela. O resto é medido de novo, agora pelo
     // dicionário de verdade: antes de abrir, um bloco podia estar cifrado ou disfarçado.
-    let mut expandido = 0;
+    let mut medida = Medida::nova(TETO_EXPANDIDO);
     for objeto in doc.objects.values_mut() {
         if let Object::Stream(s) = objeto {
             if eh_imagem(&s.dict) {
@@ -152,7 +139,7 @@ fn ler_pdf(corpo: &[u8], primeira: usize, prazo: Instant) -> Result<Lido, String
                 let incomum = filtros
                     .iter()
                     .any(|f| matches!(*f, b"ASCII85Decode" | b"LZWDecode"));
-                medir(&s.content, incomum, &mut expandido)?;
+                medida.medir(&s.content, incomum)?;
             }
         }
     }
@@ -274,163 +261,11 @@ fn titulo(doc: &Document) -> String {
         .unwrap_or_default()
 }
 
-/// Mede os blocos `stream` antes de a biblioteca abrir o arquivo: ela expande sem limite.
-fn conferir_blocos(corpo: &[u8], expandido: &mut u64) -> Result<(), String> {
-    let cifrado = achar(&nomes_claros(corpo), b"/Encrypt").is_some();
-    let mut cifrados = 0;
-    let mut pos = 0;
-    while let Some(achado) = achar(&corpo[pos..], b"stream") {
-        let palavra = pos + achado;
-        pos = palavra + b"stream".len();
-        if corpo[..palavra].ends_with(b"end") {
-            continue;
-        }
-        let dados = &corpo[pos..];
-        // Espaços e uma quebra de linha só, como a biblioteca: um byte a mais desalinha a medida.
-        let espacos = dados.iter().take_while(|b| matches!(b, b' ' | b'\t'));
-        let dados = &dados[espacos.count()..];
-        let quebras: [&[u8]; 3] = [b"\r\n", b"\n", b"\r"];
-        let dados = quebras
-            .iter()
-            .find_map(|q| dados.strip_prefix(*q))
-            .unwrap_or(dados);
-        let dicionario = nomes_claros(dicionario_antes(corpo, palavra));
-        if cifrado && achar(&dicionario, b"/ObjStm").is_some() {
-            // Cifrado, não se deixa medir, e a biblioteca o abre junto com o arquivo.
-            cifrados += tamanho_do_bloco(&dicionario, dados);
-            if cifrados > TETO_CIFRADO {
-                return Err(BOMBA.into());
-            }
-        }
-        // O tamanho declarado pode mentir, e a biblioteca pode acreditar nele: mede até onde
-        // o próprio bloco comprimido acaba, não até o `endstream`.
-        if !parece_imagem(&dicionario) {
-            medir(dados, filtro_incomum(&dicionario), expandido)?;
-        }
-    }
-    Ok(())
-}
-
-/// Troca o `#XX` dos nomes pela letra: `/Obj#53tm` vale `/ObjStm`.
-fn nomes_claros(bytes: &[u8]) -> Vec<u8> {
-    let hexa = |b: Option<&u8>| b.and_then(|b| char::from(*b).to_digit(16));
-    let mut claros = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        match (bytes[i], hexa(bytes.get(i + 1)), hexa(bytes.get(i + 2))) {
-            (b'#', Some(a), Some(b)) => {
-                claros.push((a * 16 + b) as u8);
-                i += 3;
-            }
-            (b, ..) => {
-                claros.push(b);
-                i += 1;
-            }
-        }
-    }
-    claros
-}
-
-/// O maior entre o `/Length` declarado e o `endstream`; com o `/Length` noutro objeto, o resto
-/// do arquivo.
-fn tamanho_do_bloco(dicionario: &[u8], dados: &[u8]) -> usize {
-    let ate_o_fim = achar(dados, b"endstream").unwrap_or(dados.len());
-    let texto = String::from_utf8_lossy(dicionario);
-    let declarado = texto.split("/Length").skip(1).filter_map(|resto| {
-        let mut partes = resto.split(|c: char| !c.is_ascii_alphanumeric());
-        let mut partes = partes.by_ref().filter(|p| !p.is_empty());
-        let n = partes.next()?.parse::<usize>().ok()?;
-        let referencia = partes.nth(1) == Some("R");
-        Some(if referencia { dados.len() } else { n })
-    });
-    declarado.max().unwrap_or(0).max(ate_o_fim).min(dados.len())
-}
-
-/// O dicionário logo antes do bloco, até 600 bytes.
-fn dicionario_antes(corpo: &[u8], palavra: usize) -> &[u8] {
-    let antes = &corpo[palavra.saturating_sub(600)..palavra];
-    match antes.windows(4).rposition(|j| j == b" obj") {
-        Some(i) => &antes[i..],
-        None => antes,
-    }
-}
-
-/// Imagem não conta: uma figura grande e lisa cabe em pouco e vira muito, e a leitura de texto
-/// não a abre. O que a biblioteca expande ao abrir (`ObjStm`, `XRef`) conta sempre; com texto
-/// ou comentário no dicionário, que podem esconder outro começo de objeto, também.
-fn parece_imagem(dicionario: &[u8]) -> bool {
-    let tem = |nome: &[u8]| achar(dicionario, nome).is_some();
-    tem(b" obj")
-        && tem(b"/Image")
-        && tem(b"/Width")
-        && !tem(b"/ObjStm")
-        && !tem(b"/XRef")
-        && !tem(b"(")
-        && !tem(b")")
-        && !tem(b"%")
-}
-
 fn eh_imagem(d: &pdf_extract::Dictionary) -> bool {
     d.get(b"Subtype")
         .and_then(Object::as_name)
         .is_ok_and(|n| n == b"Image")
         || d.has(b"Width")
-}
-
-/// Um filtro que não sei medir?
-fn filtro_incomum(dicionario: &[u8]) -> bool {
-    let filtros: [&[u8]; 5] = [b"/ASCII85", b"/A85", b"/ASCIIHex", b"/AHx", b"/LZW"];
-    filtros
-        .into_iter()
-        .any(|nome| achar(dicionario, nome).is_some())
-}
-
-/// Soma em `expandido` quanto o bloco vira, camada por camada de Flate, sem guardar nada.
-fn medir(dados: &[u8], incomum: bool, expandido: &mut u64) -> Result<(), String> {
-    let mut somar = |n: u64| {
-        *expandido += n;
-        if *expandido > TETO_EXPANDIDO {
-            return Err(BOMBA.to_string());
-        }
-        Ok(())
-    };
-    if incomum {
-        let fim = achar(dados, b"endstream").unwrap_or(dados.len());
-        return somar(fim as u64 * PIOR_EXPANSAO);
-    }
-    for camadas in 1..=MAX_CAMADAS {
-        let mut fluxo: Box<dyn Read> = Box::new(dados);
-        for _ in 0..camadas {
-            fluxo = Box::new(Camada::nova(fluxo));
-        }
-        let mut pedaco = [0u8; 32 * 1024];
-        let mut saiu = false;
-        while let Ok(n @ 1..) = fluxo.read(&mut pedaco) {
-            saiu = true;
-            somar(n as u64)?;
-        }
-        if !saiu {
-            return Ok(());
-        }
-    }
-    Err(BOMBA.into())
-}
-
-/// Uma camada de Flate do jeito da biblioteca: ela não exige o cabeçalho zlib (dois bytes) e
-/// aproveita o que saiu antes de um defeito.
-struct Camada<'a>(DeflateDecoder<Box<dyn Read + 'a>>);
-
-impl<'a> Camada<'a> {
-    fn nova(mut dentro: Box<dyn Read + 'a>) -> Self {
-        let _ = dentro.read_exact(&mut [0u8; 2]);
-        Camada(DeflateDecoder::new(dentro))
-    }
-}
-
-impl Read for Camada<'_> {
-    fn read(&mut self, saida: &mut [u8]) -> std::io::Result<usize> {
-        Ok(self.0.read(saida).unwrap_or(0))
-    }
 }
 
 #[cfg(test)]
@@ -635,23 +470,6 @@ pub(crate) mod testes {
         doc.save_to(&mut p).unwrap();
         let e = ler(p, Formato::Pdf, 1).await.unwrap_err();
         assert!(e.contains("grande demais"), "{e}");
-    }
-
-    #[test]
-    fn bloco_cifrado_que_abre_junto_tem_limite() {
-        let cifrado = |dicionario: &str, tamanho: usize| {
-            let mut p = com_bloco(dicionario, &vec![b'x'; tamanho]);
-            p.extend_from_slice(b"trailer << /Encryp#74 9 0 R >>");
-            conferir_blocos(&p, &mut 0)
-        };
-        assert!(cifrado("/Type /ObjStm /Length 1000", 1000).is_ok());
-        assert!(cifrado("/Type /ObjStm /Length 5", TETO_CIFRADO + 1).is_err());
-        assert!(cifrado("/Length 5", TETO_CIFRADO + 1).is_ok());
-
-        let conta = |d: &str| tamanho_do_bloco(d.as_bytes(), b"abendstreamcdefghij");
-        assert_eq!(conta("<</Length 9>>"), 9);
-        assert_eq!(conta("<</Length 1>>"), 2);
-        assert_eq!(conta("<</Length 7 0 R>>"), 19);
     }
 
     #[test]

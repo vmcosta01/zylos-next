@@ -271,3 +271,54 @@ fn sed_olha_so_o_script() {
         assert!(somente_leitura(c).is_none(), "{c}");
     }
 }
+
+#[test]
+fn senha_disfarcada_nao_e_leitura_livre() {
+    for c in [
+        "cat ~/.ss''h/config",
+        "cat .e\"nv\"",
+        "cat .e*",
+        "cat {.env,x}",
+        "ls /home/u/.ssh",
+        "head -c 9 .e?v",
+        "grep -R senha .",
+        "grep -rR senha .",
+        "grep --dereference-recursive x .",
+        "rg -L senha",
+        "rg --follow senha",
+        "ag -f senha",
+        "find -L . -name x",
+        "find . -follow",
+        "tree -l",
+        "du -L .",
+        "ls -RL .",
+        "ls -R -L .",
+    ] {
+        assert!(somente_leitura(c).is_none(), "{c}");
+    }
+    for c in [
+        "grep -L x a.txt",
+        "grep -rn x src",
+        "rg -l x src",
+        "rg '[a-z]+' src",
+        "ls -L a",
+        "ls *.rs",
+        "du -sh .",
+        "tree -L 2",
+        "find . -name '*.rs'",
+    ] {
+        assert!(somente_leitura(c).is_some(), "{c}");
+    }
+    for c in [
+        "C:\\Users\\u\\.ssh",
+        ".env::$DATA",
+        ".env. ",
+        "a/.aws/x",
+        "chave.pem",
+    ] {
+        assert!(caminho_sensivel(c), "{c}");
+    }
+    assert!(!caminho_sensivel("src/ambiente.rs"));
+    let l = somente_leitura("grep --file=a.txt x b.txt").unwrap();
+    assert_eq!(l.palavras, ["--file=a.txt", "a.txt", "x", "b.txt"]);
+}

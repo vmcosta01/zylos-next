@@ -100,6 +100,7 @@ pub async fn agora_confiavel(
 }
 
 /// Grava uma marca específica no banco (útil para testes e importação de backup).
+#[cfg(test)]
 pub async fn gravar_marca(pool: &SqlitePool, t: DateTime<Utc>) -> Result<(), crate::ApprovalError> {
     sqlx::query(CRIAR_TABELA)
         .execute(pool)

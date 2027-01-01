@@ -912,14 +912,17 @@ pub async fn mover_dados(app: AppHandle, destino: String) -> Result<(), String> 
 }
 
 /// Regras do controle do computador (19.G3). Ligar ou desligar reinicia o gateway embutido
-/// (as ferramentas `computador.*` aparecem ou somem); os apps e os títulos valem na hora.
+/// (as ferramentas `computador.*` aparecem ou somem), e mudar o prazo das imagens também; os
+/// apps e os títulos valem na hora.
 #[tauri::command]
 pub fn definir_controle_computador(
     controle: crate::computador::regras::ControleComputador,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
     let mut cfg = state.config();
-    let mudou_ligado = cfg.controle_computador.ligado != controle.ligado;
+    let reiniciar = cfg.controle_computador.ligado != controle.ligado
+        || cfg.controle_computador.guardar_imagens_dias != controle.guardar_imagens_dias
+        || cfg.controle_computador.imagens_escolhidas != controle.imagens_escolhidas;
     let mut controle = controle;
     controle.apps_por_bot.retain(|bot, apps| {
         apps.retain(|a| !a.trim().is_empty());
@@ -959,7 +962,7 @@ pub fn definir_controle_computador(
         ));
     }
     cfg.controle_computador = controle;
-    if mudou_ligado {
+    if reiniciar {
         aplicar_ao_gateway(&state, cfg)
     } else {
         state

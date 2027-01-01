@@ -23,7 +23,7 @@ O link tem a forma `/sala/<id>#convite=<token>`.
 O token fica depois do `#`. O navegador não manda esse token ao servidor.
 
 Dê seu nome. Libere câmera e microfone quando o navegador pedir.
-A permissão de câmera e microfone só vale na rota da sala.
+A câmera só pode ser pedida na rota da sala. O microfone também pode ser pedido no chat, para o ditado.
 Em outras páginas do zylos, a permissão fica desligada.
 
 Se aparecer a sala de espera, espere o dono aprovar.
@@ -75,17 +75,18 @@ O código não oferece um comando de terminal para criar sala, convite ou agenda
 | `ZYLOS_TURN_TLS_CERT` | Certificado PEM do domínio. |
 | `ZYLOS_TURN_TLS_CHAVE` | Chave PEM do domínio. |
 | `ZYLOS_TURN_TLS_PORTA` | Porta do TURN por TLS. Padrão 443. |
-| `ZYLOS_TRANSCRICAO_URL` | Endereço do provedor de transcrição. |
+| `ZYLOS_TRANSCRICAO_URL` | Endereço do provedor de transcrição. Sem ela, a fala é transcrita no próprio PC, depois de `zylos fala baixar`. |
 | `ZYLOS_TRANSCRICAO_MODELO` | Modelo de transcrição. |
 | `ZYLOS_TRANSCRICAO_IDIOMA` | Idioma da transcrição. |
 | `ZYLOS_TRANSCRICAO_CHAVE` | Chave do provedor de transcrição. |
 | `ZYLOS_SALA_ATA_BOT` | Bot que escreve a ata. |
 | `ZYLOS_SALA_AGENTE_BOT` | Bot que responde por voz. |
 | `ZYLOS_SALA_AGENTE_NOME` | Nome pelo qual o agente é chamado. Padrão `zylos`. |
-| `ZYLOS_FALA_URL` | Endereço da API de voz. |
+| `ZYLOS_FALA_URL` | Endereço da API de voz. Sem ele, fala a voz escolhida para o bot nas Preferências (F49.21), se baixada ali ou com `zylos voz baixar`; se não, outra que já esteja baixada. O painel só usa este endereço se for desta máquina. |
 | `ZYLOS_FALA_MODELO` | Modelo de voz. Padrão `tts-1`. |
-| `ZYLOS_FALA_VOZ` | Voz usada. Padrão `alloy`. |
+| `ZYLOS_FALA_VOZ` | Voz pedida a `ZYLOS_FALA_URL`, a mesma para todos os bots. Padrão `alloy`. |
 | `ZYLOS_FALA_CHAVE` | Chave da API de voz. |
+| `ZYLOS_ESPEAK` | Programa `espeak-ng` que dá a pronúncia às vozes Faber, Grace e Thiago. Padrão: o instalado no Windows ou o do PATH. |
 | `ZYLOS_SALA_CONTROLE` | Com `1`, liga o controle remoto. |
 | `ZYLOS_SALA_GUARDA_DIAS` | Prazo de guarda em dias, de 1 a 3650. |
 | `ZYLOS_SALA_PRECO_BANDA_GB` | Preço por GB de banda. |
@@ -105,6 +106,16 @@ O código não oferece um comando de terminal para criar sala, convite ou agenda
 | O agente não ouve | O dono não ligou o agente | O dono liga pela tela da sala |
 | A ata não aparece | O dono não pediu a ata | O dono pede com `{"tipo":"gerar_ata"}` |
 | O controle remoto não funciona | `ZYLOS_SALA_CONTROLE` não está `1` | Defina `ZYLOS_SALA_CONTROLE=1` |
+
+### Transcrição no próprio PC
+
+O motor de fala é `crates/zylos-fala`, sobre a cópia do reconhecedor em `crates/tinyasr`. A sala, o ditado do chat e os rascunhos usam o mesmo modelo.
+
+1. Rode `zylos-cli fala baixar` uma vez. São 34 MB, conferidos pelo SHA-256.
+2. Rode `zylos-cli fala estado` para ver se o modelo está pronto e em que pasta.
+3. Trecho em que o motor teve dúvida e todo valor em dinheiro saem com `«?revisar»`: confira no áudio.
+
+Itens da F97: 97.1 (motor de fala, que baixa e confere o modelo e marca o que precisa de revisão), 97.2 (rascunho rápido em `zylos-cli audiencia --rascunho` e `zylos-cli ensinar roteiro --rascunho`; a versão final continua sendo a do whisper), 97.3 (sala de reunião sem serviço de fora quando `ZYLOS_TRANSCRICAO_URL` não está definida) e 97.4 (ditado no chat).
 
 ## 4. Nível Sênior: decisões, limites e riscos
 Convites têm 256 bits. Só o sha256 do token fica guardado.
@@ -144,7 +155,7 @@ Um membro poderia forjar quadros em nome de outro.
 Contra troca do pacote de chaves, todos comparam o `codigo_de_seguranca` em voz alta.
 
 O controle remoto é desligado por padrão.
-Ele precisa de `ZYLOS_SALA_CONTROLE=1` e do gateway com `--features input-injection`.
+Ele precisa de `ZYLOS_SALA_CONTROLE=1` e do gateway com a feature `input-injection`, que vem ligada.
 O dono aprova por até 30 minutos. O padrão é 5 minutos.
 Mexer no mouse devolve o controle ao dono na hora.
 
@@ -160,7 +171,7 @@ Também entram transcrição por minuto, GPU por hora, gravação por GB por mê
 ## 5. Itens cobertos
 | Item | O que entrega | Onde está no código |
 |---|---|---|
-| 49.1 | Câmera e microfone só na rota da sala | `apps/zylos-gateway/src/security_headers.rs`, `crates/zylos-live-comm/src/security.rs` |
+| 49.1 | Câmera só na rota da sala; microfone nela e na página do cockpit, para o ditado (97.4) | `apps/zylos-gateway/src/security_headers.rs`, `crates/zylos-live-comm/src/security.rs` |
 | 49.3 | Convites fortes e DTLS-SRTP obrigatório | `crates/zylos-live-comm/src/sala.rs` |
 | 49.4 | Sinalização, página da sala, sala de espera e aprovação do dono | `crates/zylos-live-comm/src/salas.rs`, `apps/zylos-gateway/src/sala_api.rs`, `apps/zylos-cockpit/src/components/sala.rs` |
 | 49.5 | Consentimento para gravar, com registro de quem aceitou | `crates/zylos-live-comm/src/salas.rs`, `apps/zylos-cockpit/src/components/sala.rs` |
@@ -178,9 +189,10 @@ Também entram transcrição por minuto, GPU por hora, gravação por GB por mê
 | 49.18 | Sala cifrada de ponta a ponta: o servidor repassa sem conseguir ver nem ouvir | `crates/zylos-sala-cripto/src/sframe.rs`, `crates/zylos-sala-cripto/src/grupo.rs`, `apps/zylos-gateway/src/sala_api.rs`, `apps/zylos-cockpit/src/components/sala_cifra.rs` |
 | 49.19 | Rosto do agente, com a boca no ritmo da voz | `apps/zylos-cockpit/src/components/sala_rosto.rs`, `apps/zylos-cockpit/src/components/sala.rs` |
 | 49.20 | Um robô para cada bot, com forma e cor que se troca | `crates/zylos-contrato/src/robo.rs`, `apps/zylos-gateway/src/robos.rs`, `apps/zylos-cockpit/src/components/robo.rs`, `apps/zylos-cockpit/src/components/robos_painel.rs` |
+| 49.21 | Uma voz para cada bot, com amostra e download na tela | `crates/zylos-contrato/src/voz.rs`, `crates/zylos-rag/src/voz/locutor.rs`, `apps/zylos-gateway/src/vozes.rs`, `apps/zylos-gateway/src/voz_api.rs`, `apps/zylos-cockpit/src/components/voz_do_bot.rs` |
 | 61.14 | Link de visitante: mostrar uma execução a alguém sem conta, só leitura, que expira | `apps/zylos-gateway/src/execucoes_api.rs` |
 | 78.10 | Laboratório de internet ruim: sala de reunião e celular testados em redes simuladas | `crates/zylos-live-comm/src/salas.rs`, `apps/zylos-cockpit/src/components/sala.rs`, `tests/zylos-rede-ruim` |
 
 Itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real.
-Os itens 🟡 são 49.6, 49.7, 49.8, 49.9, 49.10, 49.11, 49.12, 49.13, 49.14, 49.15, 49.16, 49.18, 49.19 e 49.20.
+Os itens 🟡 são 49.6, 49.7, 49.8, 49.9, 49.10, 49.11, 49.12, 49.13, 49.14, 49.15, 49.16, 49.18, 49.19, 49.20 e 49.21.
 Os itens ✅ são 49.1, 49.3, 49.4, 49.5, 61.14 e 78.10.

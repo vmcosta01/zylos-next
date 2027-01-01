@@ -339,7 +339,10 @@ pub fn AssistenteInicial(ao_terminar: Callback<Option<(String, String)>>) -> imp
                 </button>
             }
             .into_any(),
-            Passo::Desktop => view! { <NesteComputador /> }.into_any(),
+            // No módulo extras, pelo limite de 1 MB do principal.
+            Passo::Desktop => {
+                view! { <super::extra_host::ExtraPorChave chave="assistente-computador" /> }.into_any()
+            }
             Passo::PrimeiraPergunta => {
                 let exemplo = pergunta_exemplo(&persona.get_untracked());
                 view! {
@@ -541,7 +544,7 @@ struct PrefNotificacoes {
 
 /// Só no desktop: iniciar com o sistema, notificações e importar o que já existe na máquina.
 #[component]
-fn NesteComputador() -> impl IntoView {
+pub fn NesteComputador() -> impl IntoView {
     let inicio = RwSignal::new(false);
     let notif = RwSignal::new(true);
     let achado = RwSignal::new(None::<Encontrado>);
@@ -643,6 +646,8 @@ fn NesteComputador() -> impl IntoView {
     };
 
     view! {
+        // Montado pelo módulo extras: a coluna do assistente não alcança estes itens.
+        <div style="display:flex;flex-direction:column;gap:10px">
         <label style="display:flex;gap:8px;align-items:center">
             <input type="checkbox" data-teste="inicio" prop:checked=move || inicio.get() on:change=trocar_inicio />
             {configuracao::rotulo_inicio()}
@@ -662,6 +667,7 @@ fn NesteComputador() -> impl IntoView {
             </div>
         })}
         {move || msg.get().map(|(ok, t)| view! { <p role="status" style=if ok { "color:var(--ok)" } else { "color:var(--err)" }>{t}</p> })}
+        </div>
     }
 }
 

@@ -4,8 +4,10 @@
 
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
-use zylos_agente::{Decisao, EstadoExecucao, PedidoExecucao};
-use zylos_exemplos::{agente, limites, modelo_real, ultimo_resultado, CerebroRoteiro, Volta};
+use zylos_agente::{EstadoExecucao, PedidoExecucao};
+use zylos_exemplos::{
+    agente, aprovar_ate_o_fim, limites, modelo_real, ultimo_resultado, CerebroRoteiro, Volta,
+};
 use zylos_ferramentas::Registro;
 use zylos_pensar::bots::SecaoAprovacao;
 
@@ -47,24 +49,8 @@ async fn main() {
         "erro: {:?}",
         e.erro
     );
-    for c in &e.pendentes {
-        println!("pedido de aprovação: {} {}", c.nome, c.argumentos);
-    }
-
     // A pessoa aprova (no gateway isso vem do cockpit, da CLI, do Telegram...).
-    agente
-        .retomar(
-            &mut e,
-            Decisao {
-                aprovar: true,
-                motivo: Some("conferido".into()),
-                quem: Some("ana".into()),
-                resposta: None,
-                valor_usd: None,
-                pedido: None,
-            },
-            CancellationToken::new(),
-        )
+    aprovar_ate_o_fim(&agente, &mut e, "ana")
         .await
         .expect("estava aguardando");
 

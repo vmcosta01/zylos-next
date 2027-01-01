@@ -250,3 +250,20 @@ A linha boa não espera a duvidosa, e o arquivo não muda até o sim. Uma linha 
 | Item | O que entrega | Onde está no código |
 | --- | --- | --- |
 | F39.7 | Portão de aceitação das memórias propostas sozinhas | `crates/zylos-evolucao/src/aceitacao.rs`, `crates/zylos-evolucao/src/evolucao.rs` |
+
+## Complemento de 2027-01-01: fato que muda (99.1 a 99.3)
+
+### Como funciona
+
+- Frase quase igual à guardada só conta como repetição quando não diz nada novo. "Mora em Colatina" não repete "mora em Vitória".
+- Ao guardar um fato, `memoria.lembrar` mostra até três lembranças parecidas (99.2). Se o fato mudou, o bot chama de novo com `substitui`: fica uma só, com a antiga no histórico.
+- Na dúvida, o bot pergunta à pessoa qual vale.
+
+### Limites
+
+- O aviso é feito por palavras em comum. Fato dito com palavras todas diferentes não é percebido.
+- Quem decide a troca é o modelo. A nota com modelo de verdade ainda não foi medida.
+
+### Medir
+
+`cargo run -p zylos-exemplos --example memoria_mudancas` roda os 60 casos de `evals/memoria-mudancas/casos.jsonl`. Sem `ZYLOS_BOT`, usa um roteiro fixo, que só prova o caminho.

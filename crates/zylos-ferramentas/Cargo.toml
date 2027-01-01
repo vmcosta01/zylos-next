@@ -30,6 +30,7 @@ zylos-grafo-codigo = { workspace = true }
 zylos-planilha = { workspace = true }
 zylos-gravacao = { workspace = true }
 zylos-assinatura = { workspace = true }
+zylos-juridico = { workspace = true }
 serde = { workspace = true }
 tempfile = { workspace = true }
 serde_json = { workspace = true }
@@ -55,6 +56,7 @@ dom_smoothie = "0.12"
 dom_query = "0.22"
 # F69.2: ler PDF e DOCX da web, em Rust puro.
 pdf-extract = "0.12"
+zylos-pdf = { workspace = true }
 flate2 = "1"
 zylos-word = { workspace = true }
 htmd = "0.6"
@@ -69,6 +71,8 @@ zylos-vlm-ocr = { path = "../zylos-vlm-ocr" }
 zylos-sandbox = { workspace = true, optional = true }
 zylos-risco-comando = { workspace = true, optional = true }
 png = { version = "0.18", optional = true }
+# Acha as fontes do computador para o Word virar PDF com a letra certa (F94.2).
+fontdb = { version = "0.24", optional = true }
 zylos-memory-system = { workspace = true, optional = true }
 zylos-rag = { workspace = true, optional = true }
 zylos-tokens = { workspace = true, optional = true }
@@ -93,7 +97,7 @@ windows-sys = { version = "0.59", features = [
 
 [features]
 # codigo.executar (Docker, Podman, WASM, WSL), codigo.executar_wasm. Puxa o zylos-sandbox.
-codigo = ["dep:zylos-sandbox", "dep:zylos-risco-comando", "dep:png"]
+codigo = ["dep:zylos-sandbox", "dep:zylos-risco-comando", "dep:png", "dep:fontdb"]
 memoria = ["dep:zylos-memory-system", "dep:zylos-rag", "dep:zylos-tokens"]
 navegador = ["dep:zylos-browser", "dep:zylos-extensao-nucleo"]
 # mobile.*: lê o texto da captura quando o alvo não está na árvore (modelos em ZYLOS_OCR_MODELOS).

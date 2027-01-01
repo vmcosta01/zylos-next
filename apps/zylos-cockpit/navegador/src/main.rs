@@ -9,6 +9,9 @@
 //! Com `--inventario <arquivo.md>` também escreve o inventário das abas (F23.1): as rotas que
 //! cada aba chamou de verdade, com o status.
 //!
+//! Com `--ligar [--pasta DIR]` não testa nada: deixa o zylos isolado no ar, com um modelo de
+//! mentira que segue um roteiro, para alguém usar e tentar quebrar (skill `conferir-pronto`).
+//!
 //! Variáveis (todas opcionais):
 //! - `ZYLOS_NAV_DIST`: pasta do cockpit compilado (padrão `apps/zylos-cockpit/dist`);
 //! - `ZYLOS_NAV_GATEWAY`: binário do gateway (padrão `target/debug/zylos-gateway`);
@@ -20,6 +23,7 @@
 #![forbid(unsafe_code)]
 
 mod daltonismo;
+mod ligar;
 mod relatorio;
 mod servidores;
 mod webdriver;
@@ -58,7 +62,6 @@ async fn main() -> Result<()> {
     let dist = raiz.join(var("ZYLOS_NAV_DIST", "apps/zylos-cockpit/dist"));
     let gateway = raiz.join(var("ZYLOS_NAV_GATEWAY", "target/debug/zylos-gateway"));
     let saida = raiz.join(var("ZYLOS_NAV_SAIDA", "target/navegador"));
-    std::fs::create_dir_all(&saida)?;
     if !dist.join("index.html").exists() {
         bail!(
             "não achei {}/index.html: rode `trunk build` em apps/zylos-cockpit",
@@ -66,6 +69,17 @@ async fn main() -> Result<()> {
         );
     }
 
+    if args.iter().any(|a| a == "--ligar") {
+        let pasta = match args.iter().position(|a| a == "--pasta") {
+            Some(i) => Some(PathBuf::from(
+                args.get(i + 1).context("falta a pasta depois de --pasta")?,
+            )),
+            None => None,
+        };
+        return ligar::ligar(&gateway, &dist, pasta).await;
+    }
+
+    std::fs::create_dir_all(&saida)?;
     let gw = servidores::Gateway::subir(&gateway, &saida).await?;
     let site = servidores::subir_site(&dist, &gw.url).await?;
     let driver = servidores::Chromedriver::subir(&var("CHROMEDRIVER", "chromedriver")).await?;
@@ -368,7 +382,13 @@ const TEMPO_PARADO: Duration = Duration::from_secs(12);
 /// não dentro da janela parada depende só de quanto tempo levou a volta pelas abas.
 /// `POST /api/v1/presenca` é o sinal de presença do app inteiro (F56.10, `presenca::ligar`):
 /// sai quando a aba ganha ou perde o foco e a cada 30 s, em qualquer tela.
-const GLOBAIS: &[&str] = &["GET /api/v1/bots", "POST /api/v1/presenca"];
+/// `GET /api/v1/hermes/desktop/relay/tela` é o aviso de que um celular está com a tela deste PC
+/// (F95, `aviso_tela_celular`): a cada 3 s, em qualquer tela, para ninguém ver o PC sem aviso.
+const GLOBAIS: &[&str] = &[
+    "GET /api/v1/bots",
+    "POST /api/v1/presenca",
+    "GET /api/v1/hermes/desktop/relay/tela",
+];
 
 /// Depois de passar por todas as abas, volta ao Chat e fica parado: só podem aparecer as
 /// rotas que o próprio Chat consulta. Outra rota é um painel fechado que continuou
@@ -455,7 +475,14 @@ async fn esperar_texto(s: &Sessao, texto: &str, tempo: Duration) -> Result<()> {
             return Ok(());
         }
         if Instant::now() >= fim {
-            bail!("não apareceu \"{texto}\" em {tempo:?}");
+            let tela = s
+                .script(
+                    "return document.querySelector('#main-content')?.innerText.slice(-400);",
+                    vec![],
+                )
+                .await
+                .unwrap_or_default();
+            bail!("não apareceu \"{texto}\" em {tempo:?}; fim da tela: {tela}");
         }
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
@@ -1343,6 +1370,9 @@ async fn jornadas(
     if let Err(e) = tela_viva(s, gateway, saida).await {
         erros.push(format!("tela viva: {e}"));
     }
+    if let Err(e) = conversa_continuada(s, gateway, saida).await {
+        erros.push(format!("conversa continuada: {e}"));
+    }
 
     // Projeto novo pelo formulário (31.13) e as abas dele (31.10, 31.11). Fica no fim porque
     // instala bots, e as jornadas do chat contam com um bot só.
@@ -1413,6 +1443,125 @@ async fn conversa_do_teste(http: &reqwest::Client, gateway: &str) -> Result<Stri
             .context("a thread nova não voltou o id")?
             .to_string(),
     })
+}
+
+/// A conversa nova herda o resumo da anterior: `/continuar` troca de conversa e o bot
+/// recebe o resumo com a primeira mensagem (C10); "Nova conversa" troca sem herdar.
+async fn conversa_continuada(s: &Sessao, gateway: &str, saida: &std::path::Path) -> Result<()> {
+    let http = reqwest::Client::new();
+    let antiga = conversa_do_teste(&http, gateway).await?;
+    abrir_aba(s, "tab-chat").await?;
+    esperar_texto(s, "Explique esta conta", Duration::from_secs(10)).await?;
+    // Enquanto o bot responde à jornada anterior, o campo fica desativado.
+    s.esperar(
+        "#main-content textarea.chat2-texto:not(:disabled)",
+        Duration::from_secs(30),
+    )
+    .await?
+    .escrever("/continuar\u{E007}")
+    .await?;
+    esperar_texto(
+        s,
+        "vai receber o resumo da anterior",
+        Duration::from_secs(10),
+    )
+    .await?;
+    std::fs::write(saida.join("conversa-continuada.png"), s.tela().await?)?;
+    let fim = Instant::now() + Duration::from_secs(10);
+    loop {
+        let sumiu = s
+            .script(
+                "const m = document.querySelector('#main-content'); return !!m && !m.innerText.includes(arguments[0]);",
+                vec![json!("Explique esta conta")],
+            )
+            .await
+            .ok()
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        if sumiu {
+            break;
+        }
+        if Instant::now() >= fim {
+            bail!("a conversa antiga ainda está na tela");
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    let nova = loop {
+        let id = conversa_do_teste(&http, gateway).await?;
+        if id != antiga {
+            break id;
+        }
+        if Instant::now() >= fim {
+            bail!("a conversa não mudou de id: ainda é {antiga}");
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    };
+    // Enquanto o bot responde à jornada anterior, o campo fica desativado.
+    s.esperar(
+        "#main-content textarea.chat2-texto:not(:disabled)",
+        Duration::from_secs(30),
+    )
+    .await?
+    .escrever("e o dobro disso?\u{E007}")
+    .await?;
+    let fim = Instant::now() + Duration::from_secs(20);
+    let execucao = loop {
+        let lista: Value = http
+            .get(format!("{gateway}/api/v1/execucoes"))
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
+        let achada = lista["execucoes"].as_array().and_then(|es| {
+            es.iter()
+                .find(|e| e["tarefa"] == "e o dobro disso?")
+                .and_then(|e| e["id"].as_str().map(str::to_string))
+        });
+        if let Some(id) = achada {
+            break id;
+        }
+        if Instant::now() >= fim {
+            bail!("a primeira mensagem da conversa nova não virou execução: {lista}");
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    };
+    let detalhe = loop {
+        let detalhe: Value = http
+            .get(format!("{gateway}/api/v1/execucoes/{execucao}"))
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
+        if detalhe["estado"] == "concluida" {
+            break detalhe;
+        }
+        if Instant::now() >= fim {
+            bail!("a execução {execucao} não concluiu: {detalhe}");
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    };
+    let recuperacao = &detalhe["recuperacao"];
+    let herdou = recuperacao["texto"]
+        .as_str()
+        .is_some_and(|t| t.contains("Explique esta conta"));
+    if recuperacao["situacao"] != "recuperado" || !herdou {
+        bail!("a conversa nova não recebeu o resumo: {recuperacao}");
+    }
+    let fim = Instant::now() + Duration::from_secs(15);
+    loop {
+        s.script("document.querySelector('.lat-nova')?.click();", vec![])
+            .await?;
+        let id = conversa_do_teste(&http, gateway).await?;
+        if id != nova {
+            return Ok(());
+        }
+        if Instant::now() >= fim {
+            bail!("o botão Nova conversa não trocou de conversa: ainda é {nova}");
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
 }
 
 /// F85.8: a resposta do bot traz uma tela. Ela pergunta à ferramenta do bot, refaz a pergunta

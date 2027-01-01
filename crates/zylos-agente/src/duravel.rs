@@ -16,6 +16,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 use zylos_ferramentas::{Efeito, Registro};
@@ -43,6 +44,80 @@ pub enum ErroBanco {
     PerdeuPosse(String),
 }
 
+/// Início e fim.
+type Intervalo = (DateTime<Utc>, DateTime<Utc>);
+
+/// O tempo de trabalho de uma execução ("O que automatizar", F47.2).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Tempo {
+    pub id: String,
+    pub conversa: Option<String>,
+    pub tarefa: String,
+    pub criada_em: chrono::DateTime<chrono::Utc>,
+    pub segundos: f64,
+}
+
+impl Tempo {
+    /// `None`: não é uma tarefa que a pessoa pediu e que pode aparecer.
+    pub fn de(e: &Execucao) -> Option<Tempo> {
+        if !e.estado.terminou() || e.pai_id.is_some() || e.aninhada {
+            return None;
+        }
+        if e.escolha.temporaria || e.escolha.texto_de_fora {
+            return None;
+        }
+        let mut intervalos = Vec::new();
+        for p in &e.passos {
+            let Some(fim) = p.fim else { continue };
+            match p.tipo {
+                TipoPasso::Pensamento => intervalos.push((p.inicio, fim)),
+                TipoPasso::Ferramenta
+                    if p.ferramenta().is_none_or(|f| f.nome != "humano.perguntar") =>
+                {
+                    intervalos.push((p.inicio, fim));
+                }
+                _ => {}
+            }
+        }
+        Some(Tempo {
+            id: e.id.clone(),
+            conversa: e.conversa_id.clone(),
+            tarefa: e.tarefa.clone(),
+            criada_em: e.criada_em,
+            segundos: segundos_ativos(intervalos),
+        })
+    }
+}
+
+fn segundos_ativos(intervalos: Vec<Intervalo>) -> f64 {
+    let mut ordenados: Vec<_> = intervalos
+        .into_iter()
+        .filter(|(inicio, fim)| fim >= inicio)
+        .collect();
+    ordenados.sort_by_key(|(inicio, _)| *inicio);
+    let mut total = 0;
+    let mut atual: Option<Intervalo> = None;
+    for (inicio, fim) in ordenados {
+        match &mut atual {
+            Some((_, fim_atual)) if &inicio <= fim_atual => {
+                if fim > *fim_atual {
+                    *fim_atual = fim;
+                }
+            }
+            _ => {
+                if let Some((inicio_atual, fim_atual)) = atual.take() {
+                    total += (fim_atual - inicio_atual).num_milliseconds();
+                }
+                atual = Some((inicio, fim));
+            }
+        }
+    }
+    if let Some((inicio, fim)) = atual {
+        total += (fim - inicio).num_milliseconds();
+    }
+    total as f64 / 1000.0
+}
+
 /// O que o resumo do mês precisa de uma execução gravada.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Contadores {
@@ -60,6 +135,8 @@ pub struct Banco {
     /// Há versão antiga com senha no `-wal`, e o último [`Banco::apagar_rastros`] não
     /// conseguiu (outro programa lia o banco). A próxima gravação tenta de novo.
     rastros: AtomicBool,
+    /// 334: tira as imagens das ferramentas quando a execução termina.
+    sem_imagens_no_fim: AtomicBool,
 }
 
 const ESQUEMA: &str = "
@@ -216,6 +293,7 @@ impl Banco {
         let banco = Banco {
             conn: Mutex::new(c),
             rastros: AtomicBool::new(false),
+            sem_imagens_no_fim: AtomicBool::new(false),
         };
         if tirou {
             banco.apagar_rastros();
@@ -236,6 +314,7 @@ impl Banco {
         Ok(Banco {
             conn: Mutex::new(c),
             rastros: AtomicBool::new(false),
+            sem_imagens_no_fim: AtomicBool::new(false),
         })
     }
 
@@ -269,10 +348,20 @@ impl Banco {
         Ok(())
     }
 
-    /// `true` quando uma versão já gravada tinha a senha e foi trocada.
+    /// 334: daqui em diante, as imagens que as ferramentas devolvem saem do banco quando a
+    /// execução termina. As das execuções que já tinham terminado ficam.
+    pub fn nao_guardar_imagens(&self) {
+        self.sem_imagens_no_fim.store(true, Ordering::Relaxed);
+    }
+
+    /// `true` quando uma versão já gravada tinha a senha, ou imagens, e foi trocada.
     fn gravar(&self, e: &Execucao) -> Result<bool, ErroBanco> {
         // O JSON da execução já sai sem o que foi digitado em campo de senha.
-        let corpo = serde_json::to_string(e)?;
+        let mut corpo = serde_json::to_string(e)?;
+        let tirar_imagens = e.estado.terminou() && self.sem_imagens_no_fim.load(Ordering::Relaxed);
+        if tirar_imagens {
+            corpo = sem_imagens(&corpo)?.unwrap_or(corpo);
+        }
         let estado = serde_json::to_value(e.estado)?;
         let c = self.conn();
         let tx = c.unchecked_transaction()?;
@@ -313,7 +402,10 @@ impl Banco {
             });
         }
         // Antes do checkpoint de agora, que pode ficar no lugar de um com a senha.
-        let trocou = esconder_nos_antigos(&tx, &e.id, &e.valores_secretos)?;
+        let mut trocou = esconder_nos_antigos(&tx, &e.id, &e.valores_secretos)?;
+        if tirar_imagens {
+            trocou |= tirar_imagens_dos_passos(&tx, &e.id)?;
+        }
         tx.execute(
             "INSERT OR REPLACE INTO checkpoints (execucao_id, passo, corpo_json, criado_em) VALUES (?1, ?2, ?3, ?4)",
             params![e.id, e.passos.len() as i64, corpo, chrono::Utc::now().to_rfc3339()],
@@ -330,6 +422,66 @@ impl Banco {
         }
         tx.commit()?;
         Ok(trocou)
+    }
+
+    /// Tira as imagens que as ferramentas devolveram das execuções terminadas entre `desde` e
+    /// `ate`: a conversa e cada checkpoint guardam uma cópia. O que a pessoa anexou fica.
+    /// Devolve quantas execuções mudaram.
+    pub fn apagar_imagens(
+        &self,
+        desde: Option<chrono::DateTime<chrono::Utc>>,
+        ate: chrono::DateTime<chrono::Utc>,
+    ) -> Result<usize, ErroBanco> {
+        let ids: Vec<String> = {
+            let c = self.conn();
+            let mut q = c.prepare(
+                "SELECT id, estado FROM execucoes WHERE atualizada_em >= ?1 AND atualizada_em < ?2",
+            )?;
+            let linhas = q.query_map(
+                params![
+                    desde.map(|d| d.to_rfc3339()).unwrap_or_default(),
+                    ate.to_rfc3339()
+                ],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+            )?;
+            linhas
+                .filter_map(Result::ok)
+                .filter(|(_, estado)| estado_terminou(estado))
+                .map(|(id, _)| id)
+                .collect()
+        };
+        let mut mudaram = 0;
+        for id in ids {
+            // A trava é por execução, para não segurar quem está trabalhando.
+            let c = self.conn();
+            let tx = c.unchecked_transaction()?;
+            let mut mudou = false;
+            // Pode ter sido retomada depois da lista.
+            let lida: Option<(String, String)> = tx
+                .query_row(
+                    "SELECT corpo_json, estado FROM execucoes WHERE id = ?1 AND atualizada_em < ?2",
+                    params![id, ate.to_rfc3339()],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?;
+            let Some((corpo, _)) = lida.filter(|(_, estado)| estado_terminou(estado)) else {
+                continue;
+            };
+            if let Some(limpo) = sem_imagens(&corpo)? {
+                tx.execute(
+                    "UPDATE execucoes SET corpo_json = ?2 WHERE id = ?1",
+                    params![id, limpo],
+                )?;
+                mudou = true;
+            }
+            mudou |= tirar_imagens_dos_passos(&tx, &id)?;
+            tx.commit()?;
+            mudaram += usize::from(mudou);
+        }
+        if mudaram > 0 {
+            self.apagar_rastros();
+        }
+        Ok(mudaram)
     }
 
     /// A conexão com `synchronous=FULL` enquanto a trava está presa (72.2). No WAL o normal
@@ -404,6 +556,72 @@ impl Banco {
         Ok(v)
     }
 
+    /// O tempo de trabalho de cada execução do tenant criada desde `desde`, inclusive das
+    /// que já saíram da memória ("O que automatizar", F47.2).
+    pub fn tempos_desde(
+        &self,
+        tenant: &str,
+        dono: &str,
+        desde: DateTime<Utc>,
+    ) -> Result<Vec<Tempo>, ErroBanco> {
+        let c = self.conn();
+        // A conta dos passos fica no SQLite: o corpo traz também a conversa inteira.
+        let mut q = c.prepare(
+            "WITH e AS (
+                 SELECT id, conversa_id, criada_em,
+                        CASE WHEN json_valid(corpo_json) THEN corpo_json ELSE '{}' END AS corpo
+                 FROM execucoes
+                 WHERE tenant = ?1 AND dono = ?2 AND criada_em >= ?3
+                   AND estado IN ('concluida', 'falhou', 'cancelada')
+             )
+             SELECT e.id, e.conversa_id, e.criada_em, json_extract(e.corpo, '$.tarefa'),
+                    json_extract(p.value, '$.inicio'), json_extract(p.value, '$.fim')
+             FROM e LEFT JOIN json_each(e.corpo, '$.passos') p
+               ON json_extract(p.value, '$.fim') IS NOT NULL
+              AND (json_extract(p.value, '$.tipo') = 'pensamento'
+                   OR (json_extract(p.value, '$.tipo') = 'ferramenta'
+                       AND json_extract(p.value, '$.detalhe.nome') IS NOT 'humano.perguntar'))
+             WHERE json_extract(e.corpo, '$.tarefa') IS NOT NULL
+               AND json_extract(e.corpo, '$.pai_id') IS NULL
+               AND json_extract(e.corpo, '$.aninhada') IS NOT 1
+               AND json_extract(e.corpo, '$.escolha.temporaria') IS NOT 1
+               AND json_extract(e.corpo, '$.escolha.texto_de_fora') IS NOT 1
+             ORDER BY e.criada_em, e.id",
+        )?;
+        let data = |t: String| DateTime::parse_from_rfc3339(&t).map(|d| d.with_timezone(&Utc));
+        let mut achados: Vec<(Tempo, Vec<Intervalo>)> = Vec::new();
+        let mut linhas = q.query(params![tenant, dono, desde.to_rfc3339()])?;
+        while let Some(r) = linhas.next()? {
+            let id: String = r.get(0)?;
+            if achados.last().is_none_or(|(t, _)| t.id != id) {
+                let Ok(criada_em) = data(r.get(2)?) else {
+                    continue;
+                };
+                let tempo = Tempo {
+                    id,
+                    conversa: r.get(1)?,
+                    tarefa: r.get(3)?,
+                    criada_em,
+                    segundos: 0.0,
+                };
+                achados.push((tempo, Vec::new()));
+            }
+            let (inicio, fim): (Option<String>, Option<String>) = (r.get(4)?, r.get(5)?);
+            if let (Some(Ok(inicio)), Some(Ok(fim)), Some((_, intervalos))) =
+                (inicio.map(data), fim.map(data), achados.last_mut())
+            {
+                intervalos.push((inicio, fim));
+            }
+        }
+        Ok(achados
+            .into_iter()
+            .map(|(t, intervalos)| Tempo {
+                segundos: segundos_ativos(intervalos),
+                ..t
+            })
+            .collect())
+    }
+
     /// Os contadores de cada execução do tenant criada desde `desde`, inclusive das que já
     /// saíram da memória ("Meu mês", F47.7).
     pub fn contadores_desde(
@@ -439,6 +657,30 @@ impl Banco {
             |r| r.get(0),
         )?;
         Ok(n > 0)
+    }
+
+    /// A execução terminada mais nova do tenant e do dono, com `id` ou
+    /// `conversa_id` igual a `chave`. `None` quando não há nenhuma.
+    pub fn ultima_de(
+        &self,
+        tenant: &str,
+        dono: &str,
+        chave: &str,
+    ) -> Result<Option<Execucao>, ErroBanco> {
+        let linha = self.conn().query_row(
+            "SELECT corpo_json FROM execucoes
+             WHERE tenant = ?1 AND dono = ?2
+               AND (id = ?3 OR conversa_id = ?3)
+               AND estado IN ('concluida', 'falhou', 'cancelada')
+             ORDER BY atualizada_em DESC LIMIT 1",
+            params![tenant, dono, chave],
+            |r| r.get::<_, String>(0),
+        );
+        match linha {
+            Ok(corpo) => Ok(Some(serde_json::from_str(&corpo)?)),
+            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+            Err(e) => Err(e.into()),
+        }
     }
 
     /// Grava eventos AG-UI, cada um com a sua posição (0 = primeiro). As prévias de aprovação
@@ -766,6 +1008,62 @@ impl crate::efeitos::LivroEfeitos for Banco {
             .optional()
             .map_err(|x| x.to_string())
     }
+}
+
+fn estado_terminou(estado: &str) -> bool {
+    serde_json::from_value::<crate::EstadoExecucao>(serde_json::json!(estado))
+        .is_ok_and(|e| e.terminou())
+}
+
+/// Tira as imagens das ferramentas dos checkpoints da execução. Devolve se algum mudou.
+fn tirar_imagens_dos_passos(c: &Connection, id: &str) -> Result<bool, ErroBanco> {
+    let passos: Vec<i64> = c
+        .prepare("SELECT passo FROM checkpoints WHERE execucao_id = ?1")?
+        .query_map(params![id], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    let mut mudou = false;
+    for passo in passos {
+        let corpo: String = c.query_row(
+            "SELECT corpo_json FROM checkpoints WHERE execucao_id = ?1 AND passo = ?2",
+            params![id, passo],
+            |r| r.get(0),
+        )?;
+        if let Some(limpo) = sem_imagens(&corpo)? {
+            c.execute(
+                "UPDATE checkpoints SET corpo_json = ?3 WHERE execucao_id = ?1 AND passo = ?2",
+                params![id, passo, limpo],
+            )?;
+            mudou = true;
+        }
+    }
+    Ok(mudou)
+}
+
+/// O JSON da execução com um aviso no lugar de cada imagem devolvida por ferramenta; `None` se
+/// não há nenhuma. Mexe só no JSON, para não perder campo que esta versão não conhece.
+fn sem_imagens(corpo: &str) -> Result<Option<String>, ErroBanco> {
+    if !corpo.contains(r#""base64""#) {
+        return Ok(None);
+    }
+    let mut v: serde_json::Value = serde_json::from_str(corpo)?;
+    let mut mudou = false;
+    let mensagens = v["mensagens"].as_array_mut().into_iter().flatten();
+    for m in mensagens.filter(|m| m["papel"] == "resultado_ferramenta") {
+        for parte in m["partes"].as_array_mut().into_iter().flatten() {
+            if parte["tipo"] == "imagem" {
+                *parte = serde_json::json!({
+                    "tipo": "texto",
+                    "texto": "[imagem apagada: passou do prazo de guarda]",
+                });
+                mudou = true;
+            }
+        }
+    }
+    Ok(if mudou {
+        Some(serde_json::to_string(&v)?)
+    } else {
+        None
+    })
 }
 
 /// F78.7: os checkpoints de antes de o zylos ver que o campo era de senha.
@@ -1108,6 +1406,7 @@ pub fn preparar_retomada(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Passo;
     use crate::PedidoExecucao;
     use zylos_pensar::conversa::Parte;
 
@@ -1122,6 +1421,83 @@ mod tests {
             conversa_id: None,
             espaco_modo: Default::default(),
         })
+    }
+
+    #[test]
+    fn imagens_antigas_somem_do_banco_e_dos_checkpoints() {
+        let banco = Banco::em_memoria().unwrap();
+        let imagem = |b: &str| Parte::Imagem {
+            mime: "image/png".into(),
+            base64: b.into(),
+        };
+        let mut e = execucao();
+        e.mensagens = vec![
+            Mensagem::Usuario {
+                partes: vec![imagem("ANEXO")],
+            },
+            Mensagem::ResultadoFerramenta {
+                id_chamada: "c1".into(),
+                partes: vec![Parte::texto("print 1"), imagem("TELA")],
+                erro: false,
+            },
+        ];
+        let mut aberta = e.clone();
+        aberta.id = "aberta".into();
+        aberta.estado = crate::EstadoExecucao::Rodando;
+        banco.salvar(&aberta).unwrap();
+        e.estado = crate::EstadoExecucao::Concluida;
+        banco.salvar(&e).unwrap();
+        let tem = |id: &str, o_que: &str| -> i64 {
+            banco
+                .conn()
+                .query_row(
+                    "SELECT (SELECT count(*) FROM execucoes WHERE id = ?1 AND instr(corpo_json, ?2))
+                          + (SELECT count(*) FROM checkpoints WHERE execucao_id = ?1 AND instr(corpo_json, ?2))",
+                    params![id, o_que],
+                    |r| r.get(0),
+                )
+                .unwrap()
+        };
+        let depois = e.atualizada_em + chrono::Duration::hours(1);
+        assert_eq!(banco.apagar_imagens(None, e.atualizada_em).unwrap(), 0);
+        assert_eq!(tem(&e.id, "TELA"), 2);
+        assert_eq!(banco.apagar_imagens(None, depois).unwrap(), 1);
+        assert_eq!(tem(&e.id, "TELA"), 0);
+        assert_eq!(tem(&e.id, "ANEXO"), 2, "o anexo da pessoa fica");
+        assert_eq!(tem("aberta", "TELA"), 2, "a que não terminou fica");
+        assert_eq!(banco.apagar_imagens(None, depois).unwrap(), 0);
+
+        // Sem guardar: a imagem vale enquanto a tarefa roda e sai quando ela termina.
+        banco.nao_guardar_imagens();
+        banco.salvar(&aberta).unwrap();
+        assert_eq!(tem("aberta", "TELA"), 2);
+        aberta.novo_passo(crate::TipoPasso::Ferramenta, serde_json::json!({}));
+        aberta.estado = crate::EstadoExecucao::Cancelada;
+        banco.salvar(&aberta).unwrap();
+        assert_eq!(tem("aberta", "TELA"), 0);
+        assert_eq!(tem("aberta", "ANEXO"), 3);
+    }
+
+    #[test]
+    fn ultima_de_por_id_e_por_conversa() {
+        let banco = Banco::em_memoria().unwrap();
+        let mut velha = execucao();
+        velha.id = "e-velha".into();
+        velha.conversa_id = Some("c-1".into());
+        velha.tenant = "t".into();
+        velha.dono = "d".into();
+        velha.estado = EstadoExecucao::Concluida;
+        velha.atualizada_em = Utc::now();
+        let mut nova = velha.clone();
+        nova.id = "e-nova".into();
+        nova.atualizada_em = velha.atualizada_em + chrono::Duration::days(1);
+        banco.salvar(&velha).unwrap();
+        banco.salvar(&nova).unwrap();
+        let achada = banco.ultima_de("t", "d", "e-velha").unwrap().unwrap();
+        assert_eq!(achada.id, "e-velha");
+        let achada = banco.ultima_de("t", "d", "c-1").unwrap().unwrap();
+        assert_eq!(achada.id, "e-nova");
+        assert!(banco.ultima_de("t", "outro", "c-1").unwrap().is_none());
     }
 
     fn chamada(id: &str, nome: &str) -> ChamadaFerramenta {
@@ -1415,6 +1791,108 @@ mod tests {
             .concluir(&k, &Ok(zylos_ferramentas::Saida::texto("ok")))
             .unwrap();
         assert_eq!(ver(), ("concluido", false));
+    }
+
+    #[test]
+    fn tempos_desde_soma_sem_duplicar_e_ignora_humano_perguntar() {
+        let b = Banco::em_memoria().unwrap();
+        let mut e = execucao();
+        e.tenant = "t1".into();
+        e.dono = "d1".into();
+        e.estado = EstadoExecucao::Concluida;
+        let base = chrono::Utc::now() - chrono::Duration::hours(1);
+        let passo = |numero: u32,
+                     tipo: TipoPasso,
+                     inicio: DateTime<Utc>,
+                     fim: DateTime<Utc>,
+                     nome: &str| Passo {
+            numero,
+            tipo,
+            inicio,
+            fim: Some(fim),
+            uso: None,
+            custo_usd: None,
+            detalhe: json!({"nome": nome}),
+        };
+        e.passos.push(passo(
+            0,
+            TipoPasso::Pensamento,
+            base,
+            base + chrono::Duration::seconds(10),
+            "pensar",
+        ));
+        e.passos.push(passo(
+            1,
+            TipoPasso::Ferramenta,
+            base + chrono::Duration::seconds(5),
+            base + chrono::Duration::seconds(15),
+            "ler",
+        ));
+        e.passos.push(passo(
+            2,
+            TipoPasso::Ferramenta,
+            base + chrono::Duration::seconds(20),
+            base + chrono::Duration::seconds(30),
+            "humano.perguntar",
+        ));
+        e.passos.push(passo(
+            3,
+            TipoPasso::Ferramenta,
+            base + chrono::Duration::seconds(40),
+            base + chrono::Duration::seconds(35),
+            "ler",
+        ));
+        b.salvar(&e).unwrap();
+        let v = b
+            .tempos_desde("t1", "d1", base - chrono::Duration::hours(1))
+            .unwrap();
+        assert_eq!(v.len(), 1);
+        assert_eq!(v[0].id, e.id);
+        assert_eq!(v[0].segundos, 15.0);
+        assert_eq!(v[0], Tempo::de(&e).unwrap());
+    }
+
+    #[test]
+    fn tempos_desde_deixa_fora_subagente_temporaria_e_outro_dono() {
+        let b = Banco::em_memoria().unwrap();
+        let mut e = execucao();
+        e.tenant = "t1".into();
+        e.dono = "d1".into();
+        e.estado = EstadoExecucao::Concluida;
+        let base = chrono::Utc::now() - chrono::Duration::hours(1);
+        e.passos.push(Passo {
+            numero: 0,
+            tipo: TipoPasso::Pensamento,
+            inicio: base,
+            fim: Some(base + chrono::Duration::seconds(10)),
+            uso: None,
+            custo_usd: None,
+            detalhe: json!({"nome": "pensar"}),
+        });
+        b.salvar(&e).unwrap();
+        let mut sub = execucao();
+        sub.tenant = "t1".into();
+        sub.dono = "d1".into();
+        sub.estado = EstadoExecucao::Concluida;
+        sub.pai_id = Some(e.id.clone());
+        b.salvar(&sub).unwrap();
+        let mut temp = execucao();
+        temp.tenant = "t1".into();
+        temp.dono = "d1".into();
+        temp.estado = EstadoExecucao::Concluida;
+        temp.escolha.temporaria = true;
+        b.salvar(&temp).unwrap();
+        let mut outro = execucao();
+        outro.tenant = "t1".into();
+        outro.dono = "d2".into();
+        outro.estado = EstadoExecucao::Concluida;
+        b.salvar(&outro).unwrap();
+        let v = b
+            .tempos_desde("t1", "d1", base - chrono::Duration::hours(1))
+            .unwrap();
+        assert_eq!(v.len(), 1);
+        assert_eq!(v[0].id, e.id);
+        assert_eq!(v[0].segundos, 10.0);
     }
 
     #[test]

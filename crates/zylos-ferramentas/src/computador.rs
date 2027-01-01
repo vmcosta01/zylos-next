@@ -174,7 +174,9 @@ struct Pedido<'a> {
 
 fn tempo_limite(acao: &str) -> Duration {
     Duration::from_secs(match acao {
-        "digitar" | "colar" | "procurar_arquivo" | "trazer_arquivo" | "escrever_arquivo" => 60,
+        // Letra por letra: 4.000 caracteres levam mais de um minuto.
+        "digitar" => 180,
+        "colar" | "procurar_arquivo" | "trazer_arquivo" | "escrever_arquivo" => 60,
         _ => 30,
     })
 }
@@ -286,7 +288,11 @@ const ACOES: &[(&str, &str, Efeito)] = &[
     ),
     (
         "digitar",
-        "Digita um texto na janela em foco (nunca em campo de senha). Devolve um print depois.",
+        "Digita um texto na janela em foco (nunca em campo de senha), relê o campo e diz se \
+         saiu igual. Devolve um print depois. Vai letra por letra: para mais de uns 500 \
+         caracteres, prefira computador.colar. \
+         Ao renomear um arquivo cuja extensão não aparece na tela, digite só o nome: o Windows \
+         guarda a extensão, e \"lista.txt\" viraria \"lista.txt.txt\". Confira o nome no fim.",
         Efeito::EscritaLocal,
     ),
     (

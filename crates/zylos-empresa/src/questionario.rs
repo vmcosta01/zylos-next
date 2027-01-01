@@ -70,6 +70,20 @@ impl Questionario {
         Ok(())
     }
 
+    /// Se `resposta` são palavras que a pessoa escreveu num destes `textos` (255). Só as
+    /// palavras contam, não a caixa nem a pontuação.
+    pub fn e_da_pessoa<'a>(resposta: &str, textos: impl IntoIterator<Item = &'a str>) -> bool {
+        // Um espaço em cada ponta: "ata" não casa dentro de "data".
+        let palavras = |t: &str| {
+            let t = t.to_lowercase();
+            let v = t.split(|c: char| !c.is_alphanumeric());
+            let v: Vec<_> = v.filter(|p| !p.is_empty()).collect();
+            format!(" {} ", v.join(" "))
+        };
+        let r = palavras(resposta);
+        !r.trim().is_empty() && textos.into_iter().any(|t| palavras(t).contains(&r))
+    }
+
     pub fn completo(&self) -> bool {
         self.proxima_pergunta().is_none()
     }
@@ -99,14 +113,19 @@ impl Questionario {
         if self.completo() {
             return String::new();
         }
-        let mut bloco = String::from(if self.a_perguntar() {
+        // Com as perguntas inteiras à vista, ele as repetia no fim de cada resposta (325).
+        if !self.a_perguntar() {
+            return "Questionário do projeto: a pessoa já recebeu as perguntas e responde se \
+                    quiser. Não as repita, não cobre e não diga que faltam. Se ela responder \
+                    alguma, grave as palavras dela com projeto.combinar."
+                .into();
+        }
+        let mut bloco = String::from(
             "Questionário do projeto, ainda sem resposta. Faça estas perguntas à pessoa numa \
-             mensagem só, na próxima resposta sua, e siga trabalhando sem esperar. Grave cada \
-             resposta com projeto.combinar:\n"
-        } else {
-            "Questionário do projeto: você já fez estas perguntas, não as repita. Se a pessoa \
-             responder alguma, grave com projeto.combinar:\n"
-        });
+             mensagem só, na próxima resposta sua, e siga trabalhando sem esperar. Quem responde \
+             é a pessoa, nunca você. Grave cada resposta dela, com as palavras dela, com \
+             projeto.combinar:\n",
+        );
         for (chave, texto) in PERGUNTAS {
             if !self.respostas.contains_key(chave) {
                 bloco.push_str(&format!("- {chave}: {texto}\n"));
@@ -243,6 +262,28 @@ mod testes {
         assert!(q.responder("outra", "x").is_err());
         assert!(q.responder("voz", "  ").is_err());
         Ok(())
+    }
+
+    #[test]
+    fn so_vale_o_que_a_pessoa_escreveu() {
+        let chat = [
+            "Quero um site.",
+            "1. Voz formal,  e direta\n2. Nada de gírias.",
+        ];
+        for (resposta, vale) in [
+            ("voz formal, e direta.", true),
+            ("Voz formal e direta", true),
+            ("Nada de gírias", true),
+            ("nada de gíria", false),
+            ("Clientes da loja", false),
+            ("...", false),
+        ] {
+            assert_eq!(
+                Questionario::e_da_pessoa(resposta, chat),
+                vale,
+                "{resposta}"
+            );
+        }
     }
 
     #[test]

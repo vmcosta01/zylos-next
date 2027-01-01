@@ -22,6 +22,7 @@
 pub mod acp;
 pub mod claude;
 pub mod codex;
+mod copia_leitura;
 pub mod envelope;
 pub mod fotografia;
 mod sessoes;
@@ -222,6 +223,10 @@ pub trait AgenteExterno: Send + Sync {
     /// Nome para pessoas (`Claude Code`).
     fn titulo(&self) -> &str;
     async fn disponivel(&self) -> Disponibilidade;
+    /// Em só leitura, este agente pode gravar sem perguntar: recebe uma cópia da pasta (292).
+    fn le_numa_copia(&self) -> bool {
+        false
+    }
     /// Roda a tarefa. Cada passo vai para `eventos` assim que chega; o resultado junta tudo.
     async fn executar(
         &self,
@@ -253,19 +258,26 @@ pub(crate) fn programa_padrao(nome: &str, ambiente: &dyn Fn(&str) -> Option<Stri
     if !cfg!(windows) {
         return nome.into();
     }
-    let Some(path) = ambiente("PATH") else {
-        return nome.into();
-    };
+    no_path_do_windows(nome, ambiente).unwrap_or_else(|| nome.into())
+}
+
+/// O caminho completo do programa, varrendo o `PATH` com as extensões do `PATHEXT`.
+fn no_path_do_windows(nome: &str, ambiente: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+    // Com pasta no nome, quem configurou já disse onde está.
+    if nome.contains(['/', '\\', ':']) {
+        return None;
+    }
+    let path = ambiente("PATH")?;
     let exts = ambiente("PATHEXT").unwrap_or_else(|| ".COM;.EXE;.BAT;.CMD".into());
     for dir in std::env::split_paths(&path) {
         for ext in exts.split(';').map(str::trim).filter(|e| !e.is_empty()) {
             let p = dir.join(format!("{nome}{}", ext.to_ascii_lowercase()));
             if p.is_file() {
-                return p.to_string_lossy().into_owned();
+                return Some(p.to_string_lossy().into_owned());
             }
         }
     }
-    nome.into()
+    None
 }
 
 impl OpcoesAgentes {
@@ -537,7 +549,8 @@ struct Meta {
 }
 
 /// Apaga a cópia de trabalho quando a delegação termina, inclusive se a chamada for
-/// cancelada no meio.
+/// cancelada no meio. A pasta da delegação sai junto, com a marca de dono, quando não guarda
+/// mudanças: cancelar deixava as duas para sempre (233).
 struct Arvore {
     repo: PathBuf,
     raiz: PathBuf,
@@ -552,6 +565,17 @@ impl Drop for Arvore {
             tracing::warn!("não apago a árvore de {}: {e}", self.id);
             return;
         }
+        // O agente (ou o git) cancelado pode levar um instante para morrer, e no Windows a
+        // pasta em uso não sai: insiste por até 2 s. Só depois vem a
+        // lista do git: com a pasta em uso, o `worktree remove` falharia.
+        for _ in 0..40 {
+            if std::fs::remove_dir_all(&self.caminho).is_ok() || !self.caminho.exists() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        // Antes do `remove`: uma entrada pela metade pode fazer o git desistir de todas.
+        tirar_pela_metade(&self.repo, &self.caminho);
         let sem_hooks = self.raiz.join(".zylos").join("sem-hooks");
         let _ = std::process::Command::new("git")
             .current_dir(&self.repo)
@@ -566,14 +590,6 @@ impl Drop for Arvore {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status();
-        // O agente (ou o git) cancelado pode levar um instante para morrer, e no Windows a
-        // pasta em uso não sai: insiste por até 2 s.
-        for _ in 0..40 {
-            if std::fs::remove_dir_all(&self.caminho).is_ok() || !self.caminho.exists() {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(50));
-        }
         let _ = std::process::Command::new("git")
             .current_dir(&self.repo)
             .args(["worktree", "prune"])
@@ -581,7 +597,71 @@ impl Drop for Arvore {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status();
+        // `remove_dir` só tira pasta vazia: a que tem `mudancas.patch` fica.
+        if std::fs::remove_dir(&self.dir).is_ok() {
+            if let Err(e) = dono::esquecer(&self.dir, "delegacao", &self.id) {
+                tracing::warn!("a marca da delegação {} ficou: {e}", self.id);
+            }
+        }
     }
+}
+
+/// O `worktree add` morto no começo deixa em `.git/worktrees` uma entrada trancada e pela metade: o
+/// `remove` não a tira e o `prune` pula a trancada. Só tira entrada com o nome das nossas cópias, e
+/// que passe 1 s assim: um git vivo termina de escrever logo em seguida.
+fn tirar_pela_metade(repo: &Path, copia: &Path) {
+    let Some(nome) = copia.file_name().and_then(|n| n.to_str()) else {
+        return;
+    };
+    let Ok(saida) = std::process::Command::new("git")
+        .current_dir(repo)
+        .args(["rev-parse", "--git-common-dir"])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+    else {
+        return;
+    };
+    let comum = String::from_utf8_lossy(&saida.stdout);
+    if !saida.status.success() || comum.trim().is_empty() {
+        return;
+    }
+    let lista = repo.join(comum.trim()).join("worktrees");
+    let mut sobras: Vec<PathBuf> = std::fs::read_dir(lista)
+        .into_iter()
+        .flatten()
+        .flatten()
+        // O git põe um número no fim quando o nome já existe.
+        .filter(|e| {
+            let e = e.file_name();
+            let numero = e.to_str().and_then(|e| e.strip_prefix(nome));
+            numero.is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()))
+        })
+        .map(|e| e.path())
+        .filter(|e| pela_metade(e))
+        .collect();
+    if sobras.is_empty() {
+        return;
+    }
+    std::thread::sleep(Duration::from_secs(1));
+    sobras.retain(|e| pela_metade(e));
+    for e in sobras {
+        if let Err(erro) = std::fs::remove_dir_all(&e) {
+            tracing::warn!("não tirei da lista do git a cópia cortada no começo: {erro}");
+        }
+    }
+}
+
+/// Trancada, e com o `gitdir` (onde fica a cópia) faltando ou incompleto, ou com o `commondir`
+/// criado e ainda vazio: o git cria cada arquivo e só depois escreve nele.
+fn pela_metade(entrada: &Path) -> bool {
+    let ler = |nome: &str| std::fs::read(entrada.join(nome));
+    let sem_endereco = match ler("gitdir") {
+        Ok(t) => !t.trim_ascii_end().ends_with(b".git"),
+        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+    };
+    entrada.join("locked").exists()
+        && (sem_endereco || ler("commondir").is_ok_and(|t| t.is_empty()))
 }
 
 async fn git_ou_erro(
@@ -600,6 +680,13 @@ async fn git_ou_erro(
             r.erro.trim()
         )))
     }
+}
+
+async fn fotografar(pasta: &Path) -> fotografia::Fotografia {
+    let pasta = pasta.to_path_buf();
+    tokio::task::spawn_blocking(move || fotografia::Fotografia::tirar(&pasta, fotografia::MAX_NOS))
+        .await
+        .unwrap_or_else(|_| fotografia::Fotografia::sem_prova())
 }
 
 fn cortar(t: &str, max: usize) -> String {
@@ -794,8 +881,21 @@ impl Ferramenta for DelegarCodigo {
             )));
         }
 
+        // F39.38: a guarda vale até o fim da chamada.
+        let _sessao_retomada = match &retomar {
+            Some(s) => Some(sessoes::ocupar(agente.nome(), s).ok_or_else(|| {
+                ErroFerramenta::falhou(format!(
+                    "a sessão {s} do {} já está sendo usada por outra conversa; espere ela \
+                     terminar ou comece uma sessão nova (sem `retomar`)",
+                    agente.titulo()
+                ))
+            })?),
+            None => None,
+        };
+
         // Com edição: cópia de trabalho do repositório.
         let id = novo_id(agente.nome());
+        let mut copia: Option<copia_leitura::CopiaLeitura> = None;
         let mut arvore: Option<(Arvore, PathBuf, String)> = None;
         let pasta_agente = if permissoes.edita() {
             let repo = repositorio(&pasta, &raiz, ctx).await?.ok_or_else(|| {
@@ -844,6 +944,19 @@ impl Ferramenta for DelegarCodigo {
             let destino = caminho.join(dentro);
             arvore = Some((guarda, dir, rel_repo));
             destino
+        } else if agente.le_numa_copia() {
+            let feita = copia_leitura::CopiaLeitura::criar(
+                &self.pasta_delegacoes,
+                agente.nome(),
+                retomar.as_deref(),
+                &raiz,
+                &pasta,
+                ctx,
+            )
+            .await?;
+            let caminho = feita.pasta.clone();
+            copia = Some(feita);
+            caminho
         } else {
             pasta.clone()
         };
@@ -870,6 +983,9 @@ impl Ferramenta for DelegarCodigo {
                 tarefa = envelope::juntar(&contexto, &tarefa);
             }
         }
+        if let Some(c) = &copia {
+            tarefa = c.para_a_copia(&tarefa);
+        }
         let pedido = PedidoAgente {
             tarefa,
             pasta: pasta_agente,
@@ -878,24 +994,18 @@ impl Ferramenta for DelegarCodigo {
             modelo: opcao(&a, "modelo")?,
             retomar,
         };
-        // F39.38: a guarda vale até o fim da chamada.
-        let _sessao_retomada = match &pedido.retomar {
-            Some(s) => Some(sessoes::ocupar(agente.nome(), s).ok_or_else(|| {
-                ErroFerramenta::falhou(format!(
-                    "a sessão {s} do {} já está sendo usada por outra conversa; espere ela \
-                     terminar ou comece uma sessão nova (sem `retomar`)",
-                    agente.titulo()
-                ))
-            })?),
+        // 63.1: fotografia antes e depois para provar se o agente mexeu ou não na pasta. Em só
+        // leitura é a pasta de verdade; a cópia tem a dela.
+        let pasta_foto = if permissoes.edita() {
+            pedido.pasta.clone()
+        } else {
+            pasta.clone()
+        };
+        let antes = fotografar(&pasta_foto).await;
+        let copia_antes = match &copia {
+            Some(c) => Some(fotografar(&c.pasta).await),
             None => None,
         };
-        // 63.1: fotografia antes e depois para provar se o agente mexeu ou não na pasta.
-        let pasta_foto = pedido.pasta.clone();
-        let antes = tokio::task::spawn_blocking(move || {
-            fotografia::Fotografia::tirar(&pasta_foto, fotografia::MAX_NOS)
-        })
-        .await
-        .unwrap_or_else(|_| fotografia::Fotografia::sem_prova());
         let (tx, mut rx) = mpsc::unbounded_channel();
         // Os passos chegam ao rastro pelo log enquanto rodam; o resultado leva todos.
         // Também viram progresso ao vivo no chat (a cópia do canal some quando o agente
@@ -924,15 +1034,10 @@ impl Ferramenta for DelegarCodigo {
         });
         let r = agente.executar(&pedido, tx, ctx.cancelar.clone()).await;
         let _ = registro.await;
-        let pasta_foto = pedido.pasta.clone();
-        let depois = tokio::task::spawn_blocking(move || {
-            fotografia::Fotografia::tirar(&pasta_foto, fotografia::MAX_NOS)
-        })
-        .await
-        .unwrap_or_else(|_| fotografia::Fotografia::sem_prova());
+        let depois = fotografar(&pasta_foto).await;
         // Só com a prova de que nada foi tocado a tarefa pode ir a outro provedor.
         let nada_tocado = antes.nada_tocado(&depois);
-        let res = match r {
+        let mut res = match r {
             Ok(r) => r,
             Err(e) if e == "cancelada" => return Err(ErroFerramenta::Cancelada),
             Err(e) => {
@@ -945,6 +1050,16 @@ impl Ferramenta for DelegarCodigo {
             }
         };
         let mexidos = antes.diferencas(&depois);
+        let mut mexidos_na_copia = Vec::new();
+        if let (Some(c), Some(antes)) = (&copia, copia_antes) {
+            mexidos_na_copia = antes.diferencas(&fotografar(&c.pasta).await);
+            res.resposta = c.para_a_real(&res.resposta);
+            res.erro = res.erro.map(|e| c.para_a_real(&e));
+            if let Some(s) = &res.sessao {
+                c.anotar_sessao(&self.pasta_delegacoes, agente.nome(), s);
+            }
+        }
+        drop(copia);
 
         let mut dados = json!({
             "agente": agente.nome(),
@@ -962,6 +1077,9 @@ impl Ferramenta for DelegarCodigo {
         if !permissoes.edita() && !mexidos.is_empty() {
             dados["mexeu_em_so_leitura"] = json!(mexidos.iter().take(50).collect::<Vec<_>>());
         }
+        if !mexidos_na_copia.is_empty() {
+            dados["mexeu_na_copia"] = json!(mexidos_na_copia.iter().take(50).collect::<Vec<_>>());
+        }
         let mut texto = String::new();
         if let Some(e) = &res.erro {
             texto.push_str(&format!("{} não concluiu: {e}\n\n", agente.titulo()));
@@ -975,6 +1093,13 @@ impl Ferramenta for DelegarCodigo {
             texto.push_str(&format!(
                 "\n\nAtenção: em só leitura, {} arquivo(s) mudaram na pasta (63.1).",
                 mexidos.len()
+            ));
+        }
+        if !mexidos_na_copia.is_empty() {
+            texto.push_str(&format!(
+                "\n\nAtenção: a tarefa era só leitura, e o agente mudou {} arquivo(s) sem pedir. \
+                 Foi numa cópia, que já saiu: nada disso está na pasta.",
+                mexidos_na_copia.len()
             ));
         }
         if let Some(s) = &res.sessao {
@@ -1006,12 +1131,14 @@ impl Ferramenta for DelegarCodigo {
                 ctx,
             )
             .await?;
-            drop(guarda);
             let arquivos: Vec<String> = nomes.lines().map(str::to_string).collect();
+            if !diff.trim().is_empty() {
+                std::fs::write(dir.join("mudancas.patch"), &diff)
+                    .map_err(|e| ErroFerramenta::falhou(format!("não guardou o diff: {e}")))?;
+            }
+            // Depois do diff gravado: sem ele, a pasta da delegação sai com a cópia.
+            drop(guarda);
             if diff.trim().is_empty() {
-                if let Err(e) = dono::apagar(&dir, "delegacao", &id) {
-                    tracing::warn!("a pasta da delegação {id} ficou: {e}");
-                }
                 // 63.1: terminou "com sucesso" sem mudar nada numa tarefa que podia editar.
                 if res.erro.is_none() {
                     return Err(ErroFerramenta::falhou(format!(
@@ -1022,8 +1149,6 @@ impl Ferramenta for DelegarCodigo {
                 }
                 texto.push_str("\n\nNenhum arquivo mudou.");
             } else {
-                std::fs::write(dir.join("mudancas.patch"), &diff)
-                    .map_err(|e| ErroFerramenta::falhou(format!("não guardou o diff: {e}")))?;
                 let meta = Meta {
                     agente: agente.nome().into(),
                     repositorio: rel_repo,
@@ -1170,6 +1295,21 @@ mod tests {
         assert_eq!(programa_padrao("nao-existe-xyz", &amb), "nao-existe-xyz");
     }
 
+    /// Defeito 309: `comando = "npx"` do manual não abria no Windows.
+    #[test]
+    fn no_path_do_windows_acha_o_npx() {
+        let pasta = tempfile::tempdir().unwrap();
+        std::fs::write(pasta.path().join("npx"), "#!/bin/sh").unwrap();
+        std::fs::write(pasta.path().join("npx.cmd"), "@echo off").unwrap();
+        let path = pasta.path().to_string_lossy().into_owned();
+        let amb = move |k: &str| (k == "PATH").then(|| path.clone());
+        let achado = no_path_do_windows("npx", &amb).unwrap();
+        assert!(achado.ends_with("npx.cmd"), "{achado}");
+        for fica in ["npx.cmd", "nao-existe-xyz", "./npx", r"C:\node\npx"] {
+            assert_eq!(no_path_do_windows(fica, &amb), None, "{fica}");
+        }
+    }
+
     /// Defeito 121: a pergunta de versão entregava as chaves do zylos ao programa. O próprio
     /// cargo põe `CARGO_PKG_NAME` no ambiente do teste, e ela não está na lista do que passa.
     #[cfg(unix)]
@@ -1211,6 +1351,65 @@ mod tests {
     fn tarefa_com_traco_nao_vira_opcao() {
         assert_eq!(tarefa_segura("--help"), " --help");
         assert_eq!(tarefa_segura("corrija"), "corrija");
+    }
+
+    /// Resto do 233: o corte antes de o `gitdir` ou o `commondir` ficar pronto, que nem o `remove`
+    /// nem o `prune` tiram.
+    #[test]
+    fn copia_cortada_pela_metade_sai_da_lista_do_git() {
+        let d = tempfile::tempdir().unwrap();
+        let git = |args: &[&str]| {
+            let s = std::process::Command::new("git")
+                .current_dir(d.path())
+                .args(args)
+                .status()
+                .unwrap();
+            assert!(s.success(), "{args:?}");
+        };
+        git(&["init", "-q"]);
+        let lista = d.path().join(".git/worktrees");
+        let entrada = |nome: &str| {
+            std::fs::create_dir_all(lista.join(nome)).unwrap();
+            std::fs::write(lista.join(nome).join("locked"), "initializing").unwrap();
+        };
+        for nome in [
+            "arvore",
+            "arvore1",
+            "arvore2",
+            "arvore3",
+            "arvore4",
+            "arvore5",
+            "arvore-da-pessoa",
+        ] {
+            entrada(nome);
+        }
+        // O git morre entre criar o arquivo e escrever nele.
+        std::fs::write(lista.join("arvore1/gitdir"), "").unwrap();
+        std::fs::write(lista.join("arvore4/gitdir"), "/w/.git\n").unwrap();
+        std::fs::write(lista.join("arvore4/commondir"), "").unwrap();
+        std::fs::write(lista.join("arvore5/gitdir"), "/w/.g").unwrap();
+        // Uma cópia pronta, e outra que um git vivo está criando agora.
+        std::fs::write(lista.join("arvore2/gitdir"), "/x/.git\n").unwrap();
+        std::fs::write(lista.join("arvore2/commondir"), "../..\n").unwrap();
+        let vivo = lista.join("arvore3/gitdir");
+        let grava = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            std::fs::write(vivo, "/y/.git").unwrap();
+        });
+        git(&["worktree", "prune"]);
+        assert_eq!(
+            std::fs::read_dir(&lista).unwrap().count(),
+            7,
+            "o git passou a tirar sozinho"
+        );
+        tirar_pela_metade(d.path(), Path::new("/z/arvore"));
+        grava.join().unwrap();
+        let mut ficaram: Vec<_> = std::fs::read_dir(&lista)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        ficaram.sort();
+        assert_eq!(ficaram, ["arvore-da-pessoa", "arvore2", "arvore3"]);
     }
 
     #[test]

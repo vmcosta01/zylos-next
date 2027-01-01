@@ -3,7 +3,7 @@
 //! Uma decisão é a resposta da pessoa a uma pergunta de múltipla escolha (a ferramenta
 //! `humano.perguntar` com `opcoes`, ou uma lista numerada/com letras que o agente ofereceu
 //! junto de uma pergunta) quando a mensagem seguinte escolhe uma das opções: `2`, `2.`,
-//! `B)`, `opção 2`, ou o texto de uma opção (uma só). Palavras soltas como "decidi" não
+//! `B)`, `opção 2`, `a segunda`, ou o texto de uma opção (uma só). Palavras soltas como "decidi" não
 //! contam: sem opção oferecida antes, nada vira decisão.
 //!
 //! O resultado guarda de onde veio a oferta (`origem`), para o estado pós-compactação (44.5)
@@ -11,6 +11,28 @@
 
 use serde::Serialize;
 use serde_json::Value;
+
+const RESPOSTA_DE: &str = "Resposta de ";
+
+/// O resultado de `humano.perguntar` como o modelo vê: quem respondeu e o quê.
+pub(crate) fn com_quem_respondeu(quem: &str, resposta: &str) -> String {
+    format!("{RESPOSTA_DE}{quem}: {resposta}")
+}
+
+/// O contrário de [`com_quem_respondeu`]: só o que a pessoa escreveu.
+pub(crate) fn so_a_resposta(resultado: &str) -> &str {
+    resultado
+        .strip_prefix(RESPOSTA_DE)
+        .and_then(|r| r.split_once(": "))
+        .map_or(resultado, |(_, resposta)| resposta)
+}
+
+/// Quem respondeu por A2A é outro agente (o gateway põe `a2a:` antes do nome), não a pessoa.
+pub(crate) fn de_outro_agente(resultado: &str) -> bool {
+    resultado
+        .strip_prefix(RESPOSTA_DE)
+        .is_some_and(|r| r.starts_with("a2a:"))
+}
 
 /// Opções oferecidas à pessoa.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -99,7 +121,7 @@ impl Oferta {
     /// A opção que `resposta` escolhe, se ela escolhe exatamente uma.
     pub fn reconhecer(&self, resposta: &str) -> Option<Escolha> {
         let indice =
-            por_marca(resposta, self.opcoes.len()).or_else(|| por_texto(&self.opcoes, resposta))?;
+            por_marca(&self.opcoes, resposta).or_else(|| por_texto(&self.opcoes, resposta))?;
         Some(Escolha {
             indice,
             opcao: self.opcoes[indice].clone(),
@@ -140,40 +162,83 @@ fn posicao(marca: &str) -> Option<usize> {
     }
 }
 
-/// A resposta é só a marca: `2`, `2.`, `B)`, `opção 2`, `a 2`, `letra b`.
-fn por_marca(resposta: &str, n: usize) -> Option<usize> {
+/// A resposta é só a marca: `2`, `2.`, `B)`, `opção 2`, `letra b`, `a segunda`, `2ª`.
+fn por_marca(opcoes: &[String], resposta: &str) -> Option<usize> {
     let r = sem_acento(resposta.trim()).to_lowercase();
-    let r = r.trim_end_matches(['.', '!', ')', ' ']);
-    let r = ["opcao ", "opção ", "alternativa ", "letra ", "a ", "o "]
-        .iter()
-        .find_map(|p| r.strip_prefix(p))
-        .unwrap_or(r)
-        .trim();
-    let r = r.trim_end_matches(['.', ')']);
-    if r.chars().count() > 2 {
-        return None;
+    let mut r = r.trim_end_matches(['.', '!', ')', ' ']);
+    for p in ["quero ", "prefiro ", "escolho ", "fico com ", "pode ser "] {
+        r = r.strip_prefix(p).unwrap_or(r).trim_start();
     }
-    posicao(r).filter(|&i| i < n)
+    let artigo = r.strip_prefix("a ").or_else(|| r.strip_prefix("o "));
+    let r = artigo.unwrap_or(r).trim();
+    let nome = ["opcao", "alternativa", "letra"]
+        .iter()
+        .find_map(|p| r.strip_prefix(p)?.strip_prefix(' '))
+        .or_else(|| r.strip_suffix(" opcao"))
+        .or_else(|| r.strip_suffix(" alternativa"));
+    let r = nome.unwrap_or(r).trim();
+    let marca = r.trim_end_matches(['.', ')', 'ª', 'º']);
+    let i = if marca.chars().count() <= 2 {
+        posicao(marca)
+    } else {
+        // Se uma opção usa a própria palavra ("segunda-feira"), ela não é a posição.
+        let citada = opcoes
+            .iter()
+            .any(|o| contem_palavra(&sem_acento(o).to_lowercase(), marca));
+        // "segunda" sozinha pode ser o dia: só vale com o artigo ou com "opção".
+        let dia = matches!(marca, "segunda" | "quarta" | "quinta" | "sexta");
+        if citada || (dia && artigo.is_none() && nome.is_none()) {
+            return None;
+        }
+        ordinal(marca, opcoes.len())
+    };
+    i.filter(|&i| i < opcoes.len())
+}
+
+/// `"segunda"`/`"segundo"` → 1; `"ultima"` → a última de `n`. Sem acento e em minúsculas.
+fn ordinal(palavra: &str, n: usize) -> Option<usize> {
+    let raiz = palavra.strip_suffix(['a', 'o'])?;
+    if raiz == "ultim" {
+        return n.checked_sub(1);
+    }
+    [
+        "primeir", "segund", "terceir", "quart", "quint", "sext", "setim", "oitav", "non", "decim",
+    ]
+    .iter()
+    .position(|r| *r == raiz)
 }
 
 /// A resposta contém o texto de exatamente uma opção, ou o começo dela antes de `,`, `:`,
 /// ` - ` ou `(` ("SQLite" de "SQLite, num arquivo local"); sem acento e sem caixa.
 fn por_texto(opcoes: &[String], resposta: &str) -> Option<usize> {
     let r = sem_acento(resposta).to_lowercase();
-    let achadas: Vec<usize> = opcoes
+    let mut achadas = opcoes.iter().enumerate().filter_map(|(i, o)| {
+        let o = sem_acento(o).to_lowercase();
+        let cabeca = o.split([',', ':', '(']).next().unwrap_or_default();
+        let cabeca = cabeca.split(" - ").next().unwrap_or_default().trim();
+        let citado = [o.as_str(), cabeca]
+            .into_iter()
+            .find(|t| t.chars().count() >= 3 && contem_palavra(&r, t))?;
+        Some((i, recusada(&r, citado)))
+    });
+    match (achadas.next(), achadas.next()) {
+        (Some((i, false)), None) => Some(i),
+        _ => None,
+    }
+}
+
+/// O trecho vem com uma negação na mesma frase: "não quero sqlite", "sqlite não".
+fn recusada(texto: &str, trecho: &str) -> bool {
+    let Some((antes, depois)) = texto.split_once(trecho) else {
+        return false;
+    };
+    let pausa = [',', '.', ';', ':'];
+    let antes = antes.rsplit(pausa).next().unwrap_or_default();
+    let depois = depois.split(pausa).next().unwrap_or_default();
+    ["nao", "nem", "menos", "exceto"]
         .iter()
-        .enumerate()
-        .filter(|(_, o)| {
-            let o = sem_acento(o).to_lowercase();
-            let cabeca = o.split([',', ':', '(']).next().unwrap_or_default();
-            let cabeca = cabeca.split(" - ").next().unwrap_or_default().trim();
-            [o.as_str(), cabeca]
-                .iter()
-                .any(|t| t.chars().count() >= 3 && contem_palavra(&r, t))
-        })
-        .map(|(i, _)| i)
-        .collect();
-    (achadas.len() == 1).then(|| achadas[0])
+        .any(|n| contem_palavra(antes, n))
+        || contem_palavra(depois, "nao")
 }
 
 fn contem_palavra(texto: &str, trecho: &str) -> bool {
@@ -248,6 +313,53 @@ mod testes {
         // Opção fora da lista e resposta que cita as duas não decidem.
         assert!(o.reconhecer("3").is_none());
         assert!(o.reconhecer("entre postgres e sqlite, tanto faz").is_none());
+        // Recusar uma opção não é escolhê-la.
+        for r in [
+            "não quero sqlite",
+            "sqlite não",
+            "não quero postgres, sqlite nem arquivo",
+        ] {
+            assert!(o.reconhecer(r).is_none(), "{r}");
+        }
+        assert_eq!(o.reconhecer("não, sqlite").unwrap().indice, 1);
+    }
+
+    /// Defeito 319: a pessoa responde "a segunda".
+    #[test]
+    fn escolha_pela_posicao_por_extenso() {
+        let de = |ops: &[&str]| {
+            Oferta::de_pergunta(&json!({"pergunta": "Qual?", "opcoes": ops}), "p").unwrap()
+        };
+        let o = de(&["Postgres", "SQLite", "Arquivo"]);
+        for (r, i) in [
+            ("a segunda", 1),
+            ("A segunda.", 1),
+            ("a segunda opção", 1),
+            ("segunda opção", 1),
+            ("quero a 2ª", 1),
+            ("prefiro o segundo", 1),
+            ("primeira", 0),
+            ("a última", 2),
+            ("fico com a terceira!", 2),
+        ] {
+            assert_eq!(o.reconhecer(r).map(|e| e.indice), Some(i), "{r}");
+        }
+        for r in [
+            "segunda",
+            "a quarta",
+            "na segunda eu decido",
+            "não quero a segunda",
+            "a segunda ou a terceira",
+            "tanto faz, me explique melhor",
+        ] {
+            assert!(o.reconhecer(r).is_none(), "{r}");
+        }
+        let nega = de(&["Não migrar", "Migrar"]);
+        assert!(nega.reconhecer("migrar não").is_none());
+        // Dias da semana: "a segunda" é o dia, não a posição.
+        let dias = de(&["Segunda-feira", "Terça-feira"]);
+        assert!(dias.reconhecer("a segunda").is_none());
+        assert_eq!(dias.reconhecer("terça-feira").unwrap().indice, 1);
     }
 
     #[test]

@@ -59,6 +59,24 @@ Licença MIT
 As 12 formas de robô em `apps/zylos-cockpit/src/components/robo.rs` e as cores em
 `crates/zylos-contrato/src/robo.rs` vêm de `web/app.js` do SuperBot, passadas para Rust.
 
+tinyasr (https://github.com/dkaraush/tinyasr)
+Copyright (c) 2026 os autores do tinyasr
+Licença Apache 2.0, em `crates/tinyasr/LICENSE`
+
+O reconhecedor de fala em `crates/tinyasr` é cópia do tinyasr, com as mudanças listadas em
+`crates/tinyasr/LEIA-ME.md`. O modelo, baixado à parte, foi treinado com o YODAS
+(https://huggingface.co/datasets/espnet/yodas, CC BY 3.0). O detector de voz é o
+Silero VAD (https://github.com/snakers4/silero-vad, licença MIT).
+
+Craft, da storytold (https://github.com/storytold)
+Copyright (c) 2026 ArtCraft Team e os colaboradores de cada projeto
+Copyright (c) 2026 aiongg and the indd-utils contributors
+Licença MIT ou Apache-2.0
+
+Os plugins `crates/zylos-sandbox/plugins/craft-*` usam peças do pdfcraft, wordcraft, deckcraft,
+gridcraft, indd-utils e craft-libs. Os avisos e as licenças deles, e das fontes que vêm junto, estão
+em `crates/zylos-sandbox/plugins/creditos-storytold`.
+
 Sculta (https://github.com/wrong-nebula/sculta)
 Copyright (c) 2026 wrong-nebula and Sculta contributors
 Licença MIT
@@ -66,7 +84,7 @@ Licença MIT
 As receitas e os limites em `skills/sculta/SKILL.md` vêm do guia oficial do Sculta 0.6.0. O
 programa não acompanha o zylos.
 
-Texto da licença MIT, que vale para os quatro projetos acima:
+Texto da licença MIT, que vale para os projetos acima que a usam:
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -98,5 +116,34 @@ desse projeto, com outro texto.
 
 ---
 
+As fórmulas de gancho e os formatos de `skills/roteiros-redes-sociais/SKILL.md` foram adaptados
+do Jakeschincariol/instagram-agent-skill, sob a licença MIT (texto acima).
+Copyright (c) 2026 Jake Schincariol
+
+---
+
 A ideia de dar um tipo a cada ação de conector, em `crates/zylos-ferramentas/src/conectores.rs`,
 vem do oomol-lab/open-connector (Apache-2.0 modificada). Nenhum código dele foi copiado.
+
+---
+
+Vozes dos bots (F49.21)
+
+Os modelos abaixo não vêm com o zylos: cada pessoa baixa os que quiser. O código que os
+faz falar está em `crates/zylos-rag/src/voz`.
+
+- Grace e Thiago: Kitten TTS 2 mini, da KittenML (Apache-2.0).
+- Pokka: Pokka, de bgub (código e modelo Apache-2.0; o código entra pela dependência
+  `pokka-core`). Usa o Mimi, da Kyutai (CC BY 4.0). A voz em português vem do FLEURS-R,
+  do Google (CC BY 4.0).
+- Inês, Caio e Rafael: loudr-1-turbo, da loudreader (código `loudkit` Apache-2.0),
+  sobre o Chatterbox, da Resemble AI (MIT). A voz Inês vem do CML-TTS e as vozes Caio e
+  Rafael, do Multilingual LibriSpeech (as duas coleções em CC BY 4.0).
+- O motor de Grace, Thiago, Inês, Caio e Rafael é o ONNX Runtime, da Microsoft (MIT).
+
+CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+
+---
+
+Os documentos de teste de `crates/zylos-word/tests/dados/everything/` vêm do HeyPuter/everything
+(`src/documents`, commit 29453aee), sob a licença MIT. Copyright (c) 2026 Puter Technologies Inc.

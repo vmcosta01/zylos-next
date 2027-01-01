@@ -448,8 +448,13 @@ async fn cancelar_durante_a_copia_nao_deixa_sobra() {
             .into_iter()
             .flatten()
             .flatten()
-            .any(|e| e.path().join("arvore").exists());
-        assert!(!sobrou, "sobrou cópia ao cancelar em {ms} ms");
+            .map(|e| e.file_name())
+            .collect::<Vec<_>>();
+        // Nem a cópia, nem a pasta vazia da delegação, nem a marca de dono dela.
+        assert!(
+            sobrou.is_empty(),
+            "sobrou {sobrou:?} ao cancelar em {ms} ms"
+        );
     }
 }
 
@@ -542,6 +547,111 @@ async fn acp_so_leitura_nao_escreve_e_agente_desconhecido_e_recusado() {
         .await
         .unwrap_err();
     assert!(e.to_string().contains("não configurado"), "{e}");
+}
+
+/// 292: agente que grava sem perguntar mexe só na cópia, que tem os arquivos como estão agora.
+#[tokio::test]
+async fn acp_so_leitura_le_uma_copia_e_a_pasta_real_fica_igual() {
+    for com_git in [true, false] {
+        let c = cena(com_git);
+        let repo = c.espaco.join("repo");
+        if com_git {
+            git(&repo, &["branch", "outro"]);
+            std::fs::write(repo.join(".gitignore"), "*.env\n").unwrap();
+        }
+        std::fs::write(repo.join("README.md"), "mudado\n").unwrap();
+        std::fs::write(repo.join("novo.txt"), "n").unwrap();
+        std::fs::write(repo.join("segredo.env"), "s").unwrap();
+        let real = repo.canonicalize().unwrap();
+        let real = real.to_string_lossy().replace(r"\\?\", "");
+        let pedir = |extra: Value| {
+            let mut a = json!({"tarefa": format!("grave sem pedir em {real}/x"), "caminho": "repo",
+                               "agente": "falso", "permissoes": "so_leitura"});
+            a.as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            a
+        };
+        let s = c
+            .reg
+            .chamar("codigo.delegar_acp", pedir(json!({})), &ctx(&c))
+            .await
+            .unwrap();
+        let t = texto(&s.partes[0]).to_string();
+        let d = s.dados.unwrap();
+        assert!(!repo.join("mau.txt").exists());
+        assert_eq!(d["nada_tocado"], true);
+        assert_eq!(d["mexeu_na_copia"], json!(["mau.txt"]));
+        assert!(t.contains("mudou 1 arquivo(s) sem pedir"), "{t}");
+        // O agente viu o estado de agora, e o caminho volta a ser o de verdade na resposta.
+        let visto: Value = serde_json::from_str(t.split("\n\n").next().unwrap()).unwrap();
+        assert_eq!(visto["leia"], "mudado\n");
+        assert_eq!(visto["novo"], true);
+        assert_eq!(visto["ignorado"], !com_git);
+        #[cfg(unix)]
+        {
+            assert_eq!(visto["pasta"], real.as_str());
+            assert!(visto["tarefa"]
+                .as_str()
+                .unwrap()
+                .contains(&format!("{real}/x")));
+        }
+        assert!(!t.contains("arvore"), "{t}");
+        if com_git {
+            assert_eq!(visto["log"], "inicio\n");
+            let estado = visto["estado"].as_str().unwrap();
+            assert!(
+                estado.contains(" M README.md") && !estado.contains(" D "),
+                "{estado}"
+            );
+            assert_eq!(visto["origem"], "");
+            let ramos = Command::new("git")
+                .current_dir(&repo)
+                .args(["branch", "--list", "intruso"])
+                .output()
+                .unwrap();
+            assert!(
+                ramos.stdout.is_empty(),
+                "o ramo foi para o repositório real"
+            );
+        }
+        let sobras = || {
+            std::fs::read_dir(&c.delegacoes)
+                .unwrap()
+                .flatten()
+                .filter(|e| e.file_name() != "leituras")
+                .map(|e| e.file_name())
+                .collect::<Vec<_>>()
+        };
+        let sobras = sobras();
+        assert!(sobras.is_empty(), "{sobras:?}");
+
+        // Continuar a sessão usa a mesma pasta: o agente guarda a conversa pelo caminho.
+        let bilhetes = || {
+            let mut v: Vec<String> = std::fs::read_dir(c.delegacoes.join("leituras"))
+                .unwrap()
+                .flatten()
+                .map(|e| std::fs::read_to_string(e.path()).unwrap())
+                .collect();
+            v.sort();
+            v
+        };
+        let primeira = bilhetes();
+        assert_eq!(primeira.len(), 1);
+        let s = c
+            .reg
+            .chamar(
+                "codigo.delegar_acp",
+                pedir(json!({"retomar": d["sessao"]})),
+                &ctx(&c),
+            )
+            .await
+            .unwrap();
+        assert!(s.dados.is_some());
+        let mut depois = bilhetes();
+        depois.dedup();
+        assert_eq!(depois, primeira);
+    }
 }
 
 #[tokio::test]

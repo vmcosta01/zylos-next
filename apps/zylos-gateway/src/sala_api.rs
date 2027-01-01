@@ -81,8 +81,6 @@ pub struct SalasApi {
     respondedor: Option<Arc<dyn Redator>>,
     /// F49.20: pasta dos bots e o bot que responde, para mostrar o robô dele.
     bot_do_agente: Option<(std::path::PathBuf, String)>,
-    /// API de voz da resposta (F49.11), lida do ambiente na primeira vez.
-    falador: Arc<std::sync::OnceLock<Option<Arc<dyn crate::sala_voz::Falador>>>>,
     /// Última foto de tela mostrada ao agente em cada sala (F49.11).
     telas: Arc<Mutex<HashMap<String, crate::sala_tela::Tela>>>,
     /// Salas com o agente respondendo (uma resposta por vez).
@@ -372,14 +370,16 @@ impl SalasApi {
             .as_ref()
     }
 
-    /// Quem transcreve as falas (F49.7), se configurado.
-    fn transcritor(&self) -> Option<&Arc<dyn Transcritor>> {
+    /// Quem transcreve as falas (F49.7): o serviço configurado ou, sem ele, o motor local (F97),
+    /// se o modelo já foi baixado. O local não fica guardado, para valer logo após o download.
+    fn transcritor(&self) -> Option<Arc<dyn Transcritor>> {
         self.transcritor
             .get_or_init(|| {
                 ConfigTranscricao::do_ambiente()
                     .map(|c| Arc::new(TranscritorHttp::new(c)) as Arc<dyn Transcritor>)
             })
-            .as_ref()
+            .clone()
+            .or_else(crate::fala_local::transcritor)
     }
 
     /// F49.7: o agente ouve a sala enquanto o dono quiser (só ele liga e desliga); a
@@ -415,7 +415,7 @@ impl SalasApi {
             let (salas, sala) = (self.salas.clone(), sala.to_string());
             Arc::new(move || travar(&salas).escutando(&sala))
         };
-        sala_escuta::ouvir(pacotes, transcritor.clone(), liberada, tx_fala);
+        sala_escuta::ouvir(pacotes, transcritor, liberada, tx_fala);
         let (api, sala) = (self.clone(), sala.to_string());
         tokio::spawn(async move {
             while let Some(fala) = falas.recv().await {
@@ -580,17 +580,6 @@ impl SalasApi {
         Ok(())
     }
 
-    fn falador(&self) -> Option<&Arc<dyn crate::sala_voz::Falador>> {
-        self.falador
-            .get_or_init(|| {
-                crate::sala_voz::ConfigFala::do_ambiente().map(|c| {
-                    Arc::new(crate::sala_voz::FaladorHttp::new(c))
-                        as Arc<dyn crate::sala_voz::Falador>
-                })
-            })
-            .as_ref()
-    }
-
     /// F49.11: alguém chamou o agente pelo nome; ele responde (texto e, com a API de voz,
     /// áudio) a todos na chamada. Uma resposta por vez em cada sala.
     fn responder(&self, sala: &str, quem: &str, pergunta: String) {
@@ -620,7 +609,12 @@ impl SalasApi {
             ));
         }
         let imagem = tela.map(|t| t.base64);
-        let falador = self.falador().cloned();
+        // Lido a cada resposta: a voz pode ter sido baixada com a reunião em andamento.
+        let falador = crate::sala_voz::falador_da_sala();
+        let voz = match &self.bot_do_agente {
+            Some((pasta, bot)) => crate::vozes::do_bot(pasta, bot),
+            None => zylos_contrato::voz::PADRAO,
+        };
         let vez = VezDeResponder {
             api: self.clone(),
             sala: sala.to_string(),
@@ -652,11 +646,8 @@ impl SalasApi {
                     }
                 };
             let audio = match &falador {
-                Some(f) => match f.falar(&texto_resposta).await {
-                    Ok(a) => Some(base64::Engine::encode(
-                        &base64::engine::general_purpose::STANDARD,
-                        a,
-                    )),
+                Some(f) => match f.falar(&texto_resposta, voz).await {
+                    Ok(a) => Some(a),
                     Err(e) => {
                         tracing::warn!("sala: a voz do agente falhou: {e}");
                         None
@@ -689,8 +680,11 @@ impl SalasApi {
                     "tipo": "agente_fala",
                     "nome": crate::sala_voz::nome_do_agente(),
                     "texto": texto_resposta,
-                    "audio": audio,
-                    "formato": "mp3",
+                    "audio": audio.as_ref().map(|a| base64::Engine::encode(
+                        &base64::engine::general_purpose::STANDARD,
+                        a,
+                    )),
+                    "formato": audio.as_deref().map_or("mp3", crate::sala_voz::formato),
                     "ms": ms,
                 })),
             );

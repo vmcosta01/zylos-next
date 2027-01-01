@@ -178,13 +178,8 @@ impl Task {
         self
     }
 
-    /// Sets the scheduling priority for this task (builder pattern).
-    pub fn with_priority(mut self, priority: Priority) -> Self {
-        self.priority = priority;
-        self
-    }
-
     /// Sets the required agent capabilities for this task (builder pattern).
+    #[cfg(test)]
     pub fn with_capabilities(mut self, caps: Vec<String>) -> Self {
         self.required_capabilities = caps;
         self
@@ -512,6 +507,9 @@ impl SwarmOrchestrator {
         .bind(&tags_json)
         .execute(&self.pool)
         .await?;
+        if !task.dependencies.is_empty() {
+            self.sync_dependents().await?;
+        }
         Ok(())
     }
 
@@ -659,6 +657,7 @@ impl SwarmOrchestrator {
         }
 
         self.update_task(&task).await?;
+        self.sync_dependents().await?;
         Ok(task)
     }
 
@@ -719,10 +718,56 @@ impl SwarmOrchestrator {
         task.updated_at = Utc::now();
 
         self.update_task(&task).await?;
+        self.sync_dependents().await?;
         Ok(task)
     }
 
     // -- Dependency Resolution --
+
+    /// 96.8: tarefa que depende, direta ou indiretamente, de uma que falhou ou foi cancelada
+    /// fica `Blocked`, com o nome da causa; quando a causa some, volta a esperar. `Blocked` por
+    /// outro motivo não é tocada.
+    async fn sync_dependents(&self) -> Result<(), SwarmError> {
+        let all = self.query_tasks(&TaskQuery::default()).await?;
+        let by_id: HashMap<&str, &Task> = all.iter().map(|t| (t.id.as_str(), t)).collect();
+        let mut freed = false;
+        for task in &all {
+            let stopped = task.state == TaskState::Blocked
+                && task
+                    .error
+                    .as_deref()
+                    .is_some_and(|e| e.starts_with(DEPENDENCY_STOP));
+            if !stopped && task.state != TaskState::Pending {
+                continue;
+            }
+            let reason = failed_dependency(task, &by_id).map(|cause| {
+                let what = if cause.state == TaskState::Failed {
+                    "falhou"
+                } else {
+                    "foi cancelada"
+                };
+                format!("{DEPENDENCY_STOP}\"{}\", que {what}", cause.name)
+            });
+            if reason == task.error && stopped == reason.is_some() {
+                continue;
+            }
+            let mut updated = task.clone();
+            updated.state = if reason.is_some() {
+                TaskState::Blocked
+            } else {
+                freed = true;
+                TaskState::Pending
+            };
+            updated.error = reason;
+            updated.updated_at = Utc::now();
+            self.update_task(&updated).await?;
+        }
+        if freed {
+            // Quem já tinha tudo pronto não recebe outro aviso de conclusão.
+            self.initialize_ready_tasks().await?;
+        }
+        Ok(())
+    }
 
     /// Checks for cycles in the task dependency graph.
     pub async fn validate_dag(&self) -> Result<(), SwarmError> {
@@ -1129,6 +1174,29 @@ fn validate_transition(from: TaskState, to: TaskState) -> Result<(), SwarmError>
     }
 }
 
+/// Começo do motivo gravado em quem parou por causa de uma dependência.
+const DEPENDENCY_STOP: &str = "parada: depende de ";
+
+/// A primeira dependência, direta ou indireta, que falhou ou foi cancelada.
+fn failed_dependency<'a>(task: &Task, by_id: &HashMap<&str, &'a Task>) -> Option<&'a Task> {
+    let mut seen = std::collections::HashSet::new();
+    let mut queue: Vec<&str> = task.dependencies.iter().map(String::as_str).collect();
+    while let Some(id) = queue.pop() {
+        if !seen.insert(id) {
+            continue;
+        }
+        let Some(dep) = by_id.get(id).copied() else {
+            continue;
+        };
+        match dep.state {
+            TaskState::Failed | TaskState::Cancelled => return Some(dep),
+            TaskState::Done => {}
+            _ => queue.extend(dep.dependencies.iter().map(String::as_str)),
+        }
+    }
+    None
+}
+
 fn build_dependency_graph(tasks: &[Task]) -> DiGraph<TaskId, ()> {
     let mut graph = DiGraph::new();
     let mut node_map: HashMap<&str, NodeIndex> = HashMap::new();
@@ -1376,6 +1444,59 @@ mod tests {
         // Child should now be Ready
         let c = orch.get_task(&child.id).await.unwrap().unwrap();
         assert_eq!(c.state, TaskState::Ready);
+    }
+
+    /// 96.8: A falha e para B e C; com duas causas, só destrava quando as duas somem.
+    #[tokio::test]
+    async fn falha_para_as_dependentes_e_a_nova_tentativa_destrava() {
+        let orch = test_orchestrator().await;
+        let a = Task::new("A", "");
+        let x = Task::new("X", "");
+        let b = Task::new("B", "").with_dependencies(vec![a.id.clone()]);
+        let c = Task::new("C", "").with_dependencies(vec![b.id.clone(), x.id.clone()]);
+        let solta = Task::new("Solta", "");
+        for t in [&a, &x, &b, &c, &solta] {
+            orch.add_task(t).await.unwrap();
+        }
+        orch.initialize_ready_tasks().await.unwrap();
+        let ver = |id: String| {
+            let orch = &orch;
+            async move {
+                let t = orch.get_task(&id).await.unwrap().unwrap();
+                (t.state, t.error.unwrap_or_default())
+            }
+        };
+        for (t, fim) in [(&a, TaskState::Failed), (&x, TaskState::Failed)] {
+            orch.transition_task(&t.id, TaskState::Running, None)
+                .await
+                .unwrap();
+            orch.transition_task(&t.id, fim, Some("x".into()))
+                .await
+                .unwrap();
+        }
+        let (estado, motivo) = ver(b.id.clone()).await;
+        assert_eq!(estado, TaskState::Blocked);
+        assert!(motivo.contains("\"A\", que falhou"), "{motivo}");
+        assert_eq!(ver(c.id.clone()).await.0, TaskState::Blocked);
+        assert_eq!(ver(solta.id.clone()).await.0, TaskState::Ready);
+
+        orch.retry_task(&a.id).await.unwrap();
+        assert_eq!(ver(b.id.clone()).await, (TaskState::Pending, String::new()));
+        let (estado, motivo) = ver(c.id.clone()).await;
+        assert_eq!(estado, TaskState::Blocked);
+        assert!(motivo.contains("\"X\""), "{motivo}");
+
+        orch.retry_task(&x.id).await.unwrap();
+        assert_eq!(ver(c.id.clone()).await.0, TaskState::Pending);
+
+        orch.transition_task(&a.id, TaskState::Cancelled, None)
+            .await
+            .unwrap();
+        assert!(ver(c.id.clone()).await.1.contains("foi cancelada"));
+        // Quem chega depois da falha já entra parada.
+        let nova = Task::new("Nova", "").with_dependencies(vec![a.id.clone()]);
+        orch.add_task(&nova).await.unwrap();
+        assert_eq!(ver(nova.id).await.0, TaskState::Blocked);
     }
 
     #[tokio::test]

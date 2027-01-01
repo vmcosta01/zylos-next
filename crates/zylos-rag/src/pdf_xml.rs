@@ -1,8 +1,10 @@
-//! As posições do texto e das imagens de um PDF, lidas da saída de `pdftohtml -xml` (34.7), e os
-//! títulos que o tamanho da letra e o negrito mostram.
+//! As posições do texto e das imagens de um PDF (34.7) e os títulos que o tamanho da letra e o
+//! negrito mostram.
 
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
+
+use crate::pdf_grade::{self, Grade};
 
 /// Um retângulo na página; `y` cresce para baixo.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -57,7 +59,8 @@ pub struct Linha {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Imagem {
     pub caixa: Caixa,
-    pub arquivo: String,
+    /// O lugar dela nas medidas do leitor, para recortar.
+    pub original: zylos_pdf::Caixa,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -66,6 +69,7 @@ pub struct Pagina {
     pub altura: f32,
     pub linhas: Vec<Linha>,
     pub imagens: Vec<Imagem>,
+    pub grades: Vec<Grade>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -76,153 +80,88 @@ pub struct Titulo {
     pub texto: String,
 }
 
-/// As páginas do XML. O que vier torto é pulado: a leitura nunca falha por causa de um elemento.
-pub fn ler(xml: &str) -> Vec<Pagina> {
-    let mut fontes: HashMap<&str, (f32, bool)> = HashMap::new();
-    let mut paginas: Vec<Pagina> = Vec::new();
-    for pedaco in xml.split('<').skip(1) {
-        let Some((tag, _)) = pedaco.split_once('>') else {
+/// As medidas daqui são em pontos de 108 por polegada; as do leitor, de 72.
+const ESCALA: f32 = 1.5;
+
+/// A página do leitor de PDF, só com o texto em pé.
+pub fn de(p: &zylos_pdf::Pagina) -> Pagina {
+    let retos = p.trechos.iter().filter(|t| t.giro == 0);
+    let riscos: Vec<Caixa> = p.riscos.iter().map(|c| caixa_de(*c)).collect();
+    let grades = pdf_grade::achar(&riscos);
+    Pagina {
+        largura: p.largura * ESCALA,
+        altura: p.altura * ESCALA,
+        linhas: retos
+            .flat_map(|t| {
+                let caixa = caixa_de(t.caixa);
+                let grade = grades.iter().find(|g| g.contem(&caixa));
+                let cortes = grade.map_or(Vec::new(), |g| g.cortes(&caixa));
+                pedacos(t, caixa, &cortes)
+            })
+            .collect(),
+        imagens: p
+            .figuras
+            .iter()
+            .map(|c| Imagem {
+                caixa: caixa_de(*c),
+                original: *c,
+            })
+            .collect(),
+        grades,
+    }
+}
+
+/// O trecho, partido onde um risco em pé passa entre as letras: são células vizinhas.
+fn pedacos(t: &zylos_pdf::Trecho, caixa: Caixa, cortes: &[f32]) -> Vec<Linha> {
+    let linha = |caixa: Caixa, texto: &str| Linha {
+        caixa,
+        texto: junto(texto),
+        tamanho: (t.tamanho * ESCALA).round(),
+        negrito: t.negrito,
+    };
+    let letras: Vec<char> = t.texto.chars().collect();
+    if cortes.is_empty() || letras.len() != t.letras.len() {
+        return vec![linha(caixa, &t.texto)];
+    }
+    let lado = |x: f32| caixa.x0 + x * ESCALA;
+    let mut out: Vec<(usize, Caixa, String)> = Vec::new();
+    let mut comeca = true;
+    for (letra, (de, ate)) in letras.iter().zip(&t.letras) {
+        if letra.is_whitespace() {
+            if let Some(u) = out.last_mut() {
+                u.2.push(' ');
+            }
+            comeca = true;
             continue;
-        };
-        let nome = tag.split_whitespace().next().unwrap_or_default();
-        let numero = |n: &str| atributo(tag, n)?.parse::<f32>().ok();
-        match nome {
-            "fontspec" => {
-                if let (Some(id), Some(t)) = (atributo(tag, "id"), numero("size")) {
-                    let familia = atributo(tag, "family").unwrap_or_default();
-                    fontes.insert(id, (t, e_negrito(familia)));
-                }
+        }
+        let (x0, x1) = (lado(*de), lado(*ate));
+        let celula = cortes.partition_point(|x| *x < (x0 + x1) / 2.0);
+        // Palavra não se parte: risco no meio dela é de outra coisa, ou ela vazou da célula.
+        let comeca = std::mem::take(&mut comeca);
+        match out.last_mut().filter(|u| !comeca || u.0 == celula) {
+            Some(u) => {
+                // Escrita da direita para a esquerda vem com o x descendo.
+                u.1 = u.1.unir(&Caixa { x0, x1, ..caixa });
+                u.2.push(*letra);
             }
-            "page" => paginas.push(Pagina {
-                largura: numero("width").unwrap_or_default(),
-                altura: numero("height").unwrap_or_default(),
-                ..Default::default()
-            }),
-            "image" => {
-                let arquivo = atributo(tag, "src").and_then(|s| s.rsplit(['/', '\\']).next());
-                if let (Some(p), Some(caixa), Some(a)) =
-                    (paginas.last_mut(), caixa_de(tag), arquivo)
-                {
-                    p.imagens.push(Imagem {
-                        caixa,
-                        arquivo: entidades(a),
-                    });
-                }
-            }
-            "text" => {
-                // `pedaco` acaba no próximo `<`: o miolo inteiro sai do XML, até `</text>`.
-                let inicio = pedaco.as_ptr() as usize - xml.as_ptr() as usize + tag.len() + 1;
-                let miolo = xml[inicio..].split("</text>").next().unwrap_or_default();
-                let (Some(p), Some(caixa)) = (paginas.last_mut(), caixa_de(tag)) else {
-                    continue;
-                };
-                let fonte = atributo(tag, "font").and_then(|f| fontes.get(f));
-                let (tamanho, negrito) = fonte.copied().unwrap_or_default();
-                let linha = Linha {
-                    caixa,
-                    texto: sem_tags(miolo),
-                    tamanho,
-                    negrito: negrito || todo_negrito(miolo),
-                };
-                // Texto repetido por cima de si mesmo é negrito falso.
-                let repetida = p
-                    .linhas
-                    .iter()
-                    .any(|l| l.texto == linha.texto && l.caixa.quase(&caixa));
-                if !linha.texto.is_empty() && !repetida {
-                    p.linhas.push(linha);
-                }
-            }
-            _ => {}
+            None => out.push((celula, Caixa { x0, x1, ..caixa }, letra.to_string())),
         }
     }
-    paginas
+    out.iter().map(|(_, c, texto)| linha(*c, texto)).collect()
 }
 
-/// O `pdftohtml` só marca `<b>` quando a letra se chama "Bold"; as do LaTeX têm outros nomes.
-fn e_negrito(familia: &str) -> bool {
-    let f = familia.to_lowercase();
-    f.contains("bold") || f.contains("cmbx") || f.ends_with("-medi")
-}
-
-fn atributo<'a>(tag: &'a str, nome: &str) -> Option<&'a str> {
-    let (_, resto) = tag.split_once(&format!(" {nome}=\""))?;
-    resto.split('"').next()
-}
-
-fn caixa_de(tag: &str) -> Option<Caixa> {
-    let n = |nome: &str| atributo(tag, nome)?.parse::<f32>().ok();
-    let (x0, y0) = (n("left")?, n("top")?);
-    Some(Caixa {
-        x0,
-        y0,
-        x1: x0 + n("width")?,
-        y1: y0 + n("height")?,
-    })
-}
-
-fn sem_tags(miolo: &str) -> String {
-    let mut t = String::new();
-    for (i, parte) in miolo.split('<').enumerate() {
-        let texto = if i == 0 {
-            parte
-        } else {
-            parte.split_once('>').map_or("", |x| x.1)
-        };
-        t.push_str(texto);
+fn caixa_de(c: zylos_pdf::Caixa) -> Caixa {
+    Caixa {
+        x0: c.x0 * ESCALA,
+        y0: c.y0 * ESCALA,
+        x1: c.x1 * ESCALA,
+        y1: c.y1 * ESCALA,
     }
-    junto(&entidades(&t))
-}
-
-fn todo_negrito(miolo: &str) -> bool {
-    let m = miolo.trim();
-    let dentro = m.strip_prefix("<b>").and_then(|m| m.strip_suffix("</b>"));
-    dentro.is_some_and(|d| !d.contains("</b>"))
 }
 
 /// Espaços e quebras viram um espaço só.
 pub(crate) fn junto(t: &str) -> String {
     t.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-fn entidades(t: &str) -> String {
-    let mut out = String::with_capacity(t.len());
-    let mut resto = t;
-    while let Some((antes, depois)) = resto.split_once('&') {
-        out.push_str(antes);
-        let achada = depois
-            .split_once(';')
-            .and_then(|(e, r)| Some((entidade(e)?, r)));
-        match achada {
-            Some((c, r)) => {
-                out.push(c);
-                resto = r;
-            }
-            None => {
-                out.push('&');
-                resto = depois;
-            }
-        }
-    }
-    out + resto
-}
-
-fn entidade(e: &str) -> Option<char> {
-    Some(match e {
-        "amp" => '&',
-        "lt" => '<',
-        "gt" => '>',
-        "quot" => '"',
-        "apos" => '\'',
-        _ => {
-            let n = e.strip_prefix('#')?;
-            let v = match n.strip_prefix(['x', 'X']) {
-                Some(h) => u32::from_str_radix(h, 16).ok()?,
-                None => n.parse().ok()?,
-            };
-            char::from_u32(v)?
-        }
-    })
 }
 
 /// O tamanho de letra em que há mais texto.
@@ -388,45 +327,27 @@ pub(crate) mod testes {
     }
 
     #[test]
-    fn le_o_xml_do_poppler() {
-        let xml = r##"<page number="1" position="absolute" top="0" left="0" height="1263" width="892">
-	<fontspec id="0" size="24" family="Helvetica" color="#000000"/>
-<image top="483" left="90" width="300" height="180" src="pasta/out-1_1.png"/>
-<text top="76" left="90" width="156" height="22" font="0"><b>1. Resultados</b></text>
-<text top="76" left="91" width="156" height="22" font="0"><b>1. Resultados</b></text>
-<text top="126" left="90" width="433" height="15" font="1">Texto <i>do</i> <a href="x">link</a> &amp;&#160;mais</text>
-<text top="150" left="90" width="4" height="15" font="1"> </text>
-</page>
-<page number="2" height="1263" width="892">
-<text top="76" left="90" width="156" height="22" font="0">Fim</text>
-</page>"##;
-        let ps = ler(xml);
-        assert_eq!(ps.len(), 2);
-        let (a, b) = (&ps[0].linhas[0], &ps[0].linhas[1]);
-        assert_eq!(ps[0].linhas.len(), 2);
-        assert_eq!(
-            (a.texto.as_str(), a.tamanho, a.negrito),
-            ("1. Resultados", 24.0, true)
-        );
-        assert_eq!(
-            (b.texto.as_str(), b.tamanho, b.negrito),
-            ("Texto do link & mais", 0.0, false)
-        );
-        assert_eq!(ps[0].imagens[0].arquivo, "out-1_1.png");
-        assert_eq!(ps[1].linhas[0].tamanho, 24.0);
-    }
-
-    #[test]
     fn numero_do_titulo_num_trecho_a_parte() {
-        let xml = r##"<page number="1" height="800" width="600">
-<fontspec id="0" size="15" family="ABCDEF+NimbusRomNo9L-Medi"/>
-<fontspec id="1" size="15" family="ABCDEF+NimbusRomNo9L-Regu"/>
-<text top="10" left="90" width="19" height="13" font="0">3.2</text>
-<text top="10" left="124" width="61" height="13" font="0">Prazos</text>
-<text top="40" left="90" width="19" height="13" font="1">12</text>
-<text top="40" left="124" width="300" height="13" font="1">dias corridos, contados da entrega</text>
-</page>"##;
-        let ts = titulos(&ler(xml));
+        let com = |texto: &str, x0, x1, y, negrito| Linha {
+            negrito,
+            ..linha(texto, x0, x1, y)
+        };
+        let p = Pagina {
+            linhas: vec![
+                com("3.2", 90.0, 109.0, 10.0, true),
+                com("Prazos", 124.0, 185.0, 10.0, true),
+                com("12", 90.0, 109.0, 40.0, false),
+                com(
+                    "dias corridos, contados da entrega",
+                    124.0,
+                    424.0,
+                    40.0,
+                    false,
+                ),
+            ],
+            ..Default::default()
+        };
+        let ts = titulos(&[p]);
         let ts: Vec<_> = ts.iter().map(|t| t.texto.as_str()).collect();
         assert_eq!(ts, ["3.2 Prazos"]);
     }
@@ -440,6 +361,7 @@ pub(crate) mod testes {
                 ..linha(texto, 0.0, 90.0, y)
             };
             Pagina {
+                grades: Vec::new(),
                 largura: 100.0,
                 altura: 200.0,
                 linhas: vec![

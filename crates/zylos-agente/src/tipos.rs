@@ -929,6 +929,11 @@ pub struct EscolhaModelo {
     /// porque esse texto passaria por palavra da pessoa.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub texto_de_fora: bool,
+    /// O que foi pedido de verdade, quando a tarefa é um texto montado pelo zylos (regras, conversas
+    /// e o fim do chat em volta): só ele conta na conferência da resposta (68.15). Vazio = nada a
+    /// conferir; `None` = a tarefa inteira é o pedido.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub so_o_pedido: Option<String>,
     /// Conselheiro só desta execução (`/conselheiro <modelo>`, F47.10); vazio = o do bot.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conselheiro: Option<String>,
@@ -960,6 +965,7 @@ impl EscolhaModelo {
             && self.rapido.is_none()
             && !self.temporaria
             && !self.texto_de_fora
+            && self.so_o_pedido.is_none()
             && self.conselheiro.is_none()
             && self.editor.is_none()
     }

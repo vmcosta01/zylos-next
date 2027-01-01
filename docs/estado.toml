@@ -145,8 +145,8 @@ provas = [
 [[area]]
 nome = "Documentos (RAG)"
 estado = "beta"
-nota = "Busca híbrida com modelo semântico local e reordenador; lento em processador sem AVX-512"
-fase = "22.9"
+nota = "Busca híbrida com modelo semântico local e reordenador; uns 6 s por consulta em processador sem AVX-512 (EPYC 7763, 22.9)"
+fase = "74.11"
 codigo = [
   "crates/zylos-rag/src/lib.rs",
 ]
@@ -292,9 +292,8 @@ provas = [
 
 [[area]]
 nome = "Daemon"
-estado = "beta"
-nota = "Serviço do sistema que levanta o gateway quando ele cai; serviço do Windows em teste de uso"
-fase = "F20"
+estado = "estavel"
+nota = "Serviço do sistema que levanta o gateway quando ele cai; F20 toda provada e auditada (evals/audits/f20-audit.md, 2027-01-01)"
 codigo = [
   "apps/zylos-daemon/src/supervisor.rs",
 ]

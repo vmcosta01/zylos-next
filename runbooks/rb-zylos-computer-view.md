@@ -26,7 +26,7 @@ Decisões de arquitetura:
 - Captura de tela é **real**: `capture_screenshot` fotografa o monitor primário com `xcap` e devolve PNG em base64. Em ambiente sem display (headless/CI) devolve `Err` (`ErroCaptura`), nunca uma imagem falsa.
 - O cliente RFB é deliberadamente limitado: sem senha de VNC, sem Tight/ZRLE/Hextile. Servidor que exigir mais que "sem autenticação" ou mandar codificação diferente de Raw é derrubado com erro claro. Limites de segurança: lado até 8192 px, framebuffer até 64 MB.
 - O tamanho da imagem da captura é o espaço de coordenadas que o cockpit usa para cliques; com ampliação do Windows (125%, 150%) ele é maior que o tamanho lógico do mouse. Use `tamanho_do_monitor_primario()` para conferir.
-- Com `ZYLOS_COMPUTER_VIEW_INPUT` ligada (feature `input-injection` do gateway), existe injetor real de mouse/teclado via `enigo`; desligado por padrão.
+- Com `ZYLOS_COMPUTER_VIEW_INPUT` ligada (feature `input-injection` do gateway, que vem compilada), o cockpit usa o injetor real de mouse/teclado via `enigo`; a variável vem desligada.
 - Trade-off rejeitado: proxy VNC completo com entrada (escrever no servidor VNC) — o cliente RFB é só leitura por segurança; entrada remota passa pelo injetor do gateway, auditável.
 
 Variáveis de ambiente relevantes:

@@ -19,7 +19,7 @@ não leu os números das barras. As perguntas ficaram no banco, contando como er
 
 - `documentos/`: os arquivos. As figuras são imagens; as equações do DOCX são do próprio Word e as
   do PDF, texto comum.
-- `lido/`: o que o zylos tirou de cada um, com poppler e tesseract 5.3. É o que o CI indexa, porque
+- `lido/`: o que o zylos tirou de cada um, com o `zylos-pdf` e o tesseract 5.3. É o que o CI indexa, porque
   lá esses programas não estão instalados.
 - `perguntas.jsonl`: a pergunta, o documento e os pedaços de texto que o trecho certo contém.
 

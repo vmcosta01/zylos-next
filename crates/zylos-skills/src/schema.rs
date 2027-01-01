@@ -616,12 +616,14 @@ impl SkillValidator {
     }
 
     /// Configura a versão atual do Hermes para integration checks
+    #[cfg(test)]
     pub fn with_hermes_version(mut self, version: impl Into<String>) -> Self {
         self.hermes_version = version.into();
         self
     }
 
     /// Configura tags de compatibilidade do ambiente
+    #[cfg(test)]
     pub fn with_compat_tags(mut self, tags: impl IntoIterator<Item = impl Into<String>>) -> Self {
         self.env_compat_tags = tags.into_iter().map(Into::into).collect();
         self
@@ -637,6 +639,7 @@ impl SkillValidator {
     }
 
     /// Registra um validador customizado
+    #[cfg(test)]
     pub fn register_validator(&mut self, validator: impl CustomValidator + 'static) {
         debug!("Registrando validador customizado: {}", validator.name());
         self.custom_validators.push(Arc::new(validator));
@@ -697,6 +700,7 @@ impl SkillValidator {
     }
 
     /// Valida uma skill a partir de um arquivo SKILL.md parseado (legacy API)
+    #[cfg(test)]
     pub fn validate_skill_entry(&self, entry: &crate::registry::SkillEntry) -> SchemaResult<()> {
         let value = serde_json::to_value(entry).map_err(SchemaError::SchemaParseError)?;
         self.validate(&value, &entry.name)

@@ -56,6 +56,7 @@ O zylos-next é um sistema de agentes de IA em Rust, de uso pessoal de UMA pesso
 | **F21** SOAR real | [`rb-zylos-soar.md`](./rb-zylos-soar.md) | `soar_api.rs` (incidentes, webhook HMAC, ações `soar.*`), `zylos-fluxos::expressao`, gatilho `incidente` | [`pop-soar-ligar-origem.md`](../playbooks/pop-soar-ligar-origem.md) | 🔵 auditoria pendente |
 | **F22** Memória semântica | [`rb-zylos-memoria-semantica.md`](./rb-zylos-memoria-semantica.md) | `zylos-rag` (embeddings locais ou remotos, reordenador BM25, busca híbrida) | [`pop-memoria-trocar-modelo-reindexar.md`](../playbooks/pop-memoria-trocar-modelo-reindexar.md) | ✅ 88% top-5 |
 | **F27A** Servidor MCP | [`rb-zylos-servidor-mcp.md`](./rb-zylos-servidor-mcp.md) | `zylos-mcp-servidor`, rota `/mcp`, `zylos-cli mcp` | [`pop-mcp-conectar-cliente.md`](../playbooks/pop-mcp-conectar-cliente.md) | 🟡 27.1–27.7 entregues |
+| **F94** Arquivos do Office, PDF e design | [`rb-zylos-arquivos-office.md`](./rb-zylos-arquivos-office.md) | `zylos-pdf`, plugins `craft-*`, `documentos.*` | — | 🟡 |
 
 Status de cada tarefa: [`docs/TRACKRECORD.md`](../docs/TRACKRECORD.md). Desenho: [`docs/PLANO-100.md`](../docs/PLANO-100.md).
 

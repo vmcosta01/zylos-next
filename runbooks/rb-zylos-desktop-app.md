@@ -26,7 +26,7 @@ O desktop é uma casca **Tauri v2** em volta do cockpit Leptos. Sem Node no buil
 | **C — Configuração** | Assistente inicial, Preferências, importar configuração existente, mover a pasta de dados |
 | **D — Segurança** | CSP real, capabilities mínimas por janela, **token local por partida** (`ZYLOS_TOKEN_PROCESSO`) |
 | **E — Distribuição** | **Atualizador assinado** (minisign), cópia dos bancos antes de versão nova, **diagnóstico** mascarado, **logs** diários, instalador NSIS por usuário, AppImage/.deb, Windows ARM64 |
-| **F — Testes** | Job `desktop` no CI (Linux, Windows, macOS para clippy/testes) e E2E do app instalado (`desktop-e2e.yml`, x64 e arm64) |
+| **F — Testes** | Job `desktop` no CI (Linux, Windows, macOS para clippy/testes) e E2E do app instalado (`desktop-e2e.yml`, x64 e arm64), compilado com menos otimização que o produto; aos domingos, ou à mão com `completa`, com a otimização inteira |
 | **G — Controle do computador** | Ferramentas `computador.*`, **desligado por padrão**, com aprovação, barra visível e parada por `Esc` |
 
 ### 1.1 Onde ficam as coisas (`<dados>`)

@@ -20,6 +20,8 @@ use zylos_pensar::linguas::ErroProvedor;
 struct Roteiro {
     respostas: Mutex<VecDeque<Result<RespostaConversa, ErroProvedor>>>,
     vistos: Mutex<Vec<Vec<Mensagem>>>,
+    /// Os nomes das ferramentas oferecidas na última volta.
+    oferecidas: Mutex<Vec<String>>,
     demora: Option<Duration>,
     /// Quantas chamadas respondem na hora antes de a `demora` valer.
     rapidas: usize,
@@ -46,8 +48,9 @@ impl Cerebro for Roteiro {
         &self,
         _sistema: &str,
         mensagens: &[Mensagem],
-        _ferramentas: &[DefinicaoFerramenta],
+        ferramentas: &[DefinicaoFerramenta],
     ) -> Result<RespostaConversa, ErroProvedor> {
+        *self.oferecidas.lock().unwrap() = ferramentas.iter().map(|f| f.nome.clone()).collect();
         let n = {
             let mut v = self.vistos.lock().unwrap();
             v.push(mensagens.to_vec());
@@ -400,6 +403,32 @@ async fn resposta_vazia_lembrada_e_corrigida_conclui() {
     let e = a.executar(pedido("x"), CancellationToken::new()).await;
     assert_eq!(e.estado, EstadoExecucao::Concluida);
     assert_eq!(e.resposta.as_deref(), Some("São 4."));
+}
+
+/// 252: uma resposta que não dá para ler ganha uma nova tentativa; duas seguidas falham.
+#[tokio::test]
+async fn resposta_ilegivel_tenta_mais_uma_vez() {
+    let ilegivel = || {
+        Err(ErroProvedor::RespostaEstranha {
+            motivo: "não é JSON".into(),
+        })
+    };
+    for (respostas, estado) in [
+        (
+            vec![ilegivel(), Ok(texto("São 4."))],
+            EstadoExecucao::Concluida,
+        ),
+        (vec![ilegivel(), ilegivel()], EstadoExecucao::Falhou),
+    ] {
+        let c = Arc::new(Roteiro {
+            respostas: Mutex::new(respostas.into()),
+            ..Default::default()
+        });
+        let a = Agente::novo(c.clone(), Registro::com_embutidas());
+        let e = a.executar(pedido("x"), CancellationToken::new()).await;
+        assert_eq!(e.estado, estado, "{:?}", e.erro);
+        assert_eq!(c.vistos.lock().unwrap().len(), 2);
+    }
 }
 
 #[tokio::test]
@@ -1440,6 +1469,33 @@ async fn teto_de_subagentes_por_execucao() {
     assert!(!r[0].2 && !r[1].2, "{r:?}");
     for i in [2, 3] {
         assert!(r[i].2 && r[i].1.contains("limite de 2 subagentes"), "{r:?}");
+    }
+}
+
+/// Defeito 341: oferecida a quem não pode abrir subagentes, o modelo insistia em `agente.delegar`
+/// até passar do teto de gasto.
+#[tokio::test]
+async fn delegar_so_e_oferecido_a_quem_pode() {
+    for (profundidade, oferece) in [
+        (None, false),
+        (Some(0), true),
+        (Some(subagentes::MAX_PROFUNDIDADE), false),
+    ] {
+        let c = Roteiro::com(vec![texto("ok")]);
+        let mut a = Agente::novo(c.clone(), Registro::com_embutidas());
+        if let Some(p) = profundidade {
+            let d = DelegadorFalso {
+                pedidos: Mutex::new(vec![]),
+                ativos: Default::default(),
+                pico: Default::default(),
+            };
+            a = a.com_delegador(Arc::new(d), p);
+        }
+        a.executar(pedido("t"), CancellationToken::new()).await;
+        let nomes = c.oferecidas.lock().unwrap().clone();
+        assert!(!nomes.is_empty());
+        let tem = nomes.iter().any(|n| n.contains("delegar"));
+        assert_eq!(tem, oferece, "{profundidade:?}: {nomes:?}");
     }
 }
 
@@ -3492,6 +3548,12 @@ async fn continuacao_que_recomeca_a_linha_cortada_emenda_sem_repetir() {
         Some("# Café\n\nO país exporta cerca de **30 mil** sacas.\n- item um\n- item dois")
     );
 
+    // 324: cortou logo no começo da frase e o modelo respondeu de novo, sem continuar.
+    let c = Roteiro::com(vec![cortada("A resposta come"), texto("51")]);
+    let a = Agente::novo(c, Registro::com_embutidas());
+    let e = a.executar(pedido("x"), CancellationToken::new()).await;
+    assert_eq!(e.resposta.as_deref(), Some("51"));
+
     // Linha inteira que só começa parecida não some.
     let c = Roteiro::com(vec![
         cortada("- Relatório anual do setor: 2025"),
@@ -4607,10 +4669,84 @@ async fn decisao_da_pessoa_vai_para_a_memoria() {
         .map(|b| String::from_utf8_lossy(&b).into_owned())
         .collect();
     assert_eq!(
-        guardado.matches("decidido: SQLite").count(),
+        guardado.matches("a pessoa escolheu: SQLite").count(),
         1,
         "{guardado}"
     );
+}
+
+/// Defeito 319: a resposta a `humano.perguntar` chega como "Resposta de ana: ..." e também tem de
+/// virar decisão guardada, que uma conversa nova acha.
+#[tokio::test]
+async fn resposta_a_pergunta_do_bot_vai_para_a_memoria() {
+    for (quem, resposta, escolhida) in [
+        ("ana", "a segunda", Some("a pessoa escolheu: SQLite")),
+        ("ana", "A", Some("a pessoa escolheu: Postgres")),
+        ("ana", "tanto faz, me explique melhor", None),
+        ("a2a:robo", "A", Some("outro agente escolheu: Postgres")),
+    ] {
+        let pasta = tempfile::tempdir().unwrap();
+        let registro = || {
+            let mut r = Registro::com_embutidas();
+            for f in zylos_ferramentas::memoria::do_arquivo_com(pasta.path(), None, None).unwrap() {
+                r.registrar_arc(f).unwrap();
+            }
+            r
+        };
+        let c = Roteiro::com(vec![
+            chamadas(&[(
+                "p1",
+                "humano.perguntar",
+                json!({"pergunta": "Qual banco usar?", "opcoes": ["Postgres", "SQLite"]}),
+            )]),
+            texto("Certo."),
+        ]);
+        let a = Agente::novo(c, registro());
+        let mut e = a
+            .executar(pedido("escolha o banco comigo"), CancellationToken::new())
+            .await;
+        assert_eq!(e.estado, EstadoExecucao::AguardandoResposta);
+        a.retomar(
+            &mut e,
+            Decisao {
+                aprovar: true,
+                motivo: None,
+                quem: Some(quem.into()),
+                resposta: Some(resposta.into()),
+                valor_usd: None,
+                pedido: None,
+            },
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(e.estado, EstadoExecucao::Concluida);
+
+        let c = Roteiro::com(vec![
+            chamadas(&[(
+                "b1",
+                "memoria.buscar",
+                json!({"consulta": "qual banco usar"}),
+            )]),
+            texto("Pronto."),
+        ]);
+        let nova = Agente::novo(c, registro())
+            .executar(pedido("qual banco eu escolhi?"), CancellationToken::new())
+            .await;
+        let achado = format!("{:?}", nova.mensagens);
+        match escolhida {
+            Some(o) => {
+                assert!(
+                    achado.contains(&format!("{o} (pergunta: Qual banco usar?)")),
+                    "{resposta}: {achado}"
+                );
+                // Defeito 322: como "deduzido pelo agente", o bot não acreditava na escolha.
+                assert!(!achado.contains("deduzido pelo agente"), "{achado}");
+                assert_eq!(achado.contains("a pessoa disse"), quem == "ana", "{achado}");
+            }
+            None => assert!(!achado.contains("escolheu:"), "{resposta}: {achado}"),
+        }
+    }
 }
 
 /// F40.9: `skills.ler` grava no passo a versão (hash do conteúdo) da skill usada.
@@ -4967,6 +5103,45 @@ fn com_tocar() -> (Registro, Arc<Mutex<Vec<String>>>) {
     })
     .unwrap();
     (r, feitas)
+}
+
+/// 93.22: os avisos do texto acompanham o pedido que já existe e nunca criam um.
+#[tokio::test]
+async fn avisos_do_texto_vao_no_pedido_de_aprovacao() {
+    for (efeito, espera) in [
+        (Efeito::Irreversivel, EstadoExecucao::AguardandoAprovacao),
+        (Efeito::EscritaLocal, EstadoExecucao::Concluida),
+    ] {
+        let (mut r, _) = com_tocar();
+        r.registrar(TocarCelular {
+            perfil: Perfil::novo(
+                "mcp.buffer.create_post",
+                "publica",
+                json!({"type": "object"}),
+                efeito,
+            ),
+            feitas: Default::default(),
+        })
+        .unwrap();
+        let a = json!({"aparelho": "emulator-1", "post": {"text": "#pao"}});
+        let e = Agente::novo(
+            Roteiro::com(vec![
+                chamadas(&[("b1", "mcp.buffer.create_post", a)]),
+                texto("ok"),
+            ]),
+            r,
+        )
+        .executar(pedido("publica"), CancellationToken::new())
+        .await;
+        assert_eq!(e.estado, espera);
+        let avisos = e.motivos_aprovacao.get("b1").map(|m| m.join("\n"));
+        if espera == EstadoExecucao::Concluida {
+            assert_eq!(avisos, None);
+        } else {
+            let avisos = avisos.unwrap();
+            assert!(avisos.contains("começa com #") && !avisos.contains("OAB"));
+        }
+    }
 }
 
 #[tokio::test]
@@ -6388,6 +6563,51 @@ async fn senha_digitada_nao_fica_na_execucao_gravada() {
     }
 }
 
+/// Imita `navegador.ler` numa página que mostra uma chave.
+struct LerPagina(Perfil, String);
+
+#[async_trait]
+impl Ferramenta for LerPagina {
+    fn perfil(&self) -> &Perfil {
+        &self.0
+    }
+    async fn executar(&self, _: Value, _: &Contexto) -> Result<Saida, ErroFerramenta> {
+        Ok(Saida::texto(format!("Sua chave: {}", self.1)))
+    }
+}
+
+/// 96.2 (defeito 340): a chave que a página mostrou não fica na execução nem no banco.
+#[tokio::test]
+async fn chave_vista_na_pagina_nao_fica_na_execucao_gravada() {
+    let chave = format!("{}{}", "ghp_", "a1B2".repeat(9));
+    let mut r = Registro::com_embutidas();
+    let perfil = Perfil::novo(
+        "navegador.ler",
+        "lê",
+        json!({"type":"object","properties":{}}),
+        Efeito::Leitura,
+    );
+    r.registrar(LerPagina(perfil, chave.clone())).unwrap();
+    let c = Roteiro::com(vec![
+        chamadas(&[("p1", "navegador.ler", json!({}))]),
+        texto(&format!("A página mostra {chave}.")),
+    ]);
+    let pasta = tempfile::tempdir().unwrap();
+    let banco = Arc::new(zylos_agente::duravel::Banco::abrir(&pasta.path().join("e.db")).unwrap());
+    let e = Agente::novo(c, r)
+        .com_observador(Arc::new(zylos_agente::duravel::Gravador(banco.clone())))
+        .executar(pedido("leia a página"), CancellationToken::new())
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    let tudo = serde_json::to_string(&e).unwrap();
+    assert!(!tudo.contains(&chave), "{tudo}");
+    assert!(tudo.contains(zylos_ferramentas::VALOR_ESCONDIDO));
+    for a in std::fs::read_dir(pasta.path()).unwrap() {
+        let b = std::fs::read(a.unwrap().path()).unwrap();
+        assert!(!b.windows(chave.len()).any(|j| j == chave.as_bytes()));
+    }
+}
+
 // ---- F72.2: execução que trava quando o livro de efeitos não grava ----
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -6548,6 +6768,19 @@ async fn argumento_trocado_depois_do_pedido_nao_roda() {
         .await
         .unwrap();
     assert!(envios.lock().unwrap().is_empty());
+    // A conferência do selo, na hora de executar, também barraria: é o registro da decisão que
+    // mostra que a aprovação caiu antes, e por quê.
+    let decisao = e
+        .passos
+        .iter()
+        .find(|p| p.tipo == TipoPasso::Aprovacao)
+        .expect("passo de aprovação");
+    assert_eq!(decisao.detalhe["decisao"], "negada");
+    let motivo = decisao.detalhe["motivo"].as_str().unwrap_or_default();
+    assert!(
+        motivo.contains("os argumentos mudaram depois do pedido"),
+        "{motivo}"
+    );
 }
 
 // ---- F39.99: o que só a pessoa declara ----

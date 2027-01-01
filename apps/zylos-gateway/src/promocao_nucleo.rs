@@ -26,7 +26,7 @@ use zylos_assimilator::selftest::selftest;
 use zylos_assimilator::{gate, GateOpts, Recording};
 use zylos_prs::forja::Forja;
 use zylos_prs::git::GitLocal;
-use zylos_prs::vazamento::{varrer_texto, Achado, Tipo};
+use zylos_prs::vazamento::varrer_bytes;
 
 use crate::assimilador_api::{pasta_do_assimilador, problema, raizes};
 use crate::identidade::IdentidadeAdmin;
@@ -104,22 +104,80 @@ pub fn slug(nome: &str) -> Result<String, String> {
     Ok(s)
 }
 
-/// Num binário, varre os trechos legíveis, um por linha: o compilador guarda no `.wasm` o caminho
-/// das bibliotecas, com o nome da pessoa no meio. E-mail não conta ali, porque as interfaces do
-/// componente têm a mesma cara (`zylos:skill/host@1.0.0`); o código-fonte já é varrido inteiro.
-fn vazamentos_de(caminho: &str, bytes: &[u8]) -> Vec<Achado> {
-    if let Ok(texto) = std::str::from_utf8(bytes) {
-        return varrer_texto(caminho, texto);
+/// `true` quando o texto traz um caminho do Windows com a letra do disco (`C:\Python312\python.exe`).
+/// Pede mais uma pasta ou um ponto depois do primeiro nome, para não confundir com `a:\alfa`.
+fn tem_caminho_do_windows(texto: &str) -> bool {
+    let b = texto.as_bytes();
+    (1..b.len()).any(|i| {
+        let disco = b[i] == b':'
+            && b[i - 1].is_ascii_alphabetic()
+            && (i == 1 || !b[i - 2].is_ascii_alphanumeric())
+            && matches!(b.get(i + 1), Some(b'\\' | b'/'));
+        if !disco {
+            return false;
+        }
+        let resto = texto[i + 1..].trim_start_matches(['\\', '/']);
+        let fim = resto
+            .find(|c: char| !c.is_alphanumeric() && !" ._-()~+".contains(c))
+            .unwrap_or(resto.len());
+        fim > 0 && (resto[fim..].starts_with(['\\', '/']) || resto[..fim].contains('.'))
+    })
+}
+
+/// Lugares do JSON com caminho do Windows. Olha o texto já sem os escapes, porque no arquivo cru
+/// `"a:\n"` é quebra de linha.
+fn caminhos_no_json(onde: &str, v: &Value, achados: &mut Vec<String>) {
+    match v {
+        Value::String(s) if tem_caminho_do_windows(s) => achados.push(onde.to_string()),
+        Value::Array(itens) => {
+            for (i, item) in itens.iter().enumerate() {
+                caminhos_no_json(&format!("{onde}[{i}]"), item, achados);
+            }
+        }
+        Value::Object(campos) => {
+            for (i, (chave, valor)) in campos.iter().enumerate() {
+                // A chave com caminho não se repete na mensagem.
+                if tem_caminho_do_windows(chave) {
+                    achados.push(format!("{onde}, campo {}", i + 1));
+                } else {
+                    caminhos_no_json(&format!("{onde}.{chave}"), valor, achados);
+                }
+            }
+        }
+        _ => {}
     }
-    let legivel = bytes
-        .split(|b| !(b' '..=b'~').contains(b))
-        .filter(|trecho| trecho.len() >= 8)
-        .map(String::from_utf8_lossy)
-        .collect::<Vec<_>>()
-        .join("\n");
-    let mut achados = varrer_texto(caminho, &legivel);
-    achados.retain(|a| a.tipo != Tipo::Email);
-    achados
+}
+
+/// O pacote vai para um repositório que pode ser público: chave, e-mail ou caminho do computador
+/// barra antes de a pessoa aprovar e de novo antes de publicar, para pegar pacote preparado por
+/// uma versão mais antiga.
+fn conferir_vazamentos(arquivos: &[(String, Vec<u8>)]) -> Result<(), String> {
+    let mut vazamentos: Vec<String> = arquivos
+        .iter()
+        .flat_map(|(c, b)| varrer_bytes(c, b))
+        .map(|a| format!("{}:{} ({:?})", a.arquivo, a.linha, a.tipo))
+        .collect();
+    for (caminho, bytes) in arquivos.iter().filter(|(c, _)| c.ends_with(".json")) {
+        let v: Value = serde_json::from_slice(bytes)
+            .map_err(|e| format!("{caminho} não é JSON válido: {e}"))?;
+        let mut achados = Vec::new();
+        caminhos_no_json("", &v, &mut achados);
+        vazamentos.extend(
+            achados
+                .iter()
+                .map(|a| format!("{caminho}{a} (caminho do Windows)")),
+        );
+    }
+    if vazamentos.is_empty() {
+        return Ok(());
+    }
+    vazamentos.truncate(10);
+    Err(format!(
+        "o pacote tem dado que não pode ir para o repositório: {} (caminho do computador na \
+         gravação some gravando a skill de novo; dentro do .wasm, compilando com \
+         --remap-path-prefix)",
+        vazamentos.join(", ")
+    ))
 }
 
 fn pasta_promocoes(pasta_dados: &Path) -> PathBuf {
@@ -273,6 +331,14 @@ fn ler_cargo_toml(texto: &str, slug: &str) -> Result<Vec<String>, String> {
     Ok(deps)
 }
 
+/// A gravação que vai no pacote, sem a hora em que foi feita: gravar de novo a mesma coisa dá o
+/// mesmo pacote, e "Abrir" devolve o PR que já existe em vez de criar outro (defeito 336).
+fn gravacao_sem_hora(rec: &Recording) -> std::io::Result<Vec<u8>> {
+    let mut rec = rec.clone();
+    rec.gravado_em.clear();
+    Ok(serde_json::to_vec_pretty(&rec)?)
+}
+
 /// Prepara o pacote e abre o cartão. Síncrona; chamada dentro de `spawn_blocking`.
 pub fn preparar(
     pasta_dados: &Path,
@@ -298,6 +364,9 @@ pub fn preparar(
         }
         por_caminho.push((f.caminho.clone(), f.conteudo.clone().into_bytes()));
     }
+    // O navegador entrega os arquivos na ordem que quiser; a impressão digital do pacote não pode
+    // mudar por isso (defeito 336).
+    por_caminho.sort();
     let tem = |c: &str| por_caminho.iter().any(|(p, _)| p == c);
     if !tem("Cargo.toml") || !tem("Cargo.lock") || !tem("src/lib.rs") {
         return Err("obrigatórios: Cargo.toml, Cargo.lock e src/lib.rs".into());
@@ -388,7 +457,12 @@ pub fn preparar(
         (ARQ_REGRAS, false),
         (ARQ_CONHECIDAS, false),
     ] {
-        match std::fs::read(pasta_dados.join(arquivo)) {
+        let lido = if arquivo == ARQ_GRAVACAO {
+            gravacao_sem_hora(&rec)
+        } else {
+            std::fs::read(pasta_dados.join(arquivo))
+        };
+        match lido {
             Ok(b) => arquivos.push((
                 format!("crates/zylos-assimilator/tests/fixtures/promovidos/{slug}/{arquivo}"),
                 b,
@@ -397,21 +471,7 @@ pub fn preparar(
             Err(_) => {}
         }
     }
-    // Vai para um repositório que pode ser público: chave, e-mail ou caminho pessoal barra já,
-    // antes de a pessoa aprovar.
-    let vazamentos: Vec<String> = arquivos
-        .iter()
-        .flat_map(|(c, b)| vazamentos_de(c, b))
-        .map(|a| format!("{}:{} ({:?})", a.arquivo, a.linha, a.tipo))
-        .take(10)
-        .collect();
-    if !vazamentos.is_empty() {
-        return Err(format!(
-            "o pacote tem dado que não pode ir para o repositório: {} (caminho do computador dentro \
-             do .wasm some compilando com --remap-path-prefix)",
-            vazamentos.join(", ")
-        ));
-    }
+    conferir_vazamentos(&arquivos)?;
     let total_pacote: usize = arquivos.iter().map(|(_, b)| b.len()).sum();
     if total_pacote > MAX_PACOTE_BYTES {
         return Err("pacote passa de 4 MB".into());
@@ -526,6 +586,7 @@ async fn post_promover(
 /// Publica o ramo da promoção e devolve os caminhos que ele muda. Se uma tentativa anterior já
 /// publicou o ramo e o PR não abriu, reaproveita. Síncrona; chamada dentro de `spawn_blocking`.
 pub fn publicar(git: &GitLocal, pacote: &Pacote, ramo: &str) -> Result<Vec<String>, String> {
+    conferir_vazamentos(&pacote.arquivos)?;
     let _vez = ABRINDO.lock().unwrap_or_else(|e| e.into_inner());
     let registro = "crates/zylos-ferramentas/src/plugins_promovidos.rs";
     let trilha = format!("docs/trackrecord.d/{}.md", ramo.replace('/', "-"));
@@ -744,7 +805,7 @@ mod testes {
     fn caminho_pessoal_dentro_do_wasm_aparece() {
         let mut wasm = b"\0asm\x01\xff\xfe".to_vec();
         wasm.extend(b"/home/fulana/.cargo/registry/src/lib.rs\0\xff");
-        let achados = vazamentos_de("plugin.wasm", &wasm);
+        let achados = varrer_bytes("plugin.wasm", &wasm);
         assert_eq!(achados.len(), 1, "{achados:?}");
 
         // Os plugins que já estão no repositório não dão alarme falso.
@@ -753,10 +814,111 @@ mod testes {
         for arquivo in std::fs::read_dir(pasta).unwrap() {
             let arquivo = arquivo.unwrap().path();
             if arquivo.extension().is_some_and(|e| e == "wasm") {
-                let achados = vazamentos_de("", &std::fs::read(&arquivo).unwrap());
+                let achados = varrer_bytes("", &std::fs::read(&arquivo).unwrap());
                 assert!(achados.is_empty(), "{}: {achados:?}", arquivo.display());
             }
         }
+    }
+
+    /// Defeito 305: o caminho do Python ia no campo `original` da gravação.
+    #[test]
+    fn caminho_do_windows_na_gravacao_barra_o_pacote() {
+        let pacote = |v: Value| vec![("g/recording.json".to_string(), v.to_string().into_bytes())];
+        for caminho in [
+            r"C:\Python312\python.exe",
+            r"C:\python.exe",
+            "D:/ferramentas/python.exe",
+            r"C:\Users\fulana\python.exe",
+            r"\\?\C:\Python312\python.exe",
+        ] {
+            let original = format!("processo: {caminho} adaptador.py");
+            let erro = conferir_vazamentos(&pacote(json!({"original": original}))).unwrap_err();
+            assert!(erro.contains("g/recording.json"), "{erro}");
+            assert!(!erro.contains("python.exe"), "{erro}");
+            let chave = json!({"casos": [{caminho: 1}]});
+            let erro = conferir_vazamentos(&pacote(chave)).unwrap_err();
+            assert!(!erro.contains("python.exe"), "{erro}");
+        }
+        for limpo in [
+            "processo: python3 adaptador.py",
+            "Opção a:\nsim. não",
+            "https://exemplo.invalid/a/b.html",
+            r"f:\mathbb{R}\to\mathbb{R}",
+            "às 10:/12",
+        ] {
+            assert_eq!(conferir_vazamentos(&pacote(json!({"x": [limpo]}))), Ok(()));
+        }
+    }
+
+    /// Defeito 336: o mesmo código e a mesma gravação dão o mesmo pacote.
+    #[test]
+    fn mesmo_porte_da_o_mesmo_pacote() {
+        let nucleo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/zylos-sandbox");
+        let tmp = tempfile::tempdir().unwrap();
+        let instalado = tmp.path().join("skills/plugins/divisao");
+        std::fs::create_dir_all(&instalado).unwrap();
+        let wasm = std::fs::read(nucleo.join("tests/plugins/divisao.wasm")).unwrap();
+        std::fs::write(instalado.join("plugin.wasm"), &wasm).unwrap();
+        let sha = hex::encode(Sha256::digest(&wasm));
+        let manifesto = json!({"skill": "divisao", "plugin_sha256": sha, "exemplos": []});
+        std::fs::write(instalado.join("plugin.json"), manifesto.to_string()).unwrap();
+
+        let dados = tmp.path().join("dados");
+        let raizes = [tmp.path().join("skills")];
+        let mut rec = zylos_assimilator::selftest::gravacao_de_referencia();
+        let mut preparar_em = |hora: &str, ordem: [&str; 3]| {
+            rec.gravado_em = hora.into();
+            rec.salvar(&dados).unwrap();
+            let fontes = ordem.map(|c| Fonte {
+                caminho: c.into(),
+                conteudo: std::fs::read_to_string(nucleo.join("plugins/divisao").join(c)).unwrap(),
+            });
+            preparar(&dados, &raizes, "divisao", fontes.into()).unwrap()
+        };
+        let um = preparar_em(
+            "2026-12-30T10:00:00Z",
+            ["Cargo.toml", "Cargo.lock", "src/lib.rs"],
+        );
+        let outro = preparar_em(
+            "2026-12-31T11:00:00Z",
+            ["src/lib.rs", "Cargo.toml", "Cargo.lock"],
+        );
+        assert_eq!(um.sha256(), outro.sha256());
+
+        // Sem a hora, a gravação publicada continua inteira para o teste `promovidos` do CI.
+        let (_, publicada) = um
+            .arquivos
+            .iter()
+            .find(|(c, _)| c.ends_with(ARQ_GRAVACAO))
+            .unwrap();
+        std::fs::write(dados.join(ARQ_GRAVACAO), publicada).unwrap();
+        assert!(Recording::carregar(&dados).unwrap().integra());
+    }
+
+    /// As gravações que já estão no repositório não dão alarme falso.
+    #[test]
+    fn gravacoes_do_repositorio_passam() {
+        fn visitar(pasta: &Path, vistos: &mut usize) {
+            for e in std::fs::read_dir(pasta).unwrap() {
+                let p = e.unwrap().path();
+                if p.is_dir() {
+                    visitar(&p, vistos);
+                } else if p.extension().is_some_and(|e| e == "json") {
+                    let mut achados = Vec::new();
+                    let v = serde_json::from_slice(&std::fs::read(&p).unwrap()).unwrap();
+                    caminhos_no_json("", &v, &mut achados);
+                    assert!(achados.is_empty(), "{}: {achados:?}", p.display());
+                    *vistos += 1;
+                }
+            }
+        }
+        let mut vistos = 0;
+        visitar(
+            &Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../crates/zylos-assimilator/tests/fixtures"),
+            &mut vistos,
+        );
+        assert!(vistos > 10, "{vistos}");
     }
 
     #[test]
@@ -840,15 +1002,40 @@ serde = "1"
             slug: "minha-skill".into(),
             plugin_sha256: "abc".into(),
             dependencias: vec![],
-            arquivos: vec![(
-                "crates/zylos-sandbox/plugins/minha-skill/src/lib.rs".into(),
-                b"fn main() {}".to_vec(),
-            )],
+            arquivos: vec![
+                (
+                    "crates/zylos-sandbox/plugins/minha-skill/src/lib.rs".into(),
+                    b"fn main() {}".to_vec(),
+                ),
+                // Defeito 314: `host@0.1.0`, dentro do componente, passava por e-mail.
+                (
+                    "crates/zylos-sandbox/tests/plugins/minha-skill.wasm".into(),
+                    std::fs::read(concat!(
+                        env!("CARGO_MANIFEST_DIR"),
+                        "/../../crates/zylos-sandbox/tests/plugins/divisao.wasm"
+                    ))
+                    .expect("divisao.wasm"),
+                ),
+            ],
         };
+        // Sem `zylos.repoPublico` no git, o repositório conta como público.
+        assert!(matches!(
+            zylos_prs::vazamento::visibilidade(&trabalho),
+            zylos_prs::vazamento::Visibilidade::Publico
+        ));
         let ramo = "zylos/promover-minha-skill-12345678";
         let caminhos = publicar(&git_local, &pacote, ramo).expect("primeira publicação");
         assert!(caminhos.iter().any(|c| c.contains("plugins/minha-skill")));
         let segunda = publicar(&git_local, &pacote, ramo).expect("segunda publicação não falha");
         assert_eq!(caminhos, segunda);
+
+        // Caminho pessoal dentro do binário continua barrado, também na camada do git.
+        let mut wasm = b"\0asm\x01\xff\xfe".to_vec();
+        wasm.extend(b"/home/fulana/.cargo/registry/src/lib.rs\0host@0.1.0\0\xff");
+        let erro = git_local
+            .publicar_ramo("zylos/outro", &[("p/x.wasm".to_string(), wasm)], "x")
+            .unwrap_err()
+            .to_string();
+        assert!(erro.contains("CaminhoPessoal"), "{erro}");
     }
 }

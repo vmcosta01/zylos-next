@@ -66,7 +66,7 @@ As ferramentas são registradas só quando o gateway recebe `ZYLOS_COMPUTADOR_UR
 |---|---|
 | `desktop.json` | `controle_computador.ligado` e `apps_por_bot` |
 | `~/.zylos/computador.json` | Medidas de captura, clique e parada |
-| `<dados>/computador/<execução>/` | Um print por ação, que vai para o rastro |
+| `<dados>/computador/<execução>/` | Um print por ação, só se a pessoa escolher guardar nas Preferências; de fábrica nenhum fica |
 
 ### Regras
 
@@ -180,7 +180,7 @@ Itens 🟡 têm código pronto, mas ainda sem prova em uso real: 46.2, 65.12, 67
 - O `incerto` nunca é repetido sem o agente olhar a tela antes.
 - A queda da conexão não é tratada como "tente de novo".
 - Antes do clique, o código confere o hash do pedido aceito, se a janela está viva e no mesmo lugar, e o foco.
-- Um prazo só vale para fila, envio e print: 55 segundos no teto e 25 segundos no padrão.
+- Um prazo só vale para fila, envio e print: 178 segundos no teto (digitar textos longos) e 25 segundos no padrão.
 - A cópia prepara numa pasta `.stage-<id>` ao lado do destino e confere por sha256 relendo o preparado.
 - A cópia publica com `hard_link` ou, sem hard link, com `create_new` mais cópia e sincronização.
 - Uma pasta não leva escondido o que o piso de caminhos protege: `.git`, `.github` e `.husky`.
@@ -199,5 +199,5 @@ Itens 🟡 têm código pronto, mas ainda sem prova em uso real: 46.2, 65.12, 67
 | 76.2 | Tecla e clique em três estados: cada evento de entrada fica anotado como enviado, não enviado ou incerto, sem o texto digitado. Resultado incerto solta teclas e botões e trava a próxima ação até olhar a tela. | `apps/zylos-desktop/src-tauri/src/computador/entrada.rs` |
 | 76.3 | Três conferências antes do clique e um prazo só: hash do pedido aceito, janela viva e no mesmo lugar, foco, e um prazo só para fila, envio e print. | `apps/zylos-desktop/src-tauri/src/computador/conferencia.rs` |
 | 76.5 | Copiar arquivos sem nunca sobrescrever escondido: prepara ao lado, confere por sha256, publica sem nunca sobrescrever e continua de onde parou. | `crates/zylos-ferramentas/src/copiar.rs` |
-| 76.6 | Referência estável a botões da tela: cada elemento lido pela acessibilidade (UIA) tem token preso ao programa que o mostrou, clique pelo token no lugar atual, páginas com cursor assinado e print de um pedaço da tela com origem e escala. O valor dos campos nunca é lido. | `apps/zylos-desktop/src-tauri/src/computador/uia.rs` e `apps/zylos-desktop/src-tauri/src/computador/elementos.rs` |
+| 76.6 | Referência estável a botões da tela: cada elemento lido pela acessibilidade (UIA) tem token preso ao programa que o mostrou, clique pelo token no lugar atual, páginas com cursor assinado e print de um pedaço da tela com origem e escala. O valor dos campos não é lido, salvo o texto que o agente acabou de digitar, para conferir; ele não sai do app. | `apps/zylos-desktop/src-tauri/src/computador/uia.rs` e `apps/zylos-desktop/src-tauri/src/computador/elementos.rs` |
 | 76.10 | Limpeza e saúde honestas: resultado de limpeza agregado pelo pior caso, saúde dita por parte, e os erros saem sem caminhos nem valores. | `crates/zylos-sentinel/src/honesto.rs` |

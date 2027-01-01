@@ -88,10 +88,9 @@ fn sem_simulacao_escondida() {
             continue;
         }
         let texto = std::fs::read_to_string(&p).unwrap_or_default();
-        for linha in texto.lines() {
-            if linha.trim_start().starts_with("#[cfg(test)]") {
-                break;
-            }
+        // Só o módulo de testes fecha o arquivo; `#[cfg(test)]` num item solto não.
+        let codigo = texto.split("\n#[cfg(test)]\nmod ").next().unwrap_or("");
+        for linha in codigo.lines() {
             if linha.contains("// SIMULADO:") || linha.contains("SIMULADO(teste):") {
                 continue;
             }
@@ -234,6 +233,10 @@ const NAO_RUST_PERMITIDO: &[(&str, &str)] = &[
     (
         "crates/zylos-assimilator/tests/fixtures/",
         "skills de origem que o assimilador converte para Rust nos testes, dados de entrada (F33 trilha B, #106)",
+    ),
+    (
+        "crates/zylos-ferramentas/src/criacao/blender_epilogo.py",
+        "roteiro que o Blender roda no fim da cena para exportar o modelo e fotografar; o Blender só aceita Python e o zylos só o entrega (F93, #655; exceção aprovada pelo Victor em 30/12)",
     ),
 ];
 

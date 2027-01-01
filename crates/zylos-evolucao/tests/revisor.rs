@@ -6,13 +6,15 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use chrono::Utc;
+use serde_json::json;
 use zylos_agente::Cerebro;
 use zylos_evolucao::curador::Contadores;
 use zylos_evolucao::{
     memoria, Conversa, Desfecho, Evolucao, Fala, LivroEmMemoria, Nivel, Pastas, Politica, Revisor,
 };
 use zylos_pensar::conversa::{
-    DefinicaoFerramenta, Mensagem, MotivoParada, Parte, RespostaConversa, UsoConversa,
+    ChamadaFerramenta, DefinicaoFerramenta, Mensagem, MotivoParada, Parte, RespostaConversa,
+    UsoConversa,
 };
 use zylos_pensar::linguas::ErroProvedor;
 
@@ -81,6 +83,7 @@ fn conversa(id: &str, falas: &[(&str, &str)], chamadas_ok: usize) -> Conversa {
         chamadas_ok,
         concluida: true,
         skills: vec![],
+        skill_pedida: false,
     }
 }
 
@@ -465,6 +468,44 @@ fn freio_de_cota_pelos_cabecalhos_e_medida_automatica_velha_solta() {
     // Duas horas depois, sem resposta nova: a medida gravada envelheceu, o freio solta.
     let depois = agora + chrono::Duration::hours(2);
     assert_eq!(ev.freio_cota_em(depois, &[]), Freio::Livre);
+}
+
+/// Defeito 326: o revisor criava por fora a skill que o agente acabara de escrever numa entrevista,
+/// antes de a pessoa responder ao pedido de publicar.
+#[tokio::test]
+async fn skill_que_espera_o_sim_da_pessoa_nao_e_criada_por_fora() {
+    let (_t, ev) = abrir();
+    let json = r#"{"memorias":[],"skill":{"nome":"relatorio","descricao":"Monta o relatório","passos":["baixar","somar"],"fala":0}}"#;
+    for (ferramenta, chamadas) in [
+        ("skills.da_entrevista", 0),
+        ("skills.publicar", 0),
+        ("arquivos.escrever", 1),
+    ] {
+        let (rv, modelo) = revisor(json, Some(0.01));
+        let mut mensagens = vec![
+            Mensagem::usuario("monte o relatório todo mês"),
+            Mensagem::Assistente {
+                partes: vec![],
+                chamadas: vec![ChamadaFerramenta {
+                    id: "c".into(),
+                    nome: ferramenta.into(),
+                    argumentos: json!({"nome": "relatorio"}),
+                }],
+            },
+        ];
+        mensagens.extend((0..3).map(|_| Mensagem::ResultadoFerramenta {
+            id_chamada: "c".into(),
+            partes: vec![Parte::texto("ok")],
+            erro: false,
+        }));
+        let c = Conversa::das_mensagens("e1", "local", "bot", Utc::now(), &mensagens, true);
+        let rel = rv
+            .revisar(&ev, None, &c)
+            .await
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(rel.skill.is_some(), chamadas == 1, "{ferramenta}");
+        assert_eq!(modelo.chamadas.load(Ordering::SeqCst), chamadas);
+    }
 }
 
 /// Defeito 87: a skill em quarentena ganha a nota do revisor, mesmo numa conversa sem sinal; uma

@@ -1017,7 +1017,7 @@ Aceites somados aos da F31: uma mensagem numa conversa trabalhando muda o próxi
 | 33.14 | Índice dos documentos do manifesto em 5 famílias |
 | 33.15 | Ciclo de correção pelos documentos com o pacote de método (34.9) |
 | 33.16 | Auditor noturno de deriva entre documento e código |
-| 33.17 | Skills de documentos do Hermes como primeiro lote do assimilador |
+| 33.17 | Skills de documentos do Hermes como primeiro lote do assimilador. Aceite: os três portes (docx, pptx, xlsx) passam 100% no portão contra as gravações do original, inclusive com imagem, tabela e gráfico; o que não for portado devolve erro claro; um bot encontra e usa as três skills pelo catálogo (critério trocado em 29/12/2026, com o sim do Victor) |
 
 ### Aceite
 - [ ] Uma correção feita pela pessoa numa conversa aparece como memória no começo da próxima, com commit e entrada no ledger
@@ -1295,7 +1295,7 @@ O desktop depende de F15 (aprovação única para a notificação), F17 (código
 | 32.3 | Juiz de objetivo por evidência | F14/F31 | Em 20 tarefas com conclusão falsa semeada, barra ≥18 |
 | 32.4 | Ações externas idempotentes (chave, claim atômico, `resultado_desconhecido`) | F21/F25 | Matar o processo no meio do envio e retomar = 1 envio |
 | 32.5 | Sandbox nativo do SO (Landlock+seccomp, Seatbelt, token restrito + Job Object) | F17 | Teste de fuga do F17 passa nos três SOs sem Docker nem WSL |
-| 32.6 | Aprendizado em segundo plano e curador de memória e skills (memória versionada em git) | F20/F22/F25.1e | Patches propostos como diff para aprovar; nunca apaga; recordação do F22 não cai em 30 dias simulados |
+| 32.6 | Aprendizado em segundo plano e curador de memória e skills (memória versionada em git) | F20/F22/F25.1e | Com o relógio adiantado 30 dias num projeto com 20 memórias e 20 perguntas de resposta conhecida: toda mudança aparece como cartão com o antes e o depois; recusar deixa o arquivo igual byte a byte; nada some sem cópia recuperável; a busca acha no dia 30 pelo menos tantas respostas quanto no dia 0 (critério trocado em 29/12/2026, com o sim do Victor) |
 | 32.7 | Bot agenda a si mesmo e acorda com o contexto (`agenda.acordar_em`) | F20/F31 | Agendar para 2 min, reiniciar o PC, o bot retoma; nova tentativa com recuo por até 4 h se o provedor cair |
 | 32.8 | Política declarativa em arquivo com testes (`politicas.toml`) | F14/F16 | Camadas instalação/projeto/bot; exemplos permitir/negar validados no carregamento; `zylos-cli politicas testar` |
 | 32.9 | Integridade de plugins, skills e MCP (SHA-256 + OSV) | F27A/F25 | Conteúdo mudou = novo consentimento; MCP via npx/uvx com aviso `MAL-*` não sobe |
@@ -1512,7 +1512,7 @@ Pares que fazem a mesma entrega aparecem numa linha só, com os dois números. "
 | F39.77 + F39.79 | Duplo clique ou queda de rede nunca cria duas execuções ou dois turnos repetidos / Quando a rede falha, o aviso já diz qual comando é seguro repetir | P1 | 4 d + 2 d | hmbown/codewhale | 32.4; juntar com F39.79; F39.77 (mesma chave de operação) |
 | F39.78 | Reconectar o painel ou o celular não perde eventos do que está rodando | P1 | 3 d | hmbown/codewhale | F29; fluxo de eventos do 16.9 |
 | F39.80 | Bugs da interface de linha de comando deixam de voltar em silêncio: qualquer falha reproduzida vira um teste com imagem comparada | P1 | 4 d | mistralai/mistral-vibe | F39.81 (mesma suíte de testes de interface) |
-| F39.81 | Os testes da tela do sistema param de falhar por sorte: eles esperam a confirmação real do sistema em vez de esperar um tempo fixo | P1 | 2 dias | mistralai/mistral-vibe | — |
+| F39.81 | Os testes da tela do sistema param de falhar por sorte: eles esperam a confirmação real do sistema em vez de esperar um tempo fixo. Aceite: em `apps/zylos-desktop/e2e`, toda pausa fora de um laço de espera tem um comentário com o motivo, e o CI reprova pausa nova sem ele; as últimas 20 rodadas do teste do app no Windows não têm falha que passe só repetindo, sem mudança de código (critério trocado em 29/12/2026, com o sim do Victor) | P1 | 2 dias | mistralai/mistral-vibe | — |
 | F39.82 | Duas mudanças na mesma tela param de brigar no git antes de chegar ao teste automático | P2 | 2 dias | mistralai/mistral-vibe | 34.3 (aviso de arquivo em disputa) |
 | F39.83 | O modo sem tela (`zylos -p`) nasce testado: a saída em texto estruturado é conferida antes e depois do fim do turno | P2 | 3 dias | mistralai/mistral-vibe | 37.20 |
 | F39.84 | Menos noites pagas perdidas: erros de coordenação são pegos num ensaio sem internet, antes da rodada de verdade | P1 | 3 dias | ordewell/ordewell | — |
@@ -1605,7 +1605,7 @@ Pares que fazem a mesma entrega aparecem numa linha só, com os dois números. "
 | 42.14 | Artefatos publicados pelo gateway, com comentários respondidos pela conversa | P2 | Página do projeto abre no cockpit; comentário acorda a conversa |
 | 42.15 | Lista de conversas com filtro por estado e concluídas escondidas | P2 | Filtro na API e no cockpit; concluída volta ao receber mensagem |
 | 42.16 | Horários no fuso da pessoa | P2 | Fuso nas configurações do projeto; avisos e despertares mostram hora local |
-| 42.17 | Lições da construção para o próprio zylos (lotes, fila de merge, erro 502 = conversa nova, blocos de edição em vez de arquivos inteiros) | P2 | Regras no bloco do 42.1 e no `zylos-prs`; item "fim do projeto" fechado |
+| 42.17 | Lições da construção para o próprio zylos (lotes, fila de merge, erro 502 = conversa nova, blocos de edição em vez de arquivos inteiros) | P2 | Uma tarefa com modelo de verdade recebe do caderno (90.3) pelo menos uma lição da construção que serve para ela e a segue; um PR que edita `docs/TRACKRECORD.md` direto recebe o aviso da fila. O "fim do projeto" fica só na lista do fim (critério trocado em 29/12/2026, com o sim do Victor) |
 
 **Ordem.** 42.1 e 42.2 primeiro (texto, baratos); depois 42.3, 42.4 e 42.5; os P1 em seguida; os P2 por último.
 
@@ -1737,7 +1737,7 @@ Pares que fazem a mesma entrega aparecem numa linha só, com os dois números. "
 
 **Ordem.** 48.1 → 48.3 → 48.2; 48.4 e 48.5 quando couber; 48.6 depois de F19/F23 e 32.5 estáveis.
 
-## F49. Sala de reunião própria do zylos, no lugar do Google Meet (aprovada pelo Victor em 2026-12-10, 20 itens com o 49.19 e o 49.20)
+## F49. Sala de reunião própria do zylos, no lugar do Google Meet (aprovada pelo Victor em 2026-12-10, 21 itens com o 49.19, o 49.20 e o 49.21)
 
 **Objetivo.** Reuniões dentro do zylos com pessoas, clientes (pelo navegador, sem instalar nada) e os agentes do dono como participantes que ouvem, transcrevem, fazem ata e tarefas, e operam a tela só com permissão. Tudo em Rust: SFU com `str0m` no gateway, TURN em Rust, agenda com fuso. Ideias tiradas do CrossDesk (GPL-3.0), minirtc e crossdesk-server (LGPL-3.0): só ideias, sala limpa, nenhum código copiado. Análise em `docs/reverse-engineering/crossdesk-sala-reuniao-2026-12-10.md`.
 
@@ -1763,6 +1763,7 @@ Pares que fazem a mesma entrega aparecem numa linha só, com os dois números. "
 | 49.18 | Criptografia ponta a ponta em grupo (MLS) | P2 | 240 | Revisão criptográfica independente confirma que o servidor não obtém as chaves |
 | 49.19 | Rosto 2D do agente na sala: a boca segue o volume da voz (pedido pelo Victor em 2026-12-26) | P2 | 3 | Com a voz real, o rosto aparece ao ligar o agente, a boca acompanha a fala e fecha no silêncio |
 | 49.20 | Um robô para cada bot, na conversa, na barra lateral e na sala, com forma e cor que a pessoa troca (aprovado pelo Victor em 2026-12-26) | P2 | 3 | Cada bot tem um robô só dele; a troca aparece na hora; na sala ele mostra se ouve, pensa ou fala |
+| 49.21 | Uma voz para cada bot, entre sete (Faber, Inês, Caio, Rafael, Pokka, Grace e Thiago), com amostra e download na tela (pedido pelo Victor em 2026-12-30; as sete vozes aprovadas em 2026-12-31) | P2 | 3 | A troca vale na hora no painel de voz e na sala; a voz só é baixada quando a pessoa pede; nada sai da máquina para falar |
 
 **Ordem.** 49.1 → 49.2 → 49.3 → 49.4 → 49.5 → 49.6 → 49.7 → 49.8 (Fase 1, ~90 dias); depois 49.9 a 49.16; 49.17 e 49.18 por último.
 
@@ -1781,7 +1782,7 @@ Pares que fazem a mesma entrega aparecem numa linha só, com os dois números. "
 | 50.7 | Duas cópias independentes do mesmo revisor, achados unidos pela 50.2 | P2 | Teste: união sem duplicatas |
 | 50.8 | Relatório de desvio plano × código (função ausente, modelo incompleto, atalho/simulação, arquitetura diferente) em `zylos-evolucao` | P1 | Projeto de exemplo com os 4 desvios plantados gera os 4 apontamentos |
 | 50.9 | Prova de isolamento do revisor por marcador aleatório plantado na conversa do autor (protege contra subagente que herda contexto, 42.11) | P1 | Teste falha se o marcador chega ao revisor |
-| 50.10 | Revisor sem bajulação: começa pelo erro; elogios e desculpas proibidos, conferidos pela lista da 45.7 | P2 | Saída com elogio proibido é barrada |
+| 50.10 | Revisor sem bajulação: começa pelo erro; elogios e desculpas proibidos, conferidos por lista própria do revisor | P2 | Em 20 revisões de um modelo de verdade, nenhuma sai com termo da lista de elogios e desculpas, e nenhum achado com conteúdo se perde por causa do filtro (critério trocado em 29/12/2026, com o sim do Victor) |
 | 50.11 | Roteador de fluxos (ideia, rascunho, revisão, execução); texto dentro de documento nunca escolhe a rota | P2 | Teste: instrução plantada num documento não muda a rota |
 | 50.12 | Documentação inicial por pasta com leitores só de leitura; >15 pastas pede confirmação; falha de leitor aparece escrita (complementa 45.9) em `zylos-documentos` | P2 | Teste com leitor falhando marca a pasta como não lida |
 
@@ -2258,7 +2259,7 @@ Pares que fazem a mesma entrega aparecem numa linha só, com os dois números. "
 | 71.24 | Controller de batch por plateau: Medir a latência num grid pequeno de batch size, ajustar T_epoch = A·bs^(-α) e parar quando a redução marginal cair abaixo de τ; gravar A, α e τ no estado de ~/.zylos/evolucao. Onde: `crates/zylos-evolucao` (arquivo novo) e `apps/zylos-gateway/src/evolucao_api.rs`. Por quê: Substitui batch chutado por batch justificado, como o paper fez ao escolher bs 84 (Formula) e 94 (FiNER). Aceite: Um teste com latência simulada prova que o controller para no plateau e volta a usar os mesmos A/α/τ depois de reiniciar o processo. (Origem: Relatório: 'O que vale trazer para o zylos', item 3; effort 3; itens_plano[3], https://arxiv.org/abs/2604.04247.) | P2 | 5 |
 | 71.25 | Medir coverage e specificity das mudanças: Colocar um juiz LLM que dá nota de cobertura e de especificidade às mudanças propostas pela evolução, e mostrar essas notas no resumo do evolucao_panel. Onde: `crates/zylos-evolucao` (juiz novo) e `apps/zylos-cockpit`. Por quê: O Apêndice G mostra que playbook maior pode ser pior (ACE bs60: coverage 59,6±13,0 contra Combee 83,6±5,0), então sem essa métrica o zylos otimiza o número errado. Aceite: Com dois artefatos do mesmo tamanho mas de qualidade diferente, o juiz dá notas diferentes e o resumo do painel imprime as duas notas. (Origem: Relatório: 'O que vale trazer para o zylos', item 4; effort 4; itens_plano[2], https://arxiv.org/abs/2604.04247.) | P1 | 8 |
 | 71.26 | Segunda passada para raras e contraditórias: Marcar reflexões de baixa frequência e pares contraditórios entre mini-batches, e mandar só esses casos para uma segunda passada de agregação. Onde: `crates/zylos-evolucao` (arquivo novo). Por quê: São as duas falhas que o próprio Apêndice B do paper lista e não resolve; é pesquisa própria, sem baseline no paper. Aceite: Um teste com um lote dominado por reflexões repetidas prova que uma reflexão rara sobrevive até o resultado final depois da segunda passada. (Origem: Relatório: 'O que vale trazer para o zylos', item 5; effort 5; itens_plano[4], https://arxiv.org/abs/2604.04247.) | P2 | 15 |
-| 71.27 | Ler portao.rs e laco.rs antes: Ler `crates/zylos-evolucao/src/portao.rs` e o `laco.rs` que lê a página do domínio para confirmar se hoje existe comparação de score e reversão de S_k. Onde: `crates/zylos-evolucao/src/portao.rs`. Por quê: Sem saber o que o gate já faz, qualquer mudança no portão vira chute. Aceite: Notas de leitura salvas dizendo o que existe e o que falta no gate, revisadas por outra pessoa antes de mexer no código. (Origem: O que o zylos já tem (evidência fraca) + itens_plano, https://arxiv.org/abs/2608.27454.) | P0 | 1 |
+| 71.27 | Ler portao.rs e laco.rs antes: Ler `crates/zylos-evolucao/src/portao.rs` e o `laco.rs` que lê a página do domínio para confirmar se hoje existe comparação de score e reversão de S_k. Onde: `crates/zylos-evolucao/src/portao.rs`. Por quê: Sem saber o que o gate já faz, qualquer mudança no portão vira chute. Aceite: `docs/f71-notas-do-portao.md` descreve o portão como ele está no master, cada afirmação aponta arquivo e função, e um modelo diferente de quem escreveu confere todas sem achar erro (critério trocado em 29/12/2026, com o sim do Victor); a ordem original, notas revisadas antes de mexer no código, não foi cumprida. (Origem: O que o zylos já tem (evidência fraca) + itens_plano, https://arxiv.org/abs/2608.27454.) | P0 | 1 |
 | 71.28 | Patch incremental na wiki: Trocar a reescrita do arquivo da wiki por patch em JSON com append, replace e insert_after, validando o target como substring exata antes de commitar. Onde: `crates/zylos-evolucao` (arquivo novo). Por quê: O paper manda edição mínima ('keep each edit minimal') e patch deixa a mudança revisável no cockpit. Aceite: Teste unitário aplica os três tipos de patch num arquivo de teste e rejeita replace e insert_after quando o target não é substring exata. (Origem: O que vale trazer para o zylos — item 1 + Esforço item 1 + prompts E.2/E.3, https://arxiv.org/abs/2608.27454.) | P1 | 3 |
 | 71.29 | Índice de padrões na wiki: Criar e manter um índice com uma linha por padrão no formato PROBLEM + ROOT CAUSE + FIX, e usar esse índice para decidir quais páginas abrir em vez de ler o acervo. Onde: `crates/zylos-evolucao/src/conhecimento.rs`. Por quê: O índice é catálogo barato e é a chave anti-duplicação: o paper manda atualizar o padrão existente em vez de criar repetido. Aceite: Teste roda a escrita de wiki duas vezes com o mesmo padrão e prova que só existe uma linha no índice, atualizada, sem página duplicada de 10 a 30 linhas. (Origem: O que vale trazer para o zylos — item 2 + prompt E.2, https://arxiv.org/abs/2608.27454.) | P1 | 1 |
 | 71.30 | Proveniência da skill: Registrar no SKILL.md os padrões do wiki que motivaram a skill (estilo PURPOSE.md) e gravar isso como aresta no SkillEvolutionGraph, lendo antes os tipos de aresta já existentes. Onde: `crates/zylos-ferramentas/src/skills.rs`. Por quê: Sem proveniência não dá para responder por que a skill existe nem podar skill órfã. Aceite: Teste cria uma skill ligada a dois padrões do wiki e lê de volta as arestas no grafo provando que a ligação aparece. (Origem: O que vale trazer para o zylos — item 3 + prompt E.3, https://arxiv.org/abs/2608.27454.) | P1 | 3 |
@@ -2734,7 +2735,7 @@ Em 2026-12-27 o Victor incluiu quatro itens tirados da releitura de 82 repositó
 
 **Fora da fase.** Código que ninguém usa (F90), Java, C#, Kotlin, PHP e caminho entre funções (85.10), aviso de mapa velho (o zylos já faz) e arquivos que mudam juntos (medido, ganho pequeno).
 
-## F93. Criar mídia e jogos, cuidar da vida pessoal e fazer marketing (aprovada pelo Victor em 2026-12-28, 20 itens, ~53 dias)
+## F93. Criar mídia e jogos, cuidar da vida pessoal e fazer marketing (aprovada pelo Victor em 2026-12-28, 20 itens, e mais 4 em 2026-12-29, ~60 dias)
 
 Em 2026-12-29 o Victor aprovou mais quatro itens, 93.25 a 93.28 (~8 dias), do estudo do Sculta. No mesmo dia aprovou outros quatro, 93.29 a 93.32 (~9 dias), do estudo de [gamedev-skills/awesome-gamedev-agent-skills](https://github.com/gamedev-skills/awesome-gamedev-agent-skills). Em 2026-12-30 aprovou mais três, 93.33 a 93.35, do estudo de [EL4CTEO/rust-blender-mcp](https://github.com/EL4CTEO/rust-blender-mcp), do qual só vieram ideias, sem código.
 
@@ -2762,6 +2763,10 @@ Em 2026-12-29 o Victor aprovou mais quatro itens, 93.25 a 93.28 (~8 dias), do es
 | 93.18 | **Penpot.** Criar e alterar telas. Aceite: num servidor simulado, ler passa e apagar pede aprovação pelas regras da 85.11. | P2 | 1 |
 | 93.19 | **Instagram e Página do Facebook pela ligação oficial da Meta.** Publicar, responder comentários e mensagens e ver os números. Aceite: num servidor simulado, publicar e responder pedem o sim com o texto e a mídia; conta pessoal recebe o motivo; nenhum caminho usa senha nem o site no navegador. | P1 | 4 |
 | 93.20 | **Anúncios da Meta.** Ver resultados e montar campanhas. Aceite: num servidor simulado, a campanha nasce pausada; ligar ou mudar verba pede aprovação a cada uso, com o valor. | P2 | 2 |
+| 93.21 | **Radar do nicho.** Os vídeos de outras contas profissionais do Instagram que passaram da mediana da própria conta, pela leitura oficial da Meta. Aceite: num servidor simulado, a ordem bate com a conta feita à mão; vídeo sem o número fica fora e é contado; conta que a Meta recusa volta com o motivo; amostra pequena vira aviso. | P1 | 2 |
+| 93.22 | **Conferência antes de publicar.** Legenda e roteiro conferidos, e os mesmos avisos no pedido de aprovação da 93.12 e da 93.19. O alerta da OAB só aparece na marca de advocacia. Aceite: "cláusula" e "R$ 18.000" contam como uma palavra; nada é bloqueado; sem marca de advocacia, a OAB não é citada. | P1 | 2 |
+| 93.23 | **Roteiros no jeito da pessoa.** A marca guarda exemplos de texto e assuntos de que a pessoa não fala, e uma skill escreve reel, carrossel, stories, plano da semana e perfil. Aceite: os exemplos e os assuntos chegam ao bot pela `marca.ler`; número que falta fica marcado, sem invenção. | P1 | 2 |
+| 93.24 | **O que deu certo na própria conta.** Cada post contra a mediana da conta, com compartilhamentos por mil pessoas alcançadas. Aceite: num servidor simulado, os números batem e a medida que a Meta não deu aparece como ausente, não como zero. | P1 | 1 |
 | 93.25 | **Conferência da peça no Blender.** A resposta de `blender.criar` diz as medidas, o volume, se a malha fecha e se há pedaços soltos; a skill `pecas-3d` ensina a evitar os erros medidos. Aceite: com o Blender de verdade, peça unida passa, e peça só empilhada, aberta ou com as faces para dentro é apontada. | P1 | 2 |
 | 93.26 | **Foto do jogo no Godot e física Jolt.** `godot.rodar` devolve a tela do jogo no último instante e avisa quando um jogo 3D ficou na física antiga. Aceite: no Windows, preso pelo sandbox, uma cena 3D volta em imagem; tela de uma cor só vira aviso. No Linux a foto fica de fora: a janela exigiria abrir ao jogo os soquetes do sistema. | P1 | 2 |
 | 93.27 | **Arquivo 3D menor.** `blender.compactar` com o gltfpack. Aceite: o arquivo para a web sai com menos da metade do tamanho; o arquivo para o Godot, que recusa malha comprimida, sai com menos triângulos e abre no Godot com os nomes guardados. | P2 | 1 |
@@ -2777,3 +2782,88 @@ Em 2026-12-29 o Victor aprovou mais quatro itens, 93.25 a 93.28 (~8 dias), do es
 **Ordem.** 93.10, 93.1, 93.2, 93.3 e 93.7; depois 93.15, 93.16, 93.17, 93.19, 93.11 e 93.12; depois os outros.
 
 **Fora da fase.** WhatsApp, que espera a parte do celular (F29), e perfil pessoal do Instagram e do Facebook pelo navegador, que a Meta não permite automatizar.
+
+## F96. Travas mais firmes e resultado em que dá para confiar (aprovada pelo Victor em 2026-12-30, 9 itens, ~27 dias)
+
+**Objetivo.** Fechar cinco lacunas nas travas que protegem o computador e os segredos da pessoa, e quatro pontos em que o zylos pode dar por certo o que não conferiu. Vem do primeiro lote da releitura, no código, dos repositórios do catálogo. Tudo em Rust. Nos testes, comando perigoso é só classificado como texto, nunca executado.
+
+| # | Tarefa | Prioridade | Dias |
+|---|---|---|---|
+| 96.1 | **Conector que muda ferramenta para e pergunta.** O zylos guarda o nome, a descrição e o esquema de cada ferramenta na primeira vez que o conector é usado. Se mudarem, a ferramenta para até a pessoa ver o que mudou e aceitar. Completa a 32.9. Aceite: num servidor de teste, a descrição trocada para a ferramenta, o texto novo não chega ao modelo antes do sim, e as outras ferramentas seguem funcionando. | P1 | 3 |
+| 96.2 | **Página com senha ou chave não vira foto.** Antes da captura, o texto e os campos visíveis da página passam pela mesma varredura do que sai do computador. Aceite: página com chave ou senha à vista não é fotografada; página de login vazia é. | P1 | 3 |
+| 96.3 | **O bot não afrouxa as próprias regras.** Os arquivos de regras entram nos protegidos contra escrita do bot, e regra que ficou mais solta faz o zylos parar até a pessoa aceitar, como já acontece com regra apagada. Regra que aperta não pede nada. Aceite: tabela de mudanças, de cada lado. | P1 | 2 |
+| 96.4 | **Arquivo de senha reconhecido pelo destino, e mais formatos de chave.** A leitura livre passa a olhar para onde o caminho leva de verdade. A varredura reconhece também os formatos do 1Password e o endereço do segundo fator. Aceite: testes com atalhos de verdade em pasta temporária e com chaves inventadas. | P1 | 4 |
+| 96.5 | **Comandos que destroem disco.** O classificador passa a conhecer os programas do Windows, do macOS e do Linux que apagam disco, partição ou cópia de segurança do sistema. Consultar disco continua livre. Aceite: tabela de comandos e níveis, com guarda no `guardas.toml`. | P1 | 1 |
+| 96.6 | **Juiz testado na hora de julgar.** Antes de valer, o juiz recebe uma resposta sabidamente ruim, e o julgamento é repetido para medir a concordância. Estende os juízes medidos que já existem. Aceite: juiz que aprova a resposta ruim não decide a entrega. | P2 | 4 |
+| 96.7 | **O que não foi medido não conta como acerto.** A nota de uso de ferramentas sai como não medida quando nenhuma foi usada, e a leitura de imagens não repete o pedido quando o erro é falta de saldo ou de permissão. Aceite: quem usa a nota trata o caso sem medida; erro definitivo gera um pedido só. | P2 | 4 |
+| 96.8 | **Tarefa que falha avisa as que dependem dela.** As dependentes aparecem como travadas, com o nome da tarefa que falhou. Aceite: cadeia de três tarefas em que a primeira falha. | P2 | 2 |
+| 96.9 | **Fato corrigido marca as conclusões que o usaram.** Ao mudar um fato do caso, o que foi concluído a partir dele aparece como a rever. Aceite: caso inventado com duas conclusões, uma delas ligada ao fato. | P2 | 4 |
+
+**Ordem.** 96.1 a 96.5 num PR; depois 96.6 a 96.9.
+
+**Fora da fase.** Conferir cada chamada de todo conector contra o servidor (só quando ele avisa que mudou ou ao conectar) e borrar a senha na foto em vez de recusar.
+
+## F94. PDF, Word e apresentações sem programa instalado (aprovada pelo Victor em 2026-12-29, 6 itens, ~21 dias)
+
+**Objetivo.** Ler e criar os documentos do dia a dia sem depender do Poppler, do Word ou do LibreOffice. A fase aproveita peças dos programas Craft, da storytold (Rust, licença MIT ou Apache-2.0), e o que o zylos já tem.
+
+| # | Tarefa | Prioridade | Dias |
+|---|---|---|---|
+| 94.1 | **Ler PDF sem o Poppler.** Texto, posições e a página como imagem, nos autos, na busca e no leitor de documentos. Aceite: num conjunto de PDFs públicos, o texto bate com o do Poppler nas palavras, nos acentos e na ordem de leitura; a página vira imagem que o OCR lê; arquivo-bomba e PDF com senha dão o motivo, sem travar. | P1 | 4 |
+| 94.2 | **Word para PDF sem o Word nem o LibreOffice.** Aceite: em petições de exemplo, o número de páginas e as quebras batem com os do Word; o que a peça não souber desenhar vira aviso, e nunca some calado. | P1 | 4 |
+| 94.3 | **Tarja que apaga de verdade.** Aceite: outro leitor não acha o trecho apagado em lugar nenhum do arquivo, incluindo marcadores, anexos, comentários, metadados e versões antigas; se sobrar algo, o arquivo não é entregue. | P1 | 3 |
+| 94.4 | **Criar apresentações.** Arquivo .pptx com a imagem de cada slide para conferir. Aceite: o arquivo abre no PowerPoint e no LibreOffice sem pedir reparo; texto que não cabe no slide é apontado. | P1 | 4 |
+| 94.5 | **Ler os formatos antigos.** .doc, .xls, .ppt, .rtf e .odt. Aceite: num conjunto de arquivos públicos, o texto bate com o do LibreOffice; arquivo com senha ou estragado dá o motivo. | P2 | 3 |
+| 94.6 | **Ler Photoshop e InDesign.** PSD, INDD e IDML: textos, camadas e a imagem do conjunto. Aceite: em arquivos públicos, textos e nomes de camadas batem com o esperado; o que não foi lido é listado. | P2 | 3 |
+
+**Regra da fase.** O que falhar no próprio aceite não entra. Peça de fora entra em versão fixa e revisada, com o crédito e a licença guardados.
+
+**Ordem.** 94.1, 94.3, 94.2 e 94.4; depois 94.5 e 94.6. As imagens e os gráficos dos documentos (33.17) são a base do 94.4.
+
+**Fora da fase.** O OCR da storytold, que não lê acentos (o zylos fica com o dele), a marca ArtCraft e os projetos deles sem licença clara ou em AGPL.
+
+## F95. Ver e mexer no PC pelo celular (aprovada pelo Victor em 2026-12-30, 4 itens)
+
+**Objetivo.** O app do celular mostra a tela do PC ao vivo e deixa clicar, arrastar e digitar nela. Era a parte que a F29 deixou para depois (`docs/f29-celular/PRD.md`, seção 6). As ideias vêm da leitura do código do Dafenxz0/blooddesk (MIT, @70a46eb), reescritas em Rust; nada do programa deles é instalado. Contratos em `docs/f95-pc-no-celular/CONTRATOS.md`.
+
+| # | Tarefa | Prioridade | Tamanho |
+|---|---|---|---|
+| 95.1 | **Ver a tela do PC no app.** O PC manda só os pedaços que mudaram e, com a tela parada, quase nada. Se a rede enche, a imagem fica mais leve em vez de atrasar. (Origem: `native/platform_win32.c`, `src/net.blood::adapt_h264_bitrate`.) Aceite: aparelho sem a permissão recebe 403, e a permissão nasce desligada; abrir pede PIN ou digital; sem mudança na tela, nenhum pedaço sai; com um celular lento de mentira, nunca há mais de 3 quadros esperando confirmação; no fim do prazo, ao parar no PC ou ao revogar o aparelho, a imagem para em até 5 segundos; nenhum quadro vai para o disco nem para o log. | P1 | ~1.500 linhas |
+| 95.2 | **Mexer no PC com o dedo.** Arrastar como num touchpad, tocar para clicar, segurar para o botão direito, dois toques para arrastar, três dedos para rolar, pinça para ampliar, texto com acento e atalhos. (Origem: `RemoteSurfaceView.java`.) Aceite: a permissão de mexer é separada da de ver; tecla e botão presos são soltos quando a ligação cai, o prazo acaba ou alguém para; mexer no mouse do PC devolve o controle a ele; atalho fora da lista é recusado; o texto digitado não aparece no log; no Android simulado, os gestos chegam ao injetor de teste na ordem e no ponto certos. | P1 | ~1.200 linhas |
+| 95.3 | **Vídeo suave.** No Windows, a placa de vídeo comprime a tela em H.264 e o app mostra como vídeo. (Origem: `native/h264_win32.c`.) Só entra se, medido no PC, gastar menos rede ou atrasar menos que a 95.1. Aceite: medida dos dois modos com a mesma sequência de telas; sem a placa ou com erro nela, volta para os pedaços sozinho; não mexe no driver nem deixa memória da placa presa depois de fechar. | P2 | ~1.500 linhas |
+| 95.4 | **Trazer arquivo e texto do PC para o celular.** O app baixa arquivos de uma pasta escolhida no PC e troca texto copiado nos dois sentidos, só quando a pessoa toca no botão. Aceite: nada fora da pasta escolhida é listado ou baixado, nem por atalho de arquivo ou nome com `..`; download interrompido continua de onde parou; o texto copiado nunca é enviado sozinho. | P2 | ~500 linhas |
+
+**Travas que valem para os quatro.** Permissão por aparelho, desligada de fábrica; PIN ou digital a cada abertura; prazo de 15 minutos, no máximo 30; aviso visível no PC com botão de parar; uma sessão por vez; tudo pela ligação cifrada que o app já usa; nada vai a modelo de IA.
+
+**Ordem.** 95.1, 95.2, 95.4 e, por último, 95.3, que depende da medida da 95.1.
+
+**Fora da fase.** Tela de bloqueio e pedido de administrador do Windows (pediriam um serviço com poder total sobre o PC), iPhone, som, controle de jogo e telas virtuais.
+
+## F97. O zylos entende a fala na própria máquina (aprovada pelo Victor em 2026-12-30, 4 itens)
+
+O reconhecedor é o TinyASR (Apache-2.0, em Rust), copiado em `crates/tinyasr`. Roda no processador, sem placa de vídeo e sem internet. Na nuvem, com 4 núcleos, 8 minutos de áudio levaram 8 segundos, contra 165 do whisper small, com o mesmo tanto de palavras erradas em português (6,1% e 5,9% em frase lida; 20,8% e 22,9% em conversa). O whisper large-v3-turbo erra menos e continua na versão final das audiências.
+
+| # | Tarefa | Prioridade | Dias |
+|---|---|---|---|
+| 97.1 | **Motor de fala.** O modelo (34 MB) é baixado uma vez e conferido. Cada trecho sai com tempo e certeza, e o de pouca certeza leva `«?revisar»`. Valor em reais é escrito no formato certo e sai sempre marcado, porque o modelo também erra o número. Aceite: no PC do Victor, 10 minutos de áudio em até 1 minuto; valor em dinheiro nunca aparece sem a marca. | P1 | 2 |
+| 97.2 | **Rascunho rápido** em `zylos audiencia` e no roteiro da gravação de tela. O arquivo diz que é rascunho e que a versão final é a do whisper. Aceite: áudio real de audiência, com o rascunho comparado à versão do whisper. | P1 | 1 |
+| 97.3 | **Sala de reunião sem serviço de fora.** Sem `ZYLOS_TRANSCRICAO_URL`, a fala é transcrita no próprio PC. O serviço de fora só entra se a pessoa configurar. Aceite: reunião de teste em português, com a fala na tela em até 2 s. | P1 | 1 |
+| 97.4 | **Ditado no chat, no computador e no celular.** O texto aparece enquanto a pessoa fala, e o som vai só até o PC dela. Sem o modelo, fica o ditado do navegador. A página do zylos passa a poder pedir o microfone fora da sala, por escolha do Victor em 2026-12-30 (muda a 49.1); a câmera não. Aceite: ditar pelo PC e pelo celular, com o primeiro texto em até 1,5 s. | P1 | 3 |
+
+## F99. Fato que muda, contrato que vence e conflito de interesses (aprovada pelo Victor em 2027-01-01, 7 itens, ~15 dias)
+
+Vem da leitura de três projetos: o artigo arXiv 2606.24775 sobre memória de agentes, o ZapFlow (MIT) e o Everything, da Puter (só os programas MIT; os 15 com AGPL ficam de fora). Entram ideias e, na 99.7, arquivos de teste com o crédito. O estudo achou um defeito: `memoria.lembrar` tomava por repetição uma frase longa em que só a cidade ou o dia mudava, e o fato novo se perdia.
+
+| # | Tarefa | Prioridade | Dias |
+|---|---|---|---|
+| 99.1 | **Não perder o fato novo.** Só é repetição a frase que não diz nada que a guardada já não diga, com as palavras na mesma ordem. Aceite: no PC, um bot ouve a troca de cidade numa frase longa e responde com a nova. | P0 | 1 |
+| 99.2 | **Perceber que o fato mudou.** Ao guardar, `memoria.lembrar` mostra as lembranças parecidas e diz como trocar; a troca deixa uma só, com a antiga no histórico. Na dúvida, o bot pergunta. Aceite: a prova da 99.3 com modelo de verdade. | P1 | 3 |
+| 99.3 | **Prova da memória em português.** Umas 60 perguntas sobre fatos que mudam ao longo de várias conversas, sobre fatos parecidos que não mudaram e sobre o que valia antes. Aceite: nota com modelo de verdade, antes e depois da 99.2. | P1 | 2 |
+| 99.4 | **Uma resposta só para mensagens seguidas.** Já feito na 35.10, provado no PC (5 de 5): a mensagem nova cancela a que ainda roda, e as duas ficam na conversa. Nada a programar. | ➖ | 0 |
+| 99.5 | **Conflito de interesses.** Antes de aceitar um cliente, procura o nome e o CPF ou CNPJ entre as partes dos casos do escritório e mostra de que lado cada uma estava. Só avisa: quem decide é a pessoa. Aceite: um caso fictício com a parte contrária é apontado. | P1 | 3 |
+| 99.6 | **Contrato depois de assinado.** Guarda vigência, renovação automática, aviso prévio e obrigações que se repetem, com o trecho do contrato, e avisa no Painel do dia. Aceite: um contrato fictício avisa na data certa do aviso prévio. | P1 | 4 |
+| 99.7 | **Word mais difícil nos testes.** Uma seleção dos arquivos de teste do editor de documentos do Everything (MIT, com crédito) passa a provar o Word para PDF e a leitura de .docx. Aceite: a seleção passa, e o que falhar vira conserto ou limite escrito. | P2 | 2 |
+
+**Ordem.** 99.1, 99.2, 99.3, 99.5, 99.6 e 99.7.
+
+**Fora da fase.** WhatsApp por QR Code, código AGPL do Everything, conta de dinheiro de cliente no modelo americano e grafo de memória pesado.

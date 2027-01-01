@@ -17,10 +17,15 @@ pub mod descrever;
 #[cfg(feature = "local")]
 pub mod embeddings_onnx;
 pub mod enxugar;
+#[cfg(feature = "local")]
+pub mod fala;
 pub mod formatos;
 mod indice;
 pub mod marcar;
 mod modal;
+#[cfg(feature = "local")]
+mod nucleos_tract;
+pub mod pdf_grade;
 pub mod pdf_pagina;
 pub mod pdf_tabela;
 pub mod pdf_xml;
@@ -29,6 +34,8 @@ pub mod regras;
 pub mod semantico;
 pub mod tabela;
 pub mod ver;
+#[cfg(feature = "local")]
+pub mod voz;
 
 pub use indice::{
     nome_ok, Achado, Colecao, DocumentoInfo, Indice, OpcoesBusca, Reindexacao, Variante,

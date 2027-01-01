@@ -22,6 +22,12 @@ ignore = [
     # 4.4 vem preso pelo keyring/secret-service, o 5.19 pelos plugins do Tauri e o 6.x pelo xcap.
     # Aceito pelo Victor em 27/12/2026 até 31/01/2027: rever nessa data e subir o zbus quando as peças saírem.
     { id = "RUSTSEC-2026-0724", reason = "zbus preso por keyring, Tauri e xcap; aceito até 31/01/2027, rever" },
+    # zbus 5.19.2 e 6.10.0: um serviço D-Bus que registra ou procura objetos enquanto responde pode
+    # travar (só Linux; aqui vem pelos plugins do Tauri e pelo xcap). As versões corrigidas (5.19.3 e
+    # 6.12.0) saíram em 31/12/2026 e ficam na quarentena de 72 h até 03/01/2027. Aceito pelo Victor em
+    # 01/01/2027 até 04/01/2027: nessa data, subir o zbus e tirar esta linha.
+    # Aviso: https://rustsec.org/advisories/RUSTSEC-2026-0752
+    { id = "RUSTSEC-2026-0752", reason = "zbus, só Linux; correção na quarentena até 03/01; aceito até 04/01/2027" },
     # libcrux preso pelo openmls_libcrux_crypto 0.4 (a correção só existe no openmls 0.10, ainda rc).
     # São travamentos, não vazamento: a sala usa a suíte X25519/Ed25519 (não a chave híbrida
     # pós-quântica) e sorteia 32 bytes por vez (não múltiplos de 64 KB). Sai quando o 0.10 sair.
@@ -78,6 +84,10 @@ deny = ["teste"]
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
-# Única fonte git aceita: o loopy, só como dependência de teste do zylos-gabarito
-# (aceite da F81.1), com versão fixa por commit. Decisão do Victor em 2026-12-24.
-allow-git = ["https://github.com/itsthecsguy/loopy"]
+# Só duas fontes git, cada uma com a versão fixa por commit e aceita pelo Victor:
+# - loopy, dependência de teste do zylos-gabarito (aceite da F81.1), em 2026-12-24;
+# - pokka, a voz Pokka dos bots (F49.21), que o autor não publica no crates.io, em 2026-12-31.
+allow-git = [
+    "https://github.com/itsthecsguy/loopy",
+    "https://github.com/bgub/pokka",
+]

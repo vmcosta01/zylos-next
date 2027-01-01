@@ -15,27 +15,14 @@ apps/zylos-cli/src/aprovacoes.rs :: rodar  # Fala só com o gateway do próprio 
 apps/zylos-cli/src/autoinicio.rs :: garantir_gateway  # Fala só com o gateway do próprio zylos, no endereço que a pessoa configurou.
 apps/zylos-cli/src/autoinicio.rs :: health_ok  # Fala só com o gateway do próprio zylos, no endereço que a pessoa configurou.
 apps/zylos-cli/src/canais.rs :: rodar  # Fala só com o gateway do próprio zylos, no endereço que a pessoa configurou.
-apps/zylos-cli/src/contexto.rs :: rodar  # Fala só com o gateway do próprio zylos, no endereço que a pessoa configurou.
 apps/zylos-cli/src/correcoes.rs :: rodar  # Fala só com o gateway do próprio zylos, no endereço que a pessoa configurou.
-apps/zylos-cli/src/evidencias.rs :: json_post  # Fala só com o gateway do próprio zylos, no endereço que a pessoa configurou.
-apps/zylos-cli/src/evidencias.rs :: texto  # Fala só com o gateway do próprio zylos, no endereço que a pessoa configurou.
-apps/zylos-cli/src/evolucao.rs :: get  # Fala só com o gateway do próprio zylos, no endereço que a pessoa configurou.
-apps/zylos-cli/src/evolucao.rs :: post  # Fala só com o gateway do próprio zylos, no endereço que a pessoa configurou.
 apps/zylos-cli/src/executar.rs :: cliente  # Só monta o cliente HTTP; não manda nada.
-apps/zylos-cli/src/executar.rs :: decidir  # Fala só com o gateway do próprio zylos, no endereço que a pessoa configurou.
-apps/zylos-cli/src/executar.rs :: executar  # Fala só com o gateway do próprio zylos, no endereço que a pessoa configurou.
-apps/zylos-cli/src/executar.rs :: responder  # Fala só com o gateway do próprio zylos, no endereço que a pessoa configurou.
-apps/zylos-cli/src/executar.rs :: trocar_modo  # Fala só com o gateway do próprio zylos, no endereço que a pessoa configurou.
-apps/zylos-cli/src/github_acao.rs :: investigar  # Fala só com o gateway do próprio zylos, no endereço que a pessoa configurou.
 apps/zylos-cli/src/http.rs :: cliente  # Só monta o cliente HTTP; não manda nada.
 apps/zylos-cli/src/login.rs :: login  # Fala só com o gateway do próprio zylos, no endereço que a pessoa configurou.
 apps/zylos-cli/src/mcp.rs :: enviar  # Repassa o MCP da outra ferramenta ao gateway do próprio zylos; quem manda para fora é o gateway, com recibo.
 apps/zylos-cli/src/mcp.rs :: ponte  # Abre e fecha a sessão com o gateway do próprio zylos.
 apps/zylos-cli/src/mcp.rs :: responde  # Fala só com o gateway do próprio zylos, no endereço que a pessoa configurou.
 apps/zylos-cli/src/mods.rs :: baixar_https  # Baixa o mod do endereço que a pessoa digitou (só GET, só HTTPS).
-apps/zylos-cli/src/ponte.rs :: resposta  # Fala só com o gateway do próprio zylos, no endereço que a pessoa configurou.
-apps/zylos-cli/src/resumo.rs :: rodar  # Fala só com o gateway do próprio zylos, no endereço que a pessoa configurou.
-apps/zylos-cli/src/sem_tela.rs :: acompanhar  # Fala só com o gateway do próprio zylos, no endereço que a pessoa configurou.
 apps/zylos-cli/src/sessao.rs :: rodar  # Fala só com o gateway do próprio zylos, no endereço que a pessoa configurou.
 apps/zylos-cli/src/sustenta.rs :: rodar  # Só guarda ou repassa o cliente; quem envia é zylos_pensar, que grava o recibo.
 apps/zylos-cli/src/versao.rs :: publicadas  # F57.3: GET público da lista de versões no GitHub; não leva dado nem chave.
@@ -110,7 +97,7 @@ crates/zylos-extensao-ponte/src/repasse.rs :: situacao  # F87: guarda ou repassa
 crates/zylos-ferramentas/src/acordar.rs :: enviar  # F61.15: só manda o pacote de ligar o computador pela rede de casa; não leva dado da pessoa.
 crates/zylos-ferramentas/src/computador.rs :: Canal::novo  # Só monta o cliente HTTP; não manda nada.
 crates/zylos-ferramentas/src/computador.rs :: Canal::pedir  # Manda a ação ao computador do bot, neste computador.
-crates/zylos-ferramentas/src/conta.rs :: cliente  # Só monta o cliente HTTP do login; o pedido ao serviço sai de http.rs, com recibo.
+crates/zylos-ferramentas/src/conta.rs :: cliente  # Só monta o cliente HTTP que renova o token do login (mcp_oauth.rs, abaixo); o pedido ao serviço sai de http.rs, com recibo.
 crates/zylos-ferramentas/src/furtivo.rs :: tunel_por  # F69.3: só abre o túnel até o proxy que a pessoa configurou; o pedido sai de web.rs, com recibo, ou do navegador. O uso vai para furtivo-uso.jsonl.
 crates/zylos-ferramentas/src/previa.rs :: conferir_http  # Confere a prévia do bot; recusa endereço que não é local.
 crates/zylos-ferramentas/src/servico.rs :: Iniciar::responde  # F80.5: só abre e fecha uma conexão em 127.0.0.1 para saber se o serviço do bot subiu.
@@ -177,8 +164,9 @@ crates/zylos-pensar/src/provedores.rs :: cliente_para_com  # Só monta o cliente
 crates/zylos-pensar/src/provedores.rs :: cliente_sem_redirecionar  # Só monta o cliente do provedor, com o proxy dele; não envia conteúdo.
 
 # == Medição com texto inventado.
-crates/zylos-bancada/src/bin/zylos-bancada.rs :: cmd_medir  # F68.1: só monta o cliente da medição.
-crates/zylos-bancada/src/medicao.rs :: medir  # F68.1: manda só as 36 tarefas inventadas da bancada ao modelo que está sendo medido.
+crates/zylos-bancada/src/bin/zylos-bancada.rs :: cliente_http  # F68.1 e F81.2: só monta o cliente da medição e da captura.
+crates/zylos-bancada/src/captura.rs :: Sessao::enviar  # F81.2: manda só as tarefas inventadas da bancada ao modelo que está sendo medido.
+crates/zylos-bancada/src/captura.rs :: capturar  # F81.2: só repassa o cliente; quem envia é Sessao::enviar.
 
 # == Sala de reunião (F49): soquetes do próprio gateway para quem está na chamada.
 apps/zylos-gateway/src/sala_sfu.rs :: Sfu::iniciar  # F49.6: repassa a mídia só entre as pessoas da mesma sala.
@@ -186,3 +174,5 @@ apps/zylos-gateway/src/sala_turn.rs :: Turn::iniciar  # F49.10: retransmite só 
 
 # == Celular pareado do próprio dono, fora de casa (32.12).
 crates/zylos-celular-tunel/src/lib.rs :: construtor  # Leva ao celular pareado o que ele já recebe em casa, cifrado de ponta a ponta. Vem desligado; a ponte pública vê IPs e volume.
+apps/zylos-cli/src/doutor.rs :: modelos_locais  # Só pergunta aos servidores de modelo locais (provedores sem chave) se estão prontos; não leva dado nem chave.
+apps/zylos-cli/src/http.rs :: acompanhar  # Fala só com o gateway do próprio zylos, no endereço que a pessoa configurou.

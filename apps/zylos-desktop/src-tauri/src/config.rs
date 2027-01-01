@@ -235,6 +235,8 @@ mod tests {
                     }],
                 )]
                 .into(),
+                guardar_imagens_dias: Some(30),
+                imagens_escolhidas: true,
             },
             celular: true,
             celular_fora: true,

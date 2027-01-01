@@ -14,6 +14,14 @@
 //! - [`planejador`]: "cabe / não cabe" antes de baixar um modelo (fórmulas do llmfit, MIT).
 //! - [`relatorio`]: junta as medidas num resumo e compara duas rodadas.
 //!
+//! Saber se uma mudança no motor piorou o modelo (F81):
+//!
+//! - [`captura`]: faz as mesmas perguntas ao servidor, guarda as 32 palavras mais prováveis de
+//!   cada passo e repete cada pergunta depois de outras conversas ([`conversa_limpa`], 81.3).
+//! - [`alarme`] e [`alarme_lote`]: comparam duas capturas palavra por palavra (81.2).
+//! - [`autos`]: autos inventados e longos, para conferir a memória da conversa comprimida (68.9).
+//! - [`rascunho`]: se o rascunho rápido piorou e se vale ligá-lo (81.5).
+//!
 //! Aprender sem se enganar (F84):
 //!
 //! - [`aula`] e [`conversa_qwen4`]: recusa exemplos de treino ruins antes de gastar horas (84.1).
@@ -28,10 +36,13 @@
 #![forbid(unsafe_code)]
 
 pub mod alarme;
+pub mod alarme_lote;
 pub mod aprendizado;
 mod arquivo;
 pub mod aula;
+pub mod autos;
 pub mod boletim;
+pub mod captura;
 pub mod conversa_limpa;
 pub mod conversa_qwen4;
 pub mod corpus;
@@ -43,6 +54,8 @@ pub mod margem;
 pub mod medicao;
 pub mod planejador;
 pub mod prova;
+pub mod rascunho;
 pub mod relatorio;
 pub mod segredo;
+pub mod segunda_pergunta;
 pub mod troca;

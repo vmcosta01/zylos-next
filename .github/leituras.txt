@@ -149,6 +149,8 @@ ambiente crates/zylos-agente/src/estado_compacto.rs
 ambiente crates/zylos-agente/src/f52_armazem.rs
 ambiente crates/zylos-agente/src/f52_sombra.rs
 ambiente crates/zylos-agente/src/juiz_imutavel.rs
+ambiente crates/zylos-agente/src/leitura_real.rs
+pasta crates/zylos-agente/src/leitura_real.rs
 ambiente crates/zylos-agente/src/lembranca.rs
 ambiente crates/zylos-agente/src/lib.rs
 ambiente crates/zylos-agente/src/mapa_codigo.rs
@@ -230,8 +232,6 @@ pasta crates/zylos-juridico-ferramentas/src/jurisprudencia.rs
 ambiente crates/zylos-juridico-ferramentas/src/processo.rs
 pasta crates/zylos-juridico-ferramentas/src/processo.rs
 ambiente crates/zylos-juridico-ferramentas/src/protocolo/guarda.rs
-ambiente crates/zylos-juridico-ferramentas/src/protocolo/word.rs
-ambiente crates/zylos-live-comm/src/auth.rs
 ambiente crates/zylos-mcp-servidor/src/lib.rs
 ambiente crates/zylos-medicao/src/portao.rs
 ambiente crates/zylos-mobile/src/mcp_server.rs
@@ -248,7 +248,6 @@ pasta crates/zylos-prs/src/git.rs
 ambiente crates/zylos-prs/src/vazamento.rs
 ambiente crates/zylos-rag/src/embeddings_onnx.rs
 pasta crates/zylos-rag/src/embeddings_onnx.rs
-ambiente crates/zylos-rag/src/formatos.rs
 ambiente crates/zylos-relogio/src/semente.rs
 ambiente crates/zylos-risco-comando/src/lib.rs
 pasta crates/zylos-risco-comando/src/lib.rs
@@ -263,3 +262,4 @@ ambiente crates/zylos-sandbox/src/pesados.rs
 pasta crates/zylos-sandbox/src/programa/mod.rs
 ambiente crates/zylos-sandbox/src/recursos.rs
 ambiente crates/zylos-sandbox/src/testes.rs
+ambiente crates/zylos-word/src/pdf.rs

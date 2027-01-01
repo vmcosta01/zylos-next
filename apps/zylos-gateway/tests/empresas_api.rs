@@ -248,6 +248,56 @@ async fn meta_vira_tarefas_que_os_cargos_fazem_ate_a_aprovacao() {
     assert_eq!(s, StatusCode::CONFLICT);
 }
 
+/// 96.8 (defeito 339): numa cadeia de três, a falha da primeira aparece nas outras, com o nome,
+/// e trabalhar de novo na que falhou solta a cadeia.
+#[tokio::test]
+async fn falha_na_cadeia_aparece_nas_dependentes_e_repetir_solta() {
+    let (d, _st, app) = montar().await;
+    let empresa = "/api/v1/empresas/redacao";
+    let toml = Some(json!({"toml": REDACAO}));
+    let (s, v) = pedir(&app, Method::POST, "/api/v1/empresas", toml).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let meta = Some(json!({"texto": "post sobre Rust async"}));
+    let (s, v) = pedir(&app, Method::POST, &format!("{empresa}/metas"), meta).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let ids: Vec<u64> = (0..3)
+        .map(|i| v["tarefas"][i]["id"].as_u64().unwrap())
+        .collect();
+    let trabalhar = |id: u64| {
+        let (app, rota) = (app.clone(), format!("{empresa}/tarefas/{id}/trabalhar"));
+        async move { pedir(&app, Method::POST, &rota, None).await }
+    };
+    let erros = || async {
+        let (_, q) = pedir(&app, Method::GET, &format!("{empresa}/quadro"), None).await;
+        let l = q["tarefas"].as_array().unwrap().clone();
+        l.iter().map(|t| t["erro"].clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(erros().await, vec![Value::Null; 3]);
+
+    // Sem o bot, a primeira falha.
+    let (bot, fora) = (d.path().join("bots/pesquisador"), d.path().join("guardado"));
+    std::fs::rename(&bot, &fora).unwrap();
+    trabalhar(ids[0]).await;
+    let aviso = format!(
+        "parada: depende de \"#{} Pesquisar o tema\", que falhou",
+        ids[0]
+    );
+    let v = erros().await;
+    assert!(v[0].is_string(), "{v:?}");
+    assert_eq!(v[1..], [json!(aviso), json!(aviso)]);
+    let (s, v) = trabalhar(ids[1]).await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    assert!(v.to_string().contains("Pesquisar o tema"), "{v}");
+
+    // Com o bot de volta, repetir a primeira solta as outras.
+    std::fs::rename(&fora, &bot).unwrap();
+    let (s, v) = trabalhar(ids[0]).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(erros().await, vec![Value::Null; 3]);
+    let (s, v) = trabalhar(ids[1]).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+}
+
 #[tokio::test]
 async fn orcamento_do_cargo_corta() {
     let (_d, _st, app) = montar().await;

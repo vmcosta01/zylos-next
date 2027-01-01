@@ -961,7 +961,7 @@ mod navegador {
         });
     }
 
-    /// Toca a voz do agente (mp3 em base64) e mexe a boca do rosto junto.
+    /// Toca a voz do agente (mp3 ou wav em base64) e mexe a boca do rosto junto.
     fn tocar_mp3(base64: String, boca: RwSignal<f32>, falando: RwSignal<bool>) {
         // Só letras de base64: nada de fechar o `data:` e mudar o tipo.
         if !base64
@@ -980,7 +980,7 @@ mod navegador {
         else {
             return;
         };
-        el.set_src(&format!("data:audio/mpeg;base64,{base64}"));
+        el.set_src(&crate::components::voice_panel::endereco_do_audio(&base64));
         // F49.20: o fim de uma voz que já foi trocada por outra não conta; por isso começa em
         // "não fala", para a voz nova que não tocar não herdar o estado da antiga.
         falando.set(false);

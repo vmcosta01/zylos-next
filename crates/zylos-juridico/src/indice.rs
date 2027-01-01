@@ -139,6 +139,7 @@ impl Indice {
     }
 
     /// Índice só em memória, montado do acervo (testes).
+    #[cfg(test)]
     pub fn em_memoria_de(acervo: &Path) -> Result<Self, ErroIndice> {
         let mut db = rusqlite::Connection::open_in_memory()?;
         db.execute_batch(ESQUEMA)?;

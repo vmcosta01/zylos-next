@@ -45,7 +45,7 @@ pub struct ApiAuth {
     revalidar: std::time::Duration,
 }
 
-/// Padrão de [`ApiAuth::com_revalidacao`]: 30 s.
+/// De quanto em quanto tempo revalidar: 30 s.
 const REVALIDAR: std::time::Duration = std::time::Duration::from_secs(30);
 
 impl ApiAuth {
@@ -74,12 +74,14 @@ impl ApiAuth {
     }
 
     /// Muda o intervalo em que streams SSE abertos conferem o token (testes usam pouco).
+    #[cfg(test)]
     pub fn com_revalidacao(mut self, d: std::time::Duration) -> Self {
         self.revalidar = d;
         self
     }
 
     /// Liga ou desliga as decisões pelo loopback no modo local.
+    #[cfg(test)]
     pub fn com_aprovacao_local(mut self, ligada: bool) -> Self {
         self.aprovacao_local = ligada;
         self

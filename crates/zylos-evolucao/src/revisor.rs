@@ -52,7 +52,20 @@ pub struct Conversa {
     /// As skills que o agente leu ou copiou.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub skills: Vec<String>,
+    /// O agente escreveu ou pediu para publicar uma skill: ela só vale com o sim da pessoa, e o
+    /// revisor não cria outra igual por fora (326).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub skill_pedida: bool,
 }
+
+/// As ferramentas que escrevem um rascunho de skill ou pedem para publicá-lo.
+const FERRAMENTAS_DE_CRIAR_SKILL: [&str; 5] = [
+    "skills.propor",
+    "skills.da_entrevista",
+    "skills.carta_de_despedida",
+    "skills.melhorar",
+    "skills.publicar",
+];
 
 impl Conversa {
     /// Converte as mensagens do agente (imagens e argumentos ficam de fora).
@@ -67,6 +80,7 @@ impl Conversa {
         let mut falas = Vec::new();
         let mut chamadas_ok = 0;
         let mut skills: Vec<String> = Vec::new();
+        let mut skill_pedida = false;
         for m in mensagens {
             match m {
                 Mensagem::Usuario { partes } => falas.push(Fala {
@@ -77,6 +91,7 @@ impl Conversa {
                     let mut t = texto_das(partes);
                     for c in chamadas {
                         t.push_str(&format!("\n[chamou {}]", c.nome));
+                        skill_pedida |= FERRAMENTAS_DE_CRIAR_SKILL.contains(&c.nome.as_str());
                         let nome = c.argumentos.get("nome").and_then(|n| n.as_str());
                         if let Some(n) = nome.filter(|_| {
                             matches!(
@@ -115,6 +130,7 @@ impl Conversa {
             chamadas_ok,
             concluida,
             skills,
+            skill_pedida,
         }
     }
 }
@@ -281,7 +297,7 @@ pub fn sinais(c: &Conversa) -> Vec<Sinal> {
     }) {
         v.push(Sinal::Preferencia);
     }
-    if c.concluida && c.chamadas_ok >= CHAMADAS_PARA_SKILL {
+    if c.concluida && c.chamadas_ok >= CHAMADAS_PARA_SKILL && !c.skill_pedida {
         v.push(Sinal::Procedimento);
     }
     if c.falas.iter().filter(|f| f.papel == "assistente").any(|f| {
@@ -417,6 +433,50 @@ fn pedido_da_prova(skills: &[String]) -> String {
 }
 
 impl Revisor {
+    /// Uma chamada só ao modelo, reservada antes no orçamento do dia. `None` sem orçamento, sem
+    /// cota ou sem resposta: quem chama segue sem ela.
+    pub(crate) async fn perguntar(
+        &self,
+        ev: &Evolucao,
+        sistema: &str,
+        pedido: String,
+        saida_maxima: u64,
+    ) -> Option<String> {
+        let provedor = self.cerebro.provedor().to_string();
+        let modelo = self.cerebro.modelo().to_string();
+        let entrada = ((sistema.len() + pedido.len()) / 3) as u64;
+        let estimativa =
+            (self.tarifa)(&provedor, &modelo, entrada, saida_maxima).unwrap_or(CUSTO_SEM_PRECO_USD);
+        let hoje = hoje_local();
+        let reserva = ev
+            .orcamento()
+            .reservar_com_freio(estimativa, hoje, &ev.freio_cota())
+            .map_err(|e| tracing::debug!(erro = %e, "evolução segue sem perguntar ao modelo"))
+            .ok()?;
+        let resposta = self
+            .cerebro
+            .pensar(sistema, &[Mensagem::usuario(pedido)], &[])
+            .await;
+        let (custo, texto) = match resposta {
+            Ok(r) => {
+                let custo = r
+                    .uso
+                    .as_ref()
+                    .and_then(|u| (self.tarifa)(&provedor, &modelo, u.entrada, u.saida))
+                    .unwrap_or(reserva.valor_usd);
+                (custo, Some(r.texto()))
+            }
+            Err(e) => {
+                tracing::debug!(erro = ?e, "evolução: o modelo não respondeu");
+                (0.0, None)
+            }
+        };
+        if let Err(e) = ev.orcamento().confirmar(reserva, custo, hoje) {
+            tracing::warn!(erro = %e, "gasto da pergunta ao modelo não confirmado");
+        }
+        texto
+    }
+
     /// Revisa uma conversa. Nunca falha por causa do modelo: erro do modelo vira relatório
     /// sem memórias (o bruto já foi gravado).
     pub async fn revisar(
@@ -425,6 +485,8 @@ impl Revisor {
         contadores: Option<&std::sync::Mutex<Contadores>>,
         c: &Conversa,
     ) -> Resultado<Relatorio> {
+        // As recusas são da instalação: só vão para o modelo de uma conversa do dono dela.
+        let juiz = (c.tenant == zylos_agente::TENANT_LOCAL).then_some(self);
         let sinais = sinais(c);
         let mut rel = Relatorio {
             sinais: sinais.clone(),
@@ -551,7 +613,7 @@ impl Revisor {
                     escritas: vec![Escrita::texto(memoria::caminho(&c.tenant), novo)],
                 };
                 rel.desfechos
-                    .push(ev.propor(Acao::MemoriaPropria, m).await?);
+                    .push(ev.propor_julgando(Acao::MemoriaPropria, m, juiz).await?);
             }
             rel.memorias = memorias;
         }
@@ -575,7 +637,7 @@ impl Revisor {
                                     skill_md(&nome, &sk, c, &recibo),
                                 )],
                             };
-                            let d = ev.propor(Acao::SkillPropria, m).await?;
+                            let d = ev.propor_julgando(Acao::SkillPropria, m, juiz).await?;
                             if matches!(d, Desfecho::Aplicada { .. }) {
                                 if let Some(cont) = contadores {
                                     let mut g = cont.lock().unwrap_or_else(|e| e.into_inner());
@@ -700,6 +762,7 @@ mod testes {
             chamadas_ok,
             concluida: true,
             skills: vec![],
+            skill_pedida: false,
         }
     }
 

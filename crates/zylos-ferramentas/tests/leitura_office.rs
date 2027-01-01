@@ -111,7 +111,7 @@ async fn o_que_nao_foi_portado_devolve_erro_claro() {
         (
             "documentos.ler_excel",
             json!({"caminho": "a.docx"}),
-            "só lê arquivo .xlsx",
+            "só lê .xlsx e .xls, .xlsb, .ods, e `a.docx` não é; para outro formato, use documentos.abrir",
         ),
         (
             "documentos.ler_word",
@@ -125,4 +125,65 @@ async fn o_que_nao_foi_portado_devolve_erro_claro() {
             .to_string();
         assert!(erro.contains(esperado), "{erro}");
     }
+}
+
+/// Pedido de ler_excel com um .xls, que o bot faz antes de pensar em documentos.abrir.
+#[tokio::test]
+async fn formato_antigo_e_convertido_antes_da_leitura() {
+    let casa = tempfile::tempdir().unwrap();
+    let raiz = tempfile::tempdir().unwrap();
+    let catalogo = catalogo(casa.path());
+    let dados = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/dados/antigos");
+    for (ferramenta, nome, argumentos, esperado) in [
+        (
+            "documentos.ler_word",
+            "a.doc",
+            json!({}),
+            "Petição do quadrimestre",
+        ),
+        (
+            "documentos.ler_word",
+            "a.odt",
+            json!({}),
+            "Petição do quadrimestre",
+        ),
+        (
+            "documentos.ler_powerpoint",
+            "poi.ppt",
+            json!({}),
+            "This is the title on page 2",
+        ),
+        (
+            "documentos.ler_excel",
+            "a.xls",
+            json!({"modo": "csv"}),
+            "1234.56",
+        ),
+        (
+            "documentos.ler_excel",
+            "a.ods",
+            json!({"modo": "csv"}),
+            "1234.56",
+        ),
+    ] {
+        std::fs::copy(dados.join(nome), raiz.path().join(nome)).unwrap();
+        let mut argumentos = argumentos;
+        argumentos["caminho"] = nome.into();
+        let saida = chamar(&catalogo, raiz.path(), ferramenta, argumentos)
+            .await
+            .unwrap();
+        let texto = format!("{:?}", saida.partes);
+        assert!(texto.contains(esperado), "{nome}: {texto}");
+    }
+    std::fs::write(raiz.path().join("site.xls"), "<html><table></table></html>").unwrap();
+    let erro = chamar(
+        &catalogo,
+        raiz.path(),
+        "documentos.ler_excel",
+        json!({"caminho": "site.xls"}),
+    )
+    .await
+    .unwrap_err()
+    .to_string();
+    assert!(erro.contains("use documentos.abrir"), "{erro}");
 }

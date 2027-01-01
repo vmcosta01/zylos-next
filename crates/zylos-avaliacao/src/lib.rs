@@ -23,6 +23,8 @@ pub struct Nota {
     pub valor: f64,
     pub medido: serde_json::Value,
     pub detalhe: String,
+    /// Não havia o que medir: o `valor` não quer dizer nada e o portão só avisa.
+    pub nao_medido: bool,
 }
 
 /// Um avaliador produz uma nota para uma execução.
@@ -100,6 +102,7 @@ impl Avaliador for Custo {
                 "tokens_saida": e.gasto.tokens_saida,
             }),
             detalhe,
+            nao_medido: false,
         }
     }
 }
@@ -120,26 +123,58 @@ fn nota_linear(medida: f64, teto: f64) -> f64 {
     }
 }
 
-/// A assinatura de cada chamada de ferramenta, em ordem, e se ela deu erro; passo sem nome é
-/// pulado. Chamada feita por dentro de um programa (`pai`) leva junto o texto dele: um programa
-/// novo que relê as mesmas páginas não é repetição, o mesmo programa rodado de novo é, e a
-/// chamada repetida dentro do mesmo programa também (defeito 241).
-fn chamadas(e: &Execucao) -> Vec<(&str, String, bool)> {
+/// Uma chamada de ferramenta da execução.
+struct Chamada<'a> {
+    nome: &'a str,
+    assinatura: String,
+    erro: bool,
+    /// O passo em que o modelo decidiu a chamada (`Pensamento`): as da mesma volta foram pedidas
+    /// juntas, sem ver o resultado umas das outras. O que um programa chama vai com ele.
+    decisao: u64,
+}
+
+/// As chamadas de ferramenta, em ordem; passo sem nome é pulado. Chamada feita por dentro de um
+/// programa (`pai`) leva junto o texto dele: um programa novo que relê as mesmas páginas não é
+/// repetição, o mesmo programa rodado de novo é, e a chamada repetida dentro do mesmo programa
+/// também (defeito 241).
+fn chamadas(e: &Execucao) -> Vec<Chamada<'_>> {
     let ferramentas = e.passos.iter().filter(|p| p.tipo == TipoPasso::Ferramenta);
     // `pai` é o número do passo do programa.
     let programas: HashMap<u64, &serde_json::Value> = ferramentas
         .clone()
         .map(|p| (u64::from(p.numero), &p.detalhe["argumentos"]))
         .collect();
+    let mut volta = None;
+    let mut voltas: HashMap<u64, u64> = HashMap::new();
+    for p in &e.passos {
+        let numero = u64::from(p.numero);
+        match p.tipo {
+            TipoPasso::Pensamento => volta = Some(numero),
+            // Execução gravada sem os passos do modelo: cada chamada é uma decisão.
+            TipoPasso::Ferramenta => {
+                voltas.insert(numero, volta.unwrap_or(numero));
+            }
+            _ => {}
+        }
+    }
     ferramentas
         .filter_map(|p| {
             let d = &p.detalhe;
             let nome = d["nome"].as_str()?;
             let mut sig = assinatura(nome, &d["argumentos"]);
-            if let Some(programa) = d["pai"].as_u64().and_then(|pai| programas.get(&pai)) {
+            let pai = d["pai"].as_u64();
+            if let Some(programa) = pai.and_then(|pai| programas.get(&pai)) {
                 sig = assinatura(&sig, programa);
             }
-            Some((nome, sig, d["erro"].as_bool().unwrap_or(false)))
+            Some(Chamada {
+                nome,
+                assinatura: sig,
+                erro: d["erro"].as_bool().unwrap_or(false),
+                decisao: {
+                    let quem = pai.unwrap_or(u64::from(p.numero));
+                    voltas.get(&quem).copied().unwrap_or(quem)
+                },
+            })
         })
         .collect()
 }
@@ -209,11 +244,11 @@ impl Avaliador for TrabalhoRepetido {
         let mut vistas: HashSet<String> = HashSet::new();
         let mut maior_repeticao: u32 = 0;
         let mut exemplo = String::new();
-        for (nome, sig, _) in chamadas(e) {
-            if !vistas.insert(sig) {
+        for c in chamadas(e) {
+            if !vistas.insert(c.assinatura) {
                 maior_repeticao += 1;
                 if exemplo.is_empty() {
-                    exemplo = nome.to_string();
+                    exemplo = c.nome.to_string();
                 }
             }
         }
@@ -235,11 +270,14 @@ impl Avaliador for TrabalhoRepetido {
                 "{} chamadas repetidas (máximo {})",
                 maior_repeticao, self.max_repeticoes
             ),
+            nao_medido: false,
         }
     }
 }
 
-/// Sem progresso: maior sequência de chamadas seguidas que não trazem nada novo.
+/// Sem progresso: maior sequência de decisões seguidas do modelo que não trazem nada novo. As
+/// chamadas pedidas juntas numa volta contam uma vez (defeito 335), e um programa também, com
+/// tudo o que chamou por dentro: um erro que derruba dez chamadas é um tropeço só (defeito 241).
 pub struct SemProgresso {
     pub janela: usize,
 }
@@ -261,13 +299,21 @@ impl Avaliador for SemProgresso {
         let mut vistas: HashSet<String> = HashSet::new();
         let mut seq_atual: usize = 0;
         let mut maior_seq: usize = 0;
-        for (_, sig, erro) in chamadas(e) {
-            let novo = !erro && vistas.insert(sig);
+        // Programas da mesma volta rodam juntos, e os passos de um entram no meio dos do outro.
+        let mut decisoes: Vec<(u64, bool)> = Vec::new();
+        for c in chamadas(e) {
+            let novo = !c.erro && vistas.insert(c.assinatura);
+            match decisoes.iter_mut().find(|(d, _)| *d == c.decisao) {
+                Some((_, n)) => *n |= novo,
+                None => decisoes.push((c.decisao, novo)),
+            }
+        }
+        for (_, novo) in decisoes {
             if novo {
                 seq_atual = 0;
             } else {
                 seq_atual += 1;
-                // Uma chamada sozinha (ex.: o primeiro erro) não é "sem progresso".
+                // Uma decisão sozinha (ex.: o primeiro erro) não é "sem progresso".
                 if seq_atual >= 2 {
                     maior_seq = maior_seq.max(seq_atual);
                 }
@@ -283,9 +329,10 @@ impl Avaliador for SemProgresso {
             valor,
             medido: serde_json::json!({ "chamadas_seguidas": maior_seq, "janela": self.janela }),
             detalhe: format!(
-                "{} chamadas sem trazer nada novo (janela {})",
+                "{} decisões seguidas sem trazer nada novo (janela {})",
                 maior_seq, self.janela
             ),
+            nao_medido: false,
         }
     }
 }
@@ -325,16 +372,25 @@ impl Avaliador for SucessoFerramentas {
                 sem_erro += 1;
             }
         }
-        let fracao = if total == 0 {
-            1.0
+        let (valor, detalhe, nao_medido) = if total == 0 {
+            (
+                0.0,
+                "não medido: nenhuma chamada de ferramenta".to_string(),
+                true,
+            )
         } else {
-            sem_erro as f64 / total as f64
+            (
+                sem_erro as f64 / total as f64,
+                format!("{}/{} chamadas sem erro", sem_erro, total),
+                false,
+            )
         };
         Nota {
             avaliador: self.nome(),
-            valor: fracao,
+            valor,
             medido: serde_json::json!({ "total": total, "sem_erro": sem_erro, "minimo": self.minimo }),
-            detalhe: format!("{}/{} chamadas sem erro", sem_erro, total),
+            detalhe,
+            nao_medido,
         }
     }
 }
@@ -428,7 +484,7 @@ impl FalhaGate {
                 repeticoes, exemplo, execucao
             ),
             FalhaGate::SemProgresso { execucao, chamadas_seguidas, janela } => format!(
-                "sem progresso: {} chamadas seguidas sem trazer nada novo (janela {}) na execução {}",
+                "sem progresso: {} decisões seguidas sem trazer nada novo (janela {}) na execução {}",
                 chamadas_seguidas, janela, execucao
             ),
             FalhaGate::FerramentasFalhando { execucao, fracao_sucesso } => format!(
@@ -464,6 +520,8 @@ impl FalhaGate {
 pub struct Veredito {
     pub notas: Vec<(String, Vec<Nota>)>,
     pub falhas: Vec<FalhaGate>,
+    /// (execução, avaliador) do que não pôde ser medido.
+    pub nao_medidos: Vec<(String, &'static str)>,
 }
 
 impl Veredito {
@@ -478,9 +536,16 @@ impl Veredito {
         for (id, notas) in &self.notas {
             let _ = write!(s, "{}:", id);
             for n in notas {
-                let _ = write!(s, " {}={:.2}", n.avaliador, n.valor);
+                if n.nao_medido {
+                    let _ = write!(s, " {}=não medido", n.avaliador);
+                } else {
+                    let _ = write!(s, " {}={:.2}", n.avaliador, n.valor);
+                }
             }
             s.push('\n');
+        }
+        for (id, avaliador) in &self.nao_medidos {
+            let _ = writeln!(s, "- não medido: {avaliador} na execução {id}");
         }
         if self.falhas.is_empty() {
             let _ = writeln!(s, "portão: passou");
@@ -515,6 +580,7 @@ pub fn avaliar_portao(
 ) -> Veredito {
     let mut notas = Vec::new();
     let mut falhas = Vec::new();
+    let mut nao_medidos = Vec::new();
     for e in execs {
         let notas_exec: Vec<Nota> = avaliadores.iter().map(|a| a.avaliar(e)).collect();
         for (esperado, _) in &politica.pisos {
@@ -527,6 +593,11 @@ pub fn avaliar_portao(
         }
         for (a, n) in avaliadores.iter().zip(&notas_exec) {
             let nome = n.avaliador;
+            if n.nao_medido {
+                nao_medidos.push((e.id.clone(), nome));
+                // Sem medida não há o que comparar com o piso: não reprova, mas aparece.
+                continue;
+            }
             if let Some((_, piso)) = politica.pisos.iter().find(|(k, _)| *k == nome) {
                 // O avaliador pode subir o piso (campo "minimo" do medido), nunca baixar.
                 let piso = n
@@ -548,7 +619,11 @@ pub fn avaliar_portao(
         }
         notas.push((e.id.clone(), notas_exec));
     }
-    Veredito { notas, falhas }
+    Veredito {
+        notas,
+        falhas,
+        nao_medidos,
+    }
 }
 
 /// Lê todos os `*.json` de uma pasta como `Execucao`.
