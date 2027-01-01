@@ -52,10 +52,9 @@ fn mudar<T>(
 }
 
 fn achar(contratos: &mut [Contrato], id: u64) -> Result<&mut Contrato> {
-    contratos
-        .iter_mut()
-        .find(|c| c.id == id)
-        .with_context(|| format!("não há contrato {id}"))
+    contratos.iter_mut().find(|c| c.id == id).with_context(|| {
+        format!("não há contrato {id} acompanhado; para um contrato novo, mande `contrato` null")
+    })
 }
 
 /// A pessoa resolveu o aviso. `false`: não há contrato com esse id.
@@ -249,8 +248,15 @@ impl Ferramenta for AcompanharContrato {
     fn perfil(&self) -> &Perfil {
         static P: OnceLock<Perfil> = OnceLock::new();
         P.get_or_init(|| {
-            let trecho = json!({"type": "string", "description": "trecho do contrato que diz isto, palavra por palavra"});
-            let data = |d: &str| json!({"type": "string", "description": format!("{d}, AAAA-MM-DD")});
+            // Tudo obrigatório, com null para o que o contrato não diz: o servidor do modelo
+            // local só deixa escrever campo opcional na ordem do esquema, e o que o modelo pulava
+            // não tinha mais como entrar.
+            let ou_null = |tipo: &str, d: &str| {
+                json!({"type": [tipo, "null"], "description": format!("{d}; null se o contrato não diz")})
+            };
+            let trecho = |regra: &str| {
+                ou_null("string", &format!("trecho do contrato que diz {regra}, palavra por palavra"))
+            };
             Perfil::novo(
                 "juridico.acompanhar_contrato",
                 "Passa a acompanhar um contrato já assinado: o painel do dia avisa do fim, da renovação automática, do aviso prévio e das obrigações. Leia o contrato antes e mande só o que ele diz, com o trecho exato de cada regra; o que não estiver no arquivo é recusado. Com `contrato`, corrige um já guardado.",
@@ -258,40 +264,45 @@ impl Ferramenta for AcompanharContrato {
                     "type": "object",
                     "properties": {
                         "acao": {"type": "string", "enum": ["guardar", "encerrar"]},
-                        "contrato": {"type": "integer", "minimum": 1, "description": "id do contrato já acompanhado"},
-                        "arquivo": {"type": "string", "description": "o contrato na pasta de trabalho: .docx, .pdf, .txt ou .md"},
+                        "contrato": {"type": ["integer", "null"], "minimum": 1, "description": "id de um contrato já acompanhado, para corrigir ou encerrar; null quando o contrato é novo"},
+                        "arquivo": {"type": ["string", "null"], "description": "o contrato na pasta de trabalho: .docx, .pdf, .txt ou .md; null para encerrar"},
                         "dados": {
-                            "type": "object",
+                            "type": ["object", "null"],
+                            "description": "o que o contrato diz; null para encerrar",
                             "properties": {
                                 "titulo": {"type": "string", "description": "do que é o contrato"},
                                 "outra_parte": {"type": "string"},
-                                "fim": data("último dia da vigência"),
-                                "fim_trecho": trecho,
-                                "renova_meses": {"type": "integer", "description": "por quantos meses renova sozinho"},
-                                "renova_trecho": trecho,
-                                "aviso_dias": {"type": "integer", "description": "dias corridos antes do fim para avisar que não quer renovar"},
-                                "aviso_trecho": trecho,
+                                "fim": ou_null("string", "último dia da vigência, AAAA-MM-DD"),
+                                "fim_trecho": trecho("o fim"),
+                                "renova_meses": ou_null("integer", "por quantos meses renova sozinho"),
+                                "renova_trecho": trecho("a renovação"),
+                                "aviso_dias": ou_null("integer", "dias corridos antes do fim para avisar que não quer renovar"),
+                                "aviso_trecho": trecho("o aviso prévio"),
                                 "obrigacoes": {
                                     "type": "array",
                                     "maxItems": 30,
+                                    "description": "o que tem data para ser feito: entrega, certidão, reajuste; lista vazia se não há",
                                     "items": {
                                         "type": "object",
                                         "properties": {
                                             "descricao": {"type": "string"},
-                                            "primeira": data("a primeira data"),
-                                            "cada_meses": {"type": "integer", "description": "de quantos em quantos meses; sem isto, uma vez só"},
-                                            "trecho": trecho
+                                            "primeira": {"type": "string", "description": "a primeira data, AAAA-MM-DD"},
+                                            "cada_meses": {"type": ["integer", "null"], "description": "de quantos em quantos meses; null se é uma vez só"},
+                                            "trecho": {"type": "string", "description": "trecho do contrato que diz isto, palavra por palavra"}
                                         },
-                                        "required": ["descricao", "primeira", "trecho"],
+                                        "required": ["descricao", "primeira", "cada_meses", "trecho"],
                                         "additionalProperties": false
                                     }
                                 }
                             },
-                            "required": ["titulo", "outra_parte"],
+                            "required": [
+                                "titulo", "outra_parte", "fim", "fim_trecho", "renova_meses",
+                                "renova_trecho", "aviso_dias", "aviso_trecho", "obrigacoes"
+                            ],
                             "additionalProperties": false
                         }
                     },
-                    "required": ["acao"],
+                    "required": ["acao", "arquivo", "contrato", "dados"],
                     "additionalProperties": false
                 }),
                 Efeito::EscritaLocal,
