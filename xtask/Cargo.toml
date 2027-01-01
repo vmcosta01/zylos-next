@@ -31,6 +31,8 @@ ab_glyph = "0.2"
 wit-component = "0.247"
 rustc-demangle = "0.1"
 zylos-skills = { path = "../crates/zylos-skills" }
+# Teste de carga do `cargo xtask orcamento` (101.1): o modelo de mentira.
+zylos-modelo-falso = { workspace = true }
 zylos-browser = { path = "../crates/zylos-browser" }
 zylos-documentos = { path = "../crates/zylos-documentos" }
 # `cargo xtask olhar`: confere o bloco "o que o Victor precisa olhar" do PR (F58.3).

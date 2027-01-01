@@ -17617,6 +17617,7 @@ dependencies = [
  "zylos-browser",
  "zylos-documentos",
  "zylos-extensao-nucleo",
+ "zylos-modelo-falso",
  "zylos-prs",
  "zylos-skills",
 ]

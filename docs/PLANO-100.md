@@ -2835,3 +2835,14 @@ O reconhecedor é o TinyASR (Apache-2.0, em Rust), copiado em `crates/tinyasr`. 
 | 97.2 | **Rascunho rápido** em `zylos audiencia` e no roteiro da gravação de tela. O arquivo diz que é rascunho e que a versão final é a do whisper. Aceite: áudio real de audiência, com o rascunho comparado à versão do whisper. | P1 | 1 |
 | 97.3 | **Sala de reunião sem serviço de fora.** Sem `ZYLOS_TRANSCRICAO_URL`, a fala é transcrita no próprio PC. O serviço de fora só entra se a pessoa configurar. Aceite: reunião de teste em português, com a fala na tela em até 2 s. | P1 | 1 |
 | 97.4 | **Ditado no chat, no computador e no celular.** O texto aparece enquanto a pessoa fala, e o som vai só até o PC dela. Sem o modelo, fica o ditado do navegador. A página do zylos passa a poder pedir o microfone fora da sala, por escolha do Victor em 2026-12-30 (muda a 49.1); a câmera não. Aceite: ditar pelo PC e pelo celular, com o primeiro texto em até 1,5 s. | P1 | 3 |
+
+## F101. Teste de carga e relatório diário único (aprovada pelo Victor em 2027-01-01, 4 itens, ~7 dias)
+
+Cumpre duas exigências que voltaram ao guia de IA na versão 4.2. O relatório sai por código, sem modelo de IA, e diz também o que não deu para conferir.
+
+| # | Tarefa | Prioridade | Dias |
+|---|---|---|---|
+| 101.1 | **Teste de carga.** 1, 10 e 50 conversas ao mesmo tempo num modelo de mentira, medindo demora, falhas e memória. Roda toda noite com o orçamento de desempenho, e os limites ficam em `docs/orcamentos.toml` antes da rodada. Aceite: a rodada no PC do Victor passa, e uma lentidão colocada de propósito reprova. | P1 | 3 |
+| 101.2 | **Mensagem sem resposta.** O zylos sabe que mensagem chegou por um canal e não foi respondida, mesmo se caiu no meio. Não guarda o texto. Aceite: uma resposta interrompida de propósito aparece; uma respondida, ou à espera de uma decisão, não. | P1 | 1 |
+| 101.3 | **Chaves e conectores.** Uma vez por dia, com chamada grátis, confere se cada serviço de modelo aceita a chave e se cada conector responde. Aceite: uma chave inválida aparece com o nome do serviço, nunca com a chave. | P1 | 1 |
+| 101.4 | **Relatório diário único.** Saúde, cópia de segurança, mensagens, serviços e o que o agente da F100 fez, num aviso só, de manhã e no painel. Aceite: chega um aviso por dia, mesmo quando está tudo bem e com o resumo da manhã desligado; parte sem dado diz "não conferido". | P1 | 2 |
