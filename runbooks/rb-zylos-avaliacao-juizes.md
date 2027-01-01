@@ -47,6 +47,7 @@ Para ver o resumo do dia:
 | `zylos-cli eval otimizar --bot <BOT> --dataset <DATASET>` | Otimiza a `ALMA.md` de um bot num dataset |
 | `zylos-cli eval comparar <A> <B>` | Compara dois experimentos lado a lado |
 | `zylos-cli eval ver <ID>` | Mostra um experimento |
+| `zylos-cli eval juiz --juiz <BOT>` | Diz se a nota do juiz concorda com os 👍, 👎 e correções do chat |
 | `zylos-cli eval datasets` | Lista os datasets |
 | `zylos-cli eval skills` | Mostra skills sugeridas pelo minerador |
 | `zylos-cli evolucao experimento --alvo <ALVO> --propositor <PROPOSITOR>` | Roda um experimento de evolução, local, sem gateway |
@@ -280,8 +281,8 @@ O código não oferece um comando para isso.
 | 71.13 | Passos de avaliação gerados antes da nota: o juiz faz duas passagens, uma para os passos e outra para a nota, com reuso por tipo de caso. | `crates/zylos-agente/src/prompt_juiz.rs` |
 | 71.14 | Nota contínua por amostragem no caminho offline: média das amostras só no caminho offline; o caminho normal segue com uma chamada. | `crates/zylos-agente/src/objetivo.rs` |
 | 71.15 | Prompt de juiz em três blocos com escala explícita: template único de pedido, com três blocos e uma escala só. | `crates/zylos-agente/src/prompt_juiz.rs` |
-| 71.16 | Harness de meta-avaliação do juiz: compara a nota do juiz com o rótulo humano e mede ρ, τ e viés a favor de texto de modelo. | `crates/zylos-avaliacao/src/meta_avaliacao.rs` |
-| 71.17 | Medir viés do juiz a favor de texto de LLM: dentro do mesmo harness, roda pares para medir o viés. | `crates/zylos-avaliacao/src/meta_avaliacao.rs` |
+| 71.16 | O juiz concorda com as pessoas: `zylos-cli eval juiz` compara a nota do juiz com os 👍 e 👎 do chat (ρ e τ). Sem nenhum 👍 ou 👎, diz que não dá para medir. | `apps/zylos-cli/src/medir_juiz.rs`, `crates/zylos-avaliacao/src/meta_avaliacao.rs` |
+| 71.17 | O juiz prefere texto de modelo: o mesmo comando compara a nota da resposta com a da correção que a pessoa escreveu. | `apps/zylos-cli/src/medir_juiz.rs`, `crates/zylos-avaliacao/src/meta_avaliacao.rs` |
 | 71.43 | Checklist anti-Geval no parse do juiz: proibir mapear falha de parse para nota 0 ou reprovado; resposta ilegível sai como indisponível, com a instância registrada. | `crates/zylos-verification/src/judge.rs` |
 
 ## Complemento de 2026-12-25: julgamento com prova, triagem de trapaça e tipos de falha

@@ -1,0 +1,4 @@
+### 2027-01-01 — F71 (71.16, 71.17, 71.42): três peças que só os testes chamavam
+
+- 71.16 🟡 71.17 🟡 `zylos-cli eval juiz --juiz BOT` manda ao juiz as respostas com 👍, 👎 ou correção do chat (84.8) e mostra se ele concorda com a pessoa (ρ e τ) e se dá nota maior ao texto do modelo que à correção dela. A rota nova é `POST /api/v1/juiz/notas`; nota que o juiz não deu fica fora, não vira zero. | aceite: falta a pessoa avaliar respostas no chat (a partir de 20 o aviso de pouca amostra some) e rodar com modelo real. Nenhuma nota foi inventada para o aceite.
+- 71.42 ✅ Conferido: o `diff` do assimilador não passa pelo fluxo de reuso de nós, e o portão precisa rodar todos os casos, porque um porte novo pode quebrar um que batia. A comparação inteira de cinco portes guardados levou de 0,2 a 1,5 s cada, sem otimização, então não há ganho a buscar. Saiu `comparar_so`, que nenhum programa chamava.

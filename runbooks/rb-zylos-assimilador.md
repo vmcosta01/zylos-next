@@ -286,5 +286,5 @@ só para isso.
 | Item | O que entrega | Onde está no código |
 |---|---|---|
 | 71.12 | Regra de licença antes de copiar: beads e rlm são MIT, o artigo 2605.06365 não declara licença de conteúdo, e nenhum trecho de código, prompt ou texto foi copiado | `DECISIONS.md` (ADR-064) |
-| 71.42 | Checar o `diff` do assimilator: `comparar_so_executa_so_os_invalidados` no assimilador, provado com modelo falso | `crates/zylos-assimilator/src/diff.rs` |
+| 71.42 | O portão compara sempre todos os casos, porque um porte novo pode quebrar um caso que batia. Cinco portes guardados levaram de 0,2 a 1,5 s cada, sem otimização | `crates/zylos-assimilator/src/diff.rs` |
 | 75.17 | Prova com a força certa no assimilador: livro de provas com a força exigida e comparação de arquivos que aguenta renomear e mover | `crates/zylos-assimilator/src/diff.rs` |

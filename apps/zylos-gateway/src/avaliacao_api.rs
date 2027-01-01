@@ -7,6 +7,8 @@
 //!   semente?}` → roda cada caso em cada lado (como execuções normais, com rastro) e dá nota,
 //!   custo e tempo. `tarefas` sorteia só esse tanto de casos; a mesma `semente` repete o sorteio
 //! - `GET /api/v1/experimentos`, `GET /api/v1/experimentos/:id`
+//! - `POST /api/v1/juiz/notas` `{juiz, rubrica, amostras?, itens: [{id, entrada, resposta}]}` →
+//!   a nota do juiz para respostas que já existem, para comparar com a das pessoas (71.16, 71.17)
 //!
 //! Tudo fica em arquivos JSON em `ZYLOS_AVALIACOES_DIR` (senão `~/.zylos/avaliacoes`).
 //!
@@ -18,7 +20,7 @@ use std::path::{Path as Caminho, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::extract::{Path, State};
+use axum::extract::{DefaultBodyLimit, Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -37,6 +39,8 @@ use crate::identidade::Identidade;
 /// Casos rodando ao mesmo tempo num experimento.
 const PARALELO: usize = 3;
 const MAX_CASOS: usize = 500;
+/// As conversas inteiras vão no pedido ao juiz.
+const MAX_CORPO_JUIZ: usize = 32 * 1024 * 1024;
 
 pub fn rotas() -> Router<ExecucoesState> {
     Router::new()
@@ -51,6 +55,10 @@ pub fn rotas() -> Router<ExecucoesState> {
             get(listar_experimentos).post(criar_experimento),
         )
         .route("/experimentos/:id", get(ler_experimento))
+        .route(
+            "/juiz/notas",
+            post(notas_do_juiz).layer(DefaultBodyLimit::max(MAX_CORPO_JUIZ)),
+        )
 }
 
 pub(crate) fn pasta(st: &ExecucoesState, tenant: &str, tipo: &str) -> PathBuf {
@@ -483,6 +491,86 @@ pub(crate) fn juiz_de_corrida(
     }
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ItemParaOJuiz {
+    id: String,
+    entrada: String,
+    resposta: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PedidoAoJuiz {
+    /// Bot cujo modelo dá as notas.
+    juiz: String,
+    rubrica: String,
+    #[serde(default)]
+    amostras: Option<u32>,
+    itens: Vec<ItemParaOJuiz>,
+}
+
+/// A nota do juiz para um item. Sem `nota`, o juiz não respondeu: o motivo está em `erro`.
+#[derive(Debug, Serialize)]
+struct NotaDoJuiz {
+    id: String,
+    nota: Option<f64>,
+    erro: Option<String>,
+}
+
+/// Dá as notas na ordem dos itens, [`PARALELO`] por vez, com o mesmo juiz para todos.
+async fn dar_notas(
+    juiz: Arc<dyn Juiz>,
+    rubrica: String,
+    itens: Vec<ItemParaOJuiz>,
+) -> Vec<NotaDoJuiz> {
+    futures_util::stream::iter(itens.into_iter().map(|i| {
+        let (juiz, rubrica) = (juiz.clone(), rubrica.clone());
+        async move {
+            let caso = Caso {
+                id: i.id,
+                entrada: i.entrada,
+                esperado: None,
+                criterios: Vec::new(),
+                execucao_id: None,
+            };
+            let (nota, erro) = match juiz.julgar(&rubrica, &caso, &i.resposta).await {
+                Ok((n, _)) => (Some(n), None),
+                Err(e) => (None, Some(e)),
+            };
+            NotaDoJuiz {
+                id: caso.id,
+                nota,
+                erro,
+            }
+        }
+    }))
+    .buffered(PARALELO)
+    .collect()
+    .await
+}
+
+async fn notas_do_juiz(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Json(p): Json<PedidoAoJuiz>,
+) -> Response {
+    if !quem.pode_executar() {
+        return sem_permissao();
+    }
+    if p.itens.is_empty() || p.itens.len() > MAX_CASOS {
+        return ruim(format!("de 1 a {MAX_CASOS} itens"));
+    }
+    if p.rubrica.trim().is_empty() {
+        return ruim("o juiz precisa de uma rubrica");
+    }
+    let juiz = match crate::execucoes_api::cerebro_do_bot(&st, &quem.tenant, &p.juiz).await {
+        Ok(c) => juiz_de_corrida(c, p.amostras),
+        Err(e) => return ruim(format!("o bot juiz {} não carregou: {e}", p.juiz)),
+    };
+    Json(json!({"notas": dar_notas(juiz, p.rubrica, p.itens).await})).into_response()
+}
+
 /// 70.1: declara as tarefas do experimento e devolve os casos delas, na ordem da coorte.
 fn sortear(
     casos: &[Caso],
@@ -753,6 +841,31 @@ mod tests {
         assert_eq!(r[0].falhas, 1);
         assert!((r[0].custo_usd - 0.2).abs() < 1e-9);
         assert_eq!(r[1].nota_media, Some(1.0));
+    }
+
+    /// Falha em "b"; nos outros, a nota é o tamanho da resposta dividido por 10.
+    struct JuizDeTeste;
+
+    #[async_trait::async_trait]
+    impl Juiz for JuizDeTeste {
+        async fn julgar(&self, _: &str, c: &Caso, r: &str) -> Result<(f64, String), String> {
+            if c.id == "b" {
+                return Err("sem resposta".into());
+            }
+            Ok((r.len() as f64 / 10.0, String::new()))
+        }
+    }
+
+    #[tokio::test]
+    async fn notas_do_juiz_saem_na_ordem_e_a_falha_nao_vira_zero() {
+        let itens = [("a", "xxxxx"), ("b", "x"), ("c", "x")].map(|(id, resposta)| ItemParaOJuiz {
+            id: id.into(),
+            entrada: "p".into(),
+            resposta: resposta.into(),
+        });
+        let n = dar_notas(Arc::new(JuizDeTeste), "r".into(), itens.into()).await;
+        let n: Vec<_> = n.iter().map(|n| (n.id.as_str(), n.nota)).collect();
+        assert_eq!(n, [("a", Some(0.5)), ("b", None), ("c", Some(0.1))]);
     }
 
     #[test]

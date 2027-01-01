@@ -62,6 +62,7 @@ mod lote;
 mod mcp;
 mod mcp_inscrever;
 mod mcp_login;
+mod medir_juiz;
 mod mobile;
 mod mods;
 mod nfse;

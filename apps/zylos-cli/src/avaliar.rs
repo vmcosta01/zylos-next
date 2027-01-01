@@ -38,6 +38,22 @@ pub enum EvalAcao {
     },
     /// Compara dois experimentos lado a lado (nota, custo e tempo de cada lado e caso a caso)
     Comparar { a: String, b: String },
+    /// Mede se a nota do juiz concorda com a sua: compara com os 👍, 👎 e correções que você
+    /// deixou no chat (conversas marcadas com "Não usar para ensinar" ficam de fora)
+    Juiz {
+        /// Bot cujo modelo dá as notas. As conversas avaliadas vão para esse modelo
+        #[arg(long)]
+        juiz: String,
+        /// O que é uma boa resposta
+        #[arg(long, default_value = crate::medir_juiz::RUBRICA)]
+        rubrica: String,
+        /// Quantas vezes o juiz dá cada nota (a final é a média)
+        #[arg(long, default_value = "1")]
+        amostras: u32,
+        /// Só as avaliações mais novas, até este tanto
+        #[arg(long, default_value = "100")]
+        maximo: usize,
+    },
     /// Otimiza a ALMA.md de um bot num dataset (variações, avaliação e a melhor)
     Otimizar {
         #[arg(long)]
@@ -366,6 +382,48 @@ pub async fn eval(base: &str, json_saida: bool, acao: EvalAcao) -> Result<()> {
                 );
             } else {
                 print!("{}", texto_da_comparacao(&xa, &xb));
+            }
+        }
+        EvalAcao::Juiz {
+            juiz,
+            rubrica,
+            amostras,
+            maximo,
+        } => {
+            let r = cliente()?
+                .get(url(base, "correcoes/exportar"))
+                .falar()
+                .await?;
+            let status = r.status();
+            let texto = r.text().await.context("resposta do gateway ilegível")?;
+            if !status.is_success() {
+                bail!("o gateway respondeu {status} {texto}");
+            }
+            let avaliadas = crate::medir_juiz::ler_avaliadas(&texto, maximo)?;
+            let itens = crate::medir_juiz::itens(&avaliadas);
+            let notas = if itens.is_empty() {
+                Value::Null
+            } else {
+                eprintln!("o juiz vai dar {} notas; pode demorar...", itens.len());
+                let corpo =
+                    json!({"juiz": juiz, "rubrica": rubrica, "amostras": amostras, "itens": itens});
+                // O pedido só volta com todas as notas.
+                let r = crate::http::cliente(std::time::Duration::from_secs(3600))?
+                    .post(url(base, "juiz/notas"))
+                    .json(&corpo)
+                    .falar()
+                    .await?;
+                let notas = ler(r).await?;
+                if !notas["notas"].is_array() {
+                    bail!("o gateway respondeu sem as notas do juiz");
+                }
+                notas
+            };
+            let medida = crate::medir_juiz::medir(&avaliadas, &notas);
+            if json_saida {
+                println!("{}", serde_json::to_string_pretty(&medida)?);
+            } else {
+                print!("{}", medida.texto());
             }
         }
         EvalAcao::Otimizar {
