@@ -6,14 +6,14 @@ Sovereign SKILLS_REGISTRY for Zylos-Next v6 — index.json discovery <100ms, com
 
 ### Modules
 
-- **`registry`** — `SkillRegistry`, `SkillsIndex`, `SkillEntry`, `SearchResult`, `UsageStats`, `RegistryMetrics`, `PruningPolicy` for skill indexing and discovery
+- **`registry`** — `SkillRegistry`, `SkillsIndex`, `SkillEntry`, `UsageStats` for skill indexing and discovery
 - **`schema`** — `SkillValidator`, `DEFAULT_SKILL_SCHEMA` for JSON Schema-based skill validation
 - **`eval`** — `EvalFlywheel`, `EvalConfig`, `EvalReport`, `EvalTestCase`, `EvalCriterion`, `BenchmarkResult`, `RegressionReport`, `MultiModelResult`, `LlmProvider` for evaluation and benchmarking
 
 ### Key Exports
 
 ```rust
-pub use registry::{SkillRegistry, SkillsIndex, SkillEntry, SearchResult, UsageStats, RegistryMetrics, PruningPolicy};
+pub use registry::{SkillRegistry, SkillsIndex, SkillEntry, UsageStats};
 pub use schema::{SkillValidator, DEFAULT_SKILL_SCHEMA};
 pub use eval::{EvalFlywheel, EvalConfig, EvalReport, EvalTestCase, BenchmarkResult, LlmProvider, MultiModelResult};
 ```
@@ -53,7 +53,6 @@ for entry in &results.entries {
 | `tokio` | sync, rt, macros | Async runtime |
 | `sha2` | workspace | Content hashing |
 | `hex` | workspace | Hash encoding |
-| `strsim` | workspace | Fuzzy string matching for search |
 | `semver` | 1 | Semantic version parsing |
 
 ## Testing

@@ -34,7 +34,6 @@ pub use eval::{
     RegressionReport, TrendDataPoint,
 };
 pub use registry::{
-    PruningPolicy, RegistryError, RegistryMetrics, RegistryResult, SearchResult, SkillEntry,
-    SkillRegistry, SkillsIndex, UsageStats,
+    RegistryError, RegistryResult, SkillEntry, SkillRegistry, SkillsIndex, UsageStats,
 };
 pub use schema::{SchemaError, SchemaResult, SkillValidator, DEFAULT_SKILL_SCHEMA};

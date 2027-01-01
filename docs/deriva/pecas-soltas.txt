@@ -323,16 +323,6 @@ zylos-skills EvalFlywheel::with_config
 zylos-skills EvalStore::query_by_provider
 zylos-skills EvalStore::query_by_skill
 zylos-skills EvalStore::query_by_tag
-zylos-skills SkillRegistry::check_semver_conflicts
-zylos-skills SkillRegistry::dedup_by_digest
-zylos-skills SkillRegistry::metrics
-zylos-skills SkillRegistry::prune
-zylos-skills SkillRegistry::prune_with_policy
-zylos-skills SkillRegistry::search_by_tag
-zylos-skills SkillRegistry::semantic_search
-zylos-skills SkillRegistry::to_json
-zylos-skills SkillRegistry::transitive_deps
-zylos-skills SkillRegistry::verify_integrity
 zylos-skills SkillValidator::from_file
 zylos-skills SkillValidator::invalidate_cache
 zylos-skills SkillValidator::with_known_skills

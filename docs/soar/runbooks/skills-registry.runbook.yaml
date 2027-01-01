@@ -16,7 +16,7 @@ metadata:
 # zylos executando no PC Windows dela, gateway local em 127.0.0.1:3000.
 #
 # Componentes (Nível Senior — decisões e referências):
-# - crates/zylos-skills/src/registry.rs — índice, busca, digest, pruning, métricas
+# - crates/zylos-skills/src/registry.rs — índice, busca, digest e contagem de uso
 # - crates/zylos-skills/src/schema.rs — validação three-phase com cache
 # - crates/zylos-skills/src/contract.rs — contrato formal (P, O, A, V, F)
 # - crates/zylos-skills/src/eval.rs — eval flywheel, LLM-as-judge, regressão

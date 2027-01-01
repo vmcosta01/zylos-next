@@ -5,7 +5,7 @@
 O SKILLS_REGISTRY (`zylos-skills`) implementa discovery de skills via `index.json` (<100ms), validação com JSON Schema compilado, eval flywheel com LLM-as-judge e Skills API REST. A exportação, o glossário, a leitura de dívida e o agendador saíram da compilação por falta de uso e estão em `arquivo/modulos/zylos-skills/`.
 
 **Módulos principais** (de `crates/zylos-skills/src/lib.rs`):
-- `registry` — SkillRegistry com SkillEntry, SkillsIndex, SearchResult, RegistryMetrics, UsageStats, PruningPolicy
+- `registry` — SkillRegistry com SkillEntry, SkillsIndex, UsageStats
 - `schema` — SkillValidator com DEFAULT_SKILL_SCHEMA, SchemaError, SchemaResult
 - `eval` — EvalFlywheel com EvalConfig, EvalCriterion, EvalTestCase, BenchmarkResult, EvalReport, CalibrationSuggestion, MultiModelResult, RegressionReport, TrendDataPoint, LlmProvider
 
@@ -59,7 +59,6 @@ cargo test -p zylos-skills --lib registry::tests::test_load_from_directory
 
 - **Custom eval criteria**: Adicione `EvalCriterion` variants para métricas específicas de domínio
 - **Novos LLM providers**: Implemente `LlmProvider` trait para novo backend
-- **Custom search filters**: Estenda `SearchResult` com novos campos de filtering
 
 ### Performance Tuning
 
@@ -67,7 +66,6 @@ cargo test -p zylos-skills --lib registry::tests::test_load_from_directory
 - Search <10ms para queries simples, <50ms para filtered searches
 - Schema validation <1ms por skill
 - Eval flywheel paralleliza test cases across providers
-- Use `PruningPolicy` para remover skills não usadas e manter index lean
 - Cache schema compilation (não recompile a cada validação)
 
 ## Para Dev Pleno
@@ -75,22 +73,20 @@ cargo test -p zylos-skills --lib registry::tests::test_load_from_directory
 ### Searching Skills
 
 ```rust
-use zylos_skills::{SkillRegistry, SearchResult};
+use std::path::Path;
+use zylos_skills::SkillRegistry;
 
-let registry = SkillRegistry::load("skills/index.json").await?;
+let registry = SkillRegistry::load(Path::new("skills"))?;
 
 // Search by name (O(1))
-if let Some(entry) = registry.get("web-scraping") {
+if let Ok(entry) = registry.get("web-scraping") {
     println!("Found: {} v{}", entry.name, entry.version);
 }
 
-// Search by tag (O(n) filtered)
-let results: Vec<SearchResult> = registry.search_by_tag("browser").await?;
-
-// Metrics
-let metrics = registry.metrics();
-println!("Total: {}, avg search: {:?}", 
-    metrics.total_entries, metrics.avg_search_latency);
+// Search by text in name, description, tags
+for entry in registry.search("browser") {
+    println!("{}", entry.name);
+}
 ```
 
 ### Validating Skills
@@ -170,7 +166,6 @@ cargo test -p zylos-skills --lib registry::tests::test_load_from_directory
 
 ### Debugging Tips
 
-- `RegistryMetrics` mostra latency percentiles e cache hit rates
 - Eval flywheel logs incluem raw LLM responses para debugging
 - API retorna 404 → confirme nome kebab-case e `active: true`
 - Use `RUST_LOG=zylos_skills=debug` para ver search/validation traces
@@ -184,7 +179,7 @@ cargo test -p zylos-skills --lib registry::tests::test_load_from_directory
 | `EvalError::ProviderUnavailable` | LLM provider offline ou auth fail | Verifique API key, tente outro provider |
 | `EvalError::UnprocessableEntity` | test_case_id não existe no config | Verifique eval config, liste test cases disponíveis |
 | API 404 para skill existente | Nome não kebab-case ou `active: false` | Corrija nome, verifique active flag |
-| Search lento (>100ms) | Index muito grande ou não cached | Habilite caching, prune unused skills via PruningPolicy |
+| Search lento (>100ms) | Index muito grande ou não cached | Tire do índice as skills que não usa e rode `cargo xtask migrar-skills` |
 | `cargo xtask migrar-skills` falha | SKILL.md com encoding inválido ou YAML malformado | Verifique UTF-8, valide frontmatter YAML |
 
 ## Referências
