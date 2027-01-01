@@ -352,6 +352,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "abre um processo, e o Miri não sabe fazer isso")]
     fn sem_o_programa_diz_o_que_instalar() {
         let e = Espeak {
             programa: "espeak-ng-que-nao-existe".into(),
