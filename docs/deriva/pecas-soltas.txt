@@ -293,9 +293,6 @@ zylos-memory-system TypedMemoryFactory::episodic
 zylos-memory-system TypedMemoryFactory::procedural
 zylos-memory-system TypedMemoryFactory::semantic
 zylos-memory-system TypedMemoryFactory::working
-zylos-mobile MobileMcpServer::handle_raw
-zylos-mobile MobileMcpServer::spawn_attachment_cleanup
-zylos-mobile MobileMcpServer::sse_event_stream
 zylos-modelo-falso ModeloFalso::contadores
 zylos-panel LenteCanonica::alcane
 zylos-panel aggregate_votes

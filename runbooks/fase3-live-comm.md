@@ -1,7 +1,7 @@
 # Runbook: Fase 3 — LIVE_COMM_SYSTEM (AG-UI Streaming + Event Bus + Mobile MCP)
 
 **Sistema:** LIVE_COMM_SYSTEM — Fase 3
-**Crates:** `zylos-live-comm`, `zylos-mobile`
+**Crates:** `zylos-live-comm`, `zylos-mobile` (arquivado em 2027-01-01, em `arquivo/crates/`; o celular hoje é a F29, ver [`rb-zylos-celular.md`](rb-zylos-celular.md))
 **Última Atualização:** 31 de outubro de 2026
 **Status Operacional:** ✅ COMPLETE — 20/20 testes, clippy limpo, todos módulos implementados (EventBus, AgUiEvent, SSE routes, CockpitApi, HermesBridge, Mobile MCP)
 **Pré-requisito:** Fase 2 (MEMORY_SYSTEM) APPROVED ✅
@@ -120,10 +120,6 @@ cd zylos-next
 # Criar crate live-comm
 cargo new --lib crates/zylos-live-comm
 # Adicionar ao workspace Cargo.toml [workspace.members]
-
-# Criar crate mobile
-cargo new --lib crates/zylos-mobile
-# Adicionar ao workspace Cargo.toml [workspace.members]
 ```
 
 #### P3.2: Dependências (Cargo.toml)
@@ -199,7 +195,6 @@ pub async fn agui_stream(
 #### P3.5: Testes de Integração
 ```bash
 cargo test -p zylos-live-comm --lib
-cargo test -p zylos-mobile --lib
 ```
 **Esperado:** Todos os testes passando. Cobertura mínima: EventBus publish/subscribe/lagged, SSE stream lifecycle, MCP tool discovery.
 
@@ -214,7 +209,6 @@ cargo bench -p zylos-live-comm -- agui_frame_latency_100_events_per_sec
 - [ ] `cargo check --workspace` verde
 - [ ] `cargo clippy -D warnings` limpo para ambos crates
 - [ ] `cargo test -p zylos-live-comm --lib` passa todos os testes
-- [ ] `cargo test -p zylos-mobile --lib` passa todos os testes
 - [ ] EventBus broadcast <5ms com 50 subscribers (benchmark)
 - [ ] AG-UI SSE stream entrega eventos em ordem
 - [ ] MCP tool discovery retorna schema válido
@@ -250,7 +244,6 @@ cargo test -p zylos-live-comm --lib 2>&1 | tee test-live-comm.log
 
 #### J3.3: Rodar Testes Mobile
 ```bash
-cargo test -p zylos-mobile --lib 2>&1 | tee test-mobile.log
 ```
 ✅ `test result: ok. X passed` → sucesso
 ❌ Falha → anote nome do teste + mensagem de erro

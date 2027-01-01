@@ -348,7 +348,6 @@ nota = "Bots mexem num Android pela rede e aprovação pelo celular; o app próp
 fase = "F29"
 codigo = [
   "apps/zylos-gateway/src/celular/mod.rs",
-  "crates/zylos-mobile/src/lib.rs",
 ]
 provas = [
   "apps/zylos-gateway/tests/celular.rs::pareamento_pela_porta_do_celular_em_dois_passos",

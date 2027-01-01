@@ -32,6 +32,7 @@ use `runbooks/`, `playbooks/`, `playbooks/soar/` e `docs/soar/`.
 | `arquivo/operacao/docs/soar/runbooks/deploy-cicd.runbook.yaml` | — |
 | `arquivo/operacao/docs/soar/runbooks/dev-onboarding-offboarding.runbook.yaml` | — |
 | `arquivo/operacao/docs/soar/runbooks/forensic-evidence-collection.runbook.yaml` | — |
+| `arquivo/operacao/docs/soar/runbooks/mobile-mcp.runbook.yaml` | `docs/celular.md` |
 | `arquivo/operacao/docs/soar/runbooks/monitoring-observability.runbook.yaml` | `runbooks/rb-zylos-observabilidade.md` |
 | `arquivo/operacao/docs/soar/runbooks/task-durability.runbook.yaml` | — |
 | `runbooks/zylos-cli.md` | `runbooks/zylos-cli.md` |
@@ -61,6 +62,7 @@ use `runbooks/`, `playbooks/`, `playbooks/soar/` e `docs/soar/`.
 | `runbooks/fase0-core-foundation.md` | `runbooks/fase0-core-foundation.md` |
 | `runbooks/fase0-core-foundation.md` | `runbooks/fase0-core-foundation.md` |
 | `arquivo/operacao/runbooks/fase1-bot-system.md` | — |
+| `arquivo/operacao/runbooks/zylos-mobile.md` | `runbooks/rb-zylos-celular.md` |
 | `arquivo/operacao/runbooks/fase2-bot-system.md` | — |
 | `runbooks/rb-zylos-soar.md` | `runbooks/rb-zylos-soar.md` |
 | `arquivo/operacao/runbooks/fase7b-task-durability.md` | — |

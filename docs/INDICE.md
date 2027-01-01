@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-1276 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+1277 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -10,12 +10,12 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 
 | Família | Documentos | Tipos |
 |---|---|---|
-| Operacionais | 222 | runbook 102, runbook YAML 7, playbook 26, playbook SOAR (fluxo) 4, POP 56, POT 13, SOAR 14 |
+| Operacionais | 220 | runbook 101, runbook YAML 6, playbook 26, playbook SOAR (fluxo) 4, POP 56, POT 13, SOAR 14 |
 | Memória do projeto | 73 | tarefas 1, decisões (ADR) 5, memória 2, changelog 1, handoff 64 |
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
 | Plano e prova | 92 | plano 8, trackrecord 8, testes 1, avaliação 14, benchmark 10, auditoria 51 |
 | Manifesto | 48 | manifesto 1, regras do agente 2, skill 45 |
-| Referência (fora das famílias) | 851 | guias, README de pacote, pesquisa, histórico |
+| Referência (fora das famílias) | 854 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -28,17 +28,17 @@ Obrigatórios da camada 5: todos presentes.
 - [Testes, avaliação e benchmarks](#testes-avaliação-e-benchmarks) (16)
 - [Planos, tarefas, memória e trackrecord](#planos-tarefas-memória-e-trackrecord) (18)
 - [Handoffs e auditorias](#handoffs-e-auditorias) (137)
-- [Operação: runbooks](#operação-runbooks) (107)
+- [Operação: runbooks](#operação-runbooks) (106)
 - [Operação: playbooks e SOPs](#operação-playbooks-e-sops) (27)
 - [Operação: POPs e POTs](#operação-pops-e-pots) (64)
 - [Operação: SOAR](#operação-soar) (13)
 - [Guias por tema](#guias-por-tema) (45)
 - [Skills documentais](#skills-documentais) (45)
-- [Crates, apps e exemplos](#crates-apps-e-exemplos) (182)
+- [Crates, apps e exemplos](#crates-apps-e-exemplos) (181)
 - [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (411)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
-- [Histórico (arquivado)](#histórico-arquivado) (108)
-- [Outros documentos](#outros-documentos) (40)
+- [Histórico (arquivado)](#histórico-arquivado) (110)
+- [Outros documentos](#outros-documentos) (41)
 
 ## Manifesto e regras do agente
 
@@ -387,7 +387,6 @@ Procedimentos técnicos passo a passo para operar e recuperar o sistema.
 - [Runbook: zylos-daemon — Supervisor do Gateway](../runbooks/zylos-daemon.md) · `runbooks/zylos-daemon.md`
 - [Runbook — zylos-gateway](../runbooks/zylos-gateway.md) · `runbooks/zylos-gateway.md`
 - [Runbook — zylos-goals (Sistema de Metas e OKRs)](../runbooks/zylos-goals.md) · `runbooks/zylos-goals.md`
-- [Runbook — zylos-mobile (Mobile MCP Server)](../runbooks/zylos-mobile.md) · `runbooks/zylos-mobile.md`
 - [Runbook — zylos-personalities (Personalidades de Agentes)](../runbooks/zylos-personalities.md) · `runbooks/zylos-personalities.md`
 - [Runbook — zylos-swarm-orchestrator (Orquestração Multi-Agente)](../runbooks/zylos-swarm-orchestrator.md) · `runbooks/zylos-swarm-orchestrator.md`
 
@@ -748,7 +747,6 @@ README de cada pacote do workspace.
 - [zylos-memory-sync](../crates/zylos-memory-sync/README.md) · `crates/zylos-memory-sync/README.md`
 - [zylos-memory-system](../crates/zylos-memory-system/README.md) · `crates/zylos-memory-system/README.md`
 - [zylos-minutas](../crates/zylos-minutas/README.md) · `crates/zylos-minutas/README.md`
-- [zylos-mobile](../crates/zylos-mobile/README.md) · `crates/zylos-mobile/README.md`
 - [curto.md](../crates/zylos-mods/exemplos/guarda/estilos/curto.md) · `crates/zylos-mods/exemplos/guarda/estilos/curto.md`
 - [zylos-panel](../crates/zylos-panel/README.md) · `crates/zylos-panel/README.md`
 - [zylos-personalities](../crates/zylos-personalities/README.md) · `crates/zylos-personalities/README.md`
@@ -1261,6 +1259,7 @@ Documentos de fases antigas, mantidos para consulta.
 - [zylos-core](../arquivo/crates/zylos-core/README.md) · `arquivo/crates/zylos-core/README.md`
 - [zylos-docker](../arquivo/crates/zylos-docker/README.md) · `arquivo/crates/zylos-docker/README.md`
 - [zylos-learn](../arquivo/crates/zylos-learn/README.md) · `arquivo/crates/zylos-learn/README.md`
+- [zylos-mobile](../arquivo/crates/zylos-mobile/README.md) · `arquivo/crates/zylos-mobile/README.md`
 - [zylos-model-config](../arquivo/crates/zylos-model-config/README.md) · `arquivo/crates/zylos-model-config/README.md`
 - [zylos-proof](../arquivo/crates/zylos-proof/README.md) · `arquivo/crates/zylos-proof/README.md`
 - [zylos-resolver](../arquivo/crates/zylos-resolver/README.md) · `arquivo/crates/zylos-resolver/README.md`
@@ -1323,6 +1322,7 @@ Documentos de fases antigas, mantidos para consulta.
 - [Runbook: zylos-desktop (Fase 8 Update)](../arquivo/operacao/runbooks/zylos-desktop-fase8.md) · `arquivo/operacao/runbooks/zylos-desktop-fase8.md`
 - [Runbook: Zylos Desktop — Tauri App, IPC e Gateway Embed](../arquivo/operacao/runbooks/zylos-desktop.md) · `arquivo/operacao/runbooks/zylos-desktop.md`
 - [Runbook — zylos-docker (Sandbox Docker com Approval Workflow)](../arquivo/operacao/runbooks/zylos-docker.md) · `arquivo/operacao/runbooks/zylos-docker.md`
+- [Runbook — zylos-mobile (Mobile MCP Server)](../arquivo/operacao/runbooks/zylos-mobile.md) · `arquivo/operacao/runbooks/zylos-mobile.md`
 - [Runbook — zylos-vlm-ocr (VLM OCR Sidecar)](../arquivo/operacao/runbooks/zylos-vlm-ocr.md) · `arquivo/operacao/runbooks/zylos-vlm-ocr.md`
 - [ALMA.md](exemplos/bots/investigador/ALMA.md) · `docs/exemplos/bots/investigador/ALMA.md`
 - [ALMA.md](exemplos/bots/pesquisa-profunda/ALMA.md) · `docs/exemplos/bots/pesquisa-profunda/ALMA.md`
@@ -1404,4 +1404,5 @@ Arquivos que ainda não têm seção própria.
 - [Pós-incidentes](pos-incidentes/README.md) · `docs/pos-incidentes/README.md`
 - [Rodada do red-team — 2026-12-13 (F58.15)](redteam/rodada-2026-12-13.md) · `docs/redteam/rodada-2026-12-13.md`
 - [Registros de trilha por PR](trackrecord.d/README.md) · `docs/trackrecord.d/README.md`
+- [claude-project-thread-9x49he.md](trackrecord.d/claude-project-thread-9x49he.md) · `docs/trackrecord.d/claude-project-thread-9x49he.md`
 - [ALMA.md](../integracoes/github-action/ALMA.md) · `integracoes/github-action/ALMA.md`

@@ -17,7 +17,7 @@ O zylos-next é um sistema de agentes de IA em Rust, de uso pessoal de UMA pesso
 | **0** | [`runbooks/fase0-core-foundation.md`](fase0-core-foundation.md) | Workspace Cargo, toolchain | ✅ | Completo |
 | **1** | [`arquivo/operacao/runbooks/fase1-bot-system.md`](../arquivo/operacao/runbooks/fase1-bot-system.md) | `zylos-pensar` | 21/21 ✅ | Completo |
 | **2** | [`runbooks/fase2-memory-system.md`](./fase2-memory-system.md) | `zylos-memory-system` | 28/28 ✅ | Completo |
-| **3** | [`runbooks/fase3-live-comm.md`](./fase3-live-comm.md) | `zylos-live-comm`, `zylos-mobile` | 20/20 ✅ | Completo |
+| **3** | [`runbooks/fase3-live-comm.md`](./fase3-live-comm.md) | `zylos-live-comm` | 20/20 ✅ | Completo |
 | **3** | [`runbooks/fase3-verification-proof.md`](./fase3-verification-proof.md) | `zylos-verification` | 42/42 ✅ | Completo |
 | **4** | [`runbooks/fase4-sandbox-isolation.md`](./fase4-sandbox-isolation.md) | `zylos-sandbox`, `zylos-search-mcp` | 21/21 ✅ | Completo |
 | **5** | [`runbooks/fase5-skills-registry.md`](./fase5-skills-registry.md) | `zylos-skills` | 107/107 ✅ | Completo |
@@ -37,7 +37,6 @@ O zylos-next é um sistema de agentes de IA em Rust, de uso pessoal de UMA pesso
 |------------|---------|------|--------|
 | `zylos-gateway` | [`runbooks/zylos-gateway.md`](./zylos-gateway.md) | App (API gateway) | ✅ |
 | `zylos-browser` | [`runbooks/zylos-browser.md`](./zylos-browser.md) | Crate (navegador via CDP/WebMCP) | ✅ |
-| `zylos-mobile` | [`runbooks/zylos-mobile.md`](./zylos-mobile.md) | Crate (Mobile MCP) | ✅ |
 | `zylos-vlm-ocr` | [`runbooks/vlm-ocr-sidecar.md`](vlm-ocr-sidecar.md) | Crate (OCR sidecar) | ✅ |
 | `zylos-swarm-orchestrator` | [`runbooks/zylos-swarm-orchestrator.md`](./zylos-swarm-orchestrator.md) | Crate (orquestração multi-agente) | ✅ |
 | `zylos-goals` | [`runbooks/zylos-goals.md`](./zylos-goals.md) | Crate (OKR e milestones) | ✅ |

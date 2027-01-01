@@ -234,7 +234,6 @@ pasta crates/zylos-juridico-ferramentas/src/processo.rs
 ambiente crates/zylos-juridico-ferramentas/src/protocolo/guarda.rs
 ambiente crates/zylos-mcp-servidor/src/lib.rs
 ambiente crates/zylos-medicao/src/portao.rs
-ambiente crates/zylos-mobile/src/mcp_server.rs
 ambiente crates/zylos-modelo-falso/src/main.rs
 ambiente crates/zylos-mods/src/gerente.rs
 pasta crates/zylos-pensar/src/chaves.rs
