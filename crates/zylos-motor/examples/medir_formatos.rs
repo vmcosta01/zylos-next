@@ -12,6 +12,7 @@
 //! lenta: cada janela dela fica guardada na `pasta` (uns 250 MB) e serve às próximas rodadas
 //! com o mesmo texto e o mesmo modelo. As formas são `todos`, um
 //! formato (`q4k`) ou todos menos um (`-q4k`). A saída só tem números, nunca o texto.
+//! Com `ZYLOS_LAMQ_DIR=<pasta>`, os especialistas roteados vêm dos pesos do LookAtMyQuant.
 
 use std::fs::File;
 use std::io::BufReader;
@@ -21,6 +22,7 @@ use std::sync::Arc;
 use zylos_motor::blocos::TipoBloco;
 use zylos_motor::carregador::{ConfigQwen4, Leitor};
 use zylos_motor::conta_rapida;
+use zylos_motor::lamq::{FonteLamq, Tabelas};
 use zylos_motor::leitura::{logits_de_cada, Opcoes};
 use zylos_motor::montagem::montar_no_disco;
 use zylos_motor::servidor::FontePle;
@@ -161,8 +163,28 @@ fn rodar() -> Result<(), String> {
     let tok = Tokenizador::do_gguf(leitor.gguf()).map_err(|e| format!("tokenizador: {e:?}"))?;
     let arquivo = ArquivoEspecialistas::abrir(Path::new(modelo), 2 << 30)
         .map_err(|e| format!("especialistas: {e:?}"))?;
-    let m = montar_no_disco(&mut leitor, &config, Arc::clone(&arquivo))
+    let mut m = montar_no_disco(&mut leitor, &config, Arc::clone(&arquivo))
         .map_err(|e| format!("montar: {e:?}"))?;
+    // Com ZYLOS_LAMQ_DIR, os especialistas roteados vêm dos pesos do LookAtMyQuant (pasta com
+    // layer_XX_packed.safetensors e luts.safetensors); o resto do modelo continua o do GGUF.
+    if let Some(pasta) = std::env::var_os("ZYLOS_LAMQ_DIR") {
+        let pasta = Path::new(&pasta);
+        let tabelas = Arc::new(
+            Tabelas::abrir(&pasta.join("luts.safetensors")).map_err(|e| format!("LAMQ: {e}"))?,
+        );
+        for (i, camada) in m.camadas.iter_mut().enumerate() {
+            let fonte = FonteLamq::abrir(pasta, i, Arc::clone(&tabelas))
+                .map_err(|e| format!("LAMQ camada {i}: {e}"))?;
+            camada
+                .moe
+                .trocar_fonte(Arc::new(fonte))
+                .map_err(|e| format!("LAMQ camada {i}: {e}"))?;
+        }
+        eprintln!(
+            "especialistas do LookAtMyQuant em {} camadas",
+            m.camadas.len()
+        );
+    }
     let ple = FontePle::Tabela(
         TabelaPle::abrir(leitor.gguf(), Path::new(tabela)).map_err(|e| format!("PLE: {e:?}"))?,
     );
@@ -185,6 +207,13 @@ fn rodar() -> Result<(), String> {
         let guardada = Path::new(pasta).join(format!("exata-{}.f32", n + 1));
         let certas = match abrir_guardada(&guardada)? {
             Some(certas) => certas,
+            None if std::env::var_os("ZYLOS_LAMQ_DIR").is_some() => {
+                // A referência tem de ser a conta exata do GGUF, guardada numa rodada sem LAMQ.
+                return Err(format!(
+                    "falta {} (rode antes sem ZYLOS_LAMQ_DIR)",
+                    guardada.display()
+                ));
+            }
             None => {
                 escolher("exata")?;
                 let certas = passar(&m, &ple, janela)?;

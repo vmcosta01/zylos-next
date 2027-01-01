@@ -682,6 +682,19 @@ impl CamadaMoeQ4k {
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(peca);
     }
 
+    /// Troca a fonte dos especialistas roteados (por exemplo, pelos pesos do LookAtMyQuant,
+    /// para medir a qualidade deles). Erro se o número de especialistas for outro.
+    pub fn trocar_fonte(&mut self, fonte: Arc<dyn FonteEspecialistas>) -> Result<(), ErroPassada> {
+        if fonte.quantos() != self.especialistas.quantos() {
+            return Err(ErroPassada::Tamanho {
+                esperado: self.especialistas.quantos(),
+                recebido: fonte.quantos(),
+            });
+        }
+        self.especialistas = fonte;
+        Ok(())
+    }
+
     /// Bytes das três matrizes do especialista 0 (no GGUF, todos têm a
     /// mesma forma e tipo). `None` se ele não estiver em blocos.
     pub fn bytes_por_especialista(&self) -> Option<usize> {

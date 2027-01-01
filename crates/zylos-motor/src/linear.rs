@@ -29,6 +29,8 @@ pub enum Linear {
     Q4k(MatrizQ4k),
     /// Pesos no formato de bloco em que vieram do GGUF (IQ4_XS, Q6_K, Q8_0...).
     Blocos(MatrizBlocos),
+    /// Pesos em trellis do LookAtMyQuant, com a rotação de entrada embutida.
+    Trellis(crate::lamq::LinearTrellis),
 }
 
 impl Linear {
@@ -65,6 +67,7 @@ impl Linear {
             Self::F32 { linhas, .. } => *linhas,
             Self::Q4k(m) => m.linhas(),
             Self::Blocos(m) => m.linhas(),
+            Self::Trellis(m) => m.linhas(),
         }
     }
 
@@ -74,6 +77,7 @@ impl Linear {
             Self::F32 { colunas, .. } => *colunas,
             Self::Q4k(m) => m.colunas(),
             Self::Blocos(m) => m.colunas(),
+            Self::Trellis(m) => m.colunas(),
         }
     }
 
@@ -99,6 +103,7 @@ impl Linear {
                 m.linha(i, &mut saida)?;
                 Ok(saida)
             }
+            Self::Trellis(m) => Ok(m.linha(i)),
         }
     }
 
@@ -129,6 +134,7 @@ impl Linear {
             }
             Self::Q4k(m) => m.matvec(x),
             Self::Blocos(m) => Ok(m.matvec(x)?),
+            Self::Trellis(m) => Ok(m.matmat_linhas(&[x], 0..m.linhas()).swap_remove(0)),
         }
     }
 
@@ -192,6 +198,7 @@ impl Linear {
             }
             Self::Q4k(m) => m.matmat_linhas(xs, linhas),
             Self::Blocos(m) => Ok(m.matmat_linhas(xs, linhas)?),
+            Self::Trellis(m) => Ok(m.matmat_linhas(xs, linhas)),
         }
     }
 }

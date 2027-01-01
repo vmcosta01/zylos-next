@@ -15,6 +15,7 @@ use std::fmt;
 use std::fs::File;
 use std::io;
 use std::path::Path;
+use std::sync::Arc;
 
 use memmap2::Mmap;
 use serde::Deserialize;
@@ -126,12 +127,21 @@ fn palavras_por_linha_de(t: Trellis, n: usize) -> Result<usize, ErroLamq> {
 
 /// Tabelas de lookup F32 [4096] do arquivo `luts.safetensors`.
 pub struct Tabelas {
-    rtr2: Box<[f32; 4096]>,
-    rtr3: Box<[f32; 4096]>,
-    rtr4: Box<[f32; 4096]>,
+    rtr2: Arc<[f32; 4096]>,
+    rtr3: Arc<[f32; 4096]>,
+    rtr4: Arc<[f32; 4096]>,
 }
 
 impl Tabelas {
+    /// Tabela compartilhada (para guardar junto de uma matriz).
+    pub fn compartilhada(&self, t: Trellis) -> Arc<[f32; 4096]> {
+        match t {
+            Trellis::Rtr2 => Arc::clone(&self.rtr2),
+            Trellis::Rtr3 => Arc::clone(&self.rtr3),
+            Trellis::Rtr4 => Arc::clone(&self.rtr4),
+        }
+    }
+
     /// Abre `luts.safetensors` e carrega as tabelas rtr2, rtr3 e rtr4.
     pub fn abrir(caminho: &Path) -> Result<Self, ErroLamq> {
         let mapa = abrir_mapa(caminho)?;
@@ -140,13 +150,13 @@ impl Tabelas {
         let rtr3 = ler_f32(&mapa, &cab, "rtr3")?;
         let rtr4 = ler_f32(&mapa, &cab, "rtr4")?;
         Ok(Tabelas {
-            rtr2: Box::new(rtr2.try_into().map_err(|_| {
+            rtr2: Arc::new(rtr2.try_into().map_err(|_| {
                 ErroLamq::TamanhoInvalido("rtr2 deve ter 4096 elementos".to_string())
             })?),
-            rtr3: Box::new(rtr3.try_into().map_err(|_| {
+            rtr3: Arc::new(rtr3.try_into().map_err(|_| {
                 ErroLamq::TamanhoInvalido("rtr3 deve ter 4096 elementos".to_string())
             })?),
-            rtr4: Box::new(rtr4.try_into().map_err(|_| {
+            rtr4: Arc::new(rtr4.try_into().map_err(|_| {
                 ErroLamq::TamanhoInvalido("rtr4 deve ter 4096 elementos".to_string())
             })?),
         })
@@ -795,6 +805,191 @@ impl CamadaLamq {
     }
 }
 
+// ---------- ligação com o motor ----------
+
+/// Projeção em trellis com a rotação de entrada embutida: `y = W (FWHT(s ⊙ x)/√n)`, que é a
+/// matriz original `W_orig = FWHT_linhas(W) ⊙ s` aplicada a `x`. Usada pelo `Linear` do motor.
+#[derive(Clone, Debug)]
+pub struct LinearTrellis {
+    matriz: Arc<MatrizTrellis>,
+    /// Primeira linha da matriz que esta projeção usa (porta e cima dividem a mesma gu).
+    primeira: usize,
+    linhas: usize,
+    sinais: Arc<Vec<f32>>,
+    lut: Arc<[f32; 4096]>,
+}
+
+impl std::fmt::Debug for MatrizTrellis {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "MatrizTrellis({} {}x{})",
+            self.formato.nome(),
+            self.linhas,
+            self.colunas
+        )
+    }
+}
+
+impl LinearTrellis {
+    /// Linhas `primeira..primeira+linhas` de `matriz`, com entrada rodada por `sinais`.
+    pub fn novo(
+        matriz: Arc<MatrizTrellis>,
+        primeira: usize,
+        linhas: usize,
+        sinais: Arc<Vec<f32>>,
+        lut: Arc<[f32; 4096]>,
+    ) -> Result<Self, ErroLamq> {
+        if primeira + linhas > matriz.linhas || sinais.len() != matriz.colunas {
+            return Err(ErroLamq::TamanhoInvalido(format!(
+                "linhas {primeira}+{linhas} de {}, {} sinais para {} colunas",
+                matriz.linhas,
+                sinais.len(),
+                matriz.colunas
+            )));
+        }
+        Ok(Self {
+            matriz,
+            primeira,
+            linhas,
+            sinais,
+            lut,
+        })
+    }
+
+    /// Dimensão de saída.
+    pub fn linhas(&self) -> usize {
+        self.linhas
+    }
+
+    /// Dimensão de entrada.
+    pub fn colunas(&self) -> usize {
+        self.matriz.colunas
+    }
+
+    fn palavras_da_linha(&self, r: usize) -> &[u32] {
+        let por_linha = self.matriz.palavras.len() / self.matriz.linhas.max(1);
+        let i = self.primeira + r;
+        &self.matriz.palavras[i * por_linha..(i + 1) * por_linha]
+    }
+
+    /// Linha `r` da matriz original, em `f32`.
+    pub fn linha(&self, r: usize) -> Vec<f32> {
+        let mut q = vec![0.0f32; self.colunas()];
+        let escala = self.matriz.escalas[self.primeira + r];
+        decodificar_linha(
+            self.matriz.formato,
+            self.palavras_da_linha(r),
+            escala,
+            &self.lut,
+            &mut q,
+        );
+        // W_orig[r] = FWHT(q)/√n ⊙ s: `rodar` com sinais +1 faz a FWHT normalizada.
+        let uns = vec![1.0; q.len()];
+        rodar(&mut q, &uns);
+        q.iter_mut()
+            .zip(self.sinais.iter())
+            .for_each(|(v, s)| *v *= s);
+        q
+    }
+
+    /// `W_orig x` para as linhas `faixa` (relativas a esta projeção), um vetor por entrada.
+    pub fn matmat_linhas(&self, xs: &[&[f32]], faixa: std::ops::Range<usize>) -> Vec<Vec<f32>> {
+        xs.iter()
+            .map(|x| {
+                let mut xr = x.to_vec();
+                rodar(&mut xr, &self.sinais);
+                let x_estados: Vec<f32> = xr.iter().rev().copied().collect();
+                faixa
+                    .clone()
+                    .map(|r| {
+                        self.matriz.escalas[self.primeira + r]
+                            * produto_estados(
+                                self.matriz.formato,
+                                self.palavras_da_linha(r),
+                                &self.lut,
+                                &x_estados,
+                            )
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+}
+
+/// Fonte de especialistas do motor que lê uma camada do LookAtMyQuant: cada pedido decodifica
+/// o especialista do arquivo mapeado (só cópia dos bytes dele) e devolve porta, cima e baixo
+/// como [`LinearTrellis`]. Serve para medir a qualidade dos pesos deles no nosso motor.
+pub struct FonteLamq {
+    camada: CamadaLamq,
+    tabelas: Arc<Tabelas>,
+}
+
+impl std::fmt::Debug for FonteLamq {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "FonteLamq({} especialistas)", self.camada.quantos())
+    }
+}
+
+impl FonteLamq {
+    /// Abre `pasta/layer_XX_packed.safetensors` da camada `camada`.
+    pub fn abrir(pasta: &Path, camada: usize, tabelas: Arc<Tabelas>) -> Result<Self, ErroLamq> {
+        let caminho = pasta.join(format!("layer_{camada:02}_packed.safetensors"));
+        Ok(Self {
+            camada: CamadaLamq::abrir(&caminho)?,
+            tabelas,
+        })
+    }
+
+    /// Porta, cima e baixo do especialista `e`, na base original.
+    pub fn lineares(&self, e: usize) -> Result<[LinearTrellis; 3], ErroLamq> {
+        let esp = self.camada.especialista(e)?;
+        let i = esp.gu.linhas / 2;
+        let sinais_gu = Arc::new(self.camada.sinais_gu.clone());
+        let lut_gu = self.tabelas.compartilhada(esp.gu.formato);
+        let lut_dn = self.tabelas.compartilhada(esp.dn.formato);
+        let gu = Arc::new(esp.gu);
+        let dn_linhas = esp.dn.linhas;
+        let porta = LinearTrellis::novo(
+            Arc::clone(&gu),
+            0,
+            i,
+            Arc::clone(&sinais_gu),
+            Arc::clone(&lut_gu),
+        )?;
+        let cima = LinearTrellis::novo(gu, i, i, sinais_gu, lut_gu)?;
+        let baixo = LinearTrellis::novo(
+            Arc::new(esp.dn),
+            0,
+            dn_linhas,
+            Arc::new(esp.sinais_dn),
+            lut_dn,
+        )?;
+        Ok([porta, cima, baixo])
+    }
+}
+
+impl crate::moe::FonteEspecialistas for FonteLamq {
+    fn quantos(&self) -> usize {
+        self.camada.quantos()
+    }
+
+    fn especialista(
+        &self,
+        i: usize,
+    ) -> Result<Arc<crate::moe::EspecialistaQ4k>, crate::passada::ErroPassada> {
+        let falha = |e: ErroLamq| crate::passada::ErroPassada::Formato(e.to_string());
+        let [porta, cima, baixo] = self.lineares(i).map_err(falha)?;
+        use crate::linear::Linear;
+        let esp = crate::moe::EspecialistaQ4k::de_lineares(
+            Linear::Trellis(porta),
+            Linear::Trellis(cima),
+            Linear::Trellis(baixo),
+        )?;
+        Ok(Arc::new(esp))
+    }
+}
+
 #[cfg(test)]
 mod testes {
     use super::*;
@@ -984,5 +1179,33 @@ mod testes {
                 "e={e} norma {norma} != {norma_esperada}"
             );
         }
+    }
+
+    #[test]
+    fn fonte_do_motor_da_o_mesmo_especialista() {
+        use crate::moe::FonteEspecialistas;
+        let Some(pasta) = std::env::var_os("ZYLOS_LAMQ_DIR") else {
+            return;
+        };
+        let pasta = std::path::PathBuf::from(pasta);
+        let tabelas = Arc::new(Tabelas::abrir(&pasta.join("luts.safetensors")).unwrap());
+        let fonte = FonteLamq::abrir(&pasta, 0, tabelas).unwrap();
+        let x: Vec<f32> = (0..2048).map(|j| (0.37 * j as f32 + 0.1).sin()).collect();
+        let y = fonte.especialista(0).unwrap().aplicar(&x).unwrap();
+        for (obtido, esperado) in y
+            .iter()
+            .zip([0.0706056f32, 0.103784, -0.224337, -0.0541229])
+        {
+            assert!((obtido - esperado).abs() < 1e-4, "{obtido} vs {esperado}");
+        }
+        // A linha em f32 (base original) dá o mesmo produto que a conta em trellis.
+        let [porta, _, _] = fonte.lineares(0).unwrap();
+        let linha = porta.linha(5);
+        let direto: f32 = linha.iter().zip(&x).map(|(w, v)| w * v).sum();
+        let trellis = porta.matmat_linhas(&[&x], 5..6)[0][0];
+        assert!(
+            (direto - trellis).abs() < 1e-4 * direto.abs().max(1.0),
+            "{direto} vs {trellis}"
+        );
     }
 }
