@@ -225,3 +225,9 @@ evals/audits/
 - **Decisões Arquiteturais:** `DECISIONS.md`
 - **Índice de Runbooks:** `runbooks/README.md`
 - **Handoffs de Fase:** `HANDOFF_*.md`
+
+## Ver também
+
+- [Playbook: Estratégia de Resolução de Conflitos Multi-Agente](conflict-resolution.md)
+- [POP — Verificação Independente do Livro de Evidências (Procedimento Operacional Padrão)](pop-evidencias-verificacao-independente.md)
+- [POP — Abrir um repositório desconhecido com segurança (Procedimento Operacional Padrão)](pop-repo-hostil-e-comandos.md)

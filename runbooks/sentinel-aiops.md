@@ -1,7 +1,8 @@
 # Runbook: Sentinel do zylos — AIOps e detecção de anomalias
 
-**Versão:** 1.2
-**Data:** 2026-12-15
+**Versão:** 2.0
+**Data:** 2027-01-01
+**Itens:** 100.1, 100.2, 100.3, 100.4, 100.5
 **Gatilho:** Anomalia detectada pelo Sentinel, proposta de remediação pendente ou degradação de métricas
 **Público-alvo:** A dona do zylos (que não programa) e o próprio agente zylos, que executa o procedimento
 **Pré-requisitos:** Gateway rodando em `127.0.0.1:3000`; crate `zylos-sentinel` compilado junto ao gateway
@@ -17,7 +18,22 @@ O Sentinel é o scanner de saúde do zylos, implementado no crate `crates/zylos-
 - Detecta anomalias por linha de base e desvio (Z-score, `BaselineDetector`), sem modelo de ML.
 - Agrupa falhas repetidas por assinatura normalizada (`IncidentSignature`) e limita a 5 incidentes por hora por assinatura.
 - Limpa dados sensíveis das saídas (`sanitize_for_output`) e registra tudo em log JSONL append-only (`sentinel.jsonl`).
-- Propõe remediação automática só através de um portão com aprovação humana (HITL), no `crates/zylos-sentinel/src/remediation.rs`.
+- Propõe remediação automática só através de um portão: avisar sai sozinho, reiniciar espera o sim da pessoa (HITL), no `crates/zylos-sentinel/src/remediation.rs`.
+
+### O agente que cuida do próprio zylos (F100)
+
+O Sentinel mede; o agente junta as medidas aos registros e diz a causa. De ponta a ponta:
+
+1. **Achar.** Um incidente nasce de uma regra do Sentinel (segunda tabela da seção 7.2 do [ajuste de limites](rb-sentinel-threshold-tuning.md)) ou da conferência de saúde,
+   a cada 10 minutos (`apps/zylos-gateway/src/aiops.rs`). O mesmo problema só volta a avisar depois de 24 horas.
+2. **Explicar.** `soar.diagnosticar` cruza a saúde, o disco, a memória e os avisos dos últimos 30 minutos (`<dados>/avisos-do-sistema.jsonl`) e escreve o laudo, sem modelo de IA.
+   Se a causa não aparece, o bot `investigador` dá um palpite e diz que é palpite.
+3. **Avisar** no Telegram. Sem Telegram, o laudo fica no incidente, no painel.
+4. **Reiniciar com o seu sim.** Só quando reiniciar ajuda naquela causa, só se o daemon ou o app estão por cima para levantar o zylos de novo, e nunca nos 2 primeiros minutos.
+
+Qualquer outro conserto é da pessoa. Gateway que parou de responder é com o daemon, que o reinicia sem perguntar.
+O playbook é `playbooks/soar/zylos-doente.json`, instalado uma vez na primeira partida; apagado, não volta. `ZYLOS_AIOPS=0` desliga o agente.
+O que fazer com o aviso: [POP: o zylos avisou que está com problema](../playbooks/pop-zylos-doente.md).
 
 O que o Sentinel **não** tem: dashboard Grafana, Prometheus, Slack, PagerDuty, plantão ou tickets. O acompanhamento é pelas rotas do gateway e pelo log JSONL.
 
@@ -33,7 +49,7 @@ O que o Sentinel **não** tem: dashboard Grafana, Prometheus, Slack, PagerDuty, 
 | Funções puras nos detectores | Detectores com estado e I/O | Testes determinísticos e scan reproduzível |
 | Assinatura normalizada + rate limit por assinatura | Alertar a cada ciclo | Evita tempestade de alertas durante falha em cascata (5 incidentes/hora por assinatura) |
 | Sanitizar antes de logar | Logar texto bruto | Tokens, chaves e e-mails nunca vão para o `sentinel.jsonl` |
-| Gate de remediação em `dry_run` por padrão | Executar ação automática | Nada muda o sistema sem aprovação humana |
+| Avisar sozinho, reiniciar só com o sim | Ficar em `dry_run` de fábrica | Em `dry_run` ninguém ficava sabendo do problema; reiniciar interrompe o que está em andamento |
 
 ### Severidades e remediação
 
@@ -41,7 +57,7 @@ O crate usa três severidades de saúde: `Healthy`, `Degraded` e `Critical`. As 
 
 Regras de segurança do gate de remediação (invariantes testadas):
 
-1. Modo padrão é `dry_run`: a ação só é registrada, nunca executada.
+1. Sem a variável, o modo é `auto`. Valor escrito errado cai em `dry_run`: a ação só é registrada.
 2. Ações destrutivas (`restart`, `scale`) exigem aprovação humana **sempre**, mesmo com `gated: false` na regra.
 3. Só `notify-oncall` pode executar sozinha, e apenas em modo `auto` com regra `gated: false` e dentro do limite `max_auto_executions`.
 4. Propostas expiram após `approval_ttl_secs`; toda decisão vira entrada de auditoria.
@@ -94,7 +110,8 @@ criteria: gateway respondeu ok antes de qualquer decisão de remediação
 
 | Variável | Valores | Padrão |
 |----------|---------|--------|
-| `SENTINEL_REMEDIATION_MODE` | `dry_run`, `require_approval`, `auto` | `dry_run` (valor ausente ou inválido volta para `dry_run`) |
+| `SENTINEL_REMEDIATION_MODE` | `dry_run`, `require_approval`, `auto` | `auto` (valor inválido cai em `dry_run`) |
+| `ZYLOS_AIOPS` | `0` desliga o agente | ligado |
 
 ### Rotas do gateway usadas por este runbook
 
@@ -140,10 +157,11 @@ O log de auditoria fica no arquivo `sentinel.jsonl` no diretório de saída conf
 
 | Sintoma | Causa provável | O que fazer |
 |---------|----------------|-------------|
-| `cpu_percent` ou `memory_percent` ausente na resposta | Fonte de sistema indisponível (procfs só no Linux) | No Windows a métrica fica ausente de propósito; nunca vale 0. Observe as outras métricas |
+| `cpu_percent` ausente na resposta | A primeira leitura só serve de base para a seguinte | Espere um ciclo. Vale no Windows, no Linux e no macOS |
 | Mesmo incidente não reaparece | Rate limit de 5 incidentes/hora por assinatura | Normal; a assinatura é liberada depois do intervalo |
 | Proposta de remediação travada em `pending` | Aguardando aprovação humana | Decidir via approve ou reject antes de `approval_ttl_secs` expirar |
-| Proposta executou sem nada mudar | Gate em `dry_run` (padrão) | Esperado: a ação só foi registrada; mudar `SENTINEL_REMEDIATION_MODE` se quiser executar |
+| Proposta executou sem nada mudar | Gate em `dry_run` | Esperado: a ação só foi registrada. Tire `SENTINEL_REMEDIATION_MODE` para voltar ao padrão |
+| O agente não oferece reiniciar | Ninguém levantaria o zylos de novo, ou ele subiu há menos de 2 minutos | Use pelo app ou pelo serviço `zylos-daemon` |
 | Alertas demais para a mesma métrica | Linha de base curta ou limiar baixo em `BaselineDetector` | Ajustar `window`, `min_samples` e `z_threshold` no código que monta o detector |
 
 ---
@@ -183,4 +201,9 @@ Aqui não há plantão nem pager: a responsabilidade é de uma pessoa. Então:
 - **Documentação de conceitos:** `docs/CONCEITOS-DESENVOLVIMENTO-IA.md`.
 - **Índice de runbooks:** `runbooks/README.md` (atualizar a tabela deste runbook na mesma sessão em que ele mudar).
 
-Checklist de autoconferência: os três níveis existem; cada passo do Nível Júnior tem entrada, comando e saída; há portão de decisão entre os passos 4 e 5; nenhum comando citado está ausente dos fatos do código; a data é 2026-12-15.
+Checklist de autoconferência: os três níveis existem; cada passo do Nível Júnior tem entrada, comando e saída; há portão de decisão entre os passos 4 e 5; nenhum comando citado está ausente dos fatos do código; a data é 2027-01-01.
+
+## Ver também
+
+- [RB-zylos-aprovacao-unica: Caixa Única de Aprovações (F15)](rb-zylos-aprovacao-unica.md)
+- [Runbook: cópia de segurança e volta dos dados do zylos](backup-restore.md)

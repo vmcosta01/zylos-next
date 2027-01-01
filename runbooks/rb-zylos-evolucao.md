@@ -273,3 +273,11 @@ Antes de desistir, a conversa procura nas análises e lições antigas, tenta ma
 | 71.34 | Atribuição de prompt copiado: beads e rlm são MIT, o artigo 2605.06365 não declara licença de conteúdo, e nenhum trecho de código, prompt ou texto foi copiado. | `DECISIONS.md` |
 | 71.39 | Métricas de maintained-state no portão: medir preservação exata, churn, contaminação e consistência entre artefatos no replay e no painel. Na wiki só preservação e alteração dizem algo. Provado com modelo falso. | `crates/zylos-evolucao/src/estado_mantido.rs` |
 | 79.12 | Consultar análises e lições antigas antes de desistir: ao declarar que não conseguiu, procurar nas análises e lições antigas, tentar mais uma vez, só uma, e citar a fonte. | `crates/zylos-empresa/src/antes_de_desistir.rs` |
+
+## Ver também
+
+- [POP — Ajustes automáticos do zylos (Procedimento Operacional Padrão)](../playbooks/pop-ajustes-automaticos.md)
+- [POP — Desfazer algo que o zylos aprendeu ou mudou (Procedimento Operacional Padrão)](../playbooks/pop-evolucao-desfazer.md)
+- [Runbook: CI & Release — build, testes e release do zylos-next](rb-zylos-ci-release.md)
+- [RB: caderno de lições da construção (`zylos-licoes`, 90.3)](rb-zylos-licoes.md)
+- [Runbook: especificar antes de programar (zylos)](rb-zylos-spec.md)

@@ -337,3 +337,9 @@ O bot não mexe nos arquivos de regras. Se uma regra ficar mais solta ou uma pro
 | Item | O que entrega | Onde está no código |
 |---|---|---|
 | 96.3 | O bot não afrouxa as próprias regras | `crates/zylos-pensar/src/presenca.rs`, `crates/zylos-agente/src/ganchos.rs` e `apps/zylos-gateway/src/regras_api.rs` |
+
+## Ver também
+
+- [Playbook: quanta liberdade dar ao agente](../playbooks/pb-autonomia-do-agente.md)
+- [Runbook: conversa no cockpit e CLI (zylos)](rb-zylos-chat.md)
+- [Runbook: zylos-cli — operação e problemas comuns](zylos-cli.md)

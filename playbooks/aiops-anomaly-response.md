@@ -1,7 +1,7 @@
 # Playbook: Resposta a Anomalias AIOps — Sentinel
 
-**Versão:** 2.1
-**Data:** 2026-12-15
+**Versão:** 2.2
+**Data:** 2027-01-01
 **Próxima revisão:** 2027-03-15 ou após o primeiro incidente SEV-1
 **Autor:** zylos (agente)
 **Gatilho:** alerta do Sentinel com severidade SEV-1 ou SEV-2, anomalia estatística detectada pelo `BaselineDetector`, ou verificação manual pela dona
@@ -13,7 +13,7 @@
 
 Este playbook define **o que fazer, quem decide e quando parar** quando o Sentinel (crate `crates/zylos-sentinel`) detecta uma anomalia no zylos. O zylos é um sistema pessoal, rodando no PC da dona (gateway em `127.0.0.1:3000`). Não existe equipe de plantão: quem decide é a dona; quem investiga e propõe é o agente zylos.
 
-O Sentinel roda detectores puramente funcionais a cada ciclo (padrão: 120 segundos, configurável em `SentinelConfig`), gera incidentes com assinatura normalizada e respeita um limite de 5 incidentes por hora por assinatura. Toda remediação passa pelo `RemediationGate` (HITL): no modo padrão `dry_run`, nada é executado, só registrado.
+O Sentinel roda detectores puramente funcionais a cada ciclo (padrão: 120 segundos, configurável em `SentinelConfig`), gera incidentes com assinatura normalizada e respeita um limite de 5 incidentes por hora por assinatura. Toda remediação passa pelo `RemediationGate` (HITL): no modo padrão (`auto`) o aviso sai sozinho, e reiniciar espera o sim da dona. A causa provável vem do [agente que cuida do zylos](pop-zylos-doente.md).
 
 **Runbooks associados:** [runbooks/sentinel-aiops.md](../runbooks/sentinel-aiops.md) é o runbook passo a passo do Sentinel. Complementam o fluxo [runbooks/rb-sentinel-threshold-tuning.md](../runbooks/rb-sentinel-threshold-tuning.md) (recalibrar limiares, depois do gate G3) e [playbooks/pop-sentinel-alert-investigation.md](pop-sentinel-alert-investigation.md) (investigação de um alerta específico).
 
@@ -56,7 +56,7 @@ O `AlertRulesEngine` classifica a severidade a partir das regras YAML (`metric`,
 
 ### Trade-offs documentados
 
-- **Contenção automática contra confirmação humana:** o `RemediationGate` só executa sozinho `notify-oncall` (não destrutiva), e apenas em modo `auto` com regra `gated: false` dentro do limite `max_auto_executions`. Ações destrutivas (`restart`, `scale`) exigem sempre aprovação da dona, mesmo em modo `auto`. O modo vem da variável `SENTINEL_REMEDIATION_MODE` (`dry_run` | `require_approval` | `auto`); valor ausente ou inválido cai em `dry_run` (fail-safe).
+- **Contenção automática contra confirmação humana:** o `RemediationGate` só executa sozinho `notify-oncall` (não destrutiva), e apenas em modo `auto` com regra `gated: false` dentro do limite `max_auto_executions`. Ações destrutivas (`restart`, `scale`) exigem sempre aprovação da dona, mesmo em modo `auto`. O modo vem da variável `SENTINEL_REMEDIATION_MODE` (`dry_run` | `require_approval` | `auto`); sem a variável vale `auto`; valor inválido cai em `dry_run` (fail-safe).
 - **Recalibração automática contra manual:** durante uma anomalia ativa, o valor anômalo não entra no baseline do `BaselineDetector` (para não "aprender" o incidente). Recalibrar limiares só depois do gate G3.
 
 ---
@@ -140,3 +140,7 @@ Não existe ainda: subcomando dedicado da CLI para consultar alertas do Sentinel
 - **Rotas do gateway:** `/sentinel/metrics`, `/sentinel/stats`, `/sentinel/remediations`, `/sentinel/remediations/:id/approve`, `/sentinel/remediations/:id/reject`, `/api/v1/health`, `/health/detalhada`, `/evidence/verificar`, `/api/v1/sistema/encerrar`
 - **Playbooks relacionados:** [arquivo/operacao/playbooks/incident-response.md](../arquivo/operacao/playbooks/incident-response.md) (resposta geral a incidentes) e [playbooks/pb-sentinel-rules-authoring.md](pb-sentinel-rules-authoring.md) (escrever regras de alerta).
 - **Última revisão:** 2026-12-15 — **próxima revisão obrigatória:** 2027-03-15, ou imediatamente após o primeiro incidente SEV-1/SEV-2 real
+
+## Ver também
+
+

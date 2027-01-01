@@ -215,3 +215,10 @@ Os códigos de saída 0 a 5 e o aviso no erro também são conferidos. Quem lê 
 | Item | O que entrega | Onde está no código |
 |---|---|---|
 | F39.83 | Contrato da saída sem tela conferido antes e depois do fim do turno | `apps/zylos-cli/tests/sem_tela_fluxo.rs` |
+
+## Ver também
+
+- [POP — Instalar, conferir permissões, desligar e revogar um mod (Procedimento Operacional Padrão)](../playbooks/pop-mods-instalar-revogar.md)
+- [Runbook: CI & Release — build, testes e release do zylos-next](rb-zylos-ci-release.md)
+- [Runbook: Ganchos do laço do agente e modos de permissão](rb-zylos-ganchos-modos.md)
+- [Runbook: zylos-daemon — Supervisor do Gateway](zylos-daemon.md)

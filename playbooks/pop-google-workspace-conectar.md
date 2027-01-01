@@ -161,3 +161,9 @@ rollback:
 - id: remover-servidores
   comando: apagar à mão os blocos [[servidor]] com oauth_grupo = "google" em ~/.zylos/mcp.toml
   esperado: nenhum servidor do google no mcp.toml (comando automático não existe ainda)
+```
+
+## Ver também
+
+- [Runbook: usar servidores MCP de terceiros (zylos)](../runbooks/rb-zylos-mcp-cliente.md)
+- [RB-zylos-servidor-mcp: o zylos como servidor MCP (F27A)](../runbooks/rb-zylos-servidor-mcp.md)

@@ -54,3 +54,7 @@ Transações com mesmo valor (±5%) e intervalo 25-35 dias são marcadas como `i
 
 - Skill: `skills/finance-csv/`
 - Docs: `docs/IMPLEMENTATION_PLAN.md` §4.2
+
+## Ver também
+
+- [Runbook: skills: criar, instalar, quarentena, assinatura, varredura (zylos)](rb-zylos-skills.md)

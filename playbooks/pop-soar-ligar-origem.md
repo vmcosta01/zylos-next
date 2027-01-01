@@ -72,3 +72,7 @@ Resposta `202` com `incidente_id`. Confira em `GET /api/v1/soar/events/<id>` as 
 ## 5. Desfazer
 
 `DELETE /api/v1/soar/origens/github` apaga o segredo do cofre; o webhook passa a dar `404`.
+
+## Ver também
+
+

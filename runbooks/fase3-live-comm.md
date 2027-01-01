@@ -291,3 +291,8 @@ Se não existir exemplo, reporte ao Pleno como gap de documentação.
 - **Segurança:** `specs/SECURITY-MODEL.md` (Capability tokens para MCP tools)
 - **Arquitetura:** `ARCHITECTURE.md` §3 (LIVE_COMMUNICATION)
 - **Manifesto:** Conceitos #8 (Real-Time First), #12 (Protocol Compliance), #17 (Continuous Update)
+
+## Ver também
+
+- [Runbook — Fase 6: LIVE_COMMUNICATION](fase6-live-communication.md)
+- [Runbook: Celular Android pareado com o zylos](rb-zylos-celular.md)

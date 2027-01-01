@@ -87,3 +87,7 @@
 - F39.12 — Mensagem enviada no meio de uma execução não se perde: ela entra na fila do turno atual, pode ser cancelada antes de entrar. ✅
 - F39.52 — Fim de turno nunca prende o agente. ✅
 - 63.22 — Agente andando em círculo. 🟡 Código pronto, ainda sem prova em uso real.
+
+## Ver também
+
+- [Runbook: checkpoints, voltar atrás, retomar depois de queda, entrega sem duplicar, laço do agente que trava ou promete e não faz (zylos)](../runbooks/rb-zylos-retomada.md)

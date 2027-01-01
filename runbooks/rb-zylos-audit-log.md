@@ -149,3 +149,7 @@ Saída esperada: um `.zip` em `<pasta>/backups/zylos-<AAAAMMDD-HHMMSS>.zip` com 
 - SOAR de anomalia: [soar-audit-anomaly.md](../docs/soar/soar-audit-anomaly.md)
 - Índice: [runbooks/README.md](README.md) (atualize-o ao mudar este runbook)
 - Índice geral do manifesto: `docs/INDICE.md` (`cargo xtask indice`; checagem de links com `cargo xtask links`)
+
+## Ver também
+
+- [Playbook SOAR: Aplicação de Guardrails (guardrail-enforcement)](../playbooks/soar-guardrail-enforcement.md)

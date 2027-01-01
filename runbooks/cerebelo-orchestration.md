@@ -171,3 +171,9 @@ depends_on: [eventos]
 gates:
 - after: eventos
 criteria: causa identificada antes de cancelar qualquer execução
+```
+
+## Ver também
+
+- [Runbook: checkpoints, voltar atrás, retomar depois de queda, entrega sem duplicar, laço do agente que trava ou promete e não faz (zylos)](rb-zylos-retomada.md)
+- [Runbook — zylos-gateway](zylos-gateway.md)

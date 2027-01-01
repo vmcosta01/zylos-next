@@ -116,3 +116,8 @@ lidas | 🟡
 - 57.10: Decisão reconhecida pela forma | 🟡
 - 57.12: Nota de economia com travas | ✅
 - 80.1: Corrigir o corte da saída | ✅
+
+## Ver também
+
+- [Runbook: juízes, portão de regressão, bateria, experimentos, medição de harness (zylos)](../runbooks/rb-zylos-avaliacao-juizes.md)
+- [Runbook: janela de contexto, compactação, retenção de saída de ferramentas, busca em saídas antigas, economia de tokens (zylos)](../runbooks/rb-zylos-contexto.md)

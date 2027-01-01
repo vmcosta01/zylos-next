@@ -433,3 +433,11 @@ Quando algo parece errado:
 | Item | O que entrega | Onde está no código |
 |---|---|---|
 | 96.9 | Fato corrigido marca as conclusões que o usaram | `crates/zylos-juridico/src/caso.rs` |
+
+## Ver também
+
+- [Playbook: o que a IA pode fazer no jurídico, sigilo e conferência humana](../playbooks/pb-uso-juridico.md)
+- [POP — Conferir peça e citações antes de protocolar (Procedimento Operacional Padrão)](../playbooks/pop-peca-conferir.md)
+- [Runbook: contratos em Word, minutas, comparação (zylos)](rb-zylos-contratos-word.md)
+- [RB-zylos-pje: ler processos do PJe pelo serviço oficial (85.1 e 85.2)](rb-zylos-pje.md)
+- [Runbook: prazos, DJEN, processos, autos, sigilo, prescrição (zylos)](rb-zylos-prazos-e-processos.md)

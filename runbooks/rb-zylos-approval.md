@@ -151,3 +151,12 @@ com o gateway parado).
 - Migrações: `crates/zylos-migracoes`
 - Índice: `docs/INDICE.md` (atualizar com `cargo xtask indice`; links com `cargo xtask links`)
 - Playbook pai: `playbooks/pb-approval-gate-setup.md`; POP: `playbooks/pop-approval-decide.md`
+
+## Ver também
+
+- [SOAR: Approval Timeout Response](../docs/soar/soar-approval-timeout.md)
+- [SOAR: Detecção e Resposta a Anomalias no Audit Log](../docs/soar/soar-audit-anomaly.md)
+- [Playbook: Estratégia de Resolução de Conflitos Multi-Agente](../playbooks/conflict-resolution.md)
+- [Playbook: Resposta a Incidente de Segurança — Zylos-Next](../playbooks/pb-incidente-seguranca.md)
+- [Playbook SOAR: Aplicação de Guardrails (guardrail-enforcement)](../playbooks/soar-guardrail-enforcement.md)
+- [RB-zylos-aprovacao-unica: Caixa Única de Aprovações (F15)](rb-zylos-aprovacao-unica.md)

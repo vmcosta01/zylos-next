@@ -224,3 +224,7 @@ Se não existir exemplo, reporte ao Pleno como gap de documentação.
 - **Próxima Fase:** `runbooks/fase4-sandbox-isolation.md`
 - **Auditorias:** `evals/audits/fase3-audit.md`, `evals/audits/fase3-audit-v2.md` (pendentes)
 - **Manifesto:** Conceitos #3 (Verification First), #6 (Adversarial by Default), #11 (Ground Truth Hierarchy)
+
+## Ver também
+
+- [Runbook: confiança verificável — provas e contratos (F58)](rb-zylos-provado.md)

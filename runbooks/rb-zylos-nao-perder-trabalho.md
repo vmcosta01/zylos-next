@@ -46,3 +46,8 @@ Nove proteções contra perder arquivo, conversa ou resposta quando algo cai no 
 - A trava de sessão vale dentro de um processo do gateway.
 - As pastas `.antes-`, `.apagada-` e `.guardada-` não são apagadas sozinhas.
 - O envio retomável está no gateway; o aplicativo do celular ainda não o usa.
+
+## Ver também
+
+- [Runbook: checkpoints, voltar atrás, retomar depois de queda, entrega sem duplicar, laço do agente que trava ou promete e não faz (zylos)](rb-zylos-retomada.md)
+- [Runbook: skills: criar, instalar, quarentena, assinatura, varredura (zylos)](rb-zylos-skills.md)

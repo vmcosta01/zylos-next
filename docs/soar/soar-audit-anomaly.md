@@ -130,3 +130,7 @@ WHERE created_at > datetime('now', '-1 hour');
 - Rotas do gateway usadas aqui: `/auditoria`, `/aprovacoes`, `/aprovacoes/tratadas`, `/aprovacoes/regras`, `/aprovacoes/regras/:id/revogar`, `/aprovacoes/:id/decidir`, `/canais/discord`, `/canais/whatsapp`, `/cofre`, `/evidence/exportar`, `/evidence/verificar`, `/evidence/stats`, `/evidence/chave`, `/eventos/painel`, `/ganchos/aprovar`, `/ganchos/remover`, `/hermes/security/egress/rules`, `/skills/instaladas`
 
 **Não existe ainda:** rota para pausar/retomar um bot; rota de listagem/exportação do audit log de ações (`/api/v1/audit/actions`, `/api/v1/audit/stats`, `/api/v1/audit/export`); kill switch dedicado de SOAR. Enquanto isso, contenção e consulta seguem os passos acima.
+
+## Ver também
+
+- [POP — Mascaramento de Senha no Transcript (Procedimento Operacional Padrão)](../../playbooks/pop-password-masking.md)

@@ -127,3 +127,10 @@ Anote no seu caderno de manutenção (não existe ainda um log de incidentes ded
 - `apps/zylos-cockpit/src/components/phone_relay_panel.rs` — painel do relay no cockpit.
 - `apps/zylos-daemon` — supervisor que mantém o gateway vivo e reinicia após queda.
 - `scripts/zylos-start.sh`, `scripts/zylos-stop.sh` — scripts de religar/parar do repositório.
+
+## Ver também
+
+- [SOAR: Relay Latency Alert Response](../docs/soar/soar-relay-latency-alert.md)
+- [PB-010: Configuração do WebRTC Relay para Phone Relay](pb-webrtc-setup.md)
+- [POP — Parada de Emergência e Desligamento do Controle do Computador (Desktop, F19.G) (Procedimento Operacional Padrão)](pop-desktop-controle-computador-emergencia.md)
+- [POP — Revogação de Tokens do Relay do Desktop (Procedimento Operacional Padrão)](pop-relay-token-revoke.md)

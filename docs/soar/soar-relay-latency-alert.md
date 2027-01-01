@@ -124,3 +124,8 @@ Sinais de degradação no relay:
 | Frame size p99 | < 500KB | > 2MB |
 | Lagged clients | 0 | > 5/min |
 | Degradation events | 0 | Qualquer ocorrência requer post-mortem |
+
+## Ver também
+
+- [PB-010: Configuração do WebRTC Relay para Phone Relay](../../playbooks/pb-webrtc-setup.md)
+- [POT-005: WebRTC Relay Quality Tuning](../../playbooks/pot-relay-quality-tuning.md)

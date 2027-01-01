@@ -150,3 +150,7 @@ Adicionar ao pipeline `deploy-cicd.md` como gate pré-deploy:
 
 **Próxima Revisão Agendada:** Dezembro de 2026
 **Owner:** SRE Zylos-Next
+
+## Ver também
+
+- [Runbook: checagens automáticas do CI pelo `cargo xtask`](../../runbooks/rb-zylos-checagens-ci.md)

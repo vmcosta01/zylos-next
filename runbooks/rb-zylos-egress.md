@@ -207,3 +207,12 @@ testado, medido ou está em produção.
 | Item | O que entrega | Onde está no código |
 |---|---|---|
 | 72.10 | Saída para a internet sem truque de DNS: resolve uma vez, confere (nega privado… | `crates/zylos-egress/src/proxy_saida.rs` |
+
+## Ver também
+
+- [SOAR: Egress Block Response](../docs/soar/soar-egress-block-response.md)
+- [PB-002: Gerenciamento de Regras de Egress](../playbooks/pb-egress-rules-management.md)
+- [Playbook SOAR: Aplicação de Guardrails (guardrail-enforcement)](../playbooks/soar-guardrail-enforcement.md)
+- [RB-zylos-governanca-agente: Governança no Laço do Agente (F14)](rb-zylos-governanca-agente.md)
+- [Runbook: risco de comandos, repositório hostil, segredos, recibos de saída, injeção (zylos)](rb-zylos-risco-e-vazamento.md)
+- [Runbook: terminais vivos (`crates/zylos-terminais`, F32.13)](rb-zylos-terminais.md)

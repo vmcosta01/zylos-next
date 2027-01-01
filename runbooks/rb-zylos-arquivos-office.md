@@ -77,3 +77,7 @@ Pare e peça ajuda se a cópia tarjada ainda mostrar algo que devia sumir. Não 
 - [Documentos e busca](../docs/documentos.md)
 - [Runbook de imagens e figuras](rb-zylos-multimodal.md)
 - Plano: F94 em [`docs/PLANO-100.md`](../docs/PLANO-100.md)
+
+## Ver também
+
+

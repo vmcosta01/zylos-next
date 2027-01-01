@@ -151,3 +151,7 @@ Não existe equipe de plantão. Se nada acima resolver:
 - Runbook relacionado: `runbooks/rb-zylos-porta-github.md` (disparos e gatilhos do GitHub no zylos).
 - SOAR: `docs/soar/SOAR_ARCHITECTURE.md`. Não existe runbook YAML SOAR específico para este procedimento ainda.
 - Guia de autoria: `arquivo/operacao/docs/soar/RUNBOOK_AUTHORING_GUIDE.md`.
+
+## Ver também
+
+- [Runbook: provedores, escolha de modelo, raciocínio, modo rápido, roteador, limites de gasto, cache de prompt, orçamento (zylos)](rb-zylos-modelos-e-gasto.md)

@@ -195,3 +195,9 @@ Também entram transcrição por minuto, GPU por hora, gravação por GB por mê
 Itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real.
 Os itens 🟡 são 49.6, 49.7, 49.8, 49.9, 49.10, 49.11, 49.12, 49.13, 49.14, 49.15, 49.16, 49.18, 49.19 e 49.20.
 Os itens ✅ são 49.1, 49.3, 49.4, 49.5, 61.14 e 78.10.
+
+## Ver também
+
+- [POP — Abrir sala e convidar (Procedimento Operacional Padrão)](../playbooks/pop-sala-abrir.md)
+- [Runbook: zylos-auth (rb-zylos-auth)](rb-zylos-auth.md)
+- [Runbook: Celular Android pareado com o zylos](rb-zylos-celular.md)

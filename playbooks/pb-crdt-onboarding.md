@@ -100,3 +100,8 @@ cargo test  -p zylos-gateway --test crdt_multi_client --test crdt_latency_bench 
 ## Referências adicionais
 - `docs/fase11-reports/crdt-sync-benchmark.md`
 - ADR-012 em `docs/DECISIONS_FASE11.md`
+
+## Ver também
+
+- [POP: CRDT Conflict Resolution (pop-crdt-conflict-resolve)](../runbooks/pop-crdt-conflict-resolve.md)
+- [POT: CRDT Sync Tuning (pot-crdt-sync-tuning)](../runbooks/pot-crdt-sync-tuning.md)

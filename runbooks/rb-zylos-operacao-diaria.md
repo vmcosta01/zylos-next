@@ -118,3 +118,7 @@ Só restaure com o **gateway parado**. Comando: `zylos-gateway dados restaurar <
 - Playbook pai: não existe ainda um `playbooks/pop-*.md` dedicado à operação diária nos fatos do código — quando existir, ligue aqui.
 - Workflow SOAR correspondente: `apps/zylos-gateway` expõe `GET /api/v1/soar/playbooks` e `GET /api/v1/soar/execucoes`; ainda não há um YAML de SOAR publicado para a rotina diária.
 - Índice de runbooks: `runbooks/README.md` (atualizar na mesma sessão em que este arquivo for criado, conforme a skill `runbook-builder`).
+
+## Ver também
+
+- [Runbook: Autoaprendizado e Evolução do zylos](rb-zylos-evolucao.md)

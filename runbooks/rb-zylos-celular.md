@@ -379,3 +379,12 @@ arquivos de uma pasta escolhida pelo dono e copiar texto do PC).
 
 Rotas, stream e ritmo: `docs/f95-pc-no-celular/CONTRATOS.md`. O log do gateway diz aparelho, modo,
 começo, fim e motivo. A auditoria não guarda o que foi digitado.
+
+## Ver também
+
+- [POP — Parar bot que controla o celular e revogar o pareamento (Procedimento Operacional Padrão)](../playbooks/pop-celular-parar-controle.md)
+- [POT: acerto no celular](../playbooks/pot-celular-acerto.md)
+- [Runbook: Fase 3 — LIVE_COMM_SYSTEM (AG-UI Streaming + Event Bus + Mobile MCP)](fase3-live-comm.md)
+- [Runbook: sala de reunião própria, cifragem, visitantes (zylos)](rb-zylos-sala-reuniao.md)
+- [Runbook — zylos-mobile (Mobile MCP Server)](zylos-mobile.md)
+- [POP: trazer o zylos para um computador novo](../playbooks/pop-computador-novo.md)

@@ -76,3 +76,7 @@ Se o resumo não aparecer, o projeto pode não ter avisos guardados.
 - 31.7: Cockpit: aba Projetos com testes de navegador
 
 Itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real.
+
+## Ver também
+
+- [Runbook: projetos com coordenador (zylos)](../runbooks/rb-zylos-projetos.md)

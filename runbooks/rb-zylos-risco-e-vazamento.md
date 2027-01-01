@@ -433,3 +433,14 @@ Não há nada para ligar. As três proteções valem para todos os bots.
 | 96.2 | Página com senha ou chave não vira foto, e o valor não fica no registro | `crates/zylos-ferramentas/src/navegador/segredo_na_tela.rs` e `crates/zylos-agente/src/valores_secretos.rs` |
 | 96.4 | Leitura olha o destino real; mais formatos de chave | `crates/zylos-agente/src/leitura_real.rs` e `crates/zylos-egress/src/varredura.rs` |
 | 96.5 | Comandos que destroem disco | `crates/zylos-risco-comando/src/disco.rs` |
+
+## Ver também
+
+- [Runbook: o assimilador (zylos-assimilator)](rb-zylos-assimilador.md)
+- [Runbook: checagens automáticas do CI pelo `cargo xtask`](rb-zylos-checagens-ci.md)
+- [Runbook: controle do mouse, teclado e tela do PC (zylos)](rb-zylos-controle-computador.md)
+- [RB-zylos-egress: Runbook Operacional](rb-zylos-egress.md)
+- [Runbook: pontes para programas sem API (`crates/zylos-ponte` e `crates/zylos-bancos-locais`, F73)](rb-zylos-ponte.md)
+- [Runbook: prazos, DJEN, processos, autos, sigilo, prescrição (zylos)](rb-zylos-prazos-e-processos.md)
+- [Runbook: raspagem, rastreio, pesquisa na web, pesquisa profunda (zylos)](rb-zylos-rastreador.md)
+- [Runbook: conferência visual de telas e do que foi entregue (zylos)](rb-zylos-verificacao-visual.md)

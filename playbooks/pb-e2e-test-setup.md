@@ -269,3 +269,8 @@ SEV-1/SEV-2 relacionada a testes E2E do cockpit.
 
 *Documento mantido via skill `playbook-author` v1.0.0 (zylos). Dúvidas sobre o formato:
 ler a skill `playbook-author` no repositório.*
+
+## Ver também
+
+- [POT-WASM-Size-Optimization — Otimização de Tamanho do Bundle WASM](pot-wasm-size-optimization.md)
+- [Runbook: Zylos Cockpit — Frontend WASM, PWA e Temas](../runbooks/zylos-cockpit.md)

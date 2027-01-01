@@ -245,3 +245,9 @@ programa, o supervisor não envia sinal a ele.
 | Item | O que entrega | Onde está no código |
 |---|---|---|
 | 75.7 | Identidade de processo no supervisor: pid + marca de início + grupo do processo, pausado e retomada antes de encerrar | `apps/zylos-daemon/src/processo.rs` |
+
+## Ver também
+
+- [Playbook: Resposta a Incidente de Segurança — Zylos-Next](../playbooks/pb-incidente-seguranca.md)
+- [POP — Investigação de Alertas do Sentinel (Procedimento Operacional Padrão)](../playbooks/pop-sentinel-alert-investigation.md)
+- [RB-zylos-relogio-vigia: Vigia de travamento e testes com semente (F62.1 e F62.4)](rb-zylos-relogio-vigia.md)

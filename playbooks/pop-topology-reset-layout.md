@@ -85,3 +85,7 @@ console.log('Backup:', backup);
 - **Função pública:** `reset_topology_layout()`
 - **Polling interval:** 5 segundos (`POLL_INTERVAL_SECS`)
 - **Fase:** 10.5 — Swarm Topology Interativo
+
+## Ver também
+
+- [Runbook: Zylos Cockpit — Frontend WASM, PWA e Temas](../runbooks/zylos-cockpit.md)

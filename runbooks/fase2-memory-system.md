@@ -180,3 +180,9 @@ Se não existir exemplo, reporte ao Pleno como gap de documentação.
 - **Próxima Fase:** `runbooks/fase3-verification-proof.md`
 - **Auditorias:** `evals/audits/fase2-audit.md`, `evals/audits/fase2-audit-v2.md`
 - **Manifesto:** Conceitos #9 (Trait-First Abstraction), #14 (Provenance-Gated Recall)
+
+## Ver também
+
+- [POP — Trocar o Modelo de Embeddings e Reindexar Coleções (Procedimento Operacional Padrão)](../playbooks/pop-memoria-trocar-modelo-reindexar.md)
+- [Fase 0: Core Foundation — Runbook Zylos-Next](fase0-core-foundation.md)
+- [RB-zylos-memoria-semantica: Memória Semântica Local (F22)](rb-zylos-memoria-semantica.md)

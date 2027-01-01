@@ -278,3 +278,12 @@ Um runbook executável deste componente existe em
 | 62.13 | Guarda contra dublê de teste em produção | `deny.toml` e `xtask/src/dubles.rs` (`dubles_so_em_teste`) |
 | 63.11 | Cópia de segurança que se recusa a encolher | `zylos-evolucao::copia_segura::espelhar`; `backup::manter_agendado` no gateway |
 | 65.5 | Bateria de testes de quem pode entrar, com o gateway de verdade | `apps/zylos-gateway/tests/quem_entra.rs` |
+
+## Ver também
+
+- [Runbook: Orquestração de Workflows Multi-Agente (Cerebelo)](cerebelo-orchestration.md)
+- [POP — Validação dos Health Checks do Gateway (Procedimento Operacional Padrão)](pop-health-check-validation.md)
+- [Runbook: fluxos, gatilhos, rotinas, etapas com contrato, execução em leque (zylos)](rb-zylos-fluxos.md)
+- [Runbook: confiança verificável — provas e contratos (F58)](rb-zylos-provado.md)
+- [Runbook: o que vem desligado (rb-zylos-recursos-desligados)](rb-zylos-recursos-desligados.md)
+- [Runbook: zylos-daemon — Supervisor do Gateway](zylos-daemon.md)

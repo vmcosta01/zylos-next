@@ -133,3 +133,7 @@ O runbook dedicado (`runbooks/repo-armadilha.yaml`) não existe ainda no reposit
     descricao: Consultar o livro de evidencias (registro automatico nao existe ainda).
     comando: zylos evidencias
     saida_esperada: Entradas do livro conferidas; se faltarem, registrar o resultado em documento proprio.
+
+## Ver também
+
+- [Playbook: Resposta a Incidente de Segurança — Zylos-Next](pb-incidente-seguranca.md)

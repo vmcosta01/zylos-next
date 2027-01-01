@@ -90,3 +90,7 @@
 - 45.4 — Saída de cada etapa gravada como arquivo editável em `output/`.
 - 59.6 — Vigia de arquivos para os gatilhos.
 - 78.13 — Acordar o bot quando um comando demorado avisa.
+
+## Ver também
+
+- [Runbook: fluxos, gatilhos, rotinas, etapas com contrato, execução em leque (zylos)](../runbooks/rb-zylos-fluxos.md)

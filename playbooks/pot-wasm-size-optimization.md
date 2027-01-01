@@ -217,3 +217,7 @@ Adicionar ao pipeline de release:
 ---
 
 **Última atualização:** 2026-11-12
+
+## Ver também
+
+

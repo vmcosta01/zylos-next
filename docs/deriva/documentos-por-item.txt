@@ -1227,3 +1227,8 @@ F39.108 runbooks/rb-zylos-documentos.md
 97.2 runbooks/rb-zylos-sala-reuniao.md
 97.3 runbooks/rb-zylos-sala-reuniao.md
 97.4 runbooks/rb-zylos-sala-reuniao.md
+100.1 pendente # documento pronto; ao dobrar o registro no TRACKRECORD, trocar por: runbooks/sentinel-aiops.md
+100.2 pendente # documento pronto; ao dobrar o registro no TRACKRECORD, trocar por: runbooks/sentinel-aiops.md
+100.3 pendente # documento pronto; ao dobrar o registro no TRACKRECORD, trocar por: runbooks/sentinel-aiops.md, playbooks/pop-zylos-doente.md
+100.4 pendente # documento pronto; ao dobrar o registro no TRACKRECORD, trocar por: runbooks/sentinel-aiops.md, playbooks/pop-zylos-doente.md
+100.5 pendente # documento pronto; ao dobrar o registro no TRACKRECORD, trocar por: runbooks/sentinel-aiops.md

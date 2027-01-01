@@ -97,3 +97,8 @@ nem para transcrição de vídeo.
 Itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real: 34.7, F39.91, 93.2 e 93.3.
 
 **Blender e Godot.** O zylos procura o programa no PATH ou em `ZYLOS_BLENDER` e `ZYLOS_GODOT` (e, no Windows, na pasta de instalação do Blender). Exportar para Windows, Linux ou web pede os modelos de exportação, baixados uma vez no próprio Godot, em Editor > Gerenciar modelos de exportação; `pacote` dispensa. A ferramenta do Godot não mostra a tela do jogo. No macOS ela não foi testada.
+
+## Ver também
+
+- [Runbook: PDF, Word, apresentações e arquivos antigos sem programa instalado (F94)](rb-zylos-arquivos-office.md)
+- [Runbook & Playbook: VLM-OCR Sidecar (SVG Parser + Visual Verification)](vlm-ocr-sidecar.md)

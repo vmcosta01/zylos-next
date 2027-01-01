@@ -247,3 +247,8 @@ Pare e peça ajuda se: o `zylos-cli doutor` não listar o agente; a aprovação 
 | Item | O que entrega | Onde está no código |
 |---|---|---|
 | F39.55 | Desinstalar o zylos de um agente externo não apaga config do usuário | `apps/zylos-cli/src/desinstalar.rs` |
+
+## Ver também
+
+- [RB-zylos-aprovacao-unica: Caixa Única de Aprovações (F15)](rb-zylos-aprovacao-unica.md)
+- [Runbook: projetos com coordenador (zylos)](rb-zylos-projetos.md)

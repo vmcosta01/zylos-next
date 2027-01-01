@@ -295,3 +295,9 @@ Apertar **`Esc`** ou o botão **"Parar"** da barra no topo. Detalhes e o desliga
 | 47.9 | Artefato instalável como app | `apps/zylos-desktop/src-tauri/src/apps_artefato.rs` |
 | 59.10 | Trava de tela no PC | `xtask/src/trava_tela.rs` |
 | 79.8 | Atualizar sem derrubar trabalho | `apps/zylos-desktop/src-tauri/src/andamento.rs` |
+
+## Ver também
+
+- [POP — Revogação de Tokens do Relay do Desktop (Procedimento Operacional Padrão)](../playbooks/pop-relay-token-revoke.md)
+- [RB-zylos-memoria-semantica: Memória Semântica Local (F22)](rb-zylos-memoria-semantica.md)
+- [RB-zylos-relogio-vigia: Vigia de travamento e testes com semente (F62.1 e F62.4)](rb-zylos-relogio-vigia.md)

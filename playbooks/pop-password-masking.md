@@ -102,3 +102,8 @@ curl -s "http://127.0.0.1:3000/api/v1/auditoria" | jq 'length'
 - Depurar por que uma execução falhou de verdade → é trabalho de runbook, não de POP; veja `runbooks/rb-zylos-approval.md`.
 - Verificar segredos antes de envio para fora (egress) → isso é comportamento do `crates/zylos-egress` e das regras em `/hermes/security/egress/rules`, não uma operação manual deste POP.
 - Mascaramento retroativo de transcripts antigos → a ferramenta **não existe ainda**; não use este POP como se existisse.
+
+## Ver também
+
+- [SOAR: Detecção e Resposta a Anomalias no Audit Log](../docs/soar/soar-audit-anomaly.md)
+- [Playbook SOAR: Aplicação de Guardrails (guardrail-enforcement)](soar-guardrail-enforcement.md)

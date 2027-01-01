@@ -206,3 +206,13 @@ rsync -avz dist/ deploy@cdn:/var/www/cockpit/
 | 33.7 | Aba Evolução no cockpit e resumo diário | `apps/zylos-cockpit/src/components/evolucao_panel.rs` (Evolução, área Conhecimento) com gasto, propostas, histórico e Desfazer; CLI `zylos-cli evolucao` (resumo, histórico, propostas, aprovar, rejeitar, desfazer); `ResumoDiario` gravado quando o dia vira |
 | F39.76 | Abas do painel deixam de ser fachada: o que o servidor não tem não aparece para o usuário | `toda_aba_tem_rota_no_gateway` |
 | 85.12 | Janelas e menus nativos: abrir, percorrer e fechar só com o teclado, e o foco volta ao botão | `apps/zylos-cockpit/src/components/janela.rs`; jornadas `janela_pelo_teclado` e `menu_do_celular` em `apps/zylos-cockpit/navegador/src/main.rs` |
+
+## Ver também
+
+- [PB-Cloudflare-Pages-Setup — Configuração de Deploy Preview e Produção](../playbooks/pb-cloudflare-pages-setup.md)
+- [PB-E2E-Test-Setup — Testes E2E do Cockpit no Navegador (Headless)](../playbooks/pb-e2e-test-setup.md)
+- [POP-Critical-CSS-Extraction — Caminho Crítico de Renderização do Cockpit](../playbooks/pop-critical-css-extraction.md)
+- [POP-Image-Optimization — Ícones, WebP e Lazy Loading do Cockpit](../playbooks/pop-image-optimization.md)
+- [POP-Resource-Hints — Preload, Preconnect e Cache do Cockpit](../playbooks/pop-resource-hints.md)
+- [POP: Resetar Layout da Topologia do Swarm](../playbooks/pop-topology-reset-layout.md)
+- [Runbook — Fase 6: LIVE_COMMUNICATION](fase6-live-communication.md)

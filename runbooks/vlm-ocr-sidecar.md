@@ -238,3 +238,7 @@ Se não existir exemplo, reporte ao Pleno como gap de documentação.
 | Panics em input malformado | 0 | 0 | ✅ |
 | Integração Ground::Observado | ✅ | ✅ | ✅ |
 | Clippy warnings | 0 | TBD | ⏳ Check pendente |
+
+## Ver também
+
+- [Runbook: imagem, vídeo, voz, OCR, checagens de material (zylos)](rb-zylos-multimodal.md)

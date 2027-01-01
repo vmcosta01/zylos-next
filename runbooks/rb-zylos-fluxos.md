@@ -303,3 +303,9 @@ etapa mudou. Se algo mudou, a etapa roda de novo.
 | 71.38 | Invalidação por descendência e ramos em paralelo | `apps/zylos-gateway/src/orchestrate_api.rs` |
 | 71.40 | Dependência por entrada real, não por nome | `apps/zylos-gateway/src/linhagem_nos.rs` |
 | 71.41 | Regra de uso do material do paper, registrada em `DECISIONS.md` | `DECISIONS.md` |
+
+## Ver também
+
+- [POP — Fluxo ou rotina falhou (Procedimento Operacional Padrão)](../playbooks/pop-fluxo-falhou.md)
+- [Runbook: projetos com coordenador (zylos)](rb-zylos-projetos.md)
+- [Runbook — zylos-gateway](zylos-gateway.md)

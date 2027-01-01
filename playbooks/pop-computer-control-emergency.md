@@ -125,3 +125,8 @@ Se o recurso é a fonte do problema, desligue a captura ou a entrada no ambiente
 ## Registro do incidente
 
 Depois de usar este POP por causa de um incidente (ação não autorizada, sessão travada), anote em uma linha do seu caderno local: data, o que o agente fez, quanto tempo durou o controle humano, e o que mudou (execução cancelada, variável desligada, gancho criado). Os prints de `<dados>/computador/` servem como evidência — use `GET /execucoes/:id/rastro` para ver o rastro completo da execução.
+
+## Ver também
+
+- [POP — Parar bot que controla o celular e revogar o pareamento (Procedimento Operacional Padrão)](pop-celular-parar-controle.md)
+- [POP — Parada de Emergência e Desligamento do Controle do Computador (Desktop, F19.G) (Procedimento Operacional Padrão)](pop-desktop-controle-computador-emergencia.md)

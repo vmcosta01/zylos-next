@@ -119,3 +119,7 @@ Acione o rollback quando: aprovou um mod com permissão que não deveria, um mod
 
 ## Notas de segurança (por que as permissões importam)
 O mod roda numa caixa de areia wasm (`crates/zylos-mods/src/caixa.rs`): memória limitada, sem rede por padrão (`SemRede`), HTTP só para os sites em `rede` e sem seguir redirecionamento. As permissões aprovadas viram um hash SHA-256 em `mods-aprovados.json`; se o `mod.toml` mudar as permissões, a situação volta a pedir sua aprovação. Revogar é sempre seguro: o pior efeito é o mod parar de funcionar.
+
+## Ver também
+
+- [Runbook: mods do zylos (zylos)](../runbooks/rb-zylos-mods.md)

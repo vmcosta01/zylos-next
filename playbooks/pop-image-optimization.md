@@ -53,3 +53,7 @@ cd apps/zylos-cockpit && trunk build --release
 ls dist/icons dist/manifest.json dist/sw.js dist/robots.txt
 python -c "import json;[print(i['src']) for i in json.load(open('dist/manifest.json'))['icons']]"
 ```
+
+## Ver também
+
+- [Runbook: Zylos Cockpit — Frontend WASM, PWA e Temas](../runbooks/zylos-cockpit.md)

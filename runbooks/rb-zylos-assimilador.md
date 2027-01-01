@@ -288,3 +288,8 @@ só para isso.
 | 71.12 | Regra de licença antes de copiar: beads e rlm são MIT, o artigo 2605.06365 não declara licença de conteúdo, e nenhum trecho de código, prompt ou texto foi copiado | `DECISIONS.md` (ADR-064) |
 | 71.42 | Checar o `diff` do assimilator: `comparar_so_executa_so_os_invalidados` no assimilador, provado com modelo falso | `crates/zylos-assimilator/src/diff.rs` |
 | 75.17 | Prova com a força certa no assimilador: livro de provas com a força exigida e comparação de arquivos que aguenta renomear e mover | `crates/zylos-assimilator/src/diff.rs` |
+
+## Ver também
+
+- [RB-zylos-executores-codigo: Execução de Código sem Docker (F17)](rb-zylos-executores-codigo.md)
+- [Runbook: risco de comandos, repositório hostil, segredos, recibos de saída, injeção (zylos)](rb-zylos-risco-e-vazamento.md)

@@ -105,3 +105,7 @@ curl http://127.0.0.1:3000/api/v1/health
 - Documento de conceitos: [`docs/CONCEITOS-DESENVOLVIMENTO-IA.md`](../docs/CONCEITOS-DESENVOLVIMENTO-IA.md)
 
 **Nota sobre o salvamento no backend:** o documento antigo citava um endpoint de salvamento de contratos de skill evolution que não existe nas rotas do gateway hoje. Se o painel oferecer salvar e o gateway recusar com `Erro HTTP`, é porque o endpoint de destino não existe ainda no código; registre o fato e não tente outro caminho inventado.
+
+## Ver também
+
+- [Runbook: skills: criar, instalar, quarentena, assinatura, varredura (zylos)](../runbooks/rb-zylos-skills.md)

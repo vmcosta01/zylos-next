@@ -174,3 +174,9 @@ Limites: os itens marcados 🟡 têm código pronto, mas ainda sem prova em uso 
 | 81.8 | Troca de especialistas numa única operação | `crates/zylos-motor` (armário) |
 
 Itens 🟡 têm código pronto, mas ainda sem prova em uso real: 34.13, 34.17b, F39.29, F39.109, 68.1, 68.4, 68.5, 68.6, 68.8, 68.9, 78.12, 81.1, 81.4, 81.7 e 81.8.
+
+## Ver também
+
+- [POT: medir motor local](../playbooks/pot-motor-local-medir.md)
+- [Runbook: zylos-bancada (F68.1)](rb-zylos-bancada.md)
+- [Runbook: skills: criar, instalar, quarentena, assinatura, varredura (zylos)](rb-zylos-skills.md)

@@ -99,3 +99,8 @@ uma caixa "Zylos parou de responder". Para desligar, defina `ZYLOS_AVISO_PARADA=
 | 62.4 | Vigia de travamento do gateway e do daemon: mede quanto tempo o laço principal f… | `zylos_relogio::vigia` no gateway (`/health/detalhada` campo `vigia`) e no daemon; 13 testes do crate |
 | 63.15 | Vigia do vigia, opcional | `apps/zylos-daemon/src/vigia.rs`: `ZYLOS_VIGIA_URL`, sinal só com gateway rodando e saúde recente; sem configuração nada sai |
 | C17 | Aviso de prioridade alta quando o gateway fica 2 ciclos sem batimento | `apps/zylos-daemon/src/sentinela.rs`, `apps/zylos-daemon/src/aviso_sistema.rs`; no app, `ouvir_sinal` em `apps/zylos-desktop/src-tauri/src/gateway.rs` |
+
+## Ver também
+
+- [RB-zylos-desktop-app: App Desktop Tauri v2 (F19)](rb-zylos-desktop-app.md)
+- [Runbook: zylos-daemon — Supervisor do Gateway](zylos-daemon.md)

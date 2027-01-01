@@ -92,3 +92,7 @@ Passos de verificação rápida:
 - **Monitoramento:** não há dashboards externos (Grafana etc. não existem aqui); o que existe é `GET /api/v1/auditoria` e o log do gateway. Rotas antigas (`/approvals`, `/auth/refresh`, `/auth/logout`) continuam por compatibilidade, mas prefira as canônicas.
 
 **Última revisão:** 2026-12-15 · **Próxima revisão obrigatória:** 2027-03-15, ou imediatamente após qualquer incidente SEV-1/SEV-2.
+
+## Ver também
+
+

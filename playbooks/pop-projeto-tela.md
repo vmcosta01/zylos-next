@@ -69,3 +69,7 @@ também deixa de vê-la, a não ser que você peça as arquivadas.
 
 ## Quando NÃO Usar Este POP
 - Para dar o trabalho por encerrado, use **Concluir**. Arquivar só organiza a lista.
+
+## Ver também
+
+- [Runbook: projetos com coordenador (zylos)](../runbooks/rb-zylos-projetos.md)

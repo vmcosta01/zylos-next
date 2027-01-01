@@ -231,3 +231,16 @@ Só o nome e a descrição de cada skill entram na mensagem de sistema; o corpo 
 | 78.15 | Piloto: repositório vira conjunto de skills ligadas | `crates/zylos-skills/src/escolha.rs` |
 
 Itens 🟡 têm código pronto, mas ainda sem prova em uso real: 34.9, 32.6, 35.9, 33.3, 33.17, 47.1, 51.3, 51.4, 51.5, 54.6, 60.5, 60.10.
+
+## Ver também
+
+- [Playbook: Resposta a Incidente de Segurança — Zylos-Next](../playbooks/pb-incidente-seguranca.md)
+- [POP — Liberar ou recusar skill (Procedimento Operacional Padrão)](../playbooks/pop-skill-quarentena.md)
+- [POP — Salvar e Validar Skill no Editor de Skills do Cockpit (Procedimento Operacional Padrão)](../playbooks/pop-skill-save-validation.md)
+- [Runbook: Finance CSV Skill — Operação e Troubleshooting](finance-csv-skill.md)
+- [Runbook: conversa no cockpit e CLI (zylos)](rb-zylos-chat.md)
+- [RB: estudo de repositório que diz quanto leu (`zylos-estudos`, 90.4)](rb-zylos-estudos.md)
+- [Runbook: HTTP, OpenAPI, Composio, Google Workspace, bancos, canais (Telegram, Discord, WhatsApp), adaptadores (zylos)](rb-zylos-integracoes.md)
+- [Runbook: provedores, escolha de modelo, raciocínio, modo rápido, roteador, limites de gasto, cache de prompt, orçamento (zylos)](rb-zylos-modelos-e-gasto.md)
+- [Runbook: modelo local e motor próprio, medições na placa (zylos)](rb-zylos-motor-local.md)
+- [Runbook: o zylos não perde trabalho (`crates/zylos-posse`, F39.15, F39.20, F39.31, F39.38, F39.42, F39.43, F39.51, F39.105 e 34.17)](rb-zylos-nao-perder-trabalho.md)

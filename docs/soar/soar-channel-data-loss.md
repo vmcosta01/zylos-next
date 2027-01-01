@@ -105,3 +105,7 @@ O gateway recria sozinho: o store abre o banco com `create_if_missing`, roda as 
 - `scripts/zylos-start.sh`, `scripts/zylos-stop.sh` — subir e parar o gateway.
 
 Arquivo final corrigido: removi a referência à rota inexistente `/channels/:id/leave` (marcada como "não existe ainda", com o método `leave_channel` citado apenas no store), corrigi o Cenário D para atribuir as migrações ao próprio crate `zylos-channels` em vez de `zylos-migracoes`, e detalhei o passo 3 da verificação de recuperação com o corpo JSON exigido pelo POST do join, marcado como verificação opcional de escrita. A referência solta ao `zylos-migracoes` também saiu da seção Componentes.
+
+## Ver também
+
+- [POT-001: Evolução de Schema do zylos-channels](../../playbooks/pot-channels-schema-evolution.md)

@@ -17,3 +17,8 @@ Pacotes: `crates/zylos-fatos`, `crates/zylos-medicao`, `crates/zylos-memgym`. Ex
 
 - `cargo run -p zylos-memgym -- sweep` grava `target/memgym/sweep-summary.json`. Sem rede nem modelo.
 - Candidato reprovado pelos guardrails (poda o que não devia, quebra a paridade ou gasta mais de 1,5x os tokens) fica fora; empate mantém o padrão.
+
+## Ver também
+
+- [Runbook: memória, fatos, perfil, notas, sincronização (zylos)](rb-zylos-memoria-do-bot.md)
+- [Runbook: Observabilidade do Zylos-Next — Saúde, Métricas, Logs e Evidências](rb-zylos-observabilidade.md)

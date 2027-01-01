@@ -151,3 +151,7 @@ Estilos de resposta mostram o custo estimado em tokens por turno (caracteres ÷ 
 | 59.7 | Mod em uso não troca no meio da execução (41.4): recarregar/atualizar não muda e… | `crates/zylos-mods/src/gerente.rs` |
 
 Itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real: 41.5, 41.9, 41.11, 41.13, 41.14 e 41.15.
+
+## Ver também
+
+- [POP — Instalar, conferir permissões, desligar e revogar um mod (Procedimento Operacional Padrão)](../playbooks/pop-mods-instalar-revogar.md)

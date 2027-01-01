@@ -139,3 +139,7 @@ Validação pós-rollback: rode a consulta do Passo 2 e confira que `meta.descri
 - `crates/zylos-analytics/src/filter.rs` — semântica exata de cada campo do filtro.
 - `crates/zylos-analytics/src/reports.rs` — presets e formatos de saída.
 - [`pop-analytics-retention-policy.md`](./pop-analytics-retention-policy.md) — o procedimento de retenção citado pelo código (`crates/zylos-analytics/src/retention.rs`).
+
+## Ver também
+
+

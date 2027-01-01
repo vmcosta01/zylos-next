@@ -2835,3 +2835,15 @@ O reconhecedor é o TinyASR (Apache-2.0, em Rust), copiado em `crates/tinyasr`. 
 | 97.2 | **Rascunho rápido** em `zylos audiencia` e no roteiro da gravação de tela. O arquivo diz que é rascunho e que a versão final é a do whisper. Aceite: áudio real de audiência, com o rascunho comparado à versão do whisper. | P1 | 1 |
 | 97.3 | **Sala de reunião sem serviço de fora.** Sem `ZYLOS_TRANSCRICAO_URL`, a fala é transcrita no próprio PC. O serviço de fora só entra se a pessoa configurar. Aceite: reunião de teste em português, com a fala na tela em até 2 s. | P1 | 1 |
 | 97.4 | **Ditado no chat, no computador e no celular.** O texto aparece enquanto a pessoa fala, e o som vai só até o PC dela. Sem o modelo, fica o ditado do navegador. A página do zylos passa a poder pedir o microfone fora da sala, por escolha do Victor em 2026-12-30 (muda a 49.1); a câmera não. Aceite: ditar pelo PC e pelo celular, com o primeiro texto em até 1,5 s. | P1 | 3 |
+
+## F100. O zylos cuida de si mesmo (aprovada pelo Victor em 2027-01-01, 5 itens)
+
+Um agente de AIOps: junta a saúde, as medidas e os registros, diz a causa provável e avisa. Reinicia só com o sim da pessoa; qualquer outro conserto é dela. Gateway que parou de responder continua com o daemon. A causa sai por regra, sem modelo de IA; o bot `investigador` só entra com um palpite quando a regra não acha.
+
+| # | Tarefa | Prioridade | Dias |
+|---|---|---|---|
+| 100.1 | **Medidas em qualquer sistema.** Processador, memória, erros, demora e fila medidos no Windows, no Linux e no macOS. Aceite: no PC do Victor, as cinco medidas aparecem; medida sem fonte fica ausente, nunca zero. | P1 | 1 |
+| 100.2 | **Registros do próprio zylos.** Avisos e erros guardados num arquivo com teto, sem chave nem senha. Aceite: o arquivo não passa do teto e um erro com chave sai mascarado. | P1 | 1 |
+| 100.3 | **Causa e aviso.** Problema grave vira incidente com causa, prova e o que fazer, no Telegram e no painel; o mesmo problema não avisa de novo em 24 horas. Aceite: um problema provocado no PC do Victor chega ao Telegram dele com a causa certa. | P1 | 2 |
+| 100.4 | **Reiniciar com o sim.** Só quando ajuda, só se alguém levanta o zylos depois, e nunca em laço. Aceite: no Windows, com o app e com o daemon, o sim reinicia e as tarefas em andamento continuam; sem resposta, nada acontece. | P1 | 2 |
+| 100.5 | **Documentos ligados e completos.** Runbooks, playbooks, POPs e SOAR ligados nos dois sentidos, README em todo pacote, e os que faltavam: computador novo, dados pessoais, pós-incidente e o que fazer com o aviso. Aceite: `cargo xtask links` reprova documento solto, link sem volta e pacote sem README. | P1 | 2 |

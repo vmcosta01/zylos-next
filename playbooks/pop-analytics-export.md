@@ -59,3 +59,7 @@ Não suportado de propósito (`/analytics/export?format=pdf` → HTTP 400): volu
 - [ ] Linhas `#` mostram o filtro aplicado
 - [ ] PDF abre e tem tamanho A4; `file weekly.pdf` → `PDF document, version 1.4`
 - [ ] Export de 7d com ~240k eventos: medido **7.1 s / 27.9 MB** no benchmark — para volumes maiores, estreite o filtro
+
+## Ver também
+
+- [POP — Política de Retenção de Analytics (Procedimento Operacional Padrão)](pop-analytics-retention-policy.md)

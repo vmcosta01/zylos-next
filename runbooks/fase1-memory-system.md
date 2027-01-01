@@ -215,3 +215,8 @@ let ranked = reranker.rerank(&memories, &brief)?;
 - **Benchmarks**: `crates/zylos-memory-system/benches/memory_system.rs`
 - **Master Plan**: Linhas 360-500 (Fase 1 detalhada, Sprints 1.1-1.3)
 - **Inspirações**: Memanto, Koog, Meldwork, PaperRadar, AgentMemory, MegaMemory
+
+## Ver também
+
+- [Fase 0: Core Foundation — Runbook Zylos-Next](fase0-core-foundation.md)
+- [RB-zylos-memoria-semantica: Memória Semântica Local (F22)](rb-zylos-memoria-semantica.md)

@@ -193,3 +193,9 @@ assert_eq!(alerts.len(), 1);
 ---
 
 *Documento gerado conforme skill `playbook-author`. Próxima revisão: após adição de novas métricas ao sentinel.*
+
+## Ver também
+
+- [Playbook: Resposta a Anomalias AIOps — Sentinel](aiops-anomaly-response.md)
+- [POP — Integração Sentinel → Axiom (Ingestão de Métricas em Tempo Real)](pop-sentinel-axiom-integration.md)
+- [RB-Sentinel-Threshold-Tuning — Runbook de Ajuste de Thresholds e Redução de Falsos Positivos](../runbooks/rb-sentinel-threshold-tuning.md)

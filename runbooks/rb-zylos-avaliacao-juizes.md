@@ -411,3 +411,14 @@ ZYLOS_BOT=meu-bot cargo run -p zylos-exemplos --example 26_coordenador_tres_brac
 |---|---|---|
 | 96.6 | Juiz testado e leitura repetida | `crates/zylos-agente/src/julgamento/sonda.rs` |
 | 96.7 | O que não foi medido não conta como acerto | `crates/zylos-avaliacao/src/lib.rs` e `crates/zylos-vlm-ocr/src/client.rs` |
+
+## Ver também
+
+- [POT: economia de contexto](../playbooks/pot-economia-de-contexto.md)
+- [POT: medir e calibrar juízes](../playbooks/pot-juizes-calibrar.md)
+- [POT-005: Qualidade do zylos — portão de regressão, avaliações e red-team](../playbooks/pot-regressao-avaliacao.md)
+- [Runbook: páginas do segundo cérebro (F89.2 a F89.15)](rb-paginas-do-cerebro.md)
+- [Runbook: caçador de falhas, laço noturno, zylos que melhora o próprio código (zylos)](rb-zylos-cacador-noturno.md)
+- [Runbook: conversa no cockpit e CLI (zylos)](rb-zylos-chat.md)
+- [Runbook: Observabilidade do Zylos-Next — Saúde, Métricas, Logs e Evidências](rb-zylos-observabilidade.md)
+- [Runbook: conferência visual de telas e do que foi entregue (zylos)](rb-zylos-verificacao-visual.md)

@@ -269,3 +269,8 @@ perf report --sort=symbol | head -20
 - [soar-relay-latency-alert.md](../docs/soar/soar-relay-latency-alert.md) — alertas automáticos
 - [MDN createImageBitmap](https://developer.mozilla.org/en-US/docs/Web/API/createImageBitmap)
 - [tokio broadcast tuning](https://docs.rs/tokio/latest/tokio/sync/broadcast/index.html)
+
+## Ver também
+
+- [POP — Parada Emergencial do Relay de Tela (Computer View)](pop-relay-emergency-stop.md)
+- [POP — Revogação de Tokens do Relay do Desktop (Procedimento Operacional Padrão)](pop-relay-token-revoke.md)

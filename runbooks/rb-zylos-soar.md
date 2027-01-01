@@ -66,6 +66,8 @@ anteriores mais o alias `incidente`.
 | `soar.avisar` | `texto`, `chat?` | Telegram da instalação (`ZYLOS_TELEGRAM_TOKEN`, `ZYLOS_TELEGRAM_BOT`, `ZYLOS_TELEGRAM_CHATS`): só o tenant `local`; `chat` tem de estar na lista |
 | `soar.revogar_segredo` | `nome` ou `nomes` | Precisa de um nó `humano` **ancestral** aprovado de verdade na caixa (`fluxo.humano`); entradas e saídas de outros nós não contam; apaga do cofre do tenant |
 | `soar.abrir_issue` | `repo` (`dono/nome`, só letras, dígitos, `-_.`), `titulo`, `corpo`, `sem_aprovacao?` | `humano` ancestral aprovado ou `"sem_aprovacao": true`; `GITHUB_TOKEN` do cofre (ou do ambiente no tenant `local`); `ZYLOS_GITHUB_API` troca a base |
+| `soar.diagnosticar` | `minutos` | Só lê a saúde e os registros do zylos; só o tenant `local` |
+| `soar.reiniciar_zylos` | nenhum | `humano` ancestral aprovado por quem administra; só o tenant `local`; só com o daemon ou o app por cima, e nunca nos 2 primeiros minutos |
 
 Cada ação grava evidência `soar_acao` com o hash dos argumentos. Texto que sai (Telegram, issue) passa
 pelo egress: segredos do operador, valores do cofre do tenant e formatos de chave (`sk-`, `ghp_`...) barram.
@@ -175,9 +177,13 @@ curl -s localhost:3000/api/v1/evidence/verificar | jq .   # cadeia do livro ínt
 |---|---|---|
 | 21.1 | Avaliador de condições | `crates/zylos-fluxos/src/expressao.rs` |
 | 21.2 | Webhook ligado ao executor | `POST /soar/webhook/:origem` |
-| 21.3 | Passos que chamam o agente | `soar.avisar`, `soar.revogar_segredo`, `soar.abrir_issue` |
+| 21.3 | Passos que chamam o agente | `soar.avisar`, `soar.revogar_segredo`, `soar.abrir_issue`; desde a F100, `soar.diagnosticar` e `soar.reiniciar_zylos` |
 | 21.4 | Avaliar fundir com Fluxos | playbook = fluxo com gatilho `incidente` (ADR-063); gateway não carrega mais o motor do `zylos-soar` |
 | 21.5 | Chave de auditoria no cofre | Sai `[soar] audit_key` e o `AuditTrail` com chave fixa; trilha no livro de evidências |
 | 21.6 | Painel com dados reais | `soar_dashboard.rs` |
 | 21.7 | Playbooks de exemplo | `playbooks/soar/` |
 | 34.5 | Investigador de CI vermelho | 🟡 `apps/zylos-gateway/src/ci_repair.rs` (veio do `zylos-soar`) |
+
+## Ver também
+
+

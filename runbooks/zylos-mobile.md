@@ -146,3 +146,8 @@ echo '{"jsonrpc":"2.0","method":"tools/list","id":1}' | cargo run -p zylos-mobil
 - **Spec comunicação:** `specs/COMMUNICATION-CONTRACT.md` §MCP
 - **HANDOFF_3:** Documentação Fase 3
 - **MCP spec:** https://modelcontextprotocol.io/specification
+
+## Ver também
+
+- [Runbook: Celular Android pareado com o zylos](rb-zylos-celular.md)
+- [Runbook: Conformidade WebMCP (`zylos-browser`)](webmcp-spec-compliance.md)

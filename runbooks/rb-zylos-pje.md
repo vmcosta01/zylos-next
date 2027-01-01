@@ -74,3 +74,8 @@ cargo test -p zylos-juridico-ferramentas pje
 cargo test -p zylos-gateway --lib pje_api
 cargo test -p zylos-agente --lib mascara_provedor
 ```
+
+## Ver também
+
+- [RB-zylos-juridico: rotinas jurídicas (F64, F66, F82 e F86)](rb-zylos-juridico.md)
+- [Runbook: prazos, DJEN, processos, autos, sigilo, prescrição (zylos)](rb-zylos-prazos-e-processos.md)

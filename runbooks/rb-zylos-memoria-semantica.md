@@ -289,3 +289,9 @@ curl -s -X POST http://127.0.0.1:3000/api/v1/documentos/colecoes/<colecao>/busca
 | 74.10 | Regras de corte como dados: níveis de delimitadores em TOML, com padrão em português. | `regras_pt_br.toml` |
 | 74.11 | Ver os pedaços: `zylos-cli rag pedacos --ver` gera HTML com cor por pedaço, tokens e o trecho repetido do anterior. Clicar num documento na aba Documentos mostra os pedaços. | `apps/zylos-cockpit/src/components/documentos_panel.rs` |
 | 74.12 | Versão do corte e reindexação: cada índice guarda a estratégia de corte que gerou os pedaços. Trocar a receita avisa no log e na tela, e `zylos-cli rag reindexar` refaz. | `apps/zylos-cli/src/rag.rs` |
+
+## Ver também
+
+- [POT: qualidade da busca](../playbooks/pot-busca-medir.md)
+- [Runbook: janela de contexto, compactação, retenção de saída de ferramentas, busca em saídas antigas, economia de tokens (zylos)](rb-zylos-contexto.md)
+- [Runbook: raspagem, rastreio, pesquisa na web, pesquisa profunda (zylos)](rb-zylos-rastreador.md)
