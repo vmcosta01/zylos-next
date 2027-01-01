@@ -175,6 +175,18 @@ impl Bancada {
         tokio::time::sleep(std::time::Duration::from_millis(500)).await;
         std::mem::take(&mut *self.site.feitos.lock().unwrap())
     }
+
+    /// Espera o aviso chegar: numa máquina ocupada ele passa do meio segundo de `feitos`.
+    async fn esperar_feitos(&self, quantos: usize) -> Vec<String> {
+        let mut f = Vec::new();
+        for _ in 0..20 {
+            f.extend(self.feitos().await);
+            if f.len() >= quantos {
+                break;
+            }
+        }
+        f
+    }
 }
 
 fn texto(s: &Saida) -> &str {
@@ -205,7 +217,7 @@ async fn comida_para_antes_do_pedido_e_quando_a_pagina_muda() {
     let pedido = json!({"texto_visivel": "Fazer pedido"});
     assert!(b.pede_sim("clicar", pedido.clone()).await);
     b.usar("clicar", pedido).await;
-    assert_eq!(b.feitos().await, ["comida"]);
+    assert_eq!(b.esperar_feitos(1).await, ["comida"]);
     let g = b.guardar("jantar").await;
     assert_eq!(dados(&g)["campos"], json!(["buscar_prato"]));
     assert!(!texto(&g).contains("segredo da ana"));
@@ -288,7 +300,7 @@ async fn transporte_consulta_e_governo_param_antes_do_fim() {
     b.clicar("Assinar").await;
     b.clicar("Baixar").await;
     b.guardar("documento").await;
-    let mut feitos = b.feitos().await;
+    let mut feitos = b.esperar_feitos(3).await;
     feitos.sort();
     assert_eq!(feitos, ["assinatura", "consulta", "corrida"]);
 
