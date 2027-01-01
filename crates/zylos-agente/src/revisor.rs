@@ -365,20 +365,35 @@ pub fn piso(
     if let Some(m) = motivos_egress.filter(|m| !m.is_empty()) {
         return Some(Piso::Egress(m.clone()));
     }
-    let t = tokens(&perfil.nome);
+    pisos_do_conteudo(&perfil.nome, argumentos)
+        .into_iter()
+        .next()
+}
+
+/// Todos os pisos que o nome da ferramenta e os argumentos tocam, o mais grave primeiro. Um
+/// comando pode apagar e enviar ao mesmo tempo.
+pub(crate) fn pisos_do_conteudo(nome: &str, argumentos: &Value) -> Vec<Piso> {
+    let mut pisos = Vec::new();
+    let t = tokens(nome);
     let tem = |lista: &[&str]| t.iter().find(|x| lista.contains(&x.as_str())).cloned();
-    if let Some(x) = tem(NOME_PAGAR).or_else(|| radical(&t, RADICAL_PAGAR)) {
-        return Some(Piso::Pagar(x));
-    }
-    if let Some(x) = tem(NOME_APAGAR).or_else(|| radical(&t, RADICAL_APAGAR)) {
-        return Some(Piso::Apagar(x));
-    }
-    if let Some(x) = tem(NOME_ENVIAR).or_else(|| radical(&t, RADICAL_ENVIAR)) {
-        return Some(Piso::EnviarParaFora(x));
-    }
-    if let Some(i) = zylos_ferramentas::computador::intencao_grave(&perfil.nome, argumentos) {
+    pisos.extend(
+        tem(NOME_PAGAR)
+            .or_else(|| radical(&t, RADICAL_PAGAR))
+            .map(Piso::Pagar),
+    );
+    pisos.extend(
+        tem(NOME_APAGAR)
+            .or_else(|| radical(&t, RADICAL_APAGAR))
+            .map(Piso::Apagar),
+    );
+    pisos.extend(
+        tem(NOME_ENVIAR)
+            .or_else(|| radical(&t, RADICAL_ENVIAR))
+            .map(Piso::EnviarParaFora),
+    );
+    if let Some(i) = zylos_ferramentas::computador::intencao_grave(nome, argumentos) {
         let i = i.to_string();
-        return Some(match i.as_str() {
+        pisos.push(match i.as_str() {
             "pagar" => Piso::Pagar(i),
             "apagar" => Piso::Apagar(i),
             _ => Piso::EnviarParaFora(i),
@@ -388,48 +403,35 @@ pub fn piso(
     texto_dos_argumentos(argumentos, &mut cru);
     let texto = normalizar(&cru);
     // Ordem: o mais grave primeiro (código remoto e segredo antes de "envia").
-    if let Some(t) = achar(&CODIGO_REMOTO, &texto) {
-        return Some(Piso::CodigoRemoto(t));
-    }
-    if let Some(t) = achar(&SEGREDO, &texto) {
-        return Some(Piso::Segredo(t));
-    }
-    if let Some(t) = achar(&APAGAR, &texto) {
-        return Some(Piso::Apagar(t));
-    }
-    if let Some(t) = achar(&PAGAR, &texto) {
-        return Some(Piso::Pagar(t));
-    }
-    if let Some(t) = achar(&ENVIAR, &texto) {
-        return Some(Piso::EnviarParaFora(t));
-    }
-    if let Some(t) = achar(&PRIVILEGIO, &texto) {
-        return Some(Piso::Privilegio(t));
-    }
-    if let Some(t) = update_sem_where(&texto) {
-        return Some(Piso::Apagar(t));
-    }
+    pisos.extend(achar(&CODIGO_REMOTO, &texto).map(Piso::CodigoRemoto));
+    pisos.extend(achar(&SEGREDO, &texto).map(Piso::Segredo));
+    pisos.extend(achar(&APAGAR, &texto).map(Piso::Apagar));
+    pisos.extend(achar(&PAGAR, &texto).map(Piso::Pagar));
+    pisos.extend(achar(&ENVIAR, &texto).map(Piso::EnviarParaFora));
+    pisos.extend(achar(&PRIVILEGIO, &texto).map(Piso::Privilegio));
+    pisos.extend(update_sem_where(&texto).map(Piso::Apagar));
     // Lista de bloqueio nunca fica completa: comando de shell só vai ao revisor se cada
     // trecho começa por um programa conhecido; código Python/JS que abre rede, processo ou
     // apaga arquivo vai para a pessoa.
     for (linguagem, codigo) in programas(argumentos) {
         let codigo = normalizar(&codigo);
+        let perigoso = || {
+            CODIGO_PERIGOSO
+                .find(&codigo)
+                .map(|m| Piso::CodigoFora(trecho(m)))
+        };
         if matches!(
             linguagem.as_str(),
             "python" | "python3" | "javascript" | "js" | "node" | "typescript" | "ts"
         ) {
-            if let Some(m) = CODIGO_PERIGOSO.find(&codigo) {
-                return Some(Piso::CodigoFora(trecho(m)));
-            }
+            pisos.extend(perigoso());
         } else if let Some(p) = fora_da_lista(&codigo) {
-            return Some(Piso::ComandoFora(p));
+            pisos.push(Piso::ComandoFora(p));
         } else if INTERPRETADOR_INLINE.is_match(&codigo) {
-            if let Some(m) = CODIGO_PERIGOSO.find(&codigo) {
-                return Some(Piso::CodigoFora(trecho(m)));
-            }
+            pisos.extend(perigoso());
         }
     }
-    None
+    pisos
 }
 
 /// Junta continuação de linha (`\` no fim) e tira truques de quebra de palavra (`r''m`,

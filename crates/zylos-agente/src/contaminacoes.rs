@@ -86,7 +86,10 @@ pub fn da_execucao(
         (ambiente.rede_liberada, Contaminacao::RedeLiberada),
         (ambiente.chave_fora_do_cofre, Contaminacao::ChaveForaDoCofre),
         (
-            aprovacao.modo == ModoPermissao::Automatico || aprovacao.revisor.is_some(),
+            matches!(
+                aprovacao.modo,
+                ModoPermissao::Automatico | ModoPermissao::SemSupervisao
+            ) || aprovacao.revisor.is_some(),
             Contaminacao::AprovacaoPulada,
         ),
         (

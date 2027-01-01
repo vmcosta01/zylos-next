@@ -5,8 +5,10 @@
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 use zylos_agente::duravel::Banco;
-use zylos_agente::{Agente, Decisao, EstadoExecucao, PedidoExecucao};
-use zylos_exemplos::{agente, limites, modelo_real, ultimo_resultado, CerebroRoteiro, Volta};
+use zylos_agente::{Agente, EstadoExecucao, PedidoExecucao};
+use zylos_exemplos::{
+    agente, aprovar_ate_o_fim, limites, modelo_real, ultimo_resultado, CerebroRoteiro, Volta,
+};
 use zylos_ferramentas::Registro;
 use zylos_pensar::bots::SecaoAprovacao;
 
@@ -73,21 +75,7 @@ async fn main() {
         .find(|e| e.id == id)
         .expect("a execução está no banco");
     println!("recarregada {} em {:?}", e.id, e.estado);
-    montar()
-        .retomar(
-            &mut e,
-            Decisao {
-                aprovar: true,
-                motivo: None,
-                quem: Some("bruno".into()),
-                resposta: None,
-                valor_usd: None,
-                pedido: None,
-            },
-            CancellationToken::new(),
-        )
-        .await
-        .unwrap();
+    aprovar_ate_o_fim(&montar(), &mut e, "bruno").await.unwrap();
     banco.salvar(&e).unwrap();
     println!("resposta: {}", e.resposta.clone().unwrap_or_default());
     assert_eq!(e.estado, EstadoExecucao::Concluida, "erro: {:?}", e.erro);

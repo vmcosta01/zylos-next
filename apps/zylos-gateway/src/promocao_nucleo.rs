@@ -331,6 +331,14 @@ fn ler_cargo_toml(texto: &str, slug: &str) -> Result<Vec<String>, String> {
     Ok(deps)
 }
 
+/// A gravação que vai no pacote, sem a hora em que foi feita: gravar de novo a mesma coisa dá o
+/// mesmo pacote, e "Abrir" devolve o PR que já existe em vez de criar outro (defeito 336).
+fn gravacao_sem_hora(rec: &Recording) -> std::io::Result<Vec<u8>> {
+    let mut rec = rec.clone();
+    rec.gravado_em.clear();
+    Ok(serde_json::to_vec_pretty(&rec)?)
+}
+
 /// Prepara o pacote e abre o cartão. Síncrona; chamada dentro de `spawn_blocking`.
 pub fn preparar(
     pasta_dados: &Path,
@@ -356,6 +364,9 @@ pub fn preparar(
         }
         por_caminho.push((f.caminho.clone(), f.conteudo.clone().into_bytes()));
     }
+    // O navegador entrega os arquivos na ordem que quiser; a impressão digital do pacote não pode
+    // mudar por isso (defeito 336).
+    por_caminho.sort();
     let tem = |c: &str| por_caminho.iter().any(|(p, _)| p == c);
     if !tem("Cargo.toml") || !tem("Cargo.lock") || !tem("src/lib.rs") {
         return Err("obrigatórios: Cargo.toml, Cargo.lock e src/lib.rs".into());
@@ -446,7 +457,12 @@ pub fn preparar(
         (ARQ_REGRAS, false),
         (ARQ_CONHECIDAS, false),
     ] {
-        match std::fs::read(pasta_dados.join(arquivo)) {
+        let lido = if arquivo == ARQ_GRAVACAO {
+            gravacao_sem_hora(&rec)
+        } else {
+            std::fs::read(pasta_dados.join(arquivo))
+        };
+        match lido {
             Ok(b) => arquivos.push((
                 format!("crates/zylos-assimilator/tests/fixtures/promovidos/{slug}/{arquivo}"),
                 b,
@@ -832,6 +848,51 @@ mod testes {
         ] {
             assert_eq!(conferir_vazamentos(&pacote(json!({"x": [limpo]}))), Ok(()));
         }
+    }
+
+    /// Defeito 336: o mesmo código e a mesma gravação dão o mesmo pacote.
+    #[test]
+    fn mesmo_porte_da_o_mesmo_pacote() {
+        let nucleo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/zylos-sandbox");
+        let tmp = tempfile::tempdir().unwrap();
+        let instalado = tmp.path().join("skills/plugins/divisao");
+        std::fs::create_dir_all(&instalado).unwrap();
+        let wasm = std::fs::read(nucleo.join("tests/plugins/divisao.wasm")).unwrap();
+        std::fs::write(instalado.join("plugin.wasm"), &wasm).unwrap();
+        let sha = hex::encode(Sha256::digest(&wasm));
+        let manifesto = json!({"skill": "divisao", "plugin_sha256": sha, "exemplos": []});
+        std::fs::write(instalado.join("plugin.json"), manifesto.to_string()).unwrap();
+
+        let dados = tmp.path().join("dados");
+        let raizes = [tmp.path().join("skills")];
+        let mut rec = zylos_assimilator::selftest::gravacao_de_referencia();
+        let mut preparar_em = |hora: &str, ordem: [&str; 3]| {
+            rec.gravado_em = hora.into();
+            rec.salvar(&dados).unwrap();
+            let fontes = ordem.map(|c| Fonte {
+                caminho: c.into(),
+                conteudo: std::fs::read_to_string(nucleo.join("plugins/divisao").join(c)).unwrap(),
+            });
+            preparar(&dados, &raizes, "divisao", fontes.into()).unwrap()
+        };
+        let um = preparar_em(
+            "2026-12-30T10:00:00Z",
+            ["Cargo.toml", "Cargo.lock", "src/lib.rs"],
+        );
+        let outro = preparar_em(
+            "2026-12-31T11:00:00Z",
+            ["src/lib.rs", "Cargo.toml", "Cargo.lock"],
+        );
+        assert_eq!(um.sha256(), outro.sha256());
+
+        // Sem a hora, a gravação publicada continua inteira para o teste `promovidos` do CI.
+        let (_, publicada) = um
+            .arquivos
+            .iter()
+            .find(|(c, _)| c.ends_with(ARQ_GRAVACAO))
+            .unwrap();
+        std::fs::write(dados.join(ARQ_GRAVACAO), publicada).unwrap();
+        assert!(Recording::carregar(&dados).unwrap().integra());
     }
 
     /// As gravações que já estão no repositório não dão alarme falso.

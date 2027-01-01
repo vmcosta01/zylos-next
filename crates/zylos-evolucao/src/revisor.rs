@@ -52,10 +52,20 @@ pub struct Conversa {
     /// As skills que o agente leu ou copiou.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub skills: Vec<String>,
-    /// A pessoa recusou publicar uma skill: a conversa não vira skill por outro caminho (326).
+    /// O agente escreveu ou pediu para publicar uma skill: ela só vale com o sim da pessoa, e o
+    /// revisor não cria outra igual por fora (326).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub skill_recusada: bool,
+    pub skill_pedida: bool,
 }
+
+/// As ferramentas que escrevem um rascunho de skill ou pedem para publicá-lo.
+const FERRAMENTAS_DE_CRIAR_SKILL: [&str; 5] = [
+    "skills.propor",
+    "skills.da_entrevista",
+    "skills.carta_de_despedida",
+    "skills.melhorar",
+    "skills.publicar",
+];
 
 impl Conversa {
     /// Converte as mensagens do agente (imagens e argumentos ficam de fora).
@@ -70,8 +80,7 @@ impl Conversa {
         let mut falas = Vec::new();
         let mut chamadas_ok = 0;
         let mut skills: Vec<String> = Vec::new();
-        let recusa = format!("{}skills.publicar)", zylos_agente::NEGADA_PELA_PESSOA);
-        let mut skill_recusada = false;
+        let mut skill_pedida = false;
         for m in mensagens {
             match m {
                 Mensagem::Usuario { partes } => falas.push(Fala {
@@ -82,6 +91,7 @@ impl Conversa {
                     let mut t = texto_das(partes);
                     for c in chamadas {
                         t.push_str(&format!("\n[chamou {}]", c.nome));
+                        skill_pedida |= FERRAMENTAS_DE_CRIAR_SKILL.contains(&c.nome.as_str());
                         let nome = c.argumentos.get("nome").and_then(|n| n.as_str());
                         if let Some(n) = nome.filter(|_| {
                             matches!(
@@ -104,7 +114,6 @@ impl Conversa {
                         chamadas_ok += 1;
                     }
                     let t: String = texto_das(partes).chars().take(400).collect();
-                    skill_recusada |= *erro && t.starts_with(&recusa);
                     falas.push(Fala {
                         papel: "ferramenta".into(),
                         texto: if *erro { format!("[erro] {t}") } else { t },
@@ -121,7 +130,7 @@ impl Conversa {
             chamadas_ok,
             concluida,
             skills,
-            skill_recusada,
+            skill_pedida,
         }
     }
 }
@@ -288,7 +297,7 @@ pub fn sinais(c: &Conversa) -> Vec<Sinal> {
     }) {
         v.push(Sinal::Preferencia);
     }
-    if c.concluida && c.chamadas_ok >= CHAMADAS_PARA_SKILL && !c.skill_recusada {
+    if c.concluida && c.chamadas_ok >= CHAMADAS_PARA_SKILL && !c.skill_pedida {
         v.push(Sinal::Procedimento);
     }
     if c.falas.iter().filter(|f| f.papel == "assistente").any(|f| {
@@ -753,7 +762,7 @@ mod testes {
             chamadas_ok,
             concluida: true,
             skills: vec![],
-            skill_recusada: false,
+            skill_pedida: false,
         }
     }
 

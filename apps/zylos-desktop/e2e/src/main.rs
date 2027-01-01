@@ -861,6 +861,9 @@ fn ligar_controle(dados: &Path, bot: &str) -> Result<()> {
     cfg["controle_computador"] = serde_json::json!({
         "ligado": true,
         "apps_por_bot": { bot: ["notepad"] },
+        // De fábrica as imagens não ficam (334); o cenário escolhe guardar para conferi-las.
+        "guardar_imagens_dias": 7,
+        "imagens_escolhidas": true,
     });
     std::fs::write(&arq, serde_json::to_string_pretty(&cfg)?)?;
     Ok(())

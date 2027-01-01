@@ -74,6 +74,7 @@ pub mod evolucao_api;
 pub mod execucoes_api;
 pub mod extensao;
 pub mod failures_api;
+pub mod fala_local;
 pub mod federation_api;
 pub mod ferramentas_api;
 pub mod ferramentas_integracoes;
@@ -99,6 +100,7 @@ pub mod integrations_api;
 pub mod intencao;
 pub mod interruptores;
 pub mod julgamento_api;
+pub mod limpeza_imagens;
 pub mod limpeza_memoria;
 pub mod linhagem_nos;
 pub mod link_assinado;
@@ -123,6 +125,7 @@ pub mod oauth_mcp;
 pub mod operacoes;
 pub mod orchestrate_api;
 pub mod otimizacoes_api;
+pub mod ouvir_api;
 mod padroes;
 pub mod painel_dia_api;
 pub mod password_masking;
@@ -181,6 +184,7 @@ pub mod skills_api;
 pub mod soar_api;
 pub mod spaces_api;
 pub mod subagents_api;
+pub mod supervisao_api;
 mod telas_api;
 pub mod telemetria_api;
 pub mod tempo_constante;
@@ -576,6 +580,7 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
         Some(b) => estado_execucoes.com_banco(b),
         None => estado_execucoes,
     };
+    limpeza_imagens::ligar(&estado_execucoes);
     // F33: curador e pesquisador trabalham quando o zylos fica ocioso.
     if let Some(evo) = &estado_execucoes.memoria.evolucao {
         evolucao_api::ligar_laco_ocioso(evo.clone(), estado_execucoes.clone());

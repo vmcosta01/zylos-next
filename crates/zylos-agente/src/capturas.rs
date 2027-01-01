@@ -135,6 +135,30 @@ pub fn ler(raiz: &Path, execucao: &str, arquivo: &str) -> io::Result<Vec<u8>> {
     std::fs::read(caminho)
 }
 
+/// Apaga os quadros com mais de `idade`, de todas as execuções. Devolve quantos.
+pub fn apagar_antigas(raiz: &Path, idade: std::time::Duration) -> usize {
+    let pastas = std::fs::read_dir(raiz).into_iter().flatten().flatten();
+    let mut apagadas = 0;
+    // `file_type` não segue atalho: só pastas de verdade.
+    for p in pastas.filter(|p| p.file_type().is_ok_and(|t| t.is_dir())) {
+        for arq in std::fs::read_dir(p.path()).into_iter().flatten().flatten() {
+            let velho = arq
+                .metadata()
+                .and_then(|m| m.modified())
+                .is_ok_and(|m| m.elapsed().is_ok_and(|i| i >= idade));
+            if velho
+                && nome_valido(&arq.file_name().to_string_lossy())
+                && std::fs::remove_file(arq.path()).is_ok()
+            {
+                apagadas += 1;
+            }
+        }
+        // Só sai se ficou vazia.
+        let _ = std::fs::remove_dir(p.path());
+    }
+    apagadas
+}
+
 /// Apaga os quadros de uma execução (quando ela é apagada).
 pub fn apagar(raiz: &Path, execucao: &str) -> io::Result<()> {
     let p = pasta(raiz, execucao)?;
@@ -194,6 +218,26 @@ mod tests {
         apagar(d.path(), "exec-1").unwrap();
         assert!(ler(d.path(), "exec-1", "00007-1.png").is_err());
         apagar(d.path(), "exec-1").unwrap();
+    }
+
+    #[test]
+    fn apaga_so_os_quadros_que_passaram_da_idade() {
+        let d = tempfile::tempdir().unwrap();
+        let imagem = Parte::Imagem {
+            mime: "image/png".into(),
+            base64: "iVBORw0KGgo=".into(),
+        };
+        assert_eq!(
+            guardar(d.path(), "e1", 1, std::slice::from_ref(&imagem)).len(),
+            1
+        );
+        assert_eq!(guardar(d.path(), "e2", 1, &[imagem]).len(), 1);
+        std::fs::write(d.path().join("e2").join("nota.txt"), "x").unwrap();
+        let hora = std::time::Duration::from_secs(3600);
+        assert_eq!(apagar_antigas(d.path(), hora), 0);
+        assert_eq!(apagar_antigas(d.path(), std::time::Duration::ZERO), 2);
+        assert!(!d.path().join("e1").exists());
+        assert!(d.path().join("e2").join("nota.txt").exists());
     }
 
     #[test]

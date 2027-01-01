@@ -349,6 +349,30 @@ impl Controle {
         }
     }
 
+    /// Apaga as imagens que passaram do prazo das Preferências: ao abrir e a cada hora.
+    pub fn apagar_imagens_de_tempos_em_tempos(self: &Arc<Self>) {
+        let fraco = Arc::downgrade(self);
+        std::thread::spawn(move || {
+            while let Some(c) = fraco.upgrade() {
+                c.apagar_imagens_antigas();
+                drop(c);
+                std::thread::sleep(Duration::from_secs(60 * 60));
+            }
+        });
+    }
+
+    fn apagar_imagens_antigas(&self) {
+        let regras = (self.regras)();
+        let (true, Some(dias)) = (regras.imagens_escolhidas, regras.guardar_imagens_dias) else {
+            return;
+        };
+        let prazo = Duration::from_secs(u64::from(dias) * 24 * 60 * 60);
+        let n = apagar_pngs_mais_velhos(&self.pasta_prints, prazo);
+        if n > 0 {
+            tracing::info!("imagens de tela apagadas por passarem do prazo: {n}");
+        }
+    }
+
     /// F67.1: liga a vigia do mouse e do teclado físicos; quando a pessoa mexe, o agente
     /// pausa ([`PAUSA_MOUSE`]).
     pub fn vigiar_pessoa(self: &Arc<Self>) {
@@ -1702,7 +1726,11 @@ impl Controle {
                              campo: confira na imagem se o texto saiu certo."
                         ),
                     },
-                    antes.as_ref().map(|t| &t.imagem),
+                    // Texto conferido: pouca mudança na tela não é sinal de que não pegou (333).
+                    antes
+                        .as_ref()
+                        .map(|t| &t.imagem)
+                        .filter(|_| lido != Relido::Confere || a.get("espera").is_some()),
                     &vista,
                     prazo,
                 )?;
@@ -2141,6 +2169,9 @@ impl Controle {
     }
 
     fn guardar(&self, p: &Pedido, passo: u32, png: &[u8]) -> Option<String> {
+        if (self.regras)().guardar_imagens_dias == Some(0) {
+            return None;
+        }
         let pasta = self.pasta_prints.join(pasta_da_execucao(&p.execucao));
         std::fs::create_dir_all(&pasta).ok()?;
         let arq = pasta.join(format!("{passo:03}-{}.png", pasta_da_execucao(&p.acao)));
@@ -2149,6 +2180,35 @@ impl Controle {
         std::fs::write(&arq, com_nonce.as_deref().unwrap_or(png)).ok()?;
         Some(arq.display().to_string())
     }
+}
+
+/// Apaga os `.png` das pastas das execuções com mais de `prazo`; o diário de entrada, que não
+/// tem o que estava na tela, fica. Devolve quantos apagou.
+fn apagar_pngs_mais_velhos(raiz: &std::path::Path, prazo: Duration) -> usize {
+    let pastas = std::fs::read_dir(raiz).into_iter().flatten().flatten();
+    let mut apagadas = 0;
+    // `file_type` não segue atalho: só pastas de verdade.
+    for pasta in pastas.filter(|p| p.file_type().is_ok_and(|t| t.is_dir())) {
+        for arq in std::fs::read_dir(pasta.path())
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            let velho = arq
+                .metadata()
+                .and_then(|m| m.modified())
+                .is_ok_and(|m| m.elapsed().is_ok_and(|idade| idade >= prazo));
+            if velho
+                && arq.path().extension().is_some_and(|e| e == "png")
+                && std::fs::remove_file(arq.path()).is_ok()
+            {
+                apagadas += 1;
+            }
+        }
+        // Só sai se ficou vazia.
+        let _ = std::fs::remove_dir(pasta.path());
+    }
+    apagadas
 }
 
 /// O que a releitura do campo disse sobre o texto digitado.
@@ -2906,6 +2966,9 @@ mod tests {
         let regras = move || {
             let mut r = ControleComputador {
                 ligado,
+                // De fábrica não ficam; aqui os testes leem os arquivos.
+                guardar_imagens_dias: Some(7),
+                imagens_escolhidas: true,
                 ..Default::default()
             };
             r.apps_por_bot
@@ -3971,6 +4034,8 @@ mod tests {
         *m.no_campo.lock().unwrap() = Some(format!("antes. {frase}"));
         let v = digitar(frase).await.unwrap();
         assert_eq!(v["dados"]["rastro"]["relido"], "confere");
+        let t = v["texto"].as_str().unwrap();
+        assert!(!t.contains("mudou"), "333: {t}");
 
         *m.no_campo.lock().unwrap() =
             Some("O rrrrrrrrrrrrrrrrrrrrecebeu ......................".into());
@@ -3989,6 +4054,69 @@ mod tests {
             .unwrap();
         *m.no_campo.lock().unwrap() = Some("mais".into());
         digitar("mais").await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn de_fabrica_nao_guarda_imagem_nem_apaga_as_antigas() {
+        let (c, _, _, d) = montar_com(false, true, |r, _| {
+            let fabrica = ControleComputador::default();
+            r.guardar_imagens_dias = fabrica.guardar_imagens_dias;
+            r.imagens_escolhidas = fabrica.imagens_escolhidas;
+        });
+        let antiga = d.path().join("exec-velha").join("001-clicar.png");
+        std::fs::create_dir_all(antiga.parent().unwrap()).unwrap();
+        std::fs::write(&antiga, "x").unwrap();
+        let v = c
+            .atender(Some(&aut(&c)), pedido("digitar", json!({"texto": "oi"})))
+            .await
+            .unwrap();
+        assert!(
+            v["imagem_png"].is_string(),
+            "o modelo continua vendo a tela"
+        );
+        assert!(v["dados"]["rastro"]["print"].is_null());
+        c.apagar_imagens_antigas();
+        assert!(antiga.exists());
+    }
+
+    #[tokio::test]
+    async fn sete_dias_guarda_a_de_seis_e_apaga_a_de_oito() {
+        // `montar` escolhe 7 dias.
+        let (c, _, _, d) = montar(false, true);
+        let pasta = d.path().join("exec-velha");
+        std::fs::create_dir_all(&pasta).unwrap();
+        for dias in [6, 8] {
+            let arq = std::fs::File::create(pasta.join(format!("{dias}.png"))).unwrap();
+            let quando = std::time::SystemTime::now() - Duration::from_secs(dias * 24 * 60 * 60);
+            arq.set_modified(quando).unwrap();
+        }
+        c.apagar_imagens_antigas();
+        assert!(pasta.join("6.png").exists());
+        assert!(!pasta.join("8.png").exists());
+    }
+
+    #[tokio::test]
+    async fn imagens_de_tela_somem_no_prazo_e_o_diario_fica() {
+        let (c, _, _, d) = montar(false, true);
+        c.atender(Some(&aut(&c)), pedido("digitar", json!({"texto": "oi"})))
+            .await
+            .unwrap();
+        let arquivos = |fim: &str| {
+            std::fs::read_dir(d.path())
+                .unwrap()
+                .flatten()
+                .filter(|p| p.path().is_dir())
+                .flat_map(|p| std::fs::read_dir(p.path()).unwrap().flatten())
+                .filter(|a| a.path().to_string_lossy().ends_with(fim))
+                .count()
+        };
+        let antes = arquivos(".png");
+        assert!(antes > 0);
+        c.apagar_imagens_antigas();
+        assert_eq!(arquivos(".png"), antes, "ainda no prazo");
+        assert_eq!(apagar_pngs_mais_velhos(d.path(), Duration::ZERO), antes);
+        assert_eq!(arquivos(".png"), 0);
+        assert_eq!(arquivos("entradas.jsonl"), 1);
     }
 
     #[test]

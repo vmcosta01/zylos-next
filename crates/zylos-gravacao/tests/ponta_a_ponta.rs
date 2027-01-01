@@ -8,7 +8,7 @@ use std::process::Command;
 
 use zylos_gravacao::marcas;
 use zylos_gravacao::midia::Programas;
-use zylos_gravacao::processar::{processar, Pedido};
+use zylos_gravacao::processar::{processar, Ouvinte, Pedido};
 use zylos_gravacao::roteiro::Marca;
 
 const FALA: &str = r#"{"transcription":[
@@ -86,7 +86,10 @@ fn pasta_gravada_vira_roteiro_com_fala_cliques_e_fotos() {
         saida: &saida,
         titulo: "Salvar a planilha",
     };
-    let feito = processar(&pedido, &programas(pasta.path()), &|| false).unwrap();
+    let feito = processar(&pedido, &Ouvinte::Whisper(programas(pasta.path())), &|| {
+        false
+    })
+    .unwrap();
 
     assert_eq!((feito.passos, feito.fotos, feito.duvidosos), (2, 2, 0));
     let texto = std::fs::read_to_string(&feito.arquivo).unwrap();
@@ -104,7 +107,10 @@ fn pasta_gravada_vira_roteiro_com_fala_cliques_e_fotos() {
     }
 
     // Rodar de novo na mesma pasta não apaga o roteiro que a pessoa pode ter corrigido.
-    processar(&pedido, &programas(pasta.path()), &|| false).unwrap_err();
+    processar(&pedido, &Ouvinte::Whisper(programas(pasta.path())), &|| {
+        false
+    })
+    .unwrap_err();
 }
 
 #[test]
@@ -119,7 +125,10 @@ fn so_audio_vira_roteiro_sem_fotos() {
         saida: &pasta.path().join("saida"),
         titulo: "Só voz",
     };
-    let feito = processar(&pedido, &programas(pasta.path()), &|| false).unwrap();
+    let feito = processar(&pedido, &Ouvinte::Whisper(programas(pasta.path())), &|| {
+        false
+    })
+    .unwrap();
     assert_eq!((feito.passos, feito.fotos), (2, 0));
 }
 
@@ -138,5 +147,10 @@ fn video_mudo_nao_chama_o_whisper() {
         saida: &pasta.path().join("saida"),
         titulo: "Mudo",
     };
-    assert_eq!(processar(&pedido, &programas, &|| false).unwrap().passos, 0);
+    assert_eq!(
+        processar(&pedido, &Ouvinte::Whisper(programas), &|| false)
+            .unwrap()
+            .passos,
+        0
+    );
 }

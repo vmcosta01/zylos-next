@@ -19,6 +19,7 @@
 //! - [`captura`]: faz as mesmas perguntas ao servidor, guarda as 32 palavras mais prováveis de
 //!   cada passo e repete cada pergunta depois de outras conversas ([`conversa_limpa`], 81.3).
 //! - [`alarme`] e [`alarme_lote`]: comparam duas capturas palavra por palavra (81.2).
+//! - [`autos`]: autos inventados e longos, para conferir a memória da conversa comprimida (68.9).
 //! - [`rascunho`]: se o rascunho rápido piorou e se vale ligá-lo (81.5).
 //!
 //! Aprender sem se enganar (F84):
@@ -39,6 +40,7 @@ pub mod alarme_lote;
 pub mod aprendizado;
 mod arquivo;
 pub mod aula;
+pub mod autos;
 pub mod boletim;
 pub mod captura;
 pub mod conversa_limpa;
