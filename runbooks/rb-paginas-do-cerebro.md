@@ -162,4 +162,5 @@ Itens do plano cobertos aqui também: 89.13 (segundo modelo confere o sentido da
 ## Ver também
 
 - [Runbook: prova do segundo cérebro (F89.1)](rb-segundo-cerebro.md)
+- [Runbook: memória semântica e citações (F22)](rb-zylos-memoria-semantica.md)
 - [Runbook: juízes, portão de regressão, bateria, experimentos, medição de harness (zylos)](rb-zylos-avaliacao-juizes.md)

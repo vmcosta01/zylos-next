@@ -191,4 +191,3 @@ Os nomes exatos de cada verificação e a contagem total ficam em `report.result
 ## Ver também
 
 - [Runbook — zylos-browser (navegador real via CDP + WebMCP)](zylos-browser.md)
-- [Runbook — zylos-mobile (Mobile MCP Server)](zylos-mobile.md)

@@ -149,5 +149,5 @@ echo '{"jsonrpc":"2.0","method":"tools/list","id":1}' | cargo run -p zylos-mobil
 
 ## Ver também
 
-- [Runbook: Celular Android pareado com o zylos](rb-zylos-celular.md)
-- [Runbook: Conformidade WebMCP (`zylos-browser`)](webmcp-spec-compliance.md)
+- [Runbook: Celular Android pareado com o zylos](../../../runbooks/rb-zylos-celular.md)
+- [Runbook: Conformidade WebMCP (`zylos-browser`)](../../../runbooks/webmcp-spec-compliance.md)

@@ -386,5 +386,4 @@ começo, fim e motivo. A auditoria não guarda o que foi digitado.
 - [POT: acerto no celular](../playbooks/pot-celular-acerto.md)
 - [Runbook: Fase 3 — LIVE_COMM_SYSTEM (AG-UI Streaming + Event Bus + Mobile MCP)](fase3-live-comm.md)
 - [Runbook: sala de reunião própria, cifragem, visitantes (zylos)](rb-zylos-sala-reuniao.md)
-- [Runbook — zylos-mobile (Mobile MCP Server)](zylos-mobile.md)
 - [POP: trazer o zylos para um computador novo](../playbooks/pop-computador-novo.md)
