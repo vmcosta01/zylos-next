@@ -1403,6 +1403,6 @@ Arquivos que ainda não têm seção própria.
 - [84.7: teste curto de ensino do Qwen4](motor-local/treino-84-7.md) · `docs/motor-local/treino-84-7.md`
 - [Pós-incidentes](pos-incidentes/README.md) · `docs/pos-incidentes/README.md`
 - [Rodada do red-team — 2026-12-13 (F58.15)](redteam/rodada-2026-12-13.md) · `docs/redteam/rodada-2026-12-13.md`
+- [722.md](trackrecord.d/722.md) · `docs/trackrecord.d/722.md`
 - [Registros de trilha por PR](trackrecord.d/README.md) · `docs/trackrecord.d/README.md`
-- [project-thread-7szsp8.md](trackrecord.d/project-thread-7szsp8.md) · `docs/trackrecord.d/project-thread-7szsp8.md`
 - [ALMA.md](../integracoes/github-action/ALMA.md) · `integracoes/github-action/ALMA.md`
