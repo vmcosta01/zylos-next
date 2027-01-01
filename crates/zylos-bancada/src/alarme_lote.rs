@@ -1,10 +1,22 @@
-//! Alarme de piora numa captura inteira (81.2): cada pergunta passa pelo [`alarme`], e a
-//! velocidade e a memória se julgam no conjunto, porque a de uma pergunta só varia demais.
+//! Alarme de piora numa captura inteira (81.2). Uma pergunta só reprova por defeito claro: número
+//! inválido, repetição ou diferença enorme. O resto se julga no conjunto, porque no Qwen4 de
+//! verdade até ler a pergunta em blocos menores muda muito uma ou outra resposta.
 
 use serde::{Deserialize, Serialize};
 
 use crate::alarme::{self, Execucao, Limites, Relatorio, Veredito};
 use crate::captura::{Captura, Pergunta};
+
+/// Limites do conjunto, tirados do Qwen4-35B-A3B Q4_K_M com 20 perguntas. Mudanças que não pioram
+/// (blocos de leitura menores, memória da conversa em 8 bits) ficaram em até 0,007 de KL, 0,92 em
+/// comum e 2,7 de diferença; os pesos a 2 bits, em 0,038, 0,75 e 7,7.
+const KL_MEDIANA: f64 = 0.02;
+const COMUM_MEDIANA: f64 = 0.85;
+const DIFERENCA_MEDIANA: f64 = 5.0;
+/// Parte das perguntas que pode destoar muito: foram até 3 de 20 sem piora, 9 a 3 bits e 20 a 2.
+const DESTOANTES: f64 = 0.25;
+/// Com menos que isto, destoar ainda pode ser acaso.
+const MINIMO_DESTOANTES: usize = 3;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Item {
@@ -90,15 +102,72 @@ pub(crate) fn razao_de_velocidade(antes: &Pergunta, depois: &Pergunta) -> Result
     Ok(velocidade(depois)? / velocidade(antes)?)
 }
 
+/// Julga pela mediana, que uma ou outra pergunta destoante não move.
+fn conferir_conjunto(
+    itens: &[Item],
+    lim: &Limites,
+    motivos: &mut Vec<String>,
+    avisos: &mut Vec<String>,
+) {
+    let mediana = |valor: fn(&Relatorio) -> f64| {
+        let valores: Vec<f64> = itens.iter().map(|i| valor(&i.relatorio)).collect();
+        crate::estatistica::mediana(&valores).unwrap_or(0.0)
+    };
+    let medidas = [
+        ("KL média", mediana(|r| r.kl_media), KL_MEDIANA),
+        (
+            "palavras fora do comum",
+            1.0 - mediana(|r| r.comum),
+            1.0 - COMUM_MEDIANA,
+        ),
+        (
+            "maior diferença",
+            mediana(|r| f64::from(r.logit_max)),
+            DIFERENCA_MEDIANA,
+        ),
+    ];
+    for (nome, valor, limite) in medidas {
+        let texto = format!("conjunto: {nome} {valor:.3}, limite {limite:.3}");
+        if valor > limite {
+            motivos.push(texto);
+        } else if valor > limite / 2.0 {
+            avisos.push(texto);
+        }
+    }
+    // a mediana não vê uma piora forte em menos da metade das perguntas
+    let destoantes = itens
+        .iter()
+        .map(|i| &i.relatorio)
+        .filter(|r| {
+            r.separou_em.is_some_and(|s| s < lim.separa_antes_de)
+                || r.kl_media > lim.kl_media
+                || r.comum < lim.comum_min
+        })
+        .count();
+    if destoantes >= MINIMO_DESTOANTES && destoantes as f64 > DESTOANTES * itens.len() as f64 {
+        motivos.push(format!(
+            "conjunto: {destoantes} de {} perguntas destoaram muito",
+            itens.len()
+        ));
+    }
+}
+
 pub fn conferir(antes: &Captura, depois: &Captura, lim: &Limites) -> Result<Laudo, String> {
     let pares = antes.pares(depois)?;
+    let por_pergunta = Limites {
+        kl_inicio: f64::INFINITY,
+        kl_media: f64::INFINITY,
+        comum_min: 0.0,
+        separa_antes_de: 0,
+        ..lim.clone()
+    };
     let mut itens: Vec<Item> = Vec::with_capacity(pares.len());
     let mut motivos: Vec<String> = Vec::new();
     let mut avisos: Vec<String> = Vec::new();
     let mut razoes: Vec<f64> = Vec::with_capacity(pares.len());
     for (a, d) in &pares {
         razoes.push(razao_de_velocidade(a, d)?);
-        let relatorio = alarme::comparar(&execucao_de(a), &execucao_de(d), lim);
+        let relatorio = alarme::comparar(&execucao_de(a), &execucao_de(d), &por_pergunta);
         let (lista, achados) = match &relatorio.veredito {
             Veredito::Passou => (&mut avisos, &[][..]),
             Veredito::Aviso(achados) => (&mut avisos, &achados[..]),
@@ -115,6 +184,7 @@ pub fn conferir(antes: &Captura, depois: &Captura, lim: &Limites) -> Result<Laud
             relatorio,
         });
     }
+    conferir_conjunto(&itens, lim, &mut motivos, &mut avisos);
     let queda_velocidade =
         1.0 - crate::estatistica::mediana(&razoes).ok_or("velocidade não medida")?;
     let memoria_extra_bytes = match (antes.memoria_bytes, depois.memoria_bytes) {
@@ -246,19 +316,93 @@ mod tests {
         assert_eq!(laudo.sobras.len(), 1);
     }
 
-    #[test]
-    fn palavra_trocada_no_passo_3_reprova_citando_tarefa() {
-        let antes = captura("antes", cinco(), Some(1024 * 1024));
+    fn trocadas_no_passo_3(quantas: usize) -> Laudo {
+        let antes = captura("antes", cinco(), None);
         let mut perguntas = cinco();
-        perguntas[2].passos[3].escolhido = 99;
-        let depois = captura("depois", perguntas, Some(1024 * 1024));
+        for p in &mut perguntas[..quantas] {
+            p.passos[3].escolhido = 99;
+        }
+        conferir(
+            &antes,
+            &captura("depois", perguntas, None),
+            &Limites::default(),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn uma_palavra_trocada_cedo_so_avisa_citando_a_tarefa() {
+        match trocadas_no_passo_3(1).veredito {
+            Veredito::Aviso(avisos) => assert!(avisos.join("\n").contains("tarefa-0")),
+            outro => panic!("esperava Aviso, veio {outro:?}"),
+        }
+    }
+
+    #[test]
+    fn muitas_separadas_cedo_reprovam() {
+        assert!(trocadas_no_passo_3(2).aprovado());
+        assert!(!trocadas_no_passo_3(3).aprovado());
+    }
+
+    /// Achata a lista de palavras prováveis das primeiras `quantas` perguntas.
+    fn achatadas(quantas: usize, fator: f32) -> Laudo {
+        let antes = captura("antes", cinco(), None);
+        let mut perguntas = cinco();
+        for passo in perguntas[..quantas].iter_mut().flat_map(|p| &mut p.passos) {
+            for (_, l) in &mut passo.top {
+                *l *= fator;
+            }
+        }
+        conferir(
+            &antes,
+            &captura("depois", perguntas, None),
+            &Limites::default(),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn piora_no_conjunto_reprova_e_numa_pergunta_nao() {
+        assert!(achatadas(2, 0.3).aprovado());
+        assert!(!achatadas(3, 0.3).aprovado());
+        let laudo = achatadas(5, 0.3);
+        match laudo.veredito {
+            Veredito::Reprovado(motivos) => {
+                assert!(
+                    motivos.iter().any(|m| m.contains("KL média")),
+                    "{motivos:?}"
+                )
+            }
+            outro => panic!("esperava Reprovado, veio {outro:?}"),
+        }
+    }
+
+    #[test]
+    fn piora_forte_em_menos_da_metade_reprova() {
+        let sete = |fator: f32| {
+            let mut perguntas: Vec<_> = (0..7)
+                .map(|i| pergunta(&format!("tarefa-{i}"), &[100.0]))
+                .collect();
+            for passo in perguntas[..3].iter_mut().flat_map(|p| &mut p.passos) {
+                passo.top.iter_mut().for_each(|(_, l)| *l *= fator);
+            }
+            captura("sete", perguntas, None)
+        };
+        let laudo = conferir(&sete(1.0), &sete(0.3), &Limites::default()).unwrap();
+        match laudo.veredito {
+            Veredito::Reprovado(m) => assert_eq!(m, ["conjunto: 3 de 7 perguntas destoaram muito"]),
+            outro => panic!("esperava Reprovado, veio {outro:?}"),
+        }
+    }
+
+    #[test]
+    fn numero_invalido_numa_pergunta_reprova() {
+        let antes = captura("antes", cinco(), None);
+        let mut perguntas = cinco();
+        perguntas[4].passos[0].top[0].1 = f32::NAN;
+        let depois = captura("depois", perguntas, None);
         let laudo = conferir(&antes, &depois, &Limites::default()).unwrap();
         assert!(!laudo.aprovado());
-        let texto = match &laudo.veredito {
-            Veredito::Reprovado(m) => m.join("\n"),
-            _ => String::new(),
-        };
-        assert!(texto.contains("tarefa-2"));
     }
 
     #[test]
