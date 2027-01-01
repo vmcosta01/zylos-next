@@ -18,7 +18,6 @@ Motor de verificação estruturada para agentes Zylos. Implementa GoalContracts 
 ## Features Implementadas
 
 - **GoalContract**: validação schema/preconditions/dry-run, parsing de DESIGN.md (`[CMD]`/`[FILE]`/`[API]`), templates Handlebars (code_review/deploy), versionamento com digest SHA-256, rollback
-- **RSI Protocol**: state machine 7 fases (Hypothesis→Log), phase gates estritos, blinded evaluation com lift pós-Analyze, pre-registration HITL enforcement, StatisticalGuardrail (Bonferroni/Holm), meta-analysis DerSimonian-Laird stub
 - **Ground**: enum Crido/Observado/Confirmado com promote/demote explícito, ordering, serde
 - **Guardrail**: detecção sub-ms de false-success (empty_output, placeholder_heavy, error_in_success, truncated_json), check_as_proof integration
 - **Proof Engine**: Evidence chain com ground levels, compose (min-ground), refute, verify, weakest_evidence_ground
@@ -36,16 +35,6 @@ impl GoalContract {
     pub fn from_design_md(md: &str) -> Result<Self>;
     pub fn to_design_md(&self) -> String;
     pub fn from_template(tmpl: &str, ctx: &Value) -> Result<Self>;
-}
-
-// RSI
-pub struct Experiment { ... }
-impl Experiment {
-    pub fn new(hypothesis, design_version, dataset_hash, code_commit, env) -> Self;
-    pub fn advance_phase(&mut self) -> Result<RsiPhase>;
-    pub fn pass_gate(&mut self);
-    pub fn decide(&mut self) -> Result<DecisionOutcome>;
-    pub fn lift_blind(&mut self) -> Result<&str>;
 }
 
 // Proof

@@ -169,7 +169,7 @@ Atualizar este índice sempre que: um novo playbook for criado, um post-mortem r
 
 | Domínio | Prioridade | Justificativa |
 |---------|-----------|---------------|
-| Planejamento de capacidade | Média | Limites existem (`ZYLOS_COTA_SIMULTANEAS`, `ZYLOS_COTA_SANDBOXES`, `ZYLOS_HOST_MEMORY_LIMIT_MB`) mas não há playbook estratégico para ajustá-los |
+| Planejamento de capacidade | Média | Limites existem (`ZYLOS_COTA_SIMULTANEAS`, `ZYLOS_COTA_SANDBOXES`) mas não há playbook estratégico para ajustá-los |
 | Incidente de segurança específico | Alta | Subconjunto de incident-response; falta protocolo dedicado a breach |
 | Troca de dependência crítica | Baixa | O assimilador reduz dependência de fora, mas falta plano B para crates críticos |
 

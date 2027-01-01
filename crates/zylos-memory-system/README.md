@@ -11,7 +11,7 @@ Sistema de memória estruturada para agentes Zylos, inspirado no Memanto/LICOES.
 | 1.1.3 | 4-Scope Isolation (Global/Team/Agent/Task) | ✅ Implementado |
 | 1.2.1 | MemoryAgent (Memanto-inspired) | ✅ Implementado |
 | 1.2.2 | BriefAwareRerank (PaperRadar) | Arquivado: a reordenação vive em `zylos-rag` |
-| 1.2.3 | TypedSemanticMemory (OKF) | ✅ Implementado — wrapper typed com routing automático |
+| 1.2.3 | TypedSemanticMemory (OKF) | Arquivado: o tipo da memória vive em `MemoryKind` |
 | 1.3.1 | ContradictionDetection | ✅ Implementado |
 | 1.3.2 | LICOES ProceduralMemory (MemoryKind/ProvenanceTriple/CompressionPipeline/WriteGate/SessionGoals) | ✅ Implementado |
 | 1.3.3 | MigrationAdapter Hermes→Zylos | ✅ Implementado |
@@ -22,10 +22,9 @@ Sistema de memória estruturada para agentes Zylos, inspirado no Memanto/LICOES.
 - **VectorStore**: trait async com insert/search/delete/count/get; InMemoryVectorStore brute-force cosine
 - **ContextGraph**: petgraph DiGraph + rusqlite WAL, A* shortest_path, checkpoint
 - **MemoryScope**: Global, Team, Agent, Task com isolamento por owner_id
-- **TypedSemanticMemory**: wrapper OKF-inspired com routing automático por tipo (Working/Episodic/Semantic/Procedural/Meta), provenance tracking, factory pattern
 - **MemoryAgent**: consolidation cycle, decay, conflict detection via CancellationToken
 - **ContradictionDetector**: direct/implicit/temporal detection, political_weight resolution
-- **MemoryKind**: Working/Episodic/Semantic/Procedural/Meta com route_backend()
+- **MemoryKind**: Working/Episodic/Semantic/Procedural/Meta
 - **CompressionPipeline**: extract_facts → link_entities → score_decay → schedule_gc (pure stages)
 - **WriteGate**: disposition-based validation (Approved/Rejected/PendingReview)
 - **MigrationAdapter**: JSON/JSONL Hermes import com integrity validation
@@ -44,21 +43,6 @@ impl ContextGraph {
     pub fn open(path) -> Result<Self>;
     pub fn in_memory() -> Self;
     pub fn add_node/add_edge/remove_node/get_node/query/get_neighbors/shortest_path/stats/checkpoint;
-}
-
-// Typed semantic memory (OKF-inspired)
-pub enum SemanticType { Working, Episodic, Semantic, Procedural, Meta }
-pub struct TypedSemanticMemory { ... }
-impl TypedSemanticMemory {
-    pub fn new(semantic_type: SemanticType) -> Self;
-    pub fn with_vector_store(self, store: Arc<dyn VectorStore>) -> Self;
-    pub fn with_context_graph(self, graph: Arc<ContextGraph>) -> Self;
-    pub async fn store(&self, content, scope, owner_id, tags) -> Result<ContextNode, TypedMemoryError>;
-    pub async fn query(&self, query, scope, limit) -> Result<Vec<ContextNode>, TypedMemoryError>;
-}
-pub struct TypedMemoryFactory { ... }
-impl TypedMemoryFactory {
-    pub fn working/episodic/semantic/procedural/meta(&self) -> TypedSemanticMemory;
 }
 
 // Memory agent

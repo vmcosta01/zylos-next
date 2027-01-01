@@ -136,7 +136,7 @@ Aqui o executor é o próprio agente zylos, seguindo o passo a passo. A dona só
 - `crates/zylos-live-comm/src/triage.rs` — motor de triagem.
 - `arquivo/modulos/zylos-live-comm/equivalence_approval.rs` — hash de equivalência e escalação.
 - `arquivo/modulos/zylos-live-comm/task_durability.rs` — tarefas duráveis.
-- `crates/zylos-live-comm/src/outcome.rs` — classificação de resultado.
+- `arquivo/modulos/zylos-live-comm/outcome.rs` — classificação de resultado, fora da compilação.
 - `crates/zylos-approval/src/store.rs` — store de aprovações e grupos equivalentes.
 - **Dashboards:** não existe Grafana nem monitoração externa. A visão é o cockpit web local (`apps/zylos-cockpit`) e as rotas `/sentinel/metrics`, `/sentinel/stats` e `/eventos/painel`.
 - **Versão e revisão:** playbook versão 1.0.0. Última revisão em 2026-12-15. Próxima revisão obrigatória: 2027-01-15, ou imediatamente após qualquer incidente `Critical`.

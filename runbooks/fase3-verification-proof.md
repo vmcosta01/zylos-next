@@ -2,7 +2,7 @@
 
 **Sistema:** VERIFICATION_PROOF — Fase 3
 **Crate:** `zylos-verification`
-**Módulos:** `ground`, `proof_engine`, `judge`, `panel`, `finding_validator`, `tot_reasoning`, `screenshot_verification`
+**Módulos:** `ground`, `proof_engine`, `judge`, `panel`
 **Última Atualização:** 31 de outubro de 2026
 **Status Operacional:** ✅ Crate funcional, auditoria dupla pendente
 
@@ -133,27 +133,12 @@ if deliberation.refutada {
 }
 ```
 
-#### P3.3: Validar Finding-Validator com Oráculos Isolados
-```rust
-use zylos_verification::finding_validator::FindingValidator;
-
-let validator = FindingValidator::new();
-validator.register_finding("achado-1", oracle_1)?;
-validator.register_finding("achado-2", oracle_2)?;
-
-// Validação cruzada detecta inconsistências
-let cross_check = validator.cross_validate()?;
-if !cross_check.consistente {
-    eprintln!("Inconsistência: {:?}", cross_check.conflitos);
-}
-```
-
-#### P3.4: Benchmark e Otimização
+#### P3.3: Benchmark e Otimização
 ```bash
 cargo bench -p zylos-verification
 cargo flamegraph --bin zylos-verification-bench --output flame.svg
 ```
-**Critério Pleno:** Proof <1ms, Panel <5s, ToT overhead <50%. Hot paths identificados no flamegraph são otimizados.
+**Critério Pleno:** Proof <1ms, Panel <5s. Hot paths identificados no flamegraph são otimizados.
 
 ### Checklist de Validação
 - [ ] `cargo test -p zylos-verification --lib` passa todos os testes

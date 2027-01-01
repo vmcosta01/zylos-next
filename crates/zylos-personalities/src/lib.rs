@@ -14,8 +14,6 @@
 #![forbid(unsafe_code)]
 
 pub mod roles;
-/// Módulo routine_catalog — Catálogo indexado de rotinas por employee role (T8.5.2).
-pub mod routine_catalog;
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};

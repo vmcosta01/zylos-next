@@ -10,12 +10,10 @@ O que existe hoje no código (módulos de `crates/zylos-verification/src/`):
 - `proof.rs` — `Proof` (uma afirmação verificável), `Evidence` (uma peça de evidência com fonte, nível de ground, data e dados brutos opcionais), `ProofStatus` (`Valid`, `Refuted`, `Pending`), composição e refutação de provas.
 - `guardrail.rs` — detector de falso-sucesso em menos de 1 milissegundo, sem chamar modelo: saída vazia, texto de marcador ("TODO", "FIXME"), JSON truncado ou erro fingindo sucesso, ele rejeita.
 - `judge.rs` — painel adversarial (`AdversarialPanel`): vários juízes dão veredictos e o painel consolida em um resultado único.
-- `finding_validator.rs` — validação cruzada de descobertas com 3 ou mais oráculos independentes (ferramenta, humano, modelo, estatística, cruzamento) e ciclo de vida da descoberta.
 - `goal_contract.rs` — contratos de meta com critérios de aceitação tipados (comando que precisa sair com código esperado, padrão de saída, arquivo que precisa existir), validação em três fases e versão com digest SHA-256.
-- `rsi.rs` — protocolo de experimento reproduzível com fases travadas em ordem (hipótese → design → build → medir → analisar → decidir → registrar).
-- `screenshot_verification.rs` — verificação de capturas de tela: magic bytes, integridade, dHash, comparação de pixels e detecção de texto marcador.
-- `tot_reasoning.rs` — busca de raciocínio em árvore (ToT), que pode ser desligada por flag sem custo.
 - `ground_adapter.rs` — conversão entre o `Ground` de 3 níveis e níveis superiores, sempre rebaixando em vez de exagerar certeza.
+
+Quatro módulos que nenhum programa chamava (`finding_validator`, `rsi`, `screenshot_verification` e `tot_reasoning`) saíram da compilação em 2027-01-01 e estão em `arquivo/modulos/zylos-verification/`.
 
 **O que não existe ainda:** o crate `zylos-proof` do documento antigo (ground de 5 níveis Assumed→Proven, cápsulas de evidência com honesty scoring e SANTA de 3 juízes) não está na lista de crates do repositório — não existe. Os benchmarks de `crates/zylos-verification/benches/verification.rs` são um marcador de lugar (não medem nada ainda). Não há rota HTTP no gateway para provas — o sistema é usado dentro do próprio código Rust. Não há arquivo `.runbook.yaml` publicado para esta fase — não existe ainda.
 
@@ -31,12 +29,11 @@ Este runbook é escrito para UMA pessoa que não programa e para o próprio agen
 4. **Composição de provas pega o mínimo.** `Proof::compose` faz a prova combinada herdar o MENOR ground das duas — o elo mais fraco manda.
 5. **Refutação explícita.** `Proof::refute` registra contraprova; `ProofStatus::Refuted` é estado permanente na struct até nova verificação.
 6. **Painel adversarial com veto opcional.** Em `PanelConfig`, se `veto_on_refute` for verdadeiro e qualquer juiz recusar, o consenso cai para `Crido`; caso contrário, precisa de `min_agreement` veredictos válidos para chegar a `Confirmado`.
-7. **ToT com flag de bypass.** `tot_enabled()` é uma leitura atômica; desligada, o custo é zero.
 
 ### O que foi descartado
 
 - "5 níveis de ground com Assumed→Proven" — não existe no código; o máximo é `Confirmado`.
-- "SANTA com 3 juízes e cápsulas de evidência com trust level" — não existe; o equivalente real é o `AdversarialPanel` e o `CrossValidationEngine` de `finding_validator.rs`.
+- "SANTA com 3 juízes e cápsulas de evidência com trust level" — não existe; o equivalente real é o `AdversarialPanel`.
 - "Honesty scoring de overclaiming" — não existe.
 - "Rotas do gateway para verificação" — não existe ainda.
 
@@ -74,7 +71,6 @@ Não há outras variáveis específicas deste crate nos fatos.
 | `ProofStatus::Refuted` | Contraprova registrada | Investigar a contraprova antes de reusar a afirmação |
 | Guardrail rejeita saída boa | Configuração muito agressiva (`GuardrailConfig`) | Ajustar limiares e registrar a exceção |
 | Consenso do painel é `Crido` | Menos juízes válidos que `min_agreement`, ou veto disparado | Adicionar veredictos independentes |
-| `LifecycleError` no finding | Transição de estado inválida | Seguir a ordem Draft → PendingValidation → Validado/Contestado/Refutado → Archived |
 
 ## Nível Júnior
 
@@ -95,7 +91,7 @@ Cuidados:
 
 ## Referências Cruzadas
 
-- Código: `crates/zylos-verification/src/lib.rs` (exports e módulos), `ground.rs`, `proof.rs`, `guardrail.rs`, `judge.rs`, `finding_validator.rs`, `goal_contract.rs`, `rsi.rs`, `screenshot_verification.rs`, `tot_reasoning.rs`, `ground_adapter.rs`.
+- Código: `crates/zylos-verification/src/lib.rs` (exports e módulos), `ground.rs`, `proof.rs`, `guardrail.rs`, `judge.rs`, `goal_contract.rs`, `ground_adapter.rs`.
 - Benchmark (marcador de lugar): `crates/zylos-verification/benches/verification.rs`.
 - Provas formais de regras de decisão em outro crate: `crates/zylos-provado` (inteiros e bool, especificações conferidas pelo job noturno).
 - Ledger de evidências com assinatura: `crates/zylos-evidence-ledger` (log append-only, raiz de Merkle, Ed25519) — complemento persistente deste sistema.

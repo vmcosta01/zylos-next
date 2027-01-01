@@ -16,7 +16,6 @@ axum = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tower = { workspace = true }
-tower-http = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
 uuid = { workspace = true }
@@ -29,11 +28,9 @@ rand = { workspace = true }
 hex = "0.4"
 jiff = { version = "0.2", default-features = false, features = ["std", "tzdb-bundle-always"] }
 rusqlite = { version = "0.43", features = ["bundled", "fallible_uint"] }
-tokio-util = "0.7"
 
 [dev-dependencies]
 criterion = { workspace = true }
-tokio-test = "0.4"
 
 [[bench]]
 name = "event_bus"

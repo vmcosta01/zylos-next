@@ -77,10 +77,6 @@ let stats = registry.stats().await?;
 | ContentCreator | Criação de conteúdo |
 | SecurityAuditor | Auditoria de segurança |
 
-### RoutineCatalog (T8.5.2)
-
-Catálogo indexado de rotinas por role com validação na carga e operações CRUD.
-
 ## Gaps
 
 - Tags stored as JSON string in SQLite column; substring matching (`LIKE %tag%`) can produce false positives on partial matches.

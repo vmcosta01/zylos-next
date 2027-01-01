@@ -45,10 +45,6 @@ task durability, outcome tracking, triage, equivalence approval, sentinel monito
 - ApprovalRequest/ApprovalResponse events
 - Timeout configurável
 
-### Outcome Tracking (`outcome.rs` — 472 linhas)
-- Structured outcome recording
-- Success/failure/partial classification
-
 ### Triage (`triage.rs` — 867 linhas)
 - Automated task routing
 - Priority classification
@@ -61,7 +57,6 @@ task durability, outcome tracking, triage, equivalence approval, sentinel monito
 - **Routes** (`routes.rs` — 135 linhas): Axum route definitions
 - **WebSocket** (`ws.rs` — 117 linhas): WS upgrade handler
 - **Cockpit** (`cockpit.rs` — 59 linhas): Dashboard API stubs
-- **Cache** (`cache.rs` — 347 linhas): Multi-layer caching (LRU + TTL)
 - **Skills API** (`skills_api.rs` — 320 linhas): Skill registry endpoints
 
 ## API Pública (resumo por módulo)
@@ -71,7 +66,6 @@ task durability, outcome tracking, triage, equivalence approval, sentinel monito
 | event_bus.rs | 21 | EventBus pub/sub core |
 | event_types.rs | 15 | AG-UI event type definitions |
 | approval.rs | 18 | HITL approval workflow |
-| outcome.rs | 29 | Outcome classification |
 | triage.rs | 37 | Task routing/priority |
 | security.rs | 12 | CSRF/CSP/input validation |
 

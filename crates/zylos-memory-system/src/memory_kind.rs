@@ -1,8 +1,5 @@
-//! Memory kind classification, provenance tracking, backend routing,
+//! Memory kind classification, provenance tracking,
 //! compression pipeline, and evidence capsules for the WriteGate.
-//!
-//! Each [`MemoryKind`] maps to a specific storage backend via [`route_backend`],
-//! enforcing compile-time separation of concerns across the memory system.
 
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -12,8 +9,7 @@ use std::str::FromStr;
 // MemoryKind
 // ---------------------------------------------------------------------------
 
-/// Classification of a memory entry that determines its storage backend
-/// and lifecycle semantics.
+/// Classification of a memory entry that determines its lifecycle semantics.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum MemoryKind {
@@ -53,49 +49,6 @@ impl FromStr for MemoryKind {
             "meta" => Ok(Self::Meta),
             other => Err(format!("Invalid MemoryKind: {}", other)),
         }
-    }
-}
-
-// ---------------------------------------------------------------------------
-// BackendTarget
-// ---------------------------------------------------------------------------
-
-/// Storage backend selected by [`route_backend`] for a given [`MemoryKind`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum BackendTarget {
-    /// In-process context window (no persistence)
-    ContextWindow,
-    /// SQLite-backed context graph
-    SqliteContextGraph,
-    /// Vector similarity store
-    VectorStore,
-    /// SKILL.md files on the filesystem
-    SkillFiles,
-    /// Structured reasoning bank
-    ReasoningBank,
-}
-
-impl fmt::Display for BackendTarget {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::ContextWindow => write!(f, "context_window"),
-            Self::SqliteContextGraph => write!(f, "sqlite_context_graph"),
-            Self::VectorStore => write!(f, "vector_store"),
-            Self::SkillFiles => write!(f, "skill_files"),
-            Self::ReasoningBank => write!(f, "reasoning_bank"),
-        }
-    }
-}
-
-/// Pure function: maps a [`MemoryKind`] to its designated [`BackendTarget`].
-pub fn route_backend(kind: MemoryKind) -> BackendTarget {
-    match kind {
-        MemoryKind::Working => BackendTarget::ContextWindow,
-        MemoryKind::Episodic => BackendTarget::SqliteContextGraph,
-        MemoryKind::Semantic => BackendTarget::VectorStore,
-        MemoryKind::Procedural => BackendTarget::SkillFiles,
-        MemoryKind::Meta => BackendTarget::ReasoningBank,
     }
 }
 
@@ -416,30 +369,6 @@ mod tests {
         assert_eq!(json, "\"episodic\"");
         let back: MemoryKind = serde_json::from_str(&json).unwrap();
         assert_eq!(back, k);
-    }
-
-    #[test]
-    fn route_backend_mapping() {
-        assert_eq!(
-            route_backend(MemoryKind::Working),
-            BackendTarget::ContextWindow
-        );
-        assert_eq!(
-            route_backend(MemoryKind::Episodic),
-            BackendTarget::SqliteContextGraph
-        );
-        assert_eq!(
-            route_backend(MemoryKind::Semantic),
-            BackendTarget::VectorStore
-        );
-        assert_eq!(
-            route_backend(MemoryKind::Procedural),
-            BackendTarget::SkillFiles
-        );
-        assert_eq!(
-            route_backend(MemoryKind::Meta),
-            BackendTarget::ReasoningBank
-        );
     }
 
     #[test]

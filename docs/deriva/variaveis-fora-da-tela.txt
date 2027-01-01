@@ -154,7 +154,6 @@ ZYLOS_GUARDAR_IMAGENS_DIAS limite, tempo ou quantidade
 ZYLOS_HERDR_BIN programa que o zylos chama
 ZYLOS_HERMES_TOKEN segredo ou chave de outro recurso
 ZYLOS_HIBERNAR_OCIOSO_S limite, tempo ou quantidade
-ZYLOS_HOST_MEMORY_LIMIT_MB limite, tempo ou quantidade
 ZYLOS_HTTP_DUBLE só em teste ou medição
 ZYLOS_IMAGEM_BYTES_MAX limite, tempo ou quantidade
 ZYLOS_IMAGEM_LADO_MAX limite, tempo ou quantidade

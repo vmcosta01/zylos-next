@@ -74,11 +74,13 @@ impl VectorDocument {
         }
     }
 
+    // peça solta: monta documentos nos testes e na medição de desempenho.
     pub fn with_content(mut self, content: impl Into<String>) -> Self {
         self.content = Some(content.into());
         self
     }
 
+    // peça solta: monta documentos nos testes e na medição de desempenho.
     pub fn with_metadata(mut self, metadata: serde_json::Value) -> Self {
         self.metadata = Some(metadata);
         self

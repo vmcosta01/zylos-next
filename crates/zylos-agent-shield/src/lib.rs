@@ -14,7 +14,6 @@
 #![forbid(unsafe_code)]
 
 pub mod capability_token;
-pub mod host_allocator;
 pub mod network_egress;
 
 use chrono::{DateTime, Utc};

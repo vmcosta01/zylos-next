@@ -14,7 +14,6 @@ O MEMORY_SYSTEM (`zylos-memory-system`) implementa armazenamento persistente de 
 - `write_gate` — WriteGate preventivo com EvidenceCapsule
 - `session_goal` — SessionGoal orientado a critérios
 - `migration` — MigrationAdapter para integridade
-- `document_spaces` — Espaços de documentos isolados
 
 **Critério de Saída:** Benchmark Memanto + LongMemEval + MARBLE passa; grafos 100k nós <1GB RAM; traversal 5 hops <50ms.
 
@@ -43,7 +42,7 @@ cargo bench -p zylos-memory-system
 
 ### Decisões Arquiteturais
 
-1. **MemoryKind Enum (Koog-inspired)**: `Working | Episodic | Semantic | Procedural | Meta` — cada tipo tem estratégia de roteamento diferenciada. Working vai para context window, Episodic para SQLite, Semantic para vector store, Procedural para SKILL.md files, Meta para reasoning bank. O enum está em `memory_kind.rs` junto com `BackendTarget`, `route_backend()`, `ProvenanceTriple`, `CompressionPipeline`, `ExtractedFact`, `EntityLink`, `DecayScore`, `GcAction`, `GcDisposition`, `EvidenceCapsule`, `EvidenceDisposition`.
+1. **MemoryKind Enum (Koog-inspired)**: `Working | Episodic | Semantic | Procedural | Meta` — cada memória guarda o seu tipo. O enum está em `memory_kind.rs` junto com `ProvenanceTriple`, `CompressionPipeline`, `ExtractedFact`, `EntityLink`, `DecayScore`, `GcAction`, `GcDisposition`, `EvidenceCapsule`, `EvidenceDisposition`.
 
 2. **Provenance Triple (Meldwork-inspired)**: Toda memória carrega `{scope: Session|User|Agent|Global, origin: tool_call_id|human_input|inference, completeness: partial|verified|contradicted}`. Metadata obrigatória em todo insert. Definida como `ProvenanceTriple` com `ProvenanceScope` e `ProvenanceOrigin` enums.
 
@@ -58,7 +57,7 @@ cargo bench -p zylos-memory-system
 ### Extension Points
 
 - **Novos VectorStore backends**: Implemente `trait VectorStore` (object-safe) para qualquer backend. Adicione feature flag. Exemplos existentes: `QdrantVectorStore`, `LanceDBVectorStore`.
-- **Novos MemoryKind variants**: Adicione ao enum em `memory_kind.rs`, implemente `route_backend()` para o novo tipo.
+- **Novos MemoryKind variants**: Adicione ao enum em `memory_kind.rs`.
 - **Custom ContradictionDetector**: Estenda `ContradictionType` enum para novos tipos de contradição.
 - **Migration adapters**: Implemente `MigrationAdapter` trait para migração entre formatos.
 

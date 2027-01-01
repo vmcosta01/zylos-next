@@ -130,7 +130,7 @@ cargo build --release
 ## 8. Componentes
 - `arquivo/modulos/zylos-personalities/guardrails.rs` — `GuardrailRule`, `GuardrailAction`, `GuardrailEnforcer`
 - `crates/zylos-personalities/src/roles.rs` — os 8 `EmployeeRole` que as regras podem mirar
-- `crates/zylos-personalities/src/routine_catalog.rs` — catálogo de rotinas referenciadas pelos padrões das regras
+- `arquivo/modulos/zylos-personalities/routine_catalog.rs` — catálogo de rotinas referenciadas pelos padrões das regras
 - `crates/zylos-personalities/src/lib.rs` — carrega o módulo `guardrails`
 
 ## 9. Runbook equivalente
