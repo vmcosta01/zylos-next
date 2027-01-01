@@ -673,7 +673,7 @@ fn motivo_da_vigencia(
         }
         Parte::Texto { citado, .. } => fora_da_vigencia(citado, artigo, fatos),
         Parte::SemVigor(_) => revogado_depois(artigo, fatos),
-        Parte::NaoExiste(_) | Parte::NaoLida => None,
+        Parte::NaoExiste(_) | Parte::EmOutroLugar { .. } | Parte::NaoLida => None,
     })
 }
 
@@ -714,6 +714,12 @@ fn veredito_da_parte(c: &Citacao, id: &str, parte: &Parte, acervo: &Acervo) -> O
             return Some(fora(format!(
                 "o art. {numero} existe em {id}, mas não deu para ter certeza da parte citada \
                  (\"{citado}\"); conferir na fonte"
+            )));
+        }
+        Parte::EmOutroLugar { citada, onde } => {
+            return Some(fora(format!(
+                "o art. {numero} de {id} não tem {citada} no caput, mas tem {onde}; conferir se é \
+                 essa a parte citada"
             )));
         }
         Parte::SemVigor(parte) if parte == "texto" => {

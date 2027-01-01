@@ -118,6 +118,25 @@ pub fn portas(tipo: &str) -> Vec<Option<&'static str>> {
     }
 }
 
+/// Largura do desenho em unidades dele (a do `viewBox`).
+const TELA_L: f64 = 1200.0;
+
+/// Quantas unidades do desenho valem um pixel da tela, para o bloco seguir o mouse.
+fn escala_do_desenho(largura_px: f64) -> f64 {
+    if largura_px > 0.0 {
+        TELA_L / largura_px
+    } else {
+        1.0
+    }
+}
+
+fn largura_na_tela() -> f64 {
+    web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.query_selector(".fluxo-tela").ok().flatten())
+        .map_or(0.0, |el| el.get_bounding_client_rect().width())
+}
+
 /// Onde fica a porta de saída `i` de `n` de um bloco.
 pub fn ponto_saida(p: Pos, i: usize, n: usize) -> (f64, f64) {
     let passo = ALTURA / (n as f64 + 1.0);
@@ -347,6 +366,17 @@ pub fn aplicar_evento(estados: &mut HashMap<String, String>, v: &Value) -> bool 
     }
 }
 
+/// O que dizer à pessoa quando a execução termina: (aviso, erro).
+fn fim_da_execucao(eid: &str, v: &Value) -> (String, Option<String>) {
+    let aviso = match v["situacao"].as_str() {
+        Some("ok") => crate::tf!("Execução terminada ({eid}).", "Run finished ({eid})."),
+        Some("falhou") => crate::tf!("A execução falhou ({eid}).", "The run failed ({eid})."),
+        Some("cancelado") => crate::tf!("Execução cancelada ({eid}).", "Run cancelled ({eid})."),
+        _ => crate::tf!("A execução parou ({eid}).", "The run stopped ({eid})."),
+    };
+    (aviso, v["erro"].as_str().map(str::to_string))
+}
+
 fn txt(v: &Value) -> String {
     v.as_str().unwrap_or_default().to_string()
 }
@@ -357,12 +387,13 @@ mod navegador {
     use wasm_bindgen::prelude::*;
     use wasm_bindgen::JsCast;
 
-    /// Escuta os eventos da execução e pinta os blocos; no fim chama `terminou`.
+    /// Escuta os eventos da execução e pinta os blocos; no fim chama `terminou`
+    /// com o evento que encerrou.
     pub fn acompanhar(
         fluxo: &str,
         eid: &str,
         estados: RwSignal<HashMap<String, String>>,
-        terminou: impl Fn() + 'static,
+        terminou: impl Fn(&Value) + 'static,
     ) -> Result<(), String> {
         let base = crate::gateway_config::gateway_base().ok_or("gateway não configurado")?;
         let url = crate::auth::authed_url(&crate::gateway_config::join_url(
@@ -387,7 +418,7 @@ mod navegador {
             estados.update(|m| fim = aplicar_evento(m, &v));
             if fim {
                 es2.close();
-                terminou();
+                terminou(&v);
             }
         }) as Box<dyn FnMut(web_sys::MessageEvent)>);
         for nome in ["estado", "inicio", "no", "fim"] {
@@ -406,7 +437,7 @@ fn acompanhar(
     _fluxo: &str,
     _eid: &str,
     _estados: RwSignal<HashMap<String, String>>,
-    _terminou: impl Fn() + 'static,
+    _terminou: impl Fn(&Value) + 'static,
 ) -> Result<(), String> {
     Err("só no navegador".into())
 }
@@ -606,11 +637,21 @@ pub fn PainelFluxos() -> impl IntoView {
                 Ok(v) => {
                     let eid = txt(&v["execucao_id"]);
                     exec_atual.set(Some(eid.clone()));
-                    aviso.set(Some(crate::tf!("Executando ({eid})…", "Running ({eid})…")));
-                    let id2 = id.clone();
-                    if let Err(e) =
-                        acompanhar(&id, &eid, estados, move || carregar_extras(id2.clone()))
-                    {
+                    let executando = crate::tf!("Executando ({eid})…", "Running ({eid})…");
+                    aviso.set(Some(executando.clone()));
+                    let (id2, eid2) = (id.clone(), eid.clone());
+                    let terminou = move |v: &Value| {
+                        // Se a pessoa já abriu outra coisa, o aviso dela fica.
+                        if aviso.get_untracked().as_ref() == Some(&executando) {
+                            let (texto, erro) = fim_da_execucao(&eid2, v);
+                            aviso.set(Some(texto));
+                            if erro.is_some() {
+                                falha.set(erro);
+                            }
+                        }
+                        carregar_extras(id2.clone());
+                    };
+                    if let Err(e) = acompanhar(&id, &eid, estados, terminou) {
                         falha.set(Some(e));
                     }
                 }
@@ -757,7 +798,11 @@ pub fn PainelFluxos() -> impl IntoView {
     let soltar = move || arrastando.set(None);
     let mover = move |ev: web_sys::MouseEvent| {
         if let Some((id, (x0, y0), p)) = arrastando.get_untracked() {
-            let (dx, dy) = (ev.client_x() as f64 - x0, ev.client_y() as f64 - y0);
+            let e = escala_do_desenho(largura_na_tela());
+            let (dx, dy) = (
+                (ev.client_x() as f64 - x0) * e,
+                (ev.client_y() as f64 - y0) * e,
+            );
             rascunho.update(|r| r.mover(&id, p.x + dx, p.y + dy));
         }
     };
@@ -1037,12 +1082,15 @@ pub fn PainelFluxos() -> impl IntoView {
                         }
                     }).collect_view()}
                 </div>
+                // Em tela estreita o desenho rola de lado, em vez de encolher até sumir.
+                <div class="fluxo-rolagem">
                 <svg class="fluxo-tela" viewBox="0 0 1200 640" role="img" aria-label={crate::t!("Desenho do fluxo", "Flow drawing")}
                     on:mousemove=mover on:mouseup=move |_| soltar() on:mouseleave=move |_| soltar()
                     on:mousedown=move |_| { selecionado.set(None); aresta_sel.set(None); ligando.set(None); }>
                     {ligacoes}
                     {blocos}
                 </svg>
+                </div>
                 <div class="timeline-row">
                     <textarea class="input mono" rows="2" aria-label={crate::t!("Entradas da execução (JSON)", "Run inputs (JSON)")}
                         prop:value=move || entradas.get() on:input=move |ev| entradas.set(event_target_value(&ev)) />
@@ -1121,6 +1169,29 @@ mod tests {
         assert_eq!(r2.resto.get("agenda"), Some(&json!("0 8 * * *")));
         assert!(r2.resto.get("versao").is_none());
         assert!(r2.resto.get("resumo").is_none());
+    }
+
+    #[test]
+    fn fim_da_execucao_troca_o_executando() {
+        let (aviso, erro) = fim_da_execucao("e1", &json!({"tipo": "fim", "situacao": "ok"}));
+        assert!(
+            aviso.contains("e1") && aviso.contains("terminada"),
+            "{aviso}"
+        );
+        assert_eq!(erro, None);
+        let (aviso, erro) = fim_da_execucao(
+            "e1",
+            &json!({"tipo": "fim", "situacao": "falhou", "erro": "o bot não existe"}),
+        );
+        assert!(aviso.contains("falhou"), "{aviso}");
+        assert_eq!(erro.as_deref(), Some("o bot não existe"));
+    }
+
+    #[test]
+    fn bloco_segue_o_mouse_em_qualquer_largura() {
+        assert_eq!(escala_do_desenho(1200.0), 1.0);
+        assert_eq!(escala_do_desenho(600.0), 2.0);
+        assert_eq!(escala_do_desenho(0.0), 1.0, "sem medida, um para um");
     }
 
     #[test]
