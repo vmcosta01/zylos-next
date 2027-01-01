@@ -55,7 +55,7 @@ Depois, **antes de reabrir**, edite `<dados>/desktop.json` e ponha `"ligado": fa
 
 ### Passo 4: Preservar evidência (5–10 min)
 Copie, sem editar, para uma pasta de incidente:
-- `<dados>/computador/<id da execução>/` — um print por ação;
+- `<dados>/computador/<id da execução>/` — um print por ação, se a pessoa escolheu guardar nas Preferências (de fábrica não fica nenhum);
 - `<dados>/logs/desktop-<data>.log` e `gateway-<data>.log` (UTC);
 - o zip de Preferências → Ajuda → "Gerar diagnóstico";
 - a exportação do livro de evidências da execução ([`pop-evidencias-verificacao-independente.md`](./pop-evidencias-verificacao-independente.md)) [VERIFICAR: com o gateway embutido a exportação exige o token do processo; alternativa é copiar `~/.zylos/evidencias.db` com o app fechado].

@@ -20,7 +20,7 @@ use tauri_plugin_opener::OpenerExt;
 use zylos_gravacao::capturar::{self, Ordem};
 use zylos_gravacao::guia::Guia;
 use zylos_gravacao::midia::{self, Programas};
-use zylos_gravacao::processar::{processar, Pedido};
+use zylos_gravacao::processar::{processar, Ouvinte, Pedido};
 use zylos_gravacao::tarja::{self, Area, Conferencia};
 use zylos_gravacao::Erro;
 
@@ -475,7 +475,7 @@ pub async fn gravacao_montar(
                 titulo: &titulo,
             };
             let programas = Programas::do_ambiente(None).map_err(texto_do_erro)?;
-            processar(&pedido, &programas, parar).map_err(texto_do_erro)?;
+            processar(&pedido, &Ouvinte::Whisper(programas), parar).map_err(texto_do_erro)?;
         }
         match tarja::conferir(&midia::achar_tesseract(), pasta, &nomes, parar) {
             Ok(feito) => Ok(Montado {

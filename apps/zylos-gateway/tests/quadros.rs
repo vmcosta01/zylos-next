@@ -2,6 +2,14 @@
 //! quadro a quadro. Uma ferramenta de teste devolve uma imagem por chamada; o modelo falso a
 //! chama 4 vezes por volta, em 5 voltas. A API lista os 20 quadros em ordem, cada um com o passo
 //! e o instante, as métricas dos passos no mesmo eixo, e serve cada imagem.
+//!
+//! De fábrica as imagens não ficam depois da tarefa (defeito 334); este binário liga a opção
+//! de guardar por 7 dias, que é o caso em que o visor tem o que mostrar.
+
+#![allow(
+    unsafe_code,
+    reason = "set_var no processo deste binário, que tem um teste só"
+)]
 
 use std::time::Duration;
 
@@ -118,6 +126,8 @@ async fn json_de(app: &Router, metodo: Method, uri: &str, corpo: Option<Value>) 
 
 #[tokio::test]
 async fn execucao_com_20_capturas_e_navegavel_quadro_a_quadro() {
+    // SAFETY: binário com um teste só; nenhuma outra thread lê o ambiente neste ponto.
+    unsafe { std::env::set_var("ZYLOS_GUARDAR_IMAGENS_DIAS", "7") };
     let modelo = subir_modelo().await;
     let d = tempfile::tempdir().unwrap();
     std::fs::write(

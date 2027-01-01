@@ -25,6 +25,7 @@ use base64::Engine;
 use sha2::{Digest, Sha256};
 use tower::ServiceExt;
 use tower_http::services::ServeDir;
+use zylos_live_comm::security::{permissoes_para, PERMISSOES_PADRAO, PERMISSOES_PAGINA};
 
 const META_VAZIO: &str = r#"name="zylos-gateway-url" content="""#;
 const META_MESMA_ORIGEM: &str = r#"name="zylos-gateway-url" content="mesma-origem""#;
@@ -112,13 +113,20 @@ impl Cockpit {
         h.insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));
     }
 
-    fn pagina(&self) -> Response {
+    fn pagina(&self, caminho: &str) -> Response {
         let mut r = (
             [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
             self.index.clone(),
         )
             .into_response();
         self.cabecalhos(&mut r, "no-cache");
+        // O ditado do chat pede o microfone; a sala já tem a sua regra, com a câmera.
+        if permissoes_para(caminho) == PERMISSOES_PADRAO {
+            r.headers_mut().insert(
+                header::HeaderName::from_static("permissions-policy"),
+                HeaderValue::from_static(PERMISSOES_PAGINA),
+            );
+        }
         r
     }
 }
@@ -142,7 +150,7 @@ async fn servir(State(c): State<Arc<Cockpit>>, req: Request) -> Response {
         return StatusCode::METHOD_NOT_ALLOWED.into_response();
     }
     if caminho == "/" || caminho == "/index.html" {
-        return c.pagina();
+        return c.pagina(&caminho);
     }
     let r = ServeDir::new(&c.pasta)
         .append_index_html_on_directories(false)
@@ -155,7 +163,7 @@ async fn servir(State(c): State<Arc<Cockpit>>, req: Request) -> Response {
             r
         }
         // Não é arquivo: rota do cockpit (do lado do navegador).
-        _ => c.pagina(),
+        _ => c.pagina(&caminho),
     }
 }
 
@@ -247,6 +255,14 @@ mod testes {
         );
         assert_eq!(h["cache-control"], "no-cache");
         assert_eq!(h["x-frame-options"], "DENY");
+        assert_eq!(h["permissions-policy"], PERMISSOES_PAGINA);
+        let (_, h, _) = pedir("/sala/abc").await;
+        assert_eq!(
+            h["permissions-policy"],
+            zylos_live_comm::security::PERMISSOES_SALA
+        );
+        let (_, h, _) = pedir("/api/v1/existe").await;
+        assert_eq!(h["permissions-policy"], PERMISSOES_PADRAO);
         // Rota do cockpit (do navegador) devolve a página.
         let (st, _, corpo) = pedir("/aprovacoes/123").await;
         assert_eq!(st, StatusCode::OK);

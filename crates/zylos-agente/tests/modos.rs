@@ -13,6 +13,7 @@ use zylos_pensar::conversa::{
     ChamadaFerramenta, DefinicaoFerramenta, Mensagem, MotivoParada, Parte, RespostaConversa,
 };
 use zylos_pensar::linguas::ErroProvedor;
+use zylos_pensar::supervisao::PassoGrave;
 
 /// Cérebro de roteiro: devolve as respostas em ordem e guarda o sistema que recebeu.
 #[derive(Default)]
@@ -537,5 +538,125 @@ async fn modo_plano_com_especificacoes_pede_mudanca_revisavel() {
             "{modo:?} em {}",
             pasta.display()
         );
+    }
+}
+
+/// Sem supervisão, com estes passos graves já liberados pela pessoa.
+fn sem_supervisao(liberados: &[PassoGrave]) -> PedidoExecucao {
+    let mut p = pedido(ModoPermissao::SemSupervisao);
+    p.aprovacao.liberados = liberados.to_vec();
+    p
+}
+
+#[tokio::test]
+async fn sem_supervisao_grava_sozinho_e_para_no_passo_grave() {
+    let (r, feitas) = registro();
+    let c = roteiro(vec![
+        chamadas(&[("1", "arquivos.escrever", json!({"caminho": "a.md"}))]),
+        chamadas(&[("2", "email.enviar", json!({"caminho": "x"}))]),
+    ]);
+    // Pasta de verdade: cada escrita local entra em `sempre`, e mesmo assim não pergunta.
+    let mut p = sem_supervisao(&[]);
+    p.aprovacao.sempre = vec!["arquivos.escrever".into()];
+    p.aprovacao.sempre_pasta_real = vec!["arquivos.escrever".into()];
+    let e = Agente::novo(c, r)
+        .executar(p, CancellationToken::new())
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::AguardandoAprovacao);
+    assert_eq!(e.pendentes[0].nome, "email.enviar");
+    assert_eq!(*feitas.lock().unwrap(), ["arquivos.escrever \"a.md\""]);
+}
+
+#[tokio::test]
+async fn sem_supervisao_so_solta_o_passo_liberado() {
+    for (liberado, roda) in [(PassoGrave::Enviar, true), (PassoGrave::Apagar, false)] {
+        let (r, feitas) = registro();
+        let c = roteiro(vec![
+            chamadas(&[("1", "email.enviar", json!({"caminho": "x"}))]),
+            texto("pronto"),
+        ]);
+        let e = Agente::novo(c, r)
+            .executar(sem_supervisao(&[liberado]), CancellationToken::new())
+            .await;
+        assert_eq!(e.estado == EstadoExecucao::Concluida, roda, "{liberado}");
+        assert_eq!(feitas.lock().unwrap().len(), usize::from(roda));
+    }
+}
+
+#[tokio::test]
+async fn sem_supervisao_regra_da_pessoa_ainda_vale() {
+    let regra = || vec!["email.enviar".to_string()];
+    for negar in [true, false] {
+        let (r, feitas) = registro();
+        let c = roteiro(vec![
+            chamadas(&[("1", "email.enviar", json!({"caminho": "x"}))]),
+            texto("pronto"),
+        ]);
+        let mut p = sem_supervisao(&PassoGrave::TODOS);
+        if negar {
+            p.aprovacao.negar = regra();
+        } else {
+            p.aprovacao.sempre = regra();
+        }
+        let e = Agente::novo(c, r)
+            .executar(p, CancellationToken::new())
+            .await;
+        assert!(feitas.lock().unwrap().is_empty());
+        let esperado = if negar {
+            EstadoExecucao::Concluida
+        } else {
+            EstadoExecucao::AguardandoAprovacao
+        };
+        assert_eq!(e.estado, esperado);
+    }
+}
+
+#[tokio::test]
+async fn sem_supervisao_a_pergunta_volta_para_o_bot_decidir() {
+    let (r, _) = registro();
+    let c = roteiro(vec![
+        chamadas(&[(
+            "1",
+            "humano.perguntar",
+            json!({"pergunta": "Azul ou verde?"}),
+        )]),
+        texto("Escolhi azul."),
+    ]);
+    let e = Agente::novo(c, r)
+        .executar(sem_supervisao(&[]), CancellationToken::new())
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    assert!(resultado(&e, "1").0.contains("escolha você"));
+}
+
+#[tokio::test]
+async fn sem_supervisao_codigo_depois_de_gravar_pede_o_sim() {
+    for (liberados, estado) in [
+        (&[][..], EstadoExecucao::AguardandoAprovacao),
+        (&[PassoGrave::SemConferir][..], EstadoExecucao::Concluida),
+    ] {
+        let (mut r, feitas) = registro();
+        r.registrar(Anotar {
+            perfil: Perfil::novo(
+                "terminal.executar",
+                "teste",
+                json!({"type":"object","properties":{"comando":{"type":"string"}}}),
+                Efeito::EscritaExterna,
+            )
+            .que_roda_codigo(),
+            feitas: feitas.clone(),
+        })
+        .unwrap();
+        let rodar = |id| chamadas(&[(id, "terminal.executar", json!({"comando": "cargo build"}))]);
+        let c = roteiro(vec![
+            rodar("1"),
+            chamadas(&[("2", "arquivos.escrever", json!({"caminho": "build.rs"}))]),
+            rodar("3"),
+            texto("pronto"),
+        ]);
+        let e = Agente::novo(c, r)
+            .executar(sem_supervisao(liberados), CancellationToken::new())
+            .await;
+        assert_eq!(e.estado, estado);
     }
 }

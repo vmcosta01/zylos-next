@@ -13,6 +13,7 @@ Use quando um gancho ou uma política precisa valer para todas as chamadas, e n�
 | Trabalho normal no espaço de trabalho | Use o modo aceitar_edicoes | Grava no espaço de trabalho sem perguntar; o que mexe fora da máquina ou não tem volta pede aprovação |
 | Trabalho normal, mas com revisor automático ligado | Use o modo automatico | Igual a aceitar_edicoes, pensado para o revisor resolver pedidos de risco baixo e médio |
 | Cada mudança precisa da pessoa | Use o modo manual | Pergunta antes de qualquer mudança, inclusive gravar arquivo |
+| O bot deve trabalhar até o fim sem perguntar | Desligue a supervisão em Preferências > Supervisão humana, no geral ou só naquele bot | Os passos graves ainda pedem o sim, até a pessoa liberar cada um |
 | Testes automáticos e CI | Use o modo sem_perguntar | Nunca para esperando aprovação |
 | Uma tarefa grande, sem resumo aprovado | Comece no modo plano | O resumo é apresentado antes de qualquer código |
 | Uma execução já parada esperando aprovação | Troque o modo dela com `zylos-cli bot modo <EXECUCAO> <MODO>` | Só o dono ou um admin pode afrouxar o modo |

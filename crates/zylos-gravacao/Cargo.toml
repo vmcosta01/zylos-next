@@ -16,6 +16,7 @@ tempfile = { workspace = true }
 thiserror = { workspace = true }
 unicode-normalization = "0.1"
 zylos-egress = { workspace = true }
+zylos-fala = { workspace = true }
 zylos-word = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]

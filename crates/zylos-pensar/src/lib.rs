@@ -37,6 +37,7 @@ pub mod ritmo;
 pub mod rodizio;
 pub mod sigilo;
 pub mod sse;
+pub mod supervisao;
 pub mod texto;
 
 /// O cliente HTTP que [`perguntar`] recebe, para quem chama sem depender do reqwest direto.

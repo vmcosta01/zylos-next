@@ -3,11 +3,15 @@
 //! Implements the Permissions-Policy of the meeting room and input sanitization
 //! per OWASP ASVS 4.0 Level 2 requirements for zylos-live-comm.
 
-/// Rota da sala de reunião (F49.1): a única onde o navegador pode pedir câmera e microfone.
+/// Rota da sala de reunião (F49.1): a única onde o navegador pode pedir a câmera.
 pub const ROTA_SALA: &str = "/sala";
 
 /// Permissions-Policy padrão: câmera, microfone, localização e pagamento negados.
 pub const PERMISSOES_PADRAO: &str = "camera=(), microphone=(), geolocation=(), payment=()";
+
+/// Permissions-Policy da página do cockpit (F97.4): o microfone só da própria origem, para o
+/// ditado; a câmera continua negada. As respostas da API ficam com [`PERMISSOES_PADRAO`].
+pub const PERMISSOES_PAGINA: &str = "camera=(), microphone=(self), geolocation=(), payment=()";
 
 /// Permissions-Policy da sala: câmera, microfone e captura de tela só da própria origem.
 pub const PERMISSOES_SALA: &str =

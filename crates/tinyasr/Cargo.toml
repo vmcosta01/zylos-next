@@ -1,0 +1,21 @@
+[package]
+name = "tinyasr"
+version = "0.1.0"
+edition = "2024"
+rust-version.workspace = true
+license = "Apache-2.0"
+publish = false
+description = "Fala para texto no processador: cópia do tinyasr (github.com/dkaraush/tinyasr, commit c2e03f2) com a certeza de cada palavra."
+repository = "https://github.com/dkaraush/tinyasr"
+
+[features]
+default = ["std"]
+std = []
+
+# Código de terceiros, mantido igual ao original para poder ser atualizado: fica fora dos lints
+# do workspace. O que mudou está em LEIA-ME.md.
+[lints.rust]
+warnings = "allow"
+
+[lints.clippy]
+all = { level = "allow", priority = -1 }

@@ -16,7 +16,10 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use serde_json::Value;
-use zylos_agente::{Cerebro, CerebroProvedor};
+use tokio_util::sync::CancellationToken;
+use zylos_agente::{
+    Agente, Cerebro, CerebroProvedor, Decisao, ErroAgente, EstadoExecucao, Execucao,
+};
 use zylos_pensar::conversa::{
     ChamadaFerramenta, DefinicaoFerramenta, Mensagem, MotivoParada, Parte, RespostaConversa,
 };
@@ -158,22 +161,61 @@ pub fn modelo_real() -> bool {
     std::env::var("ZYLOS_BOT").is_ok_and(|n| !n.trim().is_empty())
 }
 
-/// Preço pessimista, em USD por milhão de tokens, para o teto de custo com modelo real.
-/// `ZYLOS_TESTE_PRECO_ENTRADA` e `ZYLOS_TESTE_PRECO_SAIDA` trocam os padrões (15 e 75):
-/// sem saber o preço do modelo, o teto vale como se ele fosse caro.
-struct PrecoPessimista {
+/// USD por milhão de tokens.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Preco {
     entrada: f64,
+    cache_lido: f64,
     saida: f64,
 }
 
-impl zylos_agente::Precificador for PrecoPessimista {
+/// Sem saber o preço do modelo, o teto vale como se ele fosse caro.
+const PESSIMISTA: Preco = Preco {
+    entrada: 15.0,
+    cache_lido: 1.5,
+    saida: 75.0,
+};
+
+/// O preço de tabela dos modelos do noturno (31/12/2026, páginas da Anthropic e da OpenAI), pelo
+/// nome com ponto ou com hífen. Cobrar todos a 15 e 75 parava no teto execuções que custaram um
+/// quarto disso (defeito 335).
+fn preco_de(modelo: &str) -> Preco {
+    let nome = modelo.rsplit('/').next().unwrap_or(modelo);
+    let nome = nome.split('[').next().unwrap_or(nome).replace('.', "-");
+    let (entrada, cache_lido, saida) = match nome.as_str() {
+        "claude-opus-5-5" | "claude-opus-5-6" => (4.0, 0.2, 20.0),
+        "claude-sonnet-5-5" | "claude-sonnet-5-6" => (2.0, 0.1, 10.0),
+        "claude-fable-5-2" => (8.0, 0.2, 40.0),
+        "gpt-6-astra" => (10.0, 1.0, 50.0),
+        _ => return PESSIMISTA,
+    };
+    Preco {
+        entrada,
+        cache_lido,
+        saida,
+    }
+}
+
+/// Preço para o teto de custo com modelo real: o de tabela, ou o pessimista para modelo que a
+/// tabela não conhece. `ZYLOS_TESTE_PRECO_ENTRADA` e `ZYLOS_TESTE_PRECO_SAIDA` trocam os dois.
+struct PrecoDeTabela;
+
+impl zylos_agente::Precificador for PrecoDeTabela {
     fn custo_usd(
         &self,
         _: &str,
-        _: &str,
+        modelo: &str,
         uso: &zylos_pensar::conversa::UsoConversa,
     ) -> Option<f64> {
-        Some((uso.entrada as f64 * self.entrada + uso.saida as f64 * self.saida) / 1_000_000.0)
+        let p = preco_de(modelo);
+        let entrada = numero("ZYLOS_TESTE_PRECO_ENTRADA", p.entrada);
+        let saida = numero("ZYLOS_TESTE_PRECO_SAIDA", p.saida);
+        // Escrever no cache custa 25% a mais que a entrada comum.
+        let total = uso.entrada as f64 * entrada
+            + uso.cache_escrito as f64 * entrada * 1.25
+            + uso.cache_lido as f64 * p.cache_lido
+            + uso.saida as f64 * saida;
+        Some(total / 1_000_000.0)
     }
 }
 
@@ -184,7 +226,7 @@ fn numero(nome: &str, padrao: f64) -> f64 {
         .unwrap_or(padrao)
 }
 
-/// O agente do exemplo: com o roteiro, ou com o modelo real e um preço pessimista para o teto.
+/// O agente do exemplo: com o roteiro, ou com o modelo real e o preço dele para o teto.
 pub fn agente(
     roteiro: Arc<CerebroRoteiro>,
     registro: zylos_ferramentas::Registro,
@@ -199,10 +241,7 @@ pub fn agente_com(
 ) -> zylos_agente::Agente {
     let a = zylos_agente::Agente::novo(cerebro, registro);
     if modelo_real() {
-        a.com_precificador(Arc::new(PrecoPessimista {
-            entrada: numero("ZYLOS_TESTE_PRECO_ENTRADA", 15.0),
-            saida: numero("ZYLOS_TESTE_PRECO_SAIDA", 75.0),
-        }))
+        a.com_precificador(Arc::new(PrecoDeTabela))
     } else {
         a
     }
@@ -219,6 +258,38 @@ pub fn limites() -> zylos_agente::Limites {
         l.max_custo_usd = Some(numero("ZYLOS_TETO_CUSTO_USD", 0.10));
     }
     l
+}
+
+/// Quantas vezes [`aprovar_ate_o_fim`] diz sim com um modelo de verdade.
+const APROVACOES: usize = 3;
+
+/// A pessoa aprova o que a execução parada pede e ela continua. O modelo de verdade pode pedir a
+/// ferramenta de novo (conferir a conta, por exemplo), e cada pedido precisa de um sim: mostra
+/// cada um e para no terceiro sim. O roteiro pede uma vez só, então ali um sim tem de bastar.
+pub async fn aprovar_ate_o_fim(
+    agente: &Agente,
+    e: &mut Execucao,
+    quem: &str,
+) -> Result<(), ErroAgente> {
+    let vezes = if modelo_real() { APROVACOES } else { 1 };
+    for _ in 0..vezes {
+        for c in &e.pendentes {
+            println!("pedido de aprovação: {} {}", c.nome, c.argumentos);
+        }
+        let sim = Decisao {
+            aprovar: true,
+            motivo: Some("conferido".into()),
+            quem: Some(quem.into()),
+            resposta: None,
+            valor_usd: None,
+            pedido: None,
+        };
+        agente.retomar(e, sim, CancellationToken::new()).await?;
+        if e.estado != EstadoExecucao::AguardandoAprovacao {
+            break;
+        }
+    }
+    Ok(())
 }
 
 /// F39.8: com `ZYLOS_NOTURNO_EXECUCOES=<pasta>`, grava a execução em JSON para o portão do
@@ -251,5 +322,34 @@ pub fn gravar_para_portao(e: &zylos_agente::Execucao) {
     });
     if let Err(err) = r {
         eprintln!("aviso: não gravei a execução para o portão do noturno: {err}");
+    }
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+    use zylos_agente::Precificador;
+    use zylos_pensar::conversa::UsoConversa;
+
+    #[test]
+    fn preco_e_o_do_modelo_e_o_desconhecido_vale_caro() {
+        assert_eq!(preco_de("claude-fable-5.2"), preco_de("claude-fable-5-2"));
+        assert_eq!(
+            preco_de("anthropic/claude-opus-5-6[1m]"),
+            preco_de("claude-opus-5-6")
+        );
+        assert_eq!(preco_de("modelo-novo"), PESSIMISTA);
+
+        // Uma rodada do `21_busca_entre_saidas` que parou no teto de 0,60 como se fosse cara.
+        let uso = UsoConversa {
+            entrada: 48_000,
+            saida: 900,
+            cache_lido: 6_000,
+            ..Default::default()
+        };
+        let custo = |m: &str| PrecoDeTabela.custo_usd("p", m, &uso).unwrap();
+        assert!(custo("modelo-novo") > 0.60);
+        assert!((custo("claude-opus-5-6") - 0.2112).abs() < 1e-9);
+        assert!(custo("gpt-6-astra") < 0.60);
     }
 }

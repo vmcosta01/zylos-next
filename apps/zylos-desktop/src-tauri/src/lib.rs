@@ -129,6 +129,15 @@ pub fn ambiente_do_gateway(cfg: &ConfigDesktop) -> Vec<(String, String)> {
             vars.push(("ZYLOS_COMPUTADOR_TOKEN".to_string(), token.clone()));
         }
     }
+    // Sem escolha da pessoa, vai o padrão do gateway: não guarda as novas nem apaga as antigas.
+    if cfg.controle_computador.imagens_escolhidas {
+        vars.push((
+            "ZYLOS_GUARDAR_IMAGENS_DIAS".to_string(),
+            cfg.controle_computador
+                .guardar_imagens_dias
+                .map_or_else(|| "sempre".to_string(), |d| d.to_string()),
+        ));
+    }
     if cfg.celular {
         vars.push(("ZYLOS_CELULAR".to_string(), "1".to_string()));
         if cfg.celular_fora {
@@ -422,6 +431,7 @@ pub fn run() {
                 Err(e) => tracing::warn!("controle do computador indisponível: {e}"),
             }
             controle.vigiar_pessoa();
+            controle.apagar_imagens_de_tempos_em_tempos();
             {
                 // F67.11: uma captura de teste (permissão de gravação de tela) para o doutor.
                 let c = controle.clone();
@@ -673,6 +683,22 @@ mod tests {
         };
         assert!(tem("ZYLOS_BOTS_DIR", pastas::pasta_bots().unwrap()));
         assert!(tem("ZYLOS_PROVEDORES", pastas::provedores().unwrap()));
+    }
+
+    #[test]
+    fn prazo_das_imagens_chega_ao_gateway() {
+        let prazo = |dias, escolhidas| {
+            let mut cfg = ConfigDesktop::default();
+            cfg.controle_computador.guardar_imagens_dias = dias;
+            cfg.controle_computador.imagens_escolhidas = escolhidas;
+            ambiente_do_gateway(&cfg)
+                .into_iter()
+                .find(|(k, _)| k == "ZYLOS_GUARDAR_IMAGENS_DIAS")
+                .map(|(_, v)| v)
+        };
+        assert_eq!(prazo(Some(7), true).as_deref(), Some("7"));
+        assert_eq!(prazo(None, true).as_deref(), Some("sempre"));
+        assert_eq!(prazo(Some(0), false), None);
     }
 
     #[test]

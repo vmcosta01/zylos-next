@@ -35,6 +35,13 @@ pub struct ControleComputador {
     pub computador_inteiro: Vec<String>,
     /// Bot → pastas do computador que ele pode usar (88.5).
     pub pastas_por_bot: BTreeMap<String, Vec<PastaDoPc>>,
+    /// Dias que as imagens de tela dos bots ficam no disco, no app e no gateway: depois somem
+    /// sozinhas. 0 = nenhuma fica depois da tarefa (de fábrica, escolha do Victor em
+    /// 30/12); `None` = nunca apagar.
+    pub guardar_imagens_dias: Option<u32>,
+    /// A pessoa já escolheu o prazo nas Preferências? Até lá, as imagens de antes ficam:
+    /// apagar não tem volta.
+    pub imagens_escolhidas: bool,
 }
 
 /// Bloqueados de fábrica: senhas e bancos mais comuns no Brasil e fora.
@@ -190,6 +197,8 @@ impl Default for ControleComputador {
             prazo_min: 30,
             computador_inteiro: Vec::new(),
             pastas_por_bot: BTreeMap::new(),
+            guardar_imagens_dias: Some(0),
+            imagens_escolhidas: false,
         }
     }
 }
@@ -982,6 +991,16 @@ mod tests {
         assert_eq!(ControleComputador::default().prazo_min, 30);
         let lido: ControleComputador = serde_json::from_str("{}").unwrap();
         assert_eq!(lido.prazo_min, 30);
+    }
+
+    #[test]
+    fn imagens_nao_ficam_de_fabrica_e_as_antigas_esperam_a_escolha() {
+        let lido: ControleComputador = serde_json::from_str("{}").unwrap();
+        assert_eq!(lido.guardar_imagens_dias, Some(0));
+        assert!(!lido.imagens_escolhidas);
+        let nunca: ControleComputador =
+            serde_json::from_str(r#"{"guardar_imagens_dias":null}"#).unwrap();
+        assert_eq!(nunca.guardar_imagens_dias, None);
     }
 
     fn com_inteiro(apps: &[&str]) -> ControleComputador {

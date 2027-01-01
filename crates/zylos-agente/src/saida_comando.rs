@@ -82,7 +82,7 @@ pub fn encurtar(
         inteiro.lines().count(),
         inteiro.chars().count(),
         ccr::marcador(&chave),
-        ccr::comando_recuperar(&chave),
+        ccr::comando_recuperar(&chave, &inteiro),
     );
     Some(chave)
 }

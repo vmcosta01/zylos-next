@@ -2824,3 +2824,14 @@ Em 2026-12-27 o Victor incluiu quatro itens tirados da releitura de 82 repositó
 **Ordem.** 95.1, 95.2, 95.4 e, por último, 95.3, que depende da medida da 95.1.
 
 **Fora da fase.** Tela de bloqueio e pedido de administrador do Windows (pediriam um serviço com poder total sobre o PC), iPhone, som, controle de jogo e telas virtuais.
+
+## F97. O zylos entende a fala na própria máquina (aprovada pelo Victor em 2026-12-30, 4 itens)
+
+O reconhecedor é o TinyASR (Apache-2.0, em Rust), copiado em `crates/tinyasr`. Roda no processador, sem placa de vídeo e sem internet. Na nuvem, com 4 núcleos, 8 minutos de áudio levaram 8 segundos, contra 165 do whisper small, com o mesmo tanto de palavras erradas em português (6,1% e 5,9% em frase lida; 20,8% e 22,9% em conversa). O whisper large-v3-turbo erra menos e continua na versão final das audiências.
+
+| # | Tarefa | Prioridade | Dias |
+|---|---|---|---|
+| 97.1 | **Motor de fala.** O modelo (34 MB) é baixado uma vez e conferido. Cada trecho sai com tempo e certeza, e o de pouca certeza leva `«?revisar»`. Valor em reais é escrito no formato certo e sai sempre marcado, porque o modelo também erra o número. Aceite: no PC do Victor, 10 minutos de áudio em até 1 minuto; valor em dinheiro nunca aparece sem a marca. | P1 | 2 |
+| 97.2 | **Rascunho rápido** em `zylos audiencia` e no roteiro da gravação de tela. O arquivo diz que é rascunho e que a versão final é a do whisper. Aceite: áudio real de audiência, com o rascunho comparado à versão do whisper. | P1 | 1 |
+| 97.3 | **Sala de reunião sem serviço de fora.** Sem `ZYLOS_TRANSCRICAO_URL`, a fala é transcrita no próprio PC. O serviço de fora só entra se a pessoa configurar. Aceite: reunião de teste em português, com a fala na tela em até 2 s. | P1 | 1 |
+| 97.4 | **Ditado no chat, no computador e no celular.** O texto aparece enquanto a pessoa fala, e o som vai só até o PC dela. Sem o modelo, fica o ditado do navegador. A página do zylos passa a poder pedir o microfone fora da sala, por escolha do Victor em 2026-12-30 (muda a 49.1); a câmera não. Aceite: ditar pelo PC e pelo celular, com o primeiro texto em até 1,5 s. | P1 | 3 |

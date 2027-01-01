@@ -249,7 +249,7 @@ Itens 🟡 com código pronto, mas ainda sem prova em uso real: 55.6, 61.9, 61.1
 
 ### Como usar (passo a passo simples)
 
-1. Instale o ffmpeg e o whisper.cpp e aponte o modelo de voz em `ZYLOS_WHISPER_MODELO`.
+1. Instale o ffmpeg e o whisper.cpp e aponte o modelo de voz em `ZYLOS_WHISPER_MODELO`. Para um rascunho sem o whisper, rode `zylos-cli fala baixar` uma vez e use `ensinar roteiro --rascunho`.
 2. Feche o que for particular: tudo o que aparecer na tela entra no vídeo.
 3. Rode `zylos-cli ensinar gravar minha-tarefa`. Enter começa. Faça a tarefa explicando em voz alta. Enter termina.
 4. Rode `zylos-cli ensinar roteiro minha-tarefa`. Sai `roteiro.md`, com o que você disse, onde clicou e fotos.

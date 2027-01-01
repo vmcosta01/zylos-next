@@ -1,5 +1,6 @@
-//! Cabeçalhos de segurança HTTP (F11.11.7 / F11.11.8); câmera e microfone só na rota
-//! da sala (F49.1, `zylos_live_comm::security::permissoes_para`).
+//! Cabeçalhos de segurança HTTP (F11.11.7 / F11.11.8); câmera só na rota da sala
+//! (F49.1, `zylos_live_comm::security::permissoes_para`); o microfone vale também na página do
+//! cockpit, para o ditado (F97.4, `cockpit_servido`).
 //!
 //! Aplicados a **todas** as respostas do gateway (API JSON, SSE, WS upgrade).
 //! A CSP é restritiva porque o gateway só serve JSON/eventos — nenhuma página
