@@ -99,7 +99,7 @@ pub fn avaliar(origem: &Origem, arquivos: &[ArquivoMudado], regras: &[RegraAutoM
     }
     if matches!(origem, Origem::Outro(_)) {
         return Decisao::PedirSim {
-            motivos: vec!["autor de fora do zylos e do Victor".into()],
+            motivos: vec!["autor de fora do zylos e do dono".into()],
         };
     }
     // Regras fixas primeiro: valem para qualquer regra.
