@@ -87,7 +87,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uma_aresta_viva
 ";
 
 /// O lote a ingerir, como o agente monta a partir de um documento.
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub struct Lote {
     pub fonte: Fonte,
     #[serde(default)]
@@ -152,13 +152,13 @@ pub struct Evento {
     pub data: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Participacao {
     pub pessoa_id: String,
     pub evento_id: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct SabiaDe {
     pub pessoa_id: String,
     pub declaracao_id: String,

@@ -44,6 +44,9 @@ pub struct FotoTabela {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FotoBanco {
     pub impressao: String,
+    /// A impressão é do conteúdo inteiro; foto antiga, sem o campo, não conta com isso.
+    #[serde(default)]
+    pub impressao_do_conteudo: bool,
     pub tabelas: BTreeMap<String, FotoTabela>,
     /// Tabela → motivo de não ter sido lida.
     pub ilegiveis: BTreeMap<String, String>,
@@ -139,6 +142,7 @@ pub fn fotografar_banco(b: &dyn BancoLocal, l: &Limites) -> Resultado<FotoBanco>
     let tabelas = b.tabelas()?;
     let mut foto = FotoBanco {
         impressao: b.impressao().to_string(),
+        impressao_do_conteudo: b.impressao_cobre_o_conteudo(),
         tabelas: BTreeMap::new(),
         ilegiveis: BTreeMap::new(),
     };
@@ -333,7 +337,7 @@ fn comparar_bancos(diff: &mut Diff, antes: &Option<FotoBanco>, depois: &Option<F
     match (antes, depois) {
         (None, None) => {}
         (Some(a), Some(d)) => {
-            if a.impressao == d.impressao {
+            if a.impressao_do_conteudo && d.impressao_do_conteudo && a.impressao == d.impressao {
                 // Arquivo idêntico: nada mudou, nem nas truncadas/ilegíveis.
                 return;
             }
@@ -707,6 +711,7 @@ mod testes {
         tabelas: Vec<Tabela>,
         dados: BTreeMap<String, Vec<Vec<Valor>>>,
         impressao: String,
+        cobre: bool,
         mudado: Mutex<bool>,
     }
 
@@ -720,6 +725,7 @@ mod testes {
                 tabelas,
                 dados,
                 impressao: impressao.to_string(),
+                cobre: true,
                 mudado: Mutex::new(false),
             }
         }
@@ -755,6 +761,10 @@ mod testes {
 
         fn impressao(&self) -> &str {
             &self.impressao
+        }
+
+        fn impressao_cobre_o_conteudo(&self) -> bool {
+            self.cobre
         }
     }
 
@@ -922,6 +932,23 @@ mod testes {
         let d = comparar(&foto_de(&antes, &limites()), &foto_de(&depois, &limites()));
         assert!(d.vazio());
         assert_eq!(d.sem_mudanca, 0);
+    }
+
+    /// Servidor: a impressão é só da estrutura, e a linha alterada precisa aparecer.
+    #[test]
+    fn mesma_impressao_sem_cobrir_o_conteudo_compara_as_linhas() {
+        let t = tabela("t", &[("id", Some(1)), ("nome", None)]);
+        let foto = |nome: &str| {
+            let dados = BTreeMap::from([("t".to_string(), vec![vec![v("1"), v(nome)]])]);
+            let mut b = BancoFalso::novo(vec![t.clone()], dados, "mesma");
+            b.cobre = false;
+            foto_de(&b, &limites())
+        };
+        let d = comparar(&foto("Ana"), &foto("Bia"));
+        assert_eq!(d.tabelas["t"].mudancas.len(), 1);
+        let d = comparar(&foto("Ana"), &foto("Ana"));
+        assert!(d.vazio());
+        assert_eq!(d.sem_mudanca, 1);
     }
 
     #[test]

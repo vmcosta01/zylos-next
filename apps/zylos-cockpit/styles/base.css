@@ -2179,7 +2179,7 @@ dialog.janela.cmd-palette-overlay {
 .fluxo-bloco.tipo-agente { fill: var(--sunken); }
 .fluxo-bloco.tipo-humano { fill: color-mix(in oklab, var(--err) 10%, var(--surface)); }
 .fluxo-bloco.estado-rodando { stroke: var(--signal); stroke-dasharray: 6 4; }
-.fluxo-bloco.estado-esperando { stroke: var(--ink-2); stroke-dasharray: 2 4; }
+.fluxo-bloco.estado-esperando, .fluxo-bloco.estado-esperando_pessoa { stroke: var(--ink-2); stroke-dasharray: 2 4; }
 .fluxo-bloco.estado-ok { stroke: var(--ok); stroke-width: 2.5; }
 .fluxo-bloco.estado-falhou { stroke: var(--err); stroke-width: 2.5; }
 .fluxo-bloco.estado-pulado { opacity: 0.45; }

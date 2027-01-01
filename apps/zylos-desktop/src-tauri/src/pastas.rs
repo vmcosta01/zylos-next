@@ -83,17 +83,31 @@ pub fn provedores() -> Option<PathBuf> {
         .or_else(|| casa().map(|c| c.join("provedores.toml")))
 }
 
-/// `ZYLOS_BOTS_DIR` e `ZYLOS_PROVEDORES` para o gateway embutido. Sem elas, ele procuraria os
-/// dois dentro de `ZYLOS_DADOS`, que no app é a pasta de dados do desktop, e os bots da pessoa
-/// não apareceriam.
+/// Segredos dos gatilhos que o gateway embutido usa (`ZYLOS_GATILHOS_DIR`, senão `gatilhos` na
+/// [`casa`]).
+pub fn gatilhos() -> Option<PathBuf> {
+    std::env::var_os("ZYLOS_GATILHOS_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| casa().map(|c| c.join("gatilhos")))
+}
+
+/// `ZYLOS_BOTS_DIR`, `ZYLOS_PROVEDORES` e `ZYLOS_GATILHOS_DIR` para o gateway embutido. Sem elas,
+/// ele procuraria os três dentro de `ZYLOS_DADOS`, que no app é a pasta de dados do desktop: os
+/// bots da pessoa não apareceriam e os webhooks já cadastrados parariam, com um segredo novo.
 pub fn ambiente_da_casa(
     bots: Option<PathBuf>,
     provedores: Option<PathBuf>,
+    gatilhos: Option<PathBuf>,
 ) -> Vec<(String, String)> {
-    [("ZYLOS_BOTS_DIR", bots), ("ZYLOS_PROVEDORES", provedores)]
-        .into_iter()
-        .filter_map(|(k, p)| Some((k.to_string(), p?.to_string_lossy().into_owned())))
-        .collect()
+    [
+        ("ZYLOS_BOTS_DIR", bots),
+        ("ZYLOS_PROVEDORES", provedores),
+        ("ZYLOS_GATILHOS_DIR", gatilhos),
+    ]
+    .into_iter()
+    .filter_map(|(k, p)| Some((k.to_string(), p?.to_string_lossy().into_owned())))
+    .collect()
 }
 
 /// Marca, na pasta de dados do app, de que [`trazer_do_app`] já rodou.
@@ -256,12 +270,20 @@ mod tests {
     #[test]
     fn ambiente_da_casa_aponta_bots_e_provedores() {
         let casa = PathBuf::from("casa");
-        let v = ambiente_da_casa(Some(casa.join("bots")), Some(casa.join("provedores.toml")));
+        let v = ambiente_da_casa(
+            Some(casa.join("bots")),
+            Some(casa.join("provedores.toml")),
+            Some(casa.join("gatilhos")),
+        );
         let nomes: Vec<&str> = v.iter().map(|(k, _)| k.as_str()).collect();
-        assert_eq!(nomes, ["ZYLOS_BOTS_DIR", "ZYLOS_PROVEDORES"]);
+        assert_eq!(
+            nomes,
+            ["ZYLOS_BOTS_DIR", "ZYLOS_PROVEDORES", "ZYLOS_GATILHOS_DIR"]
+        );
         assert_eq!(PathBuf::from(&v[0].1), casa.join("bots"));
         assert_eq!(PathBuf::from(&v[1].1), casa.join("provedores.toml"));
-        assert!(ambiente_da_casa(None, None).is_empty());
+        assert_eq!(PathBuf::from(&v[2].1), casa.join("gatilhos"));
+        assert!(ambiente_da_casa(None, None, None).is_empty());
     }
 
     #[test]

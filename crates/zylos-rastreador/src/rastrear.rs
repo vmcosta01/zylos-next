@@ -1150,6 +1150,10 @@ impl Rastreador {
                         }
                     }
                 }
+                // 353: a página pedia o navegador e ficou só o que veio sem ele.
+                if !renderizada && doc.precisa_js {
+                    procedencia = Procedencia::PlanoB;
+                }
                 let relevancia = match (&pedido.filtro, &consulta_filtro) {
                     (Some(f), Some(c)) => Some(self.relevancia(f, c, &doc).await),
                     _ => None,

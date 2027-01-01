@@ -32,6 +32,7 @@ use axum::{Json, Router};
 use dashmap::DashMap;
 use serde_json::{json, Value};
 use zylos_agente::{Decisao, EstadoExecucao};
+use zylos_egress::tela;
 use zylos_ferramentas::retomada::{com_linha_de_retomada, Resolvedor};
 use zylos_pensar::conversa::{Mensagem, Parte};
 
@@ -211,7 +212,7 @@ fn resumo_chamadas(e: &zylos_agente::Execucao) -> String {
         .iter()
         .map(|c| {
             let a = c.argumentos.to_string();
-            let a: String = a.chars().take(300).collect();
+            let a: String = tela::escapar_json(&a).chars().take(300).collect();
             format!("• {} {a}", c.nome)
         })
         .collect::<Vec<_>>()
@@ -562,8 +563,11 @@ async fn receber_com_chave(
                 e.pedido.as_ref().map(|p| p.id.clone()),
             ));
             vec![Resposta::Pergunta {
-                texto: pergunta,
-                opcoes,
+                texto: tela::marcar(&pergunta).into_owned(),
+                opcoes: opcoes
+                    .iter()
+                    .map(|o| tela::marcar(o).into_owned())
+                    .collect(),
             }]
         }
         // Com resumo parcial (B6), ele já começa dizendo por que não terminou.

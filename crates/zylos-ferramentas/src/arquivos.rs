@@ -609,6 +609,19 @@ ferramenta!(
     que_grava(&["caminho"])
 );
 
+/// 304: modelo local que troca `ler` por `escrever` manda o conteúdo vazio, e o arquivo da
+/// pessoa seria zerado. `tamanho`: o que o arquivo tem hoje, em bytes.
+pub(crate) fn recusar_zerar(rel: &str, conteudo: &str, tamanho: u64) -> Result<(), ErroFerramenta> {
+    if tamanho == 0 || !conteudo.trim().is_empty() {
+        return Ok(());
+    }
+    Err(ErroFerramenta::ArgumentosInvalidos(format!(
+        "o conteúdo veio vazio e {rel} tem {tamanho} bytes; nada mudou. Para ver o arquivo, use \
+         arquivos.ler. Se a pessoa pediu para esvaziar, use arquivos.editar e troque o texto por \
+         vazio"
+    )))
+}
+
 #[async_trait]
 impl Ferramenta for Escrever {
     fn perfil(&self) -> &Perfil {
@@ -623,13 +636,9 @@ impl Ferramenta for Escrever {
         if let Some(arm) = &ctx.armazem {
             // Validação de caminho via armazém (resolver dentro dele).
             let antes = arm.ler(rel).ok().and_then(|b| String::from_utf8(b).ok());
-            let existia = matches!(
-                arm.metadados(rel)?,
-                Some(crate::armazem::Metadados {
-                    eh_pasta: false,
-                    ..
-                })
-            );
+            let existente = arm.metadados(rel)?.filter(|m| !m.eh_pasta);
+            let existia = existente.is_some();
+            recusar_zerar(rel, conteudo, existente.map_or(0, |m| m.tamanho))?;
             arm.escrever(rel, conteudo.as_bytes())?;
             let diff = match &antes {
                 Some(antes) => crate::diff::unificado(rel, Some(antes), conteudo),
@@ -662,6 +671,8 @@ impl Ferramenta for Escrever {
             return Err(ErroFerramenta::falhou("já existe uma pasta com esse nome"));
         }
         let existia = p.exists();
+        let tamanho = std::fs::metadata(&p).map_or(0, |m| m.len());
+        recusar_zerar(rel, conteudo, tamanho)?;
         let antes = existia.then(|| std::fs::read_to_string(&p).ok()).flatten();
         crate::pontos::guardar_antes(&ctx.id_execucao, &raiz, &p);
         gravar(&p, conteudo.as_bytes()).map_err(io)?;
@@ -1168,6 +1179,37 @@ mod tests {
             matches!(texto, crate::Parte::Texto { texto: t } if t.starts_with("Criei novo.txt") && !t.contains("O que mudou")),
             "{texto:?}"
         );
+    }
+
+    /// 304: conteúdo vazio não zera um arquivo que tem algo, no disco nem na sobreposição.
+    #[tokio::test]
+    async fn escrever_vazio_nao_zera_arquivo_cheio() {
+        let d = tempfile::tempdir().unwrap();
+        let r = reg();
+        for c in [ctx(&d), ctx_sobreposicao(&d)] {
+            let escrever = |caminho, conteudo| {
+                let args = json!({"caminho": caminho, "conteudo": conteudo});
+                r.chamar("arquivos.escrever", args, &c)
+            };
+            escrever("semana3.csv", "dia,valor\n1,10\n").await.unwrap();
+            let e = escrever("semana3.csv", " \n").await.unwrap_err();
+            let e = e.to_string();
+            assert!(
+                e.contains("nada mudou") && e.contains("arquivos.ler"),
+                "{e}"
+            );
+            let lido = r
+                .chamar("arquivos.ler", json!({"caminho": "semana3.csv"}), &c)
+                .await
+                .unwrap();
+            let crate::Parte::Texto { texto } = &lido.partes[0] else {
+                unreachable!()
+            };
+            assert!(texto.contains("1,10"), "{texto}");
+            // Arquivo novo pode nascer vazio, e vazio pode ser regravado vazio.
+            escrever("novo.txt", "").await.unwrap();
+            escrever("novo.txt", "").await.unwrap();
+        }
     }
 
     #[tokio::test]

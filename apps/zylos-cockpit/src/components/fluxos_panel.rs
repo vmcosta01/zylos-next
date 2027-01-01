@@ -366,6 +366,11 @@ pub fn aplicar_evento(estados: &mut HashMap<String, String>, v: &Value) -> bool 
     }
 }
 
+/// Algum bloco está parado até alguém decidir em Aprovações?
+fn espera_pessoa(estados: &HashMap<String, String>) -> bool {
+    estados.values().any(|e| e == "esperando_pessoa")
+}
+
 /// O que dizer à pessoa quando a execução termina: (aviso, erro).
 fn fim_da_execucao(eid: &str, v: &Value) -> (String, Option<String>) {
     let aviso = match v["situacao"].as_str() {
@@ -480,7 +485,12 @@ pub fn PainelFluxos() -> impl IntoView {
     let entradas = RwSignal::new("{}".to_string());
     // Passo a passo (F25.1b): a execução para antes de cada nó até "Próximo passo".
     let passo = RwSignal::new(false);
-    let exec_atual = RwSignal::new(None::<String>);
+    // (fluxo, execução) em andamento.
+    let exec_atual = RwSignal::new(None::<(String, String)>);
+    // A execução em andamento é do fluxo aberto? (a pessoa pode ter aberto outro no meio)
+    let rodando_aqui = Memo::new(move |_| {
+        exec_atual.with(|e| rascunho.with(|r| e.as_ref().is_some_and(|(f, _)| *f == r.id)))
+    });
     let config_txt = RwSignal::new(String::new());
     let importar_txt = RwSignal::new(String::new());
     let exportado = RwSignal::new(None::<String>);
@@ -636,7 +646,7 @@ pub fn PainelFluxos() -> impl IntoView {
             match crate::gateway_http::post_json::<Value, Value>(&c, &corpo).await {
                 Ok(v) => {
                     let eid = txt(&v["execucao_id"]);
-                    exec_atual.set(Some(eid.clone()));
+                    exec_atual.set(Some((id.clone(), eid.clone())));
                     let executando = crate::tf!("Executando ({eid})…", "Running ({eid})…");
                     aviso.set(Some(executando.clone()));
                     let (id2, eid2) = (id.clone(), eid.clone());
@@ -648,6 +658,9 @@ pub fn PainelFluxos() -> impl IntoView {
                             if erro.is_some() {
                                 falha.set(erro);
                             }
+                        }
+                        if exec_atual.get_untracked() == Some((id2.clone(), eid2.clone())) {
+                            exec_atual.set(None);
                         }
                         carregar_extras(id2.clone());
                     };
@@ -661,8 +674,7 @@ pub fn PainelFluxos() -> impl IntoView {
     };
 
     let proximo = move |_| {
-        let id = rascunho.get_untracked().id;
-        let Some(eid) = exec_atual.get_untracked() else {
+        let Some((id, eid)) = exec_atual.get_untracked() else {
             return;
         };
         wasm_bindgen_futures::spawn_local(async move {
@@ -673,6 +685,24 @@ pub fn PainelFluxos() -> impl IntoView {
             if let Err(e) = crate::gateway_http::post_json::<Value, Value>(&c, &json!({})).await {
                 falha.set(Some(crate::ui_error::user_message(&e)));
                 exec_atual.set(None);
+            }
+        });
+    };
+
+    let cancelar = move |_| {
+        let Some((id, eid)) = exec_atual.get_untracked() else {
+            return;
+        };
+        wasm_bindgen_futures::spawn_local(async move {
+            let c = caminho(
+                &id,
+                &format!("/execucoes/{}/cancelar", crate::auth::url_encode(&eid)),
+            );
+            // O fim chega pelos eventos, com o aviso de cancelada. Se ela acabou antes do
+            // clique, a recusa não interessa mais.
+            let r = crate::gateway_http::post_json::<Value, Value>(&c, &json!({})).await;
+            if let (Err(e), true) = (r, exec_atual.get_untracked() == Some((id, eid))) {
+                falha.set(Some(crate::ui_error::user_message(&e)));
             }
         });
     };
@@ -1057,6 +1087,14 @@ pub fn PainelFluxos() -> impl IntoView {
             <div class="fluxo-centro">
                 {move || falha.get().map(|f| view! { <p class="error-banner" role="status">{f}</p> })}
                 {move || aviso.get().map(|f| view! { <p class="muted" role="status">{f}</p> })}
+                {move || (rodando_aqui.get() && estados.with(espera_pessoa)).then(|| view! {
+                    <div class="timeline-row" role="status">
+                        <span>{crate::t!("O fluxo está parado, esperando a sua resposta.", "The flow is paused, waiting for your answer.")}</span>
+                        <button class="btn btn-primary btn-sm" on:click=move |_| crate::nativo::pedir_abertura("aprovacoes", "")>
+                            {crate::t!("Responder em Aprovações", "Answer in Approvals")}
+                        </button>
+                    </div>
+                })}
                 <div class="timeline-row">
                     <input class="input input-sm" aria-label={crate::t!("Id do fluxo", "Flow id")} title={crate::t!("Id (a-z, 0-9, - e _)", "Id (a-z, 0-9, - and _)")}
                         prop:value=move || rascunho.get().id
@@ -1095,12 +1133,15 @@ pub fn PainelFluxos() -> impl IntoView {
                     <textarea class="input mono" rows="2" aria-label={crate::t!("Entradas da execução (JSON)", "Run inputs (JSON)")}
                         prop:value=move || entradas.get() on:input=move |ev| entradas.set(event_target_value(&ev)) />
                     <button class="btn btn-primary" on:click=executar>{crate::t!("Executar", "Run")}</button>
+                    {move || rodando_aqui.get().then(|| view! {
+                        <button class="btn" on:click=cancelar>{crate::t!("Cancelar execução", "Cancel run")}</button>
+                    })}
                     <label class="muted">
                         <input type="checkbox" prop:checked=move || passo.get()
                             on:change=move |ev| passo.set(event_target_checked(&ev)) />
                         {crate::t!(" Passo a passo", " Step by step")}
                     </label>
-                    {move || (passo.get() && exec_atual.get().is_some()).then(|| view! {
+                    {move || (passo.get() && rodando_aqui.get()).then(|| view! {
                         <button class="btn btn-sm" on:click=proximo>{crate::t!("Próximo passo", "Next step")}</button>
                     })}
                 </div>
@@ -1185,6 +1226,18 @@ mod tests {
         );
         assert!(aviso.contains("falhou"), "{aviso}");
         assert_eq!(erro.as_deref(), Some("o bot não existe"));
+    }
+
+    #[test]
+    fn so_o_passo_humano_pede_resposta() {
+        let mut m = HashMap::new();
+        let mut no = |e: &str| {
+            aplicar_evento(&mut m, &json!({"tipo": "no", "no": "aprovar", "estado": e}));
+            espera_pessoa(&m)
+        };
+        assert!(!no("esperando"), "passo a passo não é Aprovações");
+        assert!(no("esperando_pessoa"));
+        assert!(!no("ok"));
     }
 
     #[test]
