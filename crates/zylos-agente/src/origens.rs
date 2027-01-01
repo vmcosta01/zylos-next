@@ -126,10 +126,13 @@ static NAO_ACHEI: LazyLock<Regex> = LazyLock::new(|| {
     )
     .expect("regex")
 });
-/// Frase sem marca que diz ser conta, como a nota pede.
+/// Frase sem marca que diz ser conta, como a nota pede. "Total" e "média" não bastam: o
+/// documento também os traz.
 static CONTA: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b(?:contas?|som(?:a|as|ando|ados|adas)|tota(?:l|is)|calcul\w*|diferen[çc]a|m[ée]dia|multiplic\w*|dividi\w*)\b")
-        .expect("regex")
+    Regex::new(
+        r"(?i)\b(?:(?:minha|pela|fiz\s+a|faz(?:endo)?\s+a)\s+conta|conta\s+minha|som(?:ando|ei|ados|adas)|calcul(?:ei|ando)|multipli(?:cando|quei)|dividi(?:ndo)?)\b",
+    )
+    .expect("regex")
 });
 
 /// Os números do texto, com `5 mil` valendo 5000.
@@ -577,7 +580,7 @@ pub fn nota(p: &Problemas, o: &Origens) -> String {
     }
     if !p.sem_fonte.is_empty() {
         n.push(format!(
-            "- Estes dados não estão em nenhum trecho que a busca trouxe nem na conversa: {}. Procure de novo ou tire-os. Se sem eles a pergunta fica sem resposta, diga que não achou.",
+            "- Estes dados não estão em nenhum trecho que a busca trouxe nem na conversa: {}. Procure de novo ou tire-os; se é conta sua, diga \"pela minha conta\" na frase. Se sem eles a pergunta fica sem resposta, diga que não achou.",
             p.sem_fonte.join("; ")
         ));
     }
@@ -998,7 +1001,7 @@ mod testes {
         for certo in [
             "Foi de 7%. Ficou em 5% [c-aaaaaa], anotado em 10/03/2026.",
             "Ficou em 5% [c-aaaaaa]. O aluguel é de 2024.",
-            "Ficou em 5% [c-aaaaaa]. O total do ano é 60.000.",
+            "Ficou em 5% [c-aaaaaa]. Pela minha conta, dá 60.000 no ano.",
         ] {
             assert!(t(certo).is_empty(), "{certo}");
         }
@@ -1006,13 +1009,20 @@ mod testes {
             t("Ficou em 5% [c-aaaaaa]. A multa é de 750 reais."),
             ["750"]
         );
+        assert_eq!(
+            t("Ficou em 5% [c-aaaaaa]. O total é de 980 reais."),
+            ["980"]
+        );
         let p = Problemas {
             sem_fonte: vec!["750".into()],
             ..Default::default()
         };
         let n = nota(&p, &o);
         // A nota não é fala da pessoa: o juiz do objetivo continua vendo o que veio antes.
-        assert!(crate::objetivo::nota_do_laco(&n) && n.contains("750"), "{n}");
+        assert!(
+            crate::objetivo::nota_do_laco(&n) && n.contains("750"),
+            "{n}"
+        );
         assert!(entregar(&o, "A multa é de 750.", &p).contains("não achei de onde saiu 750"));
     }
 
