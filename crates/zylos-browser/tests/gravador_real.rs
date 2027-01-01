@@ -12,7 +12,11 @@ const PAGINA: &str = r#"<html><head><title>Entrar</title></head><body>
 </body></html>"#;
 
 fn url() -> String {
-    let c: String = PAGINA
+    url_de(PAGINA)
+}
+
+fn url_de(pagina: &str) -> String {
+    let c: String = pagina
         .bytes()
         .map(|b| match b {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
@@ -240,4 +244,61 @@ async fn servir_uma_pagina(html: &'static str) -> String {
         }
     });
     url
+}
+
+/// 288: o formulário com lista de opções repete, com a mesma escolha ou com outra.
+#[tokio::test]
+async fn lista_de_opcoes_grava_o_texto_e_repete() {
+    use zylos_browser::gravador::{campos_da_rotina, trocar_valor};
+
+    if achar_executavel().is_none() {
+        eprintln!("sem navegador; pulando");
+        return;
+    }
+    let pagina = r#"<html><head><title>x</title></head><body>
+<label>Estado <select name="uf" onchange="document.title = 'UF ' + this.value">
+<option value="">Escolha</option><option value="32">Espírito Santo</option>
+<option value="33">Rio de Janeiro</option></select></label></body></html>"#;
+    let nav = Navegador::abrir(&OpcoesNavegador::default()).await.unwrap();
+    let aba = nav.nova_aba().await.unwrap();
+    aba.navegar(&url_de(pagina)).await.unwrap();
+    let g = Gravador::comecar(&aba, Segredos::novo()).await.unwrap();
+    let uf = aba.localizar(Some("select"), None).await.unwrap();
+    let e = aba.digitar(&uf, "Narnia", true).await.unwrap_err();
+    assert!(e.to_string().contains("não tem essa opção"), "{e}");
+    aba.digitar(&uf, "Espírito Santo", true).await.unwrap();
+    assert_eq!(aba.titulo().await.unwrap(), "UF 32");
+    let mut passos = g.parar().await;
+    assert!(
+        passos.iter().any(|p| matches!(
+            p,
+            Passo::Digitar { valor: Some(v), .. } if v == "Espírito Santo"
+        )),
+        "{passos:?}"
+    );
+    assert_eq!(campos_da_rotina(&passos), ["Estado"]);
+
+    for (escolha, titulo) in [
+        (None, "UF 32"),
+        (Some("rio de janeiro"), "UF 33"),
+        // Rotina gravada antes guardava o valor, e não o texto.
+        (Some("32"), "UF 32"),
+    ] {
+        if let Some(escolha) = escolha {
+            trocar_valor(&mut passos, "estado", escolha).unwrap();
+        }
+        let outra = nav.nova_aba().await.unwrap();
+        reproduzir(&outra, &passos, &|_| None).await.unwrap();
+        assert_eq!(outra.titulo().await.unwrap(), titulo, "{escolha:?}");
+    }
+
+    // A página que desfaz a escolha rende um aviso.
+    let teimosa = pagina.replace("document.title = 'UF ' + this.value", "this.value = ''");
+    let aba = nav.nova_aba().await.unwrap();
+    for (pagina, avisa) in [(pagina, false), (teimosa.as_str(), true)] {
+        aba.navegar(&url_de(pagina)).await.unwrap();
+        let uf = aba.localizar(Some("select"), None).await.unwrap();
+        let aviso = aba.digitar_conferindo(&uf, "Espírito Santo").await.unwrap();
+        assert_eq!(aviso.is_some(), avisa, "{aviso:?}");
+    }
 }

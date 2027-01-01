@@ -6,6 +6,10 @@
 //! com argumentos) numa fila das últimas [`JANELA`]; se uma mesma impressão aparece
 //! [`IGUAIS`] vezes na fila, o modelo recebe um aviso antes de qualquer limite duro. O aviso
 //! vale uma vez por episódio: só volta a soar depois que a fila esquece o círculo.
+//!
+//! O círculo comprido (lê A, B, C, A, B, C...) nunca chega a [`IGUAIS`] na janela (345). Ele é
+//! visto pela ordem: a mesma sequência de [`CICLO_MIN`] a [`CICLO_MAX`] voltas, inteira, duas
+//! vezes seguidas. Este aviso se repete a cada volta completa do ciclo, enquanto ele durar.
 
 use std::collections::VecDeque;
 
@@ -17,6 +21,12 @@ use zylos_pensar::conversa::ChamadaFerramenta;
 pub const JANELA: usize = 8;
 /// Quantas impressões iguais na fila disparam o aviso.
 pub const IGUAIS: usize = 4;
+/// O menor ciclo visto pela ordem; os mais curtos já caem na conta de [`IGUAIS`].
+pub const CICLO_MIN: usize = 3;
+/// O maior ciclo visto pela ordem.
+pub const CICLO_MAX: usize = 6;
+/// Quantas impressões a fila guarda: o bastante para ver o maior ciclo duas vezes.
+const GUARDADAS: usize = 2 * CICLO_MAX;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Circulo {
@@ -25,6 +35,9 @@ pub struct Circulo {
     /// Quantas vezes avisou nesta execução.
     #[serde(default)]
     pub avisos: u32,
+    /// Voltas desde o último aviso (de qualquer tipo).
+    #[serde(default)]
+    desde_aviso: usize,
 }
 
 /// Impressão digital de uma volta: as chamadas (nome + argumentos), sem ordem.
@@ -40,18 +53,26 @@ pub fn impressao(chamadas: &[ChamadaFerramenta]) -> String {
 impl Circulo {
     /// Registra a volta. Devolve o aviso para o modelo quando o círculo aparece.
     pub fn registrar(&mut self, impressao: String) -> Option<String> {
-        if self.fila.len() == JANELA {
+        if self.fila.len() == GUARDADAS {
             self.fila.pop_front();
         }
-        self.fila.push_back(impressao.clone());
-        let vezes = self.fila.iter().filter(|x| **x == impressao).count();
-        let maior = self
+        self.fila.push_back(impressao);
+        self.desde_aviso += 1;
+        let aviso = self.aviso_repetidas().or_else(|| self.aviso_ciclo())?;
+        self.avisos += 1;
+        self.desde_aviso = 0;
+        Some(aviso)
+    }
+
+    /// A mesma volta [`IGUAIS`] vezes nas últimas [`JANELA`].
+    fn aviso_repetidas(&mut self) -> Option<String> {
+        let janela = self
             .fila
-            .iter()
-            .map(|a| self.fila.iter().filter(|b| *b == a).count())
-            .max()
-            .unwrap_or(0);
-        if maior < IGUAIS {
+            .range(self.fila.len().saturating_sub(JANELA)..)
+            .collect::<Vec<_>>();
+        let contar = |a: &String| janela.iter().filter(|b| **b == a).count();
+        let vezes = janela.last().map_or(0, |ultima| contar(ultima));
+        if janela.iter().all(|a| contar(a) < IGUAIS) {
             self.avisou = false;
             return None;
         }
@@ -59,13 +80,31 @@ impl Circulo {
             return None;
         }
         self.avisou = true;
-        self.avisos += 1;
         Some(format!(
             "Aviso: você repetiu as mesmas chamadas {vezes} vezes nas últimas {} voltas e o \
              resultado não muda. Pare e mude de abordagem: leia o erro com atenção, tente outro \
              caminho ou diga o que está bloqueando.",
-            self.fila.len()
+            janela.len()
         ))
+    }
+
+    /// A mesma sequência de voltas, inteira, duas vezes seguidas.
+    fn aviso_ciclo(&self) -> Option<String> {
+        let tamanho = (1..=CICLO_MAX).find(|p| self.fecha_ciclo(*p))?;
+        if tamanho < CICLO_MIN || (self.avisos > 0 && self.desde_aviso < tamanho) {
+            return None;
+        }
+        Some(format!(
+            "Aviso: as últimas {tamanho} voltas repetiram, na mesma ordem, as mesmas chamadas das \
+             {tamanho} anteriores. Se os resultados foram os mesmos, repetir não traz nada novo: \
+             responda com o que já tem, mude de abordagem ou diga o que está bloqueando."
+        ))
+    }
+
+    /// As últimas `p` voltas são iguais, na ordem, às `p` anteriores?
+    fn fecha_ciclo(&self, p: usize) -> bool {
+        let n = self.fila.len();
+        n >= 2 * p && (n - p..n).all(|i| self.fila[i] == self.fila[i - p])
     }
 }
 
@@ -110,6 +149,31 @@ mod testes {
             "avisa na 4ª e não repete enquanto o círculo dura"
         );
         assert_eq!(c.avisos, 1);
+    }
+
+    /// Em que voltas o aviso soou, para uma sequência de letras.
+    fn avisos_em(voltas: &str) -> Vec<usize> {
+        let mut c = Circulo::default();
+        voltas
+            .chars()
+            .enumerate()
+            .filter_map(|(i, v)| {
+                c.registrar(impressao(&volta("ler", &v.to_string())))
+                    .map(|_| i + 1)
+            })
+            .collect()
+    }
+
+    /// 345: três programas em rodízio, com a mesma contagem de linhas, rodaram quatro vezes.
+    #[test]
+    fn ciclo_de_tres_ou_mais_avisa_a_cada_volta_completa() {
+        assert_eq!(avisos_em("xyzABCABCABCABC"), vec![9, 12, 15]);
+        assert_eq!(avisos_em("ABCDEFABCDEF"), vec![12]);
+        // Sair do ciclo cala o aviso, e um ciclo novo volta a soar.
+        assert_eq!(avisos_em("ABCABCdefgDHIDHI"), vec![6, 16]);
+        // Sequência que não fecha, ou ciclo de dois antes das quatro vezes: nada.
+        assert!(avisos_em("ABCABDEFG").is_empty());
+        assert!(avisos_em("ABABAB").is_empty());
     }
 
     #[test]

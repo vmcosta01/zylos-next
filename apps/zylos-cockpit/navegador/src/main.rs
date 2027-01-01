@@ -9,6 +9,9 @@
 //! Com `--inventario <arquivo.md>` também escreve o inventário das abas (F23.1): as rotas que
 //! cada aba chamou de verdade, com o status.
 //!
+//! Com `--ligar [--pasta DIR]` não testa nada: deixa o zylos isolado no ar, com um modelo de
+//! mentira que segue um roteiro, para alguém usar e tentar quebrar (skill `conferir-pronto`).
+//!
 //! Variáveis (todas opcionais):
 //! - `ZYLOS_NAV_DIST`: pasta do cockpit compilado (padrão `apps/zylos-cockpit/dist`);
 //! - `ZYLOS_NAV_GATEWAY`: binário do gateway (padrão `target/debug/zylos-gateway`);
@@ -20,6 +23,7 @@
 #![forbid(unsafe_code)]
 
 mod daltonismo;
+mod ligar;
 mod relatorio;
 mod servidores;
 mod webdriver;
@@ -58,7 +62,6 @@ async fn main() -> Result<()> {
     let dist = raiz.join(var("ZYLOS_NAV_DIST", "apps/zylos-cockpit/dist"));
     let gateway = raiz.join(var("ZYLOS_NAV_GATEWAY", "target/debug/zylos-gateway"));
     let saida = raiz.join(var("ZYLOS_NAV_SAIDA", "target/navegador"));
-    std::fs::create_dir_all(&saida)?;
     if !dist.join("index.html").exists() {
         bail!(
             "não achei {}/index.html: rode `trunk build` em apps/zylos-cockpit",
@@ -66,6 +69,17 @@ async fn main() -> Result<()> {
         );
     }
 
+    if args.iter().any(|a| a == "--ligar") {
+        let pasta = match args.iter().position(|a| a == "--pasta") {
+            Some(i) => Some(PathBuf::from(
+                args.get(i + 1).context("falta a pasta depois de --pasta")?,
+            )),
+            None => None,
+        };
+        return ligar::ligar(&gateway, &dist, pasta).await;
+    }
+
+    std::fs::create_dir_all(&saida)?;
     let gw = servidores::Gateway::subir(&gateway, &saida).await?;
     let site = servidores::subir_site(&dist, &gw.url).await?;
     let driver = servidores::Chromedriver::subir(&var("CHROMEDRIVER", "chromedriver")).await?;
@@ -461,7 +475,14 @@ async fn esperar_texto(s: &Sessao, texto: &str, tempo: Duration) -> Result<()> {
             return Ok(());
         }
         if Instant::now() >= fim {
-            bail!("não apareceu \"{texto}\" em {tempo:?}");
+            let tela = s
+                .script(
+                    "return document.querySelector('#main-content')?.innerText.slice(-400);",
+                    vec![],
+                )
+                .await
+                .unwrap_or_default();
+            bail!("não apareceu \"{texto}\" em {tempo:?}; fim da tela: {tela}");
         }
         tokio::time::sleep(Duration::from_millis(200)).await;
     }

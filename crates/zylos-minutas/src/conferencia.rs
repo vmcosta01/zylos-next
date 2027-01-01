@@ -260,6 +260,11 @@ fn conferir_item(item: &Item, citado: &str, dito: &str, acervo: &Acervo) -> Resu
                 "a base {citado:?} não existe (o artigo existe, mas não tem {parte} em vigor)"
             ));
         }
+        Parte::EmOutroLugar { citada, onde } => {
+            return Err(format!(
+                "não confirmei a base {citado:?} (o artigo não tem {citada} no caput, mas tem {onde}; confira na lei)"
+            ));
+        }
         Parte::NaoLida => {
             return Err(format!(
                 "não confirmei a base {citado:?} (não deu para ter certeza dessa parte do artigo; confira na lei)"

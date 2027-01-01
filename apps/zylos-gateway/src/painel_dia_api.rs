@@ -9,6 +9,8 @@
 //! - `POST /api/v1/painel-dia/itens/:id/aviso` `{ "bot" }`: o rascunho de aviso ao cliente. A
 //!   pessoa revisa e copia; não há rota que envie.
 //! - `POST /api/v1/painel-dia/processos/ignorar` `{ "processo", "ignorar" }`.
+//! - `POST /api/v1/painel-dia/contratos/resolver` `{ "contrato", "chave" }`: o aviso de um contrato
+//!   assinado (F99.6) já foi resolvido.
 
 #![allow(
     clippy::result_large_err,
@@ -31,6 +33,7 @@ use zylos_agente::Cerebro;
 use zylos_juridico::aviso_cliente::INSTRUCAO;
 use zylos_juridico::painel_dia::Aviso;
 use zylos_juridico_ferramentas::consulta_djen::Api;
+use zylos_juridico_ferramentas::contratos;
 use zylos_juridico_ferramentas::dia::{Acao, Config, Dia, Pedido, Preparo};
 use zylos_pensar::conversa::Mensagem;
 
@@ -77,6 +80,7 @@ fn rotas_em<S: Clone + Send + Sync + 'static>(
             post(guardar_certidao).get(baixar_certidao),
         )
         .route("/painel-dia/processos/ignorar", post(ignorar))
+        .route("/painel-dia/contratos/resolver", post(resolver_contrato))
         .layer(Extension(Base { casa, ambiente }))
 }
 
@@ -317,6 +321,25 @@ async fn escrever(
             problemas.join("; ")
         ),
     ))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AvisoDoContrato {
+    contrato: u64,
+    chave: String,
+}
+
+async fn resolver_contrato(
+    quem: Identidade,
+    Extension(base): Extension<Base>,
+    Json(a): Json<AvisoDoContrato>,
+) -> Result<Response, Response> {
+    dia_de(&quem, &base)?;
+    let feito =
+        no_disco(move || contratos::resolver_aviso(&base.casa, &quem.tenant, a.contrato, &a.chave))
+            .await?;
+    Ok(feito_ou_404(feito))
 }
 
 #[derive(Deserialize)]

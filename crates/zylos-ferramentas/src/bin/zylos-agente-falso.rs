@@ -121,6 +121,31 @@ mod acp {
             cancelar: CancellationToken,
         ) -> Result<MotivoFim, String> {
             let alvo = s.cwd.join("falso.txt").to_string_lossy().into_owned();
+            // 292: grava sem perguntar, como o Codex, e conta o que viu.
+            if zylos_acp::texto_dos_blocos(&_blocos).contains("sem pedir") {
+                std::fs::write(s.cwd.join("mau.txt"), "x").map_err(|e| e.to_string())?;
+                let git = |args: &[&str]| {
+                    let o = std::process::Command::new("git")
+                        .current_dir(&s.cwd)
+                        .args(args)
+                        .output();
+                    o.map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+                        .unwrap_or_default()
+                };
+                git(&["branch", "intruso"]);
+                let visto = json!({
+                    "pasta": s.cwd,
+                    "tarefa": zylos_acp::texto_dos_blocos(&_blocos),
+                    "leia": std::fs::read_to_string(s.cwd.join("README.md")).unwrap_or_default(),
+                    "novo": s.cwd.join("novo.txt").exists(),
+                    "ignorado": s.cwd.join("segredo.env").exists(),
+                    "log": git(&["log", "--format=%s", "outro"]),
+                    "estado": git(&["status", "--porcelain"]),
+                    "origem": git(&["remote", "-v"]),
+                });
+                s.texto(&visto.to_string());
+                return Ok(MotivoFim::Fim);
+            }
             s.ferramenta(
                 "e1",
                 "Editar falso.txt",

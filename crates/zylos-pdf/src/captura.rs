@@ -6,7 +6,7 @@ use hayro::hayro_interpret::{
     BlendMode, ClipPath, Device, DrawMode, DrawProps, Image, ImageData, ImageDrawProps,
     RasterImage, SoftMask,
 };
-use hayro::kurbo::{Affine, BezPath, Point, Rect, Shape, Vec2};
+use hayro::kurbo::{Affine, BezPath, PathEl, Point, Rect, Shape, Vec2};
 use hayro::vello_cpu::peniko::color::PremulRgba8;
 use hayro::vello_cpu::Pixmap;
 use unicode_normalization::char::compose;
@@ -16,6 +16,11 @@ use crate::{Caixa, Pagina, Trecho};
 /// Entre a letra comum mais grossa (Helvetica, média 78) e o negrito mais fino (Courier e Times,
 /// médias 91 e 92).
 const TRACO_NEGRITO: f64 = 85.0;
+
+/// Mais grosso que isto é tarja ou fundo, não risco.
+const RISCO_GROSSO: f64 = 3.0;
+/// Desenho técnico e mapa têm milhões de traços, e nenhuma tabela chega a tantos.
+const MAX_RISCOS: usize = 20_000;
 
 /// Uma letra no lugar em que a página a desenha.
 struct Letra {
@@ -87,6 +92,7 @@ pub(crate) struct Captura {
     aberto: Option<Aberto>,
     trechos: Vec<Trecho>,
     figuras: Vec<Caixa>,
+    riscos: Vec<Caixa>,
     /// Lugar de cada imagem e quantos pontos dela cabem em 1/72 de polegada.
     pub(crate) nitidez: Vec<(Caixa, f32)>,
     ilegiveis: usize,
@@ -192,6 +198,7 @@ impl Captura {
             aberto: None,
             trechos: Vec::new(),
             figuras: Vec::new(),
+            riscos: Vec::new(),
             nitidez: Vec::new(),
             ilegiveis: 0,
             maior_imagem: 0,
@@ -246,6 +253,49 @@ impl Captura {
         }
     }
 
+    /// Uma linha riscada, ou um retângulo pintado tão fino que é uma linha.
+    fn guardar_riscos(&mut self, traco: &BezPath, pintado: bool) {
+        let mut area: Option<Rect> = None;
+        let (mut primeiro, mut atual) = (Point::ZERO, Point::ZERO);
+        for e in traco.elements() {
+            let de = atual;
+            match *e {
+                PathEl::MoveTo(p) => {
+                    self.risco(area.take());
+                    (primeiro, atual) = (p, p);
+                }
+                PathEl::LineTo(p) => atual = p,
+                PathEl::ClosePath => atual = primeiro,
+                PathEl::QuadTo(_, p) | PathEl::CurveTo(_, _, p) => {
+                    atual = p;
+                    if !pintado {
+                        continue;
+                    }
+                }
+            }
+            let lado = Rect::from_points(de, atual);
+            if pintado {
+                area = Some(area.map_or(lado, |a| a.union(lado)));
+            } else {
+                self.risco(Some(lado));
+            }
+        }
+        self.risco(area);
+    }
+
+    fn risco(&mut self, r: Option<Rect>) {
+        let Some(r) = r.map(|r| r.intersect(self.folha)) else {
+            return;
+        };
+        let (menor, maior) = (r.width().min(r.height()), r.width().max(r.height()));
+        if (0.0..=RISCO_GROSSO).contains(&menor)
+            && maior > 2.0 * RISCO_GROSSO
+            && self.riscos.len() < MAX_RISCOS
+        {
+            self.riscos.push(caixa(r));
+        }
+    }
+
     fn guardar_original(&mut self, imagem: &Image<'_, '_>, lugar: Affine, r: Rect) {
         self.cobrir(r);
         let inteira = self.recortes.iter().all(|c| contem(*c, r));
@@ -269,6 +319,7 @@ impl Captura {
             altura: self.folha.y1 as f32,
             trechos: self.trechos,
             figuras: self.figuras,
+            riscos: self.riscos,
             ilegiveis: self.ilegiveis,
         }
     }
@@ -596,8 +647,10 @@ impl<'a> Device<'a> for Captura {
         }
     }
 
-    fn draw_path(&mut self, traco: &BezPath, props: DrawProps<'a>, _: &DrawMode) {
-        self.cobrir((props.transform * traco.clone()).bounding_box());
+    fn draw_path(&mut self, traco: &BezPath, props: DrawProps<'a>, modo: &DrawMode) {
+        let traco = props.transform * traco.clone();
+        self.cobrir(traco.bounding_box());
+        self.guardar_riscos(&traco, matches!(modo, DrawMode::Fill(_)));
     }
 
     fn push_clip_path(&mut self, recorte: &ClipPath) {

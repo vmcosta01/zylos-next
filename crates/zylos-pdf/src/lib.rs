@@ -63,6 +63,8 @@ pub struct Pagina {
     pub trechos: Vec<Trecho>,
     /// Onde há imagem.
     pub figuras: Vec<Caixa>,
+    /// Os riscos retos, deitados ou em pé: bordas de tabela, sublinhados, molduras.
+    pub riscos: Vec<Caixa>,
     /// Letras que o arquivo desenha sem dizer quais são.
     pub ilegiveis: usize,
 }

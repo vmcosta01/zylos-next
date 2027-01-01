@@ -2,7 +2,7 @@
 //! sem tabela nem figura fica com o texto corrido; só ganha os títulos.
 
 use crate::marcar::{legenda, vaga};
-use crate::pdf_tabela::{achar, TabelaPdf};
+use crate::pdf_tabela::{da_pagina, TabelaPdf};
 use crate::pdf_xml::{junto, titulos, Caixa, Imagem, Linha, Pagina, Titulo};
 
 /// O texto novo, com as páginas separadas por `\x0c`, e a página e o lugar das figuras, na
@@ -17,7 +17,7 @@ pub fn compor(texto: &str, paginas: &[Pagina]) -> (String, Vec<(usize, zylos_pdf
     let mut out = Vec::with_capacity(paginas.len());
     for (i, (pagina, corrido)) in paginas.iter().zip(corridos).enumerate() {
         let daqui: Vec<&Titulo> = titulos.iter().filter(|t| t.pagina == i).collect();
-        let tabelas = achar(&pagina.linhas, pagina.largura);
+        let tabelas = da_pagina(pagina);
         let mut figuras = Vec::new();
         for f in pagina.imagens.iter().filter(|f| util(paginas, pagina, f)) {
             figuras.push((f.caixa, vaga(achadas.len())));
@@ -269,6 +269,7 @@ mod testes {
 
     fn pagina(linhas: Vec<Linha>, imagens: Vec<Imagem>) -> Pagina {
         Pagina {
+            grades: Vec::new(),
             largura: 600.0,
             altura: 800.0,
             linhas,

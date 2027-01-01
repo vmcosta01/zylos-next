@@ -369,6 +369,17 @@ impl Ferramenta for Lembrar {
             if let Some(v) = &self.vetores {
                 v.indexar(&self.grafo, n.id, colecao(&dono)).await;
             }
+            // F99.2: a troca pedida depois do aviso de parecida: o texto novo já estava guardado
+            // à parte, e as duas viram uma só.
+            for copia in existentes.iter().filter(|c| {
+                c.id != n.id
+                    && texto_de(c) == texto
+                    && mesma_chave(c)
+                    && forca::historico(&c.content).is_empty()
+            }) {
+                let indice = self.vetores.as_ref().map(|v| v.indice.as_ref());
+                esquecer(&self.grafo, indice, copia).await?;
+            }
             return Ok(Saida::texto(format!(
                 "Atualizado (id {}): antes \"{antes}\", agora \"{texto}\". A versão antiga ficou no histórico.{aviso}",
                 n.id
@@ -379,50 +390,132 @@ impl Ferramenta for Lembrar {
         if let Some(v) = &self.vetores {
             v.indexar(&self.grafo, id, colecao(&dono)).await;
         }
-        Ok(Saida::texto(format!("Guardado (id {id}).{aviso}"))
-            .com_dados(json!({"id": id.as_str(), "novo": true, "removidos": removidos})))
+        let parecidas = parecidas(&texto, &existentes);
+        let ids: Vec<String> = parecidas.iter().map(|n| n.id.as_str()).collect();
+        Ok(Saida::texto(format!(
+            "Guardado (id {id}).{aviso}{}",
+            aviso_parecidas(&parecidas)
+        ))
+        .com_dados(
+            json!({"id": id.as_str(), "novo": true, "parecidas": ids, "removidos": removidos}),
+        ))
     }
 }
 
 /// Palavras que mudam o sentido de uma frase quase igual: com elas na diferença, não funde.
 const VIRA_SENTIDO: [&str; 5] = ["nao", "nunca", "jamais", "sem", "nem"];
 
-/// F61.4: dois textos dizem quase o mesmo: ao menos 80% das palavras em comum, e o que muda
-/// são só palavras vazias ("de", "pela") ou palavras longas comuns. Negação, número e palavra
-/// curta que não é vazia (nome, sigla, "projeto A" e "projeto B") impedem a fusão.
-fn quase_iguais(a: &str, b: &str) -> bool {
-    let separar = |s: &str| -> BTreeSet<String> {
-        normalizar(s)
-            .split(|c: char| !c.is_alphanumeric())
-            .filter(|p| !p.is_empty())
-            .map(str::to_string)
-            .collect()
-    };
-    let (pa, pb) = (separar(a), separar(b));
+/// F61.4: `novo` repete `antigo` quase com as mesmas palavras, sem dizer nada que o antigo não
+/// diga: ao menos 80% das palavras em comum, as que importam na mesma ordem, e nenhuma delas só
+/// no novo (F99.1: "mora em Colatina" não repete "mora em Vitória"). O antigo pode ter a mais
+/// palavras vazias ("de", "pela") ou longas comuns; negação, número e palavra curta que não é
+/// vazia (nome, sigla, "projeto A") impedem a fusão.
+fn quase_iguais(antigo: &str, novo: &str) -> bool {
+    let (antigo, novo) = (em_ordem(antigo), em_ordem(novo));
+    let (pa, pb): (BTreeSet<&String>, BTreeSet<&String>) =
+        (antigo.iter().collect(), novo.iter().collect());
     if pa.is_empty() || pb.is_empty() {
         return false;
     }
+    // As mesmas palavras em outra ordem dizem outra coisa: "Joana deve a Maria".
+    if pa == pb {
+        return antigo == novo;
+    }
+    let mut do_antigo = antigo.iter().filter(|p| importa(p));
+    let nada_novo = novo
+        .iter()
+        .filter(|p| importa(p))
+        .all(|p| do_antigo.any(|q| q == p));
     let comuns = pa.intersection(&pb).count();
     let total = pa.union(&pb).count();
     let muda_sentido = pa.symmetric_difference(&pb).any(|p| {
         VIRA_SENTIDO.contains(&p.as_str())
             || p.chars().any(|c| c.is_ascii_digit())
-            || (p.chars().count() < 4 && !zylos_rag::vazia(p))
+            || (p.chars().count() < 4 && importa(p))
     });
-    !muda_sentido && comuns as f64 >= 0.8 * total as f64
+    nada_novo && !muda_sentido && comuns as f64 >= 0.8 * total as f64
+}
+
+/// Palavra que diz alguma coisa: nem vazia, nem preposição que a busca não tem como vazia.
+fn importa(p: &str) -> bool {
+    !zylos_rag::vazia(p) && !["pela", "pelas", "pelo", "pelos"].contains(&p)
+}
+
+/// As palavras do texto, na ordem em que aparecem.
+fn em_ordem(s: &str) -> Vec<String> {
+    normalizar(s)
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|p| !p.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// Quantas lembranças parecidas `memoria.lembrar` mostra, no máximo.
+const MAX_PARECIDAS: usize = 3;
+
+/// F99.2: as lembranças que falam do mesmo assunto que `texto`, da mais parecida para a menos:
+/// ao menos duas palavras que importam em comum, e metade das palavras da frase mais curta. Se o
+/// texto diz que algo mudou ("se mudou", "agora é"), uma palavra em comum basta.
+fn parecidas<'a>(texto: &str, existentes: &'a [ContextNode]) -> Vec<&'a ContextNode> {
+    let importam =
+        |s: &str| -> BTreeSet<String> { palavras(s).into_iter().filter(|p| importa(p)).collect() };
+    let novo = importam(texto);
+    let mudou = diz_que_mudou(&em_ordem(texto));
+    let mut achadas: Vec<(f64, &ContextNode)> = existentes
+        .iter()
+        .filter_map(|n| {
+            let velho = importam(texto_de(n));
+            let comuns = novo.intersection(&velho).count();
+            let parte = comuns as f64 / novo.len().min(velho.len()).max(1) as f64;
+            ((comuns >= 2 && parte >= 0.5) || (mudou && comuns >= 1)).then_some((parte, n))
+        })
+        .collect();
+    achadas.sort_by(|(a, na), (b, nb)| {
+        b.total_cmp(a)
+            .then_with(|| nb.created_at.cmp(&na.created_at))
+    });
+    achadas.truncate(MAX_PARECIDAS);
+    achadas.into_iter().map(|(_, n)| n).collect()
+}
+
+/// As palavras, já sem acento, de quem conta que um fato mudou. "Mais" só conta com "não":
+/// "não gosta mais", e não "tem mais de 100 clientes".
+fn diz_que_mudou(texto: &[String]) -> bool {
+    const RAIZES: [&str; 8] = [
+        "mud", "troc", "passou", "virou", "adiou", "adiad", "remarc", "renegoci",
+    ];
+    let tem = |p: &str| texto.iter().any(|q| q == p);
+    texto
+        .iter()
+        .any(|p| RAIZES.iter().any(|r| p.starts_with(r)))
+        || tem("agora")
+        || tem("voltei")
+        || tem("voltou")
+        || tem("nao") && tem("mais")
+}
+
+/// O aviso que mostra as parecidas e diz como trocar. Vazio quando não há nenhuma.
+fn aviso_parecidas(parecidas: &[&ContextNode]) -> String {
+    if parecidas.is_empty() {
+        return String::new();
+    }
+    let linhas: Vec<String> = parecidas
+        .iter()
+        .map(|n| format!("- {} (id {})", texto_visivel(n), n.id))
+        .collect();
+    format!(
+        "\nJá havia lembrança parecida:\n{}\nSe o fato novo muda uma delas, chame \
+         memoria.lembrar de novo com o mesmo texto e `substitui` com o id dela: fica uma só, com \
+         a antiga no histórico. Se são fatos diferentes, não faça nada. Na dúvida, pergunte à \
+         pessoa qual vale.",
+        linhas.join("\n")
+    )
 }
 
 /// `maior` traz `menor` inteiro, palavra por palavra e em sequência, e diz algo a mais. Fato
 /// curto demais ("deploy às 22h") não conta: aparece dentro de frase que fala de outra coisa.
 fn contem_o_fato(maior: &str, menor: &str) -> bool {
-    let palavras = |s: &str| -> Vec<String> {
-        normalizar(s)
-            .split(|c: char| !c.is_alphanumeric())
-            .filter(|p| !p.is_empty())
-            .map(str::to_string)
-            .collect()
-    };
-    let (maior, menor) = (palavras(maior), palavras(menor));
+    let (maior, menor) = (em_ordem(maior), em_ordem(menor));
     if menor.len() < 5 {
         return false;
     }
@@ -1054,6 +1147,73 @@ mod tests {
         let s = lembrar("Deploy às 23h").await.unwrap();
         assert!(texto(&s).starts_with("Guardado"), "{}", texto(&s));
         assert_eq!(grafo.stats().await.node_count, 6);
+    }
+
+    /// F99.1: trocar uma palavra que importa, ou a ordem delas, é outro fato, não repetição.
+    #[test]
+    fn palavra_trocada_ou_fora_de_ordem_nao_e_repeticao() {
+        let vitoria = "O cliente Pedro mora em Vitória com a esposa, os filhos e a sogra doente";
+        for novo in [
+            "O cliente Pedro mora em Colatina com a esposa, os filhos e a sogra doente",
+            "O cliente Pedro mora em Vitória com a esposa, os filhos e a sogra doente agora",
+            "A esposa do cliente Pedro mora em Vitória com os filhos e a sogra doente",
+        ] {
+            assert!(!quase_iguais(vitoria, novo), "{novo}");
+        }
+        assert!(!quase_iguais(
+            "No acordo da padaria a Joana deve a Maria",
+            "No acordo da padaria a Maria deve a Joana"
+        ));
+        // Menos palavras, na mesma ordem e sem nada novo: continua sendo repetição.
+        assert!(quase_iguais(
+            vitoria,
+            "O cliente Pedro mora em Vitória com a esposa, os filhos e a sogra"
+        ));
+    }
+
+    #[test]
+    fn palavra_de_mudanca_e_reconhecida_e_mais_sozinho_nao() {
+        for t in ["A Helena se mudou para Serra", "O Caio não fuma mais"] {
+            assert!(diz_que_mudou(&em_ordem(t)), "{t}");
+        }
+        assert!(!diz_que_mudou(&em_ordem(
+            "O projeto tem mais de 100 clientes"
+        )));
+    }
+
+    /// F99.2: o fato que mudou, dito sem `chave`, mostra o antigo; a troca deixa uma lembrança só.
+    #[tokio::test]
+    async fn fato_que_mudou_mostra_o_antigo_e_a_troca_deixa_um_so() {
+        let grafo = Arc::new(ContextGraph::open(":memory:").unwrap());
+        let fs = ferramentas(grafo.clone());
+        let a = ctx("ana");
+        let velho = fs[0]
+            .executar(json!({"texto": "O prazo do contrato é dia 10"}), &a)
+            .await
+            .unwrap();
+        let velho = dados(&velho)["id"].as_str().unwrap().to_string();
+        let outro = fs[0]
+            .executar(json!({"texto": "A Bia prefere café sem açúcar"}), &a)
+            .await
+            .unwrap();
+        assert!(!texto(&outro).contains("parecida"), "{}", texto(&outro));
+        let novo = "O prazo do contrato passou para o dia 15";
+        let s = fs[0].executar(json!({"texto": novo}), &a).await.unwrap();
+        assert_eq!(dados(&s)["parecidas"], json!([velho]));
+        assert!(texto(&s).contains("O prazo do contrato é dia 10"));
+        let s = fs[0]
+            .executar(json!({"texto": novo, "substitui": velho}), &a)
+            .await
+            .unwrap();
+        assert!(texto(&s).starts_with("Atualizado"), "{}", texto(&s));
+        assert_eq!(grafo.stats().await.node_count, 2);
+        let b = fs[1]
+            .executar(json!({"consulta": "prazo do contrato"}), &a)
+            .await
+            .unwrap();
+        assert!(texto(&b).contains("dia 15"), "{}", texto(&b));
+        assert!(texto(&b).contains("dia 10"), "{}", texto(&b));
+        assert_eq!(dados(&b)["itens"].as_array().unwrap().len(), 1);
     }
 
     /// F61.5: mesma chave, texto novo: "antes X, agora Y" com as provas de cada um.

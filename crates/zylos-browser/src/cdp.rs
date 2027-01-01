@@ -762,8 +762,56 @@ impl Aba {
         Ok(())
     }
 
-    /// Clica no elemento e digita o texto (como teclado). `limpar` apaga o que havia.
+    /// Se o elemento é uma lista de opções (`<select>`), escolhe a que tem este texto ou este
+    /// valor. `false` = não é lista. Sem clicar: o clique abre uma janela que a página não controla.
+    async fn escolher_na_lista(&self, el: &Elemento, texto: &str) -> Resultado<bool> {
+        let feito = self
+            .avaliar(&format!(
+                r#"((x, y, texto) => {{
+  let e = document.elementFromPoint(x, y);
+  while (e && e.shadowRoot && e.shadowRoot.elementFromPoint(x, y) && e.shadowRoot.elementFromPoint(x, y) !== e) e = e.shadowRoot.elementFromPoint(x, y);
+  if (e && e.closest('label') && e.closest('label').control) e = e.closest('label').control;
+  if (!e || e.tagName !== 'SELECT') return 'outro';
+  if (e.disabled) return 'desligada';
+  const liso = (t) => t.trim().replace(/\s+/g, ' ').toLowerCase();
+  const vale = (o) => !o.disabled && !(o.parentElement.tagName === 'OPTGROUP' && o.parentElement.disabled);
+  const ops = [...e.options].filter(vale);
+  const o = ops.find(o => o.text === texto) || ops.find(o => o.value === texto) || ops.find(o => liso(o.text) === liso(texto));
+  if (!o) return 'sem';
+  e.focus();
+  if (e.multiple) for (const outra of e.options) outra.selected = false;
+  o.selected = true;
+  e.dispatchEvent(new Event('input', {{bubbles: true}}));
+  e.dispatchEvent(new Event('change', {{bubbles: true}}));
+  return 'feito';
+}})({x}, {y}, {texto})"#,
+                x = el.x,
+                y = el.y,
+                texto = js_texto(texto),
+            ))
+            .await?;
+        match feito.as_str() {
+            Some("feito") => {
+                // Dá tempo para a página reagir à escolha.
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                Ok(true)
+            }
+            Some("sem") => Err(ErroCdp::Protocolo(
+                "a lista não tem essa opção; use o texto de uma das opções dela".into(),
+            )),
+            Some("desligada") => Err(ErroCdp::Protocolo(
+                "a lista de opções está desligada na página".into(),
+            )),
+            _ => Ok(false),
+        }
+    }
+
+    /// Clica no elemento e digita o texto (como teclado). `limpar` apaga o que havia. Numa lista de
+    /// opções, escolhe a opção com esse texto.
     pub async fn digitar(&self, el: &Elemento, texto: &str, limpar: bool) -> Resultado<()> {
+        if self.escolher_na_lista(el, texto).await? {
+            return Ok(());
+        }
         self.clicar(el).await?;
         self.exigir_campo_em_foco().await?;
         if limpar {
@@ -812,6 +860,23 @@ impl Aba {
         el: &Elemento,
         texto: &str,
     ) -> Resultado<Option<&'static str>> {
+        if self.escolher_na_lista(el, texto).await? {
+            // A página pode desfazer a escolha quando reage a ela.
+            let ficou = self
+                .avaliar(&format!(
+                    r"(texto => {{
+  const e = document.activeElement;
+  if (!e || e.tagName !== 'SELECT') return true;
+  const liso = (t) => t.trim().replace(/\s+/g, ' ').toLowerCase();
+  return [...e.selectedOptions].some(o => o.value === texto || liso(o.text) === liso(texto));
+}})({})",
+                    js_texto(texto)
+                ))
+                .await?;
+            return Ok((ficou == Value::Bool(false)).then_some(
+                "a página desfez a escolha na lista de opções; veja o que ela mostra agora",
+            ));
+        }
         self.digitar(el, texto, true).await?;
         let Some(antes) = self.conferir_campo(texto).await? else {
             return Ok(None);

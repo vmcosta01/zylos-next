@@ -182,7 +182,9 @@ pub use zylos_pensar::bots::ModoPermissao;
 use zylos_pensar::bots::{
     casa_padrao, casa_regra, casa_regra_restritiva, regra_cita, ModoEspaco, SecaoAprovacao,
 };
-use zylos_pensar::conversa::{ChamadaFerramenta, Mensagem, MotivoParada, Parte, UsoConversa};
+use zylos_pensar::conversa::{
+    ChamadaFerramenta, DefinicaoFerramenta, Mensagem, MotivoParada, Parte, UsoConversa,
+};
 use zylos_pensar::supervisao::PassoGrave;
 
 pub use cache_pedidos::{CachePedidos, CerebroComCache};
@@ -3740,19 +3742,7 @@ impl Agente {
         e.estado = EstadoExecucao::Rodando;
         let inicio = Instant::now();
         let base = e.gasto.base_relogio();
-        // Ferramenta negada inteira (regra sem argumentos, como as do papel de um subagente
-        // declarado, F37.13) nem aparece para o modelo; a regra continua valendo na chamada.
-        let mut todas: Vec<_> = self
-            .ferramentas
-            .definicoes()
-            .into_iter()
-            .filter(|d| {
-                !e.aprovacao
-                    .negar
-                    .iter()
-                    .any(|r| !r.contains('(') && casa_padrao(r, &d.nome))
-            })
-            .collect();
+        let mut todas = self.oferecidas(e);
         // F39.5: a cópia que vai ao provedor sai minificada; o histórico não muda.
         let nivel_min = minificar::Nivel::do_ambiente(&|k| std::env::var(k).ok());
         if self.juiz_risco.is_some() {
@@ -5927,7 +5917,7 @@ impl Agente {
         let mut plano_mudou = false;
         for c in &chamadas {
             if c.nome == economia::ABRIR && self.ferramentas.perfil(&c.nome).is_none() {
-                let todas = self.ferramentas.definicoes();
+                let todas = self.oferecidas(e);
                 let r = economia::abrir(&todas, &mut e.categorias_abertas, &c.argumentos)
                     .map(Saida::texto)
                     .map_err(ErroFerramenta::falhou);
@@ -7243,6 +7233,25 @@ impl Agente {
         }
     }
 
+    /// As ferramentas que o modelo pode conhecer. A negada inteira (regra sem argumentos, como as
+    /// do papel de um subagente declarado, F37.13) nem aparece; a regra continua valendo na
+    /// chamada. `agente.delegar` só aparece para quem pode abrir subagentes: oferecida à toa, o
+    /// modelo insistia nela até gastar o teto (341).
+    fn oferecidas(&self, e: &Execucao) -> Vec<DefinicaoFerramenta> {
+        let delega = self.delega();
+        self.ferramentas
+            .definicoes()
+            .into_iter()
+            .filter(|d| delega || d.nome != zylos_ferramentas::DELEGAR)
+            .filter(|d| {
+                !e.aprovacao
+                    .negar
+                    .iter()
+                    .any(|r| !r.contains('(') && casa_padrao(r, &d.nome))
+            })
+            .collect()
+    }
+
     /// Se este agente pode abrir subagentes (tem delegador e não está no último nível).
     fn delega(&self) -> bool {
         self.delegador.is_some()
@@ -7283,7 +7292,8 @@ impl Agente {
         }
         let Some(d) = self.delegacao(pai) else {
             return Err(ErroFerramenta::falhou(
-                "este agente não pode criar subagentes",
+                "este agente não pode criar subagentes; faça esta parte você mesmo, chamando \
+                 direto a ferramenta que ela pede",
             ));
         };
         d.delegar(

@@ -10,9 +10,10 @@
 //! 3. **Ancoragem**: cada seção declarada tem de estar no documento, com o marcador abrindo uma
 //!    linha e o trecho literal (pelo menos 24 caracteres) presente.
 //! 4. **Citações**: nenhuma 🔴; cada ⚠️ conferida na fonte, com nota, e também cada ⏳ (o texto que
-//!    podia não valer no ano dos fatos, F66.7); nenhuma menção que o verificador não leu; acervo em
+//!    podia não valer no ano dos fatos, F66.7) e cada menção que o verificador não leu; acervo em
 //!    ordem.
-//! 5. **Voz**: sem marca de texto de máquina ([`crate::voz`]).
+//! 5. **Voz**: sem saudação de assistente nem clichê em inglês. As outras marcas de texto de
+//!    máquina só avisam, porque pessoas também escrevem assim ([`crate::voz`]).
 //! 6. **Contraditório** (F66.10): juiz e adversário, em modelos diferentes, tentam derrubar o ato;
 //!    toda divergência precisa de resposta ([`crate::contraditorio`]).
 //! 7. **Normas** (F82.6): toda norma levantada na análise é citada no ato ou tem um motivo para
@@ -489,20 +490,37 @@ pub fn manifesto_com_apoios(
             citacoes_fora_da_vigencia.join("; ")
         ));
     }
-    if !r.nao_classificadas.is_empty() {
+    let mencoes: Vec<&String> = r
+        .nao_classificadas
+        .iter()
+        .filter(|m| !conferida(m))
+        .collect();
+    if !mencoes.is_empty() {
+        let trechos: Vec<String> = mencoes
+            .iter()
+            .map(|m| format!("\"{}\"", m.trim()))
+            .collect();
         falta.push(format!(
-            "{} menção(ões) que o verificador não leu",
-            r.nao_classificadas.len()
+            "{} menção(ões) que o verificador não leu; confira cada uma na fonte e registre o \
+             trecho como está aqui (zylos ato conferir): {}",
+            mencoes.len(),
+            trechos.join("; ")
         ));
     }
     if r.acervo_degradado {
         falta.push("acervo de normas degradado: a conferência não vale".to_string());
     }
-    if voz.pontos > 0 {
-        falta.push(format!(
-            "marcas de texto de máquina ({} ponto(s))",
-            voz.pontos
-        ));
+    let trechos = |achados: Vec<&crate::voz::Achado>| {
+        let trechos: Vec<String> = achados
+            .iter()
+            .map(|a| format!("\"{}\"", a.trecho))
+            .collect();
+        trechos.join("; ")
+    };
+    let (certas, duvidosas): (Vec<_>, Vec<_>) =
+        (voz.achados.iter()).partition(|a| voz.de_maquina().any(|m| m == *a));
+    if !certas.is_empty() {
+        falta.push(format!("marcas de texto de máquina: {}", trechos(certas)));
     }
     for f in ato.contraditorio.falta() {
         falta.push(format!("contraditório: {f}"));
@@ -524,6 +542,12 @@ pub fn manifesto_com_apoios(
         ));
     }
     let mut avisos = Vec::new();
+    if !duvidosas.is_empty() {
+        avisos.push(format!(
+            "trechos que parecem texto de máquina, mas que pessoas também escrevem: {}",
+            trechos(duvidosas)
+        ));
+    }
     // Heurística (F64.6): por isso avisa e não segura o ato.
     let fonte = ato
         .teses
@@ -561,7 +585,7 @@ pub fn manifesto_com_apoios(
         citacoes_inexistentes,
         citacoes_a_conferir,
         citacoes_fora_da_vigencia,
-        mencoes_nao_lidas: r.nao_classificadas.len(),
+        mencoes_nao_lidas: mencoes.len(),
         acervo_degradado: r.acervo_degradado,
         voz_pontos: voz.pontos,
         numeros_sem_apoio,
@@ -724,7 +748,36 @@ mod tests {
         assert_eq!(manifesto(&a, &sem, &acervo()).secoes_sem_ancora, ["fund"]);
         // Voz de máquina.
         let voz = DOC.replace("Julgo procedente", "Em conclusão, julgo procedente");
-        assert!(manifesto(&a, &voz, &acervo()).voz_pontos > 0);
+        // "Em conclusão" gente também escreve: avisa, e o ato continua pronto (286).
+        let m = manifesto(&a, &voz, &acervo());
+        assert!(m.voz_pontos > 0 && m.pronto, "{:?}", m.falta);
+        assert!(
+            m.avisos.iter().any(|v| v.contains("\"Em conclusão\"")),
+            "{:?}",
+            m.avisos
+        );
+        let m = manifesto(&a, &format!("Claro! Aqui está.\n{doc}"), &acervo());
+        assert!(m
+            .falta
+            .iter()
+            .any(|f| f.contains("marcas de texto de máquina")));
+        // Menção que o verificador não lê: conferida na fonte, deixa de segurar (285).
+        let solta = format!("{doc}\nVale o art. 12 do regimento da casa.");
+        let m = manifesto(&a, &solta, &acervo());
+        assert_eq!(m.mencoes_nao_lidas, 1);
+        let trecho = "art. 12 do regimento da casa.";
+        assert!(
+            m.falta.iter().any(|f| f.contains(&format!("\"{trecho}\""))),
+            "{:?}",
+            m.falta
+        );
+        a.conferir(
+            trecho,
+            "zylos (modelo)",
+            "li o regimento no site do tribunal",
+        )?;
+        let m = manifesto(&a, &solta, &acervo());
+        assert!(m.pronto && m.mencoes_nao_lidas == 0, "{:?}", m.falta);
         // Valor sem apoio no caso (F66.8).
         let valor = format!("{doc}\nCondeno ao pagamento de R$ 7.777,00.");
         let mut apoios = vec![doc.clone()];
