@@ -182,6 +182,12 @@ fn ler_opcoes() -> Result<Opcoes, String> {
     Ok(o)
 }
 
+/// Memória da placa que os pesos deixam para o trabalho que cresce depois de carregar
+/// (estados das conversas, contas de leituras longas). Sem ela, a folga pedida encolhia:
+/// com 512 MB pedidos, sobraram 487 MB numa leitura longa no PC (defeito 357, 01/01).
+#[cfg(feature = "cuda")]
+const TRABALHO_MB: usize = 256;
+
 /// Abre a placa NVIDIA e a instala no motor.
 #[cfg(feature = "cuda")]
 fn instalar_placa(folga_mb: usize, max_mb: Option<usize>) -> Result<String, String> {
@@ -189,13 +195,15 @@ fn instalar_placa(folga_mb: usize, max_mb: Option<usize>) -> Result<String, Stri
     let placa = zylos_motor::placa_cuda::PlacaCuda::abrir(0).map_err(|e| e.to_string())?;
     let nome = placa.nome();
     let plano = Plano {
-        folga_bytes: folga_mb.saturating_mul(1 << 20),
+        folga_bytes: (folga_mb + TRABALHO_MB).saturating_mul(1 << 20),
         maximo_bytes: max_mb.map_or(usize::MAX, |m| m.saturating_mul(1 << 20)),
         ..Plano::default()
     };
     instalar(Arc::new(placa), plano).map_err(|e| e.to_string())?;
     let teto = max_mb.map_or(String::new(), |m| format!(", teto de {m} MB"));
-    Ok(format!("placa: {nome}, folga de {folga_mb} MB{teto}"))
+    Ok(format!(
+        "placa: {nome}, folga de {folga_mb} MB mais {TRABALHO_MB} MB para o trabalho{teto}"
+    ))
 }
 
 #[cfg(not(feature = "cuda"))]
