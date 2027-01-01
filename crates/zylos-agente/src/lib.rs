@@ -95,6 +95,7 @@ pub mod hibernacao;
 pub mod humano;
 mod ids_chamada;
 pub mod imagens_pedido;
+mod importa;
 pub mod instantaneos;
 pub mod instrucoes;
 pub mod itens_pedido;

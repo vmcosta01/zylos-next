@@ -68,6 +68,9 @@ pub fn graves(perfil: &Perfil, argumentos: &Value) -> Vec<PassoGrave> {
             _ => Some(PassoGrave::SemConferir),
         })
         .collect();
+    if roda_codigo && revisor::importa_desconhecido(argumentos) {
+        graves.push(PassoGrave::SemConferir);
+    }
     // O que a escrita local faz de grave está nos argumentos certos, não no texto deles.
     if apaga_arquivo(perfil, argumentos) {
         graves.push(PassoGrave::Apagar);
@@ -119,9 +122,16 @@ pub fn escolher(
     }
     if !base_pede {
         // Ferramenta que não pede aprovação ainda pede para apagar.
-        let solta = permitida
-            || cfg.liberados.contains(&PassoGrave::Apagar)
-            || !apaga_arquivo(perfil, argumentos);
+        let liberado = || {
+            if revisor::roda_codigo(perfil, argumentos) {
+                graves(perfil, argumentos)
+                    .iter()
+                    .all(|g| cfg.liberados.contains(g))
+            } else {
+                cfg.liberados.contains(&PassoGrave::Apagar)
+            }
+        };
+        let solta = permitida || !apaga_arquivo(perfil, argumentos) || liberado();
         return if solta {
             modos::Escolha::Rodar
         } else {
@@ -316,18 +326,20 @@ mod tests {
         let so_apagar = [PassoGrave::Apagar];
         for c in [
             "rm a.txt",
-            "rm -rf build/saida && ls",
+            "rm -f build/saida.txt && ls",
             "ls; rm 'meu arquivo.txt'",
         ] {
             assert!(roda(&p, json!({ "comando": c }), true, &so_apagar), "{c}");
             assert!(!roda(&p, json!({ "comando": c }), true, &[]), "{c}");
         }
         for c in [
-            "rm -rf /",
-            "rm -rf ~",
+            "rm -r build",
+            "rm -rf build && ls",
+            "rm -f /etc/a",
+            "rm -f ~",
             "rm $ALVO",
             "rm ../a.txt",
-            "cd / && rm -rf etc",
+            "cd / && rm -f etc",
             "export PATH=. && rm a.txt",
             "rm a.txt && ./misterio",
             "rm .env",
@@ -344,10 +356,59 @@ mod tests {
             ("python", "import os\nos.remove('/etc/a')", false),
             ("python", "import os\nos.remove('a\\x2fb')", false),
             ("python", "import os\nos.remove('a')\nos.system('x')", false),
+            ("python", "import shutil\nshutil.rmtree('pasta')", false),
+            (
+                "node",
+                "require('fs').rmSync('pasta', {recursive: true})",
+                false,
+            ),
+            (
+                "python",
+                "import os, subprocess\nsubprocess.run(['hostname'])\nos.remove('b5.txt')",
+                false,
+            ),
             ("python", "import os\nos.chdir('/')\nos.remove('a')", false),
         ] {
             let args = json!({"linguagem": l, "codigo": c});
             assert_eq!(roda(&p, args, true, &so_apagar), solto, "{c}");
         }
+    }
+
+    #[test]
+    fn codigo_com_modulo_desconhecido_pede_mesmo_sem_apagar() {
+        let p = perfil("codigo.executar", Efeito::EscritaExterna).que_roda_codigo();
+        for (l, c, solto) in [
+            ("python", "import json\nprint('os arquivos')", true),
+            (
+                "python",
+                "import os, subprocess\nsubprocess.run(['x'])",
+                false,
+            ),
+            ("python", "from os import system as s\ns('x')", false),
+            ("node", "const c = require('node:child_process')", false),
+        ] {
+            let args = json!({"linguagem": l, "codigo": c});
+            assert_eq!(
+                roda(&p, args.clone(), true, &[PassoGrave::Apagar]),
+                solto,
+                "{c}"
+            );
+            assert!(
+                roda(
+                    &p,
+                    args,
+                    true,
+                    &[PassoGrave::Apagar, PassoGrave::SemConferir]
+                ),
+                "{c}"
+            );
+        }
+        let c = "python3 -c \"import os, multiprocessing\"";
+        assert!(!roda(
+            &p,
+            json!({ "comando": c }),
+            true,
+            &[PassoGrave::Apagar]
+        ));
     }
 }

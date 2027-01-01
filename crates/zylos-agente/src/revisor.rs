@@ -22,7 +22,7 @@ use zylos_ferramentas::{Efeito, Perfil};
 use zylos_pensar::bots::{casa_padrao, SecaoAprovacao};
 use zylos_pensar::conversa::Mensagem;
 
-use crate::{apagar, Cerebro};
+use crate::{apagar, importa, Cerebro};
 
 /// Por que um pedido não pode passar pelo revisor.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -254,10 +254,10 @@ static UPDATE_SET: LazyLock<Regex> =
 /// Código Python/JS: rede, processo, remoção, `eval` de texto.
 static CODIGO_PERIGOSO: LazyLock<Regex> = LazyLock::new(|| {
     re(r#"(?x)
-        \b(import|from)\s+(subprocess|socket|requests|urllib\d?|http|ftplib|smtplib|paramiko|httpx|aiohttp|telnetlib|ctypes|pty)\b
-        | \bos\.(system|popen|exec\w*|spawn\w*|remove|unlink|rmdir|removedirs|kill|chmod|chown)\b
-        | (^|[^.\w])(eval|exec|compile)\s*\( | __import__ | \bshutil\.(rmtree|move) | \bos\.environ
-        | require\(\s*['"](child_process|http|https|net|dgram|tls)['"]\s*\) | \bimport\s.*\bfrom\s+['"](child_process|http|https|net|node:\w+)['"]
+        \b(import\s+([\w.]+(\s+as\s+\w+)?\s*,\s*)*|from\s+)(subprocess|importlib|runpy|builtins|multiprocessing|socket|requests|urllib\d?|http|ftplib|smtplib|paramiko|httpx|aiohttp|telnetlib|ctypes|pty)\b
+        | \bos\.(system|popen|exec\w*|(posix_)?spawn\w*|remove|unlink|rmdir|removedirs|truncate|kill|chmod|chown)\b
+        | (^|[^.\w])(eval|exec|compile)\s*\( | __import__ | \brmtree\b | \bshutil\.move | \bos\.environ
+        | \b(require|import)\s*\(\s*['"](?:node:)?(child_process|http|https|net|dgram|tls)['"]\s*\) | \bimport\s.*\bfrom\s+['"](child_process|http|https|net|node:\w+)['"]
         | \bfetch\s*\( | XMLHttpRequest | \bWebSocket\b | \bprocess\.(env|kill) | Deno\.(run|Command)
         | \.unlink(Sync)?\s*\( | \brm(Sync)?\s*\( | rmdirSync | \bPath\([^)]*\)\.unlink
     "#)
@@ -425,27 +425,20 @@ fn codigo_fora(argumentos: &Value, apagar_simples: bool) -> Vec<Piso> {
         // Com barra invertida o alvo lido pode não ser o alvo de verdade.
         let apagar_simples = apagar_simples && !cru.contains('\\');
         let codigo = normalizar(&cru);
-        let perigoso = |soltas: &[std::ops::Range<usize>]| {
+        let perigoso = || {
             CODIGO_PERIGOSO
-                .find_iter(&codigo)
-                .find(|m| {
-                    !soltas
-                        .iter()
-                        .any(|r| r.start <= m.start() && m.end() <= r.end)
-                })
+                .find(&codigo)
                 .map(|m| Piso::CodigoFora(trecho(m)))
         };
         if LINGUAGENS_LIDAS.contains(&linguagem.as_str()) {
-            let soltas = if apagar_simples {
-                apagar::alvos_escritos(&codigo)
-            } else {
-                Vec::new()
-            };
-            pisos.extend(perigoso(&soltas));
+            // A lista de perigos não conhece tudo: a folga só vale se o programa inteiro só apaga.
+            if !(apagar_simples && apagar::so_apaga(&codigo)) {
+                pisos.extend(perigoso());
+            }
         } else if let Some(p) = fora_da_lista(&codigo, apagar_simples) {
             pisos.push(Piso::ComandoFora(p));
         } else if INTERPRETADOR_INLINE.is_match(&codigo) {
-            pisos.extend(perigoso(&[]));
+            pisos.extend(perigoso());
         }
     }
     pisos
@@ -461,6 +454,14 @@ pub(crate) fn codigo_apaga(argumentos: &Value) -> bool {
     programas(argumentos)
         .iter()
         .any(|(_, c)| apagar::no_codigo(&normalizar(c)))
+}
+
+/// O código usa módulo que o zylos não conhece, ou chega a um por caminho indireto?
+pub(crate) fn importa_desconhecido(argumentos: &Value) -> bool {
+    programas(argumentos).iter().any(|(linguagem, c)| {
+        (LINGUAGENS_LIDAS.contains(&linguagem.as_str()) || INTERPRETADOR_INLINE.is_match(c))
+            && importa::desconhecido(c).is_some()
+    })
 }
 
 /// A chamada só apaga arquivos de nome escrito, e mais nada?

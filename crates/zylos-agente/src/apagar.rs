@@ -37,7 +37,7 @@ pub(crate) fn no_codigo(codigo: &str) -> bool {
 }
 
 /// Caminho relativo por extenso, que não sai da pasta nem é ela inteira (`.`, `*`).
-pub(crate) fn alvo_na_pasta(alvo: &str) -> bool {
+fn alvo_na_pasta(alvo: &str) -> bool {
     if !alvo.contains(char::is_alphanumeric)
         || alvo.starts_with(['/', '-'])
         || alvo.contains("..")
@@ -49,7 +49,8 @@ pub(crate) fn alvo_na_pasta(alvo: &str) -> bool {
         .all(|parte| !(parte.starts_with('.') && (parte.contains('*') || parte.contains('?'))))
 }
 
-/// Um trecho de shell (sem `;`, `&&`, `|`) que é só um `rm` de alvos escritos?
+/// Um trecho de shell (sem `;`, `&&`, `|`) que é só um `rm` de arquivos escritos? Pasta com o que
+/// tem dentro (`-r`) não é simples.
 pub(crate) fn comando_simples(trecho: &str) -> bool {
     let palavras: Vec<&str> = trecho.split_whitespace().collect();
     if palavras.is_empty() {
@@ -85,30 +86,23 @@ fn opcao_valida(palavra: &str) -> bool {
     if palavra == "--" {
         return true;
     }
-    if palavra == "--no-preserve-root" {
-        return false;
-    }
-    if let Some(restante) = palavra.strip_prefix("--") {
-        return !restante.is_empty()
-            && restante.chars().all(|c| c.is_ascii_lowercase() || c == '-');
-    }
-    if let Some(restante) = palavra.strip_prefix('-') {
-        return !restante.is_empty() && restante.chars().all(|c| c.is_ascii_alphabetic());
-    }
-    false
+    matches!(palavra, "--force" | "--verbose")
+        || palavra
+            .strip_prefix('-')
+            .is_some_and(|r| !r.is_empty() && r.chars().all(|c| matches!(c, 'f' | 'v')))
 }
 
 /// Chamada que apaga, com o nome do arquivo por extenso. `require('fs').unlinkSync(` começa no
 /// ponto, depois do parêntese, que fica de fora da faixa.
 static ALVOS: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r#"(?:\bos\.(?:remove|unlink|rmdir)|\b(?:shutil\.)?rmtree|(?:\)\.|\b(?:\w+\.)*)(?:unlink|rmdir|rm)(?:Sync)?)\s*\(\s*(?:"([^"\\\r\n]*)"|'([^'\\\r\n]*)')\s*[),]|\b(?:pathlib\.)?Path\(\s*(?:"([^"\\\r\n]*)"|'([^'\\\r\n]*)')\s*\)\.(?:unlink|rmdir)\("#,
+        r#"(?:\bos\.(?:remove|unlink|rmdir)|(?:\)\.|\b(?:\w+\.)*)(?:unlink|rmdir|rm)(?:Sync)?)\s*\(\s*(?:"([^"\\\r\n]*)"|'([^'\\\r\n]*)')\s*\)|\b(?:pathlib\.)?Path\(\s*(?:"([^"\\\r\n]*)"|'([^'\\\r\n]*)')\s*\)\.(?:unlink|rmdir)\(\s*(?:missing_ok\s*=\s*True\s*)?\)"#,
     )
     .expect("regex de apagar")
 });
 
 /// Onde, no código Python ou JavaScript, um arquivo de nome escrito e dentro da pasta é apagado.
-pub(crate) fn alvos_escritos(codigo: &str) -> Vec<std::ops::Range<usize>> {
+fn alvos_escritos(codigo: &str) -> Vec<std::ops::Range<usize>> {
     if codigo.contains("chdir") {
         return Vec::new();
     }
@@ -126,7 +120,7 @@ pub(crate) fn alvos_escritos(codigo: &str) -> Vec<std::ops::Range<usize>> {
 /// O que pode sobrar num código que só apaga: importar `os` ou `fs` e dizer que terminou.
 static SOBRA: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r#"^(?:|import os|import fs from ["'](?:node:)?fs["']|(?:(?:const|let|var) (?:fs|\{[\w ,]+\}) = )?require\(["'](?:node:)?fs["']\)|(?:print|console\.log)\((?:"[^"\\]*"|'[^'\\]*')\)|(?:#|//).*)$"#,
+        r#"^(?:|import os|import fs from ["'](?:node:)?fs["']|(?:(?:const|let|var) (?:fs|\{[\w ,]+\}) ?= ?)?require\(["'](?:node:)?fs["']\)|(?:print|console\.log)\((?:"[^"\\]*"|'[^'\\]*')\)|(?:#|//).*)$"#,
     )
     .expect("regex de apagar")
 });
@@ -137,9 +131,6 @@ pub(crate) fn so_apaga(codigo: &str) -> bool {
     let mut resto = String::with_capacity(codigo.len());
     let mut pos = 0;
     for f in &faixas {
-        if !codigo[f.clone()].ends_with(')') {
-            return false;
-        }
         resto.push_str(&codigo[pos..f.start]);
         pos = f.end;
     }
@@ -264,8 +255,11 @@ mod testes {
 
     #[test]
     fn simples_ok() {
-        assert!(comando_simples("rm -rf build"));
-        assert!(comando_simples("rm -rf build 2>/dev/null"));
+        assert!(comando_simples("rm -f a.txt"));
+        assert!(comando_simples("rm -fv a.txt 2>/dev/null"));
+        for pasta in ["rm -rf build", "rm -R build", "rm --recursive build"] {
+            assert!(!comando_simples(pasta), "{pasta}");
+        }
         assert!(comando_simples("rmdir a/b"));
         assert!(comando_simples("unlink 'a.txt'"));
         assert!(comando_simples("/bin/rm -f a.txt"));
@@ -293,10 +287,9 @@ mod testes {
     fn alvos_ok() {
         for c in [
             "os.remove(\"a.txt\")",
-            "shutil.rmtree('build',",
             "fs.promises.rm('a.txt')",
-            "Path('a.txt').unlink(",
-            "pathlib.Path('a').rmdir(",
+            "Path('a.txt').unlink()",
+            "pathlib.Path('a').unlink(missing_ok=True)",
         ] {
             assert_eq!(alvos_escritos(c), vec![0..c.len()], "{c}");
         }
@@ -305,6 +298,7 @@ mod testes {
 
     #[test]
     fn alvos_ruim() {
+        assert!(alvos_escritos("shutil.rmtree('build')").is_empty());
         assert!(alvos_escritos("os.remove(nome)").is_empty());
         assert!(alvos_escritos("os.remove(f\"{x}\")").is_empty());
         assert!(alvos_escritos("os.remove(\"/etc/a\")").is_empty());
