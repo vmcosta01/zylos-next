@@ -965,6 +965,7 @@ pub fn ferramentas(op: OpcoesCodigo) -> Vec<Arc<dyn Ferramenta>> {
         Arc::new(Executar::novo(op.clone())),
         Arc::new(ExecutarWasm::novo(op.clone())),
         Arc::new(TestesIsolados::novo(op.clone())),
+        Arc::new(crate::codigo_comparado::Comparar::novo(op.clone())),
         Arc::new(crate::servico::Iniciar::novo(op.clone())),
     ];
     if cfg!(windows) && !op.executores.iter().any(|n| n == "wsl") {

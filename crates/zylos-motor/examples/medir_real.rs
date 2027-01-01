@@ -4,13 +4,16 @@
 //! ```text
 //! cargo run --release -p zylos-motor --example medir_real -- \
 //!     --modelo <arquivo.gguf> --tabela-ple <arquivo.gguf> --texto <arquivo.txt> \
-//!     [--ler 256] [--escrever 32] [--cache-mb 2048] [--folga-mb <n>] [--nucleos <n>] [--perfil <arquivo>] [--traco <arquivo>] [--k1 4 --k2 16]
+//!     [--ler 256] [--escrever 32] [--cache-mb 2048] [--folga-mb <n>] [--nucleos <n>] [--perfil <arquivo>] [--traco <arquivo>] [--k1 4 --k2 16] [--nota ler|escrever]
 //! ```
 //!
 //! `--folga-mb` liga o cache automático, que deixa essa memória livre, no lugar de
 //! `--cache-mb`. `--perfil` usa e depois atualiza o perfil dos especialistas mais usados. `--traco` grava,
 //! por bloco lido ou palavra escrita, os especialistas pedidos (`camada:especialista`).
 //! `--k1` e `--k2` ligam o corte de especialistas (`moe::cortar_especialistas_em`).
+//! `--nota` imprime `nota:` (ms por palavra lida ou escrita) e `palavras:` (a marca das palavras
+//! escritas), para `zylos-medicao comparar --nota nota: --resultado palavras:` provar qual de duas
+//! versões do motor é mais rápida escrevendo o mesmo texto (F98.6).
 //! A marca no fim muda se qualquer bit dos logits mudar. A saída não mostra o texto.
 
 use std::collections::HashMap;
@@ -63,6 +66,10 @@ fn rodar() -> Result<(), String> {
         Some(v) => v.parse().map_err(|_| format!("{chave}: {v} não é número")),
         None => Ok(padrao),
     };
+    let nota = opcoes.get("--nota").map(String::as_str);
+    if !matches!(nota, None | Some("ler" | "escrever")) {
+        return Err("--nota: use ler ou escrever".into());
+    }
     let nucleos = numero("--nucleos", Opcoes::default().tarefas)?;
     zylos_motor::conta_rapida::ligar(true);
     if opcoes.contains_key("--k1") {
@@ -137,6 +144,7 @@ fn rodar() -> Result<(), String> {
         traco.anotar('L', &arquivo);
     }
     let s = inicio.elapsed().as_secs_f64();
+    let ms_ler = s * 1e3 / tokens.len().max(1) as f64;
     let lidas = partes_ms(&[0; 6], tokens.len());
     println!(
         "ler {}: {s:.1} s, {:.2} palavras/s; {:?}",
@@ -172,6 +180,16 @@ fn rodar() -> Result<(), String> {
         arquivo.estatisticas()
     );
     println!("  ms por palavra: {}", partes_ms(&antes, escritas));
+    if let Some(nota) = nota {
+        let ms = match nota {
+            "ler" => ms_ler,
+            _ => s * 1e3 / escritas.max(1) as f64,
+        };
+        let palavras = tokens[tokens.len() - escritas..]
+            .iter()
+            .fold(0u32, |m, t| m.rotate_left(5) ^ t);
+        println!("nota: {ms:.4}\npalavras: {palavras:08x}");
+    }
     if let Ok(status) = std::fs::read_to_string("/proc/self/status") {
         for linha in status.lines().filter(|l| l.starts_with("VmHWM")) {
             println!("{linha}");

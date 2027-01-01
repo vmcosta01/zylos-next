@@ -1,3 +1,5 @@
+mod comandos;
+
 use std::env;
 use std::fs;
 use std::path::Path;
@@ -6,6 +8,7 @@ use std::process;
 fn uso() {
     eprintln!("uso: zylos-medicao sessao --entrada ARQ.jsonl [--precos precos.json] [--limiar 0.8] [--saida DIR]");
     eprintln!("     zylos-medicao portao ...");
+    eprint!("{}", comandos::USO);
 }
 
 fn falha(mensagem: &str) -> ! {
@@ -26,6 +29,9 @@ fn main() {
             process::exit(codigo);
         }
         "sessao" => executar_sessao(&args[2..]),
+        "comparar" | "crescimento" | "memoria" | "regressao" => {
+            process::exit(comandos::principal(&args[1], &args[2..]))
+        }
         _ => {
             uso();
             process::exit(2);

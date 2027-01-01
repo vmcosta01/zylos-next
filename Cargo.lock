@@ -19225,6 +19225,7 @@ dependencies = [
  "zylos-grafo-codigo",
  "zylos-gravacao",
  "zylos-juridico",
+ "zylos-medicao",
  "zylos-memory-system",
  "zylos-migracoes",
  "zylos-pdf",
@@ -19644,6 +19645,8 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
+ "tokio",
+ "zylos-processos",
 ]
 
 [[package]]

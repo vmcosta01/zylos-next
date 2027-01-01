@@ -193,17 +193,30 @@ impl Arvore {
     /// vivo agora.
     #[cfg(unix)]
     fn memoria_kb(&self) -> Option<u64> {
+        self.somar_kb("VmHWM:")
+    }
+
+    /// A memória própria da árvore neste instante, em KB (F98.8): no Linux, a que não vem de
+    /// arquivo; no Windows, a reservada por processo. `None` onde não dá para saber.
+    #[cfg(unix)]
+    pub fn memoria_agora_kb(&self) -> Option<u64> {
+        self.somar_kb("RssAnon:")
+    }
+
+    /// Soma um campo de `/proc/<pid>/status` nos processos da árvore.
+    #[cfg(unix)]
+    fn somar_kb(&self, campo: &str) -> Option<u64> {
         let mut total = None;
         let mut fila = vec![self.pgid];
         while let Some(pid) = fila.pop() {
-            let pico = std::fs::read_to_string(format!("/proc/{pid}/status"))
+            let valor = std::fs::read_to_string(format!("/proc/{pid}/status"))
                 .ok()
                 .and_then(|s| {
-                    let l = s.lines().find_map(|l| l.strip_prefix("VmHWM:"))?;
+                    let l = s.lines().find_map(|l| l.strip_prefix(campo))?;
                     l.split_whitespace().next()?.parse::<u64>().ok()
                 });
-            if let Some(p) = pico {
-                total = Some(total.unwrap_or(0) + p);
+            if let Some(v) = valor {
+                total = Some(total.unwrap_or(0) + v);
             }
             let Ok(fios) = std::fs::read_dir(format!("/proc/{pid}/task")) else {
                 continue;
@@ -216,6 +229,71 @@ impl Arvore {
                         .split_whitespace()
                         .filter_map(|p| p.parse::<i32>().ok()),
                 );
+            }
+        }
+        total
+    }
+
+    /// A memória própria da árvore neste instante, em KB (F98.8): no Linux, a que não vem de
+    /// arquivo; no Windows, a reservada por processo. `None` onde não dá para saber.
+    #[cfg(windows)]
+    pub fn memoria_agora_kb(&self) -> Option<u64> {
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::JobObjects::{
+            JobObjectBasicProcessIdList, QueryInformationJobObject,
+        };
+        use windows_sys::Win32::System::ProcessStatus::{
+            K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
+        };
+        use windows_sys::Win32::System::Threading::{
+            OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+        };
+
+        /// `JOBOBJECT_BASIC_PROCESS_ID_LIST` com lugar para mais processos.
+        #[repr(C)]
+        struct Lista {
+            atribuidos: u32,
+            na_lista: u32,
+            ids: [usize; 1024],
+        }
+        // SAFETY: a struct zerada é um valor válido (só números).
+        let mut lista: Lista = unsafe { std::mem::zeroed() };
+        // SAFETY: handle válido até o `Drop`; `lista` vive na pilha com o tamanho informado.
+        let ok = unsafe {
+            QueryInformationJobObject(
+                self.job,
+                JobObjectBasicProcessIdList,
+                &mut lista as *mut _ as *mut core::ffi::c_void,
+                std::mem::size_of::<Lista>() as u32,
+                std::ptr::null_mut(),
+            )
+        };
+        if ok == 0 {
+            return None;
+        }
+        let mut total = None;
+        for &pid in lista.ids.iter().take(lista.na_lista as usize) {
+            // SAFETY: só consulta; o retorno é conferido antes de usar.
+            let p = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid as u32) };
+            if p.is_null() {
+                continue;
+            }
+            // SAFETY: a struct zerada é um valor válido (só números).
+            let mut m: PROCESS_MEMORY_COUNTERS_EX = unsafe { std::mem::zeroed() };
+            let tamanho = std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32;
+            m.cb = tamanho;
+            // SAFETY: `p` está aberto; a função aceita a struct `EX` com o tamanho dela em `cb`.
+            let ok = unsafe {
+                K32GetProcessMemoryInfo(
+                    p,
+                    &mut m as *mut _ as *mut PROCESS_MEMORY_COUNTERS,
+                    tamanho,
+                )
+            };
+            // SAFETY: handle aberto logo acima, fechado uma vez.
+            unsafe { CloseHandle(p) };
+            if ok != 0 {
+                total = Some(total.unwrap_or(0) + m.PrivateUsage as u64 / 1024);
             }
         }
         total

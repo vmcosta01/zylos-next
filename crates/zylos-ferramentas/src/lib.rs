@@ -29,6 +29,8 @@ pub mod auditoria_externa;
 pub mod busca_sentido;
 #[cfg(feature = "codigo")]
 pub mod codigo;
+#[cfg(feature = "codigo")]
+pub mod codigo_comparado;
 pub mod computador;
 pub mod copiar;
 pub mod corte;
